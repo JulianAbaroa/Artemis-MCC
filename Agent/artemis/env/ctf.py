@@ -106,6 +106,10 @@ def Vec(v):
     return np.array([float(v["X"]), float(v["Y"]), float(v["Z"])], dtype=np.float32)
 
 
+class MatchEnded(RuntimeError):
+    """The bench has no running match and none comes within config.match_gap_timeout: the scenario is over (RT.1), there is nothing more to train on."""
+
+
 class AgentState:
     """What the environment keeps of one agent across the steps of an episode."""
 
@@ -114,7 +118,8 @@ class AgentState:
         self.index = handle & 0xFFFF
         self.last_action = np.zeros(len(nvec), dtype=np.int64)
         self.phi = None
-        self.is_taken_rewarded = False
+        # BaseTeam of the flags whose take of this cycle is already paid (D393); a capture, return or reset of a flag removes it.
+        self.paid_flags = set()
         # Head.Side (BaseTeam of the base the agent plays from) of the View of the last observation, None before the first.
         self.side = None
 
@@ -153,6 +158,9 @@ class CtfEnv:
         # (match_id, GameTick) of the last tick the episode saw: a step that finds another match or an earlier tick crossed a match end.
         self._reference = None
         self.events = []
+        # Handle of a flag -> its BaseTeam, from the Objectives of every tick the episode read (the engine recreates a flag, so its handle
+        # changes) and from the takes: the events of a flag name only its handle (D393).
+        self._flag_base = {}
         self._rows = None
         # With config.timing: the ns of each phase of every decision (PHASES) and the ms from the publication of a tick to its answer.
         self.timings = {phase: [] for phase in PHASES}
@@ -191,7 +199,7 @@ class CtfEnv:
         A bridge that goes Idle (the match ended, the bench is in the lobby and will start the next one) is not an error while it lives:
         the wait goes on up to config.match_gap_timeout seconds of Idle (the ticks of the next match then come with another match_id, which
         step() and reset() take as a new match; the control of Python, owner, mode, N, d and sparse, is kept by Artemis between matches, and
-        reset() asks for the AgentMask of the new handles). Past the gap it raises RuntimeError with the time waited; a dead bridge raises
+        reset() asks for the AgentMask of the new handles). Past the gap it raises MatchEnded (a RuntimeError) with the time waited; a dead bridge raises
         RuntimeError("Artemis closed the bridge"); other silences are bounded by tick_timeout / reset_timeout."""
         measured = measured and self.config.timing
         if self.published is not None:
@@ -215,7 +223,7 @@ class CtfEnv:
             if getattr(self.bridge, "phase", None) == BridgePhase.Idle:
                 idle += self.config.tick_timeout
                 if idle >= self.config.match_gap_timeout:
-                    raise RuntimeError(self._ended(f"the match ended: Artemis has no running match after {idle:.0f} s"))
+                    raise MatchEnded(self._ended(f"the match ended: Artemis has no running match after {idle:.0f} s"))
                 continue
             waited += self.config.tick_timeout
             if waited >= self.config.reset_timeout:
@@ -355,6 +363,7 @@ class CtfEnv:
             info["setup"] = {"result": result, "round": final.round, "reason": final.reason}
         self.agents = [int(p["Handle"]) for p in players]
         self.states = {handle: AgentState(handle, self.nvec) for handle in self.agents}
+        self._flag_base = {}
         mask = 0
         for handle in self.agents:
             mask |= 1 << (handle & 0xFFFF)
@@ -367,6 +376,22 @@ class CtfEnv:
             self.states[handle].phi = phi
         self._observations = observations
         return observations, {handle: {key: dict(value) for key, value in info.items()} for handle in self.agents}
+
+    def _enemy_base(self, state):
+        """BaseTeam of the flag the agent takes (the one that is not its own), -1 when its side is unknown. Used when the Objectives
+        never showed the handle of a take."""
+        others = {base for base in self._flag_base.values() if base != state.side}
+        return others.pop() if len(others) == 1 else -1
+
+    def _end_flag_cycle(self, handle):
+        """A flag was captured, returned or reset (D393): the next take of it pays again, for every agent. A handle the Objectives
+        never showed (the engine recreated the flag inside one step) is not known: every flag rearms, which can pay one take more."""
+        base = self._flag_base.get(handle)
+        for state in self.states.values():
+            if base is None:
+                state.paid_flags.clear()
+            else:
+                state.paid_flags.discard(base)
 
     def _clock(self):
         return self.published.match_id, int(self.published.match["GameTick"])
@@ -413,20 +438,26 @@ class CtfEnv:
         rewards = {handle: 0.0 for handle in self.agents}
         infos = {handle: {"events": []} for handle in self.agents}
         is_round_over = False
+        for flag in self.published.objectives:
+            self._flag_base[int(flag["Handle"])] = int(flag["BaseTeam"])
         for event in self.events:
             kind = int(event["Kind"])
             cause, effect = int(event["CausePlayer"]), int(event["EffectPlayer"])
             if kind in (Event.RoundEnd, Event.GameOver):
                 is_round_over = True
+            if kind in (Event.FlagCaptured, Event.FlagReturned, Event.FlagReset):
+                self._end_flag_cycle(int(event["EffectObject"]))
             for handle in self.agents:
                 state = self.states[handle]
                 if kind == Event.FlagCaptured and cause == handle:
                     rewards[handle] += c.capture_reward
                 elif kind == Event.FlagTaken and cause == handle:
-                    # Every take of the agent is reported in infos (PL.1); only the first of the round is paid.
-                    if not state.is_taken_rewarded:
+                    # Every take of the agent is reported in infos (PL.1); only the first of each cycle of that flag is paid (D393):
+                    # dropping and taking it again before it is captured, returned or reset neither pays nor costs.
+                    flag = self._flag_base.setdefault(int(event["EffectObject"]), self._enemy_base(state))
+                    if flag not in state.paid_flags:
                         rewards[handle] += c.take_reward
-                        state.is_taken_rewarded = True
+                        state.paid_flags.add(flag)
                 elif kind == Event.Death and effect == handle:
                     rewards[handle] += c.death_reward
                 else:

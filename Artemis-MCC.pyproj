@@ -80,6 +80,7 @@
     <Compile Include="Agent\artemis\env\__init__.py" />
     <Compile Include="Agent\artemis\env\ctf.py" />
     <Compile Include="Agent\artemis\train\__init__.py" />
+    <Compile Include="Agent\artemis\train\plateau.py" />
     <Compile Include="Agent\artemis\train\ppo.py" />
     <Compile Include="Agent\artemis\control_check.py" />
     <Compile Include="Agent\scripts\bridge_check.py" />

@@ -58,6 +58,35 @@ class Policy(nn.Module):
         entropy = torch.stack([d.entropy() for d in dists], dim=-1).sum(-1)
         return actions, log_prob, entropy, self.critic(hidden).squeeze(-1)
 
+    def load_compatible(self, state):
+        """Loads the weights of an earlier policy (D388). A bigger observation than the checkpoint's (the new columns are added at the END
+        of the obs) copies the old columns of the first layer and leaves the new ones at 0, so the network answers the old obs the same
+        whatever the new entries say. Everything else must match in shape: another hidden size, action space (branches) or a smaller
+        observation raise ValueError. return: (obs size of the checkpoint, obs size now)."""
+        own = self.state_dict()
+        if set(state) != set(own):
+            raise ValueError(f"the checkpoint has other parameters than the policy: {sorted(set(state) ^ set(own))}")
+        first = "body.0.weight"
+        for name, tensor in state.items():
+            if name == first:
+                continue
+            if tensor.shape != own[name].shape:
+                hint = " (another action space: the branches must be the same)" if name.startswith("actor") else ""
+                raise ValueError(f"{name}: the checkpoint has shape {tuple(tensor.shape)}, the policy {tuple(own[name].shape)}{hint}")
+        old, new = state[first], own[first]
+        if old.shape[0] != new.shape[0]:
+            raise ValueError(f"{first}: the checkpoint has {old.shape[0]} hidden units, the policy {new.shape[0]}")
+        if old.shape[1] > new.shape[1]:
+            raise ValueError(f"the observation is smaller than the checkpoint's ({new.shape[1]} < {old.shape[1]}): only new columns at the end are supported")
+        with torch.no_grad():
+            for name, tensor in state.items():
+                if name != first:
+                    own[name].copy_(tensor)
+            new.zero_()
+            new[:, :old.shape[1]] = old
+        self.load_state_dict(own)
+        return old.shape[1], new.shape[1]
+
     def greedy(self, obs):
         """The most likely action of each branch (argmax of its logits), for playing a trained policy without sampling (PL.1)."""
         logits = torch.split(self.actor(self.body(obs)), self.nvec, dim=-1)
@@ -83,6 +112,9 @@ class Ppo:
         self.episode_events = {}
         self.episode_started = time.time()
         self.metrics = None
+        self.completed = 0
+        # The "episode" rows written so far (update, seconds, terminated...), what a stop rule reads (plateau.py).
+        self.episode_rows = []
 
     def _start_episode(self):
         self.observations, _ = self.env.reset()
@@ -91,6 +123,8 @@ class Ppo:
         self.episode_started = time.time()
 
     def _write_metrics(self, row):
+        if row["kind"] == "episode":
+            self.episode_rows.append(row)
         if self.metrics:
             self.metrics.write(json.dumps(row) + "\n")
             self.metrics.flush()
@@ -188,22 +222,42 @@ class Ppo:
                                   float(((ratio - 1) - (ratio.log())).mean())))
         return np.mean(stats, axis=0)
 
-    def train(self, updates, checkpoint=None, snapshots=None, snapshot_every=50, metrics=None):
+    def train(self, updates, checkpoint=None, snapshots=None, snapshot_every=50, metrics=None, stop=None, graceful=()):
         """checkpoint: path of the last policy, written after every update. snapshots: folder where policy_uNNNNN.pt is kept
         before the first update and every snapshot_every updates (the policies replayed later at x1). metrics: path of a JSON
-        lines file with one row per update and one per finished episode."""
+        lines file with one row per update and one per finished episode.
+        stop: function (update) -> reason or None, asked after every update (D391); a reason ends the training. graceful: exception
+        types (the scenario ended, RT.1) that end it the same way. Either way the last policy and a snapshot are saved, a "stop" row goes
+        to the metrics and the log, and the reason is returned; None when all the updates ran."""
         if snapshots:
             os.makedirs(snapshots, exist_ok=True)
             torch.save(self.policy.state_dict(), os.path.join(snapshots, "policy_u00000.pt"))
         self.metrics = open(metrics, "a", encoding="ascii") if metrics else None
+        self.completed = 0
+        reason = None
         try:
-            self._train(updates, checkpoint, snapshots, snapshot_every)
+            reason = self._train(updates, checkpoint, snapshots, snapshot_every, stop)
+        except graceful as error:
+            reason = f"{type(error).__name__}: {error}"
+        try:
+            if reason:
+                self._finish(reason, checkpoint, snapshots)
+            return reason
         finally:
             if self.metrics:
                 self.metrics.close()
                 self.metrics = None
 
-    def _train(self, updates, checkpoint, snapshots, snapshot_every):
+    def _finish(self, reason, checkpoint, snapshots):
+        """Early end: the policy of the last finished update is the last policy and gets its snapshot."""
+        if checkpoint:
+            torch.save(self.policy.state_dict(), checkpoint)
+        if snapshots:
+            torch.save(self.policy.state_dict(), os.path.join(snapshots, f"policy_u{self.completed:05d}.pt"))
+        self._write_metrics({"kind": "stop", "time": time.time(), "update": self.completed, "step": self.global_step, "reason": reason})
+        self.log(f"stop at update {self.completed}: {reason}")
+
+    def _train(self, updates, checkpoint, snapshots, snapshot_every, stop=None):
         for update in range(1, updates + 1):
             self.update_index = update
             started = time.time()
@@ -215,6 +269,9 @@ class Ppo:
                     torch.save(self.policy.state_dict(), checkpoint)
                 if snapshots and update % snapshot_every == 0:
                     torch.save(self.policy.state_dict(), os.path.join(snapshots, f"policy_u{update:05d}.pt"))
+            # The rounds that were running during the update did not play while the ticks were paused.
+            self.episode_started += time.time() - collected
+            self.completed = update
             recent = self.finished[-20:]
             self._write_metrics({"kind": "update", "time": time.time(), "update": update, "step": self.global_step,
                                  "episodes": len(self.finished), "return20": float(np.mean(recent)) if recent else None,
@@ -225,3 +282,7 @@ class Ppo:
                      f"return {np.mean(recent) if recent else float('nan'):+.3f}, events {self.counts}, "
                      f"collect {collected - started:.1f} s, train {time.time() - collected:.1f} s, "
                      f"loss pi {policy_loss:+.4f} v {value_loss:.4f} ent {entropy:.3f} kl {kl:.4f}")
+            reason = stop(update) if stop else None
+            if reason:
+                return reason
+        return None
