@@ -4,7 +4,10 @@ Trains the stage 0 agent (D115, D146, D147): PPO on CtfEnv over the running MCC,
 paused during each update. Writes Agent/runs/<run>/log.txt, policy.pt (the last policy), snapshots/policy_uNNNNN.pt (before the
 first update and every --snapshot-every updates, to replay them later) and metrics.jsonl (one row per update and per episode).
 python Tools/game.py py Agent/scripts/train_stage0.py [--updates 20] [--steps 1024] [--scale 10] [--max-seconds 60] [--list Data/Training/ctf_curriculo_inicial.json [--seed 0]]
-    [--init Agent/runs/<run>/policy.pt] --no-wait
+    [--init Agent/runs/<run>/policy.pt] [--plateau-updates 200] [--plateau-pct 5] [--idle-exit-seconds 300] --no-wait
+It ends cleanly (exit 0, policy.pt and a snapshot saved, the reason in log.txt and as a "stop" row of metrics.jsonl) when the moving mean of
+the time per round stops improving (D391, artemis.train.plateau) or when the bench has no running match any more (the scenario ended, RT.1).
+--init also starts from a policy trained on a shorter observation (D388): the new entries, added at the end, enter with weight 0.
 """
 import argparse
 import os
@@ -16,7 +19,8 @@ import torch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from artemis.bridge import Bridge, discover  # noqa: E402
-from artemis.env import PROFILES, CtfConfig, CtfEnv  # noqa: E402
+from artemis.env import PROFILES, CtfConfig, CtfEnv, MatchEnded  # noqa: E402
+from artemis.train.plateau import PlateauReason  # noqa: E402
 from artemis.train.ppo import Ppo, PpoConfig  # noqa: E402
 from artemis.training import load_list  # noqa: E402
 
@@ -36,7 +40,13 @@ def Main():
     parser.add_argument("--seed", type=int, default=0, help="seed of a weighted list")
     parser.add_argument("--name", default=time.strftime("stage0_%Y%m%d_%H%M%S"))
     parser.add_argument("--snapshot-every", type=int, default=50, help="updates between kept policies (snapshots/)")
-    parser.add_argument("--init", help="policy.pt of an earlier run to start from (same profile and obs; the optimizer starts fresh)")
+    parser.add_argument("--init", help="policy.pt of an earlier run to start from (same action space; the obs may be longer, with the new "
+                        "entries at the end; the optimizer starts fresh)")
+    parser.add_argument("--plateau-updates", type=int, default=200, help="stop when the moving mean of the time per round did not improve "
+                        "more than --plateau-pct in this many updates (0 = off, D391)")
+    parser.add_argument("--plateau-pct", type=float, default=5.0)
+    parser.add_argument("--idle-exit-seconds", type=float, default=CtfConfig.match_gap_timeout,
+                        help="seconds without a running match (the bench scenario is over) before the training saves and ends")
     args = parser.parse_args()
     regions = discover()
     if not regions:
@@ -56,7 +66,8 @@ def Main():
     setups = load_list(args.list, seed=args.seed) if args.list else None
     with Bridge(int(regions[0]["pid"])) as bridge:
         env = CtfEnv(bridge, CtfConfig(scale=args.scale, max_seconds=args.max_seconds, turn_limit=args.turn_limit,
-                                          sparse=not args.no_sparse, profile=args.profile), setups)
+                                          sparse=not args.no_sparse, profile=args.profile,
+                                          match_gap_timeout=args.idle_exit_seconds), setups)
         reset = env.reset
 
         def LoggedReset(*arguments, **keywords):
@@ -79,10 +90,18 @@ def Main():
         try:
             ppo = Ppo(env, bridge, env.obs_size, env.nvec, PpoConfig(steps=args.steps), log=Log)
             if args.init:
-                ppo.policy.load_state_dict(torch.load(args.init))
-                Log(f"init: {args.init}")
+                try:
+                    old, new = ppo.policy.load_compatible(torch.load(args.init, map_location="cpu"))
+                except ValueError as error:
+                    Log(f"FAIL --init {args.init}: {error}")
+                    return 1
+                Log(f"init: {args.init} (obs {old} -> {new}{': ' + str(new - old) + ' new entries at 0' if new > old else ''})")
+
+            def Stop(update):
+                return PlateauReason(ppo.episode_rows, update, args.plateau_updates, args.plateau_pct)
+
             ppo.train(args.updates, checkpoint=os.path.join(folder, "policy.pt"), snapshots=os.path.join(folder, "snapshots"),
-                      snapshot_every=args.snapshot_every, metrics=os.path.join(folder, "metrics.jsonl"))
+                      snapshot_every=args.snapshot_every, metrics=os.path.join(folder, "metrics.jsonl"), stop=Stop, graceful=(MatchEnded,))
         finally:
             env.release()
             Log(f"end: lost events {bridge.event_gaps}, counters {bridge.counters()}")

@@ -1405,6 +1405,37 @@ def test_every_take_of_the_agent_is_in_the_events_but_only_the_first_is_paid(ctf
     assert rewards[P0] == pytest.approx(env.config.take_reward)
 
 
+def FlagCycle(ctf, steps):
+    """Runs steps, a list of (kind, flag handle) of events in one tick each (a take is by P0), and returns the take reward paid in each."""
+    def Event(kind, flag, sequence):
+        return {"Sequence": sequence, "Kind": kind, "CausePlayer": P0 if kind in (ctf.Event.FlagTaken, ctf.Event.FlagCaptured) else NONE,
+                "EffectPlayer": NONE, "EffectObject": flag}
+    frames = [Frame(ctf, action_tick=1)]
+    for i, (kind, flag) in enumerate(steps):
+        frames.append(Frame(ctf, action_tick=2 + i, events=[Event(kind, flag, 1 + i)]))
+    env = ctf.CtfEnv(FakeBridge(frames), ctf.CtfConfig(shaping=0.0, capture_reward=0.0))
+    env.reset()
+    paid = []
+    for _ in steps:
+        _, rewards, _, _, infos = env.step({P0: Nothing(ctf)})
+        paid.append(rewards[P0] == pytest.approx(env.config.take_reward))
+    return paid
+
+
+def test_the_take_is_paid_once_per_flag_cycle_and_a_capture_return_or_reset_of_that_flag_rearms_it(ctf):
+    Taken, Captured, Returned, Reset, Dropped = (ctf.Event.FlagTaken, ctf.Event.FlagCaptured, ctf.Event.FlagReturned, ctf.Event.FlagReset,
+                                                 ctf.Event.FlagDropped)
+    # 2nd and 3rd take of a round, each after a capture, are paid (D393).
+    assert FlagCycle(ctf, [(Taken, FLAG_BLUE), (Captured, FLAG_BLUE), (Taken, FLAG_BLUE), (Captured, FLAG_BLUE), (Taken, FLAG_BLUE)]) == \
+        [True, False, True, False, True]
+    # Drop and take again inside the cycle (the engine recreates the flag: another handle) neither pays nor costs.
+    assert FlagCycle(ctf, [(Taken, FLAG_BLUE), (Dropped, FLAG_BLUE), (Taken, 0xE5A00099), (Taken, FLAG_BLUE)]) == [True, False, False, False]
+    # A cycle cut by a return or a reset of that flag rearms it; the same events of the other flag do not.
+    assert FlagCycle(ctf, [(Taken, FLAG_BLUE), (Returned, FLAG_BLUE), (Taken, FLAG_BLUE)]) == [True, False, True]
+    assert FlagCycle(ctf, [(Taken, FLAG_BLUE), (Reset, FLAG_BLUE), (Taken, FLAG_BLUE)]) == [True, False, True]
+    assert FlagCycle(ctf, [(Taken, FLAG_BLUE), (Reset, FLAG_RED), (Returned, FLAG_RED), (Taken, FLAG_BLUE)]) == [True, False, False, False]
+
+
 def test_policy_greedy_is_the_argmax_of_each_branch_and_act_is_unchanged(ctf):
     torch = pytest.importorskip("torch")
     ppo_module = importlib.import_module("artemis.train.ppo")
@@ -1417,6 +1448,120 @@ def test_policy_greedy_is_the_argmax_of_each_branch_and_act_is_unchanged(ctf):
     actions, log_prob, entropy, _ = ppo_module.Policy(4, [3, 2], 8).act(torch.zeros(5, 4))
     assert actions.shape == (5, 2) and log_prob.shape == (5,) and entropy.shape == (5,)
 
+
+def test_a_policy_started_from_a_shorter_observation_answers_the_old_obs_the_same_whatever_the_new_entries_say(ctf):
+    torch = pytest.importorskip("torch")
+    ppo_module = importlib.import_module("artemis.train.ppo")
+    nvec = [3, 2, 4]
+    old = ppo_module.Policy(5, nvec, 16)
+    new = ppo_module.Policy(8, nvec, 16)
+    assert new.load_compatible(old.state_dict()) == (5, 8)
+    assert torch.equal(new.body[0].weight[:, 5:], torch.zeros(16, 3)) and torch.equal(new.body[0].weight[:, :5], old.body[0].weight)
+    obs = torch.randn(6, 5)
+    for extra in (torch.zeros(6, 3), torch.randn(6, 3) * 100.0):
+        longer = torch.cat([obs, extra], dim=1)
+        assert torch.equal(new.value(longer), old.value(obs))
+        assert torch.equal(new.greedy(longer), old.greedy(obs))
+        assert torch.equal(new.actor(new.body(longer)), old.actor(old.body(obs)))
+    # The same size is a plain load.
+    same = ppo_module.Policy(5, nvec, 16)
+    assert same.load_compatible(old.state_dict()) == (5, 5) and torch.equal(same.body[0].weight, old.body[0].weight)
+    # Clear errors: another action space, another hidden size, a smaller observation.
+    with pytest.raises(ValueError, match="action space"):
+        ppo_module.Policy(8, [3, 2, 5], 16).load_compatible(old.state_dict())
+    with pytest.raises(ValueError, match="body.0.bias: the checkpoint has shape"):
+        ppo_module.Policy(8, nvec, 32).load_compatible(old.state_dict())
+    with pytest.raises(ValueError, match="smaller"):
+        ppo_module.Policy(4, nvec, 16).load_compatible(old.state_dict())
+
+
+def MovingSeries(first, last, updates, per_update=3, terminated=True):
+    """Episode rows whose seconds go linearly from first to last over `updates` updates."""
+    return [{"kind": "episode", "update": u, "seconds": first + (last - first) * (u - 1) / (updates - 1), "terminated": terminated}
+            for u in range(1, updates + 1) for _ in range(per_update)]
+
+
+def test_plateau_stops_when_the_best_moving_mean_gains_no_more_than_the_percent_in_the_window(ctf):
+    plateau = importlib.import_module("artemis.train.plateau")
+    # Improving all the time (20 s to 5 s): never.
+    improving = MovingSeries(20.0, 5.0, 600)
+    assert all(plateau.PlateauReason(improving, u) is None for u in range(1, 601, 25))
+    # Improves until update 300 and then stays flat: stops 200 updates after the last gain (a little later: the mean has a 50-update window).
+    rows = MovingSeries(20.0, 5.0, 300) + [{**r, "update": r["update"] + 300, "seconds": 5.0} for r in MovingSeries(5.0, 5.0, 400)]
+    stops = [u for u in range(1, 701) if plateau.PlateauReason(rows, u)]
+    assert stops and 500 <= stops[0] <= 560
+    assert "plateau" in plateau.PlateauReason(rows, stops[0])
+    # A bigger percent stops earlier, off (0) never, and a gain over the percent does not stop.
+    assert plateau.PlateauReason(rows, 520, updates=0) is None
+    assert plateau.PlateauReason(rows, 100, updates=200) is None
+    slow = MovingSeries(10.0, 9.0, 600)  # 10% in 600 updates, about 3% in 200
+    assert plateau.PlateauReason(slow, 600, pct=5.0) and plateau.PlateauReason(slow, 600, pct=1.0) is None
+    # Rounds cut by the time limit do not count (the series is empty, nothing to compare).
+    assert plateau.PlateauReason(MovingSeries(16.0, 16.0, 600, terminated=False), 600) is None
+
+
+def test_plateau_on_hitoa_noche_cuts_near_update_1600(ctf):
+    plateau = importlib.import_module("artemis.train.plateau")
+    path = os.path.join(Repo(), "Agent", "runs", "hitoa_noche", "metrics.jsonl")
+    if not os.path.exists(path):
+        pytest.skip("Agent/runs/hitoa_noche is not in this checkout")
+    rows = plateau.ReadEpisodes(path)
+    stops = [u for u in range(50, 2327, 50) if plateau.PlateauReason(rows, u)]
+    assert stops and 1500 <= stops[0] <= 1800
+
+
+class StubBridge:
+    event_gaps = 0
+
+    def paused(self):
+        import contextlib
+        return contextlib.nullcontext()
+
+
+class StubEnv:
+    """Two agents, an episode of 3 steps (terminated). After `rounds` episodes reset() raises what the real one raises when the scenario is over."""
+
+    def __init__(self, ctf, rounds):
+        self.ctf, self.rounds, self.n, self.t = ctf, rounds, 0, 0
+
+    def reset(self):
+        if self.n >= self.rounds:
+            raise self.ctf.MatchEnded("the match ended: Artemis has no running match after 300 s")
+        self.n, self.t = self.n + 1, 0
+        return {1: np.zeros(4, np.float32)}, {}
+
+    def step(self, actions):
+        self.t += 1
+        end = self.t == 3
+        return {1: np.zeros(4, np.float32)}, {1: 0.0}, {1: end}, {1: False}, {1: {"events": []}}
+
+
+def test_ppo_ends_cleanly_on_a_stop_reason_or_when_the_scenario_ends_saving_the_policy(ctf, tmp_path):
+    torch = pytest.importorskip("torch")
+    import json
+    ppo_module = importlib.import_module("artemis.train.ppo")
+    logs = []
+
+    def Run(rounds, updates, stop=None, folder="a"):
+        ppo = ppo_module.Ppo(StubEnv(ctf, rounds), StubBridge(), 4, [2, 2], ppo_module.PpoConfig(steps=3, minibatch=4, hidden=8), log=logs.append)
+        out = tmp_path / folder
+        out.mkdir()
+        reason = ppo.train(updates, checkpoint=str(out / "policy.pt"), snapshots=str(out / "snapshots"), snapshot_every=50, metrics=str(out / "metrics.jsonl"), stop=stop, graceful=(ctf.MatchEnded,))
+        rows = [json.loads(line) for line in open(out / "metrics.jsonl")]
+        return reason, rows, out
+
+    # All the updates run: no reason, no stop row.
+    reason, rows, out = Run(100, 3)
+    assert reason is None and [r["kind"] for r in rows].count("update") == 3 and not any(r["kind"] == "stop" for r in rows)
+    # A stop rule ends it after that update: the policy and the snapshot of that update are saved, the reason is in metrics and log.
+    reason, rows, out = Run(100, 5, stop=lambda update: "enough" if update == 2 else None, folder="b")
+    assert reason == "enough" and rows[-1] == {**rows[-1], "kind": "stop", "update": 2, "reason": "enough"}
+    assert (out / "policy.pt").exists() and (out / "snapshots" / "policy_u00002.pt").exists() and "stop at update 2: enough" in logs[-1]
+    # The scenario ends in the middle of the 3rd update: it ends after the 2 finished updates, as a normal stop (no exception).
+    reason, rows, out = Run(2, 10, folder="c")
+    assert reason.startswith("MatchEnded: the match ended") and rows[-1]["kind"] == "stop" and rows[-1]["update"] == 1
+    assert (out / "snapshots" / "policy_u00001.pt").exists()
+    assert [r["kind"] for r in rows].count("episode") == 2
 
 def test_env_check_loads_a_saved_policy_and_a_size_mismatch_says_both_sizes(ctf, tmp_path):
     torch = pytest.importorskip("torch")
