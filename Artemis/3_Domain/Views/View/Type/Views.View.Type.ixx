@@ -329,14 +329,18 @@ export namespace Views::View::Type
         std::array<ViewNotice, k_ViewNotices> Notices{};
     };
 
-    // The two arrows of the observation of an agent (entries 7-10 and 14-17 of ObserveBatch): from its feet to the enemy flag and to its own stand.
+    // The four targets of the observation v2 of an agent (D396, D386): from its feet to the enemy flag, its own stand, its own flag and the enemy stand.
     // note: A target that does not apply is false and zero, like the entries of the observation.
     struct ObsTargets
     {
-        bool HasFlag{};
-        Vec3 Flag{};
-        bool HasStand{};
-        Vec3 Stand{};
+        bool HasEnemyFlag{};
+        Vec3 EnemyFlag{};
+        bool HasOwnStand{};
+        Vec3 OwnStand{};
+        bool HasOwnFlag{};
+        Vec3 OwnFlag{};
+        bool HasEnemyStand{};
+        Vec3 EnemyStand{};
         Vec3 From{};
     };
 

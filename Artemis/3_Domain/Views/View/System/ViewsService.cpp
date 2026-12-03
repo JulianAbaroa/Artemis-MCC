@@ -155,6 +155,12 @@ namespace
         return Vec3{ feet.X + k_WorldUp.X * ray.Height, feet.Y + k_WorldUp.Y * ray.Height, feet.Z + k_WorldUp.Z * ray.Height };
     }
 
+    // return: Whether a stand position is set (a stand at the exact origin is read as none, like the observation).
+    auto IsPlaced(const Vec3& position) -> bool
+    {
+        return position.X != 0.0f || position.Y != 0.0f || position.Z != 0.0f;
+    }
+
     // What the casts of every agent of an Update share.
     struct RayContext
     {
@@ -708,14 +714,20 @@ namespace Views::View::System
         targets.From = view.Self.Feet;
         if (view.Head.Side == Team::Neutral) return targets;
 
+        const ViewFlag& own{ view.Flags[0] };
         const ViewFlag& enemy{ view.Flags[1] };
-        const Vec3& stand{ view.Flags[0].StandPosition };
 
-        targets.HasFlag = enemy.HasFlag;
-        if (targets.HasFlag) targets.Flag = enemy.Position;
+        targets.HasEnemyFlag = enemy.HasFlag;
+        if (targets.HasEnemyFlag) targets.EnemyFlag = enemy.Position;
 
-        targets.HasStand = stand.X != 0.0f || stand.Y != 0.0f || stand.Z != 0.0f;
-        if (targets.HasStand) targets.Stand = stand;
+        targets.HasOwnFlag = own.HasFlag;
+        if (targets.HasOwnFlag) targets.OwnFlag = own.Position;
+
+        targets.HasOwnStand = IsPlaced(own.StandPosition);
+        if (targets.HasOwnStand) targets.OwnStand = own.StandPosition;
+
+        targets.HasEnemyStand = IsPlaced(enemy.StandPosition);
+        if (targets.HasEnemyStand) targets.EnemyStand = enemy.StandPosition;
 
         return targets;
     }
