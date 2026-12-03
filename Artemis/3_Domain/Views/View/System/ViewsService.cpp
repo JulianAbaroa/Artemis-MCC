@@ -22,6 +22,7 @@ import std;
 namespace
 {
     using Common::Math::Type::Vec3;
+    using Common::Math::Type::k_WorldUp;
     using Common::Semantic::Type::Binding;
     using Common::Semantic::Type::FlagState;
     using Common::Team::Type::Team;
@@ -147,6 +148,13 @@ namespace
         return PatternDirection(ray, forward, left, Vec3{ 0.0f, 0.0f, 1.0f });
     }
 
+    // return: Where a ray of the pattern starts: Height above the feet along the world up when the row has one, else the common origin.
+    auto PatternOriginOf(const PatternRay& ray, const Vec3& rayOrigin, const Vec3& feet) -> Vec3
+    {
+        if (!ray.HasHeight) return rayOrigin;
+        return Vec3{ feet.X + k_WorldUp.X * ray.Height, feet.Y + k_WorldUp.Y * ray.Height, feet.Z + k_WorldUp.Z * ray.Height };
+    }
+
     // What the casts of every agent of an Update share.
     struct RayContext
     {
@@ -207,7 +215,8 @@ namespace
 
     // Casts the aim ray and the rays of the pattern of one agent through the shared scene, with the exclusion of its row.
     // note: The aim ray starts at the eye (Eye is zero when the biped has no tag: then it does not fire). The perception rays start at the
-    // bounding center of the vehicle the biped rides, or of the biped, and their frame is the heading of the aim (D311).
+    // bounding center of the vehicle the biped rides, or of the biped, unless the row has a height (then Self.Feet plus the height), and
+    // their frame is the heading of the aim (D311).
     auto CastViewRays(View& view, const Player& player, const Vec3& aim, bool hasEye, std::size_t row, const RayContext& context) -> void
     {
         const SelfExclusion& exclusion{ context.Exclusions[row] };
@@ -225,14 +234,22 @@ namespace
         view.RayOrigin = origin;
 
         float radius{ 0.0f };
-        for (const PatternRay& ray : k_PatternRays) radius = (std::max)(radius, ray.Range);
+        for (const PatternRay& ray : k_PatternRays)
+        {
+            const Vec3 start{ PatternOriginOf(ray, origin, view.Self.Feet) };
+            const float dx{ start.X - origin.X };
+            const float dy{ start.Y - origin.Y };
+            const float dz{ start.Z - origin.Z };
+            radius = (std::max)(radius, ray.Range + std::sqrt(dx * dx + dy * dy + dz * dz));
+        }
         const SceneReach reach{ GatherSceneReach(context.Scene, exclusion, origin, radius, nullptr) };
 
         for (std::size_t index{ 0 }; index < k_PatternRays.size(); ++index)
         {
             const PatternRay& ray{ k_PatternRays[index] };
             const Vec3 direction{ PatternDirectionAt(ray, view.Self.FrameYaw) };
-            FillRayHit(view.Rays[index], CastSceneRayReach(context.Caster, context.Scene, reach, exclusion, origin, direction, ray.Range, nullptr), context, player.Team);
+            const Vec3 start{ PatternOriginOf(ray, origin, view.Self.Feet) };
+            FillRayHit(view.Rays[index], CastSceneRayReach(context.Caster, context.Scene, reach, exclusion, start, direction, ray.Range, nullptr), context, player.Team);
         }
     }
 
@@ -745,7 +762,7 @@ namespace Views::View::System
             const PatternRay& ray{ k_PatternRays[index] };
             const ViewRayHit& source{ view.Rays[index] };
             RaycastHit hit{};
-            hit.Origin = view.RayOrigin;
+            hit.Origin = PatternOriginOf(ray, view.RayOrigin, view.Self.Feet);
             hit.Direction = PatternDirectionAt(ray, view.Self.FrameYaw);
             hit.MaxDistance = ray.Range;
             hit.Kind = source.Kind;

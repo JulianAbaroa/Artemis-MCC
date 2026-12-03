@@ -22,10 +22,13 @@ import std;
 
 namespace
 {
+    using Common::Math::Type::Triangle;
     using Common::Math::Type::Vec3;
     using Common::Semantic::Type::Function;
     using Common::Team::Type::Team;
     using Blam::MapModel::Definitions::Type::Bipd::Bipd;
+    using Blam::MapModel::Definitions::Type::Coll::Coll;
+    using Blam::MapModel::Definitions::Type::Coll::CollMesh;
     using Blam::Runtime::Object::Type::Alive::AliveObject;
     using Perception::Entities::Type::Entities;
     using Perception::Entities::Type::Entity;
@@ -39,6 +42,7 @@ namespace
     using Tests::Support::ViewScene::MakeObject;
     using Tests::Support::ViewScene::MakePlane;
     using Views::Raycast::Type::HitKind;
+    using Views::Raycast::Type::Pattern::k_PatternRays;
     using Views::View::System::FindObservedView;
     using Views::View::System::ObservedPlayerOf;
     using Views::View::System::RaycastsOf;
@@ -55,10 +59,12 @@ namespace
     constexpr std::uint32_t k_WeaponA{ 0xAA010021 };
     constexpr std::uint32_t k_BipedA{ 0xEC010011 };
     constexpr std::uint32_t k_BipedB{ 0xEC020012 };
+    constexpr std::uint32_t k_WallD{ 0xEC030013 };
 
     constexpr std::string_view k_SpartanTag{ "test\\spartan" };
     constexpr std::string_view k_EliteTag{ "test\\elite" };
     constexpr std::string_view k_RifleTag{ "test\\rifle" };
+    constexpr std::string_view k_WallTag{ "test\\wall" };
 
     auto MakePlayer(std::uint32_t handle, std::uint32_t biped, Team team, const Vec3& aim, bool isAlive) -> Player
     {
@@ -74,8 +80,21 @@ namespace
         return player;
     }
 
+    // return: A wall of 2 x 0.2 m in the plane x = 0 of its object, from z = 0.8 to 1.0.
+    auto MakeWall(std::string_view name) -> Coll
+    {
+        Coll coll{ MakePlane(name, 0, 0.0f) };
+        CollMesh& mesh{ coll.Meshes[0] };
+        mesh.Triangles = { Triangle{ { 0.0f, -1.0f, 0.8f }, { 0.0f, 1.0f, 0.8f }, { 0.0f, 1.0f, 1.0f } },
+            Triangle{ { 0.0f, -1.0f, 0.8f }, { 0.0f, 1.0f, 1.0f }, { 0.0f, -1.0f, 1.0f } } };
+        mesh.LocalMin = { 0.0f, -1.0f, 0.8f };
+        mesh.LocalMax = { 0.0f, 1.0f, 1.0f };
+        return coll;
+    }
+
     // Player A (blue) at the origin with a rifle it carries, player B at x = -5, and a dead player C. A plane crosses the x axis in front of A
     // (its biped, at x = 2), another one crosses the y axis beside A (its rifle, at y = 2) and the one of B is where B stands (x = -5).
+    // A low wall D at x = 2 (y within 1 m, z from 0.8 to 1.0 m) is in front of A at the height of its jump probe and above the others.
     class ViewRaysTests : public ::testing::Test, protected Chain
     {
     protected:
@@ -85,6 +104,7 @@ namespace
             definitions.m_Coll.Add("test\\plane_front", MakePlane("test\\plane_front", 0, 2.0f));
             definitions.m_Coll.Add("test\\plane_side", MakePlane("test\\plane_side", 1, 2.0f));
             definitions.m_Coll.Add("test\\plane_here", MakePlane("test\\plane_here", 0, 0.0f));
+            definitions.m_Coll.Add(std::string{ k_WallTag }, MakeWall(k_WallTag));
             Bipd bipd{};
             bipd.StandingCameraHeight = 0.62f;
             bipd.CrouchingCameraHeight = 0.42f;
@@ -94,6 +114,7 @@ namespace
             m_Resolved.m_WorldStore.LinkObjectColl(std::string{ k_SpartanTag }, "test\\plane_front");
             m_Resolved.m_WorldStore.LinkObjectColl(std::string{ k_RifleTag }, "test\\plane_side");
             m_Resolved.m_WorldStore.LinkObjectColl(std::string{ k_EliteTag }, "test\\plane_here");
+            m_Resolved.m_WorldStore.LinkObjectColl(std::string{ k_WallTag }, std::string{ k_WallTag });
             m_Resolved.m_WorldStore.Freeze();
 
             AliveObject weapon{ MakeObject(k_WeaponA, 0x3001, k_RifleTag, { 0.0f, 0.0f, 0.0f }) };
@@ -101,6 +122,7 @@ namespace
             m_Tables.m_ObjectStore.AddObject(k_BipedA, MakeObject(k_BipedA, 0x3002, k_SpartanTag, { 0.0f, 0.0f, 0.0f }));
             m_Tables.m_ObjectStore.AddObject(k_WeaponA, weapon);
             m_Tables.m_ObjectStore.AddObject(k_BipedB, MakeObject(k_BipedB, 0x3003, k_EliteTag, { -5.0f, 0.0f, 0.0f }));
+            m_Tables.m_ObjectStore.AddObject(k_WallD, MakeObject(k_WallD, 0x3004, k_WallTag, { 2.0f, 0.0f, 0.0f }));
             m_Tables.m_ObjectStore.Publish();
 
             this->PublishEntities(Team::Red);
@@ -108,7 +130,8 @@ namespace
 
             ObjectNodes nodes{};
             nodes.Nodes = { ObjectNode{ .Handle = k_WeaponA, .ParentHandle = k_BipedA },
-                ObjectNode{ .Handle = k_BipedA, .FirstChild = 0, .ChildCount = 1 }, ObjectNode{ .Handle = k_BipedB } };
+                ObjectNode{ .Handle = k_BipedA, .FirstChild = 0, .ChildCount = 1 }, ObjectNode{ .Handle = k_BipedB },
+                ObjectNode{ .Handle = k_WallD } };
             nodes.Children = { k_WeaponA };
             m_Environment.m_ObjectGraphStore.Publish(std::move(nodes));
         }
@@ -155,31 +178,42 @@ TEST_F(ViewRaysTests, ExclusionNeverHitsOwnBipedOrCarried)
     ASSERT_TRUE(a.Head.IsComputed);
     ASSERT_TRUE(b.Head.IsComputed);
 
-    // Rays of the pattern: 0 right, 1 left (+y), 4 forward (+x), 5 back (-x). A does not see its own biped plane in front of it, nor the one of
-    // the rifle it carries on its left: both are excluded. Behind it the plane of B is hit.
-    EXPECT_EQ(a.Rays[4].Kind, HitKind::None);
-    EXPECT_EQ(a.Rays[4].Distance, 20.0f);
-    EXPECT_EQ(a.Rays[1].Kind, HitKind::None);
+    // Rays of the pattern: 0 forward (+x), 2 left (+y), 4 back (-x), 6 right (range 10). A does not see its own biped plane in front of it, nor
+    // the one of the rifle it carries on its left: both are excluded. Behind it the plane of B is hit.
     EXPECT_EQ(a.Rays[0].Kind, HitKind::None);
-    EXPECT_EQ(a.Rays[5].Kind, HitKind::Dynamic);
-    EXPECT_NEAR(a.Rays[5].Distance, 5.0f, 1.0e-3f);
-    EXPECT_EQ(a.Rays[5].Function, Function::Combatant);
-    EXPECT_EQ(a.Rays[5].Relation, ViewRelation::Enemy);
+    EXPECT_EQ(a.Rays[0].Distance, 10.0f);
+    EXPECT_EQ(a.Rays[2].Kind, HitKind::None);
+    EXPECT_EQ(a.Rays[6].Kind, HitKind::None);
+    EXPECT_EQ(a.Rays[4].Kind, HitKind::Dynamic);
+    EXPECT_NEAR(a.Rays[4].Distance, 5.0f, 1.0e-3f);
+    EXPECT_EQ(a.Rays[4].Function, Function::Combatant);
+    EXPECT_EQ(a.Rays[4].Relation, ViewRelation::Enemy);
     EXPECT_EQ(a.AimHit.Kind, HitKind::None);
 
     // The same planes do hit the rays of B: the plane of A at 7 m in front, and the rifle of A beside it, a weapon with no team.
-    EXPECT_EQ(b.Rays[4].Kind, HitKind::Dynamic);
-    EXPECT_NEAR(b.Rays[4].Distance, 7.0f, 1.0e-3f);
-    EXPECT_EQ(b.Rays[4].Function, Function::Combatant);
-    EXPECT_EQ(b.Rays[4].Relation, ViewRelation::Enemy);
-    EXPECT_EQ(b.Rays[1].Kind, HitKind::Dynamic);
-    EXPECT_NEAR(b.Rays[1].Distance, 2.0f, 1.0e-3f);
-    EXPECT_EQ(b.Rays[1].Function, Function::Weapon);
-    EXPECT_EQ(b.Rays[1].Relation, ViewRelation::Neutral);
+    EXPECT_EQ(b.Rays[0].Kind, HitKind::Dynamic);
+    EXPECT_NEAR(b.Rays[0].Distance, 7.0f, 1.0e-3f);
+    EXPECT_EQ(b.Rays[0].Function, Function::Combatant);
+    EXPECT_EQ(b.Rays[0].Relation, ViewRelation::Enemy);
+    EXPECT_EQ(b.Rays[2].Kind, HitKind::Dynamic);
+    EXPECT_NEAR(b.Rays[2].Distance, 2.0f, 1.0e-3f);
+    EXPECT_EQ(b.Rays[2].Function, Function::Weapon);
+    EXPECT_EQ(b.Rays[2].Relation, ViewRelation::Neutral);
+}
 
-    // The two rays that the pattern leaves free stay zero.
-    EXPECT_EQ(a.Rays[14].Kind, HitKind::None);
-    EXPECT_EQ(a.Rays[15].Distance, 0.0f);
+// A row with a height starts at the feet plus the height, not at the center: the wall at 0.8 to 1.0 m is hit by the jump probe (0.9) and not by
+// the crouch probe (0.5) nor by the forward ray from the center (0).
+TEST_F(ViewRaysTests, RayWithHeightStartsAtTheFeetPlusTheHeight)
+{
+    const ViewTable table{ this->Compute(AgentSet::All()) };
+    const View& a{ table[0] };
+    ASSERT_TRUE(a.Head.IsComputed);
+
+    EXPECT_EQ(a.Rays[0].Kind, HitKind::None);
+    EXPECT_EQ(a.Rays[14].Kind, HitKind::Dynamic);
+    EXPECT_NEAR(a.Rays[14].Distance, 2.0f, 1.0e-3f);
+    EXPECT_EQ(a.Rays[15].Kind, HitKind::None);
+    EXPECT_EQ(a.Rays[15].Distance, 3.0f);
 }
 
 TEST_F(ViewRaysTests, AimHitRelationIsEnemyAllyNeutral)
@@ -312,18 +346,22 @@ TEST_F(ViewRaysTests, RaycastsOfRebuildsTheRaysOfTheView)
     EXPECT_EQ(rebuilt.AimHit.Hit, view.AimHit.Kind != HitKind::None);
     EXPECT_EQ(rebuilt.AimHit.MaxDistance, view.AimHit.MaxDistance);
 
-    ASSERT_EQ(rebuilt.PerceptionHits.size(), 14u);
+    ASSERT_EQ(rebuilt.PerceptionHits.size(), k_PatternRays.size());
     for (std::size_t index{ 0 }; index < rebuilt.PerceptionHits.size(); ++index)
     {
         const auto& hit{ rebuilt.PerceptionHits[index] };
         const auto& ray{ view.Rays[index] };
         const float length{ std::sqrt(hit.Direction.X * hit.Direction.X + hit.Direction.Y * hit.Direction.Y + hit.Direction.Z * hit.Direction.Z) };
         EXPECT_NEAR(length, 1.0f, 1.0e-5f) << index;
-        EXPECT_EQ(hit.MaxDistance, 20.0f) << index;
+        EXPECT_EQ(hit.MaxDistance, k_PatternRays[index].Range) << index;
+        EXPECT_EQ(hit.Origin.Z, k_PatternRays[index].HasHeight ? view.Self.Feet.Z + k_PatternRays[index].Height : view.RayOrigin.Z) << index;
         EXPECT_EQ(hit.Hit, ray.Kind != HitKind::None) << index;
         if (hit.Hit) EXPECT_NEAR(hit.Origin.X + hit.Direction.X * ray.Distance, hit.Point.X, 1.0e-4f) << index;
     }
-    EXPECT_NEAR(rebuilt.PerceptionHits[4].Direction.X, 1.0f, 1.0e-5f);
+    EXPECT_NEAR(rebuilt.PerceptionHits[0].Direction.X, 1.0f, 1.0e-5f);
+    EXPECT_NEAR(rebuilt.PerceptionHits[14].Origin.Z, view.Self.Feet.Z + 0.9f, 1.0e-5f);
+    EXPECT_NEAR(rebuilt.PerceptionHits[15].Origin.Z, view.Self.Feet.Z + 0.5f, 1.0e-5f);
+    EXPECT_TRUE(rebuilt.PerceptionHits[14].Hit);
 
     // A dead agent has no rays, and its aim was not cast.
     const auto dead{ RaycastsOf(table[2]) };

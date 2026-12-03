@@ -1,21 +1,28 @@
 <?xml version='1.0' encoding='utf-8'?>
-<!-- Pattern of the perception rays of a View (D311). One row per ray, in the frame of the agent: yaw in degrees from its forward, positive to the
-     left, pitch in degrees from the horizontal, positive up, and the range in world units. Tools/TagTranspiler/GenerateViews.py generates
-     Views.Raycast.Type:Pattern from it. The rows are a cube (6 faces and 8 corners, range 20). The frame is the heading of the aim on the ground
-     plane, with the world up. At most 16 rows (k_ViewRayCount of Views.View.Type). -->
+<!-- Pattern of the perception rays of a View (D311, D395). One row per ray, in the frame of the agent: yaw in degrees from its forward, positive to
+     the left, pitch in degrees from the horizontal, positive up, and the range in world units. The optional height is in world units above the
+     feet of the agent (Self.Feet) and the ray starts there along the world up. A row without height starts at the bounding center of the biped or
+     of its vehicle (View.RayOrigin). Tools/TagTranspiler/GenerateViews.py generates Views.Raycast.Type:Pattern from it. The 16 rows are 8
+     horizontal rays, 4 down diagonals, one down, one up and two forward probes at the height of a jump and of a crouch. The order of the rows
+     is the order of the observation: do not change it without changing the observation. ALL ranges, pitches and the two heights are
+     PROVISIONAL (not calibrated): ranges and pitch are calibrated in Map C1 with the View rays layer, the jump probe in C4 and the crouch
+     probe in C7 (JMP.1). The frame is the heading of the aim on the ground plane, with the world up. At most 16 rows (k_ViewRayCount of
+     Views.View.Type). -->
 <rays>
-	<ray yaw="-90" pitch="0" range="20" doc="right face" />
-	<ray yaw="90" pitch="0" range="20" doc="left face" />
-	<ray yaw="0" pitch="90" range="20" doc="up face" />
-	<ray yaw="0" pitch="-90" range="20" doc="down face" />
-	<ray yaw="0" pitch="0" range="20" doc="forward face" />
-	<ray yaw="180" pitch="0" range="20" doc="back face" />
-	<ray yaw="-45" pitch="35.2643897" range="20" doc="right up forward corner" />
-	<ray yaw="-135" pitch="35.2643897" range="20" doc="right up back corner" />
-	<ray yaw="-45" pitch="-35.2643897" range="20" doc="right down forward corner" />
-	<ray yaw="-135" pitch="-35.2643897" range="20" doc="right down back corner" />
-	<ray yaw="45" pitch="35.2643897" range="20" doc="left up forward corner" />
-	<ray yaw="135" pitch="35.2643897" range="20" doc="left up back corner" />
-	<ray yaw="45" pitch="-35.2643897" range="20" doc="left down forward corner" />
-	<ray yaw="135" pitch="-35.2643897" range="20" doc="left down back corner" />
+	<ray yaw="0" pitch="0" range="10" doc="horizontal forward" />
+	<ray yaw="45" pitch="0" range="10" doc="horizontal forward left" />
+	<ray yaw="90" pitch="0" range="10" doc="horizontal left" />
+	<ray yaw="135" pitch="0" range="10" doc="horizontal back left" />
+	<ray yaw="180" pitch="0" range="10" doc="horizontal back" />
+	<ray yaw="-135" pitch="0" range="10" doc="horizontal back right" />
+	<ray yaw="-90" pitch="0" range="10" doc="horizontal right" />
+	<ray yaw="-45" pitch="0" range="10" doc="horizontal forward right" />
+	<ray yaw="45" pitch="-30" range="4" doc="down diagonal forward left" />
+	<ray yaw="135" pitch="-30" range="4" doc="down diagonal back left" />
+	<ray yaw="-135" pitch="-30" range="4" doc="down diagonal back right" />
+	<ray yaw="-45" pitch="-30" range="4" doc="down diagonal forward right" />
+	<ray yaw="0" pitch="-90" range="3" doc="down" />
+	<ray yaw="0" pitch="90" range="5" doc="up" />
+	<ray yaw="0" pitch="0" range="3" height="0.9" doc="jump probe forward" />
+	<ray yaw="0" pitch="0" range="3" height="0.5" doc="crouch probe forward" />
 </rays>

@@ -12,26 +12,32 @@ export namespace Views::Raycast::Type::Pattern
         float Yaw{};
         float Pitch{};
         float Range{};
+        // Whether the ray starts at Height above the feet of the agent. False: it starts at the center of the biped or of its vehicle.
+        // Height has no meaning then, and 0 is a valid height.
+        bool HasHeight{};
+        float Height{};
     };
 
     // Rays of the pattern, in the order of the rows of the table.
-    inline constexpr std::size_t k_PatternRayCount{ 14 };
+    inline constexpr std::size_t k_PatternRayCount{ 16 };
 
-    inline constexpr std::array<PatternRay, 14> k_PatternRays
+    inline constexpr std::array<PatternRay, 16> k_PatternRays
     {{
-        { .Yaw = -90.0f, .Pitch = 0.0f, .Range = 20.0f },
-        { .Yaw = 90.0f, .Pitch = 0.0f, .Range = 20.0f },
-        { .Yaw = 0.0f, .Pitch = 90.0f, .Range = 20.0f },
-        { .Yaw = 0.0f, .Pitch = -90.0f, .Range = 20.0f },
-        { .Yaw = 0.0f, .Pitch = 0.0f, .Range = 20.0f },
-        { .Yaw = 180.0f, .Pitch = 0.0f, .Range = 20.0f },
-        { .Yaw = -45.0f, .Pitch = 35.2643897f, .Range = 20.0f },
-        { .Yaw = -135.0f, .Pitch = 35.2643897f, .Range = 20.0f },
-        { .Yaw = -45.0f, .Pitch = -35.2643897f, .Range = 20.0f },
-        { .Yaw = -135.0f, .Pitch = -35.2643897f, .Range = 20.0f },
-        { .Yaw = 45.0f, .Pitch = 35.2643897f, .Range = 20.0f },
-        { .Yaw = 135.0f, .Pitch = 35.2643897f, .Range = 20.0f },
-        { .Yaw = 45.0f, .Pitch = -35.2643897f, .Range = 20.0f },
-        { .Yaw = 135.0f, .Pitch = -35.2643897f, .Range = 20.0f },
+        { .Yaw = 0.0f, .Pitch = 0.0f, .Range = 10.0f },
+        { .Yaw = 45.0f, .Pitch = 0.0f, .Range = 10.0f },
+        { .Yaw = 90.0f, .Pitch = 0.0f, .Range = 10.0f },
+        { .Yaw = 135.0f, .Pitch = 0.0f, .Range = 10.0f },
+        { .Yaw = 180.0f, .Pitch = 0.0f, .Range = 10.0f },
+        { .Yaw = -135.0f, .Pitch = 0.0f, .Range = 10.0f },
+        { .Yaw = -90.0f, .Pitch = 0.0f, .Range = 10.0f },
+        { .Yaw = -45.0f, .Pitch = 0.0f, .Range = 10.0f },
+        { .Yaw = 45.0f, .Pitch = -30.0f, .Range = 4.0f },
+        { .Yaw = 135.0f, .Pitch = -30.0f, .Range = 4.0f },
+        { .Yaw = -135.0f, .Pitch = -30.0f, .Range = 4.0f },
+        { .Yaw = -45.0f, .Pitch = -30.0f, .Range = 4.0f },
+        { .Yaw = 0.0f, .Pitch = -90.0f, .Range = 3.0f },
+        { .Yaw = 0.0f, .Pitch = 90.0f, .Range = 5.0f },
+        { .Yaw = 0.0f, .Pitch = 0.0f, .Range = 3.0f, .HasHeight = true, .Height = 0.9f },
+        { .Yaw = 0.0f, .Pitch = 0.0f, .Range = 3.0f, .HasHeight = true, .Height = 0.5f },
     }};
 }

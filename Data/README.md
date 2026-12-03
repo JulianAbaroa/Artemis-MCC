@@ -107,7 +107,7 @@ Writes the module `Common.Semantic.Type` (primary in `Artemis/1_Shared/Common/Se
 
 ## View rays and sight
 
-`Views/Rays.xml` is the pattern of the perception rays of a View (D311): one `<ray yaw pitch range>` per ray, in the frame of the aim of the agent (heading of the aim on the ground plane, world up, degrees, positive yaw to the left, positive pitch up, range in world units), at most 16. The rows are a cube (6 faces and 8 corners, range 20).
+`Views/Rays.xml` is the pattern of the perception rays of a View (D311): one `<ray yaw pitch range [height]>` per ray, in the frame of the aim of the agent (heading of the aim on the ground plane, world up, degrees, positive yaw to the left, positive pitch up, range in world units), at most 16. The optional `height` (world units above the feet of the agent, `Self.Feet`) starts the ray at feet + height along the world up, else it starts at `View.RayOrigin`; the generated `PatternRay` has `HasHeight` and `Height`. The 16 rows are those of D395 (8 horizontal, 4 down diagonals, down, up, jump and crouch probes), provisional, and their order is the order of the observation.
 
     python Tools/TagTranspiler/GenerateViews.py
 
