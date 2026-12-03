@@ -68,6 +68,7 @@
     <Compile Include="Agent\artemis\bridge.py" />
     <Compile Include="Agent\artemis\bridge_layout.py" />
     <Compile Include="Agent\artemis\match_setup.py" />
+    <Compile Include="Agent\artemis\ray_pattern.py" />
     <Compile Include="Agent\artemis\timeline.py" />
     <Compile Include="Agent\artemis\semantic.py" />
     <Compile Include="Agent\artemis\training\__init__.py" />

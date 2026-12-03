@@ -29,7 +29,7 @@ import tickdump  # noqa: E402
 from artemis import bridge_layout as L  # noqa: E402
 from artemis.bridge import Bridge, PublishedTick  # noqa: E402
 from artemis.env import ActionNvec  # noqa: E402
-from artemis.env.ctf import Observe, ObserveBatch  # noqa: E402
+from artemis.env.ctf import OBS_V2, Observe, ObserveBatch  # noqa: E402
 
 AGENTS = 16
 EVENTS = 64
@@ -119,6 +119,10 @@ def Main():
     results[f"observe{len(rows)}"] = Measure(lambda: ObserveBatch(views, published.match, last, nvec, 120.0), args.reps)
     results["observe16"] = Measure(lambda: ObserveBatch(views16, published.match, last16, nvec, 120.0), args.reps)
     results["observe1"] = Measure(lambda: Observe(first, published.match, last[0], nvec, 120.0), args.reps)
+    # The same with the observation v2 (RT1b): the cost of the tail and of the unit directions against the v1 above.
+    results[f"observe{len(rows)}_v2"] = Measure(lambda: ObserveBatch(views, published.match, last, nvec, 120.0, OBS_V2), args.reps)
+    results["observe16_v2"] = Measure(lambda: ObserveBatch(views16, published.match, last16, nvec, 120.0, OBS_V2), args.reps)
+    results["observe1_v2"] = Measure(lambda: Observe(first, published.match, last[0], nvec, 120.0, OBS_V2), args.reps)
 
     # new_events over a tick with 64 events: fresh state each time (the cursor starts over with the match).
     events = buffer.copy()
