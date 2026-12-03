@@ -129,6 +129,11 @@
     <ClCompile Include="Memory\Hook\FrameClockReader.ixx" />
     <ClCompile Include="Memory\Hook\ObserverCameraDetour.cpp" />
     <ClCompile Include="Memory\Hook\ObserverCameraDetour.ixx" />
+    <ClCompile Include="Memory\Hook\PlayerSpawnDetour.cpp" />
+    <ClCompile Include="Memory\Hook\PlayerSpawnDetour.ixx" />
+    <ClCompile Include="Memory\State\LocalSpawnStore.cpp" />
+    <ClCompile Include="Memory\State\LocalSpawnStore.ixx" />
+    <ClCompile Include="Memory\Type\PlayerSpawn.ixx" />
     <ClCompile Include="Memory\State\CameraOverrideStore.cpp" />
     <ClCompile Include="Memory\State\CameraOverrideStore.ixx" />
     <ClCompile Include="Memory\System\Camera\GameCameraService.cpp" />

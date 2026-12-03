@@ -122,6 +122,7 @@ export namespace DevTools::Viewer
                 // note: The HUD of a dead watched player is not hidden (D346): hiding it showed the first frames of the death text animation.
                 engine.m_RenderStore.SetGameHudHidden(m_OptionsStore.IsEnabled(Flag::HideGameHud));
                 engine.m_RenderStore.SetFirstPersonHidden(m_OptionsStore.IsEnabled(Flag::HideFirstPerson));
+                engine.m_LocalSpawnStore.SetOptionOn(m_OptionsStore.IsEnabled(Flag::LocalStaysOut));
 
                 // note: The overlay needs the depth copies of the first person mask, and the scene point draws only for an active Viewer. Without
                 // the Viewer neither is done.

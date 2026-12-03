@@ -420,6 +420,17 @@ export namespace Engine::Base::Memory::Type::Signature
 
     inline constexpr std::uint32_t k_ObserverCameraRva{ 0xC9CF8 };
 
+    // The function that gives a player his biped (Q128): bool(uint32 playerHandle, void* overridePosition), the result in AL. Called for every
+    // player without a unit from the player update of each tick (rva 0x47050), from 0x4633C and from 0x49487C. Hooked to keep the first local
+    // player out of the match. Read from haloreach.dll MD5 012f4079... on 2026-12-03.
+    inline constexpr Signature k_PlayerSpawnBipedPrologue
+    {
+        "PlayerSpawnBipedPrologue",
+        "48 8B C4 48 89 58 18 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 38 FC FF FF 48 81 EC 90 04 00 00"
+    };
+
+    inline constexpr std::uint32_t k_PlayerSpawnBipedRva{ 0x4A9C8 };
+
     // The function that makes an output user (view) show a player (A21 sec. 9, VW.9a, D340): void(uint32 outputUser, uint32 playerHandle). The
     // theater uses it to change who a view watches. It is called, not hooked. Found by RVA like the HUD passes.
     // Read from haloreach.dll MD5 012f4079...
@@ -481,6 +492,9 @@ export namespace Engine::Base::Memory::Type::Signature
 
     // Same rule for the observer camera.
     inline constexpr std::uint32_t k_ObserverCameraWindow{ 0 };
+
+    // Same rule for the player spawn.
+    inline constexpr std::uint32_t k_PlayerSpawnBipedWindow{ 0 };
 
     // Same rule for the first person functions.
     inline constexpr std::uint32_t k_FirstPersonWindow{ 0 };

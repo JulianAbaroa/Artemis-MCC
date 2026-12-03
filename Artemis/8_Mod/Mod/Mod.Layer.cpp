@@ -151,6 +151,9 @@ namespace Mod
             // The camera of the game is built by code of the game module too: its hook goes in and out with the engine.
             m_Base.m_ObserverCameraDetour.Install();
 
+            // The spawn of a player is code of the game module too: its hook keeps the local player out of the match when asked (Q128).
+            m_Base.m_PlayerSpawnDetour.Install();
+
             // The view assignment is called, not hooked, and it is code of the game module too.
             m_Base.m_PovService.Install();
         });
@@ -164,6 +167,7 @@ namespace Mod
             // from another thread by the game thread in its next frames (the tick hook is removed last, below).
             m_Base.m_PovService.Release(k_PovReleaseTimeout);
             m_Base.m_PovService.Uninstall();
+            m_Base.m_PlayerSpawnDetour.Uninstall();
             m_Base.m_ObserverCameraDetour.Uninstall();
             m_Render.m_FirstPersonDetour.Uninstall();
             m_Render.m_ChudDetour.Uninstall();
@@ -179,6 +183,7 @@ namespace Mod
         // The virtual input is not cleared: the sources picked in the UI stay across matches.
         m_Base.m_LifecycleService.OnCleanup([this] {
             m_Base.m_LocalUserStore.Cleanup();
+            m_Base.m_LocalSpawnStore.Cleanup();
             m_Control.m_PlayerActionStore.Cleanup();
             m_Control.m_AgentClientStore.Cleanup();
             m_Control.m_BotStore.Cleanup();
@@ -217,6 +222,7 @@ namespace Mod
     {
         m_Render.m_WndProcDetour.Uninstall();
         m_Render.m_GetRawInputDataDetour.Uninstall();
+        m_Base.m_PlayerSpawnDetour.Uninstall();
         m_Base.m_ObserverCameraDetour.Uninstall();
 
         m_Render.m_RenderService.RequestShutdown();

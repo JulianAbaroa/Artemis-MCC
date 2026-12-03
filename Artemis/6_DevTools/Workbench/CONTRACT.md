@@ -21,7 +21,7 @@ Group `6_DevTools` - static library inside the game process - the launcher, insp
   The end `skipped` is a clean end, like `gametype` and `limit`: it fails neither the match nor the scenario, and the report shows `end: "skipped"`.
   Every-tick demand (Q101): TickDump raises it while it records (from its start to its stop or its failure) and each bench match raises it
   for its whole duration, so the pipeline runs on every tick and the checks, the probes and the dump see every tick even if a client asked
-  for sparse. A match with `every_tick off` does not raise it, so a client may run the sparse mode there (the bench then sees only the
+  for sparse. Match key `local_spawn` (Q128, line `local_spawn off`, JSON field `"local_spawn": false` of `Tools/game.py`): the first local player never spawns in that match. `BenchUIService::BeginMatch` calls `LocalSpawnStore::SetBenchOn` with the key and `EndMatch` turns it off, so the option of the Viewer is never touched and a match without the key spawns the local player as before. A match with `every_tick off` does not raise it, so a client may run the sparse mode there (the bench then sees only the
   ticks of the decisions); it cannot go with `tickdump` or `events`. The `perf` block also has a `light` entry (ticks, mean and max in microseconds).
   Each match report also gets a `perf` block (omitted when the run had no sweeps): the cumulative telemetry counters and the Lockstep
   counters are photographed when the run begins and when it ends, and the difference gives ticks, wall, engine (without the Lockstep

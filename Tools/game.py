@@ -314,7 +314,7 @@ def PrintReport(report, asserter=AssertTickDump):
 
 
 MATCH_KEYS = {"name", "config", "preset", "map", "locals", "bots", "roster", "rosters", "setups", "scale", "max_ticks", "max_seconds", "checks", "repeat", "actions", "requests",
-              "probes", "tickdump", "events", "every_tick", "decodes", "inputs", "director"}
+              "probes", "tickdump", "events", "every_tick", "decodes", "inputs", "director", "local_spawn"}
 
 
 MAX_TEAMS = 8
@@ -417,6 +417,8 @@ def Compile(scenario, configs):
             raise ValueError(f"match {index + 1}: every_tick must be true or false, not {match['every_tick']!r}")
         if match.get("every_tick") is False and (match.get("tickdump") or match.get("events")):
             raise ValueError(f"match {index + 1}: every_tick false (sparse allowed, Q101) cannot go with tickdump or events")
+        if not isinstance(match.get("local_spawn", True), bool):
+            raise ValueError(f"match {index + 1}: local_spawn must be true or false, not {match['local_spawn']!r}")
         director = match.get("director")
         if director is not None and (not isinstance(director, str) or not director.strip() or any(c in director for c in "|\r\n")):
             raise ValueError(f"match {index + 1}: director must be the name of a sequence of the map (a non-empty string without | or line breaks), not {director!r}")
@@ -509,6 +511,9 @@ def Compile(scenario, configs):
                 lines.append("events")
             if match.get("every_tick") is False:
                 lines.append("every_tick off")
+            # Q128: the local player never spawns in this match (the spawn hook refuses his biped).
+            if match.get("local_spawn") is False:
+                lines.append("local_spawn off")
             # VW.16: the director of the Viewer plays this sequence of the map's shot library from the load of the match.
             if director is not None:
                 lines.append(f"director {director.strip()}")

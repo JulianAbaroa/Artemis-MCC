@@ -355,6 +355,21 @@
     <ClCompile Include="Memory\State\CameraOverrideStore.ixx">
       <Filter>Memory\State</Filter>
     </ClCompile>
+    <ClCompile Include="Memory\Hook\PlayerSpawnDetour.cpp">
+      <Filter>Memory\Hook</Filter>
+    </ClCompile>
+    <ClCompile Include="Memory\Hook\PlayerSpawnDetour.ixx">
+      <Filter>Memory\Hook</Filter>
+    </ClCompile>
+    <ClCompile Include="Memory\State\LocalSpawnStore.cpp">
+      <Filter>Memory\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Memory\State\LocalSpawnStore.ixx">
+      <Filter>Memory\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Memory\Type\PlayerSpawn.ixx">
+      <Filter>Memory\Type</Filter>
+    </ClCompile>
     <ClCompile Include="Memory\Type\ObserverCamera.ixx">
       <Filter>Memory\Type</Filter>
     </ClCompile>

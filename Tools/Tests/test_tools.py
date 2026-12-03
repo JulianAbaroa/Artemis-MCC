@@ -195,6 +195,29 @@ def test_game_compiles_every_tick_false_and_rejects_it_with_the_recorders():
             raise AssertionError(keys)
 
 
+def test_game_compiles_local_spawn_false_and_rejects_other_values():
+    sys.path.insert(0, TOOLS)
+    try:
+        game = LoadTool("game")
+    finally:
+        sys.path.remove(TOOLS)
+
+    def Lines(**keys):
+        scenario = {"name": "s", "matches": [dict({"name": "m", "config": "c"}, **keys)]}
+        return game.Compile(scenario, None)[0].splitlines()
+
+    assert "local_spawn off" in Lines(local_spawn=False)
+    assert not any(line.startswith("local_spawn") for line in Lines(local_spawn=True))
+    assert not any(line.startswith("local_spawn") for line in Lines())
+    for bad in ("no", 2, None):
+        try:
+            Lines(local_spawn=bad)
+        except ValueError as error:
+            assert "local_spawn" in str(error)
+        else:
+            raise AssertionError(bad)
+
+
 def LoadGame():
     sys.path.insert(0, TOOLS)
     try:
