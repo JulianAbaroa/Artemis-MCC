@@ -45,7 +45,9 @@ export namespace Engine::Base
         using MemoryReaderService = Engine::Base::Memory::System::MemoryReaderService;
         using GameCameraService = Engine::Base::Memory::System::GameCameraService;
         using CameraOverrideStore = Engine::Base::Memory::State::CameraOverrideStore;
+        using LocalSpawnStore = Engine::Base::Memory::State::LocalSpawnStore;
         using ObserverCameraDetour = Engine::Base::Memory::Hook::ObserverCameraDetour;
+        using PlayerSpawnDetour = Engine::Base::Memory::Hook::PlayerSpawnDetour;
         using FrameClockReader = Engine::Base::Memory::Hook::FrameClockReader;
 
         using MapVariantStore = Engine::Base::MapVariant::State::MapVariantStore;
@@ -80,6 +82,7 @@ export namespace Engine::Base
             m_CanAcceptAnyJoinRequestDetour(service.m_Log, m_AOBService, m_LocalUserStore),
             m_SessionJoinCheckPatch(service.m_Log, m_AOBService, m_LocalUserStore),
             m_ObserverCameraDetour(service.m_Log, m_AOBService, m_CameraOverrideStore),
+            m_PlayerSpawnDetour(service.m_Log, m_AOBService, m_LocalSpawnStore),
             m_FrameClockReader(m_MemoryReaderService, m_AOBService) {}
         ~Layer() = default;
 
@@ -94,6 +97,7 @@ export namespace Engine::Base
         MapVariantStore m_MapVariantStore{};
         MatchSetupStore m_MatchSetupStore{};
         CameraOverrideStore m_CameraOverrideStore{};
+        LocalSpawnStore m_LocalSpawnStore{};
         PovRequestStore m_PovRequestStore{};
         PovStatusStore m_PovStatusStore{};
 
@@ -119,6 +123,7 @@ export namespace Engine::Base
         CanAcceptAnyJoinRequestDetour m_CanAcceptAnyJoinRequestDetour;
         SessionJoinCheckPatch m_SessionJoinCheckPatch;
         ObserverCameraDetour m_ObserverCameraDetour;
+        PlayerSpawnDetour m_PlayerSpawnDetour;
         FrameClockReader m_FrameClockReader;
     };
 }

@@ -73,6 +73,9 @@ export namespace Engine::Base::Hook::System
     // note: Reads the code bytes of the match. The caller guards it with __try if the match can be stale.
     auto ResolveTlsIndex(std::uintptr_t match) -> const std::uint32_t*;
 
+    // return: Like ResolveTlsIndex for the signature k_TelemetryIdModifier found by the service, or nullptr if there is no match or reading it faults.
+    auto FindTlsIndex(Engine::Base::Memory::System::AOBService& aobService) -> const std::uint32_t*;
+
     // return: The engine thread context of the current thread, or 0 if the slot is out of range or holds no context.
     // note: The context lives in the thread local storage of the threads that run the engine (the game thread). Reads raw memory:
     // the caller guards it with __try where the slot can be wrong.

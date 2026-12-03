@@ -4,6 +4,7 @@ import Common.Log.System;
 import Services.Logs.State;
 import Services.Settings.State;
 import Services.Telemetry.State;
+import Engine.Base.Memory.State;
 import Engine.Base.Memory.System;
 import Engine.Base.Host.State;
 import Engine.Control.Input.State;
@@ -59,6 +60,8 @@ export namespace DevTools::Workbench::Bench::System
 
         using TickStore = Bridge::Codec::Tick::State::TickStore;
 
+        using LocalSpawnStore = Engine::Base::Memory::State::LocalSpawnStore;
+
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
 
         using TickDumpUIStore = DevTools::Workbench::TickDump::State::TickDumpUIStore;
@@ -78,7 +81,8 @@ export namespace DevTools::Workbench::Bench::System
             LifecycleStore& lifecycleStore, MatchConfigStore& matchConfigStore, MatchCycleStore& matchCycleStore,
             MatchConfigService& matchConfigService, MapVariantDecodeStore& mapVariantDecodeStore, MatchSetupService& matchSetupService,
             PresetService& presetService, MapVariantService& mapVariantService, TickStore& tickStore, TickDumpUIStore& tickDumpUIStore,
-            TelemetryStore& telemetryStore, BridgeService& bridgeService, BenchUIStore& benchUIStore, DirectorStore& directorStore) :
+            TelemetryStore& telemetryStore, BridgeService& bridgeService, BenchUIStore& benchUIStore, DirectorStore& directorStore,
+            LocalSpawnStore& localSpawnStore) :
             m_LogsStore(logsStore), m_Log(log), m_SettingsStore(settingsStore), m_TelemetryStore(telemetryStore),
             m_BridgeService(bridgeService),
             m_MemoryReaderService(memoryReaderService), m_LocalUserStore(localUserStore), m_PlayerActionStore(playerActionStore),
@@ -87,7 +91,7 @@ export namespace DevTools::Workbench::Bench::System
             m_MatchConfigService(matchConfigService), m_MapVariantDecodeStore(mapVariantDecodeStore), m_MatchSetupService(matchSetupService),
             m_PresetService(presetService),
             m_MapVariantService(mapVariantService), m_TickStore(tickStore), m_TickDumpUIStore(tickDumpUIStore),
-            m_BenchUIStore(benchUIStore), m_DirectorStore(directorStore) {}
+            m_BenchUIStore(benchUIStore), m_DirectorStore(directorStore), m_LocalSpawnStore(localSpawnStore) {}
         ~BenchUIService() = default;
 
         BenchUIService(const BenchUIService&) = delete;
@@ -126,6 +130,7 @@ export namespace DevTools::Workbench::Bench::System
         TickDumpUIStore& m_TickDumpUIStore;
         BenchUIStore& m_BenchUIStore;
         DirectorStore& m_DirectorStore;
+        LocalSpawnStore& m_LocalSpawnStore;
         // Held from the start of a match to the end of its tools, so the pipeline runs every tick during the match (Q101).
         EveryTickDemandToken m_EveryTickDemand{};
 

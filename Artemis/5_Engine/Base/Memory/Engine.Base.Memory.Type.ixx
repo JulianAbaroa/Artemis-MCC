@@ -4,4 +4,5 @@ export import :Signature;
 export import :GameCamera;
 export import :FrameClock;
 export import :ObserverCamera;
+export import :PlayerSpawn;
 export import :Store;

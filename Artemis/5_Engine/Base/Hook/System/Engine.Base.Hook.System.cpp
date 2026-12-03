@@ -174,6 +174,18 @@ namespace Engine::Base::Hook::System
         return *reinterpret_cast<const std::int16_t*>(gameEngine + k_GameEngineRoundIndex);
     }
 
+    auto FindTlsIndex(Engine::Base::Memory::System::AOBService& aobService) -> const std::uint32_t*
+    {
+        __try
+        {
+            return ResolveTlsIndex(aobService.FindPattern(Signature::k_TelemetryIdModifier));
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return nullptr;
+        }
+    }
+
     auto FindThreadContext(Engine::Base::Memory::System::AOBService& aobService) -> std::uintptr_t
     {
         __try

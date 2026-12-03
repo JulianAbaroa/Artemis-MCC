@@ -11,6 +11,7 @@ import Engine.Base.Host.State;
 import Engine.Control.Input.State;
 import Engine.Render.Window.System;
 import Engine.Control.Simulation.State;
+import Engine.Base.Memory.State;
 import Engine.Base.Memory.System;
 import Engine.Base.Memory.Hook;
 import Engine.Base.Pov.State;
@@ -43,6 +44,7 @@ namespace
     using Engine::Control::Simulation::State::BotStore;
     using Engine::Base::Memory::System::GameCameraService;
     using Engine::Base::Memory::Hook::FrameClockReader;
+    using Engine::Base::Memory::State::LocalSpawnStore;
     using Engine::Base::Memory::System::MemoryReaderService;
     using Engine::Base::Pov::State::PovRequestStore;
     using Engine::Base::Pov::State::PovStatusStore;
@@ -67,6 +69,7 @@ export namespace DevTools::Viewer::Access::Type
         MemoryReaderService& m_MemoryReaderService;
         GameCameraService& m_GameCameraService;
         FrameClockReader& m_FrameClockReader;
+        LocalSpawnStore& m_LocalSpawnStore;
         LifecycleService& m_LifecycleService;
         LifecycleStore& m_LifecycleStore;
         MatchConfigStore& m_MatchConfigStore;

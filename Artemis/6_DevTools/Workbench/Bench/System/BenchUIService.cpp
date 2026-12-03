@@ -797,6 +797,11 @@ namespace DevTools::Workbench::Bench::System
                 if (value != "off") return fail("every_tick takes off");
                 match.IsEveryTick = false;
             }
+            else if (key == "local_spawn")
+            {
+                if (value != "off") return fail("local_spawn takes off");
+                match.IsLocalStayingOut = true;
+            }
             else if (key == "director")
             {
                 const std::optional<std::string> sequence{ ParseSequenceRequest(value) };
@@ -1107,6 +1112,9 @@ namespace DevTools::Workbench::Bench::System
         // whatever was left.
         if (match.Director.empty()) m_DirectorStore.ClearLoadRequest();
         else m_DirectorStore.SetLoadRequest(match.Director, run.EngineStarts);
+
+        // The local player stays out of this match only (Q128): EndMatch gives the store back to the option of the Viewer.
+        m_LocalSpawnStore.SetBenchOn(match.IsLocalStayingOut);
 
         run.EngineDestroys = m_MatchCycleStore.GetEngineDestroys();
         run.Phase = BenchPhase::Launching;
@@ -1629,6 +1637,7 @@ namespace DevTools::Workbench::Bench::System
 
         m_MatchConfigService.CancelLaunch();
         m_DirectorStore.ClearLoadRequest();
+        m_LocalSpawnStore.SetBenchOn(false);
 
         // Back to the engine speed between matches, so the lobby and the next load run at normal speed.
         if (match.TimeScale.has_value()) m_LifecycleStore.SetRequestedTimeScale(0.0f);

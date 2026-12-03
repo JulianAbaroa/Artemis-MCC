@@ -151,6 +151,8 @@ export namespace DevTools::Workbench::Bench::Type
         bool IsEveryTick{ true };
         // Sequence of the shot library of the map that the director of the Viewer plays from the load of the match (VW.16). Empty asks for nothing.
         std::string Director{};
+        // Keeps the first local player out of the match (Q128): the spawn hook refuses his biped for this match only. The Viewer option is not touched.
+        bool IsLocalStayingOut{ false };
     };
 
     // List of matches the bench plays in order (H3). The same list is a rotation or a list of tests (D130).

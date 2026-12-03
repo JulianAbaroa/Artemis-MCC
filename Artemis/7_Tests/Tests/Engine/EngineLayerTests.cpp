@@ -20,7 +20,9 @@ import Bridge.Transport.Type;
 import Engine.Control.Input.State;
 import Engine.Control.Input.Hook;
 import Engine.Control.Input.System;
+import Engine.Base.Memory.State;
 import Engine.Base.Memory.System;
+import Engine.Base.Memory.Hook;
 import Engine.Base.Pov.Type;
 import Engine.Base.Hook.System;
 import Engine.Control.Simulation.State;
@@ -431,6 +433,62 @@ TEST(EngineLayerTests, SceneColorStoreKeepsTheSliderAndTheScaleAndTheShaderGetsT
     // The shader constants carry the scale, with or without a mask, and 1 by default.
     EXPECT_FLOAT_EQ(MakeMaskConstants(MaskContext{}, 1920, 1080).ColorScale, 1.0f);
     EXPECT_FLOAT_EQ(MakeMaskConstants(MaskContext{}, 1920, 1080, 0.25f).ColorScale, 0.25f);
+}
+
+TEST(EngineLayerTests, PlayerSpawnDetourWithoutTheGameInstallsNothing)
+{
+    Services::Layer service{};
+    Engine::Base::Layer base{ service };
+
+    // No haloreach.dll in the process: the function is not found and nothing is hooked, so the local player would spawn as in the game.
+    EXPECT_FALSE(base.m_PlayerSpawnDetour.Install());
+    base.m_PlayerSpawnDetour.Uninstall();
+}
+
+TEST(EngineLayerTests, LocalSpawnStoreKeepsTheOptionAndTheBenchApartAndCountsOnceAMatch)
+{
+    Engine::Base::Memory::State::LocalSpawnStore store{};
+
+    EXPECT_FALSE(store.IsKeptOut());
+
+    // The bench key is the one the bench gives back at the end of its match: the option the user set stays as it was.
+    store.SetOptionOn(true);
+    store.SetBenchOn(true);
+    store.SetBenchOn(false);
+    EXPECT_TRUE(store.IsKeptOut());
+    store.SetOptionOn(false);
+    EXPECT_FALSE(store.IsKeptOut());
+    store.SetBenchOn(true);
+    EXPECT_TRUE(store.IsKeptOut());
+
+    // Only the first refusal of a match asks for the log, and the cleanup of a match keeps the requests.
+    EXPECT_TRUE(store.CountBlocked());
+    EXPECT_FALSE(store.CountBlocked());
+    EXPECT_EQ(store.GetBlockedCount(), 2u);
+    store.Cleanup();
+    EXPECT_EQ(store.GetBlockedCount(), 0u);
+    EXPECT_TRUE(store.IsKeptOut());
+    EXPECT_TRUE(store.CountBlocked());
+}
+
+TEST(EngineLayerTests, LocalSpawnIsRefusedOnlyForTheLocalPlayerWhenAsked)
+{
+    using Engine::Base::Memory::Hook::PlayerSpawnDetour;
+
+    constexpr std::uint32_t k_NoHandle{ 0xFFFFFFFF };
+    constexpr std::uint32_t k_Local{ 0x1234'0002 };
+
+    EXPECT_TRUE(PlayerSpawnDetour::IsLocalSpawnRefused(true, k_Local, k_Local));
+
+    // The caller can pass only the table index or the handle with another salt: the index decides.
+    EXPECT_TRUE(PlayerSpawnDetour::IsLocalSpawnRefused(true, 0x0002, k_Local));
+    EXPECT_TRUE(PlayerSpawnDetour::IsLocalSpawnRefused(true, 0x9999'0002, k_Local));
+
+    // A bot, the option off, and a mapping or a caller without a player all go to the game.
+    EXPECT_FALSE(PlayerSpawnDetour::IsLocalSpawnRefused(true, 0x1234'0003, k_Local));
+    EXPECT_FALSE(PlayerSpawnDetour::IsLocalSpawnRefused(false, k_Local, k_Local));
+    EXPECT_FALSE(PlayerSpawnDetour::IsLocalSpawnRefused(true, k_Local, k_NoHandle));
+    EXPECT_FALSE(PlayerSpawnDetour::IsLocalSpawnRefused(true, k_NoHandle, k_NoHandle));
 }
 
 TEST(EngineLayerTests, ObserverCameraDetourWithoutTheGameInstallsNothing)
