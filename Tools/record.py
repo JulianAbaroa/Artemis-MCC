@@ -8,12 +8,12 @@ open with the WebSocket server on (Tools > WebSocket Server Settings, port 4455)
 ({"host": "localhost", "port": 4455, "password": "..."}; host and port are optional) or in the variable ARTEMIS_OBS_PASSWORD. It is
 never printed and never lives in the repo.
 
-    Tools\record.bat "Ignore\Content\Episode 1\grabaciones.json" --dry-run      checks everything, plays and records nothing
-    Tools\record.bat "Ignore\Content\Episode 1\grabaciones.json" --only R3,R8   only those takes (a disabled take runs if named)
-    Tools\record.bat "Ignore\Content\Episode 1\grabaciones.json"                 the whole plan, then go away
+    Tools\record.bat "Ignore\Content\Episodios\E01\grabaciones.json" --dry-run      checks everything, plays and records nothing
+    Tools\record.bat "Ignore\Content\Episodios\E01\grabaciones.json" --only R3,R8   only those takes (a disabled take runs if named)
+    Tools\record.bat "Ignore\Content\Episodios\E01\grabaciones.json"                 the whole plan, then go away
 
 Plan (JSON, paths relative to the repo):
-  { "name": "E01", "config": "Map M.1", "snapshots": "Agent/runs/hitoa_noche/snapshots", "output": "Ignore/Content/Episode 1/Grabaciones",
+  { "name": "E01", "config": "Map M.1", "snapshots": "Agent/runs/hitoa_noche/snapshots", "output": "Ignore/Content/Episodios/E01/Grabaciones",
     "max_seconds": 150, "tail_seconds": 3, "takes": [ { "id", "red", "blue", "scale", "rounds", "sequence", "note", optional "config",
     "max_seconds", "tail_seconds", "enabled", "manual" } ] }
   red is --policy (the lowest Team, Red) and blue is --policy2: "u02300" is <snapshots>/policy_u02300.pt, seek / random are themselves,
@@ -1007,7 +1007,7 @@ def Execute(args, plan, takes, scenario, game, obs, plan_path, keys_factory=None
 
 def Main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("plan", help="the plan, e.g. Ignore\\Content\\Episode 1\\grabaciones.json")
+    parser.add_argument("plan", help="the plan, e.g. Ignore\\Content\\Episodios\\E01\\grabaciones.json")
     parser.add_argument("--only", help="comma separated take ids (a disabled take runs if named)")
     parser.add_argument("--dry-run", action="store_true", help="check everything; play and record nothing")
     parser.add_argument("--start-timeout", type=float, default=300.0, help="seconds to wait for a match to be Running")
