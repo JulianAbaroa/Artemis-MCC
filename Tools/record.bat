@@ -1,6 +1,6 @@
 @echo off
 rem Records an episode with OBS (Tools/record.py): plays the takes of the plan and leaves one video plus marks. Argument: the plan,
-rem e.g. Tools\record.bat "Ignore\Content\Episode 1\grabaciones.json" [--only R3,R8] [--dry-run]. The game watcher and OBS must be open.
+rem e.g. Tools\record.bat "Ignore\Content\Episodios\E01\grabaciones.json" [--only R3,R8] [--dry-run]. The game watcher and OBS must be open.
 title Artemis record
 cd /d "%~dp0.."
 if not exist "Agent\.venv\Scripts\python.exe" (
