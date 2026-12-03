@@ -8,7 +8,7 @@ Views.Raycast.Type:Sight from Data/Views/Sight.xml (D310).
     python Tools/TagTranspiler/GenerateViews.py --check    # compare with the repo, write nothing (exit 0 equal, 1 not)
 
 Writes Artemis/3_Domain/Views/Raycast/Type/RaycastPattern.ixx and RaycastSightConstant.ixx. Fails (nothing written) on more rows than
-k_ViewRayCount (16), on a value that is not a number, on a range that is not positive, or on a sight constant that is not a k_Pascal name,
+k_ViewRayCount (16), on a value that is not a number, on a range that is not positive, on a height that is not a number, or on a sight constant that is not a k_Pascal name,
 is repeated, has no doc or a value that is not positive.
 """
 import argparse, os, re, sys
@@ -41,7 +41,9 @@ def ReadRays() -> list:
     for index, e in enumerate(ET.parse(SOURCE).getroot().findall("ray")):
         yaw, pitch, rng = (Number(e.get(k), f"ray {index} {k}") for k in ("yaw", "pitch", "range"))
         if rng <= 0: Fail(f"ray {index}: range must be positive")
-        rays.append((yaw, pitch, rng))
+        height = e.get("height")
+        if height is not None: height = Number(height, f"ray {index} height")
+        rays.append((yaw, pitch, rng, height))
     if not rays: Fail("Rays.xml has no rays")
     if len(rays) > MAX_RAYS: Fail(f"Rays.xml has {len(rays)} rays, the most is {MAX_RAYS}")
     return rays
@@ -72,11 +74,15 @@ def Generate(rays: list) -> str:
              "export namespace Views::Raycast::Type::Pattern", "{",
              "    // One ray of the perception pattern, in the frame of the agent. Angles in degrees: yaw from the forward, positive to the left,",
              "    // pitch from the horizontal, positive up. Range in world units.",
-             "    struct PatternRay", "    {", "        float Yaw{};", "        float Pitch{};", "        float Range{};", "    };", "",
+             "    struct PatternRay", "    {", "        float Yaw{};", "        float Pitch{};", "        float Range{};",
+             "        // Whether the ray starts at Height above the feet of the agent. False: it starts at the center of the biped or of its vehicle.",
+             "        // Height has no meaning then, and 0 is a valid height.",
+             "        bool HasHeight{};", "        float Height{};", "    };", "",
              "    // Rays of the pattern, in the order of the rows of the table.",
              f"    inline constexpr std::size_t k_PatternRayCount{{ {len(rays)} }};", "",
              f"    inline constexpr std::array<PatternRay, {len(rays)}> k_PatternRays", "    {{"]
-    lines += [f"        {{ .Yaw = {Literal(y)}, .Pitch = {Literal(p)}, .Range = {Literal(r)} }}," for y, p, r in rays]
+    lines += [f"        {{ .Yaw = {Literal(y)}, .Pitch = {Literal(p)}, .Range = {Literal(r)}" +
+              ("" if h is None else f", .HasHeight = true, .Height = {Literal(h)}") + " }," for y, p, r, h in rays]
     lines += ["    }};", "}"]
     return "\r\n".join(lines)
 
