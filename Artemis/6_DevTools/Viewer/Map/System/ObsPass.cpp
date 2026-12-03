@@ -33,6 +33,7 @@ namespace
     using Views::View::System::RivalTeamOf;
     using DevTools::Viewer::Geometry::System::AppendArrow;
     using DevTools::Viewer::Options::Type::Level;
+    using DevTools::Viewer::Style::Type::Color;
     using DevTools::Viewer::Style::Type::ColorOfTeam;
 
     using DevTools::Viewer::Map::Type::ShownRowsKeyOf;
@@ -42,6 +43,12 @@ namespace
     auto Raised(const Vec3& p) -> Vec3
     {
         return Vec3{ p.X, p.Y, p.Z + k_MarkerLift };
+    }
+
+    // Appends the arrow to one target: a solid line for a flag, a dashed one for a stand.
+    auto AppendTarget(std::vector<Vertex>& out, const Vec3& from, const Vec3& target, float arrowLength, const Color& color, bool isStand) -> void
+    {
+        AppendArrow(out, from, ObsArrowEnd(from, Raised(target), arrowLength), color, isStand);
     }
 }
 
@@ -71,18 +78,19 @@ namespace DevTools::Viewer::Map::System
 
             const View& view{ (*tick->Views)[row] };
             const ObsTargets targets{ ObsTargetsOf(view) };
-            if (!targets.HasFlag && !targets.HasStand) continue;
+            if (!targets.HasEnemyFlag && !targets.HasOwnStand && !targets.HasOwnFlag && !targets.HasEnemyStand) continue;
 
             const Vec3 offset{ poses.OffsetOf(view.Head.BipedHandle) };
             const Vec3 from{ Raised(Vec3{ targets.From.X + offset.X, targets.From.Y + offset.Y, targets.From.Z + offset.Z }) };
 
-            if (targets.HasFlag)
-            {
-                const Team rival{ tick->ObjectiveDetails ? RivalTeamOf(*tick->ObjectiveDetails, view.Head.Team) : Team::Neutral };
-                AppendArrow(vertices, from, ObsArrowEnd(from, Raised(targets.Flag), arrowLength), ColorOfTeam(rival), false);
-            }
+            const Team rival{ tick->ObjectiveDetails ? RivalTeamOf(*tick->ObjectiveDetails, view.Head.Team) : Team::Neutral };
+            const Color& own{ ColorOfTeam(view.Head.Team) };
+            const Color& enemy{ ColorOfTeam(rival) };
 
-            if (targets.HasStand) AppendArrow(vertices, from, ObsArrowEnd(from, Raised(targets.Stand), arrowLength), ColorOfTeam(view.Head.Team), false);
+            if (targets.HasEnemyFlag) AppendTarget(vertices, from, targets.EnemyFlag, arrowLength, enemy, false);
+            if (targets.HasOwnStand) AppendTarget(vertices, from, targets.OwnStand, arrowLength, own, true);
+            if (targets.HasOwnFlag) AppendTarget(vertices, from, targets.OwnFlag, arrowLength, own, false);
+            if (targets.HasEnemyStand) AppendTarget(vertices, from, targets.EnemyStand, arrowLength, enemy, true);
         }
 
         if (vertices.empty()) return;

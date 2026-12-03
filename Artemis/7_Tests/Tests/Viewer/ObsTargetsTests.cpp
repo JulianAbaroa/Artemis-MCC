@@ -47,8 +47,10 @@ namespace
     constexpr Vec3 k_Feet{ 12.0f, -7.0f, 1.5f };
     constexpr Vec3 k_EnemyFlag{ 40.0f, 25.0f, 3.0f };
     constexpr Vec3 k_OwnStand{ -30.0f, 10.0f, 0.5f };
+    constexpr Vec3 k_OwnFlag{ -28.0f, 11.0f, 0.5f };
+    constexpr Vec3 k_EnemyStand{ 45.0f, 20.0f, 2.0f };
 
-    // A View of a red agent on the red side, with a body, both flags and its own stand.
+    // A View of a red agent on the red side, with a body, both flags and both stands.
     auto SidedView() -> View
     {
         View view{};
@@ -58,9 +60,11 @@ namespace
         view.Head.Side = Team::Red;
         view.Self.Feet = k_Feet;
         view.Flags[0].HasFlag = true;
+        view.Flags[0].Position = k_OwnFlag;
         view.Flags[0].StandPosition = k_OwnStand;
         view.Flags[1].HasFlag = true;
         view.Flags[1].Position = k_EnemyFlag;
+        view.Flags[1].StandPosition = k_EnemyStand;
         return view;
     }
 
@@ -82,8 +86,8 @@ TEST(ObsTargetsTests, AViewThatIsNotComputedHasNoArrows)
 
     const ObsTargets targets{ ObsTargetsOf(view) };
 
-    EXPECT_FALSE(targets.HasFlag);
-    EXPECT_FALSE(targets.HasStand);
+    EXPECT_FALSE(targets.HasEnemyFlag);
+    EXPECT_FALSE(targets.HasOwnStand);
 }
 
 TEST(ObsTargetsTests, AViewWithoutABodyHasNoArrows)
@@ -93,19 +97,44 @@ TEST(ObsTargetsTests, AViewWithoutABodyHasNoArrows)
 
     const ObsTargets targets{ ObsTargetsOf(view) };
 
-    EXPECT_FALSE(targets.HasFlag);
-    EXPECT_FALSE(targets.HasStand);
+    EXPECT_FALSE(targets.HasEnemyFlag);
+    EXPECT_FALSE(targets.HasOwnStand);
 }
 
-TEST(ObsTargetsTests, BothArrowsStartAtTheFeetAndEndAtTheEnemyFlagAndTheOwnStand)
+TEST(ObsTargetsTests, TheArrowsStartAtTheFeetAndEndAtTheEnemyFlagAndTheOwnStand)
 {
     const ObsTargets targets{ ObsTargetsOf(SidedView()) };
 
-    EXPECT_TRUE(targets.HasFlag);
-    EXPECT_TRUE(targets.HasStand);
+    EXPECT_TRUE(targets.HasEnemyFlag);
+    EXPECT_TRUE(targets.HasOwnStand);
     EXPECT_TRUE(IsAt(targets.From, k_Feet));
-    EXPECT_TRUE(IsAt(targets.Flag, k_EnemyFlag));
-    EXPECT_TRUE(IsAt(targets.Stand, k_OwnStand));
+    EXPECT_TRUE(IsAt(targets.EnemyFlag, k_EnemyFlag));
+    EXPECT_TRUE(IsAt(targets.OwnStand, k_OwnStand));
+}
+
+TEST(ObsTargetsTests, TheOwnFlagAndTheEnemyStandAreTheOtherTwoTargets)
+{
+    const ObsTargets targets{ ObsTargetsOf(SidedView()) };
+
+    EXPECT_TRUE(targets.HasOwnFlag);
+    EXPECT_TRUE(targets.HasEnemyStand);
+    EXPECT_TRUE(IsAt(targets.OwnFlag, k_OwnFlag));
+    EXPECT_TRUE(IsAt(targets.EnemyStand, k_EnemyStand));
+}
+
+TEST(ObsTargetsTests, TheOwnFlagNeedsItsRowAndTheEnemyStandNeedsAPlacedStand)
+{
+    View view{ SidedView() };
+    view.Flags[0].HasFlag = false;
+    view.Flags[0].Position = Vec3{};
+    view.Flags[1].StandPosition = Vec3{};
+
+    const ObsTargets targets{ ObsTargetsOf(view) };
+
+    EXPECT_FALSE(targets.HasOwnFlag);
+    EXPECT_FALSE(targets.HasEnemyStand);
+    EXPECT_TRUE(targets.HasEnemyFlag);
+    EXPECT_TRUE(targets.HasOwnStand);
 }
 
 TEST(ObsTargetsTests, WithoutTheEnemyFlagOnlyTheStandIsDrawn)
@@ -116,9 +145,9 @@ TEST(ObsTargetsTests, WithoutTheEnemyFlagOnlyTheStandIsDrawn)
 
     const ObsTargets targets{ ObsTargetsOf(view) };
 
-    EXPECT_FALSE(targets.HasFlag);
-    EXPECT_TRUE(targets.HasStand);
-    EXPECT_TRUE(IsAt(targets.Stand, k_OwnStand));
+    EXPECT_FALSE(targets.HasEnemyFlag);
+    EXPECT_TRUE(targets.HasOwnStand);
+    EXPECT_TRUE(IsAt(targets.OwnStand, k_OwnStand));
 }
 
 TEST(ObsTargetsTests, ATeamWithNoSideHasNeitherArrowButKeepsTheFeet)
@@ -128,8 +157,10 @@ TEST(ObsTargetsTests, ATeamWithNoSideHasNeitherArrowButKeepsTheFeet)
 
     const ObsTargets targets{ ObsTargetsOf(view) };
 
-    EXPECT_FALSE(targets.HasFlag);
-    EXPECT_FALSE(targets.HasStand);
+    EXPECT_FALSE(targets.HasEnemyFlag);
+    EXPECT_FALSE(targets.HasOwnStand);
+    EXPECT_FALSE(targets.HasOwnFlag);
+    EXPECT_FALSE(targets.HasEnemyStand);
     EXPECT_TRUE(IsAt(targets.From, k_Feet));
 }
 
@@ -140,8 +171,8 @@ TEST(ObsTargetsTests, AStandAtZeroIsNoStand)
 
     const ObsTargets targets{ ObsTargetsOf(view) };
 
-    EXPECT_TRUE(targets.HasFlag);
-    EXPECT_FALSE(targets.HasStand);
+    EXPECT_TRUE(targets.HasEnemyFlag);
+    EXPECT_FALSE(targets.HasOwnStand);
 }
 
 TEST(ObsTargetsTests, TheStandOfTheOwnFlagCountsEvenWhileTheOwnFlagIsRecreated)
@@ -151,8 +182,8 @@ TEST(ObsTargetsTests, TheStandOfTheOwnFlagCountsEvenWhileTheOwnFlagIsRecreated)
 
     const ObsTargets targets{ ObsTargetsOf(view) };
 
-    EXPECT_TRUE(targets.HasStand);
-    EXPECT_TRUE(IsAt(targets.Stand, k_OwnStand));
+    EXPECT_TRUE(targets.HasOwnStand);
+    EXPECT_TRUE(IsAt(targets.OwnStand, k_OwnStand));
 }
 
 TEST(ObsTargetsTests, ACarriedEnemyFlagIsWhereItsCarrierIs)
@@ -164,8 +195,8 @@ TEST(ObsTargetsTests, ACarriedEnemyFlagIsWhereItsCarrierIs)
 
     const ObsTargets targets{ ObsTargetsOf(view) };
 
-    EXPECT_TRUE(targets.HasFlag);
-    EXPECT_TRUE(IsAt(targets.Flag, carrier));
+    EXPECT_TRUE(targets.HasEnemyFlag);
+    EXPECT_TRUE(IsAt(targets.EnemyFlag, carrier));
 }
 
 TEST(ObsTargetsTests, TheRivalTeamOwnsTheOtherStand)

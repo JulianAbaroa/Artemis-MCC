@@ -58,13 +58,14 @@ namespace DevTools::Viewer::Hud::System
             const View& view{ (*tick.Views)[row] };
             const ObsTargets targets{ ObsTargetsOf(view) };
 
-            if (targets.HasFlag)
-            {
-                const Team rival{ tick.ObjectiveDetails ? RivalTeamOf(*tick.ObjectiveDetails, view.Head.Team) : Team::Neutral };
-                AddDistance(canvas, targets.From, targets.Flag, ColorOfTeam(rival), arrowLength);
-            }
+            const Team rival{ tick.ObjectiveDetails ? RivalTeamOf(*tick.ObjectiveDetails, view.Head.Team) : Team::Neutral };
+            const auto own{ ColorOfTeam(view.Head.Team) };
+            const auto enemy{ ColorOfTeam(rival) };
 
-            if (targets.HasStand) AddDistance(canvas, targets.From, targets.Stand, ColorOfTeam(view.Head.Team), arrowLength);
+            if (targets.HasEnemyFlag) AddDistance(canvas, targets.From, targets.EnemyFlag, enemy, arrowLength);
+            if (targets.HasOwnStand) AddDistance(canvas, targets.From, targets.OwnStand, own, arrowLength);
+            if (targets.HasOwnFlag) AddDistance(canvas, targets.From, targets.OwnFlag, own, arrowLength);
+            if (targets.HasEnemyStand) AddDistance(canvas, targets.From, targets.EnemyStand, enemy, arrowLength);
         }
     }
 }
