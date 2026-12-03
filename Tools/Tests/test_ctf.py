@@ -198,7 +198,7 @@ def Frame(ctf, owners=(RED, BLUE), flags=(HOME, HOME), flag_at=None, carrying=Fa
 
 
 def Reset(ctf, *frames):
-    env = ctf.CtfEnv(FakeBridge(frames))
+    env = ctf.CtfEnv(FakeBridge(frames), ctf.CtfConfig(obs_version=ctf.OBS_V1))
     observations, _ = env.reset()
     return env, observations[P0]
 
@@ -298,7 +298,7 @@ def test_a_flag_lying_near_its_stand_but_dropped_is_not_at_the_stand(ctf):
 
 
 def test_sides_swap_between_rounds_with_the_owner_team_of_the_stands(ctf):
-    env = ctf.CtfEnv(FakeBridge([Frame(ctf, owners=(RED, BLUE), action_tick=1), Frame(ctf, owners=(BLUE, RED), action_tick=2, match_id=2)]))
+    env = ctf.CtfEnv(FakeBridge([Frame(ctf, owners=(RED, BLUE), action_tick=1), Frame(ctf, owners=(BLUE, RED), action_tick=2, match_id=2)]), ctf.CtfConfig(obs_version=ctf.OBS_V1))
     _, _ = env.reset()
     assert env.states[P0].side == RED
     # Round 2: the red team plays the stand of BaseTeam 1, so its enemy flag is the one of BaseTeam 0, at x = 0 behind the agent.
@@ -770,7 +770,8 @@ def test_reset_waits_until_the_views_of_every_agent_are_computed(ctf):
 
 
 def test_an_agent_without_a_computed_view_observes_no_body(ctf):
-    env = ctf.CtfEnv(FakeBridge([Frame(ctf, action_tick=1), Frame(ctf, computed=False, action_tick=2, match=Clock(1800))]))
+    env = ctf.CtfEnv(FakeBridge([Frame(ctf, action_tick=1), Frame(ctf, computed=False, action_tick=2, match=Clock(1800))]),
+                     ctf.CtfConfig(obs_version=ctf.OBS_V1))
     env.reset()
     last = np.array([2, 1, 8, 2, 2, 0, 0])
     observations, rewards, _, _, _ = env.step({P0: last})
@@ -1183,7 +1184,7 @@ def test_the_environment_observes_all_agents_in_one_batch(ctf):
         views = [ViewRow(L, handle=h, feet=(5.0 + 10.0 * i, 3.0 * i, 0.0), yaw=0.4 * i, side=RED, **flag) for i, h in enumerate(handles[:count])]
         return FakeTick(L, players, [], [], [], action_tick=action_tick, views=views, match=match or None)
 
-    env = ctf.CtfEnv(FakeBridge([Tick(3, 1), Tick(2, 2, RoundClockTicks=1800)]))
+    env = ctf.CtfEnv(FakeBridge([Tick(3, 1), Tick(2, 2, RoundClockTicks=1800)]), ctf.CtfConfig(obs_version=ctf.OBS_V1))
     nvec = env.nvec
     with mock.patch.object(ctf, "ObserveBatch", wraps=ctf.ObserveBatch) as batch:
         observations, _ = env.reset()
@@ -1666,3 +1667,204 @@ def test_env_check_write_lines_one_json_line_each_and_flushes(ctf, tmp_path):
     check.WriteLines(out, [{"a": 1}, {"b": [1, 2]}])
     assert [js.loads(t) for t in out.getvalue().splitlines()] == [{"a": 1}, {"b": [1, 2]}] and flushed == [1]
     assert check.TeamName(None, 0) is None and check.TeamName(0, 0) == "RED" and check.TeamName(3, 0) == "BLUE"
+
+
+# --- Observation v2 (RT1b, D396, D392, D386, D394) --------------------------------------------------------------------------------------
+
+def RaysOf(ctf, row, distances):
+    """The row with the distances of its 16 rays (a miss reports its range)."""
+    row["Rays"]["Distance"] = np.asarray(distances, dtype=np.float32)
+    return row
+
+
+def ObserveV2(ctf, row, role=None, version=None, last=None):
+    """The v2 observation of one View row, and the offset of its tail."""
+    nvec = ctf.ActionNvec("stage0")
+    last = Nothing(ctf) if last is None else last
+    options = {} if role is None else {"role": role}
+    obs, _ = ctf.Observe(row, Frame(ctf).match, last, nvec, 120.0, version or ctf.OBS_V2, **options)
+    return obs, ctf.ACTION_AT + sum(nvec)
+
+
+def test_obs_sizes_are_named_constants_and_the_config_chooses_the_version(ctf):
+    nvec = ctf.ActionNvec("stage0")
+    assert ctf.TAIL_SIZE == 30 and (ctf.RAYS_SIZE, ctf.OWN_FLAG_SIZE, ctf.ENEMY_STAND_SIZE, ctf.ROLE_SIZE) == (16, 7, 4, 3)
+    assert (ctf.ObsSize(nvec, ctf.OBS_V1), ctf.ObsSize(nvec, ctf.OBS_V2)) == (61, 91)
+    assert ctf.CtfConfig().obs_version == ctf.OBS_V2 and ctf.CtfConfig().role == ctf.ROLE_PUSHER
+    assert ctf.CtfEnv(FakeBridge([Frame(ctf)])).obs_size == 91
+    assert ctf.CtfEnv(FakeBridge([Frame(ctf)]), ctf.CtfConfig(obs_version=1)).obs_size == 61
+    with pytest.raises(ValueError, match="observation version"):
+        ctf.ObsSize(nvec, 3)
+    with pytest.raises(ValueError, match="role"):
+        ctf.CtfEnv(FakeBridge([Frame(ctf)]), ctf.CtfConfig(role=7))
+    assert len(ctf.RAY_RANGES) == ctf.RAYS_SIZE == ctf.RAY_COUNT
+
+
+def test_v1_is_the_same_for_a_fixed_view_and_v2_changes_only_the_target_entries_and_adds_the_tail(ctf):
+    L = ctf.layout
+    row = ViewRow(L, feet=(5.0, 3.0, 0.0), yaw=0.7, velocity=(1.0, 2.0, 0.0), own=(HOME, (0.0, 0.0, 0.0), (-5.0, 0.0, 0.0)),
+                  enemy=(HOME, (100.0, 0.0, 0.0), (100.0, 0.0, 0.0)))
+    v1, at = ObserveV2(ctf, row, version=ctf.OBS_V1)
+    v2, _ = ObserveV2(ctf, row)
+    assert v1.shape == (at,) and v2.shape == (at + ctf.TAIL_SIZE,)
+    # v1 is what the vector over METERS always was.
+    flag = np.array([95.0, -3.0, 0.0])
+    cos, sin = math.cos(-0.7), math.sin(-0.7)
+    assert v1[7] == pytest.approx((cos * flag[0] - sin * flag[1]) / ctf.METERS, abs=1e-6)
+    assert v1[10] == pytest.approx(np.linalg.norm(flag) / ctf.METERS, abs=1e-6)
+    changed = [7, 8, 9, 10, 14, 15, 16, 17]
+    same = [i for i in range(at) if i not in changed]
+    assert np.array_equal(v1[same], v2[:at][same])
+    assert not np.array_equal(v1[changed], v2[changed])
+
+
+def test_v2_targets_are_unit_directions_in_the_frame_of_the_agent_and_tanh_of_the_distance(ctf):
+    L = ctf.layout
+    row = ViewRow(L, feet=(5.0, 0.0, 0.0), yaw=0.0, own=(HOME, (0.0, 0.0, 0.0), (-5.0, 0.0, 0.0)), enemy=(HOME, (100.0, 0.0, 0.0), (100.0, 0.0, 0.0)))
+    obs, _ = ObserveV2(ctf, row)
+    assert obs[7:10] == pytest.approx([1.0, 0.0, 0.0]) and obs[10] == pytest.approx(math.tanh(95.0 / ctf.DISTANCE_SCALE))
+    assert obs[14:17] == pytest.approx([-1.0, 0.0, 0.0]) and obs[17] == pytest.approx(math.tanh(10.0 / ctf.DISTANCE_SCALE))
+    assert ctf.DISTANCE_SCALE == 15.0 and math.tanh(10.0 / 15.0) == pytest.approx(0.58, abs=0.01) and math.tanh(34.0 / 15.0) == pytest.approx(0.98, abs=0.01)
+    # Facing +y (yaw pi / 2): the flag at +x is to the right (y of the frame is to the left).
+    turned = ViewRow(L, feet=(5.0, 0.0, 0.0), yaw=math.pi / 2, own=(HOME, (0.0, 0.0, 0.0), (-5.0, 0.0, 0.0)), enemy=(HOME, (100.0, 0.0, 0.0), (100.0, 0.0, 0.0)))
+    obs, _ = ObserveV2(ctf, turned)
+    assert obs[7:10] == pytest.approx([0.0, -1.0, 0.0], abs=1e-6)
+    # On top of the target (under 1e-3 wu): zero direction, distance 0.
+    here = ViewRow(L, feet=(100.0, 0.0, 0.0), enemy=(HOME, (100.0, 0.0, 0.0), (100.0, 0.0, 0.0)), own=(HOME, (0.0, 0.0, 0.0), (-5.0, 0.0, 0.0)))
+    obs, _ = ObserveV2(ctf, here)
+    assert not obs[7:10].any() and obs[10] == 0.0 and np.isfinite(obs).all()
+    # The potential does not change with the version (it stays in world units over METERS).
+    nvec = ctf.ActionNvec("stage0")
+    phis = [ctf.Observe(row, Frame(ctf).match, Nothing(ctf), nvec, 120.0, v)[1] for v in (ctf.OBS_V1, ctf.OBS_V2)]
+    assert phis[0] == phis[1] and phis[0] is not None
+
+
+def test_v2_rays_are_distance_over_range_one_without_hit_and_zero_without_body(ctf):
+    L = ctf.layout
+    ranges = np.asarray(ctf.RAY_RANGES, dtype=np.float32)
+    obs, at = ObserveV2(ctf, RaysOf(ctf, ViewRow(L), ranges))
+    assert (obs[at:at + 16] == 1.0).all()
+    obs, at = ObserveV2(ctf, RaysOf(ctf, ViewRow(L), ranges * 0.5))
+    assert obs[at:at + 16] == pytest.approx([0.5] * 16)
+    half = ranges.copy()
+    half[14] = 1.0
+    obs, at = ObserveV2(ctf, RaysOf(ctf, ViewRow(L), half))
+    assert obs[at + 14] == pytest.approx(1.0 / ranges[14]) and (obs[at:at + 14] == 1.0).all()
+    # Rays that were not cast (all zero, as a View without them): nothing seen, not a wall at 0.
+    obs, at = ObserveV2(ctf, ViewRow(L))
+    assert (obs[at:at + 16] == 1.0).all()
+    obs, at = ObserveV2(ctf, RaysOf(ctf, ViewRow(L, has_body=False), ranges * 0.5))
+    assert not obs[at:at + ctf.ROLE_OFFSET].any()
+
+
+def test_v2_own_flag_by_state_and_zero_without_flag_or_side(ctf):
+    L = ctf.layout
+    stand = (0.0, 0.0, 0.0)
+    for state, column in ((HOME, 0), (DROPPED, 1), (CARRIED, 2)):
+        obs, at = ObserveV2(ctf, ViewRow(L, feet=(5.0, 0.0, 0.0), own=(state, (20.0, 0.0, 0.0), stand), enemy=(HOME, (100.0, 0.0, 0.0), (100.0, 0.0, 0.0))))
+        flag = obs[at + ctf.OWN_FLAG_OFFSET:at + ctf.OWN_FLAG_OFFSET + ctf.OWN_FLAG_SIZE]
+        assert flag[:3] == pytest.approx([1.0, 0.0, 0.0]) and flag[3] == pytest.approx(math.tanh(15.0 / ctf.DISTANCE_SCALE))
+        assert flag[4:] == pytest.approx([float(i == column) for i in range(3)])
+    # The engine recreates the flag (no HasFlag): zeros. A team without side: zeros.
+    for row in (ViewRow(L, own=(None, None, stand)), ViewRow(L, side=ctf.NEUTRAL_TEAM, own=(HOME, (20.0, 0.0, 0.0), stand))):
+        obs, at = ObserveV2(ctf, row)
+        assert not obs[at + ctf.OWN_FLAG_OFFSET:at + ctf.OWN_FLAG_OFFSET + ctf.OWN_FLAG_SIZE].any()
+
+
+def test_v2_enemy_stand_direction_and_distance_zero_without_side_or_stand(ctf):
+    L = ctf.layout
+    row = ViewRow(L, feet=(5.0, 0.0, 0.0), enemy=(HOME, (60.0, 0.0, 0.0), (100.0, 0.0, 0.0)), own=(HOME, (0.0, 0.0, 0.0), (-5.0, 0.0, 0.0)))
+    obs, at = ObserveV2(ctf, row)
+    stand = obs[at + ctf.ENEMY_STAND_OFFSET:at + ctf.ENEMY_STAND_OFFSET + ctf.ENEMY_STAND_SIZE]
+    assert stand == pytest.approx([1.0, 0.0, 0.0, math.tanh(95.0 / ctf.DISTANCE_SCALE)])
+    for other in (ViewRow(L, side=ctf.NEUTRAL_TEAM, enemy=(HOME, (60.0, 0.0, 0.0), (100.0, 0.0, 0.0))), ViewRow(L, enemy=(HOME, (60.0, 0.0, 0.0), None))):
+        obs, at = ObserveV2(ctf, other)
+        assert not obs[at + ctf.ENEMY_STAND_OFFSET:at + ctf.ENEMY_STAND_OFFSET + ctf.ENEMY_STAND_SIZE].any()
+
+
+def test_v2_role_is_a_one_hot_of_the_config_pusher_by_default(ctf):
+    L = ctf.layout
+    for role in (None, ctf.ROLE_PUSHER, ctf.ROLE_DEFENDER, ctf.ROLE_FREE):
+        obs, at = ObserveV2(ctf, ViewRow(L), role=role)
+        expected = [0.0] * 3
+        expected[ctf.ROLE_PUSHER if role is None else role] = 1.0
+        assert obs[at + ctf.ROLE_OFFSET:] == pytest.approx(expected)
+    # Also an agent with no View carries its role; v1 has no tail.
+    obs, at = ObserveV2(ctf, None, role=ctf.ROLE_FREE)
+    assert obs[at + ctf.ROLE_OFFSET:] == pytest.approx([0.0, 0.0, 1.0]) and not obs[at:at + ctf.ROLE_OFFSET].any()
+    env = ctf.CtfEnv(FakeBridge([Frame(ctf)]), ctf.CtfConfig(role=ctf.ROLE_DEFENDER))
+    observations, _ = env.reset()
+    assert observations[P0][-3:] == pytest.approx([0.0, 1.0, 0.0]) and observations[P0].shape == (env.obs_size,)
+
+
+def test_v2_batch_is_the_rows_one_at_a_time(ctf):
+    nvec = ctf.ActionNvec("stage0")
+    L = ctf.layout
+    views = np.zeros(3, L.BridgeView)
+    for i, row in enumerate((ViewRow(L, feet=(5.0, 1.0, 0.0), yaw=0.3, own=(HOME, (0.0, 0.0, 0.0), (-5.0, 0.0, 0.0)), enemy=(DROPPED, (60.0, 0.0, 0.0), (100.0, 0.0, 0.0))),
+                             ViewRow(L, computed=False), ViewRow(L, has_body=False))):
+        views[i] = row
+    last = np.zeros((3, len(nvec)), dtype=np.int64)
+    roles = np.array([0, 1, 2])
+    batch, _ = ctf.ObserveBatch(views, Frame(ctf).match, last, nvec, 120.0, ctf.OBS_V2, roles)
+    for i in range(3):
+        one, _ = ctf.Observe(views[i], Frame(ctf).match, last[i], nvec, 120.0, ctf.OBS_V2, int(roles[i]))
+        assert np.array_equal(batch[i], one)
+
+
+def test_init_from_v1_gives_the_same_output_whatever_the_new_columns_say_when_the_changed_ones_are_equal(ctf):
+    torch = pytest.importorskip("torch")
+    ppo_module = importlib.import_module("artemis.train.ppo")
+    nvec = ctf.ActionNvec("stage0")
+    old = ppo_module.Policy(ctf.ObsSize(nvec, 1), nvec, 16)
+    new = ppo_module.Policy(ctf.ObsSize(nvec, 2), nvec, 16)
+    assert new.load_compatible(old.state_dict()) == (61, 91)
+    first = torch.rand(4, 61)
+    tail = torch.rand(4, ctf.TAIL_SIZE) * 5.0
+    with torch.no_grad():
+        assert torch.equal(old.value(first), new.value(torch.cat((first, tail), dim=1)))
+        assert torch.equal(old.body(first), new.body(torch.cat((first, tail), dim=1)))
+
+
+def test_env_check_picks_the_obs_version_from_the_size_of_the_policy(ctf, tmp_path):
+    torch = pytest.importorskip("torch")
+    ppo_module = importlib.import_module("artemis.train.ppo")
+    check = EnvCheck(ctf)
+    nvec = ctf.ActionNvec("stage0")
+    paths = {}
+    for size in (61, 91, 70):
+        paths[size] = str(tmp_path / f"policy{size}.pt")
+        torch.save(ppo_module.Policy(size, nvec, 16).state_dict(), paths[size])
+    assert check.ObsVersionOf(paths[61], nvec) == 1 and check.ObsVersionOf(paths[91], nvec) == 2
+    with pytest.raises(ValueError, match="neither v1 \\(61\\) nor v2 \\(91\\)"):
+        check.ObsVersionOf(paths[70], nvec)
+    assert check.ResolveObsVersion(("seek", None), None, "stage0") is None
+    assert check.ResolveObsVersion((paths[61], "seek"), None, "stage0") == 1
+    assert check.ResolveObsVersion((paths[61], paths[61]), None, "stage0") == 1
+    assert check.ResolveObsVersion((paths[61],), 2, "stage0") == 2
+    with pytest.raises(ValueError, match="different observations"):
+        check.ResolveObsVersion((paths[61], paths[91]), None, "stage0")
+    # The policy loads with the size of the version chosen for it.
+    config = ctf.CtfConfig(obs_version=1)
+    assert check.MakePolicy(paths[61], config, 16, True)[1] == paths[61]
+    with pytest.raises(ValueError, match="observation 91"):
+        check.MakePolicy(paths[91], config, 16, True)
+
+
+def test_seek_gives_the_same_action_with_v1_and_v2(ctf):
+    nvec = ctf.ActionNvec("stage0")
+    last = np.array([2, 1, 4, 2, 0, 0, 0])
+    check = EnvCheck(ctf)
+    for feet, yaw, carrying, flags in (((5.0, 0.0, 0.0), 0.0, False, (HOME, HOME)), ((5.0, 20.0, 0.0), 1.2, False, (HOME, HOME)),
+                                       ((40.0, -9.0, 0.0), -2.0, True, (HOME, CARRIED))):
+        frame = Frame(ctf, agent_at=feet, carrying=carrying, flags=flags, flag_at=feet if carrying else None)
+        view = frame.views[0]
+        view["Self"]["FrameYaw"] = yaw
+        for field, value in zip("XYZ", feet):
+            view["Self"]["Feet"][field] = value
+        actions = []
+        for version in (ctf.OBS_V1, ctf.OBS_V2):
+            obs, _ = ctf.Observe(view, frame.match, last, nvec, 120.0, version)
+            actions.append(check.Seek(obs, ctf.CtfConfig(obs_version=version), Rng(1.0)).tolist())
+        assert actions[0] == actions[1], (feet, yaw)
+

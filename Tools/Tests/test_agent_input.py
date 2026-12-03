@@ -105,4 +105,4 @@ def test_an_unknown_profile_is_refused(client):
     with pytest.raises(ValueError, match="profile"):
         ctf.CtfEnv(None, ctf.CtfConfig(profile="gamepad"))
     env = ctf.CtfEnv(None, ctf.CtfConfig(profile="keyboard"))
-    assert env.nvec == ctf.ActionNvec("keyboard") and env.obs_size == ctf.ACTION_AT + sum(env.nvec)
+    assert env.nvec == ctf.ActionNvec("keyboard") and env.obs_size == ctf.ObsSize(env.nvec, ctf.OBS_V2) == ctf.ACTION_AT + sum(env.nvec) + ctf.TAIL_SIZE

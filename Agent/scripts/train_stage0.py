@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from artemis.bridge import Bridge, discover  # noqa: E402
 from artemis.env import PROFILES, CtfConfig, CtfEnv, MatchEnded  # noqa: E402
+from artemis.env.ctf import OBS_V2  # noqa: E402
 from artemis.train.plateau import PlateauReason  # noqa: E402
 from artemis.train.ppo import Ppo, PpoConfig  # noqa: E402
 from artemis.training import load_list  # noqa: E402
@@ -66,7 +67,7 @@ def Main():
     setups = load_list(args.list, seed=args.seed) if args.list else None
     with Bridge(int(regions[0]["pid"])) as bridge:
         env = CtfEnv(bridge, CtfConfig(scale=args.scale, max_seconds=args.max_seconds, turn_limit=args.turn_limit,
-                                          sparse=not args.no_sparse, profile=args.profile,
+                                          sparse=not args.no_sparse, profile=args.profile, obs_version=OBS_V2,
                                           match_gap_timeout=args.idle_exit_seconds), setups)
         reset = env.reset
 

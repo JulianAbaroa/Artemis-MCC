@@ -12,7 +12,9 @@ Position, the carrier's when carried). A flag row that is all zero is a side wit
 whether the round started, the end of the match, the events and the rewards) is read from the omniscient tick: it is the management of
 the environment, not information of the agent. The rewards read the FlagTaken and FlagCaptured events Artemis generates, whose cause is
 the carrier. The clock and the score of the round come from the Match of the tick (P.6, D255): the environment measures no time of its own.
-The observation is [22 of state | 7 of View.Interaction.Kind (one-hot, D372) | one-hot of the last action] (the entries are listed in ObserveBatch). An episode that crosses to
+The observation v1 is [22 of state | 7 of View.Interaction.Kind (one-hot, D372) | one-hot of the last action] (the entries are listed in ObserveBatch).
+The v2 (RT1b, D396, D392, D386, D394) keeps those columns, changes the meaning of the ones that hold the vector and the distance to the enemy flag and to the own
+stand (unit direction and tanh of the distance), and adds at the end the 16 rays, the own flag, the enemy stand and the role. CtfConfig.obs_version chooses (default 2). An episode that crosses to
 another match (a new match_id or a lower GameTick with no RoundEnd / GameOver) ends truncated (D372, P.3).
 """
 import logging
@@ -24,11 +26,15 @@ import numpy as np
 
 from ..bridge import CONTROL_STATES, CONTROLS, Action, Bridge, BridgeMode, BridgeOwner, PackControls, qpc
 from ..bridge_layout import NOT_LOCAL, BridgeInteractionKind, BridgePhase, BridgeSetupResult, BridgeView
+from ..ray_pattern import RAY_COUNT, RAY_RANGES
 from ..match_setup import MatchSetup, is_relative_roster, resolve_roster
 from ..semantic import Event, FlagState
 from ..timeline import need_marks, tick_marks
 
 METERS = 50.0
+# Observation v2 (D396): the distances to the targets are tanh(d / DISTANCE_SCALE), in world units. M.1 at ~10 wu gives 0.58, B6 at 34 wu 0.98.
+# METERS stays for v1 and for the potential phi.
+DISTANCE_SCALE = 15.0
 
 # Input profiles (D365, Diseno/22 5.3): the controls the policy may use. The others stay on "nothing" and are not in the action space.
 PROFILES = {"keyboard": CONTROLS, "stage0": ("Jump", "Crouch", "Use")}
@@ -60,6 +66,30 @@ MAX_REREADS = 50
 # Phases of a decision that CtfConfig.timing measures (ns): blocked in wait_tick, the small copy of read_tick_view, new_events, the observations, write_actions.
 PHASES = ("wait", "copy", "events", "observe", "answer")
 
+# Versions of the observation (RT1b): 1 is the one of RT1a and before (kept to play the checkpoints trained with it), 2 adds the tail below.
+OBS_V1, OBS_V2 = 1, 2
+OBS_VERSIONS = (OBS_V1, OBS_V2)
+# Tail of v2, after the one-hot of the last action, in this order: the rays (distance over range, 1.0 without hit, order of Rays.xml), the own flag
+# (unit direction 3, tanh of the distance, one-hot Home / Dropped / Carried by a rival), the enemy stand (unit direction 3, tanh of the distance)
+# and the role (D394, one-hot).
+RAYS_SIZE, OWN_FLAG_SIZE, ENEMY_STAND_SIZE, ROLE_SIZE = RAY_COUNT, 7, 4, 3
+RAYS_OFFSET = 0
+OWN_FLAG_OFFSET = RAYS_OFFSET + RAYS_SIZE
+ENEMY_STAND_OFFSET = OWN_FLAG_OFFSET + OWN_FLAG_SIZE
+ROLE_OFFSET = ENEMY_STAND_OFFSET + ENEMY_STAND_SIZE
+TAIL_SIZE = ROLE_OFFSET + ROLE_SIZE
+# Roles (D394): the one-hot of v2. The environment gives all its agents the same one (config), pusher in E0-E0c.
+ROLE_PUSHER, ROLE_DEFENDER, ROLE_FREE = 0, 1, 2
+# Distances below this (world units) give a zero direction.
+MIN_DIRECTION_DISTANCE = 1e-3
+
+
+def ObsSize(nvec, version):
+    """Length of the observation of that version for the action branches nvec."""
+    if version not in OBS_VERSIONS:
+        raise ValueError(f"unknown observation version {version!r} (have: {', '.join(str(v) for v in OBS_VERSIONS)})")
+    return ACTION_AT + int(sum(nvec)) + (TAIL_SIZE if version == OBS_V2 else 0)
+
 
 def ActionNvec(profile):
     """Sizes of the MultiDiscrete branches of a profile."""
@@ -82,6 +112,9 @@ class CtfConfig:
     scale: float = 0.0
     turn_limit: float = 0.1
     profile: str = "stage0"
+    # Observation version (OBS_V1, OBS_V2) and the role of every agent (ROLE_*, one-hot in v2).
+    obs_version: int = OBS_V2
+    role: int = ROLE_PUSHER
     # Asks Artemis for its pipeline only on decision ticks (Q101). Off by default: the checks of env_check read every tick. It is only a
     # request: Artemis keeps every tick while a tool needs them (a match with "events" or "tickdump", or without "every_tick": false in a bench
     # scenario), so take_control checks IsSparse and raises RuntimeError when it was not granted (P.3 B): measuring without noticing is out.
@@ -138,7 +171,9 @@ class CtfEnv:
         if self.config.profile not in PROFILES:
             raise ValueError(f"unknown input profile {self.config.profile!r} (have: {', '.join(PROFILES)})")
         self.nvec = ActionNvec(self.config.profile)
-        self.obs_size = ACTION_AT + sum(self.nvec)
+        if self.config.role not in (ROLE_PUSHER, ROLE_DEFENDER, ROLE_FREE):
+            raise ValueError(f"unknown role {self.config.role!r}")
+        self.obs_size = ObsSize(self.nvec, self.config.obs_version)
         self.setups = setups
         self.agents = []
         self.states = {}
@@ -548,7 +583,7 @@ class CtfEnv:
         views = self._agent_views()
         count = len(self.agents)
         last = np.array([self.states[handle].last_action for handle in self.agents], dtype=np.int64).reshape(count, len(self.nvec))
-        obs, phi = ObserveBatch(views, self.published.match, last, self.nvec, self.config.max_seconds)
+        obs, phi = ObserveBatch(views, self.published.match, last, self.nvec, self.config.max_seconds, self.config.obs_version, self.config.role)
         computed = (views["Head"]["IsComputed"] != 0).tolist()
         sides = views["Head"]["Side"].tolist()
         potentials = phi.tolist()
@@ -620,11 +655,20 @@ FEET_AT, VELOCITY_AT = FloatAt("Self", "Feet"), FloatAt("Self", "LinearVelocity"
 YAW_AT, PITCH_AT = FloatAt("Self", "FrameYaw"), FloatAt("Self", "AimPitch")
 VITALITY_AT, SHIELD_AT = FloatAt("Self", "Vitality"), FloatAt("Self", "Shield")
 OWN_STAND_FLOATS, ENEMY_FLAG_FLOATS = FloatAt("Flags", "StandPosition", element=0), FloatAt("Flags", "Position", element=1)
+OWN_FLAG_FLOATS, ENEMY_STAND_FLOATS = FloatAt("Flags", "Position", element=0), FloatAt("Flags", "StandPosition", element=1)
+# The distance of ray k is the float at RAYS_FLOATS + k * RAY_STRIDE (a BridgeViewRay is RAY_STRIDE floats, Distance the first).
+RAYS_FLOATS, RAY_STRIDE = FloatAt("Rays", "Distance"), BridgeView.fields["Rays"][0].subdtype[0].itemsize // 4
 IS_COMPUTED_BYTE, HAS_BODY_BYTE = ByteAt("Head", "IsComputed"), ByteAt("Head", "HasBody")
 TEAM_BYTE, SIDE_BYTE, KIND_BYTE = ByteAt("Head", "Team"), ByteAt("Head", "Side"), ByteAt("Interaction", "Kind")
 CARRIES_BYTE = ByteAt("Self", "CarriesFlag")
 OWN_HAS_FLAG_BYTE, OWN_STATE_BYTE = ByteAt("Flags", "HasFlag", element=0), ByteAt("Flags", "State", element=0)
 ENEMY_HAS_FLAG_BYTE, ENEMY_STATE_BYTE = ByteAt("Flags", "HasFlag", element=1), ByteAt("Flags", "State", element=1)
+
+
+def Unit(vectors, distances):
+    """The rows of vectors [N, 3] over their distances [N], zero where the distance is under MIN_DIRECTION_DISTANCE."""
+    is_far = distances >= MIN_DIRECTION_DISTANCE
+    return np.where(is_far[:, None], vectors / np.where(is_far, distances, 1.0)[:, None], 0.0)
 
 
 def Rotate(vectors, cos, sin):
@@ -641,23 +685,32 @@ INTERACTION_COLUMN = np.full(256, -1, dtype=np.int64)
 INTERACTION_COLUMN[list(INTERACTION_KINDS)] = np.arange(INTERACTION_SIZE)
 
 
-def ObserveBatch(views, match, last_actions, nvec, max_seconds):
+def ObserveBatch(views, match, last_actions, nvec, max_seconds, version=OBS_V1, role=ROLE_PUSHER):
     """(observations, potentials) of N agents from their Views (world frame, rotated to the frame of each agent here) and the Match, in one
     numpy pass with no loop over the agents. Pure: it reads nothing else. views: a structured array with the dtype BridgeView (exactly: not one rebuilt by np.resize or concatenate), one row per agent; a
     row that is all zero is an agent with no View (not computed). last_actions: int64 [N, len(nvec)]. Returns obs float32
-    [N, ACTION_AT + sum(nvec)] and phi float64 [N], NaN where the agent has no shaping potential (without body, side or both flags).
-    The potential exists only with the enemy flag and the own stand.
-    The Viewer draws entries 7-10 and 14-17 as two arrows per agent (C++ Views.View.System ObsTargetsOf): change both together.
-    Entries (the list lives here): 0-2 velocity, 3 pitch, 4 vitality, 5 shield, 6 carries the flag, 7-9 and 10 vector and distance to the
+    [N, ObsSize(nvec, version)] and phi float64 [N], NaN where the agent has no shaping potential (without body, side or both flags).
+    The potential exists only with the enemy flag and the own stand (in world units over METERS, in both versions).
+    version: OBS_V1 (the default, what the callers written before v2 get) or OBS_V2. role: ROLE_* of every agent, or an int array [N].
+    The Viewer draws the targets of the observation as arrows (C++ Views.View.System ObsTargetsOf): change both together.
+    Entries of v1 (the list lives here): 0-2 velocity, 3 pitch, 4 vitality, 5 shield, 6 carries the flag, 7-9 and 10 vector and distance to the
     enemy flag, 11 / 12 it is home / dropped, 13 carries, 14-16 and 17 vector and distance to the own stand, 18 the own flag is home,
     19 time left, 20 and 21 score left of the own and the enemy team, 22-28 the one-hot of View.Interaction.Kind (D372; order of
     BridgeInteractionKind: None, GrabWeapon, GrabArmorAbility, TakeHealthStation, EnterVehicle, Hijack, GrabObjective; all zero without
     View or body, none for a Kind outside the enum; Detail is not read), then the one-hot of the last action of each branch of nvec.
     Not computed View: only 19 and the last action. Computed without body: also 20-21. No side (Head.Side is NEUTRAL_TEAM): no flags
-    (7-18 stay zero). Enemy flag without HasFlag: 7-13 zero. Own side without stand: 14-18 zero. A NaN vitality or shield is 0."""
+    (7-18 stay zero). Enemy flag without HasFlag: 7-13 zero. Own side without stand: 14-18 zero. A NaN vitality or shield is 0.
+    v2 changes the meaning of 7-9 and 14-16 (the unit direction in the frame of the agent, zero under MIN_DIRECTION_DISTANCE) and of 10 and 17
+    (tanh(d / DISTANCE_SCALE)), in the same places and under the same zero rules, and adds the tail after the last action (TAIL_SIZE, at
+    ACTION_AT + sum(nvec), offsets RAYS_OFFSET...): RAYS_SIZE rays (distance over range from ray_pattern, 1.0 without hit and where the
+    rays were not cast, zero without body), the own flag (Flags[0].Position: unit direction, tanh of the distance, one-hot Home / Dropped /
+    Carried, zero without side or without HasFlag), the enemy stand (Flags[1].StandPosition: unit direction, tanh of the distance, zero
+    without side or without stand) and the one-hot of the role (every row, a config of the environment)."""
     count = len(views)
     nvec = np.asarray(nvec, dtype=np.int64)
-    obs = np.zeros((count, ACTION_AT + int(nvec.sum())), dtype=np.float32)
+    obs = np.zeros((count, ObsSize(nvec, version)), dtype=np.float32)
+    tail_at = ACTION_AT + int(nvec.sum())
+    is_v2 = version == OBS_V2
     phi = np.full(count, np.nan)
     if count == 0:
         return obs, phi
@@ -666,6 +719,8 @@ def ObserveBatch(views, match, last_actions, nvec, max_seconds):
     last = np.asarray(last_actions, dtype=np.int64).reshape(count, len(nvec))
     obs[np.arange(count)[:, None], offsets[None, :] + last] = 1.0
     obs[:, 19] = TimeLeft(match, max_seconds)
+    if is_v2:
+        obs[np.arange(count), tail_at + ROLE_OFFSET + np.broadcast_to(np.asarray(role, dtype=np.int64), (count,))] = 1.0
     # The rows as bytes: every field is a column (the 1-byte ones here, the floats below through a float32 view of the same memory).
     raw = np.ascontiguousarray(views).view(np.uint8).reshape(count, -1)
     is_computed = raw[:, IS_COMPUTED_BYTE] != 0
@@ -702,24 +757,53 @@ def ObserveBatch(views, match, last_actions, nvec, max_seconds):
     has_flag = is_sided & (body[:, ENEMY_HAS_FLAG_BYTE] != 0)
     has_stand = is_sided & (stand != 0.0).any(axis=1)
     state = body[:, ENEMY_STATE_BYTE]
-    columns = (flag_distance / METERS, state == int(FlagState.Home), state == int(FlagState.Dropped), is_carrying)
-    block[:, 7:10] = np.where(has_flag[:, None], Rotate(to_flag, cos, sin) / METERS, 0.0)
+    if is_v2:
+        # D396: unit direction and tanh of the distance, same entries.
+        flag_vector, flag_scaled = Unit(Rotate(to_flag, cos, sin), flag_distance), np.tanh(flag_distance / DISTANCE_SCALE)
+        stand_vector, stand_scaled = Unit(Rotate(to_stand, cos, sin), stand_distance), np.tanh(stand_distance / DISTANCE_SCALE)
+    else:
+        flag_vector, flag_scaled = Rotate(to_flag, cos, sin) / METERS, flag_distance / METERS
+        stand_vector, stand_scaled = Rotate(to_stand, cos, sin) / METERS, stand_distance / METERS
+    columns = (flag_scaled, state == int(FlagState.Home), state == int(FlagState.Dropped), is_carrying)
+    block[:, 7:10] = np.where(has_flag[:, None], flag_vector, 0.0)
     for at, values in enumerate(columns, start=10):
         block[:, at] = np.where(has_flag, values, 0.0)
-    block[:, 14:17] = np.where(has_stand[:, None], Rotate(to_stand, cos, sin) / METERS, 0.0)
-    block[:, 17] = np.where(has_stand, stand_distance / METERS, 0.0)
+    block[:, 14:17] = np.where(has_stand[:, None], stand_vector, 0.0)
+    block[:, 17] = np.where(has_stand, stand_scaled, 0.0)
     block[:, 18] = has_stand & (body[:, OWN_HAS_FLAG_BYTE] != 0) & (body[:, OWN_STATE_BYTE] == int(FlagState.Home))
     obs[rows, :ACTION_AT] = block
+    if is_v2:
+        tail = np.zeros((len(rows), TAIL_SIZE), dtype=np.float32)
+        ranges = np.asarray(RAY_RANGES, dtype=np.float32)
+        distances = floats[:, RAYS_FLOATS:RAYS_FLOATS + RAYS_SIZE * RAY_STRIDE:RAY_STRIDE]
+        is_cast = distances[:, :1] > 0.0
+        tail[:, RAYS_OFFSET:RAYS_OFFSET + RAYS_SIZE] = np.where(is_cast, np.minimum(distances / ranges, 1.0), 1.0)
+        own_flag = floats[:, OWN_FLAG_FLOATS:OWN_FLAG_FLOATS + 3] - position
+        own_distance = np.linalg.norm(own_flag, axis=1)
+        has_own = is_sided & (body[:, OWN_HAS_FLAG_BYTE] != 0)
+        own_state = body[:, OWN_STATE_BYTE]
+        own = np.concatenate((Unit(Rotate(own_flag, cos, sin), own_distance), np.tanh(own_distance / DISTANCE_SCALE)[:, None],
+                              np.stack([own_state == int(FlagState.Home), own_state == int(FlagState.Dropped),
+                                        own_state == int(FlagState.Carried)], axis=1)), axis=1)
+        tail[:, OWN_FLAG_OFFSET:OWN_FLAG_OFFSET + OWN_FLAG_SIZE] = np.where(has_own[:, None], own, 0.0)
+        enemy_stand = floats[:, ENEMY_STAND_FLOATS:ENEMY_STAND_FLOATS + 3]
+        to_enemy_stand = enemy_stand - position
+        enemy_stand_distance = np.linalg.norm(to_enemy_stand, axis=1)
+        has_enemy_stand = is_sided & (enemy_stand != 0.0).any(axis=1)
+        enemy = np.concatenate((Unit(Rotate(to_enemy_stand, cos, sin), enemy_stand_distance),
+                                np.tanh(enemy_stand_distance / DISTANCE_SCALE)[:, None]), axis=1)
+        tail[:, ENEMY_STAND_OFFSET:ENEMY_STAND_OFFSET + ENEMY_STAND_SIZE] = np.where(has_enemy_stand[:, None], enemy, 0.0)
+        obs[rows, tail_at + RAYS_OFFSET:tail_at + ROLE_OFFSET] = tail[:, :ROLE_OFFSET]
     # Potential: with the enemy flag and the own stand; to the stand when carrying, else to the flag and from it to the stand.
     through_flag = flag_distance + np.linalg.norm(stand - flag, axis=1)
     phi[rows] = np.where(has_flag & has_stand, -np.where(is_carrying, stand_distance, through_flag) / METERS, np.nan)
     return obs, phi
 
 
-def Observe(view, match, last_action, nvec, max_seconds):
+def Observe(view, match, last_action, nvec, max_seconds, version=OBS_V1, role=ROLE_PUSHER):
     """(observation, potential) of ONE agent: ObserveBatch over a single row (its entries are listed there). view is a row of BridgeView, or
     None for an agent with no View (a row of zeros). The potential is None where ObserveBatch gives NaN. For the tests, the checks and the
     benchmark; the environment calls ObserveBatch once for all its agents."""
     views = np.zeros(1, dtype=BridgeView) if view is None else np.asarray(view).reshape(1)
-    obs, phi = ObserveBatch(views, match, np.asarray(last_action, dtype=np.int64).reshape(1, -1), nvec, max_seconds)
+    obs, phi = ObserveBatch(views, match, np.asarray(last_action, dtype=np.int64).reshape(1, -1), nvec, max_seconds, version, role)
     return obs[0], (None if np.isnan(phi[0]) else float(phi[0]))

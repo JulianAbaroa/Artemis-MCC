@@ -113,7 +113,7 @@ Writes the module `Common.Semantic.Type` (primary in `Artemis/1_Shared/Common/Se
 
 `Views/Sight.xml` holds the constants of the sight of an agent (D310): one `<constant name value unit doc>` each, `k_SightHalfAngle` (degrees, the half angle of the cone around the aim) and `k_SightRange` (world units). The `doc` becomes the comment of the constant.
 
-Writes the partitions `Views.Raycast.Type:Pattern` (`Artemis/3_Domain/Views/Raycast/Type/RaycastPattern.ixx`) and `Views.Raycast.Type:Sight` (`RaycastSightConstant.ixx`, namespace `Views::Raycast::Type::Sight`). `--check` compares both with the repo and writes nothing. It fails on more than 16 rows, a range that is not positive, or a sight constant with a name that is not `k_Pascal`, repeated, without doc or not positive.
+Also writes `Agent/artemis/ray_pattern.py` (`RAY_COUNT`, `RAY_RANGES`: the range of each row, in order, for the observation of the agent, which divides the distance of each ray by it). Writes the partitions `Views.Raycast.Type:Pattern` (`Artemis/3_Domain/Views/Raycast/Type/RaycastPattern.ixx`) and `Views.Raycast.Type:Sight` (`RaycastSightConstant.ixx`, namespace `Views::Raycast::Type::Sight`). `--check` compares both with the repo and writes nothing. It fails on more than 16 rows, a range that is not positive, or a sight constant with a name that is not `k_Pascal`, repeated, without doc or not positive.
 
 ## Presets
 

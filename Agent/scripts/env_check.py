@@ -31,6 +31,8 @@ train_stage0); nothing is learned. The team with the lowest Team id of the round
 when the sides swap between rounds); without --policy2 everybody plays --policy. --greedy takes the argmax of each branch instead of sampling (only for
 .pt). --episodes 0 plays until Ctrl+C, then prints the summary and releases the control (exit 0). --hidden is the width of the network (PpoConfig.hidden).
 A .pt whose observation or action sizes differ from the environment's (other profile or observation) is FAIL, exit 1, with both sizes.
+The observation version (RT1b, ctf.OBS_V1 / OBS_V2) is chosen from the input size of the .pt (v1 or v2 for the profile; FAIL if it is neither, or if the
+two policies disagree) and can be forced with --obs-version; seek and random play v2 unless forced. u2300 (hitoa_noche) is a v1 policy.
 Defaults match train_stage0 (CtfConfig defaults): period 5, latency 5, turn limit 0.1, profile stage0; they differ in --max-seconds (90 here, 60 there),
 scale (0 here, 10 there) and --sparse (off here, on there unless --no-sparse).
 Example, the video at x1 of the policy of hour 0 against the one of update 2300, greedy, until stopped:
@@ -53,8 +55,8 @@ import numpy as np  # noqa: E402
 
 from artemis.bridge import CONTROL_STATES, Bridge, discover  # noqa: E402
 from artemis.env import PROFILES, ActionNvec, CtfConfig, CtfEnv  # noqa: E402
-from artemis.env.ctf import (ACTION_AT, CARRIES_AT, ENEMY_FLAG_AT, GRAB_OBJECTIVE_AT, MOVE_NVEC, OWN_STAND_AT,  # noqa: E402
-                             YAW_STEPS)
+from artemis.env.ctf import (ACTION_AT, CARRIES_AT, ENEMY_FLAG_AT, GRAB_OBJECTIVE_AT, MOVE_NVEC, OBS_VERSIONS, OWN_STAND_AT,  # noqa: E402
+                             YAW_STEPS, ObsSize)
 from artemis.timeline import join_decisions, timeline_lines  # noqa: E402
 from artemis.training import load_list  # noqa: E402
 
@@ -79,6 +81,33 @@ def Seek(obs, config, rng):
         states[use] = 3 if last in (2, 3) else 2
         forward = 1
     return np.array([forward, 1, yaw_bin, 2, *states])
+
+
+def ObsVersionOf(path, nvec):
+    """The observation version (ctf.OBS_VERSIONS) a policy.pt was trained with, from the input size of its first layer. ValueError when the size is
+    none of the versions for these action branches, naming them."""
+    import torch
+    state = torch.load(path, map_location="cpu")
+    weight = state.get("body.0.weight") if isinstance(state, dict) else None
+    if weight is None:
+        raise ValueError(f"{path}: not a policy state_dict (no body.0.weight)")
+    size = int(weight.shape[1])
+    for version in OBS_VERSIONS:
+        if ObsSize(nvec, version) == size:
+            return version
+    raise ValueError(f"{path}: the policy takes an observation of {size}, which is neither v1 ({ObsSize(nvec, 1)}) nor v2 ({ObsSize(nvec, 2)}) "
+                     f"for this profile: other profile or observation?")
+
+
+def ResolveObsVersion(names, forced, profile):
+    """The observation version to play: the forced one, else the one of the .pt files among names (all must agree), else None (the default)."""
+    if forced is not None:
+        return forced
+    nvec = ActionNvec(profile)
+    versions = {name: ObsVersionOf(name, nvec) for name in names if name not in (None, "seek", "random") and os.path.isfile(name)}
+    if len(set(versions.values())) > 1:
+        raise ValueError(f"the policies need different observations: {versions}; play them one at a time or force --obs-version")
+    return next(iter(versions.values()), None)
 
 
 def Random(obs, config, rng):
@@ -125,7 +154,7 @@ def MakePolicy(name, config, hidden, greedy):
     if not os.path.isfile(name):
         raise ValueError(f"--policy {name}: not seek, random or an existing file")
     nvec = ActionNvec(config.profile)
-    return Learned(LoadPolicy(name, ACTION_AT + sum(nvec), nvec, hidden), greedy), name
+    return Learned(LoadPolicy(name, ObsSize(nvec, config.obs_version), nvec, hidden), greedy), name
 
 
 def AssignPolicies(teams, first, second):
@@ -286,6 +315,7 @@ def Main():
     parser.add_argument("--scale", type=float, default=0.0)
     parser.add_argument("--turn-limit", type=float, default=0.1)
     parser.add_argument("--profile", choices=sorted(PROFILES), default="stage0", help="input profile of the policy (Diseno/22 5.3)")
+    parser.add_argument("--obs-version", type=int, choices=OBS_VERSIONS, help="observation version (default: the one of the .pt, else the newest)")
     parser.add_argument("--sparse", action="store_true", help="ask Artemis for its pipeline only on decisions (default: every tick)")
     parser.add_argument("--list", help="training list (Data/Training/<name>.json): every episode starts with its next setup")
     parser.add_argument("--period", type=int, default=5, help="ticks between decisions (N)")
@@ -303,9 +333,15 @@ def Main():
     if not regions:
         print("FAIL no open region (is MCC running with Artemis?)")
         return 2
+    try:
+        version = ResolveObsVersion((args.policy, args.policy2), args.obs_version, args.profile)
+    except (ValueError, OSError, ImportError) as error:
+        print(f"FAIL {error}")
+        return 1
+    options = {} if version is None else {"obs_version": version}
     config = CtfConfig(scale=args.scale, max_seconds=args.max_seconds, turn_limit=args.turn_limit, sparse=args.sparse,
                        profile=args.profile, timing=args.timing,
-                       period=args.period, latency=args.latency)
+                       period=args.period, latency=args.latency, **options)
     try:
         hidden = args.hidden
         if hidden is None:
