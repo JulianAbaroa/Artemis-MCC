@@ -31,6 +31,18 @@
     <Filter Include="Action\Type">
       <UniqueIdentifier>{c3e9b8a2-61d7-4b35-b0f4-2a9d7e5c4116}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Audio">
+      <UniqueIdentifier>{c418666b-b478-4cd7-ae03-06d4d57ce4e1}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Audio\State">
+      <UniqueIdentifier>{09bbb1ab-b3ba-4f8b-bae0-a83ff1845a31}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Audio\System">
+      <UniqueIdentifier>{d0882198-8c87-4f64-9f6c-404c7fd90bc2}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Audio\Type">
+      <UniqueIdentifier>{6ec6082c-bc5d-4a06-8b8b-551a31ee3828}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Pov">
       <UniqueIdentifier>{3ffbc611-01d7-4533-9f0f-2c8252708de6}</UniqueIdentifier>
     </Filter>
@@ -327,6 +339,24 @@
     </ClCompile>
     <ClCompile Include="Action\Type\Engine.Base.Action.Type.ixx">
       <Filter>Action\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Audio\Engine.Base.Audio.State.ixx">
+      <Filter>Audio</Filter>
+    </ClCompile>
+    <ClCompile Include="Audio\State\AnnouncerStore.cpp">
+      <Filter>Audio\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Audio\State\AnnouncerStore.ixx">
+      <Filter>Audio\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Audio\System\AnnouncerService.cpp">
+      <Filter>Audio\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Audio\System\AnnouncerService.ixx">
+      <Filter>Audio\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Audio\Type\Engine.Base.Audio.Type.ixx">
+      <Filter>Audio\Type</Filter>
     </ClCompile>
     <ClCompile Include="Pov\Engine.Base.Pov.State.ixx">
       <Filter>Pov</Filter>

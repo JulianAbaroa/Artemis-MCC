@@ -18,11 +18,13 @@ import Engine.Base.Preset.State;
 import Engine.Base.Preset.System;
 import Engine.Base.Pov.State;
 import Engine.Base.Pov.System;
+import Engine.Base.Audio.State;
+import Engine.Base.Audio.System;
 
 export namespace Engine::Base
 {
     // The base of the engine: lifecycle of the game, host (MCC) local users and session checks, signature search and memory reads, and the
-    // gametype presets (D264), map variants and the match setup that applies them with the bots (D286), and the POV of the view of user 0 (D340).
+    // gametype presets (D264), map variants and the match setup that applies them with the bots (D286), the POV of the view of user 0 (D340) and the volume of the announcer (RE.1).
     // note: Owner only: it has no callbacks and installs nothing. The one that composes it connects the lifecycle and installs the hooks.
     class Layer
     {
@@ -62,6 +64,9 @@ export namespace Engine::Base
         using PovStatusStore = Engine::Base::Pov::State::PovStatusStore;
         using PovService = Engine::Base::Pov::System::PovService;
 
+        using AnnouncerStore = Engine::Base::Audio::State::AnnouncerStore;
+        using AnnouncerService = Engine::Base::Audio::System::AnnouncerService;
+
     public:
         explicit Layer(Services::Layer& service) :
             m_LifecycleService(service.m_Log, m_LifecycleStore),
@@ -73,6 +78,7 @@ export namespace Engine::Base
             m_MapVariantDecodeService(service.m_Log, m_AOBService),
             m_MatchSetupService(service.m_Log, m_LifecycleStore, m_MatchSetupStore, m_PresetService, m_MapVariantService),
             m_PovService(service.m_Log, m_AOBService, m_PovRequestStore, m_PovStatusStore),
+            m_AnnouncerService(service.m_Log, m_AOBService, m_LifecycleStore, m_AnnouncerStore),
             m_EngineInitializeDetour(service.m_Log, m_AOBService, m_LifecycleStore, m_LifecycleService),
             m_DestroySubsystemsDetour(service.m_Log, m_AOBService, m_LifecycleStore, m_LifecycleService),
             m_OpenMapDetour(service.m_Log, m_AOBService, m_LifecycleService),
@@ -100,6 +106,7 @@ export namespace Engine::Base
         LocalSpawnStore m_LocalSpawnStore{};
         PovRequestStore m_PovRequestStore{};
         PovStatusStore m_PovStatusStore{};
+        AnnouncerStore m_AnnouncerStore{};
 
         // --- System ---
         LifecycleService m_LifecycleService;
@@ -112,6 +119,7 @@ export namespace Engine::Base
         MapVariantDecodeService m_MapVariantDecodeService;
         MatchSetupService m_MatchSetupService;
         PovService m_PovService;
+        AnnouncerService m_AnnouncerService;
 
         // --- Hook ---
         EngineInitializeDetour m_EngineInitializeDetour;

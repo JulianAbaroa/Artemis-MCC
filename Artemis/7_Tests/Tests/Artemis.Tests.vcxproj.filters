@@ -66,6 +66,9 @@
     <ClCompile Include="Engine\GameCameraTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Engine\AnnouncerTests.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Engine\PovTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>

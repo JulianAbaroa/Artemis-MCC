@@ -151,6 +151,7 @@ export namespace DevTools::Viewer::Options::Type
         DirectorDegreesPerSecond,
         LineWidth,
         ObsArrowLength,
+        AnnouncerVolume,
 
         Count
     };
@@ -492,6 +493,9 @@ export namespace DevTools::Viewer::Options::Type
 
         { Scalar::ObsArrowLength, Group::Layers, Layer::Obs, "ObsArrowLength", "Obs arrow length",
             "Length in world units of the observation arrows. 0 draws each arrow to its target. Over 0 it is that long along the direction of the target (shorter if the target is nearer). The Full label shows the real distance at the tip of the drawn arrow.", 0.0f, 0.0f, 20.0f, "%.1f" },
+
+        { Scalar::AnnouncerVolume, Group::Camera, Layer::Count, "AnnouncerVolume", "Announcer volume",
+            "Volume of the announcer of the match (\"Flag stolen\", \"Capture the flag\", the start of the round), from 0 to 100. It does not change the other effects. At 100 the game is left untouched.", 100.0f, 0.0f, 100.0f, "%.0f%%" },
     } };
 
     // return: Whether the flag is on when its layer is at the given level. A flag without a layer is not derived from a level: false.

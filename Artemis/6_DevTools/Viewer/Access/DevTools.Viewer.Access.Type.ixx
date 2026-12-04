@@ -1,5 +1,6 @@
 export module DevTools.Viewer.Access.Type;
 
+import Engine.Base.Audio.State;
 import Engine.Base.Lifecycle.State;
 import Engine.Base.Lifecycle.System;
 import Engine.Base.MapVariant.System;
@@ -44,6 +45,7 @@ namespace
     using Engine::Control::Simulation::State::BotStore;
     using Engine::Base::Memory::System::GameCameraService;
     using Engine::Base::Memory::Hook::FrameClockReader;
+    using Engine::Base::Audio::State::AnnouncerStore;
     using Engine::Base::Memory::State::LocalSpawnStore;
     using Engine::Base::Memory::System::MemoryReaderService;
     using Engine::Base::Pov::State::PovRequestStore;
@@ -70,6 +72,7 @@ export namespace DevTools::Viewer::Access::Type
         GameCameraService& m_GameCameraService;
         FrameClockReader& m_FrameClockReader;
         LocalSpawnStore& m_LocalSpawnStore;
+        AnnouncerStore& m_AnnouncerStore;
         LifecycleService& m_LifecycleService;
         LifecycleStore& m_LifecycleStore;
         MatchConfigStore& m_MatchConfigStore;

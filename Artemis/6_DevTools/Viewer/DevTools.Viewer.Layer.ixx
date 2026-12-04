@@ -126,6 +126,9 @@ export namespace DevTools::Viewer
                 engine.m_RenderStore.SetFirstPersonHidden(m_OptionsStore.IsEnabled(Flag::HideFirstPerson));
                 engine.m_LocalSpawnStore.SetOptionOn(m_OptionsStore.IsEnabled(Flag::LocalStaysOut));
 
+                // The slider is a whole percent, the engine takes a linear amplitude. At 100 % the announcer is never touched (RE.1).
+                engine.m_AnnouncerStore.SetViewerGain(std::round(m_OptionsStore.GetScalar(Scalar::AnnouncerVolume)) / 100.0f);
+
                 // While the local player is out of the match the view never goes back to him: he has no camera and the frame would be black (VW.22).
                 const bool isLocalOut{ engine.m_LocalSpawnStore.IsKeptOut() };
                 m_SceneService.SetLocalOut(isLocalOut);
