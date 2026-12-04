@@ -632,6 +632,16 @@ def AnalyzeEvents(s):
     s.values["bodies_gained"] = len(spawns)
     if not engine.any():
         return
+    # A death or spawn of a player at or before his first record cannot be checked: the change of HasBody happened before the dump
+    # started (or before he joined), and his first record already shows the result (TD.1: a dump that starts at GameTick 6 brings the
+    # Spawn of GameTick 2 of a bot that already has a body). Such events are counted, not flagged.
+    first = {}
+    for j in np.argsort(p_ticks, kind="stable"):
+        first.setdefault(int(P["Handle"][j]), (int(p_ticks[j]), bool(body[j])))
+    def BeforeFirstRecord(handle, tick, has_body):
+        seen = first.get(handle)
+        return seen is not None and tick <= seen[0] and seen[1] == has_body
+    unverifiable = 0
     starts = [int(t) for t, k in zip(ticks, E["Kind"]) if k == sem.Event.RoundStart]
     death_dt, spawn_dt, matched_deaths, matched_spawns = [], [], set(), set()
     for index in range(len(E)):
@@ -639,7 +649,9 @@ def AnalyzeEvents(s):
         if kind in (int(sem.Event.Death), int(sem.Event.Kill)):
             victim = int(E["EffectPlayer"][index])
             near = [(abs(t - tick), (h, t)) for h, t in deaths if h == victim and abs(t - tick) <= EVENT_WINDOW_TICKS]
-            if not near:
+            if not near and BeforeFirstRecord(victim, tick, False):
+                unverifiable += 1
+            elif not near:
                 s.Add("event_death_without_a_body_lost", tick, victim)
             else:
                 dt, hit = min(near)
@@ -648,12 +660,15 @@ def AnalyzeEvents(s):
         elif kind == int(sem.Event.Spawn):
             who = int(E["CausePlayer"][index])
             near = [(abs(t - tick), (h, t)) for h, t in spawns if h == who and abs(t - tick) <= EVENT_WINDOW_TICKS]
-            if not near:
+            if not near and BeforeFirstRecord(who, tick, True):
+                unverifiable += 1
+            elif not near:
                 s.Add("event_spawn_without_a_body_gained", tick, who)
             else:
                 dt, hit = min(near)
                 spawn_dt.append(dt)
                 matched_spawns.add(hit)
+    s.values["events_before_first_record"] = unverifiable
     s.values["death_event_distance_max"] = max(death_dt) if death_dt else None
     s.values["spawn_event_distance_max"] = max(spawn_dt) if spawn_dt else None
     s.values["body_lost_without_death"] = sorted((t, h) for h, t in deaths - matched_deaths)
