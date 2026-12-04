@@ -134,9 +134,17 @@ function Stop-Mcc
     return 'closed'
 }
 
+# The DLL turns the bench on only if this file is next to it when MCC starts (BenchUIService::Initialize reads it once), so every
+# start writes it, not only deploy (GW.1).
+function Write-BenchFile { Set-Content -Path (Join-Path $mccDir 'artemis_bench.txt') -Value $game -NoNewline }
+
 function Start-Mcc($config)
 {
     if (Get-Mcc) { return 'already running' }
+    # The files of Artemis are removed from Binaries\Win64 by hand to play online with EAC on (user, 2026-12-04): MCC would start
+    # without Artemis and the bench would stay STALE, so launch refuses.
+    if (-not (Test-Path (Join-Path $mccDir 'wtsapi32.dll'))) { throw 'wtsapi32.dll is not next to MCC (removed to play with EAC?): use deploy --launch' }
+    Write-BenchFile
     $script:killRequested = $false
     $script:launchedAt = Get-Date
     $mode = if ($config.launchMode) { $config.launchMode } else { 'steam' }
@@ -241,7 +249,11 @@ while ($true)
                 $out = Join-Path $root 'build\x64\Release'
                 Copy-Item (Join-Path $out 'wtsapi32.dll') $mccDir -Force
                 if (Test-Path (Join-Path $out 'wtsapi32.pdb')) { Copy-Item (Join-Path $out 'wtsapi32.pdb') $mccDir -Force }
-                Set-Content -Path (Join-Path $mccDir 'artemis_bench.txt') -Value $game -NoNewline
+                Write-BenchFile
+                # config.ini goes with them: without useAppData=1 the DLL reads no match configs ('have: none'). It is written
+                # only when missing, in the format of SettingsService::SaveAppDataEnabled, so a choice made in Settings is kept.
+                $ini = Join-Path $mccDir 'config.ini'
+                if (-not (Test-Path $ini)) { Set-Content -Path $ini -Value "useAppData=1`n" -NoNewline; $message += '; config.ini restored' }
                 $message += '; dll copied; ' + (Sync-Presets)
                 if ($req.launch) { $message += '; ' + (Start-Mcc $config) }
             }
@@ -257,7 +269,11 @@ while ($true)
                 $iniText = if (Test-Path $ini) { (Get-Content $ini -Raw).Trim() } else { 'missing' }
                 $library = Join-Path $env:LOCALAPPDATA 'Artemis\MatchConfigs'
                 $configs = if (Test-Path $library) { (Get-ChildItem $library -File | ForEach-Object { $_.Name }) -join ', ' } else { 'folder missing' }
-                $message = "config.ini: $iniText | $library : $configs"
+                $benchFile = Join-Path $mccDir 'artemis_bench.txt'
+                $benchText = if (Test-Path $benchFile) { (Get-Content $benchFile -Raw).Trim() } else { 'missing' }
+                $dll = Get-Item (Join-Path $mccDir 'wtsapi32.dll') -ErrorAction SilentlyContinue
+                $dllText = if ($dll) { $dll.LastWriteTime.ToString('yyyy-MM-dd HH:mm') } else { 'missing' }
+                $message = "wtsapi32.dll: $dllText | config.ini: $iniText | artemis_bench.txt: $benchText | $library : $configs"
             }
             default { throw "unknown request kind '$($req.kind)'" }
         }
