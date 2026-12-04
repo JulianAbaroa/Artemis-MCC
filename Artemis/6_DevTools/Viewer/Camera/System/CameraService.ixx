@@ -42,8 +42,10 @@ export namespace DevTools::Viewer::Camera::System
         // camera has no render pose (HasRenderPose) and nothing is drawn. In Free mode the camera flies and asks the game for that pose in every
         // frame (the override of the game camera), and reads the camera the game drew, one frame behind.
         // param acceptInput: If false, the pressed keys are released and the camera does not fly.
-        // note: The first update after Deactivate places the camera on the local player.
-        auto Update(const std::shared_ptr<const Tick>& tick, const Viewport& viewport, bool acceptInput) -> void;
+        // param seatHandle: The player whose View seats the camera when it is activated (VW.22). k_NoHandle is the primary local player. With another
+        // handle (the local player is kept out of the match and has no View) the camera waits for that View to have a body.
+        // note: The first update after Deactivate places the camera on the seat player (the local one without a handle).
+        auto Update(const std::shared_ptr<const Tick>& tick, const Viewport& viewport, bool acceptInput, std::uint32_t seatHandle) -> void;
 
         // Makes the next Update place the camera on the local player again and gives the game camera back to the game.
         auto Deactivate() -> void;
@@ -139,7 +141,7 @@ export namespace DevTools::Viewer::Camera::System
         steady_clock::time_point m_LastUpdate{};
 
         // Puts the eye on the local player and aims where it looks.
-        auto SeatOnPlayer(const std::shared_ptr<const Tick>& tick) -> void;
+        auto SeatOnPlayer(const std::shared_ptr<const Tick>& tick, std::uint32_t seatHandle) -> void;
 
         // Moves the field of view toward the one the mode and the zoom ask for.
         // note: The first call after the construction takes the target without a transition.

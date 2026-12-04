@@ -183,6 +183,16 @@ export namespace DevTools::Viewer::Director::Type
         std::optional<std::int16_t> Round{};
     };
 
+    // The POV request of a frame (VW.22): the player to show, nothing to withdraw the request. IsAnchor is true when the request is the anchor the
+    // Viewer keeps for a local player that stays out of the match, so the telemetry can say it.
+    struct PovDecision
+    {
+        std::optional<std::uint32_t> Player{};
+        bool IsAnchor{ false };
+
+        auto operator==(const PovDecision&) const -> bool = default;
+    };
+
     // What the director asks of the camera in one frame. HasShot is false while it plays and waits for a shot it can show: the camera stays as it is.
     struct DirectorFrame
     {

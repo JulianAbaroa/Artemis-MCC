@@ -48,6 +48,7 @@ namespace
     using DevTools::Viewer::Roster::System::AgentRowsOf;
     using DevTools::Viewer::Roster::System::IndexOfPlayer;
     using DevTools::Viewer::Roster::System::KeepAgents;
+    using DevTools::Viewer::Roster::System::PickPovAnchor;
     using DevTools::Viewer::Roster::System::ShownRowsOf;
     using DevTools::Viewer::Roster::System::SortRoster;
     using DevTools::Viewer::Roster::System::StepFrom;
@@ -207,6 +208,26 @@ namespace DevTools::Viewer::Scene::System
         return index && m_Roster[*index].BotNumber.has_value();
     }
 
+    auto SceneService::SetLocalOut(bool isLocalOut) -> void
+    {
+        m_IsLocalOut = isLocalOut;
+    }
+
+    auto SceneService::GetPovAnchor() const -> std::uint32_t
+    {
+        return m_AnchorPlayer;
+    }
+
+    auto SceneService::SetPovAnchored(bool isAnchored) -> void
+    {
+        m_IsPovAnchored = isAnchored;
+    }
+
+    auto SceneService::IsPovAnchored() const -> bool
+    {
+        return m_IsPovAnchored;
+    }
+
     auto SceneService::IsGameMode() const -> bool
     {
         return m_CameraStore.GetMode() == Mode::Game;
@@ -251,6 +272,9 @@ namespace DevTools::Viewer::Scene::System
         m_ObservedStore.SetAllViewsWanted(false);
         m_PovRequestStore.Clear();
         m_PossessRequestStore.Clear();
+        m_AnchorPlayer = k_NoHandle;
+        m_LastDirectedPlayer = k_NoHandle;
+        m_IsPovAnchored = false;
         m_DirectorService.Stop();
         this->ReleaseDirectedSelection();
         m_CameraService.Deactivate();
@@ -271,7 +295,15 @@ namespace DevTools::Viewer::Scene::System
         // The roster goes first: the director picks the agent of a POV shot from it, and the camera takes the pose the director gives.
         m_Roster = tick ? this->BuildRoster(*tick) : std::vector<RosterEntry>{};
         const DirectorFrame directed{ this->RunDirector(tick) };
-        m_CameraService.Update(tick, viewport, acceptInput);
+
+        // The anchor goes before the camera, which seats the free camera on its View while the local player is out (VW.22). A frame without a tick keeps it.
+        const std::uint32_t previousObserved{ m_ObservedStore.Get() };
+        if (directed.PovPlayer != k_NoHandle) m_LastDirectedPlayer = directed.PovPlayer;
+        if (!m_IsLocalOut) m_AnchorPlayer = k_NoHandle;
+        else if (tick) m_AnchorPlayer = PickPovAnchor(m_Roster, m_AnchorPlayer, m_LastDirectedPlayer, previousObserved);
+
+        const std::uint32_t seat{ !m_IsLocalOut ? k_NoHandle : this->IsBot(previousObserved) ? previousObserved : m_AnchorPlayer };
+        m_CameraService.Update(tick, viewport, acceptInput, seat);
 
         // The steps go before the follow, so the same frame already watches the new player. The player of a POV shot wins over the arrows.
         const int steps{ m_SelectionService.ConsumeStep() };
@@ -341,7 +373,7 @@ namespace DevTools::Viewer::Scene::System
         // playlist) leaves the camera alone: it would fly from a place that was never seated.
         if (directed.IsPlaying && directed.HasShot && directed.Kind != ShotKind::Pov)
         {
-            m_CameraService.Update(nullptr, viewport, !m_SettingsStore.IsMenuVisible());
+            m_CameraService.Update(nullptr, viewport, !m_SettingsStore.IsMenuVisible(), k_NoHandle);
         }
     }
 

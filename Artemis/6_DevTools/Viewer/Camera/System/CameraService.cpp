@@ -42,7 +42,7 @@ namespace
 
 namespace DevTools::Viewer::Camera::System
 {
-    auto CameraService::Update(const std::shared_ptr<const Tick>& tick, const Viewport& viewport, bool acceptInput) -> void
+    auto CameraService::Update(const std::shared_ptr<const Tick>& tick, const Viewport& viewport, bool acceptInput, std::uint32_t seatHandle) -> void
     {
         const auto now = steady_clock::now();
 
@@ -62,11 +62,13 @@ namespace DevTools::Viewer::Camera::System
         {
             // note: Never seated from nothing: a null tick would put the eye at the origin for good. The camera is seated on the first frame with a view
             // of the local player, or it takes the pose the director scripted. Until then the free camera neither flies nor asks the game for a pose.
-            const bool hasView{ tick && tick->Views && FindObservedView(*tick->Views, k_NoHandle) != nullptr };
+            // note: A seat other than the local player (VW.22) needs a View with a body: a dead one has no eye and would seat the camera at the origin.
+            const auto* const seatView{ tick && tick->Views ? FindObservedView(*tick->Views, seatHandle) : nullptr };
+            const bool hasView{ seatView != nullptr && (seatHandle == k_NoHandle || seatView->Head.HasBody) };
             if (hasView || m_IsScripted)
             {
                 m_IsActive = true;
-                if (!m_IsScripted) this->SeatOnPlayer(tick);
+                if (!m_IsScripted) this->SeatOnPlayer(tick, seatHandle);
             }
             else if (m_CameraStore.GetMode() != Mode::Game)
             {
@@ -138,7 +140,7 @@ namespace DevTools::Viewer::Camera::System
         m_IsLastUpdateSet = false;
     }
 
-    auto CameraService::SeatOnPlayer(const std::shared_ptr<const Tick>& tick) -> void
+    auto CameraService::SeatOnPlayer(const std::shared_ptr<const Tick>& tick, std::uint32_t seatHandle) -> void
     {
         Vec3 eye{};
 
@@ -146,7 +148,7 @@ namespace DevTools::Viewer::Camera::System
         m_Pitch = 0.0f;
 
         // note: The primary local player: no handle asks for it.
-        const auto* view{ (tick && tick->Views) ? FindObservedView(*tick->Views, k_NoHandle) : nullptr };
+        const auto* view{ (tick && tick->Views) ? FindObservedView(*tick->Views, seatHandle) : nullptr };
         if (view)
         {
             eye = ViewPositionOf(*view);
