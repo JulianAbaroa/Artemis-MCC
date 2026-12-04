@@ -40,8 +40,19 @@ namespace Engine::Base::Memory::State
         return m_BlockedCount.load(std::memory_order_relaxed);
     }
 
+    auto LocalSpawnStore::CountUnresolved() -> bool
+    {
+        return m_UnresolvedCount.fetch_add(1, std::memory_order_relaxed) == 0;
+    }
+
+    auto LocalSpawnStore::GetUnresolvedCount() const -> std::uint32_t
+    {
+        return m_UnresolvedCount.load(std::memory_order_relaxed);
+    }
+
     auto LocalSpawnStore::Cleanup() -> void
     {
         m_BlockedCount.store(0, std::memory_order_relaxed);
+        m_UnresolvedCount.store(0, std::memory_order_relaxed);
     }
 }

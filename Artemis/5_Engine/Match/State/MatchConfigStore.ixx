@@ -42,6 +42,11 @@ export namespace Engine::Match::State
         auto GetLastApplied() const -> std::string;
         auto SetLastApplied(std::string name) -> void;
 
+        // Name of the configuration the CURRENT engine start transplanted (VW.22). Empty when the start used none: every start sets it, so it never goes
+        // stale like GetLastApplied does.
+        auto GetStartConfigName() const -> std::string;
+        auto SetStartConfigName(std::string name) -> void;
+
         // File the last record wrote. Empty before the first one.
         auto GetLastRecorded() const -> std::string;
         auto SetLastRecorded(std::string file) -> void;
@@ -65,6 +70,7 @@ export namespace Engine::Match::State
         std::shared_ptr<const MatchConfig> m_Pending{};
         std::string m_RecordName{};
         std::string m_LastApplied{};
+        std::string m_StartConfigName{};
         std::string m_LastRecorded{};
         std::string m_LastLaunch{};
         steady_clock::time_point m_LaunchRequestTime{};

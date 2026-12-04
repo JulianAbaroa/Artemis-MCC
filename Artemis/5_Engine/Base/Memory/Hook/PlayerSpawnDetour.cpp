@@ -16,6 +16,9 @@ namespace
     using Common::Engine::Type::k_HandleIndexMask;
     using Common::Engine::Type::k_NoHandle;
 
+    using Blam::Layout::Object::Type::Constant::k_GameModeMultiplayer;
+    using Blam::Layout::Object::Type::Constant::k_GameModeTypeOffset;
+    using Blam::Layout::Object::Type::Constant::k_ThreadContextGameModeOffset;
     using Blam::Layout::Object::Type::Constant::k_ThreadContextMappingOffset;
     using Blam::Layout::Player::Type::Mapping::k_EntryStride;
     using Blam::Layout::Player::Type::Mapping::k_InputUserPlayer;
@@ -25,6 +28,28 @@ namespace
     using Engine::Base::Memory::Type::Signature::k_PlayerSpawnBipedPrologue;
     using Engine::Base::Memory::Type::Signature::k_PlayerSpawnBipedRva;
     using Engine::Base::Memory::Type::Signature::k_PlayerSpawnBipedWindow;
+
+    // return: Whether the game mode of the game globals of the calling thread is multiplayer. False when it cannot be read.
+    // note: Game thread only. Guarded like ReadLocalHandle.
+    auto ReadIsMultiplayer(const std::uint32_t* tlsIndex) -> bool
+    {
+        if (tlsIndex == nullptr) return false;
+
+        __try
+        {
+            const std::uintptr_t context{ Engine::Base::Hook::System::ReadThreadContext(*tlsIndex) };
+            if (context == 0) return false;
+
+            const std::uintptr_t globals{ *reinterpret_cast<const std::uintptr_t*>(context + k_ThreadContextGameModeOffset) };
+            if (globals == 0) return false;
+
+            return *reinterpret_cast<const std::uint8_t*>(globals + k_GameModeTypeOffset) == k_GameModeMultiplayer;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return false;
+        }
+    }
 
     // return: The player handle of the first local input user in the mapping of the calling thread, or no handle when there is none or reading faults.
     // note: Game thread only. Guarded: a wrong slot or a stale context must not crash the game.
@@ -51,9 +76,9 @@ namespace
 
 namespace Engine::Base::Memory::Hook
 {
-    auto PlayerSpawnDetour::IsLocalSpawnRefused(bool isKeptOut, std::uint32_t playerHandle, std::uint32_t localHandle) -> bool
+    auto PlayerSpawnDetour::IsLocalSpawnRefused(bool isKeptOut, bool isMultiplayer, std::uint32_t playerHandle, std::uint32_t localHandle) -> bool
     {
-        if (!isKeptOut || playerHandle == k_NoHandle || localHandle == k_NoHandle) return false;
+        if (!isKeptOut || !isMultiplayer || playerHandle == k_NoHandle || localHandle == k_NoHandle) return false;
 
         return (playerHandle & k_HandleIndexMask) == (localHandle & k_HandleIndexMask);
     }
@@ -68,11 +93,21 @@ namespace Engine::Base::Memory::Hook
         const PlayerSpawnBipedFunction original{ s_OriginalFunction };
         if (original == nullptr) return false;
 
-        if (self != nullptr && self->m_LocalSpawnStore.IsKeptOut()
-            && PlayerSpawnDetour::IsLocalSpawnRefused(true, playerHandle, ReadLocalHandle(self->m_EngineTlsIndex.load())))
+        // note: Only in multiplayer (the campaign and firefight would never spawn the player). The mapping and the mode are read only while the store
+        // asks for it. A mapping that gives no local player at a spawn is counted and logged once per match: the local player may have spawned.
+        if (self != nullptr && self->m_LocalSpawnStore.IsKeptOut() && ReadIsMultiplayer(self->m_EngineTlsIndex.load()))
         {
-            if (self->m_LocalSpawnStore.CountBlocked()) self->m_Log.Message("[PlayerSpawnDetour] INFO: Local player kept out of the match.");
-            return false;
+            const std::uint32_t localHandle{ ReadLocalHandle(self->m_EngineTlsIndex.load()) };
+
+            if (localHandle == k_NoHandle)
+            {
+                if (self->m_LocalSpawnStore.CountUnresolved()) self->m_Log.Message("[PlayerSpawnDetour] WARNING: The local player was not resolved at a spawn, he may spawn.");
+            }
+            else if (PlayerSpawnDetour::IsLocalSpawnRefused(true, true, playerHandle, localHandle))
+            {
+                if (self->m_LocalSpawnStore.CountBlocked()) self->m_Log.Message("[PlayerSpawnDetour] INFO: Local player kept out of the match.");
+                return false;
+            }
         }
 
         return original(playerHandle, overridePosition);

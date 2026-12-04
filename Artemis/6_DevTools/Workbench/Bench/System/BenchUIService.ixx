@@ -202,6 +202,11 @@ export namespace DevTools::Workbench::Bench::System
         // Collects the log, runs the checks, writes the report and moves to the next match, or closes the scenario after the last one.
         auto EndMatch(BenchRun& run) -> void;
 
+        // Withdraws what the bench asked of the engine for one match: the sequence of the director and the local player staying out (VW.22 B3).
+        // note: Per match, not per engine, so LocalSpawnStore::Cleanup does not do it. EndMatch calls it, and so does the start of a scenario, which
+        // closes a scenario that was cut before its last EndMatch.
+        auto ReleaseMatchRequests() -> void;
+
         // Runs the checks of the current match against its report and its last tick.
         auto Check(const BenchRun& run, BenchMatchReport& report) const -> void;
 

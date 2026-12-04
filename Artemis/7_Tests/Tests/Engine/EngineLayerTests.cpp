@@ -462,11 +462,15 @@ TEST(EngineLayerTests, LocalSpawnStoreKeepsTheOptionAndTheBenchApartAndCountsOnc
     EXPECT_TRUE(store.IsKeptOut());
 
     // Only the first refusal of a match asks for the log, and the cleanup of a match keeps the requests.
+    EXPECT_TRUE(store.CountUnresolved());
+    EXPECT_FALSE(store.CountUnresolved());
+    EXPECT_EQ(store.GetUnresolvedCount(), 2u);
     EXPECT_TRUE(store.CountBlocked());
     EXPECT_FALSE(store.CountBlocked());
     EXPECT_EQ(store.GetBlockedCount(), 2u);
     store.Cleanup();
     EXPECT_EQ(store.GetBlockedCount(), 0u);
+    EXPECT_EQ(store.GetUnresolvedCount(), 0u);
     EXPECT_TRUE(store.IsKeptOut());
     EXPECT_TRUE(store.CountBlocked());
 }
@@ -478,17 +482,20 @@ TEST(EngineLayerTests, LocalSpawnIsRefusedOnlyForTheLocalPlayerWhenAsked)
     constexpr std::uint32_t k_NoHandle{ 0xFFFFFFFF };
     constexpr std::uint32_t k_Local{ 0x1234'0002 };
 
-    EXPECT_TRUE(PlayerSpawnDetour::IsLocalSpawnRefused(true, k_Local, k_Local));
+    EXPECT_TRUE(PlayerSpawnDetour::IsLocalSpawnRefused(true, true, k_Local, k_Local));
 
     // The caller can pass only the table index or the handle with another salt: the index decides.
-    EXPECT_TRUE(PlayerSpawnDetour::IsLocalSpawnRefused(true, 0x0002, k_Local));
-    EXPECT_TRUE(PlayerSpawnDetour::IsLocalSpawnRefused(true, 0x9999'0002, k_Local));
+    EXPECT_TRUE(PlayerSpawnDetour::IsLocalSpawnRefused(true, true, 0x0002, k_Local));
+    EXPECT_TRUE(PlayerSpawnDetour::IsLocalSpawnRefused(true, true, 0x9999'0002, k_Local));
 
     // A bot, the option off, and a mapping or a caller without a player all go to the game.
-    EXPECT_FALSE(PlayerSpawnDetour::IsLocalSpawnRefused(true, 0x1234'0003, k_Local));
-    EXPECT_FALSE(PlayerSpawnDetour::IsLocalSpawnRefused(false, k_Local, k_Local));
-    EXPECT_FALSE(PlayerSpawnDetour::IsLocalSpawnRefused(true, k_Local, k_NoHandle));
-    EXPECT_FALSE(PlayerSpawnDetour::IsLocalSpawnRefused(true, k_NoHandle, k_NoHandle));
+    EXPECT_FALSE(PlayerSpawnDetour::IsLocalSpawnRefused(true, true, 0x1234'0003, k_Local));
+    EXPECT_FALSE(PlayerSpawnDetour::IsLocalSpawnRefused(false, true, k_Local, k_Local));
+    EXPECT_FALSE(PlayerSpawnDetour::IsLocalSpawnRefused(true, true, k_Local, k_NoHandle));
+    EXPECT_FALSE(PlayerSpawnDetour::IsLocalSpawnRefused(true, true, k_NoHandle, k_NoHandle));
+
+    // Campaign and firefight: the mode is not multiplayer, so the local player goes to the game.
+    EXPECT_FALSE(PlayerSpawnDetour::IsLocalSpawnRefused(true, false, k_Local, k_Local));
 }
 
 TEST(EngineLayerTests, ObserverCameraDetourWithoutTheGameInstallsNothing)

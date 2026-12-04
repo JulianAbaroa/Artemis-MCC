@@ -31,12 +31,19 @@ export namespace Engine::Base::Memory::State
 
         auto GetBlockedCount() const -> std::uint32_t;
 
-        // Zeroes the count of the match. The requests stay: the option and the bench key outlive a match.
+        // Counts a spawn the store asked to refuse but whose local player the hook could not resolve (VW.22 B1), so the local player may have spawned.
+        // return: True for the first one since the last Cleanup, so the hook logs once per match.
+        auto CountUnresolved() -> bool;
+
+        auto GetUnresolvedCount() const -> std::uint32_t;
+
+        // Zeroes the counts of the match. The requests stay: the option and the bench key outlive a match.
         auto Cleanup() -> void;
 
     private:
         std::atomic<bool> m_IsOptionOn{ false };
         std::atomic<bool> m_IsBenchOn{ false };
         std::atomic<std::uint32_t> m_BlockedCount{ 0 };
+        std::atomic<std::uint32_t> m_UnresolvedCount{ 0 };
     };
 }

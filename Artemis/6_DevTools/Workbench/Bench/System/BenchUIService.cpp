@@ -574,6 +574,9 @@ namespace DevTools::Workbench::Bench::System
         std::filesystem::rename(*oldest, folder / "taken" / oldest->filename(), error);
         if (error) return;
 
+        // A scenario that was cut before its last EndMatch left its requests on: a new one starts without them.
+        this->ReleaseMatchRequests();
+
         BenchScenario scenario{};
         scenario.Id = oldest->stem().string();
         const std::string problem{ this->Parse(text, scenario) };
@@ -1630,14 +1633,19 @@ namespace DevTools::Workbench::Bench::System
         m_Log.Message("[BenchUIService] INFO: Leaving match {} ({}).", run.MatchIndex + 1, end);
     }
 
+    auto BenchUIService::ReleaseMatchRequests() -> void
+    {
+        m_DirectorStore.ClearLoadRequest();
+        m_LocalSpawnStore.SetBenchOn(false);
+    }
+
     auto BenchUIService::EndMatch(BenchRun& run) -> void
     {
         const BenchMatch& match{ run.Scenario->Matches[run.MatchIndex] };
         BenchMatchReport& report{ run.Reports[run.MatchIndex] };
 
         m_MatchConfigService.CancelLaunch();
-        m_DirectorStore.ClearLoadRequest();
-        m_LocalSpawnStore.SetBenchOn(false);
+        this->ReleaseMatchRequests();
 
         // Back to the engine speed between matches, so the lobby and the next load run at normal speed.
         if (match.TimeScale.has_value()) m_LifecycleStore.SetRequestedTimeScale(0.0f);

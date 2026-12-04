@@ -45,6 +45,7 @@ namespace
     using DevTools::Viewer::Director::System::ParseDirectorFile;
     using DevTools::Viewer::Director::System::ParseSequenceRequest;
     using DevTools::Viewer::Director::System::PickPovAgent;
+    using DevTools::Viewer::Director::System::ResolveMapName;
     using DevTools::Viewer::Director::Type::PovDecision;
     using DevTools::Viewer::Director::System::Playlist;
     using DevTools::Viewer::Director::System::RemoveFromSequence;
@@ -873,6 +874,17 @@ TEST(DirectorTests, WithoutLiveBotsThereIsNoPovAgent)
 
     const std::vector<RosterEntry> dead{ Human(1), Bot(10, 0, false) };
     EXPECT_EQ(PickPovAgent(dead, k_NoHandle), std::nullopt);
+}
+
+TEST(DirectorTests, TheMapNameIsTheVariantThenTheConfigOfTheStartThenNothing)
+{
+    EXPECT_EQ(ResolveMapName("Map M.1", "Map B4"), "Map M.1");
+    EXPECT_EQ(ResolveMapName("", "Map B4"), "Map B4");
+    EXPECT_EQ(SanitizeMapKey(ResolveMapName("", "Map B4")), "Map_B4");
+
+    // Neither: the key of the file is "default".
+    EXPECT_EQ(ResolveMapName("", ""), "");
+    EXPECT_EQ(SanitizeMapKey(ResolveMapName("", "")), "default");
 }
 
 TEST(DirectorTests, TheMapKeyIsAFileName)

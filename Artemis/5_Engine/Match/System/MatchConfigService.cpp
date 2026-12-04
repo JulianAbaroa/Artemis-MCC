@@ -426,6 +426,9 @@ namespace Engine::Match::System
 
     auto MatchConfigService::Transplant(const std::byte* configuration, std::vector<std::byte>& start) -> bool
     {
+        // The name of the start is set for every start: a start with no configuration, or one that is refused, leaves it empty.
+        m_MatchConfigStore.SetStartConfigName(std::string{});
+
         const std::shared_ptr<const MatchConfig> pending{ m_MatchConfigStore.TakePending() };
         if (!pending) return false;
 
@@ -444,10 +447,16 @@ namespace Engine::Match::System
         }
 
         m_MatchConfigStore.SetLastApplied(pending->Name);
+        m_MatchConfigStore.SetStartConfigName(pending->Name);
 
         m_Log.Message("[MatchConfigService] INFO: Configuration \"{}\" transplanted into the start, base map 0x{:X} of MCC"
             " replaced by 0x{:X}.", pending->Name, ReadBaseMap(configuration), ReadBaseMap(start.data()));
         return true;
+    }
+
+    auto MatchConfigService::GetStartConfigName() const -> std::string
+    {
+        return m_MatchConfigStore.GetStartConfigName();
     }
 
     auto MatchConfigService::GetLibraryFolder() const -> path

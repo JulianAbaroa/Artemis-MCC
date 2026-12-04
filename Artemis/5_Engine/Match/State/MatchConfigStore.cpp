@@ -54,6 +54,18 @@ namespace Engine::Match::State
         m_LastApplied = std::move(name);
     }
 
+    auto MatchConfigStore::GetStartConfigName() const -> std::string
+    {
+        std::lock_guard<std::mutex> lock{ m_Mutex };
+        return m_StartConfigName;
+    }
+
+    auto MatchConfigStore::SetStartConfigName(std::string name) -> void
+    {
+        std::lock_guard<std::mutex> lock{ m_Mutex };
+        m_StartConfigName = std::move(name);
+    }
+
     auto MatchConfigStore::GetLastRecorded() const -> std::string
     {
         std::lock_guard<std::mutex> lock{ m_Mutex };
