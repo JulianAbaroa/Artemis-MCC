@@ -254,11 +254,10 @@ def test_tables_hold_no_process_address():
     assert not wrong, f"the Domain checks an address of the process: {wrong}"
 
 
-def test_dev_screens_take_the_address_from_the_snapshot():
-    objects = Read("Artemis/6_DevTools/Workbench/ObjectTable/System/ObjectTableUIService.cpp")
-    players = Read("Artemis/6_DevTools/Workbench/PlayerTable/System/PlayerTableUIService.cpp")
-    assert "RawObjects" in objects and "object.Address" not in objects
-    assert "OriginalAddress" in players and "player.Address" not in players
+def test_dev_screens_do_not_read_the_tables_of_the_process():
+    # The object and player table screens (they took the address from the snapshot) were removed in U.4 (D295): none comes back.
+    for folder in ("ObjectTable", "PlayerTable"):
+        assert not Tracked(f"Artemis/6_DevTools/Workbench/{folder}"), folder
 
 
 def test_wide_to_utf8_is_portable_and_lives_in_common():
@@ -467,8 +466,8 @@ def test_the_order_of_the_tick_lives_in_the_pipeline_service():
     tests = Read("Artemis/7_Tests/Tests/Perception/PipelineTests.cpp")
     assert not PIPELINE_STEP.search(tests), PIPELINE_STEP.search(tests).group(0)
     assert "m_PipelineService.Run(" in tests
-    # Every service call of Run and RunLight (26 before F4.1, 27 with the Views of the agents, 25 once F4.2 part B removed the Self and Raycast calls).
-    assert len(PIPELINE_STEP.findall(Read(PIPELINE_SERVICE + ".cpp"))) == 25
+    # Every service call of Run and RunLight (26 before F4.1, 27 with the Views of the agents, 25 once F4.2 part B removed the Self and Raycast calls, 26 with the light path: LightObjectService, LightGameService and FlagPassService).
+    assert len(PIPELINE_STEP.findall(Read(PIPELINE_SERVICE + ".cpp"))) == 26
 
 
 def test_the_tdump_format_lives_in_bridge_codec_not_in_the_ui():
@@ -618,7 +617,8 @@ REMOVED_INPUT_FILES = (f"{CONTROL_INPUT}/Hook/GetButtonStateDetour.ixx", f"{CONT
 CORE_LIFECYCLE = "Artemis/5_Engine/Base/Lifecycle"
 MATCH = "Artemis/5_Engine/Match"
 WINDOW = "Artemis/5_Engine/Render/Window"
-MATCH_CLASSES = {"EngineInterfaceDetour", "LifecycleUpdateDetour", "MatchConfigStore", "MatchCycleStore", "MatchConfigService"}
+MATCH_CLASSES = {"EngineInterfaceDetour", "LifecycleUpdateDetour", "MatchConfigStore", "MatchCycleStore", "MatchConfigService",
+                 "MapVariantDecodeStore", "MapVariantCatalogService"}
 WINDOW_CLASSES = {"WndProcDetour", "GetRawInputDataDetour", "InputService"}
 CLASS_DECLARATION = re.compile(r"^\s*class\s+(\w+)", re.MULTILINE)
 
@@ -678,7 +678,7 @@ def test_the_match_window_and_input_modules_import_in_one_direction():
 
 ENGINE_PLATFORM = {
     "Artemis/5_Engine/Base": {"Action", "Hook", "Memory", "Host", "Lifecycle", "Preset", "MapVariant", "MatchSetup", "Pov"},
-    "Artemis/5_Engine/Capture": {"Action", "Hook", "Memory", "Host", "Lifecycle", "Preset", "MapVariant", "Capture", "Pov"},
+    "Artemis/5_Engine/Capture": {"Action", "Hook", "Memory", "Host", "Lifecycle", "Preset", "MapVariant", "Capture", "Pov", "Oracle", "MatchSetup"},
     "Artemis/5_Engine/Control": {"Action", "Hook", "Memory", "Host", "Lifecycle", "Preset", "MatchSetup", "Input", "Simulation"},
     "Artemis/5_Engine/Match": {"Hook", "Memory", "Host", "Lifecycle", "Preset", "MapVariant", "MatchSetup", "Match"},
     "Artemis/5_Engine/Render": {"Hook", "Memory", "Host", "Lifecycle", "Preset", "Render", "Window"},
@@ -742,8 +742,11 @@ DEVTOOLS_ROOTS = {"DevTools.Gui", "DevTools.Viewer", "DevTools.Workbench"}
 PURE_ROOTS = {"Blam.Map", "Blam.MapModel", "Blam.Layout", "Blam.Runtime", "Perception", "Views", "Bridge.Codec", "Contract", "Control"}
 # Systems of the pure components that the tools read because they are pure functions over published data. Views.View.System: the Viewer
 # finds the View it watches and draws from it (FindObservedView, RaycastsOf, ViewPositionOf, AimDirectionOf), so it computes nothing itself.
+# Blam.MapModel.World.System: the oracle casts our rays with the pure raycaster to compare them with the engine (R3, D272).
+# Views.Oracle.System: the oracle screen shows the pure comparison of the rays and its report (R3, D272, documented in the Views contract).
+# Control.Client.System: the Bench reads the AgentInput files of a scenario (ParseAgentInputLine, AreTickRangesOverlapping), pure functions over text.
 DEVTOOLS_PURE_SYSTEMS = {"Bridge.Codec.Dump.System", "Bridge.Codec.Flat.System", "Blam.Layout.Snapshot.System", "Perception.Collidable.System",
-                         "Blam.MapModel.Definitions.Reflect", "Views.View.System"}
+                         "Blam.MapModel.Definitions.Reflect", "Views.View.System", "Control.Client.System", "Views.Oracle.System", "Blam.MapModel.World.System"}
 
 
 def DevToolsSources():
@@ -814,7 +817,9 @@ def test_the_tick_observer_is_wired_from_runtime_to_devtools():
 
 
 def test_only_the_wiring_and_the_devtools_import_the_development_tools():
-    owned = ("Artemis/8_Mod/Mod/Mod.Layer.ixx", "Artemis/8_Mod/Mod/Mod.Layer.cpp", "Artemis/8_Mod/Mod/Thread/", DEVTOOLS + "/")
+    # The tests of the Viewer and the Workbench compile the sources they test (the Tests project has no reference to the tools, see below).
+    owned = ("Artemis/8_Mod/Mod/Mod.Layer.ixx", "Artemis/8_Mod/Mod/Mod.Layer.cpp", "Artemis/8_Mod/Mod/Thread/", DEVTOOLS + "/",
+             "Artemis/7_Tests/Tests/Viewer/", "Artemis/7_Tests/Tests/Workbench/")
     for path in Sources("Artemis"):
         if path.startswith(owned):
             continue
@@ -972,19 +977,26 @@ def test_the_lifecycle_wiring_keeps_its_order():
     registers = [wiring.index(f"{name}(") for name in ("OnEngineInitialized", "OnUnhook", "OnCleanup", "OnInitialized", "OnShutdown")]
     assert registers == sorted(registers), registers
     assert Calls(Body(wiring, "OnEngineInitialized(")) == [
-        "BeginMatch", "PlayerActionDetour.Install", "ResolveFunctions", "SetMachinesDetour.Install", "InstallHostHooks",
-        "OpenMapDetour.Install", "ObjectTableLocator", "PlayerTableLocator", "InteractionTableLocator",
-        "ExecuteGameFrameDetour.Install", "SimulationTicksDetour.Install"]
+        "BeginMatch", "PlayerActionDetour.Install", "ClientOracleDetour.Install", "ResolveFunctions", "SetMachinesDetour.Install",
+        "InstallHostHooks", "OpenMapDetour.Install", "ObjectTableLocator", "PlayerTableLocator", "InteractionTableLocator",
+        "ExecuteGameFrameDetour.Install", "SimulationTicksDetour.Install",
+        # TickGateDetour.Install reads the address of the tick hook and whether the frame hook is in (the two names that follow).
+        "TickGateDetour.Install", "SimulationTicksDetour", "ExecuteGameFrameDetour",
+        "ChudDetour.Install", "FirstPersonDetour.Install", "ObserverCameraDetour.Install", "PlayerSpawnDetour.Install", "PovService.Install"]
     assert Calls(Body(wiring, "OnUnhook(")) == [
-        "Stop", "UninstallHostHooks", "SetMachinesDetour.Uninstall", "PlayerActionDetour.Uninstall", "OpenMapDetour.Uninstall",
-        "SimulationTicksDetour.Uninstall", "ExecuteGameFrameDetour.Uninstall"]
-    assert Calls(Body(wiring, "OnCleanup(")) == ["LocalUserStore", "PlayerActionStore", "BotStore", "MatchSetupStore", "CaptureService"]
+        "Stop", "UninstallHostHooks", "PovService", "PovService.Uninstall", "PlayerSpawnDetour.Uninstall", "ObserverCameraDetour.Uninstall",
+        "FirstPersonDetour.Uninstall", "ChudDetour.Uninstall", "SetMachinesDetour.Uninstall", "ClientOracleDetour.Uninstall",
+        "PlayerActionDetour.Uninstall", "OpenMapDetour.Uninstall", "TickGateDetour.Uninstall", "SimulationTicksDetour.Uninstall",
+        "ExecuteGameFrameDetour.Uninstall"]
+    assert Calls(Body(wiring, "OnCleanup(")) == ["LocalUserStore", "LocalSpawnStore", "PlayerActionStore", "AgentClientStore", "BotStore", "MatchSetupStore",
+                                                          "CaptureService"]
     hosts = ["LocalUserGetPlayerDetour", "LocalUserGetProfileDetour", "LocalUserGetGamepadMappingDetour", "CanAcceptAnyJoinRequestDetour",
              "SessionJoinCheckPatch", "InputUpdateDetour"]
     assert Calls(Body(text, "auto InstallHostHooks()")) == [f"{name}.Install" for name in hosts]
     assert Calls(Body(text, "auto UninstallHostHooks()")) == [f"{name}.Uninstall" for name in reversed(hosts)]
     assert Calls(Body(text, "auto ShutdownRenderAndInput()")) == [
-        "WndProcDetour.Uninstall", "GetRawInputDataDetour.Uninstall", "RequestShutdown", "WaitForShutdown",
+        "WndProcDetour.Uninstall", "GetRawInputDataDetour.Uninstall", "PlayerSpawnDetour.Uninstall", "ObserverCameraDetour.Uninstall",
+        "RequestShutdown", "WaitForShutdown", "FirstPersonDetour.Uninstall", "ChudDetour.Uninstall",
         "PresentDetour.Uninstall", "ResizeBuffersDetour.Uninstall", "Shutdown"]
 
 
