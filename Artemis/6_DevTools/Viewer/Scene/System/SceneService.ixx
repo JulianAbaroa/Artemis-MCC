@@ -190,6 +190,20 @@ export namespace DevTools::Viewer::Scene::System
         // return: True if the player with that handle is an Artemis bot of the roster (a human, or a player not in the table, is not).
         auto IsBot(std::uint32_t handle) const -> bool;
 
+        // Tells the scene whether the local player is kept out of the match (LocalSpawnStore::IsKeptOut), which makes it keep an anchor (VW.22). Present thread.
+        // note: Off drops the anchor, so the POV request is withdrawn and the view goes back to the local player.
+        auto SetLocalOut(bool isLocalOut) -> void;
+
+        // return: The agent that holds the game view while the local player is out, k_NoHandle when it is not out or there is no agent (VW.22).
+        // note: Chosen at the scene point (PickPovAnchor) and read at Present, both on the render thread. The selection and the focus of the layers never see it.
+        auto GetPovAnchor() const -> std::uint32_t;
+
+        // Records whether the POV request of the frame is the anchor, for the telemetry. Present thread.
+        auto SetPovAnchored(bool isAnchored) -> void;
+
+        // return: Whether the POV request of the last Present is the anchor.
+        auto IsPovAnchored() const -> bool;
+
     private:
         std::unordered_set<std::uint32_t> m_Hidden{};
         std::shared_ptr<const CollidableScene> m_Scene{};
@@ -202,6 +216,14 @@ export namespace DevTools::Viewer::Scene::System
 
         // The player the selection follows because a POV shot of the director put it there, k_NoHandle when the director did not.
         std::uint32_t m_DirectedPlayer{ 0xFFFFFFFF };
+
+        // The last player a POV shot of the director showed, so the anchor starts where the director was. Kept until Deactivate.
+        std::uint32_t m_LastDirectedPlayer{ 0xFFFFFFFF };
+
+        // VW.22: the local player is out, the anchor that holds the view and whether the request of the frame is that anchor.
+        bool m_IsLocalOut{ false };
+        std::uint32_t m_AnchorPlayer{ 0xFFFFFFFF };
+        bool m_IsPovAnchored{ false };
 
         // return: The roster of the players of the tick, sorted.
         auto BuildRoster(const Tick& tick) -> std::vector<RosterEntry>;

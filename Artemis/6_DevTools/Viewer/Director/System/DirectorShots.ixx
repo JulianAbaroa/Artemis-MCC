@@ -60,11 +60,16 @@ export namespace DevTools::Viewer::Director::System
     auto NextPlayableShot(const Director::Type::ShotList& shots, const Director::Type::ShotIndexList& playlist, std::size_t first, int direction, bool canPov)
         -> std::optional<std::size_t>;
 
-    // return: The player the POV request must carry this frame, or nothing to withdraw it. While the director plays the request is its own: the player of a
-    // POV shot, and nothing for any other shot, whatever Watch POV and the selection say. Otherwise Watch POV with an observed player.
+    // return: The POV request of this frame. While the director plays the request is its own: the player of a POV shot, and nothing for any other shot,
+    // whatever Watch POV and the selection say. Otherwise Watch POV with an observed player. When that gives no request and the local player is kept out of
+    // the match (VW.22), the request is the anchor, so the game view never goes back to a local player that has no camera. A request of the rules above
+    // always wins over the anchor. Nothing when there is none (and no anchor).
     // param directedPlayer: The player of the POV shot that plays, k_NoHandle for another kind of shot or a wait.
     // param observed: The player observed (the selected one), k_NoHandle when none.
-    auto DecidePovRequest(bool isDirectorPlaying, std::uint32_t directedPlayer, bool isWatchPovOn, std::uint32_t observed) -> std::optional<std::uint32_t>;
+    // param isLocalOut: Whether the local player is kept out of the match (LocalSpawnStore::IsKeptOut).
+    // param anchor: The agent that holds the view while the local player is out, k_NoHandle when there is none.
+    auto DecidePovRequest(bool isDirectorPlaying, std::uint32_t directedPlayer, bool isWatchPovOn, std::uint32_t observed, bool isLocalOut, std::uint32_t anchor)
+        -> Director::Type::PovDecision;
 
     // return: The map name as a file name: letters, digits, '-', '_' and '.' are kept, every other character becomes '_', up to 64 characters and never
     // starting with a dot. "default" for an empty name.

@@ -14,6 +14,7 @@ namespace
 
     using Common::Math::Type::Vec3;
     using DevTools::Viewer::Director::Type::AdvanceInput;
+    using DevTools::Viewer::Director::Type::PovDecision;
     using DevTools::Viewer::Director::Type::RoundKey;
     using DevTools::Viewer::Director::Type::Shot;
     using DevTools::Viewer::Director::Type::ShotKind;
@@ -255,12 +256,21 @@ namespace DevTools::Viewer::Director::System
         return std::nullopt;
     }
 
-    auto DecidePovRequest(bool isDirectorPlaying, std::uint32_t directedPlayer, bool isWatchPovOn, std::uint32_t observed) -> std::optional<std::uint32_t>
+    auto DecidePovRequest(bool isDirectorPlaying, std::uint32_t directedPlayer, bool isWatchPovOn, std::uint32_t observed, bool isLocalOut, std::uint32_t anchor)
+        -> PovDecision
     {
-        if (isDirectorPlaying) return directedPlayer != k_NoHandle ? std::optional<std::uint32_t>{ directedPlayer } : std::nullopt;
-        if (isWatchPovOn && observed != k_NoHandle) return observed;
+        if (isDirectorPlaying)
+        {
+            if (directedPlayer != k_NoHandle) return PovDecision{ .Player = directedPlayer };
+        }
+        else if (isWatchPovOn && observed != k_NoHandle)
+        {
+            return PovDecision{ .Player = observed };
+        }
 
-        return std::nullopt;
+        if (isLocalOut && anchor != k_NoHandle) return PovDecision{ .Player = anchor, .IsAnchor = true };
+
+        return PovDecision{};
     }
 
     auto SanitizeMapKey(std::string_view name) -> std::string

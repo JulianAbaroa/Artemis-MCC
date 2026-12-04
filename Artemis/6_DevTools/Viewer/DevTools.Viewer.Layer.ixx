@@ -36,6 +36,7 @@ namespace
     using Common::Engine::Type::k_NoHandle;
 
     using DevTools::Viewer::Director::System::DecidePovRequest;
+    using DevTools::Viewer::Director::Type::PovDecision;
     using DevTools::Viewer::Roster::System::DecidePossession;
 }
 
@@ -124,6 +125,10 @@ export namespace DevTools::Viewer
                 engine.m_RenderStore.SetFirstPersonHidden(m_OptionsStore.IsEnabled(Flag::HideFirstPerson));
                 engine.m_LocalSpawnStore.SetOptionOn(m_OptionsStore.IsEnabled(Flag::LocalStaysOut));
 
+                // While the local player is out of the match the view never goes back to him: he has no camera and the frame would be black (VW.22).
+                const bool isLocalOut{ engine.m_LocalSpawnStore.IsKeptOut() };
+                m_SceneService.SetLocalOut(isLocalOut);
+
                 // note: The overlay needs the depth copies of the first person mask, and the scene point draws only for an active Viewer. Without
                 // the Viewer neither is done.
                 const bool isActive{ m_SceneService.IsActive() };
@@ -142,9 +147,12 @@ export namespace DevTools::Viewer
                     // on (VW.14f). The options are not changed: when the director stops, they rule again.
                     const std::uint32_t directed{ m_DirectorStore.GetPovPlayer() };
 
-                    const std::optional<std::uint32_t> povRequest{ DecidePovRequest(m_DirectorStore.IsPlaying(), directed, m_OptionsStore.IsEnabled(Flag::WatchPov), observed) };
-                    if (povRequest) engine.m_PovRequestStore.Publish(*povRequest);
+                    const PovDecision povRequest{ DecidePovRequest(m_DirectorStore.IsPlaying(), directed, m_OptionsStore.IsEnabled(Flag::WatchPov), observed, isLocalOut,
+                        m_SceneService.GetPovAnchor()) };
+                    if (povRequest.Player) engine.m_PovRequestStore.Publish(*povRequest.Player);
                     else engine.m_PovRequestStore.Clear();
+
+                    m_SceneService.SetPovAnchored(povRequest.IsAnchor);
 
                     // note: The possession follows the selected player, not its body, so it survives the death of the bot (D352). A human, the Free
                     // camera or the option off withdraw it and the next tick of the game gives the bot back.

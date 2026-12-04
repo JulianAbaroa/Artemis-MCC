@@ -12,6 +12,7 @@ namespace
     using Common::Team::Type::Team;
     using DevTools::Viewer::Roster::System::IndexOfPlayer;
     using DevTools::Viewer::Roster::System::KeepAgents;
+    using DevTools::Viewer::Roster::System::PickPovAnchor;
     using DevTools::Viewer::Roster::System::ShownRowsOf;
     using DevTools::Viewer::Roster::System::SortRoster;
     using DevTools::Viewer::Roster::System::StepFrom;
@@ -26,6 +27,13 @@ namespace
     auto Bot(std::uint32_t handle, std::size_t number, Team team) -> RosterEntry
     {
         return RosterEntry{ .Handle = handle, .Name = std::format("Mini-Place {}", number), .Team = team, .BotNumber = number };
+    }
+
+    auto Agent(std::uint32_t handle, std::size_t number, bool isAlive) -> RosterEntry
+    {
+        RosterEntry entry{ Bot(handle, number, Team::Red) };
+        entry.IsAlive = isAlive;
+        return entry;
     }
 
     auto HandlesOf(const std::vector<RosterEntry>& roster) -> std::vector<std::uint32_t>
@@ -150,4 +158,54 @@ TEST(RosterOrderTests, ShownRowsFollowTheFocusRule)
 
     // The focus wins even without agents.
     EXPECT_EQ(ShownRowsOf({}, 4, 2), (std::vector<std::size_t>{ 4 }));
+}
+
+TEST(RosterOrderTests, TheAnchorIsTheFirstAgentWithABodyThenTheFirstAgent)
+{
+    constexpr std::uint32_t k_None{ 0xFFFFFFFF };
+
+    // No agents, or only humans: no anchor, and never the local player.
+    EXPECT_EQ(PickPovAnchor({}, k_None, k_None, k_None), k_None);
+    const std::vector<RosterEntry> humans{ Human(1, "a", Team::Red) };
+    EXPECT_EQ(PickPovAnchor(humans, k_None, k_None, 1), k_None);
+
+    // The first agent with a body, in the order of the roster, skipping humans and dead agents.
+    const std::vector<RosterEntry> roster{ Human(1, "a", Team::Red), Agent(10, 0, false), Agent(11, 1, true), Agent(12, 2, true) };
+    EXPECT_EQ(PickPovAnchor(roster, k_None, k_None, k_None), 11u);
+
+    // Without a body anywhere the first agent.
+    const std::vector<RosterEntry> dead{ Human(1, "a", Team::Red), Agent(10, 0, false), Agent(11, 1, false) };
+    EXPECT_EQ(PickPovAnchor(dead, k_None, k_None, k_None), 10u);
+}
+
+TEST(RosterOrderTests, TheAnchorFirstChoiceFollowsTheDirectorThenTheObservedAgent)
+{
+    constexpr std::uint32_t k_None{ 0xFFFFFFFF };
+    const std::vector<RosterEntry> roster{ Human(1, "a", Team::Red), Agent(10, 0, true), Agent(11, 1, true), Agent(12, 2, true) };
+
+    // The last player of a POV of the director wins over the observed agent, which wins over the order.
+    EXPECT_EQ(PickPovAnchor(roster, k_None, 12, 11), 12u);
+    EXPECT_EQ(PickPovAnchor(roster, k_None, k_None, 11), 11u);
+
+    // A human is never taken, observed or not: the rule falls through to the next one.
+    EXPECT_EQ(PickPovAnchor(roster, k_None, k_None, 1), 10u);
+
+    // A player that is not in the table is skipped.
+    EXPECT_EQ(PickPovAnchor(roster, k_None, 99, 98), 10u);
+}
+
+TEST(RosterOrderTests, TheAnchorIsStickyByPlayerUntilItLeavesTheTable)
+{
+    constexpr std::uint32_t k_None{ 0xFFFFFFFF };
+    std::vector<RosterEntry> roster{ Agent(10, 0, true), Agent(11, 1, true), Agent(12, 2, true) };
+
+    // The current stays while in the table, whatever the director and the selection do, even dead.
+    EXPECT_EQ(PickPovAnchor(roster, 11, 12, 10), 11u);
+    roster[1].IsAlive = false;
+    EXPECT_EQ(PickPovAnchor(roster, 11, 12, 10), 11u);
+
+    // It is chosen again only when it leaves the table.
+    roster.erase(roster.begin() + 1);
+    EXPECT_EQ(PickPovAnchor(roster, 11, 12, 10), 12u);
+    EXPECT_EQ(PickPovAnchor(roster, 11, k_None, k_None), 10u);
 }

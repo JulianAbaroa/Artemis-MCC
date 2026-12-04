@@ -39,6 +39,15 @@ export namespace DevTools::Viewer::Roster::System
     // param fallbackRow: The row drawn when there is no focus and no agents, nothing when there is none.
     auto ShownRowsOf(const std::vector<std::size_t>& agentRows, std::optional<std::size_t> focusRow, std::optional<std::size_t> fallbackRow) -> std::vector<std::size_t>;
 
+    // return: The agent that holds the game view while the local player is kept out of the match (VW.22), or k_NoHandle when there is none. Sticky by player,
+    // not by body: the current anchor stays while it is in the table, alive or dead (a dead one that spawned has the camera of its death). A new one is chosen
+    // only when the current is not in the table: the last player of a POV of the director, the observed player when it is an agent, the first agent that has
+    // a body (roster order), the first agent. Never a human, so never the local player.
+    // param current: The anchor of the last frame, k_NoHandle when none.
+    // param lastDirected: The last player a POV shot of the director showed, k_NoHandle when none.
+    // param observed: The observed player (the selected one), k_NoHandle when none.
+    auto PickPovAnchor(const std::vector<Roster::Type::RosterEntry>& roster, std::uint32_t current, std::uint32_t lastDirected, std::uint32_t observed) -> std::uint32_t;
+
     // return: The previous, current and next positions of the strip. One player has no neighbours. With two, the other one is shown only as the next.
     auto StripOf(std::size_t count, std::size_t current) -> Roster::Type::RosterStrip;
 }

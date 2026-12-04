@@ -2,6 +2,7 @@ module DevTools.Viewer.Roster.System;
 
 namespace
 {
+    using Common::Engine::Type::k_NoHandle;
     using DevTools::Viewer::Roster::Type::RosterEntry;
     using DevTools::Viewer::Roster::Type::RosterStrip;
     using Perception::Players::Type::Players;
@@ -54,6 +55,24 @@ namespace DevTools::Viewer::Roster::System
         if (!isOptionOn || !isGameMode || !isObservedBot || observed == 0xFFFFFFFF) return std::nullopt;
 
         return observed;
+    }
+
+    auto PickPovAnchor(const std::vector<RosterEntry>& roster, std::uint32_t current, std::uint32_t lastDirected, std::uint32_t observed) -> std::uint32_t
+    {
+        const auto isAgent = [&](std::uint32_t handle) {
+            const std::optional<std::size_t> index{ handle != k_NoHandle ? IndexOfPlayer(roster, handle) : std::nullopt };
+            return index && roster[*index].BotNumber.has_value();
+        };
+
+        if (isAgent(current)) return current;
+        if (isAgent(lastDirected)) return lastDirected;
+        if (isAgent(observed)) return observed;
+
+        const auto withBody{ std::ranges::find_if(roster, [](const RosterEntry& entry) { return entry.BotNumber.has_value() && entry.IsAlive; }) };
+        if (withBody != roster.end()) return withBody->Handle;
+
+        const auto first{ std::ranges::find_if(roster, [](const RosterEntry& entry) { return entry.BotNumber.has_value(); }) };
+        return first != roster.end() ? first->Handle : k_NoHandle;
     }
 
     auto KeepAgents(std::vector<RosterEntry>& roster) -> void
