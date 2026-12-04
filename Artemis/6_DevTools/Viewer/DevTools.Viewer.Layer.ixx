@@ -169,24 +169,8 @@ export namespace DevTools::Viewer
                 // here. It is idempotent and on the same thread as the scene point.
                 if (!isActive) m_SceneService.Deactivate();
 
-                // note: Checked a while after the activation, not at it: the director activates the Viewer at the first Present of a match that just
-                // loaded (VW.16), before the game module installs its hooks, and that was not an error.
-                if (isActive && !m_IsActiveLast)
-                {
-                    m_ActivatedAt = std::chrono::steady_clock::now();
-                    m_IsHookChecked = false;
-                }
-
-                if (isActive && !m_IsHookChecked && std::chrono::steady_clock::now() - m_ActivatedAt >= k_HookCheckDelay)
-                {
-                    m_IsHookChecked = true;
-                    if (!engine.m_RenderStore.IsOpaquePassHooked())
-                    {
-                        service.m_Log.Message("[Viewer] ERROR: The hook of the opaque color pass (0x26E500) is not installed, so no 3D pass is drawn.");
-                    }
-                }
-
-                m_IsActiveLast = isActive;
+                // note: No check of the hook of the opaque color pass here: FirstPersonDetour logs its own ERROR when it cannot install it, and
+                // the Viewer can be active before the game module loads (the director, VW.16), when the hook does not exist yet.
 
                 // note: The store keeps the scale for the next scene draw.
                 engine.m_RenderStore.SetSceneColorSlider(m_OptionsStore.GetScalar(Scalar::SceneColorScale));
@@ -251,12 +235,6 @@ export namespace DevTools::Viewer
         OptionsStore m_OptionsStore{};
         LatencyStore m_LatencyStore{};
         DirectorStore m_DirectorStore{};
-        bool m_IsActiveLast{ false };
-
-        // The hook check waits this long after the Viewer becomes active (see OnFrame).
-        static constexpr std::chrono::seconds k_HookCheckDelay{ 2 };
-        std::chrono::steady_clock::time_point m_ActivatedAt{};
-        bool m_IsHookChecked{ true };
 
         // --- System ---
         DirectorService m_DirectorService;
