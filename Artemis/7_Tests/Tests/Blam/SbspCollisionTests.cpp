@@ -688,3 +688,54 @@ TEST(DISABLED_CollisionMaterials, Dump)
         text.flush();
     }
 }
+
+// Map variant palette of forge_halo (MV.1, 2026-12-04): the quota index of every entry (palettes and entries in order, the type that
+// a placement of the map variant stores at +0x02), the object of each variant (+0x2E) and, for a block, its bounding radius and the box of its
+// render model (the position bounds of the compression info, in its own axes: x forward, y right, z up). Gives the size of the types
+// of Agent/scripts/variant_layout.py (--size). Writes build/bench/coll/forge_palette.txt.
+TEST(DISABLED_ForgePalette, Dump)
+{
+    const LocatedFile located{ Locate(k_ForgeHalo) };
+    if (located.Path.empty()) GTEST_SKIP() << located.Reason;
+
+    CollectingSink sink{};
+    Log log{ sink };
+    Blam::Map::Layer map{ log };
+    map.m_MapLoaderService.OpenFile((located.Path.parent_path() / "shared.map").string());
+    map.m_MapLoaderService.OpenFile(located.Path.string());
+    map.m_MapBuilderService.LoadForMap();
+
+    const auto* scnr{ map.m_TagCatalog.Scnr.Get("levels\\multi\\forge_halo\\forge_halo") };
+    ASSERT_NE(scnr, nullptr);
+    std::ofstream text{ OutFolder() / "forge_palette.txt", std::ios::trunc };
+
+    std::size_t quota{};
+    for (std::size_t palette = 0; palette < scnr->MapVariantPalettes.size(); ++palette)
+    {
+        for (const auto& entry : scnr->MapVariantPalettes[palette].Entries)
+        {
+            text << std::format("0x{:02X} palette {} variants {}\r\n", quota, palette, entry.Variants.size());
+            for (std::size_t variant = 0; variant < entry.Variants.size(); ++variant)
+            {
+                const std::string object{ map.m_TagReferenceService.ResolveTagReferenceName(entry.Variants[variant].Object) };
+                std::string size{};
+                if (const auto* bloc{ map.m_TagCatalog.Bloc.Get(object) })
+                {
+                    size = std::format(" radius {:.3f}", bloc->Data.BoundingRadius);
+                    const auto* hlmt{ map.m_TagCatalog.Hlmt.Get(map.m_TagReferenceService.ResolveTagReferenceName(bloc->Data.Model)) };
+                    const auto* mode{ hlmt ? map.m_TagCatalog.Mode.Get(map.m_TagReferenceService.ResolveTagReferenceName(hlmt->Data.RenderModel)) : nullptr };
+                    if (mode && !mode->CompressionInfo.empty())
+                    {
+                        const auto& box{ mode->CompressionInfo.front() };
+                        size += std::format(" box x {:.3f}..{:.3f} y {:.3f}..{:.3f} z {:.3f}..{:.3f}", box.PositionBoundsX.Min, box.PositionBoundsX.Max,
+                            box.PositionBoundsY.Min, box.PositionBoundsY.Max, box.PositionBoundsZ.Min, box.PositionBoundsZ.Max);
+                    }
+                }
+                text << std::format("    variant {} {}{}\r\n", variant, object, size);
+            }
+            ++quota;
+        }
+    }
+    text << std::format("{} quotas\n", quota);
+    EXPECT_GT(quota, 0x4Bu);
+}
