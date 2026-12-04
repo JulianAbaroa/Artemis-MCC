@@ -534,3 +534,15 @@ def test_edl_same_frame_moves_to_next():
     text = record.Edl("E", [("cap", 1.0, 0, "ResolveColorGreen"), ("end", 1.0, 0, "ResolveColorRed")])
     events = [line for line in text.split("\n") if line.startswith("00")]
     assert "01:00:01:00" in events[0] and "01:00:01:01" in events[1].split()[4]
+
+def test_bench_errors_refuse_a_stale_bench_a_running_one_and_a_waiting_inbox(tmp_path):
+    """REC.6: nothing is queued while the bench is STALE, runs a scenario or still has one waiting in inbox/."""
+    game = types.SimpleNamespace(GAME=str(tmp_path))
+    assert "deploy --launch" in record.BenchErrors(game, None)[0]
+    assert len(record.BenchErrors(game, {"_alive": False})) == 1
+    assert record.BenchErrors(game, {"_alive": True, "phase": "Waiting"}) == []
+    assert "already running" in record.BenchErrors(game, {"_alive": True, "phase": "Running"})[0]
+    (tmp_path / "inbox").mkdir()
+    (tmp_path / "inbox" / "a1.txt").write_text("x")
+    errors = record.BenchErrors(game, {"_alive": True, "phase": "Waiting"})
+    assert len(errors) == 1 and "a1.txt" in errors[0]
