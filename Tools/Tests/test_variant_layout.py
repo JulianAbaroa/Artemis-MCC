@@ -33,6 +33,7 @@ def Mv(entries):
         struct.pack_into("<3f", mv, o + 0x14, *axes[0])
         struct.pack_into("<3f", mv, o + 0x20, *axes[1])
         struct.pack_into("<4f", mv, o + 0x30, *(rest[0] if rest else (0, 0, 0, 0)))
+        struct.pack_into("<H", mv, o + 0x2E, 25 if kind == BLOCK else 0)   # the 5x5 flat platform, as in every variant
         mv[o + 0x40] = 2 if kind == STAND else 0
         mv[o + 0x47] = team
     return bytes(mv)
@@ -132,23 +133,23 @@ def test_box_turned_90_degrees_swaps_the_sides_of_its_footprint():
 
 
 def test_blocks_that_touch_and_share_a_side_merge_even_with_hand_jitter():
-    lay = vl.LayoutOf("T", [vl.Placement(0, BLOCK, (2.5, 2.5, 0.0), (1, 0, 0), (0, 0, 1), (0,) * 4, 0, 8, 0),
-                            vl.Placement(1, BLOCK, (7.55, 2.47, 0.02), (1, 0, 0), (0, 0, 1), (0,) * 4, 0, 8, 0)])
+    lay = vl.LayoutOf("T", [vl.Placement(0, BLOCK, (2.5, 2.5, 0.0), (1, 0, 0), (0, 0, 1), (0,) * 4, 0, 8, 0, 25),
+                            vl.Placement(1, BLOCK, (7.55, 2.47, 0.02), (1, 0, 0), (0, 0, 1), (0,) * 4, 0, 8, 0, 25)])
     assert len(lay.parts) == 1 and lay.parts[0][1].tiles == 2
     assert lay.parts[0][1].Size()[0] == pytest.approx(10.05, abs=0.05)
 
 
 def test_blocks_of_another_level_or_not_sharing_a_side_stay_apart():
     def P(i, x, y, z): return vl.Placement(i, BLOCK, (x, y, z), (1, 0, 0), (0, 0, 1), (0,) * 4, 0, 8, 0)
-    assert len(vl.Merge(vl.Parts([vl.BoxOf(P(0, 2.5, 2.5, 0), vl.SIZES[BLOCK]), vl.BoxOf(P(1, 7.5, 2.5, 1.0), vl.SIZES[BLOCK])]))) == 2
-    assert len(vl.Merge(vl.Parts([vl.BoxOf(P(0, 2.5, 2.5, 0), vl.SIZES[BLOCK]), vl.BoxOf(P(1, 7.5, 5.0, 0), vl.SIZES[BLOCK])]))) == 2
-    assert len(vl.Merge(vl.Parts([vl.BoxOf(P(0, 2.5, 2.5, 0), vl.SIZES[BLOCK]), vl.BoxOf(P(1, 20.0, 2.5, 0), vl.SIZES[BLOCK])]))) == 2
+    assert len(vl.Merge(vl.Parts([vl.BoxOf(P(0, 2.5, 2.5, 0), vl.SIZES[(BLOCK, 25)]), vl.BoxOf(P(1, 7.5, 2.5, 1.0), vl.SIZES[(BLOCK, 25)])]))) == 2
+    assert len(vl.Merge(vl.Parts([vl.BoxOf(P(0, 2.5, 2.5, 0), vl.SIZES[(BLOCK, 25)]), vl.BoxOf(P(1, 7.5, 5.0, 0), vl.SIZES[(BLOCK, 25)])]))) == 2
+    assert len(vl.Merge(vl.Parts([vl.BoxOf(P(0, 2.5, 2.5, 0), vl.SIZES[(BLOCK, 25)]), vl.BoxOf(P(1, 20.0, 2.5, 0), vl.SIZES[(BLOCK, 25)])]))) == 2
 
 
 def test_wall_at_45_degrees_merges_in_its_own_frame_and_keeps_its_angle():
     s = math.sqrt(0.5)
     tiles = [vl.Placement(i, BLOCK, (10 + 5 * s * i, 10 - 5 * s * i, 2.4), (0, 0, 1), (s, s, 0), (0,) * 4, 0, 8, 0) for i in range(3)]
-    parts = vl.Merge(vl.Parts([vl.BoxOf(t, vl.SIZES[BLOCK]) for t in tiles]))
+    parts = vl.Merge(vl.Parts([vl.BoxOf(t, vl.SIZES[(BLOCK, 25)]) for t in tiles]))
     assert len(parts) == 1
     long_side, short_side, angle = parts[0].Size()
     assert long_side == pytest.approx(15.0, abs=0.05) and short_side == pytest.approx(0.2, abs=0.01) and angle == pytest.approx(135.0, abs=0.5)
@@ -159,8 +160,9 @@ def test_unknown_type_is_listed_with_its_position_and_a_size_makes_it_a_block():
     ramp = (0x4B, 8, (103.0, 201.0, 20.8), FLAT)
     lay = vl.LayoutOf("T", Variant([ramp]))
     assert [t.type for t in lay.unknown] == [0x4B]
-    lay2 = vl.LayoutOf("T", Variant([ramp]), {**vl.SIZES, 0x4B: (2.0, 4.0, 0.2)})
+    lay2 = vl.LayoutOf("T", Variant([ramp]), {**vl.SIZES, (0x4B, 0): (2.0, 4.0, 0.2)})
     assert not lay2.unknown and len(lay2.parts) == len(lay.parts) + 1
+    assert [kind for kind, part, _ in lay2.parts if part.type == 0x4B] == ["rampa"]
 
 
 def test_paste_line_and_image():
@@ -172,11 +174,12 @@ def test_paste_line_and_image():
 
 
 def test_parse_size_and_radius_check():
-    assert vl.ParseSize("0x4b=2x4x0.2") == (0x4B, (2.0, 4.0, 0.2))
+    assert vl.ParseSize("0x4b=2x4x0.2") == ((0x4B, 0), (2.0, 4.0, 0.2))
+    assert vl.ParseSize("0x4b/6=2x2x1") == ((0x4B, 6), (2.0, 2.0, 1.0))
     with pytest.raises(ValueError):
         vl.ParseSize("0x4b=2x4")
     placements = Variant()
     half_diagonal = math.sqrt(2.5 ** 2 + 2.5 ** 2 + 0.1 ** 2)
     entities = [((p.pos[0], p.pos[1], p.pos[2]), half_diagonal) for p in placements if p.type == BLOCK and p.forward == (1.0, 0.0, 0.0)]
-    n, expected, lo, hi = vl.RadiusCheck(placements, vl.SIZES, entities)[BLOCK]
+    n, expected, lo, hi = vl.RadiusCheck(placements, vl.SIZES, entities)[(BLOCK, 25)]
     assert n == 4 and expected == pytest.approx(half_diagonal) and lo == hi == pytest.approx(half_diagonal)

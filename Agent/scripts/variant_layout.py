@@ -6,9 +6,10 @@ each recorded match config (<LOCALAPPDATA>/Artemis/MatchConfigs/Map <code>.bin, 
 
     CODE ...            variants to read (M.1 B1 ... B6 C1 ... C7; default: every one that is recorded)
     --dir PATH          folder of the .bin configs (default: the MatchConfigs folder of Artemis)
-    --size T=LxWxH      size of a block type in wu (hex type; L along its forward axis, W along its right axis, H along its up axis),
-                        for example --size 0x4b=2x4x0.2. Types 0x46 (5x5x0.2) and nothing else are known; another type is listed as
-                        'size unknown' and drawn as a point.
+    --size T/V=LxWxH    size of a block in wu by type and variant (hex type, variant +0x2E; /V omitted = variant 0; L along its forward
+                        axis, W along its right axis, H along its up axis), for example --size 0x4b/3=2x4x1. The table (SIZES) has the
+                        blocks the variants use, measured from the render model of forge_halo (DISABLED_ForgePalette.Dump, RMP.1);
+                        another block is listed as 'size unknown' and drawn as a point.
     --img auto|png|svg|none   top view per variant in Ignore/Referencia/Diseno/26_img/<code>.png|svg (auto: png when matplotlib is
                         installed, svg otherwise; svg is always written when png is not possible)
     --outdir PATH       folder of the images
@@ -18,9 +19,10 @@ each recorded match config (<LOCALAPPDATA>/Artemis/MatchConfigs/Map <code>.bin, 
     --no-paste          do not print the block for Diseno/26 sec. 4
 
 What the map variant gives (the Tick has no tag names and no collision boxes: entities carry Kind / Group / Subtype, BoundingRadius, origin and
-axes, so the type of a placement is its palette id +0x02, not a name; the palette lives in the scenario, not in the variant):
-    0x3e flag stand (team 0 = R, 1 = A; shape +0x30: radius, 0, top, bottom), 0x36 / 0x37 spawn points, 0x46 block 5x5 (flat, thickness
-    0.2 inferred: the grid is 5.0 and the top of the floor is the z of the stands and spawns), 0x4b ramp (C5, size unknown).
+axes, so a placement is its quota +0x02 and the variant of that quota +0x2E, not a name; the palette lives in the scenario, not in the
+variant; build/bench/coll/forge_palette.txt of DISABLED_ForgePalette.Dump lists them for forge_halo):
+    0x3e flag stand (team 0 = R, 1 = A; shape +0x30: radius, 0, top, bottom), 0x36 / 0x37 spawn points, 0x46 platforms (variant 25
+    ff_plat_5x5_flat 5x5x0.2, variant 6 ff_plat_1x4 4x1x1), 0x4b banks and ramps (variant 6 ff_ramp_2x2 2x2x1, C5).
 Frame of the tables: x right, y up, origin at the lower left corner of the box of the ground blocks (Diseno/26 sec. 0, same axes as the
 world); z above the top of the ground blocks.
 """
@@ -36,7 +38,10 @@ ENTRY = 0x4C
 MAX_PLACEMENTS = 0x28B
 STAND = 0x3E
 SPAWNS = (0x36, 0x37)
-SIZES = {0x46: (5.0, 5.0, 0.2)}          # type -> (along forward, along right, along up) in wu
+RAMPS = 0x4B         # banks and ramps: a part of this type is a ramp whatever its box
+# (type, variant) -> (along forward, along right, along up) in wu: the position bounds of the render model of the variant's object in forge_halo
+# (DISABLED_ForgePalette.Dump, RMP.1). Only the blocks the variants use.
+SIZES = {(0x46, 25): (5.0, 5.0, 0.2), (0x46, 6): (4.016, 1.018, 1.018), (0x4B, 6): (2.0, 2.0, 1.0)}
 TEAMS = {0: "R", 1: "A", 8: "N"}
 ALIGN = 0.2          # an axis with |z| below this is horizontal, above 0.98 vertical
 SNAP = 1.5           # degrees: a footprint this close to the world axes is axis aligned
@@ -58,6 +63,11 @@ class Placement:
     kind: int
     team: int
     flags: int
+    variant: int = 0     # +0x2E: the variant of the quota (MapVariant.txt sec. 3)
+
+    @property
+    def key(self):
+        return (self.type, self.variant)
 
 
 def ParsePlacements(mv):
@@ -71,7 +81,8 @@ def ParsePlacements(mv):
         if not e[0] & 1:
             continue
         out.append(Placement(i, struct.unpack_from("<H", e, 2)[0], struct.unpack_from("<3f", e, 8), struct.unpack_from("<3f", e, 0x14),
-                             struct.unpack_from("<3f", e, 0x20), struct.unpack_from("<4f", e, 0x30), e[0x40], e[0x47], e[0x46]))
+                             struct.unpack_from("<3f", e, 0x20), struct.unpack_from("<4f", e, 0x30), e[0x40], e[0x47], e[0x46],
+                             struct.unpack_from("<H", e, 0x2E)[0]))
     return out
 
 
@@ -262,6 +273,8 @@ class Layout:
 def Classify(part, ground_top, lo, hi):
     zspan = part.zmax - part.zmin
     long_side, short_side, angle = part.Size()
+    if part.type == RAMPS:
+        return "rampa", False
     if part.tilt:
         return "inclinado", False
     if zspan <= SLAB:
@@ -277,7 +290,7 @@ def LayoutOf(code, placements, sizes=None):
     """Everything the tables and the images need, from the placements of one variant (pure: no files, no MCC)."""
     sizes = SIZES if sizes is None else sizes
     lay = Layout(code)
-    boxes = [BoxOf(p, sizes[p.type]) for p in placements if p.type in sizes and p.type != STAND and p.type not in SPAWNS]
+    boxes = [BoxOf(p, sizes[p.key]) for p in placements if p.key in sizes and p.type != STAND and p.type not in SPAWNS]
     parts = Merge(Parts(boxes))
     slabs = [p for p in parts if not p.tilt and p.zmax - p.zmin <= SLAB]
     stand_z = [p.pos[2] for p in placements if p.type == STAND]
@@ -295,7 +308,7 @@ def LayoutOf(code, placements, sizes=None):
         kind, border = Classify(p, lay.ground_top, lay.area_lo, lay.area_hi)
         lay.parts.append((kind, p, border))
     for p in placements:
-        if p.type in sizes and p.type != STAND and p.type not in SPAWNS:
+        if p.key in sizes and p.type != STAND and p.type not in SPAWNS:
             continue
         inside = (lay.area_lo[0] - OUTSIDE <= p.pos[0] <= lay.area_hi[0] + OUTSIDE and lay.area_lo[1] - OUTSIDE <= p.pos[1] <= lay.area_hi[1] + OUTSIDE)
         thing = Thing(p.index, p.type, p.team, tuple(p.pos), tuple(p.forward), tuple(p.shape), inside)
@@ -380,7 +393,7 @@ def Lines(lay, raw=None):
     if raw:
         out.append("raw placements:")
         for p in raw:
-            out.append(f"  {p.index:3} type {p.type:#04x} team {p.team} pos ({p.pos[0]:.3f}, {p.pos[1]:.3f}, {p.pos[2]:.3f}) fwd ({p.forward[0]:.2f}, {p.forward[1]:.2f}, {p.forward[2]:.2f}) up ({p.up[0]:.2f}, {p.up[1]:.2f}, {p.up[2]:.2f}) kind {p.kind}")
+            out.append(f"  {p.index:3} type {p.type:#04x} team {p.team} pos ({p.pos[0]:.3f}, {p.pos[1]:.3f}, {p.pos[2]:.3f}) fwd ({p.forward[0]:.2f}, {p.forward[1]:.2f}, {p.forward[2]:.2f}) up ({p.up[0]:.2f}, {p.up[1]:.2f}, {p.up[2]:.2f}) kind {p.kind} variant {p.variant}")
     return out
 
 
@@ -401,7 +414,7 @@ def PasteLine(lay):
         spawns = [s for s in lay.spawns if s.type == SPAWNS[0]]
         if spawns:
             text += ", spawn-stand " + "/".join(f"{Dist(s.pos, StandOf(lay, s.team).pos)[0]:.1f}" for s in sorted(spawns, key=lambda t: t.team) if StandOf(lay, s.team))
-    inner = [(k, p) for k, p, b in lay.parts if k in ("muro", "columna", "inclinado", "plataforma") and not [1 for kk, pp, bb in lay.parts if pp is p and bb]]
+    inner = [(k, p) for k, p, b in lay.parts if k in ("muro", "columna", "inclinado", "rampa", "plataforma") and not [1 for kk, pp, bb in lay.parts if pp is p and bb]]
     if inner:
         text += "; " + ", ".join(f"{k} {p.Size()[0]:.1f}x{p.Size()[1]:.1f}x{Height(lay, p.zmax):.1f}{Slant(p)} at ({Frame(lay, p.Center())[0]:.1f}, {Frame(lay, p.Center())[1]:.1f})" for k, p in inner[:12])
         text += f" (+{len(inner) - 12} more)" if len(inner) > 12 else ""
@@ -415,8 +428,8 @@ def Shapes(lay):
     """Drawing primitives in the frame of the tables: ('poly', pts, fill, stroke), ('circle', x, y, r, fill), ('arrow', x, y, dx, dy, color),
     ('text', x, y, string)."""
     out = []
-    colors = {"piso": "#e4e4e4", "plataforma": "#b8c9e0", "muro": "#444444", "columna": "#664422", "inclinado": "#cc8844"}
-    order = {"piso": 0, "plataforma": 1, "inclinado": 2, "muro": 3, "columna": 3}
+    colors = {"piso": "#e4e4e4", "plataforma": "#b8c9e0", "muro": "#444444", "columna": "#664422", "inclinado": "#cc8844", "rampa": "#cc8844"}
+    order = {"piso": 0, "plataforma": 1, "inclinado": 2, "rampa": 2, "muro": 3, "columna": 3}
     for kind, p, border in sorted(lay.parts, key=lambda t: order.get(t[0], 4)):
         out.append(("poly", [Frame(lay, q) for q in p.Poly()], colors.get(kind, "#999999"), "#888888"))
     for t in lay.unknown:
@@ -492,14 +505,14 @@ def Png(lay, path):
 
 def RadiusCheck(placements, sizes, entities):
     """Compares the BoundingRadius of the Tick with the half diagonal of the size table. `entities` = [(origin, radius)]. Returns
-    {type: (blocks matched, expected radius or None, min measured, max measured)}."""
+    {(type, variant): (blocks matched, expected radius or None, min measured, max measured)}."""
     found = {}
     for p in placements:
         if p.type == STAND or p.type in SPAWNS:
             continue
         near = [r for o, r in entities if math.dist(o, p.pos) < 0.05]
         if near:
-            found.setdefault(p.type, []).append(near[0])
+            found.setdefault(p.key, []).append(near[0])
     out = {}
     for t, rs in found.items():
         expected = math.sqrt(sum((s / 2) ** 2 for s in sizes[t])) if t in sizes else None
@@ -508,12 +521,13 @@ def RadiusCheck(placements, sizes, entities):
 
 
 def ParseSize(text):
-    """'0x4b=2x4x0.2' -> (0x4b, (2.0, 4.0, 0.2))."""
+    """'0x4b/6=2x2x1' -> ((0x4b, 6), (2.0, 2.0, 1.0)); without /V the variant is 0."""
     key, _, value = text.partition("=")
     dims = tuple(float(v) for v in value.lower().split("x"))
     if len(dims) != 3:
         raise ValueError(f"--size {text}: expected TYPE=LxWxH")
-    return int(key, 0), dims
+    kind, _, variant = key.partition("/")
+    return (int(kind, 0), int(variant or "0", 0)), dims
 
 
 def LoadMv(path):
@@ -586,7 +600,7 @@ def Radii(tdump, placements, sizes):
     pairs = [(tuple(float(v) for v in e["WorldOrigin"]), float(e["BoundingRadius"])) for e in ents]
     for t, (n, expected, lo, hi) in sorted(RadiusCheck(placements, sizes, pairs).items()):
         verdict = "no size in the table" if expected is None else ("OK" if abs(lo - expected) < 0.05 and abs(hi - expected) < 0.05 else "DIFFERS")
-        print(f"tick radius of type {t:#x}: {n} blocks, measured {lo:.3f}..{hi:.3f}, table {'-' if expected is None else f'{expected:.3f}'}: {verdict}")
+        print(f"tick radius of type {t[0]:#x}/{t[1]}: {n} blocks, measured {lo:.3f}..{hi:.3f}, table {'-' if expected is None else f'{expected:.3f}'}: {verdict}")
 
 
 if __name__ == "__main__":
