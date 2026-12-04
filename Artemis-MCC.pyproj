@@ -85,6 +85,7 @@
     <Compile Include="Agent\artemis\train\ppo.py" />
     <Compile Include="Agent\artemis\control_check.py" />
     <Compile Include="Agent\scripts\bridge_check.py" />
+    <Compile Include="Agent\scripts\jump_probe.py" />
     <Compile Include="Agent\scripts\env_check.py" />
     <Compile Include="Agent\scripts\hello.py" />
     <Compile Include="Agent\scripts\hw_monitor.py" />
@@ -95,6 +96,7 @@
     <Compile Include="Agent\scripts\net_probe.py" />
     <Compile Include="Agent\scripts\pov_probe.py" />
     <Compile Include="Agent\scripts\variant_poke.py" />
+    <Compile Include="Agent\scripts\variant_layout.py" />
     <Compile Include="Tools\TagTranspiler\GenerateStructure.py" />
     <Compile Include="Tools\TagTranspiler\GenerateTags.py" />
     <Compile Include="Tools\TagTranspiler\GenerateDatum.py" />
@@ -107,6 +109,7 @@
     <Compile Include="Tools\Tests\test_timeline.py" />
     <Compile Include="Tools\Tests\test_bridge_view.py" />
     <Compile Include="Tools\Tests\test_control_check.py" />
+    <Compile Include="Tools\Tests\test_jump_probe.py" />
     <Compile Include="Tools\Tests\test_components.py" />
     <Compile Include="Tools\Tests\test_bridge_map.py" />
     <Compile Include="Tools\Tests\test_bridge_preset.py" />
@@ -123,6 +126,7 @@
     <Compile Include="Tools\Tests\test_record.py" />
     <Compile Include="Tools\Tests\test_tickchecks.py" />
     <Compile Include="Tools\Tests\test_tickdump.py" />
+    <Compile Include="Tools\Tests\test_variant_layout.py" />
     <Compile Include="Tools\Tests\test_tools.py" />
     <Compile Include="Tools\Tests\test_training.py" />
     <Compile Include="Tools\Tests\test_web.py" />
