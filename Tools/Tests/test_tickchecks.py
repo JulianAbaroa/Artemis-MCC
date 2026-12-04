@@ -115,6 +115,23 @@ def test_a_link_to_a_handle_that_is_not_in_the_tick_is_found_without_an_exceptio
     assert "entity_bound_to_not_in_the_tick" in [name for name, _, _ in failures]
 
 
+def test_a_spawn_before_the_first_record_of_its_player_is_counted_not_flagged(tmp_path):
+    # TD.1 (mv1_variantes, C5): the dump starts at GameTick 6 and its first record brings the Spawn of GameTick 2 of a bot that
+    # already has a body. A spawn after the first record with no body gained is still a failure.
+    def Rules(spawn_tick, first_tick):
+        writer = Writer()
+        for tick in range(first_tick, first_tick + 5):
+            events = [{"Sequence": 1, "EngineSequence": 1, "GameTick": spawn_tick, "Key": 7864358, "Kind": 2, "CausePlayer": 0xEC71000F,
+                       "EffectPlayer": 0xFFFFFFFF}] if tick == first_tick else []
+            writer.Tick(tick, players=[{"Handle": 0xEC71000F, "HasBody": 1, "IsAlive": 1}], events=events)
+        values, failures = tickchecks.Evaluate(tickdump.Dump(writer.Save(tmp_path / f"spawn_{spawn_tick}.tdump")))
+        return values, [name for name, _, _ in failures]
+    values, names = Rules(spawn_tick=2, first_tick=6)
+    assert "event_spawn_without_a_body_gained" not in names and values.values["events_before_first_record"] == 1
+    _, names = Rules(spawn_tick=9, first_tick=6)
+    assert "event_spawn_without_a_body_gained" in names
+
+
 def test_an_exception_inside_assert_is_exit_2_with_the_message_on_stderr(tmp_path, monkeypatch, capsys):
     path = Writer().Save(tmp_path / "x.tdump")
 
