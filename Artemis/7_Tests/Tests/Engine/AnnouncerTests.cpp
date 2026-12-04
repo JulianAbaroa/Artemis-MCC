@@ -64,6 +64,9 @@ TEST(AnnouncerTests, ASameGainIsRefreshedEveryPeriodAndAtANewEpoch)
     EXPECT_TRUE(DecideAnnouncerCall(0.3f, std::optional<float>{ 0.3f }, false, k_Late));
     EXPECT_TRUE(DecideAnnouncerCall(0.3f, std::optional<float>{ 0.3f }, true, k_Soon));
 
+    // A clock that has no last call (the maximum) counts as late.
+    EXPECT_TRUE(DecideAnnouncerCall(0.3f, std::optional<float>{ 0.3f }, false, (nanoseconds::max)()));
+
     // Just under the period it waits.
     EXPECT_FALSE(DecideAnnouncerCall(0.0f, std::optional<float>{ 0.0f }, false, k_Late - nanoseconds{ 1 }));
 }

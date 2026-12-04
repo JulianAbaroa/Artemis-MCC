@@ -10,6 +10,8 @@ export namespace Engine::Base::Audio::Type
     using SetEventAudioVolumeFunction = auto(__fastcall*)(const char* soundClassName, float amplitude, float fadeSeconds) -> void;
 
     // The sound class of the announcer of the match ("Flag stolen", "Capture the flag", the start of the round).
+    // note: The string lives in this DLL. The engine uses it only in strstr at the moment of the call and stores the index of each class that
+    // matches, not the pointer, so it needs to stay valid only during the call.
     inline constexpr const char* k_AnnouncerSoundClass{ "multiplayer_dialog" };
 
     // The gain the game gives the announcer: the value that needs no call.

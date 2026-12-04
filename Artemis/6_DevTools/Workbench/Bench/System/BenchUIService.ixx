@@ -4,6 +4,7 @@ import Common.Log.System;
 import Services.Logs.State;
 import Services.Settings.State;
 import Services.Telemetry.State;
+import Engine.Base.Audio.State;
 import Engine.Base.Memory.State;
 import Engine.Base.Memory.System;
 import Engine.Base.Host.State;
@@ -61,6 +62,7 @@ export namespace DevTools::Workbench::Bench::System
         using TickStore = Bridge::Codec::Tick::State::TickStore;
 
         using LocalSpawnStore = Engine::Base::Memory::State::LocalSpawnStore;
+        using AnnouncerStore = Engine::Base::Audio::State::AnnouncerStore;
 
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
 
@@ -82,7 +84,7 @@ export namespace DevTools::Workbench::Bench::System
             MatchConfigService& matchConfigService, MapVariantDecodeStore& mapVariantDecodeStore, MatchSetupService& matchSetupService,
             PresetService& presetService, MapVariantService& mapVariantService, TickStore& tickStore, TickDumpUIStore& tickDumpUIStore,
             TelemetryStore& telemetryStore, BridgeService& bridgeService, BenchUIStore& benchUIStore, DirectorStore& directorStore,
-            LocalSpawnStore& localSpawnStore) :
+            LocalSpawnStore& localSpawnStore, AnnouncerStore& announcerStore) :
             m_LogsStore(logsStore), m_Log(log), m_SettingsStore(settingsStore), m_TelemetryStore(telemetryStore),
             m_BridgeService(bridgeService),
             m_MemoryReaderService(memoryReaderService), m_LocalUserStore(localUserStore), m_PlayerActionStore(playerActionStore),
@@ -91,7 +93,8 @@ export namespace DevTools::Workbench::Bench::System
             m_MatchConfigService(matchConfigService), m_MapVariantDecodeStore(mapVariantDecodeStore), m_MatchSetupService(matchSetupService),
             m_PresetService(presetService),
             m_MapVariantService(mapVariantService), m_TickStore(tickStore), m_TickDumpUIStore(tickDumpUIStore),
-            m_BenchUIStore(benchUIStore), m_DirectorStore(directorStore), m_LocalSpawnStore(localSpawnStore) {}
+            m_BenchUIStore(benchUIStore), m_DirectorStore(directorStore), m_LocalSpawnStore(localSpawnStore),
+            m_AnnouncerStore(announcerStore) {}
         ~BenchUIService() = default;
 
         BenchUIService(const BenchUIService&) = delete;
@@ -131,6 +134,7 @@ export namespace DevTools::Workbench::Bench::System
         BenchUIStore& m_BenchUIStore;
         DirectorStore& m_DirectorStore;
         LocalSpawnStore& m_LocalSpawnStore;
+        AnnouncerStore& m_AnnouncerStore;
         // Held from the start of a match to the end of its tools, so the pipeline runs every tick during the match (Q101).
         EveryTickDemandToken m_EveryTickDemand{};
 
@@ -202,7 +206,7 @@ export namespace DevTools::Workbench::Bench::System
         // Collects the log, runs the checks, writes the report and moves to the next match, or closes the scenario after the last one.
         auto EndMatch(BenchRun& run) -> void;
 
-        // Withdraws what the bench asked of the engine for one match: the sequence of the director and the local player staying out (VW.22 B3).
+        // Withdraws what the bench asked of the engine for one match: the sequence of the director, the local player staying out (VW.22 B3) and the announcer volume (RE.1).
         // note: Per match, not per engine, so LocalSpawnStore::Cleanup does not do it. EndMatch calls it, and so does the start of a scenario, which
         // closes a scenario that was cut before its last EndMatch.
         auto ReleaseMatchRequests() -> void;

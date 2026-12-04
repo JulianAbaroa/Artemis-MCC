@@ -72,6 +72,10 @@ def test_plan_resolves_policies_enabled_only_and_per_take_values(tmp_path):
     (lambda r: r["takes"][0].update(manual="yes"), "manual"),
     (lambda r: r["takes"][0].update(color=1), "unknown keys"),
     (lambda r: r["takes"][0].update(scale=-1), "scale"),
+    (lambda r: r["takes"][0].update(announcer=101), "announcer"),
+    (lambda r: r["takes"][0].update(announcer=-1), "announcer"),
+    (lambda r: r["takes"][0].update(announcer=True), "announcer"),
+    (lambda r: r["takes"][0].update(announcer=50.5), "announcer"),
     (lambda r: r.update(takes=[]), "takes"),
     (lambda r: r.update(name=""), "name"),
 ])
@@ -80,6 +84,18 @@ def test_plan_errors_are_clear(change, message):
     change(raw)
     with pytest.raises(ValueError, match=message):
         record.ParsePlan(raw)
+
+
+def test_a_take_with_announcer_passes_it_to_its_match_and_the_others_do_not():
+    raw = Raw()
+    raw["takes"][0]["announcer"] = 0
+    plan = record.ParsePlan(raw)
+    assert [t.announcer for t in plan.takes] == [0, None, None]
+    scenario = record.BuildScenario(plan, record.Select(plan, None))
+    first, manual = scenario["matches"]
+    assert first["announcer"] == 0 and "announcer" not in manual
+    text, _ = game.Compile(scenario, ["Map M.1", "Other"])
+    assert text.count("announcer 0") == 1
 
 
 def test_validate_checks_snapshots_and_sequences(tmp_path):

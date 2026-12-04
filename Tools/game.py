@@ -314,7 +314,7 @@ def PrintReport(report, asserter=AssertTickDump):
 
 
 MATCH_KEYS = {"name", "config", "preset", "map", "locals", "bots", "roster", "rosters", "setups", "scale", "max_ticks", "max_seconds", "checks", "repeat", "actions", "requests",
-              "probes", "tickdump", "events", "every_tick", "decodes", "inputs", "director", "local_spawn"}
+              "probes", "tickdump", "events", "every_tick", "decodes", "inputs", "director", "local_spawn", "announcer"}
 
 
 MAX_TEAMS = 8
@@ -419,6 +419,9 @@ def Compile(scenario, configs):
             raise ValueError(f"match {index + 1}: every_tick false (sparse allowed, Q101) cannot go with tickdump or events")
         if not isinstance(match.get("local_spawn", True), bool):
             raise ValueError(f"match {index + 1}: local_spawn must be true or false, not {match['local_spawn']!r}")
+        announcer = match.get("announcer")
+        if "announcer" in match and (isinstance(announcer, bool) or not isinstance(announcer, int) or not 0 <= announcer <= 100):
+            raise ValueError(f"match {index + 1}: announcer must be a whole number from 0 to 100 (percent), not {announcer!r}")
         director = match.get("director")
         if director is not None and (not isinstance(director, str) or not director.strip() or any(c in director for c in "|\r\n")):
             raise ValueError(f"match {index + 1}: director must be the name of a sequence of the map (a non-empty string without | or line breaks), not {director!r}")
@@ -514,6 +517,9 @@ def Compile(scenario, configs):
             # Q128: the local player never spawns in this match (the spawn hook refuses his biped).
             if match.get("local_spawn") is False:
                 lines.append("local_spawn off")
+            # RE.1: the volume of the announcer in this match, in percent.
+            if announcer is not None:
+                lines.append(f"announcer {announcer}")
             # VW.16: the director of the Viewer plays this sequence of the map's shot library from the load of the match.
             if director is not None:
                 lines.append(f"director {director.strip()}")
