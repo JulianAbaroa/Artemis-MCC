@@ -6,6 +6,7 @@ module;
 module Engine.Capture.Oracle.System;
 
 import Common.Engine.Type;
+import Engine.Base.Host.Type;
 import Engine.Base.Memory.Type;
 
 namespace
@@ -19,6 +20,7 @@ namespace
     using Engine::Capture::Oracle::Type::k_MaxVectorLength;
 
     using Common::Engine::Type::k_NoHandle;
+    using Engine::Base::Host::Type::k_GameModuleName;
     using Blam::Layout::Collision::Type::Constant::k_ResultSize;
     using Blam::Layout::Collision::Type::Flag::k_Static;
     using Blam::Layout::Collision::Type::Flag::k_StaticAndObjects;
@@ -122,6 +124,22 @@ namespace Engine::Capture::Oracle::System
 
     auto OracleService::ResolveFunction() -> bool
     {
+        // note: The game module can be loaded again at another base for the next match (2026-11-25, bc313f9: BotService called the
+        // old base and MCC crashed), so a function found in the old module is found again. A failed resolve or a fault stays off:
+        // the fault left the game state untrusted until the game restarts, whatever the base.
+        const auto module{ reinterpret_cast<std::uintptr_t>(GetModuleHandleW(k_GameModuleName)) };
+        if (module != m_Module)
+        {
+            if (m_CollisionTestVector != nullptr)
+            {
+                m_Log.Message("[OracleService] INFO: The game module moved to {:X}: collision_test_vector is found again.", module);
+                m_CollisionTestVector = nullptr;
+                m_IsResolveTried = false;
+            }
+
+            m_Module = module;
+        }
+
         if (m_CollisionTestVector != nullptr) return true;
         if (m_IsResolveTried)
         {

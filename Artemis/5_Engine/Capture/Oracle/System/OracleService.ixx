@@ -53,6 +53,9 @@ export namespace Engine::Capture::Oracle::System
         CaptureStore& m_CaptureStore;
         OracleStore& m_OracleStore;
 
+        // Base of the game module the function was found in (0 before the first resolve).
+        std::uintptr_t m_Module{ 0 };
+
         CollisionTestVectorFunction m_CollisionTestVector{ nullptr };
         bool m_IsResolveTried{ false };
 
@@ -63,7 +66,7 @@ export namespace Engine::Capture::Oracle::System
         // QueryPerformanceCounter ticks in a second. Set with the function.
         std::int64_t m_TicksPerSecond{ 0 };
 
-        // Finds the engine function once. Logs the cause and marks the store unavailable if it is not there.
+        // Finds the engine function once per base of the game module. Logs the cause and marks the store unavailable if it is not there.
         auto ResolveFunction() -> bool;
 
         // return: The two answers of the engine for a ray, or nullopt if the engine function faulted.
