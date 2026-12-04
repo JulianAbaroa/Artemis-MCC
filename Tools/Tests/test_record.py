@@ -271,6 +271,8 @@ def test_fake_key_source_and_console_fallback(monkeypatch):
 
     def Refuse(keys):
         raise record.HotkeyError("F9 owned by OBS")
+    # The console reader is a daemon thread over sys.stdin, which pytest captures: mark it started so the test does not spawn it.
+    monkeypatch.setitem(record._CONSOLE, "started", True)
     assert isinstance(record.OpenKeys("F9", "F10", Refuse), record.ConsoleKeys)
 
 

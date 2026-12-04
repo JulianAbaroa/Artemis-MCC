@@ -1388,7 +1388,7 @@ def test_ppo_closes_the_rows_of_the_old_handles_at_a_change_of_match_and_gae_doe
     # The advantage of the cut row is its own delta (nothing after it is mixed in) and the first rows of the new match do not see the old ones.
     values, rewards = batch["values"], batch["rewards"]
     assert batch["advantages"][2] == pytest.approx(rewards[2] - values[2])
-    last = float(ppo.policy.value(torch.as_tensor(ppo.observations[P1])[None])[0])
+    last = float(ppo.policy.value(torch.as_tensor(ppo.observations[P1])[None])[0].detach())
     delta = rewards[4] + config.gamma * last - values[4]
     assert batch["advantages"][4] == pytest.approx(delta, abs=1e-5)
 
