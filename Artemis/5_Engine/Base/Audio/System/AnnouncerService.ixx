@@ -23,7 +23,8 @@ export namespace Engine::Base::Audio::System
     // without touching the other effects.
     // note: Game thread only: it calls an engine function. Nothing is found or called while the requested gain is the default and was never
     // changed. The function is found again when the base of the game module changes (the next match can load it elsewhere). Not found is one
-    // ERROR and the slider does nothing, no crash. A fault in the call turns the service off until the engine is loaded again.
+    // ERROR and the slider does nothing, no crash. A fault in the call turns the service off until the next teardown epoch (the next map load), which tries again, and so does a command
+    // that was not found.
     class AnnouncerService
     {
     private:

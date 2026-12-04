@@ -26,8 +26,16 @@ namespace
     // The gain of a class at its default is exactly 0 dB: anything within this of it counts as default.
     constexpr float k_DefaultDecibelsTolerance{ 0.001f };
 
+    // Exception filter: only an access violation is handled, anything else goes on to its own handler.
+    auto FilterAccessViolation(unsigned long exceptionCode) -> int
+    {
+        return exceptionCode == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH;
+    }
+
     // return: The index of the first sound class whose name holds the announcer class name (the match the engine does), nothing when none does.
     // Guarded: it reads the name table of the game module.
+    // note: Only the first match is kept, so only that class is measured. The call itself reaches every class that matches, because the engine
+    // matches by strstr. The index found in the game is 51.
     auto FindClassIndex(std::uintptr_t module) -> std::optional<std::uint32_t>
     {
         __try
@@ -40,7 +48,7 @@ namespace
 
             return std::nullopt;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (FilterAccessViolation(GetExceptionCode()))
         {
             return std::nullopt;
         }
@@ -54,7 +62,7 @@ namespace
             setGain(k_AnnouncerSoundClass, gain, k_AnnouncerFadeSeconds);
             return true;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (FilterAccessViolation(GetExceptionCode()))
         {
             return false;
         }
@@ -129,7 +137,7 @@ namespace Engine::Base::Audio::System
 
             return *reinterpret_cast<const float*>(states + (static_cast<std::uintptr_t>(*m_ClassIndex) * k_SoundClassStateStride));
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (FilterAccessViolation(GetExceptionCode()))
         {
             return std::nullopt;
         }
@@ -138,6 +146,11 @@ namespace Engine::Base::Audio::System
     auto AnnouncerService::Update(std::uintptr_t threadContext) -> void
     {
         if (threadContext == 0) return;
+
+        // The default gain with nothing ever sent leaves the game untouched: nothing else is looked at, not even the module or the clock. The
+        // epoch is not tracked meanwhile, and the first epoch seen after this is a new one, which only resets counts that are zero.
+        const float requested{ m_Store.GetRequestedGain() };
+        if (!m_LastApplied && requested == k_AnnouncerDefaultGain) return;
 
         // The game module can be loaded again at another base for the next match (bc313f9), so what was found in the old one is found again.
         const auto module{ reinterpret_cast<std::uintptr_t>(GetModuleHandleW(k_GameModuleName)) };
@@ -160,9 +173,12 @@ namespace Engine::Base::Audio::System
         {
             this->EndEpoch();
             m_Epoch = epoch;
+
+            // A map load tries again what failed before: a command not found or one that faulted.
+            m_IsDisabled = false;
+            m_IsResolveTried = false;
         }
 
-        const float requested{ m_Store.GetRequestedGain() };
         const auto now{ steady_clock::now() };
         const auto sinceLastCall{ m_LastApplied ? std::chrono::duration_cast<std::chrono::nanoseconds>(now - m_LastCall) : (std::chrono::nanoseconds::max)() };
         if (!DecideAnnouncerCall(requested, m_LastApplied, isNewEpoch, sinceLastCall)) return;
@@ -186,7 +202,7 @@ namespace Engine::Base::Audio::System
 
         if (!CallSetGain(m_SetEventAudioVolume, requested))
         {
-            m_Log.Message("[AnnouncerService] ERROR: The sound class gain command faulted, the announcer volume is off until the next engine.");
+            m_Log.Message("[AnnouncerService] ERROR: The sound class gain command faulted, the announcer volume is off until the next map.");
             m_SetEventAudioVolume = nullptr;
             m_IsDisabled = true;
             return;

@@ -805,6 +805,12 @@ namespace DevTools::Workbench::Bench::System
                 if (value != "off") return fail("local_spawn takes off");
                 match.IsLocalStayingOut = true;
             }
+            else if (key == "announcer")
+            {
+                const auto percent{ ParseNumber<std::uint32_t>(value) };
+                if (!percent.has_value() || *percent > 100) return fail("announcer takes a whole number from 0 to 100");
+                match.AnnouncerPercent = *percent;
+            }
             else if (key == "director")
             {
                 const std::optional<std::string> sequence{ ParseSequenceRequest(value) };
@@ -1118,6 +1124,10 @@ namespace DevTools::Workbench::Bench::System
 
         // The local player stays out of this match only (Q128): EndMatch gives the store back to the option of the Viewer.
         m_LocalSpawnStore.SetBenchOn(match.IsLocalStayingOut);
+
+        // The announcer volume of this match only (RE.1): ReleaseMatchRequests gives it back to the option of the Viewer.
+        if (match.AnnouncerPercent) m_AnnouncerStore.SetBenchGain(static_cast<float>(*match.AnnouncerPercent) / 100.0f);
+        else m_AnnouncerStore.ClearBenchGain();
 
         run.EngineDestroys = m_MatchCycleStore.GetEngineDestroys();
         run.Phase = BenchPhase::Launching;
@@ -1637,6 +1647,7 @@ namespace DevTools::Workbench::Bench::System
     {
         m_DirectorStore.ClearLoadRequest();
         m_LocalSpawnStore.SetBenchOn(false);
+        m_AnnouncerStore.ClearBenchGain();
     }
 
     auto BenchUIService::EndMatch(BenchRun& run) -> void

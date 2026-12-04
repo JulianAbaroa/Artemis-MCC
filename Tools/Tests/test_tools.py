@@ -195,6 +195,29 @@ def test_game_compiles_every_tick_false_and_rejects_it_with_the_recorders():
             raise AssertionError(keys)
 
 
+def test_game_compiles_announcer_percent_and_rejects_other_values():
+    sys.path.insert(0, TOOLS)
+    try:
+        game = LoadTool("game")
+    finally:
+        sys.path.remove(TOOLS)
+
+    def Lines(**keys):
+        scenario = {"name": "s", "matches": [dict({"name": "m", "config": "c"}, **keys)]}
+        return game.Compile(scenario, None)[0].splitlines()
+
+    assert "announcer 0" in Lines(announcer=0)
+    assert "announcer 100" in Lines(announcer=100)
+    assert not any(line.startswith("announcer") for line in Lines())
+    for bad in (-1, 101, 5.5, "50", True, None):
+        try:
+            Lines(announcer=bad)
+        except ValueError as error:
+            assert "announcer" in str(error)
+        else:
+            raise AssertionError(bad)
+
+
 def test_game_compiles_local_spawn_false_and_rejects_other_values():
     sys.path.insert(0, TOOLS)
     try:
