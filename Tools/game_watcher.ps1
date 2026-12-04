@@ -7,7 +7,8 @@
 #   result.json   {id, ok, message}                                     answer to the last request
 #   watcher.json  {heartbeat, mccRunning, pid, launchedAt, artemisLoaded, crashes, mccDir}   refreshed every second
 #   Artemis.txt   copy of the Artemis log (next to the DLL in Binaries\Win64), refreshed when it changes
-#   crashes\<time>\   Artemis log, MCC crash files and state.json of a run that ended without a kill request
+#   crashes\<time>\   Artemis log, MCC crash files and state.json of a run that ended without a kill request and without the
+#                     clean stop of Artemis at the end of its log (a close by hand is not saved)
 #   config.json   optional overrides: {mccDir, launchMode: steam|exe, launchUrl}
 # Files are only overwritten, never deleted (except a venv whose numpy install failed, so the next Python version can be tried).
 $ErrorActionPreference = 'Stop'
@@ -160,6 +161,18 @@ function Start-Mcc($config)
     return "opened $url"
 }
 
+# MCC closed by hand (the user, or a crash of nothing) also ends without a kill request, but then Artemis shuts down cleanly and
+# its log ends with the stop of the main thread a moment ago: not a crash (the five 'crashes' of 2026-12-03 were all closes).
+function Test-CleanExit
+{
+    $log = Join-Path $mccDir 'Artemis.txt'
+    if (-not (Test-Path $log)) { return $false }
+    $item = Get-Item $log
+    if (((Get-Date) - $item.LastWriteTime).TotalSeconds -gt 30) { return $false }
+    $tail = Get-Content $log -Tail 12
+    return [bool]($tail | Where-Object { $_ -like '*`[MainThread`] INFO: Stopped.*' })
+}
+
 function Save-Crash
 {
     $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
@@ -216,7 +229,11 @@ while ($true)
     try
     {
         $process = Get-Mcc
-        if ($wasRunning -and -not $process -and -not $killRequested) { Save-Crash }
+        if ($wasRunning -and -not $process -and -not $killRequested)
+        {
+            if (Test-CleanExit) { Write-Host "[game_watcher] $(Get-Date -Format HH:mm:ss) MCC closed cleanly (not by the watcher)" }
+            else { Save-Crash }
+        }
         $wasRunning = [bool]$process
         Update-Python
 
