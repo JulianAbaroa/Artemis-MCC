@@ -454,6 +454,34 @@ export namespace Engine::Base::Memory::Type::Signature
 
     inline constexpr std::uint32_t k_SetEventAudioVolumeRva{ 0xB2884 };
 
+    // TEMPORAL VW.24 A: the three functions of the CamProbe, read from haloreach.dll MD5 012f4079af9a8bb0f624c178af8e0753 on 2026-12-04 (A21 sec. 10).
+    // The type of the director of a user: void(uint32 user, int32 type), called.
+    inline constexpr Signature k_DirectorSetModePrologue
+    {
+        "DirectorSetModePrologue",
+        "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 20"
+    };
+
+    inline constexpr std::uint32_t k_DirectorSetModeRva{ 0xC4DCC };
+
+    // The flying switch of the debug director: void(void* block, uint8 fly), called. The prologue is 25 bytes (a call follows at +0x1D).
+    inline constexpr Signature k_DebugSetFlyingPrologue
+    {
+        "DebugSetFlyingPrologue",
+        "40 53 48 83 EC 20 45 33 C9 88 91 98 01 00 00 48 8B D9 0F 57 D2 84 D2 74 13"
+    };
+
+    inline constexpr std::uint32_t k_DebugSetFlyingRva{ 0x1DAD1C };
+
+    // The effects of the camera of a user, run by the observer update after the camera result and before the collision: hooked.
+    inline constexpr Signature k_CameraEffectsPrologue
+    {
+        "CameraEffectsPrologue",
+        "48 8B C4 48 89 58 10 48 89 70 18 55 57 41 54 41 56 41 57 48 8D 68 A1 48 81 EC D0 00"
+    };
+
+    inline constexpr std::uint32_t k_CameraEffectsRva{ 0xC777C };
+
     // The first person model pass (A21 sec. 8, D331): void(void* camera, uint32 user, uint8 pass). It draws the arms and the weapon of the
     // local player in first person. Hooked to skip it (option Hide first person, or while Drive moves the camera).
     // Read from haloreach.dll MD5 012f4079...
@@ -516,4 +544,7 @@ export namespace Engine::Base::Memory::Type::Signature
 
     // Same rule for the sound class gain command.
     inline constexpr std::uint32_t k_SetEventAudioVolumeWindow{ 0 };
+
+    // TEMPORAL VW.24 A: same rule for the three functions of the CamProbe.
+    inline constexpr std::uint32_t k_CamProbeWindow{ 0 };
 }

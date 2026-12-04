@@ -5,6 +5,7 @@ module;
 module DevTools.Workbench.Viewer.System;
 
 import Common.Engine.Type;
+import Engine.Base.Memory.Type;
 import Perception.Players.Type;
 import DevTools.Gui.Style.Type;
 import DevTools.Gui.Format.System;
@@ -159,9 +160,9 @@ namespace
 namespace DevTools::Workbench::Viewer::System
 {
     ViewerUIService::ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
-        InspectorService& inspectorService, DirectorStore& directorStore) :
+        InspectorService& inspectorService, DirectorStore& directorStore, CamProbeStore& camProbeStore) :
         m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_ObservedStore(observedStore), m_TickStore(tickStore),
-        m_InspectorService(inspectorService), m_DirectorStore(directorStore)
+        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_CamProbeStore(camProbeStore)
     {
         for (const LayerInfo& info : k_Layers)
         {
@@ -275,7 +276,39 @@ namespace DevTools::Workbench::Viewer::System
         this->DrawFlag(Flag::PossessBot);
         this->DrawScalars(Group::Camera, Layer::Count);
 
+        this->DrawCamProbe();
         this->DrawDirector();
+    }
+
+    auto ViewerUIService::DrawCamProbe() -> void
+    {
+        using Engine::Base::Memory::Type::CamProbe::CamProbeMode;
+
+        bool isOwnCameraOn{ m_CamProbeStore.IsOwnCameraOn() };
+        if (ImGui::Checkbox("Probe: own camera", &isOwnCameraOn)) m_CamProbeStore.SetOwnCameraOn(isOwnCameraOn);
+
+        StatusGuiService::ShowTooltip("TEMPORARY (VW.24 A). Puts user 0 on the debug director of the engine, which has its own camera with no effects of the player. "
+            "The log lines start with [CamProbe].");
+
+        RowGuiService::LabelBeforeItem("Probe: mode", "Fly: the camera of the debug director flies. Static: it stays still.");
+
+        const int current{ m_CamProbeStore.GetMode() == CamProbeMode::Fly ? 0 : 1 };
+        if (ImGui::BeginCombo("##CamProbeMode", current == 0 ? "Fly" : "Static"))
+        {
+            if (ImGui::Selectable("Fly", current == 0)) m_CamProbeStore.SetMode(CamProbeMode::Fly);
+            if (ImGui::Selectable("Static", current == 1)) m_CamProbeStore.SetMode(CamProbeMode::Static);
+            ImGui::EndCombo();
+        }
+
+        bool isNoClipOn{ m_CamProbeStore.IsNoClipOn() };
+        if (ImGui::Checkbox("Probe: no clip", &isNoClipOn)) m_CamProbeStore.SetNoClipOn(isNoClipOn);
+
+        StatusGuiService::ShowTooltip("TEMPORARY (VW.24 A). The camera of user 0 skips the collision with the world. Works with the borrowed camera too.");
+
+        bool isAnchorDropped{ m_CamProbeStore.IsAnchorDropped() };
+        if (ImGui::Checkbox("Probe: drop anchor", &isAnchorDropped)) m_CamProbeStore.SetAnchorDropped(isAnchorDropped);
+
+        StatusGuiService::ShowTooltip("TEMPORARY (VW.24 A). The Viewer does not ask for the anchor while the local player stays out, so the view stays on the local player.");
     }
 
     auto ViewerUIService::DrawDirector() -> void

@@ -123,6 +123,7 @@ export namespace Mod
             .m_GameCameraService = m_Base.m_GameCameraService,
             .m_FrameClockReader = m_Base.m_FrameClockReader,
             .m_LocalSpawnStore = m_Base.m_LocalSpawnStore,
+            .m_CamProbeStore = m_Base.m_CamProbeStore,
             .m_AnnouncerStore = m_Base.m_AnnouncerStore,
             .m_LifecycleService = m_Base.m_LifecycleService,
             .m_LifecycleStore = m_Base.m_LifecycleStore,

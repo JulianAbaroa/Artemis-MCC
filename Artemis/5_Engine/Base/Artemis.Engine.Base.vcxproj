@@ -140,6 +140,13 @@
     <ClCompile Include="Memory\State\LocalSpawnStore.cpp" />
     <ClCompile Include="Memory\State\LocalSpawnStore.ixx" />
     <ClCompile Include="Memory\Type\PlayerSpawn.ixx" />
+    <ClCompile Include="Memory\Type\CamProbe.ixx" />
+    <ClCompile Include="Memory\State\CamProbeStore.cpp" />
+    <ClCompile Include="Memory\State\CamProbeStore.ixx" />
+    <ClCompile Include="Memory\Hook\CamProbeDetour.cpp" />
+    <ClCompile Include="Memory\Hook\CamProbeDetour.ixx" />
+    <ClCompile Include="Memory\System\Camera\CamProbeService.cpp" />
+    <ClCompile Include="Memory\System\Camera\CamProbeService.ixx" />
     <ClCompile Include="Memory\State\CameraOverrideStore.cpp" />
     <ClCompile Include="Memory\State\CameraOverrideStore.ixx" />
     <ClCompile Include="Memory\System\Camera\GameCameraService.cpp" />

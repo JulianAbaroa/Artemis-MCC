@@ -47,6 +47,9 @@ export namespace Engine::Base
         using MemoryReaderService = Engine::Base::Memory::System::MemoryReaderService;
         using GameCameraService = Engine::Base::Memory::System::GameCameraService;
         using CameraOverrideStore = Engine::Base::Memory::State::CameraOverrideStore;
+        using CamProbeStore = Engine::Base::Memory::State::CamProbeStore;
+        using CamProbeService = Engine::Base::Memory::System::CamProbeService;
+        using CamProbeDetour = Engine::Base::Memory::Hook::CamProbeDetour;
         using LocalSpawnStore = Engine::Base::Memory::State::LocalSpawnStore;
         using ObserverCameraDetour = Engine::Base::Memory::Hook::ObserverCameraDetour;
         using PlayerSpawnDetour = Engine::Base::Memory::Hook::PlayerSpawnDetour;
@@ -78,6 +81,7 @@ export namespace Engine::Base
             m_MapVariantDecodeService(service.m_Log, m_AOBService),
             m_MatchSetupService(service.m_Log, m_LifecycleStore, m_MatchSetupStore, m_PresetService, m_MapVariantService),
             m_PovService(service.m_Log, m_AOBService, m_PovRequestStore, m_PovStatusStore),
+            m_CamProbeService(service.m_Log, m_AOBService, m_MemoryReaderService, m_CamProbeStore, m_CameraOverrideStore),
             m_AnnouncerService(service.m_Log, m_AOBService, m_LifecycleStore, m_AnnouncerStore),
             m_EngineInitializeDetour(service.m_Log, m_AOBService, m_LifecycleStore, m_LifecycleService),
             m_DestroySubsystemsDetour(service.m_Log, m_AOBService, m_LifecycleStore, m_LifecycleService),
@@ -89,6 +93,7 @@ export namespace Engine::Base
             m_SessionJoinCheckPatch(service.m_Log, m_AOBService, m_LocalUserStore),
             m_ObserverCameraDetour(service.m_Log, m_AOBService, m_CameraOverrideStore),
             m_PlayerSpawnDetour(service.m_Log, m_AOBService, m_LocalSpawnStore),
+            m_CamProbeDetour(service.m_Log, m_AOBService, m_CamProbeStore),
             m_FrameClockReader(m_MemoryReaderService, m_AOBService) {}
         ~Layer() = default;
 
@@ -104,6 +109,7 @@ export namespace Engine::Base
         MatchSetupStore m_MatchSetupStore{};
         CameraOverrideStore m_CameraOverrideStore{};
         LocalSpawnStore m_LocalSpawnStore{};
+        CamProbeStore m_CamProbeStore{};
         PovRequestStore m_PovRequestStore{};
         PovStatusStore m_PovStatusStore{};
         AnnouncerStore m_AnnouncerStore{};
@@ -119,6 +125,7 @@ export namespace Engine::Base
         MapVariantDecodeService m_MapVariantDecodeService;
         MatchSetupService m_MatchSetupService;
         PovService m_PovService;
+        CamProbeService m_CamProbeService;
         AnnouncerService m_AnnouncerService;
 
         // --- Hook ---
@@ -132,6 +139,7 @@ export namespace Engine::Base
         SessionJoinCheckPatch m_SessionJoinCheckPatch;
         ObserverCameraDetour m_ObserverCameraDetour;
         PlayerSpawnDetour m_PlayerSpawnDetour;
+        CamProbeDetour m_CamProbeDetour;
         FrameClockReader m_FrameClockReader;
     };
 }
