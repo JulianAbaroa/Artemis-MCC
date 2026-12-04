@@ -127,12 +127,12 @@ export namespace Blam::Layout::Object::Type::MapVariant
             const std::size_t offset{ ReadValue<std::uint16_t>(block, k_MapVariantLabelOffsetsOffset + index * sizeof(std::uint16_t)) };
             if (offset >= k_MapVariantLabelStringsSize) return std::unexpected(std::format("label {} starts at {}, outside its area", index, offset));
 
-            const auto* first{ reinterpret_cast<const char*>(block.data() + k_MapVariantLabelStringsOffset + offset) };
-            const std::size_t room{ k_MapVariantLabelStringsSize - offset };
-            const std::size_t length{ std::string_view{ first, room }.find('\0') };
-            if (length == std::string_view::npos) return std::unexpected(std::format("label {} has no end zero", index));
+            const std::span<const std::byte> area{ block.subspan(k_MapVariantLabelStringsOffset + offset, k_MapVariantLabelStringsSize - offset) };
+            const auto zero{ std::ranges::find(area, std::byte{ 0 }) };
+            if (zero == area.end()) return std::unexpected(std::format("label {} has no end zero", index));
 
-            labels.emplace_back(first, length);
+            std::string& label{ labels.emplace_back(static_cast<std::size_t>(zero - area.begin()), '\0') };
+            std::memcpy(label.data(), area.data(), label.size());
         }
 
         return labels;
