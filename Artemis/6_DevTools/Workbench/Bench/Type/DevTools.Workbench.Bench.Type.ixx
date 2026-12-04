@@ -334,6 +334,10 @@ export namespace DevTools::Workbench::Bench::Type
         std::chrono::steady_clock::time_point LastStateWrite{};
         // Last look at the skip request while the match ran.
         std::chrono::steady_clock::time_point LastSkipCheck{};
+        // Last look at the cancel request, in any phase.
+        std::chrono::steady_clock::time_point LastCancelCheck{};
+        // The scenario was cancelled: the running match ends as "cancelled" and the ones left are not played.
+        bool IsCancelled{ false };
         std::string Message{};
     };
 }

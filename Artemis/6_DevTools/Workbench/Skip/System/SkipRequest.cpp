@@ -19,4 +19,15 @@ namespace DevTools::Workbench::Skip::System
 
         return id == scenarioId && value == matchNumber ? Type::SkipDecision::Apply : Type::SkipDecision::Stale;
     }
+
+    auto DecideCancel(std::string_view text, std::string_view scenarioId) -> Type::SkipDecision
+    {
+        std::istringstream input{ std::string{ text } };
+        std::string id{};
+        std::string extra{};
+
+        if (!(input >> id) || (input >> extra)) return Type::SkipDecision::Invalid;
+
+        return id == scenarioId ? Type::SkipDecision::Apply : Type::SkipDecision::Stale;
+    }
 }

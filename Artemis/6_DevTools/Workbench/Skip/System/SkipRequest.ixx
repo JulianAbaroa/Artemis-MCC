@@ -10,4 +10,8 @@ export namespace DevTools::Workbench::Skip::System
     // param scenarioId: The id of the running scenario (the stem of its file in the inbox).
     // param matchNumber: The 1-based number of the running match.
     auto DecideSkip(std::string_view text, std::string_view scenarioId, std::size_t matchNumber) -> Skip::Type::SkipDecision;
+
+    // return: What to do with the text of a cancel request. A request is one line "<scenario id>" and it applies only when it names the running scenario.
+    // param scenarioId: The id of the running scenario (the stem of its file in the inbox).
+    auto DecideCancel(std::string_view text, std::string_view scenarioId) -> Skip::Type::SkipDecision;
 }

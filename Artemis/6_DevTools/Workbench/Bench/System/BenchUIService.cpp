@@ -57,6 +57,7 @@ namespace
     using DevTools::Gui::Style::Type::StatusKind;
     using DevTools::Gui::Widget::System::StatusGuiService;
     using DevTools::Viewer::Director::System::ParseSequenceRequest;
+    using DevTools::Workbench::Skip::System::DecideCancel;
     using DevTools::Workbench::Skip::System::DecideSkip;
     using DevTools::Workbench::Skip::Type::SkipDecision;
     using DevTools::Workbench::Simulation::Type::LocalPlayerAction;
@@ -132,6 +133,7 @@ namespace
 
     // The skip request of Tools/game.py (in the exchange folder, outside inbox/) and the time between two looks at it while a match runs.
     constexpr const char* k_SkipFileName{ "skip.txt" };
+    constexpr const char* k_CancelFileName{ "cancel.txt" };
     constexpr milliseconds k_SkipInterval{ 500 };
 
     // Tries to replace a file of the exchange that Tools/game.py may hold open, and the wait between them.
@@ -371,7 +373,7 @@ namespace
     // return: Whether the match ended in a way that does not fail it by itself.
     auto IsCleanEnd(std::string_view end) -> bool
     {
-        return end == "gametype" || end == "limit" || end == "skipped";
+        return end == "gametype" || end == "limit" || end == "skipped" || end == "cancelled";
     }
 
     // Stages that average less than this per sweep are left out of the perf block, in milliseconds.
@@ -587,6 +589,7 @@ namespace DevTools::Workbench::Bench::System
 
         // A request left from an earlier scenario never reaches this one.
         std::filesystem::remove(folder / k_SkipFileName, error);
+        std::filesystem::remove(folder / k_CancelFileName, error);
 
         for (std::size_t i{ 0 }; i < run.Scenario->Matches.size(); ++i)
         {
@@ -1138,6 +1141,16 @@ namespace DevTools::Workbench::Bench::System
 
     auto BenchUIService::Step(BenchRun& run) -> void
     {
+        this->TakeCancel(run);
+
+        // Between matches (or before the first) a cancelled scenario has nothing to wait for.
+        if (run.IsCancelled && run.Phase == BenchPhase::Idle)
+        {
+            this->CancelRemaining(run);
+            this->FinishScenario(run);
+            return;
+        }
+
         if (run.Phase == BenchPhase::Idle)
         {
             if (!this->StepDecodes(run, true)) this->BeginMatch(run);
@@ -1233,6 +1246,12 @@ namespace DevTools::Workbench::Bench::System
                 report.RunSeconds = elapsed;
                 report.End = "gametype";
                 this->EndMatch(run);
+            }
+            else if (run.IsCancelled)
+            {
+                report.RunSeconds = elapsed;
+                this->EndPerf(run, report);
+                this->Leave(run, "cancelled");
             }
             else if (this->TakeSkip(run))
             {
@@ -1633,6 +1652,58 @@ namespace DevTools::Workbench::Bench::System
         return false;
     }
 
+    auto BenchUIService::TakeCancel(BenchRun& run) -> void
+    {
+        if (steady_clock::now() - run.LastCancelCheck < k_SkipInterval) return;
+
+        run.LastCancelCheck = steady_clock::now();
+
+        const path file{ m_BenchUIStore.GetFolder() / k_CancelFileName };
+        std::error_code error{};
+
+        if (!std::filesystem::exists(file, error)) return;
+
+        std::string text{};
+        {
+            std::ifstream input{ file };
+            text.assign(std::istreambuf_iterator<char>{ input }, std::istreambuf_iterator<char>{});
+        }
+
+        // Deleted whatever it holds: the writer replaces the file whole, so it is never read half written.
+        std::filesystem::remove(file, error);
+
+        const SkipDecision decision{ DecideCancel(text, run.Scenario->Id) };
+
+        if (decision == SkipDecision::Apply)
+        {
+            m_Log.Message("[BenchUIService] INFO: Cancel requested for scenario {}.", run.Scenario->Id);
+            run.IsCancelled = true;
+            return;
+        }
+
+        m_Log.Message("[BenchUIService] WARNING: Cancel request dropped ({}), read \"{}\" while running {}.",
+            decision == SkipDecision::Stale ? "not this scenario" : "unreadable", Trim(text), run.Scenario->Id);
+    }
+
+    auto BenchUIService::CancelRemaining(BenchRun& run) -> void
+    {
+        for (; run.MatchIndex < run.Reports.size(); ++run.MatchIndex)
+        {
+            run.Reports[run.MatchIndex].End = "cancelled";
+            run.Reports[run.MatchIndex].Result = "ok";
+        }
+    }
+
+    auto BenchUIService::FinishScenario(BenchRun& run) -> void
+    {
+        this->WriteReport(run, true);
+        m_Log.Message("[BenchUIService] INFO: Scenario {} finished{}.", run.Scenario->Id, run.IsCancelled ? " (cancelled)" : "");
+        run.Scenario.reset();
+        run.Reports.clear();
+        run.MatchIndex = 0;
+        run.IsCancelled = false;
+    }
+
     auto BenchUIService::Leave(BenchRun& run, std::string_view end) -> void
     {
         run.Reports[run.MatchIndex].End = end;
@@ -1700,17 +1771,15 @@ namespace DevTools::Workbench::Bench::System
         run.Phase = BenchPhase::Idle;
         ++run.MatchIndex;
 
+        if (run.IsCancelled) this->CancelRemaining(run);
+
         if (run.MatchIndex < run.Reports.size())
         {
             this->WriteReport(run, false);
             return;
         }
 
-        this->WriteReport(run, true);
-        m_Log.Message("[BenchUIService] INFO: Scenario {} finished.", run.Scenario->Id);
-        run.Scenario.reset();
-        run.Reports.clear();
-        run.MatchIndex = 0;
+        this->FinishScenario(run);
     }
 
     auto BenchUIService::Check(const BenchRun& run, BenchMatchReport& report) const -> void
@@ -1932,8 +2001,8 @@ namespace DevTools::Workbench::Bench::System
                 .IsOk = isOk, .Time = LocalClockText() });
         }
         const std::string text{ std::format("{{\"id\":\"{}\",\"scenario\":\"{}\",\"done\":{},\"result\":\"{}\",\"seconds\":{:.1f},"
-            "\"message\":\"{}\",\"matches\":[{}]}}", JsonEscape(run.Scenario->Id), JsonEscape(run.Scenario->Name), isDone, result,
-            SecondsSince(run.ScenarioStart), JsonEscape(run.Message), matches) };
+            "\"message\":\"{}\",\"cancelled\":{},\"matches\":[{}]}}", JsonEscape(run.Scenario->Id), JsonEscape(run.Scenario->Name), isDone, result,
+            SecondsSince(run.ScenarioStart), JsonEscape(run.Message), run.IsCancelled, matches) };
 
         this->WriteFile(m_BenchUIStore.GetFolder() / "report" / (run.Scenario->Id + ".json"), text);
     }

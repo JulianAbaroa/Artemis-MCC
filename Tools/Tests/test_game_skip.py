@@ -1,6 +1,6 @@
 """
 test_game_skip.py
-Tests of "game.py skip" (REC.2): the file it writes for the bench (skip.txt, "<scenario id> <match number>") from a fake state.json, the
+Tests of "game.py skip" (REC.2) and "game.py cancel" (BC.1): the file it writes for the bench (skip.txt, "<scenario id> <match number>") from a fake state.json, the
 default match (the Running one), the FAIL cases, and the wait for the bench to move on.
 """
 import importlib.util
@@ -99,3 +99,55 @@ def test_print_report_shows_a_skipped_end_without_failing():
     report = {"id": "s", "scenario": "x", "result": "ok", "seconds": 5, "message": "",
               "matches": [{"index": 1, "name": "m", "config": "c", "result": "ok", "end": "skipped", "ticks": 10}]}
     assert game.PrintReport(report) == 0
+
+
+def CallCancel(monkeypatch, tmp_path, states, **kw):
+    monkeypatch.setattr(game, "GAME", str(tmp_path))
+    bench = Bench(states)
+    monkeypatch.setattr(game, "Bench", bench)
+    return game.Cancel(sleep=bench.Sleep, now=bench.Now, **kw)
+
+
+def test_cancel_without_id_writes_the_scenario_of_state_and_waits_for_it_to_end(monkeypatch, tmp_path, capsys):
+    code = CallCancel(monkeypatch, tmp_path, [State(2), State(2), State(2, "Leaving"), {"scenario": "", "matchIndex": 0, "phase": "Waiting"}])
+    assert code == 0
+    assert (tmp_path / "cancel.txt").read_bytes().decode() == "20261126-1-ab12\n"
+    assert not (tmp_path / "cancel.txt.tmp").exists()
+    out = capsys.readouterr().out
+    assert out.count("\n") == 1 and "cancel ok" in out
+
+
+def test_cancel_ok_when_another_scenario_shows(monkeypatch, tmp_path):
+    assert CallCancel(monkeypatch, tmp_path, [State(1, "Loading"), State(1, scenario="20261126-2-cd34")]) == 0
+
+
+def test_cancel_fails_without_a_scenario_or_a_bench(monkeypatch, tmp_path, capsys):
+    assert CallCancel(monkeypatch, tmp_path, [{"scenario": "", "matchIndex": 0, "phase": "Waiting"}]) == 1
+    assert CallCancel(monkeypatch, tmp_path, [{"_alive": False}]) == 1
+    assert not (tmp_path / "cancel.txt").exists()
+    assert "FAIL" in capsys.readouterr().out
+
+
+def test_cancel_of_a_scenario_that_is_not_running_writes_nothing(monkeypatch, tmp_path, capsys):
+    assert CallCancel(monkeypatch, tmp_path, [State(1)], scenario="other-id") == 0
+    assert not (tmp_path / "cancel.txt").exists()
+    assert "not running" in capsys.readouterr().out
+
+
+def test_cancel_with_the_running_id_writes_it(monkeypatch, tmp_path):
+    assert CallCancel(monkeypatch, tmp_path, [State(1), State(1, scenario="")], scenario="20261126-1-ab12") == 0
+    assert (tmp_path / "cancel.txt").read_bytes().decode() == "20261126-1-ab12\n"
+
+
+def test_cancel_times_out_when_the_scenario_keeps_running(monkeypatch, tmp_path, capsys):
+    assert CallCancel(monkeypatch, tmp_path, [State(1)], timeout=3.0) == 1
+    assert "still running after 3 s" in capsys.readouterr().out
+
+
+def test_print_report_of_a_cancelled_scenario_is_one_line_and_not_a_failure(capsys):
+    report = {"id": "s", "scenario": "x", "result": "ok", "seconds": 5, "message": "", "cancelled": True,
+              "matches": [{"index": 1, "name": "m", "config": "c", "result": "ok", "end": "cancelled", "ticks": 10},
+                          {"index": 2, "name": "n", "config": "c", "result": "ok", "end": "cancelled", "ticks": 0}]}
+    assert game.PrintReport(report) == 0
+    out = capsys.readouterr().out
+    assert out.count("cancelled:") == 1 and "FAIL" not in out
