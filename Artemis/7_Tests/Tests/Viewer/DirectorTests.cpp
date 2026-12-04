@@ -901,21 +901,21 @@ TEST(DirectorTests, WhilePlayingThePovRequestIsTheDirectorsAlone)
     const auto request = [](std::optional<std::uint32_t> player) { return PovDecision{ .Player = player }; };
 
     // A POV shot publishes its player, whatever the option and the selection say.
-    EXPECT_EQ(DecidePovRequest(true, 7, false, k_NoHandle, false, k_NoHandle), request(7));
-    EXPECT_EQ(DecidePovRequest(true, 7, true, 9, false, k_NoHandle), request(7));
+    EXPECT_EQ(DecidePovRequest(true, 7, false, k_NoHandle, false, k_NoHandle, false), request(7));
+    EXPECT_EQ(DecidePovRequest(true, 7, true, 9, false, k_NoHandle, false), request(7));
 
     // Any other shot, or a wait, withdraws it even with Watch POV on and a player selected.
-    EXPECT_EQ(DecidePovRequest(true, k_NoHandle, true, 9, false, k_NoHandle), request(std::nullopt));
-    EXPECT_EQ(DecidePovRequest(true, k_NoHandle, false, 9, false, k_NoHandle), request(std::nullopt));
+    EXPECT_EQ(DecidePovRequest(true, k_NoHandle, true, 9, false, k_NoHandle, false), request(std::nullopt));
+    EXPECT_EQ(DecidePovRequest(true, k_NoHandle, false, 9, false, k_NoHandle, false), request(std::nullopt));
 
     // Not playing: Watch POV with the observed player, as before.
-    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, true, 9, false, k_NoHandle), request(9));
-    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, true, k_NoHandle, false, k_NoHandle), request(std::nullopt));
-    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, false, 9, false, k_NoHandle), request(std::nullopt));
+    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, true, 9, false, k_NoHandle, false), request(9));
+    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, true, k_NoHandle, false, k_NoHandle, false), request(std::nullopt));
+    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, false, 9, false, k_NoHandle, false), request(std::nullopt));
 
     // An anchor with the local player in the match changes nothing.
-    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, false, 9, false, 5), request(std::nullopt));
-    EXPECT_EQ(DecidePovRequest(true, k_NoHandle, true, 9, false, 5), request(std::nullopt));
+    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, false, 9, false, 5, false), request(std::nullopt));
+    EXPECT_EQ(DecidePovRequest(true, k_NoHandle, true, 9, false, 5, false), request(std::nullopt));
 }
 
 TEST(DirectorTests, WithTheLocalPlayerOutTheRequestFallsBackToTheAnchor)
@@ -923,18 +923,35 @@ TEST(DirectorTests, WithTheLocalPlayerOutTheRequestFallsBackToTheAnchor)
     const PovDecision anchored{ .Player = 5, .IsAnchor = true };
 
     // A Fixed or Orbit shot, a wait, no Watch POV or no observed player: the anchor holds the view.
-    EXPECT_EQ(DecidePovRequest(true, k_NoHandle, true, 9, true, 5), anchored);
-    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, false, 9, true, 5), anchored);
-    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, true, k_NoHandle, true, 5), anchored);
+    EXPECT_EQ(DecidePovRequest(true, k_NoHandle, true, 9, true, 5, false), anchored);
+    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, false, 9, true, 5, false), anchored);
+    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, true, k_NoHandle, true, 5, false), anchored);
 
     // The POV of the director and Watch POV win over the anchor and are not the anchor, even when they name the same player.
-    EXPECT_EQ(DecidePovRequest(true, 7, false, k_NoHandle, true, 5), PovDecision{ .Player = 7 });
-    EXPECT_EQ(DecidePovRequest(true, 5, false, k_NoHandle, true, 5), PovDecision{ .Player = 5 });
-    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, true, 9, true, 5), PovDecision{ .Player = 9 });
+    EXPECT_EQ(DecidePovRequest(true, 7, false, k_NoHandle, true, 5, false), PovDecision{ .Player = 7 });
+    EXPECT_EQ(DecidePovRequest(true, 5, false, k_NoHandle, true, 5, false), PovDecision{ .Player = 5 });
+    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, true, 9, true, 5, false), PovDecision{ .Player = 9 });
 
     // Without an anchor (no agents) the request is withdrawn as before.
-    EXPECT_EQ(DecidePovRequest(true, k_NoHandle, true, 9, true, k_NoHandle), PovDecision{});
-    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, false, k_NoHandle, true, k_NoHandle), PovDecision{});
+    EXPECT_EQ(DecidePovRequest(true, k_NoHandle, true, 9, true, k_NoHandle, false), PovDecision{});
+    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, false, k_NoHandle, true, k_NoHandle, false), PovDecision{});
+}
+
+TEST(DirectorTests, DroppingTheAnchorLeavesTheViewOnTheLocalPlayer)
+{
+    const auto request = [](std::optional<std::uint32_t> player) { return PovDecision{ .Player = player }; };
+
+    // TEMPORAL VW.24 A: with the local player out and the anchor dropped no anchor is asked for, whatever the shot or the option.
+    EXPECT_EQ(DecidePovRequest(true, k_NoHandle, true, 9, true, 5, true), request(std::nullopt));
+    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, false, 9, true, 5, true), request(std::nullopt));
+    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, true, k_NoHandle, true, 5, true), request(std::nullopt));
+
+    // The POV of the director and Watch POV go on as before.
+    EXPECT_EQ(DecidePovRequest(true, 7, false, k_NoHandle, true, 5, true), request(7));
+    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, true, 9, true, 5, true), request(9));
+
+    // Not dropped: the anchor holds the view.
+    EXPECT_EQ(DecidePovRequest(false, k_NoHandle, false, 9, true, 5, false), (PovDecision{ .Player = 5, .IsAnchor = true }));
 }
 
 // --- The store ---

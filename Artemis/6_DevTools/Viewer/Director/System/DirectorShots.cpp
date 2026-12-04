@@ -256,8 +256,8 @@ namespace DevTools::Viewer::Director::System
         return std::nullopt;
     }
 
-    auto DecidePovRequest(bool isDirectorPlaying, std::uint32_t directedPlayer, bool isWatchPovOn, std::uint32_t observed, bool isLocalOut, std::uint32_t anchor)
-        -> PovDecision
+    auto DecidePovRequest(bool isDirectorPlaying, std::uint32_t directedPlayer, bool isWatchPovOn, std::uint32_t observed, bool isLocalOut, std::uint32_t anchor,
+        bool isAnchorDropped) -> PovDecision
     {
         if (isDirectorPlaying)
         {
@@ -268,7 +268,7 @@ namespace DevTools::Viewer::Director::System
             return PovDecision{ .Player = observed };
         }
 
-        if (isLocalOut && anchor != k_NoHandle) return PovDecision{ .Player = anchor, .IsAnchor = true };
+        if (isLocalOut && !isAnchorDropped && anchor != k_NoHandle) return PovDecision{ .Player = anchor, .IsAnchor = true };
 
         return PovDecision{};
     }

@@ -29,6 +29,7 @@ export namespace Engine::Capture::Hook
         using Log = Common::Log::System::Log;
         using TelemetryStore = Services::Telemetry::State::TelemetryStore;
         using AOBService = Engine::Base::Memory::System::AOBService;
+        using CamProbeService = Engine::Base::Memory::System::CamProbeService;
         using LifecycleStore = Engine::Base::Lifecycle::State::LifecycleStore;
         using MatchSetupService = Engine::Base::MatchSetup::System::MatchSetupService;
         using PovService = Engine::Base::Pov::System::PovService;
@@ -40,10 +41,11 @@ export namespace Engine::Capture::Hook
     public:
         SimulationTicksDetour(Log& log, TelemetryStore& telemetryStore, AOBService& aobService,
             LifecycleStore& lifecycleStore, CaptureStore& captureStore, MatchSetupService& matchSetupService,
-            PovService& povService, AnnouncerService& announcerService, ExecuteGameFrameDetour& executeGameFrameDetour) :
+            PovService& povService, CamProbeService& camProbeService, AnnouncerService& announcerService, ExecuteGameFrameDetour& executeGameFrameDetour) :
             m_Log(log), m_TelemetryStore(telemetryStore), m_AOBService(aobService),
             m_LifecycleStore(lifecycleStore), m_CaptureStore(captureStore),
-            m_MatchSetupService(matchSetupService), m_PovService(povService), m_AnnouncerService(announcerService),
+            m_MatchSetupService(matchSetupService), m_PovService(povService), m_CamProbeService(camProbeService),
+            m_AnnouncerService(announcerService),
             m_ExecuteGameFrameDetour(executeGameFrameDetour) {}
         ~SimulationTicksDetour() = default;
 
@@ -65,6 +67,7 @@ export namespace Engine::Capture::Hook
         CaptureStore& m_CaptureStore;
         MatchSetupService& m_MatchSetupService;
         PovService& m_PovService;
+        CamProbeService& m_CamProbeService;
         AnnouncerService& m_AnnouncerService;
         ExecuteGameFrameDetour& m_ExecuteGameFrameDetour;
 
@@ -101,6 +104,10 @@ export namespace Engine::Capture::Hook
         // the view with the wanted player and calls the engine only when they differ.
         // note: Runs after ApplyMatchSetup, before the ticks of the frame. Also in a pause.
         auto ApplyPov() -> void;
+
+        // TEMPORAL VW.24 A: gives the CamProbe its turn (own camera, no clip, log). The service does nothing while its controls are off.
+        // note: Runs after ApplyPov, before the ticks of the frame. Also in a pause.
+        auto ApplyCamProbe() -> void;
 
         // Sets the gain of the announcer sound class when the requested volume asks for it (RE.1). The service does nothing at the default gain.
         // note: Runs after ApplyPov, before the ticks of the frame. Also in a pause. The engine command runs on the game thread, as the others.

@@ -536,6 +536,29 @@ TEST(EngineLayerTests, PovServiceWithoutTheGameInstallsNothingAndDoesNothing)
     EXPECT_EQ(status.Faults, 0u);
 }
 
+TEST(EngineLayerTests, CamProbeWithoutTheGameInstallsNothingAndDoesNothing)
+{
+    Services::Layer service{};
+    Engine::Base::Layer base{ service };
+
+    // TEMPORAL VW.24 A: no haloreach.dll in the process, so no function is found, nothing is hooked, and Update, Release and Uninstall do nothing.
+    EXPECT_FALSE(base.m_CamProbeService.Install());
+    EXPECT_FALSE(base.m_CamProbeDetour.Install());
+
+    base.m_CamProbeStore.SetOwnCameraOn(true);
+    base.m_CamProbeService.Update(0);
+    base.m_CamProbeService.Release(std::chrono::milliseconds{ 5 });
+    base.m_CamProbeService.Uninstall();
+    base.m_CamProbeDetour.Uninstall();
+
+    // The controls start off and the detour left nothing in the store.
+    EXPECT_FALSE(base.m_CamProbeStore.IsNoClipOn());
+    EXPECT_FALSE(base.m_CamProbeStore.IsAnchorDropped());
+    EXPECT_FALSE(base.m_CamProbeStore.IsNoClipApplied());
+    EXPECT_EQ(base.m_CamProbeStore.GetObserver(), 0u);
+    EXPECT_EQ(base.m_CamProbeStore.GetFrame(), 0u);
+}
+
 TEST(EngineLayerTests, SceneBlockerTakesTheHdrTargetOfTheGame)
 {
     using Engine::Render::System::RenderService;

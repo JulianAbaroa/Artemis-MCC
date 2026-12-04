@@ -152,7 +152,7 @@ export namespace DevTools::Viewer
                     const std::uint32_t directed{ m_DirectorStore.GetPovPlayer() };
 
                     const PovDecision povRequest{ DecidePovRequest(m_DirectorStore.IsPlaying(), directed, m_OptionsStore.IsEnabled(Flag::WatchPov), observed, isLocalOut,
-                        m_SceneService.GetPovAnchor()) };
+                        m_SceneService.GetPovAnchor(), engine.m_CamProbeStore.IsAnchorDropped()) };
                     if (povRequest.Player) engine.m_PovRequestStore.Publish(*povRequest.Player);
                     else engine.m_PovRequestStore.Clear();
 

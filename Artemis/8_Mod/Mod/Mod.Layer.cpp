@@ -156,6 +156,10 @@ namespace Mod
 
             // The view assignment is called, not hooked, and it is code of the game module too.
             m_Base.m_PovService.Install();
+
+            // TEMPORAL VW.24 A: the CamProbe finds its functions and hooks the camera effects with the engine too.
+            m_Base.m_CamProbeService.Install();
+            m_Base.m_CamProbeDetour.Install();
         });
 
         // The bridge stops first, so a Lockstep wait of the game thread ends before the PlayerAction hook drains.
@@ -167,6 +171,11 @@ namespace Mod
             // from another thread by the game thread in its next frames (the tick hook is removed last, below).
             m_Base.m_PovService.Release(k_PovReleaseTimeout);
             m_Base.m_PovService.Uninstall();
+
+            // TEMPORAL VW.24 A: the director type goes back too, in the same frames, then the probe goes out with its hook.
+            m_Base.m_CamProbeService.Release(k_PovReleaseTimeout);
+            m_Base.m_CamProbeService.Uninstall();
+            m_Base.m_CamProbeDetour.Uninstall();
             m_Base.m_PlayerSpawnDetour.Uninstall();
             m_Base.m_ObserverCameraDetour.Uninstall();
             m_Render.m_FirstPersonDetour.Uninstall();
@@ -222,6 +231,7 @@ namespace Mod
     {
         m_Render.m_WndProcDetour.Uninstall();
         m_Render.m_GetRawInputDataDetour.Uninstall();
+        m_Base.m_CamProbeDetour.Uninstall();
         m_Base.m_PlayerSpawnDetour.Uninstall();
         m_Base.m_ObserverCameraDetour.Uninstall();
 
