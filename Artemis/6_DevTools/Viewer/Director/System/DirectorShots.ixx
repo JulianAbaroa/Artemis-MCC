@@ -71,6 +71,11 @@ export namespace DevTools::Viewer::Director::System
     auto DecidePovRequest(bool isDirectorPlaying, std::uint32_t directedPlayer, bool isWatchPovOn, std::uint32_t observed, bool isLocalOut, std::uint32_t anchor)
         -> Director::Type::PovDecision;
 
+    // return: The name the director file of the map is looked up by (VW.22 A7): the name of the active map variant, else the name of the recorded match
+    // configuration the current engine start transplanted (a configuration carries its map variant inside, so the variant service has no name for it),
+    // else empty (SanitizeMapKey then gives "default").
+    auto ResolveMapName(std::string_view mapVariantName, std::string_view startConfigName) -> std::string;
+
     // return: The map name as a file name: letters, digits, '-', '_' and '.' are kept, every other character becomes '_', up to 64 characters and never
     // starting with a dot. "default" for an empty name.
     auto SanitizeMapKey(std::string_view name) -> std::string;

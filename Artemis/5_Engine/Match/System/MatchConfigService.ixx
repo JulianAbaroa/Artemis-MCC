@@ -105,8 +105,13 @@ export namespace Engine::Match::System
         // pending one over it (k_TransplantBlocks).
         // param start: Out. Configuration the engine starts with. Left untouched if nothing is pending.
         // return: False if nothing is pending.
-        // note: Called by the start hook on the MCC thread. Throws only when out of memory.
+        // note: Called by the start hook on the MCC thread. Throws only when out of memory. Sets the name of the start (GetStartConfigName), empty
+        // when nothing was transplanted.
         auto Transplant(const std::byte* configuration, std::vector<std::byte>& start) -> bool;
+
+        // return: The name of the configuration the current engine start transplanted, empty when it used none (or before the first start).
+        // note: Set before the start is counted (MatchCycleStore::AddEngineStart), so whoever reads the start count first sees the name of that start.
+        auto GetStartConfigName() const -> std::string;
 
     private:
         Log& m_Log;

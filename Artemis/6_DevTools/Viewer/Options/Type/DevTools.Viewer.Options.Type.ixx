@@ -407,7 +407,7 @@ export namespace DevTools::Viewer::Options::Type
             "Skips the game's first person arms and weapon. With the free camera they are always hidden and the game draws the player's body.", false },
 
         { Flag::LocalStaysOut, Group::Camera, Layer::Count, Level::Full, "LocalStaysOut", "Local player stays out (never spawns)",
-            "The local player never gets a body: he waits as a dead spectator, so he takes no spawn and leaves no shadow, and the Viewer and the director work as usual. Holds from his next spawn: it does not kill a live player.", false },
+            "The local player never gets a body: he waits as a dead spectator, so he takes no spawn and leaves no shadow, and the Viewer and the director work as usual. Holds from his next spawn: it does not kill a live player. Multiplayer only: in the campaign or firefight he spawns as usual.", false },
 
         { Flag::WatchPov, Group::Camera, Layer::Count, Level::Full, "WatchPov", "Watch POV",
             "The game shows the selected player in first person, with its HUD (engine player mapping, D340).", false },

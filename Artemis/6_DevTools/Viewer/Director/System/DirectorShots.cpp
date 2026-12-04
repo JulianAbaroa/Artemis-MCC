@@ -273,6 +273,11 @@ namespace DevTools::Viewer::Director::System
         return PovDecision{};
     }
 
+    auto ResolveMapName(std::string_view mapVariantName, std::string_view startConfigName) -> std::string
+    {
+        return std::string{ mapVariantName.empty() ? startConfigName : mapVariantName };
+    }
+
     auto SanitizeMapKey(std::string_view name) -> std::string
     {
         std::string key{};

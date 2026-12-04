@@ -12,7 +12,8 @@ export namespace Engine::Base::Memory::Hook
     // the hook answers false without calling the game, so he stays without a unit and the game tries again in the next tick. Every other player
     // goes to the game untouched. The local player is read from the player mapping of the engine, not from the machine, because the bots share
     // the identifier of the local machine.
-    // note: Turning it on with the local player alive does not kill him: it holds from his next spawn.
+    // note: Turning it on with the local player alive does not kill him: it holds from his next spawn. It only acts in multiplayer. The first spawn of a
+    // match whose local player the mapping does not resolve logs a WARNING (he may spawn) and is counted by the store.
     class PlayerSpawnDetour
     {
     private:
@@ -40,10 +41,11 @@ export namespace Engine::Base::Memory::Hook
         // note: Can be called from two threads (the unhook of the game thread and the shutdown of the main thread), serialized by a mutex.
         auto Uninstall() -> void;
 
+        // param isMultiplayer: The game mode is multiplayer (VW.22 B2): in campaign or firefight the player would never spawn, so nothing is refused.
         // param playerHandle: What the caller of the spawn passed (handle or index).
         // param localHandle: The player handle of the first local input user, or no handle.
-        // return: Whether this spawn is refused: the store asks for it and the player is the local one (same table index).
-        static auto IsLocalSpawnRefused(bool isKeptOut, std::uint32_t playerHandle, std::uint32_t localHandle) -> bool;
+        // return: Whether this spawn is refused: the store asks for it, the mode is multiplayer and the player is the local one (same table index).
+        static auto IsLocalSpawnRefused(bool isKeptOut, bool isMultiplayer, std::uint32_t playerHandle, std::uint32_t localHandle) -> bool;
 
     private:
         Log& m_Log;

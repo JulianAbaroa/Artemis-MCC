@@ -211,9 +211,12 @@ TEST_F(MatchConfigTests, TransplantCopiesOnlyTheBlocks)
 
     EXPECT_EQ(wrong, 0u);
     EXPECT_EQ(m_Store.GetLastApplied(), "all");
+    EXPECT_EQ(m_Service.GetStartConfigName(), "all");
 
-    // The pending configuration is taken once.
+    // The pending configuration is taken once, and a start without one has no config name (the last applied one stays, it is history).
     EXPECT_FALSE(m_Service.Transplant(mcc.data(), start));
+    EXPECT_EQ(m_Service.GetStartConfigName(), "");
+    EXPECT_EQ(m_Store.GetLastApplied(), "all");
 }
 
 TEST_F(MatchConfigTests, InvalidNamesAreRejected)
