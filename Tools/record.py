@@ -823,6 +823,21 @@ def Table(takes):
     return lines
 
 
+def BenchErrors(game, bench):
+    """Why a scenario must not be queued now (REC.6). With the bench STALE the scenario would wait in inbox/ and every retry would
+    queue one more copy, all played one after the other once the bench comes back."""
+    if not bench or not bench.get("_alive"):
+        return ["the bench does not answer (no fresh state.json): open MCC with Artemis through python Tools/game.py deploy --launch"]
+    errors = []
+    if bench.get("phase") == "Running":
+        errors.append("the bench is already running a scenario: wait for it to end (or restart MCC)")
+    inbox = os.path.join(getattr(game, "GAME", ""), "inbox")
+    waiting = sorted(name for name in os.listdir(inbox) if name.endswith(".txt")) if os.path.isdir(inbox) else []
+    if waiting:
+        errors.append(f"{len(waiting)} scenario(s) already wait in {inbox} ({', '.join(waiting[:3])}): delete them or let them run")
+    return errors
+
+
 def CompileScenario(game, scenario, state):
     configs = state.get("configs") if state and state.get("_alive") else None
     return game.Compile(scenario, configs)
@@ -850,12 +865,9 @@ def DryRun(plan, takes, scenario, game, settings, connect, root=ROOT, director=N
         errors.append("the game watcher is not running (Tools\\game_watcher.bat)")
     else:
         print(f"watcher: ok | MCC {'running' if watcher.get('mccRunning') else 'NOT running'}")
-    if not bench or not bench.get("_alive"):
-        errors.append("the bench does not answer (no fresh state.json: is MCC open with Artemis?)")
-    else:
+    if bench and bench.get("_alive"):
         print(f"bench: phase {bench.get('phase')} | lobbyReady {bench.get('lobbyReady')} | {bench.get('message', '')}")
-        if bench.get("phase") == "Running":
-            errors.append("the bench is already running a scenario: wait for it to end")
+    errors.extend(BenchErrors(game, bench))
     print("\n".join(Table(takes)))
     for line in warnings:
         print("WARNING", line)
@@ -1042,8 +1054,7 @@ def Main(argv=None):
     bench = game.Bench()
     if not game.Watcher():
         errors.append("the game watcher is not running (Tools\\game_watcher.bat)")
-    if bench and bench.get("phase") == "Running":
-        errors.append("the bench is already running a scenario: wait for it to end (or restart MCC)")
+    errors.extend(BenchErrors(game, bench))
     if errors:
         print("\n".join("FAIL " + e for e in errors))
         return 1
