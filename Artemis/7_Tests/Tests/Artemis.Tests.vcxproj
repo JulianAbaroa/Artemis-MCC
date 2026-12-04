@@ -168,6 +168,7 @@
     <ClCompile Include="Engine\EngineLayerTests.cpp" />
     <ClCompile Include="Engine\FrameClockTests.cpp" />
     <ClCompile Include="Engine\GameCameraTests.cpp" />
+    <ClCompile Include="Engine\AnnouncerTests.cpp" />
     <ClCompile Include="Engine\PovTests.cpp" />
     <ClCompile Include="Engine\ClientFrameTests.cpp" />
     <ClCompile Include="Engine\ClientReplayTests.cpp" />

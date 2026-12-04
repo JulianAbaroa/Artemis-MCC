@@ -104,6 +104,12 @@
     <ClCompile Include="MapVariant\System\MapVariantDecodeService.cpp" />
     <ClCompile Include="MapVariant\System\MapVariantDecodeService.ixx" />
     <ClCompile Include="MapVariant\Type\Engine.Base.MapVariant.Type.ixx" />
+    <ClCompile Include="Audio\Engine.Base.Audio.State.ixx" />
+    <ClCompile Include="Audio\State\AnnouncerStore.cpp" />
+    <ClCompile Include="Audio\State\AnnouncerStore.ixx" />
+    <ClCompile Include="Audio\System\AnnouncerService.cpp" />
+    <ClCompile Include="Audio\System\AnnouncerService.ixx" />
+    <ClCompile Include="Audio\Type\Engine.Base.Audio.Type.ixx" />
     <ClCompile Include="Pov\Engine.Base.Pov.State.ixx" />
     <ClCompile Include="Pov\State\PovRequestStore.cpp" />
     <ClCompile Include="Pov\State\PovRequestStore.ixx" />

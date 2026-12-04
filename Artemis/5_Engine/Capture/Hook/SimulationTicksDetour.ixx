@@ -8,6 +8,7 @@ import Engine.Base.Memory.System;
 import Engine.Base.Lifecycle.State;
 import Engine.Base.MatchSetup.System;
 import Engine.Base.Pov.System;
+import Engine.Base.Audio.System;
 import Engine.Capture.Type;
 import Engine.Capture.State;
 import std;
@@ -15,7 +16,7 @@ import std;
 export namespace Engine::Capture::Hook
 {
     // Hooks the engine function that runs the logic ticks of one frame. Marks the engine as running, keeps the engine speed requested by
-    // Artemis, holds the ticks while a pause is requested (D143), ends the round when asked (D144), applies the match setup requested between rounds (D286), gives the POV its turn (D340), records the telemetry of the call
+    // Artemis, holds the ticks while a pause is requested (D143), ends the round when asked (D144), applies the match setup requested between rounds (D286), gives the POV its turn (D340), sets the volume of the announcer (RE.1), records the telemetry of the call
     // and closes its last tick (ExecuteGameFrameDetour closes the others).
     // note: Without the ExecuteGameFrame hook it produces once per call that advanced ticks, so only the last tick of a frame is seen.
     // note: Game main thread only.
@@ -31,6 +32,7 @@ export namespace Engine::Capture::Hook
         using LifecycleStore = Engine::Base::Lifecycle::State::LifecycleStore;
         using MatchSetupService = Engine::Base::MatchSetup::System::MatchSetupService;
         using PovService = Engine::Base::Pov::System::PovService;
+        using AnnouncerService = Engine::Base::Audio::System::AnnouncerService;
         using CaptureStore = Engine::Capture::State::CaptureStore;
         using SimulationTicksFunction = Engine::Capture::Type::SimulationTicksFunction;
         using EndRoundFunction = Engine::Capture::Type::EndRoundFunction;
@@ -38,10 +40,11 @@ export namespace Engine::Capture::Hook
     public:
         SimulationTicksDetour(Log& log, TelemetryStore& telemetryStore, AOBService& aobService,
             LifecycleStore& lifecycleStore, CaptureStore& captureStore, MatchSetupService& matchSetupService,
-            PovService& povService, ExecuteGameFrameDetour& executeGameFrameDetour) :
+            PovService& povService, AnnouncerService& announcerService, ExecuteGameFrameDetour& executeGameFrameDetour) :
             m_Log(log), m_TelemetryStore(telemetryStore), m_AOBService(aobService),
             m_LifecycleStore(lifecycleStore), m_CaptureStore(captureStore),
-            m_MatchSetupService(matchSetupService), m_PovService(povService), m_ExecuteGameFrameDetour(executeGameFrameDetour) {}
+            m_MatchSetupService(matchSetupService), m_PovService(povService), m_AnnouncerService(announcerService),
+            m_ExecuteGameFrameDetour(executeGameFrameDetour) {}
         ~SimulationTicksDetour() = default;
 
         // Finds the target by signature and installs the hook. Does nothing if already installed.
@@ -62,6 +65,7 @@ export namespace Engine::Capture::Hook
         CaptureStore& m_CaptureStore;
         MatchSetupService& m_MatchSetupService;
         PovService& m_PovService;
+        AnnouncerService& m_AnnouncerService;
         ExecuteGameFrameDetour& m_ExecuteGameFrameDetour;
 
         static inline SimulationTicksDetour* s_Instance{ nullptr };
@@ -97,5 +101,9 @@ export namespace Engine::Capture::Hook
         // the view with the wanted player and calls the engine only when they differ.
         // note: Runs after ApplyMatchSetup, before the ticks of the frame. Also in a pause.
         auto ApplyPov() -> void;
+
+        // Sets the gain of the announcer sound class when the requested volume asks for it (RE.1). The service does nothing at the default gain.
+        // note: Runs after ApplyPov, before the ticks of the frame. Also in a pause. The engine command runs on the game thread, as the others.
+        auto ApplyAnnouncer() -> void;
     };
 }

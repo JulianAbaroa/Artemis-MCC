@@ -69,6 +69,7 @@ The check and the push are two steps, so observers must stay well under the 1 s 
 ## Requirements
 - Order of the engine callbacks: engine first, then the tools (Gui, Viewer, Workbench), then the pipeline.
 - The action source is connected before the action hook is installed.
+- The announcer volume (RE.1): `Engine.Base` owns `AnnouncerStore` and `AnnouncerService`, `Engine.Capture` calls the service from `SimulationTicksDetour` and `Mod` only gives the Viewer the store in `EngineAccess` (`m_AnnouncerStore`). The service installs nothing, so there is nothing to unhook.
 - The POV (VW.9a): `PovService::Install` goes in with the engine and `Release(250 ms)` then `Uninstall` run first in the unhook, before the hook of `SimulationTicksDetour` is removed (it goes last): on the game thread `Release` gives the view back at once, on the main thread it waits (up to 250 ms, then a WARNING and it goes on; more than the 100 ms the tick producer waits in `k_ReadTimeout` plus one frame, so a frame held by a full queue still gets to serve the return) for `Update`, which runs in the tick hook, to put the view of user 0 back on the local player.
 
 ## Tests

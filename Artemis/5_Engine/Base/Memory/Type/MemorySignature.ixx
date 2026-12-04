@@ -442,6 +442,18 @@ export namespace Engine::Base::Memory::Type::Signature
 
     inline constexpr std::uint32_t k_AssignOutputUserRva{ 0x53D7C };
 
+    // The command that sets the gain of a sound class (RE.1, sound_class_set_gain of HaloScript): void(const char* name, float amplitude, float
+    // fadeSeconds), 51 bytes at this rva. It is called, not hooked. Found by RVA like the HUD passes.
+    // Read from haloreach.dll MD5 012f4079... on 2026-12-04: the whole function (0x33 bytes), with the rel32 of the call to AmplitudeToDecibels
+    // (0xAFBA8) and of the tail jump to EnqueueAudioEventWithGain (0xB28B8) as wildcards.
+    inline constexpr Signature k_SetEventAudioVolumePrologue
+    {
+        "SetEventAudioVolumePrologue",
+        "40 53 48 83 EC 30 0F 29 74 24 20 0F 28 C1 0F 28 F2 48 8B D9 E8 ?? ?? ?? ?? 45 33 C9 0F 28 D6 8B D0 48 8B CB 0F 28 74 24 20 48 83 C4 30 5B E9 ?? ?? ?? ??"
+    };
+
+    inline constexpr std::uint32_t k_SetEventAudioVolumeRva{ 0xB2884 };
+
     // The first person model pass (A21 sec. 8, D331): void(void* camera, uint32 user, uint8 pass). It draws the arms and the weapon of the
     // local player in first person. Hooked to skip it (option Hide first person, or while Drive moves the camera).
     // Read from haloreach.dll MD5 012f4079...
@@ -501,4 +513,7 @@ export namespace Engine::Base::Memory::Type::Signature
 
     // Same rule for the view assignment.
     inline constexpr std::uint32_t k_AssignOutputUserWindow{ 0 };
+
+    // Same rule for the sound class gain command.
+    inline constexpr std::uint32_t k_SetEventAudioVolumeWindow{ 0 };
 }
