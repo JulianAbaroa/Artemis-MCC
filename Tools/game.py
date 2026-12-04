@@ -8,7 +8,7 @@ keep waiting.
     python Tools/game.py status                  Watcher, MCC and Artemis state in one line each.
     python Tools/game.py deploy [--launch]       Close MCC, copy build/x64/Release/wtsapi32.dll (+pdb) and optionally launch.
     python Tools/game.py launch | kill           Start MCC (Steam, no EAC) / close it.
-    python Tools/game.py info                    config.ini of Artemis and the recorded match configs on disk.
+    python Tools/game.py info                    config.ini of Artemis, artemis_bench.txt next to the DLL and the recorded match configs on disk.
     python Tools/game.py wait loaded|lobby|exit  Wait until Artemis is loaded, the Reach custom games lobby is open, or MCC is gone.
     python Tools/game.py run FILE [--no-wait]    Queue a scenario (JSON, Diseno/11 sec. 9) and wait for its report.
     python Tools/game.py report [ID]             Print a report again (default: the last one).
