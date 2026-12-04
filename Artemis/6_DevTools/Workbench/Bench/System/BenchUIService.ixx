@@ -199,11 +199,21 @@ export namespace DevTools::Workbench::Bench::System
         // return: Whether the request names the running match, so it must end as "skipped".
         auto TakeSkip(BenchRun& run) -> bool;
 
+        // Looks for the cancel request of Tools/game.py in the exchange folder, at most twice a second and in any phase, and deletes the file it
+        // finds. A request for another scenario, or one that does not read, is dropped with a WARNING. A request that applies sets IsCancelled.
+        auto TakeCancel(BenchRun& run) -> void;
+
+        // Marks the matches not played yet with the end "cancelled" (result ok, no checks) and moves past the last one.
+        auto CancelRemaining(BenchRun& run) -> void;
+
+        // Writes the final report of the scenario and clears the run.
+        auto FinishScenario(BenchRun& run) -> void;
+
         // Sends Leave and waits for the engine to be destroyed.
         // param end: How the match ended, for the report.
         auto Leave(BenchRun& run, std::string_view end) -> void;
 
-        // Collects the log, runs the checks, writes the report and moves to the next match, or closes the scenario after the last one.
+        // Collects the log, runs the checks, writes the report and moves to the next match, or closes the scenario after the last one (or right away when it was cancelled).
         auto EndMatch(BenchRun& run) -> void;
 
         // Withdraws what the bench asked of the engine for one match: the sequence of the director, the local player staying out (VW.22 B3) and the announcer volume (RE.1).

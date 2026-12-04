@@ -16,6 +16,9 @@ keep waiting.
                                                  --match it is the Running match of state.json (FAIL if none); with it, match N (1-based) of
                                                  the current scenario, also while it loads. Writes build/game/skip.txt ("<scenario id> <N>")
                                                  and waits up to 30 s for the bench to move on.
+    python Tools/game.py cancel [ID]             End the running scenario: the match in course ends as "cancelled" (a clean end) and the matches left
+                                                 are not played (end "cancelled", no checks); the report is written. Without ID it is the scenario of
+                                                 state.json (FAIL if none runs). Writes build/game/cancel.txt ("<scenario id>"), waits up to 60 s.
     python Tools/game.py log [-n N] [--all] [--grep RE]   Last WARNING/ERROR lines of the Artemis log (--all: every line).
     python Tools/game.py crashes                 Crashes saved by the watcher.
     python Tools/game.py export                  Compile Tools/scenarios/*.json for the bench panel of the Simulation tab.
@@ -276,6 +279,8 @@ def PrintReport(report, asserter=AssertTickDump):
     message = report.get("message", "") + (" tickdump-assert" if "fail" in statuses or "error" in statuses else "")
     print(f"report {report.get('id')} ({report.get('scenario')}): {str(result).upper()}"
           f" | {report.get('seconds')} s | {message}")
+    if report.get("cancelled"):
+        print("  cancelled: the match in course was cut and the ones left were not played (end=cancelled)")
     for match in report.get("matches", []):
         timing = match.get("timing", {})
         print(f"  match {match.get('index')} {match.get('name')} [{match.get('config')}]: {str(match.get('result')).upper()}"
@@ -611,6 +616,39 @@ def Skip(match=None, timeout=30.0, scenario=None, sleep=time.sleep, now=time.tim
     return 1
 
 
+def Cancel(scenario=None, timeout=60.0, sleep=time.sleep, now=time.time):
+    """Asks the bench to cancel `scenario` (default the one of state.json) by writing cancel.txt, and waits up to `timeout` s until state.json
+    shows another scenario or none. The bench ends the running match as "cancelled" and does not play the ones left.
+    return: 0 done, 1 FAIL (no scenario runs, or the bench did not finish it)."""
+    state = Bench()
+    if not state or not state["_alive"]:
+        print("cancel FAIL: the bench does not answer (no fresh state.json)")
+        return 1
+    running = state.get("scenario")
+    scenario = scenario or running
+    if not scenario or (scenario == running and state.get("phase") == "Waiting"):
+        print(f"cancel FAIL: no scenario is running (phase {state.get('phase')})")
+        return 1
+    if scenario != running:
+        print(f"cancel ok: {scenario} is not running (the bench shows {running or 'no scenario'}), nothing written")
+        return 0
+    target = os.path.join(GAME, "cancel.txt")
+    with open(target + ".tmp", "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(f"{scenario}\n")
+    os.replace(target + ".tmp", target)
+    start = now()
+    while now() - start < timeout:
+        sleep(0.5)
+        state = Bench()
+        if not state or not state["_alive"]:
+            continue
+        if state.get("scenario") != scenario:
+            print(f"cancel ok: {scenario} ended, the bench shows {state.get('scenario') or 'no scenario'}")
+            return 0
+    print(f"cancel FAIL: {scenario} still running after {timeout:g} s (request in build/game/cancel.txt)")
+    return 1
+
+
 def WaitReport(id, timeout):
     start = time.time()
     while time.time() - start < timeout:
@@ -681,7 +719,7 @@ def Py(script, rest, wait, timeout, n):
 
 def Main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["status", "info", "deploy", "launch", "kill", "wait", "run", "report", "skip", "log", "crashes", "export", "py"])
+    parser.add_argument("command", choices=["status", "info", "deploy", "launch", "kill", "wait", "run", "report", "skip", "cancel", "log", "crashes", "export", "py"])
     parser.add_argument("arg", nargs="?")
     parser.add_argument("--launch", action="store_true")
     parser.add_argument("--no-wait", action="store_true")
@@ -725,6 +763,8 @@ def Main():
         return PrintReport(report)
     if args.command == "skip":
         return Skip(args.match)
+    if args.command == "cancel":
+        return Cancel(args.arg)
     if args.command == "log":
         return Log(args.n, args.all, args.grep)
     if args.command == "export":

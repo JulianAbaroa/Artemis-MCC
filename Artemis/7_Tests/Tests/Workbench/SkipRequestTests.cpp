@@ -8,6 +8,7 @@ import std;
 
 namespace
 {
+    using DevTools::Workbench::Skip::System::DecideCancel;
     using DevTools::Workbench::Skip::System::DecideSkip;
     using DevTools::Workbench::Skip::Type::SkipDecision;
 }
@@ -36,4 +37,22 @@ TEST(SkipRequestTests, GarbageIsInvalid)
     EXPECT_EQ(DecideSkip("s1 -1", "s1", 1), SkipDecision::Invalid);
     EXPECT_EQ(DecideSkip("s1 1 extra", "s1", 1), SkipDecision::Invalid);
     EXPECT_EQ(DecideSkip("s1 99999999999999999999999", "s1", 1), SkipDecision::Invalid);
+}
+
+TEST(SkipRequestTests, ACancelForTheRunningScenarioApplies)
+{
+    EXPECT_EQ(DecideCancel("20261204-101500-ab12", "20261204-101500-ab12"), SkipDecision::Apply);
+    EXPECT_EQ(DecideCancel("  s1 \r\n", "s1"), SkipDecision::Apply);
+}
+
+TEST(SkipRequestTests, ACancelForAnotherScenarioIsStale)
+{
+    EXPECT_EQ(DecideCancel("s1", "s2"), SkipDecision::Stale);
+}
+
+TEST(SkipRequestTests, ACancelThatIsNotOneWordIsInvalid)
+{
+    EXPECT_EQ(DecideCancel("", "s1"), SkipDecision::Invalid);
+    EXPECT_EQ(DecideCancel("   \r\n", "s1"), SkipDecision::Invalid);
+    EXPECT_EQ(DecideCancel("s1 2", "s1"), SkipDecision::Invalid);
 }
