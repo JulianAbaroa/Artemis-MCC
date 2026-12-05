@@ -110,6 +110,7 @@
     <ClCompile Include="Engine\TickProducerTests.cpp" />
     <ClCompile Include="Viewer\OptionsStoreTests.cpp" />
     <ClCompile Include="Viewer\ObsTargetsTests.cpp" />
+    <ClCompile Include="Viewer\IconTableTests.cpp" />
     <ClCompile Include="Viewer\RosterOrderTests.cpp" />
     <ClCompile Include="Viewer\DirectorTests.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\Type\DevTools.Viewer.Director.Type.ixx" />
@@ -147,6 +148,7 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Selection\State\SelectionStore.cpp" />
     <ClCompile Include="Viewer\ViewStyleTests.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Style\Type\DevTools.Viewer.Style.Type.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Geometry\Type\DevTools.Viewer.Geometry.Type.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Geometry\System\ZoneGeometry.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Geometry\System\ZoneGeometry.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Options\Type\DevTools.Viewer.Options.Type.ixx" />

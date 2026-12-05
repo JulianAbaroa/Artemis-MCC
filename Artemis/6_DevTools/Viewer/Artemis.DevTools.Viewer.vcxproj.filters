@@ -67,6 +67,9 @@
     <Filter Include="Geometry\System">
       <UniqueIdentifier>{ab65ba7b-63d2-5dfd-a435-92d48fd3d46b}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Geometry\Type">
+      <UniqueIdentifier>{e3b102af-2573-44b0-b430-a698b3b04874}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Hud">
       <UniqueIdentifier>{59897248-e655-57ae-93b1-f76699e9f50a}</UniqueIdentifier>
     </Filter>
@@ -264,6 +267,9 @@
     </ClCompile>
     <ClCompile Include="Geometry\System\ZoneGeometry.ixx">
       <Filter>Geometry\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Geometry\Type\DevTools.Viewer.Geometry.Type.ixx">
+      <Filter>Geometry\Type</Filter>
     </ClCompile>
     <ClCompile Include="Hud\System\Card\AgentStripService.cpp">
       <Filter>Hud\System\Card</Filter>
