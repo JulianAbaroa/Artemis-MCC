@@ -124,6 +124,7 @@
     <ClCompile Include="Director\Type\DevTools.Viewer.Director.Type.ixx" />
     <ClCompile Include="Geometry\System\ZoneGeometry.cpp" />
     <ClCompile Include="Geometry\System\ZoneGeometry.ixx" />
+    <ClCompile Include="Geometry\Type\DevTools.Viewer.Geometry.Type.ixx" />
     <ClCompile Include="Hud\System\Card\AgentCardService.cpp" />
     <ClCompile Include="Hud\System\Card\AgentCardService.ixx" />
     <ClCompile Include="Hud\System\Card\AgentStripService.cpp" />

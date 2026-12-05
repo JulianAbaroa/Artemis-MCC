@@ -15,6 +15,7 @@ Sources of truth of Artemis: hand-edited XML, committed, with nothing executable
 - `Semantic/Semantic.xml`: single source of the semantic ids (functions, subtypes, groups, states, capabilities, events). See "Semantic ids".
 - `Presets/Catalog.xml` and `Presets/<name>.xml`: the writable fields of the game variant and the gametype presets. See "Presets".
 - `Training/Maps.json` and `Training/<name>.json`: the catalog of the training maps and the training lists. See "Training".
+- `Icons/<name>.svg`: the Viewer's own icons (ICN.1, D412): flat, one color, 24x24 grid, only horizontal, vertical and 45 degree edges, polygons filled even-odd (no curves, no strokes) so `GenerateIcons.py` can triangulate them. Hand-edited; the color comes from the Viewer.
 
 ## Format
 

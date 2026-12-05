@@ -231,6 +231,9 @@
     <ClCompile Include="Viewer\ObsTargetsTests.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="Viewer\IconTableTests.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="Viewer\RosterOrderTests.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
@@ -289,6 +292,9 @@
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Style\Type\DevTools.Viewer.Style.Type.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Geometry\Type\DevTools.Viewer.Geometry.Type.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Geometry\System\ZoneGeometry.ixx">
