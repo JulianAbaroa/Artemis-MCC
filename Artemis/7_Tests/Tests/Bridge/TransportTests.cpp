@@ -993,11 +993,11 @@ TEST_F(TransportTests, TheClockCarriesTheLastWindowAndTheWindowsCloseEveryLatenc
 
 TEST_F(TransportTests, TheLayoutIsTheOneOfTheBridgeV2)
 {
-    EXPECT_EQ(k_BridgeLayoutHash, 0x23D459EF0A4133BFULL);
+    EXPECT_EQ(k_BridgeLayoutHash, 0xC6D59D8CDEC73963ULL);
     EXPECT_EQ(sizeof(BridgeAgentInput), 24u);
     EXPECT_EQ(sizeof(BridgeAction), 40u);
     EXPECT_EQ(offsetof(BridgeAction, Input), 16u);
-    EXPECT_EQ(sizeof(BridgeRegion), 548544u);
+    EXPECT_EQ(sizeof(BridgeRegion), 548672u);
 }
 
 TEST_F(TransportTests, ClockMarksDecisionTicks)

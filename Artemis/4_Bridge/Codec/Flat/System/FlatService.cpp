@@ -579,6 +579,7 @@ namespace
         row.Interaction = ToBridge(view.Interaction);
         row.AimHit = ToBridge(view.AimHit);
         row.RayOrigin = ToBridge(view.RayOrigin);
+        row.ProbeYaw = view.ProbeYaw;
         for (std::size_t i{ 0 }; i < view.Rays.size(); ++i) row.Rays[i] = ToBridge(view.Rays[i]);
         for (std::size_t i{ 0 }; i < view.Others.size(); ++i) row.Others[i] = ToBridge(view.Others[i]);
         for (std::size_t i{ 0 }; i < view.Flags.size(); ++i) row.Flags[i] = ToBridge(view.Flags[i]);

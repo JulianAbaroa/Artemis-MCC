@@ -37,6 +37,15 @@ export namespace Views::View::System
     // return: The unit direction the agent aims along, from the heading and pitch of its aim.
     auto AimDirectionOf(const Views::View::Type::View& view) -> Common::Math::Type::Vec3;
 
+    // return: The yaw in radians, in the world frame, of the probes (the rows of the pattern from k_FirstProbeRay on), D404. Without state between ticks.
+    // Fast on the ground (speed from k_ProbeHighSpeed): the direction of the velocity. Slow (up to k_ProbeLowSpeed): the direction of the movement input
+    // when its length reaches k_ProbeMinInput, else frameYaw. In between the unit directions blend with a smoothstep of the speed, and when they cancel out
+    // the one with more weight wins. A velocity or input that is not finite counts as none.
+    // param frameYaw: Heading of the aim, the frame of the movement input.
+    // param velocity: Linear velocity of the biped in wu/s. Its z is ignored.
+    // param movementInput: X forward and Y to the left, each from -1 to 1, in the frame of frameYaw (Biped.MovementInput).
+    auto ProbeYawOf(float frameYaw, const Common::Math::Type::Vec3& velocity, const Common::Math::Type::Vec2& movementInput) -> float;
+
     // return: Where the agent looks from: its eye, or its feet when the biped has no tag (the eye is zero then).
     auto ViewPositionOf(const Views::View::Type::View& view) -> Common::Math::Type::Vec3;
 

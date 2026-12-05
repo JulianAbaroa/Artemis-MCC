@@ -235,7 +235,8 @@ export namespace Views::View::Type
         std::uint8_t SurfaceFlags{};
     };
 
-    // One ray of the perception pattern (F4.2). The direction comes from the pattern and FrameYaw, it is not stored.
+    // One ray of the perception pattern (F4.2). The direction comes from the pattern and the yaw of its row (FrameYaw for the body rays, ProbeYaw for the
+    // probes), it is not stored.
     struct ViewRayHit
     {
         float Distance{};
@@ -320,6 +321,10 @@ export namespace Views::View::Type
 
         // Where the rays of the pattern start from (bounding center of the vehicle or of the biped), zero when they were not cast.
         Vec3 RayOrigin{};
+
+        // Yaw in radians, in the world frame, of the rows of the pattern from k_FirstProbeRay on (the probes): the way the agent moves or asks to move (D404).
+        // The body rays use Self.FrameYaw. FrameYaw too when the agent is in a vehicle, has no biped or neither moves nor asks to.
+        float ProbeYaw{};
         std::array<ViewRayHit, k_ViewRayCount> Rays{};
         std::array<ViewOther, k_MaxPlayers> Others{};
         std::array<ViewFlag, k_ViewFlags> Flags{};

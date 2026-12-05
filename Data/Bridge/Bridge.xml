@@ -577,7 +577,7 @@
 		<field name="SurfaceFlags" type="u8" />
 	</struct>
 
-	<struct name="BridgeViewRay" doc="One ray of the perception pattern (Views ViewRayHit). The direction comes from the pattern and FrameYaw, it is not stored.">
+	<struct name="BridgeViewRay" doc="One ray of the perception pattern (Views ViewRayHit). The direction comes from the pattern and the yaw of its row (FrameYaw for the body rays, ProbeYaw of the View for the probes), it is not stored.">
 		<field name="Distance" type="f32" />
 		<field name="Kind" type="u8" enum="BridgeHitKind" />
 		<field name="ObjectHandle" type="u32" />
@@ -638,6 +638,7 @@
 		<field name="Interaction" type="BridgeViewInteraction" />
 		<field name="AimHit" type="BridgeViewAimHit" />
 		<field name="RayOrigin" type="BridgeVec3" doc="Where the rays of the pattern start from (bounding center of the vehicle or of the biped), zero when they were not cast." />
+		<field name="ProbeYaw" type="f32" doc="Yaw in radians, world frame, of the probe rows of the pattern (from the first probe on): the movement of the agent. FrameYaw in a vehicle or without movement." />
 		<field name="Rays" type="BridgeViewRay" count="ViewRayCount" />
 		<field name="Others" type="BridgeViewOther" count="MaxPlayers" doc="One per row of Players." />
 		<field name="Flags" type="BridgeViewFlag" count="ViewFlags" />

@@ -23,13 +23,16 @@ import std;
 namespace
 {
     using Common::Math::Type::Triangle;
+    using Common::Math::Type::Vec2;
     using Common::Math::Type::Vec3;
     using Common::Semantic::Type::Function;
     using Common::Team::Type::Team;
     using Blam::MapModel::Definitions::Type::Bipd::Bipd;
     using Blam::MapModel::Definitions::Type::Coll::Coll;
     using Blam::MapModel::Definitions::Type::Coll::CollMesh;
+    using Blam::MapModel::Definitions::Type::Object::ObjectKind;
     using Blam::Runtime::Object::Type::Alive::AliveObject;
+    using Blam::Runtime::Object::Type::Biped::Biped;
     using Perception::Entities::Type::Entities;
     using Perception::Entities::Type::Entity;
     using Perception::ObjectGraph::Type::ObjectNode;
@@ -41,10 +44,15 @@ namespace
     using Tests::Support::ViewScene::MakeEntity;
     using Tests::Support::ViewScene::MakeObject;
     using Tests::Support::ViewScene::MakePlane;
+    using Views::Raycast::Type::Constant::k_FirstProbeRay;
+    using Views::Raycast::Type::Constant::k_ProbeHighSpeed;
+    using Views::Raycast::Type::Constant::k_ProbeLowSpeed;
+    using Views::Raycast::Type::Constant::k_ProbeMinInput;
     using Views::Raycast::Type::HitKind;
     using Views::Raycast::Type::Pattern::k_PatternRays;
     using Views::View::System::FindObservedView;
     using Views::View::System::ObservedPlayerOf;
+    using Views::View::System::ProbeYawOf;
     using Views::View::System::RaycastsOf;
     using Views::View::Type::AgentSet;
     using Views::View::Type::View;
@@ -60,6 +68,15 @@ namespace
     constexpr std::uint32_t k_BipedA{ 0xEC010011 };
     constexpr std::uint32_t k_BipedB{ 0xEC020012 };
     constexpr std::uint32_t k_WallD{ 0xEC030013 };
+    constexpr std::uint32_t k_WallE{ 0xEC040014 };
+    constexpr std::uint32_t k_Vehicle{ 0xEC050015 };
+    constexpr float k_Pi{ std::numbers::pi_v<float> };
+
+    // return: The angle in radians, from 0 to pi, between two yaws.
+    auto YawGap(float a, float b) -> float
+    {
+        return std::abs(std::remainder(a - b, 2.0f * k_Pi));
+    }
 
     constexpr std::string_view k_SpartanTag{ "test\\spartan" };
     constexpr std::string_view k_EliteTag{ "test\\elite" };
@@ -137,12 +154,20 @@ namespace
         }
 
         // Entities of the three objects: the team of the biped of B is the one the test gives.
-        auto PublishEntities(Team teamOfB) -> void
+        // The biped of A moves with velocityOfA and, with a vehicle handle, is seated in a vehicle entity of that handle.
+        auto PublishEntities(Team teamOfB, const Vec3& velocityOfA = {}, std::uint32_t vehicle = k_NoHandle) -> void
         {
             Entities entities{};
             entities.Rows = { MakeEntity(k_WeaponA, Function::Weapon, Team::Neutral), MakeEntity(k_BipedA, Function::Combatant, Team::Blue),
                 MakeEntity(k_BipedB, Function::Combatant, teamOfB) };
             entities.Rows[0].ParentHandle = k_BipedA;
+            entities.Rows[1].LinearVelocity = velocityOfA;
+            if (vehicle != k_NoHandle)
+            {
+                entities.Rows.push_back(MakeEntity(vehicle, Function::Vehicle, Team::Neutral));
+                entities.Rows.back().Kind = ObjectKind::Vehicle;
+                entities.Rows[1].ParentHandle = vehicle;
+            }
             m_Environment.m_EntitiesStore.Publish(std::move(entities));
         }
 
@@ -154,6 +179,27 @@ namespace
                 MakePlayer(k_PlayerC, k_NoHandle, Team::Red, {}, isCAlive) };
             for (std::size_t row{ 0 }; row < players.Rows.size(); ++row) players.Index[players.Rows[row].Handle] = row;
             m_Environment.m_PlayersStore.Publish(std::move(players));
+        }
+
+        // The biped of A moves like this and asks for this input (X forward, Y left), and a second low wall E stands behind A at x = -2.
+        auto PublishMovement(const Vec3& velocity, const Vec2& input, std::uint32_t vehicle = k_NoHandle) -> void
+        {
+            Biped biped{};
+            biped.MovementInput = input;
+            AliveObject object{ MakeObject(k_BipedA, 0x3002, k_SpartanTag, { 0.0f, 0.0f, 0.0f }) };
+            object.Specific = biped;
+            m_Tables.m_ObjectStore.RemoveObject(k_BipedA);
+            m_Tables.m_ObjectStore.AddObject(k_BipedA, object);
+            m_Tables.m_ObjectStore.AddObject(k_WallE, MakeObject(k_WallE, 0x3005, k_WallTag, { -2.0f, 0.0f, 0.0f }));
+            m_Tables.m_ObjectStore.Publish();
+            this->PublishEntities(Team::Red, velocity, vehicle);
+
+            ObjectNodes nodes{};
+            nodes.Nodes = { ObjectNode{ .Handle = k_WeaponA, .ParentHandle = k_BipedA },
+                ObjectNode{ .Handle = k_BipedA, .FirstChild = 0, .ChildCount = 1 }, ObjectNode{ .Handle = k_BipedB },
+                ObjectNode{ .Handle = k_WallD }, ObjectNode{ .Handle = k_WallE } };
+            nodes.Children = { k_WeaponA };
+            m_Environment.m_ObjectGraphStore.Publish(std::move(nodes));
         }
 
         auto Compute(const AgentSet& agents) -> ViewTable
@@ -205,7 +251,6 @@ TEST_F(ViewRaysTests, ExclusionNeverHitsOwnBipedOrCarried)
 // the crouch probe (0.5) nor by the forward ray from the center (0).
 TEST(ViewRayPatternTests, TheProbesAreTheRowsFromTheFirstProbeRayOn)
 {
-    using Views::Raycast::Type::Constant::k_FirstProbeRay;
     using Views::Raycast::Type::Pattern::k_PatternRays;
 
     // The 14 rays of the body start at the center of the biped, the two probes at a height (jump 0.9, crouch 0.5), and the viewer splits them there (D402).
@@ -381,4 +426,141 @@ TEST_F(ViewRaysTests, RaycastsOfRebuildsTheRaysOfTheView)
     const auto dead{ RaycastsOf(table[2]) };
     EXPECT_TRUE(dead.PerceptionHits.empty());
     EXPECT_FALSE(dead.AimHit.Hit);
+}
+
+
+// The yaw of the probes (D404): a pure function of the frame, the horizontal velocity and the movement input, with no state between ticks.
+TEST(ViewProbeYawTests, AtRestWithoutInputItIsTheFrame)
+{
+    EXPECT_EQ(ProbeYawOf(0.7f, Vec3{}, Vec2{}), 0.7f);
+    EXPECT_NEAR(ProbeYawOf(-2.0f, Vec3{ 0.0f, 0.0f, 5.0f }, Vec2{}), -2.0f, 1.0e-6f);
+
+    // An input shorter than k_ProbeMinInput is no input, and a speed that is not a number or an input that is not a number count as none.
+    EXPECT_NEAR(ProbeYawOf(0.7f, Vec3{}, Vec2{ k_ProbeMinInput * 0.5f, 0.0f }), 0.7f, 1.0e-6f);
+    const float nan{ std::numeric_limits<float>::quiet_NaN() };
+    EXPECT_NEAR(ProbeYawOf(0.7f, Vec3{ nan, 0.0f, 0.0f }, Vec2{ nan, nan }), 0.7f, 1.0e-6f);
+}
+
+TEST(ViewProbeYawTests, AtRestWithInputItIsTheDirectionAsked)
+{
+    // Frame 0 looks along +x and its left is +y.
+    EXPECT_NEAR(ProbeYawOf(0.0f, Vec3{}, Vec2{ 1.0f, 0.0f }), 0.0f, 1.0e-6f);
+    EXPECT_LT(YawGap(ProbeYawOf(0.0f, Vec3{}, Vec2{ -1.0f, 0.0f }), k_Pi), 1.0e-5f);
+    EXPECT_NEAR(ProbeYawOf(0.0f, Vec3{}, Vec2{ 0.0f, 1.0f }), k_Pi / 2.0f, 1.0e-6f);
+    EXPECT_NEAR(ProbeYawOf(0.0f, Vec3{}, Vec2{ 0.0f, -1.0f }), -k_Pi / 2.0f, 1.0e-6f);
+
+    // The input is in the frame of the aim: looking along +y, left is -x, and a half input counts like a whole one.
+    EXPECT_LT(YawGap(ProbeYawOf(k_Pi / 2.0f, Vec3{}, Vec2{ 0.0f, 0.5f }), k_Pi), 1.0e-5f);
+    EXPECT_NEAR(ProbeYawOf(1.0f, Vec3{}, Vec2{ 0.5f, 0.0f }), 1.0f, 1.0e-6f);
+
+    // Slow up to k_ProbeLowSpeed: the velocity does not count yet.
+    EXPECT_NEAR(ProbeYawOf(0.0f, Vec3{ 0.0f, -k_ProbeLowSpeed, 0.0f }, Vec2{ 0.0f, 1.0f }), k_Pi / 2.0f, 1.0e-6f);
+}
+
+TEST(ViewProbeYawTests, FastItIsTheVelocityWhateverTheInputSays)
+{
+    // In the air: pushing forward but flying to the side and back, and the z of the velocity is ignored.
+    EXPECT_NEAR(ProbeYawOf(0.0f, Vec3{ 0.0f, -k_ProbeHighSpeed, 7.0f }, Vec2{ 1.0f, 0.0f }), -k_Pi / 2.0f, 1.0e-6f);
+    EXPECT_LT(YawGap(ProbeYawOf(0.0f, Vec3{ -5.0f, 0.0f, 0.0f }, Vec2{ 1.0f, 0.0f }), k_Pi), 1.0e-5f);
+    EXPECT_NEAR(ProbeYawOf(1.0f, Vec3{ 4.0f, 4.0f, 0.0f }, Vec2{}), k_Pi / 4.0f, 1.0e-6f);
+}
+
+TEST(ViewProbeYawTests, InTheBandItChangesWithoutJumps)
+{
+    // Sweep the speed over the whole band and past both ends: the yaw never jumps more than a small step, from the input to the velocity.
+    // The input forward and the velocity at 90 and at 135 degrees from it.
+    for (const float turn : { k_Pi / 2.0f, 3.0f * k_Pi / 4.0f })
+    {
+        const int steps{ 4000 };
+        float previous{ ProbeYawOf(0.0f, Vec3{}, Vec2{ 1.0f, 0.0f }) };
+        float largest{ 0.0f };
+        for (int step{ 1 }; step <= steps; ++step)
+        {
+            const float speed{ k_ProbeHighSpeed * 1.25f * static_cast<float>(step) / static_cast<float>(steps) };
+            const float yaw{ ProbeYawOf(0.0f, Vec3{ speed * std::cos(turn), speed * std::sin(turn), 0.0f }, Vec2{ 1.0f, 0.0f }) };
+            ASSERT_TRUE(std::isfinite(yaw)) << speed;
+            largest = (std::max)(largest, YawGap(yaw, previous));
+            previous = yaw;
+        }
+        EXPECT_LT(largest, 0.01f) << turn;
+        EXPECT_NEAR(previous, turn, 1.0e-5f);
+    }
+}
+
+TEST(ViewProbeYawTests, OppositeDirectionsGiveNoNaN)
+{
+    // Velocity backwards and input forward: in the band the sum cancels at the middle. The answer is one of the two, never NaN.
+    for (int step{ 0 }; step <= 200; ++step)
+    {
+        const float speed{ k_ProbeLowSpeed + (k_ProbeHighSpeed - k_ProbeLowSpeed) * static_cast<float>(step) / 200.0f };
+        const float yaw{ ProbeYawOf(0.0f, Vec3{ -speed, 0.0f, 0.0f }, Vec2{ 1.0f, 0.0f }) };
+        ASSERT_TRUE(std::isfinite(yaw)) << speed;
+        EXPECT_TRUE(std::abs(yaw) < 1.0e-4f || YawGap(yaw, k_Pi) < 1.0e-4f) << speed;
+    }
+
+    // The one with more weight wins: close to the low speed the input, close to the high one the velocity.
+    EXPECT_NEAR(ProbeYawOf(0.0f, Vec3{ -(k_ProbeLowSpeed + 0.1f * (k_ProbeHighSpeed - k_ProbeLowSpeed)), 0.0f, 0.0f }, Vec2{ 1.0f, 0.0f }), 0.0f, 1.0e-5f);
+    EXPECT_LT(YawGap(ProbeYawOf(0.0f, Vec3{ -(k_ProbeLowSpeed + 0.9f * (k_ProbeHighSpeed - k_ProbeLowSpeed)), 0.0f, 0.0f }, Vec2{ 1.0f, 0.0f }), k_Pi), 1.0e-5f);
+}
+
+// A View carries the yaw of its probes: the rays of the body keep the heading of the aim.
+TEST_F(ViewRaysTests, ProbesFollowTheMovementAndTheBodyRaysDoNot)
+{
+    const View still{ this->Compute(AgentSet::All())[0] };
+    EXPECT_EQ(still.ProbeYaw, still.Self.FrameYaw);
+    EXPECT_EQ(still.Rays[k_FirstProbeRay].ObjectHandle, k_WallD);
+
+    // A runs backwards at 3 wu/s while it looks along +x: the jump probe hits the wall behind it (E, at 2) and not the wall in front (D).
+    this->PublishMovement(Vec3{ -3.0f, 0.0f, 0.0f }, Vec2{ -1.0f, 0.0f });
+    const View moving{ this->Compute(AgentSet::All())[0] };
+    ASSERT_TRUE(moving.Head.HasBody);
+    EXPECT_EQ(moving.Self.FrameYaw, 0.0f);
+    EXPECT_LT(YawGap(moving.ProbeYaw, k_Pi), 1.0e-5f);
+    EXPECT_EQ(moving.Rays[k_FirstProbeRay].Kind, HitKind::Dynamic);
+    EXPECT_EQ(moving.Rays[k_FirstProbeRay].ObjectHandle, k_WallE);
+    EXPECT_NEAR(moving.Rays[k_FirstProbeRay].Distance, 2.0f, 1.0e-3f);
+    EXPECT_EQ(moving.Rays[k_FirstProbeRay + 1].Kind, HitKind::None);
+
+    // The 14 rays of the body are the same as standing still, to the bit: they are cast along the heading of the aim.
+    for (std::size_t index{ 0 }; index < k_FirstProbeRay; ++index)
+    {
+        EXPECT_EQ(moving.Rays[index].Kind, still.Rays[index].Kind) << index;
+        EXPECT_EQ(moving.Rays[index].ObjectHandle, still.Rays[index].ObjectHandle) << index;
+        EXPECT_EQ(std::bit_cast<std::uint32_t>(moving.Rays[index].Distance), std::bit_cast<std::uint32_t>(still.Rays[index].Distance)) << index;
+    }
+
+    // Standing still but asking to strafe left (+y of the input): the probes look to the left, the +y wall of the scene is the plane of the rifle.
+    this->PublishMovement(Vec3{}, Vec2{ 0.0f, 1.0f });
+    const View asking{ this->Compute(AgentSet::All())[0] };
+    EXPECT_NEAR(asking.ProbeYaw, k_Pi / 2.0f, 1.0e-6f);
+}
+
+TEST_F(ViewRaysTests, ProbesKeepTheFrameInAVehicle)
+{
+    this->PublishMovement(Vec3{ -3.0f, 0.0f, 0.0f }, Vec2{ -1.0f, 0.0f }, k_Vehicle);
+    const View view{ this->Compute(AgentSet::All())[0] };
+    ASSERT_TRUE(view.Head.HasBody);
+    EXPECT_EQ(view.ProbeYaw, view.Self.FrameYaw);
+}
+
+TEST_F(ViewRaysTests, RaycastsOfRebuildsTheProbesWithTheProbeYaw)
+{
+    this->PublishMovement(Vec3{ 0.0f, 3.0f, 0.0f }, Vec2{ 0.0f, 1.0f });
+    const View view{ this->Compute(AgentSet::All())[0] };
+    ASSERT_TRUE(view.Head.HasBody);
+    EXPECT_NEAR(view.ProbeYaw, k_Pi / 2.0f, 1.0e-6f);
+
+    const auto rebuilt{ RaycastsOf(view) };
+    ASSERT_EQ(rebuilt.PerceptionHits.size(), k_PatternRays.size());
+    for (std::size_t index{ 0 }; index < rebuilt.PerceptionHits.size(); ++index)
+    {
+        const auto& direction{ rebuilt.PerceptionHits[index].Direction };
+        if (index < k_FirstProbeRay) continue;
+
+        // The probes look along +y, the rows of the body keep the heading of the aim.
+        EXPECT_NEAR(direction.X, 0.0f, 1.0e-5f) << index;
+        EXPECT_NEAR(direction.Y, 1.0f, 1.0e-5f) << index;
+    }
+    EXPECT_NEAR(rebuilt.PerceptionHits[0].Direction.X, 1.0f, 1.0e-5f);
+    EXPECT_NEAR(rebuilt.PerceptionHits[2].Direction.Y, 1.0f, 1.0e-5f);
 }

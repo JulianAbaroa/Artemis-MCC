@@ -8,7 +8,7 @@ import enum
 import numpy as np
 
 LAYOUT_VERSION = 2
-LAYOUT_HASH = 0x23D459EF0A4133BF
+LAYOUT_HASH = 0xC6D59D8CDEC73963
 MAGIC = 0x42544241
 MAX_PLAYERS = 16
 MAX_ENTITIES = 0x800
@@ -403,7 +403,7 @@ BridgeViewAimHit = np.dtype({
     'itemsize': 36,
 })
 
-# One ray of the perception pattern (Views ViewRayHit). The direction comes from the pattern and FrameYaw, it is not stored.
+# One ray of the perception pattern (Views ViewRayHit). The direction comes from the pattern and the yaw of its row (FrameYaw for the body rays, ProbeYaw of the View for the probes), it is not stored.
 BridgeViewRay = np.dtype({
     'names': ['Distance', 'Kind', 'ObjectHandle', 'Material', 'Function', 'Relation', 'SurfaceFlags'],
     'formats': ['<f4', 'u1', '<u4', '<i2', 'u1', 'u1', 'u1'],
@@ -445,18 +445,18 @@ BridgeViewNotice = np.dtype({
 
 # Everything one agent can know in one tick (Views View, F4 D307-D321): a copy, never a computation. World space and world units.
 BridgeView = np.dtype({
-    'names': ['Head', 'Self', 'Interaction', 'AimHit', 'RayOrigin', 'Rays', 'Others', 'Flags', 'SoundCount', 'Sounds', 'NoticeCount', 'Notices'],
-    'formats': [BridgeViewHead, BridgeViewSelf, BridgeViewInteraction, BridgeViewAimHit, BridgeVec3, (BridgeViewRay, (16,)), (BridgeViewOther, (16,)), (BridgeViewFlag, (2,)), 'u1', (BridgeViewSound, (8,)), 'u1', (BridgeViewNotice, (8,))],
-    'offsets': [0, 20, 204, 216, 252, 264, 584, 1288, 1368, 1372, 1564, 1568],
-    'itemsize': 1664,
+    'names': ['Head', 'Self', 'Interaction', 'AimHit', 'RayOrigin', 'ProbeYaw', 'Rays', 'Others', 'Flags', 'SoundCount', 'Sounds', 'NoticeCount', 'Notices'],
+    'formats': [BridgeViewHead, BridgeViewSelf, BridgeViewInteraction, BridgeViewAimHit, BridgeVec3, '<f4', (BridgeViewRay, (16,)), (BridgeViewOther, (16,)), (BridgeViewFlag, (2,)), 'u1', (BridgeViewSound, (8,)), 'u1', (BridgeViewNotice, (8,))],
+    'offsets': [0, 20, 204, 216, 252, 264, 268, 588, 1292, 1372, 1376, 1568, 1572],
+    'itemsize': 1668,
 })
 
 # One flattened Tick. Sequence and SequenceEnd are equal and even when the tick is complete.
 BridgeTick = np.dtype({
     'names': ['Sequence', 'Header', 'Players', 'Entities', 'Match', 'Objectives', 'Stands', 'Events', 'Weapons', 'Projectiles', 'Explosives', 'Lifts', 'Views', 'SequenceEnd'],
     'formats': ['<u8', BridgeTickHeader, (BridgePlayer, (16,)), (BridgeEntity, (2048,)), BridgeMatch, (BridgeObjective, (8,)), (BridgeStand, (8,)), (BridgeEvent, (64,)), (BridgeWeapon, (256,)), (BridgeProjectile, (256,)), (BridgeExplosive, (64,)), (BridgeLift, (64,)), (BridgeView, (16,)), '<u8'],
-    'offsets': [0, 8, 168, 3624, 216616, 216736, 216960, 217024, 220352, 229568, 235712, 236736, 246976, 273600],
-    'itemsize': 273664,
+    'offsets': [0, 8, 168, 3624, 216616, 216736, 216960, 217024, 220352, 229568, 235712, 236736, 246976, 273664],
+    'itemsize': 273728,
 })
 
 # Action of one player for one decision, written by Python (D109, D365). Artemis plays the input through its own client during the d ticks of the window.
@@ -471,8 +471,8 @@ BridgeAction = np.dtype({
 BridgeRegion = np.dtype({
     'names': ['Control', 'Ticks', 'Actions'],
     'formats': [BridgeControl, (BridgeTick, (2,)), (BridgeAction, (16,))],
-    'offsets': [0, 576, 547904],
-    'itemsize': 548544,
+    'offsets': [0, 576, 548032],
+    'itemsize': 548672,
 })
 
 # Fields that hold an id of Data/Semantic/Semantic.xml or of Common (artemis.semantic has the Semantic.xml ones).
@@ -579,7 +579,7 @@ OFFSETS = {
     'Control.Client.ClientHeartbeat': 528,
     'Control.Client.ActionSequence': 536,
     'Ticks': 576,
-    'Actions': 547904,
+    'Actions': 548032,
 }
 
-REGION_SIZE = 548544
+REGION_SIZE = 548672
