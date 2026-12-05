@@ -559,6 +559,12 @@ export namespace DevTools::Viewer::Options::Type
         return static_cast<Flag>(static_cast<std::size_t>(Flag::ViewNavigation) + static_cast<std::size_t>(focus) - 1);
     }
 
+    // return: The opacity factor of a block of the View layer under a focus: 1 when nothing is in focus or the block is the one in focus, else dimmed.
+    constexpr auto ViewBlockFactorOf(ViewFocus focus, ViewFocus block, float dimmed) -> float
+    {
+        return focus == ViewFocus::None || focus == block ? 1.0f : dimmed;
+    }
+
     // return: The value of the flag at the level Custom before the user chooses: what the old base level showed (the inverted flags are on).
     constexpr auto DefaultCustomOf(const FlagInfo& info) -> bool
     {

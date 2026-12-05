@@ -76,8 +76,11 @@ export namespace Engine::Render::System
         // Like Bind, for the passes that draw a LINELIST: the geometry shader expands each segment to a rectangle of the line width in screen pixels
         // (VW.18, D385). The segment is clipped to the near plane before the divide, and each end keeps its own depth, so the depth test is the one of Bind.
         // The next Bind unbinds the geometry shader.
+        // param alpha: Opacity of the Translucent surface (D403: a pass draws each block of its lines with its own opacity). Ignored by the others.
+        // param widthScale: Factor of the line width of this call (D403: thin rays, thick bars). 1 is the width of SetLineWidth.
         // note: If the line shaders did not compile or were not created (logged once at Initialize), it is a plain Bind and the lines are one pixel wide.
-        auto BindLines(ID3D11DeviceContext* context, VertexLayout layout, SurfaceMode surface = SurfaceMode::Opaque, float alpha = 1.0f) -> void;
+        auto BindLines(ID3D11DeviceContext* context, VertexLayout layout, SurfaceMode surface = SurfaceMode::Opaque, float alpha = 1.0f,
+            float widthScale = 1.0f) -> void;
 
         auto Release() -> void;
 

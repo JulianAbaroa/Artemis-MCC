@@ -22,6 +22,7 @@ import DevTools.Viewer.Profiler.Type;
 import DevTools.Viewer.Roster.System;
 import DevTools.Viewer.Profiler.System;
 import DevTools.Viewer.Map.Type;
+import DevTools.Viewer.Style.Type;
 import std;
 
 namespace
@@ -53,6 +54,10 @@ namespace
     using DevTools::Viewer::Map::Type::FrameScenePick;
     using DevTools::Viewer::Map::Type::LimitsPassOptions;
     using DevTools::Viewer::Map::Type::ViewBlocks;
+    using DevTools::Viewer::Map::Type::ViewDim;
+    using DevTools::Viewer::Options::Type::ViewBlockFactorOf;
+    using DevTools::Viewer::Options::Type::ViewFocus;
+    using DevTools::Viewer::Style::Type::k_ViewDimFactor;
     using Common::Semantic::Type::Function;
 
     using Common::Engine::Type::k_NoHandle;
@@ -211,8 +216,20 @@ namespace DevTools::Viewer::Map::System
                     blocks.Flags = m_OptionsStore.IsEnabled(Flag::ViewFlags);
                     blocks.Sounds = m_OptionsStore.IsEnabled(Flag::ViewSounds);
 
-                    m_RaycastPass.Upload(frame.Device, frame.Context, tick->Views.get(), shownRows, blocks, tick->Generation, m_FramePoses);
-                    m_ViewPass.Upload(frame.Device, frame.Context, tick->Views.get(), shownRows, blocks, tick.get(), tick->Generation, m_FramePoses);
+                    // note: The focus (D403) draws its block as usual and dims the others. A block that is off is not drawn, so its factor does not matter.
+                    const ViewFocus focus{ m_OptionsStore.GetViewFocus() };
+                    ViewDim dim{};
+                    dim.Navigation = ViewBlockFactorOf(focus, ViewFocus::Navigation, k_ViewDimFactor);
+                    dim.Probes = ViewBlockFactorOf(focus, ViewFocus::Probes, k_ViewDimFactor);
+                    dim.Sight = ViewBlockFactorOf(focus, ViewFocus::Sight, k_ViewDimFactor);
+                    dim.AimHit = ViewBlockFactorOf(focus, ViewFocus::AimHit, k_ViewDimFactor);
+                    dim.Seen = ViewBlockFactorOf(focus, ViewFocus::Seen, k_ViewDimFactor);
+                    dim.Unknown = ViewBlockFactorOf(focus, ViewFocus::Unknown, k_ViewDimFactor);
+                    dim.Flags = ViewBlockFactorOf(focus, ViewFocus::Flags, k_ViewDimFactor);
+                    dim.Sounds = ViewBlockFactorOf(focus, ViewFocus::Sounds, k_ViewDimFactor);
+
+                    m_RaycastPass.Upload(frame.Device, frame.Context, tick->Views.get(), shownRows, blocks, dim, tick.get(), tick->Generation, m_FramePoses);
+                    m_ViewPass.Upload(frame.Device, frame.Context, tick->Views.get(), shownRows, blocks, dim, tick.get(), tick->Generation, m_FramePoses);
                 }
 
                 {

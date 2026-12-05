@@ -18,6 +18,7 @@ namespace
     using DevTools::Viewer::Options::Type::FlagOfViewFocus;
     using DevTools::Viewer::Options::Type::IsFlagOn;
     using DevTools::Viewer::Options::Type::Section;
+    using DevTools::Viewer::Options::Type::ViewBlockFactorOf;
     using DevTools::Viewer::Options::Type::ViewFocus;
     using DevTools::Viewer::Options::Type::k_Flags;
     using DevTools::Viewer::Options::Type::k_LayerCount;
@@ -344,6 +345,27 @@ TEST(OptionsStoreTests, TheViewFocusIsSavedAsANumberAndAValueOutOfRangeLoadsAsNo
     for (std::size_t i{ 0 }; i < k_ViewBlockFlags.size(); ++i)
     {
         EXPECT_EQ(FlagOfViewFocus(static_cast<ViewFocus>(i + 1)), k_ViewBlockFlags[i]) << i;
+    }
+}
+
+TEST(OptionsStoreTests, TheFocusDimsEveryBlockButTheOneInFocus)
+{
+    constexpr float k_Dimmed{ 0.25f };
+
+    // Nothing in focus: every block as usual.
+    for (std::size_t block{ 1 }; block < static_cast<std::size_t>(ViewFocus::Count); ++block)
+    {
+        EXPECT_EQ(ViewBlockFactorOf(ViewFocus::None, static_cast<ViewFocus>(block), k_Dimmed), 1.0f);
+    }
+
+    // One in focus: it keeps full strength and the other seven are dimmed.
+    for (std::size_t focus{ 1 }; focus < static_cast<std::size_t>(ViewFocus::Count); ++focus)
+    {
+        for (std::size_t block{ 1 }; block < static_cast<std::size_t>(ViewFocus::Count); ++block)
+        {
+            const float factor{ ViewBlockFactorOf(static_cast<ViewFocus>(focus), static_cast<ViewFocus>(block), k_Dimmed) };
+            EXPECT_EQ(factor, focus == block ? 1.0f : k_Dimmed) << focus << " " << block;
+        }
     }
 }
 
