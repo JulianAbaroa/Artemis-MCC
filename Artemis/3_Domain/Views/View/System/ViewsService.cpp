@@ -21,6 +21,7 @@ import std;
 
 namespace
 {
+    using Common::Math::Type::Vec2;
     using Common::Math::Type::Vec3;
     using Common::Math::Type::k_WorldUp;
     using Common::Semantic::Type::Binding;
@@ -31,6 +32,7 @@ namespace
     using Blam::Runtime::Interaction::Type::Alive::InteractionKind;
     using Blam::Runtime::Interaction::Type::Alive::ObjectSelection;
     using Blam::Runtime::Object::Type::Alive::ObjectTable;
+    using Blam::Runtime::Object::Type::Biped::Biped;
     using Blam::Runtime::Object::Type::Biped::ZoomLevel;
     using Perception::Details::Type::ObjectiveDetail;
     using Perception::Details::Type::ObjectiveDetails;
@@ -58,6 +60,10 @@ namespace
     using Views::Raycast::Type::SightSeen;
     using Views::Raycast::Type::Pattern::PatternRay;
     using Views::Raycast::Type::Pattern::k_PatternRays;
+    using Views::Raycast::Type::Constant::k_FirstProbeRay;
+    using Views::Raycast::Type::Constant::k_ProbeHighSpeed;
+    using Views::Raycast::Type::Constant::k_ProbeLowSpeed;
+    using Views::Raycast::Type::Constant::k_ProbeMinInput;
     using Views::Raycast::Type::Constant::k_FallbackAimRange;
     using Views::Raycast::Type::Constant::k_MaxRayRange;
     using Views::Raycast::Type::Raycasts;
@@ -153,6 +159,12 @@ namespace
     {
         if (!ray.HasHeight) return rayOrigin;
         return Vec3{ feet.X + k_WorldUp.X * ray.Height, feet.Y + k_WorldUp.Y * ray.Height, feet.Z + k_WorldUp.Z * ray.Height };
+    }
+
+    // return: The yaw of a row of the pattern: the heading of the aim for the rays of the body, the yaw of the probes from k_FirstProbeRay on (D404).
+    auto PatternYawOf(const View& view, std::size_t index) -> float
+    {
+        return index < k_FirstProbeRay ? view.Self.FrameYaw : view.ProbeYaw;
     }
 
     // return: Whether a stand position is set (a stand at the exact origin is read as none, like the observation).
@@ -253,7 +265,7 @@ namespace
         for (std::size_t index{ 0 }; index < k_PatternRays.size(); ++index)
         {
             const PatternRay& ray{ k_PatternRays[index] };
-            const Vec3 direction{ PatternDirectionAt(ray, view.Self.FrameYaw) };
+            const Vec3 direction{ PatternDirectionAt(ray, PatternYawOf(view, index)) };
             const Vec3 start{ PatternOriginOf(ray, origin, view.Self.Feet) };
             FillRayHit(view.Rays[index], CastSceneRayReach(context.Caster, context.Scene, reach, exclusion, start, direction, ray.Range, nullptr), context, player.Team);
         }
@@ -566,6 +578,7 @@ namespace Views::View::System
             const Body& body{ *player.Body };
             if (selections) FillInteraction(view.Interaction, (*selections)[(player.Handle & k_HandleIndexMask) % k_MaxPlayers], entities.get());
             self.FrameYaw = std::atan2(body.Aim.Y, body.Aim.X);
+            view.ProbeYaw = self.FrameYaw;
             self.AimPitch = std::atan2(body.Aim.Z, std::hypot(body.Aim.X, body.Aim.Y));
             self.OwnVelocity = body.OwnVelocity;
             self.Shield = ValueOrNaN(body.Shield);
@@ -598,6 +611,18 @@ namespace Views::View::System
                 self.LinearVelocity = biped->LinearVelocity;
                 self.Vitality = ValueOrNaN(biped->Vitality);
                 self.IsTracked = IsTrackedBy(locked, *biped);
+
+                // The probes follow the movement of a biped on foot. In a vehicle they keep the frame (D404).
+                const Biped* unit{ nullptr };
+                if (objects)
+                {
+                    const auto object{ objects->find(player.BipedHandle) };
+                    if (object != objects->end()) unit = std::get_if<Biped>(&object->second.Specific);
+                }
+                if (unit && FindVehicleRoot(*entities, player.BipedHandle) == k_NoHandle)
+                {
+                    view.ProbeYaw = ProbeYawOf(self.FrameYaw, self.LinearVelocity, unit->MovementInput);
+                }
             }
 
             if (!objects) continue;
@@ -744,6 +769,42 @@ namespace Views::View::System
         return (eye.X == 0.0f && eye.Y == 0.0f && eye.Z == 0.0f) ? view.Self.Feet : eye;
     }
 
+    auto ProbeYawOf(float frameYaw, const Vec3& velocity, const Vec2& movementInput) -> float
+    {
+        const double speed{ std::hypot(static_cast<double>(velocity.X), static_cast<double>(velocity.Y)) };
+        const double inputLength{ std::hypot(static_cast<double>(movementInput.X), static_cast<double>(movementInput.Y)) };
+        const bool hasVelocity{ std::isfinite(speed) && speed > 0.0 };
+        const bool hasInput{ std::isfinite(inputLength) && inputLength >= k_ProbeMinInput };
+
+        // The way the agent asks to go: the input turned from the frame of the aim to the world, else the frame itself.
+        double wantX{ std::cos(static_cast<double>(frameYaw)) };
+        double wantY{ std::sin(static_cast<double>(frameYaw)) };
+        if (hasInput)
+        {
+            const double forwardX{ std::cos(static_cast<double>(frameYaw)) };
+            const double forwardY{ std::sin(static_cast<double>(frameYaw)) };
+            const double x{ movementInput.X / inputLength };
+            const double y{ movementInput.Y / inputLength };
+            wantX = x * forwardX - y * forwardY;
+            wantY = x * forwardY + y * forwardX;
+        }
+
+        if (!hasVelocity || speed <= k_ProbeLowSpeed) return static_cast<float>(std::atan2(wantY, wantX));
+        if (speed >= k_ProbeHighSpeed) return static_cast<float>(std::atan2(velocity.Y, velocity.X));
+
+        const double t{ (speed - k_ProbeLowSpeed) / (k_ProbeHighSpeed - k_ProbeLowSpeed) };
+        const double weight{ t * t * (3.0 - 2.0 * t) };
+        const double moveX{ weight * velocity.X / speed + (1.0 - weight) * wantX };
+        const double moveY{ weight * velocity.Y / speed + (1.0 - weight) * wantY };
+
+        // Opposite directions of the same weight cancel out: the one with more weight wins.
+        if (std::hypot(moveX, moveY) < 1.0e-6)
+        {
+            return weight >= 0.5 ? static_cast<float>(std::atan2(velocity.Y, velocity.X)) : static_cast<float>(std::atan2(wantY, wantX));
+        }
+        return static_cast<float>(std::atan2(moveY, moveX));
+    }
+
     auto RaycastsOf(const ::View& view) -> Raycasts
     {
         Raycasts result{};
@@ -775,7 +836,7 @@ namespace Views::View::System
             const ViewRayHit& source{ view.Rays[index] };
             RaycastHit hit{};
             hit.Origin = PatternOriginOf(ray, view.RayOrigin, view.Self.Feet);
-            hit.Direction = PatternDirectionAt(ray, view.Self.FrameYaw);
+            hit.Direction = PatternDirectionAt(ray, PatternYawOf(view, index));
             hit.MaxDistance = ray.Range;
             hit.Kind = source.Kind;
             hit.Hit = source.Kind != HitKind::None;

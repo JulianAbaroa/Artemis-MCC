@@ -11,6 +11,17 @@ export namespace Views::Raycast::Type::Constant
     // down, one down, one up), the two from it on are the probes forward at the height of a jump and of a crouch (D402).
     constexpr std::size_t k_FirstProbeRay{ 14 };
 
+    // Horizontal speed in wu/s (LinearVelocity is wu/s, 60 x the displacement per tick) below which the probes follow the movement input, not the velocity (D404).
+    // note: 0.1 x the speed of walking upright, 3.93 wu/s (99th percentile of grounded, upright players in the ctf_c and suelo films).
+    constexpr float k_ProbeLowSpeed{ 0.4f };
+
+    // Horizontal speed in wu/s from which the probes follow the velocity alone (D404). Between the two speeds they blend (smoothstep).
+    // note: 0.3 x the speed of walking upright.
+    constexpr float k_ProbeHighSpeed{ 1.2f };
+
+    // Length of the movement input (each axis from -1 to 1) below which there is no requested direction and the probes fall back to the frame (D404).
+    constexpr float k_ProbeMinInput{ 0.1f };
+
     // Gathers in a row with the same key before an object counts as at rest and may go to the fixed tree (D300).
     // note: Counted in gathers. Today Self gathers every tick, with RS.2 it will be every decision.
     constexpr std::size_t k_RestGathers{ 8 };

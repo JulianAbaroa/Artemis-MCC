@@ -134,6 +134,7 @@ namespace
             .Relation = relation(), .PlayerRow = static_cast<std::uint8_t>(next()), .RegionIndex = static_cast<std::int16_t>(next()), .IsHead = true,
             .SurfaceFlags = static_cast<std::uint8_t>(next()) };
         view.RayOrigin = vec();
+        view.ProbeYaw = static_cast<float>(next());
         for (auto& ray : view.Rays)
         {
             ray = { .Distance = static_cast<float>(next()), .Kind = HitKind::Static, .ObjectHandle = next(), .Material = static_cast<std::int16_t>(next()),
@@ -251,6 +252,7 @@ namespace
         EXPECT_EQ(row.AimHit.SurfaceFlags, aim.SurfaceFlags);
 
         ExpectVec(view.RayOrigin, row.RayOrigin);
+        EXPECT_EQ(row.ProbeYaw, view.ProbeYaw);
         for (std::size_t i{ 0 }; i < view.Rays.size(); ++i)
         {
             const auto& ray{ view.Rays[i] };

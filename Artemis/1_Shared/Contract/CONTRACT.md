@@ -52,7 +52,7 @@ A client built for another layout sees a different hash and refuses to connect.
   flag `LiftsTruncated` tells when rows were cut.
 - Views hold `k_MaxPlayers` (16, `MaxPlayers` of Bridge.xml) `BridgeView` rows after the lifts (F4.7, D307, D369): `Views[i]` is the View of `Players[i]`, same rows and same order, and the rows
   from `PlayerCount` on are zero (padding included, as the determinism requirement asks). `BridgeView` copies `Views::View::Type::View` field by field, with the same names
-  and the same order: `Head`, `Self` (with `Weapons[k_BridgeViewWeaponSlots]`), `AimHit`, `RayOrigin`, `Rays[k_BridgeViewRayCount]`, `Others[k_MaxPlayers]`,
+  and the same order: `Head`, `Self` (with `Weapons[k_BridgeViewWeaponSlots]`), `AimHit`, `RayOrigin`, `ProbeYaw`, `Rays[k_BridgeViewRayCount]`, `Others[k_MaxPlayers]`,
   `Flags[k_BridgeViewFlags]`, `SoundCount`, `Sounds[k_BridgeViewSounds]`, `NoticeCount` and `Notices[k_BridgeViewNotices]`, in world space and world units.
   `Vec3` is `BridgeVec3`, `BridgeView.Interaction` (F5.1 A, D371) is the `BridgeViewInteraction` {`Kind` (`BridgeInteractionKind`), `Detail`, `TargetHandle`, `TargetFunction`, `TargetSubtype`} right after `Self` (`BridgeView` 1652 -> 1664 bytes, layout hash `0x3BBCD83EA7ACD91E`), `bool` is `u8` (`BridgeViewFlag.HasFlag`, right after `CarrierRow`: the flag exists in this tick, false while the engine recreates it and only `StandPosition` is filled, D370), and the enums are `BridgeViewMode` (note that `Full` is 0 and `HumanLike` 1), `BridgeViewRelation`, `BridgeViewSoundKind`,
   `BridgeViewFlagSide`, `BridgeHitKind` and the flags `BridgeViewChannel` (the field `Channels` keeps the raw integer), with the values of the types of `Views`
