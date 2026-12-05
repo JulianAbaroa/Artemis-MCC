@@ -306,6 +306,27 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Roster\System\RosterOrder.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Format\DevTools.Viewer.Format.System.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Format\System\Affordance\AffordanceFormater.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Format\System\Affordance\AffordanceFormater.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Format\System\Interaction\InteractionFormater.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Format\System\Interaction\InteractionFormater.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Format\System\Player\PlayerFormater.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Format\System\Player\PlayerFormater.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="Workbench\SkipRequestTests.cpp">
       <Filter>Workbench</Filter>
     </ClCompile>

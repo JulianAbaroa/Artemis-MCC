@@ -211,6 +211,14 @@ export namespace Views::View::Type
         std::uint8_t TargetSubtype{};
     };
 
+    // What the Viewer draws of the interaction of an agent (D410): nothing without a Kind. With one, its label, and the line and the ring only when the entity
+    // of the target is placed in the tick (a target that is not in Entities has none, only the label).
+    struct InteractionMark
+    {
+        bool HasLabel{};
+        bool HasTarget{};
+    };
+
     // What the aim ray of the agent hits (F4.2).
     struct ViewAimHit
     {

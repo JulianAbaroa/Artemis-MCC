@@ -18,6 +18,21 @@ namespace DevTools::Viewer::Format::System
         }
     }
 
+    auto InteractionFormater::InteractionKindLabel(InteractionKind kind) -> const char*
+    {
+        switch (kind)
+        {
+        case InteractionKind::None:              return "None";
+        case InteractionKind::GrabWeapon:        return "Grab weapon";
+        case InteractionKind::GrabArmorAbility:  return "Grab armor ability";
+        case InteractionKind::TakeHealthStation: return "Take health station";
+        case InteractionKind::EnterVehicle:      return "Enter vehicle";
+        case InteractionKind::Hijack:            return "Hijack";
+        case InteractionKind::GrabObjective:     return "Grab objective";
+        default:                                 return "Unknown";
+        }
+    }
+
     auto InteractionFormater::InteractionDetailToString(InteractionKind kind,
         InteractionDetail detail) -> const char*
     {

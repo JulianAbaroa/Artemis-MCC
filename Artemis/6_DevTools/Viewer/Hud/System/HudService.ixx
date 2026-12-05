@@ -8,6 +8,7 @@ export import :HealthLabels;
 export import :InteractionLabels;
 export import :FixtureLabels;
 export import :ObsLabels;
+export import :AgentInteractionLabels;
 export import :Labels;
 export import :AgentCard;
 export import :AgentStrip;

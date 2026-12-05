@@ -16,6 +16,7 @@ import Views.View.Type;
 import Views.View.System;
 import Bridge.Codec.Tick.Type;
 import DevTools.Viewer.Geometry.System;
+import DevTools.Viewer.Interpolation.Type;
 import DevTools.Viewer.Map.Type;
 import DevTools.Viewer.Style.Type;
 import std;
@@ -31,10 +32,12 @@ namespace
     using Perception::Players::Type::Player;
     using Views::View::Type::View;
     using Views::View::Type::ViewChannel;
+    using Views::View::Type::ViewInteraction;
     using Views::View::Type::ViewMode;
     using Views::View::Type::ViewOther;
     using Views::View::Type::ViewRelation;
     using Views::View::System::AimDirectionOf;
+    using Views::View::System::InteractionMarkOf;
     using Views::View::System::ViewPositionOf;
     using DevTools::Viewer::Geometry::System::AppendArrow;
     using DevTools::Viewer::Geometry::System::AppendCircle;
@@ -43,6 +46,7 @@ namespace
     using DevTools::Viewer::Geometry::System::ConeBandAlpha;
     using DevTools::Viewer::Geometry::System::AppendCross;
     using DevTools::Viewer::Geometry::System::AppendLine;
+    using DevTools::Viewer::Interpolation::Type::FramePoses;
     using DevTools::Viewer::Map::Type::ShownRowsKeyOf;
     using DevTools::Viewer::Map::Type::VertexBatch;
     using DevTools::Viewer::Map::Type::ViewBlocks;
@@ -53,6 +57,7 @@ namespace
     using Common::Engine::Type::k_NoHandle;
     using Views::Raycast::Type::Sight::k_SightHalfAngle;
     using Views::Raycast::Type::Sight::k_SightRange;
+    using DevTools::Viewer::Map::Type::k_ChestHeight;
     using DevTools::Viewer::Map::Type::k_InitialCapacity;
     using DevTools::Viewer::Map::Type::k_MarkerLift;
     using DevTools::Viewer::Style::Type::k_ViewAlly;
@@ -63,6 +68,7 @@ namespace
     using DevTools::Viewer::Style::Type::k_ViewSight;
     using DevTools::Viewer::Style::Type::k_ViewEnemy;
     using DevTools::Viewer::Style::Type::k_ViewHidden;
+    using DevTools::Viewer::Style::Type::k_ViewInteraction;
     using DevTools::Viewer::Style::Type::k_ViewNone;
     using DevTools::Viewer::Style::Type::k_ViewRadar;
     using DevTools::Viewer::Style::Type::k_ViewSound;
@@ -76,6 +82,7 @@ namespace
     // World units. The marker is a small cross at the middle of a biped (k_MarkerLift) and a ring at its feet.
     constexpr float k_MarkerHalfSize{ 0.25f };
     constexpr float k_RingRadius{ 0.35f };
+    constexpr float k_InteractionRingRadius{ 0.4f };
     constexpr int k_RingSegments{ 16 };
     constexpr float k_ElevationArrow{ 1.5f };
 
@@ -156,6 +163,22 @@ namespace
             k_ViewSound, false);
     }
 
+    // The interaction of an agent (D410): a thin line from its chest to the entity of its target and a small ring around that entity. Nothing without a target
+    // placed in the tick (the label is the Hud's). The target is moved by the interpolation offset of its own handle, like the objects the overlay draws.
+    auto AppendInteraction(std::vector<Vertex>& vertices, const View& view, const Tick& tick, const FramePoses& poses, const Vec3& bodyOffset) -> void
+    {
+        const ViewInteraction& interaction{ view.Interaction };
+        const auto* target{ tick.Entities && interaction.TargetHandle != k_NoHandle ? tick.Entities->Find(interaction.TargetHandle) : nullptr };
+        if (!InteractionMarkOf(interaction, target != nullptr).HasTarget) return;
+
+        const Vec3 targetOffset{ poses.OffsetOf(interaction.TargetHandle) };
+        const Vec3 chest{ view.Self.Feet.X + bodyOffset.X, view.Self.Feet.Y + bodyOffset.Y, view.Self.Feet.Z + bodyOffset.Z + k_ChestHeight };
+        const Vec3 at{ target->WorldOrigin.X + targetOffset.X, target->WorldOrigin.Y + targetOffset.Y, target->WorldOrigin.Z + targetOffset.Z + k_MarkerLift };
+
+        AppendLine(vertices, chest, at, k_ViewInteraction);
+        AppendCircle(vertices, at, k_WorldUp, k_InteractionRingRadius, k_RingSegments, k_ViewInteraction);
+    }
+
     // The players that the watched one does not have in any channel, in grey, placed from the Tick.
     auto AppendHidden(std::vector<Vertex>& vertices, const View& view, const Tick& tick) -> void
     {
@@ -190,12 +213,14 @@ namespace
         Seen,
         Unknown,
         Sounds,
+        Interaction,
 
         BatchCount
     };
 
     // Appends the blocks the pass draws for one View. The eye offset moves what starts from the eye of its biped.
-    auto AppendView(std::array<VertexBatch, BatchCount>& batches, const View& view, const ViewBlocks& blocks, const Tick* tick, const Vec3& eyeOffset) -> void
+    auto AppendView(std::array<VertexBatch, BatchCount>& batches, const View& view, const ViewBlocks& blocks, const Tick* tick, const Vec3& eyeOffset,
+        const FramePoses& poses) -> void
     {
         const Vec3 plainEye{ ViewPositionOf(view) };
         const Vec3 eye{ plainEye.X + eyeOffset.X, plainEye.Y + eyeOffset.Y, plainEye.Z + eyeOffset.Z };
@@ -225,6 +250,8 @@ namespace
 
         if (blocks.Unknown && tick) AppendHidden(batches[Unknown].Scratch, view, *tick);
 
+        if (blocks.Interaction && tick) AppendInteraction(batches[Interaction].Scratch, view, *tick, poses, eyeOffset);
+
         for (std::size_t index{ 0 }; blocks.Sounds && index < view.SoundCount && index < view.Sounds.size(); ++index)
         {
             AppendSound(batches[Sounds].Scratch, eye, view.Sounds[index].Direction, view.Sounds[index].Intensity);
@@ -237,6 +264,8 @@ namespace
         if (batch < SightEdge + 1) return dim.Sight;
         if (batch == Seen) return dim.Seen;
         if (batch == Unknown) return dim.Unknown;
+
+        if (batch == Interaction) return dim.Interaction;
 
         return dim.Sounds;
     }
@@ -271,7 +300,7 @@ namespace DevTools::Viewer::Map::System
             if (row >= views->size() || !(*views)[row].Head.IsComputed) continue;
 
             const View& view{ (*views)[row] };
-            AppendView(m_Batches, view, blocks, tick, poses.OffsetOf(view.Head.BipedHandle));
+            AppendView(m_Batches, view, blocks, tick, poses.OffsetOf(view.Head.BipedHandle), poses);
         }
 
         for (VertexBatch& batch : m_Batches) this->UploadBatch(device, context, batch);
