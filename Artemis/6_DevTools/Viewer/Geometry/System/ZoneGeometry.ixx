@@ -16,6 +16,10 @@ namespace
 
 export namespace DevTools::Viewer::Geometry::System
 {
+    // World units. The dashes and the gaps of a dashed arrow, and of the dashed lines drawn with AppendDashes by the passes that want the same look.
+    inline constexpr float k_DashLength{ 0.6f };
+    inline constexpr float k_DashGap{ 0.4f };
+
     // Appends the triangles of a zone as a closed solid. The zone is a cylinder or a box.
     // param forward: With up, defines the orientation of the zone.
     // param zone: Zones of another kind add nothing.
@@ -40,6 +44,13 @@ export namespace DevTools::Viewer::Geometry::System
     // Appends the dashes of a line as separate segments, each dashLength long with gapLength between them. The last one is cut at the end.
     // note: Draws nothing for a zero length line.
     auto AppendDashes(std::vector<Vertex>& out, const Vec3& from, const Vec3& to, const Color& color, float dashLength, float gapLength) -> void;
+
+    // Appends the pennant of a flag (D409): a vertical mast of mastHeight over base and, at its top, a triangle that flies to the side. Its outline is lines
+    // (the mast and the three edges, 8 vertices) and, when isFilled, its fill is triangles (both faces, 6 vertices). The triangle has its vertices at the top of
+    // the mast, half a mast below it, and a tip 0.6 mastHeight to the side and a quarter of a mast below the top.
+    // param direction: The way the arrow arrives. The pennant flies to its left, horizontally, so it is seen from the front. A vertical or zero direction flies to +Y.
+    auto AppendPennant(std::vector<Vertex>& lines, std::vector<Vertex>& fill, const Vec3& base, const Vec3& direction, float mastHeight, bool isFilled,
+        const Color& color) -> void;
 
     // Appends the free space polygon of a ring of rays (D403): its border as lines (tip i to tip i + 1, closed) and its fill as triangles from the origin
     // to each pair of tips, in the plane of the rays. The tips must be in order around the origin. Fewer than 3 tips add nothing.

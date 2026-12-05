@@ -1912,3 +1912,14 @@ def test_the_obs_v2_blocks_of_python_are_the_ones_marked_in_the_cpp_table(ctf):
     assert len(rows) == 9, rows
     assert all(name == block for block, name, _ in rows)
     assert {name for _, name, is_obs in rows if is_obs == "true"} == set(ctf.OBS_V2_VIEWER_BLOCKS)
+
+
+VIEWS_VIEW_TYPE = os.path.join(Repo(), "Artemis", "3_Domain", "Views", "View", "Type", "Views.View.Type.ixx")
+
+
+def test_the_distance_scale_of_the_viewer_arrows_is_the_one_of_the_observation(ctf):
+    """k_ObsDistanceScale of Views.View.Type (the Policy length of the Objectives arrows, D409) is DISTANCE_SCALE: change both together."""
+    with open(VIEWS_VIEW_TYPE, encoding="utf-8-sig") as source:
+        match = re.search(r"k_ObsDistanceScale\{\s*([0-9.]+)f\s*\}", source.read())
+    assert match, "k_ObsDistanceScale not found in Views.View.Type.ixx"
+    assert float(match.group(1)) == ctf.DISTANCE_SCALE

@@ -125,7 +125,7 @@ TEST(OptionsStoreTests, SaveWritesEveryOptionAndLoadRestoresIt)
     store.SetScalar(Scalar::SceneColorScale, 0.000244140625f);
 
     const std::string saved{ Snapshot(store) };
-    EXPECT_EQ(static_cast<std::size_t>(std::ranges::count(saved, '\n')), k_LayerCount + CountLayeredFlags() + 1 + CountLooseFlags() + k_ScalarCount);
+    EXPECT_EQ(static_cast<std::size_t>(std::ranges::count(saved, '\n')), k_LayerCount + CountLayeredFlags() + 2 + CountLooseFlags() + k_ScalarCount);
 
     OptionsStore restored{};
     std::istringstream stream{ saved };

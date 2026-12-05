@@ -49,6 +49,7 @@ namespace
     using DevTools::Viewer::Options::Type::Layer;
     using DevTools::Viewer::Options::Type::LayerInfo;
     using DevTools::Viewer::Options::Type::Level;
+    using DevTools::Viewer::Options::Type::ObjectiveArrows;
     using DevTools::Viewer::Options::Type::ScalarInfo;
     using DevTools::Viewer::Options::Type::ViewFocus;
     using DevTools::Gui::Format::System::TeamFormater;
@@ -720,6 +721,7 @@ namespace DevTools::Workbench::Viewer::System
         {
             hasOptions = true;
             this->DrawViewFocus();
+            this->DrawObjectiveArrows();
         }
 
         if (HasOwnScalars(layer.Id))
@@ -750,6 +752,33 @@ namespace DevTools::Workbench::Viewer::System
                 const char* label{ ViewFocusLabel(focus) };
 
                 if (ImGui::Selectable(label, isSelected)) m_OptionsStore.SetViewFocus(focus);
+                if (isSelected) ImGui::SetItemDefaultFocus();
+            }
+
+            ImGui::EndCombo();
+        }
+
+        ImGui::PopID();
+    }
+
+    auto ViewerUIService::DrawObjectiveArrows() -> void
+    {
+        constexpr std::array<const char*, 2> k_Labels{ "Normalized", "Policy" };
+        const ObjectiveArrows current{ m_OptionsStore.GetObjectiveArrows() };
+
+        RowGuiService::LabelBeforeItem("Objective arrows",
+            "How long the arrows of the Objectives block are. Normalized: the flag arrows as Obs arrow length says (0 reaches the flag) and the stand lines always reach the stand. "
+            "Policy: the four arrows are Policy arrow length times tanh(d / 15), the saturation of what the policy receives.");
+
+        ImGui::PushID("ObjectiveArrows");
+
+        if (ImGui::BeginCombo("##arrows", k_Labels[static_cast<std::size_t>(current)]))
+        {
+            for (std::size_t i{ 0 }; i < k_Labels.size(); ++i)
+            {
+                const bool isSelected{ i == static_cast<std::size_t>(current) };
+
+                if (ImGui::Selectable(k_Labels[i], isSelected)) m_OptionsStore.SetObjectiveArrows(static_cast<ObjectiveArrows>(i));
                 if (isSelected) ImGui::SetItemDefaultFocus();
             }
 

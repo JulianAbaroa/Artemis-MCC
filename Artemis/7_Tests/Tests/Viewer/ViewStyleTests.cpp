@@ -17,6 +17,8 @@ namespace
     using DevTools::Viewer::Geometry::System::AppendConeBand;
     using DevTools::Viewer::Geometry::System::AppendDashes;
     using DevTools::Viewer::Geometry::System::AppendFreeSpace;
+    using DevTools::Viewer::Geometry::System::AppendCircle;
+    using DevTools::Viewer::Geometry::System::AppendPennant;
     using DevTools::Viewer::Geometry::System::AppendProbeBar;
     using DevTools::Viewer::Geometry::System::AppendRayTip;
     using DevTools::Viewer::Geometry::System::ConeBandAlpha;
@@ -252,4 +254,75 @@ TEST(ViewStyleTests, TheColorsOfTheBlocksAreFarFromTheRedAndBlueOfTheTeams)
 
     // The aim hit takes the color of the team of what it hits.
     EXPECT_EQ(ColorOfTeam(Common::Team::Type::Team::Red).R, k_TeamRed.R);
+}
+
+TEST(ViewStyleTests, APennantIsAVerticalMastWithATriangleAtTheTopFlyingToTheSide)
+{
+    const Vec3 base{ 5.0f, 6.0f, 1.0f };
+    std::vector<Vertex> lines{};
+    std::vector<Vertex> fill{};
+
+    // The arrow arrives along +X: the pennant flies to its left, +Y.
+    AppendPennant(lines, fill, base, Vec3{ 1.0f, 0.0f, 0.0f }, 0.3f, true, k_Color);
+
+    // The mast and the three edges of the triangle, and the triangle twice (both faces).
+    ASSERT_EQ(lines.size(), 8u);
+    ASSERT_EQ(fill.size(), 6u);
+
+    // The mast: from the base straight up.
+    EXPECT_FLOAT_EQ(Distance(Position(lines[0]), base), 0.0f);
+    EXPECT_FLOAT_EQ(lines[1].X, 5.0f);
+    EXPECT_FLOAT_EQ(lines[1].Y, 6.0f);
+    EXPECT_NEAR(lines[1].Z, 1.3f, 1e-6f);
+
+    // The triangle: its top at the top of the mast, its middle half a mast under it, its tip 0.6 of a mast to the side and a quarter under the top.
+    EXPECT_NEAR(fill[0].Z, 1.3f, 1e-6f);
+    EXPECT_NEAR(fill[1].Z, 1.15f, 1e-6f);
+    EXPECT_NEAR(fill[2].X, 5.0f, 1e-6f);
+    EXPECT_NEAR(fill[2].Y, 6.18f, 1e-5f);
+    EXPECT_NEAR(fill[2].Z, 1.225f, 1e-6f);
+
+    // The second face has the same three points the other way round.
+    EXPECT_FLOAT_EQ(Distance(Position(fill[3]), Position(fill[0])), 0.0f);
+    EXPECT_FLOAT_EQ(Distance(Position(fill[4]), Position(fill[2])), 0.0f);
+    EXPECT_FLOAT_EQ(Distance(Position(fill[5]), Position(fill[1])), 0.0f);
+
+    // The outline closes on the same three points.
+    EXPECT_FLOAT_EQ(Distance(Position(lines[2]), Position(fill[0])), 0.0f);
+    EXPECT_FLOAT_EQ(Distance(Position(lines[4]), Position(fill[1])), 0.0f);
+    EXPECT_FLOAT_EQ(Distance(Position(lines[6]), Position(fill[2])), 0.0f);
+    EXPECT_FLOAT_EQ(lines[0].R, k_Color.R);
+}
+
+TEST(ViewStyleTests, APennantThatIsNotFilledHasNoTrianglesAndFliesToTheSideOfAnyDirection)
+{
+    std::vector<Vertex> lines{};
+    std::vector<Vertex> fill{};
+
+    // Along +Y the left is -X. A vertical or zero direction flies to +Y.
+    AppendPennant(lines, fill, Vec3{}, Vec3{ 0.0f, 2.0f, 5.0f }, 1.0f, false, k_Color);
+    EXPECT_EQ(lines.size(), 8u);
+    EXPECT_TRUE(fill.empty());
+    EXPECT_NEAR(lines[5].X, -0.6f, 1e-6f);
+    EXPECT_NEAR(lines[5].Y, 0.0f, 1e-6f);
+
+    lines.clear();
+    AppendPennant(lines, fill, Vec3{}, Vec3{ 0.0f, 0.0f, 1.0f }, 1.0f, false, k_Color);
+    EXPECT_NEAR(lines[5].X, 0.0f, 1e-6f);
+    EXPECT_NEAR(lines[5].Y, 0.6f, 1e-6f);
+}
+
+TEST(ViewStyleTests, TheRingOfAStandIsFlatOnTheFloorAroundItsTip)
+{
+    std::vector<Vertex> lines{};
+
+    AppendCircle(lines, Vec3{ 3.0f, 4.0f, 0.35f }, Vec3{ 0.0f, 0.0f, 1.0f }, 0.5f, 24, k_Color);
+
+    ASSERT_EQ(lines.size(), 48u);
+
+    for (const Vertex& vertex : lines)
+    {
+        EXPECT_NEAR(vertex.Z, 0.35f, 1e-5f);
+        EXPECT_NEAR(Distance(Position(vertex), Vec3{ 3.0f, 4.0f, 0.35f }), 0.5f, 1e-4f);
+    }
 }

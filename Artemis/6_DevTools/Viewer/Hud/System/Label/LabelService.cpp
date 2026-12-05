@@ -19,7 +19,6 @@ namespace
     using DevTools::Viewer::Options::Type::Flag;
     using DevTools::Viewer::Options::Type::Layer;
     using DevTools::Viewer::Options::Type::Level;
-    using DevTools::Viewer::Options::Type::Scalar;
     using Views::View::System::RaycastsOf;
     using Views::View::System::ViewPositionOf;
 }
@@ -77,7 +76,7 @@ namespace DevTools::Viewer::Hud::System
         // note: The distances of the observation arrows (VW.17) are only drawn at the Full level of Perception, with the Objectives block on.
         if (m_OptionsStore.GetLevel(Layer::Perception) == Level::Full && m_OptionsStore.IsEnabled(Flag::ViewObjectives))
         {
-            ObsLabels::Collect(m_Canvas, context, m_SceneService.GetObsRows(), m_OptionsStore.GetScalar(Scalar::ObsArrowLength));
+            ObsLabels::Collect(m_Canvas, context, m_SceneService.GetObsRows(), m_OptionsStore.GetObsArrowStyle());
         }
 
         m_Canvas.Flush(*ImGui::GetBackgroundDrawList());

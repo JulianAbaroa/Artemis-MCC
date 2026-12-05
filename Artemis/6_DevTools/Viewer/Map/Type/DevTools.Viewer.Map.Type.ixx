@@ -31,6 +31,9 @@ export namespace DevTools::Viewer::Map::Type
     // this is about its middle).
     inline constexpr float k_MarkerLift{ 0.35f };
 
+    // Height above the feet of the agent where its flag arrows start (about its chest, D409). The stand lines start at the floor (k_MarkerLift).
+    inline constexpr float k_ChestHeight{ 0.5f };
+
     // The scene a frame draws and how it was chosen (VW.5d).
     struct FrameScenePick
     {

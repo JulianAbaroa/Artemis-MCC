@@ -156,6 +156,7 @@ export namespace DevTools::Viewer::Options::Type
         DirectorDegreesPerSecond,
         LineWidth,
         ObsArrowLength,
+        PolicyArrowLength,
         AnnouncerVolume,
 
         Count
@@ -177,6 +178,16 @@ export namespace DevTools::Viewer::Options::Type
         Sounds,
         Interaction,
         ObsOnly,
+
+        Count
+    };
+
+    // How long the four arrows of the Objectives block are drawn (D409). Normalized: the flags as ObsArrowLength says and the stands always to the stand.
+    // Policy: the four as long as the policy sees them, PolicyArrowLength * tanh(d / 15). Saved as its number by k_ObjectiveArrowsKey, so a value never changes.
+    enum class ObjectiveArrows : std::uint8_t
+    {
+        Normalized,
+        Policy,
 
         Count
     };
@@ -229,6 +240,9 @@ export namespace DevTools::Viewer::Options::Type
 
     // Key of the focus of the View layer in the preferences file (after the prefix). A value out of range loads as ViewFocus::None.
     inline constexpr const char* k_ViewFocusKey{ "ViewFocus" };
+
+    // Key of the length mode of the objective arrows in the preferences file (after the prefix). A value out of range loads as Normalized.
+    inline constexpr const char* k_ObjectiveArrowsKey{ "ObjectiveArrows" };
 
     // One block of the Perception layer. Name is the key of its flag without the View prefix (and the name of the block in OBS_V2_VIEWER_BLOCKS of ctf.py).
     struct ViewBlock
@@ -562,7 +576,10 @@ export namespace DevTools::Viewer::Options::Type
             "Width in pixels of every line the Viewer draws (arrows, rays, View, fixtures, limits, aim spheres), at 1080 of height. It scales with the height of the frame, so a video at another resolution looks the same.", 3.0f, 1.0f, 10.0f, "%.0f" },
 
         { Scalar::ObsArrowLength, Group::Layers, Layer::Perception, "ObsArrowLength", "Obs arrow length",
-            "Length in world units of the observation arrows. 0 draws each arrow to its target. Over 0 it is that long along the direction of the target (shorter if the target is nearer). The Full label shows the real distance at the tip of the drawn arrow.", 0.0f, 0.0f, 20.0f, "%.1f" },
+            "Length in world units of the flag arrows in the Normalized mode of Objective arrows. 0 draws each flag arrow to its flag. Over 0 it is that long along the direction of the flag (shorter if it is nearer). The stand lines always reach their stand. The Full label shows the real distance at the tip of the drawn arrow.", 0.0f, 0.0f, 20.0f, "%.1f" },
+
+        { Scalar::PolicyArrowLength, Group::Layers, Layer::Perception, "PolicyArrowLength", "Policy arrow length",
+            "Length in world units of an objective arrow that reaches the saturation of what the policy receives (a target far away). In the Policy mode of Objective arrows an arrow is this long times tanh(d / 15), d being its distance to the target in world units.", 30.0f, 5.0f, 60.0f, "%.0f" },
 
         { Scalar::AnnouncerVolume, Group::Camera, Layer::Count, "AnnouncerVolume", "Announcer volume",
             "Volume of the announcer of the match (\"Flag stolen\", \"Capture the flag\", the start of the round), from 0 to 100. It does not change the other effects. At 100 the game is left untouched.", 100.0f, 0.0f, 100.0f, "%.0f%%" },

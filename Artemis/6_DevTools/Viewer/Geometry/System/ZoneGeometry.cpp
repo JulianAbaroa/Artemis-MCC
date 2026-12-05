@@ -17,8 +17,6 @@ namespace
     using Common::Math::Type::k_TwoPi;
 
     constexpr int k_CylinderSegments{ 24 };
-    constexpr float k_DashLength{ 0.6f };
-    constexpr float k_DashGap{ 0.4f };
     constexpr float k_HeadLength{ 0.45f };
     constexpr float k_HeadWidth{ 0.2f };
     constexpr float k_Minimum{ 1e-5f };
@@ -119,6 +117,26 @@ namespace DevTools::Viewer::Geometry::System
             fill.push_back(MakeVertex(tip, color));
             fill.push_back(MakeVertex(next, color));
         }
+    }
+
+    auto AppendPennant(std::vector<Vertex>& lines, std::vector<Vertex>& fill, const Vec3& base, const Vec3& direction, float mastHeight, bool isFilled,
+        const Color& color) -> void
+    {
+        const float horizontal{ std::sqrt(direction.X * direction.X + direction.Y * direction.Y) };
+        const Vec3 side{ horizontal < k_Minimum ? Vec3{ 0.0f, 1.0f, 0.0f } : Vec3{ -direction.Y / horizontal, direction.X / horizontal, 0.0f } };
+
+        const Vec3 top{ base.X, base.Y, base.Z + mastHeight };
+        const Vec3 middle{ top.X, top.Y, top.Z - 0.5f * mastHeight };
+        const Vec3 tip{ top.X + side.X * 0.6f * mastHeight, top.Y + side.Y * 0.6f * mastHeight, top.Z - 0.25f * mastHeight };
+
+        AppendLine(lines, base, top, color);
+        AppendLine(lines, top, middle, color);
+        AppendLine(lines, middle, tip, color);
+        AppendLine(lines, tip, top, color);
+
+        if (!isFilled) return;
+
+        for (const Vec3& point : { top, middle, tip, top, tip, middle }) fill.push_back(MakeVertex(point, color));
     }
 
     auto AppendProbeBar(std::vector<Vertex>& out, const Vec3& center, const Vec3& direction, float halfWidth, const Color& color) -> void

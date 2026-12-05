@@ -61,6 +61,7 @@ namespace
     using Views::Raycast::Type::Pattern::PatternRay;
     using Views::Raycast::Type::Pattern::k_PatternRays;
     using Views::Raycast::Type::Constant::k_FirstProbeRay;
+    using Views::View::Type::k_ObsDistanceScale;
     using Views::Raycast::Type::Constant::k_ProbeHighSpeed;
     using Views::Raycast::Type::Constant::k_ProbeLowSpeed;
     using Views::Raycast::Type::Constant::k_ProbeMinInput;
@@ -725,6 +726,18 @@ namespace Views::View::System
         return Vec3{ from.X + dx * scale, from.Y + dy * scale, from.Z + dz * scale };
     }
 
+    auto ObsPolicyLength(float distance, float maxLength) -> float
+    {
+        return maxLength * std::tanh(distance / k_ObsDistanceScale);
+    }
+
+    auto ObsObjectiveEnd(const Vec3& from, const Vec3& target, float distance, bool isStand, const Views::View::Type::ObsArrowStyle& style) -> Vec3
+    {
+        if (style.IsPolicy) return ObsArrowEnd(from, target, ObsPolicyLength(distance, style.PolicyLength));
+
+        return ObsArrowEnd(from, target, isStand ? 0.0f : style.FlagLength);
+    }
+
     auto AimDirectionOf(const ::View& view) -> Vec3
     {
         const float aimCos{ std::cos(view.Self.AimPitch) };
@@ -743,10 +756,18 @@ namespace Views::View::System
         const ViewFlag& enemy{ view.Flags[1] };
 
         targets.HasEnemyFlag = enemy.HasFlag;
-        if (targets.HasEnemyFlag) targets.EnemyFlag = enemy.Position;
+        if (targets.HasEnemyFlag)
+        {
+            targets.EnemyFlag = enemy.Position;
+            targets.EnemyFlagState = enemy.State;
+        }
 
         targets.HasOwnFlag = own.HasFlag;
-        if (targets.HasOwnFlag) targets.OwnFlag = own.Position;
+        if (targets.HasOwnFlag)
+        {
+            targets.OwnFlag = own.Position;
+            targets.OwnFlagState = own.State;
+        }
 
         targets.HasOwnStand = IsPlaced(own.StandPosition);
         if (targets.HasOwnStand) targets.OwnStand = own.StandPosition;

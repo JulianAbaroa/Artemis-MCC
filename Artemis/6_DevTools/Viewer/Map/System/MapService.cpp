@@ -272,7 +272,7 @@ namespace DevTools::Viewer::Map::System
                 // player, so the pass gets their rows and the poses of the frame. The Objectives block and its focus dimming (D405) are part of the draw.
                 const float objectivesDim{ ViewBlockFactorOf(m_OptionsStore.GetViewFocus(), ViewFocus::Objectives, k_ViewDimFactor) };
                 m_ObsPass.Upload(frame.Device, frame.Context, tick.get(), m_SceneService.GetObsRows(), m_OptionsStore.IsEnabled(Flag::ViewObjectives),
-                    m_OptionsStore.GetScalar(Scalar::ObsArrowLength), objectivesDim, m_FramePoses);
+                    m_OptionsStore.GetObsArrowStyle(), objectivesDim, m_FramePoses);
             }
 
             {
