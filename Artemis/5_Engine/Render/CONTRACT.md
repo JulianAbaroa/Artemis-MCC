@@ -5,7 +5,7 @@ Group `5_Engine` - static library inside the game process - hooks the game's ren
 ## Responsibility
 Finds the swap chain methods without touching the game's one (`SwapChainLocator`), hooks `Present` and `ResizeBuffers` to give the
 development tools a frame to draw on (device, context, render target), hooks the three HUD passes of the game only to skip them (`ChudDetour`), hooks the first person passes and the opaque color pass of the game (`FirstPersonDetour`), and hooks the window procedure to
-dispatch window messages to registered handlers (`InputService`).
+dispatch window messages to registered handlers (`InputService`) and `GetRawInputData` for the option `Freeze mouse input`.
 
 HUD passes of the game: `ChudDetour` hooks `chud draw` (0x2c29f8), `chud draw late` (0x2c2628) and `chud draw 3D` (0x2c279c), the game's HUD passes inside the render of a view, all `void(uint32 user)`. Each is found with `AOBService::FindFunctionAtRva` by its RVA and the exact start of its prologue (`k_ChudDrawRva` / `k_ChudDrawPrologue` and the like in `Engine.Base.Memory.Type`, no slack: a moved function is not hooked). A prologue that does not match logs an ERROR and that one hook is not installed, the others and the Viewer keep working as before. With the atomic flag `RenderStore::IsGameHudHidden` (set by the Viewer option `Hide game HUD`) the three detours return without calling the original; otherwise they call it untouched. They measure and draw nothing: they exist only to skip the HUD. Installed by `Mod` after Present and ResizeBuffers, removed first at shutdown (disable, `WaitForIdle`, remove).
 
@@ -31,7 +31,7 @@ Other projects may import only these modules; everything else in the project is 
 |---|---|
 | `Engine.Render.Layer` | The facade: store, services, locator and detours. Owner only. |
 | `Engine.Render.Type`, `Engine.Render.State`, `Engine.Render.System`, `Engine.Render.Hook` | Frame types and handlers, `RenderStore` (D3D11 objects, render flags, the `HideGameHud` flag and the scene status and place), the HUD detours that skip the HUD (`ChudDetour`), the first person and opaque pass detours (`FirstPersonDetour`), `RenderService`, the present and resize detours, and the `GpuPipeline` of the debug passes with its `SurfaceMode` (opaque, overlay, translucent, depth only with the color write mask at 0 and a depth bias away from the camera, wireframe with no bias and no depth write; D325). The depth is reversed (near 1, far 0, test greater or equal; the caller clears it to 0). |
-| `Engine.Render.Window.Type`, `Engine.Render.Window.System`, `Engine.Render.Window.Hook` | Window messages, `InputService` and the window detour. |
+| `Engine.Render.Window.Type`, `Engine.Render.Window.System`, `Engine.Render.Window.Hook` | Window messages, `InputService` and the window detours: `WndProcDetour` and `GetRawInputDataDetour`. `GetRawInputDataDetour` IS the option `Freeze mouse input` (`SettingsStore::IsMouseFreezeEnabled`, key `Settings_ShouldFreezeMouse`): while the menu is visible and the option is on it zeroes the movement and the buttons of the raw mouse before the game reads them (the debug camera of the game, D399, would move behind the open UI), otherwise it returns the call untouched. It has no handlers and no other user: do not remove it as dead code. Installed in `MainThread::InstallRenderHooks` with the Present hooks, removed in `ShutdownRenderAndInput` after `WndProcDetour`. |
 
 ## Depends on
 `Common`, `Services`, `Engine.Base`.

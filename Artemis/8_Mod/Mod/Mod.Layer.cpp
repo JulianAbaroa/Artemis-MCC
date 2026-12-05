@@ -228,6 +228,7 @@ namespace Mod
     auto Layer::ShutdownRenderAndInput() -> void
     {
         m_Render.m_WndProcDetour.Uninstall();
+        m_Render.m_GetRawInputDataDetour.Uninstall();
         m_Base.m_PlayerSpawnDetour.Uninstall();
         m_Base.m_ObserverCameraDetour.Uninstall();
 

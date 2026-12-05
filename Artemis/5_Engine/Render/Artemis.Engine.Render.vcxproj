@@ -77,6 +77,8 @@
     <ClCompile Include="System\SwapChainLocator.cpp" />
     <ClCompile Include="System\SwapChainLocator.ixx" />
     <ClCompile Include="Type\Engine.Render.Type.ixx" />
+    <ClCompile Include="Window\Hook\GetRawInputDataDetour.cpp" />
+    <ClCompile Include="Window\Hook\GetRawInputDataDetour.ixx" />
     <ClCompile Include="Window\Hook\WndProcDetour.cpp" />
     <ClCompile Include="Window\Hook\WndProcDetour.ixx" />
     <ClCompile Include="Window\Engine.Render.Window.Hook.ixx" />
