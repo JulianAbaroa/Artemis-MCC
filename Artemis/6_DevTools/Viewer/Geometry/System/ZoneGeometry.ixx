@@ -50,11 +50,9 @@ export namespace DevTools::Viewer::Geometry::System
     // vertical has no horizontal side and adds nothing.
     auto AppendProbeBar(std::vector<Vertex>& out, const Vec3& center, const Vec3& direction, float halfWidth, const Color& color) -> void;
 
-    // Appends the mark of a ray that found nothing: an X of two diagonals in the plane perpendicular to the axis, halfSize from the center to each corner.
-    auto AppendXMark(std::vector<Vertex>& out, const Vec3& center, const Vec3& axis, float halfSize, const Color& color) -> void;
-
-    // Appends a reticle: a ring of the radius in the plane perpendicular to the normal and a small cross at its center.
-    auto AppendReticle(std::vector<Vertex>& out, const Vec3& center, const Vec3& normal, float radius, int segments, const Color& color) -> void;
+    // Appends the tip of a ray (D403), the same for every ray of the View layer but the probes: a cross of halfSize where it hit (hit point = at), or a flat
+    // empty ring of the radius in the horizontal plane at its end (at) when it hit nothing. Never both.
+    auto AppendRayTip(std::vector<Vertex>& out, const Vec3& at, bool isHit, float halfSize, float radius, int segments, const Color& color) -> void;
 
     // Appends the triangles of one band of the surface of a cone, between the circles at the slant lengths of band / bandCount and (band + 1) / bandCount of
     // slantLength. The bands together are the lateral surface, so each one can be drawn with its own opacity. A band out of range adds nothing.

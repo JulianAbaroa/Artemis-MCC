@@ -24,7 +24,6 @@ namespace
     using Engine::Render::Type::VertexLayout;
     using Engine::Render::Type::SurfaceMode;
     using Common::Math::Type::Vec3;
-    using Common::Math::Type::k_WorldUp;
     using Bridge::Codec::Tick::Type::Tick;
     using Perception::Players::Type::Player;
     using Views::Raycast::Type::HitKind;
@@ -32,14 +31,11 @@ namespace
     using Views::Raycast::Type::Raycasts;
     using Views::View::Type::View;
     using Views::View::System::RaycastsOf;
-    using DevTools::Viewer::Geometry::System::AppendCircle;
-    using DevTools::Viewer::Geometry::System::AppendCross;
+    using DevTools::Viewer::Geometry::System::AppendRayTip;
     using DevTools::Viewer::Geometry::System::AppendDashes;
     using DevTools::Viewer::Geometry::System::AppendFreeSpace;
     using DevTools::Viewer::Geometry::System::AppendLine;
     using DevTools::Viewer::Geometry::System::AppendProbeBar;
-    using DevTools::Viewer::Geometry::System::AppendReticle;
-    using DevTools::Viewer::Geometry::System::AppendXMark;
     using DevTools::Viewer::Map::Type::ShownRowsKeyOf;
     using DevTools::Viewer::Map::Type::VertexBatch;
     using DevTools::Viewer::Map::Type::ViewBlocks;
@@ -66,20 +62,18 @@ namespace
     // The rays of the body in the order of the pattern (Data/Views/Rays.xml): 8 horizontal, then the 4 diagonals down and the one straight down (the floor
     // rays), then the one up. The probes follow (k_FirstProbeRay).
     constexpr std::size_t k_HorizontalRayCount{ 8 };
+    constexpr std::size_t k_FloorRay{ 12 };
     constexpr std::size_t k_CeilingRay{ 13 };
     static_assert(k_CeilingRay + 1 == k_FirstProbeRay, "The ray up is the last of the body.");
 
-    // World units. The tip of a horizontal ray: a cross for a hit (a point from any side), a flat ring for a miss. The mark on the floor or the ceiling is
-    // a ring and a dot. The void mark (a floor ray that found nothing) is an X on the horizontal plane at its tip. The probe bar is as wide as a biped.
+    // World units. One language for the tip of every ray of the View layer (but the probes): a cross where it hit (a point from any side) and a flat empty
+    // ring where it hit nothing. The probe bar is as wide as a biped.
     constexpr float k_TipCrossHalfSize{ 0.06f };
     constexpr float k_TipRingRadius{ 0.12f };
     constexpr int k_RingSegments{ 12 };
-    constexpr float k_SurfaceMarkRadius{ 0.15f };
-    constexpr float k_VoidMarkHalfSize{ 0.12f };
     constexpr float k_ProbeBarHalfWidth{ 0.3f };
     constexpr float k_AimDashLength{ 0.5f };
     constexpr float k_AimDashGap{ 0.3f };
-    constexpr float k_AimReticleRadius{ 0.15f };
 
     // What each batch of vertices is: lines or triangles, the block it belongs to (for the dimming), its opacity and the width of its lines.
     enum Batch : std::size_t
@@ -140,6 +134,12 @@ namespace
         return { point.X + offset.X, point.Y + offset.Y, point.Z + offset.Z };
     }
 
+    // Appends the tip of a ray: a cross at the hit point, or an empty ring at the end of the ray when it hit nothing.
+    auto AppendTip(std::vector<Vertex>& out, const RaycastHit& hit, const Color& color) -> void
+    {
+        AppendRayTip(out, EndpointOf(hit), hit.Hit, k_TipCrossHalfSize, k_TipRingRadius, k_RingSegments, color);
+    }
+
     // return: The color of the team of the player that the aim ray hit, else the color of the block. The ray gives the handle of the object it hit, so a hit
     // on a biped of the tick is found by its handle among the players. A hit on any other object (a vehicle, a weapon) has no team here: block color.
     auto AimColorOf(const RaycastHit& hit, const Tick* tick) -> Color
@@ -155,7 +155,7 @@ namespace
     }
 
     // Appends the rays of the body (D403): thin faint lines for the 8 horizontal ones with a point or a ring at their tip, the polygon of free space that
-    // joins the tips, and for the rays down and up only a mark where they hit (an X at the tip when a floor ray found nothing, nothing for the ray up).
+    // joins the tips, the tip of the 4 diagonals down, and for the ray down and the ray up only a cross where they hit (nothing when they miss).
     auto AppendNavigation(std::array<VertexBatch, BatchCount>& batches, const std::vector<RaycastHit>& hits, const Vec3& originOffset) -> void
     {
         std::vector<Vertex>& lines{ batches[NavigationLines].Scratch };
@@ -171,8 +171,7 @@ namespace
 
             AppendLine(lines, Moved(hit.Origin, originOffset), end, k_ViewNavigation);
 
-            if (hit.Hit) AppendCross(marks, end, k_TipCrossHalfSize, k_ViewNavigation);
-            else AppendCircle(marks, end, k_WorldUp, k_TipRingRadius, k_RingSegments, k_ViewNavigation);
+            AppendTip(marks, hit, k_ViewNavigation);
 
             tips[index] = end;
         }
@@ -185,10 +184,8 @@ namespace
         for (std::size_t index{ k_HorizontalRayCount }; index <= k_CeilingRay && index < hits.size(); ++index)
         {
             const RaycastHit& hit{ hits[index] };
-            const bool isCeiling{ index == k_CeilingRay };
 
-            if (hit.Hit) AppendReticle(marks, hit.Point, k_WorldUp, k_SurfaceMarkRadius, k_RingSegments, k_ViewNavigation);
-            else if (!isCeiling) AppendXMark(marks, EndpointOf(hit), k_WorldUp, k_VoidMarkHalfSize, k_ViewNavigation);
+            if (hit.Hit || (index != k_CeilingRay && index != k_FloorRay)) AppendTip(marks, hit, k_ViewNavigation);
         }
     }
 
@@ -206,14 +203,14 @@ namespace
     }
 
     // Appends the aim hit of the agent: a thin dashed line from the eye to where it lands and a reticle there, in the color of the team of the player it
-    // hit or of the block. Without a hit the line goes to the maximum distance and there is no reticle.
+    // hit or of the block. Without a hit the line goes to the maximum distance and ends in an empty ring.
     auto AppendAim(std::array<VertexBatch, BatchCount>& batches, const RaycastHit& hit, const Tick* tick, const Vec3& originOffset) -> void
     {
         const Color color{ AimColorOf(hit, tick) };
         const Vec3 end{ EndpointOf(hit) };
 
         AppendDashes(batches[AimLines].Scratch, Moved(hit.Origin, originOffset), end, color, k_AimDashLength, k_AimDashGap);
-        if (hit.Hit) AppendReticle(batches[AimMarks].Scratch, end, hit.Direction, k_AimReticleRadius, k_RingSegments, color);
+        AppendTip(batches[AimMarks].Scratch, hit, color);
     }
 }
 
