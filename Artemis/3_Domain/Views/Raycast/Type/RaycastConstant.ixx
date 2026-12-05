@@ -7,6 +7,10 @@ export namespace Views::Raycast::Type::Constant
     constexpr float k_FallbackAimRange{ 50.0f };
     constexpr float k_MaxRayRange{ 150.0f };
 
+    // Index in the perception pattern (Pattern, Data/Views/Rays.xml) of the first probe: the rays before it are the 14 of the body (8 horizontal, 4 diagonal
+    // down, one down, one up), the two from it on are the probes forward at the height of a jump and of a crouch (D402).
+    constexpr std::size_t k_FirstProbeRay{ 14 };
+
     // Gathers in a row with the same key before an object counts as at rest and may go to the fixed tree (D300).
     // note: Counted in gathers. Today Self gathers every tick, with RS.2 it will be every decision.
     constexpr std::size_t k_RestGathers{ 8 };

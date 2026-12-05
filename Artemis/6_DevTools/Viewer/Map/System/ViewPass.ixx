@@ -34,6 +34,7 @@ export namespace DevTools::Viewer::Map::System
         using Tick = Bridge::Codec::Tick::Type::Tick;
         using ViewTable = Views::View::Type::ViewTable;
         using FramePoses = DevTools::Viewer::Interpolation::Type::FramePoses;
+        using ViewBlocks = DevTools::Viewer::Map::Type::ViewBlocks;
 
     public:
         explicit ViewPass(Log& log) : m_Log(log) {}
@@ -42,14 +43,17 @@ export namespace DevTools::Viewer::Map::System
         ViewPass(const ViewPass&) = delete;
         auto operator=(const ViewPass&) -> ViewPass& = delete;
 
-        // Rebuilds the vertices when the generation, the rows or the poses change.
+        // Rebuilds the vertices when the generation, the rows, the blocks or the poses change.
         // param views: The Views of the tick. Null draws nothing.
         // param rows: The rows of the Views drawn, each one as one View (VW.17a). A row whose View is not computed draws nothing.
+        // param blocks: What is drawn of each View: the cone (Sight), the lines and markers of the players it sees (Seen), the grey ones it does not know
+        // (Unknown), the flags (Flags) and the sounds (Sounds).
         // param tick: Where the players outside each View are placed. Null draws no grey markers.
         // param poses: The poses of the frame (VW.5e). The cone, the lines to the players a View sees and its sound arrows start from its eye moved by
         // the offset of its biped. What the View sees (players, flags, radar) stays where the scene shows it.
         auto Upload(ID3D11Device* device, ID3D11DeviceContext* context,
-            const ViewTable* views, const std::vector<std::size_t>& rows, const Tick* tick, std::uint64_t generation, const FramePoses& poses) -> void;
+            const ViewTable* views, const std::vector<std::size_t>& rows, const ViewBlocks& blocks, const Tick* tick, std::uint64_t generation,
+            const FramePoses& poses) -> void;
 
         auto Draw(ID3D11DeviceContext* context, GpuPipeline& pipeline) -> void;
 

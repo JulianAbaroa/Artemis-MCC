@@ -27,6 +27,7 @@ export namespace DevTools::Viewer::Map::System
         using GpuPipeline = Engine::Render::System::GpuPipeline;
 
         using ViewTable = Views::View::Type::ViewTable;
+        using ViewBlocks = DevTools::Viewer::Map::Type::ViewBlocks;
         using FramePoses = DevTools::Viewer::Interpolation::Type::FramePoses;
 
     public:
@@ -36,13 +37,14 @@ export namespace DevTools::Viewer::Map::System
         RaycastPass(const RaycastPass&) = delete;
         auto operator=(const RaycastPass&) -> RaycastPass& = delete;
 
-        // Rebuilds the vertices when the generation, the rows or the poses change.
+        // Rebuilds the vertices when the generation, the rows, the blocks or the poses change.
         // param views: The Views of the tick. Null draws nothing.
+        // param blocks: Which rays are drawn: the 14 of the body (Navigation), the two probes (Probes) and the aim hit (AimHit).
         // param rows: The rows of the Views drawn (VW.17a). A row whose View is not computed draws nothing.
         // param poses: The poses of the frame (VW.5e). The rays of each View start from its origin moved by the offset of its biped and end where the
         // scene hit.
         auto Upload(ID3D11Device* device, ID3D11DeviceContext* context,
-            const ViewTable* views, const std::vector<std::size_t>& rows, std::uint64_t generation, const FramePoses& poses) -> void;
+            const ViewTable* views, const std::vector<std::size_t>& rows, const ViewBlocks& blocks, std::uint64_t generation, const FramePoses& poses) -> void;
 
         auto Draw(ID3D11DeviceContext* context, GpuPipeline& pipeline) -> void;
 

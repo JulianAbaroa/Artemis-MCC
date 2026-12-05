@@ -361,7 +361,7 @@ TEST(ObsTargetsTests, TheNewFlagsBelongToTheirLayersAndAreOnByDefault)
     EXPECT_TRUE(store.IsEnabled(Flag::PlayerBodies));
     EXPECT_TRUE(store.IsEnabled(Flag::ObjectModels));
     EXPECT_TRUE(store.IsEnabled(Flag::ObjectLabels));
-    EXPECT_TRUE(store.IsEnabled(Flag::ViewRays));
+    EXPECT_TRUE(store.IsEnabled(Flag::ViewNavigation));
     EXPECT_TRUE(store.IsEnabled(Flag::FixtureZones));
 
     // A layer Off turns its flags off: Objects Off is no models and no labels of objects, Players Off no bodies.
@@ -372,7 +372,7 @@ TEST(ObsTargetsTests, TheNewFlagsBelongToTheirLayersAndAreOnByDefault)
     store.SetLevel(Layer::Players, Level::Off);
     EXPECT_FALSE(store.IsEnabled(Flag::PlayerBodies));
     store.SetLevel(Layer::View, Level::Off);
-    EXPECT_FALSE(store.IsEnabled(Flag::ViewRays));
+    EXPECT_FALSE(store.IsEnabled(Flag::ViewNavigation));
     store.SetLevel(Layer::Fixtures, Level::Off);
     EXPECT_FALSE(store.IsEnabled(Flag::FixtureZones));
 

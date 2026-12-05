@@ -203,6 +203,20 @@ TEST_F(ViewRaysTests, ExclusionNeverHitsOwnBipedOrCarried)
 
 // A row with a height starts at the feet plus the height, not at the center: the wall at 0.8 to 1.0 m is hit by the jump probe (0.9) and not by
 // the crouch probe (0.5) nor by the forward ray from the center (0).
+TEST(ViewRayPatternTests, TheProbesAreTheRowsFromTheFirstProbeRayOn)
+{
+    using Views::Raycast::Type::Constant::k_FirstProbeRay;
+    using Views::Raycast::Type::Pattern::k_PatternRays;
+
+    // The 14 rays of the body start at the center of the biped, the two probes at a height (jump 0.9, crouch 0.5), and the viewer splits them there (D402).
+    ASSERT_EQ(k_PatternRays.size(), k_FirstProbeRay + 2);
+
+    for (std::size_t index{ 0 }; index < k_PatternRays.size(); ++index)
+    {
+        EXPECT_EQ(k_PatternRays[index].HasHeight, index >= k_FirstProbeRay) << index;
+    }
+}
+
 TEST_F(ViewRaysTests, RayWithHeightStartsAtTheFeetPlusTheHeight)
 {
     const ViewTable table{ this->Compute(AgentSet::All()) };

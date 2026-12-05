@@ -43,6 +43,8 @@ namespace
     using DevTools::Viewer::Geometry::System::AppendCross;
     using DevTools::Viewer::Geometry::System::AppendLine;
     using DevTools::Viewer::Map::Type::ShownRowsKeyOf;
+    using DevTools::Viewer::Map::Type::ViewBlocks;
+    using DevTools::Viewer::Map::Type::ViewBlocksKeyOf;
     using DevTools::Viewer::Style::Type::Color;
 
     using Common::Engine::Type::k_MaxPlayers;
@@ -197,31 +199,37 @@ namespace
 
 namespace
 {
-    // Appends everything the pass draws for one View. The eye offset moves what starts from the eye of its biped.
-    auto AppendView(std::vector<Vertex>& vertices, const View& view, const Tick* tick, const Vec3& eyeOffset) -> void
+    // Appends the blocks the pass draws for one View. The eye offset moves what starts from the eye of its biped.
+    auto AppendView(std::vector<Vertex>& vertices, const View& view, const ViewBlocks& blocks, const Tick* tick, const Vec3& eyeOffset) -> void
     {
         const Vec3 plainEye{ ViewPositionOf(view) };
         const Vec3 eye{ plainEye.X + eyeOffset.X, plainEye.Y + eyeOffset.Y, plainEye.Z + eyeOffset.Z };
 
         // note: The Full mode has no cone: it sees every living player without one.
-        if (view.Head.HasBody && view.Head.Mode == ViewMode::HumanLike)
+        if (blocks.Sight && view.Head.HasBody && view.Head.Mode == ViewMode::HumanLike)
         {
             const float halfAngle{ static_cast<float>(k_SightHalfAngle * std::numbers::pi / 180.0) };
             AppendCone(vertices, eye, AimDirectionOf(view), halfAngle, k_SightRange, k_ConeLines, k_ViewCone);
         }
 
-        for (const ViewOther& other : view.Others)
+        if (blocks.Seen)
         {
-            AppendOther(vertices, view, other, eye);
+            for (const ViewOther& other : view.Others)
+            {
+                AppendOther(vertices, view, other, eye);
+            }
         }
 
-        if (tick) AppendHidden(vertices, view, *tick);
+        if (blocks.Unknown && tick) AppendHidden(vertices, view, *tick);
 
         // note: Flags[0] is the flag of the team of the watched player, Flags[1] the rival one.
-        AppendFlag(vertices, view.Flags[0], k_ViewAlly);
-        AppendFlag(vertices, view.Flags[1], k_ViewEnemy);
+        if (blocks.Flags)
+        {
+            AppendFlag(vertices, view.Flags[0], k_ViewAlly);
+            AppendFlag(vertices, view.Flags[1], k_ViewEnemy);
+        }
 
-        for (std::size_t index{ 0 }; index < view.SoundCount && index < view.Sounds.size(); ++index)
+        for (std::size_t index{ 0 }; blocks.Sounds && index < view.SoundCount && index < view.Sounds.size(); ++index)
         {
             AppendSound(vertices, eye, view.Sounds[index].Direction, view.Sounds[index].Intensity);
         }
@@ -231,11 +239,12 @@ namespace
 namespace DevTools::Viewer::Map::System
 {
     auto ViewPass::Upload(ID3D11Device* device, ID3D11DeviceContext* context,
-        const ViewTable* views, const std::vector<std::size_t>& rows, const Tick* tick, std::uint64_t generation, const FramePoses& poses) -> void
+        const ViewTable* views, const std::vector<std::size_t>& rows, const ViewBlocks& blocks, const Tick* tick, std::uint64_t generation,
+        const FramePoses& poses) -> void
     {
         if (!device || !context) return;
 
-        const std::uint32_t key{ ShownRowsKeyOf(rows, poses.Revision) };
+        const std::uint32_t key{ ShownRowsKeyOf(rows, poses.Revision * 256u + ViewBlocksKeyOf(blocks)) };
         if (m_Gate.IsCurrent(generation, key)) return;
 
         m_Gate.Mark(generation, key);
@@ -250,7 +259,7 @@ namespace DevTools::Viewer::Map::System
             if (row >= views->size() || !(*views)[row].Head.IsComputed) continue;
 
             const View& view{ (*views)[row] };
-            AppendView(vertices, view, tick, poses.OffsetOf(view.Head.BipedHandle));
+            AppendView(vertices, view, blocks, tick, poses.OffsetOf(view.Head.BipedHandle));
         }
 
         if (vertices.empty()) return;

@@ -52,6 +52,7 @@ namespace
     using DevTools::Viewer::Map::Type::FixturePassOptions;
     using DevTools::Viewer::Map::Type::FrameScenePick;
     using DevTools::Viewer::Map::Type::LimitsPassOptions;
+    using DevTools::Viewer::Map::Type::ViewBlocks;
     using Common::Semantic::Type::Function;
 
     using Common::Engine::Type::k_NoHandle;
@@ -199,12 +200,19 @@ namespace DevTools::Viewer::Map::System
                     // note: Every shown View is drawn (VW.17a, D385): the player in focus, else every agent. The eye of each one moves with its biped, so its
                     // View and its rays start from where the overlay draws that biped (the poses of the frame).
                     const auto& shownRows{ m_SceneService.GetShownRows() };
-                    const std::vector<std::size_t> noRows{};
-                    m_RaycastPass.Upload(frame.Device, frame.Context, tick->Views.get(), m_OptionsStore.IsEnabled(Flag::ViewRays) ? shownRows : noRows, tick->Generation, m_FramePoses);
+                    // note: One checkbox per block of the View layer (D402): the passes draw only the blocks that are on, and their gate includes them.
+                    ViewBlocks blocks{};
+                    blocks.Navigation = m_OptionsStore.IsEnabled(Flag::ViewNavigation);
+                    blocks.Probes = m_OptionsStore.IsEnabled(Flag::ViewProbes);
+                    blocks.Sight = m_OptionsStore.IsEnabled(Flag::ViewSight);
+                    blocks.AimHit = m_OptionsStore.IsEnabled(Flag::ViewAimHit);
+                    blocks.Seen = m_OptionsStore.IsEnabled(Flag::ViewSeen);
+                    blocks.Unknown = m_OptionsStore.IsEnabled(Flag::ViewUnknown);
+                    blocks.Flags = m_OptionsStore.IsEnabled(Flag::ViewFlags);
+                    blocks.Sounds = m_OptionsStore.IsEnabled(Flag::ViewSounds);
 
-                    // note: With the option off the pass gets no rows and draws nothing.
-                    const bool showView{ m_OptionsStore.IsEnabled(Flag::PlayerView) };
-                    m_ViewPass.Upload(frame.Device, frame.Context, tick->Views.get(), showView ? shownRows : noRows, tick.get(), tick->Generation, m_FramePoses);
+                    m_RaycastPass.Upload(frame.Device, frame.Context, tick->Views.get(), shownRows, blocks, tick->Generation, m_FramePoses);
+                    m_ViewPass.Upload(frame.Device, frame.Context, tick->Views.get(), shownRows, blocks, tick.get(), tick->Generation, m_FramePoses);
                 }
 
                 {

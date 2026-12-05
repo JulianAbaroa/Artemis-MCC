@@ -38,6 +38,13 @@ export namespace DevTools::Viewer::Options::Type
         Full
     };
 
+    // Where the checkboxes of a layer are drawn inside its header: the main ones, then the ones that tune what the engine offers (a subtitle apart).
+    enum class Section : std::uint8_t
+    {
+        Main,
+        Engine
+    };
+
     // On/off option. The order must follow k_Flags.
     enum class Flag : std::uint8_t
     {
@@ -52,7 +59,6 @@ export namespace DevTools::Viewer::Options::Type
         PlayerWeaponSecondary,
         PlayerWeaponHeld,
         PlayerSelf,
-        PlayerView,
 
         ObjectSelectedOnly,
         ObjectVehicles,
@@ -121,8 +127,16 @@ export namespace DevTools::Viewer::Options::Type
         PlayerBodies,
         ObjectModels,
         ObjectLabels,
-        ViewRays,
         FixtureZones,
+
+        ViewNavigation,
+        ViewProbes,
+        ViewSight,
+        ViewAimHit,
+        ViewSeen,
+        ViewUnknown,
+        ViewFlags,
+        ViewSounds,
 
         Count
     };
@@ -149,6 +163,23 @@ export namespace DevTools::Viewer::Options::Type
         LineWidth,
         ObsArrowLength,
         AnnouncerVolume,
+
+        Count
+    };
+
+    // The block of the View layer that is shown at full strength while the others are dimmed, to explain one at a time. None dims nothing. Saved as its number
+    // by k_ViewFocusKey. Blocks follow the order of the flags ViewNavigation..ViewSounds.
+    enum class ViewFocus : std::uint8_t
+    {
+        None,
+        Navigation,
+        Probes,
+        Sight,
+        AimHit,
+        Seen,
+        Unknown,
+        Flags,
+        Sounds,
 
         Count
     };
@@ -180,6 +211,7 @@ export namespace DevTools::Viewer::Options::Type
         const char* Tooltip{};
         bool Default{};
         bool IsInverted{};
+        Section Section{};
     };
 
     // Key is the name saved in the preferences file, so it must not change.
@@ -198,6 +230,9 @@ export namespace DevTools::Viewer::Options::Type
         const char* Format{};
         bool IsLogarithmic{};   // the slider is logarithmic and the value is saved with significant digits (a tiny value must not be saved as 0.000)
     };
+
+    // Key of the focus of the View layer in the preferences file (after the prefix). A value out of range loads as ViewFocus::None.
+    inline constexpr const char* k_ViewFocusKey{ "ViewFocus" };
 
     inline constexpr std::size_t k_LayerCount{ static_cast<std::size_t>(Layer::Count) };
     inline constexpr std::size_t k_FlagCount{ static_cast<std::size_t>(Flag::Count) };
@@ -254,9 +289,6 @@ export namespace DevTools::Viewer::Options::Type
 
         { Flag::PlayerSelf, Group::Layers, Layer::Players, Level::Full, "PlayerSelf", "Include local player",
             "Also labels the local player.", false },
-
-        { Flag::PlayerView, Group::Layers, Layer::View, Level::Custom, "PlayerView", "View of the watched player",
-            "Draws what the watched player knows (its View): the cone of sight, a line to each player it sees, its allies, the flags, and in grey the players it does not know.", true },
 
         { Flag::ObjectSelectedOnly, Group::Layers, Layer::Objects, Level::Custom, "ObjectSelectedOnly", "Selected object only",
             "Only the selected object gets a label. Turn it off to label every enabled category.", true, true },
@@ -339,26 +371,26 @@ export namespace DevTools::Viewer::Options::Type
         { Flag::AimSpheres, Group::Layers, Layer::Players, Level::Custom, "AimSpheres", "Aim spheres",
             "Draws a sphere at each damage section of the objects.", true },
 
-        { Flag::InteractionObject, Group::Layers, Layer::View, Level::Custom, "InteractionObject", "Engine-highlighted object",
-            "Marks the object the game engine currently offers to interact with, with the interaction kind and detail.", true },
+        { Flag::InteractionObject, Group::Layers, Layer::View, Level::Custom, "InteractionObject", "Engine: highlighted object (local player)",
+            "Marks the object the game engine currently offers to interact with, with the interaction kind and detail.", true, false, Section::Engine },
 
-        { Flag::InteractionMelee, Group::Layers, Layer::View, Level::Custom, "InteractionMelee", "Melee target",
-            "Marks the target the engine reports as available for melee.", true },
+        { Flag::InteractionMelee, Group::Layers, Layer::View, Level::Custom, "InteractionMelee", "Engine: melee target (local player)",
+            "Marks the target the engine reports as available for melee.", true, false, Section::Engine },
 
-        { Flag::InteractionAim, Group::Layers, Layer::View, Level::Custom, "InteractionAim", "Aim target",
-            "Marks the object the local player is aiming at, with the target slot and model part.", true },
+        { Flag::InteractionAim, Group::Layers, Layer::View, Level::Custom, "InteractionAim", "Engine: aim target (local player)",
+            "Marks the object the local player is aiming at, with the target slot and model part.", true, false, Section::Engine },
 
-        { Flag::InteractionAimHitPoint, Group::Layers, Layer::View, Level::Custom, "InteractionAimHitPoint", "Aim hit point",
-            "Marks where the local player's camera ray lands, with its distance.", true },
+        { Flag::InteractionAimHitPoint, Group::Layers, Layer::View, Level::Custom, "InteractionAimHitPoint", "Engine: aim hit point (local player)",
+            "Marks where the local player's camera ray lands, with its distance.", true, false, Section::Engine },
 
-        { Flag::InteractionLink, Group::Layers, Layer::View, Level::Custom, "InteractionLink", "Arrow to target",
-            "Draws an arrow from the local player to each marked interaction target.", true },
+        { Flag::InteractionLink, Group::Layers, Layer::View, Level::Custom, "InteractionLink", "Engine: arrow to target (local player)",
+            "Draws an arrow from the local player to each marked interaction target.", true, false, Section::Engine },
 
-        { Flag::InteractionAffordanceDetails, Group::Layers, Layer::View, Level::Custom, "InteractionAffordanceDetails", "Affordance details on target",
-            "Adds the behaviors and activation of the affordance matching the engine-highlighted object.", true },
+        { Flag::InteractionAffordanceDetails, Group::Layers, Layer::View, Level::Custom, "InteractionAffordanceDetails", "Engine: affordance details on target (local player)",
+            "Adds the behaviors and activation of the affordance matching the engine-highlighted object.", true, false, Section::Engine },
 
-        { Flag::AffordanceAll, Group::Layers, Layer::View, Level::Full, "AffordanceAll", "Label every affordance",
-            "Labels every object the local player can currently interact with, with role, behaviors, activation and distance.", false },
+        { Flag::AffordanceAll, Group::Layers, Layer::View, Level::Full, "AffordanceAll", "Engine: label every affordance (local player)",
+            "Labels every object the local player can currently interact with, with role, behaviors, activation and distance.", false, false, Section::Engine },
 
         { Flag::FixtureTeleportLabels, Group::Layers, Layer::Fixtures, Level::Custom, "FixtureTeleportLabels", "Teleport labels",
             "Labels each teleporter with its kind (sender, receiver, two-way), channel, zone and what it lets through.", true },
@@ -438,11 +470,32 @@ export namespace DevTools::Viewer::Options::Type
         { Flag::ObjectLabels, Group::Layers, Layer::Objects, Level::Custom, "ObjectLabels", "Object labels",
             "Labels of the live objects, with the seat markers of the vehicles. Show labels is still the master of every label.", true },
 
-        { Flag::ViewRays, Group::Layers, Layer::View, Level::Custom, "ViewRays", "View rays",
-            "The aim ray and the perception rays of the Views that are shown.", true },
-
         { Flag::FixtureZones, Group::Layers, Layer::Fixtures, Level::Custom, "FixtureZones", "Zones",
             "Translucent solids of the zones of the teleporters and of the objective spawns.", true },
+
+        { Flag::ViewNavigation, Group::Layers, Layer::View, Level::Custom, "ViewNavigation", "Navigation rays",
+            "The 14 rays of the body of the watched player (8 horizontal, 4 diagonal down, one down and one up), from its eye or the center of its biped.", true },
+
+        { Flag::ViewProbes, Group::Layers, Layer::View, Level::Custom, "ViewProbes", "Jump and crouch probes",
+            "The two probes forward at the height of a jump and of a crouch.", true },
+
+        { Flag::ViewSight, Group::Layers, Layer::View, Level::Custom, "ViewSight", "Field of view",
+            "The cone of sight of the watched player (none in Full mode, which sees every living player without one).", true },
+
+        { Flag::ViewAimHit, Group::Layers, Layer::View, Level::Custom, "ViewAimHit", "Agent aim hit",
+            "The ray along the aim of the watched player and where it lands, as the View of that agent has it (not the engine highlight of the local player).", true },
+
+        { Flag::ViewSeen, Group::Layers, Layer::View, Level::Custom, "ViewSeen", "Seen players",
+            "A line and a marker for each player the watched player sees, in the color of its relation (enemy, ally, none).", true },
+
+        { Flag::ViewUnknown, Group::Layers, Layer::View, Level::Custom, "ViewUnknown", "Unknown players",
+            "In grey, the players the View does not contain.", true },
+
+        { Flag::ViewFlags, Group::Layers, Layer::View, Level::Custom, "ViewFlags", "Flags",
+            "The two flags as the View knows them: a line to the stand when away, the carrier ringed.", true },
+
+        { Flag::ViewSounds, Group::Layers, Layer::View, Level::Custom, "ViewSounds", "Sounds",
+            "An arrow toward each sound the watched player hears.", true },
     } };
 
     inline constexpr std::array<ScalarInfo, k_ScalarCount> k_Scalars
@@ -498,6 +551,12 @@ export namespace DevTools::Viewer::Options::Type
         if (level == Level::Off) return false;
         if (level == Level::Full) return !info.IsInverted;
         return customValue;
+    }
+
+    // return: The flag that draws the block a focus names. Not for ViewFocus::None.
+    constexpr auto FlagOfViewFocus(ViewFocus focus) -> Flag
+    {
+        return static_cast<Flag>(static_cast<std::size_t>(Flag::ViewNavigation) + static_cast<std::size_t>(focus) - 1);
     }
 
     // return: The value of the flag at the level Custom before the user chooses: what the old base level showed (the inverted flags are on).
