@@ -23,9 +23,11 @@ import std;
 
 namespace
 {
+    using Engine::Render::Type::SurfaceMode;
     using Engine::Render::Type::Vertex;
     using Engine::Render::Type::VertexLayout;
     using Common::Math::Type::Vec3;
+    using Common::Math::Type::k_WorldUp;
     using Common::Semantic::Type::FlagState;
     using Bridge::Codec::Tick::Type::Tick;
     using Perception::Players::Type::Player;
@@ -40,10 +42,14 @@ namespace
     using DevTools::Viewer::Geometry::System::AppendArrow;
     using DevTools::Viewer::Geometry::System::AppendCircle;
     using DevTools::Viewer::Geometry::System::AppendCone;
+    using DevTools::Viewer::Geometry::System::AppendConeBand;
+    using DevTools::Viewer::Geometry::System::ConeBandAlpha;
     using DevTools::Viewer::Geometry::System::AppendCross;
     using DevTools::Viewer::Geometry::System::AppendLine;
     using DevTools::Viewer::Map::Type::ShownRowsKeyOf;
+    using DevTools::Viewer::Map::Type::VertexBatch;
     using DevTools::Viewer::Map::Type::ViewBlocks;
+    using DevTools::Viewer::Map::Type::ViewDim;
     using DevTools::Viewer::Map::Type::ViewBlocksKeyOf;
     using DevTools::Viewer::Style::Type::Color;
 
@@ -56,14 +62,21 @@ namespace
     using DevTools::Viewer::Style::Type::k_Selected;
     using DevTools::Viewer::Style::Type::k_ViewAlly;
     using DevTools::Viewer::Style::Type::k_ViewAllyDim;
-    using DevTools::Viewer::Style::Type::k_ViewCone;
+    using DevTools::Viewer::Style::Type::k_SightEdgeAlpha;
+    using DevTools::Viewer::Style::Type::k_SightFillFarAlpha;
+    using DevTools::Viewer::Style::Type::k_SightFillNearAlpha;
+    using DevTools::Viewer::Style::Type::k_ViewSight;
     using DevTools::Viewer::Style::Type::k_ViewEnemy;
     using DevTools::Viewer::Style::Type::k_ViewHidden;
     using DevTools::Viewer::Style::Type::k_ViewNone;
     using DevTools::Viewer::Style::Type::k_ViewRadar;
     using DevTools::Viewer::Style::Type::k_ViewSound;
 
-    constexpr int k_ConeLines{ 6 };
+    // The surface of the cone of sight is drawn in bands of this many (one opacity each, from k_SightFillNearAlpha to k_SightFillFarAlpha), and its edge has
+    // the four extreme lines and the circle at the far end.
+    constexpr int k_SightBandCount{ 5 };
+    constexpr int k_SightSegments{ 24 };
+    constexpr int k_SightEdgeLines{ 4 };
 
     // World units. The marker is a small cross at the middle of a biped (k_MarkerLift) and a ring at its feet.
     constexpr float k_MarkerHalfSize{ 0.25f };
@@ -76,8 +89,6 @@ namespace
     // Sounds: the arrow is k_SoundMinLength long and grows up to k_SoundMaxLength with the intensity (clamped to 0..1).
     constexpr float k_SoundMinLength{ 2.0f };
     constexpr float k_SoundMaxLength{ 10.0f };
-
-    constexpr Vec3 k_Up{ 0.0f, 0.0f, 1.0f };
 
     auto IsZero(const Vec3& v) -> bool
     {
@@ -108,7 +119,7 @@ namespace
     auto AppendMarker(std::vector<Vertex>& vertices, const Vec3& feet, const Color& color) -> void
     {
         AppendCross(vertices, Raised(feet, k_MarkerLift), k_MarkerHalfSize, color);
-        AppendCircle(vertices, feet, k_Up, k_RingRadius, k_RingSegments, color);
+        AppendCircle(vertices, feet, k_WorldUp, k_RingRadius, k_RingSegments, color);
     }
 
     // note: An enemy never has the Hud channel, so a Hud row without Seen is an ally.
@@ -135,7 +146,7 @@ namespace
 
         if (isRadar)
         {
-            AppendCircle(vertices, other.Position, k_Up, k_RingRadius, k_RingSegments, k_ViewRadar);
+            AppendCircle(vertices, other.Position, k_WorldUp, k_RingRadius, k_RingSegments, k_ViewRadar);
 
             if (other.Elevation != 0)
             {
@@ -158,7 +169,7 @@ namespace
 
         if (flag.State == FlagState::Carried && flag.CarrierRow < k_MaxPlayers)
         {
-            AppendCircle(vertices, flag.Position, k_Up, k_CarrierRingRadius, k_RingSegments, k_Selected);
+            AppendCircle(vertices, flag.Position, k_WorldUp, k_CarrierRingRadius, k_RingSegments, k_Selected);
         }
     }
 
@@ -199,103 +210,160 @@ namespace
 
 namespace
 {
+    // What each batch of vertices is. The first k_SightBandCount are the bands of the cone surface (each with its own opacity), then the edge of the cone
+    // and the blocks that are lines as they were.
+    enum Batch : std::size_t
+    {
+        SightBand0,
+        SightEdge = SightBand0 + k_SightBandCount,
+        Seen,
+        Unknown,
+        Flags,
+        Sounds,
+
+        BatchCount
+    };
+
     // Appends the blocks the pass draws for one View. The eye offset moves what starts from the eye of its biped.
-    auto AppendView(std::vector<Vertex>& vertices, const View& view, const ViewBlocks& blocks, const Tick* tick, const Vec3& eyeOffset) -> void
+    auto AppendView(std::array<VertexBatch, BatchCount>& batches, const View& view, const ViewBlocks& blocks, const Tick* tick, const Vec3& eyeOffset) -> void
     {
         const Vec3 plainEye{ ViewPositionOf(view) };
         const Vec3 eye{ plainEye.X + eyeOffset.X, plainEye.Y + eyeOffset.Y, plainEye.Z + eyeOffset.Z };
 
-        // note: The Full mode has no cone: it sees every living player without one.
+        // note: The Full mode has no cone: it sees every living player without one. The cone is its translucent surface in bands that fade with the
+        // distance, and its edge (the four extreme lines and the circle at the far end).
         if (blocks.Sight && view.Head.HasBody && view.Head.Mode == ViewMode::HumanLike)
         {
             const float halfAngle{ static_cast<float>(k_SightHalfAngle * std::numbers::pi / 180.0) };
-            AppendCone(vertices, eye, AimDirectionOf(view), halfAngle, k_SightRange, k_ConeLines, k_ViewCone);
+            const Vec3 axis{ AimDirectionOf(view) };
+
+            for (int band{ 0 }; band < k_SightBandCount; ++band)
+            {
+                AppendConeBand(batches[SightBand0 + band].Scratch, eye, axis, halfAngle, k_SightRange, k_SightSegments, band, k_SightBandCount, k_ViewSight);
+            }
+
+            AppendCone(batches[SightEdge].Scratch, eye, axis, halfAngle, k_SightRange, k_SightEdgeLines, k_ViewSight);
         }
 
         if (blocks.Seen)
         {
             for (const ViewOther& other : view.Others)
             {
-                AppendOther(vertices, view, other, eye);
+                AppendOther(batches[Seen].Scratch, view, other, eye);
             }
         }
 
-        if (blocks.Unknown && tick) AppendHidden(vertices, view, *tick);
+        if (blocks.Unknown && tick) AppendHidden(batches[Unknown].Scratch, view, *tick);
 
         // note: Flags[0] is the flag of the team of the watched player, Flags[1] the rival one.
         if (blocks.Flags)
         {
-            AppendFlag(vertices, view.Flags[0], k_ViewAlly);
-            AppendFlag(vertices, view.Flags[1], k_ViewEnemy);
+            AppendFlag(batches[Flags].Scratch, view.Flags[0], k_ViewAlly);
+            AppendFlag(batches[Flags].Scratch, view.Flags[1], k_ViewEnemy);
         }
 
         for (std::size_t index{ 0 }; blocks.Sounds && index < view.SoundCount && index < view.Sounds.size(); ++index)
         {
-            AppendSound(vertices, eye, view.Sounds[index].Direction, view.Sounds[index].Intensity);
+            AppendSound(batches[Sounds].Scratch, eye, view.Sounds[index].Direction, view.Sounds[index].Intensity);
         }
+    }
+
+    // return: The opacity factor of the block a batch belongs to.
+    auto DimOf(std::size_t batch, const ViewDim& dim) -> float
+    {
+        if (batch < SightEdge + 1) return dim.Sight;
+        if (batch == Seen) return dim.Seen;
+        if (batch == Unknown) return dim.Unknown;
+        if (batch == Flags) return dim.Flags;
+
+        return dim.Sounds;
     }
 }
 
 namespace DevTools::Viewer::Map::System
 {
     auto ViewPass::Upload(ID3D11Device* device, ID3D11DeviceContext* context,
-        const ViewTable* views, const std::vector<std::size_t>& rows, const ViewBlocks& blocks, const Tick* tick, std::uint64_t generation,
+        const ViewTable* views, const std::vector<std::size_t>& rows, const ViewBlocks& blocks, const ViewDim& dim, const Tick* tick, std::uint64_t generation,
         const FramePoses& poses) -> void
     {
         if (!device || !context) return;
+
+        // note: The dimming of the focus changes no vertex, so it is kept before the gate and the batches stay as they are.
+        m_Dim = dim;
 
         const std::uint32_t key{ ShownRowsKeyOf(rows, poses.Revision * 256u + ViewBlocksKeyOf(blocks)) };
         if (m_Gate.IsCurrent(generation, key)) return;
 
         m_Gate.Mark(generation, key);
-        m_VertexCount = 0;
+
+        for (VertexBatch& batch : m_Batches)
+        {
+            batch.Scratch.clear();
+            batch.VertexCount = 0;
+        }
 
         if (!views) return;
-
-        std::vector<Vertex> vertices{};
 
         for (const std::size_t row : rows)
         {
             if (row >= views->size() || !(*views)[row].Head.IsComputed) continue;
 
             const View& view{ (*views)[row] };
-            AppendView(vertices, view, blocks, tick, poses.OffsetOf(view.Head.BipedHandle));
+            AppendView(m_Batches, view, blocks, tick, poses.OffsetOf(view.Head.BipedHandle));
         }
 
-        if (vertices.empty()) return;
+        for (VertexBatch& batch : m_Batches) this->UploadBatch(device, context, batch);
+    }
 
-        const UINT needed{ static_cast<UINT>(vertices.size()) };
+    auto ViewPass::UploadBatch(ID3D11Device* device, ID3D11DeviceContext* context, VertexBatch& batch) -> void
+    {
+        if (batch.Scratch.empty()) return;
 
-        if (!Engine::Render::System::GrowDynamicVertexBuffer(device, needed,
-            k_InitialCapacity, m_VertexBuffer, m_Capacity, "[ViewPass]", m_Log))
-        {
-            return;
-        }
+        const UINT needed{ static_cast<UINT>(batch.Scratch.size()) };
 
-        if (!Engine::Render::System::UploadDynamicVertices(context, m_VertexBuffer.Get(),
-            vertices, "[ViewPass]", m_Log))
-        {
-            return;
-        }
+        if (!Engine::Render::System::GrowDynamicVertexBuffer(device, needed, k_InitialCapacity, batch.Buffer, batch.Capacity, "[ViewPass]", m_Log)) return;
+        if (!Engine::Render::System::UploadDynamicVertices(context, batch.Buffer.Get(), batch.Scratch, "[ViewPass]", m_Log)) return;
 
-        m_VertexCount = needed;
+        batch.VertexCount = needed;
     }
 
     auto ViewPass::Draw(ID3D11DeviceContext* context, GpuPipeline& pipeline) -> void
     {
-        if (!context || !m_VertexBuffer || m_VertexCount == 0) return;
+        if (!context) return;
 
-        pipeline.BindLines(context, VertexLayout::Colored);
+        for (std::size_t index{ 0 }; index < BatchCount; ++index)
+        {
+            const VertexBatch& batch{ m_Batches[index] };
+            if (!batch.Buffer || batch.VertexCount == 0) continue;
 
-        Engine::Render::System::DrawVertexBuffer(context, m_VertexBuffer.Get(),
-            m_VertexCount, D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+            const bool isBand{ index < k_SightBandCount };
+            const float dim{ DimOf(index, m_Dim) };
+
+            // note: The surface of the cone fades with the distance (one opacity per band) and the edge is half opaque. What the other blocks draw is as
+            // it was (opaque lines) unless the focus dims it: then it blends, and it still tests the depth, so the walls hide it as before.
+            float base{ 1.0f };
+            if (isBand) base = ConeBandAlpha(static_cast<int>(index), k_SightBandCount, k_SightFillNearAlpha, k_SightFillFarAlpha);
+            else if (index == SightEdge) base = k_SightEdgeAlpha;
+
+            const float alpha{ base * dim };
+
+            if (isBand) pipeline.Bind(context, VertexLayout::Colored, SurfaceMode::Translucent, alpha);
+            else pipeline.BindLines(context, VertexLayout::Colored, alpha < 1.0f ? SurfaceMode::Translucent : SurfaceMode::Opaque, alpha);
+
+            Engine::Render::System::DrawVertexBuffer(context, batch.Buffer.Get(), batch.VertexCount,
+                isBand ? D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST : D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+        }
     }
 
     auto ViewPass::Release() -> void
     {
-        m_VertexBuffer.Reset();
-        m_Capacity = 0;
-        m_VertexCount = 0;
+        for (VertexBatch& batch : m_Batches)
+        {
+            batch.Buffer.Reset();
+            batch.Capacity = 0;
+            batch.VertexCount = 0;
+            std::vector<Vertex>().swap(batch.Scratch);
+        }
 
         m_Gate.Reset();
     }

@@ -73,6 +73,20 @@ export namespace DevTools::Viewer::Map::Type
         bool Sounds{ true };
     };
 
+    // The opacity factor of each block of the View layer, from 1 (as usual) down to k_ViewDimFactor (dimmed by the focus). It does not change the vertices,
+    // so it is not in the upload gate: the passes keep it for their draw.
+    struct ViewDim
+    {
+        float Navigation{ 1.0f };
+        float Probes{ 1.0f };
+        float Sight{ 1.0f };
+        float AimHit{ 1.0f };
+        float Seen{ 1.0f };
+        float Unknown{ 1.0f };
+        float Flags{ 1.0f };
+        float Sounds{ 1.0f };
+    };
+
     // return: The blocks as one number, one bit each, for the upload gates of the passes: a changed checkbox uploads again.
     constexpr auto ViewBlocksKeyOf(const ViewBlocks& blocks) -> std::uint32_t
     {

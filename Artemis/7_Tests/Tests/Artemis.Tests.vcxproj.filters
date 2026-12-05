@@ -285,6 +285,18 @@
     <ClCompile Include="Viewer\OwnCameraTests.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="Viewer\ViewStyleTests.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Style\Type\DevTools.Viewer.Style.Type.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Geometry\System\ZoneGeometry.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Geometry\System\ZoneGeometry.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Roster\Type\DevTools.Viewer.Roster.Type.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>

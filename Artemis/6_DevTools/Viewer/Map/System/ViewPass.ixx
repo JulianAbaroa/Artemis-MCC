@@ -35,6 +35,8 @@ export namespace DevTools::Viewer::Map::System
         using ViewTable = Views::View::Type::ViewTable;
         using FramePoses = DevTools::Viewer::Interpolation::Type::FramePoses;
         using ViewBlocks = DevTools::Viewer::Map::Type::ViewBlocks;
+        using ViewDim = DevTools::Viewer::Map::Type::ViewDim;
+        using VertexBatch = DevTools::Viewer::Map::Type::VertexBatch;
 
     public:
         explicit ViewPass(Log& log) : m_Log(log) {}
@@ -48,12 +50,13 @@ export namespace DevTools::Viewer::Map::System
         // param rows: The rows of the Views drawn, each one as one View (VW.17a). A row whose View is not computed draws nothing.
         // param blocks: What is drawn of each View: the cone (Sight), the lines and markers of the players it sees (Seen), the grey ones it does not know
         // (Unknown), the flags (Flags) and the sounds (Sounds).
+        // param dim: The opacity factor of each block (the focus dims the others). It only changes the draw, not the vertices.
         // param tick: Where the players outside each View are placed. Null draws no grey markers.
         // param poses: The poses of the frame (VW.5e). The cone, the lines to the players a View sees and its sound arrows start from its eye moved by
         // the offset of its biped. What the View sees (players, flags, radar) stays where the scene shows it.
         auto Upload(ID3D11Device* device, ID3D11DeviceContext* context,
-            const ViewTable* views, const std::vector<std::size_t>& rows, const ViewBlocks& blocks, const Tick* tick, std::uint64_t generation,
-            const FramePoses& poses) -> void;
+            const ViewTable* views, const std::vector<std::size_t>& rows, const ViewBlocks& blocks, const ViewDim& dim, const Tick* tick,
+            std::uint64_t generation, const FramePoses& poses) -> void;
 
         auto Draw(ID3D11DeviceContext* context, GpuPipeline& pipeline) -> void;
 
@@ -62,10 +65,14 @@ export namespace DevTools::Viewer::Map::System
     private:
         Log& m_Log;
 
-        ComPtr<ID3D11Buffer> m_VertexBuffer{};
-        UINT m_Capacity{ 0 };
-        UINT m_VertexCount{ 0 };
+        // One batch per kind of what is drawn: the five bands of the surface of the cone, its edge, and one for each other block (see the Batch enum of the .cpp).
+        static constexpr std::size_t k_BatchCount{ 10 };
+        std::array<VertexBatch, k_BatchCount> m_Batches{};
+        ViewDim m_Dim{};
 
         Engine::Render::System::UploadGate m_Gate{};
+
+        // Uploads the vertices of a batch. A batch that fails stays empty and is logged.
+        auto UploadBatch(ID3D11Device* device, ID3D11DeviceContext* context, VertexBatch& batch) -> void;
     };
 }

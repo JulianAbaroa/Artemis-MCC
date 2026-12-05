@@ -28,6 +28,9 @@ export namespace DevTools::Viewer::Map::System
 
         using ViewTable = Views::View::Type::ViewTable;
         using ViewBlocks = DevTools::Viewer::Map::Type::ViewBlocks;
+        using ViewDim = DevTools::Viewer::Map::Type::ViewDim;
+        using VertexBatch = DevTools::Viewer::Map::Type::VertexBatch;
+        using Tick = Bridge::Codec::Tick::Type::Tick;
         using FramePoses = DevTools::Viewer::Interpolation::Type::FramePoses;
 
     public:
@@ -40,11 +43,14 @@ export namespace DevTools::Viewer::Map::System
         // Rebuilds the vertices when the generation, the rows, the blocks or the poses change.
         // param views: The Views of the tick. Null draws nothing.
         // param blocks: Which rays are drawn: the 14 of the body (Navigation), the two probes (Probes) and the aim hit (AimHit).
+        // param dim: The opacity factor of each block (the focus dims the others). It only changes the draw, not the vertices.
+        // param tick: Where the player that the aim ray hit is found (for its team color). Null: the color of the block.
         // param rows: The rows of the Views drawn (VW.17a). A row whose View is not computed draws nothing.
         // param poses: The poses of the frame (VW.5e). The rays of each View start from its origin moved by the offset of its biped and end where the
         // scene hit.
         auto Upload(ID3D11Device* device, ID3D11DeviceContext* context,
-            const ViewTable* views, const std::vector<std::size_t>& rows, const ViewBlocks& blocks, std::uint64_t generation, const FramePoses& poses) -> void;
+            const ViewTable* views, const std::vector<std::size_t>& rows, const ViewBlocks& blocks, const ViewDim& dim, const Tick* tick,
+            std::uint64_t generation, const FramePoses& poses) -> void;
 
         auto Draw(ID3D11DeviceContext* context, GpuPipeline& pipeline) -> void;
 
@@ -53,10 +59,14 @@ export namespace DevTools::Viewer::Map::System
     private:
         Log& m_Log;
 
-        ComPtr<ID3D11Buffer> m_VertexBuffer{};
-        UINT m_Capacity{ 0 };
-        UINT m_VertexCount{ 0 };
+        // One batch per kind of what is drawn (lines and triangles of each block, with their own opacity and width): see the Batch table of the .cpp.
+        static constexpr std::size_t k_BatchCount{ 8 };
+        std::array<VertexBatch, k_BatchCount> m_Batches{};
+        ViewDim m_Dim{};
 
         Engine::Render::System::UploadGate m_Gate{};
+
+        // Uploads the vertices of a batch. A batch that fails stays empty and is logged.
+        auto UploadBatch(ID3D11Device* device, ID3D11DeviceContext* context, VertexBatch& batch) -> void;
     };
 }

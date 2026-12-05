@@ -660,13 +660,13 @@ namespace Engine::Render::System
         m_LineWidth = widthAtReference;
     }
 
-    auto GpuPipeline::BindLines(ID3D11DeviceContext* context, VertexLayout layout, SurfaceMode surface, float alpha) -> void
+    auto GpuPipeline::BindLines(ID3D11DeviceContext* context, VertexLayout layout, SurfaceMode surface, float alpha, float widthScale) -> void
     {
         this->Bind(context, layout, surface, alpha);
         if (!context || !m_IsReady || !m_IsLineReady || m_TargetWidth == 0 || m_TargetHeight == 0) return;
 
         const float constants[4]{ static_cast<float>(m_TargetWidth), static_cast<float>(m_TargetHeight),
-            ScaledLineWidth(m_LineWidth, m_TargetHeight) * 0.5f, 0.0f };
+            ScaledLineWidth(m_LineWidth, m_TargetHeight) * widthScale * 0.5f, 0.0f };
 
         D3D11_MAPPED_SUBRESOURCE mapped{};
         if (FAILED(context->Map(m_LineBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return;

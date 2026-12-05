@@ -138,6 +138,10 @@
     <ClCompile Include="..\..\6_DevTools\Workbench\Skip\System\SkipRequest.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Selection\State\SelectionStore.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Selection\State\SelectionStore.cpp" />
+    <ClCompile Include="Viewer\ViewStyleTests.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Style\Type\DevTools.Viewer.Style.Type.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Geometry\System\ZoneGeometry.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Geometry\System\ZoneGeometry.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Options\Type\DevTools.Viewer.Options.Type.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Options\State\OptionsStore.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Options\State\OptionsStore.cpp" />

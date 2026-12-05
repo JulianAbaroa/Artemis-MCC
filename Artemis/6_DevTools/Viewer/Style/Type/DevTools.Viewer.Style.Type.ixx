@@ -39,13 +39,28 @@ export namespace DevTools::Viewer::Style::Type
     inline constexpr Color k_AimCollRegion{ 0.2f, 0.6f, 1.0f };
     inline constexpr Color k_AimObjectCenter{ 0.6f, 0.6f, 0.6f };
 
-    inline constexpr Color k_RayAimHitDynamic{ 1.0f, 0.0f, 0.0f };
-    inline constexpr Color k_RayAimHitStatic{ 0.0f, 1.0f, 0.0f };
-    inline constexpr Color k_RayAimNoHit{ 1.0f, 1.0f, 1.0f };
+    // The blocks of the View layer (D403): the color says WHICH block it is and the shape says whether a ray hit. None is near the red and blue of the
+    // teams (k_ViewEnemy, k_ViewAlly, ColorOfTeam). Initial values, to tune in game. Linear RGB before the scene color scale.
+    inline constexpr Color k_ViewNavigation{ 0.10f, 0.85f, 0.65f };
+    inline constexpr Color k_ViewSight{ 1.00f, 0.65f, 0.15f };
+    inline constexpr Color k_ViewAimHit{ 1.00f, 0.35f, 0.65f };
+    inline constexpr Color k_ViewProbes{ 0.55f, 0.45f, 1.00f };
 
-    inline constexpr Color k_RayPerceptionHitDynamic{ 1.0f, 0.0f, 1.0f };
-    inline constexpr Color k_RayPerceptionHitStatic{ 1.0f, 1.0f, 0.0f };
-    inline constexpr Color k_RayPerceptionNoHit{ 1.0f, 1.0f, 1.0f };
+    // Opacity (0 to 1) and line width (a factor of the line width of the Viewer) of what each block draws. Initial values, to tune in game.
+    inline constexpr float k_NavigationRayAlpha{ 0.35f };
+    inline constexpr float k_NavigationRayWidth{ 0.5f };
+    inline constexpr float k_ProbeRayWidth{ 0.5f };
+    inline constexpr float k_NavigationFillAlpha{ 0.18f };
+    inline constexpr float k_SightFillNearAlpha{ 0.30f };
+    inline constexpr float k_SightFillFarAlpha{ 0.04f };
+    inline constexpr float k_SightEdgeAlpha{ 0.50f };
+    inline constexpr float k_AimLineWidth{ 0.6f };
+    inline constexpr float k_ProbeRayAlpha{ 0.35f };
+    inline constexpr float k_ProbeMissAlpha{ 0.35f };
+    inline constexpr float k_ProbeBarWidth{ 2.0f };
+
+    // The factor of opacity of the blocks of the View that are not in focus, while another one is (ViewFocus).
+    inline constexpr float k_ViewDimFactor{ 0.25f };
 
     // The View of the watched player (F4.4): what each other player is to it, and what it does not know.
     inline constexpr Color k_ViewEnemy{ 1.00f, 0.20f, 0.20f };
@@ -53,7 +68,6 @@ export namespace DevTools::Viewer::Style::Type
     inline constexpr Color k_ViewAllyDim{ 0.15f, 0.28f, 0.55f };
     inline constexpr Color k_ViewNone{ 1.00f, 0.90f, 0.20f };
     inline constexpr Color k_ViewHidden{ 0.45f, 0.45f, 0.45f };
-    inline constexpr Color k_ViewCone{ 0.90f, 0.90f, 0.60f };
     inline constexpr Color k_ViewRadar{ 0.30f, 0.90f, 0.90f };
     inline constexpr Color k_ViewSound{ 1.00f, 0.60f, 0.15f };
 

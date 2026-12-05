@@ -22,6 +22,7 @@ namespace
     constexpr float k_HeadLength{ 0.45f };
     constexpr float k_HeadWidth{ 0.2f };
     constexpr float k_Minimum{ 1e-5f };
+    constexpr float k_ReticleDotRatio{ 0.3f };
 
     struct Basis
     {
@@ -88,6 +89,89 @@ namespace DevTools::Viewer::Geometry::System
         out.push_back(MakeVertex(to, color));
     }
 
+    auto AppendDashes(std::vector<Vertex>& out, const Vec3& from, const Vec3& to, const Color& color, float dashLength, float gapLength) -> void
+    {
+        const Vec3 delta{ VecMath::Subtract(to, from) };
+        const float length{ VecMath::Length(delta) };
+        if (length < k_Minimum || dashLength <= 0.0f) return;
+
+        const Vec3 direction{ VecMath::Scale(delta, 1.0f / length) };
+
+        for (float at{ 0.0f }; at < length; at += dashLength + (std::max)(gapLength, 0.0f))
+        {
+            const float end{ (std::min)(at + dashLength, length) };
+            AppendLine(out, VecMath::Add(from, VecMath::Scale(direction, at)), VecMath::Add(from, VecMath::Scale(direction, end)), color);
+        }
+    }
+
+    auto AppendFreeSpace(std::vector<Vertex>& border, std::vector<Vertex>& fill, const Vec3& origin, std::span<const Vec3> tips,
+        const Color& color) -> void
+    {
+        if (tips.size() < 3) return;
+
+        for (std::size_t index{ 0 }; index < tips.size(); ++index)
+        {
+            const Vec3& tip{ tips[index] };
+            const Vec3& next{ tips[(index + 1) % tips.size()] };
+
+            AppendLine(border, tip, next, color);
+
+            fill.push_back(MakeVertex(origin, color));
+            fill.push_back(MakeVertex(tip, color));
+            fill.push_back(MakeVertex(next, color));
+        }
+    }
+
+    auto AppendProbeBar(std::vector<Vertex>& out, const Vec3& center, const Vec3& direction, float halfWidth, const Color& color) -> void
+    {
+        const Vec3 side{ VecMath::Cross(VecMath::Normalize(direction), Vec3{ 0.0f, 0.0f, 1.0f }) };
+        if (VecMath::Length(side) < k_Minimum) return;
+
+        const Vec3 offset{ VecMath::Scale(VecMath::Normalize(side), halfWidth) };
+        AppendLine(out, VecMath::Subtract(center, offset), VecMath::Add(center, offset), color);
+    }
+
+    auto AppendXMark(std::vector<Vertex>& out, const Vec3& center, const Vec3& axis, float halfSize, const Color& color) -> void
+    {
+        const Basis basis{ BasisAround(axis) };
+
+        AppendLine(out, ToWorld(center, basis, -halfSize, 0.0f, -halfSize), ToWorld(center, basis, halfSize, 0.0f, halfSize), color);
+        AppendLine(out, ToWorld(center, basis, -halfSize, 0.0f, halfSize), ToWorld(center, basis, halfSize, 0.0f, -halfSize), color);
+    }
+
+    auto AppendReticle(std::vector<Vertex>& out, const Vec3& center, const Vec3& normal, float radius, int segments, const Color& color) -> void
+    {
+        AppendCircle(out, center, normal, radius, segments, color);
+        AppendCross(out, center, radius * k_ReticleDotRatio, color);
+    }
+
+    auto AppendConeBand(std::vector<Vertex>& out, const Vec3& apex, const Vec3& axis, float halfAngle, float slantLength,
+        int segments, int band, int bandCount, const Color& color) -> void
+    {
+        if (segments < 3 || bandCount < 1 || band < 0 || band >= bandCount) return;
+
+        const Basis basis{ BasisAround(axis) };
+        const float nearSlant{ slantLength * static_cast<float>(band) / static_cast<float>(bandCount) };
+        const float farSlant{ slantLength * static_cast<float>(band + 1) / static_cast<float>(bandCount) };
+
+        const auto pointAt = [&](float slant, int index) -> Vec3
+        {
+            const float angle{ k_TwoPi * static_cast<float>(index) / static_cast<float>(segments) };
+            const float radius{ slant * std::sin(halfAngle) };
+            return ToWorld(apex, basis, radius * std::cos(angle), slant * std::cos(halfAngle), radius * std::sin(angle));
+        };
+
+        for (int index{ 0 }; index < segments; ++index)
+        {
+            const Vec3 nearA{ pointAt(nearSlant, index) };
+            const Vec3 nearB{ pointAt(nearSlant, index + 1) };
+            const Vec3 farA{ pointAt(farSlant, index) };
+            const Vec3 farB{ pointAt(farSlant, index + 1) };
+
+            for (const Vec3& point : { nearA, farA, farB, nearA, farB, nearB }) out.push_back(MakeVertex(point, color));
+        }
+    }
+
     auto AppendArrow(std::vector<Vertex>& out, const Vec3& from, const Vec3& to, const Color& color, bool dashed) -> void
     {
         const Vec3 delta{ VecMath::Subtract(to, from) };
@@ -102,12 +186,7 @@ namespace DevTools::Viewer::Geometry::System
         }
         else
         {
-            for (float at{ 0.0f }; at < length; at += k_DashLength + k_DashGap)
-            {
-                const float end{ (std::min)(at + k_DashLength, length) };
-                AppendLine(out, VecMath::Add(from, VecMath::Scale(direction, at)),
-                    VecMath::Add(from, VecMath::Scale(direction, end)), color);
-            }
+            AppendDashes(out, from, to, color, k_DashLength, k_DashGap);
         }
 
         AppendHead(out, to, direction, color);
