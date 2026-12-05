@@ -10,10 +10,11 @@ import std;
 
 export namespace DevTools::Viewer::Control::System
 {
-    // Turns window messages and raw mouse movement into viewer actions.
-    // F4 toggles the viewer, TAB switches between the Free and the Game mode, F6 toggles the labels and the up and down arrows ask for the
-    // next and previous player of the roster (VW.9b), in both modes. The director (VW.14) has F7 (play or stop), Insert (adds a fixed shot from the free
-    // camera) and the right and left arrows (next and previous shot, only while it plays).
+    // Turns window messages into viewer actions.
+    // F4 toggles the viewer, TAB switches between the Free and the Game mode, F6 toggles the labels and the right and left arrows ask for the
+    // next and previous player of the roster (VW.9b), in both modes, or for the next and previous shot while the director playlist plays
+    // (Roster.System::DecideArrowTarget). Up and down are the game's. The director (VW.14) has F7 (play or stop) and Insert (adds a fixed shot from the free
+    // camera).
     // In Free mode the viewer takes only the left click (pick): the own camera of the engine flies with the keys and the mouse of the game (D399).
     // In Game mode it takes nothing but its own hotkeys, so the game keeps its controls.
     class ControlService

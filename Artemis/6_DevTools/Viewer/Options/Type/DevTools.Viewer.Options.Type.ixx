@@ -423,7 +423,7 @@ export namespace DevTools::Viewer::Options::Type
             "Draws the strip with the previous, current and next player at the top of the frame. Off: nothing is drawn, for clean frames.", true },
 
         { Flag::RosterAgentsOnly, Group::Camera, Layer::Count, Level::Full, "RosterAgentsOnly", "Roster: agents only",
-            "The roster that the strip, the up and down arrows and the director's POV pick walk keeps only the Artemis bots. A selected human is then not in the roster.", false },
+            "The roster that the strip, the right and left arrows and the director's POV pick walk keeps only the Artemis bots. A selected human is then not in the roster.", false },
 
         { Flag::DrawOverlay, Group::Camera, Layer::Count, Level::Full, "DrawOverlay", "Draw overlay",
             "Master switch of everything the Viewer draws over the game: off, no 3D pass and no 3D label is drawn, no layer (the agent observation included) and no GPU state is touched. On: each layer draws at its own level. The camera, the director and the selection keep working. The card, the strip and the F3 HUD have their own switches.", true },

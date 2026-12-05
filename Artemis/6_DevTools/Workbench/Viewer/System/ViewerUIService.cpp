@@ -296,7 +296,7 @@ namespace DevTools::Workbench::Viewer::System
         StatusGuiService::ShowTooltip("Plays the sequence of this map (or all its enabled shots when none is active) one shot after the other, in real time. "
             "Each shot is a pose of the free camera, an orbit or the first person view of the next Artemis bot, and ends by seconds, by rounds or never (hold). "
             "Stopping leaves the free camera where it was, or the game camera after a POV shot. Left and right arrows go to the previous and next shot while "
-            "it plays. Deactivating the Viewer (F4) stops it.");
+            "it plays (otherwise they change the player). Deactivating the Viewer (F4) stops it.");
 
         ImGui::Text("Map: %s", info.MapKey.empty() ? "?" : info.MapKey.c_str());
         ImGui::TextDisabled("%s", info.Path.empty() ? "(no file)" : info.Path.c_str());

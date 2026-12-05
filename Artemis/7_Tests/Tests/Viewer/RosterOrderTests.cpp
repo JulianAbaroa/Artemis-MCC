@@ -10,6 +10,7 @@ import std;
 namespace
 {
     using Common::Team::Type::Team;
+    using DevTools::Viewer::Roster::System::DecideArrowTarget;
     using DevTools::Viewer::Roster::System::IndexOfPlayer;
     using DevTools::Viewer::Roster::System::KeepAgents;
     using DevTools::Viewer::Roster::System::PickPovAnchor;
@@ -17,6 +18,7 @@ namespace
     using DevTools::Viewer::Roster::System::SortRoster;
     using DevTools::Viewer::Roster::System::StepFrom;
     using DevTools::Viewer::Roster::System::StripOf;
+    using DevTools::Viewer::Roster::Type::ArrowTarget;
     using DevTools::Viewer::Roster::Type::RosterEntry;
 
     auto Human(std::uint32_t handle, std::string name, Team team) -> RosterEntry
@@ -208,4 +210,22 @@ TEST(RosterOrderTests, TheAnchorIsStickyByPlayerUntilItLeavesTheTable)
     roster.erase(roster.begin() + 1);
     EXPECT_EQ(PickPovAnchor(roster, 11, 12, 10), 12u);
     EXPECT_EQ(PickPovAnchor(roster, 11, k_None, k_None), 10u);
+}
+
+TEST(DecideArrowTargetTests, WithoutAPlaylistTheArrowsChangeThePlayer)
+{
+    EXPECT_EQ(DecideArrowTarget(true, false, false), ArrowTarget::Player);
+}
+
+TEST(DecideArrowTargetTests, WhileTheDirectorPlaysTheArrowsStepTheShotsAndNotThePlayer)
+{
+    EXPECT_EQ(DecideArrowTarget(true, false, true), ArrowTarget::Shot);
+}
+
+TEST(DecideArrowTargetTests, AnInactiveViewerOrAnOpenMenuLeavesTheArrowsToTheGame)
+{
+    EXPECT_EQ(DecideArrowTarget(false, false, false), ArrowTarget::None);
+    EXPECT_EQ(DecideArrowTarget(false, false, true), ArrowTarget::None);
+    EXPECT_EQ(DecideArrowTarget(true, true, false), ArrowTarget::None);
+    EXPECT_EQ(DecideArrowTarget(true, true, true), ArrowTarget::None);
 }

@@ -9,11 +9,15 @@ module DevTools.Viewer.Control.System;
 import Engine.Render.Window.Type;
 import DevTools.Viewer.Camera.Type;
 import DevTools.Viewer.Options.Type;
+import DevTools.Viewer.Roster.Type;
+import DevTools.Viewer.Roster.System;
 import std;
 
 namespace
 {
     using DevTools::Viewer::Camera::Type::Mode;
+    using DevTools::Viewer::Roster::System::DecideArrowTarget;
+    using DevTools::Viewer::Roster::Type::ArrowTarget;
     using Engine::Render::Window::Type::IsKeyRepeat;
 }
 
@@ -62,17 +66,6 @@ namespace DevTools::Viewer::Control::System
             return true;
         }
 
-        case VK_UP:
-        case VK_DOWN:
-        {
-            // Up is the next player and down the previous one, as in the theater (D348). Not viewer keys while the viewer is off or the menu
-            // is open. A held key asks for one step only.
-            if (!m_CameraStore.IsActive() || m_SettingsStore.IsMenuVisible()) return false;
-
-            if (!IsKeyRepeat(message)) m_SelectionStore.RequestStep(message.WParam == VK_UP ? 1 : -1);
-            return true;
-        }
-
         case VK_F7:
         {
             // The director plays or stops. Not a viewer key while the viewer is off or the menu is open.
@@ -94,10 +87,19 @@ namespace DevTools::Viewer::Control::System
         case VK_RIGHT:
         case VK_LEFT:
         {
-            // Next and previous shot, only while the director plays: otherwise the keys are not the viewer's.
-            if (!m_CameraStore.IsActive() || m_SettingsStore.IsMenuVisible() || !m_DirectorStore.IsPlaying()) return false;
+            // Right is the next and left the previous: shot while the director plays, else player. Up and down are the game's (its spectator). Not viewer
+            // keys while the viewer is off or the menu is open. A held key asks for one step only.
+            const ArrowTarget target{ DecideArrowTarget(m_CameraStore.IsActive(), m_SettingsStore.IsMenuVisible(), m_DirectorStore.IsPlaying()) };
+            if (target == ArrowTarget::None) return false;
 
-            if (!IsKeyRepeat(message)) m_DirectorStore.RequestStep(message.WParam == VK_RIGHT ? 1 : -1);
+            const int delta{ message.WParam == VK_RIGHT ? 1 : -1 };
+
+            if (!IsKeyRepeat(message))
+            {
+                if (target == ArrowTarget::Shot) m_DirectorStore.RequestStep(delta);
+                else m_SelectionStore.RequestStep(delta);
+            }
+
             return true;
         }
 
