@@ -30,11 +30,11 @@ export namespace DevTools::Viewer::Options::Type
         Count
     };
 
-    // How much a layer shows: nothing, the base set, or everything.
+    // How much a layer shows: nothing, the set of checkboxes the user chose (Custom, saved), or everything. The value of Custom is 1, the one Minimal had.
     enum class Level : std::uint8_t
     {
         Off,
-        Minimal,
+        Custom,
         Full
     };
 
@@ -160,20 +160,21 @@ export namespace DevTools::Viewer::Options::Type
         const char* Key{};
         const char* Label{};
         const char* Tooltip{};
-        Level Default{ Level::Minimal };
+        Level Default{ Level::Custom };
     };
 
     // Key is the name saved in the preferences file, so it must not change.
-    // A flag with an Owner is not saved: it is derived from the level of its layer (IsFlagOn). Default is the value it had before the layers,
-    // which the level Minimal of every layer reproduces. MinLevel is Minimal when that default is on and Full when it is off.
-    // IsInverted flags are on only at the level Minimal (the selection-only flags: Full shows every object).
+    // A flag with an Owner is not saved by its own key: it is derived from the level of its layer (IsFlagOn), and its value at the level Custom is
+    // saved apart (Custom_<Key>, DefaultCustomOf). Default is the value it had before the layers, which the level Custom of every layer reproduces
+    // by default. MinLevel is Custom when that default is on and Full when it is off.
+    // IsInverted flags are on only at the level Custom (the selection-only flags: Full shows every object).
     // Owner is Layer::Count for a flag that belongs to no layer, which is saved by its own key.
     struct FlagInfo
     {
         Flag Id{};
         Group Group{};
         Layer Owner{ Layer::Count };
-        Level MinLevel{ Level::Minimal };
+        Level MinLevel{ Level::Custom };
         const char* Key{};
         const char* Label{};
         const char* Tooltip{};
@@ -217,20 +218,20 @@ export namespace DevTools::Viewer::Options::Type
         { Layer::Health, "LayerHealth", "Health",
             "Health bars over the damage sections." },
         { Layer::Card, "LayerCard", "Agent card",
-            "Card of the selected player at the bottom left of the frame, with no flags of its own.\nMinimal: name, health and shield bars, weapon in the hands.\nFull adds: other weapon, grenades, armor ability and energy, powerup, flag, zoom." },
+            "Card of the selected player at the bottom left of the frame, with no flags of its own.\nCustom: name, health and shield bars, weapon in the hands.\nFull adds: other weapon, grenades, armor ability and energy, powerup, flag, zoom." },
         { Layer::Obs, "LayerObs", "Agent observation",
-            "The two arrows that the policy of each Artemis agent receives in its observation, over the game, with no flags of its own.\nMinimal: from its feet to the enemy flag (in the color of the rival team) and to its own stand (in the color of its team).\nFull adds: the distance of each arrow in world units, near its tip.", Level::Off },
+            "The two arrows that the policy of each Artemis agent receives in its observation, over the game, with no flags of its own.\nCustom: from its feet to the enemy flag (in the color of the rival team) and to its own stand (in the color of its team).\nFull adds: the distance of each arrow in world units, near its tip.", Level::Off },
     } };
 
     inline constexpr std::array<FlagInfo, k_FlagCount> k_Flags
     { {
-        { Flag::Labels, Group::Layers, Layer::Count, Level::Minimal, "Labels", "Show labels",
+        { Flag::Labels, Group::Layers, Layer::Count, Level::Custom, "Labels", "Show labels",
             "Master switch for every 3D label drawn over the map.", true },
 
-        { Flag::PlayerGamertag, Group::Layers, Layer::Players, Level::Minimal, "PlayerGamertag", "Gamertag",
+        { Flag::PlayerGamertag, Group::Layers, Layer::Players, Level::Custom, "PlayerGamertag", "Gamertag",
             "Shows the gamertag above each player.", true },
 
-        { Flag::PlayerTeamColor, Group::Layers, Layer::Players, Level::Minimal, "PlayerTeamColor", "Team color",
+        { Flag::PlayerTeamColor, Group::Layers, Layer::Players, Level::Custom, "PlayerTeamColor", "Team color",
             "Tints the player label with the team color.", true },
 
         { Flag::PlayerDistance, Group::Layers, Layer::Players, Level::Full, "PlayerDistance", "Distance to local player",
@@ -239,7 +240,7 @@ export namespace DevTools::Viewer::Options::Type
         { Flag::PlayerVitality, Group::Layers, Layer::Players, Level::Full, "PlayerVitality", "Shield and health",
             "Shield (first shield section) and health (life section) of the player's biped, from 0 to 1.", false },
 
-        { Flag::PlayerWeaponEquipped, Group::Layers, Layer::Players, Level::Minimal, "PlayerWeaponEquipped", "Equipped weapon",
+        { Flag::PlayerWeaponEquipped, Group::Layers, Layer::Players, Level::Custom, "PlayerWeaponEquipped", "Equipped weapon",
             "Tag of the weapon in the hands of the player's biped (loadout). None in a vehicle.", true },
 
         { Flag::PlayerWeaponPrimary, Group::Layers, Layer::Players, Level::Full, "PlayerWeaponPrimary", "Primary weapon",
@@ -254,13 +255,13 @@ export namespace DevTools::Viewer::Options::Type
         { Flag::PlayerSelf, Group::Layers, Layer::Players, Level::Full, "PlayerSelf", "Include local player",
             "Also labels the local player.", false },
 
-        { Flag::PlayerView, Group::Layers, Layer::View, Level::Minimal, "PlayerView", "View of the watched player",
+        { Flag::PlayerView, Group::Layers, Layer::View, Level::Custom, "PlayerView", "View of the watched player",
             "Draws what the watched player knows (its View): the cone of sight, a line to each player it sees, its allies, the flags, and in grey the players it does not know.", true },
 
-        { Flag::ObjectSelectedOnly, Group::Layers, Layer::Objects, Level::Minimal, "ObjectSelectedOnly", "Selected object only",
+        { Flag::ObjectSelectedOnly, Group::Layers, Layer::Objects, Level::Custom, "ObjectSelectedOnly", "Selected object only",
             "Only the selected object gets a label. Turn it off to label every enabled category.", true, true },
 
-        { Flag::ObjectVehicles, Group::Layers, Layer::Objects, Level::Minimal, "ObjectVehicles", "Category: vehicles",
+        { Flag::ObjectVehicles, Group::Layers, Layer::Objects, Level::Custom, "ObjectVehicles", "Category: vehicles",
             "Labels vehicles when not restricted to the selection.", true },
 
         { Flag::ObjectBipeds, Group::Layers, Layer::Objects, Level::Full, "ObjectBipeds", "Category: bipeds",
@@ -278,7 +279,7 @@ export namespace DevTools::Viewer::Options::Type
         { Flag::ObjectOther, Group::Layers, Layer::Objects, Level::Full, "ObjectOther", "Category: other",
             "Labels every remaining object role.", false },
 
-        { Flag::ObjectTagName, Group::Layers, Layer::Objects, Level::Minimal, "ObjectTagName", "Tag name",
+        { Flag::ObjectTagName, Group::Layers, Layer::Objects, Level::Custom, "ObjectTagName", "Tag name",
             "Shows the short tag name of the object.", true },
 
         { Flag::ObjectRole, Group::Layers, Layer::Objects, Level::Full, "ObjectRole", "Function",
@@ -290,7 +291,7 @@ export namespace DevTools::Viewer::Options::Type
         { Flag::ObjectDistance, Group::Layers, Layer::Objects, Level::Full, "ObjectDistance", "Distance to local player",
             "Shows the distance in world units from the local player. Shows n/a while the local player is dead.", false },
 
-        { Flag::ObjectLinearVelocity, Group::Layers, Layer::Objects, Level::Minimal, "ObjectLinearVelocity", "Linear velocity",
+        { Flag::ObjectLinearVelocity, Group::Layers, Layer::Objects, Level::Custom, "ObjectLinearVelocity", "Linear velocity",
             "Shows the speed of the object in world units per second.", true },
 
         { Flag::ObjectVelocityArrow, Group::Layers, Layer::Objects, Level::Full, "ObjectVelocityArrow", "Velocity arrow",
@@ -305,7 +306,7 @@ export namespace DevTools::Viewer::Options::Type
         { Flag::ObjectParent, Group::Layers, Layer::Objects, Level::Full, "ObjectParent", "Parent handle",
             "Shows the handle of the parent object, when there is one.", false },
 
-        { Flag::VehicleSeatSummary, Group::Layers, Layer::Objects, Level::Minimal, "VehicleSeatSummary", "Seat summary on vehicle label",
+        { Flag::VehicleSeatSummary, Group::Layers, Layer::Objects, Level::Custom, "VehicleSeatSummary", "Seat summary on vehicle label",
             "Adds one row per seat to the vehicle label with its state and occupant.", true },
 
         { Flag::VehicleSeatMarkers, Group::Layers, Layer::Objects, Level::Full, "VehicleSeatMarkers", "Seat markers",
@@ -314,88 +315,88 @@ export namespace DevTools::Viewer::Options::Type
         { Flag::VehicleHijackerSlots, Group::Layers, Layer::Objects, Level::Full, "VehicleHijackerSlots", "Include hijacker slots",
             "Also lists the hijacker slots of each vehicle.", false },
 
-        { Flag::HealthBars, Group::Layers, Layer::Health, Level::Minimal, "HealthBars", "Section health bars",
+        { Flag::HealthBars, Group::Layers, Layer::Health, Level::Custom, "HealthBars", "Section health bars",
             "Draws a bar over each damage section sphere showing its remaining vitality.", true },
 
-        { Flag::HealthSelectedOnly, Group::Layers, Layer::Health, Level::Minimal, "HealthSelectedOnly", "Selected object only",
+        { Flag::HealthSelectedOnly, Group::Layers, Layer::Health, Level::Custom, "HealthSelectedOnly", "Selected object only",
             "Only the selected object gets health bars. Turn it off to draw bars for every object with health.", true, true },
 
         { Flag::HealthBarValue, Group::Layers, Layer::Health, Level::Full, "HealthBarValue", "Show value",
             "Writes the numeric vitality inside each bar.", false },
 
-        { Flag::HealthBarTags, Group::Layers, Layer::Health, Level::Minimal, "HealthBarTags", "Show section tags",
+        { Flag::HealthBarTags, Group::Layers, Layer::Health, Level::Custom, "HealthBarTags", "Show section tags",
             "Marks sections: K kills the object, H headshot, D destroys it, S shield.", true },
 
-        { Flag::HealthShieldSections, Group::Layers, Layer::Health, Level::Minimal, "HealthShieldSections", "Include shield sections",
+        { Flag::HealthShieldSections, Group::Layers, Layer::Health, Level::Custom, "HealthShieldSections", "Include shield sections",
             "Also draws bars for shield sections.", true },
 
         { Flag::HealthIncludeCenter, Group::Layers, Layer::Health, Level::Full, "HealthIncludeCenter", "Include object-center anchors",
             "Also draws bars for sections that only have an imprecise object-center anchor.", false },
 
-        { Flag::HealthTintSpheres, Group::Layers, Layer::Health, Level::Minimal, "HealthTintSpheres", "Tint aim spheres by vitality",
+        { Flag::HealthTintSpheres, Group::Layers, Layer::Health, Level::Custom, "HealthTintSpheres", "Tint aim spheres by vitality",
             "Colors each aim sphere from red to green according to its vitality, instead of its anchor source.", true },
 
-        { Flag::AimSpheres, Group::Layers, Layer::Players, Level::Minimal, "AimSpheres", "Aim spheres",
+        { Flag::AimSpheres, Group::Layers, Layer::Players, Level::Custom, "AimSpheres", "Aim spheres",
             "Draws a sphere at each damage section of the objects.", true },
 
-        { Flag::InteractionObject, Group::Layers, Layer::View, Level::Minimal, "InteractionObject", "Engine-highlighted object",
+        { Flag::InteractionObject, Group::Layers, Layer::View, Level::Custom, "InteractionObject", "Engine-highlighted object",
             "Marks the object the game engine currently offers to interact with, with the interaction kind and detail.", true },
 
-        { Flag::InteractionMelee, Group::Layers, Layer::View, Level::Minimal, "InteractionMelee", "Melee target",
+        { Flag::InteractionMelee, Group::Layers, Layer::View, Level::Custom, "InteractionMelee", "Melee target",
             "Marks the target the engine reports as available for melee.", true },
 
-        { Flag::InteractionAim, Group::Layers, Layer::View, Level::Minimal, "InteractionAim", "Aim target",
+        { Flag::InteractionAim, Group::Layers, Layer::View, Level::Custom, "InteractionAim", "Aim target",
             "Marks the object the local player is aiming at, with the target slot and model part.", true },
 
-        { Flag::InteractionAimHitPoint, Group::Layers, Layer::View, Level::Minimal, "InteractionAimHitPoint", "Aim hit point",
+        { Flag::InteractionAimHitPoint, Group::Layers, Layer::View, Level::Custom, "InteractionAimHitPoint", "Aim hit point",
             "Marks where the local player's camera ray lands, with its distance.", true },
 
-        { Flag::InteractionLink, Group::Layers, Layer::View, Level::Minimal, "InteractionLink", "Arrow to target",
+        { Flag::InteractionLink, Group::Layers, Layer::View, Level::Custom, "InteractionLink", "Arrow to target",
             "Draws an arrow from the local player to each marked interaction target.", true },
 
-        { Flag::InteractionAffordanceDetails, Group::Layers, Layer::View, Level::Minimal, "InteractionAffordanceDetails", "Affordance details on target",
+        { Flag::InteractionAffordanceDetails, Group::Layers, Layer::View, Level::Custom, "InteractionAffordanceDetails", "Affordance details on target",
             "Adds the behaviors and activation of the affordance matching the engine-highlighted object.", true },
 
         { Flag::AffordanceAll, Group::Layers, Layer::View, Level::Full, "AffordanceAll", "Label every affordance",
             "Labels every object the local player can currently interact with, with role, behaviors, activation and distance.", false },
 
-        { Flag::FixtureTeleportLabels, Group::Layers, Layer::Fixtures, Level::Minimal, "FixtureTeleportLabels", "Teleport labels",
+        { Flag::FixtureTeleportLabels, Group::Layers, Layer::Fixtures, Level::Custom, "FixtureTeleportLabels", "Teleport labels",
             "Labels each teleporter with its kind (sender, receiver, two-way), channel, zone and what it lets through.", true },
 
-        { Flag::FixtureTeleportLinks, Group::Layers, Layer::Fixtures, Level::Minimal, "FixtureTeleportLinks", "Teleport links",
+        { Flag::FixtureTeleportLinks, Group::Layers, Layer::Fixtures, Level::Custom, "FixtureTeleportLinks", "Teleport links",
             "Draws dashed arrows from each teleporter to its destinations.", true },
 
-        { Flag::FixtureLiftLabels, Group::Layers, Layer::Fixtures, Level::Minimal, "FixtureLiftLabels", "Lift labels",
+        { Flag::FixtureLiftLabels, Group::Layers, Layer::Fixtures, Level::Custom, "FixtureLiftLabels", "Lift labels",
             "Labels each lift with its kind (vertical, curved, redirected) and tag.", true },
 
-        { Flag::FixtureLiftArrows, Group::Layers, Layer::Fixtures, Level::Minimal, "FixtureLiftArrows", "Lift direction arrows",
+        { Flag::FixtureLiftArrows, Group::Layers, Layer::Fixtures, Level::Custom, "FixtureLiftArrows", "Lift direction arrows",
             "Draws an arrow along the direction of the last stage of each lift.", true },
 
-        { Flag::FixtureShieldLabels, Group::Layers, Layer::Fixtures, Level::Minimal, "FixtureShieldLabels", "Shield labels",
+        { Flag::FixtureShieldLabels, Group::Layers, Layer::Fixtures, Level::Custom, "FixtureShieldLabels", "Shield labels",
             "Labels each barrier with its kind (one-way, two-way, blocker, drop shield, portable) and tag.", true },
 
-        { Flag::FixtureShieldArrows, Group::Layers, Layer::Fixtures, Level::Minimal, "FixtureShieldArrows", "Shield direction arrows",
+        { Flag::FixtureShieldArrows, Group::Layers, Layer::Fixtures, Level::Custom, "FixtureShieldArrows", "Shield direction arrows",
             "Draws an arrow along the pass direction of one-way barriers.", true },
 
-        { Flag::FixtureObjectives, Group::Layers, Layer::Fixtures, Level::Minimal, "FixtureObjectives", "Objectives",
+        { Flag::FixtureObjectives, Group::Layers, Layer::Fixtures, Level::Custom, "FixtureObjectives", "Objectives",
             "Labels objectives (flags, bombs) and objective spawn zones with team and carrier.", true },
 
         { Flag::FixtureSpawns, Group::Layers, Layer::Fixtures, Level::Full, "FixtureSpawns", "Spawn points",
             "Labels player spawn points with kind and team.", false },
 
-        { Flag::FixtureShieldTranslucent, Group::Layers, Layer::Fixtures, Level::Minimal, "FixtureShieldTranslucent", "Translucent shields",
+        { Flag::FixtureShieldTranslucent, Group::Layers, Layer::Fixtures, Level::Custom, "FixtureShieldTranslucent", "Translucent shields",
             "Draws shield doors, walls and drop shields translucent so the geometry behind them stays visible.", true },
 
-        { Flag::LimitKillVolumes, Group::Layers, Layer::World, Level::Minimal, "LimitKillVolumes", "Kill volumes",
+        { Flag::LimitKillVolumes, Group::Layers, Layer::World, Level::Custom, "LimitKillVolumes", "Kill volumes",
             "Draws the trigger volumes that the scenario uses as kill triggers, translucent with an outline. Red kills at once and orange kills after a countdown.", true },
 
-        { Flag::LimitSafeVolumes, Group::Layers, Layer::World, Level::Minimal, "LimitSafeVolumes", "Safe zone volumes",
+        { Flag::LimitSafeVolumes, Group::Layers, Layer::World, Level::Custom, "LimitSafeVolumes", "Safe zone volumes",
             "Draws the trigger volumes that the scenario uses as safe zone triggers.", true },
 
-        { Flag::LimitSoftCeilings, Group::Layers, Layer::World, Level::Minimal, "LimitSoftCeilings", "Soft ceilings",
+        { Flag::LimitSoftCeilings, Group::Layers, Layer::World, Level::Custom, "LimitSoftCeilings", "Soft ceilings",
             "Draws the soft ceiling surfaces of the structure design: blue pushes back, yellow kills softly and purple makes slip. Translucent, without outline.", true },
 
-        { Flag::OverlayWireframe, Group::Layers, Layer::World, Level::Minimal, "OverlayWireframe", "Overlay: collision wireframe",
+        { Flag::OverlayWireframe, Group::Layers, Layer::World, Level::Custom, "OverlayWireframe", "Overlay: collision wireframe",
             "Also draws the map collision as a visible wireframe over the game frame, to check that it lines up with the walls of the game frame.", true },
 
         { Flag::HideGameHud, Group::Camera, Layer::Count, Level::Full, "HideGameHud", "Hide game HUD",
@@ -428,19 +429,19 @@ export namespace DevTools::Viewer::Options::Type
         { Flag::DrawOverlay, Group::Camera, Layer::Count, Level::Full, "DrawOverlay", "Draw overlay",
             "Master switch of everything the Viewer draws over the game: off, no 3D pass and no 3D label is drawn, no layer (the agent observation included) and no GPU state is touched. On: each layer draws at its own level. The camera, the director and the selection keep working. The card, the strip and the F3 HUD have their own switches.", true },
 
-        { Flag::PlayerBodies, Group::Layers, Layer::Players, Level::Minimal, "PlayerBodies", "Player bodies",
+        { Flag::PlayerBodies, Group::Layers, Layer::Players, Level::Custom, "PlayerBodies", "Player bodies",
             "Collision meshes of the bodies of the players (the selected one in the selection color).", true },
 
-        { Flag::ObjectModels, Group::Layers, Layer::Objects, Level::Minimal, "ObjectModels", "Object models",
+        { Flag::ObjectModels, Group::Layers, Layer::Objects, Level::Custom, "ObjectModels", "Object models",
             "Collision meshes of the live objects of the object table (vehicles, weapons, equipment, projectiles and the rest, not the bodies of the players).", true },
 
-        { Flag::ObjectLabels, Group::Layers, Layer::Objects, Level::Minimal, "ObjectLabels", "Object labels",
+        { Flag::ObjectLabels, Group::Layers, Layer::Objects, Level::Custom, "ObjectLabels", "Object labels",
             "Labels of the live objects, with the seat markers of the vehicles. Show labels is still the master of every label.", true },
 
-        { Flag::ViewRays, Group::Layers, Layer::View, Level::Minimal, "ViewRays", "View rays",
+        { Flag::ViewRays, Group::Layers, Layer::View, Level::Custom, "ViewRays", "View rays",
             "The aim ray and the perception rays of the Views that are shown.", true },
 
-        { Flag::FixtureZones, Group::Layers, Layer::Fixtures, Level::Minimal, "FixtureZones", "Zones",
+        { Flag::FixtureZones, Group::Layers, Layer::Fixtures, Level::Custom, "FixtureZones", "Zones",
             "Translucent solids of the zones of the teleporters and of the objective spawns.", true },
     } };
 
@@ -489,12 +490,20 @@ export namespace DevTools::Viewer::Options::Type
             "Volume of the announcer of the match (\"Flag stolen\", \"Capture the flag\", the start of the round), from 0 to 100. It does not change the other effects. At 100 the game is left untouched.", 100.0f, 0.0f, 100.0f, "%.0f%%" },
     } };
 
-    // return: Whether the flag is on when its layer is at the given level. A flag without a layer is not derived from a level: false.
-    constexpr auto IsFlagOn(const FlagInfo& info, Level level) -> bool
+    // return: Whether the flag is on when its layer is at the given level: Off none, Full all (the inverted flags off), Custom the value the user chose
+    // (customValue). A flag without a layer is not derived from a level: false.
+    constexpr auto IsFlagOn(const FlagInfo& info, Level level, bool customValue) -> bool
     {
         if (info.Owner == Layer::Count) return false;
-        if (info.IsInverted) return level == Level::Minimal;
-        return level >= info.MinLevel;
+        if (level == Level::Off) return false;
+        if (level == Level::Full) return !info.IsInverted;
+        return customValue;
+    }
+
+    // return: The value of the flag at the level Custom before the user chooses: what the old base level showed (the inverted flags are on).
+    constexpr auto DefaultCustomOf(const FlagInfo& info) -> bool
+    {
+        return info.MinLevel == Level::Custom;
     }
 
     // return: True if every table has its entries in the order of its enum, so the enum values can index them.
@@ -569,25 +578,25 @@ export namespace DevTools::Viewer::Options::Type
         return isViewerActive && !hasFocus && (viewLevel != Level::Off || obsLevel != Level::Off);
     }
 
-    // return: True if, with every layer at its default level (Minimal, Off for Obs), each flag of a layer gives the value it had before the layers.
+    // return: True if, with every layer at its default level (Custom, Off for Obs), each flag of a layer gives the value it had before the layers.
     consteval auto DoLayersKeepTheOldDefaults() -> bool
     {
         for (const FlagInfo& info : k_Flags)
         {
             if (info.Owner == Layer::Count) continue;
             if (info.MinLevel == Level::Off) return false;
-            if (IsFlagOn(info, k_Layers[static_cast<std::size_t>(info.Owner)].Default) != info.Default) return false;
+            if (IsFlagOn(info, Level::Custom, DefaultCustomOf(info)) != info.Default) return false;
         }
 
         // note: Only the observation layer may start off (VW.17): it changes the look of the frame for whoever has not asked for it.
         for (const LayerInfo& info : k_Layers)
         {
-            if (info.Default != Level::Minimal && !(info.Id == Layer::Obs && info.Default == Level::Off)) return false;
+            if (info.Default != Level::Custom && !(info.Id == Layer::Obs && info.Default == Level::Off)) return false;
         }
 
         return true;
     }
 
     static_assert(AreTablesOrdered(), "Viewer option tables must follow enum order.");
-    static_assert(DoLayersKeepTheOldDefaults(), "Every layer at Minimal must give the defaults the flags had before the layers.");
+    static_assert(DoLayersKeepTheOldDefaults(), "Every layer at Custom must give the defaults the flags had before the layers.");
 }

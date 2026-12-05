@@ -4,11 +4,15 @@ import std;
 
 namespace
 {
+    // Start of the key of the Custom value of a flag of a layer (after the preference prefix).
+    constexpr std::string_view k_CustomPrefix{ "Custom_" };
+
     using DevTools::Viewer::Options::Type::FlagInfo;
     using DevTools::Viewer::Options::Type::Layer;
     using DevTools::Viewer::Options::Type::LayerInfo;
     using DevTools::Viewer::Options::Type::Level;
     using DevTools::Viewer::Options::Type::ScalarInfo;
+    using DevTools::Viewer::Options::Type::DefaultCustomOf;
     using DevTools::Viewer::Options::Type::IsFlagOn;
     using DevTools::Viewer::Options::Type::k_Flags;
     using DevTools::Viewer::Options::Type::k_Layers;
@@ -25,7 +29,7 @@ namespace DevTools::Viewer::Options::State
     auto OptionsStore::IsEnabled(Flag flag) const -> bool
     {
         const FlagInfo& info = k_Flags[static_cast<std::size_t>(flag)];
-        if (info.Owner != Layer::Count) return IsFlagOn(info, this->GetLevel(info.Owner));
+        if (info.Owner != Layer::Count) return IsFlagOn(info, this->GetLevel(info.Owner), this->IsCustom(flag));
 
         return m_Flags[static_cast<std::size_t>(flag)].load(std::memory_order_relaxed);
     }
@@ -40,6 +44,22 @@ namespace DevTools::Viewer::Options::State
     auto OptionsStore::ToggleEnabled(Flag flag) -> void
     {
         this->SetEnabled(flag, !this->IsEnabled(flag));
+    }
+
+    auto OptionsStore::IsCustom(Flag flag) const -> bool
+    {
+        if (k_Flags[static_cast<std::size_t>(flag)].Owner == Layer::Count) return false;
+
+        return m_Customs[static_cast<std::size_t>(flag)].load(std::memory_order_relaxed);
+    }
+
+    auto OptionsStore::SetCustom(Flag flag, bool value) -> void
+    {
+        const FlagInfo& info = k_Flags[static_cast<std::size_t>(flag)];
+        if (info.Owner == Layer::Count) return;
+
+        m_Customs[static_cast<std::size_t>(flag)].store(value, std::memory_order_relaxed);
+        if (this->GetLevel(info.Owner) != Level::Custom) this->SetLevel(info.Owner, Level::Custom);
     }
 
     auto OptionsStore::GetLevel(Layer layer) const -> Level
@@ -69,6 +89,11 @@ namespace DevTools::Viewer::Options::State
     {
         for (const LayerInfo& info : k_Layers) this->SetLevel(info.Id, info.Default);
         for (const FlagInfo& info : k_Flags) this->SetEnabled(info.Id, info.Default);
+
+        for (const FlagInfo& info : k_Flags)
+        {
+            if (info.Owner != Layer::Count) m_Customs[static_cast<std::size_t>(info.Id)].store(DefaultCustomOf(info), std::memory_order_relaxed);
+        }
         for (const ScalarInfo& info : k_Scalars) this->SetScalar(info.Id, info.Default);
     }
 
@@ -85,6 +110,13 @@ namespace DevTools::Viewer::Options::State
 
             stream << k_PreferencePrefix << info.Key << "="
                 << (this->IsEnabled(info.Id) ? "1" : "0") << "\n";
+        }
+
+        for (const FlagInfo& info : k_Flags)
+        {
+            if (info.Owner == Layer::Count) continue;
+
+            stream << k_PreferencePrefix << k_CustomPrefix << info.Key << "=" << (this->IsCustom(info.Id) ? "1" : "0") << "\n";
         }
 
         for (const ScalarInfo& info : k_Scalars)
@@ -113,6 +145,22 @@ namespace DevTools::Viewer::Options::State
             if (info.Owner != Layer::Count || key != info.Key) continue;
 
             this->SetEnabled(info.Id, value == "1" || value == "true");
+            return;
+        }
+
+        if (key.starts_with(k_CustomPrefix))
+        {
+            const std::string_view flagKey{ key.substr(k_CustomPrefix.size()) };
+
+            for (const FlagInfo& info : k_Flags)
+            {
+                if (info.Owner == Layer::Count || flagKey != info.Key) continue;
+
+                // note: Written directly, not by SetCustom: loading must not move the level of the layer.
+                m_Customs[static_cast<std::size_t>(info.Id)].store(value == "1" || value == "true", std::memory_order_relaxed);
+                return;
+            }
+
             return;
         }
 

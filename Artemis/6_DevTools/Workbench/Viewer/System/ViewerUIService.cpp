@@ -57,6 +57,7 @@ namespace
     using DevTools::Gui::Widget::System::StatusGuiService;
 
     using Common::Engine::Type::k_NoHandle;
+    using DevTools::Viewer::Options::Type::DefaultCustomOf;
     using DevTools::Viewer::Options::Type::IsFlagOn;
     using DevTools::Viewer::Options::Type::k_Flags;
     using DevTools::Viewer::Options::Type::k_LayerCount;
@@ -66,7 +67,7 @@ namespace
     using DevTools::Viewer::Director::Type::k_DefaultShotSeconds;
 
     constexpr std::array<const char*, 2> k_ModeLabels{ "Free camera", "Game camera" };
-    constexpr std::array<const char*, 3> k_LevelLabels{ "Off", "Minimal", "Full" };
+    constexpr std::array<const char*, 3> k_LevelLabels{ "Off", "Custom", "Full" };
 
     constexpr std::size_t k_NameBufferSize{ 64 };
     constexpr float k_MaxShotSeconds{ 600.0f };
@@ -106,10 +107,11 @@ namespace
         list += text;
     }
 
-    // return: The description of the layer followed by the options each level turns on, taken from the flag table.
+    // return: The description of the layer followed by the options each level turns on, taken from the flag table. Custom is described by its default:
+    // the checkboxes of the layer are the definition of Custom, and the user changes them.
     auto BuildLayerTooltip(const LayerInfo& layer) -> std::string
     {
-        std::string minimal{};
+        std::string custom{};
         std::string added{};
         std::string dropped{};
 
@@ -117,20 +119,20 @@ namespace
         {
             if (info.Owner != layer.Id) continue;
 
-            const bool isOnAtMinimal{ IsFlagOn(info, Level::Minimal) };
-            const bool isOnAtFull{ IsFlagOn(info, Level::Full) };
+            const bool isOnAtCustom{ IsFlagOn(info, Level::Custom, DefaultCustomOf(info)) };
+            const bool isOnAtFull{ IsFlagOn(info, Level::Full, false) };
 
-            if (isOnAtMinimal) Append(minimal, info.Label);
-            if (isOnAtFull && !isOnAtMinimal) Append(added, info.Label);
-            if (isOnAtMinimal && !isOnAtFull) Append(dropped, info.Label);
+            if (isOnAtCustom) Append(custom, info.Label);
+            if (isOnAtFull && !isOnAtCustom) Append(added, info.Label);
+            if (isOnAtCustom && !isOnAtFull) Append(dropped, info.Label);
         }
 
         std::string text{ layer.Tooltip };
 
         // note: A layer without flags (the agent card) describes its levels in its own tooltip.
-        if (minimal.empty() && added.empty() && dropped.empty()) return text;
+        if (custom.empty() && added.empty() && dropped.empty()) return text;
 
-        text += "\nMinimal: " + minimal + ".";
+        text += "\nCustom (by default): " + custom + ". Its checkboxes are the ones you choose; touching one puts the layer at Custom.";
         if (!added.empty()) text += "\nFull adds: " + added + ".";
         if (!dropped.empty()) text += "\nFull drops: " + dropped + ".";
         return text;
@@ -649,34 +651,70 @@ namespace DevTools::Workbench::Viewer::System
 
     auto ViewerUIService::DrawLayerRow(const LayerInfo& layer) -> void
     {
+        // note: The id is the key of the layer, so the folded state survives a change of label.
         ImGui::PushID(layer.Key);
 
-        RowGuiService::LabelBeforeItem(layer.Label, m_LayerTooltips[static_cast<std::size_t>(layer.Id)].c_str());
-        this->DrawLevelSelector(layer.Id);
+        const float rowStart{ ImGui::GetCursorPosX() };
+        const float rowWidth{ ImGui::GetContentRegionAvail().x };
 
-        if (HasOwnScalars(layer.Id))
+        // note: AllowOverlap lets the level buttons drawn over the right of the header take the click instead of the header.
+        const bool isOpen{ ImGui::TreeNodeEx(layer.Label, ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_AllowOverlap) };
+        StatusGuiService::ShowTooltip(m_LayerTooltips[static_cast<std::size_t>(layer.Id)].c_str());
+
+        // The selector takes the right of the header row, what is left of the label. Narrower than k_MinimumSelectorEms it is a combo.
+        const ImGuiStyle& style{ ImGui::GetStyle() };
+        const float labelWidth{ ImGui::GetFontSize() + style.FramePadding.x * 3.0f + ImGui::CalcTextSize(layer.Label).x };
+        const float room{ rowWidth - labelWidth - style.ItemSpacing.x };
+        // note: The combo keeps a usable width even when the label leaves almost no room (it then reaches past the right edge of the label).
+        const float selectorWidth{ (std::clamp)(room, ImGui::GetFontSize() * 4.0f, ImGui::GetFontSize() * k_MinimumSelectorEms) };
+
+        ImGui::SameLine();
+        ImGui::SetCursorPosX(rowStart + rowWidth - selectorWidth);
+        this->DrawLevelSelector(layer.Id, selectorWidth, room < ImGui::GetFontSize() * k_MinimumSelectorEms);
+
+        if (isOpen)
         {
-            ImGui::Indent();
-
-            if (ImGui::TreeNodeEx("Settings", ImGuiTreeNodeFlags_None))
-            {
-                this->DrawScalars(Group::Layers, layer.Id);
-                ImGui::TreePop();
-            }
-
-            ImGui::Unindent();
+            this->DrawLayerContent(layer);
+            ImGui::TreePop();
         }
 
         ImGui::PopID();
     }
 
-    auto ViewerUIService::DrawLevelSelector(Layer layer) -> void
+    auto ViewerUIService::DrawLayerContent(const LayerInfo& layer) -> void
+    {
+        bool hasOptions{ false };
+
+        for (const FlagInfo& info : k_Flags)
+        {
+            if (info.Owner != layer.Id) continue;
+
+            hasOptions = true;
+            ImGui::PushID(info.Key);
+
+            bool value{ m_OptionsStore.IsCustom(info.Id) };
+            if (ImGui::Checkbox(info.Label, &value)) m_OptionsStore.SetCustom(info.Id, value);
+
+            StatusGuiService::ShowTooltip(info.Tooltip);
+            ImGui::PopID();
+        }
+
+        if (HasOwnScalars(layer.Id))
+        {
+            hasOptions = true;
+            this->DrawScalars(Group::Layers, layer.Id);
+        }
+
+        if (!hasOptions) ImGui::TextDisabled("No options");
+    }
+
+    auto ViewerUIService::DrawLevelSelector(Layer layer, float width, bool isCombo) -> void
     {
         const int current{ static_cast<int>(m_OptionsStore.GetLevel(layer)) };
-        const float available{ ImGui::GetContentRegionAvail().x };
 
-        if (available < ImGui::GetFontSize() * k_MinimumSelectorEms)
+        if (isCombo)
         {
+            ImGui::SetNextItemWidth(width);
             if (ImGui::BeginCombo("##Level", k_LevelLabels[current]))
             {
                 for (int i{ 0 }; i < static_cast<int>(k_LevelLabels.size()); ++i)
@@ -693,7 +731,7 @@ namespace DevTools::Workbench::Viewer::System
         }
 
         const float spacing{ ImGui::GetStyle().ItemSpacing.x };
-        const float width{ (available - spacing * (k_LevelLabels.size() - 1)) / static_cast<float>(k_LevelLabels.size()) };
+        const float buttonWidth{ (width - spacing * (k_LevelLabels.size() - 1)) / static_cast<float>(k_LevelLabels.size()) };
 
         for (int i{ 0 }; i < static_cast<int>(k_LevelLabels.size()); ++i)
         {
@@ -702,7 +740,7 @@ namespace DevTools::Workbench::Viewer::System
             const bool isSelected{ i == current };
             if (isSelected) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
 
-            if (ImGui::Button(k_LevelLabels[i], ImVec2(width, 0.0f))) m_OptionsStore.SetLevel(layer, static_cast<Level>(i));
+            if (ImGui::Button(k_LevelLabels[i], ImVec2(buttonWidth, 0.0f))) m_OptionsStore.SetLevel(layer, static_cast<Level>(i));
 
             if (isSelected) ImGui::PopStyleColor();
         }
