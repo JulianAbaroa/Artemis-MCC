@@ -190,7 +190,7 @@ namespace DevTools::Viewer::Map::System
                     m_DynamicPass.Upload(frame.Device, frame.Context, ShareObjects(scene),
                         palette, selected, translucentHandles, hidden, m_FramePoses,
                         bodyHandles, m_OptionsStore.IsEnabled(Flag::ObjectModels), m_OptionsStore.IsEnabled(Flag::PlayerBodies),
-                        IsAnyLineLayerOn(m_OptionsStore.GetLevel(Layer::View), m_OptionsStore.GetLevel(Layer::Obs), m_OptionsStore.GetLevel(Layer::Fixtures),
+                        IsAnyLineLayerOn(m_OptionsStore.GetLevel(Layer::Perception), m_OptionsStore.GetLevel(Layer::EngineInteraction), m_OptionsStore.GetLevel(Layer::Fixtures),
                             m_OptionsStore.GetLevel(Layer::World), m_OptionsStore.GetLevel(Layer::Players)));
                 }
 
@@ -213,7 +213,6 @@ namespace DevTools::Viewer::Map::System
                     blocks.AimHit = m_OptionsStore.IsEnabled(Flag::ViewAimHit);
                     blocks.Seen = m_OptionsStore.IsEnabled(Flag::ViewSeen);
                     blocks.Unknown = m_OptionsStore.IsEnabled(Flag::ViewUnknown);
-                    blocks.Flags = m_OptionsStore.IsEnabled(Flag::ViewFlags);
                     blocks.Sounds = m_OptionsStore.IsEnabled(Flag::ViewSounds);
 
                     // note: The focus (D403) draws its block as usual and dims the others. A block that is off is not drawn, so its factor does not matter.
@@ -225,7 +224,6 @@ namespace DevTools::Viewer::Map::System
                     dim.AimHit = ViewBlockFactorOf(focus, ViewFocus::AimHit, k_ViewDimFactor);
                     dim.Seen = ViewBlockFactorOf(focus, ViewFocus::Seen, k_ViewDimFactor);
                     dim.Unknown = ViewBlockFactorOf(focus, ViewFocus::Unknown, k_ViewDimFactor);
-                    dim.Flags = ViewBlockFactorOf(focus, ViewFocus::Flags, k_ViewDimFactor);
                     dim.Sounds = ViewBlockFactorOf(focus, ViewFocus::Sounds, k_ViewDimFactor);
 
                     m_RaycastPass.Upload(frame.Device, frame.Context, tick->Views.get(), shownRows, blocks, dim, tick.get(), tick->Generation, m_FramePoses);
@@ -271,10 +269,10 @@ namespace DevTools::Viewer::Map::System
 
             {
                 // note: The arrows of the observation (VW.17) are those of the agents the focus rule shows (every agent, or the one in focus), not of the watched
-                // player, so the pass gets their rows and the poses of the frame. Its level is part of the gate of the upload.
-                const Level obsLevel{ m_OptionsStore.GetLevel(Layer::Obs) };
-                m_ObsPass.Upload(frame.Device, frame.Context, tick.get(), m_SceneService.GetObsRows(), obsLevel,
-                    m_OptionsStore.GetScalar(Scalar::ObsArrowLength), m_FramePoses);
+                // player, so the pass gets their rows and the poses of the frame. The Objectives block and its focus dimming (D405) are part of the draw.
+                const float objectivesDim{ ViewBlockFactorOf(m_OptionsStore.GetViewFocus(), ViewFocus::Objectives, k_ViewDimFactor) };
+                m_ObsPass.Upload(frame.Device, frame.Context, tick.get(), m_SceneService.GetObsRows(), m_OptionsStore.IsEnabled(Flag::ViewObjectives),
+                    m_OptionsStore.GetScalar(Scalar::ObsArrowLength), objectivesDim, m_FramePoses);
             }
 
             {

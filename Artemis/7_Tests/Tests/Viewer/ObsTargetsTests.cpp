@@ -239,34 +239,9 @@ TEST(ObsTargetsTests, OnlyTheBotsOfTheRosterAreAgentRows)
     EXPECT_TRUE(AgentRowsOf({}, players).empty());
 }
 
-TEST(ObsTargetsTests, TheObservationLayerStartsOffAndIsSavedByItsKey)
+TEST(ObsTargetsTests, OnlyTheEngineInteractionLayerStartsOff)
 {
-    const auto& info{ k_Layers[static_cast<std::size_t>(Layer::Obs)] };
-    EXPECT_STREQ(info.Key, "LayerObs");
-    EXPECT_EQ(info.Default, Level::Off);
-
-    OptionsStore store{};
-    EXPECT_EQ(store.GetLevel(Layer::Obs), Level::Off);
-
-    store.SetLevel(Layer::Obs, Level::Full);
-    std::ostringstream saved{};
-    store.Save(saved);
-    EXPECT_NE(saved.str().find("Viewer_LayerObs=2\n"), std::string::npos);
-
-    // A value out of range, or text, goes back to the default (Off, unlike the other layers).
-    OptionsStore restored{};
-    restored.Load("LayerObs", "1");
-    EXPECT_EQ(restored.GetLevel(Layer::Obs), Level::Custom);
-    restored.Load("LayerObs", "9");
-    EXPECT_EQ(restored.GetLevel(Layer::Obs), Level::Off);
-    restored.Load("LayerObs", "2");
-    restored.Load("LayerObs", "x");
-    EXPECT_EQ(restored.GetLevel(Layer::Obs), Level::Off);
-}
-
-TEST(ObsTargetsTests, OnlyTheObservationLayerStartsOff)
-{
-    for (const auto& info : k_Layers) EXPECT_EQ(info.Default, info.Id == Layer::Obs ? Level::Off : Level::Custom) << info.Key;
+    for (const auto& info : k_Layers) EXPECT_EQ(info.Default, info.Id == Layer::EngineInteraction ? Level::Off : Level::Custom) << info.Key;
 }
 
 TEST(ObsTargetsTests, TheMasterSwitchAloneDecidesTheScenePasses)
@@ -281,17 +256,16 @@ TEST(ObsTargetsTests, TheMasterSwitchAloneDecidesTheScenePasses)
     EXPECT_FALSE(off.NeedMask);
 }
 
-TEST(ObsTargetsTests, TheViewerWantsAllViewsOnlyActiveWithoutFocusAndWithALayerOn)
+TEST(ObsTargetsTests, TheViewerWantsAllViewsOnlyActiveWithoutFocusAndWithPerceptionOn)
 {
-    // Active, no focus, either layer on: yes.
-    EXPECT_TRUE(DecideAllViewsWanted(true, false, Level::Custom, Level::Off));
-    EXPECT_TRUE(DecideAllViewsWanted(true, false, Level::Off, Level::Full));
-    EXPECT_TRUE(DecideAllViewsWanted(true, false, Level::Full, Level::Custom));
+    // Active, no focus, the layer on: yes.
+    EXPECT_TRUE(DecideAllViewsWanted(true, false, Level::Custom));
+    EXPECT_TRUE(DecideAllViewsWanted(true, false, Level::Full));
 
-    // Both layers off, a focus, or an inactive Viewer: no.
-    EXPECT_FALSE(DecideAllViewsWanted(true, false, Level::Off, Level::Off));
-    EXPECT_FALSE(DecideAllViewsWanted(true, true, Level::Full, Level::Full));
-    EXPECT_FALSE(DecideAllViewsWanted(false, false, Level::Full, Level::Full));
+    // The layer off, a focus, or an inactive Viewer: no.
+    EXPECT_FALSE(DecideAllViewsWanted(true, false, Level::Off));
+    EXPECT_FALSE(DecideAllViewsWanted(true, true, Level::Full));
+    EXPECT_FALSE(DecideAllViewsWanted(false, false, Level::Full));
 }
 
 TEST(ObsTargetsTests, AnArrowReachesItsTargetOrIsCutAtTheChosenLength)
@@ -322,7 +296,7 @@ TEST(ObsTargetsTests, TheObservationArrowLengthHasItsDefaultKeyAndRange)
     const auto& info{ k_Scalars[static_cast<std::size_t>(Scalar::ObsArrowLength)] };
     EXPECT_STREQ(info.Key, "ObsArrowLength");
     EXPECT_STREQ(info.Label, "Obs arrow length");
-    EXPECT_EQ(info.Owner, Layer::Obs);
+    EXPECT_EQ(info.Owner, Layer::Perception);
     EXPECT_FLOAT_EQ(info.Min, 0.0f);
     EXPECT_FLOAT_EQ(info.Max, 20.0f);
 
@@ -371,7 +345,7 @@ TEST(ObsTargetsTests, TheNewFlagsBelongToTheirLayersAndAreOnByDefault)
     EXPECT_TRUE(store.IsEnabled(Flag::PlayerBodies));
     store.SetLevel(Layer::Players, Level::Off);
     EXPECT_FALSE(store.IsEnabled(Flag::PlayerBodies));
-    store.SetLevel(Layer::View, Level::Off);
+    store.SetLevel(Layer::Perception, Level::Off);
     EXPECT_FALSE(store.IsEnabled(Flag::ViewNavigation));
     store.SetLevel(Layer::Fixtures, Level::Off);
     EXPECT_FALSE(store.IsEnabled(Flag::FixtureZones));

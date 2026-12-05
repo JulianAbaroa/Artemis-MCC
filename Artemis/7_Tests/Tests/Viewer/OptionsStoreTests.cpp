@@ -17,7 +17,8 @@ namespace
     using DevTools::Viewer::Options::Type::Scalar;
     using DevTools::Viewer::Options::Type::FlagOfViewFocus;
     using DevTools::Viewer::Options::Type::IsFlagOn;
-    using DevTools::Viewer::Options::Type::Section;
+    using DevTools::Viewer::Options::Type::IsViewBlockInObs;
+    using DevTools::Viewer::Options::Type::ViewBlockOfFlag;
     using DevTools::Viewer::Options::Type::ViewBlockFactorOf;
     using DevTools::Viewer::Options::Type::ViewFocus;
     using DevTools::Viewer::Options::Type::k_Flags;
@@ -25,6 +26,8 @@ namespace
     using DevTools::Viewer::Options::Type::k_Layers;
     using DevTools::Viewer::Options::Type::k_ScalarCount;
     using DevTools::Viewer::Options::Type::k_Scalars;
+    using DevTools::Viewer::Options::Type::k_ViewBlockCount;
+    using DevTools::Viewer::Options::Type::k_ViewBlocks;
 
     // Keys of options removed by VW.P: a file saved before still has them.
     constexpr std::array<std::string_view, 10> k_RemovedKeys{ "FirstPersonOverOverlay", "FirstPersonMaskShown", "SceneColorByGameHdr",
@@ -142,7 +145,7 @@ TEST(OptionsStoreTests, SaveWritesEveryOptionAndLoadRestoresIt)
     EXPECT_TRUE(restored.IsEnabled(Flag::HideGameHud));
     EXPECT_EQ(restored.GetLevel(Layer::Players), Level::Full);
     EXPECT_EQ(restored.GetLevel(Layer::Health), Level::Off);
-    EXPECT_EQ(restored.GetLevel(Layer::View), Level::Custom);
+    EXPECT_EQ(restored.GetLevel(Layer::Perception), Level::Custom);
     // Saved with 6 significant digits, so the value is the same only up to them.
     EXPECT_NEAR(restored.GetScalar(Scalar::SceneColorScale), 0.000244140625f, 1e-8f);
 }
@@ -151,14 +154,14 @@ TEST(OptionsStoreTests, EveryLayerAtCustomGivesTheDefaultsOfBeforeTheLayers)
 {
     OptionsStore store{};
 
-    // The flags of the layers start in Custom (Obs aside) and the Custom value of each one is what Minimal showed before Custom.
+    // The flags of the layers start in Custom (the engine interaction aside, which starts Off) and the Custom value of each one is what Minimal showed before Custom.
     for (const FlagInfo& info : k_Flags)
     {
-        EXPECT_EQ(store.IsEnabled(info.Id), info.Default) << info.Key;
+        EXPECT_EQ(store.IsEnabled(info.Id), info.Default && info.Owner != Layer::EngineInteraction) << info.Key;
         if (info.Owner != Layer::Count) EXPECT_EQ(store.IsCustom(info.Id), info.Default) << info.Key;
     }
 
-    // The same with every layer put at Custom, Obs included.
+    // The same with every layer put at Custom, the engine interaction included.
     SetAllLevels(store, Level::Custom);
 
     for (const FlagInfo& info : k_Flags)
@@ -264,9 +267,9 @@ TEST(OptionsStoreTests, TheCustomValuesAreSavedByTheirKeyAndLoadedBackWithoutMov
 
 namespace
 {
-    // The eight blocks of the View layer, in the order of the focus.
-    constexpr std::array<Flag, 8> k_ViewBlockFlags{ Flag::ViewNavigation, Flag::ViewProbes, Flag::ViewSight, Flag::ViewAimHit, Flag::ViewSeen,
-        Flag::ViewUnknown, Flag::ViewFlags, Flag::ViewSounds };
+    // The nine blocks of the Perception layer, in the order of the focus.
+    constexpr std::array<Flag, 9> k_ViewBlockFlags{ Flag::ViewNavigation, Flag::ViewProbes, Flag::ViewSight, Flag::ViewAimHit, Flag::ViewSeen,
+        Flag::ViewUnknown, Flag::ViewObjectives, Flag::ViewSounds, Flag::ViewInteraction };
 }
 
 TEST(OptionsStoreTests, TheViewBlocksAreOnAtCustomByDefaultOffAtOffAndOnAtFull)
@@ -276,42 +279,157 @@ TEST(OptionsStoreTests, TheViewBlocksAreOnAtCustomByDefaultOffAtOffAndOnAtFull)
     for (const Flag flag : k_ViewBlockFlags)
     {
         const FlagInfo& info{ k_Flags[static_cast<std::size_t>(flag)] };
-        EXPECT_EQ(info.Owner, Layer::View) << info.Key;
-        EXPECT_EQ(info.Section, Section::Main) << info.Key;
+        EXPECT_EQ(info.Owner, Layer::Perception) << info.Key;
         EXPECT_TRUE(info.Default) << info.Key;
         EXPECT_TRUE(store.IsCustom(flag)) << info.Key;
         EXPECT_TRUE(store.IsEnabled(flag)) << info.Key;
     }
 
-    store.SetLevel(Layer::View, Level::Off);
+    store.SetLevel(Layer::Perception, Level::Off);
     for (const Flag flag : k_ViewBlockFlags) EXPECT_FALSE(store.IsEnabled(flag));
 
-    store.SetLevel(Layer::View, Level::Full);
+    store.SetLevel(Layer::Perception, Level::Full);
     for (const Flag flag : k_ViewBlockFlags) EXPECT_TRUE(store.IsEnabled(flag));
 
     // One block off in Custom leaves the others on and is saved by its own key.
     store.SetCustom(Flag::ViewSounds, false);
-    EXPECT_EQ(store.GetLevel(Layer::View), Level::Custom);
+    EXPECT_EQ(store.GetLevel(Layer::Perception), Level::Custom);
     EXPECT_FALSE(store.IsEnabled(Flag::ViewSounds));
     EXPECT_TRUE(store.IsEnabled(Flag::ViewSight));
     EXPECT_NE(Snapshot(store).find("Viewer_Custom_ViewSounds=0\n"), std::string::npos);
 }
 
-TEST(OptionsStoreTests, TheEngineInteractionFlagsStayInTheViewLayerUnderTheirOwnSection)
+TEST(OptionsStoreTests, TheEngineInteractionFlagsAreTheirOwnLayerOffByDefaultAndKeepTheirSavedKeys)
 {
     constexpr std::array<Flag, 7> k_Engine{ Flag::InteractionObject, Flag::InteractionMelee, Flag::InteractionAim, Flag::InteractionAimHitPoint,
         Flag::InteractionLink, Flag::InteractionAffordanceDetails, Flag::AffordanceAll };
 
+    const auto& layer{ k_Layers[static_cast<std::size_t>(Layer::EngineInteraction)] };
+    EXPECT_STREQ(layer.Key, "LayerEngineInteraction");
+    EXPECT_STREQ(layer.Label, "Engine interaction (local player)");
+    EXPECT_EQ(layer.Default, Level::Off);
+
+    OptionsStore store{};
+    EXPECT_EQ(store.GetLevel(Layer::EngineInteraction), Level::Off);
+
     for (const Flag flag : k_Engine)
     {
         const FlagInfo& info{ k_Flags[static_cast<std::size_t>(flag)] };
-        EXPECT_EQ(info.Owner, Layer::View) << info.Key;
-        EXPECT_EQ(info.Section, Section::Engine) << info.Key;
+        EXPECT_EQ(info.Owner, Layer::EngineInteraction) << info.Key;
         EXPECT_NE(std::string_view{ info.Label }.find("(local player)"), std::string_view::npos) << info.Key;
+        EXPECT_FALSE(store.IsEnabled(flag)) << info.Key;
     }
 
-    // Nothing else is in that section.
-    EXPECT_EQ(std::ranges::count_if(k_Flags, [](const FlagInfo& info) { return info.Section == Section::Engine; }), 7);
+    // Nothing else belongs to the layer.
+    EXPECT_EQ(std::ranges::count_if(k_Flags, [](const FlagInfo& info) { return info.Owner == Layer::EngineInteraction; }), 7);
+
+    // The Custom values saved by the keys they always had load into the new layer, and the layer shows them once it is at Custom.
+    OptionsStore restored{};
+    restored.Load("Custom_InteractionMelee", "0");
+    restored.Load("Custom_InteractionLink", "1");
+    restored.Load("LayerEngineInteraction", "1");
+    EXPECT_EQ(restored.GetLevel(Layer::EngineInteraction), Level::Custom);
+    EXPECT_FALSE(restored.IsEnabled(Flag::InteractionMelee));
+    EXPECT_TRUE(restored.IsEnabled(Flag::InteractionLink));
+    EXPECT_TRUE(restored.IsEnabled(Flag::InteractionObject));
+    EXPECT_NE(Snapshot(restored).find("Viewer_Custom_InteractionMelee=0\n"), std::string::npos);
+    EXPECT_NE(Snapshot(restored).find("Viewer_LayerEngineInteraction=1\n"), std::string::npos);
+}
+
+TEST(OptionsStoreTests, TheLayerOfTheViewKeepsItsKeyAndIsShownAsPerception)
+{
+    const auto& info{ k_Layers[static_cast<std::size_t>(Layer::Perception)] };
+    EXPECT_STREQ(info.Key, "LayerView");
+    EXPECT_STREQ(info.Label, "Perception");
+
+    OptionsStore restored{};
+    restored.Load("LayerView", "2");
+    EXPECT_EQ(restored.GetLevel(Layer::Perception), Level::Full);
+}
+
+TEST(OptionsStoreTests, TheObsLayerIsGoneAndItsSavedLevelBecomesTheObjectivesCheckbox)
+{
+    // No layer named Obs any more, and it is never written again.
+    for (const auto& info : k_Layers) EXPECT_STRNE(info.Key, "LayerObs");
+    EXPECT_EQ(Snapshot(OptionsStore{}).find("LayerObs"), std::string::npos);
+
+    // Without anything saved, the block is on.
+    OptionsStore none{};
+    EXPECT_TRUE(none.IsCustom(Flag::ViewObjectives));
+
+    // The old level decides the checkbox: Off off, Custom and Full on.
+    constexpr std::array<std::pair<std::string_view, bool>, 3> k_Levels{ { { "0", false }, { "1", true }, { "2", true } } };
+
+    for (const auto& [value, expected] : k_Levels)
+    {
+        OptionsStore store{};
+        store.Load("LayerObs", value);
+        EXPECT_EQ(store.IsCustom(Flag::ViewObjectives), expected) << value;
+        EXPECT_EQ(store.GetLevel(Layer::Perception), Level::Custom) << value;
+        EXPECT_EQ(Snapshot(store).find("LayerObs"), std::string::npos) << value;
+    }
+
+    // A value that is not a level is ignored.
+    OptionsStore invalid{};
+    invalid.Load("LayerObs", "9");
+    invalid.Load("LayerObs", "x");
+    EXPECT_TRUE(invalid.IsCustom(Flag::ViewObjectives));
+
+    // The checkbox saved itself wins, whatever the order of the lines of the file.
+    OptionsStore before{};
+    before.Load("LayerObs", "0");
+    before.Load("Custom_ViewObjectives", "1");
+    EXPECT_TRUE(before.IsCustom(Flag::ViewObjectives));
+
+    OptionsStore after{};
+    after.Load("Custom_ViewObjectives", "1");
+    after.Load("LayerObs", "0");
+    EXPECT_TRUE(after.IsCustom(Flag::ViewObjectives));
+
+    OptionsStore savedOff{};
+    savedOff.Load("Custom_ViewObjectives", "0");
+    savedOff.Load("LayerObs", "2");
+    EXPECT_FALSE(savedOff.IsCustom(Flag::ViewObjectives));
+
+    // A reset forgets that it was loaded: the old level decides again.
+    savedOff.ResetToDefaults();
+    savedOff.Load("LayerObs", "0");
+    EXPECT_FALSE(savedOff.IsCustom(Flag::ViewObjectives));
+
+    // The scalar of its arrows moved to the layer without changing its key.
+    EXPECT_EQ(k_Scalars[static_cast<std::size_t>(Scalar::ObsArrowLength)].Owner, Layer::Perception);
+    EXPECT_STREQ(k_Scalars[static_cast<std::size_t>(Scalar::ObsArrowLength)].Key, "ObsArrowLength");
+}
+
+TEST(OptionsStoreTests, TheTableOfObsBlocksHasOneRowPerBlockAndNamesItsFlag)
+{
+    static_assert(k_ViewBlockCount == k_ViewBlockFlags.size());
+
+    for (std::size_t i{ 0 }; i < k_ViewBlockCount; ++i)
+    {
+        const ViewFocus block{ static_cast<ViewFocus>(i + 1) };
+        EXPECT_EQ(k_ViewBlocks[i].Block, block) << i;
+        EXPECT_EQ(std::string{ "View" } + k_ViewBlocks[i].Name, k_Flags[static_cast<std::size_t>(FlagOfViewFocus(block))].Key) << i;
+        EXPECT_EQ(ViewBlockOfFlag(FlagOfViewFocus(block)), block) << i;
+        EXPECT_EQ(IsViewBlockInObs(block), k_ViewBlocks[i].IsObs) << i;
+    }
+
+    // v2 carries the rays, the probes, the four arrows and the interaction. Neither the focus values nor the flags that are not blocks are in it.
+    for (const Flag flag : { Flag::ViewNavigation, Flag::ViewProbes, Flag::ViewObjectives, Flag::ViewInteraction })
+    {
+        EXPECT_TRUE(IsViewBlockInObs(ViewBlockOfFlag(flag)));
+    }
+
+    for (const Flag flag : { Flag::ViewSight, Flag::ViewAimHit, Flag::ViewSeen, Flag::ViewUnknown, Flag::ViewSounds })
+    {
+        EXPECT_FALSE(IsViewBlockInObs(ViewBlockOfFlag(flag)));
+    }
+
+    EXPECT_FALSE(IsViewBlockInObs(ViewFocus::None));
+    EXPECT_FALSE(IsViewBlockInObs(ViewFocus::ObsOnly));
+    EXPECT_EQ(ViewBlockOfFlag(Flag::Labels), ViewFocus::None);
+    EXPECT_EQ(ViewBlockOfFlag(Flag::InteractionObject), ViewFocus::None);
+    EXPECT_EQ(ViewBlockOfFlag(Flag::Count), ViewFocus::None);
 }
 
 TEST(OptionsStoreTests, TheViewFocusIsSavedAsANumberAndAValueOutOfRangeLoadsAsNone)
@@ -329,6 +447,10 @@ TEST(OptionsStoreTests, TheViewFocusIsSavedAsANumberAndAValueOutOfRangeLoadsAsNo
     restored.Load("ViewFocus", "8");
     EXPECT_EQ(restored.GetViewFocus(), ViewFocus::Sounds);
     restored.Load("ViewFocus", "9");
+    EXPECT_EQ(restored.GetViewFocus(), ViewFocus::Interaction);
+    restored.Load("ViewFocus", "10");
+    EXPECT_EQ(restored.GetViewFocus(), ViewFocus::ObsOnly);
+    restored.Load("ViewFocus", "11");
     EXPECT_EQ(restored.GetViewFocus(), ViewFocus::None);
     restored.Load("ViewFocus", "3");
     restored.Load("ViewFocus", "-1");
@@ -337,11 +459,17 @@ TEST(OptionsStoreTests, TheViewFocusIsSavedAsANumberAndAValueOutOfRangeLoadsAsNo
     restored.Load("ViewFocus", "x");
     EXPECT_EQ(restored.GetViewFocus(), ViewFocus::None);
 
-    restored.SetViewFocus(ViewFocus::Flags);
+    // The number the block of the flags had is the block of the objectives now.
+    restored.Load("ViewFocus", "7");
+    EXPECT_EQ(restored.GetViewFocus(), ViewFocus::Objectives);
+    EXPECT_EQ(static_cast<int>(ViewFocus::Objectives), 7);
+    EXPECT_EQ(FlagOfViewFocus(ViewFocus::Objectives), Flag::ViewObjectives);
+
+    restored.SetViewFocus(ViewFocus::Objectives);
     restored.ResetToDefaults();
     EXPECT_EQ(restored.GetViewFocus(), ViewFocus::None);
 
-    // Every focus but None names its block's flag, in the order of the checkboxes.
+    // Every block names its flag, in the order of the checkboxes.
     for (std::size_t i{ 0 }; i < k_ViewBlockFlags.size(); ++i)
     {
         EXPECT_EQ(FlagOfViewFocus(static_cast<ViewFocus>(i + 1)), k_ViewBlockFlags[i]) << i;
@@ -353,15 +481,15 @@ TEST(OptionsStoreTests, TheFocusDimsEveryBlockButTheOneInFocus)
     constexpr float k_Dimmed{ 0.25f };
 
     // Nothing in focus: every block as usual.
-    for (std::size_t block{ 1 }; block < static_cast<std::size_t>(ViewFocus::Count); ++block)
+    for (std::size_t block{ 1 }; block <= k_ViewBlockCount; ++block)
     {
         EXPECT_EQ(ViewBlockFactorOf(ViewFocus::None, static_cast<ViewFocus>(block), k_Dimmed), 1.0f);
     }
 
-    // One in focus: it keeps full strength and the other seven are dimmed.
-    for (std::size_t focus{ 1 }; focus < static_cast<std::size_t>(ViewFocus::Count); ++focus)
+    // One in focus: it keeps full strength and the other eight are dimmed.
+    for (std::size_t focus{ 1 }; focus <= k_ViewBlockCount; ++focus)
     {
-        for (std::size_t block{ 1 }; block < static_cast<std::size_t>(ViewFocus::Count); ++block)
+        for (std::size_t block{ 1 }; block <= k_ViewBlockCount; ++block)
         {
             const float factor{ ViewBlockFactorOf(static_cast<ViewFocus>(focus), static_cast<ViewFocus>(block), k_Dimmed) };
             EXPECT_EQ(factor, focus == block ? 1.0f : k_Dimmed) << focus << " " << block;
@@ -369,19 +497,35 @@ TEST(OptionsStoreTests, TheFocusDimsEveryBlockButTheOneInFocus)
     }
 }
 
+TEST(OptionsStoreTests, ObsOnlyDimsExactlyTheBlocksThatAreNotInTheObservation)
+{
+    constexpr float k_Dimmed{ 0.25f };
+    std::size_t dimmed{ 0 };
+
+    for (std::size_t block{ 1 }; block <= k_ViewBlockCount; ++block)
+    {
+        const float factor{ ViewBlockFactorOf(ViewFocus::ObsOnly, static_cast<ViewFocus>(block), k_Dimmed) };
+        EXPECT_EQ(factor, k_ViewBlocks[block - 1].IsObs ? 1.0f : k_Dimmed) << k_ViewBlocks[block - 1].Name;
+        if (factor != 1.0f) ++dimmed;
+    }
+
+    // The five blocks that are only for the person watching: sight, aim hit, seen, unknown and sounds.
+    EXPECT_EQ(dimmed, 5u);
+}
+
 TEST(OptionsStoreTests, TheSavedValueOneOfALayerLoadsAsCustom)
 {
     OptionsStore store{};
-    store.SetLevel(Layer::View, Level::Full);
+    store.SetLevel(Layer::Perception, Level::Full);
 
     store.Load("LayerView", "1");
-    EXPECT_EQ(store.GetLevel(Layer::View), Level::Custom);
+    EXPECT_EQ(store.GetLevel(Layer::Perception), Level::Custom);
     store.Load("LayerView", "0");
-    EXPECT_EQ(store.GetLevel(Layer::View), Level::Off);
+    EXPECT_EQ(store.GetLevel(Layer::Perception), Level::Off);
     store.Load("LayerView", "2");
-    EXPECT_EQ(store.GetLevel(Layer::View), Level::Full);
+    EXPECT_EQ(store.GetLevel(Layer::Perception), Level::Full);
     store.Load("LayerView", "3");
-    EXPECT_EQ(store.GetLevel(Layer::View), Level::Custom);
+    EXPECT_EQ(store.GetLevel(Layer::Perception), Level::Custom);
 }
 
 TEST(OptionsStoreTests, ALayerOffTurnsItsFlagsOffAndFullAddsTheFullOnesAndShowsEveryObject)
@@ -528,7 +672,7 @@ TEST(OptionsStoreTests, ResetToDefaultsPutsTheLevelsBack)
 
     store.ResetToDefaults();
 
-    for (const auto& info : k_Layers) EXPECT_EQ(store.GetLevel(info.Id), info.Id == Layer::Obs ? Level::Off : Level::Custom);
+    for (const auto& info : k_Layers) EXPECT_EQ(store.GetLevel(info.Id), info.Id == Layer::EngineInteraction ? Level::Off : Level::Custom);
     EXPECT_FALSE(store.IsEnabled(Flag::HideGameHud));
 }
 

@@ -7,7 +7,6 @@ import :ViewPass;
 
 import Common.Engine.Type;
 import Common.Math.Type;
-import Common.Semantic.Type;
 import Engine.Render.Type;
 import Engine.Render.System;
 import Perception.Entities.Type;
@@ -28,12 +27,10 @@ namespace
     using Engine::Render::Type::VertexLayout;
     using Common::Math::Type::Vec3;
     using Common::Math::Type::k_WorldUp;
-    using Common::Semantic::Type::FlagState;
     using Bridge::Codec::Tick::Type::Tick;
     using Perception::Players::Type::Player;
     using Views::View::Type::View;
     using Views::View::Type::ViewChannel;
-    using Views::View::Type::ViewFlag;
     using Views::View::Type::ViewMode;
     using Views::View::Type::ViewOther;
     using Views::View::Type::ViewRelation;
@@ -53,13 +50,11 @@ namespace
     using DevTools::Viewer::Map::Type::ViewBlocksKeyOf;
     using DevTools::Viewer::Style::Type::Color;
 
-    using Common::Engine::Type::k_MaxPlayers;
     using Common::Engine::Type::k_NoHandle;
     using Views::Raycast::Type::Sight::k_SightHalfAngle;
     using Views::Raycast::Type::Sight::k_SightRange;
     using DevTools::Viewer::Map::Type::k_InitialCapacity;
     using DevTools::Viewer::Map::Type::k_MarkerLift;
-    using DevTools::Viewer::Style::Type::k_Selected;
     using DevTools::Viewer::Style::Type::k_ViewAlly;
     using DevTools::Viewer::Style::Type::k_ViewAllyDim;
     using DevTools::Viewer::Style::Type::k_SightEdgeAlpha;
@@ -82,18 +77,11 @@ namespace
     constexpr float k_MarkerHalfSize{ 0.25f };
     constexpr float k_RingRadius{ 0.35f };
     constexpr int k_RingSegments{ 16 };
-    constexpr float k_FlagHalfSize{ 0.5f };
-    constexpr float k_CarrierRingRadius{ 0.7f };
     constexpr float k_ElevationArrow{ 1.5f };
 
     // Sounds: the arrow is k_SoundMinLength long and grows up to k_SoundMaxLength with the intensity (clamped to 0..1).
     constexpr float k_SoundMinLength{ 2.0f };
     constexpr float k_SoundMaxLength{ 10.0f };
-
-    auto IsZero(const Vec3& v) -> bool
-    {
-        return v.X == 0.0f && v.Y == 0.0f && v.Z == 0.0f;
-    }
 
     auto Raised(const Vec3& p, float lift) -> Vec3
     {
@@ -156,23 +144,6 @@ namespace
         }
     }
 
-    auto AppendFlag(std::vector<Vertex>& vertices, const ViewFlag& flag, const Color& color) -> void
-    {
-        if (IsZero(flag.Position) && IsZero(flag.StandPosition)) return;
-
-        AppendCross(vertices, Raised(flag.Position, k_MarkerLift), k_FlagHalfSize, color);
-
-        if (flag.State != FlagState::Home && !IsZero(flag.StandPosition))
-        {
-            AppendArrow(vertices, flag.Position, flag.StandPosition, color, true);
-        }
-
-        if (flag.State == FlagState::Carried && flag.CarrierRow < k_MaxPlayers)
-        {
-            AppendCircle(vertices, flag.Position, k_WorldUp, k_CarrierRingRadius, k_RingSegments, k_Selected);
-        }
-    }
-
     auto AppendSound(std::vector<Vertex>& vertices, const Vec3& eye, const Vec3& direction, float intensity) -> void
     {
         const float fraction{ std::clamp(intensity, 0.0f, 1.0f) };
@@ -218,7 +189,6 @@ namespace
         SightEdge = SightBand0 + k_SightBandCount,
         Seen,
         Unknown,
-        Flags,
         Sounds,
 
         BatchCount
@@ -255,13 +225,6 @@ namespace
 
         if (blocks.Unknown && tick) AppendHidden(batches[Unknown].Scratch, view, *tick);
 
-        // note: Flags[0] is the flag of the team of the watched player, Flags[1] the rival one.
-        if (blocks.Flags)
-        {
-            AppendFlag(batches[Flags].Scratch, view.Flags[0], k_ViewAlly);
-            AppendFlag(batches[Flags].Scratch, view.Flags[1], k_ViewEnemy);
-        }
-
         for (std::size_t index{ 0 }; blocks.Sounds && index < view.SoundCount && index < view.Sounds.size(); ++index)
         {
             AppendSound(batches[Sounds].Scratch, eye, view.Sounds[index].Direction, view.Sounds[index].Intensity);
@@ -274,7 +237,6 @@ namespace
         if (batch < SightEdge + 1) return dim.Sight;
         if (batch == Seen) return dim.Seen;
         if (batch == Unknown) return dim.Unknown;
-        if (batch == Flags) return dim.Flags;
 
         return dim.Sounds;
     }

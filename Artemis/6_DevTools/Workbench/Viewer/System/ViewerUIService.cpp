@@ -50,7 +50,6 @@ namespace
     using DevTools::Viewer::Options::Type::LayerInfo;
     using DevTools::Viewer::Options::Type::Level;
     using DevTools::Viewer::Options::Type::ScalarInfo;
-    using DevTools::Viewer::Options::Type::Section;
     using DevTools::Viewer::Options::Type::ViewFocus;
     using DevTools::Gui::Format::System::TeamFormater;
     using DevTools::Gui::Style::Type::StatusKind;
@@ -62,10 +61,12 @@ namespace
     using DevTools::Viewer::Options::Type::DefaultCustomOf;
     using DevTools::Viewer::Options::Type::FlagOfViewFocus;
     using DevTools::Viewer::Options::Type::IsFlagOn;
+    using DevTools::Viewer::Options::Type::IsViewBlockInObs;
     using DevTools::Viewer::Options::Type::k_Flags;
     using DevTools::Viewer::Options::Type::k_LayerCount;
     using DevTools::Viewer::Options::Type::k_Layers;
     using DevTools::Viewer::Options::Type::k_Scalars;
+    using DevTools::Viewer::Options::Type::ViewBlockOfFlag;
     using DevTools::Viewer::Director::Type::k_DefaultShotRounds;
     using DevTools::Viewer::Director::Type::k_DefaultShotSeconds;
 
@@ -139,6 +140,15 @@ namespace
         if (!added.empty()) text += "\nFull adds: " + added + ".";
         if (!dropped.empty()) text += "\nFull drops: " + dropped + ".";
         return text;
+    }
+
+    // return: The text of a value of the focus in the combo: None, the label of the flag of a block, or the group of the blocks of the observation.
+    auto ViewFocusLabel(ViewFocus focus) -> const char*
+    {
+        if (focus == ViewFocus::None) return "None";
+        if (focus == ViewFocus::ObsOnly) return "Only [obs] blocks";
+
+        return k_Flags[static_cast<std::size_t>(FlagOfViewFocus(focus))].Label;
     }
 
     // return: Whether the layer has scalars of its own to show folded below its row.
@@ -688,31 +698,25 @@ namespace DevTools::Workbench::Viewer::System
     {
         bool hasOptions{ false };
 
-        // The checkboxes of the main section first, then the ones of the engine section under their own subtitle.
-        for (const Section section : { Section::Main, Section::Engine })
+        for (const FlagInfo& info : k_Flags)
         {
-            bool isFirst{ true };
+            if (info.Owner != layer.Id) continue;
 
-            for (const FlagInfo& info : k_Flags)
-            {
-                if (info.Owner != layer.Id || info.Section != section) continue;
+            hasOptions = true;
+            ImGui::PushID(info.Key);
 
-                if (isFirst && section == Section::Engine) ImGui::SeparatorText("Engine interaction (local player)");
+            // note: A block of the observation of the policy is marked [obs] (D405).
+            const bool isObs{ IsViewBlockInObs(ViewBlockOfFlag(info.Id)) };
+            const std::string label{ isObs ? std::string{ info.Label } + " [obs]" : std::string{ info.Label } };
 
-                isFirst = false;
-                ImGui::PushID(info.Key);
+            bool value{ m_OptionsStore.IsCustom(info.Id) };
+            if (ImGui::Checkbox(label.c_str(), &value)) m_OptionsStore.SetCustom(info.Id, value);
 
-                bool value{ m_OptionsStore.IsCustom(info.Id) };
-                if (ImGui::Checkbox(info.Label, &value)) m_OptionsStore.SetCustom(info.Id, value);
-
-                StatusGuiService::ShowTooltip(info.Tooltip);
-                ImGui::PopID();
-            }
-
-            hasOptions = hasOptions || !isFirst;
+            StatusGuiService::ShowTooltip(isObs ? (std::string{ info.Tooltip } + "\nPart of the observation of the policy (v2).").c_str() : info.Tooltip);
+            ImGui::PopID();
         }
 
-        if (layer.Id == Layer::View)
+        if (layer.Id == Layer::Perception)
         {
             hasOptions = true;
             this->DrawViewFocus();
@@ -732,10 +736,10 @@ namespace DevTools::Workbench::Viewer::System
         const ViewFocus current{ m_OptionsStore.GetViewFocus() };
 
         RowGuiService::LabelBeforeItem("Focus",
-            "Explains one block of the View at a time: the chosen block is drawn as usual and the other blocks are dimmed. None draws every block as usual.");
+            "Explains one block of the Perception layer at a time: the chosen block is drawn as usual and the other blocks are dimmed. Only [obs] blocks keeps the blocks of the observation of the policy and dims the rest. None draws every block as usual.");
 
         ImGui::PushID("ViewFocus");
-        const char* currentLabel{ current == ViewFocus::None ? "None" : k_Flags[static_cast<std::size_t>(FlagOfViewFocus(current))].Label };
+        const char* currentLabel{ ViewFocusLabel(current) };
 
         if (ImGui::BeginCombo("##focus", currentLabel))
         {
@@ -743,7 +747,7 @@ namespace DevTools::Workbench::Viewer::System
             {
                 const ViewFocus focus{ static_cast<ViewFocus>(i) };
                 const bool isSelected{ focus == current };
-                const char* label{ focus == ViewFocus::None ? "None" : k_Flags[static_cast<std::size_t>(FlagOfViewFocus(focus))].Label };
+                const char* label{ ViewFocusLabel(focus) };
 
                 if (ImGui::Selectable(label, isSelected)) m_OptionsStore.SetViewFocus(focus);
                 if (isSelected) ImGui::SetItemDefaultFocus();

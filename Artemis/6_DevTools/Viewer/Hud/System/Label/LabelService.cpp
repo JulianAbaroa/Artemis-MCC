@@ -74,8 +74,8 @@ namespace DevTools::Viewer::Hud::System
             FixtureLabels::Collect(m_Canvas, context);
         }
 
-        // note: The distances of the observation arrows (VW.17) are only drawn at the Full level of their layer.
-        if (m_OptionsStore.GetLevel(Layer::Obs) == Level::Full)
+        // note: The distances of the observation arrows (VW.17) are only drawn at the Full level of Perception, with the Objectives block on.
+        if (m_OptionsStore.GetLevel(Layer::Perception) == Level::Full && m_OptionsStore.IsEnabled(Flag::ViewObjectives))
         {
             ObsLabels::Collect(m_Canvas, context, m_SceneService.GetObsRows(), m_OptionsStore.GetScalar(Scalar::ObsArrowLength));
         }

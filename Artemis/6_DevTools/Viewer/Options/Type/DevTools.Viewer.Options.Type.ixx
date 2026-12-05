@@ -18,14 +18,14 @@ export namespace DevTools::Viewer::Options::Type
     // Family of options that is switched together by a Level. The order must follow k_Layers.
     enum class Layer : std::uint8_t
     {
-        View,
+        Perception,
         Players,
         Objects,
         Fixtures,
         World,
         Health,
         Card,
-        Obs,
+        EngineInteraction,
 
         Count
     };
@@ -36,13 +36,6 @@ export namespace DevTools::Viewer::Options::Type
         Off,
         Custom,
         Full
-    };
-
-    // Where the checkboxes of a layer are drawn inside its header: the main ones, then the ones that tune what the engine offers (a subtitle apart).
-    enum class Section : std::uint8_t
-    {
-        Main,
-        Engine
     };
 
     // On/off option. The order must follow k_Flags.
@@ -135,8 +128,9 @@ export namespace DevTools::Viewer::Options::Type
         ViewAimHit,
         ViewSeen,
         ViewUnknown,
-        ViewFlags,
+        ViewObjectives,
         ViewSounds,
+        ViewInteraction,
 
         Count
     };
@@ -167,8 +161,9 @@ export namespace DevTools::Viewer::Options::Type
         Count
     };
 
-    // The block of the View layer that is shown at full strength while the others are dimmed, to explain one at a time. None dims nothing. Saved as its number
-    // by k_ViewFocusKey. Blocks follow the order of the flags ViewNavigation..ViewSounds.
+    // The block of the Perception layer that is shown at full strength while the others are dimmed, to explain one at a time. None dims nothing, ObsOnly dims
+    // every block that is not part of the observation of the policy (k_ViewBlocks). Saved as its number by k_ViewFocusKey, so a value never changes: Objectives
+    // is the number the block of the flags had. The blocks Navigation..Interaction follow the order of the flags ViewNavigation..ViewInteraction.
     enum class ViewFocus : std::uint8_t
     {
         None,
@@ -178,8 +173,10 @@ export namespace DevTools::Viewer::Options::Type
         AimHit,
         Seen,
         Unknown,
-        Flags,
+        Objectives,
         Sounds,
+        Interaction,
+        ObsOnly,
 
         Count
     };
@@ -211,7 +208,6 @@ export namespace DevTools::Viewer::Options::Type
         const char* Tooltip{};
         bool Default{};
         bool IsInverted{};
-        Section Section{};
     };
 
     // Key is the name saved in the preferences file, so it must not change.
@@ -234,14 +230,40 @@ export namespace DevTools::Viewer::Options::Type
     // Key of the focus of the View layer in the preferences file (after the prefix). A value out of range loads as ViewFocus::None.
     inline constexpr const char* k_ViewFocusKey{ "ViewFocus" };
 
+    // One block of the Perception layer. Name is the key of its flag without the View prefix (and the name of the block in OBS_V2_VIEWER_BLOCKS of ctf.py).
+    struct ViewBlock
+    {
+        ViewFocus Block{};
+        const char* Name{};
+        bool IsObs{};
+    };
+
+    // The one table that says which blocks of the Perception layer are part of the observation of the policy (v2): the panel marks them [obs] and the focus
+    // ObsOnly dims the others (D405). One row per block, in the order of ViewFocus. A test compares it with OBS_V2_VIEWER_BLOCKS of ctf.py by parsing these
+    // rows: keep the layout of a row, and change both together.
+    inline constexpr std::size_t k_ViewBlockCount{ static_cast<std::size_t>(ViewFocus::Interaction) };
+
+    inline constexpr std::array<ViewBlock, k_ViewBlockCount> k_ViewBlocks
+    { {
+        { ViewFocus::Navigation, "Navigation", true },
+        { ViewFocus::Probes, "Probes", true },
+        { ViewFocus::Sight, "Sight", false },
+        { ViewFocus::AimHit, "AimHit", false },
+        { ViewFocus::Seen, "Seen", false },
+        { ViewFocus::Unknown, "Unknown", false },
+        { ViewFocus::Objectives, "Objectives", true },
+        { ViewFocus::Sounds, "Sounds", false },
+        { ViewFocus::Interaction, "Interaction", true },
+    } };
+
     inline constexpr std::size_t k_LayerCount{ static_cast<std::size_t>(Layer::Count) };
     inline constexpr std::size_t k_FlagCount{ static_cast<std::size_t>(Flag::Count) };
     inline constexpr std::size_t k_ScalarCount{ static_cast<std::size_t>(Scalar::Count) };
 
     inline constexpr std::array<LayerInfo, k_LayerCount> k_Layers
     { {
-        { Layer::View, "LayerView", "View",
-            "What the watched player knows and what the engine offers to interact with." },
+        { Layer::Perception, "LayerView", "Perception",
+            "Everything the agent perceives, in blocks: its rays, probes, field of view, aim hit, the players it sees, the objectives (the arrows of its observation), sounds and interaction. The blocks marked [obs] are part of the observation of the policy (v2), the others are only for the person watching." },
         { Layer::Players, "LayerPlayers", "Players",
             "Labels and markers of the players." },
         { Layer::Objects, "LayerObjects", "Objects",
@@ -254,8 +276,8 @@ export namespace DevTools::Viewer::Options::Type
             "Health bars over the damage sections." },
         { Layer::Card, "LayerCard", "Agent card",
             "Card of the selected player at the bottom left of the frame, with no flags of its own.\nCustom: name, health and shield bars, weapon in the hands.\nFull adds: other weapon, grenades, armor ability and energy, powerup, flag, zoom." },
-        { Layer::Obs, "LayerObs", "Agent observation",
-            "The two arrows that the policy of each Artemis agent receives in its observation, over the game, with no flags of its own.\nCustom: from its feet to the enemy flag (in the color of the rival team) and to its own stand (in the color of its team).\nFull adds: the distance of each arrow in world units, near its tip.", Level::Off },
+        { Layer::EngineInteraction, "LayerEngineInteraction", "Engine interaction (local player)",
+            "What the game engine offers the local player to interact with: the highlighted object, the melee and aim targets and the arrows to them. It is not what an agent perceives (that is the Agent interaction block of Perception).", Level::Off },
     } };
 
     inline constexpr std::array<FlagInfo, k_FlagCount> k_Flags
@@ -371,26 +393,26 @@ export namespace DevTools::Viewer::Options::Type
         { Flag::AimSpheres, Group::Layers, Layer::Players, Level::Custom, "AimSpheres", "Aim spheres",
             "Draws a sphere at each damage section of the objects.", true },
 
-        { Flag::InteractionObject, Group::Layers, Layer::View, Level::Custom, "InteractionObject", "Engine: highlighted object (local player)",
-            "Marks the object the game engine currently offers to interact with, with the interaction kind and detail.", true, false, Section::Engine },
+        { Flag::InteractionObject, Group::Layers, Layer::EngineInteraction, Level::Custom, "InteractionObject", "Engine: highlighted object (local player)",
+            "Marks the object the game engine currently offers to interact with, with the interaction kind and detail.", true },
 
-        { Flag::InteractionMelee, Group::Layers, Layer::View, Level::Custom, "InteractionMelee", "Engine: melee target (local player)",
-            "Marks the target the engine reports as available for melee.", true, false, Section::Engine },
+        { Flag::InteractionMelee, Group::Layers, Layer::EngineInteraction, Level::Custom, "InteractionMelee", "Engine: melee target (local player)",
+            "Marks the target the engine reports as available for melee.", true },
 
-        { Flag::InteractionAim, Group::Layers, Layer::View, Level::Custom, "InteractionAim", "Engine: aim target (local player)",
-            "Marks the object the local player is aiming at, with the target slot and model part.", true, false, Section::Engine },
+        { Flag::InteractionAim, Group::Layers, Layer::EngineInteraction, Level::Custom, "InteractionAim", "Engine: aim target (local player)",
+            "Marks the object the local player is aiming at, with the target slot and model part.", true },
 
-        { Flag::InteractionAimHitPoint, Group::Layers, Layer::View, Level::Custom, "InteractionAimHitPoint", "Engine: aim hit point (local player)",
-            "Marks where the local player's camera ray lands, with its distance.", true, false, Section::Engine },
+        { Flag::InteractionAimHitPoint, Group::Layers, Layer::EngineInteraction, Level::Custom, "InteractionAimHitPoint", "Engine: aim hit point (local player)",
+            "Marks where the local player's camera ray lands, with its distance.", true },
 
-        { Flag::InteractionLink, Group::Layers, Layer::View, Level::Custom, "InteractionLink", "Engine: arrow to target (local player)",
-            "Draws an arrow from the local player to each marked interaction target.", true, false, Section::Engine },
+        { Flag::InteractionLink, Group::Layers, Layer::EngineInteraction, Level::Custom, "InteractionLink", "Engine: arrow to target (local player)",
+            "Draws an arrow from the local player to each marked interaction target.", true },
 
-        { Flag::InteractionAffordanceDetails, Group::Layers, Layer::View, Level::Custom, "InteractionAffordanceDetails", "Engine: affordance details on target (local player)",
-            "Adds the behaviors and activation of the affordance matching the engine-highlighted object.", true, false, Section::Engine },
+        { Flag::InteractionAffordanceDetails, Group::Layers, Layer::EngineInteraction, Level::Custom, "InteractionAffordanceDetails", "Engine: affordance details on target (local player)",
+            "Adds the behaviors and activation of the affordance matching the engine-highlighted object.", true },
 
-        { Flag::AffordanceAll, Group::Layers, Layer::View, Level::Full, "AffordanceAll", "Engine: label every affordance (local player)",
-            "Labels every object the local player can currently interact with, with role, behaviors, activation and distance.", false, false, Section::Engine },
+        { Flag::AffordanceAll, Group::Layers, Layer::EngineInteraction, Level::Full, "AffordanceAll", "Engine: label every affordance (local player)",
+            "Labels every object the local player can currently interact with, with role, behaviors, activation and distance.", false },
 
         { Flag::FixtureTeleportLabels, Group::Layers, Layer::Fixtures, Level::Custom, "FixtureTeleportLabels", "Teleport labels",
             "Labels each teleporter with its kind (sender, receiver, two-way), channel, zone and what it lets through.", true },
@@ -459,7 +481,7 @@ export namespace DevTools::Viewer::Options::Type
             "The roster that the strip, the right and left arrows and the director's POV pick walk keeps only the Artemis bots. A selected human is then not in the roster.", false },
 
         { Flag::DrawOverlay, Group::Camera, Layer::Count, Level::Full, "DrawOverlay", "Draw overlay",
-            "Master switch of everything the Viewer draws over the game: off, no 3D pass and no 3D label is drawn, no layer (the agent observation included) and no GPU state is touched. On: each layer draws at its own level. The camera, the director and the selection keep working. The card, the strip and the F3 HUD have their own switches.", true },
+            "Master switch of everything the Viewer draws over the game: off, no 3D pass and no 3D label is drawn, no layer (the perception included) and no GPU state is touched. On: each layer draws at its own level. The camera, the director and the selection keep working. The card, the strip and the F3 HUD have their own switches.", true },
 
         { Flag::PlayerBodies, Group::Layers, Layer::Players, Level::Custom, "PlayerBodies", "Player bodies",
             "Collision meshes of the bodies of the players (the selected one in the selection color).", true },
@@ -473,29 +495,32 @@ export namespace DevTools::Viewer::Options::Type
         { Flag::FixtureZones, Group::Layers, Layer::Fixtures, Level::Custom, "FixtureZones", "Zones",
             "Translucent solids of the zones of the teleporters and of the objective spawns.", true },
 
-        { Flag::ViewNavigation, Group::Layers, Layer::View, Level::Custom, "ViewNavigation", "Navigation rays",
+        { Flag::ViewNavigation, Group::Layers, Layer::Perception, Level::Custom, "ViewNavigation", "Navigation rays",
             "The 14 rays of the body of the watched player (8 horizontal, 4 diagonal down, one down and one up), from its eye or the center of its biped.", true },
 
-        { Flag::ViewProbes, Group::Layers, Layer::View, Level::Custom, "ViewProbes", "Jump and crouch probes",
+        { Flag::ViewProbes, Group::Layers, Layer::Perception, Level::Custom, "ViewProbes", "Jump and crouch probes",
             "The two probes forward at the height of a jump and of a crouch.", true },
 
-        { Flag::ViewSight, Group::Layers, Layer::View, Level::Custom, "ViewSight", "Field of view",
+        { Flag::ViewSight, Group::Layers, Layer::Perception, Level::Custom, "ViewSight", "Field of view",
             "The cone of sight of the watched player (none in Full mode, which sees every living player without one).", true },
 
-        { Flag::ViewAimHit, Group::Layers, Layer::View, Level::Custom, "ViewAimHit", "Agent aim hit",
+        { Flag::ViewAimHit, Group::Layers, Layer::Perception, Level::Custom, "ViewAimHit", "Agent aim hit",
             "The ray along the aim of the watched player and where it lands, as the View of that agent has it (not the engine highlight of the local player).", true },
 
-        { Flag::ViewSeen, Group::Layers, Layer::View, Level::Custom, "ViewSeen", "Seen players",
+        { Flag::ViewSeen, Group::Layers, Layer::Perception, Level::Custom, "ViewSeen", "Seen players",
             "A line and a marker for each player the watched player sees, in the color of its relation (enemy, ally, none).", true },
 
-        { Flag::ViewUnknown, Group::Layers, Layer::View, Level::Custom, "ViewUnknown", "Unknown players",
+        { Flag::ViewUnknown, Group::Layers, Layer::Perception, Level::Custom, "ViewUnknown", "Unknown players",
             "In grey, the players the View does not contain.", true },
 
-        { Flag::ViewFlags, Group::Layers, Layer::View, Level::Custom, "ViewFlags", "Flags",
-            "The two flags as the View knows them: a line to the stand when away, the carrier ringed.", true },
+        { Flag::ViewObjectives, Group::Layers, Layer::Perception, Level::Custom, "ViewObjectives", "Objectives",
+            "The four arrows of the observation of each Artemis agent: to the enemy flag, the own stand, the own flag and the enemy stand, in the color of the team. The Full level adds the distance of each arrow near its tip.", true },
 
-        { Flag::ViewSounds, Group::Layers, Layer::View, Level::Custom, "ViewSounds", "Sounds",
+        { Flag::ViewSounds, Group::Layers, Layer::Perception, Level::Custom, "ViewSounds", "Sounds",
             "An arrow toward each sound the watched player hears.", true },
+
+        { Flag::ViewInteraction, Group::Layers, Layer::Perception, Level::Custom, "ViewInteraction", "Agent interaction",
+            "What the engine would have each Artemis agent use (the interaction of its View): a line to the target and the kind.", true },
     } };
 
     inline constexpr std::array<ScalarInfo, k_ScalarCount> k_Scalars
@@ -536,7 +561,7 @@ export namespace DevTools::Viewer::Options::Type
         { Scalar::LineWidth, Group::Layers, Layer::Count, "LineWidth", "Line width",
             "Width in pixels of every line the Viewer draws (arrows, rays, View, fixtures, limits, aim spheres), at 1080 of height. It scales with the height of the frame, so a video at another resolution looks the same.", 3.0f, 1.0f, 10.0f, "%.0f" },
 
-        { Scalar::ObsArrowLength, Group::Layers, Layer::Obs, "ObsArrowLength", "Obs arrow length",
+        { Scalar::ObsArrowLength, Group::Layers, Layer::Perception, "ObsArrowLength", "Obs arrow length",
             "Length in world units of the observation arrows. 0 draws each arrow to its target. Over 0 it is that long along the direction of the target (shorter if the target is nearer). The Full label shows the real distance at the tip of the drawn arrow.", 0.0f, 0.0f, 20.0f, "%.1f" },
 
         { Scalar::AnnouncerVolume, Group::Camera, Layer::Count, "AnnouncerVolume", "Announcer volume",
@@ -553,15 +578,34 @@ export namespace DevTools::Viewer::Options::Type
         return customValue;
     }
 
-    // return: The flag that draws the block a focus names. Not for ViewFocus::None.
+    // return: The flag that draws the block a focus names. Only for a block (Navigation to Interaction), not for None or ObsOnly.
     constexpr auto FlagOfViewFocus(ViewFocus focus) -> Flag
     {
         return static_cast<Flag>(static_cast<std::size_t>(Flag::ViewNavigation) + static_cast<std::size_t>(focus) - 1);
     }
 
-    // return: The opacity factor of a block of the View layer under a focus: 1 when nothing is in focus or the block is the one in focus, else dimmed.
+    // return: The block a flag draws, or ViewFocus::None when the flag is not the checkbox of a block of the Perception layer.
+    constexpr auto ViewBlockOfFlag(Flag flag) -> ViewFocus
+    {
+        if (flag < Flag::ViewNavigation || flag > Flag::ViewInteraction) return ViewFocus::None;
+
+        return static_cast<ViewFocus>(static_cast<std::size_t>(flag) - static_cast<std::size_t>(Flag::ViewNavigation) + 1);
+    }
+
+    // return: Whether the block is part of the observation of the policy (v2), from k_ViewBlocks. False for None and ObsOnly, which are not blocks.
+    constexpr auto IsViewBlockInObs(ViewFocus block) -> bool
+    {
+        if (block == ViewFocus::None || block >= ViewFocus::ObsOnly) return false;
+
+        return k_ViewBlocks[static_cast<std::size_t>(block) - 1].IsObs;
+    }
+
+    // return: The opacity factor of a block of the Perception layer under a focus: 1 when nothing is in focus or the block is the one in focus, else dimmed.
+    // ObsOnly keeps at 1 the blocks of the observation of the policy and dims the rest.
     constexpr auto ViewBlockFactorOf(ViewFocus focus, ViewFocus block, float dimmed) -> float
     {
+        if (focus == ViewFocus::ObsOnly) return IsViewBlockInObs(block) ? 1.0f : dimmed;
+
         return focus == ViewFocus::None || focus == block ? 1.0f : dimmed;
     }
 
@@ -587,6 +631,11 @@ export namespace DevTools::Viewer::Options::Type
         for (std::size_t i = 0; i < k_LayerCount; ++i)
         {
             if (static_cast<std::size_t>(k_Layers[i].Id) != i) return false;
+        }
+
+        for (std::size_t i = 0; i < k_ViewBlockCount; ++i)
+        {
+            if (static_cast<std::size_t>(k_ViewBlocks[i].Block) != i + 1) return false;
         }
 
         return true;
@@ -629,21 +678,21 @@ export namespace DevTools::Viewer::Options::Type
         return isLineLayerOn ? CollidableDraw::DepthOnly : CollidableDraw::None;
     }
 
-    // return: Whether some layer that draws lines or 3D overlay is not Off: the View (rays, cone), the observation arrows, the fixtures, the world limits and
-    // the players (aim spheres). They are the ones the depth of the live objects must occlude.
-    constexpr auto IsAnyLineLayerOn(Level view, Level obs, Level fixtures, Level world, Level players) -> bool
+    // return: Whether some layer that draws lines or 3D overlay is not Off: the Perception (rays, cone, objective arrows), the engine interaction, the
+    // fixtures, the world limits and the players (aim spheres). They are the ones the depth of the live objects must occlude.
+    constexpr auto IsAnyLineLayerOn(Level perception, Level engineInteraction, Level fixtures, Level world, Level players) -> bool
     {
-        return view != Level::Off || obs != Level::Off || fixtures != Level::Off || world != Level::Off || players != Level::Off;
+        return perception != Level::Off || engineInteraction != Level::Off || fixtures != Level::Off || world != Level::Off || players != Level::Off;
     }
 
     // return: Whether the Viewer asks the AI thread for the Views of every player (VW.17a, D385): it is active, nothing is in focus (no selected player) and
-    // the View layer or the observation layer is not Off, so each of them draws every agent.
-    constexpr auto DecideAllViewsWanted(bool isViewerActive, bool hasFocus, Level viewLevel, Level obsLevel) -> bool
+    // the Perception layer is not Off, so it draws every agent.
+    constexpr auto DecideAllViewsWanted(bool isViewerActive, bool hasFocus, Level perceptionLevel) -> bool
     {
-        return isViewerActive && !hasFocus && (viewLevel != Level::Off || obsLevel != Level::Off);
+        return isViewerActive && !hasFocus && perceptionLevel != Level::Off;
     }
 
-    // return: True if, with every layer at its default level (Custom, Off for Obs), each flag of a layer gives the value it had before the layers.
+    // return: True if, with every layer at its default level (Custom, Off for the engine interaction), each flag of a layer gives the value it had before the layers.
     consteval auto DoLayersKeepTheOldDefaults() -> bool
     {
         for (const FlagInfo& info : k_Flags)
@@ -653,10 +702,10 @@ export namespace DevTools::Viewer::Options::Type
             if (IsFlagOn(info, Level::Custom, DefaultCustomOf(info)) != info.Default) return false;
         }
 
-        // note: Only the observation layer may start off (VW.17): it changes the look of the frame for whoever has not asked for it.
+        // note: Only the engine interaction layer may start off (D410): it is the old interaction of the local player, which an agent view does not need.
         for (const LayerInfo& info : k_Layers)
         {
-            if (info.Default != Level::Custom && !(info.Id == Layer::Obs && info.Default == Level::Off)) return false;
+            if (info.Default != Level::Custom && !(info.Id == Layer::EngineInteraction && info.Default == Level::Off)) return false;
         }
 
         return true;

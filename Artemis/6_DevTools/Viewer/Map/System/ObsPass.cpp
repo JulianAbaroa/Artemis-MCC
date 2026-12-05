@@ -16,12 +16,12 @@ import Bridge.Codec.Tick.Type;
 import DevTools.Viewer.Geometry.System;
 import DevTools.Viewer.Interpolation.Type;
 import DevTools.Viewer.Map.Type;
-import DevTools.Viewer.Options.Type;
 import DevTools.Viewer.Style.Type;
 import std;
 
 namespace
 {
+    using Engine::Render::Type::SurfaceMode;
     using Engine::Render::Type::Vertex;
     using Engine::Render::Type::VertexLayout;
     using Common::Math::Type::Vec3;
@@ -32,7 +32,6 @@ namespace
     using Views::View::System::ObsTargetsOf;
     using Views::View::System::RivalTeamOf;
     using DevTools::Viewer::Geometry::System::AppendArrow;
-    using DevTools::Viewer::Options::Type::Level;
     using DevTools::Viewer::Style::Type::Color;
     using DevTools::Viewer::Style::Type::ColorOfTeam;
 
@@ -55,20 +54,22 @@ namespace
 namespace DevTools::Viewer::Map::System
 {
     auto ObsPass::Upload(ID3D11Device* device, ID3D11DeviceContext* context, const Tick* tick, const std::vector<std::size_t>& rows,
-        Level level, float arrowLength, const FramePoses& poses) -> void
+        bool isOn, float arrowLength, float dim, const FramePoses& poses) -> void
     {
         if (!device || !context) return;
 
-        // note: The vertices are the same at Minimal and Full (the distances of Full are labels), but the level is in the key all the same: a layer that
-        // is switched off and on again is uploaded again.
-        const std::uint32_t key{ ShownRowsKeyOf(rows, (poses.Revision * 4u + static_cast<std::uint32_t>(level)) ^ std::bit_cast<std::uint32_t>(arrowLength)) };
+        // note: The dimming of the focus changes no vertex, so it is kept before the gate.
+        m_Dim = dim;
+
+        // note: The block is in the key: a block that is switched off and on again is uploaded again.
+        const std::uint32_t key{ ShownRowsKeyOf(rows, (poses.Revision * 2u + (isOn ? 1u : 0u)) ^ std::bit_cast<std::uint32_t>(arrowLength)) };
         const std::uint64_t generation{ tick ? tick->Generation : 0 };
         if (m_Gate.IsCurrent(generation, key)) return;
 
         m_Gate.Mark(generation, key);
         m_VertexCount = 0;
 
-        if (!tick || !tick->Views || level == Level::Off) return;
+        if (!tick || !tick->Views || !isOn) return;
 
         std::vector<Vertex> vertices{};
 
@@ -116,7 +117,8 @@ namespace DevTools::Viewer::Map::System
     {
         if (!context || !m_VertexBuffer || m_VertexCount == 0) return;
 
-        pipeline.BindLines(context, VertexLayout::Colored);
+        // note: A dimmed block blends and still tests the depth, so the walls hide it as before.
+        pipeline.BindLines(context, VertexLayout::Colored, m_Dim < 1.0f ? SurfaceMode::Translucent : SurfaceMode::Opaque, m_Dim);
 
         Engine::Render::System::DrawVertexBuffer(context, m_VertexBuffer.Get(),
             m_VertexCount, D3D11_PRIMITIVE_TOPOLOGY_LINELIST);

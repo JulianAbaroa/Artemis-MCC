@@ -7,6 +7,10 @@ namespace
     // Start of the key of the Custom value of a flag of a layer (after the preference prefix).
     constexpr std::string_view k_CustomPrefix{ "Custom_" };
 
+    // Key (after the preference prefix) of the layer Obs that the Objectives block of Perception replaced (D410). It is only read, never written.
+    constexpr std::string_view k_LegacyObsLayerKey{ "LayerObs" };
+
+    using DevTools::Viewer::Options::Type::Flag;
     using DevTools::Viewer::Options::Type::FlagInfo;
     using DevTools::Viewer::Options::Type::Layer;
     using DevTools::Viewer::Options::Type::LayerInfo;
@@ -108,6 +112,7 @@ namespace DevTools::Viewer::Options::State
         }
         for (const ScalarInfo& info : k_Scalars) this->SetScalar(info.Id, info.Default);
         this->SetViewFocus(ViewFocus::None);
+        m_IsObjectivesCustomLoaded = false;
     }
 
     auto OptionsStore::Save(std::ostream& stream) const -> void
@@ -173,6 +178,21 @@ namespace DevTools::Viewer::Options::State
             return;
         }
 
+        if (key == k_LegacyObsLayerKey)
+        {
+            int parsed{ -1 };
+            const auto result = std::from_chars(value.data(), value.data() + value.size(), parsed);
+            const bool isValid{ result.ec == std::errc{} && parsed >= static_cast<int>(Level::Off) && parsed <= static_cast<int>(Level::Full) };
+
+            // note: The saved level of the old layer becomes the checkbox of the Objectives block, unless the checkbox itself was saved (in any order of the file).
+            if (isValid && !m_IsObjectivesCustomLoaded)
+            {
+                m_Customs[static_cast<std::size_t>(Flag::ViewObjectives)].store(parsed != static_cast<int>(Level::Off), std::memory_order_relaxed);
+            }
+
+            return;
+        }
+
         if (key.starts_with(k_CustomPrefix))
         {
             const std::string_view flagKey{ key.substr(k_CustomPrefix.size()) };
@@ -183,6 +203,7 @@ namespace DevTools::Viewer::Options::State
 
                 // note: Written directly, not by SetCustom: loading must not move the level of the layer.
                 m_Customs[static_cast<std::size_t>(info.Id)].store(value == "1" || value == "true", std::memory_order_relaxed);
+                if (info.Id == Flag::ViewObjectives) m_IsObjectivesCustomLoaded = true;
                 return;
             }
 

@@ -78,6 +78,10 @@ OWN_FLAG_OFFSET = RAYS_OFFSET + RAYS_SIZE
 ENEMY_STAND_OFFSET = OWN_FLAG_OFFSET + OWN_FLAG_SIZE
 ROLE_OFFSET = ENEMY_STAND_OFFSET + ENEMY_STAND_SIZE
 TAIL_SIZE = ROLE_OFFSET + ROLE_SIZE
+# The blocks of the Viewer perception layer (the View blocks of DevTools.Viewer.Options.Type k_ViewBlocks) that the v2 observation carries: Navigation (the
+# 14 rays of the body), Probes (the 2 probes), Objectives (the four arrows: 7-10, 14-17, the own flag and the enemy stand of the tail) and Interaction
+# (22-28). Names are the keys of the flags without the View prefix. A test compares this tuple with the C++ table: change both together (D405).
+OBS_V2_VIEWER_BLOCKS = ("Navigation", "Probes", "Objectives", "Interaction")
 # Roles (D394): the one-hot of v2. The environment gives all its agents the same one (config), pusher in E0-E0c.
 ROLE_PUSHER, ROLE_DEFENDER, ROLE_FREE = 0, 1, 2
 # Distances below this (world units) give a zero direction.

@@ -69,7 +69,6 @@ export namespace DevTools::Viewer::Map::Type
         bool AimHit{ true };
         bool Seen{ true };
         bool Unknown{ true };
-        bool Flags{ true };
         bool Sounds{ true };
     };
 
@@ -83,7 +82,6 @@ export namespace DevTools::Viewer::Map::Type
         float AimHit{ 1.0f };
         float Seen{ 1.0f };
         float Unknown{ 1.0f };
-        float Flags{ 1.0f };
         float Sounds{ 1.0f };
     };
 
@@ -91,7 +89,7 @@ export namespace DevTools::Viewer::Map::Type
     constexpr auto ViewBlocksKeyOf(const ViewBlocks& blocks) -> std::uint32_t
     {
         return (blocks.Navigation ? 1u : 0u) | (blocks.Probes ? 2u : 0u) | (blocks.Sight ? 4u : 0u) | (blocks.AimHit ? 8u : 0u)
-            | (blocks.Seen ? 16u : 0u) | (blocks.Unknown ? 32u : 0u) | (blocks.Flags ? 64u : 0u) | (blocks.Sounds ? 128u : 0u);
+            | (blocks.Seen ? 16u : 0u) | (blocks.Unknown ? 32u : 0u) | (blocks.Sounds ? 128u : 0u);
     }
 
     // Which fixture arrows the fixture pass draws, and how long the direction arrows are in world units.
