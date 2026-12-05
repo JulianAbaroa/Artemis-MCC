@@ -24,6 +24,10 @@ export namespace DevTools::Viewer::Roster::System
     // param isObservedBot: The observed player is an Artemis bot of the roster. It stays true while the bot is dead: the selection follows the player.
     auto DecidePossession(bool isOptionOn, bool isGameMode, std::uint32_t observed, bool isObservedBot) -> std::optional<std::uint32_t>;
 
+    // return: What the right (next) and left (previous) arrows act on (VW.24 B2, D343). Nothing while the Viewer is inactive or the menu is open, the shots
+    // while the director playlist plays, else the watched player. The up and down arrows are not the Viewer's: the spectator of the game uses them.
+    auto DecideArrowTarget(bool isViewerActive, bool isMenuVisible, bool isDirectorPlaying) -> Roster::Type::ArrowTarget;
+
     // Drops the rows that are not Artemis bots (no bot number), keeping the order of the rest.
     auto KeepAgents(std::vector<Roster::Type::RosterEntry>& roster) -> void;
 

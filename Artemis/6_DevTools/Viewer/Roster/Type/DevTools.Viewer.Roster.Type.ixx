@@ -11,6 +11,14 @@ namespace
 
 export namespace DevTools::Viewer::Roster::Type
 {
+    // What the right and left arrows do (VW.24 B2): nothing (not Viewer keys), step the watched player, or step the shot of the director.
+    enum class ArrowTarget : std::uint8_t
+    {
+        None,
+        Player,
+        Shot,
+    };
+
     // A player of the table as the arrow list sees it (VW.9b). The bot number is already resolved, so the ordering needs no bot store.
     struct RosterEntry
     {

@@ -3,6 +3,7 @@ module DevTools.Viewer.Roster.System;
 namespace
 {
     using Common::Engine::Type::k_NoHandle;
+    using DevTools::Viewer::Roster::Type::ArrowTarget;
     using DevTools::Viewer::Roster::Type::RosterEntry;
     using DevTools::Viewer::Roster::Type::RosterStrip;
     using Perception::Players::Type::Players;
@@ -48,6 +49,12 @@ namespace DevTools::Viewer::Roster::System
         const std::int64_t next{ (static_cast<std::int64_t>(*current) + delta) % size };
 
         return static_cast<std::size_t>(next < 0 ? next + size : next);
+    }
+
+    auto DecideArrowTarget(bool isViewerActive, bool isMenuVisible, bool isDirectorPlaying) -> ArrowTarget
+    {
+        if (!isViewerActive || isMenuVisible) return ArrowTarget::None;
+        return isDirectorPlaying ? ArrowTarget::Shot : ArrowTarget::Player;
     }
 
     auto DecidePossession(bool isOptionOn, bool isGameMode, std::uint32_t observed, bool isObservedBot) -> std::optional<std::uint32_t>
