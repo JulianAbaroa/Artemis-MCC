@@ -22,7 +22,6 @@ namespace
     constexpr float k_HeadLength{ 0.45f };
     constexpr float k_HeadWidth{ 0.2f };
     constexpr float k_Minimum{ 1e-5f };
-    constexpr float k_ReticleDotRatio{ 0.3f };
 
     struct Basis
     {
@@ -131,18 +130,10 @@ namespace DevTools::Viewer::Geometry::System
         AppendLine(out, VecMath::Subtract(center, offset), VecMath::Add(center, offset), color);
     }
 
-    auto AppendXMark(std::vector<Vertex>& out, const Vec3& center, const Vec3& axis, float halfSize, const Color& color) -> void
+    auto AppendRayTip(std::vector<Vertex>& out, const Vec3& at, bool isHit, float halfSize, float radius, int segments, const Color& color) -> void
     {
-        const Basis basis{ BasisAround(axis) };
-
-        AppendLine(out, ToWorld(center, basis, -halfSize, 0.0f, -halfSize), ToWorld(center, basis, halfSize, 0.0f, halfSize), color);
-        AppendLine(out, ToWorld(center, basis, -halfSize, 0.0f, halfSize), ToWorld(center, basis, halfSize, 0.0f, -halfSize), color);
-    }
-
-    auto AppendReticle(std::vector<Vertex>& out, const Vec3& center, const Vec3& normal, float radius, int segments, const Color& color) -> void
-    {
-        AppendCircle(out, center, normal, radius, segments, color);
-        AppendCross(out, center, radius * k_ReticleDotRatio, color);
+        if (isHit) AppendCross(out, at, halfSize, color);
+        else AppendCircle(out, at, Vec3{ 0.0f, 0.0f, 1.0f }, radius, segments, color);
     }
 
     auto AppendConeBand(std::vector<Vertex>& out, const Vec3& apex, const Vec3& axis, float halfAngle, float slantLength,

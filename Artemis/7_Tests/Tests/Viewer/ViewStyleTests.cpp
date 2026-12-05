@@ -18,8 +18,7 @@ namespace
     using DevTools::Viewer::Geometry::System::AppendDashes;
     using DevTools::Viewer::Geometry::System::AppendFreeSpace;
     using DevTools::Viewer::Geometry::System::AppendProbeBar;
-    using DevTools::Viewer::Geometry::System::AppendReticle;
-    using DevTools::Viewer::Geometry::System::AppendXMark;
+    using DevTools::Viewer::Geometry::System::AppendRayTip;
     using DevTools::Viewer::Geometry::System::ConeBandAlpha;
     using DevTools::Viewer::Style::Type::Color;
     using DevTools::Viewer::Style::Type::ColorOfTeam;
@@ -213,25 +212,29 @@ TEST(ViewStyleTests, DashesAreSeparateSegmentsOfTheLengthWithGapsAndTheLastOneIs
     EXPECT_TRUE(out.empty());
 }
 
-TEST(ViewStyleTests, TheMarksSitWhereTheyAreAskedAndTheXFaceTheAxis)
+TEST(ViewStyleTests, ARayThatHitEndsInACrossAndARayThatHitNothingInAnEmptyRing)
 {
-    const Vec3 center{ 3.0f, 3.0f, 0.0f };
+    const Vec3 at{ 3.0f, -2.0f, 1.5f };
 
-    std::vector<Vertex> cross{};
-    AppendXMark(cross, center, Vec3{ 0.0f, 0.0f, 1.0f }, 0.1f, k_Color);
-    ASSERT_EQ(cross.size(), 4u);
+    // A hit: the three segments of a cross centered on the point, no ring.
+    std::vector<Vertex> hit{};
+    AppendRayTip(hit, at, true, 0.06f, 0.12f, 12, k_Color);
+    ASSERT_EQ(hit.size(), 6u);
+    for (std::size_t index{ 0 }; index < hit.size(); index += 2)
+    {
+        EXPECT_NEAR(Distance(Position(hit[index]), at), 0.06f, 1.0e-5f);
+        EXPECT_NEAR(Distance(Position(hit[index + 1]), at), 0.06f, 1.0e-5f);
+    }
 
-    // An X around a vertical axis lies on the horizontal plane, centered, with its corners at 0.1 on each side.
-    for (const Vertex& vertex : cross) EXPECT_NEAR(vertex.Z, 0.0f, 1.0e-6f);
-    EXPECT_NEAR((cross[0].X + cross[1].X) * 0.5f, center.X, 1.0e-5f);
-    EXPECT_NEAR(Distance(Position(cross[0]), Position(cross[1])), 0.1f * 2.0f * std::numbers::sqrt2_v<float>, 1.0e-5f);
-
-    // The reticle is a ring (12 segments) and a cross (3 segments): 15 segments.
-    std::vector<Vertex> reticle{};
-    AppendReticle(reticle, center, Vec3{ 1.0f, 0.0f, 0.0f }, 0.2f, 12, k_Color);
-    EXPECT_EQ(reticle.size(), (12u + 3u) * 2u);
-
-    for (std::size_t index{ 0 }; index < 24; ++index) EXPECT_NEAR(Distance(Position(reticle[index]), center), 0.2f, 1.0e-4f);
+    // A miss: the 12 segments of a ring of the radius around the end, flat (horizontal), with nothing at its center.
+    std::vector<Vertex> miss{};
+    AppendRayTip(miss, at, false, 0.06f, 0.12f, 12, k_Color);
+    ASSERT_EQ(miss.size(), 24u);
+    for (const Vertex& vertex : miss)
+    {
+        EXPECT_NEAR(Distance(Position(vertex), at), 0.12f, 1.0e-4f);
+        EXPECT_NEAR(vertex.Z, at.Z, 1.0e-5f);
+    }
 }
 
 TEST(ViewStyleTests, TheColorsOfTheBlocksAreFarFromTheRedAndBlueOfTheTeams)
