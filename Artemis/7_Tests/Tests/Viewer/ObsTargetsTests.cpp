@@ -18,14 +18,19 @@ import std;
 namespace
 {
     using Common::Math::Type::Vec3;
+    using Common::Semantic::Type::FlagState;
     using Common::Team::Type::Team;
     using Perception::Details::Type::ObjectiveDetails;
     using Perception::Details::Type::StandDetail;
     using Perception::Players::Type::Player;
     using Perception::Players::Type::Players;
+    using Views::View::Type::ObsArrowStyle;
     using Views::View::Type::ObsTargets;
+    using Views::View::Type::k_ObsDistanceScale;
     using Views::View::Type::View;
     using Views::View::System::ObsArrowEnd;
+    using Views::View::System::ObsObjectiveEnd;
+    using Views::View::System::ObsPolicyLength;
     using Views::View::System::ObsTargetsOf;
     using Views::View::System::RivalTeamOf;
     using DevTools::Viewer::Options::State::OptionsStore;
@@ -33,6 +38,7 @@ namespace
     using DevTools::Viewer::Options::Type::DecideScenePasses;
     using DevTools::Viewer::Options::Type::Flag;
     using DevTools::Viewer::Options::Type::Layer;
+    using DevTools::Viewer::Options::Type::ObjectiveArrows;
     using DevTools::Viewer::Options::Type::Level;
     using DevTools::Viewer::Options::Type::Scalar;
     using DevTools::Viewer::Options::Type::ScenePasses;
@@ -354,4 +360,112 @@ TEST(ObsTargetsTests, TheNewFlagsBelongToTheirLayersAndAreOnByDefault)
     std::ostringstream saved{};
     store.Save(saved);
     EXPECT_EQ(saved.str().find("Viewer_ObjectModels"), std::string::npos);
+}
+
+TEST(ObsTargetsTests, TheStateOfEachFlagTravelsWithItsTarget)
+{
+    View view{ SidedView() };
+    view.Flags[0].State = FlagState::Dropped;
+    view.Flags[1].State = FlagState::Carried;
+
+    const ObsTargets targets{ ObsTargetsOf(view) };
+    EXPECT_EQ(targets.OwnFlagState, FlagState::Dropped);
+    EXPECT_EQ(targets.EnemyFlagState, FlagState::Carried);
+
+    // A flag that does not apply keeps the state of a flag at home, like a zero row.
+    view.Flags[1].HasFlag = false;
+    view.Flags[1].State = FlagState::Dropped;
+    EXPECT_EQ(ObsTargetsOf(view).EnemyFlagState, FlagState::Home);
+}
+
+TEST(ObsTargetsTests, ThePolicyLengthIsTheMaximumTimesTheTanhOfTheDistanceOverTheScale)
+{
+    // The scale is the one of the observation (DISTANCE_SCALE in ctf.py, compared by test_ctf.py).
+    EXPECT_FLOAT_EQ(k_ObsDistanceScale, 15.0f);
+
+    EXPECT_FLOAT_EQ(ObsPolicyLength(0.0f, 30.0f), 0.0f);
+    EXPECT_NEAR(ObsPolicyLength(15.0f, 30.0f), 30.0f * std::tanh(1.0f), 1e-4f);
+    EXPECT_NEAR(ObsPolicyLength(15.0f, 30.0f), 22.848f, 1e-2f);
+    EXPECT_NEAR(ObsPolicyLength(500.0f, 30.0f), 30.0f, 1e-3f);
+    EXPECT_LT(ObsPolicyLength(34.0f, 30.0f), 30.0f);
+    EXPECT_NEAR(ObsPolicyLength(10.0f, 40.0f), 40.0f * std::tanh(10.0f / 15.0f), 1e-4f);
+}
+
+TEST(ObsTargetsTests, NormalizedKeepsTheFlagLengthAndAlwaysReachesTheStand)
+{
+    const Vec3 from{ 0.0f, 0.0f, 0.0f };
+    const Vec3 target{ 100.0f, 0.0f, 0.0f };
+    const ObsArrowStyle shortFlags{ .IsPolicy = false, .FlagLength = 4.0f, .PolicyLength = 30.0f };
+    const ObsArrowStyle fullFlags{ .IsPolicy = false, .FlagLength = 0.0f, .PolicyLength = 30.0f };
+
+    EXPECT_FLOAT_EQ(ObsObjectiveEnd(from, target, 100.0f, false, shortFlags).X, 4.0f);
+    EXPECT_FLOAT_EQ(ObsObjectiveEnd(from, target, 100.0f, false, fullFlags).X, 100.0f);
+
+    // The stand is not cut by the flag length.
+    EXPECT_FLOAT_EQ(ObsObjectiveEnd(from, target, 100.0f, true, shortFlags).X, 100.0f);
+    EXPECT_FLOAT_EQ(ObsObjectiveEnd(from, target, 100.0f, true, fullFlags).X, 100.0f);
+}
+
+TEST(ObsTargetsTests, PolicyCutsTheFourArrowsAtTheLengthOfWhatThePolicyReceives)
+{
+    const Vec3 from{ 0.0f, 0.0f, 0.0f };
+    const Vec3 far{ 100.0f, 0.0f, 0.0f };
+    const Vec3 near{ 10.0f, 0.0f, 0.0f };
+    const ObsArrowStyle style{ .IsPolicy = true, .FlagLength = 4.0f, .PolicyLength = 30.0f };
+
+    for (const bool isStand : { false, true })
+    {
+        // A far target saturates close to L, whatever the flag length says.
+        EXPECT_NEAR(ObsObjectiveEnd(from, far, 100.0f, isStand, style).X, ObsPolicyLength(100.0f, 30.0f), 1e-3f);
+        EXPECT_LT(ObsObjectiveEnd(from, far, 100.0f, isStand, style).X, 30.0f);
+
+        // A target nearer than the length is reached.
+        EXPECT_FLOAT_EQ(ObsObjectiveEnd(from, near, 10.0f, isStand, style).X, 10.0f);
+    }
+
+    // The length follows the distance given (the one of the observation, from the feet), along the direction from the start of the arrow.
+    const Vec3 raised{ 0.0f, 0.0f, 0.6f };
+    const Vec3 tip{ ObsObjectiveEnd(raised, far, 30.0f, false, style) };
+    EXPECT_NEAR(std::sqrt(tip.X * tip.X + (tip.Z - 0.6f) * (tip.Z - 0.6f)), ObsPolicyLength(30.0f, 30.0f), 1e-3f);
+}
+
+TEST(ObsTargetsTests, TheObjectiveArrowsModeAndThePolicyLengthAreSavedByTheirKeys)
+{
+    OptionsStore store{};
+    EXPECT_EQ(store.GetObjectiveArrows(), ObjectiveArrows::Normalized);
+    EXPECT_FALSE(store.GetObsArrowStyle().IsPolicy);
+    EXPECT_FLOAT_EQ(store.GetObsArrowStyle().PolicyLength, 30.0f);
+    EXPECT_FLOAT_EQ(store.GetObsArrowStyle().FlagLength, 0.0f);
+
+    const auto& info{ k_Scalars[static_cast<std::size_t>(Scalar::PolicyArrowLength)] };
+    EXPECT_STREQ(info.Key, "PolicyArrowLength");
+    EXPECT_STREQ(info.Label, "Policy arrow length");
+    EXPECT_EQ(info.Owner, Layer::Perception);
+    EXPECT_FLOAT_EQ(info.Default, 30.0f);
+
+    store.SetObjectiveArrows(ObjectiveArrows::Policy);
+    store.SetScalar(Scalar::PolicyArrowLength, 40.0f);
+    store.SetScalar(Scalar::ObsArrowLength, 5.0f);
+    std::ostringstream saved{};
+    store.Save(saved);
+    EXPECT_NE(saved.str().find("Viewer_ObjectiveArrows=1\n"), std::string::npos);
+    EXPECT_NE(saved.str().find("Viewer_PolicyArrowLength=40.000\n"), std::string::npos);
+
+    const ObsArrowStyle style{ store.GetObsArrowStyle() };
+    EXPECT_TRUE(style.IsPolicy);
+    EXPECT_FLOAT_EQ(style.PolicyLength, 40.0f);
+    EXPECT_FLOAT_EQ(style.FlagLength, 5.0f);
+
+    // A value out of range or text loads as Normalized, and a reset goes back to it.
+    OptionsStore restored{};
+    restored.Load("ObjectiveArrows", "1");
+    EXPECT_EQ(restored.GetObjectiveArrows(), ObjectiveArrows::Policy);
+    restored.Load("ObjectiveArrows", "2");
+    EXPECT_EQ(restored.GetObjectiveArrows(), ObjectiveArrows::Normalized);
+    restored.Load("ObjectiveArrows", "1");
+    restored.Load("ObjectiveArrows", "x");
+    EXPECT_EQ(restored.GetObjectiveArrows(), ObjectiveArrows::Normalized);
+    restored.SetObjectiveArrows(ObjectiveArrows::Policy);
+    restored.ResetToDefaults();
+    EXPECT_EQ(restored.GetObjectiveArrows(), ObjectiveArrows::Normalized);
 }

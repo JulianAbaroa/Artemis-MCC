@@ -334,16 +334,31 @@ export namespace Views::View::Type
         std::array<ViewNotice, k_ViewNotices> Notices{};
     };
 
+    // Scale of the distances of the observation v2 (D396): the entries hold tanh(d / k_ObsDistanceScale) with d in world units. DISTANCE_SCALE in ctf.py is the
+    // same value, and a test compares both.
+    inline constexpr float k_ObsDistanceScale{ 15.0f };
+
+    // How the Viewer draws the length of the four arrows (D409). Normalized: the flags are FlagLength long (0 reaches the flag) and the stands always reach the
+    // stand. Policy: the four are PolicyLength * tanh(d / k_ObsDistanceScale) long, what the policy receives.
+    struct ObsArrowStyle
+    {
+        bool IsPolicy{};
+        float FlagLength{};
+        float PolicyLength{ 30.0f };
+    };
+
     // The four targets of the observation v2 of an agent (D396, D386): from its feet to the enemy flag, its own stand, its own flag and the enemy stand.
-    // note: A target that does not apply is false and zero, like the entries of the observation.
+    // note: A target that does not apply is false and zero, like the entries of the observation. The state of a flag is Home when it does not apply.
     struct ObsTargets
     {
         bool HasEnemyFlag{};
         Vec3 EnemyFlag{};
+        FlagState EnemyFlagState{};
         bool HasOwnStand{};
         Vec3 OwnStand{};
         bool HasOwnFlag{};
         Vec3 OwnFlag{};
+        FlagState OwnFlagState{};
         bool HasEnemyStand{};
         Vec3 EnemyStand{};
         Vec3 From{};

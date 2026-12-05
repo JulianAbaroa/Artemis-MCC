@@ -59,6 +59,16 @@ export namespace Views::View::System
     // length, the target. Else the point at that length from the start along the direction of the target.
     auto ObsArrowEnd(const Common::Math::Type::Vec3& from, const Common::Math::Type::Vec3& target, float length) -> Common::Math::Type::Vec3;
 
+    // return: The length of an arrow of the Policy style: maxLength * tanh(distance / k_ObsDistanceScale), the saturation of what the observation v2 holds.
+    // param distance: World units from the feet of the agent to the target (the distance of ObserveBatch).
+    auto ObsPolicyLength(float distance, float maxLength) -> float;
+
+    // return: The end of the arrow to an objective as the Viewer draws it (D409). Normalized: a flag as ObsArrowEnd with the length of the style, a stand
+    // always the stand. Policy: both as ObsArrowEnd with ObsPolicyLength(distance, ...). The pennant of a flag and the ring of a stand go at this point.
+    // param distance: World units from the feet of the agent to the target, not from where the arrow starts.
+    auto ObsObjectiveEnd(const Common::Math::Type::Vec3& from, const Common::Math::Type::Vec3& target, float distance, bool isStand,
+        const Views::View::Type::ObsArrowStyle& style) -> Common::Math::Type::Vec3;
+
     // return: The team that owns the rival stand of the team, the one the agent's enemy flag belongs to (the lowest stand handle if several, as
     // Flags[1] is chosen). Neutral for a team without a side or a game without a rival stand.
     auto RivalTeamOf(const Perception::Details::Type::ObjectiveDetails& objectives, Common::Team::Type::Team team) -> Common::Team::Type::Team;

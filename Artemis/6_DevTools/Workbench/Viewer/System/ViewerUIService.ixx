@@ -101,12 +101,15 @@ export namespace DevTools::Workbench::Viewer::System
         // the content of the layer (DrawLayerContent).
         auto DrawLayerRow(const LayerInfo& layer) -> void;
 
-        // Draws the checkboxes of a layer (its Custom values, which put the layer at Custom when touched). The ones of the engine section go under their own
-        // subtitle. The View layer adds the focus combo, and below them come its own scalars.
+        // Draws the checkboxes of a layer (its Custom values, which put the layer at Custom when touched). The Perception layer adds the focus combo and the
+        // length mode of the objective arrows, and below them come its own scalars.
         auto DrawLayerContent(const LayerInfo& layer) -> void;
 
         // Draws the combo that picks the focus of the View layer (the block shown at full strength, D402).
         auto DrawViewFocus() -> void;
+
+        // Draws the combo that picks how long the arrows of the Objectives block are (Normalized or Policy, D409).
+        auto DrawObjectiveArrows() -> void;
 
         // Draws the three buttons Off, Custom and Full of a layer in the given width, or a combo of that width when isCombo.
         auto DrawLevelSelector(Layer layer, float width, bool isCombo) -> void;

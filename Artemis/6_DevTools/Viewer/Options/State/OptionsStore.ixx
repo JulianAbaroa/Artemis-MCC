@@ -1,5 +1,6 @@
 export module DevTools.Viewer.Options.State;
 
+import Views.View.Type;
 import DevTools.Viewer.Options.Type;
 import std;
 
@@ -23,6 +24,8 @@ export namespace DevTools::Viewer::Options::State
         using Layer = DevTools::Viewer::Options::Type::Layer;
         using Level = DevTools::Viewer::Options::Type::Level;
         using Scalar = DevTools::Viewer::Options::Type::Scalar;
+        using ObsArrowStyle = Views::View::Type::ObsArrowStyle;
+        using ObjectiveArrows = DevTools::Viewer::Options::Type::ObjectiveArrows;
         using ViewFocus = DevTools::Viewer::Options::Type::ViewFocus;
 
     public:
@@ -59,6 +62,14 @@ export namespace DevTools::Viewer::Options::State
         auto GetViewFocus() const -> ViewFocus;
         auto SetViewFocus(ViewFocus focus) -> void;
 
+        // How the arrows of the Objectives block are as long (Normalized or Policy). Saved as Viewer_ObjectiveArrows.
+        auto GetObjectiveArrows() const -> ObjectiveArrows;
+        auto SetObjectiveArrows(ObjectiveArrows mode) -> void;
+
+        // return: The length style of the Objectives arrows from the mode and the scalars ObsArrowLength (flags) and PolicyArrowLength. ObsPass and ObsLabels
+        // take it, so they draw and label the same tip.
+        auto GetObsArrowStyle() const -> ObsArrowStyle;
+
         auto GetScalar(Scalar scalar) const -> float;
 
         // note: The value is clamped to the range of the scalar.
@@ -67,7 +78,7 @@ export namespace DevTools::Viewer::Options::State
         auto ResetToDefaults() -> void;
 
         // Writes every option as a "<prefix><key>=<value>" line: the level of each layer (0 Off, 1 Custom or 2 Full), the Custom value of each flag of a
-        // layer (Custom_<key>, 0 or 1), the focus of the Perception layer (ViewFocus, 0 to 10), the flags without a layer and the scalars.
+        // layer (Custom_<key>, 0 or 1), the focus of the Perception layer (ViewFocus, 0 to 10), the length mode of the objective arrows (ObjectiveArrows, 0 or 1), the flags without a layer and the scalars.
         auto Save(std::ostream& stream) const -> void;
 
         // Applies one saved option. Ignores unknown keys, which include the keys the flags of a layer were saved with before the layers (not Custom_<key>).
@@ -82,6 +93,7 @@ export namespace DevTools::Viewer::Options::State
         std::array<std::atomic<bool>, k_FlagCount> m_Customs{};   // the value of each flag of a layer at the level Custom (unused for the others)
         std::array<std::atomic<float>, k_ScalarCount> m_Scalars{};
         std::atomic<ViewFocus> m_ViewFocus{ ViewFocus::None };
+        std::atomic<ObjectiveArrows> m_ObjectiveArrows{ ObjectiveArrows::Normalized };
         bool m_IsObjectivesCustomLoaded{ false };   // Load saw Custom_ViewObjectives, so the saved level of the old Obs layer no longer decides it
     };
 }
