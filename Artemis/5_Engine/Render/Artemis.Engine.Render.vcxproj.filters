@@ -93,6 +93,12 @@
     <ClCompile Include="Type\Engine.Render.Type.ixx">
       <Filter>Type</Filter>
     </ClCompile>
+    <ClCompile Include="Window\Hook\GetRawInputDataDetour.cpp">
+      <Filter>Window\Hook</Filter>
+    </ClCompile>
+    <ClCompile Include="Window\Hook\GetRawInputDataDetour.ixx">
+      <Filter>Window\Hook</Filter>
+    </ClCompile>
     <ClCompile Include="Window\Hook\WndProcDetour.cpp">
       <Filter>Window\Hook</Filter>
     </ClCompile>

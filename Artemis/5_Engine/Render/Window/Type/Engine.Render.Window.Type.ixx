@@ -8,6 +8,9 @@ import std;
 
 export namespace Engine::Render::Window::Type
 {
+    // Signature of GetRawInputData from user32.
+    using GetRawInputDataFunction = auto(WINAPI*)(HRAWINPUT, UINT, LPVOID, PUINT, UINT) -> UINT;
+
     // Window message captured by the WndProc hook.
     struct WindowMessage
     {
