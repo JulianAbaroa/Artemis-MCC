@@ -214,6 +214,7 @@ namespace DevTools::Viewer::Map::System
                     blocks.Seen = m_OptionsStore.IsEnabled(Flag::ViewSeen);
                     blocks.Unknown = m_OptionsStore.IsEnabled(Flag::ViewUnknown);
                     blocks.Sounds = m_OptionsStore.IsEnabled(Flag::ViewSounds);
+                    blocks.Interaction = m_OptionsStore.IsEnabled(Flag::ViewInteraction);
 
                     // note: The focus (D403) draws its block as usual and dims the others. A block that is off is not drawn, so its factor does not matter.
                     const ViewFocus focus{ m_OptionsStore.GetViewFocus() };
@@ -225,6 +226,7 @@ namespace DevTools::Viewer::Map::System
                     dim.Seen = ViewBlockFactorOf(focus, ViewFocus::Seen, k_ViewDimFactor);
                     dim.Unknown = ViewBlockFactorOf(focus, ViewFocus::Unknown, k_ViewDimFactor);
                     dim.Sounds = ViewBlockFactorOf(focus, ViewFocus::Sounds, k_ViewDimFactor);
+                    dim.Interaction = ViewBlockFactorOf(focus, ViewFocus::Interaction, k_ViewDimFactor);
 
                     m_RaycastPass.Upload(frame.Device, frame.Context, tick->Views.get(), shownRows, blocks, dim, tick.get(), tick->Generation, m_FramePoses);
                     m_ViewPass.Upload(frame.Device, frame.Context, tick->Views.get(), shownRows, blocks, dim, tick.get(), tick->Generation, m_FramePoses);

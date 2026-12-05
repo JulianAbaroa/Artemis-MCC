@@ -2,11 +2,14 @@
 
 import Common.Math.Type;
 import Common.Semantic.Type;
+import Common.Engine.Type;
 import Common.Team.Type;
+import Blam.Runtime.Interaction.Type;
 import Perception.Details.Type;
 import Perception.Players.Type;
 import Views.View.Type;
 import Views.View.System;
+import DevTools.Viewer.Format.System;
 import DevTools.Viewer.Options.State;
 import DevTools.Viewer.Options.Type;
 import DevTools.Viewer.Roster.System;
@@ -17,17 +20,24 @@ import std;
 
 namespace
 {
+    using Common::Engine::Type::k_NoHandle;
     using Common::Math::Type::Vec3;
+    using Blam::Runtime::Interaction::Type::Alive::InteractionDetail;
+    using Blam::Runtime::Interaction::Type::Alive::InteractionKind;
+    using DevTools::Viewer::Format::System::InteractionFormater;
     using Common::Semantic::Type::FlagState;
     using Common::Team::Type::Team;
     using Perception::Details::Type::ObjectiveDetails;
     using Perception::Details::Type::StandDetail;
     using Perception::Players::Type::Player;
     using Perception::Players::Type::Players;
+    using Views::View::Type::InteractionMark;
     using Views::View::Type::ObsArrowStyle;
+    using Views::View::Type::ViewInteraction;
     using Views::View::Type::ObsTargets;
     using Views::View::Type::k_ObsDistanceScale;
     using Views::View::Type::View;
+    using Views::View::System::InteractionMarkOf;
     using Views::View::System::ObsArrowEnd;
     using Views::View::System::ObsObjectiveEnd;
     using Views::View::System::ObsPolicyLength;
@@ -37,6 +47,10 @@ namespace
     using DevTools::Viewer::Options::Type::DecideAllViewsWanted;
     using DevTools::Viewer::Options::Type::DecideScenePasses;
     using DevTools::Viewer::Options::Type::Flag;
+    using DevTools::Viewer::Options::Type::IsViewBlockInObs;
+    using DevTools::Viewer::Options::Type::ViewBlockFactorOf;
+    using DevTools::Viewer::Options::Type::ViewFocus;
+    using DevTools::Viewer::Options::Type::k_Flags;
     using DevTools::Viewer::Options::Type::Layer;
     using DevTools::Viewer::Options::Type::ObjectiveArrows;
     using DevTools::Viewer::Options::Type::Level;
@@ -468,4 +482,73 @@ TEST(ObsTargetsTests, TheObjectiveArrowsModeAndThePolicyLengthAreSavedByTheirKey
     restored.SetObjectiveArrows(ObjectiveArrows::Policy);
     restored.ResetToDefaults();
     EXPECT_EQ(restored.GetObjectiveArrows(), ObjectiveArrows::Normalized);
+}
+
+TEST(ObsTargetsTests, WithoutAKindThereIsNothingToDraw)
+{
+    for (const bool isPlaced : { false, true })
+    {
+        const InteractionMark mark{ InteractionMarkOf(ViewInteraction{ .Kind = InteractionKind::None, .Detail = InteractionDetail::None, .TargetHandle = k_NoHandle }, isPlaced) };
+        EXPECT_FALSE(mark.HasLabel);
+        EXPECT_FALSE(mark.HasTarget);
+
+        // A handle without a kind is not an interaction either.
+        const InteractionMark stale{ InteractionMarkOf(ViewInteraction{ .Kind = InteractionKind::None, .TargetHandle = 0xE5000001u }, isPlaced) };
+        EXPECT_FALSE(stale.HasLabel);
+        EXPECT_FALSE(stale.HasTarget);
+    }
+}
+
+TEST(ObsTargetsTests, AKindWithItsTargetInTheTickHasTheLabelTheLineAndTheRing)
+{
+    const InteractionMark mark{ InteractionMarkOf(ViewInteraction{ .Kind = InteractionKind::GrabObjective, .Detail = InteractionDetail::None, .TargetHandle = 0xE5A00002u }, true) };
+
+    EXPECT_TRUE(mark.HasLabel);
+    EXPECT_TRUE(mark.HasTarget);
+}
+
+TEST(ObsTargetsTests, AKindWhoseTargetIsNotInTheTickHasOnlyTheLabel)
+{
+    // The entity is not in Entities.
+    const InteractionMark missing{ InteractionMarkOf(ViewInteraction{ .Kind = InteractionKind::EnterVehicle, .TargetHandle = 0xE5000009u }, false) };
+    EXPECT_TRUE(missing.HasLabel);
+    EXPECT_FALSE(missing.HasTarget);
+
+    // No target handle at all, even if something says it is placed.
+    const InteractionMark none{ InteractionMarkOf(ViewInteraction{ .Kind = InteractionKind::GrabWeapon, .TargetHandle = k_NoHandle }, true) };
+    EXPECT_TRUE(none.HasLabel);
+    EXPECT_FALSE(none.HasTarget);
+}
+
+TEST(ObsTargetsTests, EveryKindOfInteractionHasATextAndTheOnesWithoutOneAreUnknown)
+{
+    // Every value of the enum, each with its own short text.
+    constexpr std::array<InteractionKind, 7> k_Kinds{ InteractionKind::None, InteractionKind::GrabWeapon, InteractionKind::GrabArmorAbility,
+        InteractionKind::TakeHealthStation, InteractionKind::EnterVehicle, InteractionKind::Hijack, InteractionKind::GrabObjective };
+
+    std::set<std::string> texts{};
+
+    for (const InteractionKind kind : k_Kinds)
+    {
+        const std::string text{ InteractionFormater::InteractionKindLabel(kind) };
+        EXPECT_FALSE(text.empty());
+        EXPECT_NE(text, "Unknown") << static_cast<int>(kind);
+        texts.insert(text);
+    }
+
+    EXPECT_EQ(texts.size(), k_Kinds.size());
+    EXPECT_STREQ(InteractionFormater::InteractionKindLabel(InteractionKind::GrabObjective), "Grab objective");
+    EXPECT_STREQ(InteractionFormater::InteractionKindLabel(InteractionKind::EnterVehicle), "Enter vehicle");
+    EXPECT_STREQ(InteractionFormater::InteractionKindLabel(static_cast<InteractionKind>(0x7F)), "Unknown");
+}
+
+TEST(ObsTargetsTests, TheInteractionBlockIsInTheObservationAndOnByDefault)
+{
+    OptionsStore store{};
+    EXPECT_TRUE(store.IsEnabled(Flag::ViewInteraction));
+    EXPECT_STREQ(k_Flags[static_cast<std::size_t>(Flag::ViewInteraction)].Label, "Agent interaction");
+    EXPECT_TRUE(IsViewBlockInObs(ViewFocus::Interaction));
+    EXPECT_EQ(ViewBlockFactorOf(ViewFocus::Sounds, ViewFocus::Interaction, 0.25f), 0.25f);
+    EXPECT_EQ(ViewBlockFactorOf(ViewFocus::Interaction, ViewFocus::Interaction, 0.25f), 1.0f);
+    EXPECT_EQ(ViewBlockFactorOf(ViewFocus::ObsOnly, ViewFocus::Interaction, 0.25f), 1.0f);
 }

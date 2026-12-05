@@ -27,6 +27,7 @@ namespace
     using DevTools::Viewer::Style::Type::k_TeamBlue;
     using DevTools::Viewer::Style::Type::k_TeamRed;
     using DevTools::Viewer::Style::Type::k_ViewAimHit;
+    using DevTools::Viewer::Style::Type::k_ViewInteraction;
     using DevTools::Viewer::Style::Type::k_ViewNavigation;
     using DevTools::Viewer::Style::Type::k_ViewProbes;
     using DevTools::Viewer::Style::Type::k_ViewSight;
@@ -246,11 +247,14 @@ TEST(ViewStyleTests, TheColorsOfTheBlocksAreFarFromTheRedAndBlueOfTheTeams)
         return std::sqrt((a.R - b.R) * (a.R - b.R) + (a.G - b.G) * (a.G - b.G) + (a.B - b.B) * (a.B - b.B));
     };
 
-    for (const Color& block : { k_ViewNavigation, k_ViewSight, k_ViewAimHit, k_ViewProbes })
+    for (const Color& block : { k_ViewNavigation, k_ViewSight, k_ViewAimHit, k_ViewProbes, k_ViewInteraction })
     {
         EXPECT_GT(distance(block, k_TeamRed), 0.4f);
         EXPECT_GT(distance(block, k_TeamBlue), 0.4f);
     }
+
+    // The agent interaction is a warm white: far from the other four blocks too.
+    for (const Color& other : { k_ViewNavigation, k_ViewSight, k_ViewAimHit, k_ViewProbes }) EXPECT_GT(distance(k_ViewInteraction, other), 0.2f);
 
     // The aim hit takes the color of the team of what it hits.
     EXPECT_EQ(ColorOfTeam(Common::Team::Type::Team::Red).R, k_TeamRed.R);

@@ -526,6 +526,12 @@
     <ClCompile Include="Hud\System\Label\ObsLabels.cpp">
       <Filter>Hud\System\Label</Filter>
     </ClCompile>
+    <ClCompile Include="Hud\System\Label\AgentInteractionLabels.cpp">
+      <Filter>Hud\System\Label</Filter>
+    </ClCompile>
+    <ClCompile Include="Hud\System\Label\AgentInteractionLabels.ixx">
+      <Filter>Hud\System\Label</Filter>
+    </ClCompile>
     <ClCompile Include="Hud\System\Label\ObsLabels.ixx">
       <Filter>Hud\System\Label</Filter>
     </ClCompile>

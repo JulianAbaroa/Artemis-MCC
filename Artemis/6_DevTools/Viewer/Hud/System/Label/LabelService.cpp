@@ -11,6 +11,7 @@ import Bridge.Codec.Tick.Type;
 import DevTools.Viewer.Collidable.Type;
 import DevTools.Viewer.Options.Type;
 import DevTools.Viewer.Roster.System;
+import DevTools.Viewer.Style.Type;
 import DevTools.Viewer.Hud.Type;
 import std;
 
@@ -19,6 +20,9 @@ namespace
     using DevTools::Viewer::Options::Type::Flag;
     using DevTools::Viewer::Options::Type::Layer;
     using DevTools::Viewer::Options::Type::Level;
+    using DevTools::Viewer::Options::Type::ViewBlockFactorOf;
+    using DevTools::Viewer::Options::Type::ViewFocus;
+    using DevTools::Viewer::Style::Type::k_ViewDimFactor;
     using Views::View::System::RaycastsOf;
     using Views::View::System::ViewPositionOf;
 }
@@ -77,6 +81,13 @@ namespace DevTools::Viewer::Hud::System
         if (m_OptionsStore.GetLevel(Layer::Perception) == Level::Full && m_OptionsStore.IsEnabled(Flag::ViewObjectives))
         {
             ObsLabels::Collect(m_Canvas, context, m_SceneService.GetObsRows(), m_OptionsStore.GetObsArrowStyle());
+        }
+
+        // note: The kind of what each agent would use (D410), with its detail at the Full level, dimmed by the focus like the other blocks.
+        if (m_OptionsStore.IsEnabled(Flag::ViewInteraction))
+        {
+            const float dim{ ViewBlockFactorOf(m_OptionsStore.GetViewFocus(), ViewFocus::Interaction, k_ViewDimFactor) };
+            AgentInteractionLabels::Collect(m_Canvas, context, m_SceneService.GetObsRows(), m_OptionsStore.GetLevel(Layer::Perception) == Level::Full, dim);
         }
 
         m_Canvas.Flush(*ImGui::GetBackgroundDrawList());

@@ -210,6 +210,8 @@
     <ClCompile Include="Hud\System\Label\LabelService.ixx" />
     <ClCompile Include="Hud\System\Label\ObjectLabels.cpp" />
     <ClCompile Include="Hud\System\Label\ObsLabels.cpp" />
+    <ClCompile Include="Hud\System\Label\AgentInteractionLabels.cpp" />
+    <ClCompile Include="Hud\System\Label\AgentInteractionLabels.ixx" />
     <ClCompile Include="Hud\System\Label\ObsLabels.ixx" />
     <ClCompile Include="Hud\System\Label\ObjectLabels.ixx" />
     <ClCompile Include="Hud\System\Label\PlayerLabels.cpp" />

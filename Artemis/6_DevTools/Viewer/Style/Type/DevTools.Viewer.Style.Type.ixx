@@ -70,6 +70,8 @@ export namespace DevTools::Viewer::Style::Type
     inline constexpr Color k_ViewHidden{ 0.45f, 0.45f, 0.45f };
     inline constexpr Color k_ViewRadar{ 0.30f, 0.90f, 0.90f };
     inline constexpr Color k_ViewSound{ 1.00f, 0.60f, 0.15f };
+    // The Agent interaction block of the Perception layer (D410): a warm white, far from the red and blue of the teams and from the other blocks.
+    inline constexpr Color k_ViewInteraction{ 0.95f, 0.92f, 0.80f };
 
     inline constexpr Color k_LimitKill{ 0.90f, 0.30f, 0.30f };
     inline constexpr Color k_LimitSoftKill{ 0.95f, 0.55f, 0.20f };

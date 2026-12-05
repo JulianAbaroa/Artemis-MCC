@@ -59,6 +59,11 @@ export namespace Views::View::System
     // length, the target. Else the point at that length from the start along the direction of the target.
     auto ObsArrowEnd(const Common::Math::Type::Vec3& from, const Common::Math::Type::Vec3& target, float length) -> Common::Math::Type::Vec3;
 
+    // return: What to draw of the interaction of an agent: nothing for Kind None, else the label, plus the line and ring to the target when the handle is not
+    // the null handle and its entity is placed in the tick.
+    // param isTargetPlaced: The Tick has the entity of TargetHandle.
+    auto InteractionMarkOf(const Views::View::Type::ViewInteraction& interaction, bool isTargetPlaced) -> Views::View::Type::InteractionMark;
+
     // return: The length of an arrow of the Policy style: maxLength * tanh(distance / k_ObsDistanceScale), the saturation of what the observation v2 holds.
     // param distance: World units from the feet of the agent to the target (the distance of ObserveBatch).
     auto ObsPolicyLength(float distance, float maxLength) -> float;

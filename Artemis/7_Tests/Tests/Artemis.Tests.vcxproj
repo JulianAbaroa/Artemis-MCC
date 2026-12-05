@@ -131,6 +131,13 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Roster\Type\DevTools.Viewer.Roster.Type.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Roster\System\RosterOrder.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Roster\System\RosterOrder.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Format\DevTools.Viewer.Format.System.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Format\System\Affordance\AffordanceFormater.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Format\System\Affordance\AffordanceFormater.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Format\System\Interaction\InteractionFormater.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Format\System\Interaction\InteractionFormater.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Format\System\Player\PlayerFormater.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Format\System\Player\PlayerFormater.cpp" />
     <ClCompile Include="Viewer\SelectionStoreTests.cpp" />
     <ClCompile Include="Workbench\SkipRequestTests.cpp" />
     <ClCompile Include="..\..\6_DevTools\Workbench\Skip\Type\DevTools.Workbench.Skip.Type.ixx" />

@@ -8,6 +8,7 @@ import :HealthLabels;
 import :InteractionLabels;
 import :FixtureLabels;
 import :ObsLabels;
+import :AgentInteractionLabels;
 
 import Perception.Classifier.Type;
 import DevTools.Viewer.Camera.System;

@@ -726,6 +726,13 @@ namespace Views::View::System
         return Vec3{ from.X + dx * scale, from.Y + dy * scale, from.Z + dz * scale };
     }
 
+    auto InteractionMarkOf(const ViewInteraction& interaction, bool isTargetPlaced) -> Views::View::Type::InteractionMark
+    {
+        if (interaction.Kind == InteractionKind::None) return Views::View::Type::InteractionMark{};
+
+        return Views::View::Type::InteractionMark{ .HasLabel = true, .HasTarget = isTargetPlaced && interaction.TargetHandle != k_NoHandle };
+    }
+
     auto ObsPolicyLength(float distance, float maxLength) -> float
     {
         return maxLength * std::tanh(distance / k_ObsDistanceScale);
