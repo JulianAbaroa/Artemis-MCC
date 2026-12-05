@@ -1,7 +1,6 @@
 export module DevTools.Workbench.Viewer.System;
 
 import Services.Observed.State;
-import Engine.Base.Memory.State;
 import Bridge.Codec.Tick.Type;
 import Bridge.Codec.Tick.State;
 import DevTools.Viewer.Options.Type;
@@ -26,7 +25,6 @@ export namespace DevTools::Workbench::Viewer::System
     {
     private:
         using ObservedPlayerStore = Services::Observed::State::ObservedPlayerStore;
-        using CamProbeStore = Engine::Base::Memory::State::CamProbeStore;
         using TickStore = Bridge::Codec::Tick::State::TickStore;
 
         using DirectorFile = DevTools::Viewer::Director::Type::DirectorFile;
@@ -46,7 +44,7 @@ export namespace DevTools::Workbench::Viewer::System
     public:
         // Builds the tooltip of each layer from the flag table.
         ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
-            InspectorService& inspectorService, DirectorStore& directorStore, CamProbeStore& camProbeStore);
+            InspectorService& inspectorService, DirectorStore& directorStore);
         ~ViewerUIService() = default;
 
         ViewerUIService(const ViewerUIService&) = delete;
@@ -62,7 +60,6 @@ export namespace DevTools::Workbench::Viewer::System
         TickStore& m_TickStore;
         InspectorService& m_InspectorService;
         DirectorStore& m_DirectorStore;
-        CamProbeStore& m_CamProbeStore;
 
         // The name typed for the next New or Rename of a sequence.
         std::array<char, k_SequenceNameSize> m_SequenceName{};
@@ -76,16 +73,13 @@ export namespace DevTools::Workbench::Viewer::System
         // Draws the preset combo. Only Debug can be picked for now.
         auto DrawPreset() -> void;
 
-        // Draws the Viewer switches (active, mode, zoom), the game HUD and first person switches and the camera scalars.
-        // note: Active, mode and zoom are runtime states and are not saved with the preferences.
+        // Draws the Viewer switches (active, mode), the Free camera static switch, the game HUD and first person switches and the camera scalars.
+        // note: Active and mode are runtime states and are not saved with the preferences.
         auto DrawCamera() -> void;
 
         // Draws the director (VW.14, VW.16): play and stop, the file of the map, the options, the buttons that add shots, the sequences and the library. The
         // shot that plays is marked.
         auto DrawDirector() -> void;
-
-        // TEMPORAL VW.24 A: the four controls of the CamProbe, in the camera section. They are not options: nothing is saved and all start off.
-        auto DrawCamProbe() -> void;
 
         // Draws the combo of the active sequence with New, Rename and Delete, and its list of shots, which is reordered by dragging. A shot dragged from the
         // library is inserted where it is dropped.

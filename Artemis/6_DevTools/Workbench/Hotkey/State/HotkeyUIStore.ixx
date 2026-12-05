@@ -36,7 +36,7 @@ export namespace DevTools::Workbench::Hotkey::State
         static constexpr std::uint32_t k_VkF4{ 0x73 };
         static constexpr std::uint32_t k_VkF6{ 0x75 };
 
-        const std::array<Binding, 18> m_Bindings
+        const std::array<Binding, 15> m_Bindings
         { {
             { Action::ToggleLauncher, Scope::UI, k_VkF2, false,
                 "Toggle Launcher", "F2", "Show or hide the launcher." },
@@ -63,7 +63,7 @@ export namespace DevTools::Workbench::Hotkey::State
                 "Director Play / Stop", "F7", "Plays the saved shots of the map in real time, or stops. Needs the Viewer active." },
 
             { Action::None, Scope::Viewer, 0, false,
-                "Director Add Fixed Shot", "INSERT", "Free camera. Saves the pose of the camera as a fixed shot of the director." },
+                "Director Add Fixed Shot", "INSERT", "Free camera. Saves the pose that is seen as a fixed shot of the director." },
 
             { Action::None, Scope::Viewer, 0, false,
                 "Director Next Shot", "RIGHT ARROW", "While the director plays, goes to the next shot." },
@@ -81,16 +81,7 @@ export namespace DevTools::Workbench::Hotkey::State
                 "Lock Menu", "SHIFT + 3", "Lock the menu position and disable mouse dragging." },
 
             { Action::None, Scope::Viewer, 0, false,
-                "Camera Speed", "CTRL + WHEEL", "Free camera. While Ctrl is held the camera moves at the custom speed and the wheel changes it." },
-
-            { Action::None, Scope::Viewer, 0, false,
-                "Camera Field of View", "WHEEL", "Free camera. Changes the field of view of the current zoom state." },
-
-            { Action::None, Scope::Viewer, 0, false,
                 "Select Object", "LEFT CLICK", "Free camera. Selects the object under the crosshair." },
-
-            { Action::None, Scope::Viewer, 0, false,
-                "Camera Zoom", "RIGHT CLICK", "Free camera. Turns the zoom on or off." },
         } };
     };
 }

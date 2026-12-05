@@ -1,83 +1,32 @@
 module DevTools.Viewer.Camera.System;
 
 import Common.Math.Type;
-import Common.Engine.Type;
 import Common.Math.System;
-import Views.View.Type;
-import Views.View.System;
-import DevTools.Viewer.Options.Type;
+import DevTools.Viewer.Camera.Type;
 import std;
 
 namespace
 {
-    using std::chrono::duration;
-
     namespace VecMath = Common::Math::System;
 
-    using DevTools::Viewer::Camera::Type::Key;
     using DevTools::Viewer::Camera::Type::Mode;
-    using DevTools::Viewer::Options::Type::Scalar;
     using Common::Math::Type::Vec3;
 
-    using Views::View::System::AimDirectionOf;
-    using Views::View::System::FindObservedView;
-    using Views::View::System::ViewPositionOf;
-
-    using Common::Engine::Type::k_NoHandle;
     using Common::Math::Type::k_WorldUp;
 
-    constexpr float k_LookSpeed{ 0.0025f };
     constexpr float k_MaxPitch{ 1.55334f };
-    constexpr float k_MaxDeltaTime{ 0.1f };
-
-    constexpr float k_MoveSpeed{ 3.0f };
-    constexpr float k_FastSpeed{ 30.0f };
-
-    constexpr float k_DegreesToRadians{ 0.0174532925f };
-
-    // Speed of the field of view transition. Higher is faster.
-    constexpr float k_FovSmoothing{ 12.0f };
-
 }
 
 namespace DevTools::Viewer::Camera::System
 {
-    auto CameraService::Update(const std::shared_ptr<const Tick>& tick, const Viewport& viewport, bool acceptInput, std::uint32_t seatHandle) -> void
+    auto DecideOwnCamera(bool isViewerActive, bool isFreeMode) -> bool
     {
-        const auto now = steady_clock::now();
+        return isViewerActive && isFreeMode;
+    }
 
-        float deltaTime = 0.0f;
-        if (m_IsLastUpdateSet)
-        {
-            deltaTime = duration<float>(now - m_LastUpdate).count();
-        }
-
-        m_LastUpdate = now;
-        m_IsLastUpdateSet = true;
-        deltaTime = std::clamp(deltaTime, 0.0f, k_MaxDeltaTime);
-
+    auto CameraService::Update(const Viewport& viewport) -> void
+    {
         m_Viewport = viewport;
-
-        if (!m_IsActive)
-        {
-            // note: Never seated from nothing: a null tick would put the eye at the origin for good. The camera is seated on the first frame with a view
-            // of the local player, or it takes the pose the director scripted. Until then the free camera neither flies nor asks the game for a pose.
-            // note: A seat other than the local player (VW.22) needs a View with a body: a dead one has no eye and would seat the camera at the origin.
-            const auto* const seatView{ tick && tick->Views ? FindObservedView(*tick->Views, seatHandle) : nullptr };
-            const bool hasView{ seatView != nullptr && (seatHandle == k_NoHandle || seatView->Head.HasBody) };
-            if (hasView || m_IsScripted)
-            {
-                m_IsActive = true;
-                if (!m_IsScripted) this->SeatOnPlayer(tick, seatHandle);
-            }
-            else if (m_CameraStore.GetMode() != Mode::Game)
-            {
-                return;
-            }
-        }
-
-        float mouseX = 0.0f, mouseY = 0.0f;
-        m_CameraStore.ConsumeMouseDelta(mouseX, mouseY);
 
         m_GameCamera.reset();
 
@@ -85,39 +34,31 @@ namespace DevTools::Viewer::Camera::System
         {
             m_GameCamera = m_GameCameraService.Read();
 
-            if (m_GameCamera) this->SeatOnGameCamera(*m_GameCamera);
-
-            m_IsFlying = false;
-
-            if (m_GameCameraService.IsOverrideActive()) m_GameCameraService.ClearOverride();
-
+            m_IsOverriding = false;
             m_IsScripted = false;
         }
         else
         {
+            // note: Only the director moves the camera of the game. Without its pose the own camera of the engine flies by itself, so the override goes.
+            m_IsOverriding = m_IsScripted;
+
             if (m_IsScripted)
             {
-                // note: The director flies the camera. The keys were released when the mode changed and the mouse movement was consumed above.
                 this->SetPose(m_ScriptedEye, m_ScriptedYaw, m_ScriptedPitch);
                 m_IsScripted = false;
             }
-            else
-            {
-                this->Fly(deltaTime, mouseX, mouseY, acceptInput);
-            }
-
-            m_IsFlying = true;
 
             // note: Read before the new pose is asked, so it is the frame of the game made from the previous request.
             m_GameCamera = m_GameCameraService.Read();
         }
 
-        this->UpdateLens(deltaTime);
+        if (!m_IsOverriding && m_GameCameraService.IsOverrideActive()) m_GameCameraService.ClearOverride();
+
         this->Build();
 
-        // note: The requested pose (the free one), never the render pose: the game draws one frame behind the request, and the free camera must
-        // keep flying from where it is, not from the frame the game happened to draw.
-        if (m_IsFlying) m_GameCameraService.SetOverride(m_Eye, m_RequestedForward, m_RequestedUp);
+        // note: The requested pose, never the render pose: the game draws one frame behind the request, and the pose of the director must not
+        // follow the frame the game happened to draw.
+        if (m_IsOverriding) m_GameCameraService.SetOverride(m_Eye, m_RequestedForward, m_RequestedUp);
     }
 
     auto CameraService::SetScriptedPose(const Vec3& eye, float yaw, float pitch) -> void
@@ -133,92 +74,8 @@ namespace DevTools::Viewer::Camera::System
     auto CameraService::Deactivate() -> void
     {
         if (m_GameCameraService.IsOverrideActive()) m_GameCameraService.ClearOverride();
-        m_IsFlying = false;
+        m_IsOverriding = false;
         m_IsScripted = false;
-
-        m_IsActive = false;
-        m_IsLastUpdateSet = false;
-    }
-
-    auto CameraService::SeatOnPlayer(const std::shared_ptr<const Tick>& tick, std::uint32_t seatHandle) -> void
-    {
-        Vec3 eye{};
-
-        m_Yaw = 0.0f;
-        m_Pitch = 0.0f;
-
-        // note: The primary local player: no handle asks for it.
-        const auto* view{ (tick && tick->Views) ? FindObservedView(*tick->Views, seatHandle) : nullptr };
-        if (view)
-        {
-            eye = ViewPositionOf(*view);
-            this->AimAlong(AimDirectionOf(*view));
-        }
-
-        m_Eye = eye;
-    }
-
-    auto CameraService::UpdateLens(float deltaTime) -> void
-    {
-        const Scalar scalar{ m_CameraStore.IsZoomActive() ? Scalar::FovZoom : Scalar::FovNormal };
-
-        const float target{ m_OptionsStore.GetScalar(scalar) * k_DegreesToRadians };
-
-        if (!m_IsFovSet)
-        {
-            m_Lens.FovY = target;
-            m_IsFovSet = true;
-            return;
-        }
-
-        const float blend{ 1.0f - std::exp(-k_FovSmoothing * deltaTime) };
-        m_Lens.FovY += (target - m_Lens.FovY) * blend;
-    }
-
-    auto CameraService::SeatOnGameCamera(const GameCamera& camera) -> void
-    {
-        m_Eye = camera.Position;
-        this->AimAlong(camera.Forward);
-    }
-
-    auto CameraService::Look(float mouseX, float mouseY) -> void
-    {
-        // The look speed follows the field of view, so the aim keeps its angular feel while zoomed.
-        float lookScale{ 1.0f };
-        const float normalHalf{ std::tan(m_OptionsStore.GetScalar(Scalar::FovNormal) * k_DegreesToRadians * 0.5f) };
-        if (normalHalf > 1e-4f) lookScale = std::tan(m_Lens.FovY * 0.5f) / normalHalf;
-
-        const float look{ k_LookSpeed * lookScale };
-        this->SetPose(m_Eye, m_Yaw - mouseX * look, m_Pitch - mouseY * look);
-        this->Build();
-    }
-
-    auto CameraService::Fly(float deltaTime, float mouseX, float mouseY,
-        bool acceptInput) -> void
-    {
-        if (!acceptInput)
-        {
-            m_CameraStore.ResetKeys();
-            return;
-        }
-
-        this->Look(mouseX, mouseY);
-
-        float speed = k_MoveSpeed;
-        if (m_CameraStore.IsKeyDown(Key::Fast)) speed = k_FastSpeed;
-        if (m_CameraStore.IsKeyDown(Key::Custom)) speed = m_OptionsStore.GetScalar(Scalar::SpeedCustom);
-
-        const float step = speed * deltaTime;
-
-        Vec3 eye = m_Eye;
-        if (m_CameraStore.IsKeyDown(Key::Forward)) eye = VecMath::Add(eye, VecMath::Scale(m_Forward, step));
-        if (m_CameraStore.IsKeyDown(Key::Backward)) eye = VecMath::Subtract(eye, VecMath::Scale(m_Forward, step));
-        if (m_CameraStore.IsKeyDown(Key::Right)) eye = VecMath::Add(eye, VecMath::Scale(m_Right, step));
-        if (m_CameraStore.IsKeyDown(Key::Left)) eye = VecMath::Subtract(eye, VecMath::Scale(m_Right, step));
-        if (m_CameraStore.IsKeyDown(Key::Up)) eye = VecMath::Add(eye, VecMath::Scale(k_WorldUp, step));
-        if (m_CameraStore.IsKeyDown(Key::Down)) eye = VecMath::Subtract(eye, VecMath::Scale(k_WorldUp, step));
-
-        m_Eye = eye;
     }
 
     auto CameraService::SetPose(const Vec3& eye, float yaw, float pitch) -> void
@@ -228,22 +85,12 @@ namespace DevTools::Viewer::Camera::System
         m_Pitch = std::clamp(pitch, -k_MaxPitch, k_MaxPitch);
     }
 
-    auto CameraService::AimAlong(const Vec3& forward) -> void
-    {
-        const float length = VecMath::Length(forward);
-        if (length < 1e-6f) return;
-
-        m_Yaw = std::atan2(forward.Y, forward.X);
-        m_Pitch = std::clamp(std::asin(std::clamp(forward.Z / length, -1.0f, 1.0f)),
-            -k_MaxPitch, k_MaxPitch);
-    }
-
     auto CameraService::Build() -> void
     {
         const float cosPitch = std::cos(m_Pitch);
         const float sinPitch = std::sin(m_Pitch);
 
-        // note: The requested pose: the axes of yaw and pitch. It is what SetOverride asks of the game and what the free camera flies with.
+        // note: The requested pose: the axes of yaw and pitch. It is what SetOverride asks of the game.
         m_RequestedForward = VecMath::Normalize(Vec3{
             cosPitch * std::cos(m_Yaw), cosPitch * std::sin(m_Yaw), sinPitch });
 
@@ -252,8 +99,8 @@ namespace DevTools::Viewer::Camera::System
 
         if (m_GameCamera)
         {
-            // note: The render pose is the camera the game drew this frame (in Game mode and with the free camera, where it comes from the request
-            // of a frame before), with its own axes, not rebuilt from yaw and pitch, so the roll and the exact aim are kept.
+            // note: The render pose is the camera the game drew this frame (in Game mode and with the own camera or a pose of the director, where
+            // it comes from the request of a frame before), with its own axes, not rebuilt from yaw and pitch, so the roll and the exact aim are kept.
             m_RenderEye = m_GameCamera->Position;
             m_Forward = m_GameCamera->Forward;
             m_Right = m_GameCamera->Right;
@@ -336,12 +183,12 @@ namespace DevTools::Viewer::Camera::System
 
     auto CameraService::GetYaw() const -> float
     {
-        return m_Yaw;
+        return std::atan2(m_Forward.Y, m_Forward.X);
     }
 
     auto CameraService::GetPitch() const -> float
     {
-        return m_Pitch;
+        return std::clamp(std::asin(std::clamp(m_Forward.Z, -1.0f, 1.0f)), -k_MaxPitch, k_MaxPitch);
     }
 
     auto CameraService::GetViewport() const -> const Viewport&
@@ -351,7 +198,7 @@ namespace DevTools::Viewer::Camera::System
 
     auto CameraService::HasRenderPose() const -> bool
     {
-        return m_IsFlying || m_GameCamera.has_value();
+        return m_IsOverriding || m_GameCamera.has_value();
     }
 
     auto CameraService::IsOverrideActive() const -> bool

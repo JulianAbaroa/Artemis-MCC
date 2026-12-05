@@ -111,6 +111,7 @@ export namespace DevTools::Viewer::Options::Type
         HideFirstPerson,
         LocalStaysOut,
         WatchPov,
+        FreeCameraStatic,
         PossessBot,
         DirectorAutoPlay,
         AgentStrip,
@@ -142,10 +143,6 @@ export namespace DevTools::Viewer::Options::Type
         ShieldOpacity,
 
         LimitOpacity,
-
-        SpeedCustom,
-        FovNormal,
-        FovZoom,
 
         SceneColorScale,
         DirectorDegreesPerSecond,
@@ -413,6 +410,9 @@ export namespace DevTools::Viewer::Options::Type
         { Flag::WatchPov, Group::Camera, Layer::Count, Level::Full, "WatchPov", "Watch POV",
             "The game shows the selected player in first person, with its HUD (engine player mapping, D340).", false },
 
+        { Flag::FreeCameraStatic, Group::Camera, Layer::Count, Level::Full, "FreeCameraStatic", "Free camera static",
+            "The Free camera stays still where it is, instead of flying with the input of the game (the debug camera of the engine, D399).", false },
+
         { Flag::PossessBot, Group::Camera, Layer::Count, Level::Full, "PossessBot", "Auto-possess bot",
             "With the Game camera, the Artemis bot you select plays with your mouse and keyboard (your settings). Your own player stands still. TAB to the Free camera, selecting a human or turning this off gives the bot back. Pair it with Watch POV to see through the bot.", false },
 
@@ -472,15 +472,6 @@ export namespace DevTools::Viewer::Options::Type
 
         { Scalar::LimitOpacity, Group::Layers, Layer::World, "LimitOpacity", "Volume opacity",
             "Opacity of the kill and safe zone volumes and the soft ceilings. Lower values are more see-through.", 0.20f, 0.02f, 1.0f, "%.2f" },
-
-        { Scalar::SpeedCustom, Group::Camera, Layer::Count, "SpeedCustom", "Custom speed (wu/s)",
-            "Free camera speed while Ctrl is held. Ctrl + mouse wheel changes it.", 3.0f, 0.1f, 60.0f, "%.2f" },
-
-        { Scalar::FovNormal, Group::Camera, Layer::Count, "FovNormal", "Field of view (deg)",
-            "Vertical field of view of the free camera. The mouse wheel changes it.", 60.0f, 30.0f, 110.0f, "%.0f" },
-
-        { Scalar::FovZoom, Group::Camera, Layer::Count, "FovZoom", "Zoom field of view (deg)",
-            "Field of view of the free camera while the zoom is active. The mouse wheel changes it.", 25.0f, 5.0f, 60.0f, "%.0f" },
 
         { Scalar::SceneColorScale, Group::Development, Layer::Count, "SceneColorScale", "Scene color scale",
             "Multiplies the overlay colors, from 2^-12 to 2^4 (logarithmic). The default 2^-5 matches the HDR target of the game (D335). Double click to go back to the default.", 0.03125f, 0.000244140625f, 16.0f, "%.4g", true },

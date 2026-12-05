@@ -13,6 +13,7 @@ export import :AgentCard;
 export import :AgentStrip;
 
 import Services.Telemetry.State;
+import Engine.Base.Memory.State;
 import Engine.Base.Pov.State;
 import Engine.Control.Input.State;
 import Engine.Render.Type;
@@ -35,6 +36,7 @@ export namespace DevTools::Viewer::Hud::System
 
         using TelemetryStore = Services::Telemetry::State::TelemetryStore;
 
+        using OwnCameraStore = Engine::Base::Memory::State::OwnCameraStore;
         using PovStatusStore = Engine::Base::Pov::State::PovStatusStore;
         using AgentClientStore = Engine::Control::Input::State::AgentClientStore;
         using PossessionStore = Engine::Control::Input::State::PossessionStore;
@@ -46,10 +48,10 @@ export namespace DevTools::Viewer::Hud::System
         using LatencyService = DevTools::Viewer::Latency::System::LatencyService;
 
     public:
-        HudService(TelemetryStore& telemetryStore, RenderStore& renderStore, const PovStatusStore& povStatusStore, const PossessionStore& possessionStore,
+        HudService(TelemetryStore& telemetryStore, RenderStore& renderStore, const PovStatusStore& povStatusStore, const OwnCameraStore& ownCameraStore, const PossessionStore& possessionStore,
             const AgentClientStore& agentClientStore, CollidableStore& collidableStore,
             OverlayStore& overlayStore, const DirectorStore& directorStore, SceneService& sceneService, LatencyService& latencyService) :
-            m_TelemetryStore(telemetryStore), m_RenderStore(renderStore), m_PovStatusStore(povStatusStore), m_PossessionStore(possessionStore), m_AgentClientStore(agentClientStore),
+            m_TelemetryStore(telemetryStore), m_RenderStore(renderStore), m_PovStatusStore(povStatusStore), m_OwnCameraStore(ownCameraStore), m_PossessionStore(possessionStore), m_AgentClientStore(agentClientStore),
             m_CollidableStore(collidableStore),
             m_OverlayStore(overlayStore), m_DirectorStore(directorStore), m_SceneService(sceneService), m_LatencyService(latencyService) {}
         ~HudService() = default;
@@ -65,6 +67,7 @@ export namespace DevTools::Viewer::Hud::System
         TelemetryStore& m_TelemetryStore;
         RenderStore& m_RenderStore;
         const PovStatusStore& m_PovStatusStore;
+        const OwnCameraStore& m_OwnCameraStore;
         const PossessionStore& m_PossessionStore;
         const AgentClientStore& m_AgentClientStore;
         CollidableStore& m_CollidableStore;
@@ -89,6 +92,10 @@ export namespace DevTools::Viewer::Hud::System
         // Draws the POV: whether the view assignment of the engine was found, and while a player is requested who it is, the handles of the
         // request, of the view of the game and of the local player, and the calls, reasserts and faults (VW.9a, D340).
         auto DrawPov(const std::shared_ptr<const Tick>& tick) -> void;
+
+        // Draws the own camera of the engine (D399): on or off, the director type and camera mode of the engine, how many times the game took the
+        // director back and the faults of the engine calls.
+        auto DrawOwnCamera() -> void;
 
         // Draws the possession of a bot: off, or the player and the ticks the client of the user drove it, the ones with an action and the ones
         // that left a branch unported, and that the unit is missing (VW.9c.2 B).

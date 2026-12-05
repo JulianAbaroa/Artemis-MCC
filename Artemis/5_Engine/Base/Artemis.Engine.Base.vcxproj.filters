@@ -400,25 +400,19 @@
     <ClCompile Include="Memory\Type\PlayerSpawn.ixx">
       <Filter>Memory\Type</Filter>
     </ClCompile>
-    <ClCompile Include="Memory\Type\CamProbe.ixx">
+    <ClCompile Include="Memory\Type\OwnCamera.ixx">
       <Filter>Memory\Type</Filter>
     </ClCompile>
-    <ClCompile Include="Memory\State\CamProbeStore.cpp">
+    <ClCompile Include="Memory\State\OwnCameraStore.cpp">
       <Filter>Memory\State</Filter>
     </ClCompile>
-    <ClCompile Include="Memory\State\CamProbeStore.ixx">
+    <ClCompile Include="Memory\State\OwnCameraStore.ixx">
       <Filter>Memory\State</Filter>
     </ClCompile>
-    <ClCompile Include="Memory\Hook\CamProbeDetour.cpp">
-      <Filter>Memory\Hook</Filter>
-    </ClCompile>
-    <ClCompile Include="Memory\Hook\CamProbeDetour.ixx">
-      <Filter>Memory\Hook</Filter>
-    </ClCompile>
-    <ClCompile Include="Memory\System\Camera\CamProbeService.cpp">
+    <ClCompile Include="Memory\System\Camera\OwnCameraService.cpp">
       <Filter>Memory\System\Camera</Filter>
     </ClCompile>
-    <ClCompile Include="Memory\System\Camera\CamProbeService.ixx">
+    <ClCompile Include="Memory\System\Camera\OwnCameraService.ixx">
       <Filter>Memory\System\Camera</Filter>
     </ClCompile>
     <ClCompile Include="Memory\Type\ObserverCamera.ixx">

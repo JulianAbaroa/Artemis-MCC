@@ -13,24 +13,10 @@ namespace
 
 export namespace DevTools::Viewer::Camera::Type
 {
-    // Camera movement control. Count is the number of keys and is not a key.
-    enum class Key : std::uint8_t
-    {
-        Forward,
-        Backward,
-        Left,
-        Right,
-        Up,
-        Down,
-        Fast,
-        Custom,
-
-        Count
-    };
-
     // How the camera is driven while the viewer is active.
-    // Free: the viewer takes the keyboard and the mouse and the camera flies on its own, moving the camera of the game.
-    // Game: the viewer takes nothing, the game keeps its controls and the camera is the one of the game.
+    // Free: the own camera of the engine (the debug director, D399) flies with the input of the game. The viewer takes the camera of the game only for
+    // the pose of a shot of the director.
+    // Game: the camera is the one of the game, with its effects.
     enum class Mode : std::uint8_t
     {
         Free,

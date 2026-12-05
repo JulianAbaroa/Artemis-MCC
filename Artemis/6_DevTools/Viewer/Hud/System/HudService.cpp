@@ -22,6 +22,8 @@ namespace
     using Engine::Base::Memory::Type::GameCamera::GameCamera;
     using Engine::Base::Memory::Type::FrameClock::ClockSource;
     using Engine::Base::Memory::Type::FrameClock::InterpolationState;
+    using Engine::Base::Memory::Type::OwnCamera::OwnCameraStatus;
+    using Engine::Base::Memory::Type::OwnCamera::k_NotRead;
     using Engine::Render::Type::DrawPlace;
     using Engine::Render::Type::MaskPairKind;
     using Engine::Render::Type::SceneStatus;
@@ -43,6 +45,12 @@ namespace
     using DevTools::Viewer::Latency::Type::LatencySample;
 
 
+
+    // return: The value as a number, or "?" when the engine value was not read.
+    auto ReadText(std::uint32_t value) -> std::string
+    {
+        return value == k_NotRead ? std::string{ "?" } : std::format("{}", value);
+    }
 
     const ImVec4 k_Green{ 0.0f, 1.0f, 0.0f, 1.0f };
     const ImVec4 k_Orange{ 1.0f, 0.6f, 0.0f, 1.0f };
@@ -221,6 +229,7 @@ namespace DevTools::Viewer::Hud::System
 
         this->DrawOverride();
         this->DrawFirstPersonHook();
+        this->DrawOwnCamera();
         this->DrawPov(tick);
         this->DrawPossession(tick);
         this->DrawAgents(tick);
@@ -323,6 +332,16 @@ namespace DevTools::Viewer::Hud::System
         ImGui::TextColored(status.Faults == 0 ? k_Info : k_Red, "%s%s req 0x%08X engine 0x%08X local 0x%08X calls %u reasserts %u loadout acks %u faults %u%s",
             m_SceneService.IsPovAnchored() ? "anchor " : "", player ? player->Name.c_str() : "?", status.RequestedHandle, status.EngineHandle, status.LocalHandle, status.Calls, status.Reasserts, status.LoadoutAcks, status.Faults,
             m_SceneService.IsPovPlayerDead(status) ? " dead" : "");
+    }
+
+    auto HudService::DrawOwnCamera() -> void
+    {
+        const OwnCameraStatus status{ m_OwnCameraStore.GetStatus() };
+
+        ImGui::Text("Own camera:");
+        ImGui::SameLine();
+        ImGui::TextColored(status.Faults != 0 ? k_Red : status.Reclaims != 0 ? k_Orange : status.IsOn ? k_Green : k_Info, "%s, type %s, mode %s, reclaims %u, faults %u",
+            status.IsOn ? "on" : "off", ReadText(status.Type).c_str(), ReadText(status.Mode).c_str(), status.Reclaims, status.Faults);
     }
 
     auto HudService::DrawPossession(const std::shared_ptr<const Tick>& tick) -> void

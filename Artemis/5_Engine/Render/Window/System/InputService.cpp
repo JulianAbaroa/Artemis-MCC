@@ -14,11 +14,6 @@ namespace Engine::Render::Window::System
         m_OnWindowMessage.push_back(std::move(handler));
     }
 
-    auto InputService::OnRawMouse(RawMouseHandler handler) -> void
-    {
-        m_OnRawMouse.push_back(std::move(handler));
-    }
-
     auto InputService::RaiseWindowMessage(WindowMessage& message) -> bool
     {
         for (auto& handler : m_OnWindowMessage)
@@ -30,23 +25,6 @@ namespace Engine::Render::Window::System
             catch (...)
             {
                 this->ReportHandlerError("OnWindowMessage");
-            }
-        }
-
-        return false;
-    }
-
-    auto InputService::RaiseRawMouse(RawMouse& mouse) -> bool
-    {
-        for (auto& handler : m_OnRawMouse)
-        {
-            try
-            {
-                if (handler(mouse)) return true;
-            }
-            catch (...)
-            {
-                this->ReportHandlerError("OnRawMouse");
             }
         }
 

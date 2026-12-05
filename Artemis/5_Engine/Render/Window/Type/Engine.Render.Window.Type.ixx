@@ -8,9 +8,6 @@ import std;
 
 export namespace Engine::Render::Window::Type
 {
-    // Signature of GetRawInputData from user32.
-    using GetRawInputDataFunction = auto(WINAPI*)(HRAWINPUT, UINT, LPVOID, PUINT, UINT) -> UINT;
-
     // Window message captured by the WndProc hook.
     struct WindowMessage
     {
@@ -23,16 +20,6 @@ export namespace Engine::Render::Window::Type
         std::intptr_t Result{ 0 };
     };
 
-    // Raw mouse movement and buttons captured by the GetRawInputData hook.
-    struct RawMouse
-    {
-        std::int32_t DeltaX{ 0 };
-        std::int32_t DeltaY{ 0 };
-
-        std::uint16_t ButtonFlags{ 0 };
-        std::uint16_t ButtonData{ 0 };
-    };
-
     // return: True when the key message is the auto repeat of a key that is already down.
     inline auto IsKeyRepeat(const WindowMessage& message) -> bool
     {
@@ -41,7 +28,4 @@ export namespace Engine::Render::Window::Type
 
     // Handler for window messages. Returns true to consume the message.
     using WindowMessageHandler = std::function<bool(WindowMessage&)>;
-
-    // Handler for raw mouse movement. Returns true to swallow the movement.
-    using RawMouseHandler = std::function<bool(RawMouse&)>;
 }

@@ -122,6 +122,12 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorService.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorService.cpp" />
     <ClCompile Include="Viewer\PossessDecisionTests.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Camera\Type\DevTools.Viewer.Camera.Type.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Camera\State\CameraStore.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Camera\State\CameraStore.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Camera\System\CameraService.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Camera\System\CameraService.cpp" />
+    <ClCompile Include="Viewer\OwnCameraTests.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Roster\Type\DevTools.Viewer.Roster.Type.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Roster\System\RosterOrder.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Roster\System\RosterOrder.cpp" />

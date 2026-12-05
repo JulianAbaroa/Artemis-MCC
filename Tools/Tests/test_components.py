@@ -619,7 +619,7 @@ MATCH = "Artemis/5_Engine/Match"
 WINDOW = "Artemis/5_Engine/Render/Window"
 MATCH_CLASSES = {"EngineInterfaceDetour", "LifecycleUpdateDetour", "MatchConfigStore", "MatchCycleStore", "MatchConfigService",
                  "MapVariantDecodeStore", "MapVariantCatalogService"}
-WINDOW_CLASSES = {"WndProcDetour", "GetRawInputDataDetour", "InputService"}
+WINDOW_CLASSES = {"WndProcDetour", "InputService"}
 CLASS_DECLARATION = re.compile(r"^\s*class\s+(\w+)", re.MULTILINE)
 
 
@@ -660,7 +660,7 @@ def test_the_types_of_match_and_window_left_lifecycle_and_input():
     assert re.search(r"\bStatus\b", lifecycle)
     input_types = Read(f"{CONTROL_INPUT}/Type/Engine.Control.Input.Type.ixx")
     window = Read(f"{WINDOW}/Type/Engine.Render.Window.Type.ixx")
-    for name in ("WindowMessage", "RawMouse", "WindowMessageHandler", "RawMouseHandler", "GetRawInputDataFunction"):
+    for name in ("WindowMessage", "WindowMessageHandler"):
         assert not re.search(rf"\b{name}\b", input_types), name
         assert re.search(rf"\b{name}\b", window), name
 
@@ -982,9 +982,10 @@ def test_the_lifecycle_wiring_keeps_its_order():
         "ExecuteGameFrameDetour.Install", "SimulationTicksDetour.Install",
         # TickGateDetour.Install reads the address of the tick hook and whether the frame hook is in (the two names that follow).
         "TickGateDetour.Install", "SimulationTicksDetour", "ExecuteGameFrameDetour",
-        "ChudDetour.Install", "FirstPersonDetour.Install", "ObserverCameraDetour.Install", "PlayerSpawnDetour.Install", "PovService.Install"]
+        "ChudDetour.Install", "FirstPersonDetour.Install", "ObserverCameraDetour.Install", "PlayerSpawnDetour.Install", "PovService.Install",
+        "OwnCameraService.Install"]
     assert Calls(Body(wiring, "OnUnhook(")) == [
-        "Stop", "UninstallHostHooks", "PovService", "PovService.Uninstall", "PlayerSpawnDetour.Uninstall", "ObserverCameraDetour.Uninstall",
+        "Stop", "UninstallHostHooks", "PovService", "PovService.Uninstall", "OwnCameraService", "OwnCameraService.Uninstall", "PlayerSpawnDetour.Uninstall", "ObserverCameraDetour.Uninstall",
         "FirstPersonDetour.Uninstall", "ChudDetour.Uninstall", "SetMachinesDetour.Uninstall", "ClientOracleDetour.Uninstall",
         "PlayerActionDetour.Uninstall", "OpenMapDetour.Uninstall", "TickGateDetour.Uninstall", "SimulationTicksDetour.Uninstall",
         "ExecuteGameFrameDetour.Uninstall"]
@@ -995,7 +996,7 @@ def test_the_lifecycle_wiring_keeps_its_order():
     assert Calls(Body(text, "auto InstallHostHooks()")) == [f"{name}.Install" for name in hosts]
     assert Calls(Body(text, "auto UninstallHostHooks()")) == [f"{name}.Uninstall" for name in reversed(hosts)]
     assert Calls(Body(text, "auto ShutdownRenderAndInput()")) == [
-        "WndProcDetour.Uninstall", "GetRawInputDataDetour.Uninstall", "PlayerSpawnDetour.Uninstall", "ObserverCameraDetour.Uninstall",
+        "WndProcDetour.Uninstall", "PlayerSpawnDetour.Uninstall", "ObserverCameraDetour.Uninstall",
         "RequestShutdown", "WaitForShutdown", "FirstPersonDetour.Uninstall", "ChudDetour.Uninstall",
         "PresentDetour.Uninstall", "ResizeBuffersDetour.Uninstall", "Shutdown"]
 

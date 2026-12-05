@@ -46,7 +46,7 @@ namespace
     using Engine::Base::Memory::System::GameCameraService;
     using Engine::Base::Memory::Hook::FrameClockReader;
     using Engine::Base::Audio::State::AnnouncerStore;
-    using Engine::Base::Memory::State::CamProbeStore;
+    using Engine::Base::Memory::State::OwnCameraStore;
     using Engine::Base::Memory::State::LocalSpawnStore;
     using Engine::Base::Memory::System::MemoryReaderService;
     using Engine::Base::Pov::State::PovRequestStore;
@@ -74,8 +74,8 @@ export namespace DevTools::Viewer::Access::Type
         FrameClockReader& m_FrameClockReader;
         LocalSpawnStore& m_LocalSpawnStore;
 
-        // TEMPORAL VW.24 A: the controls of the CamProbe.
-        CamProbeStore& m_CamProbeStore;
+        // The request of the own camera and its status (D399).
+        OwnCameraStore& m_OwnCameraStore;
 
         AnnouncerStore& m_AnnouncerStore;
         LifecycleService& m_LifecycleService;
