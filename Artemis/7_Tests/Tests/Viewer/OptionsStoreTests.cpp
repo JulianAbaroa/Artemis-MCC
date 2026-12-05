@@ -15,6 +15,7 @@ namespace
     using DevTools::Viewer::Options::Type::Layer;
     using DevTools::Viewer::Options::Type::Level;
     using DevTools::Viewer::Options::Type::Scalar;
+    using DevTools::Viewer::Options::Type::IsFlagOn;
     using DevTools::Viewer::Options::Type::k_Flags;
     using DevTools::Viewer::Options::Type::k_LayerCount;
     using DevTools::Viewer::Options::Type::k_Layers;
@@ -24,6 +25,12 @@ namespace
     // Keys of options removed by VW.P: a file saved before still has them.
     constexpr std::array<std::string_view, 10> k_RemovedKeys{ "FirstPersonOverOverlay", "FirstPersonMaskShown", "SceneColorByGameHdr",
         "WaitFrameScene", "RecordFrameClock", "Overlay", "OverlayInScene", "DriveGameCamera", "MapCollision", "GameFov" };
+
+    // return: How many flags belong to a layer, each one with a saved Custom value (Custom_<Key>).
+    auto CountLayeredFlags() -> std::size_t
+    {
+        return k_Flags.size() - static_cast<std::size_t>(std::ranges::count_if(k_Flags, [](const FlagInfo& info) { return info.Owner == Layer::Count; }));
+    }
 
     // return: How many flags are saved by their own key, the ones that belong to no layer.
     auto CountLooseFlags() -> std::size_t
@@ -111,7 +118,7 @@ TEST(OptionsStoreTests, SaveWritesEveryOptionAndLoadRestoresIt)
     store.SetScalar(Scalar::SceneColorScale, 0.000244140625f);
 
     const std::string saved{ Snapshot(store) };
-    EXPECT_EQ(static_cast<std::size_t>(std::ranges::count(saved, '\n')), k_LayerCount + CountLooseFlags() + k_ScalarCount);
+    EXPECT_EQ(static_cast<std::size_t>(std::ranges::count(saved, '\n')), k_LayerCount + CountLayeredFlags() + CountLooseFlags() + k_ScalarCount);
 
     OptionsStore restored{};
     std::istringstream stream{ saved };
@@ -131,19 +138,139 @@ TEST(OptionsStoreTests, SaveWritesEveryOptionAndLoadRestoresIt)
     EXPECT_TRUE(restored.IsEnabled(Flag::HideGameHud));
     EXPECT_EQ(restored.GetLevel(Layer::Players), Level::Full);
     EXPECT_EQ(restored.GetLevel(Layer::Health), Level::Off);
-    EXPECT_EQ(restored.GetLevel(Layer::View), Level::Minimal);
+    EXPECT_EQ(restored.GetLevel(Layer::View), Level::Custom);
     // Saved with 6 significant digits, so the value is the same only up to them.
     EXPECT_NEAR(restored.GetScalar(Scalar::SceneColorScale), 0.000244140625f, 1e-8f);
 }
 
-TEST(OptionsStoreTests, EveryLayerAtMinimalGivesTheDefaultsOfBeforeTheLayers)
+TEST(OptionsStoreTests, EveryLayerAtCustomGivesTheDefaultsOfBeforeTheLayers)
 {
-    const OptionsStore store{};
+    OptionsStore store{};
+
+    // The flags of the layers start in Custom (Obs aside) and the Custom value of each one is what Minimal showed before Custom.
+    for (const FlagInfo& info : k_Flags)
+    {
+        EXPECT_EQ(store.IsEnabled(info.Id), info.Default) << info.Key;
+        if (info.Owner != Layer::Count) EXPECT_EQ(store.IsCustom(info.Id), info.Default) << info.Key;
+    }
+
+    // The same with every layer put at Custom, Obs included.
+    SetAllLevels(store, Level::Custom);
 
     for (const FlagInfo& info : k_Flags)
     {
         EXPECT_EQ(store.IsEnabled(info.Id), info.Default) << info.Key;
     }
+}
+
+TEST(OptionsStoreTests, IsFlagOnFollowsTheLevelAndTheCustomValue)
+{
+    const FlagInfo& normal{ k_Flags[static_cast<std::size_t>(Flag::PlayerGamertag)] };
+    const FlagInfo& inverted{ k_Flags[static_cast<std::size_t>(Flag::ObjectSelectedOnly)] };
+    ASSERT_FALSE(normal.IsInverted);
+    ASSERT_TRUE(inverted.IsInverted);
+
+    for (const bool custom : { false, true })
+    {
+        EXPECT_FALSE(IsFlagOn(normal, Level::Off, custom));
+        EXPECT_FALSE(IsFlagOn(inverted, Level::Off, custom));
+        EXPECT_EQ(IsFlagOn(normal, Level::Custom, custom), custom);
+        EXPECT_EQ(IsFlagOn(inverted, Level::Custom, custom), custom);
+        EXPECT_TRUE(IsFlagOn(normal, Level::Full, custom));
+        EXPECT_FALSE(IsFlagOn(inverted, Level::Full, custom));
+    }
+
+    // A flag without a layer is never derived from a level.
+    const FlagInfo& loose{ k_Flags[static_cast<std::size_t>(Flag::Labels)] };
+    EXPECT_FALSE(IsFlagOn(loose, Level::Full, true));
+}
+
+TEST(OptionsStoreTests, SetCustomPutsALayerOffOrFullAtCustomAndLeavesCustomAlone)
+{
+    OptionsStore store{};
+
+    store.SetLevel(Layer::Players, Level::Off);
+    store.SetCustom(Flag::PlayerDistance, true);
+    EXPECT_EQ(store.GetLevel(Layer::Players), Level::Custom);
+    EXPECT_TRUE(store.IsEnabled(Flag::PlayerDistance));
+    EXPECT_TRUE(store.IsCustom(Flag::PlayerDistance));
+
+    store.SetLevel(Layer::Players, Level::Full);
+    store.SetCustom(Flag::PlayerGamertag, false);
+    EXPECT_EQ(store.GetLevel(Layer::Players), Level::Custom);
+    EXPECT_FALSE(store.IsEnabled(Flag::PlayerGamertag));
+
+    // In Custom the level does not change, and the other layers are not touched.
+    store.SetCustom(Flag::PlayerGamertag, true);
+    EXPECT_EQ(store.GetLevel(Layer::Players), Level::Custom);
+    EXPECT_EQ(store.GetLevel(Layer::Objects), Level::Custom);
+
+    // The Custom value shows in any level: Off and Full ignore it, but it is kept.
+    store.SetLevel(Layer::Players, Level::Off);
+    EXPECT_FALSE(store.IsEnabled(Flag::PlayerDistance));
+    EXPECT_TRUE(store.IsCustom(Flag::PlayerDistance));
+
+    // A flag without a layer has no Custom value.
+    store.SetCustom(Flag::Labels, false);
+    EXPECT_TRUE(store.IsEnabled(Flag::Labels));
+    EXPECT_FALSE(store.IsCustom(Flag::Labels));
+}
+
+TEST(OptionsStoreTests, TheCustomValuesAreSavedByTheirKeyAndLoadedBackWithoutMovingTheLevel)
+{
+    OptionsStore store{};
+    store.SetCustom(Flag::PlayerGamertag, false);   // on by default
+    store.SetCustom(Flag::PlayerDistance, true);    // off by default
+    store.SetLevel(Layer::Players, Level::Full);
+
+    const std::string saved{ Snapshot(store) };
+    EXPECT_NE(saved.find("Viewer_Custom_PlayerGamertag=0\n"), std::string::npos);
+    EXPECT_NE(saved.find("Viewer_Custom_PlayerDistance=1\n"), std::string::npos);
+    EXPECT_NE(saved.find("Viewer_LayerPlayers=2\n"), std::string::npos);
+
+    OptionsStore restored{};
+    std::istringstream stream{ saved };
+    std::string line{};
+
+    while (std::getline(stream, line))
+    {
+        const std::size_t separator{ line.find('=') };
+        ASSERT_NE(separator, std::string::npos);
+
+        restored.Load(std::string_view{ line }.substr(OptionsStore::k_PreferencePrefix.size(), separator - OptionsStore::k_PreferencePrefix.size()),
+            std::string_view{ line }.substr(separator + 1));
+    }
+
+    EXPECT_EQ(Snapshot(restored), saved);
+    EXPECT_EQ(restored.GetLevel(Layer::Players), Level::Full);
+    EXPECT_FALSE(restored.IsCustom(Flag::PlayerGamertag));
+    EXPECT_TRUE(restored.IsCustom(Flag::PlayerDistance));
+
+    // "true" is accepted, an unknown Custom_ key is ignored, and ResetToDefaults brings the defaults back.
+    restored.Load("Custom_PlayerGamertag", "true");
+    restored.Load("Custom_NoSuchFlag", "1");
+    restored.Load("Custom_Labels", "1");
+    EXPECT_TRUE(restored.IsCustom(Flag::PlayerGamertag));
+    EXPECT_FALSE(restored.IsCustom(Flag::Labels));
+
+    restored.ResetToDefaults();
+    EXPECT_TRUE(restored.IsCustom(Flag::PlayerGamertag));
+    EXPECT_FALSE(restored.IsCustom(Flag::PlayerDistance));
+}
+
+TEST(OptionsStoreTests, TheSavedValueOneOfALayerLoadsAsCustom)
+{
+    OptionsStore store{};
+    store.SetLevel(Layer::View, Level::Full);
+
+    store.Load("LayerView", "1");
+    EXPECT_EQ(store.GetLevel(Layer::View), Level::Custom);
+    store.Load("LayerView", "0");
+    EXPECT_EQ(store.GetLevel(Layer::View), Level::Off);
+    store.Load("LayerView", "2");
+    EXPECT_EQ(store.GetLevel(Layer::View), Level::Full);
+    store.Load("LayerView", "3");
+    EXPECT_EQ(store.GetLevel(Layer::View), Level::Custom);
 }
 
 TEST(OptionsStoreTests, ALayerOffTurnsItsFlagsOffAndFullAddsTheFullOnesAndShowsEveryObject)
@@ -172,7 +299,7 @@ TEST(OptionsStoreTests, ALayerOffTurnsItsFlagsOffAndFullAddsTheFullOnesAndShowsE
     EXPECT_TRUE(store.IsEnabled(Flag::PlayerDistance));
 
     // One layer changes only its own flags.
-    SetAllLevels(store, Level::Minimal);
+    SetAllLevels(store, Level::Custom);
     store.SetLevel(Layer::Objects, Level::Full);
 
     EXPECT_TRUE(store.IsEnabled(Flag::ObjectHandle));
@@ -211,19 +338,19 @@ TEST(OptionsStoreTests, TheKeysOfTheFlagsOfALayerAreIgnoredOnLoadAndALevelOutOfR
     EXPECT_EQ(Snapshot(store), before);
 
     store.Load("LayerPlayers", "7");
-    EXPECT_EQ(store.GetLevel(Layer::Players), Level::Minimal);
+    EXPECT_EQ(store.GetLevel(Layer::Players), Level::Custom);
 
     store.Load("LayerPlayers", "2");
     EXPECT_EQ(store.GetLevel(Layer::Players), Level::Full);
 
     store.Load("LayerPlayers", "-1");
-    EXPECT_EQ(store.GetLevel(Layer::Players), Level::Minimal);
+    EXPECT_EQ(store.GetLevel(Layer::Players), Level::Custom);
 
     store.Load("LayerObjects", "0");
     EXPECT_EQ(store.GetLevel(Layer::Objects), Level::Off);
 
     store.Load("LayerObjects", "not a level");
-    EXPECT_EQ(store.GetLevel(Layer::Objects), Level::Minimal);
+    EXPECT_EQ(store.GetLevel(Layer::Objects), Level::Custom);
 
     // The flags without a layer keep their old keys.
     store.Load("HideGameHud", "1");
@@ -263,11 +390,11 @@ TEST(OptionsStoreTests, TheAgentCardLayerHasNoFlagsAndIsSavedByItsKey)
 {
     const auto& info{ k_Layers[static_cast<std::size_t>(Layer::Card)] };
     EXPECT_STREQ(info.Key, "LayerCard");
-    EXPECT_EQ(info.Default, Level::Minimal);
+    EXPECT_EQ(info.Default, Level::Custom);
     EXPECT_FALSE(std::ranges::any_of(k_Flags, [](const FlagInfo& flag) { return flag.Owner == Layer::Card; }));
 
     OptionsStore store{};
-    EXPECT_EQ(store.GetLevel(Layer::Card), Level::Minimal);
+    EXPECT_EQ(store.GetLevel(Layer::Card), Level::Custom);
 
     store.SetLevel(Layer::Card, Level::Full);
     const std::string saved{ Snapshot(store) };
@@ -279,7 +406,7 @@ TEST(OptionsStoreTests, TheAgentCardLayerHasNoFlagsAndIsSavedByItsKey)
     restored.Load("LayerCard", "2");
     EXPECT_EQ(restored.GetLevel(Layer::Card), Level::Full);
     restored.Load("LayerCard", "7");
-    EXPECT_EQ(restored.GetLevel(Layer::Card), Level::Minimal);
+    EXPECT_EQ(restored.GetLevel(Layer::Card), Level::Custom);
 }
 
 TEST(OptionsStoreTests, ResetToDefaultsPutsTheLevelsBack)
@@ -290,7 +417,7 @@ TEST(OptionsStoreTests, ResetToDefaultsPutsTheLevelsBack)
 
     store.ResetToDefaults();
 
-    for (const auto& info : k_Layers) EXPECT_EQ(store.GetLevel(info.Id), info.Id == Layer::Obs ? Level::Off : Level::Minimal);
+    for (const auto& info : k_Layers) EXPECT_EQ(store.GetLevel(info.Id), info.Id == Layer::Obs ? Level::Off : Level::Custom);
     EXPECT_FALSE(store.IsEnabled(Flag::HideGameHud));
 }
 

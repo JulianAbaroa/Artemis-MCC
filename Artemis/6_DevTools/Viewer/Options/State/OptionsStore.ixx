@@ -13,7 +13,8 @@ namespace
 export namespace DevTools::Viewer::Options::State
 {
     // Holds the value of every viewer option: the level of each layer, the flags that belong to no layer and the scalars.
-    // The flags of a layer are not stored, IsEnabled derives them from the level of the layer (IsFlagOn).
+    // The flags of a layer are not stored by their own key: IsEnabled derives them from the level of the layer (IsFlagOn) and from their value at the
+    // level Custom, which is stored apart for each one (IsCustom, SetCustom) and saved as Custom_<Key>.
     // The values are atomic so they can be read and written from different threads without locks.
     class OptionsStore
     {
@@ -34,7 +35,7 @@ export namespace DevTools::Viewer::Options::State
         OptionsStore(const OptionsStore&) = delete;
         auto operator=(const OptionsStore&) -> OptionsStore& = delete;
 
-        // return: Whether the flag is on: derived from the level of its layer, or its own value when it has no layer.
+        // return: Whether the flag is on: derived from the level of its layer (and its Custom value), or its own value when it has no layer.
         auto IsEnabled(Flag flag) const -> bool;
 
         // note: Only for the flags that belong to no layer. On a flag of a layer it does nothing, the level of the layer decides (SetLevel).
@@ -42,6 +43,13 @@ export namespace DevTools::Viewer::Options::State
 
         // note: Same restriction as SetEnabled.
         auto ToggleEnabled(Flag flag) -> void;
+
+        // return: The value the flag of a layer has at the level Custom, whatever the level of its layer is now. False for a flag without a layer.
+        auto IsCustom(Flag flag) const -> bool;
+
+        // Writes the Custom value of a flag of a layer and, when its layer is not at Custom, puts the layer at Custom so the change shows.
+        // note: A flag without a layer is ignored (SetEnabled).
+        auto SetCustom(Flag flag, bool value) -> void;
 
         auto GetLevel(Layer layer) const -> Level;
         auto SetLevel(Layer layer, Level level) -> void;
@@ -53,16 +61,18 @@ export namespace DevTools::Viewer::Options::State
 
         auto ResetToDefaults() -> void;
 
-        // Writes every option as a "<prefix><key>=<value>" line: the level of each layer (0, 1 or 2), the flags without a layer and the scalars.
+        // Writes every option as a "<prefix><key>=<value>" line: the level of each layer (0 Off, 1 Custom or 2 Full), the Custom value of each flag of a
+        // layer (Custom_<key>, 0 or 1), the flags without a layer and the scalars.
         auto Save(std::ostream& stream) const -> void;
 
-        // Applies one saved option. Ignores unknown keys, which include the keys the flags of a layer were saved with before the layers.
+        // Applies one saved option. Ignores unknown keys, which include the keys the flags of a layer were saved with before the layers (not Custom_<key>).
         // note: A scalar that cannot be parsed falls back to its default, and so does a level that is not 0, 1 or 2.
         auto Load(std::string_view key, std::string_view value) -> void;
 
     private:
         std::array<std::atomic<Level>, k_LayerCount> m_Levels{};
         std::array<std::atomic<bool>, k_FlagCount> m_Flags{};
+        std::array<std::atomic<bool>, k_FlagCount> m_Customs{};   // the value of each flag of a layer at the level Custom (unused for the others)
         std::array<std::atomic<float>, k_ScalarCount> m_Scalars{};
     };
 }

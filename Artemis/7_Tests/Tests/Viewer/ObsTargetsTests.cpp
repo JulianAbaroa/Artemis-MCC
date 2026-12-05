@@ -256,7 +256,7 @@ TEST(ObsTargetsTests, TheObservationLayerStartsOffAndIsSavedByItsKey)
     // A value out of range, or text, goes back to the default (Off, unlike the other layers).
     OptionsStore restored{};
     restored.Load("LayerObs", "1");
-    EXPECT_EQ(restored.GetLevel(Layer::Obs), Level::Minimal);
+    EXPECT_EQ(restored.GetLevel(Layer::Obs), Level::Custom);
     restored.Load("LayerObs", "9");
     EXPECT_EQ(restored.GetLevel(Layer::Obs), Level::Off);
     restored.Load("LayerObs", "2");
@@ -266,7 +266,7 @@ TEST(ObsTargetsTests, TheObservationLayerStartsOffAndIsSavedByItsKey)
 
 TEST(ObsTargetsTests, OnlyTheObservationLayerStartsOff)
 {
-    for (const auto& info : k_Layers) EXPECT_EQ(info.Default, info.Id == Layer::Obs ? Level::Off : Level::Minimal) << info.Key;
+    for (const auto& info : k_Layers) EXPECT_EQ(info.Default, info.Id == Layer::Obs ? Level::Off : Level::Custom) << info.Key;
 }
 
 TEST(ObsTargetsTests, TheMasterSwitchAloneDecidesTheScenePasses)
@@ -284,9 +284,9 @@ TEST(ObsTargetsTests, TheMasterSwitchAloneDecidesTheScenePasses)
 TEST(ObsTargetsTests, TheViewerWantsAllViewsOnlyActiveWithoutFocusAndWithALayerOn)
 {
     // Active, no focus, either layer on: yes.
-    EXPECT_TRUE(DecideAllViewsWanted(true, false, Level::Minimal, Level::Off));
+    EXPECT_TRUE(DecideAllViewsWanted(true, false, Level::Custom, Level::Off));
     EXPECT_TRUE(DecideAllViewsWanted(true, false, Level::Off, Level::Full));
-    EXPECT_TRUE(DecideAllViewsWanted(true, false, Level::Full, Level::Minimal));
+    EXPECT_TRUE(DecideAllViewsWanted(true, false, Level::Full, Level::Custom));
 
     // Both layers off, a focus, or an inactive Viewer: no.
     EXPECT_FALSE(DecideAllViewsWanted(true, false, Level::Off, Level::Off));
@@ -349,7 +349,7 @@ TEST(ObsTargetsTests, TheModelsOfTheObjectsAndTheBodiesOfThePlayersHaveTheirOwnL
 TEST(ObsTargetsTests, AnyLayerOfLinesAsksForTheDepthOfTheObjects)
 {
     EXPECT_FALSE(IsAnyLineLayerOn(Level::Off, Level::Off, Level::Off, Level::Off, Level::Off));
-    EXPECT_TRUE(IsAnyLineLayerOn(Level::Off, Level::Minimal, Level::Off, Level::Off, Level::Off));
+    EXPECT_TRUE(IsAnyLineLayerOn(Level::Off, Level::Custom, Level::Off, Level::Off, Level::Off));
     EXPECT_TRUE(IsAnyLineLayerOn(Level::Off, Level::Off, Level::Off, Level::Off, Level::Full));
 }
 
@@ -357,7 +357,7 @@ TEST(ObsTargetsTests, TheNewFlagsBelongToTheirLayersAndAreOnByDefault)
 {
     OptionsStore store{};
 
-    // Every layer at Minimal reproduces today's look: all of them on.
+    // Every layer at Custom reproduces today's look: all of them on.
     EXPECT_TRUE(store.IsEnabled(Flag::PlayerBodies));
     EXPECT_TRUE(store.IsEnabled(Flag::ObjectModels));
     EXPECT_TRUE(store.IsEnabled(Flag::ObjectLabels));

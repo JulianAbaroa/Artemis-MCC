@@ -97,11 +97,15 @@ export namespace DevTools::Workbench::Viewer::System
         // Draws the labels switch and their scalars, then one row per layer.
         auto DrawLayers() -> void;
 
-        // Draws the name of a layer with its tooltip, the selector of its level and, folded below, its own scalars.
+        // Draws a layer as a folded grey header (its label and tooltip) with the selector of its level at the right of the same row. Unfolded it shows
+        // the content of the layer (DrawLayerContent).
         auto DrawLayerRow(const LayerInfo& layer) -> void;
 
-        // Draws the three buttons Off, Minimal and Full of a layer, or a combo when the row is too narrow for them.
-        auto DrawLevelSelector(Layer layer) -> void;
+        // Draws the checkboxes of a layer (its Custom values, which put the layer at Custom when touched) and below them its own scalars.
+        auto DrawLayerContent(const LayerInfo& layer) -> void;
+
+        // Draws the three buttons Off, Custom and Full of a layer in the given width, or a combo of that width when isCombo.
+        auto DrawLevelSelector(Layer layer, float width, bool isCombo) -> void;
 
         // Draws the inspector of the selected object.
         auto DrawInspector() -> void;
