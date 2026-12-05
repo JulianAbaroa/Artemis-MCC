@@ -238,6 +238,27 @@ TEST(OptionsStoreTests, TheKeysOfTheFlagsOfALayerAreIgnoredOnLoadAndALevelOutOfR
     EXPECT_NE(Snapshot(store).find("Viewer_WatchPov=1"), std::string::npos);
 }
 
+TEST(OptionsStoreTests, TheFreeCameraStaticOptionIsSavedAndTheKeysOfTheOldFlightAreIgnored)
+{
+    OptionsStore store{};
+
+    // The own camera flies unless asked to stay still (D399).
+    EXPECT_FALSE(store.IsEnabled(Flag::FreeCameraStatic));
+    store.Load("FreeCameraStatic", "1");
+    EXPECT_TRUE(store.IsEnabled(Flag::FreeCameraStatic));
+
+    // The keys of the flight of the Viewer (speed, field of view, zoom field of view) are gone: an old preferences file loads and drops them.
+    store.Load("SpeedCustom", "12");
+    store.Load("FovNormal", "90");
+    store.Load("FovZoom", "10");
+
+    const std::string saved{ Snapshot(store) };
+    EXPECT_NE(saved.find("Viewer_FreeCameraStatic=1\n"), std::string::npos);
+    EXPECT_EQ(saved.find("SpeedCustom"), std::string::npos);
+    EXPECT_EQ(saved.find("FovNormal"), std::string::npos);
+    EXPECT_EQ(saved.find("FovZoom"), std::string::npos);
+}
+
 TEST(OptionsStoreTests, TheAgentCardLayerHasNoFlagsAndIsSavedByItsKey)
 {
     const auto& info{ k_Layers[static_cast<std::size_t>(Layer::Card)] };

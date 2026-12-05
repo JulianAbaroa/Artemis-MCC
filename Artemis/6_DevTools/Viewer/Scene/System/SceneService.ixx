@@ -2,7 +2,6 @@ export module DevTools.Viewer.Scene.System;
 
 import Common.Math.Type;
 import Services.Observed.State;
-import Services.Settings.State;
 import Engine.Base.Memory.Type;
 import Engine.Control.Simulation.Type;
 import Engine.Control.Simulation.State;
@@ -38,7 +37,6 @@ export namespace DevTools::Viewer::Scene::System
         using Tick = Bridge::Codec::Tick::Type::Tick;
         using View = Views::View::Type::View;
         using ObservedPlayerStore = Services::Observed::State::ObservedPlayerStore;
-        using SettingsStore = Services::Settings::State::SettingsStore;
         using PovRequestStore = Engine::Base::Pov::State::PovRequestStore;
         using PossessRequestStore = Engine::Control::Input::State::PossessRequestStore;
         using RenderStore = Engine::Render::State::RenderStore;
@@ -63,11 +61,11 @@ export namespace DevTools::Viewer::Scene::System
         using PaletteService = DevTools::Viewer::Palette::System::PaletteService;
 
     public:
-        SceneService(SettingsStore& settingsStore, ObservedPlayerStore& observedStore, CameraStore& cameraStore,
+        SceneService(ObservedPlayerStore& observedStore, CameraStore& cameraStore,
             CameraService& cameraService, SelectionService& selectionService, const RenderStore& renderStore, PovRequestStore& povRequestStore,
             PossessRequestStore& possessRequestStore, const BotStore& botStore, const OptionsStore& optionsStore, DirectorStore& directorStore,
             DirectorService& directorService) :
-            m_SettingsStore(settingsStore), m_ObservedStore(observedStore), m_CameraStore(cameraStore),
+            m_ObservedStore(observedStore), m_CameraStore(cameraStore),
             m_CameraService(cameraService), m_SelectionService(selectionService), m_RenderStore(renderStore), m_PovRequestStore(povRequestStore),
             m_PossessRequestStore(possessRequestStore), m_BotStore(botStore), m_OptionsStore(optionsStore), m_DirectorStore(directorStore),
             m_DirectorService(directorService) {}
@@ -255,7 +253,6 @@ export namespace DevTools::Viewer::Scene::System
         // Answers the requests to add a fixed or an orbit shot from the free camera.
         auto AddDirectorShots() -> void;
 
-        SettingsStore& m_SettingsStore;
         ObservedPlayerStore& m_ObservedStore;
         CameraStore& m_CameraStore;
         CameraService& m_CameraService;

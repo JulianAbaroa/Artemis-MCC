@@ -4,6 +4,7 @@ import Common.Engine.Type;
 import Services.Layer;
 import Services.Observed.State;
 import Services.Preferences.System;
+import Engine.Base.Memory.Type;
 import Engine.Render.Type;
 import Engine.Render.Window.Type;
 import Perception.Layer;
@@ -35,6 +36,9 @@ namespace
 {
     using Common::Engine::Type::k_NoHandle;
 
+    using Engine::Base::Memory::Type::OwnCamera::OwnCameraMode;
+
+    using DevTools::Viewer::Camera::System::DecideOwnCamera;
     using DevTools::Viewer::Director::System::DecidePovRequest;
     using DevTools::Viewer::Director::System::ResolveMapName;
     using DevTools::Viewer::Director::Type::PovDecision;
@@ -52,7 +56,6 @@ export namespace DevTools::Viewer
 
         using FrameContext = Engine::Render::Type::FrameContext;
         using WindowMessage = Engine::Render::Window::Type::WindowMessage;
-        using RawMouse = Engine::Render::Window::Type::RawMouse;
 
         using CameraStore = DevTools::Viewer::Camera::State::CameraStore;
         using CollidableStore = DevTools::Viewer::Collidable::State::CollidableStore;
@@ -85,16 +88,16 @@ export namespace DevTools::Viewer
             DevTools::Gui::Layer& gui,
             PreferencesService& preferences) :
             m_DirectorService(m_DirectorStore, service.m_Log),
-            m_CameraService(m_CameraStore, m_OptionsStore, engine.m_GameCameraService),
+            m_CameraService(m_CameraStore, engine.m_GameCameraService),
             m_CollidableSceneService(environment.m_CollidableService, m_CollidableStore),
             m_SelectionService(m_SelectionStore),
             m_ControlService(service.m_SettingsStore, m_CameraStore, m_SelectionStore, m_OptionsStore, m_DirectorStore),
-            m_SceneService(service.m_SettingsStore, service.m_ObservedPlayerStore, m_CameraStore, m_CameraService, m_SelectionService,
+            m_SceneService(service.m_ObservedPlayerStore, m_CameraStore, m_CameraService, m_SelectionService,
                 engine.m_RenderStore, engine.m_PovRequestStore, engine.m_PossessRequestStore, engine.m_BotStore, m_OptionsStore, m_DirectorStore, m_DirectorService),
             m_LatencyService(m_LatencyStore, engine.m_FrameClockReader, engine.m_CaptureStore),
             m_MapService(service.m_Log, m_CollidableStore, m_SceneService, m_OptionsStore, m_LatencyService,
                 engine.m_LifecycleStore),
-            m_HudService(service.m_TelemetryStore, engine.m_RenderStore, engine.m_PovStatusStore, engine.m_PossessionStore, engine.m_AgentClientStore, m_CollidableStore, m_OverlayStore, m_DirectorStore, m_SceneService,
+            m_HudService(service.m_TelemetryStore, engine.m_RenderStore, engine.m_PovStatusStore, engine.m_OwnCameraStore, engine.m_PossessionStore, engine.m_AgentClientStore, m_CollidableStore, m_OverlayStore, m_DirectorStore, m_SceneService,
                 m_LatencyService),
             m_LabelService(m_CollidableStore, m_CameraService, m_SceneService, m_OptionsStore, m_SelectionStore),
             m_AgentCardService(m_CollidableStore, m_SceneService, m_OptionsStore, m_SelectionStore, engine.m_BotStore),
@@ -152,7 +155,7 @@ export namespace DevTools::Viewer
                     const std::uint32_t directed{ m_DirectorStore.GetPovPlayer() };
 
                     const PovDecision povRequest{ DecidePovRequest(m_DirectorStore.IsPlaying(), directed, m_OptionsStore.IsEnabled(Flag::WatchPov), observed, isLocalOut,
-                        m_SceneService.GetPovAnchor(), engine.m_CamProbeStore.IsAnchorDropped()) };
+                        m_SceneService.GetPovAnchor()) };
                     if (povRequest.Player) engine.m_PovRequestStore.Publish(*povRequest.Player);
                     else engine.m_PovRequestStore.Clear();
 
@@ -164,6 +167,11 @@ export namespace DevTools::Viewer
                     if (possessed) engine.m_PossessRequestStore.Publish(*possessed);
                     else engine.m_PossessRequestStore.Clear();
                 }
+
+                // The own camera of the engine is asked for while the Viewer is active in Free mode. It is asked every Present, active or not: a request that
+                // is not repeated ages out, so a Viewer that stops turns it off by itself (D399).
+                engine.m_OwnCameraStore.Publish(DecideOwnCamera(isActive, !m_SceneService.IsGameMode()),
+                    m_OptionsStore.IsEnabled(Flag::FreeCameraStatic) ? OwnCameraMode::Static : OwnCameraMode::Fly);
 
                 // The scene point does not run for an inactive Viewer, so the reset (override, flying state, scene, poses, observed player) is made
                 // here. It is idempotent and on the same thread as the scene point.
@@ -203,10 +211,6 @@ export namespace DevTools::Viewer
 
             engine.m_InputService.OnWindowMessage([this](WindowMessage& message) {
                 return m_ControlService.HandleMessage(message);
-            });
-
-            engine.m_InputService.OnRawMouse([this](RawMouse& mouse) {
-                return m_ControlService.HandleMouse(mouse);
             });
 
             lifecycle.OnCleanup([this] {

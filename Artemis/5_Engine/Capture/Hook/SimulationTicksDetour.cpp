@@ -41,7 +41,7 @@ namespace Engine::Capture::Hook
         self->ApplyEndRound();
         self->ApplyMatchSetup();
         self->ApplyPov();
-        self->ApplyCamProbe();
+        self->ApplyOwnCamera();
         self->ApplyAnnouncer();
 
         // A pause runs the frame without ticks (D143): the engine returns at once when asked for none, and the time left is dropped
@@ -128,9 +128,9 @@ namespace Engine::Capture::Hook
         m_PovService.Update(m_CaptureStore.GetThreadContext());
     }
 
-    auto SimulationTicksDetour::ApplyCamProbe() -> void
+    auto SimulationTicksDetour::ApplyOwnCamera() -> void
     {
-        m_CamProbeService.Update(m_CaptureStore.GetThreadContext());
+        m_OwnCameraService.Update(m_CaptureStore.GetThreadContext());
     }
 
     auto SimulationTicksDetour::ApplyAnnouncer() -> void

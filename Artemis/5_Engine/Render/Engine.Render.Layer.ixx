@@ -24,7 +24,6 @@ export namespace Engine::Render
         using FirstPersonDetour = Engine::Render::Hook::FirstPersonDetour;
 
         using InputService = Engine::Render::Window::System::InputService;
-        using GetRawInputDataDetour = Engine::Render::Window::Hook::GetRawInputDataDetour;
         using WndProcDetour = Engine::Render::Window::Hook::WndProcDetour;
 
     public:
@@ -32,7 +31,6 @@ export namespace Engine::Render
             m_InputService(service.m_Log),
             m_RenderService(service.m_Log, m_RenderStore),
             m_SwapChainLocator(service.m_Log),
-            m_GetRawInputDataDetour(service.m_Log, service.m_SettingsStore, m_InputService),
             m_WndProcDetour(service.m_Log, m_InputService, base.m_LifecycleStore, base.m_LifecycleService),
             m_PresentDetour(service.m_Log, service.m_TelemetryStore, m_RenderStore, m_RenderService, m_SwapChainLocator),
             m_ResizeBuffersDetour(service.m_Log, m_RenderStore, m_RenderService, m_SwapChainLocator),
@@ -53,7 +51,6 @@ export namespace Engine::Render
         SwapChainLocator m_SwapChainLocator;
 
         // --- Hook ---
-        GetRawInputDataDetour m_GetRawInputDataDetour;
         WndProcDetour m_WndProcDetour;
         PresentDetour m_PresentDetour;
         ResizeBuffersDetour m_ResizeBuffersDetour;

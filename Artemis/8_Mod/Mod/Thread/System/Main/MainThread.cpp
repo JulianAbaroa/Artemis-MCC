@@ -129,7 +129,6 @@ namespace Mod::Thread::System
             if (m_Render.m_PresentDetour.Install() &&
                 m_Render.m_ResizeBuffersDetour.Install())
             {
-                m_Render.m_GetRawInputDataDetour.Install();
                 return true;
             }
 

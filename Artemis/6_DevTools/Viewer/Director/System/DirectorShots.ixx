@@ -63,15 +63,13 @@ export namespace DevTools::Viewer::Director::System
     // return: The POV request of this frame. While the director plays the request is its own: the player of a POV shot, and nothing for any other shot,
     // whatever Watch POV and the selection say. Otherwise Watch POV with an observed player. When that gives no request and the local player is kept out of
     // the match (VW.22), the request is the anchor, so the game view never goes back to a local player that has no camera. A request of the rules above
-    // always wins over the anchor. Nothing when there is none (and no anchor). With isAnchorDropped (TEMPORAL VW.24 A) the anchor is never asked for, as
-    // if the local player were not out.
+    // always wins over the anchor. Nothing when there is none (and no anchor).
     // param directedPlayer: The player of the POV shot that plays, k_NoHandle for another kind of shot or a wait.
     // param observed: The player observed (the selected one), k_NoHandle when none.
     // param isLocalOut: Whether the local player is kept out of the match (LocalSpawnStore::IsKeptOut).
     // param anchor: The agent that holds the view while the local player is out, k_NoHandle when there is none.
-    // param isAnchorDropped: Whether the probe asks not to hold the view with the anchor (TEMPORAL VW.24 A).
-    auto DecidePovRequest(bool isDirectorPlaying, std::uint32_t directedPlayer, bool isWatchPovOn, std::uint32_t observed, bool isLocalOut, std::uint32_t anchor,
-        bool isAnchorDropped) -> Director::Type::PovDecision;
+    auto DecidePovRequest(bool isDirectorPlaying, std::uint32_t directedPlayer, bool isWatchPovOn, std::uint32_t observed, bool isLocalOut, std::uint32_t anchor)
+        -> Director::Type::PovDecision;
 
     // return: The name the director file of the map is looked up by (VW.22 A7): the name of the active map variant, else the name of the recorded match
     // configuration the current engine start transplanted (a configuration carries its map variant inside, so the variant service has no name for it),

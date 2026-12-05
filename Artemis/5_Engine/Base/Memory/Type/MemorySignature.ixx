@@ -454,7 +454,7 @@ export namespace Engine::Base::Memory::Type::Signature
 
     inline constexpr std::uint32_t k_SetEventAudioVolumeRva{ 0xB2884 };
 
-    // TEMPORAL VW.24 A: the three functions of the CamProbe, read from haloreach.dll MD5 012f4079af9a8bb0f624c178af8e0753 on 2026-12-04 (A21 sec. 10).
+    // The two functions of the own camera (D399), read from haloreach.dll MD5 012f4079af9a8bb0f624c178af8e0753 on 2026-12-04 (A21 sec. 10).
     // The type of the director of a user: void(uint32 user, int32 type), called.
     inline constexpr Signature k_DirectorSetModePrologue
     {
@@ -472,15 +472,6 @@ export namespace Engine::Base::Memory::Type::Signature
     };
 
     inline constexpr std::uint32_t k_DebugSetFlyingRva{ 0x1DAD1C };
-
-    // The effects of the camera of a user, run by the observer update after the camera result and before the collision: hooked.
-    inline constexpr Signature k_CameraEffectsPrologue
-    {
-        "CameraEffectsPrologue",
-        "48 8B C4 48 89 58 10 48 89 70 18 55 57 41 54 41 56 41 57 48 8D 68 A1 48 81 EC D0 00"
-    };
-
-    inline constexpr std::uint32_t k_CameraEffectsRva{ 0xC777C };
 
     // The first person model pass (A21 sec. 8, D331): void(void* camera, uint32 user, uint8 pass). It draws the arms and the weapon of the
     // local player in first person. Hooked to skip it (option Hide first person, or while Drive moves the camera).
@@ -545,6 +536,6 @@ export namespace Engine::Base::Memory::Type::Signature
     // Same rule for the sound class gain command.
     inline constexpr std::uint32_t k_SetEventAudioVolumeWindow{ 0 };
 
-    // TEMPORAL VW.24 A: same rule for the three functions of the CamProbe.
-    inline constexpr std::uint32_t k_CamProbeWindow{ 0 };
+    // Same rule for the two functions of the own camera.
+    inline constexpr std::uint32_t k_OwnCameraWindow{ 0 };
 }

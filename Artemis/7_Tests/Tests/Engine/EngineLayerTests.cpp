@@ -20,6 +20,7 @@ import Bridge.Transport.Type;
 import Engine.Control.Input.State;
 import Engine.Control.Input.Hook;
 import Engine.Control.Input.System;
+import Engine.Base.Memory.Type;
 import Engine.Base.Memory.State;
 import Engine.Base.Memory.System;
 import Engine.Base.Memory.Hook;
@@ -536,27 +537,64 @@ TEST(EngineLayerTests, PovServiceWithoutTheGameInstallsNothingAndDoesNothing)
     EXPECT_EQ(status.Faults, 0u);
 }
 
-TEST(EngineLayerTests, CamProbeWithoutTheGameInstallsNothingAndDoesNothing)
+TEST(EngineLayerTests, OwnCameraWithoutTheGameInstallsNothingAndDoesNothing)
 {
     Services::Layer service{};
     Engine::Base::Layer base{ service };
 
-    // TEMPORAL VW.24 A: no haloreach.dll in the process, so no function is found, nothing is hooked, and Update, Release and Uninstall do nothing.
-    EXPECT_FALSE(base.m_CamProbeService.Install());
-    EXPECT_FALSE(base.m_CamProbeDetour.Install());
+    // No haloreach.dll in the process, so no function is found, and Update, Release and Uninstall do nothing.
+    EXPECT_FALSE(base.m_OwnCameraService.Install());
 
-    base.m_CamProbeStore.SetOwnCameraOn(true);
-    base.m_CamProbeService.Update(0);
-    base.m_CamProbeService.Release(std::chrono::milliseconds{ 5 });
-    base.m_CamProbeService.Uninstall();
-    base.m_CamProbeDetour.Uninstall();
+    base.m_OwnCameraStore.Publish(true, Engine::Base::Memory::Type::OwnCamera::OwnCameraMode::Fly);
+    base.m_OwnCameraService.Update(0);
+    base.m_OwnCameraService.Release(std::chrono::milliseconds{ 5 });
+    base.m_OwnCameraService.Uninstall();
 
-    // The controls start off and the detour left nothing in the store.
-    EXPECT_FALSE(base.m_CamProbeStore.IsNoClipOn());
-    EXPECT_FALSE(base.m_CamProbeStore.IsAnchorDropped());
-    EXPECT_FALSE(base.m_CamProbeStore.IsNoClipApplied());
-    EXPECT_EQ(base.m_CamProbeStore.GetObserver(), 0u);
-    EXPECT_EQ(base.m_CamProbeStore.GetFrame(), 0u);
+    // Nothing was driven: the status is the one of a store that was never written.
+    const Engine::Base::Memory::Type::OwnCamera::OwnCameraStatus status{ base.m_OwnCameraStore.GetStatus() };
+    EXPECT_FALSE(status.IsOn);
+    EXPECT_EQ(status.Reclaims, 0u);
+    EXPECT_EQ(status.Faults, 0u);
+}
+
+TEST(EngineLayerTests, OwnCameraRequestCarriesTheModeAndWithdrawsIt)
+{
+    using Engine::Base::Memory::Type::OwnCamera::OwnCameraMode;
+
+    Engine::Base::Memory::State::OwnCameraStore store{};
+    const std::chrono::nanoseconds longAge{ std::chrono::seconds{ 10 } };
+
+    // Nothing was asked yet.
+    EXPECT_FALSE(store.Read(longAge).has_value());
+
+    store.Publish(true, OwnCameraMode::Fly);
+    EXPECT_EQ(store.Read(longAge), std::optional<OwnCameraMode>{ OwnCameraMode::Fly });
+
+    store.Publish(true, OwnCameraMode::Static);
+    EXPECT_EQ(store.Read(longAge), std::optional<OwnCameraMode>{ OwnCameraMode::Static });
+
+    // A request that is not active is none, whatever its mode.
+    store.Publish(false, OwnCameraMode::Static);
+    EXPECT_FALSE(store.Read(longAge).has_value());
+}
+
+TEST(EngineLayerTests, OwnCameraRequestOlderThanTheMaxAgeIsNone)
+{
+    using Engine::Base::Memory::Type::OwnCamera::OwnCameraMode;
+
+    Engine::Base::Memory::State::OwnCameraStore store{};
+    const std::chrono::milliseconds maxAge{ 10 };
+
+    // note: No read before the wait: a gap of more than 50 ms between two reads is a stall of the reader, which does not age the request.
+    store.Publish(true, OwnCameraMode::Fly);
+
+    // A Viewer that stops asking: the request ages out and the own camera turns itself off (D379).
+    std::this_thread::sleep_for(std::chrono::milliseconds{ 40 });
+    EXPECT_FALSE(store.Read(maxAge).has_value());
+
+    // Asking again brings it back.
+    store.Publish(true, OwnCameraMode::Fly);
+    EXPECT_TRUE(store.Read(maxAge).has_value());
 }
 
 TEST(EngineLayerTests, SceneBlockerTakesTheHdrTargetOfTheGame)

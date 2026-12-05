@@ -290,20 +290,17 @@ namespace DevTools::Viewer::Scene::System
         m_Scene = scene;
         const std::shared_ptr<const Tick> tick{ scene ? scene->Tick : nullptr };
 
-        const bool acceptInput = !m_SettingsStore.IsMenuVisible();
-
         // The roster goes first: the director picks the agent of a POV shot from it, and the camera takes the pose the director gives.
         m_Roster = tick ? this->BuildRoster(*tick) : std::vector<RosterEntry>{};
         const DirectorFrame directed{ this->RunDirector(tick) };
 
-        // The anchor goes before the camera, which seats the free camera on its View while the local player is out (VW.22). A frame without a tick keeps it.
+        // A frame without a tick keeps the anchor.
         const std::uint32_t previousObserved{ m_ObservedStore.Get() };
         if (directed.PovPlayer != k_NoHandle) m_LastDirectedPlayer = directed.PovPlayer;
         if (!m_IsLocalOut) m_AnchorPlayer = k_NoHandle;
         else if (tick) m_AnchorPlayer = PickPovAnchor(m_Roster, m_AnchorPlayer, m_LastDirectedPlayer, previousObserved);
 
-        const std::uint32_t seat{ !m_IsLocalOut ? k_NoHandle : this->IsBot(previousObserved) ? previousObserved : m_AnchorPlayer };
-        m_CameraService.Update(tick, viewport, acceptInput, seat);
+        m_CameraService.Update(viewport);
 
         // The steps go before the follow, so the same frame already watches the new player. The player of a POV shot wins over the arrows.
         const int steps{ m_SelectionService.ConsumeStep() };
@@ -345,7 +342,7 @@ namespace DevTools::Viewer::Scene::System
         const DirectorFrame frame{ m_DirectorService.Update(input) };
         if (!frame.IsPlaying || !frame.HasShot) return frame;
 
-        // note: A POV shot watches from the game camera, the others fly the free camera. The saved options (Watch POV, layers) are not touched: the director
+        // note: A POV shot watches from the game camera, the others ask the game for their pose. The saved options (Watch POV, layers) are not touched: the director
         // wins while it plays and the options rule again when it stops.
         if (frame.Kind == ShotKind::Pov)
         {
@@ -370,10 +367,10 @@ namespace DevTools::Viewer::Scene::System
         const DirectorFrame directed{ this->RunDirector(nullptr) };
 
         // note: Only a shot with a pose of its own (Fixed or Orbit) takes the camera. A shot that is not there yet (a POV first, an empty or holding
-        // playlist) leaves the camera alone: it would fly from a place that was never seated.
+        // playlist) leaves the camera alone.
         if (directed.IsPlaying && directed.HasShot && directed.Kind != ShotKind::Pov)
         {
-            m_CameraService.Update(nullptr, viewport, !m_SettingsStore.IsMenuVisible(), k_NoHandle);
+            m_CameraService.Update(viewport);
         }
     }
 
@@ -404,8 +401,8 @@ namespace DevTools::Viewer::Scene::System
         const bool isAddFixed{ m_DirectorStore.ConsumeAddFixed() };
         const bool isAddOrbit{ m_DirectorStore.ConsumeAddOrbit() };
 
-        // note: Only the free camera has a pose of its own to save.
-        if ((!isAddFixed && !isAddOrbit) || m_CameraStore.GetMode() != Mode::Free) return;
+        // note: Only the free camera has a pose to save, the one that is seen (the camera of the game read this frame).
+        if ((!isAddFixed && !isAddOrbit) || m_CameraStore.GetMode() != Mode::Free || !m_CameraService.HasRenderPose()) return;
 
         if (isAddFixed)
         {
