@@ -321,7 +321,7 @@ namespace DevTools::Viewer::Scene::System
 
         // note: With no focus the layers draw every agent (D385), so the AI thread computes the Views of all the players while the Viewer is active (it only
         // does so without a Python client, which keeps the instance).
-        m_ObservedStore.SetAllViewsWanted(DecideAllViewsWanted(true, focus != k_NoHandle, m_OptionsStore.GetLevel(Layer::View), m_OptionsStore.GetLevel(Layer::Obs)));
+        m_ObservedStore.SetAllViewsWanted(DecideAllViewsWanted(true, focus != k_NoHandle, m_OptionsStore.GetLevel(Layer::Perception)));
 
         m_Hidden = tick ? this->HiddenHandlesOf(*tick) : std::unordered_set<std::uint32_t>{};
 

@@ -11,7 +11,6 @@ import Engine.Render.System;
 import Bridge.Codec.Tick.Type;
 import DevTools.Viewer.Interpolation.Type;
 import DevTools.Viewer.Map.Type;
-import DevTools.Viewer.Options.Type;
 import std;
 
 export namespace DevTools::Viewer::Map::System
@@ -31,7 +30,6 @@ export namespace DevTools::Viewer::Map::System
 
         using Tick = Bridge::Codec::Tick::Type::Tick;
         using FramePoses = DevTools::Viewer::Interpolation::Type::FramePoses;
-        using Level = DevTools::Viewer::Options::Type::Level;
 
     public:
         explicit ObsPass(Log& log) : m_Log(log) {}
@@ -40,13 +38,14 @@ export namespace DevTools::Viewer::Map::System
         ObsPass(const ObsPass&) = delete;
         auto operator=(const ObsPass&) -> ObsPass& = delete;
 
-        // Rebuilds the vertices when the generation, the level of the layer or the poses of the frame change.
+        // Rebuilds the vertices when the generation, the Objectives block or the poses of the frame change.
         // param tick: The tick drawn, with the Views. Null draws nothing.
         // param rows: The rows of Players (and of the ViewTable) drawn, only agents (VW.17a). A row whose View is not computed draws nothing.
-        // param level: The level of the layer. Off draws nothing.
+        // param isOn: The Objectives block of the Perception layer is on. Off draws nothing.
         // param arrowLength: Length of each arrow in world units, 0 for an arrow that reaches its target (ObsArrowEnd). It is part of the gate of the upload.
+        // param dim: The opacity factor of the block (the focus dims it, k_ViewDimFactor). It only changes the draw, not the vertices.
         auto Upload(ID3D11Device* device, ID3D11DeviceContext* context, const Tick* tick, const std::vector<std::size_t>& rows,
-            Level level, float arrowLength, const FramePoses& poses) -> void;
+            bool isOn, float arrowLength, float dim, const FramePoses& poses) -> void;
 
         auto Draw(ID3D11DeviceContext* context, GpuPipeline& pipeline) -> void;
 
@@ -58,6 +57,7 @@ export namespace DevTools::Viewer::Map::System
         ComPtr<ID3D11Buffer> m_VertexBuffer{};
         UINT m_Capacity{ 0 };
         UINT m_VertexCount{ 0 };
+        float m_Dim{ 1.0f };
 
         Engine::Render::System::UploadGate m_Gate{};
     };

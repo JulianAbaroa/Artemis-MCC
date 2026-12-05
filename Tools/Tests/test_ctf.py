@@ -11,6 +11,7 @@ import importlib
 import inspect
 import math
 import os
+import re
 import sys
 import time
 from typing import NamedTuple
@@ -1868,3 +1869,46 @@ def test_seek_gives_the_same_action_with_v1_and_v2(ctf):
             actions.append(check.Seek(obs, ctf.CtfConfig(obs_version=version), Rng(1.0)).tolist())
         assert actions[0] == actions[1], (feet, yaw)
 
+
+
+# --- Viewer perception layer: the blocks that the observation v2 carries (D405) ---------------------------------------------------------
+
+VIEWER_OPTIONS_TYPE = os.path.join(Repo(), "Artemis", "6_DevTools", "Viewer", "Options", "Type", "DevTools.Viewer.Options.Type.ixx")
+# One row of k_ViewBlocks: { ViewFocus::<Block>, "<Name>", <true if it is part of the observation v2> }.
+VIEW_BLOCK_ROW = re.compile(r'\{\s*ViewFocus::(\w+),\s*"(\w+)",\s*(true|false)\s*\}')
+
+
+def ObsBlockColumns(ctf, at):
+    """The groups of columns of the v2 observation that each block of the perception layer fills (every group must be non-zero in the test View)."""
+    tail = at
+    return {
+        "Navigation": [[tail + ctf.RAYS_OFFSET + ray] for ray in range(14)],
+        "Probes": [[tail + ctf.RAYS_OFFSET + ray] for ray in (14, 15)],
+        "Objectives": [list(range(7, 11)), list(range(14, 18)), list(range(tail + ctf.OWN_FLAG_OFFSET, tail + ctf.OWN_FLAG_OFFSET + ctf.OWN_FLAG_SIZE)),
+                       list(range(tail + ctf.ENEMY_STAND_OFFSET, tail + ctf.ENEMY_STAND_OFFSET + ctf.ENEMY_STAND_SIZE))],
+        "Interaction": [list(range(ctf.INTERACTION_AT, ctf.ACTION_AT))],
+    }
+
+
+def test_every_viewer_block_marked_obs_has_non_zero_columns_in_the_v2_observation(ctf):
+    L = ctf.layout
+    assert ctf.RAYS_SIZE == 16, "the 14 rays of the body and the 2 probes (k_FirstProbeRay)"
+    ranges = np.asarray(ctf.RAY_RANGES, dtype=np.float32)
+    row = RaysOf(ctf, ViewRow(L, feet=(5.0, 0.0, 0.0), own=(HOME, (20.0, 0.0, 0.0), (0.0, 5.0, 0.0)), enemy=(HOME, (100.0, 0.0, 0.0), (100.0, 0.0, 0.0)),
+                              interaction=(int(ctf.BridgeInteractionKind.GrabObjective), 0)), ranges * 0.5)
+    obs, at = ObserveV2(ctf, row)
+    columns = ObsBlockColumns(ctf, at)
+    assert set(columns) == set(ctf.OBS_V2_VIEWER_BLOCKS)
+    for block, groups in columns.items():
+        for group in groups:
+            assert obs[group].any(), (block, group)
+
+
+def test_the_obs_v2_blocks_of_python_are_the_ones_marked_in_the_cpp_table(ctf):
+    """k_ViewBlocks of DevTools.Viewer.Options.Type is the one table that marks a block [obs]: changing it without OBS_V2_VIEWER_BLOCKS fails."""
+    with open(VIEWER_OPTIONS_TYPE, encoding="utf-8-sig") as source:
+        text = source.read()
+    rows = VIEW_BLOCK_ROW.findall(text[text.index("k_ViewBlocks"):])
+    assert len(rows) == 9, rows
+    assert all(name == block for block, name, _ in rows)
+    assert {name for _, name, is_obs in rows if is_obs == "true"} == set(ctf.OBS_V2_VIEWER_BLOCKS)

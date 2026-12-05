@@ -49,7 +49,7 @@ export namespace DevTools::Viewer::Map::System
         // param views: The Views of the tick. Null draws nothing.
         // param rows: The rows of the Views drawn, each one as one View (VW.17a). A row whose View is not computed draws nothing.
         // param blocks: What is drawn of each View: the cone (Sight), the lines and markers of the players it sees (Seen), the grey ones it does not know
-        // (Unknown), the flags (Flags) and the sounds (Sounds).
+        // (Unknown) and the sounds (Sounds).
         // param dim: The opacity factor of each block (the focus dims the others). It only changes the draw, not the vertices.
         // param tick: Where the players outside each View are placed. Null draws no grey markers.
         // param poses: The poses of the frame (VW.5e). The cone, the lines to the players a View sees and its sound arrows start from its eye moved by
@@ -66,7 +66,7 @@ export namespace DevTools::Viewer::Map::System
         Log& m_Log;
 
         // One batch per kind of what is drawn: the five bands of the surface of the cone, its edge, and one for each other block (see the Batch enum of the .cpp).
-        static constexpr std::size_t k_BatchCount{ 10 };
+        static constexpr std::size_t k_BatchCount{ 9 };
         std::array<VertexBatch, k_BatchCount> m_Batches{};
         ViewDim m_Dim{};
 
