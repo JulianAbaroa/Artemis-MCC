@@ -28,6 +28,9 @@ namespace
     using Engine::Render::Type::VertexLayout;
 
     using DevTools::Viewer::Map::Type::ShownRowsKeyOf;
+    using DevTools::Viewer::Map::Type::ViewBlocks;
+    using DevTools::Viewer::Map::Type::ViewBlocksKeyOf;
+    using Views::Raycast::Type::Constant::k_FirstProbeRay;
     using DevTools::Viewer::Style::Type::k_RayAimNoHit;
     using DevTools::Viewer::Style::Type::k_RayPerceptionNoHit;
     using DevTools::Viewer::Style::Type::k_RayAimHitDynamic;
@@ -74,11 +77,11 @@ namespace
 namespace DevTools::Viewer::Map::System
 {
     auto RaycastPass::Upload(ID3D11Device* device, ID3D11DeviceContext* context,
-        const ViewTable* views, const std::vector<std::size_t>& rows, std::uint64_t generation, const FramePoses& poses) -> void
+        const ViewTable* views, const std::vector<std::size_t>& rows, const ViewBlocks& blocks, std::uint64_t generation, const FramePoses& poses) -> void
     {
         if (!device || !context) return;
 
-        const std::uint32_t key{ ShownRowsKeyOf(rows, poses.Revision) };
+        const std::uint32_t key{ ShownRowsKeyOf(rows, poses.Revision * 256u + ViewBlocksKeyOf(blocks)) };
         if (m_Gate.IsCurrent(generation, key)) return;
 
         m_Gate.Mark(generation, key);
@@ -96,11 +99,11 @@ namespace DevTools::Viewer::Map::System
             const Raycasts raycasts{ RaycastsOf(view) };
             const Vec3 originOffset{ poses.OffsetOf(view.Head.BipedHandle) };
 
-            AppendRay(vertices, raycasts.AimHit, true, originOffset);
+            if (blocks.AimHit) AppendRay(vertices, raycasts.AimHit, true, originOffset);
 
-            for (const auto& ray : raycasts.PerceptionHits)
+            for (std::size_t index{ 0 }; index < raycasts.PerceptionHits.size(); ++index)
             {
-                AppendRay(vertices, ray, false, originOffset);
+                if (index < k_FirstProbeRay ? blocks.Navigation : blocks.Probes) AppendRay(vertices, raycasts.PerceptionHits[index], false, originOffset);
             }
         }
 

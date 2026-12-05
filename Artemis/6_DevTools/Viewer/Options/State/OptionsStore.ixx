@@ -23,6 +23,7 @@ export namespace DevTools::Viewer::Options::State
         using Layer = DevTools::Viewer::Options::Type::Layer;
         using Level = DevTools::Viewer::Options::Type::Level;
         using Scalar = DevTools::Viewer::Options::Type::Scalar;
+        using ViewFocus = DevTools::Viewer::Options::Type::ViewFocus;
 
     public:
         // Prefix of the keys of this store in the preferences file.
@@ -54,6 +55,10 @@ export namespace DevTools::Viewer::Options::State
         auto GetLevel(Layer layer) const -> Level;
         auto SetLevel(Layer layer, Level level) -> void;
 
+        // The block of the View layer shown at full strength while the others are dimmed (None dims nothing). Saved as Viewer_ViewFocus.
+        auto GetViewFocus() const -> ViewFocus;
+        auto SetViewFocus(ViewFocus focus) -> void;
+
         auto GetScalar(Scalar scalar) const -> float;
 
         // note: The value is clamped to the range of the scalar.
@@ -62,11 +67,11 @@ export namespace DevTools::Viewer::Options::State
         auto ResetToDefaults() -> void;
 
         // Writes every option as a "<prefix><key>=<value>" line: the level of each layer (0 Off, 1 Custom or 2 Full), the Custom value of each flag of a
-        // layer (Custom_<key>, 0 or 1), the flags without a layer and the scalars.
+        // layer (Custom_<key>, 0 or 1), the focus of the View (ViewFocus, 0 to 8), the flags without a layer and the scalars.
         auto Save(std::ostream& stream) const -> void;
 
         // Applies one saved option. Ignores unknown keys, which include the keys the flags of a layer were saved with before the layers (not Custom_<key>).
-        // note: A scalar that cannot be parsed falls back to its default, and so does a level that is not 0, 1 or 2.
+        // note: A scalar that cannot be parsed falls back to its default, and so does a level that is not 0, 1 or 2 (a focus out of range is None).
         auto Load(std::string_view key, std::string_view value) -> void;
 
     private:
@@ -74,5 +79,6 @@ export namespace DevTools::Viewer::Options::State
         std::array<std::atomic<bool>, k_FlagCount> m_Flags{};
         std::array<std::atomic<bool>, k_FlagCount> m_Customs{};   // the value of each flag of a layer at the level Custom (unused for the others)
         std::array<std::atomic<float>, k_ScalarCount> m_Scalars{};
+        std::atomic<ViewFocus> m_ViewFocus{ ViewFocus::None };
     };
 }

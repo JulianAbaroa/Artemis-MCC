@@ -50,6 +50,8 @@ namespace
     using DevTools::Viewer::Options::Type::LayerInfo;
     using DevTools::Viewer::Options::Type::Level;
     using DevTools::Viewer::Options::Type::ScalarInfo;
+    using DevTools::Viewer::Options::Type::Section;
+    using DevTools::Viewer::Options::Type::ViewFocus;
     using DevTools::Gui::Format::System::TeamFormater;
     using DevTools::Gui::Style::Type::StatusKind;
     using DevTools::Gui::Widget::System::DisabledScope;
@@ -58,6 +60,7 @@ namespace
 
     using Common::Engine::Type::k_NoHandle;
     using DevTools::Viewer::Options::Type::DefaultCustomOf;
+    using DevTools::Viewer::Options::Type::FlagOfViewFocus;
     using DevTools::Viewer::Options::Type::IsFlagOn;
     using DevTools::Viewer::Options::Type::k_Flags;
     using DevTools::Viewer::Options::Type::k_LayerCount;
@@ -685,18 +688,34 @@ namespace DevTools::Workbench::Viewer::System
     {
         bool hasOptions{ false };
 
-        for (const FlagInfo& info : k_Flags)
+        // The checkboxes of the main section first, then the ones of the engine section under their own subtitle.
+        for (const Section section : { Section::Main, Section::Engine })
         {
-            if (info.Owner != layer.Id) continue;
+            bool isFirst{ true };
 
+            for (const FlagInfo& info : k_Flags)
+            {
+                if (info.Owner != layer.Id || info.Section != section) continue;
+
+                if (isFirst && section == Section::Engine) ImGui::SeparatorText("Engine interaction (local player)");
+
+                isFirst = false;
+                ImGui::PushID(info.Key);
+
+                bool value{ m_OptionsStore.IsCustom(info.Id) };
+                if (ImGui::Checkbox(info.Label, &value)) m_OptionsStore.SetCustom(info.Id, value);
+
+                StatusGuiService::ShowTooltip(info.Tooltip);
+                ImGui::PopID();
+            }
+
+            hasOptions = hasOptions || !isFirst;
+        }
+
+        if (layer.Id == Layer::View)
+        {
             hasOptions = true;
-            ImGui::PushID(info.Key);
-
-            bool value{ m_OptionsStore.IsCustom(info.Id) };
-            if (ImGui::Checkbox(info.Label, &value)) m_OptionsStore.SetCustom(info.Id, value);
-
-            StatusGuiService::ShowTooltip(info.Tooltip);
-            ImGui::PopID();
+            this->DrawViewFocus();
         }
 
         if (HasOwnScalars(layer.Id))
@@ -706,6 +725,34 @@ namespace DevTools::Workbench::Viewer::System
         }
 
         if (!hasOptions) ImGui::TextDisabled("No options");
+    }
+
+    auto ViewerUIService::DrawViewFocus() -> void
+    {
+        const ViewFocus current{ m_OptionsStore.GetViewFocus() };
+
+        RowGuiService::LabelBeforeItem("Focus",
+            "Explains one block of the View at a time: the chosen block is drawn as usual and the other blocks are dimmed. None draws every block as usual.");
+
+        ImGui::PushID("ViewFocus");
+        const char* currentLabel{ current == ViewFocus::None ? "None" : k_Flags[static_cast<std::size_t>(FlagOfViewFocus(current))].Label };
+
+        if (ImGui::BeginCombo("##focus", currentLabel))
+        {
+            for (std::size_t i{ 0 }; i < static_cast<std::size_t>(ViewFocus::Count); ++i)
+            {
+                const ViewFocus focus{ static_cast<ViewFocus>(i) };
+                const bool isSelected{ focus == current };
+                const char* label{ focus == ViewFocus::None ? "None" : k_Flags[static_cast<std::size_t>(FlagOfViewFocus(focus))].Label };
+
+                if (ImGui::Selectable(label, isSelected)) m_OptionsStore.SetViewFocus(focus);
+                if (isSelected) ImGui::SetItemDefaultFocus();
+            }
+
+            ImGui::EndCombo();
+        }
+
+        ImGui::PopID();
     }
 
     auto ViewerUIService::DrawLevelSelector(Layer layer, float width, bool isCombo) -> void

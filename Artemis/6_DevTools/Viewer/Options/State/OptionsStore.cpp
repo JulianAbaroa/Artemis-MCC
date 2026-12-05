@@ -12,11 +12,13 @@ namespace
     using DevTools::Viewer::Options::Type::LayerInfo;
     using DevTools::Viewer::Options::Type::Level;
     using DevTools::Viewer::Options::Type::ScalarInfo;
+    using DevTools::Viewer::Options::Type::ViewFocus;
     using DevTools::Viewer::Options::Type::DefaultCustomOf;
     using DevTools::Viewer::Options::Type::IsFlagOn;
     using DevTools::Viewer::Options::Type::k_Flags;
     using DevTools::Viewer::Options::Type::k_Layers;
     using DevTools::Viewer::Options::Type::k_Scalars;
+    using DevTools::Viewer::Options::Type::k_ViewFocusKey;
 }
 
 namespace DevTools::Viewer::Options::State
@@ -72,6 +74,16 @@ namespace DevTools::Viewer::Options::State
         m_Levels[static_cast<std::size_t>(layer)].store(level, std::memory_order_relaxed);
     }
 
+    auto OptionsStore::GetViewFocus() const -> ViewFocus
+    {
+        return m_ViewFocus.load(std::memory_order_relaxed);
+    }
+
+    auto OptionsStore::SetViewFocus(ViewFocus focus) -> void
+    {
+        m_ViewFocus.store(focus < ViewFocus::Count ? focus : ViewFocus::None, std::memory_order_relaxed);
+    }
+
     auto OptionsStore::GetScalar(Scalar scalar) const -> float
     {
         return m_Scalars[static_cast<std::size_t>(scalar)].load(std::memory_order_relaxed);
@@ -95,6 +107,7 @@ namespace DevTools::Viewer::Options::State
             if (info.Owner != Layer::Count) m_Customs[static_cast<std::size_t>(info.Id)].store(DefaultCustomOf(info), std::memory_order_relaxed);
         }
         for (const ScalarInfo& info : k_Scalars) this->SetScalar(info.Id, info.Default);
+        this->SetViewFocus(ViewFocus::None);
     }
 
     auto OptionsStore::Save(std::ostream& stream) const -> void
@@ -118,6 +131,8 @@ namespace DevTools::Viewer::Options::State
 
             stream << k_PreferencePrefix << k_CustomPrefix << info.Key << "=" << (this->IsCustom(info.Id) ? "1" : "0") << "\n";
         }
+
+        stream << k_PreferencePrefix << k_ViewFocusKey << "=" << static_cast<int>(this->GetViewFocus()) << "\n";
 
         for (const ScalarInfo& info : k_Scalars)
         {
@@ -145,6 +160,16 @@ namespace DevTools::Viewer::Options::State
             if (info.Owner != Layer::Count || key != info.Key) continue;
 
             this->SetEnabled(info.Id, value == "1" || value == "true");
+            return;
+        }
+
+        if (key == k_ViewFocusKey)
+        {
+            int parsed{ 0 };
+            const auto result = std::from_chars(value.data(), value.data() + value.size(), parsed);
+            const bool isValid{ result.ec == std::errc{} && parsed >= 0 && parsed < static_cast<int>(ViewFocus::Count) };
+
+            this->SetViewFocus(isValid ? static_cast<ViewFocus>(parsed) : ViewFocus::None);
             return;
         }
 

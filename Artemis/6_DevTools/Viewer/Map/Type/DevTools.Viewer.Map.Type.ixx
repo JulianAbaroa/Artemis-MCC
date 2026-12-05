@@ -60,6 +60,26 @@ export namespace DevTools::Viewer::Map::Type
         return key ^ static_cast<std::uint32_t>(rows.size());
     }
 
+    // Which blocks of the View layer the passes of the View draw (D402): RaycastPass takes Navigation, Probes and AimHit, ViewPass the others.
+    struct ViewBlocks
+    {
+        bool Navigation{ true };
+        bool Probes{ true };
+        bool Sight{ true };
+        bool AimHit{ true };
+        bool Seen{ true };
+        bool Unknown{ true };
+        bool Flags{ true };
+        bool Sounds{ true };
+    };
+
+    // return: The blocks as one number, one bit each, for the upload gates of the passes: a changed checkbox uploads again.
+    constexpr auto ViewBlocksKeyOf(const ViewBlocks& blocks) -> std::uint32_t
+    {
+        return (blocks.Navigation ? 1u : 0u) | (blocks.Probes ? 2u : 0u) | (blocks.Sight ? 4u : 0u) | (blocks.AimHit ? 8u : 0u)
+            | (blocks.Seen ? 16u : 0u) | (blocks.Unknown ? 32u : 0u) | (blocks.Flags ? 64u : 0u) | (blocks.Sounds ? 128u : 0u);
+    }
+
     // Which fixture arrows the fixture pass draws, and how long the direction arrows are in world units.
     struct FixturePassOptions
     {
