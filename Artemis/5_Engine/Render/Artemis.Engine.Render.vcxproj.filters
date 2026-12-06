@@ -40,6 +40,12 @@
     <ClCompile Include="Hook\FirstPersonDetour.ixx">
       <Filter>Hook</Filter>
     </ClCompile>
+    <ClCompile Include="Hook\OverlayProbeDetour.cpp">
+      <Filter>Hook</Filter>
+    </ClCompile>
+    <ClCompile Include="Hook\OverlayProbeDetour.ixx">
+      <Filter>Hook</Filter>
+    </ClCompile>
     <ClCompile Include="Hook\PresentDetour.cpp">
       <Filter>Hook</Filter>
     </ClCompile>
@@ -83,6 +89,21 @@
     </ClCompile>
     <ClCompile Include="System\RenderService.ixx">
       <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="System\RenderServiceProbe.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="System\OverlayProbe.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="System\OverlayProbe.ixx">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="State\OverlayProbeStore.cpp">
+      <Filter>State</Filter>
+    </ClCompile>
+    <ClCompile Include="State\OverlayProbeStore.ixx">
+      <Filter>State</Filter>
     </ClCompile>
     <ClCompile Include="System\SwapChainLocator.cpp">
       <Filter>System</Filter>

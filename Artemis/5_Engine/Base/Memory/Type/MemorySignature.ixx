@@ -538,4 +538,141 @@ export namespace Engine::Base::Memory::Type::Signature
 
     // Same rule for the two functions of the own camera.
     inline constexpr std::uint32_t k_OwnCameraWindow{ 0 };
+
+    // Q110 probe (temporary): the passes the game draws after the opaque color pass 0x26E500, the ones that can paint over the overlay (A21 sec. 8,
+    // Q110). Prologues read from haloreach.dll MD5 012f4079... up to the first instruction with a relative displacement. The probe hooks them only
+    // to copy the target around each call. It is removed with the probe.
+    // Pass a: void(void* view).
+    inline constexpr Signature k_ProbePassAPrologue
+    {
+        "ProbePassAPrologue",
+        "48 8B C4 48 89 58 08 48 89 70 10 48 89 78 18 4C 89 70 20 55 48 8D 68 A1 48 81 EC D0 00 00 00"
+    };
+
+    inline constexpr std::uint32_t k_ProbePassARva{ 0x26D5B4 };
+
+    // Pass b: void(void* view), only when !(DAT_180ca0240 & 8). The next instruction is 8B 15 rel32.
+    inline constexpr Signature k_ProbePassBPrologue
+    {
+        "ProbePassBPrologue",
+        "4C 8B DC 48 81 EC A8 00 00 00"
+    };
+
+    inline constexpr std::uint32_t k_ProbePassBRva{ 0x26EFEC };
+
+    // Pass c: void(void* view), mode 3, list 3.
+    inline constexpr Signature k_ProbePassCPrologue
+    {
+        "ProbePassCPrologue",
+        "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 57 41 55 41 56 48 81 EC 80 00 00 00"
+    };
+
+    inline constexpr std::uint32_t k_ProbePassCRva{ 0x26ED8C };
+
+    // Pass d: void(float a, float b), only when 0 < DAT_184e30630. The body reads xmm1, so the detour passes xmm0 and xmm1 intact. The next instruction is F6 05 rel32.
+    inline constexpr Signature k_ProbePassDPrologue
+    {
+        "ProbePassDPrologue",
+        "48 89 4C 24 08 48 83 EC 48"
+    };
+
+    inline constexpr std::uint32_t k_ProbePassDRva{ 0x168110 };
+
+    // Pass e: void(void* view), sets the viewport to half. The next instruction is 48 8B 05 rel32.
+    inline constexpr Signature k_ProbePassEPrologue
+    {
+        "ProbePassEPrologue",
+        "48 89 5C 24 10 57 48 83 EC 50"
+    };
+
+    inline constexpr std::uint32_t k_ProbePassERva{ 0x26DBFC };
+
+    // Pass f: void(void* p, uint32 u, void* vp), conditional on DAT_184e388c0 or view+0x449.
+    inline constexpr Signature k_ProbePassFPrologue
+    {
+        "ProbePassFPrologue",
+        "48 8B C4 48 89 58 10 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 08 FF FF FF 48 81 EC C0 01 00 00"
+    };
+
+    inline constexpr std::uint32_t k_ProbePassFRva{ 0x287628 };
+
+    // Pass g: void(void* view, uint8 phase), the forward pass of the first person. Only the call with phase 1 is copied.
+    inline constexpr Signature k_ProbePassGPrologue
+    {
+        "ProbePassGPrologue",
+        "48 8B C4 48 89 58 08 48 89 70 10 48 89 78 18 4C 89 60 20 41 56 48 83 EC 30"
+    };
+
+    inline constexpr std::uint32_t k_ProbePassGRva{ 0x26EA78 };
+
+    // Pass h: void(uint32 user).
+    inline constexpr Signature k_ProbePassHPrologue
+    {
+        "ProbePassHPrologue",
+        "48 89 5C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 30 44 8B F9"
+    };
+
+    inline constexpr std::uint32_t k_ProbePassHRva{ 0x280DA4 };
+
+    // Pass i: void(void* view, uint8, uint8), also called before 0x26E500 with (0, 1). The next instruction is 8A 05 rel32.
+    inline constexpr Signature k_ProbePassIPrologue
+    {
+        "ProbePassIPrologue",
+        "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30"
+    };
+
+    inline constexpr std::uint32_t k_ProbePassIRva{ 0x26DECC };
+
+    // Pass j: void(void* p, uint8 k).
+    inline constexpr Signature k_ProbePassJPrologue
+    {
+        "ProbePassJPrologue",
+        "40 53 48 83 EC 60 0F B6 C2 48 8B D9 48 C1 E0 07"
+    };
+
+    inline constexpr std::uint32_t k_ProbePassJRva{ 0x282CA8 };
+
+    // Pass k: void(void* view, void* p), the post.
+    inline constexpr Signature k_ProbePassKPrologue
+    {
+        "ProbePassKPrologue",
+        "48 89 5C 24 08 57 48 83 EC 50 F3 0F 10 49 14 48 8B FA F3 0F 10 41 10 48 8B D9"
+    };
+
+    inline constexpr std::uint32_t k_ProbePassKRva{ 0x26F204 };
+
+    // The passes in the order of the letters a to k, so the index of a pass is its letter minus 'a'.
+    inline constexpr std::array<Signature, 11> k_ProbePassPrologues
+    {
+        k_ProbePassAPrologue,
+        k_ProbePassBPrologue,
+        k_ProbePassCPrologue,
+        k_ProbePassDPrologue,
+        k_ProbePassEPrologue,
+        k_ProbePassFPrologue,
+        k_ProbePassGPrologue,
+        k_ProbePassHPrologue,
+        k_ProbePassIPrologue,
+        k_ProbePassJPrologue,
+        k_ProbePassKPrologue,
+    };
+
+    inline constexpr std::array<std::uint32_t, 11> k_ProbePassRvas
+    {
+        k_ProbePassARva,
+        k_ProbePassBRva,
+        k_ProbePassCRva,
+        k_ProbePassDRva,
+        k_ProbePassERva,
+        k_ProbePassFRva,
+        k_ProbePassGRva,
+        k_ProbePassHRva,
+        k_ProbePassIRva,
+        k_ProbePassJRva,
+        k_ProbePassKRva,
+    };
+
+    // Same rule for the passes of the probe.
+    inline constexpr std::uint32_t k_ProbePassWindow{ 0 };
+    // end of the Q110 probe (temporary)
 }

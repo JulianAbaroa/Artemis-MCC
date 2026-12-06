@@ -40,6 +40,7 @@ export namespace DevTools::Viewer::Hud::System
         using PovStatusStore = Engine::Base::Pov::State::PovStatusStore;
         using AgentClientStore = Engine::Control::Input::State::AgentClientStore;
         using PossessionStore = Engine::Control::Input::State::PossessionStore;
+        using OverlayProbeStore = Engine::Render::State::OverlayProbeStore;
         using RenderStore = Engine::Render::State::RenderStore;
         using CollidableStore = DevTools::Viewer::Collidable::State::CollidableStore;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
@@ -88,6 +89,9 @@ export namespace DevTools::Viewer::Hud::System
         // local player. It answers whether the overlay lines up (D323).
         auto DrawGameCamera(const std::shared_ptr<const Tick>& tick) -> void;
         auto DrawFirstPersonHook() -> void;
+
+        // Draws how many of the 11 pass hooks of the overlay probe are installed and whether a probe is pending (Q110 probe, temporary).
+        auto DrawOverlayProbe() -> void;
 
         // Draws the POV: whether the view assignment of the engine was found, and while a player is requested who it is, the handles of the
         // request, of the view of the game and of the local player, and the calls, reasserts and faults (VW.9a, D340).

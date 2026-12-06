@@ -1,6 +1,7 @@
 export module DevTools.Workbench.Viewer.System;
 
 import Services.Observed.State;
+import Engine.Render.State;
 import Bridge.Codec.Tick.Type;
 import Bridge.Codec.Tick.State;
 import DevTools.Viewer.Options.Type;
@@ -25,6 +26,7 @@ export namespace DevTools::Workbench::Viewer::System
     {
     private:
         using ObservedPlayerStore = Services::Observed::State::ObservedPlayerStore;
+        using RenderStore = Engine::Render::State::RenderStore;
         using TickStore = Bridge::Codec::Tick::State::TickStore;
 
         using DirectorFile = DevTools::Viewer::Director::Type::DirectorFile;
@@ -44,7 +46,7 @@ export namespace DevTools::Workbench::Viewer::System
     public:
         // Builds the tooltip of each layer from the flag table.
         ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
-            InspectorService& inspectorService, DirectorStore& directorStore);
+            InspectorService& inspectorService, DirectorStore& directorStore, RenderStore& renderStore);
         ~ViewerUIService() = default;
 
         ViewerUIService(const ViewerUIService&) = delete;
@@ -60,6 +62,7 @@ export namespace DevTools::Workbench::Viewer::System
         TickStore& m_TickStore;
         InspectorService& m_InspectorService;
         DirectorStore& m_DirectorStore;
+        RenderStore& m_RenderStore;
 
         // The name typed for the next New or Rename of a sequence.
         std::array<char, k_SequenceNameSize> m_SequenceName{};

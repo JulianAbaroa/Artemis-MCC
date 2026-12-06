@@ -26,7 +26,10 @@ namespace
     using Engine::Base::Memory::Type::OwnCamera::k_NotRead;
     using Engine::Render::Type::DrawPlace;
     using Engine::Render::Type::MaskPairKind;
+    using Engine::Render::Type::ProbePhase;
     using Engine::Render::Type::SceneStatus;
+
+    using Engine::Render::Type::k_ProbePassCount;
     using Engine::Base::Pov::Type::PovStatus;
     using Engine::Control::Input::Type::AgentClientStatus;
     using Engine::Control::Input::Type::PossessStatus;
@@ -229,6 +232,7 @@ namespace DevTools::Viewer::Hud::System
 
         this->DrawOverride();
         this->DrawFirstPersonHook();
+        this->DrawOverlayProbe();
         this->DrawOwnCamera();
         this->DrawPov(tick);
         this->DrawPossession(tick);
@@ -308,6 +312,17 @@ namespace DevTools::Viewer::Hud::System
             isUnitHooked ? "yes" : "no", isDepthPassHooked ? "yes" : "no", isOpaqueHooked ? "yes" : "no", m_RenderStore.WasThirdPersonLastFrame() ? "yes" : "no",
             m_RenderStore.WasFirstPersonUnitLastFrame() ? "yes" : "no");
 
+    }
+
+    auto HudService::DrawOverlayProbe() -> void
+    {
+        const OverlayProbeStore& probe{ m_RenderStore.GetProbe() };
+        const std::uint32_t hooked{ probe.GetHooksInstalled() };
+
+        ImGui::Text("Overlay probe hooks:");
+        ImGui::SameLine();
+        ImGui::TextColored(hooked == k_ProbePassCount ? k_Green : k_Orange, "%u/%zu%s", hooked, k_ProbePassCount,
+            probe.GetPhase() != ProbePhase::Idle ? ", probe pending" : "");
     }
 
     auto HudService::DrawPov(const std::shared_ptr<const Tick>& tick) -> void

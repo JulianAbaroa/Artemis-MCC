@@ -344,4 +344,178 @@ export namespace Engine::Render::Type
 
     // Longest wait of a render hook for the frame in flight when it is removed.
     inline constexpr std::chrono::milliseconds k_IdleTimeout{ 1000 };
+
+    // Time between disabling the hooks of a detour and draining them: a thread past the jump but not yet inside its HookScope reaches the scope first.
+    inline constexpr std::chrono::milliseconds k_DisableGrace{ 20 };
+
+    // Q110 probe (temporary): measures which pass of the game, drawn after the opaque color pass 0x26E500, changes the texels of the overlay.
+    // How many passes are probed. They are named a to k, in the order of k_ProbePassRvas of Engine.Base.Memory.Type.
+    inline constexpr std::size_t k_ProbePassCount{ 11 };
+
+    // return: The letter the log and the files give the pass of that index, a for 0.
+    constexpr auto ProbePassLetter(std::size_t index) -> char
+    {
+        return static_cast<char>('a' + index);
+    }
+
+    // Whether a copy made from a can take the content of a texture of description b.
+    inline auto IsSameTextureDesc(const D3D11_TEXTURE2D_DESC& a, const D3D11_TEXTURE2D_DESC& b) -> bool
+    {
+        return a.Width == b.Width && a.Height == b.Height && a.MipLevels == b.MipLevels && a.ArraySize == b.ArraySize &&
+            a.Format == b.Format && a.SampleDesc.Count == b.SampleDesc.Count && a.SampleDesc.Quality == b.SampleDesc.Quality;
+    }
+
+    // A pass of the probe: void(Args...), the arguments of the game function.
+    template <typename... Args>
+    using ProbePassFunction = auto(__fastcall*)(Args...) -> void;
+
+    // Where the probe is. A button asks (Requested), the next Present notes the descriptions of the frame that follows (Noting), the Present after it
+    // makes the textures (Copying) and the one that closes the next frame reads them and reports (Idle again).
+    enum class ProbePhase : std::uint8_t
+    {
+        Idle,
+        Requested,
+        Noting,
+        Copying
+    };
+
+    // What is bound at a point of the probe. Sizes are 0 when nothing is bound or it is not a texture.
+    struct ProbeBinding
+    {
+        bool HasTarget{ false };        // render target 0
+        bool IsProbeTarget{ false };    // render target 0 is the resource the probe copies
+        std::uint32_t Format{ 0 };
+        std::uint32_t Width{ 0 };
+        std::uint32_t Height{ 0 };
+        std::uint32_t TargetCount{ 0 };     // render targets that are not null
+        bool HasDepth{ false };
+        bool IsGameDepth{ false };      // the depth stencil is the resource of the game depth of the frame
+        std::uint32_t DepthFormat{ 0 };
+        std::uint32_t DepthWidth{ 0 };
+        std::uint32_t DepthHeight{ 0 };
+        std::uint32_t ViewportWidth{ 0 };
+        std::uint32_t ViewportHeight{ 0 };
+    };
+
+    // The state the last draw of a pass left. A null state is the default one of D3D11 (the values here are the defaults then).
+    struct ProbeOutputState
+    {
+        bool HasDepthState{ false };
+        bool DepthEnable{ true };
+        std::uint32_t DepthWriteMask{ 1 };
+        std::uint32_t DepthFunc{ 2 };
+        bool StencilEnable{ false };
+        bool HasBlendState{ false };
+        bool BlendEnable{ false };
+        std::uint32_t SrcBlend{ 2 };
+        std::uint32_t DestBlend{ 1 };
+        std::uint32_t BlendOp{ 1 };
+        std::uint32_t WriteMask{ 0xF };
+    };
+
+    // The first call of a pass after the scene point: what was bound at its entry and the state at its exit.
+    struct ProbePassNote
+    {
+        bool IsCopied{ false };     // the target was copied at the entry
+        bool IsClosed{ false };     // and at the exit
+        ProbeBinding Entry{};
+        ProbeOutputState Exit{};
+    };
+
+    // What the frame that notes sees at the scene point: the description of the target and of the two depth textures.
+    struct ProbeDescriptions
+    {
+        bool HasColor{ false };
+        bool HasGameDepth{ false };
+        bool HasOverlayDepth{ false };
+        D3D11_TEXTURE2D_DESC Color{};
+        D3D11_TEXTURE2D_DESC GameDepth{};
+        D3D11_TEXTURE2D_DESC OverlayDepth{};
+    };
+
+    // The resources of the scene point around the handlers, kept by BeginProbeScene for EndProbeScene.
+    struct ProbeScenePoint
+    {
+        bool IsActive{ false };
+        Microsoft::WRL::ComPtr<ID3D11Resource> Target{};        // the resource of render target 0, the probe target
+        Microsoft::WRL::ComPtr<ID3D11Resource> GameDepth{};     // the bound depth stencil, else the depth of the mask
+        bool IsBoundDepth{ false };
+        bool IsDepthB{ false };
+        bool HasDepthB{ false };
+    };
+
+    // The copy textures of the probe. Target and GameDepthResource are the resources of the filling frame.
+    // note: DEFAULT, no bind flags. Touched on the thread of Present only.
+    struct ProbeTextures
+    {
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> SceneBefore{};
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> SceneAfter{};
+        std::array<Microsoft::WRL::ComPtr<ID3D11Texture2D>, k_ProbePassCount> PassBefore{};
+        std::array<Microsoft::WRL::ComPtr<ID3D11Texture2D>, k_ProbePassCount> PassAfter{};
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> GameDepth{};
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> OverlayDepth{};
+        Microsoft::WRL::ComPtr<ID3D11Resource> Target{};
+        Microsoft::WRL::ComPtr<ID3D11Resource> GameDepthResource{};
+    };
+
+    // What the filling frame saw, in call order. Touched on the thread of Present only.
+    struct ProbeFrameNotes
+    {
+        bool IsSceneCopied{ false };
+        bool IsGameDepthCopied{ false };
+        bool IsOverlayDepthCopied{ false };
+        bool IsBoundDepth{ false };     // the game depth is the depth stencil bound at the scene point (else the depth of the mask, or none)
+        bool HasDepthB{ false };        // the mask kept a depth resource in the frame
+        bool IsDepthB{ false };         // and the bound depth stencil is that resource
+        ProbeBinding Scene{};
+        std::array<ProbePassNote, k_ProbePassCount> Passes{};
+        std::array<std::uint8_t, k_ProbePassCount> Order{};
+        std::uint32_t OrderCount{ 0 };
+    };
+
+    // How a texel of a copy is compared: its size and how many of its first bytes are compared.
+    struct TexelLayout
+    {
+        std::uint32_t TexelBytes{ 0 };
+        std::uint32_t CompareBytes{ 0 };
+    };
+
+    // A color of 4 bytes per texel (R11G11B10_FLOAT and the 8 bit formats): all the bytes are compared.
+    inline constexpr TexelLayout k_ColorTexelLayout{ 4, 4 };
+
+    // A byte per texel of an image, 1 where the texel changed, row after row without padding. Empty when none was made.
+    struct ChangedMap
+    {
+        std::uint32_t Width{ 0 };
+        std::uint32_t Height{ 0 };
+        std::vector<std::uint8_t> Texels{};
+    };
+
+    // Texels of a map that changed: count and box (inclusive). With Changed 0 the box is 0.
+    struct TexelDiff
+    {
+        std::uint32_t Changed{ 0 };
+        std::uint32_t X0{ 0 };
+        std::uint32_t Y0{ 0 };
+        std::uint32_t X1{ 0 };
+        std::uint32_t Y1{ 0 };
+    };
+
+    // The depth of a texture as floats, row after row. The game uses a reversed Z: 0 is far (or cleared) and 1 is near.
+    struct DepthMap
+    {
+        std::uint32_t Width{ 0 };
+        std::uint32_t Height{ 0 };
+        std::vector<float> Values{};
+    };
+
+    // The game depth under the texels of a map: how many are 0 (far or cleared) and how many are not, and the range of the ones that are not.
+    struct DepthSplit
+    {
+        std::uint32_t Zero{ 0 };
+        std::uint32_t NonZero{ 0 };
+        float Min{ 0.0f };
+        float Max{ 0.0f };
+    };
+    // end of the Q110 probe (temporary)
 }

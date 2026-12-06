@@ -5,6 +5,8 @@ module;
 
 export module Engine.Render.State;
 
+export import :OverlayProbeStore;
+
 import Common.Engine.Type;
 import Engine.Render.Type;
 import std;
@@ -180,6 +182,9 @@ export namespace Engine::Render::State
         // The same for one pair. Dropping the pair 0xB also drops the resource kept for the pass 0 pair.
         auto ReleaseMaskTextures(MaskPairKind kind) -> void;
 
+        // Q110 probe (temporary): the state of the probe of the passes that draw after the opaque color pass. Dropped by ReleaseTargets and Cleanup.
+        auto GetProbe() -> OverlayProbeStore&;
+
         // Thread of Present, noted at every Present. 0 until the first one.
         auto GetPresentThread() const -> std::uint32_t;
         auto SetPresentThread(std::uint32_t threadId) -> void;
@@ -281,5 +286,6 @@ export namespace Engine::Render::State
         std::array<MaskTextures, k_MaskPairCount> m_Masks{};
         ComPtr<ID3D11Resource> m_MaskFrameDepth{};
 
+        OverlayProbeStore m_Probe{};
     };
 }

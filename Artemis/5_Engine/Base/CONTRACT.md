@@ -12,6 +12,8 @@ match setup (LS.2, D286): `MatchSetupService` takes one request (`preset?`, `map
 match or at a round break, always in the order preset, map variant, roster. `PresetService` and `MapVariantService` only read, plan and write
 buffers they are given; they keep no request and no result.
 
+Q110 probe (temporary): `Engine.Base.Memory.Type` has the signatures of the 11 passes the game draws after the opaque color pass 0x26E500 (`k_ProbePass<Letter>Prologue` and `k_ProbePass<Letter>Rva`, a to k, with the tables `k_ProbePassPrologues` and `k_ProbePassRvas` and the window `k_ProbePassWindow` 0), read from haloreach.dll MD5 012f4079... up to the first instruction with a relative displacement. `Engine.Render` hooks them with `OverlayProbeDetour` only to measure. They leave with the probe.
+
 ## Does not
 - Capture the tick (`Engine.Capture`), apply actions (`Engine.Control`), launch matches (`Engine.Match`) or draw (`Engine.Render`).
 - Install anything or register callbacks by itself: `Mod` connects the lifecycle and installs the hooks.
