@@ -450,6 +450,10 @@ namespace DevTools::Viewer::Map::System
         m_GpuPipeline.UpdateMask(context, frame.Mask, frame.Width, frame.Height, frame.ColorScale);
         m_GpuPipeline.SetLineWidth(m_OptionsStore.GetScalar(Scalar::LineWidth));
 
+        // The overlay is pulled toward the camera in the depth of the game, so it wins the ties with the real geometry (Q110 game depth test, temporary).
+        m_GpuPipeline.SetSceneDepthBias(frame.IsGameDepth, static_cast<int>(std::lround(m_OptionsStore.GetScalar(Scalar::GameDepthBias))),
+            m_OptionsStore.GetScalar(Scalar::GameDepthSlopeBias));
+
         m_Profiler.MarkGpu(context, Gpu::Clear);
 
         m_MapPass.Draw(context, m_GpuPipeline, m_OptionsStore.IsEnabled(Flag::OverlayWireframe), !frame.IsGameDepth);

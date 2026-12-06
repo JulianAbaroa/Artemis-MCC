@@ -187,6 +187,11 @@ export namespace Engine::Render::State
         auto IsSceneGameDepthRequested() const -> bool;
         auto SetSceneGameDepthRequested(bool isRequested) -> void;
 
+        // The bias values the Viewer gave the overlay in the depth of the game, for the telemetry. Any thread.
+        auto SetGameDepthBiasValues(int bias, float slope) -> void;
+        auto GetGameDepthBias() const -> int;
+        auto GetGameDepthSlopeBias() const -> float;
+
         // The mode of the last scene draw and the HRESULT of the creation of the view when it failed. Any thread.
         auto SetSceneDepthMode(SceneDepthMode mode, std::int32_t result) -> void;
         auto GetSceneDepthMode() const -> SceneDepthMode;
@@ -306,6 +311,8 @@ export namespace Engine::Render::State
         std::atomic<bool> m_IsSceneGameDepthRequested{ false };
         std::atomic<SceneDepthMode> m_SceneDepthMode{ SceneDepthMode::Own };
         std::atomic<std::int32_t> m_SceneDepthResult{ 0 };
+        std::atomic<int> m_GameDepthBias{ 0 };
+        std::atomic<float> m_GameDepthSlopeBias{ 0.0f };
         ComPtr<ID3D11Resource> m_GameDepthResource{};
         ComPtr<ID3D11DepthStencilView> m_GameDepthView{};
     };

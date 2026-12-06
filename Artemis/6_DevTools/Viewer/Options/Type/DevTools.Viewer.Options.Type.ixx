@@ -169,6 +169,8 @@ export namespace DevTools::Viewer::Options::Type
         IconSize,
         VelocityArrowSeconds,
         AnnouncerVolume,
+        GameDepthBias,
+        GameDepthSlopeBias,
 
         Count
     };
@@ -626,6 +628,12 @@ export namespace DevTools::Viewer::Options::Type
 
         { Scalar::AnnouncerVolume, Group::Camera, Layer::Count, "AnnouncerVolume", "Announcer volume",
             "Volume of the announcer of the match (\"Flag stolen\", \"Capture the flag\", the start of the round), from 0 to 100. It does not change the other effects. At 100 the game is left untouched.", 100.0f, 0.0f, 100.0f, "%.0f%%" },
+
+        { Scalar::GameDepthBias, Group::Development, Layer::Count, "GameDepthBias", "Game depth bias (Q110 test)",
+            "Depth bias toward the camera of every overlay surface while it draws in the game depth (Draw in game depth), in units of the float depth buffer. Raise it until the spots that change when the camera moves disappear.", 128.0f, 0.0f, 100000.0f, "%.0f" },
+
+        { Scalar::GameDepthSlopeBias, Group::Development, Layer::Count, "GameDepthSlopeBias", "Game depth slope bias (Q110 test)",
+            "Slope scaled depth bias toward the camera while the overlay draws in the game depth. It covers grazing angles.", 2.0f, 0.0f, 16.0f, "%.1f" },
     } };
 
     // return: Whether the flag is on when its layer is at the given level: Off none, Full all (the inverted flags off), Custom the value the user chose

@@ -12,6 +12,8 @@ namespace
     using DevTools::Viewer::Options::State::OptionsStore;
     using DevTools::Viewer::Options::Type::Flag;
     using DevTools::Viewer::Options::Type::FlagInfo;
+    using DevTools::Viewer::Options::Type::Group;
+    using DevTools::Viewer::Options::Type::ScalarInfo;
     using DevTools::Viewer::Options::Type::Layer;
     using DevTools::Viewer::Options::Type::Level;
     using DevTools::Viewer::Options::Type::Scalar;
@@ -895,4 +897,29 @@ TEST(OptionsStoreTests, TheIconTestRowIsADevelopmentFlagWithoutLayerAndOffByDefa
     store.SetEnabled(Flag::IconTestRow, true);
     EXPECT_TRUE(store.IsEnabled(Flag::IconTestRow));
     EXPECT_NE(Snapshot(store).find("Viewer_IconTestRow=1"), std::string::npos);
+}
+
+TEST(OptionsStoreTests, TheGameDepthBiasSlidersAreDevelopmentScalarsWithTheirDefaultsAndRoundTrip)
+{
+    OptionsStore store{};
+    const ScalarInfo& bias{ k_Scalars[static_cast<std::size_t>(Scalar::GameDepthBias)] };
+    const ScalarInfo& slope{ k_Scalars[static_cast<std::size_t>(Scalar::GameDepthSlopeBias)] };
+
+    EXPECT_STREQ(bias.Key, "GameDepthBias");
+    EXPECT_STREQ(slope.Key, "GameDepthSlopeBias");
+    EXPECT_EQ(bias.Group, Group::Development);
+    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::GameDepthBias), 128.0f);
+    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::GameDepthSlopeBias), 2.0f);
+
+    store.SetScalar(Scalar::GameDepthBias, 5000.0f);
+    store.SetScalar(Scalar::GameDepthSlopeBias, 99.0f);
+    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::GameDepthBias), 5000.0f);
+    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::GameDepthSlopeBias), 16.0f);
+
+    const std::string text{ Snapshot(store) };
+    EXPECT_NE(text.find("Viewer_GameDepthBias=5000"), std::string::npos);
+
+    OptionsStore loaded{};
+    loaded.Load("GameDepthBias", "777");
+    EXPECT_FLOAT_EQ(loaded.GetScalar(Scalar::GameDepthBias), 777.0f);
 }

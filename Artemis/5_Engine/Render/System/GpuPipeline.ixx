@@ -70,6 +70,13 @@ export namespace Engine::Render::System
         auto Bind(ID3D11DeviceContext* context, VertexLayout layout,
             SurfaceMode surface = SurfaceMode::Opaque, float alpha = 1.0f) -> void;
 
+        // Q110 game depth test (temporary): with isOn every surface but the depth only one is rasterized with a depth bias TOWARD the camera (reversed Z:
+        // positive terms), so the overlay wins the ties with the real geometry in the depth of the game. The states are made again only when the values
+        // change, never per draw. Off gives the states of before. DepthBiasClamp is 0.
+        // param bias: Units of the float depth buffer. param slope: Slope scaled term.
+        // note: Call it once per frame before the draws. If the states cannot be made the bias stays off.
+        auto SetSceneDepthBias(bool isOn, int bias, float slope) -> void;
+
         // Sets the width of the lines BindLines draws, in pixels at 1080 of height. It is scaled by the height of the target given to UpdateMask.
         auto SetLineWidth(float widthAtReference) -> void;
 
@@ -112,6 +119,13 @@ export namespace Engine::Render::System
         ComPtr<ID3D11RasterizerState> m_Rasterizer{};
         ComPtr<ID3D11RasterizerState> m_DepthOnlyRasterizer{};
         ComPtr<ID3D11RasterizerState> m_WireframeRasterizer{};
+        ComPtr<ID3D11RasterizerState> m_BiasRasterizer{};
+        ComPtr<ID3D11RasterizerState> m_BiasWireframeRasterizer{};
+        ComPtr<ID3D11Device> m_Device{};
+        bool m_IsSceneBias{ false };
+        bool m_IsBiasBuilt{ false };
+        int m_BuiltBias{ 0 };
+        float m_BuiltSlope{ 0.0f };
         ComPtr<ID3D11DepthStencilState> m_DepthState{};
         ComPtr<ID3D11DepthStencilState> m_OverlayDepthState{};
         ComPtr<ID3D11BlendState> m_BlendState{};

@@ -214,6 +214,22 @@ namespace Engine::Render::State
         m_IsSceneGameDepthRequested.store(isRequested, std::memory_order_relaxed);
     }
 
+    auto RenderStore::SetGameDepthBiasValues(int bias, float slope) -> void
+    {
+        m_GameDepthBias.store(bias, std::memory_order_relaxed);
+        m_GameDepthSlopeBias.store(slope, std::memory_order_relaxed);
+    }
+
+    auto RenderStore::GetGameDepthBias() const -> int
+    {
+        return m_GameDepthBias.load(std::memory_order_relaxed);
+    }
+
+    auto RenderStore::GetGameDepthSlopeBias() const -> float
+    {
+        return m_GameDepthSlopeBias.load(std::memory_order_relaxed);
+    }
+
     auto RenderStore::SetSceneDepthMode(SceneDepthMode mode, std::int32_t result) -> void
     {
         m_SceneDepthResult.store(result, std::memory_order_relaxed);
