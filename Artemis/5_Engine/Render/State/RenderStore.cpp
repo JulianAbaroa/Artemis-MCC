@@ -225,6 +225,22 @@ namespace Engine::Render::State
         return m_GameDepthBias.load(std::memory_order_relaxed);
     }
 
+    auto RenderStore::SetGamePullValues(float objects, float lines) -> void
+    {
+        m_GamePullObjects.store(objects, std::memory_order_relaxed);
+        m_GamePullLines.store(lines, std::memory_order_relaxed);
+    }
+
+    auto RenderStore::GetGamePullObjects() const -> float
+    {
+        return m_GamePullObjects.load(std::memory_order_relaxed);
+    }
+
+    auto RenderStore::GetGamePullLines() const -> float
+    {
+        return m_GamePullLines.load(std::memory_order_relaxed);
+    }
+
     auto RenderStore::GetGameDepthSlopeBias() const -> float
     {
         return m_GameDepthSlopeBias.load(std::memory_order_relaxed);

@@ -29,6 +29,8 @@ export namespace Engine::Render::System
         using SurfaceMode = Engine::Render::Type::SurfaceMode;
 
         using Matrix = Common::Math::Type::Matrix;
+        using Vec3 = Common::Math::Type::Vec3;
+        using CameraConstants = Engine::Render::Type::CameraConstants;
 
         using MaskContext = Engine::Render::Type::MaskContext;
 
@@ -49,8 +51,8 @@ export namespace Engine::Render::System
         // return: False if anything fails. Everything created is released.
         auto Initialize(ID3D11Device* device) -> bool;
 
-        // Uploads the view projection matrix to the camera constant buffer.
-        auto UpdateCamera(ID3D11DeviceContext* context, const Matrix& viewProjection) -> void;
+        // Uploads the view projection matrix and the eye to the camera constant buffer, with the depth pull of SetDepthPull.
+        auto UpdateCamera(ID3D11DeviceContext* context, const Matrix& viewProjection, const Vec3& eye) -> void;
 
         // Uploads the first person mask to the pixel stage and binds its depth copies (VW.6.y.2 B). The pixel shader skips the pixels
         // where the two copies differ, which are the pixels the game draws the first person arms on. With a mask that is not valid it
@@ -77,6 +79,12 @@ export namespace Engine::Render::System
         // note: Call it once per frame before the draws. If the states cannot be made the bias stays off.
         auto SetSceneDepthBias(bool isOn, int bias, float slope) -> void;
 
+        // Q110 game depth pull (temporary): the vertex shaders give each vertex the depth it would have if it were wu world units closer to the eye (never
+        // past 0.9 of its distance), with the same x, y and w. It replaces the rasterizer bias where that one is not uniform in the game depth. 0 leaves
+        // the depth as it is. Negative values count as 0.
+        // note: The value reaches the shader at the next Bind, or at the next UpdateCamera. It allocates nothing. MapService sets it before each pass.
+        auto SetDepthPull(float wu) -> void;
+
         // Sets the width of the lines BindLines draws, in pixels at 1080 of height. It is scaled by the height of the target given to UpdateMask.
         auto SetLineWidth(float widthAtReference) -> void;
 
@@ -92,6 +100,8 @@ export namespace Engine::Render::System
         auto Release() -> void;
 
     private:
+        auto UploadCamera(ID3D11DeviceContext* context) -> void;
+
         Log& m_Log;
 
         bool m_IsReady{ false };
@@ -113,6 +123,8 @@ export namespace Engine::Render::System
         ComPtr<ID3D11InputLayout> m_MeshInputLayout{};
 
         ComPtr<ID3D11Buffer> m_CameraBuffer{};
+        CameraConstants m_Camera{};
+        bool m_IsCameraDirty{ false };
         ComPtr<ID3D11Buffer> m_MaskBuffer{};
         ComPtr<ID3D11Buffer> m_LineBuffer{};
 

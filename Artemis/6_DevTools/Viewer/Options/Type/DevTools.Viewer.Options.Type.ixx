@@ -171,6 +171,8 @@ export namespace DevTools::Viewer::Options::Type
         AnnouncerVolume,
         GameDepthBias,
         GameDepthSlopeBias,
+        GamePullObjects,
+        GamePullLines,
 
         Count
     };
@@ -630,10 +632,16 @@ export namespace DevTools::Viewer::Options::Type
             "Volume of the announcer of the match (\"Flag stolen\", \"Capture the flag\", the start of the round), from 0 to 100. It does not change the other effects. At 100 the game is left untouched.", 100.0f, 0.0f, 100.0f, "%.0f%%" },
 
         { Scalar::GameDepthBias, Group::Development, Layer::Count, "GameDepthBias", "Game depth bias (Q110 test)",
-            "Depth bias toward the camera of every overlay surface while it draws in the game depth (Draw in game depth), in units of the float depth buffer. Raise it until the spots that change when the camera moves disappear.", 128.0f, 0.0f, 100000.0f, "%.0f" },
+            "Depth bias toward the camera of every overlay surface while it draws in the game depth (Draw in game depth), in units of the float depth buffer. Not uniform in the game depth, the depth pull replaces it.", 0.0f, 0.0f, 100000.0f, "%.0f" },
 
         { Scalar::GameDepthSlopeBias, Group::Development, Layer::Count, "GameDepthSlopeBias", "Game depth slope bias (Q110 test)",
-            "Slope scaled depth bias toward the camera while the overlay draws in the game depth. It covers grazing angles.", 2.0f, 0.0f, 16.0f, "%.1f" },
+            "Slope scaled depth bias toward the camera while the overlay draws in the game depth. It covers grazing angles.", 0.0f, 0.0f, 16.0f, "%.1f" },
+
+        { Scalar::GamePullObjects, Group::Development, Layer::Count, "GamePullObjects", "Game depth pull, models (Q110 test)",
+            "World units each vertex of the models of the objects and bipeds is moved toward the camera, in depth only, while the overlay draws in the game depth. It never passes 0.9 of the distance to the camera. 0 leaves the depth as it is.", 0.15f, 0.0f, 2.0f, "%.3f" },
+
+        { Scalar::GamePullLines, Group::Development, Layer::Count, "GamePullLines", "Game depth pull, lines and the rest (Q110 test)",
+            "World units each vertex of everything that is not a model of an object is moved toward the camera, in depth only, while the overlay draws in the game depth. Keep it small so the lines do not show through near walls. 0 leaves the depth as it is.", 0.02f, 0.0f, 1.0f, "%.3f" },
     } };
 
     // return: Whether the flag is on when its layer is at the given level: Off none, Full all (the inverted flags off), Custom the value the user chose

@@ -445,7 +445,7 @@ namespace DevTools::Viewer::Map::System
         context->OMSetRenderTargets(1, &renderTarget, frame.DepthStencil);
         context->RSSetViewports(1, &viewport);
 
-        m_GpuPipeline.UpdateCamera(context, m_SceneService.GetViewProjection());
+        m_GpuPipeline.UpdateCamera(context, m_SceneService.GetViewProjection(), m_SceneService.GetCameraFrame().Eye);
 
         m_GpuPipeline.UpdateMask(context, frame.Mask, frame.Width, frame.Height, frame.ColorScale);
         m_GpuPipeline.SetLineWidth(m_OptionsStore.GetScalar(Scalar::LineWidth));
@@ -454,12 +454,19 @@ namespace DevTools::Viewer::Map::System
         m_GpuPipeline.SetSceneDepthBias(frame.IsGameDepth, static_cast<int>(std::lround(m_OptionsStore.GetScalar(Scalar::GameDepthBias))),
             m_OptionsStore.GetScalar(Scalar::GameDepthSlopeBias));
 
+        // The depth pull of each pass (Q110 game depth pull, temporary): the models of the objects get the big one, everything else the small one.
+        const float pullObjects{ frame.IsGameDepth ? m_OptionsStore.GetScalar(Scalar::GamePullObjects) : 0.0f };
+        const float pullLines{ frame.IsGameDepth ? m_OptionsStore.GetScalar(Scalar::GamePullLines) : 0.0f };
+        m_GpuPipeline.SetDepthPull(pullLines);
+
         m_Profiler.MarkGpu(context, Gpu::Clear);
 
         m_MapPass.Draw(context, m_GpuPipeline, m_OptionsStore.IsEnabled(Flag::OverlayWireframe), !frame.IsGameDepth);
         m_Profiler.MarkGpu(context, Gpu::Map);
 
+        m_GpuPipeline.SetDepthPull(pullObjects);
         m_DynamicPass.Draw(context, m_GpuPipeline);
+        m_GpuPipeline.SetDepthPull(pullLines);
         if (!frame.IsGameDepth) m_DynamicPass.DrawDepthOnly(context, m_GpuPipeline);
         m_Profiler.MarkGpu(context, Gpu::Dynamic);
 
