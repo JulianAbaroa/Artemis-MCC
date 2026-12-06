@@ -13,6 +13,10 @@ namespace
     using Common::Math::Type::Vec2;
     using Common::Math::Type::Vec3;
     using DevTools::Viewer::Geometry::Type::Icon;
+    using DevTools::Viewer::Geometry::Type::IconId;
+    using DevTools::Viewer::Style::Type::k_IconAi;
+    using DevTools::Viewer::Style::Type::k_IconHealth;
+    using DevTools::Viewer::Style::Type::k_IconNeutral;
     using Common::ZoneShape::Type::ZoneShape;
     using DevTools::Viewer::Style::Type::Color;
 }
@@ -94,6 +98,35 @@ export namespace DevTools::Viewer::Geometry::System
         if (!(fraction > 0.0f)) return 0.0f;
 
         return fraction > 1.0f ? 1.0f : fraction;
+    }
+
+    // The test row of icons (a development option): its icons are this many sides apart, center to center, and the fill of the shield and the health goes
+    // 0 -> 1 -> 0 in this many seconds.
+    inline constexpr float k_IconTestRowSpacing{ 1.25f };
+    inline constexpr double k_IconTestCyclePeriod{ 4.0 };
+
+    // return: The offset in pixels, to the right of the center of the row, of icon index of count, which are sizePx * k_IconTestRowSpacing apart. The row is centered.
+    constexpr auto IconTestRowOffset(std::size_t index, std::size_t count, float sizePx) -> float
+    {
+        return (static_cast<float>(index) - (static_cast<float>(count) - 1.0f) * 0.5f) * sizePx * k_IconTestRowSpacing;
+    }
+
+    // return: The fill of the cycle at a time: a triangle wave from 0 at 0 s to 1 at half of k_IconTestCyclePeriod and back to 0, repeating. Any time, negative too.
+    auto IconTestCycle(double seconds) -> float;
+
+    // return: The color the Viewer gives the icon: the shield the color of the AI, the health green, the rest (the kinds of interaction) bone.
+    constexpr auto IconTestColorOf(IconId id) -> Color
+    {
+        if (id == IconId::Shield) return k_IconAi;
+        if (id == IconId::Health) return k_IconHealth;
+
+        return k_IconNeutral;
+    }
+
+    // return: The fill of an icon of the test row: the cycle for the shield and the health, full for the rest.
+    constexpr auto IconTestFillOf(IconId id, float cycle) -> float
+    {
+        return id == IconId::Shield || id == IconId::Health ? cycle : 1.0f;
     }
 
     // Cuts the triangles of an icon by the horizontal line y = -0.5 + fill, in the space of the icon (bottom to top): below gets the triangles under the line and

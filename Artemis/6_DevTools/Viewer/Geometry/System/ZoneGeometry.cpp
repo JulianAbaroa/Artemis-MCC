@@ -375,6 +375,14 @@ namespace DevTools::Viewer::Geometry::System
         }
     }
 
+    auto IconTestCycle(double seconds) -> float
+    {
+        double phase{ std::fmod(seconds, k_IconTestCyclePeriod) / k_IconTestCyclePeriod };
+        if (phase < 0.0) phase += 1.0;
+
+        return static_cast<float>(phase < 0.5 ? phase * 2.0 : 2.0 - phase * 2.0);
+    }
+
     auto IconWorldSize(float sizePx, std::uint32_t targetHeight, float depth, float focalY) -> float
     {
         if (targetHeight == 0 || !(focalY > 0.0f) || !(depth > 0.0f) || !(sizePx > 0.0f)) return 0.0f;

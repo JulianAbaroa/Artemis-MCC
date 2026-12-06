@@ -18,6 +18,11 @@ namespace
     using DevTools::Viewer::Geometry::System::AppendBillboardTriangles;
     using DevTools::Viewer::Geometry::System::ClipIconAtHeight;
     using DevTools::Viewer::Geometry::System::IconFillOf;
+    using DevTools::Viewer::Geometry::System::IconTestColorOf;
+    using DevTools::Viewer::Geometry::System::IconTestCycle;
+    using DevTools::Viewer::Geometry::System::IconTestFillOf;
+    using DevTools::Viewer::Geometry::System::IconTestRowOffset;
+    using DevTools::Viewer::Geometry::System::k_IconTestRowSpacing;
     using DevTools::Viewer::Geometry::System::IconWorldSize;
     using DevTools::Viewer::Geometry::Type::Icon;
     using DevTools::Viewer::Geometry::Type::IconContour;
@@ -25,6 +30,9 @@ namespace
     using DevTools::Viewer::Geometry::Type::IconOf;
     using DevTools::Viewer::Geometry::Type::k_IconCount;
     using DevTools::Viewer::Style::Type::Color;
+    using DevTools::Viewer::Style::Type::k_IconAi;
+    using DevTools::Viewer::Style::Type::k_IconHealth;
+    using DevTools::Viewer::Style::Type::k_IconNeutral;
 
     constexpr float k_Focal{ 1.7320508f };
 
@@ -218,4 +226,61 @@ TEST(IconGeometryTests, TheOutlineIsOneClosedSegmentLoopPerContour)
     ASSERT_EQ(lines.size(), 8u);
     EXPECT_FLOAT_EQ(lines[7].X, lines[0].X);
     EXPECT_FLOAT_EQ(lines[7].Y, lines[0].Y);
+}
+
+// The development test row (VW.26b C0): where each icon goes, and what the shield and the health show over time.
+
+TEST(IconGeometryTests, TheTestRowIsCenteredAndSpacedBySizeTimesTheSpacing)
+{
+    constexpr float size{ 20.0f };
+    const float step{ size * k_IconTestRowSpacing };
+
+    // Eight icons: the middle falls between the fourth and the fifth, so the offsets are +-0.5, 1.5, ... steps.
+    EXPECT_FLOAT_EQ(IconTestRowOffset(0, 8, size), -3.5f * step);
+    EXPECT_FLOAT_EQ(IconTestRowOffset(3, 8, size), -0.5f * step);
+    EXPECT_FLOAT_EQ(IconTestRowOffset(4, 8, size), 0.5f * step);
+    EXPECT_FLOAT_EQ(IconTestRowOffset(7, 8, size), 3.5f * step);
+
+    float sum{ 0.0f };
+    for (std::size_t i{ 0 }; i < 8; ++i) sum += IconTestRowOffset(i, 8, size);
+    EXPECT_NEAR(sum, 0.0f, 1e-4f);
+
+    // An odd count has one icon in the center, and one alone is at 0.
+    EXPECT_FLOAT_EQ(IconTestRowOffset(1, 3, size), 0.0f);
+    EXPECT_FLOAT_EQ(IconTestRowOffset(0, 1, size), 0.0f);
+
+    // The row grows with the size of the icon.
+    EXPECT_FLOAT_EQ(IconTestRowOffset(7, 8, 40.0f), 2.0f * IconTestRowOffset(7, 8, 20.0f));
+}
+
+TEST(IconGeometryTests, TheTestCycleGoesFromEmptyToFullAndBackEveryFourSeconds)
+{
+    EXPECT_NEAR(IconTestCycle(0.0), 0.0f, 1e-6f);
+    EXPECT_NEAR(IconTestCycle(1.0), 0.5f, 1e-6f);
+    EXPECT_NEAR(IconTestCycle(2.0), 1.0f, 1e-6f);
+    EXPECT_NEAR(IconTestCycle(3.0), 0.5f, 1e-6f);
+    EXPECT_NEAR(IconTestCycle(4.0), 0.0f, 1e-6f);
+    EXPECT_NEAR(IconTestCycle(5.0), 0.5f, 1e-6f);
+    EXPECT_NEAR(IconTestCycle(1000.5), IconTestCycle(0.5), 1e-4f);
+
+    // A time before 0 repeats too, and the value is always in [0, 1].
+    EXPECT_NEAR(IconTestCycle(-1.0), 0.5f, 1e-6f);
+    for (double t{ -9.0 }; t < 9.0; t += 0.37)
+    {
+        EXPECT_GE(IconTestCycle(t), 0.0f) << t;
+        EXPECT_LE(IconTestCycle(t), 1.0f) << t;
+    }
+}
+
+TEST(IconGeometryTests, TheTestRowGivesEachIconItsColorAndOnlyTheBarsCycle)
+{
+    EXPECT_FLOAT_EQ(IconTestColorOf(IconId::Shield).R, k_IconAi.R);
+    EXPECT_FLOAT_EQ(IconTestColorOf(IconId::Health).G, k_IconHealth.G);
+    EXPECT_FLOAT_EQ(IconTestColorOf(IconId::GrabObjective).B, k_IconNeutral.B);
+    EXPECT_FLOAT_EQ(IconTestColorOf(IconId::EnterVehicle).R, k_IconNeutral.R);
+
+    EXPECT_FLOAT_EQ(IconTestFillOf(IconId::Shield, 0.3f), 0.3f);
+    EXPECT_FLOAT_EQ(IconTestFillOf(IconId::Health, 0.8f), 0.8f);
+    EXPECT_FLOAT_EQ(IconTestFillOf(IconId::GrabWeapon, 0.3f), 1.0f);
+    EXPECT_FLOAT_EQ(IconTestFillOf(IconId::TakeHealthStation, 0.0f), 1.0f);
 }
