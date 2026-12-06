@@ -12,6 +12,7 @@ namespace
 {
     using Engine::Render::State::RenderStore;
     using Engine::Render::Type::MaskPairKind;
+    using Engine::Render::Type::k_DisableGrace;
     using Engine::Render::Type::k_IdleTimeout;
 
     using Engine::Base::Memory::Type::ObserverCamera::k_OverrideMaxAge;
@@ -27,9 +28,6 @@ namespace
 
     // The first local player, the only user that is ever changed.
     constexpr std::uint32_t k_LocalUser{ 0 };
-
-    // Time between disabling the hooks and draining them (see Uninstall).
-    constexpr std::chrono::milliseconds k_DisableGrace{ 20 };
 
 }
 

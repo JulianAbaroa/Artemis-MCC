@@ -5,3 +5,4 @@ export import :GpuBuffer;
 export import :GpuStateGuard;
 export import :SwapChainLocator;
 export import :RenderService;
+export import :OverlayProbe;

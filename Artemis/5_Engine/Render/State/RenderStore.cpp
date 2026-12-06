@@ -12,6 +12,7 @@ namespace
     using Engine::Render::Type::DrawPlace;
     using Engine::Render::Type::MaskPairKind;
     using Engine::Render::Type::MaskTextures;
+    using Engine::Render::Type::ProbePhase;
     using Engine::Render::Type::SceneStatus;
 
     using Engine::Render::Type::k_MaskPairCount;
@@ -200,6 +201,11 @@ namespace Engine::Render::State
     auto RenderStore::WasFirstPersonUnitLastFrame() const -> bool
     {
         return m_FirstPersonUnitLastFrame.load(std::memory_order_relaxed) != 0;
+    }
+
+    auto RenderStore::GetProbe() -> OverlayProbeStore&
+    {
+        return m_Probe;
     }
 
     auto RenderStore::GetPresentThread() const -> std::uint32_t
@@ -428,6 +434,10 @@ namespace Engine::Render::State
         m_RenderTarget.Reset();
         m_DepthStencil.Reset();
         this->ReleaseMaskTextures();
+
+        // A resize or a shutdown cancels the probe: its textures are of the old targets.
+        m_Probe.Release();
+        m_Probe.SetPhase(ProbePhase::Idle);
     }
 
     auto RenderStore::Cleanup() -> void

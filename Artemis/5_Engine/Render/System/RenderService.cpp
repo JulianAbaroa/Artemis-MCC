@@ -25,6 +25,7 @@ namespace
     using Engine::Render::Type::SceneTargetSample;
 
     using Engine::Render::Type::ChooseZeroMaskSource;
+    using Engine::Render::Type::IsSameTextureDesc;
 
     using Engine::Render::Type::k_FirstPersonMaskPass;
     using Engine::Render::Type::k_FirstPersonZeroPass;
@@ -61,13 +62,6 @@ namespace
         ComPtr<ID3D11Resource> resource{};
         if (view != nullptr) view->GetResource(resource.GetAddressOf());
         return resource;
-    }
-
-    // Whether a copy made from a can take the content of a texture of description b.
-    auto IsSameTextureDesc(const D3D11_TEXTURE2D_DESC& a, const D3D11_TEXTURE2D_DESC& b) -> bool
-    {
-        return a.Width == b.Width && a.Height == b.Height && a.MipLevels == b.MipLevels && a.ArraySize == b.ArraySize &&
-            a.Format == b.Format && a.SampleDesc.Count == b.SampleDesc.Count && a.SampleDesc.Quality == b.SampleDesc.Quality;
     }
 
     // return: How the log names a pair of the overlay mask.
@@ -197,6 +191,7 @@ namespace Engine::Render::System
         }
 
         this->PrepareMask();
+        this->StepProbe();
 
         // A different swap chain than the bound one means the game created a new one.
         const bool isAnotherSwapChain = m_RenderStore.GetSwapChain() != swapChain;
@@ -430,6 +425,8 @@ namespace Engine::Render::System
         bool isDrawn{ false };
         bool isFailed{ false };
 
+        const ProbeScenePoint probePoint{ this->BeginProbeScene(context) };
+
         {
             GpuStateGuard guard{ context };
 
@@ -446,6 +443,8 @@ namespace Engine::Render::System
                 }
             }
         }
+
+        if (probePoint.IsActive) this->EndProbeScene(context, probePoint);
 
         return isFailed ? SceneStatus::Failed : isDrawn ? SceneStatus::Drawn : SceneStatus::Declined;
     }

@@ -58,12 +58,16 @@
     <ClCompile Include="Hook\ChudDetour.ixx" />
     <ClCompile Include="Hook\FirstPersonDetour.cpp" />
     <ClCompile Include="Hook\FirstPersonDetour.ixx" />
+    <ClCompile Include="Hook\OverlayProbeDetour.cpp" />
+    <ClCompile Include="Hook\OverlayProbeDetour.ixx" />
     <ClCompile Include="Hook\PresentDetour.cpp" />
     <ClCompile Include="Hook\PresentDetour.ixx" />
     <ClCompile Include="Hook\ResizeBuffersDetour.cpp" />
     <ClCompile Include="Hook\ResizeBuffersDetour.ixx" />
     <ClCompile Include="Engine.Render.Hook.ixx" />
     <ClCompile Include="Engine.Render.System.ixx" />
+    <ClCompile Include="State\OverlayProbeStore.cpp" />
+    <ClCompile Include="State\OverlayProbeStore.ixx" />
     <ClCompile Include="State\RenderStore.cpp" />
     <ClCompile Include="State\RenderStore.ixx" />
     <ClCompile Include="System\GpuBuffer.cpp" />
@@ -72,7 +76,10 @@
     <ClCompile Include="System\GpuPipeline.ixx" />
     <ClCompile Include="System\GpuStateGuard.cpp" />
     <ClCompile Include="System\GpuStateGuard.ixx" />
+    <ClCompile Include="System\OverlayProbe.cpp" />
+    <ClCompile Include="System\OverlayProbe.ixx" />
     <ClCompile Include="System\RenderService.cpp" />
+    <ClCompile Include="System\RenderServiceProbe.cpp" />
     <ClCompile Include="System\RenderService.ixx" />
     <ClCompile Include="System\SwapChainLocator.cpp" />
     <ClCompile Include="System\SwapChainLocator.ixx" />

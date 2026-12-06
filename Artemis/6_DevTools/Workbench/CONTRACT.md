@@ -40,6 +40,8 @@ Group `6_DevTools` - static library inside the game process - the launcher, insp
   so the ticks between samples repeat the held controls and axes without a press and without look); outside every range it clears it. The last input whose range holds
   the tick wins. It is exclusive with an action mode that sets an override of the same player: a scenario with an action mode (other than the engine's own) and an input for the same players in overlapping ticks is rejected when it is parsed. The bench keeps the applied inputs and clears them by player handle. The bench never writes the control block of a local player.
 
+Q110 probe (temporary): `ViewerUIService` takes the `RenderStore` and draws the one shot button `Probe overlay passes` in the Development group of the Viewer tab (not an option, not saved, disabled while a probe is pending), which asks `RenderStore::GetProbe().Request()`. It leaves with the probe.
+
 ## Does not
 - Take part in the tick: the AI thread only hands it the immutable `ObservedTick`.
 - Import the engine Layers: it uses `EngineAccess` from `DevTools.Viewer`.
