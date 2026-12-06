@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+import Common.Engine.Type;
 import Common.Team.Type;
 import DevTools.Viewer.Roster.Type;
 import DevTools.Viewer.Roster.System;
@@ -9,7 +10,9 @@ import std;
 
 namespace
 {
+    using Common::Engine::Type::k_NoHandle;
     using Common::Team::Type::Team;
+    using DevTools::Viewer::Roster::System::IsAgentMarkShown;
     using DevTools::Viewer::Roster::System::DecideArrowTarget;
     using DevTools::Viewer::Roster::System::IndexOfPlayer;
     using DevTools::Viewer::Roster::System::KeepAgents;
@@ -228,4 +231,32 @@ TEST(DecideArrowTargetTests, AnInactiveViewerOrAnOpenMenuLeavesTheArrowsToTheGam
     EXPECT_EQ(DecideArrowTarget(false, false, true), ArrowTarget::None);
     EXPECT_EQ(DecideArrowTarget(true, true, false), ArrowTarget::None);
     EXPECT_EQ(DecideArrowTarget(true, true, true), ArrowTarget::None);
+}
+
+TEST(IsAgentMarkShownTests, WithNoSelectionEveryAgentHasItsMarksSoAFocusDoesNotHideTheOthers)
+{
+    // The icons over the head are for all the agents of the scene, whoever is selected or in focus.
+    EXPECT_TRUE(IsAgentMarkShown(10, k_NoHandle, false, false));
+    EXPECT_TRUE(IsAgentMarkShown(10, 20, false, false));
+    EXPECT_TRUE(IsAgentMarkShown(20, 20, false, false));
+}
+
+TEST(IsAgentMarkShownTests, SelectedOnlyLeavesTheMarksOfTheSelectedAgent)
+{
+    EXPECT_TRUE(IsAgentMarkShown(20, 20, true, false));
+    EXPECT_FALSE(IsAgentMarkShown(10, 20, true, false));
+    EXPECT_FALSE(IsAgentMarkShown(10, k_NoHandle, true, false));
+}
+
+TEST(IsAgentMarkShownTests, TheWatchedBipedOfTheWatchPovHasNoMarks)
+{
+    EXPECT_FALSE(IsAgentMarkShown(20, 20, false, true));
+    EXPECT_FALSE(IsAgentMarkShown(20, 20, true, true));
+    EXPECT_FALSE(IsAgentMarkShown(10, 20, false, true));
+}
+
+TEST(IsAgentMarkShownTests, ARowWithoutABodyHasNoMarks)
+{
+    EXPECT_FALSE(IsAgentMarkShown(k_NoHandle, k_NoHandle, false, false));
+    EXPECT_FALSE(IsAgentMarkShown(k_NoHandle, 20, false, false));
 }

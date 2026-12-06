@@ -18,13 +18,14 @@ export namespace DevTools::Viewer::Geometry::Type
         GrabArmorAbility,
         GrabObjective,
         GrabWeapon,
+        Grenade,
         Health,
         Hijack,
         Shield,
         TakeHealthStation,
     };
 
-    inline constexpr std::size_t k_IconCount{ 8 };
+    inline constexpr std::size_t k_IconCount{ 9 };
 
     // A closed polygon of the vertices of an icon: Count vertices from First.
     struct IconContour
@@ -141,6 +142,22 @@ export namespace DevTools::Viewer::Geometry::Type
         { .First = 0, .Count = 26 },
     }};
 
+    inline constexpr std::array<Vec2, 4> k_GrenadeVertices
+    {{
+        { .X = -0.375f, .Y = 0.0f }, { .X = 0.0f, .Y = -0.375f }, { .X = 0.375f, .Y = 0.0f },
+        { .X = 0.0f, .Y = 0.375f },
+    }};
+
+    inline constexpr std::array<std::uint16_t, 6> k_GrenadeIndices
+    {{
+        3, 0, 1, 1, 2, 3,
+    }};
+
+    inline constexpr std::array<IconContour, 1> k_GrenadeContours
+    {{
+        { .First = 0, .Count = 4 },
+    }};
+
     inline constexpr std::array<Vec2, 20> k_HealthVertices
     {{
         { .X = -0.125f, .Y = 0.375f }, { .X = -0.125f, .Y = 0.125f }, { .X = -0.375f, .Y = 0.125f },
@@ -247,6 +264,7 @@ export namespace DevTools::Viewer::Geometry::Type
         { .Vertices = k_GrabArmorAbilityVertices, .Indices = k_GrabArmorAbilityIndices, .Contours = k_GrabArmorAbilityContours },
         { .Vertices = k_GrabObjectiveVertices, .Indices = k_GrabObjectiveIndices, .Contours = k_GrabObjectiveContours },
         { .Vertices = k_GrabWeaponVertices, .Indices = k_GrabWeaponIndices, .Contours = k_GrabWeaponContours },
+        { .Vertices = k_GrenadeVertices, .Indices = k_GrenadeIndices, .Contours = k_GrenadeContours },
         { .Vertices = k_HealthVertices, .Indices = k_HealthIndices, .Contours = k_HealthContours },
         { .Vertices = k_HijackVertices, .Indices = k_HijackIndices, .Contours = k_HijackContours },
         { .Vertices = k_ShieldVertices, .Indices = k_ShieldIndices, .Contours = k_ShieldContours },

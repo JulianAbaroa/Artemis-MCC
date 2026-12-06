@@ -15,6 +15,7 @@ namespace
     using DevTools::Viewer::Geometry::Type::Icon;
     using DevTools::Viewer::Geometry::Type::IconId;
     using DevTools::Viewer::Style::Type::k_IconAi;
+    using DevTools::Viewer::Style::Type::k_IconGrenadeFrag;
     using DevTools::Viewer::Style::Type::k_IconHealth;
     using DevTools::Viewer::Style::Type::k_IconNeutral;
     using Common::ZoneShape::Type::ZoneShape;
@@ -119,6 +120,7 @@ export namespace DevTools::Viewer::Geometry::System
     {
         if (id == IconId::Shield) return k_IconAi;
         if (id == IconId::Health) return k_IconHealth;
+        if (id == IconId::Grenade) return k_IconGrenadeFrag;
 
         return k_IconNeutral;
     }
@@ -128,6 +130,51 @@ export namespace DevTools::Viewer::Geometry::System
     {
         return id == IconId::Shield || id == IconId::Health ? cycle : 1.0f;
     }
+
+    // The icons over the head of an agent (VW.26b, D411). The shield goes this many sides to the left of the anchor and the health the same to the right, both
+    // this many sides above it (so the bottom of an icon, whatever its size on screen, is clear of the head).
+    inline constexpr float k_VitalityIconSpacing{ 0.6f };
+    inline constexpr float k_VitalityIconRaise{ 1.0f };
+    // The grenades under them: each diamond is this fraction of the icon size, the diamonds of a row are this many of their sides apart and the rows too.
+    inline constexpr float k_GrenadeIconScale{ 0.3f };
+    inline constexpr float k_GrenadeIconSpacing{ 1.25f };
+    // The most grenades drawn of one type, whatever the agent carries.
+    inline constexpr std::size_t k_MaxGrenadeIcons{ 8 };
+
+    // return: The offset in pixels, from the anchor (x to the right, y up), of the shield (false) or the health (true) icon over an agent.
+    constexpr auto VitalityIconOffset(bool isHealth, float sizePx) -> Vec2
+    {
+        return Vec2{ (isHealth ? 1.0f : -1.0f) * k_VitalityIconSpacing * sizePx, k_VitalityIconRaise * sizePx };
+    }
+
+    // return: How many diamonds are drawn for the grenades an agent carries: all up to k_MaxGrenadeIcons.
+    constexpr auto GrenadeIconCount(std::uint8_t grenades) -> std::size_t
+    {
+        return (std::min)(static_cast<std::size_t>(grenades), k_MaxGrenadeIcons);
+    }
+
+    // return: The offset in pixels, from the anchor, of the diamond number index of a row of count, in the row of its type (0 the frags, 1 the plasmas). Each row is
+    // centered under the shield and health icons, and the second one is under the first. sizePx is the size of the shield and health icons, not of the diamond.
+    constexpr auto GrenadeIconOffset(std::size_t index, std::size_t count, std::size_t row, float sizePx) -> Vec2
+    {
+        const float side{ sizePx * k_GrenadeIconScale };
+        const float x{ (static_cast<float>(index) - (static_cast<float>(count) - 1.0f) * 0.5f) * side * k_GrenadeIconSpacing };
+        const float y{ (k_VitalityIconRaise - 0.5f) * sizePx - side * (0.7f + k_GrenadeIconSpacing * static_cast<float>(row)) };
+        return Vec2{ x, y };
+    }
+
+    // The velocity arrow of an agent (VW.26b): nothing under this horizontal speed (world units per second), and the chevron of the tip has arms this long (at most
+    // the length of the arrow) at 45 degrees from the shaft.
+    inline constexpr float k_VelocityMinSpeed{ 0.1f };
+    inline constexpr float k_VelocityChevronLength{ 0.3f };
+
+    // return: The length in world units of the velocity arrow: the horizontal speed (z ignored) times the seconds, 0 under k_VelocityMinSpeed or for a velocity that
+    // is not finite.
+    auto VelocityArrowLength(const Vec3& velocity, float seconds) -> float;
+
+    // Appends the velocity arrow as a line list (6 vertices): the shaft from from along the horizontal velocity, and the two arms of a chevron at its tip, folded back
+    // at 45 degrees in the horizontal plane. Nothing when VelocityArrowLength is 0.
+    auto AppendVelocityArrow(std::vector<Vertex>& out, const Vec3& from, const Vec3& velocity, float seconds, const Color& color) -> void;
 
     // Cuts the triangles of an icon by the horizontal line y = -0.5 + fill, in the space of the icon (bottom to top): below gets the triangles under the line and
     // above the ones over it, both as triangle lists counter-clockwise. A triangle across the line is cut in two. Both areas add up to the area of the icon.

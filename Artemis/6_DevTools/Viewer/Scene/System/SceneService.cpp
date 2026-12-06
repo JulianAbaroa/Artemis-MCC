@@ -102,13 +102,20 @@ namespace DevTools::Viewer::Scene::System
         return m_ObsRows;
     }
 
+    auto SceneService::GetAgentRows() const -> const std::vector<std::size_t>&
+    {
+        return m_AgentRows;
+    }
+
     auto SceneService::ResolveShownRows(const std::shared_ptr<const Tick>& tick, std::uint32_t focusHandle) -> void
     {
         m_ShownRows.clear();
         m_ObsRows.clear();
+        m_AgentRows.clear();
         if (!tick || !tick->Players) return;
 
-        const std::vector<std::size_t> agentRows{ AgentRowsOf(m_Roster, *tick->Players) };
+        m_AgentRows = AgentRowsOf(m_Roster, *tick->Players);
+        const std::vector<std::size_t>& agentRows{ m_AgentRows };
 
         // The row of a Player is the row of its View. The focus is the selected player, and that is also the player the POV watches on purpose (D385, D387):
         // Watch POV and the POV shots of the director follow the selection, so the one seen in POV is the focus and only its layers are drawn.

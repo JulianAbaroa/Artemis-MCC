@@ -131,6 +131,12 @@ export namespace DevTools::Viewer::Options::Type
         ViewObjectives,
         ViewSounds,
         ViewInteraction,
+        ViewVitality,
+        ViewVelocity,
+        VitalitySelectedOnly,
+
+        AgentRing,
+        AgentGrenades,
 
         IconTestRow,
 
@@ -160,6 +166,7 @@ export namespace DevTools::Viewer::Options::Type
         ObsArrowLength,
         PolicyArrowLength,
         IconSize,
+        VelocityArrowSeconds,
         AnnouncerVolume,
 
         Count
@@ -167,7 +174,8 @@ export namespace DevTools::Viewer::Options::Type
 
     // The block of the Perception layer that is shown at full strength while the others are dimmed, to explain one at a time. None dims nothing, ObsOnly dims
     // every block that is not part of the observation of the policy (k_ViewBlocks). Saved as its number by k_ViewFocusKey, so a value never changes: Objectives
-    // is the number the block of the flags had. The blocks Navigation..Interaction follow the order of the flags ViewNavigation..ViewInteraction.
+    // is the number the block of the flags had. Vitality and Velocity (VW.26b) were added after ObsOnly so no saved number changes. The blocks follow the
+    // order of the flags ViewNavigation..ViewVelocity, which is the order of k_ViewBlocks (ObsOnly is not a block).
     enum class ViewFocus : std::uint8_t
     {
         None,
@@ -181,6 +189,8 @@ export namespace DevTools::Viewer::Options::Type
         Sounds,
         Interaction,
         ObsOnly,
+        Vitality,
+        Velocity,
 
         Count
     };
@@ -258,7 +268,7 @@ export namespace DevTools::Viewer::Options::Type
     // The one table that says which blocks of the Perception layer are part of the observation of the policy (v2): the panel marks them [obs] and the focus
     // ObsOnly dims the others (D405). One row per block, in the order of ViewFocus. A test compares it with OBS_V2_VIEWER_BLOCKS of ctf.py by parsing these
     // rows: keep the layout of a row, and change both together.
-    inline constexpr std::size_t k_ViewBlockCount{ static_cast<std::size_t>(ViewFocus::Interaction) };
+    inline constexpr std::size_t k_ViewBlockCount{ static_cast<std::size_t>(ViewFocus::Interaction) + 2 };
 
     inline constexpr std::array<ViewBlock, k_ViewBlockCount> k_ViewBlocks
     { {
@@ -271,6 +281,8 @@ export namespace DevTools::Viewer::Options::Type
         { ViewFocus::Objectives, "Objectives", true },
         { ViewFocus::Sounds, "Sounds", false },
         { ViewFocus::Interaction, "Interaction", true },
+        { ViewFocus::Vitality, "Vitality", true },
+        { ViewFocus::Velocity, "Velocity", true },
     } };
 
     inline constexpr std::size_t k_LayerCount{ static_cast<std::size_t>(Layer::Count) };
@@ -280,7 +292,7 @@ export namespace DevTools::Viewer::Options::Type
     inline constexpr std::array<LayerInfo, k_LayerCount> k_Layers
     { {
         { Layer::Perception, "LayerView", "Perception",
-            "Everything the agent perceives, in blocks: its rays, probes, field of view, aim hit, the players it sees, the objectives (the arrows of its observation), sounds and interaction. The blocks marked [obs] are part of the observation of the policy (v2), the others are only for the person watching." },
+            "Everything the agent perceives, in blocks: its rays, probes, field of view, aim hit, the players it sees, the objectives (the arrows of its observation), sounds, interaction, and its shield, health and velocity. The blocks marked [obs] are part of the observation of the policy (v2), the others are only for the person watching." },
         { Layer::Players, "LayerPlayers", "Players",
             "Labels and markers of the players." },
         { Layer::Objects, "LayerObjects", "Objects",
@@ -291,8 +303,8 @@ export namespace DevTools::Viewer::Options::Type
             "The collision wireframe and the volumes and surfaces that limit the map." },
         { Layer::Health, "LayerHealth", "Health",
             "Health bars over the damage sections." },
-        { Layer::Card, "LayerCard", "Agent card",
-            "Card of the selected player at the bottom left of the frame, with no flags of its own.\nCustom: name, health and shield bars, weapon in the hands.\nFull adds: other weapon, grenades, armor ability and energy, powerup, flag, zoom." },
+        { Layer::Card, "LayerCard", "Agent",
+            "Marks of the agents that are not part of what the policy perceives: the ring on the floor around the selected player, and at Full the grenades each agent carries under its shield and health icons." },
         { Layer::EngineInteraction, "LayerEngineInteraction", "Engine interaction (local player)",
             "What the game engine offers the local player to interact with: the highlighted object, the melee and aim targets and the arrows to them. It is not what an agent perceives (that is the Agent interaction block of Perception).", Level::Off },
     } };
@@ -539,6 +551,21 @@ export namespace DevTools::Viewer::Options::Type
         { Flag::ViewInteraction, Group::Layers, Layer::Perception, Level::Custom, "ViewInteraction", "Agent interaction",
             "What the engine would have each Artemis agent use (the interaction of its View): a line to the target and the kind.", true },
 
+        { Flag::ViewVitality, Group::Layers, Layer::Perception, Level::Custom, "ViewVitality", "Shield and health",
+            "Two icons over the head of every agent, the shield (the color of the AI) and the health (green), filled from the bottom by what it has left. They face the camera and have a fixed size on screen (Icon size).", true },
+
+        { Flag::ViewVelocity, Group::Layers, Layer::Perception, Level::Custom, "ViewVelocity", "Velocity",
+            "An arrow on the floor from the feet of the agent along its horizontal velocity, as long as where it will be in Velocity arrow (s) seconds. Nothing while it moves slower than 0.1 wu/s.", true },
+
+        { Flag::VitalitySelectedOnly, Group::Layers, Layer::Perception, Level::Full, "VitalitySelectedOnly", "Shield and health: selected only",
+            "Draws the shield and health icons only over the selected agent, not over all of them.", false, true },
+
+        { Flag::AgentRing, Group::Layers, Layer::Card, Level::Custom, "AgentRing", "Selected ring",
+            "A ring on the floor around the feet of the selected player. Not for the player the POV watches.", true },
+
+        { Flag::AgentGrenades, Group::Layers, Layer::Card, Level::Full, "AgentGrenades", "Grenades",
+            "Under the shield and health icons, one small diamond per grenade the agent carries: a row of frags (bone) and a row of plasmas (muted). It follows the same agents as those icons.", false },
+
         { Flag::IconTestRow, Group::Development, Layer::Count, Level::Full, "IconTestRow", "Icon test row",
             "Draws every icon of the Viewer in a row 3 world units in front of the camera, at the Icon size, with the shield and the health cycling from empty to full. It needs no agent, no Views and no Perception level, only the master Draw overlay. To check that the icon pass draws.", false },
     } };
@@ -590,6 +617,9 @@ export namespace DevTools::Viewer::Options::Type
         { Scalar::IconSize, Group::Layers, Layer::Perception, "IconSize", "Icon size (px)",
             "Side in pixels, at 1080 of frame height, of every icon the Viewer draws over the game (the kind of an interaction). It scales with the height of the frame.", 48.0f, 10.0f, 64.0f, "%.0f" },
 
+        { Scalar::VelocityArrowSeconds, Group::Layers, Layer::Perception, "VelocityArrowSeconds", "Velocity arrow (s)",
+            "The velocity arrow of an agent is as long as the distance it covers in this many seconds at its horizontal speed: its tip is where it will be.", 0.5f, 0.1f, 2.0f, "%.2f" },
+
         { Scalar::AnnouncerVolume, Group::Camera, Layer::Count, "AnnouncerVolume", "Announcer volume",
             "Volume of the announcer of the match (\"Flag stolen\", \"Capture the flag\", the start of the round), from 0 to 100. It does not change the other effects. At 100 the game is left untouched.", 100.0f, 0.0f, 100.0f, "%.0f%%" },
     } };
@@ -604,26 +634,41 @@ export namespace DevTools::Viewer::Options::Type
         return customValue;
     }
 
-    // return: The flag that draws the block a focus names. Only for a block (Navigation to Interaction), not for None or ObsOnly.
+    // return: The position of a block in k_ViewBlocks (the order of the flags ViewNavigation..ViewVelocity), or k_ViewBlockCount when the value is not a block
+    // (None, ObsOnly). Vitality and Velocity come after ObsOnly in the enum but right after Interaction in the table.
+    constexpr auto ViewBlockIndexOf(ViewFocus focus) -> std::size_t
+    {
+        if (focus >= ViewFocus::Navigation && focus <= ViewFocus::Interaction) return static_cast<std::size_t>(focus) - 1;
+        if (focus == ViewFocus::Vitality) return static_cast<std::size_t>(ViewFocus::Interaction);
+        if (focus == ViewFocus::Velocity) return static_cast<std::size_t>(ViewFocus::Interaction) + 1;
+
+        return k_ViewBlockCount;
+    }
+
+    // return: The flag that draws the block a focus names, or Flag::Count for a value that is not a block (None, ObsOnly).
     constexpr auto FlagOfViewFocus(ViewFocus focus) -> Flag
     {
-        return static_cast<Flag>(static_cast<std::size_t>(Flag::ViewNavigation) + static_cast<std::size_t>(focus) - 1);
+        const std::size_t index{ ViewBlockIndexOf(focus) };
+        if (index >= k_ViewBlockCount) return Flag::Count;
+
+        return static_cast<Flag>(static_cast<std::size_t>(Flag::ViewNavigation) + index);
     }
 
     // return: The block a flag draws, or ViewFocus::None when the flag is not the checkbox of a block of the Perception layer.
     constexpr auto ViewBlockOfFlag(Flag flag) -> ViewFocus
     {
-        if (flag < Flag::ViewNavigation || flag > Flag::ViewInteraction) return ViewFocus::None;
+        if (flag < Flag::ViewNavigation || flag > Flag::ViewVelocity) return ViewFocus::None;
 
-        return static_cast<ViewFocus>(static_cast<std::size_t>(flag) - static_cast<std::size_t>(Flag::ViewNavigation) + 1);
+        return k_ViewBlocks[static_cast<std::size_t>(flag) - static_cast<std::size_t>(Flag::ViewNavigation)].Block;
     }
 
     // return: Whether the block is part of the observation of the policy (v2), from k_ViewBlocks. False for None and ObsOnly, which are not blocks.
     constexpr auto IsViewBlockInObs(ViewFocus block) -> bool
     {
-        if (block == ViewFocus::None || block >= ViewFocus::ObsOnly) return false;
+        const std::size_t index{ ViewBlockIndexOf(block) };
+        if (index >= k_ViewBlockCount) return false;
 
-        return k_ViewBlocks[static_cast<std::size_t>(block) - 1].IsObs;
+        return k_ViewBlocks[index].IsObs;
     }
 
     // return: The opacity factor of a block of the Perception layer under a focus: 1 when nothing is in focus or the block is the one in focus, else dimmed.
@@ -661,7 +706,7 @@ export namespace DevTools::Viewer::Options::Type
 
         for (std::size_t i = 0; i < k_ViewBlockCount; ++i)
         {
-            if (static_cast<std::size_t>(k_ViewBlocks[i].Block) != i + 1) return false;
+            if (ViewBlockIndexOf(k_ViewBlocks[i].Block) != i) return false;
         }
 
         return true;

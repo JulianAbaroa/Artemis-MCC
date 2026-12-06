@@ -437,4 +437,32 @@ namespace DevTools::Viewer::Geometry::System
             }
         }
     }
+
+    auto VelocityArrowLength(const Vec3& velocity, float seconds) -> float
+    {
+        if (!std::isfinite(velocity.X) || !std::isfinite(velocity.Y)) return 0.0f;
+
+        const float speed{ std::hypot(velocity.X, velocity.Y) };
+        return speed < k_VelocityMinSpeed ? 0.0f : speed * seconds;
+    }
+
+    auto AppendVelocityArrow(std::vector<Vertex>& out, const Vec3& from, const Vec3& velocity, float seconds, const Color& color) -> void
+    {
+        const float length{ VelocityArrowLength(velocity, seconds) };
+        if (!(length > 0.0f)) return;
+
+        const float speed{ std::hypot(velocity.X, velocity.Y) };
+        const float dx{ velocity.X / speed };
+        const float dy{ velocity.Y / speed };
+        const Vec3 tip{ from.X + dx * length, from.Y + dy * length, from.Z };
+
+        // note: The arms go back from the tip: (back + side) and (back - side) over the square root of two are at 45 degrees to the shaft.
+        const float arm{ (std::min)(k_VelocityChevronLength, length) * 0.70710678f };
+        const Vec3 left{ tip.X + (-dx - dy) * arm, tip.Y + (-dy + dx) * arm, tip.Z };
+        const Vec3 right{ tip.X + (-dx + dy) * arm, tip.Y + (-dy - dx) * arm, tip.Z };
+
+        AppendLine(out, from, tip, color);
+        AppendLine(out, tip, left, color);
+        AppendLine(out, tip, right, color);
+    }
 }

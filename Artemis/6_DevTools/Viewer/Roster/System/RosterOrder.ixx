@@ -43,6 +43,14 @@ export namespace DevTools::Viewer::Roster::System
     // param fallbackRow: The row drawn when there is no focus and no agents, nothing when there is none.
     auto ShownRowsOf(const std::vector<std::size_t>& agentRows, std::optional<std::size_t> focusRow, std::optional<std::size_t> fallbackRow) -> std::vector<std::size_t>;
 
+    // return: Whether the marks drawn over a player (the shield and health icons, the grenades) are drawn over this one (VW.26b, D411): never over the player the
+    // POV watches (the game draws its own HUD, and the camera is in its head), and with selectedOnly only over the selected one. Every agent otherwise, with or
+    // without a focus.
+    // param bipedHandle: The biped of the agent.
+    // param selectedBiped: The selected biped, k_NoHandle when nothing is selected (selectedOnly then shows none).
+    // param isWatched: The biped is one the game hid for the first person view (SceneService::GetHiddenHandles).
+    auto IsAgentMarkShown(std::uint32_t bipedHandle, std::uint32_t selectedBiped, bool isSelectedOnly, bool isWatched) -> bool;
+
     // return: The agent that holds the game view while the local player is kept out of the match (VW.22), or k_NoHandle when there is none. Sticky by player,
     // not by body: the current anchor stays while it is in the table, alive or dead (a dead one that spawned has the camera of its death). A new one is chosen
     // only when the current is not in the table: the last player of a POV of the director, the observed player when it is an agent, the first agent that has

@@ -77,7 +77,6 @@ export namespace DevTools::Viewer
         using MapService = DevTools::Viewer::Map::System::MapService;
         using HudService = DevTools::Viewer::Hud::System::HudService;
         using LabelService = DevTools::Viewer::Hud::System::LabelService;
-        using AgentCardService = DevTools::Viewer::Hud::System::AgentCardService;
         using AgentStripService = DevTools::Viewer::Hud::System::AgentStripService;
         using InspectorService = DevTools::Viewer::Inspector::System::InspectorService;
 
@@ -100,7 +99,6 @@ export namespace DevTools::Viewer
             m_HudService(service.m_TelemetryStore, engine.m_RenderStore, engine.m_PovStatusStore, engine.m_OwnCameraStore, engine.m_PossessionStore, engine.m_AgentClientStore, m_CollidableStore, m_OverlayStore, m_DirectorStore, m_SceneService,
                 m_LatencyService),
             m_LabelService(m_CollidableStore, m_CameraService, m_SceneService, m_OptionsStore, m_SelectionStore),
-            m_AgentCardService(m_CollidableStore, m_SceneService, m_OptionsStore, m_SelectionStore, engine.m_BotStore),
             m_AgentStripService(m_SceneService, m_OptionsStore, m_SelectionStore),
             m_InspectorService(m_SceneService, m_CollidableStore, m_SelectionStore, engine.m_PlayerActionStore, engine.m_BotStore)
         {
@@ -190,11 +188,10 @@ export namespace DevTools::Viewer
 
                 if (!gui.m_BackendGuiService.IsReady()) return;
 
-                // The card and the strip have the gate of the labels: the same scene update, so never the data of another frame.
+                // The strip has the gate of the labels: the same scene update, so never the data of another frame.
                 if (isSceneUpdated)
                 {
                     m_LabelService.Draw(scenePasses);
-                    m_AgentCardService.Draw();
                     m_AgentStripService.Draw();
                 }
 
@@ -251,7 +248,6 @@ export namespace DevTools::Viewer
         MapService m_MapService;
         HudService m_HudService;
         LabelService m_LabelService;
-        AgentCardService m_AgentCardService;
         AgentStripService m_AgentStripService;
         InspectorService m_InspectorService;
     };

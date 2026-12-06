@@ -55,6 +55,8 @@ namespace
     using DevTools::Viewer::Map::Type::LimitsPassOptions;
     using DevTools::Viewer::Map::Type::ViewBlocks;
     using DevTools::Viewer::Map::Type::ViewDim;
+    using DevTools::Viewer::Map::Type::AgentIconOptions;
+    using DevTools::Viewer::Map::Type::AgentMarkOptions;
     using DevTools::Viewer::Options::Type::ViewBlockFactorOf;
     using DevTools::Viewer::Options::Type::ViewFocus;
     using DevTools::Viewer::Style::Type::k_ViewDimFactor;
@@ -279,13 +281,26 @@ namespace DevTools::Viewer::Map::System
 
             {
                 // note: The icons of the viewer (ICN.1, D413) are billboards of the 3D pipeline, placed by the camera of this frame, so they are rebuilt every
-                // frame. Today the only ones are the kind of the interaction of each agent (the Agent interaction block, with its focus dimming).
+                // frame: the kind of the interaction of each agent (the Agent interaction block), and over the head of the agents the shield and health (the
+                // Shield and health block) and the grenades (layer Agent). Each block has its focus dimming.
                 m_IconInstances.clear();
 
                 if (m_OptionsStore.IsEnabled(Flag::ViewInteraction))
                 {
                     const float interactionDim{ ViewBlockFactorOf(m_OptionsStore.GetViewFocus(), ViewFocus::Interaction, k_ViewDimFactor) };
                     AppendInteractionIcons(m_IconInstances, *tick, m_SceneService.GetObsRows(), m_FramePoses, m_OptionsStore.GetScalar(Scalar::IconSize), interactionDim);
+                }
+
+                {
+                    const ViewFocus focus{ m_OptionsStore.GetViewFocus() };
+                    AgentIconOptions icons{};
+                    icons.IsVitalityOn = m_OptionsStore.IsEnabled(Flag::ViewVitality);
+                    icons.IsGrenadesOn = m_OptionsStore.IsEnabled(Flag::AgentGrenades);
+                    icons.IsSelectedOnly = m_OptionsStore.IsEnabled(Flag::VitalitySelectedOnly);
+                    icons.Selected = m_SceneService.GetSelected();
+                    icons.SizePx = m_OptionsStore.GetScalar(Scalar::IconSize);
+                    icons.VitalityDim = ViewBlockFactorOf(focus, ViewFocus::Vitality, k_ViewDimFactor);
+                    AppendAgentIcons(m_IconInstances, *tick, m_SceneService.GetAgentRows(), m_SceneService.GetHiddenHandles(), m_FramePoses, icons);
                 }
 
                 if (m_OptionsStore.IsEnabled(Flag::IconTestRow))
@@ -295,6 +310,17 @@ namespace DevTools::Viewer::Map::System
                 }
 
                 m_IconPass.Upload(frame.Device, frame.Context, m_IconInstances, m_SceneService.GetCameraFrame(), frame.Height);
+            }
+
+            {
+                // note: The ring of the selected player and the velocity arrows are lines on the floor. The arrows follow the focus rule of the observation (GetObsRows).
+                AgentMarkOptions marks{};
+                marks.IsRingOn = m_OptionsStore.IsEnabled(Flag::AgentRing);
+                marks.IsVelocityOn = m_OptionsStore.IsEnabled(Flag::ViewVelocity);
+                marks.Selected = m_SceneService.GetSelected();
+                marks.VelocitySeconds = m_OptionsStore.GetScalar(Scalar::VelocityArrowSeconds);
+                marks.VelocityDim = ViewBlockFactorOf(m_OptionsStore.GetViewFocus(), ViewFocus::Velocity, k_ViewDimFactor);
+                m_AgentPass.Upload(frame.Device, frame.Context, tick.get(), m_SceneService.GetObsRows(), m_SceneService.GetHiddenHandles(), marks, m_FramePoses);
             }
 
             {
@@ -447,6 +473,8 @@ namespace DevTools::Viewer::Map::System
         m_DynamicPass.DrawTranslucent(context, m_GpuPipeline,
             m_OptionsStore.GetScalar(Scalar::ShieldOpacity));
 
+        m_AgentPass.Draw(context, m_GpuPipeline);
+
         m_IconPass.Draw(context, m_GpuPipeline);
 
         m_GpuPipeline.ClearMask(context);
@@ -487,6 +515,7 @@ namespace DevTools::Viewer::Map::System
         m_ViewPass.Release();
         m_ObsPass.Release();
         m_IconPass.Release();
+        m_AgentPass.Release();
         m_FixturePass.Release();
         m_LimitsPass.Release();
         m_AimPass.Release();

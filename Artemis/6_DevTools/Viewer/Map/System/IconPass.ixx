@@ -23,6 +23,16 @@ export namespace DevTools::Viewer::Map::System
     auto AppendInteractionIcons(std::vector<DevTools::Viewer::Map::Type::IconInstance>& out, const Bridge::Codec::Tick::Type::Tick& tick,
         const std::vector<std::size_t>& rows, const DevTools::Viewer::Interpolation::Type::FramePoses& poses, float sizePx, float alpha) -> void;
 
+    // Appends the icons over the agents (VW.26b, D411): for each agent row the Roster says (agentRows, every agent whatever the focus), the shield (the color of the
+    // AI) on the left and the health (green) on the right, each filled from the bottom by what the agent has left (View.Self.Shield and Vitality, cut to 0..1, a NaN
+    // is 0), over its head, and under them the grenades it carries: a row of frag diamonds (bone) and a row of plasma ones (muted).
+    // The agents are the ones Roster.System::IsAgentMarkShown says: none of the biped the game hid in first person, and only the selected one with IsSelectedOnly.
+    // note: The anchor is over the bounding sphere of the biped, not over its eye: its own collision mesh, drawn in depth, hides what is inside it. The icons are raised
+    // by their own size in pixels so the bottom of an icon is clear of the head at any distance.
+    auto AppendAgentIcons(std::vector<DevTools::Viewer::Map::Type::IconInstance>& out, const Bridge::Codec::Tick::Type::Tick& tick,
+        const std::vector<std::size_t>& agentRows, const std::unordered_set<std::uint32_t>& hidden,
+        const DevTools::Viewer::Interpolation::Type::FramePoses& poses, const DevTools::Viewer::Map::Type::AgentIconOptions& options) -> void;
+
     // Appends every icon of the table in a horizontal row centered k_IconTestRowDistance (3 wu) in front of the camera (the development option Icon test row), each
     // in its color, spaced by Geometry.System::IconTestRowOffset. The shield and the health cycle from empty to full with the time.
     // param seconds: Any monotonic time in seconds, only its phase matters.
@@ -34,7 +44,6 @@ export namespace DevTools::Viewer::Map::System
     // so the fill covers the inner half of the outline.
     // note: The pipeline has no alpha per vertex, so the icons are grouped by their opacity factor and each group draws with one alpha per call. The camera
     // changes every frame, so the vertices are rebuilt and uploaded every frame (a few quads).
-    // note: While there are instances it logs, at most every 2 seconds, what it got and where it put the first icon (a diagnostic, VW.26b C0).
     class IconPass
     {
     private:
@@ -66,6 +75,5 @@ export namespace DevTools::Viewer::Map::System
         Log& m_Log;
 
         std::vector<IconGroup> m_Groups{};
-        std::chrono::steady_clock::time_point m_LastReportAt{};
     };
 }

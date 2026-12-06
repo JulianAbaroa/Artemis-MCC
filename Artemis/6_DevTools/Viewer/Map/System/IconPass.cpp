@@ -22,6 +22,7 @@ import DevTools.Viewer.Geometry.Type;
 import DevTools.Viewer.Geometry.System;
 import DevTools.Viewer.Interpolation.Type;
 import DevTools.Viewer.Map.Type;
+import DevTools.Viewer.Roster.System;
 import DevTools.Viewer.Style.Type;
 import std;
 
@@ -40,25 +41,36 @@ namespace
     using Views::View::Type::View;
     using Views::View::System::InteractionMarkOf;
     using Views::View::System::ViewPositionOf;
+    using Views::View::Type::ViewSelf;
+    using DevTools::Viewer::Roster::System::IsAgentMarkShown;
     using DevTools::Viewer::Format::System::InteractionFormater;
     using DevTools::Viewer::Geometry::System::AppendBillboardOutline;
     using DevTools::Viewer::Geometry::System::AppendBillboardTriangles;
     using DevTools::Viewer::Geometry::System::ClipIconAtHeight;
+    using DevTools::Viewer::Geometry::System::GrenadeIconCount;
+    using DevTools::Viewer::Geometry::System::GrenadeIconOffset;
     using DevTools::Viewer::Geometry::System::IconTestColorOf;
     using DevTools::Viewer::Geometry::System::IconTestCycle;
     using DevTools::Viewer::Geometry::System::IconTestFillOf;
     using DevTools::Viewer::Geometry::System::IconTestRowOffset;
     using DevTools::Viewer::Geometry::System::IconWorldSize;
+    using DevTools::Viewer::Geometry::System::VitalityIconOffset;
+    using DevTools::Viewer::Geometry::System::k_GrenadeIconScale;
     using DevTools::Viewer::Geometry::Type::Icon;
     using DevTools::Viewer::Geometry::Type::IconId;
     using DevTools::Viewer::Geometry::Type::IconOf;
     using DevTools::Viewer::Geometry::Type::k_IconCount;
+    using DevTools::Viewer::Map::Type::AgentIconOptions;
     using DevTools::Viewer::Map::Type::IconGroup;
     using DevTools::Viewer::Map::Type::IconInstance;
     using DevTools::Viewer::Map::Type::VertexBatch;
     using DevTools::Viewer::Map::Type::k_InitialCapacity;
     using DevTools::Viewer::Map::Type::k_MarkerLift;
+    using DevTools::Viewer::Style::Type::k_IconAi;
     using DevTools::Viewer::Style::Type::k_IconEmpty;
+    using DevTools::Viewer::Style::Type::k_IconGrenadeFrag;
+    using DevTools::Viewer::Style::Type::k_IconGrenadePlasma;
+    using DevTools::Viewer::Style::Type::k_IconHealth;
     using DevTools::Viewer::Style::Type::k_IconEmptyAlpha;
     using DevTools::Viewer::Style::Type::k_IconNeutral;
     using DevTools::Viewer::Style::Type::k_IconOutline;
@@ -71,8 +83,22 @@ namespace
     constexpr float k_HeadIconLift{ 0.4f };
     // World units in front of the camera of the test row.
     constexpr float k_IconTestRowDistance{ 3.0f };
-    // The diagnostic log of the pass is at most this often.
-    constexpr std::chrono::seconds k_ReportInterval{ 2 };
+
+    // return: The point over the head of an agent that its icons hang from: the top of the bounding sphere of its biped (moved by the interpolation offset)
+    // plus a small margin, else over its eye.
+    auto HeadAnchorOf(const View& view, const Tick& tick, const FramePoses& poses) -> Vec3
+    {
+        const Vec3 offset{ poses.OffsetOf(view.Head.BipedHandle) };
+        const auto* biped{ tick.Entities && view.Head.BipedHandle != k_NoHandle ? tick.Entities->Find(view.Head.BipedHandle) : nullptr };
+        if (biped)
+        {
+            const float top{ biped->BoundingCenter.Z + biped->BoundingRadius + k_TargetIconLift };
+            return Vec3{ biped->BoundingCenter.X + offset.X, biped->BoundingCenter.Y + offset.Y, top + offset.Z };
+        }
+
+        const Vec3 head{ ViewPositionOf(view) };
+        return Vec3{ head.X + offset.X, head.Y + offset.Y, head.Z + offset.Z + k_HeadIconLift };
+    }
 
     // return: The group of the opacity factor, taking a free one (or a new one) when no group has it yet.
     auto GroupFor(std::vector<IconGroup>& groups, float alpha) -> IconGroup&
@@ -146,12 +172,53 @@ namespace DevTools::Viewer::Map::System
             }
             else
             {
-                const Vec3 head{ ViewPositionOf(view) };
-                const Vec3 offset{ poses.OffsetOf(view.Head.BipedHandle) };
-                anchor = Vec3{ head.X + offset.X, head.Y + offset.Y, head.Z + offset.Z + k_HeadIconLift };
+                anchor = HeadAnchorOf(view, tick, poses);
             }
 
             out.push_back(IconInstance{ .Icon = *icon, .Anchor = anchor, .SizePx = sizePx, .Fill = k_IconNeutral, .FillFraction = 1.0f, .Alpha = alpha });
+        }
+    }
+
+    auto AppendAgentIcons(std::vector<IconInstance>& out, const Tick& tick, const std::vector<std::size_t>& agentRows, const std::unordered_set<std::uint32_t>& hidden,
+        const FramePoses& poses, const AgentIconOptions& options) -> void
+    {
+        if (!tick.Views || (!options.IsVitalityOn && !options.IsGrenadesOn)) return;
+
+        const float grenadeSize{ options.SizePx * k_GrenadeIconScale };
+
+        for (const std::size_t row : agentRows)
+        {
+            if (row >= tick.Views->size()) continue;
+
+            const View& view{ (*tick.Views)[row] };
+            if (!view.Head.IsComputed || !view.Head.HasBody) continue;
+            if (!IsAgentMarkShown(view.Head.BipedHandle, options.Selected, options.IsSelectedOnly, hidden.contains(view.Head.BipedHandle))) continue;
+
+            const Vec3 anchor{ HeadAnchorOf(view, tick, poses) };
+
+            if (options.IsVitalityOn)
+            {
+                out.push_back(IconInstance{ .Icon = IconId::Shield, .Anchor = anchor, .SizePx = options.SizePx, .OffsetPx = VitalityIconOffset(false, options.SizePx),
+                    .Fill = k_IconAi, .FillFraction = view.Self.Shield, .Alpha = options.VitalityDim });
+                out.push_back(IconInstance{ .Icon = IconId::Health, .Anchor = anchor, .SizePx = options.SizePx, .OffsetPx = VitalityIconOffset(true, options.SizePx),
+                    .Fill = k_IconHealth, .FillFraction = view.Self.Vitality, .Alpha = options.VitalityDim });
+            }
+
+            if (!options.IsGrenadesOn) continue;
+
+            const std::array<std::pair<std::uint8_t, const DevTools::Viewer::Style::Type::Color*>, 2> types{ { { view.Self.FragGrenades, &k_IconGrenadeFrag },
+                { view.Self.PlasmaGrenades, &k_IconGrenadePlasma } } };
+
+            for (std::size_t type{ 0 }; type < types.size(); ++type)
+            {
+                const std::size_t count{ GrenadeIconCount(types[type].first) };
+
+                for (std::size_t i{ 0 }; i < count; ++i)
+                {
+                    out.push_back(IconInstance{ .Icon = IconId::Grenade, .Anchor = anchor, .SizePx = grenadeSize,
+                        .OffsetPx = GrenadeIconOffset(i, count, type, options.SizePx), .Fill = *types[type].second, .FillFraction = 1.0f, .Alpha = 1.0f });
+                }
+            }
         }
     }
 
@@ -217,35 +284,6 @@ namespace DevTools::Viewer::Map::System
             UploadBatch(device, context, group.Empty, m_Log);
             UploadBatch(device, context, group.Full, m_Log);
         }
-
-        if (instances.empty()) return;
-
-        const auto now{ std::chrono::steady_clock::now() };
-        if (now - m_LastReportAt < k_ReportInterval) return;
-
-        m_LastReportAt = now;
-
-        std::size_t groups{ 0 };
-        std::size_t outline{ 0 };
-        std::size_t empty{ 0 };
-        std::size_t full{ 0 };
-        for (const IconGroup& group : m_Groups)
-        {
-            if (!group.IsUsed) continue;
-
-            ++groups;
-            outline += group.Outline.Scratch.size();
-            empty += group.Empty.Scratch.size();
-            full += group.Full.Scratch.size();
-        }
-
-        const IconInstance& first{ instances.front() };
-        const Vec3 toFirst{ first.Anchor.X - camera.Eye.X, first.Anchor.Y - camera.Eye.Y, first.Anchor.Z - camera.Eye.Z };
-        const float depth{ Common::Math::System::Dot(camera.Forward, toFirst) };
-
-        m_Log.Message("[IconPass] INFO: {} instances in {} groups, vertices outline {} empty {} full {}. First icon {} at ({:.2f}, {:.2f}, {:.2f}), depth {:.2f}, size {:.4f} wu ({} px, frame height {}, focal {:.3f}), alpha {:.2f}.",
-            instances.size(), groups, outline, empty, full, static_cast<int>(first.Icon), first.Anchor.X, first.Anchor.Y, first.Anchor.Z, depth,
-            IconWorldSize(first.SizePx, targetHeight, depth, camera.FocalY), first.SizePx, targetHeight, camera.FocalY, first.Alpha);
     }
 
     auto IconPass::Draw(ID3D11DeviceContext* context, GpuPipeline& pipeline) -> void

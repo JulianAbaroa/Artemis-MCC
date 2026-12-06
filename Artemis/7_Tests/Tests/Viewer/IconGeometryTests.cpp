@@ -18,7 +18,14 @@ namespace
     using DevTools::Viewer::Geometry::System::AppendBillboardTriangles;
     using DevTools::Viewer::Geometry::System::ClipIconAtHeight;
     using DevTools::Viewer::Geometry::System::IconFillOf;
+    using DevTools::Viewer::Geometry::System::AppendVelocityArrow;
+    using DevTools::Viewer::Geometry::System::GrenadeIconCount;
+    using DevTools::Viewer::Geometry::System::GrenadeIconOffset;
     using DevTools::Viewer::Geometry::System::IconTestColorOf;
+    using DevTools::Viewer::Geometry::System::VelocityArrowLength;
+    using DevTools::Viewer::Geometry::System::VitalityIconOffset;
+    using DevTools::Viewer::Geometry::System::k_MaxGrenadeIcons;
+    using DevTools::Viewer::Geometry::System::k_VelocityMinSpeed;
     using DevTools::Viewer::Geometry::System::IconTestCycle;
     using DevTools::Viewer::Geometry::System::IconTestFillOf;
     using DevTools::Viewer::Geometry::System::IconTestRowOffset;
@@ -31,6 +38,7 @@ namespace
     using DevTools::Viewer::Geometry::Type::k_IconCount;
     using DevTools::Viewer::Style::Type::Color;
     using DevTools::Viewer::Style::Type::k_IconAi;
+    using DevTools::Viewer::Style::Type::k_IconGrenadeFrag;
     using DevTools::Viewer::Style::Type::k_IconHealth;
     using DevTools::Viewer::Style::Type::k_IconNeutral;
 
@@ -278,9 +286,84 @@ TEST(IconGeometryTests, TheTestRowGivesEachIconItsColorAndOnlyTheBarsCycle)
     EXPECT_FLOAT_EQ(IconTestColorOf(IconId::Health).G, k_IconHealth.G);
     EXPECT_FLOAT_EQ(IconTestColorOf(IconId::GrabObjective).B, k_IconNeutral.B);
     EXPECT_FLOAT_EQ(IconTestColorOf(IconId::EnterVehicle).R, k_IconNeutral.R);
+    EXPECT_FLOAT_EQ(IconTestColorOf(IconId::Grenade).R, k_IconGrenadeFrag.R);
 
     EXPECT_FLOAT_EQ(IconTestFillOf(IconId::Shield, 0.3f), 0.3f);
     EXPECT_FLOAT_EQ(IconTestFillOf(IconId::Health, 0.8f), 0.8f);
     EXPECT_FLOAT_EQ(IconTestFillOf(IconId::GrabWeapon, 0.3f), 1.0f);
     EXPECT_FLOAT_EQ(IconTestFillOf(IconId::TakeHealthStation, 0.0f), 1.0f);
+}
+
+TEST(IconGeometryTests, TheShieldIsOnTheLeftAndTheHealthOnTheRightBothRaised)
+{
+    const Vec2 shield{ VitalityIconOffset(false, 40.0f) };
+    const Vec2 health{ VitalityIconOffset(true, 40.0f) };
+    EXPECT_LT(shield.X, 0.0f);
+    EXPECT_GT(health.X, 0.0f);
+    EXPECT_FLOAT_EQ(shield.X, -health.X);
+    EXPECT_FLOAT_EQ(shield.Y, health.Y);
+    EXPECT_GT(shield.Y, 0.0f);
+    // Pixels: twice the size gives twice the offset.
+    EXPECT_FLOAT_EQ(VitalityIconOffset(true, 80.0f).X, 2.0f * health.X);
+}
+
+TEST(IconGeometryTests, TheGrenadeRowsAreCenteredAndUnderTheVitalityIcons)
+{
+    EXPECT_EQ(GrenadeIconCount(0), 0u);
+    EXPECT_EQ(GrenadeIconCount(1), 1u);
+    EXPECT_EQ(GrenadeIconCount(4), 4u);
+    EXPECT_EQ(GrenadeIconCount(200), k_MaxGrenadeIcons);
+
+    // One diamond is under the anchor, four are symmetric around it, a step apart.
+    EXPECT_FLOAT_EQ(GrenadeIconOffset(0, 1, 0, 40.0f).X, 0.0f);
+    const float step{ GrenadeIconOffset(1, 4, 0, 40.0f).X - GrenadeIconOffset(0, 4, 0, 40.0f).X };
+    EXPECT_GT(step, 0.0f);
+    EXPECT_FLOAT_EQ(GrenadeIconOffset(0, 4, 0, 40.0f).X, -GrenadeIconOffset(3, 4, 0, 40.0f).X);
+    EXPECT_FLOAT_EQ(GrenadeIconOffset(2, 4, 0, 40.0f).X - GrenadeIconOffset(1, 4, 0, 40.0f).X, step);
+
+    // The plasma row is under the frag row, and both under the shield and health icons.
+    EXPECT_LT(GrenadeIconOffset(0, 1, 1, 40.0f).Y, GrenadeIconOffset(0, 1, 0, 40.0f).Y);
+    EXPECT_LT(GrenadeIconOffset(0, 1, 0, 40.0f).Y, VitalityIconOffset(false, 40.0f).Y);
+}
+
+TEST(IconGeometryTests, TheVelocityArrowIsTheHorizontalSpeedTimesTheSeconds)
+{
+    EXPECT_NEAR(VelocityArrowLength(Vec3{ 3.0f, 4.0f, 0.0f }, 0.5f), 2.5f, 1e-5f);
+    // Vertical speed does not count.
+    EXPECT_NEAR(VelocityArrowLength(Vec3{ 3.0f, 4.0f, 9.0f }, 0.5f), 2.5f, 1e-5f);
+    EXPECT_NEAR(VelocityArrowLength(Vec3{ 3.0f, 4.0f, 0.0f }, 2.0f), 10.0f, 1e-5f);
+}
+
+TEST(IconGeometryTests, TheVelocityArrowHasNoLengthUnderTheThresholdOrWithoutAFiniteVelocity)
+{
+    EXPECT_FLOAT_EQ(VelocityArrowLength(Vec3{ 0.0f, 0.0f, 0.0f }, 1.0f), 0.0f);
+    EXPECT_FLOAT_EQ(VelocityArrowLength(Vec3{ k_VelocityMinSpeed * 0.9f, 0.0f, 0.0f }, 1.0f), 0.0f);
+    EXPECT_GT(VelocityArrowLength(Vec3{ k_VelocityMinSpeed * 1.1f, 0.0f, 0.0f }, 1.0f), 0.0f);
+    EXPECT_FLOAT_EQ(VelocityArrowLength(Vec3{ std::numeric_limits<float>::quiet_NaN(), 1.0f, 0.0f }, 1.0f), 0.0f);
+    EXPECT_FLOAT_EQ(VelocityArrowLength(Vec3{ 1.0f, std::numeric_limits<float>::infinity(), 0.0f }, 1.0f), 0.0f);
+}
+
+TEST(IconGeometryTests, TheVelocityArrowDrawsAShaftAndAChevronAt45DegreesInTheFloorPlane)
+{
+    std::vector<Vertex> lines{};
+    AppendVelocityArrow(lines, Vec3{ 1.0f, 2.0f, 3.0f }, Vec3{ 4.0f, 0.0f, 0.0f }, 1.0f, k_IconAi);
+    ASSERT_EQ(lines.size(), 6u);
+
+    // The shaft goes from the feet to the tip, 4 units along +X, and everything stays at the height of the feet.
+    EXPECT_FLOAT_EQ(lines[0].X, 1.0f);
+    EXPECT_FLOAT_EQ(lines[1].X, 5.0f);
+    for (const Vertex& vertex : lines) EXPECT_FLOAT_EQ(vertex.Z, 3.0f);
+
+    // The arms start at the tip and fold back, one to each side, at 45 degrees: as far back as to the side.
+    EXPECT_FLOAT_EQ(lines[2].X, 5.0f);
+    EXPECT_FLOAT_EQ(lines[4].X, 5.0f);
+    EXPECT_LT(lines[3].X, 5.0f);
+    EXPECT_LT(lines[5].X, 5.0f);
+    EXPECT_NEAR(5.0f - lines[3].X, std::abs(lines[3].Y - 2.0f), 1e-5f);
+    EXPECT_NEAR(lines[3].Y - 2.0f, -(lines[5].Y - 2.0f), 1e-5f);
+
+    // Nothing under the threshold.
+    lines.clear();
+    AppendVelocityArrow(lines, Vec3{}, Vec3{ 0.05f, 0.0f, 0.0f }, 1.0f, k_IconAi);
+    EXPECT_TRUE(lines.empty());
 }

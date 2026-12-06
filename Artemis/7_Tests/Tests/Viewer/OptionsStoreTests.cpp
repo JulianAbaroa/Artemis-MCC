@@ -18,6 +18,8 @@ namespace
     using DevTools::Viewer::Options::Type::FlagOfViewFocus;
     using DevTools::Viewer::Options::Type::IsFlagOn;
     using DevTools::Viewer::Options::Type::IsViewBlockInObs;
+    using DevTools::Viewer::Options::Type::ViewBlock;
+    using DevTools::Viewer::Options::Type::ViewBlockIndexOf;
     using DevTools::Viewer::Options::Type::ViewBlockOfFlag;
     using DevTools::Viewer::Options::Type::ViewBlockFactorOf;
     using DevTools::Viewer::Options::Type::ViewFocus;
@@ -267,9 +269,9 @@ TEST(OptionsStoreTests, TheCustomValuesAreSavedByTheirKeyAndLoadedBackWithoutMov
 
 namespace
 {
-    // The nine blocks of the Perception layer, in the order of the focus.
-    constexpr std::array<Flag, 9> k_ViewBlockFlags{ Flag::ViewNavigation, Flag::ViewProbes, Flag::ViewSight, Flag::ViewAimHit, Flag::ViewSeen,
-        Flag::ViewUnknown, Flag::ViewObjectives, Flag::ViewSounds, Flag::ViewInteraction };
+    // The eleven blocks of the Perception layer, in the order of the checkboxes (the two last are after ObsOnly in the focus).
+    constexpr std::array<Flag, 11> k_ViewBlockFlags{ Flag::ViewNavigation, Flag::ViewProbes, Flag::ViewSight, Flag::ViewAimHit, Flag::ViewSeen,
+        Flag::ViewUnknown, Flag::ViewObjectives, Flag::ViewSounds, Flag::ViewInteraction, Flag::ViewVitality, Flag::ViewVelocity };
 }
 
 TEST(OptionsStoreTests, TheViewBlocksAreOnAtCustomByDefaultOffAtOffAndOnAtFull)
@@ -407,15 +409,16 @@ TEST(OptionsStoreTests, TheTableOfObsBlocksHasOneRowPerBlockAndNamesItsFlag)
 
     for (std::size_t i{ 0 }; i < k_ViewBlockCount; ++i)
     {
-        const ViewFocus block{ static_cast<ViewFocus>(i + 1) };
-        EXPECT_EQ(k_ViewBlocks[i].Block, block) << i;
+        const ViewFocus block{ k_ViewBlocks[i].Block };
+        EXPECT_EQ(ViewBlockIndexOf(block), i) << i;
+        EXPECT_EQ(FlagOfViewFocus(block), k_ViewBlockFlags[i]) << i;
         EXPECT_EQ(std::string{ "View" } + k_ViewBlocks[i].Name, k_Flags[static_cast<std::size_t>(FlagOfViewFocus(block))].Key) << i;
         EXPECT_EQ(ViewBlockOfFlag(FlagOfViewFocus(block)), block) << i;
         EXPECT_EQ(IsViewBlockInObs(block), k_ViewBlocks[i].IsObs) << i;
     }
 
-    // v2 carries the rays, the probes, the four arrows and the interaction. Neither the focus values nor the flags that are not blocks are in it.
-    for (const Flag flag : { Flag::ViewNavigation, Flag::ViewProbes, Flag::ViewObjectives, Flag::ViewInteraction })
+    // v2 carries the rays, the probes, the four arrows, the interaction, the vitality and the velocity. Neither the focus values nor the flags that are not blocks are in it.
+    for (const Flag flag : { Flag::ViewNavigation, Flag::ViewProbes, Flag::ViewObjectives, Flag::ViewInteraction, Flag::ViewVitality, Flag::ViewVelocity })
     {
         EXPECT_TRUE(IsViewBlockInObs(ViewBlockOfFlag(flag)));
     }
@@ -450,8 +453,16 @@ TEST(OptionsStoreTests, TheViewFocusIsSavedAsANumberAndAValueOutOfRangeLoadsAsNo
     EXPECT_EQ(restored.GetViewFocus(), ViewFocus::Interaction);
     restored.Load("ViewFocus", "10");
     EXPECT_EQ(restored.GetViewFocus(), ViewFocus::ObsOnly);
+    // The blocks that came after ObsOnly are appended: no saved number changes.
     restored.Load("ViewFocus", "11");
+    EXPECT_EQ(restored.GetViewFocus(), ViewFocus::Vitality);
+    restored.Load("ViewFocus", "12");
+    EXPECT_EQ(restored.GetViewFocus(), ViewFocus::Velocity);
+    restored.Load("ViewFocus", "13");
     EXPECT_EQ(restored.GetViewFocus(), ViewFocus::None);
+    EXPECT_EQ(static_cast<int>(ViewFocus::ObsOnly), 10);
+    EXPECT_EQ(static_cast<int>(ViewFocus::Vitality), 11);
+    EXPECT_EQ(static_cast<int>(ViewFocus::Velocity), 12);
     restored.Load("ViewFocus", "3");
     restored.Load("ViewFocus", "-1");
     EXPECT_EQ(restored.GetViewFocus(), ViewFocus::None);
@@ -469,11 +480,14 @@ TEST(OptionsStoreTests, TheViewFocusIsSavedAsANumberAndAValueOutOfRangeLoadsAsNo
     restored.ResetToDefaults();
     EXPECT_EQ(restored.GetViewFocus(), ViewFocus::None);
 
-    // Every block names its flag, in the order of the checkboxes.
+    // Every block names its flag, in the order of the checkboxes. The focus values that are not blocks name none.
     for (std::size_t i{ 0 }; i < k_ViewBlockFlags.size(); ++i)
     {
-        EXPECT_EQ(FlagOfViewFocus(static_cast<ViewFocus>(i + 1)), k_ViewBlockFlags[i]) << i;
+        EXPECT_EQ(FlagOfViewFocus(k_ViewBlocks[i].Block), k_ViewBlockFlags[i]) << i;
     }
+
+    EXPECT_EQ(FlagOfViewFocus(ViewFocus::None), Flag::Count);
+    EXPECT_EQ(FlagOfViewFocus(ViewFocus::ObsOnly), Flag::Count);
 }
 
 TEST(OptionsStoreTests, TheFocusDimsEveryBlockButTheOneInFocus)
@@ -481,18 +495,18 @@ TEST(OptionsStoreTests, TheFocusDimsEveryBlockButTheOneInFocus)
     constexpr float k_Dimmed{ 0.25f };
 
     // Nothing in focus: every block as usual.
-    for (std::size_t block{ 1 }; block <= k_ViewBlockCount; ++block)
+    for (const ViewBlock& block : k_ViewBlocks)
     {
-        EXPECT_EQ(ViewBlockFactorOf(ViewFocus::None, static_cast<ViewFocus>(block), k_Dimmed), 1.0f);
+        EXPECT_EQ(ViewBlockFactorOf(ViewFocus::None, block.Block, k_Dimmed), 1.0f);
     }
 
-    // One in focus: it keeps full strength and the other eight are dimmed.
-    for (std::size_t focus{ 1 }; focus <= k_ViewBlockCount; ++focus)
+    // One in focus: it keeps full strength and the other ten are dimmed.
+    for (const ViewBlock& focus : k_ViewBlocks)
     {
-        for (std::size_t block{ 1 }; block <= k_ViewBlockCount; ++block)
+        for (const ViewBlock& block : k_ViewBlocks)
         {
-            const float factor{ ViewBlockFactorOf(static_cast<ViewFocus>(focus), static_cast<ViewFocus>(block), k_Dimmed) };
-            EXPECT_EQ(factor, focus == block ? 1.0f : k_Dimmed) << focus << " " << block;
+            const float factor{ ViewBlockFactorOf(focus.Block, block.Block, k_Dimmed) };
+            EXPECT_EQ(factor, focus.Block == block.Block ? 1.0f : k_Dimmed) << focus.Name << " " << block.Name;
         }
     }
 }
@@ -502,12 +516,16 @@ TEST(OptionsStoreTests, ObsOnlyDimsExactlyTheBlocksThatAreNotInTheObservation)
     constexpr float k_Dimmed{ 0.25f };
     std::size_t dimmed{ 0 };
 
-    for (std::size_t block{ 1 }; block <= k_ViewBlockCount; ++block)
+    for (const ViewBlock& block : k_ViewBlocks)
     {
-        const float factor{ ViewBlockFactorOf(ViewFocus::ObsOnly, static_cast<ViewFocus>(block), k_Dimmed) };
-        EXPECT_EQ(factor, k_ViewBlocks[block - 1].IsObs ? 1.0f : k_Dimmed) << k_ViewBlocks[block - 1].Name;
+        const float factor{ ViewBlockFactorOf(ViewFocus::ObsOnly, block.Block, k_Dimmed) };
+        EXPECT_EQ(factor, block.IsObs ? 1.0f : k_Dimmed) << block.Name;
         if (factor != 1.0f) ++dimmed;
     }
+
+    // The shield and health and the velocity are in the observation (v2 columns 4, 5 and 0 to 2): ObsOnly does not dim them.
+    EXPECT_EQ(ViewBlockFactorOf(ViewFocus::ObsOnly, ViewFocus::Vitality, k_Dimmed), 1.0f);
+    EXPECT_EQ(ViewBlockFactorOf(ViewFocus::ObsOnly, ViewFocus::Velocity, k_Dimmed), 1.0f);
 
     // The five blocks that are only for the person watching: sight, aim hit, seen, unknown and sounds.
     EXPECT_EQ(dimmed, 5u);
@@ -641,19 +659,37 @@ TEST(OptionsStoreTests, TheFreeCameraStaticOptionIsSavedAndTheKeysOfTheOldFlight
     EXPECT_EQ(saved.find("FovZoom"), std::string::npos);
 }
 
-TEST(OptionsStoreTests, TheAgentCardLayerHasNoFlagsAndIsSavedByItsKey)
+TEST(OptionsStoreTests, TheAgentLayerKeepsItsKeyAndHasTheRingAndTheGrenades)
 {
     const auto& info{ k_Layers[static_cast<std::size_t>(Layer::Card)] };
     EXPECT_STREQ(info.Key, "LayerCard");
+    EXPECT_STREQ(info.Label, "Agent");
     EXPECT_EQ(info.Default, Level::Custom);
-    EXPECT_FALSE(std::ranges::any_of(k_Flags, [](const FlagInfo& flag) { return flag.Owner == Layer::Card; }));
 
+    const FlagInfo& ring{ k_Flags[static_cast<std::size_t>(Flag::AgentRing)] };
+    const FlagInfo& grenades{ k_Flags[static_cast<std::size_t>(Flag::AgentGrenades)] };
+    EXPECT_STREQ(ring.Key, "AgentRing");
+    EXPECT_STREQ(ring.Label, "Selected ring");
+    EXPECT_EQ(ring.Owner, Layer::Card);
+    EXPECT_STREQ(grenades.Key, "AgentGrenades");
+    EXPECT_STREQ(grenades.Label, "Grenades");
+    EXPECT_EQ(grenades.Owner, Layer::Card);
+
+    // The ring is on at Custom, the grenades only at Full, and neither at Off.
     OptionsStore store{};
     EXPECT_EQ(store.GetLevel(Layer::Card), Level::Custom);
+    EXPECT_TRUE(store.IsEnabled(Flag::AgentRing));
+    EXPECT_FALSE(store.IsEnabled(Flag::AgentGrenades));
 
     store.SetLevel(Layer::Card, Level::Full);
+    EXPECT_TRUE(store.IsEnabled(Flag::AgentRing));
+    EXPECT_TRUE(store.IsEnabled(Flag::AgentGrenades));
     const std::string saved{ Snapshot(store) };
     EXPECT_NE(saved.find("Viewer_LayerCard=2\n"), std::string::npos);
+
+    store.SetLevel(Layer::Card, Level::Off);
+    EXPECT_FALSE(store.IsEnabled(Flag::AgentRing));
+    EXPECT_FALSE(store.IsEnabled(Flag::AgentGrenades));
 
     OptionsStore restored{};
     restored.Load("LayerCard", "0");
@@ -662,6 +698,51 @@ TEST(OptionsStoreTests, TheAgentCardLayerHasNoFlagsAndIsSavedByItsKey)
     EXPECT_EQ(restored.GetLevel(Layer::Card), Level::Full);
     restored.Load("LayerCard", "7");
     EXPECT_EQ(restored.GetLevel(Layer::Card), Level::Custom);
+}
+
+TEST(OptionsStoreTests, TheVitalityAndVelocityBlocksAreOnByDefaultAndSelectedOnlyIsOff)
+{
+    OptionsStore store{};
+    EXPECT_TRUE(store.IsEnabled(Flag::ViewVitality));
+    EXPECT_TRUE(store.IsEnabled(Flag::ViewVelocity));
+    EXPECT_FALSE(store.IsEnabled(Flag::VitalitySelectedOnly));
+
+    const FlagInfo& only{ k_Flags[static_cast<std::size_t>(Flag::VitalitySelectedOnly)] };
+    EXPECT_STREQ(only.Key, "VitalitySelectedOnly");
+    EXPECT_STREQ(only.Label, "Shield and health: selected only");
+    EXPECT_EQ(only.Owner, Layer::Perception);
+    EXPECT_STREQ(k_Flags[static_cast<std::size_t>(Flag::ViewVitality)].Label, "Shield and health");
+    EXPECT_STREQ(k_Flags[static_cast<std::size_t>(Flag::ViewVelocity)].Label, "Velocity");
+
+    store.SetCustom(Flag::VitalitySelectedOnly, true);
+    EXPECT_TRUE(store.IsEnabled(Flag::VitalitySelectedOnly));
+    EXPECT_NE(Snapshot(store).find("Viewer_Custom_VitalitySelectedOnly=1"), std::string::npos);
+
+    store.SetLevel(Layer::Perception, Level::Off);
+    EXPECT_FALSE(store.IsEnabled(Flag::ViewVitality));
+    EXPECT_FALSE(store.IsEnabled(Flag::ViewVelocity));
+}
+
+TEST(OptionsStoreTests, TheVelocityArrowSecondsHasItsKeyDefaultAndRange)
+{
+    OptionsStore store{};
+    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::VelocityArrowSeconds), 0.5f);
+
+    const auto& info{ k_Scalars[static_cast<std::size_t>(Scalar::VelocityArrowSeconds)] };
+    EXPECT_STREQ(info.Key, "VelocityArrowSeconds");
+    EXPECT_STREQ(info.Label, "Velocity arrow (s)");
+    EXPECT_EQ(info.Owner, Layer::Perception);
+    EXPECT_FLOAT_EQ(info.Min, 0.1f);
+    EXPECT_FLOAT_EQ(info.Max, 2.0f);
+
+    store.Load("VelocityArrowSeconds", "1.5");
+    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::VelocityArrowSeconds), 1.5f);
+    EXPECT_NE(Snapshot(store).find("Viewer_VelocityArrowSeconds=1.5"), std::string::npos);
+
+    store.SetScalar(Scalar::VelocityArrowSeconds, 10.0f);
+    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::VelocityArrowSeconds), 2.0f);
+    store.SetScalar(Scalar::VelocityArrowSeconds, 0.0f);
+    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::VelocityArrowSeconds), 0.1f);
 }
 
 TEST(OptionsStoreTests, ResetToDefaultsPutsTheLevelsBack)
