@@ -110,6 +110,9 @@ namespace DevTools::Viewer::Map::System
             return false;
         }
 
+        // The camera takes the depth row of the game when the overlay draws in the depth of the game (Q110 game depth test, temporary).
+        m_SceneService.SetGameDepth(frame.IsGameDepth);
+
         // note: One choice for the whole frame. The camera, the passes, the labels, the selection and the meshes all come from the same scene (D294).
         // The clock is read before it, so the scene is chosen for the very tick that is measured.
         const FrameClock clock{ m_LatencyService.ReadClock() };
@@ -426,9 +429,12 @@ namespace DevTools::Viewer::Map::System
         const GpuTimingScope gpuTiming{ m_Profiler, context };
 
         // note: The frame of the game stays under what the Viewer draws, so the color is never cleared. The depth is the Viewer's own and is
-        // always cleared to 0, the far value of the reversed depth.
-        context->ClearDepthStencilView(frame.DepthStencil,
-            D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 0.0f, 0);
+        // cleared to 0, the far value of the reversed depth, unless it is the depth of the game (Q110 game depth test, temporary): that one already
+        // has the world and the real bipeds, so it is neither cleared nor filled with the depth only passes.
+        if (!frame.IsGameDepth)
+        {
+            context->ClearDepthStencilView(frame.DepthStencil, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 0.0f, 0);
+        }
 
         D3D11_VIEWPORT viewport{};
         viewport.Width = static_cast<float>(frame.Width);
@@ -446,11 +452,11 @@ namespace DevTools::Viewer::Map::System
 
         m_Profiler.MarkGpu(context, Gpu::Clear);
 
-        m_MapPass.Draw(context, m_GpuPipeline, m_OptionsStore.IsEnabled(Flag::OverlayWireframe));
+        m_MapPass.Draw(context, m_GpuPipeline, m_OptionsStore.IsEnabled(Flag::OverlayWireframe), !frame.IsGameDepth);
         m_Profiler.MarkGpu(context, Gpu::Map);
 
         m_DynamicPass.Draw(context, m_GpuPipeline);
-        m_DynamicPass.DrawDepthOnly(context, m_GpuPipeline);
+        if (!frame.IsGameDepth) m_DynamicPass.DrawDepthOnly(context, m_GpuPipeline);
         m_Profiler.MarkGpu(context, Gpu::Dynamic);
 
         m_ZonePass.Draw(context, m_GpuPipeline);

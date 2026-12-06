@@ -34,7 +34,9 @@ namespace
         floats[0x23] = 1.0f;
         floats[0x26] = 0.01f;
         floats[0x27] = -0.02f;
+        floats[0x28] = 0.0005f;
         floats[0x29] = -1.0f;
+        floats[0x2C] = 0.25f;
         return floats;
     }
 }
@@ -54,11 +56,13 @@ TEST(GameCameraTests, AValidBufferGivesTheCamera)
     EXPECT_FLOAT_EQ(camera->M11, 1.0f);
     EXPECT_FLOAT_EQ(camera->M20, 0.01f);
     EXPECT_FLOAT_EQ(camera->M21, -0.02f);
+    EXPECT_FLOAT_EQ(camera->M22, 0.0005f);
+    EXPECT_FLOAT_EQ(camera->M32, 0.25f);
 }
 
 TEST(GameCameraTests, ANotFiniteFloatGivesNothing)
 {
-    for (const std::size_t index : { std::size_t{ 0x0E }, std::size_t{ 0x19 }, std::size_t{ 0x1E }, std::size_t{ 0x27 } })
+    for (const std::size_t index : { std::size_t{ 0x0E }, std::size_t{ 0x19 }, std::size_t{ 0x1E }, std::size_t{ 0x27 }, std::size_t{ 0x28 }, std::size_t{ 0x2C } })
     {
         Floats floats{ MakeFloats() };
         floats[index] = std::numeric_limits<float>::quiet_NaN();

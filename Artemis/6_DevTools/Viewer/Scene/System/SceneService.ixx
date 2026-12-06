@@ -176,6 +176,10 @@ export namespace DevTools::Viewer::Scene::System
         // return: The camera of this frame as the icons need it (CameraService::GetFrame).
         auto GetCameraFrame() const -> CameraFrame;
 
+        // Q110 game depth test (temporary): forwards to the camera. SetGameDepth is given at each scene point, IsGameZ says whether the game depth row is used.
+        auto SetGameDepth(bool isGameDepth) -> void;
+        auto IsGameZ() const -> bool;
+
         // return: The camera of the game this frame, or nothing when that camera is not valid.
         auto GetGameCamera() const -> const std::optional<GameCamera>&;
 

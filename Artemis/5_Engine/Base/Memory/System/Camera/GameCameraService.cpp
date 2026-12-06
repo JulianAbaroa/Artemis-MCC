@@ -25,6 +25,8 @@ namespace
     using Engine::Base::Memory::Type::GameCamera::k_ProjectionM11;
     using Engine::Base::Memory::Type::GameCamera::k_ProjectionM20;
     using Engine::Base::Memory::Type::GameCamera::k_ProjectionM21;
+    using Engine::Base::Memory::Type::GameCamera::k_ProjectionM22;
+    using Engine::Base::Memory::Type::GameCamera::k_ProjectionM32;
     using Engine::Base::Memory::Type::GameCamera::k_ViewToWorldBack;
     using Engine::Base::Memory::Type::GameCamera::k_ViewToWorldPosition;
     using Engine::Base::Memory::Type::GameCamera::k_ViewToWorldRight;
@@ -77,7 +79,7 @@ namespace Engine::Base::Memory::System
             if (!std::isfinite(floats[i])) return std::nullopt;
         }
 
-        for (const std::size_t index : { k_ProjectionM00, k_ProjectionM11, k_ProjectionM20, k_ProjectionM21 })
+        for (const std::size_t index : { k_ProjectionM00, k_ProjectionM11, k_ProjectionM20, k_ProjectionM21, k_ProjectionM22, k_ProjectionM32 })
         {
             if (!std::isfinite(floats[index])) return std::nullopt;
         }
@@ -100,6 +102,8 @@ namespace Engine::Base::Memory::System
             .M11 = floats[k_ProjectionM11],
             .M20 = floats[k_ProjectionM20],
             .M21 = floats[k_ProjectionM21],
+            .M22 = floats[k_ProjectionM22],
+            .M32 = floats[k_ProjectionM32],
         };
     }
 

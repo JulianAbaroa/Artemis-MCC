@@ -90,6 +90,9 @@
     <ClCompile Include="System\RenderService.ixx">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="System\RenderServiceGameDepth.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="System\RenderServiceProbe.cpp">
       <Filter>System</Filter>
     </ClCompile>

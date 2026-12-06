@@ -79,6 +79,7 @@
     <ClCompile Include="System\OverlayProbe.cpp" />
     <ClCompile Include="System\OverlayProbe.ixx" />
     <ClCompile Include="System\RenderService.cpp" />
+    <ClCompile Include="System\RenderServiceGameDepth.cpp" />
     <ClCompile Include="System\RenderServiceProbe.cpp" />
     <ClCompile Include="System\RenderService.ixx" />
     <ClCompile Include="System\SwapChainLocator.cpp" />

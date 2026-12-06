@@ -68,6 +68,13 @@ export namespace DevTools::Viewer::Camera::System
 
         auto GetViewport() const -> const Viewport&;
 
+        // Q110 game depth test (temporary): asks the next Update to use the depth row of the game projection (M22 and M32) when there is a game
+        // camera, so the depth of the overlay is the same function of the distance as the depth of the game. Set each frame from the scene point.
+        auto SetGameDepth(bool isGameDepth) -> void;
+
+        // return: Whether the last Update used the depth row of the game (it was asked for and the game camera is valid).
+        auto IsGameZ() const -> bool;
+
         // return: The camera of the game this frame, or nothing when the game camera is not valid.
         auto GetGameCamera() const -> const std::optional<GameCamera>&;
 
@@ -99,6 +106,9 @@ export namespace DevTools::Viewer::Camera::System
         GameCameraService& m_GameCameraService;
 
         std::optional<GameCamera> m_GameCamera{};
+
+        bool m_IsGameDepth{ false };
+        bool m_IsGameZ{ false };
 
         // True while the pose of the director is asked of the game.
         bool m_IsOverriding{ false };

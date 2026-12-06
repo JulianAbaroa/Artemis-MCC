@@ -138,11 +138,16 @@ namespace DevTools::Viewer::Camera::System
         // note: Reversed depth (D325): a point at Near gives z/w = 1 and one at Far gives 0, so the float depth buffer keeps its precision.
         const float range = m_Lens.Far - m_Lens.Near;
 
+        // note: Q110 game depth test (temporary): drawing in the depth of the game, the z row is the one of the game projection.
+        m_IsGameZ = m_IsGameDepth && m_GameCamera.has_value();
+        const float depthScale{ m_IsGameZ ? m_GameCamera->M22 : m_Lens.Near / range };
+        const float depthOffset{ m_IsGameZ ? m_GameCamera->M32 : m_Lens.Near * m_Lens.Far / range };
+
         const Matrix projection = {
             m_FocalX, 0.0f, 0.0f, 0.0f,
             0.0f, m_FocalY, 0.0f, 0.0f,
-            m_CenterX, m_CenterY, m_Lens.Near / range, -1.0f,
-            0.0f, 0.0f, m_Lens.Near * m_Lens.Far / range, 0.0f,
+            m_CenterX, m_CenterY, depthScale, -1.0f,
+            0.0f, 0.0f, depthOffset, 0.0f,
         };
 
         for (int row = 0; row < 4; ++row)
@@ -214,6 +219,16 @@ namespace DevTools::Viewer::Camera::System
     auto CameraService::GetOverrideFaults() const -> std::uint32_t
     {
         return m_GameCameraService.GetOverrideFaultCount();
+    }
+
+    auto CameraService::SetGameDepth(bool isGameDepth) -> void
+    {
+        m_IsGameDepth = isGameDepth;
+    }
+
+    auto CameraService::IsGameZ() const -> bool
+    {
+        return m_IsGameZ;
     }
 
     auto CameraService::GetGameCamera() const -> const std::optional<GameCamera>&

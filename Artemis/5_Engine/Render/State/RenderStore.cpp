@@ -13,6 +13,7 @@ namespace
     using Engine::Render::Type::MaskPairKind;
     using Engine::Render::Type::MaskTextures;
     using Engine::Render::Type::ProbePhase;
+    using Engine::Render::Type::SceneDepthMode;
     using Engine::Render::Type::SceneStatus;
 
     using Engine::Render::Type::k_MaskPairCount;
@@ -201,6 +202,43 @@ namespace Engine::Render::State
     auto RenderStore::WasFirstPersonUnitLastFrame() const -> bool
     {
         return m_FirstPersonUnitLastFrame.load(std::memory_order_relaxed) != 0;
+    }
+
+    auto RenderStore::IsSceneGameDepthRequested() const -> bool
+    {
+        return m_IsSceneGameDepthRequested.load(std::memory_order_relaxed);
+    }
+
+    auto RenderStore::SetSceneGameDepthRequested(bool isRequested) -> void
+    {
+        m_IsSceneGameDepthRequested.store(isRequested, std::memory_order_relaxed);
+    }
+
+    auto RenderStore::SetSceneDepthMode(SceneDepthMode mode, std::int32_t result) -> void
+    {
+        m_SceneDepthResult.store(result, std::memory_order_relaxed);
+        m_SceneDepthMode.store(mode, std::memory_order_relaxed);
+    }
+
+    auto RenderStore::GetSceneDepthMode() const -> SceneDepthMode
+    {
+        return m_SceneDepthMode.load(std::memory_order_relaxed);
+    }
+
+    auto RenderStore::GetSceneDepthResult() const -> std::int32_t
+    {
+        return m_SceneDepthResult.load(std::memory_order_relaxed);
+    }
+
+    auto RenderStore::SetGameDepthView(ComPtr<ID3D11Resource> resource, ComPtr<ID3D11DepthStencilView> view) -> void
+    {
+        m_GameDepthResource = std::move(resource);
+        m_GameDepthView = std::move(view);
+    }
+
+    auto RenderStore::GetGameDepthView(const ID3D11Resource* resource) const -> ID3D11DepthStencilView*
+    {
+        return resource != nullptr && m_GameDepthResource.Get() == resource ? m_GameDepthView.Get() : nullptr;
     }
 
     auto RenderStore::GetProbe() -> OverlayProbeStore&
@@ -433,6 +471,8 @@ namespace Engine::Render::State
     {
         m_RenderTarget.Reset();
         m_DepthStencil.Reset();
+        m_GameDepthView.Reset();
+        m_GameDepthResource.Reset();
         this->ReleaseMaskTextures();
 
         // A resize or a shutdown cancels the probe: its textures are of the old targets.

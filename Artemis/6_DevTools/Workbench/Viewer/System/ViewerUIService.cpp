@@ -842,6 +842,7 @@ namespace DevTools::Workbench::Viewer::System
         if (!ImGui::CollapsingHeader("Development")) return;
 
         this->DrawFlag(Flag::IconTestRow);
+        this->DrawFlag(Flag::SceneGameDepth);
 
         // Q110 probe (temporary): one shot, not an option and not saved. The scene must draw, so the Viewer has to be active.
         const bool isProbePending{ m_RenderStore.GetProbe().IsPending() };

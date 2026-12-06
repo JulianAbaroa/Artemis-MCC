@@ -563,6 +563,16 @@ namespace DevTools::Viewer::Scene::System
         return m_CameraService.GetOverrideFaults();
     }
 
+    auto SceneService::SetGameDepth(bool isGameDepth) -> void
+    {
+        m_CameraService.SetGameDepth(isGameDepth);
+    }
+
+    auto SceneService::IsGameZ() const -> bool
+    {
+        return m_CameraService.IsGameZ();
+    }
+
     auto SceneService::GetGameCamera() const -> const std::optional<GameCamera>&
     {
         return m_CameraService.GetGameCamera();

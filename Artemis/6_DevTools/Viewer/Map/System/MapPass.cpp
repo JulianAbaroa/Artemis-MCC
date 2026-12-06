@@ -137,7 +137,7 @@ namespace DevTools::Viewer::Map::System
         return (m_VertexBuffer != nullptr && m_VertexCount > 0) || (m_CollisionBuffer != nullptr && m_CollisionCount > 0);
     }
 
-    auto MapPass::Draw(ID3D11DeviceContext* context, GpuPipeline& pipeline, bool isWireframe) -> void
+    auto MapPass::Draw(ID3D11DeviceContext* context, GpuPipeline& pipeline, bool isWireframe, bool isDepthDrawn) -> void
     {
         if (!context || !this->HasBuffer()) return;
 
@@ -147,8 +147,11 @@ namespace DevTools::Viewer::Map::System
 
         if (!buffer || count == 0) return;
 
-        pipeline.Bind(context, VertexLayout::Colored, SurfaceMode::DepthOnly);
-        Engine::Render::System::DrawVertexBuffer(context, buffer, count, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        if (isDepthDrawn)
+        {
+            pipeline.Bind(context, VertexLayout::Colored, SurfaceMode::DepthOnly);
+            Engine::Render::System::DrawVertexBuffer(context, buffer, count, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        }
 
         if (!isWireframe) return;
 
