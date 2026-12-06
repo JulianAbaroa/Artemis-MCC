@@ -76,6 +76,7 @@ namespace
         case SceneStatus::Declined:         return "Viewer declined (no game camera or nothing to draw)";
         case SceneStatus::Failed:           return "a handler failed";
         case SceneStatus::OpaqueNotDrawn:   return "the opaque point did not draw in the frame";
+        case SceneStatus::TranslucentNoGameDepth: return "no game depth at the translucent point while the opaque one drew in it";
         case SceneStatus::Drawn:            return "drawn";
         }
 

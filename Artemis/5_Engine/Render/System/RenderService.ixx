@@ -145,6 +145,8 @@ export namespace Engine::Render::System
         std::vector<SceneHandler> m_OnScene{};
         bool m_IsSceneLogged{ false };      // thread of Present only
         SceneDepthMode m_LoggedDepthMode{ SceneDepthMode::Own };    // thread of Present only
+        bool m_IsOpaqueStageGameDepth{ false };                     // the Opaque stage of the frame drew in the depth of the game, thread of Present only
+        bool m_IsNoGameDepthLogged{ false };                        // thread of Present only
         std::vector<ShutdownCallback> m_OnShutdown{};
 
         std::mutex m_ShutdownMutex{};

@@ -517,6 +517,23 @@ namespace Engine::Render::System
         ComPtr<ID3D11DepthStencilView> gameDepth{};
         this->ApplyGameDepth(context, frame, gameDepth);
 
+        if (stage == SceneStage::Opaque) m_IsOpaqueStageGameDepth = frame.IsGameDepth;
+
+        // note: The Opaque stage drew in the depth of the game and this point has none bound: the overlay would be drawn over a depth that is not
+        // the one the camera and the Opaque draw were made for, so nothing is drawn.
+        if (stage == SceneStage::Translucent && !frame.IsGameDepth && m_IsOpaqueStageGameDepth)
+        {
+            m_RenderStore.SetSceneStatus(stage, SceneStatus::TranslucentNoGameDepth);
+
+            if (!m_IsNoGameDepthLogged)
+            {
+                m_IsNoGameDepthLogged = true;
+                m_Log.Message("[RenderService] WARNING: The transparent pass has no depth stencil bound while the opaque point drew in the depth of the game, the translucent surfaces are not drawn in that frame.");
+            }
+
+            return;
+        }
+
         const SceneStatus status{ this->RunSceneHandlers(frame, context) };
         m_RenderStore.SetSceneStatus(stage, status);
 

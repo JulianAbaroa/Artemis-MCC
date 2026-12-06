@@ -13,10 +13,18 @@ TEST(GameDepthTests, SceneDepthModeIsTheBoundViewWhenWritableANewViewWhenReadOnl
     using Engine::Render::Type::IsReadOnlyDepth;
     using Engine::Render::Type::SceneDepthMode;
 
-    EXPECT_EQ(ChooseSceneDepthMode(true, false), SceneDepthMode::GameBound);
-    EXPECT_EQ(ChooseSceneDepthMode(true, true), SceneDepthMode::GameWritableView);
-    EXPECT_EQ(ChooseSceneDepthMode(false, false), SceneDepthMode::Own);
-    EXPECT_EQ(ChooseSceneDepthMode(false, true), SceneDepthMode::Own);
+    using Engine::Render::Type::SceneStage;
+
+    EXPECT_EQ(ChooseSceneDepthMode(true, false, SceneStage::Opaque), SceneDepthMode::GameBound);
+    EXPECT_EQ(ChooseSceneDepthMode(true, true, SceneStage::Opaque), SceneDepthMode::GameWritableView);
+    EXPECT_EQ(ChooseSceneDepthMode(false, false, SceneStage::Opaque), SceneDepthMode::Own);
+    EXPECT_EQ(ChooseSceneDepthMode(false, true, SceneStage::Opaque), SceneDepthMode::Own);
+
+    // The Translucent stage writes no depth: a read only depth stencil is used as it is, never a writable view.
+    EXPECT_EQ(ChooseSceneDepthMode(true, false, SceneStage::Translucent), SceneDepthMode::GameBound);
+    EXPECT_EQ(ChooseSceneDepthMode(true, true, SceneStage::Translucent), SceneDepthMode::GameReadOnly);
+    EXPECT_EQ(ChooseSceneDepthMode(false, true, SceneStage::Translucent), SceneDepthMode::Own);
+    EXPECT_STREQ(Engine::Render::Type::SceneDepthModeName(SceneDepthMode::GameReadOnly), "game, read only view");
 
     EXPECT_TRUE(IsReadOnlyDepth(D3D11_DSV_READ_ONLY_DEPTH));
     EXPECT_TRUE(IsReadOnlyDepth(D3D11_DSV_READ_ONLY_DEPTH | D3D11_DSV_READ_ONLY_STENCIL));
