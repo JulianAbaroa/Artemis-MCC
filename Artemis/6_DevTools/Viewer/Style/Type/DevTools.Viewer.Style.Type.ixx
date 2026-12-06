@@ -82,6 +82,9 @@ export namespace DevTools::Viewer::Style::Type
     // Muted: the part of an icon that is not filled, drawn at k_IconEmptyAlpha.
     inline constexpr Color k_IconEmpty{ 0.561f, 0.608f, 0.639f };
     inline constexpr float k_IconEmptyAlpha{ 0.35f };
+    // The grenades under the shield and health icons: the frags in bone and the plasmas in muted (to tune in game).
+    inline constexpr Color k_IconGrenadeFrag{ 0.933f, 0.945f, 0.953f };
+    inline constexpr Color k_IconGrenadePlasma{ 0.561f, 0.608f, 0.639f };
     // The dark outline every icon has so it reads over a light sky and at a small size. The width is a factor of the line width (3 px at 1080 by default,
     // so 0.67 is about 2 px). Both to tune in game.
     inline constexpr Color k_IconOutline{ 0.0f, 0.0f, 0.0f };

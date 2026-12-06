@@ -120,4 +120,11 @@ namespace DevTools::Viewer::Roster::System
 
         return strip;
     }
+
+    auto IsAgentMarkShown(std::uint32_t bipedHandle, std::uint32_t selectedBiped, bool isSelectedOnly, bool isWatched) -> bool
+    {
+        if (isWatched || bipedHandle == k_NoHandle) return false;
+
+        return !isSelectedOnly || bipedHandle == selectedBiped;
+    }
 }

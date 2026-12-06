@@ -5,6 +5,7 @@ module;
 
 export module DevTools.Viewer.Map.Type;
 
+import Common.Engine.Type;
 import Common.Math.Type;
 import Common.State.Type;
 import Engine.Render.Type;
@@ -15,6 +16,7 @@ import std;
 
 namespace
 {
+    using Common::Engine::Type::k_NoHandle;
     using Common::Math::Type::Vec2;
     using Common::Math::Type::Vec3;
     using DevTools::Viewer::Geometry::Type::IconId;
@@ -142,6 +144,33 @@ export namespace DevTools::Viewer::Map::Type
         float FillFraction{ 1.0f };
         // The opacity factor of the block the icon belongs to (the focus dims it). Icons with the same factor are drawn together.
         float Alpha{ 1.0f };
+    };
+
+    // What the icons over the agents draw (VW.26b): the shield and health icons (Perception block) and the grenades under them (layer Agent).
+    struct AgentIconOptions
+    {
+        bool IsVitalityOn{};
+        bool IsGrenadesOn{};
+        // Only over the selected biped.
+        bool IsSelectedOnly{};
+        std::uint32_t Selected{ k_NoHandle };
+        // Pixels at 1080 of frame height of the shield and health icons.
+        float SizePx{ 20.0f };
+        // The opacity factor of the Shield and health block (the focus dims it).
+        float VitalityDim{ 1.0f };
+    };
+
+    // What the AgentPass draws (VW.26b): the ring around the selected player and the velocity arrows.
+    struct AgentMarkOptions
+    {
+        bool IsRingOn{};
+        bool IsVelocityOn{};
+        // The selected biped, k_NoHandle when none.
+        std::uint32_t Selected{ k_NoHandle };
+        // Seconds ahead the tip of the velocity arrow shows (Velocity arrow (s)).
+        float VelocitySeconds{ 0.5f };
+        // The opacity factor of the Velocity block (the focus dims it).
+        float VelocityDim{ 1.0f };
     };
 
     // The vertices of the icons of one opacity factor: the dark outline (lines), the muted unfilled part and the filled part (triangles).

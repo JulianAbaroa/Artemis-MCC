@@ -117,6 +117,10 @@ export namespace DevTools::Viewer::Scene::System
         // so a selected human (it has a side) draws no arrows.
         auto GetObsRows() const -> const std::vector<std::size_t>&;
 
+        // return: The rows of every agent of the scene (Roster AgentRowsOf), whatever the focus: the shield and health icons are over all of them (VW.26b).
+        // note: Computed once per update, like GetObsRows. Empty without a tick.
+        auto GetAgentRows() const -> const std::vector<std::size_t>&;
+
         // return: The handles of the unit the game hid in first person and of the objects hanging from it (weapons in hand), when the camera is in its eyes.
         // Empty with the free camera, without the unit hook, or when the game hid nothing.
         // note: Computed once per frame by Update. In Game mode it is the object the first person test of the game answered true for user 0 in the last
@@ -208,6 +212,7 @@ export namespace DevTools::Viewer::Scene::System
 
     private:
         std::unordered_set<std::uint32_t> m_Hidden{};
+        std::vector<std::size_t> m_AgentRows{};
         std::shared_ptr<const CollidableScene> m_Scene{};
         FramePoses m_FramePoses{};
         bool m_IsFrameUpdated{ false };

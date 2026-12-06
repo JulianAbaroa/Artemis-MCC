@@ -25,10 +25,17 @@ namespace
     }
 }
 
-TEST(IconTableTests, HasTheEightIcons)
+TEST(IconTableTests, HasTheNineIcons)
 {
-    EXPECT_EQ(k_IconCount, 8u);
+    EXPECT_EQ(k_IconCount, 9u);
     EXPECT_EQ(static_cast<std::size_t>(IconId::TakeHealthStation) + 1, k_IconCount);
+}
+
+TEST(IconTableTests, TheGrenadeIsOneDiamond)
+{
+    EXPECT_EQ(IconOf(IconId::Grenade).Contours.size(), 1u);
+    EXPECT_EQ(IconOf(IconId::Grenade).Vertices.size(), 4u);
+    EXPECT_EQ(IconOf(IconId::Grenade).Indices.size(), 6u);
 }
 
 TEST(IconTableTests, EveryIconHasTrianglesAndContours)

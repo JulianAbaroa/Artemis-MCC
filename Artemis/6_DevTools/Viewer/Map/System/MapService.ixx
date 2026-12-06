@@ -14,6 +14,7 @@ import :AimPass;
 import :ViewPass;
 import :ObsPass;
 import :IconPass;
+import :AgentPass;
 
 import Common.Log.System;
 import Engine.Base.Lifecycle.State;
@@ -53,6 +54,7 @@ export namespace DevTools::Viewer::Map::System
     static_assert(RenderPass<ViewPass>);
     static_assert(RenderPass<ObsPass>);
     static_assert(RenderPass<IconPass>);
+    static_assert(RenderPass<AgentPass>);
 
     // Renders the overlay frame: the static map collision, the collidables, the zones, the raycasts, the View of the watched player, the observation arrows of the agents (VW.17), the fixture arrows, the aim spheres and the map limits.
     // It uploads what changed in the tick, draws every pass and times the frame with the profiler.
@@ -92,7 +94,7 @@ export namespace DevTools::Viewer::Map::System
             m_LifecycleStore(lifecycleStore),
             m_GpuPipeline(log), m_MapPass(log),
             m_DynamicPass(log), m_ZonePass(log),
-            m_RaycastPass(log), m_ViewPass(log), m_ObsPass(log), m_IconPass(log), m_FixturePass(log), m_LimitsPass(log), m_AimPass(log) {}
+            m_RaycastPass(log), m_ViewPass(log), m_ObsPass(log), m_IconPass(log), m_AgentPass(log), m_FixturePass(log), m_LimitsPass(log), m_AimPass(log) {}
         ~MapService() = default;
 
         MapService(const MapService&) = delete;
@@ -128,6 +130,7 @@ export namespace DevTools::Viewer::Map::System
         ViewPass m_ViewPass;
         ObsPass m_ObsPass;
         IconPass m_IconPass;
+        AgentPass m_AgentPass;
         std::vector<DevTools::Viewer::Map::Type::IconInstance> m_IconInstances{};
         FixturePass m_FixturePass;
         LimitsPass m_LimitsPass;

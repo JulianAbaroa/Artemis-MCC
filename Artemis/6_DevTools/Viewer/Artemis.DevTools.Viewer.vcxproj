@@ -125,8 +125,6 @@
     <ClCompile Include="Geometry\System\ZoneGeometry.cpp" />
     <ClCompile Include="Geometry\System\ZoneGeometry.ixx" />
     <ClCompile Include="Geometry\Type\DevTools.Viewer.Geometry.Type.ixx" />
-    <ClCompile Include="Hud\System\Card\AgentCardService.cpp" />
-    <ClCompile Include="Hud\System\Card\AgentCardService.ixx" />
     <ClCompile Include="Hud\System\Card\AgentStripService.cpp" />
     <ClCompile Include="Hud\System\Card\AgentStripService.ixx" />
     <ClCompile Include="Hud\System\HudService.cpp" />
@@ -146,6 +144,8 @@
     <ClCompile Include="Map\System\MapService.ixx" />
     <ClCompile Include="Map\System\IconPass.cpp" />
     <ClCompile Include="Map\System\IconPass.ixx" />
+    <ClCompile Include="Map\System\AgentPass.cpp" />
+    <ClCompile Include="Map\System\AgentPass.ixx" />
     <ClCompile Include="Map\System\ObsPass.cpp" />
     <ClCompile Include="Map\System\ObsPass.ixx" />
     <ClCompile Include="Map\System\RaycastPass.cpp" />
