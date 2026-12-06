@@ -34,6 +34,8 @@ namespace
     using Engine::Base::Memory::Type::FrameClock::InterpolationState;
     using Engine::Base::Memory::Type::GameCamera::GameCamera;
 
+    using Engine::Render::Type::SceneStage;
+
     using Engine::Render::Type::k_DepthPullLines;
     using Engine::Render::Type::k_DepthPullObjects;
 
@@ -89,6 +91,11 @@ namespace DevTools::Viewer::Map::System
     auto MapService::RenderScene(const FrameContext& frame) -> bool
     {
         std::lock_guard<std::mutex> lock(m_Mutex);
+
+        // note: The Translucent stage only draws what the Opaque stage of the frame prepared, with the same camera and uploads (D414).
+        if (frame.Stage == SceneStage::Translucent) return this->DrawTranslucentStage(frame);
+
+        m_IsOpaqueStageDrawn = false;
 
         if (m_IsSuspended) return false;
 
@@ -439,6 +446,45 @@ namespace DevTools::Viewer::Map::System
             context->ClearDepthStencilView(frame.DepthStencil, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 0.0f, 0);
         }
 
+        this->BindFrameState(frame);
+
+        m_Profiler.MarkGpu(context, Gpu::Clear);
+
+        this->DrawPasses(frame, true);
+
+        m_GpuPipeline.ClearMask(context);
+
+        m_IsOpaqueStageDrawn = true;
+        m_IsOpaqueStageGameDepth = frame.IsGameDepth;
+    }
+
+    auto MapService::DrawTranslucentStage(const FrameContext& frame) -> bool
+    {
+        if (m_IsSuspended || !m_IsOpaqueStageDrawn || !frame.Device || !frame.Context || !frame.RenderTarget || !frame.DepthStencil ||
+            frame.Device != m_Device)
+        {
+            return false;
+        }
+
+        // note: The camera of the frame was made for the depth the Opaque stage drew in. Another depth (the fallback in one stage only) draws nothing.
+        if (frame.IsGameDepth != m_IsOpaqueStageGameDepth) return false;
+
+        ID3D11DeviceContext* context = frame.Context;
+
+        GpuStateGuard guard(context);
+
+        this->BindFrameState(frame);
+
+        this->DrawPasses(frame, false);
+
+        m_GpuPipeline.ClearMask(context);
+        return true;
+    }
+
+    auto MapService::BindFrameState(const FrameContext& frame) -> void
+    {
+        ID3D11DeviceContext* context = frame.Context;
+
         D3D11_VIEWPORT viewport{};
         viewport.Width = static_cast<float>(frame.Width);
         viewport.Height = static_cast<float>(frame.Height);
@@ -452,6 +498,16 @@ namespace DevTools::Viewer::Map::System
 
         m_GpuPipeline.UpdateMask(context, frame.Mask, frame.Width, frame.Height, frame.ColorScale);
         m_GpuPipeline.SetLineWidth(m_OptionsStore.GetScalar(Scalar::LineWidth));
+        m_GpuPipeline.SetStage(frame.Stage, frame.HasTranslucentStage);
+    }
+
+    auto MapService::DrawPasses(const FrameContext& frame, bool isMeasured) -> void
+    {
+        ID3D11DeviceContext* context = frame.Context;
+
+        // The stage the Bind of each pass checks (D414): a pass skips the surfaces that are not of this stage, so every pass is called in both stages.
+        // The GPU profiler measures the Opaque stage only.
+        const auto mark = [&](Gpu gpu) { if (isMeasured) m_Profiler.MarkGpu(context, gpu); };
 
         // The overlay is pulled toward the camera in the depth of the game, so it wins the ties with the real geometry (D414). The pull is in world
         // units, a rasterizer bias is not uniform in that depth. The models of the objects get the big one, everything else the small one.
@@ -459,22 +515,20 @@ namespace DevTools::Viewer::Map::System
         const float pullLines{ frame.IsGameDepth ? k_DepthPullLines : 0.0f };
         m_GpuPipeline.SetDepthPull(pullLines);
 
-        m_Profiler.MarkGpu(context, Gpu::Clear);
-
         m_MapPass.Draw(context, m_GpuPipeline, m_OptionsStore.IsEnabled(Flag::OverlayWireframe), !frame.IsGameDepth);
-        m_Profiler.MarkGpu(context, Gpu::Map);
+        mark(Gpu::Map);
 
         m_GpuPipeline.SetDepthPull(pullObjects);
         m_DynamicPass.Draw(context, m_GpuPipeline);
         m_GpuPipeline.SetDepthPull(pullLines);
         if (!frame.IsGameDepth) m_DynamicPass.DrawDepthOnly(context, m_GpuPipeline);
-        m_Profiler.MarkGpu(context, Gpu::Dynamic);
+        mark(Gpu::Dynamic);
 
         m_ZonePass.Draw(context, m_GpuPipeline);
-        m_Profiler.MarkGpu(context, Gpu::Zone);
+        mark(Gpu::Zone);
 
         m_RaycastPass.Draw(context, m_GpuPipeline);
-        m_Profiler.MarkGpu(context, Gpu::Raycast);
+        mark(Gpu::Raycast);
 
         m_ViewPass.Draw(context, m_GpuPipeline);
 
@@ -483,7 +537,7 @@ namespace DevTools::Viewer::Map::System
         m_FixturePass.Draw(context, m_GpuPipeline);
 
         m_AimPass.Draw(context, m_GpuPipeline);
-        m_Profiler.MarkGpu(context, Gpu::Aim);
+        mark(Gpu::Aim);
 
         m_LimitsPass.Draw(context, m_GpuPipeline);
 
@@ -493,9 +547,6 @@ namespace DevTools::Viewer::Map::System
         m_AgentPass.Draw(context, m_GpuPipeline);
 
         m_IconPass.Draw(context, m_GpuPipeline);
-
-        m_GpuPipeline.ClearMask(context);
-
     }
 
     auto MapService::Suspend() -> void

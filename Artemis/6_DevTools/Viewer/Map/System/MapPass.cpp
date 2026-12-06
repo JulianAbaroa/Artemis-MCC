@@ -147,15 +147,13 @@ namespace DevTools::Viewer::Map::System
 
         if (!buffer || count == 0) return;
 
-        if (isDepthDrawn)
+        if (isDepthDrawn && pipeline.Bind(context, VertexLayout::Colored, SurfaceMode::DepthOnly))
         {
-            pipeline.Bind(context, VertexLayout::Colored, SurfaceMode::DepthOnly);
             Engine::Render::System::DrawVertexBuffer(context, buffer, count, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         }
 
-        if (!isWireframe) return;
+        if (!isWireframe || !pipeline.Bind(context, VertexLayout::Colored, SurfaceMode::Wireframe)) return;
 
-        pipeline.Bind(context, VertexLayout::Colored, SurfaceMode::Wireframe);
         Engine::Render::System::DrawVertexBuffer(context, buffer, count, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     }
 

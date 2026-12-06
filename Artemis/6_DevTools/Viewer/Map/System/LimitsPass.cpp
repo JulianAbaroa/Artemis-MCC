@@ -405,18 +405,20 @@ namespace DevTools::Viewer::Map::System
 
         if (m_Faces.Buffer && m_Faces.VertexCount != 0)
         {
-            pipeline.Bind(context, VertexLayout::Colored, SurfaceMode::Translucent, m_Opacity);
-
-            Engine::Render::System::DrawVertexBuffer(context, m_Faces.Buffer.Get(),
-                m_Faces.VertexCount, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            if (pipeline.Bind(context, VertexLayout::Colored, SurfaceMode::Translucent, m_Opacity))
+            {
+                Engine::Render::System::DrawVertexBuffer(context, m_Faces.Buffer.Get(),
+                    m_Faces.VertexCount, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            }
         }
 
         if (m_Edges.Buffer && m_Edges.VertexCount != 0)
         {
-            pipeline.BindLines(context, VertexLayout::Colored);
-
-            Engine::Render::System::DrawVertexBuffer(context, m_Edges.Buffer.Get(),
-                m_Edges.VertexCount, D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+            if (pipeline.BindLines(context, VertexLayout::Colored))
+            {
+                Engine::Render::System::DrawVertexBuffer(context, m_Edges.Buffer.Get(),
+                    m_Edges.VertexCount, D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+            }
         }
     }
 

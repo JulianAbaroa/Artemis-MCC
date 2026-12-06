@@ -27,6 +27,7 @@ export namespace Engine::Render::System
         using MeshInstance = Engine::Render::Type::MeshInstance;
         using VertexLayout = Engine::Render::Type::VertexLayout;
         using SurfaceMode = Engine::Render::Type::SurfaceMode;
+        using SceneStage = Engine::Render::Type::SceneStage;
 
         using Matrix = Common::Math::Type::Matrix;
         using Vec3 = Common::Math::Type::Vec3;
@@ -66,11 +67,19 @@ export namespace Engine::Render::System
         // Unbinds the depth copies of the pixel stage, so the next CopyResource into them finds them free. Does nothing if not ready.
         auto ClearMask(ID3D11DeviceContext* context) -> void;
 
+        // Sets the stage of the frame the next Bind and BindLines belong to (D414). The surfaces that write depth are drawn in the Opaque stage and the rest in
+        // the Translucent one (DrawsInStage), and without a Translucent stage the Opaque one draws all. Without a call the stage is Opaque with no Translucent
+        // stage, so everything is drawn.
+        // param hasTranslucentStage: Whether the Translucent stage exists in this session (FrameContext::HasTranslucentStage).
+        auto SetStage(SceneStage stage, bool hasTranslucentStage) -> void;
+
         // Sets the shaders and the states of the layout and surface for the next draws.
         // param alpha: Opacity of the Translucent surface. Ignored by the others.
-        // note: Does nothing if not ready. The caller binds the vertex buffers.
-        auto Bind(ID3D11DeviceContext* context, VertexLayout layout,
-            SurfaceMode surface = SurfaceMode::Opaque, float alpha = 1.0f) -> void;
+        // return: False when nothing was bound because the surface is not drawn in the current stage or the pipeline is not ready: the pass skips its
+        // draw. True when it is bound.
+        // note: The caller binds the vertex buffers.
+        [[nodiscard]] auto Bind(ID3D11DeviceContext* context, VertexLayout layout,
+            SurfaceMode surface = SurfaceMode::Opaque, float alpha = 1.0f) -> bool;
 
         // Depth pull (D414): the vertex shaders give each vertex the depth it would have if it were wu world units closer to the eye (never past 0.9 of
         // its distance), with the same x, y and w. The depth of the game is about near over distance, so a rasterizer bias is not uniform in it and a pull in
@@ -87,8 +96,9 @@ export namespace Engine::Render::System
         // param alpha: Opacity of the Translucent surface (D403: a pass draws each block of its lines with its own opacity). Ignored by the others.
         // param widthScale: Factor of the line width of this call (D403: thin rays, thick bars). 1 is the width of SetLineWidth.
         // note: If the line shaders did not compile or were not created (logged once at Initialize), it is a plain Bind and the lines are one pixel wide.
-        auto BindLines(ID3D11DeviceContext* context, VertexLayout layout, SurfaceMode surface = SurfaceMode::Opaque, float alpha = 1.0f,
-            float widthScale = 1.0f) -> void;
+        // return: Like Bind, False when the surface is not drawn in the current stage or the pipeline is not ready.
+        [[nodiscard]] auto BindLines(ID3D11DeviceContext* context, VertexLayout layout, SurfaceMode surface = SurfaceMode::Opaque, float alpha = 1.0f,
+            float widthScale = 1.0f) -> bool;
 
         auto Release() -> void;
 
@@ -98,6 +108,8 @@ export namespace Engine::Render::System
         Log& m_Log;
 
         bool m_IsReady{ false };
+        SceneStage m_Stage{ SceneStage::Opaque };
+        bool m_IsTranslucentStagePresent{ false };
         bool m_IsLineReady{ false };
         float m_LineWidth{ 1.0f };
         std::uint32_t m_TargetHeight{ 0 };

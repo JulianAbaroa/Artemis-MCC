@@ -141,6 +141,10 @@ export namespace DevTools::Viewer::Map::System
         bool m_IsSuspended{ false };
         bool m_IsMapResetPending{ false };
 
+        // Whether the Opaque stage drew in the frame in progress and the depth it drew in, for the Translucent stage that follows it (D414).
+        bool m_IsOpaqueStageDrawn{ false };
+        bool m_IsOpaqueStageGameDepth{ false };
+
         // Engine tick of the previous frame, to not wait for a scene while the game is paused (the tick does not advance).
         bool m_IsLastClockTickKnown{ false };
         std::uint32_t m_LastClockTick{ 0 };
@@ -170,6 +174,19 @@ export namespace DevTools::Viewer::Map::System
         // Draws the passes of the frame over the game frame, under one GPU state guard that puts back what the game had bound.
         // note: Runs only with the master switch on (D387). The map always draws its depth (invisible without the wireframe), so the walls hide the arrows.
         auto Draw(const FrameContext& frame) -> void;
+
+        // The second point of the frame (D414): draws the passes again, now only the surfaces of the Translucent stage, over what the game drew in its transparent pass.
+        // Nothing is uploaded or chosen again: it rebinds the target, viewport, camera, mask and pull and calls the draws.
+        // return: True if it drew. False when the Opaque stage did not draw in the frame or drew in another depth.
+        // note: The caller holds the mutex.
+        auto DrawTranslucentStage(const FrameContext& frame) -> bool;
+
+        // Binds the target, viewport, camera, mask, line width and stage of a frame. The caller holds the GPU state guard.
+        auto BindFrameState(const FrameContext& frame) -> void;
+
+        // Calls the draw of every pass in the order of the overlay, each with its depth pull.
+        // param isMeasured: Whether the GPU profiler marks the passes (the Opaque stage).
+        auto DrawPasses(const FrameContext& frame, bool isMeasured) -> void;
 
         // Releases what depends on the map and resets the scene.
         auto ReleaseMap() -> void;

@@ -17,9 +17,11 @@ export namespace Engine::Render::Hook
     // The pass 0x26DA08 (void(void* view, int32 pass): first person camera, queue the model, draw the list, normal camera, pop) never changes
     // what is drawn. Its calls with pass 0xB and 0 write the depth of the arms and weapon: at their entry and exit the render service
     // copies the depth for the overlay mask (VW.6.y.2 B, E).
-    // The opaque color pass 0x26E500 (void(void* view), once per view) is hooked to draw the overlay in the scene (D334), the only point where the 3D
-    // passes are drawn: the detour calls the original and then RenderService::OnSceneDraw, so the overlay is over the opaque world and under the
-    // effects, the blade and the HUD of the game.
+    // The opaque color pass 0x26E500 (void(void* view), once per view) is hooked to draw the overlay in the scene (D334): the detour calls the original and
+    // then RenderService::OnSceneDraw(Opaque), so the overlay is over the opaque world and under the effects, the blade and the HUD of the game. The
+    // transparent pass 0x26ED8C (void(void* view), once per view, after it) is the second point (D414): the detour calls the original and then
+    // OnSceneDraw(Translucent), so the translucent surfaces of the overlay are over the ocean, the sky and the glass of the game. Without that hook (its
+    // prologue does not match, logged as an ERROR) the first point draws every surface.
     // note: The unit test is also called by effects and perhaps from another thread than the render. Both detours read only atomics and the
     // CameraOverrideStore without locking, and do not allocate or log.
     class FirstPersonDetour
@@ -36,6 +38,7 @@ export namespace Engine::Render::Hook
         using FirstPersonModelFunction = Engine::Render::Type::FirstPersonModelFunction;
         using FirstPersonDepthPassFunction = Engine::Render::Type::FirstPersonDepthPassFunction;
         using OpaqueColorPassFunction = Engine::Render::Type::OpaqueColorPassFunction;
+        using TransparentPassFunction = Engine::Render::Type::TransparentPassFunction;
         using IsFirstPersonUnitFunction = Engine::Render::Type::IsFirstPersonUnitFunction;
 
         using RenderStore = Engine::Render::State::RenderStore;
@@ -50,7 +53,7 @@ export namespace Engine::Render::Hook
 
         // Finds each function by its RVA and prologue and hooks it. One whose prologue does not match is logged as an ERROR and left alone,
         // the others are still hooked. Does nothing if already installed. Can be called again after Uninstall.
-        // return: True if at least one of the four is hooked.
+        // return: True if at least one of the five is hooked.
         auto Install() -> bool;
 
         // Waits for the calls in flight to drain, then removes the hooks that were installed. Does nothing if not installed.
@@ -76,11 +79,13 @@ export namespace Engine::Render::Hook
         static inline IsFirstPersonUnitFunction s_OriginalUnit{ nullptr };
         static inline FirstPersonDepthPassFunction s_OriginalDepthPass{ nullptr };
         static inline OpaqueColorPassFunction s_OriginalOpaque{ nullptr };
+        static inline TransparentPassFunction s_OriginalTransparent{ nullptr };
 
         std::atomic<void*> m_ModelAddress{ nullptr };
         std::atomic<void*> m_UnitAddress{ nullptr };
         std::atomic<void*> m_DepthPassAddress{ nullptr };
         std::atomic<void*> m_OpaqueAddress{ nullptr };
+        std::atomic<void*> m_TransparentAddress{ nullptr };
         std::atomic<bool> m_IsInstalled{ false };
         std::mutex m_Mutex{};
 
@@ -99,6 +104,7 @@ export namespace Engine::Render::Hook
         static auto __fastcall HookedModel(void* camera, std::uint32_t user, std::uint8_t pass) -> void;
         static auto __fastcall HookedDepthPass(void* view, std::int32_t pass) -> void;
         static auto __fastcall HookedOpaque(void* view) -> void;
+        static auto __fastcall HookedTransparent(void* view) -> void;
         static auto __fastcall HookedUnit(std::uint32_t user, std::uint32_t objectHandle) -> bool;
     };
 }

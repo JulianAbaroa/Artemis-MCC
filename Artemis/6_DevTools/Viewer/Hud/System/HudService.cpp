@@ -27,6 +27,7 @@ namespace
     using Engine::Render::Type::DrawPlace;
     using Engine::Render::Type::MaskPairKind;
     using Engine::Render::Type::SceneDepthMode;
+    using Engine::Render::Type::SceneStage;
     using Engine::Render::Type::SceneStatus;
 
     using Engine::Render::Type::SceneDepthModeName;    using Engine::Base::Pov::Type::PovStatus;
@@ -74,6 +75,7 @@ namespace
         case SceneStatus::NotRequested:     return "Viewer inactive (no scene draw requested)";
         case SceneStatus::Declined:         return "Viewer declined (no game camera or nothing to draw)";
         case SceneStatus::Failed:           return "a handler failed";
+        case SceneStatus::OpaqueNotDrawn:   return "the opaque point did not draw in the frame";
         case SceneStatus::Drawn:            return "drawn";
         }
 
@@ -281,13 +283,23 @@ namespace DevTools::Viewer::Hud::System
 
         if (!passes.DrawScene) ImGui::TextColored(k_Orange, "none (overlay off)");
         else if (m_RenderStore.GetDrawPlace() == DrawPlace::Scene) ImGui::TextColored(k_Green, "scene");
-        else ImGui::TextColored(k_Orange, "none (%s)", SceneReason(m_RenderStore.GetSceneStatus()));
+        else ImGui::TextColored(k_Orange, "none (%s)", SceneReason(m_RenderStore.GetSceneStatus(SceneStage::Opaque)));
 
         const std::uint32_t failures{ m_RenderStore.GetSceneFailures() };
-        if (failures == 0) return;
 
+        if (failures != 0)
+        {
+            ImGui::SameLine();
+            ImGui::TextColored(k_Red, "scene failures %u", failures);
+        }
+
+        // The second point (D414): the translucent surfaces after the transparent pass of the game. Without its hook the first point draws them all.
+        ImGui::Text("draw, translucent point:");
         ImGui::SameLine();
-        ImGui::TextColored(k_Red, "scene failures %u", failures);
+
+        if (!m_RenderStore.IsTransparentPassHooked()) ImGui::TextColored(k_Orange, "none (no hook of the transparent pass, all drawn at the opaque point)");
+        else if (m_RenderStore.GetSceneStatus(SceneStage::Translucent) == SceneStatus::Drawn) ImGui::TextColored(k_Green, "drawn");
+        else ImGui::TextColored(k_Orange, "none (%s)", SceneReason(m_RenderStore.GetSceneStatus(SceneStage::Translucent)));
     }
 
     auto HudService::DrawSceneDepth() -> void

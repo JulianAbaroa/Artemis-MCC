@@ -22,6 +22,7 @@ namespace
 
     using Engine::Render::Type::k_LineBufferSlot;
     using Engine::Render::Type::k_MaskBufferSlot;
+    using Engine::Render::Type::DrawsInStage;
     using Engine::Render::Type::ScaledLineWidth;
     using Engine::Render::Type::k_MaskSlotCount;
     using Engine::Render::Type::MaskPostSlot;
@@ -647,10 +648,16 @@ namespace Engine::Render::System
         context->PSSetShaderResources(0, k_MaskSlotCount, views);
     }
 
-    auto GpuPipeline::Bind(ID3D11DeviceContext* context, VertexLayout layout,
-        SurfaceMode surface, float alpha) -> void
+    auto GpuPipeline::SetStage(SceneStage stage, bool hasTranslucentStage) -> void
     {
-        if (!context || !m_IsReady) return;
+        m_Stage = stage;
+        m_IsTranslucentStagePresent = hasTranslucentStage;
+    }
+
+    auto GpuPipeline::Bind(ID3D11DeviceContext* context, VertexLayout layout,
+        SurfaceMode surface, float alpha) -> bool
+    {
+        if (!context || !m_IsReady || !DrawsInStage(m_Stage, surface, m_IsTranslucentStagePresent)) return false;
 
         const bool isTranslucent = surface == SurfaceMode::Translucent;
         const float blendFactor[4]{ alpha, alpha, alpha, alpha };
@@ -703,6 +710,7 @@ namespace Engine::Render::System
         context->HSSetShader(nullptr, nullptr, 0);
         context->DSSetShader(nullptr, nullptr, 0);
         context->GSSetShader(nullptr, nullptr, 0);
+        return true;
     }
 
     auto GpuPipeline::SetLineWidth(float widthAtReference) -> void
@@ -710,16 +718,16 @@ namespace Engine::Render::System
         m_LineWidth = widthAtReference;
     }
 
-    auto GpuPipeline::BindLines(ID3D11DeviceContext* context, VertexLayout layout, SurfaceMode surface, float alpha, float widthScale) -> void
+    auto GpuPipeline::BindLines(ID3D11DeviceContext* context, VertexLayout layout, SurfaceMode surface, float alpha, float widthScale) -> bool
     {
-        this->Bind(context, layout, surface, alpha);
-        if (!context || !m_IsReady || !m_IsLineReady || m_TargetWidth == 0 || m_TargetHeight == 0) return;
+        if (!this->Bind(context, layout, surface, alpha)) return false;
+        if (!m_IsLineReady || m_TargetWidth == 0 || m_TargetHeight == 0) return true;
 
         const float constants[4]{ static_cast<float>(m_TargetWidth), static_cast<float>(m_TargetHeight),
             ScaledLineWidth(m_LineWidth, m_TargetHeight) * widthScale * 0.5f, 0.0f };
 
         D3D11_MAPPED_SUBRESOURCE mapped{};
-        if (FAILED(context->Map(m_LineBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return;
+        if (FAILED(context->Map(m_LineBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return true;
 
         std::memcpy(mapped.pData, constants, sizeof(constants));
         context->Unmap(m_LineBuffer.Get(), 0);
@@ -728,6 +736,7 @@ namespace Engine::Render::System
         context->GSSetConstantBuffers(k_LineBufferSlot, 1, &buffer);
         context->GSSetShader(m_LineGeometryShader.Get(), nullptr, 0);
         context->PSSetShader(m_LinePixelShader.Get(), nullptr, 0);
+        return true;
     }
 
     auto GpuPipeline::Release() -> void

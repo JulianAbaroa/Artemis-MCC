@@ -76,3 +76,36 @@ TEST(GameDepthTests, ThePullIsBoundedByTheDistanceAndZeroIsTheIdentity)
     EXPECT_FLOAT_EQ(Engine::Render::Type::k_DepthPullLines, 0.02f);
     EXPECT_LT(Engine::Render::Type::k_DepthPullLines, Engine::Render::Type::k_DepthPullObjects);
 }
+
+// The one rule that shares the surfaces between the two points of the frame (D414).
+TEST(GameDepthTests, ASurfaceThatWritesDepthDrawsInTheOpaqueStageAndTheOthersInTheTranslucentOne)
+{
+    using Engine::Render::Type::DrawsInStage;
+    using Engine::Render::Type::SceneStage;
+    using Engine::Render::Type::SurfaceMode;
+
+    for (const SurfaceMode surface : { SurfaceMode::Opaque, SurfaceMode::DepthOnly })
+    {
+        EXPECT_TRUE(DrawsInStage(SceneStage::Opaque, surface, true));
+        EXPECT_FALSE(DrawsInStage(SceneStage::Translucent, surface, true));
+    }
+
+    for (const SurfaceMode surface : { SurfaceMode::Translucent, SurfaceMode::Overlay, SurfaceMode::Wireframe })
+    {
+        EXPECT_FALSE(DrawsInStage(SceneStage::Opaque, surface, true));
+        EXPECT_TRUE(DrawsInStage(SceneStage::Translucent, surface, true));
+    }
+}
+
+TEST(GameDepthTests, WithoutTheTranslucentStageTheOpaqueOneDrawsEverySurface)
+{
+    using Engine::Render::Type::DrawsInStage;
+    using Engine::Render::Type::SceneStage;
+    using Engine::Render::Type::SurfaceMode;
+
+    for (const SurfaceMode surface : { SurfaceMode::Opaque, SurfaceMode::DepthOnly, SurfaceMode::Translucent, SurfaceMode::Overlay, SurfaceMode::Wireframe })
+    {
+        EXPECT_TRUE(DrawsInStage(SceneStage::Opaque, surface, false));
+        EXPECT_FALSE(DrawsInStage(SceneStage::Translucent, surface, false));
+    }
+}

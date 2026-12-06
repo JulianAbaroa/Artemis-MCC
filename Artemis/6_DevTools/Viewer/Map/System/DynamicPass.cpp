@@ -263,7 +263,7 @@ namespace DevTools::Viewer::Map::System
     {
         if (!context || !m_GeometryBuffer || !m_InstanceBuffer.Get() || m_Draws.empty()) return;
 
-        pipeline.Bind(context, VertexLayout::MeshInstanced);
+        if (!pipeline.Bind(context, VertexLayout::MeshInstanced)) return;
 
         this->DrawRanges(context, m_Draws);
     }
@@ -272,7 +272,7 @@ namespace DevTools::Viewer::Map::System
     {
         if (!context || !m_GeometryBuffer || !m_InstanceBuffer.Get() || m_DepthDraws.empty()) return;
 
-        pipeline.Bind(context, VertexLayout::MeshInstanced, SurfaceMode::DepthOnly);
+        if (!pipeline.Bind(context, VertexLayout::MeshInstanced, SurfaceMode::DepthOnly)) return;
 
         this->DrawRanges(context, m_DepthDraws);
     }
@@ -297,7 +297,7 @@ namespace DevTools::Viewer::Map::System
     {
         if (!context || !m_GeometryBuffer || !m_InstanceBuffer.Get() || m_TranslucentDraws.empty()) return;
 
-        pipeline.Bind(context, VertexLayout::MeshInstanced, SurfaceMode::Translucent, alpha);
+        if (!pipeline.Bind(context, VertexLayout::MeshInstanced, SurfaceMode::Translucent, alpha)) return;
 
         this->DrawRanges(context, m_TranslucentDraws);
     }

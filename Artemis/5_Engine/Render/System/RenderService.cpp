@@ -21,6 +21,7 @@ namespace
     using Engine::Render::Type::MaskPairView;
     using Engine::Render::Type::MaskPlan;
     using Engine::Render::Type::MaskSource;
+    using Engine::Render::Type::SceneStage;
     using Engine::Render::Type::SceneStatus;
     using Engine::Render::Type::SceneTargetSample;
 
@@ -444,11 +445,11 @@ namespace Engine::Render::System
         return isFailed ? SceneStatus::Failed : isDrawn ? SceneStatus::Drawn : SceneStatus::Declined;
     }
 
-    auto RenderService::OnSceneDraw() -> void
+    auto RenderService::OnSceneDraw(SceneStage stage) -> void
     {
         try
         {
-            this->HandleSceneDraw();
+            this->HandleSceneDraw(stage);
         }
         catch (...)
         {
@@ -461,12 +462,19 @@ namespace Engine::Render::System
         return std::isfinite(slider) && slider > 0.0f ? slider : 1.0f;
     }
 
-    auto RenderService::HandleSceneDraw() -> void
+    auto RenderService::HandleSceneDraw(SceneStage stage) -> void
     {
         // note: Without a request (the Viewer is inactive) nothing is measured, no context is made and no state is saved.
         if (!m_RenderStore.IsSceneDrawRequested())
         {
-            m_RenderStore.SetSceneStatus(SceneStatus::NotRequested);
+            m_RenderStore.SetSceneStatus(stage, SceneStatus::NotRequested);
+            return;
+        }
+
+        // note: The Translucent stage follows the depth the Opaque stage drew in: without that draw the depth of the overlay is not there.
+        if (stage == SceneStage::Translucent && !m_RenderStore.IsOpaqueStageDrawn())
+        {
+            m_RenderStore.SetSceneStatus(stage, SceneStatus::OpaqueNotDrawn);
             return;
         }
 
@@ -476,13 +484,13 @@ namespace Engine::Render::System
 
         if (const auto blocker{ RenderService::FindSceneBlocker(sample, isReady, m_RenderStore.GetWidth(), m_RenderStore.GetHeight()) })
         {
-            m_RenderStore.SetSceneStatus(*blocker);
+            m_RenderStore.SetSceneStatus(stage, *blocker);
             return;
         }
 
-        // Only a call that passes the blocker (so on the Present thread) takes the point of the frame: a blocked call of another view
+        // Only a call that passes the blocker (so on the Present thread) takes the point of its stage in the frame: a blocked call of another view
         // does not use it up, and a later call of the main view can still draw.
-        if (!m_RenderStore.TakeSceneCall()) return;
+        if (!m_RenderStore.TakeSceneCall(stage)) return;
 
         ID3D11DeviceContext* context{ m_RenderStore.GetContext() };
 
@@ -491,7 +499,7 @@ namespace Engine::Render::System
 
         if (context == nullptr || target == nullptr)
         {
-            m_RenderStore.SetSceneStatus(SceneStatus::NotReady);
+            m_RenderStore.SetSceneStatus(stage, SceneStatus::NotReady);
             return;
         }
 
@@ -499,8 +507,10 @@ namespace Engine::Render::System
         frame.RenderTarget = target.Get();
         frame.Width = sample.Width;
         frame.Height = sample.Height;
+        frame.Stage = stage;
+        frame.HasTranslucentStage = m_RenderStore.IsTransparentPassHooked();
 
-        // note: Only the scene point scales the color.
+        // note: Only the scene points scale the color.
         frame.ColorScale = RenderService::ComputeSceneColorScale(m_RenderStore.GetSceneColorSlider());
         m_RenderStore.SetSceneColorScale(frame.ColorScale);
 
@@ -508,10 +518,13 @@ namespace Engine::Render::System
         this->ApplyGameDepth(context, frame, gameDepth);
 
         const SceneStatus status{ this->RunSceneHandlers(frame, context) };
-        m_RenderStore.SetSceneStatus(status);
+        m_RenderStore.SetSceneStatus(stage, status);
 
         if (status == SceneStatus::Declined) return;
 
+        if (stage == SceneStage::Translucent) return;
+
+        m_RenderStore.SetOpaqueStageDrawn(status == SceneStatus::Drawn);
         m_RenderStore.SetDrawPlace(DrawPlace::Scene);
 
         if (!m_IsSceneLogged)

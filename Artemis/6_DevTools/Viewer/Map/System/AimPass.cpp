@@ -293,18 +293,18 @@ namespace DevTools::Viewer::Map::System
 
         if (m_FillInstanceCount > 0)
         {
-            pipeline.Bind(context, VertexLayout::SphereInstanced, SurfaceMode::Translucent,
-                k_TranslucentAlpha);
-
-            ID3D11Buffer* buffers[2] = { m_UnitFillBuffer.Get(), m_InstanceBuffer.Get() };
-            context->IASetVertexBuffers(0, 2, buffers, strides, offsets);
-            context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            context->DrawInstanced(m_UnitFillCount, m_FillInstanceCount, 0, 0);
+            if (pipeline.Bind(context, VertexLayout::SphereInstanced, SurfaceMode::Translucent,
+                k_TranslucentAlpha))
+            {
+                ID3D11Buffer* buffers[2] = { m_UnitFillBuffer.Get(), m_InstanceBuffer.Get() };
+                context->IASetVertexBuffers(0, 2, buffers, strides, offsets);
+                context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                context->DrawInstanced(m_UnitFillCount, m_FillInstanceCount, 0, 0);
+            }
         }
 
+        if (pipeline.BindLines(context, VertexLayout::SphereInstanced, SurfaceMode::Overlay))
         {
-            pipeline.BindLines(context, VertexLayout::SphereInstanced, SurfaceMode::Overlay);
-
             ID3D11Buffer* buffers[2] = { m_UnitWireBuffer.Get(), m_InstanceBuffer.Get() };
             context->IASetVertexBuffers(0, 2, buffers, strides, offsets);
             context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
