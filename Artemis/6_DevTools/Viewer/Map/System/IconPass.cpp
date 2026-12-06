@@ -65,8 +65,9 @@ namespace
     using DevTools::Viewer::Style::Type::k_IconOutlineAlpha;
     using DevTools::Viewer::Style::Type::k_IconOutlineWidth;
 
-    // World units. The icon of an interaction floats over the entity of its target, and over the eye of the agent when there is no target.
-    constexpr float k_TargetIconLift{ 0.5f };
+    // World units. The icon of an interaction floats over the bounding sphere of the entity of its target, and over the eye of the agent when there is
+    // no target.
+    constexpr float k_TargetIconLift{ 0.15f };
     constexpr float k_HeadIconLift{ 0.4f };
     // World units in front of the camera of the test row.
     constexpr float k_IconTestRowDistance{ 3.0f };
@@ -139,7 +140,9 @@ namespace DevTools::Viewer::Map::System
             if (mark.HasTarget)
             {
                 const Vec3 offset{ poses.OffsetOf(view.Interaction.TargetHandle) };
-                anchor = Vec3{ target->WorldOrigin.X + offset.X, target->WorldOrigin.Y + offset.Y, target->WorldOrigin.Z + offset.Z + k_TargetIconLift };
+                // note: Over the bounding sphere of the target, not over its origin: inside the object its own collision mesh (drawn in depth) hides the icon.
+                const float top{ target->BoundingCenter.Z + target->BoundingRadius + k_TargetIconLift };
+                anchor = Vec3{ target->BoundingCenter.X + offset.X, target->BoundingCenter.Y + offset.Y, top + offset.Z };
             }
             else
             {
