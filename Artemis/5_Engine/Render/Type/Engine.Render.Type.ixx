@@ -126,6 +126,26 @@ export namespace Engine::Render::Type
         Wireframe       // depth test without depth write, wireframe lines with no bias
     };
 
+    // Which rasterizer state a draw uses. The Bias ones push the surface toward the camera (reversed Z: positive terms) and are used with the depth
+    // of the game (Q110 game depth test, temporary).
+    enum class RasterizerKind : std::uint8_t
+    {
+        Solid,
+        Wireframe,
+        DepthOnly,
+        BiasSolid,
+        BiasWireframe
+    };
+
+    // return: The rasterizer state of a surface. The depth only surface keeps its own bias away from the camera, in any case.
+    constexpr auto ChooseRasterizerKind(bool isSceneBias, SurfaceMode surface) -> RasterizerKind
+    {
+        if (surface == SurfaceMode::DepthOnly) return RasterizerKind::DepthOnly;
+        if (surface == SurfaceMode::Wireframe) return isSceneBias ? RasterizerKind::BiasWireframe : RasterizerKind::Wireframe;
+
+        return isSceneBias ? RasterizerKind::BiasSolid : RasterizerKind::Solid;
+    }
+
     struct Vertex
     {
         float X{}, Y{}, Z{};

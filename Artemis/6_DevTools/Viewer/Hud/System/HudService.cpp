@@ -300,8 +300,9 @@ namespace DevTools::Viewer::Hud::System
 
         ImGui::Text("scene depth:");
         ImGui::SameLine();
-        ImGui::TextColored(mode == SceneDepthMode::Failed ? k_Red : mode == SceneDepthMode::Own ? k_Info : k_Green, "%s (HRESULT %X)", SceneDepthModeName(mode),
-            static_cast<std::uint32_t>(m_RenderStore.GetSceneDepthResult()));
+        ImGui::TextColored(mode == SceneDepthMode::Failed ? k_Red : mode == SceneDepthMode::Own ? k_Info : k_Green, "%s (HRESULT %X), game depth bias %d slope %.1f",
+            SceneDepthModeName(mode), static_cast<std::uint32_t>(m_RenderStore.GetSceneDepthResult()), m_RenderStore.GetGameDepthBias(),
+            m_RenderStore.GetGameDepthSlopeBias());
     }
 
     auto HudService::DrawSceneColor() -> void

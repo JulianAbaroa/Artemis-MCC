@@ -373,3 +373,28 @@ TEST(OverlayProbeTests, RenderStoreKeepsTheGameDepthRequestAndTheModeOfTheLastFr
     // No view was made for any resource.
     EXPECT_EQ(store.GetGameDepthView(nullptr), nullptr);
 }
+
+// Q110 game depth bias (temporary): which rasterizer state a surface uses.
+TEST(OverlayProbeTests, RasterizerKindBiasesEverySurfaceButTheDepthOnlyOneWhenTheSceneBiasIsOn)
+{
+    using Engine::Render::Type::ChooseRasterizerKind;
+    using Engine::Render::Type::RasterizerKind;
+    using Engine::Render::Type::SurfaceMode;
+
+    EXPECT_EQ(ChooseRasterizerKind(false, SurfaceMode::Opaque), RasterizerKind::Solid);
+    EXPECT_EQ(ChooseRasterizerKind(false, SurfaceMode::Overlay), RasterizerKind::Solid);
+    EXPECT_EQ(ChooseRasterizerKind(false, SurfaceMode::Translucent), RasterizerKind::Solid);
+    EXPECT_EQ(ChooseRasterizerKind(false, SurfaceMode::Wireframe), RasterizerKind::Wireframe);
+    EXPECT_EQ(ChooseRasterizerKind(false, SurfaceMode::DepthOnly), RasterizerKind::DepthOnly);
+
+    EXPECT_EQ(ChooseRasterizerKind(true, SurfaceMode::Opaque), RasterizerKind::BiasSolid);
+    EXPECT_EQ(ChooseRasterizerKind(true, SurfaceMode::Overlay), RasterizerKind::BiasSolid);
+    EXPECT_EQ(ChooseRasterizerKind(true, SurfaceMode::Translucent), RasterizerKind::BiasSolid);
+    EXPECT_EQ(ChooseRasterizerKind(true, SurfaceMode::Wireframe), RasterizerKind::BiasWireframe);
+    EXPECT_EQ(ChooseRasterizerKind(true, SurfaceMode::DepthOnly), RasterizerKind::DepthOnly);
+
+    Engine::Render::State::RenderStore store{};
+    store.SetGameDepthBiasValues(300, 4.0f);
+    EXPECT_EQ(store.GetGameDepthBias(), 300);
+    EXPECT_FLOAT_EQ(store.GetGameDepthSlopeBias(), 4.0f);
+}
