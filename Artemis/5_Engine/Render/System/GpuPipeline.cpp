@@ -48,6 +48,8 @@ namespace
 cbuffer Camera : register(b0)
 {
     row_major float4x4 ViewProj;
+    float3 EyePos;
+    float  Pull;
 };
 
 cbuffer Mask : register(b1)
@@ -93,6 +95,29 @@ bool IsFirstPersonPixel(float4 screenPos)
     return false;
 }
 
+// Clip position of a world point. With a pull, the depth is the one of the point moved Pull toward the eye, never past 0.9 of its distance, with the
+// same x, y and w. Without a pull, or behind the eye, it is the plain projection.
+float4 ProjectPulled(float3 world)
+{
+    float4 clip = mul(float4(world, 1.0f), ViewProj);
+
+    if (Pull > 0.0f)
+    {
+        float3 toEye = EyePos - world;
+        float distanceToEye = length(toEye);
+
+        if (distanceToEye > 0.0001f)
+        {
+            float moved = min(Pull, 0.9f * distanceToEye);
+            float4 clipMoved = mul(float4(world + toEye / distanceToEye * moved, 1.0f), ViewProj);
+
+            if (clip.w > 0.0f && clipMoved.w > 0.0f) clip.z = clipMoved.z / clipMoved.w * clip.w;
+        }
+    }
+
+    return clip;
+}
+
 struct VSIn  { float3 pos : POSITION; float3 color : COLOR; };
 struct VSOut
 {
@@ -104,7 +129,7 @@ struct VSOut
 VSOut VSMain(VSIn input)
 {
     VSOut o;
-    o.pos = mul(float4(input.pos, 1.0f), ViewProj);
+    o.pos = ProjectPulled(input.pos);
     o.worldPos = input.pos;
     o.color = input.color;
     return o;
@@ -121,7 +146,7 @@ VSOut VSInstanced(VSInstIn input)
 {
     VSOut o;
     float3 world = input.center.xyz + input.pos * input.center.w;
-    o.pos = mul(float4(world, 1.0f), ViewProj);
+    o.pos = ProjectPulled(world);
     o.worldPos = world;
     o.color = input.color;
     return o;
@@ -142,7 +167,7 @@ VSOut VSInstancedMesh(VSMeshIn input)
     float3 world = float3(dot(input.row0, p), dot(input.row1, p), dot(input.row2, p));
 
     VSOut o;
-    o.pos = mul(float4(world, 1.0f), ViewProj);
+    o.pos = ProjectPulled(world);
     o.worldPos = world;
     o.color = input.color;
     return o;
@@ -428,7 +453,7 @@ namespace Engine::Render::System
     auto GpuPipeline::CreateBuffers(ID3D11Device* device) -> bool
     {
         D3D11_BUFFER_DESC desc{};
-        desc.ByteWidth = sizeof(Matrix);
+        desc.ByteWidth = sizeof(CameraConstants);
         desc.Usage = D3D11_USAGE_DYNAMIC;
         desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
@@ -587,15 +612,36 @@ namespace Engine::Render::System
     }
 
     auto GpuPipeline::UpdateCamera(ID3D11DeviceContext* context,
-        const Matrix& viewProjection) -> void
+        const Matrix& viewProjection, const Vec3& eye) -> void
     {
         if (!context || !m_CameraBuffer) return;
+
+        std::copy(viewProjection.begin(), viewProjection.end(), m_Camera.ViewProjection.begin());
+        m_Camera.EyeX = eye.X;
+        m_Camera.EyeY = eye.Y;
+        m_Camera.EyeZ = eye.Z;
+
+        this->UploadCamera(context);
+    }
+
+    auto GpuPipeline::SetDepthPull(float wu) -> void
+    {
+        const float pull{ wu > 0.0f ? wu : 0.0f };
+        if (pull == m_Camera.Pull) return;
+
+        m_Camera.Pull = pull;
+        m_IsCameraDirty = true;
+    }
+
+    auto GpuPipeline::UploadCamera(ID3D11DeviceContext* context) -> void
+    {
+        m_IsCameraDirty = false;
 
         D3D11_MAPPED_SUBRESOURCE mapped{};
         if (SUCCEEDED(context->Map(m_CameraBuffer.Get(), 0,
             D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
         {
-            std::memcpy(mapped.pData, viewProjection.data(), sizeof(Matrix));
+            std::memcpy(mapped.pData, &m_Camera, sizeof(CameraConstants));
             context->Unmap(m_CameraBuffer.Get(), 0);
         }
     }
@@ -693,6 +739,8 @@ namespace Engine::Render::System
         }
 
         context->IASetInputLayout(inputLayout);
+
+        if (m_IsCameraDirty && m_CameraBuffer) this->UploadCamera(context);
 
         ID3D11Buffer* cameraBuffer = m_CameraBuffer.Get();
         context->VSSetShader(vertexShader, nullptr, 0);

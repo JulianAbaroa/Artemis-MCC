@@ -192,6 +192,11 @@ export namespace Engine::Render::State
         auto GetGameDepthBias() const -> int;
         auto GetGameDepthSlopeBias() const -> float;
 
+        // The depth pull in world units the Viewer gave the models and the lines in the depth of the game (Q110 game depth pull), for the telemetry. Any thread.
+        auto SetGamePullValues(float objects, float lines) -> void;
+        auto GetGamePullObjects() const -> float;
+        auto GetGamePullLines() const -> float;
+
         // The mode of the last scene draw and the HRESULT of the creation of the view when it failed. Any thread.
         auto SetSceneDepthMode(SceneDepthMode mode, std::int32_t result) -> void;
         auto GetSceneDepthMode() const -> SceneDepthMode;
@@ -313,6 +318,8 @@ export namespace Engine::Render::State
         std::atomic<std::int32_t> m_SceneDepthResult{ 0 };
         std::atomic<int> m_GameDepthBias{ 0 };
         std::atomic<float> m_GameDepthSlopeBias{ 0.0f };
+        std::atomic<float> m_GamePullObjects{ 0.0f };
+        std::atomic<float> m_GamePullLines{ 0.0f };
         ComPtr<ID3D11Resource> m_GameDepthResource{};
         ComPtr<ID3D11DepthStencilView> m_GameDepthView{};
     };

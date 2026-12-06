@@ -398,3 +398,42 @@ TEST(OverlayProbeTests, RasterizerKindBiasesEverySurfaceButTheDepthOnlyOneWhenTh
     EXPECT_EQ(store.GetGameDepthBias(), 300);
     EXPECT_FLOAT_EQ(store.GetGameDepthSlopeBias(), 4.0f);
 }
+
+
+// Q110 game depth pull (temporary): the pull of the vertex shaders as a pure function.
+TEST(OverlayProbeTests, ThePullIsBoundedByTheDistanceAndZeroIsTheIdentity)
+{
+    using Engine::Render::Type::PulledDistance;
+    using Engine::Render::Type::PullTowardEye;
+
+    EXPECT_FLOAT_EQ(PulledDistance(10.0f, 0.15f), 0.15f);
+    EXPECT_FLOAT_EQ(PulledDistance(1.0f, 5.0f), 0.9f);
+    EXPECT_FLOAT_EQ(PulledDistance(10.0f, 0.0f), 0.0f);
+    EXPECT_FLOAT_EQ(PulledDistance(10.0f, -1.0f), 0.0f);
+    EXPECT_FLOAT_EQ(PulledDistance(0.0f, 1.0f), 0.0f);
+
+    const std::array<float, 3> point{ 4.0f, 5.0f, 6.0f };
+    const std::array<float, 3> eye{ 4.0f, 5.0f, 16.0f };
+
+    EXPECT_EQ(PullTowardEye(point, eye, 0.0f), point);
+
+    const std::array<float, 3> moved{ PullTowardEye(point, eye, 2.0f) };
+    EXPECT_FLOAT_EQ(moved[0], 4.0f);
+    EXPECT_FLOAT_EQ(moved[1], 5.0f);
+    EXPECT_FLOAT_EQ(moved[2], 8.0f);
+
+    // A point next to the camera is stuck to it: it never crosses the eye.
+    const std::array<float, 3> stuck{ PullTowardEye({ 4.0f, 5.0f, 15.5f }, eye, 100.0f) };
+    EXPECT_FLOAT_EQ(stuck[2], 15.5f + 0.9f * 0.5f);
+    EXPECT_LT(stuck[2], eye[2]);
+
+    // At the eye there is no direction, the point stays.
+    EXPECT_EQ(PullTowardEye(eye, eye, 1.0f), eye);
+
+    EXPECT_EQ(sizeof(Engine::Render::Type::CameraConstants), 80u);
+
+    Engine::Render::State::RenderStore store{};
+    store.SetGamePullValues(0.15f, 0.02f);
+    EXPECT_FLOAT_EQ(store.GetGamePullObjects(), 0.15f);
+    EXPECT_FLOAT_EQ(store.GetGamePullLines(), 0.02f);
+}

@@ -146,6 +146,48 @@ export namespace Engine::Render::Type
         return isSceneBias ? RasterizerKind::BiasSolid : RasterizerKind::Solid;
     }
 
+    // Q110 game depth pull (temporary): the constant buffer b0 of the vertex shaders, 80 bytes as the shader declares it. The shader gives each vertex
+    // the depth it would have if it were Pull world units closer to the eye, with the same x, y and w.
+    struct CameraConstants
+    {
+        std::array<float, 16> ViewProjection{};
+        float EyeX{};
+        float EyeY{};
+        float EyeZ{};
+        float Pull{};       // world units, 0 leaves the depth as it is
+    };
+    static_assert(sizeof(CameraConstants) == 80);
+
+    // The pull never gets closer to the eye than this fraction of the distance, so a point never crosses the camera.
+    inline constexpr float k_MaxPullFraction{ 0.9f };
+
+    // Distances under this are not pulled, the direction to the eye is undefined there.
+    inline constexpr float k_MinPullDistance{ 0.0001f };
+
+    // return: How far a point at the given distance from the eye is moved toward it: the pull bounded by the fraction of the distance, 0 for a pull
+    // that is not positive. Mirrors the vertex shaders.
+    constexpr auto PulledDistance(float distance, float pull) -> float
+    {
+        if (!(pull > 0.0f) || !(distance > k_MinPullDistance)) return 0.0f;
+
+        const float limit{ k_MaxPullFraction * distance };
+        return pull < limit ? pull : limit;
+    }
+
+    // return: The point moved toward the eye by PulledDistance. Mirrors the vertex shaders.
+    inline auto PullTowardEye(const std::array<float, 3>& point, const std::array<float, 3>& eye, float pull) -> std::array<float, 3>
+    {
+        const float dx{ eye[0] - point[0] };
+        const float dy{ eye[1] - point[1] };
+        const float dz{ eye[2] - point[2] };
+        const float distance{ std::sqrt(dx * dx + dy * dy + dz * dz) };
+        const float moved{ PulledDistance(distance, pull) };
+        if (moved == 0.0f) return point;
+
+        const float scale{ moved / distance };
+        return { point[0] + dx * scale, point[1] + dy * scale, point[2] + dz * scale };
+    }
+
     struct Vertex
     {
         float X{}, Y{}, Z{};

@@ -162,6 +162,7 @@ export namespace DevTools::Viewer
                 engine.m_RenderStore.SetSceneGameDepthRequested(m_OptionsStore.IsEnabled(Flag::SceneGameDepth));
                 engine.m_RenderStore.SetGameDepthBiasValues(static_cast<int>(std::lround(m_OptionsStore.GetScalar(Scalar::GameDepthBias))),
                     m_OptionsStore.GetScalar(Scalar::GameDepthSlopeBias));
+                engine.m_RenderStore.SetGamePullValues(m_OptionsStore.GetScalar(Scalar::GamePullObjects), m_OptionsStore.GetScalar(Scalar::GamePullLines));
 
                 // Q110 probe (temporary): the text of the flags is made only while a probe is pending.
                 if (engine.m_RenderStore.GetProbe().IsPending())
