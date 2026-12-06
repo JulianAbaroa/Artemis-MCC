@@ -23,11 +23,18 @@ export namespace DevTools::Viewer::Map::System
     auto AppendInteractionIcons(std::vector<DevTools::Viewer::Map::Type::IconInstance>& out, const Bridge::Codec::Tick::Type::Tick& tick,
         const std::vector<std::size_t>& rows, const DevTools::Viewer::Interpolation::Type::FramePoses& poses, float sizePx, float alpha) -> void;
 
+    // Appends every icon of the table in a horizontal row centered k_IconTestRowDistance (3 wu) in front of the camera (the development option Icon test row), each
+    // in its color, spaced by Geometry.System::IconTestRowOffset. The shield and the health cycle from empty to full with the time.
+    // param seconds: Any monotonic time in seconds, only its phase matters.
+    auto AppendIconTestRow(std::vector<DevTools::Viewer::Map::Type::IconInstance>& out, const DevTools::Viewer::Camera::Type::CameraFrame& camera, double seconds,
+        float sizePx) -> void;
+
     // Draws the icons of the Viewer as billboards through the 3D pipeline (D413): flat planes that face the camera, with a fixed size on screen, tested against
     // the depth so a wall hides them. Each icon is a dark outline (translucent lines), its unfilled part (muted, translucent) and its filled part, in that order,
     // so the fill covers the inner half of the outline.
     // note: The pipeline has no alpha per vertex, so the icons are grouped by their opacity factor and each group draws with one alpha per call. The camera
     // changes every frame, so the vertices are rebuilt and uploaded every frame (a few quads).
+    // note: While there are instances it logs, at most every 2 seconds, what it got and where it put the first icon (a diagnostic, VW.26b C0).
     class IconPass
     {
     private:
@@ -59,5 +66,6 @@ export namespace DevTools::Viewer::Map::System
         Log& m_Log;
 
         std::vector<IconGroup> m_Groups{};
+        std::chrono::steady_clock::time_point m_LastReportAt{};
     };
 }

@@ -132,6 +132,8 @@ export namespace DevTools::Viewer::Options::Type
         ViewSounds,
         ViewInteraction,
 
+        IconTestRow,
+
         Count
     };
 
@@ -536,6 +538,9 @@ export namespace DevTools::Viewer::Options::Type
 
         { Flag::ViewInteraction, Group::Layers, Layer::Perception, Level::Custom, "ViewInteraction", "Agent interaction",
             "What the engine would have each Artemis agent use (the interaction of its View): a line to the target and the kind.", true },
+
+        { Flag::IconTestRow, Group::Development, Layer::Count, Level::Full, "IconTestRow", "Icon test row",
+            "Draws every icon of the Viewer in a row 3 world units in front of the camera, at the Icon size, with the shield and the health cycling from empty to full. It needs no agent, no Views and no Perception level, only the master Draw overlay. To check that the icon pass draws.", false },
     } };
 
     inline constexpr std::array<ScalarInfo, k_ScalarCount> k_Scalars

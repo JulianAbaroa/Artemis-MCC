@@ -16,6 +16,7 @@ import Perception.Entities.Type;
 import Views.View.Type;
 import Views.View.System;
 import Bridge.Codec.Tick.Type;
+import DevTools.Viewer.Camera.Type;
 import DevTools.Viewer.Format.System;
 import DevTools.Viewer.Geometry.Type;
 import DevTools.Viewer.Geometry.System;
@@ -34,6 +35,7 @@ namespace
     using Common::Math::Type::Vec3;
     using Bridge::Codec::Tick::Type::Tick;
     using Views::View::Type::InteractionMark;
+    using DevTools::Viewer::Camera::Type::CameraFrame;
     using DevTools::Viewer::Interpolation::Type::FramePoses;
     using Views::View::Type::View;
     using Views::View::System::InteractionMarkOf;
@@ -42,9 +44,15 @@ namespace
     using DevTools::Viewer::Geometry::System::AppendBillboardOutline;
     using DevTools::Viewer::Geometry::System::AppendBillboardTriangles;
     using DevTools::Viewer::Geometry::System::ClipIconAtHeight;
+    using DevTools::Viewer::Geometry::System::IconTestColorOf;
+    using DevTools::Viewer::Geometry::System::IconTestCycle;
+    using DevTools::Viewer::Geometry::System::IconTestFillOf;
+    using DevTools::Viewer::Geometry::System::IconTestRowOffset;
     using DevTools::Viewer::Geometry::System::IconWorldSize;
     using DevTools::Viewer::Geometry::Type::Icon;
+    using DevTools::Viewer::Geometry::Type::IconId;
     using DevTools::Viewer::Geometry::Type::IconOf;
+    using DevTools::Viewer::Geometry::Type::k_IconCount;
     using DevTools::Viewer::Map::Type::IconGroup;
     using DevTools::Viewer::Map::Type::IconInstance;
     using DevTools::Viewer::Map::Type::VertexBatch;
@@ -60,6 +68,10 @@ namespace
     // World units. The icon of an interaction floats over the entity of its target, and over the eye of the agent when there is no target.
     constexpr float k_TargetIconLift{ 0.5f };
     constexpr float k_HeadIconLift{ 0.4f };
+    // World units in front of the camera of the test row.
+    constexpr float k_IconTestRowDistance{ 3.0f };
+    // The diagnostic log of the pass is at most this often.
+    constexpr std::chrono::seconds k_ReportInterval{ 2 };
 
     // return: The group of the opacity factor, taking a free one (or a new one) when no group has it yet.
     auto GroupFor(std::vector<IconGroup>& groups, float alpha) -> IconGroup&
@@ -140,6 +152,20 @@ namespace DevTools::Viewer::Map::System
         }
     }
 
+    auto AppendIconTestRow(std::vector<IconInstance>& out, const CameraFrame& camera, double seconds, float sizePx) -> void
+    {
+        const Vec3 anchor{ camera.Eye.X + camera.Forward.X * k_IconTestRowDistance, camera.Eye.Y + camera.Forward.Y * k_IconTestRowDistance,
+            camera.Eye.Z + camera.Forward.Z * k_IconTestRowDistance };
+        const float cycle{ IconTestCycle(seconds) };
+
+        for (std::size_t i{ 0 }; i < k_IconCount; ++i)
+        {
+            const IconId id{ static_cast<IconId>(i) };
+            out.push_back(IconInstance{ .Icon = id, .Anchor = anchor, .SizePx = sizePx, .OffsetPx = Vec2{ IconTestRowOffset(i, k_IconCount, sizePx), 0.0f },
+                .Fill = IconTestColorOf(id), .FillFraction = IconTestFillOf(id, cycle), .Alpha = 1.0f });
+        }
+    }
+
     auto IconPass::Upload(ID3D11Device* device, ID3D11DeviceContext* context, std::span<const IconInstance> instances, const CameraFrame& camera,
         std::uint32_t targetHeight) -> void
     {
@@ -188,6 +214,35 @@ namespace DevTools::Viewer::Map::System
             UploadBatch(device, context, group.Empty, m_Log);
             UploadBatch(device, context, group.Full, m_Log);
         }
+
+        if (instances.empty()) return;
+
+        const auto now{ std::chrono::steady_clock::now() };
+        if (now - m_LastReportAt < k_ReportInterval) return;
+
+        m_LastReportAt = now;
+
+        std::size_t groups{ 0 };
+        std::size_t outline{ 0 };
+        std::size_t empty{ 0 };
+        std::size_t full{ 0 };
+        for (const IconGroup& group : m_Groups)
+        {
+            if (!group.IsUsed) continue;
+
+            ++groups;
+            outline += group.Outline.Scratch.size();
+            empty += group.Empty.Scratch.size();
+            full += group.Full.Scratch.size();
+        }
+
+        const IconInstance& first{ instances.front() };
+        const Vec3 toFirst{ first.Anchor.X - camera.Eye.X, first.Anchor.Y - camera.Eye.Y, first.Anchor.Z - camera.Eye.Z };
+        const float depth{ Common::Math::System::Dot(camera.Forward, toFirst) };
+
+        m_Log.Message("[IconPass] INFO: {} instances in {} groups, vertices outline {} empty {} full {}. First icon {} at ({:.2f}, {:.2f}, {:.2f}), depth {:.2f}, size {:.4f} wu ({} px, frame height {}, focal {:.3f}), alpha {:.2f}.",
+            instances.size(), groups, outline, empty, full, static_cast<int>(first.Icon), first.Anchor.X, first.Anchor.Y, first.Anchor.Z, depth,
+            IconWorldSize(first.SizePx, targetHeight, depth, camera.FocalY), first.SizePx, targetHeight, camera.FocalY, first.Alpha);
     }
 
     auto IconPass::Draw(ID3D11DeviceContext* context, GpuPipeline& pipeline) -> void

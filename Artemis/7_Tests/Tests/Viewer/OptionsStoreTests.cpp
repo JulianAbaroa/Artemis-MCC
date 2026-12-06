@@ -784,3 +784,17 @@ TEST(OptionsStoreTests, TheIconSizeHasItsKeyDefaultAndRange)
     store.SetScalar(Scalar::IconSize, 1.0f);
     EXPECT_FLOAT_EQ(store.GetScalar(Scalar::IconSize), 10.0f);
 }
+
+TEST(OptionsStoreTests, TheIconTestRowIsADevelopmentFlagWithoutLayerAndOffByDefault)
+{
+    OptionsStore store{};
+    const FlagInfo& info{ k_Flags[static_cast<std::size_t>(Flag::IconTestRow)] };
+
+    EXPECT_STREQ(info.Key, "IconTestRow");
+    EXPECT_EQ(info.Owner, Layer::Count);
+    EXPECT_FALSE(store.IsEnabled(Flag::IconTestRow));
+
+    store.SetEnabled(Flag::IconTestRow, true);
+    EXPECT_TRUE(store.IsEnabled(Flag::IconTestRow));
+    EXPECT_NE(Snapshot(store).find("Viewer_IconTestRow=1"), std::string::npos);
+}

@@ -288,6 +288,12 @@ namespace DevTools::Viewer::Map::System
                     AppendInteractionIcons(m_IconInstances, *tick, m_SceneService.GetObsRows(), m_FramePoses, m_OptionsStore.GetScalar(Scalar::IconSize), interactionDim);
                 }
 
+                if (m_OptionsStore.IsEnabled(Flag::IconTestRow))
+                {
+                    const double seconds{ std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() };
+                    AppendIconTestRow(m_IconInstances, m_SceneService.GetCameraFrame(), seconds, m_OptionsStore.GetScalar(Scalar::IconSize));
+                }
+
                 m_IconPass.Upload(frame.Device, frame.Context, m_IconInstances, m_SceneService.GetCameraFrame(), frame.Height);
             }
 
