@@ -49,6 +49,7 @@ export namespace Engine::Render::Type
         Multisampled,       // the bound target has more than one sample
         Declined,           // the handlers did not draw
         OpaqueNotDrawn,     // the translucent stage found no draw of the opaque stage in the frame, so there is no depth of the overlay to follow
+        TranslucentNoGameDepth, // the opaque stage drew in the depth of the game but the translucent point has no depth stencil bound: nothing is drawn there
         Failed              // a handler threw
     };
 
@@ -127,7 +128,7 @@ export namespace Engine::Render::Type
         Overlay,        // depth test without depth write
         Translucent,    // depth test without depth write, blended by alpha
         DepthOnly,      // depth test and depth write, no color written, pushed away from the camera so the wireframe of the same mesh wins
-        Wireframe       // depth test without depth write, wireframe lines with no bias
+        Wireframe       // depth test without depth write, wireframe lines (the depth pull of the vertex shaders applies, as to every surface)
     };
 
     // Depth pull (D414): the constant buffer b0 of the vertex shaders, 80 bytes as the shader declares it. The shader gives each vertex
@@ -436,16 +437,21 @@ export namespace Engine::Render::Type
     {
         Own,                // the depth of the overlay (the game bound no depth stencil), the fallback
         GameBound,          // the depth stencil the game had bound, writable
-        GameWritableView,   // a view of the resource of the game depth made by the render service, because the bound one is read only
+        GameWritableView,   // a view of the resource of the game depth made by the render service, because the bound one is read only (Opaque stage)
+        GameReadOnly,       // the read only depth stencil the game had bound, as it is: the Translucent stage writes no depth, so it needs no writable view
         Failed              // the view could not be made, the depth of the overlay is used
     };
 
-    // return: How the scene point gets the game depth. Failed is never returned: it is what a creation that fails turns GameWritableView into.
-    constexpr auto ChooseSceneDepthMode(bool hasDepthStencil, bool isReadOnly) -> SceneDepthMode
+    // return: How a stage of the scene gets the game depth. Failed is never returned: it is what a creation that fails turns GameWritableView into.
+    // note: Only the Opaque stage writes depth, so only it needs a writable view when the bound depth stencil is read only. Binding a writable view of the
+    // resource unbinds it from any shader resource slot the game reads it in, and the state guard restores only some of them, so the Translucent stage
+    // uses the read only one as it is.
+    constexpr auto ChooseSceneDepthMode(bool hasDepthStencil, bool isReadOnly, SceneStage stage) -> SceneDepthMode
     {
         if (!hasDepthStencil) return SceneDepthMode::Own;
+        if (!isReadOnly) return SceneDepthMode::GameBound;
 
-        return isReadOnly ? SceneDepthMode::GameWritableView : SceneDepthMode::GameBound;
+        return stage == SceneStage::Translucent ? SceneDepthMode::GameReadOnly : SceneDepthMode::GameWritableView;
     }
 
     // return: Whether the flags of a depth stencil view make the depth read only.
@@ -461,6 +467,7 @@ export namespace Engine::Render::Type
         case SceneDepthMode::Own: return "own";
         case SceneDepthMode::GameBound: return "game, bound view";
         case SceneDepthMode::GameWritableView: return "game, writable view";
+        case SceneDepthMode::GameReadOnly: return "game, read only view";
         case SceneDepthMode::Failed: return "failed, own";
         }
 

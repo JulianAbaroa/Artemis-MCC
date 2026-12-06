@@ -78,6 +78,16 @@ namespace Engine::Render::System
             m_VertexStrides.data(), m_VertexOffsets.data());
         m_Context->IASetIndexBuffer(m_IndexBuffer.Get(), m_IndexFormat, m_IndexOffset);
 
+        // note: The targets go back first. Putting a shader resource view back on a resource that is still bound as our depth stencil would be nulled by the runtime.
+        ID3D11RenderTargetView* renderTargets[k_TargetSlots]{};
+        UINT targetCount{ 0 };
+        for (UINT i = 0; i < k_TargetSlots; ++i)
+        {
+            renderTargets[i] = m_RenderTargets[i].Get();
+            if (renderTargets[i] != nullptr) targetCount = i + 1;
+        }
+        m_Context->OMSetRenderTargets(targetCount, renderTargets, m_DepthStencil.Get());
+
         ID3D11Buffer* vertexConstantBuffer = m_VertexConstantBuffer.Get();
         m_Context->VSSetShader(m_VertexShader.Get(), nullptr, 0);
         m_Context->VSSetConstantBuffers(0, 1, &vertexConstantBuffer);
@@ -101,14 +111,6 @@ namespace Engine::Render::System
 
         m_Context->RSSetScissorRects(m_ScissorCount, m_ScissorCount > 0 ? m_Scissors.data() : nullptr);
 
-        ID3D11RenderTargetView* renderTargets[k_TargetSlots]{};
-        UINT targetCount{ 0 };
-        for (UINT i = 0; i < k_TargetSlots; ++i)
-        {
-            renderTargets[i] = m_RenderTargets[i].Get();
-            if (renderTargets[i] != nullptr) targetCount = i + 1;
-        }
-        m_Context->OMSetRenderTargets(targetCount, renderTargets, m_DepthStencil.Get());
         m_Context->SetPredication(m_Predicate.Get(), m_PredicateValue);
         m_Context->OMSetDepthStencilState(m_DepthState.Get(), m_StencilRef);
         m_Context->OMSetBlendState(m_BlendState.Get(), m_BlendFactor.data(), m_SampleMask);

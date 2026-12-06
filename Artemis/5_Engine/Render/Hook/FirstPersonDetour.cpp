@@ -197,8 +197,15 @@ namespace Engine::Render::Hook
         const bool isOpaqueHooked{ this->InstallOne("opaque color pass", k_OpaqueColorPassPrologue, k_OpaqueColorPassRva,
             reinterpret_cast<void*>(&HookedOpaque), reinterpret_cast<void**>(&s_OriginalOpaque), m_OpaqueAddress) };
 
+        // note: The flag goes up before the hook is enabled, so no frame has the hook drawing the Translucent stage while the Opaque stage still draws every
+        // surface (a surface would be drawn in both stages). The other order only loses the translucent surfaces of a frame.
+        m_RenderStore.SetTransparentPassHooked(isOpaqueHooked);
+
         const bool isTransparentHooked{ this->InstallOne("transparent pass", k_TransparentPassPrologue, k_TransparentPassRva,
             reinterpret_cast<void*>(&HookedTransparent), reinterpret_cast<void**>(&s_OriginalTransparent), m_TransparentAddress) };
+
+        // note: The Translucent stage needs the Opaque one, whose draw it follows. Without the hook the first point draws every surface.
+        if (!isTransparentHooked) m_RenderStore.SetTransparentPassHooked(false);
 
         if (!isModelHooked && !isUnitHooked && !isDepthPassHooked && !isOpaqueHooked && !isTransparentHooked)
         {
@@ -214,9 +221,6 @@ namespace Engine::Render::Hook
 
         m_IsInstalled.store(true);
         m_RenderStore.SetFirstPersonHooksInstalled(isModelHooked, isUnitHooked, isDepthPassHooked, isOpaqueHooked);
-
-        // note: The Translucent stage needs the Opaque one, whose draw it follows. Without it the first point draws every surface.
-        m_RenderStore.SetTransparentPassHooked(isTransparentHooked && isOpaqueHooked);
         return true;
     }
 

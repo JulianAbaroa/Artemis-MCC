@@ -18,6 +18,7 @@ namespace
     using Engine::Render::Type::FormatName;
     using Engine::Render::Type::IsReadOnlyDepth;
     using Engine::Render::Type::SceneDepthMode;
+    using Engine::Render::Type::SceneStage;
     using Engine::Render::Type::SceneDepthModeName;
 }
 
@@ -36,9 +37,9 @@ namespace Engine::Render::System
 
             if (bound != nullptr) bound->GetDesc(&desc);
 
-            mode = ChooseSceneDepthMode(bound != nullptr, bound != nullptr && IsReadOnlyDepth(desc.Flags));
+            mode = ChooseSceneDepthMode(bound != nullptr, bound != nullptr && IsReadOnlyDepth(desc.Flags), frame.Stage);
 
-            if (mode == SceneDepthMode::GameBound)
+            if (mode == SceneDepthMode::GameBound || mode == SceneDepthMode::GameReadOnly)
             {
                 keep = bound;
             }
@@ -77,6 +78,9 @@ namespace Engine::Render::System
             frame.DepthStencil = keep.Get();
             frame.IsGameDepth = true;
         }
+
+        // note: The telemetry and the log follow the Opaque stage, the one that chooses the depth of the frame.
+        if (frame.Stage != SceneStage::Opaque) return;
 
         m_RenderStore.SetSceneDepthMode(mode, static_cast<std::int32_t>(result));
 
