@@ -73,6 +73,21 @@ export namespace DevTools::Viewer::Style::Type
     // The Agent interaction block of the Perception layer (D410): a warm white, far from the red and blue of the teams and from the other blocks.
     inline constexpr Color k_ViewInteraction{ 0.95f, 0.92f, 0.80f };
 
+    // The icons of the Viewer (ICN.1, D412). The colors are the ones of the style of the videos.
+    // The color of the AI of the episode (ESTILO). It changes with each episode, so it is one constant to edit.
+    inline constexpr Color k_IconAi{ 0.608f, 0.906f, 1.000f };
+    inline constexpr Color k_IconHealth{ 0.435f, 0.816f, 0.541f };
+    // Bone: the kind of an interaction and the neutral icons.
+    inline constexpr Color k_IconNeutral{ 0.933f, 0.945f, 0.953f };
+    // Muted: the part of an icon that is not filled, drawn at k_IconEmptyAlpha.
+    inline constexpr Color k_IconEmpty{ 0.561f, 0.608f, 0.639f };
+    inline constexpr float k_IconEmptyAlpha{ 0.35f };
+    // The dark outline every icon has so it reads over a light sky and at a small size. The width is a factor of the line width (3 px at 1080 by default,
+    // so 0.67 is about 2 px). Both to tune in game.
+    inline constexpr Color k_IconOutline{ 0.0f, 0.0f, 0.0f };
+    inline constexpr float k_IconOutlineAlpha{ 0.75f };
+    inline constexpr float k_IconOutlineWidth{ 0.67f };
+
     inline constexpr Color k_LimitKill{ 0.90f, 0.30f, 0.30f };
     inline constexpr Color k_LimitSoftKill{ 0.95f, 0.55f, 0.20f };
     inline constexpr Color k_LimitSafe{ 0.40f, 0.85f, 0.50f };

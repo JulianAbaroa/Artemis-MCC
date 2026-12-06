@@ -24,6 +24,7 @@ export namespace DevTools::Viewer::Camera::System
         using Matrix = Common::Math::Type::Matrix;
         using GameCamera = Engine::Base::Memory::Type::GameCamera::GameCamera;
         using GameCameraService = Engine::Base::Memory::System::GameCameraService;
+        using CameraFrame = DevTools::Viewer::Camera::Type::CameraFrame;
         using Lens = DevTools::Viewer::Camera::Type::Lens;
         using Viewport = DevTools::Viewer::Camera::Type::Viewport;
         using Ray = DevTools::Viewer::Camera::Type::Ray;
@@ -57,6 +58,9 @@ export namespace DevTools::Viewer::Camera::System
         auto GetForward() const -> Vec3;
         auto GetRight() const -> Vec3;
         auto GetUp() const -> Vec3;
+
+        // return: The render pose as a frame for what is drawn facing the camera (the icons): eye, axes and the vertical focal term of the projection.
+        auto GetFrame() const -> CameraFrame;
 
         // The aim of the render pose, in radians (yaw around the world up, pitch above the horizon).
         auto GetYaw() const -> float;

@@ -157,6 +157,7 @@ export namespace DevTools::Viewer::Options::Type
         LineWidth,
         ObsArrowLength,
         PolicyArrowLength,
+        IconSize,
         AnnouncerVolume,
 
         Count
@@ -580,6 +581,9 @@ export namespace DevTools::Viewer::Options::Type
 
         { Scalar::PolicyArrowLength, Group::Layers, Layer::Perception, "PolicyArrowLength", "Policy arrow length",
             "Length in world units of an objective arrow that reaches the saturation of what the policy receives (a target far away). In the Policy mode of Objective arrows an arrow is this long times tanh(d / 15), d being its distance to the target in world units.", 30.0f, 5.0f, 60.0f, "%.0f" },
+
+        { Scalar::IconSize, Group::Layers, Layer::Perception, "IconSize", "Icon size (px)",
+            "Side in pixels, at 1080 of frame height, of every icon the Viewer draws over the game (the kind of an interaction). It scales with the height of the frame.", 20.0f, 10.0f, 48.0f, "%.0f" },
 
         { Scalar::AnnouncerVolume, Group::Camera, Layer::Count, "AnnouncerVolume", "Announcer volume",
             "Volume of the announcer of the match (\"Flag stolen\", \"Capture the flag\", the start of the round), from 0 to 100. It does not change the other effects. At 100 the game is left untouched.", 100.0f, 0.0f, 100.0f, "%.0f%%" },

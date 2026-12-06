@@ -9,7 +9,10 @@ namespace
     namespace VecMath = Common::Math::System;
 
     using Engine::Render::Type::Vertex;
+    using Common::Math::Type::Vec2;
     using Common::Math::Type::Vec3;
+    using DevTools::Viewer::Geometry::Type::Icon;
+    using Engine::Render::Type::ScaledLineWidth;
     using DevTools::Viewer::Style::Type::Color;
     using Common::ZoneShape::Type::ZoneShape;
     using Common::ZoneShape::Type::ZoneShapeKind;
@@ -20,6 +23,62 @@ namespace
     constexpr float k_HeadLength{ 0.45f };
     constexpr float k_HeadWidth{ 0.2f };
     constexpr float k_Minimum{ 1e-5f };
+    // Twice the area under which a piece cut from an icon triangle is a sliver and is dropped.
+    constexpr float k_MinimumPieceArea{ 1e-9f };
+
+    // return: The part of a triangle on one side of the line y = height, as a convex polygon (Sutherland-Hodgman). Empty when nothing is left.
+    auto ClipTriangle(const std::array<Vec2, 3>& triangle, float height, bool isBelow) -> std::vector<Vec2>
+    {
+        const auto isInside = [&](const Vec2& p) { return isBelow ? p.Y <= height : p.Y >= height; };
+        const auto crossing = [&](const Vec2& a, const Vec2& b)
+        {
+            const float t{ (height - a.Y) / (b.Y - a.Y) };
+            return Vec2{ a.X + (b.X - a.X) * t, height };
+        };
+
+        std::vector<Vec2> polygon{};
+        for (std::size_t i{ 0 }; i < 3; ++i)
+        {
+            const Vec2& current{ triangle[i] };
+            const Vec2& previous{ triangle[(i + 2) % 3] };
+
+            if (isInside(current))
+            {
+                if (!isInside(previous)) polygon.push_back(crossing(previous, current));
+                polygon.push_back(current);
+            }
+            else if (isInside(previous))
+            {
+                polygon.push_back(crossing(previous, current));
+            }
+        }
+
+        return polygon;
+    }
+
+    // Appends a convex polygon as a fan of triangles, without the ones that have no area.
+    auto AppendFan(std::vector<Vec2>& out, const std::vector<Vec2>& polygon) -> void
+    {
+        for (std::size_t i{ 1 }; i + 1 < polygon.size(); ++i)
+        {
+            const Vec2& a{ polygon[0] };
+            const Vec2& b{ polygon[i] };
+            const Vec2& c{ polygon[i + 1] };
+            const float twiceArea{ (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X) };
+            if (twiceArea <= k_MinimumPieceArea) continue;
+
+            out.push_back(a);
+            out.push_back(b);
+            out.push_back(c);
+        }
+    }
+
+    auto BillboardPoint(const Vec2& p, const Vec3& anchor, const Vec3& right, const Vec3& up, float size, const Vec2& offset, const Color& color) -> Vertex
+    {
+        const float x{ (p.X + offset.X) * size };
+        const float y{ (p.Y + offset.Y) * size };
+        return Vertex{ anchor.X + right.X * x + up.X * y, anchor.Y + right.Y * x + up.Y * y, anchor.Z + right.Z * x + up.Z * y, color.R, color.G, color.B };
+    }
 
     struct Basis
     {
@@ -313,6 +372,61 @@ namespace DevTools::Viewer::Geometry::System
             quad(2, 3, 7, 6);
             quad(1, 2, 6, 5);
             quad(3, 0, 4, 7);
+        }
+    }
+
+    auto IconWorldSize(float sizePx, std::uint32_t targetHeight, float depth, float focalY) -> float
+    {
+        if (targetHeight == 0 || !(focalY > 0.0f) || !(depth > 0.0f) || !(sizePx > 0.0f)) return 0.0f;
+
+        return ScaledLineWidth(sizePx, targetHeight) * depth / (focalY * 0.5f * static_cast<float>(targetHeight));
+    }
+
+    auto ClipIconAtHeight(const Icon& icon, float fraction, std::vector<Vec2>& below, std::vector<Vec2>& above) -> void
+    {
+        const float fill{ IconFillOf(fraction) };
+        const float height{ -0.5f + fill };
+
+        for (std::size_t i{ 0 }; i + 2 < icon.Indices.size(); i += 3)
+        {
+            const std::array<Vec2, 3> triangle{ icon.Vertices[icon.Indices[i]], icon.Vertices[icon.Indices[i + 1]], icon.Vertices[icon.Indices[i + 2]] };
+
+            // note: At the ends nothing is cut, so a full or an empty icon keeps its triangles as they are.
+            if (fill <= 0.0f)
+            {
+                above.insert(above.end(), triangle.begin(), triangle.end());
+                continue;
+            }
+
+            if (fill >= 1.0f)
+            {
+                below.insert(below.end(), triangle.begin(), triangle.end());
+                continue;
+            }
+
+            AppendFan(below, ClipTriangle(triangle, height, true));
+            AppendFan(above, ClipTriangle(triangle, height, false));
+        }
+    }
+
+    auto AppendBillboardTriangles(std::vector<Vertex>& out, std::span<const Vec2> points, const Vec3& anchor, const Vec3& right, const Vec3& up, float size,
+        const Vec2& offset, const Color& color) -> void
+    {
+        for (const Vec2& p : points) out.push_back(BillboardPoint(p, anchor, right, up, size, offset, color));
+    }
+
+    auto AppendBillboardOutline(std::vector<Vertex>& out, const Icon& icon, const Vec3& anchor, const Vec3& right, const Vec3& up, float size,
+        const Vec2& offset, const Color& color) -> void
+    {
+        for (const auto& contour : icon.Contours)
+        {
+            for (std::size_t i{ 0 }; i < contour.Count; ++i)
+            {
+                const Vec2& a{ icon.Vertices[contour.First + i] };
+                const Vec2& b{ icon.Vertices[contour.First + (i + 1) % contour.Count] };
+                out.push_back(BillboardPoint(a, anchor, right, up, size, offset, color));
+                out.push_back(BillboardPoint(b, anchor, right, up, size, offset, color));
+            }
         }
     }
 }

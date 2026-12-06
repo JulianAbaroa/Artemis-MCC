@@ -144,6 +144,8 @@
     <ClCompile Include="Map\System\MapPass.ixx" />
     <ClCompile Include="Map\System\MapService.cpp" />
     <ClCompile Include="Map\System\MapService.ixx" />
+    <ClCompile Include="Map\System\IconPass.cpp" />
+    <ClCompile Include="Map\System\IconPass.ixx" />
     <ClCompile Include="Map\System\ObsPass.cpp" />
     <ClCompile Include="Map\System\ObsPass.ixx" />
     <ClCompile Include="Map\System\RaycastPass.cpp" />

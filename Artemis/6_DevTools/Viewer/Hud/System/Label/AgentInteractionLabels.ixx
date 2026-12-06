@@ -17,12 +17,12 @@ export namespace DevTools::Viewer::Hud::System
         AgentInteractionLabels() = default;
         ~AgentInteractionLabels() = default;
 
-        // Adds one label for each agent whose View has an interaction: its kind in text next to the entity of the target, or over the head of the agent when the
-        // target is not in the tick. The color is the one of the block.
+        // Adds one label for each agent whose View has an interaction: its kind in text, and its detail (the seat, the weapon action), next to the entity of the
+        // target, or over the head of the agent when the target is not in the tick. The color is the one of the block.
+        // note: The caller asks for it only at the Full level of Perception. The kind as an icon is the IconPass's (ICN.1).
         // param rows: The rows of Players (and of the ViewTable) drawn, only agents (VW.17a).
-        // param isFull: Adds the detail of the interaction (the seat, the weapon action).
         // param dim: The opacity factor of the block (the focus dims it, k_ViewDimFactor).
         // note: The positions are the ones of the tick, with no interpolation offset.
-        static auto Collect(LabelCanvas& canvas, const LabelContext& context, const std::vector<std::size_t>& rows, bool isFull, float dim) -> void;
+        static auto Collect(LabelCanvas& canvas, const LabelContext& context, const std::vector<std::size_t>& rows, float dim) -> void;
     };
 }
