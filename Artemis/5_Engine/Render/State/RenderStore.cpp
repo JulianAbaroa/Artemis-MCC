@@ -12,7 +12,6 @@ namespace
     using Engine::Render::Type::DrawPlace;
     using Engine::Render::Type::MaskPairKind;
     using Engine::Render::Type::MaskTextures;
-    using Engine::Render::Type::ProbePhase;
     using Engine::Render::Type::SceneDepthMode;
     using Engine::Render::Type::SceneStatus;
 
@@ -204,48 +203,6 @@ namespace Engine::Render::State
         return m_FirstPersonUnitLastFrame.load(std::memory_order_relaxed) != 0;
     }
 
-    auto RenderStore::IsSceneGameDepthRequested() const -> bool
-    {
-        return m_IsSceneGameDepthRequested.load(std::memory_order_relaxed);
-    }
-
-    auto RenderStore::SetSceneGameDepthRequested(bool isRequested) -> void
-    {
-        m_IsSceneGameDepthRequested.store(isRequested, std::memory_order_relaxed);
-    }
-
-    auto RenderStore::SetGameDepthBiasValues(int bias, float slope) -> void
-    {
-        m_GameDepthBias.store(bias, std::memory_order_relaxed);
-        m_GameDepthSlopeBias.store(slope, std::memory_order_relaxed);
-    }
-
-    auto RenderStore::GetGameDepthBias() const -> int
-    {
-        return m_GameDepthBias.load(std::memory_order_relaxed);
-    }
-
-    auto RenderStore::SetGamePullValues(float objects, float lines) -> void
-    {
-        m_GamePullObjects.store(objects, std::memory_order_relaxed);
-        m_GamePullLines.store(lines, std::memory_order_relaxed);
-    }
-
-    auto RenderStore::GetGamePullObjects() const -> float
-    {
-        return m_GamePullObjects.load(std::memory_order_relaxed);
-    }
-
-    auto RenderStore::GetGamePullLines() const -> float
-    {
-        return m_GamePullLines.load(std::memory_order_relaxed);
-    }
-
-    auto RenderStore::GetGameDepthSlopeBias() const -> float
-    {
-        return m_GameDepthSlopeBias.load(std::memory_order_relaxed);
-    }
-
     auto RenderStore::SetSceneDepthMode(SceneDepthMode mode, std::int32_t result) -> void
     {
         m_SceneDepthResult.store(result, std::memory_order_relaxed);
@@ -271,11 +228,6 @@ namespace Engine::Render::State
     auto RenderStore::GetGameDepthView(const ID3D11Resource* resource) const -> ID3D11DepthStencilView*
     {
         return resource != nullptr && m_GameDepthResource.Get() == resource ? m_GameDepthView.Get() : nullptr;
-    }
-
-    auto RenderStore::GetProbe() -> OverlayProbeStore&
-    {
-        return m_Probe;
     }
 
     auto RenderStore::GetPresentThread() const -> std::uint32_t
@@ -506,10 +458,6 @@ namespace Engine::Render::State
         m_GameDepthView.Reset();
         m_GameDepthResource.Reset();
         this->ReleaseMaskTextures();
-
-        // A resize or a shutdown cancels the probe: its textures are of the old targets.
-        m_Probe.Release();
-        m_Probe.SetPhase(ProbePhase::Idle);
     }
 
     auto RenderStore::Cleanup() -> void

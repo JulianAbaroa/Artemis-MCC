@@ -34,6 +34,9 @@ namespace
     using Engine::Base::Memory::Type::FrameClock::InterpolationState;
     using Engine::Base::Memory::Type::GameCamera::GameCamera;
 
+    using Engine::Render::Type::k_DepthPullLines;
+    using Engine::Render::Type::k_DepthPullObjects;
+
     using DevTools::Viewer::Camera::Type::Viewport;
     using DevTools::Viewer::Collidable::Type::SceneTickOf;
     using DevTools::Viewer::Collidable::Type::ShareObjects;
@@ -110,7 +113,7 @@ namespace DevTools::Viewer::Map::System
             return false;
         }
 
-        // The camera takes the depth row of the game when the overlay draws in the depth of the game (Q110 game depth test, temporary).
+        // The camera takes the depth row of the game when the overlay draws in the depth of the game.
         m_SceneService.SetGameDepth(frame.IsGameDepth);
 
         // note: One choice for the whole frame. The camera, the passes, the labels, the selection and the meshes all come from the same scene (D294).
@@ -429,8 +432,8 @@ namespace DevTools::Viewer::Map::System
         const GpuTimingScope gpuTiming{ m_Profiler, context };
 
         // note: The frame of the game stays under what the Viewer draws, so the color is never cleared. The depth is the Viewer's own and is
-        // cleared to 0, the far value of the reversed depth, unless it is the depth of the game (Q110 game depth test, temporary): that one already
-        // has the world and the real bipeds, so it is neither cleared nor filled with the depth only passes.
+        // cleared to 0, the far value of the reversed depth, unless it is the depth of the game (D414): that one already has
+        // the world, the real bipeds and the sky, so it is neither cleared nor filled with the depth only passes. The depth of the overlay is the fallback.
         if (!frame.IsGameDepth)
         {
             context->ClearDepthStencilView(frame.DepthStencil, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 0.0f, 0);
@@ -450,13 +453,10 @@ namespace DevTools::Viewer::Map::System
         m_GpuPipeline.UpdateMask(context, frame.Mask, frame.Width, frame.Height, frame.ColorScale);
         m_GpuPipeline.SetLineWidth(m_OptionsStore.GetScalar(Scalar::LineWidth));
 
-        // The overlay is pulled toward the camera in the depth of the game, so it wins the ties with the real geometry (Q110 game depth test, temporary).
-        m_GpuPipeline.SetSceneDepthBias(frame.IsGameDepth, static_cast<int>(std::lround(m_OptionsStore.GetScalar(Scalar::GameDepthBias))),
-            m_OptionsStore.GetScalar(Scalar::GameDepthSlopeBias));
-
-        // The depth pull of each pass (Q110 game depth pull, temporary): the models of the objects get the big one, everything else the small one.
-        const float pullObjects{ frame.IsGameDepth ? m_OptionsStore.GetScalar(Scalar::GamePullObjects) : 0.0f };
-        const float pullLines{ frame.IsGameDepth ? m_OptionsStore.GetScalar(Scalar::GamePullLines) : 0.0f };
+        // The overlay is pulled toward the camera in the depth of the game, so it wins the ties with the real geometry (D414). The pull is in world
+        // units, a rasterizer bias is not uniform in that depth. The models of the objects get the big one, everything else the small one.
+        const float pullObjects{ frame.IsGameDepth ? k_DepthPullObjects : 0.0f };
+        const float pullLines{ frame.IsGameDepth ? k_DepthPullLines : 0.0f };
         m_GpuPipeline.SetDepthPull(pullLines);
 
         m_Profiler.MarkGpu(context, Gpu::Clear);

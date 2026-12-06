@@ -12,9 +12,7 @@ match setup (LS.2, D286): `MatchSetupService` takes one request (`preset?`, `map
 match or at a round break, always in the order preset, map variant, roster. `PresetService` and `MapVariantService` only read, plan and write
 buffers they are given; they keep no request and no result.
 
-Q110 probe (temporary): `Engine.Base.Memory.Type` has the signatures of the 11 passes the game draws after the opaque color pass 0x26E500 (`k_ProbePass<Letter>Prologue` and `k_ProbePass<Letter>Rva`, a to k, with the tables `k_ProbePassPrologues` and `k_ProbePassRvas` and the window `k_ProbePassWindow` 0), read from haloreach.dll MD5 012f4079... up to the first instruction with a relative displacement. `Engine.Render` hooks them with `OverlayProbeDetour` only to measure. They leave with the probe.
-
-Q110 game depth test (temporary): `GameCamera` also has `M22` and `M32` (`k_ProjectionM22` 0x28 and `k_ProjectionM32` 0x2C of s_render_projection, the depth row of the game projection, `Parse` requires them finite and does not reject them by sign). The Viewer uses them so the depth of the overlay is the same function of the distance as the one of the game.
+Depth row of the game projection (D414): `GameCamera` also has `M22` and `M32` (`k_ProjectionM22` 0x28 and `k_ProjectionM32` 0x2C of s_render_projection, the depth row of the game projection, `Parse` requires them finite and does not reject them by sign). The Viewer uses them so the depth of the overlay is the same function of the distance as the one of the game, which is the depth the overlay is drawn in. `Engine.Base.Memory.Type` also has the signature and the RVA of the game pass that draws the transparent geometry after the opaque color pass (`k_TransparentPassPrologue`, `k_TransparentPassRva` 0x26ED8C, read from haloreach.dll MD5 012f4079... up to the first instruction with a relative displacement), measured by the Q110 probe.
 
 ## Does not
 - Capture the tick (`Engine.Capture`), apply actions (`Engine.Control`), launch matches (`Engine.Match`) or draw (`Engine.Render`).

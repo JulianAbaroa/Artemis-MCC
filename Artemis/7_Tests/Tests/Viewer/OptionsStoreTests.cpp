@@ -868,23 +868,6 @@ TEST(OptionsStoreTests, TheIconSizeHasItsKeyDefaultAndRange)
     EXPECT_FLOAT_EQ(store.GetScalar(Scalar::IconSize), 10.0f);
 }
 
-TEST(OptionsStoreTests, TheSceneGameDepthTestIsADevelopmentFlagWithoutLayerOffByDefaultAndRoundTrips)
-{
-    OptionsStore store{};
-    const FlagInfo& info{ k_Flags[static_cast<std::size_t>(Flag::SceneGameDepth)] };
-
-    EXPECT_STREQ(info.Key, "SceneGameDepth");
-    EXPECT_EQ(info.Owner, Layer::Count);
-    EXPECT_FALSE(store.IsEnabled(Flag::SceneGameDepth));
-
-    store.SetEnabled(Flag::SceneGameDepth, true);
-    EXPECT_NE(Snapshot(store).find("Viewer_SceneGameDepth=1"), std::string::npos);
-
-    OptionsStore loaded{};
-    loaded.Load("SceneGameDepth", "1");
-    EXPECT_TRUE(loaded.IsEnabled(Flag::SceneGameDepth));
-}
-
 TEST(OptionsStoreTests, TheIconTestRowIsADevelopmentFlagWithoutLayerAndOffByDefault)
 {
     OptionsStore store{};
@@ -899,49 +882,17 @@ TEST(OptionsStoreTests, TheIconTestRowIsADevelopmentFlagWithoutLayerAndOffByDefa
     EXPECT_NE(Snapshot(store).find("Viewer_IconTestRow=1"), std::string::npos);
 }
 
-TEST(OptionsStoreTests, TheGameDepthBiasSlidersAreDevelopmentScalarsWithTheirDefaultsAndRoundTrip)
+TEST(OptionsStoreTests, TheKeysOfTheGameDepthExperimentsAreIgnoredWhenLoaded)
 {
-    OptionsStore store{};
-    const ScalarInfo& bias{ k_Scalars[static_cast<std::size_t>(Scalar::GameDepthBias)] };
-    const ScalarInfo& slope{ k_Scalars[static_cast<std::size_t>(Scalar::GameDepthSlopeBias)] };
-
-    EXPECT_STREQ(bias.Key, "GameDepthBias");
-    EXPECT_STREQ(slope.Key, "GameDepthSlopeBias");
-    EXPECT_EQ(bias.Group, Group::Development);
-    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::GameDepthBias), 0.0f);
-    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::GameDepthSlopeBias), 0.0f);
-
-    store.SetScalar(Scalar::GameDepthBias, 5000.0f);
-    store.SetScalar(Scalar::GameDepthSlopeBias, 99.0f);
-    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::GameDepthBias), 5000.0f);
-    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::GameDepthSlopeBias), 16.0f);
-
-    const std::string text{ Snapshot(store) };
-    EXPECT_NE(text.find("Viewer_GameDepthBias=5000"), std::string::npos);
-
     OptionsStore loaded{};
+    loaded.Load("SceneGameDepth", "1");
     loaded.Load("GameDepthBias", "777");
-    EXPECT_FLOAT_EQ(loaded.GetScalar(Scalar::GameDepthBias), 777.0f);
-}
+    loaded.Load("GameDepthSlopeBias", "3");
+    loaded.Load("GamePullObjects", "1");
+    loaded.Load("GamePullLines", "1");
 
-
-TEST(OptionsStoreTests, TheGamePullSlidersAreDevelopmentScalarsWithTheirDefaultsAndRanges)
-{
-    OptionsStore store{};
-    const ScalarInfo& objects{ k_Scalars[static_cast<std::size_t>(Scalar::GamePullObjects)] };
-    const ScalarInfo& lines{ k_Scalars[static_cast<std::size_t>(Scalar::GamePullLines)] };
-
-    EXPECT_STREQ(objects.Key, "GamePullObjects");
-    EXPECT_STREQ(lines.Key, "GamePullLines");
-    EXPECT_EQ(objects.Group, Group::Development);
-    EXPECT_EQ(lines.Group, Group::Development);
-    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::GamePullObjects), 0.15f);
-    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::GamePullLines), 0.02f);
-
-    store.SetScalar(Scalar::GamePullObjects, 9.0f);
-    store.SetScalar(Scalar::GamePullLines, 9.0f);
-    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::GamePullObjects), 2.0f);
-    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::GamePullLines), 1.0f);
-
-    EXPECT_NE(Snapshot(store).find("Viewer_GamePullObjects=2"), std::string::npos);
+    const std::string text{ Snapshot(loaded) };
+    EXPECT_EQ(text.find("SceneGameDepth"), std::string::npos);
+    EXPECT_EQ(text.find("GameDepthBias"), std::string::npos);
+    EXPECT_EQ(text.find("GamePull"), std::string::npos);
 }

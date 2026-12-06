@@ -43,25 +43,6 @@ namespace
     using DevTools::Viewer::Director::System::ResolveMapName;
     using DevTools::Viewer::Director::Type::PovDecision;
     using DevTools::Viewer::Roster::System::DecidePossession;
-    using DevTools::Viewer::Options::State::OptionsStore;
-    using DevTools::Viewer::Options::Type::Flag;
-    using DevTools::Viewer::Options::Type::Level;
-
-    using DevTools::Viewer::Options::Type::k_Layers;
-
-    // Q110 probe (temporary): the flags of the Viewer that the report of the probe prints: the camera mode, Watch POV and the level of each layer.
-    auto DescribeProbeFlags(const OptionsStore& options, bool isFreeCamera) -> std::string
-    {
-        std::string text{ std::format("camera {} | watch POV {}", isFreeCamera ? "Free" : "Game", options.IsEnabled(Flag::WatchPov) ? "on" : "off") };
-
-        for (const auto& info : k_Layers)
-        {
-            const Level level{ options.GetLevel(info.Id) };
-            text += std::format(" | {} {}", info.Label, level == Level::Off ? "Off" : level == Level::Custom ? "Custom" : "Full");
-        }
-
-        return text;
-    }
 }
 
 export namespace DevTools::Viewer
@@ -159,16 +140,6 @@ export namespace DevTools::Viewer
                 const auto scenePasses{ m_SceneService.GetScenePasses() };
                 engine.m_RenderStore.SetFirstPersonMaskRequested(isActive && scenePasses.NeedMask);
                 engine.m_RenderStore.SetSceneDrawRequested(isActive);
-                engine.m_RenderStore.SetSceneGameDepthRequested(m_OptionsStore.IsEnabled(Flag::SceneGameDepth));
-                engine.m_RenderStore.SetGameDepthBiasValues(static_cast<int>(std::lround(m_OptionsStore.GetScalar(Scalar::GameDepthBias))),
-                    m_OptionsStore.GetScalar(Scalar::GameDepthSlopeBias));
-                engine.m_RenderStore.SetGamePullValues(m_OptionsStore.GetScalar(Scalar::GamePullObjects), m_OptionsStore.GetScalar(Scalar::GamePullLines));
-
-                // Q110 probe (temporary): the text of the flags is made only while a probe is pending.
-                if (engine.m_RenderStore.GetProbe().IsPending())
-                {
-                    engine.m_RenderStore.GetProbe().SetContextText(DescribeProbeFlags(m_OptionsStore, m_CameraStore.GetMode() == DevTools::Viewer::Camera::Type::Mode::Free));
-                }
 
                 // The game shows the observed player in the view of user 0 while the Viewer is active and the option is on. Without a request (the
                 // option off, no player selected) the request is withdrawn so the view goes back to the local player in the next frame of the game.

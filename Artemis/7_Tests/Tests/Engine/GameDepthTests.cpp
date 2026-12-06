@@ -1,0 +1,78 @@
+#include <gtest/gtest.h>
+#include <d3d11.h>
+
+import Engine.Render.State;
+import Engine.Render.Type;
+import std;
+
+// The overlay draws in the depth of the game (D414): the choice of the depth stencil and the pull of the vertex shaders as pure functions.
+
+TEST(GameDepthTests, SceneDepthModeIsTheBoundViewWhenWritableANewViewWhenReadOnlyAndOwnWithoutDepthStencil)
+{
+    using Engine::Render::Type::ChooseSceneDepthMode;
+    using Engine::Render::Type::IsReadOnlyDepth;
+    using Engine::Render::Type::SceneDepthMode;
+
+    EXPECT_EQ(ChooseSceneDepthMode(true, false), SceneDepthMode::GameBound);
+    EXPECT_EQ(ChooseSceneDepthMode(true, true), SceneDepthMode::GameWritableView);
+    EXPECT_EQ(ChooseSceneDepthMode(false, false), SceneDepthMode::Own);
+    EXPECT_EQ(ChooseSceneDepthMode(false, true), SceneDepthMode::Own);
+
+    EXPECT_TRUE(IsReadOnlyDepth(D3D11_DSV_READ_ONLY_DEPTH));
+    EXPECT_TRUE(IsReadOnlyDepth(D3D11_DSV_READ_ONLY_DEPTH | D3D11_DSV_READ_ONLY_STENCIL));
+    EXPECT_FALSE(IsReadOnlyDepth(D3D11_DSV_READ_ONLY_STENCIL));
+    EXPECT_FALSE(IsReadOnlyDepth(0));
+
+    EXPECT_STREQ(Engine::Render::Type::SceneDepthModeName(SceneDepthMode::GameWritableView), "game, writable view");
+}
+
+TEST(GameDepthTests, RenderStoreKeepsTheModeOfTheLastFrameAndNoViewForAnyResource)
+{
+    Engine::Render::State::RenderStore store{};
+    using Engine::Render::Type::SceneDepthMode;
+
+    EXPECT_EQ(store.GetSceneDepthMode(), SceneDepthMode::Own);
+
+    store.SetSceneDepthMode(SceneDepthMode::Failed, -5);
+    EXPECT_EQ(store.GetSceneDepthMode(), SceneDepthMode::Failed);
+    EXPECT_EQ(store.GetSceneDepthResult(), -5);
+
+    // No view was made for any resource.
+    EXPECT_EQ(store.GetGameDepthView(nullptr), nullptr);
+}
+
+TEST(GameDepthTests, ThePullIsBoundedByTheDistanceAndZeroIsTheIdentity)
+{
+    using Engine::Render::Type::PulledDistance;
+    using Engine::Render::Type::PullTowardEye;
+
+    EXPECT_FLOAT_EQ(PulledDistance(10.0f, 0.15f), 0.15f);
+    EXPECT_FLOAT_EQ(PulledDistance(1.0f, 5.0f), 0.9f);
+    EXPECT_FLOAT_EQ(PulledDistance(10.0f, 0.0f), 0.0f);
+    EXPECT_FLOAT_EQ(PulledDistance(10.0f, -1.0f), 0.0f);
+    EXPECT_FLOAT_EQ(PulledDistance(0.0f, 1.0f), 0.0f);
+
+    const std::array<float, 3> point{ 4.0f, 5.0f, 6.0f };
+    const std::array<float, 3> eye{ 4.0f, 5.0f, 16.0f };
+
+    EXPECT_EQ(PullTowardEye(point, eye, 0.0f), point);
+
+    const std::array<float, 3> moved{ PullTowardEye(point, eye, 2.0f) };
+    EXPECT_FLOAT_EQ(moved[0], 4.0f);
+    EXPECT_FLOAT_EQ(moved[1], 5.0f);
+    EXPECT_FLOAT_EQ(moved[2], 8.0f);
+
+    // A point next to the camera is stuck to it: it never crosses the eye.
+    const std::array<float, 3> stuck{ PullTowardEye({ 4.0f, 5.0f, 15.5f }, eye, 100.0f) };
+    EXPECT_FLOAT_EQ(stuck[2], 15.5f + 0.9f * 0.5f);
+    EXPECT_LT(stuck[2], eye[2]);
+
+    // At the eye there is no direction, the point stays.
+    EXPECT_EQ(PullTowardEye(eye, eye, 1.0f), eye);
+
+    EXPECT_EQ(sizeof(Engine::Render::Type::CameraConstants), 80u);
+
+    EXPECT_FLOAT_EQ(Engine::Render::Type::k_DepthPullObjects, 0.15f);
+    EXPECT_FLOAT_EQ(Engine::Render::Type::k_DepthPullLines, 0.02f);
+    EXPECT_LT(Engine::Render::Type::k_DepthPullLines, Engine::Render::Type::k_DepthPullObjects);
+}

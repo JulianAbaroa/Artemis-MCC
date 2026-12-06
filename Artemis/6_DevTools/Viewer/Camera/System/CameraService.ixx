@@ -68,7 +68,7 @@ export namespace DevTools::Viewer::Camera::System
 
         auto GetViewport() const -> const Viewport&;
 
-        // Q110 game depth test (temporary): asks the next Update to use the depth row of the game projection (M22 and M32) when there is a game
+        // Asks the next Update to use the depth row of the game projection (M22 and M32) when there is a game
         // camera, so the depth of the overlay is the same function of the distance as the depth of the game. Set each frame from the scene point.
         auto SetGameDepth(bool isGameDepth) -> void;
 

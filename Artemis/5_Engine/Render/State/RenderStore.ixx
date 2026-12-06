@@ -5,8 +5,6 @@ module;
 
 export module Engine.Render.State;
 
-export import :OverlayProbeStore;
-
 import Common.Engine.Type;
 import Engine.Render.Type;
 import std;
@@ -183,20 +181,6 @@ export namespace Engine::Render::State
         // The same for one pair. Dropping the pair 0xB also drops the resource kept for the pass 0 pair.
         auto ReleaseMaskTextures(MaskPairKind kind) -> void;
 
-        // Q110 game depth test (temporary): whether the Viewer asks the scene point for the depth of the game. Any thread.
-        auto IsSceneGameDepthRequested() const -> bool;
-        auto SetSceneGameDepthRequested(bool isRequested) -> void;
-
-        // The bias values the Viewer gave the overlay in the depth of the game, for the telemetry. Any thread.
-        auto SetGameDepthBiasValues(int bias, float slope) -> void;
-        auto GetGameDepthBias() const -> int;
-        auto GetGameDepthSlopeBias() const -> float;
-
-        // The depth pull in world units the Viewer gave the models and the lines in the depth of the game (Q110 game depth pull), for the telemetry. Any thread.
-        auto SetGamePullValues(float objects, float lines) -> void;
-        auto GetGamePullObjects() const -> float;
-        auto GetGamePullLines() const -> float;
-
         // The mode of the last scene draw and the HRESULT of the creation of the view when it failed. Any thread.
         auto SetSceneDepthMode(SceneDepthMode mode, std::int32_t result) -> void;
         auto GetSceneDepthMode() const -> SceneDepthMode;
@@ -206,9 +190,6 @@ export namespace Engine::Render::State
         // Dropped by ReleaseTargets and Cleanup, and replaced when the resource changes.
         auto SetGameDepthView(ComPtr<ID3D11Resource> resource, ComPtr<ID3D11DepthStencilView> view) -> void;
         auto GetGameDepthView(const ID3D11Resource* resource) const -> ID3D11DepthStencilView*;
-
-        // Q110 probe (temporary): the state of the probe of the passes that draw after the opaque color pass. Dropped by ReleaseTargets and Cleanup.
-        auto GetProbe() -> OverlayProbeStore&;
 
         // Thread of Present, noted at every Present. 0 until the first one.
         auto GetPresentThread() const -> std::uint32_t;
@@ -311,15 +292,8 @@ export namespace Engine::Render::State
         std::array<MaskTextures, k_MaskPairCount> m_Masks{};
         ComPtr<ID3D11Resource> m_MaskFrameDepth{};
 
-        OverlayProbeStore m_Probe{};
-
-        std::atomic<bool> m_IsSceneGameDepthRequested{ false };
         std::atomic<SceneDepthMode> m_SceneDepthMode{ SceneDepthMode::Own };
         std::atomic<std::int32_t> m_SceneDepthResult{ 0 };
-        std::atomic<int> m_GameDepthBias{ 0 };
-        std::atomic<float> m_GameDepthSlopeBias{ 0.0f };
-        std::atomic<float> m_GamePullObjects{ 0.0f };
-        std::atomic<float> m_GamePullLines{ 0.0f };
         ComPtr<ID3D11Resource> m_GameDepthResource{};
         ComPtr<ID3D11DepthStencilView> m_GameDepthView{};
     };
