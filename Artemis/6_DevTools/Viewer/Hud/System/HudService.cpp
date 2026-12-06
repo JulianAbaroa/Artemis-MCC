@@ -27,8 +27,10 @@ namespace
     using Engine::Render::Type::DrawPlace;
     using Engine::Render::Type::MaskPairKind;
     using Engine::Render::Type::ProbePhase;
+    using Engine::Render::Type::SceneDepthMode;
     using Engine::Render::Type::SceneStatus;
 
+    using Engine::Render::Type::SceneDepthModeName;
     using Engine::Render::Type::k_ProbePassCount;
     using Engine::Base::Pov::Type::PovStatus;
     using Engine::Control::Input::Type::AgentClientStatus;
@@ -185,6 +187,7 @@ namespace DevTools::Viewer::Hud::System
 
         this->DrawOverlayPoint();
         this->DrawSceneColor();
+        this->DrawSceneDepth();
 
         if (!camera) return;
 
@@ -215,6 +218,13 @@ namespace DevTools::Viewer::Hud::System
         ImGui::Text("Off-center:");
         ImGui::SameLine();
         ImGui::TextColored(k_Info, "%.4f %.4f", camera->M20, camera->M21);
+
+        // Q110 game depth test (temporary): the depth row of the projection and whether the overlay uses it.
+        ImGui::Text("Depth row (M22 M32):");
+        ImGui::SameLine();
+        ImGui::TextColored(k_Info, "%.6g %.6g", camera->M22, camera->M32);
+        ImGui::SameLine();
+        ImGui::TextColored(m_SceneService.IsGameZ() ? k_Green : k_Orange, "game z: %s", m_SceneService.IsGameZ() ? "yes" : "no");
 
         const std::optional<float> eyeDistance{ tick ? m_SceneService.GetEyeDistance(*tick) : std::nullopt };
 
@@ -282,6 +292,16 @@ namespace DevTools::Viewer::Hud::System
 
         ImGui::SameLine();
         ImGui::TextColored(k_Red, "scene failures %u", failures);
+    }
+
+    auto HudService::DrawSceneDepth() -> void
+    {
+        const SceneDepthMode mode{ m_RenderStore.GetSceneDepthMode() };
+
+        ImGui::Text("scene depth:");
+        ImGui::SameLine();
+        ImGui::TextColored(mode == SceneDepthMode::Failed ? k_Red : mode == SceneDepthMode::Own ? k_Info : k_Green, "%s (HRESULT %X)", SceneDepthModeName(mode),
+            static_cast<std::uint32_t>(m_RenderStore.GetSceneDepthResult()));
     }
 
     auto HudService::DrawSceneColor() -> void

@@ -324,6 +324,7 @@ export namespace Engine::Render::Type
         ID3D11DeviceContext* Context{ nullptr };
         ID3D11RenderTargetView* RenderTarget{ nullptr };
         ID3D11DepthStencilView* DepthStencil{ nullptr };  // may be null if its creation failed
+        bool IsGameDepth{ false };  // DepthStencil is the depth of the game (Q110 game depth test, temporary): the overlay must not clear it
         HWND Window{ nullptr };
 
         std::uint32_t Width{ 0 };
@@ -363,6 +364,42 @@ export namespace Engine::Render::Type
     {
         return a.Width == b.Width && a.Height == b.Height && a.MipLevels == b.MipLevels && a.ArraySize == b.ArraySize &&
             a.Format == b.Format && a.SampleDesc.Count == b.SampleDesc.Count && a.SampleDesc.Quality == b.SampleDesc.Quality;
+    }
+
+    // Q110 game depth test (temporary): which depth stencil the scene point gave the overlay in the last frame.
+    enum class SceneDepthMode : std::uint8_t
+    {
+        Own,                // the depth of the overlay (the option is off, or the game bound no depth stencil)
+        GameBound,          // the depth stencil the game had bound, writable
+        GameWritableView,   // a view of the resource of the game depth made by the render service, because the bound one is read only
+        Failed              // the view could not be made, the depth of the overlay is used
+    };
+
+    // return: How the scene point gets the game depth. Failed is never returned: it is what a creation that fails turns GameWritableView into.
+    constexpr auto ChooseSceneDepthMode(bool hasDepthStencil, bool isReadOnly) -> SceneDepthMode
+    {
+        if (!hasDepthStencil) return SceneDepthMode::Own;
+
+        return isReadOnly ? SceneDepthMode::GameWritableView : SceneDepthMode::GameBound;
+    }
+
+    // return: Whether the flags of a depth stencil view make the depth read only.
+    constexpr auto IsReadOnlyDepth(std::uint32_t flags) -> bool
+    {
+        return (flags & D3D11_DSV_READ_ONLY_DEPTH) != 0;
+    }
+
+    constexpr auto SceneDepthModeName(SceneDepthMode mode) -> const char*
+    {
+        switch (mode)
+        {
+        case SceneDepthMode::Own: return "own";
+        case SceneDepthMode::GameBound: return "game, bound view";
+        case SceneDepthMode::GameWritableView: return "game, writable view";
+        case SceneDepthMode::Failed: return "failed, own";
+        }
+
+        return "?";
     }
 
     // A pass of the probe: void(Args...), the arguments of the game function.

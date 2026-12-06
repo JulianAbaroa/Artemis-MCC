@@ -29,6 +29,7 @@ export namespace Engine::Render::System
         using FrameContext = Engine::Render::Type::FrameContext;
         using FrameHandler = Engine::Render::Type::FrameHandler;
         using SceneHandler = Engine::Render::Type::SceneHandler;
+        using SceneDepthMode = Engine::Render::Type::SceneDepthMode;
         using SceneStatus = Engine::Render::Type::SceneStatus;
         using MaskContext = Engine::Render::Type::MaskContext;
         using MaskPairKind = Engine::Render::Type::MaskPairKind;
@@ -155,6 +156,7 @@ export namespace Engine::Render::System
         std::vector<FrameHandler> m_OnResize{};
         std::vector<SceneHandler> m_OnScene{};
         bool m_IsSceneLogged{ false };      // thread of Present only
+        SceneDepthMode m_LoggedDepthMode{ SceneDepthMode::Own };    // thread of Present only
         std::vector<ShutdownCallback> m_OnShutdown{};
 
         std::mutex m_ShutdownMutex{};
@@ -207,6 +209,12 @@ export namespace Engine::Render::System
 
         // After the handlers: copies the target to the after texture and the game depth and the depth of the overlay.
         auto EndProbeScene(ID3D11DeviceContext* context, const ProbeScenePoint& point) -> void;
+
+        // Q110 game depth test (temporary): with the option on, takes the depth stencil the game has bound for the overlay (or a writable view of its
+        // resource when the bound one is read only, made once per resource) and sets FrameContext::DepthStencil and IsGameDepth. Without a depth stencil or
+        // when the view cannot be made, the frame keeps the depth of the overlay. Records the mode in the store and logs each change of mode.
+        // param keep: Holds the view for the frame.
+        auto ApplyGameDepth(ID3D11DeviceContext* context, FrameContext& frame, ComPtr<ID3D11DepthStencilView>& keep) -> void;
 
         // The body of OnSceneDraw. Exceptions are caught by the caller.
         auto HandleSceneDraw() -> void;

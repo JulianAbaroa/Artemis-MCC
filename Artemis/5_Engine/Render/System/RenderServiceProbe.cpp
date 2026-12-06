@@ -32,6 +32,7 @@ namespace
     using Engine::Render::Type::ProbePhase;
     using Engine::Render::Type::ProbeScenePoint;
     using Engine::Render::Type::ProbeTextures;
+    using Engine::Render::Type::SceneDepthModeName;
     using Engine::Render::Type::TexelDiff;
 
     using Engine::Render::Type::k_ColorTexelLayout;
@@ -634,8 +635,9 @@ namespace Engine::Render::System
         const char* isDepthB{ notes.IsBoundDepth && notes.HasDepthB ? (notes.IsDepthB ? "yes" : "no") : "n/a" };
 
         m_Log.Message("[OverlayProbe] INFO: scene point target {} {}, game depth {} taken from {}, bound depth stencil is the depth of the mask: {}, "
-            "overlay depth {}, scene point {}, hooks {}/{}.", FormatText(descriptions.Color.Format), SizeText(width, height), gameDepthText, gameSource,
-            isDepthB, overlayDepthText, DescribeBinding(notes.Scene), probe.GetHooksInstalled(), k_ProbePassCount);
+            "overlay depth {}, scene point {}, scene depth {}, hooks {}/{}.", FormatText(descriptions.Color.Format), SizeText(width, height), gameDepthText,
+            gameSource, isDepthB, overlayDepthText, DescribeBinding(notes.Scene), SceneDepthModeName(m_RenderStore.GetSceneDepthMode()),
+            probe.GetHooksInstalled(), k_ProbePassCount);
 
         // The mask M: what the handlers of the overlay changed in the target.
         std::string underText{};

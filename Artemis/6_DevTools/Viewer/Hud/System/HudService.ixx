@@ -118,6 +118,9 @@ export namespace DevTools::Viewer::Hud::System
         // Draws where the overlay was drawn in the last frame: the scene point, or none with the reason.
         auto DrawOverlayPoint() -> void;
 
+        // Draws which depth stencil the last scene draw used (Q110 game depth test, temporary).
+        auto DrawSceneDepth() -> void;
+
         // Draws the scale of the last scene draw.
         auto DrawSceneColor() -> void;
         auto DrawOverride() -> void;

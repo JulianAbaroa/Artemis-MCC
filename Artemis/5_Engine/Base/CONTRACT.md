@@ -14,6 +14,8 @@ buffers they are given; they keep no request and no result.
 
 Q110 probe (temporary): `Engine.Base.Memory.Type` has the signatures of the 11 passes the game draws after the opaque color pass 0x26E500 (`k_ProbePass<Letter>Prologue` and `k_ProbePass<Letter>Rva`, a to k, with the tables `k_ProbePassPrologues` and `k_ProbePassRvas` and the window `k_ProbePassWindow` 0), read from haloreach.dll MD5 012f4079... up to the first instruction with a relative displacement. `Engine.Render` hooks them with `OverlayProbeDetour` only to measure. They leave with the probe.
 
+Q110 game depth test (temporary): `GameCamera` also has `M22` and `M32` (`k_ProjectionM22` 0x28 and `k_ProjectionM32` 0x2C of s_render_projection, the depth row of the game projection, `Parse` requires them finite and does not reject them by sign). The Viewer uses them so the depth of the overlay is the same function of the distance as the one of the game.
+
 ## Does not
 - Capture the tick (`Engine.Capture`), apply actions (`Engine.Control`), launch matches (`Engine.Match`) or draw (`Engine.Render`).
 - Install anything or register callbacks by itself: `Mod` connects the lifecycle and installs the hooks.

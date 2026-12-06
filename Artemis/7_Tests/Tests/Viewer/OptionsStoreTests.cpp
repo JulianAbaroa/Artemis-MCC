@@ -866,6 +866,23 @@ TEST(OptionsStoreTests, TheIconSizeHasItsKeyDefaultAndRange)
     EXPECT_FLOAT_EQ(store.GetScalar(Scalar::IconSize), 10.0f);
 }
 
+TEST(OptionsStoreTests, TheSceneGameDepthTestIsADevelopmentFlagWithoutLayerOffByDefaultAndRoundTrips)
+{
+    OptionsStore store{};
+    const FlagInfo& info{ k_Flags[static_cast<std::size_t>(Flag::SceneGameDepth)] };
+
+    EXPECT_STREQ(info.Key, "SceneGameDepth");
+    EXPECT_EQ(info.Owner, Layer::Count);
+    EXPECT_FALSE(store.IsEnabled(Flag::SceneGameDepth));
+
+    store.SetEnabled(Flag::SceneGameDepth, true);
+    EXPECT_NE(Snapshot(store).find("Viewer_SceneGameDepth=1"), std::string::npos);
+
+    OptionsStore loaded{};
+    loaded.Load("SceneGameDepth", "1");
+    EXPECT_TRUE(loaded.IsEnabled(Flag::SceneGameDepth));
+}
+
 TEST(OptionsStoreTests, TheIconTestRowIsADevelopmentFlagWithoutLayerAndOffByDefault)
 {
     OptionsStore store{};

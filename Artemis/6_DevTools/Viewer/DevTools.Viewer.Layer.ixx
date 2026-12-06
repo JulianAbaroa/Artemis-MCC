@@ -159,6 +159,7 @@ export namespace DevTools::Viewer
                 const auto scenePasses{ m_SceneService.GetScenePasses() };
                 engine.m_RenderStore.SetFirstPersonMaskRequested(isActive && scenePasses.NeedMask);
                 engine.m_RenderStore.SetSceneDrawRequested(isActive);
+                engine.m_RenderStore.SetSceneGameDepthRequested(m_OptionsStore.IsEnabled(Flag::SceneGameDepth));
 
                 // Q110 probe (temporary): the text of the flags is made only while a probe is pending.
                 if (engine.m_RenderStore.GetProbe().IsPending())

@@ -509,6 +509,9 @@ namespace Engine::Render::System
         frame.ColorScale = RenderService::ComputeSceneColorScale(m_RenderStore.GetSceneColorSlider());
         m_RenderStore.SetSceneColorScale(frame.ColorScale);
 
+        ComPtr<ID3D11DepthStencilView> gameDepth{};
+        this->ApplyGameDepth(context, frame, gameDepth);
+
         const SceneStatus status{ this->RunSceneHandlers(frame, context) };
         m_RenderStore.SetSceneStatus(status);
 

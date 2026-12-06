@@ -335,3 +335,41 @@ TEST(OverlayProbeTests, ProbeSignaturesAreWellFormedAndTheirTableMatchesTheConst
     EXPECT_EQ(rvas.size(), k_ProbePassCount);
     EXPECT_FALSE(rvas.contains(Sig::k_OpaqueColorPassRva));
 }
+
+// Q110 game depth test (temporary): which depth stencil the scene point gives the overlay.
+TEST(OverlayProbeTests, SceneDepthModeIsTheBoundViewWhenWritableANewViewWhenReadOnlyAndOwnWithoutDepthStencil)
+{
+    using Engine::Render::Type::ChooseSceneDepthMode;
+    using Engine::Render::Type::IsReadOnlyDepth;
+    using Engine::Render::Type::SceneDepthMode;
+
+    EXPECT_EQ(ChooseSceneDepthMode(true, false), SceneDepthMode::GameBound);
+    EXPECT_EQ(ChooseSceneDepthMode(true, true), SceneDepthMode::GameWritableView);
+    EXPECT_EQ(ChooseSceneDepthMode(false, false), SceneDepthMode::Own);
+    EXPECT_EQ(ChooseSceneDepthMode(false, true), SceneDepthMode::Own);
+
+    EXPECT_TRUE(IsReadOnlyDepth(D3D11_DSV_READ_ONLY_DEPTH));
+    EXPECT_TRUE(IsReadOnlyDepth(D3D11_DSV_READ_ONLY_DEPTH | D3D11_DSV_READ_ONLY_STENCIL));
+    EXPECT_FALSE(IsReadOnlyDepth(D3D11_DSV_READ_ONLY_STENCIL));
+    EXPECT_FALSE(IsReadOnlyDepth(0));
+
+    EXPECT_STREQ(Engine::Render::Type::SceneDepthModeName(SceneDepthMode::GameWritableView), "game, writable view");
+}
+
+TEST(OverlayProbeTests, RenderStoreKeepsTheGameDepthRequestAndTheModeOfTheLastFrame)
+{
+    Engine::Render::State::RenderStore store{};
+    using Engine::Render::Type::SceneDepthMode;
+
+    EXPECT_FALSE(store.IsSceneGameDepthRequested());
+    EXPECT_EQ(store.GetSceneDepthMode(), SceneDepthMode::Own);
+
+    store.SetSceneGameDepthRequested(true);
+    store.SetSceneDepthMode(SceneDepthMode::Failed, -5);
+    EXPECT_TRUE(store.IsSceneGameDepthRequested());
+    EXPECT_EQ(store.GetSceneDepthMode(), SceneDepthMode::Failed);
+    EXPECT_EQ(store.GetSceneDepthResult(), -5);
+
+    // No view was made for any resource.
+    EXPECT_EQ(store.GetGameDepthView(nullptr), nullptr);
+}

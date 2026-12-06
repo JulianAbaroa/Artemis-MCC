@@ -18,6 +18,7 @@ namespace
     using Engine::Render::Type::DrawPlace;
     using Engine::Render::Type::MaskPairKind;
     using Engine::Render::Type::MaskTextures;
+    using Engine::Render::Type::SceneDepthMode;
     using Engine::Render::Type::SceneStatus;
 
     using Engine::Render::Type::k_MaskPairCount;
@@ -182,6 +183,20 @@ export namespace Engine::Render::State
         // The same for one pair. Dropping the pair 0xB also drops the resource kept for the pass 0 pair.
         auto ReleaseMaskTextures(MaskPairKind kind) -> void;
 
+        // Q110 game depth test (temporary): whether the Viewer asks the scene point for the depth of the game. Any thread.
+        auto IsSceneGameDepthRequested() const -> bool;
+        auto SetSceneGameDepthRequested(bool isRequested) -> void;
+
+        // The mode of the last scene draw and the HRESULT of the creation of the view when it failed. Any thread.
+        auto SetSceneDepthMode(SceneDepthMode mode, std::int32_t result) -> void;
+        auto GetSceneDepthMode() const -> SceneDepthMode;
+        auto GetSceneDepthResult() const -> std::int32_t;
+
+        // The writable view of the game depth resource and the resource it was made from, kept so it is made once per resource. Thread of Present only.
+        // Dropped by ReleaseTargets and Cleanup, and replaced when the resource changes.
+        auto SetGameDepthView(ComPtr<ID3D11Resource> resource, ComPtr<ID3D11DepthStencilView> view) -> void;
+        auto GetGameDepthView(const ID3D11Resource* resource) const -> ID3D11DepthStencilView*;
+
         // Q110 probe (temporary): the state of the probe of the passes that draw after the opaque color pass. Dropped by ReleaseTargets and Cleanup.
         auto GetProbe() -> OverlayProbeStore&;
 
@@ -287,5 +302,11 @@ export namespace Engine::Render::State
         ComPtr<ID3D11Resource> m_MaskFrameDepth{};
 
         OverlayProbeStore m_Probe{};
+
+        std::atomic<bool> m_IsSceneGameDepthRequested{ false };
+        std::atomic<SceneDepthMode> m_SceneDepthMode{ SceneDepthMode::Own };
+        std::atomic<std::int32_t> m_SceneDepthResult{ 0 };
+        ComPtr<ID3D11Resource> m_GameDepthResource{};
+        ComPtr<ID3D11DepthStencilView> m_GameDepthView{};
     };
 }
