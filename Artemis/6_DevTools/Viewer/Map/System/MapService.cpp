@@ -278,6 +278,20 @@ namespace DevTools::Viewer::Map::System
             }
 
             {
+                // note: The icons of the viewer (ICN.1, D413) are billboards of the 3D pipeline, placed by the camera of this frame, so they are rebuilt every
+                // frame. Today the only ones are the kind of the interaction of each agent (the Agent interaction block, with its focus dimming).
+                m_IconInstances.clear();
+
+                if (m_OptionsStore.IsEnabled(Flag::ViewInteraction))
+                {
+                    const float interactionDim{ ViewBlockFactorOf(m_OptionsStore.GetViewFocus(), ViewFocus::Interaction, k_ViewDimFactor) };
+                    AppendInteractionIcons(m_IconInstances, *tick, m_SceneService.GetObsRows(), m_FramePoses, m_OptionsStore.GetScalar(Scalar::IconSize), interactionDim);
+                }
+
+                m_IconPass.Upload(frame.Device, frame.Context, m_IconInstances, m_SceneService.GetCameraFrame(), frame.Height);
+            }
+
+            {
                 CpuTimer timer{ m_Profiler, Cpu::Draw };
                 this->Draw(frame);
             }
@@ -427,6 +441,8 @@ namespace DevTools::Viewer::Map::System
         m_DynamicPass.DrawTranslucent(context, m_GpuPipeline,
             m_OptionsStore.GetScalar(Scalar::ShieldOpacity));
 
+        m_IconPass.Draw(context, m_GpuPipeline);
+
         m_GpuPipeline.ClearMask(context);
 
     }
@@ -464,6 +480,7 @@ namespace DevTools::Viewer::Map::System
         m_RaycastPass.Release();
         m_ViewPass.Release();
         m_ObsPass.Release();
+        m_IconPass.Release();
         m_FixturePass.Release();
         m_LimitsPass.Release();
         m_AimPass.Release();

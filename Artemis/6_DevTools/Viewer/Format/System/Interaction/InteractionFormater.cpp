@@ -33,6 +33,20 @@ namespace DevTools::Viewer::Format::System
         }
     }
 
+    auto InteractionFormater::InteractionKindIcon(InteractionKind kind) -> std::optional<IconId>
+    {
+        switch (kind)
+        {
+        case InteractionKind::GrabWeapon:        return IconId::GrabWeapon;
+        case InteractionKind::GrabArmorAbility:  return IconId::GrabArmorAbility;
+        case InteractionKind::TakeHealthStation: return IconId::TakeHealthStation;
+        case InteractionKind::EnterVehicle:      return IconId::EnterVehicle;
+        case InteractionKind::Hijack:            return IconId::Hijack;
+        case InteractionKind::GrabObjective:     return IconId::GrabObjective;
+        default:                                 return std::nullopt;
+        }
+    }
+
     auto InteractionFormater::InteractionDetailToString(InteractionKind kind,
         InteractionDetail detail) -> const char*
     {

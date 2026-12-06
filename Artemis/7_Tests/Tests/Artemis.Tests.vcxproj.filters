@@ -234,6 +234,9 @@
     <ClCompile Include="Viewer\IconTableTests.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="Viewer\IconGeometryTests.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="Viewer\RosterOrderTests.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>

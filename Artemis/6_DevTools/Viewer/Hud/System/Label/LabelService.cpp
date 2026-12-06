@@ -83,11 +83,12 @@ namespace DevTools::Viewer::Hud::System
             ObsLabels::Collect(m_Canvas, context, m_SceneService.GetObsRows(), m_OptionsStore.GetObsArrowStyle());
         }
 
-        // note: The kind of what each agent would use (D410), with its detail at the Full level, dimmed by the focus like the other blocks.
-        if (m_OptionsStore.IsEnabled(Flag::ViewInteraction))
+        // note: The kind of what each agent would use is an icon of the IconPass (ICN.1). The text, with the detail, is only the Full level of Perception, dimmed by
+        // the focus like the other blocks.
+        if (m_OptionsStore.IsEnabled(Flag::ViewInteraction) && m_OptionsStore.GetLevel(Layer::Perception) == Level::Full)
         {
             const float dim{ ViewBlockFactorOf(m_OptionsStore.GetViewFocus(), ViewFocus::Interaction, k_ViewDimFactor) };
-            AgentInteractionLabels::Collect(m_Canvas, context, m_SceneService.GetObsRows(), m_OptionsStore.GetLevel(Layer::Perception) == Level::Full, dim);
+            AgentInteractionLabels::Collect(m_Canvas, context, m_SceneService.GetObsRows(), dim);
         }
 
         m_Canvas.Flush(*ImGui::GetBackgroundDrawList());

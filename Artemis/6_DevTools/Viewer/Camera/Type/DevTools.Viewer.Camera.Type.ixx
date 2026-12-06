@@ -38,6 +38,17 @@ export namespace DevTools::Viewer::Camera::Type
         Vec2 Size{};
     };
 
+    // The render pose of the camera as the overlay draws a billboard: the eye, the three unit axes and the focal term of the vertical projection
+    // (cot(FovY / 2), the m11 of the projection, so a point at depth w measures FocalY * h / 2 / w pixels per world unit in a target of height h).
+    struct CameraFrame
+    {
+        Vec3 Eye{};
+        Vec3 Forward{};
+        Vec3 Right{};
+        Vec3 Up{};
+        float FocalY{ 1.0f };
+    };
+
     // Half line in world space. Direction is normalized.
     struct Ray
     {

@@ -45,6 +45,7 @@ export namespace DevTools::Viewer::Scene::System
         using Viewport = DevTools::Viewer::Camera::Type::Viewport;
         using Vec3 = Common::Math::Type::Vec3;
         using Matrix = Common::Math::Type::Matrix;
+        using CameraFrame = DevTools::Viewer::Camera::Type::CameraFrame;
         using GameCamera = Engine::Base::Memory::Type::GameCamera::GameCamera;
         using CollidableScene = DevTools::Viewer::Collidable::Type::CollidableScene;
         using CollidableStore = DevTools::Viewer::Collidable::State::CollidableStore;
@@ -167,6 +168,9 @@ export namespace DevTools::Viewer::Scene::System
         auto Reset() -> void;
 
         auto GetViewProjection() const -> const Matrix&;
+
+        // return: The camera of this frame as the icons need it (CameraService::GetFrame).
+        auto GetCameraFrame() const -> CameraFrame;
 
         // return: The camera of the game this frame, or nothing when that camera is not valid.
         auto GetGameCamera() const -> const std::optional<GameCamera>&;

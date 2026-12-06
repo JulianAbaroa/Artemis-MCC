@@ -328,6 +328,12 @@
     <ClCompile Include="Map\System\MapService.ixx">
       <Filter>Map\System</Filter>
     </ClCompile>
+    <ClCompile Include="Map\System\IconPass.cpp">
+      <Filter>Map\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Map\System\IconPass.ixx">
+      <Filter>Map\System</Filter>
+    </ClCompile>
     <ClCompile Include="Map\System\ObsPass.cpp">
       <Filter>Map\System</Filter>
     </ClCompile>

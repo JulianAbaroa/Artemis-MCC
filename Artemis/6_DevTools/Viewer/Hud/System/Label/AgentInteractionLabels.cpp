@@ -45,7 +45,7 @@ namespace
 
 namespace DevTools::Viewer::Hud::System
 {
-    auto AgentInteractionLabels::Collect(LabelCanvas& canvas, const LabelContext& context, const std::vector<std::size_t>& rows, bool isFull, float dim) -> void
+    auto AgentInteractionLabels::Collect(LabelCanvas& canvas, const LabelContext& context, const std::vector<std::size_t>& rows, float dim) -> void
     {
         const auto& tick = context.Frame;
         if (!tick.Views) return;
@@ -64,7 +64,7 @@ namespace DevTools::Viewer::Hud::System
             std::vector<LabelRow> lines{};
             lines.push_back(LabelRow{ InteractionFormater::InteractionKindLabel(view.Interaction.Kind), packed });
 
-            if (isFull && view.Interaction.Detail != InteractionDetail::None)
+            if (view.Interaction.Detail != InteractionDetail::None)
             {
                 lines.push_back(LabelRow{ InteractionFormater::InteractionDetailToString(view.Interaction.Kind, view.Interaction.Detail), packed });
             }

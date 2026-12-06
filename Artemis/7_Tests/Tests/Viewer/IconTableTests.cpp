@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+import Blam.Runtime.Interaction.Type;
+import DevTools.Viewer.Format.System;
 import DevTools.Viewer.Geometry.Type;
 import std;
 
@@ -7,6 +9,8 @@ import std;
 
 namespace
 {
+    using Blam::Runtime::Interaction::Type::Alive::InteractionKind;
+    using DevTools::Viewer::Format::System::InteractionFormater;
     using DevTools::Viewer::Geometry::Type::Icon;
     using DevTools::Viewer::Geometry::Type::IconId;
     using DevTools::Viewer::Geometry::Type::IconOf;
@@ -92,4 +96,36 @@ TEST(IconTableTests, TheStationIconHasAHoleContourAndTheShieldHasTwoSolidOnes)
     EXPECT_EQ(IconOf(IconId::TakeHealthStation).Contours.size(), 2u);
     EXPECT_EQ(IconOf(IconId::Shield).Contours.size(), 2u);
     EXPECT_EQ(IconOf(IconId::Health).Contours.size(), 1u);
+}
+
+// The one table of kind to icon (ICN.1, D412).
+
+TEST(IconTableTests, EveryInteractionKindButNoneHasAnIcon)
+{
+    for (const InteractionKind kind : { InteractionKind::GrabWeapon, InteractionKind::GrabArmorAbility, InteractionKind::TakeHealthStation,
+        InteractionKind::EnterVehicle, InteractionKind::Hijack, InteractionKind::GrabObjective })
+    {
+        EXPECT_TRUE(InteractionFormater::InteractionKindIcon(kind).has_value()) << InteractionFormater::InteractionKindToString(kind);
+    }
+
+    EXPECT_FALSE(InteractionFormater::InteractionKindIcon(InteractionKind::None).has_value());
+    EXPECT_FALSE(InteractionFormater::InteractionKindIcon(static_cast<InteractionKind>(0x7F)).has_value());
+}
+
+TEST(IconTableTests, EachKindHasItsOwnIcon)
+{
+    EXPECT_EQ(InteractionFormater::InteractionKindIcon(InteractionKind::GrabWeapon), IconId::GrabWeapon);
+    EXPECT_EQ(InteractionFormater::InteractionKindIcon(InteractionKind::GrabArmorAbility), IconId::GrabArmorAbility);
+    EXPECT_EQ(InteractionFormater::InteractionKindIcon(InteractionKind::TakeHealthStation), IconId::TakeHealthStation);
+    EXPECT_EQ(InteractionFormater::InteractionKindIcon(InteractionKind::EnterVehicle), IconId::EnterVehicle);
+    EXPECT_EQ(InteractionFormater::InteractionKindIcon(InteractionKind::Hijack), IconId::Hijack);
+    EXPECT_EQ(InteractionFormater::InteractionKindIcon(InteractionKind::GrabObjective), IconId::GrabObjective);
+
+    std::set<IconId> seen{};
+    for (const InteractionKind kind : { InteractionKind::GrabWeapon, InteractionKind::GrabArmorAbility, InteractionKind::TakeHealthStation,
+        InteractionKind::EnterVehicle, InteractionKind::Hijack, InteractionKind::GrabObjective })
+    {
+        seen.insert(*InteractionFormater::InteractionKindIcon(kind));
+    }
+    EXPECT_EQ(seen.size(), 6u);
 }

@@ -181,6 +181,11 @@ namespace DevTools::Viewer::Camera::System
         return m_Up;
     }
 
+    auto CameraService::GetFrame() const -> CameraFrame
+    {
+        return CameraFrame{ .Eye = this->GetEye(), .Forward = this->GetForward(), .Right = this->GetRight(), .Up = this->GetUp(), .FocalY = m_FocalY };
+    }
+
     auto CameraService::GetYaw() const -> float
     {
         return std::atan2(m_Forward.Y, m_Forward.X);

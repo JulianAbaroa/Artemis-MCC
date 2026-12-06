@@ -541,6 +541,11 @@ namespace DevTools::Viewer::Scene::System
         return m_CameraService.GetViewProjection();
     }
 
+    auto SceneService::GetCameraFrame() const -> CameraFrame
+    {
+        return m_CameraService.GetFrame();
+    }
+
     auto SceneService::IsOverrideActive() const -> bool
     {
         return m_CameraService.IsOverrideActive();

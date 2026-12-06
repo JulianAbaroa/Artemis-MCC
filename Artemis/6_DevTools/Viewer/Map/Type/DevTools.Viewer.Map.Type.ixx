@@ -9,11 +9,16 @@ import Common.Math.Type;
 import Common.State.Type;
 import Engine.Render.Type;
 import DevTools.Viewer.Collidable.Type;
+import DevTools.Viewer.Geometry.Type;
+import DevTools.Viewer.Style.Type;
 import std;
 
 namespace
 {
+    using Common::Math::Type::Vec2;
     using Common::Math::Type::Vec3;
+    using DevTools::Viewer::Geometry::Type::IconId;
+    using DevTools::Viewer::Style::Type::Color;
     using Common::State::Type::PickKind;
     using Engine::Render::Type::MeshInstance;
     using DevTools::Viewer::Collidable::Type::CollidableScene;
@@ -122,6 +127,31 @@ export namespace DevTools::Viewer::Map::Type
         UINT Capacity{ 0 };
         UINT VertexCount{ 0 };
         std::vector<Engine::Render::Type::Vertex> Scratch{};
+    };
+
+    // One icon the IconPass draws (ICN.1): a billboard at an anchor of the world with a fixed size on screen.
+    struct IconInstance
+    {
+        IconId Icon{};
+        Vec3 Anchor{};
+        // Pixels at 1080 of frame height, and the offset of the center from the anchor in pixels (x to the right, y up) to put two icons side by side.
+        float SizePx{ 20.0f };
+        Vec2 OffsetPx{};
+        Color Fill{};
+        // The part of the icon filled from the bottom, from 0 to 1. A NaN is 0. What is not filled is drawn muted.
+        float FillFraction{ 1.0f };
+        // The opacity factor of the block the icon belongs to (the focus dims it). Icons with the same factor are drawn together.
+        float Alpha{ 1.0f };
+    };
+
+    // The vertices of the icons of one opacity factor: the dark outline (lines), the muted unfilled part and the filled part (triangles).
+    struct IconGroup
+    {
+        float Alpha{ 1.0f };
+        bool IsUsed{ false };
+        VertexBatch Outline{};
+        VertexBatch Empty{};
+        VertexBatch Full{};
     };
 
     // A mesh stored once in the geometry buffer, with the instances to draw it with.

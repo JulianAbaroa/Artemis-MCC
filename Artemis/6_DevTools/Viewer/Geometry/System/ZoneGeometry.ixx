@@ -3,13 +3,16 @@ export module DevTools.Viewer.Geometry.System;
 import Common.Math.Type;
 import Common.ZoneShape.Type;
 import Engine.Render.Type;
+import DevTools.Viewer.Geometry.Type;
 import DevTools.Viewer.Style.Type;
 import std;
 
 namespace
 {
     using Engine::Render::Type::Vertex;
+    using Common::Math::Type::Vec2;
     using Common::Math::Type::Vec3;
+    using DevTools::Viewer::Geometry::Type::Icon;
     using Common::ZoneShape::Type::ZoneShape;
     using DevTools::Viewer::Style::Type::Color;
 }
@@ -79,6 +82,35 @@ export namespace DevTools::Viewer::Geometry::System
         const float t{ (static_cast<float>(band) + 0.5f) / static_cast<float>(bandCount) };
         return nearAlpha + (farAlpha - nearAlpha) * t;
     }
+
+    // return: The side in world units of a billboard icon that measures sizePx pixels at 1080 of target height (ScaledLineWidth scales it with the real height),
+    // at the depth w of its anchor in the view. A point at depth w measures focalY * targetHeight / 2 / w pixels per world unit, so the size does not change
+    // with the resolution and the icon keeps its size on screen at any distance. Zero for a target without height, or a focal term, size or depth that is not positive.
+    auto IconWorldSize(float sizePx, std::uint32_t targetHeight, float depth, float focalY) -> float;
+
+    // return: The fraction a filled icon shows, from 0 to 1. A fraction that is not a number is 0 (as ObserveBatch reads a NaN), and one out of range is cut.
+    constexpr auto IconFillOf(float fraction) -> float
+    {
+        if (!(fraction > 0.0f)) return 0.0f;
+
+        return fraction > 1.0f ? 1.0f : fraction;
+    }
+
+    // Cuts the triangles of an icon by the horizontal line y = -0.5 + fill, in the space of the icon (bottom to top): below gets the triangles under the line and
+    // above the ones over it, both as triangle lists counter-clockwise. A triangle across the line is cut in two. Both areas add up to the area of the icon.
+    // param fraction: Taken through IconFillOf. 0 puts the whole icon above and 1 puts it below.
+    // note: Appends to both lists, it does not clear them.
+    auto ClipIconAtHeight(const Icon& icon, float fraction, std::vector<Vec2>& below, std::vector<Vec2>& above) -> void;
+
+    // Appends the points of a triangle list of an icon as vertices of a billboard: anchor + right * (x + offset.X) * size + up * (y + offset.Y) * size.
+    // param right, up: The axes of the camera, so the icon faces it.
+    // param size: The side of the icon in world units (IconWorldSize). offset is in sides, not in pixels.
+    auto AppendBillboardTriangles(std::vector<Vertex>& out, std::span<const Vec2> points, const Vec3& anchor, const Vec3& right, const Vec3& up, float size,
+        const Vec2& offset, const Color& color) -> void;
+
+    // Appends the contours of an icon as the segments of a line list (each one closed), placed like AppendBillboardTriangles.
+    auto AppendBillboardOutline(std::vector<Vertex>& out, const Icon& icon, const Vec3& anchor, const Vec3& right, const Vec3& up, float size,
+        const Vec2& offset, const Color& color) -> void;
 
     // Appends the wire outline of a cone: a circle at its far end and some lines from the apex to it.
     // param slantLength: Length of each line from the apex, so the circle sits at slantLength * cos(halfAngle) along the axis.

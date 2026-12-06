@@ -760,3 +760,27 @@ TEST(OptionsStoreTests, TheLineWidthHasItsDefaultKeyAndRange)
     store.SetScalar(Scalar::LineWidth, 0.0f);
     EXPECT_FLOAT_EQ(store.GetScalar(Scalar::LineWidth), 1.0f);
 }
+
+TEST(OptionsStoreTests, TheIconSizeHasItsKeyDefaultAndRange)
+{
+    OptionsStore store{};
+
+    // 20 pixels at 1080 of height, from 10 to 48, saved as Viewer_IconSize and owned by Perception (ICN.1, D412).
+    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::IconSize), 20.0f);
+
+    const auto& info{ k_Scalars[static_cast<std::size_t>(Scalar::IconSize)] };
+    EXPECT_STREQ(info.Key, "IconSize");
+    EXPECT_STREQ(info.Label, "Icon size (px)");
+    EXPECT_EQ(info.Owner, Layer::Perception);
+    EXPECT_FLOAT_EQ(info.Min, 10.0f);
+    EXPECT_FLOAT_EQ(info.Max, 48.0f);
+
+    store.Load("IconSize", "32");
+    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::IconSize), 32.0f);
+    EXPECT_NE(Snapshot(store).find("Viewer_IconSize=32"), std::string::npos);
+
+    store.SetScalar(Scalar::IconSize, 100.0f);
+    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::IconSize), 48.0f);
+    store.SetScalar(Scalar::IconSize, 1.0f);
+    EXPECT_FLOAT_EQ(store.GetScalar(Scalar::IconSize), 10.0f);
+}
