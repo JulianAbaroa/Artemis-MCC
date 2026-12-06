@@ -139,7 +139,6 @@ export namespace DevTools::Viewer::Options::Type
         AgentGrenades,
 
         IconTestRow,
-        SceneGameDepth,
 
         Count
     };
@@ -169,10 +168,6 @@ export namespace DevTools::Viewer::Options::Type
         IconSize,
         VelocityArrowSeconds,
         AnnouncerVolume,
-        GameDepthBias,
-        GameDepthSlopeBias,
-        GamePullObjects,
-        GamePullLines,
 
         Count
     };
@@ -573,9 +568,6 @@ export namespace DevTools::Viewer::Options::Type
 
         { Flag::IconTestRow, Group::Development, Layer::Count, Level::Full, "IconTestRow", "Icon test row",
             "Draws every icon of the Viewer in a row 3 world units in front of the camera, at the Icon size, with the shield and the health cycling from empty to full. It needs no agent, no Views and no Perception level, only the master Draw overlay. To check that the icon pass draws.", false },
-
-        { Flag::SceneGameDepth, Group::Development, Layer::Count, Level::Full, "SceneGameDepth", "Draw in game depth (Q110 test)",
-            "The 3D overlay draws with the depth stencil of the game instead of its own: the opaque passes write the game depth, so the sky, the water and the glass the game draws after the overlay test against it. The depth passes of the map and the collision are skipped and the depth is not cleared. Temporary experiment.", false },
     } };
 
     inline constexpr std::array<ScalarInfo, k_ScalarCount> k_Scalars
@@ -630,18 +622,6 @@ export namespace DevTools::Viewer::Options::Type
 
         { Scalar::AnnouncerVolume, Group::Camera, Layer::Count, "AnnouncerVolume", "Announcer volume",
             "Volume of the announcer of the match (\"Flag stolen\", \"Capture the flag\", the start of the round), from 0 to 100. It does not change the other effects. At 100 the game is left untouched.", 100.0f, 0.0f, 100.0f, "%.0f%%" },
-
-        { Scalar::GameDepthBias, Group::Development, Layer::Count, "GameDepthBias", "Game depth bias (Q110 test)",
-            "Depth bias toward the camera of every overlay surface while it draws in the game depth (Draw in game depth), in units of the float depth buffer. Not uniform in the game depth, the depth pull replaces it.", 0.0f, 0.0f, 100000.0f, "%.0f" },
-
-        { Scalar::GameDepthSlopeBias, Group::Development, Layer::Count, "GameDepthSlopeBias", "Game depth slope bias (Q110 test)",
-            "Slope scaled depth bias toward the camera while the overlay draws in the game depth. It covers grazing angles.", 0.0f, 0.0f, 16.0f, "%.1f" },
-
-        { Scalar::GamePullObjects, Group::Development, Layer::Count, "GamePullObjects", "Game depth pull, models (Q110 test)",
-            "World units each vertex of the models of the objects and bipeds is moved toward the camera, in depth only, while the overlay draws in the game depth. It never passes 0.9 of the distance to the camera. 0 leaves the depth as it is.", 0.15f, 0.0f, 2.0f, "%.3f" },
-
-        { Scalar::GamePullLines, Group::Development, Layer::Count, "GamePullLines", "Game depth pull, lines and the rest (Q110 test)",
-            "World units each vertex of everything that is not a model of an object is moved toward the camera, in depth only, while the overlay draws in the game depth. Keep it small so the lines do not show through near walls. 0 leaves the depth as it is.", 0.02f, 0.0f, 1.0f, "%.3f" },
     } };
 
     // return: Whether the flag is on when its layer is at the given level: Off none, Full all (the inverted flags off), Custom the value the user chose

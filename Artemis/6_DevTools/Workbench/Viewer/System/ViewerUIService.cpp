@@ -175,9 +175,9 @@ namespace
 namespace DevTools::Workbench::Viewer::System
 {
     ViewerUIService::ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
-        InspectorService& inspectorService, DirectorStore& directorStore, RenderStore& renderStore) :
+        InspectorService& inspectorService, DirectorStore& directorStore) :
         m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_ObservedStore(observedStore), m_TickStore(tickStore),
-        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_RenderStore(renderStore)
+        m_InspectorService(inspectorService), m_DirectorStore(directorStore)
     {
         for (const LayerInfo& info : k_Layers)
         {
@@ -842,17 +842,6 @@ namespace DevTools::Workbench::Viewer::System
         if (!ImGui::CollapsingHeader("Development")) return;
 
         this->DrawFlag(Flag::IconTestRow);
-        this->DrawFlag(Flag::SceneGameDepth);
-
-        // Q110 probe (temporary): one shot, not an option and not saved. The scene must draw, so the Viewer has to be active.
-        const bool isProbePending{ m_RenderStore.GetProbe().IsPending() };
-
-        ImGui::BeginDisabled(isProbePending);
-        if (ImGui::Button("Probe overlay passes")) m_RenderStore.GetProbe().Request();
-        ImGui::EndDisabled();
-        StatusGuiService::ShowTooltip("Copies the game target around the passes that draw after the opaque world and logs which one changes the pixels of the overlay "
-            "([OverlayProbe] lines in the log and the images in the folder Artemis\\Probe of the local AppData). One shot: needs the Viewer active, takes about three frames.");
-        this->DrawScalars(Group::Development, Layer::Count);
     }
 
     auto ViewerUIService::DrawFlag(Flag flag) -> void

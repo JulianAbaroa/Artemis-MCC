@@ -19,11 +19,9 @@ namespace
     using Engine::Render::Type::MaskConstants;
     using Engine::Render::Type::MakeMaskConstants;
     using Engine::Render::Type::MaskPairKind;
-    using Engine::Render::Type::RasterizerKind;
 
     using Engine::Render::Type::k_LineBufferSlot;
     using Engine::Render::Type::k_MaskBufferSlot;
-    using Engine::Render::Type::ChooseRasterizerKind;
     using Engine::Render::Type::ScaledLineWidth;
     using Engine::Render::Type::k_MaskSlotCount;
     using Engine::Render::Type::MaskPostSlot;
@@ -307,7 +305,6 @@ namespace Engine::Render::System
         // note: The lines are optional. Without their shaders BindLines draws them one pixel wide.
         m_IsLineReady = this->CompileLineShaders(device);
 
-        m_Device = device;
         m_IsReady = true;
         m_Log.Message("[GpuPipeline] INFO: Ready.");
         return true;
@@ -477,44 +474,6 @@ namespace Engine::Render::System
         }
 
         return true;
-    }
-
-    auto GpuPipeline::SetSceneDepthBias(bool isOn, int bias, float slope) -> void
-    {
-        m_IsSceneBias = isOn && m_IsReady && m_Device != nullptr;
-        if (!m_IsSceneBias) return;
-
-        if (m_IsBiasBuilt && bias == m_BuiltBias && slope == m_BuiltSlope) return;
-
-        D3D11_RASTERIZER_DESC solid{};
-        solid.FillMode = D3D11_FILL_SOLID;
-        solid.CullMode = D3D11_CULL_NONE;
-        solid.FrontCounterClockwise = FALSE;
-        solid.DepthClipEnable = TRUE;
-        solid.DepthBias = bias;
-        solid.SlopeScaledDepthBias = slope;
-        solid.DepthBiasClamp = 0.0f;
-
-        D3D11_RASTERIZER_DESC wireframe{ solid };
-        wireframe.FillMode = D3D11_FILL_WIREFRAME;
-
-        ComPtr<ID3D11RasterizerState> solidState{};
-        ComPtr<ID3D11RasterizerState> wireframeState{};
-
-        if (FAILED(m_Device->CreateRasterizerState(&solid, solidState.GetAddressOf())) ||
-            FAILED(m_Device->CreateRasterizerState(&wireframe, wireframeState.GetAddressOf())))
-        {
-            m_Log.Message("[GpuPipeline] ERROR: Scene depth bias rasterizer states failed, the bias is off.");
-            m_IsSceneBias = false;
-            m_IsBiasBuilt = false;
-            return;
-        }
-
-        m_BiasRasterizer = std::move(solidState);
-        m_BiasWireframeRasterizer = std::move(wireframeState);
-        m_BuiltBias = bias;
-        m_BuiltSlope = slope;
-        m_IsBiasBuilt = true;
     }
 
     auto GpuPipeline::CreateStates(ID3D11Device* device) -> bool
@@ -707,14 +666,8 @@ namespace Engine::Render::System
 
         ID3D11RasterizerState* rasterizer{ m_Rasterizer.Get() };
 
-        switch (ChooseRasterizerKind(m_IsSceneBias, surface))
-        {
-        case RasterizerKind::Solid: break;
-        case RasterizerKind::Wireframe: rasterizer = m_WireframeRasterizer.Get(); break;
-        case RasterizerKind::DepthOnly: rasterizer = m_DepthOnlyRasterizer.Get(); break;
-        case RasterizerKind::BiasSolid: rasterizer = m_BiasRasterizer.Get(); break;
-        case RasterizerKind::BiasWireframe: rasterizer = m_BiasWireframeRasterizer.Get(); break;
-        }
+        if (surface == SurfaceMode::Wireframe) rasterizer = m_WireframeRasterizer.Get();
+        else if (surface == SurfaceMode::DepthOnly) rasterizer = m_DepthOnlyRasterizer.Get();
 
         context->RSSetState(rasterizer);
 
@@ -797,11 +750,6 @@ namespace Engine::Render::System
         m_OverlayDepthState.Reset();
         m_DepthState.Reset();
         m_WireframeRasterizer.Reset();
-        m_BiasRasterizer.Reset();
-        m_BiasWireframeRasterizer.Reset();
-        m_Device.Reset();
-        m_IsSceneBias = false;
-        m_IsBiasBuilt = false;
         m_DepthOnlyRasterizer.Reset();
         m_Rasterizer.Reset();
         m_PixelShader.Reset();

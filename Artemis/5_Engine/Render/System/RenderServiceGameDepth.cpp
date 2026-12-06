@@ -7,7 +7,8 @@ module Engine.Render.System;
 import :RenderService;
 import std;
 
-// Q110 game depth test (temporary): the depth stencil of the game for the scene point, all in this file so it leaves with the experiment.
+// The depth stencil of the game for the scene point (D414): the overlay draws in the depth of the game, so the world, the real bipeds and the sky
+// order it. The depth of the overlay itself is only the fallback.
 
 namespace
 {
@@ -28,7 +29,6 @@ namespace Engine::Render::System
         HRESULT result{ S_OK };
         D3D11_DEPTH_STENCIL_VIEW_DESC desc{};
 
-        if (m_RenderStore.IsSceneGameDepthRequested())
         {
             ComPtr<ID3D11RenderTargetView> target{};
             ComPtr<ID3D11DepthStencilView> bound{};
@@ -84,7 +84,17 @@ namespace Engine::Render::System
 
         m_LoggedDepthMode = mode;
         const char* format{ FormatName(desc.Format) };
+        const char* readOnly{ IsReadOnlyDepth(desc.Flags) ? "yes" : "no" };
+        const std::uint32_t code{ static_cast<std::uint32_t>(result) };
+
+        if (mode == SceneDepthMode::Own || mode == SceneDepthMode::Failed)
+        {
+            m_Log.Message("[RenderService] WARNING: The scene depth is now {}, the overlay keeps its own depth (depth stencil format {}, read only {}, HRESULT {:X}).",
+                SceneDepthModeName(mode), format != nullptr ? format : "unknown", readOnly, code);
+            return;
+        }
+
         m_Log.Message("[RenderService] INFO: The scene depth is now {} (depth stencil format {}, read only {}, HRESULT {:X}).", SceneDepthModeName(mode),
-            format != nullptr ? format : "unknown", IsReadOnlyDepth(desc.Flags) ? "yes" : "no", static_cast<std::uint32_t>(result));
+            format != nullptr ? format : "unknown", readOnly, code);
     }
 }

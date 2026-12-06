@@ -191,7 +191,6 @@ namespace Engine::Render::System
         }
 
         this->PrepareMask();
-        this->StepProbe();
 
         // A different swap chain than the bound one means the game created a new one.
         const bool isAnotherSwapChain = m_RenderStore.GetSwapChain() != swapChain;
@@ -425,8 +424,6 @@ namespace Engine::Render::System
         bool isDrawn{ false };
         bool isFailed{ false };
 
-        const ProbeScenePoint probePoint{ this->BeginProbeScene(context) };
-
         {
             GpuStateGuard guard{ context };
 
@@ -443,8 +440,6 @@ namespace Engine::Render::System
                 }
             }
         }
-
-        if (probePoint.IsActive) this->EndProbeScene(context, probePoint);
 
         return isFailed ? SceneStatus::Failed : isDrawn ? SceneStatus::Drawn : SceneStatus::Declined;
     }

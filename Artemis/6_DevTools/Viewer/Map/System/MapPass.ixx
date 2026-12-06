@@ -47,7 +47,7 @@ export namespace DevTools::Viewer::Map::System
         // Draws the collision over the game frame: in depth only (it hides what is drawn after it and writes no color), and
         // with wireframe, also as visible lines to check that it lines up with the walls of the frame.
         // param isDepthDrawn: False skips the depth only draw, because the overlay draws in the depth of the game, which already has the world
-        // (Q110 game depth test, temporary). The wireframe goes on.
+        // The wireframe goes on.
         // note: Uses the render geometry when the map has no collision.
         auto Draw(ID3D11DeviceContext* context, GpuPipeline& pipeline, bool isWireframe, bool isDepthDrawn) -> void;
 

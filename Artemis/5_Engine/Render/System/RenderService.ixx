@@ -34,9 +34,6 @@ export namespace Engine::Render::System
         using MaskContext = Engine::Render::Type::MaskContext;
         using MaskPairKind = Engine::Render::Type::MaskPairKind;
         using MaskPlan = Engine::Render::Type::MaskPlan;
-        using ProbeScenePoint = Engine::Render::Type::ProbeScenePoint;
-        using ChangedMap = Engine::Render::Type::ChangedMap;
-        using TexelDiff = Engine::Render::Type::TexelDiff;
         using SceneTargetSample = Engine::Render::Type::SceneTargetSample;
         using ShutdownCallback = Engine::Render::Type::ShutdownCallback;
 
@@ -127,18 +124,6 @@ export namespace Engine::Render::System
         // arithmetic as the map shaders. 0 when a size is 0.
         static auto ScaleToMask(std::uint32_t pixel, std::uint32_t targetSize, std::uint32_t maskSize) -> std::uint32_t;
 
-        // Q110 probe (temporary): runs at the entry of a pass of the game that draws after the opaque color pass. Counts the call and, for the first one of
-        // the pass on the thread of Present after the scene point of the filling frame, copies the probe target to the before texture of the pass and
-        // notes what is bound. Without a probe in the filling frame it reads one atomic and returns.
-        // param pass: The index of the pass, 0 for a.
-        // return: True when the call was copied, so the detour calls EndProbePoint with it after the original returns.
-        // note: Called by OverlayProbeDetour. COM calls only, no allocation, no log.
-        auto BeginProbePoint(std::size_t pass) -> bool;
-
-        // Copies the probe target to the after texture of the pass and notes the depth stencil and blend state the last draw left. Only for a call that
-        // BeginProbePoint copied.
-        auto EndProbePoint(std::size_t pass) -> void;
-
         // Waits for the calls inside the render hooks to finish.
         // return: False if some are still running after the timeout.
         auto WaitForIdle(milliseconds timeout) -> bool;
@@ -188,31 +173,9 @@ export namespace Engine::Render::System
         // return: True when the copy was made. False when the pair is not ready, the resource does not match or the frame already has its copy.
         auto BeginMaskPairCopy(MaskPairKind kind, ID3D11DeviceContext* context, ID3D11Resource* resource, bool canNote) -> bool;
 
-        // Q110 probe (temporary): moves the probe one Present on. A requested probe starts noting, a noting one makes its textures and a copying one
-        // reads them and reports. Thread of Present only.
-        auto StepProbe() -> void;
-
-        // Makes the copy textures from the descriptions noted in the last frame and starts copying, or closes the probe saying why it cannot.
-        auto PrepareProbe() -> void;
-
-        // Reads the copies, logs the lines of the probe, writes the images and drops everything. The probe is idle again.
-        auto ReportProbe() -> void;
-
-        // Logs the mask of the overlay and each pass in call order, writes the images and the flags line. Reads the textures through a staging one.
-        // param sceneAfter: The after copy of the scene pair, which is the first thing the passes are compared with. It is moved from.
-        auto ReportProbePasses(const ChangedMap& mask, const TexelDiff& maskDiff, std::vector<std::uint8_t>& sceneAfter) -> void;
-
-        // At the scene point, before the handlers: notes the descriptions (noting frame) or copies the target to the before texture of the scene pair
-        // (copying frame) and marks the scene point as taken.
-        // return: The resources the end copy needs. IsActive is false when no probe is in a filling frame.
-        auto BeginProbeScene(ID3D11DeviceContext* context) -> ProbeScenePoint;
-
-        // After the handlers: copies the target to the after texture and the game depth and the depth of the overlay.
-        auto EndProbeScene(ID3D11DeviceContext* context, const ProbeScenePoint& point) -> void;
-
-        // Q110 game depth test (temporary): with the option on, takes the depth stencil the game has bound for the overlay (or a writable view of its
-        // resource when the bound one is read only, made once per resource) and sets FrameContext::DepthStencil and IsGameDepth. Without a depth stencil or
-        // when the view cannot be made, the frame keeps the depth of the overlay. Records the mode in the store and logs each change of mode.
+        // Takes the depth stencil the game has bound for the overlay (or a writable view of its resource when the bound one is read only, made once per
+        // resource) and sets FrameContext::DepthStencil and IsGameDepth. Without a depth stencil or when the view cannot be made, the frame keeps the depth
+        // of the overlay (the fallback, logged as a warning once). Records the mode in the store and logs each change of mode.
         // param keep: Holds the view for the frame.
         auto ApplyGameDepth(ID3D11DeviceContext* context, FrameContext& frame, ComPtr<ID3D11DepthStencilView>& keep) -> void;
 

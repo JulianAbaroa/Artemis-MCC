@@ -60,7 +60,7 @@
     <ClCompile Include="Engine\EngineLayerTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\OverlayProbeTests.cpp">
+    <ClCompile Include="Engine\GameDepthTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
     <ClCompile Include="Engine\FrameClockTests.cpp">

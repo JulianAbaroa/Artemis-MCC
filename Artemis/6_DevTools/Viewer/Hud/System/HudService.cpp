@@ -26,13 +26,10 @@ namespace
     using Engine::Base::Memory::Type::OwnCamera::k_NotRead;
     using Engine::Render::Type::DrawPlace;
     using Engine::Render::Type::MaskPairKind;
-    using Engine::Render::Type::ProbePhase;
     using Engine::Render::Type::SceneDepthMode;
     using Engine::Render::Type::SceneStatus;
 
-    using Engine::Render::Type::SceneDepthModeName;
-    using Engine::Render::Type::k_ProbePassCount;
-    using Engine::Base::Pov::Type::PovStatus;
+    using Engine::Render::Type::SceneDepthModeName;    using Engine::Base::Pov::Type::PovStatus;
     using Engine::Control::Input::Type::AgentClientStatus;
     using Engine::Control::Input::Type::PossessStatus;
     using Perception::Players::Type::Player;
@@ -219,7 +216,7 @@ namespace DevTools::Viewer::Hud::System
         ImGui::SameLine();
         ImGui::TextColored(k_Info, "%.4f %.4f", camera->M20, camera->M21);
 
-        // Q110 game depth test (temporary): the depth row of the projection and whether the overlay uses it.
+        // The depth row of the projection and whether the overlay uses it.
         ImGui::Text("Depth row (M22 M32):");
         ImGui::SameLine();
         ImGui::TextColored(k_Info, "%.6g %.6g", camera->M22, camera->M32);
@@ -242,7 +239,6 @@ namespace DevTools::Viewer::Hud::System
 
         this->DrawOverride();
         this->DrawFirstPersonHook();
-        this->DrawOverlayProbe();
         this->DrawOwnCamera();
         this->DrawPov(tick);
         this->DrawPossession(tick);
@@ -300,9 +296,8 @@ namespace DevTools::Viewer::Hud::System
 
         ImGui::Text("scene depth:");
         ImGui::SameLine();
-        ImGui::TextColored(mode == SceneDepthMode::Failed ? k_Red : mode == SceneDepthMode::Own ? k_Info : k_Green, "%s (HRESULT %X), game depth bias %d slope %.1f, pull objects %.3f lines %.3f",
-            SceneDepthModeName(mode), static_cast<std::uint32_t>(m_RenderStore.GetSceneDepthResult()), m_RenderStore.GetGameDepthBias(),
-            m_RenderStore.GetGameDepthSlopeBias(), m_RenderStore.GetGamePullObjects(), m_RenderStore.GetGamePullLines());
+        ImGui::TextColored(mode == SceneDepthMode::Failed ? k_Red : mode == SceneDepthMode::Own ? k_Orange : k_Green, "%s (HRESULT %X)",
+            SceneDepthModeName(mode), static_cast<std::uint32_t>(m_RenderStore.GetSceneDepthResult()));
     }
 
     auto HudService::DrawSceneColor() -> void
@@ -333,17 +328,6 @@ namespace DevTools::Viewer::Hud::System
             isUnitHooked ? "yes" : "no", isDepthPassHooked ? "yes" : "no", isOpaqueHooked ? "yes" : "no", m_RenderStore.WasThirdPersonLastFrame() ? "yes" : "no",
             m_RenderStore.WasFirstPersonUnitLastFrame() ? "yes" : "no");
 
-    }
-
-    auto HudService::DrawOverlayProbe() -> void
-    {
-        const OverlayProbeStore& probe{ m_RenderStore.GetProbe() };
-        const std::uint32_t hooked{ probe.GetHooksInstalled() };
-
-        ImGui::Text("Overlay probe hooks:");
-        ImGui::SameLine();
-        ImGui::TextColored(hooked == k_ProbePassCount ? k_Green : k_Orange, "%u/%zu%s", hooked, k_ProbePassCount,
-            probe.GetPhase() != ProbePhase::Idle ? ", probe pending" : "");
     }
 
     auto HudService::DrawPov(const std::shared_ptr<const Tick>& tick) -> void
