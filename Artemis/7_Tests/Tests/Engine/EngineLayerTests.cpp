@@ -649,31 +649,32 @@ TEST(EngineLayerTests, SceneDrawPlaceAndStatusAreOfTheLastCompletedFrame)
     using Engine::Render::State::RenderStore;
     using Engine::Render::Type::SceneStatus;
     using Engine::Render::Type::DrawPlace;
+    using Engine::Render::Type::SceneStage;
 
     RenderStore store{};
 
-    // Only the first call of the Present frame takes the scene point.
-    EXPECT_TRUE(store.TakeSceneCall());
-    EXPECT_FALSE(store.TakeSceneCall());
+    // Only the first call of the Present frame takes the scene point of a stage.
+    EXPECT_TRUE(store.TakeSceneCall(SceneStage::Opaque));
+    EXPECT_FALSE(store.TakeSceneCall(SceneStage::Opaque));
 
-    store.SetSceneStatus(SceneStatus::Drawn);
+    store.SetSceneStatus(SceneStage::Opaque, SceneStatus::Drawn);
     store.SetDrawPlace(DrawPlace::Scene);
     EXPECT_EQ(store.GetDrawPlace(), DrawPlace::None);
-    EXPECT_EQ(store.GetSceneStatus(), SceneStatus::NoSceneCall);
+    EXPECT_EQ(store.GetSceneStatus(SceneStage::Opaque), SceneStatus::NoSceneCall);
 
     store.NextPresentFrame();
     EXPECT_EQ(store.GetDrawPlace(), DrawPlace::Scene);
-    EXPECT_EQ(store.GetSceneStatus(), SceneStatus::Drawn);
-    EXPECT_TRUE(store.TakeSceneCall());
+    EXPECT_EQ(store.GetSceneStatus(SceneStage::Opaque), SceneStatus::Drawn);
+    EXPECT_TRUE(store.TakeSceneCall(SceneStage::Opaque));
 
     // The next frame starts with no scene call and no place, and a blocked frame keeps its reason.
-    store.SetSceneStatus(SceneStatus::SplitViewport);
+    store.SetSceneStatus(SceneStage::Opaque, SceneStatus::SplitViewport);
     store.NextPresentFrame();
     EXPECT_EQ(store.GetDrawPlace(), DrawPlace::None);
-    EXPECT_EQ(store.GetSceneStatus(), SceneStatus::SplitViewport);
+    EXPECT_EQ(store.GetSceneStatus(SceneStage::Opaque), SceneStatus::SplitViewport);
     store.NextPresentFrame();
     EXPECT_EQ(store.GetDrawPlace(), DrawPlace::None);
-    EXPECT_EQ(store.GetSceneStatus(), SceneStatus::NoSceneCall);
+    EXPECT_EQ(store.GetSceneStatus(SceneStage::Opaque), SceneStatus::NoSceneCall);
 
     EXPECT_EQ(store.GetSceneFailures(), 0u);
     store.CountSceneFailure();
@@ -737,4 +738,52 @@ TEST(EngineLayerTests, ALineWidthScalesWithTheHeightOfTheTargetAndNeverGoesUnder
     // A line is never thinner than one pixel, and a target without height gives one pixel.
     EXPECT_FLOAT_EQ(ScaledLineWidth(1.0f, 360), 1.0f);
     EXPECT_FLOAT_EQ(ScaledLineWidth(3.0f, 0), 1.0f);
+}
+
+TEST(EngineLayerTests, EachSceneStageTakesItsOwnPointOncePerFrameAndTheTranslucentOneNeedsTheOpaqueDraw)
+{
+    using Engine::Render::State::RenderStore;
+    using Engine::Render::Type::SceneStage;
+    using Engine::Render::Type::SceneStatus;
+
+    RenderStore store{};
+
+    EXPECT_TRUE(store.TakeSceneCall(SceneStage::Opaque));
+    EXPECT_TRUE(store.TakeSceneCall(SceneStage::Translucent));
+    EXPECT_FALSE(store.TakeSceneCall(SceneStage::Opaque));
+    EXPECT_FALSE(store.TakeSceneCall(SceneStage::Translucent));
+
+    store.SetSceneStatus(SceneStage::Translucent, SceneStatus::OpaqueNotDrawn);
+    EXPECT_FALSE(store.IsOpaqueStageDrawn());
+    store.SetOpaqueStageDrawn(true);
+    EXPECT_TRUE(store.IsOpaqueStageDrawn());
+
+    // The next frame has both points again, a status of its own per stage, and no Opaque draw yet.
+    store.NextPresentFrame();
+    EXPECT_EQ(store.GetSceneStatus(SceneStage::Translucent), SceneStatus::OpaqueNotDrawn);
+    EXPECT_EQ(store.GetSceneStatus(SceneStage::Opaque), SceneStatus::NoSceneCall);
+    EXPECT_FALSE(store.IsOpaqueStageDrawn());
+    EXPECT_TRUE(store.TakeSceneCall(SceneStage::Opaque));
+    EXPECT_TRUE(store.TakeSceneCall(SceneStage::Translucent));
+
+    EXPECT_FALSE(store.IsTransparentPassHooked());
+    store.SetTransparentPassHooked(true);
+    EXPECT_TRUE(store.IsTransparentPassHooked());
+}
+
+TEST(EngineLayerTests, ABindOutsideTheStageOrWithoutAReadyPipelineBindsNothing)
+{
+    using Engine::Render::System::GpuPipeline;
+    using Engine::Render::Type::SceneStage;
+    using Engine::Render::Type::SurfaceMode;
+    using Engine::Render::Type::VertexLayout;
+
+    CollectingSink sink{};
+    Log log{ sink };
+    GpuPipeline pipeline{ log };
+
+    pipeline.SetStage(SceneStage::Translucent, true);
+    EXPECT_FALSE(pipeline.Bind(nullptr, VertexLayout::Colored, SurfaceMode::Opaque));
+    EXPECT_FALSE(pipeline.Bind(nullptr, VertexLayout::Colored, SurfaceMode::Translucent));
+    EXPECT_FALSE(pipeline.BindLines(nullptr, VertexLayout::Colored, SurfaceMode::Overlay));
 }

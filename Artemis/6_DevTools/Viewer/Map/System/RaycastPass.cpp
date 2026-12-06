@@ -290,8 +290,9 @@ namespace DevTools::Viewer::Map::System
             const float alpha{ style.Alpha * dimOf(style.Block) };
 
             // note: Faint or dimmed lines blend, and still test the depth (they do not write it), so the walls hide them as before.
-            if (style.IsFill) pipeline.Bind(context, VertexLayout::Colored, SurfaceMode::Translucent, alpha);
-            else pipeline.BindLines(context, VertexLayout::Colored, alpha < 1.0f ? SurfaceMode::Translucent : SurfaceMode::Opaque, alpha, style.Width);
+            const bool isBound{ style.IsFill ? pipeline.Bind(context, VertexLayout::Colored, SurfaceMode::Translucent, alpha)
+                : pipeline.BindLines(context, VertexLayout::Colored, alpha < 1.0f ? SurfaceMode::Translucent : SurfaceMode::Opaque, alpha, style.Width) };
+            if (!isBound) continue;
 
             Engine::Render::System::DrawVertexBuffer(context, batch.Buffer.Get(), batch.VertexCount,
                 style.IsFill ? D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST : D3D11_PRIMITIVE_TOPOLOGY_LINELIST);

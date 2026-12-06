@@ -13,9 +13,11 @@ namespace
     using Engine::Render::Type::MaskPairKind;
     using Engine::Render::Type::MaskTextures;
     using Engine::Render::Type::SceneDepthMode;
+    using Engine::Render::Type::SceneStage;
     using Engine::Render::Type::SceneStatus;
 
     using Engine::Render::Type::k_MaskPairCount;
+    using Engine::Render::Type::k_SceneStageCount;
 
     auto MaskSlotOf(MaskPairKind kind) -> std::size_t
     {
@@ -154,6 +156,16 @@ namespace Engine::Render::State
         m_IsOpaquePassHooked.store(isOpaqueHooked, std::memory_order_relaxed);
     }
 
+    auto RenderStore::SetTransparentPassHooked(bool isHooked) -> void
+    {
+        m_IsTransparentPassHooked.store(isHooked, std::memory_order_relaxed);
+    }
+
+    auto RenderStore::IsTransparentPassHooked() const -> bool
+    {
+        return m_IsTransparentPassHooked.load(std::memory_order_relaxed);
+    }
+
     auto RenderStore::IsOpaquePassHooked() const -> bool
     {
         return m_IsOpaquePassHooked.load(std::memory_order_relaxed);
@@ -257,7 +269,12 @@ namespace Engine::Render::State
 
     auto RenderStore::NextPresentFrame() -> void
     {
-        m_SceneLastStatus.store(m_SceneStatus.exchange(SceneStatus::NoSceneCall, std::memory_order_relaxed), std::memory_order_relaxed);
+        for (std::size_t stage{ 0 }; stage < k_SceneStageCount; ++stage)
+        {
+            m_SceneLastStatuses[stage].store(m_SceneStatuses[stage].exchange(SceneStatus::NoSceneCall, std::memory_order_relaxed), std::memory_order_relaxed);
+        }
+
+        m_IsOpaqueStageDrawn.store(false, std::memory_order_relaxed);
         m_DrawPlaceLast.store(m_DrawPlace.exchange(DrawPlace::None, std::memory_order_relaxed), std::memory_order_relaxed);
         m_PresentIndex.fetch_add(1, std::memory_order_relaxed);
     }
@@ -272,20 +289,30 @@ namespace Engine::Render::State
         m_IsSceneDrawRequested.store(isRequested, std::memory_order_relaxed);
     }
 
-    auto RenderStore::TakeSceneCall() -> bool
+    auto RenderStore::TakeSceneCall(SceneStage stage) -> bool
     {
         const std::uint64_t token{ m_PresentIndex.load(std::memory_order_relaxed) + 1 };
-        return m_SceneCallMark.exchange(token, std::memory_order_relaxed) != token;
+        return m_SceneCallMarks[static_cast<std::size_t>(stage)].exchange(token, std::memory_order_relaxed) != token;
     }
 
-    auto RenderStore::SetSceneStatus(SceneStatus status) -> void
+    auto RenderStore::SetSceneStatus(SceneStage stage, SceneStatus status) -> void
     {
-        m_SceneStatus.store(status, std::memory_order_relaxed);
+        m_SceneStatuses[static_cast<std::size_t>(stage)].store(status, std::memory_order_relaxed);
     }
 
-    auto RenderStore::GetSceneStatus() const -> SceneStatus
+    auto RenderStore::GetSceneStatus(SceneStage stage) const -> SceneStatus
     {
-        return m_SceneLastStatus.load(std::memory_order_relaxed);
+        return m_SceneLastStatuses[static_cast<std::size_t>(stage)].load(std::memory_order_relaxed);
+    }
+
+    auto RenderStore::SetOpaqueStageDrawn(bool isDrawn) -> void
+    {
+        m_IsOpaqueStageDrawn.store(isDrawn, std::memory_order_relaxed);
+    }
+
+    auto RenderStore::IsOpaqueStageDrawn() const -> bool
+    {
+        return m_IsOpaqueStageDrawn.load(std::memory_order_relaxed);
     }
 
     auto RenderStore::SetDrawPlace(DrawPlace place) -> void

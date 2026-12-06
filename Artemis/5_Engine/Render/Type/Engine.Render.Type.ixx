@@ -32,6 +32,9 @@ export namespace Engine::Render::Type
     // The game's test of a first person unit: bool(uint32 user, uint32 objectHandle).
     using IsFirstPersonUnitFunction = auto(__fastcall*)(std::uint32_t user, std::uint32_t objectHandle) -> bool;
 
+    // The pass of the game that draws the transparent geometry after the opaque color pass (0x26ED8C), once per view.
+    using TransparentPassFunction = auto(__fastcall*)(void* view) -> void;
+
     // Why the last completed frame did or did not draw the overlay at the scene point (the exit of the opaque color pass 0x26E500).
     enum class SceneStatus : std::uint8_t
     {
@@ -45,6 +48,7 @@ export namespace Engine::Render::Type
         SplitViewport,      // viewport 0 is not the whole target (split screen)
         Multisampled,       // the bound target has more than one sample
         Declined,           // the handlers did not draw
+        OpaqueNotDrawn,     // the translucent stage found no draw of the opaque stage in the frame, so there is no depth of the overlay to follow
         Failed              // a handler threw
     };
 
@@ -171,6 +175,28 @@ export namespace Engine::Render::Type
 
         const float scale{ moved / distance };
         return { point[0] + dx * scale, point[1] + dy * scale, point[2] + dz * scale };
+    }
+
+    // The two points of the frame where the overlay draws (D414): the exit of the opaque color pass 0x26E500 and the exit of the transparent pass 0x26ED8C.
+    enum class SceneStage : std::uint8_t
+    {
+        Opaque,         // the world is drawn, the sky and the transparents are not: the surfaces that write depth
+        Translucent     // the game transparents (ocean, sky, glass) are drawn: the surfaces that do not write depth
+    };
+
+    inline constexpr std::size_t k_SceneStageCount{ 2 };
+
+    // The one rule that shares the surfaces between the two stages. A surface that writes depth (Opaque, DepthOnly) draws in the Opaque stage, the others
+    // (Translucent, Overlay, Wireframe) in the Translucent one, where the transparents of the game no longer paint over them. Without the Translucent
+    // stage (its hook is not installed) the Opaque stage draws everything.
+    // param hasTranslucentStage: Whether the Translucent stage exists in this session.
+    // return: Whether a surface is drawn in the stage.
+    constexpr auto DrawsInStage(SceneStage stage, SurfaceMode surface, bool hasTranslucentStage) -> bool
+    {
+        if (!hasTranslucentStage) return stage == SceneStage::Opaque;
+
+        const bool writesDepth{ surface == SurfaceMode::Opaque || surface == SurfaceMode::DepthOnly };
+        return writesDepth == (stage == SceneStage::Opaque);
     }
 
     struct Vertex
@@ -372,6 +398,8 @@ export namespace Engine::Render::Type
         ID3D11RenderTargetView* RenderTarget{ nullptr };
         ID3D11DepthStencilView* DepthStencil{ nullptr };  // may be null if its creation failed
         bool IsGameDepth{ false };  // DepthStencil is the depth of the game: the overlay must not clear it
+        SceneStage Stage{ SceneStage::Opaque };     // the point of the frame the scene handlers run at
+        bool HasTranslucentStage{ false };          // the Translucent stage exists in this session, so the surfaces are shared between the stages
         HWND Window{ nullptr };
 
         std::uint32_t Width{ 0 };

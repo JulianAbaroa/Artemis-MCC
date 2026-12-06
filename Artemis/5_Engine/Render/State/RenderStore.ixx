@@ -17,9 +17,11 @@ namespace
     using Engine::Render::Type::MaskPairKind;
     using Engine::Render::Type::MaskTextures;
     using Engine::Render::Type::SceneDepthMode;
+    using Engine::Render::Type::SceneStage;
     using Engine::Render::Type::SceneStatus;
 
     using Engine::Render::Type::k_MaskPairCount;
+    using Engine::Render::Type::k_SceneStageCount;
 }
 
 export namespace Engine::Render::State
@@ -103,6 +105,10 @@ export namespace Engine::Render::State
         auto IsFirstPersonUnitHooked() const -> bool;
         auto IsFirstPersonDepthPassHooked() const -> bool;
         auto IsOpaquePassHooked() const -> bool;
+
+        // Whether the transparent pass 0x26ED8C is hooked, so the Translucent stage exists. Any thread.
+        auto SetTransparentPassHooked(bool isHooked) -> void;
+        auto IsTransparentPassHooked() const -> bool;
 
         // Counts one answer of the first person test turned to false by Drive. Any thread, no allocation.
         auto CountThirdPerson() -> void;
@@ -207,15 +213,21 @@ export namespace Engine::Render::State
         auto IsSceneDrawRequested() const -> bool;
         auto SetSceneDrawRequested(bool isRequested) -> void;
 
-        // Takes the one scene point of the Present frame in progress (the first exit of the opaque color pass 0x26E500 that passes the scene blocker). Any thread, no allocation.
-        // return: True for the first caller of the frame, false for the others.
-        auto TakeSceneCall() -> bool;
+        // Takes the point of a stage in the Present frame in progress: the first exit of the opaque color pass 0x26E500 (Opaque) or of the transparent pass
+        // 0x26ED8C (Translucent) that passes the scene blocker. Each stage has its own point. Any thread, no allocation.
+        // return: True for the first caller of the stage in the frame, false for the others.
+        auto TakeSceneCall(SceneStage stage) -> bool;
 
-        // Keeps why the frame in progress did or did not draw in the scene (Drawn when it did). Replaced by a later call in the same frame.
-        auto SetSceneStatus(SceneStatus status) -> void;
+        // Keeps why the frame in progress did or did not draw in a stage (Drawn when it did). Replaced by a later call of the same stage in the frame.
+        auto SetSceneStatus(SceneStage stage, SceneStatus status) -> void;
 
-        // return: The scene status of the last completed Present frame.
-        auto GetSceneStatus() const -> SceneStatus;
+        // return: The status of a stage in the last completed Present frame.
+        auto GetSceneStatus(SceneStage stage) const -> SceneStatus;
+
+        // Whether the Opaque stage drew in the frame in progress. The Translucent stage draws only after it: without it there is no depth of the overlay.
+        // Cleared by NextPresentFrame.
+        auto SetOpaqueStageDrawn(bool isDrawn) -> void;
+        auto IsOpaqueStageDrawn() const -> bool;
 
         // Keeps where the frame in progress was drawn. None until the scene point draws.
         auto SetDrawPlace(DrawPlace place) -> void;
@@ -263,6 +275,7 @@ export namespace Engine::Render::State
         std::atomic<bool> m_IsFirstPersonUnitHooked{ false };
         std::atomic<bool> m_IsFirstPersonDepthPassHooked{ false };
         std::atomic<bool> m_IsOpaquePassHooked{ false };
+        std::atomic<bool> m_IsTransparentPassHooked{ false };
         std::atomic<std::uint32_t> m_ThirdPersonCalls{ 0 };
         std::atomic<std::uint32_t> m_ThirdPersonLastFrame{ 0 };
         std::atomic<std::uint32_t> m_FirstPersonUnitCalls{ 0 };
@@ -274,9 +287,10 @@ export namespace Engine::Render::State
         // Number of Present frames completed, which is the index of the one in progress. The scene call mark holds that index plus one (0 = never).
         std::atomic<std::uint64_t> m_PresentIndex{ 0 };
         std::atomic<bool> m_IsSceneDrawRequested{ false };
-        std::atomic<std::uint64_t> m_SceneCallMark{ 0 };
-        std::atomic<SceneStatus> m_SceneStatus{ SceneStatus::NoSceneCall };
-        std::atomic<SceneStatus> m_SceneLastStatus{ SceneStatus::NoSceneCall };
+        std::array<std::atomic<std::uint64_t>, k_SceneStageCount> m_SceneCallMarks{};
+        std::array<std::atomic<SceneStatus>, k_SceneStageCount> m_SceneStatuses{};
+        std::array<std::atomic<SceneStatus>, k_SceneStageCount> m_SceneLastStatuses{};
+        std::atomic<bool> m_IsOpaqueStageDrawn{ false };
         std::atomic<DrawPlace> m_DrawPlace{ DrawPlace::None };
         std::atomic<DrawPlace> m_DrawPlaceLast{ DrawPlace::None };
         std::atomic<std::uint32_t> m_SceneFailures{ 0 };

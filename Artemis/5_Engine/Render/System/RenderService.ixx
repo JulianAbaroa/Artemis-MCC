@@ -30,6 +30,7 @@ export namespace Engine::Render::System
         using FrameHandler = Engine::Render::Type::FrameHandler;
         using SceneHandler = Engine::Render::Type::SceneHandler;
         using SceneDepthMode = Engine::Render::Type::SceneDepthMode;
+        using SceneStage = Engine::Render::Type::SceneStage;
         using SceneStatus = Engine::Render::Type::SceneStatus;
         using MaskContext = Engine::Render::Type::MaskContext;
         using MaskPairKind = Engine::Render::Type::MaskPairKind;
@@ -90,13 +91,15 @@ export namespace Engine::Render::System
         // not positive.
         static auto ComputeSceneColorScale(float slider) -> float;
 
-        // Runs at the exit of each call of the opaque color pass 0x26E500, after the original: the first call of the Present frame on the thread of
-        // Present, when nothing blocks it, runs the scene handlers inside a GpuStateGuard, with the HDR target bound in slot 0 and the depth stencil
-        // of the store. What they draw is inside the frame of the game: the transparents, effects, blade and HUD of the game are drawn over it.
+        // Runs at the exit of each call of the opaque color pass 0x26E500 (stage Opaque) and of the transparent pass 0x26ED8C (stage Translucent), after
+        // the original: the first call of each stage in the Present frame on the thread of Present, when nothing blocks it, runs the scene handlers inside a
+        // GpuStateGuard, with the HDR target bound in slot 0 and the depth of the game (or the depth stencil of the store as the fallback). What they draw is
+        // inside the frame of the game: the effects, blade and HUD of the game are drawn over it, and after the Opaque stage the transparents too. The
+        // Translucent stage draws only if the Opaque stage drew in the frame, so there is always a depth of the overlay to follow.
         // Without a call (the hook is not installed, a menu, a pause without a draw) nothing is drawn in the frame.
         // note: Called by the first person detour on the game render thread. Nothing escapes: an exception is caught and counted
         // (RenderStore::CountSceneFailure).
-        auto OnSceneDraw() -> void;
+        auto OnSceneDraw(SceneStage stage) -> void;
 
         // Runs at the entry of 0x26DA08 (VW.6.y.2 B, E). For the first call of the frame with pass 0xB (pair DepthB) and the first with pass 0 (pair
         // DepthZero), when the mask is requested and the textures of the pair exist, copies the depth stencil resource to the before texture and
@@ -180,7 +183,7 @@ export namespace Engine::Render::System
         auto ApplyGameDepth(ID3D11DeviceContext* context, FrameContext& frame, ComPtr<ID3D11DepthStencilView>& keep) -> void;
 
         // The body of OnSceneDraw. Exceptions are caught by the caller.
-        auto HandleSceneDraw() -> void;
+        auto HandleSceneDraw(SceneStage stage) -> void;
 
         // Runs the scene handlers inside a GpuStateGuard.
         // return: Drawn, Failed (a handler threw) or Declined (none drew).

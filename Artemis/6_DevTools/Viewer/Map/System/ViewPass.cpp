@@ -338,8 +338,9 @@ namespace DevTools::Viewer::Map::System
 
             const float alpha{ base * dim };
 
-            if (isBand) pipeline.Bind(context, VertexLayout::Colored, SurfaceMode::Translucent, alpha);
-            else pipeline.BindLines(context, VertexLayout::Colored, alpha < 1.0f ? SurfaceMode::Translucent : SurfaceMode::Opaque, alpha);
+            const bool isBound{ isBand ? pipeline.Bind(context, VertexLayout::Colored, SurfaceMode::Translucent, alpha)
+                : pipeline.BindLines(context, VertexLayout::Colored, alpha < 1.0f ? SurfaceMode::Translucent : SurfaceMode::Opaque, alpha) };
+            if (!isBound) continue;
 
             Engine::Render::System::DrawVertexBuffer(context, batch.Buffer.Get(), batch.VertexCount,
                 isBand ? D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST : D3D11_PRIMITIVE_TOPOLOGY_LINELIST);

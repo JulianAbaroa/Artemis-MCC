@@ -25,6 +25,10 @@ namespace
     using Engine::Base::Memory::Type::Signature::k_IsFirstPersonUnitRva;
     using Engine::Base::Memory::Type::Signature::k_OpaqueColorPassPrologue;
     using Engine::Base::Memory::Type::Signature::k_OpaqueColorPassRva;
+    using Engine::Base::Memory::Type::Signature::k_TransparentPassPrologue;
+    using Engine::Base::Memory::Type::Signature::k_TransparentPassRva;
+
+    using Engine::Render::Type::SceneStage;
 
     // The first local player, the only user that is ever changed.
     constexpr std::uint32_t k_LocalUser{ 0 };
@@ -104,7 +108,26 @@ namespace Engine::Render::Hook
 
         if (s_OriginalOpaque != nullptr) s_OriginalOpaque(view);
 
-        self->m_RenderService.OnSceneDraw();
+        self->m_RenderService.OnSceneDraw(SceneStage::Opaque);
+    }
+
+    // note: The second point of the overlay (D414): at the exit of the transparent pass of the view, so the translucent surfaces are over what the game drew
+    // there (ocean, sky, glass). The original runs first. It only draws if the opaque stage drew in the frame.
+    auto __fastcall FirstPersonDetour::HookedTransparent(void* view) -> void
+    {
+        FirstPersonDetour* self{ s_Instance.load() };
+
+        if (self == nullptr)
+        {
+            if (s_OriginalTransparent != nullptr) s_OriginalTransparent(view);
+            return;
+        }
+
+        RenderStore::HookScope scope{ self->m_RenderStore };
+
+        if (s_OriginalTransparent != nullptr) s_OriginalTransparent(view);
+
+        self->m_RenderService.OnSceneDraw(SceneStage::Translucent);
     }
 
     auto __fastcall FirstPersonDetour::HookedUnit(std::uint32_t user, std::uint32_t objectHandle) -> bool
@@ -160,7 +183,7 @@ namespace Engine::Render::Hook
         const std::lock_guard<std::mutex> lock{ m_Mutex };
 
         if (m_IsInstalled.load()) return m_ModelAddress.load() != nullptr || m_UnitAddress.load() != nullptr
-            || m_DepthPassAddress.load() != nullptr || m_OpaqueAddress.load() != nullptr;
+            || m_DepthPassAddress.load() != nullptr || m_OpaqueAddress.load() != nullptr || m_TransparentAddress.load() != nullptr;
         s_Instance.store(this);
 
         const bool isModelHooked{ this->InstallOne("first person model", k_FirstPersonModelPrologue, k_FirstPersonModelRva,
@@ -174,7 +197,10 @@ namespace Engine::Render::Hook
         const bool isOpaqueHooked{ this->InstallOne("opaque color pass", k_OpaqueColorPassPrologue, k_OpaqueColorPassRva,
             reinterpret_cast<void*>(&HookedOpaque), reinterpret_cast<void**>(&s_OriginalOpaque), m_OpaqueAddress) };
 
-        if (!isModelHooked && !isUnitHooked && !isDepthPassHooked && !isOpaqueHooked)
+        const bool isTransparentHooked{ this->InstallOne("transparent pass", k_TransparentPassPrologue, k_TransparentPassRva,
+            reinterpret_cast<void*>(&HookedTransparent), reinterpret_cast<void**>(&s_OriginalTransparent), m_TransparentAddress) };
+
+        if (!isModelHooked && !isUnitHooked && !isDepthPassHooked && !isOpaqueHooked && !isTransparentHooked)
         {
             s_Instance.store(nullptr);
             return false;
@@ -188,6 +214,9 @@ namespace Engine::Render::Hook
 
         m_IsInstalled.store(true);
         m_RenderStore.SetFirstPersonHooksInstalled(isModelHooked, isUnitHooked, isDepthPassHooked, isOpaqueHooked);
+
+        // note: The Translucent stage needs the Opaque one, whose draw it follows. Without it the first point draws every surface.
+        m_RenderStore.SetTransparentPassHooked(isTransparentHooked && isOpaqueHooked);
         return true;
     }
 
@@ -215,11 +244,13 @@ namespace Engine::Render::Hook
         if (!m_IsInstalled.load()) return;
 
         m_RenderStore.SetFirstPersonHooksInstalled(false, false, false, false);
+        m_RenderStore.SetTransparentPassHooked(false);
 
         this->Disable(m_ModelAddress);
         this->Disable(m_UnitAddress);
         this->Disable(m_DepthPassAddress);
         this->Disable(m_OpaqueAddress);
+        this->Disable(m_TransparentAddress);
 
         // note: A thread can be past the jump of the hook but not yet inside its HookScope, where WaitForIdle does not see it.
         // 0x266104 runs per object and per frame, maybe on several threads, so that window is real: the grace lets those threads
@@ -235,11 +266,13 @@ namespace Engine::Render::Hook
         this->Remove(m_UnitAddress, "is first person unit");
         this->Remove(m_DepthPassAddress, "first person depth pass");
         this->Remove(m_OpaqueAddress, "opaque color pass");
+        this->Remove(m_TransparentAddress, "transparent pass");
 
         s_OriginalModel = nullptr;
         s_OriginalUnit = nullptr;
         s_OriginalDepthPass = nullptr;
         s_OriginalOpaque = nullptr;
+        s_OriginalTransparent = nullptr;
 
         m_IsInstalled.store(false);
         s_Instance.store(nullptr);

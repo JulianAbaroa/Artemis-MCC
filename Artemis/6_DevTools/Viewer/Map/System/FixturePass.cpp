@@ -129,7 +129,7 @@ namespace DevTools::Viewer::Map::System
     {
         if (!context || !m_VertexBuffer || m_VertexCount == 0) return;
 
-        pipeline.BindLines(context, VertexLayout::Colored);
+        if (!pipeline.BindLines(context, VertexLayout::Colored)) return;
 
         Engine::Render::System::DrawVertexBuffer(context, m_VertexBuffer.Get(),
             m_VertexCount, D3D11_PRIMITIVE_TOPOLOGY_LINELIST);

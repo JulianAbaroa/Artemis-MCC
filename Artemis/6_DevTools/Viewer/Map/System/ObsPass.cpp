@@ -170,17 +170,19 @@ namespace DevTools::Viewer::Map::System
         if (lines.Buffer && lines.VertexCount != 0)
         {
             // note: A dimmed block blends and still tests the depth, so the walls hide it as before.
-            pipeline.BindLines(context, VertexLayout::Colored, m_Dim < 1.0f ? SurfaceMode::Translucent : SurfaceMode::Opaque, m_Dim);
-
-            Engine::Render::System::DrawVertexBuffer(context, lines.Buffer.Get(), lines.VertexCount, D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+            if (pipeline.BindLines(context, VertexLayout::Colored, m_Dim < 1.0f ? SurfaceMode::Translucent : SurfaceMode::Opaque, m_Dim))
+            {
+                Engine::Render::System::DrawVertexBuffer(context, lines.Buffer.Get(), lines.VertexCount, D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+            }
         }
 
         const VertexBatch& fill{ m_Batches[k_FillBatch] };
         if (fill.Buffer && fill.VertexCount != 0)
         {
-            pipeline.Bind(context, VertexLayout::Colored, SurfaceMode::Translucent, k_PennantFillAlpha * m_Dim);
-
-            Engine::Render::System::DrawVertexBuffer(context, fill.Buffer.Get(), fill.VertexCount, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            if (pipeline.Bind(context, VertexLayout::Colored, SurfaceMode::Translucent, k_PennantFillAlpha * m_Dim))
+            {
+                Engine::Render::System::DrawVertexBuffer(context, fill.Buffer.Get(), fill.VertexCount, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            }
         }
     }
 

@@ -298,20 +298,26 @@ namespace DevTools::Viewer::Map::System
 
             if (group.Outline.Buffer && group.Outline.VertexCount != 0)
             {
-                pipeline.BindLines(context, VertexLayout::Colored, SurfaceMode::Translucent, k_IconOutlineAlpha * group.Alpha, k_IconOutlineWidth);
-                DrawBatch(context, group.Outline, D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+                if (pipeline.BindLines(context, VertexLayout::Colored, SurfaceMode::Translucent, k_IconOutlineAlpha * group.Alpha, k_IconOutlineWidth))
+                {
+                    DrawBatch(context, group.Outline, D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+                }
             }
 
             if (group.Empty.Buffer && group.Empty.VertexCount != 0)
             {
-                pipeline.Bind(context, VertexLayout::Colored, SurfaceMode::Translucent, k_IconEmptyAlpha * group.Alpha);
-                DrawBatch(context, group.Empty, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                if (pipeline.Bind(context, VertexLayout::Colored, SurfaceMode::Translucent, k_IconEmptyAlpha * group.Alpha))
+                {
+                    DrawBatch(context, group.Empty, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                }
             }
 
             if (group.Full.Buffer && group.Full.VertexCount != 0)
             {
-                pipeline.Bind(context, VertexLayout::Colored, SurfaceMode::Translucent, group.Alpha);
-                DrawBatch(context, group.Full, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                if (pipeline.Bind(context, VertexLayout::Colored, SurfaceMode::Translucent, group.Alpha))
+                {
+                    DrawBatch(context, group.Full, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                }
             }
         }
     }
