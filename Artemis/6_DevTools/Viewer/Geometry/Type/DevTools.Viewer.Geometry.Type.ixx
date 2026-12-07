@@ -14,6 +14,7 @@ export namespace DevTools::Viewer::Geometry::Type
     // The icons of the Viewer, one per SVG of Data/Icons in alphabetical order.
     enum class IconId : std::uint8_t
     {
+        Definitions,
         EnterVehicle,
         GrabArmorAbility,
         GrabObjective,
@@ -24,10 +25,12 @@ export namespace DevTools::Viewer::Geometry::Type
         Logs,
         Settings,
         Shield,
+        Simulation,
         TakeHealthStation,
+        Viewer,
     };
 
-    inline constexpr std::size_t k_IconCount{ 11 };
+    inline constexpr std::size_t k_IconCount{ 14 };
 
     // A closed polygon of the vertices of an icon: Count vertices from First.
     struct IconContour
@@ -45,6 +48,25 @@ export namespace DevTools::Viewer::Geometry::Type
         std::span<const std::uint16_t> Indices{};
         std::span<const IconContour> Contours{};
     };
+
+    inline constexpr std::array<Vec2, 11> k_DefinitionsVertices
+    {{
+        { .X = -0.416666667f, .Y = -0.25f }, { .X = 0.125f, .Y = -0.25f }, { .X = 0.375f, .Y = 0.0f },
+        { .X = 0.125f, .Y = 0.25f }, { .X = -0.416666667f, .Y = 0.25f }, { .X = 0.0416666667f, .Y = 0.0625f },
+        { .X = 0.104166667f, .Y = 0.0625f }, { .X = 0.166666667f, .Y = 0.0f }, { .X = 0.104166667f, .Y = -0.0625f },
+        { .X = 0.0416666667f, .Y = -0.0625f }, { .X = -0.0208333333f, .Y = 0.0f },
+    }};
+
+    inline constexpr std::array<std::uint16_t, 33> k_DefinitionsIndices
+    {{
+        4, 0, 1, 2, 3, 6, 2, 6, 7, 1, 2, 7, 1, 7, 8, 1, 8, 9,
+        4, 1, 9, 4, 9, 10, 4, 10, 5, 4, 5, 6, 6, 3, 4,
+    }};
+
+    inline constexpr std::array<IconContour, 2> k_DefinitionsContours
+    {{
+        { .First = 0, .Count = 5 }, { .First = 5, .Count = 6 },
+    }};
 
     inline constexpr std::array<Vec2, 41> k_EnterVehicleVertices
     {{
@@ -295,6 +317,24 @@ export namespace DevTools::Viewer::Geometry::Type
         { .First = 0, .Count = 6 }, { .First = 6, .Count = 5 },
     }};
 
+    inline constexpr std::array<Vec2, 10> k_SimulationVertices
+    {{
+        { .X = -0.416666667f, .Y = -0.333333333f }, { .X = -0.0833333333f, .Y = 0.0f }, { .X = -0.416666667f, .Y = 0.333333333f },
+        { .X = 0.0f, .Y = -0.333333333f }, { .X = 0.333333333f, .Y = 0.0f }, { .X = 0.0f, .Y = 0.333333333f },
+        { .X = 0.354166667f, .Y = -0.333333333f }, { .X = 0.4375f, .Y = -0.333333333f }, { .X = 0.4375f, .Y = 0.333333333f },
+        { .X = 0.354166667f, .Y = 0.333333333f },
+    }};
+
+    inline constexpr std::array<std::uint16_t, 12> k_SimulationIndices
+    {{
+        0, 1, 2, 3, 4, 5, 9, 6, 7, 7, 8, 9,
+    }};
+
+    inline constexpr std::array<IconContour, 3> k_SimulationContours
+    {{
+        { .First = 0, .Count = 3 }, { .First = 3, .Count = 3 }, { .First = 6, .Count = 4 },
+    }};
+
     inline constexpr std::array<Vec2, 20> k_TakeHealthStationVertices
     {{
         { .X = -0.416666667f, .Y = 0.291666667f }, { .X = -0.416666667f, .Y = -0.291666667f }, { .X = -0.291666667f, .Y = -0.416666667f },
@@ -319,9 +359,30 @@ export namespace DevTools::Viewer::Geometry::Type
         { .First = 0, .Count = 8 }, { .First = 8, .Count = 12 },
     }};
 
+    inline constexpr std::array<Vec2, 14> k_ViewerVertices
+    {{
+        { .X = -0.208333333f, .Y = -0.25f }, { .X = 0.208333333f, .Y = -0.25f }, { .X = 0.458333333f, .Y = 0.0f },
+        { .X = 0.208333333f, .Y = 0.25f }, { .X = -0.208333333f, .Y = 0.25f }, { .X = -0.458333333f, .Y = 0.0f },
+        { .X = -0.145833333f, .Y = 0.145833333f }, { .X = 0.145833333f, .Y = 0.145833333f }, { .X = 0.145833333f, .Y = -0.145833333f },
+        { .X = -0.145833333f, .Y = -0.145833333f }, { .X = -0.0625f, .Y = -0.0625f }, { .X = 0.0625f, .Y = -0.0625f },
+        { .X = 0.0625f, .Y = 0.0625f }, { .X = -0.0625f, .Y = 0.0625f },
+    }};
+
+    inline constexpr std::array<std::uint16_t, 36> k_ViewerIndices
+    {{
+        1, 2, 3, 3, 4, 6, 3, 6, 7, 1, 3, 7, 1, 7, 8, 0, 1, 8,
+        0, 8, 9, 5, 0, 9, 5, 9, 6, 6, 4, 5, 13, 10, 11, 11, 12, 13,
+    }};
+
+    inline constexpr std::array<IconContour, 3> k_ViewerContours
+    {{
+        { .First = 0, .Count = 6 }, { .First = 6, .Count = 4 }, { .First = 10, .Count = 4 },
+    }};
+
     // Icons by IconId.
     inline constexpr std::array<Icon, k_IconCount> k_Icons
     {{
+        { .Vertices = k_DefinitionsVertices, .Indices = k_DefinitionsIndices, .Contours = k_DefinitionsContours },
         { .Vertices = k_EnterVehicleVertices, .Indices = k_EnterVehicleIndices, .Contours = k_EnterVehicleContours },
         { .Vertices = k_GrabArmorAbilityVertices, .Indices = k_GrabArmorAbilityIndices, .Contours = k_GrabArmorAbilityContours },
         { .Vertices = k_GrabObjectiveVertices, .Indices = k_GrabObjectiveIndices, .Contours = k_GrabObjectiveContours },
@@ -332,7 +393,9 @@ export namespace DevTools::Viewer::Geometry::Type
         { .Vertices = k_LogsVertices, .Indices = k_LogsIndices, .Contours = k_LogsContours },
         { .Vertices = k_SettingsVertices, .Indices = k_SettingsIndices, .Contours = k_SettingsContours },
         { .Vertices = k_ShieldVertices, .Indices = k_ShieldIndices, .Contours = k_ShieldContours },
+        { .Vertices = k_SimulationVertices, .Indices = k_SimulationIndices, .Contours = k_SimulationContours },
         { .Vertices = k_TakeHealthStationVertices, .Indices = k_TakeHealthStationIndices, .Contours = k_TakeHealthStationContours },
+        { .Vertices = k_ViewerVertices, .Indices = k_ViewerIndices, .Contours = k_ViewerContours },
     }};
 
     // The vertices, triangles and contours of an icon.

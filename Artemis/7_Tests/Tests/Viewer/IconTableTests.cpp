@@ -27,8 +27,8 @@ namespace
 
 TEST(IconTableTests, HasTheNineIcons)
 {
-    EXPECT_EQ(k_IconCount, 11u);
-    EXPECT_EQ(static_cast<std::size_t>(IconId::TakeHealthStation) + 1, k_IconCount);
+    EXPECT_EQ(k_IconCount, 14u);
+    EXPECT_EQ(static_cast<std::size_t>(IconId::Viewer) + 1, k_IconCount);
 }
 
 TEST(IconTableTests, TheGrenadeIsOneDiamond)
