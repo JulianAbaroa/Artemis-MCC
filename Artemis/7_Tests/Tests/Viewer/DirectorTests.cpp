@@ -4,6 +4,9 @@ import Common.Engine.Type;
 import Common.Log.Type;
 import Common.Log.System;
 import Common.Math.Type;
+import Common.Math.System;
+import Perception.Players.Type;
+import DevTools.Viewer.Interpolation.Type;
 import DevTools.Viewer.Roster.Type;
 import DevTools.Viewer.Director.Type;
 import DevTools.Viewer.Director.State;
@@ -22,16 +25,23 @@ namespace
     using Common::Log::System::Log;
     using Common::Log::Type::LogLevel;
     using Common::Math::Type::Vec3;
+    using Perception::Players::Type::Body;
+    using Perception::Players::Type::Player;
+    using Perception::Players::Type::Players;
     using DevTools::Viewer::Director::State::DirectorStore;
     using DevTools::Viewer::Director::System::AddRoundChange;
     using DevTools::Viewer::Director::System::AddShot;
     using DevTools::Viewer::Director::System::AddToSequence;
     using DevTools::Viewer::Director::System::Advance;
+    using DevTools::Viewer::Director::System::BuildFollowSubjects;
+    using DevTools::Viewer::Director::System::ClampToWall;
     using DevTools::Viewer::Director::System::DecidePovRequest;
     using DevTools::Viewer::Director::System::DeleteSequence;
     using DevTools::Viewer::Director::System::DescribeShotProgress;
     using DevTools::Viewer::Director::System::DirectorService;
     using DevTools::Viewer::Director::System::FindSequence;
+    using DevTools::Viewer::Director::System::FollowHorizontalOf;
+    using DevTools::Viewer::Director::System::FollowPose;
     using DevTools::Viewer::Director::System::FormatDirectorFile;
     using DevTools::Viewer::Director::System::IsRoundChange;
     using DevTools::Viewer::Director::System::IsShotValid;
@@ -53,11 +63,16 @@ namespace
     using DevTools::Viewer::Director::System::RenameSequence;
     using DevTools::Viewer::Director::System::SanitizeMapKey;
     using DevTools::Viewer::Director::System::SanitizeName;
+    using DevTools::Viewer::Director::System::SmoothFollow;
     using DevTools::Viewer::Director::System::YawPitchOf;
     using DevTools::Viewer::Director::Type::AdvanceInput;
     using DevTools::Viewer::Director::Type::DirectorFile;
     using DevTools::Viewer::Director::Type::DirectorFrame;
     using DevTools::Viewer::Director::Type::DirectorInput;
+    using DevTools::Viewer::Director::Type::FollowAim;
+    using DevTools::Viewer::Director::Type::FollowSubject;
+    using DevTools::Viewer::Director::Type::FollowSubjectList;
+    using DevTools::Viewer::Director::Type::FollowTarget;
     using DevTools::Viewer::Director::Type::RoundKey;
     using DevTools::Viewer::Director::Type::Sequence;
     using DevTools::Viewer::Director::Type::Shot;
@@ -67,8 +82,12 @@ namespace
     using DevTools::Viewer::Director::Type::ShotIndexList;
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotList;
+    using DevTools::Viewer::Interpolation::Type::FramePoses;
+    using DevTools::Viewer::Interpolation::Type::ObjectDelta;
     using DevTools::Viewer::Roster::Type::RosterEntry;
     using Tests::Support::Log::CollectingSink;
+
+    namespace VecMath = Common::Math::System;
 
     constexpr float k_Pi{ std::numbers::pi_v<float> };
 
@@ -1745,4 +1764,354 @@ TEST(DirectorTests, WithoutTheArtemisFolderTheFileLivesInMemoryAndSaysSo)
     EXPECT_EQ(rig.Store.CopyFile().Shots.size(), 1u);
     EXPECT_TRUE(rig.Store.GetFileInfo().Path.empty());
     EXPECT_NE(rig.Store.GetFileInfo().Message.find("not saved"), std::string::npos);
+}
+
+// --- Follow shots (VW.14c) ---
+
+namespace
+{
+    auto FollowShot(float distance = 3.5f, float height = 0.8f, float side = 0.0f, float lag = 0.3f, ShotEnd end = Seconds(20.0f)) -> Shot
+    {
+        Shot shot{};
+        shot.Kind = ShotKind::Follow;
+        shot.Name = "follow";
+        shot.End = end;
+        shot.FollowDistance = distance;
+        shot.FollowHeight = height;
+        shot.FollowSide = side;
+        shot.FollowLagSeconds = lag;
+        return shot;
+    }
+
+    auto Subject(std::uint32_t handle, Vec3 eye, Vec3 aim) -> FollowSubject
+    {
+        return FollowSubject{ .PlayerHandle = handle, .Eye = eye, .Aim = aim };
+    }
+
+    auto Subjects(std::vector<FollowSubject> subjects) -> FollowSubjectList
+    {
+        return FollowSubjectList(subjects.begin(), subjects.end());
+    }
+
+    auto FollowInput(double seconds, const std::vector<RosterEntry>& roster, const FollowSubjectList& subjects) -> DirectorInput
+    {
+        return DirectorInput{ .Now = At(seconds), .HasRoster = true, .Roster = roster, .Round = 0, .Subjects = subjects };
+    }
+
+    auto HorizontalDistance(const Vec3& a, const Vec3& b) -> float
+    {
+        return std::hypot(a.X - b.X, a.Y - b.Y);
+    }
+}
+
+TEST(DirectorTests, TheFollowPoseIsBehindTheAimAtTheDistanceAndTheHeight)
+{
+    const Shot shot{ FollowShot(3.5f, 0.8f, 0.0f) };
+    const Vec3 eye{ 10.0f, 20.0f, 30.0f };
+
+    // The agent aims along +Y and a little down.
+    const Vec3 aim{ VecMath::Normalize(Vec3{ 0.0f, 1.0f, -0.3f }) };
+    const FollowAim pose{ FollowPose(shot, Subject(7, eye, aim), Vec3{ 1.0f, 0.0f, 0.0f }) };
+
+    EXPECT_NEAR(HorizontalDistance(pose.Eye, eye), 3.5f, 1e-4f);
+    EXPECT_NEAR(pose.Eye.Z - eye.Z, 0.8f, 1e-4f);
+    EXPECT_NEAR(pose.Eye.X, 10.0f, 1e-4f);
+    EXPECT_NEAR(pose.Eye.Y, 20.0f - 3.5f, 1e-4f);
+
+    // The camera looks the way the agent does: the same heading, and the point looked at is 2 wu ahead of its eye along the aim.
+    const auto angles{ YawPitchOf(VecMath::Subtract(pose.Look, pose.Eye)) };
+    EXPECT_NEAR(angles.Yaw, YawPitchOf(aim).Yaw, 1e-4f);
+    ExpectNear(pose.Look, VecMath::Add(eye, VecMath::Scale(aim, 2.0f)));
+}
+
+TEST(DirectorTests, ASidePositiveIsToTheRightOfTheAim)
+{
+    // Aiming along +X with Z up, the right of the screen is -Y (Y is the left of the game).
+    const Vec3 eye{ 0.0f, 0.0f, 0.0f };
+    const FollowAim over{ FollowPose(FollowShot(3.5f, 0.0f, 0.7f), Subject(1, eye, Vec3{ 1.0f, 0.0f, 0.0f }), Vec3{ 1.0f, 0.0f, 0.0f }) };
+    EXPECT_NEAR(over.Eye.Y, -0.7f, 1e-4f);
+    EXPECT_NEAR(over.Eye.X, -3.5f, 1e-4f);
+    EXPECT_NEAR(over.Look.Y, -0.7f, 1e-4f);
+
+    const FollowAim left{ FollowPose(FollowShot(3.5f, 0.0f, -0.7f), Subject(1, eye, Vec3{ 1.0f, 0.0f, 0.0f }), Vec3{ 1.0f, 0.0f, 0.0f }) };
+    EXPECT_NEAR(left.Eye.Y, 0.7f, 1e-4f);
+
+    // Aiming along +Y the right is +X.
+    const FollowAim north{ FollowPose(FollowShot(3.5f, 0.0f, 0.7f), Subject(1, eye, Vec3{ 0.0f, 1.0f, 0.0f }), Vec3{ 1.0f, 0.0f, 0.0f }) };
+    EXPECT_NEAR(north.Eye.X, 0.7f, 1e-4f);
+}
+
+TEST(DirectorTests, AVerticalAimKeepsTheLastHeading)
+{
+    EXPECT_FALSE(FollowHorizontalOf(Vec3{ 0.0f, 0.0f, 1.0f }).has_value());
+    EXPECT_FALSE(FollowHorizontalOf(Vec3{ 0.0f, 0.0f, 0.0f }).has_value());
+    ASSERT_TRUE(FollowHorizontalOf(Vec3{ 3.0f, 4.0f, 9.0f }).has_value());
+    ExpectNear(*FollowHorizontalOf(Vec3{ 3.0f, 4.0f, 9.0f }), Vec3{ 0.6f, 0.8f, 0.0f });
+
+    const Vec3 eye{ 5.0f, 5.0f, 5.0f };
+    const FollowAim pose{ FollowPose(FollowShot(4.0f, 1.0f, 0.0f), Subject(1, eye, Vec3{ 0.0f, 0.0f, 1.0f }), Vec3{ 0.0f, 1.0f, 0.0f }) };
+
+    // Behind the last heading (+Y), looking straight up from the eye.
+    EXPECT_NEAR(pose.Eye.X, 5.0f, 1e-4f);
+    EXPECT_NEAR(pose.Eye.Y, 1.0f, 1e-4f);
+    EXPECT_NEAR(pose.Eye.Z, 6.0f, 1e-4f);
+    ExpectNear(pose.Look, Vec3{ 5.0f, 5.0f, 7.0f });
+}
+
+TEST(DirectorTests, TheSpringCoversHalfTheWayInOneLag)
+{
+    const FollowAim previous{ .Eye = Vec3{ 0.0f, 0.0f, 0.0f }, .Look = Vec3{ 1.0f, 0.0f, 0.0f } };
+    const FollowAim desired{ .Eye = Vec3{ 4.0f, 0.0f, 0.0f }, .Look = Vec3{ 5.0f, 2.0f, 0.0f } };
+
+    // dt equal to the lag: half of the way, for the eye and the look point apart.
+    const FollowAim half{ SmoothFollow(previous, desired, 0.05, 0.05f) };
+    ExpectNear(half.Eye, Vec3{ 2.0f, 0.0f, 0.0f });
+    ExpectNear(half.Look, Vec3{ 3.0f, 1.0f, 0.0f });
+
+    // Two lags: three quarters.
+    ExpectNear(SmoothFollow(previous, desired, 0.1, 0.05f).Eye, Vec3{ 3.0f, 0.0f, 0.0f });
+
+    // No lag, no previous pose: the wanted pose as it is.
+    ExpectNear(SmoothFollow(previous, desired, 0.05, 0.0f).Eye, desired.Eye);
+    ExpectNear(SmoothFollow(std::nullopt, desired, 0.05, 0.3f).Look, desired.Look);
+
+    // A jump of the look point over the snap distance: the camera jumps too.
+    const FollowAim far{ .Eye = Vec3{ 100.0f, 0.0f, 0.0f }, .Look = Vec3{ 101.0f, 0.0f, 0.0f } };
+    ExpectNear(SmoothFollow(previous, far, 0.05, 0.3f).Eye, far.Eye);
+
+    // A step longer than 0.1 s counts as 0.1 s: with a lag of 0.1 s that is one half, however long the stall was.
+    ExpectNear(SmoothFollow(previous, desired, 10.0, 0.1f).Eye, Vec3{ 2.0f, 0.0f, 0.0f });
+
+    // A time that is not a number or negative does not move the camera.
+    ExpectNear(SmoothFollow(previous, desired, -1.0, 0.1f).Eye, previous.Eye);
+    ExpectNear(SmoothFollow(previous, desired, std::numeric_limits<double>::quiet_NaN(), 0.1f).Eye, previous.Eye);
+}
+
+TEST(DirectorTests, AWallPullsTheEyeInFrontOfItButNeverCloserThanTheMinimum)
+{
+    const Vec3 pivot{ 0.0f, 0.0f, 0.0f };
+    const Vec3 eye{ -4.0f, 0.0f, 0.0f };
+
+    // No hit: as it is.
+    ExpectNear(ClampToWall(pivot, eye, std::nullopt), eye);
+
+    // A hit at 2.5 wu: 0.3 wu before the wall, on the same line.
+    ExpectNear(ClampToWall(pivot, eye, 2.5f), Vec3{ -2.2f, 0.0f, 0.0f });
+
+    // A wall right behind the agent: the minimum distance, not the wall.
+    ExpectNear(ClampToWall(pivot, eye, 0.5f), Vec3{ -0.8f, 0.0f, 0.0f });
+
+    // The eye is never pushed farther than it was.
+    ExpectNear(ClampToWall(pivot, Vec3{ -0.5f, 0.0f, 0.0f }, 0.2f), Vec3{ -0.5f, 0.0f, 0.0f });
+}
+
+TEST(DirectorTests, TheFollowShotGoesAroundTheFileAndInvalidLinesAreCounted)
+{
+    Shot shot{ FollowShot(5.0f, 1.25f, 0.7f, 0.5f, Rounds(2.0f)) };
+    shot.FollowSecond = FollowTarget::OwnStand;
+
+    const DirectorFile file{ FileOf({ shot, FollowShot() }) };
+    const std::string text{ FormatDirectorFile(file) };
+
+    EXPECT_NE(text.find("shot|1|follow|follow|on|r 2|5.000 1.250 0.700 0.500|own_stand\n"), std::string::npos);
+    EXPECT_NE(text.find("shot|2|follow|follow|on|s 20|3.500 0.800 0.000 0.300|none\n"), std::string::npos);
+
+    const auto parsed{ ParseDirectorFile(text) };
+    EXPECT_EQ(parsed.Skipped, 0u);
+    ASSERT_EQ(parsed.File.Shots.size(), 2u);
+    EXPECT_EQ(parsed.File.Shots[0].Kind, ShotKind::Follow);
+    EXPECT_FLOAT_EQ(parsed.File.Shots[0].FollowDistance, 5.0f);
+    EXPECT_FLOAT_EQ(parsed.File.Shots[0].FollowHeight, 1.25f);
+    EXPECT_FLOAT_EQ(parsed.File.Shots[0].FollowSide, 0.7f);
+    EXPECT_FLOAT_EQ(parsed.File.Shots[0].FollowLagSeconds, 0.5f);
+    EXPECT_EQ(parsed.File.Shots[0].FollowSecond, FollowTarget::OwnStand);
+    EXPECT_EQ(parsed.File.Shots[0].End.Kind, ShotEndKind::Rounds);
+    EXPECT_EQ(parsed.File.Shots[1].FollowSecond, FollowTarget::None);
+
+    for (const std::string_view second : { "enemy_flag", "own_flag", "enemy_stand", "NONE" })
+    {
+        const auto each{ ParseDirectorFile(std::format("version 2\nshot|1|follow|a|on|s 5|3 1 0 0.3|{}", second)) };
+        EXPECT_EQ(each.Skipped, 0u) << second;
+    }
+
+    const auto invalid{ ParseDirectorFile(
+        "version 2\n"
+        "shot|1|follow|negative distance|on|s 5|-1 1 0 0.3|none\n"
+        "shot|2|follow|negative lag|on|s 5|3 1 0 -0.1|none\n"
+        "shot|3|follow|unknown second|on|s 5|3 1 0 0.3|moon\n"
+        "shot|4|follow|not finite|on|s 5|3 inf 0 0.3|none\n"
+        "shot|5|follow|three numbers|on|s 5|3 1 0|none\n"
+        "shot|6|follow|no second|on|s 5|3 1 0 0.3\n"
+        "shot|7|follow|ok|on|s 5|0 -1 -0.5 0|none") };
+
+    EXPECT_EQ(invalid.Skipped, 6u);
+    ASSERT_EQ(invalid.File.Shots.size(), 1u);
+    EXPECT_EQ(invalid.File.Shots[0].Id, 7u);
+
+    EXPECT_TRUE(IsShotValid(FollowShot()));
+    EXPECT_FALSE(IsShotValid(FollowShot(-0.1f)));
+    EXPECT_FALSE(IsShotValid(FollowShot(3.5f, 0.8f, 0.0f, -1.0f)));
+}
+
+TEST(DirectorTests, AFollowShotIsSkippedWithoutLiveBotsLikeAPovShot)
+{
+    ShotList shots{};
+    shots.push_back(FollowShot());
+    shots.push_back(FixedShot("b", Seconds(5.0f), Vec3{}));
+    const ShotIndexList playlist{ Indices({ 0, 1 }) };
+
+    EXPECT_EQ(NextPlayableShot(shots, playlist, 0, 1, true), std::optional<std::size_t>{ 0 });
+    EXPECT_EQ(NextPlayableShot(shots, playlist, 0, 1, false), std::optional<std::size_t>{ 1 });
+
+    ShotList only{};
+    only.push_back(FollowShot());
+    EXPECT_EQ(NextPlayableShot(only, Indices({ 0 }), 0, 1, false), std::nullopt);
+}
+
+TEST(DirectorTests, AFollowShotAsksTheGameForNoPov)
+{
+    Rig rig{};
+    rig.Store.SetFile(FileOf({ FollowShot() }));
+    Play(rig.Store);
+
+    const std::vector<RosterEntry> roster{ Human(1), Bot(10, 0) };
+    const FollowSubjectList subjects{ Subjects({ Subject(10, Vec3{ 0.0f, 0.0f, 0.0f }, Vec3{ 1.0f, 0.0f, 0.0f }) }) };
+    const DirectorFrame frame{ rig.Service.Update(FollowInput(0.0, roster, subjects)) };
+
+    EXPECT_TRUE(frame.HasShot);
+    EXPECT_EQ(frame.Kind, ShotKind::Follow);
+    EXPECT_EQ(frame.PovPlayer, k_NoHandle);
+    EXPECT_EQ(frame.FollowPlayer, 10u);
+    EXPECT_EQ(rig.Store.GetPovPlayer(), k_NoHandle);
+    EXPECT_EQ(rig.Store.GetStatus().FollowPlayer, 10u);
+
+    // What the Layer asks of the game with what the store says: no POV request, and the anchor of VW.22 still holds the view while the local player is out.
+    const auto request = [](std::optional<std::uint32_t> player, bool isAnchor = false) { return PovDecision{ .Player = player, .IsAnchor = isAnchor }; };
+    EXPECT_EQ(DecidePovRequest(true, rig.Store.GetPovPlayer(), true, 9, false, k_NoHandle), request(std::nullopt));
+    EXPECT_EQ(DecidePovRequest(true, rig.Store.GetPovPlayer(), false, k_NoHandle, true, 10), request(10, true));
+}
+
+TEST(DirectorTests, TheFollowCameraWaitsForABodyHoldsItsPoseWhenItDiesAndEndsWhenTheAgentLeaves)
+{
+    Rig rig{};
+    rig.Store.SetFile(FileOf({ FollowShot(3.0f, 1.0f, 0.0f, 0.0f, Seconds(5.0f)), FixedShot("b", Seconds(5.0f), Vec3{ 9.0f, 9.0f, 9.0f }) }));
+    Play(rig.Store);
+
+    const std::vector<RosterEntry> roster{ Bot(10, 0) };
+
+    // A bot in the roster without a body in the scene yet: no shot, the camera stays.
+    DirectorFrame frame{ rig.Service.Update(FollowInput(0.0, roster, FollowSubjectList{})) };
+    EXPECT_TRUE(frame.IsPlaying);
+    EXPECT_FALSE(frame.HasShot);
+
+    // No Tick at all: the same, nothing starts and nothing ends.
+    frame = rig.Service.Update(NoTick(0.5));
+    EXPECT_FALSE(frame.HasShot);
+
+    // The body shows up: the pose is the wanted one (lag 0).
+    frame = rig.Service.Update(FollowInput(1.0, roster, Subjects({ Subject(10, Vec3{ 10.0f, 0.0f, 0.0f }, Vec3{ 1.0f, 0.0f, 0.0f }) })));
+    ASSERT_TRUE(frame.HasShot);
+    EXPECT_EQ(frame.Kind, ShotKind::Follow);
+    ExpectNear(frame.Eye, Vec3{ 7.0f, 0.0f, 1.0f });
+    EXPECT_NEAR(frame.Yaw, 0.0f, 1e-4f);
+
+    // The agent dies (still on the table, no body): the last pose stays.
+    frame = rig.Service.Update(FollowInput(2.0, roster, FollowSubjectList{}));
+    ASSERT_TRUE(frame.HasShot);
+    ExpectNear(frame.Eye, Vec3{ 7.0f, 0.0f, 1.0f });
+    EXPECT_EQ(frame.FollowPlayer, 10u);
+
+    // It respawns far away: the camera jumps there.
+    frame = rig.Service.Update(FollowInput(3.0, roster, Subjects({ Subject(10, Vec3{ 100.0f, 50.0f, 0.0f }, Vec3{ 0.0f, 1.0f, 0.0f }) })));
+    ExpectNear(frame.Eye, Vec3{ 100.0f, 47.0f, 1.0f });
+
+    // The agent leaves the table: the shot ends at once and the fixed one plays.
+    frame = rig.Service.Update(FollowInput(4.0, std::vector<RosterEntry>{ Human(1) }, FollowSubjectList{}));
+    EXPECT_EQ(frame.Kind, ShotKind::Fixed);
+    EXPECT_EQ(frame.FollowPlayer, k_NoHandle);
+    EXPECT_EQ(rig.Store.GetStatus().FollowPlayer, k_NoHandle);
+}
+
+TEST(DirectorTests, TheFollowCameraSmoothsInRealTimeAndComesInAtOnceAgainstAWall)
+{
+    Rig rig{};
+    rig.Store.SetFile(FileOf({ FollowShot(4.0f, 0.0f, 0.0f, 0.1f, Hold()) }));
+    Play(rig.Store);
+
+    const std::vector<RosterEntry> roster{ Bot(10, 0) };
+    const Vec3 aimX{ 1.0f, 0.0f, 0.0f };
+
+    // A wall 3 wu behind the agent along -X. The ray is the one of the service: from the eye of the agent to the eye of the camera.
+    std::vector<float> asked{};
+    const auto wall = [&asked](const Vec3& origin, const Vec3& direction, float maxDistance) -> std::optional<float> {
+        asked.push_back(maxDistance);
+        const float distance{ 3.0f };
+        EXPECT_NEAR(origin.X, 0.0f, 1e-3f);
+        return direction.X < 0.0f && maxDistance >= distance ? std::optional<float>{ distance } : std::nullopt;
+    };
+
+    FollowSubjectList subjects{ Subjects({ Subject(10, Vec3{ 0.0f, 0.0f, 0.0f }, aimX) }) };
+    DirectorInput input{ FollowInput(0.0, roster, subjects) };
+    input.CastWall = wall;
+
+    // First frame: no previous pose, the wanted one (4 wu behind) cut by the wall at 3 - 0.3.
+    DirectorFrame frame{ rig.Service.Update(input) };
+    ASSERT_TRUE(frame.HasShot);
+    ExpectNear(frame.Eye, Vec3{ -2.7f, 0.0f, 0.0f });
+    ASSERT_EQ(asked.size(), 1u);
+    EXPECT_NEAR(asked[0], 4.0f, 1e-3f);
+
+    // Without a wall function the camera is not cut and the spring goes from the stored pose (-2.7) towards -4: one lag (0.1 s) covers half.
+    input = FollowInput(0.1, roster, subjects);
+    frame = rig.Service.Update(input);
+    EXPECT_NEAR(frame.Eye.X, -2.7f - 0.65f, 1e-3f);
+
+    // Wall back: the cast over the smoothed eye cuts it again, at once.
+    input = FollowInput(0.2, roster, subjects);
+    input.CastWall = wall;
+    frame = rig.Service.Update(input);
+    ExpectNear(frame.Eye, Vec3{ -2.7f, 0.0f, 0.0f });
+}
+
+TEST(DirectorTests, TheFollowSubjectsAreTheLiveBotsWithABodyAtTheEyeAsItIsDrawn)
+{
+    Players players{};
+
+    const auto add = [&players](std::uint32_t handle, std::uint32_t biped, Vec3 camera, std::optional<Body> body) {
+        Player player{};
+        player.Handle = handle;
+        player.BipedHandle = biped;
+        player.CameraPosition = camera;
+        player.CameraForward = Vec3{ 0.0f, 1.0f, 0.0f };
+        player.Body = body;
+        players.Index[handle] = players.Rows.size();
+        players.Rows.push_back(std::move(player));
+    };
+
+    Body alive{};
+    alive.Aim = Vec3{ 2.0f, 0.0f, 0.0f };
+    alive.OwnVelocity = Vec3{ 1.0f, 2.0f, 3.0f };
+
+    add(10, 100, Vec3{ 1.0f, 1.0f, 1.0f }, alive);
+    add(11, 101, Vec3{ 2.0f, 2.0f, 2.0f }, std::nullopt);
+    add(12, 102, Vec3{ 3.0f, 3.0f, 3.0f }, alive);
+    add(13, 103, Vec3{ 4.0f, 4.0f, 4.0f }, Body{});
+
+    FramePoses poses{};
+    poses.Objects.push_back(ObjectDelta{ .Handle = 100, .Offset = Vec3{ 0.5f, 0.0f, -0.25f } });
+
+    // 10: bot with a body. 11: bot without a body (dead). 12: a human with a body. 13: a bot whose aim is empty, so its camera forward is used. 14: not in the table.
+    const std::vector<RosterEntry> roster{ Bot(10, 0), Bot(11, 1, false), Human(12), Bot(13, 2), Bot(14, 3) };
+    const FollowSubjectList subjects{ BuildFollowSubjects(roster, players, poses) };
+
+    ASSERT_EQ(subjects.size(), 2u);
+
+    EXPECT_EQ(subjects[0].PlayerHandle, 10u);
+    ExpectNear(subjects[0].Eye, Vec3{ 1.5f, 1.0f, 0.75f });
+    ExpectNear(subjects[0].Aim, Vec3{ 1.0f, 0.0f, 0.0f });
+    ExpectNear(subjects[0].Velocity, Vec3{ 1.0f, 2.0f, 3.0f });
+
+    EXPECT_EQ(subjects[1].PlayerHandle, 13u);
+    ExpectNear(subjects[1].Eye, Vec3{ 4.0f, 4.0f, 4.0f });
+    ExpectNear(subjects[1].Aim, Vec3{ 0.0f, 1.0f, 0.0f });
 }

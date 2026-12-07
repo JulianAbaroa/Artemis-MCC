@@ -25,6 +25,7 @@ namespace
     using DevTools::Viewer::Director::System::DefaultShotName;
     using DevTools::Viewer::Director::System::DeleteSequence;
     using DevTools::Viewer::Director::System::DescribeShotProgress;
+    using DevTools::Viewer::Director::System::DoesShotNeedAgent;
     using DevTools::Viewer::Director::System::FindSequence;
     using DevTools::Viewer::Director::System::FindShotIndex;
     using DevTools::Viewer::Director::System::MoveInSequence;
@@ -82,6 +83,14 @@ namespace
     constexpr const char* k_ShotPayload{ "DIRECTOR_SHOT" };
     constexpr const char* k_SlotPayload{ "DIRECTOR_SLOT" };
     constexpr float k_MaxDegreesPerSecond{ 60.0f };
+
+    // Ranges of the numbers of a Follow shot (world units and seconds).
+    constexpr float k_MinFollowDistance{ 0.5f };
+    constexpr float k_MaxFollowDistance{ 30.0f };
+    constexpr float k_MinFollowHeight{ -2.0f };
+    constexpr float k_MaxFollowHeight{ 15.0f };
+    constexpr float k_MaxFollowSide{ 3.0f };
+    constexpr float k_MaxFollowLagSeconds{ 2.0f };
 
     // Narrowest a row may get (in font sizes) before the three level buttons become a combo.
     constexpr float k_MinimumSelectorEms{ 14.0f };
@@ -347,6 +356,21 @@ namespace DevTools::Workbench::Viewer::System
         StatusGuiService::ShowTooltip("Adds a shot that shows the next Artemis bot in first person. Watches the next living bot in turn; the selected agent is not stored. "
             "It is skipped while there is no live bot.");
 
+        ImGui::SameLine();
+        if (ImGui::Button("Add follow"))
+        {
+            Shot shot{ .Kind = ShotKind::Follow, .Name = DefaultShotName(file.Shots, ShotKind::Follow) };
+            shot.Id = m_DirectorStore.AllocateShotId();
+
+            m_DirectorStore.Edit([&shot](DirectorFile& edited) {
+                AddShot(edited, std::move(shot));
+                return true;
+            });
+        }
+
+        StatusGuiService::ShowTooltip("Adds a shot that chases the next Artemis bot from behind with the free camera (the distance, height, side and lag are in its row). "
+            "It is skipped while there is no live bot, and the camera does not go through the walls of the map.");
+
         this->DrawDirectorSequences(file, status);
         this->DrawDirectorLibrary(file, status);
     }
@@ -572,7 +596,7 @@ namespace DevTools::Workbench::Viewer::System
 
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(std::string{ ShotKindName(shot.Kind) }.c_str());
-            if (shot.Kind == ShotKind::Pov) StatusGuiService::ShowTooltip("Watches the next living bot in turn; the selected agent is not stored.");
+            if (DoesShotNeedAgent(shot.Kind)) StatusGuiService::ShowTooltip("Follows the next living bot in turn; the selected agent is not stored.");
 
             ImGui::TableNextColumn();
             this->DrawShotEnd(shot);
@@ -645,6 +669,50 @@ namespace DevTools::Workbench::Viewer::System
             {
                 EditShot(m_DirectorStore, id, [degreesPerSecond](Shot& edited) { edited.DegreesPerSecond = degreesPerSecond; });
             }
+        }
+
+        if (shot.Kind == ShotKind::Follow)
+        {
+            float distance{ shot.FollowDistance };
+            float height{ shot.FollowHeight };
+            float side{ shot.FollowSide };
+            float lag{ shot.FollowLagSeconds };
+
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+            if (ImGui::DragFloat("##followDistance", &distance, 0.05f, k_MinFollowDistance, k_MaxFollowDistance, "%.2f back", ImGuiSliderFlags_AlwaysClamp))
+            {
+                EditShot(m_DirectorStore, id, [distance](Shot& edited) { edited.FollowDistance = distance; });
+            }
+
+            StatusGuiService::ShowTooltip("Distance: world units behind the eye of the agent, against the direction it aims.");
+
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+            if (ImGui::DragFloat("##followHeight", &height, 0.05f, k_MinFollowHeight, k_MaxFollowHeight, "%.2f up", ImGuiSliderFlags_AlwaysClamp))
+            {
+                EditShot(m_DirectorStore, id, [height](Shot& edited) { edited.FollowHeight = height; });
+            }
+
+            StatusGuiService::ShowTooltip("Height: world units above the eye of the agent.");
+
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+            if (ImGui::DragFloat("##followSide", &side, 0.05f, -k_MaxFollowSide, k_MaxFollowSide, "%.2f right", ImGuiSliderFlags_AlwaysClamp))
+            {
+                EditShot(m_DirectorStore, id, [side](Shot& edited) { edited.FollowSide = side; });
+            }
+
+            StatusGuiService::ShowTooltip("Side: world units to the right of the aim, negative to the left. About 0.7 is over the shoulder.");
+
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+            if (ImGui::DragFloat("##followLag", &lag, 0.01f, 0.0f, k_MaxFollowLagSeconds, "%.2f s lag", ImGuiSliderFlags_AlwaysClamp))
+            {
+                EditShot(m_DirectorStore, id, [lag](Shot& edited) { edited.FollowLagSeconds = lag; });
+            }
+
+            StatusGuiService::ShowTooltip("Lag: real seconds the camera takes to cover half of a change. 0 follows with no smoothing.");
         }
     }
 

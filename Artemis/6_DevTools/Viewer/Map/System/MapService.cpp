@@ -156,12 +156,14 @@ namespace DevTools::Viewer::Map::System
         {
             CpuTimer frameTimer{ m_Profiler, Cpu::Frame };
 
+            // note: The render poses go first: the director of the scene follows the body as it is drawn in this frame (VW.14c).
+            this->UpdateFramePoses(*scene, clock, pick);
+
             {
                 CpuTimer timer{ m_Profiler, Cpu::Scene };
                 m_SceneService.Update(scene, viewport);
             }
 
-            this->UpdateFramePoses(*scene, clock, pick);
             this->RecordLatency(*scene, clock, pick);
 
             // note: Without a pose to draw (Game mode with no valid camera of the game) nothing is drawn, and the labels of the frame are not drawn either.

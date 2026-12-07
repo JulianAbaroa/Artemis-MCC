@@ -149,11 +149,12 @@ namespace DevTools::Viewer::Hud::System
         }
 
         std::string pov{};
-        if (status.PovPlayer != k_NoHandle)
+        const std::uint32_t shown{ status.PovPlayer != k_NoHandle ? status.PovPlayer : status.FollowPlayer };
+        if (shown != k_NoHandle)
         {
             const auto& roster{ m_SceneService.GetRoster() };
-            const auto player{ std::ranges::find(roster, status.PovPlayer, &RosterEntry::Handle) };
-            pov = std::format(", POV {}", player != roster.end() ? player->Name : std::string{ "?" });
+            const auto player{ std::ranges::find(roster, shown, &RosterEntry::Handle) };
+            pov = std::format(", {} {}", status.PovPlayer != k_NoHandle ? "POV" : "follow", player != roster.end() ? player->Name : std::string{ "?" });
         }
 
         const std::string sequence{ status.SequenceName.empty() ? std::string{ "all shots" } : status.SequenceName };

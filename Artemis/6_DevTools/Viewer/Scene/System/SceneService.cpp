@@ -5,6 +5,7 @@ import Common.Math.System;
 import Engine.Base.Pov.System;
 import Engine.Control.Simulation.Type;
 import Blam.MapModel.Definitions.Type;
+import Blam.MapModel.World.Type;
 import Perception.Entities.Type;
 import Perception.ObjectGraph.Type;
 import Perception.Players.Type;
@@ -42,6 +43,7 @@ namespace
 
     using DevTools::Viewer::Collidable::Type::ShareObjects;
     using DevTools::Viewer::Director::System::AddShot;
+    using DevTools::Viewer::Director::System::BuildFollowSubjects;
     using DevTools::Viewer::Director::System::DefaultShotName;
     using DevTools::Viewer::Director::System::MakeFixedShot;
     using DevTools::Viewer::Director::System::OrbitFromPose;
@@ -272,6 +274,7 @@ namespace DevTools::Viewer::Scene::System
     {
         m_Scene.reset();
         m_Roster.clear();
+        m_FollowSubjects.clear();
         m_ShownRows.clear();
         m_ObsRows.clear();
         m_FramePoses = FramePoses{};
@@ -303,17 +306,18 @@ namespace DevTools::Viewer::Scene::System
 
         // A frame without a tick keeps the anchor.
         const std::uint32_t previousObserved{ m_ObservedStore.Get() };
-        if (directed.PovPlayer != k_NoHandle) m_LastDirectedPlayer = directed.PovPlayer;
+        const std::uint32_t directedPlayer{ directed.PovPlayer != k_NoHandle ? directed.PovPlayer : directed.FollowPlayer };
+        if (directedPlayer != k_NoHandle) m_LastDirectedPlayer = directedPlayer;
         if (!m_IsLocalOut) m_AnchorPlayer = k_NoHandle;
         else if (tick) m_AnchorPlayer = PickPovAnchor(m_Roster, m_AnchorPlayer, m_LastDirectedPlayer, previousObserved);
 
         m_CameraService.Update(viewport);
 
-        // The steps go before the follow, so the same frame already watches the new player. The player of a POV shot wins over the arrows.
+        // The steps go before the follow, so the same frame already watches the new player. The player of a POV or Follow shot wins over the arrows.
         const int steps{ m_SelectionService.ConsumeStep() };
-        if (directed.PovPlayer != k_NoHandle)
+        if (directedPlayer != k_NoHandle)
         {
-            this->FollowDirectedPlayer(directed.PovPlayer);
+            this->FollowDirectedPlayer(directedPlayer);
         }
         else
         {
@@ -343,8 +347,19 @@ namespace DevTools::Viewer::Scene::System
 
     auto SceneService::RunDirector(const std::shared_ptr<const Tick>& tick) -> DirectorFrame
     {
-        const DirectorInput input{ .Now = std::chrono::steady_clock::now(), .HasRoster = tick != nullptr, .Roster = m_Roster,
-            .Round = tick && tick->Match ? std::optional<std::int16_t>{ tick->Match->RoundIndex } : std::nullopt };
+        m_FollowSubjects = tick && tick->Players ? BuildFollowSubjects(m_Roster, *tick->Players, m_FramePoses) : FollowSubjectList{};
+
+        DirectorInput input{ .Now = std::chrono::steady_clock::now(), .HasRoster = tick != nullptr, .Roster = m_Roster,
+            .Round = tick && tick->Match ? std::optional<std::int16_t>{ tick->Match->RoundIndex } : std::nullopt, .Subjects = m_FollowSubjects };
+
+        // note: Without the map built in the Tick (no map, or a reload) the camera is not cut by walls.
+        if (tick && tick->Map)
+        {
+            input.CastWall = [this](const Vec3& origin, const Vec3& direction, float maxDistance) -> std::optional<float> {
+                const auto hit{ m_Raycaster.Cast(origin, direction, maxDistance) };
+                return hit.IsHit ? std::optional<float>{ hit.Distance } : std::nullopt;
+            };
+        }
 
         const DirectorFrame frame{ m_DirectorService.Update(input) };
         if (!frame.IsPlaying || !frame.HasShot) return frame;
@@ -371,10 +386,11 @@ namespace DevTools::Viewer::Scene::System
         // note: No scene yet, so no Tick: the roster is empty and a Fixed or Orbit shot already gives the camera its pose. The frame is not drawn.
         m_Scene.reset();
         m_Roster.clear();
+        m_FollowSubjects.clear();
         const DirectorFrame directed{ this->RunDirector(nullptr) };
 
-        // note: Only a shot with a pose of its own (Fixed or Orbit) takes the camera. A shot that is not there yet (a POV first, an empty or holding
-        // playlist) leaves the camera alone.
+        // note: Only a shot with a pose of its own (Fixed, Orbit or a Follow that already has one) takes the camera. A shot that is not there yet (a POV or
+        // Follow first, an empty or holding playlist) leaves the camera alone.
         if (directed.IsPlaying && directed.HasShot && directed.Kind != ShotKind::Pov)
         {
             m_CameraService.Update(viewport);

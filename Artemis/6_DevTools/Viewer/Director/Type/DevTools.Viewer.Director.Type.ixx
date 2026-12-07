@@ -14,12 +14,26 @@ namespace
 
 export namespace DevTools::Viewer::Director::Type
 {
-    // What a shot of the director does with the camera (VW.14). Fixed holds a saved pose, Orbit turns around a point and Pov shows the next Artemis bot in first person.
+    // What a shot of the director does with the camera (VW.14). Fixed holds a saved pose, Orbit turns around a point, Pov shows the next Artemis bot in first
+    // person and Follow chases the next Artemis bot from behind (VW.14c, D417).
+    // note: New kinds go at the end, the number is not stored (the file has words) but the order of the panel follows it.
     enum class ShotKind : std::uint8_t
     {
         Fixed,
         Orbit,
-        Pov
+        Pov,
+        Follow
+    };
+
+    // The second thing a Follow shot frames besides its agent (D417): nothing, or a flag or a stand as the team of the agent sees it. Only None is used
+    // until the two target shots (VW.14c B). New values go at the end.
+    enum class FollowTarget : std::uint8_t
+    {
+        None,
+        EnemyFlag,
+        OwnFlag,
+        OwnStand,
+        EnemyStand
     };
 
     // When a shot ends by itself (VW.16). Seconds cuts only by real time, Rounds at the N-th round change since the shot started and Hold never.
@@ -52,6 +66,25 @@ export namespace DevTools::Viewer::Director::Type
     inline constexpr float k_NoHitDistance{ 10.0f };
     inline constexpr float k_MaxCenterDistance{ 100.0f };
 
+    // Follow shot defaults and limits (D417). Distance, height and side are world units, the lag is the half life of the spring in real seconds.
+    inline constexpr float k_DefaultFollowDistance{ 3.5f };
+    inline constexpr float k_DefaultFollowHeight{ 0.8f };
+    inline constexpr float k_DefaultFollowSide{ 0.0f };
+    inline constexpr float k_DefaultFollowLagSeconds{ 0.3f };
+
+    // How far ahead of the eye of the agent, along its aim, the follow camera looks.
+    inline constexpr float k_FollowLookAhead{ 2.0f };
+
+    // How far the camera stays in front of a wall, and the least distance to the agent a wall can push it to.
+    inline constexpr float k_FollowWallMargin{ 0.3f };
+    inline constexpr float k_FollowMinDistance{ 0.8f };
+
+    // A jump of the followed point between two frames longer than this is a respawn or a teleport: the camera jumps too, without the spring.
+    inline constexpr float k_FollowSnapDistance{ 15.0f };
+
+    // The longest step of real time the spring takes in one frame, so a stall of the render thread does not throw the camera.
+    inline constexpr float k_FollowMaxDeltaSeconds{ 0.1f };
+
     // The end of a shot. Value is the seconds of Seconds (above zero) and the round changes of Rounds (a whole number, one or more). Hold has no value.
     struct ShotEnd
     {
@@ -83,6 +116,15 @@ export namespace DevTools::Viewer::Director::Type
         float Height{ 0.0f };
         float StartDegrees{ 0.0f };
         float DegreesPerSecond{ k_DefaultDegreesPerSecond };
+
+        // Follow: the camera is FollowDistance behind the eye of the agent (along its aim, horizontal), FollowHeight above it and FollowSide to the right of
+        // the aim (negative to the left). The spring takes FollowLagSeconds to cover half of a change, 0 follows with no smoothing. FollowSecond is the
+        // second thing to frame.
+        float FollowDistance{ k_DefaultFollowDistance };
+        float FollowHeight{ k_DefaultFollowHeight };
+        float FollowSide{ k_DefaultFollowSide };
+        float FollowLagSeconds{ k_DefaultFollowLagSeconds };
+        FollowTarget FollowSecond{ FollowTarget::None };
     };
 
     // The shots of one map, in library order.
@@ -147,6 +189,32 @@ export namespace DevTools::Viewer::Director::Type
         float Pitch{ 0.0f };
     };
 
+    // One agent the follow camera can chase in a frame, from the Tick and the poses of the render (VW.14c).
+    struct FollowSubject
+    {
+        std::uint32_t PlayerHandle{ k_NoHandle };
+
+        // The eye of the body as it is drawn: the camera position of the player moved by the render offset of its biped.
+        Vec3 Eye{};
+
+        // Unit direction the agent aims.
+        Vec3 Aim{ 1.0f, 0.0f, 0.0f };
+        Vec3 Velocity{};
+    };
+
+    // The subjects of a frame, one per agent with a body.
+    struct FollowSubjectList : std::vector<FollowSubject>
+    {
+        using vector::vector;
+    };
+
+    // Where the follow camera is and what it looks at.
+    struct FollowAim
+    {
+        Vec3 Eye{};
+        Vec3 Look{};
+    };
+
     // What identifies a round: the match (an engine start) and the round of the match. A change of key is a new round, also a new match.
     struct RoundKey
     {
@@ -181,6 +249,13 @@ export namespace DevTools::Viewer::Director::Type
 
         // Round of the match of the Tick, none without a Match.
         std::optional<std::int16_t> Round{};
+
+        // The agents a Follow shot can chase in this frame (the ones with a body in the scene). Empty without a Tick.
+        std::span<const FollowSubject> Subjects{};
+
+        // Distance along a ray (origin, unit direction, longest distance) to the first wall of the static map, nothing when the ray is free. Empty when
+        // there is no map: the follow camera is not cut by walls then. It is called only from Update, on the render thread.
+        std::function<std::optional<float>(const Vec3&, const Vec3&, float)> CastWall{};
     };
 
     // The POV request of a frame (VW.22): the player to show, nothing to withdraw the request. IsAnchor is true when the request is the anchor the
@@ -200,13 +275,16 @@ export namespace DevTools::Viewer::Director::Type
         bool HasShot{ false };
         ShotKind Kind{ ShotKind::Fixed };
 
-        // Fixed and Orbit: the pose the free camera takes.
+        // Fixed, Orbit and Follow: the pose the free camera takes.
         Vec3 Eye{};
         float Yaw{ 0.0f };
         float Pitch{ 0.0f };
 
         // Pov: the player to show, k_NoHandle for the other kinds.
         std::uint32_t PovPlayer{ k_NoHandle };
+
+        // Follow: the agent the camera chases, k_NoHandle for the other kinds. It is not a POV request: the game keeps the free camera.
+        std::uint32_t FollowPlayer{ k_NoHandle };
     };
 
     // Where playback is, for the panel and the telemetry. Index and Count are positions in the playlist (the sequence without the shots that are off).
@@ -226,6 +304,7 @@ export namespace DevTools::Viewer::Director::Type
         // The sequence that plays, empty when the whole library does.
         std::string SequenceName{};
         std::uint32_t PovPlayer{ k_NoHandle };
+        std::uint32_t FollowPlayer{ k_NoHandle };
     };
 
     // The file of the map: the key, the path (empty without the Artemis folder) and what the last load or save said.
