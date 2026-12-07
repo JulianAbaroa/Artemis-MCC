@@ -2,18 +2,19 @@ module;
 
 #include "External/imgui/imgui.h"
 #include "External/imgui/imgui_internal.h"
-#include "Resources/Icons/IconData.h"
-#include <d3d11.h>
 
 module DevTools.Workbench.Launcher.System;
 
-import DevTools.Workbench.Icon.System;
+import DevTools.Viewer.Geometry.Type;
 import std;
 
 namespace
 {
     using DevTools::Workbench::Launcher::Type::Tab;
-    using DevTools::Workbench::Icon::System::IconLoader;
+    using DevTools::Viewer::Geometry::Type::Icon;
+    using DevTools::Viewer::Geometry::Type::IconId;
+
+    using DevTools::Viewer::Geometry::Type::IconOf;
 
     using DevTools::Workbench::Launcher::Type::ToIndex;
 
@@ -34,24 +35,40 @@ namespace
     {
         const char* ShortLabel{};
         const char* Tooltip{};
-        const unsigned char* IconData{};
-        unsigned int IconSize{ 0 };
+        const Icon* Glyph{};
     };
 
     // Returns the texts and the icon of a tab.
     // note: The simulation, the viewer and the definitions inspector have no icon, their buttons show the short label.
     auto GetTabInfo(Tab tab) -> TabInfo
     {
-        namespace Data = ::Icons::Data;
-
         switch (tab)
         {
-        case Tab::DefinitionsInspector: return { "Definitions", "Definitions Inspector", nullptr, 0 };
-        case Tab::Settings: return { "Settings", "Settings", Data::Settings, Data::SettingsSize };
-        case Tab::Simulation: return { "Simulation", "Simulation", nullptr, 0 };
-        case Tab::Viewer: return { "Viewer", "Viewer", nullptr, 0 };
-        case Tab::Logs: return { "Logs", "Logs", Data::Logs, Data::LogsSize };
-        default: return { "?", "?", nullptr, 0 };
+        case Tab::DefinitionsInspector: return { "Definitions", "Definitions Inspector", nullptr };
+        case Tab::Settings: return { "Settings", "Settings", &IconOf(IconId::Settings) };
+        case Tab::Simulation: return { "Simulation", "Simulation", nullptr };
+        case Tab::Viewer: return { "Viewer", "Viewer", nullptr };
+        case Tab::Logs: return { "Logs", "Logs", &IconOf(IconId::Logs) };
+        default: return { "?", "?", nullptr };
+        }
+    }
+
+    // Fills the triangles of an icon in a square of the draw list (ICN.2, D412: the same table as the Viewer, no texture).
+    // param center: The center of the square in screen pixels.
+    // param side: The side of the square in pixels.
+    auto DrawIcon(ImDrawList& drawList, const Icon& icon, ImVec2 center, float side, ImU32 color) -> void
+    {
+        const ImVec2 uv{ ImGui::GetFontTexUvWhitePixel() };
+
+        for (std::size_t i{ 0 }; i + 2 < icon.Indices.size(); i += 3)
+        {
+            drawList.PrimReserve(3, 3);
+
+            for (std::size_t k{ 0 }; k < 3; ++k)
+            {
+                const auto& v{ icon.Vertices[icon.Indices[i + k]] };
+                drawList.PrimVtx(ImVec2(center.x + v.X * side, center.y - v.Y * side), uv, color);
+            }
         }
     }
 
@@ -71,16 +88,6 @@ namespace DevTools::Workbench::Launcher::System
         }
     }
 
-    auto LauncherUIService::ReleaseIcons() -> void
-    {
-        for (IconTexture& icon : m_Icons)
-        {
-            IconLoader::Release(icon);
-        }
-
-        m_IsIconsLoaded = false;
-    }
-
     auto LauncherUIService::Update() -> bool
     {
         if (m_LauncherStore.ConsumeToggleAllTabs()) this->ToggleAllTabs();
@@ -98,15 +105,13 @@ namespace DevTools::Workbench::Launcher::System
         return isMenuVisible;
     }
 
-    auto LauncherUIService::Draw(const FrameContext& frame) -> void
+    auto LauncherUIService::Draw(const FrameContext&) -> void
     {
         const bool isVisible{ m_LauncherStore.IsVisible() };
         const bool hasAppeared{ isVisible && !m_IsPreviouslyVisible };
         m_IsPreviouslyVisible = isVisible;
 
         if (!isVisible) return;
-
-        if (!m_IsIconsLoaded) this->LoadIcons(frame);
 
         const ImGuiViewport* viewport{ ImGui::GetMainViewport() };
 
@@ -211,24 +216,9 @@ namespace DevTools::Workbench::Launcher::System
         if (!isOpen) m_LauncherStore.SetTabVisible(tab, false);
     }
 
-    auto LauncherUIService::LoadIcons(const FrameContext& frame) -> void
-    {
-        for (Tab tab : k_Tabs)
-        {
-            const TabInfo info{ GetTabInfo(tab) };
-            if (info.IconData == nullptr || info.IconSize == 0) continue;
-
-            IconLoader::LoadIconFromMemory(frame.Device, info.IconData,
-                info.IconSize, m_Icons[ToIndex(tab)]);
-        }
-
-        m_IsIconsLoaded = true;
-    }
-
     auto LauncherUIService::DrawToggleButton(Tab tab) -> void
     {
         const TabInfo info{ GetTabInfo(tab) };
-        const IconTexture& icon{ m_Icons[ToIndex(tab)] };
         const bool isActive{ m_LauncherStore.IsTabVisible(tab) };
 
         const float size{ ImGui::GetFontSize() * 2.2f };
@@ -242,10 +232,15 @@ namespace DevTools::Workbench::Launcher::System
 
         bool isPressed{ false };
 
-        if (icon.IsValid())
+        if (info.Glyph != nullptr)
         {
-            isPressed = ImGui::ImageButton("##icon", icon.ID(), ImVec2(size, size),
-                ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint);
+            const ImVec2 padding{ ImGui::GetStyle().FramePadding };
+            isPressed = ImGui::Button("##icon", ImVec2(size + padding.x * 2.0f, size + padding.y * 2.0f));
+
+            const ImVec2 min{ ImGui::GetItemRectMin() };
+            const ImVec2 max{ ImGui::GetItemRectMax() };
+            DrawIcon(*ImGui::GetWindowDrawList(), *info.Glyph, ImVec2((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f),
+                size * 0.8f, ImGui::ColorConvertFloat4ToU32(tint));
         }
         else
         {

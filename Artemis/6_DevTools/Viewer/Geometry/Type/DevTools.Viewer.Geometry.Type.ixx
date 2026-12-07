@@ -21,11 +21,13 @@ export namespace DevTools::Viewer::Geometry::Type
         Grenade,
         Health,
         Hijack,
+        Logs,
+        Settings,
         Shield,
         TakeHealthStation,
     };
 
-    inline constexpr std::size_t k_IconCount{ 9 };
+    inline constexpr std::size_t k_IconCount{ 11 };
 
     // A closed polygon of the vertices of an icon: Count vertices from First.
     struct IconContour
@@ -214,6 +216,66 @@ export namespace DevTools::Viewer::Geometry::Type
         { .First = 0, .Count = 18 }, { .First = 18, .Count = 8 }, { .First = 26, .Count = 8 }, { .First = 34, .Count = 7 },
     }};
 
+    inline constexpr std::array<Vec2, 17> k_LogsVertices
+    {{
+        { .X = -0.333333333f, .Y = -0.416666667f }, { .X = 0.333333333f, .Y = -0.416666667f }, { .X = 0.333333333f, .Y = 0.208333333f },
+        { .X = 0.125f, .Y = 0.416666667f }, { .X = -0.333333333f, .Y = 0.416666667f }, { .X = -0.208333333f, .Y = 0.125f },
+        { .X = 0.208333333f, .Y = 0.125f }, { .X = 0.208333333f, .Y = 0.0416666667f }, { .X = -0.208333333f, .Y = 0.0416666667f },
+        { .X = -0.208333333f, .Y = -0.0416666667f }, { .X = 0.208333333f, .Y = -0.0416666667f }, { .X = 0.208333333f, .Y = -0.125f },
+        { .X = -0.208333333f, .Y = -0.125f }, { .X = -0.208333333f, .Y = -0.208333333f }, { .X = 0.0416666667f, .Y = -0.208333333f },
+        { .X = 0.0416666667f, .Y = -0.291666667f }, { .X = -0.208333333f, .Y = -0.291666667f },
+    }};
+
+    inline constexpr std::array<std::uint16_t, 63> k_LogsIndices
+    {{
+        1, 2, 6, 1, 6, 7, 7, 8, 9, 7, 9, 10, 1, 7, 10, 1, 10, 11,
+        11, 12, 13, 11, 13, 14, 1, 11, 14, 1, 14, 15, 0, 1, 15, 0, 15, 16,
+        4, 0, 16, 4, 16, 13, 4, 13, 12, 4, 12, 9, 4, 9, 8, 4, 8, 5,
+        4, 5, 6, 4, 6, 2, 2, 3, 4,
+    }};
+
+    inline constexpr std::array<IconContour, 4> k_LogsContours
+    {{
+        { .First = 0, .Count = 5 }, { .First = 5, .Count = 4 }, { .First = 9, .Count = 4 }, { .First = 13, .Count = 4 },
+    }};
+
+    inline constexpr std::array<Vec2, 48> k_SettingsVertices
+    {{
+        { .X = -0.1694125f, .Y = 0.272529167f }, { .X = -0.272529167f, .Y = 0.37565f }, { .X = -0.37565f, .Y = 0.272529167f },
+        { .X = -0.272529167f, .Y = 0.1694125f }, { .X = -0.3125f, .Y = 0.129441667f }, { .X = -0.3125f, .Y = 0.0729166667f },
+        { .X = -0.458333333f, .Y = 0.0729166667f }, { .X = -0.458333333f, .Y = -0.0729166667f }, { .X = -0.3125f, .Y = -0.0729166667f },
+        { .X = -0.3125f, .Y = -0.129441667f }, { .X = -0.272529167f, .Y = -0.1694125f }, { .X = -0.37565f, .Y = -0.272529167f },
+        { .X = -0.272529167f, .Y = -0.37565f }, { .X = -0.1694125f, .Y = -0.272529167f }, { .X = -0.129441667f, .Y = -0.3125f },
+        { .X = -0.0729166667f, .Y = -0.3125f }, { .X = -0.0729166667f, .Y = -0.458333333f }, { .X = 0.0729166667f, .Y = -0.458333333f },
+        { .X = 0.0729166667f, .Y = -0.3125f }, { .X = 0.129441667f, .Y = -0.3125f }, { .X = 0.1694125f, .Y = -0.272529167f },
+        { .X = 0.272529167f, .Y = -0.37565f }, { .X = 0.37565f, .Y = -0.272529167f }, { .X = 0.272529167f, .Y = -0.1694125f },
+        { .X = 0.3125f, .Y = -0.129441667f }, { .X = 0.3125f, .Y = -0.0729166667f }, { .X = 0.458333333f, .Y = -0.0729166667f },
+        { .X = 0.458333333f, .Y = 0.0729166667f }, { .X = 0.3125f, .Y = 0.0729166667f }, { .X = 0.3125f, .Y = 0.129441667f },
+        { .X = 0.272529167f, .Y = 0.1694125f }, { .X = 0.37565f, .Y = 0.272529167f }, { .X = 0.272529167f, .Y = 0.37565f },
+        { .X = 0.1694125f, .Y = 0.272529167f }, { .X = 0.129441667f, .Y = 0.3125f }, { .X = 0.0729166667f, .Y = 0.3125f },
+        { .X = 0.0729166667f, .Y = 0.458333333f }, { .X = -0.0729166667f, .Y = 0.458333333f }, { .X = -0.0729166667f, .Y = 0.3125f },
+        { .X = -0.129441667f, .Y = 0.3125f }, { .X = -0.051775f, .Y = 0.125f }, { .X = 0.051775f, .Y = 0.125f },
+        { .X = 0.125f, .Y = 0.051775f }, { .X = 0.125f, .Y = -0.051775f }, { .X = 0.051775f, .Y = -0.125f },
+        { .X = -0.051775f, .Y = -0.125f }, { .X = -0.125f, .Y = -0.051775f }, { .X = -0.125f, .Y = 0.051775f },
+    }};
+
+    inline constexpr std::array<std::uint16_t, 144> k_SettingsIndices
+    {{
+        0, 1, 2, 0, 2, 3, 3, 4, 5, 0, 3, 5, 39, 0, 5, 5, 6, 7,
+        5, 7, 8, 39, 5, 8, 39, 8, 9, 39, 9, 10, 10, 11, 12, 39, 10, 12,
+        39, 12, 13, 39, 13, 14, 15, 16, 17, 15, 17, 18, 18, 19, 20, 15, 18, 20,
+        14, 15, 20, 20, 21, 22, 20, 22, 23, 14, 20, 23, 14, 23, 24, 14, 24, 25,
+        25, 26, 27, 14, 25, 27, 14, 27, 28, 14, 28, 29, 30, 31, 32, 30, 32, 33,
+        33, 34, 35, 30, 33, 35, 29, 30, 35, 35, 36, 37, 35, 37, 38, 29, 35, 38,
+        29, 38, 40, 29, 40, 41, 29, 41, 42, 29, 42, 43, 14, 29, 43, 14, 43, 44,
+        14, 44, 45, 14, 45, 46, 39, 14, 46, 39, 46, 47, 39, 47, 40, 40, 38, 39,
+    }};
+
+    inline constexpr std::array<IconContour, 2> k_SettingsContours
+    {{
+        { .First = 0, .Count = 40 }, { .First = 40, .Count = 8 },
+    }};
+
     inline constexpr std::array<Vec2, 11> k_ShieldVertices
     {{
         { .X = -0.375f, .Y = 0.333333333f }, { .X = -0.375f, .Y = 0.25f }, { .X = 0.375f, .Y = 0.25f },
@@ -267,6 +329,8 @@ export namespace DevTools::Viewer::Geometry::Type
         { .Vertices = k_GrenadeVertices, .Indices = k_GrenadeIndices, .Contours = k_GrenadeContours },
         { .Vertices = k_HealthVertices, .Indices = k_HealthIndices, .Contours = k_HealthContours },
         { .Vertices = k_HijackVertices, .Indices = k_HijackIndices, .Contours = k_HijackContours },
+        { .Vertices = k_LogsVertices, .Indices = k_LogsIndices, .Contours = k_LogsContours },
+        { .Vertices = k_SettingsVertices, .Indices = k_SettingsIndices, .Contours = k_SettingsContours },
         { .Vertices = k_ShieldVertices, .Indices = k_ShieldIndices, .Contours = k_ShieldContours },
         { .Vertices = k_TakeHealthStationVertices, .Indices = k_TakeHealthStationIndices, .Contours = k_TakeHealthStationContours },
     }};

@@ -38,7 +38,7 @@
   <PropertyGroup Label="UserMacros" />
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(ArtemisRoot);$(ArtemisRoot)External\imgui;$(ArtemisRoot)External\stb;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ArtemisRoot);$(ArtemisRoot)External\imgui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -119,9 +119,6 @@
     <ClCompile Include="Hotkey\System\HotkeyUIService.cpp" />
     <ClCompile Include="Hotkey\System\HotkeyUIService.ixx" />
     <ClCompile Include="Hotkey\Type\DevTools.Workbench.Hotkey.Type.ixx" />
-    <ClCompile Include="Icon\System\IconLoader.cpp" />
-    <ClCompile Include="Icon\System\IconLoader.ixx" />
-    <ClCompile Include="Icon\Type\DevTools.Workbench.Icon.Type.ixx" />
     <ClCompile Include="Launcher\State\LauncherUIStore.cpp" />
     <ClCompile Include="Launcher\State\LauncherUIStore.ixx" />
     <ClCompile Include="Launcher\System\LauncherUIService.cpp" />
@@ -132,13 +129,7 @@
     <ClCompile Include="Logs\System\LogsUIService.cpp" />
     <ClCompile Include="Logs\System\LogsUIService.ixx" />
     <ClCompile Include="Logs\Type\DevTools.Workbench.Logs.Type.ixx" />
-    <Image Include="Resources\Icons\file-lines-solid.png" />
-    <Image Include="Resources\Icons\gear-solid.png" />
     <None Include="CONTRACT.md" />
-    <None Include="Resources\Icons\GenerateIconData.py" />
-    <ClCompile Include="Resources\Icons\IconData.cpp" />
-    <ClInclude Include="Resources\Icons\IconData.h" />
-    <Image Include="Resources\Icons\map-solid.png" />
     <ClCompile Include="Settings\State\SettingsUIStore.cpp" />
     <ClCompile Include="Settings\State\SettingsUIStore.ixx" />
     <ClCompile Include="Settings\System\SettingsUIService.cpp" />
@@ -156,13 +147,11 @@
     <ClCompile Include="TickDump\System\TickDumpUIService.cpp" />
     <ClCompile Include="TickDump\System\TickDumpUIService.ixx" />
     <ClCompile Include="TickDump\Type\DevTools.Workbench.TickDump.Type.ixx" />
-    <ClCompile Include="$(ArtemisRoot)External\stb\stb_implementation.cpp" />
     <ClCompile Include="Oracle\State\OracleUIStore.cpp" />
     <ClCompile Include="Oracle\State\OracleUIStore.ixx" />
     <ClCompile Include="Oracle\System\OracleUIService.cpp" />
     <ClCompile Include="Oracle\System\OracleUIService.ixx" />
     <ClCompile Include="Oracle\Type\DevTools.Workbench.Oracle.Type.ixx" />
-    <ClInclude Include="$(ArtemisRoot)External\stb\stb_image.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

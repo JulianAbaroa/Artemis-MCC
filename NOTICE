@@ -106,29 +106,7 @@ subject to the following restrictions:
  3. This notice may not be removed or altered from any source distribution.
 
 ================================================================================
-6. stb_image  (dual-licensed: Public Domain / MIT)
-================================================================================
-Copyright (C) 2017 Sean Barrett
-https://github.com/nothings/stb
-
-stb_image.h is released into the public domain (alternatively, MIT licensed,
-at the user's choice). It carries no legal obligation, though attribution is
-appreciated by the author. This attribution is provided in that spirit.
-
-================================================================================
-7. Font Awesome Free  (icons: CC BY 4.0)
-================================================================================
-Copyright (C) Fonticons, Inc.
-https://fontawesome.com   License: https://creativecommons.org/licenses/by/4.0/
-
-The following icons are used in the Artemis UI: cube, person-rifle, gear,
-file-lines, map. They were downloaded from Font Awesome Free as
-PNG files and embedded as C++ byte arrays via GenerateIconData.py (format
-change from PNG to byte array). The icons remain licensed under CC BY 4.0;
-this license applies to the icon data only, not to the surrounding source code.
-
-================================================================================
-8. GoogleTest  (BSD-3-Clause)
+6. GoogleTest  (BSD-3-Clause)
 ================================================================================
 https://github.com/google/googletest
 

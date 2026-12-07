@@ -31,7 +31,6 @@ The project has three parts:
   - [MinHook](https://github.com/TsudaKageyu/minhook), BSD-2-Clause
   - [Dear ImGui](https://github.com/ocornut/imgui), MIT
   - [zlib](https://zlib.net), zlib License
-  - [stb_image](https://github.com/nothings/stb), Public Domain / MIT
   - [GoogleTest](https://github.com/google/googletest) (with gMock), BSD-3-Clause. Only for the test executable, not linked into the DLL.
 
 ## Building
@@ -77,7 +76,6 @@ Everything that needs the game runs on the in-game test bench (`Tools/game.py`).
 - **[ManagedDonkey](https://github.com/twist84/ManagedDonkey):** Reconstruction of the Halo Online engine, a sibling of the Reach engine. Studied as a reference for the names and roles of the network session, the simulation watcher and the player and machine updates while researching more players per instance. No code from it is used.
 - **[ReachVariantTool](https://github.com/DavidJCobb/ReachVariantEditor):** Reference for the Halo: Reach game variant format: the order, bit widths and meaning of every player trait and custom game option (general, respawn, map and powerups, teams, loadouts), which Artemis uses to name the fields it reads from the in-memory game variant and from each player's active traits. Studied as a reference; no code from it is used.
 - **[Mjolnir-Forge-Editor](https://github.com/Waffle1434/Mjolnir-Forge-Editor):** The author's inspiration and entry point into Halo modding at the game-engine level.
-- **[Font Awesome Free](https://fontawesome.com):** UI icons (cube, person-rifle, gear, file-lines, map). Licensed under CC BY 4.0. Icons were downloaded as PNG and embedded as C++ byte arrays via `GenerateIconData.py`.
 - **Halo Modding Community:** Contributions to the understanding of the Blam! engine.
 
 ## License
