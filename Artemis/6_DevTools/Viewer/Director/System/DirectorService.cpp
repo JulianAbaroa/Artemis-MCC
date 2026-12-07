@@ -3,18 +3,24 @@ import :Shots;
 import :Library;
 
 import Common.Engine.Type;
+import Common.Math.Type;
+import Common.Math.System;
 import DevTools.Viewer.Roster.Type;
 import DevTools.Viewer.Director.Type;
 import std;
 
 namespace
 {
+    namespace VecMath = Common::Math::System;
+
     using std::chrono::duration;
     using std::chrono::steady_clock;
 
     using DevTools::Viewer::Director::Type::AdvanceInput;
     using DevTools::Viewer::Director::Type::DirectorFileInfo;
     using DevTools::Viewer::Director::Type::DirectorStatus;
+    using DevTools::Viewer::Director::Type::FollowAim;
+    using DevTools::Viewer::Director::Type::FollowSubject;
     using DevTools::Viewer::Director::Type::ParsedDirector;
     using DevTools::Viewer::Director::Type::RoundKey;
     using DevTools::Viewer::Director::Type::Shot;
@@ -24,6 +30,7 @@ namespace
     using DevTools::Viewer::Roster::Type::RosterEntry;
 
     using Common::Engine::Type::k_NoHandle;
+    using Common::Math::Type::Vec3;
     using DevTools::Viewer::Director::Type::k_RetrySeconds;
 
     constexpr std::string_view k_DirectorFolder{ "Director" };
@@ -254,11 +261,15 @@ namespace DevTools::Viewer::Director::System
         // note: Without a Tick the roster is not known yet. A POV shot that comes first waits for it instead of being skipped, so the playlist starts in
         // its order.
         const bool isWaitingForRoster{ !input.HasRoster && first < m_Playlist.size() && m_Playlist[first] < m_File.Shots.size() &&
-            m_File.Shots[m_Playlist[first]].Kind == ShotKind::Pov && IsShotValid(m_File.Shots[m_Playlist[first]]) };
+            DoesShotNeedAgent(m_File.Shots[m_Playlist[first]].Kind) && IsShotValid(m_File.Shots[m_Playlist[first]]) };
 
         const std::optional<std::size_t> position{ isWaitingForRoster ? std::nullopt : NextPlayableShot(m_File.Shots, m_Playlist, first, direction, agent.has_value()) };
 
         m_PovHandle = k_NoHandle;
+        m_FollowHandle = k_NoHandle;
+        m_FollowAim.reset();
+        m_FollowHorizontal.reset();
+        m_FollowTime.reset();
 
         if (!position)
         {
@@ -275,9 +286,9 @@ namespace DevTools::Viewer::Director::System
         m_RoundChanges = 0;
         m_ShotStart = input.Now;
 
-        if (shot.Kind == ShotKind::Pov)
+        if (DoesShotNeedAgent(shot.Kind))
         {
-            m_PovHandle = *agent;
+            (shot.Kind == ShotKind::Pov ? m_PovHandle : m_FollowHandle) = *agent;
             m_LastPovAgent = *agent;
         }
     }
@@ -372,9 +383,10 @@ namespace DevTools::Viewer::Director::System
         {
             const Shot& shot{ m_File.Shots[m_Playlist[*position]] };
 
-            // A POV agent that left the table ends its shot. Without a Tick nothing is known, so nothing ends.
-            const bool isAgentGone{ shot.Kind == ShotKind::Pov && input.HasRoster &&
-                !std::ranges::any_of(input.Roster, [this](const RosterEntry& entry) { return entry.Handle == m_PovHandle; }) };
+            // A POV or Follow agent that left the table ends its shot. Without a Tick nothing is known, so nothing ends.
+            const std::uint32_t agentHandle{ shot.Kind == ShotKind::Follow ? m_FollowHandle : m_PovHandle };
+            const bool isAgentGone{ DoesShotNeedAgent(shot.Kind) && input.HasRoster &&
+                !std::ranges::any_of(input.Roster, [agentHandle](const RosterEntry& entry) { return entry.Handle == agentHandle; }) };
 
             const double elapsed{ (std::max)(0.0, duration<double>(input.Now - m_ShotStart).count()) };
             m_RoundChanges = AddRoundChange(m_RoundChanges, isRoundChanged, elapsed);
@@ -402,6 +414,18 @@ namespace DevTools::Viewer::Director::System
             return DirectorFrame{ .IsPlaying = true };
         }
 
+        if (shot->Kind == ShotKind::Follow)
+        {
+            this->UpdateFollow(*shot, input);
+
+            // note: Without a pose yet (no body seen since the shot started) the camera stays where it is, like a POV shot that waits for its roster.
+            if (!m_FollowAim)
+            {
+                m_Store.SetStatus(std::move(status));
+                return DirectorFrame{ .IsPlaying = true };
+            }
+        }
+
         const double elapsed{ (std::max)(0.0, duration<double>(input.Now - m_ShotStart).count()) };
 
         DirectorFrame frame{ .IsPlaying = true, .HasShot = true, .Kind = shot->Kind };
@@ -421,6 +445,15 @@ namespace DevTools::Viewer::Director::System
             frame.Yaw = angles.Yaw;
             frame.Pitch = angles.Pitch;
         }
+        else if (shot->Kind == ShotKind::Follow)
+        {
+            const ShotYawPitch angles{ YawPitchOf(VecMath::Subtract(m_FollowAim->Look, m_FollowAim->Eye)) };
+
+            frame.Eye = m_FollowAim->Eye;
+            frame.Yaw = angles.Yaw;
+            frame.Pitch = angles.Pitch;
+            frame.FollowPlayer = m_FollowHandle;
+        }
         else
         {
             frame.PovPlayer = m_PovHandle;
@@ -434,8 +467,34 @@ namespace DevTools::Viewer::Director::System
         status.End = shot->End;
         status.ShotName = shot->Name;
         status.PovPlayer = frame.PovPlayer;
+        status.FollowPlayer = frame.FollowPlayer;
 
         m_Store.SetStatus(std::move(status));
         return frame;
+    }
+    auto DirectorService::UpdateFollow(const Shot& shot, const DirectorInput& input) -> void
+    {
+        const auto subject{ std::ranges::find(input.Subjects, m_FollowHandle, &FollowSubject::PlayerHandle) };
+        if (subject == input.Subjects.end()) return;
+
+        if (const std::optional<Vec3> horizontal{ FollowHorizontalOf(subject->Aim) }) m_FollowHorizontal = horizontal;
+
+        const FollowAim desired{ FollowPose(shot, *subject, m_FollowHorizontal.value_or(Vec3{ 1.0f, 0.0f, 0.0f })) };
+        const double dt{ m_FollowTime ? duration<double>(input.Now - *m_FollowTime).count() : 0.0 };
+
+        FollowAim smoothed{ SmoothFollow(m_FollowAim, desired, dt, shot.FollowLagSeconds) };
+
+        // note: The wall is cast over the eye after the spring, from the eye of the agent, and what it gives is what is kept: the camera comes in at once and
+        // goes out with the spring.
+        if (input.CastWall)
+        {
+            const Vec3 offset{ VecMath::Subtract(smoothed.Eye, subject->Eye) };
+            const float length{ VecMath::Length(offset) };
+
+            if (length > 1e-3f) smoothed.Eye = ClampToWall(subject->Eye, smoothed.Eye, input.CastWall(subject->Eye, VecMath::Scale(offset, 1.0f / length), length));
+        }
+
+        m_FollowAim = smoothed;
+        m_FollowTime = input.Now;
     }
 }

@@ -1,14 +1,22 @@
 export module DevTools.Viewer.Director.System:Shots;
 
 import Common.Math.Type;
+import Perception.Players.Type;
+import DevTools.Viewer.Interpolation.Type;
 import DevTools.Viewer.Roster.Type;
 import DevTools.Viewer.Director.Type;
 import std;
 
 export namespace DevTools::Viewer::Director::System
 {
-    // return: The word of the kind in the shot file and the telemetry: fixed, orbit or pov.
+    // return: The word of the kind in the shot file and the telemetry: fixed, orbit, pov or follow.
     auto ShotKindName(Director::Type::ShotKind kind) -> std::string_view;
+
+    // return: The word of the second target in the shot file: none, enemy_flag, own_flag, own_stand or enemy_stand.
+    auto FollowTargetName(Director::Type::FollowTarget target) -> std::string_view;
+
+    // return: Whether the kind shows an Artemis bot chosen when the shot starts (Pov and Follow), so it needs a live bot and a roster to start.
+    auto DoesShotNeedAgent(Director::Type::ShotKind kind) -> bool;
 
     // return: The name a new shot of the kind gets: the kind and the number after the ones the list already has of it ("Orbit 3").
     auto DefaultShotName(const Director::Type::ShotList& shots, Director::Type::ShotKind kind) -> std::string;
@@ -16,7 +24,8 @@ export namespace DevTools::Viewer::Director::System
     // return: Whether the end can be used: seconds above zero, rounds a whole number of one or more, and hold. Finite numbers only.
     auto IsShotEndValid(const Director::Type::ShotEnd& end) -> bool;
 
-    // return: Whether the shot can be played: a valid end, finite numbers and for an orbit a radius that is not negative.
+    // return: Whether the shot can be played: a valid end, finite numbers, for an orbit a radius that is not negative and for a follow shot a distance and a
+    // lag that are not negative and a known second target.
     auto IsShotValid(const Director::Type::Shot& shot) -> bool;
 
     // return: A fixed shot with the pose of the free camera (yaw and pitch in radians). The id is left for the store.
@@ -25,6 +34,33 @@ export namespace DevTools::Viewer::Director::System
     // return: The eye and the direction to the center of an orbit shot after elapsedSeconds of real time, always looking at the center. Time that is not
     // finite counts as zero.
     auto OrbitPose(const Director::Type::Shot& shot, double elapsedSeconds) -> Director::Type::ShotPose;
+
+    // return: The unit direction of the horizontal part of the aim, or nothing when the aim is (almost) vertical or unusable and has no heading.
+    auto FollowHorizontalOf(const Common::Math::Type::Vec3& aim) -> std::optional<Common::Math::Type::Vec3>;
+
+    // return: Where a follow shot wants the camera and what it looks at, without smoothing or walls. The eye is Distance behind the eye of the agent (against
+    // the horizontal aim), Height above it and Side to its right, and it looks LookAhead along the aim from the agent, moved Side to the right too.
+    // param lastHorizontal: The horizontal direction to use when the aim of the agent has none (looking straight up or down). Unit.
+    auto FollowPose(const Director::Type::Shot& shot, const Director::Type::FollowSubject& subject, const Common::Math::Type::Vec3& lastHorizontal)
+        -> Director::Type::FollowAim;
+
+    // return: The pose the spring gives after dtSeconds, covering the fraction 1 - 2^(-dt / lag) of the way to the desired one, for the eye and the look point
+    // separately (no angles, so no turn of 360 degrees). The desired pose as it is when there is no previous one, the lag is not above zero or the look point
+    // jumped more than k_FollowSnapDistance. The step is held to k_FollowMaxDeltaSeconds and a time that is not usable counts as zero.
+    auto SmoothFollow(const std::optional<Director::Type::FollowAim>& previous, const Director::Type::FollowAim& desired, double dtSeconds, float lagSeconds)
+        -> Director::Type::FollowAim;
+
+    // return: The eye pulled in front of a wall. Without a hit it is the eye as it is. With a hit at that distance from the pivot along the way to the eye, it
+    // is that far minus k_FollowWallMargin, never closer to the pivot than k_FollowMinDistance and never farther than the eye was.
+    // param pivot: The eye of the agent, where the ray started.
+    // param hitDistance: The distance the ray of the pivot to the eye found a wall at.
+    auto ClampToWall(const Common::Math::Type::Vec3& pivot, const Common::Math::Type::Vec3& eye, std::optional<float> hitDistance) -> Common::Math::Type::Vec3;
+
+    // return: The agents of the roster a follow shot can chase in this frame: the live bots that have a body in the players of the Tick. The eye is the camera
+    // position of the player plus the render offset of its biped (the body as it is drawn), the aim comes from the body (the camera forward when that is empty).
+    // A bot without a usable eye or aim is left out.
+    auto BuildFollowSubjects(std::span<const Roster::Type::RosterEntry> roster, const Perception::Players::Type::Players& players,
+        const Interpolation::Type::FramePoses& poses) -> Director::Type::FollowSubjectList;
 
     // return: The yaw and pitch of a direction, as the free camera has them. A direction that is not usable gives zero for both.
     auto YawPitchOf(const Common::Math::Type::Vec3& forward) -> Director::Type::ShotYawPitch;
@@ -54,8 +90,8 @@ export namespace DevTools::Viewer::Director::System
     // bots. Without a last handle in the roster it starts at the beginning. Nothing when there is no live bot.
     auto PickPovAgent(std::span<const Roster::Type::RosterEntry> roster, std::uint32_t lastHandle) -> std::optional<std::uint32_t>;
 
-    // return: The first playlist position that can be played, looking at first and then going by direction (+1 or -1) once around the playlist. A POV shot
-    // can be played only when canPov. Nothing when no shot qualifies, so the caller never loops.
+    // return: The first playlist position that can be played, looking at first and then going by direction (+1 or -1) once around the playlist. A POV or Follow
+    // shot can be played only when canPov (there is a live bot). Nothing when no shot qualifies, so the caller never loops.
     // param playlist: Library positions of the shots to play, from Playlist. A position out of the library is skipped.
     auto NextPlayableShot(const Director::Type::ShotList& shots, const Director::Type::ShotIndexList& playlist, std::size_t first, int direction, bool canPov)
         -> std::optional<std::size_t>;
@@ -64,6 +100,7 @@ export namespace DevTools::Viewer::Director::System
     // whatever Watch POV and the selection say. Otherwise Watch POV with an observed player. When that gives no request and the local player is kept out of
     // the match (VW.22), the request is the anchor, so the game view never goes back to a local player that has no camera. A request of the rules above
     // always wins over the anchor. Nothing when there is none (and no anchor).
+    // note: A Follow shot asks for nothing: it publishes no directed player, because the game keeps the free camera and the director moves it.
     // param directedPlayer: The player of the POV shot that plays, k_NoHandle for another kind of shot or a wait.
     // param observed: The player observed (the selected one), k_NoHandle when none.
     // param isLocalOut: Whether the local player is kept out of the match (LocalSpawnStore::IsKeptOut).

@@ -19,6 +19,7 @@ export namespace DevTools::Viewer::Director::System
     //   shot|<id>|fixed|<name>|<on|off>|<end>|<x> <y> <z>|<yaw> <pitch>
     //   shot|<id>|orbit|<name>|<on|off>|<end>|<cx> <cy> <cz>|<radius> <height> <start degrees> <degrees per second>
     //   shot|<id>|pov|<name>|<on|off>|<end>
+    //   shot|<id>|follow|<name>|<on|off>|<end>|<distance> <height> <side> <lag seconds>|<none|enemy_flag|own_flag|own_stand|enemy_stand>
     //   sequence|<name>|<id> <id> ...
     //   active|<name>
     // The end is "s <seconds>", "r <rounds>" or "hold". A shot without a unique id above zero is invalid.

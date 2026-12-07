@@ -7,6 +7,7 @@ import Services.Preferences.System;
 import Engine.Base.Memory.Type;
 import Engine.Render.Type;
 import Engine.Render.Window.Type;
+import Blam.MapModel.World.System;
 import Perception.Layer;
 import DevTools.Viewer.Access.Type;
 import DevTools.Gui.Layer;
@@ -85,14 +86,14 @@ export namespace DevTools::Viewer
         // note: Draws the Tick that comes with the collidable scene, not the Tick store (D294).
         Layer(Services::Layer& service, DevTools::Viewer::Access::Type::EngineAccess& engine, Perception::Layer& environment,
             DevTools::Gui::Layer& gui,
-            PreferencesService& preferences) :
+            PreferencesService& preferences, const Blam::MapModel::World::System::Raycaster& raycaster) :
             m_DirectorService(m_DirectorStore, service.m_Log),
             m_CameraService(m_CameraStore, engine.m_GameCameraService),
             m_CollidableSceneService(environment.m_CollidableService, m_CollidableStore),
             m_SelectionService(m_SelectionStore),
             m_ControlService(service.m_SettingsStore, m_CameraStore, m_SelectionStore, m_OptionsStore, m_DirectorStore),
             m_SceneService(service.m_ObservedPlayerStore, m_CameraStore, m_CameraService, m_SelectionService,
-                engine.m_RenderStore, engine.m_PovRequestStore, engine.m_PossessRequestStore, engine.m_BotStore, m_OptionsStore, m_DirectorStore, m_DirectorService),
+                engine.m_RenderStore, engine.m_PovRequestStore, engine.m_PossessRequestStore, engine.m_BotStore, m_OptionsStore, m_DirectorStore, m_DirectorService, raycaster),
             m_LatencyService(m_LatencyStore, engine.m_FrameClockReader, engine.m_CaptureStore),
             m_MapService(service.m_Log, m_CollidableStore, m_SceneService, m_OptionsStore, m_LatencyService,
                 engine.m_LifecycleStore),

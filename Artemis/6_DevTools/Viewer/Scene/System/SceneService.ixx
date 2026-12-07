@@ -9,6 +9,7 @@ import Engine.Base.Pov.Type;
 import Engine.Base.Pov.State;
 import Engine.Control.Input.State;
 import Engine.Render.State;
+import Blam.MapModel.World.System;
 import Views.View.Type;
 import Bridge.Codec.Tick.Type;
 import DevTools.Viewer.Camera.Type;
@@ -50,9 +51,11 @@ export namespace DevTools::Viewer::Scene::System
         using CollidableScene = DevTools::Viewer::Collidable::Type::CollidableScene;
         using CollidableStore = DevTools::Viewer::Collidable::State::CollidableStore;
         using DirectorFrame = DevTools::Viewer::Director::Type::DirectorFrame;
+        using FollowSubjectList = DevTools::Viewer::Director::Type::FollowSubjectList;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
         using DirectorService = DevTools::Viewer::Director::System::DirectorService;
         using FramePoses = DevTools::Viewer::Interpolation::Type::FramePoses;
+        using Raycaster = Blam::MapModel::World::System::Raycaster;
         using ScenePasses = DevTools::Viewer::Options::Type::ScenePasses;
         using OptionsStore = DevTools::Viewer::Options::State::OptionsStore;
         using Bot = Engine::Control::Simulation::Type::Bot;
@@ -65,11 +68,11 @@ export namespace DevTools::Viewer::Scene::System
         SceneService(ObservedPlayerStore& observedStore, CameraStore& cameraStore,
             CameraService& cameraService, SelectionService& selectionService, const RenderStore& renderStore, PovRequestStore& povRequestStore,
             PossessRequestStore& possessRequestStore, const BotStore& botStore, const OptionsStore& optionsStore, DirectorStore& directorStore,
-            DirectorService& directorService) :
+            DirectorService& directorService, const Raycaster& raycaster) :
             m_ObservedStore(observedStore), m_CameraStore(cameraStore),
             m_CameraService(cameraService), m_SelectionService(selectionService), m_RenderStore(renderStore), m_PovRequestStore(povRequestStore),
             m_PossessRequestStore(possessRequestStore), m_BotStore(botStore), m_OptionsStore(optionsStore), m_DirectorStore(directorStore),
-            m_DirectorService(directorService) {}
+            m_DirectorService(directorService), m_Raycaster(raycaster) {}
         ~SceneService() = default;
 
         SceneService(const SceneService&) = delete;
@@ -221,6 +224,9 @@ export namespace DevTools::Viewer::Scene::System
         FramePoses m_FramePoses{};
         bool m_IsFrameUpdated{ false };
         std::vector<RosterEntry> m_Roster{};
+
+        // The agents a Follow shot can chase in this frame, built before the director runs. The director reads it only inside RunDirector.
+        FollowSubjectList m_FollowSubjects{};
         std::vector<Bot> m_Bots{};
         std::vector<std::size_t> m_ShownRows{};
         std::vector<std::size_t> m_ObsRows{};
@@ -252,8 +258,10 @@ export namespace DevTools::Viewer::Scene::System
         // Builds the hidden set of GetHiddenHandles.
         auto HiddenHandlesOf(const Tick& tick) const -> std::unordered_set<std::uint32_t>;
 
-        // Runs the director for this frame and applies what it asks to the camera: the free camera with the pose of a fixed or orbit shot, the game camera for
-        // a POV shot.
+        // Runs the director for this frame and applies what it asks to the camera: the free camera with the pose of a fixed, orbit or follow shot, the game
+        // camera for a POV shot.
+        // note: A follow shot gets the agents with a body in the frame (the eye as it is drawn, from the render poses of the last frame update) and the static
+        // map to keep the camera out of the walls, only while the Tick has the map built (the raycaster is read from any thread once the map is there).
         // return: The frame of the director.
         auto RunDirector(const std::shared_ptr<const Tick>& tick) -> DirectorFrame;
 
@@ -277,6 +285,7 @@ export namespace DevTools::Viewer::Scene::System
         const OptionsStore& m_OptionsStore;
         DirectorStore& m_DirectorStore;
         DirectorService& m_DirectorService;
+        const Raycaster& m_Raycaster;
 
         PaletteService m_PaletteService{};
     };

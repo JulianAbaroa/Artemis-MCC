@@ -4,6 +4,8 @@ import :Shots;
 import Common.Engine.Type;
 import Common.Math.Type;
 import Common.Math.System;
+import Perception.Players.Type;
+import DevTools.Viewer.Interpolation.Type;
 import DevTools.Viewer.Roster.Type;
 import DevTools.Viewer.Director.Type;
 import std;
@@ -13,7 +15,14 @@ namespace
     namespace VecMath = Common::Math::System;
 
     using Common::Math::Type::Vec3;
+    using Perception::Players::Type::Player;
+    using Perception::Players::Type::Players;
     using DevTools::Viewer::Director::Type::AdvanceInput;
+    using DevTools::Viewer::Director::Type::FollowAim;
+    using DevTools::Viewer::Director::Type::FollowSubject;
+    using DevTools::Viewer::Director::Type::FollowSubjectList;
+    using DevTools::Viewer::Director::Type::FollowTarget;
+    using DevTools::Viewer::Interpolation::Type::FramePoses;
     using DevTools::Viewer::Director::Type::PovDecision;
     using DevTools::Viewer::Director::Type::RoundKey;
     using DevTools::Viewer::Director::Type::Shot;
@@ -29,7 +38,13 @@ namespace
     using Common::Engine::Type::k_NoHandle;
     using Common::Math::Type::k_DegreesPerRadian;
     using Common::Math::Type::k_RadiansPerDegree;
+    using Common::Math::Type::k_WorldUp;
     using DevTools::Viewer::Director::Type::k_DefaultShotRounds;
+    using DevTools::Viewer::Director::Type::k_FollowLookAhead;
+    using DevTools::Viewer::Director::Type::k_FollowMaxDeltaSeconds;
+    using DevTools::Viewer::Director::Type::k_FollowMinDistance;
+    using DevTools::Viewer::Director::Type::k_FollowSnapDistance;
+    using DevTools::Viewer::Director::Type::k_FollowWallMargin;
     using DevTools::Viewer::Director::Type::k_DefaultShotSeconds;
     using DevTools::Viewer::Director::Type::k_MaxCenterDistance;
     using DevTools::Viewer::Director::Type::k_NoDoubleCutSeconds;
@@ -37,6 +52,15 @@ namespace
     using DevTools::Viewer::Director::Type::k_NoHitDrop;
 
     constexpr std::size_t k_MaxKeyLength{ 64 };
+
+    // The least length of a horizontal part or a step that still gives a direction.
+    constexpr float k_MinDirectionLength{ 1e-3f };
+
+    // return: The point a fraction of the way from a to b.
+    auto Lerp(const Vec3& a, const Vec3& b, float fraction) -> Vec3
+    {
+        return VecMath::Add(a, VecMath::Scale(VecMath::Subtract(b, a), fraction));
+    }
 }
 
 namespace DevTools::Viewer::Director::System
@@ -48,15 +72,35 @@ namespace DevTools::Viewer::Director::System
         case ShotKind::Fixed: return "fixed";
         case ShotKind::Orbit: return "orbit";
         case ShotKind::Pov: return "pov";
+        case ShotKind::Follow: return "follow";
         }
 
         return "?";
     }
 
+    auto FollowTargetName(FollowTarget target) -> std::string_view
+    {
+        switch (target)
+        {
+        case FollowTarget::None: return "none";
+        case FollowTarget::EnemyFlag: return "enemy_flag";
+        case FollowTarget::OwnFlag: return "own_flag";
+        case FollowTarget::OwnStand: return "own_stand";
+        case FollowTarget::EnemyStand: return "enemy_stand";
+        }
+
+        return "none";
+    }
+
+    auto DoesShotNeedAgent(ShotKind kind) -> bool
+    {
+        return kind == ShotKind::Pov || kind == ShotKind::Follow;
+    }
+
     auto DefaultShotName(const ShotList& shots, ShotKind kind) -> std::string
     {
         const auto sameKind{ std::ranges::count(shots, kind, &Shot::Kind) };
-        const std::string_view label{ kind == ShotKind::Fixed ? "Fixed" : kind == ShotKind::Orbit ? "Orbit" : "POV" };
+        const std::string_view label{ kind == ShotKind::Fixed ? "Fixed" : kind == ShotKind::Orbit ? "Orbit" : kind == ShotKind::Pov ? "POV" : "Follow" };
         return std::format("{} {}", label, sameKind + 1);
     }
 
@@ -92,6 +136,10 @@ namespace DevTools::Viewer::Director::System
 
         case ShotKind::Pov:
             return true;
+
+        case ShotKind::Follow:
+            return std::isfinite(shot.FollowDistance) && shot.FollowDistance >= 0.0f && std::isfinite(shot.FollowHeight) && std::isfinite(shot.FollowSide) &&
+                std::isfinite(shot.FollowLagSeconds) && shot.FollowLagSeconds >= 0.0f && shot.FollowSecond <= FollowTarget::EnemyStand;
         }
 
         return false;
@@ -127,6 +175,80 @@ namespace DevTools::Viewer::Director::System
         if (!(length > 1e-6f) || !std::isfinite(length)) return ShotYawPitch{};
 
         return ShotYawPitch{ .Yaw = std::atan2(forward.Y, forward.X), .Pitch = std::asin(std::clamp(forward.Z / length, -1.0f, 1.0f)) };
+    }
+
+    auto FollowHorizontalOf(const Vec3& aim) -> std::optional<Vec3>
+    {
+        if (!VecMath::IsFinite(aim)) return std::nullopt;
+
+        const Vec3 horizontal{ aim.X, aim.Y, 0.0f };
+        if (!(VecMath::Length(horizontal) > k_MinDirectionLength)) return std::nullopt;
+
+        return VecMath::Normalize(horizontal);
+    }
+
+    auto FollowPose(const Shot& shot, const FollowSubject& subject, const Vec3& lastHorizontal) -> FollowAim
+    {
+        const Vec3 horizontal{ FollowHorizontalOf(subject.Aim).value_or(lastHorizontal) };
+        const Vec3 aim{ VecMath::Normalize(subject.Aim, horizontal) };
+
+        // note: Z is up and the aim at yaw zero goes along +X with +Y to the left, so horizontal x Z points to the right of the screen.
+        const Vec3 right{ VecMath::Cross(horizontal, k_WorldUp) };
+        const Vec3 side{ VecMath::Scale(right, shot.FollowSide) };
+
+        Vec3 eye{ VecMath::Subtract(subject.Eye, VecMath::Scale(horizontal, shot.FollowDistance)) };
+        eye = VecMath::Add(eye, VecMath::Add(VecMath::Scale(k_WorldUp, shot.FollowHeight), side));
+
+        const Vec3 look{ VecMath::Add(VecMath::Add(subject.Eye, VecMath::Scale(aim, k_FollowLookAhead)), side) };
+
+        return FollowAim{ .Eye = eye, .Look = look };
+    }
+
+    auto SmoothFollow(const std::optional<FollowAim>& previous, const FollowAim& desired, double dtSeconds, float lagSeconds) -> FollowAim
+    {
+        if (!previous || !(lagSeconds > 0.0f) || !std::isfinite(lagSeconds)) return desired;
+        if (!(VecMath::Distance(previous->Look, desired.Look) <= k_FollowSnapDistance)) return desired;
+
+        const double step{ std::isfinite(dtSeconds) && dtSeconds > 0.0 ? (std::min)(dtSeconds, static_cast<double>(k_FollowMaxDeltaSeconds)) : 0.0 };
+        const float fraction{ static_cast<float>(1.0 - std::exp2(-step / static_cast<double>(lagSeconds))) };
+
+        return FollowAim{ .Eye = Lerp(previous->Eye, desired.Eye, fraction), .Look = Lerp(previous->Look, desired.Look, fraction) };
+    }
+
+    auto ClampToWall(const Vec3& pivot, const Vec3& eye, std::optional<float> hitDistance) -> Vec3
+    {
+        if (!hitDistance) return eye;
+
+        const Vec3 offset{ VecMath::Subtract(eye, pivot) };
+        const float length{ VecMath::Length(offset) };
+        if (!(length > k_MinDirectionLength)) return eye;
+
+        const float clamped{ (std::min)((std::max)(*hitDistance - k_FollowWallMargin, k_FollowMinDistance), length) };
+        return VecMath::Add(pivot, VecMath::Scale(offset, clamped / length));
+    }
+
+    auto BuildFollowSubjects(std::span<const RosterEntry> roster, const Players& players, const FramePoses& poses) -> FollowSubjectList
+    {
+        FollowSubjectList subjects{};
+
+        for (const RosterEntry& entry : roster)
+        {
+            if (!entry.BotNumber.has_value() || !entry.IsAlive) continue;
+
+            const Player* player{ players.Find(entry.Handle) };
+            if (!player || !player->Body) continue;
+
+            const Vec3& camera{ player->CameraPosition };
+            if (!VecMath::IsFinite(camera) || (camera.X == 0.0f && camera.Y == 0.0f && camera.Z == 0.0f)) continue;
+
+            const Vec3 aim{ VecMath::Normalize(player->Body->Aim, VecMath::Normalize(player->CameraForward, Vec3{})) };
+            if (!(VecMath::Length(aim) > k_MinDirectionLength)) continue;
+
+            subjects.push_back(FollowSubject{ .PlayerHandle = entry.Handle, .Eye = VecMath::Add(camera, poses.OffsetOf(player->BipedHandle)), .Aim = aim,
+                .Velocity = player->Body->OwnVelocity });
+        }
+
+        return subjects;
     }
 
     auto OrbitFromPose(const Vec3& eye, const Vec3& forward, const std::optional<Vec3>& hit) -> Shot
@@ -247,7 +369,7 @@ namespace DevTools::Viewer::Director::System
             if (libraryIndex < shots.size())
             {
                 const Shot& shot{ shots[libraryIndex] };
-                if (IsShotValid(shot) && (shot.Kind != ShotKind::Pov || canPov)) return static_cast<std::size_t>(position);
+                if (IsShotValid(shot) && (!DoesShotNeedAgent(shot.Kind) || canPov)) return static_cast<std::size_t>(position);
             }
 
             position = (position + step + count) % count;

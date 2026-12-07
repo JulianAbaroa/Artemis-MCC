@@ -4,6 +4,7 @@ export import :Shots;
 export import :Library;
 
 import Common.Engine.Type;
+import Common.Math.Type;
 import Common.Log.System;
 import DevTools.Viewer.Director.Type;
 import DevTools.Viewer.Director.State;
@@ -26,9 +27,12 @@ export namespace DevTools::Viewer::Director::System
     private:
         using Log = Common::Log::System::Log;
 
+        using Vec3 = Common::Math::Type::Vec3;
+
         using DirectorFile = DevTools::Viewer::Director::Type::DirectorFile;
         using DirectorFrame = DevTools::Viewer::Director::Type::DirectorFrame;
         using DirectorInput = DevTools::Viewer::Director::Type::DirectorInput;
+        using FollowAim = DevTools::Viewer::Director::Type::FollowAim;
         using RoundKey = DevTools::Viewer::Director::Type::RoundKey;
         using ShotIndexList = DevTools::Viewer::Director::Type::ShotIndexList;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
@@ -57,6 +61,10 @@ export namespace DevTools::Viewer::Director::System
 
         // Answers the requests of the store (play or stop, next or previous shot, play from the start), moves to the next shot when the current one is
         // over and gives the pose of the camera for this frame. Without playing it gives an empty frame.
+        // note: The POV or Follow agent is chosen when the shot starts (PickPovAgent, the same turn for both).
+        // note: A Follow shot gives the pose of the spring (VW.14c): the pose the shot wants from the agent of the frame, smoothed in real time and pulled in
+        // front of the walls with input.CastWall. While the agent has no body (dead) the camera stays at its last pose, and without any pose yet the frame has
+        // no shot, like a POV shot that waits. The spring starts again with every shot.
         // note: The POV agent is chosen when a POV shot starts. A playlist with nothing to play makes it wait and try again every k_RetrySeconds (every frame
         // while there is no Tick, so a POV shot starts the frame the roster is known), the camera stays where it is and nothing loops in a frame. A Play
         // from the panel with an empty playlist does not start, a start for a new match waits for shots.
@@ -94,10 +102,17 @@ export namespace DevTools::Viewer::Director::System
         std::string m_WarnedSequence{};
         std::uint64_t m_UpdateMatchId{ 0 };
         std::uint32_t m_PovHandle{ k_NoHandle };
+        std::uint32_t m_FollowHandle{ k_NoHandle };
         std::uint32_t m_LastPovAgent{ k_NoHandle };
         std::optional<RoundKey> m_LastRound{};
         std::chrono::steady_clock::time_point m_ShotStart{};
         std::chrono::steady_clock::time_point m_RetryAt{};
+
+        // Follow: the last pose of the camera (after the spring and the walls), the last horizontal aim that had a heading and when the pose was last
+        // updated. All of them are forgotten when a shot starts.
+        std::optional<FollowAim> m_FollowAim{};
+        std::optional<Vec3> m_FollowHorizontal{};
+        std::optional<std::chrono::steady_clock::time_point> m_FollowTime{};
 
         // Reads the file of the key into the store.
         auto Load(const std::string& directory, const std::string& key) -> void;
@@ -124,5 +139,9 @@ export namespace DevTools::Viewer::Director::System
 
         // return: The frame of a shot that is playing, or the frame of a wait when there is none.
         auto Publish(const DirectorInput& input) -> DirectorFrame;
+
+        // Moves the pose of the follow camera to this frame: the wanted pose of the agent, the spring, then the wall. Without the agent in the subjects the
+        // pose stays.
+        auto UpdateFollow(const Director::Type::Shot& shot, const DirectorInput& input) -> void;
     };
 }

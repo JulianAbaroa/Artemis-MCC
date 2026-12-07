@@ -130,6 +130,7 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Camera\System\CameraService.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Camera\System\CameraService.cpp" />
     <ClCompile Include="Viewer\OwnCameraTests.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Interpolation\Type\DevTools.Viewer.Interpolation.Type.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Roster\Type\DevTools.Viewer.Roster.Type.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Roster\System\RosterOrder.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Roster\System\RosterOrder.cpp" />

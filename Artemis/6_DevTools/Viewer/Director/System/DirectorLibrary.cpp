@@ -8,10 +8,12 @@ import std;
 
 namespace
 {
+    using DevTools::Viewer::Director::System::FollowTargetName;
     using DevTools::Viewer::Director::System::IsShotEndValid;
     using DevTools::Viewer::Director::System::IsShotValid;
     using DevTools::Viewer::Director::System::SanitizeName;
     using DevTools::Viewer::Director::Type::DirectorFile;
+    using DevTools::Viewer::Director::Type::FollowTarget;
     using DevTools::Viewer::Director::Type::ParsedDirector;
     using DevTools::Viewer::Director::Type::Sequence;
     using DevTools::Viewer::Director::Type::Shot;
@@ -35,6 +37,7 @@ namespace
         "#   shot|<id>|fixed|<name>|<on|off>|<end>|<x> <y> <z>|<yaw> <pitch>\n"
         "#   shot|<id>|orbit|<name>|<on|off>|<end>|<cx> <cy> <cz>|<radius> <height> <start degrees> <degrees per second>\n"
         "#   shot|<id>|pov|<name>|<on|off>|<end>\n"
+        "#   shot|<id>|follow|<name>|<on|off>|<end>|<distance> <height> <side> <lag seconds>|<none|enemy_flag|own_flag|own_stand|enemy_stand>\n"
         "#   sequence|<name>|<id> <id> ...\n"
         "#   active|<name>\n" };
 
@@ -159,6 +162,19 @@ namespace
         return "hold";
     }
 
+    // return: The second target of the word (none, enemy_flag, own_flag, own_stand or enemy_stand), or nothing when it is not one.
+    auto ParseFollowTarget(std::string_view text) -> std::optional<FollowTarget>
+    {
+        const std::string word{ Lower(Trim(text)) };
+
+        for (const FollowTarget target : { FollowTarget::None, FollowTarget::EnemyFlag, FollowTarget::OwnFlag, FollowTarget::OwnStand, FollowTarget::EnemyStand })
+        {
+            if (word == FollowTargetName(target)) return target;
+        }
+
+        return std::nullopt;
+    }
+
     // Reads the pose fields of a shot of the kind into it. return: False when the fields do not fit the kind.
     auto ParsePose(std::string_view kind, std::span<const std::string_view> poseFields, Shot& shot) -> bool
     {
@@ -180,6 +196,21 @@ namespace
             shot.Eye = { eye[0], eye[1], eye[2] };
             shot.Yaw = angles[0] * k_RadiansPerDegree;
             shot.Pitch = angles[1] * k_RadiansPerDegree;
+            return true;
+        }
+
+        if (kind == "follow")
+        {
+            std::array<float, 4> follow{};
+            const std::optional<FollowTarget> second{ ParseFollowTarget(poseFields[1]) };
+            if (!ParseNumbers(poseFields[0], follow) || !second) return false;
+
+            shot.Kind = ShotKind::Follow;
+            shot.FollowDistance = follow[0];
+            shot.FollowHeight = follow[1];
+            shot.FollowSide = follow[2];
+            shot.FollowLagSeconds = follow[3];
+            shot.FollowSecond = *second;
             return true;
         }
 
@@ -429,6 +460,11 @@ namespace DevTools::Viewer::Director::System
 
             case ShotKind::Pov:
                 text += std::format("shot|{}|pov|{}|{}|{}\n", shot.Id, name, onOff, end);
+                break;
+
+            case ShotKind::Follow:
+                text += std::format("shot|{}|follow|{}|{}|{}|{:.3f} {:.3f} {:.3f} {:.3f}|{}\n", shot.Id, name, onOff, end, shot.FollowDistance, shot.FollowHeight,
+                    shot.FollowSide, shot.FollowLagSeconds, FollowTargetName(shot.FollowSecond));
                 break;
             }
         }
