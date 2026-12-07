@@ -39,15 +39,15 @@ namespace
     };
 
     // Returns the texts and the icon of a tab.
-    // note: The simulation, the viewer and the definitions inspector have no icon, their buttons show the short label.
+    // note: A tab without an icon shows its short label.
     auto GetTabInfo(Tab tab) -> TabInfo
     {
         switch (tab)
         {
-        case Tab::DefinitionsInspector: return { "Definitions", "Definitions Inspector", nullptr };
+        case Tab::DefinitionsInspector: return { "Definitions", "Definitions Inspector", &IconOf(IconId::Definitions) };
         case Tab::Settings: return { "Settings", "Settings", &IconOf(IconId::Settings) };
-        case Tab::Simulation: return { "Simulation", "Simulation", nullptr };
-        case Tab::Viewer: return { "Viewer", "Viewer", nullptr };
+        case Tab::Simulation: return { "Simulation", "Simulation", &IconOf(IconId::Simulation) };
+        case Tab::Viewer: return { "Viewer", "Viewer", &IconOf(IconId::Viewer) };
         case Tab::Logs: return { "Logs", "Logs", &IconOf(IconId::Logs) };
         default: return { "?", "?", nullptr };
         }
