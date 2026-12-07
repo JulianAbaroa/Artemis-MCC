@@ -13,12 +13,6 @@
     <Filter Include="Oracle\Type">
       <UniqueIdentifier>{536a75c0-9ebd-4e8d-ad86-5d41d8f4ce3d}</UniqueIdentifier>
     </Filter>
-    <Filter Include="$(ArtemisRoot)External">
-      <UniqueIdentifier>{4df6b085-0749-52eb-a0a7-4e6fd31caad5}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="$(ArtemisRoot)External\stb">
-      <UniqueIdentifier>{db6c7053-4b41-5dbf-9707-7070734b0385}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Bench">
       <UniqueIdentifier>{935f48b7-c896-53c2-a46b-c9a4712310b0}</UniqueIdentifier>
     </Filter>
@@ -61,15 +55,6 @@
     <Filter Include="Hotkey\Type">
       <UniqueIdentifier>{a0a26d67-05f7-5426-a215-bbe0a03a48c0}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Icon">
-      <UniqueIdentifier>{1bbc0cf0-0cc4-5b63-9d8e-e9f62eba2314}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Icon\System">
-      <UniqueIdentifier>{d131ebd7-de56-51ae-b054-65fc00135b8b}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Icon\Type">
-      <UniqueIdentifier>{c542eb45-16f4-54ff-90ae-7ebb08badb3e}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Launcher">
       <UniqueIdentifier>{c2b3d704-8e9f-5dee-99d5-fb028afcda00}</UniqueIdentifier>
     </Filter>
@@ -93,12 +78,6 @@
     </Filter>
     <Filter Include="Logs\Type">
       <UniqueIdentifier>{d4e200c8-a704-541b-b777-1382a8e4b450}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Resources">
-      <UniqueIdentifier>{c488358f-1030-5bf1-82e9-066f0232bfce}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Resources\Icons">
-      <UniqueIdentifier>{ef2866af-632d-50bf-9de5-5a24be3ad064}</UniqueIdentifier>
     </Filter>
     <Filter Include="Settings">
       <UniqueIdentifier>{3cb77fa2-a578-5d05-a98b-403934efdb35}</UniqueIdentifier>
@@ -191,15 +170,6 @@
     <ClCompile Include="Hotkey\Type\DevTools.Workbench.Hotkey.Type.ixx">
       <Filter>Hotkey\Type</Filter>
     </ClCompile>
-    <ClCompile Include="Icon\System\IconLoader.cpp">
-      <Filter>Icon\System</Filter>
-    </ClCompile>
-    <ClCompile Include="Icon\System\IconLoader.ixx">
-      <Filter>Icon\System</Filter>
-    </ClCompile>
-    <ClCompile Include="Icon\Type\DevTools.Workbench.Icon.Type.ixx">
-      <Filter>Icon\Type</Filter>
-    </ClCompile>
     <ClCompile Include="Launcher\State\LauncherUIStore.cpp">
       <Filter>Launcher\State</Filter>
     </ClCompile>
@@ -230,24 +200,6 @@
     <ClCompile Include="Logs\Type\DevTools.Workbench.Logs.Type.ixx">
       <Filter>Logs\Type</Filter>
     </ClCompile>
-    <Image Include="Resources\Icons\file-lines-solid.png">
-      <Filter>Resources\Icons</Filter>
-    </Image>
-    <Image Include="Resources\Icons\gear-solid.png">
-      <Filter>Resources\Icons</Filter>
-    </Image>
-    <None Include="Resources\Icons\GenerateIconData.py">
-      <Filter>Resources\Icons</Filter>
-    </None>
-    <ClCompile Include="Resources\Icons\IconData.cpp">
-      <Filter>Resources\Icons</Filter>
-    </ClCompile>
-    <ClInclude Include="Resources\Icons\IconData.h">
-      <Filter>Resources\Icons</Filter>
-    </ClInclude>
-    <Image Include="Resources\Icons\map-solid.png">
-      <Filter>Resources\Icons</Filter>
-    </Image>
     <ClCompile Include="Settings\State\SettingsUIStore.cpp">
       <Filter>Settings\State</Filter>
     </ClCompile>
@@ -299,9 +251,6 @@
     <ClCompile Include="TickDump\Type\DevTools.Workbench.TickDump.Type.ixx">
       <Filter>TickDump\Type</Filter>
     </ClCompile>
-    <ClCompile Include="$(ArtemisRoot)External\stb\stb_implementation.cpp">
-      <Filter>$(ArtemisRoot)External\stb</Filter>
-    </ClCompile>
     <ClCompile Include="Oracle\State\OracleUIStore.cpp">
       <Filter>Oracle\State</Filter>
     </ClCompile>
@@ -317,9 +266,6 @@
     <ClCompile Include="Oracle\Type\DevTools.Workbench.Oracle.Type.ixx">
       <Filter>Oracle\Type</Filter>
     </ClCompile>
-    <ClInclude Include="$(ArtemisRoot)External\stb\stb_image.h">
-      <Filter>$(ArtemisRoot)External\stb</Filter>
-    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <None Include="CONTRACT.md" />

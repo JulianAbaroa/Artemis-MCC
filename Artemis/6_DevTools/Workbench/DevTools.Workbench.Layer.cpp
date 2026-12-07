@@ -12,13 +12,11 @@ namespace DevTools::Workbench
 {
     auto Layer::Initialize(const FrameContext&) -> void
     {
-        m_LauncherUIService.ReleaseIcons();
         m_LauncherUIService.OnInitialized();
     }
 
     auto Layer::Shutdown() -> void
     {
-        m_LauncherUIService.ReleaseIcons();
     }
 
     auto Layer::DrawFrame(const FrameContext& frame) -> void
