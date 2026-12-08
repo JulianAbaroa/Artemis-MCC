@@ -91,8 +91,25 @@ export namespace DevTools::Viewer::Director::Type
     inline constexpr float k_FollowMaxElevation{ 89.5f };
     inline constexpr float k_FollowTopDownElevation{ 80.0f };
 
-    // The velocity in the plane under which the frame Motion keeps the last heading it had, in wu per second.
+    // The frame Motion (D419): it takes the velocity in the plane as its heading only above k_FollowMotionEnterSpeed and lets it go under k_FollowMotionMinSpeed
+    // (wu per second), and a new heading more than 120 degrees from the one it has (cosine under k_FollowMotionFlipCosine) has to last k_FollowMotionFlipSeconds
+    // to count, so an agent stuck against a corner, whose velocity flips sign, does not turn the camera.
+    inline constexpr float k_FollowMotionEnterSpeed{ 1.0f };
     inline constexpr float k_FollowMotionMinSpeed{ 0.5f };
+    inline constexpr float k_FollowMotionFlipCosine{ -0.5f };
+    inline constexpr double k_FollowMotionFlipSeconds{ 0.3 };
+
+    // The forward of the frame goes through its own angular spring (the half life in real seconds, the short way round) before the pose is made, so a heading
+    // that jumps or oscillates does not throw the camera around the subject. Not used when the shot has no lag.
+    inline constexpr float k_FollowFrameLagSeconds{ 0.5f };
+
+    // What the frame Motion remembers between frames: whether the agent counts as moving, the heading it has, and the opposite heading waiting to count.
+    struct FollowMotionState
+    {
+        bool IsMoving{ false };
+        std::optional<Vec3> Heading{};
+        double FlipSeconds{ 0.0 };
+    };
 
     // How far the camera stays in front of a wall. A wall closer than this to the head leaves the camera at the head, never behind the wall (D418).
     inline constexpr float k_FollowWallMargin{ 0.3f };
@@ -143,23 +160,23 @@ export namespace DevTools::Viewer::Director::Type
 
     // The presets of the follow shot, the one table of the panel and of the tests. The first is the default shot. The values are adjusted in game.
     inline constexpr std::array<FollowPreset, 18> k_FollowPresets{ {
-        { "Chase", FollowFrame::Aim, 180.0f, 13.0f, 3.6f, 0.0f, 2.0f, 0.0f },
-        { "Shoulder right", FollowFrame::Aim, 180.0f, 10.0f, 2.6f, 0.7f, 2.0f, 0.0f },
-        { "Shoulder left", FollowFrame::Aim, 180.0f, 10.0f, 2.6f, -0.7f, 2.0f, 0.0f },
-        { "Front", FollowFrame::Aim, 0.0f, 10.0f, 4.0f, 0.0f, 0.0f, 0.0f },
-        { "Left side", FollowFrame::Aim, 90.0f, 0.0f, 4.0f, 0.0f, 0.0f, 0.0f },
-        { "Right side", FollowFrame::Aim, -90.0f, 0.0f, 4.0f, 0.0f, 0.0f, 0.0f },
-        { "Front left high", FollowFrame::Aim, 45.0f, 35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
-        { "Front left low", FollowFrame::Aim, 45.0f, -35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
-        { "Front right high", FollowFrame::Aim, -45.0f, 35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
-        { "Front right low", FollowFrame::Aim, -45.0f, -35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
-        { "Back left high", FollowFrame::Aim, 135.0f, 35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
-        { "Back left low", FollowFrame::Aim, 135.0f, -35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
-        { "Back right high", FollowFrame::Aim, -135.0f, 35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
-        { "Back right low", FollowFrame::Aim, -135.0f, -35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Chase", FollowFrame::Motion, 180.0f, 13.0f, 3.6f, 0.0f, 2.0f, 0.0f },
+        { "Shoulder right", FollowFrame::Motion, 180.0f, 10.0f, 2.6f, 0.7f, 2.0f, 0.0f },
+        { "Shoulder left", FollowFrame::Motion, 180.0f, 10.0f, 2.6f, -0.7f, 2.0f, 0.0f },
+        { "Front", FollowFrame::Motion, 0.0f, 10.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Left side", FollowFrame::Motion, 90.0f, 0.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Right side", FollowFrame::Motion, -90.0f, 0.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Front left high", FollowFrame::Motion, 45.0f, 35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Front left low", FollowFrame::Motion, 45.0f, -35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Front right high", FollowFrame::Motion, -45.0f, 35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Front right low", FollowFrame::Motion, -45.0f, -35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Back left high", FollowFrame::Motion, 135.0f, 35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Back left low", FollowFrame::Motion, 135.0f, -35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Back right high", FollowFrame::Motion, -135.0f, 35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Back right low", FollowFrame::Motion, -135.0f, -35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
         { "Top", FollowFrame::World, 0.0f, 89.5f, 8.0f, 0.0f, 0.0f, 0.0f },
-        { "Top follow aim", FollowFrame::Aim, 0.0f, 89.5f, 8.0f, 0.0f, 0.0f, 0.0f },
-        { "Bottom", FollowFrame::Aim, 0.0f, -89.5f, 6.0f, 0.0f, 0.0f, 0.0f },
+        { "Top follow", FollowFrame::Motion, 0.0f, 89.5f, 8.0f, 0.0f, 0.0f, 0.0f },
+        { "Bottom", FollowFrame::Motion, 0.0f, -89.5f, 6.0f, 0.0f, 0.0f, 0.0f },
         { "Orbit", FollowFrame::World, 0.0f, 20.0f, 5.0f, 0.0f, 0.0f, 20.0f },
     } };
 
@@ -194,7 +211,7 @@ export namespace DevTools::Viewer::Director::Type
         // view (negative to the left), FollowLookAhead is how far along the forward of the frame from the subject the camera looks, FollowSpin adds degrees per
         // second of real time to the azimuth (an orbit) and the spring takes FollowLagSeconds to cover half of a change, 0 follows with no smoothing.
         // FollowSecond is the second thing to frame.
-        FollowFrame FollowFrameKind{ FollowFrame::Aim };
+        FollowFrame FollowFrameKind{ FollowFrame::Motion };
         float FollowAzimuth{ k_DefaultFollowAzimuth };
         float FollowElevation{ k_DefaultFollowElevation };
         float FollowDistance{ k_DefaultFollowDistance };

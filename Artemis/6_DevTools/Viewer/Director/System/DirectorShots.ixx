@@ -45,6 +45,16 @@ export namespace DevTools::Viewer::Director::System
     // the Motion frame when the speed in the plane is not above k_FollowMotionMinSpeed (or is not usable). The World frame is always +X.
     auto FollowForwardOf(Director::Type::FollowFrame frame, const Director::Type::FollowSubject& subject) -> std::optional<Common::Math::Type::Vec3>;
 
+    // return: The heading of the frame Motion with hysteresis (D419). The agent counts as moving from a speed in the plane above k_FollowMotionEnterSpeed until it is
+    // under k_FollowMotionMinSpeed. While it moves the heading is the direction of the velocity, except a direction more than 120 degrees from the one held, which has
+    // to last k_FollowMotionFlipSeconds to take its place. While it does not move, the last heading. Nothing before there was ever one.
+    // param state: Updated. param dtSeconds: Real time since the last call, not usable counts as zero.
+    auto MotionHeading(Director::Type::FollowMotionState& state, const Common::Math::Type::Vec3& velocity, double dtSeconds) -> std::optional<Common::Math::Type::Vec3>;
+
+    // return: The angle (radians) the spring gives after dtSeconds going the short way round from previous towards target, the fraction 1 - 2^(-dt / halfLife) of the
+    // way, dt held to k_FollowMaxDeltaSeconds. The target as it is without a previous angle or a half life above zero.
+    auto SmoothAngle(std::optional<float> previous, float target, double dtSeconds, float halfLifeSeconds) -> float;
+
     // return: Where a follow shot wants the camera and what it looks at, without smoothing or walls (D419). The pivot is the eye of the subject. The azimuth
     // FollowAzimuth + FollowSpin * elapsedSeconds (degrees, positive to the left) turns the forward of the frame around Z, and the camera is FollowDistance
     // from the pivot in that direction raised to FollowElevation (held to k_FollowMaxElevation), moved FollowSide to the right of its own view. It looks at
