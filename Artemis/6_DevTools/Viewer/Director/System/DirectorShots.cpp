@@ -41,7 +41,9 @@ namespace
     using Common::Math::Type::k_RadiansPerDegree;
     using Common::Math::Type::k_WorldUp;
     using DevTools::Viewer::Director::Type::k_DefaultShotRounds;
+    using DevTools::Viewer::Director::Type::k_FollowCraneHeight;
     using DevTools::Viewer::Director::Type::k_FollowLookAhead;
+    using DevTools::Viewer::Director::Type::k_FollowMinDistance;
     using DevTools::Viewer::Director::Type::k_FollowMaxDeltaSeconds;
     using DevTools::Viewer::Director::Type::k_FollowSnapDistance;
     using DevTools::Viewer::Director::Type::k_FollowWallMinCosine;
@@ -227,6 +229,34 @@ namespace DevTools::Viewer::Director::System
 
         const float clamped{ (std::min)((std::max)(*hitDistance - k_FollowWallMargin, 0.0f), length) };
         return VecMath::Add(pivot, VecMath::Scale(offset, clamped / length));
+    }
+
+    auto CraneTarget(float clampedDistance) -> float
+    {
+        const float fraction{ 1.0f - clampedDistance / k_FollowMinDistance };
+        return k_FollowCraneHeight * (std::clamp)(std::isfinite(fraction) ? fraction : 0.0f, 0.0f, 1.0f);
+    }
+
+    auto CraneCeiling(std::optional<float> upHit, float eyeRise) -> float
+    {
+        if (!upHit) return k_FollowCraneHeight;
+
+        return (std::max)(*upHit - k_FollowWallMargin - (std::max)(eyeRise, 0.0f), 0.0f);
+    }
+
+    auto CraneLift(float clampedDistance, std::optional<float> upHit, float eyeRise) -> float
+    {
+        return (std::min)(CraneTarget(clampedDistance), CraneCeiling(upHit, eyeRise));
+    }
+
+    auto SmoothScalar(std::optional<float> previous, float target, double dtSeconds, float lagSeconds) -> float
+    {
+        if (!previous || !(lagSeconds > 0.0f) || !std::isfinite(lagSeconds)) return target;
+
+        const double step{ std::isfinite(dtSeconds) && dtSeconds > 0.0 ? (std::min)(dtSeconds, static_cast<double>(k_FollowMaxDeltaSeconds)) : 0.0 };
+        const float fraction{ static_cast<float>(1.0 - std::exp2(-step / static_cast<double>(lagSeconds))) };
+
+        return *previous + (target - *previous) * fraction;
     }
 
     auto LimitEyeDistance(const Vec3& pivot, const Vec3& eye, float maxDistance) -> Vec3

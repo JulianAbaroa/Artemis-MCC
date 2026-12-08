@@ -12,13 +12,23 @@ import std;
 
 export namespace DevTools::Viewer::Wall::System
 {
+    // return: The objects of refs that stop the camera (A4): only the ones the engine places Fixed or Phased (the pieces of Forge, the stands), gathered with
+    // the functions given. Bipeds, vehicles, weapons, the flag, grenades and projectiles are left out, so they never cut the camera in.
+    // param reuse: The cache of the gather, as GatherSceneObjects takes it.
+    auto GatherWallObjects(Views::Raycast::Type::ScenePartsCache& reuse, const Views::Raycast::Type::SceneRefs& refs, const Views::Raycast::Type::SceneKeyFunction& keyOf,
+        const Views::Raycast::Type::ScenePartsFunction& partsOf) -> Views::Raycast::Type::SceneObjects;
+
     // return: The distance along the ray of the request to the first wall of the map or of the scene, nothing when the ray is free for its length.
-    // param exclusion: What the ray ignores: the body of the agent and what hangs from it.
+    // param exclusion: What the ray ignores.
     auto CastWallRequest(const Blam::MapModel::World::System::Raycaster& raycaster, const Views::Raycast::Type::RaycastScene& scene,
         const Views::Raycast::Type::SelfExclusion& exclusion, const Director::Type::WallRequest& request) -> std::optional<float>;
 
+    // return: The same for the ray straight up from the origin of the request, for its UpLength: the ceiling of the crane.
+    auto CastUpRequest(const Blam::MapModel::World::System::Raycaster& raycaster, const Views::Raycast::Type::RaycastScene& scene,
+        const Views::Raycast::Type::SelfExclusion& exclusion, const Director::Type::WallRequest& request) -> std::optional<float>;
+
     // Answers the wall ray of the follow camera on the AI thread (D418, A7), with its own ray scene: the same system the rays of the agents use (the static
-    // map and the objects of Forge), armed apart from the one of the pipeline.
+    // map and the pieces of Forge that stay where they are: only Fixed or Phased objects are in its scene), armed apart from the one of the pipeline.
     // note: Update runs in the observer of the AI thread after the tick, like the collidable scene. It does nothing, and spends nothing, unless the render
     // thread asked for a ray in the last k_FollowWallRequestSeconds. Cleanup runs on the lifecycle thread: it only marks the scene, and the next Update
     // empties it before using it (the hierarchies point into the collision models of the map).
@@ -41,7 +51,7 @@ export namespace DevTools::Viewer::Wall::System
         auto operator=(const WallCastService&) -> WallCastService& = delete;
 
         // Arms the scene of the tick and casts the ray of the request, then publishes the answer with what it cost.
-        // param tick: The Tick just published. Its players, entities and object graph give the exclusion of the agent.
+        // param tick: The Tick just published (nothing is cast without one).
         auto Update(const std::shared_ptr<const Tick>& tick) -> void;
 
         // Drops the scene on the next Update.

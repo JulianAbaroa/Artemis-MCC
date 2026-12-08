@@ -45,6 +45,10 @@ namespace
     using DevTools::Viewer::Director::System::Advance;
     using DevTools::Viewer::Director::System::BuildFollowSubjects;
     using DevTools::Viewer::Director::System::ClampToWall;
+    using DevTools::Viewer::Director::System::CraneCeiling;
+    using DevTools::Viewer::Director::System::CraneLift;
+    using DevTools::Viewer::Director::System::CraneTarget;
+    using DevTools::Viewer::Director::System::SmoothScalar;
     using DevTools::Viewer::Director::System::LimitEyeDistance;
     using DevTools::Viewer::Director::System::DecidePovRequest;
     using DevTools::Viewer::Director::System::DeleteSequence;
@@ -99,7 +103,11 @@ namespace
     using DevTools::Viewer::Interpolation::Type::FramePoses;
     using DevTools::Viewer::Interpolation::Type::ObjectDelta;
     using DevTools::Viewer::Roster::Type::RosterEntry;
+    using DevTools::Viewer::Wall::System::CastUpRequest;
     using DevTools::Viewer::Wall::System::CastWallRequest;
+    using DevTools::Viewer::Wall::System::GatherWallObjects;
+    using Views::Raycast::Type::SceneRef;
+    using Views::Raycast::Type::SceneRefs;
     using Views::Raycast::System::ArmFixedScene;
     using Views::Raycast::System::ArmMobileScene;
     using Views::Raycast::Type::RaycastScene;
@@ -2169,6 +2177,7 @@ TEST(DirectorTests, AWallCloseToTheHeadKeepsTheFollowCameraStillWithTheAnswerOne
     // A wall 1 wu behind the head, the wanted eye 3.5 wu behind it. The ray always goes along the wanted pose, so its length does not depend on the cut.
     std::optional<WallResult> answer{};
     std::vector<float> distances{};
+    std::vector<float> lifts{};
 
     for (int index = 0; index < 40; ++index)
     {
@@ -2182,14 +2191,17 @@ TEST(DirectorTests, AWallCloseToTheHeadKeepsTheFollowCameraStillWithTheAnswerOne
         ExpectNear(frame.Wall->Direction, Vec3{ -1.0f, 0.0f, 0.0f });
         EXPECT_EQ(frame.HasShot, index > 0);
 
-        distances.push_back(frame.HasShot ? VecMath::Length(frame.Eye) : -1.0f);
+        distances.push_back(frame.HasShot ? -frame.Eye.X : -1.0f);
+        lifts.push_back(frame.HasShot ? frame.Eye.Z : 0.0f);
         answer = AnswerOf(frame, 1.0f, time);
     }
 
     // The first frame has no answer yet and shows no shot (the camera stays); from the second on the eye is at 1.0 - 0.3 and stays there: nothing alternates.
+    // The free distance is below the minimum, so the crane lifts it by 1.5 * (1 - 0.7), the same in every frame.
     EXPECT_LT(distances.front(), 0.0f);
 
     for (std::size_t index = 1; index < distances.size(); ++index) EXPECT_NEAR(distances[index], 0.7f, 1e-3f) << index;
+    for (std::size_t index = 1; index < lifts.size(); ++index) EXPECT_NEAR(lifts[index], 0.45f, 1e-3f) << index;
 }
 
 TEST(DirectorTests, TheFirstFrameOfAFollowShotWithAWallAnswerStartsAlreadyCut)
@@ -2212,7 +2224,7 @@ TEST(DirectorTests, TheFirstFrameOfAFollowShotWithAWallAnswerStartsAlreadyCut)
     input.Wall = WallResult{ .Player = 10, .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f, .Hit = 1.0f, .Stamp = At(0.05) };
     frame = rig.Service.Update(input);
     ASSERT_TRUE(frame.HasShot);
-    EXPECT_NEAR(VecMath::Length(frame.Eye), 0.7f, 1e-3f);
+    EXPECT_NEAR(-frame.Eye.X, 0.7f, 1e-3f);
 }
 
 TEST(DirectorTests, WithoutAValidAnswerTheFollowCameraNeverGoesFartherFromTheHeadThanItWas)
@@ -2228,7 +2240,7 @@ TEST(DirectorTests, WithoutAValidAnswerTheFollowCameraNeverGoesFartherFromTheHea
     DirectorInput input{ FollowInput(0.05, roster, subjects) };
     input.Wall = AnswerOf(frame, 1.0f, 0.0);
     frame = rig.Service.Update(input);
-    float kept{ VecMath::Length(frame.Eye) };
+    float kept{ -frame.Eye.X };
     EXPECT_NEAR(kept, 0.7f, 1e-3f);
 
     // No answer at all, an answer for another agent, an old one and one for a direction far from the camera: none cuts, none lets the eye out.
@@ -2248,8 +2260,8 @@ TEST(DirectorTests, WithoutAValidAnswerTheFollowCameraNeverGoesFartherFromTheHea
             DirectorInput next{ FollowInput(time, roster, subjects) };
             next.Wall = wall;
             frame = rig.Service.Update(next);
-            EXPECT_LE(VecMath::Length(frame.Eye), kept + 1e-4f);
-            kept = VecMath::Length(frame.Eye);
+            EXPECT_LE(-frame.Eye.X, kept + 1e-4f);
+            kept = -frame.Eye.X;
             time += 0.05;
         }
     }
@@ -2258,7 +2270,176 @@ TEST(DirectorTests, WithoutAValidAnswerTheFollowCameraNeverGoesFartherFromTheHea
     DirectorInput free{ FollowInput(time, roster, subjects) };
     free.Wall = WallResult{ .Player = 10, .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f, .Hit = std::nullopt, .Stamp = At(time) };
     frame = rig.Service.Update(free);
-    EXPECT_GT(VecMath::Length(frame.Eye), kept + 0.1f);
+    EXPECT_GT(-frame.Eye.X, kept + 0.1f);
+}
+
+TEST(DirectorTests, TheCraneRisesOnlyWhenTheFreeDistanceIsBelowTheMinimumAndNeverIntoTheCeiling)
+{
+    // No lift from the minimum (1.0) on, full when the wall touches the head, linear in between and continuous at the minimum.
+    EXPECT_FLOAT_EQ(CraneTarget(3.5f), 0.0f);
+    EXPECT_FLOAT_EQ(CraneTarget(1.0f), 0.0f);
+    EXPECT_NEAR(CraneTarget(0.9999f), 0.0f, 1e-3f);
+    EXPECT_FLOAT_EQ(CraneTarget(0.5f), 0.75f);
+    EXPECT_FLOAT_EQ(CraneTarget(0.0f), 1.5f);
+    EXPECT_FLOAT_EQ(CraneTarget(-1.0f), 1.5f);
+
+    // The ceiling: free without a hit, the hit less the margin and less what the eye is already above the head.
+    EXPECT_FLOAT_EQ(CraneCeiling(std::nullopt, 0.0f), 1.5f);
+    EXPECT_NEAR(CraneCeiling(0.8f, 0.0f), 0.5f, 1e-5f);
+    EXPECT_NEAR(CraneCeiling(0.8f, 0.3f), 0.2f, 1e-5f);
+    EXPECT_FLOAT_EQ(CraneCeiling(0.2f, 0.0f), 0.0f);
+
+    EXPECT_FLOAT_EQ(CraneLift(2.0f, 0.1f, 0.0f), 0.0f);
+    EXPECT_FLOAT_EQ(CraneLift(0.0f, std::nullopt, 0.0f), 1.5f);
+    EXPECT_NEAR(CraneLift(0.0f, 0.8f, 0.0f), 0.5f, 1e-5f);
+    EXPECT_FLOAT_EQ(CraneLift(0.5f, 3.0f, 0.0f), 0.75f);
+
+    // The spring of the lift: the target without a previous value or lag, half of the way in one lag, and the step held to k_FollowMaxDeltaSeconds.
+    EXPECT_FLOAT_EQ(SmoothScalar(std::nullopt, 1.0f, 0.1, 0.1f), 1.0f);
+    EXPECT_FLOAT_EQ(SmoothScalar(0.0f, 1.0f, 0.1, 0.0f), 1.0f);
+    EXPECT_NEAR(SmoothScalar(0.0f, 1.0f, 0.1, 0.1f), 0.5f, 1e-4f);
+    EXPECT_NEAR(SmoothScalar(0.0f, 1.0f, 5.0, 0.1f), 0.5f, 1e-4f);
+}
+
+TEST(DirectorTests, TheFollowCameraRisesOverTheHeadWhenAWallIsOnTheBackAndStopsAtTheCeiling)
+{
+    Rig rig{};
+    rig.Store.SetFile(FileOf({ FollowShot(3.5f, 0.0f, 0.0f, 0.0f, Hold()) }));
+    Play(rig.Store);
+
+    const std::vector<RosterEntry> roster{ Bot(10, 0) };
+    const FollowSubjectList subjects{ Subjects({ Subject(10, Vec3{ 0.0f, 0.0f, 0.0f }, Vec3{ 1.0f, 0.0f, 0.0f }) }) };
+
+    const auto answer = [](double time, std::optional<float> hit, std::optional<float> upHit)
+    {
+        return WallResult{ .Player = 10, .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 9.0f, .Hit = hit, .UpHit = upHit, .Stamp = At(time) };
+    };
+
+    // The request carries the ray up too: 1.5 times the slack.
+    const DirectorFrame asked{ rig.Service.Update(FollowInput(0.0, roster, subjects)) };
+    ASSERT_TRUE(asked.Wall.has_value());
+    EXPECT_NEAR(asked.Wall->UpLength, 1.5f * 1.25f, 1e-4f);
+
+    // The wall touches the head and the ceiling is free: the eye is at the head and 1.5 above it.
+    DirectorInput input{ FollowInput(0.05, roster, subjects) };
+    input.Wall = answer(0.05, 0.2f, std::nullopt);
+    DirectorFrame frame{ rig.Service.Update(input) };
+    ASSERT_TRUE(frame.HasShot);
+    ExpectNear(frame.Eye, Vec3{ 0.0f, 0.0f, 1.5f });
+
+    // A free distance of 1.5 wu leaves it as it is, no lift (lag 0: no spring).
+    input = FollowInput(0.1, roster, subjects);
+    input.Wall = answer(0.1, 1.8f, std::nullopt);
+    frame = rig.Service.Update(input);
+    ExpectNear(frame.Eye, Vec3{ -1.5f, 0.0f, 0.0f });
+
+    // Touching again with a ceiling 0.8 above the head: the lift stops at 0.8 - 0.3.
+    input = FollowInput(0.15, roster, subjects);
+    input.Wall = answer(0.15, 0.2f, 0.8f);
+    frame = rig.Service.Update(input);
+    ExpectNear(frame.Eye, Vec3{ 0.0f, 0.0f, 0.5f });
+
+    // Without a valid answer nothing is recalculated: the eye stays.
+    frame = rig.Service.Update(FollowInput(0.2, roster, subjects));
+    ExpectNear(frame.Eye, Vec3{ 0.0f, 0.0f, 0.5f });
+}
+
+TEST(DirectorTests, TheFollowCameraNeverJumpsMoreThanAFewTenthsWhenAWallComesInAndGoesOutAtSixtyFramesPerSecond)
+{
+    Rig rig{};
+    rig.Store.SetFile(FileOf({ FollowShot(3.5f, 0.8f, 0.0f, 0.3f, Hold()) }));
+    Play(rig.Store);
+
+    const std::vector<RosterEntry> roster{ Bot(10, 0) };
+    const FollowSubjectList subjects{ Subjects({ Subject(10, Vec3{ 0.0f, 0.0f, 0.0f }, Vec3{ 1.0f, 0.0f, 0.0f }) }) };
+
+    std::optional<WallResult> answer{};
+    std::optional<Vec3> last{};
+    float biggest{ 0.0f };
+    float highest{ 0.0f };
+
+    // The wall goes from 3.0 wu to 0.1 wu and back, 0.1 wu per frame, with the answer of the frame before.
+    for (int index = 0; index < 120; ++index)
+    {
+        const double time{ index / 60.0 };
+        const int step{ index < 60 ? index : 119 - index };
+        const float hit{ 3.0f - 0.05f * static_cast<float>(step) };
+
+        DirectorInput input{ FollowInput(time, roster, subjects) };
+        input.Wall = answer;
+        const DirectorFrame frame{ rig.Service.Update(input) };
+
+        if (frame.HasShot)
+        {
+            if (last) biggest = (std::max)(biggest, VecMath::Distance(*last, frame.Eye));
+            highest = (std::max)(highest, frame.Eye.Z);
+            last = frame.Eye;
+        }
+
+        answer = AnswerOf(frame, hit, time);
+        if (answer) answer->UpHit = std::nullopt;
+    }
+
+    EXPECT_LT(biggest, 0.3f);
+    EXPECT_GT(highest, 0.9f);
+}
+
+TEST(DirectorTests, OnlyWhatStaysWhereItIsStopsTheCameraAMobileObjectBetweenTheHeadAndTheEyeDoesNot)
+{
+    // A square of 2 x 2 wu on the plane x = -3.
+    CollMesh mesh{};
+    mesh.Triangles.push_back(Triangle{ { 1.0f, -1.0f, -1.0f }, { 1.0f, 1.0f, -1.0f }, { 1.0f, 1.0f, 1.0f } });
+    mesh.Triangles.push_back(Triangle{ { 1.0f, -1.0f, -1.0f }, { 1.0f, 1.0f, 1.0f }, { 1.0f, -1.0f, 1.0f } });
+    mesh.LocalMin = { 1.0f, -1.0f, -1.0f };
+    mesh.LocalMax = { 1.0f, 1.0f, 1.0f };
+
+    CollidablePart part{};
+    part.Source = &mesh;
+    part.Transform = { -1.0f, 0.0f, 0.0f, -2.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f };
+
+    const auto keyOf = [](const SceneRef&, Perception::Collidable::Type::CollidablePartsKey&, bool isKnown) { return !isKnown; };
+    const auto partsOf = [&part](std::uint32_t) -> std::optional<std::vector<CollidablePart>> { return std::vector<CollidablePart>{ part }; };
+
+    const Raycaster raycaster{};
+    const WallRequest request{ .Player = 10, .Origin = Vec3{ 0.0f, 0.0f, 0.0f }, .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f, .UpLength = 1.875f };
+
+    const auto refsOf = [](std::initializer_list<std::pair<std::uint32_t, bool>> items)
+    {
+        SceneRefs refs{};
+        for (const auto& [handle, isFixedPhysics] : items) refs.push_back(SceneRef{ handle, isFixedPhysics, nullptr });
+
+        return refs;
+    };
+
+    const auto castAgainst = [&](const SceneRefs& refs)
+    {
+        Views::Raycast::Type::ScenePartsCache cache{};
+        SceneObjects objects{ GatherWallObjects(cache, refs, keyOf, partsOf) };
+        RaycastScene scene{};
+        ArmFixedScene(scene, objects);
+        ArmMobileScene(scene, objects);
+
+        return std::pair{ objects.size(), CastWallRequest(raycaster, scene, SelfExclusion{}, request) };
+    };
+
+    // A Fixed or Phased object (a piece of Forge) stops it.
+    const auto fixed{ castAgainst(refsOf({ { 7, true } })) };
+    EXPECT_EQ(fixed.first, 1u);
+    EXPECT_EQ(fixed.second, std::optional<float>{ 3.0f });
+
+    // The same part as a mobile object (a biped, a weapon, the flag, a grenade, a vehicle) is not even in the scene.
+    const auto mobile{ castAgainst(refsOf({ { 8, false } })) };
+    EXPECT_EQ(mobile.first, 0u);
+    EXPECT_FALSE(mobile.second.has_value());
+
+    // Both together: the mobile one is left out and the fixed one cuts.
+    const auto both{ castAgainst(refsOf({ { 7, true }, { 8, false } })) };
+    EXPECT_EQ(both.first, 1u);
+    EXPECT_EQ(both.second, std::optional<float>{ 3.0f });
+
+    // The ray straight up from the head does not touch a wall that is behind it.
+    RaycastScene empty{};
+    EXPECT_FALSE(CastUpRequest(raycaster, empty, SelfExclusion{}, request).has_value());
 }
 
 TEST(DirectorTests, ARayAgainstAnArmedSceneIsCutByAFixedObjectAndNotByOneThatMoves)
