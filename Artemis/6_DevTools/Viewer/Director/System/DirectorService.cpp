@@ -497,8 +497,17 @@ namespace DevTools::Viewer::Director::System
     {
         m_WallRequest.reset();
 
-        const auto subject{ std::ranges::find(input.Subjects, m_FollowHandle, &FollowSubject::PlayerHandle) };
-        if (subject == input.Subjects.end()) return;
+        const auto agent{ std::ranges::find(input.Subjects, m_FollowHandle, &FollowSubject::PlayerHandle) };
+        if (agent == input.Subjects.end()) return;
+
+        // note: The subjects are roles resolved every frame (D419), never handles of objects, so they survive the engine recreating a flag. A role that is not
+        // there this frame (no objectives, a team with no side, a flag being recreated) leaves the camera still, like an agent that is dead. A second subject that
+        // is not there leaves the shot of the first one alone.
+        const std::optional<FollowSubject> primary{ FollowRoleSubject(*agent, shot.FollowSubjectRole) };
+        if (!primary) return;
+
+        const FollowSubject* const subject{ &*primary };
+        const std::optional<FollowSubject> secondSubject{ shot.FollowSecond ? FollowRoleSubject(*agent, *shot.FollowSecond) : std::nullopt };
 
         // note: The forward of the frame of the shot (D419): the last one that had a heading when this frame has none (a vertical aim, a standing agent), at the
         // start the one of the aim and then +X.
@@ -507,7 +516,13 @@ namespace DevTools::Viewer::Director::System
         const std::optional<Vec3> frameForward{ shot.FollowFrameKind == FollowFrame::Motion ? MotionHeading(m_MotionState, subject->Velocity, dt)
             : FollowForwardOf(shot.FollowFrameKind, *subject) };
         if (frameForward) m_FollowHorizontal = frameForward;
-        const Vec3 rawForward{ m_FollowHorizontal.value_or(FollowHorizontalOf(subject->Aim).value_or(Vec3{ 1.0f, 0.0f, 0.0f })) };
+        Vec3 rawForward{ m_FollowHorizontal.value_or(FollowHorizontalOf(subject->Aim).value_or(Vec3{ 1.0f, 0.0f, 0.0f })) };
+
+        // note: With a second subject the frame is the line from the first to the second (D419), the one of the first when they are on top of each other.
+        if (secondSubject)
+        {
+            if (const std::optional<Vec3> line{ FollowHorizontalOf(VecMath::Subtract(secondSubject->Eye, subject->Eye)) }) rawForward = *line;
+        }
 
         // note: The forward goes through its own spring, so a heading that jumps or oscillates (an aim that sways, a velocity that flips against a corner) does
         // not throw the camera around the subject. A jump of the pivot is a respawn: no spring from the old forward. Without lag the shot is not smoothed.
@@ -520,7 +535,8 @@ namespace DevTools::Viewer::Director::System
         m_FollowForward = Vec3{ std::cos(yaw), std::sin(yaw), 0.0f };
 
         const double elapsed{ (std::max)(0.0, duration<double>(input.Now - m_ShotStart).count()) };
-        const FollowAim desired{ FollowPose(shot, *subject, m_FollowForward, elapsed) };
+        const FollowAim desired{ FollowPose(shot, *subject, m_FollowForward, elapsed,
+            secondSubject ? std::optional<Vec3>{ secondSubject->Eye } : std::nullopt) };
 
         FollowAim smoothed{ SmoothFollow(m_FollowAim, desired, dt, shot.FollowLagSeconds) };
 

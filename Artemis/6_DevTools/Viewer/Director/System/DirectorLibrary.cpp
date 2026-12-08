@@ -9,13 +9,13 @@ import std;
 namespace
 {
     using DevTools::Viewer::Director::System::FollowFrameName;
-    using DevTools::Viewer::Director::System::FollowTargetName;
+    using DevTools::Viewer::Director::System::FollowRoleName;
     using DevTools::Viewer::Director::System::IsShotEndValid;
     using DevTools::Viewer::Director::System::IsShotValid;
     using DevTools::Viewer::Director::System::SanitizeName;
     using DevTools::Viewer::Director::Type::DirectorFile;
     using DevTools::Viewer::Director::Type::FollowFrame;
-    using DevTools::Viewer::Director::Type::FollowTarget;
+    using DevTools::Viewer::Director::Type::FollowRole;
     using DevTools::Viewer::Director::Type::ParsedDirector;
     using DevTools::Viewer::Director::Type::Sequence;
     using DevTools::Viewer::Director::Type::Shot;
@@ -164,17 +164,30 @@ namespace
         return "hold";
     }
 
-    // return: The second target of the word (none, enemy_flag, own_flag, own_stand or enemy_stand), or nothing when it is not one.
-    auto ParseFollowTarget(std::string_view text) -> std::optional<FollowTarget>
+    // return: The role of the word (agent, own_flag, enemy_flag, own_stand or enemy_stand), or nothing when it is not one.
+    auto ParseFollowRole(std::string_view text) -> std::optional<FollowRole>
     {
         const std::string word{ Lower(Trim(text)) };
 
-        for (const FollowTarget target : { FollowTarget::None, FollowTarget::EnemyFlag, FollowTarget::OwnFlag, FollowTarget::OwnStand, FollowTarget::EnemyStand })
+        for (const FollowRole role : { FollowRole::Agent, FollowRole::OwnFlag, FollowRole::EnemyFlag, FollowRole::OwnStand, FollowRole::EnemyStand })
         {
-            if (word == FollowTargetName(target)) return target;
+            if (word == FollowRoleName(role)) return role;
         }
 
         return std::nullopt;
+    }
+
+    // Reads the second subject: a role, or none (written as the word "none") for no second subject. return: False when it is neither.
+    auto ParseFollowSecond(std::string_view text, std::optional<FollowRole>& out) -> bool
+    {
+        if (Lower(Trim(text)) == "none")
+        {
+            out.reset();
+            return true;
+        }
+
+        out = ParseFollowRole(text);
+        return out.has_value();
     }
 
     // return: The frame of the word (aim, motion or world), or nothing when it is not one.
@@ -192,7 +205,7 @@ namespace
 
     // Reads the pose fields of a follow shot into it. The current form has three fields (<frame> <azimuth> <elevation> <distance> <side> <look ahead> <spin>
     // <lag>, the subject, the second) and the one of VW.14c A two (<distance> <height> <side> <lag>, the second), which is migrated: the frame Aim, azimuth 180,
-    // the elevation and distance of the height and the old distance, look ahead 2 and no spin. The subject is "agent" until the subjects by role.
+    // the elevation and distance of the height and the old distance, look ahead 2 and no spin. The subject is a role (D419) and the second a role or none.
     // return: False when the fields do not fit.
     auto ParseFollowPose(std::span<const std::string_view> poseFields, Shot& shot) -> bool
     {
@@ -201,8 +214,8 @@ namespace
         if (poseFields.size() == 2)
         {
             std::array<float, 4> old{};
-            const std::optional<FollowTarget> second{ ParseFollowTarget(poseFields[1]) };
-            if (!ParseNumbers(poseFields[0], old) || !second) return false;
+            std::optional<FollowRole> second{};
+            if (!ParseNumbers(poseFields[0], old) || !ParseFollowSecond(poseFields[1], second)) return false;
 
             shot.FollowFrameKind = FollowFrame::Aim;
             shot.FollowAzimuth = 180.0f;
@@ -212,7 +225,8 @@ namespace
             shot.FollowLookAhead = 2.0f;
             shot.FollowSpin = 0.0f;
             shot.FollowLagSeconds = old[3];
-            shot.FollowSecond = *second;
+            shot.FollowSubjectRole = FollowRole::Agent;
+            shot.FollowSecond = second;
 
             // note: A negative distance stays negative (and the shot is not valid), as it was.
             if (old[0] < 0.0f) shot.FollowDistance = old[0];
@@ -227,11 +241,9 @@ namespace
 
         std::array<float, 7> values{};
         const std::optional<FollowFrame> frame{ ParseFollowFrame(numbers.substr(0, split)) };
-        const std::optional<FollowTarget> second{ ParseFollowTarget(poseFields[2]) };
-        if (!frame || !second || !ParseNumbers(numbers.substr(split), values)) return false;
-
-        // note: Only the agent of the shot is a subject for now (D419, B2 brings the roles).
-        if (Lower(Trim(poseFields[1])) != "agent") return false;
+        const std::optional<FollowRole> subject{ ParseFollowRole(poseFields[1]) };
+        std::optional<FollowRole> second{};
+        if (!frame || !subject || !ParseFollowSecond(poseFields[2], second) || !ParseNumbers(numbers.substr(split), values)) return false;
 
         shot.FollowFrameKind = *frame;
         shot.FollowAzimuth = values[0];
@@ -241,7 +253,8 @@ namespace
         shot.FollowLookAhead = values[4];
         shot.FollowSpin = values[5];
         shot.FollowLagSeconds = values[6];
-        shot.FollowSecond = *second;
+        shot.FollowSubjectRole = *subject;
+        shot.FollowSecond = second;
         return true;
     }
 
@@ -520,9 +533,9 @@ namespace DevTools::Viewer::Director::System
                 break;
 
             case ShotKind::Follow:
-                text += std::format("shot|{}|follow|{}|{}|{}|{} {:.3f} {:.3f} {:.3f} {:.3f} {:.3f} {:.3f} {:.3f}|agent|{}\n", shot.Id, name, onOff, end,
+                text += std::format("shot|{}|follow|{}|{}|{}|{} {:.3f} {:.3f} {:.3f} {:.3f} {:.3f} {:.3f} {:.3f}|{}|{}\n", shot.Id, name, onOff, end,
                     FollowFrameName(shot.FollowFrameKind), shot.FollowAzimuth, shot.FollowElevation, shot.FollowDistance, shot.FollowSide, shot.FollowLookAhead,
-                    shot.FollowSpin, shot.FollowLagSeconds, FollowTargetName(shot.FollowSecond));
+                    shot.FollowSpin, shot.FollowLagSeconds, FollowRoleName(shot.FollowSubjectRole), shot.FollowSecond ? FollowRoleName(*shot.FollowSecond) : "none");
                 break;
             }
         }

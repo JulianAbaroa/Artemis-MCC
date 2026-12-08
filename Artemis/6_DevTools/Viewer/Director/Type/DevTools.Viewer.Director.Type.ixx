@@ -35,13 +35,13 @@ export namespace DevTools::Viewer::Director::Type
         World
     };
 
-    // The second thing a Follow shot frames besides its agent (D417): nothing, or a flag or a stand as the team of the agent sees it. Only None is used
-    // until the two target shots (VW.14c B). New values go at the end.
-    enum class FollowTarget : std::uint8_t
+    // What a Follow shot frames (D419): the agent of the rotation, or an objective as the team of that agent sees it. A role is resolved every frame, never kept as
+    // the handle of an object, so it survives the engine recreating a flag. New values go at the end.
+    enum class FollowRole : std::uint8_t
     {
-        None,
-        EnemyFlag,
+        Agent,
         OwnFlag,
+        EnemyFlag,
         OwnStand,
         EnemyStand
     };
@@ -90,6 +90,13 @@ export namespace DevTools::Viewer::Director::Type
     // one of the frame instead of the one of the look vector, which is nothing when the camera is over its subject (D419).
     inline constexpr float k_FollowMaxElevation{ 89.5f };
     inline constexpr float k_FollowTopDownElevation{ 80.0f };
+
+    // The pivot of an objective role sits this high over it (wu), so the camera frames the flag and not the floor.
+    inline constexpr float k_FollowObjectLift{ 0.5f };
+
+    // With a second subject the camera frames both (D419): the distance grows by this much per wu between them, up to k_FollowMaxDistance.
+    inline constexpr float k_FollowLineSpread{ 0.6f };
+    inline constexpr float k_FollowMaxDistance{ 40.0f };
 
     // The frame Motion (D419): it takes the velocity in the plane as its heading only above k_FollowMotionEnterSpeed and lets it go under k_FollowMotionMinSpeed
     // (wu per second), and a new heading more than 120 degrees from the one it has (cosine under k_FollowMotionFlipCosine) has to last k_FollowMotionFlipSeconds
@@ -156,10 +163,12 @@ export namespace DevTools::Viewer::Director::Type
         float Side{ 0.0f };
         float LookAhead{ 0.0f };
         float Spin{ 0.0f };
+        FollowRole Subject{ FollowRole::Agent };
+        std::optional<FollowRole> Second{};
     };
 
     // The presets of the follow shot, the one table of the panel and of the tests. The first is the default shot. The values are adjusted in game.
-    inline constexpr std::array<FollowPreset, 18> k_FollowPresets{ {
+    inline constexpr std::array<FollowPreset, 21> k_FollowPresets{ {
         { "Chase", FollowFrame::Motion, 180.0f, 13.0f, 3.6f, 0.0f, 2.0f, 0.0f },
         { "Shoulder right", FollowFrame::Motion, 180.0f, 10.0f, 2.6f, 0.7f, 2.0f, 0.0f },
         { "Shoulder left", FollowFrame::Motion, 180.0f, 10.0f, 2.6f, -0.7f, 2.0f, 0.0f },
@@ -178,6 +187,9 @@ export namespace DevTools::Viewer::Director::Type
         { "Top follow", FollowFrame::Motion, 0.0f, 89.5f, 8.0f, 0.0f, 0.0f, 0.0f },
         { "Bottom", FollowFrame::Motion, 0.0f, -89.5f, 6.0f, 0.0f, 0.0f, 0.0f },
         { "Orbit", FollowFrame::World, 0.0f, 20.0f, 5.0f, 0.0f, 0.0f, 20.0f },
+        { "Run to flag", FollowFrame::Motion, 180.0f, 20.0f, 4.0f, 0.0f, 0.0f, 0.0f, FollowRole::Agent, FollowRole::EnemyFlag },
+        { "Profile to flag", FollowFrame::Motion, 90.0f, 5.0f, 4.0f, 0.0f, 0.0f, 0.0f, FollowRole::Agent, FollowRole::EnemyFlag },
+        { "Flag carrier chase", FollowFrame::Motion, 180.0f, 13.0f, 3.6f, 0.0f, 2.0f, 0.0f, FollowRole::EnemyFlag, std::nullopt },
     } };
 
     // One shot of the library. Fields of the other kinds are ignored.
@@ -219,7 +231,8 @@ export namespace DevTools::Viewer::Director::Type
         float FollowLookAhead{ k_DefaultFollowLookAhead };
         float FollowSpin{ k_DefaultFollowSpin };
         float FollowLagSeconds{ k_DefaultFollowLagSeconds };
-        FollowTarget FollowSecond{ FollowTarget::None };
+        FollowRole FollowSubjectRole{ FollowRole::Agent };
+        std::optional<FollowRole> FollowSecond{};
     };
 
     // The shots of one map, in library order.
@@ -284,6 +297,13 @@ export namespace DevTools::Viewer::Director::Type
         float Pitch{ 0.0f };
     };
 
+    // Where an objective is for the team of an agent and how fast it moves (the carrier's velocity while a flag is carried), from the Views of the Tick (D419).
+    struct FollowObject
+    {
+        Vec3 Position{};
+        Vec3 Velocity{};
+    };
+
     // One agent the follow camera can chase in a frame, from the Tick and the poses of the render (VW.14c).
     struct FollowSubject
     {
@@ -298,6 +318,10 @@ export namespace DevTools::Viewer::Director::Type
         // Unit direction the agent aims.
         Vec3 Aim{ 1.0f, 0.0f, 0.0f };
         Vec3 Velocity{};
+
+        // The objectives of the team of this agent, by role: own flag, enemy flag, own stand and enemy stand (FollowRole minus one). Nothing when the game has none
+        // or the engine is recreating it (D419).
+        std::array<std::optional<FollowObject>, 4> Objects{};
     };
 
     // The subjects of a frame, one per agent with a body.

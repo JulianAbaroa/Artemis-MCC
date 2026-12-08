@@ -9,6 +9,7 @@ import Blam.Runtime.Interaction.State;
 import Blam.Runtime.Object.State;
 import Perception.Collidable.System;
 import Perception.Details.Type;
+import Perception.Entities.Type;
 import Perception.Details.State;
 import Perception.Entities.State;
 import Perception.ObjectGraph.State;
@@ -77,6 +78,12 @@ export namespace Views::View::System
     // return: The team that owns the rival stand of the team, the one the agent's enemy flag belongs to (the lowest stand handle if several, as
     // Flags[1] is chosen). Neutral for a team without a side or a game without a rival stand.
     auto RivalTeamOf(const Perception::Details::Type::ObjectiveDetails& objectives, Common::Team::Type::Team team) -> Common::Team::Type::Team;
+
+    // return: The flag and the stand of the side of a team, the ones the View of an agent of that team has as Flags[0] (isOwn) or Flags[1] (D419). The flag is where it
+    // is or where its carrier is, and the stand is the home stand of the flag, or the stand of the side while the flag does not exist. Nothing for a team without a side.
+    // note: ViewsService fills Flags from the same functions, so the roles of a follow shot and the observation of the agent never disagree.
+    auto SideObjectivesOf(const Perception::Details::Type::ObjectiveDetails& objectives, const Perception::Entities::Type::Entities& entities,
+        Common::Team::Type::Team team, bool isOwn) -> Views::View::Type::SideObjectives;
 
     // return: The raycasts of a View in the form the dev tools draw and compare: the aim ray from the eye along the aim, and the rays of the
     // pattern from the ray origin in the frame of the aim. Empty perception hits when the rays were not cast (dead agent, no body).

@@ -355,6 +355,16 @@ export namespace Views::View::Type
         float PolicyLength{ 30.0f };
     };
 
+    // Where the flag and the stand of one side are, as the Views fill them (D419, the roles of a follow shot): the flag where it is (where its carrier is while it is
+    // carried) with the velocity of the carrier, and the stand of that flag, or the stand of the side when the engine is recreating the flag. Each is nothing when it
+    // does not exist.
+    struct SideObjectives
+    {
+        std::optional<Vec3> Flag{};
+        Vec3 FlagVelocity{};
+        std::optional<Vec3> Stand{};
+    };
+
     // The four targets of the observation v2 of an agent (D396, D386): from its feet to the enemy flag, its own stand, its own flag and the enemy stand.
     // note: A target that does not apply is false and zero, like the entries of the observation. The state of a flag is Home when it does not apply.
     struct ObsTargets

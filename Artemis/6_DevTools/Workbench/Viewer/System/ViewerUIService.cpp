@@ -40,6 +40,7 @@ namespace
     using DevTools::Viewer::Director::Type::DirectorFile;
     using DevTools::Viewer::Director::Type::DirectorFileInfo;
     using DevTools::Viewer::Director::Type::FollowFrame;
+    using DevTools::Viewer::Director::Type::FollowRole;
     using DevTools::Viewer::Director::Type::FollowPreset;
     using DevTools::Viewer::Director::Type::DirectorStatus;
     using DevTools::Viewer::Director::Type::Sequence;
@@ -707,6 +708,31 @@ namespace DevTools::Workbench::Viewer::System
 
         StatusGuiService::ShowTooltip("Frame: what the azimuth turns from. Aim: the heading of the agent. Motion: its direction of travel (the last one when it stands still). "
             "World: a fixed north, so the camera does not turn with anybody.");
+
+        // What it frames (D419): the subject and, optionally, a second one. With two the camera frames both from behind the first looking at the second.
+        const std::array<const char*, 5> roleLabels{ "Agent", "Own flag", "Enemy flag", "Own stand", "Enemy stand" };
+        int subjectRole{ static_cast<int>(shot.FollowSubjectRole) };
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
+        if (ImGui::Combo("##followSubject", &subjectRole, roleLabels.data(), static_cast<int>(roleLabels.size())))
+        {
+            EditShot(m_DirectorStore, id, [subjectRole](Shot& edited) { edited.FollowSubjectRole = static_cast<FollowRole>(subjectRole); });
+        }
+
+        StatusGuiService::ShowTooltip("Subject: what the camera follows. The agent of the rotation, or its own flag, the enemy flag (where its carrier is while it is carried), "
+            "its own stand or the enemy stand. If the objective is not there (no flags, the engine recreating it) the camera stays where it is.");
+
+        const std::array<const char*, 6> secondLabels{ "No second", "Agent", "Own flag", "Enemy flag", "Own stand", "Enemy stand" };
+        int second{ shot.FollowSecond ? static_cast<int>(*shot.FollowSecond) + 1 : 0 };
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
+        if (ImGui::Combo("##followSecond", &second, secondLabels.data(), static_cast<int>(secondLabels.size())))
+        {
+            EditShot(m_DirectorStore, id, [second](Shot& edited) { edited.FollowSecond = second == 0 ? std::nullopt : std::optional<FollowRole>{ static_cast<FollowRole>(second - 1) }; });
+        }
+
+        StatusGuiService::ShowTooltip("Second: another subject to frame with the first. The camera looks at the point between them from behind the first (azimuth 180), "
+            "and backs off as they get apart. If it is not there the shot is the one of the first alone.");
 
         // The numbers go folded under the row, one per line (the cell of the table is narrow), in the same order as the file.
         struct Field

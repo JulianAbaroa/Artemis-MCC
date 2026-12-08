@@ -1,6 +1,8 @@
 export module DevTools.Viewer.Director.System:Shots;
 
 import Common.Math.Type;
+import Perception.Details.Type;
+import Perception.Entities.Type;
 import Perception.Players.Type;
 import DevTools.Viewer.Interpolation.Type;
 import DevTools.Viewer.Roster.Type;
@@ -12,8 +14,8 @@ export namespace DevTools::Viewer::Director::System
     // return: The word of the kind in the shot file and the telemetry: fixed, orbit, pov or follow.
     auto ShotKindName(Director::Type::ShotKind kind) -> std::string_view;
 
-    // return: The word of the second target in the shot file: none, enemy_flag, own_flag, own_stand or enemy_stand.
-    auto FollowTargetName(Director::Type::FollowTarget target) -> std::string_view;
+    // return: The word of the role in the shot file: agent, own_flag, enemy_flag, own_stand or enemy_stand.
+    auto FollowRoleName(Director::Type::FollowRole role) -> std::string_view;
 
     // return: The word of the frame in the shot file: aim, motion or world.
     auto FollowFrameName(Director::Type::FollowFrame frame) -> std::string_view;
@@ -55,21 +57,27 @@ export namespace DevTools::Viewer::Director::System
     // way, dt held to k_FollowMaxDeltaSeconds. The target as it is without a previous angle or a half life above zero.
     auto SmoothAngle(std::optional<float> previous, float target, double dtSeconds, float halfLifeSeconds) -> float;
 
+    // return: The subject of a role for the agent: the agent itself for Agent, else the pivot of the objective (its position and k_FollowObjectLift over it) with the aim
+    // of the agent and the velocity of the objective (the carrier's while a flag is carried). Nothing when the objective is not there this frame (D419).
+    auto FollowRoleSubject(const Director::Type::FollowSubject& agent, Director::Type::FollowRole role) -> std::optional<Director::Type::FollowSubject>;
+
     // return: Where a follow shot wants the camera and what it looks at, without smoothing or walls (D419). The pivot is the eye of the subject. The azimuth
     // FollowAzimuth + FollowSpin * elapsedSeconds (degrees, positive to the left) turns the forward of the frame around Z, and the camera is FollowDistance
     // from the pivot in that direction raised to FollowElevation (held to k_FollowMaxElevation), moved FollowSide to the right of its own view. It looks at
     // the pivot moved FollowLookAhead ahead (along the aim of the agent with the Aim frame, along the forward of the frame with the others), moved Side too.
     // With azimuth 180, elevation atan2(0.8, 3.5), distance hypot(3.5, 0.8) and look ahead 2 it is the chase of the first version.
     // param forward: The horizontal unit forward of the frame (the last one that was valid when FollowForwardOf gives none).
-    auto FollowPose(const Director::Type::Shot& shot, const Director::Type::FollowSubject& subject, const Common::Math::Type::Vec3& forward, double elapsedSeconds)
-        -> Director::Type::FollowAim;
+    // param second: The pivot of a second subject (D419). The pivot is the middle point of the two, the distance grows by k_FollowLineSpread per wu between them up to
+    // k_FollowMaxDistance (never below FollowDistance) and the camera looks at the middle point. The caller gives the line from the first to the second as forward.
+    auto FollowPose(const Director::Type::Shot& shot, const Director::Type::FollowSubject& subject, const Common::Math::Type::Vec3& forward, double elapsedSeconds,
+        const std::optional<Common::Math::Type::Vec3>& second = std::nullopt) -> Director::Type::FollowAim;
 
     // return: The yaw and pitch of the camera of a follow shot with that pose. Those of the look vector, except when the shot looks from over or under its
     // subject (|FollowElevation| above k_FollowTopDownElevation): there the vector has no heading, the yaw is the one of the forward of the frame, so the
     // frame says which way is up on the screen, and the pitch is still the one of the vector.
     auto FollowYawPitch(const Director::Type::Shot& shot, const Director::Type::FollowAim& pose, const Common::Math::Type::Vec3& forward) -> Director::Type::ShotYawPitch;
 
-    // return: The shot with the fields of the preset (frame, azimuth, elevation, distance, side, look ahead, spin) and the default lag. The rest is kept.
+    // return: The shot with the fields of the preset (frame, azimuth, elevation, distance, side, look ahead, spin, subject, second) and the default lag. The rest is kept.
     auto ApplyFollowPreset(Director::Type::Shot shot, const Director::Type::FollowPreset& preset) -> Director::Type::Shot;
 
     // return: The pose the spring gives after dtSeconds, covering the fraction 1 - 2^(-dt / lag) of the way to the desired one, for the eye and the look point
@@ -114,8 +122,11 @@ export namespace DevTools::Viewer::Director::System
     // return: The agents of the roster a follow shot can chase in this frame: the live bots that have a body in the players of the Tick. The eye is the camera
     // position of the player plus the render offset of its biped (the body as it is drawn), the aim comes from the body (the camera forward when that is empty).
     // A bot without a usable eye or aim is left out.
+    // The objectives of the team of each one (flags and stands) come from SideObjectivesOf of the Views, so the roles and the observation of the agent agree.
+    // without objectives or entities (a game without them) every role of an objective is absent.
     auto BuildFollowSubjects(std::span<const Roster::Type::RosterEntry> roster, const Perception::Players::Type::Players& players,
-        const Interpolation::Type::FramePoses& poses) -> Director::Type::FollowSubjectList;
+        const Interpolation::Type::FramePoses& poses, const Perception::Details::Type::ObjectiveDetails* objectives, const Perception::Entities::Type::Entities* entities)
+        -> Director::Type::FollowSubjectList;
 
     // return: The yaw and pitch of a direction, as the free camera has them. A direction that is not usable gives zero for both.
     auto YawPitchOf(const Common::Math::Type::Vec3& forward) -> Director::Type::ShotYawPitch;
