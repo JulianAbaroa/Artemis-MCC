@@ -195,6 +195,30 @@ namespace DevTools::Viewer::Director::State
         return status;
     }
 
+    auto DirectorStore::SetWallRequest(const WallRequest& request) -> void
+    {
+        std::lock_guard<std::mutex> lock{ m_WallMutex };
+        m_WallRequest = request;
+    }
+
+    auto DirectorStore::GetWallRequest() const -> std::optional<WallRequest>
+    {
+        std::lock_guard<std::mutex> lock{ m_WallMutex };
+        return m_WallRequest;
+    }
+
+    auto DirectorStore::SetWallResult(const WallResult& result) -> void
+    {
+        std::lock_guard<std::mutex> lock{ m_WallMutex };
+        m_WallResult = result;
+    }
+
+    auto DirectorStore::GetWallResult() const -> std::optional<WallResult>
+    {
+        std::lock_guard<std::mutex> lock{ m_WallMutex };
+        return m_WallResult;
+    }
+
     auto DirectorStore::GetPovPlayer() const -> std::uint32_t
     {
         std::lock_guard<std::mutex> lock{ m_Mutex };

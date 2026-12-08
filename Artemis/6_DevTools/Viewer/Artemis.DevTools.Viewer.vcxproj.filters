@@ -163,6 +163,12 @@
     <Filter Include="Scene\System">
       <UniqueIdentifier>{f4373108-8790-59f1-ac37-96bed769ca9d}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Wall">
+      <UniqueIdentifier>{00877775-903c-5b9b-9c38-d7f8f0d7ef6f}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Wall\System">
+      <UniqueIdentifier>{708ab3b3-4325-50b4-aa06-cb432b8a8cb1}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Roster">
       <UniqueIdentifier>{9e7e7526-406e-44d0-8320-d1b0843fea06}</UniqueIdentifier>
     </Filter>
@@ -432,6 +438,12 @@
     </ClCompile>
     <ClCompile Include="Scene\System\SceneService.ixx">
       <Filter>Scene\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Wall\System\WallCastService.cpp">
+      <Filter>Wall\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Wall\System\WallCastService.ixx">
+      <Filter>Wall\System</Filter>
     </ClCompile>
     <ClCompile Include="Selection\State\SelectionStore.cpp">
       <Filter>Selection\State</Filter>

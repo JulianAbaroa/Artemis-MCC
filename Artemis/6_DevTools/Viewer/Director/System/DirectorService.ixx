@@ -63,7 +63,7 @@ export namespace DevTools::Viewer::Director::System
         // over and gives the pose of the camera for this frame. Without playing it gives an empty frame.
         // note: The POV or Follow agent is chosen when the shot starts (PickPovAgent, the same turn for both).
         // note: A Follow shot gives the pose of the spring (VW.14c): the pose the shot wants from the agent of the frame, smoothed in real time and pulled in
-        // front of the walls with input.CastWall. While the agent has no body (dead) the camera stays at its last pose, and without any pose yet the frame has
+        // front of the walls with the answer of the AI thread in input.Wall (the frame carries the next request). While the agent has no body (dead) the camera stays at its last pose, and without any pose yet the frame has
         // no shot, like a POV shot that waits. The spring starts again with every shot.
         // note: The POV agent is chosen when a POV shot starts. A playlist with nothing to play makes it wait and try again every k_RetrySeconds (every frame
         // while there is no Tick, so a POV shot starts the frame the roster is known), the camera stays where it is and nothing loops in a frame. A Play
@@ -112,6 +112,7 @@ export namespace DevTools::Viewer::Director::System
         // updated. All of them are forgotten when a shot starts.
         std::optional<FollowAim> m_FollowAim{};
         std::optional<Vec3> m_FollowHorizontal{};
+        std::optional<Director::Type::WallRequest> m_WallRequest{};
         std::optional<std::chrono::steady_clock::time_point> m_FollowTime{};
 
         // Reads the file of the key into the store.

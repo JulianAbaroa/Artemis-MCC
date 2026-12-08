@@ -178,6 +178,8 @@
     <ClCompile Include="Roster\System\RosterOrder.ixx" />
     <ClCompile Include="Roster\Type\DevTools.Viewer.Roster.Type.ixx" />
     <ClCompile Include="Scene\System\SceneService.cpp" />
+    <ClCompile Include="Wall\System\WallCastService.cpp" />
+    <ClCompile Include="Wall\System\WallCastService.ixx" />
     <ClCompile Include="Scene\System\SceneService.ixx" />
     <ClCompile Include="Selection\State\SelectionStore.cpp" />
     <ClCompile Include="Selection\State\SelectionStore.ixx" />

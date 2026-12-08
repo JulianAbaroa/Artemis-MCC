@@ -349,20 +349,15 @@ namespace DevTools::Viewer::Scene::System
     {
         m_FollowSubjects = tick && tick->Players ? BuildFollowSubjects(m_Roster, *tick->Players, m_FramePoses) : FollowSubjectList{};
 
-        DirectorInput input{ .Now = std::chrono::steady_clock::now(), .HasRoster = tick != nullptr, .Roster = m_Roster,
-            .Round = tick && tick->Match ? std::optional<std::int16_t>{ tick->Match->RoundIndex } : std::nullopt, .Subjects = m_FollowSubjects };
-
-        // note: Without the map built in the Tick (no map, or a reload) the camera is not cut by walls.
-        if (tick && tick->Map)
-        {
-            input.CastWall = [this](const Vec3& origin, const Vec3& direction, float maxDistance) -> std::optional<float> {
-                const auto hit{ m_Raycaster.Cast(origin, direction, maxDistance) };
-                return hit.IsHit ? std::optional<float>{ hit.Distance } : std::nullopt;
-            };
-        }
+        const DirectorInput input{ .Now = std::chrono::steady_clock::now(), .HasRoster = tick != nullptr, .Roster = m_Roster,
+            .Round = tick && tick->Match ? std::optional<std::int16_t>{ tick->Match->RoundIndex } : std::nullopt, .Subjects = m_FollowSubjects,
+            .Wall = m_DirectorStore.GetWallResult() };
 
         const DirectorFrame frame{ m_DirectorService.Update(input) };
         if (!frame.IsPlaying || !frame.HasShot) return frame;
+
+        // note: The wall ray goes out every frame a follow shot plays, and the AI thread answers it in its next tick.
+        if (frame.Wall) m_DirectorStore.SetWallRequest(*frame.Wall);
 
         // note: A POV shot watches from the game camera, the others ask the game for their pose. The saved options (Watch POV, layers) are not touched: the director
         // wins while it plays and the options rule again when it stops.

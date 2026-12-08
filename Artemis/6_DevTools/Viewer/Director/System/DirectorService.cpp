@@ -21,6 +21,8 @@ namespace
     using DevTools::Viewer::Director::Type::DirectorStatus;
     using DevTools::Viewer::Director::Type::FollowAim;
     using DevTools::Viewer::Director::Type::FollowSubject;
+    using DevTools::Viewer::Director::Type::WallRequest;
+    using DevTools::Viewer::Director::Type::WallResult;
     using DevTools::Viewer::Director::Type::ParsedDirector;
     using DevTools::Viewer::Director::Type::RoundKey;
     using DevTools::Viewer::Director::Type::Shot;
@@ -31,6 +33,7 @@ namespace
 
     using Common::Engine::Type::k_NoHandle;
     using Common::Math::Type::Vec3;
+    using DevTools::Viewer::Director::Type::k_FollowWallLengthSlack;
     using DevTools::Viewer::Director::Type::k_RetrySeconds;
 
     constexpr std::string_view k_DirectorFolder{ "Director" };
@@ -270,6 +273,7 @@ namespace DevTools::Viewer::Director::System
         m_FollowAim.reset();
         m_FollowHorizontal.reset();
         m_FollowTime.reset();
+        m_WallRequest.reset();
 
         if (!position)
         {
@@ -453,6 +457,7 @@ namespace DevTools::Viewer::Director::System
             frame.Yaw = angles.Yaw;
             frame.Pitch = angles.Pitch;
             frame.FollowPlayer = m_FollowHandle;
+            frame.Wall = m_WallRequest;
         }
         else
         {
@@ -474,6 +479,8 @@ namespace DevTools::Viewer::Director::System
     }
     auto DirectorService::UpdateFollow(const Shot& shot, const DirectorInput& input) -> void
     {
+        m_WallRequest.reset();
+
         const auto subject{ std::ranges::find(input.Subjects, m_FollowHandle, &FollowSubject::PlayerHandle) };
         if (subject == input.Subjects.end()) return;
 
@@ -484,14 +491,23 @@ namespace DevTools::Viewer::Director::System
 
         FollowAim smoothed{ SmoothFollow(m_FollowAim, desired, dt, shot.FollowLagSeconds) };
 
-        // note: The wall is cast over the eye after the spring, from the eye of the agent, and what it gives is what is kept: the camera comes in at once and
-        // goes out with the spring.
-        if (input.CastWall)
-        {
-            const Vec3 offset{ VecMath::Subtract(smoothed.Eye, subject->Eye) };
-            const float length{ VecMath::Length(offset) };
+        // note: The walls come from the AI thread (D418): the answer to the ray of an earlier frame, if it is for this agent and a direction close to this one,
+        // cuts the eye after the spring, and what it gives is what is kept (the camera comes in at once and goes out with the spring). This frame's ray, from
+        // the head of the agent without the render offset, goes out in the frame for the next tick.
+        const Vec3 offset{ VecMath::Subtract(smoothed.Eye, subject->Eye) };
+        const float length{ VecMath::Length(offset) };
 
-            if (length > 1e-3f) smoothed.Eye = ClampToWall(subject->Eye, smoothed.Eye, input.CastWall(subject->Eye, VecMath::Scale(offset, 1.0f / length), length));
+        if (length > 1e-3f)
+        {
+            const Vec3 direction{ VecMath::Scale(offset, 1.0f / length) };
+
+            if (const std::optional<WallResult> wall{ PickWallResult(input.Wall, m_FollowHandle, direction, length, input.Now) })
+            {
+                smoothed.Eye = ClampToWall(subject->Eye, smoothed.Eye, wall->Hit);
+            }
+
+            m_WallRequest = WallRequest{ .Player = m_FollowHandle, .Origin = VecMath::Subtract(subject->Eye, subject->RenderOffset), .Direction = direction,
+                .Length = length * k_FollowWallLengthSlack, .Stamp = input.Now };
         }
 
         m_FollowAim = smoothed;

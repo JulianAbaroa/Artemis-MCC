@@ -312,6 +312,12 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Interpolation\Type\DevTools.Viewer.Interpolation.Type.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Wall\System\WallCastService.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Wall\System\WallCastService.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Roster\Type\DevTools.Viewer.Roster.Type.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>
