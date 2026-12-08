@@ -19,6 +19,8 @@ namespace
     using Perception::Players::Type::Players;
     using DevTools::Viewer::Director::Type::AdvanceInput;
     using DevTools::Viewer::Director::Type::FollowAim;
+    using DevTools::Viewer::Director::Type::FollowFrame;
+    using DevTools::Viewer::Director::Type::FollowPreset;
     using DevTools::Viewer::Director::Type::FollowSubject;
     using DevTools::Viewer::Director::Type::FollowSubjectList;
     using DevTools::Viewer::Director::Type::FollowTarget;
@@ -42,7 +44,10 @@ namespace
     using Common::Math::Type::k_WorldUp;
     using DevTools::Viewer::Director::Type::k_DefaultShotRounds;
     using DevTools::Viewer::Director::Type::k_FollowCraneHeight;
-    using DevTools::Viewer::Director::Type::k_FollowLookAhead;
+    using DevTools::Viewer::Director::Type::k_DefaultFollowLagSeconds;
+    using DevTools::Viewer::Director::Type::k_FollowMaxElevation;
+    using DevTools::Viewer::Director::Type::k_FollowMotionMinSpeed;
+    using DevTools::Viewer::Director::Type::k_FollowTopDownElevation;
     using DevTools::Viewer::Director::Type::k_FollowMinDistance;
     using DevTools::Viewer::Director::Type::k_FollowMaxDeltaSeconds;
     using DevTools::Viewer::Director::Type::k_FollowSnapDistance;
@@ -80,6 +85,18 @@ namespace DevTools::Viewer::Director::System
         }
 
         return "?";
+    }
+
+    auto FollowFrameName(FollowFrame frame) -> std::string_view
+    {
+        switch (frame)
+        {
+        case FollowFrame::Aim: return "aim";
+        case FollowFrame::Motion: return "motion";
+        case FollowFrame::World: return "world";
+        }
+
+        return "aim";
     }
 
     auto FollowTargetName(FollowTarget target) -> std::string_view
@@ -142,8 +159,10 @@ namespace DevTools::Viewer::Director::System
             return true;
 
         case ShotKind::Follow:
-            return std::isfinite(shot.FollowDistance) && shot.FollowDistance >= 0.0f && std::isfinite(shot.FollowHeight) && std::isfinite(shot.FollowSide) &&
-                std::isfinite(shot.FollowLagSeconds) && shot.FollowLagSeconds >= 0.0f && shot.FollowSecond <= FollowTarget::EnemyStand;
+            return std::isfinite(shot.FollowAzimuth) && std::isfinite(shot.FollowElevation) && std::isfinite(shot.FollowDistance) && shot.FollowDistance >= 0.0f &&
+                std::isfinite(shot.FollowSide) && std::isfinite(shot.FollowLookAhead) && shot.FollowLookAhead >= 0.0f && std::isfinite(shot.FollowSpin) &&
+                std::isfinite(shot.FollowLagSeconds) && shot.FollowLagSeconds >= 0.0f && shot.FollowFrameKind <= FollowFrame::World &&
+                shot.FollowSecond <= FollowTarget::EnemyStand;
         }
 
         return false;
@@ -191,21 +210,75 @@ namespace DevTools::Viewer::Director::System
         return VecMath::Normalize(horizontal);
     }
 
-    auto FollowPose(const Shot& shot, const FollowSubject& subject, const Vec3& lastHorizontal) -> FollowAim
+    auto FollowForwardOf(FollowFrame frame, const FollowSubject& subject) -> std::optional<Vec3>
     {
-        const Vec3 horizontal{ FollowHorizontalOf(subject.Aim).value_or(lastHorizontal) };
-        const Vec3 aim{ VecMath::Normalize(subject.Aim, horizontal) };
+        switch (frame)
+        {
+        case FollowFrame::Aim:
+            return FollowHorizontalOf(subject.Aim);
 
-        // note: Z is up and the aim at yaw zero goes along +X with +Y to the left, so horizontal x Z points to the right of the screen.
-        const Vec3 right{ VecMath::Cross(horizontal, k_WorldUp) };
+        case FollowFrame::Motion:
+        {
+            if (!VecMath::IsFinite(subject.Velocity)) return std::nullopt;
+
+            const Vec3 plane{ subject.Velocity.X, subject.Velocity.Y, 0.0f };
+            if (!(VecMath::Length(plane) > k_FollowMotionMinSpeed)) return std::nullopt;
+
+            return VecMath::Normalize(plane);
+        }
+
+        case FollowFrame::World:
+            return Vec3{ 1.0f, 0.0f, 0.0f };
+        }
+
+        return std::nullopt;
+    }
+
+    auto FollowPose(const Shot& shot, const FollowSubject& subject, const Vec3& forward, double elapsedSeconds) -> FollowAim
+    {
+        const double seconds{ std::isfinite(elapsedSeconds) ? elapsedSeconds : 0.0 };
+
+        // The remainder keeps the angle small, so a long run does not lose the precision of the float.
+        const double degrees{ std::fmod(static_cast<double>(shot.FollowAzimuth) + static_cast<double>(shot.FollowSpin) * seconds, 360.0) };
+        const float azimuth{ static_cast<float>(degrees) * k_RadiansPerDegree };
+        const float elevation{ std::clamp(shot.FollowElevation, -k_FollowMaxElevation, k_FollowMaxElevation) * k_RadiansPerDegree };
+
+        // note: Z is up and yaw zero goes along +X with +Y to the left, so turning the forward by a positive azimuth takes it to the left.
+        const Vec3 toCamera{ forward.X * std::cos(azimuth) - forward.Y * std::sin(azimuth), forward.X * std::sin(azimuth) + forward.Y * std::cos(azimuth), 0.0f };
+        const Vec3 offset{ VecMath::Scale(VecMath::Add(VecMath::Scale(toCamera, std::cos(elevation)), VecMath::Scale(k_WorldUp, std::sin(elevation))), shot.FollowDistance) };
+
+        // The camera looks along minus toCamera in the plane, so its right is that crossed with Z. Behind the aim (azimuth 180) it is the right of the aim.
+        const Vec3 right{ VecMath::Cross(VecMath::Scale(toCamera, -1.0f), k_WorldUp) };
         const Vec3 side{ VecMath::Scale(right, shot.FollowSide) };
 
-        Vec3 eye{ VecMath::Subtract(subject.Eye, VecMath::Scale(horizontal, shot.FollowDistance)) };
-        eye = VecMath::Add(eye, VecMath::Add(VecMath::Scale(k_WorldUp, shot.FollowHeight), side));
+        const Vec3 eye{ VecMath::Add(VecMath::Add(subject.Eye, offset), side) };
 
-        const Vec3 look{ VecMath::Add(VecMath::Add(subject.Eye, VecMath::Scale(aim, k_FollowLookAhead)), side) };
+        const Vec3 ahead{ shot.FollowFrameKind == FollowFrame::Aim ? VecMath::Normalize(subject.Aim, forward) : forward };
+        const Vec3 look{ VecMath::Add(VecMath::Add(subject.Eye, VecMath::Scale(ahead, shot.FollowLookAhead)), side) };
 
         return FollowAim{ .Eye = eye, .Look = look };
+    }
+
+    auto FollowYawPitch(const Shot& shot, const FollowAim& pose, const Vec3& forward) -> ShotYawPitch
+    {
+        ShotYawPitch angles{ YawPitchOf(VecMath::Subtract(pose.Look, pose.Eye)) };
+
+        if (std::abs(shot.FollowElevation) > k_FollowTopDownElevation) angles.Yaw = std::atan2(forward.Y, forward.X);
+
+        return angles;
+    }
+
+    auto ApplyFollowPreset(Shot shot, const FollowPreset& preset) -> Shot
+    {
+        shot.FollowFrameKind = preset.Frame;
+        shot.FollowAzimuth = preset.Azimuth;
+        shot.FollowElevation = preset.Elevation;
+        shot.FollowDistance = preset.Distance;
+        shot.FollowSide = preset.Side;
+        shot.FollowLookAhead = preset.LookAhead;
+        shot.FollowSpin = preset.Spin;
+        shot.FollowLagSeconds = k_DefaultFollowLagSeconds;
+        return shot;
     }
 
     auto SmoothFollow(const std::optional<FollowAim>& previous, const FollowAim& desired, double dtSeconds, float lagSeconds) -> FollowAim

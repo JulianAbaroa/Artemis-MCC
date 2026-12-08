@@ -25,6 +25,16 @@ export namespace DevTools::Viewer::Director::Type
         Follow
     };
 
+    // The frame a Follow shot measures its azimuth in (D419): the horizontal "forward" the azimuth turns from. Aim is the horizontal of the aim of the agent,
+    // Motion the horizontal of its velocity (the last one when it is slower than k_FollowMotionMinSpeed) and World a fixed +X, so the shot does not turn with
+    // anybody. New values go at the end.
+    enum class FollowFrame : std::uint8_t
+    {
+        Aim,
+        Motion,
+        World
+    };
+
     // The second thing a Follow shot frames besides its agent (D417): nothing, or a flag or a stand as the team of the agent sees it. Only None is used
     // until the two target shots (VW.14c B). New values go at the end.
     enum class FollowTarget : std::uint8_t
@@ -66,14 +76,23 @@ export namespace DevTools::Viewer::Director::Type
     inline constexpr float k_NoHitDistance{ 10.0f };
     inline constexpr float k_MaxCenterDistance{ 100.0f };
 
-    // Follow shot defaults and limits (D417). Distance, height and side are world units, the lag is the half life of the spring in real seconds.
-    inline constexpr float k_DefaultFollowDistance{ 3.5f };
-    inline constexpr float k_DefaultFollowHeight{ 0.8f };
+    // Follow shot defaults (D417, D419): the chase of the first version, 3.6 wu behind and 13 degrees up. Azimuth and elevation are degrees, distance, side and
+    // look ahead world units, the spin degrees per second and the lag the half life of the spring in real seconds.
+    inline constexpr float k_DefaultFollowAzimuth{ 180.0f };
+    inline constexpr float k_DefaultFollowElevation{ 13.0f };
+    inline constexpr float k_DefaultFollowDistance{ 3.6f };
     inline constexpr float k_DefaultFollowSide{ 0.0f };
+    inline constexpr float k_DefaultFollowLookAhead{ 2.0f };
+    inline constexpr float k_DefaultFollowSpin{ 0.0f };
     inline constexpr float k_DefaultFollowLagSeconds{ 0.3f };
 
-    // How far ahead of the eye of the agent, along its aim, the follow camera looks.
-    inline constexpr float k_FollowLookAhead{ 2.0f };
+    // The elevation of a follow shot is held to this (the camera never looks exactly along Z), and above k_FollowTopDownElevation the yaw of the camera is the
+    // one of the frame instead of the one of the look vector, which is nothing when the camera is over its subject (D419).
+    inline constexpr float k_FollowMaxElevation{ 89.5f };
+    inline constexpr float k_FollowTopDownElevation{ 80.0f };
+
+    // The velocity in the plane under which the frame Motion keeps the last heading it had, in wu per second.
+    inline constexpr float k_FollowMotionMinSpeed{ 0.5f };
 
     // How far the camera stays in front of a wall. A wall closer than this to the head leaves the camera at the head, never behind the wall (D418).
     inline constexpr float k_FollowWallMargin{ 0.3f };
@@ -109,6 +128,41 @@ export namespace DevTools::Viewer::Director::Type
         float Value{ k_DefaultShotSeconds };
     };
 
+    // A named set of the fields of a Follow shot that the panel applies at once (D419). The lag is the default one.
+    struct FollowPreset
+    {
+        std::string_view Name{};
+        FollowFrame Frame{ FollowFrame::Aim };
+        float Azimuth{ 0.0f };
+        float Elevation{ 0.0f };
+        float Distance{ 0.0f };
+        float Side{ 0.0f };
+        float LookAhead{ 0.0f };
+        float Spin{ 0.0f };
+    };
+
+    // The presets of the follow shot, the one table of the panel and of the tests. The first is the default shot. The values are adjusted in game.
+    inline constexpr std::array<FollowPreset, 18> k_FollowPresets{ {
+        { "Chase", FollowFrame::Aim, 180.0f, 13.0f, 3.6f, 0.0f, 2.0f, 0.0f },
+        { "Shoulder right", FollowFrame::Aim, 180.0f, 10.0f, 2.6f, 0.7f, 2.0f, 0.0f },
+        { "Shoulder left", FollowFrame::Aim, 180.0f, 10.0f, 2.6f, -0.7f, 2.0f, 0.0f },
+        { "Front", FollowFrame::Aim, 0.0f, 10.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Left side", FollowFrame::Aim, 90.0f, 0.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Right side", FollowFrame::Aim, -90.0f, 0.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Front left high", FollowFrame::Aim, 45.0f, 35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Front left low", FollowFrame::Aim, 45.0f, -35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Front right high", FollowFrame::Aim, -45.0f, 35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Front right low", FollowFrame::Aim, -45.0f, -35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Back left high", FollowFrame::Aim, 135.0f, 35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Back left low", FollowFrame::Aim, 135.0f, -35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Back right high", FollowFrame::Aim, -135.0f, 35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Back right low", FollowFrame::Aim, -135.0f, -35.0f, 4.0f, 0.0f, 0.0f, 0.0f },
+        { "Top", FollowFrame::World, 0.0f, 89.5f, 8.0f, 0.0f, 0.0f, 0.0f },
+        { "Top follow aim", FollowFrame::Aim, 0.0f, 89.5f, 8.0f, 0.0f, 0.0f, 0.0f },
+        { "Bottom", FollowFrame::Aim, 0.0f, -89.5f, 6.0f, 0.0f, 0.0f, 0.0f },
+        { "Orbit", FollowFrame::World, 0.0f, 20.0f, 5.0f, 0.0f, 0.0f, 20.0f },
+    } };
+
     // One shot of the library. Fields of the other kinds are ignored.
     struct Shot
     {
@@ -134,12 +188,19 @@ export namespace DevTools::Viewer::Director::Type
         float StartDegrees{ 0.0f };
         float DegreesPerSecond{ k_DefaultDegreesPerSecond };
 
-        // Follow: the camera is FollowDistance behind the eye of the agent (along its aim, horizontal), FollowHeight above it and FollowSide to the right of
-        // the aim (negative to the left). The spring takes FollowLagSeconds to cover half of a change, 0 follows with no smoothing. FollowSecond is the
-        // second thing to frame.
+        // Follow (D419): the camera is on a sphere around the eye of the agent. FollowAzimuth turns around Z from the forward of FollowFrame (degrees, positive
+        // to the left like the yaw of the engine, 0 is in front of the subject looking back at it, 180 behind), FollowElevation goes up from the horizon
+        // (degrees, 90 over the subject, held to k_FollowMaxElevation) and FollowDistance is the radius. FollowSide moves the camera to the right of its own
+        // view (negative to the left), FollowLookAhead is how far along the forward of the frame from the subject the camera looks, FollowSpin adds degrees per
+        // second of real time to the azimuth (an orbit) and the spring takes FollowLagSeconds to cover half of a change, 0 follows with no smoothing.
+        // FollowSecond is the second thing to frame.
+        FollowFrame FollowFrameKind{ FollowFrame::Aim };
+        float FollowAzimuth{ k_DefaultFollowAzimuth };
+        float FollowElevation{ k_DefaultFollowElevation };
         float FollowDistance{ k_DefaultFollowDistance };
-        float FollowHeight{ k_DefaultFollowHeight };
         float FollowSide{ k_DefaultFollowSide };
+        float FollowLookAhead{ k_DefaultFollowLookAhead };
+        float FollowSpin{ k_DefaultFollowSpin };
         float FollowLagSeconds{ k_DefaultFollowLagSeconds };
         FollowTarget FollowSecond{ FollowTarget::None };
     };

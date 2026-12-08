@@ -55,8 +55,11 @@ namespace
     using DevTools::Viewer::Director::System::DescribeShotProgress;
     using DevTools::Viewer::Director::System::DirectorService;
     using DevTools::Viewer::Director::System::FindSequence;
+    using DevTools::Viewer::Director::System::ApplyFollowPreset;
+    using DevTools::Viewer::Director::System::FollowForwardOf;
     using DevTools::Viewer::Director::System::FollowHorizontalOf;
     using DevTools::Viewer::Director::System::FollowPose;
+    using DevTools::Viewer::Director::System::FollowYawPitch;
     using DevTools::Viewer::Director::System::FormatDirectorFile;
     using DevTools::Viewer::Director::System::IsRoundChange;
     using DevTools::Viewer::Director::System::IsShotValid;
@@ -86,6 +89,10 @@ namespace
     using DevTools::Viewer::Director::Type::DirectorFrame;
     using DevTools::Viewer::Director::Type::DirectorInput;
     using DevTools::Viewer::Director::Type::FollowAim;
+    using DevTools::Viewer::Director::Type::FollowFrame;
+    using DevTools::Viewer::Director::Type::FollowPreset;
+    using DevTools::Viewer::Director::Type::ShotYawPitch;
+    using DevTools::Viewer::Director::Type::k_FollowPresets;
     using DevTools::Viewer::Director::Type::FollowSubject;
     using DevTools::Viewer::Director::Type::FollowSubjectList;
     using DevTools::Viewer::Director::Type::FollowTarget;
@@ -1805,11 +1812,24 @@ namespace
         shot.Kind = ShotKind::Follow;
         shot.Name = "follow";
         shot.End = end;
-        shot.FollowDistance = distance;
-        shot.FollowHeight = height;
+
+        // The chase of the first version as a sphere (D419): behind (azimuth 180), the elevation and the distance of that height and distance. A negative
+        // distance stays negative, so a test can ask for an invalid shot.
+        shot.FollowFrameKind = FollowFrame::Aim;
+        shot.FollowAzimuth = 180.0f;
+        shot.FollowElevation = std::atan2(height, std::abs(distance)) * 180.0f / std::numbers::pi_v<float>;
+        shot.FollowDistance = distance < 0.0f ? distance : std::hypot(distance, height);
         shot.FollowSide = side;
+        shot.FollowLookAhead = 2.0f;
+        shot.FollowSpin = 0.0f;
         shot.FollowLagSeconds = lag;
         return shot;
+    }
+
+    // The pose a follow shot wants with the forward of its frame as the service takes it (the last one when the frame has none this frame).
+    auto PoseOf(const Shot& shot, const FollowSubject& subject, const Vec3& lastForward, double elapsedSeconds = 0.0) -> FollowAim
+    {
+        return FollowPose(shot, subject, FollowForwardOf(shot.FollowFrameKind, subject).value_or(lastForward), elapsedSeconds);
     }
 
     auto Subject(std::uint32_t handle, Vec3 eye, Vec3 aim) -> FollowSubject
@@ -1840,7 +1860,7 @@ TEST(DirectorTests, TheFollowPoseIsBehindTheAimAtTheDistanceAndTheHeight)
 
     // The agent aims along +Y and a little down.
     const Vec3 aim{ VecMath::Normalize(Vec3{ 0.0f, 1.0f, -0.3f }) };
-    const FollowAim pose{ FollowPose(shot, Subject(7, eye, aim), Vec3{ 1.0f, 0.0f, 0.0f }) };
+    const FollowAim pose{ PoseOf(shot, Subject(7, eye, aim), Vec3{ 1.0f, 0.0f, 0.0f }) };
 
     EXPECT_NEAR(HorizontalDistance(pose.Eye, eye), 3.5f, 1e-4f);
     EXPECT_NEAR(pose.Eye.Z - eye.Z, 0.8f, 1e-4f);
@@ -1857,16 +1877,16 @@ TEST(DirectorTests, ASidePositiveIsToTheRightOfTheAim)
 {
     // Aiming along +X with Z up, the right of the screen is -Y (Y is the left of the game).
     const Vec3 eye{ 0.0f, 0.0f, 0.0f };
-    const FollowAim over{ FollowPose(FollowShot(3.5f, 0.0f, 0.7f), Subject(1, eye, Vec3{ 1.0f, 0.0f, 0.0f }), Vec3{ 1.0f, 0.0f, 0.0f }) };
+    const FollowAim over{ PoseOf(FollowShot(3.5f, 0.0f, 0.7f), Subject(1, eye, Vec3{ 1.0f, 0.0f, 0.0f }), Vec3{ 1.0f, 0.0f, 0.0f }) };
     EXPECT_NEAR(over.Eye.Y, -0.7f, 1e-4f);
     EXPECT_NEAR(over.Eye.X, -3.5f, 1e-4f);
     EXPECT_NEAR(over.Look.Y, -0.7f, 1e-4f);
 
-    const FollowAim left{ FollowPose(FollowShot(3.5f, 0.0f, -0.7f), Subject(1, eye, Vec3{ 1.0f, 0.0f, 0.0f }), Vec3{ 1.0f, 0.0f, 0.0f }) };
+    const FollowAim left{ PoseOf(FollowShot(3.5f, 0.0f, -0.7f), Subject(1, eye, Vec3{ 1.0f, 0.0f, 0.0f }), Vec3{ 1.0f, 0.0f, 0.0f }) };
     EXPECT_NEAR(left.Eye.Y, 0.7f, 1e-4f);
 
     // Aiming along +Y the right is +X.
-    const FollowAim north{ FollowPose(FollowShot(3.5f, 0.0f, 0.7f), Subject(1, eye, Vec3{ 0.0f, 1.0f, 0.0f }), Vec3{ 1.0f, 0.0f, 0.0f }) };
+    const FollowAim north{ PoseOf(FollowShot(3.5f, 0.0f, 0.7f), Subject(1, eye, Vec3{ 0.0f, 1.0f, 0.0f }), Vec3{ 1.0f, 0.0f, 0.0f }) };
     EXPECT_NEAR(north.Eye.X, 0.7f, 1e-4f);
 }
 
@@ -1878,7 +1898,7 @@ TEST(DirectorTests, AVerticalAimKeepsTheLastHeading)
     ExpectNear(*FollowHorizontalOf(Vec3{ 3.0f, 4.0f, 9.0f }), Vec3{ 0.6f, 0.8f, 0.0f });
 
     const Vec3 eye{ 5.0f, 5.0f, 5.0f };
-    const FollowAim pose{ FollowPose(FollowShot(4.0f, 1.0f, 0.0f), Subject(1, eye, Vec3{ 0.0f, 0.0f, 1.0f }), Vec3{ 0.0f, 1.0f, 0.0f }) };
+    const FollowAim pose{ PoseOf(FollowShot(4.0f, 1.0f, 0.0f), Subject(1, eye, Vec3{ 0.0f, 0.0f, 1.0f }), Vec3{ 0.0f, 1.0f, 0.0f }) };
 
     // Behind the last heading (+Y), looking straight up from the eye.
     EXPECT_NEAR(pose.Eye.X, 5.0f, 1e-4f);
@@ -1966,49 +1986,363 @@ TEST(DirectorTests, TheAnswerOfTheAiThreadIsUsedOnlyForTheSameAgentAClosedDirect
 TEST(DirectorTests, TheFollowShotGoesAroundTheFileAndInvalidLinesAreCounted)
 {
     Shot shot{ FollowShot(5.0f, 1.25f, 0.7f, 0.5f, Rounds(2.0f)) };
+    shot.FollowFrameKind = FollowFrame::Motion;
+    shot.FollowAzimuth = -45.0f;
+    shot.FollowElevation = 20.0f;
+    shot.FollowDistance = 5.0f;
+    shot.FollowLookAhead = 0.0f;
+    shot.FollowSpin = 12.5f;
     shot.FollowSecond = FollowTarget::OwnStand;
 
-    const DirectorFile file{ FileOf({ shot, FollowShot() }) };
+    Shot chase{};
+    chase.Kind = ShotKind::Follow;
+    chase.Name = "follow";
+
+    const DirectorFile file{ FileOf({ shot, chase }) };
     const std::string text{ FormatDirectorFile(file) };
 
-    EXPECT_NE(text.find("shot|1|follow|follow|on|r 2|5.000 1.250 0.700 0.500|own_stand\n"), std::string::npos);
-    EXPECT_NE(text.find("shot|2|follow|follow|on|s 20|3.500 0.800 0.000 0.300|none\n"), std::string::npos);
+    EXPECT_NE(text.find("shot|1|follow|follow|on|r 2|motion -45.000 20.000 5.000 0.700 0.000 12.500 0.500|agent|own_stand\n"), std::string::npos);
+    EXPECT_NE(text.find("shot|2|follow|follow|on|s 20|aim 180.000 13.000 3.600 0.000 2.000 0.000 0.300|agent|none\n"), std::string::npos);
 
     const auto parsed{ ParseDirectorFile(text) };
     EXPECT_EQ(parsed.Skipped, 0u);
     ASSERT_EQ(parsed.File.Shots.size(), 2u);
-    EXPECT_EQ(parsed.File.Shots[0].Kind, ShotKind::Follow);
-    EXPECT_FLOAT_EQ(parsed.File.Shots[0].FollowDistance, 5.0f);
-    EXPECT_FLOAT_EQ(parsed.File.Shots[0].FollowHeight, 1.25f);
-    EXPECT_FLOAT_EQ(parsed.File.Shots[0].FollowSide, 0.7f);
-    EXPECT_FLOAT_EQ(parsed.File.Shots[0].FollowLagSeconds, 0.5f);
-    EXPECT_EQ(parsed.File.Shots[0].FollowSecond, FollowTarget::OwnStand);
-    EXPECT_EQ(parsed.File.Shots[0].End.Kind, ShotEndKind::Rounds);
+    const Shot& back{ parsed.File.Shots[0] };
+    EXPECT_EQ(back.Kind, ShotKind::Follow);
+    EXPECT_EQ(back.FollowFrameKind, FollowFrame::Motion);
+    EXPECT_FLOAT_EQ(back.FollowAzimuth, -45.0f);
+    EXPECT_FLOAT_EQ(back.FollowElevation, 20.0f);
+    EXPECT_FLOAT_EQ(back.FollowDistance, 5.0f);
+    EXPECT_FLOAT_EQ(back.FollowSide, 0.7f);
+    EXPECT_FLOAT_EQ(back.FollowLookAhead, 0.0f);
+    EXPECT_FLOAT_EQ(back.FollowSpin, 12.5f);
+    EXPECT_FLOAT_EQ(back.FollowLagSeconds, 0.5f);
+    EXPECT_EQ(back.FollowSecond, FollowTarget::OwnStand);
+    EXPECT_EQ(back.End.Kind, ShotEndKind::Rounds);
     EXPECT_EQ(parsed.File.Shots[1].FollowSecond, FollowTarget::None);
+    EXPECT_EQ(parsed.File.Shots[1].FollowFrameKind, FollowFrame::Aim);
 
     for (const std::string_view second : { "enemy_flag", "own_flag", "enemy_stand", "NONE" })
     {
-        const auto each{ ParseDirectorFile(std::format("version 2\nshot|1|follow|a|on|s 5|3 1 0 0.3|{}", second)) };
+        const auto each{ ParseDirectorFile(std::format("version 2\nshot|1|follow|a|on|s 5|WORLD 0 30 3 0 0 0 0.3|Agent|{}", second)) };
         EXPECT_EQ(each.Skipped, 0u) << second;
     }
 
     const auto invalid{ ParseDirectorFile(
         "version 2\n"
-        "shot|1|follow|negative distance|on|s 5|-1 1 0 0.3|none\n"
-        "shot|2|follow|negative lag|on|s 5|3 1 0 -0.1|none\n"
-        "shot|3|follow|unknown second|on|s 5|3 1 0 0.3|moon\n"
-        "shot|4|follow|not finite|on|s 5|3 inf 0 0.3|none\n"
-        "shot|5|follow|three numbers|on|s 5|3 1 0|none\n"
-        "shot|6|follow|no second|on|s 5|3 1 0 0.3\n"
-        "shot|7|follow|ok|on|s 5|0 -1 -0.5 0|none") };
+        "shot|1|follow|negative distance|on|s 5|aim 180 10 -1 0 2 0 0.3|agent|none\n"
+        "shot|2|follow|negative lag|on|s 5|aim 180 10 3 0 2 0 -0.1|agent|none\n"
+        "shot|3|follow|unknown second|on|s 5|aim 180 10 3 0 2 0 0.3|agent|moon\n"
+        "shot|4|follow|not finite|on|s 5|aim 180 inf 3 0 2 0 0.3|agent|none\n"
+        "shot|5|follow|six numbers|on|s 5|aim 180 10 3 0 2 0|agent|none\n"
+        "shot|6|follow|unknown frame|on|s 5|sky 180 10 3 0 2 0 0.3|agent|none\n"
+        "shot|7|follow|unknown subject|on|s 5|aim 180 10 3 0 2 0 0.3|own_flag|none\n"
+        "shot|8|follow|negative look ahead|on|s 5|aim 180 10 3 0 -2 0 0.3|agent|none\n"
+        "shot|9|follow|no frame|on|s 5|180 10 3 0 2 0 0.3 0|agent|none\n"
+        "shot|10|follow|no second|on|s 5|aim 180 10 3 0 2 0 0.3|agent\n"
+        "shot|11|follow|ok|on|s 5|aim 0 -120 0 -0.5 0 -90 0|agent|none") };
 
-    EXPECT_EQ(invalid.Skipped, 6u);
+    EXPECT_EQ(invalid.Skipped, 10u);
     ASSERT_EQ(invalid.File.Shots.size(), 1u);
-    EXPECT_EQ(invalid.File.Shots[0].Id, 7u);
+    EXPECT_EQ(invalid.File.Shots[0].Id, 11u);
 
     EXPECT_TRUE(IsShotValid(FollowShot()));
     EXPECT_FALSE(IsShotValid(FollowShot(-0.1f)));
     EXPECT_FALSE(IsShotValid(FollowShot(3.5f, 0.8f, 0.0f, -1.0f)));
+}
+
+TEST(DirectorTests, ALineOfTheFirstFollowFormatIsMigratedToTheSphereAndWrittenInTheNewOne)
+{
+    const auto parsed{ ParseDirectorFile(
+        "version 2\n"
+        "shot|1|follow|old|on|s 5|3.5 0.8 0.7 0.4|enemy_flag\n"
+        "shot|2|follow|old invalid|on|s 5|-1 0.8 0 0.3|none\n"
+        "shot|3|follow|old unknown|on|s 5|3.5 0.8 0 0.3|moon\n"
+        "shot|4|follow|old low|on|s 5|4 -1 0 0|none") };
+
+    EXPECT_EQ(parsed.Skipped, 2u);
+    ASSERT_EQ(parsed.File.Shots.size(), 2u);
+
+    const Shot& old{ parsed.File.Shots[0] };
+    EXPECT_EQ(old.FollowFrameKind, FollowFrame::Aim);
+    EXPECT_FLOAT_EQ(old.FollowAzimuth, 180.0f);
+    EXPECT_NEAR(old.FollowElevation, std::atan2(0.8f, 3.5f) * 180.0f / std::numbers::pi_v<float>, 1e-4f);
+    EXPECT_NEAR(old.FollowDistance, std::hypot(3.5f, 0.8f), 1e-5f);
+    EXPECT_FLOAT_EQ(old.FollowSide, 0.7f);
+    EXPECT_FLOAT_EQ(old.FollowLookAhead, 2.0f);
+    EXPECT_FLOAT_EQ(old.FollowSpin, 0.0f);
+    EXPECT_FLOAT_EQ(old.FollowLagSeconds, 0.4f);
+    EXPECT_EQ(old.FollowSecond, FollowTarget::EnemyFlag);
+    EXPECT_LT(parsed.File.Shots[1].FollowElevation, 0.0f);
+
+    // The pose of the migrated shot is the one the old line gave: 3.5 behind and 0.8 above.
+    const FollowAim pose{ PoseOf(old, Subject(1, Vec3{ 0.0f, 0.0f, 0.0f }, Vec3{ 1.0f, 0.0f, 0.0f }), Vec3{ 1.0f, 0.0f, 0.0f }) };
+    EXPECT_NEAR(pose.Eye.X, -3.5f, 1e-3f);
+    EXPECT_NEAR(pose.Eye.Z, 0.8f, 1e-3f);
+    EXPECT_NEAR(pose.Eye.Y, -0.7f, 1e-3f);
+
+    // The next save is the new format, and what it writes reads back the same.
+    const std::string text{ FormatDirectorFile(parsed.File) };
+    EXPECT_NE(text.find("|aim 180.000 12.875 3.590 0.700 2.000 0.000 0.400|agent|enemy_flag\n"), std::string::npos);
+    EXPECT_EQ(text.find("0.800"), std::string::npos);
+
+    const auto again{ ParseDirectorFile(text) };
+    EXPECT_EQ(again.Skipped, 0u);
+    ASSERT_EQ(again.File.Shots.size(), 2u);
+    EXPECT_NEAR(again.File.Shots[0].FollowElevation, old.FollowElevation, 1e-3f);
+    EXPECT_NEAR(again.File.Shots[0].FollowDistance, old.FollowDistance, 1e-3f);
+}
+
+TEST(DirectorTests, TheFollowPresetsAreValidDistinctAndTheFirstIsTheDefaultShot)
+{
+    std::set<std::string_view> names{};
+
+    for (const FollowPreset& preset : k_FollowPresets)
+    {
+        EXPECT_FALSE(preset.Name.empty());
+        EXPECT_TRUE(names.insert(preset.Name).second) << preset.Name;
+
+        Shot shot{ FollowShot() };
+        shot = ApplyFollowPreset(shot, preset);
+        EXPECT_TRUE(IsShotValid(shot)) << preset.Name;
+        EXPECT_EQ(shot.FollowFrameKind, preset.Frame);
+        EXPECT_FLOAT_EQ(shot.FollowAzimuth, preset.Azimuth);
+        EXPECT_FLOAT_EQ(shot.FollowElevation, preset.Elevation);
+        EXPECT_FLOAT_EQ(shot.FollowDistance, preset.Distance);
+        EXPECT_FLOAT_EQ(shot.FollowSide, preset.Side);
+        EXPECT_FLOAT_EQ(shot.FollowLookAhead, preset.LookAhead);
+        EXPECT_FLOAT_EQ(shot.FollowSpin, preset.Spin);
+        EXPECT_FLOAT_EQ(shot.FollowLagSeconds, 0.3f);
+        EXPECT_LE(std::abs(preset.Elevation), 89.5f);
+        EXPECT_EQ(shot.Name, "follow");
+
+        // What is kept: the name, the end and the second.
+        const DirectorFile file{ FileOf({ shot }) };
+        const auto parsed{ ParseDirectorFile(FormatDirectorFile(file)) };
+        EXPECT_EQ(parsed.Skipped, 0u) << preset.Name;
+    }
+
+    EXPECT_EQ(names.size(), k_FollowPresets.size());
+
+    // The first preset is what a new shot is.
+    Shot fresh{};
+    fresh.Kind = ShotKind::Follow;
+    const Shot chase{ ApplyFollowPreset(fresh, k_FollowPresets[0]) };
+    EXPECT_EQ(k_FollowPresets[0].Name, "Chase");
+    EXPECT_EQ(chase.FollowFrameKind, fresh.FollowFrameKind);
+    EXPECT_FLOAT_EQ(chase.FollowAzimuth, fresh.FollowAzimuth);
+    EXPECT_FLOAT_EQ(chase.FollowElevation, fresh.FollowElevation);
+    EXPECT_FLOAT_EQ(chase.FollowDistance, fresh.FollowDistance);
+    EXPECT_FLOAT_EQ(chase.FollowLookAhead, fresh.FollowLookAhead);
+}
+
+TEST(DirectorTests, TheFramesGiveTheForwardOfTheAimOfTheMotionOrTheWorld)
+{
+    FollowSubject subject{ Subject(1, Vec3{}, Vec3{ 3.0f, 4.0f, 9.0f }) };
+    subject.Velocity = Vec3{ 0.0f, 0.3f, 0.0f };
+
+    ASSERT_TRUE(FollowForwardOf(FollowFrame::Aim, subject).has_value());
+    ExpectNear(*FollowForwardOf(FollowFrame::Aim, subject), Vec3{ 0.6f, 0.8f, 0.0f });
+
+    // Motion: slower than 0.5 wu/s has no heading (the last one is used), faster gives the horizontal of the velocity.
+    EXPECT_FALSE(FollowForwardOf(FollowFrame::Motion, subject).has_value());
+    subject.Velocity = Vec3{ 0.0f, 2.0f, 5.0f };
+    ASSERT_TRUE(FollowForwardOf(FollowFrame::Motion, subject).has_value());
+    ExpectNear(*FollowForwardOf(FollowFrame::Motion, subject), Vec3{ 0.0f, 1.0f, 0.0f });
+    subject.Velocity = Vec3{ std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f };
+    EXPECT_FALSE(FollowForwardOf(FollowFrame::Motion, subject).has_value());
+
+    // World: always +X, whatever the agent does.
+    ASSERT_TRUE(FollowForwardOf(FollowFrame::World, subject).has_value());
+    ExpectNear(*FollowForwardOf(FollowFrame::World, subject), Vec3{ 1.0f, 0.0f, 0.0f });
+
+    // A vertical aim has none in the Aim frame.
+    subject.Aim = Vec3{ 0.0f, 0.0f, 1.0f };
+    EXPECT_FALSE(FollowForwardOf(FollowFrame::Aim, subject).has_value());
+}
+
+TEST(DirectorTests, TheSphericalPoseTurnsFromTheForwardToTheLeftAndRisesWithTheElevation)
+{
+    Shot shot{ FollowShot(4.0f, 0.0f, 0.0f) };
+    shot.FollowElevation = 0.0f;
+    shot.FollowDistance = 4.0f;
+
+    const Vec3 forward{ 1.0f, 0.0f, 0.0f };
+    const FollowSubject subject{ Subject(1, Vec3{ 1.0f, 2.0f, 3.0f }, forward) };
+
+    const auto eyeAt = [&](float azimuth, float elevation)
+    {
+        shot.FollowAzimuth = azimuth;
+        shot.FollowElevation = elevation;
+        return FollowPose(shot, subject, forward, 0.0).Eye;
+    };
+
+    // 0 is in front of the subject, 90 to its left (+Y), 180 behind it and -90 to its right.
+    ExpectNear(eyeAt(0.0f, 0.0f), Vec3{ 5.0f, 2.0f, 3.0f });
+    ExpectNear(eyeAt(90.0f, 0.0f), Vec3{ 1.0f, 6.0f, 3.0f });
+    ExpectNear(eyeAt(180.0f, 0.0f), Vec3{ -3.0f, 2.0f, 3.0f });
+    ExpectNear(eyeAt(-90.0f, 0.0f), Vec3{ 1.0f, -2.0f, 3.0f });
+
+    // The elevation goes up from the horizon at the same distance; 90 is held to 89.5, over the subject, and negative goes under it.
+    const Vec3 up{ eyeAt(180.0f, 90.0f) };
+    EXPECT_NEAR(up.X, 1.0f - 4.0f * std::cos(89.5f * std::numbers::pi_v<float> / 180.0f), 1e-4f);
+    EXPECT_NEAR(up.Z, 3.0f + 4.0f * std::sin(89.5f * std::numbers::pi_v<float> / 180.0f), 1e-4f);
+    EXPECT_NEAR(VecMath::Distance(up, Vec3{ 1.0f, 2.0f, 3.0f }), 4.0f, 1e-3f);
+    EXPECT_NEAR(eyeAt(180.0f, 30.0f).Z, 3.0f + 2.0f, 1e-4f);
+    EXPECT_LT(eyeAt(180.0f, -89.9f).Z, 3.0f - 3.99f);
+
+    // The frame turns the whole thing: the same azimuth with the forward along +Y goes to -X for 90.
+    shot.FollowAzimuth = 90.0f;
+    shot.FollowElevation = 0.0f;
+    ExpectNear(FollowPose(shot, subject, Vec3{ 0.0f, 1.0f, 0.0f }, 0.0).Eye, Vec3{ -3.0f, 2.0f, 3.0f });
+
+    // Side is to the right of the camera: from the left (azimuth 90, looking along -Y) the right of the screen is -X.
+    shot.FollowSide = 0.7f;
+    ExpectNear(FollowPose(shot, subject, forward, 0.0).Eye, Vec3{ 0.3f, 6.0f, 3.0f });
+    EXPECT_NEAR(FollowPose(shot, subject, forward, 0.0).Look.X, 1.0f + 2.0f - 0.7f, 1e-4f);
+}
+
+TEST(DirectorTests, TheSpinAddsDegreesPerSecondOfRealTimeToTheAzimuth)
+{
+    Shot shot{ FollowShot(4.0f, 0.0f, 0.0f) };
+    shot.FollowAzimuth = 0.0f;
+    shot.FollowElevation = 0.0f;
+    shot.FollowDistance = 4.0f;
+    shot.FollowSpin = 30.0f;
+
+    const Vec3 forward{ 1.0f, 0.0f, 0.0f };
+    const FollowSubject subject{ Subject(1, Vec3{}, forward) };
+
+    ExpectNear(FollowPose(shot, subject, forward, 0.0).Eye, Vec3{ 4.0f, 0.0f, 0.0f });
+    ExpectNear(FollowPose(shot, subject, forward, 3.0).Eye, Vec3{ 0.0f, 4.0f, 0.0f });
+    ExpectNear(FollowPose(shot, subject, forward, 6.0).Eye, Vec3{ -4.0f, 0.0f, 0.0f });
+
+    // A whole turn is the start again, and a time that is not a number counts as zero.
+    ExpectNear(FollowPose(shot, subject, forward, 12.0).Eye, Vec3{ 4.0f, 0.0f, 0.0f });
+    ExpectNear(FollowPose(shot, subject, forward, std::numeric_limits<double>::quiet_NaN()).Eye, Vec3{ 4.0f, 0.0f, 0.0f });
+}
+
+TEST(DirectorTests, ACameraOverItsSubjectTakesItsYawFromTheFrameAndTheOthersFromTheLookVector)
+{
+    Shot shot{ FollowShot() };
+    shot.FollowElevation = 89.5f;
+    shot.FollowAzimuth = 0.0f;
+    shot.FollowDistance = 8.0f;
+    shot.FollowLookAhead = 0.0f;
+
+    const FollowSubject subject{ Subject(1, Vec3{ 5.0f, 5.0f, 5.0f }, Vec3{ 0.0f, 1.0f, 0.0f }) };
+
+    // The frame Aim turns with the agent: aiming along +Y the top of the screen is +Y (yaw 90 degrees), along +X it is +X.
+    const Vec3 north{ 0.0f, 1.0f, 0.0f };
+    FollowAim pose{ FollowPose(shot, subject, north, 0.0) };
+    ShotYawPitch angles{ FollowYawPitch(shot, pose, north) };
+    EXPECT_NEAR(angles.Yaw, std::numbers::pi_v<float> / 2.0f, 1e-4f);
+    EXPECT_NEAR(angles.Pitch, -89.5f * std::numbers::pi_v<float> / 180.0f, 1e-3f);
+
+    const Vec3 east{ 1.0f, 0.0f, 0.0f };
+    pose = FollowPose(shot, subject, east, 0.0);
+    EXPECT_NEAR(FollowYawPitch(shot, pose, east).Yaw, 0.0f, 1e-4f);
+
+    // From under the subject too: the pitch looks up.
+    shot.FollowElevation = -89.5f;
+    pose = FollowPose(shot, subject, north, 0.0);
+    angles = FollowYawPitch(shot, pose, north);
+    EXPECT_NEAR(angles.Yaw, std::numbers::pi_v<float> / 2.0f, 1e-4f);
+    EXPECT_NEAR(angles.Pitch, 89.5f * std::numbers::pi_v<float> / 180.0f, 1e-3f);
+
+    // A camera that is not over its subject takes the yaw of the vector: from the left (azimuth 90) it looks at -Y, whatever the forward says.
+    shot.FollowElevation = 10.0f;
+    shot.FollowAzimuth = 90.0f;
+    pose = FollowPose(shot, subject, east, 0.0);
+    EXPECT_NEAR(FollowYawPitch(shot, pose, east).Yaw, -std::numbers::pi_v<float> / 2.0f, 1e-4f);
+}
+
+TEST(DirectorTests, AFollowShotMeasuredInTheMotionFrameKeepsItsHeadingWhenTheAgentStops)
+{
+    Rig rig{};
+    Shot shot{ FollowShot(4.0f, 0.0f, 0.0f, 0.0f, Hold()) };
+    shot.FollowFrameKind = FollowFrame::Motion;
+    rig.Store.SetFile(FileOf({ shot }));
+    Play(rig.Store);
+
+    const std::vector<RosterEntry> roster{ Bot(10, 0) };
+    const auto subjectMoving = [](Vec3 velocity) { return FollowSubject{ .PlayerHandle = 10, .Eye = Vec3{}, .Aim = Vec3{ 1.0f, 0.0f, 0.0f }, .Velocity = velocity }; };
+    std::optional<WallResult> answer{};
+    const auto runWith = [&](double time, Vec3 velocity)
+    {
+        const FollowSubjectList subjects{ Subjects({ subjectMoving(velocity) }) };
+        DirectorInput input{ FollowInput(time, roster, subjects) };
+        input.Wall = answer;
+        const DirectorFrame frame{ rig.Service.Update(input) };
+
+        // The free ray the AI thread would answer to the one of this frame.
+        answer = frame.Wall ? std::optional<WallResult>{ WallResult{ .Player = 10, .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = At(time) } } : std::nullopt;
+        return frame;
+    };
+
+    // The first frame asks for the ray (no shot); running along +Y the camera is 4 wu behind the motion, at -Y, whatever the aim says.
+    runWith(0.0, Vec3{ 0.0f, 5.0f, 0.0f });
+    DirectorFrame frame{ runWith(0.05, Vec3{ 0.0f, 5.0f, 0.0f }) };
+    ASSERT_TRUE(frame.HasShot);
+    ExpectNear(frame.Eye, Vec3{ 0.0f, -4.0f, 0.0f });
+
+    // The agent stops: the last heading holds.
+    frame = runWith(0.1, Vec3{ 0.0f, 0.0f, 0.0f });
+    ExpectNear(frame.Eye, Vec3{ 0.0f, -4.0f, 0.0f });
+}
+
+TEST(DirectorTests, ASpringThatLagsFarBehindTheWantedPoseStillUsesTheWallAnswerAndTheEyeNeverHoldsAndJumps)
+{
+    // The agent turns 120 degrees per second and the camera, 3.5 wu behind it with a lag of 0.3 s, trails the wanted pose by about 40 degrees: more than the
+    // 25 degrees the cosine of the answer allows between the wanted direction and the one of the eye. A wall is the plane x = -2.
+    Rig rig{};
+    rig.Store.SetFile(FileOf({ FollowShot(3.5f, 0.0f, 0.0f, 0.3f, Hold()) }));
+    Play(rig.Store);
+
+    const std::vector<RosterEntry> roster{ Bot(10, 0) };
+    const float turn{ 120.0f * std::numbers::pi_v<float> / 180.0f };
+
+    std::optional<WallResult> answer{};
+    std::optional<Vec3> last{};
+    float biggestJump{ 0.0f };
+    float farthestInto{ 0.0f };
+    float farthestOut{ 0.0f };
+
+    for (int index = 0; index < 240; ++index)
+    {
+        const double time{ index / 60.0 };
+        const float angle{ turn * static_cast<float>(time) };
+        const FollowSubjectList subjects{ Subjects({ Subject(10, Vec3{ 0.0f, 0.0f, 0.0f }, Vec3{ std::cos(angle), std::sin(angle), 0.0f }) }) };
+
+        DirectorInput input{ FollowInput(time, roster, subjects) };
+        input.Wall = answer;
+        const DirectorFrame frame{ rig.Service.Update(input) };
+
+        if (frame.HasShot)
+        {
+            if (last) biggestJump = (std::max)(biggestJump, VecMath::Distance(*last, frame.Eye));
+            last = frame.Eye;
+
+            // The eye never goes through the plane, and it goes out again to the spring distance where the wall is not on its way.
+            farthestInto = (std::min)(farthestInto, frame.Eye.X);
+            farthestOut = (std::max)(farthestOut, VecMath::Length(frame.Eye));
+        }
+
+        // The wall answers the ray of the frame before: the plane x = -2 along its direction, nothing when the ray goes away from it.
+        answer = std::nullopt;
+        if (frame.Wall)
+        {
+            const WallRequest& request{ *frame.Wall };
+            std::optional<float> hit{};
+            if (request.Direction.X < -1e-3f && 2.0f / -request.Direction.X <= request.Length) hit = 2.0f / -request.Direction.X;
+
+            answer = WallResult{ .Player = request.Player, .Direction = request.Direction, .Length = request.Length, .Hit = hit, .Stamp = At(time) };
+        }
+    }
+
+    EXPECT_GT(farthestInto, -1.95f);
+    EXPECT_LT(biggestJump, 0.3f);
+    EXPECT_GT(farthestOut, 2.3f);
 }
 
 TEST(DirectorTests, AFollowShotIsSkippedWithoutLiveBotsLikeAPovShot)
