@@ -60,12 +60,7 @@ namespace Engine::Base::Memory::Hook
     {
         const auto module{ reinterpret_cast<std::uintptr_t>(GetModuleHandleW(k_GameModuleName)) };
 
-        // note: The game module is loaded again for every match, so the slot is resolved again when the base changes.
-        if (module != m_Module)
-        {
-            m_Module = module;
-            m_TlsSlot = module != 0 ? ResolveSlot(m_AOBService.FindPattern(k_TelemetryIdModifier)) : nullptr;
-        }
+        this->UpdateModule(module);
 
         const std::uintptr_t interpolationBuffer{ module != 0 ? module + k_InterpolationBufferRva : 0 };
 
@@ -75,6 +70,22 @@ namespace Engine::Base::Memory::Hook
         if (publishedContext != 0) return this->ReadContext(publishedContext, interpolationBuffer, ClockSource::Published);
 
         return FrameClock{};
+    }
+
+    auto FrameClockReader::ReadOwnContext() -> std::uintptr_t
+    {
+        this->UpdateModule(reinterpret_cast<std::uintptr_t>(GetModuleHandleW(k_GameModuleName)));
+
+        return ContextOfThread(m_TlsSlot);
+    }
+
+    // note: The game module is loaded again for every match, so the slot is resolved again when the base changes.
+    auto FrameClockReader::UpdateModule(std::uintptr_t module) -> void
+    {
+        if (module == m_Module) return;
+
+        m_Module = module;
+        m_TlsSlot = module != 0 ? ResolveSlot(m_AOBService.FindPattern(k_TelemetryIdModifier)) : nullptr;
     }
 
     auto FrameClockReader::ReadContext(std::uintptr_t context, std::uintptr_t interpolationBuffer, ClockSource source) -> FrameClock

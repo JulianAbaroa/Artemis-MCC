@@ -625,6 +625,7 @@ namespace Engine::Base::Puppet::System
     auto PuppetService::Publish() -> void
     {
         m_Status.Alive = static_cast<std::uint32_t>(m_Puppets.size());
+        m_Status.FirstHandle = m_Puppets.empty() ? k_NoHandle : m_Puppets.front().Handle;
         m_StatusStore.Publish(m_Status);
     }
 

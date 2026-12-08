@@ -128,6 +128,8 @@ export namespace Mod
             .m_AnnouncerStore = m_Base.m_AnnouncerStore,
             .m_PuppetRequestStore = m_Base.m_PuppetRequestStore,
             .m_PuppetStatusStore = m_Base.m_PuppetStatusStore,
+            .m_RenderProbeService = m_Base.m_RenderProbeService,
+            .m_RenderProbeStore = m_Base.m_RenderProbeStore,
             .m_LifecycleService = m_Base.m_LifecycleService,
             .m_LifecycleStore = m_Base.m_LifecycleStore,
             .m_MatchConfigStore = m_Match.m_MatchConfigStore,

@@ -28,6 +28,7 @@ export namespace DevTools::Workbench::Viewer::System
         using ObservedPlayerStore = Services::Observed::State::ObservedPlayerStore;
         using PuppetRequestStore = Engine::Base::Puppet::State::PuppetRequestStore;
         using PuppetStatusStore = Engine::Base::Puppet::State::PuppetStatusStore;
+        using RenderProbeStore = Engine::Base::Puppet::State::RenderProbeStore;
         using TickStore = Bridge::Codec::Tick::State::TickStore;
 
         using DirectorFile = DevTools::Viewer::Director::Type::DirectorFile;
@@ -47,7 +48,8 @@ export namespace DevTools::Workbench::Viewer::System
     public:
         // Builds the tooltip of each layer from the flag table.
         ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
-            InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore, PuppetStatusStore& puppetStatusStore);
+            InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore, PuppetStatusStore& puppetStatusStore,
+            RenderProbeStore& renderProbeStore);
         ~ViewerUIService() = default;
 
         ViewerUIService(const ViewerUIService&) = delete;
@@ -65,6 +67,7 @@ export namespace DevTools::Workbench::Viewer::System
         DirectorStore& m_DirectorStore;
         PuppetRequestStore& m_PuppetRequestStore;
         PuppetStatusStore& m_PuppetStatusStore;
+        RenderProbeStore& m_RenderProbeStore;
 
         // The name typed for the next New or Rename of a sequence.
         std::array<char, k_SequenceNameSize> m_SequenceName{};

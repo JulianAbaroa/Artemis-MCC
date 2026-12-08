@@ -20,10 +20,25 @@ namespace
     using Engine::Base::Puppet::State::PuppetRequestStore;
     using Engine::Base::Puppet::State::PuppetStatusStore;
     using Engine::Base::Puppet::System::CanCopyBlock;
+    using Engine::Base::Puppet::System::CompareContexts;
     using Engine::Base::Puppet::System::CountPuppetNodes;
     using Engine::Base::Puppet::System::DecidePuppetActions;
     using Engine::Base::Puppet::System::FindInterpolationSlot;
+    using Engine::Base::Puppet::System::IsFrameNearLimit;
+    using Engine::Base::Puppet::System::IsNearCacheLimit;
     using Engine::Base::Puppet::System::IsRenderSlotNodeCountValid;
+    using Engine::Base::Puppet::System::MakeFrameRecord;
+    using Engine::Base::Puppet::System::MergeFrameRecords;
+    using Engine::Base::Puppet::System::PushRenderFrame;
+    using Engine::Base::Puppet::System::SummarizeRenderWindow;
+    using Engine::Base::Puppet::Type::ContextRelation;
+    using Engine::Base::Puppet::Type::RenderCacheSample;
+    using Engine::Base::Puppet::Type::RenderContextView;
+    using Engine::Base::Puppet::Type::RenderFrameRecord;
+    using Engine::Base::Puppet::Type::RenderFrameWindow;
+    using Engine::Base::Puppet::Type::k_FrameCacheNormalLimit;
+    using Engine::Base::Puppet::Type::k_NearLimitMargin;
+    using Engine::Base::Puppet::Type::k_RenderWindowFrames;
     using Engine::Base::Puppet::System::PlacePuppet;
     using Engine::Base::Puppet::System::TranslateBoneMatrix;
     using Engine::Base::Puppet::Type::PuppetStatus;
@@ -300,4 +315,85 @@ TEST(PuppetProbeTests, TheServiceWithoutTheGameInstallsNothingAndDropsTheRequest
     EXPECT_EQ(base.m_PuppetStatusStore.Get().Created, 0u);
 
     base.m_PuppetService.Uninstall();
+}
+
+TEST(PuppetProbeTests, TheContextsOfTheRenderAndOfTheGameAreComparedByAddressAndByTable)
+{
+    const RenderContextView game{ .IsRead = true, .Address = 0x1000, .Table = 0x9000 };
+
+    EXPECT_EQ(CompareContexts(RenderContextView{ .IsRead = true, .Address = 0x1000, .Table = 0x9000 }, game), ContextRelation::Same);
+    EXPECT_EQ(CompareContexts(RenderContextView{ .IsRead = true, .Address = 0x2000, .Table = 0x9000 }, game), ContextRelation::SameTable);
+    EXPECT_EQ(CompareContexts(RenderContextView{ .IsRead = true, .Address = 0x2000, .Table = 0xA000 }, game), ContextRelation::Different);
+    // A table of 0 is no table: two contexts with none are not a mirror.
+    EXPECT_EQ(CompareContexts(RenderContextView{ .IsRead = true, .Address = 0x2000, .Table = 0 }, RenderContextView{ .IsRead = true, .Address = 0x3000, .Table = 0 }), ContextRelation::Different);
+    EXPECT_EQ(CompareContexts(RenderContextView{}, game), ContextRelation::Unknown);
+    EXPECT_EQ(CompareContexts(game, RenderContextView{}), ContextRelation::Unknown);
+}
+
+TEST(PuppetProbeTests, TheCacheIsNearTheLimitWithinTheMarginOrPastIt)
+{
+    EXPECT_FALSE(IsNearCacheLimit(k_FrameCacheNormalLimit - k_NearLimitMargin - 1, k_FrameCacheNormalLimit, k_NearLimitMargin));
+    EXPECT_TRUE(IsNearCacheLimit(k_FrameCacheNormalLimit - k_NearLimitMargin, k_FrameCacheNormalLimit, k_NearLimitMargin));
+    EXPECT_TRUE(IsNearCacheLimit(k_FrameCacheNormalLimit, k_FrameCacheNormalLimit, k_NearLimitMargin));
+    EXPECT_TRUE(IsNearCacheLimit(k_FrameCacheNormalLimit + 1, k_FrameCacheNormalLimit, k_NearLimitMargin));
+}
+
+TEST(PuppetProbeTests, AFrameRecordHasTheListFullOnlyWhenTheCountReachesTheCapacity)
+{
+    EXPECT_FALSE(MakeFrameRecord(RenderCacheSample{ .IsRead = true, .Used = 10, .ObjectCount = 1023, .ObjectCapacity = 1024 }).IsListFull);
+    EXPECT_TRUE(MakeFrameRecord(RenderCacheSample{ .IsRead = true, .Used = 10, .ObjectCount = 1024, .ObjectCapacity = 1024 }).IsListFull);
+    EXPECT_FALSE(MakeFrameRecord(RenderCacheSample{ .IsRead = true, .Used = 10, .ObjectCount = 5, .ObjectCapacity = 0 }).IsListFull);
+    EXPECT_EQ(MakeFrameRecord(RenderCacheSample{ .IsRead = true, .Used = 77, .ObjectCount = 5, .ObjectCapacity = 1024 }).Used, 77);
+}
+
+TEST(PuppetProbeTests, TwoReadsOfTheSameFrameKeepTheMostUsedAndTheFullList)
+{
+    const RenderFrameRecord merged{ MergeFrameRecords(RenderFrameRecord{ .Used = 500, .ObjectCount = 10, .IsListFull = false },
+        RenderFrameRecord{ .Used = 20, .ObjectCount = 30, .IsListFull = true }) };
+
+    EXPECT_EQ(merged.Used, 500);
+    EXPECT_EQ(merged.ObjectCount, 30);
+    EXPECT_TRUE(merged.IsListFull);
+}
+
+TEST(PuppetProbeTests, ADeadFrameIsNotNearTheLimit)
+{
+    EXPECT_FALSE(IsFrameNearLimit(RenderFrameRecord{ .Used = 100, .ObjectCount = 10 }));
+    EXPECT_TRUE(IsFrameNearLimit(RenderFrameRecord{ .Used = k_FrameCacheNormalLimit - 100, .ObjectCount = 10 }));
+    EXPECT_TRUE(IsFrameNearLimit(RenderFrameRecord{ .Used = 100, .ObjectCount = 1024, .IsListFull = true }));
+}
+
+TEST(PuppetProbeTests, TheWindowKeepsTheLastSixHundredFramesAndCountsTheOnesNearTheLimit)
+{
+    RenderFrameWindow window{};
+
+    EXPECT_EQ(SummarizeRenderWindow(window).Frames, 0u);
+
+    // A frame near the limit and one with the list full, then enough quiet frames to push both out of the window but one.
+    PushRenderFrame(window, RenderFrameRecord{ .Used = k_FrameCacheNormalLimit, .ObjectCount = 50 });
+    PushRenderFrame(window, RenderFrameRecord{ .Used = 100, .ObjectCount = 1024, .IsListFull = true });
+
+    auto summary{ SummarizeRenderWindow(window) };
+    EXPECT_EQ(summary.Frames, 2u);
+    EXPECT_EQ(summary.MaxUsed, k_FrameCacheNormalLimit);
+    EXPECT_EQ(summary.MaxObjects, 1024);
+    EXPECT_EQ(summary.NearLimitFrames, 2u);
+    EXPECT_EQ(summary.ListFullFrames, 1u);
+
+    for (std::size_t frame{ 0 }; frame < k_RenderWindowFrames - 1; ++frame) PushRenderFrame(window, RenderFrameRecord{ .Used = 200, .ObjectCount = 7 });
+
+    // The first one (near the limit) went out, the full list is the oldest of the 600.
+    summary = SummarizeRenderWindow(window);
+    EXPECT_EQ(summary.Frames, k_RenderWindowFrames);
+    EXPECT_EQ(summary.MaxUsed, 200);
+    EXPECT_EQ(summary.NearLimitFrames, 1u);
+    EXPECT_EQ(summary.ListFullFrames, 1u);
+
+    PushRenderFrame(window, RenderFrameRecord{ .Used = 200, .ObjectCount = 7 });
+
+    summary = SummarizeRenderWindow(window);
+    EXPECT_EQ(summary.Frames, k_RenderWindowFrames);
+    EXPECT_EQ(summary.NearLimitFrames, 0u);
+    EXPECT_EQ(summary.ListFullFrames, 0u);
+    EXPECT_EQ(summary.MaxObjects, 7);
 }

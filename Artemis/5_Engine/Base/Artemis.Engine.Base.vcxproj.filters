@@ -385,10 +385,22 @@
     <ClCompile Include="Puppet\State\PuppetStatusStore.ixx">
       <Filter>Puppet\State</Filter>
     </ClCompile>
+    <ClCompile Include="Puppet\State\RenderProbeStore.cpp">
+      <Filter>Puppet\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Puppet\State\RenderProbeStore.ixx">
+      <Filter>Puppet\State</Filter>
+    </ClCompile>
     <ClCompile Include="Puppet\System\PuppetService.cpp">
       <Filter>Puppet\System</Filter>
     </ClCompile>
     <ClCompile Include="Puppet\System\PuppetService.ixx">
+      <Filter>Puppet\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Puppet\System\RenderProbeService.cpp">
+      <Filter>Puppet\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Puppet\System\RenderProbeService.ixx">
       <Filter>Puppet\System</Filter>
     </ClCompile>
     <ClCompile Include="Puppet\Type\Engine.Base.Puppet.Type.ixx">

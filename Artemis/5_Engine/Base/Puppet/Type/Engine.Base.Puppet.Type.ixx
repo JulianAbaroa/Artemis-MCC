@@ -147,5 +147,134 @@ export namespace Engine::Base::Puppet::Type
         std::uint64_t SlotsInvalid{ 0 };
         std::uint64_t AppearanceCopied{ 0 };
         std::uint64_t AppearanceSkipped{ 0 };
+
+        // RE-G1c: the handle of the first puppet alive (k_NoHandle when none), the one the render probe looks up.
+        std::uint32_t FirstHandle{ k_NoHandle };
+    };
+
+    // TEMPORAL RE-G1c (A22 sec. 8): what the thread that draws sees, read only. Offsets from the game module base (rva).
+    // Globals: pose interpolation enabled (u8), frame stamp of the skinning cache (u32), and the flag words of a slot by object index (u32 each).
+    inline constexpr std::uint32_t k_PoseInterpolationEnabledRva{ 0xB01604 };
+    inline constexpr std::uint32_t k_SkinningCacheStampRva{ 0xB43AC0 };
+    inline constexpr std::uint32_t k_SlotFlagsRva{ 0xC4F960 };
+    inline constexpr std::uint32_t k_SlotFlagsSecondRva{ 0xC4D960 };
+
+    // The per frame cache allocator (FUN_18025093c): used bytes, high water mark and generation, and the two limits it works with.
+    inline constexpr std::uint32_t k_FrameCacheUsedRva{ 0x4E3888C };
+    inline constexpr std::uint32_t k_FrameCacheHighWaterRva{ 0x4E38880 };
+    inline constexpr std::uint32_t k_FrameCacheGenerationRva{ 0x4E38884 };
+    inline constexpr std::int32_t k_FrameCacheNormalLimit{ 0x30C00 };
+    inline constexpr std::int32_t k_FrameCacheExtendedLimit{ 0x35C00 };
+
+    // The list of objects to draw: count and capacity (i16 each).
+    inline constexpr std::uint32_t k_RenderObjectCountRva{ 0x29207EA };
+    inline constexpr std::uint32_t k_RenderObjectCapacityRva{ 0x29207E8 };
+
+    // A frame is near the limit when the cache used is within this many bytes of the normal limit.
+    inline constexpr std::int32_t k_NearLimitMargin{ 4096 };
+
+    // Frames the window of the render probe keeps.
+    inline constexpr std::size_t k_RenderWindowFrames{ 600 };
+
+    // Where in the frame a read was made: at the exit of the opaque color pass 0x26E500 (the 3D point) or in Present.
+    enum class RenderProbePoint : std::uint8_t
+    {
+        Scene,
+        Present
+    };
+
+    // How the thread context of the thread that draws relates to the one of the game thread.
+    enum class ContextRelation : std::uint8_t
+    {
+        // One of them could not be read (the thread has no context, or nothing is published).
+        Unknown,
+        // The same context.
+        Same,
+        // Another context that points to the same object table (a mirror).
+        SameTable,
+        Different
+    };
+
+    // What one thread context holds that matters here.
+    struct RenderContextView
+    {
+        bool IsRead{ false };
+        std::uint64_t Address{ 0 };
+        std::array<std::uint8_t, 3> State{};
+        std::uint64_t Data{ 0 };
+        std::uint64_t Table{ 0 };
+    };
+
+    // Globals of the render read from the game module.
+    struct RenderGlobalsView
+    {
+        bool IsRead{ false };
+        bool HasInterpolationBuffer{ false };
+        std::uint8_t PoseInterpolation{ 0 };
+        std::uint32_t SkinningStamp{ 0 };
+    };
+
+    // The slot of the first puppet: its two flag words and who owns its slot in each frame of the ring.
+    struct RenderPuppetView
+    {
+        bool IsRead{ false };
+        std::uint32_t Handle{ k_NoHandle };
+        std::uint32_t Flags{ 0 };
+        std::uint32_t FlagsSecond{ 0 };
+        std::array<bool, 4> HasOwner{};
+        std::array<std::uint32_t, 4> Owner{};
+    };
+
+    // One read of the cache allocator and of the object list.
+    struct RenderCacheSample
+    {
+        bool IsRead{ false };
+        std::int32_t Used{ 0 };
+        std::int32_t HighWater{ 0 };
+        std::uint32_t Generation{ 0 };
+        std::int32_t ObjectCount{ 0 };
+        std::int32_t ObjectCapacity{ 0 };
+    };
+
+    // What a frame leaves in the window: the most it used (of every read in it) and the objects in the list.
+    struct RenderFrameRecord
+    {
+        std::int32_t Used{ 0 };
+        std::int32_t ObjectCount{ 0 };
+        bool IsListFull{ false };
+    };
+
+    // The last k_RenderWindowFrames frames, a ring.
+    struct RenderFrameWindow
+    {
+        std::array<RenderFrameRecord, k_RenderWindowFrames> Frames{};
+        std::size_t Next{ 0 };
+        std::size_t Count{ 0 };
+    };
+
+    struct RenderWindowSummary
+    {
+        std::size_t Frames{ 0 };
+        std::int32_t MaxUsed{ 0 };
+        std::int32_t MaxObjects{ 0 };
+        // Frames with the cache within k_NearLimitMargin of the normal limit, or with the list full.
+        std::size_t NearLimitFrames{ 0 };
+        std::size_t ListFullFrames{ 0 };
+    };
+
+    // Everything the render probe published at the last Present.
+    struct RenderProbeReading
+    {
+        bool HasModule{ false };
+        RenderContextView Render{};
+        RenderContextView Game{};
+        ContextRelation Relation{ ContextRelation::Unknown };
+        RenderGlobalsView Globals{};
+        RenderPuppetView Puppet{};
+        RenderCacheSample Scene{};
+        RenderCacheSample Present{};
+        RenderFrameRecord Last{};
+        RenderWindowSummary Window{};
+        std::uint64_t Frames{ 0 };
     };
 }

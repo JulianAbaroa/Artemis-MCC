@@ -115,8 +115,12 @@
     <ClCompile Include="Puppet\State\PuppetRequestStore.ixx" />
     <ClCompile Include="Puppet\State\PuppetStatusStore.cpp" />
     <ClCompile Include="Puppet\State\PuppetStatusStore.ixx" />
+    <ClCompile Include="Puppet\State\RenderProbeStore.cpp" />
+    <ClCompile Include="Puppet\State\RenderProbeStore.ixx" />
     <ClCompile Include="Puppet\System\PuppetService.cpp" />
     <ClCompile Include="Puppet\System\PuppetService.ixx" />
+    <ClCompile Include="Puppet\System\RenderProbeService.cpp" />
+    <ClCompile Include="Puppet\System\RenderProbeService.ixx" />
     <ClCompile Include="Puppet\Type\Engine.Base.Puppet.Type.ixx" />
     <ClCompile Include="Pov\Engine.Base.Pov.State.ixx" />
     <ClCompile Include="Pov\State\PovRequestStore.cpp" />

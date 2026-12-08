@@ -28,6 +28,7 @@ namespace Engine::Base::Puppet::State
         m_SlotsInvalid.store(status.SlotsInvalid, std::memory_order_relaxed);
         m_AppearanceCopied.store(status.AppearanceCopied, std::memory_order_relaxed);
         m_AppearanceSkipped.store(status.AppearanceSkipped, std::memory_order_relaxed);
+        m_FirstHandle.store(status.FirstHandle, std::memory_order_relaxed);
     }
 
     auto PuppetStatusStore::Get() const -> PuppetStatus
@@ -47,6 +48,7 @@ namespace Engine::Base::Puppet::State
             .SlotsForeign = m_SlotsForeign.load(std::memory_order_relaxed),
             .SlotsInvalid = m_SlotsInvalid.load(std::memory_order_relaxed),
             .AppearanceCopied = m_AppearanceCopied.load(std::memory_order_relaxed),
-            .AppearanceSkipped = m_AppearanceSkipped.load(std::memory_order_relaxed) };
+            .AppearanceSkipped = m_AppearanceSkipped.load(std::memory_order_relaxed),
+            .FirstHandle = m_FirstHandle.load(std::memory_order_relaxed) };
     }
 }

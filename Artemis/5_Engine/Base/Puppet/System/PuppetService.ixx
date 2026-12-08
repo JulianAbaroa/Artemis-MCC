@@ -1,5 +1,7 @@
 export module Engine.Base.Puppet.System;
 
+export import :RenderProbe;
+
 import Common.Log.System;
 import Common.Math.Type;
 import Engine.Base.Memory.System;

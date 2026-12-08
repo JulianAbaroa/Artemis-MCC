@@ -5,6 +5,7 @@ import Services.Layer;
 import Services.Observed.State;
 import Services.Preferences.System;
 import Engine.Base.Memory.Type;
+import Engine.Base.Puppet.Type;
 import Engine.Render.Type;
 import Engine.Render.Window.Type;
 import Blam.MapModel.World.System;
@@ -40,6 +41,8 @@ namespace
     using Common::Engine::Type::k_NoHandle;
 
     using Engine::Base::Memory::Type::OwnCamera::OwnCameraMode;
+    using Engine::Base::Puppet::Type::RenderProbePoint;
+    using Engine::Render::Type::SceneStage;
 
     using DevTools::Viewer::Camera::System::DecideOwnCamera;
     using DevTools::Viewer::Director::System::DecidePovRequest;
@@ -113,7 +116,16 @@ export namespace DevTools::Viewer
                 [this](std::ostream& stream) { m_OptionsStore.Save(stream); },
                 [this](std::string_view key, std::string_view value) { m_OptionsStore.Load(key, value); });
 
+            // The render probe reads at the exit of the opaque pass (the 3D point) and in Present, active or not (TEMPORAL RE-G1c).
+            engine.m_RenderService.OnSceneProbe([&engine](SceneStage stage) {
+                if (stage != SceneStage::Opaque) return;
+
+                engine.m_RenderProbeService.Sample(RenderProbePoint::Scene, engine.m_FrameClockReader.ReadOwnContext(), engine.m_CaptureStore.GetThreadContext());
+            });
+
             engine.m_RenderService.OnFrame([this, &gui, &engine, &service](const FrameContext&) {
+                engine.m_RenderProbeService.Sample(RenderProbePoint::Present, engine.m_FrameClockReader.ReadOwnContext(), engine.m_CaptureStore.GetThreadContext());
+
                 // The director plays for the map that is loaded. Its file is loaded when the map changes and saved after every edit, here, so the panel
                 // works with the Viewer inactive too (VW.14).
                 // note: The engine start count is read BEFORE the map name. The start hook adopts the map variant of the setup (ApplyToStart) before it counts
