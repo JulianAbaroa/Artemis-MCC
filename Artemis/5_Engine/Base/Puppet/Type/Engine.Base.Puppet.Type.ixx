@@ -109,6 +109,9 @@ export namespace Engine::Base::Puppet::Type
     {
         std::uint32_t Handle{ k_NoHandle };
         Common::Math::Type::Vec3 Delta{};
+
+        // RE-G1d: the update bit of its entry was cleared by the probe and not seen set again since.
+        bool IsFrozen{ false };
     };
 
     // A puppet whose state is logged again when its time comes.
@@ -150,6 +153,13 @@ export namespace Engine::Base::Puppet::Type
 
         // RE-G1c: the handle of the first puppet alive (k_NoHandle when none), the one the render probe looks up.
         std::uint32_t FirstHandle{ k_NoHandle };
+
+        // RE-G1d: the source it copies and the distance the first puppet keeps from it (the render probe computes where its nodes must be), the puppets
+        // whose update bit the probe holds cleared and the times the engine set it again.
+        std::uint32_t SourceHandle{ k_NoHandle };
+        Common::Math::Type::Vec3 FirstDelta{};
+        std::uint32_t FrozenPuppets{ 0 };
+        std::uint64_t FreezeRestored{ 0 };
     };
 
     // TEMPORAL RE-G1c (A22 sec. 8): what the thread that draws sees, read only. Offsets from the game module base (rva).
@@ -175,6 +185,59 @@ export namespace Engine::Base::Puppet::Type
 
     // Frames the window of the render probe keeps.
     inline constexpr std::size_t k_RenderWindowFrames{ 600 };
+
+    // TEMPORAL RE-G1d (A22 sec. 10): the render reads a mirror of the object table, so the probe looks at the nodes of a puppet there, and holds the
+    // update of the puppets still so the engine does not recompute them.
+    // The bit of the flags of an entry (u16 at entry + 2) objects_update looks at: only entries with (flags & 0x14) == 4 are updated.
+    inline constexpr std::uint16_t k_EntryUpdateBit{ 0x04 };
+
+    // Puppets whose first freeze is logged.
+    inline constexpr std::size_t k_FreezeLogMax{ 10 };
+
+    // Where the probe copies the matrices again: only at the end of each tick, or also right after SimulationTicks returned.
+    enum class PuppetWritePoint : std::uint8_t
+    {
+        TickEnd,
+        AfterSim
+    };
+
+    // What the probe does with the flags of the entry of a puppet this tick.
+    struct FreezeDecision
+    {
+        std::uint16_t Flags{ 0 };
+        bool IsChanged{ false };
+        // The probe had cleared the bit and the engine set it again.
+        bool IsRestored{ false };
+    };
+
+    // The translation of the first node and of the last one (the head) of an object, read in one object table.
+    struct NodeTranslations
+    {
+        bool IsRead{ false };
+        std::uint32_t Nodes{ 0 };
+        Common::Math::Type::Vec3 First{};
+        Common::Math::Type::Vec3 Head{};
+    };
+
+    // The distances that say whether what the probe writes reaches the mirror: mirror to game, and game to source plus delta, for both nodes.
+    struct MirrorDistances
+    {
+        bool HasMirrorGame{ false };
+        bool HasGameExpected{ false };
+        float MirrorGameFirst{ 0.0f };
+        float MirrorGameHead{ 0.0f };
+        float GameExpectedFirst{ 0.0f };
+        float GameExpectedHead{ 0.0f };
+    };
+
+    struct RenderMirrorView
+    {
+        NodeTranslations Mirror{};
+        NodeTranslations Game{};
+        NodeTranslations Source{};
+        Common::Math::Type::Vec3 Delta{};
+        MirrorDistances Distances{};
+    };
 
     // Where in the frame a read was made: at the exit of the opaque color pass 0x26E500 (the 3D point) or in Present.
     enum class RenderProbePoint : std::uint8_t
@@ -271,6 +334,7 @@ export namespace Engine::Base::Puppet::Type
         ContextRelation Relation{ ContextRelation::Unknown };
         RenderGlobalsView Globals{};
         RenderPuppetView Puppet{};
+        RenderMirrorView Mirror{};
         RenderCacheSample Scene{};
         RenderCacheSample Present{};
         RenderFrameRecord Last{};

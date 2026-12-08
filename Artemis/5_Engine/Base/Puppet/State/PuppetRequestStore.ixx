@@ -7,6 +7,7 @@ import std;
 namespace
 {
     using Common::Engine::Type::k_NoHandle;
+    using Engine::Base::Puppet::Type::PuppetWritePoint;
     using Engine::Base::Puppet::Type::k_OffsetDefault;
 }
 
@@ -55,6 +56,14 @@ export namespace Engine::Base::Puppet::State
         auto SetCopyAppearance(bool isOn) -> void;
         auto IsCopyAppearance() const -> bool;
 
+        // Where the matrices are copied again (RE-G1d). After sim by default.
+        auto SetWritePoint(PuppetWritePoint point) -> void;
+        auto GetWritePoint() const -> PuppetWritePoint;
+
+        // Whether the probe clears the update bit of the entries of the puppets before the ticks of each frame (RE-G1d). Off by default.
+        auto SetFreezeUpdate(bool isOn) -> void;
+        auto IsFreezeUpdate() const -> bool;
+
         // Sets the biped the puppets copy, none for no one. The game thread validates it before it reads it.
         auto SetSourceBiped(std::uint32_t bipedHandle) -> void;
         auto GetSourceBiped() const -> std::uint32_t;
@@ -70,6 +79,8 @@ export namespace Engine::Base::Puppet::State
         std::atomic<bool> m_IsMatrixWrite{ true };
         std::atomic<bool> m_IsRenderSlotWrite{ true };
         std::atomic<bool> m_IsCopyAppearance{ true };
+        std::atomic<PuppetWritePoint> m_WritePoint{ PuppetWritePoint::AfterSim };
+        std::atomic<bool> m_IsFreezeUpdate{ false };
         std::atomic<std::uint32_t> m_SourceBiped{ k_NoHandle };
     };
 }

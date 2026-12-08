@@ -29,6 +29,12 @@ namespace Engine::Base::Puppet::State
         m_AppearanceCopied.store(status.AppearanceCopied, std::memory_order_relaxed);
         m_AppearanceSkipped.store(status.AppearanceSkipped, std::memory_order_relaxed);
         m_FirstHandle.store(status.FirstHandle, std::memory_order_relaxed);
+        m_SourceHandle.store(status.SourceHandle, std::memory_order_relaxed);
+        m_FirstDeltaX.store(status.FirstDelta.X, std::memory_order_relaxed);
+        m_FirstDeltaY.store(status.FirstDelta.Y, std::memory_order_relaxed);
+        m_FirstDeltaZ.store(status.FirstDelta.Z, std::memory_order_relaxed);
+        m_FrozenPuppets.store(status.FrozenPuppets, std::memory_order_relaxed);
+        m_FreezeRestored.store(status.FreezeRestored, std::memory_order_relaxed);
     }
 
     auto PuppetStatusStore::Get() const -> PuppetStatus
@@ -49,6 +55,10 @@ namespace Engine::Base::Puppet::State
             .SlotsInvalid = m_SlotsInvalid.load(std::memory_order_relaxed),
             .AppearanceCopied = m_AppearanceCopied.load(std::memory_order_relaxed),
             .AppearanceSkipped = m_AppearanceSkipped.load(std::memory_order_relaxed),
-            .FirstHandle = m_FirstHandle.load(std::memory_order_relaxed) };
+            .FirstHandle = m_FirstHandle.load(std::memory_order_relaxed),
+            .SourceHandle = m_SourceHandle.load(std::memory_order_relaxed),
+            .FirstDelta = { m_FirstDeltaX.load(std::memory_order_relaxed), m_FirstDeltaY.load(std::memory_order_relaxed), m_FirstDeltaZ.load(std::memory_order_relaxed) },
+            .FrozenPuppets = m_FrozenPuppets.load(std::memory_order_relaxed),
+            .FreezeRestored = m_FreezeRestored.load(std::memory_order_relaxed) };
     }
 }

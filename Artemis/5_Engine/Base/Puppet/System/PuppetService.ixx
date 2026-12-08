@@ -26,6 +26,14 @@ export namespace Engine::Base::Puppet::System
     // note: A forward that points straight up or down has no horizontal direction, so a source facing +X is assumed.
     auto PlacePuppet(const Common::Math::Type::Vec3& source, const Common::Math::Type::Vec3& forward, float offset, std::size_t slot) -> Common::Math::Type::Vec3;
 
+    // return: Whether the matrices are copied again right after SimulationTicks returned: with the write point After sim. The copy at the end of each tick
+    // is always done.
+    auto DecideWriteAfterSim(Engine::Base::Puppet::Type::PuppetWritePoint point) -> bool;
+
+    // return: The flags the entry of a puppet is left with (the update bit cleared), whether that changes them, and whether the engine set the bit again
+    // since the probe cleared it (the bit is set and wasFrozen).
+    auto DecideFreeze(std::uint16_t flags, bool wasFrozen) -> Engine::Base::Puppet::Type::FreezeDecision;
+
     // return: The nodes both objects have: the smaller of their node matrix blocks, in matrices.
     auto CountPuppetNodes(std::uint16_t sourceBlockSize, std::uint16_t puppetBlockSize) -> std::size_t;
 
@@ -109,6 +117,10 @@ export namespace Engine::Base::Puppet::System
         // the next call, and the render of the frame comes after. Does nothing when the matrix write or the render slot write is off.
         auto WriteRenderSlots(std::uintptr_t threadContext) -> void;
 
+        // Copies the matrices, the origin, the sphere and the appearance again (the same as WriteMatrices) when the write point is After sim (RE-G1d).
+        // note: Game thread only, ONCE per call of SimulationTicks, right after the original returned and before WriteRenderSlots.
+        auto WriteAfterSim(std::uintptr_t threadContext) -> void;
+
     private:
         Log& m_Log;
         AOBService& m_AOBService;
@@ -145,6 +157,14 @@ export namespace Engine::Base::Puppet::System
         std::uint64_t m_WriteTicks{ 0 };
         std::uint64_t m_WritesSum{ 0 };
         steady_clock::time_point m_WriteWindowStart{};
+
+        std::size_t m_FreezeLogged{ 0 };
+
+        // The copy of WriteMatrices and WriteAfterSim.
+        auto WriteAll(std::uintptr_t threadContext) -> void;
+
+        // Clears the update bit of the entry of each puppet (RE-G1d) while the control is on, counts the ones the engine set again and logs the first ones.
+        auto FreezeUpdate(std::uintptr_t threadContext) -> void;
 
         // Forgets the puppets and the counts when the game was torn down since the last call.
         auto CheckEpoch() -> void;

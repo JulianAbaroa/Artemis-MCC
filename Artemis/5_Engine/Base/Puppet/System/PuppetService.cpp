@@ -39,7 +39,11 @@ namespace
     using Engine::Base::Puppet::Type::k_CreationUpOffset;
     using Engine::Base::Memory::Type::FrameClock::k_ThreadContextRenderStateOffset;
     using Engine::Base::Memory::Type::Signature::k_InterpolationBufferRva;
+    using Engine::Base::Puppet::Type::FreezeDecision;
     using Engine::Base::Puppet::Type::PuppetSlotOutcome;
+    using Engine::Base::Puppet::Type::PuppetWritePoint;
+    using Engine::Base::Puppet::Type::k_EntryUpdateBit;
+    using Engine::Base::Puppet::Type::k_FreezeLogMax;
     using Engine::Base::Puppet::Type::RenderSlotSkip;
     using Engine::Base::Puppet::Type::k_AppearanceDumpBytes;
     using Engine::Base::Puppet::Type::k_InterpolationFrameCount;
@@ -82,6 +86,7 @@ namespace
     struct DatumView
     {
         std::uintptr_t Address{ 0 };
+        std::uintptr_t EntryAddress{ 0 };
         std::uint16_t EntryFlags{ 0 };
         std::uint16_t Size{ 0 };
     };
@@ -182,13 +187,46 @@ namespace
             const std::uint16_t size{ *reinterpret_cast<const std::uint16_t*>(entry + k_EntryDatumSizeOffset) };
             if (address == 0 || size < k_MinDatumSize) return false;
 
-            view = DatumView{ .Address = address, .EntryFlags = *reinterpret_cast<const std::uint16_t*>(entry + k_EntryFlagsOffset), .Size = size };
+            view = DatumView{ .Address = address, .EntryAddress = entry, .EntryFlags = *reinterpret_cast<const std::uint16_t*>(entry + k_EntryFlagsOffset), .Size = size };
             return true;
         }
         __except (FilterAccessViolation(GetExceptionCode()))
         {
             return false;
         }
+    }
+
+    // What clearing the update bit of an entry did.
+    struct FreezeOutcome
+    {
+        std::uint16_t Before{ 0 };
+        std::uint16_t After{ 0 };
+        FreezeDecision Decision{};
+        bool IsFault{ false };
+    };
+
+    // Clears the update bit in the flags of the entry of the object (the handle with its salt verified).
+    // return: False when the object is not in the table. A fault is in the outcome.
+    // note: Guarded: it writes engine memory.
+    auto ClearUpdateBit(std::uintptr_t threadContext, std::uint32_t handle, bool wasFrozen, FreezeOutcome& outcome) -> bool
+    {
+        DatumView view{};
+        if (!FindDatum(threadContext, handle, view)) return false;
+
+        __try
+        {
+            auto* flags{ reinterpret_cast<std::uint16_t*>(view.EntryAddress + k_EntryFlagsOffset) };
+            outcome.Before = *flags;
+            outcome.Decision = Engine::Base::Puppet::System::DecideFreeze(*flags, wasFrozen);
+            if (outcome.Decision.IsChanged) *flags = outcome.Decision.Flags;
+            outcome.After = *flags;
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            outcome.IsFault = true;
+        }
+
+        return true;
     }
 
     auto ReadSourcePose(const DatumView& datum, SourcePose& pose) -> bool
@@ -516,6 +554,18 @@ namespace Engine::Base::Puppet::System
         return buffer + (frame * k_InterpolationFrameStride) + (index * k_InterpolationSlotStride);
     }
 
+    auto DecideWriteAfterSim(PuppetWritePoint point) -> bool
+    {
+        return point == PuppetWritePoint::AfterSim;
+    }
+
+    auto DecideFreeze(std::uint16_t flags, bool wasFrozen) -> FreezeDecision
+    {
+        const std::uint16_t cleared{ static_cast<std::uint16_t>(flags & ~k_EntryUpdateBit) };
+
+        return FreezeDecision{ .Flags = cleared, .IsChanged = cleared != flags, .IsRestored = wasFrozen && (flags & k_EntryUpdateBit) != 0 };
+    }
+
     auto IsRenderSlotNodeCountValid(std::size_t nodes) -> bool
     {
         return nodes > 0 && nodes <= k_InterpolationSlotMaxNodes && k_InterpolationSlotMatricesOffset + (nodes * sizeof(BoneMatrix)) <= k_InterpolationSlotHandleOffset + k_InterpolationSlotStride;
@@ -626,6 +676,8 @@ namespace Engine::Base::Puppet::System
     {
         m_Status.Alive = static_cast<std::uint32_t>(m_Puppets.size());
         m_Status.FirstHandle = m_Puppets.empty() ? k_NoHandle : m_Puppets.front().Handle;
+        m_Status.FirstDelta = m_Puppets.empty() ? Vec3{} : m_Puppets.front().Delta;
+        m_Status.SourceHandle = m_RequestStore.GetSourceBiped();
         m_StatusStore.Publish(m_Status);
     }
 
@@ -651,6 +703,7 @@ namespace Engine::Base::Puppet::System
         m_PendingDetails.clear();
         m_Status = PuppetStatus{};
         m_DetailsLogged = 0;
+        m_FreezeLogged = 0;
         m_NextSlot = 0;
         m_IsCeilingHit = false;
         m_IsDisabled = false;
@@ -887,6 +940,8 @@ namespace Engine::Base::Puppet::System
         this->CheckEpoch();
         if (!m_IsInstalled || m_IsDisabled) return;
 
+        this->FreezeUpdate(threadContext);
+
         if (!m_PendingDetails.empty()) this->LogPendingDetails(threadContext);
         if (spawns == 0 && !isDeleteAll) return;
 
@@ -916,6 +971,64 @@ namespace Engine::Base::Puppet::System
         this->Publish();
     }
 
+    auto PuppetService::FreezeUpdate(std::uintptr_t threadContext) -> void
+    {
+        if (m_Puppets.empty() || m_IsWriteDisabled) return;
+
+        if (!m_RequestStore.IsFreezeUpdate())
+        {
+            if (m_Status.FrozenPuppets != 0)
+            {
+                for (Puppet& puppet : m_Puppets) puppet.IsFrozen = false;
+                m_Status.FrozenPuppets = 0;
+                this->Publish();
+            }
+
+            return;
+        }
+
+        std::uint32_t frozen{ 0 };
+        for (Puppet& puppet : m_Puppets)
+        {
+            FreezeOutcome outcome{};
+            if (!ClearUpdateBit(threadContext, puppet.Handle, puppet.IsFrozen, outcome))
+            {
+                puppet.IsFrozen = false;
+                continue;
+            }
+
+            if (outcome.IsFault)
+            {
+                this->DisableWrite("Clearing the update bit");
+                break;
+            }
+
+            if (outcome.Decision.IsRestored) ++m_Status.FreezeRestored;
+
+            if (!puppet.IsFrozen && m_FreezeLogged < k_FreezeLogMax)
+            {
+                ++m_FreezeLogged;
+                m_Log.Message("[PuppetProbe] INFO: Puppet {:08X} entry flags {:04X} -> {:04X}, its update is held.", puppet.Handle, outcome.Before, outcome.After);
+            }
+
+            puppet.IsFrozen = true;
+            ++frozen;
+        }
+
+        m_Status.FrozenPuppets = frozen;
+        this->Publish();
+    }
+
+    auto PuppetService::WriteAfterSim(std::uintptr_t threadContext) -> void
+    {
+        if (DecideWriteAfterSim(m_RequestStore.GetWritePoint())) this->WriteAll(threadContext);
+    }
+
+    auto PuppetService::WriteMatrices(std::uintptr_t threadContext) -> void
+    {
+        this->WriteAll(threadContext);
+    }
+
     auto PuppetService::WriteRenderSlots(std::uintptr_t threadContext) -> void
     {
         if (threadContext == 0 || m_Puppets.empty() || !m_IsInstalled || m_IsDisabled || m_IsWriteDisabled) return;
@@ -936,7 +1049,7 @@ namespace Engine::Base::Puppet::System
         this->Publish();
     }
 
-    auto PuppetService::WriteMatrices(std::uintptr_t threadContext) -> void
+    auto PuppetService::WriteAll(std::uintptr_t threadContext) -> void
     {
         if (threadContext == 0 || m_Puppets.empty() || !m_IsInstalled || m_IsDisabled || m_IsWriteDisabled) return;
         if (m_LifecycleStore.GetTeardownEpoch() != m_Epoch) return;

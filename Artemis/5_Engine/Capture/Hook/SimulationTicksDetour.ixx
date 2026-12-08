@@ -121,7 +121,7 @@ export namespace Engine::Capture::Hook
         // note: Runs after ApplyAnnouncer, before the ticks of the frame. Also in a pause. The matrices are written at the end of each tick, by Mod.
         auto ApplyPuppets() -> void;
 
-        // Writes the render slots of the puppets (TEMPORAL RE-G1b), once per call of SimulationTicks.
+        // Copies the puppets again with the write point After sim (RE-G1d), then writes their render slots (TEMPORAL RE-G1b), once per call of SimulationTicks.
         // note: Runs right after the original SimulationTicks returned, when no tick runs. The service writes nothing if the engine says a tick is running.
         auto ApplyPuppetSlots() -> void;
     };
