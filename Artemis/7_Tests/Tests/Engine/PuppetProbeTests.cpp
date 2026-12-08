@@ -20,7 +20,24 @@ namespace
     using Engine::Base::Puppet::State::PuppetRequestStore;
     using Engine::Base::Puppet::State::PuppetStatusStore;
     using Engine::Base::Puppet::System::CanCopyBlock;
+    using Engine::Base::Puppet::System::ChooseRenderSlotMode;
     using Engine::Base::Puppet::System::CompareContexts;
+    using Engine::Base::Puppet::System::DecideInterpolationBlock;
+    using Engine::Base::Puppet::System::DescribeInterpolationBlock;
+    using Engine::Base::Puppet::System::GetSlotSpanBytes;
+    using Engine::Base::Puppet::System::IsSourceFrameCopyable;
+    using Engine::Base::Puppet::System::MarkSlotValid;
+    using Engine::Base::Puppet::System::WriteValidSlot;
+    using Engine::Base::Puppet::Type::InterpolationBlock;
+    using Engine::Base::Puppet::Type::InterpolationConditions;
+    using Engine::Base::Puppet::Type::PuppetHandles;
+    using Engine::Base::Puppet::Type::RenderSlotMode;
+    using Engine::Base::Puppet::Type::k_InterpolationBlockCount;
+    using Engine::Base::Puppet::Type::k_InterpolationSlotHandleOffset;
+    using Engine::Base::Puppet::Type::k_InterpolationSlotMatricesOffset;
+    using Engine::Base::Puppet::Type::k_InterpolationSlotStride;
+    using Engine::Base::Puppet::Type::k_InterpolationSlotTagOffset;
+    using Engine::Base::Puppet::Type::k_InterpolationSlotVectorsOffset;
     using Engine::Base::Puppet::System::ComputeMirrorDistances;
     using Engine::Base::Puppet::System::DecideFreeze;
     using Engine::Base::Puppet::System::DecideWriteAfterSim;
@@ -176,17 +193,20 @@ TEST(PuppetProbeTests, ABlockIsCopiedOnlyWithTheSameNonZeroSizeAndInsideBothDatu
     EXPECT_FALSE(CanCopyBlock(0x20, 0xFFF0, 0x200, 0x20, 0x180, 0x300));
 }
 
-TEST(PuppetProbeTests, TheRenderSlotAndAppearanceControlsAreOnByDefaultAndSwitchOff)
+TEST(PuppetProbeTests, TheRenderSlotModeIsValidByDefaultAndTheAppearanceIsOnAndBothStayAfterCleanup)
 {
     PuppetRequestStore store{};
-    EXPECT_TRUE(store.IsRenderSlotWrite());
+    EXPECT_EQ(store.GetRenderSlotMode(), RenderSlotMode::Valid);
     EXPECT_TRUE(store.IsCopyAppearance());
 
-    store.SetRenderSlotWrite(false);
+    store.SetRenderSlotMode(RenderSlotMode::Matrices);
     store.SetCopyAppearance(false);
     store.Cleanup();
-    EXPECT_FALSE(store.IsRenderSlotWrite());
+    EXPECT_EQ(store.GetRenderSlotMode(), RenderSlotMode::Matrices);
     EXPECT_FALSE(store.IsCopyAppearance());
+
+    store.SetRenderSlotMode(RenderSlotMode::Off);
+    EXPECT_EQ(store.GetRenderSlotMode(), RenderSlotMode::Off);
 }
 
 TEST(PuppetProbeTests, WithNoRequestsNothingHappens)
@@ -282,7 +302,8 @@ TEST(PuppetProbeTests, TheStatusStoreGivesBackWhatWasPublished)
 
     store.Publish(PuppetStatus{ .Alive = 7, .Requested = 10, .Created = 8, .Failed = 2, .WritesPerTick = 7, .Faults = 1, .WriteNanoseconds = 12345,
         .SlotsWritten = 20, .SlotsNoBuffer = 1, .SlotsInactive = 2, .SlotsInsideTick = 7, .SlotsForeign = 3, .SlotsInvalid = 4, .AppearanceCopied = 5, .AppearanceSkipped = 6,
-        .FirstHandle = 0xE5B30010, .SourceHandle = 0xE5B30001, .FirstDelta = { 1.0f, 2.0f, 3.0f }, .FrozenPuppets = 9, .FreezeRestored = 11 });
+        .FirstHandle = 0xE5B30010, .SourceHandle = 0xE5B30001, .FirstDelta = { 1.0f, 2.0f, 3.0f }, .FrozenPuppets = 9, .FreezeRestored = 11,
+        .SlotPuppets = 80, .SlotsSourceInvalid = 13, .SlotNanoseconds = 54321, .SlotBytes = 600000 });
     const PuppetStatus status{ store.Get() };
 
     EXPECT_EQ(status.Alive, 7u);
@@ -305,6 +326,28 @@ TEST(PuppetProbeTests, TheStatusStoreGivesBackWhatWasPublished)
     EXPECT_FLOAT_EQ(status.FirstDelta.Y, 2.0f);
     EXPECT_EQ(status.FrozenPuppets, 9u);
     EXPECT_EQ(status.FreezeRestored, 11u);
+    EXPECT_EQ(status.SlotPuppets, 80u);
+    EXPECT_EQ(status.SlotsSourceInvalid, 13u);
+    EXPECT_EQ(status.SlotNanoseconds, 54321u);
+    EXPECT_EQ(status.SlotBytes, 600000u);
+}
+
+TEST(PuppetProbeTests, TheStatusStoreGivesBackTheHandlesOfThePuppets)
+{
+    PuppetStatusStore store{};
+    EXPECT_TRUE(store.GetHandles().empty());
+
+    PuppetHandles handles{};
+    handles.push_back(0xE5B30010);
+    handles.push_back(0xE5B30011);
+    store.PublishHandles(handles);
+
+    const PuppetHandles read{ store.GetHandles() };
+    ASSERT_EQ(read.size(), 2u);
+    EXPECT_EQ(read[1], 0xE5B30011u);
+
+    store.PublishHandles(PuppetHandles{});
+    EXPECT_TRUE(store.GetHandles().empty());
 }
 
 TEST(PuppetProbeTests, TheServiceWithoutTheGameInstallsNothingAndDropsTheRequests)
@@ -509,4 +552,152 @@ TEST(PuppetProbeTests, ADistanceIsOnlyThereWhenBothSidesWereRead)
     distances = ComputeMirrorDistances(read, none, read, Vec3{});
     EXPECT_FALSE(distances.HasMirrorGame);
     EXPECT_FALSE(distances.HasGameExpected);
+}
+
+TEST(PuppetProbeTests, TheComboPositionChoosesTheModeAndAnythingElseIsValid)
+{
+    EXPECT_EQ(ChooseRenderSlotMode(0), RenderSlotMode::Off);
+    EXPECT_EQ(ChooseRenderSlotMode(1), RenderSlotMode::Matrices);
+    EXPECT_EQ(ChooseRenderSlotMode(2), RenderSlotMode::Valid);
+    EXPECT_EQ(ChooseRenderSlotMode(3), RenderSlotMode::Valid);
+    EXPECT_EQ(ChooseRenderSlotMode(-1), RenderSlotMode::Valid);
+}
+
+TEST(PuppetProbeTests, AFrameOfTheSourceIsCopiedOnlyWhenTheSlotIsTheSourcesAndItIsInterpolated)
+{
+    constexpr std::uint32_t k_Source{ 0xE5B30001 };
+
+    EXPECT_TRUE(IsSourceFrameCopyable(k_Source, k_Source, 0));
+    EXPECT_FALSE(IsSourceFrameCopyable(k_Source, k_Source, 1));
+    EXPECT_FALSE(IsSourceFrameCopyable(0xE5B30002, k_Source, 0));
+    EXPECT_FALSE(IsSourceFrameCopyable(k_NoHandle, k_Source, 0));
+    EXPECT_FALSE(IsSourceFrameCopyable(k_NoHandle, k_NoHandle, 0));
+}
+
+TEST(PuppetProbeTests, ThePuppetWouldInterpolateWhenEveryConditionOfTheRenderHolds)
+{
+    const InterpolationConditions all{ .IsRead = true, .IsPoseInterpolationOn = true, .IsInsideTick = false, .AreFramesValid = true, .IsFlagClear = true,
+        .AreHandlesEqual = true, .AreTagsEqual = true };
+
+    EXPECT_EQ(DecideInterpolationBlock(all), InterpolationBlock::None);
+}
+
+TEST(PuppetProbeTests, TheReasonIsTheFirstConditionThatFailsInTheOrderOfTheRender)
+{
+    InterpolationConditions conditions{};
+    EXPECT_EQ(DecideInterpolationBlock(conditions), InterpolationBlock::Unread);
+
+    conditions.IsRead = true;
+    EXPECT_EQ(DecideInterpolationBlock(conditions), InterpolationBlock::PoseInterpolationOff);
+
+    conditions.IsPoseInterpolationOn = true;
+    conditions.IsInsideTick = true;
+    EXPECT_EQ(DecideInterpolationBlock(conditions), InterpolationBlock::InsideTick);
+
+    conditions.IsInsideTick = false;
+    EXPECT_EQ(DecideInterpolationBlock(conditions), InterpolationBlock::FrameNotValid);
+
+    conditions.AreFramesValid = true;
+    EXPECT_EQ(DecideInterpolationBlock(conditions), InterpolationBlock::FlagSet);
+
+    conditions.IsFlagClear = true;
+    EXPECT_EQ(DecideInterpolationBlock(conditions), InterpolationBlock::HandleMismatch);
+
+    conditions.AreHandlesEqual = true;
+    EXPECT_EQ(DecideInterpolationBlock(conditions), InterpolationBlock::TagMismatch);
+
+    conditions.AreTagsEqual = true;
+    EXPECT_EQ(DecideInterpolationBlock(conditions), InterpolationBlock::None);
+}
+
+TEST(PuppetProbeTests, EveryReasonHasItsOwnName)
+{
+    std::set<std::string_view> names{};
+    for (std::size_t block{ 0 }; block < k_InterpolationBlockCount; ++block) names.insert(DescribeInterpolationBlock(static_cast<InterpolationBlock>(block)));
+
+    EXPECT_EQ(names.size(), k_InterpolationBlockCount);
+    EXPECT_FALSE(names.contains("unknown"));
+}
+
+TEST(PuppetProbeTests, ASlotWriteTouchesFromTheHandleToTheEndOfTheLastMatrix)
+{
+    EXPECT_EQ(GetSlotSpanBytes(0), k_InterpolationSlotMatricesOffset - k_InterpolationSlotHandleOffset);
+    EXPECT_EQ(GetSlotSpanBytes(3), 0x44u + (3u * sizeof(BoneMatrix)));
+}
+
+TEST(PuppetProbeTests, WritingASlotCopiesTagAndVectorsRawTranslatesTheMatricesAndTouchesNothingElse)
+{
+    constexpr std::size_t k_Nodes{ 3 };
+    constexpr std::uint32_t k_Puppet{ 0xE5B30010 };
+    constexpr std::uint8_t k_Sentinel{ 0xAA };
+    const Vec3 delta{ 1.0f, -2.0f, 0.5f };
+
+    std::vector<std::uint8_t> source(k_InterpolationSlotStride, 0);
+    std::vector<std::uint8_t> destination(k_InterpolationSlotStride, k_Sentinel);
+
+    // The source slot: its own handle, a tag, five vec3 and matrices with a different translation each.
+    const std::uint32_t sourceHandle{ 0xE5B30001 };
+    const std::uint32_t tag{ 0x1234ABCD };
+    std::memcpy(source.data() + k_InterpolationSlotHandleOffset, &sourceHandle, sizeof(sourceHandle));
+    std::memcpy(source.data() + k_InterpolationSlotTagOffset, &tag, sizeof(tag));
+    std::array<float, 15> vectors{};
+    for (std::size_t index{ 0 }; index < vectors.size(); ++index) vectors[index] = 100.0f + static_cast<float>(index);
+    std::memcpy(source.data() + k_InterpolationSlotVectorsOffset, vectors.data(), sizeof(vectors));
+    std::array<BoneMatrix, k_Nodes> matrices{};
+    for (std::size_t node{ 0 }; node < k_Nodes; ++node)
+    {
+        matrices[node].Scale = 1.0f + static_cast<float>(node);
+        matrices[node].Rotation[4] = 0.25f * static_cast<float>(node + 1);
+        matrices[node].Translation = { 10.0f * static_cast<float>(node), 20.0f, 30.0f };
+    }
+    std::memcpy(source.data() + k_InterpolationSlotMatricesOffset, matrices.data(), sizeof(matrices));
+
+    WriteValidSlot(reinterpret_cast<std::uintptr_t>(destination.data()), reinterpret_cast<std::uintptr_t>(source.data()), k_Puppet, delta, k_Nodes);
+
+    std::uint32_t handle{ 0 };
+    std::uint32_t writtenTag{ 0 };
+    std::array<float, 15> writtenVectors{};
+    std::array<BoneMatrix, k_Nodes> written{};
+    std::memcpy(&handle, destination.data() + k_InterpolationSlotHandleOffset, sizeof(handle));
+    std::memcpy(&writtenTag, destination.data() + k_InterpolationSlotTagOffset, sizeof(writtenTag));
+    std::memcpy(writtenVectors.data(), destination.data() + k_InterpolationSlotVectorsOffset, sizeof(writtenVectors));
+    std::memcpy(written.data(), destination.data() + k_InterpolationSlotMatricesOffset, sizeof(written));
+
+    EXPECT_EQ(handle, k_Puppet);
+    EXPECT_EQ(writtenTag, tag);
+    EXPECT_EQ(writtenVectors, vectors);
+    for (std::size_t node{ 0 }; node < k_Nodes; ++node)
+    {
+        EXPECT_FLOAT_EQ(written[node].Scale, matrices[node].Scale);
+        EXPECT_EQ(written[node].Rotation, matrices[node].Rotation);
+        EXPECT_NEAR(written[node].Translation[0], matrices[node].Translation[0] + delta.X, k_Tolerance);
+        EXPECT_NEAR(written[node].Translation[1], matrices[node].Translation[1] + delta.Y, k_Tolerance);
+        EXPECT_NEAR(written[node].Translation[2], matrices[node].Translation[2] + delta.Z, k_Tolerance);
+    }
+
+    // Nothing outside [+4, +4 + span) changed, and the source is as it was.
+    const std::size_t end{ k_InterpolationSlotHandleOffset + GetSlotSpanBytes(k_Nodes) };
+    for (std::size_t offset{ 0 }; offset < destination.size(); ++offset)
+    {
+        if (offset >= k_InterpolationSlotHandleOffset && offset < end) continue;
+
+        ASSERT_EQ(destination[offset], k_Sentinel) << "offset " << offset;
+    }
+    EXPECT_EQ(std::memcmp(source.data() + k_InterpolationSlotMatricesOffset, matrices.data(), sizeof(matrices)), 0);
+}
+
+TEST(PuppetProbeTests, MarkingASlotValidClearsItsCopiedFlagAndSetsItsWrittenFlagAndNoOtherIndex)
+{
+    std::array<std::uint32_t, 8> copied{};
+    std::array<std::uint32_t, 8> written{};
+    copied.fill(1);
+    written.fill(0);
+
+    MarkSlotValid(reinterpret_cast<std::uintptr_t>(copied.data()), reinterpret_cast<std::uintptr_t>(written.data()), 0xE5B30003);
+
+    for (std::size_t index{ 0 }; index < copied.size(); ++index)
+    {
+        EXPECT_EQ(copied[index], index == 3 ? 0u : 1u) << "index " << index;
+        EXPECT_EQ(written[index], index == 3 ? 1u : 0u) << "index " << index;
+    }
 }

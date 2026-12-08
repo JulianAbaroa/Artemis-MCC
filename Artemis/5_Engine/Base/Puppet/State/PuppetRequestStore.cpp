@@ -9,6 +9,7 @@ namespace
 {
     using Common::Engine::Type::k_NoHandle;
     using Engine::Base::Puppet::Type::PuppetWritePoint;
+    using Engine::Base::Puppet::Type::RenderSlotMode;
     using Engine::Base::Puppet::Type::k_OffsetDefault;
     using Engine::Base::Puppet::Type::k_OffsetMax;
     using Engine::Base::Puppet::Type::k_OffsetMin;
@@ -66,14 +67,14 @@ namespace Engine::Base::Puppet::State
         return m_IsMatrixWrite.load(std::memory_order_relaxed);
     }
 
-    auto PuppetRequestStore::SetRenderSlotWrite(bool isOn) -> void
+    auto PuppetRequestStore::SetRenderSlotMode(RenderSlotMode mode) -> void
     {
-        m_IsRenderSlotWrite.store(isOn, std::memory_order_relaxed);
+        m_RenderSlotMode.store(mode, std::memory_order_relaxed);
     }
 
-    auto PuppetRequestStore::IsRenderSlotWrite() const -> bool
+    auto PuppetRequestStore::GetRenderSlotMode() const -> RenderSlotMode
     {
-        return m_IsRenderSlotWrite.load(std::memory_order_relaxed);
+        return m_RenderSlotMode.load(std::memory_order_relaxed);
     }
 
     auto PuppetRequestStore::SetCopyAppearance(bool isOn) -> void

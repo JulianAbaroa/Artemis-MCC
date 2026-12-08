@@ -51,6 +51,31 @@ export namespace Engine::Base::Puppet::System
     // (the engine copies 0x3410 bytes from +4), so 255 fit.
     auto IsRenderSlotNodeCountValid(std::size_t nodes) -> bool;
 
+    // TEMPORAL RE-G1e (A22 sec. 12): the slot of a puppet is written so the render interpolates it.
+    // return: The mode of the combo at this position (Off, Matrices, Valid), Valid for a position out of range.
+    auto ChooseRenderSlotMode(int position) -> Engine::Base::Puppet::Type::RenderSlotMode;
+
+    // return: Whether a frame of the slot of the source can be copied: the slot is the source's (its handle at +4) and the source is interpolated (its flag
+    // 0xC4F960 is 0, not marked as copied from the previous frame).
+    auto IsSourceFrameCopyable(std::uint32_t slotHandle, std::uint32_t sourceHandle, std::uint32_t sourceFlag) -> bool;
+
+    // return: The bytes a slot write touches for nodes matrices: from +4 (the handle) to the end of the last matrix.
+    auto GetSlotSpanBytes(std::size_t nodes) -> std::size_t;
+
+    // Writes the slot of a puppet in one frame from the slot of the source in the same frame: the handle of the puppet at +4, the tag and the five vec3 raw
+    // (+8 to +0x48) and nodes matrices translated by delta. Nothing outside GetSlotSpanBytes(nodes) from +4 changes.
+    // param destination: Address of the slot of the puppet in the frame.
+    // param source: Address of the slot of the source in the frame.
+    // note: Raw memory without a guard: the caller guards the fault and has checked IsRenderSlotNodeCountValid(nodes).
+    auto WriteValidSlot(std::uintptr_t destination, std::uintptr_t source, std::uint32_t handle, const Common::Math::Type::Vec3& delta, std::size_t nodes) -> void;
+
+    // Marks the slot of the handle as written this tick and not copied from the previous frame, as 0x1800CE340 does: copiedFlags[index] = 0 and
+    // writtenFlags[index] = 1 (u32 each). No other index changes. Nothing has to undo it: the tick loop zeroes writtenFlags before every tick (0x0005 decomp,
+    // before ExecuteGameFrame), so when the writing stops 0x1800CE100 copies the slot at the next tick end, sets copiedFlags[index] = 1 and the render falls
+    // back to 0x178 (A22 sec. 12).
+    // note: Raw memory without a guard: the caller guards the fault and has bounded the index of handle below k_MaxObjects (FindInterpolationSlot).
+    auto MarkSlotValid(std::uintptr_t copiedFlags, std::uintptr_t writtenFlags, std::uint32_t handle) -> void;
+
     // Decides whether a variable block of the datum (descriptor of a u16 size and a u16 offset) can be copied from the source to the puppet.
     // return: True when both sizes are the same and not zero and both blocks end inside the datum of their object (the size of its table entry).
     auto CanCopyBlock(std::uint16_t sourceSize, std::uint16_t sourceOffset, std::size_t sourceDatumSize, std::uint16_t puppetSize, std::uint16_t puppetOffset,
@@ -111,8 +136,10 @@ export namespace Engine::Base::Puppet::System
         // note: Game thread only, at the end of each tick, after the update of the objects.
         auto WriteMatrices(std::uintptr_t threadContext) -> void;
 
-        // Writes the matrices the last WriteMatrices left in the datum of each puppet into its slot of the current and of the previous frame of the
-        // interpolation buffer the render reads (RE-G1b). Nothing is written when the byte of the render state that says a tick is running is not 0.
+        // Writes the slots of each puppet in the current and in the previous frame of the interpolation buffer the render reads, by the mode of the
+        // request. Matrices (RE-G1b): the matrices the last WriteMatrices left in the datum, in the slots that are already the puppet's. Valid (RE-G1e): the
+        // two slots of the source, translated by the delta of the puppet, with the handle, tag and vectors, and the slot marked valid. Nothing is written when
+        // the byte of the render state that says a tick is running is not 0.
         // note: Game thread only, ONCE per call of SimulationTicks, right after the original returned: no tick runs, so the engine writes no slot until
         // the next call, and the render of the frame comes after. Does nothing when the matrix write or the render slot write is off.
         auto WriteRenderSlots(std::uintptr_t threadContext) -> void;
@@ -160,6 +187,20 @@ export namespace Engine::Base::Puppet::System
 
         std::size_t m_FreezeLogged{ 0 };
 
+        // The cost of the slot writing since the last line of the log (RE-G1e) and the handles last published to the thread that draws.
+        std::uint64_t m_SlotNanosecondsSum{ 0 };
+        std::uint64_t m_SlotBytesSum{ 0 };
+        std::uint64_t m_SlotPuppetsSum{ 0 };
+        std::uint64_t m_SlotTicks{ 0 };
+        steady_clock::time_point m_SlotWindowStart{};
+        Engine::Base::Puppet::Type::PuppetHandles m_PublishedHandles{};
+
+        // The slots of the Matrices mode.
+        auto WriteMatrixSlots(std::uintptr_t threadContext, std::uintptr_t gameModule) -> void;
+
+        // The slots of the Valid mode: the two slots of the source copied for each puppet.
+        auto WriteValidSlots(std::uintptr_t threadContext, std::uintptr_t gameModule) -> void;
+
         // The copy of WriteMatrices and WriteAfterSim.
         auto WriteAll(std::uintptr_t threadContext) -> void;
 
@@ -194,8 +235,8 @@ export namespace Engine::Base::Puppet::System
         // Turns the probe off until the next epoch after a fault in an engine call.
         auto Disable(std::string_view what) -> void;
 
-        // Counts what writing the slots of one puppet did.
-        auto CountSlots(const Engine::Base::Puppet::Type::PuppetSlotOutcome& outcome) -> void;
+        // Counts what writing the slots did, times for the puppets that share the outcome.
+        auto CountSlots(const Engine::Base::Puppet::Type::PuppetSlotOutcome& outcome, std::size_t times) -> void;
 
         // Turns the matrix write off until the next epoch after a fault in the middle of it.
         auto DisableWrite(std::string_view what) -> void;

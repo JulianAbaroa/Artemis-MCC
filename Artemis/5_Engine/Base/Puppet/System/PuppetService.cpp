@@ -44,7 +44,13 @@ namespace
     using Engine::Base::Puppet::Type::PuppetWritePoint;
     using Engine::Base::Puppet::Type::k_EntryUpdateBit;
     using Engine::Base::Puppet::Type::k_FreezeLogMax;
+    using Engine::Base::Puppet::Type::RenderSlotMode;
     using Engine::Base::Puppet::Type::RenderSlotSkip;
+    using Engine::Base::Puppet::Type::k_InterpolationSlotTagOffset;
+    using Engine::Base::Puppet::Type::k_RenderSlotModeCount;
+    using Engine::Base::Puppet::Type::k_SlotFlagsRva;
+    using Engine::Base::Puppet::Type::k_SlotFlagsSecondRva;
+    using Engine::Base::Puppet::Type::k_SlotLogPeriod;
     using Engine::Base::Puppet::Type::k_AppearanceDumpBytes;
     using Engine::Base::Puppet::Type::k_InterpolationFrameCount;
     using Engine::Base::Puppet::Type::k_InterpolationFrameStride;
@@ -440,6 +446,146 @@ namespace
         }
     }
 
+    // What the Valid mode copies from: the slots of the source in the two frames the render reads and where the flag words are.
+    struct SlotSource
+    {
+        std::uintptr_t Buffer{ 0 };
+        std::array<std::size_t, 2> Frames{};
+        std::array<std::uintptr_t, 2> Slots{};
+        std::uintptr_t CopiedFlags{ 0 };
+        std::uintptr_t WrittenFlags{ 0 };
+    };
+
+    // Reads the render state and checks that the source has a slot to copy in the current and in the previous frame (RE-G1e).
+    // return: Skip says why nothing can be written (no buffer, no state, inside a tick, source slot not copyable), None when slots is filled.
+    auto PrepareValidSlots(std::uintptr_t gameModule, std::uintptr_t threadContext, std::uint32_t sourceHandle, bool isSourceAlive, SlotSource& slots) -> PuppetSlotOutcome
+    {
+        PuppetSlotOutcome outcome{};
+        __try
+        {
+            const std::uintptr_t buffer{ gameModule != 0 ? *reinterpret_cast<const std::uintptr_t*>(gameModule + k_InterpolationBufferRva) : 0 };
+            if (buffer == 0)
+            {
+                outcome.Skip = RenderSlotSkip::NoBuffer;
+                return outcome;
+            }
+
+            const std::uintptr_t state{ *reinterpret_cast<const std::uintptr_t*>(threadContext + k_ThreadContextRenderStateOffset) };
+            const auto* bytes{ reinterpret_cast<const std::uint8_t*>(state) };
+            if (state == 0)
+            {
+                outcome.Skip = RenderSlotSkip::Inactive;
+                return outcome;
+            }
+
+            if (bytes[k_RenderStateInsideTickOffset] != 0)
+            {
+                outcome.Skip = RenderSlotSkip::InsideTick;
+                return outcome;
+            }
+
+            if (!isSourceAlive)
+            {
+                outcome.Skip = RenderSlotSkip::SourceInvalid;
+                return outcome;
+            }
+
+            slots.Buffer = buffer;
+            slots.Frames = { bytes[k_RenderStateCurrentFrameOffset], bytes[k_RenderStatePreviousFrameOffset] };
+            slots.CopiedFlags = gameModule + k_SlotFlagsRva;
+            slots.WrittenFlags = gameModule + k_SlotFlagsSecondRva;
+
+            for (std::size_t frame{ 0 }; frame < slots.Frames.size(); ++frame)
+            {
+                const std::optional<std::uintptr_t> slot{ Engine::Base::Puppet::System::FindInterpolationSlot(buffer, slots.Frames[frame], sourceHandle) };
+                if (!slot)
+                {
+                    outcome.Skip = RenderSlotSkip::Invalid;
+                    return outcome;
+                }
+
+                // The flag is read after FindInterpolationSlot bounded the index below k_MaxObjects.
+                const std::uint32_t sourceFlag{ *reinterpret_cast<const std::uint32_t*>(slots.CopiedFlags + ((sourceHandle & k_HandleIndexMask) * sizeof(std::uint32_t))) };
+                const std::uint32_t slotHandle{ *reinterpret_cast<const std::uint32_t*>(*slot + k_InterpolationSlotHandleOffset) };
+                if (!Engine::Base::Puppet::System::IsSourceFrameCopyable(slotHandle, sourceHandle, sourceFlag))
+                {
+                    outcome.Skip = RenderSlotSkip::SourceInvalid;
+                    return outcome;
+                }
+
+                slots.Slots[frame] = *slot;
+            }
+
+            return outcome;
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            outcome.IsFault = true;
+            return outcome;
+        }
+    }
+
+    // return: How many nodes the slots of a puppet take: those CopyMatrices copies, 0 when the tags differ.
+    auto ReadSlotNodes(const DatumView& source, const DatumView& puppet) -> std::size_t
+    {
+        __try
+        {
+            if (*reinterpret_cast<const std::uint32_t*>(source.Address + ObjeOffset::k_TagHandle) !=
+                *reinterpret_cast<const std::uint32_t*>(puppet.Address + ObjeOffset::k_TagHandle)) return 0;
+
+            return Engine::Base::Puppet::System::CountPuppetNodes(*reinterpret_cast<const std::uint16_t*>(source.Address + ObjeOffset::k_NodeMatricesSize),
+                *reinterpret_cast<const std::uint16_t*>(puppet.Address + ObjeOffset::k_NodeMatricesSize));
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            return 0;
+        }
+    }
+
+    // Writes the slot of the puppet in the two frames from the slots of the source, then marks it valid: the frames first, the flags last, so a fault leaves the
+    // flags as they were. Written is the frames done.
+    auto WriteValidSlotsOfPuppet(const SlotSource& slots, std::uint32_t handle, const Vec3& delta, std::size_t nodes) -> PuppetSlotOutcome
+    {
+        PuppetSlotOutcome outcome{};
+        if (!Engine::Base::Puppet::System::IsRenderSlotNodeCountValid(nodes))
+        {
+            outcome.Skip = RenderSlotSkip::Invalid;
+            return outcome;
+        }
+
+        __try
+        {
+            std::array<std::uintptr_t, 2> destinations{};
+            for (std::size_t frame{ 0 }; frame < destinations.size(); ++frame)
+            {
+                const std::optional<std::uintptr_t> slot{ Engine::Base::Puppet::System::FindInterpolationSlot(slots.Buffer, slots.Frames[frame], handle) };
+                if (!slot)
+                {
+                    outcome.Skip = RenderSlotSkip::Invalid;
+                    return outcome;
+                }
+
+                destinations[frame] = *slot;
+            }
+
+            // note: With no tick in the call the two frames are the ones the render may be reading now, with plain stores. That is benign only because the
+            // content is the same as the last write (same source slot, same delta). A delta or tag change can show one torn frame, accepted in the probe.
+            for (std::size_t frame{ 0 }; frame < destinations.size(); ++frame)
+            {
+                Engine::Base::Puppet::System::WriteValidSlot(destinations[frame], slots.Slots[frame], handle, delta, nodes);
+                ++outcome.Written;
+            }
+
+            Engine::Base::Puppet::System::MarkSlotValid(slots.CopiedFlags, slots.WrittenFlags, handle);
+            return outcome;
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            outcome.IsFault = true;
+            return outcome;
+        }
+    }
+
     // Reads where the node matrices of the puppet are now and how many there are, as the last copy left them.
     auto ReadMatrixBlock(const DatumView& puppet, CopiedBlock& block) -> bool
     {
@@ -566,6 +712,45 @@ namespace Engine::Base::Puppet::System
         return FreezeDecision{ .Flags = cleared, .IsChanged = cleared != flags, .IsRestored = wasFrozen && (flags & k_EntryUpdateBit) != 0 };
     }
 
+    auto ChooseRenderSlotMode(int position) -> RenderSlotMode
+    {
+        if (position < 0 || position >= static_cast<int>(k_RenderSlotModeCount)) return RenderSlotMode::Valid;
+
+        return static_cast<RenderSlotMode>(position);
+    }
+
+    auto IsSourceFrameCopyable(std::uint32_t slotHandle, std::uint32_t sourceHandle, std::uint32_t sourceFlag) -> bool
+    {
+        return sourceHandle != k_NoHandle && slotHandle == sourceHandle && sourceFlag == 0;
+    }
+
+    auto GetSlotSpanBytes(std::size_t nodes) -> std::size_t
+    {
+        return k_InterpolationSlotMatricesOffset - k_InterpolationSlotHandleOffset + (nodes * sizeof(BoneMatrix));
+    }
+
+    auto WriteValidSlot(std::uintptr_t destination, std::uintptr_t source, std::uint32_t handle, const Vec3& delta, std::size_t nodes) -> void
+    {
+        std::memcpy(reinterpret_cast<void*>(destination + k_InterpolationSlotTagOffset), reinterpret_cast<const void*>(source + k_InterpolationSlotTagOffset),
+            k_InterpolationSlotMatricesOffset - k_InterpolationSlotTagOffset);
+        *reinterpret_cast<std::uint32_t*>(destination + k_InterpolationSlotHandleOffset) = handle;
+
+        const auto* from{ reinterpret_cast<const BoneMatrix*>(source + k_InterpolationSlotMatricesOffset) };
+        auto* to{ reinterpret_cast<BoneMatrix*>(destination + k_InterpolationSlotMatricesOffset) };
+        for (std::size_t node{ 0 }; node < nodes; ++node)
+        {
+            to[node] = TranslateBoneMatrix(from[node], delta);
+        }
+    }
+
+    auto MarkSlotValid(std::uintptr_t copiedFlags, std::uintptr_t writtenFlags, std::uint32_t handle) -> void
+    {
+        const std::size_t offset{ (handle & k_HandleIndexMask) * sizeof(std::uint32_t) };
+
+        *reinterpret_cast<std::uint32_t*>(copiedFlags + offset) = 0;
+        *reinterpret_cast<std::uint32_t*>(writtenFlags + offset) = 1;
+    }
+
     auto IsRenderSlotNodeCountValid(std::size_t nodes) -> bool
     {
         return nodes > 0 && nodes <= k_InterpolationSlotMaxNodes && k_InterpolationSlotMatricesOffset + (nodes * sizeof(BoneMatrix)) <= k_InterpolationSlotHandleOffset + k_InterpolationSlotStride;
@@ -651,18 +836,21 @@ namespace Engine::Base::Puppet::System
         m_IsInstalled = false;
         m_Puppets.clear();
         m_PendingDetails.clear();
+        m_PublishedHandles.clear();
+        m_StatusStore.PublishHandles(m_PublishedHandles);
     }
 
-    auto PuppetService::CountSlots(const PuppetSlotOutcome& outcome) -> void
+    auto PuppetService::CountSlots(const PuppetSlotOutcome& outcome, std::size_t times) -> void
     {
-        m_Status.SlotsWritten += outcome.Written;
-        m_Status.SlotsForeign += outcome.Foreign;
+        m_Status.SlotsWritten += outcome.Written * times;
+        m_Status.SlotsForeign += outcome.Foreign * times;
 
         if (outcome.IsFault) this->DisableWrite("Writing the render slots");
-        if (outcome.Skip == RenderSlotSkip::NoBuffer) ++m_Status.SlotsNoBuffer;
-        if (outcome.Skip == RenderSlotSkip::Inactive) ++m_Status.SlotsInactive;
-        if (outcome.Skip == RenderSlotSkip::InsideTick) ++m_Status.SlotsInsideTick;
-        if (outcome.Skip == RenderSlotSkip::Invalid) ++m_Status.SlotsInvalid;
+        if (outcome.Skip == RenderSlotSkip::NoBuffer) m_Status.SlotsNoBuffer += times;
+        if (outcome.Skip == RenderSlotSkip::Inactive) m_Status.SlotsInactive += times;
+        if (outcome.Skip == RenderSlotSkip::InsideTick) m_Status.SlotsInsideTick += times;
+        if (outcome.Skip == RenderSlotSkip::Invalid) m_Status.SlotsInvalid += times;
+        if (outcome.Skip == RenderSlotSkip::SourceInvalid) m_Status.SlotsSourceInvalid += times;
     }
 
     auto PuppetService::DisableWrite(std::string_view what) -> void
@@ -679,6 +867,14 @@ namespace Engine::Base::Puppet::System
         m_Status.FirstDelta = m_Puppets.empty() ? Vec3{} : m_Puppets.front().Delta;
         m_Status.SourceHandle = m_RequestStore.GetSourceBiped();
         m_StatusStore.Publish(m_Status);
+
+        if (!std::ranges::equal(m_Puppets, m_PublishedHandles, std::ranges::equal_to{}, &Puppet::Handle))
+        {
+            m_PublishedHandles.clear();
+            for (const Puppet& puppet : m_Puppets) m_PublishedHandles.push_back(puppet.Handle);
+
+            m_StatusStore.PublishHandles(m_PublishedHandles);
+        }
     }
 
     auto PuppetService::Disable(std::string_view what) -> void
@@ -712,6 +908,11 @@ namespace Engine::Base::Puppet::System
         m_WriteTicks = 0;
         m_WritesSum = 0;
         m_WriteWindowStart = steady_clock::time_point{};
+        m_SlotNanosecondsSum = 0;
+        m_SlotBytesSum = 0;
+        m_SlotPuppetsSum = 0;
+        m_SlotTicks = 0;
+        m_SlotWindowStart = steady_clock::time_point{};
         this->Publish();
     }
 
@@ -1033,20 +1234,88 @@ namespace Engine::Base::Puppet::System
     {
         if (threadContext == 0 || m_Puppets.empty() || !m_IsInstalled || m_IsDisabled || m_IsWriteDisabled) return;
         if (m_LifecycleStore.GetTeardownEpoch() != m_Epoch) return;
-        if (!m_RequestStore.IsMatrixWrite() || !m_RequestStore.IsRenderSlotWrite()) return;
+
+        const RenderSlotMode mode{ m_RequestStore.GetRenderSlotMode() };
+        if (!m_RequestStore.IsMatrixWrite() || mode == RenderSlotMode::Off) return;
+
+        const auto start{ steady_clock::now() };
+        m_Status.SlotPuppets = 0;
+        m_Status.SlotBytes = 0;
 
         const std::uintptr_t gameModule{ FindGameModule() };
+        if (mode == RenderSlotMode::Valid) this->WriteValidSlots(threadContext, gameModule);
+        else this->WriteMatrixSlots(threadContext, gameModule);
+
+        const auto end{ steady_clock::now() };
+        m_Status.SlotNanoseconds = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count());
+        this->Publish();
+
+        if (m_SlotWindowStart == steady_clock::time_point{}) m_SlotWindowStart = start;
+        m_SlotNanosecondsSum += m_Status.SlotNanoseconds;
+        m_SlotBytesSum += m_Status.SlotBytes;
+        m_SlotPuppetsSum += m_Status.SlotPuppets;
+        ++m_SlotTicks;
+
+        if (end - m_SlotWindowStart >= k_SlotLogPeriod)
+        {
+            const double ticks{ static_cast<double>(m_SlotTicks) };
+            m_Log.Message("[PuppetProbe] INFO: Render slots ({}): {:.1f} puppets written, {:.1f} us and {:.0f} bytes per tick over {} ticks, {} puppets alive. Since the start: source invalid {}, inside tick {} (puppet x call).",
+                mode == RenderSlotMode::Valid ? "valid" : "matrices", static_cast<double>(m_SlotPuppetsSum) / ticks, static_cast<double>(m_SlotNanosecondsSum) / ticks / 1000.0,
+                static_cast<double>(m_SlotBytesSum) / ticks, m_SlotTicks, m_Puppets.size(), m_Status.SlotsSourceInvalid, m_Status.SlotsInsideTick);
+            m_SlotNanosecondsSum = 0;
+            m_SlotBytesSum = 0;
+            m_SlotPuppetsSum = 0;
+            m_SlotTicks = 0;
+            m_SlotWindowStart = end;
+        }
+    }
+
+    auto PuppetService::WriteMatrixSlots(std::uintptr_t threadContext, std::uintptr_t gameModule) -> void
+    {
         for (const Puppet& puppet : m_Puppets)
         {
             DatumView view{};
             CopiedBlock block{};
             if (!FindDatum(threadContext, puppet.Handle, view) || !ReadMatrixBlock(view, block)) continue;
 
-            this->CountSlots(WriteSlotsOfPuppet(gameModule, threadContext, puppet.Handle, block));
+            const PuppetSlotOutcome outcome{ WriteSlotsOfPuppet(gameModule, threadContext, puppet.Handle, block) };
+            this->CountSlots(outcome, 1);
             if (m_IsWriteDisabled) break;
+
+            if (outcome.Written != 0) ++m_Status.SlotPuppets;
+            m_Status.SlotBytes += outcome.Written * block.Nodes * sizeof(BoneMatrix);
+        }
+    }
+
+    auto PuppetService::WriteValidSlots(std::uintptr_t threadContext, std::uintptr_t gameModule) -> void
+    {
+        // note: The source is looked up once per call, and so are its slots: every puppet copies the same two.
+        const std::uint32_t sourceHandle{ m_RequestStore.GetSourceBiped() };
+        DatumView sourceView{};
+        SourcePose source{};
+        SlotSource slots{};
+        const bool isSourceAlive{ FindDatum(threadContext, sourceHandle, sourceView) && ReadSourcePose(sourceView, source) && source.Parent == k_NoHandle };
+        const PuppetSlotOutcome prepared{ PrepareValidSlots(gameModule, threadContext, sourceHandle, isSourceAlive, slots) };
+
+        if (prepared.IsFault || prepared.Skip != RenderSlotSkip::None)
+        {
+            this->CountSlots(prepared, m_Puppets.size());
+            return;
         }
 
-        this->Publish();
+        for (const Puppet& puppet : m_Puppets)
+        {
+            DatumView view{};
+            if (!FindDatum(threadContext, puppet.Handle, view)) continue;
+
+            const std::size_t nodes{ ReadSlotNodes(sourceView, view) };
+            const PuppetSlotOutcome outcome{ nodes != 0 ? WriteValidSlotsOfPuppet(slots, puppet.Handle, puppet.Delta, nodes) : PuppetSlotOutcome{ .Skip = RenderSlotSkip::Invalid } };
+            this->CountSlots(outcome, 1);
+            if (m_IsWriteDisabled) break;
+
+            if (outcome.Written != 0) ++m_Status.SlotPuppets;
+            m_Status.SlotBytes += outcome.Written * Engine::Base::Puppet::System::GetSlotSpanBytes(nodes);
+        }
     }
 
     auto PuppetService::WriteAll(std::uintptr_t threadContext) -> void

@@ -23,6 +23,13 @@ export namespace Engine::Base::Puppet::System
     auto ComputeMirrorDistances(const Engine::Base::Puppet::Type::NodeTranslations& mirror, const Engine::Base::Puppet::Type::NodeTranslations& game,
         const Engine::Base::Puppet::Type::NodeTranslations& source, const Common::Math::Type::Vec3& delta) -> Engine::Base::Puppet::Type::MirrorDistances;
 
+    // return: Why the render would not interpolate a puppet, the first condition that fails in the order of LookupAndVerifyEntryConsistency (pose
+    // interpolation on, no tick running, both frames valid, flag clear, handle in both frames, same tag), None when it would.
+    auto DecideInterpolationBlock(const Engine::Base::Puppet::Type::InterpolationConditions& conditions) -> Engine::Base::Puppet::Type::InterpolationBlock;
+
+    // return: A short name of the reason, for the log and the panel.
+    auto DescribeInterpolationBlock(Engine::Base::Puppet::Type::InterpolationBlock block) -> std::string_view;
+
     // return: Whether the cache used is within margin bytes of the limit or past it.
     auto IsNearCacheLimit(std::int32_t used, std::int32_t limit, std::int32_t margin) -> bool;
 
@@ -82,6 +89,7 @@ export namespace Engine::Base::Puppet::System
         auto ReadCache(std::uintptr_t module) -> RenderCacheSample;
         auto ReadNodes(const Engine::Base::Puppet::Type::RenderContextView& context, std::uint32_t handle) -> Engine::Base::Puppet::Type::NodeTranslations;
         auto ReadMirror(const Engine::Base::Puppet::Type::PuppetStatus& status) -> Engine::Base::Puppet::Type::RenderMirrorView;
+        auto ReadInterpolation(std::uintptr_t module, const Engine::Base::Puppet::Type::PuppetStatus& status) -> Engine::Base::Puppet::Type::RenderInterpolationView;
         auto CloseFrame() -> void;
         auto LogReading(const RenderProbeReading& reading, bool isPuppetLine) -> void;
 
