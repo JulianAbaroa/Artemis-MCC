@@ -24,13 +24,20 @@ namespace
     using Engine::Base::Puppet::System::CompareContexts;
     using Engine::Base::Puppet::System::DecideInterpolationBlock;
     using Engine::Base::Puppet::System::DescribeInterpolationBlock;
+    using Engine::Base::Puppet::System::DescribeFailure;
+    using Engine::Base::Puppet::System::DiagnoseFailure;
+    using Engine::Base::Puppet::System::GetPoolDelta;
     using Engine::Base::Puppet::System::GetSlotSpanBytes;
+    using Engine::Base::Puppet::System::ListChildren;
     using Engine::Base::Puppet::System::IsSourceFrameCopyable;
     using Engine::Base::Puppet::System::MarkSlotValid;
     using Engine::Base::Puppet::System::WriteValidSlot;
     using Engine::Base::Puppet::Type::InterpolationBlock;
     using Engine::Base::Puppet::Type::InterpolationConditions;
+    using Engine::Base::Puppet::Type::PuppetBudget;
+    using Engine::Base::Puppet::Type::PuppetFailure;
     using Engine::Base::Puppet::Type::PuppetHandles;
+    using Engine::Base::Puppet::Type::k_PoolFailureMargin;
     using Engine::Base::Puppet::Type::RenderSlotMode;
     using Engine::Base::Puppet::Type::k_InterpolationBlockCount;
     using Engine::Base::Puppet::Type::k_InterpolationSlotHandleOffset;
@@ -75,41 +82,58 @@ namespace
     constexpr float k_Tolerance{ 1e-5f };
 }
 
-TEST(PuppetProbeTests, TheFirstRowStandsToTheRightOfTheSourceAtOffsetTimesColumnPlusOne)
+TEST(PuppetProbeTests, TheFirstPuppetStandsToTheRightOfTheSourceAtTheOffset)
 {
     // Facing +X, the right of the source is -Y.
-    const Vec3 source{ 10.0f, 20.0f, 3.0f };
-    const Vec3 forward{ 1.0f, 0.0f, 0.0f };
-
-    for (std::size_t slot{ 0 }; slot < 10; ++slot)
-    {
-        const Vec3 place{ PlacePuppet(source, forward, 1.5f, slot) };
-        EXPECT_NEAR(place.X, 10.0f, k_Tolerance);
-        EXPECT_NEAR(place.Y, 20.0f - (1.5f * static_cast<float>(slot + 1)), k_Tolerance);
-        EXPECT_NEAR(place.Z, 3.0f, k_Tolerance);
-    }
+    const Vec3 place{ PlacePuppet(Vec3{ 10.0f, 20.0f, 3.0f }, Vec3{ 1.0f, 0.0f, 0.0f }, 1.5f, 0) };
+    EXPECT_NEAR(place.X, 10.0f, k_Tolerance);
+    EXPECT_NEAR(place.Y, 20.0f - 1.5f, k_Tolerance);
+    EXPECT_NEAR(place.Z, 3.0f, k_Tolerance);
 }
 
-TEST(PuppetProbeTests, TheNextRowsStandBehindTheSourceAndRepeatTheColumns)
+TEST(PuppetProbeTests, ThePuppetsFillSquareRingsAroundTheSourceOnceEachAndNeverOnTheSource)
 {
-    // Facing +X, behind is -X. Slot 13 is column 3, row 1.
-    const Vec3 place{ PlacePuppet(Vec3{ 10.0f, 20.0f, 3.0f }, Vec3{ 1.0f, 0.0f, 0.0f }, 2.0f, 13) };
-    EXPECT_NEAR(place.X, 10.0f - 2.0f, k_Tolerance);
-    EXPECT_NEAR(place.Y, 20.0f - (2.0f * 4.0f), k_Tolerance);
-    EXPECT_NEAR(place.Z, 3.0f, k_Tolerance);
+    // Offset 2: radius 20 cells, 1680 cells. Facing +X, a cell (x, y) is at (2 * y, -2 * x).
+    constexpr float k_Offset{ 2.0f };
+    std::set<std::pair<int, int>> cells{};
+    for (std::size_t slot{ 0 }; slot < 1680; ++slot)
+    {
+        const Vec3 place{ PlacePuppet(Vec3{}, Vec3{ 1.0f, 0.0f, 0.0f }, k_Offset, slot) };
+        const int x{ static_cast<int>(std::lround(-place.Y / k_Offset)) };
+        const int y{ static_cast<int>(std::lround(place.X / k_Offset)) };
+        const int ring{ (std::max)(std::abs(x), std::abs(y)) };
 
-    // Slot 20 is column 0, row 2.
-    const Vec3 third{ PlacePuppet(Vec3{}, Vec3{ 1.0f, 0.0f, 0.0f }, 1.0f, 20) };
-    EXPECT_NEAR(third.X, -2.0f, k_Tolerance);
-    EXPECT_NEAR(third.Y, -1.0f, k_Tolerance);
+        EXPECT_GE(ring, 1) << "slot " << slot;
+        EXPECT_LE(ring, 20) << "slot " << slot;
+        EXPECT_EQ(ring, slot < 8 ? 1 : (slot < 24 ? 2 : ring)) << "slot " << slot;
+        EXPECT_TRUE(cells.insert({ x, y }).second) << "slot " << slot;
+    }
+
+    EXPECT_EQ(cells.size(), 1680u);
+}
+
+TEST(PuppetProbeTests, TheSlotsWrapAfterTheCellsInsideTheRadiusSoThePuppetsStayWithinFortyUnits)
+{
+    // Offset 5: radius 8 cells, 288 cells, 40 units.
+    const Vec3 first{ PlacePuppet(Vec3{}, Vec3{ 1.0f, 0.0f, 0.0f }, 5.0f, 0) };
+    const Vec3 wrapped{ PlacePuppet(Vec3{}, Vec3{ 1.0f, 0.0f, 0.0f }, 5.0f, 288) };
+    EXPECT_NEAR(wrapped.X, first.X, k_Tolerance);
+    EXPECT_NEAR(wrapped.Y, first.Y, k_Tolerance);
+
+    for (std::size_t slot{ 0 }; slot < 2000; ++slot)
+    {
+        const Vec3 place{ PlacePuppet(Vec3{}, Vec3{ 1.0f, 0.0f, 0.0f }, 5.0f, slot) };
+        EXPECT_LE(std::abs(place.X), 40.0f + k_Tolerance) << "slot " << slot;
+        EXPECT_LE(std::abs(place.Y), 40.0f + k_Tolerance) << "slot " << slot;
+    }
 }
 
 TEST(PuppetProbeTests, TheRightFollowsTheForwardOnTheHorizontalPlaneAndIgnoresItsPitch)
 {
-    // Facing +Y (and looking up), the right is +X and behind is -Y.
-    const Vec3 place{ PlacePuppet(Vec3{}, Vec3{ 0.0f, 0.6f, 0.8f }, 2.0f, 10) };
+    // Facing +Y (and looking up), the right is +X.
+    const Vec3 place{ PlacePuppet(Vec3{}, Vec3{ 0.0f, 0.6f, 0.8f }, 2.0f, 0) };
     EXPECT_NEAR(place.X, 2.0f, k_Tolerance);
-    EXPECT_NEAR(place.Y, -2.0f, k_Tolerance);
+    EXPECT_NEAR(place.Y, 0.0f, k_Tolerance);
     EXPECT_NEAR(place.Z, 0.0f, k_Tolerance);
 }
 
@@ -700,4 +724,121 @@ TEST(PuppetProbeTests, MarkingASlotValidClearsItsCopiedFlagAndSetsItsWrittenFlag
         EXPECT_EQ(copied[index], index == 3 ? 0u : 1u) << "index " << index;
         EXPECT_EQ(written[index], index == 3 ? 1u : 0u) << "index " << index;
     }
+}
+
+TEST(PuppetProbeTests, TheChildrenAreListedInOrderFromTheFirstChildThroughTheSiblings)
+{
+    const std::map<std::uint32_t, std::uint32_t> next{ { 0x10001, 0x10002 }, { 0x10002, 0x10003 }, { 0x10003, k_NoHandle } };
+    const auto lookup{ [&next](std::uint32_t handle) -> std::optional<std::uint32_t> {
+        const auto found{ next.find(handle) };
+        return found == next.end() ? std::nullopt : std::optional<std::uint32_t>{ found->second };
+    } };
+
+    const auto children{ ListChildren(0x10001, lookup, 16) };
+    EXPECT_EQ(children.Handles, (std::vector<std::uint32_t>{ 0x10001, 0x10002, 0x10003 }));
+    EXPECT_FALSE(children.IsTruncated);
+    EXPECT_TRUE(ListChildren(k_NoHandle, lookup, 16).Handles.empty());
+}
+
+TEST(PuppetProbeTests, AChildThatIsNotALiveObjectEndsTheWalkAndIsNotListed)
+{
+    const auto lookup{ [](std::uint32_t handle) -> std::optional<std::uint32_t> {
+        if (handle == 0x10001) return 0x10002;
+        return std::nullopt;
+    } };
+
+    const auto children{ ListChildren(0x10001, lookup, 16) };
+    EXPECT_EQ(children.Handles, (std::vector<std::uint32_t>{ 0x10001 }));
+    EXPECT_FALSE(children.IsTruncated);
+}
+
+TEST(PuppetProbeTests, AListThatLoopsBackOrIsLongStopsAtTheCapAndSaysSo)
+{
+    const auto loop{ [](std::uint32_t handle) -> std::optional<std::uint32_t> { return handle == 0x10001 ? 0x10002u : 0x10001u; } };
+
+    const auto children{ ListChildren(0x10001, loop, 5) };
+    EXPECT_EQ(children.Handles.size(), 5u);
+    EXPECT_TRUE(children.IsTruncated);
+
+    const auto exact{ ListChildren(0x10001, [](std::uint32_t handle) -> std::optional<std::uint32_t> { return handle == 0x10002 ? k_NoHandle : 0x10002u; }, 2) };
+    EXPECT_EQ(exact.Handles.size(), 2u);
+    EXPECT_FALSE(exact.IsTruncated);
+}
+
+TEST(PuppetProbeTests, ThePoolDeltaIsWhatWasLostAndZeroWhenThePoolGrew)
+{
+    EXPECT_EQ(GetPoolDelta(0x10000, 0xF000), 0x1000u);
+    EXPECT_EQ(GetPoolDelta(0xF000, 0xF000), 0u);
+    EXPECT_EQ(GetPoolDelta(0xF000, 0x10000), 0u);
+}
+
+TEST(PuppetProbeTests, TheFailureIsTheTableWhenItIsFullThenThePoolWhenItHasNoRoomForABipedAndOtherwiseOther)
+{
+    PuppetBudget budget{ .HasTable = true, .TableUsed = 1000, .TableCapacity = 2048, .HasPool = true, .PoolFree = 0x100000 };
+    EXPECT_EQ(DiagnoseFailure(budget, 0x800), PuppetFailure::Other);
+
+    budget.TableUsed = 2048;
+    EXPECT_EQ(DiagnoseFailure(budget, 0x800), PuppetFailure::Table);
+
+    budget.PoolFree = 0x10;
+    EXPECT_EQ(DiagnoseFailure(budget, 0x800), PuppetFailure::Table);
+
+    budget.TableUsed = 1000;
+    EXPECT_EQ(DiagnoseFailure(budget, 0x800), PuppetFailure::Pool);
+
+    budget.PoolFree = 0x800 + k_PoolFailureMargin;
+    EXPECT_EQ(DiagnoseFailure(budget, 0x800), PuppetFailure::Other);
+    budget.PoolFree = 0x800 + k_PoolFailureMargin - 1;
+    EXPECT_EQ(DiagnoseFailure(budget, 0x800), PuppetFailure::Pool);
+}
+
+TEST(PuppetProbeTests, APartThatWasNotReadIsNotWhatFailed)
+{
+    const PuppetBudget unread{ .TableUsed = 5, .TableCapacity = 5, .PoolFree = 0 };
+    EXPECT_EQ(DiagnoseFailure(unread, 0x800), PuppetFailure::Other);
+}
+
+TEST(PuppetProbeTests, EveryFailureHasItsOwnName)
+{
+    std::set<std::string_view> names{};
+    for (const PuppetFailure failure : { PuppetFailure::None, PuppetFailure::Table, PuppetFailure::Pool, PuppetFailure::Other }) names.insert(DescribeFailure(failure));
+
+    EXPECT_EQ(names.size(), 4u);
+    EXPECT_FALSE(names.contains("unknown"));
+}
+
+TEST(PuppetProbeTests, TheNoWeaponControlIsOffByDefaultAndTheSpawnUntilFailIsTakenOnceAndDroppedByCleanup)
+{
+    PuppetRequestStore store{};
+    EXPECT_FALSE(store.IsNoWeapon());
+    EXPECT_FALSE(store.TakeSpawnUntilFail());
+
+    store.SetNoWeapon(true);
+    store.RequestSpawnUntilFail();
+    EXPECT_TRUE(store.TakeSpawnUntilFail());
+    EXPECT_FALSE(store.TakeSpawnUntilFail());
+
+    store.RequestSpawnUntilFail();
+    store.Cleanup();
+    EXPECT_FALSE(store.TakeSpawnUntilFail());
+    EXPECT_TRUE(store.IsNoWeapon());
+}
+
+TEST(PuppetProbeTests, TheStatusStoreGivesBackTheBudgetPublished)
+{
+    PuppetStatusStore store{};
+    EXPECT_EQ(store.GetBudget().Failure, PuppetFailure::None);
+
+    store.PublishBudget(PuppetBudget{ .HasTable = true, .TableUsed = 7, .TableCapacity = 2048, .HasPool = true, .PoolFree = 0x5000, .PoolDeltaCreated = 0x900,
+        .PoolDeltaKept = 0x700, .HasHavok = true, .HavokUsed = 0x118, .HavokCapacity = 0x5DC, .Failure = PuppetFailure::Pool });
+
+    const PuppetBudget budget{ store.GetBudget() };
+    EXPECT_EQ(budget.TableUsed, 7u);
+    EXPECT_EQ(budget.TableCapacity, 2048u);
+    EXPECT_EQ(budget.PoolFree, 0x5000u);
+    EXPECT_EQ(budget.PoolDeltaCreated, 0x900u);
+    EXPECT_EQ(budget.PoolDeltaKept, 0x700u);
+    EXPECT_EQ(budget.HavokUsed, 0x118);
+    EXPECT_EQ(budget.HavokCapacity, 0x5DC);
+    EXPECT_EQ(budget.Failure, PuppetFailure::Pool);
 }

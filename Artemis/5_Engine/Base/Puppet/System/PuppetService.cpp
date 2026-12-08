@@ -65,20 +65,31 @@ namespace
     using Engine::Base::Puppet::Type::k_ThreadContextObjectPoolOffset;
     using Engine::Base::Puppet::Type::k_DetailLogDelay;
     using Engine::Base::Puppet::Type::k_DetailLogMax;
-    using Engine::Base::Puppet::Type::k_GridColumns;
+    using Engine::Base::Puppet::Type::k_PlacementRadius;
     using Engine::Base::Puppet::Type::k_HavokArrayDumpWords;
     using Engine::Base::Puppet::Type::k_HavokComponentBodyCountOffset;
     using Engine::Base::Puppet::Type::k_HavokComponentFlagsOffset;
     using Engine::Base::Puppet::Type::k_HavokComponentStride;
     using Engine::Base::Puppet::Type::k_HavokComponentsRva;
     using Engine::Base::Puppet::Type::k_MaxPuppets;
+    using Engine::Base::Puppet::Type::k_BudgetLogPeriod;
+    using Engine::Base::Puppet::Type::k_ChildrenMax;
+    using Engine::Base::Puppet::Type::k_HavokArrayCapacityOffset;
+    using Engine::Base::Puppet::Type::k_HavokArrayInUseOffset;
+    using Engine::Base::Puppet::Type::k_ObjectPoolFreeBytesOffset;
+    using Engine::Base::Puppet::Type::k_PoolFailureMargin;
     using Engine::Base::Puppet::Type::k_PuppetUp;
     using Engine::Base::Puppet::Type::k_WriteLogPeriod;
     using Engine::Base::Puppet::Type::PuppetActions;
+    using Engine::Base::Puppet::Type::PuppetBudget;
+    using Engine::Base::Puppet::Type::PuppetChildren;
+    using Engine::Base::Puppet::Type::PuppetFailure;
+    using Engine::Base::Puppet::Type::PuppetPendingKept;
     using Engine::Base::Puppet::Type::PuppetStatus;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Layout::Object::Type::Constant::k_DataArrayCapacity;
     using Blam::Layout::Object::Type::Constant::k_DataArrayData;
+    using Blam::Layout::Object::Type::Constant::k_DataArrayLiveCount;
     using Blam::Layout::Object::Type::Constant::k_EntryAddressOffset;
     using Blam::Layout::Object::Type::Constant::k_EntryDatumSizeOffset;
     using Blam::Layout::Object::Type::Constant::k_EntryFlagsOffset;
@@ -683,6 +694,100 @@ namespace
         }
     }
 
+    // A cell of the square spiral the puppets stand in: x to the right of the source and y ahead of it, in cells.
+    struct SpiralCell
+    {
+        int X{ 0 };
+        int Y{ 0 };
+    };
+
+    // return: The cell at this position of the square spiral that starts at the source cell (index 0). Ring k holds the 8 * k cells at Chebyshev distance k,
+    // from (k, 1 - k) up the right side, then left along the top, down the left side and right along the bottom to (k, -k).
+    auto GetSpiralCell(std::size_t index) -> SpiralCell
+    {
+        if (index == 0) return SpiralCell{};
+
+        int ring{ 1 };
+        while (index >= static_cast<std::size_t>((2 * ring + 1) * (2 * ring + 1))) ++ring;
+
+        const int position{ static_cast<int>(index) - ((2 * ring - 1) * (2 * ring - 1)) };
+        const int side{ 2 * ring };
+        switch (position / side)
+        {
+        case 0: return SpiralCell{ .X = ring, .Y = 1 - ring + position };
+        case 1: return SpiralCell{ .X = ring - 1 - (position - side), .Y = ring };
+        case 2: return SpiralCell{ .X = -ring, .Y = ring - 1 - (position - (2 * side)) };
+        default: return SpiralCell{ .X = 1 - ring + (position - (3 * side)), .Y = -ring };
+        }
+    }
+
+    // return: The u32 of the datum at the offset. False when it cannot be read.
+    auto ReadDatumWord(const DatumView& datum, std::size_t offset, std::uint32_t& value) -> bool
+    {
+        __try
+        {
+            value = *reinterpret_cast<const std::uint32_t*>(datum.Address + offset);
+            return true;
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            return false;
+        }
+    }
+
+    // return: The free bytes of the pool of objects. False when it cannot be read.
+    auto ReadPoolFree(std::uintptr_t threadContext, std::uint64_t& freeBytes) -> bool
+    {
+        __try
+        {
+            const std::uintptr_t pool{ *reinterpret_cast<const std::uintptr_t*>(threadContext + k_ThreadContextObjectPoolOffset) };
+            if (pool == 0) return false;
+
+            freeBytes = *reinterpret_cast<const std::uint64_t*>(pool + k_ObjectPoolFreeBytesOffset);
+            return true;
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            return false;
+        }
+    }
+
+    // return: The capacity and the live count of the object table. False when it cannot be read.
+    auto ReadTableCounts(std::uintptr_t threadContext, std::uint32_t& capacity, std::uint32_t& used) -> bool
+    {
+        __try
+        {
+            const std::uintptr_t objectArray{ *reinterpret_cast<const std::uintptr_t*>(threadContext + k_ThreadContextObjectDataOffset) };
+            if (objectArray == 0) return false;
+
+            capacity = *reinterpret_cast<const std::uint32_t*>(objectArray + k_DataArrayCapacity);
+            used = *reinterpret_cast<const std::uint32_t*>(objectArray + k_DataArrayLiveCount);
+            return true;
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            return false;
+        }
+    }
+
+    // return: What the engine has left in the object table, the pool of objects and the Havok array. The deltas and the failure are left empty.
+    auto ReadBudget(std::uintptr_t gameModule, std::uintptr_t threadContext) -> PuppetBudget
+    {
+        PuppetBudget budget{};
+        budget.HasTable = ReadTableCounts(threadContext, budget.TableCapacity, budget.TableUsed);
+        budget.HasPool = ReadPoolFree(threadContext, budget.PoolFree);
+
+        std::array<std::uint64_t, k_HavokArrayDumpWords> words{};
+        if (ReadHavokArray(gameModule, words))
+        {
+            std::memcpy(&budget.HavokUsed, reinterpret_cast<const std::uint8_t*>(words.data()) + k_HavokArrayInUseOffset, sizeof(budget.HavokUsed));
+            std::memcpy(&budget.HavokCapacity, reinterpret_cast<const std::uint8_t*>(words.data()) + k_HavokArrayCapacityOffset, sizeof(budget.HavokCapacity));
+            budget.HasHavok = true;
+        }
+
+        return budget;
+    }
+
     // return: The base of the game module in this process, 0 when it is not loaded.
     auto FindGameModule() -> std::uintptr_t
     {
@@ -756,6 +861,54 @@ namespace Engine::Base::Puppet::System
         return nodes > 0 && nodes <= k_InterpolationSlotMaxNodes && k_InterpolationSlotMatricesOffset + (nodes * sizeof(BoneMatrix)) <= k_InterpolationSlotHandleOffset + k_InterpolationSlotStride;
     }
 
+    auto ListChildren(std::uint32_t first, const std::function<std::optional<std::uint32_t>(std::uint32_t)>& nextSibling, std::size_t cap) -> PuppetChildren
+    {
+        PuppetChildren children{};
+        std::uint32_t handle{ first };
+        while (handle != k_NoHandle)
+        {
+            if (children.Handles.size() == cap)
+            {
+                children.IsTruncated = true;
+                break;
+            }
+
+            const std::optional<std::uint32_t> next{ nextSibling(handle) };
+            if (!next) break;
+
+            children.Handles.push_back(handle);
+            handle = *next;
+        }
+
+        return children;
+    }
+
+    auto GetPoolDelta(std::uint64_t freeBefore, std::uint64_t freeAfter) -> std::uint64_t
+    {
+        return freeBefore > freeAfter ? freeBefore - freeAfter : 0;
+    }
+
+    auto DiagnoseFailure(const PuppetBudget& budget, std::size_t bipedBytes) -> PuppetFailure
+    {
+        if (budget.HasTable && budget.TableUsed >= budget.TableCapacity) return PuppetFailure::Table;
+        if (budget.HasPool && budget.PoolFree < bipedBytes + k_PoolFailureMargin) return PuppetFailure::Pool;
+
+        return PuppetFailure::Other;
+    }
+
+    auto DescribeFailure(PuppetFailure failure) -> std::string_view
+    {
+        switch (failure)
+        {
+        case PuppetFailure::None: return "none";
+        case PuppetFailure::Table: return "object table full";
+        case PuppetFailure::Pool: return "pool of objects full";
+        case PuppetFailure::Other: return "other";
+        }
+
+        return "unknown";
+    }
+
     auto CanCopyBlock(std::uint16_t sourceSize, std::uint16_t sourceOffset, std::size_t sourceDatumSize, std::uint16_t puppetSize, std::uint16_t puppetOffset,
         std::size_t puppetDatumSize) -> bool
     {
@@ -777,11 +930,12 @@ namespace Engine::Base::Puppet::System
         // The forward on the horizontal plane, and its right with the world up: forward x up.
         const Vec3 ahead{ Common::Math::System::Normalize(Vec3{ forward.X, forward.Y, 0.0f }, Vec3{ 1.0f, 0.0f, 0.0f }) };
         const Vec3 right{ ahead.Y, -ahead.X, 0.0f };
-        const float column{ static_cast<float>((slot % k_GridColumns) + 1) };
-        const float row{ static_cast<float>(slot / k_GridColumns) };
+        const std::size_t radius{ (std::max)(std::size_t{ 1 }, static_cast<std::size_t>(k_PlacementRadius / offset)) };
+        const std::size_t cells{ ((2 * radius + 1) * (2 * radius + 1)) - 1 };
+        const SpiralCell cell{ GetSpiralCell(1 + (slot % cells)) };
 
-        return Common::Math::System::Subtract(Common::Math::System::Add(source, Common::Math::System::Scale(right, offset * column)),
-            Common::Math::System::Scale(ahead, offset * row));
+        return Common::Math::System::Add(Common::Math::System::Add(source, Common::Math::System::Scale(right, offset * static_cast<float>(cell.X))),
+            Common::Math::System::Scale(ahead, offset * static_cast<float>(cell.Y)));
     }
 
     auto CountPuppetNodes(std::uint16_t sourceBlockSize, std::uint16_t puppetBlockSize) -> std::size_t
@@ -902,6 +1056,12 @@ namespace Engine::Base::Puppet::System
         m_FreezeLogged = 0;
         m_NextSlot = 0;
         m_IsCeilingHit = false;
+        m_IsSpawningUntilFail = false;
+        m_UntilFailAttempts = 0;
+        m_PendingKept.reset();
+        m_LastBudget = PuppetBudget{};
+        m_LastPuppetBytes = 0;
+        m_StatusStore.PublishBudget(m_LastBudget);
         m_IsDisabled = false;
         m_IsWriteDisabled = false;
         m_WriteNanosecondsSum = 0;
@@ -979,6 +1139,8 @@ namespace Engine::Base::Puppet::System
         for (std::uint32_t index{ 0 }; index < count && !m_IsDisabled; ++index)
         {
             const Vec3 place{ PlacePuppet(source.Origin, source.Forward, offset, m_NextSlot) };
+            std::uint64_t poolBefore{ 0 };
+            const bool hasPoolBefore{ ReadPoolFree(threadContext, poolBefore) };
             const CreateResult result{ CallCreate(m_InitParameters, m_CreateObject, source.Tag, place, source.Forward) };
             if (result.IsFault)
             {
@@ -995,6 +1157,15 @@ namespace Engine::Base::Puppet::System
                 failed += count - index;
                 m_Log.Message("[PuppetProbe] INFO: CreateObject refused at {} puppets alive.", m_Puppets.size());
                 this->LogObjectPool(threadContext, "at the first refusal");
+                this->LogHavokArray();
+
+                PuppetBudget refusal{ ReadBudget(FindGameModule(), threadContext) };
+                refusal.PoolDeltaCreated = m_LastBudget.PoolDeltaCreated;
+                refusal.PoolDeltaKept = m_LastBudget.PoolDeltaKept;
+                refusal.Failure = DiagnoseFailure(refusal, m_LastPuppetBytes);
+                m_LastBudget = refusal;
+                m_StatusStore.PublishBudget(refusal);
+                this->LogBudget(refusal, std::format("at the failure, {} puppets alive", m_Puppets.size()));
                 break;
             }
 
@@ -1015,6 +1186,31 @@ namespace Engine::Base::Puppet::System
                 break;
             }
 
+            std::uint64_t poolCreated{ 0 };
+            const bool hasPoolCreated{ ReadPoolFree(threadContext, poolCreated) };
+            std::vector<std::uint32_t> removed{};
+            if (m_RequestStore.IsNoWeapon())
+            {
+                std::optional<std::vector<std::uint32_t>> deleted{ this->DeleteChildren(threadContext, result.Handle, m_DetailsLogged < k_DetailLogMax) };
+                if (!deleted)
+                {
+                    this->Disable("ObjectDelete");
+                    break;
+                }
+
+                removed = std::move(*deleted);
+            }
+
+            PuppetBudget budget{ ReadBudget(FindGameModule(), threadContext) };
+            budget.PoolDeltaCreated = hasPoolBefore && hasPoolCreated ? GetPoolDelta(poolBefore, poolCreated) : 0;
+            budget.PoolDeltaKept = m_LastBudget.PoolDeltaKept;
+            m_PendingKept = PuppetPendingKept{ .Handle = result.Handle, .HasPoolBefore = hasPoolBefore, .PoolBefore = poolBefore, .Children = std::move(removed),
+                .IsLogged = m_DetailsLogged < k_DetailLogMax };
+            m_LastBudget = budget;
+            m_LastPuppetBytes = view.Size;
+            m_StatusStore.PublishBudget(budget);
+            if (m_Puppets.size() == 1 || m_Puppets.size() % k_BudgetLogPeriod == 0) this->LogBudget(budget, std::format("at {} puppets alive", m_Puppets.size()));
+
             if (m_DetailsLogged < k_DetailLogMax)
             {
                 ++m_DetailsLogged;
@@ -1024,7 +1220,7 @@ namespace Engine::Base::Puppet::System
             }
 
             // The datum may have moved since the first look: it is looked up again.
-            if (m_RequestStore.IsCopyAppearance() && FindDatum(threadContext, result.Handle, view))
+            if (m_RequestStore.IsCopyAppearance() && FindDatum(threadContext, sourceHandle, sourceView) && FindDatum(threadContext, result.Handle, view))
             {
                 const AppearanceOutcome copy{ CopyAppearance(sourceView, view) };
                 m_Status.AppearanceCopied += copy.Copied;
@@ -1039,6 +1235,10 @@ namespace Engine::Base::Puppet::System
 
         m_Status.Created += created;
         m_Status.Failed += failed;
+
+        // Spawning until the failure creates one per Update: the line and the dumps of a batch would repeat for each one.
+        if (m_IsSpawningUntilFail) return;
+
         m_Log.Message("[PuppetProbe] INFO: Spawn: {} asked, {} created, {} failed, {} alive, tag {:08X}, offset {:.2f}, physics off {}.", count, created, failed,
             m_Puppets.size(), source.Tag, offset, isPhysicsOff);
 
@@ -1068,6 +1268,80 @@ namespace Engine::Base::Puppet::System
             : std::format(", Havok flags {:08X} bodies {}", detail.HavokFlags, detail.HavokBodies) };
         m_Log.Message("[PuppetProbe] INFO: Puppet {:08X} {}: tag {:08X} entry flags {:04X} size {:04X} datum flags {:08X} flags2 {:08X} state {:08X} havok handle {:08X}{}{}.",
             handle, when, detail.Tag, view.EntryFlags, view.Size, detail.Flags, detail.Flags2, detail.State, detail.Havok, havok, child);
+    }
+
+    auto PuppetService::DeleteChildren(std::uintptr_t threadContext, std::uint32_t handle, bool isLogged) -> std::optional<std::vector<std::uint32_t>>
+    {
+        DatumView view{};
+        std::uint32_t first{ k_NoHandle };
+        if (!FindDatum(threadContext, handle, view) || !ReadDatumWord(view, ObjeOffset::k_ChildHandle, first)) return std::vector<std::uint32_t>{};
+
+        const PuppetChildren children{ ListChildren(first, [threadContext](std::uint32_t child) -> std::optional<std::uint32_t> {
+            DatumView childView{};
+            std::uint32_t next{ k_NoHandle };
+            if (!FindDatum(threadContext, child, childView) || !ReadDatumWord(childView, ObjeOffset::k_NextSiblingHandle, next)) return std::nullopt;
+
+            return next;
+        }, k_ChildrenMax) };
+
+        if (children.IsTruncated) m_Log.Message("[PuppetProbe] WARNING: Puppet {:08X} has more than {} children, the rest are left.", handle, k_ChildrenMax);
+
+        std::vector<std::uint32_t> deleted{};
+        for (const std::uint32_t child : children.Handles)
+        {
+            DatumView childView{};
+            std::uint32_t tag{ k_NoHandle };
+            if (!FindDatum(threadContext, child, childView) || !ReadDatumWord(childView, ObjeOffset::k_TagHandle, tag)) continue;
+
+            if (isLogged) m_Log.Message("[PuppetProbe] INFO: Puppet {:08X}: deleting child {:08X}, tag {:08X}.", handle, child, tag);
+            if (!CallDelete(m_DeleteObject, child)) return std::nullopt;
+
+            deleted.push_back(child);
+        }
+
+        return deleted;
+    }
+
+    auto PuppetService::MeasureKept(std::uintptr_t threadContext) -> void
+    {
+        if (!m_PendingKept) return;
+
+        const PuppetPendingKept pending{ std::move(*m_PendingKept) };
+        m_PendingKept.reset();
+
+        PuppetBudget budget{ ReadBudget(FindGameModule(), threadContext) };
+        budget.PoolDeltaCreated = m_LastBudget.PoolDeltaCreated;
+        budget.PoolDeltaKept = pending.HasPoolBefore && budget.HasPool ? GetPoolDelta(pending.PoolBefore, budget.PoolFree) : 0;
+        budget.Failure = m_LastBudget.Failure;
+        m_LastBudget = budget;
+        m_StatusStore.PublishBudget(budget);
+
+        if (!pending.IsLogged) return;
+
+        DatumView view{};
+        std::uint32_t child{ k_NoHandle };
+        std::string state{ FindDatum(threadContext, pending.Handle, view) && ReadDatumWord(view, ObjeOffset::k_ChildHandle, child)
+            ? std::format("child handle {:08X}", child) : std::string{ "not readable" } };
+        for (const std::uint32_t deleted : pending.Children)
+        {
+            DatumView deletedView{};
+            state += std::format(", deleted child {:08X} {}", deleted, FindDatum(threadContext, deleted, deletedView) ? "still in the table" : "gone from the table");
+        }
+
+        m_Log.Message("[PuppetProbe] INFO: Puppet {:08X} one Update after its creation: {}.", pending.Handle, state);
+        this->LogBudget(budget, std::format("one Update after puppet {:08X}", pending.Handle));
+    }
+
+    auto PuppetService::LogBudget(const PuppetBudget& budget, std::string_view when) -> void
+    {
+        std::string unread{};
+        if (!budget.HasTable) unread += " object table not read.";
+        if (!budget.HasPool) unread += " pool not read.";
+        if (!budget.HasHavok) unread += " Havok array not read.";
+
+        const std::string failure{ budget.Failure == PuppetFailure::None ? std::string{} : std::format(" Failure: {}.", DescribeFailure(budget.Failure)) };
+        m_Log.Message("[PuppetProbe] INFO: Budget {}: object table {} of {}, pool free {} bytes (the last creation took {} with its weapon and kept {} when measured one Update later), Havok array {} of {}.{}{}",
+            when, budget.TableUsed, budget.TableCapacity, budget.PoolFree, budget.PoolDeltaCreated, budget.PoolDeltaKept, budget.HavokUsed, budget.HavokCapacity, unread, failure);
     }
 
     auto PuppetService::LogHavokArray() -> void
@@ -1135,19 +1409,47 @@ namespace Engine::Base::Puppet::System
         if (threadContext == 0) return;
 
         // The requests are taken even when the probe cannot serve them, so they do not pile up for a later map.
-        const std::uint32_t spawns{ m_RequestStore.TakeSpawns() };
+        std::uint32_t spawns{ m_RequestStore.TakeSpawns() };
         const bool isDeleteAll{ m_RequestStore.TakeDeleteAll() };
+        const bool isUntilFail{ m_RequestStore.TakeSpawnUntilFail() };
 
         this->CheckEpoch();
-        if (!m_IsInstalled || m_IsDisabled) return;
+        if (!m_IsInstalled || m_IsDisabled)
+        {
+            if (isUntilFail || m_IsSpawningUntilFail)
+            {
+                m_Log.Message("[PuppetProbe] WARNING: Spawn until fail ended after {} attempts: the probe is {}.", m_UntilFailAttempts, m_IsInstalled ? "off after a fault" : "not installed");
+            }
+
+            m_IsSpawningUntilFail = false;
+            return;
+        }
+
+        // A delete all ends the run until the failure, and a request made with it starts a new one after the deletion. A new run tries again even if the
+        // engine refused a creation before.
+        if (isDeleteAll) m_IsSpawningUntilFail = false;
+        if (isUntilFail)
+        {
+            m_IsSpawningUntilFail = true;
+            m_IsCeilingHit = false;
+            m_UntilFailAttempts = 0;
+        }
+
+        if (m_IsSpawningUntilFail)
+        {
+            ++m_UntilFailAttempts;
+            ++spawns;
+        }
 
         this->FreezeUpdate(threadContext);
+        this->MeasureKept(threadContext);
 
         if (!m_PendingDetails.empty()) this->LogPendingDetails(threadContext);
         if (spawns == 0 && !isDeleteAll) return;
 
         this->Prune(threadContext);
 
+        const std::uint32_t createdBefore{ m_Status.Created };
         const PuppetActions actions{ DecidePuppetActions(spawns, isDeleteAll, m_Puppets.size(), k_MaxPuppets) };
         m_Status.Requested += spawns;
 
@@ -1167,6 +1469,19 @@ namespace Engine::Base::Puppet::System
         else if (actions.Spawn > 0 && !m_IsDisabled)
         {
             this->Spawn(threadContext, actions.Spawn);
+        }
+
+        if (m_IsSpawningUntilFail && (m_IsCeilingHit || m_IsDisabled || m_UntilFailAttempts >= k_MaxPuppets || m_Status.Created == createdBefore))
+        {
+            std::string_view reason{ "no puppet could be created" };
+            if (m_IsCeilingHit) reason = "the engine refused CreateObject";
+            else if (m_IsDisabled) reason = "the probe was turned off by a fault";
+            else if (m_Puppets.size() >= k_MaxPuppets) reason = "the probe limit of puppets alive was reached";
+            else if (m_UntilFailAttempts >= k_MaxPuppets) reason = "the limit of attempts was reached";
+
+            m_IsSpawningUntilFail = false;
+            m_Log.Message("[PuppetProbe] INFO: Spawn until fail ended after {} attempts at {} puppets alive: {}.", m_UntilFailAttempts, m_Puppets.size(), reason);
+            if (!m_IsCeilingHit) this->LogBudget(m_LastBudget, "at the end");
         }
 
         this->Publish();

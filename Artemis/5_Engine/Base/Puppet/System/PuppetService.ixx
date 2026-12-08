@@ -20,9 +20,10 @@ export namespace Engine::Base::Puppet::System
     // return: The puppets to create and, in Rejected, the ones that do not fit under maxPuppets.
     auto DecidePuppetActions(std::uint32_t pendingSpawns, bool isDeleteAll, std::size_t alive, std::size_t maxPuppets) -> Engine::Base::Puppet::Type::PuppetActions;
 
-    // Gives the place of the puppet with this slot in a grid around the source: column slot % k_GridColumns, row slot / k_GridColumns. A column is
-    // offset * (column + 1) world units to the right of the source (its forward turned a quarter to the right on the horizontal plane) and a row is
-    // offset * row units behind it, at the height of the source.
+    // Gives the place of the puppet with this slot in a square spiral around the source, at the height of the source. Cell (x, y) is offset * x world units
+    // to the right of the source (its forward turned a quarter to the right on the horizontal plane) and offset * y ahead of it. The source cell (0, 0) is
+    // skipped, so slot 0 is the cell to the right. The spiral holds the cells within k_PlacementRadius of the source (at least one ring), and the slot wraps
+    // to the first cell after the last one, so puppets overlap instead of leaving the map.
     // note: A forward that points straight up or down has no horizontal direction, so a source facing +X is assumed.
     auto PlacePuppet(const Common::Math::Type::Vec3& source, const Common::Math::Type::Vec3& forward, float offset, std::size_t slot) -> Common::Math::Type::Vec3;
 
@@ -76,6 +77,25 @@ export namespace Engine::Base::Puppet::System
     // note: Raw memory without a guard: the caller guards the fault and has bounded the index of handle below k_MaxObjects (FindInterpolationSlot).
     auto MarkSlotValid(std::uintptr_t copiedFlags, std::uintptr_t writtenFlags, std::uint32_t handle) -> void;
 
+    // TEMPORAL RE-G1f (A22 sec. 14): walks the list of children of an object (the first child, then each next sibling) and returns the handles in order.
+    // param first: The handle of the first child, none when there are no children.
+    // param nextSibling: The next sibling of a child, nothing when the handle is not a live object (a stale handle ends the walk and is not listed).
+    // param cap: Children listed at most, which also bounds a list that loops back.
+    // return: The handles listed, and whether the walk stopped at cap with more to go.
+    auto ListChildren(std::uint32_t first, const std::function<std::optional<std::uint32_t>(std::uint32_t)>& nextSibling, std::size_t cap)
+        -> Engine::Base::Puppet::Type::PuppetChildren;
+
+    // return: The bytes the pool lost between two readings of its free bytes. Zero when it grew (the engine compacted it).
+    auto GetPoolDelta(std::uint64_t freeBefore, std::uint64_t freeAfter) -> std::uint64_t;
+
+    // return: What ran out at a refusal. Table when the object table is full (used reached the capacity), else Pool when the pool has fewer free bytes
+    // than the last biped plus k_PoolFailureMargin, else Other. A part that could not be read is not what failed.
+    // param bipedBytes: The size of the datum of the last biped created, 0 when none was.
+    auto DiagnoseFailure(const Engine::Base::Puppet::Type::PuppetBudget& budget, std::size_t bipedBytes) -> Engine::Base::Puppet::Type::PuppetFailure;
+
+    // return: A short name of the failure, for the log and the panel.
+    auto DescribeFailure(Engine::Base::Puppet::Type::PuppetFailure failure) -> std::string_view;
+
     // Decides whether a variable block of the datum (descriptor of a u16 size and a u16 offset) can be copied from the source to the puppet.
     // return: True when both sizes are the same and not zero and both blocks end inside the datum of their object (the size of its table entry).
     auto CanCopyBlock(std::uint16_t sourceSize, std::uint16_t sourceOffset, std::size_t sourceDatumSize, std::uint16_t puppetSize, std::uint16_t puppetOffset,
@@ -106,7 +126,9 @@ export namespace Engine::Base::Puppet::System
         using ObjectSetPhysicsDisabledFunction = Engine::Base::Puppet::Type::ObjectSetPhysicsDisabledFunction;
         using ObjectDeleteFunction = Engine::Base::Puppet::Type::ObjectDeleteFunction;
         using Puppet = Engine::Base::Puppet::Type::Puppet;
+        using PuppetBudget = Engine::Base::Puppet::Type::PuppetBudget;
         using PuppetPendingDetail = Engine::Base::Puppet::Type::PuppetPendingDetail;
+        using PuppetPendingKept = Engine::Base::Puppet::Type::PuppetPendingKept;
         using PuppetStatus = Engine::Base::Puppet::Type::PuppetStatus;
 
     public:
@@ -179,6 +201,14 @@ export namespace Engine::Base::Puppet::System
         // Whether the engine refused a CreateObject: no more spawns until a delete all or a new epoch.
         bool m_IsCeilingHit{ false };
 
+        // RE-G1f: one puppet is attempted per Update until the engine refuses one or k_MaxPuppets attempts were made. The budget of the last creation and the
+        // size of its biped (what the diagnosis of the failure compares the pool with), and the last puppet whose kept cost is still to be measured.
+        bool m_IsSpawningUntilFail{ false };
+        std::size_t m_UntilFailAttempts{ 0 };
+        std::optional<PuppetPendingKept> m_PendingKept{};
+        PuppetBudget m_LastBudget{};
+        std::size_t m_LastPuppetBytes{ 0 };
+
         // The cost of the writing since the last line of the log.
         std::uint64_t m_WriteNanosecondsSum{ 0 };
         std::uint64_t m_WriteTicks{ 0 };
@@ -220,6 +250,19 @@ export namespace Engine::Base::Puppet::System
 
         // Logs the state of one puppet: its handle, tag, the flags of its entry and datum, and its Havok component.
         auto LogDetail(std::uintptr_t threadContext, std::uint32_t handle, std::string_view when) -> void;
+
+        // Deletes the children of a puppet (its weapon) right after it was created, each one verified against the object table first (RE-G1f). Logs the tag
+        // and handle of each when isLogged.
+        // return: The handles of the children deleted, nothing when ObjectDelete faulted (the caller turns the probe off).
+        // note: ObjectDelete only marks the entry, so the objects are still in the table until the engine frees them later.
+        auto DeleteChildren(std::uintptr_t threadContext, std::uint32_t handle, bool isLogged) -> std::optional<std::vector<std::uint32_t>>;
+
+        // Measures the cost the last puppet kept, at the Update after its creation and before anything is created (the engine frees the deleted objects
+        // later). Reads the budget again, and for the first puppets logs whether each deleted child and the child of the puppet are still there.
+        auto MeasureKept(std::uintptr_t threadContext) -> void;
+
+        // Logs what the engine has left: object table, pool and Havok, and the diagnosis when the budget carries one (RE-G1f).
+        auto LogBudget(const PuppetBudget& budget, std::string_view when) -> void;
 
         // Logs the first bytes of the Havok component array, to read how many are in use.
         auto LogHavokArray() -> void;

@@ -6,6 +6,7 @@ import std;
 
 namespace
 {
+    using Engine::Base::Puppet::Type::PuppetBudget;
     using Engine::Base::Puppet::Type::PuppetHandles;
     using Engine::Base::Puppet::Type::PuppetStatus;
 }
@@ -81,5 +82,17 @@ namespace Engine::Base::Puppet::State
     {
         std::lock_guard<std::mutex> lock(m_HandlesMutex);
         return m_Handles;
+    }
+
+    auto PuppetStatusStore::PublishBudget(const PuppetBudget& budget) -> void
+    {
+        std::lock_guard<std::mutex> lock(m_BudgetMutex);
+        m_Budget = budget;
+    }
+
+    auto PuppetStatusStore::GetBudget() const -> PuppetBudget
+    {
+        std::lock_guard<std::mutex> lock(m_BudgetMutex);
+        return m_Budget;
     }
 }
