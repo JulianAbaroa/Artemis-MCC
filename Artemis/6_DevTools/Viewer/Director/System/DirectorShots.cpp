@@ -4,7 +4,11 @@ import :Shots;
 import Common.Engine.Type;
 import Common.Math.Type;
 import Common.Math.System;
+import Perception.Details.Type;
+import Perception.Entities.Type;
 import Perception.Players.Type;
+import Views.View.Type;
+import Views.View.System;
 import DevTools.Viewer.Interpolation.Type;
 import DevTools.Viewer.Roster.Type;
 import DevTools.Viewer.Director.Type;
@@ -15,7 +19,11 @@ namespace
     namespace VecMath = Common::Math::System;
 
     using Common::Math::Type::Vec3;
+    using Perception::Details::Type::ObjectiveDetails;
+    using Perception::Entities::Type::Entities;
     using Perception::Players::Type::Player;
+    using Views::View::System::SideObjectivesOf;
+    using Views::View::Type::SideObjectives;
     using Perception::Players::Type::Players;
     using DevTools::Viewer::Director::Type::AdvanceInput;
     using DevTools::Viewer::Director::Type::FollowAim;
@@ -24,7 +32,8 @@ namespace
     using DevTools::Viewer::Director::Type::FollowPreset;
     using DevTools::Viewer::Director::Type::FollowSubject;
     using DevTools::Viewer::Director::Type::FollowSubjectList;
-    using DevTools::Viewer::Director::Type::FollowTarget;
+    using DevTools::Viewer::Director::Type::FollowObject;
+    using DevTools::Viewer::Director::Type::FollowRole;
     using DevTools::Viewer::Director::Type::WallResult;
     using DevTools::Viewer::Interpolation::Type::FramePoses;
     using DevTools::Viewer::Director::Type::PovDecision;
@@ -45,6 +54,9 @@ namespace
     using Common::Math::Type::k_WorldUp;
     using DevTools::Viewer::Director::Type::k_DefaultShotRounds;
     using DevTools::Viewer::Director::Type::k_FollowCraneHeight;
+    using DevTools::Viewer::Director::Type::k_FollowLineSpread;
+    using DevTools::Viewer::Director::Type::k_FollowMaxDistance;
+    using DevTools::Viewer::Director::Type::k_FollowObjectLift;
     using DevTools::Viewer::Director::Type::k_DefaultFollowLagSeconds;
     using DevTools::Viewer::Director::Type::k_FollowMaxElevation;
     using DevTools::Viewer::Director::Type::k_FollowMotionEnterSpeed;
@@ -103,18 +115,18 @@ namespace DevTools::Viewer::Director::System
         return "aim";
     }
 
-    auto FollowTargetName(FollowTarget target) -> std::string_view
+    auto FollowRoleName(FollowRole role) -> std::string_view
     {
-        switch (target)
+        switch (role)
         {
-        case FollowTarget::None: return "none";
-        case FollowTarget::EnemyFlag: return "enemy_flag";
-        case FollowTarget::OwnFlag: return "own_flag";
-        case FollowTarget::OwnStand: return "own_stand";
-        case FollowTarget::EnemyStand: return "enemy_stand";
+        case FollowRole::Agent: return "agent";
+        case FollowRole::OwnFlag: return "own_flag";
+        case FollowRole::EnemyFlag: return "enemy_flag";
+        case FollowRole::OwnStand: return "own_stand";
+        case FollowRole::EnemyStand: return "enemy_stand";
         }
 
-        return "none";
+        return "agent";
     }
 
     auto DoesShotNeedAgent(ShotKind kind) -> bool
@@ -166,7 +178,7 @@ namespace DevTools::Viewer::Director::System
             return std::isfinite(shot.FollowAzimuth) && std::isfinite(shot.FollowElevation) && std::isfinite(shot.FollowDistance) && shot.FollowDistance >= 0.0f &&
                 std::isfinite(shot.FollowSide) && std::isfinite(shot.FollowLookAhead) && shot.FollowLookAhead >= 0.0f && std::isfinite(shot.FollowSpin) &&
                 std::isfinite(shot.FollowLagSeconds) && shot.FollowLagSeconds >= 0.0f && shot.FollowFrameKind <= FollowFrame::World &&
-                shot.FollowSecond <= FollowTarget::EnemyStand;
+                shot.FollowSubjectRole <= FollowRole::EnemyStand && (!shot.FollowSecond || *shot.FollowSecond <= FollowRole::EnemyStand);
         }
 
         return false;
@@ -284,7 +296,21 @@ namespace DevTools::Viewer::Director::System
         return *previous + difference * fraction;
     }
 
-    auto FollowPose(const Shot& shot, const FollowSubject& subject, const Vec3& forward, double elapsedSeconds) -> FollowAim
+    auto FollowRoleSubject(const FollowSubject& agent, FollowRole role) -> std::optional<FollowSubject>
+    {
+        if (role == FollowRole::Agent) return agent;
+
+        const std::size_t index{ static_cast<std::size_t>(role) - 1 };
+        if (index >= agent.Objects.size() || !agent.Objects[index]) return std::nullopt;
+
+        FollowSubject subject{ agent };
+        subject.Eye = VecMath::Add(agent.Objects[index]->Position, VecMath::Scale(k_WorldUp, k_FollowObjectLift));
+        subject.RenderOffset = Vec3{};
+        subject.Velocity = agent.Objects[index]->Velocity;
+        return subject;
+    }
+
+    auto FollowPose(const Shot& shot, const FollowSubject& subject, const Vec3& forward, double elapsedSeconds, const std::optional<Vec3>& second) -> FollowAim
     {
         const double seconds{ std::isfinite(elapsedSeconds) ? elapsedSeconds : 0.0 };
 
@@ -295,16 +321,22 @@ namespace DevTools::Viewer::Director::System
 
         // note: Z is up and yaw zero goes along +X with +Y to the left, so turning the forward by a positive azimuth takes it to the left.
         const Vec3 toCamera{ forward.X * std::cos(azimuth) - forward.Y * std::sin(azimuth), forward.X * std::sin(azimuth) + forward.Y * std::cos(azimuth), 0.0f };
-        const Vec3 offset{ VecMath::Scale(VecMath::Add(VecMath::Scale(toCamera, std::cos(elevation)), VecMath::Scale(k_WorldUp, std::sin(elevation))), shot.FollowDistance) };
+
+        // With a second subject the pivot is the middle point and the camera backs off as they spread apart (D419).
+        const Vec3 pivot{ second ? VecMath::Scale(VecMath::Add(subject.Eye, *second), 0.5f) : subject.Eye };
+        const float distance{ second ? (std::max)(shot.FollowDistance, (std::min)(shot.FollowDistance + VecMath::Distance(subject.Eye, *second) * k_FollowLineSpread, k_FollowMaxDistance))
+            : shot.FollowDistance };
+        const Vec3 offset{ VecMath::Scale(VecMath::Add(VecMath::Scale(toCamera, std::cos(elevation)), VecMath::Scale(k_WorldUp, std::sin(elevation))), distance) };
 
         // The camera looks along minus toCamera in the plane, so its right is that crossed with Z. Behind the aim (azimuth 180) it is the right of the aim.
         const Vec3 right{ VecMath::Cross(VecMath::Scale(toCamera, -1.0f), k_WorldUp) };
         const Vec3 side{ VecMath::Scale(right, shot.FollowSide) };
 
-        const Vec3 eye{ VecMath::Add(VecMath::Add(subject.Eye, offset), side) };
+        const Vec3 eye{ VecMath::Add(VecMath::Add(pivot, offset), side) };
 
         const Vec3 ahead{ shot.FollowFrameKind == FollowFrame::Aim ? VecMath::Normalize(subject.Aim, forward) : forward };
-        const Vec3 look{ VecMath::Add(VecMath::Add(subject.Eye, VecMath::Scale(ahead, shot.FollowLookAhead)), side) };
+        const float lookAhead{ second ? 0.0f : shot.FollowLookAhead };
+        const Vec3 look{ VecMath::Add(VecMath::Add(pivot, VecMath::Scale(ahead, lookAhead)), side) };
 
         return FollowAim{ .Eye = eye, .Look = look };
     }
@@ -327,6 +359,8 @@ namespace DevTools::Viewer::Director::System
         shot.FollowSide = preset.Side;
         shot.FollowLookAhead = preset.LookAhead;
         shot.FollowSpin = preset.Spin;
+        shot.FollowSubjectRole = preset.Subject;
+        shot.FollowSecond = preset.Second;
         shot.FollowLagSeconds = k_DefaultFollowLagSeconds;
         return shot;
     }
@@ -404,7 +438,8 @@ namespace DevTools::Viewer::Director::System
         return last;
     }
 
-    auto BuildFollowSubjects(std::span<const RosterEntry> roster, const Players& players, const FramePoses& poses) -> FollowSubjectList
+    auto BuildFollowSubjects(std::span<const RosterEntry> roster, const Players& players, const FramePoses& poses, const ObjectiveDetails* objectives,
+        const Entities* entities) -> FollowSubjectList
     {
         FollowSubjectList subjects{};
 
@@ -422,8 +457,28 @@ namespace DevTools::Viewer::Director::System
             if (!(VecMath::Length(aim) > k_MinDirectionLength)) continue;
 
             const Vec3 offset{ poses.OffsetOf(player->BipedHandle) };
-            subjects.push_back(FollowSubject{ .PlayerHandle = entry.Handle, .Eye = VecMath::Add(camera, offset), .RenderOffset = offset, .Aim = aim,
-                .Velocity = player->Body->OwnVelocity });
+            FollowSubject subject{ .PlayerHandle = entry.Handle, .Eye = VecMath::Add(camera, offset), .RenderOffset = offset, .Aim = aim,
+                .Velocity = player->Body->OwnVelocity };
+
+            // The objectives as the team of this agent sees them, from the same function the Views fill their flags with.
+            if (objectives && entities)
+            {
+                const SideObjectives own{ SideObjectivesOf(*objectives, *entities, player->Team, true) };
+                const SideObjectives enemy{ SideObjectivesOf(*objectives, *entities, player->Team, false) };
+                const auto object = [](const std::optional<Vec3>& position, const Vec3& velocity) -> std::optional<FollowObject>
+                {
+                    if (!position) return std::nullopt;
+
+                    return FollowObject{ .Position = *position, .Velocity = velocity };
+                };
+
+                subject.Objects[0] = object(own.Flag, own.FlagVelocity);
+                subject.Objects[1] = object(enemy.Flag, enemy.FlagVelocity);
+                subject.Objects[2] = object(own.Stand, Vec3{});
+                subject.Objects[3] = object(enemy.Stand, Vec3{});
+            }
+
+            subjects.push_back(std::move(subject));
         }
 
         return subjects;

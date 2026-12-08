@@ -448,6 +448,24 @@ namespace
         out.TargetSubtype = target->Subtype;
     }
 
+    // return: Where a flag is: where its carrier is while it is carried, else where the flag is. Nothing when the entity is not in the tick.
+    auto FlagPositionOf(const ObjectiveDetail& flag, const Entities& entities) -> std::optional<Vec3>
+    {
+        const Entity* carrier{ flag.State == FlagState::Carried ? entities.Find(flag.CarrierBiped) : nullptr };
+        if (const Entity* where{ carrier ? carrier : entities.Find(flag.Handle) }) return where->WorldOrigin;
+
+        return std::nullopt;
+    }
+
+    // return: Where the home stand of a flag is, nothing when it is not in the objectives.
+    auto FlagStandPositionOf(const ObjectiveDetail& flag, const ObjectiveDetails& objectives) -> std::optional<Vec3>
+    {
+        const auto stand{ objectives.Stands.find(flag.HomeStand) };
+        if (stand != objectives.Stands.end()) return stand->second.WorldOrigin;
+
+        return std::nullopt;
+    }
+
     auto FillFlag(ViewFlag& out, const ObjectiveDetail& flag, const ObjectiveDetails& objectives, const Players& players,
         const Entities& entities) -> void
     {
@@ -458,8 +476,7 @@ namespace
         out.IsResetRunning = flag.IsResetRunning;
         out.AlliesInZone = flag.AlliesInZone;
 
-        const Entity* carrier{ flag.State == FlagState::Carried ? entities.Find(flag.CarrierBiped) : nullptr };
-        if (const Entity* where{ carrier ? carrier : entities.Find(flag.Handle) }) out.Position = where->WorldOrigin;
+        if (const std::optional<Vec3> where{ FlagPositionOf(flag, entities) }) out.Position = *where;
 
         if (flag.State == FlagState::Carried)
         {
@@ -474,8 +491,7 @@ namespace
             }
         }
 
-        const auto stand{ objectives.Stands.find(flag.HomeStand) };
-        if (stand != objectives.Stands.end()) out.StandPosition = stand->second.WorldOrigin;
+        if (const std::optional<Vec3> stand{ FlagStandPositionOf(flag, objectives) }) out.StandPosition = *stand;
     }
 
     // Fills the two flags of the View: [0] the one that the team of the agent plays in this round, [1] the rival one (D113, always).
@@ -499,6 +515,29 @@ namespace
 
 namespace Views::View::System
 {
+    auto SideObjectivesOf(const ObjectiveDetails& objectives, const Entities& entities, Team team, bool isOwn) -> Views::View::Type::SideObjectives
+    {
+        Views::View::Type::SideObjectives out{};
+
+        if (const ObjectiveDetail* flag{ FlagOfSide(objectives, team, isOwn) })
+        {
+            out.Flag = FlagPositionOf(*flag, entities);
+            out.Stand = FlagStandPositionOf(*flag, objectives);
+
+            if (flag->State == FlagState::Carried)
+            {
+                if (const Entity* carrier{ entities.Find(flag->CarrierBiped) }) out.FlagVelocity = carrier->LinearVelocity;
+            }
+        }
+
+        if (!out.Stand)
+        {
+            if (const StandDetail* stand{ StandOfSide(objectives, team, isOwn) }) out.Stand = stand->WorldOrigin;
+        }
+
+        return out;
+    }
+
     auto ViewsService::Update(const AgentSet& agents) -> void
     {
         ViewTable table{};

@@ -7,7 +7,10 @@ import Common.Math.Type;
 import Common.Math.System;
 import Blam.MapModel.Definitions.Type;
 import Blam.MapModel.World.System;
+import Common.Team.Type;
 import Perception.Collidable.Type;
+import Perception.Details.Type;
+import Perception.Entities.Type;
 import Perception.Players.Type;
 import Views.Raycast.Type;
 import Views.Raycast.System;
@@ -57,6 +60,7 @@ namespace
     using DevTools::Viewer::Director::System::FindSequence;
     using DevTools::Viewer::Director::System::ApplyFollowPreset;
     using DevTools::Viewer::Director::System::FollowForwardOf;
+    using DevTools::Viewer::Director::System::FollowRoleSubject;
     using DevTools::Viewer::Director::System::FollowHorizontalOf;
     using DevTools::Viewer::Director::System::FollowPose;
     using DevTools::Viewer::Director::System::FollowYawPitch;
@@ -98,7 +102,8 @@ namespace
     using DevTools::Viewer::Director::Type::k_FollowPresets;
     using DevTools::Viewer::Director::Type::FollowSubject;
     using DevTools::Viewer::Director::Type::FollowSubjectList;
-    using DevTools::Viewer::Director::Type::FollowTarget;
+    using DevTools::Viewer::Director::Type::FollowObject;
+    using DevTools::Viewer::Director::Type::FollowRole;
     using DevTools::Viewer::Director::Type::RoundKey;
     using DevTools::Viewer::Director::Type::WallRequest;
     using DevTools::Viewer::Director::Type::WallResult;
@@ -1995,7 +2000,8 @@ TEST(DirectorTests, TheFollowShotGoesAroundTheFileAndInvalidLinesAreCounted)
     shot.FollowDistance = 5.0f;
     shot.FollowLookAhead = 0.0f;
     shot.FollowSpin = 12.5f;
-    shot.FollowSecond = FollowTarget::OwnStand;
+    shot.FollowSubjectRole = FollowRole::EnemyFlag;
+    shot.FollowSecond = FollowRole::OwnStand;
 
     Shot chase{};
     chase.Kind = ShotKind::Follow;
@@ -2004,7 +2010,7 @@ TEST(DirectorTests, TheFollowShotGoesAroundTheFileAndInvalidLinesAreCounted)
     const DirectorFile file{ FileOf({ shot, chase }) };
     const std::string text{ FormatDirectorFile(file) };
 
-    EXPECT_NE(text.find("shot|1|follow|follow|on|r 2|motion -45.000 20.000 5.000 0.700 0.000 12.500 0.500|agent|own_stand\n"), std::string::npos);
+    EXPECT_NE(text.find("shot|1|follow|follow|on|r 2|motion -45.000 20.000 5.000 0.700 0.000 12.500 0.500|enemy_flag|own_stand\n"), std::string::npos);
     EXPECT_NE(text.find("shot|2|follow|follow|on|s 20|motion 180.000 13.000 3.600 0.000 2.000 0.000 0.300|agent|none\n"), std::string::npos);
 
     const auto parsed{ ParseDirectorFile(text) };
@@ -2020,15 +2026,24 @@ TEST(DirectorTests, TheFollowShotGoesAroundTheFileAndInvalidLinesAreCounted)
     EXPECT_FLOAT_EQ(back.FollowLookAhead, 0.0f);
     EXPECT_FLOAT_EQ(back.FollowSpin, 12.5f);
     EXPECT_FLOAT_EQ(back.FollowLagSeconds, 0.5f);
-    EXPECT_EQ(back.FollowSecond, FollowTarget::OwnStand);
+    EXPECT_EQ(back.FollowSubjectRole, FollowRole::EnemyFlag);
+    EXPECT_EQ(back.FollowSecond, std::optional<FollowRole>{ FollowRole::OwnStand });
     EXPECT_EQ(back.End.Kind, ShotEndKind::Rounds);
-    EXPECT_EQ(parsed.File.Shots[1].FollowSecond, FollowTarget::None);
+    EXPECT_FALSE(parsed.File.Shots[1].FollowSecond.has_value());
+    EXPECT_EQ(parsed.File.Shots[1].FollowSubjectRole, FollowRole::Agent);
     EXPECT_EQ(parsed.File.Shots[1].FollowFrameKind, FollowFrame::Motion);
 
     for (const std::string_view second : { "enemy_flag", "own_flag", "enemy_stand", "NONE" })
     {
         const auto each{ ParseDirectorFile(std::format("version 2\nshot|1|follow|a|on|s 5|WORLD 0 30 3 0 0 0 0.3|Agent|{}", second)) };
         EXPECT_EQ(each.Skipped, 0u) << second;
+    }
+
+    for (const std::string_view subject : { "own_flag", "ENEMY_FLAG", "own_stand", "enemy_stand" })
+    {
+        const auto each{ ParseDirectorFile(std::format("version 2\nshot|1|follow|a|on|s 5|aim 0 30 3 0 0 0 0.3|{}|enemy_flag", subject)) };
+        ASSERT_EQ(each.File.Shots.size(), 1u) << subject;
+        EXPECT_NE(each.File.Shots[0].FollowSubjectRole, FollowRole::Agent) << subject;
     }
 
     const auto invalid{ ParseDirectorFile(
@@ -2039,7 +2054,7 @@ TEST(DirectorTests, TheFollowShotGoesAroundTheFileAndInvalidLinesAreCounted)
         "shot|4|follow|not finite|on|s 5|aim 180 inf 3 0 2 0 0.3|agent|none\n"
         "shot|5|follow|six numbers|on|s 5|aim 180 10 3 0 2 0|agent|none\n"
         "shot|6|follow|unknown frame|on|s 5|sky 180 10 3 0 2 0 0.3|agent|none\n"
-        "shot|7|follow|unknown subject|on|s 5|aim 180 10 3 0 2 0 0.3|own_flag|none\n"
+        "shot|7|follow|unknown subject|on|s 5|aim 180 10 3 0 2 0 0.3|moon|none\n"
         "shot|8|follow|negative look ahead|on|s 5|aim 180 10 3 0 -2 0 0.3|agent|none\n"
         "shot|9|follow|no frame|on|s 5|180 10 3 0 2 0 0.3 0|agent|none\n"
         "shot|10|follow|no second|on|s 5|aim 180 10 3 0 2 0 0.3|agent\n"
@@ -2075,7 +2090,8 @@ TEST(DirectorTests, ALineOfTheFirstFollowFormatIsMigratedToTheSphereAndWrittenIn
     EXPECT_FLOAT_EQ(old.FollowLookAhead, 2.0f);
     EXPECT_FLOAT_EQ(old.FollowSpin, 0.0f);
     EXPECT_FLOAT_EQ(old.FollowLagSeconds, 0.4f);
-    EXPECT_EQ(old.FollowSecond, FollowTarget::EnemyFlag);
+    EXPECT_EQ(old.FollowSecond, std::optional<FollowRole>{ FollowRole::EnemyFlag });
+    EXPECT_EQ(old.FollowSubjectRole, FollowRole::Agent);
     EXPECT_LT(parsed.File.Shots[1].FollowElevation, 0.0f);
 
     // The pose of the migrated shot is the one the old line gave: 3.5 behind and 0.8 above.
@@ -2116,6 +2132,8 @@ TEST(DirectorTests, TheFollowPresetsAreValidDistinctAndTheFirstIsTheDefaultShot)
         EXPECT_FLOAT_EQ(shot.FollowLookAhead, preset.LookAhead);
         EXPECT_FLOAT_EQ(shot.FollowSpin, preset.Spin);
         EXPECT_FLOAT_EQ(shot.FollowLagSeconds, 0.3f);
+        EXPECT_EQ(shot.FollowSubjectRole, preset.Subject);
+        EXPECT_EQ(shot.FollowSecond, preset.Second);
         EXPECT_LE(std::abs(preset.Elevation), 89.5f);
 
         // The frame Aim made the camera sway: every preset is Motion, or World when it does not turn with anybody.
@@ -2435,6 +2453,225 @@ TEST(DirectorTests, ARealQuarterTurnOfTheAimIsFollowedByTheCameraThroughTheSprin
     ASSERT_TRUE(frame.HasShot);
     EXPECT_NEAR(frame.Eye.X, 0.0f, 0.15f);
     EXPECT_NEAR(frame.Eye.Y, -3.5f, 0.15f);
+}
+
+TEST(DirectorTests, ARoleGivesTheAgentOrThePivotOfTheObjectiveWithItsVelocityAndNothingWhenItIsNotThere)
+{
+    FollowSubject agent{ Subject(10, Vec3{ 1.0f, 2.0f, 3.0f }, Vec3{ 0.0f, 1.0f, 0.0f }) };
+    agent.RenderOffset = Vec3{ 0.5f, 0.0f, 0.0f };
+    agent.Velocity = Vec3{ 4.0f, 0.0f, 0.0f };
+    agent.Objects[1] = FollowObject{ .Position = Vec3{ 10.0f, 20.0f, 30.0f }, .Velocity = Vec3{ 0.0f, 3.0f, 0.0f } };
+
+    // The agent is itself.
+    const auto self{ FollowRoleSubject(agent, FollowRole::Agent) };
+    ASSERT_TRUE(self.has_value());
+    ExpectNear(self->Eye, agent.Eye);
+
+    // The enemy flag (index 1): its position and 0.5 over it, the aim of the agent, the velocity of the flag, no render offset.
+    const auto flag{ FollowRoleSubject(agent, FollowRole::EnemyFlag) };
+    ASSERT_TRUE(flag.has_value());
+    EXPECT_EQ(flag->PlayerHandle, 10u);
+    ExpectNear(flag->Eye, Vec3{ 10.0f, 20.0f, 30.5f });
+    ExpectNear(flag->Aim, Vec3{ 0.0f, 1.0f, 0.0f });
+    ExpectNear(flag->Velocity, Vec3{ 0.0f, 3.0f, 0.0f });
+    ExpectNear(flag->RenderOffset, Vec3{ 0.0f, 0.0f, 0.0f });
+
+    // The others are not there this frame.
+    EXPECT_FALSE(FollowRoleSubject(agent, FollowRole::OwnFlag).has_value());
+    EXPECT_FALSE(FollowRoleSubject(agent, FollowRole::OwnStand).has_value());
+    EXPECT_FALSE(FollowRoleSubject(agent, FollowRole::EnemyStand).has_value());
+}
+
+TEST(DirectorTests, TheSubjectsGetTheObjectivesOfTheirTeamFromTheViewsAndAFlagTakesTheCarrierPosition)
+{
+    using Common::Team::Type::Team;
+    using Perception::Details::Type::ObjectiveDetail;
+    using Perception::Details::Type::ObjectiveDetails;
+    using Perception::Details::Type::StandDetail;
+    using Perception::Entities::Type::Entities;
+    using Perception::Entities::Type::Entity;
+
+    Players players{};
+    Player player{};
+    player.Handle = 10;
+    player.BipedHandle = 100;
+    player.Team = Team::Red;
+    player.CameraPosition = Vec3{ 1.0f, 1.0f, 1.0f };
+    player.CameraForward = Vec3{ 1.0f, 0.0f, 0.0f };
+    player.Body = Body{};
+    player.Body->Aim = Vec3{ 1.0f, 0.0f, 0.0f };
+    players.Index[10] = 0;
+    players.Rows.push_back(player);
+
+    // Red owns the stand 300 and the flag 200 (home), Blue the stand 301 and the flag 201, carried by the biped 150.
+    ObjectiveDetails objectives{};
+    objectives.Stands[300] = StandDetail{ .Handle = 300, .BaseTeam = Team::Red, .OwnerTeam = Team::Red, .WorldOrigin = Vec3{ 1.0f, 1.0f, 0.0f } };
+    objectives.Stands[301] = StandDetail{ .Handle = 301, .BaseTeam = Team::Blue, .OwnerTeam = Team::Blue, .WorldOrigin = Vec3{ 50.0f, 0.0f, 0.0f } };
+    objectives.Flags[200] = ObjectiveDetail{ .Handle = 200, .BaseTeam = Team::Red, .OwnerTeam = Team::Red, .HomeStand = 300 };
+    objectives.Flags[201] = ObjectiveDetail{ .Handle = 201, .BaseTeam = Team::Blue, .OwnerTeam = Team::Blue, .State = Common::Semantic::Type::FlagState::Carried,
+        .CarrierBiped = 150, .HomeStand = 301 };
+
+    Entities entities{};
+    entities.Rows.push_back(Entity{ .Handle = 150, .WorldOrigin = Vec3{ 7.0f, 7.0f, 7.0f }, .LinearVelocity = Vec3{ 1.0f, 0.0f, 0.0f } });
+    entities.Rows.push_back(Entity{ .Handle = 200, .WorldOrigin = Vec3{ 2.0f, 2.0f, 0.0f } });
+    entities.Rows.push_back(Entity{ .Handle = 201, .WorldOrigin = Vec3{ 51.0f, 0.0f, 0.0f } });
+
+    const std::vector<RosterEntry> roster{ Bot(10, 0) };
+    const FramePoses poses{};
+    const FollowSubjectList subjects{ BuildFollowSubjects(roster, players, poses, &objectives, &entities) };
+
+    ASSERT_EQ(subjects.size(), 1u);
+    const FollowSubject& subject{ subjects[0] };
+
+    // Own flag at home on its entity, the enemy flag where its carrier is with the velocity of the carrier, the stands of both sides.
+    ASSERT_TRUE(subject.Objects[0].has_value());
+    ExpectNear(subject.Objects[0]->Position, Vec3{ 2.0f, 2.0f, 0.0f });
+    ASSERT_TRUE(subject.Objects[1].has_value());
+    ExpectNear(subject.Objects[1]->Position, Vec3{ 7.0f, 7.0f, 7.0f });
+    ExpectNear(subject.Objects[1]->Velocity, Vec3{ 1.0f, 0.0f, 0.0f });
+    ASSERT_TRUE(subject.Objects[2].has_value());
+    ExpectNear(subject.Objects[2]->Position, Vec3{ 1.0f, 1.0f, 0.0f });
+    ASSERT_TRUE(subject.Objects[3].has_value());
+    ExpectNear(subject.Objects[3]->Position, Vec3{ 50.0f, 0.0f, 0.0f });
+
+    // The engine recreates the enemy flag: no flag, but its stand stays (the stand of the side).
+    objectives.Flags.erase(201);
+    const FollowSubjectList recreated{ BuildFollowSubjects(roster, players, poses, &objectives, &entities) };
+    ASSERT_EQ(recreated.size(), 1u);
+    EXPECT_FALSE(recreated[0].Objects[1].has_value());
+    ASSERT_TRUE(recreated[0].Objects[3].has_value());
+    ExpectNear(recreated[0].Objects[3]->Position, Vec3{ 50.0f, 0.0f, 0.0f });
+
+    // A team without a side has none, and without objectives nothing is there.
+    players.Rows[0].Team = Team::Neutral;
+    const FollowSubjectList neutral{ BuildFollowSubjects(roster, players, poses, &objectives, &entities) };
+    for (const auto& object : neutral[0].Objects) EXPECT_FALSE(object.has_value());
+
+    const FollowSubjectList none{ BuildFollowSubjects(roster, players, poses, nullptr, nullptr) };
+    for (const auto& object : none[0].Objects) EXPECT_FALSE(object.has_value());
+}
+
+TEST(DirectorTests, ASecondSubjectIsFramedFromBehindTheFirstLookingAtTheMiddlePointAndBacksOffWithTheSpread)
+{
+    Shot shot{ FollowShot(4.0f, 0.0f, 0.0f) };
+    shot.FollowElevation = 0.0f;
+    shot.FollowDistance = 4.0f;
+    shot.FollowAzimuth = 180.0f;
+
+    const FollowSubject first{ Subject(1, Vec3{ 0.0f, 0.0f, 0.0f }, Vec3{ 0.0f, 1.0f, 0.0f }) };
+    const Vec3 line{ 1.0f, 0.0f, 0.0f };
+
+    // B 10 wu away: the pivot is the middle (5), the camera 4 + 10 * 0.6 = 10 behind it along the line, looking at the middle point.
+    FollowAim pose{ FollowPose(shot, first, line, 0.0, Vec3{ 10.0f, 0.0f, 0.0f }) };
+    ExpectNear(pose.Eye, Vec3{ -5.0f, 0.0f, 0.0f });
+    ExpectNear(pose.Look, Vec3{ 5.0f, 0.0f, 0.0f });
+
+    // A very far second is held to 40 wu of distance.
+    pose = FollowPose(shot, first, line, 0.0, Vec3{ 100.0f, 0.0f, 0.0f });
+    ExpectNear(pose.Eye, Vec3{ 10.0f, 0.0f, 0.0f });
+
+    // One on top of the other: the distance of the shot, looking at the same point as the first would (no look ahead with two).
+    pose = FollowPose(shot, first, line, 0.0, Vec3{ 0.0f, 0.0f, 0.0f });
+    ExpectNear(pose.Eye, Vec3{ -4.0f, 0.0f, 0.0f });
+    ExpectNear(pose.Look, Vec3{ 0.0f, 0.0f, 0.0f });
+
+    // Azimuth 90: the profile of the two, to the left of the line.
+    shot.FollowAzimuth = 90.0f;
+    pose = FollowPose(shot, first, line, 0.0, Vec3{ 10.0f, 0.0f, 0.0f });
+    ExpectNear(pose.Eye, Vec3{ 5.0f, 10.0f, 0.0f });
+}
+
+TEST(DirectorTests, ARoleSubjectAndASecondOneAreFollowedAndAnAbsentRoleLeavesTheCameraStill)
+{
+    Rig rig{};
+    Shot shot{ FollowShot(3.5f, 0.0f, 0.0f, 0.0f, Hold()) };
+    shot.FollowSubjectRole = FollowRole::EnemyFlag;
+    rig.Store.SetFile(FileOf({ shot }));
+    Play(rig.Store);
+
+    const std::vector<RosterEntry> roster{ Bot(10, 0) };
+
+    FollowSubject agent{ Subject(10, Vec3{ 0.0f, 0.0f, 0.0f }, Vec3{ 1.0f, 0.0f, 0.0f }) };
+    agent.Objects[1] = FollowObject{ .Position = Vec3{ 20.0f, 0.0f, -0.5f }, .Velocity = Vec3{} };
+
+    std::optional<WallResult> answer{};
+    const auto run = [&](double time, const FollowSubject& subject)
+    {
+        const FollowSubjectList subjects{ Subjects({ subject }) };
+        DirectorInput input{ FollowInput(time, roster, subjects) };
+        input.Wall = answer;
+        const DirectorFrame frame{ rig.Service.Update(input) };
+        answer = frame.Wall ? std::optional<WallResult>{ WallResult{ .Player = 10, .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = At(time) } } : std::nullopt;
+        return frame;
+    };
+
+    // The pivot is the flag, 0.5 over it: the camera is 3.5 behind the aim of the agent from there.
+    EXPECT_FALSE(run(0.0, agent).HasShot);
+    DirectorFrame frame{ run(0.05, agent) };
+    ASSERT_TRUE(frame.HasShot);
+    ExpectNear(frame.Eye, Vec3{ 16.5f, 0.0f, 0.0f });
+    ASSERT_TRUE(frame.Wall.has_value());
+    ExpectNear(frame.Wall->Origin, Vec3{ 20.0f, 0.0f, 0.0f });
+
+    // The flag is being recreated: the camera stays where it was and asks for no ray.
+    agent.Objects[1].reset();
+    frame = run(0.1, agent);
+    ASSERT_TRUE(frame.HasShot);
+    ExpectNear(frame.Eye, Vec3{ 16.5f, 0.0f, 0.0f });
+    EXPECT_FALSE(frame.Wall.has_value());
+
+    // It comes back somewhere else: the camera follows it (the role, not a handle).
+    agent.Objects[1] = FollowObject{ .Position = Vec3{ 30.0f, 0.0f, -0.5f }, .Velocity = Vec3{} };
+    run(0.15, agent);
+    frame = run(0.2, agent);
+    ExpectNear(frame.Eye, Vec3{ 26.5f, 0.0f, 0.0f });
+}
+
+TEST(DirectorTests, WithASecondSubjectTheCameraFramesBothFromBehindTheFirstAndAnAbsentSecondLeavesTheFirstAlone)
+{
+    Rig rig{};
+    Shot shot{ FollowShot(4.0f, 0.0f, 0.0f, 0.0f, Hold()) };
+    shot.FollowSecond = FollowRole::EnemyFlag;
+    rig.Store.SetFile(FileOf({ shot }));
+    Play(rig.Store);
+
+    const std::vector<RosterEntry> roster{ Bot(10, 0) };
+
+    // The agent at the origin aiming along +Y, the enemy flag 10 wu along +X (its pivot 0.5 up): the line is +X, not the aim.
+    FollowSubject agent{ Subject(10, Vec3{ 0.0f, 0.0f, 0.0f }, Vec3{ 0.0f, 1.0f, 0.0f }) };
+    agent.Objects[1] = FollowObject{ .Position = Vec3{ 10.0f, 0.0f, -0.5f }, .Velocity = Vec3{} };
+
+    std::optional<WallResult> answer{};
+    const auto run = [&](double time, const FollowSubject& subject)
+    {
+        const FollowSubjectList subjects{ Subjects({ subject }) };
+        DirectorInput input{ FollowInput(time, roster, subjects) };
+        input.Wall = answer;
+        const DirectorFrame frame{ rig.Service.Update(input) };
+        answer = frame.Wall ? std::optional<WallResult>{ WallResult{ .Player = 10, .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = At(time) } } : std::nullopt;
+        return frame;
+    };
+
+    run(0.0, agent);
+    DirectorFrame frame{ run(0.05, agent) };
+    ASSERT_TRUE(frame.HasShot);
+
+    // The camera is behind the agent on the line and looks at the middle point: along +X.
+    EXPECT_NEAR(frame.Eye.X, -5.0f, 1e-3f);
+    EXPECT_NEAR(frame.Eye.Y, 0.0f, 1e-3f);
+    EXPECT_NEAR(frame.Yaw, 0.0f, 1e-3f);
+
+    // The ray of the wall goes from the first subject to the camera.
+    ASSERT_TRUE(frame.Wall.has_value());
+    ExpectNear(frame.Wall->Origin, Vec3{ 0.0f, 0.0f, 0.0f });
+    ExpectNear(frame.Wall->Direction, Vec3{ -1.0f, 0.0f, 0.0f });
+
+    // The flag is not there: the shot of the first alone, behind its aim (along -Y).
+    agent.Objects[1].reset();
+    run(0.1, agent);
+    frame = run(0.15, agent);
+    EXPECT_NEAR(frame.Eye.X, 0.0f, 1e-3f);
+    EXPECT_NEAR(frame.Eye.Y, -4.0f, 1e-3f);
 }
 
 TEST(DirectorTests, ASpringThatLagsFarBehindTheWantedPoseStillUsesTheWallAnswerAndTheEyeNeverHoldsAndJumps)
@@ -2996,7 +3233,7 @@ TEST(DirectorTests, TheFollowSubjectsAreTheLiveBotsWithABodyAtTheEyeAsItIsDrawn)
 
     // 10: bot with a body. 11: bot without a body (dead). 12: a human with a body. 13: a bot whose aim is empty, so its camera forward is used. 14: not in the table.
     const std::vector<RosterEntry> roster{ Bot(10, 0), Bot(11, 1, false), Human(12), Bot(13, 2), Bot(14, 3) };
-    const FollowSubjectList subjects{ BuildFollowSubjects(roster, players, poses) };
+    const FollowSubjectList subjects{ BuildFollowSubjects(roster, players, poses, nullptr, nullptr) };
 
     ASSERT_EQ(subjects.size(), 2u);
 

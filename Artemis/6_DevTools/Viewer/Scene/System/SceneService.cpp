@@ -347,7 +347,7 @@ namespace DevTools::Viewer::Scene::System
 
     auto SceneService::RunDirector(const std::shared_ptr<const Tick>& tick) -> DirectorFrame
     {
-        m_FollowSubjects = tick && tick->Players ? BuildFollowSubjects(m_Roster, *tick->Players, m_FramePoses) : FollowSubjectList{};
+        m_FollowSubjects = tick && tick->Players ? BuildFollowSubjects(m_Roster, *tick->Players, m_FramePoses, tick->ObjectiveDetails.get(), tick->Entities.get()) : FollowSubjectList{};
 
         const DirectorInput input{ .Now = std::chrono::steady_clock::now(), .HasRoster = tick != nullptr, .Roster = m_Roster,
             .Round = tick && tick->Match ? std::optional<std::int16_t>{ tick->Match->RoundIndex } : std::nullopt, .Subjects = m_FollowSubjects,
