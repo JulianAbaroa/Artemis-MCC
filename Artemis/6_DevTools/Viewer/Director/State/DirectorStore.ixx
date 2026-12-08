@@ -14,6 +14,8 @@ export namespace DevTools::Viewer::Director::State
         using DirectorFile = DevTools::Viewer::Director::Type::DirectorFile;
         using DirectorFileInfo = DevTools::Viewer::Director::Type::DirectorFileInfo;
         using DirectorStatus = DevTools::Viewer::Director::Type::DirectorStatus;
+        using WallRequest = DevTools::Viewer::Director::Type::WallRequest;
+        using WallResult = DevTools::Viewer::Director::Type::WallResult;
 
     public:
         DirectorStore() = default;
@@ -84,6 +86,16 @@ export namespace DevTools::Viewer::Director::State
         // return: The player the director shows in first person, or k_NoHandle.
         auto GetPovPlayer() const -> std::uint32_t;
 
+        // The wall ray of the follow camera (D418). The render thread publishes the request every frame a Follow shot plays, the AI thread takes it in its
+        // observer after the tick and publishes the answer, and the render thread reads the last answer. Each has its own short lock, apart from the one
+        // of the file, so the AI thread never waits for an edit of the panel.
+        auto SetWallRequest(const WallRequest& request) -> void;
+
+        // return: The last request, whatever its age. The caller decides with the Stamp whether a Follow shot still plays.
+        auto GetWallRequest() const -> std::optional<WallRequest>;
+        auto SetWallResult(const WallResult& result) -> void;
+        auto GetWallResult() const -> std::optional<WallResult>;
+
     private:
         mutable std::mutex m_Mutex{};
         DirectorFile m_File{};
@@ -94,6 +106,10 @@ export namespace DevTools::Viewer::Director::State
         std::optional<std::string> m_LoadRequest{};
         std::uint64_t m_LoadRequestAfterStarts{ 0 };
         std::uint32_t m_NextShotId{ 1 };
+
+        mutable std::mutex m_WallMutex{};
+        std::optional<WallRequest> m_WallRequest{};
+        std::optional<WallResult> m_WallResult{};
 
         std::atomic<std::uint64_t> m_Revision{ 0 };
         std::atomic<std::uint64_t> m_LoadSerial{ 0 };

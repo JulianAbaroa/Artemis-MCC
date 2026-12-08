@@ -22,6 +22,7 @@ namespace
     using DevTools::Viewer::Director::Type::FollowSubject;
     using DevTools::Viewer::Director::Type::FollowSubjectList;
     using DevTools::Viewer::Director::Type::FollowTarget;
+    using DevTools::Viewer::Director::Type::WallResult;
     using DevTools::Viewer::Interpolation::Type::FramePoses;
     using DevTools::Viewer::Director::Type::PovDecision;
     using DevTools::Viewer::Director::Type::RoundKey;
@@ -42,8 +43,9 @@ namespace
     using DevTools::Viewer::Director::Type::k_DefaultShotRounds;
     using DevTools::Viewer::Director::Type::k_FollowLookAhead;
     using DevTools::Viewer::Director::Type::k_FollowMaxDeltaSeconds;
-    using DevTools::Viewer::Director::Type::k_FollowMinDistance;
     using DevTools::Viewer::Director::Type::k_FollowSnapDistance;
+    using DevTools::Viewer::Director::Type::k_FollowWallMinCosine;
+    using DevTools::Viewer::Director::Type::k_FollowWallResultSeconds;
     using DevTools::Viewer::Director::Type::k_FollowWallMargin;
     using DevTools::Viewer::Director::Type::k_DefaultShotSeconds;
     using DevTools::Viewer::Director::Type::k_MaxCenterDistance;
@@ -223,8 +225,21 @@ namespace DevTools::Viewer::Director::System
         const float length{ VecMath::Length(offset) };
         if (!(length > k_MinDirectionLength)) return eye;
 
-        const float clamped{ (std::min)((std::max)(*hitDistance - k_FollowWallMargin, k_FollowMinDistance), length) };
+        const float clamped{ (std::min)((std::max)(*hitDistance - k_FollowWallMargin, 0.0f), length) };
         return VecMath::Add(pivot, VecMath::Scale(offset, clamped / length));
+    }
+
+    auto PickWallResult(const std::optional<WallResult>& last, std::uint32_t player, const Vec3& direction, float length,
+        std::chrono::steady_clock::time_point now) -> std::optional<WallResult>
+    {
+        if (!last || last->Player != player) return std::nullopt;
+        if (!(length <= last->Length)) return std::nullopt;
+        if (!(VecMath::Dot(direction, last->Direction) > k_FollowWallMinCosine)) return std::nullopt;
+
+        const double age{ std::chrono::duration<double>(now - last->Stamp).count() };
+        if (!(age <= k_FollowWallResultSeconds)) return std::nullopt;
+
+        return last;
     }
 
     auto BuildFollowSubjects(std::span<const RosterEntry> roster, const Players& players, const FramePoses& poses) -> FollowSubjectList
@@ -244,7 +259,8 @@ namespace DevTools::Viewer::Director::System
             const Vec3 aim{ VecMath::Normalize(player->Body->Aim, VecMath::Normalize(player->CameraForward, Vec3{})) };
             if (!(VecMath::Length(aim) > k_MinDirectionLength)) continue;
 
-            subjects.push_back(FollowSubject{ .PlayerHandle = entry.Handle, .Eye = VecMath::Add(camera, poses.OffsetOf(player->BipedHandle)), .Aim = aim,
+            const Vec3 offset{ poses.OffsetOf(player->BipedHandle) };
+            subjects.push_back(FollowSubject{ .PlayerHandle = entry.Handle, .Eye = VecMath::Add(camera, offset), .RenderOffset = offset, .Aim = aim,
                 .Velocity = player->Body->OwnVelocity });
         }
 

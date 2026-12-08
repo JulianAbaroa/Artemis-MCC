@@ -8,6 +8,7 @@ import Engine.Base.Memory.Type;
 import Engine.Render.Type;
 import Engine.Render.Window.Type;
 import Blam.MapModel.World.System;
+import Blam.Runtime.Object.State;
 import Perception.Layer;
 import DevTools.Viewer.Access.Type;
 import DevTools.Gui.Layer;
@@ -31,6 +32,7 @@ import DevTools.Viewer.Hud.System;
 import DevTools.Viewer.Inspector.System;
 import DevTools.Viewer.Roster.System;
 import DevTools.Viewer.Scene.System;
+import DevTools.Viewer.Wall.System;
 import std;
 
 namespace
@@ -71,6 +73,7 @@ export namespace DevTools::Viewer
         using CameraService = DevTools::Viewer::Camera::System::CameraService;
         using DirectorService = DevTools::Viewer::Director::System::DirectorService;
         using CollidableSceneService = DevTools::Viewer::Collidable::System::CollidableSceneService;
+        using WallCastService = DevTools::Viewer::Wall::System::WallCastService;
         using SelectionService = DevTools::Viewer::Selection::System::SelectionService;
         using ControlService = DevTools::Viewer::Control::System::ControlService;
         using SceneService = DevTools::Viewer::Scene::System::SceneService;
@@ -86,14 +89,15 @@ export namespace DevTools::Viewer
         // note: Draws the Tick that comes with the collidable scene, not the Tick store (D294).
         Layer(Services::Layer& service, DevTools::Viewer::Access::Type::EngineAccess& engine, Perception::Layer& environment,
             DevTools::Gui::Layer& gui,
-            PreferencesService& preferences, const Blam::MapModel::World::System::Raycaster& raycaster) :
+            PreferencesService& preferences, const Blam::MapModel::World::System::Raycaster& raycaster, const Blam::Runtime::Object::State::ObjectTableStore& objectStore) :
             m_DirectorService(m_DirectorStore, service.m_Log),
             m_CameraService(m_CameraStore, engine.m_GameCameraService),
             m_CollidableSceneService(environment.m_CollidableService, m_CollidableStore),
+            m_WallCastService(raycaster, objectStore, environment.m_CollidableService, m_DirectorStore),
             m_SelectionService(m_SelectionStore),
             m_ControlService(service.m_SettingsStore, m_CameraStore, m_SelectionStore, m_OptionsStore, m_DirectorStore),
             m_SceneService(service.m_ObservedPlayerStore, m_CameraStore, m_CameraService, m_SelectionService,
-                engine.m_RenderStore, engine.m_PovRequestStore, engine.m_PossessRequestStore, engine.m_BotStore, m_OptionsStore, m_DirectorStore, m_DirectorService, raycaster),
+                engine.m_RenderStore, engine.m_PovRequestStore, engine.m_PossessRequestStore, engine.m_BotStore, m_OptionsStore, m_DirectorStore, m_DirectorService),
             m_LatencyService(m_LatencyStore, engine.m_FrameClockReader, engine.m_CaptureStore),
             m_MapService(service.m_Log, m_CollidableStore, m_SceneService, m_OptionsStore, m_LatencyService,
                 engine.m_LifecycleStore),
@@ -213,6 +217,7 @@ export namespace DevTools::Viewer
 
             lifecycle.OnCleanup([this] {
                 m_CollidableSceneService.Cleanup();
+                m_WallCastService.Cleanup();
             });
 
             lifecycle.OnUnhook([this] {
@@ -242,6 +247,7 @@ export namespace DevTools::Viewer
         DirectorService m_DirectorService;
         CameraService m_CameraService;
         CollidableSceneService m_CollidableSceneService;
+        WallCastService m_WallCastService;
         SelectionService m_SelectionService;
         ControlService m_ControlService;
         SceneService m_SceneService;

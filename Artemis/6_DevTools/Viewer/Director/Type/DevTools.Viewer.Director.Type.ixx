@@ -75,9 +75,17 @@ export namespace DevTools::Viewer::Director::Type
     // How far ahead of the eye of the agent, along its aim, the follow camera looks.
     inline constexpr float k_FollowLookAhead{ 2.0f };
 
-    // How far the camera stays in front of a wall, and the least distance to the agent a wall can push it to.
+    // How far the camera stays in front of a wall. A wall closer than this to the head leaves the camera at the head, never behind the wall (D418).
     inline constexpr float k_FollowWallMargin{ 0.3f };
-    inline constexpr float k_FollowMinDistance{ 0.8f };
+
+    // The wall ray of the follow camera (D418): the AI thread casts it one tick after the render asked for it. The ray asked for is this much longer than
+    // the distance to the camera, so a camera that moves a little still lies inside the answer. An answer is used only for the same agent, when the
+    // direction it was cast along and the one the camera has now are this close (cosine), and when it is not older than the seconds below. A request that is
+    // older than its seconds is not answered, so nothing is armed or spent while no Follow shot plays.
+    inline constexpr float k_FollowWallLengthSlack{ 1.25f };
+    inline constexpr float k_FollowWallMinCosine{ 0.9f };
+    inline constexpr double k_FollowWallResultSeconds{ 0.5 };
+    inline constexpr double k_FollowWallRequestSeconds{ 0.5 };
 
     // A jump of the followed point between two frames longer than this is a respawn or a teleport: the camera jumps too, without the spring.
     inline constexpr float k_FollowSnapDistance{ 15.0f };
@@ -197,6 +205,9 @@ export namespace DevTools::Viewer::Director::Type
         // The eye of the body as it is drawn: the camera position of the player moved by the render offset of its biped.
         Vec3 Eye{};
 
+        // The render offset that Eye includes. The AI thread does not have it, so the wall ray starts at Eye minus this.
+        Vec3 RenderOffset{};
+
         // Unit direction the agent aims.
         Vec3 Aim{ 1.0f, 0.0f, 0.0f };
         Vec3 Velocity{};
@@ -213,6 +224,29 @@ export namespace DevTools::Viewer::Director::Type
     {
         Vec3 Eye{};
         Vec3 Look{};
+    };
+
+    // The ray the follow camera asks the AI thread to cast against the walls of the map and the objects of the scene (D418): from the head of the agent
+    // (without the render offset) along Direction for Length. It is valid for k_FollowWallRequestSeconds after Stamp.
+    struct WallRequest
+    {
+        std::uint32_t Player{ k_NoHandle };
+        Vec3 Origin{};
+        Vec3 Direction{ 1.0f, 0.0f, 0.0f };
+        float Length{ 0.0f };
+        std::chrono::steady_clock::time_point Stamp{};
+    };
+
+    // What the AI thread found for a request: the distance to the first wall along Direction, nothing when the ray was free for Length. Microseconds is
+    // what arming the scene and casting cost in that tick, for the telemetry.
+    struct WallResult
+    {
+        std::uint32_t Player{ k_NoHandle };
+        Vec3 Direction{ 1.0f, 0.0f, 0.0f };
+        float Length{ 0.0f };
+        std::optional<float> Hit{};
+        std::chrono::steady_clock::time_point Stamp{};
+        float Microseconds{ 0.0f };
     };
 
     // What identifies a round: the match (an engine start) and the round of the match. A change of key is a new round, also a new match.
@@ -253,9 +287,8 @@ export namespace DevTools::Viewer::Director::Type
         // The agents a Follow shot can chase in this frame (the ones with a body in the scene). Empty without a Tick.
         std::span<const FollowSubject> Subjects{};
 
-        // Distance along a ray (origin, unit direction, longest distance) to the first wall of the static map, nothing when the ray is free. Empty when
-        // there is no map: the follow camera is not cut by walls then. It is called only from Update, on the render thread.
-        std::function<std::optional<float>(const Vec3&, const Vec3&, float)> CastWall{};
+        // The last answer of the AI thread to the wall ray of the follow camera. A Follow shot uses it only if PickWallResult accepts it.
+        std::optional<WallResult> Wall{};
     };
 
     // The POV request of a frame (VW.22): the player to show, nothing to withdraw the request. IsAnchor is true when the request is the anchor the
@@ -282,6 +315,9 @@ export namespace DevTools::Viewer::Director::Type
 
         // Pov: the player to show, k_NoHandle for the other kinds.
         std::uint32_t PovPlayer{ k_NoHandle };
+
+        // Follow: the wall ray the camera wants answered for the next frames. The caller publishes it for the AI thread.
+        std::optional<WallRequest> Wall{};
 
         // Follow: the agent the camera chases, k_NoHandle for the other kinds. It is not a POV request: the game keeps the free camera.
         std::uint32_t FollowPlayer{ k_NoHandle };

@@ -5,9 +5,15 @@ import Common.Log.Type;
 import Common.Log.System;
 import Common.Math.Type;
 import Common.Math.System;
+import Blam.MapModel.Definitions.Type;
+import Blam.MapModel.World.System;
+import Perception.Collidable.Type;
 import Perception.Players.Type;
+import Views.Raycast.Type;
+import Views.Raycast.System;
 import DevTools.Viewer.Interpolation.Type;
 import DevTools.Viewer.Roster.Type;
+import DevTools.Viewer.Wall.System;
 import DevTools.Viewer.Director.Type;
 import DevTools.Viewer.Director.State;
 import DevTools.Viewer.Director.System;
@@ -25,6 +31,10 @@ namespace
     using Common::Log::System::Log;
     using Common::Log::Type::LogLevel;
     using Common::Math::Type::Vec3;
+    using Common::Math::Type::Triangle;
+    using Blam::MapModel::Definitions::Type::Coll::CollMesh;
+    using Blam::MapModel::World::System::Raycaster;
+    using Perception::Collidable::Type::CollidablePart;
     using Perception::Players::Type::Body;
     using Perception::Players::Type::Player;
     using Perception::Players::Type::Players;
@@ -53,6 +63,7 @@ namespace
     using DevTools::Viewer::Director::System::OrbitFromPose;
     using DevTools::Viewer::Director::System::OrbitPose;
     using DevTools::Viewer::Director::System::ParseDirectorFile;
+    using DevTools::Viewer::Director::System::PickWallResult;
     using DevTools::Viewer::Director::System::ParseSequenceRequest;
     using DevTools::Viewer::Director::System::PickPovAgent;
     using DevTools::Viewer::Director::System::ResolveMapName;
@@ -74,6 +85,8 @@ namespace
     using DevTools::Viewer::Director::Type::FollowSubjectList;
     using DevTools::Viewer::Director::Type::FollowTarget;
     using DevTools::Viewer::Director::Type::RoundKey;
+    using DevTools::Viewer::Director::Type::WallRequest;
+    using DevTools::Viewer::Director::Type::WallResult;
     using DevTools::Viewer::Director::Type::Sequence;
     using DevTools::Viewer::Director::Type::Shot;
     using DevTools::Viewer::Director::Type::ShotEnd;
@@ -85,6 +98,13 @@ namespace
     using DevTools::Viewer::Interpolation::Type::FramePoses;
     using DevTools::Viewer::Interpolation::Type::ObjectDelta;
     using DevTools::Viewer::Roster::Type::RosterEntry;
+    using DevTools::Viewer::Wall::System::CastWallRequest;
+    using Views::Raycast::System::ArmFixedScene;
+    using Views::Raycast::System::ArmMobileScene;
+    using Views::Raycast::Type::RaycastScene;
+    using Views::Raycast::Type::SceneObject;
+    using Views::Raycast::Type::SceneObjects;
+    using Views::Raycast::Type::SelfExclusion;
     using Tests::Support::Log::CollectingSink;
 
     namespace VecMath = Common::Math::System;
@@ -1887,7 +1907,7 @@ TEST(DirectorTests, TheSpringCoversHalfTheWayInOneLag)
     ExpectNear(SmoothFollow(previous, desired, std::numeric_limits<double>::quiet_NaN(), 0.1f).Eye, previous.Eye);
 }
 
-TEST(DirectorTests, AWallPullsTheEyeInFrontOfItButNeverCloserThanTheMinimum)
+TEST(DirectorTests, AWallPullsTheEyeInFrontOfItAndNeverBehindIt)
 {
     const Vec3 pivot{ 0.0f, 0.0f, 0.0f };
     const Vec3 eye{ -4.0f, 0.0f, 0.0f };
@@ -1898,11 +1918,40 @@ TEST(DirectorTests, AWallPullsTheEyeInFrontOfItButNeverCloserThanTheMinimum)
     // A hit at 2.5 wu: 0.3 wu before the wall, on the same line.
     ExpectNear(ClampToWall(pivot, eye, 2.5f), Vec3{ -2.2f, 0.0f, 0.0f });
 
-    // A wall right behind the agent: the minimum distance, not the wall.
-    ExpectNear(ClampToWall(pivot, eye, 0.5f), Vec3{ -0.8f, 0.0f, 0.0f });
+    // A wall closer than the margin to the head: the eye stays at the head, on the right side of the wall, and no minimum distance throws it behind.
+    ExpectNear(ClampToWall(pivot, eye, 0.2f), pivot);
+    ExpectNear(ClampToWall(pivot, eye, 0.5f), Vec3{ -0.2f, 0.0f, 0.0f });
+    EXPECT_LE(VecMath::Distance(pivot, ClampToWall(pivot, eye, 0.7f)), 0.7f);
+    EXPECT_LE(VecMath::Distance(pivot, ClampToWall(pivot, eye, 0.1f)), 0.1f);
 
-    // The eye is never pushed farther than it was.
-    ExpectNear(ClampToWall(pivot, Vec3{ -0.5f, 0.0f, 0.0f }, 0.2f), Vec3{ -0.5f, 0.0f, 0.0f });
+    // A wall farther than the eye does not move it, and the eye is never pushed farther than it was.
+    ExpectNear(ClampToWall(pivot, eye, 9.0f), eye);
+    ExpectNear(ClampToWall(pivot, Vec3{ -0.5f, 0.0f, 0.0f }, 2.0f), Vec3{ -0.5f, 0.0f, 0.0f });
+}
+
+TEST(DirectorTests, TheAnswerOfTheAiThreadIsUsedOnlyForTheSameAgentAClosedDirectionAndFreshly)
+{
+    const Vec3 along{ 1.0f, 0.0f, 0.0f };
+    WallResult result{ .Player = 10, .Direction = along, .Length = 5.0f, .Hit = 3.0f, .Stamp = At(10.0) };
+
+    // The same agent, the same direction, inside the length and fresh: used, with its hit.
+    const std::optional<WallResult> picked{ PickWallResult(result, 10, along, 4.0f, At(10.2)) };
+    ASSERT_TRUE(picked.has_value());
+    EXPECT_EQ(picked->Hit, std::optional<float>{ 3.0f });
+
+    // A free answer (no hit) is an answer too.
+    result.Hit = std::nullopt;
+    ASSERT_TRUE(PickWallResult(result, 10, along, 4.0f, At(10.2)).has_value());
+    EXPECT_FALSE(PickWallResult(result, 10, along, 4.0f, At(10.2))->Hit.has_value());
+    result.Hit = 3.0f;
+
+    // Another agent, nothing, an old answer, a direction that turned too much (cosine 0.8) and a camera farther than the ray went: ignored.
+    EXPECT_FALSE(PickWallResult(result, 11, along, 4.0f, At(10.2)).has_value());
+    EXPECT_FALSE(PickWallResult(std::nullopt, 10, along, 4.0f, At(10.2)).has_value());
+    EXPECT_FALSE(PickWallResult(result, 10, along, 4.0f, At(10.6)).has_value());
+    EXPECT_FALSE(PickWallResult(result, 10, Vec3{ 0.8f, 0.6f, 0.0f }, 4.0f, At(10.2)).has_value());
+    EXPECT_TRUE(PickWallResult(result, 10, Vec3{ 0.95f, 0.312f, 0.0f }, 4.0f, At(10.2)).has_value());
+    EXPECT_FALSE(PickWallResult(result, 10, along, 5.5f, At(10.2)).has_value());
 }
 
 TEST(DirectorTests, TheFollowShotGoesAroundTheFileAndInvalidLinesAreCounted)
@@ -2032,7 +2081,7 @@ TEST(DirectorTests, TheFollowCameraWaitsForABodyHoldsItsPoseWhenItDiesAndEndsWhe
     EXPECT_EQ(rig.Store.GetStatus().FollowPlayer, k_NoHandle);
 }
 
-TEST(DirectorTests, TheFollowCameraSmoothsInRealTimeAndComesInAtOnceAgainstAWall)
+TEST(DirectorTests, TheFollowCameraSmoothsInRealTimeAsksForItsWallRayAndComesInAtOnceWithTheAnswer)
 {
     Rig rig{};
     rig.Store.SetFile(FileOf({ FollowShot(4.0f, 0.0f, 0.0f, 0.1f, Hold()) }));
@@ -2041,36 +2090,80 @@ TEST(DirectorTests, TheFollowCameraSmoothsInRealTimeAndComesInAtOnceAgainstAWall
     const std::vector<RosterEntry> roster{ Bot(10, 0) };
     const Vec3 aimX{ 1.0f, 0.0f, 0.0f };
 
-    // A wall 3 wu behind the agent along -X. The ray is the one of the service: from the eye of the agent to the eye of the camera.
-    std::vector<float> asked{};
-    const auto wall = [&asked](const Vec3& origin, const Vec3& direction, float maxDistance) -> std::optional<float> {
-        asked.push_back(maxDistance);
-        const float distance{ 3.0f };
-        EXPECT_NEAR(origin.X, 0.0f, 1e-3f);
-        return direction.X < 0.0f && maxDistance >= distance ? std::optional<float>{ distance } : std::nullopt;
-    };
+    // The body is drawn 0.5 wu to the side of where the tick has it: the ray starts at the head the tick has.
+    FollowSubject subject{ Subject(10, Vec3{ 0.0f, 0.5f, 0.0f }, aimX) };
+    subject.RenderOffset = Vec3{ 0.0f, 0.5f, 0.0f };
+    const FollowSubjectList subjects{ Subjects({ subject }) };
 
-    FollowSubjectList subjects{ Subjects({ Subject(10, Vec3{ 0.0f, 0.0f, 0.0f }, aimX) }) };
-    DirectorInput input{ FollowInput(0.0, roster, subjects) };
-    input.CastWall = wall;
-
-    // First frame: no previous pose, the wanted one (4 wu behind) cut by the wall at 3 - 0.3.
-    DirectorFrame frame{ rig.Service.Update(input) };
+    // First frame: no answer yet, so the wanted pose (4 wu behind) and the ray for the next tick, 1.25 times the distance.
+    DirectorFrame frame{ rig.Service.Update(FollowInput(0.0, roster, subjects)) };
     ASSERT_TRUE(frame.HasShot);
-    ExpectNear(frame.Eye, Vec3{ -2.7f, 0.0f, 0.0f });
-    ASSERT_EQ(asked.size(), 1u);
-    EXPECT_NEAR(asked[0], 4.0f, 1e-3f);
+    ExpectNear(frame.Eye, Vec3{ -4.0f, 0.5f, 0.0f });
+    ASSERT_TRUE(frame.Wall.has_value());
+    EXPECT_EQ(frame.Wall->Player, 10u);
+    ExpectNear(frame.Wall->Origin, Vec3{ 0.0f, 0.0f, 0.0f });
+    ExpectNear(frame.Wall->Direction, Vec3{ -1.0f, 0.0f, 0.0f });
+    EXPECT_NEAR(frame.Wall->Length, 5.0f, 1e-3f);
+    EXPECT_EQ(frame.Wall->Stamp, At(0.0));
 
-    // Without a wall function the camera is not cut and the spring goes from the stored pose (-2.7) towards -4: one lag (0.1 s) covers half.
-    input = FollowInput(0.1, roster, subjects);
+    // The answer comes: a wall 3 wu behind. The spring goes from -4 towards -4 (nothing to move) and the wall cuts it at 3 - 0.3, at once.
+    DirectorInput input{ FollowInput(0.1, roster, subjects) };
+    input.Wall = WallResult{ .Player = 10, .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f, .Hit = 3.0f, .Stamp = At(0.05) };
     frame = rig.Service.Update(input);
+    ExpectNear(frame.Eye, Vec3{ -2.7f, 0.5f, 0.0f });
+
+    // Without an answer in time the camera is not cut and the spring goes from the stored pose (-2.7) towards -4: one lag (0.1 s) covers half.
+    frame = rig.Service.Update(FollowInput(0.2, roster, subjects));
     EXPECT_NEAR(frame.Eye.X, -2.7f - 0.65f, 1e-3f);
 
-    // Wall back: the cast over the smoothed eye cuts it again, at once.
-    input = FollowInput(0.2, roster, subjects);
-    input.CastWall = wall;
-    frame = rig.Service.Update(input);
-    ExpectNear(frame.Eye, Vec3{ -2.7f, 0.0f, 0.0f });
+    // No subject (dead): no ray is asked for.
+    frame = rig.Service.Update(FollowInput(0.3, roster, FollowSubjectList{}));
+    EXPECT_FALSE(frame.Wall.has_value());
+}
+
+TEST(DirectorTests, ARayAgainstAnArmedSceneIsCutByAFixedObjectAndNotByOneThatMoves)
+{
+    // A square of 2 x 2 wu on the plane x = -3 (local x = 1 of a half turn around Z at the origin of the world, moved).
+    CollMesh mesh{};
+    mesh.Triangles.push_back(Triangle{ { 1.0f, -1.0f, -1.0f }, { 1.0f, 1.0f, -1.0f }, { 1.0f, 1.0f, 1.0f } });
+    mesh.Triangles.push_back(Triangle{ { 1.0f, -1.0f, -1.0f }, { 1.0f, 1.0f, 1.0f }, { 1.0f, -1.0f, 1.0f } });
+    mesh.LocalMin = { 1.0f, -1.0f, -1.0f };
+    mesh.LocalMax = { 1.0f, 1.0f, 1.0f };
+
+    CollidablePart part{};
+    part.Source = &mesh;
+    part.Transform = { -1.0f, 0.0f, 0.0f, -2.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f };
+
+    // The same part as the object 7 (at rest, Fixed) and as the object 8 (moving), in two scenes, to see who cuts the ray.
+    const std::vector<CollidablePart> parts{ part };
+    const Raycaster raycaster{};
+    const WallRequest request{ .Player = 10, .Origin = Vec3{ 0.0f, 0.0f, 0.0f }, .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f };
+
+    RaycastScene fixedScene{};
+    SceneObjects fixedObjects{};
+    fixedObjects.push_back(SceneObject{ 7, true, parts });
+    ArmFixedScene(fixedScene, fixedObjects);
+    ArmMobileScene(fixedScene, fixedObjects);
+    EXPECT_EQ(CastWallRequest(raycaster, fixedScene, SelfExclusion{}, request), std::optional<float>{ 3.0f });
+
+    // A scene with the same part in the mobile tree cuts it too: the observer arms both trees, as the agents do.
+    RaycastScene mobileScene{};
+    SceneObjects mobileObjects{};
+    mobileObjects.push_back(SceneObject{ 8, false, parts });
+    ArmFixedScene(mobileScene, mobileObjects);
+    ArmMobileScene(mobileScene, mobileObjects);
+    EXPECT_EQ(CastWallRequest(raycaster, mobileScene, SelfExclusion{}, request), std::optional<float>{ 3.0f });
+
+    // What the ray ignores does not cut it (the body of the agent and what hangs from it), and a ray that stops short does not reach the wall.
+    SelfExclusion excluded{};
+    excluded.insert(7);
+    EXPECT_FALSE(CastWallRequest(raycaster, fixedScene, excluded, request).has_value());
+    WallRequest shortRequest{ request };
+    shortRequest.Length = 2.0f;
+    EXPECT_FALSE(CastWallRequest(raycaster, fixedScene, SelfExclusion{}, shortRequest).has_value());
+
+    // The empty scene and no map: nothing cuts.
+    EXPECT_FALSE(CastWallRequest(raycaster, RaycastScene{}, SelfExclusion{}, request).has_value());
 }
 
 TEST(DirectorTests, TheFollowSubjectsAreTheLiveBotsWithABodyAtTheEyeAsItIsDrawn)
@@ -2108,6 +2201,7 @@ TEST(DirectorTests, TheFollowSubjectsAreTheLiveBotsWithABodyAtTheEyeAsItIsDrawn)
 
     EXPECT_EQ(subjects[0].PlayerHandle, 10u);
     ExpectNear(subjects[0].Eye, Vec3{ 1.5f, 1.0f, 0.75f });
+    ExpectNear(subjects[0].RenderOffset, Vec3{ 0.5f, 0.0f, -0.25f });
     ExpectNear(subjects[0].Aim, Vec3{ 1.0f, 0.0f, 0.0f });
     ExpectNear(subjects[0].Velocity, Vec3{ 1.0f, 2.0f, 3.0f });
 

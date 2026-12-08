@@ -51,10 +51,18 @@ export namespace DevTools::Viewer::Director::System
         -> Director::Type::FollowAim;
 
     // return: The eye pulled in front of a wall. Without a hit it is the eye as it is. With a hit at that distance from the pivot along the way to the eye, it
-    // is that far minus k_FollowWallMargin, never closer to the pivot than k_FollowMinDistance and never farther than the eye was.
+    // is that far minus k_FollowWallMargin, and never farther than the eye was. A wall closer than the margin leaves the eye at the pivot: the eye never ends
+    // behind the wall (D418).
     // param pivot: The eye of the agent, where the ray started.
     // param hitDistance: The distance the ray of the pivot to the eye found a wall at.
     auto ClampToWall(const Common::Math::Type::Vec3& pivot, const Common::Math::Type::Vec3& eye, std::optional<float> hitDistance) -> Common::Math::Type::Vec3;
+
+    // return: The answer of the AI thread the follow camera may use: the last one when it is for the same player, was cast along a direction whose cosine with
+    // the direction now is above k_FollowWallMinCosine, covers the length now and is not older than k_FollowWallResultSeconds. Nothing otherwise, and then
+    // the camera is not cut by walls in that frame.
+    // param direction: Unit vector from the head of the agent to the camera now.
+    auto PickWallResult(const std::optional<Director::Type::WallResult>& last, std::uint32_t player, const Common::Math::Type::Vec3& direction, float length,
+        std::chrono::steady_clock::time_point now) -> std::optional<Director::Type::WallResult>;
 
     // return: The agents of the roster a follow shot can chase in this frame: the live bots that have a body in the players of the Tick. The eye is the camera
     // position of the player plus the render offset of its biped (the body as it is drawn), the aim comes from the body (the camera forward when that is empty).

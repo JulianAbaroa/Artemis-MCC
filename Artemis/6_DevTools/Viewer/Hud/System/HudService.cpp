@@ -43,6 +43,7 @@ namespace
     using DevTools::Viewer::Director::System::ShotKindName;
     using DevTools::Viewer::Director::Type::DirectorFileInfo;
     using DevTools::Viewer::Director::Type::DirectorStatus;
+    using DevTools::Viewer::Director::Type::WallResult;
     using DevTools::Viewer::Latency::Type::LatencyReport;
     using DevTools::Viewer::Roster::Type::RosterEntry;
     using DevTools::Viewer::Latency::Type::LatencySample;
@@ -155,6 +156,12 @@ namespace DevTools::Viewer::Hud::System
             const auto& roster{ m_SceneService.GetRoster() };
             const auto player{ std::ranges::find(roster, shown, &RosterEntry::Handle) };
             pov = std::format(", {} {}", status.PovPlayer != k_NoHandle ? "POV" : "follow", player != roster.end() ? player->Name : std::string{ "?" });
+        }
+
+        if (status.FollowPlayer != k_NoHandle)
+        {
+            const std::optional<WallResult> wall{ m_DirectorStore.GetWallResult() };
+            pov += wall ? std::format(" (wall {:.0f} us)", wall->Microseconds) : std::string{ " (wall -)" };
         }
 
         const std::string sequence{ status.SequenceName.empty() ? std::string{ "all shots" } : status.SequenceName };
