@@ -106,9 +106,9 @@ export namespace DevTools::Viewer::Director::Type
     inline constexpr float k_FollowMotionFlipCosine{ -0.5f };
     inline constexpr double k_FollowMotionFlipSeconds{ 0.3 };
 
-    // The forward of the frame goes through its own angular spring (the half life in real seconds, the short way round) before the pose is made, so a heading
-    // that jumps or oscillates does not throw the camera around the subject. Not used when the shot has no lag.
-    inline constexpr float k_FollowFrameLagSeconds{ 0.5f };
+    // The forward of the frame goes through its own angular spring (the half life in real seconds, the short way round, FollowFrameLagSeconds of the shot) before
+    // the pose is made, so a heading that jumps or oscillates does not throw the camera around the subject. 0 is no spring.
+    inline constexpr float k_DefaultFollowFrameLagSeconds{ 0.3f };
 
     // What the frame Motion remembers between frames: whether the agent counts as moving, the heading it has, and the opposite heading waiting to count.
     struct FollowMotionState
@@ -231,6 +231,7 @@ export namespace DevTools::Viewer::Director::Type
         float FollowLookAhead{ k_DefaultFollowLookAhead };
         float FollowSpin{ k_DefaultFollowSpin };
         float FollowLagSeconds{ k_DefaultFollowLagSeconds };
+        float FollowFrameLagSeconds{ k_DefaultFollowFrameLagSeconds };
         FollowRole FollowSubjectRole{ FollowRole::Agent };
         std::optional<FollowRole> FollowSecond{};
     };

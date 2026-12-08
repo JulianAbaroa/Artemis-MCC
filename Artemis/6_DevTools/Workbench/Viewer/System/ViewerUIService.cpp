@@ -337,11 +337,11 @@ namespace DevTools::Workbench::Viewer::System
         this->DrawScalars(Group::Director, Layer::Count);
 
         ImGui::BeginDisabled(!isFree);
-        if (ImGui::Button("Add fixed (free camera)")) m_DirectorStore.RequestAddFixed();
+        if (ImGui::Button("Add Fixed")) m_DirectorStore.RequestAddFixed();
         StatusGuiService::ShowTooltip("Saves the pose of the free camera as a shot. Same as the Insert key. Only in Free mode.");
 
         ImGui::SameLine();
-        if (ImGui::Button("Add orbit (around center)")) m_DirectorStore.RequestAddOrbit();
+        if (ImGui::Button("Add Orbit")) m_DirectorStore.RequestAddOrbit();
         StatusGuiService::ShowTooltip("Saves an orbit that starts where the free camera is and turns around the point it looks at, at the speed above. Only in Free mode.");
         ImGui::EndDisabled();
 
@@ -363,7 +363,7 @@ namespace DevTools::Workbench::Viewer::System
             "It is skipped while there is no live bot.");
 
         ImGui::SameLine();
-        if (ImGui::Button("Add follow"))
+        if (ImGui::Button("Add Follow"))
         {
             Shot shot{ .Kind = ShotKind::Follow, .Name = DefaultShotName(file.Shots, ShotKind::Follow) };
             shot.Id = m_DirectorStore.AllocateShotId();
@@ -747,7 +747,7 @@ namespace DevTools::Workbench::Viewer::System
             void (*Set)(Shot&, float);
         };
 
-        const std::array<Field, 7> fields{ {
+        const std::array<Field, 8> fields{ {
             { "##followAzimuth", "%.0f az", shot.FollowAzimuth, 1.0f, -180.0f, 180.0f, "Azimuth: degrees around the subject from the forward of the frame, positive to the left. 0 in front of the subject, 180 behind.",
                 [](Shot& edited, float value) { edited.FollowAzimuth = value; } },
             { "##followElevation", "%.0f el", shot.FollowElevation, 0.5f, -k_FollowMaxElevation, k_FollowMaxElevation, "Elevation: degrees above the horizon (negative below). 89.5 is straight over the subject, -89.5 straight under.",
@@ -760,6 +760,8 @@ namespace DevTools::Workbench::Viewer::System
                 [](Shot& edited, float value) { edited.FollowLookAhead = value; } },
             { "##followSpin", "%.0f deg/s", shot.FollowSpin, 0.5f, -k_MaxFollowSpin, k_MaxFollowSpin, "Spin: degrees per second added to the azimuth in real time, an orbit around the subject. 0 stays.",
                 [](Shot& edited, float value) { edited.FollowSpin = value; } },
+            { "##followFrameLag", "%.2f s frame lag", shot.FollowFrameLagSeconds, 0.01f, 0.0f, k_MaxFollowLagSeconds, "Frame lag: real seconds the heading the azimuth turns from takes to cover half of a change. Lower follows the agent faster, 0 follows it at once.",
+                [](Shot& edited, float value) { edited.FollowFrameLagSeconds = value; } },
             { "##followLag", "%.2f s lag", shot.FollowLagSeconds, 0.01f, 0.0f, k_MaxFollowLagSeconds, "Lag: real seconds the camera takes to cover half of a change. 0 follows with no smoothing.",
                 [](Shot& edited, float value) { edited.FollowLagSeconds = value; } },
         } };
