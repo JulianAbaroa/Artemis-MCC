@@ -7,6 +7,7 @@ import std;
 namespace
 {
     using Common::Engine::Type::k_NoHandle;
+    using Engine::Base::Puppet::Type::PuppetHandles;
     using Engine::Base::Puppet::Type::PuppetStatus;
 }
 
@@ -25,6 +26,10 @@ export namespace Engine::Base::Puppet::State
 
         auto Publish(const PuppetStatus& status) -> void;
         auto Get() const -> PuppetStatus;
+
+        // The handles of the puppets alive, for the thread that draws (RE-G1e). The game thread publishes them when they change.
+        auto PublishHandles(const PuppetHandles& handles) -> void;
+        auto GetHandles() const -> PuppetHandles;
 
     private:
         std::atomic<std::uint32_t> m_Alive{ 0 };
@@ -49,5 +54,12 @@ export namespace Engine::Base::Puppet::State
         std::atomic<float> m_FirstDeltaZ{ 0.0f };
         std::atomic<std::uint32_t> m_FrozenPuppets{ 0 };
         std::atomic<std::uint64_t> m_FreezeRestored{ 0 };
+        std::atomic<std::uint32_t> m_SlotPuppets{ 0 };
+        std::atomic<std::uint64_t> m_SlotsSourceInvalid{ 0 };
+        std::atomic<std::uint64_t> m_SlotNanoseconds{ 0 };
+        std::atomic<std::uint64_t> m_SlotBytes{ 0 };
+
+        mutable std::mutex m_HandlesMutex{};
+        PuppetHandles m_Handles{};
     };
 }

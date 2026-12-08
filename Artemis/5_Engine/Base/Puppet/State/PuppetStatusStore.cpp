@@ -6,6 +6,7 @@ import std;
 
 namespace
 {
+    using Engine::Base::Puppet::Type::PuppetHandles;
     using Engine::Base::Puppet::Type::PuppetStatus;
 }
 
@@ -35,6 +36,10 @@ namespace Engine::Base::Puppet::State
         m_FirstDeltaZ.store(status.FirstDelta.Z, std::memory_order_relaxed);
         m_FrozenPuppets.store(status.FrozenPuppets, std::memory_order_relaxed);
         m_FreezeRestored.store(status.FreezeRestored, std::memory_order_relaxed);
+        m_SlotPuppets.store(status.SlotPuppets, std::memory_order_relaxed);
+        m_SlotsSourceInvalid.store(status.SlotsSourceInvalid, std::memory_order_relaxed);
+        m_SlotNanoseconds.store(status.SlotNanoseconds, std::memory_order_relaxed);
+        m_SlotBytes.store(status.SlotBytes, std::memory_order_relaxed);
     }
 
     auto PuppetStatusStore::Get() const -> PuppetStatus
@@ -59,6 +64,22 @@ namespace Engine::Base::Puppet::State
             .SourceHandle = m_SourceHandle.load(std::memory_order_relaxed),
             .FirstDelta = { m_FirstDeltaX.load(std::memory_order_relaxed), m_FirstDeltaY.load(std::memory_order_relaxed), m_FirstDeltaZ.load(std::memory_order_relaxed) },
             .FrozenPuppets = m_FrozenPuppets.load(std::memory_order_relaxed),
-            .FreezeRestored = m_FreezeRestored.load(std::memory_order_relaxed) };
+            .FreezeRestored = m_FreezeRestored.load(std::memory_order_relaxed),
+            .SlotPuppets = m_SlotPuppets.load(std::memory_order_relaxed),
+            .SlotsSourceInvalid = m_SlotsSourceInvalid.load(std::memory_order_relaxed),
+            .SlotNanoseconds = m_SlotNanoseconds.load(std::memory_order_relaxed),
+            .SlotBytes = m_SlotBytes.load(std::memory_order_relaxed) };
+    }
+
+    auto PuppetStatusStore::PublishHandles(const PuppetHandles& handles) -> void
+    {
+        std::lock_guard<std::mutex> lock(m_HandlesMutex);
+        m_Handles = handles;
+    }
+
+    auto PuppetStatusStore::GetHandles() const -> PuppetHandles
+    {
+        std::lock_guard<std::mutex> lock(m_HandlesMutex);
+        return m_Handles;
     }
 }

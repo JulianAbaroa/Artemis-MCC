@@ -6,6 +6,7 @@ module DevTools.Workbench.Viewer.System;
 
 import Common.Engine.Type;
 import Engine.Base.Puppet.Type;
+import Engine.Base.Puppet.System;
 import Perception.Players.Type;
 import DevTools.Gui.Style.Type;
 import DevTools.Gui.Format.System;
@@ -68,7 +69,12 @@ namespace
     using Engine::Base::Puppet::Type::k_OffsetMax;
     using Engine::Base::Puppet::Type::k_OffsetMin;
     using Engine::Base::Puppet::Type::ContextRelation;
+    using Engine::Base::Puppet::System::ChooseRenderSlotMode;
+    using Engine::Base::Puppet::Type::k_RenderSlotModeCount;
+    using Engine::Base::Puppet::System::DescribeInterpolationBlock;
+    using Engine::Base::Puppet::Type::InterpolationBlock;
     using Engine::Base::Puppet::Type::PuppetWritePoint;
+    using Engine::Base::Puppet::Type::k_InterpolationBlockCount;
     using Engine::Base::Puppet::Type::RenderCacheSample;
 
     auto RelationName(ContextRelation relation) -> const char*
@@ -1035,8 +1041,11 @@ namespace DevTools::Workbench::Viewer::System
         bool isMatrixWrite{ m_PuppetRequestStore.IsMatrixWrite() };
         if (ImGui::Checkbox("Puppet: write matrices", &isMatrixWrite)) m_PuppetRequestStore.SetMatrixWrite(isMatrixWrite);
 
-        bool isRenderSlotWrite{ m_PuppetRequestStore.IsRenderSlotWrite() };
-        if (ImGui::Checkbox("Puppet: write render slot", &isRenderSlotWrite)) m_PuppetRequestStore.SetRenderSlotWrite(isRenderSlotWrite);
+        // RE-G1e: what is written in the slots of the interpolation buffer. Valid makes the render interpolate the puppets as it does the player.
+        const char* const slotModes[]{ "Off", "Matrices", "Valid" };
+        int slotMode{ static_cast<int>(m_PuppetRequestStore.GetRenderSlotMode()) };
+        if (ImGui::Combo("Puppet: render slot", &slotMode, slotModes, static_cast<int>(k_RenderSlotModeCount))) m_PuppetRequestStore.SetRenderSlotMode(ChooseRenderSlotMode(slotMode));
+        StatusGuiService::ShowTooltip("Off leaves the slot alone. Matrices writes the matrices only in a slot that is already the puppet's. Valid copies the two slots of the source after each simulation and marks the slot valid, so the render interpolates the puppet.");
 
         // RE-G1d: where the matrices are copied again. The copy at the end of each tick is always done.
         const char* const writePoints[]{ "tick end", "after sim" };
@@ -1058,6 +1067,8 @@ namespace DevTools::Workbench::Viewer::System
             status.Created, status.Failed, status.WritesPerTick, status.Faults, static_cast<double>(status.WriteNanoseconds) / 1000.0);
         ImGui::TextDisabled("render slots written %llu, skipped: no buffer %llu, no state %llu, inside tick %llu, foreign %llu, invalid %llu", status.SlotsWritten,
             status.SlotsNoBuffer, status.SlotsInactive, status.SlotsInsideTick, status.SlotsForeign, status.SlotsInvalid);
+        ImGui::TextDisabled("slot write: %u puppets, %.1f us, %llu bytes per tick, source invalid %llu, inside tick %llu", status.SlotPuppets,
+            static_cast<double>(status.SlotNanoseconds) / 1000.0, status.SlotBytes, status.SlotsSourceInvalid, status.SlotsInsideTick);
         ImGui::TextDisabled("appearance blocks copied %llu, skipped %llu", status.AppearanceCopied, status.AppearanceSkipped);
         ImGui::TextDisabled("update held for %u puppets, set again by the engine %llu times", status.FrozenPuppets, status.FreezeRestored);
 
@@ -1070,6 +1081,29 @@ namespace DevTools::Workbench::Viewer::System
             render.Globals.HasInterpolationBuffer ? "yes" : "no");
         ImGui::TextDisabled("first puppet %08X: flags %08X %08X, slot owners %08X %08X %08X %08X", render.Puppet.Handle, render.Puppet.Flags, render.Puppet.FlagsSecond,
             render.Puppet.Owner[0], render.Puppet.Owner[1], render.Puppet.Owner[2], render.Puppet.Owner[3]);
+        const auto& interpolation{ render.Interpolation };
+        ImGui::TextDisabled("render would interpolate %u of %u puppets%s", interpolation.Counts[static_cast<std::size_t>(InterpolationBlock::None)], interpolation.Puppets,
+            interpolation.IsRead ? "" : " (not read)");
+        for (std::size_t block{ 1 }; block < k_InterpolationBlockCount; ++block)
+        {
+            if (interpolation.Counts[block] != 0)
+            {
+                const std::string_view name{ DescribeInterpolationBlock(static_cast<InterpolationBlock>(block)) };
+                ImGui::TextDisabled("  not interpolated, %.*s: %u", static_cast<int>(name.size()), name.data(), interpolation.Counts[block]);
+            }
+        }
+
+        if (interpolation.HasVectors)
+        {
+            const auto& own{ interpolation.PuppetVectors };
+            const auto& from{ interpolation.SourceVectors };
+            for (std::size_t vector{ 0 }; vector < own.size(); ++vector)
+            {
+                ImGui::TextDisabled("  slot vec3 %zu: puppet (%.2f %.2f %.2f), source (%.2f %.2f %.2f)", vector, own[vector].X, own[vector].Y, own[vector].Z,
+                    from[vector].X, from[vector].Y, from[vector].Z);
+            }
+        }
+
         const auto& mirror{ render.Mirror };
         ImGui::TextDisabled("mirror first node %s (%.2f %.2f %.2f), game %s (%.2f %.2f %.2f), source %s (%.2f %.2f %.2f)", mirror.Mirror.IsRead ? "read" : "none",
             mirror.Mirror.First.X, mirror.Mirror.First.Y, mirror.Mirror.First.Z, mirror.Game.IsRead ? "read" : "none", mirror.Game.First.X, mirror.Game.First.Y, mirror.Game.First.Z,

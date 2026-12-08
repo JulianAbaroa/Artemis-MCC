@@ -8,6 +8,7 @@ namespace
 {
     using Common::Engine::Type::k_NoHandle;
     using Engine::Base::Puppet::Type::PuppetWritePoint;
+    using Engine::Base::Puppet::Type::RenderSlotMode;
     using Engine::Base::Puppet::Type::k_OffsetDefault;
 }
 
@@ -48,9 +49,9 @@ export namespace Engine::Base::Puppet::State
         auto SetMatrixWrite(bool isOn) -> void;
         auto IsMatrixWrite() const -> bool;
 
-        // Whether the matrices are also written in the slots of the interpolation buffer the render reads (RE-G1b). On by default.
-        auto SetRenderSlotWrite(bool isOn) -> void;
-        auto IsRenderSlotWrite() const -> bool;
+        // What is written in the slots of the interpolation buffer the render reads (RE-G1b, RE-G1e). Valid by default.
+        auto SetRenderSlotMode(RenderSlotMode mode) -> void;
+        auto GetRenderSlotMode() const -> RenderSlotMode;
 
         // Whether the colors and the permutations of the source are copied onto the puppets (RE-G1b). On by default.
         auto SetCopyAppearance(bool isOn) -> void;
@@ -77,7 +78,7 @@ export namespace Engine::Base::Puppet::State
         std::atomic<float> m_Offset{ k_OffsetDefault };
         std::atomic<bool> m_IsPhysicsOff{ true };
         std::atomic<bool> m_IsMatrixWrite{ true };
-        std::atomic<bool> m_IsRenderSlotWrite{ true };
+        std::atomic<RenderSlotMode> m_RenderSlotMode{ RenderSlotMode::Valid };
         std::atomic<bool> m_IsCopyAppearance{ true };
         std::atomic<PuppetWritePoint> m_WritePoint{ PuppetWritePoint::AfterSim };
         std::atomic<bool> m_IsFreezeUpdate{ false };

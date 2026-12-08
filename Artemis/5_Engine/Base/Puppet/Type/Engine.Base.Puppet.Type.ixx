@@ -76,6 +76,16 @@ export namespace Engine::Base::Puppet::Type
     inline constexpr std::size_t k_RenderStatePreviousFrameOffset{ 1 };
     inline constexpr std::size_t k_RenderStateInsideTickOffset{ 2 };
 
+    // TEMPORAL RE-G1e (A22 sec. 12): inside a slot the tag of the model is at +8 and five vec3 (origin and axes of the object, raw: the pose does not
+    // use them) from +0xC to the matrices at +0x48. The first byte of a frame is its validity mark (1 once SimulationTicks closed it), which the probe never writes.
+    inline constexpr std::uintptr_t k_InterpolationSlotTagOffset{ 0x8 };
+    inline constexpr std::uintptr_t k_InterpolationSlotVectorsOffset{ 0xC };
+    inline constexpr std::size_t k_InterpolationSlotVectorCount{ 5 };
+    inline constexpr std::uintptr_t k_InterpolationFrameValidOffset{ 0 };
+
+    // Period of the line with the cost of the slot writing and of the render slot diagnostic.
+    inline constexpr std::chrono::seconds k_SlotLogPeriod{ 1 };
+
     // The pool of objects of the thread context (AllocateObject): a pointer at this offset of the thread context, whose first bytes the log dumps raw.
     inline constexpr std::uintptr_t k_ThreadContextObjectPoolOffset{ 0x358 };
     inline constexpr std::size_t k_ObjectPoolDumpWords{ 8 };
@@ -91,8 +101,22 @@ export namespace Engine::Base::Puppet::Type
         Inactive,
         InsideTick,
         Foreign,
-        Invalid
+        Invalid,
+        // RE-G1e: the source has no valid slot to copy (not alive, in a seat, its slot not its own or not interpolated).
+        SourceInvalid
     };
+
+    // RE-G1e: what the probe does with the slot of the puppets in the interpolation buffer. Off leaves them, Matrices writes the matrices the datum holds
+    // into a slot that is already the puppet's (RE-G1b), Valid copies the two slots of the source and marks the slot valid so the render interpolates it.
+    enum class RenderSlotMode : std::uint8_t
+    {
+        Off,
+        Matrices,
+        Valid
+    };
+
+    // The modes the combo of the Viewer lists.
+    inline constexpr std::size_t k_RenderSlotModeCount{ 3 };
 
     // What writing the slots of the interpolation buffer did for one puppet: the frames written, the frames whose slot was another object's, and why
     // nothing was written when that is the case.
@@ -160,6 +184,19 @@ export namespace Engine::Base::Puppet::Type
         Common::Math::Type::Vec3 FirstDelta{};
         std::uint32_t FrozenPuppets{ 0 };
         std::uint64_t FreezeRestored{ 0 };
+
+        // RE-G1e: puppets whose slots were written at the last tick, the puppets left alone because the source has no valid slot (all ticks), and the
+        // cost of the last write of the slots alone (ns and bytes copied).
+        std::uint32_t SlotPuppets{ 0 };
+        std::uint64_t SlotsSourceInvalid{ 0 };
+        std::uint64_t SlotNanoseconds{ 0 };
+        std::uint64_t SlotBytes{ 0 };
+    };
+
+    // The handles of the puppets alive, published for the thread that draws.
+    struct PuppetHandles : std::vector<std::uint32_t>
+    {
+        using vector::vector;
     };
 
     // TEMPORAL RE-G1c (A22 sec. 8): what the thread that draws sees, read only. Offsets from the game module base (rva).
@@ -325,6 +362,45 @@ export namespace Engine::Base::Puppet::Type
         std::size_t ListFullFrames{ 0 };
     };
 
+    // TEMPORAL RE-G1e (A22 sec. 12): why the render would not interpolate a puppet, in the order LookupAndVerifyEntryConsistency checks it. None is a puppet that
+    // would interpolate. Unread is a read that failed.
+    enum class InterpolationBlock : std::uint8_t
+    {
+        None,
+        Unread,
+        PoseInterpolationOff,
+        InsideTick,
+        FrameNotValid,
+        FlagSet,
+        HandleMismatch,
+        TagMismatch
+    };
+    inline constexpr std::size_t k_InterpolationBlockCount{ 8 };
+
+    // What the render reads to decide whether to interpolate one puppet.
+    struct InterpolationConditions
+    {
+        bool IsRead{ false };
+        bool IsPoseInterpolationOn{ false };
+        bool IsInsideTick{ false };
+        bool AreFramesValid{ false };
+        bool IsFlagClear{ false };
+        bool AreHandlesEqual{ false };
+        bool AreTagsEqual{ false };
+    };
+
+    // The puppets that would interpolate and the ones that would not by reason (Counts is indexed by InterpolationBlock), and the five vec3 of the slot
+    // of the first puppet and of the source in the current frame of the render.
+    struct RenderInterpolationView
+    {
+        bool IsRead{ false };
+        std::uint32_t Puppets{ 0 };
+        std::array<std::uint32_t, k_InterpolationBlockCount> Counts{};
+        bool HasVectors{ false };
+        std::array<Common::Math::Type::Vec3, k_InterpolationSlotVectorCount> PuppetVectors{};
+        std::array<Common::Math::Type::Vec3, k_InterpolationSlotVectorCount> SourceVectors{};
+    };
+
     // Everything the render probe published at the last Present.
     struct RenderProbeReading
     {
@@ -335,6 +411,7 @@ export namespace Engine::Base::Puppet::Type
         RenderGlobalsView Globals{};
         RenderPuppetView Puppet{};
         RenderMirrorView Mirror{};
+        RenderInterpolationView Interpolation{};
         RenderCacheSample Scene{};
         RenderCacheSample Present{};
         RenderFrameRecord Last{};
