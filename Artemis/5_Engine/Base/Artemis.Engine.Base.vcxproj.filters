@@ -43,6 +43,18 @@
     <Filter Include="Audio\Type">
       <UniqueIdentifier>{6ec6082c-bc5d-4a06-8b8b-551a31ee3828}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Puppet">
+      <UniqueIdentifier>{c4ada031-d397-4f2a-a53e-7a3928946f52}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Puppet\State">
+      <UniqueIdentifier>{7c7aae7f-3cdd-4698-8ba8-bc3dcb52cb8f}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Puppet\System">
+      <UniqueIdentifier>{97fc2cd8-76c2-4576-a1b9-69dc541bcd41}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Puppet\Type">
+      <UniqueIdentifier>{3f7b68f3-9344-4d11-9698-85a4828854bc}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Pov">
       <UniqueIdentifier>{3ffbc611-01d7-4533-9f0f-2c8252708de6}</UniqueIdentifier>
     </Filter>
@@ -357,6 +369,30 @@
     </ClCompile>
     <ClCompile Include="Audio\Type\Engine.Base.Audio.Type.ixx">
       <Filter>Audio\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Puppet\Engine.Base.Puppet.State.ixx">
+      <Filter>Puppet</Filter>
+    </ClCompile>
+    <ClCompile Include="Puppet\State\PuppetRequestStore.cpp">
+      <Filter>Puppet\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Puppet\State\PuppetRequestStore.ixx">
+      <Filter>Puppet\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Puppet\State\PuppetStatusStore.cpp">
+      <Filter>Puppet\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Puppet\State\PuppetStatusStore.ixx">
+      <Filter>Puppet\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Puppet\System\PuppetService.cpp">
+      <Filter>Puppet\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Puppet\System\PuppetService.ixx">
+      <Filter>Puppet\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Puppet\Type\Engine.Base.Puppet.Type.ixx">
+      <Filter>Puppet\Type</Filter>
     </ClCompile>
     <ClCompile Include="Pov\Engine.Base.Pov.State.ixx">
       <Filter>Pov</Filter>

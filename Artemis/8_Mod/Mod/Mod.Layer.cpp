@@ -159,6 +159,9 @@ namespace Mod
 
             // The own camera of the Viewer finds the director functions of the engine, which are code of the game module too (D399).
             m_Base.m_OwnCameraService.Install();
+
+            // The functions of the puppet probe are code of the game module too (TEMPORAL RE-G1a).
+            m_Base.m_PuppetService.Install();
         });
 
         // The bridge stops first, so a Lockstep wait of the game thread ends before the PlayerAction hook drains.
@@ -174,6 +177,10 @@ namespace Mod
             // The director type goes back too, in the same frames (D399).
             m_Base.m_OwnCameraService.Release(k_PovReleaseTimeout);
             m_Base.m_OwnCameraService.Uninstall();
+
+            // The puppets are not deleted here and there is no Release: at a map unload the engine deletes every object itself, and when the DLL is
+            // ejected in the middle of a match they stay in the running match as idle bipeds until the map unloads.
+            m_Base.m_PuppetService.Uninstall();
             m_Base.m_PlayerSpawnDetour.Uninstall();
             m_Base.m_ObserverCameraDetour.Uninstall();
             m_Render.m_FirstPersonDetour.Uninstall();
@@ -191,6 +198,7 @@ namespace Mod
         m_Base.m_LifecycleService.OnCleanup([this] {
             m_Base.m_LocalUserStore.Cleanup();
             m_Base.m_LocalSpawnStore.Cleanup();
+            m_Base.m_PuppetRequestStore.Cleanup();
             m_Control.m_PlayerActionStore.Cleanup();
             m_Control.m_AgentClientStore.Cleanup();
             m_Control.m_BotStore.Cleanup();

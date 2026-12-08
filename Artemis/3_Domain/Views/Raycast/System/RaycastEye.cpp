@@ -2,6 +2,7 @@ module Views.Raycast.System;
 
 import Common.Math.Type;
 import Blam.MapModel.Definitions.Type;
+import Blam.Layout.Object.Type;
 import Blam.Runtime.Object.Type;
 
 namespace
@@ -9,7 +10,7 @@ namespace
     using Common::Math::Type::Vec3;
     using Blam::MapModel::Definitions::Type::Bipd::Bipd;
     using Blam::Runtime::Object::Type::Alive::AliveObject;
-    using Blam::Runtime::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Runtime::Object::Type::BoneMatrix::BoneMatrixTable;
     using Blam::Runtime::Object::Type::BoneMatrix::FindValidBone;
     using Views::Raycast::Type::EyePoint;

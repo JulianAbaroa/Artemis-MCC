@@ -1,6 +1,7 @@
 export module DevTools.Workbench.Viewer.System;
 
 import Services.Observed.State;
+import Engine.Base.Puppet.State;
 import Bridge.Codec.Tick.Type;
 import Bridge.Codec.Tick.State;
 import DevTools.Viewer.Options.Type;
@@ -25,6 +26,8 @@ export namespace DevTools::Workbench::Viewer::System
     {
     private:
         using ObservedPlayerStore = Services::Observed::State::ObservedPlayerStore;
+        using PuppetRequestStore = Engine::Base::Puppet::State::PuppetRequestStore;
+        using PuppetStatusStore = Engine::Base::Puppet::State::PuppetStatusStore;
         using TickStore = Bridge::Codec::Tick::State::TickStore;
 
         using DirectorFile = DevTools::Viewer::Director::Type::DirectorFile;
@@ -44,7 +47,7 @@ export namespace DevTools::Workbench::Viewer::System
     public:
         // Builds the tooltip of each layer from the flag table.
         ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
-            InspectorService& inspectorService, DirectorStore& directorStore);
+            InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore, PuppetStatusStore& puppetStatusStore);
         ~ViewerUIService() = default;
 
         ViewerUIService(const ViewerUIService&) = delete;
@@ -60,6 +63,8 @@ export namespace DevTools::Workbench::Viewer::System
         TickStore& m_TickStore;
         InspectorService& m_InspectorService;
         DirectorStore& m_DirectorStore;
+        PuppetRequestStore& m_PuppetRequestStore;
+        PuppetStatusStore& m_PuppetStatusStore;
 
         // The name typed for the next New or Rename of a sequence.
         std::array<char, k_SequenceNameSize> m_SequenceName{};
@@ -122,6 +127,14 @@ export namespace DevTools::Workbench::Viewer::System
 
         // Draws the development options, folded by default.
         auto DrawDevelopment() -> void;
+
+        // Gives the puppet probe the biped the Viewer follows: the one of the observed player, else the first local player. None when the tick has no
+        // such player.
+        auto PublishPuppetSource() -> void;
+
+        // Draws the controls and the status line of the puppet probe (TEMPORAL RE-G1a): spawn 1 and 10, the offset, physics off, write matrices and
+        // delete all. Nothing is kept on disk.
+        auto DrawPuppetProbe() -> void;
 
         // Draws the checkbox of a flag that belongs to no layer.
         auto DrawFlag(Flag flag) -> void;

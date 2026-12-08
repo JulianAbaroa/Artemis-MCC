@@ -5,6 +5,7 @@ import Blam.MapModel.Definitions.Type;
 import Blam.MapModel.Tag.System;
 import Blam.MapModel.Vitality.State;
 import Blam.MapModel.World.State;
+import Blam.Layout.Object.Type;
 import Blam.Layout.Snapshot.Type;
 import Blam.Runtime.Object.Type;
 import Blam.Runtime.Object.State;
@@ -22,7 +23,7 @@ export namespace Blam::Runtime::Object::System
         using Profile = Blam::Runtime::Object::Type::Profile::Profile;
         using Multiplayer = Blam::Runtime::Object::Type::Multiplayer::Multiplayer;
         using Placement = Blam::Runtime::Object::Type::Placement::Placement;
-        using BoneMatrix = Blam::Runtime::Object::Type::BoneMatrix::BoneMatrix;
+        using BoneMatrix = Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
         using BoneMatrixTable = Blam::Runtime::Object::Type::BoneMatrix::BoneMatrixTable;
         using BonesHeader = Blam::Runtime::Object::Type::BoneMatrix::BonesHeader;
         using DamageSection = Blam::Runtime::Object::Type::DamageSection::DamageSection;

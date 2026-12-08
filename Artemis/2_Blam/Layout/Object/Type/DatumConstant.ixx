@@ -9,6 +9,7 @@ export namespace Blam::Layout::Object::Type::Constant
 
     // Offsets inside an entry of the object table.
     constexpr std::uintptr_t k_EntrySaltOffset{ 0x00 };
+    constexpr std::uintptr_t k_EntryFlagsOffset{ 0x02 };
     constexpr std::uintptr_t k_EntryKindOffset{ 0x04 };
     constexpr std::uintptr_t k_EntryDatumSizeOffset{ 0x06 };
     constexpr std::uintptr_t k_EntryAddressOffset{ 0x10 };

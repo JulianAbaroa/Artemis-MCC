@@ -47,7 +47,7 @@ namespace
     using Blam::Runtime::Object::Type::Vehicle::Vehicle;
     using Blam::Runtime::Object::Type::Crate::Crate;
     using Blam::Runtime::Object::Type::Scenery::Scenery;
-    using Blam::Runtime::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Runtime::Object::Type::BoneMatrix::BoneMatrixTable;
     using Blam::Runtime::Object::Type::DamageSection::DamageSectionTable;
     using Blam::Runtime::Player::Type::Alive::AlivePlayer;

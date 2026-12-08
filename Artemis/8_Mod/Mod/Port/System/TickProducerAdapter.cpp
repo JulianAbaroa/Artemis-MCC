@@ -25,6 +25,8 @@ namespace Mod::Port::System
 {
     auto TickProducerAdapter::Produce() -> ProducedTick
     {
+        m_PuppetService.WriteMatrices(m_CaptureStore.GetThreadContext());
+
         const std::uint64_t epoch{ m_LifecycleStore.GetTeardownEpoch() };
         if (epoch != m_Epoch)
         {

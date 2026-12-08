@@ -5,6 +5,8 @@ import Common.Log.Type;
 import Engine.Base.Lifecycle.State;
 import Engine.Base.Lifecycle.Type;
 import Engine.Base.Memory.System;
+import Engine.Base.Puppet.State;
+import Engine.Base.Puppet.System;
 import Engine.Capture.State;
 import Engine.Capture.Type;
 import Engine.Capture.System;
@@ -30,6 +32,7 @@ namespace
     using Common::Log::System::Log;
     using Engine::Base::Lifecycle::State::LifecycleStore;
     using Engine::Base::Lifecycle::Type::Status;
+    using Engine::Base::Memory::System::AOBService;
     using Engine::Base::Memory::System::MemoryReaderService;
     using Engine::Capture::State::CaptureStore;
     using Engine::Capture::System::CaptureService;
@@ -43,6 +46,9 @@ namespace
     using Bridge::Transport::System::BridgeService;
     using Bridge::Transport::Type::BridgeCounters;
     using Contract::Bridge::Type::BridgeRegion;
+    using Engine::Base::Puppet::State::PuppetRequestStore;
+    using Engine::Base::Puppet::State::PuppetStatusStore;
+    using Engine::Base::Puppet::System::PuppetService;
     using Mod::Port::System::TickProducerAdapter;
     using Tests::Support::EngineMemory::FakeEngineMemory;
     using Tests::Support::FakeBridge::FakeBridgeEngine;
@@ -66,7 +72,11 @@ namespace
         BridgeStore m_BridgeStore{};
         BridgeService m_Bridge{ m_Log, m_Settings, m_Engine, m_BridgeStore };
         TickQueue m_Queue{ k_TickQueueDepth };
-        TickProducerAdapter m_Producer{ m_Lifecycle, m_Capture, m_Bridge, m_Queue };
+        AOBService m_Aob{ m_Log };
+        PuppetRequestStore m_PuppetRequests{};
+        PuppetStatusStore m_PuppetStatus{};
+        PuppetService m_Puppets{ m_Log, m_Aob, m_Lifecycle, m_PuppetRequests, m_PuppetStatus };
+        TickProducerAdapter m_Producer{ m_Lifecycle, m_Capture, m_Bridge, m_Queue, m_Puppets, m_Store };
         std::unique_ptr<BridgeRegion> m_Region{ std::make_unique<BridgeRegion>() };
 
         // A connected client that asks for a decision every 4 ticks and the queue open, like the AI thread that consumes. The AI thread has

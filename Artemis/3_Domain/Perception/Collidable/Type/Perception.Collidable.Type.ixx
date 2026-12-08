@@ -3,6 +3,7 @@ export module Perception.Collidable.Type;
 import Common.Math.Type;
 import Blam.MapModel.Definitions.Type;
 import Blam.MapModel.World.Type;
+import Blam.Layout.Object.Type;
 import Blam.Runtime.Object.Type;
 import std;
 
@@ -12,7 +13,7 @@ namespace
     using Blam::MapModel::Definitions::Type::Coll::CollMesh;
     using Blam::MapModel::Definitions::Type::Coll::Coll;
     using Blam::MapModel::World::Type::RegionStates::RegionStates;
-    using Blam::Runtime::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Runtime::Object::Type::BoneMatrix::BoneMatrixTable;
     using Blam::Runtime::Object::Type::DamageSection::DamageSectionTable;
 }

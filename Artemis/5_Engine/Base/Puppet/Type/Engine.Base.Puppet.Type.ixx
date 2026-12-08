@@ -1,0 +1,97 @@
+export module Engine.Base.Puppet.Type;
+
+import Common.Engine.Type;
+import Common.Math.Type;
+import std;
+
+namespace
+{
+    using Common::Engine::Type::k_NoHandle;
+}
+
+export namespace Engine::Base::Puppet::Type
+{
+    // TEMPORAL RE-G1a (A22, D416): puppets are bipeds the engine draws, created by Artemis, taken out of Havok, with the node matrices of an agent
+    // copied onto them. This probe measures what that costs and where it breaks. All of it goes when RE-G1 closes.
+
+    // The four engine functions of the probe. They are called, not hooked.
+    // Fills the creation parameters of an object: the tag, the owner (none = 0xFFFFFFFF) and the colors (null for the tag ones).
+    using InitObjectCreationParametersFunction = auto(__fastcall*)(void* parameters, std::uint32_t tagIndex, std::uint32_t owner, void* colors) -> void;
+
+    // Creates an object from its parameters. The handle, or 0xFFFFFFFF when the engine could not create it.
+    using CreateObjectFunction = auto(__fastcall*)(void* parameters) -> std::uint32_t;
+
+    // Takes the object out of Havok (true) or puts it back (false).
+    using ObjectSetPhysicsDisabledFunction = auto(__fastcall*)(std::uint32_t handle, bool isDisabled) -> void;
+
+    using ObjectDeleteFunction = auto(__fastcall*)(std::uint32_t handle) -> void;
+
+    // Creation parameters: bytes of the block (0x1A8, written in decimal because it is not the size of an object datum), and where the position, the forward and the up go inside it (CreateObject sec. 5).
+    inline constexpr std::size_t k_CreationParametersSize{ 424 };
+    inline constexpr std::size_t k_CreationPositionOffset{ 0x1C };
+    inline constexpr std::size_t k_CreationForwardOffset{ 0x28 };
+    inline constexpr std::size_t k_CreationUpOffset{ 0x34 };
+
+    // The up of a puppet.
+    inline constexpr Common::Math::Type::Vec3 k_PuppetUp{ 0.0f, 0.0f, 1.0f };
+
+    // Puppets alive at once. Our own cap, a safety net: the engine usually refuses a CreateObject before it (the probe then stops, see PuppetService).
+    inline constexpr std::size_t k_MaxPuppets{ 300 };
+
+    // Puppets per row of the grid they stand in around the source.
+    inline constexpr std::size_t k_GridColumns{ 10 };
+
+    // Distance between a puppet and the source, in world units: the range of the control and its default.
+    inline constexpr float k_OffsetMin{ 0.5f };
+    inline constexpr float k_OffsetMax{ 5.0f };
+    inline constexpr float k_OffsetDefault{ 1.5f };
+
+    // Time after the creation of a puppet when its state is logged again, and how many puppets of an epoch are logged in detail.
+    inline constexpr std::chrono::milliseconds k_DetailLogDelay{ 1000 };
+    inline constexpr std::size_t k_DetailLogMax{ 10 };
+
+    // Period of the line with the cost of the matrix writing.
+    inline constexpr std::chrono::seconds k_WriteLogPeriod{ 5 };
+
+    // The data array of Havok components (A10 sec. 1.2): u64 at this rva of the game module, the first bytes of it that the probe logs, and the
+    // fields of a component the log reads (flags and number of bodies) with the component at the index of the object handle of Havok.
+    inline constexpr std::uint32_t k_HavokComponentsRva{ 0xC519B8 };
+    inline constexpr std::size_t k_HavokArrayDumpWords{ 12 };
+    inline constexpr std::size_t k_HavokComponentStride{ 0xC0 };
+    inline constexpr std::size_t k_HavokComponentFlagsOffset{ 0x18 };
+    inline constexpr std::size_t k_HavokComponentBodyCountOffset{ 0x38 };
+
+    // A puppet the probe made: its handle and where it stands from the source at the moment it was made (it keeps that distance).
+    struct Puppet
+    {
+        std::uint32_t Handle{ k_NoHandle };
+        Common::Math::Type::Vec3 Delta{};
+    };
+
+    // A puppet whose state is logged again when its time comes.
+    struct PuppetPendingDetail
+    {
+        std::uint32_t Handle{ k_NoHandle };
+        std::chrono::steady_clock::time_point Due{};
+    };
+
+    // What the pending requests turn into at one Update: delete everything first, then create.
+    struct PuppetActions
+    {
+        bool IsDeleteAll{ false };
+        std::uint32_t Spawn{ 0 };
+        std::uint32_t Rejected{ 0 };
+    };
+
+    // What the probe shows in the line of the Viewer. Written by the game thread, read by the render thread, so a field can be a tick old.
+    struct PuppetStatus
+    {
+        std::uint32_t Alive{ 0 };
+        std::uint32_t Requested{ 0 };
+        std::uint32_t Created{ 0 };
+        std::uint32_t Failed{ 0 };
+        std::uint32_t WritesPerTick{ 0 };
+        std::uint32_t Faults{ 0 };
+        std::uint64_t WriteNanoseconds{ 0 };
+    };
+}

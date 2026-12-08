@@ -1,0 +1,673 @@
+module;
+
+#include <windows.h>
+
+module Engine.Base.Puppet.System;
+
+import Common.Engine.Type;
+import Common.Math.System;
+import Engine.Base.Host.Type;
+import Engine.Base.Memory.Type;
+import std;
+
+namespace
+{
+    namespace ObjeOffset = Blam::Layout::Object::Type::Obje::Offset;
+
+    using Common::Engine::Type::k_HandleIndexMask;
+    using Common::Engine::Type::k_NoHandle;
+    using Common::Engine::Type::k_SaltShift;
+    using Common::Math::Type::Vec3;
+    using Engine::Base::Host::Type::k_GameModuleName;
+    using Engine::Base::Memory::Type::Signature::k_CreateObjectPrologue;
+    using Engine::Base::Memory::Type::Signature::k_CreateObjectRva;
+    using Engine::Base::Memory::Type::Signature::k_InitObjectCreationParametersPrologue;
+    using Engine::Base::Memory::Type::Signature::k_InitObjectCreationParametersRva;
+    using Engine::Base::Memory::Type::Signature::k_ObjectDeletePrologue;
+    using Engine::Base::Memory::Type::Signature::k_ObjectDeleteRva;
+    using Engine::Base::Memory::Type::Signature::k_ObjectSetPhysicsDisabledPrologue;
+    using Engine::Base::Memory::Type::Signature::k_ObjectSetPhysicsDisabledRva;
+    using Engine::Base::Memory::Type::Signature::k_PuppetWindow;
+    using Engine::Base::Puppet::Type::CreateObjectFunction;
+    using Engine::Base::Puppet::Type::InitObjectCreationParametersFunction;
+    using Engine::Base::Puppet::Type::ObjectDeleteFunction;
+    using Engine::Base::Puppet::Type::ObjectSetPhysicsDisabledFunction;
+    using Engine::Base::Puppet::Type::k_CreationForwardOffset;
+    using Engine::Base::Puppet::Type::k_CreationParametersSize;
+    using Engine::Base::Puppet::Type::k_CreationPositionOffset;
+    using Engine::Base::Puppet::Type::k_CreationUpOffset;
+    using Engine::Base::Puppet::Type::k_DetailLogDelay;
+    using Engine::Base::Puppet::Type::k_DetailLogMax;
+    using Engine::Base::Puppet::Type::k_GridColumns;
+    using Engine::Base::Puppet::Type::k_HavokArrayDumpWords;
+    using Engine::Base::Puppet::Type::k_HavokComponentBodyCountOffset;
+    using Engine::Base::Puppet::Type::k_HavokComponentFlagsOffset;
+    using Engine::Base::Puppet::Type::k_HavokComponentStride;
+    using Engine::Base::Puppet::Type::k_HavokComponentsRva;
+    using Engine::Base::Puppet::Type::k_MaxPuppets;
+    using Engine::Base::Puppet::Type::k_PuppetUp;
+    using Engine::Base::Puppet::Type::k_WriteLogPeriod;
+    using Engine::Base::Puppet::Type::PuppetActions;
+    using Engine::Base::Puppet::Type::PuppetStatus;
+    using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Object::Type::Constant::k_DataArrayCapacity;
+    using Blam::Layout::Object::Type::Constant::k_DataArrayData;
+    using Blam::Layout::Object::Type::Constant::k_EntryAddressOffset;
+    using Blam::Layout::Object::Type::Constant::k_EntryDatumSizeOffset;
+    using Blam::Layout::Object::Type::Constant::k_EntryFlagsOffset;
+    using Blam::Layout::Object::Type::Constant::k_EntrySaltOffset;
+    using Blam::Layout::Object::Type::Constant::k_EntrySize;
+    using Blam::Layout::Object::Type::Constant::k_MinDatumSize;
+    using Blam::Layout::Object::Type::Constant::k_ObjectDataTableOffset;
+    using Blam::Layout::Object::Type::Constant::k_ThreadContextObjectDataOffset;
+
+    // Where an object lives, as the object table says at this moment. Never kept across ticks.
+    struct DatumView
+    {
+        std::uintptr_t Address{ 0 };
+        std::uint16_t EntryFlags{ 0 };
+        std::uint16_t Size{ 0 };
+    };
+
+    // What the probe reads of the source to place and tag a puppet.
+    struct SourcePose
+    {
+        std::uint32_t Tag{ 0 };
+        std::uint32_t Parent{ k_NoHandle };
+        Vec3 Origin{};
+        Vec3 Forward{};
+    };
+
+    // What the probe logs of a puppet.
+    struct Detail
+    {
+        std::uint32_t Tag{ 0 };
+        std::uint32_t Flags{ 0 };
+        std::uint32_t Flags2{ 0 };
+        std::uint32_t State{ 0 };
+        std::uint32_t Havok{ k_NoHandle };
+        std::uint32_t HavokFlags{ 0 };
+        std::int32_t HavokBodies{ 0 };
+    };
+
+    struct CreateResult
+    {
+        std::uint32_t Handle{ k_NoHandle };
+        bool IsFault{ false };
+    };
+
+    enum class CopyResult : std::uint8_t
+    {
+        Done,
+        Skipped,
+        Fault
+    };
+
+    // Exception filter: only an access violation is handled, anything else goes on to its own handler.
+    auto FilterAccessViolation(unsigned long exceptionCode) -> int
+    {
+        return exceptionCode == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH;
+    }
+
+    // Looks the handle up in the object table of the game thread. The salt of the entry must be the one of the handle, so a handle of an object that
+    // was deleted (and its slot reused) is not found.
+    // note: Guarded: it reads engine memory.
+    auto FindDatum(std::uintptr_t threadContext, std::uint32_t handle, DatumView& view) -> bool
+    {
+        __try
+        {
+            const std::uintptr_t objectArray{ *reinterpret_cast<const std::uintptr_t*>(threadContext + k_ThreadContextObjectDataOffset) };
+            if (objectArray == 0) return false;
+
+            const std::uintptr_t table{ *reinterpret_cast<const std::uintptr_t*>(objectArray + k_ObjectDataTableOffset) };
+            const std::int32_t capacity{ *reinterpret_cast<const std::int32_t*>(objectArray + k_DataArrayCapacity) };
+            const std::uint32_t index{ handle & k_HandleIndexMask };
+            if (table == 0 || capacity <= 0 || index >= static_cast<std::uint32_t>(capacity)) return false;
+
+            const std::uintptr_t entry{ table + (index * k_EntrySize) };
+            const std::uint16_t salt{ *reinterpret_cast<const std::uint16_t*>(entry + k_EntrySaltOffset) };
+            if (salt == 0 || salt != (handle >> k_SaltShift)) return false;
+
+            const std::uintptr_t address{ *reinterpret_cast<const std::uintptr_t*>(entry + k_EntryAddressOffset) };
+            const std::uint16_t size{ *reinterpret_cast<const std::uint16_t*>(entry + k_EntryDatumSizeOffset) };
+            if (address == 0 || size < k_MinDatumSize) return false;
+
+            view = DatumView{ .Address = address, .EntryFlags = *reinterpret_cast<const std::uint16_t*>(entry + k_EntryFlagsOffset), .Size = size };
+            return true;
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            return false;
+        }
+    }
+
+    auto ReadSourcePose(const DatumView& datum, SourcePose& pose) -> bool
+    {
+        __try
+        {
+            pose.Tag = *reinterpret_cast<const std::uint32_t*>(datum.Address + ObjeOffset::k_TagHandle);
+            pose.Parent = *reinterpret_cast<const std::uint32_t*>(datum.Address + ObjeOffset::k_ParentHandle);
+            pose.Origin = *reinterpret_cast<const Vec3*>(datum.Address + ObjeOffset::k_Origin);
+            pose.Forward = *reinterpret_cast<const Vec3*>(datum.Address + ObjeOffset::k_Forward);
+            return Common::Math::System::IsFinite(pose.Origin) && Common::Math::System::IsFinite(pose.Forward);
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            return false;
+        }
+    }
+
+    // Reads what the log shows of a puppet, with its Havok component when it has one.
+    auto ReadDetail(std::uintptr_t gameModule, const DatumView& datum, Detail& detail) -> bool
+    {
+        __try
+        {
+            detail.Tag = *reinterpret_cast<const std::uint32_t*>(datum.Address + ObjeOffset::k_TagHandle);
+            detail.Flags = *reinterpret_cast<const std::uint32_t*>(datum.Address + ObjeOffset::k_Unknown4);
+            detail.Flags2 = *reinterpret_cast<const std::uint32_t*>(datum.Address + ObjeOffset::k_ObjectFlags2);
+            detail.State = *reinterpret_cast<const std::uint32_t*>(datum.Address + ObjeOffset::k_StateFlags);
+            detail.Havok = *reinterpret_cast<const std::uint32_t*>(datum.Address + ObjeOffset::k_HavokComponentHandle);
+            if (detail.Havok == k_NoHandle) return true;
+
+            const std::uintptr_t array{ *reinterpret_cast<const std::uintptr_t*>(gameModule + k_HavokComponentsRva) };
+            const std::uintptr_t data{ *reinterpret_cast<const std::uintptr_t*>(array + k_DataArrayData) };
+            const std::uintptr_t component{ data + ((detail.Havok & k_HandleIndexMask) * k_HavokComponentStride) };
+            detail.HavokFlags = *reinterpret_cast<const std::uint32_t*>(component + k_HavokComponentFlagsOffset);
+            detail.HavokBodies = *reinterpret_cast<const std::int32_t*>(component + k_HavokComponentBodyCountOffset);
+            return true;
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            return false;
+        }
+    }
+
+    auto ReadHavokArray(std::uintptr_t gameModule, std::array<std::uint64_t, k_HavokArrayDumpWords>& words) -> bool
+    {
+        __try
+        {
+            const std::uintptr_t array{ *reinterpret_cast<const std::uintptr_t*>(gameModule + k_HavokComponentsRva) };
+            if (array == 0) return false;
+
+            std::memcpy(words.data(), reinterpret_cast<const void*>(array), sizeof(words));
+            return true;
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            return false;
+        }
+    }
+
+    // Asks the engine for an object of the tag at the place, facing forward and upright.
+    auto CallCreate(InitObjectCreationParametersFunction init, CreateObjectFunction create, std::uint32_t tag, const Vec3& position, const Vec3& forward)
+        -> CreateResult
+    {
+        alignas(16) std::array<std::uint8_t, k_CreationParametersSize> parameters{};
+
+        __try
+        {
+            init(parameters.data(), tag, k_NoHandle, nullptr);
+            std::memcpy(parameters.data() + k_CreationPositionOffset, &position, sizeof(Vec3));
+            std::memcpy(parameters.data() + k_CreationForwardOffset, &forward, sizeof(Vec3));
+            std::memcpy(parameters.data() + k_CreationUpOffset, &k_PuppetUp, sizeof(Vec3));
+            return CreateResult{ .Handle = create(parameters.data()), .IsFault = false };
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            return CreateResult{ .Handle = k_NoHandle, .IsFault = true };
+        }
+    }
+
+    // return: False if the engine function faulted.
+    auto CallSetPhysicsDisabled(ObjectSetPhysicsDisabledFunction setPhysicsDisabled, std::uint32_t handle, bool isDisabled) -> bool
+    {
+        __try
+        {
+            setPhysicsDisabled(handle, isDisabled);
+            return true;
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            return false;
+        }
+    }
+
+    // return: False if the engine function faulted.
+    auto CallDelete(ObjectDeleteFunction deleteObject, std::uint32_t handle) -> bool
+    {
+        __try
+        {
+            deleteObject(handle);
+            return true;
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            return false;
+        }
+    }
+
+    // Copies the node matrices of the source onto the puppet with the translation moved by delta, and the origin and the center of the bounding sphere
+    // (which the culling reads) with it. Skipped when the tags differ, when there are no nodes or when a block does not fit in its datum.
+    auto CopyMatrices(const DatumView& source, const DatumView& puppet, const Vec3& delta) -> CopyResult
+    {
+        __try
+        {
+            if (*reinterpret_cast<const std::uint32_t*>(source.Address + ObjeOffset::k_TagHandle) !=
+                *reinterpret_cast<const std::uint32_t*>(puppet.Address + ObjeOffset::k_TagHandle)) return CopyResult::Skipped;
+
+            const std::uint16_t sourceBlockSize{ *reinterpret_cast<const std::uint16_t*>(source.Address + ObjeOffset::k_NodeMatricesSize) };
+            const std::uint16_t sourceBlockOffset{ *reinterpret_cast<const std::uint16_t*>(source.Address + ObjeOffset::k_NodeMatricesOffset) };
+            const std::uint16_t puppetBlockSize{ *reinterpret_cast<const std::uint16_t*>(puppet.Address + ObjeOffset::k_NodeMatricesSize) };
+            const std::uint16_t puppetBlockOffset{ *reinterpret_cast<const std::uint16_t*>(puppet.Address + ObjeOffset::k_NodeMatricesOffset) };
+
+            const std::size_t nodes{ Engine::Base::Puppet::System::CountPuppetNodes(sourceBlockSize, puppetBlockSize) };
+            if (nodes == 0) return CopyResult::Skipped;
+
+            const std::size_t bytes{ nodes * sizeof(BoneMatrix) };
+            if (sourceBlockOffset + bytes > source.Size || puppetBlockOffset + bytes > puppet.Size) return CopyResult::Skipped;
+
+            const auto* from{ reinterpret_cast<const BoneMatrix*>(source.Address + sourceBlockOffset) };
+            auto* to{ reinterpret_cast<BoneMatrix*>(puppet.Address + puppetBlockOffset) };
+            for (std::size_t node{ 0 }; node < nodes; ++node)
+            {
+                to[node] = Engine::Base::Puppet::System::TranslateBoneMatrix(from[node], delta);
+            }
+
+            *reinterpret_cast<Vec3*>(puppet.Address + ObjeOffset::k_Origin) =
+                Common::Math::System::Add(*reinterpret_cast<const Vec3*>(source.Address + ObjeOffset::k_Origin), delta);
+            *reinterpret_cast<Vec3*>(puppet.Address + ObjeOffset::k_BoundingCenter) =
+                Common::Math::System::Add(*reinterpret_cast<const Vec3*>(source.Address + ObjeOffset::k_BoundingCenter), delta);
+            return CopyResult::Done;
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            return CopyResult::Fault;
+        }
+    }
+
+    // return: The base of the game module in this process, 0 when it is not loaded.
+    auto FindGameModule() -> std::uintptr_t
+    {
+        return reinterpret_cast<std::uintptr_t>(GetModuleHandleW(k_GameModuleName));
+    }
+}
+
+namespace Engine::Base::Puppet::System
+{
+    auto DecidePuppetActions(std::uint32_t pendingSpawns, bool isDeleteAll, std::size_t alive, std::size_t maxPuppets) -> PuppetActions
+    {
+        const std::size_t standing{ isDeleteAll ? 0 : alive };
+        const std::size_t room{ maxPuppets > standing ? maxPuppets - standing : 0 };
+        const std::uint32_t spawn{ static_cast<std::uint32_t>((std::min)(static_cast<std::size_t>(pendingSpawns), room)) };
+
+        return PuppetActions{ .IsDeleteAll = isDeleteAll, .Spawn = spawn, .Rejected = pendingSpawns - spawn };
+    }
+
+    auto PlacePuppet(const Vec3& source, const Vec3& forward, float offset, std::size_t slot) -> Vec3
+    {
+        // The forward on the horizontal plane, and its right with the world up: forward x up.
+        const Vec3 ahead{ Common::Math::System::Normalize(Vec3{ forward.X, forward.Y, 0.0f }, Vec3{ 1.0f, 0.0f, 0.0f }) };
+        const Vec3 right{ ahead.Y, -ahead.X, 0.0f };
+        const float column{ static_cast<float>((slot % k_GridColumns) + 1) };
+        const float row{ static_cast<float>(slot / k_GridColumns) };
+
+        return Common::Math::System::Subtract(Common::Math::System::Add(source, Common::Math::System::Scale(right, offset * column)),
+            Common::Math::System::Scale(ahead, offset * row));
+    }
+
+    auto CountPuppetNodes(std::uint16_t sourceBlockSize, std::uint16_t puppetBlockSize) -> std::size_t
+    {
+        return (std::min)(static_cast<std::size_t>(sourceBlockSize), static_cast<std::size_t>(puppetBlockSize)) / sizeof(BoneMatrix);
+    }
+
+    auto TranslateBoneMatrix(const BoneMatrix& matrix, const Vec3& delta) -> BoneMatrix
+    {
+        BoneMatrix moved{ matrix };
+        moved.Translation[0] += delta.X;
+        moved.Translation[1] += delta.Y;
+        moved.Translation[2] += delta.Z;
+        return moved;
+    }
+
+    auto PuppetService::Install() -> bool
+    {
+        this->Uninstall();
+
+        m_InitParameters = reinterpret_cast<InitObjectCreationParametersFunction>(
+            m_AOBService.FindFunctionAtRva(k_InitObjectCreationParametersPrologue, k_InitObjectCreationParametersRva, k_PuppetWindow));
+        m_CreateObject = reinterpret_cast<CreateObjectFunction>(m_AOBService.FindFunctionAtRva(k_CreateObjectPrologue, k_CreateObjectRva, k_PuppetWindow));
+        m_SetPhysicsDisabled = reinterpret_cast<ObjectSetPhysicsDisabledFunction>(
+            m_AOBService.FindFunctionAtRva(k_ObjectSetPhysicsDisabledPrologue, k_ObjectSetPhysicsDisabledRva, k_PuppetWindow));
+        m_DeleteObject = reinterpret_cast<ObjectDeleteFunction>(m_AOBService.FindFunctionAtRva(k_ObjectDeletePrologue, k_ObjectDeleteRva, k_PuppetWindow));
+
+        const std::array<std::pair<bool, std::pair<std::string_view, std::uint32_t>>, 4> found{ {
+            { m_InitParameters != nullptr, { "InitObjectCreationParameters", k_InitObjectCreationParametersRva } },
+            { m_CreateObject != nullptr, { "CreateObject", k_CreateObjectRva } },
+            { m_SetPhysicsDisabled != nullptr, { "ObjectSetPhysicsDisabled", k_ObjectSetPhysicsDisabledRva } },
+            { m_DeleteObject != nullptr, { "ObjectDelete", k_ObjectDeleteRva } } } };
+
+        for (const auto& [isFound, what] : found)
+        {
+            if (!isFound) m_Log.Message("[PuppetProbe] ERROR: {} was not found at rva {:X}, the puppet probe does nothing.", what.first, what.second);
+        }
+
+        m_IsInstalled = std::ranges::all_of(found, [](const auto& entry) { return entry.first; });
+        if (m_IsInstalled) m_Log.Message("[PuppetProbe] INFO: The four engine functions of the puppet probe were found.");
+        else this->Uninstall();
+
+        return m_IsInstalled;
+    }
+
+    auto PuppetService::Uninstall() -> void
+    {
+        m_InitParameters = nullptr;
+        m_CreateObject = nullptr;
+        m_SetPhysicsDisabled = nullptr;
+        m_DeleteObject = nullptr;
+        m_IsInstalled = false;
+        m_Puppets.clear();
+        m_PendingDetails.clear();
+    }
+
+    auto PuppetService::Publish() -> void
+    {
+        m_Status.Alive = static_cast<std::uint32_t>(m_Puppets.size());
+        m_StatusStore.Publish(m_Status);
+    }
+
+    auto PuppetService::Disable(std::string_view what) -> void
+    {
+        m_Log.Message("[PuppetProbe] ERROR: The engine function {} faulted, the puppet probe is off until the next map and the match may be unstable until the map unloads.", what);
+        m_IsDisabled = true;
+        ++m_Status.Faults;
+    }
+
+    auto PuppetService::CheckEpoch() -> void
+    {
+        const std::uint64_t epoch{ m_LifecycleStore.GetTeardownEpoch() };
+        if (epoch == m_Epoch) return;
+
+        if (!m_Puppets.empty())
+        {
+            m_Log.Message("[PuppetProbe] INFO: The map was unloaded, {} puppets are forgotten (the engine deletes them).", m_Puppets.size());
+        }
+
+        m_Epoch = epoch;
+        m_Puppets.clear();
+        m_PendingDetails.clear();
+        m_Status = PuppetStatus{};
+        m_DetailsLogged = 0;
+        m_NextSlot = 0;
+        m_IsCeilingHit = false;
+        m_IsDisabled = false;
+        m_IsWriteDisabled = false;
+        m_WriteNanosecondsSum = 0;
+        m_WriteTicks = 0;
+        m_WritesSum = 0;
+        m_WriteWindowStart = steady_clock::time_point{};
+        this->Publish();
+    }
+
+    auto PuppetService::Prune(std::uintptr_t threadContext) -> void
+    {
+        const std::size_t before{ m_Puppets.size() };
+        std::erase_if(m_Puppets, [threadContext](const Puppet& puppet) {
+            DatumView view{};
+            return !FindDatum(threadContext, puppet.Handle, view);
+        });
+
+        if (m_Puppets.size() != before) m_Log.Message("[PuppetProbe] INFO: {} puppets are gone from the object table.", before - m_Puppets.size());
+    }
+
+    auto PuppetService::DeleteAll(std::uintptr_t threadContext) -> void
+    {
+        std::size_t deleted{ 0 };
+        for (const Puppet& puppet : m_Puppets)
+        {
+            DatumView view{};
+            if (!FindDatum(threadContext, puppet.Handle, view)) continue;
+
+            if (!CallDelete(m_DeleteObject, puppet.Handle))
+            {
+                this->Disable("ObjectDelete");
+                break;
+            }
+
+            ++deleted;
+        }
+
+        m_Log.Message("[PuppetProbe] INFO: Delete all: {} of {} puppets deleted.", deleted, m_Puppets.size());
+        m_Puppets.clear();
+        m_NextSlot = 0;
+        m_IsCeilingHit = false;
+        m_PendingDetails.clear();
+    }
+
+    auto PuppetService::Spawn(std::uintptr_t threadContext, std::uint32_t count) -> void
+    {
+        DatumView sourceView{};
+        SourcePose source{};
+        const std::uint32_t sourceHandle{ m_RequestStore.GetSourceBiped() };
+        if (sourceHandle == k_NoHandle || !FindDatum(threadContext, sourceHandle, sourceView) || !ReadSourcePose(sourceView, source))
+        {
+            m_Status.Failed += count;
+            m_Log.Message("[PuppetProbe] WARNING: No living source biped (handle {:08X}), {} puppets were not created.", sourceHandle, count);
+            return;
+        }
+
+        // The origin and forward of an attached object are local to its parent: a source in a seat cannot be mirrored.
+        if (source.Parent != k_NoHandle)
+        {
+            m_Status.Failed += count;
+            m_Log.Message("[PuppetProbe] WARNING: The source biped {:08X} has a parent ({:08X}), {} puppets were not created.", sourceHandle, source.Parent, count);
+            return;
+        }
+
+        const float offset{ m_RequestStore.GetOffset() };
+        const bool isPhysicsOff{ m_RequestStore.IsPhysicsOff() };
+        std::uint32_t created{ 0 };
+        std::uint32_t failed{ 0 };
+
+        for (std::uint32_t index{ 0 }; index < count && !m_IsDisabled; ++index)
+        {
+            const Vec3 place{ PlacePuppet(source.Origin, source.Forward, offset, m_NextSlot) };
+            const CreateResult result{ CallCreate(m_InitParameters, m_CreateObject, source.Tag, place, source.Forward) };
+            if (result.IsFault)
+            {
+                this->Disable("CreateObject");
+                break;
+            }
+
+            // The handle is checked against the object table (its salt) before anything else touches the object.
+            DatumView view{};
+            if (result.Handle == k_NoHandle)
+            {
+                // The engine refused: that is its ceiling. The rest of the batch is dropped and no more is made until a delete all or a new map.
+                m_IsCeilingHit = true;
+                failed += count - index;
+                m_Log.Message("[PuppetProbe] INFO: CreateObject refused at {} puppets alive.", m_Puppets.size());
+                break;
+            }
+
+            if (!FindDatum(threadContext, result.Handle, view))
+            {
+                ++failed;
+                continue;
+            }
+
+            ++m_NextSlot;
+
+            m_Puppets.push_back(Puppet{ .Handle = result.Handle, .Delta = Common::Math::System::Subtract(place, source.Origin) });
+            ++created;
+
+            if (isPhysicsOff && !CallSetPhysicsDisabled(m_SetPhysicsDisabled, result.Handle, true))
+            {
+                this->Disable("ObjectSetPhysicsDisabled");
+                break;
+            }
+
+            if (m_DetailsLogged < k_DetailLogMax)
+            {
+                ++m_DetailsLogged;
+                this->LogDetail(threadContext, result.Handle, "created");
+                m_PendingDetails.push_back(PuppetPendingDetail{ .Handle = result.Handle, .Due = steady_clock::now() + k_DetailLogDelay });
+            }
+        }
+
+        m_Status.Created += created;
+        m_Status.Failed += failed;
+        m_Log.Message("[PuppetProbe] INFO: Spawn: {} asked, {} created, {} failed, {} alive, tag {:08X}, offset {:.2f}, physics off {}.", count, created, failed,
+            m_Puppets.size(), source.Tag, offset, isPhysicsOff);
+
+        if (created > 0) this->LogHavokArray();
+    }
+
+    auto PuppetService::LogDetail(std::uintptr_t threadContext, std::uint32_t handle, std::string_view when) -> void
+    {
+        DatumView view{};
+        Detail detail{};
+        if (!FindDatum(threadContext, handle, view) || !ReadDetail(FindGameModule(), view, detail))
+        {
+            m_Log.Message("[PuppetProbe] INFO: Puppet {:08X} {}: not readable in the object table.", handle, when);
+            return;
+        }
+
+        const std::string havok{ detail.Havok == k_NoHandle ? std::string{ ", no Havok component" }
+            : std::format(", Havok flags {:08X} bodies {}", detail.HavokFlags, detail.HavokBodies) };
+        m_Log.Message("[PuppetProbe] INFO: Puppet {:08X} {}: tag {:08X} entry flags {:04X} size {:04X} datum flags {:08X} flags2 {:08X} state {:08X} havok handle {:08X}{}.",
+            handle, when, detail.Tag, view.EntryFlags, view.Size, detail.Flags, detail.Flags2, detail.State, detail.Havok, havok);
+    }
+
+    auto PuppetService::LogHavokArray() -> void
+    {
+        std::array<std::uint64_t, k_HavokArrayDumpWords> words{};
+        if (!ReadHavokArray(FindGameModule(), words))
+        {
+            m_Log.Message("[PuppetProbe] INFO: The Havok component array is not readable.");
+            return;
+        }
+
+        std::string text{};
+        for (const std::uint64_t word : words) text += std::format(" {:016X}", word);
+        m_Log.Message("[PuppetProbe] INFO: Havok component array, first {} bytes:{}.", sizeof(words), text);
+    }
+
+    auto PuppetService::LogPendingDetails(std::uintptr_t threadContext) -> void
+    {
+        const auto now{ steady_clock::now() };
+        std::erase_if(m_PendingDetails, [this, threadContext, now](const PuppetPendingDetail& pending) {
+            if (now < pending.Due) return false;
+
+            this->LogDetail(threadContext, pending.Handle, "after 1 s");
+            return true;
+        });
+    }
+
+    auto PuppetService::Update(std::uintptr_t threadContext) -> void
+    {
+        if (threadContext == 0) return;
+
+        // The requests are taken even when the probe cannot serve them, so they do not pile up for a later map.
+        const std::uint32_t spawns{ m_RequestStore.TakeSpawns() };
+        const bool isDeleteAll{ m_RequestStore.TakeDeleteAll() };
+
+        this->CheckEpoch();
+        if (!m_IsInstalled || m_IsDisabled) return;
+
+        if (!m_PendingDetails.empty()) this->LogPendingDetails(threadContext);
+        if (spawns == 0 && !isDeleteAll) return;
+
+        this->Prune(threadContext);
+
+        const PuppetActions actions{ DecidePuppetActions(spawns, isDeleteAll, m_Puppets.size(), k_MaxPuppets) };
+        m_Status.Requested += spawns;
+
+        if (actions.IsDeleteAll) this->DeleteAll(threadContext);
+
+        if (actions.Rejected > 0)
+        {
+            m_Status.Failed += actions.Rejected;
+            m_Log.Message("[PuppetProbe] WARNING: {} puppets were not created: the probe holds at most {}.", actions.Rejected, k_MaxPuppets);
+        }
+
+        if (actions.Spawn > 0 && m_IsCeilingHit)
+        {
+            m_Status.Failed += actions.Spawn;
+            m_Log.Message("[PuppetProbe] WARNING: {} puppets were not created: the engine refused CreateObject at {} alive, delete all to try again.", actions.Spawn, m_Puppets.size());
+        }
+        else if (actions.Spawn > 0 && !m_IsDisabled)
+        {
+            this->Spawn(threadContext, actions.Spawn);
+        }
+
+        this->Publish();
+    }
+
+    auto PuppetService::WriteMatrices(std::uintptr_t threadContext) -> void
+    {
+        if (threadContext == 0 || m_Puppets.empty() || !m_IsInstalled || m_IsDisabled || m_IsWriteDisabled) return;
+        if (m_LifecycleStore.GetTeardownEpoch() != m_Epoch) return;
+
+        if (!m_RequestStore.IsMatrixWrite())
+        {
+            if (m_Status.WritesPerTick != 0)
+            {
+                m_Status.WritesPerTick = 0;
+                this->Publish();
+            }
+
+            return;
+        }
+
+        const auto start{ steady_clock::now() };
+        std::uint32_t written{ 0 };
+
+        DatumView sourceView{};
+        SourcePose source{};
+        if (FindDatum(threadContext, m_RequestStore.GetSourceBiped(), sourceView) && ReadSourcePose(sourceView, source) && source.Parent == k_NoHandle)
+        {
+            const std::size_t before{ m_Puppets.size() };
+            std::erase_if(m_Puppets, [&](const Puppet& puppet) {
+                DatumView puppetView{};
+                if (m_IsWriteDisabled) return false;
+                if (!FindDatum(threadContext, puppet.Handle, puppetView)) return true;
+
+                const CopyResult result{ CopyMatrices(sourceView, puppetView, puppet.Delta) };
+                if (result == CopyResult::Done) ++written;
+                if (result == CopyResult::Fault)
+                {
+                    m_Log.Message("[PuppetProbe] ERROR: Writing the matrices faulted, the matrix write is off until the next map.");
+                    m_IsWriteDisabled = true;
+                    ++m_Status.Faults;
+                }
+
+                return false;
+            });
+
+            if (m_Puppets.size() != before) m_Log.Message("[PuppetProbe] INFO: {} puppets are gone from the object table.", before - m_Puppets.size());
+        }
+
+        const auto end{ steady_clock::now() };
+        const auto nanoseconds{ static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count()) };
+
+        m_Status.WritesPerTick = written;
+        m_Status.WriteNanoseconds = nanoseconds;
+        this->Publish();
+
+        if (m_WriteWindowStart == steady_clock::time_point{}) m_WriteWindowStart = start;
+        m_WriteNanosecondsSum += nanoseconds;
+        m_WritesSum += written;
+        ++m_WriteTicks;
+
+        if (end - m_WriteWindowStart >= k_WriteLogPeriod)
+        {
+            m_Log.Message("[PuppetProbe] INFO: Matrix write: {:.1f} puppets and {:.1f} us per tick over {} ticks, {} puppets alive.",
+                static_cast<double>(m_WritesSum) / static_cast<double>(m_WriteTicks),
+                static_cast<double>(m_WriteNanosecondsSum) / static_cast<double>(m_WriteTicks) / 1000.0, m_WriteTicks, m_Puppets.size());
+            m_WriteNanosecondsSum = 0;
+            m_WritesSum = 0;
+            m_WriteTicks = 0;
+            m_WriteWindowStart = end;
+        }
+    }
+}

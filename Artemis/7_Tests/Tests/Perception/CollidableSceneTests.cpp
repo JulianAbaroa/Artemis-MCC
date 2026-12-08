@@ -2,6 +2,7 @@
 
 import Bridge.Codec.Pipeline.System;
 import Blam.Layout.Snapshot.Type;
+import Blam.Layout.Object.Type;
 import Blam.Runtime.Object.Type;
 import Perception.Collidable.Type;
 import Tests.Support.Pipeline;
@@ -13,7 +14,7 @@ namespace
 {
     using Blam::Layout::Snapshot::Type::Snapshot;
     using Blam::Runtime::Object::Type::Alive::AliveObject;
-    using Blam::Runtime::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Perception::Collidable::Type::CollidablePartsKey;
     using Tests::Support::Pipeline::Chain;
     using Tests::Support::Pipeline::FillSyntheticTags;

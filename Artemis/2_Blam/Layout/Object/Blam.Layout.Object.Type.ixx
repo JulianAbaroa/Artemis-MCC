@@ -1,6 +1,7 @@
 export module Blam.Layout.Object.Type;
 
 export import :Block;
+export import :BoneMatrix;
 export import :Constant;
 export import :Anim;
 export import :Bipd;

@@ -1,0 +1,36 @@
+export module Engine.Base.Puppet.State:Status;
+
+import Engine.Base.Puppet.Type;
+import std;
+
+namespace
+{
+    using Engine::Base::Puppet::Type::PuppetStatus;
+}
+
+export namespace Engine::Base::Puppet::State
+{
+    // What the puppet probe reports to the Viewer (TEMPORAL RE-G1a). The game thread publishes it, the render thread reads it.
+    // note: One atomic per field, so a read can mix two publications. It is a display, not a decision.
+    class PuppetStatusStore
+    {
+    public:
+        PuppetStatusStore() = default;
+        ~PuppetStatusStore() = default;
+
+        PuppetStatusStore(const PuppetStatusStore&) = delete;
+        auto operator=(const PuppetStatusStore&) -> PuppetStatusStore& = delete;
+
+        auto Publish(const PuppetStatus& status) -> void;
+        auto Get() const -> PuppetStatus;
+
+    private:
+        std::atomic<std::uint32_t> m_Alive{ 0 };
+        std::atomic<std::uint32_t> m_Requested{ 0 };
+        std::atomic<std::uint32_t> m_Created{ 0 };
+        std::atomic<std::uint32_t> m_Failed{ 0 };
+        std::atomic<std::uint32_t> m_WritesPerTick{ 0 };
+        std::atomic<std::uint32_t> m_Faults{ 0 };
+        std::atomic<std::uint64_t> m_WriteNanoseconds{ 0 };
+    };
+}
