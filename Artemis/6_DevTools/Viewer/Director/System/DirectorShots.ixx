@@ -61,6 +61,21 @@ export namespace DevTools::Viewer::Director::System
     // answer of the AI thread: it may not go farther from the head than it was kept the frame before, so it never pops out of a wall it was cut by (D418 A3).
     auto LimitEyeDistance(const Common::Math::Type::Vec3& pivot, const Common::Math::Type::Vec3& eye, float maxDistance) -> Common::Math::Type::Vec3;
 
+    // return: How high the eye rises over the clamped eye when the free distance is short (the crane, A4): zero from k_FollowMinDistance on, k_FollowCraneHeight
+    // when the distance is zero, and in between linearly, so there is no jump at the minimum.
+    auto CraneTarget(float clampedDistance) -> float;
+
+    // return: The most the eye may rise before it meets the ceiling: the hit of the ray straight up less k_FollowWallMargin and less what the clamped eye is
+    // already above the head (eyeRise), never below zero. Without a hit the ray was free for its length and the ceiling is k_FollowCraneHeight.
+    auto CraneCeiling(std::optional<float> upHit, float eyeRise) -> float;
+
+    // return: The lift of the crane: CraneTarget limited by CraneCeiling.
+    auto CraneLift(float clampedDistance, std::optional<float> upHit, float eyeRise) -> float;
+
+    // return: A value that goes towards the target with the spring of SmoothFollow (the fraction 1 - 2^(-dt / lag) of the way, dt held to
+    // k_FollowMaxDeltaSeconds), the target as it is without a previous value or with no lag. Used for the lift of the crane, so it moves like the eye.
+    auto SmoothScalar(std::optional<float> previous, float target, double dtSeconds, float lagSeconds) -> float;
+
     // return: The answer of the AI thread the follow camera may use: the last one when it is for the same player, was cast along a direction whose cosine with
     // the direction now is above k_FollowWallMinCosine, covers the length now and is not older than k_FollowWallResultSeconds. Nothing otherwise, and then
     // the camera is not cut by walls in that frame.

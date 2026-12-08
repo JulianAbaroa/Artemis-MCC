@@ -78,6 +78,15 @@ export namespace DevTools::Viewer::Director::Type
     // How far the camera stays in front of a wall. A wall closer than this to the head leaves the camera at the head, never behind the wall (D418).
     inline constexpr float k_FollowWallMargin{ 0.3f };
 
+    // The crane of the follow camera (A4): when the free distance behind the agent is below k_FollowMinDistance the eye rises instead of going into the body,
+    // up to k_FollowCraneHeight above the clamped eye when the wall touches the head (nothing at the minimum). A ray straight up from the head limits the lift
+    // to the ceiling (it is as long as the height times the slack of the wall rays).
+    inline constexpr float k_FollowMinDistance{ 1.0f };
+    inline constexpr float k_FollowCraneHeight{ 1.5f };
+
+    // Fraction of the lag of the shot the crane rises with (it goes down with the whole lag).
+    inline constexpr float k_FollowCraneRiseFactor{ 0.25f };
+
     // The wall ray of the follow camera (D418): the AI thread casts it one tick after the render asked for it. The ray asked for is this much longer than
     // the distance to the camera, so a camera that moves a little still lies inside the answer. An answer is used only for the same agent, when the
     // direction it was cast along and the one the camera has now are this close (cosine), and when it is not older than the seconds below. A request that is
@@ -227,13 +236,15 @@ export namespace DevTools::Viewer::Director::Type
     };
 
     // The ray the follow camera asks the AI thread to cast against the walls of the map and the objects of the scene (D418): from the head of the agent
-    // (without the render offset) along Direction for Length. It is valid for k_FollowWallRequestSeconds after Stamp.
+    // (without the render offset) along Direction for Length, and a second one straight up from the same point for UpLength (A4, the ceiling of the crane).
+    // It is valid for k_FollowWallRequestSeconds after Stamp.
     struct WallRequest
     {
         std::uint32_t Player{ k_NoHandle };
         Vec3 Origin{};
         Vec3 Direction{ 1.0f, 0.0f, 0.0f };
         float Length{ 0.0f };
+        float UpLength{ 0.0f };
         std::chrono::steady_clock::time_point Stamp{};
     };
 
@@ -245,6 +256,9 @@ export namespace DevTools::Viewer::Director::Type
         Vec3 Direction{ 1.0f, 0.0f, 0.0f };
         float Length{ 0.0f };
         std::optional<float> Hit{};
+
+        // The ray straight up: the distance to the first ceiling, nothing when it was free for the length asked.
+        std::optional<float> UpHit{};
         std::chrono::steady_clock::time_point Stamp{};
         float Microseconds{ 0.0f };
     };

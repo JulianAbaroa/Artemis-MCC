@@ -33,6 +33,9 @@ namespace
 
     using Common::Engine::Type::k_NoHandle;
     using Common::Math::Type::Vec3;
+    using Common::Math::Type::k_WorldUp;
+    using DevTools::Viewer::Director::Type::k_FollowCraneHeight;
+    using DevTools::Viewer::Director::Type::k_FollowCraneRiseFactor;
     using DevTools::Viewer::Director::Type::k_FollowWallLengthSlack;
     using DevTools::Viewer::Director::Type::k_RetrySeconds;
 
@@ -275,6 +278,7 @@ namespace DevTools::Viewer::Director::System
         m_FollowTime.reset();
         m_WallRequest.reset();
         m_FollowKeptDistance.reset();
+        m_FollowLift.reset();
 
         if (!position)
         {
@@ -454,9 +458,11 @@ namespace DevTools::Viewer::Director::System
         }
         else if (shot->Kind == ShotKind::Follow)
         {
-            const ShotYawPitch angles{ YawPitchOf(VecMath::Subtract(m_FollowAim->Look, m_FollowAim->Eye)) };
+            // note: The crane lifts the eye over the clamped pose and the look point stays, so it looks down over the head (A4).
+            const Vec3 eye{ VecMath::Add(m_FollowAim->Eye, VecMath::Scale(k_WorldUp, m_FollowLift.value_or(0.0f))) };
+            const ShotYawPitch angles{ YawPitchOf(VecMath::Subtract(m_FollowAim->Look, eye)) };
 
-            frame.Eye = m_FollowAim->Eye;
+            frame.Eye = eye;
             frame.Yaw = angles.Yaw;
             frame.Pitch = angles.Pitch;
             frame.FollowPlayer = m_FollowHandle;
@@ -505,7 +511,8 @@ namespace DevTools::Viewer::Director::System
         if (wantedLength > 1e-3f)
         {
             m_WallRequest = WallRequest{ .Player = m_FollowHandle, .Origin = VecMath::Subtract(subject->Eye, subject->RenderOffset),
-                .Direction = VecMath::Scale(wanted, 1.0f / wantedLength), .Length = wantedLength * k_FollowWallLengthSlack, .Stamp = input.Now };
+                .Direction = VecMath::Scale(wanted, 1.0f / wantedLength), .Length = wantedLength * k_FollowWallLengthSlack,
+                .UpLength = k_FollowCraneHeight * k_FollowWallLengthSlack, .Stamp = input.Now };
 
             // note: The first frame of a shot does not show the wanted pose without an answer for the wall (it would be a frame behind it, the cut between
             // shots): the camera stays where it was, the ray goes out, and the shot starts with the answer, already cut.
@@ -522,6 +529,16 @@ namespace DevTools::Viewer::Director::System
             if (const std::optional<WallResult> wall{ PickWallResult(input.Wall, m_FollowHandle, direction, length, input.Now) })
             {
                 smoothed.Eye = ClampToWall(subject->Eye, smoothed.Eye, wall->Hit);
+
+                // note: The free distance below the minimum lifts the eye instead of leaving it in the body: the lift goes through the spring and is cut at the
+                // ceiling at once. Without a valid answer the lift stays as it is.
+                const Vec3 clamped{ VecMath::Subtract(smoothed.Eye, subject->Eye) };
+                // note: The crane rises faster than it goes down (k_FollowCraneRiseFactor of the lag): a wall that appears at once would otherwise leave the camera
+                // inside the body of the agent for several frames.
+                const float target{ CraneTarget(VecMath::Length(clamped)) };
+                const bool isRising{ target > m_FollowLift.value_or(0.0f) };
+                const float lift{ SmoothScalar(m_FollowLift, target, dt, isRising ? shot.FollowLagSeconds * k_FollowCraneRiseFactor : shot.FollowLagSeconds) };
+                m_FollowLift = (std::min)(lift, CraneCeiling(wall->UpHit, clamped.Z));
             }
             else if (m_FollowKeptDistance)
             {

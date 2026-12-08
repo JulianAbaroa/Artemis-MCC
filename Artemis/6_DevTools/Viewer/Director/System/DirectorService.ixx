@@ -116,6 +116,10 @@ export namespace DevTools::Viewer::Director::System
 
         // Follow: the distance from the head the eye was kept at the frame before (after the walls), the most it may grow without an answer of the AI thread.
         std::optional<float> m_FollowKeptDistance{};
+
+        // Follow: how high the crane has the eye over the pose of m_FollowAim (A4). It goes through the spring like the eye. Not in m_FollowAim, so the spring of
+        // the eye does not carry it.
+        std::optional<float> m_FollowLift{};
         std::optional<std::chrono::steady_clock::time_point> m_FollowTime{};
 
         // Reads the file of the key into the store.
