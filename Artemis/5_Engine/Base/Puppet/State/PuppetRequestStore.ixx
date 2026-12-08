@@ -47,6 +47,14 @@ export namespace Engine::Base::Puppet::State
         auto SetMatrixWrite(bool isOn) -> void;
         auto IsMatrixWrite() const -> bool;
 
+        // Whether the matrices are also written in the slots of the interpolation buffer the render reads (RE-G1b). On by default.
+        auto SetRenderSlotWrite(bool isOn) -> void;
+        auto IsRenderSlotWrite() const -> bool;
+
+        // Whether the colors and the permutations of the source are copied onto the puppets (RE-G1b). On by default.
+        auto SetCopyAppearance(bool isOn) -> void;
+        auto IsCopyAppearance() const -> bool;
+
         // Sets the biped the puppets copy, none for no one. The game thread validates it before it reads it.
         auto SetSourceBiped(std::uint32_t bipedHandle) -> void;
         auto GetSourceBiped() const -> std::uint32_t;
@@ -60,6 +68,8 @@ export namespace Engine::Base::Puppet::State
         std::atomic<float> m_Offset{ k_OffsetDefault };
         std::atomic<bool> m_IsPhysicsOff{ true };
         std::atomic<bool> m_IsMatrixWrite{ true };
+        std::atomic<bool> m_IsRenderSlotWrite{ true };
+        std::atomic<bool> m_IsCopyAppearance{ true };
         std::atomic<std::uint32_t> m_SourceBiped{ k_NoHandle };
     };
 }

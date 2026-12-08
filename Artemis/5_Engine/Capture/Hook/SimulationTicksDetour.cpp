@@ -56,6 +56,7 @@ namespace Engine::Capture::Hook
         auto start{ steady_clock::now() };
         s_OriginalFunction(requestedTicks, remainingTime);
         auto end{ steady_clock::now() };
+        self->ApplyPuppetSlots();
 
         if (isPaused)
         {
@@ -137,6 +138,11 @@ namespace Engine::Capture::Hook
     auto SimulationTicksDetour::ApplyAnnouncer() -> void
     {
         m_AnnouncerService.Update(m_CaptureStore.GetThreadContext());
+    }
+
+    auto SimulationTicksDetour::ApplyPuppetSlots() -> void
+    {
+        m_PuppetService.WriteRenderSlots(m_CaptureStore.GetThreadContext());
     }
 
     auto SimulationTicksDetour::ApplyPuppets() -> void

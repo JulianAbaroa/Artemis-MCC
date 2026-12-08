@@ -65,6 +65,26 @@ namespace Engine::Base::Puppet::State
         return m_IsMatrixWrite.load(std::memory_order_relaxed);
     }
 
+    auto PuppetRequestStore::SetRenderSlotWrite(bool isOn) -> void
+    {
+        m_IsRenderSlotWrite.store(isOn, std::memory_order_relaxed);
+    }
+
+    auto PuppetRequestStore::IsRenderSlotWrite() const -> bool
+    {
+        return m_IsRenderSlotWrite.load(std::memory_order_relaxed);
+    }
+
+    auto PuppetRequestStore::SetCopyAppearance(bool isOn) -> void
+    {
+        m_IsCopyAppearance.store(isOn, std::memory_order_relaxed);
+    }
+
+    auto PuppetRequestStore::IsCopyAppearance() const -> bool
+    {
+        return m_IsCopyAppearance.load(std::memory_order_relaxed);
+    }
+
     auto PuppetRequestStore::SetSourceBiped(std::uint32_t bipedHandle) -> void
     {
         m_SourceBiped.store(bipedHandle, std::memory_order_relaxed);

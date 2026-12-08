@@ -20,6 +20,14 @@ namespace Engine::Base::Puppet::State
         m_WritesPerTick.store(status.WritesPerTick, std::memory_order_relaxed);
         m_Faults.store(status.Faults, std::memory_order_relaxed);
         m_WriteNanoseconds.store(status.WriteNanoseconds, std::memory_order_relaxed);
+        m_SlotsWritten.store(status.SlotsWritten, std::memory_order_relaxed);
+        m_SlotsNoBuffer.store(status.SlotsNoBuffer, std::memory_order_relaxed);
+        m_SlotsInactive.store(status.SlotsInactive, std::memory_order_relaxed);
+        m_SlotsInsideTick.store(status.SlotsInsideTick, std::memory_order_relaxed);
+        m_SlotsForeign.store(status.SlotsForeign, std::memory_order_relaxed);
+        m_SlotsInvalid.store(status.SlotsInvalid, std::memory_order_relaxed);
+        m_AppearanceCopied.store(status.AppearanceCopied, std::memory_order_relaxed);
+        m_AppearanceSkipped.store(status.AppearanceSkipped, std::memory_order_relaxed);
     }
 
     auto PuppetStatusStore::Get() const -> PuppetStatus
@@ -31,6 +39,14 @@ namespace Engine::Base::Puppet::State
             .Failed = m_Failed.load(std::memory_order_relaxed),
             .WritesPerTick = m_WritesPerTick.load(std::memory_order_relaxed),
             .Faults = m_Faults.load(std::memory_order_relaxed),
-            .WriteNanoseconds = m_WriteNanoseconds.load(std::memory_order_relaxed) };
+            .WriteNanoseconds = m_WriteNanoseconds.load(std::memory_order_relaxed),
+            .SlotsWritten = m_SlotsWritten.load(std::memory_order_relaxed),
+            .SlotsNoBuffer = m_SlotsNoBuffer.load(std::memory_order_relaxed),
+            .SlotsInactive = m_SlotsInactive.load(std::memory_order_relaxed),
+            .SlotsInsideTick = m_SlotsInsideTick.load(std::memory_order_relaxed),
+            .SlotsForeign = m_SlotsForeign.load(std::memory_order_relaxed),
+            .SlotsInvalid = m_SlotsInvalid.load(std::memory_order_relaxed),
+            .AppearanceCopied = m_AppearanceCopied.load(std::memory_order_relaxed),
+            .AppearanceSkipped = m_AppearanceSkipped.load(std::memory_order_relaxed) };
     }
 }

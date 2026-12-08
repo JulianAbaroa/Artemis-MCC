@@ -120,5 +120,9 @@ export namespace Engine::Capture::Hook
         // Serves the requests of the puppet probe (TEMPORAL RE-G1a): creates and deletes the puppets. The service does nothing without a request.
         // note: Runs after ApplyAnnouncer, before the ticks of the frame. Also in a pause. The matrices are written at the end of each tick, by Mod.
         auto ApplyPuppets() -> void;
+
+        // Writes the render slots of the puppets (TEMPORAL RE-G1b), once per call of SimulationTicks.
+        // note: Runs right after the original SimulationTicks returned, when no tick runs. The service writes nothing if the engine says a tick is running.
+        auto ApplyPuppetSlots() -> void;
     };
 }

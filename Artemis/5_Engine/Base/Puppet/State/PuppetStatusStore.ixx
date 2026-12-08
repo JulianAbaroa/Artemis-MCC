@@ -32,5 +32,13 @@ export namespace Engine::Base::Puppet::State
         std::atomic<std::uint32_t> m_WritesPerTick{ 0 };
         std::atomic<std::uint32_t> m_Faults{ 0 };
         std::atomic<std::uint64_t> m_WriteNanoseconds{ 0 };
+        std::atomic<std::uint64_t> m_SlotsWritten{ 0 };
+        std::atomic<std::uint64_t> m_SlotsNoBuffer{ 0 };
+        std::atomic<std::uint64_t> m_SlotsInactive{ 0 };
+        std::atomic<std::uint64_t> m_SlotsInsideTick{ 0 };
+        std::atomic<std::uint64_t> m_SlotsForeign{ 0 };
+        std::atomic<std::uint64_t> m_SlotsInvalid{ 0 };
+        std::atomic<std::uint64_t> m_AppearanceCopied{ 0 };
+        std::atomic<std::uint64_t> m_AppearanceSkipped{ 0 };
     };
 }

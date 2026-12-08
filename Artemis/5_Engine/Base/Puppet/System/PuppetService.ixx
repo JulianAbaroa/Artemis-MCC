@@ -31,6 +31,21 @@ export namespace Engine::Base::Puppet::System
     auto TranslateBoneMatrix(const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix& matrix, const Common::Math::Type::Vec3& delta)
         -> Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
 
+    // TEMPORAL RE-G1b (A22 sec. 7): where the slot of an object is in a frame of the interpolation buffer the render reads.
+    // param buffer: The buffer the game keeps (0 when it has none).
+    // param frame: 0 to 3, the four frames of the ring.
+    // return: buffer + frame * frame size + (handle & 0xFFFF) * slot size, nothing for a buffer 0, a frame out of range or an index of 0x800 or more.
+    auto FindInterpolationSlot(std::uintptr_t buffer, std::size_t frame, std::uint32_t handle) -> std::optional<std::uintptr_t>;
+
+    // return: Whether nodes matrices fit in a slot of the interpolation buffer: at least one and ending inside the slot, which spans from +4 to +0x3414
+    // (the engine copies 0x3410 bytes from +4), so 255 fit.
+    auto IsRenderSlotNodeCountValid(std::size_t nodes) -> bool;
+
+    // Decides whether a variable block of the datum (descriptor of a u16 size and a u16 offset) can be copied from the source to the puppet.
+    // return: True when both sizes are the same and not zero and both blocks end inside the datum of their object (the size of its table entry).
+    auto CanCopyBlock(std::uint16_t sourceSize, std::uint16_t sourceOffset, std::size_t sourceDatumSize, std::uint16_t puppetSize, std::uint16_t puppetOffset,
+        std::size_t puppetDatumSize) -> bool;
+
     // TEMPORAL RE-G1a (A22, D416): creates puppets (bipeds the engine draws), takes them out of Havok and copies the node matrices of a living agent
     // onto them at the end of every tick, and logs what the engine does with them. Without a request the game does not change at all.
     // note: Game thread only: it calls engine functions and writes object memory. Update runs before the ticks of the frame and WriteMatrices at the
@@ -81,9 +96,16 @@ export namespace Engine::Base::Puppet::System
         auto Update(std::uintptr_t threadContext) -> void;
 
         // Copies the node matrices of the source onto every puppet that has the same tag, moved by the distance each one keeps from it, and the origin
-        // and the center of the bounding sphere with them. Does nothing when the matrix write is off or the source is not alive.
+        // and the center of the bounding sphere with them. Then, with its own switch (RE-G1b), copies the color and region blocks of the source. Does
+        // nothing when the matrix write is off or the source is not alive.
         // note: Game thread only, at the end of each tick, after the update of the objects.
         auto WriteMatrices(std::uintptr_t threadContext) -> void;
+
+        // Writes the matrices the last WriteMatrices left in the datum of each puppet into its slot of the current and of the previous frame of the
+        // interpolation buffer the render reads (RE-G1b). Nothing is written when the byte of the render state that says a tick is running is not 0.
+        // note: Game thread only, ONCE per call of SimulationTicks, right after the original returned: no tick runs, so the engine writes no slot until
+        // the next call, and the render of the frame comes after. Does nothing when the matrix write or the render slot write is off.
+        auto WriteRenderSlots(std::uintptr_t threadContext) -> void;
 
     private:
         Log& m_Log;
@@ -139,10 +161,22 @@ export namespace Engine::Base::Puppet::System
         // Logs the first bytes of the Havok component array, to read how many are in use.
         auto LogHavokArray() -> void;
 
+        // Logs the first bytes of the pool the objects are allocated from, raw (RE-G1b): its layout is not known.
+        auto LogObjectPool(std::uintptr_t threadContext, std::string_view when) -> void;
+
+        // Logs the size of the color and region blocks of the source and the puppet and the first bytes of the color block of both (RE-G1b).
+        auto LogAppearance(std::uint32_t sourceHandle, std::uint32_t puppetHandle, std::uintptr_t threadContext) -> void;
+
         auto LogPendingDetails(std::uintptr_t threadContext) -> void;
 
         // Turns the probe off until the next epoch after a fault in an engine call.
         auto Disable(std::string_view what) -> void;
+
+        // Counts what writing the slots of one puppet did.
+        auto CountSlots(const Engine::Base::Puppet::Type::PuppetSlotOutcome& outcome) -> void;
+
+        // Turns the matrix write off until the next epoch after a fault in the middle of it.
+        auto DisableWrite(std::string_view what) -> void;
 
         auto Publish() -> void;
     };
