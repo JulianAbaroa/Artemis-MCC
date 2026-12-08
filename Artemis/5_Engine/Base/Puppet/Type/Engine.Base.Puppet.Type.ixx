@@ -36,10 +36,11 @@ export namespace Engine::Base::Puppet::Type
     inline constexpr Common::Math::Type::Vec3 k_PuppetUp{ 0.0f, 0.0f, 1.0f };
 
     // Puppets alive at once. Our own cap, a safety net: the engine usually refuses a CreateObject before it (the probe then stops, see PuppetService).
-    inline constexpr std::size_t k_MaxPuppets{ 300 };
+    inline constexpr std::size_t k_MaxPuppets{ 2000 };
 
-    // Puppets per row of the grid they stand in around the source.
-    inline constexpr std::size_t k_GridColumns{ 10 };
+    // How far from the source a puppet stands at most, in world units along each axis. The places wrap when there are more puppets than cells, so they
+    // overlap (they have no physics) and stay inside the map.
+    inline constexpr float k_PlacementRadius{ 40.0f };
 
     // Distance between a puppet and the source, in world units: the range of the control and its default.
     inline constexpr float k_OffsetMin{ 0.5f };
@@ -89,6 +90,22 @@ export namespace Engine::Base::Puppet::Type
     // The pool of objects of the thread context (AllocateObject): a pointer at this offset of the thread context, whose first bytes the log dumps raw.
     inline constexpr std::uintptr_t k_ThreadContextObjectPoolOffset{ 0x358 };
     inline constexpr std::size_t k_ObjectPoolDumpWords{ 8 };
+
+    // TEMPORAL RE-G1f (A22 sec. 14): the budget measured at each creation. The pool of objects keeps its free bytes (u64) at this offset of its header
+    // (MemoryManager_AllocateBlock), the Havok component array keeps the components in use and its capacity (i32 each) at these offsets, and the
+    // object table is a data array (capacity and live count in DatumConstant).
+    inline constexpr std::uintptr_t k_ObjectPoolFreeBytesOffset{ 0x40 };
+    inline constexpr std::size_t k_HavokArrayInUseOffset{ 0x40 };
+    inline constexpr std::size_t k_HavokArrayCapacityOffset{ 0x2C };
+
+    // Children of a puppet the no weapon control deletes at most. A biped holds a weapon and little else.
+    inline constexpr std::size_t k_ChildrenMax{ 16 };
+
+    // Bytes added to the size of the last biped created: the pool is what failed when it has fewer free bytes than that.
+    inline constexpr std::uint64_t k_PoolFailureMargin{ 0x30 };
+
+    // The budget is logged at the first puppet and then every this many.
+    inline constexpr std::size_t k_BudgetLogPeriod{ 25 };
 
     // Bytes of the color block of the source and the puppet that the log dumps.
     inline constexpr std::size_t k_AppearanceDumpBytes{ 0x30 };
@@ -197,6 +214,53 @@ export namespace Engine::Base::Puppet::Type
     struct PuppetHandles : std::vector<std::uint32_t>
     {
         using vector::vector;
+    };
+
+    // RE-G1f: what ran out when the engine refused a CreateObject. Table is the object table full, Pool is the pool of objects without room for another
+    // biped, Other is neither (or something that could not be read).
+    enum class PuppetFailure : std::uint8_t
+    {
+        None,
+        Table,
+        Pool,
+        Other
+    };
+
+    // RE-G1f: what the engine has left, read at a creation. Each Has says whether that part could be read.
+    struct PuppetBudget
+    {
+        bool HasTable{ false };
+        std::uint32_t TableUsed{ 0 };
+        std::uint32_t TableCapacity{ 0 };
+        bool HasPool{ false };
+        std::uint64_t PoolFree{ 0 };
+
+        // Bytes the last creation took from the pool with its weapon, and the ones it kept. ObjectDelete frees nothing at once (it marks the entry and the
+        // free is deferred), so the kept ones are measured at the next Update and the budget of a creation carries the value of the previous one.
+        std::uint64_t PoolDeltaCreated{ 0 };
+        std::uint64_t PoolDeltaKept{ 0 };
+        bool HasHavok{ false };
+        std::int32_t HavokUsed{ 0 };
+        std::int32_t HavokCapacity{ 0 };
+        PuppetFailure Failure{ PuppetFailure::None };
+    };
+
+    // RE-G1f: the children of an object found by walking its list, and whether the walk stopped at the limit with more to go.
+    struct PuppetChildren
+    {
+        std::vector<std::uint32_t> Handles{};
+        bool IsTruncated{ false };
+    };
+
+    // RE-G1f: the last puppet created, whose cost is measured at the next Update: the free bytes of the pool before it, and the children that were deleted
+    // right after it (their handles must not be found any more once the engine frees them).
+    struct PuppetPendingKept
+    {
+        std::uint32_t Handle{ k_NoHandle };
+        bool HasPoolBefore{ false };
+        std::uint64_t PoolBefore{ 0 };
+        std::vector<std::uint32_t> Children{};
+        bool IsLogged{ false };
     };
 
     // TEMPORAL RE-G1c (A22 sec. 8): what the thread that draws sees, read only. Offsets from the game module base (rva).

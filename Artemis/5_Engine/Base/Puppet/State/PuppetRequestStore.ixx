@@ -31,6 +31,12 @@ export namespace Engine::Base::Puppet::State
         // return: The puppets asked for since the last call, and forgets them.
         auto TakeSpawns() -> std::uint32_t;
 
+        // Asks for puppets to be created one per Update until the engine refuses one or the probe limit is reached (RE-G1f).
+        auto RequestSpawnUntilFail() -> void;
+
+        // return: Whether that was asked for since the last call, and forgets it.
+        auto TakeSpawnUntilFail() -> bool;
+
         // Asks for every puppet to be deleted.
         auto RequestDeleteAll() -> void;
 
@@ -52,6 +58,10 @@ export namespace Engine::Base::Puppet::State
         // What is written in the slots of the interpolation buffer the render reads (RE-G1b, RE-G1e). Valid by default.
         auto SetRenderSlotMode(RenderSlotMode mode) -> void;
         auto GetRenderSlotMode() const -> RenderSlotMode;
+
+        // Whether the children of a puppet (its weapon) are deleted right after it is created (RE-G1f). Off by default.
+        auto SetNoWeapon(bool isOn) -> void;
+        auto IsNoWeapon() const -> bool;
 
         // Whether the colors and the permutations of the source are copied onto the puppets (RE-G1b). On by default.
         auto SetCopyAppearance(bool isOn) -> void;
@@ -75,6 +85,8 @@ export namespace Engine::Base::Puppet::State
     private:
         std::atomic<std::uint32_t> m_PendingSpawns{ 0 };
         std::atomic<bool> m_IsDeleteAllPending{ false };
+        std::atomic<bool> m_IsSpawnUntilFailPending{ false };
+        std::atomic<bool> m_IsNoWeapon{ false };
         std::atomic<float> m_Offset{ k_OffsetDefault };
         std::atomic<bool> m_IsPhysicsOff{ true };
         std::atomic<bool> m_IsMatrixWrite{ true };

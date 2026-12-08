@@ -71,7 +71,9 @@ namespace
     using Engine::Base::Puppet::Type::ContextRelation;
     using Engine::Base::Puppet::System::ChooseRenderSlotMode;
     using Engine::Base::Puppet::Type::k_RenderSlotModeCount;
+    using Engine::Base::Puppet::System::DescribeFailure;
     using Engine::Base::Puppet::System::DescribeInterpolationBlock;
+    using Engine::Base::Puppet::Type::PuppetFailure;
     using Engine::Base::Puppet::Type::InterpolationBlock;
     using Engine::Base::Puppet::Type::PuppetWritePoint;
     using Engine::Base::Puppet::Type::k_InterpolationBlockCount;
@@ -1032,11 +1034,19 @@ namespace DevTools::Workbench::Viewer::System
         ImGui::SameLine();
         if (ImGui::Button("Puppet: spawn 10")) m_PuppetRequestStore.AddSpawns(10);
 
+        ImGui::SameLine();
+        if (ImGui::Button("Puppet: spawn until fail")) m_PuppetRequestStore.RequestSpawnUntilFail();
+        StatusGuiService::ShowTooltip("Creates one puppet per frame until the engine refuses one or the probe limit is reached, then logs what ran out. Delete all stops it.");
+
         float offset{ m_PuppetRequestStore.GetOffset() };
         if (ImGui::SliderFloat("Puppet: offset (wu)", &offset, k_OffsetMin, k_OffsetMax, "%.2f")) m_PuppetRequestStore.SetOffset(offset);
 
         bool isPhysicsOff{ m_PuppetRequestStore.IsPhysicsOff() };
         if (ImGui::Checkbox("Puppet: physics off", &isPhysicsOff)) m_PuppetRequestStore.SetPhysicsOff(isPhysicsOff);
+
+        bool isNoWeapon{ m_PuppetRequestStore.IsNoWeapon() };
+        if (ImGui::Checkbox("Puppet: no weapon", &isNoWeapon)) m_PuppetRequestStore.SetNoWeapon(isNoWeapon);
+        StatusGuiService::ShowTooltip("Deletes the children of each puppet (its weapon) right after it is created, to measure what a puppet costs with and without it.");
 
         bool isMatrixWrite{ m_PuppetRequestStore.IsMatrixWrite() };
         if (ImGui::Checkbox("Puppet: write matrices", &isMatrixWrite)) m_PuppetRequestStore.SetMatrixWrite(isMatrixWrite);
@@ -1069,6 +1079,18 @@ namespace DevTools::Workbench::Viewer::System
             status.SlotsNoBuffer, status.SlotsInactive, status.SlotsInsideTick, status.SlotsForeign, status.SlotsInvalid);
         ImGui::TextDisabled("slot write: %u puppets, %.1f us, %llu bytes per tick, source invalid %llu, inside tick %llu", status.SlotPuppets,
             static_cast<double>(status.SlotNanoseconds) / 1000.0, status.SlotBytes, status.SlotsSourceInvalid, status.SlotsInsideTick);
+        const auto budget{ m_PuppetStatusStore.GetBudget() };
+        const std::string table{ budget.HasTable ? std::format("{} / {}", budget.TableUsed, budget.TableCapacity) : std::string{ "-" } };
+        const std::string pool{ budget.HasPool ? std::format("{} bytes (last puppet took {} with weapon, kept {})", budget.PoolFree, budget.PoolDeltaCreated, budget.PoolDeltaKept)
+            : std::string{ "-" } };
+        const std::string havok{ budget.HasHavok ? std::format("{} / {}", budget.HavokUsed, budget.HavokCapacity) : std::string{ "-" } };
+        ImGui::TextDisabled("budget: object table %s, pool free %s, Havok %s", table.c_str(), pool.c_str(), havok.c_str());
+        if (budget.Failure != PuppetFailure::None)
+        {
+            const std::string_view failure{ DescribeFailure(budget.Failure) };
+            ImGui::TextDisabled("last failure: %.*s", static_cast<int>(failure.size()), failure.data());
+        }
+
         ImGui::TextDisabled("appearance blocks copied %llu, skipped %llu", status.AppearanceCopied, status.AppearanceSkipped);
         ImGui::TextDisabled("update held for %u puppets, set again by the engine %llu times", status.FrozenPuppets, status.FreezeRestored);
 

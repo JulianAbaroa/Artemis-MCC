@@ -7,6 +7,7 @@ import std;
 namespace
 {
     using Common::Engine::Type::k_NoHandle;
+    using Engine::Base::Puppet::Type::PuppetBudget;
     using Engine::Base::Puppet::Type::PuppetHandles;
     using Engine::Base::Puppet::Type::PuppetStatus;
 }
@@ -30,6 +31,10 @@ export namespace Engine::Base::Puppet::State
         // The handles of the puppets alive, for the thread that draws (RE-G1e). The game thread publishes them when they change.
         auto PublishHandles(const PuppetHandles& handles) -> void;
         auto GetHandles() const -> PuppetHandles;
+
+        // What the engine had left at the last creation or at the failure (RE-G1f).
+        auto PublishBudget(const PuppetBudget& budget) -> void;
+        auto GetBudget() const -> PuppetBudget;
 
     private:
         std::atomic<std::uint32_t> m_Alive{ 0 };
@@ -61,5 +66,8 @@ export namespace Engine::Base::Puppet::State
 
         mutable std::mutex m_HandlesMutex{};
         PuppetHandles m_Handles{};
+
+        mutable std::mutex m_BudgetMutex{};
+        PuppetBudget m_Budget{};
     };
 }
