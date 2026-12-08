@@ -73,6 +73,8 @@ export namespace Engine::Base
 
         using PuppetRequestStore = Engine::Base::Puppet::State::PuppetRequestStore;
         using PuppetStatusStore = Engine::Base::Puppet::State::PuppetStatusStore;
+        using RenderProbeStore = Engine::Base::Puppet::State::RenderProbeStore;
+        using RenderProbeService = Engine::Base::Puppet::System::RenderProbeService;
         using PuppetService = Engine::Base::Puppet::System::PuppetService;
 
     public:
@@ -99,7 +101,8 @@ export namespace Engine::Base
             m_SessionJoinCheckPatch(service.m_Log, m_AOBService, m_LocalUserStore),
             m_ObserverCameraDetour(service.m_Log, m_AOBService, m_CameraOverrideStore),
             m_PlayerSpawnDetour(service.m_Log, m_AOBService, m_LocalSpawnStore),
-            m_FrameClockReader(m_MemoryReaderService, m_AOBService) {}
+            m_FrameClockReader(m_MemoryReaderService, m_AOBService),
+            m_RenderProbeService(service.m_Log, m_MemoryReaderService, m_PuppetStatusStore, m_RenderProbeStore) {}
         ~Layer() = default;
 
         // Not copyable. Members hold references to each other.
@@ -120,6 +123,7 @@ export namespace Engine::Base
         AnnouncerStore m_AnnouncerStore{};
         PuppetRequestStore m_PuppetRequestStore{};
         PuppetStatusStore m_PuppetStatusStore{};
+        RenderProbeStore m_RenderProbeStore{};
 
         // --- System ---
         LifecycleService m_LifecycleService;
@@ -148,5 +152,6 @@ export namespace Engine::Base
         ObserverCameraDetour m_ObserverCameraDetour;
         PlayerSpawnDetour m_PlayerSpawnDetour;
         FrameClockReader m_FrameClockReader;
+        RenderProbeService m_RenderProbeService;
     };
 }

@@ -176,6 +176,11 @@ namespace Engine::Render::System
         m_OnScene.push_back(std::move(handler));
     }
 
+    auto RenderService::OnSceneProbe(SceneProbeHandler handler) -> void
+    {
+        m_OnSceneProbe.push_back(std::move(handler));
+    }
+
     auto RenderService::OnShutdown(ShutdownCallback callback) -> void
     {
         m_OnShutdown.push_back(std::move(callback));
@@ -449,6 +454,8 @@ namespace Engine::Render::System
     {
         try
         {
+            for (const auto& probe : m_OnSceneProbe) probe(stage);
+
             this->HandleSceneDraw(stage);
         }
         catch (...)

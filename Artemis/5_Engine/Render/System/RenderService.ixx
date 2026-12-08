@@ -29,6 +29,7 @@ export namespace Engine::Render::System
         using FrameContext = Engine::Render::Type::FrameContext;
         using FrameHandler = Engine::Render::Type::FrameHandler;
         using SceneHandler = Engine::Render::Type::SceneHandler;
+        using SceneProbeHandler = Engine::Render::Type::SceneProbeHandler;
         using SceneDepthMode = Engine::Render::Type::SceneDepthMode;
         using SceneStage = Engine::Render::Type::SceneStage;
         using SceneStatus = Engine::Render::Type::SceneStatus;
@@ -58,6 +59,11 @@ export namespace Engine::Render::System
         // place they are drawn. At most one draw per frame.
         // note: Runs on the game render thread inside a GpuStateGuard. It returns whether it drew.
         auto OnScene(SceneHandler handler) -> void;
+
+        // Registers a probe that runs at the exit of EVERY call of the opaque color pass 0x26E500 and of the transparent pass 0x26ED8C, before the
+        // checks of the scene point: with the Viewer inactive too, on any view and thread (TEMPORAL RE-G1c). It must only read.
+        // note: Runs on the game render thread. Nothing escapes: an exception is caught and counted (RenderStore::CountSceneFailure).
+        auto OnSceneProbe(SceneProbeHandler handler) -> void;
 
         // Callbacks are called in reverse registration order.
         auto OnShutdown(ShutdownCallback callback) -> void;
@@ -143,6 +149,7 @@ export namespace Engine::Render::System
         std::vector<FrameHandler> m_OnPostFrame{};
         std::vector<FrameHandler> m_OnResize{};
         std::vector<SceneHandler> m_OnScene{};
+        std::vector<SceneProbeHandler> m_OnSceneProbe{};
         bool m_IsSceneLogged{ false };      // thread of Present only
         SceneDepthMode m_LoggedDepthMode{ SceneDepthMode::Own };    // thread of Present only
         bool m_IsOpaqueStageGameDepth{ false };                     // the Opaque stage of the frame drew in the depth of the game, thread of Present only

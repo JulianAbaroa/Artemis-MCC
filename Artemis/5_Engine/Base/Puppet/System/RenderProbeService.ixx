@@ -1,0 +1,91 @@
+export module Engine.Base.Puppet.System:RenderProbe;
+
+import Common.Log.System;
+import Engine.Base.Memory.System;
+import Engine.Base.Puppet.Type;
+import Engine.Base.Puppet.State;
+import std;
+
+export namespace Engine::Base::Puppet::System
+{
+    // return: How two thread contexts relate: Unknown when one was not read, Same for the same address, SameTable for another address with the same
+    // object table (a mirror), Different otherwise.
+    auto CompareContexts(const Engine::Base::Puppet::Type::RenderContextView& render, const Engine::Base::Puppet::Type::RenderContextView& game)
+        -> Engine::Base::Puppet::Type::ContextRelation;
+
+    // return: Whether the cache used is within margin bytes of the limit or past it.
+    auto IsNearCacheLimit(std::int32_t used, std::int32_t limit, std::int32_t margin) -> bool;
+
+    // return: The sample of one read as the record of a frame. The list is full when its count reached its capacity.
+    auto MakeFrameRecord(const Engine::Base::Puppet::Type::RenderCacheSample& sample) -> Engine::Base::Puppet::Type::RenderFrameRecord;
+
+    // return: Both records of the same frame in one: the most used, the most objects, and a full list if either was.
+    auto MergeFrameRecords(const Engine::Base::Puppet::Type::RenderFrameRecord& first, const Engine::Base::Puppet::Type::RenderFrameRecord& second)
+        -> Engine::Base::Puppet::Type::RenderFrameRecord;
+
+    // Adds a frame to the window. When it holds k_RenderWindowFrames the oldest one goes.
+    auto PushRenderFrame(Engine::Base::Puppet::Type::RenderFrameWindow& window, const Engine::Base::Puppet::Type::RenderFrameRecord& record) -> void;
+
+    // return: The most used and the most objects of the frames in the window, and how many were near the limit or had the list full.
+    auto SummarizeRenderWindow(const Engine::Base::Puppet::Type::RenderFrameWindow& window) -> Engine::Base::Puppet::Type::RenderWindowSummary;
+
+    // return: Whether a frame is near the limit: the cache within k_NearLimitMargin of the normal limit, or the list full.
+    auto IsFrameNearLimit(const Engine::Base::Puppet::Type::RenderFrameRecord& record) -> bool;
+
+    // TEMPORAL RE-G1c (A22 sec. 8): measures what the thread that draws sees. Read only: nothing is written into the engine.
+    // At each point of the frame (the exit of the opaque color pass 0x26E500, and Present) it reads the thread context of the thread, the globals of the
+    // render, the slot of the first puppet, the cache allocator of the frame and the list of objects to draw. At Present it closes the frame, keeps a
+    // window of 600 frames, publishes the reading and logs it.
+    // note: Both points run on the thread that draws, one at a time (a mutex keeps them apart). It takes no lock the game thread uses and never waits for it.
+    // Every read is guarded, so a bad address gives no value and never a fault.
+    class RenderProbeService
+    {
+    private:
+        using Log = Common::Log::System::Log;
+        using steady_clock = std::chrono::steady_clock;
+
+        using MemoryReaderService = Engine::Base::Memory::System::MemoryReaderService;
+        using PuppetStatusStore = Engine::Base::Puppet::State::PuppetStatusStore;
+        using RenderProbeStore = Engine::Base::Puppet::State::RenderProbeStore;
+        using RenderFrameRecord = Engine::Base::Puppet::Type::RenderFrameRecord;
+        using RenderFrameWindow = Engine::Base::Puppet::Type::RenderFrameWindow;
+        using RenderProbePoint = Engine::Base::Puppet::Type::RenderProbePoint;
+        using RenderProbeReading = Engine::Base::Puppet::Type::RenderProbeReading;
+        using RenderCacheSample = Engine::Base::Puppet::Type::RenderCacheSample;
+
+    public:
+        RenderProbeService(Log& log, MemoryReaderService& reader, PuppetStatusStore& puppetStatusStore, RenderProbeStore& store) :
+            m_Log(log), m_Reader(reader), m_PuppetStatusStore(puppetStatusStore), m_Store(store) {}
+        ~RenderProbeService() = default;
+
+        RenderProbeService(const RenderProbeService&) = delete;
+        auto operator=(const RenderProbeService&) -> RenderProbeService& = delete;
+
+        // Reads at one point of the frame. At Present it also closes the frame.
+        // param point: Where in the frame this read is made.
+        // param ownContext: The thread context of the calling thread, 0 if it has none.
+        // param gameContext: The thread context the game thread published, 0 if none.
+        auto Sample(RenderProbePoint point, std::uintptr_t ownContext, std::uintptr_t gameContext) -> void;
+
+    private:
+        auto ReadModule() -> std::uintptr_t;
+        auto ReadCache(std::uintptr_t module) -> RenderCacheSample;
+        auto CloseFrame() -> void;
+        auto LogReading(const RenderProbeReading& reading, bool isPuppetLine) -> void;
+
+        Log& m_Log;
+        MemoryReaderService& m_Reader;
+        PuppetStatusStore& m_PuppetStatusStore;
+        RenderProbeStore& m_Store;
+
+        std::mutex m_Mutex{};
+        std::uintptr_t m_Module{ 0 };
+        bool m_IsWarned{ false };
+        RenderProbeReading m_Reading{};
+        RenderFrameWindow m_Window{};
+        RenderFrameRecord m_FrameRecord{};
+        bool m_IsFrameRecorded{ false };
+        steady_clock::time_point m_LastPuppetLog{};
+        steady_clock::time_point m_LastCacheLog{};
+    };
+}

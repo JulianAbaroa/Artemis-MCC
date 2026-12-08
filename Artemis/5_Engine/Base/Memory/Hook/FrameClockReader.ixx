@@ -31,6 +31,9 @@ export namespace Engine::Base::Memory::Hook
         // return: The clock, with Source None when no context can be read.
         auto Read(std::uintptr_t publishedContext) -> FrameClock;
 
+        // return: The thread context of the calling thread, or 0 when it has none.
+        auto ReadOwnContext() -> std::uintptr_t;
+
         // Reads the clock of one thread context.
         // param context: Thread context of the engine.
         // param interpolationBuffer: Address of the global that holds the interpolation buffer pointer, 0 to leave the interpolation unknown.
@@ -39,6 +42,7 @@ export namespace Engine::Base::Memory::Hook
 
     private:
         auto ReadInterpolation(std::uintptr_t context, std::uintptr_t interpolationBuffer) -> InterpolationState;
+        auto UpdateModule(std::uintptr_t module) -> void;
 
         MemoryReaderService& m_Reader;
         AOBService& m_AOBService;

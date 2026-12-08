@@ -1,10 +1,12 @@
 export module Engine.Base.Puppet.State:Status;
 
+import Common.Engine.Type;
 import Engine.Base.Puppet.Type;
 import std;
 
 namespace
 {
+    using Common::Engine::Type::k_NoHandle;
     using Engine::Base::Puppet::Type::PuppetStatus;
 }
 
@@ -40,5 +42,6 @@ export namespace Engine::Base::Puppet::State
         std::atomic<std::uint64_t> m_SlotsInvalid{ 0 };
         std::atomic<std::uint64_t> m_AppearanceCopied{ 0 };
         std::atomic<std::uint64_t> m_AppearanceSkipped{ 0 };
+        std::atomic<std::uint32_t> m_FirstHandle{ k_NoHandle };
     };
 }

@@ -417,6 +417,9 @@ export namespace Engine::Render::Type
 
     // Handler that draws the 3D passes of the overlay at the scene point. return: True if it drew.
     using SceneHandler = std::function<bool(const FrameContext&)>;
+
+    // A read-only probe at the exit of a pass of the scene points (RE-G1c): it gets the stage.
+    using SceneProbeHandler = std::function<void(SceneStage)>;
     using ShutdownCallback = std::function<void()>;
 
     // Longest wait of a render hook for the frame in flight when it is removed.
