@@ -117,6 +117,7 @@ export namespace Mod
         DevTools::Viewer::Access::Type::EngineAccess m_EngineAccess{
             .m_RenderService = m_Render.m_RenderService,
             .m_RenderStore = m_Render.m_RenderStore,
+            .m_DrawCaptureStore = m_Render.m_DrawCaptureStore,
             .m_InputService = m_Render.m_InputService,
             .m_CaptureStore = m_Capture.m_CaptureStore,
             .m_OracleStore = m_Capture.m_OracleStore,

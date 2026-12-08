@@ -30,6 +30,9 @@ namespace Engine::Render::Hook
 
             self->m_TelemetryStore.RecordPresent();
             self->m_RenderStore.SetPresentThread(GetCurrentThreadId());
+
+            // The frame boundary of the draw capture (RE-G2a), before the overlay draws of this Present.
+            self->m_DrawCaptureService.OnPresent();
             self->m_RenderStore.EndFrame();
             self->m_RenderService.PresentFrame(swapChain);
             self->m_RenderStore.NextPresentFrame();

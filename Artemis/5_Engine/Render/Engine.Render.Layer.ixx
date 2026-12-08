@@ -2,6 +2,9 @@ export module Engine.Render.Layer;
 
 import Services.Layer;
 import Engine.Base.Layer;
+import Engine.Render.DrawCapture.State;
+import Engine.Render.DrawCapture.System;
+import Engine.Render.DrawCapture.Hook;
 import Engine.Render.State;
 import Engine.Render.System;
 import Engine.Render.Hook;
@@ -22,6 +25,9 @@ export namespace Engine::Render
         using ResizeBuffersDetour = Engine::Render::Hook::ResizeBuffersDetour;
         using ChudDetour = Engine::Render::Hook::ChudDetour;
         using FirstPersonDetour = Engine::Render::Hook::FirstPersonDetour;
+        using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
+        using DrawCaptureService = Engine::Render::DrawCapture::System::DrawCaptureService;
+        using DrawContextDetour = Engine::Render::DrawCapture::Hook::DrawContextDetour;
 
         using InputService = Engine::Render::Window::System::InputService;
         using GetRawInputDataDetour = Engine::Render::Window::Hook::GetRawInputDataDetour;
@@ -32,12 +38,14 @@ export namespace Engine::Render
             m_InputService(service.m_Log),
             m_RenderService(service.m_Log, m_RenderStore),
             m_SwapChainLocator(service.m_Log),
+            m_DrawCaptureService(service.m_Log, m_RenderStore, m_DrawCaptureStore, base.m_PuppetRequestStore, base.m_RenderProbeService, service.m_SettingsStore),
             m_GetRawInputDataDetour(service.m_Log, service.m_SettingsStore),
             m_WndProcDetour(service.m_Log, m_InputService, base.m_LifecycleStore, base.m_LifecycleService),
-            m_PresentDetour(service.m_Log, service.m_TelemetryStore, m_RenderStore, m_RenderService, m_SwapChainLocator),
+            m_PresentDetour(service.m_Log, service.m_TelemetryStore, m_RenderStore, m_RenderService, m_SwapChainLocator, m_DrawCaptureService),
             m_ResizeBuffersDetour(service.m_Log, m_RenderStore, m_RenderService, m_SwapChainLocator),
             m_ChudDetour(service.m_Log, base.m_AOBService, m_RenderStore, m_RenderService),
-            m_FirstPersonDetour(service.m_Log, base.m_AOBService, m_RenderStore, m_RenderService, base.m_CameraOverrideStore) {}
+            m_FirstPersonDetour(service.m_Log, base.m_AOBService, m_RenderStore, m_RenderService, base.m_CameraOverrideStore),
+            m_DrawContextDetour(service.m_Log, m_RenderStore, m_RenderService, m_DrawCaptureStore, m_DrawCaptureService) {}
         ~Layer() = default;
 
         // Not copyable. Members hold references to each other.
@@ -47,10 +55,14 @@ export namespace Engine::Render
         // --- State ---
         RenderStore m_RenderStore{};
 
+        // The draw capture of the probe RE-G2a: its request, mode and status.
+        DrawCaptureStore m_DrawCaptureStore{};
+
         // --- System ---
         InputService m_InputService;
         RenderService m_RenderService;
         SwapChainLocator m_SwapChainLocator;
+        DrawCaptureService m_DrawCaptureService;
 
         // --- Hook ---
         GetRawInputDataDetour m_GetRawInputDataDetour;
@@ -59,5 +71,6 @@ export namespace Engine::Render
         ResizeBuffersDetour m_ResizeBuffersDetour;
         ChudDetour m_ChudDetour;
         FirstPersonDetour m_FirstPersonDetour;
+        DrawContextDetour m_DrawContextDetour;
     };
 }

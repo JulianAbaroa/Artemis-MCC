@@ -148,6 +148,9 @@ namespace Mod
             m_Render.m_ChudDetour.Install();
             m_Render.m_FirstPersonDetour.Install();
 
+            // The draw capture was stopped by the unhook of the previous engine, if there was one.
+            m_Render.m_DrawCaptureService.Resume();
+
             // The camera of the game is built by code of the game module too: its hook goes in and out with the engine.
             m_Base.m_ObserverCameraDetour.Install();
 
@@ -180,6 +183,9 @@ namespace Mod
 
             // The puppets are not deleted here and there is no Release: at a map unload the engine deletes every object itself, and when the DLL is
             // ejected in the middle of a match they stay in the running match as idle bipeds until the map unloads.
+            // A capture in progress has the object hidden: it is stopped and the object is shown again by the game thread before the probe goes.
+            m_Render.m_DrawCaptureService.Stop();
+            m_Base.m_PuppetService.ReleaseHide(k_PovReleaseTimeout);
             m_Base.m_PuppetService.Uninstall();
             m_Base.m_PlayerSpawnDetour.Uninstall();
             m_Base.m_ObserverCameraDetour.Uninstall();
@@ -209,6 +215,9 @@ namespace Mod
         // The game window is only known once the swap chain is bound.
         m_Render.m_RenderService.OnInitialized([this](const FrameContext& frame) {
             m_Render.m_WndProcDetour.Install(frame.Window);
+
+            // The draw methods are hooked by the vtable of the context, which is only known once the swap chain is bound (TEMPORAL RE-G2a).
+            m_Render.m_DrawContextDetour.Install(frame.Context);
         });
 
         m_Base.m_LifecycleService.OnShutdown([this] {
@@ -246,6 +255,7 @@ namespace Mod
 
         m_Render.m_FirstPersonDetour.Uninstall();
         m_Render.m_ChudDetour.Uninstall();
+        m_Render.m_DrawContextDetour.Uninstall();
         m_Render.m_PresentDetour.Uninstall();
         m_Render.m_ResizeBuffersDetour.Uninstall();
 

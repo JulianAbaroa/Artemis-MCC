@@ -1,0 +1,6 @@
+export module Engine.Render.DrawCapture.System;
+
+export import :Decision;
+export import :Reader;
+export import :Dump;
+export import :Service;

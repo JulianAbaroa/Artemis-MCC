@@ -21,6 +21,7 @@ import Engine.Base.Puppet.System;
 import Engine.Capture.State;
 import Engine.Capture.Oracle.State;
 import Bridge.Transport.System;
+import Engine.Render.DrawCapture.State;
 import Engine.Render.State;
 import Engine.Render.System;
 import std;
@@ -60,6 +61,7 @@ namespace
     using Engine::Capture::State::CaptureStore;
     using Engine::Capture::Oracle::State::OracleStore;
     using Bridge::Transport::System::BridgeService;
+    using Engine::Render::DrawCapture::State::DrawCaptureStore;
     using Engine::Render::State::RenderStore;
     using Engine::Render::System::RenderService;
 }
@@ -72,6 +74,9 @@ export namespace DevTools::Viewer::Access::Type
     {
         RenderService& m_RenderService;
         RenderStore& m_RenderStore;
+
+        // The request and the status of the draw capture (TEMPORAL RE-G2a): the Viewer asks, the render thread captures and publishes.
+        DrawCaptureStore& m_DrawCaptureStore;
         InputService& m_InputService;
         CaptureStore& m_CaptureStore;
         OracleStore& m_OracleStore;

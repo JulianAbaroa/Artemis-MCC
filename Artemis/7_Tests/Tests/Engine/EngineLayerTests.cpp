@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include <d3d11.h>
 
+import Common.Engine.Type;
 import Common.Log.System;
 import Common.Log.Type;
 import Control.Action.Type;
@@ -11,6 +12,8 @@ import Engine.Capture.Layer;
 import Engine.Control.Layer;
 import Engine.Match.Layer;
 import Engine.Render.Layer;
+import Engine.Render.DrawCapture.State;
+import Engine.Render.DrawCapture.Type;
 import Engine.Render.State;
 import Engine.Render.System;
 import Engine.Render.Type;
@@ -52,6 +55,43 @@ namespace
     using Tests::Support::Log::CollectingSink;
 
     volatile int s_HookSink{ 0 };
+
+    // The four draw methods of a fake context, for the test of the draw hooks: each one counts its calls. Long enough for the trampoline of MinHook.
+    volatile std::uint32_t s_FakeDrawCalls{ 0 };
+
+    __declspec(noinline) auto __stdcall FakeDrawIndexed(ID3D11DeviceContext*, UINT indexCount, UINT, INT) -> void
+    {
+        s_FakeDrawCalls = s_FakeDrawCalls + 1;
+        s_HookSink = static_cast<int>(indexCount);
+        s_HookSink = s_HookSink + 1;
+    }
+
+    __declspec(noinline) auto __stdcall FakeDraw(ID3D11DeviceContext*, UINT vertexCount, UINT) -> void
+    {
+        s_FakeDrawCalls = s_FakeDrawCalls + 1;
+        s_HookSink = static_cast<int>(vertexCount);
+        s_HookSink = s_HookSink + 2;
+    }
+
+    __declspec(noinline) auto __stdcall FakeDrawIndexedInstanced(ID3D11DeviceContext*, UINT indexCount, UINT, UINT, INT, UINT) -> void
+    {
+        s_FakeDrawCalls = s_FakeDrawCalls + 1;
+        s_HookSink = static_cast<int>(indexCount);
+        s_HookSink = s_HookSink + 3;
+    }
+
+    __declspec(noinline) auto __stdcall FakeDrawInstanced(ID3D11DeviceContext*, UINT vertexCount, UINT, UINT, UINT) -> void
+    {
+        s_FakeDrawCalls = s_FakeDrawCalls + 1;
+        s_HookSink = static_cast<int>(vertexCount);
+        s_HookSink = s_HookSink + 4;
+    }
+
+    // A context that is only a vtable.
+    struct FakeContext
+    {
+        void** Vtable{ nullptr };
+    };
 
     // Function the test hooks. Long enough for the trampoline of MinHook.
     __declspec(noinline) auto HookTarget(int value) -> int
@@ -786,4 +826,92 @@ TEST(EngineLayerTests, ABindOutsideTheStageOrWithoutAReadyPipelineBindsNothing)
     EXPECT_FALSE(pipeline.Bind(nullptr, VertexLayout::Colored, SurfaceMode::Opaque));
     EXPECT_FALSE(pipeline.Bind(nullptr, VertexLayout::Colored, SurfaceMode::Translucent));
     EXPECT_FALSE(pipeline.BindLines(nullptr, VertexLayout::Colored, SurfaceMode::Overlay));
+}
+
+TEST(EngineLayerTests, AStoppedDrawCaptureAsksForNoHideAndTurnsNoModeOnUntilItIsResumed)
+{
+    Services::Layer service{};
+    Engine::Base::Layer base{ service };
+    Engine::Render::Layer render{ service, base };
+
+    base.m_PuppetRequestStore.SetHideAvailable(true);
+    render.m_DrawCaptureService.Stop();
+    render.m_DrawCaptureStore.Request(0x10005);
+    render.m_DrawCaptureService.OnPresent();
+    render.m_DrawCaptureService.OnPresent();
+    EXPECT_EQ(render.m_DrawCaptureStore.GetMode(), Engine::Render::DrawCapture::Type::DrawCaptureMode::None);
+    EXPECT_EQ(base.m_PuppetRequestStore.GetHideRequest().Handle, Common::Engine::Type::k_NoHandle);
+
+    // Resumed, the capture that was in progress is gone and the request that was waiting starts one: frame A signs draws.
+    render.m_DrawCaptureService.Resume();
+    render.m_DrawCaptureStore.Request(0x10005);
+    render.m_DrawCaptureService.OnPresent();
+    EXPECT_EQ(render.m_DrawCaptureStore.GetMode(), Engine::Render::DrawCapture::Type::DrawCaptureMode::Signatures);
+}
+
+TEST(EngineLayerTests, TheDrawHooksReachTheOriginalOutsideAndInsideACaptureFrameAndCostLittleOutside)
+{
+    using Engine::Render::DrawCapture::State::DrawCaptureStore;
+    using Engine::Render::DrawCapture::Type::DrawCaptureMode;
+    using Engine::Render::DrawCapture::Type::DrawFunction;
+    using Engine::Render::DrawCapture::Type::DrawIndexedFunction;
+    using Engine::Render::DrawCapture::Type::DrawIndexedInstancedFunction;
+    using Engine::Render::DrawCapture::Type::DrawInstancedFunction;
+
+    Services::Layer service{};
+    Engine::Base::Layer base{ service };
+    Engine::Render::Layer render{ service, base };
+
+    ASSERT_EQ(MH_Initialize(), 0);
+
+    std::array<void*, 22> vtable{};
+    vtable[12] = reinterpret_cast<void*>(&FakeDrawIndexed);
+    vtable[13] = reinterpret_cast<void*>(&FakeDraw);
+    vtable[20] = reinterpret_cast<void*>(&FakeDrawIndexedInstanced);
+    vtable[21] = reinterpret_cast<void*>(&FakeDrawInstanced);
+    FakeContext fake{ vtable.data() };
+    ID3D11DeviceContext* context{ reinterpret_cast<ID3D11DeviceContext*>(&fake) };
+
+    volatile DrawIndexedFunction drawIndexed{ reinterpret_cast<DrawIndexedFunction>(vtable[12]) };
+    volatile DrawFunction draw{ reinterpret_cast<DrawFunction>(vtable[13]) };
+    volatile DrawIndexedInstancedFunction drawIndexedInstanced{ reinterpret_cast<DrawIndexedInstancedFunction>(vtable[20]) };
+    volatile DrawInstancedFunction drawInstanced{ reinterpret_cast<DrawInstancedFunction>(vtable[21]) };
+
+    constexpr std::uint32_t k_Calls{ 5'000'000 };
+    const auto measure = [&]
+    {
+        const auto start{ std::chrono::steady_clock::now() };
+        for (std::uint32_t i{ 0 }; i < k_Calls; ++i) drawIndexed(context, 6, 0, 0);
+        return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count() / k_Calls;
+    };
+
+    const double unhookedNanoseconds{ measure() };
+
+    ASSERT_TRUE(render.m_DrawContextDetour.Install(context));
+    s_FakeDrawCalls = 0;
+
+    // Outside a capture frame (mode None) and inside one (the fake context is not the one of the render store, so the capture takes nothing): every
+    // call still reaches the original.
+    for (const DrawCaptureMode mode : { DrawCaptureMode::None, DrawCaptureMode::Signatures, DrawCaptureMode::Full })
+    {
+        render.m_DrawCaptureStore.SetMode(mode);
+        drawIndexed(context, 6, 0, 0);
+        draw(context, 3, 0);
+        drawIndexedInstanced(context, 6, 2, 0, 0, 0);
+        drawInstanced(context, 3, 2, 0, 0);
+    }
+    EXPECT_EQ(s_FakeDrawCalls, 12u);
+
+    render.m_DrawCaptureStore.SetMode(DrawCaptureMode::None);
+    const double hookedNanoseconds{ measure() };
+    std::cout << "[ cost     ] draw call outside a capture: " << unhookedNanoseconds << " ns without the hook, " << hookedNanoseconds << " ns with it ("
+              << (hookedNanoseconds - unhookedNanoseconds) << " ns more)\n";
+    EXPECT_LT(hookedNanoseconds - unhookedNanoseconds, 200.0);
+
+    render.m_DrawContextDetour.Uninstall();
+    s_FakeDrawCalls = 0;
+    drawIndexed(context, 6, 0, 0);
+    EXPECT_EQ(s_FakeDrawCalls, 1u);
+
+    MH_Uninitialize();
 }

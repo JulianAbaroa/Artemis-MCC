@@ -47,6 +47,9 @@ namespace
     using Engine::Base::Puppet::Type::k_InterpolationSlotVectorsOffset;
     using Engine::Base::Puppet::System::ComputeMirrorDistances;
     using Engine::Base::Puppet::System::DecideFreeze;
+    using Engine::Base::Puppet::System::DecideObjectHide;
+    using Engine::Base::Puppet::Type::ObjectHide;
+    using Engine::Base::Puppet::Type::ObjectHideAction;
     using Engine::Base::Puppet::System::DecideWriteAfterSim;
     using Engine::Base::Puppet::System::IsEntrySaltValid;
     using Engine::Base::Puppet::Type::NodeTranslations;
@@ -841,4 +844,41 @@ TEST(PuppetProbeTests, TheStatusStoreGivesBackTheBudgetPublished)
     EXPECT_EQ(budget.HavokUsed, 0x118);
     EXPECT_EQ(budget.HavokCapacity, 0x5DC);
     EXPECT_EQ(budget.Failure, PuppetFailure::Pool);
+}
+
+TEST(PuppetProbeTests, TheObjectHideIsCalledOnlyForALiveObjectWhoseStateChanged)
+{
+    const ObjectHide shown{ .Handle = 0x10005, .IsHidden = false };
+    const ObjectHide hidden{ .Handle = 0x10005, .IsHidden = true };
+
+    EXPECT_EQ(DecideObjectHide(shown, shown, true), ObjectHideAction::None);
+    EXPECT_EQ(DecideObjectHide(hidden, hidden, false), ObjectHideAction::None);
+    EXPECT_EQ(DecideObjectHide(hidden, shown, true), ObjectHideAction::Call);
+    EXPECT_EQ(DecideObjectHide(shown, hidden, true), ObjectHideAction::Call);
+
+    // A dead object or no object is taken as applied without calling the engine.
+    EXPECT_EQ(DecideObjectHide(hidden, shown, false), ObjectHideAction::Drop);
+    EXPECT_EQ(DecideObjectHide(ObjectHide{}, hidden, true), ObjectHideAction::Drop);
+    EXPECT_EQ(DecideObjectHide(shown, ObjectHide{}, true), ObjectHideAction::Call);
+}
+
+TEST(PuppetProbeTests, TheHideRequestAndWhatWasAppliedAreKeptWholeAndDroppedByCleanup)
+{
+    PuppetRequestStore store{};
+    EXPECT_FALSE(store.IsHideAvailable());
+    EXPECT_EQ(store.GetHideRequest().Handle, k_NoHandle);
+    EXPECT_FALSE(store.GetHideApplied().IsHidden);
+
+    store.SetHideAvailable(true);
+    store.SetHideRequest(ObjectHide{ .Handle = 0xABCD0012, .IsHidden = true });
+    EXPECT_EQ(store.GetHideRequest(), (ObjectHide{ .Handle = 0xABCD0012, .IsHidden = true }));
+    EXPECT_EQ(store.GetHideApplied().Handle, k_NoHandle);
+
+    store.SetHideApplied(store.GetHideRequest());
+    EXPECT_EQ(store.GetHideApplied(), store.GetHideRequest());
+
+    store.Cleanup();
+    EXPECT_EQ(store.GetHideRequest(), ObjectHide{});
+    EXPECT_EQ(store.GetHideApplied(), ObjectHide{});
+    EXPECT_TRUE(store.IsHideAvailable());
 }

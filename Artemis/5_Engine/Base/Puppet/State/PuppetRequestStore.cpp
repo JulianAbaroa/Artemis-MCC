@@ -8,11 +8,24 @@ import std;
 namespace
 {
     using Common::Engine::Type::k_NoHandle;
+    using Engine::Base::Puppet::Type::ObjectHide;
     using Engine::Base::Puppet::Type::PuppetWritePoint;
     using Engine::Base::Puppet::Type::RenderSlotMode;
     using Engine::Base::Puppet::Type::k_OffsetDefault;
     using Engine::Base::Puppet::Type::k_OffsetMax;
     using Engine::Base::Puppet::Type::k_OffsetMin;
+
+    constexpr std::uint64_t k_HiddenBit{ 1ull << 32 };
+
+    auto PackHide(const ObjectHide& hide) -> std::uint64_t
+    {
+        return static_cast<std::uint64_t>(hide.Handle) | (hide.IsHidden ? k_HiddenBit : 0);
+    }
+
+    auto UnpackHide(std::uint64_t packed) -> ObjectHide
+    {
+        return ObjectHide{ .Handle = static_cast<std::uint32_t>(packed), .IsHidden = (packed & k_HiddenBit) != 0 };
+    }
 }
 
 namespace Engine::Base::Puppet::State
@@ -137,8 +150,45 @@ namespace Engine::Base::Puppet::State
         return m_SourceBiped.load(std::memory_order_relaxed);
     }
 
+    auto PuppetRequestStore::SetHideAvailable(bool isAvailable) -> void
+    {
+        m_IsHideAvailable.store(isAvailable, std::memory_order_relaxed);
+    }
+
+    auto PuppetRequestStore::IsHideAvailable() const -> bool
+    {
+        return m_IsHideAvailable.load(std::memory_order_relaxed);
+    }
+
+    auto PuppetRequestStore::SetHideRequest(const ObjectHide& request) -> void
+    {
+        m_HideRequest.store(PackHide(request), std::memory_order_release);
+    }
+
+    auto PuppetRequestStore::GetHideRequest() const -> ObjectHide
+    {
+        return UnpackHide(m_HideRequest.load(std::memory_order_acquire));
+    }
+
+    auto PuppetRequestStore::SetHideApplied(const ObjectHide& applied) -> void
+    {
+        m_HideApplied.store(PackHide(applied), std::memory_order_release);
+    }
+
+    auto PuppetRequestStore::GetHideApplied() const -> ObjectHide
+    {
+        return UnpackHide(m_HideApplied.load(std::memory_order_acquire));
+    }
+
+    auto PuppetRequestStore::ClearHide() -> void
+    {
+        m_HideRequest.store(PackHide(ObjectHide{}), std::memory_order_release);
+        m_HideApplied.store(PackHide(ObjectHide{}), std::memory_order_release);
+    }
+
     auto PuppetRequestStore::Cleanup() -> void
     {
+        this->ClearHide();
         m_PendingSpawns.store(0, std::memory_order_relaxed);
         m_IsDeleteAllPending.store(false, std::memory_order_relaxed);
         m_IsSpawnUntilFailPending.store(false, std::memory_order_relaxed);

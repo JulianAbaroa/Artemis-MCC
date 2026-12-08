@@ -318,6 +318,12 @@ namespace Engine::Base::Puppet::System
         return nodes;
     }
 
+    auto RenderProbeService::ReadMirrorNodes(std::uint32_t handle) -> NodeTranslations
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        return this->ReadNodes(m_Reading.Render, handle);
+    }
+
     auto RenderProbeService::ReadMirror(const PuppetStatus& status) -> RenderMirrorView
     {
         RenderMirrorView view{ .Delta = status.FirstDelta };

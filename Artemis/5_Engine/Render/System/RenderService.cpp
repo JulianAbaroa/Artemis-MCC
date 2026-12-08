@@ -374,6 +374,7 @@ namespace Engine::Render::System
         const char* stage) -> void
     {
         const FrameContext frame = this->MakeContext(false);
+        const DrawCaptureStore::OverlayScope overlayScope{};
 
         for (const auto& handler : handlers)
         {
@@ -432,6 +433,7 @@ namespace Engine::Render::System
 
         {
             GpuStateGuard guard{ context };
+            const DrawCaptureStore::OverlayScope overlayScope{};
 
             for (const auto& handler : m_OnScene)
             {

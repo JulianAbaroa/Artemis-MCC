@@ -8,6 +8,7 @@ export module Engine.Render.System:RenderService;
 
 import Common.Log.System;
 import Engine.Render.Type;
+import Engine.Render.DrawCapture.State;
 import Engine.Render.State;
 import std;
 
@@ -39,9 +40,11 @@ export namespace Engine::Render::System
         using SceneTargetSample = Engine::Render::Type::SceneTargetSample;
         using ShutdownCallback = Engine::Render::Type::ShutdownCallback;
 
+        using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
         using RenderStore = Engine::Render::State::RenderStore;
 
     public:
+        // note: The frame and scene handlers run inside a DrawCaptureStore::OverlayScope (a thread local mark), so the draw capture does not take their draws (RE-G2a).
         RenderService(Log& log, RenderStore& renderStore) :
             m_Log(log), m_RenderStore(renderStore) {}
         ~RenderService() = default;

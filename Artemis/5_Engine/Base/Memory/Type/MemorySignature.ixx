@@ -588,6 +588,17 @@ export namespace Engine::Base::Memory::Type::Signature
 
     inline constexpr std::uint32_t k_ObjectDeleteRva{ 0x46F0B0 };
 
+    // Hides an object or shows it again (object_hide, RE-G2a): void(uint32 handle, bool isHidden).
+    // note: Read from haloreach.dll (md5 012f4079af9a8bb0f624c178af8e0753) on 2026-12-08, the rip-relative load of the TLS index left as ??.
+    // A prologue that does not match only makes the capture refuse with an ERROR.
+    inline constexpr Signature k_ObjectHidePrologue
+    {
+        "ObjectHidePrologue",
+        "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30 44 8B 05 ?? ?? ?? ?? 65 48 8B 04 25 58 00 00 00"
+    };
+
+    inline constexpr std::uint32_t k_ObjectHideRva{ 0x4716DC };
+
     // Same rule for the four functions of the puppet probe.
     inline constexpr std::uint32_t k_PuppetWindow{ 0 };
 }

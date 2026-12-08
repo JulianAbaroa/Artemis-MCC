@@ -6,6 +6,7 @@ module Engine.Render.Hook;
 import :FirstPerson;
 
 import Engine.Base.Hook.System;
+import Engine.Render.DrawCapture.System;
 import std;
 
 namespace
@@ -28,6 +29,9 @@ namespace
     using Engine::Base::Memory::Type::Signature::k_TransparentPassPrologue;
     using Engine::Base::Memory::Type::Signature::k_TransparentPassRva;
 
+    using Engine::Render::DrawCapture::State::DrawCaptureStore;
+    using Engine::Render::DrawCapture::System::EncodePassMark;
+    using Engine::Render::DrawCapture::Type::PassKind;
     using Engine::Render::Type::SceneStage;
 
     // The first local player, the only user that is ever changed.
@@ -84,6 +88,7 @@ namespace Engine::Render::Hook
         }
 
         RenderStore::HookScope scope{ self->m_RenderStore };
+        const DrawCaptureStore::PassScope passScope{ EncodePassMark(PassKind::Depth, pass) };
 
         const std::optional<MaskPairKind> maskPair{ self->m_RenderService.BeginMaskCopy(pass) };
 
@@ -106,7 +111,10 @@ namespace Engine::Render::Hook
 
         RenderStore::HookScope scope{ self->m_RenderStore };
 
-        if (s_OriginalOpaque != nullptr) s_OriginalOpaque(view);
+        {
+            const DrawCaptureStore::PassScope passScope{ EncodePassMark(PassKind::Opaque, 0) };
+            if (s_OriginalOpaque != nullptr) s_OriginalOpaque(view);
+        }
 
         self->m_RenderService.OnSceneDraw(SceneStage::Opaque);
     }
@@ -125,7 +133,10 @@ namespace Engine::Render::Hook
 
         RenderStore::HookScope scope{ self->m_RenderStore };
 
-        if (s_OriginalTransparent != nullptr) s_OriginalTransparent(view);
+        {
+            const DrawCaptureStore::PassScope passScope{ EncodePassMark(PassKind::Transparent, 0) };
+            if (s_OriginalTransparent != nullptr) s_OriginalTransparent(view);
+        }
 
         self->m_RenderService.OnSceneDraw(SceneStage::Translucent);
     }
