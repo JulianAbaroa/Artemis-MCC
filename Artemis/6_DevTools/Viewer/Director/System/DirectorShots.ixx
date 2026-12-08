@@ -57,6 +57,10 @@ export namespace DevTools::Viewer::Director::System
     // param hitDistance: The distance the ray of the pivot to the eye found a wall at.
     auto ClampToWall(const Common::Math::Type::Vec3& pivot, const Common::Math::Type::Vec3& eye, std::optional<float> hitDistance) -> Common::Math::Type::Vec3;
 
+    // return: The eye kept at most maxDistance from the pivot along the way to it, as it is when it is already that close. It is what the camera does with no
+    // answer of the AI thread: it may not go farther from the head than it was kept the frame before, so it never pops out of a wall it was cut by (D418 A3).
+    auto LimitEyeDistance(const Common::Math::Type::Vec3& pivot, const Common::Math::Type::Vec3& eye, float maxDistance) -> Common::Math::Type::Vec3;
+
     // return: The answer of the AI thread the follow camera may use: the last one when it is for the same player, was cast along a direction whose cosine with
     // the direction now is above k_FollowWallMinCosine, covers the length now and is not older than k_FollowWallResultSeconds. Nothing otherwise, and then
     // the camera is not cut by walls in that frame.

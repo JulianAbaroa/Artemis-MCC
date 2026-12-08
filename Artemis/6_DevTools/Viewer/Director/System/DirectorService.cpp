@@ -274,6 +274,7 @@ namespace DevTools::Viewer::Director::System
         m_FollowHorizontal.reset();
         m_FollowTime.reset();
         m_WallRequest.reset();
+        m_FollowKeptDistance.reset();
 
         if (!position)
         {
@@ -426,7 +427,9 @@ namespace DevTools::Viewer::Director::System
             if (!m_FollowAim)
             {
                 m_Store.SetStatus(std::move(status));
-                return DirectorFrame{ .IsPlaying = true };
+
+                // note: The ray goes out even without a pose: the answer is what starts the shot (A3).
+                return DirectorFrame{ .IsPlaying = true, .Wall = m_WallRequest };
             }
         }
 
@@ -491,9 +494,24 @@ namespace DevTools::Viewer::Director::System
 
         FollowAim smoothed{ SmoothFollow(m_FollowAim, desired, dt, shot.FollowLagSeconds) };
 
-        // note: The walls come from the AI thread (D418): the answer to the ray of an earlier frame, if it is for this agent and a direction close to this one,
-        // cuts the eye after the spring, and what it gives is what is kept (the camera comes in at once and goes out with the spring). This frame's ray, from
-        // the head of the agent without the render offset, goes out in the frame for the next tick.
+        // note: The walls come from the AI thread (D418). The ray of this frame goes along the WANTED pose (before the spring and the wall), so it never
+        // depends on what the wall did to the camera (A3: asking from the clamped eye made the ray shorter than the wall and the camera flip). The answer to
+        // the ray of an earlier frame, if it is for this agent, a direction close to the one of the camera now and covers its distance, cuts the eye after the
+        // spring (the camera comes in at once and goes out with the spring). Without a valid answer the eye may not go farther from the head than it was kept
+        // the frame before, so it does not pop out of a wall.
+        const Vec3 wanted{ VecMath::Subtract(desired.Eye, subject->Eye) };
+        const float wantedLength{ VecMath::Length(wanted) };
+
+        if (wantedLength > 1e-3f)
+        {
+            m_WallRequest = WallRequest{ .Player = m_FollowHandle, .Origin = VecMath::Subtract(subject->Eye, subject->RenderOffset),
+                .Direction = VecMath::Scale(wanted, 1.0f / wantedLength), .Length = wantedLength * k_FollowWallLengthSlack, .Stamp = input.Now };
+
+            // note: The first frame of a shot does not show the wanted pose without an answer for the wall (it would be a frame behind it, the cut between
+            // shots): the camera stays where it was, the ray goes out, and the shot starts with the answer, already cut.
+            if (!m_FollowAim && !PickWallResult(input.Wall, m_FollowHandle, m_WallRequest->Direction, wantedLength, input.Now)) return;
+        }
+
         const Vec3 offset{ VecMath::Subtract(smoothed.Eye, subject->Eye) };
         const float length{ VecMath::Length(offset) };
 
@@ -505,10 +523,13 @@ namespace DevTools::Viewer::Director::System
             {
                 smoothed.Eye = ClampToWall(subject->Eye, smoothed.Eye, wall->Hit);
             }
-
-            m_WallRequest = WallRequest{ .Player = m_FollowHandle, .Origin = VecMath::Subtract(subject->Eye, subject->RenderOffset), .Direction = direction,
-                .Length = length * k_FollowWallLengthSlack, .Stamp = input.Now };
+            else if (m_FollowKeptDistance)
+            {
+                smoothed.Eye = LimitEyeDistance(subject->Eye, smoothed.Eye, *m_FollowKeptDistance);
+            }
         }
+
+        m_FollowKeptDistance = VecMath::Distance(subject->Eye, smoothed.Eye);
 
         m_FollowAim = smoothed;
         m_FollowTime = input.Now;
