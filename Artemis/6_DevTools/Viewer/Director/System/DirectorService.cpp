@@ -505,13 +505,19 @@ namespace DevTools::Viewer::Director::System
         // the ray of an earlier frame, if it is for this agent, a direction close to the one of the camera now and covers its distance, cuts the eye after the
         // spring (the camera comes in at once and goes out with the spring). Without a valid answer the eye may not go farther from the head than it was kept
         // the frame before, so it does not pop out of a wall.
+        // note: The DIRECTION of the ray is the one of the eye after the spring (the one the answer is checked against next frame: along the wanted pose it
+        // drifted past the cosine in a turn, the answer was dropped, the eye held still and then jumped), and its LENGTH the one of the wanted pose (so it
+        // never gets shorter than the wall).
         const Vec3 wanted{ VecMath::Subtract(desired.Eye, subject->Eye) };
         const float wantedLength{ VecMath::Length(wanted) };
+        const Vec3 sprung{ VecMath::Subtract(smoothed.Eye, subject->Eye) };
+        const float sprungLength{ VecMath::Length(sprung) };
+        const Vec3 rayDirection{ sprungLength > 1e-3f ? VecMath::Scale(sprung, 1.0f / sprungLength) : VecMath::Scale(wanted, 1.0f / (std::max)(wantedLength, 1e-3f)) };
 
         if (wantedLength > 1e-3f)
         {
             m_WallRequest = WallRequest{ .Player = m_FollowHandle, .Origin = VecMath::Subtract(subject->Eye, subject->RenderOffset),
-                .Direction = VecMath::Scale(wanted, 1.0f / wantedLength), .Length = wantedLength * k_FollowWallLengthSlack,
+                .Direction = rayDirection, .Length = (std::max)(wantedLength, sprungLength) * k_FollowWallLengthSlack,
                 .UpLength = k_FollowCraneHeight * k_FollowWallLengthSlack, .Stamp = input.Now };
 
             // note: The first frame of a shot does not show the wanted pose without an answer for the wall (it would be a frame behind it, the cut between
