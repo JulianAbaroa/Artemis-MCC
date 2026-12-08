@@ -94,6 +94,9 @@ export namespace DevTools::Workbench::Viewer::System
         // Draws the end of a shot (kind and value) and, for an orbit, its turn speed.
         auto DrawShotEnd(const Shot& shot) -> void;
 
+        // Draws the fields of a Follow shot after its end: the preset and the frame, and folded the azimuth, elevation, distance, side, look ahead, spin and lag.
+        auto DrawFollowFields(std::uint32_t id, const Shot& shot) -> void;
+
         // Draws the labels switch and their scalars, then one row per layer.
         auto DrawLayers() -> void;
 

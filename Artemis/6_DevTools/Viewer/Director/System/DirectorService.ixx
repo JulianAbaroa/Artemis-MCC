@@ -108,10 +108,13 @@ export namespace DevTools::Viewer::Director::System
         std::chrono::steady_clock::time_point m_ShotStart{};
         std::chrono::steady_clock::time_point m_RetryAt{};
 
-        // Follow: the last pose of the camera (after the spring and the walls), the last horizontal aim that had a heading and when the pose was last
+        // Follow: the last pose of the camera (after the spring and the walls), the last forward of the frame that had a heading and when the pose was last
         // updated. All of them are forgotten when a shot starts.
         std::optional<FollowAim> m_FollowAim{};
         std::optional<Vec3> m_FollowHorizontal{};
+
+        // Follow: the horizontal forward of the frame the last pose used, for the yaw of a camera over its subject.
+        Vec3 m_FollowForward{ 1.0f, 0.0f, 0.0f };
         std::optional<Director::Type::WallRequest> m_WallRequest{};
 
         // Follow: the distance from the head the eye was kept at the frame before (after the walls), the most it may grow without an answer of the AI thread.

@@ -15,6 +15,9 @@ export namespace DevTools::Viewer::Director::System
     // return: The word of the second target in the shot file: none, enemy_flag, own_flag, own_stand or enemy_stand.
     auto FollowTargetName(Director::Type::FollowTarget target) -> std::string_view;
 
+    // return: The word of the frame in the shot file: aim, motion or world.
+    auto FollowFrameName(Director::Type::FollowFrame frame) -> std::string_view;
+
     // return: Whether the kind shows an Artemis bot chosen when the shot starts (Pov and Follow), so it needs a live bot and a roster to start.
     auto DoesShotNeedAgent(Director::Type::ShotKind kind) -> bool;
 
@@ -38,11 +41,26 @@ export namespace DevTools::Viewer::Director::System
     // return: The unit direction of the horizontal part of the aim, or nothing when the aim is (almost) vertical or unusable and has no heading.
     auto FollowHorizontalOf(const Common::Math::Type::Vec3& aim) -> std::optional<Common::Math::Type::Vec3>;
 
-    // return: Where a follow shot wants the camera and what it looks at, without smoothing or walls. The eye is Distance behind the eye of the agent (against
-    // the horizontal aim), Height above it and Side to its right, and it looks LookAhead along the aim from the agent, moved Side to the right too.
-    // param lastHorizontal: The horizontal direction to use when the aim of the agent has none (looking straight up or down). Unit.
-    auto FollowPose(const Director::Type::Shot& shot, const Director::Type::FollowSubject& subject, const Common::Math::Type::Vec3& lastHorizontal)
+    // return: The horizontal unit forward the frame has for the subject now, or nothing when it has none this frame: the Aim frame when the aim is vertical,
+    // the Motion frame when the speed in the plane is not above k_FollowMotionMinSpeed (or is not usable). The World frame is always +X.
+    auto FollowForwardOf(Director::Type::FollowFrame frame, const Director::Type::FollowSubject& subject) -> std::optional<Common::Math::Type::Vec3>;
+
+    // return: Where a follow shot wants the camera and what it looks at, without smoothing or walls (D419). The pivot is the eye of the subject. The azimuth
+    // FollowAzimuth + FollowSpin * elapsedSeconds (degrees, positive to the left) turns the forward of the frame around Z, and the camera is FollowDistance
+    // from the pivot in that direction raised to FollowElevation (held to k_FollowMaxElevation), moved FollowSide to the right of its own view. It looks at
+    // the pivot moved FollowLookAhead ahead (along the aim of the agent with the Aim frame, along the forward of the frame with the others), moved Side too.
+    // With azimuth 180, elevation atan2(0.8, 3.5), distance hypot(3.5, 0.8) and look ahead 2 it is the chase of the first version.
+    // param forward: The horizontal unit forward of the frame (the last one that was valid when FollowForwardOf gives none).
+    auto FollowPose(const Director::Type::Shot& shot, const Director::Type::FollowSubject& subject, const Common::Math::Type::Vec3& forward, double elapsedSeconds)
         -> Director::Type::FollowAim;
+
+    // return: The yaw and pitch of the camera of a follow shot with that pose. Those of the look vector, except when the shot looks from over or under its
+    // subject (|FollowElevation| above k_FollowTopDownElevation): there the vector has no heading, the yaw is the one of the forward of the frame, so the
+    // frame says which way is up on the screen, and the pitch is still the one of the vector.
+    auto FollowYawPitch(const Director::Type::Shot& shot, const Director::Type::FollowAim& pose, const Common::Math::Type::Vec3& forward) -> Director::Type::ShotYawPitch;
+
+    // return: The shot with the fields of the preset (frame, azimuth, elevation, distance, side, look ahead, spin) and the default lag. The rest is kept.
+    auto ApplyFollowPreset(Director::Type::Shot shot, const Director::Type::FollowPreset& preset) -> Director::Type::Shot;
 
     // return: The pose the spring gives after dtSeconds, covering the fraction 1 - 2^(-dt / lag) of the way to the desired one, for the eye and the look point
     // separately (no angles, so no turn of 360 degrees). The desired pose as it is when there is no previous one, the lag is not above zero or the look point

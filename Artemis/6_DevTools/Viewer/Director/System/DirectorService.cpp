@@ -460,7 +460,7 @@ namespace DevTools::Viewer::Director::System
         {
             // note: The crane lifts the eye over the clamped pose and the look point stays, so it looks down over the head (A4).
             const Vec3 eye{ VecMath::Add(m_FollowAim->Eye, VecMath::Scale(k_WorldUp, m_FollowLift.value_or(0.0f))) };
-            const ShotYawPitch angles{ YawPitchOf(VecMath::Subtract(m_FollowAim->Look, eye)) };
+            const ShotYawPitch angles{ FollowYawPitch(*shot, FollowAim{ .Eye = eye, .Look = m_FollowAim->Look }, m_FollowForward) };
 
             frame.Eye = eye;
             frame.Yaw = angles.Yaw;
@@ -493,9 +493,13 @@ namespace DevTools::Viewer::Director::System
         const auto subject{ std::ranges::find(input.Subjects, m_FollowHandle, &FollowSubject::PlayerHandle) };
         if (subject == input.Subjects.end()) return;
 
-        if (const std::optional<Vec3> horizontal{ FollowHorizontalOf(subject->Aim) }) m_FollowHorizontal = horizontal;
+        // note: The forward of the frame of the shot (D419): the last one that had a heading when this frame has none (a vertical aim, a standing agent), at the
+        // start the one of the aim and then +X.
+        if (const std::optional<Vec3> frameForward{ FollowForwardOf(shot.FollowFrameKind, *subject) }) m_FollowHorizontal = frameForward;
+        m_FollowForward = m_FollowHorizontal.value_or(FollowHorizontalOf(subject->Aim).value_or(Vec3{ 1.0f, 0.0f, 0.0f }));
 
-        const FollowAim desired{ FollowPose(shot, *subject, m_FollowHorizontal.value_or(Vec3{ 1.0f, 0.0f, 0.0f })) };
+        const double elapsed{ (std::max)(0.0, duration<double>(input.Now - m_ShotStart).count()) };
+        const FollowAim desired{ FollowPose(shot, *subject, m_FollowForward, elapsed) };
         const double dt{ m_FollowTime ? duration<double>(input.Now - *m_FollowTime).count() : 0.0 };
 
         FollowAim smoothed{ SmoothFollow(m_FollowAim, desired, dt, shot.FollowLagSeconds) };
@@ -539,12 +543,21 @@ namespace DevTools::Viewer::Director::System
                 // note: The free distance below the minimum lifts the eye instead of leaving it in the body: the lift goes through the spring and is cut at the
                 // ceiling at once. Without a valid answer the lift stays as it is.
                 const Vec3 clamped{ VecMath::Subtract(smoothed.Eye, subject->Eye) };
-                // note: The crane rises faster than it goes down (k_FollowCraneRiseFactor of the lag): a wall that appears at once would otherwise leave the camera
-                // inside the body of the agent for several frames.
-                const float target{ CraneTarget(VecMath::Length(clamped)) };
-                const bool isRising{ target > m_FollowLift.value_or(0.0f) };
-                const float lift{ SmoothScalar(m_FollowLift, target, dt, isRising ? shot.FollowLagSeconds * k_FollowCraneRiseFactor : shot.FollowLagSeconds) };
-                m_FollowLift = (std::min)(lift, CraneCeiling(wall->UpHit, clamped.Z));
+
+                // note: The crane only works from a camera above the horizon (D419): from below (elevation under zero) the wall only cuts.
+                if (shot.FollowElevation < 0.0f)
+                {
+                    m_FollowLift.reset();
+                }
+                else
+                {
+                    // note: The crane rises faster than it goes down (k_FollowCraneRiseFactor of the lag): a wall that appears at once would otherwise leave the
+                    // camera inside the body of the agent for several frames.
+                    const float target{ CraneTarget(VecMath::Length(clamped)) };
+                    const bool isRising{ target > m_FollowLift.value_or(0.0f) };
+                    const float lift{ SmoothScalar(m_FollowLift, target, dt, isRising ? shot.FollowLagSeconds * k_FollowCraneRiseFactor : shot.FollowLagSeconds) };
+                    m_FollowLift = (std::min)(lift, CraneCeiling(wall->UpHit, clamped.Z));
+                }
             }
             else if (m_FollowKeptDistance)
             {

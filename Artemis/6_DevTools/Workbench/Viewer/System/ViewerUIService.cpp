@@ -33,11 +33,14 @@ namespace
     using DevTools::Viewer::Director::System::NewSequence;
     using DevTools::Viewer::Director::System::RemoveFromSequence;
     using DevTools::Viewer::Director::System::RemoveShot;
+    using DevTools::Viewer::Director::System::ApplyFollowPreset;
     using DevTools::Viewer::Director::System::RenameSequence;
     using DevTools::Viewer::Director::System::SanitizeName;
     using DevTools::Viewer::Director::System::ShotKindName;
     using DevTools::Viewer::Director::Type::DirectorFile;
     using DevTools::Viewer::Director::Type::DirectorFileInfo;
+    using DevTools::Viewer::Director::Type::FollowFrame;
+    using DevTools::Viewer::Director::Type::FollowPreset;
     using DevTools::Viewer::Director::Type::DirectorStatus;
     using DevTools::Viewer::Director::Type::Sequence;
     using DevTools::Viewer::Director::Type::Shot;
@@ -71,6 +74,8 @@ namespace
     using DevTools::Viewer::Options::Type::ViewBlockOfFlag;
     using DevTools::Viewer::Director::Type::k_DefaultShotRounds;
     using DevTools::Viewer::Director::Type::k_DefaultShotSeconds;
+    using DevTools::Viewer::Director::Type::k_FollowMaxElevation;
+    using DevTools::Viewer::Director::Type::k_FollowPresets;
 
     constexpr std::array<const char*, 2> k_ModeLabels{ "Free camera", "Game camera" };
     constexpr std::array<const char*, 3> k_LevelLabels{ "Off", "Custom", "Full" };
@@ -86,10 +91,10 @@ namespace
 
     // Ranges of the numbers of a Follow shot (world units and seconds).
     constexpr float k_MinFollowDistance{ 0.5f };
-    constexpr float k_MaxFollowDistance{ 30.0f };
-    constexpr float k_MinFollowHeight{ -2.0f };
-    constexpr float k_MaxFollowHeight{ 15.0f };
+    constexpr float k_MaxFollowDistance{ 40.0f };
     constexpr float k_MaxFollowSide{ 3.0f };
+    constexpr float k_MaxFollowLookAhead{ 10.0f };
+    constexpr float k_MaxFollowSpin{ 90.0f };
     constexpr float k_MaxFollowLagSeconds{ 2.0f };
 
     // Narrowest a row may get (in font sizes) before the three level buttons become a combo.
@@ -368,7 +373,7 @@ namespace DevTools::Workbench::Viewer::System
             });
         }
 
-        StatusGuiService::ShowTooltip("Adds a shot that chases the next Artemis bot from behind with the free camera (the distance, height, side and lag are in its row). "
+        StatusGuiService::ShowTooltip("Adds a shot that follows the next Artemis bot with the free camera from a point on a sphere around it (a preset, the frame and the numbers are in its row). "
             "It is skipped while there is no live bot, and the camera does not go through the walls of the map.");
 
         this->DrawDirectorSequences(file, status);
@@ -671,49 +676,84 @@ namespace DevTools::Workbench::Viewer::System
             }
         }
 
-        if (shot.Kind == ShotKind::Follow)
+        if (shot.Kind == ShotKind::Follow) this->DrawFollowFields(id, shot);
+    }
+
+    auto ViewerUIService::DrawFollowFields(std::uint32_t id, const Shot& shot) -> void
+    {
+        // The preset fills every field at once (a combo that always shows its label), then each field is edited apart.
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+        if (ImGui::BeginCombo("##followPreset", "Preset"))
         {
-            float distance{ shot.FollowDistance };
-            float height{ shot.FollowHeight };
-            float side{ shot.FollowSide };
-            float lag{ shot.FollowLagSeconds };
-
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
-            if (ImGui::DragFloat("##followDistance", &distance, 0.05f, k_MinFollowDistance, k_MaxFollowDistance, "%.2f back", ImGuiSliderFlags_AlwaysClamp))
+            for (const FollowPreset& preset : k_FollowPresets)
             {
-                EditShot(m_DirectorStore, id, [distance](Shot& edited) { edited.FollowDistance = distance; });
+                if (ImGui::Selectable(std::string{ preset.Name }.c_str())) EditShot(m_DirectorStore, id, [&preset](Shot& edited) { edited = ApplyFollowPreset(std::move(edited), preset); });
             }
 
-            StatusGuiService::ShowTooltip("Distance: world units behind the eye of the agent, against the direction it aims.");
-
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
-            if (ImGui::DragFloat("##followHeight", &height, 0.05f, k_MinFollowHeight, k_MaxFollowHeight, "%.2f up", ImGuiSliderFlags_AlwaysClamp))
-            {
-                EditShot(m_DirectorStore, id, [height](Shot& edited) { edited.FollowHeight = height; });
-            }
-
-            StatusGuiService::ShowTooltip("Height: world units above the eye of the agent.");
-
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
-            if (ImGui::DragFloat("##followSide", &side, 0.05f, -k_MaxFollowSide, k_MaxFollowSide, "%.2f right", ImGuiSliderFlags_AlwaysClamp))
-            {
-                EditShot(m_DirectorStore, id, [side](Shot& edited) { edited.FollowSide = side; });
-            }
-
-            StatusGuiService::ShowTooltip("Side: world units to the right of the aim, negative to the left. About 0.7 is over the shoulder.");
-
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
-            if (ImGui::DragFloat("##followLag", &lag, 0.01f, 0.0f, k_MaxFollowLagSeconds, "%.2f s lag", ImGuiSliderFlags_AlwaysClamp))
-            {
-                EditShot(m_DirectorStore, id, [lag](Shot& edited) { edited.FollowLagSeconds = lag; });
-            }
-
-            StatusGuiService::ShowTooltip("Lag: real seconds the camera takes to cover half of a change. 0 follows with no smoothing.");
+            ImGui::EndCombo();
         }
+
+        StatusGuiService::ShowTooltip("Preset: fills the frame, azimuth, elevation, distance, side, look ahead, spin and lag of this shot; every field can be edited after.");
+
+        const std::array<const char*, 3> frameLabels{ "Aim", "Motion", "World" };
+        int frame{ static_cast<int>(shot.FollowFrameKind) };
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+        if (ImGui::Combo("##followFrame", &frame, frameLabels.data(), static_cast<int>(frameLabels.size())))
+        {
+            EditShot(m_DirectorStore, id, [frame](Shot& edited) { edited.FollowFrameKind = static_cast<FollowFrame>(frame); });
+        }
+
+        StatusGuiService::ShowTooltip("Frame: what the azimuth turns from. Aim: the heading of the agent. Motion: its direction of travel (the last one when it stands still). "
+            "World: a fixed north, so the camera does not turn with anybody.");
+
+        // The numbers go folded under the row, one per line (the cell of the table is narrow), in the same order as the file.
+        struct Field
+        {
+            const char* Id;
+            const char* Format;
+            float Value;
+            float Speed;
+            float Min;
+            float Max;
+            const char* Tip;
+            void (*Set)(Shot&, float);
+        };
+
+        const std::array<Field, 7> fields{ {
+            { "##followAzimuth", "%.0f az", shot.FollowAzimuth, 1.0f, -180.0f, 180.0f, "Azimuth: degrees around the subject from the forward of the frame, positive to the left. 0 in front of the subject, 180 behind.",
+                [](Shot& edited, float value) { edited.FollowAzimuth = value; } },
+            { "##followElevation", "%.0f el", shot.FollowElevation, 0.5f, -k_FollowMaxElevation, k_FollowMaxElevation, "Elevation: degrees above the horizon (negative below). 89.5 is straight over the subject, -89.5 straight under.",
+                [](Shot& edited, float value) { edited.FollowElevation = value; } },
+            { "##followDistance", "%.2f away", shot.FollowDistance, 0.05f, k_MinFollowDistance, k_MaxFollowDistance, "Distance: world units from the eye of the subject.",
+                [](Shot& edited, float value) { edited.FollowDistance = value; } },
+            { "##followSide", "%.2f right", shot.FollowSide, 0.05f, -k_MaxFollowSide, k_MaxFollowSide, "Side: world units to the right of the camera, negative to the left. About 0.7 is over the shoulder.",
+                [](Shot& edited, float value) { edited.FollowSide = value; } },
+            { "##followLookAhead", "%.1f ahead", shot.FollowLookAhead, 0.05f, 0.0f, k_MaxFollowLookAhead, "Look ahead: world units ahead of the subject the camera looks at. 0 looks at the subject.",
+                [](Shot& edited, float value) { edited.FollowLookAhead = value; } },
+            { "##followSpin", "%.0f deg/s", shot.FollowSpin, 0.5f, -k_MaxFollowSpin, k_MaxFollowSpin, "Spin: degrees per second added to the azimuth in real time, an orbit around the subject. 0 stays.",
+                [](Shot& edited, float value) { edited.FollowSpin = value; } },
+            { "##followLag", "%.2f s lag", shot.FollowLagSeconds, 0.01f, 0.0f, k_MaxFollowLagSeconds, "Lag: real seconds the camera takes to cover half of a change. 0 follows with no smoothing.",
+                [](Shot& edited, float value) { edited.FollowLagSeconds = value; } },
+        } };
+
+        if (!ImGui::TreeNodeEx("Pose##followPose", ImGuiTreeNodeFlags_None)) return;
+
+        for (const Field& field : fields)
+        {
+            float value{ field.Value };
+
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
+            if (ImGui::DragFloat(field.Id, &value, field.Speed, field.Min, field.Max, field.Format, ImGuiSliderFlags_AlwaysClamp))
+            {
+                EditShot(m_DirectorStore, id, [value, set = field.Set](Shot& edited) { set(edited, value); });
+            }
+
+            StatusGuiService::ShowTooltip(field.Tip);
+        }
+
+        ImGui::TreePop();
     }
 
     auto ViewerUIService::DrawLayers() -> void

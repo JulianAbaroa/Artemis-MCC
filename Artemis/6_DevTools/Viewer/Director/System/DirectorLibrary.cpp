@@ -8,11 +8,13 @@ import std;
 
 namespace
 {
+    using DevTools::Viewer::Director::System::FollowFrameName;
     using DevTools::Viewer::Director::System::FollowTargetName;
     using DevTools::Viewer::Director::System::IsShotEndValid;
     using DevTools::Viewer::Director::System::IsShotValid;
     using DevTools::Viewer::Director::System::SanitizeName;
     using DevTools::Viewer::Director::Type::DirectorFile;
+    using DevTools::Viewer::Director::Type::FollowFrame;
     using DevTools::Viewer::Director::Type::FollowTarget;
     using DevTools::Viewer::Director::Type::ParsedDirector;
     using DevTools::Viewer::Director::Type::Sequence;
@@ -175,6 +177,74 @@ namespace
         return std::nullopt;
     }
 
+    // return: The frame of the word (aim, motion or world), or nothing when it is not one.
+    auto ParseFollowFrame(std::string_view text) -> std::optional<FollowFrame>
+    {
+        const std::string word{ Lower(Trim(text)) };
+
+        for (const FollowFrame frame : { FollowFrame::Aim, FollowFrame::Motion, FollowFrame::World })
+        {
+            if (word == FollowFrameName(frame)) return frame;
+        }
+
+        return std::nullopt;
+    }
+
+    // Reads the pose fields of a follow shot into it. The current form has three fields (<frame> <azimuth> <elevation> <distance> <side> <look ahead> <spin>
+    // <lag>, the subject, the second) and the one of VW.14c A two (<distance> <height> <side> <lag>, the second), which is migrated: the frame Aim, azimuth 180,
+    // the elevation and distance of the height and the old distance, look ahead 2 and no spin. The subject is "agent" until the subjects by role.
+    // return: False when the fields do not fit.
+    auto ParseFollowPose(std::span<const std::string_view> poseFields, Shot& shot) -> bool
+    {
+        shot.Kind = ShotKind::Follow;
+
+        if (poseFields.size() == 2)
+        {
+            std::array<float, 4> old{};
+            const std::optional<FollowTarget> second{ ParseFollowTarget(poseFields[1]) };
+            if (!ParseNumbers(poseFields[0], old) || !second) return false;
+
+            shot.FollowFrameKind = FollowFrame::Aim;
+            shot.FollowAzimuth = 180.0f;
+            shot.FollowElevation = std::atan2(old[1], old[0]) * k_DegreesPerRadian;
+            shot.FollowDistance = std::hypot(old[0], old[1]);
+            shot.FollowSide = old[2];
+            shot.FollowLookAhead = 2.0f;
+            shot.FollowSpin = 0.0f;
+            shot.FollowLagSeconds = old[3];
+            shot.FollowSecond = *second;
+
+            // note: A negative distance stays negative (and the shot is not valid), as it was.
+            if (old[0] < 0.0f) shot.FollowDistance = old[0];
+            return true;
+        }
+
+        if (poseFields.size() != 3) return false;
+
+        const std::string_view numbers{ Trim(poseFields[0]) };
+        const std::size_t split{ numbers.find_first_of(" \t") };
+        if (split == std::string_view::npos) return false;
+
+        std::array<float, 7> values{};
+        const std::optional<FollowFrame> frame{ ParseFollowFrame(numbers.substr(0, split)) };
+        const std::optional<FollowTarget> second{ ParseFollowTarget(poseFields[2]) };
+        if (!frame || !second || !ParseNumbers(numbers.substr(split), values)) return false;
+
+        // note: Only the agent of the shot is a subject for now (D419, B2 brings the roles).
+        if (Lower(Trim(poseFields[1])) != "agent") return false;
+
+        shot.FollowFrameKind = *frame;
+        shot.FollowAzimuth = values[0];
+        shot.FollowElevation = values[1];
+        shot.FollowDistance = values[2];
+        shot.FollowSide = values[3];
+        shot.FollowLookAhead = values[4];
+        shot.FollowSpin = values[5];
+        shot.FollowLagSeconds = values[6];
+        shot.FollowSecond = *second;
+        return true;
+    }
+
     // Reads the pose fields of a shot of the kind into it. return: False when the fields do not fit the kind.
     auto ParsePose(std::string_view kind, std::span<const std::string_view> poseFields, Shot& shot) -> bool
     {
@@ -183,6 +253,8 @@ namespace
             shot.Kind = ShotKind::Pov;
             return poseFields.empty();
         }
+
+        if (kind == "follow") return ParseFollowPose(poseFields, shot);
 
         if (poseFields.size() != 2) return false;
 
@@ -196,21 +268,6 @@ namespace
             shot.Eye = { eye[0], eye[1], eye[2] };
             shot.Yaw = angles[0] * k_RadiansPerDegree;
             shot.Pitch = angles[1] * k_RadiansPerDegree;
-            return true;
-        }
-
-        if (kind == "follow")
-        {
-            std::array<float, 4> follow{};
-            const std::optional<FollowTarget> second{ ParseFollowTarget(poseFields[1]) };
-            if (!ParseNumbers(poseFields[0], follow) || !second) return false;
-
-            shot.Kind = ShotKind::Follow;
-            shot.FollowDistance = follow[0];
-            shot.FollowHeight = follow[1];
-            shot.FollowSide = follow[2];
-            shot.FollowLagSeconds = follow[3];
-            shot.FollowSecond = *second;
             return true;
         }
 
@@ -463,8 +520,9 @@ namespace DevTools::Viewer::Director::System
                 break;
 
             case ShotKind::Follow:
-                text += std::format("shot|{}|follow|{}|{}|{}|{:.3f} {:.3f} {:.3f} {:.3f}|{}\n", shot.Id, name, onOff, end, shot.FollowDistance, shot.FollowHeight,
-                    shot.FollowSide, shot.FollowLagSeconds, FollowTargetName(shot.FollowSecond));
+                text += std::format("shot|{}|follow|{}|{}|{}|{} {:.3f} {:.3f} {:.3f} {:.3f} {:.3f} {:.3f} {:.3f}|agent|{}\n", shot.Id, name, onOff, end,
+                    FollowFrameName(shot.FollowFrameKind), shot.FollowAzimuth, shot.FollowElevation, shot.FollowDistance, shot.FollowSide, shot.FollowLookAhead,
+                    shot.FollowSpin, shot.FollowLagSeconds, FollowTargetName(shot.FollowSecond));
                 break;
             }
         }
