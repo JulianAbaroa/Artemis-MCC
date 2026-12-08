@@ -21,6 +21,13 @@ namespace
     using Engine::Base::Puppet::State::PuppetStatusStore;
     using Engine::Base::Puppet::System::CanCopyBlock;
     using Engine::Base::Puppet::System::CompareContexts;
+    using Engine::Base::Puppet::System::ComputeMirrorDistances;
+    using Engine::Base::Puppet::System::DecideFreeze;
+    using Engine::Base::Puppet::System::DecideWriteAfterSim;
+    using Engine::Base::Puppet::System::IsEntrySaltValid;
+    using Engine::Base::Puppet::Type::NodeTranslations;
+    using Engine::Base::Puppet::Type::PuppetWritePoint;
+    using Engine::Base::Puppet::Type::k_EntryUpdateBit;
     using Engine::Base::Puppet::System::CountPuppetNodes;
     using Engine::Base::Puppet::System::DecidePuppetActions;
     using Engine::Base::Puppet::System::FindInterpolationSlot;
@@ -274,7 +281,8 @@ TEST(PuppetProbeTests, TheStatusStoreGivesBackWhatWasPublished)
     EXPECT_EQ(store.Get().Alive, 0u);
 
     store.Publish(PuppetStatus{ .Alive = 7, .Requested = 10, .Created = 8, .Failed = 2, .WritesPerTick = 7, .Faults = 1, .WriteNanoseconds = 12345,
-        .SlotsWritten = 20, .SlotsNoBuffer = 1, .SlotsInactive = 2, .SlotsInsideTick = 7, .SlotsForeign = 3, .SlotsInvalid = 4, .AppearanceCopied = 5, .AppearanceSkipped = 6 });
+        .SlotsWritten = 20, .SlotsNoBuffer = 1, .SlotsInactive = 2, .SlotsInsideTick = 7, .SlotsForeign = 3, .SlotsInvalid = 4, .AppearanceCopied = 5, .AppearanceSkipped = 6,
+        .FirstHandle = 0xE5B30010, .SourceHandle = 0xE5B30001, .FirstDelta = { 1.0f, 2.0f, 3.0f }, .FrozenPuppets = 9, .FreezeRestored = 11 });
     const PuppetStatus status{ store.Get() };
 
     EXPECT_EQ(status.Alive, 7u);
@@ -292,6 +300,11 @@ TEST(PuppetProbeTests, TheStatusStoreGivesBackWhatWasPublished)
     EXPECT_EQ(status.SlotsInvalid, 4u);
     EXPECT_EQ(status.AppearanceCopied, 5u);
     EXPECT_EQ(status.AppearanceSkipped, 6u);
+    EXPECT_EQ(status.FirstHandle, 0xE5B30010u);
+    EXPECT_EQ(status.SourceHandle, 0xE5B30001u);
+    EXPECT_FLOAT_EQ(status.FirstDelta.Y, 2.0f);
+    EXPECT_EQ(status.FrozenPuppets, 9u);
+    EXPECT_EQ(status.FreezeRestored, 11u);
 }
 
 TEST(PuppetProbeTests, TheServiceWithoutTheGameInstallsNothingAndDropsTheRequests)
@@ -396,4 +409,104 @@ TEST(PuppetProbeTests, TheWindowKeepsTheLastSixHundredFramesAndCountsTheOnesNear
     EXPECT_EQ(summary.NearLimitFrames, 0u);
     EXPECT_EQ(summary.ListFullFrames, 0u);
     EXPECT_EQ(summary.MaxObjects, 7);
+}
+
+TEST(PuppetProbeTests, TheWritePointIsAfterSimByDefaultAndTheFreezeIsOff)
+{
+    PuppetRequestStore store{};
+
+    EXPECT_EQ(store.GetWritePoint(), PuppetWritePoint::AfterSim);
+    EXPECT_FALSE(store.IsFreezeUpdate());
+
+    store.SetWritePoint(PuppetWritePoint::TickEnd);
+    store.SetFreezeUpdate(true);
+    EXPECT_EQ(store.GetWritePoint(), PuppetWritePoint::TickEnd);
+    EXPECT_TRUE(store.IsFreezeUpdate());
+
+    // The controls stay between matches.
+    store.Cleanup();
+    EXPECT_EQ(store.GetWritePoint(), PuppetWritePoint::TickEnd);
+    EXPECT_TRUE(store.IsFreezeUpdate());
+}
+
+TEST(PuppetProbeTests, TheMatricesAreCopiedAgainAfterTheSimulationOnlyWithThatWritePoint)
+{
+    EXPECT_TRUE(DecideWriteAfterSim(PuppetWritePoint::AfterSim));
+    EXPECT_FALSE(DecideWriteAfterSim(PuppetWritePoint::TickEnd));
+}
+
+TEST(PuppetProbeTests, TheFreezeClearsOnlyTheUpdateBitAndSeesWhenTheEngineSetsItAgain)
+{
+    // Flags 0x0004: the bit is set, nothing frozen before.
+    auto decision{ DecideFreeze(0x0004, false) };
+    EXPECT_EQ(decision.Flags, 0x0000u);
+    EXPECT_TRUE(decision.IsChanged);
+    EXPECT_FALSE(decision.IsRestored);
+
+    // Other bits stay.
+    decision = DecideFreeze(0x0415, false);
+    EXPECT_EQ(decision.Flags, 0x0411u);
+    EXPECT_TRUE(decision.IsChanged);
+
+    // Cleared before and the engine set it again.
+    decision = DecideFreeze(0x0004, true);
+    EXPECT_TRUE(decision.IsRestored);
+    EXPECT_TRUE(decision.IsChanged);
+
+    // Cleared before and still clear: nothing to do.
+    decision = DecideFreeze(0x0010, true);
+    EXPECT_EQ(decision.Flags, 0x0010u);
+    EXPECT_FALSE(decision.IsChanged);
+    EXPECT_FALSE(decision.IsRestored);
+    EXPECT_EQ(k_EntryUpdateBit, 0x04u);
+}
+
+TEST(PuppetProbeTests, AnEntryIsOfTheHandleOnlyInsideTheTableAndWithTheSaltOfTheHandle)
+{
+    constexpr std::uint32_t k_Handle{ 0xE5B30344 };
+
+    EXPECT_TRUE(IsEntrySaltValid(k_Handle, 2048, 0xE5B3));
+    // Another salt: the slot was reused.
+    EXPECT_FALSE(IsEntrySaltValid(k_Handle, 2048, 0xE5B4));
+    EXPECT_FALSE(IsEntrySaltValid(k_Handle, 2048, 0));
+    // The index 0x344 is outside a table of 0x344 entries or fewer, and a table with no capacity has none.
+    EXPECT_FALSE(IsEntrySaltValid(k_Handle, 0x344, 0xE5B3));
+    EXPECT_TRUE(IsEntrySaltValid(k_Handle, 0x345, 0xE5B3));
+    EXPECT_FALSE(IsEntrySaltValid(k_Handle, 0, 0xE5B3));
+    EXPECT_FALSE(IsEntrySaltValid(k_Handle, -1, 0xE5B3));
+}
+
+TEST(PuppetProbeTests, TheMirrorDistancesSayWhetherTheWriteReachesTheMirror)
+{
+    const NodeTranslations source{ .IsRead = true, .Nodes = 5, .First = { 10.0f, 0.0f, 0.0f }, .Head = { 10.0f, 0.0f, 1.0f } };
+    const NodeTranslations game{ .IsRead = true, .Nodes = 5, .First = { 13.0f, 0.0f, 0.0f }, .Head = { 13.0f, 0.0f, 1.0f } };
+    const NodeTranslations mirror{ .IsRead = true, .Nodes = 5, .First = { 13.0f, 4.0f, 0.0f }, .Head = { 13.0f, 0.0f, 1.0f } };
+    const Vec3 delta{ 3.0f, 0.0f, 0.0f };
+
+    const auto distances{ ComputeMirrorDistances(mirror, game, source, delta) };
+
+    EXPECT_TRUE(distances.HasMirrorGame);
+    EXPECT_TRUE(distances.HasGameExpected);
+    EXPECT_NEAR(distances.MirrorGameFirst, 4.0f, k_Tolerance);
+    EXPECT_NEAR(distances.MirrorGameHead, 0.0f, k_Tolerance);
+    EXPECT_NEAR(distances.GameExpectedFirst, 0.0f, k_Tolerance);
+    EXPECT_NEAR(distances.GameExpectedHead, 0.0f, k_Tolerance);
+}
+
+TEST(PuppetProbeTests, ADistanceIsOnlyThereWhenBothSidesWereRead)
+{
+    const NodeTranslations read{ .IsRead = true, .Nodes = 1 };
+    const NodeTranslations none{};
+
+    auto distances{ ComputeMirrorDistances(none, read, read, Vec3{}) };
+    EXPECT_FALSE(distances.HasMirrorGame);
+    EXPECT_TRUE(distances.HasGameExpected);
+
+    distances = ComputeMirrorDistances(read, read, none, Vec3{});
+    EXPECT_TRUE(distances.HasMirrorGame);
+    EXPECT_FALSE(distances.HasGameExpected);
+
+    distances = ComputeMirrorDistances(read, none, read, Vec3{});
+    EXPECT_FALSE(distances.HasMirrorGame);
+    EXPECT_FALSE(distances.HasGameExpected);
 }

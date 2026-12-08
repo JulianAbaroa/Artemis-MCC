@@ -68,6 +68,7 @@ namespace
     using Engine::Base::Puppet::Type::k_OffsetMax;
     using Engine::Base::Puppet::Type::k_OffsetMin;
     using Engine::Base::Puppet::Type::ContextRelation;
+    using Engine::Base::Puppet::Type::PuppetWritePoint;
     using Engine::Base::Puppet::Type::RenderCacheSample;
 
     auto RelationName(ContextRelation relation) -> const char*
@@ -1037,6 +1038,16 @@ namespace DevTools::Workbench::Viewer::System
         bool isRenderSlotWrite{ m_PuppetRequestStore.IsRenderSlotWrite() };
         if (ImGui::Checkbox("Puppet: write render slot", &isRenderSlotWrite)) m_PuppetRequestStore.SetRenderSlotWrite(isRenderSlotWrite);
 
+        // RE-G1d: where the matrices are copied again. The copy at the end of each tick is always done.
+        const char* const writePoints[]{ "tick end", "after sim" };
+        int writePoint{ static_cast<int>(m_PuppetRequestStore.GetWritePoint()) };
+        if (ImGui::Combo("Puppet: write point", &writePoint, writePoints, 2)) m_PuppetRequestStore.SetWritePoint(static_cast<PuppetWritePoint>(writePoint));
+        StatusGuiService::ShowTooltip("After sim copies the matrices, origin, sphere and appearance again right after the simulation of the frame returned, besides the copy at the end of each tick.");
+
+        bool isFreezeUpdate{ m_PuppetRequestStore.IsFreezeUpdate() };
+        if (ImGui::Checkbox("Puppet: freeze update", &isFreezeUpdate)) m_PuppetRequestStore.SetFreezeUpdate(isFreezeUpdate);
+        StatusGuiService::ShowTooltip("Clears the update bit (0x04 of entry + 2) of every puppet before the ticks of each frame, so the engine does not recompute its matrices.");
+
         bool isCopyAppearance{ m_PuppetRequestStore.IsCopyAppearance() };
         if (ImGui::Checkbox("Puppet: copy appearance", &isCopyAppearance)) m_PuppetRequestStore.SetCopyAppearance(isCopyAppearance);
 
@@ -1048,6 +1059,7 @@ namespace DevTools::Workbench::Viewer::System
         ImGui::TextDisabled("render slots written %llu, skipped: no buffer %llu, no state %llu, inside tick %llu, foreign %llu, invalid %llu", status.SlotsWritten,
             status.SlotsNoBuffer, status.SlotsInactive, status.SlotsInsideTick, status.SlotsForeign, status.SlotsInvalid);
         ImGui::TextDisabled("appearance blocks copied %llu, skipped %llu", status.AppearanceCopied, status.AppearanceSkipped);
+        ImGui::TextDisabled("update held for %u puppets, set again by the engine %llu times", status.FrozenPuppets, status.FreezeRestored);
 
         // RE-G1c: what the thread that draws reads, with or without puppets (the baseline of the map). -1 is a value that could not be read.
         const auto render{ m_RenderProbeStore.Get() };
@@ -1058,6 +1070,15 @@ namespace DevTools::Workbench::Viewer::System
             render.Globals.HasInterpolationBuffer ? "yes" : "no");
         ImGui::TextDisabled("first puppet %08X: flags %08X %08X, slot owners %08X %08X %08X %08X", render.Puppet.Handle, render.Puppet.Flags, render.Puppet.FlagsSecond,
             render.Puppet.Owner[0], render.Puppet.Owner[1], render.Puppet.Owner[2], render.Puppet.Owner[3]);
+        const auto& mirror{ render.Mirror };
+        ImGui::TextDisabled("mirror first node %s (%.2f %.2f %.2f), game %s (%.2f %.2f %.2f), source %s (%.2f %.2f %.2f)", mirror.Mirror.IsRead ? "read" : "none",
+            mirror.Mirror.First.X, mirror.Mirror.First.Y, mirror.Mirror.First.Z, mirror.Game.IsRead ? "read" : "none", mirror.Game.First.X, mirror.Game.First.Y, mirror.Game.First.Z,
+            mirror.Source.IsRead ? "read" : "none", mirror.Source.First.X, mirror.Source.First.Y, mirror.Source.First.Z);
+        ImGui::TextDisabled("mirror head node (%.2f %.2f %.2f), game (%.2f %.2f %.2f), source (%.2f %.2f %.2f), delta (%.2f %.2f %.2f)", mirror.Mirror.Head.X, mirror.Mirror.Head.Y,
+            mirror.Mirror.Head.Z, mirror.Game.Head.X, mirror.Game.Head.Y, mirror.Game.Head.Z, mirror.Source.Head.X, mirror.Source.Head.Y, mirror.Source.Head.Z,
+            mirror.Delta.X, mirror.Delta.Y, mirror.Delta.Z);
+        ImGui::TextDisabled("mirror to game: first %.3f, head %.3f. game to source + delta: first %.3f, head %.3f", mirror.Distances.MirrorGameFirst, mirror.Distances.MirrorGameHead,
+            mirror.Distances.GameExpectedFirst, mirror.Distances.GameExpectedHead);
         ImGui::TextDisabled("frame cache used: last %d (scene %lld, present %lld), max of %zu frames %d, near the limit %zu, list full %zu", render.Last.Used,
             UsedOf(render.Scene), UsedOf(render.Present), render.Window.Frames, render.Window.MaxUsed, render.Window.NearLimitFrames, render.Window.ListFullFrames);
         ImGui::TextDisabled("objects to draw: last %d of %d, max %d", render.Last.ObjectCount, render.Present.ObjectCapacity, render.Window.MaxObjects);

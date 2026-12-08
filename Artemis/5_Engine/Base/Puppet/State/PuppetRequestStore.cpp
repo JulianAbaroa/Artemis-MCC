@@ -8,6 +8,7 @@ import std;
 namespace
 {
     using Common::Engine::Type::k_NoHandle;
+    using Engine::Base::Puppet::Type::PuppetWritePoint;
     using Engine::Base::Puppet::Type::k_OffsetDefault;
     using Engine::Base::Puppet::Type::k_OffsetMax;
     using Engine::Base::Puppet::Type::k_OffsetMin;
@@ -83,6 +84,26 @@ namespace Engine::Base::Puppet::State
     auto PuppetRequestStore::IsCopyAppearance() const -> bool
     {
         return m_IsCopyAppearance.load(std::memory_order_relaxed);
+    }
+
+    auto PuppetRequestStore::SetWritePoint(PuppetWritePoint point) -> void
+    {
+        m_WritePoint.store(point, std::memory_order_relaxed);
+    }
+
+    auto PuppetRequestStore::GetWritePoint() const -> PuppetWritePoint
+    {
+        return m_WritePoint.load(std::memory_order_relaxed);
+    }
+
+    auto PuppetRequestStore::SetFreezeUpdate(bool isOn) -> void
+    {
+        m_IsFreezeUpdate.store(isOn, std::memory_order_relaxed);
+    }
+
+    auto PuppetRequestStore::IsFreezeUpdate() const -> bool
+    {
+        return m_IsFreezeUpdate.load(std::memory_order_relaxed);
     }
 
     auto PuppetRequestStore::SetSourceBiped(std::uint32_t bipedHandle) -> void

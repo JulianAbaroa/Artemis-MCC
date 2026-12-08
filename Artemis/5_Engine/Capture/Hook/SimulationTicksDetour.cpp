@@ -142,7 +142,10 @@ namespace Engine::Capture::Hook
 
     auto SimulationTicksDetour::ApplyPuppetSlots() -> void
     {
-        m_PuppetService.WriteRenderSlots(m_CaptureStore.GetThreadContext());
+        const std::uintptr_t threadContext{ m_CaptureStore.GetThreadContext() };
+
+        m_PuppetService.WriteAfterSim(threadContext);
+        m_PuppetService.WriteRenderSlots(threadContext);
     }
 
     auto SimulationTicksDetour::ApplyPuppets() -> void

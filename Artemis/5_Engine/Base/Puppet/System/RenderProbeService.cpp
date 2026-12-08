@@ -6,6 +6,8 @@ module Engine.Base.Puppet.System;
 import :RenderProbe;
 
 import Common.Engine.Type;
+import Common.Math.Type;
+import Common.Math.System;
 import Engine.Base.Host.Type;
 import Engine.Base.Memory.Type;
 import Blam.Layout.Object.Type;
@@ -13,10 +15,24 @@ import std;
 
 namespace
 {
+    namespace ObjeOffset = Blam::Layout::Object::Type::Obje::Offset;
+
     using Common::Engine::Type::k_HandleIndexMask;
     using Common::Engine::Type::k_MaxObjects;
     using Common::Engine::Type::k_NoHandle;
+    using Common::Engine::Type::k_SaltShift;
+    using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Object::Type::Constant::k_DataArrayCapacity;
+    using Blam::Layout::Object::Type::Constant::k_EntryAddressOffset;
+    using Blam::Layout::Object::Type::Constant::k_EntryDatumSizeOffset;
+    using Blam::Layout::Object::Type::Constant::k_EntrySaltOffset;
+    using Blam::Layout::Object::Type::Constant::k_EntrySize;
     using Blam::Layout::Object::Type::Constant::k_ObjectDataTableOffset;
+    using Common::Math::Type::Vec3;
+    using Engine::Base::Puppet::Type::MirrorDistances;
+    using Engine::Base::Puppet::Type::NodeTranslations;
+    using Engine::Base::Puppet::Type::PuppetStatus;
+    using Engine::Base::Puppet::Type::RenderMirrorView;
     using Blam::Layout::Object::Type::Constant::k_ThreadContextObjectDataOffset;
     using Engine::Base::Host::Type::k_GameModuleName;
     using Engine::Base::Memory::Type::FrameClock::k_ThreadContextRenderStateOffset;
@@ -123,6 +139,32 @@ namespace Engine::Base::Puppet::System
         return ContextRelation::Different;
     }
 
+    auto IsEntrySaltValid(std::uint32_t handle, std::int32_t capacity, std::uint16_t entrySalt) -> bool
+    {
+        return capacity > 0 && (handle & k_HandleIndexMask) < static_cast<std::uint32_t>(capacity) && entrySalt != 0 && entrySalt == (handle >> k_SaltShift);
+    }
+
+    auto ComputeMirrorDistances(const NodeTranslations& mirror, const NodeTranslations& game, const NodeTranslations& source, const Vec3& delta) -> MirrorDistances
+    {
+        MirrorDistances distances{};
+
+        if (mirror.IsRead && game.IsRead)
+        {
+            distances.HasMirrorGame = true;
+            distances.MirrorGameFirst = Common::Math::System::Distance(mirror.First, game.First);
+            distances.MirrorGameHead = Common::Math::System::Distance(mirror.Head, game.Head);
+        }
+
+        if (game.IsRead && source.IsRead)
+        {
+            distances.HasGameExpected = true;
+            distances.GameExpectedFirst = Common::Math::System::Distance(game.First, Common::Math::System::Add(source.First, delta));
+            distances.GameExpectedHead = Common::Math::System::Distance(game.Head, Common::Math::System::Add(source.Head, delta));
+        }
+
+        return distances;
+    }
+
     auto IsNearCacheLimit(std::int32_t used, std::int32_t limit, std::int32_t margin) -> bool
     {
         return used >= limit - margin;
@@ -201,6 +243,57 @@ namespace Engine::Base::Puppet::System
         return sample;
     }
 
+    auto RenderProbeService::ReadNodes(const RenderContextView& context, std::uint32_t handle) -> NodeTranslations
+    {
+        NodeTranslations nodes{};
+        if (!context.IsRead || context.Data == 0 || context.Table == 0 || handle == k_NoHandle) return nodes;
+
+        std::int32_t capacity{ 0 };
+        if (!m_Reader.ReadRaw(context.Data + k_DataArrayCapacity, &capacity, sizeof(capacity))) return nodes;
+
+        // note: The entry is looked up by the index of the handle in the table of THIS context, and its salt is checked there.
+        const std::uint32_t index{ handle & k_HandleIndexMask };
+        if (capacity <= 0 || index >= static_cast<std::uint32_t>(capacity)) return nodes;
+
+        const std::uintptr_t entry{ context.Table + (index * k_EntrySize) };
+        std::uint16_t salt{ 0 };
+        std::uint16_t size{ 0 };
+        std::uint64_t address{ 0 };
+        if (!m_Reader.ReadRaw(entry + k_EntrySaltOffset, &salt, sizeof(salt)) || !IsEntrySaltValid(handle, capacity, salt)) return nodes;
+        if (!m_Reader.ReadRaw(entry + k_EntryAddressOffset, &address, sizeof(address)) || !m_Reader.ReadRaw(entry + k_EntryDatumSizeOffset, &size, sizeof(size)) || address == 0) return nodes;
+
+        std::uint16_t blockSize{ 0 };
+        std::uint16_t blockOffset{ 0 };
+        if (!m_Reader.ReadRaw(address + ObjeOffset::k_NodeMatricesSize, &blockSize, sizeof(blockSize)) ||
+            !m_Reader.ReadRaw(address + ObjeOffset::k_NodeMatricesOffset, &blockOffset, sizeof(blockOffset))) return nodes;
+
+        const std::size_t count{ blockSize / sizeof(BoneMatrix) };
+        if (count == 0 || blockOffset + (count * sizeof(BoneMatrix)) > size) return nodes;
+
+        BoneMatrix first{};
+        BoneMatrix head{};
+        if (!m_Reader.ReadRaw(address + blockOffset, &first, sizeof(first)) ||
+            !m_Reader.ReadRaw(address + blockOffset + ((count - 1) * sizeof(BoneMatrix)), &head, sizeof(head))) return nodes;
+
+        nodes.IsRead = true;
+        nodes.Nodes = static_cast<std::uint32_t>(count);
+        nodes.First = Vec3{ first.Translation[0], first.Translation[1], first.Translation[2] };
+        nodes.Head = Vec3{ head.Translation[0], head.Translation[1], head.Translation[2] };
+        return nodes;
+    }
+
+    auto RenderProbeService::ReadMirror(const PuppetStatus& status) -> RenderMirrorView
+    {
+        RenderMirrorView view{ .Delta = status.FirstDelta };
+        if (status.FirstHandle == k_NoHandle) return view;
+
+        view.Mirror = this->ReadNodes(m_Reading.Render, status.FirstHandle);
+        view.Game = this->ReadNodes(m_Reading.Game, status.FirstHandle);
+        view.Source = this->ReadNodes(m_Reading.Game, status.SourceHandle);
+        view.Distances = ComputeMirrorDistances(view.Mirror, view.Game, view.Source, view.Delta);
+        return view;
+    }
+
     auto RenderProbeService::Sample(RenderProbePoint point, std::uintptr_t ownContext, std::uintptr_t gameContext) -> void
     {
         std::lock_guard<std::mutex> lock(m_Mutex);
@@ -218,7 +311,11 @@ namespace Engine::Base::Puppet::System
         m_Reading.Game = ReadContext(m_Reader, gameContext);
         m_Reading.Relation = CompareContexts(m_Reading.Render, m_Reading.Game);
         m_Reading.Globals = ReadGlobals(m_Reader, module);
-        m_Reading.Puppet = ReadPuppet(m_Reader, module, m_PuppetStatusStore.Get().FirstHandle);
+        const PuppetStatus puppetStatus{ m_PuppetStatusStore.Get() };
+        m_Reading.Puppet = ReadPuppet(m_Reader, module, puppetStatus.FirstHandle);
+
+        // note: The mirror is read at the scene point only: the render uses it there.
+        if (point == RenderProbePoint::Scene) m_Reading.Mirror = this->ReadMirror(puppetStatus);
 
         const RenderCacheSample cache{ this->ReadCache(module) };
         (point == RenderProbePoint::Scene ? m_Reading.Scene : m_Reading.Present) = cache;
@@ -287,6 +384,16 @@ namespace Engine::Base::Puppet::System
                 reading.Globals.PoseInterpolation, reading.Globals.SkinningStamp, reading.Globals.HasInterpolationBuffer ? "yes" : "no",
                 puppet.Handle, puppet.Flags, puppet.FlagsSecond,
                 puppet.HasOwner[0] ? puppet.Owner[0] : 0u, puppet.HasOwner[1] ? puppet.Owner[1] : 0u, puppet.HasOwner[2] ? puppet.Owner[2] : 0u, puppet.HasOwner[3] ? puppet.Owner[3] : 0u);
+
+            const auto& mirror{ reading.Mirror };
+            m_Log.Message("[PuppetProbe] INFO: Mirror nodes of puppet {:08X} ({} nodes), first and head. Mirror {} ({:.3f} {:.3f} {:.3f}) ({:.3f} {:.3f} {:.3f}), game {} ({:.3f} {:.3f} {:.3f}) ({:.3f} {:.3f} {:.3f}), "
+                "source {} ({:.3f} {:.3f} {:.3f}) ({:.3f} {:.3f} {:.3f}), delta ({:.3f} {:.3f} {:.3f}). Mirror to game {:.3f} / {:.3f}, game to source + delta {:.3f} / {:.3f}.",
+                puppet.Handle, mirror.Game.Nodes,
+                mirror.Mirror.IsRead ? "read" : "none", mirror.Mirror.First.X, mirror.Mirror.First.Y, mirror.Mirror.First.Z, mirror.Mirror.Head.X, mirror.Mirror.Head.Y, mirror.Mirror.Head.Z,
+                mirror.Game.IsRead ? "read" : "none", mirror.Game.First.X, mirror.Game.First.Y, mirror.Game.First.Z, mirror.Game.Head.X, mirror.Game.Head.Y, mirror.Game.Head.Z,
+                mirror.Source.IsRead ? "read" : "none", mirror.Source.First.X, mirror.Source.First.Y, mirror.Source.First.Z, mirror.Source.Head.X, mirror.Source.Head.Y, mirror.Source.Head.Z,
+                mirror.Delta.X, mirror.Delta.Y, mirror.Delta.Z,
+                mirror.Distances.MirrorGameFirst, mirror.Distances.MirrorGameHead, mirror.Distances.GameExpectedFirst, mirror.Distances.GameExpectedHead);
             return;
         }
 

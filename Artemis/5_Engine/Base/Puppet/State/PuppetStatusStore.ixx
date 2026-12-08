@@ -43,5 +43,11 @@ export namespace Engine::Base::Puppet::State
         std::atomic<std::uint64_t> m_AppearanceCopied{ 0 };
         std::atomic<std::uint64_t> m_AppearanceSkipped{ 0 };
         std::atomic<std::uint32_t> m_FirstHandle{ k_NoHandle };
+        std::atomic<std::uint32_t> m_SourceHandle{ k_NoHandle };
+        std::atomic<float> m_FirstDeltaX{ 0.0f };
+        std::atomic<float> m_FirstDeltaY{ 0.0f };
+        std::atomic<float> m_FirstDeltaZ{ 0.0f };
+        std::atomic<std::uint32_t> m_FrozenPuppets{ 0 };
+        std::atomic<std::uint64_t> m_FreezeRestored{ 0 };
     };
 }

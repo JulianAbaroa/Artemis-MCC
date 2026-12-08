@@ -1,6 +1,7 @@
 export module Engine.Base.Puppet.System:RenderProbe;
 
 import Common.Log.System;
+import Common.Math.Type;
 import Engine.Base.Memory.System;
 import Engine.Base.Puppet.Type;
 import Engine.Base.Puppet.State;
@@ -12,6 +13,15 @@ export namespace Engine::Base::Puppet::System
     // object table (a mirror), Different otherwise.
     auto CompareContexts(const Engine::Base::Puppet::Type::RenderContextView& render, const Engine::Base::Puppet::Type::RenderContextView& game)
         -> Engine::Base::Puppet::Type::ContextRelation;
+
+    // return: Whether an entry of an object table with this capacity is the one of the handle: the index is inside the table and the salt of the entry is
+    // not 0 and the one of the handle.
+    auto IsEntrySaltValid(std::uint32_t handle, std::int32_t capacity, std::uint16_t entrySalt) -> bool;
+
+    // return: The distances between the nodes of the puppet in the mirror and in the game, and between the ones in the game and where they must be
+    // (the nodes of the source plus delta). A distance is only there when both sides were read.
+    auto ComputeMirrorDistances(const Engine::Base::Puppet::Type::NodeTranslations& mirror, const Engine::Base::Puppet::Type::NodeTranslations& game,
+        const Engine::Base::Puppet::Type::NodeTranslations& source, const Common::Math::Type::Vec3& delta) -> Engine::Base::Puppet::Type::MirrorDistances;
 
     // return: Whether the cache used is within margin bytes of the limit or past it.
     auto IsNearCacheLimit(std::int32_t used, std::int32_t limit, std::int32_t margin) -> bool;
@@ -70,6 +80,8 @@ export namespace Engine::Base::Puppet::System
     private:
         auto ReadModule() -> std::uintptr_t;
         auto ReadCache(std::uintptr_t module) -> RenderCacheSample;
+        auto ReadNodes(const Engine::Base::Puppet::Type::RenderContextView& context, std::uint32_t handle) -> Engine::Base::Puppet::Type::NodeTranslations;
+        auto ReadMirror(const Engine::Base::Puppet::Type::PuppetStatus& status) -> Engine::Base::Puppet::Type::RenderMirrorView;
         auto CloseFrame() -> void;
         auto LogReading(const RenderProbeReading& reading, bool isPuppetLine) -> void;
 
