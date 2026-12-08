@@ -67,7 +67,7 @@ namespace
     using Blam::Runtime::Object::State::ObjectTableStore;
     using Blam::Runtime::Object::Type::Alive::AliveObject;
     using Blam::Runtime::Object::Type::Alive::ObjectTable;
-    using Blam::Runtime::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Runtime::Object::Type::BoneMatrix::BoneMatrixTable;
     using Blam::Runtime::Object::Type::DamageSection::DamageSection;
     using Blam::Runtime::Object::Type::DamageSection::DamageSectionTable;

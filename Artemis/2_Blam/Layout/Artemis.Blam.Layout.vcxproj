@@ -58,6 +58,7 @@
     <ClCompile Include="Object\Type\Blam.Layout.Object.Type.Anim.ixx" />
     <ClCompile Include="Object\Type\Blam.Layout.Object.Type.Bipd.ixx" />
     <ClCompile Include="Object\Type\Blam.Layout.Object.Type.Bloc.ixx" />
+    <ClCompile Include="Object\Type\Blam.Layout.Object.Type.BoneMatrix.ixx" />
     <ClCompile Include="Object\Type\Blam.Layout.Object.Type.Ctrl.ixx" />
     <ClCompile Include="Object\Type\Blam.Layout.Object.Type.Devi.ixx" />
     <ClCompile Include="Object\Type\Blam.Layout.Object.Type.Eqip.ixx" />

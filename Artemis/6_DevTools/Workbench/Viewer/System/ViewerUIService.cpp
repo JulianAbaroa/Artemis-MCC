@@ -5,6 +5,7 @@ module;
 module DevTools.Workbench.Viewer.System;
 
 import Common.Engine.Type;
+import Engine.Base.Puppet.Type;
 import Perception.Players.Type;
 import DevTools.Gui.Style.Type;
 import DevTools.Gui.Format.System;
@@ -64,6 +65,8 @@ namespace
     using DevTools::Gui::Widget::System::StatusGuiService;
 
     using Common::Engine::Type::k_NoHandle;
+    using Engine::Base::Puppet::Type::k_OffsetMax;
+    using Engine::Base::Puppet::Type::k_OffsetMin;
     using DevTools::Viewer::Options::Type::DefaultCustomOf;
     using DevTools::Viewer::Options::Type::FlagOfViewFocus;
     using DevTools::Viewer::Options::Type::IsFlagOn;
@@ -190,9 +193,9 @@ namespace
 namespace DevTools::Workbench::Viewer::System
 {
     ViewerUIService::ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
-        InspectorService& inspectorService, DirectorStore& directorStore) :
+        InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore, PuppetStatusStore& puppetStatusStore) :
         m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_ObservedStore(observedStore), m_TickStore(tickStore),
-        m_InspectorService(inspectorService), m_DirectorStore(directorStore)
+        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_PuppetRequestStore(puppetRequestStore), m_PuppetStatusStore(puppetStatusStore)
     {
         for (const LayerInfo& info : k_Layers)
         {
@@ -202,6 +205,8 @@ namespace DevTools::Workbench::Viewer::System
 
     auto ViewerUIService::Draw() -> void
     {
+        this->PublishPuppetSource();
+
         if (ImGui::BeginChild("ViewerScroll", ImVec2(0, 0), false))
         {
             this->DrawState();
@@ -978,6 +983,42 @@ namespace DevTools::Workbench::Viewer::System
         if (!ImGui::CollapsingHeader("Development")) return;
 
         this->DrawFlag(Flag::IconTestRow);
+        this->DrawPuppetProbe();
+    }
+
+    auto ViewerUIService::PublishPuppetSource() -> void
+    {
+        const auto tick{ m_TickStore.Acquire() };
+        const Players* players{ tick && tick->Players ? tick->Players.get() : nullptr };
+        const Player* followed{ FindFollowed(players, m_ObservedStore.Get()) };
+
+        m_PuppetRequestStore.SetSourceBiped(followed ? followed->BipedHandle : k_NoHandle);
+    }
+
+    auto ViewerUIService::DrawPuppetProbe() -> void
+    {
+        ImGui::SeparatorText("Puppet probe (temporary)");
+
+        if (ImGui::Button("Puppet: spawn 1")) m_PuppetRequestStore.AddSpawns(1);
+        StatusGuiService::ShowTooltip("Puppets copy the player the Viewer follows. With nobody observed, that is the first local player. A source inside a vehicle is ignored.");
+
+        ImGui::SameLine();
+        if (ImGui::Button("Puppet: spawn 10")) m_PuppetRequestStore.AddSpawns(10);
+
+        float offset{ m_PuppetRequestStore.GetOffset() };
+        if (ImGui::SliderFloat("Puppet: offset (wu)", &offset, k_OffsetMin, k_OffsetMax, "%.2f")) m_PuppetRequestStore.SetOffset(offset);
+
+        bool isPhysicsOff{ m_PuppetRequestStore.IsPhysicsOff() };
+        if (ImGui::Checkbox("Puppet: physics off", &isPhysicsOff)) m_PuppetRequestStore.SetPhysicsOff(isPhysicsOff);
+
+        bool isMatrixWrite{ m_PuppetRequestStore.IsMatrixWrite() };
+        if (ImGui::Checkbox("Puppet: write matrices", &isMatrixWrite)) m_PuppetRequestStore.SetMatrixWrite(isMatrixWrite);
+
+        if (ImGui::Button("Puppet: delete all")) m_PuppetRequestStore.RequestDeleteAll();
+
+        const auto status{ m_PuppetStatusStore.Get() };
+        ImGui::TextDisabled("alive %u / asked %u, created %u, failed %u, writes/tick %u, faults %u, write %.1f us", status.Alive, status.Requested,
+            status.Created, status.Failed, status.WritesPerTick, status.Faults, static_cast<double>(status.WriteNanoseconds) / 1000.0);
     }
 
     auto ViewerUIService::DrawFlag(Flag flag) -> void

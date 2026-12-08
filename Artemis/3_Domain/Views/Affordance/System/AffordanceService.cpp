@@ -8,6 +8,7 @@ module Views.Affordance.System;
 import Common.Engine.Type;
 import Common.Semantic.Type;
 import Blam.MapModel.Definitions.Type;
+import Blam.Layout.Object.Type;
 import Blam.Runtime.Object.Type;
 import Blam.Runtime.Player.Type;
 import Perception.Classifier.Type;
@@ -16,7 +17,7 @@ import Views.Affordance.Type;
 namespace
 {
     using Blam::MapModel::Definitions::Type::Object::ObjectKind;
-    using Blam::Runtime::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Runtime::Object::Type::Vehicle::Seat::Seat;
     using Perception::Classifier::Type::Classified;
     using Perception::Classifier::Type::Classifieds;

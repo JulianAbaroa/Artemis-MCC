@@ -549,4 +549,45 @@ export namespace Engine::Base::Memory::Type::Signature
     };
 
     inline constexpr std::uint32_t k_TransparentPassRva{ 0x26ED8C };
+
+    // TEMPORAL RE-G1a: the four engine functions of the puppet probe, read from haloreach.dll MD5 012f4079af9a8bb0f624c178af8e0753 on 2026-12-08
+    // (A22). They are called, not hooked. "??" is a rip-relative displacement or a call target.
+    // Fills the creation parameters (0x1A8 bytes) of an object: void(void* parameters, uint32 tagIndex, uint32 owner, void* colors).
+    inline constexpr Signature k_InitObjectCreationParametersPrologue
+    {
+        "InitObjectCreationParametersPrologue",
+        "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 41 8B E8 8B DA 33 D2 41 B8 A8 01 00 00 49 8B F1 48 8B F9 E8 ?? ?? ?? ??"
+    };
+
+    inline constexpr std::uint32_t k_InitObjectCreationParametersRva{ 0x49CC24 };
+
+    // Creates an object from its creation parameters: uint32(void* parameters), the handle or 0xFFFFFFFF when it fails.
+    inline constexpr Signature k_CreateObjectPrologue
+    {
+        "CreateObjectPrologue",
+        "40 53 55 56 57 41 54 41 55 41 56 41 57 48 81 EC A8 00 00 00 8B 41 18 49 83 CC FF 45 33 C0 C1 E8 04 44 88 44 24 50 4C 8B F1"
+    };
+
+    inline constexpr std::uint32_t k_CreateObjectRva{ 0x46D6E0 };
+
+    // Takes an object out of Havok or puts it back (object_set_physics with the bool inverted): void(uint32 handle, bool isDisabled).
+    inline constexpr Signature k_ObjectSetPhysicsDisabledPrologue
+    {
+        "ObjectSetPhysicsDisabledPrologue",
+        "48 89 5C 24 08 56 48 83 EC 20 44 8B 05 ?? ?? ?? ?? 65 48 8B 04 25 58 00 00 00 44 8B D9 BE 10 00 00 00 4E 8B 14 C0 44 0F B7 C1 49 8B 04 32 4B 8D 1C 40 4C 8B 40 50 4D 8B 4C D8 10 41 8B 89 DC 00 00 00"
+    };
+
+    inline constexpr std::uint32_t k_ObjectSetPhysicsDisabledRva{ 0x4717B0 };
+
+    // Deletes an object: void(uint32 handle).
+    inline constexpr Signature k_ObjectDeletePrologue
+    {
+        "ObjectDeletePrologue",
+        "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 54 41 56 41 57 48 83 EC 50 8B 15 ?? ?? ?? ?? 65 48 8B 04 25 58 00 00 00 41 BC 10 00 00 00 8B D9 4C 8B 3C D0 0F B7 D1"
+    };
+
+    inline constexpr std::uint32_t k_ObjectDeleteRva{ 0x46F0B0 };
+
+    // Same rule for the four functions of the puppet probe.
+    inline constexpr std::uint32_t k_PuppetWindow{ 0 };
 }

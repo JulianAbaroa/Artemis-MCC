@@ -147,6 +147,9 @@
     <ClCompile Include="Object\Type\Blam.Layout.Object.Type.Bloc.ixx">
       <Filter>Object\Type</Filter>
     </ClCompile>
+    <ClCompile Include="Object\Type\Blam.Layout.Object.Type.BoneMatrix.ixx">
+      <Filter>Object\Type</Filter>
+    </ClCompile>
     <ClCompile Include="Object\Type\Blam.Layout.Object.Type.Ctrl.ixx">
       <Filter>Object\Type</Filter>
     </ClCompile>

@@ -20,6 +20,8 @@ import Engine.Base.Pov.State;
 import Engine.Base.Pov.System;
 import Engine.Base.Audio.State;
 import Engine.Base.Audio.System;
+import Engine.Base.Puppet.State;
+import Engine.Base.Puppet.System;
 
 export namespace Engine::Base
 {
@@ -69,6 +71,10 @@ export namespace Engine::Base
         using AnnouncerStore = Engine::Base::Audio::State::AnnouncerStore;
         using AnnouncerService = Engine::Base::Audio::System::AnnouncerService;
 
+        using PuppetRequestStore = Engine::Base::Puppet::State::PuppetRequestStore;
+        using PuppetStatusStore = Engine::Base::Puppet::State::PuppetStatusStore;
+        using PuppetService = Engine::Base::Puppet::System::PuppetService;
+
     public:
         explicit Layer(Services::Layer& service) :
             m_LifecycleService(service.m_Log, m_LifecycleStore),
@@ -82,6 +88,7 @@ export namespace Engine::Base
             m_PovService(service.m_Log, m_AOBService, m_PovRequestStore, m_PovStatusStore),
             m_OwnCameraService(service.m_Log, m_AOBService, m_MemoryReaderService, m_OwnCameraStore),
             m_AnnouncerService(service.m_Log, m_AOBService, m_LifecycleStore, m_AnnouncerStore),
+            m_PuppetService(service.m_Log, m_AOBService, m_LifecycleStore, m_PuppetRequestStore, m_PuppetStatusStore),
             m_EngineInitializeDetour(service.m_Log, m_AOBService, m_LifecycleStore, m_LifecycleService),
             m_DestroySubsystemsDetour(service.m_Log, m_AOBService, m_LifecycleStore, m_LifecycleService),
             m_OpenMapDetour(service.m_Log, m_AOBService, m_LifecycleService),
@@ -111,6 +118,8 @@ export namespace Engine::Base
         PovRequestStore m_PovRequestStore{};
         PovStatusStore m_PovStatusStore{};
         AnnouncerStore m_AnnouncerStore{};
+        PuppetRequestStore m_PuppetRequestStore{};
+        PuppetStatusStore m_PuppetStatusStore{};
 
         // --- System ---
         LifecycleService m_LifecycleService;
@@ -125,6 +134,7 @@ export namespace Engine::Base
         PovService m_PovService;
         OwnCameraService m_OwnCameraService;
         AnnouncerService m_AnnouncerService;
+        PuppetService m_PuppetService;
 
         // --- Hook ---
         EngineInitializeDetour m_EngineInitializeDetour;

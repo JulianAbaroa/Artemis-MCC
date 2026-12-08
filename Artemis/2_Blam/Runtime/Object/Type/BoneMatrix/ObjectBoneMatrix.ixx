@@ -1,6 +1,7 @@
 export module Blam.Runtime.Object.Type:BoneMatrix;
 
 import Common.Math.Type;
+import Blam.Layout.Object.Type;
 import std;
 
 namespace
@@ -10,19 +11,9 @@ namespace
 
 export namespace Blam::Runtime::Object::Type::BoneMatrix
 {
-#pragma pack(push, 1)
-    struct BoneMatrix
-    {
-        float Scale{};
-        std::array<float, 9> Rotation{};
-        std::array<float, 3> Translation{};
-    };
-    static_assert(sizeof(BoneMatrix) == 0x34, "BoneMatrix size mismatch");
-#pragma pack(pop)
-
     struct BoneMatrixTable
     {
-        std::vector<BoneMatrix> Matrices{};
+        std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Matrices{};
     };
 
     struct BonesHeader
@@ -32,7 +23,7 @@ export namespace Blam::Runtime::Object::Type::BoneMatrix
     };
 
     // Rotation = 3 basis rows (forward, left, up). Local (node space) -> world
-    inline auto Transform(const BoneMatrix& m, float lx, float ly, float lz) -> Vec3
+    inline auto Transform(const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix& m, float lx, float ly, float lz) -> Vec3
     {
         const auto& r = m.Rotation;
         return Vec3{
@@ -42,7 +33,7 @@ export namespace Blam::Runtime::Object::Type::BoneMatrix
         };
     }
 
-    inline auto IsBoneMatrixValid(const BoneMatrix& m) -> bool
+    inline auto IsBoneMatrixValid(const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix& m) -> bool
     {
         if (!std::isfinite(m.Scale) || m.Scale < 1e-4f || m.Scale > 1e4f)
         {
@@ -80,14 +71,15 @@ export namespace Blam::Runtime::Object::Type::BoneMatrix
 
     // Finds the bone of a node when the index is in range and its matrix is valid.
     // return: The bone, or nullptr for a negative or out of range index and for an invalid matrix.
-    inline auto FindValidBone(const std::vector<BoneMatrix>& matrices, std::int32_t nodeIndex) -> const BoneMatrix*
+    inline auto FindValidBone(const std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix>& matrices, std::int32_t nodeIndex)
+        -> const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix*
     {
         if (nodeIndex < 0 || static_cast<std::size_t>(nodeIndex) >= matrices.size())
         {
             return nullptr;
         }
 
-        const BoneMatrix& bone = matrices[nodeIndex];
+        const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix& bone = matrices[nodeIndex];
         return IsBoneMatrixValid(bone) ? &bone : nullptr;
     }
 

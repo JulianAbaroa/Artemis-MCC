@@ -1,7 +1,9 @@
 export module Mod.Port.System:TickProducer;
 
 import Engine.Base.Lifecycle.State;
+import Engine.Base.Puppet.System;
 import Engine.Capture.Type;
+import Engine.Capture.State;
 import Engine.Capture.System;
 import Bridge.Transport.System;
 import Bridge.Codec.Pipeline.Type;
@@ -17,6 +19,8 @@ export namespace Mod::Port::System
     {
     private:
         using LifecycleStore = Engine::Base::Lifecycle::State::LifecycleStore;
+        using PuppetService = Engine::Base::Puppet::System::PuppetService;
+        using CaptureStore = Engine::Capture::State::CaptureStore;
         using CaptureService = Engine::Capture::System::CaptureService;
         using ProducedTick = Engine::Capture::Type::ProducedTick;
         using BridgeService = Bridge::Transport::System::BridgeService;
@@ -24,14 +28,17 @@ export namespace Mod::Port::System
 
     public:
         TickProducerAdapter(LifecycleStore& lifecycleStore, CaptureService& captureService, BridgeService& bridgeService,
-            TickQueue& tickQueue) :
-            m_LifecycleStore(lifecycleStore), m_CaptureService(captureService), m_BridgeService(bridgeService), m_TickQueue(tickQueue) {}
+            TickQueue& tickQueue, PuppetService& puppetService, CaptureStore& captureStore) :
+            m_LifecycleStore(lifecycleStore), m_CaptureService(captureService), m_BridgeService(bridgeService), m_TickQueue(tickQueue),
+            m_PuppetService(puppetService), m_CaptureStore(captureStore) {}
         ~TickProducerAdapter() override = default;
 
         TickProducerAdapter(const TickProducerAdapter&) = delete;
         auto operator=(const TickProducerAdapter&) -> TickProducerAdapter& = delete;
 
-        // Reads the clock, copies the tick and queues it. The queue wait is capped by k_ReadTimeout: past it the tick is lost, counted in
+        // Writes the matrices of the puppet probe (TEMPORAL RE-G1a), reads the clock, copies the tick and queues it. The puppets are written first, on
+        // every tick, also when no tick is queued: the hook calls this when the tick is complete, after the engine updated the objects.
+        // The queue wait is capped by k_ReadTimeout: past it the tick is lost, counted in
         // the next queued one (DroppedBefore) and the clock does not count the jump as a skip. Neither does it count the ticks that went by
         // while the queue was shut or the map was not loaded.
         // note: The first tick of a teardown epoch starts the numbering and the sparse state over. A decision tick that was queued is marked
@@ -44,6 +51,8 @@ export namespace Mod::Port::System
         CaptureService& m_CaptureService;
         BridgeService& m_BridgeService;
         TickQueue& m_TickQueue;
+        PuppetService& m_PuppetService;
+        CaptureStore& m_CaptureStore;
 
         // Teardown epoch the state below belongs to, or the maximum before the first tick.
         std::uint64_t m_Epoch{ std::numeric_limits<std::uint64_t>::max() };

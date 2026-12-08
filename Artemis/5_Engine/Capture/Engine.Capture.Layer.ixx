@@ -35,7 +35,7 @@ export namespace Engine::Capture
             m_InteractionTableLocator(service.m_Log, base.m_AOBService, m_CaptureStore),
             m_ExecuteGameFrameDetour(service.m_Log, service.m_TelemetryStore, base.m_AOBService, m_OracleService),
             m_SimulationTicksDetour(service.m_Log, service.m_TelemetryStore, base.m_AOBService, base.m_LifecycleStore, m_CaptureStore,
-                base.m_MatchSetupService, base.m_PovService, base.m_OwnCameraService, base.m_AnnouncerService, m_ExecuteGameFrameDetour),
+                base.m_MatchSetupService, base.m_PovService, base.m_OwnCameraService, base.m_AnnouncerService, base.m_PuppetService, m_ExecuteGameFrameDetour),
             m_TickGateDetour(service.m_Log) {}
         ~Layer() = default;
 

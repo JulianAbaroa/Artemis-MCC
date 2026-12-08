@@ -9,6 +9,7 @@ import Engine.Base.Lifecycle.State;
 import Engine.Base.MatchSetup.System;
 import Engine.Base.Pov.System;
 import Engine.Base.Audio.System;
+import Engine.Base.Puppet.System;
 import Engine.Capture.Type;
 import Engine.Capture.State;
 import std;
@@ -34,6 +35,7 @@ export namespace Engine::Capture::Hook
         using MatchSetupService = Engine::Base::MatchSetup::System::MatchSetupService;
         using PovService = Engine::Base::Pov::System::PovService;
         using AnnouncerService = Engine::Base::Audio::System::AnnouncerService;
+        using PuppetService = Engine::Base::Puppet::System::PuppetService;
         using CaptureStore = Engine::Capture::State::CaptureStore;
         using SimulationTicksFunction = Engine::Capture::Type::SimulationTicksFunction;
         using EndRoundFunction = Engine::Capture::Type::EndRoundFunction;
@@ -41,11 +43,11 @@ export namespace Engine::Capture::Hook
     public:
         SimulationTicksDetour(Log& log, TelemetryStore& telemetryStore, AOBService& aobService,
             LifecycleStore& lifecycleStore, CaptureStore& captureStore, MatchSetupService& matchSetupService,
-            PovService& povService, OwnCameraService& ownCameraService, AnnouncerService& announcerService, ExecuteGameFrameDetour& executeGameFrameDetour) :
+            PovService& povService, OwnCameraService& ownCameraService, AnnouncerService& announcerService, PuppetService& puppetService, ExecuteGameFrameDetour& executeGameFrameDetour) :
             m_Log(log), m_TelemetryStore(telemetryStore), m_AOBService(aobService),
             m_LifecycleStore(lifecycleStore), m_CaptureStore(captureStore),
             m_MatchSetupService(matchSetupService), m_PovService(povService), m_OwnCameraService(ownCameraService),
-            m_AnnouncerService(announcerService),
+            m_AnnouncerService(announcerService), m_PuppetService(puppetService),
             m_ExecuteGameFrameDetour(executeGameFrameDetour) {}
         ~SimulationTicksDetour() = default;
 
@@ -69,6 +71,7 @@ export namespace Engine::Capture::Hook
         PovService& m_PovService;
         OwnCameraService& m_OwnCameraService;
         AnnouncerService& m_AnnouncerService;
+        PuppetService& m_PuppetService;
         ExecuteGameFrameDetour& m_ExecuteGameFrameDetour;
 
         static inline SimulationTicksDetour* s_Instance{ nullptr };
@@ -113,5 +116,9 @@ export namespace Engine::Capture::Hook
         // Sets the gain of the announcer sound class when the requested volume asks for it (RE.1). The service does nothing at the default gain.
         // note: Runs after ApplyPov, before the ticks of the frame. Also in a pause. The engine command runs on the game thread, as the others.
         auto ApplyAnnouncer() -> void;
+
+        // Serves the requests of the puppet probe (TEMPORAL RE-G1a): creates and deletes the puppets. The service does nothing without a request.
+        // note: Runs after ApplyAnnouncer, before the ticks of the frame. Also in a pause. The matrices are written at the end of each tick, by Mod.
+        auto ApplyPuppets() -> void;
     };
 }

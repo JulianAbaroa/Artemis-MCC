@@ -1,0 +1,65 @@
+export module Engine.Base.Puppet.State:Request;
+
+import Common.Engine.Type;
+import Engine.Base.Puppet.Type;
+import std;
+
+namespace
+{
+    using Common::Engine::Type::k_NoHandle;
+    using Engine::Base::Puppet::Type::k_OffsetDefault;
+}
+
+export namespace Engine::Base::Puppet::State
+{
+    // What the Viewer asks of the puppet probe (TEMPORAL RE-G1a): puppets to create, a request to delete them all, the controls and the biped they copy.
+    // note: Atomics only: the render thread writes it and the game thread reads it. The controls stay between matches, the requests do not (Cleanup).
+    class PuppetRequestStore
+    {
+    public:
+        PuppetRequestStore() = default;
+        ~PuppetRequestStore() = default;
+
+        PuppetRequestStore(const PuppetRequestStore&) = delete;
+        auto operator=(const PuppetRequestStore&) -> PuppetRequestStore& = delete;
+
+        // Asks for more puppets.
+        auto AddSpawns(std::uint32_t count) -> void;
+
+        // return: The puppets asked for since the last call, and forgets them.
+        auto TakeSpawns() -> std::uint32_t;
+
+        // Asks for every puppet to be deleted.
+        auto RequestDeleteAll() -> void;
+
+        // return: Whether a deletion was asked for since the last call, and forgets it.
+        auto TakeDeleteAll() -> bool;
+
+        // param offset: World units between puppets. Clamped to k_OffsetMin..k_OffsetMax, a value that is not a number counts as the default.
+        auto SetOffset(float offset) -> void;
+        auto GetOffset() const -> float;
+
+        // Whether a puppet is taken out of Havok as soon as it is created. On by default.
+        auto SetPhysicsOff(bool isOff) -> void;
+        auto IsPhysicsOff() const -> bool;
+
+        // Whether the matrices of the source are copied onto the puppets at the end of each tick. On by default.
+        auto SetMatrixWrite(bool isOn) -> void;
+        auto IsMatrixWrite() const -> bool;
+
+        // Sets the biped the puppets copy, none for no one. The game thread validates it before it reads it.
+        auto SetSourceBiped(std::uint32_t bipedHandle) -> void;
+        auto GetSourceBiped() const -> std::uint32_t;
+
+        // Drops the requests and the source. The controls stay.
+        auto Cleanup() -> void;
+
+    private:
+        std::atomic<std::uint32_t> m_PendingSpawns{ 0 };
+        std::atomic<bool> m_IsDeleteAllPending{ false };
+        std::atomic<float> m_Offset{ k_OffsetDefault };
+        std::atomic<bool> m_IsPhysicsOff{ true };
+        std::atomic<bool> m_IsMatrixWrite{ true };
+        std::atomic<std::uint32_t> m_SourceBiped{ k_NoHandle };
+    };
+}

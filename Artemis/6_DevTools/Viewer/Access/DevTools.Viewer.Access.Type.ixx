@@ -16,6 +16,7 @@ import Engine.Base.Memory.State;
 import Engine.Base.Memory.System;
 import Engine.Base.Memory.Hook;
 import Engine.Base.Pov.State;
+import Engine.Base.Puppet.State;
 import Engine.Capture.State;
 import Engine.Capture.Oracle.State;
 import Bridge.Transport.System;
@@ -51,6 +52,8 @@ namespace
     using Engine::Base::Memory::System::MemoryReaderService;
     using Engine::Base::Pov::State::PovRequestStore;
     using Engine::Base::Pov::State::PovStatusStore;
+    using Engine::Base::Puppet::State::PuppetRequestStore;
+    using Engine::Base::Puppet::State::PuppetStatusStore;
     using Engine::Capture::State::CaptureStore;
     using Engine::Capture::Oracle::State::OracleStore;
     using Bridge::Transport::System::BridgeService;
@@ -78,6 +81,10 @@ export namespace DevTools::Viewer::Access::Type
         OwnCameraStore& m_OwnCameraStore;
 
         AnnouncerStore& m_AnnouncerStore;
+
+        // The requests and the status of the puppet probe (TEMPORAL RE-G1a). The Viewer writes the requests, the game thread owns the status.
+        PuppetRequestStore& m_PuppetRequestStore;
+        PuppetStatusStore& m_PuppetStatusStore;
         LifecycleService& m_LifecycleService;
         LifecycleStore& m_LifecycleStore;
         MatchConfigStore& m_MatchConfigStore;

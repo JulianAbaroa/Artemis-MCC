@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 import Common.Math.Type;
+import Blam.Layout.Object.Type;
 import Blam.Runtime.Object.Type;
 import Blam.Runtime.Object.State;
 import std;
@@ -15,7 +16,7 @@ namespace
     using Blam::Runtime::Object::State::ObjectTableStore;
     using Blam::Runtime::Object::Type::Alive::AliveObject;
     using Blam::Runtime::Object::Type::Alive::ObjectTable;
-    using Blam::Runtime::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Runtime::Object::Type::DamageSection::DamageSectionState;
 
     constexpr std::uint32_t k_Handle{ 0x10001 };

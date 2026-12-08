@@ -6,6 +6,7 @@ import Blam.MapModel.Definitions.Type;
 import Blam.MapModel.Definitions.State;
 import Blam.MapModel.World.Type;
 import Blam.MapModel.World.State;
+import Blam.Layout.Object.Type;
 import Blam.Runtime.Object.Type;
 import Blam.Runtime.Object.State;
 import Perception.Classifier.Type;
@@ -22,7 +23,7 @@ export namespace Perception::Collidable::System
         using CollMesh = Blam::MapModel::Definitions::Type::Coll::CollMesh;
         using Coll = Blam::MapModel::Definitions::Type::Coll::Coll;
         using AliveObject = Blam::Runtime::Object::Type::Alive::AliveObject;
-        using BoneMatrix = Blam::Runtime::Object::Type::BoneMatrix::BoneMatrix;
+        using BoneMatrix = Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
         using BoneMatrixTable = Blam::Runtime::Object::Type::BoneMatrix::BoneMatrixTable;
         using DamageSectionTable = Blam::Runtime::Object::Type::DamageSection::DamageSectionTable;
         using Classified = Perception::Classifier::Type::Classified;
