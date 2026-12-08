@@ -19,8 +19,11 @@ namespace
     using Common::Math::Type::Vec3;
     using Engine::Base::Puppet::State::PuppetRequestStore;
     using Engine::Base::Puppet::State::PuppetStatusStore;
+    using Engine::Base::Puppet::System::CanCopyBlock;
     using Engine::Base::Puppet::System::CountPuppetNodes;
     using Engine::Base::Puppet::System::DecidePuppetActions;
+    using Engine::Base::Puppet::System::FindInterpolationSlot;
+    using Engine::Base::Puppet::System::IsRenderSlotNodeCountValid;
     using Engine::Base::Puppet::System::PlacePuppet;
     using Engine::Base::Puppet::System::TranslateBoneMatrix;
     using Engine::Base::Puppet::Type::PuppetStatus;
@@ -106,6 +109,62 @@ TEST(PuppetProbeTests, ATranslatedMatrixKeepsItsScaleAndRotationAndMovesOnlyItsT
     EXPECT_FLOAT_EQ(moved.Translation[1], 0.0f);
     EXPECT_FLOAT_EQ(moved.Translation[2], 13.0f);
     EXPECT_FLOAT_EQ(matrix.Translation[0], 1.0f);
+}
+
+TEST(PuppetProbeTests, TheSlotOfAnObjectIsFoundByFrameAndIndex)
+{
+    constexpr std::uintptr_t k_Buffer{ 0x100000000 };
+    constexpr std::uintptr_t k_Frame{ 0x1A2B834 };
+    constexpr std::uintptr_t k_Slot{ 0x3410 };
+
+    EXPECT_EQ(FindInterpolationSlot(k_Buffer, 0, 0xE5B30000), std::optional<std::uintptr_t>{ k_Buffer });
+    EXPECT_EQ(FindInterpolationSlot(k_Buffer, 0, 0xE5B30344), std::optional<std::uintptr_t>{ k_Buffer + (0x344 * k_Slot) });
+    EXPECT_EQ(FindInterpolationSlot(k_Buffer, 1, 0xE5B30344), std::optional<std::uintptr_t>{ k_Buffer + k_Frame + (0x344 * k_Slot) });
+    EXPECT_EQ(FindInterpolationSlot(k_Buffer, 1, 0x000107FF), std::optional<std::uintptr_t>{ k_Buffer + k_Frame + (0x7FF * k_Slot) });
+    EXPECT_EQ(FindInterpolationSlot(k_Buffer, 3, 0x00010001), std::optional<std::uintptr_t>{ k_Buffer + (3 * k_Frame) + k_Slot });
+}
+
+TEST(PuppetProbeTests, ThereIsNoSlotForNoBufferAFrameOutOfRangeOrAnIndexOfTheLimitOrMore)
+{
+    EXPECT_FALSE(FindInterpolationSlot(0, 0, 0x00010001).has_value());
+    EXPECT_FALSE(FindInterpolationSlot(0x1000, 4, 0x00010001).has_value());
+    EXPECT_FALSE(FindInterpolationSlot(0x1000, 0, 0x00010800).has_value());
+    EXPECT_FALSE(FindInterpolationSlot(0x1000, 0, 0xFFFFFFFF).has_value());
+}
+
+TEST(PuppetProbeTests, TheNodesOfASlotAreAtLeastOneAndFitInIt)
+{
+    EXPECT_FALSE(IsRenderSlotNodeCountValid(0));
+    EXPECT_TRUE(IsRenderSlotNodeCountValid(1));
+    EXPECT_TRUE(IsRenderSlotNodeCountValid(100));
+    // The slot spans from +4 to +0x3414: 0x48 + 255 * 0x34 = 0x3414 is the last that fits.
+    EXPECT_TRUE(IsRenderSlotNodeCountValid(254));
+    EXPECT_TRUE(IsRenderSlotNodeCountValid(255));
+    EXPECT_FALSE(IsRenderSlotNodeCountValid(256));
+}
+
+TEST(PuppetProbeTests, ABlockIsCopiedOnlyWithTheSameNonZeroSizeAndInsideBothDatums)
+{
+    EXPECT_TRUE(CanCopyBlock(0x20, 0x100, 0x200, 0x20, 0x180, 0x300));
+    EXPECT_TRUE(CanCopyBlock(0x20, 0x1E0, 0x200, 0x20, 0x2E0, 0x300));
+    EXPECT_FALSE(CanCopyBlock(0x20, 0x100, 0x200, 0x24, 0x180, 0x300));
+    EXPECT_FALSE(CanCopyBlock(0, 0xFFFF, 0x200, 0, 0xFFFF, 0x300));
+    EXPECT_FALSE(CanCopyBlock(0x20, 0x1E1, 0x200, 0x20, 0x180, 0x300));
+    EXPECT_FALSE(CanCopyBlock(0x20, 0x100, 0x200, 0x20, 0x2E1, 0x300));
+    EXPECT_FALSE(CanCopyBlock(0x20, 0xFFF0, 0x200, 0x20, 0x180, 0x300));
+}
+
+TEST(PuppetProbeTests, TheRenderSlotAndAppearanceControlsAreOnByDefaultAndSwitchOff)
+{
+    PuppetRequestStore store{};
+    EXPECT_TRUE(store.IsRenderSlotWrite());
+    EXPECT_TRUE(store.IsCopyAppearance());
+
+    store.SetRenderSlotWrite(false);
+    store.SetCopyAppearance(false);
+    store.Cleanup();
+    EXPECT_FALSE(store.IsRenderSlotWrite());
+    EXPECT_FALSE(store.IsCopyAppearance());
 }
 
 TEST(PuppetProbeTests, WithNoRequestsNothingHappens)
@@ -199,7 +258,8 @@ TEST(PuppetProbeTests, TheStatusStoreGivesBackWhatWasPublished)
     PuppetStatusStore store{};
     EXPECT_EQ(store.Get().Alive, 0u);
 
-    store.Publish(PuppetStatus{ .Alive = 7, .Requested = 10, .Created = 8, .Failed = 2, .WritesPerTick = 7, .Faults = 1, .WriteNanoseconds = 12345 });
+    store.Publish(PuppetStatus{ .Alive = 7, .Requested = 10, .Created = 8, .Failed = 2, .WritesPerTick = 7, .Faults = 1, .WriteNanoseconds = 12345,
+        .SlotsWritten = 20, .SlotsNoBuffer = 1, .SlotsInactive = 2, .SlotsInsideTick = 7, .SlotsForeign = 3, .SlotsInvalid = 4, .AppearanceCopied = 5, .AppearanceSkipped = 6 });
     const PuppetStatus status{ store.Get() };
 
     EXPECT_EQ(status.Alive, 7u);
@@ -209,6 +269,14 @@ TEST(PuppetProbeTests, TheStatusStoreGivesBackWhatWasPublished)
     EXPECT_EQ(status.WritesPerTick, 7u);
     EXPECT_EQ(status.Faults, 1u);
     EXPECT_EQ(status.WriteNanoseconds, 12345u);
+    EXPECT_EQ(status.SlotsWritten, 20u);
+    EXPECT_EQ(status.SlotsNoBuffer, 1u);
+    EXPECT_EQ(status.SlotsInactive, 2u);
+    EXPECT_EQ(status.SlotsInsideTick, 7u);
+    EXPECT_EQ(status.SlotsForeign, 3u);
+    EXPECT_EQ(status.SlotsInvalid, 4u);
+    EXPECT_EQ(status.AppearanceCopied, 5u);
+    EXPECT_EQ(status.AppearanceSkipped, 6u);
 }
 
 TEST(PuppetProbeTests, TheServiceWithoutTheGameInstallsNothingAndDropsTheRequests)

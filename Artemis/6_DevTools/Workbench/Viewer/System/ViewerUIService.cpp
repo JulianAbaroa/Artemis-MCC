@@ -1014,11 +1014,20 @@ namespace DevTools::Workbench::Viewer::System
         bool isMatrixWrite{ m_PuppetRequestStore.IsMatrixWrite() };
         if (ImGui::Checkbox("Puppet: write matrices", &isMatrixWrite)) m_PuppetRequestStore.SetMatrixWrite(isMatrixWrite);
 
+        bool isRenderSlotWrite{ m_PuppetRequestStore.IsRenderSlotWrite() };
+        if (ImGui::Checkbox("Puppet: write render slot", &isRenderSlotWrite)) m_PuppetRequestStore.SetRenderSlotWrite(isRenderSlotWrite);
+
+        bool isCopyAppearance{ m_PuppetRequestStore.IsCopyAppearance() };
+        if (ImGui::Checkbox("Puppet: copy appearance", &isCopyAppearance)) m_PuppetRequestStore.SetCopyAppearance(isCopyAppearance);
+
         if (ImGui::Button("Puppet: delete all")) m_PuppetRequestStore.RequestDeleteAll();
 
         const auto status{ m_PuppetStatusStore.Get() };
         ImGui::TextDisabled("alive %u / asked %u, created %u, failed %u, writes/tick %u, faults %u, write %.1f us", status.Alive, status.Requested,
             status.Created, status.Failed, status.WritesPerTick, status.Faults, static_cast<double>(status.WriteNanoseconds) / 1000.0);
+        ImGui::TextDisabled("render slots written %llu, skipped: no buffer %llu, no state %llu, inside tick %llu, foreign %llu, invalid %llu", status.SlotsWritten,
+            status.SlotsNoBuffer, status.SlotsInactive, status.SlotsInsideTick, status.SlotsForeign, status.SlotsInvalid);
+        ImGui::TextDisabled("appearance blocks copied %llu, skipped %llu", status.AppearanceCopied, status.AppearanceSkipped);
     }
 
     auto ViewerUIService::DrawFlag(Flag flag) -> void

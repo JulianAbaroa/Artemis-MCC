@@ -61,6 +61,49 @@ export namespace Engine::Base::Puppet::Type
     inline constexpr std::size_t k_HavokComponentFlagsOffset{ 0x18 };
     inline constexpr std::size_t k_HavokComponentBodyCountOffset{ 0x38 };
 
+    // TEMPORAL RE-G1b (A22 sec. 7): the render does not read the node matrices of the datum but a slot of the interpolation buffer, which object_update
+    // fills at the end of the update. The buffer (k_InterpolationBufferRva of the signatures) is a ring of four frames (SimulationTicks advances the index
+    // with & 3), the render state of the thread context says which one is the current and which the previous (byte 0 and byte 1) and its byte 2 is 1 while a
+    // tick runs (the engine sets it before the ticks and clears it after them), and a frame has one slot per
+    // object index (k_MaxObjects, 0x800): the handle at +4, the matrices at +0x48 (at most 255 of 0x34 bytes, the slot spans from +4 to +0x3414) and, between them, the tag and five vectors the probe does not touch.
+    inline constexpr std::size_t k_InterpolationFrameCount{ 4 };
+    inline constexpr std::uintptr_t k_InterpolationFrameStride{ 0x1A2B834 };
+    inline constexpr std::uintptr_t k_InterpolationSlotStride{ 0x3410 };
+    inline constexpr std::uintptr_t k_InterpolationSlotHandleOffset{ 0x4 };
+    inline constexpr std::uintptr_t k_InterpolationSlotMatricesOffset{ 0x48 };
+    inline constexpr std::size_t k_InterpolationSlotMaxNodes{ 255 };
+    inline constexpr std::size_t k_RenderStateCurrentFrameOffset{ 0 };
+    inline constexpr std::size_t k_RenderStatePreviousFrameOffset{ 1 };
+    inline constexpr std::size_t k_RenderStateInsideTickOffset{ 2 };
+
+    // The pool of objects of the thread context (AllocateObject): a pointer at this offset of the thread context, whose first bytes the log dumps raw.
+    inline constexpr std::uintptr_t k_ThreadContextObjectPoolOffset{ 0x358 };
+    inline constexpr std::size_t k_ObjectPoolDumpWords{ 8 };
+
+    // Bytes of the color block of the source and the puppet that the log dumps.
+    inline constexpr std::size_t k_AppearanceDumpBytes{ 0x30 };
+
+    // Why a puppet was not written in the slots of the interpolation buffer.
+    enum class RenderSlotSkip : std::uint8_t
+    {
+        None,
+        NoBuffer,
+        Inactive,
+        InsideTick,
+        Foreign,
+        Invalid
+    };
+
+    // What writing the slots of the interpolation buffer did for one puppet: the frames written, the frames whose slot was another object's, and why
+    // nothing was written when that is the case.
+    struct PuppetSlotOutcome
+    {
+        std::uint32_t Written{ 0 };
+        std::uint32_t Foreign{ 0 };
+        RenderSlotSkip Skip{ RenderSlotSkip::None };
+        bool IsFault{ false };
+    };
+
     // A puppet the probe made: its handle and where it stands from the source at the moment it was made (it keeps that distance).
     struct Puppet
     {
@@ -93,5 +136,16 @@ export namespace Engine::Base::Puppet::Type
         std::uint32_t WritesPerTick{ 0 };
         std::uint32_t Faults{ 0 };
         std::uint64_t WriteNanoseconds{ 0 };
+
+        // RE-G1b: slots of the interpolation buffer written, and the ones left alone by reason (per frame slot and per tick), and the blocks of the
+        // appearance copied or left alone.
+        std::uint64_t SlotsWritten{ 0 };
+        std::uint64_t SlotsNoBuffer{ 0 };
+        std::uint64_t SlotsInactive{ 0 };
+        std::uint64_t SlotsInsideTick{ 0 };
+        std::uint64_t SlotsForeign{ 0 };
+        std::uint64_t SlotsInvalid{ 0 };
+        std::uint64_t AppearanceCopied{ 0 };
+        std::uint64_t AppearanceSkipped{ 0 };
     };
 }

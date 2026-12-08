@@ -15,6 +15,7 @@ namespace
     namespace ObjeOffset = Blam::Layout::Object::Type::Obje::Offset;
 
     using Common::Engine::Type::k_HandleIndexMask;
+    using Common::Engine::Type::k_MaxObjects;
     using Common::Engine::Type::k_NoHandle;
     using Common::Engine::Type::k_SaltShift;
     using Common::Math::Type::Vec3;
@@ -36,6 +37,22 @@ namespace
     using Engine::Base::Puppet::Type::k_CreationParametersSize;
     using Engine::Base::Puppet::Type::k_CreationPositionOffset;
     using Engine::Base::Puppet::Type::k_CreationUpOffset;
+    using Engine::Base::Memory::Type::FrameClock::k_ThreadContextRenderStateOffset;
+    using Engine::Base::Memory::Type::Signature::k_InterpolationBufferRva;
+    using Engine::Base::Puppet::Type::PuppetSlotOutcome;
+    using Engine::Base::Puppet::Type::RenderSlotSkip;
+    using Engine::Base::Puppet::Type::k_AppearanceDumpBytes;
+    using Engine::Base::Puppet::Type::k_InterpolationFrameCount;
+    using Engine::Base::Puppet::Type::k_InterpolationFrameStride;
+    using Engine::Base::Puppet::Type::k_InterpolationSlotHandleOffset;
+    using Engine::Base::Puppet::Type::k_InterpolationSlotMatricesOffset;
+    using Engine::Base::Puppet::Type::k_InterpolationSlotMaxNodes;
+    using Engine::Base::Puppet::Type::k_InterpolationSlotStride;
+    using Engine::Base::Puppet::Type::k_ObjectPoolDumpWords;
+    using Engine::Base::Puppet::Type::k_RenderStateCurrentFrameOffset;
+    using Engine::Base::Puppet::Type::k_RenderStateInsideTickOffset;
+    using Engine::Base::Puppet::Type::k_RenderStatePreviousFrameOffset;
+    using Engine::Base::Puppet::Type::k_ThreadContextObjectPoolOffset;
     using Engine::Base::Puppet::Type::k_DetailLogDelay;
     using Engine::Base::Puppet::Type::k_DetailLogMax;
     using Engine::Base::Puppet::Type::k_GridColumns;
@@ -85,6 +102,7 @@ namespace
         std::uint32_t Flags{ 0 };
         std::uint32_t Flags2{ 0 };
         std::uint32_t State{ 0 };
+        std::uint32_t Child{ k_NoHandle };
         std::uint32_t Havok{ k_NoHandle };
         std::uint32_t HavokFlags{ 0 };
         std::int32_t HavokBodies{ 0 };
@@ -94,6 +112,38 @@ namespace
     {
         std::uint32_t Handle{ k_NoHandle };
         bool IsFault{ false };
+    };
+
+    // The matrices of a puppet after they were copied: where the block starts and how many nodes it has.
+    struct CopiedBlock
+    {
+        std::uintptr_t Matrices{ 0 };
+        std::size_t Nodes{ 0 };
+    };
+
+    struct AppearanceOutcome
+    {
+        std::uint32_t Copied{ 0 };
+        std::uint32_t Skipped{ 0 };
+        bool IsFault{ false };
+    };
+
+    // The blocks the probe copies as appearance: the color block (descriptor 0x188) and the region permutations (0x17C), each as the offsets of its size
+    // and of its offset inside the datum.
+    constexpr std::array<std::pair<std::size_t, std::size_t>, 2> k_AppearanceBlocks{ {
+        { ObjeOffset::k_Block188Size, ObjeOffset::k_Block188Offset }, { ObjeOffset::k_RegionStateSize, ObjeOffset::k_RegionStateOffset } } };
+
+    // What the log shows of the appearance of the source and of a puppet.
+    struct AppearanceDump
+    {
+        std::uint16_t SourceColorSize{ 0 };
+        std::uint16_t PuppetColorSize{ 0 };
+        std::uint16_t SourceRegionSize{ 0 };
+        std::uint16_t PuppetRegionSize{ 0 };
+        std::size_t SourceLength{ 0 };
+        std::size_t PuppetLength{ 0 };
+        std::array<std::uint8_t, k_AppearanceDumpBytes> SourceBytes{};
+        std::array<std::uint8_t, k_AppearanceDumpBytes> PuppetBytes{};
     };
 
     enum class CopyResult : std::uint8_t
@@ -166,6 +216,7 @@ namespace
             detail.Flags = *reinterpret_cast<const std::uint32_t*>(datum.Address + ObjeOffset::k_Unknown4);
             detail.Flags2 = *reinterpret_cast<const std::uint32_t*>(datum.Address + ObjeOffset::k_ObjectFlags2);
             detail.State = *reinterpret_cast<const std::uint32_t*>(datum.Address + ObjeOffset::k_StateFlags);
+            detail.Child = *reinterpret_cast<const std::uint32_t*>(datum.Address + ObjeOffset::k_ChildHandle);
             detail.Havok = *reinterpret_cast<const std::uint32_t*>(datum.Address + ObjeOffset::k_HavokComponentHandle);
             if (detail.Havok == k_NoHandle) return true;
 
@@ -248,7 +299,7 @@ namespace
 
     // Copies the node matrices of the source onto the puppet with the translation moved by delta, and the origin and the center of the bounding sphere
     // (which the culling reads) with it. Skipped when the tags differ, when there are no nodes or when a block does not fit in its datum.
-    auto CopyMatrices(const DatumView& source, const DatumView& puppet, const Vec3& delta) -> CopyResult
+    auto CopyMatrices(const DatumView& source, const DatumView& puppet, const Vec3& delta, CopiedBlock& block) -> CopyResult
     {
         __try
         {
@@ -268,6 +319,7 @@ namespace
 
             const auto* from{ reinterpret_cast<const BoneMatrix*>(source.Address + sourceBlockOffset) };
             auto* to{ reinterpret_cast<BoneMatrix*>(puppet.Address + puppetBlockOffset) };
+            block = CopiedBlock{ .Matrices = reinterpret_cast<std::uintptr_t>(to), .Nodes = nodes };
             for (std::size_t node{ 0 }; node < nodes; ++node)
             {
                 to[node] = Engine::Base::Puppet::System::TranslateBoneMatrix(from[node], delta);
@@ -285,6 +337,168 @@ namespace
         }
     }
 
+    // Writes the matrices in the slot of the puppet of the current and of the previous frame of the interpolation buffer, the two the render reads. A slot
+    // that is not the puppet's (another handle) is left alone: its other fields (tag, the five vectors) are never touched.
+    auto WriteSlotsOfPuppet(std::uintptr_t gameModule, std::uintptr_t threadContext, std::uint32_t handle, const CopiedBlock& block) -> PuppetSlotOutcome
+    {
+        PuppetSlotOutcome outcome{};
+        if (!Engine::Base::Puppet::System::IsRenderSlotNodeCountValid(block.Nodes))
+        {
+            outcome.Skip = RenderSlotSkip::Invalid;
+            return outcome;
+        }
+
+        __try
+        {
+            const std::uintptr_t buffer{ gameModule != 0 ? *reinterpret_cast<const std::uintptr_t*>(gameModule + k_InterpolationBufferRva) : 0 };
+            if (buffer == 0)
+            {
+                outcome.Skip = RenderSlotSkip::NoBuffer;
+                return outcome;
+            }
+
+            // The render state of the thread: the frames to write and whether the interpolation is in use.
+            const std::uintptr_t state{ *reinterpret_cast<const std::uintptr_t*>(threadContext + k_ThreadContextRenderStateOffset) };
+            const auto* bytes{ reinterpret_cast<const std::uint8_t*>(state) };
+            if (state == 0)
+            {
+                outcome.Skip = RenderSlotSkip::Inactive;
+                return outcome;
+            }
+
+            // The byte is 1 while a tick runs: the engine fills the slots then.
+            if (bytes[k_RenderStateInsideTickOffset] != 0)
+            {
+                outcome.Skip = RenderSlotSkip::InsideTick;
+                return outcome;
+            }
+
+            const std::array<std::size_t, 2> frames{ bytes[k_RenderStateCurrentFrameOffset], bytes[k_RenderStatePreviousFrameOffset] };
+            for (const std::size_t frame : frames)
+            {
+                const std::optional<std::uintptr_t> slot{ Engine::Base::Puppet::System::FindInterpolationSlot(buffer, frame, handle) };
+                if (!slot)
+                {
+                    outcome.Skip = RenderSlotSkip::Invalid;
+                    return outcome;
+                }
+
+                if (*reinterpret_cast<const std::uint32_t*>(*slot + k_InterpolationSlotHandleOffset) != handle)
+                {
+                    ++outcome.Foreign;
+                    continue;
+                }
+
+                std::memcpy(reinterpret_cast<void*>(*slot + k_InterpolationSlotMatricesOffset), reinterpret_cast<const void*>(block.Matrices), block.Nodes * sizeof(BoneMatrix));
+                ++outcome.Written;
+            }
+
+            return outcome;
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            outcome.IsFault = true;
+            return outcome;
+        }
+    }
+
+    // Reads where the node matrices of the puppet are now and how many there are, as the last copy left them.
+    auto ReadMatrixBlock(const DatumView& puppet, CopiedBlock& block) -> bool
+    {
+        __try
+        {
+            const std::uint16_t size{ *reinterpret_cast<const std::uint16_t*>(puppet.Address + ObjeOffset::k_NodeMatricesSize) };
+            const std::uint16_t offset{ *reinterpret_cast<const std::uint16_t*>(puppet.Address + ObjeOffset::k_NodeMatricesOffset) };
+            const std::size_t nodes{ size / sizeof(BoneMatrix) };
+            if (nodes == 0 || offset + (nodes * sizeof(BoneMatrix)) > puppet.Size) return false;
+
+            block = CopiedBlock{ .Matrices = puppet.Address + offset, .Nodes = nodes };
+            return true;
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            return false;
+        }
+    }
+
+    // Copies the color block and the region block of the source onto the puppet when each one has the same size in both and fits in both datums.
+    auto CopyAppearance(const DatumView& source, const DatumView& puppet) -> AppearanceOutcome
+    {
+        AppearanceOutcome outcome{};
+
+        __try
+        {
+            for (const auto& [sizeOffset, blockOffset] : k_AppearanceBlocks)
+            {
+                const std::uint16_t sourceSize{ *reinterpret_cast<const std::uint16_t*>(source.Address + sizeOffset) };
+                const std::uint16_t sourceOffset{ *reinterpret_cast<const std::uint16_t*>(source.Address + blockOffset) };
+                const std::uint16_t puppetSize{ *reinterpret_cast<const std::uint16_t*>(puppet.Address + sizeOffset) };
+                const std::uint16_t puppetOffset{ *reinterpret_cast<const std::uint16_t*>(puppet.Address + blockOffset) };
+
+                if (!Engine::Base::Puppet::System::CanCopyBlock(sourceSize, sourceOffset, source.Size, puppetSize, puppetOffset, puppet.Size))
+                {
+                    ++outcome.Skipped;
+                    continue;
+                }
+
+                std::memcpy(reinterpret_cast<void*>(puppet.Address + puppetOffset), reinterpret_cast<const void*>(source.Address + sourceOffset), sourceSize);
+                ++outcome.Copied;
+            }
+
+            return outcome;
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            outcome.IsFault = true;
+            return outcome;
+        }
+    }
+
+    // Reads what the log shows of the appearance: the two sizes of each object and the first bytes of its color block (as many as it has, up to the dump).
+    auto ReadAppearance(const DatumView& source, const DatumView& puppet, AppearanceDump& dump) -> bool
+    {
+        __try
+        {
+            dump.SourceColorSize = *reinterpret_cast<const std::uint16_t*>(source.Address + ObjeOffset::k_Block188Size);
+            dump.PuppetColorSize = *reinterpret_cast<const std::uint16_t*>(puppet.Address + ObjeOffset::k_Block188Size);
+            dump.SourceRegionSize = *reinterpret_cast<const std::uint16_t*>(source.Address + ObjeOffset::k_RegionStateSize);
+            dump.PuppetRegionSize = *reinterpret_cast<const std::uint16_t*>(puppet.Address + ObjeOffset::k_RegionStateSize);
+
+            const std::uint16_t sourceOffset{ *reinterpret_cast<const std::uint16_t*>(source.Address + ObjeOffset::k_Block188Offset) };
+            const std::uint16_t puppetOffset{ *reinterpret_cast<const std::uint16_t*>(puppet.Address + ObjeOffset::k_Block188Offset) };
+
+            dump.SourceLength = (std::min)(static_cast<std::size_t>(dump.SourceColorSize), k_AppearanceDumpBytes);
+            dump.PuppetLength = (std::min)(static_cast<std::size_t>(dump.PuppetColorSize), k_AppearanceDumpBytes);
+            if (sourceOffset + dump.SourceLength > source.Size) dump.SourceLength = 0;
+            if (puppetOffset + dump.PuppetLength > puppet.Size) dump.PuppetLength = 0;
+
+            std::memcpy(dump.SourceBytes.data(), reinterpret_cast<const void*>(source.Address + sourceOffset), dump.SourceLength);
+            std::memcpy(dump.PuppetBytes.data(), reinterpret_cast<const void*>(puppet.Address + puppetOffset), dump.PuppetLength);
+            return true;
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            return false;
+        }
+    }
+
+    // return: The pointer of the thread context to the object pool and its first bytes. False when it cannot be read.
+    auto ReadObjectPool(std::uintptr_t threadContext, std::uintptr_t& pool, std::array<std::uint64_t, k_ObjectPoolDumpWords>& words) -> bool
+    {
+        __try
+        {
+            pool = *reinterpret_cast<const std::uintptr_t*>(threadContext + k_ThreadContextObjectPoolOffset);
+            if (pool == 0) return false;
+
+            std::memcpy(words.data(), reinterpret_cast<const void*>(pool), sizeof(words));
+            return true;
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            return false;
+        }
+    }
+
     // return: The base of the game module in this process, 0 when it is not loaded.
     auto FindGameModule() -> std::uintptr_t
     {
@@ -294,6 +508,26 @@ namespace
 
 namespace Engine::Base::Puppet::System
 {
+    auto FindInterpolationSlot(std::uintptr_t buffer, std::size_t frame, std::uint32_t handle) -> std::optional<std::uintptr_t>
+    {
+        const std::uint32_t index{ handle & k_HandleIndexMask };
+        if (buffer == 0 || frame >= k_InterpolationFrameCount || index >= k_MaxObjects) return std::nullopt;
+
+        return buffer + (frame * k_InterpolationFrameStride) + (index * k_InterpolationSlotStride);
+    }
+
+    auto IsRenderSlotNodeCountValid(std::size_t nodes) -> bool
+    {
+        return nodes > 0 && nodes <= k_InterpolationSlotMaxNodes && k_InterpolationSlotMatricesOffset + (nodes * sizeof(BoneMatrix)) <= k_InterpolationSlotHandleOffset + k_InterpolationSlotStride;
+    }
+
+    auto CanCopyBlock(std::uint16_t sourceSize, std::uint16_t sourceOffset, std::size_t sourceDatumSize, std::uint16_t puppetSize, std::uint16_t puppetOffset,
+        std::size_t puppetDatumSize) -> bool
+    {
+        return sourceSize != 0 && sourceSize == puppetSize && static_cast<std::size_t>(sourceOffset) + sourceSize <= sourceDatumSize &&
+            static_cast<std::size_t>(puppetOffset) + puppetSize <= puppetDatumSize;
+    }
+
     auto DecidePuppetActions(std::uint32_t pendingSpawns, bool isDeleteAll, std::size_t alive, std::size_t maxPuppets) -> PuppetActions
     {
         const std::size_t standing{ isDeleteAll ? 0 : alive };
@@ -367,6 +601,25 @@ namespace Engine::Base::Puppet::System
         m_IsInstalled = false;
         m_Puppets.clear();
         m_PendingDetails.clear();
+    }
+
+    auto PuppetService::CountSlots(const PuppetSlotOutcome& outcome) -> void
+    {
+        m_Status.SlotsWritten += outcome.Written;
+        m_Status.SlotsForeign += outcome.Foreign;
+
+        if (outcome.IsFault) this->DisableWrite("Writing the render slots");
+        if (outcome.Skip == RenderSlotSkip::NoBuffer) ++m_Status.SlotsNoBuffer;
+        if (outcome.Skip == RenderSlotSkip::Inactive) ++m_Status.SlotsInactive;
+        if (outcome.Skip == RenderSlotSkip::InsideTick) ++m_Status.SlotsInsideTick;
+        if (outcome.Skip == RenderSlotSkip::Invalid) ++m_Status.SlotsInvalid;
+    }
+
+    auto PuppetService::DisableWrite(std::string_view what) -> void
+    {
+        m_Log.Message("[PuppetProbe] ERROR: {} faulted, the matrix write is off until the next map.", what);
+        m_IsWriteDisabled = true;
+        ++m_Status.Faults;
     }
 
     auto PuppetService::Publish() -> void
@@ -486,6 +739,7 @@ namespace Engine::Base::Puppet::System
                 m_IsCeilingHit = true;
                 failed += count - index;
                 m_Log.Message("[PuppetProbe] INFO: CreateObject refused at {} puppets alive.", m_Puppets.size());
+                this->LogObjectPool(threadContext, "at the first refusal");
                 break;
             }
 
@@ -510,7 +764,21 @@ namespace Engine::Base::Puppet::System
             {
                 ++m_DetailsLogged;
                 this->LogDetail(threadContext, result.Handle, "created");
+                this->LogAppearance(sourceHandle, result.Handle, threadContext);
                 m_PendingDetails.push_back(PuppetPendingDetail{ .Handle = result.Handle, .Due = steady_clock::now() + k_DetailLogDelay });
+            }
+
+            // The datum may have moved since the first look: it is looked up again.
+            if (m_RequestStore.IsCopyAppearance() && FindDatum(threadContext, result.Handle, view))
+            {
+                const AppearanceOutcome copy{ CopyAppearance(sourceView, view) };
+                m_Status.AppearanceCopied += copy.Copied;
+                m_Status.AppearanceSkipped += copy.Skipped;
+                if (copy.IsFault)
+                {
+                    this->Disable("the appearance copy");
+                    break;
+                }
             }
         }
 
@@ -519,7 +787,11 @@ namespace Engine::Base::Puppet::System
         m_Log.Message("[PuppetProbe] INFO: Spawn: {} asked, {} created, {} failed, {} alive, tag {:08X}, offset {:.2f}, physics off {}.", count, created, failed,
             m_Puppets.size(), source.Tag, offset, isPhysicsOff);
 
-        if (created > 0) this->LogHavokArray();
+        if (created > 0)
+        {
+            this->LogHavokArray();
+            this->LogObjectPool(threadContext, "after the batch");
+        }
     }
 
     auto PuppetService::LogDetail(std::uintptr_t threadContext, std::uint32_t handle, std::string_view when) -> void
@@ -532,10 +804,15 @@ namespace Engine::Base::Puppet::System
             return;
         }
 
+        std::string child{ ", no child" };
+        DatumView childView{};
+        if (detail.Child != k_NoHandle) child = FindDatum(threadContext, detail.Child, childView) ? std::format(", child {:08X} entry size {:04X}", detail.Child, childView.Size)
+            : std::format(", child {:08X} not found", detail.Child);
+
         const std::string havok{ detail.Havok == k_NoHandle ? std::string{ ", no Havok component" }
             : std::format(", Havok flags {:08X} bodies {}", detail.HavokFlags, detail.HavokBodies) };
-        m_Log.Message("[PuppetProbe] INFO: Puppet {:08X} {}: tag {:08X} entry flags {:04X} size {:04X} datum flags {:08X} flags2 {:08X} state {:08X} havok handle {:08X}{}.",
-            handle, when, detail.Tag, view.EntryFlags, view.Size, detail.Flags, detail.Flags2, detail.State, detail.Havok, havok);
+        m_Log.Message("[PuppetProbe] INFO: Puppet {:08X} {}: tag {:08X} entry flags {:04X} size {:04X} datum flags {:08X} flags2 {:08X} state {:08X} havok handle {:08X}{}{}.",
+            handle, when, detail.Tag, view.EntryFlags, view.Size, detail.Flags, detail.Flags2, detail.State, detail.Havok, havok, child);
     }
 
     auto PuppetService::LogHavokArray() -> void
@@ -550,6 +827,41 @@ namespace Engine::Base::Puppet::System
         std::string text{};
         for (const std::uint64_t word : words) text += std::format(" {:016X}", word);
         m_Log.Message("[PuppetProbe] INFO: Havok component array, first {} bytes:{}.", sizeof(words), text);
+    }
+
+    auto PuppetService::LogObjectPool(std::uintptr_t threadContext, std::string_view when) -> void
+    {
+        std::uintptr_t pool{ 0 };
+        std::array<std::uint64_t, k_ObjectPoolDumpWords> words{};
+        if (!ReadObjectPool(threadContext, pool, words))
+        {
+            m_Log.Message("[PuppetProbe] INFO: The object pool is not readable {}.", when);
+            return;
+        }
+
+        std::string text{};
+        for (const std::uint64_t word : words) text += std::format(" {:016X}", word);
+        m_Log.Message("[PuppetProbe] INFO: Object pool {} at {:X}, first {} bytes:{}.", when, pool, sizeof(words), text);
+    }
+
+    auto PuppetService::LogAppearance(std::uint32_t sourceHandle, std::uint32_t puppetHandle, std::uintptr_t threadContext) -> void
+    {
+        DatumView sourceView{};
+        DatumView puppetView{};
+        AppearanceDump dump{};
+        if (!FindDatum(threadContext, sourceHandle, sourceView) || !FindDatum(threadContext, puppetHandle, puppetView) || !ReadAppearance(sourceView, puppetView, dump))
+        {
+            m_Log.Message("[PuppetProbe] INFO: Appearance of puppet {:08X}: not readable.", puppetHandle);
+            return;
+        }
+
+        std::string sourceText{};
+        std::string puppetText{};
+        for (std::size_t index{ 0 }; index < dump.SourceLength; ++index) sourceText += std::format(" {:02X}", dump.SourceBytes[index]);
+        for (std::size_t index{ 0 }; index < dump.PuppetLength; ++index) puppetText += std::format(" {:02X}", dump.PuppetBytes[index]);
+
+        m_Log.Message("[PuppetProbe] INFO: Appearance of puppet {:08X}: color block size source {} puppet {}, region block size source {} puppet {}, color bytes source{} puppet{}.",
+            puppetHandle, dump.SourceColorSize, dump.PuppetColorSize, dump.SourceRegionSize, dump.PuppetRegionSize, sourceText, puppetText);
     }
 
     auto PuppetService::LogPendingDetails(std::uintptr_t threadContext) -> void
@@ -603,6 +915,26 @@ namespace Engine::Base::Puppet::System
         this->Publish();
     }
 
+    auto PuppetService::WriteRenderSlots(std::uintptr_t threadContext) -> void
+    {
+        if (threadContext == 0 || m_Puppets.empty() || !m_IsInstalled || m_IsDisabled || m_IsWriteDisabled) return;
+        if (m_LifecycleStore.GetTeardownEpoch() != m_Epoch) return;
+        if (!m_RequestStore.IsMatrixWrite() || !m_RequestStore.IsRenderSlotWrite()) return;
+
+        const std::uintptr_t gameModule{ FindGameModule() };
+        for (const Puppet& puppet : m_Puppets)
+        {
+            DatumView view{};
+            CopiedBlock block{};
+            if (!FindDatum(threadContext, puppet.Handle, view) || !ReadMatrixBlock(view, block)) continue;
+
+            this->CountSlots(WriteSlotsOfPuppet(gameModule, threadContext, puppet.Handle, block));
+            if (m_IsWriteDisabled) break;
+        }
+
+        this->Publish();
+    }
+
     auto PuppetService::WriteMatrices(std::uintptr_t threadContext) -> void
     {
         if (threadContext == 0 || m_Puppets.empty() || !m_IsInstalled || m_IsDisabled || m_IsWriteDisabled) return;
@@ -621,6 +953,7 @@ namespace Engine::Base::Puppet::System
 
         const auto start{ steady_clock::now() };
         std::uint32_t written{ 0 };
+        const bool isCopyAppearance{ m_RequestStore.IsCopyAppearance() };
 
         DatumView sourceView{};
         SourcePose source{};
@@ -632,13 +965,22 @@ namespace Engine::Base::Puppet::System
                 if (m_IsWriteDisabled) return false;
                 if (!FindDatum(threadContext, puppet.Handle, puppetView)) return true;
 
-                const CopyResult result{ CopyMatrices(sourceView, puppetView, puppet.Delta) };
-                if (result == CopyResult::Done) ++written;
+                CopiedBlock block{};
+                const CopyResult result{ CopyMatrices(sourceView, puppetView, puppet.Delta, block) };
+                if (result == CopyResult::Done)
+                {
+                    ++written;
+                    if (isCopyAppearance)
+                    {
+                        const AppearanceOutcome copy{ CopyAppearance(sourceView, puppetView) };
+                        m_Status.AppearanceCopied += copy.Copied;
+                        m_Status.AppearanceSkipped += copy.Skipped;
+                        if (copy.IsFault) this->DisableWrite("Copying the appearance");
+                    }
+                }
                 if (result == CopyResult::Fault)
                 {
-                    m_Log.Message("[PuppetProbe] ERROR: Writing the matrices faulted, the matrix write is off until the next map.");
-                    m_IsWriteDisabled = true;
-                    ++m_Status.Faults;
+                    this->DisableWrite("Writing the matrices");
                 }
 
                 return false;
@@ -661,9 +1003,10 @@ namespace Engine::Base::Puppet::System
 
         if (end - m_WriteWindowStart >= k_WriteLogPeriod)
         {
-            m_Log.Message("[PuppetProbe] INFO: Matrix write: {:.1f} puppets and {:.1f} us per tick over {} ticks, {} puppets alive.",
+            m_Log.Message("[PuppetProbe] INFO: Matrix write: {:.1f} puppets and {:.1f} us per tick over {} ticks, {} puppets alive. Render slots written {}, skipped: no buffer {}, no state {}, inside tick {}, foreign {}, invalid {}. Appearance blocks copied {}, skipped {}.",
                 static_cast<double>(m_WritesSum) / static_cast<double>(m_WriteTicks),
-                static_cast<double>(m_WriteNanosecondsSum) / static_cast<double>(m_WriteTicks) / 1000.0, m_WriteTicks, m_Puppets.size());
+                static_cast<double>(m_WriteNanosecondsSum) / static_cast<double>(m_WriteTicks) / 1000.0, m_WriteTicks, m_Puppets.size(), m_Status.SlotsWritten,
+                m_Status.SlotsNoBuffer, m_Status.SlotsInactive, m_Status.SlotsInsideTick, m_Status.SlotsForeign, m_Status.SlotsInvalid, m_Status.AppearanceCopied, m_Status.AppearanceSkipped);
             m_WriteNanosecondsSum = 0;
             m_WritesSum = 0;
             m_WriteTicks = 0;
