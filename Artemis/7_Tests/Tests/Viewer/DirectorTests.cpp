@@ -1831,6 +1831,7 @@ namespace
         shot.FollowLookAhead = 2.0f;
         shot.FollowSpin = 0.0f;
         shot.FollowLagSeconds = lag;
+        shot.FollowFrameLagSeconds = lag;
         return shot;
     }
 
@@ -2000,6 +2001,7 @@ TEST(DirectorTests, TheFollowShotGoesAroundTheFileAndInvalidLinesAreCounted)
     shot.FollowDistance = 5.0f;
     shot.FollowLookAhead = 0.0f;
     shot.FollowSpin = 12.5f;
+    shot.FollowFrameLagSeconds = 0.2f;
     shot.FollowSubjectRole = FollowRole::EnemyFlag;
     shot.FollowSecond = FollowRole::OwnStand;
 
@@ -2010,8 +2012,8 @@ TEST(DirectorTests, TheFollowShotGoesAroundTheFileAndInvalidLinesAreCounted)
     const DirectorFile file{ FileOf({ shot, chase }) };
     const std::string text{ FormatDirectorFile(file) };
 
-    EXPECT_NE(text.find("shot|1|follow|follow|on|r 2|motion -45.000 20.000 5.000 0.700 0.000 12.500 0.500|enemy_flag|own_stand\n"), std::string::npos);
-    EXPECT_NE(text.find("shot|2|follow|follow|on|s 20|motion 180.000 13.000 3.600 0.000 2.000 0.000 0.300|agent|none\n"), std::string::npos);
+    EXPECT_NE(text.find("shot|1|follow|follow|on|r 2|motion -45.000 20.000 5.000 0.700 0.000 12.500 0.500 0.200|enemy_flag|own_stand\n"), std::string::npos);
+    EXPECT_NE(text.find("shot|2|follow|follow|on|s 20|motion 180.000 13.000 3.600 0.000 2.000 0.000 0.300 0.300|agent|none\n"), std::string::npos);
 
     const auto parsed{ ParseDirectorFile(text) };
     EXPECT_EQ(parsed.Skipped, 0u);
@@ -2026,6 +2028,8 @@ TEST(DirectorTests, TheFollowShotGoesAroundTheFileAndInvalidLinesAreCounted)
     EXPECT_FLOAT_EQ(back.FollowLookAhead, 0.0f);
     EXPECT_FLOAT_EQ(back.FollowSpin, 12.5f);
     EXPECT_FLOAT_EQ(back.FollowLagSeconds, 0.5f);
+    EXPECT_FLOAT_EQ(back.FollowFrameLagSeconds, 0.2f);
+    EXPECT_FLOAT_EQ(parsed.File.Shots[1].FollowFrameLagSeconds, 0.3f);
     EXPECT_EQ(back.FollowSubjectRole, FollowRole::EnemyFlag);
     EXPECT_EQ(back.FollowSecond, std::optional<FollowRole>{ FollowRole::OwnStand });
     EXPECT_EQ(back.End.Kind, ShotEndKind::Rounds);
@@ -2058,11 +2062,24 @@ TEST(DirectorTests, TheFollowShotGoesAroundTheFileAndInvalidLinesAreCounted)
         "shot|8|follow|negative look ahead|on|s 5|aim 180 10 3 0 -2 0 0.3|agent|none\n"
         "shot|9|follow|no frame|on|s 5|180 10 3 0 2 0 0.3 0|agent|none\n"
         "shot|10|follow|no second|on|s 5|aim 180 10 3 0 2 0 0.3|agent\n"
+        "shot|12|follow|negative frame lag|on|s 5|aim 180 10 3 0 2 0 0.3 -0.1|agent|none\n"
+        "shot|13|follow|nine numbers|on|s 5|aim 180 10 3 0 2 0 0.3 0.3 0.3|agent|none\n"
         "shot|11|follow|ok|on|s 5|aim 0 -120 0 -0.5 0 -90 0|agent|none") };
 
-    EXPECT_EQ(invalid.Skipped, 10u);
+    EXPECT_EQ(invalid.Skipped, 12u);
     ASSERT_EQ(invalid.File.Shots.size(), 1u);
     EXPECT_EQ(invalid.File.Shots[0].Id, 11u);
+
+    // A line without the lag of the frame (B1, B2a) has the default one, and one with it keeps it, also 0.
+    const auto lags{ ParseDirectorFile(
+        "version 2\n"
+        "shot|1|follow|seven|on|s 5|motion 180 10 3 0 2 0 0.3|agent|none\n"
+        "shot|2|follow|eight|on|s 5|motion 180 10 3 0 2 0 0.3 1.5|agent|none\n"
+        "shot|3|follow|zero|on|s 5|motion 180 10 3 0 2 0 0.3 0|agent|none") };
+    ASSERT_EQ(lags.File.Shots.size(), 3u);
+    EXPECT_FLOAT_EQ(lags.File.Shots[0].FollowFrameLagSeconds, 0.3f);
+    EXPECT_FLOAT_EQ(lags.File.Shots[1].FollowFrameLagSeconds, 1.5f);
+    EXPECT_FLOAT_EQ(lags.File.Shots[2].FollowFrameLagSeconds, 0.0f);
 
     EXPECT_TRUE(IsShotValid(FollowShot()));
     EXPECT_FALSE(IsShotValid(FollowShot(-0.1f)));
@@ -2090,6 +2107,7 @@ TEST(DirectorTests, ALineOfTheFirstFollowFormatIsMigratedToTheSphereAndWrittenIn
     EXPECT_FLOAT_EQ(old.FollowLookAhead, 2.0f);
     EXPECT_FLOAT_EQ(old.FollowSpin, 0.0f);
     EXPECT_FLOAT_EQ(old.FollowLagSeconds, 0.4f);
+    EXPECT_FLOAT_EQ(old.FollowFrameLagSeconds, 0.3f);
     EXPECT_EQ(old.FollowSecond, std::optional<FollowRole>{ FollowRole::EnemyFlag });
     EXPECT_EQ(old.FollowSubjectRole, FollowRole::Agent);
     EXPECT_LT(parsed.File.Shots[1].FollowElevation, 0.0f);
@@ -2102,7 +2120,7 @@ TEST(DirectorTests, ALineOfTheFirstFollowFormatIsMigratedToTheSphereAndWrittenIn
 
     // The next save is the new format, and what it writes reads back the same.
     const std::string text{ FormatDirectorFile(parsed.File) };
-    EXPECT_NE(text.find("|aim 180.000 12.875 3.590 0.700 2.000 0.000 0.400|agent|enemy_flag\n"), std::string::npos);
+    EXPECT_NE(text.find("|aim 180.000 12.875 3.590 0.700 2.000 0.000 0.400 0.300|agent|enemy_flag\n"), std::string::npos);
     EXPECT_EQ(text.find("0.800"), std::string::npos);
 
     const auto again{ ParseDirectorFile(text) };
@@ -2122,6 +2140,7 @@ TEST(DirectorTests, TheFollowPresetsAreValidDistinctAndTheFirstIsTheDefaultShot)
         EXPECT_TRUE(names.insert(preset.Name).second) << preset.Name;
 
         Shot shot{ FollowShot() };
+        shot.FollowFrameLagSeconds = 1.0f;
         shot = ApplyFollowPreset(shot, preset);
         EXPECT_TRUE(IsShotValid(shot)) << preset.Name;
         EXPECT_EQ(shot.FollowFrameKind, preset.Frame);
@@ -2132,6 +2151,7 @@ TEST(DirectorTests, TheFollowPresetsAreValidDistinctAndTheFirstIsTheDefaultShot)
         EXPECT_FLOAT_EQ(shot.FollowLookAhead, preset.LookAhead);
         EXPECT_FLOAT_EQ(shot.FollowSpin, preset.Spin);
         EXPECT_FLOAT_EQ(shot.FollowLagSeconds, 0.3f);
+        EXPECT_FLOAT_EQ(shot.FollowFrameLagSeconds, 0.3f);
         EXPECT_EQ(shot.FollowSubjectRole, preset.Subject);
         EXPECT_EQ(shot.FollowSecond, preset.Second);
         EXPECT_LE(std::abs(preset.Elevation), 89.5f);
@@ -2672,6 +2692,45 @@ TEST(DirectorTests, WithASecondSubjectTheCameraFramesBothFromBehindTheFirstAndAn
     frame = run(0.15, agent);
     EXPECT_NEAR(frame.Eye.X, 0.0f, 1e-3f);
     EXPECT_NEAR(frame.Eye.Y, -4.0f, 1e-3f);
+}
+
+TEST(DirectorTests, TheLagOfTheFrameIsOfTheShotAndZeroFollowsTheHeadingAtOnce)
+{
+    const auto cameraAfterATurn = [](float frameLag)
+    {
+        Rig rig{};
+        Shot shot{ FollowShot(3.5f, 0.0f, 0.0f, 0.0f, Hold()) };
+        shot.FollowFrameLagSeconds = frameLag;
+        rig.Store.SetFile(FileOf({ shot }));
+        Play(rig.Store);
+
+        const std::vector<RosterEntry> roster{ Bot(10, 0) };
+        std::optional<WallResult> answer{};
+        DirectorFrame frame{};
+
+        // The agent aims along +X for a second and then a quarter turn to +Y; half a second later the eye of the shot (no lag of its own) is where the frame has it.
+        for (int index = 0; index <= 90; ++index)
+        {
+            const double time{ index / 60.0 };
+            const Vec3 aim{ index < 60 ? Vec3{ 1.0f, 0.0f, 0.0f } : Vec3{ 0.0f, 1.0f, 0.0f } };
+            const FollowSubjectList subjects{ Subjects({ Subject(10, Vec3{ 0.0f, 0.0f, 0.0f }, aim) }) };
+
+            DirectorInput input{ FollowInput(time, roster, subjects) };
+            input.Wall = answer;
+            frame = rig.Service.Update(input);
+            answer = frame.Wall ? std::optional<WallResult>{ WallResult{ .Player = 10, .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = At(time) } } : std::nullopt;
+        }
+
+        return frame.Eye;
+    };
+
+    // Without a lag of the frame the camera is behind the new aim at once; with 2 s it has covered a sixth of the turn in half a second.
+    ExpectNear(cameraAfterATurn(0.0f), Vec3{ 0.0f, -3.5f, 0.0f });
+
+    const Vec3 slow{ cameraAfterATurn(2.0f) };
+    EXPECT_LT(slow.Y, -0.4f);
+    EXPECT_GT(slow.Y, -1.4f);
+    EXPECT_NEAR(VecMath::Length(slow), 3.5f, 1e-3f);
 }
 
 TEST(DirectorTests, ASpringThatLagsFarBehindTheWantedPoseStillUsesTheWallAnswerAndTheEyeNeverHoldsAndJumps)

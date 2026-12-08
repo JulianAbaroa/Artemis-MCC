@@ -37,7 +37,6 @@ namespace
     using Common::Math::Type::Vec3;
     using Common::Math::Type::k_WorldUp;
     using DevTools::Viewer::Director::Type::k_FollowCraneHeight;
-    using DevTools::Viewer::Director::Type::k_FollowFrameLagSeconds;
     using DevTools::Viewer::Director::Type::k_FollowSnapDistance;
     using DevTools::Viewer::Director::Type::k_FollowCraneRiseFactor;
     using DevTools::Viewer::Director::Type::k_FollowWallLengthSlack;
@@ -525,12 +524,12 @@ namespace DevTools::Viewer::Director::System
         }
 
         // note: The forward goes through its own spring, so a heading that jumps or oscillates (an aim that sways, a velocity that flips against a corner) does
-        // not throw the camera around the subject. A jump of the pivot is a respawn: no spring from the old forward. Without lag the shot is not smoothed.
+        // not throw the camera around the subject. A jump of the pivot is a respawn: no spring from the old forward. A frame lag of zero is no spring.
         if (m_FollowPivot && VecMath::Distance(*m_FollowPivot, subject->Eye) > k_FollowSnapDistance) m_FrameYaw.reset();
         m_FollowPivot = subject->Eye;
 
         const float targetYaw{ std::atan2(rawForward.Y, rawForward.X) };
-        const float yaw{ shot.FollowLagSeconds > 0.0f ? SmoothAngle(m_FrameYaw, targetYaw, dt, k_FollowFrameLagSeconds) : targetYaw };
+        const float yaw{ SmoothAngle(m_FrameYaw, targetYaw, dt, shot.FollowFrameLagSeconds) };
         m_FrameYaw = yaw;
         m_FollowForward = Vec3{ std::cos(yaw), std::sin(yaw), 0.0f };
 

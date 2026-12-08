@@ -27,6 +27,7 @@ namespace
     using DevTools::Viewer::Director::Type::ShotList;
 
     using Common::Math::Type::k_DegreesPerRadian;
+    using DevTools::Viewer::Director::Type::k_DefaultFollowFrameLagSeconds;
     using Common::Math::Type::k_RadiansPerDegree;
 
     constexpr std::string_view k_VersionLine{ "version 2" };
@@ -225,6 +226,7 @@ namespace
             shot.FollowLookAhead = 2.0f;
             shot.FollowSpin = 0.0f;
             shot.FollowLagSeconds = old[3];
+            shot.FollowFrameLagSeconds = k_DefaultFollowFrameLagSeconds;
             shot.FollowSubjectRole = FollowRole::Agent;
             shot.FollowSecond = second;
 
@@ -239,11 +241,15 @@ namespace
         const std::size_t split{ numbers.find_first_of(" \t") };
         if (split == std::string_view::npos) return false;
 
-        std::array<float, 7> values{};
+        // The numbers after the frame are seven (up to the lag) or eight, with the lag of the frame at the end (the lines of B1 and B2a have seven: the default).
+        std::array<float, 8> values{};
+        values[7] = k_DefaultFollowFrameLagSeconds;
+        const std::size_t count{ Words(numbers.substr(split)).size() };
         const std::optional<FollowFrame> frame{ ParseFollowFrame(numbers.substr(0, split)) };
         const std::optional<FollowRole> subject{ ParseFollowRole(poseFields[1]) };
         std::optional<FollowRole> second{};
-        if (!frame || !subject || !ParseFollowSecond(poseFields[2], second) || !ParseNumbers(numbers.substr(split), values)) return false;
+        if (!frame || !subject || !ParseFollowSecond(poseFields[2], second) || (count != 7 && count != 8)) return false;
+        if (!ParseNumbers(numbers.substr(split), std::span<float>{ values.data(), count })) return false;
 
         shot.FollowFrameKind = *frame;
         shot.FollowAzimuth = values[0];
@@ -253,6 +259,7 @@ namespace
         shot.FollowLookAhead = values[4];
         shot.FollowSpin = values[5];
         shot.FollowLagSeconds = values[6];
+        shot.FollowFrameLagSeconds = values[7];
         shot.FollowSubjectRole = *subject;
         shot.FollowSecond = second;
         return true;
@@ -533,9 +540,9 @@ namespace DevTools::Viewer::Director::System
                 break;
 
             case ShotKind::Follow:
-                text += std::format("shot|{}|follow|{}|{}|{}|{} {:.3f} {:.3f} {:.3f} {:.3f} {:.3f} {:.3f} {:.3f}|{}|{}\n", shot.Id, name, onOff, end,
+                text += std::format("shot|{}|follow|{}|{}|{}|{} {:.3f} {:.3f} {:.3f} {:.3f} {:.3f} {:.3f} {:.3f} {:.3f}|{}|{}\n", shot.Id, name, onOff, end,
                     FollowFrameName(shot.FollowFrameKind), shot.FollowAzimuth, shot.FollowElevation, shot.FollowDistance, shot.FollowSide, shot.FollowLookAhead,
-                    shot.FollowSpin, shot.FollowLagSeconds, FollowRoleName(shot.FollowSubjectRole), shot.FollowSecond ? FollowRoleName(*shot.FollowSecond) : "none");
+                    shot.FollowSpin, shot.FollowLagSeconds, shot.FollowFrameLagSeconds, FollowRoleName(shot.FollowSubjectRole), shot.FollowSecond ? FollowRoleName(*shot.FollowSecond) : "none");
                 break;
             }
         }

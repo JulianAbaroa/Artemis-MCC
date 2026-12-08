@@ -57,6 +57,7 @@ namespace
     using DevTools::Viewer::Director::Type::k_FollowLineSpread;
     using DevTools::Viewer::Director::Type::k_FollowMaxDistance;
     using DevTools::Viewer::Director::Type::k_FollowObjectLift;
+    using DevTools::Viewer::Director::Type::k_DefaultFollowFrameLagSeconds;
     using DevTools::Viewer::Director::Type::k_DefaultFollowLagSeconds;
     using DevTools::Viewer::Director::Type::k_FollowMaxElevation;
     using DevTools::Viewer::Director::Type::k_FollowMotionEnterSpeed;
@@ -177,7 +178,7 @@ namespace DevTools::Viewer::Director::System
         case ShotKind::Follow:
             return std::isfinite(shot.FollowAzimuth) && std::isfinite(shot.FollowElevation) && std::isfinite(shot.FollowDistance) && shot.FollowDistance >= 0.0f &&
                 std::isfinite(shot.FollowSide) && std::isfinite(shot.FollowLookAhead) && shot.FollowLookAhead >= 0.0f && std::isfinite(shot.FollowSpin) &&
-                std::isfinite(shot.FollowLagSeconds) && shot.FollowLagSeconds >= 0.0f && shot.FollowFrameKind <= FollowFrame::World &&
+                std::isfinite(shot.FollowLagSeconds) && shot.FollowLagSeconds >= 0.0f && std::isfinite(shot.FollowFrameLagSeconds) && shot.FollowFrameLagSeconds >= 0.0f && shot.FollowFrameKind <= FollowFrame::World &&
                 shot.FollowSubjectRole <= FollowRole::EnemyStand && (!shot.FollowSecond || *shot.FollowSecond <= FollowRole::EnemyStand);
         }
 
@@ -362,6 +363,7 @@ namespace DevTools::Viewer::Director::System
         shot.FollowSubjectRole = preset.Subject;
         shot.FollowSecond = preset.Second;
         shot.FollowLagSeconds = k_DefaultFollowLagSeconds;
+        shot.FollowFrameLagSeconds = k_DefaultFollowFrameLagSeconds;
         return shot;
     }
 
