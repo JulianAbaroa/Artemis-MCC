@@ -113,8 +113,12 @@ export namespace DevTools::Viewer::Director::System
         std::optional<FollowAim> m_FollowAim{};
         std::optional<Vec3> m_FollowHorizontal{};
 
-        // Follow: the horizontal forward of the frame the last pose used, for the yaw of a camera over its subject.
+        // Follow: the horizontal forward of the frame the last pose used (after its own spring), for the yaw of a camera over its subject, the angle of that spring,
+        // what the frame Motion remembers and the pivot of the last pose (a jump of it is a respawn: the forward does not spring from the old one).
         Vec3 m_FollowForward{ 1.0f, 0.0f, 0.0f };
+        std::optional<float> m_FrameYaw{};
+        Director::Type::FollowMotionState m_MotionState{};
+        std::optional<Vec3> m_FollowPivot{};
         std::optional<Director::Type::WallRequest> m_WallRequest{};
 
         // Follow: the distance from the head the eye was kept at the frame before (after the walls), the most it may grow without an answer of the AI thread.

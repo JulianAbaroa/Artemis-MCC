@@ -21,6 +21,8 @@ namespace
     using DevTools::Viewer::Director::Type::DirectorStatus;
     using DevTools::Viewer::Director::Type::FollowAim;
     using DevTools::Viewer::Director::Type::FollowSubject;
+    using DevTools::Viewer::Director::Type::FollowFrame;
+    using DevTools::Viewer::Director::Type::FollowMotionState;
     using DevTools::Viewer::Director::Type::WallRequest;
     using DevTools::Viewer::Director::Type::WallResult;
     using DevTools::Viewer::Director::Type::ParsedDirector;
@@ -35,6 +37,8 @@ namespace
     using Common::Math::Type::Vec3;
     using Common::Math::Type::k_WorldUp;
     using DevTools::Viewer::Director::Type::k_FollowCraneHeight;
+    using DevTools::Viewer::Director::Type::k_FollowFrameLagSeconds;
+    using DevTools::Viewer::Director::Type::k_FollowSnapDistance;
     using DevTools::Viewer::Director::Type::k_FollowCraneRiseFactor;
     using DevTools::Viewer::Director::Type::k_FollowWallLengthSlack;
     using DevTools::Viewer::Director::Type::k_RetrySeconds;
@@ -275,6 +279,9 @@ namespace DevTools::Viewer::Director::System
         m_FollowHandle = k_NoHandle;
         m_FollowAim.reset();
         m_FollowHorizontal.reset();
+        m_FrameYaw.reset();
+        m_MotionState = FollowMotionState{};
+        m_FollowPivot.reset();
         m_FollowTime.reset();
         m_WallRequest.reset();
         m_FollowKeptDistance.reset();
@@ -495,12 +502,25 @@ namespace DevTools::Viewer::Director::System
 
         // note: The forward of the frame of the shot (D419): the last one that had a heading when this frame has none (a vertical aim, a standing agent), at the
         // start the one of the aim and then +X.
-        if (const std::optional<Vec3> frameForward{ FollowForwardOf(shot.FollowFrameKind, *subject) }) m_FollowHorizontal = frameForward;
-        m_FollowForward = m_FollowHorizontal.value_or(FollowHorizontalOf(subject->Aim).value_or(Vec3{ 1.0f, 0.0f, 0.0f }));
+        const double dt{ m_FollowTime ? duration<double>(input.Now - *m_FollowTime).count() : 0.0 };
+
+        const std::optional<Vec3> frameForward{ shot.FollowFrameKind == FollowFrame::Motion ? MotionHeading(m_MotionState, subject->Velocity, dt)
+            : FollowForwardOf(shot.FollowFrameKind, *subject) };
+        if (frameForward) m_FollowHorizontal = frameForward;
+        const Vec3 rawForward{ m_FollowHorizontal.value_or(FollowHorizontalOf(subject->Aim).value_or(Vec3{ 1.0f, 0.0f, 0.0f })) };
+
+        // note: The forward goes through its own spring, so a heading that jumps or oscillates (an aim that sways, a velocity that flips against a corner) does
+        // not throw the camera around the subject. A jump of the pivot is a respawn: no spring from the old forward. Without lag the shot is not smoothed.
+        if (m_FollowPivot && VecMath::Distance(*m_FollowPivot, subject->Eye) > k_FollowSnapDistance) m_FrameYaw.reset();
+        m_FollowPivot = subject->Eye;
+
+        const float targetYaw{ std::atan2(rawForward.Y, rawForward.X) };
+        const float yaw{ shot.FollowLagSeconds > 0.0f ? SmoothAngle(m_FrameYaw, targetYaw, dt, k_FollowFrameLagSeconds) : targetYaw };
+        m_FrameYaw = yaw;
+        m_FollowForward = Vec3{ std::cos(yaw), std::sin(yaw), 0.0f };
 
         const double elapsed{ (std::max)(0.0, duration<double>(input.Now - m_ShotStart).count()) };
         const FollowAim desired{ FollowPose(shot, *subject, m_FollowForward, elapsed) };
-        const double dt{ m_FollowTime ? duration<double>(input.Now - *m_FollowTime).count() : 0.0 };
 
         FollowAim smoothed{ SmoothFollow(m_FollowAim, desired, dt, shot.FollowLagSeconds) };
 

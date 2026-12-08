@@ -20,6 +20,7 @@ namespace
     using DevTools::Viewer::Director::Type::AdvanceInput;
     using DevTools::Viewer::Director::Type::FollowAim;
     using DevTools::Viewer::Director::Type::FollowFrame;
+    using DevTools::Viewer::Director::Type::FollowMotionState;
     using DevTools::Viewer::Director::Type::FollowPreset;
     using DevTools::Viewer::Director::Type::FollowSubject;
     using DevTools::Viewer::Director::Type::FollowSubjectList;
@@ -46,6 +47,9 @@ namespace
     using DevTools::Viewer::Director::Type::k_FollowCraneHeight;
     using DevTools::Viewer::Director::Type::k_DefaultFollowLagSeconds;
     using DevTools::Viewer::Director::Type::k_FollowMaxElevation;
+    using DevTools::Viewer::Director::Type::k_FollowMotionEnterSpeed;
+    using DevTools::Viewer::Director::Type::k_FollowMotionFlipCosine;
+    using DevTools::Viewer::Director::Type::k_FollowMotionFlipSeconds;
     using DevTools::Viewer::Director::Type::k_FollowMotionMinSpeed;
     using DevTools::Viewer::Director::Type::k_FollowTopDownElevation;
     using DevTools::Viewer::Director::Type::k_FollowMinDistance;
@@ -232,6 +236,52 @@ namespace DevTools::Viewer::Director::System
         }
 
         return std::nullopt;
+    }
+
+    auto MotionHeading(FollowMotionState& state, const Vec3& velocity, double dtSeconds) -> std::optional<Vec3>
+    {
+        const double dt{ std::isfinite(dtSeconds) && dtSeconds > 0.0 ? dtSeconds : 0.0 };
+        const Vec3 plane{ VecMath::IsFinite(velocity) ? velocity.X : 0.0f, VecMath::IsFinite(velocity) ? velocity.Y : 0.0f, 0.0f };
+        const float speed{ VecMath::Length(plane) };
+
+        if (state.IsMoving) state.IsMoving = speed >= k_FollowMotionMinSpeed;
+        else state.IsMoving = speed > k_FollowMotionEnterSpeed;
+
+        if (!state.IsMoving)
+        {
+            state.FlipSeconds = 0.0;
+            return state.Heading;
+        }
+
+        const Vec3 direction{ VecMath::Normalize(plane) };
+        if (!state.Heading || VecMath::Dot(direction, *state.Heading) >= k_FollowMotionFlipCosine)
+        {
+            state.Heading = direction;
+            state.FlipSeconds = 0.0;
+            return state.Heading;
+        }
+
+        state.FlipSeconds += dt;
+        if (state.FlipSeconds >= k_FollowMotionFlipSeconds)
+        {
+            state.Heading = direction;
+            state.FlipSeconds = 0.0;
+        }
+
+        return state.Heading;
+    }
+
+    auto SmoothAngle(std::optional<float> previous, float target, double dtSeconds, float halfLifeSeconds) -> float
+    {
+        if (!previous || !(halfLifeSeconds > 0.0f) || !std::isfinite(halfLifeSeconds)) return target;
+
+        constexpr float k_Pi{ std::numbers::pi_v<float> };
+        const float difference{ std::remainder(target - *previous, 2.0f * k_Pi) };
+
+        const double step{ std::isfinite(dtSeconds) && dtSeconds > 0.0 ? (std::min)(dtSeconds, static_cast<double>(k_FollowMaxDeltaSeconds)) : 0.0 };
+        const float fraction{ static_cast<float>(1.0 - std::exp2(-step / static_cast<double>(halfLifeSeconds))) };
+
+        return *previous + difference * fraction;
     }
 
     auto FollowPose(const Shot& shot, const FollowSubject& subject, const Vec3& forward, double elapsedSeconds) -> FollowAim

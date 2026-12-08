@@ -60,6 +60,9 @@ namespace
     using DevTools::Viewer::Director::System::FollowHorizontalOf;
     using DevTools::Viewer::Director::System::FollowPose;
     using DevTools::Viewer::Director::System::FollowYawPitch;
+    using DevTools::Viewer::Director::System::MotionHeading;
+    using DevTools::Viewer::Director::System::SmoothAngle;
+    using DevTools::Viewer::Director::Type::FollowMotionState;
     using DevTools::Viewer::Director::System::FormatDirectorFile;
     using DevTools::Viewer::Director::System::IsRoundChange;
     using DevTools::Viewer::Director::System::IsShotValid;
@@ -2002,7 +2005,7 @@ TEST(DirectorTests, TheFollowShotGoesAroundTheFileAndInvalidLinesAreCounted)
     const std::string text{ FormatDirectorFile(file) };
 
     EXPECT_NE(text.find("shot|1|follow|follow|on|r 2|motion -45.000 20.000 5.000 0.700 0.000 12.500 0.500|agent|own_stand\n"), std::string::npos);
-    EXPECT_NE(text.find("shot|2|follow|follow|on|s 20|aim 180.000 13.000 3.600 0.000 2.000 0.000 0.300|agent|none\n"), std::string::npos);
+    EXPECT_NE(text.find("shot|2|follow|follow|on|s 20|motion 180.000 13.000 3.600 0.000 2.000 0.000 0.300|agent|none\n"), std::string::npos);
 
     const auto parsed{ ParseDirectorFile(text) };
     EXPECT_EQ(parsed.Skipped, 0u);
@@ -2020,7 +2023,7 @@ TEST(DirectorTests, TheFollowShotGoesAroundTheFileAndInvalidLinesAreCounted)
     EXPECT_EQ(back.FollowSecond, FollowTarget::OwnStand);
     EXPECT_EQ(back.End.Kind, ShotEndKind::Rounds);
     EXPECT_EQ(parsed.File.Shots[1].FollowSecond, FollowTarget::None);
-    EXPECT_EQ(parsed.File.Shots[1].FollowFrameKind, FollowFrame::Aim);
+    EXPECT_EQ(parsed.File.Shots[1].FollowFrameKind, FollowFrame::Motion);
 
     for (const std::string_view second : { "enemy_flag", "own_flag", "enemy_stand", "NONE" })
     {
@@ -2114,6 +2117,9 @@ TEST(DirectorTests, TheFollowPresetsAreValidDistinctAndTheFirstIsTheDefaultShot)
         EXPECT_FLOAT_EQ(shot.FollowSpin, preset.Spin);
         EXPECT_FLOAT_EQ(shot.FollowLagSeconds, 0.3f);
         EXPECT_LE(std::abs(preset.Elevation), 89.5f);
+
+        // The frame Aim made the camera sway: every preset is Motion, or World when it does not turn with anybody.
+        EXPECT_NE(preset.Frame, FollowFrame::Aim) << preset.Name;
         EXPECT_EQ(shot.Name, "follow");
 
         // What is kept: the name, the end and the second.
@@ -2130,6 +2136,7 @@ TEST(DirectorTests, TheFollowPresetsAreValidDistinctAndTheFirstIsTheDefaultShot)
     const Shot chase{ ApplyFollowPreset(fresh, k_FollowPresets[0]) };
     EXPECT_EQ(k_FollowPresets[0].Name, "Chase");
     EXPECT_EQ(chase.FollowFrameKind, fresh.FollowFrameKind);
+    EXPECT_EQ(fresh.FollowFrameKind, FollowFrame::Motion);
     EXPECT_FLOAT_EQ(chase.FollowAzimuth, fresh.FollowAzimuth);
     EXPECT_FLOAT_EQ(chase.FollowElevation, fresh.FollowElevation);
     EXPECT_FLOAT_EQ(chase.FollowDistance, fresh.FollowDistance);
@@ -2289,6 +2296,145 @@ TEST(DirectorTests, AFollowShotMeasuredInTheMotionFrameKeepsItsHeadingWhenTheAge
     // The agent stops: the last heading holds.
     frame = runWith(0.1, Vec3{ 0.0f, 0.0f, 0.0f });
     ExpectNear(frame.Eye, Vec3{ 0.0f, -4.0f, 0.0f });
+}
+
+TEST(DirectorTests, TheMotionHeadingNeedsMoreSpeedToStartThanToKeepGoingAndKeepsTheLastWhenStopped)
+{
+    FollowMotionState state{};
+
+    // Nothing before there was a heading, and a speed under the entry one (1.0) does not start it.
+    EXPECT_FALSE(MotionHeading(state, Vec3{ 0.0f, 0.8f, 0.0f }, 0.016).has_value());
+    ASSERT_TRUE(MotionHeading(state, Vec3{ 0.0f, 3.0f, 5.0f }, 0.016).has_value());
+    ExpectNear(*MotionHeading(state, Vec3{ 0.0f, 3.0f, 5.0f }, 0.016), Vec3{ 0.0f, 1.0f, 0.0f });
+
+    // Once it moves, 0.6 still counts (over 0.5), and the direction follows within 120 degrees at once (a 90 degree turn).
+    ExpectNear(*MotionHeading(state, Vec3{ 0.6f, 0.0f, 0.0f }, 0.016), Vec3{ 1.0f, 0.0f, 0.0f });
+
+    // Under 0.5 it stops: the last heading holds, and 0.8 is not enough to start again.
+    ExpectNear(*MotionHeading(state, Vec3{ 0.0f, -0.3f, 0.0f }, 0.016), Vec3{ 1.0f, 0.0f, 0.0f });
+    ExpectNear(*MotionHeading(state, Vec3{ 0.0f, -0.8f, 0.0f }, 0.016), Vec3{ 1.0f, 0.0f, 0.0f });
+    ExpectNear(*MotionHeading(state, Vec3{ 0.0f, -1.5f, 0.0f }, 0.016), Vec3{ 0.0f, -1.0f, 0.0f });
+
+    // A velocity that is not a number is no velocity.
+    ExpectNear(*MotionHeading(state, Vec3{ std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f }, 0.016), Vec3{ 0.0f, -1.0f, 0.0f });
+}
+
+TEST(DirectorTests, ADirectionThatFlipsMoreThan120DegreesHasToLastBeforeTheHeadingTurns)
+{
+    FollowMotionState state{};
+    ExpectNear(*MotionHeading(state, Vec3{ 3.0f, 0.0f, 0.0f }, 0.016), Vec3{ 1.0f, 0.0f, 0.0f });
+
+    // A velocity that flips sign every frame (a bot against a corner) never turns it.
+    for (int index = 0; index < 100; ++index)
+    {
+        const float sign{ index % 2 == 0 ? -1.0f : 1.0f };
+        ExpectNear(*MotionHeading(state, Vec3{ 3.0f * sign, 0.0f, 0.0f }, 0.016), Vec3{ 1.0f, 0.0f, 0.0f });
+    }
+
+    // The opposite direction held for 0.3 s counts, but not before.
+    for (int index = 0; index < 18; ++index) ExpectNear(*MotionHeading(state, Vec3{ -3.0f, 0.0f, 0.0f }, 0.016), Vec3{ 1.0f, 0.0f, 0.0f });
+    ExpectNear(*MotionHeading(state, Vec3{ -3.0f, 0.0f, 0.0f }, 0.016), Vec3{ -1.0f, 0.0f, 0.0f });
+
+    // Stopping in between forgets the wait.
+    MotionHeading(state, Vec3{ 3.0f, 0.0f, 0.0f }, 0.5);
+    for (int index = 0; index < 10; ++index) MotionHeading(state, Vec3{ -3.0f, 0.0f, 0.0f }, 0.016);
+    MotionHeading(state, Vec3{ 0.0f, 0.0f, 0.0f }, 0.016);
+    for (int index = 0; index < 10; ++index) MotionHeading(state, Vec3{ -3.0f, 0.0f, 0.0f }, 0.016);
+    EXPECT_GT(MotionHeading(state, Vec3{ 3.0f, 0.0f, 0.0f }, 0.016)->X, 0.99f);
+}
+
+TEST(DirectorTests, TheAngularSpringGoesTheShortWayRoundAndCoversHalfInOneHalfLife)
+{
+    const float pi{ std::numbers::pi_v<float> };
+
+    // The target as it is without a previous angle or without half life.
+    EXPECT_FLOAT_EQ(SmoothAngle(std::nullopt, 1.0f, 0.1, 0.5f), 1.0f);
+    EXPECT_FLOAT_EQ(SmoothAngle(0.0f, 1.0f, 0.1, 0.0f), 1.0f);
+
+    // Half of the way in one half life (the step is held to 0.1 s, so use a half life of 0.1).
+    EXPECT_NEAR(SmoothAngle(0.0f, 1.0f, 0.1, 0.1f), 0.5f, 1e-4f);
+
+    // From 170 degrees to -170 it goes through 180, not back through 0.
+    const float from{ 170.0f * pi / 180.0f };
+    const float to{ -170.0f * pi / 180.0f };
+    const float step{ SmoothAngle(from, to, 0.1, 0.1f) };
+    EXPECT_NEAR(step, 180.0f * pi / 180.0f, 1e-3f);
+    EXPECT_GT(step, from);
+}
+
+TEST(DirectorTests, AnAimThatSwaysHalfATurnEveryFrameDoesNotThrowTheCameraAround)
+{
+    Rig rig{};
+    rig.Store.SetFile(FileOf({ FollowShot(3.5f, 0.0f, 0.0f, 0.3f, Hold()) }));
+    Play(rig.Store);
+
+    const std::vector<RosterEntry> roster{ Bot(10, 0) };
+
+    std::optional<WallResult> answer{};
+    std::optional<float> last{};
+    float biggestStep{ 0.0f };
+    float sum{ 0.0f };
+
+    for (int index = 0; index < 240; ++index)
+    {
+        const double time{ index / 60.0 };
+        const Vec3 aim{ index % 2 == 0 ? Vec3{ 1.0f, 0.0f, 0.0f } : Vec3{ -1.0f, 0.0f, 0.0f } };
+        const FollowSubjectList subjects{ Subjects({ Subject(10, Vec3{ 0.0f, 0.0f, 0.0f }, aim) }) };
+
+        DirectorInput input{ FollowInput(time, roster, subjects) };
+        input.Wall = answer;
+        const DirectorFrame frame{ rig.Service.Update(input) };
+
+        answer = frame.Wall ? std::optional<WallResult>{ WallResult{ .Player = 10, .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = At(time) } } : std::nullopt;
+        if (!frame.HasShot) continue;
+
+        const float angle{ std::atan2(frame.Eye.Y, frame.Eye.X) };
+        if (last)
+        {
+            const float step{ std::remainder(angle - *last, 2.0f * std::numbers::pi_v<float>) };
+            biggestStep = (std::max)(biggestStep, std::abs(step));
+            if (index >= 120) sum += step;
+        }
+
+        last = angle;
+    }
+
+    // Without the spring of the frame the eye would jump half a turn each frame. With it, a few degrees a frame, and after settling (the first two seconds) a creep of a few degrees a second at most.
+    EXPECT_LT(biggestStep * 180.0f / std::numbers::pi_v<float>, 5.0f);
+    EXPECT_LT(std::abs(sum) * 180.0f / std::numbers::pi_v<float>, 30.0f);
+}
+
+TEST(DirectorTests, ARealQuarterTurnOfTheAimIsFollowedByTheCameraThroughTheSprings)
+{
+    Rig rig{};
+    rig.Store.SetFile(FileOf({ FollowShot(3.5f, 0.0f, 0.0f, 0.3f, Hold()) }));
+    Play(rig.Store);
+
+    const std::vector<RosterEntry> roster{ Bot(10, 0) };
+
+    std::optional<WallResult> answer{};
+    DirectorFrame frame{};
+
+    for (int index = 0; index < 480; ++index)
+    {
+        const double time{ index / 60.0 };
+
+        // The agent aims along +X for a second and then along +Y (a quarter turn to the left).
+        const Vec3 aim{ index < 60 ? Vec3{ 1.0f, 0.0f, 0.0f } : Vec3{ 0.0f, 1.0f, 0.0f } };
+        const FollowSubjectList subjects{ Subjects({ Subject(10, Vec3{ 0.0f, 0.0f, 0.0f }, aim) }) };
+
+        DirectorInput input{ FollowInput(time, roster, subjects) };
+        input.Wall = answer;
+        frame = rig.Service.Update(input);
+        answer = frame.Wall ? std::optional<WallResult>{ WallResult{ .Player = 10, .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = At(time) } } : std::nullopt;
+
+        if (index == 59) ExpectNear(frame.Eye, Vec3{ -3.5f, 0.0f, 0.0f });
+    }
+
+    // Seven seconds later the camera is behind the new aim: 3.5 wu towards -Y.
+    ASSERT_TRUE(frame.HasShot);
+    EXPECT_NEAR(frame.Eye.X, 0.0f, 0.15f);
+    EXPECT_NEAR(frame.Eye.Y, -3.5f, 0.15f);
 }
 
 TEST(DirectorTests, ASpringThatLagsFarBehindTheWantedPoseStillUsesTheWallAnswerAndTheEyeNeverHoldsAndJumps)
