@@ -96,6 +96,14 @@ export namespace Engine::Base::Puppet::System
     // return: A short name of the failure, for the log and the panel.
     auto DescribeFailure(Engine::Base::Puppet::Type::PuppetFailure failure) -> std::string_view;
 
+    // Decides what the game thread does with the hide state the draw capture asked for (RE-G2a).
+    // param request: What was asked for.
+    // param applied: What the game thread applied last.
+    // param isAlive: Whether the object of the request is alive.
+    // return: None when both are the same, Drop when the request names no object or a dead one (it is taken as applied without calling the engine), else Call.
+    auto DecideObjectHide(const Engine::Base::Puppet::Type::ObjectHide& request, const Engine::Base::Puppet::Type::ObjectHide& applied, bool isAlive)
+        -> Engine::Base::Puppet::Type::ObjectHideAction;
+
     // Decides whether a variable block of the datum (descriptor of a u16 size and a u16 offset) can be copied from the source to the puppet.
     // return: True when both sizes are the same and not zero and both blocks end inside the datum of their object (the size of its table entry).
     auto CanCopyBlock(std::uint16_t sourceSize, std::uint16_t sourceOffset, std::size_t sourceDatumSize, std::uint16_t puppetSize, std::uint16_t puppetOffset,
@@ -125,6 +133,7 @@ export namespace Engine::Base::Puppet::System
         using CreateObjectFunction = Engine::Base::Puppet::Type::CreateObjectFunction;
         using ObjectSetPhysicsDisabledFunction = Engine::Base::Puppet::Type::ObjectSetPhysicsDisabledFunction;
         using ObjectDeleteFunction = Engine::Base::Puppet::Type::ObjectDeleteFunction;
+        using ObjectHideFunction = Engine::Base::Puppet::Type::ObjectHideFunction;
         using Puppet = Engine::Base::Puppet::Type::Puppet;
         using PuppetBudget = Engine::Base::Puppet::Type::PuppetBudget;
         using PuppetPendingDetail = Engine::Base::Puppet::Type::PuppetPendingDetail;
@@ -166,6 +175,12 @@ export namespace Engine::Base::Puppet::System
         // the next call, and the render of the frame comes after. Does nothing when the matrix write or the render slot write is off.
         auto WriteRenderSlots(std::uintptr_t threadContext) -> void;
 
+        // Shows the object the draw capture hid, if it is hidden: asks for the show and waits for the game thread to apply it. On the game thread it applies it at once.
+        // param timeout: Longest wait when called from another thread.
+        // note: Call it before Uninstall (which drops the hide without calling the engine), with the draw capture stopped so nothing hides again. Does nothing
+        // when object_hide was not found. A WARNING if the game thread did not apply the show in time.
+        auto ReleaseHide(std::chrono::milliseconds timeout) -> void;
+
         // Copies the matrices, the origin, the sphere and the appearance again (the same as WriteMatrices) when the write point is After sim (RE-G1d).
         // note: Game thread only, ONCE per call of SimulationTicks, right after the original returned and before WriteRenderSlots.
         auto WriteAfterSim(std::uintptr_t threadContext) -> void;
@@ -181,7 +196,14 @@ export namespace Engine::Base::Puppet::System
         CreateObjectFunction m_CreateObject{ nullptr };
         ObjectSetPhysicsDisabledFunction m_SetPhysicsDisabled{ nullptr };
         ObjectDeleteFunction m_DeleteObject{ nullptr };
+
+        // object_hide (RE-G2a), found apart from the four: without it the draw capture refuses and the probe goes on.
+        ObjectHideFunction m_ObjectHide{ nullptr };
         bool m_IsInstalled{ false };
+
+        // The game thread and its context of the last Update, so ReleaseHide called from that thread can apply the show itself.
+        std::atomic<std::thread::id> m_GameThread{};
+        std::atomic<std::uintptr_t> m_GameThreadContext{ 0 };
 
         // Turned on by a fault until the next epoch. The writing has its own so a fault there does not stop the creation.
         bool m_IsDisabled{ false };
@@ -224,6 +246,9 @@ export namespace Engine::Base::Puppet::System
         std::uint64_t m_SlotTicks{ 0 };
         steady_clock::time_point m_SlotWindowStart{};
         Engine::Base::Puppet::Type::PuppetHandles m_PublishedHandles{};
+
+        // Applies the hide state the draw capture asked for (RE-G2a) and publishes what was applied. The show is always applied, also with the probe off.
+        auto ApplyHide(std::uintptr_t threadContext) -> void;
 
         // The slots of the Matrices mode.
         auto WriteMatrixSlots(std::uintptr_t threadContext, std::uintptr_t gameModule) -> void;

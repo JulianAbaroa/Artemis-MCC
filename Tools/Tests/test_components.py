@@ -681,7 +681,7 @@ ENGINE_PLATFORM = {
     "Artemis/5_Engine/Capture": {"Action", "Hook", "Memory", "Host", "Lifecycle", "Preset", "MapVariant", "Capture", "Pov", "Oracle", "MatchSetup", "Audio", "Puppet"},
     "Artemis/5_Engine/Control": {"Action", "Hook", "Memory", "Host", "Lifecycle", "Preset", "MatchSetup", "Input", "Simulation"},
     "Artemis/5_Engine/Match": {"Hook", "Memory", "Host", "Lifecycle", "Preset", "MapVariant", "MatchSetup", "Match"},
-    "Artemis/5_Engine/Render": {"Hook", "Memory", "Host", "Lifecycle", "Preset", "Render", "Window"},
+    "Artemis/5_Engine/Render": {"Hook", "Memory", "Host", "Lifecycle", "Preset", "Render", "Window", "DrawCapture", "Puppet"},
 }
 ENGINE_FORBIDDEN_PREFIXES = ("Bridge.Transport.", "Mod.", "DevTools.", "Bridge.Codec.", "Perception.", "Views.", "Blam.Runtime.", "Blam.Map.",
                              "Blam.MapModel.")

@@ -1,0 +1,105 @@
+export module Engine.Render.DrawCapture.State;
+
+import Common.Engine.Type;
+import Engine.Render.DrawCapture.Type;
+import std;
+
+namespace
+{
+    using Common::Engine::Type::k_NoHandle;
+
+    using Engine::Render::DrawCapture::Type::DrawCaptureMode;
+    using Engine::Render::DrawCapture::Type::DrawCaptureStatus;
+    using Engine::Render::DrawCapture::Type::k_NoPassMark;
+}
+
+export namespace Engine::Render::DrawCapture::State
+{
+    // What the draw capture shares between the panel, the draw hooks and the render thread (TEMPORAL RE-G2a): the request, the mode the draw hooks read, the
+    // status the panel shows and the marks of the thread that draws (the pass of the game in progress, and whether the overlay is drawing).
+    // note: The request, the cancel and the mode are atomics, the status has a mutex. The marks are thread local: each thread sees only its own, and a draw of
+    // another thread never carries the pass of the render thread.
+    class DrawCaptureStore
+    {
+    public:
+        DrawCaptureStore() = default;
+        ~DrawCaptureStore() = default;
+
+        DrawCaptureStore(const DrawCaptureStore&) = delete;
+        auto operator=(const DrawCaptureStore&) -> DrawCaptureStore& = delete;
+
+        // Sets the pass mark of the thread for as long as it lives and puts the previous one back at the end, so passes can nest.
+        class PassScope
+        {
+        public:
+            explicit PassScope(std::int32_t mark) : m_Previous(s_Pass)
+            {
+                s_Pass = mark;
+            }
+            ~PassScope()
+            {
+                s_Pass = m_Previous;
+            }
+
+            PassScope(const PassScope&) = delete;
+            auto operator=(const PassScope&) -> PassScope& = delete;
+
+        private:
+            std::int32_t m_Previous{ 0 };
+        };
+
+        // Marks the thread as drawing the overlay for as long as it lives, so the capture does not take those draws.
+        class OverlayScope
+        {
+        public:
+            OverlayScope() : m_IsPrevious(s_IsOverlay)
+            {
+                s_IsOverlay = true;
+            }
+            ~OverlayScope()
+            {
+                s_IsOverlay = m_IsPrevious;
+            }
+
+            OverlayScope(const OverlayScope&) = delete;
+            auto operator=(const OverlayScope&) -> OverlayScope& = delete;
+
+        private:
+            bool m_IsPrevious{ false };
+        };
+
+        // Asks for a capture of the object. Does nothing for no handle.
+        auto Request(std::uint32_t target) -> void;
+
+        // return: The object of the pending request, or nothing. The request is taken.
+        auto TakeRequest() -> std::optional<std::uint32_t>;
+
+        // Asks to stop the capture in progress, the object is shown again.
+        auto Cancel() -> void;
+        auto TakeCancel() -> bool;
+
+        // The mode the draw hooks work in, set by the capture at each frame boundary.
+        auto SetMode(DrawCaptureMode mode) -> void;
+        auto GetMode() const -> DrawCaptureMode;
+
+        auto PublishStatus(const DrawCaptureStatus& status) -> void;
+        auto GetStatus() const -> DrawCaptureStatus;
+
+        // return: The pass mark of the calling thread, k_NoPassMark outside every pass.
+        auto GetPass() const -> std::int32_t;
+
+        // return: Whether the calling thread is drawing the overlay.
+        auto IsOverlay() const -> bool;
+
+    private:
+        static inline thread_local std::int32_t s_Pass{ k_NoPassMark };
+        static inline thread_local bool s_IsOverlay{ false };
+
+        std::atomic<std::uint32_t> m_Request{ k_NoHandle };
+        std::atomic<bool> m_IsCancelPending{ false };
+        std::atomic<DrawCaptureMode> m_Mode{ DrawCaptureMode::None };
+
+        mutable std::mutex m_Mutex{};
+        DrawCaptureStatus m_Status{};
+    };
+}

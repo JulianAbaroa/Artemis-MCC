@@ -5,6 +5,7 @@ import Engine.Base.Memory.Type;
 import Engine.Base.Memory.State;
 import Engine.Base.Memory.System;
 import Engine.Render.Type;
+import Engine.Render.DrawCapture.State;
 import Engine.Render.State;
 import Engine.Render.System;
 import std;
@@ -22,6 +23,8 @@ export namespace Engine::Render::Hook
     // transparent pass 0x26ED8C (void(void* view), once per view, after it) is the second point (D414): the detour calls the original and then
     // OnSceneDraw(Translucent), so the translucent surfaces of the overlay are over the ocean, the sky and the glass of the game. Without that hook (its
     // prologue does not match, logged as an ERROR) the first point draws every surface.
+    // The three passes mark the draws made inside them for the draw capture (RE-G2a): the mark is a thread local of the thread that draws, set at the entry
+    // and put back at the exit, so nested passes keep their own.
     // note: The unit test is also called by effects and perhaps from another thread than the render. Both detours read only atomics and the
     // CameraOverrideStore without locking, and do not allocate or log.
     class FirstPersonDetour

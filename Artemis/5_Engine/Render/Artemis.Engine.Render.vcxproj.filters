@@ -13,6 +13,21 @@
     <Filter Include="Type">
       <UniqueIdentifier>{7f33e91f-e80f-572e-b2a7-1bb0627279a5}</UniqueIdentifier>
     </Filter>
+    <Filter Include="DrawCapture">
+      <UniqueIdentifier>{7f4e4fcc-27b4-4901-8630-a0f8941b95c0}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="DrawCapture\Hook">
+      <UniqueIdentifier>{9264d717-df03-4278-8f6a-3e45028968f0}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="DrawCapture\State">
+      <UniqueIdentifier>{056ad5a7-52e7-4989-9ea1-b8ece52cda48}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="DrawCapture\System">
+      <UniqueIdentifier>{7289eb87-ae64-417d-84fc-83c9ee84acf4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="DrawCapture\Type">
+      <UniqueIdentifier>{09110b2a-7173-40f7-bf65-879bec82738f}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Window">
       <UniqueIdentifier>{7c035068-a68f-5224-9ddc-98eef6a97fed}</UniqueIdentifier>
     </Filter>
@@ -95,6 +110,48 @@
     </ClCompile>
     <ClCompile Include="Type\Engine.Render.Type.ixx">
       <Filter>Type</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\Hook\DrawContextDetour.cpp">
+      <Filter>DrawCapture\Hook</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\Hook\DrawContextDetour.ixx">
+      <Filter>DrawCapture\Hook</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\State\DrawCaptureStore.cpp">
+      <Filter>DrawCapture\State</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\State\DrawCaptureStore.ixx">
+      <Filter>DrawCapture\State</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawCaptureDecision.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawCaptureDecision.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawCaptureDump.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawCaptureDump.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawCaptureReader.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawCaptureReader.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawCaptureService.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawCaptureService.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\Type\Engine.Render.DrawCapture.Type.ixx">
+      <Filter>DrawCapture\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\Engine.Render.DrawCapture.System.ixx">
+      <Filter>DrawCapture</Filter>
     </ClCompile>
     <ClCompile Include="Window\Hook\GetRawInputDataDetour.cpp">
       <Filter>Window\Hook</Filter>

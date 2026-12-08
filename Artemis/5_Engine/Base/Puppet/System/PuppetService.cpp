@@ -26,12 +26,17 @@ namespace
     using Engine::Base::Memory::Type::Signature::k_InitObjectCreationParametersRva;
     using Engine::Base::Memory::Type::Signature::k_ObjectDeletePrologue;
     using Engine::Base::Memory::Type::Signature::k_ObjectDeleteRva;
+    using Engine::Base::Memory::Type::Signature::k_ObjectHidePrologue;
+    using Engine::Base::Memory::Type::Signature::k_ObjectHideRva;
     using Engine::Base::Memory::Type::Signature::k_ObjectSetPhysicsDisabledPrologue;
     using Engine::Base::Memory::Type::Signature::k_ObjectSetPhysicsDisabledRva;
     using Engine::Base::Memory::Type::Signature::k_PuppetWindow;
     using Engine::Base::Puppet::Type::CreateObjectFunction;
     using Engine::Base::Puppet::Type::InitObjectCreationParametersFunction;
     using Engine::Base::Puppet::Type::ObjectDeleteFunction;
+    using Engine::Base::Puppet::Type::ObjectHide;
+    using Engine::Base::Puppet::Type::ObjectHideAction;
+    using Engine::Base::Puppet::Type::ObjectHideFunction;
     using Engine::Base::Puppet::Type::ObjectSetPhysicsDisabledFunction;
     using Engine::Base::Puppet::Type::k_CreationForwardOffset;
     using Engine::Base::Puppet::Type::k_CreationParametersSize;
@@ -152,6 +157,9 @@ namespace
 
     // The blocks the probe copies as appearance: the color block (descriptor 0x188) and the region permutations (0x17C), each as the offsets of its size
     // and of its offset inside the datum.
+    // Wait between two looks at whether the game thread applied the show of the hidden object.
+    constexpr std::chrono::milliseconds k_HideReleasePoll{ 5 };
+
     constexpr std::array<std::pair<std::size_t, std::size_t>, 2> k_AppearanceBlocks{ {
         { ObjeOffset::k_Block188Size, ObjeOffset::k_Block188Offset }, { ObjeOffset::k_RegionStateSize, ObjeOffset::k_RegionStateOffset } } };
 
@@ -344,6 +352,20 @@ namespace
         __try
         {
             deleteObject(handle);
+            return true;
+        }
+        __except (FilterAccessViolation(GetExceptionCode()))
+        {
+            return false;
+        }
+    }
+
+    // return: False if the engine function faulted.
+    auto CallHide(ObjectHideFunction hide, std::uint32_t handle, bool isHidden) -> bool
+    {
+        __try
+        {
+            hide(handle, isHidden);
             return true;
         }
         __except (FilterAccessViolation(GetExceptionCode()))
@@ -916,6 +938,12 @@ namespace Engine::Base::Puppet::System
             static_cast<std::size_t>(puppetOffset) + puppetSize <= puppetDatumSize;
     }
 
+    auto DecideObjectHide(const ObjectHide& request, const ObjectHide& applied, bool isAlive) -> ObjectHideAction
+    {
+        if (request == applied) return ObjectHideAction::None;
+        return request.Handle == k_NoHandle || !isAlive ? ObjectHideAction::Drop : ObjectHideAction::Call;
+    }
+
     auto DecidePuppetActions(std::uint32_t pendingSpawns, bool isDeleteAll, std::size_t alive, std::size_t maxPuppets) -> PuppetActions
     {
         const std::size_t standing{ isDeleteAll ? 0 : alive };
@@ -963,6 +991,11 @@ namespace Engine::Base::Puppet::System
             m_AOBService.FindFunctionAtRva(k_ObjectSetPhysicsDisabledPrologue, k_ObjectSetPhysicsDisabledRva, k_PuppetWindow));
         m_DeleteObject = reinterpret_cast<ObjectDeleteFunction>(m_AOBService.FindFunctionAtRva(k_ObjectDeletePrologue, k_ObjectDeleteRva, k_PuppetWindow));
 
+        // The hide is for the draw capture only: its absence does not turn the probe off.
+        m_ObjectHide = reinterpret_cast<ObjectHideFunction>(m_AOBService.FindFunctionAtRva(k_ObjectHidePrologue, k_ObjectHideRva, k_PuppetWindow));
+        if (m_ObjectHide == nullptr) m_Log.Message("[PuppetProbe] ERROR: ObjectHide was not found at rva {:X}, the draw capture is refused.", k_ObjectHideRva);
+        m_RequestStore.SetHideAvailable(m_ObjectHide != nullptr);
+
         const std::array<std::pair<bool, std::pair<std::string_view, std::uint32_t>>, 4> found{ {
             { m_InitParameters != nullptr, { "InitObjectCreationParameters", k_InitObjectCreationParametersRva } },
             { m_CreateObject != nullptr, { "CreateObject", k_CreateObjectRva } },
@@ -987,6 +1020,9 @@ namespace Engine::Base::Puppet::System
         m_CreateObject = nullptr;
         m_SetPhysicsDisabled = nullptr;
         m_DeleteObject = nullptr;
+        m_ObjectHide = nullptr;
+        m_RequestStore.SetHideAvailable(false);
+        m_RequestStore.ClearHide();
         m_IsInstalled = false;
         m_Puppets.clear();
         m_PendingDetails.clear();
@@ -1049,6 +1085,9 @@ namespace Engine::Base::Puppet::System
         }
 
         m_Epoch = epoch;
+
+        // The object that was hidden is gone with the map: nothing to show again.
+        m_RequestStore.ClearHide();
         m_Puppets.clear();
         m_PendingDetails.clear();
         m_Status = PuppetStatus{};
@@ -1404,9 +1443,67 @@ namespace Engine::Base::Puppet::System
         });
     }
 
+    auto PuppetService::ApplyHide(std::uintptr_t threadContext) -> void
+    {
+        const ObjectHideFunction hide{ m_ObjectHide };
+        if (hide == nullptr) return;
+
+        const ObjectHide request{ m_RequestStore.GetHideRequest() };
+        const ObjectHide applied{ m_RequestStore.GetHideApplied() };
+
+        DatumView datum{};
+        const ObjectHideAction action{ DecideObjectHide(request, applied, request.Handle != k_NoHandle && FindDatum(threadContext, request.Handle, datum)) };
+        if (action == ObjectHideAction::None) return;
+
+        if (action == ObjectHideAction::Call && !CallHide(hide, request.Handle, request.IsHidden))
+        {
+            m_Log.Message("[PuppetProbe] ERROR: ObjectHide faulted {} the object {:X}, the draw capture is refused.{}", request.IsHidden ? "hiding" : "showing", request.Handle,
+                request.IsHidden ? "" : " The object may stay hidden.");
+            m_ObjectHide = nullptr;
+            m_RequestStore.SetHideAvailable(false);
+            m_RequestStore.ClearHide();
+            return;
+        }
+
+        m_RequestStore.SetHideApplied(request);
+    }
+
+    auto PuppetService::ReleaseHide(std::chrono::milliseconds timeout) -> void
+    {
+        if (m_ObjectHide == nullptr) return;
+
+        ObjectHide request{ m_RequestStore.GetHideRequest() };
+        if (request.Handle == k_NoHandle) return;
+
+        request.IsHidden = false;
+        m_RequestStore.SetHideRequest(request);
+
+        if (std::this_thread::get_id() == m_GameThread.load())
+        {
+            const std::uintptr_t threadContext{ m_GameThreadContext.load() };
+            if (threadContext != 0) this->ApplyHide(threadContext);
+            return;
+        }
+
+        const auto deadline{ steady_clock::now() + timeout };
+        while (m_RequestStore.GetHideApplied().IsHidden)
+        {
+            if (steady_clock::now() >= deadline)
+            {
+                m_Log.Message("[PuppetProbe] WARNING: The game thread did not show the object hidden by the draw capture in time.");
+                return;
+            }
+
+            std::this_thread::sleep_for(k_HideReleasePoll);
+        }
+    }
+
     auto PuppetService::Update(std::uintptr_t threadContext) -> void
     {
         if (threadContext == 0) return;
+
+        m_GameThread.store(std::this_thread::get_id());
+        m_GameThreadContext.store(threadContext);
 
         // The requests are taken even when the probe cannot serve them, so they do not pile up for a later map.
         std::uint32_t spawns{ m_RequestStore.TakeSpawns() };
@@ -1414,6 +1511,7 @@ namespace Engine::Base::Puppet::System
         const bool isUntilFail{ m_RequestStore.TakeSpawnUntilFail() };
 
         this->CheckEpoch();
+        this->ApplyHide(threadContext);
         if (!m_IsInstalled || m_IsDisabled)
         {
             if (isUntilFail || m_IsSpawningUntilFail)

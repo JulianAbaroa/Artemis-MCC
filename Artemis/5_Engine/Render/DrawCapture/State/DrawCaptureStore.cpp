@@ -1,0 +1,71 @@
+module Engine.Render.DrawCapture.State;
+
+import Common.Engine.Type;
+import Engine.Render.DrawCapture.Type;
+import std;
+
+namespace
+{
+    using Common::Engine::Type::k_NoHandle;
+
+    using Engine::Render::DrawCapture::Type::DrawCaptureMode;
+    using Engine::Render::DrawCapture::Type::DrawCaptureStatus;
+}
+
+namespace Engine::Render::DrawCapture::State
+{
+    auto DrawCaptureStore::Request(std::uint32_t target) -> void
+    {
+        if (target == k_NoHandle) return;
+        m_Request.store(target, std::memory_order_release);
+    }
+
+    auto DrawCaptureStore::TakeRequest() -> std::optional<std::uint32_t>
+    {
+        const std::uint32_t target{ m_Request.exchange(k_NoHandle, std::memory_order_acq_rel) };
+        if (target == k_NoHandle) return std::nullopt;
+        return target;
+    }
+
+    auto DrawCaptureStore::Cancel() -> void
+    {
+        m_IsCancelPending.store(true, std::memory_order_release);
+    }
+
+    auto DrawCaptureStore::TakeCancel() -> bool
+    {
+        return m_IsCancelPending.exchange(false, std::memory_order_acq_rel);
+    }
+
+    auto DrawCaptureStore::SetMode(DrawCaptureMode mode) -> void
+    {
+        m_Mode.store(mode, std::memory_order_release);
+    }
+
+    auto DrawCaptureStore::GetMode() const -> DrawCaptureMode
+    {
+        return m_Mode.load(std::memory_order_relaxed);
+    }
+
+    auto DrawCaptureStore::PublishStatus(const DrawCaptureStatus& status) -> void
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        m_Status = status;
+    }
+
+    auto DrawCaptureStore::GetStatus() const -> DrawCaptureStatus
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        return m_Status;
+    }
+
+    auto DrawCaptureStore::GetPass() const -> std::int32_t
+    {
+        return s_Pass;
+    }
+
+    auto DrawCaptureStore::IsOverlay() const -> bool
+    {
+        return s_IsOverlay;
+    }
+}

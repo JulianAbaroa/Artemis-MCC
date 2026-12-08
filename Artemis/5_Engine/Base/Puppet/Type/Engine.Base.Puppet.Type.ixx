@@ -26,6 +26,26 @@ export namespace Engine::Base::Puppet::Type
 
     using ObjectDeleteFunction = auto(__fastcall*)(std::uint32_t handle) -> void;
 
+    // Hides the object (true) or shows it again (false), object_hide of the engine (RE-G2a).
+    using ObjectHideFunction = auto(__fastcall*)(std::uint32_t handle, bool isHidden) -> void;
+
+    // The hide state of one object that the draw capture asks for and the one the game thread applied (RE-G2a). No handle = nothing asked.
+    struct ObjectHide
+    {
+        std::uint32_t Handle{ k_NoHandle };
+        bool IsHidden{ false };
+
+        auto operator==(const ObjectHide&) const -> bool = default;
+    };
+
+    // What the game thread does with the hide state that was asked for.
+    enum class ObjectHideAction : std::uint8_t
+    {
+        None,
+        Call,
+        Drop
+    };
+
     // Creation parameters: bytes of the block (0x1A8, written in decimal because it is not the size of an object datum), and where the position, the forward and the up go inside it (CreateObject sec. 5).
     inline constexpr std::size_t k_CreationParametersSize{ 424 };
     inline constexpr std::size_t k_CreationPositionOffset{ 0x1C };

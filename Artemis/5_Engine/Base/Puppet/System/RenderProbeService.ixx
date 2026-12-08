@@ -84,6 +84,10 @@ export namespace Engine::Base::Puppet::System
         // param gameContext: The thread context the game thread published, 0 if none.
         auto Sample(RenderProbePoint point, std::uintptr_t ownContext, std::uintptr_t gameContext) -> void;
 
+        // Reads the translation of the first and the last node block entry (0x178) of an object in the mirror the render reads, the context of the last Sample.
+        // return: The nodes, not read when there was no Sample yet or the handle is not alive in the mirror.
+        auto ReadMirrorNodes(std::uint32_t handle) -> Engine::Base::Puppet::Type::NodeTranslations;
+
     private:
         auto ReadModule() -> std::uintptr_t;
         auto ReadCache(std::uintptr_t module) -> RenderCacheSample;

@@ -7,6 +7,8 @@ module DevTools.Workbench.Viewer.System;
 import Common.Engine.Type;
 import Engine.Base.Puppet.Type;
 import Engine.Base.Puppet.System;
+import Engine.Render.DrawCapture.Type;
+import Engine.Render.DrawCapture.System;
 import Perception.Players.Type;
 import DevTools.Gui.Style.Type;
 import DevTools.Gui.Format.System;
@@ -69,6 +71,11 @@ namespace
     using Engine::Base::Puppet::Type::k_OffsetMax;
     using Engine::Base::Puppet::Type::k_OffsetMin;
     using Engine::Base::Puppet::Type::ContextRelation;
+    using Engine::Render::DrawCapture::System::DescribeCaptureFailure;
+    using Engine::Render::DrawCapture::System::DescribeCaptureState;
+    using Engine::Render::DrawCapture::System::IsCaptureRunning;
+    using Engine::Render::DrawCapture::Type::DrawCaptureFailure;
+    using Engine::Render::DrawCapture::Type::DrawCaptureStatus;
     using Engine::Base::Puppet::System::ChooseRenderSlotMode;
     using Engine::Base::Puppet::Type::k_RenderSlotModeCount;
     using Engine::Base::Puppet::System::DescribeFailure;
@@ -222,9 +229,9 @@ namespace DevTools::Workbench::Viewer::System
 {
     ViewerUIService::ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
         InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore, PuppetStatusStore& puppetStatusStore,
-        RenderProbeStore& renderProbeStore) :
+        RenderProbeStore& renderProbeStore, DrawCaptureStore& drawCaptureStore) :
         m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_ObservedStore(observedStore), m_TickStore(tickStore),
-        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_PuppetRequestStore(puppetRequestStore), m_PuppetStatusStore(puppetStatusStore), m_RenderProbeStore(renderProbeStore)
+        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_PuppetRequestStore(puppetRequestStore), m_PuppetStatusStore(puppetStatusStore), m_RenderProbeStore(renderProbeStore), m_DrawCaptureStore(drawCaptureStore)
     {
         for (const LayerInfo& info : k_Layers)
         {
@@ -1013,6 +1020,7 @@ namespace DevTools::Workbench::Viewer::System
 
         this->DrawFlag(Flag::IconTestRow);
         this->DrawPuppetProbe();
+        this->DrawDrawCapture();
     }
 
     auto ViewerUIService::PublishPuppetSource() -> void
@@ -1022,6 +1030,37 @@ namespace DevTools::Workbench::Viewer::System
         const Player* followed{ FindFollowed(players, m_ObservedStore.Get()) };
 
         m_PuppetRequestStore.SetSourceBiped(followed ? followed->BipedHandle : k_NoHandle);
+    }
+
+    auto ViewerUIService::DrawDrawCapture() -> void
+    {
+        ImGui::SeparatorText("Draw capture (temporary)");
+
+        const DrawCaptureStatus status{ m_DrawCaptureStore.GetStatus() };
+        const bool isRunning{ IsCaptureRunning(status.State) };
+
+        ImGui::BeginDisabled(isRunning);
+        if (ImGui::Button("Capture draws: target vs hidden")) m_DrawCaptureStore.Request(m_PuppetRequestStore.GetSourceBiped());
+        ImGui::EndDisabled();
+        StatusGuiService::ShowTooltip("Draws three frames of the same scene (the followed player, then hidden, then shown again) and writes the draw calls of the player to "
+            "a file in the Captures folder of the Artemis folder. Keep the camera still. Needs the object_hide function of the engine.");
+
+        if (isRunning)
+        {
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel capture")) m_DrawCaptureStore.Cancel();
+        }
+
+        const std::string_view state{ DescribeCaptureState(status.State) };
+        ImGui::TextDisabled("capture %.*s: draws A %u, B %u, C %u, difference %u", static_cast<int>(state.size()), state.data(), status.DrawsA, status.DrawsB,
+            status.DrawsC, status.Difference);
+        if (status.Failure != DrawCaptureFailure::None)
+        {
+            const std::string_view failure{ DescribeCaptureFailure(status.Failure) };
+            ImGui::TextDisabled("failed: %.*s", static_cast<int>(failure.size()), failure.data());
+        }
+
+        if (!status.Path.empty()) ImGui::TextDisabled("file: %s", status.Path.c_str());
     }
 
     auto ViewerUIService::DrawPuppetProbe() -> void
