@@ -354,10 +354,11 @@ namespace DevTools::Viewer::Scene::System
             .Wall = m_DirectorStore.GetWallResult() };
 
         const DirectorFrame frame{ m_DirectorService.Update(input) };
-        if (!frame.IsPlaying || !frame.HasShot) return frame;
+        // note: The wall ray goes out every frame a follow shot plays, also the one that has no pose yet (its answer starts the shot), and the AI thread
+        // answers it in its next tick.
+        if (frame.IsPlaying && frame.Wall) m_DirectorStore.SetWallRequest(*frame.Wall);
 
-        // note: The wall ray goes out every frame a follow shot plays, and the AI thread answers it in its next tick.
-        if (frame.Wall) m_DirectorStore.SetWallRequest(*frame.Wall);
+        if (!frame.IsPlaying || !frame.HasShot) return frame;
 
         // note: A POV shot watches from the game camera, the others ask the game for their pose. The saved options (Watch POV, layers) are not touched: the director
         // wins while it plays and the options rule again when it stops.

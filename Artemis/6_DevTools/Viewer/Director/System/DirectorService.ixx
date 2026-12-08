@@ -113,6 +113,9 @@ export namespace DevTools::Viewer::Director::System
         std::optional<FollowAim> m_FollowAim{};
         std::optional<Vec3> m_FollowHorizontal{};
         std::optional<Director::Type::WallRequest> m_WallRequest{};
+
+        // Follow: the distance from the head the eye was kept at the frame before (after the walls), the most it may grow without an answer of the AI thread.
+        std::optional<float> m_FollowKeptDistance{};
         std::optional<std::chrono::steady_clock::time_point> m_FollowTime{};
 
         // Reads the file of the key into the store.

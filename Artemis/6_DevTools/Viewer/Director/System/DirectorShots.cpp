@@ -229,6 +229,15 @@ namespace DevTools::Viewer::Director::System
         return VecMath::Add(pivot, VecMath::Scale(offset, clamped / length));
     }
 
+    auto LimitEyeDistance(const Vec3& pivot, const Vec3& eye, float maxDistance) -> Vec3
+    {
+        const Vec3 offset{ VecMath::Subtract(eye, pivot) };
+        const float length{ VecMath::Length(offset) };
+        if (!(length > maxDistance) || !(length > k_MinDirectionLength)) return eye;
+
+        return VecMath::Add(pivot, VecMath::Scale(offset, (std::max)(maxDistance, 0.0f) / length));
+    }
+
     auto PickWallResult(const std::optional<WallResult>& last, std::uint32_t player, const Vec3& direction, float length,
         std::chrono::steady_clock::time_point now) -> std::optional<WallResult>
     {
