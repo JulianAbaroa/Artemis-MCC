@@ -123,10 +123,22 @@
     <ClCompile Include="DrawCapture\State\DrawCaptureStore.ixx">
       <Filter>DrawCapture\State</Filter>
     </ClCompile>
+    <ClCompile Include="DrawCapture\State\DrawCloneStore.cpp">
+      <Filter>DrawCapture\State</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\State\DrawCloneStore.ixx">
+      <Filter>DrawCapture\State</Filter>
+    </ClCompile>
     <ClCompile Include="DrawCapture\System\DrawCaptureDecision.cpp">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
     <ClCompile Include="DrawCapture\System\DrawCaptureDecision.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawCloneDecision.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawCloneDecision.ixx">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
     <ClCompile Include="DrawCapture\System\DrawCaptureDump.cpp">
@@ -147,10 +159,19 @@
     <ClCompile Include="DrawCapture\System\DrawCaptureService.ixx">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawCloneService.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawCloneService.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
     <ClCompile Include="DrawCapture\Type\Engine.Render.DrawCapture.Type.ixx">
       <Filter>DrawCapture\Type</Filter>
     </ClCompile>
     <ClCompile Include="DrawCapture\Engine.Render.DrawCapture.System.ixx">
+      <Filter>DrawCapture</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\Engine.Render.DrawCapture.State.ixx">
       <Filter>DrawCapture</Filter>
     </ClCompile>
     <ClCompile Include="Window\Hook\GetRawInputDataDetour.cpp">

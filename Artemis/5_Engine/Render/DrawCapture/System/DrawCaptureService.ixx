@@ -50,7 +50,7 @@ export namespace Engine::Render::DrawCapture::System
         // Marks a frame boundary: takes the request and the cancel, moves the capture on, asks the game thread to hide or show the object and sets the mode of
         // the draw hooks for the next frame. At the end of the last frame it writes the file.
         // note: Call it at the start of the Present hook, before the overlay draws.
-        auto OnPresent() -> void;
+        auto OnPresent() noexcept -> void;
 
         // Takes one draw of the immediate context, called by the draw hook before the original runs. Does nothing outside a frame of the capture, for the
         // draws of the overlay, from another thread or for another context.
@@ -84,6 +84,9 @@ export namespace Engine::Render::DrawCapture::System
         Engine::Render::DrawCapture::Type::StagingLedger m_Ledger{};
         std::atomic<bool> m_IsStopped{ false };
         std::atomic<bool> m_IsResetPending{ false };
+
+        // The body of OnPresent, which may throw.
+        auto Advance() -> void;
 
         // Sets up the state the capture just entered.
         auto Enter(Engine::Render::DrawCapture::Type::DrawCaptureState state, DrawCaptureFailure failure) -> void;

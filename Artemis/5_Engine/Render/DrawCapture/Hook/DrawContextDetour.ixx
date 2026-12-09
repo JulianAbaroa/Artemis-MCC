@@ -1,6 +1,6 @@
 module;
 
-#include <d3d11.h>
+#include <d3d11_1.h>
 
 export module Engine.Render.DrawCapture.Hook;
 
@@ -15,9 +15,12 @@ import std;
 export namespace Engine::Render::DrawCapture::Hook
 {
     // TEMPORAL RE-G2a (D422): hooks the four draw methods of the immediate context of the device (DrawIndexed, Draw, DrawIndexedInstanced and DrawInstanced, by
-    // the vtable of the context) so the draw capture sees every draw call the game issues. Outside a capture frame a detour reads one atomic (the mode of the
-    // store) and calls the original. Inside one it hands the draw to DrawCaptureService before the original runs, which only reads state.
-    // note: The detours never change the state of the pipeline. The methods are found by their vtable index, so there is no signature to check. Methods that
+    // the vtable of the context) so the draw capture sees every draw call the game issues. RE-G2b (D423): also hooks Map, Unmap, UpdateSubresource and, when the
+    // context gives ID3D11DeviceContext1, UpdateSubresource1, and after each draw it lets the clone issue it again. Outside a capture frame a draw detour reads
+    // the atomics of the capture mode and of the clone and calls the original. Inside a capture frame it hands the draw to DrawCaptureService before the
+    // original runs, which only reads state.
+    // note: The capture never changes the state of the pipeline. The clone does, inside the draw detour only: it rebinds the VS constant buffer of slot 12 to its
+    // own buffer, issues extra draws with the originals, and puts the binding back exactly before the detour returns. The methods are found by their vtable index, so there is no signature to check. Methods that
     // share an address are hooked once (a WARNING). Install after the context is known (the render service is initialized) and remove at shutdown.
     class DrawContextDetour
     {
@@ -29,22 +32,30 @@ export namespace Engine::Render::DrawCapture::Hook
         using DrawIndexedFunction = Engine::Render::DrawCapture::Type::DrawIndexedFunction;
         using DrawIndexedInstancedFunction = Engine::Render::DrawCapture::Type::DrawIndexedInstancedFunction;
         using DrawInstancedFunction = Engine::Render::DrawCapture::Type::DrawInstancedFunction;
+        using CloneCalls = Engine::Render::DrawCapture::Type::CloneCalls;
+        using MapFunction = Engine::Render::DrawCapture::Type::MapFunction;
+        using UnmapFunction = Engine::Render::DrawCapture::Type::UnmapFunction;
+        using UpdateSubresourceFunction = Engine::Render::DrawCapture::Type::UpdateSubresourceFunction;
+        using UpdateSubresource1Function = Engine::Render::DrawCapture::Type::UpdateSubresource1Function;
         using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
         using DrawCaptureService = Engine::Render::DrawCapture::System::DrawCaptureService;
+        using DrawCloneStore = Engine::Render::DrawCapture::State::DrawCloneStore;
+        using DrawCloneService = Engine::Render::DrawCapture::System::DrawCloneService;
         using RenderStore = Engine::Render::State::RenderStore;
         using RenderService = Engine::Render::System::RenderService;
 
     public:
         DrawContextDetour(Log& log, RenderStore& renderStore, RenderService& renderService, DrawCaptureStore& drawCaptureStore,
-            DrawCaptureService& drawCaptureService) :
+            DrawCaptureService& drawCaptureService, DrawCloneStore& drawCloneStore, DrawCloneService& drawCloneService) :
             m_Log(log), m_RenderStore(renderStore), m_RenderService(renderService), m_DrawCaptureStore(drawCaptureStore),
-            m_DrawCaptureService(drawCaptureService) {}
+            m_DrawCaptureService(drawCaptureService), m_DrawCloneStore(drawCloneStore), m_DrawCloneService(drawCloneService) {}
         ~DrawContextDetour() = default;
 
         DrawContextDetour(const DrawContextDetour&) = delete;
         auto operator=(const DrawContextDetour&) -> DrawContextDetour& = delete;
 
-        // Hooks the four methods of the vtable of the context. Does nothing if already installed.
+        // Hooks the draw methods and the write methods of the vtable of the context (UpdateSubresource1 only if the context gives ID3D11DeviceContext1).
+        // Does nothing if already installed.
         // return: True if at least one is hooked.
         auto Install(ID3D11DeviceContext* context) -> bool;
 
@@ -58,14 +69,22 @@ export namespace Engine::Render::DrawCapture::Hook
         RenderService& m_RenderService;
         DrawCaptureStore& m_DrawCaptureStore;
         DrawCaptureService& m_DrawCaptureService;
+        DrawCloneStore& m_DrawCloneStore;
+        DrawCloneService& m_DrawCloneService;
 
         static inline std::atomic<DrawContextDetour*> s_Instance{ nullptr };
         static inline DrawIndexedFunction s_OriginalDrawIndexed{ nullptr };
         static inline DrawFunction s_OriginalDraw{ nullptr };
         static inline DrawIndexedInstancedFunction s_OriginalDrawIndexedInstanced{ nullptr };
         static inline DrawInstancedFunction s_OriginalDrawInstanced{ nullptr };
+        static inline MapFunction s_OriginalMap{ nullptr };
+        static inline UnmapFunction s_OriginalUnmap{ nullptr };
+        static inline UpdateSubresourceFunction s_OriginalUpdateSubresource{ nullptr };
+        static inline UpdateSubresource1Function s_OriginalUpdateSubresource1{ nullptr };
 
-        std::array<void*, 4> m_Addresses{};
+        // One entry per hooked method: the four draw methods, Map, Unmap, UpdateSubresource and UpdateSubresource1. InstallOne refuses a ninth.
+        static constexpr std::size_t k_HookCount{ 8 };
+        std::array<void*, k_HookCount> m_Addresses{};
         bool m_IsInstalled{ false };
         std::mutex m_Mutex{};
 
@@ -78,5 +97,15 @@ export namespace Engine::Render::DrawCapture::Hook
             INT baseVertex, UINT startInstance) -> void;
         static auto __stdcall HookedDrawInstanced(ID3D11DeviceContext* context, UINT vertexCountPerInstance, UINT instanceCount, UINT startVertex,
             UINT startInstance) -> void;
+        static auto __stdcall HookedMap(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT subresource, D3D11_MAP mapType, UINT mapFlags,
+            D3D11_MAPPED_SUBRESOURCE* mapped) -> HRESULT;
+        static auto __stdcall HookedUnmap(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT subresource) -> void;
+        static auto __stdcall HookedUpdateSubresource(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT dstSubresource, const D3D11_BOX* dstBox,
+            const void* srcData, UINT srcRowPitch, UINT srcDepthPitch) -> void;
+        static auto __stdcall HookedUpdateSubresource1(ID3D11DeviceContext1* context, ID3D11Resource* resource, UINT dstSubresource, const D3D11_BOX* dstBox,
+            const void* srcData, UINT srcRowPitch, UINT srcDepthPitch, UINT copyFlags) -> void;
+
+        // return: The originals the clone calls.
+        static auto MakeCalls() -> CloneCalls;
     };
 }

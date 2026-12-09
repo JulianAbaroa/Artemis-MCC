@@ -31,6 +31,7 @@ export namespace DevTools::Workbench::Viewer::System
         using PuppetStatusStore = Engine::Base::Puppet::State::PuppetStatusStore;
         using RenderProbeStore = Engine::Base::Puppet::State::RenderProbeStore;
         using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
+        using DrawCloneStore = Engine::Render::DrawCapture::State::DrawCloneStore;
         using TickStore = Bridge::Codec::Tick::State::TickStore;
 
         using DirectorFile = DevTools::Viewer::Director::Type::DirectorFile;
@@ -51,7 +52,7 @@ export namespace DevTools::Workbench::Viewer::System
         // Builds the tooltip of each layer from the flag table.
         ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
             InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore, PuppetStatusStore& puppetStatusStore,
-            RenderProbeStore& renderProbeStore, DrawCaptureStore& drawCaptureStore);
+            RenderProbeStore& renderProbeStore, DrawCaptureStore& drawCaptureStore, DrawCloneStore& drawCloneStore);
         ~ViewerUIService() = default;
 
         ViewerUIService(const ViewerUIService&) = delete;
@@ -71,6 +72,7 @@ export namespace DevTools::Workbench::Viewer::System
         PuppetStatusStore& m_PuppetStatusStore;
         RenderProbeStore& m_RenderProbeStore;
         DrawCaptureStore& m_DrawCaptureStore;
+        DrawCloneStore& m_DrawCloneStore;
 
         // The name typed for the next New or Rename of a sequence.
         std::array<char, k_SequenceNameSize> m_SequenceName{};
@@ -144,6 +146,7 @@ export namespace DevTools::Workbench::Viewer::System
 
         // The button of the draw capture (TEMPORAL RE-G2a) with its state and the file it wrote.
         auto DrawDrawCapture() -> void;
+        auto DrawDrawClone() -> void;
 
         // Draws the checkbox of a flag that belongs to no layer.
         auto DrawFlag(Flag flag) -> void;

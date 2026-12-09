@@ -150,6 +150,7 @@ namespace Mod
 
             // The draw capture was stopped by the unhook of the previous engine, if there was one.
             m_Render.m_DrawCaptureService.Resume();
+            m_Render.m_DrawCloneService.Resume();
 
             // The camera of the game is built by code of the game module too: its hook goes in and out with the engine.
             m_Base.m_ObserverCameraDetour.Install();
@@ -185,6 +186,9 @@ namespace Mod
             // ejected in the middle of a match they stay in the running match as idle bipeds until the map unloads.
             // A capture in progress has the object hidden: it is stopped and the object is shown again by the game thread before the probe goes.
             m_Render.m_DrawCaptureService.Stop();
+
+            // The clone goes off with the map: its palette buffers belong to the engine that is being destroyed.
+            m_Render.m_DrawCloneService.Stop();
             m_Base.m_PuppetService.ReleaseHide(k_PovReleaseTimeout);
             m_Base.m_PuppetService.Uninstall();
             m_Base.m_PlayerSpawnDetour.Uninstall();
@@ -218,6 +222,11 @@ namespace Mod
 
             // The draw methods are hooked by the vtable of the context, which is only known once the swap chain is bound (TEMPORAL RE-G2a).
             m_Render.m_DrawContextDetour.Install(frame.Context);
+        });
+
+        // The buffers of the game may be created again with the swap chain, so the clone forgets the palette buffers it knows (RE-G2b).
+        m_Render.m_RenderService.OnResize([this](const FrameContext&) {
+            m_Render.m_DrawCloneService.RequestForget();
         });
 
         m_Base.m_LifecycleService.OnShutdown([this] {
@@ -258,6 +267,9 @@ namespace Mod
         m_Render.m_DrawContextDetour.Uninstall();
         m_Render.m_PresentDetour.Uninstall();
         m_Render.m_ResizeBuffersDetour.Uninstall();
+
+        // The render thread and the hooks are gone: the clone lets go of its buffer and the context before the render store is cleaned up.
+        m_Render.m_DrawCloneService.Release();
 
         m_Render.m_RenderService.Shutdown();
     }

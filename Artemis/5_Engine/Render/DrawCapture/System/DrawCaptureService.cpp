@@ -102,7 +102,36 @@ namespace Engine::Render::DrawCapture::System
         }
     }
 
-    auto DrawCaptureService::OnPresent() -> void
+    auto DrawCaptureService::OnPresent() noexcept -> void
+    {
+        try
+        {
+            this->Advance();
+        }
+        catch (...)
+        {
+            // The capture is cancelled and the object is asked to be shown again at once, so it cannot stay hidden.
+            m_DrawCaptureStore.SetMode(DrawCaptureMode::None);
+            m_DrawCaptureStore.Cancel();
+
+            ObjectHide request{ m_PuppetRequestStore.GetHideRequest() };
+            if (request.IsHidden)
+            {
+                request.IsHidden = false;
+                m_PuppetRequestStore.SetHideRequest(request);
+            }
+
+            try
+            {
+                m_Log.Message("[DrawCaptureService] ERROR: The frame boundary of the capture failed, the capture is cancelled.");
+            }
+            catch (...)
+            {
+            }
+        }
+    }
+
+    auto DrawCaptureService::Advance() -> void
     {
         if (m_IsStopped.load(std::memory_order_acquire)) return;
 
@@ -137,6 +166,7 @@ namespace Engine::Render::DrawCapture::System
 
         if (m_Progress.State != previous) this->Enter(m_Progress.State, step.Failure);
         if (!m_IsStopped.load(std::memory_order_acquire)) m_DrawCaptureStore.SetMode(ChooseCaptureMode(m_Progress.State));
+        m_DrawCaptureStore.SetRunning(IsCaptureRunning(m_Progress.State));
     }
 
     auto DrawCaptureService::Stop() -> void

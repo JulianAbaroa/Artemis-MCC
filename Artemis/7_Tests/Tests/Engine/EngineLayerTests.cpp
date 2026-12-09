@@ -1,5 +1,5 @@
 #include <gtest/gtest.h>
-#include <d3d11.h>
+#include <d3d11_1.h>
 
 import Common.Engine.Type;
 import Common.Log.System;
@@ -92,6 +92,58 @@ namespace
     {
         void** Vtable{ nullptr };
     };
+
+    // The write methods of the fake context (Map, Unmap, UpdateSubresource and UpdateSubresource1) and the IUnknown ones the hook needs to ask for the
+    // second interface: each write method counts its calls.
+    volatile std::uint32_t s_FakeWriteCalls{ 0 };
+
+    __declspec(noinline) auto __stdcall FakeQueryInterface(FakeContext* self, const IID&, void** object) -> HRESULT
+    {
+        *object = self;
+        s_HookSink = s_HookSink + 5;
+        return S_OK;
+    }
+
+    __declspec(noinline) auto __stdcall FakeAddRef(FakeContext*) -> ULONG
+    {
+        s_HookSink = s_HookSink + 6;
+        return 2;
+    }
+
+    __declspec(noinline) auto __stdcall FakeRelease(FakeContext*) -> ULONG
+    {
+        s_HookSink = s_HookSink + 7;
+        return 1;
+    }
+
+    __declspec(noinline) auto __stdcall FakeMap(ID3D11DeviceContext*, ID3D11Resource*, UINT subresource, D3D11_MAP, UINT, D3D11_MAPPED_SUBRESOURCE*) -> HRESULT
+    {
+        s_FakeWriteCalls = s_FakeWriteCalls + 1;
+        s_HookSink = static_cast<int>(subresource);
+        s_HookSink = s_HookSink + 8;
+        return S_OK;
+    }
+
+    __declspec(noinline) auto __stdcall FakeUnmap(ID3D11DeviceContext*, ID3D11Resource*, UINT subresource) -> void
+    {
+        s_FakeWriteCalls = s_FakeWriteCalls + 1;
+        s_HookSink = static_cast<int>(subresource);
+        s_HookSink = s_HookSink + 9;
+    }
+
+    __declspec(noinline) auto __stdcall FakeUpdateSubresource(ID3D11DeviceContext*, ID3D11Resource*, UINT subresource, const D3D11_BOX*, const void*, UINT, UINT) -> void
+    {
+        s_FakeWriteCalls = s_FakeWriteCalls + 1;
+        s_HookSink = static_cast<int>(subresource);
+        s_HookSink = s_HookSink + 10;
+    }
+
+    __declspec(noinline) auto __stdcall FakeUpdateSubresource1(ID3D11DeviceContext1*, ID3D11Resource*, UINT subresource, const D3D11_BOX*, const void*, UINT, UINT, UINT) -> void
+    {
+        s_FakeWriteCalls = s_FakeWriteCalls + 1;
+        s_HookSink = static_cast<int>(subresource);
+        s_HookSink = s_HookSink + 11;
+    }
 
     // Function the test hooks. Long enough for the trampoline of MinHook.
     __declspec(noinline) auto HookTarget(int value) -> int
@@ -864,7 +916,14 @@ TEST(EngineLayerTests, TheDrawHooksReachTheOriginalOutsideAndInsideACaptureFrame
 
     ASSERT_EQ(MH_Initialize(), 0);
 
-    std::array<void*, 22> vtable{};
+    std::array<void*, 117> vtable{};
+    vtable[0] = reinterpret_cast<void*>(&FakeQueryInterface);
+    vtable[1] = reinterpret_cast<void*>(&FakeAddRef);
+    vtable[2] = reinterpret_cast<void*>(&FakeRelease);
+    vtable[14] = reinterpret_cast<void*>(&FakeMap);
+    vtable[15] = reinterpret_cast<void*>(&FakeUnmap);
+    vtable[48] = reinterpret_cast<void*>(&FakeUpdateSubresource);
+    vtable[116] = reinterpret_cast<void*>(&FakeUpdateSubresource1);
     vtable[12] = reinterpret_cast<void*>(&FakeDrawIndexed);
     vtable[13] = reinterpret_cast<void*>(&FakeDraw);
     vtable[20] = reinterpret_cast<void*>(&FakeDrawIndexedInstanced);
@@ -877,6 +936,12 @@ TEST(EngineLayerTests, TheDrawHooksReachTheOriginalOutsideAndInsideACaptureFrame
     volatile DrawIndexedInstancedFunction drawIndexedInstanced{ reinterpret_cast<DrawIndexedInstancedFunction>(vtable[20]) };
     volatile DrawInstancedFunction drawInstanced{ reinterpret_cast<DrawInstancedFunction>(vtable[21]) };
 
+    volatile auto map{ reinterpret_cast<Engine::Render::DrawCapture::Type::MapFunction>(vtable[14]) };
+    volatile auto unmap{ reinterpret_cast<Engine::Render::DrawCapture::Type::UnmapFunction>(vtable[15]) };
+    volatile auto update{ reinterpret_cast<Engine::Render::DrawCapture::Type::UpdateSubresourceFunction>(vtable[48]) };
+    volatile auto update1{ reinterpret_cast<Engine::Render::DrawCapture::Type::UpdateSubresource1Function>(vtable[116]) };
+    auto* context1{ reinterpret_cast<ID3D11DeviceContext1*>(&fake) };
+
     constexpr std::uint32_t k_Calls{ 5'000'000 };
     const auto measure = [&]
     {
@@ -884,8 +949,29 @@ TEST(EngineLayerTests, TheDrawHooksReachTheOriginalOutsideAndInsideACaptureFrame
         for (std::uint32_t i{ 0 }; i < k_Calls; ++i) drawIndexed(context, 6, 0, 0);
         return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count() / k_Calls;
     };
+    const auto measureMap = [&]
+    {
+        const auto start{ std::chrono::steady_clock::now() };
+        for (std::uint32_t i{ 0 }; i < k_Calls; ++i) (void)map(context, nullptr, 0, D3D11_MAP_WRITE_DISCARD, 0, nullptr);
+        return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count() / k_Calls;
+    };
+    const auto measureUnmap = [&]
+    {
+        const auto start{ std::chrono::steady_clock::now() };
+        for (std::uint32_t i{ 0 }; i < k_Calls; ++i) unmap(context, nullptr, 0);
+        return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count() / k_Calls;
+    };
+    const auto measureUpdate = [&]
+    {
+        const auto start{ std::chrono::steady_clock::now() };
+        for (std::uint32_t i{ 0 }; i < k_Calls; ++i) update(context, nullptr, 0, nullptr, nullptr, 0, 0);
+        return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count() / k_Calls;
+    };
 
     const double unhookedNanoseconds{ measure() };
+    const double unhookedMapNanoseconds{ measureMap() };
+    const double unhookedUnmapNanoseconds{ measureUnmap() };
+    const double unhookedUpdateNanoseconds{ measureUpdate() };
 
     ASSERT_TRUE(render.m_DrawContextDetour.Install(context));
     s_FakeDrawCalls = 0;
@@ -902,16 +988,43 @@ TEST(EngineLayerTests, TheDrawHooksReachTheOriginalOutsideAndInsideACaptureFrame
     }
     EXPECT_EQ(s_FakeDrawCalls, 12u);
 
+    // The write methods too, with the clone off and on (the fake context is not the one of the render store, so the clone takes nothing): every call
+    // reaches the original and Map keeps its result.
+    s_FakeWriteCalls = 0;
+    for (const bool isCloneOn : { false, true, false })
+    {
+        render.m_DrawCloneStore.SetEnabled(isCloneOn);
+        EXPECT_EQ(map(context, nullptr, 0, D3D11_MAP_WRITE_DISCARD, 0, nullptr), S_OK);
+        unmap(context, nullptr, 0);
+        update(context, nullptr, 0, nullptr, nullptr, 0, 0);
+        update1(context1, nullptr, 0, nullptr, nullptr, 0, 0, 0);
+        drawIndexed(context, 6, 0, 0);
+    }
+    EXPECT_EQ(s_FakeWriteCalls, 12u);
+    render.m_DrawCloneStore.SetEnabled(false);
+    s_FakeDrawCalls = 0;
+
     render.m_DrawCaptureStore.SetMode(DrawCaptureMode::None);
     const double hookedNanoseconds{ measure() };
+    const double hookedMapNanoseconds{ measureMap() };
+    const double hookedUnmapNanoseconds{ measureUnmap() };
+    const double hookedUpdateNanoseconds{ measureUpdate() };
     std::cout << "[ cost     ] draw call outside a capture: " << unhookedNanoseconds << " ns without the hook, " << hookedNanoseconds << " ns with it ("
               << (hookedNanoseconds - unhookedNanoseconds) << " ns more)\n";
     EXPECT_LT(hookedNanoseconds - unhookedNanoseconds, 200.0);
+    std::cout << "[ cost     ] Map " << unhookedMapNanoseconds << " -> " << hookedMapNanoseconds << " ns, Unmap " << unhookedUnmapNanoseconds << " -> " << hookedUnmapNanoseconds
+              << " ns, UpdateSubresource " << unhookedUpdateNanoseconds << " -> " << hookedUpdateNanoseconds << " ns, clone off\n";
+    EXPECT_LT(hookedMapNanoseconds - unhookedMapNanoseconds, 200.0);
+    EXPECT_LT(hookedUnmapNanoseconds - unhookedUnmapNanoseconds, 200.0);
+    EXPECT_LT(hookedUpdateNanoseconds - unhookedUpdateNanoseconds, 200.0);
 
     render.m_DrawContextDetour.Uninstall();
     s_FakeDrawCalls = 0;
     drawIndexed(context, 6, 0, 0);
     EXPECT_EQ(s_FakeDrawCalls, 1u);
+    s_FakeWriteCalls = 0;
+    (void)map(context, nullptr, 0, D3D11_MAP_WRITE_DISCARD, 0, nullptr);
+    EXPECT_EQ(s_FakeWriteCalls, 1u);
 
     MH_Uninitialize();
 }

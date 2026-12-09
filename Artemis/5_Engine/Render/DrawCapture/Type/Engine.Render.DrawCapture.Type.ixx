@@ -1,10 +1,11 @@
 module;
 
-#include <d3d11.h>
+#include <d3d11_1.h>
 
 export module Engine.Render.DrawCapture.Type;
 
 import Common.Math.Type;
+import Engine.Base.Puppet.Type;
 import std;
 
 export namespace Engine::Render::DrawCapture::Type
@@ -357,5 +358,179 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t SourceNodes{ 0 };
         Common::Math::Type::Vec3 SourceFirst{};
         Common::Math::Type::Vec3 SourceHead{};
+    };
+    // ---- TEMPORAL RE-G2b (D423): the clone of one object by draws that are issued again with the skinning palette moved ----
+
+    // The methods of ID3D11DeviceContext that the clone also hooks: the writes of a constant buffer that can hold a palette.
+    using MapFunction = auto(__stdcall*)(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT subresource, D3D11_MAP mapType, UINT mapFlags,
+        D3D11_MAPPED_SUBRESOURCE* mapped) -> HRESULT;
+    using UnmapFunction = auto(__stdcall*)(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT subresource) -> void;
+    using UpdateSubresourceFunction = auto(__stdcall*)(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT dstSubresource, const D3D11_BOX* dstBox,
+        const void* srcData, UINT srcRowPitch, UINT srcDepthPitch) -> void;
+    using UpdateSubresource1Function = auto(__stdcall*)(ID3D11DeviceContext1* context, ID3D11Resource* resource, UINT dstSubresource, const D3D11_BOX* dstBox,
+        const void* srcData, UINT srcRowPitch, UINT srcDepthPitch, UINT copyFlags) -> void;
+
+    // Index of each method in the vtable of ID3D11DeviceContext (UpdateSubresource1 in that of ID3D11DeviceContext1).
+    inline constexpr std::size_t k_MapSlot{ 14 };
+    inline constexpr std::size_t k_UnmapSlot{ 15 };
+    inline constexpr std::size_t k_UpdateSubresourceSlot{ 48 };
+    inline constexpr std::size_t k_UpdateSubresource1Slot{ 116 };
+
+    // The vertex shader slot of the skinning palette, the size of one matrix (float3x4) and the largest palette that is taken (the largest seen is 3360).
+    inline constexpr UINT k_PaletteSlot{ 12 };
+    inline constexpr std::uint32_t k_PaletteStride{ 48 };
+
+    // Bytes of a constant (a float4) in a constant buffer.
+    inline constexpr std::uint32_t k_ConstantBytes{ 16 };
+    inline constexpr std::uint32_t k_MaxPaletteBytes{ 4096 };
+
+    // Palette buffers that are known at once, clones of a draw, draws emitted by the clone in a frame.
+    inline constexpr std::size_t k_MaxPaletteBuffers{ 64 };
+    inline constexpr std::uint32_t k_MaxClones{ 64 };
+    inline constexpr std::uint32_t k_MaxCloneDraws{ 20000 };
+
+    // A palette whose first matrix is this close (wu) to the reference of the target belongs to the target.
+    inline constexpr float k_TargetRadius{ 1.5f };
+
+    // Frames the panel averages, and the passes a frame tells apart.
+    inline constexpr std::size_t k_CloneWindowFrames{ 60 };
+    inline constexpr std::size_t k_PassTallies{ 16 };
+
+    // Reads the translation of the first node of an object in the mirror of the object table that the render reads.
+    using ReadReferenceFunction = std::function<Engine::Base::Puppet::Type::NodeTranslations(std::uint32_t handle)>;
+
+    // The originals the clone calls: its own draws and the map of its buffer never go through the hooks.
+    struct CloneCalls
+    {
+        MapFunction Map{ nullptr };
+        UnmapFunction Unmap{ nullptr };
+        DrawIndexedFunction DrawIndexed{ nullptr };
+        DrawIndexedInstancedFunction DrawIndexedInstanced{ nullptr };
+    };
+
+    // Where the last write of a palette buffer left it: unknown (a write the shadow cannot follow), far from the target, or near it.
+    enum class PaletteMark : std::uint8_t
+    {
+        None,
+        Unknown,
+        Far,
+        Near
+    };
+
+    // What a draw does with the palette bound to it.
+    enum class PaletteDraw : std::uint8_t
+    {
+        None,
+        Clone,
+        StaleNear
+    };
+
+    // What a write of a known buffer means for its shadow.
+    enum class WriteKind : std::uint8_t
+    {
+        Ignore,
+        Track,
+        Unknown
+    };
+
+    // The state of the clone. Off, SourceLost and Failed are the ones with the clone turned off (the last two say why).
+    enum class CloneState : std::uint8_t
+    {
+        Off,
+        NoSource,
+        NoReading,
+        Paused,
+        Running,
+        SourceLost,
+        Failed
+    };
+
+    // What decides the state of the clone at a frame boundary.
+    struct CloneInput
+    {
+        bool IsEnabled{ false };
+        bool HasSource{ false };
+        bool HadSource{ false };
+        bool IsRead{ false };
+        bool IsCaptureRunning{ false };
+
+        // The state shown while the clone is off: Off, or SourceLost / Failed after it turned itself off.
+        CloneState OffReason{ CloneState::Off };
+    };
+
+    struct CloneDecision
+    {
+        CloneState State{ CloneState::Off };
+        bool IsTurnedOff{ false };
+    };
+
+    // The copy of the palette a buffer was last written with, and what is known of that write. The buffer is only an identity (never dereferenced without a
+    // check, no reference held).
+    struct PaletteShadow
+    {
+        ID3D11Buffer* Buffer{ nullptr };
+        std::uint32_t ByteWidth{ 0 };
+        std::vector<std::byte> Bytes{};
+        PaletteMark Mark{ PaletteMark::None };
+
+        // The draw counter when the buffer was written: the write is fresh for the next draw only.
+        std::uint64_t WriteSerial{ 0 };
+
+        // The pointer Map gave, until Unmap. Null when there is none.
+        void* Mapped{ nullptr };
+    };
+
+    struct PaletteShadows : std::vector<PaletteShadow>
+    {
+        using vector::vector;
+    };
+
+    // The draws of the target that were cloned in one pass of a frame.
+    struct PassTally
+    {
+        std::int32_t Mark{ k_NoPassMark };
+        std::uint32_t Count{ 0 };
+    };
+
+    // What the clone counted in one frame.
+    struct CloneFrameCounts
+    {
+        std::uint32_t WritesNear{ 0 };
+        std::uint32_t WritesFar{ 0 };
+        std::uint32_t WritesUnknown{ 0 };
+        std::uint32_t Cloned{ 0 };
+        std::uint32_t Emitted{ 0 };
+        std::uint32_t StaleNear{ 0 };
+        std::uint32_t NonIndexedNear{ 0 };
+        std::uint32_t SkippedByCap{ 0 };
+        std::uint32_t KnownBuffers{ 0 };
+        double CloneMicroseconds{ 0.0 };
+        double PresentMilliseconds{ 0.0 };
+        std::array<PassTally, k_PassTallies> Passes{};
+    };
+
+    struct PassAverage
+    {
+        std::int32_t Mark{ k_NoPassMark };
+        float Draws{ 0.0f };
+    };
+
+    // What the panel shows of the clone: the average of the last frames.
+    struct DrawCloneStatus
+    {
+        CloneState State{ CloneState::Off };
+        std::uint32_t KnownBuffers{ 0 };
+        float WritesNear{ 0.0f };
+        float WritesFar{ 0.0f };
+        float WritesUnknown{ 0.0f };
+        float Cloned{ 0.0f };
+        float Emitted{ 0.0f };
+        float StaleNear{ 0.0f };
+        float NonIndexedNear{ 0.0f };
+        float SkippedByCap{ 0.0f };
+        float CloneMicroseconds{ 0.0f };
+        float MicrosecondsPerClone{ 0.0f };
+        float PresentMilliseconds{ 0.0f };
+        std::vector<PassAverage> Passes{};
     };
 }

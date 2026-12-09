@@ -75,6 +75,9 @@
     <ClCompile Include="Engine\DrawCaptureTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Engine\DrawCloneTests.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Engine\PuppetProbeTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
