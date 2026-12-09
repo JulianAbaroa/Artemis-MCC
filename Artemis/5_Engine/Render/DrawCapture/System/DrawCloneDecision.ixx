@@ -10,8 +10,9 @@ import std;
 
 export namespace Engine::Render::DrawCapture::System
 {
-    // return: Whether a buffer can hold a skinning palette (TEMPORAL RE-G2b, D423): a constant buffer, not empty, whose size is a whole number of matrices
-    // (48 bytes) and at most k_MaxPaletteBytes.
+    // return: Whether a buffer can hold a skinning palette (TEMPORAL RE-G2b, D423): a constant buffer of at least one matrix (48 bytes), a whole number of
+    // constants (16 bytes) and at most k_MaxPaletteBytes. The engine pads its palettes to round sizes (2048 = 42 matrices + 32, 256 = 5 + 16, 64 = 1 + 16.
+    // Only 3360 = 70 is exact, REG2a capture 2026-12-08 23:31).
     auto IsPaletteCandidate(std::uint32_t bindFlags, std::uint32_t byteWidth) -> bool;
 
     // return: The translation of a float3x4 matrix (its fourth column: floats 3, 7 and 11). Zero if fewer than 48 bytes are given.
@@ -27,7 +28,8 @@ export namespace Engine::Render::DrawCapture::System
     auto ClampCloneCount(std::uint32_t count) -> std::uint32_t;
 
     // Writes into output the palette with the translation of each matrix moved by offset. Only the 12 bytes of translation of each matrix change.
-    // return: False, with nothing written, if the palette is empty, is not a whole number of matrices or does not fit in output.
+    // The bytes after the last whole matrix (the padding) are copied as they are.
+    // return: False, with nothing written, if the palette is smaller than one matrix or does not fit in output.
     auto TranslatePalette(std::span<const std::byte> palette, const Common::Math::Type::Vec3& offset, std::span<std::byte> output) -> bool;
 
     // return: What a Map of a known buffer means: Track for the subresource 0 mapped for WRITE_DISCARD that succeeded, Ignore when it failed (nothing was
