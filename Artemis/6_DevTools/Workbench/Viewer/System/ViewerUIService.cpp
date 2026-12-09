@@ -75,6 +75,9 @@ namespace
     using Engine::Base::Puppet::Type::ContextRelation;
     using Engine::Render::DrawCapture::System::DescribeCaptureFailure;
     using Engine::Render::DrawCapture::System::DescribeCloneState;
+    using Engine::Render::DrawCapture::System::DescribeMissingHooks;
+    using Engine::Render::DrawCapture::System::DescribeRecipeExclusion;
+    using Engine::Render::DrawCapture::System::DescribeRecipeState;
     using Engine::Render::DrawCapture::System::DescribeModeStatus;
     using Engine::Render::DrawCapture::System::DescribePaletteSource;
     using Engine::Render::DrawCapture::System::DescribeTargetReadPoint;
@@ -84,6 +87,9 @@ namespace
     using Engine::Render::DrawCapture::Type::DrawCaptureFailure;
     using Engine::Render::DrawCapture::Type::DrawCaptureStatus;
     using Engine::Render::DrawCapture::Type::DrawCloneStatus;
+    using Engine::Render::DrawCapture::Type::DrawRecipeStatus;
+    using Engine::Render::DrawCapture::Type::RecipeExclusion;
+    using Engine::Render::DrawCapture::Type::RecipeState;
     using Engine::Render::DrawCapture::Type::ListSummary;
     using Engine::Render::DrawCapture::Type::ObjectSummary;
     using Engine::Render::DrawCapture::Type::PaletteSource;
@@ -91,6 +97,7 @@ namespace
     using Engine::Render::DrawCapture::Type::PassAverage;
     using Engine::Render::DrawCapture::Type::k_MatchBins;
     using Engine::Render::DrawCapture::Type::k_MaxClones;
+    using Engine::Render::DrawCapture::Type::k_RecipeExclusionCount;
     using Engine::Base::Puppet::System::ChooseRenderSlotMode;
     using Engine::Base::Puppet::Type::k_RenderSlotModeCount;
     using Engine::Base::Puppet::System::DescribeFailure;
@@ -244,9 +251,10 @@ namespace DevTools::Workbench::Viewer::System
 {
     ViewerUIService::ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
         InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore, PuppetStatusStore& puppetStatusStore,
-        RenderProbeStore& renderProbeStore, DrawCaptureStore& drawCaptureStore, DrawCloneStore& drawCloneStore) :
+        RenderProbeStore& renderProbeStore, DrawCaptureStore& drawCaptureStore, DrawCloneStore& drawCloneStore,
+        DrawRecipeStore& drawRecipeStore) :
         m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_ObservedStore(observedStore), m_TickStore(tickStore),
-        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_PuppetRequestStore(puppetRequestStore), m_PuppetStatusStore(puppetStatusStore), m_RenderProbeStore(renderProbeStore), m_DrawCaptureStore(drawCaptureStore), m_DrawCloneStore(drawCloneStore)
+        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_PuppetRequestStore(puppetRequestStore), m_PuppetStatusStore(puppetStatusStore), m_RenderProbeStore(renderProbeStore), m_DrawCaptureStore(drawCaptureStore), m_DrawCloneStore(drawCloneStore), m_DrawRecipeStore(drawRecipeStore)
     {
         for (const LayerInfo& info : k_Layers)
         {
@@ -1037,6 +1045,7 @@ namespace DevTools::Workbench::Viewer::System
         this->DrawPuppetProbe();
         this->DrawDrawCapture();
         this->DrawDrawClone();
+        this->DrawDrawRecipe();
     }
 
     auto ViewerUIService::PublishPuppetSource() -> void
@@ -1077,6 +1086,72 @@ namespace DevTools::Workbench::Viewer::System
         }
 
         if (!status.Path.empty()) ImGui::TextDisabled("file: %s", status.Path.c_str());
+    }
+
+    auto ViewerUIService::DrawDrawRecipe() -> void
+    {
+        ImGui::SeparatorText("Draw recipe (temporary)");
+
+        const DrawCaptureStatus capture{ m_DrawCaptureStore.GetStatus() };
+        const bool isRunning{ IsCaptureRunning(capture.State) };
+
+        ImGui::BeginDisabled(isRunning);
+        if (ImGui::Button("Capture recipe")) m_DrawCaptureStore.RequestRecipe(m_PuppetRequestStore.GetSourceBiped());
+        ImGui::EndDisabled();
+        StatusGuiService::ShowTooltip("Runs the same capture as Capture draws (the followed player, then hidden, then shown again) and makes a recipe of the draws of the player "
+            "from it. Keep the target and the camera still, and turn Hide target off first. Needs the object_hide function of the engine.");
+
+        bool isEmitting{ m_DrawRecipeStore.IsEmitting() };
+        if (ImGui::Checkbox("Emit", &isEmitting)) m_DrawRecipeStore.SetEmitting(isEmitting);
+        StatusGuiService::ShowTooltip("Draws the recipe again in each frame, N times (the copies and the offset of the clone), without the engine drawing the original for "
+            "them. Not saved. It turns itself off at a map change.");
+
+        int count{ static_cast<int>(m_DrawCloneStore.GetCount()) };
+        if (ImGui::SliderInt("Recipe: copies", &count, 1, static_cast<int>(k_MaxClones))) m_DrawCloneStore.SetCount(static_cast<std::uint32_t>(count));
+
+        const Vec3 offset{ m_DrawCloneStore.GetOffset() };
+        std::array<float, 3> values{ offset.X, offset.Y, offset.Z };
+        if (ImGui::InputFloat3("Recipe: offset (wu)", values.data(), "%.2f")) m_DrawCloneStore.SetOffset(Vec3{ .X = values[0], .Y = values[1], .Z = values[2] });
+
+        bool isHidden{ m_DrawRecipeStore.IsHideTarget() };
+        if (ImGui::Checkbox("Hide target", &isHidden)) m_DrawRecipeStore.SetHideTarget(isHidden);
+        StatusGuiService::ShowTooltip("Asks the engine to hide the followed player while the recipe is emitted: the original disappears and the copies stay. Let go when the "
+            "emission stops.");
+
+        const DrawRecipeStatus status{ m_DrawRecipeStore.GetStatus() };
+        const std::string_view state{ DescribeRecipeState(status.State) };
+        ImGui::TextDisabled("recipe %.*s: %u draws, %llu bytes of copies%s", static_cast<int>(state.size()), state.data(), status.Draws,
+            static_cast<unsigned long long>(status.CopyBytes), status.IsTargetHidden ? ", target hidden" : "");
+
+        for (std::size_t i{ 0 }; i < status.Shapes.size(); ++i)
+        {
+            const auto& shape{ status.Shapes[i] };
+            ImGui::TextDisabled("shape %zu: rtv %u dsv %u %ux%u, %u draws, %u live slots, %u copied slots, %u emissions", i, shape.TargetFormat, shape.DepthFormat, shape.Width,
+                shape.Height, shape.Draws, shape.LiveSlots, shape.CopiedSlots, shape.Emissions);
+        }
+
+        for (std::size_t i{ 1 }; i < k_RecipeExclusionCount; ++i)
+        {
+            if (status.Excluded[i] == 0) continue;
+
+            const std::string_view reason{ DescribeRecipeExclusion(static_cast<RecipeExclusion>(i)) };
+            ImGui::TextDisabled("excluded: %u (%.*s)", status.Excluded[i], static_cast<int>(reason.size()), reason.data());
+        }
+
+        if (status.MissingHooks != 0)
+        {
+            const std::string missing{ DescribeMissingHooks(status.MissingHooks) };
+            ImGui::TextDisabled("missing hooks (the emission refuses to run): %s", missing.c_str());
+        }
+
+        if (status.OutOfShapeDraws > 0) ImGui::TextDisabled("draws of the target in shapes that cannot be emitted: %u", status.OutOfShapeDraws);
+
+        if (status.State == RecipeState::Emitting || status.EmissionsPerFrame > 0.0f)
+        {
+            ImGui::TextDisabled("per frame: %.1f emissions, %.0f draws, %.0f skipped, %.0f with no set, %.1f srv hazards skipped, %.0f us (%.2f us per draw)",
+                status.EmissionsPerFrame, status.DrawsPerFrame, status.SkippedPerFrame, status.NoSetPerFrame, status.SrvHazardsPerFrame, status.MicrosecondsPerFrame,
+                status.MicrosecondsPerDraw);
+        }
     }
 
     auto ViewerUIService::DrawDrawClone() -> void

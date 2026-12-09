@@ -41,14 +41,21 @@ export namespace Engine::Render::DrawCapture::Hook
         using DrawCaptureService = Engine::Render::DrawCapture::System::DrawCaptureService;
         using DrawCloneStore = Engine::Render::DrawCapture::State::DrawCloneStore;
         using DrawCloneService = Engine::Render::DrawCapture::System::DrawCloneService;
+        using DrawRecipeStore = Engine::Render::DrawCapture::State::DrawRecipeStore;
+        using DrawRecipeService = Engine::Render::DrawCapture::System::DrawRecipeService;
+        using OMSetRenderTargetsFunction = Engine::Render::DrawCapture::Type::OMSetRenderTargetsFunction;
+        using OMSetRenderTargetsAndUnorderedAccessViewsFunction = Engine::Render::DrawCapture::Type::OMSetRenderTargetsAndUnorderedAccessViewsFunction;
+        using RSSetViewportsFunction = Engine::Render::DrawCapture::Type::RSSetViewportsFunction;
         using RenderStore = Engine::Render::State::RenderStore;
         using RenderService = Engine::Render::System::RenderService;
 
     public:
         DrawContextDetour(Log& log, RenderStore& renderStore, RenderService& renderService, DrawCaptureStore& drawCaptureStore,
-            DrawCaptureService& drawCaptureService, DrawCloneStore& drawCloneStore, DrawCloneService& drawCloneService) :
+            DrawCaptureService& drawCaptureService, DrawCloneStore& drawCloneStore, DrawCloneService& drawCloneService, DrawRecipeStore& drawRecipeStore,
+            DrawRecipeService& drawRecipeService) :
             m_Log(log), m_RenderStore(renderStore), m_RenderService(renderService), m_DrawCaptureStore(drawCaptureStore),
-            m_DrawCaptureService(drawCaptureService), m_DrawCloneStore(drawCloneStore), m_DrawCloneService(drawCloneService) {}
+            m_DrawCaptureService(drawCaptureService), m_DrawCloneStore(drawCloneStore), m_DrawCloneService(drawCloneService), m_DrawRecipeStore(drawRecipeStore),
+            m_DrawRecipeService(drawRecipeService) {}
         ~DrawContextDetour() = default;
 
         DrawContextDetour(const DrawContextDetour&) = delete;
@@ -71,6 +78,8 @@ export namespace Engine::Render::DrawCapture::Hook
         DrawCaptureService& m_DrawCaptureService;
         DrawCloneStore& m_DrawCloneStore;
         DrawCloneService& m_DrawCloneService;
+        DrawRecipeStore& m_DrawRecipeStore;
+        DrawRecipeService& m_DrawRecipeService;
 
         static inline std::atomic<DrawContextDetour*> s_Instance{ nullptr };
         static inline DrawIndexedFunction s_OriginalDrawIndexed{ nullptr };
@@ -81,9 +90,13 @@ export namespace Engine::Render::DrawCapture::Hook
         static inline UnmapFunction s_OriginalUnmap{ nullptr };
         static inline UpdateSubresourceFunction s_OriginalUpdateSubresource{ nullptr };
         static inline UpdateSubresource1Function s_OriginalUpdateSubresource1{ nullptr };
+        static inline OMSetRenderTargetsFunction s_OriginalOMSetRenderTargets{ nullptr };
+        static inline OMSetRenderTargetsAndUnorderedAccessViewsFunction s_OriginalOMSetRenderTargetsAndUavs{ nullptr };
+        static inline RSSetViewportsFunction s_OriginalRSSetViewports{ nullptr };
 
-        // One entry per hooked method: the four draw methods, Map, Unmap, UpdateSubresource and UpdateSubresource1. InstallOne refuses a ninth.
-        static constexpr std::size_t k_HookCount{ 8 };
+        // One entry per hooked method: the four draw methods, Map, Unmap, UpdateSubresource, UpdateSubresource1, and the two render target methods and the viewports
+        // of the recipe. InstallOne refuses a twelfth.
+        static constexpr std::size_t k_HookCount{ 11 };
         std::array<void*, k_HookCount> m_Addresses{};
         bool m_IsInstalled{ false };
         std::mutex m_Mutex{};
@@ -102,6 +115,12 @@ export namespace Engine::Render::DrawCapture::Hook
         static auto __stdcall HookedUnmap(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT subresource) -> void;
         static auto __stdcall HookedUpdateSubresource(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT dstSubresource, const D3D11_BOX* dstBox,
             const void* srcData, UINT srcRowPitch, UINT srcDepthPitch) -> void;
+        static auto __stdcall HookedOMSetRenderTargets(ID3D11DeviceContext* context, UINT numViews, ID3D11RenderTargetView* const* renderTargetViews,
+            ID3D11DepthStencilView* depthStencilView) -> void;
+        static auto __stdcall HookedOMSetRenderTargetsAndUavs(ID3D11DeviceContext* context, UINT numRenderTargetViews, ID3D11RenderTargetView* const* renderTargetViews,
+            ID3D11DepthStencilView* depthStencilView, UINT uavStartSlot, UINT numUavs, ID3D11UnorderedAccessView* const* unorderedAccessViews,
+            const UINT* uavInitialCounts) -> void;
+        static auto __stdcall HookedRSSetViewports(ID3D11DeviceContext* context, UINT numViewports, const D3D11_VIEWPORT* viewports) -> void;
         static auto __stdcall HookedUpdateSubresource1(ID3D11DeviceContext1* context, ID3D11Resource* resource, UINT dstSubresource, const D3D11_BOX* dstBox,
             const void* srcData, UINT srcRowPitch, UINT srcDepthPitch, UINT copyFlags) -> void;
 

@@ -8,4 +8,8 @@ export import :Dump;
 export import :Service;
 export import :CloneDecision;
 export import :PaletteMap;
+export import :TargetSet;
+export import :RecipeDecision;
+export import :RecipeObjects;
 export import :CloneService;
+export import :RecipeService;

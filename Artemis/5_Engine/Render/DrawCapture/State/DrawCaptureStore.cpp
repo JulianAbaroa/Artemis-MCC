@@ -11,6 +11,7 @@ namespace
 
     using Engine::Render::DrawCapture::Type::DrawCaptureMode;
     using Engine::Render::DrawCapture::Type::DrawCaptureStatus;
+    using Engine::Render::DrawCapture::Type::RecipeCapture;
 }
 
 namespace Engine::Render::DrawCapture::State
@@ -18,7 +19,34 @@ namespace Engine::Render::DrawCapture::State
     auto DrawCaptureStore::Request(std::uint32_t target) -> void
     {
         if (target == k_NoHandle) return;
+        m_IsRecipeRequested.store(false, std::memory_order_release);
         m_Request.store(target, std::memory_order_release);
+    }
+
+    auto DrawCaptureStore::RequestRecipe(std::uint32_t target) -> void
+    {
+        if (target == k_NoHandle) return;
+        m_IsRecipeRequested.store(true, std::memory_order_release);
+        m_Request.store(target, std::memory_order_release);
+    }
+
+    auto DrawCaptureStore::TakeRecipeRequested() -> bool
+    {
+        return m_IsRecipeRequested.exchange(false, std::memory_order_acq_rel);
+    }
+
+    auto DrawCaptureStore::PutRecipeCapture(RecipeCapture&& capture) -> void
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        m_RecipeCapture = std::move(capture);
+    }
+
+    auto DrawCaptureStore::TakeRecipeCapture() -> std::optional<RecipeCapture>
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        std::optional<RecipeCapture> taken{ std::move(m_RecipeCapture) };
+        m_RecipeCapture.reset();
+        return taken;
     }
 
     auto DrawCaptureStore::TakeRequest() -> std::optional<std::uint32_t>

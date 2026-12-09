@@ -1,0 +1,313 @@
+module Engine.Render.DrawCapture.System;
+import :RecipeDecision;
+
+import std;
+
+namespace
+{
+    using Engine::Render::DrawCapture::Type::ConstantBufferBinding;
+    using Engine::Render::DrawCapture::Type::DrawKind;
+    using Engine::Render::DrawCapture::Type::DrawRecipeStatus;
+    using Engine::Render::DrawCapture::Type::DrawRecord;
+    using Engine::Render::DrawCapture::Type::DrawSegment;
+    using Engine::Render::DrawCapture::Type::EmitChoice;
+    using Engine::Render::DrawCapture::Type::EmitDecision;
+    using Engine::Render::DrawCapture::Type::ExcludedShape;
+    using Engine::Render::DrawCapture::Type::RecipeExclusion;
+    using Engine::Render::DrawCapture::Type::RecipeFrameCounts;
+    using Engine::Render::DrawCapture::Type::RecipeLive;
+    using Engine::Render::DrawCapture::Type::RecipePlan;
+    using Engine::Render::DrawCapture::Type::RecipePlanDraw;
+    using Engine::Render::DrawCapture::Type::RecipeShape;
+    using Engine::Render::DrawCapture::Type::RecipeSource;
+    using Engine::Render::DrawCapture::Type::RecipeState;
+    using Engine::Render::DrawCapture::Type::SegmentAnalysis;
+    using Engine::Render::DrawCapture::Type::SegmentShape;
+    using Engine::Render::DrawCapture::Type::SlotClass;
+    using Engine::Render::DrawCapture::Type::SlotClassKind;
+    using Engine::Render::DrawCapture::Type::SlotKind;
+    using Engine::Render::DrawCapture::Type::WriteState;
+
+    using Engine::Render::DrawCapture::Type::k_PaletteSlot;
+    using Engine::Render::DrawCapture::Type::k_RecipeHookTargets;
+    using Engine::Render::DrawCapture::Type::k_RecipeHookTargetsAndUavs;
+    using Engine::Render::DrawCapture::Type::k_RecipeHookViewports;
+    using Engine::Render::DrawCapture::Type::k_RecipeFirstCopiedVertexSlot;
+    using Engine::Render::DrawCapture::Type::k_RecipeMaxCopyBytes;
+    using Engine::Render::DrawCapture::Type::k_RecipeMaxDraws;
+    using Engine::Render::DrawCapture::Type::k_RecipeMaxShapes;
+
+    auto FindSegment(const SegmentAnalysis& analysis, std::int32_t index) -> const DrawSegment*
+    {
+        if (index < 0 || static_cast<std::size_t>(index) >= analysis.SegmentsC.size()) return nullptr;
+        return &analysis.SegmentsC[static_cast<std::size_t>(index)];
+    }
+
+    auto FindShape(const std::vector<RecipeShape>& shapes, const SegmentShape& shape) -> std::int32_t
+    {
+        for (std::size_t i{ 0 }; i < shapes.size(); ++i)
+        {
+            if (shapes[i].Shape == shape) return static_cast<std::int32_t>(i);
+        }
+
+        return -1;
+    }
+
+    template <typename Array>
+    auto SetLive(Array& flags, std::uint32_t index) -> void
+    {
+        if (index < flags.size()) flags[index] = true;
+    }
+}
+
+namespace Engine::Render::DrawCapture::System
+{
+    auto ExcludeRecipeDraw(const DrawRecord& draw) -> RecipeExclusion
+    {
+        if (draw.GeometryShader != 0 || draw.HullShader != 0 || draw.DomainShader != 0) return RecipeExclusion::OtherShader;
+        if (draw.Brief.Signature.Kind != DrawKind::DrawIndexed && draw.Brief.Signature.Kind != DrawKind::DrawIndexedInstanced) return RecipeExclusion::NotIndexed;
+        if (draw.VertexConstants[k_PaletteSlot].Buffer == 0) return RecipeExclusion::NoPalette;
+        return RecipeExclusion::None;
+    }
+
+    auto CanKeepRecipeDraw(std::size_t kept) -> bool
+    {
+        return kept < k_RecipeMaxDraws;
+    }
+
+    auto CanKeepRecipeBytes(std::uint64_t used, std::uint64_t added) -> bool
+    {
+        return used <= k_RecipeMaxCopyBytes && added <= k_RecipeMaxCopyBytes - used;
+    }
+
+    auto PlanRecipe(std::span<const DrawRecord> records, const SegmentAnalysis& analysis) -> RecipePlan
+    {
+        RecipePlan plan{};
+
+        // The shapes of the segments of C with draws of the target that have a pair in B.
+        for (const auto& pair : analysis.Pairs)
+        {
+            const DrawSegment* segment{ FindSegment(analysis, pair.Segment) };
+            if (segment == nullptr || pair.Match < 0 || segment->TargetDraws == 0) continue;
+            if (FindShape(plan.Shapes, segment->Shape) >= 0 || plan.Shapes.size() >= k_RecipeMaxShapes) continue;
+
+            plan.Shapes.push_back(RecipeShape{ .Shape = segment->Shape });
+        }
+
+        // The classes of each shape come from the largest segment of that shape with draws of the target.
+        for (RecipeShape& shape : plan.Shapes)
+        {
+            const DrawSegment* largest{ nullptr };
+            for (const DrawSegment& segment : analysis.SegmentsC)
+            {
+                if (segment.TargetDraws == 0 || !(segment.Shape == shape.Shape)) continue;
+                if (largest == nullptr || segment.Count > largest->Count) largest = &segment;
+            }
+
+            if (largest == nullptr) continue;
+
+            shape.Largest = largest->Index;
+            const auto classes{ std::ranges::find_if(analysis.Classes, [largest](const auto& item) { return item.Segment == largest->Index; }) };
+            if (classes != analysis.Classes.end()) shape.Classes = classes->Slots;
+        }
+
+        std::size_t kept{ 0 };
+        for (std::size_t i{ 0 }; i < records.size(); ++i)
+        {
+            const DrawRecord& draw{ records[i] };
+            RecipePlanDraw item{ .Record = static_cast<std::uint32_t>(i) };
+
+            const DrawSegment* segment{ FindSegment(analysis, draw.Segment) };
+            const std::int32_t shape{ segment != nullptr ? FindShape(plan.Shapes, segment->Shape) : -1 };
+            if (shape < 0)
+            {
+                item.Exclusion = RecipeExclusion::NotEmittableShape;
+                if (segment != nullptr)
+                {
+                    const auto found{ std::ranges::find_if(plan.OutOfShape, [segment](const ExcludedShape& other) { return other.Shape == segment->Shape; }) };
+                    if (found != plan.OutOfShape.end()) ++found->Draws;
+                    else plan.OutOfShape.push_back(ExcludedShape{ .Shape = segment->Shape, .Draws = 1 });
+                }
+            }
+            else
+            {
+                item.Shape = shape;
+                item.Exclusion = ExcludeRecipeDraw(draw);
+                if (item.Exclusion == RecipeExclusion::None && !CanKeepRecipeDraw(kept)) item.Exclusion = RecipeExclusion::TooManyDraws;
+                if (item.Exclusion == RecipeExclusion::None)
+                {
+                    ++kept;
+                    ++plan.Shapes[static_cast<std::size_t>(shape)].Draws;
+                }
+            }
+
+            if (item.Exclusion != RecipeExclusion::None) ++plan.Excluded[static_cast<std::size_t>(item.Exclusion)];
+            plan.Draws.push_back(item);
+        }
+
+        return plan;
+    }
+
+    auto MakeRecipeLive(const std::vector<SlotClass>& classes) -> RecipeLive
+    {
+        RecipeLive live{};
+        for (const SlotClass& item : classes)
+        {
+            if (item.Kind != SlotClassKind::Global) continue;
+
+            const std::uint32_t index{ item.Slot.Index };
+            switch (item.Slot.Kind)
+            {
+            case SlotKind::VertexConstant: SetLive(live.VertexConstants, index); break;
+            case SlotKind::PixelConstant: SetLive(live.PixelConstants, index); break;
+            case SlotKind::VertexResource: SetLive(live.VertexResources, index); break;
+            case SlotKind::PixelResource: SetLive(live.PixelResources, index); break;
+            case SlotKind::VertexSampler: SetLive(live.VertexSamplers, index); break;
+            case SlotKind::PixelSampler: SetLive(live.PixelSamplers, index); break;
+            case SlotKind::VertexBuffer: SetLive(live.VertexBuffers, index); break;
+            case SlotKind::IndexBuffer: live.IsIndexBuffer = true; break;
+            case SlotKind::VertexShader: live.IsVertexShader = true; break;
+            case SlotKind::PixelShader: live.IsPixelShader = true; break;
+            case SlotKind::InputLayout: live.IsInputLayout = true; break;
+            case SlotKind::BlendState: live.IsBlendState = true; break;
+            case SlotKind::DepthStencilState: live.IsDepthStencilState = true; break;
+            case SlotKind::RasterizerState: live.IsRasterizerState = true; break;
+            default: break;
+            }
+        }
+
+        return live;
+    }
+
+    auto CountLiveSlots(const RecipeLive& live) -> std::uint32_t
+    {
+        const auto count = [](const auto& flags) { return static_cast<std::uint32_t>(std::ranges::count(flags, true)); };
+        return count(live.VertexConstants) + count(live.PixelConstants) + count(live.VertexResources) + count(live.PixelResources) + count(live.VertexSamplers) +
+            count(live.PixelSamplers) + count(live.VertexBuffers) + (live.IsIndexBuffer ? 1u : 0u) + (live.IsVertexShader ? 1u : 0u) + (live.IsPixelShader ? 1u : 0u) +
+            (live.IsInputLayout ? 1u : 0u) + (live.IsBlendState ? 1u : 0u) + (live.IsDepthStencilState ? 1u : 0u) + (live.IsRasterizerState ? 1u : 0u);
+    }
+
+    auto ChooseConstantSource(const ConstantBufferBinding& binding, bool isLive, bool isPalette) -> RecipeSource
+    {
+        if (isPalette) return RecipeSource::Palette;
+        if (isLive) return RecipeSource::Live;
+        if (binding.Buffer == 0) return RecipeSource::Empty;
+
+        switch (binding.State)
+        {
+        case WriteState::Static: return RecipeSource::Engine;
+        case WriteState::Hashed: return RecipeSource::Copy;
+        case WriteState::Partial: return RecipeSource::GpuCopy;
+        }
+
+        return RecipeSource::Empty;
+    }
+
+    auto IsVertexBufferCopied(const RecipeShape& shape, std::uint32_t slot) -> bool
+    {
+        if (slot < k_RecipeFirstCopiedVertexSlot) return false;
+
+        const auto found{ std::ranges::find_if(shape.Classes, [slot](const SlotClass& item) { return item.Slot.Kind == SlotKind::VertexBuffer && item.Slot.Index == slot; }) };
+        return found != shape.Classes.end() && found->Kind == SlotClassKind::Object;
+    }
+
+    auto DecideEmission(std::span<const SegmentShape> shapes, const SegmentShape& current, bool isNewEpoch, std::uint32_t emittedMask) -> EmitChoice
+    {
+        if (shapes.empty()) return EmitChoice{ .Decision = EmitDecision::NoRecipe };
+        if (!isNewEpoch) return EmitChoice{ .Decision = EmitDecision::SameEpoch };
+
+        for (std::size_t i{ 0 }; i < shapes.size(); ++i)
+        {
+            if (!(shapes[i] == current)) continue;
+
+            if (i < 32 && (emittedMask & (1u << i)) != 0) return EmitChoice{ .Decision = EmitDecision::AlreadyEmitted, .Shape = i };
+            return EmitChoice{ .Decision = EmitDecision::Emit, .Shape = i };
+        }
+
+        return EmitChoice{ .Decision = EmitDecision::NotRecipeShape };
+    }
+
+    auto SummarizeRecipeFrames(const std::vector<RecipeFrameCounts>& frames, DrawRecipeStatus status) -> DrawRecipeStatus
+    {
+        if (frames.empty()) return status;
+
+        double emissions{ 0 };
+        double draws{ 0 };
+        double skipped{ 0 };
+        double noSet{ 0 };
+        double hazards{ 0 };
+        double microseconds{ 0 };
+        for (const RecipeFrameCounts& frame : frames)
+        {
+            emissions += frame.Emissions;
+            draws += frame.Draws;
+            skipped += frame.SkippedDraws;
+            noSet += frame.NoSet;
+            hazards += frame.SrvHazards;
+            microseconds += frame.Microseconds;
+        }
+
+        const double count{ static_cast<double>(frames.size()) };
+        status.EmissionsPerFrame = static_cast<float>(emissions / count);
+        status.DrawsPerFrame = static_cast<float>(draws / count);
+        status.SkippedPerFrame = static_cast<float>(skipped / count);
+        status.NoSetPerFrame = static_cast<float>(noSet / count);
+        status.SrvHazardsPerFrame = static_cast<float>(hazards / count);
+        status.MicrosecondsPerFrame = static_cast<float>(microseconds / count);
+        status.MicrosecondsPerDraw = draws > 0 ? static_cast<float>(microseconds / draws) : 0.0f;
+        return status;
+    }
+
+    auto CollidesWithOutput(std::uint64_t resource, std::span<const std::uint64_t> outputs) -> bool
+    {
+        return resource != 0 && std::ranges::find(outputs, resource) != outputs.end();
+    }
+
+    auto DescribeMissingHooks(std::uint32_t mask) -> std::string
+    {
+        std::string names{};
+        const auto add = [&names, mask](std::uint32_t bit, std::string_view name)
+        {
+            if ((mask & bit) == 0) return;
+            if (!names.empty()) names += ", ";
+            names += name;
+        };
+
+        add(k_RecipeHookTargets, "OMSetRenderTargets");
+        add(k_RecipeHookTargetsAndUavs, "OMSetRenderTargetsAndUnorderedAccessViews");
+        add(k_RecipeHookViewports, "RSSetViewports");
+        return names;
+    }
+
+    auto DescribeRecipeExclusion(RecipeExclusion exclusion) -> std::string_view
+    {
+        switch (exclusion)
+        {
+        case RecipeExclusion::None: return "none";
+        case RecipeExclusion::OtherShader: return "geometry, hull or domain shader";
+        case RecipeExclusion::NotIndexed: return "not indexed";
+        case RecipeExclusion::NoPalette: return "no palette in cb12";
+        case RecipeExclusion::NotEmittableShape: return "shape with no pair in the hidden frame";
+        case RecipeExclusion::TooManyDraws: return "too many draws";
+        case RecipeExclusion::NoMatch: return "palette matches no list";
+        case RecipeExclusion::NoCopy: return "no copy of a constant buffer";
+        case RecipeExclusion::TooManyBytes: return "too many bytes of copies";
+        }
+
+        return "?";
+    }
+
+    auto DescribeRecipeState(RecipeState state) -> std::string_view
+    {
+        switch (state)
+        {
+        case RecipeState::Off: return "off";
+        case RecipeState::NoRecipe: return "on, no recipe";
+        case RecipeState::Emitting: return "emitting";
+        case RecipeState::Capturing: return "capturing";
+        case RecipeState::Failed: return "failed";
+        }
+
+        return "?";
+    }
+}

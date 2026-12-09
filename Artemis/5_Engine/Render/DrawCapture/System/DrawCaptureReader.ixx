@@ -20,6 +20,13 @@ export namespace Engine::Render::DrawCapture::System
     auto ReadDrawState(ID3D11DeviceContext* context, const Engine::Render::DrawCapture::Type::DrawArguments& arguments, std::int32_t pass,
         Engine::Render::DrawCapture::Type::DrawRecord& record, Engine::Render::DrawCapture::Type::StateDescriptions& states) -> void;
 
+    // return: The format (the one of the texture when the view has none) and size of the texture of a render target view, the same the reader gives a draw. Zero
+    // for a null view.
+    auto ReadTargetShape(ID3D11RenderTargetView* view) -> Engine::Render::DrawCapture::Type::TargetShape;
+
+    // return: The format and size of the texture of a depth stencil view, the same the reader gives a draw. Zero for a null view.
+    auto ReadDepthShape(ID3D11DepthStencilView* view) -> Engine::Render::DrawCapture::Type::TargetShape;
+
     // Copies the constant buffers of both stages (up to k_StagedConstantBytes each) and the buffer shader resources of the vertex stage (up to
     // k_StagedResourceBytes each) bound now to the staged list of the record, through a staging buffer. A buffer whose bytes are the same as the last copy the
     // ledger kept of it is marked as a repeat of that copy and keeps no bytes.

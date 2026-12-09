@@ -22,6 +22,7 @@ namespace
     using Engine::Render::DrawCapture::Type::StagedMemo;
     using Engine::Render::DrawCapture::Type::StagingLedger;
     using Engine::Render::DrawCapture::Type::StateDescriptions;
+    using Engine::Render::DrawCapture::Type::TargetShape;
 
     using Engine::Render::DrawCapture::Type::k_ConstantBufferSlots;
     using Engine::Render::DrawCapture::Type::k_ResourceSlots;
@@ -269,18 +270,8 @@ namespace
         {
             D3D11_DEPTH_STENCIL_VIEW_DESC desc{};
             depth->GetDesc(&desc);
-            record.Depth = { .Format = static_cast<std::uint32_t>(desc.Format), .Flags = desc.Flags, .View = ToAddress(depth.Get()) };
-
-            ComPtr<ID3D11Resource> depthResource{};
-            depth->GetResource(depthResource.GetAddressOf());
-            ComPtr<ID3D11Texture2D> depthTexture{};
-            if (depthResource != nullptr && SUCCEEDED(depthResource.As(&depthTexture)))
-            {
-                D3D11_TEXTURE2D_DESC depthDesc{};
-                depthTexture->GetDesc(&depthDesc);
-                record.Depth.Width = depthDesc.Width;
-                record.Depth.Height = depthDesc.Height;
-            }
+            const TargetShape shape{ Engine::Render::DrawCapture::System::ReadDepthShape(depth.Get()) };
+            record.Depth = { .Format = shape.Format, .Flags = desc.Flags, .Width = shape.Width, .Height = shape.Height, .View = ToAddress(depth.Get()) };
         }
 
         for (std::size_t i{ 0 }; i < k_TargetSlots; ++i)
@@ -289,21 +280,8 @@ namespace
             view.Attach(views[i]);
             if (view == nullptr) continue;
 
-            D3D11_RENDER_TARGET_VIEW_DESC desc{};
-            view->GetDesc(&desc);
-            record.Targets[i].Format = static_cast<std::uint32_t>(desc.Format);
-            record.Targets[i].View = ToAddress(view.Get());
-
-            ComPtr<ID3D11Resource> resource{};
-            view->GetResource(resource.GetAddressOf());
-            ComPtr<ID3D11Texture2D> texture{};
-            if (resource == nullptr || FAILED(resource.As(&texture))) continue;
-
-            D3D11_TEXTURE2D_DESC textureDesc{};
-            texture->GetDesc(&textureDesc);
-            record.Targets[i].Width = textureDesc.Width;
-            record.Targets[i].Height = textureDesc.Height;
-            if (desc.Format == DXGI_FORMAT_UNKNOWN) record.Targets[i].Format = static_cast<std::uint32_t>(textureDesc.Format);
+            const TargetShape shape{ Engine::Render::DrawCapture::System::ReadTargetShape(view.Get()) };
+            record.Targets[i] = { .Format = shape.Format, .Width = shape.Width, .Height = shape.Height, .View = ToAddress(view.Get()) };
         }
     }
 
@@ -533,5 +511,48 @@ namespace Engine::Render::DrawCapture::System
 
         FinishCopies(context, pending, record, ledger);
         if (predicate != nullptr) context->SetPredication(predicate.Get(), predicateValue);
+    }
+
+    auto ReadTargetShape(ID3D11RenderTargetView* view) -> TargetShape
+    {
+        TargetShape shape{};
+        if (view == nullptr) return shape;
+
+        D3D11_RENDER_TARGET_VIEW_DESC desc{};
+        view->GetDesc(&desc);
+        shape.Format = static_cast<std::uint32_t>(desc.Format);
+
+        ComPtr<ID3D11Resource> resource{};
+        view->GetResource(resource.GetAddressOf());
+        ComPtr<ID3D11Texture2D> texture{};
+        if (resource == nullptr || FAILED(resource.As(&texture))) return shape;
+
+        D3D11_TEXTURE2D_DESC textureDesc{};
+        texture->GetDesc(&textureDesc);
+        shape.Width = textureDesc.Width;
+        shape.Height = textureDesc.Height;
+        if (desc.Format == DXGI_FORMAT_UNKNOWN) shape.Format = static_cast<std::uint32_t>(textureDesc.Format);
+        return shape;
+    }
+
+    auto ReadDepthShape(ID3D11DepthStencilView* view) -> TargetShape
+    {
+        TargetShape shape{};
+        if (view == nullptr) return shape;
+
+        D3D11_DEPTH_STENCIL_VIEW_DESC desc{};
+        view->GetDesc(&desc);
+        shape.Format = static_cast<std::uint32_t>(desc.Format);
+
+        ComPtr<ID3D11Resource> resource{};
+        view->GetResource(resource.GetAddressOf());
+        ComPtr<ID3D11Texture2D> texture{};
+        if (resource == nullptr || FAILED(resource.As(&texture))) return shape;
+
+        D3D11_TEXTURE2D_DESC textureDesc{};
+        texture->GetDesc(&textureDesc);
+        shape.Width = textureDesc.Width;
+        shape.Height = textureDesc.Height;
+        return shape;
     }
 }

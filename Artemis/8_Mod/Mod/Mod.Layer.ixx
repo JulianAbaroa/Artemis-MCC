@@ -119,6 +119,7 @@ export namespace Mod
             .m_RenderStore = m_Render.m_RenderStore,
             .m_DrawCaptureStore = m_Render.m_DrawCaptureStore,
             .m_DrawCloneStore = m_Render.m_DrawCloneStore,
+            .m_DrawRecipeStore = m_Render.m_DrawRecipeStore,
             .m_InputService = m_Render.m_InputService,
             .m_CaptureStore = m_Capture.m_CaptureStore,
             .m_OracleStore = m_Capture.m_OracleStore,

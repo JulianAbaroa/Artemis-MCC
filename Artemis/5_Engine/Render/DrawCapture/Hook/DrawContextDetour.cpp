@@ -25,6 +25,13 @@ namespace
     using Engine::Render::DrawCapture::Type::k_DrawInstancedSlot;
     using Engine::Render::DrawCapture::Type::k_DrawSlot;
     using Engine::Render::DrawCapture::Type::k_MapSlot;
+    using Engine::Render::DrawCapture::Type::k_OMSetRenderTargetsAndUavsSlot;
+    using Engine::Render::DrawCapture::Type::k_OMSetRenderTargetsSlot;
+    using Engine::Render::DrawCapture::Type::k_RecipeAllHooks;
+    using Engine::Render::DrawCapture::Type::k_RecipeHookTargets;
+    using Engine::Render::DrawCapture::Type::k_RecipeHookTargetsAndUavs;
+    using Engine::Render::DrawCapture::Type::k_RecipeHookViewports;
+    using Engine::Render::DrawCapture::Type::k_RSSetViewportsSlot;
     using Engine::Render::DrawCapture::Type::k_UnmapSlot;
     using Engine::Render::DrawCapture::Type::k_UpdateSubresource1Slot;
     using Engine::Render::DrawCapture::Type::k_UpdateSubresourceSlot;
@@ -47,6 +54,12 @@ namespace Engine::Render::DrawCapture::Hook
             return;
         }
 
+        if (self != nullptr && self->m_DrawRecipeStore.IsEmitting())
+        {
+            RenderStore::HookScope scope{ self->m_RenderStore };
+            self->m_DrawRecipeService.OnBeforeDraw(context, self->MakeCalls());
+        }
+
         if (s_OriginalDrawIndexed != nullptr) s_OriginalDrawIndexed(context, indexCount, startIndex, baseVertex);
 
         if (self != nullptr && self->m_DrawCloneStore.IsEnabled())
@@ -66,6 +79,12 @@ namespace Engine::Render::DrawCapture::Hook
             self->m_DrawCaptureService.OnDraw(context, DrawArguments{ .Kind = DrawKind::Draw, .Count = vertexCount, .Start = startVertex });
             if (s_OriginalDraw != nullptr) s_OriginalDraw(context, vertexCount, startVertex);
             return;
+        }
+
+        if (self != nullptr && self->m_DrawRecipeStore.IsEmitting())
+        {
+            RenderStore::HookScope scope{ self->m_RenderStore };
+            self->m_DrawRecipeService.OnBeforeDraw(context, self->MakeCalls());
         }
 
         if (s_OriginalDraw != nullptr) s_OriginalDraw(context, vertexCount, startVertex);
@@ -91,6 +110,12 @@ namespace Engine::Render::DrawCapture::Hook
             return;
         }
 
+        if (self != nullptr && self->m_DrawRecipeStore.IsEmitting())
+        {
+            RenderStore::HookScope scope{ self->m_RenderStore };
+            self->m_DrawRecipeService.OnBeforeDraw(context, self->MakeCalls());
+        }
+
         if (s_OriginalDrawIndexedInstanced != nullptr) s_OriginalDrawIndexedInstanced(context, indexCountPerInstance, instanceCount, startIndex, baseVertex, startInstance);
 
         if (self != nullptr && self->m_DrawCloneStore.IsEnabled())
@@ -113,6 +138,12 @@ namespace Engine::Render::DrawCapture::Hook
                 .Start = startVertex, .StartInstance = startInstance });
             if (s_OriginalDrawInstanced != nullptr) s_OriginalDrawInstanced(context, vertexCountPerInstance, instanceCount, startVertex, startInstance);
             return;
+        }
+
+        if (self != nullptr && self->m_DrawRecipeStore.IsEmitting())
+        {
+            RenderStore::HookScope scope{ self->m_RenderStore };
+            self->m_DrawRecipeService.OnBeforeDraw(context, self->MakeCalls());
         }
 
         if (s_OriginalDrawInstanced != nullptr) s_OriginalDrawInstanced(context, vertexCountPerInstance, instanceCount, startVertex, startInstance);
@@ -206,6 +237,59 @@ namespace Engine::Render::DrawCapture::Hook
         original(context, resource, dstSubresource, dstBox, srcData, srcRowPitch, srcDepthPitch, copyFlags);
     }
 
+    // note: The three hooks of the recipe take the scope around the whole call ALWAYS (also with the emission off), like Map and Unmap: WaitForIdle in Uninstall then
+    // covers a thread inside the original, and the originals are only nulled after it. They only note what is bound while the emission is on (one atomic read).
+    auto __stdcall DrawContextDetour::HookedOMSetRenderTargets(ID3D11DeviceContext* context, UINT numViews, ID3D11RenderTargetView* const* renderTargetViews,
+        ID3D11DepthStencilView* depthStencilView) -> void
+    {
+        DrawContextDetour* self{ s_Instance.load(std::memory_order_relaxed) };
+        const OMSetRenderTargetsFunction original{ s_OriginalOMSetRenderTargets };
+        if (original == nullptr) return;
+        if (self == nullptr)
+        {
+            original(context, numViews, renderTargetViews, depthStencilView);
+            return;
+        }
+
+        RenderStore::HookScope scope{ self->m_RenderStore };
+        if (self->m_DrawRecipeStore.IsEmitting()) self->m_DrawRecipeService.OnSetRenderTargets(context, numViews, renderTargetViews, depthStencilView);
+        original(context, numViews, renderTargetViews, depthStencilView);
+    }
+
+    auto __stdcall DrawContextDetour::HookedOMSetRenderTargetsAndUavs(ID3D11DeviceContext* context, UINT numRenderTargetViews,
+        ID3D11RenderTargetView* const* renderTargetViews, ID3D11DepthStencilView* depthStencilView, UINT uavStartSlot, UINT numUavs,
+        ID3D11UnorderedAccessView* const* unorderedAccessViews, const UINT* uavInitialCounts) -> void
+    {
+        DrawContextDetour* self{ s_Instance.load(std::memory_order_relaxed) };
+        const OMSetRenderTargetsAndUnorderedAccessViewsFunction original{ s_OriginalOMSetRenderTargetsAndUavs };
+        if (original == nullptr) return;
+        if (self == nullptr)
+        {
+            original(context, numRenderTargetViews, renderTargetViews, depthStencilView, uavStartSlot, numUavs, unorderedAccessViews, uavInitialCounts);
+            return;
+        }
+
+        RenderStore::HookScope scope{ self->m_RenderStore };
+        if (self->m_DrawRecipeStore.IsEmitting()) self->m_DrawRecipeService.OnSetRenderTargets(context, numRenderTargetViews, renderTargetViews, depthStencilView);
+        original(context, numRenderTargetViews, renderTargetViews, depthStencilView, uavStartSlot, numUavs, unorderedAccessViews, uavInitialCounts);
+    }
+
+    auto __stdcall DrawContextDetour::HookedRSSetViewports(ID3D11DeviceContext* context, UINT numViewports, const D3D11_VIEWPORT* viewports) -> void
+    {
+        DrawContextDetour* self{ s_Instance.load(std::memory_order_relaxed) };
+        const RSSetViewportsFunction original{ s_OriginalRSSetViewports };
+        if (original == nullptr) return;
+        if (self == nullptr)
+        {
+            original(context, numViewports, viewports);
+            return;
+        }
+
+        RenderStore::HookScope scope{ self->m_RenderStore };
+        if (self->m_DrawRecipeStore.IsEmitting()) self->m_DrawRecipeService.OnSetViewports(context, numViewports, viewports);
+        original(context, numViewports, viewports);
+    }
+
     auto DrawContextDetour::MakeCalls() -> CloneCalls
     {
         return CloneCalls{ .Map = s_OriginalMap, .Unmap = s_OriginalUnmap, .DrawIndexed = s_OriginalDrawIndexed, .DrawIndexedInstanced = s_OriginalDrawIndexedInstanced };
@@ -257,6 +341,14 @@ namespace Engine::Render::DrawCapture::Hook
         const bool isUpdateHooked{ this->InstallOne("UpdateSubresource", vtable[k_UpdateSubresourceSlot], reinterpret_cast<void*>(&HookedUpdateSubresource),
             reinterpret_cast<void**>(&s_OriginalUpdateSubresource)) };
 
+        // The render targets and the viewport of the recipe (RE-G2d.B): they only note what is bound.
+        const bool isTargetsHooked{ this->InstallOne("OMSetRenderTargets", vtable[k_OMSetRenderTargetsSlot], reinterpret_cast<void*>(&HookedOMSetRenderTargets),
+            reinterpret_cast<void**>(&s_OriginalOMSetRenderTargets)) };
+        const bool isTargetsAndUavsHooked{ this->InstallOne("OMSetRenderTargetsAndUnorderedAccessViews", vtable[k_OMSetRenderTargetsAndUavsSlot],
+            reinterpret_cast<void*>(&HookedOMSetRenderTargetsAndUavs), reinterpret_cast<void**>(&s_OriginalOMSetRenderTargetsAndUavs)) };
+        const bool isViewportsHooked{ this->InstallOne("RSSetViewports", vtable[k_RSSetViewportsSlot], reinterpret_cast<void*>(&HookedRSSetViewports),
+            reinterpret_cast<void**>(&s_OriginalRSSetViewports)) };
+
         // note: The method is in the vtable of ID3D11DeviceContext1. A context that does not give it keeps UpdateSubresource only.
         bool isUpdate1Hooked{ false };
         ComPtr<ID3D11DeviceContext1> context1{};
@@ -267,8 +359,15 @@ namespace Engine::Render::DrawCapture::Hook
                 reinterpret_cast<void**>(&s_OriginalUpdateSubresource1));
         }
 
+        // note: Without the three the emission would run on bindings it did not see, so the service refuses to emit and says which one is missing.
+        std::uint32_t missing{ 0 };
+        if (!isTargetsHooked) missing |= k_RecipeHookTargets;
+        if (!isTargetsAndUavsHooked) missing |= k_RecipeHookTargetsAndUavs;
+        if (!isViewportsHooked) missing |= k_RecipeHookViewports;
+        m_DrawRecipeStore.SetMissingHooks(missing);
+
         m_IsInstalled = isDrawIndexedHooked || isDrawHooked || isDrawIndexedInstancedHooked || isDrawInstancedHooked || isMapHooked || isUnmapHooked || isUpdateHooked ||
-            isUpdate1Hooked;
+            isUpdate1Hooked || isTargetsHooked || isTargetsAndUavsHooked || isViewportsHooked;
         if (!m_IsInstalled) s_Instance.store(nullptr);
         return m_IsInstalled;
     }
@@ -281,6 +380,7 @@ namespace Engine::Render::DrawCapture::Hook
 
         m_DrawCaptureService.Stop();
         m_DrawCloneService.Stop();
+        m_DrawRecipeService.Stop();
         for (void* address : m_Addresses) Engine::Base::Hook::System::DisableDetour(address);
 
         // note: A draw can be past the jump of the hook but not yet inside its HookScope, where WaitForIdle does not see it: the grace lets it get there.
@@ -297,6 +397,7 @@ namespace Engine::Render::DrawCapture::Hook
         }
 
         m_Addresses = {};
+        m_DrawRecipeStore.SetMissingHooks(k_RecipeAllHooks);
         s_OriginalDrawIndexed = nullptr;
         s_OriginalDraw = nullptr;
         s_OriginalDrawIndexedInstanced = nullptr;
@@ -305,6 +406,9 @@ namespace Engine::Render::DrawCapture::Hook
         s_OriginalUnmap = nullptr;
         s_OriginalUpdateSubresource = nullptr;
         s_OriginalUpdateSubresource1 = nullptr;
+        s_OriginalOMSetRenderTargets = nullptr;
+        s_OriginalOMSetRenderTargetsAndUavs = nullptr;
+        s_OriginalRSSetViewports = nullptr;
 
         m_IsInstalled = false;
         s_Instance.store(nullptr);

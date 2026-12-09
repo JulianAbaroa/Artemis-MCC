@@ -8,6 +8,7 @@ module Engine.Render.DrawCapture.System;
 import :CloneService;
 import :CloneDecision;
 import :PaletteMap;
+import :TargetSet;
 
 import Common.Engine.Type;
 import Common.Math.Type;
@@ -188,7 +189,7 @@ namespace Engine::Render::DrawCapture::System
 
             // The bytes are read once from the mapped memory (write combined) into our own buffer, which the match and the dump use.
             const bool isMatching{ m_DrawCloneStore.IsMatchByContent() };
-            const bool isIdentified{ isMatching && m_IsSkinned };
+            const bool isIdentified{ isMatching && m_Target.IsSkinned };
             const bool hasCopy{ (isMatching || m_IsDumping) && shadow.ByteWidth <= m_Identify.size() };
             if (hasCopy) std::memcpy(m_Identify.data(), data, shadow.ByteWidth);
 
@@ -196,7 +197,7 @@ namespace Engine::Render::DrawCapture::System
             if (isIdentified && hasCopy)
             {
                 const std::int64_t start{ Now() };
-                match = MatchPaletteSet(std::span<const SetObject>{ m_Set.data(), m_SetCount }, std::span<const std::byte>{ m_Identify.data(), shadow.ByteWidth });
+                match = MatchPaletteSet(std::span<const SetObject>{ m_Target.Objects.data(), m_Target.Count }, std::span<const std::byte>{ m_Identify.data(), shadow.ByteWidth });
                 m_IdentifyTicks += Now() - start;
             }
 
@@ -377,7 +378,7 @@ namespace Engine::Render::DrawCapture::System
         const SetObject* owner{ nullptr };
         if (m_DrawCloneStore.GetPaletteSource() == PaletteSource::Mirror)
         {
-            if (m_IsSkinned && shadow.Object >= 0 && static_cast<std::size_t>(shadow.Object) < m_SetCount) owner = &m_Set[static_cast<std::size_t>(shadow.Object)];
+            if (m_Target.IsSkinned && shadow.Object >= 0 && static_cast<std::size_t>(shadow.Object) < m_Target.Count) owner = &m_Target.Objects[static_cast<std::size_t>(shadow.Object)];
             if (owner == nullptr || !owner->IsSkinned || shadow.List < 0 || static_cast<std::size_t>(shadow.List) >= owner->Mode->Lists.size())
             {
                 ++m_Counts.NoListDraws;
@@ -470,10 +471,10 @@ namespace Engine::Render::DrawCapture::System
         m_IsActive = false;
         m_IsSourceSeen = false;
         m_IsContext1Tried = false;
-        m_SetCount = 0;
-        m_Modes.clear();
+        m_Target.Count = 0;
+        m_Target.Modes.clear();
         m_NearPoints.clear();
-        m_IsSkinned = false;
+        m_Target.IsSkinned = false;
         m_IdentifyTicks = 0;
         m_IsDumping = false;
         m_Dump = PaletteDump{};
@@ -561,8 +562,8 @@ namespace Engine::Render::DrawCapture::System
             m_LastPresentTicks = 0;
             m_OffReason = CloneState::Off;
             m_IsSourceSeen = false;
-            m_SetCount = 0;
-            m_Modes.clear();
+            m_Target.Count = 0;
+            m_Target.Modes.clear();
             m_IsDumping = false;
             m_Dump = PaletteDump{};
         }
@@ -607,11 +608,11 @@ namespace Engine::Render::DrawCapture::System
         }
         else
         {
-            m_SetCount = 0;
-            m_IsSkinned = false;
+            m_Target.Count = 0;
+            m_Target.IsSkinned = false;
         }
 
-        m_PresentTrace = m_SetCount > 0 ? MakeTrace(m_Set.front()) : ReadTrace{};
+        m_PresentTrace = m_Target.Count > 0 ? MakeTrace(m_Target.Objects.front()) : ReadTrace{};
         this->RebuildNearPoints();
 
         // note: A failure of the draw path turned the clone off between two Presents: its reason is the OffReason that stays until it is turned on again.
@@ -656,10 +657,10 @@ namespace Engine::Render::DrawCapture::System
         if (isEnabled || m_State != CloneState::Off)
         {
             DrawCloneStatus status{ SummarizeCloneFrames(m_Window, m_State) };
-            if (m_SetCount > 0 && m_Set.front().Mode != nullptr) status.Mode = SummarizeMode(*m_Set.front().Mode, static_cast<std::uint32_t>(m_Set.front().Mirror.Matrices.size()));
-            for (std::size_t object{ 0 }; object < m_SetCount; ++object)
+            if (m_Target.Count > 0 && m_Target.Objects.front().Mode != nullptr) status.Mode = SummarizeMode(*m_Target.Objects.front().Mode, static_cast<std::uint32_t>(m_Target.Objects.front().Mirror.Matrices.size()));
+            for (std::size_t object{ 0 }; object < m_Target.Count; ++object)
             {
-                const SetObject& item{ m_Set[object] };
+                const SetObject& item{ m_Target.Objects[object] };
                 ModeStatus objectStatus{ item.Mode != nullptr ? item.Mode->Status : ModeStatus::NotRead };
                 if (objectStatus == ModeStatus::Ok && !item.IsSkinned) objectStatus = ModeStatus::NodeMismatch;
                 status.Objects.push_back(ObjectSummary{ .Handle = item.Handle, .Tag = item.Mirror.ModelTag, .Status = objectStatus,
@@ -673,11 +674,11 @@ namespace Engine::Render::DrawCapture::System
     auto DrawCloneService::RebuildNearPoints() -> void
     {
         m_NearPoints.assign(1, m_Reference);
-        for (std::size_t object{ 0 }; object < m_SetCount; ++object)
+        for (std::size_t object{ 0 }; object < m_Target.Count; ++object)
         {
-            if (m_Set[object].Mirror.Matrices.empty()) continue;
+            if (m_Target.Objects[object].Mirror.Matrices.empty()) continue;
 
-            const auto& origin{ m_Set[object].Mirror.Matrices.front().Translation };
+            const auto& origin{ m_Target.Objects[object].Mirror.Matrices.front().Translation };
             m_NearPoints.push_back(Vec3{ .X = origin[0], .Y = origin[1], .Z = origin[2] });
         }
     }
@@ -685,9 +686,9 @@ namespace Engine::Render::DrawCapture::System
     auto DrawCloneService::CaptureDumpObjects() -> void
     {
         m_Dump.Objects.clear();
-        for (std::size_t object{ 0 }; object < m_SetCount; ++object)
+        for (std::size_t object{ 0 }; object < m_Target.Count; ++object)
         {
-            const SetObject& item{ m_Set[object] };
+            const SetObject& item{ m_Target.Objects[object] };
             DumpObject& dumped{ m_Dump.Objects.emplace_back(DumpObject{ .Handle = item.Handle, .Mode = *item.Mode, .Matrices = item.Mirror.Matrices, .Skins = item.Skins,
                 .HasSlot = item.HasSlot }) };
             if (object == 0)
@@ -706,25 +707,20 @@ namespace Engine::Render::DrawCapture::System
         if (m_TargetSource == k_NoHandle || m_DrawCloneStore.GetReadPoint() != TargetReadPoint::FirstWrite) return;
         if (!m_Sources.ReadContext || !m_Sources.ReadMatricesIn) return;
 
-        // The set of Present is put aside: the late read fills m_Set again and, if it gets nothing, the set of Present comes back.
-        const bool wasSkinned{ m_IsSkinned };
-        const std::size_t presentCount{ m_SetCount };
-        std::swap(m_Set, m_PresentSet);
+        // The set of Present is put aside: the late read fills the set again and, if it gets nothing, the set of Present comes back.
+        StashTargetSet(m_Target);
 
         const RenderContextView context{ m_Sources.ReadContext() };
-        m_SetCount = 0;
         if (context.IsRead) this->RefreshTarget(m_TargetSource, &context);
 
-        if (m_SetCount == 0)
+        if (m_Target.Count == 0)
         {
-            std::swap(m_Set, m_PresentSet);
-            m_SetCount = presentCount;
-            m_IsSkinned = wasSkinned;
+            RestoreTargetSet(m_Target);
             RecordLateFailed(m_Counts);
             return;
         }
 
-        const ReadTrace late{ MakeTrace(m_Set.front()) };
+        const ReadTrace late{ MakeTrace(m_Target.Objects.front()) };
         RecordLateRead(m_Counts, MeasureLateRead(m_PresentTrace, late));
         this->RebuildNearPoints();
 
@@ -735,50 +731,9 @@ namespace Engine::Render::DrawCapture::System
         }
     }
 
-    auto DrawCloneService::ReadSetObject(std::uint32_t handle, const RenderContextView* context) -> ObjectLinks
-    {
-        if (m_SetCount >= m_Set.size()) m_Set.emplace_back();
-
-        SetObject& object{ m_Set[m_SetCount] };
-        object.Handle = handle;
-        object.Mode = nullptr;
-        object.IsSkinned = false;
-        object.HasSlot = false;
-        const bool isRead{ context != nullptr ? m_Sources.ReadMatricesIn(*context, handle, object.Mirror) : m_Sources.ReadMatrices(handle, object.Mirror) };
-        if (!isRead || !object.Mirror.IsRead) return ObjectLinks{};
-
-        ++m_SetCount;
-        return ObjectLinks{ .IsRead = true, .Child = object.Mirror.ChildHandle, .NextSibling = object.Mirror.NextSiblingHandle };
-    }
-
-    auto DrawCloneService::AcquireMode(std::uint32_t tag) -> const ModeLayout&
-    {
-        const auto found{ m_Modes.find(tag) };
-        if (found == m_Modes.end()) return m_Modes.emplace(tag, ModeEntry{ .Mode = ReadModeLayout(m_Sources, tag) }).first->second.Mode;
-
-        ModeEntry& entry{ found->second };
-        if (entry.Mode.Status != ModeStatus::Ok && ++entry.Age >= k_ModeRetryFrames)
-        {
-            entry.Mode = ReadModeLayout(m_Sources, tag);
-            entry.Age = 0;
-        }
-        return entry.Mode;
-    }
-
     auto DrawCloneService::RefreshTarget(std::uint32_t source, const RenderContextView* context) -> void
     {
-        m_SetCount = 0;
-        m_IsSkinned = false;
-        if (!m_Sources.ReadMatrices) return;
-
-        CollectSetObjects(source, [this, context](std::uint32_t handle) { return this->ReadSetObject(handle, context); });
-        for (std::size_t index{ 0 }; index < m_SetCount; ++index)
-        {
-            SetObject& object{ m_Set[index] };
-            object.Mode = &this->AcquireMode(object.Mirror.ModelTag);
-            ComputeObjectSkins(object);
-            m_IsSkinned = m_IsSkinned || object.IsSkinned;
-        }
+        RefreshTargetSet(m_Target, m_Sources, source, context);
     }
 
     auto DrawCloneService::WriteDump() -> void
