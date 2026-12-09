@@ -129,6 +129,11 @@ export namespace Engine::Render::DrawCapture::System
         TargetSet m_Set{};
         bool m_IsLateDone{ false };
 
+        // The switches of the panel, copied when their version changes, and the note of the last recipe that was refused.
+        Engine::Render::DrawCapture::Type::RecipeSwitches m_Switches{};
+        std::uint64_t m_SwitchVersion{ (std::numeric_limits<std::uint64_t>::max)() };
+        std::string m_Note{};
+
         // What the hooks saw bound, the epoch the draws have reached, the shapes of the views read in this frame (by pointer) and the shapes emitted in it.
         BoundTargets m_Bound{};
 
@@ -136,6 +141,7 @@ export namespace Engine::Render::DrawCapture::System
         std::array<ComPtr<ID3D11RenderTargetView>, k_TargetSlots> m_BoundViews{};
         ComPtr<ID3D11DepthStencilView> m_BoundDepth{};
         std::uint64_t m_SeenEpoch{ 0 };
+        std::int32_t m_SeenPass{ 0 };
         std::map<std::uint64_t, TargetShape> m_TargetShapes{};
         std::map<std::uint64_t, TargetShape> m_DepthShapes{};
         std::uint32_t m_EmittedMask{ 0 };

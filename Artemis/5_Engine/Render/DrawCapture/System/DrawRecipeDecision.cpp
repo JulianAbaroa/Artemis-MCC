@@ -28,6 +28,7 @@ namespace
     using Engine::Render::DrawCapture::Type::SlotKind;
     using Engine::Render::DrawCapture::Type::WriteState;
 
+    using Engine::Render::DrawCapture::Type::k_NoPassMark;
     using Engine::Render::DrawCapture::Type::k_PaletteSlot;
     using Engine::Render::DrawCapture::Type::k_RecipeHookTargets;
     using Engine::Render::DrawCapture::Type::k_RecipeHookTargetsAndUavs;
@@ -84,31 +85,13 @@ namespace Engine::Render::DrawCapture::System
     {
         RecipePlan plan{};
 
-        // The shapes of the segments of C with draws of the target that have a pair in B.
+        // The shapes of the segments of C with draws of the target that have a pair in B (without the pass: that is the one of each draw).
+        std::vector<SegmentShape> emittable{};
         for (const auto& pair : analysis.Pairs)
         {
             const DrawSegment* segment{ FindSegment(analysis, pair.Segment) };
             if (segment == nullptr || pair.Match < 0 || segment->TargetDraws == 0) continue;
-            if (FindShape(plan.Shapes, segment->Shape) >= 0 || plan.Shapes.size() >= k_RecipeMaxShapes) continue;
-
-            plan.Shapes.push_back(RecipeShape{ .Shape = segment->Shape });
-        }
-
-        // The classes of each shape come from the largest segment of that shape with draws of the target.
-        for (RecipeShape& shape : plan.Shapes)
-        {
-            const DrawSegment* largest{ nullptr };
-            for (const DrawSegment& segment : analysis.SegmentsC)
-            {
-                if (segment.TargetDraws == 0 || !(segment.Shape == shape.Shape)) continue;
-                if (largest == nullptr || segment.Count > largest->Count) largest = &segment;
-            }
-
-            if (largest == nullptr) continue;
-
-            shape.Largest = largest->Index;
-            const auto classes{ std::ranges::find_if(analysis.Classes, [largest](const auto& item) { return item.Segment == largest->Index; }) };
-            if (classes != analysis.Classes.end()) shape.Classes = classes->Slots;
+            if (std::ranges::find(emittable, segment->Shape) == emittable.end()) emittable.push_back(segment->Shape);
         }
 
         std::size_t kept{ 0 };
@@ -117,8 +100,21 @@ namespace Engine::Render::DrawCapture::System
             const DrawRecord& draw{ records[i] };
             RecipePlanDraw item{ .Record = static_cast<std::uint32_t>(i) };
 
+            // The shape of a draw is the one of its segment with the pass mark of the draw: the opaque and the transparent draws are not the same shape.
             const DrawSegment* segment{ FindSegment(analysis, draw.Segment) };
-            const std::int32_t shape{ segment != nullptr ? FindShape(plan.Shapes, segment->Shape) : -1 };
+            std::int32_t shape{ -1 };
+            if (segment != nullptr && std::ranges::find(emittable, segment->Shape) != emittable.end())
+            {
+                SegmentShape key{ segment->Shape };
+                key.Pass = draw.Brief.Pass;
+                shape = FindShape(plan.Shapes, key);
+                if (shape < 0 && plan.Shapes.size() < k_RecipeMaxShapes)
+                {
+                    plan.Shapes.push_back(RecipeShape{ .Shape = key });
+                    shape = static_cast<std::int32_t>(plan.Shapes.size() - 1);
+                }
+            }
+
             if (shape < 0)
             {
                 item.Exclusion = RecipeExclusion::NotEmittableShape;
@@ -143,6 +139,33 @@ namespace Engine::Render::DrawCapture::System
 
             if (item.Exclusion != RecipeExclusion::None) ++plan.Excluded[static_cast<std::size_t>(item.Exclusion)];
             plan.Draws.push_back(item);
+        }
+
+        // The classes of each shape come from the largest segment of its shape (without the pass) with draws of the target, the one of its own pass first.
+        for (RecipeShape& shape : plan.Shapes)
+        {
+            SegmentShape plain{ shape.Shape };
+            plain.Pass = k_NoPassMark;
+
+            const DrawSegment* largest{ nullptr };
+            bool isOwnPass{ false };
+            for (const DrawSegment& segment : analysis.SegmentsC)
+            {
+                if (segment.TargetDraws == 0 || !(segment.Shape == plain)) continue;
+
+                const bool isOwn{ segment.Pass == shape.Shape.Pass };
+                if (largest == nullptr || (isOwn && !isOwnPass) || (isOwn == isOwnPass && segment.Count > largest->Count))
+                {
+                    largest = &segment;
+                    isOwnPass = isOwn;
+                }
+            }
+
+            if (largest == nullptr) continue;
+
+            shape.Largest = largest->Index;
+            const auto classes{ std::ranges::find_if(analysis.Classes, [largest](const auto& item) { return item.Segment == largest->Index; }) };
+            if (classes != analysis.Classes.end()) shape.Classes = classes->Slots;
         }
 
         return plan;

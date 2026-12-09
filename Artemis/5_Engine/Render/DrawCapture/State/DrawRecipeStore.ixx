@@ -6,6 +6,7 @@ import std;
 namespace
 {
     using Engine::Render::DrawCapture::Type::DrawRecipeStatus;
+    using Engine::Render::DrawCapture::Type::RecipeSwitches;
 
     using Engine::Render::DrawCapture::Type::k_RecipeAllHooks;
 }
@@ -37,6 +38,15 @@ export namespace Engine::Render::DrawCapture::State
         auto SetMissingHooks(std::uint32_t mask) -> void;
         auto GetMissingHooks() const -> std::uint32_t;
 
+        // The switches of the panel: a whole shape or a single draw of the recipe left out of the emission (all on by default, forgotten when a recipe is made).
+        auto SetShapeEnabled(std::uint32_t shape, bool isEnabled) -> void;
+        auto SetDrawEnabled(std::uint32_t shape, std::uint32_t draw, bool isEnabled) -> void;
+        auto ClearSwitches() -> void;
+        auto GetSwitches() const -> RecipeSwitches;
+
+        // return: A number that goes up at each change of the switches, so the render thread copies them only when they changed.
+        auto GetSwitchVersion() const -> std::uint64_t;
+
         auto PublishStatus(const DrawRecipeStatus& status) -> void;
         auto GetStatus() const -> DrawRecipeStatus;
 
@@ -44,8 +54,10 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<bool> m_IsEmitting{ false };
         std::atomic<bool> m_IsHideTarget{ false };
         std::atomic<std::uint32_t> m_MissingHooks{ k_RecipeAllHooks };
+        std::atomic<std::uint64_t> m_SwitchVersion{ 0 };
 
         mutable std::mutex m_Mutex{};
         DrawRecipeStatus m_Status{};
+        RecipeSwitches m_Switches{};
     };
 }

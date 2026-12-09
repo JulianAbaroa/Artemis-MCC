@@ -573,6 +573,10 @@ export namespace Engine::Render::DrawCapture::Type
         TargetShape Depth{};
         ViewportBinding Viewport{};
 
+        // RE-G2d.C: the pass mark of the draw, which only the recipe sets (the shapes of the segments of A keep none), so the opaque and the transparent draws that
+        // go to the same targets are different shapes.
+        std::int32_t Pass{ k_NoPassMark };
+
         auto operator==(const SegmentShape&) const -> bool = default;
     };
 
@@ -1435,8 +1439,33 @@ export namespace Engine::Render::DrawCapture::Type
         double Microseconds{ 0.0 };
     };
 
+    // One draw of a shape of the recipe, for the panel: what it is (the shaders and blend state it keeps, 0 when the slot is live) and whether it is emitted.
+    struct RecipeDrawStatus
+    {
+        std::uint64_t VertexShader{ 0 };
+        std::uint64_t PixelShader{ 0 };
+        std::uint64_t Blend{ 0 };
+        std::uint32_t Count{ 0 };
+        bool IsEnabled{ true };
+    };
+
+    // What the panel turned off: whole shapes and single draws (shape number in the high half of the key). Not saved.
+    struct RecipeSwitches
+    {
+        std::set<std::uint32_t> ShapesOff{};
+        std::set<std::uint64_t> DrawsOff{};
+    };
+
+    inline constexpr auto MakeDrawSwitchKey(std::uint32_t shape, std::uint32_t draw) -> std::uint64_t
+    {
+        return (static_cast<std::uint64_t>(shape) << 32) | draw;
+    }
+
     struct RecipeShapeStatus
     {
+        std::int32_t Pass{ k_NoPassMark };
+        bool IsEnabled{ true };
+        std::vector<RecipeDrawStatus> List{};
         std::uint32_t TargetFormat{ 0 };
         std::uint32_t DepthFormat{ 0 };
         std::uint32_t Width{ 0 };
@@ -1476,5 +1505,8 @@ export namespace Engine::Render::DrawCapture::Type
         float MicrosecondsPerFrame{ 0.0f };
         float MicrosecondsPerDraw{ 0.0f };
         bool IsTargetHidden{ false };
+
+        // A line the panel shows under the state (why a recipe was refused), or empty.
+        std::string Note{};
     };
 }
