@@ -354,6 +354,18 @@ namespace Engine::Base::Puppet::System
     auto RenderProbeService::ReadMirrorMatrices(std::uint32_t handle, MirrorMatrices& output) -> bool
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
+        return this->ReadMirrorMatricesIn(m_Reading.Render, handle, output);
+    }
+
+    auto RenderProbeService::ReadContextView(std::uintptr_t context) -> RenderContextView
+    {
+        return ReadContext(m_Reader, context);
+    }
+
+    auto RenderProbeService::ReadMirrorMatricesIn(const RenderContextView& context, std::uint32_t handle, MirrorMatrices& output) -> bool
+    {
+        output.ContextTable = context.Table;
+        output.ContextState = context.State;
         output.IsRead = false;
         output.ModelTag = 0;
         output.ChildHandle = k_NoHandle;
@@ -362,7 +374,7 @@ namespace Engine::Base::Puppet::System
         output.SlotCurrent.clear();
         output.SlotPrevious.clear();
 
-        const std::optional<MirrorBlock> block{ this->FindMirrorBlock(m_Reading.Render, handle) };
+        const std::optional<MirrorBlock> block{ this->FindMirrorBlock(context, handle) };
         if (!block) return false;
 
         output.Matrices.resize(block->Count);
@@ -371,7 +383,7 @@ namespace Engine::Base::Puppet::System
 
         m_Reader.ReadRaw(block->Datum + ObjeOffset::k_ChildHandle, &output.ChildHandle, sizeof(output.ChildHandle));
         m_Reader.ReadRaw(block->Datum + ObjeOffset::k_NextSiblingHandle, &output.NextSiblingHandle, sizeof(output.NextSiblingHandle));
-        this->ReadSlotFrames(handle, output);
+        this->ReadSlotFrames(context, handle, output);
 
         // note: The render model is reached from the definition of the object (A23 sec. 6): definition -> model (hlmt) -> render model.
         std::uint32_t definition{ 0 };
@@ -391,10 +403,9 @@ namespace Engine::Base::Puppet::System
         return true;
     }
 
-    auto RenderProbeService::ReadSlotFrames(std::uint32_t handle, MirrorMatrices& output) -> void
+    auto RenderProbeService::ReadSlotFrames(const RenderContextView& render, std::uint32_t handle, MirrorMatrices& output) -> void
     {
         const std::uintptr_t module{ this->ReadModule() };
-        const RenderContextView& render{ m_Reading.Render };
         const std::size_t count{ output.Matrices.size() };
         if (module == 0 || !render.IsRead || handle == k_NoHandle || count == 0 || count > k_InterpolationSlotMaxNodes) return;
 

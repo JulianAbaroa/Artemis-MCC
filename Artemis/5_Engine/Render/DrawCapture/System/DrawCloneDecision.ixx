@@ -24,6 +24,15 @@ export namespace Engine::Render::DrawCapture::System
     // return: Whether the point is within radius of any of the references (RE-G2c.2: node 0 of each object of the set).
     auto IsNearAnyPoint(const Common::Math::Type::Vec3& point, std::span<const Common::Math::Type::Vec3> references, float radius) -> bool;
 
+    // return: How far node 0 of the target moved between the read of Present and the late read, and whether the object table and the render state bytes 0 and 1
+    // changed. The table and the bytes only count as changed when both reads have them (a table of 0 is not a table).
+    auto MeasureLateRead(const Engine::Render::DrawCapture::Type::ReadTrace& present, const Engine::Render::DrawCapture::Type::ReadTrace& late)
+        -> Engine::Render::DrawCapture::Type::LateMeasure;
+
+    // Counts the late read of a frame: done with its measure, or failed.
+    auto RecordLateRead(Engine::Render::DrawCapture::Type::CloneFrameCounts& counts, const Engine::Render::DrawCapture::Type::LateMeasure& measure) -> void;
+    auto RecordLateFailed(Engine::Render::DrawCapture::Type::CloneFrameCounts& counts) -> void;
+
     // return: The offset of clone number index (1 is the first): index times the offset.
     auto CloneOffset(const Common::Math::Type::Vec3& offset, std::uint32_t index) -> Common::Math::Type::Vec3;
 

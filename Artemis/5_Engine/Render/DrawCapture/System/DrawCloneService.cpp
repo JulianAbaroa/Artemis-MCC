@@ -24,6 +24,7 @@ namespace
     using Common::Time::System::LocalNow;
 
     using Engine::Base::Puppet::Type::NodeTranslations;
+    using Engine::Base::Puppet::Type::RenderContextView;
     using Engine::Render::DrawCapture::Type::CloneCalls;
     using Engine::Render::DrawCapture::Type::CloneDecision;
     using Engine::Render::DrawCapture::Type::CloneFrameCounts;
@@ -46,7 +47,9 @@ namespace
     using Engine::Render::DrawCapture::Type::PaletteShadow;
     using Engine::Render::DrawCapture::Type::ObjectSummary;
     using Engine::Render::DrawCapture::Type::PaletteSource;
+    using Engine::Render::DrawCapture::Type::ReadTrace;
     using Engine::Render::DrawCapture::Type::SetObject;
+    using Engine::Render::DrawCapture::Type::TargetReadPoint;
     using Engine::Render::DrawCapture::Type::WriteKind;
 
     using Engine::Render::DrawCapture::Type::k_CloneWindowFrames;
@@ -60,6 +63,18 @@ namespace
     // Folder inside the Artemis folder of LOCALAPPDATA and prefix of the file name of the dump (the folder of the draw capture).
     constexpr std::string_view k_PaletteDumpFolder{ "Captures" };
     constexpr std::string_view k_PaletteDumpPrefix{ "REG2c_" };
+
+    // What a read of the set saw of the target and its context.
+    auto MakeTrace(const SetObject& object) -> ReadTrace
+    {
+        ReadTrace trace{ .IsRead = object.Mirror.IsRead, .Table = object.Mirror.ContextTable, .State = object.Mirror.ContextState };
+        if (!object.Mirror.Matrices.empty())
+        {
+            const auto& origin{ object.Mirror.Matrices.front().Translation };
+            trace.Node0 = { origin[0], origin[1], origin[2] };
+        }
+        return trace;
+    }
 
     // The constants our buffer has.
     constexpr UINT k_CloneConstants{ k_MaxPaletteBytes / k_ConstantBytes };
@@ -160,6 +175,9 @@ namespace Engine::Render::DrawCapture::System
 
     auto DrawCloneService::RecordPalette(PaletteShadow& shadow, const void* data) -> void
     {
+        // The first write of the frame is when the set is read late, before anything of the write is judged.
+        this->ReadTargetLate();
+
         // One read of the first matrix to a local: the memory of a mapped buffer is write combined and slow to read.
         std::array<std::byte, k_PaletteStride> head{};
         std::memcpy(head.data(), data, head.size());
@@ -579,9 +597,13 @@ namespace Engine::Render::DrawCapture::System
         m_Reference = nodes.First;
         m_IsActive = isEnabled && !decision.IsTurnedOff;
 
+        // note: The set read here is the one of Present. The first palette write of the frame that follows replaces it (ReadTargetLate), and keeps this one if it fails.
+        m_IsLateDone = false;
+        m_TargetSource = k_NoHandle;
         if (m_IsActive && source != k_NoHandle)
         {
-            this->RefreshTarget(source);
+            m_TargetSource = source;
+            this->RefreshTarget(source, nullptr);
         }
         else
         {
@@ -589,14 +611,8 @@ namespace Engine::Render::DrawCapture::System
             m_IsSkinned = false;
         }
 
-        m_NearPoints.assign(1, m_Reference);
-        for (std::size_t object{ 0 }; object < m_SetCount; ++object)
-        {
-            if (m_Set[object].Mirror.Matrices.empty()) continue;
-
-            const auto& origin{ m_Set[object].Mirror.Matrices.front().Translation };
-            m_NearPoints.push_back(Vec3{ .X = origin[0], .Y = origin[1], .Z = origin[2] });
-        }
+        m_PresentTrace = m_SetCount > 0 ? MakeTrace(m_Set.front()) : ReadTrace{};
+        this->RebuildNearPoints();
 
         // note: A failure of the draw path turned the clone off between two Presents: its reason is the OffReason that stays until it is turned on again.
         m_State = decision.State;
@@ -627,18 +643,8 @@ namespace Engine::Render::DrawCapture::System
         {
             if (m_State == CloneState::Running)
             {
-                m_Dump = PaletteDump{};
-                for (std::size_t object{ 0 }; object < m_SetCount; ++object)
-                {
-                    const SetObject& item{ m_Set[object] };
-                    DumpObject& dumped{ m_Dump.Objects.emplace_back(DumpObject{ .Handle = item.Handle, .Mode = *item.Mode, .Matrices = item.Mirror.Matrices, .Skins = item.Skins,
-                        .HasSlot = item.HasSlot }) };
-                    if (object == 0)
-                    {
-                        dumped.SlotCurrent = item.SlotCurrent;
-                        dumped.SlotPrevious = item.SlotPrevious;
-                    }
-                }
+                m_Dump = PaletteDump{ .ReadPoint = m_DrawCloneStore.GetReadPoint(), .Present = m_PresentTrace };
+                this->CaptureDumpObjects();
                 m_IsDumping = true;
             }
             else
@@ -664,7 +670,72 @@ namespace Engine::Render::DrawCapture::System
         }
     }
 
-    auto DrawCloneService::ReadSetObject(std::uint32_t handle) -> ObjectLinks
+    auto DrawCloneService::RebuildNearPoints() -> void
+    {
+        m_NearPoints.assign(1, m_Reference);
+        for (std::size_t object{ 0 }; object < m_SetCount; ++object)
+        {
+            if (m_Set[object].Mirror.Matrices.empty()) continue;
+
+            const auto& origin{ m_Set[object].Mirror.Matrices.front().Translation };
+            m_NearPoints.push_back(Vec3{ .X = origin[0], .Y = origin[1], .Z = origin[2] });
+        }
+    }
+
+    auto DrawCloneService::CaptureDumpObjects() -> void
+    {
+        m_Dump.Objects.clear();
+        for (std::size_t object{ 0 }; object < m_SetCount; ++object)
+        {
+            const SetObject& item{ m_Set[object] };
+            DumpObject& dumped{ m_Dump.Objects.emplace_back(DumpObject{ .Handle = item.Handle, .Mode = *item.Mode, .Matrices = item.Mirror.Matrices, .Skins = item.Skins,
+                .HasSlot = item.HasSlot }) };
+            if (object == 0)
+            {
+                dumped.SlotCurrent = item.SlotCurrent;
+                dumped.SlotPrevious = item.SlotPrevious;
+            }
+        }
+    }
+
+    auto DrawCloneService::ReadTargetLate() -> void
+    {
+        if (m_IsLateDone) return;
+        m_IsLateDone = true;
+
+        if (m_TargetSource == k_NoHandle || m_DrawCloneStore.GetReadPoint() != TargetReadPoint::FirstWrite) return;
+        if (!m_Sources.ReadContext || !m_Sources.ReadMatricesIn) return;
+
+        // The set of Present is put aside: the late read fills m_Set again and, if it gets nothing, the set of Present comes back.
+        const bool wasSkinned{ m_IsSkinned };
+        const std::size_t presentCount{ m_SetCount };
+        std::swap(m_Set, m_PresentSet);
+
+        const RenderContextView context{ m_Sources.ReadContext() };
+        m_SetCount = 0;
+        if (context.IsRead) this->RefreshTarget(m_TargetSource, &context);
+
+        if (m_SetCount == 0)
+        {
+            std::swap(m_Set, m_PresentSet);
+            m_SetCount = presentCount;
+            m_IsSkinned = wasSkinned;
+            RecordLateFailed(m_Counts);
+            return;
+        }
+
+        const ReadTrace late{ MakeTrace(m_Set.front()) };
+        RecordLateRead(m_Counts, MeasureLateRead(m_PresentTrace, late));
+        this->RebuildNearPoints();
+
+        if (m_IsDumping)
+        {
+            m_Dump.Late = late;
+            this->CaptureDumpObjects();
+        }
+    }
+
+    auto DrawCloneService::ReadSetObject(std::uint32_t handle, const RenderContextView* context) -> ObjectLinks
     {
         if (m_SetCount >= m_Set.size()) m_Set.emplace_back();
 
@@ -673,7 +744,8 @@ namespace Engine::Render::DrawCapture::System
         object.Mode = nullptr;
         object.IsSkinned = false;
         object.HasSlot = false;
-        if (!m_Sources.ReadMatrices(handle, object.Mirror) || !object.Mirror.IsRead) return ObjectLinks{};
+        const bool isRead{ context != nullptr ? m_Sources.ReadMatricesIn(*context, handle, object.Mirror) : m_Sources.ReadMatrices(handle, object.Mirror) };
+        if (!isRead || !object.Mirror.IsRead) return ObjectLinks{};
 
         ++m_SetCount;
         return ObjectLinks{ .IsRead = true, .Child = object.Mirror.ChildHandle, .NextSibling = object.Mirror.NextSiblingHandle };
@@ -693,13 +765,13 @@ namespace Engine::Render::DrawCapture::System
         return entry.Mode;
     }
 
-    auto DrawCloneService::RefreshTarget(std::uint32_t source) -> void
+    auto DrawCloneService::RefreshTarget(std::uint32_t source, const RenderContextView* context) -> void
     {
         m_SetCount = 0;
         m_IsSkinned = false;
         if (!m_Sources.ReadMatrices) return;
 
-        CollectSetObjects(source, [this](std::uint32_t handle) { return this->ReadSetObject(handle); });
+        CollectSetObjects(source, [this, context](std::uint32_t handle) { return this->ReadSetObject(handle, context); });
         for (std::size_t index{ 0 }; index < m_SetCount; ++index)
         {
             SetObject& object{ m_Set[index] };

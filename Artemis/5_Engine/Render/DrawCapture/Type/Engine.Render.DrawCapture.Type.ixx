@@ -558,6 +558,14 @@ export namespace Engine::Render::DrawCapture::Type
         Mirror
     };
 
+    // RE-G2c.3: when the clone reads the set of the target (mirror, slot, children, skins). Present is the frame boundary (RE-G2c.2): the set is the one of the
+    // frame that ends. FirstWrite is the first palette write of the frame that is drawn, with the context of the render thread at that moment.
+    enum class TargetReadPoint : std::uint8_t
+    {
+        Present,
+        FirstWrite
+    };
+
     // What reading the model (mode tag) of the target gave.
     enum class ModeStatus : std::uint8_t
     {
@@ -629,9 +637,18 @@ export namespace Engine::Render::DrawCapture::Type
     using ResolveDataFunction = std::function<std::uintptr_t(std::uint32_t dir)>;
     using ReadMemoryFunction = std::function<bool(std::uintptr_t address, void* destination, std::size_t bytes)>;
 
+    // RE-G2c.3: the render context of the calling thread read now, and the matrices of an object read against a given context.
+    using ReadContextFunction = std::function<Engine::Base::Puppet::Type::RenderContextView()>;
+    using ReadMatricesInFunction = std::function<bool(const Engine::Base::Puppet::Type::RenderContextView& context, std::uint32_t handle,
+        Engine::Base::Puppet::Type::MirrorMatrices& output)>;
+
     struct TargetSources
     {
         ReadMatricesFunction ReadMatrices{};
+
+        // RE-G2c.3: both are needed for the late read, without them the set is the one of Present.
+        ReadContextFunction ReadContext{};
+        ReadMatricesInFunction ReadMatricesIn{};
         ResolveTagFunction ResolveTag{};
         ResolveDataFunction ResolveData{};
         ReadMemoryFunction Read{};
@@ -735,9 +752,30 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<SkinMatrix> SlotPrevious{};
     };
 
+    // RE-G2c.3: what one read of the set saw of the context it used: the table of the object mirror, the render state bytes and node 0 of the target.
+    struct ReadTrace
+    {
+        bool IsRead{ false };
+        std::uint64_t Table{ 0 };
+        std::array<std::uint8_t, 3> State{};
+        std::array<float, 3> Node0{};
+    };
+
+    // RE-G2c.3: how far the late read of a frame is from the one of Present.
+    struct LateMeasure
+    {
+        float Distance{ 0.0f };
+        bool IsTableChanged{ false };
+        bool IsStateChanged{ false };
+    };
+
     // Everything the file of RE-G2c has: the objects of the set and the writes of one frame.
     struct PaletteDump
     {
+        // RE-G2c.3: the point the set was read at and the two reads (Late only when the first write of the frame read it again).
+        TargetReadPoint ReadPoint{ TargetReadPoint::FirstWrite };
+        ReadTrace Present{};
+        ReadTrace Late{};
         std::vector<DumpObject> Objects{};
         std::vector<DumpWrite> Writes{};
     };
@@ -771,6 +809,15 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t ShortListRejected{ 0 };
         std::array<std::uint32_t, k_MaxSetObjects> ObjectMatched{};
         std::array<MatchTally, k_MatchBins> Matched{};
+
+        // RE-G2c.3: the late read of the frame (the first palette write read the set again): done, failed, the distance of node 0 of the target to the read of
+        // Present, and whether the object table or the state bytes were not the same. Table and state are only compared when both reads got them.
+        std::uint32_t LateReads{ 0 };
+        std::uint32_t LateFailed{ 0 };
+        std::uint32_t TableChanged{ 0 };
+        std::uint32_t StateChanged{ 0 };
+        double LateDistanceSum{ 0.0 };
+        float LateDistanceMax{ 0.0f };
         float MaxTranslationError{ 0.0f };
         float MaxRotationError{ 0.0f };
         double SumTranslationError{ 0.0 };
@@ -832,6 +879,15 @@ export namespace Engine::Render::DrawCapture::Type
         float MatchedWithoutSlot{ 0.0f };
         float ShortListRejected{ 0.0f };
         std::array<float, k_MaxSetObjects> ObjectWrites{};
+
+        // RE-G2c.3: of the frames of the window, those that read late, those whose late read failed, those whose object table and whose state bytes changed
+        // between Present and the late read, and the distance of node 0 (mean over the frames that read late, and maximum).
+        std::uint32_t LateFrames{ 0 };
+        std::uint32_t LateFailedFrames{ 0 };
+        std::uint32_t TableChangedFrames{ 0 };
+        std::uint32_t StateChangedFrames{ 0 };
+        float LateDistanceMean{ 0.0f };
+        float LateDistanceMax{ 0.0f };
         std::vector<ObjectSummary> Objects{};
         std::vector<MatchAverage> Matches{};
         float MaxTranslationError{ 0.0f };

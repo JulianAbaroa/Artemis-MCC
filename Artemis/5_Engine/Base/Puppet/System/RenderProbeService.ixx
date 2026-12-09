@@ -98,6 +98,16 @@ export namespace Engine::Base::Puppet::System
         // return: Whether the matrices were read. The model tag is 0 when it was not found, the slot fields are empty when there is no valid slot.
         auto ReadMirrorMatrices(std::uint32_t handle, Engine::Base::Puppet::Type::MirrorMatrices& output) -> bool;
 
+        // RE-G2c.3: reads the render context of the thread that calls (the TLS context FrameClockReader::ReadOwnContext gives) at this moment: state bytes, object
+        // data and table. It touches nothing of the last Sample, so the panel of the probe stays as it is.
+        // return: A view with IsRead false when the context or its state cannot be read.
+        auto ReadContextView(std::uintptr_t context) -> Engine::Base::Puppet::Type::RenderContextView;
+
+        // RE-G2c.3: ReadMirrorMatrices against a context the caller read just now (ReadContextView), not the one of the last Sample. The output also keeps the table
+        // and the state bytes of that context.
+        // note: Takes no lock: it reads no state of the probe, only memory, from the thread that draws.
+        auto ReadMirrorMatricesIn(const Engine::Base::Puppet::Type::RenderContextView& context, std::uint32_t handle, Engine::Base::Puppet::Type::MirrorMatrices& output) -> bool;
+
         // return: The address a dir (a tag block or data reference of the tag hierarchy) points to, or 0 when it is not valid or the tag globals are not known.
         // note: The tag globals are decoded from the tag flag test, as the unit facts of the bots do, once per game module.
         auto ResolveTagData(std::uint32_t dir) -> std::uintptr_t;
@@ -111,7 +121,7 @@ export namespace Engine::Base::Puppet::System
 
     private:
         auto ReadModule() -> std::uintptr_t;
-        auto ReadSlotFrames(std::uint32_t handle, Engine::Base::Puppet::Type::MirrorMatrices& output) -> void;
+        auto ReadSlotFrames(const Engine::Base::Puppet::Type::RenderContextView& render, std::uint32_t handle, Engine::Base::Puppet::Type::MirrorMatrices& output) -> void;
         auto ReadTagGlobals() -> TagGlobals;
         auto ReadCache(std::uintptr_t module) -> RenderCacheSample;
         auto ReadNodes(const Engine::Base::Puppet::Type::RenderContextView& context, std::uint32_t handle) -> Engine::Base::Puppet::Type::NodeTranslations;

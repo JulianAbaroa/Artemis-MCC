@@ -17,6 +17,7 @@ namespace
     using Engine::Render::DrawCapture::Type::CloneInput;
     using Engine::Render::DrawCapture::Type::CloneState;
     using Engine::Render::DrawCapture::Type::DrawCloneStatus;
+    using Engine::Render::DrawCapture::Type::LateMeasure;
     using Engine::Render::DrawCapture::Type::MatchAverage;
     using Engine::Render::DrawCapture::Type::MatchTally;
     using Engine::Render::DrawCapture::Type::PaletteDraw;
@@ -24,6 +25,7 @@ namespace
     using Engine::Render::DrawCapture::Type::PaletteShadow;
     using Engine::Render::DrawCapture::Type::PaletteShadows;
     using Engine::Render::DrawCapture::Type::PassAverage;
+    using Engine::Render::DrawCapture::Type::ReadTrace;
     using Engine::Render::DrawCapture::Type::WriteKind;
 
     using Engine::Render::DrawCapture::Type::k_ConstantBytes;
@@ -74,6 +76,34 @@ namespace Engine::Render::DrawCapture::System
     auto IsNearAnyPoint(const Vec3& point, std::span<const Vec3> references, float radius) -> bool
     {
         return std::ranges::any_of(references, [&](const Vec3& reference) { return IsNearPoint(point, reference, radius); });
+    }
+
+    auto MeasureLateRead(const ReadTrace& present, const ReadTrace& late) -> LateMeasure
+    {
+        LateMeasure measure{};
+        if (!present.IsRead || !late.IsRead) return measure;
+
+        const float dx{ late.Node0[0] - present.Node0[0] };
+        const float dy{ late.Node0[1] - present.Node0[1] };
+        const float dz{ late.Node0[2] - present.Node0[2] };
+        measure.Distance = std::sqrt((dx * dx) + (dy * dy) + (dz * dz));
+        measure.IsTableChanged = present.Table != 0 && late.Table != 0 && present.Table != late.Table;
+        measure.IsStateChanged = present.Table != 0 && late.Table != 0 && (present.State[0] != late.State[0] || present.State[1] != late.State[1]);
+        return measure;
+    }
+
+    auto RecordLateRead(CloneFrameCounts& counts, const LateMeasure& measure) -> void
+    {
+        ++counts.LateReads;
+        counts.LateDistanceSum += measure.Distance;
+        counts.LateDistanceMax = (std::max)(counts.LateDistanceMax, measure.Distance);
+        if (measure.IsTableChanged) ++counts.TableChanged;
+        if (measure.IsStateChanged) ++counts.StateChanged;
+    }
+
+    auto RecordLateFailed(CloneFrameCounts& counts) -> void
+    {
+        ++counts.LateFailed;
     }
 
     auto CloneOffset(const Vec3& offset, std::uint32_t index) -> Vec3
@@ -227,9 +257,11 @@ namespace Engine::Render::DrawCapture::System
         std::uint64_t noList{ 0 };
         std::uint64_t withoutSlot{ 0 };
         std::uint64_t shortRejected{ 0 };
+        std::uint64_t lateReads{ 0 };
         std::array<std::uint64_t, k_MaxSetObjects> objectMatched{};
         double sumTranslation{ 0.0 };
         double sumRotation{ 0.0 };
+        double lateDistance{ 0.0 };
         double identify{ 0.0 };
         std::map<std::uint32_t, std::uint64_t> sizes{};
         double microseconds{ 0.0 };
@@ -253,6 +285,13 @@ namespace Engine::Render::DrawCapture::System
             withoutSlot += frame.MatchedWithoutSlot;
             shortRejected += frame.ShortListRejected;
             for (std::size_t object{ 0 }; object < objectMatched.size(); ++object) objectMatched[object] += frame.ObjectMatched[object];
+            if (frame.LateReads != 0) ++status.LateFrames;
+            if (frame.LateFailed != 0) ++status.LateFailedFrames;
+            if (frame.TableChanged != 0) ++status.TableChangedFrames;
+            if (frame.StateChanged != 0) ++status.StateChangedFrames;
+            lateReads += frame.LateReads;
+            lateDistance += frame.LateDistanceSum;
+            status.LateDistanceMax = (std::max)(status.LateDistanceMax, frame.LateDistanceMax);
             sumTranslation += frame.SumTranslationError;
             sumRotation += frame.SumRotationError;
             identify += frame.IdentifyMicroseconds;
@@ -292,6 +331,7 @@ namespace Engine::Render::DrawCapture::System
         status.MatchedWithoutSlot = Average(withoutSlot, count);
         status.ShortListRejected = Average(shortRejected, count);
         for (std::size_t object{ 0 }; object < objectMatched.size(); ++object) status.ObjectWrites[object] = Average(objectMatched[object], count);
+        status.LateDistanceMean = lateReads == 0 ? 0.0f : static_cast<float>(lateDistance / static_cast<double>(lateReads));
         status.MeanTranslationError = matched == 0 ? 0.0f : static_cast<float>(sumTranslation / static_cast<double>(matched));
         status.MeanRotationError = matched == 0 ? 0.0f : static_cast<float>(sumRotation / static_cast<double>(matched));
         status.IdentifyMicroseconds = static_cast<float>(identify / static_cast<double>(count));

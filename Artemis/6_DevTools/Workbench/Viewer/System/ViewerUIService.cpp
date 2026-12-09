@@ -77,6 +77,7 @@ namespace
     using Engine::Render::DrawCapture::System::DescribeCloneState;
     using Engine::Render::DrawCapture::System::DescribeModeStatus;
     using Engine::Render::DrawCapture::System::DescribePaletteSource;
+    using Engine::Render::DrawCapture::System::DescribeTargetReadPoint;
     using Engine::Render::DrawCapture::System::DescribePassMark;
     using Engine::Render::DrawCapture::System::DescribeCaptureState;
     using Engine::Render::DrawCapture::System::IsCaptureRunning;
@@ -86,6 +87,7 @@ namespace
     using Engine::Render::DrawCapture::Type::ListSummary;
     using Engine::Render::DrawCapture::Type::ObjectSummary;
     using Engine::Render::DrawCapture::Type::PaletteSource;
+    using Engine::Render::DrawCapture::Type::TargetReadPoint;
     using Engine::Render::DrawCapture::Type::PassAverage;
     using Engine::Render::DrawCapture::Type::k_MatchBins;
     using Engine::Render::DrawCapture::Type::k_MaxClones;
@@ -1112,6 +1114,21 @@ namespace DevTools::Workbench::Viewer::System
         StatusGuiService::ShowTooltip("Engine: the clone moves the palette the engine wrote. Mirror: the clone writes the skins computed from the matrices of the target in "
             "the object table (one tick old, so it can be a little jerky next to the original). Needs the match by content.");
 
+        const std::array<TargetReadPoint, 2> points{ TargetReadPoint::Present, TargetReadPoint::FirstWrite };
+        const std::string_view currentPoint{ DescribeTargetReadPoint(m_DrawCloneStore.GetReadPoint()) };
+        if (ImGui::BeginCombo("Clone: read target at", currentPoint.data()))
+        {
+            for (const TargetReadPoint point : points)
+            {
+                const std::string_view name{ DescribeTargetReadPoint(point) };
+                if (ImGui::Selectable(name.data(), point == m_DrawCloneStore.GetReadPoint())) m_DrawCloneStore.SetReadPoint(point);
+            }
+            ImGui::EndCombo();
+        }
+        StatusGuiService::ShowTooltip("When the clone reads the mirror, the slot and the skins of the target. Present: at the frame boundary, so they are the ones of the "
+            "frame that ended. First palette write: again at the first palette write of the frame that is drawn, with the context of the render thread at that moment, "
+            "which is what the draws of that frame read.");
+
         if (ImGui::Button("Dump palette map (one frame)")) m_DrawCloneStore.RequestDump();
         StatusGuiService::ShowTooltip("Writes the objects of the set (the target and its children), their models, the matrices and skins of the target and every palette "
             "written near the set in one frame, with the closest node of each entry and its place on the segment of the slot, to a file in the Captures folder of the "
@@ -1158,6 +1175,8 @@ namespace DevTools::Workbench::Viewer::System
         ImGui::TextDisabled("match error (engine palette vs the segment of the slot, or the mirror skin without one): translation max %.3f mean %.3f wu, rotation max %.3f mean %.3f", status.MaxTranslationError,
             status.MeanTranslationError, status.MaxRotationError, status.MeanRotationError);
         ImGui::TextDisabled("identification cpu per frame %.1f us, per identified write %.2f us", status.IdentifyMicroseconds, status.IdentifyMicrosecondsPerWrite);
+        ImGui::TextDisabled("late read: node 0 moved since Present mean %.3f max %.3f wu. Frames with it %u, late read failed %u, object table changed %u, state bytes 0 / 1 changed %u",
+            status.LateDistanceMean, status.LateDistanceMax, status.LateFrames, status.LateFailedFrames, status.TableChangedFrames, status.StateChangedFrames);
         if (!status.DumpPath.empty()) ImGui::TextDisabled("dump: %s", status.DumpPath.c_str());
     }
 

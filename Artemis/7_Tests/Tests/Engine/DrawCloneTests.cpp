@@ -30,6 +30,7 @@ namespace
     using Common::Math::Type::Vec3;
     using Engine::Base::Puppet::State::PuppetRequestStore;
     using Engine::Base::Puppet::Type::MirrorMatrices;
+    using Engine::Base::Puppet::Type::RenderContextView;
     using Engine::Base::Puppet::Type::NodeTranslations;
     using Engine::Render::DrawCapture::State::DrawCaptureStore;
     using Engine::Render::DrawCapture::State::DrawCloneStore;
@@ -47,6 +48,9 @@ namespace
     using Engine::Render::DrawCapture::System::IsListCovered;
     using Engine::Render::DrawCapture::System::MatchPaletteSet;
     using Engine::Render::DrawCapture::System::MeasureEntry;
+    using Engine::Render::DrawCapture::System::MeasureLateRead;
+    using Engine::Render::DrawCapture::System::RecordLateFailed;
+    using Engine::Render::DrawCapture::System::RecordLateRead;
     using Engine::Render::DrawCapture::System::OrderPaletteLists;
     using Engine::Render::DrawCapture::System::ReadModeLayout;
     using Engine::Render::DrawCapture::System::RecordMatch;
@@ -80,6 +84,9 @@ namespace
     using Engine::Render::DrawCapture::Type::DumpObject;
     using Engine::Render::DrawCapture::Type::EntryMeasure;
     using Engine::Render::DrawCapture::Type::DumpWrite;
+    using Engine::Render::DrawCapture::Type::LateMeasure;
+    using Engine::Render::DrawCapture::Type::ReadTrace;
+    using Engine::Render::DrawCapture::Type::TargetReadPoint;
     using Engine::Render::DrawCapture::Type::ObjectLinks;
     using Engine::Render::DrawCapture::Type::SetObject;
     using Engine::Render::DrawCapture::Type::ModeLayout;
@@ -1714,4 +1721,241 @@ TEST(DrawCloneTests, AShortListThatWouldHaveMatchedIsNotClonedAndIsCounted)
     EXPECT_FLOAT_EQ(status.UnmatchedWrites, 1.0f);
     EXPECT_FLOAT_EQ(status.ShortListRejected, 1.0f);
     EXPECT_FLOAT_EQ(status.MatchedWrites, 0.0f);
+}
+
+namespace
+{
+    // RE-G2c.3: a rig whose mirror of the target is read twice with different contexts. The read of Present sees node n at (10 + n / 2, 20, 30) with table 0xA000
+    // and state bytes 3 and 4, the late read sees it LateShift wu further in x with table 0xB000 and state bytes 5 and 6.
+    struct LateRig
+    {
+        CloneRig Rig{};
+        FakeMode Mode{ 0x0004, 3, { -1, -1 }, { { 1, 2 }, { 0 } } };
+        float LateShift{ 0.9f };
+        bool IsContextRead{ true };
+        std::uint32_t ContextReads{ 0 };
+
+        auto Fill(MirrorMatrices& output, float shift, std::uint64_t table, std::uint8_t first, std::uint8_t second) -> bool
+        {
+            output = MirrorMatrices{};
+            output.IsRead = true;
+            output.ModelTag = Mode.Tag;
+            for (std::uint32_t node{ 0 }; node < 3; ++node) output.Matrices.push_back(IdentityMatrix(10.0f + (static_cast<float>(node) * 0.5f) + shift, 20.0f, 30.0f));
+            output.ContextTable = table;
+            output.ContextState = { first, second, 0 };
+            return true;
+        }
+
+        // The palette of the first mesh (nodes 1 and 2, one matrix of padding) as the mirror of the read of Present, or of the late one, has it.
+        auto Palette(bool isLate) const -> std::vector<std::byte>
+        {
+            const float shift{ isLate ? LateShift : 0.0f };
+            return SkinBytes({ Skin(10.5f + shift, 20.0f, 30.0f), Skin(11.0f + shift, 20.0f, 30.0f) }, 1);
+        }
+
+        auto Create(TargetReadPoint point, D3D11_USAGE usage = D3D11_USAGE_DYNAMIC) -> bool
+        {
+            Rig.Sources = Mode.Sources();
+            Rig.Sources.ReadMatrices = [this](std::uint32_t handle, MirrorMatrices& output) { return handle == 0x10005 && this->Fill(output, 0.0f, 0xA000, 3, 4); };
+            Rig.Sources.ReadContext = [this]()
+            {
+                ++ContextReads;
+                RenderContextView view{ .IsRead = IsContextRead, .Table = 0xB000 };
+                view.State = { 5, 6, 0 };
+                return view;
+            };
+            Rig.Sources.ReadMatricesIn = [this](const RenderContextView& context, std::uint32_t handle, MirrorMatrices& output)
+            {
+                return context.IsRead && handle == 0x10005 && this->Fill(output, LateShift, context.Table, context.State[0], context.State[1]);
+            };
+            Rig.Clone.SetReadPoint(point);
+            if (!Rig.Create(144, usage)) return false;
+
+            Bind(Rig.Context(), Rig.Palette.Get());
+            Rig.Draw();
+            return true;
+        }
+    };
+}
+
+TEST(DrawCloneTests, TheFirstWriteOfTheFrameReadsTheSetOnceAndTheWriteMatchesTheMirrorOfThatMoment)
+{
+    LateRig late{};
+    if (!late.Create(TargetReadPoint::FirstWrite)) GTEST_SKIP() << "No software D3D11 device.";
+    CloneRig& rig{ late.Rig };
+    EXPECT_EQ(late.ContextReads, 0u);
+
+    // The palette is the one of the late mirror: it is 0.9 wu from the mirror of Present, which would not match, and exact against the late one.
+    rig.WriteByMap(late.Palette(true));
+    EXPECT_EQ(late.ContextReads, 1u);
+    const std::uint32_t before{ rig.Spied.Draws };
+    rig.Draw();
+    EXPECT_EQ(rig.Spied.Draws, before + 1 + 3);
+
+    // The second write of the frame does not read again.
+    rig.WriteByMap(late.Palette(true));
+    EXPECT_EQ(late.ContextReads, 1u);
+
+    rig.Clones->OnPresent();
+    const DrawCloneStatus status{ rig.Clone.GetStatus() };
+    EXPECT_FLOAT_EQ(status.MatchedWrites, 2.0f);
+    EXPECT_FLOAT_EQ(status.UnmatchedWrites, 0.0f);
+    EXPECT_NEAR(status.MaxTranslationError, 0.0f, 1.0e-5f);
+
+    // The measures: one frame with a late read, node 0 0.9 wu away, the table and the state bytes changed, nothing failed.
+    EXPECT_EQ(status.LateFrames, 1u);
+    EXPECT_EQ(status.LateFailedFrames, 0u);
+    EXPECT_EQ(status.TableChangedFrames, 1u);
+    EXPECT_EQ(status.StateChangedFrames, 1u);
+    EXPECT_NEAR(status.LateDistanceMean, 0.9f, 1.0e-4f);
+    EXPECT_NEAR(status.LateDistanceMax, 0.9f, 1.0e-4f);
+
+    // The next frame reads again: the flag is per frame.
+    rig.Clones->OnPresent();
+    rig.WriteByMap(late.Palette(true));
+    EXPECT_EQ(late.ContextReads, 2u);
+}
+
+TEST(DrawCloneTests, WithThePointAtPresentTheWriteMatchesTheOldMirrorAndNothingIsReadLate)
+{
+    LateRig late{};
+    if (!late.Create(TargetReadPoint::Present)) GTEST_SKIP() << "No software D3D11 device.";
+    CloneRig& rig{ late.Rig };
+
+    // The palette of the late mirror does not match the mirror of Present.
+    rig.WriteByMap(late.Palette(true));
+    rig.Draw();
+    rig.WriteByMap(late.Palette(false));
+    rig.Draw();
+
+    EXPECT_EQ(late.ContextReads, 0u);
+    rig.Clones->OnPresent();
+    const DrawCloneStatus status{ rig.Clone.GetStatus() };
+    EXPECT_FLOAT_EQ(status.MatchedWrites, 1.0f);
+    EXPECT_FLOAT_EQ(status.UnmatchedWrites, 1.0f);
+    EXPECT_EQ(status.LateFrames, 0u);
+    EXPECT_EQ(status.LateFailedFrames, 0u);
+}
+
+TEST(DrawCloneTests, ALateReadThatFailsKeepsTheSetOfPresentAndIsCounted)
+{
+    LateRig late{};
+    late.IsContextRead = false;
+    if (!late.Create(TargetReadPoint::FirstWrite)) GTEST_SKIP() << "No software D3D11 device.";
+    CloneRig& rig{ late.Rig };
+
+    // The set of Present is still there: its palette matches, the one of the late mirror does not.
+    rig.WriteByMap(late.Palette(false));
+    rig.Draw();
+    rig.WriteByMap(late.Palette(true));
+    rig.Draw();
+
+    rig.Clones->OnPresent();
+    const DrawCloneStatus status{ rig.Clone.GetStatus() };
+    EXPECT_EQ(late.ContextReads, 1u);
+    EXPECT_FLOAT_EQ(status.MatchedWrites, 1.0f);
+    EXPECT_FLOAT_EQ(status.UnmatchedWrites, 1.0f);
+    EXPECT_EQ(status.LateFrames, 0u);
+    EXPECT_EQ(status.LateFailedFrames, 1u);
+    EXPECT_EQ(status.TableChangedFrames, 0u);
+    EXPECT_EQ(status.Objects.size(), 1u);
+}
+
+TEST(DrawCloneTests, AnUpdateSubresourceIsAWriteLikeAnUnmapForTheLateRead)
+{
+    LateRig late{};
+    if (!late.Create(TargetReadPoint::FirstWrite, D3D11_USAGE_DEFAULT)) GTEST_SKIP() << "No software D3D11 device.";
+    CloneRig& rig{ late.Rig };
+
+    const std::vector<std::byte> palette{ late.Palette(true) };
+    rig.Context()->UpdateSubresource(rig.Palette.Get(), 0, nullptr, palette.data(), 0, 0);
+    rig.Clones->OnUpdateSubresource(rig.Context(), rig.Palette.Get(), 0, nullptr, palette.data());
+    EXPECT_EQ(late.ContextReads, 1u);
+
+    rig.Clones->OnUpdateSubresource(rig.Context(), rig.Palette.Get(), 0, nullptr, palette.data());
+    EXPECT_EQ(late.ContextReads, 1u);
+
+    rig.Clones->OnPresent();
+    const DrawCloneStatus status{ rig.Clone.GetStatus() };
+    EXPECT_FLOAT_EQ(status.MatchedWrites, 2.0f);
+    EXPECT_EQ(status.LateFrames, 1u);
+}
+
+TEST(DrawCloneTests, TheMeasuresOfTheLateReadHaveKnownValues)
+{
+    const ReadTrace present{ .IsRead = true, .Table = 0xA000, .State = { 1, 2, 0 }, .Node0 = { 1.0f, 2.0f, 3.0f } };
+    ReadTrace late{ .IsRead = true, .Table = 0xA000, .State = { 1, 2, 7 }, .Node0 = { 1.0f, 2.0f, 5.0f } };
+
+    // Same table and same bytes 0 and 1 (byte 2 is not compared): only the distance.
+    LateMeasure measure{ MeasureLateRead(present, late) };
+    EXPECT_FLOAT_EQ(measure.Distance, 2.0f);
+    EXPECT_FALSE(measure.IsTableChanged);
+    EXPECT_FALSE(measure.IsStateChanged);
+
+    late.Table = 0xB000;
+    late.State = { 1, 3, 0 };
+    measure = MeasureLateRead(present, late);
+    EXPECT_TRUE(measure.IsTableChanged);
+    EXPECT_TRUE(measure.IsStateChanged);
+
+    // A read without a table does not count as a change, and a read that failed measures nothing.
+    late.Table = 0;
+    measure = MeasureLateRead(present, late);
+    EXPECT_FALSE(measure.IsTableChanged);
+    EXPECT_FALSE(measure.IsStateChanged);
+    late.IsRead = false;
+    EXPECT_FLOAT_EQ(MeasureLateRead(present, late).Distance, 0.0f);
+
+    // The window: the mean is over the frames with a late read, the maximum over all, the frames are counted once each.
+    CloneFrameCounts first{};
+    RecordLateRead(first, LateMeasure{ .Distance = 0.1f, .IsTableChanged = true, .IsStateChanged = false });
+    RecordLateRead(first, LateMeasure{ .Distance = 0.3f, .IsTableChanged = true, .IsStateChanged = true });
+    CloneFrameCounts second{};
+    RecordLateFailed(second);
+    CloneFrameCounts third{};
+    const DrawCloneStatus status{ SummarizeCloneFrames({ first, second, third }, CloneState::Running) };
+    EXPECT_EQ(status.LateFrames, 1u);
+    EXPECT_EQ(status.LateFailedFrames, 1u);
+    EXPECT_EQ(status.TableChangedFrames, 1u);
+    EXPECT_EQ(status.StateChangedFrames, 1u);
+    EXPECT_NEAR(status.LateDistanceMean, 0.2f, 1.0e-6f);
+    EXPECT_NEAR(status.LateDistanceMax, 0.3f, 1.0e-6f);
+}
+
+TEST(DrawCloneTests, TheDumpOfAFrameTakesTheSetOfTheLateReadAndWritesBothReads)
+{
+    const std::filesystem::path folder{ std::filesystem::temp_directory_path() / "ArtemisLateReadDump" };
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+
+    LateRig late{};
+    late.Rig.Service.m_SettingsStore.SetAppDataDirectory(folder.string());
+    if (!late.Create(TargetReadPoint::FirstWrite)) GTEST_SKIP() << "No software D3D11 device.";
+    CloneRig& rig{ late.Rig };
+
+    // The dump is armed at the Present that takes the request, the next frame is the one that is dumped, the following Present writes the file.
+    rig.Clone.RequestDump();
+    rig.Clones->OnPresent();
+    rig.WriteByMap(late.Palette(true));
+    rig.Draw();
+    rig.Clones->OnPresent();
+
+    std::string text{};
+    for (const auto& entry : std::filesystem::directory_iterator(folder / "Captures"))
+    {
+        std::ifstream stream{ entry.path(), std::ios::binary };
+        text.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+    }
+    EXPECT_NE(text.find("REG2c.3 palette map"), std::string::npos);
+    EXPECT_NE(text.find("read point: First palette write"), std::string::npos);
+    EXPECT_NE(text.find("Present read: object table 0xa000 state bytes 3 4 0 node 0 of the target 10.0000 20.0000 30.0000"), std::string::npos);
+    EXPECT_NE(text.find("Late read: object table 0xb000 state bytes 5 6 0 node 0 of the target 10.9000 20.0000 30.0000"), std::string::npos);
+    EXPECT_NE(text.find("set used for the match: the late read"), std::string::npos);
+
+    // The matrices of the target in the file are the late ones (M[0] at x 10.9), and the write matched against them.
+    EXPECT_NE(text.find("10.9000"), std::string::npos);
+    EXPECT_NE(text.find("object 0 list 1"), std::string::npos);
+
+    std::error_code error{};
+    std::filesystem::remove_all(folder, error);
 }

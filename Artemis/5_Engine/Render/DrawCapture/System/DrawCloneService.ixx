@@ -5,6 +5,7 @@ module;
 
 export module Engine.Render.DrawCapture.System:CloneService;
 
+import Common.Engine.Type;
 import Common.Log.System;
 import Common.Math.Type;
 import Services.Settings.State;
@@ -14,6 +15,11 @@ import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.State;
 import Engine.Render.State;
 import std;
+
+namespace
+{
+    using Common::Engine::Type::k_NoHandle;
+}
 
 export namespace Engine::Render::DrawCapture::System
 {
@@ -46,6 +52,8 @@ export namespace Engine::Render::DrawCapture::System
         using PaletteDump = Engine::Render::DrawCapture::Type::PaletteDump;
         using PaletteShadow = Engine::Render::DrawCapture::Type::PaletteShadow;
         using PaletteShadows = Engine::Render::DrawCapture::Type::PaletteShadows;
+        using ReadTrace = Engine::Render::DrawCapture::Type::ReadTrace;
+        using RenderContextView = Engine::Base::Puppet::Type::RenderContextView;
         using ReadReferenceFunction = Engine::Render::DrawCapture::Type::ReadReferenceFunction;
         using SetObject = Engine::Render::DrawCapture::Type::SetObject;
         using TargetSources = Engine::Render::DrawCapture::Type::TargetSources;
@@ -142,6 +150,13 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<Vec3> m_NearPoints{};
         bool m_IsSkinned{ false };
 
+        // RE-G2c.3: the target of the frame (k_NoHandle when the clone does not follow one), whether the first palette write of the frame already read the set
+        // again, and what the set of Present was while the late read tries: its objects and what it saw of the target (kept when the late read fails).
+        std::uint32_t m_TargetSource{ k_NoHandle };
+        bool m_IsLateDone{ false };
+        std::vector<SetObject> m_PresentSet{};
+        ReadTrace m_PresentTrace{};
+
         // RE-G2c: the one frame dump.
         std::vector<std::byte> m_Identify{};
         std::int64_t m_IdentifyTicks{ 0 };
@@ -170,11 +185,17 @@ export namespace Engine::Render::DrawCapture::System
         auto RecordPalette(PaletteShadow& shadow, const void* data) -> void;
 
         // Reads the objects of the set (the target and its children), their models and their skins.
-        auto RefreshTarget(std::uint32_t source) -> void;
+        // param context: The context the set is read with, or null for the one of the last Sample of the probe (Present).
+        auto RefreshTarget(std::uint32_t source, const RenderContextView* context) -> void;
+
+        // RE-G2c.3: the first palette write of a frame reads the set again with the context of this thread now (point First palette write). A failure keeps the set of Present.
+        auto ReadTargetLate() -> void;
+        auto RebuildNearPoints() -> void;
+        auto CaptureDumpObjects() -> void;
 
         // Reads an object of the set into the slot of the set it takes (the next of m_SetCount).
         // return: Its links. Not read when the mirror does not have it.
-        auto ReadSetObject(std::uint32_t handle) -> ObjectLinks;
+        auto ReadSetObject(std::uint32_t handle, const RenderContextView* context) -> ObjectLinks;
 
         // return: The model of a tag. It is read the first time, and again every k_ModeRetryFrames frames while it does not read.
         auto AcquireMode(std::uint32_t tag) -> const ModeLayout&;

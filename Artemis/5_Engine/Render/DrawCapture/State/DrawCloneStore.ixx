@@ -10,6 +10,7 @@ namespace
 
     using Engine::Render::DrawCapture::Type::DrawCloneStatus;
     using Engine::Render::DrawCapture::Type::PaletteSource;
+    using Engine::Render::DrawCapture::Type::TargetReadPoint;
 }
 
 export namespace Engine::Render::DrawCapture::State
@@ -47,6 +48,10 @@ export namespace Engine::Render::DrawCapture::State
         auto SetPaletteSource(PaletteSource source) -> void;
         auto GetPaletteSource() const -> PaletteSource;
 
+        // RE-G2c.3: where the clone reads the set of the target: at the Present of the frame before, or late, at the first palette write of the frame (default).
+        auto SetReadPoint(TargetReadPoint point) -> void;
+        auto GetReadPoint() const -> TargetReadPoint;
+
         // RE-G2c: asks for the dump of one frame of palette writes. The render thread takes the request at its next Present.
         auto RequestDump() -> void;
         auto TakeDumpRequest() -> bool;
@@ -62,6 +67,7 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<float> m_OffsetZ{ 0.0f };
         std::atomic<bool> m_IsMatchByContent{ true };
         std::atomic<PaletteSource> m_PaletteSource{ PaletteSource::Engine };
+        std::atomic<TargetReadPoint> m_ReadPoint{ TargetReadPoint::FirstWrite };
         std::atomic<bool> m_IsDumpRequested{ false };
 
         mutable std::mutex m_Mutex{};
