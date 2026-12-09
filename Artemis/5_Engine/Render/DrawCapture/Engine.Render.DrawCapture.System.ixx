@@ -11,5 +11,6 @@ export import :PaletteMap;
 export import :TargetSet;
 export import :RecipeDecision;
 export import :RecipeObjects;
+export import :GpuTiming;
 export import :CloneService;
 export import :RecipeService;

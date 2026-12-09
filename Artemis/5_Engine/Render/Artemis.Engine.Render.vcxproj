@@ -107,6 +107,8 @@
     <ClCompile Include="DrawCapture\System\DrawRecipeService.ixx" />
     <ClCompile Include="DrawCapture\System\DrawRecipeObjects.cpp" />
     <ClCompile Include="DrawCapture\System\DrawRecipeObjects.ixx" />
+    <ClCompile Include="DrawCapture\System\DrawGpuTiming.cpp" />
+    <ClCompile Include="DrawCapture\System\DrawGpuTiming.ixx" />
     <ClCompile Include="DrawCapture\System\DrawCaptureService.cpp" />
     <ClCompile Include="DrawCapture\System\DrawCaptureService.ixx" />
     <ClCompile Include="DrawCapture\System\DrawCaptureShadow.cpp" />

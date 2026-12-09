@@ -5,6 +5,8 @@ module;
 
 export module Engine.Render.DrawCapture.System:RecipeService;
 
+import :GpuTiming;
+
 import Common.Engine.Type;
 import Common.Log.System;
 import Engine.Base.Puppet.State;
@@ -145,6 +147,9 @@ export namespace Engine::Render::DrawCapture::System
         std::map<std::uint64_t, TargetShape> m_TargetShapes{};
         std::map<std::uint64_t, TargetShape> m_DepthShapes{};
         std::uint32_t m_EmittedMask{ 0 };
+
+        // GPU time of the emissions and of the frame (IN.1), asked at each Present while the emission runs.
+        GpuTimer m_GpuTimer{};
 
         RecipeFrameCounts m_Counts{};
         std::int64_t m_EmitTicks{ 0 };

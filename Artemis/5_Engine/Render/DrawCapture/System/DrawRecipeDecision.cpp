@@ -259,6 +259,7 @@ namespace Engine::Render::DrawCapture::System
         double skipped{ 0 };
         double noSet{ 0 };
         double hazards{ 0 };
+        double ghosts{ 0 };
         double microseconds{ 0 };
         for (const RecipeFrameCounts& frame : frames)
         {
@@ -267,6 +268,7 @@ namespace Engine::Render::DrawCapture::System
             skipped += frame.SkippedDraws;
             noSet += frame.NoSet;
             hazards += frame.SrvHazards;
+            ghosts += frame.Ghosts;
             microseconds += frame.Microseconds;
         }
 
@@ -277,6 +279,8 @@ namespace Engine::Render::DrawCapture::System
         status.NoSetPerFrame = static_cast<float>(noSet / count);
         status.SrvHazardsPerFrame = static_cast<float>(hazards / count);
         status.MicrosecondsPerFrame = static_cast<float>(microseconds / count);
+        status.GhostsPerFrame = static_cast<float>(ghosts / count);
+        status.MicrosecondsPerGhost = ghosts > 0 ? static_cast<float>(microseconds / ghosts) : 0.0f;
         status.MicrosecondsPerDraw = draws > 0 ? static_cast<float>(microseconds / draws) : 0.0f;
         return status;
     }

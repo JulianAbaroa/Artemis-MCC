@@ -681,8 +681,8 @@ export namespace Engine::Render::DrawCapture::Type
 
     // Palette buffers that are known at once, clones of a draw, draws emitted by the clone in a frame.
     inline constexpr std::size_t k_MaxPaletteBuffers{ 64 };
-    inline constexpr std::uint32_t k_MaxClones{ 64 };
-    inline constexpr std::uint32_t k_MaxCloneDraws{ 20000 };
+    inline constexpr std::uint32_t k_MaxClones{ 256 };
+    inline constexpr std::uint32_t k_MaxCloneDraws{ 32768 };
 
     // A palette whose first matrix is this close (wu) to the reference of the target belongs to the target.
     inline constexpr float k_TargetRadius{ 1.5f };
@@ -1427,6 +1427,77 @@ export namespace Engine::Render::DrawCapture::Type
         std::size_t Shape{ 0 };
     };
 
+    // Where the ghosts of the recipe go (IN.1): Line puts ghost i at i times the offset, Grid on a square grid of ceil(sqrt(N)) columns.
+    enum class GhostPlacement : std::uint8_t
+    {
+        Line,
+        Grid
+    };
+
+    // Frames of GPU timing queries in flight at once, and the emissions of a frame that can be timed (one per shape of the recipe).
+    inline constexpr std::size_t k_GpuRingFrames{ 8 };
+    inline constexpr std::size_t k_GpuMaxEmissions{ k_RecipeMaxShapes };
+
+    // What a slot of the GPU timing ring is doing (IN.1).
+    enum class GpuSlotState : std::uint8_t
+    {
+        Free,
+        Open,
+        Pending
+    };
+
+    // The raw answers of the queries of one frame: the ticks of the start and the end (the two Presents) and of each emission of the recipe.
+    struct GpuFrameStamps
+    {
+        std::uint64_t Frequency{ 0 };
+        bool IsDisjoint{ false };
+        std::uint64_t FrameBegin{ 0 };
+        std::uint64_t FrameEnd{ 0 };
+        std::vector<std::pair<std::uint64_t, std::uint64_t>> Emissions{};
+    };
+
+    // What a frame of GPU timing gave: milliseconds of the whole frame (between the two Presents) and of the emissions of the recipe added up.
+    struct GpuFrameTime
+    {
+        float FrameMs{ 0.0f };
+        float RecipeMs{ 0.0f };
+    };
+
+    // Why a frame of GPU timing was used or discarded.
+    enum class GpuFrameKind : std::uint8_t
+    {
+        Used,
+        Disjoint,
+        NoAnswer
+    };
+
+    struct GpuFrameOutcome
+    {
+        GpuFrameKind Kind{ GpuFrameKind::NoAnswer };
+        GpuFrameTime Time{};
+    };
+
+    // Frames of GPU timing used and discarded since the timing started.
+    struct GpuTimingCounts
+    {
+        std::uint32_t Used{ 0 };
+        std::uint32_t Disjoint{ 0 };
+        std::uint32_t NoAnswer{ 0 };
+    };
+
+    // What the panel shows of the GPU timing: the average of the last k_CloneWindowFrames used frames, their maximum and the frames discarded.
+    struct GpuTimingStatus
+    {
+        bool IsAvailable{ true };
+        std::uint32_t Samples{ 0 };
+        float RecipeMs{ 0.0f };
+        float RecipeMsMax{ 0.0f };
+        float FrameMs{ 0.0f };
+        float FrameMsMax{ 0.0f };
+        float RecipeMsPerGhost{ 0.0f };
+        GpuTimingCounts Counts{};
+    };
+
     // Counters of one frame of the emission, and the average the panel shows.
     struct RecipeFrameCounts
     {
@@ -1504,6 +1575,9 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t MissingHooks{ 0 };
         float MicrosecondsPerFrame{ 0.0f };
         float MicrosecondsPerDraw{ 0.0f };
+        float GhostsPerFrame{ 0.0f };
+        float MicrosecondsPerGhost{ 0.0f };
+        GpuTimingStatus Gpu{};
         bool IsTargetHidden{ false };
 
         // A line the panel shows under the state (why a recipe was refused), or empty.

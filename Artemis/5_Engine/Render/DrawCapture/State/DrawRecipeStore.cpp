@@ -7,6 +7,7 @@ import std;
 namespace
 {
     using Engine::Render::DrawCapture::Type::DrawRecipeStatus;
+    using Engine::Render::DrawCapture::Type::GhostPlacement;
     using Engine::Render::DrawCapture::Type::MakeDrawSwitchKey;
     using Engine::Render::DrawCapture::Type::RecipeSwitches;
 }
@@ -31,6 +32,16 @@ namespace Engine::Render::DrawCapture::State
     auto DrawRecipeStore::IsHideTarget() const -> bool
     {
         return m_IsHideTarget.load(std::memory_order_relaxed);
+    }
+
+    auto DrawRecipeStore::SetPlacement(GhostPlacement placement) -> void
+    {
+        m_Placement.store(placement, std::memory_order_release);
+    }
+
+    auto DrawRecipeStore::GetPlacement() const -> GhostPlacement
+    {
+        return m_Placement.load(std::memory_order_relaxed);
     }
 
     auto DrawRecipeStore::SetMissingHooks(std::uint32_t mask) -> void
