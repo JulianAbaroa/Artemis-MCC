@@ -48,6 +48,8 @@ export namespace Engine::Render
                 [&probe = base.m_RenderProbeService](std::uint32_t handle) { return probe.ReadMirrorNodes(handle); },
                 TargetSources{
                     .ReadMatrices = [&probe = base.m_RenderProbeService](std::uint32_t handle, auto& output) { return probe.ReadMirrorMatrices(handle, output); },
+                    .ReadContext = [&probe = base.m_RenderProbeService, &clock = base.m_FrameClockReader]() { return probe.ReadContextView(clock.ReadOwnContext()); },
+                    .ReadMatricesIn = [&probe = base.m_RenderProbeService](const auto& context, std::uint32_t handle, auto& output) { return probe.ReadMirrorMatricesIn(context, handle, output); },
                     .ResolveTag = [&probe = base.m_RenderProbeService](std::uint32_t tag) { return probe.ResolveTag(tag); },
                     .ResolveData = [&probe = base.m_RenderProbeService](std::uint32_t dir) { return probe.ResolveTagData(dir); },
                     .Read = [&probe = base.m_RenderProbeService](std::uintptr_t address, void* destination, std::size_t bytes) { return probe.ReadMemory(address, destination, bytes); } }),

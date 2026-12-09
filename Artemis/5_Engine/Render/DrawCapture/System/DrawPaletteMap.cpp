@@ -36,8 +36,10 @@ namespace
     using Engine::Render::DrawCapture::Type::PaletteMatch;
     using Engine::Render::DrawCapture::Type::PaletteSource;
     using Engine::Render::DrawCapture::Type::ReadLinksFunction;
+    using Engine::Render::DrawCapture::Type::ReadTrace;
     using Engine::Render::DrawCapture::Type::SetObject;
     using Engine::Render::DrawCapture::Type::SkinMatrix;
+    using Engine::Render::DrawCapture::Type::TargetReadPoint;
     using Engine::Render::DrawCapture::Type::TargetSources;
 
     using Engine::Render::DrawCapture::Type::k_ListSummaryMax;
@@ -564,10 +566,34 @@ namespace Engine::Render::DrawCapture::System
         return "unknown";
     }
 
+    auto DescribeTargetReadPoint(TargetReadPoint point) -> std::string_view
+    {
+        switch (point)
+        {
+        case TargetReadPoint::Present: return "Present";
+        case TargetReadPoint::FirstWrite: return "First palette write";
+        }
+        return "unknown";
+    }
+
     auto FormatPaletteDump(const PaletteDump& dump) -> std::string
     {
         std::string text{};
-        text += "REG2c.2 palette map (one frame)\n";
+        text += "REG2c.3 palette map (one frame)\n";
+        text += std::format("read point: {}\n", DescribeTargetReadPoint(dump.ReadPoint));
+        const auto traceRow = [&](std::string_view title, const ReadTrace& trace)
+        {
+            if (!trace.IsRead)
+            {
+                text += std::format("{} read: none\n", title);
+                return;
+            }
+            text += std::format("{} read: object table {:#x} state bytes {} {} {} node 0 of the target {:.4f} {:.4f} {:.4f}\n", title, trace.Table, trace.State[0], trace.State[1],
+                trace.State[2], trace.Node0[0], trace.Node0[1], trace.Node0[2]);
+        };
+        traceRow("Present", dump.Present);
+        traceRow("Late", dump.Late);
+        text += std::format("set used for the match: {}\n", dump.Late.IsRead ? "the late read" : "the read of Present");
         text += std::format("objects of the set: {} (the target first)\n", dump.Objects.size());
 
         for (std::size_t index{ 0 }; index < dump.Objects.size(); ++index)

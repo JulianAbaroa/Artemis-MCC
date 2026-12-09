@@ -11,6 +11,7 @@ namespace
 
     using Engine::Render::DrawCapture::Type::DrawCloneStatus;
     using Engine::Render::DrawCapture::Type::PaletteSource;
+    using Engine::Render::DrawCapture::Type::TargetReadPoint;
 
     using Engine::Render::DrawCapture::Type::k_MaxClones;
 }
@@ -67,6 +68,16 @@ namespace Engine::Render::DrawCapture::State
     auto DrawCloneStore::GetPaletteSource() const -> PaletteSource
     {
         return m_PaletteSource.load(std::memory_order_relaxed);
+    }
+
+    auto DrawCloneStore::SetReadPoint(TargetReadPoint point) -> void
+    {
+        m_ReadPoint.store(point, std::memory_order_relaxed);
+    }
+
+    auto DrawCloneStore::GetReadPoint() const -> TargetReadPoint
+    {
+        return m_ReadPoint.load(std::memory_order_relaxed);
     }
 
     auto DrawCloneStore::RequestDump() -> void

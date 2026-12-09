@@ -84,6 +84,8 @@ export namespace Engine::Render::DrawCapture::System
 
     auto DescribePaletteSource(Engine::Render::DrawCapture::Type::PaletteSource source) -> std::string_view;
 
+    auto DescribeTargetReadPoint(Engine::Render::DrawCapture::Type::TargetReadPoint point) -> std::string_view;
+
     // return: The text of the RE-G2c file: the model, the matrices and inverses of the mirror and the skins, and every write near the target of the frame with the
     // list it matched and, for each entry, the closest node of all of them, marked where it is not the one of the list.
     auto FormatPaletteDump(const Engine::Render::DrawCapture::Type::PaletteDump& dump) -> std::string;

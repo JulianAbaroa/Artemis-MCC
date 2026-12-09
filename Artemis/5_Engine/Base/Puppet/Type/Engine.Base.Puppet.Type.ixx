@@ -378,6 +378,11 @@ export namespace Engine::Base::Puppet::Type
         bool HasSlot{ false };
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> SlotCurrent{};
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> SlotPrevious{};
+
+        // RE-G2c.3: the context the object was read with: the address of its object table (the mirror the render reads, one of two copies) and the render state
+        // bytes (0 and 1 name the frames of the slot). Zero when the read did not get that far.
+        std::uint64_t ContextTable{ 0 };
+        std::array<std::uint8_t, 3> ContextState{};
     };
 
     // The distances that say whether what the probe writes reaches the mirror: mirror to game, and game to source plus delta, for both nodes.
