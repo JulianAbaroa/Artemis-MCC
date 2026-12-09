@@ -84,6 +84,7 @@ namespace
     using Engine::Render::DrawCapture::Type::DrawCaptureStatus;
     using Engine::Render::DrawCapture::Type::DrawCloneStatus;
     using Engine::Render::DrawCapture::Type::ListSummary;
+    using Engine::Render::DrawCapture::Type::ObjectSummary;
     using Engine::Render::DrawCapture::Type::PaletteSource;
     using Engine::Render::DrawCapture::Type::PassAverage;
     using Engine::Render::DrawCapture::Type::k_MatchBins;
@@ -1112,8 +1113,9 @@ namespace DevTools::Workbench::Viewer::System
             "the object table (one tick old, so it can be a little jerky next to the original). Needs the match by content.");
 
         if (ImGui::Button("Dump palette map (one frame)")) m_DrawCloneStore.RequestDump();
-        StatusGuiService::ShowTooltip("Writes the model, the matrices and skins of the target and every palette written near it in one frame, with the closest node of "
-            "each entry, to a file in the Captures folder of the Artemis folder. The clone must be running.");
+        StatusGuiService::ShowTooltip("Writes the objects of the set (the target and its children), their models, the matrices and skins of the target and every palette "
+            "written near the set in one frame, with the closest node of each entry and its place on the segment of the slot, to a file in the Captures folder of the "
+            "Artemis folder. The clone must be running.");
 
         const DrawCloneStatus status{ m_DrawCloneStore.GetStatus() };
         const std::string_view state{ DescribeCloneState(status.State) };
@@ -1140,12 +1142,20 @@ namespace DevTools::Workbench::Viewer::System
 
         ImGui::TextDisabled("writes near per frame: matched %.1f, unmatched %.1f, without own data %.1f. Draws not cloned for lack of a list %.1f", status.MatchedWrites,
             status.UnmatchedWrites, status.FallbackWrites, status.NoListDraws);
+        ImGui::TextDisabled("match without slot (against the mirror, wide tolerance) %.1f, short list rejected %.1f", status.MatchedWithoutSlot, status.ShortListRejected);
+
+        for (const ObjectSummary& object : status.Objects)
+        {
+            const std::string_view objectMode{ DescribeModeStatus(object.Status) };
+            ImGui::TextDisabled("  object %#x: model %#x (%.*s), nodes %u, slot %s, writes matched per frame %.1f", object.Handle, object.Tag, static_cast<int>(objectMode.size()),
+                objectMode.data(), object.NodeCount, object.HasSlot ? "yes" : "no", object.Writes);
+        }
 
         std::string sizes{};
         for (std::size_t index{ 0 }; index < status.Matches.size() && index < k_MatchBins; ++index) sizes += std::format(" {}:{:.1f}", status.Matches[index].Count, status.Matches[index].Times);
         if (!sizes.empty()) ImGui::TextDisabled("matches per frame by matrices:%s", sizes.c_str());
 
-        ImGui::TextDisabled("match error (engine palette vs own skin): translation max %.3f mean %.3f wu, rotation max %.3f mean %.3f", status.MaxTranslationError,
+        ImGui::TextDisabled("match error (engine palette vs the segment of the slot, or the mirror skin without one): translation max %.3f mean %.3f wu, rotation max %.3f mean %.3f", status.MaxTranslationError,
             status.MeanTranslationError, status.MaxRotationError, status.MeanRotationError);
         ImGui::TextDisabled("identification cpu per frame %.1f us, per identified write %.2f us", status.IdentifyMicroseconds, status.IdentifyMicrosecondsPerWrite);
         if (!status.DumpPath.empty()) ImGui::TextDisabled("dump: %s", status.DumpPath.c_str());

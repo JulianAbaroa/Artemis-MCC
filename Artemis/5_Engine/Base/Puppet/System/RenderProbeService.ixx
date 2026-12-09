@@ -91,10 +91,11 @@ export namespace Engine::Base::Puppet::System
         // return: The nodes, not read when there was no Sample yet or the handle is not alive in the mirror.
         auto ReadMirrorNodes(std::uint32_t handle) -> Engine::Base::Puppet::Type::NodeTranslations;
 
-        // Reads every node matrix of an object in the mirror the render reads (the same entry ReadMirrorNodes looks up) and the tag of its model in the slot of the
-        // current frame of the interpolation buffer (TEMPORAL RE-G2c, D424).
-        // param output: Filled in place (its vector is reused between calls).
-        // return: Whether the matrices were read. The model tag is 0 when the slot does not hold the object, with the matrices read.
+        // Reads every node matrix of an object in the mirror the render reads (the same entry ReadMirrorNodes looks up) and the tag of its render model (TEMPORAL RE-G2c,
+        // D424). RE-G2c.2 adds the child and the next sibling of the object and, when the slot of
+        // both frames holds the object, the matrices of the two frames.
+        // param output: Filled in place (its vectors are reused between calls).
+        // return: Whether the matrices were read. The model tag is 0 when it was not found, the slot fields are empty when there is no valid slot.
         auto ReadMirrorMatrices(std::uint32_t handle, Engine::Base::Puppet::Type::MirrorMatrices& output) -> bool;
 
         // return: The address a dir (a tag block or data reference of the tag hierarchy) points to, or 0 when it is not valid or the tag globals are not known.
@@ -110,6 +111,7 @@ export namespace Engine::Base::Puppet::System
 
     private:
         auto ReadModule() -> std::uintptr_t;
+        auto ReadSlotFrames(std::uint32_t handle, Engine::Base::Puppet::Type::MirrorMatrices& output) -> void;
         auto ReadTagGlobals() -> TagGlobals;
         auto ReadCache(std::uintptr_t module) -> RenderCacheSample;
         auto ReadNodes(const Engine::Base::Puppet::Type::RenderContextView& context, std::uint32_t handle) -> Engine::Base::Puppet::Type::NodeTranslations;

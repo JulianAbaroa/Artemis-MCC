@@ -30,6 +30,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxCloneDraws;
     using Engine::Render::DrawCapture::Type::k_MaxClones;
     using Engine::Render::DrawCapture::Type::k_MaxPaletteBuffers;
+    using Engine::Render::DrawCapture::Type::k_MaxSetObjects;
     using Engine::Render::DrawCapture::Type::k_MaxPaletteBytes;
     using Engine::Render::DrawCapture::Type::k_PaletteStride;
 
@@ -68,6 +69,11 @@ namespace Engine::Render::DrawCapture::System
         const float dy{ point.Y - reference.Y };
         const float dz{ point.Z - reference.Z };
         return dx * dx + dy * dy + dz * dz <= radius * radius;
+    }
+
+    auto IsNearAnyPoint(const Vec3& point, std::span<const Vec3> references, float radius) -> bool
+    {
+        return std::ranges::any_of(references, [&](const Vec3& reference) { return IsNearPoint(point, reference, radius); });
     }
 
     auto CloneOffset(const Vec3& offset, std::uint32_t index) -> Vec3
@@ -219,6 +225,9 @@ namespace Engine::Render::DrawCapture::System
         std::uint64_t unmatched{ 0 };
         std::uint64_t fallback{ 0 };
         std::uint64_t noList{ 0 };
+        std::uint64_t withoutSlot{ 0 };
+        std::uint64_t shortRejected{ 0 };
+        std::array<std::uint64_t, k_MaxSetObjects> objectMatched{};
         double sumTranslation{ 0.0 };
         double sumRotation{ 0.0 };
         double identify{ 0.0 };
@@ -241,6 +250,9 @@ namespace Engine::Render::DrawCapture::System
             unmatched += frame.UnmatchedWrites;
             fallback += frame.FallbackWrites;
             noList += frame.NoListDraws;
+            withoutSlot += frame.MatchedWithoutSlot;
+            shortRejected += frame.ShortListRejected;
+            for (std::size_t object{ 0 }; object < objectMatched.size(); ++object) objectMatched[object] += frame.ObjectMatched[object];
             sumTranslation += frame.SumTranslationError;
             sumRotation += frame.SumRotationError;
             identify += frame.IdentifyMicroseconds;
@@ -277,6 +289,9 @@ namespace Engine::Render::DrawCapture::System
         status.UnmatchedWrites = Average(unmatched, count);
         status.FallbackWrites = Average(fallback, count);
         status.NoListDraws = Average(noList, count);
+        status.MatchedWithoutSlot = Average(withoutSlot, count);
+        status.ShortListRejected = Average(shortRejected, count);
+        for (std::size_t object{ 0 }; object < objectMatched.size(); ++object) status.ObjectWrites[object] = Average(objectMatched[object], count);
         status.MeanTranslationError = matched == 0 ? 0.0f : static_cast<float>(sumTranslation / static_cast<double>(matched));
         status.MeanRotationError = matched == 0 ? 0.0f : static_cast<float>(sumRotation / static_cast<double>(matched));
         status.IdentifyMicroseconds = static_cast<float>(identify / static_cast<double>(count));

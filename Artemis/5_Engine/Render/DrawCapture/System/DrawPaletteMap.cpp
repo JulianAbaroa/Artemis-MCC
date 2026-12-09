@@ -6,6 +6,7 @@ module Engine.Render.DrawCapture.System;
 import :PaletteMap;
 import :Decision;
 
+import Common.Engine.Type;
 import Common.Math.Type;
 import Blam.Layout.Object.Type;
 import std;
@@ -13,10 +14,16 @@ import std;
 namespace
 {
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Common::Engine::Type::k_NoHandle;
     using Common::Math::Type::Vec3;
 
+    using Engine::Render::DrawCapture::System::MeasureEntry;
+
     using Engine::Render::DrawCapture::Type::CloneFrameCounts;
+    using Engine::Render::DrawCapture::Type::DumpObject;
     using Engine::Render::DrawCapture::Type::DumpWrite;
+    using Engine::Render::DrawCapture::Type::EntryMeasure;
+    using Engine::Render::DrawCapture::Type::ObjectLinks;
     using Engine::Render::DrawCapture::Type::ListSummary;
     using Engine::Render::DrawCapture::Type::MatchTally;
     using Engine::Render::DrawCapture::Type::ModeLayout;
@@ -28,6 +35,8 @@ namespace
     using Engine::Render::DrawCapture::Type::PaletteList;
     using Engine::Render::DrawCapture::Type::PaletteMatch;
     using Engine::Render::DrawCapture::Type::PaletteSource;
+    using Engine::Render::DrawCapture::Type::ReadLinksFunction;
+    using Engine::Render::DrawCapture::Type::SetObject;
     using Engine::Render::DrawCapture::Type::SkinMatrix;
     using Engine::Render::DrawCapture::Type::TargetSources;
 
@@ -43,9 +52,14 @@ namespace
     using Engine::Render::DrawCapture::Type::k_ModeNodeMapsOffset;
     using Engine::Render::DrawCapture::Type::k_ModeNodesOffset;
     using Engine::Render::DrawCapture::Type::k_ModeNodeSize;
+    using Engine::Render::DrawCapture::Type::k_CoverageDivisor;
     using Engine::Render::DrawCapture::Type::k_MatchBins;
     using Engine::Render::DrawCapture::Type::k_MatchRotation;
     using Engine::Render::DrawCapture::Type::k_MatchTranslation;
+    using Engine::Render::DrawCapture::Type::k_MaxSetDepth;
+    using Engine::Render::DrawCapture::Type::k_MaxSetObjects;
+    using Engine::Render::DrawCapture::Type::k_MirrorMatchRotation;
+    using Engine::Render::DrawCapture::Type::k_MirrorMatchTranslation;
     using Engine::Render::DrawCapture::Type::k_PaletteStride;
 
     // The nodes and the meshes a model may have (the interpolation slot holds at most 255 matrices).
@@ -55,6 +69,12 @@ namespace
     // Elements of a float3x4 that are rotation times scale (the others of each row are the translation).
     constexpr std::array<std::size_t, 9> k_RotationElements{ 0, 1, 2, 4, 5, 6, 8, 9, 10 };
     constexpr std::array<std::size_t, 3> k_TranslationElements{ 3, 7, 11 };
+
+    // A segment whose ends are this close (squared distance over the 12 elements) is a point.
+    constexpr float k_DegenerateSegment{ 1.0e-12f };
+
+    // Most siblings read in one chain of children: a chain longer than the set cannot be a real one.
+    constexpr std::size_t k_MaxSiblingChain{ k_MaxSetObjects };
 
     struct BlockHeader
     {
@@ -85,24 +105,61 @@ namespace
         return address != 0 && sources.Read(address, output.data(), bytes);
     }
 
-    // return: The distance of the translation and the largest difference of the rotation elements between a palette entry and a skin.
-    auto Compare(std::span<const std::byte> palette, std::size_t entry, const SkinMatrix& skin) -> std::pair<float, float>
+    struct Tolerance
     {
-        std::array<float, 12> values{};
-        std::memcpy(values.data(), palette.data() + (entry * k_PaletteStride), k_PaletteStride);
+        float Translation{ 0.0f };
+        float Rotation{ 0.0f };
+    };
 
-        const float dx{ values[k_TranslationElements[0]] - skin.Values[k_TranslationElements[0]] };
-        const float dy{ values[k_TranslationElements[1]] - skin.Values[k_TranslationElements[1]] };
-        const float dz{ values[k_TranslationElements[2]] - skin.Values[k_TranslationElements[2]] };
-
-        float rotation{ 0.0f };
-        for (const std::size_t element : k_RotationElements) rotation = (std::max)(rotation, std::fabs(values[element] - skin.Values[element]));
-        return { std::sqrt(dx * dx + dy * dy + dz * dz), rotation };
+    // return: The tolerance of an object: the narrow one when the skins of its slot are the ends of the segment, the wide one when the mirror (one tick old) is all there is.
+    auto ToleranceOf(const SetObject& object) -> Tolerance
+    {
+        return object.HasSlot ? Tolerance{ .Translation = k_MatchTranslation, .Rotation = k_MatchRotation } :
+            Tolerance{ .Translation = k_MirrorMatchTranslation, .Rotation = k_MirrorMatchRotation };
     }
 
-    auto Score(float translation, float rotation) -> float
+    // return: The two ends of the segment a node moves along: the skins of the slot, or the one of the mirror twice. Null when the node has no skin.
+    auto SegmentOf(const SetObject& object, std::size_t node) -> std::pair<const SkinMatrix*, const SkinMatrix*>
     {
-        return (std::max)(translation / k_MatchTranslation, rotation / k_MatchRotation);
+        if (object.HasSlot && node < object.SlotCurrent.size() && node < object.SlotPrevious.size()) return { &object.SlotCurrent[node], &object.SlotPrevious[node] };
+        if (node < object.Skins.size()) return { &object.Skins[node], &object.Skins[node] };
+        return { nullptr, nullptr };
+    }
+
+    auto Score(float translation, float rotation, const Tolerance& tolerance) -> float
+    {
+        return (std::max)(translation / tolerance.Translation, rotation / tolerance.Rotation);
+    }
+
+    // return: Whether an object can be matched against: its model was read and its skins computed.
+    auto IsMatchable(const SetObject& object) -> bool
+    {
+        return object.IsSkinned && object.Mode != nullptr && object.Mode->Status == ModeStatus::Ok;
+    }
+
+    struct ListFit
+    {
+        bool IsFit{ false };
+        float Translation{ 0.0f };
+        float Rotation{ 0.0f };
+    };
+
+    // return: Whether every entry j of the palette is within the tolerance of the segment of node list[j] of the object, and the largest errors.
+    auto FitList(const SetObject& object, const PaletteList& list, std::span<const std::byte> palette) -> ListFit
+    {
+        const Tolerance tolerance{ ToleranceOf(object) };
+        ListFit fit{ .IsFit = true };
+        for (std::size_t entry{ 0 }; entry < list.Nodes.size(); ++entry)
+        {
+            const auto [first, second] = SegmentOf(object, list.Nodes[entry]);
+            if (first == nullptr) return ListFit{};
+
+            const EntryMeasure measure{ MeasureEntry(palette, entry, *first, *second) };
+            if (measure.Translation > tolerance.Translation || measure.Rotation > tolerance.Rotation) return ListFit{};
+            fit.Translation = (std::max)(fit.Translation, measure.Translation);
+            fit.Rotation = (std::max)(fit.Rotation, measure.Rotation);
+        }
+        return fit;
     }
 
     auto FormatMatrix(const BoneMatrix& matrix) -> std::string
@@ -206,6 +263,54 @@ namespace Engine::Render::DrawCapture::System
         return order;
     }
 
+    auto CollectSetObjects(std::uint32_t root, const ReadLinksFunction& readLinks) -> std::size_t
+    {
+        std::vector<std::uint32_t> taken{};
+
+        // Reads an object and takes it, then takes its children and theirs down to k_MaxSetDepth, each level along the chain of siblings.
+        // return: The links of the object, none when it was not taken (a handle already taken, the cap, or not read).
+        const std::function<std::optional<ObjectLinks>(std::uint32_t, std::size_t)> take = [&](std::uint32_t handle, std::size_t depth) -> std::optional<ObjectLinks>
+        {
+            if (taken.size() >= k_MaxSetObjects || handle == k_NoHandle || std::ranges::find(taken, handle) != taken.end()) return std::nullopt;
+
+            const ObjectLinks links{ readLinks(handle) };
+            if (!links.IsRead) return std::nullopt;
+
+            taken.push_back(handle);
+            std::uint32_t child{ depth < k_MaxSetDepth ? links.Child : k_NoHandle };
+            for (std::size_t chain{ 0 }; chain < k_MaxSiblingChain; ++chain)
+            {
+                const std::optional<ObjectLinks> childLinks{ take(child, depth + 1) };
+                if (!childLinks) break;
+                child = childLinks->NextSibling;
+            }
+            return links;
+        };
+
+        take(root, 0);
+        return taken.size();
+    }
+
+    auto ComputeObjectSkins(SetObject& object) -> void
+    {
+        object.IsSkinned = false;
+        object.HasSlot = false;
+        object.Skins.clear();
+        object.SlotCurrent.clear();
+        object.SlotPrevious.clear();
+        if (object.Mode == nullptr || !object.Mirror.IsRead) return;
+
+        object.IsSkinned = ComputeSkins(object.Mirror.Matrices, *object.Mode, object.Skins);
+        if (!object.IsSkinned || !object.Mirror.HasSlot) return;
+
+        object.HasSlot = ComputeSkins(object.Mirror.SlotCurrent, *object.Mode, object.SlotCurrent) && ComputeSkins(object.Mirror.SlotPrevious, *object.Mode, object.SlotPrevious);
+        if (!object.HasSlot)
+        {
+            object.SlotCurrent.clear();
+            object.SlotPrevious.clear();
+        }
+    }
+
     auto ReadModeLayout(const TargetSources& sources, std::uint32_t tag) -> ModeLayout
     {
         ModeLayout mode{ .Tag = tag };
@@ -273,57 +378,105 @@ namespace Engine::Render::DrawCapture::System
         return mode;
     }
 
-    auto MatchPalette(const ModeLayout& mode, std::span<const SkinMatrix> skins, std::span<const std::byte> palette) -> PaletteMatch
+    auto MeasureEntry(std::span<const std::byte> palette, std::size_t entry, const SkinMatrix& first, const SkinMatrix& second) -> EntryMeasure
+    {
+        std::array<float, 12> values{};
+        if ((entry + 1) * k_PaletteStride <= palette.size()) std::memcpy(values.data(), palette.data() + (entry * k_PaletteStride), k_PaletteStride);
+
+        float lengthSquared{ 0.0f };
+        float projection{ 0.0f };
+        for (std::size_t element{ 0 }; element < values.size(); ++element)
+        {
+            const float step{ second.Values[element] - first.Values[element] };
+            lengthSquared += step * step;
+            projection += (values[element] - first.Values[element]) * step;
+        }
+
+        const float t{ lengthSquared > k_DegenerateSegment ? std::clamp(projection / lengthSquared, 0.0f, 1.0f) : 0.0f };
+        const auto pointAt = [&](std::size_t element) { return first.Values[element] + (t * (second.Values[element] - first.Values[element])); };
+
+        const float dx{ values[k_TranslationElements[0]] - pointAt(k_TranslationElements[0]) };
+        const float dy{ values[k_TranslationElements[1]] - pointAt(k_TranslationElements[1]) };
+        const float dz{ values[k_TranslationElements[2]] - pointAt(k_TranslationElements[2]) };
+
+        float rotation{ 0.0f };
+        for (const std::size_t element : k_RotationElements) rotation = (std::max)(rotation, std::fabs(values[element] - pointAt(element)));
+        return EntryMeasure{ .T = t, .Translation = std::sqrt(dx * dx + dy * dy + dz * dz), .Rotation = rotation };
+    }
+
+    auto IsListCovered(std::size_t matrices, std::size_t byteWidth) -> bool
+    {
+        return matrices * k_PaletteStride > byteWidth / k_CoverageDivisor;
+    }
+
+    auto MatchPaletteSet(std::span<const SetObject> objects, std::span<const std::byte> palette) -> PaletteMatch
     {
         PaletteMatch best{};
         float bestScore{ 0.0f };
         const std::size_t whole{ palette.size() / k_PaletteStride };
 
-        for (const std::uint32_t index : mode.MatchOrder)
+        for (std::size_t object{ 0 }; object < objects.size(); ++object)
         {
-            const std::vector<std::uint8_t>& nodes{ mode.Lists[index].Nodes };
-            if (nodes.size() > whole) continue;
-            if (best.IsMatch && nodes.size() < best.Count) break;
+            if (!IsMatchable(objects[object])) continue;
 
-            float translation{ 0.0f };
-            float rotation{ 0.0f };
-            bool isMatch{ true };
-            for (std::size_t entry{ 0 }; entry < nodes.size() && isMatch; ++entry)
+            const Tolerance tolerance{ ToleranceOf(objects[object]) };
+            for (const std::uint32_t index : objects[object].Mode->MatchOrder)
             {
-                if (nodes[entry] >= skins.size())
+                const PaletteList& list{ objects[object].Mode->Lists[index] };
+                if (list.Nodes.size() > whole) continue;
+
+                // The lists go from the longest: once one covers too little of the palette, so do the rest.
+                if (!IsListCovered(list.Nodes.size(), palette.size())) break;
+                if (best.IsMatch && list.Nodes.size() < best.Count) break;
+
+                const ListFit fit{ FitList(objects[object], list, palette) };
+                if (!fit.IsFit) continue;
+
+                const float score{ Score(fit.Translation, fit.Rotation, tolerance) };
+                if (!best.IsMatch || list.Nodes.size() > best.Count || score < bestScore)
                 {
-                    isMatch = false;
-                    break;
+                    best = PaletteMatch{ .IsMatch = true, .List = static_cast<std::int32_t>(index), .Count = static_cast<std::uint32_t>(list.Nodes.size()),
+                        .TranslationError = fit.Translation, .RotationError = fit.Rotation, .Object = static_cast<std::int32_t>(object), .HasSlot = objects[object].HasSlot };
+                    bestScore = score;
                 }
-
-                const auto [translationError, rotationError] = Compare(palette, entry, skins[nodes[entry]]);
-                isMatch = translationError <= k_MatchTranslation && rotationError <= k_MatchRotation;
-                translation = (std::max)(translation, translationError);
-                rotation = (std::max)(rotation, rotationError);
             }
-            if (!isMatch) continue;
+        }
 
-            const float score{ Score(translation, rotation) };
-            if (!best.IsMatch || score < bestScore)
+        if (best.IsMatch) return best;
+
+        // Told apart from "nothing matches": a short list that would have matched, which is what the coverage rule keeps out.
+        for (const SetObject& object : objects)
+        {
+            if (!IsMatchable(object)) continue;
+            for (const PaletteList& list : object.Mode->Lists)
             {
-                best = PaletteMatch{ .IsMatch = true, .List = static_cast<std::int32_t>(index), .Count = static_cast<std::uint32_t>(nodes.size()),
-                    .TranslationError = translation, .RotationError = rotation };
-                bestScore = score;
+                if (list.Nodes.empty() || list.Nodes.size() > whole || IsListCovered(list.Nodes.size(), palette.size())) continue;
+                if (FitList(object, list, palette).IsFit) return PaletteMatch{ .IsShortRejected = true };
             }
         }
         return best;
     }
 
-    auto FindNearestSkin(std::span<const SkinMatrix> skins, std::span<const std::byte> entry) -> NearestSkin
+    auto FindNearestSkin(std::span<const SetObject> objects, std::span<const std::byte> entry) -> NearestSkin
     {
         NearestSkin nearest{};
         if (entry.size() < k_PaletteStride) return nearest;
 
-        for (std::size_t node{ 0 }; node < skins.size(); ++node)
+        for (std::size_t object{ 0 }; object < objects.size(); ++object)
         {
-            const auto [translation, rotation] = Compare(entry, 0, skins[node]);
-            const float score{ Score(translation, rotation) };
-            if (nearest.Node < 0 || score < nearest.Error) nearest = NearestSkin{ .Node = static_cast<std::int32_t>(node), .Error = score };
+            if (!objects[object].IsSkinned) continue;
+
+            const Tolerance tolerance{ ToleranceOf(objects[object]) };
+            for (std::size_t node{ 0 }; node < objects[object].Skins.size(); ++node)
+            {
+                const auto [first, second] = SegmentOf(objects[object], node);
+                const EntryMeasure measure{ MeasureEntry(entry, 0, *first, *second) };
+                const float score{ Score(measure.Translation, measure.Rotation, tolerance) };
+                if (nearest.Node < 0 || score < nearest.Error)
+                {
+                    nearest = NearestSkin{ .Object = static_cast<std::int32_t>(object), .Node = static_cast<std::int32_t>(node), .Error = score };
+                }
+            }
         }
         return nearest;
     }
@@ -350,6 +503,8 @@ namespace Engine::Render::DrawCapture::System
     auto RecordMatch(CloneFrameCounts& counts, const PaletteMatch& match) -> void
     {
         ++counts.MatchedWrites;
+        if (!match.HasSlot) ++counts.MatchedWithoutSlot;
+        if (match.Object >= 0 && static_cast<std::size_t>(match.Object) < counts.ObjectMatched.size()) ++counts.ObjectMatched[static_cast<std::size_t>(match.Object)];
         counts.MaxTranslationError = (std::max)(counts.MaxTranslationError, match.TranslationError);
         counts.MaxRotationError = (std::max)(counts.MaxRotationError, match.RotationError);
         counts.SumTranslationError += match.TranslationError;
@@ -411,64 +566,98 @@ namespace Engine::Render::DrawCapture::System
 
     auto FormatPaletteDump(const PaletteDump& dump) -> std::string
     {
-        const ModeLayout& mode{ dump.Mode };
         std::string text{};
-        text += "REG2c palette map (one frame)\n";
-        text += std::format("mode tag {:#x} status {} flags {:#06x} nodes {} meshes {} node maps {}\n", mode.Tag, DescribeModeStatus(mode.Status), mode.Flags, mode.NodeCount,
-            mode.MeshCount, mode.HasNodeMaps ? "yes" : "no");
+        text += "REG2c.2 palette map (one frame)\n";
+        text += std::format("objects of the set: {} (the target first)\n", dump.Objects.size());
 
-        text += "palette lists (index, mesh, matrices, nodes):\n";
-        for (std::size_t index{ 0 }; index < mode.Lists.size(); ++index)
+        for (std::size_t index{ 0 }; index < dump.Objects.size(); ++index)
         {
-            const PaletteList& list{ mode.Lists[index] };
-            text += std::format("  {} mesh {} c {}:", index, list.Mesh, list.Nodes.size());
-            for (const std::uint8_t node : list.Nodes) text += std::format(" {}", node);
-            text += "\n";
+            const DumpObject& object{ dump.Objects[index] };
+            const ModeLayout& mode{ object.Mode };
+            text += std::format("object {} handle {:#x} mode tag {:#x} status {} flags {:#06x} nodes {} meshes {} node maps {} slot {}\n", index, object.Handle, mode.Tag,
+                DescribeModeStatus(mode.Status), mode.Flags, mode.NodeCount, mode.MeshCount, mode.HasNodeMaps ? "yes" : "no", object.HasSlot ? "yes" : "no");
+            text += "  palette lists (index, mesh, matrices, nodes):\n";
+            for (std::size_t list{ 0 }; list < mode.Lists.size(); ++list)
+            {
+                text += std::format("    {} mesh {} c {}:", list, mode.Lists[list].Mesh, mode.Lists[list].Nodes.size());
+                for (const std::uint8_t node : mode.Lists[list].Nodes) text += std::format(" {}", node);
+                text += "\n";
+            }
         }
 
-        text += std::format("M[n] of the mirror ({}):\n", dump.Matrices.size());
-        for (std::size_t node{ 0 }; node < dump.Matrices.size(); ++node) text += std::format("  {} {}\n", node, FormatMatrix(dump.Matrices[node]));
-
-        text += std::format("Inv[n] of the model ({}):\n", mode.Inverses.size());
-        for (std::size_t node{ 0 }; node < mode.Inverses.size(); ++node) text += std::format("  {} {}\n", node, FormatMatrix(mode.Inverses[node]));
-
-        text += std::format("S[n] = M[n] x Inv[n], float3x4 by rows ({}):\n", dump.Skins.size());
-        for (std::size_t node{ 0 }; node < dump.Skins.size(); ++node)
+        if (!dump.Objects.empty())
         {
-            text += std::format("  {}", node);
-            for (const float value : dump.Skins[node].Values) text += std::format(" {:.4f}", value);
-            text += "\n";
+            const DumpObject& target{ dump.Objects.front() };
+            text += std::format("M[n] of the mirror of the target ({}):\n", target.Matrices.size());
+            for (std::size_t node{ 0 }; node < target.Matrices.size(); ++node) text += std::format("  {} {}\n", node, FormatMatrix(target.Matrices[node]));
+
+            text += std::format("Inv[n] of the model of the target ({}):\n", target.Mode.Inverses.size());
+            for (std::size_t node{ 0 }; node < target.Mode.Inverses.size(); ++node) text += std::format("  {} {}\n", node, FormatMatrix(target.Mode.Inverses[node]));
+
+            const auto skinRows = [&](std::string_view title, const std::vector<SkinMatrix>& skins)
+            {
+                text += std::format("{} ({}):\n", title, skins.size());
+                for (std::size_t node{ 0 }; node < skins.size(); ++node)
+                {
+                    text += std::format("  {}", node);
+                    for (const float value : skins[node].Values) text += std::format(" {:.4f}", value);
+                    text += "\n";
+                }
+            };
+            skinRows("S[n] = M[n] x Inv[n] of the mirror, float3x4 by rows", target.Skins);
+            skinRows("Sa[n] of the slot, current frame", target.SlotCurrent);
+            skinRows("Sb[n] of the slot, previous frame", target.SlotPrevious);
         }
 
-        text += std::format("writes near the target in the frame: {}\n", dump.Writes.size());
+        // The objects as the match sees them, for the nearest node over all of them.
+        std::vector<SetObject> view{};
+        for (const DumpObject& object : dump.Objects)
+        {
+            view.push_back(SetObject{ .Handle = object.Handle, .Mode = nullptr, .IsSkinned = !object.Skins.empty(), .HasSlot = object.HasSlot, .Skins = object.Skins,
+                .SlotCurrent = object.SlotCurrent, .SlotPrevious = object.SlotPrevious });
+        }
+
+        text += std::format("writes near the set in the frame: {}\n", dump.Writes.size());
         for (std::size_t write{ 0 }; write < dump.Writes.size(); ++write)
         {
             const DumpWrite& item{ dump.Writes[write] };
             const std::string pass{ DescribePassMark(item.Pass) };
             text += std::format("write {} buffer {:#x} bytewidth {} k {} pass {}", write, item.Buffer, item.ByteWidth, item.Matrices, pass);
-            if (item.Match.IsMatch)
+
+            const bool isListed{ item.Match.IsMatch && item.Match.Object >= 0 && static_cast<std::size_t>(item.Match.Object) < dump.Objects.size() &&
+                item.Match.List >= 0 && static_cast<std::size_t>(item.Match.List) < dump.Objects[static_cast<std::size_t>(item.Match.Object)].Mode.Lists.size() };
+            const DumpObject* owner{ isListed ? &dump.Objects[static_cast<std::size_t>(item.Match.Object)] : nullptr };
+            if (owner != nullptr)
             {
-                const std::int32_t mesh{ item.Match.List >= 0 && static_cast<std::size_t>(item.Match.List) < mode.Lists.size() ? mode.Lists[item.Match.List].Mesh : -1 };
-                text += std::format(" list {} (mesh {}) c {} max error translation {:.4f} rotation {:.4f}\n", item.Match.List, mesh, item.Match.Count, item.Match.TranslationError,
-                    item.Match.RotationError);
+                const std::int32_t mesh{ owner->Mode.Lists[static_cast<std::size_t>(item.Match.List)].Mesh };
+                text += std::format(" object {} list {} (mesh {}) c {} {} max error translation {:.4f} rotation {:.4f}\n", item.Match.Object, item.Match.List, mesh, item.Match.Count,
+                    item.Match.HasSlot ? "slot" : "mirror", item.Match.TranslationError, item.Match.RotationError);
             }
             else
             {
-                text += " list none\n";
+                text += item.Match.IsShortRejected ? " list none (a short list was rejected for covering too little)\n" : " list none\n";
             }
 
             for (std::uint32_t entry{ 0 }; entry < item.Matrices && (entry + 1) * k_PaletteStride <= item.Bytes.size(); ++entry)
             {
                 const std::span<const std::byte> bytes{ item.Bytes.data() + (static_cast<std::size_t>(entry) * k_PaletteStride), k_PaletteStride };
-                const NearestSkin nearest{ FindNearestSkin(dump.Skins, bytes) };
-                text += std::format("  entry {} nearest node {} error {:.3f}", entry, nearest.Node, nearest.Error);
+                const NearestSkin nearest{ FindNearestSkin(view, bytes) };
+                text += std::format("  entry {} nearest object {} node {} error {:.3f}", entry, nearest.Object, nearest.Node, nearest.Error);
 
-                if (item.Match.IsMatch && entry < item.Match.Count)
+                if (owner != nullptr && entry < item.Match.Count)
                 {
-                    const std::uint8_t expected{ mode.Lists[item.Match.List].Nodes[entry] };
-                    text += std::format(" list node {}{}", expected, expected == nearest.Node ? "" : " DIFFERENT");
+                    const std::uint8_t expected{ owner->Mode.Lists[static_cast<std::size_t>(item.Match.List)].Nodes[entry] };
+                    const SetObject& owned{ view[static_cast<std::size_t>(item.Match.Object)] };
+                    const auto [first, second] = SegmentOf(owned, expected);
+                    text += std::format(" list node {}", expected);
+                    if (first != nullptr)
+                    {
+                        const EntryMeasure measure{ MeasureEntry(bytes, 0, *first, *second) };
+                        text += std::format(" t {:.3f} translation {:.4f} rotation {:.4f}", measure.T, measure.Translation, measure.Rotation);
+                    }
+                    if (nearest.Object != item.Match.Object || nearest.Node != expected) text += " DIFFERENT";
                 }
-                else if (item.Match.IsMatch)
+                else if (owner != nullptr)
                 {
                     text += " (padding)";
                 }

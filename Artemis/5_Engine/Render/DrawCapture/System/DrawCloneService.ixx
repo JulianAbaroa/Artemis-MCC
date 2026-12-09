@@ -35,18 +35,19 @@ export namespace Engine::Render::DrawCapture::System
         using Vec3 = Common::Math::Type::Vec3;
 
         using PuppetRequestStore = Engine::Base::Puppet::State::PuppetRequestStore;
-        using MirrorMatrices = Engine::Base::Puppet::Type::MirrorMatrices;
         using SettingsStore = Services::Settings::State::SettingsStore;
         using CloneCalls = Engine::Render::DrawCapture::Type::CloneCalls;
         using CloneFrameCounts = Engine::Render::DrawCapture::Type::CloneFrameCounts;
         using CloneState = Engine::Render::DrawCapture::Type::CloneState;
         using DrawArguments = Engine::Render::DrawCapture::Type::DrawArguments;
+        using ModeCache = Engine::Render::DrawCapture::Type::ModeCache;
         using ModeLayout = Engine::Render::DrawCapture::Type::ModeLayout;
+        using ObjectLinks = Engine::Render::DrawCapture::Type::ObjectLinks;
         using PaletteDump = Engine::Render::DrawCapture::Type::PaletteDump;
         using PaletteShadow = Engine::Render::DrawCapture::Type::PaletteShadow;
         using PaletteShadows = Engine::Render::DrawCapture::Type::PaletteShadows;
         using ReadReferenceFunction = Engine::Render::DrawCapture::Type::ReadReferenceFunction;
-        using SkinMatrix = Engine::Render::DrawCapture::Type::SkinMatrix;
+        using SetObject = Engine::Render::DrawCapture::Type::SetObject;
         using TargetSources = Engine::Render::DrawCapture::Type::TargetSources;
         using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
         using DrawCloneStore = Engine::Render::DrawCapture::State::DrawCloneStore;
@@ -132,12 +133,16 @@ export namespace Engine::Render::DrawCapture::System
         ComPtr<ID3D11Buffer> m_CloneBuffer{};
         std::vector<std::byte> m_Scratch{};
 
-        // RE-G2c: the mirror of the target and its model read at each frame boundary, the skins computed from them, and the one frame dump.
-        MirrorMatrices m_Mirror{};
-        ModeLayout m_Mode{};
-        std::vector<SkinMatrix> m_Skins{};
+        // RE-G2c.2: the objects of the set (the target and its children) read at each frame boundary with their slot, model and skins, the models read so far, the
+        // points near which a palette write is the set's (the target's reference and node 0 of each object), and whether any object has skins.
+        // note: Only the first m_SetCount objects are the frame's, the others keep their vectors to be reused. Each Mode points into m_Modes.
+        std::vector<SetObject> m_Set{};
+        std::size_t m_SetCount{ 0 };
+        ModeCache m_Modes{};
+        std::vector<Vec3> m_NearPoints{};
         bool m_IsSkinned{ false };
-        std::uint32_t m_ModeAge{ 0 };
+
+        // RE-G2c: the one frame dump.
         std::vector<std::byte> m_Identify{};
         std::int64_t m_IdentifyTicks{ 0 };
         bool m_IsDumping{ false };
@@ -160,12 +165,19 @@ export namespace Engine::Render::DrawCapture::System
         // it is forgotten), or null.
         auto FindKnown(ID3D11Resource* resource) -> PaletteShadow*;
 
-        // When the first matrix is near the target: identifies the write by content (RE-G2c) or, with that off or without own data, takes it as the target's, keeps
-        // its bytes in the shadow when it is, and marks it.
+        // When the first matrix is near the target or one of the objects of its set: identifies the write by content (RE-G2c.2) or, with that off or without own
+        // data, takes it as the target's, keeps its bytes in the shadow when it is, and marks it.
         auto RecordPalette(PaletteShadow& shadow, const void* data) -> void;
 
-        // Reads the mirror of the target, its model when the tag changed (or again, every k_ModeRetryFrames frames, while it does not read) and its skins.
+        // Reads the objects of the set (the target and its children), their models and their skins.
         auto RefreshTarget(std::uint32_t source) -> void;
+
+        // Reads an object of the set into the slot of the set it takes (the next of m_SetCount).
+        // return: Its links. Not read when the mirror does not have it.
+        auto ReadSetObject(std::uint32_t handle) -> ObjectLinks;
+
+        // return: The model of a tag. It is read the first time, and again every k_ModeRetryFrames frames while it does not read.
+        auto AcquireMode(std::uint32_t tag) -> const ModeLayout&;
 
         // Writes the file of the dump of one frame (RE-G2c) and forgets what it held.
         auto WriteDump() -> void;
