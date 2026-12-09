@@ -46,7 +46,10 @@ namespace
     using Engine::Base::Puppet::Type::RenderInterpolationView;
     using Engine::Base::Puppet::Type::k_InterpolationFrameStride;
     using Engine::Base::Puppet::Type::k_InterpolationFrameValidOffset;
-    using Engine::Base::Puppet::Type::k_InterpolationSlotTagOffset;
+    using Engine::Base::Puppet::Type::k_DefinitionModelOffset;
+    using Engine::Base::Puppet::Type::k_ModelRenderModelOffset;
+    using Engine::Base::Puppet::Type::k_ObjectDefinitionTagOffset;
+    using Engine::Base::Puppet::Type::k_TagReferenceTagOffset;
     using Engine::Base::Memory::Type::Signature::k_TagFlagTest;
     using Engine::Base::Memory::Type::TagMemory::DecodeTagGlobals;
     using Engine::Base::Memory::Type::TagMemory::TagDirAddress;
@@ -316,7 +319,7 @@ namespace Engine::Base::Puppet::System
         const std::size_t count{ blockSize / sizeof(BoneMatrix) };
         if (count == 0 || blockOffset + (count * sizeof(BoneMatrix)) > size) return std::nullopt;
 
-        return MirrorBlock{ .Address = address + blockOffset, .Count = count };
+        return MirrorBlock{ .Address = address + blockOffset, .Count = count, .Datum = address };
     }
 
     auto RenderProbeService::ReadNodes(const RenderContextView& context, std::uint32_t handle) -> NodeTranslations
@@ -357,16 +360,21 @@ namespace Engine::Base::Puppet::System
         if (!m_Reader.ReadRaw(block->Address, output.Matrices.data(), block->Count * sizeof(BoneMatrix))) return false;
         output.IsRead = true;
 
-        // note: The model tag is in the slot of the current frame of the render, and only counts when that slot holds this object.
-        const std::uintptr_t module{ FindGameModule() };
-        std::uint64_t buffer{ 0 };
-        if (module == 0 || !m_Reader.ReadRaw(module + k_InterpolationBufferRva, &buffer, sizeof(buffer))) return true;
+        // note: The render model is reached from the definition of the object (A23 sec. 6): definition -> model (hlmt) -> render model.
+        std::uint32_t definition{ 0 };
+        std::uint32_t model{ 0 };
+        std::uint32_t renderModel{ 0 };
+        if (!m_Reader.ReadRaw(block->Datum + k_ObjectDefinitionTagOffset, &definition, sizeof(definition))) return true;
 
-        const std::optional<std::uintptr_t> slot{ FindInterpolationSlot(buffer, m_Reading.Render.State[0], handle) };
-        std::uint32_t owner{ 0 };
-        std::uint32_t tag{ 0 };
-        if (slot && m_Reader.ReadRaw(*slot + k_InterpolationSlotHandleOffset, &owner, sizeof(owner)) && owner == handle &&
-            m_Reader.ReadRaw(*slot + k_InterpolationSlotTagOffset, &tag, sizeof(tag))) output.ModelTag = tag;
+        const std::uintptr_t definitionAddress{ this->ResolveTag(definition) };
+        if (definitionAddress == 0 ||
+            !m_Reader.ReadRaw(definitionAddress + k_DefinitionModelOffset + k_TagReferenceTagOffset, &model, sizeof(model))) return true;
+
+        const std::uintptr_t modelAddress{ this->ResolveTag(model) };
+        if (modelAddress == 0 ||
+            !m_Reader.ReadRaw(modelAddress + k_ModelRenderModelOffset + k_TagReferenceTagOffset, &renderModel, sizeof(renderModel))) return true;
+
+        output.ModelTag = renderModel;
         return true;
     }
 
