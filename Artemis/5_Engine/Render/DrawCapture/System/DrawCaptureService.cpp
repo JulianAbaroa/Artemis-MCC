@@ -7,6 +7,8 @@ module Engine.Render.DrawCapture.System;
 import :Service;
 import :Decision;
 import :Reader;
+import :Shadow;
+import :Segments;
 import :Dump;
 
 import Common.Engine.Type;
@@ -17,6 +19,10 @@ import std;
 namespace
 {
     using Common::Time::System::LocalNow;
+
+    using std::chrono::duration_cast;
+    using std::chrono::microseconds;
+    using std::chrono::steady_clock;
 
     using Engine::Base::Puppet::Type::NodeTranslations;
     using Engine::Base::Puppet::Type::ObjectHide;
@@ -31,31 +37,47 @@ namespace
     using Engine::Render::DrawCapture::Type::DrawCaptureStatus;
     using Engine::Render::DrawCapture::Type::DrawCaptureStep;
     using Engine::Render::DrawCapture::Type::DrawCaptureSummary;
+    using Engine::Render::DrawCapture::Type::BufferInfo;
     using Engine::Render::DrawCapture::Type::DrawRecord;
+    using Engine::Render::DrawCapture::Type::ShadowCopyKey;
+    using Engine::Render::DrawCapture::Type::WriteState;
     using Engine::Render::DrawCapture::Type::StageDecision;
     using Engine::Render::DrawCapture::Type::StagingLedger;
 
     // Folder inside the Artemis folder of LOCALAPPDATA and prefix of the file name.
     constexpr std::string_view k_CaptureFolder{ "Captures" };
     constexpr std::string_view k_FilePrefix{ "REG2a_" };
+
+    // return: The index of the cost of the frame the capture is in, or none outside frames A, B and C.
+    auto CostIndex(DrawCaptureState state) -> std::optional<std::size_t>
+    {
+        switch (state)
+        {
+        case DrawCaptureState::FrameA: return 0;
+        case DrawCaptureState::FrameB: return 1;
+        case DrawCaptureState::FrameC: return 2;
+        default: return std::nullopt;
+        }
+    }
 }
 
 namespace Engine::Render::DrawCapture::System
 {
     auto DrawCaptureService::OnDraw(ID3D11DeviceContext* context, const DrawArguments& arguments) noexcept -> void
     {
-        if (m_IsStopped.load(std::memory_order_acquire) || m_DrawCaptureStore.IsOverlay()) return;
-        if (context != m_RenderStore.GetContext() || GetCurrentThreadId() != m_RenderStore.GetPresentThread()) return;
+        if (!this->IsOwnCall(context)) return;
 
         try
         {
             const DrawCaptureMode mode{ m_DrawCaptureStore.GetMode() };
             const std::int32_t pass{ m_DrawCaptureStore.GetPass() };
 
+            // note: Frames A and B read the same state as frame C (RE-G2d.A) and keep it next to the signatures, in the same order.
             if (mode == DrawCaptureMode::Signatures)
             {
                 const bool isFrameA{ m_Progress.State == DrawCaptureState::FrameA };
                 std::vector<DrawBrief>& frame{ isFrameA ? m_Result.FrameA : m_Result.FrameB };
+                std::vector<DrawRecord>& records{ isFrameA ? m_Result.StateA : m_Result.StateB };
                 std::uint32_t& dropped{ isFrameA ? m_Result.DroppedA : m_Result.DroppedB };
                 if (!CanKeepDraw(frame.size()))
                 {
@@ -63,7 +85,14 @@ namespace Engine::Render::DrawCapture::System
                     return;
                 }
 
-                frame.push_back(DrawBrief{ .Signature = ReadDrawSignature(context, arguments), .Pass = pass });
+                const steady_clock::time_point start{ steady_clock::now() };
+                DrawRecord record{ .Position = static_cast<std::uint32_t>(frame.size()) };
+                ReadDrawState(context, arguments, pass, record, m_Result.States);
+                AnnotateConstants(record, m_Shadows);
+                this->AddReadCost(start);
+
+                frame.push_back(record.Brief);
+                records.push_back(std::move(record));
                 return;
             }
 
@@ -76,11 +105,17 @@ namespace Engine::Render::DrawCapture::System
                 return;
             }
 
+            const steady_clock::time_point start{ steady_clock::now() };
             DrawRecord record{ .Position = position };
             ReadDrawState(context, arguments, pass, record, m_Result.States);
+            AnnotateConstants(record, m_Shadows);
+            this->AddReadCost(start);
+
             record.IsDifference = !ConsumeSignature(m_FrameBCounts, record.Brief.Signature);
             if (record.IsDifference)
             {
+                this->KeepShadowCopies(record);
+
                 const StageDecision decision{ DecideStaging(pass, m_Result.StagedDraws, m_Ledger.Bytes) };
                 if (decision == StageDecision::Stage)
                 {
@@ -100,6 +135,134 @@ namespace Engine::Render::DrawCapture::System
             m_DrawCaptureStore.Cancel();
             m_Log.Message("[DrawCaptureService] ERROR: Reading the state of a draw failed, the capture is cancelled.");
         }
+    }
+
+    auto DrawCaptureService::IsOwnCall(ID3D11DeviceContext* context) const -> bool
+    {
+        if (m_IsStopped.load(std::memory_order_acquire) || m_DrawCaptureStore.IsOverlay()) return false;
+        return context == m_RenderStore.GetContext() && GetCurrentThreadId() == m_RenderStore.GetPresentThread();
+    }
+
+    auto DrawCaptureService::AddReadCost(steady_clock::time_point start) -> void
+    {
+        const std::optional<std::size_t> index{ CostIndex(m_Progress.State) };
+        if (!index) return;
+
+        m_Result.Cost[*index].ReadMicroseconds += static_cast<std::uint64_t>(duration_cast<microseconds>(steady_clock::now() - start).count());
+        ++m_Result.Cost[*index].Draws;
+    }
+
+    auto DrawCaptureService::KeepShadowCopies(const DrawRecord& record) -> void
+    {
+        for (const auto* constants : { &record.VertexConstants, &record.PixelConstants })
+        {
+            for (const auto& binding : *constants)
+            {
+                if (binding.Buffer == 0 || binding.State != WriteState::Hashed) continue;
+
+                const auto found{ m_Shadows.find(binding.Buffer) };
+                if (found != m_Shadows.end() && found->second.Hash == binding.Hash) m_Result.Copies.try_emplace(ShadowCopyKey{ binding.Buffer, binding.Hash }, found->second.Bytes);
+            }
+        }
+    }
+
+    auto DrawCaptureService::FindBufferInfo(ID3D11Resource* resource) -> BufferInfo
+    {
+        const std::uint64_t key{ reinterpret_cast<std::uint64_t>(resource) };
+        const auto found{ m_BufferInfos.find(key) };
+        if (found != m_BufferInfos.end()) return found->second;
+
+        BufferInfo info{};
+        D3D11_RESOURCE_DIMENSION dimension{ D3D11_RESOURCE_DIMENSION_UNKNOWN };
+        resource->GetType(&dimension);
+        if (dimension == D3D11_RESOURCE_DIMENSION_BUFFER)
+        {
+            D3D11_BUFFER_DESC desc{};
+            static_cast<ID3D11Buffer*>(resource)->GetDesc(&desc);
+            info = BufferInfo{ .ByteWidth = desc.ByteWidth, .BindFlags = desc.BindFlags, .IsShadowed = IsShadowedBuffer(desc.BindFlags) };
+        }
+
+        m_BufferInfos[key] = info;
+        return info;
+    }
+
+    auto DrawCaptureService::OnMap(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT subresource, D3D11_MAP mapType, HRESULT result, void* mapped) noexcept -> void
+    {
+        if (!this->IsOwnCall(context) || m_DrawCaptureStore.GetMode() == DrawCaptureMode::None) return;
+        if (resource == nullptr || subresource != 0 || FAILED(result) || mapped == nullptr) return;
+        if (mapType == D3D11_MAP_READ) return;
+
+        try
+        {
+            const steady_clock::time_point start{ steady_clock::now() };
+            const BufferInfo info{ this->FindBufferInfo(resource) };
+            if (info.IsShadowed)
+            {
+                BeginShadowMap(m_Shadows, reinterpret_cast<std::uint64_t>(resource), info.ByteWidth, info.BindFlags, ClassifyShadowMap(static_cast<std::uint32_t>(mapType)), mapped);
+            }
+
+            this->AddShadowCost(start);
+        }
+        catch (...)
+        {
+            this->FailShadow("Following a Map failed.");
+        }
+    }
+
+    auto DrawCaptureService::OnUnmap(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT subresource) noexcept -> void
+    {
+        if (!this->IsOwnCall(context) || m_DrawCaptureStore.GetMode() == DrawCaptureMode::None) return;
+        if (resource == nullptr || subresource != 0) return;
+
+        try
+        {
+            const steady_clock::time_point start{ steady_clock::now() };
+            EndShadowMap(m_Shadows, reinterpret_cast<std::uint64_t>(resource));
+            this->AddShadowCost(start);
+        }
+        catch (...)
+        {
+            this->FailShadow("Following an Unmap failed.");
+        }
+    }
+
+    auto DrawCaptureService::OnUpdateSubresource(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT dstSubresource, const D3D11_BOX* dstBox,
+        const void* srcData, bool isNoOverwrite) noexcept -> void
+    {
+        if (!this->IsOwnCall(context) || m_DrawCaptureStore.GetMode() == DrawCaptureMode::None) return;
+        if (resource == nullptr || dstSubresource != 0) return;
+
+        try
+        {
+            const steady_clock::time_point start{ steady_clock::now() };
+            const BufferInfo info{ this->FindBufferInfo(resource) };
+            if (info.IsShadowed)
+            {
+                RecordShadowUpdate(m_Shadows, reinterpret_cast<std::uint64_t>(resource), info.ByteWidth, info.BindFlags, dstBox != nullptr || isNoOverwrite, srcData);
+            }
+
+            this->AddShadowCost(start);
+        }
+        catch (...)
+        {
+            this->FailShadow("Following an UpdateSubresource failed.");
+        }
+    }
+
+    auto DrawCaptureService::AddShadowCost(steady_clock::time_point start) -> void
+    {
+        const std::optional<std::size_t> index{ CostIndex(m_Progress.State) };
+        if (!index) return;
+
+        m_Result.Cost[*index].ShadowMicroseconds += static_cast<std::uint64_t>(duration_cast<microseconds>(steady_clock::now() - start).count());
+        ++m_Result.Cost[*index].ShadowCalls;
+    }
+
+    auto DrawCaptureService::FailShadow(std::string_view what) -> void
+    {
+        m_DrawCaptureStore.SetMode(DrawCaptureMode::None);
+        m_DrawCaptureStore.Cancel();
+        m_Log.Message("[DrawCaptureService] ERROR: {} The capture is cancelled.", what);
     }
 
     auto DrawCaptureService::OnPresent() noexcept -> void
@@ -140,6 +303,8 @@ namespace Engine::Render::DrawCapture::System
             m_Progress = DrawCaptureProgress{};
             m_Result = DrawCaptureResult{};
             m_Ledger = StagingLedger{};
+            m_Shadows = {};
+            m_BufferInfos = {};
         }
 
         const std::optional<std::uint32_t> requested{ m_DrawCaptureStore.TakeRequest() };
@@ -194,15 +359,21 @@ namespace Engine::Render::DrawCapture::System
         case DrawCaptureState::FrameA:
             m_Result = DrawCaptureResult{ .Target = m_Target };
             m_Ledger = StagingLedger{};
+            m_Shadows = {};
+            m_BufferInfos = {};
             break;
         case DrawCaptureState::FrameB:
             m_Result.FrameB.clear();
+            m_Result.StateB.clear();
             m_Result.DroppedB = 0;
+            m_Result.Cost[1] = {};
+            ResetShadowCounts(m_Shadows);
             break;
         case DrawCaptureState::FrameC:
         {
             m_FrameBCounts = CountSignatures(m_Result.FrameB);
             m_Position = 0;
+            ResetShadowCounts(m_Shadows);
 
             const NodeTranslations nodes{ m_RenderProbeService.ReadMirrorNodes(m_Target) };
             m_Result.HasSourceNodes = nodes.IsRead;
@@ -225,12 +396,19 @@ namespace Engine::Render::DrawCapture::System
             .DrawsB = static_cast<std::uint32_t>(m_Result.FrameB.size()), .DrawsC = static_cast<std::uint32_t>(m_Result.FrameC.size()) });
 
         // The frames of a capture that failed are of no use and can be large.
-        if (state == DrawCaptureState::Failed) m_Result = DrawCaptureResult{};
+        if (state == DrawCaptureState::Failed)
+        {
+            m_Result = DrawCaptureResult{};
+            m_Shadows = {};
+            m_BufferInfos = {};
+        }
     }
 
     auto DrawCaptureService::Finish() -> void
     {
         const DrawCaptureSummary summary{ SummarizeCapture(m_Result) };
+        m_Result.Writes = SnapshotWrites(m_Shadows);
+        AnalyzeCapture(m_Result);
 
         std::string path{};
         const std::string storage{ m_SettingsStore.GetAppDataDirectory() };
@@ -258,5 +436,7 @@ namespace Engine::Render::DrawCapture::System
             .DrawsC = summary.DrawsC, .Difference = summary.DifferenceAB, .Path = path });
         m_Result = DrawCaptureResult{};
         m_Ledger = StagingLedger{};
+        m_Shadows = {};
+        m_BufferInfos = {};
     }
 }

@@ -2,6 +2,8 @@ export module Engine.Render.DrawCapture.System;
 
 export import :Decision;
 export import :Reader;
+export import :Shadow;
+export import :Segments;
 export import :Dump;
 export import :Service;
 export import :CloneDecision;

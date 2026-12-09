@@ -28,6 +28,9 @@ namespace
     }
 
     constexpr std::array<std::uint32_t, k_TableSize> k_Table{ MakeTable() };
+
+    // Prime of FNV-1a 64.
+    constexpr std::uint64_t k_FnvPrime{ 0x100000001B3ull };
 }
 
 namespace Common::Hash::System
@@ -40,6 +43,17 @@ namespace Common::Hash::System
             crc = k_Table[(crc ^ byte) & 0xFF] ^ (crc >> k_BitsPerByte);
         }
         return ~crc;
+    }
+
+    auto Fnv1a64(std::span<const std::uint8_t> bytes, std::uint64_t previous) -> std::uint64_t
+    {
+        std::uint64_t hash{ previous };
+        for (const std::uint8_t byte : bytes)
+        {
+            hash ^= byte;
+            hash *= k_FnvPrime;
+        }
+        return hash;
     }
 
     auto FileCrc32(const std::filesystem::path& path) -> std::optional<std::uint32_t>

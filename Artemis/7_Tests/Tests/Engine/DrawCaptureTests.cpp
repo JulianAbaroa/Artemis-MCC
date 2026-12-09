@@ -588,8 +588,18 @@ TEST(DrawCaptureTests, TheReaderGivesTheBoundStateAndReleasesEveryReference)
     EXPECT_EQ(record.Targets[0].Height, 8u);
     EXPECT_EQ(record.Targets[0].Format, static_cast<std::uint32_t>(DXGI_FORMAT_R8G8B8A8_UNORM));
     EXPECT_EQ(record.RasterizerState, reinterpret_cast<std::uint64_t>(rasterizer.Get()));
-    ASSERT_EQ(states.size(), 1u);
-    EXPECT_NE(states.begin()->second.find("rasterizer: fill 3 cull 3"), std::string::npos);
+    ASSERT_TRUE(states.contains(reinterpret_cast<std::uint64_t>(rasterizer.Get())));
+    EXPECT_NE(states.at(reinterpret_cast<std::uint64_t>(rasterizer.Get())).find("rasterizer: fill 3 cull 3"), std::string::npos);
+
+    // RE-G2d.A: the buffers (vertex, index, constant, the one of the view) are described once each by their pointer, with their usage and bind flags.
+    for (const ID3D11Buffer* buffer : { constants.Get(), vertices.Get(), indices.Get(), table.Get() })
+    {
+        ASSERT_TRUE(states.contains(reinterpret_cast<std::uint64_t>(buffer)));
+        EXPECT_NE(states.at(reinterpret_cast<std::uint64_t>(buffer)).find("buffer: usage 0 cpu access 0x0 bind"), std::string::npos);
+    }
+
+    EXPECT_NE(states.at(reinterpret_cast<std::uint64_t>(constants.Get())).find("bytes 64"), std::string::npos);
+    EXPECT_EQ(states.size(), 5u);
 
     EXPECT_FALSE(record.IsPredicated);
     StagingLedger ledger{};
