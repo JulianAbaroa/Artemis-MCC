@@ -367,6 +367,17 @@ export namespace Engine::Base::Puppet::Type
         // The tag of the render model (mode) of the object: datum -> definition -> model (hlmt) -> render model, 0 when not found.
         std::uint32_t ModelTag{ 0 };
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Matrices{};
+
+        // RE-G2c.2: the first child and the next sibling of the object (the weapons and the armor ability hang from the biped), k_NoHandle when it has none.
+        std::uint32_t ChildHandle{ k_NoHandle };
+        std::uint32_t NextSiblingHandle{ k_NoHandle };
+
+        // RE-G2c.2: the two frames of the interpolation slot of the object, the pose the render draws is between them (A22 sec. 12). Only there when the slot of
+        // both frames is the object's, the frames are valid and each holds as many matrices as the mirror. Current is the frame of byte 0 of the render state,
+        // Previous the one of byte 1.
+        bool HasSlot{ false };
+        std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> SlotCurrent{};
+        std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> SlotPrevious{};
     };
 
     // The distances that say whether what the probe writes reaches the mirror: mirror to game, and game to source plus delta, for both nodes.

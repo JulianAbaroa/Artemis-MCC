@@ -75,6 +75,10 @@ namespace
     using Engine::Base::Puppet::Type::k_FrameCacheUsedRva;
     using Engine::Base::Puppet::Type::k_InterpolationFrameCount;
     using Engine::Base::Puppet::Type::k_InterpolationSlotHandleOffset;
+    using Engine::Base::Puppet::Type::k_InterpolationSlotMatricesOffset;
+    using Engine::Base::Puppet::Type::k_InterpolationSlotMaxNodes;
+    using Engine::Base::Puppet::Type::k_RenderStateCurrentFrameOffset;
+    using Engine::Base::Puppet::Type::k_RenderStatePreviousFrameOffset;
     using Engine::Base::Puppet::Type::k_NearLimitMargin;
     using Engine::Base::Puppet::Type::k_PoseInterpolationEnabledRva;
     using Engine::Base::Puppet::Type::k_RenderObjectCapacityRva;
@@ -352,6 +356,11 @@ namespace Engine::Base::Puppet::System
         const std::lock_guard<std::mutex> lock{ m_Mutex };
         output.IsRead = false;
         output.ModelTag = 0;
+        output.ChildHandle = k_NoHandle;
+        output.NextSiblingHandle = k_NoHandle;
+        output.HasSlot = false;
+        output.SlotCurrent.clear();
+        output.SlotPrevious.clear();
 
         const std::optional<MirrorBlock> block{ this->FindMirrorBlock(m_Reading.Render, handle) };
         if (!block) return false;
@@ -359,6 +368,10 @@ namespace Engine::Base::Puppet::System
         output.Matrices.resize(block->Count);
         if (!m_Reader.ReadRaw(block->Address, output.Matrices.data(), block->Count * sizeof(BoneMatrix))) return false;
         output.IsRead = true;
+
+        m_Reader.ReadRaw(block->Datum + ObjeOffset::k_ChildHandle, &output.ChildHandle, sizeof(output.ChildHandle));
+        m_Reader.ReadRaw(block->Datum + ObjeOffset::k_NextSiblingHandle, &output.NextSiblingHandle, sizeof(output.NextSiblingHandle));
+        this->ReadSlotFrames(handle, output);
 
         // note: The render model is reached from the definition of the object (A23 sec. 6): definition -> model (hlmt) -> render model.
         std::uint32_t definition{ 0 };
@@ -376,6 +389,40 @@ namespace Engine::Base::Puppet::System
 
         output.ModelTag = renderModel;
         return true;
+    }
+
+    auto RenderProbeService::ReadSlotFrames(std::uint32_t handle, MirrorMatrices& output) -> void
+    {
+        const std::uintptr_t module{ this->ReadModule() };
+        const RenderContextView& render{ m_Reading.Render };
+        const std::size_t count{ output.Matrices.size() };
+        if (module == 0 || !render.IsRead || handle == k_NoHandle || count == 0 || count > k_InterpolationSlotMaxNodes) return;
+
+        // note: Both frames must be valid and hold the object, as LookupAndVerifyEntryConsistency asks before it interpolates.
+        std::uint64_t buffer{ 0 };
+        if (!m_Reader.ReadRaw(module + k_InterpolationBufferRva, &buffer, sizeof(buffer)) || buffer == 0) return;
+
+        const std::array<std::size_t, 2> frames{ render.State[k_RenderStateCurrentFrameOffset], render.State[k_RenderStatePreviousFrameOffset] };
+        std::array<std::vector<BoneMatrix>*, 2> targets{ &output.SlotCurrent, &output.SlotPrevious };
+        for (std::size_t frame{ 0 }; frame < frames.size(); ++frame)
+        {
+            std::uint8_t mark{ 0 };
+            std::array<std::uint32_t, 2> owner{};
+            if (frames[frame] >= k_InterpolationFrameCount ||
+                !m_Reader.ReadRaw(buffer + (frames[frame] * k_InterpolationFrameStride) + k_InterpolationFrameValidOffset, &mark, sizeof(mark)) || mark != 1) return;
+
+            const std::optional<std::uintptr_t> slot{ FindInterpolationSlot(buffer, frames[frame], handle) };
+            if (!slot || !m_Reader.ReadRaw(*slot + k_InterpolationSlotHandleOffset, owner.data(), sizeof(owner)) || owner[0] != handle) return;
+
+            targets[frame]->resize(count);
+            if (!m_Reader.ReadRaw(*slot + k_InterpolationSlotMatricesOffset, targets[frame]->data(), count * sizeof(BoneMatrix)))
+            {
+                output.SlotCurrent.clear();
+                output.SlotPrevious.clear();
+                return;
+            }
+        }
+        output.HasSlot = true;
     }
 
     auto RenderProbeService::ReadTagGlobals() -> TagGlobals

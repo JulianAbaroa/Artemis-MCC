@@ -21,6 +21,9 @@ export namespace Engine::Render::DrawCapture::System
     // return: Whether the point is at most radius from the reference.
     auto IsNearPoint(const Common::Math::Type::Vec3& point, const Common::Math::Type::Vec3& reference, float radius) -> bool;
 
+    // return: Whether the point is within radius of any of the references (RE-G2c.2: node 0 of each object of the set).
+    auto IsNearAnyPoint(const Common::Math::Type::Vec3& point, std::span<const Common::Math::Type::Vec3> references, float radius) -> bool;
+
     // return: The offset of clone number index (1 is the first): index times the offset.
     auto CloneOffset(const Common::Math::Type::Vec3& offset, std::uint32_t index) -> Common::Math::Type::Vec3;
 

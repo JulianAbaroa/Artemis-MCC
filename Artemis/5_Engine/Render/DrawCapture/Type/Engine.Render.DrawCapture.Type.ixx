@@ -4,10 +4,16 @@ module;
 
 export module Engine.Render.DrawCapture.Type;
 
+import Common.Engine.Type;
 import Common.Math.Type;
 import Engine.Base.Puppet.Type;
 import Blam.Layout.Object.Type;
 import std;
+
+namespace
+{
+    using Common::Engine::Type::k_NoHandle;
+}
 
 export namespace Engine::Render::DrawCapture::Type
 {
@@ -393,11 +399,17 @@ export namespace Engine::Render::DrawCapture::Type
     // A palette whose first matrix is this close (wu) to the reference of the target belongs to the target.
     inline constexpr float k_TargetRadius{ 1.5f };
 
-    // RE-G2c: a palette entry matches the skin of a node when its translation is within k_MatchTranslation (wu) and each element of its rotation times its scale
-    // within k_MatchRotation. The panel tells apart k_MatchBins sizes of palette, shows at most k_ListSummaryMax lists, and the model is read again every
-    // k_ModeRetryFrames frames while it does not read.
-    inline constexpr float k_MatchTranslation{ 0.30f };
-    inline constexpr float k_MatchRotation{ 0.08f };
+    // RE-G2c: a palette entry matches the skin of a node when its translation is within a tolerance (wu) and each element of its rotation times its scale within
+    // another. RE-G2c.2: with the interpolation slot of the object the entry is measured against the segment the skin moves along between the two frames
+    // of the slot (the render draws the pose interpolated between them), with k_MatchTranslation and k_MatchRotation. Without a slot it is measured against the
+    // skin of the mirror, which is one tick old, with the wider k_MirrorMatchTranslation and k_MirrorMatchRotation. A list of c matrices only matches a palette of
+    // ByteWidth bytes when c * k_PaletteStride is more than ByteWidth / k_CoverageDivisor. The panel tells apart k_MatchBins sizes of palette, shows at most
+    // k_ListSummaryMax lists, and the model is read again every k_ModeRetryFrames frames while it does not read.
+    inline constexpr float k_MatchTranslation{ 0.03f };
+    inline constexpr float k_MatchRotation{ 0.03f };
+    inline constexpr float k_MirrorMatchTranslation{ 0.30f };
+    inline constexpr float k_MirrorMatchRotation{ 0.08f };
+    inline constexpr std::size_t k_CoverageDivisor{ 2 };
     inline constexpr std::size_t k_MatchBins{ 8 };
     inline constexpr std::size_t k_ListSummaryMax{ 16 };
     inline constexpr std::uint32_t k_ModeRetryFrames{ 60 };
@@ -495,6 +507,9 @@ export namespace Engine::Render::DrawCapture::Type
         // RE-G2c: the palette list the last near write matched (an index into ModeLayout::Lists, -1 when there is none) and how many matrices it has.
         std::int32_t List{ -1 };
         std::uint32_t ListCount{ 0 };
+
+        // RE-G2c.2: the object of the set (the target is 0, then its children) whose list that is, -1 when there is none.
+        std::int32_t Object{ -1 };
     };
 
     struct PaletteShadows : std::vector<PaletteShadow>
@@ -622,6 +637,56 @@ export namespace Engine::Render::DrawCapture::Type
         ReadMemoryFunction Read{};
     };
 
+    // RE-G2c.2: the objects whose palettes the clone follows are the target and its children (weapons, armor ability), at most k_MaxSetObjects, down to
+    // k_MaxSetDepth levels of children. The links of an object in the mirror.
+    inline constexpr std::size_t k_MaxSetObjects{ 8 };
+    inline constexpr std::size_t k_MaxSetDepth{ 2 };
+
+    struct ObjectLinks
+    {
+        bool IsRead{ false };
+        std::uint32_t Child{ k_NoHandle };
+        std::uint32_t NextSibling{ k_NoHandle };
+    };
+
+    // Reads an object of the set and gives its links. It is called once for each handle the walk takes.
+    using ReadLinksFunction = std::function<ObjectLinks(std::uint32_t handle)>;
+
+    // What the clone knows of one object of the set in the frame: its matrices and slot, its model (owned by the cache of models, which outlives the frame) and
+    // the skins computed from them. Skins are the ones of the mirror (one tick), SlotCurrent and SlotPrevious the ones of the two frames of the slot.
+    struct SetObject
+    {
+        std::uint32_t Handle{ k_NoHandle };
+        Engine::Base::Puppet::Type::MirrorMatrices Mirror{};
+        const ModeLayout* Mode{ nullptr };
+        bool IsSkinned{ false };
+        bool HasSlot{ false };
+        std::vector<SkinMatrix> Skins{};
+        std::vector<SkinMatrix> SlotCurrent{};
+        std::vector<SkinMatrix> SlotPrevious{};
+    };
+
+    // The model of a tag, kept while the clone is on, and the frames since it last failed to read.
+    struct ModeEntry
+    {
+        ModeLayout Mode{};
+        std::uint32_t Age{ 0 };
+    };
+
+    struct ModeCache : std::map<std::uint32_t, ModeEntry>
+    {
+        using map::map;
+    };
+
+    // Where an entry of a palette is on the segment between the two skins of a node: the fraction t in [0, 1] of the closest point and the distance to it (the
+    // translation in wu and the largest of the 9 rotation elements).
+    struct EntryMeasure
+    {
+        float T{ 0.0f };
+        float Translation{ 0.0f };
+        float Rotation{ 0.0f };
+    };
+
     // The best list a palette written near the target matched. Errors are the largest of its entries (translation in wu, rotation as an element of the matrix).
     struct PaletteMatch
     {
@@ -630,11 +695,19 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t Count{ 0 };
         float TranslationError{ 0.0f };
         float RotationError{ 0.0f };
+
+        // RE-G2c.2: the object of the set the list belongs to, whether it was measured against the segment of its slot, and, with no match, whether a list that
+        // was left out because it covers too little of the palette would have matched.
+        std::int32_t Object{ -1 };
+        bool HasSlot{ false };
+        bool IsShortRejected{ false };
     };
 
-    // The node whose skin is the closest to an entry of a palette, and by how much (the same measure the match uses, as a fraction of its tolerance).
+    // The node, of the objects of the set, whose skin is the closest to an entry of a palette, and by how much (the same measure the match uses, as a fraction of
+    // its tolerance).
     struct NearestSkin
     {
+        std::int32_t Object{ -1 };
         std::int32_t Node{ -1 };
         float Error{ 0.0f };
     };
@@ -650,12 +723,22 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<std::byte> Bytes{};
     };
 
-    // Everything the file of RE-G2c has: the model, the matrices of the mirror and the writes of one frame.
-    struct PaletteDump
+    // An object of the set as the file of the dump has it: its model, matrices and skins. The slot skins are only kept for the target (object 0).
+    struct DumpObject
     {
+        std::uint32_t Handle{ k_NoHandle };
         ModeLayout Mode{};
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Matrices{};
         std::vector<SkinMatrix> Skins{};
+        bool HasSlot{ false };
+        std::vector<SkinMatrix> SlotCurrent{};
+        std::vector<SkinMatrix> SlotPrevious{};
+    };
+
+    // Everything the file of RE-G2c has: the objects of the set and the writes of one frame.
+    struct PaletteDump
+    {
+        std::vector<DumpObject> Objects{};
         std::vector<DumpWrite> Writes{};
     };
 
@@ -681,6 +764,12 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t UnmatchedWrites{ 0 };
         std::uint32_t FallbackWrites{ 0 };
         std::uint32_t NoListDraws{ 0 };
+
+        // RE-G2c.2: the matches measured against the mirror for lack of a slot, the writes with no match that a list left out for covering too little would have
+        // matched, and the matches of each object of the set.
+        std::uint32_t MatchedWithoutSlot{ 0 };
+        std::uint32_t ShortListRejected{ 0 };
+        std::array<std::uint32_t, k_MaxSetObjects> ObjectMatched{};
         std::array<MatchTally, k_MatchBins> Matched{};
         float MaxTranslationError{ 0.0f };
         float MaxRotationError{ 0.0f };
@@ -700,6 +789,18 @@ export namespace Engine::Render::DrawCapture::Type
     {
         std::uint32_t Count{ 0 };
         float Times{ 0.0f };
+    };
+
+    // What the panel shows of an object of the set: its handle, model, nodes (and those of its mirror), whether it has a slot and the writes that matched it
+    // per frame.
+    struct ObjectSummary
+    {
+        std::uint32_t Handle{ k_NoHandle };
+        std::uint32_t Tag{ 0 };
+        ModeStatus Status{ ModeStatus::NotRead };
+        std::uint32_t NodeCount{ 0 };
+        bool HasSlot{ false };
+        float Writes{ 0.0f };
     };
 
     // What the panel shows of the clone: the average of the last frames.
@@ -726,6 +827,12 @@ export namespace Engine::Render::DrawCapture::Type
         float UnmatchedWrites{ 0.0f };
         float FallbackWrites{ 0.0f };
         float NoListDraws{ 0.0f };
+
+        // RE-G2c.2: the counters of the frame boundary of the set, and the objects of the set (the target first) with their matches per frame.
+        float MatchedWithoutSlot{ 0.0f };
+        float ShortListRejected{ 0.0f };
+        std::array<float, k_MaxSetObjects> ObjectWrites{};
+        std::vector<ObjectSummary> Objects{};
         std::vector<MatchAverage> Matches{};
         float MaxTranslationError{ 0.0f };
         float MeanTranslationError{ 0.0f };
