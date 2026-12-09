@@ -19,6 +19,7 @@ export namespace Engine::Render::DrawCapture::Hook
     // context gives ID3D11DeviceContext1, UpdateSubresource1, and after each draw it lets the clone issue it again. Outside a capture frame a draw detour reads
     // the atomics of the capture mode and of the clone and calls the original. Inside a capture frame it hands the draw to DrawCaptureService before the
     // original runs, which only reads state.
+    // IN.1 B (D427): also hooks CreateVertexShader of the device, which keeps a copy of the bytecode of each vertex shader (ShaderBytecodeStore).
     // note: The capture never changes the state of the pipeline. The clone does, inside the draw detour only: it rebinds the VS constant buffer of slot 12 to its
     // own buffer, issues extra draws with the originals, and puts the binding back exactly before the detour returns. The methods are found by their vtable index, so there is no signature to check. Methods that
     // share an address are hooked once (a WARNING). Install after the context is known (the render service is initialized) and remove at shutdown.
@@ -33,6 +34,7 @@ export namespace Engine::Render::DrawCapture::Hook
         using DrawIndexedInstancedFunction = Engine::Render::DrawCapture::Type::DrawIndexedInstancedFunction;
         using DrawInstancedFunction = Engine::Render::DrawCapture::Type::DrawInstancedFunction;
         using CloneCalls = Engine::Render::DrawCapture::Type::CloneCalls;
+        using CreateVertexShaderFunction = Engine::Render::DrawCapture::Type::CreateVertexShaderFunction;
         using MapFunction = Engine::Render::DrawCapture::Type::MapFunction;
         using UnmapFunction = Engine::Render::DrawCapture::Type::UnmapFunction;
         using UpdateSubresourceFunction = Engine::Render::DrawCapture::Type::UpdateSubresourceFunction;
@@ -42,6 +44,7 @@ export namespace Engine::Render::DrawCapture::Hook
         using DrawCloneStore = Engine::Render::DrawCapture::State::DrawCloneStore;
         using DrawCloneService = Engine::Render::DrawCapture::System::DrawCloneService;
         using DrawRecipeStore = Engine::Render::DrawCapture::State::DrawRecipeStore;
+        using ShaderBytecodeStore = Engine::Render::DrawCapture::State::ShaderBytecodeStore;
         using DrawRecipeService = Engine::Render::DrawCapture::System::DrawRecipeService;
         using OMSetRenderTargetsFunction = Engine::Render::DrawCapture::Type::OMSetRenderTargetsFunction;
         using OMSetRenderTargetsAndUnorderedAccessViewsFunction = Engine::Render::DrawCapture::Type::OMSetRenderTargetsAndUnorderedAccessViewsFunction;
@@ -52,16 +55,17 @@ export namespace Engine::Render::DrawCapture::Hook
     public:
         DrawContextDetour(Log& log, RenderStore& renderStore, RenderService& renderService, DrawCaptureStore& drawCaptureStore,
             DrawCaptureService& drawCaptureService, DrawCloneStore& drawCloneStore, DrawCloneService& drawCloneService, DrawRecipeStore& drawRecipeStore,
-            DrawRecipeService& drawRecipeService) :
+            DrawRecipeService& drawRecipeService, ShaderBytecodeStore& shaderBytecodeStore) :
             m_Log(log), m_RenderStore(renderStore), m_RenderService(renderService), m_DrawCaptureStore(drawCaptureStore),
             m_DrawCaptureService(drawCaptureService), m_DrawCloneStore(drawCloneStore), m_DrawCloneService(drawCloneService), m_DrawRecipeStore(drawRecipeStore),
-            m_DrawRecipeService(drawRecipeService) {}
+            m_DrawRecipeService(drawRecipeService), m_ShaderBytecodeStore(shaderBytecodeStore) {}
         ~DrawContextDetour() = default;
 
         DrawContextDetour(const DrawContextDetour&) = delete;
         auto operator=(const DrawContextDetour&) -> DrawContextDetour& = delete;
 
-        // Hooks the draw methods and the write methods of the vtable of the context (UpdateSubresource1 only if the context gives ID3D11DeviceContext1).
+        // Hooks the draw methods and the write methods of the vtable of the context (UpdateSubresource1 only if the context gives ID3D11DeviceContext1) and
+    // CreateVertexShader of the vtable of its device.
         // Does nothing if already installed.
         // return: True if at least one is hooked.
         auto Install(ID3D11DeviceContext* context) -> bool;
@@ -80,6 +84,7 @@ export namespace Engine::Render::DrawCapture::Hook
         DrawCloneService& m_DrawCloneService;
         DrawRecipeStore& m_DrawRecipeStore;
         DrawRecipeService& m_DrawRecipeService;
+        ShaderBytecodeStore& m_ShaderBytecodeStore;
 
         static inline std::atomic<DrawContextDetour*> s_Instance{ nullptr };
         static inline DrawIndexedFunction s_OriginalDrawIndexed{ nullptr };
@@ -93,10 +98,11 @@ export namespace Engine::Render::DrawCapture::Hook
         static inline OMSetRenderTargetsFunction s_OriginalOMSetRenderTargets{ nullptr };
         static inline OMSetRenderTargetsAndUnorderedAccessViewsFunction s_OriginalOMSetRenderTargetsAndUavs{ nullptr };
         static inline RSSetViewportsFunction s_OriginalRSSetViewports{ nullptr };
+        static inline CreateVertexShaderFunction s_OriginalCreateVertexShader{ nullptr };
 
         // One entry per hooked method: the four draw methods, Map, Unmap, UpdateSubresource, UpdateSubresource1, and the two render target methods and the viewports
-        // of the recipe. InstallOne refuses a twelfth.
-        static constexpr std::size_t k_HookCount{ 11 };
+        // of the recipe, and CreateVertexShader of the device (IN.1 B). InstallOne refuses a thirteenth.
+        static constexpr std::size_t k_HookCount{ 12 };
         std::array<void*, k_HookCount> m_Addresses{};
         bool m_IsInstalled{ false };
         std::mutex m_Mutex{};
@@ -121,6 +127,8 @@ export namespace Engine::Render::DrawCapture::Hook
             ID3D11DepthStencilView* depthStencilView, UINT uavStartSlot, UINT numUavs, ID3D11UnorderedAccessView* const* unorderedAccessViews,
             const UINT* uavInitialCounts) -> void;
         static auto __stdcall HookedRSSetViewports(ID3D11DeviceContext* context, UINT numViewports, const D3D11_VIEWPORT* viewports) -> void;
+        static auto __stdcall HookedCreateVertexShader(ID3D11Device* device, const void* shaderBytecode, SIZE_T bytecodeLength, ID3D11ClassLinkage* classLinkage,
+            ID3D11VertexShader** vertexShader) -> HRESULT;
         static auto __stdcall HookedUpdateSubresource1(ID3D11DeviceContext1* context, ID3D11Resource* resource, UINT dstSubresource, const D3D11_BOX* dstBox,
             const void* srcData, UINT srcRowPitch, UINT srcDepthPitch, UINT copyFlags) -> void;
 

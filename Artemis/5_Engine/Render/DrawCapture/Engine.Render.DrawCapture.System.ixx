@@ -12,5 +12,6 @@ export import :TargetSet;
 export import :RecipeDecision;
 export import :RecipeObjects;
 export import :GpuTiming;
+export import :ShaderDump;
 export import :CloneService;
 export import :RecipeService;

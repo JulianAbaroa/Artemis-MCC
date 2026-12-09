@@ -116,6 +116,12 @@ namespace
         return 1;
     }
 
+    // The fake context has no device: the hook of the shader creation (IN.1 B) is not installed on it.
+    __declspec(noinline) auto __stdcall FakeGetDevice(FakeContext*, ID3D11Device** device) -> void
+    {
+        *device = nullptr;
+    }
+
     __declspec(noinline) auto __stdcall FakeMap(ID3D11DeviceContext*, ID3D11Resource*, UINT subresource, D3D11_MAP, UINT, D3D11_MAPPED_SUBRESOURCE*) -> HRESULT
     {
         s_FakeWriteCalls = s_FakeWriteCalls + 1;
@@ -920,6 +926,7 @@ TEST(EngineLayerTests, TheDrawHooksReachTheOriginalOutsideAndInsideACaptureFrame
     vtable[0] = reinterpret_cast<void*>(&FakeQueryInterface);
     vtable[1] = reinterpret_cast<void*>(&FakeAddRef);
     vtable[2] = reinterpret_cast<void*>(&FakeRelease);
+    vtable[3] = reinterpret_cast<void*>(&FakeGetDevice);
     vtable[14] = reinterpret_cast<void*>(&FakeMap);
     vtable[15] = reinterpret_cast<void*>(&FakeUnmap);
     vtable[48] = reinterpret_cast<void*>(&FakeUpdateSubresource);

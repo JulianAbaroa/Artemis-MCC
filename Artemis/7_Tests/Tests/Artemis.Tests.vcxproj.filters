@@ -81,6 +81,9 @@
     <ClCompile Include="Engine\DrawRecipeTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Engine\DrawShaderTests.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Engine\DrawSegmentTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
@@ -214,6 +217,9 @@
       <Filter>Support</Filter>
     </ClCompile>
     <ClCompile Include="Support\Tests.Support.FakeBridge.ixx">
+      <Filter>Support</Filter>
+    </ClCompile>
+    <ClCompile Include="Support\Tests.Support.Shader.ixx">
       <Filter>Support</Filter>
     </ClCompile>
     <ClCompile Include="Support\Tests.Support.Log.ixx">
@@ -482,6 +488,9 @@
     </ClCompile>
     <ClCompile Include="Blam\SnapshotRecordTests.cpp">
       <Filter>Blam</Filter>
+    </ClCompile>
+    <ClCompile Include="Common\DxbcTests.cpp">
+      <Filter>Common</Filter>
     </ClCompile>
     <ClCompile Include="Common\HashTests.cpp">
       <Filter>Common</Filter>

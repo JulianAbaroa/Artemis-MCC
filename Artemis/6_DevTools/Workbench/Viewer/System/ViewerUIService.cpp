@@ -1103,6 +1103,11 @@ namespace DevTools::Workbench::Viewer::System
         StatusGuiService::ShowTooltip("Runs the same capture as Capture draws (the followed player, then hidden, then shown again) and makes a recipe of the draws of the player "
             "from it. Keep the target and the camera still, and turn Hide target off first. Needs the object_hide function of the engine.");
 
+        if (ImGui::Button("Dump recipe shaders")) m_DrawRecipeStore.RequestShaderDump();
+        StatusGuiService::ShowTooltip("Writes IN1_<date>.txt in the Captures folder: for each vertex shader of the recipe its bytecode (size, hash, DXBC chunks and checksums), "
+            "its reflection and disassembly (needs d3dcompiler_47.dll in System32) and the draws that use it. The bytecode is only known for shaders created after the hook was "
+            "installed: load the map after the DLL is deployed.");
+
         bool isEmitting{ m_DrawRecipeStore.IsEmitting() };
         if (ImGui::Checkbox("Emit", &isEmitting)) m_DrawRecipeStore.SetEmitting(isEmitting);
         StatusGuiService::ShowTooltip("Draws the recipe again in each frame, N times (the copies and the offset of the clone), without the engine drawing the original for "
@@ -1157,8 +1162,8 @@ namespace DevTools::Workbench::Viewer::System
                     bool isDrawOn{ item.IsEnabled };
                     if (ImGui::Checkbox("##draw", &isDrawOn)) m_DrawRecipeStore.SetDrawEnabled(static_cast<std::uint32_t>(i), static_cast<std::uint32_t>(draw), isDrawOn);
                     ImGui::SameLine();
-                    ImGui::TextDisabled("%zu: vs %llx ps %llx blend %llx count %u", draw, static_cast<unsigned long long>(item.VertexShader),
-                        static_cast<unsigned long long>(item.PixelShader), static_cast<unsigned long long>(item.Blend), item.Count);
+                    ImGui::TextDisabled("%zu: vs %llx (%s) ps %llx blend %llx count %u", draw, static_cast<unsigned long long>(item.VertexShader),
+                        item.HasBytecode ? "bytecode" : "no bytecode", static_cast<unsigned long long>(item.PixelShader), static_cast<unsigned long long>(item.Blend), item.Count);
                     ImGui::PopID();
                 }
 
@@ -1190,6 +1195,16 @@ namespace DevTools::Workbench::Viewer::System
                 status.EmissionsPerFrame, status.DrawsPerFrame, status.SkippedPerFrame, status.NoSetPerFrame, status.SrvHazardsPerFrame, status.MicrosecondsPerFrame,
                 status.MicrosecondsPerDraw);
         }
+
+        if (status.HasRecipe || status.Shaders.Created > 0)
+        {
+            const auto& shaders{ status.Shaders };
+            ImGui::TextDisabled("vertex shaders: hook %s, %u created (%u since the last map load), %u copies (%llu bytes), %u not kept; draws of the recipe with bytecode: %u of %u",
+                shaders.IsHooked ? "installed" : "NOT installed", shaders.Created, shaders.CreatedSinceLoad, shaders.Stored, static_cast<unsigned long long>(shaders.Bytes),
+                shaders.Dropped, status.DrawsWithBytecode, status.Draws);
+        }
+
+        if (!status.ShaderDumpPath.empty()) ImGui::TextDisabled("shader dump: %s", status.ShaderDumpPath.c_str());
 
         const GpuTimingStatus& gpu{ status.Gpu };
         if (status.State == RecipeState::Emitting || gpu.Samples > 0 || gpu.Counts.Disjoint > 0 || gpu.Counts.NoAnswer > 0)

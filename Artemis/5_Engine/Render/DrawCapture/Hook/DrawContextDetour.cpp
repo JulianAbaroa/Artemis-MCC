@@ -14,12 +14,14 @@ namespace
     using Microsoft::WRL::ComPtr;
 
     using Engine::Render::DrawCapture::Type::CloneCalls;
+    using Engine::Render::DrawCapture::Type::CreateVertexShaderFunction;
     using Engine::Render::DrawCapture::Type::DrawArguments;
     using Engine::Render::DrawCapture::Type::DrawCaptureMode;
     using Engine::Render::DrawCapture::Type::DrawKind;
     using Engine::Render::Type::k_DisableGrace;
     using Engine::Render::Type::k_IdleTimeout;
 
+    using Engine::Render::DrawCapture::Type::k_CreateVertexShaderSlot;
     using Engine::Render::DrawCapture::Type::k_DrawIndexedInstancedSlot;
     using Engine::Render::DrawCapture::Type::k_DrawIndexedSlot;
     using Engine::Render::DrawCapture::Type::k_DrawInstancedSlot;
@@ -290,6 +292,31 @@ namespace Engine::Render::DrawCapture::Hook
         original(context, numViewports, viewports);
     }
 
+    auto __stdcall DrawContextDetour::HookedCreateVertexShader(ID3D11Device* device, const void* shaderBytecode, SIZE_T bytecodeLength, ID3D11ClassLinkage* classLinkage,
+        ID3D11VertexShader** vertexShader) -> HRESULT
+    {
+        DrawContextDetour* self{ s_Instance.load(std::memory_order_relaxed) };
+        const CreateVertexShaderFunction original{ s_OriginalCreateVertexShader };
+        if (original == nullptr) return E_FAIL;
+        if (self == nullptr) return original(device, shaderBytecode, bytecodeLength, classLinkage, vertexShader);
+
+        // The game's call goes first and its result is never touched: what follows only copies the bytecode.
+        RenderStore::HookScope scope{ self->m_RenderStore };
+        const HRESULT result{ original(device, shaderBytecode, bytecodeLength, classLinkage, vertexShader) };
+        if (SUCCEEDED(result) && vertexShader != nullptr && *vertexShader != nullptr && shaderBytecode != nullptr)
+        {
+            try
+            {
+                self->m_ShaderBytecodeStore.Add(*vertexShader, std::span<const std::byte>{ static_cast<const std::byte*>(shaderBytecode), static_cast<std::size_t>(bytecodeLength) });
+            }
+            catch (...)
+            {
+            }
+        }
+
+        return result;
+    }
+
     auto DrawContextDetour::MakeCalls() -> CloneCalls
     {
         return CloneCalls{ .Map = s_OriginalMap, .Unmap = s_OriginalUnmap, .DrawIndexed = s_OriginalDrawIndexed, .DrawIndexedInstanced = s_OriginalDrawIndexedInstanced };
@@ -359,6 +386,19 @@ namespace Engine::Render::DrawCapture::Hook
                 reinterpret_cast<void**>(&s_OriginalUpdateSubresource1));
         }
 
+        // The bytecode of the vertex shaders (IN.1 B): the method is in the vtable of the device of the context.
+        bool isShaderHooked{ false };
+        ComPtr<ID3D11Device> device{};
+        context->GetDevice(device.GetAddressOf());
+        if (device != nullptr)
+        {
+            void** deviceTable{ *reinterpret_cast<void***>(device.Get()) };
+            isShaderHooked = this->InstallOne("CreateVertexShader", deviceTable[k_CreateVertexShaderSlot], reinterpret_cast<void*>(&HookedCreateVertexShader),
+                reinterpret_cast<void**>(&s_OriginalCreateVertexShader));
+        }
+
+        m_ShaderBytecodeStore.SetHooked(isShaderHooked);
+
         // note: Without the three the emission would run on bindings it did not see, so the service refuses to emit and says which one is missing.
         std::uint32_t missing{ 0 };
         if (!isTargetsHooked) missing |= k_RecipeHookTargets;
@@ -367,7 +407,7 @@ namespace Engine::Render::DrawCapture::Hook
         m_DrawRecipeStore.SetMissingHooks(missing);
 
         m_IsInstalled = isDrawIndexedHooked || isDrawHooked || isDrawIndexedInstancedHooked || isDrawInstancedHooked || isMapHooked || isUnmapHooked || isUpdateHooked ||
-            isUpdate1Hooked || isTargetsHooked || isTargetsAndUavsHooked || isViewportsHooked;
+            isUpdate1Hooked || isTargetsHooked || isTargetsAndUavsHooked || isViewportsHooked || isShaderHooked;
         if (!m_IsInstalled) s_Instance.store(nullptr);
         return m_IsInstalled;
     }
@@ -398,6 +438,7 @@ namespace Engine::Render::DrawCapture::Hook
 
         m_Addresses = {};
         m_DrawRecipeStore.SetMissingHooks(k_RecipeAllHooks);
+        m_ShaderBytecodeStore.SetHooked(false);
         s_OriginalDrawIndexed = nullptr;
         s_OriginalDraw = nullptr;
         s_OriginalDrawIndexedInstanced = nullptr;
@@ -409,6 +450,7 @@ namespace Engine::Render::DrawCapture::Hook
         s_OriginalOMSetRenderTargets = nullptr;
         s_OriginalOMSetRenderTargetsAndUavs = nullptr;
         s_OriginalRSSetViewports = nullptr;
+        s_OriginalCreateVertexShader = nullptr;
 
         m_IsInstalled = false;
         s_Instance.store(nullptr);

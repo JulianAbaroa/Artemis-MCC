@@ -32,6 +32,7 @@ export namespace Engine::Render
         using DrawCloneStore = Engine::Render::DrawCapture::State::DrawCloneStore;
         using DrawCloneService = Engine::Render::DrawCapture::System::DrawCloneService;
         using DrawRecipeStore = Engine::Render::DrawCapture::State::DrawRecipeStore;
+        using ShaderBytecodeStore = Engine::Render::DrawCapture::State::ShaderBytecodeStore;
         using DrawRecipeService = Engine::Render::DrawCapture::System::DrawRecipeService;
         using TargetSources = Engine::Render::DrawCapture::Type::TargetSources;
         using DrawContextDetour = Engine::Render::DrawCapture::Hook::DrawContextDetour;
@@ -55,7 +56,8 @@ export namespace Engine::Render
                     .ResolveTag = [&probe = base.m_RenderProbeService](std::uint32_t tag) { return probe.ResolveTag(tag); },
                     .ResolveData = [&probe = base.m_RenderProbeService](std::uint32_t dir) { return probe.ResolveTagData(dir); },
                     .Read = [&probe = base.m_RenderProbeService](std::uintptr_t address, void* destination, std::size_t bytes) { return probe.ReadMemory(address, destination, bytes); } }),
-            m_DrawRecipeService(service.m_Log, m_RenderStore, m_DrawCaptureStore, m_DrawCloneStore, m_DrawRecipeStore, base.m_PuppetRequestStore,
+            m_DrawRecipeService(service.m_Log, m_RenderStore, m_DrawCaptureStore, m_DrawCloneStore, m_DrawRecipeStore, m_ShaderBytecodeStore, service.m_SettingsStore,
+                base.m_PuppetRequestStore,
                 TargetSources{
                     .ReadMatrices = [&probe = base.m_RenderProbeService](std::uint32_t handle, auto& output) { return probe.ReadMirrorMatrices(handle, output); },
                     .ReadContext = [&probe = base.m_RenderProbeService, &clock = base.m_FrameClockReader]() { return probe.ReadContextView(clock.ReadOwnContext()); },
@@ -71,7 +73,7 @@ export namespace Engine::Render
             m_ChudDetour(service.m_Log, base.m_AOBService, m_RenderStore, m_RenderService),
             m_FirstPersonDetour(service.m_Log, base.m_AOBService, m_RenderStore, m_RenderService, base.m_CameraOverrideStore),
             m_DrawContextDetour(service.m_Log, m_RenderStore, m_RenderService, m_DrawCaptureStore, m_DrawCaptureService, m_DrawCloneStore, m_DrawCloneService,
-                m_DrawRecipeStore, m_DrawRecipeService) {}
+                m_DrawRecipeStore, m_DrawRecipeService, m_ShaderBytecodeStore) {}
         ~Layer() = default;
 
         // Not copyable. Members hold references to each other.
@@ -89,6 +91,9 @@ export namespace Engine::Render
 
         // The request and the status of the recipe emission of RE-G2d.B.
         DrawRecipeStore m_DrawRecipeStore{};
+
+        // The copies of the bytecode of the vertex shaders the game creates (IN.1 B).
+        ShaderBytecodeStore m_ShaderBytecodeStore{};
 
         // --- System ---
         InputService m_InputService;

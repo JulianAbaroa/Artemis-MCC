@@ -9,6 +9,7 @@ import :GpuTiming;
 
 import Common.Engine.Type;
 import Common.Log.System;
+import Services.Settings.State;
 import Engine.Base.Puppet.State;
 import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.State;
@@ -54,13 +55,15 @@ export namespace Engine::Render::DrawCapture::System
         using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
         using DrawCloneStore = Engine::Render::DrawCapture::State::DrawCloneStore;
         using DrawRecipeStore = Engine::Render::DrawCapture::State::DrawRecipeStore;
+        using ShaderBytecodeStore = Engine::Render::DrawCapture::State::ShaderBytecodeStore;
         using RenderStore = Engine::Render::State::RenderStore;
+        using SettingsStore = Services::Settings::State::SettingsStore;
 
     public:
         DrawRecipeService(Log& log, RenderStore& renderStore, DrawCaptureStore& drawCaptureStore, DrawCloneStore& drawCloneStore, DrawRecipeStore& drawRecipeStore,
-            PuppetRequestStore& puppetRequestStore, TargetSources sources = {}) :
+            ShaderBytecodeStore& shaderBytecodeStore, SettingsStore& settingsStore, PuppetRequestStore& puppetRequestStore, TargetSources sources = {}) :
             m_Log(log), m_RenderStore(renderStore), m_DrawCaptureStore(drawCaptureStore), m_DrawCloneStore(drawCloneStore), m_DrawRecipeStore(drawRecipeStore),
-            m_PuppetRequestStore(puppetRequestStore), m_Sources(std::move(sources)) {}
+            m_ShaderBytecodeStore(shaderBytecodeStore), m_SettingsStore(settingsStore), m_PuppetRequestStore(puppetRequestStore), m_Sources(std::move(sources)) {}
         ~DrawRecipeService() = default;
 
         DrawRecipeService(const DrawRecipeService&) = delete;
@@ -105,6 +108,8 @@ export namespace Engine::Render::DrawCapture::System
         DrawCaptureStore& m_DrawCaptureStore;
         DrawCloneStore& m_DrawCloneStore;
         DrawRecipeStore& m_DrawRecipeStore;
+        ShaderBytecodeStore& m_ShaderBytecodeStore;
+        SettingsStore& m_SettingsStore;
         PuppetRequestStore& m_PuppetRequestStore;
         TargetSources m_Sources;
 
@@ -148,6 +153,9 @@ export namespace Engine::Render::DrawCapture::System
         std::map<std::uint64_t, TargetShape> m_DepthShapes{};
         std::uint32_t m_EmittedMask{ 0 };
 
+        // The file of the last dump of the vertex shaders of the recipe (IN.1 B).
+        std::string m_ShaderDumpPath{};
+
         // GPU time of the emissions and of the frame (IN.1), asked at each Present while the emission runs.
         GpuTimer m_GpuTimer{};
 
@@ -173,6 +181,10 @@ export namespace Engine::Render::DrawCapture::System
 
         // Reads the set again with the context of this thread now. A failure keeps the set of Present.
         auto ReadTargetLate() -> void;
+
+        // Writes the dump of the vertex shaders the recipe uses (IN.1 B): the bytecode the store has of each, read as a DXBC container, with the reflection and the
+        // disassembly of the system compiler when it is there.
+        auto WriteShaderDump() -> void;
 
         // Binds, draws and restores the recipe of one shape.
         auto Emit(ID3D11DeviceContext* context, const CloneCalls& calls, std::size_t shape) -> void;

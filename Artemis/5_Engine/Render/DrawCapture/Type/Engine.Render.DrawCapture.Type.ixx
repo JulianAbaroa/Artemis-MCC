@@ -5,6 +5,7 @@ module;
 
 export module Engine.Render.DrawCapture.Type;
 
+import Common.Dxbc.Type;
 import Common.Engine.Type;
 import Common.Math.Type;
 import Engine.Base.Puppet.Type;
@@ -1215,6 +1216,25 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::size_t k_OMSetRenderTargetsAndUavsSlot{ 34 };
     inline constexpr std::size_t k_RSSetViewportsSlot{ 44 };
 
+    // IN.1 B: the method of ID3D11Device that the shader bytecode store hooks to keep a copy of the bytecode of each vertex shader the game creates, and its slot in
+    // the vtable of the device. The copies together may not pass k_ShaderBytecodeMaxBytes.
+    using CreateVertexShaderFunction = auto(__stdcall*)(ID3D11Device* device, const void* shaderBytecode, SIZE_T bytecodeLength, ID3D11ClassLinkage* classLinkage,
+        ID3D11VertexShader** vertexShader) -> HRESULT;
+    inline constexpr std::size_t k_CreateVertexShaderSlot{ 12 };
+    inline constexpr std::uint64_t k_ShaderBytecodeMaxBytes{ 64ull * 1024 * 1024 };
+
+    // What the shader bytecode store has seen: the creations of vertex shaders (all, and since the last map load), the copies it keeps with their bytes, the ones it
+    // did not keep because of the cap, and whether the hook is installed.
+    struct ShaderBytecodeCounts
+    {
+        bool IsHooked{ false };
+        std::uint32_t Created{ 0 };
+        std::uint32_t CreatedSinceLoad{ 0 };
+        std::uint32_t Stored{ 0 };
+        std::uint64_t Bytes{ 0 };
+        std::uint32_t Dropped{ 0 };
+    };
+
     // The three hooks the emission needs to know what is bound, as bits.
     inline constexpr std::uint32_t k_RecipeHookTargets{ 1 };
     inline constexpr std::uint32_t k_RecipeHookTargetsAndUavs{ 2 };
@@ -1427,6 +1447,52 @@ export namespace Engine::Render::DrawCapture::Type
         std::size_t Shape{ 0 };
     };
 
+    // One draw of the recipe that uses a vertex shader, for the dump of the shaders (IN.1 B): where it is, what kind of draw, the bytes of its palette (cb12)
+    // and the range bound at the slot if there was one (0 when the whole buffer), and the input layout it binds (a pointer: its elements are not known).
+    struct ShaderDumpDraw
+    {
+        std::uint32_t Shape{ 0 };
+        std::uint32_t Draw{ 0 };
+        DrawKind Kind{ DrawKind::DrawIndexed };
+        std::uint32_t Count{ 0 };
+        std::uint32_t InstanceCount{ 0 };
+        std::uint32_t PaletteBytes{ 0 };
+        std::uint32_t BoundFirst{ 0 };
+        std::uint32_t BoundCount{ 0 };
+        std::uint64_t Layout{ 0 };
+    };
+
+    // The text a shader compiler gives about a bytecode: the reflection (constant buffers, input signature) and the disassembly.
+    struct ShaderText
+    {
+        std::string Reflection{};
+        std::string Disassembly{};
+    };
+
+    // One vertex shader of the recipe in the dump: the bytecode facts (size, hash, container, checksums), the text of the compiler and the draws that use it.
+    struct ShaderDumpEntry
+    {
+        std::uint64_t Shader{ 0 };
+        bool HasBytecode{ false };
+        std::uint64_t Size{ 0 };
+        std::uint64_t Hash{ 0 };
+        Common::Dxbc::Type::DxbcError Error{ Common::Dxbc::Type::DxbcError::None };
+        std::vector<Common::Dxbc::Type::DxbcChunk> Chunks{};
+        std::optional<Common::Dxbc::Type::DxbcChecksum> Stored{};
+        std::optional<Common::Dxbc::Type::DxbcChecksum> Computed{};
+        ShaderText Text{};
+        std::vector<ShaderDumpDraw> Draws{};
+    };
+
+    struct ShaderDump
+    {
+        ShaderBytecodeCounts Counts{};
+        bool IsCompilerLoaded{ false };
+        std::string Note{};
+        std::uint32_t Draws{ 0 };
+        std::vector<ShaderDumpEntry> Entries{};
+    };
+
     // Where the ghosts of the recipe go (IN.1): Line puts ghost i at i times the offset, Grid on a square grid of ceil(sqrt(N)) columns.
     enum class GhostPlacement : std::uint8_t
     {
@@ -1518,6 +1584,7 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint64_t Blend{ 0 };
         std::uint32_t Count{ 0 };
         bool IsEnabled{ true };
+        bool HasBytecode{ false };
     };
 
     // What the panel turned off: whole shapes and single draws (shape number in the high half of the key). Not saved.
@@ -1579,6 +1646,11 @@ export namespace Engine::Render::DrawCapture::Type
         float MicrosecondsPerGhost{ 0.0f };
         GpuTimingStatus Gpu{};
         bool IsTargetHidden{ false };
+
+        // IN.1 B: the bytecode of the vertex shaders the game created, how many draws of the recipe have theirs, and the file of the last dump of the shaders.
+        ShaderBytecodeCounts Shaders{};
+        std::uint32_t DrawsWithBytecode{ 0 };
+        std::string ShaderDumpPath{};
 
         // A line the panel shows under the state (why a recipe was refused), or empty.
         std::string Note{};

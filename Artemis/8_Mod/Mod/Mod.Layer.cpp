@@ -153,6 +153,9 @@ namespace Mod
             m_Render.m_DrawCloneService.Resume();
             m_Render.m_DrawRecipeService.Resume();
 
+            // A map is loading: the creations of shaders are counted from here (IN.1 B).
+            m_Render.m_ShaderBytecodeStore.MarkMapLoad();
+
             // The camera of the game is built by code of the game module too: its hook goes in and out with the engine.
             m_Base.m_ObserverCameraDetour.Install();
 
