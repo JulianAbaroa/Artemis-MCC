@@ -196,19 +196,35 @@ namespace
     constexpr CloneCalls k_SpyCalls{ .Map = &SpyMap, .Unmap = &SpyUnmap, .DrawIndexed = &SpyDrawIndexed, .DrawIndexedInstanced = &SpyDrawIndexedInstanced };
 }
 
-TEST(DrawCloneTests, OnlyAWholeNumberOfMatricesInAConstantBufferThatIsNotTooBigIsAPalette)
+TEST(DrawCloneTests, AConstantBufferOfAtLeastOneMatrixInWholeConstantsThatIsNotTooBigIsAPalette)
 {
     EXPECT_TRUE(IsPaletteCandidate(D3D11_BIND_CONSTANT_BUFFER, 48));
     EXPECT_TRUE(IsPaletteCandidate(D3D11_BIND_CONSTANT_BUFFER, 3360));
     EXPECT_TRUE(IsPaletteCandidate(D3D11_BIND_CONSTANT_BUFFER | D3D11_BIND_SHADER_RESOURCE, 96));
     EXPECT_FALSE(IsPaletteCandidate(D3D11_BIND_VERTEX_BUFFER, 96));
     EXPECT_FALSE(IsPaletteCandidate(D3D11_BIND_CONSTANT_BUFFER, 0));
-    EXPECT_FALSE(IsPaletteCandidate(D3D11_BIND_CONSTANT_BUFFER, 144 + 16));
-    EXPECT_FALSE(IsPaletteCandidate(D3D11_BIND_CONSTANT_BUFFER, 4096));
-    EXPECT_FALSE(IsPaletteCandidate(D3D11_BIND_CONSTANT_BUFFER, 4080 + 48));
+    EXPECT_FALSE(IsPaletteCandidate(D3D11_BIND_CONSTANT_BUFFER, 32));
+    EXPECT_FALSE(IsPaletteCandidate(D3D11_BIND_CONSTANT_BUFFER, 56));
+    EXPECT_FALSE(IsPaletteCandidate(D3D11_BIND_CONSTANT_BUFFER, 4096 + 16));
 
-    // The largest multiple of 48 that fits is 4080 (85 matrices).
-    EXPECT_TRUE(IsPaletteCandidate(D3D11_BIND_CONSTANT_BUFFER, 48 * 85));
+    // The padded sizes the engine uses (REG2a capture): 2048 = 42 matrices + 32, 256 = 5 + 16, 64 = 1 + 16, and the largest that fits.
+    EXPECT_TRUE(IsPaletteCandidate(D3D11_BIND_CONSTANT_BUFFER, 2048));
+    EXPECT_TRUE(IsPaletteCandidate(D3D11_BIND_CONSTANT_BUFFER, 256));
+    EXPECT_TRUE(IsPaletteCandidate(D3D11_BIND_CONSTANT_BUFFER, 64));
+    EXPECT_TRUE(IsPaletteCandidate(D3D11_BIND_CONSTANT_BUFFER, 4096));
+}
+
+TEST(DrawCloneTests, ThePaddingAfterTheLastWholeMatrixIsCopiedAsItIs)
+{
+    std::vector<std::byte> palette{ MakePalette(1, Vec3{ .X = 1.0f, .Y = 2.0f, .Z = 3.0f }) };
+    palette.resize(64, std::byte{ 0x7C });
+    std::vector<std::byte> output(palette.size());
+
+    ASSERT_TRUE(TranslatePalette(palette, Vec3{ .X = 1.0f, .Y = 1.0f, .Z = 1.0f }, output));
+    const Vec3 moved{ ReadPaletteTranslation(output) };
+    EXPECT_FLOAT_EQ(moved.X, 2.0f);
+    EXPECT_FLOAT_EQ(moved.Z, 4.0f);
+    for (std::size_t at{ 48 }; at < 64; ++at) EXPECT_EQ(output[at], std::byte{ 0x7C }) << "byte " << at;
 }
 
 TEST(DrawCloneTests, TheTranslationOfAFloat3x4IsItsFourthColumnAndNearUsesTheRadius)
@@ -255,10 +271,10 @@ TEST(DrawCloneTests, TranslatingAPaletteChangesOnlyTheTwelveBytesOfTranslationOf
         EXPECT_FLOAT_EQ(moved.Z, original.Z + 2.0f);
     }
 
-    // Empty, not a whole number of matrices, or an output that is too small: false and nothing written.
+    // Empty, smaller than one matrix, or an output that is too small: false and nothing written.
     std::vector<std::byte> untouched(palette.size(), std::byte{ 0x5A });
     EXPECT_FALSE(TranslatePalette(std::span<const std::byte>{}, Vec3{}, untouched));
-    EXPECT_FALSE(TranslatePalette(std::span<const std::byte>{ palette }.first(50), Vec3{}, untouched));
+    EXPECT_FALSE(TranslatePalette(std::span<const std::byte>{ palette }.first(47), Vec3{}, untouched));
     EXPECT_FALSE(TranslatePalette(palette, Vec3{}, std::span<std::byte>{ untouched }.first(palette.size() - 1)));
     EXPECT_EQ(untouched, std::vector<std::byte>(palette.size(), std::byte{ 0x5A }));
 }

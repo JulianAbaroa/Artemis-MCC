@@ -51,7 +51,7 @@ namespace Engine::Render::DrawCapture::System
 {
     auto IsPaletteCandidate(std::uint32_t bindFlags, std::uint32_t byteWidth) -> bool
     {
-        return (bindFlags & D3D11_BIND_CONSTANT_BUFFER) != 0 && byteWidth != 0 && byteWidth % k_PaletteStride == 0 && byteWidth <= k_MaxPaletteBytes;
+        return (bindFlags & D3D11_BIND_CONSTANT_BUFFER) != 0 && byteWidth >= k_PaletteStride && byteWidth % k_ConstantBytes == 0 && byteWidth <= k_MaxPaletteBytes;
     }
 
     auto ReadPaletteTranslation(std::span<const std::byte> matrix) -> Vec3
@@ -81,12 +81,12 @@ namespace Engine::Render::DrawCapture::System
 
     auto TranslatePalette(std::span<const std::byte> palette, const Vec3& offset, std::span<std::byte> output) -> bool
     {
-        if (palette.empty() || palette.size() % k_PaletteStride != 0 || output.size() < palette.size()) return false;
+        if (palette.size() < k_PaletteStride || output.size() < palette.size()) return false;
 
         std::memcpy(output.data(), palette.data(), palette.size());
 
         const std::array<float, 3> delta{ offset.X, offset.Y, offset.Z };
-        for (std::size_t matrix{ 0 }; matrix < palette.size(); matrix += k_PaletteStride)
+        for (std::size_t matrix{ 0 }; matrix + k_PaletteStride <= palette.size(); matrix += k_PaletteStride)
         {
             for (std::size_t axis{ 0 }; axis < k_TranslationOffsets.size(); ++axis)
             {
