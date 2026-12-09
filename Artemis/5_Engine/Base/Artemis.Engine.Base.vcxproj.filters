@@ -496,6 +496,9 @@
     <ClCompile Include="Memory\Type\FrameClock.ixx">
       <Filter>Memory\Type</Filter>
     </ClCompile>
+    <ClCompile Include="Memory\Type\TagMemory.ixx">
+      <Filter>Memory\Type</Filter>
+    </ClCompile>
     <ClCompile Include="Memory\Type\GameCamera.ixx">
       <Filter>Memory\Type</Filter>
     </ClCompile>

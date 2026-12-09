@@ -90,8 +90,8 @@ Group `5_Engine` - static library inside the game process - applies the actions 
   decides each fact over the `UnitFactPort` (object, player and tag memory reads and the engine calls), so it is tested with bytes. A read or a
   call that cannot be done leaves the fact out of `UnitContext::Known`, never a guessed value. `BotService` implements the port (`EngineUnitFacts`):
   memory by handle (`GetObjectData` rules: the low 16 bits index the object, the thread context is the one of the game thread), tag memory
-  through the two tag globals decoded from the first bytes of the tag flag test (`DecodeTagGlobals`, `k_TagFlagTest`: the tag data of a tag
-  is `segment[index >> 28] + index * 4`), and ten engine functions found by signature in `ResolveFunctions` (zoom magnification 0x4856b8, move
+  through the two tag globals decoded from the first bytes of the tag flag test (`DecodeTagGlobals`, `k_TagFlagTest`, now in `Engine.Base.Memory.Type:TagMemory` with the constants and the
+  helpers `TagMapDirAddress` and `TagDirAddress`, RE-G2c: the tag data of a tag is `segment[index >> 28] + index * 4`), and ten engine functions found by signature in `ResolveFunctions` (zoom magnification 0x4856b8, move
   penalty 0x4bc51c, crouch gate 0x4ac810, forced crouch 0x4abee8, crouch toggle blocked 0x48be48, next weapon zoom level 0x4bc624, frame of
   reference 0x5dddc, controls locked 0x61830, look offset 0xda824, alternate control 0x715ac). All of them only read (the look offset and
   frame functions write their own outputs into buffers of the port). A function not found is one ERROR and only its facts stay unknown.

@@ -9,6 +9,7 @@ namespace
     using Common::Math::Type::Vec3;
 
     using Engine::Render::DrawCapture::Type::DrawCloneStatus;
+    using Engine::Render::DrawCapture::Type::PaletteSource;
 }
 
 export namespace Engine::Render::DrawCapture::State
@@ -37,6 +38,19 @@ export namespace Engine::Render::DrawCapture::State
         auto SetOffset(const Vec3& offset) -> void;
         auto GetOffset() const -> Vec3;
 
+        // RE-G2c (D424): whether a palette written near the target is the target's only when its entries match the skins of a palette list of its model (on by
+        // default), or as in RE-G2b by its position alone.
+        auto SetMatchByContent(bool isMatching) -> void;
+        auto IsMatchByContent() const -> bool;
+
+        // RE-G2c: where the clone takes the palette it writes: the engine's (default) or the skins of the mirror of the target.
+        auto SetPaletteSource(PaletteSource source) -> void;
+        auto GetPaletteSource() const -> PaletteSource;
+
+        // RE-G2c: asks for the dump of one frame of palette writes. The render thread takes the request at its next Present.
+        auto RequestDump() -> void;
+        auto TakeDumpRequest() -> bool;
+
         auto PublishStatus(const DrawCloneStatus& status) -> void;
         auto GetStatus() const -> DrawCloneStatus;
 
@@ -46,6 +60,9 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<float> m_OffsetX{ 1.0f };
         std::atomic<float> m_OffsetY{ 0.0f };
         std::atomic<float> m_OffsetZ{ 0.0f };
+        std::atomic<bool> m_IsMatchByContent{ true };
+        std::atomic<PaletteSource> m_PaletteSource{ PaletteSource::Engine };
+        std::atomic<bool> m_IsDumpRequested{ false };
 
         mutable std::mutex m_Mutex{};
         DrawCloneStatus m_Status{};

@@ -3,6 +3,7 @@
 import Common.Engine.Type;
 import Control.Action.Type;
 import Control.Client.Type;
+import Engine.Base.Memory.Type;
 import Engine.Control.Simulation.System;
 import Engine.Control.Simulation.Type;
 import std;
@@ -22,8 +23,8 @@ namespace
     using Engine::Control::Simulation::System::BuildUnitContext;
     using Control::Client::Type::ClientSettings;
     using Engine::Control::Simulation::System::UnitFactPort;
-    using Engine::Control::Simulation::Type::DecodeTagGlobals;
-    using Engine::Control::Simulation::Type::TagGlobals;
+    using Engine::Base::Memory::Type::TagMemory::DecodeTagGlobals;
+    using Engine::Base::Memory::Type::TagMemory::TagGlobals;
 
     constexpr std::uint32_t k_Unit{ 0x0001'0001 };
     constexpr std::uint32_t k_Weapon{ 0x0002'0002 };

@@ -17,6 +17,8 @@ namespace
     using Engine::Render::DrawCapture::Type::CloneInput;
     using Engine::Render::DrawCapture::Type::CloneState;
     using Engine::Render::DrawCapture::Type::DrawCloneStatus;
+    using Engine::Render::DrawCapture::Type::MatchAverage;
+    using Engine::Render::DrawCapture::Type::MatchTally;
     using Engine::Render::DrawCapture::Type::PaletteDraw;
     using Engine::Render::DrawCapture::Type::PaletteMark;
     using Engine::Render::DrawCapture::Type::PaletteShadow;
@@ -213,6 +215,14 @@ namespace Engine::Render::DrawCapture::System
         std::uint64_t stale{ 0 };
         std::uint64_t nonIndexed{ 0 };
         std::uint64_t skipped{ 0 };
+        std::uint64_t matched{ 0 };
+        std::uint64_t unmatched{ 0 };
+        std::uint64_t fallback{ 0 };
+        std::uint64_t noList{ 0 };
+        double sumTranslation{ 0.0 };
+        double sumRotation{ 0.0 };
+        double identify{ 0.0 };
+        std::map<std::uint32_t, std::uint64_t> sizes{};
         double microseconds{ 0.0 };
         double present{ 0.0 };
         std::map<std::int32_t, std::uint64_t> passes{};
@@ -227,6 +237,19 @@ namespace Engine::Render::DrawCapture::System
             stale += frame.StaleNear;
             nonIndexed += frame.NonIndexedNear;
             skipped += frame.SkippedByCap;
+            matched += frame.MatchedWrites;
+            unmatched += frame.UnmatchedWrites;
+            fallback += frame.FallbackWrites;
+            noList += frame.NoListDraws;
+            sumTranslation += frame.SumTranslationError;
+            sumRotation += frame.SumRotationError;
+            identify += frame.IdentifyMicroseconds;
+            status.MaxTranslationError = (std::max)(status.MaxTranslationError, frame.MaxTranslationError);
+            status.MaxRotationError = (std::max)(status.MaxRotationError, frame.MaxRotationError);
+            for (const MatchTally& tally : frame.Matched)
+            {
+                if (tally.Times != 0) sizes[tally.Count] += tally.Times;
+            }
             microseconds += frame.CloneMicroseconds;
             present += frame.PresentMilliseconds;
             for (const auto& tally : frame.Passes)
@@ -249,6 +272,17 @@ namespace Engine::Render::DrawCapture::System
         status.MicrosecondsPerClone = emitted == 0 ? 0.0f : static_cast<float>(microseconds / static_cast<double>(emitted));
         status.PresentMilliseconds = static_cast<float>(present / static_cast<double>(count));
         for (const auto& [mark, draws] : passes) status.Passes.push_back(PassAverage{ .Mark = mark, .Draws = Average(draws, count) });
+
+        status.MatchedWrites = Average(matched, count);
+        status.UnmatchedWrites = Average(unmatched, count);
+        status.FallbackWrites = Average(fallback, count);
+        status.NoListDraws = Average(noList, count);
+        status.MeanTranslationError = matched == 0 ? 0.0f : static_cast<float>(sumTranslation / static_cast<double>(matched));
+        status.MeanRotationError = matched == 0 ? 0.0f : static_cast<float>(sumRotation / static_cast<double>(matched));
+        status.IdentifyMicroseconds = static_cast<float>(identify / static_cast<double>(count));
+        status.IdentifyMicrosecondsPerWrite = matched + unmatched == 0 ? 0.0f : static_cast<float>(identify / static_cast<double>(matched + unmatched));
+        for (const auto& [size, times] : sizes) status.Matches.push_back(MatchAverage{ .Count = size, .Times = Average(times, count) });
+        std::ranges::stable_sort(status.Matches, [](const MatchAverage& first, const MatchAverage& second) { return first.Times > second.Times; });
         return status;
     }
 

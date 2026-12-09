@@ -29,7 +29,9 @@ namespace
     using Blam::Layout::Object::Type::Constant::k_EntrySize;
     using Blam::Layout::Object::Type::Constant::k_ObjectDataTableOffset;
     using Common::Math::Type::Vec3;
+    using Engine::Base::Puppet::Type::MirrorBlock;
     using Engine::Base::Puppet::Type::MirrorDistances;
+    using Engine::Base::Puppet::Type::MirrorMatrices;
     using Engine::Base::Puppet::Type::NodeTranslations;
     using Engine::Base::Puppet::Type::PuppetStatus;
     using Engine::Base::Puppet::Type::RenderMirrorView;
@@ -44,6 +46,15 @@ namespace
     using Engine::Base::Puppet::Type::RenderInterpolationView;
     using Engine::Base::Puppet::Type::k_InterpolationFrameStride;
     using Engine::Base::Puppet::Type::k_InterpolationFrameValidOffset;
+    using Engine::Base::Puppet::Type::k_InterpolationSlotTagOffset;
+    using Engine::Base::Memory::Type::Signature::k_TagFlagTest;
+    using Engine::Base::Memory::Type::TagMemory::DecodeTagGlobals;
+    using Engine::Base::Memory::Type::TagMemory::TagDirAddress;
+    using Engine::Base::Memory::Type::TagMemory::TagGlobals;
+    using Engine::Base::Memory::Type::TagMemory::TagMapDirAddress;
+    using Engine::Base::Memory::Type::TagMemory::k_TagLoadSize;
+    using Engine::Base::Memory::Type::TagMemory::k_TagSegmentShift;
+    using Engine::Base::Memory::Type::TagMemory::k_TagSegmentsLoadOffset;
     using Engine::Base::Puppet::Type::k_InterpolationSlotVectorsOffset;
     using Engine::Base::Puppet::Type::RenderCacheSample;
     using Engine::Base::Puppet::Type::RenderContextView;
@@ -279,37 +290,46 @@ namespace Engine::Base::Puppet::System
         return sample;
     }
 
-    auto RenderProbeService::ReadNodes(const RenderContextView& context, std::uint32_t handle) -> NodeTranslations
+    auto RenderProbeService::FindMirrorBlock(const RenderContextView& context, std::uint32_t handle) -> std::optional<MirrorBlock>
     {
-        NodeTranslations nodes{};
-        if (!context.IsRead || context.Data == 0 || context.Table == 0 || handle == k_NoHandle) return nodes;
+        if (!context.IsRead || context.Data == 0 || context.Table == 0 || handle == k_NoHandle) return std::nullopt;
 
         std::int32_t capacity{ 0 };
-        if (!m_Reader.ReadRaw(context.Data + k_DataArrayCapacity, &capacity, sizeof(capacity))) return nodes;
+        if (!m_Reader.ReadRaw(context.Data + k_DataArrayCapacity, &capacity, sizeof(capacity))) return std::nullopt;
 
         // note: The entry is looked up by the index of the handle in the table of THIS context, and its salt is checked there.
         const std::uint32_t index{ handle & k_HandleIndexMask };
-        if (capacity <= 0 || index >= static_cast<std::uint32_t>(capacity)) return nodes;
+        if (capacity <= 0 || index >= static_cast<std::uint32_t>(capacity)) return std::nullopt;
 
         const std::uintptr_t entry{ context.Table + (index * k_EntrySize) };
         std::uint16_t salt{ 0 };
         std::uint16_t size{ 0 };
         std::uint64_t address{ 0 };
-        if (!m_Reader.ReadRaw(entry + k_EntrySaltOffset, &salt, sizeof(salt)) || !IsEntrySaltValid(handle, capacity, salt)) return nodes;
-        if (!m_Reader.ReadRaw(entry + k_EntryAddressOffset, &address, sizeof(address)) || !m_Reader.ReadRaw(entry + k_EntryDatumSizeOffset, &size, sizeof(size)) || address == 0) return nodes;
+        if (!m_Reader.ReadRaw(entry + k_EntrySaltOffset, &salt, sizeof(salt)) || !IsEntrySaltValid(handle, capacity, salt)) return std::nullopt;
+        if (!m_Reader.ReadRaw(entry + k_EntryAddressOffset, &address, sizeof(address)) || !m_Reader.ReadRaw(entry + k_EntryDatumSizeOffset, &size, sizeof(size)) || address == 0) return std::nullopt;
 
         std::uint16_t blockSize{ 0 };
         std::uint16_t blockOffset{ 0 };
         if (!m_Reader.ReadRaw(address + ObjeOffset::k_NodeMatricesSize, &blockSize, sizeof(blockSize)) ||
-            !m_Reader.ReadRaw(address + ObjeOffset::k_NodeMatricesOffset, &blockOffset, sizeof(blockOffset))) return nodes;
+            !m_Reader.ReadRaw(address + ObjeOffset::k_NodeMatricesOffset, &blockOffset, sizeof(blockOffset))) return std::nullopt;
 
         const std::size_t count{ blockSize / sizeof(BoneMatrix) };
-        if (count == 0 || blockOffset + (count * sizeof(BoneMatrix)) > size) return nodes;
+        if (count == 0 || blockOffset + (count * sizeof(BoneMatrix)) > size) return std::nullopt;
 
+        return MirrorBlock{ .Address = address + blockOffset, .Count = count };
+    }
+
+    auto RenderProbeService::ReadNodes(const RenderContextView& context, std::uint32_t handle) -> NodeTranslations
+    {
+        NodeTranslations nodes{};
+        const std::optional<MirrorBlock> block{ this->FindMirrorBlock(context, handle) };
+        if (!block) return nodes;
+
+        const std::size_t count{ block->Count };
         BoneMatrix first{};
         BoneMatrix head{};
-        if (!m_Reader.ReadRaw(address + blockOffset, &first, sizeof(first)) ||
-            !m_Reader.ReadRaw(address + blockOffset + ((count - 1) * sizeof(BoneMatrix)), &head, sizeof(head))) return nodes;
+        if (!m_Reader.ReadRaw(block->Address, &first, sizeof(first)) ||
+            !m_Reader.ReadRaw(block->Address + ((count - 1) * sizeof(BoneMatrix)), &head, sizeof(head))) return nodes;
 
         nodes.IsRead = true;
         nodes.Nodes = static_cast<std::uint32_t>(count);
@@ -322,6 +342,83 @@ namespace Engine::Base::Puppet::System
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
         return this->ReadNodes(m_Reading.Render, handle);
+    }
+
+    auto RenderProbeService::ReadMirrorMatrices(std::uint32_t handle, MirrorMatrices& output) -> bool
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        output.IsRead = false;
+        output.ModelTag = 0;
+
+        const std::optional<MirrorBlock> block{ this->FindMirrorBlock(m_Reading.Render, handle) };
+        if (!block) return false;
+
+        output.Matrices.resize(block->Count);
+        if (!m_Reader.ReadRaw(block->Address, output.Matrices.data(), block->Count * sizeof(BoneMatrix))) return false;
+        output.IsRead = true;
+
+        // note: The model tag is in the slot of the current frame of the render, and only counts when that slot holds this object.
+        const std::uintptr_t module{ FindGameModule() };
+        std::uint64_t buffer{ 0 };
+        if (module == 0 || !m_Reader.ReadRaw(module + k_InterpolationBufferRva, &buffer, sizeof(buffer))) return true;
+
+        const std::optional<std::uintptr_t> slot{ FindInterpolationSlot(buffer, m_Reading.Render.State[0], handle) };
+        std::uint32_t owner{ 0 };
+        std::uint32_t tag{ 0 };
+        if (slot && m_Reader.ReadRaw(*slot + k_InterpolationSlotHandleOffset, &owner, sizeof(owner)) && owner == handle &&
+            m_Reader.ReadRaw(*slot + k_InterpolationSlotTagOffset, &tag, sizeof(tag))) output.ModelTag = tag;
+        return true;
+    }
+
+    auto RenderProbeService::ReadTagGlobals() -> TagGlobals
+    {
+        const std::uintptr_t module{ FindGameModule() };
+        if (module != m_TagModule)
+        {
+            m_TagModule = module;
+            m_TagGlobals = TagGlobals{};
+            m_IsTagLookedUp = false;
+        }
+        if (module == 0 || m_IsTagLookedUp) return m_TagGlobals;
+
+        // note: Looked up once per game module, found or not.
+        m_IsTagLookedUp = true;
+        std::array<std::uint8_t, k_TagSegmentsLoadOffset + k_TagLoadSize> bytes{};
+        const std::uintptr_t tagTest{ m_AOBService.FindPattern(k_TagFlagTest) };
+        if (tagTest != 0 && m_Reader.ReadRaw(tagTest, bytes.data(), bytes.size()))
+        {
+            if (const std::optional<TagGlobals> tags{ DecodeTagGlobals(tagTest, bytes) }) m_TagGlobals = *tags;
+        }
+
+        if (m_TagGlobals.Map == 0) m_Log.Message("[RenderProbeService] WARNING: The tag globals were not found. The model of the target cannot be read.");
+        return m_TagGlobals;
+    }
+
+    auto RenderProbeService::ResolveTagData(std::uint32_t dir) -> std::uintptr_t
+    {
+        const TagGlobals tags{ this->ReadTagGlobals() };
+        if (tags.Segments == 0 || dir == 0 || dir == k_NoHandle) return 0;
+
+        std::uint64_t segment{ 0 };
+        if (!m_Reader.ReadRaw(tags.Segments + ((dir >> k_TagSegmentShift) * sizeof(segment)), &segment, sizeof(segment))) return 0;
+        return TagDirAddress(static_cast<std::uintptr_t>(segment), dir);
+    }
+
+    auto RenderProbeService::ResolveTag(std::uint32_t tag) -> std::uintptr_t
+    {
+        const TagGlobals tags{ this->ReadTagGlobals() };
+        if (tags.Map == 0 || tag == 0 || tag == k_NoHandle) return 0;
+
+        std::uint64_t map{ 0 };
+        std::uint32_t dir{ 0 };
+        if (!m_Reader.ReadRaw(tags.Map, &map, sizeof(map)) || map == 0) return 0;
+        if (!m_Reader.ReadRaw(TagMapDirAddress(static_cast<std::uintptr_t>(map), tag), &dir, sizeof(dir))) return 0;
+        return this->ResolveTagData(dir);
+    }
+
+    auto RenderProbeService::ReadMemory(std::uintptr_t address, void* destination, std::size_t bytes) -> bool
+    {
+        return address != 0 && m_Reader.ReadRaw(address, destination, bytes);
     }
 
     auto RenderProbeService::ReadMirror(const PuppetStatus& status) -> RenderMirrorView

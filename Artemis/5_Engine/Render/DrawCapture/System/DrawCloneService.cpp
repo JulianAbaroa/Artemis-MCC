@@ -7,9 +7,11 @@ module;
 module Engine.Render.DrawCapture.System;
 import :CloneService;
 import :CloneDecision;
+import :PaletteMap;
 
 import Common.Engine.Type;
 import Common.Math.Type;
+import Common.Time.System;
 import Engine.Base.Puppet.Type;
 import std;
 
@@ -19,6 +21,7 @@ namespace
 
     using Common::Engine::Type::k_NoHandle;
     using Common::Math::Type::Vec3;
+    using Common::Time::System::LocalNow;
 
     using Engine::Base::Puppet::Type::NodeTranslations;
     using Engine::Render::DrawCapture::Type::CloneCalls;
@@ -29,17 +32,29 @@ namespace
     using Engine::Render::DrawCapture::Type::DrawArguments;
     using Engine::Render::DrawCapture::Type::DrawCloneStatus;
     using Engine::Render::DrawCapture::Type::DrawKind;
+    using Engine::Render::DrawCapture::Type::DumpWrite;
+    using Engine::Render::DrawCapture::Type::ModeLayout;
+    using Engine::Render::DrawCapture::Type::ModeStatus;
     using Engine::Render::DrawCapture::Type::PaletteDraw;
+    using Engine::Render::DrawCapture::Type::PaletteDump;
+    using Engine::Render::DrawCapture::Type::PaletteList;
     using Engine::Render::DrawCapture::Type::PaletteMark;
+    using Engine::Render::DrawCapture::Type::PaletteMatch;
     using Engine::Render::DrawCapture::Type::PaletteShadow;
+    using Engine::Render::DrawCapture::Type::PaletteSource;
     using Engine::Render::DrawCapture::Type::WriteKind;
 
     using Engine::Render::DrawCapture::Type::k_CloneWindowFrames;
     using Engine::Render::DrawCapture::Type::k_ConstantBytes;
     using Engine::Render::DrawCapture::Type::k_MaxPaletteBytes;
+    using Engine::Render::DrawCapture::Type::k_ModeRetryFrames;
     using Engine::Render::DrawCapture::Type::k_PaletteSlot;
     using Engine::Render::DrawCapture::Type::k_PaletteStride;
     using Engine::Render::DrawCapture::Type::k_TargetRadius;
+
+    // Folder inside the Artemis folder of LOCALAPPDATA and prefix of the file name of the dump (the folder of the draw capture).
+    constexpr std::string_view k_PaletteDumpFolder{ "Captures" };
+    constexpr std::string_view k_PaletteDumpPrefix{ "REG2c_" };
 
     // The constants our buffer has.
     constexpr UINT k_CloneConstants{ k_MaxPaletteBytes / k_ConstantBytes };
@@ -146,9 +161,46 @@ namespace Engine::Render::DrawCapture::System
 
         if (IsNearPoint(ReadPaletteTranslation(head), m_Reference, k_TargetRadius))
         {
-            std::memcpy(shadow.Bytes.data(), data, shadow.ByteWidth);
-            MarkPaletteWrite(shadow, PaletteMark::Near, m_DrawSerial);
             ++m_Counts.WritesNear;
+
+            // The bytes are read once from the mapped memory (write combined) into our own buffer, which the match and the dump use.
+            const bool isMatching{ m_DrawCloneStore.IsMatchByContent() };
+            const bool isIdentified{ isMatching && m_IsSkinned };
+            const bool hasCopy{ (isMatching || m_IsDumping) && shadow.ByteWidth <= m_Identify.size() };
+            if (hasCopy) std::memcpy(m_Identify.data(), data, shadow.ByteWidth);
+
+            PaletteMatch match{};
+            if (isIdentified && hasCopy)
+            {
+                const std::int64_t start{ Now() };
+                match = MatchPalette(m_Mode, m_Skins, std::span<const std::byte>{ m_Identify.data(), shadow.ByteWidth });
+                m_IdentifyTicks += Now() - start;
+            }
+
+            if (m_IsDumping && hasCopy)
+            {
+                const std::uint32_t whole{ shadow.ByteWidth / k_PaletteStride };
+                m_Dump.Writes.push_back(DumpWrite{ .Buffer = reinterpret_cast<std::uintptr_t>(shadow.Buffer), .ByteWidth = shadow.ByteWidth, .Matrices = whole,
+                    .Pass = m_DrawCaptureStore.GetPass(), .Match = match,
+                    .Bytes = std::vector<std::byte>(m_Identify.begin(), m_Identify.begin() + static_cast<std::ptrdiff_t>(whole * k_PaletteStride)) });
+            }
+
+            if (isIdentified && hasCopy && !match.IsMatch)
+            {
+                shadow.List = -1;
+                shadow.ListCount = 0;
+                MarkPaletteWrite(shadow, PaletteMark::Unmatched, m_DrawSerial);
+                ++m_Counts.UnmatchedWrites;
+                return;
+            }
+
+            // Without own data (or with the match off) the position alone says it is the target's, as in RE-G2b.
+            if (isMatching && !isIdentified) ++m_Counts.FallbackWrites;
+            std::memcpy(shadow.Bytes.data(), isIdentified && hasCopy ? m_Identify.data() : data, shadow.ByteWidth);
+            shadow.List = match.IsMatch ? match.List : -1;
+            shadow.ListCount = match.IsMatch ? match.Count : 0;
+            if (match.IsMatch) RecordMatch(m_Counts, match);
+            MarkPaletteWrite(shadow, PaletteMark::Near, m_DrawSerial);
         }
         else
         {
@@ -294,6 +346,18 @@ namespace Engine::Render::DrawCapture::System
 
     auto DrawCloneService::EmitClones(ID3D11DeviceContext* context, const CloneCalls& calls, const DrawArguments& arguments, const PaletteShadow& shadow) -> void
     {
+        // From the mirror the palette is built from the list the write matched: a draw without one is not cloned.
+        const PaletteList* list{ nullptr };
+        if (m_DrawCloneStore.GetPaletteSource() == PaletteSource::Mirror)
+        {
+            if (!m_IsSkinned || shadow.List < 0 || static_cast<std::size_t>(shadow.List) >= m_Mode.Lists.size())
+            {
+                ++m_Counts.NoListDraws;
+                return;
+            }
+            list = &m_Mode.Lists[static_cast<std::size_t>(shadow.List)];
+        }
+
         const std::uint32_t wanted{ ClampCloneCount(m_DrawCloneStore.GetCount()) };
         const std::uint32_t allowed{ CountAllowedClones(m_Counts.Emitted, wanted) };
 
@@ -317,7 +381,9 @@ namespace Engine::Render::DrawCapture::System
             for (std::uint32_t index{ 1 }; index <= allowed && !isFailed; ++index)
             {
                 D3D11_MAPPED_SUBRESOURCE mapped{};
-                if (!TranslatePalette(shadow.Bytes, CloneOffset(step, index), m_Scratch) ||
+                const bool isBuilt{ list != nullptr ? BuildMirrorPalette(m_Skins, *list, CloneOffset(step, index), shadow.Bytes, m_Scratch) :
+                    TranslatePalette(shadow.Bytes, CloneOffset(step, index), m_Scratch) };
+                if (!isBuilt ||
                     FAILED(calls.Map(context, m_CloneBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || mapped.pData == nullptr)
                 {
                     isFailed = true;
@@ -376,6 +442,14 @@ namespace Engine::Render::DrawCapture::System
         m_IsActive = false;
         m_IsSourceSeen = false;
         m_IsContext1Tried = false;
+        m_Mirror = MirrorMatrices{};
+        m_Mode = ModeLayout{};
+        m_Skins.clear();
+        m_IsSkinned = false;
+        m_ModeAge = 0;
+        m_IdentifyTicks = 0;
+        m_IsDumping = false;
+        m_Dump = PaletteDump{};
     }
 
     auto DrawCloneService::CloseFrame() -> void
@@ -385,6 +459,7 @@ namespace Engine::Render::DrawCapture::System
 
         m_Counts.KnownBuffers = static_cast<std::uint32_t>(m_Shadows.size());
         m_Counts.CloneMicroseconds = static_cast<double>(m_CloneTicks) * 1.0e6 / frequency;
+        m_Counts.IdentifyMicroseconds = static_cast<double>(m_IdentifyTicks) * 1.0e6 / frequency;
         m_Counts.PresentMilliseconds = m_LastPresentTicks == 0 ? 0.0 : static_cast<double>(now - m_LastPresentTicks) * 1.0e3 / frequency;
         m_LastPresentTicks = now;
 
@@ -400,6 +475,7 @@ namespace Engine::Render::DrawCapture::System
 
         m_Counts = CloneFrameCounts{};
         m_CloneTicks = 0;
+        m_IdentifyTicks = 0;
     }
 
     auto DrawCloneService::OnPresent() noexcept -> void
@@ -454,9 +530,20 @@ namespace Engine::Render::DrawCapture::System
             m_WindowNext = 0;
             m_Counts = CloneFrameCounts{};
             m_CloneTicks = 0;
+            m_IdentifyTicks = 0;
             m_LastPresentTicks = 0;
             m_OffReason = CloneState::Off;
             m_IsSourceSeen = false;
+            m_Mode = ModeLayout{};
+            m_IsDumping = false;
+            m_Dump = PaletteDump{};
+        }
+
+        // The frame that was dumped ends here: the mirror and the skins are still the ones it was drawn with.
+        if (m_IsDumping)
+        {
+            m_IsDumping = false;
+            this->WriteDump();
         }
 
         if (m_IsActive) this->CloseFrame();
@@ -482,6 +569,9 @@ namespace Engine::Render::DrawCapture::System
         m_Reference = nodes.First;
         m_IsActive = isEnabled && !decision.IsTurnedOff;
 
+        if (m_IsActive && source != k_NoHandle) this->RefreshTarget(source);
+        else m_IsSkinned = false;
+
         // note: A failure of the draw path turned the clone off between two Presents: its reason is the OffReason that stays until it is turned on again.
         m_State = decision.State;
 
@@ -504,9 +594,79 @@ namespace Engine::Render::DrawCapture::System
                 }
                 m_Scratch.assign(k_MaxPaletteBytes, std::byte{ 0 });
             }
+            if (m_Identify.size() != k_MaxPaletteBytes) m_Identify.assign(k_MaxPaletteBytes, std::byte{ 0 });
         }
 
-        if (isEnabled || m_State != CloneState::Off) m_DrawCloneStore.PublishStatus(SummarizeCloneFrames(m_Window, m_State));
+        if (m_DrawCloneStore.TakeDumpRequest())
+        {
+            if (m_State == CloneState::Running)
+            {
+                m_Dump = PaletteDump{ .Mode = m_Mode, .Matrices = m_Mirror.Matrices, .Skins = m_Skins };
+                m_IsDumping = true;
+            }
+            else
+            {
+                m_Log.Message("[DrawCloneService] INFO: The palette dump needs the clone running.");
+            }
+        }
+
+        if (isEnabled || m_State != CloneState::Off)
+        {
+            DrawCloneStatus status{ SummarizeCloneFrames(m_Window, m_State) };
+            status.Mode = SummarizeMode(m_Mode, static_cast<std::uint32_t>(m_Mirror.Matrices.size()));
+            if (!m_Mirror.IsRead) status.Mode.Status = ModeStatus::NotRead;
+            status.DumpPath = m_DumpPath;
+            m_DrawCloneStore.PublishStatus(status);
+        }
+    }
+
+    auto DrawCloneService::RefreshTarget(std::uint32_t source) -> void
+    {
+        m_IsSkinned = false;
+        m_Mirror.IsRead = false;
+        if (!m_Sources.ReadMatrices || !m_Sources.ReadMatrices(source, m_Mirror) || !m_Mirror.IsRead) return;
+
+        if (m_Mirror.ModelTag != m_Mode.Tag || m_Mode.Status == ModeStatus::NotRead)
+        {
+            m_Mode = ReadModeLayout(m_Sources, m_Mirror.ModelTag);
+            m_ModeAge = 0;
+        }
+        else if (m_Mode.Status != ModeStatus::Ok && ++m_ModeAge >= k_ModeRetryFrames)
+        {
+            m_Mode = ReadModeLayout(m_Sources, m_Mirror.ModelTag);
+            m_ModeAge = 0;
+        }
+
+        m_IsSkinned = ComputeSkins(m_Mirror.Matrices, m_Mode, m_Skins);
+    }
+
+    auto DrawCloneService::WriteDump() -> void
+    {
+        const std::string storage{ m_SettingsStore.GetAppDataDirectory() };
+        if (storage.empty())
+        {
+            m_Log.Message("[DrawCloneService] ERROR: There is no Artemis folder in LOCALAPPDATA, the palette dump is not written.");
+            m_Dump = PaletteDump{};
+            return;
+        }
+
+        const std::filesystem::path folder{ std::filesystem::path(storage) / k_PaletteDumpFolder };
+        std::error_code error{};
+        std::filesystem::create_directories(folder, error);
+
+        const std::filesystem::path file{ folder / std::format("{}{:%Y%m%d_%H%M%S}.txt", k_PaletteDumpPrefix, LocalNow()) };
+        std::ofstream stream{ file, std::ios::binary | std::ios::trunc };
+        const std::string text{ FormatPaletteDump(m_Dump) };
+        if (!error && stream && stream.write(text.data(), static_cast<std::streamsize>(text.size())))
+        {
+            m_DumpPath = file.string();
+            m_Log.Message("[DrawCloneService] INFO: Palette dump of {} writes near the target. File: {}.", m_Dump.Writes.size(), m_DumpPath);
+        }
+        else
+        {
+            m_Log.Message("[DrawCloneService] ERROR: The palette dump file {} could not be written.", file.string());
+        }
+        m_Dump = PaletteDump{};
     }
 
     auto DrawCloneService::Stop() -> void

@@ -7,6 +7,8 @@ export module Engine.Render.DrawCapture.System:CloneService;
 
 import Common.Log.System;
 import Common.Math.Type;
+import Services.Settings.State;
+import Engine.Base.Puppet.Type;
 import Engine.Base.Puppet.State;
 import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.State;
@@ -33,22 +35,29 @@ export namespace Engine::Render::DrawCapture::System
         using Vec3 = Common::Math::Type::Vec3;
 
         using PuppetRequestStore = Engine::Base::Puppet::State::PuppetRequestStore;
+        using MirrorMatrices = Engine::Base::Puppet::Type::MirrorMatrices;
+        using SettingsStore = Services::Settings::State::SettingsStore;
         using CloneCalls = Engine::Render::DrawCapture::Type::CloneCalls;
         using CloneFrameCounts = Engine::Render::DrawCapture::Type::CloneFrameCounts;
         using CloneState = Engine::Render::DrawCapture::Type::CloneState;
         using DrawArguments = Engine::Render::DrawCapture::Type::DrawArguments;
+        using ModeLayout = Engine::Render::DrawCapture::Type::ModeLayout;
+        using PaletteDump = Engine::Render::DrawCapture::Type::PaletteDump;
         using PaletteShadow = Engine::Render::DrawCapture::Type::PaletteShadow;
         using PaletteShadows = Engine::Render::DrawCapture::Type::PaletteShadows;
         using ReadReferenceFunction = Engine::Render::DrawCapture::Type::ReadReferenceFunction;
+        using SkinMatrix = Engine::Render::DrawCapture::Type::SkinMatrix;
+        using TargetSources = Engine::Render::DrawCapture::Type::TargetSources;
         using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
         using DrawCloneStore = Engine::Render::DrawCapture::State::DrawCloneStore;
         using RenderStore = Engine::Render::State::RenderStore;
 
     public:
+        // param sources: How the model of the target is read (RE-G2c). Without them the clone works as in RE-G2b: a palette near the target is the target's.
         DrawCloneService(Log& log, RenderStore& renderStore, DrawCaptureStore& drawCaptureStore, DrawCloneStore& drawCloneStore,
-            PuppetRequestStore& puppetRequestStore, ReadReferenceFunction readReference) :
+            PuppetRequestStore& puppetRequestStore, SettingsStore& settingsStore, ReadReferenceFunction readReference, TargetSources sources = {}) :
             m_Log(log), m_RenderStore(renderStore), m_DrawCaptureStore(drawCaptureStore), m_DrawCloneStore(drawCloneStore),
-            m_PuppetRequestStore(puppetRequestStore), m_ReadReference(std::move(readReference)) {}
+            m_PuppetRequestStore(puppetRequestStore), m_SettingsStore(settingsStore), m_ReadReference(std::move(readReference)), m_Sources(std::move(sources)) {}
         ~DrawCloneService() = default;
 
         DrawCloneService(const DrawCloneService&) = delete;
@@ -99,7 +108,9 @@ export namespace Engine::Render::DrawCapture::System
         DrawCaptureStore& m_DrawCaptureStore;
         DrawCloneStore& m_DrawCloneStore;
         PuppetRequestStore& m_PuppetRequestStore;
+        SettingsStore& m_SettingsStore;
         ReadReferenceFunction m_ReadReference;
+        TargetSources m_Sources;
 
         std::atomic<bool> m_IsStopped{ false };
         std::atomic<bool> m_IsResetPending{ false };
@@ -121,6 +132,18 @@ export namespace Engine::Render::DrawCapture::System
         ComPtr<ID3D11Buffer> m_CloneBuffer{};
         std::vector<std::byte> m_Scratch{};
 
+        // RE-G2c: the mirror of the target and its model read at each frame boundary, the skins computed from them, and the one frame dump.
+        MirrorMatrices m_Mirror{};
+        ModeLayout m_Mode{};
+        std::vector<SkinMatrix> m_Skins{};
+        bool m_IsSkinned{ false };
+        std::uint32_t m_ModeAge{ 0 };
+        std::vector<std::byte> m_Identify{};
+        std::int64_t m_IdentifyTicks{ 0 };
+        bool m_IsDumping{ false };
+        PaletteDump m_Dump{};
+        std::string m_DumpPath{};
+
         CloneFrameCounts m_Counts{};
         std::int64_t m_CloneTicks{ 0 };
         std::int64_t m_LastPresentTicks{ 0 };
@@ -137,8 +160,15 @@ export namespace Engine::Render::DrawCapture::System
         // it is forgotten), or null.
         auto FindKnown(ID3D11Resource* resource) -> PaletteShadow*;
 
-        // Keeps the bytes of a write in the shadow when the first matrix is near the target, and marks it.
+        // When the first matrix is near the target: identifies the write by content (RE-G2c) or, with that off or without own data, takes it as the target's, keeps
+        // its bytes in the shadow when it is, and marks it.
         auto RecordPalette(PaletteShadow& shadow, const void* data) -> void;
+
+        // Reads the mirror of the target, its model when the tag changed (or again, every k_ModeRetryFrames frames, while it does not read) and its skins.
+        auto RefreshTarget(std::uint32_t source) -> void;
+
+        // Writes the file of the dump of one frame (RE-G2c) and forgets what it held.
+        auto WriteDump() -> void;
 
         // Looks at the palette bound to a draw: learns a new palette buffer, counts a stale or a not indexed one and clones an indexed one with a fresh near palette.
         auto HandleDraw(ID3D11DeviceContext* context, const CloneCalls* calls, const DrawArguments& arguments) -> void;

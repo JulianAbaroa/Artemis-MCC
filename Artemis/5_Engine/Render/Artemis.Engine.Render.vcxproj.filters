@@ -159,6 +159,12 @@
     <ClCompile Include="DrawCapture\System\DrawCaptureService.ixx">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawPaletteMap.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawPaletteMap.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
     <ClCompile Include="DrawCapture\System\DrawCloneService.cpp">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>

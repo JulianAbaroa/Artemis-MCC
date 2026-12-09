@@ -6,6 +6,7 @@ export module Engine.Render.DrawCapture.Type;
 
 import Common.Math.Type;
 import Engine.Base.Puppet.Type;
+import Blam.Layout.Object.Type;
 import std;
 
 export namespace Engine::Render::DrawCapture::Type
@@ -392,6 +393,15 @@ export namespace Engine::Render::DrawCapture::Type
     // A palette whose first matrix is this close (wu) to the reference of the target belongs to the target.
     inline constexpr float k_TargetRadius{ 1.5f };
 
+    // RE-G2c: a palette entry matches the skin of a node when its translation is within k_MatchTranslation (wu) and each element of its rotation times its scale
+    // within k_MatchRotation. The panel tells apart k_MatchBins sizes of palette, shows at most k_ListSummaryMax lists, and the model is read again every
+    // k_ModeRetryFrames frames while it does not read.
+    inline constexpr float k_MatchTranslation{ 0.30f };
+    inline constexpr float k_MatchRotation{ 0.08f };
+    inline constexpr std::size_t k_MatchBins{ 8 };
+    inline constexpr std::size_t k_ListSummaryMax{ 16 };
+    inline constexpr std::uint32_t k_ModeRetryFrames{ 60 };
+
     // Frames the panel averages, and the passes a frame tells apart.
     inline constexpr std::size_t k_CloneWindowFrames{ 60 };
     inline constexpr std::size_t k_PassTallies{ 16 };
@@ -414,7 +424,10 @@ export namespace Engine::Render::DrawCapture::Type
         None,
         Unknown,
         Far,
-        Near
+        Near,
+
+        // RE-G2c: written near the target, but its entries are not the skins of any palette list of the model (a vehicle, a block, another biped).
+        Unmatched
     };
 
     // What a draw does with the palette bound to it.
@@ -478,6 +491,10 @@ export namespace Engine::Render::DrawCapture::Type
 
         // The pointer Map gave, until Unmap. Null when there is none.
         void* Mapped{ nullptr };
+
+        // RE-G2c: the palette list the last near write matched (an index into ModeLayout::Lists, -1 when there is none) and how many matrices it has.
+        std::int32_t List{ -1 };
+        std::uint32_t ListCount{ 0 };
     };
 
     struct PaletteShadows : std::vector<PaletteShadow>
@@ -485,11 +502,161 @@ export namespace Engine::Render::DrawCapture::Type
         using vector::vector;
     };
 
+    // Times a palette of Count matrices matched in a frame.
+    struct MatchTally
+    {
+        std::uint32_t Count{ 0 };
+        std::uint32_t Times{ 0 };
+    };
+
     // The draws of the target that were cloned in one pass of a frame.
     struct PassTally
     {
         std::int32_t Mark{ k_NoPassMark };
         std::uint32_t Count{ 0 };
+    };
+
+    // TEMPORAL RE-G2c (D424): the palette of the target from matrices of our own. A skin is the float3x4 the engine writes in cb12 for a node, by rows (A23 sec. 6).
+    struct SkinMatrix
+    {
+        std::array<float, 12> Values{};
+    };
+
+    // Where the fields the clone needs are in the model (mode) tag in memory. They are the offsets of the tag of the map (Blam.Map, which the engine cannot import).
+    // A block is a count (int32) and the dir of its elements (u32) right after it.
+    inline constexpr std::size_t k_ModeFlagsOffset{ 0x04 };
+    inline constexpr std::size_t k_ModeNodesOffset{ 0x30 };
+    inline constexpr std::size_t k_ModeNodeSize{ 0x60 };
+    inline constexpr std::size_t k_ModeNodeInverseOffset{ 0x28 };
+    inline constexpr std::size_t k_ModeMeshesOffset{ 0x68 };
+    inline constexpr std::size_t k_ModeMeshSize{ 0x5C };
+    inline constexpr std::size_t k_ModeMeshRigidNodeOffset{ 0x2E };
+    inline constexpr std::size_t k_ModeNodeMapsOffset{ 0xB0 };
+    inline constexpr std::size_t k_ModeNodeMapSize{ 0x0C };
+    inline constexpr std::size_t k_ModeBlockDirOffset{ 4 };
+    inline constexpr std::size_t k_ModeHeaderBytes{ k_ModeNodeMapsOffset + 8 };
+
+    // Where the clone takes the palette it writes in cb12: the one the engine wrote (translated), or the skins of the mirror of the target.
+    enum class PaletteSource : std::uint8_t
+    {
+        Engine,
+        Mirror
+    };
+
+    // What reading the model (mode tag) of the target gave.
+    enum class ModeStatus : std::uint8_t
+    {
+        NotRead,
+        NoTag,
+        Unresolved,
+        BadMode,
+        NodeMismatch,
+        Ok
+    };
+
+    // The matrices of a palette: the node of each one, in order. Mesh is the mesh of the model it comes from, -1 for the list of the node 0 alone.
+    struct PaletteList
+    {
+        std::int32_t Mesh{ -1 };
+        std::vector<std::uint8_t> Nodes{};
+    };
+
+    // What of the model of the target the clone needs, kept while its tag does not change: the inverse matrices of the nodes and the palette lists.
+    struct ModeLayout
+    {
+        ModeStatus Status{ ModeStatus::NotRead };
+        std::uint32_t Tag{ 0 };
+        std::uint16_t Flags{ 0 };
+        bool HasNodeMaps{ false };
+        std::uint32_t NodeCount{ 0 };
+        std::uint32_t MeshCount{ 0 };
+        std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Inverses{};
+
+        // The list [0] first, then the one of each mesh that has matrices.
+        std::vector<PaletteList> Lists{};
+
+        // The indices of the lists that are tried, by number of matrices from the most, without the repeated ones.
+        std::vector<std::uint32_t> MatchOrder{};
+    };
+
+    // What the model says about its meshes before the lists are built from it. RigidNodes has one entry per mesh (-1 for none), NodeMaps one list per mesh when the
+    // model has node maps and none otherwise.
+    struct ModeShape
+    {
+        std::uint32_t NodeCount{ 0 };
+        std::vector<std::int8_t> RigidNodes{};
+        std::vector<std::vector<std::uint8_t>> NodeMaps{};
+    };
+
+    // The lists of a model for the panel: mesh and matrices (at most k_ListSummaryMax).
+    struct ListSummary
+    {
+        std::int32_t Mesh{ -1 };
+        std::uint32_t Count{ 0 };
+    };
+
+    struct ModeSummary
+    {
+        ModeStatus Status{ ModeStatus::NotRead };
+        std::uint32_t Tag{ 0 };
+        std::uint16_t Flags{ 0 };
+        bool HasNodeMaps{ false };
+        std::uint32_t NodeCount{ 0 };
+        std::uint32_t MirrorNodes{ 0 };
+        std::uint32_t MeshCount{ 0 };
+        std::vector<ListSummary> Lists{};
+    };
+
+    // The model of the target is read with these four functions (the game memory behind them is guarded): the matrices of the mirror and the tag of the model,
+    // the address of a tag, the address of a dir and a guarded copy. A missing one makes the identification by content unavailable.
+    using ReadMatricesFunction = std::function<bool(std::uint32_t handle, Engine::Base::Puppet::Type::MirrorMatrices& output)>;
+    using ResolveTagFunction = std::function<std::uintptr_t(std::uint32_t tag)>;
+    using ResolveDataFunction = std::function<std::uintptr_t(std::uint32_t dir)>;
+    using ReadMemoryFunction = std::function<bool(std::uintptr_t address, void* destination, std::size_t bytes)>;
+
+    struct TargetSources
+    {
+        ReadMatricesFunction ReadMatrices{};
+        ResolveTagFunction ResolveTag{};
+        ResolveDataFunction ResolveData{};
+        ReadMemoryFunction Read{};
+    };
+
+    // The best list a palette written near the target matched. Errors are the largest of its entries (translation in wu, rotation as an element of the matrix).
+    struct PaletteMatch
+    {
+        bool IsMatch{ false };
+        std::int32_t List{ -1 };
+        std::uint32_t Count{ 0 };
+        float TranslationError{ 0.0f };
+        float RotationError{ 0.0f };
+    };
+
+    // The node whose skin is the closest to an entry of a palette, and by how much (the same measure the match uses, as a fraction of its tolerance).
+    struct NearestSkin
+    {
+        std::int32_t Node{ -1 };
+        float Error{ 0.0f };
+    };
+
+    // A write near the target seen in the frame that is dumped.
+    struct DumpWrite
+    {
+        std::uint64_t Buffer{ 0 };
+        std::uint32_t ByteWidth{ 0 };
+        std::uint32_t Matrices{ 0 };
+        std::int32_t Pass{ k_NoPassMark };
+        PaletteMatch Match{};
+        std::vector<std::byte> Bytes{};
+    };
+
+    // Everything the file of RE-G2c has: the model, the matrices of the mirror and the writes of one frame.
+    struct PaletteDump
+    {
+        ModeLayout Mode{};
+        std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Matrices{};
+        std::vector<SkinMatrix> Skins{};
+        std::vector<DumpWrite> Writes{};
     };
 
     // What the clone counted in one frame.
@@ -507,12 +674,32 @@ export namespace Engine::Render::DrawCapture::Type
         double CloneMicroseconds{ 0.0 };
         double PresentMilliseconds{ 0.0 };
         std::array<PassTally, k_PassTallies> Passes{};
+
+        // RE-G2c: writes near the target that matched a palette list, that matched none, and that fell back to the near filter for lack of own data. Draws not
+        // cloned for lack of a list (source Mirror). The matched writes by number of matrices, the errors of the matches and the CPU time of the identification.
+        std::uint32_t MatchedWrites{ 0 };
+        std::uint32_t UnmatchedWrites{ 0 };
+        std::uint32_t FallbackWrites{ 0 };
+        std::uint32_t NoListDraws{ 0 };
+        std::array<MatchTally, k_MatchBins> Matched{};
+        float MaxTranslationError{ 0.0f };
+        float MaxRotationError{ 0.0f };
+        double SumTranslationError{ 0.0 };
+        double SumRotationError{ 0.0 };
+        double IdentifyMicroseconds{ 0.0 };
     };
 
     struct PassAverage
     {
         std::int32_t Mark{ k_NoPassMark };
         float Draws{ 0.0f };
+    };
+
+    // How many times per frame (average) a palette of Count matrices matched.
+    struct MatchAverage
+    {
+        std::uint32_t Count{ 0 };
+        float Times{ 0.0f };
     };
 
     // What the panel shows of the clone: the average of the last frames.
@@ -532,5 +719,20 @@ export namespace Engine::Render::DrawCapture::Type
         float MicrosecondsPerClone{ 0.0f };
         float PresentMilliseconds{ 0.0f };
         std::vector<PassAverage> Passes{};
+
+        // RE-G2c: the model of the target, the writes by identification, the matches by size, the errors and the cost of the identification.
+        ModeSummary Mode{};
+        float MatchedWrites{ 0.0f };
+        float UnmatchedWrites{ 0.0f };
+        float FallbackWrites{ 0.0f };
+        float NoListDraws{ 0.0f };
+        std::vector<MatchAverage> Matches{};
+        float MaxTranslationError{ 0.0f };
+        float MeanTranslationError{ 0.0f };
+        float MaxRotationError{ 0.0f };
+        float MeanRotationError{ 0.0f };
+        float IdentifyMicroseconds{ 0.0f };
+        float IdentifyMicrosecondsPerWrite{ 0.0f };
+        std::string DumpPath{};
     };
 }

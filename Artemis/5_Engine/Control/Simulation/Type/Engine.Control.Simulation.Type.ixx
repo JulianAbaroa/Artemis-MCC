@@ -3,6 +3,7 @@ export module Engine.Control.Simulation.Type;
 import Common.Engine.Type;
 import Control.Action.Type;
 import Engine.Base.MatchSetup.Type;
+import Engine.Base.Memory.Type;
 import std;
 
 // Layout of the engine simulation players and machines (A9_SplitScreen.txt sec. 13).
@@ -14,6 +15,7 @@ namespace
     using Engine::Base::MatchSetup::Type::k_MaxBots;
     using Engine::Base::MatchSetup::Type::k_MaxMachines;
     using Engine::Base::MatchSetup::Type::Roster;
+    using Engine::Base::Memory::Type::TagMemory::TagGlobals;
 
     using Common::Engine::Type::k_MaxPlayers;
     using Common::Engine::Type::k_MaxTeams;
@@ -191,20 +193,7 @@ export namespace Engine::Control::Simulation::Type
     // Bytes the frame of reference function writes into its transform (the engine writes about 0x34).
     inline constexpr std::size_t k_FrameTransformSize{ 0x120 };
 
-    // Tag globals read from the first bytes of the tag flag test (0x4c6b34): "mov rax, [rip + map]" and "lea rax, [rip + segments]".
-    inline constexpr std::size_t k_TagMapLoadOffset{ 0 };
-    inline constexpr std::size_t k_TagSegmentsLoadOffset{ 29 };
-    inline constexpr std::size_t k_TagLoadSize{ 7 };
-    inline constexpr std::size_t k_TagLoadOpcodeSize{ 3 };
-    inline constexpr std::array<std::uint8_t, 3> k_TagMapLoadOpcode{ 0x48, 0x8B, 0x05 };
-    inline constexpr std::array<std::uint8_t, 3> k_TagSegmentsLoadOpcode{ 0x48, 0x8D, 0x05 };
 
-    // Tag memory: the node map (per tag: data index at +4, 8 bytes each) and the segment base pointers (index >> 28). The data of a
-    // tag is at segment + index * 4.
-    inline constexpr std::size_t k_TagMapEntrySize{ 8 };
-    inline constexpr std::size_t k_TagMapIndexOffset{ 4 };
-    inline constexpr std::uint32_t k_TagSegmentShift{ 28 };
-    inline constexpr std::size_t k_TagIndexScale{ 4 };
 
     // Players globals: machine mask (uint32), machine identifiers (17 x 6 bytes) and local machine index (int32).
     inline constexpr std::uintptr_t k_MachineMask{ 0x04 };
@@ -401,12 +390,6 @@ export namespace Engine::Control::Simulation::Type
     // Scale of a tag function value to its range (0x175524): the same structure and the value 0x174ed8 gave.
     using TagFunctionScaleFunction = auto(__fastcall*)(const void* function, float value) -> float;
 
-    // Addresses of the two tag globals of the engine: the pointer to the node map and the array of segment base pointers.
-    struct TagGlobals
-    {
-        std::uintptr_t Map{ 0 };
-        std::uintptr_t Segments{ 0 };
-    };
 
     // Engine functions and tag globals behind the unit facts of the client (VW.9c.2). A function not found stays null and the facts it
     // gives stay unknown. Without the tag globals the tag memory cannot be read.
@@ -427,30 +410,6 @@ export namespace Engine::Control::Simulation::Type
         TagGlobals Tags{};
     };
 
-    // return: The two tag globals a function loads in its first bytes (a load of the node map pointer and a lea of the segment array,
-    // both relative to the instruction pointer), or nullopt if the bytes are not those two instructions.
-    // param address: Address of the first byte.
-    // param bytes: The first k_TagSegmentsLoadOffset + k_TagLoadSize bytes of the function.
-    auto DecodeTagGlobals(std::uintptr_t address, std::span<const std::uint8_t> bytes) -> std::optional<TagGlobals>
-    {
-        if (bytes.size() < k_TagSegmentsLoadOffset + k_TagLoadSize) return std::nullopt;
-
-        const auto matches = [&](std::size_t offset, const std::array<std::uint8_t, 3>& opcode)
-        {
-            return std::equal(opcode.begin(), opcode.end(), bytes.begin() + static_cast<std::ptrdiff_t>(offset));
-        };
-
-        if (!matches(k_TagMapLoadOffset, k_TagMapLoadOpcode) || !matches(k_TagSegmentsLoadOffset, k_TagSegmentsLoadOpcode)) return std::nullopt;
-
-        const auto target = [&](std::size_t offset)
-        {
-            std::int32_t displacement{ 0 };
-            std::memcpy(&displacement, bytes.data() + offset + k_TagLoadOpcodeSize, sizeof(displacement));
-            return address + offset + k_TagLoadSize + static_cast<std::uintptr_t>(static_cast<std::intptr_t>(displacement));
-        };
-
-        return TagGlobals{ .Map = target(k_TagMapLoadOffset), .Segments = target(k_TagSegmentsLoadOffset) };
-    }
 
     // Signature of the two steps that fill the interaction of a player (handle with salt) once it was cleared (0x4ef34, 0x4eb54).
     using GatherInteractionsFunction = auto(__fastcall*)(std::uint32_t player, void* interaction) -> void;
