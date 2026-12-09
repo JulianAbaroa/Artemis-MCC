@@ -1,4 +1,4 @@
-export module Engine.Render.DrawCapture.State;
+export module Engine.Render.DrawCapture.State:Capture;
 
 import Common.Engine.Type;
 import Engine.Render.DrawCapture.Type;
@@ -78,6 +78,10 @@ export namespace Engine::Render::DrawCapture::State
         auto Cancel() -> void;
         auto TakeCancel() -> bool;
 
+        // Whether a capture is in progress (started, not Done or Failed), set by the capture at each frame boundary. The clone pauses while it is.
+        auto SetRunning(bool isRunning) -> void;
+        auto IsRunning() const -> bool;
+
         // The mode the draw hooks work in, set by the capture at each frame boundary.
         auto SetMode(DrawCaptureMode mode) -> void;
         auto GetMode() const -> DrawCaptureMode;
@@ -97,6 +101,7 @@ export namespace Engine::Render::DrawCapture::State
 
         std::atomic<std::uint32_t> m_Request{ k_NoHandle };
         std::atomic<bool> m_IsCancelPending{ false };
+        std::atomic<bool> m_IsRunning{ false };
         std::atomic<DrawCaptureMode> m_Mode{ DrawCaptureMode::None };
 
         mutable std::mutex m_Mutex{};

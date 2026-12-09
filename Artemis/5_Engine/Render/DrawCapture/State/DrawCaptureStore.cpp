@@ -1,4 +1,5 @@
 module Engine.Render.DrawCapture.State;
+import :Capture;
 
 import Common.Engine.Type;
 import Engine.Render.DrawCapture.Type;
@@ -35,6 +36,16 @@ namespace Engine::Render::DrawCapture::State
     auto DrawCaptureStore::TakeCancel() -> bool
     {
         return m_IsCancelPending.exchange(false, std::memory_order_acq_rel);
+    }
+
+    auto DrawCaptureStore::SetRunning(bool isRunning) -> void
+    {
+        m_IsRunning.store(isRunning, std::memory_order_release);
+    }
+
+    auto DrawCaptureStore::IsRunning() const -> bool
+    {
+        return m_IsRunning.load(std::memory_order_acquire);
     }
 
     auto DrawCaptureStore::SetMode(DrawCaptureMode mode) -> void

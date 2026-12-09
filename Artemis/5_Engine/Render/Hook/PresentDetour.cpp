@@ -33,6 +33,9 @@ namespace Engine::Render::Hook
 
             // The frame boundary of the draw capture (RE-G2a), before the overlay draws of this Present.
             self->m_DrawCaptureService.OnPresent();
+
+            // The frame boundary of the clone (RE-G2b), after the capture so it sees whether a capture runs.
+            self->m_DrawCloneService.OnPresent();
             self->m_RenderStore.EndFrame();
             self->m_RenderService.PresentFrame(swapChain);
             self->m_RenderStore.NextPresentFrame();

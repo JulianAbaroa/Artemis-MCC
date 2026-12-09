@@ -5,6 +5,7 @@ module;
 module DevTools.Workbench.Viewer.System;
 
 import Common.Engine.Type;
+import Common.Math.Type;
 import Engine.Base.Puppet.Type;
 import Engine.Base.Puppet.System;
 import Engine.Render.DrawCapture.Type;
@@ -68,14 +69,20 @@ namespace
     using DevTools::Gui::Widget::System::StatusGuiService;
 
     using Common::Engine::Type::k_NoHandle;
+    using Common::Math::Type::Vec3;
     using Engine::Base::Puppet::Type::k_OffsetMax;
     using Engine::Base::Puppet::Type::k_OffsetMin;
     using Engine::Base::Puppet::Type::ContextRelation;
     using Engine::Render::DrawCapture::System::DescribeCaptureFailure;
+    using Engine::Render::DrawCapture::System::DescribeCloneState;
+    using Engine::Render::DrawCapture::System::DescribePassMark;
     using Engine::Render::DrawCapture::System::DescribeCaptureState;
     using Engine::Render::DrawCapture::System::IsCaptureRunning;
     using Engine::Render::DrawCapture::Type::DrawCaptureFailure;
     using Engine::Render::DrawCapture::Type::DrawCaptureStatus;
+    using Engine::Render::DrawCapture::Type::DrawCloneStatus;
+    using Engine::Render::DrawCapture::Type::PassAverage;
+    using Engine::Render::DrawCapture::Type::k_MaxClones;
     using Engine::Base::Puppet::System::ChooseRenderSlotMode;
     using Engine::Base::Puppet::Type::k_RenderSlotModeCount;
     using Engine::Base::Puppet::System::DescribeFailure;
@@ -229,9 +236,9 @@ namespace DevTools::Workbench::Viewer::System
 {
     ViewerUIService::ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
         InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore, PuppetStatusStore& puppetStatusStore,
-        RenderProbeStore& renderProbeStore, DrawCaptureStore& drawCaptureStore) :
+        RenderProbeStore& renderProbeStore, DrawCaptureStore& drawCaptureStore, DrawCloneStore& drawCloneStore) :
         m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_ObservedStore(observedStore), m_TickStore(tickStore),
-        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_PuppetRequestStore(puppetRequestStore), m_PuppetStatusStore(puppetStatusStore), m_RenderProbeStore(renderProbeStore), m_DrawCaptureStore(drawCaptureStore)
+        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_PuppetRequestStore(puppetRequestStore), m_PuppetStatusStore(puppetStatusStore), m_RenderProbeStore(renderProbeStore), m_DrawCaptureStore(drawCaptureStore), m_DrawCloneStore(drawCloneStore)
     {
         for (const LayerInfo& info : k_Layers)
         {
@@ -1021,6 +1028,7 @@ namespace DevTools::Workbench::Viewer::System
         this->DrawFlag(Flag::IconTestRow);
         this->DrawPuppetProbe();
         this->DrawDrawCapture();
+        this->DrawDrawClone();
     }
 
     auto ViewerUIService::PublishPuppetSource() -> void
@@ -1061,6 +1069,38 @@ namespace DevTools::Workbench::Viewer::System
         }
 
         if (!status.Path.empty()) ImGui::TextDisabled("file: %s", status.Path.c_str());
+    }
+
+    auto ViewerUIService::DrawDrawClone() -> void
+    {
+        ImGui::SeparatorText("Draw clone (temporary)");
+
+        bool isEnabled{ m_DrawCloneStore.IsEnabled() };
+        if (ImGui::Checkbox("Clone", &isEnabled)) m_DrawCloneStore.SetEnabled(isEnabled);
+        StatusGuiService::ShowTooltip("Draws every draw call the engine issues for the followed player again, once per copy, with the skinning palette moved by the offset times "
+            "the number of the copy, in every pass. The copies share the lights and the shadows of the original. Not saved. It turns itself off at a map change.");
+
+        int count{ static_cast<int>(m_DrawCloneStore.GetCount()) };
+        if (ImGui::SliderInt("Clone: copies", &count, 1, static_cast<int>(k_MaxClones))) m_DrawCloneStore.SetCount(static_cast<std::uint32_t>(count));
+
+        const Vec3 offset{ m_DrawCloneStore.GetOffset() };
+        std::array<float, 3> values{ offset.X, offset.Y, offset.Z };
+        if (ImGui::InputFloat3("Clone: offset (wu)", values.data(), "%.2f")) m_DrawCloneStore.SetOffset(Vec3{ .X = values[0], .Y = values[1], .Z = values[2] });
+
+        const DrawCloneStatus status{ m_DrawCloneStore.GetStatus() };
+        const std::string_view state{ DescribeCloneState(status.State) };
+        ImGui::TextDisabled("clone %.*s: %u palette buffers known", static_cast<int>(state.size()), state.data(), status.KnownBuffers);
+        ImGui::TextDisabled("palette writes per frame: near %.1f, far %.1f, unknown %.1f", status.WritesNear, status.WritesFar, status.WritesUnknown);
+        ImGui::TextDisabled("draws cloned per frame %.1f (emitted %.1f, over the cap %.1f), stale near %.1f, not indexed with a palette near %.1f", status.Cloned,
+            status.Emitted, status.SkippedByCap, status.StaleNear, status.NonIndexedNear);
+        ImGui::TextDisabled("clone cpu per frame %.0f us, per emitted draw %.2f us, interval between Present %.2f ms", status.CloneMicroseconds, status.MicrosecondsPerClone,
+            status.PresentMilliseconds);
+
+        for (const PassAverage& pass : status.Passes)
+        {
+            const std::string name{ DescribePassMark(pass.Mark) };
+            ImGui::TextDisabled("  pass %s: %.1f draws per frame", name.c_str(), pass.Draws);
+        }
     }
 
     auto ViewerUIService::DrawPuppetProbe() -> void

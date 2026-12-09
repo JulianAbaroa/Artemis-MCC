@@ -27,6 +27,7 @@ export namespace Engine::Render::Hook
         using RenderStore = Engine::Render::State::RenderStore;
 
         using DrawCaptureService = Engine::Render::DrawCapture::System::DrawCaptureService;
+        using DrawCloneService = Engine::Render::DrawCapture::System::DrawCloneService;
 
         using RenderService = Engine::Render::System::RenderService;
         using SwapChainLocator = Engine::Render::System::SwapChainLocator;
@@ -34,9 +35,10 @@ export namespace Engine::Render::Hook
     public:
         PresentDetour(Log& log, TelemetryStore& telemetryStore,
             RenderStore& renderStore, RenderService& renderService,
-            SwapChainLocator& swapChainLocator, DrawCaptureService& drawCaptureService) : m_Log(log),
+            SwapChainLocator& swapChainLocator, DrawCaptureService& drawCaptureService, DrawCloneService& drawCloneService) : m_Log(log),
             m_TelemetryStore(telemetryStore), m_RenderStore(renderStore),
-            m_RenderService(renderService), m_SwapChainLocator(swapChainLocator), m_DrawCaptureService(drawCaptureService) {}
+            m_RenderService(renderService), m_SwapChainLocator(swapChainLocator), m_DrawCaptureService(drawCaptureService),
+            m_DrawCloneService(drawCloneService) {}
         ~PresentDetour() = default;
 
         // Locates Present and installs the hook. Does nothing if already installed.
@@ -53,6 +55,7 @@ export namespace Engine::Render::Hook
         RenderService& m_RenderService;
         SwapChainLocator& m_SwapChainLocator;
         DrawCaptureService& m_DrawCaptureService;
+        DrawCloneService& m_DrawCloneService;
 
         static inline PresentDetour* s_Instance{ nullptr };
         static inline PresentFunction s_OriginalFunction{ nullptr };
