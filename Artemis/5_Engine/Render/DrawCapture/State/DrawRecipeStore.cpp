@@ -44,6 +44,16 @@ namespace Engine::Render::DrawCapture::State
         return m_Placement.load(std::memory_order_relaxed);
     }
 
+    auto DrawRecipeStore::RequestShaderDump() -> void
+    {
+        m_IsShaderDumpRequested.store(true, std::memory_order_release);
+    }
+
+    auto DrawRecipeStore::TakeShaderDumpRequest() -> bool
+    {
+        return m_IsShaderDumpRequested.exchange(false, std::memory_order_acq_rel);
+    }
+
     auto DrawRecipeStore::SetMissingHooks(std::uint32_t mask) -> void
     {
         m_MissingHooks.store(mask, std::memory_order_release);

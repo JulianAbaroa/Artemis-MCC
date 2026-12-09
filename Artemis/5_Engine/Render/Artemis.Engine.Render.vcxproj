@@ -108,6 +108,10 @@
     <ClCompile Include="DrawCapture\System\DrawRecipeObjects.cpp" />
     <ClCompile Include="DrawCapture\System\DrawRecipeObjects.ixx" />
     <ClCompile Include="DrawCapture\System\DrawGpuTiming.cpp" />
+    <ClCompile Include="DrawCapture\System\DrawShaderDump.cpp" />
+    <ClCompile Include="DrawCapture\System\DrawShaderDump.ixx" />
+    <ClCompile Include="DrawCapture\State\DrawShaderBytecodeStore.cpp" />
+    <ClCompile Include="DrawCapture\State\DrawShaderBytecodeStore.ixx" />
     <ClCompile Include="DrawCapture\System\DrawGpuTiming.ixx" />
     <ClCompile Include="DrawCapture\System\DrawCaptureService.cpp" />
     <ClCompile Include="DrawCapture\System\DrawCaptureService.ixx" />

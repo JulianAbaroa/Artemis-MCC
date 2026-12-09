@@ -14,6 +14,7 @@ import :Reader;
 import :TargetSet;
 
 import Common.Engine.Type;
+import Common.Time.System;
 import Common.Math.Type;
 import Engine.Base.Puppet.Type;
 import std;
@@ -22,6 +23,7 @@ namespace
 {
     using Common::Engine::Type::k_NoHandle;
     using Common::Math::Type::Vec3;
+    using Common::Time::System::LocalNow;
 
     using Engine::Base::Puppet::Type::ObjectHide;
     using Engine::Base::Puppet::Type::RenderContextView;
@@ -43,6 +45,7 @@ namespace
     using Engine::Render::DrawCapture::Type::RecipeShapeStatus;
     using Engine::Render::DrawCapture::Type::RecipeState;
     using Engine::Render::DrawCapture::Type::SegmentShape;
+    using Engine::Render::DrawCapture::Type::ShaderDump;
     using Engine::Render::DrawCapture::Type::SetObject;
     using Engine::Render::DrawCapture::Type::TargetShape;
     using Engine::Render::DrawCapture::Type::ViewportBinding;
@@ -51,6 +54,10 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxPaletteBytes;
     using Engine::Render::DrawCapture::Type::k_PaletteSlot;
     using Engine::Render::DrawCapture::Type::k_TargetSlots;
+
+    // Folder inside the Artemis folder of LOCALAPPDATA and prefix of the file name of the dump of the shaders (the folder of the draw capture).
+    constexpr std::string_view k_ShaderDumpFolder{ "Captures" };
+    constexpr std::string_view k_ShaderDumpPrefix{ "IN1_" };
 
     auto Now() -> std::int64_t
     {
@@ -102,8 +109,8 @@ namespace
         return nullptr;
     }
 
-    auto ToShapeStatus(const RecipeShapeData& data, std::uint32_t emissions, std::uint32_t index, const Engine::Render::DrawCapture::Type::RecipeSwitches& switches)
-        -> RecipeShapeStatus
+    auto ToShapeStatus(const RecipeShapeData& data, std::uint32_t emissions, std::uint32_t index, const Engine::Render::DrawCapture::Type::RecipeSwitches& switches,
+        const Engine::Render::DrawCapture::State::ShaderBytecodeStore& shaders) -> RecipeShapeStatus
     {
         RecipeShapeStatus status{ .Pass = data.Shape.Pass, .IsEnabled = !switches.ShapesOff.contains(index), .Draws = static_cast<std::uint32_t>(data.Draws.size()),
             .LiveSlots = data.LiveSlots, .CopiedSlots = data.CopiedSlots, .Emissions = emissions };
@@ -112,7 +119,7 @@ namespace
             const RecipeDraw& draw{ data.Draws[i] };
             status.List.push_back(RecipeDrawStatus{ .VertexShader = reinterpret_cast<std::uint64_t>(draw.VertexShader.Get()),
                 .PixelShader = reinterpret_cast<std::uint64_t>(draw.PixelShader.Get()), .Blend = reinterpret_cast<std::uint64_t>(draw.Blend.Get()), .Count = draw.Arguments.Count,
-                .IsEnabled = !switches.DrawsOff.contains(MakeDrawSwitchKey(index, static_cast<std::uint32_t>(i))) });
+                .IsEnabled = !switches.DrawsOff.contains(MakeDrawSwitchKey(index, static_cast<std::uint32_t>(i))), .HasBytecode = shaders.Contains(draw.VertexShader.Get()) });
         }
 
         for (const TargetShape& target : data.Shape.Targets)
@@ -362,6 +369,50 @@ namespace Engine::Render::DrawCapture::System
         if (isFailed) this->Fail("Building or mapping the palette of a ghost failed.");
     }
 
+    auto DrawRecipeService::WriteShaderDump() -> void
+    {
+        ShaderDump dump{ m_Recipe ? CollectRecipeShaders(*m_Recipe) : ShaderDump{} };
+        if (!m_Recipe) dump.Note = "there is no recipe: press Capture recipe first";
+        dump.Counts = m_ShaderBytecodeStore.GetCounts();
+
+        const ShaderCompiler compiler{};
+        dump.IsCompilerLoaded = compiler.IsLoaded();
+        for (auto& entry : dump.Entries)
+        {
+            if (entry.Shader == 0) continue;
+
+            const std::optional<std::vector<std::byte>> bytecode{ m_ShaderBytecodeStore.Find(reinterpret_cast<const void*>(entry.Shader)) };
+            if (!bytecode) continue;
+
+            DescribeShaderBytecode(entry, *bytecode);
+            entry.Text = compiler.Describe(*bytecode);
+        }
+
+        const std::string storage{ m_SettingsStore.GetAppDataDirectory() };
+        if (storage.empty())
+        {
+            m_Log.Message("[DrawRecipeService] ERROR: There is no Artemis folder in LOCALAPPDATA, the shader dump is not written.");
+            return;
+        }
+
+        const std::filesystem::path folder{ std::filesystem::path(storage) / k_ShaderDumpFolder };
+        std::error_code error{};
+        std::filesystem::create_directories(folder, error);
+
+        const std::filesystem::path file{ folder / std::format("{}{:%Y%m%d_%H%M%S}.txt", k_ShaderDumpPrefix, LocalNow()) };
+        std::ofstream stream{ file, std::ios::binary | std::ios::trunc };
+        const std::string text{ FormatShaderDump(dump) };
+        if (!error && stream && stream.write(text.data(), static_cast<std::streamsize>(text.size())))
+        {
+            m_ShaderDumpPath = file.string();
+            m_Log.Message("[DrawRecipeService] INFO: Shader dump of {} vertex shaders of the recipe. File: {}.", dump.Entries.size(), m_ShaderDumpPath);
+        }
+        else
+        {
+            m_Log.Message("[DrawRecipeService] ERROR: The shader dump file {} could not be written.", file.string());
+        }
+    }
+
     auto DrawRecipeService::BuildRecipe(RecipeCapture&& capture) -> void
     {
         ID3D11Device* device{ m_RenderStore.GetDevice() };
@@ -478,13 +529,17 @@ namespace Engine::Render::DrawCapture::System
 
             for (std::size_t i{ 0 }; i < m_Recipe->Shapes.size(); ++i)
             {
-                status.Shapes.push_back(ToShapeStatus(m_Recipe->Shapes[i], i < m_ShapeEmissions.size() ? m_ShapeEmissions[i] : 0, static_cast<std::uint32_t>(i), m_Switches));
+                status.Shapes.push_back(ToShapeStatus(m_Recipe->Shapes[i], i < m_ShapeEmissions.size() ? m_ShapeEmissions[i] : 0, static_cast<std::uint32_t>(i), m_Switches,
+                    m_ShaderBytecodeStore));
                 status.Draws += status.Shapes.back().Draws;
+                for (const auto& item : status.Shapes.back().List) status.DrawsWithBytecode += item.HasBytecode ? 1u : 0u;
             }
         }
 
         status = SummarizeRecipeFrames(m_Window, std::move(status));
         status.Gpu = m_GpuTimer.GetStatus(status.GhostsPerFrame);
+        status.Shaders = m_ShaderBytecodeStore.GetCounts();
+        status.ShaderDumpPath = m_ShaderDumpPath;
         status.Note = m_Note;
         status.IsTargetHidden = m_IsHideAsked.load();
         status.MissingHooks = m_DrawRecipeStore.GetMissingHooks();
@@ -601,6 +656,8 @@ namespace Engine::Render::DrawCapture::System
             this->BuildRecipe(std::move(*capture));
         }
 
+        if (m_DrawRecipeStore.TakeShaderDumpRequest()) this->WriteShaderDump();
+
         bool isEnabled{ m_DrawRecipeStore.IsEmitting() };
 
         // Without the three hooks that follow the targets the emission would run on bindings it did not see.
@@ -667,7 +724,7 @@ namespace Engine::Render::DrawCapture::System
         }
 
         this->UpdateHide();
-        if (isEnabled || m_Recipe.has_value() || m_State != RecipeState::Off || !m_Note.empty()) this->Publish();
+        if (isEnabled || m_Recipe.has_value() || m_State != RecipeState::Off || !m_Note.empty() || !m_ShaderDumpPath.empty()) this->Publish();
     }
 
     auto DrawRecipeService::Stop() -> void

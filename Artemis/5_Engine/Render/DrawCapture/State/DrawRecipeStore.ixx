@@ -38,6 +38,10 @@ export namespace Engine::Render::DrawCapture::State
         auto SetPlacement(GhostPlacement placement) -> void;
         auto GetPlacement() const -> GhostPlacement;
 
+        // Asks for the dump of the vertex shaders of the recipe (IN.1 B). The render thread takes the request at its next Present.
+        auto RequestShaderDump() -> void;
+        auto TakeShaderDumpRequest() -> bool;
+
         // The hooks that follow the targets that are NOT installed (bits of k_RecipeHook*). All of them until the detour installs them: without all three the
         // emission would run on bindings it did not see, so the service refuses.
         auto SetMissingHooks(std::uint32_t mask) -> void;
@@ -58,6 +62,7 @@ export namespace Engine::Render::DrawCapture::State
     private:
         std::atomic<bool> m_IsEmitting{ false };
         std::atomic<bool> m_IsHideTarget{ false };
+        std::atomic<bool> m_IsShaderDumpRequested{ false };
         std::atomic<GhostPlacement> m_Placement{ GhostPlacement::Line };
         std::atomic<std::uint32_t> m_MissingHooks{ k_RecipeAllHooks };
         std::atomic<std::uint64_t> m_SwitchVersion{ 0 };

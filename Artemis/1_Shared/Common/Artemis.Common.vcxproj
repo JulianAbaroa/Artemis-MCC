@@ -14,6 +14,9 @@
     <ClCompile Include="Engine\Type\Common.Engine.Type.ixx" />
     <ClCompile Include="Geometry\System\Common.Geometry.System.cpp" />
     <ClCompile Include="Geometry\System\Common.Geometry.System.ixx" />
+    <ClCompile Include="Dxbc\System\Common.Dxbc.System.cpp" />
+    <ClCompile Include="Dxbc\System\Common.Dxbc.System.ixx" />
+    <ClCompile Include="Dxbc\Type\Common.Dxbc.Type.ixx" />
     <ClCompile Include="Hash\System\Common.Hash.System.cpp" />
     <ClCompile Include="Hash\System\Common.Hash.System.ixx" />
     <ClCompile Include="Log\System\Common.Log.System.cpp" />

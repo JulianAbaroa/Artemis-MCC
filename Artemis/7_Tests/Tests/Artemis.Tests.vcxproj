@@ -171,6 +171,7 @@
     <ClCompile Include="Blam\TagResolverTests.cpp" />
     <ClCompile Include="Bridge\TransportTests.cpp" />
     <ClCompile Include="Bridge\FlatTests.cpp" />
+    <ClCompile Include="Common\DxbcTests.cpp" />
     <ClCompile Include="Common\HashTests.cpp" />
     <ClCompile Include="Common\LogParseTests.cpp" />
     <ClCompile Include="Common\LogTests.cpp" />
@@ -198,6 +199,7 @@
     <ClCompile Include="Engine\DrawGpuTimingTests.cpp" />
     <ClCompile Include="Engine\DrawRecipeTests.cpp" />
     <ClCompile Include="Engine\DrawSegmentTests.cpp" />
+    <ClCompile Include="Engine\DrawShaderTests.cpp" />
     <ClCompile Include="Engine\PuppetProbeTests.cpp" />
     <ClCompile Include="Engine\PovTests.cpp" />
     <ClCompile Include="Engine\ClientFrameTests.cpp" />
@@ -246,6 +248,7 @@
     <ClCompile Include="Support\Tests.Support.FilmPass.ixx" />
     <ClCompile Include="Support\Tests.Support.FilmPool.ixx" />
     <ClCompile Include="Support\Tests.Support.Log.ixx" />
+    <ClCompile Include="Support\Tests.Support.Shader.ixx" />
     <ClCompile Include="Support\Tests.Support.ModPort.ixx" />
     <ClCompile Include="Support\Tests.Support.Maps.ixx" />
     <ClCompile Include="Support\Tests.Support.Pipeline.ixx" />

@@ -32,6 +32,7 @@ Other projects may import only these modules; everything else in the project is 
 | `Common.ZoneShape.System` | `Contains`: whether a point is inside a cylinder or box zone, with the convention of the viewer. |
 | `Common.Text.System` | `WideToUtf8`, JSON escaping, text copies. |
 | `Common.Hash.System` | CRC-32 (same as zlib) of bytes and files, and FNV-1a 64 of bytes (RE-G2d, the hash of the CPU shadow of the constant buffers of the draw capture). |
+| `Common.Dxbc.Type`, `Common.Dxbc.System` | The DXBC container of the compiled shaders of Direct3D (IN.1, D427): `ReadDxbc` (header and table of chunks, every size checked, an error says which), `ComputeDxbcChecksum` (the modified MD5 of the format, own implementation), `DescribeDxbcError`, `FormatFourCc`. Data is not interpreted. Tested against shaders compiled in the test (`DxbcTests`). |
 | `Common.Stream.System` | Raw reads and writes of values and rows on a stream. |
 | `Common.Time.System` | Local time for file names and log lines. |
 
@@ -53,4 +54,4 @@ No exceptions. Functions that may have no result return `std::optional` or `fals
 
 ## Tests
 `MathTypeTests`, `SnapshotTests` (the `Store`), `LogTests`, `LogParseTests`, `TextTests` (against `WideCharToMultiByte`) and
-`HashTests` and `PoseInterpolationTests` (the pose between ticks), in `Artemis.Tests`.
+`HashTests`, `DxbcTests` (the container and its checksum against shaders compiled in the test, skipped without d3dcompiler_47.dll) and `PoseInterpolationTests` (the pose between ticks), in `Artemis.Tests`.

@@ -78,6 +78,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_OMSetRenderTargetsAndUavsSlot;
     using Engine::Render::DrawCapture::Type::k_OMSetRenderTargetsSlot;
     using Engine::Render::DrawCapture::Type::k_PaletteSlot;
+    using Engine::Render::DrawCapture::Type::k_CreateVertexShaderSlot;
     using Engine::Render::DrawCapture::Type::k_RSSetViewportsSlot;
     using Engine::Render::DrawCapture::Type::k_RecipeAllHooks;
     using Engine::Render::DrawCapture::Type::k_RecipeExclusionCount;
@@ -190,6 +191,15 @@ TEST(DrawRecipeTests, TheSlotsOfTheHooksOfTheRecipeAreTheOnesOfTheInterface)
     EXPECT_EQ(*targetsAndUavs, k_OMSetRenderTargetsAndUavsSlot);
     EXPECT_EQ(*viewports, k_RSSetViewportsSlot);
     std::cout << "[ vtable   ] OMSetRenderTargets " << *targets << ", OMSetRenderTargetsAndUnorderedAccessViews " << *targetsAndUavs << ", RSSetViewports " << *viewports << "\n";
+}
+
+TEST(DrawRecipeTests, TheSlotOfTheHookOfCreateVertexShaderIsTheOneOfTheInterface)
+{
+    const std::optional<std::size_t> createVertexShader{ VirtualSlot(&ID3D11Device::CreateVertexShader) };
+    if (!createVertexShader) GTEST_SKIP() << "The thunk of a virtual method does not have the expected code.";
+
+    EXPECT_EQ(*createVertexShader, k_CreateVertexShaderSlot);
+    std::cout << "[ vtable   ] ID3D11Device::CreateVertexShader " << *createVertexShader << "\n";
 }
 
 TEST(DrawRecipeTests, TheShapeIsFormatsAndSizesAndViewportAndOnlyAShapeWithAPairInBCanBeEmitted)
