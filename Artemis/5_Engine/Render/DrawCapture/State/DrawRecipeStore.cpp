@@ -7,6 +7,8 @@ import std;
 namespace
 {
     using Engine::Render::DrawCapture::Type::DrawRecipeStatus;
+    using Engine::Render::DrawCapture::Type::MakeDrawSwitchKey;
+    using Engine::Render::DrawCapture::Type::RecipeSwitches;
 }
 
 namespace Engine::Render::DrawCapture::State
@@ -39,6 +41,40 @@ namespace Engine::Render::DrawCapture::State
     auto DrawRecipeStore::GetMissingHooks() const -> std::uint32_t
     {
         return m_MissingHooks.load(std::memory_order_acquire);
+    }
+
+    auto DrawRecipeStore::SetShapeEnabled(std::uint32_t shape, bool isEnabled) -> void
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        if (isEnabled) m_Switches.ShapesOff.erase(shape);
+        else m_Switches.ShapesOff.insert(shape);
+        m_SwitchVersion.fetch_add(1, std::memory_order_release);
+    }
+
+    auto DrawRecipeStore::SetDrawEnabled(std::uint32_t shape, std::uint32_t draw, bool isEnabled) -> void
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        if (isEnabled) m_Switches.DrawsOff.erase(MakeDrawSwitchKey(shape, draw));
+        else m_Switches.DrawsOff.insert(MakeDrawSwitchKey(shape, draw));
+        m_SwitchVersion.fetch_add(1, std::memory_order_release);
+    }
+
+    auto DrawRecipeStore::ClearSwitches() -> void
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        m_Switches = RecipeSwitches{};
+        m_SwitchVersion.fetch_add(1, std::memory_order_release);
+    }
+
+    auto DrawRecipeStore::GetSwitches() const -> RecipeSwitches
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        return m_Switches;
+    }
+
+    auto DrawRecipeStore::GetSwitchVersion() const -> std::uint64_t
+    {
+        return m_SwitchVersion.load(std::memory_order_acquire);
     }
 
     auto DrawRecipeStore::PublishStatus(const DrawRecipeStatus& status) -> void

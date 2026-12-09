@@ -753,3 +753,77 @@ TEST(DrawRecipeTests, ARecipeViewOfTheBoundTargetIsBoundAsNullAndTheTargetStaysB
     live.PixelResources[0] = true;
     EXPECT_EQ(BindRecipeDraw(context.Get(), nullptr, draw, live, outputs), 0u);
 }
+
+
+TEST(DrawRecipeTests, TheOpaqueAndTheTransparentDrawsOfTheSameTargetsAreDifferentShapes)
+{
+    // One segment (same views and viewport) with draws of the target of two passes: the body (pass 1) and the visor (pass 2).
+    DrawCaptureResult result{ .Target = 1 };
+    result.FrameC = { MakeDraw(0xA0, true), MakeDraw(0xA0, true), MakeDraw(0xA0, true), MakeDraw(0xA0, true) };
+    result.FrameC[0].Brief.Pass = 1;
+    result.FrameC[1].Brief.Pass = 1;
+    result.FrameC[2].Brief.Pass = 2;
+    result.FrameC[3].Brief.Pass = 1;
+    result.StateB = { MakeDraw(0xB0) };
+    for (std::size_t i{ 0 }; i < result.FrameC.size(); ++i) result.FrameC[i].VertexConstants[12].Hash = 10 + i;
+    AnalyzeCapture(result);
+
+    const RecipePlan plan{ PlanRecipe(result.FrameC, result.Analysis) };
+    ASSERT_EQ(plan.Shapes.size(), 2u);
+    EXPECT_EQ(plan.Shapes[0].Shape.Pass, 1);
+    EXPECT_EQ(plan.Shapes[1].Shape.Pass, 2);
+    EXPECT_EQ(plan.Shapes[0].Draws, 3u);
+    EXPECT_EQ(plan.Shapes[1].Draws, 1u);
+    EXPECT_EQ(plan.Draws[2].Shape, 1);
+    EXPECT_EQ(plan.Draws[3].Shape, 0);
+
+    // The targets and viewport are the same, only the mark differs, and the shape of A keeps no mark.
+    EXPECT_EQ(plan.Shapes[0].Shape.Targets[0], plan.Shapes[1].Shape.Targets[0]);
+    EXPECT_FALSE(plan.Shapes[0].Shape == plan.Shapes[1].Shape);
+    EXPECT_EQ(result.Analysis.SegmentsC[0].Shape.Pass, k_NoPassMark);
+}
+
+TEST(DrawRecipeTests, TheAnchorOfAShapeIsTheFirstDrawOfTheEpochWithThatShapeAndThatPass)
+{
+    SegmentShape opaque{};
+    opaque.Targets[0] = { .Format = 28, .Width = 64, .Height = 64 };
+    opaque.Pass = 1;
+    SegmentShape transparent{ opaque };
+    transparent.Pass = 2;
+    const std::vector<SegmentShape> shapes{ opaque, transparent };
+
+    // Same targets, the pass tells them apart: each one emits once, in its own pass.
+    EXPECT_EQ(DecideEmission(shapes, opaque, true, 0).Shape, 0u);
+    EXPECT_EQ(DecideEmission(shapes, transparent, true, 1u).Decision, EmitDecision::Emit);
+    EXPECT_EQ(DecideEmission(shapes, transparent, true, 1u).Shape, 1u);
+    EXPECT_EQ(DecideEmission(shapes, transparent, true, 3u).Decision, EmitDecision::AlreadyEmitted);
+
+    // A draw with no mark, or another one, is not a shape of the recipe.
+    SegmentShape unmarked{ opaque };
+    unmarked.Pass = k_NoPassMark;
+    EXPECT_EQ(DecideEmission(shapes, unmarked, true, 0).Decision, EmitDecision::NotRecipeShape);
+}
+
+TEST(DrawRecipeTests, TheSwitchesOfTheShapesAndTheDrawsAreKeptAndForgottenTogether)
+{
+    DrawRecipeStore store{};
+    const std::uint64_t first{ store.GetSwitchVersion() };
+    EXPECT_TRUE(store.GetSwitches().ShapesOff.empty());
+
+    store.SetShapeEnabled(1, false);
+    store.SetDrawEnabled(0, 7, false);
+    EXPECT_NE(store.GetSwitchVersion(), first);
+    EXPECT_TRUE(store.GetSwitches().ShapesOff.contains(1));
+    EXPECT_FALSE(store.GetSwitches().ShapesOff.contains(0));
+    EXPECT_TRUE(store.GetSwitches().DrawsOff.contains(Engine::Render::DrawCapture::Type::MakeDrawSwitchKey(0, 7)));
+    EXPECT_FALSE(store.GetSwitches().DrawsOff.contains(Engine::Render::DrawCapture::Type::MakeDrawSwitchKey(7, 0)));
+
+    store.SetShapeEnabled(1, true);
+    store.SetDrawEnabled(0, 7, true);
+    EXPECT_TRUE(store.GetSwitches().ShapesOff.empty());
+    EXPECT_TRUE(store.GetSwitches().DrawsOff.empty());
+
+    store.SetShapeEnabled(2, false);
+    store.ClearSwitches();
+    EXPECT_TRUE(store.GetSwitches().ShapesOff.empty());
+}

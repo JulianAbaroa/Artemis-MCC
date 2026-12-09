@@ -37,6 +37,8 @@ namespace
     using Engine::Render::DrawCapture::Type::RecipeDraw;
     using Engine::Render::DrawCapture::Type::RecipeFrameCounts;
     using Engine::Render::DrawCapture::Type::RecipeShapeData;
+    using Engine::Render::DrawCapture::Type::MakeDrawSwitchKey;
+    using Engine::Render::DrawCapture::Type::RecipeDrawStatus;
     using Engine::Render::DrawCapture::Type::RecipeShapeStatus;
     using Engine::Render::DrawCapture::Type::RecipeState;
     using Engine::Render::DrawCapture::Type::SegmentShape;
@@ -99,9 +101,19 @@ namespace
         return nullptr;
     }
 
-    auto ToShapeStatus(const RecipeShapeData& data, std::uint32_t emissions) -> RecipeShapeStatus
+    auto ToShapeStatus(const RecipeShapeData& data, std::uint32_t emissions, std::uint32_t index, const Engine::Render::DrawCapture::Type::RecipeSwitches& switches)
+        -> RecipeShapeStatus
     {
-        RecipeShapeStatus status{ .Draws = static_cast<std::uint32_t>(data.Draws.size()), .LiveSlots = data.LiveSlots, .CopiedSlots = data.CopiedSlots, .Emissions = emissions };
+        RecipeShapeStatus status{ .Pass = data.Shape.Pass, .IsEnabled = !switches.ShapesOff.contains(index), .Draws = static_cast<std::uint32_t>(data.Draws.size()),
+            .LiveSlots = data.LiveSlots, .CopiedSlots = data.CopiedSlots, .Emissions = emissions };
+        for (std::size_t i{ 0 }; i < data.Draws.size(); ++i)
+        {
+            const RecipeDraw& draw{ data.Draws[i] };
+            status.List.push_back(RecipeDrawStatus{ .VertexShader = reinterpret_cast<std::uint64_t>(draw.VertexShader.Get()),
+                .PixelShader = reinterpret_cast<std::uint64_t>(draw.PixelShader.Get()), .Blend = reinterpret_cast<std::uint64_t>(draw.Blend.Get()), .Count = draw.Arguments.Count,
+                .IsEnabled = !switches.DrawsOff.contains(MakeDrawSwitchKey(index, static_cast<std::uint32_t>(i))) });
+        }
+
         for (const TargetShape& target : data.Shape.Targets)
         {
             if (target.Format == 0) continue;
@@ -162,7 +174,7 @@ namespace Engine::Render::DrawCapture::System
 
     auto DrawRecipeService::ReadBoundShape() -> SegmentShape
     {
-        SegmentShape shape{ .Viewport = m_Bound.Viewport };
+        SegmentShape shape{ .Viewport = m_Bound.Viewport, .Pass = m_DrawCaptureStore.GetPass() };
         for (std::size_t i{ 0 }; i < k_TargetSlots; ++i)
         {
             const std::uint64_t key{ m_Bound.Targets[i] };
@@ -216,8 +228,11 @@ namespace Engine::Render::DrawCapture::System
 
         try
         {
-            if (m_Bound.Epoch == m_SeenEpoch) return;
+            // A new epoch also starts when the pass mark changes with the same targets: the anchor of a shape is its first draw of that pass.
+            const std::int32_t pass{ m_DrawCaptureStore.GetPass() };
+            if (m_Bound.Epoch == m_SeenEpoch && pass == m_SeenPass) return;
             m_SeenEpoch = m_Bound.Epoch;
+            m_SeenPass = pass;
 
             const SegmentShape current{ this->ReadBoundShape() };
             const EmitChoice choice{ DecideEmission(m_ShapeList, current, true, m_EmittedMask) };
@@ -252,6 +267,7 @@ namespace Engine::Render::DrawCapture::System
         if (!m_Recipe || shape >= m_Recipe->Shapes.size()) return;
 
         const RecipeShapeData& data{ m_Recipe->Shapes[shape] };
+        if (m_Switches.ShapesOff.contains(static_cast<std::uint32_t>(shape))) return;
         if (calls.Map == nullptr || calls.Unmap == nullptr || calls.DrawIndexed == nullptr || calls.DrawIndexedInstanced == nullptr || m_PaletteBuffer == nullptr)
         {
             this->Fail("The recipe has no buffer or no original method to call.");
@@ -286,8 +302,11 @@ namespace Engine::Render::DrawCapture::System
             context->HSSetShader(nullptr, nullptr, 0);
             context->DSSetShader(nullptr, nullptr, 0);
 
+            std::uint32_t drawIndex{ 0 };
             for (const RecipeDraw& draw : data.Draws)
             {
+                if (m_Switches.DrawsOff.contains(MakeDrawSwitchKey(static_cast<std::uint32_t>(shape), drawIndex++))) continue;
+
                 const SetObject* owner{ FindOwner(m_Set.Objects, m_Set.Count, draw.ObjectHandle) };
                 if (owner == nullptr || draw.List < 0 || static_cast<std::size_t>(draw.List) >= owner->Mode->Lists.size())
                 {
@@ -347,7 +366,22 @@ namespace Engine::Render::DrawCapture::System
         // The target is still, so the set read now is the one the palettes of the capture were written from.
         RefreshTargetSet(m_Set, m_Sources, capture.Target, nullptr);
 
-        m_Recipe = MaterializeRecipe(device, m_Set, std::move(capture));
+        Recipe made{ MaterializeRecipe(device, m_Set, std::move(capture)) };
+
+        // A recipe with no draw (the target is not drawn: the player looked at in first person) is refused and the one we had is kept.
+        std::size_t total{ 0 };
+        for (const RecipeShapeData& data : made.Shapes) total += data.Draws.size();
+        if (total == 0)
+        {
+            m_Note = "empty recipe: target not drawn (first person?), the previous recipe is kept";
+            m_Log.Message("[DrawRecipeService] WARNING: The recipe has no draws ({} shapes, {} objects in the set): the target was not drawn. {}.", made.Shapes.size(), m_Set.Count,
+                m_Recipe.has_value() ? "The previous recipe is kept" : "There is no recipe");
+            return;
+        }
+
+        m_Note.clear();
+        m_Recipe = std::move(made);
+        m_DrawRecipeStore.ClearSwitches();
         m_ShapeList.clear();
         for (const RecipeShapeData& data : m_Recipe->Shapes) m_ShapeList.push_back(data.Shape);
 
@@ -435,12 +469,13 @@ namespace Engine::Render::DrawCapture::System
 
             for (std::size_t i{ 0 }; i < m_Recipe->Shapes.size(); ++i)
             {
-                status.Shapes.push_back(ToShapeStatus(m_Recipe->Shapes[i], i < m_ShapeEmissions.size() ? m_ShapeEmissions[i] : 0));
+                status.Shapes.push_back(ToShapeStatus(m_Recipe->Shapes[i], i < m_ShapeEmissions.size() ? m_ShapeEmissions[i] : 0, static_cast<std::uint32_t>(i), m_Switches));
                 status.Draws += status.Shapes.back().Draws;
             }
         }
 
         status = SummarizeRecipeFrames(m_Window, std::move(status));
+        status.Note = m_Note;
         status.IsTargetHidden = m_IsHideAsked.load();
         status.MissingHooks = m_DrawRecipeStore.GetMissingHooks();
         m_DrawRecipeStore.PublishStatus(status);
@@ -485,6 +520,9 @@ namespace Engine::Render::DrawCapture::System
         m_IsActive = false;
         m_IsFailed = false;
         m_IsLateDone = false;
+        m_Note.clear();
+        m_Switches = {};
+        m_SwitchVersion = (std::numeric_limits<std::uint64_t>::max)();
     }
 
     auto DrawRecipeService::Release() -> void
@@ -587,6 +625,12 @@ namespace Engine::Render::DrawCapture::System
         m_TargetShapes.clear();
         m_DepthShapes.clear();
         m_EmittedMask = 0;
+        if (const std::uint64_t version{ m_DrawRecipeStore.GetSwitchVersion() }; version != m_SwitchVersion)
+        {
+            m_Switches = m_DrawRecipeStore.GetSwitches();
+            m_SwitchVersion = version;
+        }
+
         m_SeenEpoch = (std::numeric_limits<std::uint64_t>::max)();
         m_IsLateDone = false;
 
@@ -608,7 +652,7 @@ namespace Engine::Render::DrawCapture::System
         }
 
         this->UpdateHide();
-        if (isEnabled || m_Recipe.has_value() || m_State != RecipeState::Off) this->Publish();
+        if (isEnabled || m_Recipe.has_value() || m_State != RecipeState::Off || !m_Note.empty()) this->Publish();
     }
 
     auto DrawRecipeService::Stop() -> void

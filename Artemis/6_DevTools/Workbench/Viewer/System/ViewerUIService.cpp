@@ -1120,14 +1120,41 @@ namespace DevTools::Workbench::Viewer::System
 
         const DrawRecipeStatus status{ m_DrawRecipeStore.GetStatus() };
         const std::string_view state{ DescribeRecipeState(status.State) };
+        if (!status.Note.empty()) ImGui::TextDisabled("%s", status.Note.c_str());
         ImGui::TextDisabled("recipe %.*s: %u draws, %llu bytes of copies%s", static_cast<int>(state.size()), state.data(), status.Draws,
             static_cast<unsigned long long>(status.CopyBytes), status.IsTargetHidden ? ", target hidden" : "");
 
         for (std::size_t i{ 0 }; i < status.Shapes.size(); ++i)
         {
             const auto& shape{ status.Shapes[i] };
-            ImGui::TextDisabled("shape %zu: rtv %u dsv %u %ux%u, %u draws, %u live slots, %u copied slots, %u emissions", i, shape.TargetFormat, shape.DepthFormat, shape.Width,
-                shape.Height, shape.Draws, shape.LiveSlots, shape.CopiedSlots, shape.Emissions);
+            const std::string_view pass{ DescribePassMark(shape.Pass) };
+            ImGui::PushID(static_cast<int>(i));
+
+            bool isShapeOn{ shape.IsEnabled };
+            if (ImGui::Checkbox("emit", &isShapeOn)) m_DrawRecipeStore.SetShapeEnabled(static_cast<std::uint32_t>(i), isShapeOn);
+            ImGui::SameLine();
+            ImGui::TextDisabled("shape %zu (%.*s): rtv %u dsv %u %ux%u, %u draws, %u live slots, %u copied slots, %u emissions", i, static_cast<int>(pass.size()), pass.data(),
+                shape.TargetFormat, shape.DepthFormat, shape.Width, shape.Height, shape.Draws, shape.LiveSlots, shape.CopiedSlots, shape.Emissions);
+
+            if (ImGui::TreeNode("draws"))
+            {
+                for (std::size_t draw{ 0 }; draw < shape.List.size(); ++draw)
+                {
+                    const auto& item{ shape.List[draw] };
+                    ImGui::PushID(static_cast<int>(draw));
+
+                    bool isDrawOn{ item.IsEnabled };
+                    if (ImGui::Checkbox("##draw", &isDrawOn)) m_DrawRecipeStore.SetDrawEnabled(static_cast<std::uint32_t>(i), static_cast<std::uint32_t>(draw), isDrawOn);
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("%zu: vs %llx ps %llx blend %llx count %u", draw, static_cast<unsigned long long>(item.VertexShader),
+                        static_cast<unsigned long long>(item.PixelShader), static_cast<unsigned long long>(item.Blend), item.Count);
+                    ImGui::PopID();
+                }
+
+                ImGui::TreePop();
+            }
+
+            ImGui::PopID();
         }
 
         for (std::size_t i{ 1 }; i < k_RecipeExclusionCount; ++i)
