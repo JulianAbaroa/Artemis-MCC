@@ -6,6 +6,7 @@ import std;
 namespace
 {
     using Engine::Render::DrawCapture::Type::DrawRecipeStatus;
+    using Engine::Render::DrawCapture::Type::GhostPlacement;
     using Engine::Render::DrawCapture::Type::RecipeSwitches;
 
     using Engine::Render::DrawCapture::Type::k_RecipeAllHooks;
@@ -33,6 +34,10 @@ export namespace Engine::Render::DrawCapture::State
         auto SetHideTarget(bool isHidden) -> void;
         auto IsHideTarget() const -> bool;
 
+        // Where the ghosts go (IN.1): on a line (default) or on a grid. The count and the offset are the ones of the clone.
+        auto SetPlacement(GhostPlacement placement) -> void;
+        auto GetPlacement() const -> GhostPlacement;
+
         // The hooks that follow the targets that are NOT installed (bits of k_RecipeHook*). All of them until the detour installs them: without all three the
         // emission would run on bindings it did not see, so the service refuses.
         auto SetMissingHooks(std::uint32_t mask) -> void;
@@ -53,6 +58,7 @@ export namespace Engine::Render::DrawCapture::State
     private:
         std::atomic<bool> m_IsEmitting{ false };
         std::atomic<bool> m_IsHideTarget{ false };
+        std::atomic<GhostPlacement> m_Placement{ GhostPlacement::Line };
         std::atomic<std::uint32_t> m_MissingHooks{ k_RecipeAllHooks };
         std::atomic<std::uint64_t> m_SwitchVersion{ 0 };
 

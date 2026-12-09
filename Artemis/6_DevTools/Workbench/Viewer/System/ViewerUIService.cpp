@@ -92,6 +92,8 @@ namespace
     using Engine::Render::DrawCapture::Type::RecipeState;
     using Engine::Render::DrawCapture::Type::ListSummary;
     using Engine::Render::DrawCapture::Type::ObjectSummary;
+    using Engine::Render::DrawCapture::Type::GhostPlacement;
+    using Engine::Render::DrawCapture::Type::GpuTimingStatus;
     using Engine::Render::DrawCapture::Type::PaletteSource;
     using Engine::Render::DrawCapture::Type::TargetReadPoint;
     using Engine::Render::DrawCapture::Type::PassAverage;
@@ -1113,6 +1115,15 @@ namespace DevTools::Workbench::Viewer::System
         std::array<float, 3> values{ offset.X, offset.Y, offset.Z };
         if (ImGui::InputFloat3("Recipe: offset (wu)", values.data(), "%.2f")) m_DrawCloneStore.SetOffset(Vec3{ .X = values[0], .Y = values[1], .Z = values[2] });
 
+        const bool isGrid{ m_DrawRecipeStore.GetPlacement() == GhostPlacement::Grid };
+        if (ImGui::RadioButton("Line", !isGrid)) m_DrawRecipeStore.SetPlacement(GhostPlacement::Line);
+        ImGui::SameLine();
+        if (ImGui::RadioButton("Grid", isGrid)) m_DrawRecipeStore.SetPlacement(GhostPlacement::Grid);
+        ImGui::SameLine();
+        ImGui::TextDisabled("placement");
+        StatusGuiService::ShowTooltip("Line: ghost i at i times the offset (as the clone does). Grid: ghosts on a square grid of ceil(sqrt(N)) columns on the X and Y of the "
+            "world, each cell as far from the next as the length of the X and Y of the offset. The cell 0 is the target's.");
+
         bool isHidden{ m_DrawRecipeStore.IsHideTarget() };
         if (ImGui::Checkbox("Hide target", &isHidden)) m_DrawRecipeStore.SetHideTarget(isHidden);
         StatusGuiService::ShowTooltip("Asks the engine to hide the followed player while the recipe is emitted: the original disappears and the copies stay. Let go when the "
@@ -1178,6 +1189,25 @@ namespace DevTools::Workbench::Viewer::System
             ImGui::TextDisabled("per frame: %.1f emissions, %.0f draws, %.0f skipped, %.0f with no set, %.1f srv hazards skipped, %.0f us (%.2f us per draw)",
                 status.EmissionsPerFrame, status.DrawsPerFrame, status.SkippedPerFrame, status.NoSetPerFrame, status.SrvHazardsPerFrame, status.MicrosecondsPerFrame,
                 status.MicrosecondsPerDraw);
+        }
+
+        const GpuTimingStatus& gpu{ status.Gpu };
+        if (status.State == RecipeState::Emitting || gpu.Samples > 0 || gpu.Counts.Disjoint > 0 || gpu.Counts.NoAnswer > 0)
+        {
+            if (!gpu.IsAvailable)
+            {
+                ImGui::TextDisabled("gpu timing: unavailable (the timestamp queries could not be created)");
+            }
+            else
+            {
+                ImGui::TextDisabled("gpu of the ghosts: %.3f ms per frame (mean of %u frames), max %.3f ms", gpu.RecipeMs, gpu.Samples, gpu.RecipeMsMax);
+                ImGui::TextDisabled("gpu of the whole frame: %.2f ms (max %.2f ms)", gpu.FrameMs, gpu.FrameMsMax);
+                ImGui::TextDisabled("per ghost (%.0f ghosts per frame): cpu %.2f us, gpu %.2f us", status.GhostsPerFrame, status.MicrosecondsPerGhost,
+                    gpu.RecipeMsPerGhost * 1000.0f);
+                ImGui::TextDisabled("gpu frames used %u, discarded: %u disjoint, %u with no answer", gpu.Counts.Used, gpu.Counts.Disjoint, gpu.Counts.NoAnswer);
+            }
+
+            ImGui::TextDisabled("gpu times are approximate: the gpu overlaps work, and the frame is the distance between two Presents (idle time under vsync included).");
         }
     }
 

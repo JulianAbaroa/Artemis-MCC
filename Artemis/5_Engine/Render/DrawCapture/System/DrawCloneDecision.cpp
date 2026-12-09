@@ -17,6 +17,7 @@ namespace
     using Engine::Render::DrawCapture::Type::CloneInput;
     using Engine::Render::DrawCapture::Type::CloneState;
     using Engine::Render::DrawCapture::Type::DrawCloneStatus;
+    using Engine::Render::DrawCapture::Type::GhostPlacement;
     using Engine::Render::DrawCapture::Type::LateMeasure;
     using Engine::Render::DrawCapture::Type::MatchAverage;
     using Engine::Render::DrawCapture::Type::MatchTally;
@@ -110,6 +111,22 @@ namespace Engine::Render::DrawCapture::System
     {
         const float scale{ static_cast<float>(index) };
         return Vec3{ .X = offset.X * scale, .Y = offset.Y * scale, .Z = offset.Z * scale };
+    }
+
+    auto GridColumns(std::uint32_t count) -> std::uint32_t
+    {
+        std::uint32_t columns{ 1 };
+        while (static_cast<std::uint64_t>(columns) * columns < count) ++columns;
+        return columns;
+    }
+
+    auto GhostOffset(const Vec3& offset, std::uint32_t index, std::uint32_t count, GhostPlacement placement) -> Vec3
+    {
+        if (placement == GhostPlacement::Line) return CloneOffset(offset, index);
+
+        const std::uint32_t columns{ GridColumns(count) };
+        const float spacing{ std::hypot(offset.X, offset.Y) };
+        return Vec3{ .X = spacing * static_cast<float>(index % columns), .Y = spacing * static_cast<float>(index / columns), .Z = 0.0f };
     }
 
     auto ClampCloneCount(std::uint32_t count) -> std::uint32_t

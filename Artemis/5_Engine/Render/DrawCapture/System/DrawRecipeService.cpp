@@ -31,6 +31,7 @@ namespace
     using Engine::Render::DrawCapture::Type::EmitChoice;
     using Engine::Render::DrawCapture::Type::EmitDecision;
     using Engine::Render::DrawCapture::Type::EmissionSaved;
+    using Engine::Render::DrawCapture::Type::GhostPlacement;
     using Engine::Render::DrawCapture::Type::PaletteList;
     using Engine::Render::DrawCapture::Type::Recipe;
     using Engine::Render::DrawCapture::Type::RecipeCapture;
@@ -288,6 +289,8 @@ namespace Engine::Render::DrawCapture::System
 
         const std::uint32_t wanted{ ClampCloneCount(m_DrawCloneStore.GetCount()) };
         const Vec3 step{ m_DrawCloneStore.GetOffset() };
+        const GhostPlacement placement{ m_DrawRecipeStore.GetPlacement() };
+        m_Counts.Ghosts = wanted;
 
         // The views of the recipe that read a target the game has bound are bound as null: D3D11 would unbind the target, and the restore does not touch the output.
         const std::vector<std::uint64_t> outputs{ ReadOutputResources(context) };
@@ -301,6 +304,9 @@ namespace Engine::Render::DrawCapture::System
             context->GSSetShader(nullptr, nullptr, 0);
             context->HSSetShader(nullptr, nullptr, 0);
             context->DSSetShader(nullptr, nullptr, 0);
+
+            // The GPU timing of the emission is taken with the predication off and before the state is put back.
+            m_GpuTimer.BeginEmission(context);
 
             std::uint32_t drawIndex{ 0 };
             for (const RecipeDraw& draw : data.Draws)
@@ -326,7 +332,7 @@ namespace Engine::Render::DrawCapture::System
                 for (std::uint32_t index{ 1 }; index <= allowed; ++index)
                 {
                     D3D11_MAPPED_SUBRESOURCE mapped{};
-                    if (!BuildMirrorPalette(owner->Skins, list, CloneOffset(step, index), std::span<const std::byte>{ draw.Palette },
+                    if (!BuildMirrorPalette(owner->Skins, list, GhostOffset(step, index, wanted, placement), std::span<const std::byte>{ draw.Palette },
                         std::span<std::byte>{ m_Scratch.data(), draw.Palette.size() }) ||
                         FAILED(calls.Map(context, m_PaletteBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || mapped.pData == nullptr)
                     {
@@ -348,6 +354,8 @@ namespace Engine::Render::DrawCapture::System
 
                 if (isFailed) break;
             }
+
+            m_GpuTimer.EndEmission(context);
         }
 
         m_EmitTicks += Now() - start;
@@ -437,6 +445,7 @@ namespace Engine::Render::DrawCapture::System
         m_ShapeEmissions.clear();
         m_TargetShapes.clear();
         m_DepthShapes.clear();
+        m_GpuTimer.Release();
         this->DropBoundViews();
     }
 
@@ -475,6 +484,7 @@ namespace Engine::Render::DrawCapture::System
         }
 
         status = SummarizeRecipeFrames(m_Window, std::move(status));
+        status.Gpu = m_GpuTimer.GetStatus(status.GhostsPerFrame);
         status.Note = m_Note;
         status.IsTargetHidden = m_IsHideAsked.load();
         status.MissingHooks = m_DrawRecipeStore.GetMissingHooks();
@@ -508,6 +518,7 @@ namespace Engine::Render::DrawCapture::System
         m_Set.Modes.clear();
         m_PaletteBuffer.Reset();
         m_Context1.Reset();
+        m_GpuTimer.Release();
         m_TargetShapes.clear();
         m_DepthShapes.clear();
         this->DropBoundViews();
@@ -531,6 +542,7 @@ namespace Engine::Render::DrawCapture::System
         m_ShapeList.clear();
         m_PaletteBuffer.Reset();
         m_Context1.Reset();
+        m_GpuTimer.Release();
         this->DropBoundViews();
         ClearTargetSet(m_Set);
         m_Context = nullptr;
@@ -620,6 +632,9 @@ namespace Engine::Render::DrawCapture::System
 
         m_IsActive = isEnabled;
         if (!isEnabled) this->DropBoundViews();
+
+        // The timestamps of the frame that ends and the start of the next one, only while the emission runs.
+        m_GpuTimer.OnFrameBoundary(m_RenderStore.GetDevice(), m_Context, m_State == RecipeState::Emitting);
 
         // Each frame starts with no shape emitted, every view read again and the first draw as a new epoch.
         m_TargetShapes.clear();

@@ -36,6 +36,15 @@ export namespace Engine::Render::DrawCapture::System
     // return: The offset of clone number index (1 is the first): index times the offset.
     auto CloneOffset(const Common::Math::Type::Vec3& offset, std::uint32_t index) -> Common::Math::Type::Vec3;
 
+    // return: The offset of ghost number index (1 is the first) of count ghosts (IN.1). Line is CloneOffset. Grid puts the ghosts on a square grid of
+    // GridColumns(count) columns: ghost index is in column index % columns and row index / columns, each cell as far from the next as the length of the X and Y
+    // of the offset, on the X and Y of the world (the Z of the offset is not used). Cell 0 is the target's.
+    auto GhostOffset(const Common::Math::Type::Vec3& offset, std::uint32_t index, std::uint32_t count, Engine::Render::DrawCapture::Type::GhostPlacement placement)
+        -> Common::Math::Type::Vec3;
+
+    // return: The columns of the grid of count ghosts: ceil(sqrt(count)), at least 1.
+    auto GridColumns(std::uint32_t count) -> std::uint32_t;
+
     // return: The number of clones asked, between 1 and k_MaxClones.
     auto ClampCloneCount(std::uint32_t count) -> std::uint32_t;
 

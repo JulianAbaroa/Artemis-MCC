@@ -329,7 +329,7 @@ TEST(DrawCloneTests, TheOffsetOfCloneIIsITimesTheOffsetAndTheCountIsClamped)
     EXPECT_EQ(ClampCloneCount(0), 1u);
     EXPECT_EQ(ClampCloneCount(7), 7u);
     EXPECT_EQ(ClampCloneCount(1000), k_MaxClones);
-    EXPECT_EQ(k_MaxClones, 64u);
+    EXPECT_EQ(k_MaxClones, 256u);
 }
 
 TEST(DrawCloneTests, OnlyAWholeWriteOfSubresourceZeroIsFollowedAndTheOthersAreUnknown)
@@ -404,7 +404,7 @@ TEST(DrawCloneTests, TheSetOfKnownBuffersHasACapAndTheDrawsOfAFrameHaveOne)
     EXPECT_EQ(CountAllowedClones(k_MaxCloneDraws - 10, 64), 10u);
     EXPECT_EQ(CountAllowedClones(k_MaxCloneDraws, 1), 0u);
     EXPECT_EQ(CountAllowedClones(k_MaxCloneDraws + 5, 1), 0u);
-    EXPECT_EQ(k_MaxCloneDraws, 20000u);
+    EXPECT_EQ(k_MaxCloneDraws, 32768u);
 }
 
 TEST(DrawCloneTests, OnlyABindingWithAnOffsetOrFewerConstantsIsRestoredWithTheRangedMethod)
@@ -493,7 +493,7 @@ TEST(DrawCloneTests, TheStoreKeepsTheRequestClampedAndNothingElse)
     store.SetCount(500);
     store.SetOffset(Vec3{ .X = 0.5f, .Y = 2.0f, .Z = -1.0f });
     EXPECT_TRUE(store.IsEnabled());
-    EXPECT_EQ(store.GetCount(), 64u);
+    EXPECT_EQ(store.GetCount(), 256u);
     store.SetCount(0);
     EXPECT_EQ(store.GetCount(), 1u);
     EXPECT_FLOAT_EQ(store.GetOffset().Z, -1.0f);

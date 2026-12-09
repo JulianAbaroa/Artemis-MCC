@@ -171,6 +171,12 @@
     <ClCompile Include="DrawCapture\System\DrawTargetSet.ixx">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawGpuTiming.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawGpuTiming.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
     <ClCompile Include="DrawCapture\System\DrawRecipeDecision.cpp">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
