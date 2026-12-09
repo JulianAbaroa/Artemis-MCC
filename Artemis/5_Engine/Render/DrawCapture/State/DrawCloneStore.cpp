@@ -10,6 +10,7 @@ namespace
     using Common::Math::Type::Vec3;
 
     using Engine::Render::DrawCapture::Type::DrawCloneStatus;
+    using Engine::Render::DrawCapture::Type::PaletteSource;
 
     using Engine::Render::DrawCapture::Type::k_MaxClones;
 }
@@ -46,6 +47,36 @@ namespace Engine::Render::DrawCapture::State
     auto DrawCloneStore::GetOffset() const -> Vec3
     {
         return Vec3{ .X = m_OffsetX.load(std::memory_order_relaxed), .Y = m_OffsetY.load(std::memory_order_relaxed), .Z = m_OffsetZ.load(std::memory_order_relaxed) };
+    }
+
+    auto DrawCloneStore::SetMatchByContent(bool isMatching) -> void
+    {
+        m_IsMatchByContent.store(isMatching, std::memory_order_relaxed);
+    }
+
+    auto DrawCloneStore::IsMatchByContent() const -> bool
+    {
+        return m_IsMatchByContent.load(std::memory_order_relaxed);
+    }
+
+    auto DrawCloneStore::SetPaletteSource(PaletteSource source) -> void
+    {
+        m_PaletteSource.store(source, std::memory_order_relaxed);
+    }
+
+    auto DrawCloneStore::GetPaletteSource() const -> PaletteSource
+    {
+        return m_PaletteSource.load(std::memory_order_relaxed);
+    }
+
+    auto DrawCloneStore::RequestDump() -> void
+    {
+        m_IsDumpRequested.store(true, std::memory_order_release);
+    }
+
+    auto DrawCloneStore::TakeDumpRequest() -> bool
+    {
+        return m_IsDumpRequested.exchange(false, std::memory_order_acq_rel);
     }
 
     auto DrawCloneStore::PublishStatus(const DrawCloneStatus& status) -> void

@@ -75,13 +75,18 @@ namespace
     using Engine::Base::Puppet::Type::ContextRelation;
     using Engine::Render::DrawCapture::System::DescribeCaptureFailure;
     using Engine::Render::DrawCapture::System::DescribeCloneState;
+    using Engine::Render::DrawCapture::System::DescribeModeStatus;
+    using Engine::Render::DrawCapture::System::DescribePaletteSource;
     using Engine::Render::DrawCapture::System::DescribePassMark;
     using Engine::Render::DrawCapture::System::DescribeCaptureState;
     using Engine::Render::DrawCapture::System::IsCaptureRunning;
     using Engine::Render::DrawCapture::Type::DrawCaptureFailure;
     using Engine::Render::DrawCapture::Type::DrawCaptureStatus;
     using Engine::Render::DrawCapture::Type::DrawCloneStatus;
+    using Engine::Render::DrawCapture::Type::ListSummary;
+    using Engine::Render::DrawCapture::Type::PaletteSource;
     using Engine::Render::DrawCapture::Type::PassAverage;
+    using Engine::Render::DrawCapture::Type::k_MatchBins;
     using Engine::Render::DrawCapture::Type::k_MaxClones;
     using Engine::Base::Puppet::System::ChooseRenderSlotMode;
     using Engine::Base::Puppet::Type::k_RenderSlotModeCount;
@@ -1087,6 +1092,29 @@ namespace DevTools::Workbench::Viewer::System
         std::array<float, 3> values{ offset.X, offset.Y, offset.Z };
         if (ImGui::InputFloat3("Clone: offset (wu)", values.data(), "%.2f")) m_DrawCloneStore.SetOffset(Vec3{ .X = values[0], .Y = values[1], .Z = values[2] });
 
+        bool isMatching{ m_DrawCloneStore.IsMatchByContent() };
+        if (ImGui::Checkbox("Clone: match by content", &isMatching)) m_DrawCloneStore.SetMatchByContent(isMatching);
+        StatusGuiService::ShowTooltip("On: a palette written near the target is the target's only if its entries are the skins (the node matrix times the inverse of the model) "
+            "of a palette list of its model. Off: any palette written near the target, as in the first version of the clone.");
+
+        const std::array<PaletteSource, 2> sources{ PaletteSource::Engine, PaletteSource::Mirror };
+        const std::string_view current{ DescribePaletteSource(m_DrawCloneStore.GetPaletteSource()) };
+        if (ImGui::BeginCombo("Clone: palette source", current.data()))
+        {
+            for (const PaletteSource source : sources)
+            {
+                const std::string_view name{ DescribePaletteSource(source) };
+                if (ImGui::Selectable(name.data(), source == m_DrawCloneStore.GetPaletteSource())) m_DrawCloneStore.SetPaletteSource(source);
+            }
+            ImGui::EndCombo();
+        }
+        StatusGuiService::ShowTooltip("Engine: the clone moves the palette the engine wrote. Mirror: the clone writes the skins computed from the matrices of the target in "
+            "the object table (one tick old, so it can be a little jerky next to the original). Needs the match by content.");
+
+        if (ImGui::Button("Dump palette map (one frame)")) m_DrawCloneStore.RequestDump();
+        StatusGuiService::ShowTooltip("Writes the model, the matrices and skins of the target and every palette written near it in one frame, with the closest node of "
+            "each entry, to a file in the Captures folder of the Artemis folder. The clone must be running.");
+
         const DrawCloneStatus status{ m_DrawCloneStore.GetStatus() };
         const std::string_view state{ DescribeCloneState(status.State) };
         ImGui::TextDisabled("clone %.*s: %u palette buffers known", static_cast<int>(state.size()), state.data(), status.KnownBuffers);
@@ -1101,6 +1129,26 @@ namespace DevTools::Workbench::Viewer::System
             const std::string name{ DescribePassMark(pass.Mark) };
             ImGui::TextDisabled("  pass %s: %.1f draws per frame", name.c_str(), pass.Draws);
         }
+
+        const std::string_view mode{ DescribeModeStatus(status.Mode.Status) };
+        ImGui::TextDisabled("model of the target: %.*s, tag %#x, flags %#x, nodes %u (mirror %u), node maps %s, meshes %u", static_cast<int>(mode.size()), mode.data(),
+            status.Mode.Tag, status.Mode.Flags, status.Mode.NodeCount, status.Mode.MirrorNodes, status.Mode.HasNodeMaps ? "yes" : "no", status.Mode.MeshCount);
+
+        std::string lists{};
+        for (const ListSummary& list : status.Mode.Lists) lists += std::format(" {}:{}", list.Mesh, list.Count);
+        if (!lists.empty()) ImGui::TextDisabled("palette lists (mesh:matrices):%s", lists.c_str());
+
+        ImGui::TextDisabled("writes near per frame: matched %.1f, unmatched %.1f, without own data %.1f. Draws not cloned for lack of a list %.1f", status.MatchedWrites,
+            status.UnmatchedWrites, status.FallbackWrites, status.NoListDraws);
+
+        std::string sizes{};
+        for (std::size_t index{ 0 }; index < status.Matches.size() && index < k_MatchBins; ++index) sizes += std::format(" {}:{:.1f}", status.Matches[index].Count, status.Matches[index].Times);
+        if (!sizes.empty()) ImGui::TextDisabled("matches per frame by matrices:%s", sizes.c_str());
+
+        ImGui::TextDisabled("match error (engine palette vs own skin): translation max %.3f mean %.3f wu, rotation max %.3f mean %.3f", status.MaxTranslationError,
+            status.MeanTranslationError, status.MaxRotationError, status.MeanRotationError);
+        ImGui::TextDisabled("identification cpu per frame %.1f us, per identified write %.2f us", status.IdentifyMicroseconds, status.IdentifyMicrosecondsPerWrite);
+        if (!status.DumpPath.empty()) ImGui::TextDisabled("dump: %s", status.DumpPath.c_str());
     }
 
     auto ViewerUIService::DrawPuppetProbe() -> void

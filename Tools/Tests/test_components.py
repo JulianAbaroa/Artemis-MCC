@@ -59,7 +59,8 @@ COMPONENTS = {
     "Artemis/5_Engine/Control": ("Artemis.Engine.Control.vcxproj", {"Common", "Services", "Control", "Blam.Layout", "Engine.Base", "Engine.Control"},
                                {"Common", "Services", "Engine.Base", "Control", "Blam.Layout"}),
     "Artemis/5_Engine/Match": ("Artemis.Engine.Match.vcxproj", {"Common", "Services", "Blam.Layout", "Engine.Base", "Engine.Match"}, {"Common", "Services", "Blam.Layout", "Engine.Base"}),
-    "Artemis/5_Engine/Render": ("Artemis.Engine.Render.vcxproj", {"Common", "Services", "Engine.Base", "Engine.Render"}, {"Common", "Services", "Engine.Base"}),
+    "Artemis/5_Engine/Render": ("Artemis.Engine.Render.vcxproj", {"Common", "Services", "Blam.Layout", "Engine.Base", "Engine.Render"},
+                              {"Common", "Services", "Blam.Layout", "Engine.Base"}),
     # The development tools (M7.2 D228, M8 A2 D238): Gui (ImGui backend and widgets), Viewer and Workbench (ex UI); the tools
     # are composed by Mod.Layer. They use the engine only through DevTools.EngineAccess (in Viewer).
     "Artemis/6_DevTools/Gui": ("Artemis.DevTools.Gui.vcxproj", {"Common", "Services", "Engine.Render", "DevTools.Gui"},

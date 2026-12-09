@@ -43,8 +43,13 @@ namespace
     using Engine::Control::Simulation::Type::CanUnitZoomFunction;
     using Engine::Control::Simulation::Type::UnitCheckFunction;
     using Engine::Control::Simulation::Type::UnitFunctions;
-    using Engine::Control::Simulation::Type::TagGlobals;
-    using Engine::Control::Simulation::Type::DecodeTagGlobals;
+    using Engine::Base::Memory::Type::TagMemory::DecodeTagGlobals;
+    using Engine::Base::Memory::Type::TagMemory::TagDirAddress;
+    using Engine::Base::Memory::Type::TagMemory::TagGlobals;
+    using Engine::Base::Memory::Type::TagMemory::TagMapDirAddress;
+    using Engine::Base::Memory::Type::TagMemory::k_TagLoadSize;
+    using Engine::Base::Memory::Type::TagMemory::k_TagSegmentShift;
+    using Engine::Base::Memory::Type::TagMemory::k_TagSegmentsLoadOffset;
     using Engine::Control::Simulation::System::UnitFactPort;
     using Engine::Control::Simulation::System::BuildUnitContext;
     using ::Control::Action::Type::UnitClientState;
@@ -108,13 +113,7 @@ namespace
     using Engine::Control::Simulation::Type::k_ObjectHeaderType;
     using Engine::Control::Simulation::Type::k_GameOptionsSlot;
     using Engine::Control::Simulation::Type::k_GameFeatureBits;
-    using Engine::Control::Simulation::Type::k_TagMapEntrySize;
-    using Engine::Control::Simulation::Type::k_TagMapIndexOffset;
-    using Engine::Control::Simulation::Type::k_TagSegmentShift;
-    using Engine::Control::Simulation::Type::k_TagIndexScale;
     using Engine::Control::Simulation::Type::k_FrameTransformSize;
-    using Engine::Control::Simulation::Type::k_TagSegmentsLoadOffset;
-    using Engine::Control::Simulation::Type::k_TagLoadSize;
     using Engine::Control::Simulation::Type::k_UnitInventoryVersion;
     using Engine::Control::Simulation::Type::k_UnitGrenadeType;
     using Engine::Control::Simulation::Type::k_UnitSelectedGrenadeType;
@@ -354,7 +353,7 @@ namespace
             const auto map{ Read<std::uintptr_t>(m_Functions.Tags.Map) };
             if (map == 0) return 0;
 
-            return this->GetBlockData(Read<std::uint32_t>(map + ((tag & k_HandleIndexMask) * k_TagMapEntrySize) + k_TagMapIndexOffset));
+            return this->GetBlockData(Read<std::uint32_t>(TagMapDirAddress(map, tag)));
         }
 
         // return: The address of a block of the tag segments, or 0 if the index is not valid.
@@ -363,7 +362,7 @@ namespace
             if (m_Functions.Tags.Segments == 0 || index == k_NoHandle) return 0;
 
             const auto segment{ Read<std::uintptr_t>(m_Functions.Tags.Segments + ((index >> k_TagSegmentShift) * sizeof(std::uintptr_t))) };
-            return segment != 0 ? segment + (static_cast<std::size_t>(index) * k_TagIndexScale) : 0;
+            return TagDirAddress(segment, index);
         }
 
         // return: False if the base is null.

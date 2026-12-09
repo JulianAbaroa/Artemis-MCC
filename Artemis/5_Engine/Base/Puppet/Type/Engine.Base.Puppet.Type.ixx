@@ -2,6 +2,7 @@ export module Engine.Base.Puppet.Type;
 
 import Common.Engine.Type;
 import Common.Math.Type;
+import Blam.Layout.Object.Type;
 import std;
 
 namespace
@@ -338,6 +339,23 @@ export namespace Engine::Base::Puppet::Type
         std::uint32_t Nodes{ 0 };
         Common::Math::Type::Vec3 First{};
         Common::Math::Type::Vec3 Head{};
+    };
+
+    // Where the node matrix block of an object lives in one object table: the address of the first matrix and how many there are.
+    struct MirrorBlock
+    {
+        std::uintptr_t Address{ 0 };
+        std::size_t Count{ 0 };
+    };
+
+    // All the node matrices of an object in the mirror the render reads, and the tag of its model in the interpolation slot (TEMPORAL RE-G2c, D424).
+    struct MirrorMatrices
+    {
+        bool IsRead{ false };
+
+        // The tag of the model (u32 at +8 of the slot of the current frame), 0 when the slot does not hold the object.
+        std::uint32_t ModelTag{ 0 };
+        std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Matrices{};
     };
 
     // The distances that say whether what the probe writes reaches the mirror: mirror to game, and game to source plus delta, for both nodes.

@@ -8,6 +8,7 @@ import Common.Engine.Type;
 import Common.Math.Type;
 import Engine.Base.Puppet.State;
 import Engine.Base.Puppet.Type;
+import Blam.Layout.Object.Type;
 import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.State;
 import Engine.Render.DrawCapture.System;
@@ -28,10 +29,24 @@ namespace
     using Common::Engine::Type::k_NoHandle;
     using Common::Math::Type::Vec3;
     using Engine::Base::Puppet::State::PuppetRequestStore;
+    using Engine::Base::Puppet::Type::MirrorMatrices;
     using Engine::Base::Puppet::Type::NodeTranslations;
     using Engine::Render::DrawCapture::State::DrawCaptureStore;
     using Engine::Render::DrawCapture::State::DrawCloneStore;
+    using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Engine::Render::DrawCapture::System::AddPaletteShadow;
+    using Engine::Render::DrawCapture::System::BuildMirrorPalette;
+    using Engine::Render::DrawCapture::System::BuildPaletteLists;
+    using Engine::Render::DrawCapture::System::ComputeSkin;
+    using Engine::Render::DrawCapture::System::ComputeSkins;
+    using Engine::Render::DrawCapture::System::DescribeModeStatus;
+    using Engine::Render::DrawCapture::System::FindNearestSkin;
+    using Engine::Render::DrawCapture::System::FormatPaletteDump;
+    using Engine::Render::DrawCapture::System::MatchPalette;
+    using Engine::Render::DrawCapture::System::OrderPaletteLists;
+    using Engine::Render::DrawCapture::System::ReadModeLayout;
+    using Engine::Render::DrawCapture::System::RecordMatch;
+    using Engine::Render::DrawCapture::System::SummarizeMode;
     using Engine::Render::DrawCapture::System::ClampCloneCount;
     using Engine::Render::DrawCapture::System::ClearPaletteMarks;
     using Engine::Render::DrawCapture::System::ClassifyMapWrite;
@@ -58,6 +73,16 @@ namespace
     using Engine::Render::DrawCapture::Type::DrawArguments;
     using Engine::Render::DrawCapture::Type::DrawCloneStatus;
     using Engine::Render::DrawCapture::Type::DrawKind;
+    using Engine::Render::DrawCapture::Type::DumpWrite;
+    using Engine::Render::DrawCapture::Type::ModeLayout;
+    using Engine::Render::DrawCapture::Type::ModeShape;
+    using Engine::Render::DrawCapture::Type::ModeStatus;
+    using Engine::Render::DrawCapture::Type::PaletteDump;
+    using Engine::Render::DrawCapture::Type::PaletteList;
+    using Engine::Render::DrawCapture::Type::PaletteMatch;
+    using Engine::Render::DrawCapture::Type::PaletteSource;
+    using Engine::Render::DrawCapture::Type::SkinMatrix;
+    using Engine::Render::DrawCapture::Type::TargetSources;
     using Engine::Render::DrawCapture::Type::PaletteDraw;
     using Engine::Render::DrawCapture::Type::PaletteMark;
     using Engine::Render::DrawCapture::Type::PaletteShadow;
@@ -497,6 +522,7 @@ namespace
         PuppetRequestStore Puppet{};
         bool IsRead{ true };
         Vec3 Reference{ .X = 10.0f, .Y = 20.0f, .Z = 30.0f };
+        TargetSources Sources{};
         std::unique_ptr<DrawCloneService> Clones{};
         Spy Spied{};
         ComPtr<ID3D11Buffer> Palette{};
@@ -505,9 +531,9 @@ namespace
         {
             if (!Device.Create()) return false;
 
-            Clones = std::make_unique<DrawCloneService>(Service.m_Log, Device.Store, Capture, Clone, Puppet, [this](std::uint32_t) {
+            Clones = std::make_unique<DrawCloneService>(Service.m_Log, Device.Store, Capture, Clone, Puppet, Service.m_SettingsStore, [this](std::uint32_t) {
                 return NodeTranslations{ .IsRead = IsRead, .Nodes = 1, .First = Reference };
-            });
+            }, Sources);
 
             const D3D11_BUFFER_DESC desc{ .ByteWidth = paletteBytes, .Usage = usage, .BindFlags = D3D11_BIND_CONSTANT_BUFFER,
                 .CPUAccessFlags = usage == D3D11_USAGE_DYNAMIC ? D3D11_CPU_ACCESS_WRITE : 0u };
@@ -824,4 +850,511 @@ TEST(DrawCloneTests, AnotherThreadOrAnotherContextIsNotFollowed)
     }
     rig.Draw();
     EXPECT_EQ(rig.Spied.Draws, before + 2);
+}
+
+// RE-G2c (D424): the palette of the clone from matrices of our own. The skin of a node, the palette lists of a model, the model read from memory, the match of
+// a palette by content, the palette built from the skins, the dump, and the service on the software device with a fake mirror and a fake model.
+namespace
+{
+    auto IdentityMatrix(float x, float y, float z) -> BoneMatrix
+    {
+        return BoneMatrix{ .Scale = 1.0f, .Rotation = { 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f }, .Translation = { x, y, z } };
+    }
+
+    auto Skin(float x, float y, float z) -> SkinMatrix
+    {
+        return SkinMatrix{ .Values = { 1.0f, 0.0f, 0.0f, x, 0.0f, 1.0f, 0.0f, y, 0.0f, 0.0f, 1.0f, z } };
+    }
+
+    // The skins one after the other as the engine writes them, then padding matrices of zeros.
+    auto SkinBytes(const std::vector<SkinMatrix>& skins, std::size_t padding = 0) -> std::vector<std::byte>
+    {
+        std::vector<std::byte> bytes((skins.size() + padding) * 48, std::byte{ 0 });
+        for (std::size_t index{ 0 }; index < skins.size(); ++index) std::memcpy(bytes.data() + (index * 48), skins[index].Values.data(), 48);
+        return bytes;
+    }
+
+    auto MakeMode(std::uint32_t nodes, std::vector<PaletteList> lists) -> ModeLayout
+    {
+        ModeLayout mode{ .Status = ModeStatus::Ok, .Tag = 1, .NodeCount = nodes, .Lists = std::move(lists) };
+        mode.MatchOrder = OrderPaletteLists(mode.Lists);
+        return mode;
+    }
+
+    // The model of a target in memory as the engine keeps it: the header, the nodes with their inverse matrices, the meshes, the node maps and their lists of nodes.
+    // The dirs are in units of 4 bytes from the start of the memory, which is what the fake functions of the sources resolve.
+    struct FakeMode
+    {
+        std::vector<std::byte> Memory{ std::vector<std::byte>(0x4000) };
+        std::size_t Next{ 0x100 };
+        std::uint32_t Tag{ 0x1234 };
+
+        template <typename T>
+        auto PutValue(std::size_t offset, T value) -> void
+        {
+            std::memcpy(Memory.data() + offset, &value, sizeof(T));
+        }
+
+        auto Allocate(std::size_t bytes) -> std::size_t
+        {
+            const std::size_t at{ Next };
+            Next += (bytes + 3) & ~static_cast<std::size_t>(3);
+            return at;
+        }
+
+        auto PutBlock(std::size_t offset, std::size_t count, std::size_t elements) -> void
+        {
+            this->PutValue<std::int32_t>(offset, static_cast<std::int32_t>(count));
+            this->PutValue<std::uint32_t>(offset + 4, static_cast<std::uint32_t>(elements / 4));
+        }
+
+        // param inverseStep: The inverse matrix of node n has its translation x at n times this.
+        FakeMode(std::uint16_t flags, std::uint32_t nodes, const std::vector<std::int8_t>& rigid, const std::vector<std::vector<std::uint8_t>>& maps, float inverseStep = 0.0f)
+        {
+            this->PutValue<std::uint16_t>(0x04, flags);
+
+            const std::size_t nodeAt{ this->Allocate(nodes * 0x60) };
+            for (std::uint32_t node{ 0 }; node < nodes; ++node)
+            {
+                const BoneMatrix inverse{ IdentityMatrix(static_cast<float>(node) * inverseStep, 0.0f, 0.0f) };
+                std::memcpy(Memory.data() + nodeAt + (node * 0x60) + 0x28, &inverse, sizeof(inverse));
+            }
+            this->PutBlock(0x30, nodes, nodeAt);
+
+            const std::size_t meshAt{ this->Allocate(rigid.size() * 0x5C) };
+            for (std::size_t mesh{ 0 }; mesh < rigid.size(); ++mesh) this->PutValue<std::int8_t>(meshAt + (mesh * 0x5C) + 0x2E, rigid[mesh]);
+            this->PutBlock(0x68, rigid.size(), meshAt);
+
+            const std::size_t mapAt{ this->Allocate(maps.size() * 0x0C) };
+            for (std::size_t map{ 0 }; map < maps.size(); ++map)
+            {
+                const std::size_t listAt{ this->Allocate(maps[map].size()) };
+                if (!maps[map].empty()) std::memcpy(Memory.data() + listAt, maps[map].data(), maps[map].size());
+                this->PutBlock(mapAt + (map * 0x0C), maps[map].size(), listAt);
+            }
+            this->PutBlock(0xB0, maps.size(), mapAt);
+        }
+
+        FakeMode(const FakeMode&) = delete;
+        auto operator=(const FakeMode&) -> FakeMode& = delete;
+
+        auto Sources() -> TargetSources
+        {
+            TargetSources sources{};
+            sources.ResolveTag = [this](std::uint32_t tag) -> std::uintptr_t { return tag == Tag ? reinterpret_cast<std::uintptr_t>(Memory.data()) : 0; };
+            sources.ResolveData = [this](std::uint32_t dir) -> std::uintptr_t { return reinterpret_cast<std::uintptr_t>(Memory.data()) + (static_cast<std::size_t>(dir) * 4); };
+            sources.Read = [this](std::uintptr_t address, void* destination, std::size_t bytes)
+            {
+                const std::uintptr_t base{ reinterpret_cast<std::uintptr_t>(Memory.data()) };
+                if (address < base || address + bytes > base + Memory.size()) return false;
+                std::memcpy(destination, reinterpret_cast<const void*>(address), bytes);
+                return true;
+            };
+            return sources;
+        }
+    };
+}
+
+TEST(DrawCloneTests, TheSkinOfANodeIsTheProductOfItsMatrixAndItsInverseWrittenByRows)
+{
+    EXPECT_EQ(ComputeSkin(IdentityMatrix(0.0f, 0.0f, 0.0f), IdentityMatrix(0.0f, 0.0f, 0.0f)).Values, Skin(0.0f, 0.0f, 0.0f).Values);
+    EXPECT_EQ(ComputeSkin(IdentityMatrix(5.0f, 6.0f, 7.0f), IdentityMatrix(0.0f, 0.0f, 0.0f)).Values, Skin(5.0f, 6.0f, 7.0f).Values);
+
+    // By hand: the node has scale 2, a quarter turn (forward (0, 1, 0), left (-1, 0, 0), up (0, 0, 1)) and position (10, 0, 0). The inverse has scale 0.25, no
+    // rotation and position (1, 2, 3). Scale 2 * 0.25 = 0.5. Translation = 2 * ((1, 2, 3) times the rotation = (-2, 1, 3)) + (10, 0, 0) = (6, 2, 6).
+    const BoneMatrix node{ .Scale = 2.0f, .Rotation = { 0.0f, 1.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f }, .Translation = { 10.0f, 0.0f, 0.0f } };
+    BoneMatrix inverse{ IdentityMatrix(1.0f, 2.0f, 3.0f) };
+    inverse.Scale = 0.25f;
+
+    const std::array<float, 12> expected{ 0.0f, -0.5f, 0.0f, 6.0f, 0.5f, 0.0f, 0.0f, 2.0f, 0.0f, 0.0f, 0.5f, 6.0f };
+    const SkinMatrix skin{ ComputeSkin(node, inverse) };
+    for (std::size_t element{ 0 }; element < expected.size(); ++element) EXPECT_NEAR(skin.Values[element], expected[element], 1.0e-5f) << element;
+
+    // Two quarter turns make a half turn: the rotation of the inverse is applied first.
+    const BoneMatrix turn{ .Scale = 1.0f, .Rotation = { 0.0f, 1.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f }, .Translation = { 0.0f, 0.0f, 0.0f } };
+    const SkinMatrix half{ ComputeSkin(turn, turn) };
+    const std::array<float, 12> halfExpected{ -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f };
+    for (std::size_t element{ 0 }; element < halfExpected.size(); ++element) EXPECT_NEAR(half.Values[element], halfExpected[element], 1.0e-5f) << element;
+}
+
+TEST(DrawCloneTests, TheSkinsNeedAMirrorWithTheNodesOfTheModel)
+{
+    ModeLayout mode{ MakeMode(3, { PaletteList{ .Mesh = -1, .Nodes = { 0 } } }) };
+    mode.Inverses = { IdentityMatrix(0.0f, 0.0f, 0.0f), IdentityMatrix(0.0f, 0.0f, 0.0f), IdentityMatrix(0.0f, 0.0f, 0.0f) };
+
+    std::vector<SkinMatrix> skins{};
+    const std::vector<BoneMatrix> three{ IdentityMatrix(1.0f, 0.0f, 0.0f), IdentityMatrix(2.0f, 0.0f, 0.0f), IdentityMatrix(3.0f, 0.0f, 0.0f) };
+    ASSERT_TRUE(ComputeSkins(three, mode, skins));
+    ASSERT_EQ(skins.size(), 3u);
+    EXPECT_FLOAT_EQ(skins[2].Values[3], 3.0f);
+
+    // A mirror of another size: no skins, and the summary says so.
+    const std::vector<BoneMatrix> four{ three[0], three[1], three[2], three[2] };
+    EXPECT_FALSE(ComputeSkins(four, mode, skins));
+    EXPECT_TRUE(skins.empty());
+    EXPECT_EQ(SummarizeMode(mode, 4).Status, ModeStatus::NodeMismatch);
+    EXPECT_EQ(SummarizeMode(mode, 3).Status, ModeStatus::Ok);
+    EXPECT_EQ(SummarizeMode(mode, 3).Lists.size(), 1u);
+
+    // A model that was not read gives no skins.
+    mode.Status = ModeStatus::BadMode;
+    EXPECT_FALSE(ComputeSkins(three, mode, skins));
+}
+
+TEST(DrawCloneTests, ThePaletteListsOfAModelAreTheRigidNodeAllTheNodesOrTheNodeMapOfEachMesh)
+{
+    // No node maps: a rigid mesh is its node alone, the others have all the nodes, a rigid node out of range gives no list. The list of node 0 is always first.
+    const std::vector<PaletteList> plain{ BuildPaletteLists(ModeShape{ .NodeCount = 3, .RigidNodes = { -1, 2, 9 } }) };
+    ASSERT_EQ(plain.size(), 3u);
+    EXPECT_EQ(plain[0].Mesh, -1);
+    EXPECT_EQ(plain[0].Nodes, (std::vector<std::uint8_t>{ 0 }));
+    EXPECT_EQ(plain[1].Mesh, 0);
+    EXPECT_EQ(plain[1].Nodes, (std::vector<std::uint8_t>{ 0, 1, 2 }));
+    EXPECT_EQ(plain[2].Mesh, 1);
+    EXPECT_EQ(plain[2].Nodes, (std::vector<std::uint8_t>{ 2 }));
+
+    // With node maps: the map of each mesh, in order, and the meshes without nodes give nothing.
+    const std::vector<PaletteList> mapped{ BuildPaletteLists(ModeShape{ .NodeCount = 8, .RigidNodes = { -1, -1, -1 }, .NodeMaps = { { 0, 4, 5 }, {}, { 7 } } }) };
+    ASSERT_EQ(mapped.size(), 3u);
+    EXPECT_EQ(mapped[1].Mesh, 0);
+    EXPECT_EQ(mapped[1].Nodes, (std::vector<std::uint8_t>{ 0, 4, 5 }));
+    EXPECT_EQ(mapped[2].Mesh, 2);
+
+    // The order to try: most matrices first, the repeated lists out.
+    const std::vector<PaletteList> lists{ PaletteList{ .Nodes = { 0 } }, PaletteList{ .Mesh = 0, .Nodes = { 1, 2 } }, PaletteList{ .Mesh = 1, .Nodes = { 0 } },
+        PaletteList{ .Mesh = 2, .Nodes = { 3, 4, 5 } }, PaletteList{ .Mesh = 3, .Nodes = { 1, 2 } } };
+    EXPECT_EQ(OrderPaletteLists(lists), (std::vector<std::uint32_t>{ 3, 1, 0 }));
+}
+
+TEST(DrawCloneTests, TheModelIsReadFromMemoryWithItsListsAndInverses)
+{
+    FakeMode plain{ 0x0000, 3, { -1, 2 }, {}, 0.25f };
+    const ModeLayout mode{ ReadModeLayout(plain.Sources(), plain.Tag) };
+    ASSERT_EQ(mode.Status, ModeStatus::Ok);
+    EXPECT_EQ(mode.NodeCount, 3u);
+    EXPECT_EQ(mode.MeshCount, 2u);
+    EXPECT_FALSE(mode.HasNodeMaps);
+    ASSERT_EQ(mode.Inverses.size(), 3u);
+    EXPECT_FLOAT_EQ(mode.Inverses[2].Translation[0], 0.5f);
+    EXPECT_FLOAT_EQ(mode.Inverses[2].Scale, 1.0f);
+    ASSERT_EQ(mode.Lists.size(), 3u);
+    EXPECT_EQ(mode.Lists[1].Nodes, (std::vector<std::uint8_t>{ 0, 1, 2 }));
+    EXPECT_EQ(mode.Lists[2].Nodes, (std::vector<std::uint8_t>{ 2 }));
+
+    FakeMode mapped{ 0x0004, 3, { -1, -1 }, { { 1, 2 }, { 0 } } };
+    const ModeLayout withMaps{ ReadModeLayout(mapped.Sources(), mapped.Tag) };
+    ASSERT_EQ(withMaps.Status, ModeStatus::Ok);
+    EXPECT_TRUE(withMaps.HasNodeMaps);
+    EXPECT_EQ(withMaps.Flags, 0x0004u);
+    ASSERT_EQ(withMaps.Lists.size(), 3u);
+    EXPECT_EQ(withMaps.Lists[1].Nodes, (std::vector<std::uint8_t>{ 1, 2 }));
+    EXPECT_EQ(withMaps.MatchOrder, (std::vector<std::uint32_t>{ 1, 0 }));
+
+    // What does not read: no tag, a tag without address, no functions, a node of a map out of range, a model without nodes.
+    EXPECT_EQ(ReadModeLayout(mapped.Sources(), 0).Status, ModeStatus::NoTag);
+    EXPECT_EQ(ReadModeLayout(mapped.Sources(), 0x4321).Status, ModeStatus::Unresolved);
+    EXPECT_EQ(ReadModeLayout(TargetSources{}, mapped.Tag).Status, ModeStatus::Unresolved);
+    FakeMode outOfRange{ 0x0004, 3, { -1 }, { { 1, 3 } } };
+    EXPECT_EQ(ReadModeLayout(outOfRange.Sources(), outOfRange.Tag).Status, ModeStatus::BadMode);
+    FakeMode empty{ 0x0000, 0, {}, {} };
+    EXPECT_EQ(ReadModeLayout(empty.Sources(), empty.Tag).Status, ModeStatus::BadMode);
+    EXPECT_NE(DescribeModeStatus(ModeStatus::Ok), DescribeModeStatus(ModeStatus::BadMode));
+}
+
+TEST(DrawCloneTests, APaletteMatchesTheLongestListWhoseEntriesAreTheSkinsAndTheTolerancesAreThoseOfTheTask)
+{
+    // Skins of nodes 0..3 along x, and node 4 almost where node 1 is.
+    const std::vector<SkinMatrix> skins{ Skin(0.0f, 0.0f, 0.0f), Skin(1.0f, 0.0f, 0.0f), Skin(2.0f, 0.0f, 0.0f), Skin(3.0f, 0.0f, 0.0f), Skin(1.1f, 0.0f, 0.0f) };
+    const ModeLayout mode{ MakeMode(5, { PaletteList{ .Nodes = { 0 } }, PaletteList{ .Mesh = 0, .Nodes = { 1, 2, 3 } }, PaletteList{ .Mesh = 1, .Nodes = { 1, 2 } },
+        PaletteList{ .Mesh = 2, .Nodes = { 4, 2 } } }) };
+
+    // Exact, with padding after the three matrices: the list of three, with no error.
+    PaletteMatch match{ MatchPalette(mode, skins, SkinBytes({ skins[1], skins[2], skins[3] }, 2)) };
+    ASSERT_TRUE(match.IsMatch);
+    EXPECT_EQ(match.List, 1);
+    EXPECT_EQ(match.Count, 3u);
+    EXPECT_FLOAT_EQ(match.TranslationError, 0.0f);
+    EXPECT_FLOAT_EQ(match.RotationError, 0.0f);
+
+    // Inside the tolerance (0.2 wu, 0.05 in an element): still the list of three, and the errors are the largest ones.
+    SkinMatrix inside{ skins[2] };
+    inside.Values[3] += 0.2f;
+    inside.Values[1] += 0.05f;
+    match = MatchPalette(mode, skins, SkinBytes({ skins[1], inside, skins[3] }));
+    ASSERT_TRUE(match.IsMatch);
+    EXPECT_EQ(match.Count, 3u);
+    EXPECT_NEAR(match.TranslationError, 0.2f, 1.0e-4f);
+    EXPECT_NEAR(match.RotationError, 0.05f, 1.0e-4f);
+
+    // One entry out of the translation tolerance (0.4) or of the rotation one (0.1): the list of three fails and the one of two wins.
+    SkinMatrix outside{ skins[3] };
+    outside.Values[3] += 0.4f;
+    match = MatchPalette(mode, skins, SkinBytes({ skins[1], skins[2], outside }));
+    ASSERT_TRUE(match.IsMatch);
+    EXPECT_EQ(match.Count, 2u);
+    SkinMatrix turned{ skins[3] };
+    turned.Values[5] += 0.1f;
+    match = MatchPalette(mode, skins, SkinBytes({ skins[1], skins[2], turned }));
+    ASSERT_TRUE(match.IsMatch);
+    EXPECT_EQ(match.Count, 2u);
+
+    // A palette of two matrices cannot match the list of three (k < c is not tried).
+    match = MatchPalette(mode, skins, SkinBytes({ skins[1], skins[2] }));
+    ASSERT_TRUE(match.IsMatch);
+    EXPECT_EQ(match.Count, 2u);
+
+    // Nothing in common with the lists, and a palette smaller than one matrix.
+    EXPECT_FALSE(MatchPalette(mode, skins, SkinBytes({ Skin(9.0f, 9.0f, 9.0f), Skin(9.0f, 9.0f, 9.0f) })).IsMatch);
+    EXPECT_FALSE(MatchPalette(mode, skins, std::span<const std::byte>{}).IsMatch);
+
+    // The same length in two lists: the smaller error wins. Node 4 is 0.1 from node 1.
+    EXPECT_EQ(MatchPalette(mode, skins, SkinBytes({ skins[1], skins[2] })).List, 2);
+    EXPECT_EQ(MatchPalette(mode, skins, SkinBytes({ skins[4], skins[2] })).List, 3);
+}
+
+TEST(DrawCloneTests, ThePaletteOfTheMirrorHasTheSkinsMovedAndTheShadowPaddingUntouched)
+{
+    const std::vector<SkinMatrix> skins{ Skin(0.0f, 0.0f, 0.0f), Skin(1.0f, 2.0f, 3.0f), Skin(4.0f, 5.0f, 6.0f) };
+    const PaletteList list{ .Mesh = 0, .Nodes = { 2, 1 } };
+
+    // A shadow of 2 matrices and 16 bytes of padding, with a pattern.
+    std::vector<std::byte> shadow(2 * 48 + 16);
+    for (std::size_t i{ 0 }; i < shadow.size(); ++i) shadow[i] = static_cast<std::byte>(0xA0 + (i % 7));
+
+    std::vector<std::byte> output(4096, std::byte{ 0xEE });
+    ASSERT_TRUE(BuildMirrorPalette(skins, list, Vec3{ .X = 1.0f, .Y = 10.0f, .Z = 100.0f }, shadow, output));
+
+    std::array<float, 12> first{};
+    std::array<float, 12> second{};
+    std::memcpy(first.data(), output.data(), 48);
+    std::memcpy(second.data(), output.data() + 48, 48);
+    EXPECT_FLOAT_EQ(first[3], 5.0f);
+    EXPECT_FLOAT_EQ(first[7], 15.0f);
+    EXPECT_FLOAT_EQ(first[11], 106.0f);
+    EXPECT_FLOAT_EQ(first[0], 1.0f);
+    EXPECT_FLOAT_EQ(second[3], 2.0f);
+    EXPECT_FLOAT_EQ(second[7], 12.0f);
+    EXPECT_FLOAT_EQ(second[11], 103.0f);
+    EXPECT_EQ(std::memcmp(output.data() + 96, shadow.data() + 96, 16), 0);
+    EXPECT_EQ(output[112], std::byte{ 0xEE });
+
+    // The list does not fit the shadow, the output or the skins: nothing is written.
+    std::vector<std::byte> tiny(64, std::byte{ 0 });
+    EXPECT_FALSE(BuildMirrorPalette(skins, list, Vec3{}, shadow, tiny));
+    EXPECT_FALSE(BuildMirrorPalette(skins, PaletteList{ .Nodes = { 1, 2, 1 } }, Vec3{}, shadow, output));
+    EXPECT_FALSE(BuildMirrorPalette(skins, PaletteList{ .Nodes = { 1, 7 } }, Vec3{}, shadow, output));
+    EXPECT_FALSE(BuildMirrorPalette(skins, PaletteList{}, Vec3{}, shadow, output));
+}
+
+TEST(DrawCloneTests, TheNearestSkinTheMatchHistogramAndTheDumpTellWhereAnEntryDoesNotMatch)
+{
+    const std::vector<SkinMatrix> skins{ Skin(0.0f, 0.0f, 0.0f), Skin(1.0f, 0.0f, 0.0f), Skin(2.0f, 0.0f, 0.0f) };
+    const std::vector<std::byte> entry{ SkinBytes({ Skin(1.9f, 0.0f, 0.0f) }) };
+    const auto nearest{ FindNearestSkin(skins, entry) };
+    EXPECT_EQ(nearest.Node, 2);
+    EXPECT_NEAR(nearest.Error, 0.1f / 0.30f, 1.0e-3f);
+    EXPECT_EQ(FindNearestSkin({}, entry).Node, -1);
+
+    // The histogram counts sizes and the errors.
+    CloneFrameCounts counts{};
+    RecordMatch(counts, PaletteMatch{ .IsMatch = true, .List = 1, .Count = 70, .TranslationError = 0.1f, .RotationError = 0.02f });
+    RecordMatch(counts, PaletteMatch{ .IsMatch = true, .List = 2, .Count = 42, .TranslationError = 0.2f, .RotationError = 0.01f });
+    RecordMatch(counts, PaletteMatch{ .IsMatch = true, .List = 1, .Count = 70, .TranslationError = 0.05f, .RotationError = 0.03f });
+    EXPECT_EQ(counts.MatchedWrites, 3u);
+    EXPECT_EQ(counts.Matched[0].Count, 70u);
+    EXPECT_EQ(counts.Matched[0].Times, 2u);
+    EXPECT_EQ(counts.Matched[1].Count, 42u);
+    EXPECT_FLOAT_EQ(counts.MaxTranslationError, 0.2f);
+    EXPECT_FLOAT_EQ(counts.MaxRotationError, 0.03f);
+    EXPECT_NEAR(counts.SumTranslationError, 0.35, 1.0e-6);
+
+    CloneFrameCounts other{ .MatchedWrites = 4 };
+    other.Matched[0] = Engine::Render::DrawCapture::Type::MatchTally{ .Count = 42, .Times = 4 };
+    const DrawCloneStatus status{ SummarizeCloneFrames({ counts, other }, CloneState::Running) };
+    EXPECT_FLOAT_EQ(status.MatchedWrites, 3.5f);
+    ASSERT_GE(status.Matches.size(), 2u);
+    EXPECT_EQ(status.Matches[0].Count, 42u);
+    EXPECT_FLOAT_EQ(status.Matches[0].Times, 2.5f);
+    EXPECT_FLOAT_EQ(status.MaxTranslationError, 0.2f);
+
+    // The dump: a write that matches the list, with its second entry being the nearest to another node, and a write that matches nothing.
+    PaletteDump dump{};
+    dump.Mode = MakeMode(3, { PaletteList{ .Nodes = { 0 } }, PaletteList{ .Mesh = 0, .Nodes = { 1, 2 } } });
+    dump.Matrices = { IdentityMatrix(0.0f, 0.0f, 0.0f), IdentityMatrix(1.0f, 0.0f, 0.0f), IdentityMatrix(2.0f, 0.0f, 0.0f) };
+    dump.Skins = skins;
+    dump.Writes.push_back(DumpWrite{ .Buffer = 0x1000, .ByteWidth = 192, .Matrices = 4, .Pass = 0x26E500,
+        .Match = PaletteMatch{ .IsMatch = true, .List = 1, .Count = 2, .TranslationError = 0.1f, .RotationError = 0.0f },
+        .Bytes = SkinBytes({ skins[1], skins[1] }, 2) });
+    dump.Writes.push_back(DumpWrite{ .Buffer = 0x2000, .ByteWidth = 96, .Matrices = 2, .Bytes = SkinBytes({ skins[0], Skin(9.0f, 0.0f, 0.0f) }) });
+
+    const std::string text{ FormatPaletteDump(dump) };
+    EXPECT_NE(text.find("writes near the target in the frame: 2"), std::string::npos);
+    EXPECT_NE(text.find("list 1 (mesh 0) c 2"), std::string::npos);
+    EXPECT_NE(text.find("list node 2 DIFFERENT"), std::string::npos);
+    EXPECT_NE(text.find("list node 1\n"), std::string::npos);
+    EXPECT_NE(text.find("(padding)"), std::string::npos);
+    EXPECT_NE(text.find("list none"), std::string::npos);
+    EXPECT_NE(text.find("S[n] = M[n] x Inv[n]"), std::string::npos);
+}
+
+TEST(DrawCloneTests, TheStoreKeepsTheMatchSwitchTheSourceAndTheDumpRequest)
+{
+    DrawCloneStore store{};
+    EXPECT_TRUE(store.IsMatchByContent());
+    EXPECT_EQ(store.GetPaletteSource(), PaletteSource::Engine);
+    EXPECT_FALSE(store.TakeDumpRequest());
+
+    store.SetMatchByContent(false);
+    store.SetPaletteSource(PaletteSource::Mirror);
+    store.RequestDump();
+    EXPECT_FALSE(store.IsMatchByContent());
+    EXPECT_EQ(store.GetPaletteSource(), PaletteSource::Mirror);
+    EXPECT_TRUE(store.TakeDumpRequest());
+    EXPECT_FALSE(store.TakeDumpRequest());
+}
+
+namespace
+{
+    // A rig with a fake model (3 nodes, node maps { 1, 2 } and { 0 }) and a fake mirror whose node n is at (10 + n / 2, 20, 30), 0.0 .. 1.0 wu from the reference.
+    struct MatchRig
+    {
+        CloneRig Rig{};
+        FakeMode Mode{ 0x0004, 3, { -1, -1 }, { { 1, 2 }, { 0 } } };
+        std::uint32_t MirrorNodes{ 3 };
+
+        static auto NodeSkin(std::uint32_t node) -> SkinMatrix
+        {
+            return Skin(10.0f + static_cast<float>(node) * 0.5f, 20.0f, 30.0f);
+        }
+
+        auto Create(PaletteSource source, bool isMatching) -> bool
+        {
+            Rig.Sources = Mode.Sources();
+            Rig.Sources.ReadMatrices = [this](std::uint32_t, MirrorMatrices& output)
+            {
+                output.IsRead = true;
+                output.ModelTag = Mode.Tag;
+                output.Matrices.clear();
+                for (std::uint32_t node{ 0 }; node < MirrorNodes; ++node) output.Matrices.push_back(IdentityMatrix(10.0f + static_cast<float>(node) * 0.5f, 20.0f, 30.0f));
+                return true;
+            };
+            Rig.Clone.SetPaletteSource(source);
+            Rig.Clone.SetMatchByContent(isMatching);
+            if (!Rig.Create(192, D3D11_USAGE_DYNAMIC)) return false;
+
+            Bind(Rig.Context(), Rig.Palette.Get());
+            Rig.Draw();
+            return true;
+        }
+    };
+}
+
+TEST(DrawCloneTests, AWriteThatMatchesAListOfTheModelIsClonedAndOneThatMatchesNothingIsNot)
+{
+    MatchRig match{};
+    if (!match.Create(PaletteSource::Engine, true)) GTEST_SKIP() << "No software D3D11 device.";
+    CloneRig& rig{ match.Rig };
+
+    // The palette of the first mesh of the map: nodes 1 and 2, then two matrices of padding.
+    rig.WriteByMap(SkinBytes({ MatchRig::NodeSkin(1), MatchRig::NodeSkin(2) }, 2));
+    const std::uint32_t before{ rig.Spied.Draws };
+    rig.Draw();
+    EXPECT_EQ(rig.Spied.Draws, before + 1 + 3);
+
+    // The same distance from the target but the entries are no skin of the model (a vehicle, a block): it is near and it is not cloned.
+    rig.WriteByMap(SkinBytes({ Skin(10.0f, 20.8f, 30.0f), Skin(10.5f, 20.8f, 30.0f) }, 2));
+    const std::uint32_t afterMatch{ rig.Spied.Draws };
+    rig.Draw();
+    EXPECT_EQ(rig.Spied.Draws, afterMatch + 1);
+
+    rig.Clones->OnPresent();
+    const DrawCloneStatus status{ rig.Clone.GetStatus() };
+    EXPECT_EQ(status.Mode.Status, ModeStatus::Ok);
+    EXPECT_TRUE(status.Mode.HasNodeMaps);
+    EXPECT_EQ(status.Mode.NodeCount, 3u);
+    EXPECT_EQ(status.Mode.MirrorNodes, 3u);
+    EXPECT_FLOAT_EQ(status.WritesNear, 2.0f);
+    EXPECT_FLOAT_EQ(status.MatchedWrites, 1.0f);
+    EXPECT_FLOAT_EQ(status.UnmatchedWrites, 1.0f);
+    EXPECT_FLOAT_EQ(status.FallbackWrites, 0.0f);
+    EXPECT_FLOAT_EQ(status.Cloned, 1.0f);
+    ASSERT_EQ(status.Matches.size(), 1u);
+    EXPECT_EQ(status.Matches[0].Count, 2u);
+    EXPECT_FLOAT_EQ(status.Matches[0].Times, 1.0f);
+    EXPECT_NEAR(status.MaxTranslationError, 0.0f, 1.0e-5f);
+}
+
+TEST(DrawCloneTests, WithTheMatchOffTheCloneIsTheOneOfRE_G2bAndAnyPaletteNearTheTargetIsCloned)
+{
+    MatchRig match{};
+    if (!match.Create(PaletteSource::Engine, false)) GTEST_SKIP() << "No software D3D11 device.";
+    CloneRig& rig{ match.Rig };
+
+    rig.WriteByMap(SkinBytes({ Skin(10.0f, 20.8f, 30.0f), Skin(10.5f, 20.8f, 30.0f) }, 2));
+    const std::uint32_t before{ rig.Spied.Draws };
+    rig.Draw();
+    EXPECT_EQ(rig.Spied.Draws, before + 1 + 3);
+
+    rig.Clones->OnPresent();
+    const DrawCloneStatus status{ rig.Clone.GetStatus() };
+    EXPECT_FLOAT_EQ(status.WritesNear, 1.0f);
+    EXPECT_FLOAT_EQ(status.MatchedWrites, 0.0f);
+    EXPECT_FLOAT_EQ(status.UnmatchedWrites, 0.0f);
+    EXPECT_FLOAT_EQ(status.FallbackWrites, 0.0f);
+}
+
+TEST(DrawCloneTests, FromTheMirrorTheClonesAreTheSkinsMovedAndNotTheBytesTheEngineWrote)
+{
+    MatchRig match{};
+    if (!match.Create(PaletteSource::Mirror, true)) GTEST_SKIP() << "No software D3D11 device.";
+    CloneRig& rig{ match.Rig };
+
+    // The engine's entry 0 is 0.1 wu from the skin of node 1: it matches, and the clones are made from the skin.
+    SkinMatrix engine{ MatchRig::NodeSkin(1) };
+    engine.Values[3] += 0.1f;
+    rig.WriteByMap(SkinBytes({ engine, MatchRig::NodeSkin(2) }, 2));
+    rig.Spied.FirstTranslations.clear();
+    rig.Draw();
+
+    ASSERT_EQ(rig.Spied.FirstTranslations.size(), 3u);
+    for (std::size_t i{ 1 }; i <= 3; ++i)
+    {
+        EXPECT_FLOAT_EQ(rig.Spied.FirstTranslations[i - 1].X, 10.5f + static_cast<float>(i));
+        EXPECT_FLOAT_EQ(rig.Spied.FirstTranslations[i - 1].Y, 20.0f + 2.0f * static_cast<float>(i));
+        EXPECT_FLOAT_EQ(rig.Spied.FirstTranslations[i - 1].Z, 30.0f + 3.0f * static_cast<float>(i));
+    }
+
+    rig.Clones->OnPresent();
+    const DrawCloneStatus status{ rig.Clone.GetStatus() };
+    EXPECT_FLOAT_EQ(status.NoListDraws, 0.0f);
+    EXPECT_FLOAT_EQ(status.Emitted, 3.0f);
+    EXPECT_NEAR(status.MaxTranslationError, 0.1f, 1.0e-4f);
+}
+
+TEST(DrawCloneTests, FromTheMirrorADrawWithoutAListIsNotClonedAndIsCounted)
+{
+    // A mirror with other nodes than the model: no skins, so no identification and no list. With the engine as source the position alone decides (RE-G2b).
+    MatchRig match{};
+    match.MirrorNodes = 4;
+    if (!match.Create(PaletteSource::Mirror, true)) GTEST_SKIP() << "No software D3D11 device.";
+    CloneRig& rig{ match.Rig };
+
+    rig.WriteByMap(SkinBytes({ MatchRig::NodeSkin(1), MatchRig::NodeSkin(2) }, 2));
+    const std::uint32_t before{ rig.Spied.Draws };
+    rig.Draw();
+    EXPECT_EQ(rig.Spied.Draws, before + 1);
+
+    rig.Clones->OnPresent();
+    DrawCloneStatus status{ rig.Clone.GetStatus() };
+    EXPECT_EQ(status.Mode.Status, ModeStatus::NodeMismatch);
+    EXPECT_EQ(status.Mode.MirrorNodes, 4u);
+    EXPECT_FLOAT_EQ(status.NoListDraws, 1.0f);
+    EXPECT_FLOAT_EQ(status.FallbackWrites, 1.0f);
+    EXPECT_FLOAT_EQ(status.Cloned, 0.0f);
+
+    rig.Clone.SetPaletteSource(PaletteSource::Engine);
+    rig.WriteByMap(SkinBytes({ MatchRig::NodeSkin(1), MatchRig::NodeSkin(2) }, 2));
+    const std::uint32_t second{ rig.Spied.Draws };
+    rig.Draw();
+    EXPECT_EQ(rig.Spied.Draws, second + 1 + 3);
 }

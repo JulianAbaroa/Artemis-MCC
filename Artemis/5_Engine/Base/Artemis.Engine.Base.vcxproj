@@ -164,6 +164,7 @@
     <ClCompile Include="Memory\System\Reader\MemoryReaderService.cpp" />
     <ClCompile Include="Memory\System\Reader\MemoryReaderService.ixx" />
     <ClCompile Include="Memory\Type\FrameClock.ixx" />
+    <ClCompile Include="Memory\Type\TagMemory.ixx" />
     <ClCompile Include="Memory\Type\GameCamera.ixx" />
     <ClCompile Include="Memory\Type\ObserverCamera.ixx" />
     <ClCompile Include="Memory\Type\MemoryStore.ixx" />

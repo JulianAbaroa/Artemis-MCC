@@ -6,4 +6,5 @@ export import :FrameClock;
 export import :ObserverCamera;
 export import :PlayerSpawn;
 export import :OwnCamera;
+export import :TagMemory;
 export import :Store;

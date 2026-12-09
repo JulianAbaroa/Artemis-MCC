@@ -2,6 +2,7 @@ export module Engine.Render.Layer;
 
 import Services.Layer;
 import Engine.Base.Layer;
+import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.State;
 import Engine.Render.DrawCapture.System;
 import Engine.Render.DrawCapture.Hook;
@@ -30,6 +31,7 @@ export namespace Engine::Render
         using DrawCaptureService = Engine::Render::DrawCapture::System::DrawCaptureService;
         using DrawCloneStore = Engine::Render::DrawCapture::State::DrawCloneStore;
         using DrawCloneService = Engine::Render::DrawCapture::System::DrawCloneService;
+        using TargetSources = Engine::Render::DrawCapture::Type::TargetSources;
         using DrawContextDetour = Engine::Render::DrawCapture::Hook::DrawContextDetour;
 
         using InputService = Engine::Render::Window::System::InputService;
@@ -42,8 +44,13 @@ export namespace Engine::Render
             m_RenderService(service.m_Log, m_RenderStore),
             m_SwapChainLocator(service.m_Log),
             m_DrawCaptureService(service.m_Log, m_RenderStore, m_DrawCaptureStore, base.m_PuppetRequestStore, base.m_RenderProbeService, service.m_SettingsStore),
-            m_DrawCloneService(service.m_Log, m_RenderStore, m_DrawCaptureStore, m_DrawCloneStore, base.m_PuppetRequestStore,
-                [&probe = base.m_RenderProbeService](std::uint32_t handle) { return probe.ReadMirrorNodes(handle); }),
+            m_DrawCloneService(service.m_Log, m_RenderStore, m_DrawCaptureStore, m_DrawCloneStore, base.m_PuppetRequestStore, service.m_SettingsStore,
+                [&probe = base.m_RenderProbeService](std::uint32_t handle) { return probe.ReadMirrorNodes(handle); },
+                TargetSources{
+                    .ReadMatrices = [&probe = base.m_RenderProbeService](std::uint32_t handle, auto& output) { return probe.ReadMirrorMatrices(handle, output); },
+                    .ResolveTag = [&probe = base.m_RenderProbeService](std::uint32_t tag) { return probe.ResolveTag(tag); },
+                    .ResolveData = [&probe = base.m_RenderProbeService](std::uint32_t dir) { return probe.ResolveTagData(dir); },
+                    .Read = [&probe = base.m_RenderProbeService](std::uintptr_t address, void* destination, std::size_t bytes) { return probe.ReadMemory(address, destination, bytes); } }),
             m_GetRawInputDataDetour(service.m_Log, service.m_SettingsStore),
             m_WndProcDetour(service.m_Log, m_InputService, base.m_LifecycleStore, base.m_LifecycleService),
             m_PresentDetour(service.m_Log, service.m_TelemetryStore, m_RenderStore, m_RenderService, m_SwapChainLocator, m_DrawCaptureService, m_DrawCloneService),

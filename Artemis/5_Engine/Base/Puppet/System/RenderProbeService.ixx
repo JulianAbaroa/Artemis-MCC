@@ -2,6 +2,7 @@ export module Engine.Base.Puppet.System:RenderProbe;
 
 import Common.Log.System;
 import Common.Math.Type;
+import Engine.Base.Memory.Type;
 import Engine.Base.Memory.System;
 import Engine.Base.Puppet.Type;
 import Engine.Base.Puppet.State;
@@ -61,7 +62,9 @@ export namespace Engine::Base::Puppet::System
         using Log = Common::Log::System::Log;
         using steady_clock = std::chrono::steady_clock;
 
+        using AOBService = Engine::Base::Memory::System::AOBService;
         using MemoryReaderService = Engine::Base::Memory::System::MemoryReaderService;
+        using TagGlobals = Engine::Base::Memory::Type::TagMemory::TagGlobals;
         using PuppetStatusStore = Engine::Base::Puppet::State::PuppetStatusStore;
         using RenderProbeStore = Engine::Base::Puppet::State::RenderProbeStore;
         using RenderFrameRecord = Engine::Base::Puppet::Type::RenderFrameRecord;
@@ -71,8 +74,8 @@ export namespace Engine::Base::Puppet::System
         using RenderCacheSample = Engine::Base::Puppet::Type::RenderCacheSample;
 
     public:
-        RenderProbeService(Log& log, MemoryReaderService& reader, PuppetStatusStore& puppetStatusStore, RenderProbeStore& store) :
-            m_Log(log), m_Reader(reader), m_PuppetStatusStore(puppetStatusStore), m_Store(store) {}
+        RenderProbeService(Log& log, MemoryReaderService& reader, AOBService& aobService, PuppetStatusStore& puppetStatusStore, RenderProbeStore& store) :
+            m_Log(log), m_Reader(reader), m_AOBService(aobService), m_PuppetStatusStore(puppetStatusStore), m_Store(store) {}
         ~RenderProbeService() = default;
 
         RenderProbeService(const RenderProbeService&) = delete;
@@ -88,10 +91,29 @@ export namespace Engine::Base::Puppet::System
         // return: The nodes, not read when there was no Sample yet or the handle is not alive in the mirror.
         auto ReadMirrorNodes(std::uint32_t handle) -> Engine::Base::Puppet::Type::NodeTranslations;
 
+        // Reads every node matrix of an object in the mirror the render reads (the same entry ReadMirrorNodes looks up) and the tag of its model in the slot of the
+        // current frame of the interpolation buffer (TEMPORAL RE-G2c, D424).
+        // param output: Filled in place (its vector is reused between calls).
+        // return: Whether the matrices were read. The model tag is 0 when the slot does not hold the object, with the matrices read.
+        auto ReadMirrorMatrices(std::uint32_t handle, Engine::Base::Puppet::Type::MirrorMatrices& output) -> bool;
+
+        // return: The address a dir (a tag block or data reference of the tag hierarchy) points to, or 0 when it is not valid or the tag globals are not known.
+        // note: The tag globals are decoded from the tag flag test, as the unit facts of the bots do, once per game module.
+        auto ResolveTagData(std::uint32_t dir) -> std::uintptr_t;
+
+        // return: The address of the data of a tag, from the tag of an interpolation slot (the low 16 bits are its index in the node map), or 0 when it cannot be resolved.
+        auto ResolveTag(std::uint32_t tag) -> std::uintptr_t;
+
+        // Copies bytes of the game with an access violation guard.
+        // return: Whether all of them were read.
+        auto ReadMemory(std::uintptr_t address, void* destination, std::size_t bytes) -> bool;
+
     private:
         auto ReadModule() -> std::uintptr_t;
+        auto ReadTagGlobals() -> TagGlobals;
         auto ReadCache(std::uintptr_t module) -> RenderCacheSample;
         auto ReadNodes(const Engine::Base::Puppet::Type::RenderContextView& context, std::uint32_t handle) -> Engine::Base::Puppet::Type::NodeTranslations;
+        auto FindMirrorBlock(const Engine::Base::Puppet::Type::RenderContextView& context, std::uint32_t handle) -> std::optional<Engine::Base::Puppet::Type::MirrorBlock>;
         auto ReadMirror(const Engine::Base::Puppet::Type::PuppetStatus& status) -> Engine::Base::Puppet::Type::RenderMirrorView;
         auto ReadInterpolation(std::uintptr_t module, const Engine::Base::Puppet::Type::PuppetStatus& status) -> Engine::Base::Puppet::Type::RenderInterpolationView;
         auto CloseFrame() -> void;
@@ -99,11 +121,15 @@ export namespace Engine::Base::Puppet::System
 
         Log& m_Log;
         MemoryReaderService& m_Reader;
+        AOBService& m_AOBService;
         PuppetStatusStore& m_PuppetStatusStore;
         RenderProbeStore& m_Store;
 
         std::mutex m_Mutex{};
         std::uintptr_t m_Module{ 0 };
+        std::uintptr_t m_TagModule{ 0 };
+        bool m_IsTagLookedUp{ false };
+        TagGlobals m_TagGlobals{};
         bool m_IsWarned{ false };
         RenderProbeReading m_Reading{};
         RenderFrameWindow m_Window{};

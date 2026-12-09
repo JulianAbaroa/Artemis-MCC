@@ -102,7 +102,7 @@ export namespace Engine::Base
             m_ObserverCameraDetour(service.m_Log, m_AOBService, m_CameraOverrideStore),
             m_PlayerSpawnDetour(service.m_Log, m_AOBService, m_LocalSpawnStore),
             m_FrameClockReader(m_MemoryReaderService, m_AOBService),
-            m_RenderProbeService(service.m_Log, m_MemoryReaderService, m_PuppetStatusStore, m_RenderProbeStore) {}
+            m_RenderProbeService(service.m_Log, m_MemoryReaderService, m_AOBService, m_PuppetStatusStore, m_RenderProbeStore) {}
         ~Layer() = default;
 
         // Not copyable. Members hold references to each other.
