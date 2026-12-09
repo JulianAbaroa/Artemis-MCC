@@ -25,23 +25,73 @@ namespace
 
     using Engine::Render::DrawCapture::Type::k_ConstantBufferSlots;
     using Engine::Render::DrawCapture::Type::k_ResourceSlots;
+    using Engine::Render::DrawCapture::Type::k_SamplerSlots;
     using Engine::Render::DrawCapture::Type::k_StagedConstantBytes;
     using Engine::Render::DrawCapture::Type::k_StagedResourceBytes;
     using Engine::Render::DrawCapture::Type::k_TargetSlots;
     using Engine::Render::DrawCapture::Type::k_VertexBufferSlots;
+    using Engine::Render::DrawCapture::Type::k_ViewportSlots;
 
     auto ToAddress(const void* pointer) -> std::uint64_t
     {
         return reinterpret_cast<std::uint64_t>(pointer);
     }
 
-    auto GetByteWidth(ID3D11Buffer* buffer) -> std::uint32_t
+    auto DescribeBufferDesc(const D3D11_BUFFER_DESC& desc) -> std::string
+    {
+        return std::format("buffer: usage {} cpu access {:#x} bind {:#x} misc {:#x} bytes {} stride {}", static_cast<int>(desc.Usage), desc.CPUAccessFlags, desc.BindFlags,
+            desc.MiscFlags, desc.ByteWidth, desc.StructureByteStride);
+    }
+
+    // Adds the description of a buffer unless its pointer is already there.
+    // return: The ByteWidth of the buffer.
+    auto DescribeBuffer(ID3D11Buffer* buffer, StateDescriptions& states) -> std::uint32_t
     {
         if (buffer == nullptr) return 0;
 
         D3D11_BUFFER_DESC desc{};
         buffer->GetDesc(&desc);
+        if (!states.contains(ToAddress(buffer))) states.emplace(ToAddress(buffer), DescribeBufferDesc(desc));
         return desc.ByteWidth;
+    }
+
+    // Adds the description of a texture resource unless its pointer is already there.
+    template <typename Texture, typename Desc>
+    auto DescribeTexture(Texture* texture, std::string_view name, StateDescriptions& states) -> void
+    {
+        Desc desc{};
+        texture->GetDesc(&desc);
+        std::string text{ std::format("{}: usage {} cpu access {:#x} bind {:#x} misc {:#x} format {} width {}", name, static_cast<int>(desc.Usage), desc.CPUAccessFlags,
+            desc.BindFlags, desc.MiscFlags, static_cast<int>(desc.Format), desc.Width) };
+        if constexpr (requires { desc.Height; }) text += std::format(" height {}", desc.Height);
+        if constexpr (requires { desc.Depth; }) text += std::format(" depth {}", desc.Depth);
+        if constexpr (requires { desc.ArraySize; }) text += std::format(" array {}", desc.ArraySize);
+        if constexpr (requires { desc.SampleDesc; }) text += std::format(" samples {}", desc.SampleDesc.Count);
+        text += std::format(" mips {}", desc.MipLevels);
+        states.emplace(ToAddress(texture), std::move(text));
+    }
+
+    // Adds the description of the resource a view looks at (a buffer or a texture) unless its pointer is already there.
+    auto DescribeResource(ID3D11Resource* resource, StateDescriptions& states) -> void
+    {
+        if (resource == nullptr || states.contains(ToAddress(resource))) return;
+
+        D3D11_RESOURCE_DIMENSION dimension{ D3D11_RESOURCE_DIMENSION_UNKNOWN };
+        resource->GetType(&dimension);
+        switch (dimension)
+        {
+        case D3D11_RESOURCE_DIMENSION_BUFFER: DescribeBuffer(static_cast<ID3D11Buffer*>(resource), states); break;
+        case D3D11_RESOURCE_DIMENSION_TEXTURE1D:
+            DescribeTexture<ID3D11Texture1D, D3D11_TEXTURE1D_DESC>(static_cast<ID3D11Texture1D*>(resource), "texture1d", states);
+            break;
+        case D3D11_RESOURCE_DIMENSION_TEXTURE2D:
+            DescribeTexture<ID3D11Texture2D, D3D11_TEXTURE2D_DESC>(static_cast<ID3D11Texture2D*>(resource), "texture2d", states);
+            break;
+        case D3D11_RESOURCE_DIMENSION_TEXTURE3D:
+            DescribeTexture<ID3D11Texture3D, D3D11_TEXTURE3D_DESC>(static_cast<ID3D11Texture3D*>(resource), "texture3d", states);
+            break;
+        default: break;
+        }
     }
 
     // return: The buffer behind a view resource, or null if it is another kind of resource.
@@ -55,7 +105,7 @@ namespace
         return buffer;
     }
 
-    auto DescribeView(ID3D11ShaderResourceView* view) -> ResourceBinding
+    auto DescribeView(ID3D11ShaderResourceView* view, StateDescriptions& states) -> ResourceBinding
     {
         ResourceBinding binding{};
         if (view == nullptr) return binding;
@@ -67,6 +117,7 @@ namespace
         view->GetResource(resource.GetAddressOf());
 
         binding.Resource = ToAddress(resource.Get());
+        DescribeResource(resource.Get(), states);
         binding.Dimension = desc.ViewDimension;
         binding.Format = static_cast<std::uint32_t>(desc.Format);
 
@@ -74,31 +125,31 @@ namespace
         if (!isBuffer) return binding;
 
         binding.IsBuffer = true;
-        binding.ByteWidth = GetByteWidth(GetBuffer(view).Get());
+        binding.ByteWidth = DescribeBuffer(GetBuffer(view).Get(), states);
         binding.FirstElement = desc.ViewDimension == D3D11_SRV_DIMENSION_BUFFER ? desc.Buffer.FirstElement : desc.BufferEx.FirstElement;
         binding.NumElements = desc.ViewDimension == D3D11_SRV_DIMENSION_BUFFER ? desc.Buffer.NumElements : desc.BufferEx.NumElements;
         return binding;
     }
 
     template <std::size_t Count>
-    auto DescribeViews(ID3D11ShaderResourceView* (&views)[Count], std::array<ResourceBinding, Count>& bindings) -> void
+    auto DescribeViews(ID3D11ShaderResourceView* (&views)[Count], std::array<ResourceBinding, Count>& bindings, StateDescriptions& states) -> void
     {
         for (std::size_t i{ 0 }; i < Count; ++i)
         {
             ComPtr<ID3D11ShaderResourceView> view{};
             view.Attach(views[i]);
-            bindings[i] = DescribeView(view.Get());
+            bindings[i] = DescribeView(view.Get(), states);
         }
     }
 
     template <std::size_t Count>
-    auto DescribeConstants(ID3D11Buffer* (&buffers)[Count], std::array<ConstantBufferBinding, Count>& bindings) -> void
+    auto DescribeConstants(ID3D11Buffer* (&buffers)[Count], std::array<ConstantBufferBinding, Count>& bindings, StateDescriptions& states) -> void
     {
         for (std::size_t i{ 0 }; i < Count; ++i)
         {
             ComPtr<ID3D11Buffer> buffer{};
             buffer.Attach(buffers[i]);
-            bindings[i] = ConstantBufferBinding{ .Buffer = ToAddress(buffer.Get()), .ByteWidth = GetByteWidth(buffer.Get()) };
+            bindings[i] = ConstantBufferBinding{ .Buffer = ToAddress(buffer.Get()), .ByteWidth = DescribeBuffer(buffer.Get(), states) };
         }
     }
 
@@ -147,11 +198,63 @@ namespace
             desc.AntialiasedLineEnable != FALSE);
     }
 
+    auto DescribeSampler(ID3D11SamplerState* state) -> std::string
+    {
+        D3D11_SAMPLER_DESC desc{};
+        state->GetDesc(&desc);
+
+        return std::format("sampler: filter {} address {} {} {} lod bias {} max anisotropy {} comparison {} border ({}, {}, {}, {}) lod {} to {}", static_cast<int>(desc.Filter),
+            static_cast<int>(desc.AddressU), static_cast<int>(desc.AddressV), static_cast<int>(desc.AddressW), desc.MipLODBias, desc.MaxAnisotropy,
+            static_cast<int>(desc.ComparisonFunc), desc.BorderColor[0], desc.BorderColor[1], desc.BorderColor[2], desc.BorderColor[3], desc.MinLOD, desc.MaxLOD);
+    }
+
     // Adds the text of a state object unless its pointer is already there.
     template <typename State, typename Describe>
     auto AddState(StateDescriptions& states, State* state, Describe describe) -> void
     {
-        if (state != nullptr) states.try_emplace(ToAddress(state), describe(state));
+        if (state != nullptr && !states.contains(ToAddress(state))) states.emplace(ToAddress(state), describe(state));
+    }
+
+    // Reads the samplers of a stage into their pointers and describes each one once.
+    template <typename Get>
+    auto ReadSamplers(std::array<std::uint64_t, k_SamplerSlots>& pointers, StateDescriptions& states, Get get) -> void
+    {
+        ID3D11SamplerState* samplers[k_SamplerSlots]{};
+        get(samplers);
+        for (std::size_t i{ 0 }; i < k_SamplerSlots; ++i)
+        {
+            ComPtr<ID3D11SamplerState> sampler{};
+            sampler.Attach(samplers[i]);
+            pointers[i] = ToAddress(sampler.Get());
+            AddState(states, sampler.Get(), DescribeSampler);
+        }
+    }
+
+    // Reads the first viewport and the first scissor rectangle with the counts bound.
+    auto ReadViewports(ID3D11DeviceContext* context, DrawRecord& record) -> void
+    {
+        UINT viewportCount{ 0 };
+        context->RSGetViewports(&viewportCount, nullptr);
+        record.ViewportCount = viewportCount;
+        if (viewportCount > 0)
+        {
+            D3D11_VIEWPORT viewports[k_ViewportSlots]{};
+            UINT count{ (std::min)(viewportCount, static_cast<UINT>(k_ViewportSlots)) };
+            context->RSGetViewports(&count, viewports);
+            record.Viewport = { .X = viewports[0].TopLeftX, .Y = viewports[0].TopLeftY, .Width = viewports[0].Width, .Height = viewports[0].Height,
+                .MinDepth = viewports[0].MinDepth, .MaxDepth = viewports[0].MaxDepth };
+        }
+
+        UINT scissorCount{ 0 };
+        context->RSGetScissorRects(&scissorCount, nullptr);
+        record.ScissorCount = scissorCount;
+        if (scissorCount > 0)
+        {
+            D3D11_RECT scissors[k_ViewportSlots]{};
+            UINT count{ (std::min)(scissorCount, static_cast<UINT>(k_ViewportSlots)) };
+            context->RSGetScissorRects(&count, scissors);
+            record.Scissor = { .Left = scissors[0].left, .Top = scissors[0].top, .Right = scissors[0].right, .Bottom = scissors[0].bottom };
+        }
     }
 
     auto ReadTargets(ID3D11DeviceContext* context, DrawRecord& record) -> void
@@ -166,7 +269,18 @@ namespace
         {
             D3D11_DEPTH_STENCIL_VIEW_DESC desc{};
             depth->GetDesc(&desc);
-            record.Depth = { .Format = static_cast<std::uint32_t>(desc.Format), .Flags = desc.Flags };
+            record.Depth = { .Format = static_cast<std::uint32_t>(desc.Format), .Flags = desc.Flags, .View = ToAddress(depth.Get()) };
+
+            ComPtr<ID3D11Resource> depthResource{};
+            depth->GetResource(depthResource.GetAddressOf());
+            ComPtr<ID3D11Texture2D> depthTexture{};
+            if (depthResource != nullptr && SUCCEEDED(depthResource.As(&depthTexture)))
+            {
+                D3D11_TEXTURE2D_DESC depthDesc{};
+                depthTexture->GetDesc(&depthDesc);
+                record.Depth.Width = depthDesc.Width;
+                record.Depth.Height = depthDesc.Height;
+            }
         }
 
         for (std::size_t i{ 0 }; i < k_TargetSlots; ++i)
@@ -178,6 +292,7 @@ namespace
             D3D11_RENDER_TARGET_VIEW_DESC desc{};
             view->GetDesc(&desc);
             record.Targets[i].Format = static_cast<std::uint32_t>(desc.Format);
+            record.Targets[i].View = ToAddress(view.Get());
 
             ComPtr<ID3D11Resource> resource{};
             view->GetResource(resource.GetAddressOf());
@@ -322,27 +437,31 @@ namespace Engine::Render::DrawCapture::System
         {
             ComPtr<ID3D11Buffer> buffer{};
             buffer.Attach(vertexBuffers[i]);
-            record.VertexBuffers[i] = { .Buffer = ToAddress(buffer.Get()), .Stride = strides[i], .Offset = offsets[i], .ByteWidth = GetByteWidth(buffer.Get()) };
+            record.VertexBuffers[i] = { .Buffer = ToAddress(buffer.Get()), .Stride = strides[i], .Offset = offsets[i], .ByteWidth = DescribeBuffer(buffer.Get(), states) };
         }
 
         ComPtr<ID3D11Buffer> indexBuffer{};
         DXGI_FORMAT indexFormat{ DXGI_FORMAT_UNKNOWN };
         UINT indexOffset{ 0 };
         context->IAGetIndexBuffer(indexBuffer.GetAddressOf(), &indexFormat, &indexOffset);
-        record.IndexBuffer = { .Buffer = ToAddress(indexBuffer.Get()), .Format = static_cast<std::uint32_t>(indexFormat), .Offset = indexOffset, .ByteWidth = GetByteWidth(indexBuffer.Get()) };
+        record.IndexBuffer = { .Buffer = ToAddress(indexBuffer.Get()), .Format = static_cast<std::uint32_t>(indexFormat), .Offset = indexOffset,
+            .ByteWidth = DescribeBuffer(indexBuffer.Get(), states) };
 
         ID3D11Buffer* constants[k_ConstantBufferSlots]{};
         context->VSGetConstantBuffers(0, static_cast<UINT>(k_ConstantBufferSlots), constants);
-        DescribeConstants(constants, record.VertexConstants);
+        DescribeConstants(constants, record.VertexConstants, states);
         context->PSGetConstantBuffers(0, static_cast<UINT>(k_ConstantBufferSlots), constants);
-        DescribeConstants(constants, record.PixelConstants);
+        DescribeConstants(constants, record.PixelConstants, states);
 
         ID3D11ShaderResourceView* views[k_ResourceSlots]{};
         context->VSGetShaderResources(0, static_cast<UINT>(k_ResourceSlots), views);
-        DescribeViews(views, record.VertexResources);
+        DescribeViews(views, record.VertexResources, states);
         context->PSGetShaderResources(0, static_cast<UINT>(k_ResourceSlots), views);
-        DescribeViews(views, record.PixelResources);
+        DescribeViews(views, record.PixelResources, states);
 
+        ReadSamplers(record.VertexSamplers, states, [context](ID3D11SamplerState** samplers) { context->VSGetSamplers(0, static_cast<UINT>(k_SamplerSlots), samplers); });
+        ReadSamplers(record.PixelSamplers, states, [context](ID3D11SamplerState** samplers) { context->PSGetSamplers(0, static_cast<UINT>(k_SamplerSlots), samplers); });
+        ReadViewports(context, record);
         ReadTargets(context, record);
 
         ComPtr<ID3D11BlendState> blend{};
@@ -355,6 +474,9 @@ namespace Engine::Render::DrawCapture::System
         ComPtr<ID3D11RasterizerState> rasterizer{};
         context->RSGetState(rasterizer.GetAddressOf());
 
+        std::ranges::copy(blendFactor, record.BlendFactor.begin());
+        record.SampleMask = sampleMask;
+        record.StencilRef = stencilRef;
         record.BlendState = ToAddress(blend.Get());
         record.DepthStencilState = ToAddress(depthStencil.Get());
         record.RasterizerState = ToAddress(rasterizer.Get());

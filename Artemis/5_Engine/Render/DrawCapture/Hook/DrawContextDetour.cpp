@@ -139,6 +139,11 @@ namespace Engine::Render::DrawCapture::Hook
 
         RenderStore::HookScope scope{ self->m_RenderStore };
         const HRESULT result{ original(context, resource, subresource, mapType, mapFlags, mapped) };
+        if (self->m_DrawCaptureStore.GetMode() != DrawCaptureMode::None)
+        {
+            self->m_DrawCaptureService.OnMap(context, resource, subresource, mapType, result, mapped != nullptr ? mapped->pData : nullptr);
+        }
+
         if (self->m_DrawCloneStore.IsEnabled()) self->m_DrawCloneService.OnMap(context, resource, subresource, mapType, result, mapped);
         return result;
     }
@@ -154,8 +159,9 @@ namespace Engine::Render::DrawCapture::Hook
             return;
         }
 
-        // note: The clone reads the mapped memory, so it goes before the original.
+        // note: The clone and the capture read the mapped memory, so they go before the original.
         RenderStore::HookScope scope{ self->m_RenderStore };
+        if (self->m_DrawCaptureStore.GetMode() != DrawCaptureMode::None) self->m_DrawCaptureService.OnUnmap(context, resource, subresource);
         if (self->m_DrawCloneStore.IsEnabled()) self->m_DrawCloneService.OnUnmap(context, resource, subresource);
         original(context, resource, subresource);
     }
@@ -173,6 +179,7 @@ namespace Engine::Render::DrawCapture::Hook
         }
 
         RenderStore::HookScope scope{ self->m_RenderStore };
+        if (self->m_DrawCaptureStore.GetMode() != DrawCaptureMode::None) self->m_DrawCaptureService.OnUpdateSubresource(context, resource, dstSubresource, dstBox, srcData);
         if (self->m_DrawCloneStore.IsEnabled()) self->m_DrawCloneService.OnUpdateSubresource(context, resource, dstSubresource, dstBox, srcData);
         original(context, resource, dstSubresource, dstBox, srcData, srcRowPitch, srcDepthPitch);
     }
@@ -190,6 +197,11 @@ namespace Engine::Render::DrawCapture::Hook
         }
 
         RenderStore::HookScope scope{ self->m_RenderStore };
+        if (self->m_DrawCaptureStore.GetMode() != DrawCaptureMode::None)
+        {
+            self->m_DrawCaptureService.OnUpdateSubresource(context, resource, dstSubresource, dstBox, srcData, (copyFlags & D3D11_COPY_NO_OVERWRITE) != 0);
+        }
+
         if (self->m_DrawCloneStore.IsEnabled()) self->m_DrawCloneService.OnUpdateSubresource(context, resource, dstSubresource, dstBox, srcData);
         original(context, resource, dstSubresource, dstBox, srcData, srcRowPitch, srcDepthPitch, copyFlags);
     }

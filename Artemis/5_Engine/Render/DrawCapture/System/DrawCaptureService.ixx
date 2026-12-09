@@ -57,6 +57,21 @@ export namespace Engine::Render::DrawCapture::System
         // note: A failure while reading cancels the capture. Never throws.
         auto OnDraw(ID3D11DeviceContext* context, const DrawArguments& arguments) noexcept -> void;
 
+        // Notes a Map of the immediate context, called by the Map hook after the original ran. A Map for writing of a constant or vertex buffer is counted by kind
+        // and its memory is kept until its Unmap (RE-G2d.A, the CPU shadow). Does nothing outside a frame of the capture, for the draws of the overlay, from
+        // another thread or for another context.
+        // note: Never throws.
+        auto OnMap(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT subresource, D3D11_MAP mapType, HRESULT result, void* mapped) noexcept -> void;
+
+        // Notes an Unmap, called by the Unmap hook BEFORE the original runs because it reads the mapped memory. A constant buffer mapped with DISCARD gets its
+        // hash and a copy, any other write makes it partial. Same rules as OnMap.
+        auto OnUnmap(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT subresource) noexcept -> void;
+
+        // Notes an UpdateSubresource or UpdateSubresource1 of the immediate context, called before the original. Same rules as OnMap.
+        // param isNoOverwrite: The copy flags of UpdateSubresource1 had D3D11_COPY_NO_OVERWRITE, so the write is partial.
+        auto OnUpdateSubresource(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT dstSubresource, const D3D11_BOX* dstBox, const void* srcData,
+            bool isNoOverwrite = false) noexcept -> void;
+
         // Stops the capture for good: from now on OnPresent and OnDraw do nothing, so nothing asks for a hide or turns the draw mode on again, and the object is
         // asked to be shown if it was hidden. For the shutdown and the unhook.
         // note: Any thread. The game thread applies the show in its next Update (PuppetService::ReleaseHide waits for it).
@@ -82,8 +97,30 @@ export namespace Engine::Render::DrawCapture::System
         SignatureCounts m_FrameBCounts{};
         std::uint32_t m_Position{ 0 };
         Engine::Render::DrawCapture::Type::StagingLedger m_Ledger{};
+
+        // RE-G2d.A: the CPU shadow of the buffers written while the capture records a frame, and what is known of each resource a write was seen on.
+        Engine::Render::DrawCapture::Type::BufferShadows m_Shadows{};
+        Engine::Render::DrawCapture::Type::BufferInfos m_BufferInfos{};
         std::atomic<bool> m_IsStopped{ false };
         std::atomic<bool> m_IsResetPending{ false };
+
+        // return: The shadow info of the resource a write was seen on, found once. Not shadowed when it is not a buffer or has other bind flags.
+        auto FindBufferInfo(ID3D11Resource* resource) -> Engine::Render::DrawCapture::Type::BufferInfo;
+
+        // return: Whether the write belongs to a recorded frame of this capture: not stopped, not the overlay, the immediate context and the thread of Present.
+        auto IsOwnCall(ID3D11DeviceContext* context) const -> bool;
+
+        // Adds the time since start to the cost of the writes the shadow saw in the frame the capture is in, and one call.
+        auto AddShadowCost(std::chrono::steady_clock::time_point start) -> void;
+
+        // Logs the error and cancels the capture, for a failure while following a write.
+        auto FailShadow(std::string_view what) -> void;
+
+        // Adds the time since start to the cost of reading the frame the capture is in, and one draw.
+        auto AddReadCost(std::chrono::steady_clock::time_point start) -> void;
+
+        // Keeps, once per (buffer, hash), the shadow bytes of every constant buffer the draw of the target has bound with a known hash.
+        auto KeepShadowCopies(const Engine::Render::DrawCapture::Type::DrawRecord& record) -> void;
 
         // The body of OnPresent, which may throw.
         auto Advance() -> void;

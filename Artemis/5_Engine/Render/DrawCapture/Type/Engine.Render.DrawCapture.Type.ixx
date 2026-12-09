@@ -42,6 +42,8 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::size_t k_ConstantBufferSlots{ 14 };
     inline constexpr std::size_t k_ResourceSlots{ 16 };
     inline constexpr std::size_t k_TargetSlots{ 8 };
+    inline constexpr std::size_t k_SamplerSlots{ 16 };
+    inline constexpr std::size_t k_ViewportSlots{ 16 };
 
     // Bytes copied to staging for a constant buffer and for a buffer shader resource of the vertex shader.
     inline constexpr std::uint32_t k_StagedConstantBytes{ 64 * 1024 };
@@ -134,10 +136,44 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t ByteWidth{ 0 };
     };
 
+    // What the CPU shadow of the capture knows of the bytes a constant buffer holds (RE-G2d.A): Static = the buffer was never written while the capture ran,
+    // Hashed = the last write was a whole one and Hash is its FNV-1a 64, Partial = the last write was partial (NO_OVERWRITE, UpdateSubresource with a box, a Map that
+    // is not DISCARD) and the content is not known.
+    enum class WriteState : std::uint8_t
+    {
+        Static,
+        Hashed,
+        Partial
+    };
+
+    // A constant buffer bound at a draw, with the shadow state it had at that draw.
     struct ConstantBufferBinding
     {
         std::uint64_t Buffer{ 0 };
         std::uint32_t ByteWidth{ 0 };
+        WriteState State{ WriteState::Static };
+        std::uint64_t Hash{ 0 };
+    };
+
+    // The first viewport and the first scissor rectangle bound at a draw.
+    struct ViewportBinding
+    {
+        float X{ 0 };
+        float Y{ 0 };
+        float Width{ 0 };
+        float Height{ 0 };
+        float MinDepth{ 0 };
+        float MaxDepth{ 0 };
+
+        auto operator==(const ViewportBinding&) const -> bool = default;
+    };
+
+    struct ScissorBinding
+    {
+        std::int32_t Left{ 0 };
+        std::int32_t Top{ 0 };
+        std::int32_t Right{ 0 };
+        std::int32_t Bottom{ 0 };
     };
 
     // A shader resource view: the resource, the dimension and format of the view and, for a buffer, its size and the range of the view.
@@ -152,17 +188,22 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t NumElements{ 0 };
     };
 
+    // A render target view: its pointer and the format and size of its texture.
     struct TargetBinding
     {
         std::uint32_t Format{ 0 };
         std::uint32_t Width{ 0 };
         std::uint32_t Height{ 0 };
+        std::uint64_t View{ 0 };
     };
 
     struct DepthBinding
     {
         std::uint32_t Format{ 0 };
         std::uint32_t Flags{ 0 };
+        std::uint32_t Width{ 0 };
+        std::uint32_t Height{ 0 };
+        std::uint64_t View{ 0 };
     };
 
     // Which binding a staged copy was taken from.
@@ -224,6 +265,19 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint64_t DepthStencilState{ 0 };
         std::uint64_t RasterizerState{ 0 };
         std::vector<StagedBuffer> Staged{};
+
+        // RE-G2d.A: samplers of both stages, the first viewport and scissor with the counts bound, the blend factor, the sample mask, the stencil reference, and
+        // the segment of the draw in its frame (-1 before the segments are made).
+        std::array<std::uint64_t, k_SamplerSlots> VertexSamplers{};
+        std::array<std::uint64_t, k_SamplerSlots> PixelSamplers{};
+        std::uint32_t ViewportCount{ 0 };
+        ViewportBinding Viewport{};
+        std::uint32_t ScissorCount{ 0 };
+        ScissorBinding Scissor{};
+        std::array<float, 4> BlendFactor{};
+        std::uint32_t SampleMask{ 0 };
+        std::uint32_t StencilRef{ 0 };
+        std::int32_t Segment{ -1 };
     };
 
     // The text of the description of each state object the draws used, once per pointer.
@@ -346,6 +400,226 @@ export namespace Engine::Render::DrawCapture::Type
         PassCountsByMark ByPass{};
     };
 
+    // ---- RE-G2d.A: the CPU shadow of the buffers, the segments of a frame and the class of each slot ----
+
+    // How a buffer was mapped for writing. Only DISCARD gives a whole write whose bytes are known.
+    enum class ShadowMapKind : std::uint8_t
+    {
+        Discard,
+        NoOverwrite,
+        Other
+    };
+
+    // The CPU shadow of one buffer that has the bind flag of a constant buffer or of a vertex buffer: the state and hash of its last write (constant buffers),
+    // a copy of up to k_StagedConstantBytes bytes of it, and the writes of the frame by kind. Mapped is the pointer of a Map that has not been unmapped yet.
+    struct BufferShadow
+    {
+        std::uint32_t ByteWidth{ 0 };
+        std::uint32_t BindFlags{ 0 };
+        WriteState State{ WriteState::Static };
+        std::uint64_t Hash{ 0 };
+        std::vector<std::uint8_t> Bytes{};
+        std::uint32_t Writes{ 0 };
+        std::uint32_t Discards{ 0 };
+        std::uint32_t NoOverwrites{ 0 };
+        std::uint32_t Updates{ 0 };
+        void* Mapped{ nullptr };
+        ShadowMapKind MapKind{ ShadowMapKind::Other };
+    };
+
+    struct BufferShadows : std::map<std::uint64_t, BufferShadow>
+    {
+        using map::map;
+    };
+
+    // What the capture knows of a resource a write was seen on, found once per pointer: its size and bind flags, and whether it is a buffer that is shadowed.
+    struct BufferInfo
+    {
+        std::uint32_t ByteWidth{ 0 };
+        std::uint32_t BindFlags{ 0 };
+        bool IsShadowed{ false };
+    };
+
+    struct BufferInfos : std::map<std::uint64_t, BufferInfo>
+    {
+        using map::map;
+    };
+
+    // The shadow bytes a draw of the target saw in a constant buffer, kept once per (buffer, hash).
+    struct ShadowCopyKey
+    {
+        std::uint64_t Buffer{ 0 };
+        std::uint64_t Hash{ 0 };
+
+        auto operator<=>(const ShadowCopyKey&) const = default;
+    };
+
+    struct ShadowCopies : std::map<ShadowCopyKey, std::vector<std::uint8_t>>
+    {
+        using map::map;
+    };
+
+    // What one buffer did in frame C of the capture, from its shadow.
+    struct BufferWrites
+    {
+        std::uint32_t ByteWidth{ 0 };
+        std::uint32_t BindFlags{ 0 };
+        WriteState State{ WriteState::Static };
+        std::uint32_t Writes{ 0 };
+        std::uint32_t Discards{ 0 };
+        std::uint32_t NoOverwrites{ 0 };
+        std::uint32_t Updates{ 0 };
+    };
+
+    struct BufferWritesByBuffer : std::map<std::uint64_t, BufferWrites>
+    {
+        using map::map;
+    };
+
+    // What it cost to read a frame: the draws read and the microseconds in them, the writes the shadow saw and the microseconds in those.
+    struct FrameCost
+    {
+        std::uint32_t Draws{ 0 };
+        std::uint64_t ReadMicroseconds{ 0 };
+        std::uint32_t ShadowCalls{ 0 };
+        std::uint64_t ShadowMicroseconds{ 0 };
+    };
+
+    // Frames A, B and C are the indices of the costs.
+    inline constexpr std::size_t k_CostFrames{ 3 };
+
+    // The kinds of slot a draw binds that are classified.
+    enum class SlotKind : std::uint8_t
+    {
+        VertexConstant,
+        PixelConstant,
+        VertexResource,
+        PixelResource,
+        VertexSampler,
+        PixelSampler,
+        VertexBuffer,
+        IndexBuffer,
+        VertexShader,
+        PixelShader,
+        GeometryShader,
+        HullShader,
+        DomainShader,
+        InputLayout,
+        BlendState,
+        DepthStencilState,
+        RasterizerState
+    };
+
+    struct SlotId
+    {
+        SlotKind Kind{ SlotKind::VertexConstant };
+        std::uint32_t Index{ 0 };
+
+        auto operator<=>(const SlotId&) const = default;
+    };
+
+    // What a draw has bound in a slot: the pointer (0 = nothing), the shadow state and hash of a constant buffer and, for the slots that have it, the part of the
+    // resource that is bound (the offset of a vertex or index buffer, the range of a buffer view).
+    struct SlotValue
+    {
+        std::uint64_t Pointer{ 0 };
+        WriteState State{ WriteState::Static };
+        std::uint64_t Hash{ 0 };
+        std::uint64_t Extra{ 0 };
+    };
+
+    // Global = every draw of the segment that binds the slot binds the same, so it is taken live. Object = the draws of the target bind the same and some other
+    // draw of the segment does not. Draw = it changes between the draws of the target. Absent = the target does not bind it.
+    enum class SlotClassKind : std::uint8_t
+    {
+        Absent,
+        Global,
+        Object,
+        Draw
+    };
+
+    // The class of one slot in a segment. IsUncertain: a value it compared had a partial write, so the class comes from the pointer only.
+    struct SlotClass
+    {
+        SlotId Slot{};
+        SlotClassKind Kind{ SlotClassKind::Absent };
+        bool IsUncertain{ false };
+        std::uint32_t ValuesInSegment{ 0 };
+        std::uint32_t ValuesInTarget{ 0 };
+    };
+
+    struct SegmentClasses
+    {
+        std::int32_t Segment{ -1 };
+        std::vector<SlotClass> Slots{};
+    };
+
+    // Format and size of a target of a segment.
+    struct TargetShape
+    {
+        std::uint32_t Format{ 0 };
+        std::uint32_t Width{ 0 };
+        std::uint32_t Height{ 0 };
+
+        auto operator==(const TargetShape&) const -> bool = default;
+    };
+
+    // What a segment is made of apart from the pointers: the formats and sizes of its targets and depth stencil, and its viewport. The pointers can change from
+    // one frame to the next, the shape does not.
+    struct SegmentShape
+    {
+        std::array<TargetShape, k_TargetSlots> Targets{};
+        TargetShape Depth{};
+        ViewportBinding Viewport{};
+
+        auto operator==(const SegmentShape&) const -> bool = default;
+    };
+
+    // What a run of draws shares to be one segment: the pointers of the target views, of the depth stencil view and the first viewport.
+    struct SegmentKey
+    {
+        std::array<std::uint64_t, k_TargetSlots> Targets{};
+        std::uint64_t Depth{ 0 };
+        ViewportBinding Viewport{};
+
+        auto operator==(const SegmentKey&) const -> bool = default;
+    };
+
+    // Draws in a row with the same key. First is the index of its first draw in the frame list, Pass the mark of that draw and TargetDraws the draws of the
+    // difference it has.
+    struct DrawSegment
+    {
+        std::int32_t Index{ 0 };
+        std::uint32_t First{ 0 };
+        std::uint32_t Count{ 0 };
+        SegmentKey Key{};
+        SegmentShape Shape{};
+        std::int32_t Pass{ k_NoPassMark };
+        std::uint32_t TargetDraws{ 0 };
+    };
+
+    // The segment of frame B a segment of frame C pairs with (the one of the same shape in the same order), Match -1 when there is none. FirstDraw is the position of
+    // its first draw in B. SameShapeInC and SameShapeInB are how many segments of that shape each frame has: when they differ the pairing is a guess.
+    struct SegmentPair
+    {
+        std::int32_t Segment{ -1 };
+        std::int32_t Match{ -1 };
+        std::uint32_t FirstDraw{ 0 };
+        bool ArePointersSame{ false };
+        std::uint32_t SameShapeInC{ 0 };
+        std::uint32_t SameShapeInB{ 0 };
+    };
+
+    // The segments of each frame, the class of every slot in the segments that have draws of the target, and the pair in frame B of each of those.
+    struct SegmentAnalysis
+    {
+        std::vector<DrawSegment> SegmentsA{};
+        std::vector<DrawSegment> SegmentsB{};
+        std::vector<DrawSegment> SegmentsC{};
+        std::vector<SegmentClasses> Classes{};
+        std::vector<SegmentPair> Pairs{};
+    };
+
     // Everything a finished capture holds, for the file.
     struct DrawCaptureResult
     {
@@ -365,6 +639,15 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t SourceNodes{ 0 };
         Common::Math::Type::Vec3 SourceFirst{};
         Common::Math::Type::Vec3 SourceHead{};
+
+        // RE-G2d.A: the full state of every draw of frames A and B (same order as FrameA and FrameB), the cost of reading each frame, the shadow bytes the draws of
+        // the target saw, what each buffer did in frame C and the analysis of the segments.
+        std::vector<DrawRecord> StateA{};
+        std::vector<DrawRecord> StateB{};
+        std::array<FrameCost, k_CostFrames> Cost{};
+        ShadowCopies Copies{};
+        BufferWritesByBuffer Writes{};
+        SegmentAnalysis Analysis{};
     };
     // ---- TEMPORAL RE-G2b (D423): the clone of one object by draws that are issued again with the skinning palette moved ----
 

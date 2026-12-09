@@ -95,8 +95,12 @@
     <ClCompile Include="DrawCapture\System\DrawCaptureDump.ixx" />
     <ClCompile Include="DrawCapture\System\DrawCaptureReader.cpp" />
     <ClCompile Include="DrawCapture\System\DrawCaptureReader.ixx" />
+    <ClCompile Include="DrawCapture\System\DrawCaptureSegments.cpp" />
+    <ClCompile Include="DrawCapture\System\DrawCaptureSegments.ixx" />
     <ClCompile Include="DrawCapture\System\DrawCaptureService.cpp" />
     <ClCompile Include="DrawCapture\System\DrawCaptureService.ixx" />
+    <ClCompile Include="DrawCapture\System\DrawCaptureShadow.cpp" />
+    <ClCompile Include="DrawCapture\System\DrawCaptureShadow.ixx" />
     <ClCompile Include="DrawCapture\System\DrawPaletteMap.cpp" />
     <ClCompile Include="DrawCapture\System\DrawPaletteMap.ixx" />
     <ClCompile Include="DrawCapture\System\DrawCloneService.cpp" />
