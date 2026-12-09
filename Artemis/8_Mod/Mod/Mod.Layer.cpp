@@ -151,6 +151,7 @@ namespace Mod
             // The draw capture was stopped by the unhook of the previous engine, if there was one.
             m_Render.m_DrawCaptureService.Resume();
             m_Render.m_DrawCloneService.Resume();
+            m_Render.m_DrawRecipeService.Resume();
 
             // The camera of the game is built by code of the game module too: its hook goes in and out with the engine.
             m_Base.m_ObserverCameraDetour.Install();
@@ -189,6 +190,9 @@ namespace Mod
 
             // The clone goes off with the map: its palette buffers belong to the engine that is being destroyed.
             m_Render.m_DrawCloneService.Stop();
+
+            // The recipe goes off with the map too: it keeps references to buffers of the engine that is being destroyed, and the hide it asked for is let go.
+            m_Render.m_DrawRecipeService.Stop();
             m_Base.m_PuppetService.ReleaseHide(k_PovReleaseTimeout);
             m_Base.m_PuppetService.Uninstall();
             m_Base.m_PlayerSpawnDetour.Uninstall();
@@ -227,6 +231,7 @@ namespace Mod
         // The buffers of the game may be created again with the swap chain, so the clone forgets the palette buffers it knows (RE-G2b).
         m_Render.m_RenderService.OnResize([this](const FrameContext&) {
             m_Render.m_DrawCloneService.RequestForget();
+            m_Render.m_DrawRecipeService.RequestForget();
         });
 
         m_Base.m_LifecycleService.OnShutdown([this] {
@@ -270,6 +275,7 @@ namespace Mod
 
         // The render thread and the hooks are gone: the clone lets go of its buffer and the context before the render store is cleaned up.
         m_Render.m_DrawCloneService.Release();
+        m_Render.m_DrawRecipeService.Release();
 
         m_Render.m_RenderService.Shutdown();
     }

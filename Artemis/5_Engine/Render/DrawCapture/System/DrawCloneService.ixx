@@ -46,7 +46,6 @@ export namespace Engine::Render::DrawCapture::System
         using CloneFrameCounts = Engine::Render::DrawCapture::Type::CloneFrameCounts;
         using CloneState = Engine::Render::DrawCapture::Type::CloneState;
         using DrawArguments = Engine::Render::DrawCapture::Type::DrawArguments;
-        using ModeCache = Engine::Render::DrawCapture::Type::ModeCache;
         using ModeLayout = Engine::Render::DrawCapture::Type::ModeLayout;
         using ObjectLinks = Engine::Render::DrawCapture::Type::ObjectLinks;
         using PaletteDump = Engine::Render::DrawCapture::Type::PaletteDump;
@@ -56,6 +55,7 @@ export namespace Engine::Render::DrawCapture::System
         using RenderContextView = Engine::Base::Puppet::Type::RenderContextView;
         using ReadReferenceFunction = Engine::Render::DrawCapture::Type::ReadReferenceFunction;
         using SetObject = Engine::Render::DrawCapture::Type::SetObject;
+        using TargetSet = Engine::Render::DrawCapture::Type::TargetSet;
         using TargetSources = Engine::Render::DrawCapture::Type::TargetSources;
         using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
         using DrawCloneStore = Engine::Render::DrawCapture::State::DrawCloneStore;
@@ -143,18 +143,14 @@ export namespace Engine::Render::DrawCapture::System
 
         // RE-G2c.2: the objects of the set (the target and its children) read at each frame boundary with their slot, model and skins, the models read so far, the
         // points near which a palette write is the set's (the target's reference and node 0 of each object), and whether any object has skins.
-        // note: Only the first m_SetCount objects are the frame's, the others keep their vectors to be reused. Each Mode points into m_Modes.
-        std::vector<SetObject> m_Set{};
-        std::size_t m_SetCount{ 0 };
-        ModeCache m_Modes{};
+        // note: Only the first Count objects are the frame's, the others keep their vectors to be reused. Each Mode points into the Modes of the set.
+        TargetSet m_Target{};
         std::vector<Vec3> m_NearPoints{};
-        bool m_IsSkinned{ false };
 
         // RE-G2c.3: the target of the frame (k_NoHandle when the clone does not follow one), whether the first palette write of the frame already read the set
         // again, and what the set of Present was while the late read tries: its objects and what it saw of the target (kept when the late read fails).
         std::uint32_t m_TargetSource{ k_NoHandle };
         bool m_IsLateDone{ false };
-        std::vector<SetObject> m_PresentSet{};
         ReadTrace m_PresentTrace{};
 
         // RE-G2c: the one frame dump.
@@ -192,13 +188,6 @@ export namespace Engine::Render::DrawCapture::System
         auto ReadTargetLate() -> void;
         auto RebuildNearPoints() -> void;
         auto CaptureDumpObjects() -> void;
-
-        // Reads an object of the set into the slot of the set it takes (the next of m_SetCount).
-        // return: Its links. Not read when the mirror does not have it.
-        auto ReadSetObject(std::uint32_t handle, const RenderContextView* context) -> ObjectLinks;
-
-        // return: The model of a tag. It is read the first time, and again every k_ModeRetryFrames frames while it does not read.
-        auto AcquireMode(std::uint32_t tag) -> const ModeLayout&;
 
         // Writes the file of the dump of one frame (RE-G2c) and forgets what it held.
         auto WriteDump() -> void;

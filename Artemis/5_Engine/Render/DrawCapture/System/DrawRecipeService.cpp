@@ -1,0 +1,633 @@
+module;
+
+#include <windows.h>
+#include <d3d11_1.h>
+#include <wrl/client.h>
+
+module Engine.Render.DrawCapture.System;
+import :RecipeService;
+import :RecipeDecision;
+import :RecipeObjects;
+import :CloneDecision;
+import :PaletteMap;
+import :Reader;
+import :TargetSet;
+
+import Common.Engine.Type;
+import Common.Math.Type;
+import Engine.Base.Puppet.Type;
+import std;
+
+namespace
+{
+    using Common::Engine::Type::k_NoHandle;
+    using Common::Math::Type::Vec3;
+
+    using Engine::Base::Puppet::Type::ObjectHide;
+    using Engine::Base::Puppet::Type::RenderContextView;
+    using Engine::Render::DrawCapture::Type::CloneCalls;
+    using Engine::Render::DrawCapture::Type::DrawKind;
+    using Engine::Render::DrawCapture::Type::DrawRecipeStatus;
+    using Engine::Render::DrawCapture::Type::EmitChoice;
+    using Engine::Render::DrawCapture::Type::EmitDecision;
+    using Engine::Render::DrawCapture::Type::EmissionSaved;
+    using Engine::Render::DrawCapture::Type::PaletteList;
+    using Engine::Render::DrawCapture::Type::Recipe;
+    using Engine::Render::DrawCapture::Type::RecipeCapture;
+    using Engine::Render::DrawCapture::Type::RecipeDraw;
+    using Engine::Render::DrawCapture::Type::RecipeFrameCounts;
+    using Engine::Render::DrawCapture::Type::RecipeShapeData;
+    using Engine::Render::DrawCapture::Type::RecipeShapeStatus;
+    using Engine::Render::DrawCapture::Type::RecipeState;
+    using Engine::Render::DrawCapture::Type::SegmentShape;
+    using Engine::Render::DrawCapture::Type::SetObject;
+    using Engine::Render::DrawCapture::Type::TargetShape;
+    using Engine::Render::DrawCapture::Type::ViewportBinding;
+
+    using Engine::Render::DrawCapture::Type::k_CloneWindowFrames;
+    using Engine::Render::DrawCapture::Type::k_MaxPaletteBytes;
+    using Engine::Render::DrawCapture::Type::k_PaletteSlot;
+    using Engine::Render::DrawCapture::Type::k_TargetSlots;
+
+    auto Now() -> std::int64_t
+    {
+        LARGE_INTEGER ticks{};
+        QueryPerformanceCounter(&ticks);
+        return ticks.QuadPart;
+    }
+
+    // return: Ticks of the performance counter per second.
+    auto Frequency() -> double
+    {
+        static const double s_Frequency{ [] {
+            LARGE_INTEGER frequency{};
+            QueryPerformanceFrequency(&frequency);
+            return static_cast<double>(frequency.QuadPart);
+        }() };
+        return s_Frequency;
+    }
+
+    // Saves what the emission binds when it is made and puts it back when the scope ends, also when the emission fails half way.
+    class EmissionScope
+    {
+    public:
+        EmissionScope(ID3D11DeviceContext* context, ID3D11DeviceContext1* context1) : m_Context(context), m_Context1(context1),
+            m_Saved(Engine::Render::DrawCapture::System::SaveEmissionState(context, context1)) {}
+
+        ~EmissionScope()
+        {
+            Engine::Render::DrawCapture::System::RestoreEmissionState(m_Context, m_Context1, m_Saved);
+        }
+
+        EmissionScope(const EmissionScope&) = delete;
+        auto operator=(const EmissionScope&) -> EmissionScope& = delete;
+
+    private:
+        ID3D11DeviceContext* m_Context{ nullptr };
+        ID3D11DeviceContext1* m_Context1{ nullptr };
+        EmissionSaved m_Saved{};
+    };
+
+    // return: The object of the set a draw of the recipe belongs to, by handle, or null when it is not in the set or has no skins.
+    auto FindOwner(const std::vector<SetObject>& objects, std::size_t count, std::uint32_t handle) -> const SetObject*
+    {
+        for (std::size_t i{ 0 }; i < count && i < objects.size(); ++i)
+        {
+            if (objects[i].Handle == handle && objects[i].IsSkinned && objects[i].Mode != nullptr) return &objects[i];
+        }
+
+        return nullptr;
+    }
+
+    auto ToShapeStatus(const RecipeShapeData& data, std::uint32_t emissions) -> RecipeShapeStatus
+    {
+        RecipeShapeStatus status{ .Draws = static_cast<std::uint32_t>(data.Draws.size()), .LiveSlots = data.LiveSlots, .CopiedSlots = data.CopiedSlots, .Emissions = emissions };
+        for (const TargetShape& target : data.Shape.Targets)
+        {
+            if (target.Format == 0) continue;
+
+            status.TargetFormat = target.Format;
+            status.Width = target.Width;
+            status.Height = target.Height;
+            break;
+        }
+
+        status.DepthFormat = data.Shape.Depth.Format;
+        if (status.Width == 0)
+        {
+            status.Width = data.Shape.Depth.Width;
+            status.Height = data.Shape.Depth.Height;
+        }
+
+        return status;
+    }
+}
+
+namespace Engine::Render::DrawCapture::System
+{
+    auto DrawRecipeService::IsOwnCall(ID3D11DeviceContext* context) const -> bool
+    {
+        if (m_IsStopped.load(std::memory_order_acquire) || m_DrawCaptureStore.IsOverlay()) return false;
+        return context == m_RenderStore.GetContext() && GetCurrentThreadId() == m_RenderStore.GetPresentThread();
+    }
+
+    auto DrawRecipeService::OnSetRenderTargets(ID3D11DeviceContext* context, UINT numViews, ID3D11RenderTargetView* const* renderTargetViews,
+        ID3D11DepthStencilView* depthStencilView) noexcept -> void
+    {
+        if (!this->IsOwnCall(context)) return;
+
+        // note: "Keep" is only for the version with unordered access views: the targets stay, nothing changed for the draws.
+        if (numViews == D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) return;
+
+        for (std::size_t i{ 0 }; i < k_TargetSlots; ++i)
+        {
+            m_BoundViews[i] = renderTargetViews != nullptr && i < numViews ? renderTargetViews[i] : nullptr;
+            m_Bound.Targets[i] = reinterpret_cast<std::uint64_t>(m_BoundViews[i].Get());
+        }
+
+        m_BoundDepth = depthStencilView;
+        m_Bound.Depth = reinterpret_cast<std::uint64_t>(m_BoundDepth.Get());
+        ++m_Bound.Epoch;
+    }
+
+    auto DrawRecipeService::OnSetViewports(ID3D11DeviceContext* context, UINT numViewports, const D3D11_VIEWPORT* viewports) noexcept -> void
+    {
+        if (!this->IsOwnCall(context)) return;
+
+        m_Bound.ViewportCount = numViewports;
+        m_Bound.Viewport = numViewports > 0 && viewports != nullptr ? ViewportBinding{ .X = viewports[0].TopLeftX, .Y = viewports[0].TopLeftY, .Width = viewports[0].Width,
+            .Height = viewports[0].Height, .MinDepth = viewports[0].MinDepth, .MaxDepth = viewports[0].MaxDepth } : ViewportBinding{};
+        ++m_Bound.Epoch;
+    }
+
+    auto DrawRecipeService::ReadBoundShape() -> SegmentShape
+    {
+        SegmentShape shape{ .Viewport = m_Bound.Viewport };
+        for (std::size_t i{ 0 }; i < k_TargetSlots; ++i)
+        {
+            const std::uint64_t key{ m_Bound.Targets[i] };
+            if (key == 0) continue;
+
+            auto found{ m_TargetShapes.find(key) };
+            if (found == m_TargetShapes.end()) found = m_TargetShapes.emplace(key, ReadTargetShape(reinterpret_cast<ID3D11RenderTargetView*>(key))).first;
+            shape.Targets[i] = found->second;
+        }
+
+        if (m_Bound.Depth != 0)
+        {
+            auto found{ m_DepthShapes.find(m_Bound.Depth) };
+            if (found == m_DepthShapes.end()) found = m_DepthShapes.emplace(m_Bound.Depth, ReadDepthShape(reinterpret_cast<ID3D11DepthStencilView*>(m_Bound.Depth))).first;
+            shape.Depth = found->second;
+        }
+
+        return shape;
+    }
+
+    auto DrawRecipeService::ReadBoundState(ID3D11DeviceContext* context) -> void
+    {
+        this->DropBoundViews();
+
+        ID3D11RenderTargetView* targets[k_TargetSlots]{};
+        context->OMGetRenderTargets(static_cast<UINT>(k_TargetSlots), targets, m_BoundDepth.GetAddressOf());
+        for (std::size_t i{ 0 }; i < k_TargetSlots; ++i)
+        {
+            m_BoundViews[i].Attach(targets[i]);
+            m_Bound.Targets[i] = reinterpret_cast<std::uint64_t>(targets[i]);
+        }
+
+        m_Bound.Depth = reinterpret_cast<std::uint64_t>(m_BoundDepth.Get());
+
+        UINT count{ 1 };
+        D3D11_VIEWPORT viewport{};
+        context->RSGetViewports(&count, &viewport);
+        m_Bound.ViewportCount = count;
+        if (count > 0)
+        {
+            m_Bound.Viewport = ViewportBinding{ .X = viewport.TopLeftX, .Y = viewport.TopLeftY, .Width = viewport.Width, .Height = viewport.Height,
+                .MinDepth = viewport.MinDepth, .MaxDepth = viewport.MaxDepth };
+        }
+
+        m_Bound.Epoch = 1;
+    }
+
+    auto DrawRecipeService::OnBeforeDraw(ID3D11DeviceContext* context, const CloneCalls& calls) noexcept -> void
+    {
+        if (!this->IsOwnCall(context) || m_State != RecipeState::Emitting) return;
+
+        try
+        {
+            if (m_Bound.Epoch == m_SeenEpoch) return;
+            m_SeenEpoch = m_Bound.Epoch;
+
+            const SegmentShape current{ this->ReadBoundShape() };
+            const EmitChoice choice{ DecideEmission(m_ShapeList, current, true, m_EmittedMask) };
+            if (choice.Decision != EmitDecision::Emit) return;
+
+            m_EmittedMask |= 1u << choice.Shape;
+            this->Emit(context, calls, choice.Shape);
+        }
+        catch (...)
+        {
+            this->Fail("Emitting a recipe failed.");
+        }
+    }
+
+    auto DrawRecipeService::ReadTargetLate() -> void
+    {
+        if (m_IsLateDone) return;
+        m_IsLateDone = true;
+
+        if (!m_Recipe || !m_Sources.ReadContext || !m_Sources.ReadMatricesIn) return;
+
+        // The set of Present is put aside: the late read fills the set again and, if it gets nothing, the set of Present comes back.
+        StashTargetSet(m_Set);
+
+        const RenderContextView context{ m_Sources.ReadContext() };
+        if (context.IsRead) RefreshTargetSet(m_Set, m_Sources, m_Recipe->Target, &context);
+        if (m_Set.Count == 0) RestoreTargetSet(m_Set);
+    }
+
+    auto DrawRecipeService::Emit(ID3D11DeviceContext* context, const CloneCalls& calls, std::size_t shape) -> void
+    {
+        if (!m_Recipe || shape >= m_Recipe->Shapes.size()) return;
+
+        const RecipeShapeData& data{ m_Recipe->Shapes[shape] };
+        if (calls.Map == nullptr || calls.Unmap == nullptr || calls.DrawIndexed == nullptr || calls.DrawIndexedInstanced == nullptr || m_PaletteBuffer == nullptr)
+        {
+            this->Fail("The recipe has no buffer or no original method to call.");
+            return;
+        }
+
+        const std::int64_t start{ Now() };
+        this->ReadTargetLate();
+        if (m_Set.Count == 0)
+        {
+            ++m_Counts.NoSet;
+            m_Counts.SkippedDraws += static_cast<std::uint32_t>(data.Draws.size());
+            return;
+        }
+
+        ++m_Counts.Emissions;
+        ++m_ShapeEmissions[shape];
+
+        const std::uint32_t wanted{ ClampCloneCount(m_DrawCloneStore.GetCount()) };
+        const Vec3 step{ m_DrawCloneStore.GetOffset() };
+
+        // The views of the recipe that read a target the game has bound are bound as null: D3D11 would unbind the target, and the restore does not touch the output.
+        const std::vector<std::uint64_t> outputs{ ReadOutputResources(context) };
+        bool isFailed{ false };
+
+        {
+            EmissionScope scope{ context, m_Context1.Get() };
+
+            // The ghosts are drawn with no predication and with no geometry, hull or domain shader, as the recipe has none.
+            context->SetPredication(nullptr, FALSE);
+            context->GSSetShader(nullptr, nullptr, 0);
+            context->HSSetShader(nullptr, nullptr, 0);
+            context->DSSetShader(nullptr, nullptr, 0);
+
+            for (const RecipeDraw& draw : data.Draws)
+            {
+                const SetObject* owner{ FindOwner(m_Set.Objects, m_Set.Count, draw.ObjectHandle) };
+                if (owner == nullptr || draw.List < 0 || static_cast<std::size_t>(draw.List) >= owner->Mode->Lists.size())
+                {
+                    ++m_Counts.SkippedDraws;
+                    continue;
+                }
+
+                const PaletteList& list{ owner->Mode->Lists[static_cast<std::size_t>(draw.List)] };
+                const std::uint32_t allowed{ CountAllowedClones(m_Counts.Draws, wanted) };
+                if (allowed == 0 || draw.Palette.empty() || draw.Palette.size() > m_Scratch.size())
+                {
+                    ++m_Counts.SkippedDraws;
+                    continue;
+                }
+
+                m_Counts.SrvHazards += BindRecipeDraw(context, m_Context1.Get(), draw, data.Live, outputs);
+                for (std::uint32_t index{ 1 }; index <= allowed; ++index)
+                {
+                    D3D11_MAPPED_SUBRESOURCE mapped{};
+                    if (!BuildMirrorPalette(owner->Skins, list, CloneOffset(step, index), std::span<const std::byte>{ draw.Palette },
+                        std::span<std::byte>{ m_Scratch.data(), draw.Palette.size() }) ||
+                        FAILED(calls.Map(context, m_PaletteBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || mapped.pData == nullptr)
+                    {
+                        isFailed = true;
+                        break;
+                    }
+
+                    std::memcpy(mapped.pData, m_Scratch.data(), draw.Palette.size());
+                    calls.Unmap(context, m_PaletteBuffer.Get(), 0);
+
+                    ID3D11Buffer* palette{ m_PaletteBuffer.Get() };
+                    context->VSSetConstantBuffers(k_PaletteSlot, 1, &palette);
+
+                    const auto& arguments{ draw.Arguments };
+                    if (arguments.Kind == DrawKind::DrawIndexed) calls.DrawIndexed(context, arguments.Count, arguments.Start, arguments.BaseVertex);
+                    else calls.DrawIndexedInstanced(context, arguments.Count, arguments.InstanceCount, arguments.Start, arguments.BaseVertex, arguments.StartInstance);
+                    ++m_Counts.Draws;
+                }
+
+                if (isFailed) break;
+            }
+        }
+
+        m_EmitTicks += Now() - start;
+        if (isFailed) this->Fail("Building or mapping the palette of a ghost failed.");
+    }
+
+    auto DrawRecipeService::BuildRecipe(RecipeCapture&& capture) -> void
+    {
+        ID3D11Device* device{ m_RenderStore.GetDevice() };
+        if (device == nullptr)
+        {
+            m_Log.Message("[DrawRecipeService] ERROR: There is no device to make the recipe with.");
+            return;
+        }
+
+        // The target is still, so the set read now is the one the palettes of the capture were written from.
+        RefreshTargetSet(m_Set, m_Sources, capture.Target, nullptr);
+
+        m_Recipe = MaterializeRecipe(device, m_Set, std::move(capture));
+        m_ShapeList.clear();
+        for (const RecipeShapeData& data : m_Recipe->Shapes) m_ShapeList.push_back(data.Shape);
+
+        m_ShapeEmissions.assign(m_ShapeList.size(), 0);
+        m_Window.clear();
+        m_WindowNext = 0;
+
+        std::size_t draws{ 0 };
+        for (const RecipeShapeData& data : m_Recipe->Shapes) draws += data.Draws.size();
+
+        m_Log.Message("[DrawRecipeService] INFO: Recipe made: {} shapes, {} draws, {} bytes of copies, {} objects in the set.", m_Recipe->Shapes.size(), draws, m_Recipe->CopyBytes,
+            m_Set.Count);
+    }
+
+    auto DrawRecipeService::UpdateHide() -> void
+    {
+        const bool isWanted{ m_State == RecipeState::Emitting && m_DrawRecipeStore.IsHideTarget() && m_Recipe.has_value() };
+        if (isWanted && !m_IsHideAsked)
+        {
+            m_HideHandle.store(m_Recipe->Target);
+            m_PuppetRequestStore.SetHideRequest(ObjectHide{ .Handle = m_Recipe->Target, .IsHidden = true });
+            m_IsHideAsked = true;
+        }
+        else if (!isWanted && m_IsHideAsked)
+        {
+            this->ReleaseOwnHide();
+        }
+    }
+
+    auto DrawRecipeService::ReleaseOwnHide() -> void
+    {
+        if (!m_IsHideAsked.exchange(false)) return;
+
+        // note: A hide that is not the one this service asked for (the capture's, or another handle) stays.
+        ObjectHide request{ m_PuppetRequestStore.GetHideRequest() };
+        if (!request.IsHidden || request.Handle != m_HideHandle.load()) return;
+
+        request.IsHidden = false;
+        m_PuppetRequestStore.SetHideRequest(request);
+    }
+
+    auto DrawRecipeService::DropBoundViews() -> void
+    {
+        for (auto& view : m_BoundViews) view.Reset();
+        m_BoundDepth.Reset();
+        m_Bound = BoundTargets{};
+    }
+
+    auto DrawRecipeService::DropRecipe() -> void
+    {
+        m_Recipe.reset();
+        m_ShapeList.clear();
+        m_ShapeEmissions.clear();
+        m_TargetShapes.clear();
+        m_DepthShapes.clear();
+        this->DropBoundViews();
+    }
+
+    auto DrawRecipeService::CloseFrame() -> void
+    {
+        m_Counts.Microseconds = static_cast<double>(m_EmitTicks) * 1.0e6 / Frequency();
+
+        if (m_Window.size() < k_CloneWindowFrames)
+        {
+            m_Window.push_back(m_Counts);
+        }
+        else
+        {
+            m_Window[m_WindowNext] = m_Counts;
+            m_WindowNext = (m_WindowNext + 1) % k_CloneWindowFrames;
+        }
+
+        m_Counts = RecipeFrameCounts{};
+        m_EmitTicks = 0;
+    }
+
+    auto DrawRecipeService::Publish() -> void
+    {
+        DrawRecipeStatus status{ .State = m_State, .HasRecipe = m_Recipe.has_value() };
+        if (m_Recipe)
+        {
+            status.CopyBytes = m_Recipe->CopyBytes;
+            status.Excluded = m_Recipe->Excluded;
+            for (const auto& excluded : m_Recipe->OutOfShape) status.OutOfShapeDraws += excluded.Draws;
+
+            for (std::size_t i{ 0 }; i < m_Recipe->Shapes.size(); ++i)
+            {
+                status.Shapes.push_back(ToShapeStatus(m_Recipe->Shapes[i], i < m_ShapeEmissions.size() ? m_ShapeEmissions[i] : 0));
+                status.Draws += status.Shapes.back().Draws;
+            }
+        }
+
+        status = SummarizeRecipeFrames(m_Window, std::move(status));
+        status.IsTargetHidden = m_IsHideAsked.load();
+        status.MissingHooks = m_DrawRecipeStore.GetMissingHooks();
+        m_DrawRecipeStore.PublishStatus(status);
+    }
+
+    auto DrawRecipeService::Fail(std::string_view what) noexcept -> void
+    {
+        const bool isFirst{ m_State != RecipeState::Failed };
+        m_State = RecipeState::Failed;
+        m_IsFailed = true;
+        m_DrawRecipeStore.SetEmitting(false);
+
+        if (!isFirst) return;
+        try
+        {
+            m_Log.Message("[DrawRecipeService] ERROR: {} The emission is turned off.", what);
+        }
+        catch (...)
+        {
+        }
+    }
+
+    auto DrawRecipeService::Reset() -> void
+    {
+        m_DrawRecipeStore.PublishStatus(DrawRecipeStatus{});
+        m_Recipe.reset();
+        m_ShapeList.clear();
+        m_ShapeEmissions.clear();
+        ClearTargetSet(m_Set);
+        m_Set.Modes.clear();
+        m_PaletteBuffer.Reset();
+        m_Context1.Reset();
+        m_TargetShapes.clear();
+        m_DepthShapes.clear();
+        this->DropBoundViews();
+        m_Counts = RecipeFrameCounts{};
+        m_EmitTicks = 0;
+        m_Window.clear();
+        m_WindowNext = 0;
+        m_EmittedMask = 0;
+        m_State = RecipeState::Off;
+        m_IsActive = false;
+        m_IsFailed = false;
+        m_IsLateDone = false;
+    }
+
+    auto DrawRecipeService::Release() -> void
+    {
+        m_Recipe.reset();
+        m_ShapeList.clear();
+        m_PaletteBuffer.Reset();
+        m_Context1.Reset();
+        this->DropBoundViews();
+        ClearTargetSet(m_Set);
+        m_Context = nullptr;
+    }
+
+    auto DrawRecipeService::OnPresent() noexcept -> void
+    {
+        try
+        {
+            this->Advance();
+        }
+        catch (...)
+        {
+            this->Fail("The frame boundary failed.");
+        }
+    }
+
+    auto DrawRecipeService::Advance() -> void
+    {
+        if (m_IsResetPending.exchange(false, std::memory_order_acq_rel))
+        {
+            // The hide the emission asked for is let go before the recipe (and its target) is forgotten.
+            m_State = RecipeState::Off;
+            this->UpdateHide();
+            this->Reset();
+        }
+        else if (m_IsForgetPending.exchange(false, std::memory_order_acq_rel))
+        {
+            m_State = RecipeState::Off;
+            this->UpdateHide();
+            this->DropRecipe();
+        }
+
+        if (m_IsStopped.load(std::memory_order_acquire))
+        {
+            m_State = RecipeState::Off;
+            m_IsActive = false;
+            this->UpdateHide();
+            return;
+        }
+
+        // The buffer and the interface belong to the device and the context they were made for.
+        if (ID3D11DeviceContext* current{ m_RenderStore.GetContext() }; current != m_Context)
+        {
+            // The recipe holds objects of the device it was made on and the views are the ones bound in that context: both go.
+            m_State = RecipeState::Off;
+            this->UpdateHide();
+            this->DropRecipe();
+            m_Context1.Reset();
+            m_PaletteBuffer.Reset();
+            m_Context = current;
+        }
+
+        if (std::optional<RecipeCapture> capture{ m_DrawCaptureStore.TakeRecipeCapture() }; capture.has_value())
+        {
+            this->BuildRecipe(std::move(*capture));
+        }
+
+        bool isEnabled{ m_DrawRecipeStore.IsEmitting() };
+
+        // Without the three hooks that follow the targets the emission would run on bindings it did not see.
+        if (isEnabled)
+        {
+            if (const std::uint32_t missing{ m_DrawRecipeStore.GetMissingHooks() }; missing != 0)
+            {
+                this->Fail(std::format("The hooks that follow the render targets are not installed ({}).", DescribeMissingHooks(missing)));
+                isEnabled = false;
+            }
+        }
+
+        if (m_IsActive) this->CloseFrame();
+
+        if (!isEnabled) m_State = m_IsFailed ? RecipeState::Failed : RecipeState::Off;
+        else if (m_DrawCaptureStore.IsRunning()) m_State = RecipeState::Capturing;
+        else if (!m_Recipe || m_ShapeList.empty()) m_State = RecipeState::NoRecipe;
+        else m_State = RecipeState::Emitting;
+
+        if (isEnabled && !m_IsActive)
+        {
+            m_IsFailed = false;
+            m_Window.clear();
+            m_WindowNext = 0;
+            m_Counts = RecipeFrameCounts{};
+            m_EmitTicks = 0;
+            if (m_Context != nullptr) this->ReadBoundState(m_Context);
+        }
+
+        m_IsActive = isEnabled;
+        if (!isEnabled) this->DropBoundViews();
+
+        // Each frame starts with no shape emitted, every view read again and the first draw as a new epoch.
+        m_TargetShapes.clear();
+        m_DepthShapes.clear();
+        m_EmittedMask = 0;
+        m_SeenEpoch = (std::numeric_limits<std::uint64_t>::max)();
+        m_IsLateDone = false;
+
+        if (m_State == RecipeState::Emitting)
+        {
+            if (m_Context1 == nullptr && m_Context != nullptr) m_Context->QueryInterface(IID_PPV_ARGS(m_Context1.ReleaseAndGetAddressOf()));
+
+            if (m_PaletteBuffer == nullptr)
+            {
+                ID3D11Device* device{ m_RenderStore.GetDevice() };
+                const D3D11_BUFFER_DESC desc{ .ByteWidth = k_MaxPaletteBytes, .Usage = D3D11_USAGE_DYNAMIC, .BindFlags = D3D11_BIND_CONSTANT_BUFFER,
+                    .CPUAccessFlags = D3D11_CPU_ACCESS_WRITE };
+                if (device == nullptr || FAILED(device->CreateBuffer(&desc, nullptr, m_PaletteBuffer.GetAddressOf()))) this->Fail("The palette buffer could not be created.");
+                m_Scratch.assign(k_MaxPaletteBytes, std::byte{ 0 });
+            }
+
+            // note: The set read here is the one of Present. The first emission of the frame replaces it (ReadTargetLate), and keeps this one if it fails.
+            if (m_State == RecipeState::Emitting) RefreshTargetSet(m_Set, m_Sources, m_Recipe->Target, nullptr);
+        }
+
+        this->UpdateHide();
+        if (isEnabled || m_Recipe.has_value() || m_State != RecipeState::Off) this->Publish();
+    }
+
+    auto DrawRecipeService::Stop() -> void
+    {
+        m_IsStopped.store(true, std::memory_order_release);
+        m_IsResetPending.store(true, std::memory_order_release);
+        m_DrawRecipeStore.SetEmitting(false);
+
+        // note: The render thread may not run again, so the hide is let go from here too, but only the one this service asked for.
+        this->ReleaseOwnHide();
+    }
+
+    auto DrawRecipeService::Resume() -> void
+    {
+        m_IsStopped.store(false, std::memory_order_release);
+    }
+
+    auto DrawRecipeService::RequestForget() -> void
+    {
+        m_IsForgetPending.store(true, std::memory_order_release);
+    }
+}

@@ -123,6 +123,12 @@
     <ClCompile Include="DrawCapture\State\DrawCaptureStore.ixx">
       <Filter>DrawCapture\State</Filter>
     </ClCompile>
+    <ClCompile Include="DrawCapture\State\DrawRecipeStore.cpp">
+      <Filter>DrawCapture\State</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\State\DrawRecipeStore.ixx">
+      <Filter>DrawCapture\State</Filter>
+    </ClCompile>
     <ClCompile Include="DrawCapture\State\DrawCloneStore.cpp">
       <Filter>DrawCapture\State</Filter>
     </ClCompile>
@@ -157,6 +163,30 @@
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
     <ClCompile Include="DrawCapture\System\DrawCaptureShadow.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawTargetSet.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawTargetSet.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawRecipeDecision.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawRecipeDecision.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawRecipeService.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawRecipeService.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawRecipeObjects.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawRecipeObjects.ixx">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
     <ClCompile Include="DrawCapture\System\DrawCaptureReader.cpp">

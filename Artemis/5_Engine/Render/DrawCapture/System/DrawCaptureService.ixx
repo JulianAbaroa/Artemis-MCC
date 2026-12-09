@@ -101,6 +101,9 @@ export namespace Engine::Render::DrawCapture::System
         // RE-G2d.A: the CPU shadow of the buffers written while the capture records a frame, and what is known of each resource a write was seen on.
         Engine::Render::DrawCapture::Type::BufferShadows m_Shadows{};
         Engine::Render::DrawCapture::Type::BufferInfos m_BufferInfos{};
+        // RE-G2d.B: whether the capture in progress ends in a recipe, and what frame C read for each draw of the target (by position), which the recipe keeps.
+        bool m_IsRecipe{ false };
+        std::map<std::uint32_t, Engine::Render::DrawCapture::Type::RecipeDraw> m_RecipeDraws{};
         std::atomic<bool> m_IsStopped{ false };
         std::atomic<bool> m_IsResetPending{ false };
 
@@ -130,5 +133,8 @@ export namespace Engine::Render::DrawCapture::System
 
         // Writes the file of the finished capture and publishes it.
         auto Finish() -> void;
+
+        // Hands the recipe capture (the draws of the target with their state, the analysis and the shadow bytes) to the store for the emitter.
+        auto PublishRecipe() -> void;
     };
 }

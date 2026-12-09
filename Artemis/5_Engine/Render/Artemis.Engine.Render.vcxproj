@@ -85,6 +85,8 @@
     <ClCompile Include="DrawCapture\Hook\DrawContextDetour.ixx" />
     <ClCompile Include="DrawCapture\State\DrawCaptureStore.cpp" />
     <ClCompile Include="DrawCapture\State\DrawCaptureStore.ixx" />
+    <ClCompile Include="DrawCapture\State\DrawRecipeStore.cpp" />
+    <ClCompile Include="DrawCapture\State\DrawRecipeStore.ixx" />
     <ClCompile Include="DrawCapture\State\DrawCloneStore.cpp" />
     <ClCompile Include="DrawCapture\State\DrawCloneStore.ixx" />
     <ClCompile Include="DrawCapture\System\DrawCaptureDecision.cpp" />
@@ -97,6 +99,14 @@
     <ClCompile Include="DrawCapture\System\DrawCaptureReader.ixx" />
     <ClCompile Include="DrawCapture\System\DrawCaptureSegments.cpp" />
     <ClCompile Include="DrawCapture\System\DrawCaptureSegments.ixx" />
+    <ClCompile Include="DrawCapture\System\DrawTargetSet.cpp" />
+    <ClCompile Include="DrawCapture\System\DrawTargetSet.ixx" />
+    <ClCompile Include="DrawCapture\System\DrawRecipeDecision.cpp" />
+    <ClCompile Include="DrawCapture\System\DrawRecipeDecision.ixx" />
+    <ClCompile Include="DrawCapture\System\DrawRecipeService.cpp" />
+    <ClCompile Include="DrawCapture\System\DrawRecipeService.ixx" />
+    <ClCompile Include="DrawCapture\System\DrawRecipeObjects.cpp" />
+    <ClCompile Include="DrawCapture\System\DrawRecipeObjects.ixx" />
     <ClCompile Include="DrawCapture\System\DrawCaptureService.cpp" />
     <ClCompile Include="DrawCapture\System\DrawCaptureService.ixx" />
     <ClCompile Include="DrawCapture\System\DrawCaptureShadow.cpp" />

@@ -1,6 +1,7 @@
 module;
 
 #include <d3d11_1.h>
+#include <wrl/client.h>
 
 export module Engine.Render.DrawCapture.Type;
 
@@ -1180,5 +1181,300 @@ export namespace Engine::Render::DrawCapture::Type
         float IdentifyMicroseconds{ 0.0f };
         float IdentifyMicrosecondsPerWrite{ 0.0f };
         std::string DumpPath{};
+    };
+
+    // ---- TEMPORAL RE-G2d.B (D425): the recipe of each draw of the target, emitted without the engine drawing the original ----
+
+    // The target and its children read in a frame (RE-G2c.2): the objects with their models, skins and slots, the models read so far, and the set that was put aside
+    // while the late read of RE-G2c.3 tries. Only the first Count objects are the frame's, the others keep their vectors to be reused. Each Mode points into Modes.
+    struct TargetSet
+    {
+        std::vector<SetObject> Objects{};
+        std::size_t Count{ 0 };
+        ModeCache Modes{};
+        bool IsSkinned{ false };
+        std::vector<SetObject> Aside{};
+        std::size_t AsideCount{ 0 };
+        bool IsAsideSkinned{ false };
+    };
+
+    // The methods of ID3D11DeviceContext that the recipe hooks to know the segment of each draw without reading the state: the render targets (with and without
+    // unordered access views) and the viewports.
+    using OMSetRenderTargetsFunction = auto(__stdcall*)(ID3D11DeviceContext* context, UINT numViews, ID3D11RenderTargetView* const* renderTargetViews,
+        ID3D11DepthStencilView* depthStencilView) -> void;
+    using OMSetRenderTargetsAndUnorderedAccessViewsFunction = auto(__stdcall*)(ID3D11DeviceContext* context, UINT numRenderTargetViews,
+        ID3D11RenderTargetView* const* renderTargetViews, ID3D11DepthStencilView* depthStencilView, UINT uavStartSlot, UINT numUavs,
+        ID3D11UnorderedAccessView* const* unorderedAccessViews, const UINT* uavInitialCounts) -> void;
+    using RSSetViewportsFunction = auto(__stdcall*)(ID3D11DeviceContext* context, UINT numViewports, const D3D11_VIEWPORT* viewports) -> void;
+
+    inline constexpr std::size_t k_OMSetRenderTargetsSlot{ 33 };
+    inline constexpr std::size_t k_OMSetRenderTargetsAndUavsSlot{ 34 };
+    inline constexpr std::size_t k_RSSetViewportsSlot{ 44 };
+
+    // The three hooks the emission needs to know what is bound, as bits.
+    inline constexpr std::uint32_t k_RecipeHookTargets{ 1 };
+    inline constexpr std::uint32_t k_RecipeHookTargetsAndUavs{ 2 };
+    inline constexpr std::uint32_t k_RecipeHookViewports{ 4 };
+    inline constexpr std::uint32_t k_RecipeAllHooks{ 7 };
+
+    // Caps of a recipe: draws, shapes, bytes of the copies it owns, and bytes copied from a per object vertex buffer.
+    inline constexpr std::size_t k_RecipeMaxDraws{ 1024 };
+    inline constexpr std::size_t k_RecipeMaxShapes{ 16 };
+    inline constexpr std::uint64_t k_RecipeMaxCopyBytes{ 16ull * 1024 * 1024 };
+    inline constexpr std::uint32_t k_RecipeVertexCopyBytes{ 4096 };
+
+    // The constant buffer slots of the pixel and vertex stage a recipe knows are the ones of the capture. The vertex buffer slots that are copied start at 1.
+    inline constexpr std::size_t k_RecipeFirstCopiedVertexSlot{ 1 };
+
+    // Why a draw of the target is not in the recipe.
+    enum class RecipeExclusion : std::uint8_t
+    {
+        None,
+        OtherShader,
+        NotIndexed,
+        NoPalette,
+        NotEmittableShape,
+        TooManyDraws,
+        NoMatch,
+        NoCopy,
+        TooManyBytes
+    };
+
+    inline constexpr std::size_t k_RecipeExclusionCount{ 9 };
+
+    // Where the constant buffer of a slot comes from when the recipe is emitted: Live (the one bound at the anchor), Engine (the buffer of the engine, kept by
+    // reference, for a buffer that was never written in the capture), Copy (our own buffer made from the CPU shadow), GpuCopy (our own buffer copied on the GPU
+    // at the draw, for a partial write), Palette (written by the emitter) or Empty (nothing is bound).
+    enum class RecipeSource : std::uint8_t
+    {
+        Live,
+        Engine,
+        Copy,
+        GpuCopy,
+        Palette,
+        Empty
+    };
+
+    // A shape of the recipe: the shape of the segments it covers, the largest segment of that shape in frame C with draws of the target (its classes give which
+    // slots are live), and the draws of the target in it.
+    struct RecipeShape
+    {
+        SegmentShape Shape{};
+        std::int32_t Largest{ -1 };
+        std::vector<SlotClass> Classes{};
+        std::uint32_t Draws{ 0 };
+    };
+
+    // The shape and exclusion of a draw of the target. Record is its index in the records of the capture.
+    struct RecipePlanDraw
+    {
+        std::uint32_t Record{ 0 };
+        std::int32_t Shape{ -1 };
+        RecipeExclusion Exclusion{ RecipeExclusion::None };
+    };
+
+    // Draws of the target in a segment whose shape cannot be emitted (no pair in the hidden frame), by shape.
+    struct ExcludedShape
+    {
+        SegmentShape Shape{};
+        std::uint32_t Draws{ 0 };
+    };
+
+    struct RecipePlan
+    {
+        std::vector<RecipeShape> Shapes{};
+        std::vector<RecipePlanDraw> Draws{};
+        std::array<std::uint32_t, k_RecipeExclusionCount> Excluded{};
+        std::vector<ExcludedShape> OutOfShape{};
+    };
+
+    // The slots of a shape that are taken live from the anchor, from the GLOBAL class of the largest segment. A slot without a class is not live.
+    struct RecipeLive
+    {
+        std::array<bool, k_ConstantBufferSlots> VertexConstants{};
+        std::array<bool, k_ConstantBufferSlots> PixelConstants{};
+        std::array<bool, k_ResourceSlots> VertexResources{};
+        std::array<bool, k_ResourceSlots> PixelResources{};
+        std::array<bool, k_SamplerSlots> VertexSamplers{};
+        std::array<bool, k_SamplerSlots> PixelSamplers{};
+        std::array<bool, k_VertexBufferSlots> VertexBuffers{};
+        bool IsIndexBuffer{ false };
+        bool IsVertexShader{ false };
+        bool IsPixelShader{ false };
+        bool IsInputLayout{ false };
+        bool IsBlendState{ false };
+        bool IsDepthStencilState{ false };
+        bool IsRasterizerState{ false };
+    };
+
+    // One draw of the recipe: everything the emission binds (references kept by us), the arguments, and what the emitter needs for the palette. At capture the
+    // own copies the draw needed on the GPU are made too (OwnVertex, OwnPixel for partial constant buffers and VertexCopies for per object vertex buffers).
+    struct RecipeDraw
+    {
+        DrawArguments Arguments{};
+        std::uint32_t Topology{ 0 };
+        std::int32_t Pass{ k_NoPassMark };
+        bool HasOtherShader{ false };
+        Microsoft::WRL::ComPtr<ID3D11VertexShader> VertexShader{};
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> PixelShader{};
+        Microsoft::WRL::ComPtr<ID3D11InputLayout> Layout{};
+        std::array<Microsoft::WRL::ComPtr<ID3D11Buffer>, k_VertexBufferSlots> VertexBuffers{};
+        std::array<UINT, k_VertexBufferSlots> Strides{};
+        std::array<UINT, k_VertexBufferSlots> Offsets{};
+        Microsoft::WRL::ComPtr<ID3D11Buffer> IndexBuffer{};
+        DXGI_FORMAT IndexFormat{ DXGI_FORMAT_UNKNOWN };
+        UINT IndexOffset{ 0 };
+        std::array<Microsoft::WRL::ComPtr<ID3D11Buffer>, k_ConstantBufferSlots> VertexConstants{};
+        std::array<Microsoft::WRL::ComPtr<ID3D11Buffer>, k_ConstantBufferSlots> PixelConstants{};
+        std::array<UINT, k_ConstantBufferSlots> VertexFirst{};
+        std::array<UINT, k_ConstantBufferSlots> VertexCount{};
+        std::array<UINT, k_ConstantBufferSlots> PixelFirst{};
+        std::array<UINT, k_ConstantBufferSlots> PixelCount{};
+        std::array<Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>, k_ResourceSlots> VertexResources{};
+        std::array<Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>, k_ResourceSlots> PixelResources{};
+        std::array<Microsoft::WRL::ComPtr<ID3D11SamplerState>, k_SamplerSlots> VertexSamplers{};
+        std::array<Microsoft::WRL::ComPtr<ID3D11SamplerState>, k_SamplerSlots> PixelSamplers{};
+
+        // The resource behind each kept shader resource view (0 = none or live), to tell when a view reads what the game has bound as a target.
+        std::array<std::uint64_t, k_ResourceSlots> VertexResourceIds{};
+        std::array<std::uint64_t, k_ResourceSlots> PixelResourceIds{};
+        Microsoft::WRL::ComPtr<ID3D11BlendState> Blend{};
+        std::array<float, 4> BlendFactor{};
+        UINT SampleMask{ 0xFFFFFFFF };
+        Microsoft::WRL::ComPtr<ID3D11DepthStencilState> DepthStencil{};
+        UINT StencilRef{ 0 };
+        Microsoft::WRL::ComPtr<ID3D11RasterizerState> Rasterizer{};
+
+        std::array<Microsoft::WRL::ComPtr<ID3D11Buffer>, k_ConstantBufferSlots> OwnVertex{};
+        std::array<Microsoft::WRL::ComPtr<ID3D11Buffer>, k_ConstantBufferSlots> OwnPixel{};
+        std::array<Microsoft::WRL::ComPtr<ID3D11Buffer>, k_VertexBufferSlots> VertexCopies{};
+        std::uint64_t CopyBytes{ 0 };
+
+        // The palette bytes of the draw (the shadow of cb12), the object of the set it belongs to (by handle) and the list of nodes that matched.
+        std::vector<std::byte> Palette{};
+        std::uint32_t ObjectHandle{ k_NoHandle };
+        std::int32_t List{ -1 };
+    };
+
+    // Everything the emission binds as the engine had it, to put it back exactly: the state of a draw plus the shaders the recipe does not use and the predicate.
+    struct EmissionSaved
+    {
+        RecipeDraw State{};
+        Microsoft::WRL::ComPtr<ID3D11GeometryShader> GeometryShader{};
+        Microsoft::WRL::ComPtr<ID3D11HullShader> HullShader{};
+        Microsoft::WRL::ComPtr<ID3D11DomainShader> DomainShader{};
+        Microsoft::WRL::ComPtr<ID3D11Predicate> Predicate{};
+        BOOL PredicateValue{ FALSE };
+    };
+
+    struct RecipeShapeData
+    {
+        SegmentShape Shape{};
+        RecipeLive Live{};
+        std::vector<RecipeDraw> Draws{};
+        std::uint32_t LiveSlots{ 0 };
+        std::uint32_t CopiedSlots{ 0 };
+    };
+
+    // What the capture of a recipe hands to the emitter: the records of the draws of the target (in frame C order), the objects it kept for each, the analysis
+    // of the segments and the shadow bytes of the target.
+    struct RecipeCapture
+    {
+        std::uint32_t Target{ k_NoHandle };
+        std::vector<DrawRecord> Records{};
+        std::vector<RecipeDraw> Draws{};
+        SegmentAnalysis Analysis{};
+        ShadowCopies Copies{};
+    };
+
+    struct Recipe
+    {
+        std::uint32_t Target{ k_NoHandle };
+        std::vector<RecipeShapeData> Shapes{};
+        std::array<std::uint32_t, k_RecipeExclusionCount> Excluded{};
+        std::vector<ExcludedShape> OutOfShape{};
+        std::uint64_t CopyBytes{ 0 };
+    };
+
+    // What the hooks of the render targets and viewports saw bound (render thread only), and the epoch that goes up at each change.
+    struct BoundTargets
+    {
+        std::array<std::uint64_t, k_TargetSlots> Targets{};
+        std::uint64_t Depth{ 0 };
+        ViewportBinding Viewport{};
+        std::uint32_t ViewportCount{ 0 };
+        std::uint64_t Epoch{ 0 };
+    };
+
+    // What DecideEmission says about a draw.
+    enum class EmitDecision : std::uint8_t
+    {
+        NoRecipe,
+        SameEpoch,
+        NotRecipeShape,
+        AlreadyEmitted,
+        Emit
+    };
+
+    // The first draw of an epoch: whether to emit and which shape. Shape is the index in the recipe.
+    struct EmitChoice
+    {
+        EmitDecision Decision{ EmitDecision::NoRecipe };
+        std::size_t Shape{ 0 };
+    };
+
+    // Counters of one frame of the emission, and the average the panel shows.
+    struct RecipeFrameCounts
+    {
+        std::uint32_t Emissions{ 0 };
+        std::uint32_t Draws{ 0 };
+        std::uint32_t SkippedDraws{ 0 };
+        std::uint32_t NoSet{ 0 };
+        std::uint32_t Ghosts{ 0 };
+        std::uint32_t SrvHazards{ 0 };
+        double Microseconds{ 0.0 };
+    };
+
+    struct RecipeShapeStatus
+    {
+        std::uint32_t TargetFormat{ 0 };
+        std::uint32_t DepthFormat{ 0 };
+        std::uint32_t Width{ 0 };
+        std::uint32_t Height{ 0 };
+        std::uint32_t Draws{ 0 };
+        std::uint32_t LiveSlots{ 0 };
+        std::uint32_t CopiedSlots{ 0 };
+        std::uint32_t Emissions{ 0 };
+    };
+
+    enum class RecipeState : std::uint8_t
+    {
+        Off,
+        NoRecipe,
+        Emitting,
+        Capturing,
+        Failed
+    };
+
+    struct DrawRecipeStatus
+    {
+        RecipeState State{ RecipeState::Off };
+        bool HasRecipe{ false };
+        std::uint32_t Draws{ 0 };
+        std::uint64_t CopyBytes{ 0 };
+        std::vector<RecipeShapeStatus> Shapes{};
+        std::array<std::uint32_t, k_RecipeExclusionCount> Excluded{};
+        std::uint32_t OutOfShapeDraws{ 0 };
+        float EmissionsPerFrame{ 0.0f };
+        float DrawsPerFrame{ 0.0f };
+        float SkippedPerFrame{ 0.0f };
+        float NoSetPerFrame{ 0.0f };
+        float SrvHazardsPerFrame{ 0.0f };
+
+        // The hooks that follow the targets and are not installed (bits of k_RecipeHook*), with which the emission refuses to run.
+        std::uint32_t MissingHooks{ 0 };
+        float MicrosecondsPerFrame{ 0.0f };
+        float MicrosecondsPerDraw{ 0.0f };
+        bool IsTargetHidden{ false };
     };
 }

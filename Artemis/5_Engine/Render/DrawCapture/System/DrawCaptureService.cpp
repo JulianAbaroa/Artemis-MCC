@@ -1,7 +1,8 @@
 module;
 
 #include <windows.h>
-#include <d3d11.h>
+#include <d3d11_1.h>
+#include <wrl/client.h>
 
 module Engine.Render.DrawCapture.System;
 import :Service;
@@ -10,6 +11,8 @@ import :Reader;
 import :Shadow;
 import :Segments;
 import :Dump;
+import :RecipeDecision;
+import :RecipeObjects;
 
 import Common.Engine.Type;
 import Common.Time.System;
@@ -42,6 +45,9 @@ namespace
     using Engine::Render::DrawCapture::Type::ShadowCopyKey;
     using Engine::Render::DrawCapture::Type::WriteState;
     using Engine::Render::DrawCapture::Type::StageDecision;
+    using Engine::Render::DrawCapture::Type::RecipeCapture;
+    using Engine::Render::DrawCapture::Type::RecipeDraw;
+    using Engine::Render::DrawCapture::Type::RecipeExclusion;
     using Engine::Render::DrawCapture::Type::StagingLedger;
 
     // Folder inside the Artemis folder of LOCALAPPDATA and prefix of the file name.
@@ -115,6 +121,14 @@ namespace Engine::Render::DrawCapture::System
             if (record.IsDifference)
             {
                 this->KeepShadowCopies(record);
+
+                // The state the recipe emits with, read now because it is the state of this draw (a draw that cannot be in the recipe is not read).
+                if (m_IsRecipe && ExcludeRecipeDraw(record) == RecipeExclusion::None && CanKeepRecipeDraw(m_RecipeDraws.size()))
+                {
+                    Microsoft::WRL::ComPtr<ID3D11DeviceContext1> context1{};
+                    context->QueryInterface(IID_PPV_ARGS(context1.GetAddressOf()));
+                    m_RecipeDraws.emplace(record.Position, CaptureRecipeDraw(context, context1.Get(), arguments, record));
+                }
 
                 const StageDecision decision{ DecideStaging(pass, m_Result.StagedDraws, m_Ledger.Bytes) };
                 if (decision == StageDecision::Stage)
@@ -305,11 +319,18 @@ namespace Engine::Render::DrawCapture::System
             m_Ledger = StagingLedger{};
             m_Shadows = {};
             m_BufferInfos = {};
+            m_IsRecipe = false;
+            m_RecipeDraws.clear();
         }
 
         const std::optional<std::uint32_t> requested{ m_DrawCaptureStore.TakeRequest() };
+        const bool isRecipe{ requested.has_value() && m_DrawCaptureStore.TakeRecipeRequested() };
         const bool isRunning{ IsCaptureRunning(m_Progress.State) };
-        if (requested && !isRunning) m_Target = *requested;
+        if (requested && !isRunning)
+        {
+            m_Target = *requested;
+            m_IsRecipe = isRecipe;
+        }
 
         const ObjectHide request{ m_PuppetRequestStore.GetHideRequest() };
         const ObjectHide applied{ m_PuppetRequestStore.GetHideApplied() };
@@ -361,6 +382,7 @@ namespace Engine::Render::DrawCapture::System
             m_Ledger = StagingLedger{};
             m_Shadows = {};
             m_BufferInfos = {};
+            m_RecipeDraws.clear();
             break;
         case DrawCaptureState::FrameB:
             m_Result.FrameB.clear();
@@ -401,7 +423,23 @@ namespace Engine::Render::DrawCapture::System
             m_Result = DrawCaptureResult{};
             m_Shadows = {};
             m_BufferInfos = {};
+            m_RecipeDraws.clear();
         }
+    }
+
+    auto DrawCaptureService::PublishRecipe() -> void
+    {
+        RecipeCapture capture{ .Target = m_Target, .Analysis = std::move(m_Result.Analysis), .Copies = std::move(m_Result.Copies) };
+        for (DrawRecord& record : m_Result.FrameC)
+        {
+            if (!record.IsDifference) continue;
+
+            const auto found{ m_RecipeDraws.find(record.Position) };
+            capture.Draws.push_back(found != m_RecipeDraws.end() ? std::move(found->second) : RecipeDraw{});
+            capture.Records.push_back(std::move(record));
+        }
+
+        m_DrawCaptureStore.PutRecipeCapture(std::move(capture));
     }
 
     auto DrawCaptureService::Finish() -> void
@@ -434,6 +472,9 @@ namespace Engine::Render::DrawCapture::System
 
         m_DrawCaptureStore.PublishStatus(DrawCaptureStatus{ .State = DrawCaptureState::Done, .DrawsA = summary.DrawsA, .DrawsB = summary.DrawsB,
             .DrawsC = summary.DrawsC, .Difference = summary.DifferenceAB, .Path = path });
+        if (m_IsRecipe) this->PublishRecipe();
+        m_IsRecipe = false;
+        m_RecipeDraws.clear();
         m_Result = DrawCaptureResult{};
         m_Ledger = StagingLedger{};
         m_Shadows = {};
