@@ -101,6 +101,14 @@ export namespace Engine::Base::Puppet::Type
     // TEMPORAL RE-G1e (A22 sec. 12): inside a slot the tag of the model is at +8 and five vec3 (origin and axes of the object, raw: the pose does not
     // use them) from +0xC to the matrices at +0x48. The first byte of a frame is its validity mark (1 once SimulationTicks closed it), which the probe never writes.
     inline constexpr std::uintptr_t k_InterpolationSlotTagOffset{ 0x8 };
+
+    // From an object to the tag of its render model (RE-G2c, D424): the datum starts with the tag of its definition, the definition of
+    // every object type has its model (hlmt) reference at 0x64 and the model its render model (mode) reference at 0. A tag reference keeps
+    // the tag at 0xC. The u32 at +8 of the interpolation slot was measured 0xFFFFFFFF for a spartan, so it is not the model.
+    inline constexpr std::uintptr_t k_ObjectDefinitionTagOffset{ 0x0 };
+    inline constexpr std::uintptr_t k_DefinitionModelOffset{ 0x64 };
+    inline constexpr std::uintptr_t k_ModelRenderModelOffset{ 0x0 };
+    inline constexpr std::uintptr_t k_TagReferenceTagOffset{ 0xC };
     inline constexpr std::uintptr_t k_InterpolationSlotVectorsOffset{ 0xC };
     inline constexpr std::size_t k_InterpolationSlotVectorCount{ 5 };
     inline constexpr std::uintptr_t k_InterpolationFrameValidOffset{ 0 };
@@ -346,6 +354,9 @@ export namespace Engine::Base::Puppet::Type
     {
         std::uintptr_t Address{ 0 };
         std::size_t Count{ 0 };
+
+        // The datum of the object in the mirror.
+        std::uintptr_t Datum{ 0 };
     };
 
     // All the node matrices of an object in the mirror the render reads, and the tag of its model in the interpolation slot (TEMPORAL RE-G2c, D424).
@@ -353,7 +364,7 @@ export namespace Engine::Base::Puppet::Type
     {
         bool IsRead{ false };
 
-        // The tag of the model (u32 at +8 of the slot of the current frame), 0 when the slot does not hold the object.
+        // The tag of the render model (mode) of the object: datum -> definition -> model (hlmt) -> render model, 0 when not found.
         std::uint32_t ModelTag{ 0 };
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Matrices{};
     };
