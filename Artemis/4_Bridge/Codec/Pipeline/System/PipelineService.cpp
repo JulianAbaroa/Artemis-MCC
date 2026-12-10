@@ -70,6 +70,7 @@ namespace Bridge::Codec::Pipeline::System
     auto PipelineService::RunLight(const Snapshot& snapshot) -> void
     {
         m_Tables.m_LightObjectService.UpdateObjectTable(snapshot);
+        if (snapshot.IsPoseSample) m_Tables.m_LightPlayerService.UpdatePlayerTable(snapshot);
         m_Tables.m_LightGameService.Update(snapshot);
         m_Environment.m_FlagPassService.Update();
     }

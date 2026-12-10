@@ -287,12 +287,10 @@ namespace Blam::Runtime::Object::System
 
         object.Multiplayer = this->ReadMultiplayer(datum);
 
-        // note: The flag pass of a light snapshot reads neither the skeleton nor the damage of a weapon.
-        if (!isLight)
-        {
-            this->ReadBoneMatrixTable(datum, object);
-            this->ReadDamageSectionTable(datum, object);
-        }
+        // note: The flag pass of a light snapshot does not read the damage of a weapon. The skeleton is read always: the pose frame of a sample tick
+        // needs the matrices of the flags, and a weapon that did not change would not be read again on that tick (D432).
+        this->ReadBoneMatrixTable(datum, object);
+        if (!isLight) this->ReadDamageSectionTable(datum, object);
 
         switch (object.Profile.ObjectKind)
         {

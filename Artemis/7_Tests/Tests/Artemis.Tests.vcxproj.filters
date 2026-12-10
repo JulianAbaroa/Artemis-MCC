@@ -141,6 +141,9 @@
     <ClCompile Include="Engine\PoseBenchTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Engine\PoseLightTests.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Engine\SnapshotBenchTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>

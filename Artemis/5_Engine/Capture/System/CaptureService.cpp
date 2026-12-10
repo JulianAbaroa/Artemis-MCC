@@ -4,11 +4,15 @@ import Common.Engine.Type;
 import Engine.Base.Action.Type;
 import Blam.Layout.Action.Type;
 import Blam.Layout.Object.Type;
+import Blam.Layout.Snapshot.System;
 import std;
 
 namespace
 {
+    using Blam::Layout::Snapshot::System::IsPoseSample;
+    using Blam::Layout::Snapshot::System::SelectPoseObjects;
     using Blam::Layout::Snapshot::Type::IsLightRegion;
+    using Blam::Layout::Snapshot::Type::RawObject;
     using Blam::Layout::Snapshot::Type::Region;
     using Blam::Layout::Snapshot::Type::RegionSize;
     using Blam::Layout::Snapshot::Type::k_LightKindId;
@@ -20,7 +24,9 @@ namespace
     using Blam::Layout::Action::Type::Size::k_PlayerActionSize;
     using Engine::Base::Action::Type::AppliedActions;
 
+    using Common::Engine::Type::k_HandleIndexMask;
     using Common::Engine::Type::k_MaxObjects;
+    using Common::Engine::Type::k_SaltShift;
     using Common::Engine::Type::k_MaxPlayers;
     using Blam::Layout::Object::Type::Constant::k_ThreadContextObjectDataOffset;
     using Blam::Layout::Object::Type::Constant::k_ThreadContextTelemetryDataOffset;
@@ -72,6 +78,7 @@ namespace Engine::Capture::System
 
         snapshot->TeardownEpoch = epoch;
         snapshot->IsLight = false;
+        snapshot->IsPoseSample = false;
         snapshot->HasThreadContext = threadContext != 0;
         snapshot->HasObjectTable = objectTableBase != 0;
 
@@ -109,7 +116,7 @@ namespace Engine::Capture::System
         return snapshot;
     }
 
-    auto CaptureService::CaptureLight() -> std::shared_ptr<const Snapshot>
+    auto CaptureService::CaptureLight(std::uint32_t sampleEveryTicks) -> std::shared_ptr<const Snapshot>
     {
         const std::uint64_t epoch{ m_LifecycleStore.GetTeardownEpoch() };
         const std::shared_ptr<Snapshot> snapshot{ this->AcquireSnapshot(epoch) };
@@ -124,7 +131,9 @@ namespace Engine::Capture::System
         snapshot->HasThreadContext = threadContext != 0;
         snapshot->HasObjectTable = objectTableBase != 0;
 
-        if (objectTableBase != 0) this->CopyObjects(*snapshot, threadContext, objectTableBase, true);
+        snapshot->IsPoseSample = false;
+
+        const std::uint32_t slotLimit{ objectTableBase != 0 ? this->CopyObjects(*snapshot, threadContext, objectTableBase, true) : 0 };
 
         const auto contextPointer = [&](std::size_t offset) -> std::uintptr_t
         {
@@ -142,6 +151,8 @@ namespace Engine::Capture::System
 
         const std::uintptr_t megaloObjects{ contextPointer(k_ThreadContextMegaloObjectsOffset) };
         this->CopyRegion(*snapshot, RegionId::MegaloObjects, megaloObjects != 0 ? reader.Read<std::uintptr_t>(megaloObjects, k_DataArrayData) : 0);
+
+        if (objectTableBase != 0 && IsPoseSample(*snapshot, sampleEveryTicks)) this->CopyPoseObjects(*snapshot, objectTableBase, slotLimit);
 
         return snapshot;
     }
@@ -206,7 +217,7 @@ namespace Engine::Capture::System
         m_Log.Message("[CaptureService] INFO: Table capacities checked: objects {}, players {}.", objectCapacity, playerCapacity);
     }
 
-    auto CaptureService::CopyObjects(Snapshot& snapshot, std::uintptr_t threadContext, std::uintptr_t tableBase, bool isLight) -> void
+    auto CaptureService::CopyObjects(Snapshot& snapshot, std::uintptr_t threadContext, std::uintptr_t tableBase, bool isLight) -> std::uint32_t
     {
         auto& reader = m_MemoryReaderService;
 
@@ -227,29 +238,63 @@ namespace Engine::Capture::System
 
         const std::uint32_t slotLimit{ ObjectSlotLimit(capacity, firstUnused) };
 
-        for (std::uint32_t index{ 0 }; index < slotLimit; ++index)
+        for (std::uint32_t index{ 0 }; index < slotLimit; ++index) this->CopyEntry(snapshot, tableBase, index, isLight);
+
+        return slotLimit;
+    }
+
+    auto CaptureService::CopyEntry(Snapshot& snapshot, std::uintptr_t tableBase, std::uint32_t index, bool isLightOnly) -> bool
+    {
+        auto& reader = m_MemoryReaderService;
+
+        std::uintptr_t entryAddress{ tableBase + (index * k_EntrySize) };
+
+        std::uint16_t salt{ reader.Read<std::uint16_t>(entryAddress, k_EntrySaltOffset) };
+        if (salt == 0) return false;
+
+        std::uint8_t kindId{ reader.Read<std::uint8_t>(entryAddress, k_EntryKindOffset) };
+        if (isLightOnly && kindId != k_LightKindId) return false;
+
+        std::uintptr_t address{ reader.Read<std::uintptr_t>(entryAddress, k_EntryAddressOffset) };
+        if (address == 0) return false;
+
+        std::uint16_t datumSize{ reader.Read<std::uint16_t>(entryAddress, k_EntryDatumSizeOffset) };
+        if (datumSize < k_MinDatumSize) return false;
+
+        // The datum is read straight into the arena of the snapshot.
+        const std::uint32_t handle{ (static_cast<std::uint32_t>(salt) << 16) | index };
+        const std::optional<std::span<std::uint8_t>> bytes{ snapshot.RawObjects.Emplace(handle, address, kindId, datumSize) };
+        if (!bytes) return false;
+
+        if (!reader.ReadRaw(address, bytes->data(), datumSize))
         {
-            std::uintptr_t entryAddress{ tableBase + (index * k_EntrySize) };
-
-            std::uint16_t salt{ reader.Read<std::uint16_t>(entryAddress, k_EntrySaltOffset) };
-            if (salt == 0) continue;
-
-            std::uint8_t kindId{ reader.Read<std::uint8_t>(entryAddress, k_EntryKindOffset) };
-            if (isLight && kindId != k_LightKindId) continue;
-
-            std::uintptr_t address{ reader.Read<std::uintptr_t>(entryAddress, k_EntryAddressOffset) };
-            if (address == 0) continue;
-
-            std::uint16_t datumSize{ reader.Read<std::uint16_t>(entryAddress, k_EntryDatumSizeOffset) };
-            if (datumSize < k_MinDatumSize) continue;
-
-            // The datum is read straight into the arena of the snapshot.
-            const std::uint32_t handle{ (static_cast<std::uint32_t>(salt) << 16) | index };
-            const std::optional<std::span<std::uint8_t>> bytes{ snapshot.RawObjects.Emplace(handle, address, kindId, datumSize) };
-            if (!bytes) continue;
-
-            if (!reader.ReadRaw(address, bytes->data(), datumSize)) snapshot.RawObjects.PopLast();
+            snapshot.RawObjects.PopLast();
+            return false;
         }
+        return true;
+    }
+
+    auto CaptureService::CopyPoseObjects(Snapshot& snapshot, std::uintptr_t tableBase, std::uint32_t slotLimit) -> void
+    {
+        this->CopyRegion(snapshot, RegionId::PlayerArray, m_CaptureStore.GetPlayerTableBase());
+        if (!snapshot.IsCaptured(RegionId::PlayerArray)) return;
+
+        snapshot.IsPoseSample = true;
+
+        SelectPoseObjects(snapshot.Regions[static_cast<std::size_t>(RegionId::PlayerArray)].Bytes, [&](std::uint32_t handle) -> std::span<const std::uint8_t>
+        {
+            if (const RawObject* existing{ snapshot.RawObjects.Find(handle) }) return existing->Bytes;
+
+            const std::uint32_t index{ handle & k_HandleIndexMask };
+            if (index >= slotLimit) return {};
+
+            // A slot reused under another salt does not hold this handle.
+            const std::uint16_t salt{ m_MemoryReaderService.Read<std::uint16_t>(tableBase + (index * k_EntrySize), k_EntrySaltOffset) };
+            if (salt != (handle >> k_SaltShift) || !this->CopyEntry(snapshot, tableBase, index, false)) return {};
+
+            const RawObject* added{ snapshot.RawObjects.Find(handle) };
+            return added != nullptr ? added->Bytes : std::span<const std::uint8_t>{};
+        });
     }
 
     auto CaptureService::CopyRegion(Snapshot& snapshot, RegionId id, std::uintptr_t address) -> void

@@ -1,5 +1,8 @@
 export module Blam.Layout.Snapshot.System;
 
+import Common.Engine.Type;
+import Blam.Layout.Object.Type;
+import Blam.Layout.Player.Type;
 import Blam.Layout.Snapshot.Type;
 import std;
 
@@ -7,7 +10,81 @@ export namespace Blam::Layout::Snapshot::System
 {
     // return: The light snapshot (Snapshot::IsLight) of a full one: the same flags, the objects of kind k_LightKindId in their order and the regions
     // IsLightRegion says, with the same content CaptureService::CaptureLight copies from the game. The other regions are empty.
-    auto MakeLight(const Type::Snapshot& full) -> Type::Snapshot;
+    // param sampleEveryTicks: The period of the pose samples in game ticks (D431), 0 for none. See IsPoseSample.
+    // note: On a pose sample tick the light snapshot also holds the pose objects (SelectPoseObjects) and the region PlayerArray (IsPoseSample).
+    auto MakeLight(const Type::Snapshot& full, std::uint32_t sampleEveryTicks = 0) -> Type::Snapshot;
+
+    // return: Whether the tick of the TimeGlobals of the snapshot is a pose sample tick: the period is not 0 and the engine tick is a multiple of it.
+    // note: The capture and MakeLight decide with this one function.
+    auto IsPoseSample(const Type::Snapshot& snapshot, std::uint32_t sampleEveryTicks) -> bool;
+
+    // Walks the objects the pose frame of a tick needs besides the weapons (D432): for each player slot in use with a live biped, the biped, the
+    // object it is attached to and the chain of its children (ChildHandle, NextSiblingHandle, recursively), as BuildPoseFrame walks them.
+    // param players: The bytes of the region PlayerArray.
+    // param copy: Called with each handle to visit. It returns the bytes of the datum of the object, and the same bytes again when it is called for a
+    // handle it already copied. It returns nothing when no live object has that handle, which ends the chain it was walking.
+    // note: A handle is visited more than once only when the links make a loop, and the walk stops after k_MaxObjects visits.
+    template <typename Copy>
+    auto SelectPoseObjects(std::span<const std::uint8_t> players, Copy&& copy) -> void
+    {
+        using Common::Engine::Type::k_MaxObjects;
+        using Common::Engine::Type::k_MaxPlayers;
+        using Common::Engine::Type::k_NoHandle;
+        using Blam::Layout::Player::Type::Size::k_Base;
+        namespace ObjeOffset = Blam::Layout::Object::Type::Obje::Offset;
+        namespace PlayerOffset = Blam::Layout::Player::Type::Offset;
+
+        const auto ReadHandleAt = [](std::span<const std::uint8_t> bytes, std::size_t offset) -> std::uint32_t
+        {
+            if (offset + sizeof(std::uint32_t) > bytes.size()) return k_NoHandle;
+
+            std::uint32_t handle{};
+            std::memcpy(&handle, bytes.data() + offset, sizeof(handle));
+            return handle;
+        };
+
+        std::uint32_t budget{ k_MaxObjects };
+
+        const auto walkChain = [&](auto& self, std::uint32_t first) -> void
+        {
+            std::uint32_t handle{ first };
+            while (handle != k_NoHandle && budget > 0)
+            {
+                --budget;
+                const std::span<const std::uint8_t> datum{ copy(handle) };
+                if (datum.empty()) return;
+
+                self(self, ReadHandleAt(datum, ObjeOffset::k_ChildHandle));
+                handle = ReadHandleAt(datum, ObjeOffset::k_NextSiblingHandle);
+            }
+        };
+
+        for (std::size_t index{ 0 }; index < k_MaxPlayers && budget > 0; ++index)
+        {
+            const std::size_t entry{ index * k_Base };
+            if (entry + k_Base > players.size()) break;
+
+            std::uint16_t salt{};
+            std::memcpy(&salt, players.data() + entry + PlayerOffset::k_Handle, sizeof(salt));
+            if (salt == 0) continue;
+
+            const std::uint32_t biped{ ReadHandleAt(players, entry + PlayerOffset::k_AliveBipedHandle) };
+            if (biped == k_NoHandle) continue;
+
+            --budget;
+            const std::span<const std::uint8_t> datum{ copy(biped) };
+            if (datum.empty()) continue;
+
+            const std::uint32_t parent{ ReadHandleAt(datum, ObjeOffset::k_ParentHandle) };
+            if (parent != k_NoHandle && budget > 0)
+            {
+                --budget;
+                copy(parent);
+            }
+
+            walkChain(walkChain, ReadHandleAt(datum, ObjeOffset::k_ChildHandle));
+        }
+    }
 
     // Writes the header of a .sdump file (D202).
     // param bridgeLayoutHash: The hash of the layout of the .tdump written beside this file.

@@ -34,6 +34,7 @@ namespace
     using Blam::Layout::Snapshot::Type::SnapshotWriterState;
 
     using Common::Engine::Type::k_HandleIndexMask;
+    using Blam::Layout::Object::Type::Constant::k_TimeGlobalsEngineTickOffset;
     using Blam::Layout::Snapshot::Type::IsLightRegion;
     using Blam::Layout::Snapshot::Type::k_LightKindId;
     using Blam::Layout::Snapshot::Type::k_RegionCount;
@@ -189,7 +190,14 @@ namespace
 
 namespace Blam::Layout::Snapshot::System
 {
-    auto MakeLight(const Type::Snapshot& full) -> Type::Snapshot
+    auto IsPoseSample(const Type::Snapshot& snapshot, std::uint32_t sampleEveryTicks) -> bool
+    {
+        if (sampleEveryTicks == 0 || !snapshot.IsCaptured(RegionId::TimeGlobals)) return false;
+
+        return snapshot.Read<std::uint32_t>(RegionId::TimeGlobals, k_TimeGlobalsEngineTickOffset) % sampleEveryTicks == 0;
+    }
+
+    auto MakeLight(const Type::Snapshot& full, std::uint32_t sampleEveryTicks) -> Type::Snapshot
     {
         Type::Snapshot light{};
         light.HasThreadContext = full.HasThreadContext;
@@ -209,6 +217,25 @@ namespace Blam::Layout::Snapshot::System
         {
             if (IsLightRegion(static_cast<RegionId>(index))) light.Regions[index] = full.Regions[index];
         }
+
+        if (!IsPoseSample(full, sampleEveryTicks) || !full.IsCaptured(RegionId::PlayerArray)) return light;
+
+        light.IsPoseSample = true;
+        light.Regions[static_cast<std::size_t>(RegionId::PlayerArray)] = full.Regions[static_cast<std::size_t>(RegionId::PlayerArray)];
+
+        SelectPoseObjects(light.Regions[static_cast<std::size_t>(RegionId::PlayerArray)].Bytes, [&](std::uint32_t handle) -> std::span<const std::uint8_t>
+        {
+            if (const RawObject* existing{ light.RawObjects.Find(handle) }) return existing->Bytes;
+
+            const RawObject* object{ full.RawObjects.Find(handle) };
+            if (object == nullptr) return {};
+
+            const std::optional<std::span<std::uint8_t>> bytes{ light.RawObjects.Emplace(object->Handle, object->Address, object->KindId, object->Bytes.size()) };
+            if (!bytes) return {};
+
+            std::memcpy(bytes->data(), object->Bytes.data(), object->Bytes.size());
+            return *bytes;
+        });
 
         return light;
     }

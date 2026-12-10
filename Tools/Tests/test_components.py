@@ -467,8 +467,8 @@ def test_the_order_of_the_tick_lives_in_the_pipeline_service():
     tests = Read("Artemis/7_Tests/Tests/Perception/PipelineTests.cpp")
     assert not PIPELINE_STEP.search(tests), PIPELINE_STEP.search(tests).group(0)
     assert "m_PipelineService.Run(" in tests
-    # Every service call of Run and RunLight (26 before F4.1, 27 with the Views of the agents, 25 once F4.2 part B removed the Self and Raycast calls, 26 with the light path: LightObjectService, LightGameService and FlagPassService).
-    assert len(PIPELINE_STEP.findall(Read(PIPELINE_SERVICE + ".cpp"))) == 26
+    # Every service call of Run and RunLight (26 before F4.1, 27 with the Views of the agents, 25 once F4.2 part B removed the Self and Raycast calls, 26 with the light path: LightObjectService, LightGameService and FlagPassService, 27 with the LightPlayerService of the pose sample, D432).
+    assert len(PIPELINE_STEP.findall(Read(PIPELINE_SERVICE + ".cpp"))) == 27
 
 
 def test_the_tdump_format_lives_in_bridge_codec_not_in_the_ui():

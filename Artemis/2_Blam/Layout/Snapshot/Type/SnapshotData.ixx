@@ -31,6 +31,10 @@ export namespace Blam::Layout::Snapshot::Type
         // ticks the pipeline does not run. The full pipeline never runs on one.
         bool IsLight{};
 
+        // A light snapshot of a pose sample tick (D432): besides the light content it holds the region PlayerArray and the objects of the live player
+        // bipeds, their parent and the chain of their children, so the pose frame of the tick can be built from it.
+        bool IsPoseSample{};
+
         // Teardown epoch of the engine (LifecycleStore) when the capture began, so the services that report once per map load can tell
         // a new load without touching the engine. 0 in recordings.
         std::uint64_t TeardownEpoch{};
