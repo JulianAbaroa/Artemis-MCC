@@ -16,6 +16,7 @@ import Blam.Runtime.Game.System;
 import Blam.Runtime.Object.System;
 import Blam.Runtime.Object.Type;
 import Blam.Runtime.Object.State;
+import Blam.Runtime.Pose.System;
 import Bridge.Codec.Pipeline.System;
 import Perception.Flags.System;
 import Tests.Support.Bench;
@@ -319,6 +320,7 @@ namespace
             m_Snapshot = &snapshot;
             m_Alive.Add(static_cast<double>(snapshot.RawObjects.Size()));
             m_IsReplicaPending = false;
+            m_IsExtraPending = false;
 
             // The replica of the dirty pass and of the bone and damage stores runs on every record, like production, so its copies and
             // tables are those of the previous tick. It is timed only on the measured records.
@@ -329,6 +331,7 @@ namespace
             {
                 this->MeasureCapture(snapshot);
                 this->MeasureLight(chain);
+                this->MeasureExtendedLight();
                 this->MeasureObjectTable(chain, snapshot);
             }
 
@@ -346,6 +349,7 @@ namespace
         auto After(const Chain& chain) -> void
         {
             const bool isMeasured{ m_IsReplicaPending };
+            if (m_IsExtraPending) this->MeasurePoseFrame(chain);
             if (isMeasured) this->VerifyObjectTable(chain);
             this->ReplicaRowsPass(chain, isMeasured);
         }
@@ -393,6 +397,14 @@ namespace
             add(TimeRow("L3 sum L0 + L1 + L2 (target: under 50 us)", m_L3));
             add(CounterRow("L0 objects in the light snapshot", m_LObjects));
             add(CounterRow("L2 flags built", m_LFlags));
+            add("");
+            add("Extended light tick (D432), bench-only replica of what CaptureLight would copy besides L0 (PlayerArray + live player bipeds + children chain + parent, whole datums) and the AI side of a sample:");
+            add(TimeRow("X0 extra copy (us per sample tick)", m_X0));
+            add(TimeRow("X1 decode of the bone matrices of the extra objects (AI)", m_X1));
+            add(TimeRow("X2 BuildPoseFrame (AI, on the tables of the full chain)", m_XPose));
+            add(CounterRow("X0 extra bytes copied (PlayerArray + datums)", m_XBytes));
+            add(CounterRow("X0 extra objects", m_XObjects));
+            add(CounterRow("X2 objects of the PoseFrame", m_XPoseObjects));
             add("");
             add("ObjectTable stage:");
             add(TimeRow("O0 stage ObjectTable (production, every record)", m_Stages[0]));
@@ -517,6 +529,12 @@ namespace
         Series m_O2Assign{}, m_O2Pointer{}, m_O2Destroy{};
         std::vector<std::string> m_Notes{};
 
+        // Extended light tick (D432): the extra copy of the light tick of a sample, written as CaptureLight would, and the PoseFrame of the AI side.
+        Snapshot m_Extra{};
+        BoneMatricesStore m_ExtraBones{};
+        bool m_IsExtraPending{};
+        Series m_X0{}, m_X1{}, m_XBytes{}, m_XObjects{}, m_XPose{}, m_XPoseObjects{};
+
         auto Note(std::string text) -> void
         {
             if (m_Notes.size() < 20) m_Notes.push_back(std::move(text));
@@ -608,6 +626,111 @@ namespace
             m_L3.Add(captureUs + decodeUs + flagsUs);
             m_LObjects.Add(static_cast<double>(light->RawObjects.Size()));
             m_LFlags.Add(static_cast<double>(flags.Flags.size()));
+        }
+
+        // Copies the datum of the handle into m_Extra as the extended CaptureLight would.
+        // return: The copied object, or null when the slot does not hold that handle or the datum could not be read.
+        auto CopyExtra(std::uint32_t handle, std::uintptr_t tableBase) -> const RawObject*
+        {
+            const std::uintptr_t entryAddress{ tableBase + ((handle & k_HandleIndexMask) * k_EntrySize) };
+            if (m_Reader.Read<std::uint16_t>(entryAddress, k_EntrySaltOffset) != (handle >> k_SaltShift)) return nullptr;
+
+            const RawObject* existing{ m_Extra.RawObjects.Find(handle) };
+            if (existing != nullptr) return existing;
+
+            const std::uintptr_t address{ m_Reader.Read<std::uintptr_t>(entryAddress, k_EntryAddressOffset) };
+            const std::uint16_t datumSize{ m_Reader.Read<std::uint16_t>(entryAddress, k_EntryDatumSizeOffset) };
+            if (address == 0 || datumSize < k_MinDatumSize) return nullptr;
+
+            const std::uint8_t kindId{ m_Reader.Read<std::uint8_t>(entryAddress, k_EntryKindOffset) };
+            const std::optional<std::span<std::uint8_t>> bytes{ m_Extra.RawObjects.Emplace(handle, address, kindId, datumSize) };
+            if (!bytes) return nullptr;
+
+            if (!m_Reader.ReadRaw(address, bytes->data(), datumSize))
+            {
+                m_Extra.RawObjects.PopLast();
+                return nullptr;
+            }
+            return m_Extra.RawObjects.Find(handle);
+        }
+
+        // Copies a chain of siblings and, recursively, the children of each.
+        auto CopyExtraChain(std::uint32_t first, std::uintptr_t tableBase) -> void
+        {
+            std::uint32_t handle{ first };
+            for (std::uint32_t visited{ 0 }; visited < k_MaxObjects && handle != k_NoHandle; ++visited)
+            {
+                const RawObject* child{ this->CopyExtra(handle, tableBase) };
+                if (child == nullptr) return;
+
+                this->CopyExtraChain(child->Read<std::uint32_t>(ObjeOffset::k_ChildHandle), tableBase);
+                handle = child->Read<std::uint32_t>(ObjeOffset::k_NextSiblingHandle);
+            }
+        }
+
+        // Times the extra copy of the extended light tick over the memory MeasureCapture just loaded, and the decode of the bone matrices of what it copied.
+        // note: Bench-only replica: CaptureService has no such copy yet. The weapons (light kind) are already in the light snapshot, so they are not counted.
+        auto MeasureExtendedLight() -> void
+        {
+            const std::uintptr_t tableBase{ m_Store.GetObjectTableBase() };
+            const std::uintptr_t playerBase{ m_Store.GetPlayerTableBase() };
+            if (tableBase == 0 || playerBase == 0) return;
+
+            auto start{ steady_clock::now() };
+            m_Extra.RawObjects.Clear();
+            Region& players{ m_Extra.Regions[static_cast<std::size_t>(RegionId::PlayerArray)] };
+            players.OriginalAddress = playerBase;
+            players.Bytes.resize(RegionSize(RegionId::PlayerArray));
+            if (!m_Reader.ReadRaw(playerBase, players.Bytes.data(), players.Bytes.size())) return;
+
+            for (std::size_t index{ 0 }; index < k_MaxPlayers; ++index)
+            {
+                const std::size_t entry{ index * k_Base };
+                std::uint16_t playerHandle{};
+                std::uint32_t bipedHandle{};
+                std::memcpy(&playerHandle, players.Bytes.data() + entry + PlayerOffset::k_Handle, sizeof(playerHandle));
+                if (playerHandle == 0) continue;
+                std::memcpy(&bipedHandle, players.Bytes.data() + entry + PlayerOffset::k_AliveBipedHandle, sizeof(bipedHandle));
+                if (bipedHandle == k_NoHandle) continue;
+
+                const RawObject* biped{ this->CopyExtra(bipedHandle, tableBase) };
+                if (biped == nullptr) continue;
+
+                this->CopyExtra(biped->Read<std::uint32_t>(ObjeOffset::k_ParentHandle), tableBase);
+                this->CopyExtraChain(biped->Read<std::uint32_t>(ObjeOffset::k_ChildHandle), tableBase);
+            }
+            auto end{ steady_clock::now() };
+            m_X0.Add(Micros(start, end));
+
+            std::size_t bytes{ players.Bytes.size() };
+            start = steady_clock::now();
+            for (const RawObject& object : m_Extra.RawObjects)
+            {
+                bytes += object.Bytes.size();
+                m_ExtraBones.Discard(object.Handle);
+                FillBones(object, object.Handle, m_ExtraBones);
+            }
+            end = steady_clock::now();
+            m_X1.Add(Micros(start, end));
+            m_XBytes.Add(static_cast<double>(bytes) / 1024.0);
+            m_XObjects.Add(static_cast<double>(m_Extra.RawObjects.Size()));
+            m_IsExtraPending = true;
+        }
+
+        // Times BuildPoseFrame on the tables the pipeline just published (the same objects the light tables would hold on a sample tick).
+        auto MeasurePoseFrame(const Chain& chain) -> void
+        {
+            m_IsExtraPending = false;
+            const auto objects{ chain.m_Tables.m_ObjectStore.Acquire() };
+            const auto players{ chain.m_Tables.m_PlayerStore.Acquire() };
+            const auto game{ chain.m_Tables.m_GameStore.Acquire() };
+            if (!objects || !players || !game || m_Snapshot == nullptr) return;
+
+            const auto start{ steady_clock::now() };
+            const auto frame{ Blam::Runtime::Pose::System::BuildPoseFrame(*m_Snapshot, *objects, chain.m_Tables.m_BoneMatricesStore, *players, *game, 1, 1) };
+            const auto end{ steady_clock::now() };
+            m_XPose.Add(Micros(start, end));
+            m_XPoseObjects.Add(static_cast<double>(frame.Objects.size()));
         }
 
         auto MeasureCapture(const Snapshot& snapshot) -> void
