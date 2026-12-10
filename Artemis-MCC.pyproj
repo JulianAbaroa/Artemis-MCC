@@ -33,6 +33,7 @@
     <Folder Include="Agent\" />
     <Folder Include="Agent\artemis\" />
     <Folder Include="Agent\artemis\env\" />
+    <Folder Include="Agent\artemis\theater\" />
     <Folder Include="Agent\artemis\train\" />
     <Folder Include="Agent\artemis\training\" />
     <Folder Include="Agent\artemis\web\" />
@@ -81,6 +82,8 @@
     <Compile Include="Agent\artemis\web\server.py" />
     <Compile Include="Agent\artemis\env\__init__.py" />
     <Compile Include="Agent\artemis\env\ctf.py" />
+    <Compile Include="Agent\artemis\theater\__init__.py" />
+    <Compile Include="Agent\artemis\theater\index.py" />
     <Compile Include="Agent\artemis\train\__init__.py" />
     <Compile Include="Agent\artemis\train\plateau.py" />
     <Compile Include="Agent\artemis\train\ppo.py" />
@@ -116,6 +119,7 @@
     <Compile Include="Tools\Tests\test_bridge_preset.py" />
     <Compile Include="Tools\Tests\test_bridge_setup.py" />
     <Compile Include="Tools\Tests\test_ctf.py" />
+    <Compile Include="Tools\Tests\test_theater_index.py" />
     <Compile Include="Tools\Tests\test_ctf_golden.py" />
     <Compile Include="Tools\Tests\test_generators.py" />
     <Compile Include="Tools\Tests\test_generate_icons.py" />

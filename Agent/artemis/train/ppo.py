@@ -13,6 +13,8 @@ import numpy as np
 import torch
 from torch import nn
 
+from ..semantic import Event
+
 
 @dataclass
 class PpoConfig:
@@ -111,6 +113,8 @@ class Ppo:
         self.update_index = 0
         self.episode_events = {}
         self.episode_started = time.time()
+        # (match_id, GameTick) of the first tick of the episode (D430), None when the environment has no clock.
+        self.episode_start = None
         self.metrics = None
         self.completed = 0
         # The "episode" rows written so far (update, seconds, terminated...), what a stop rule reads (plateau.py).
@@ -121,6 +125,7 @@ class Ppo:
         self.episode_returns = {h: 0.0 for h in self.observations}
         self.episode_events = {h: {} for h in self.observations}
         self.episode_started = time.time()
+        self.episode_start = getattr(self.env, "clock", None)
 
     def _write_metrics(self, row):
         if row["kind"] == "episode":
@@ -165,11 +170,20 @@ class Ppo:
             self.global_step += 1
             if any(terminated.values()) or any(truncated.values()):
                 self.finished += list(self.episode_returns.values())
+                # D430: where the episode lies in the match, for the index of the theater. A cut by another match (D372) keeps the
+                # match_id of its start and the tick of its last tick: the clock of the env stays in the old match.
+                start, end = self.episode_start, getattr(self.env, "clock", None)
                 self._write_metrics({"kind": "episode", "time": time.time(), "update": self.update_index,
+                                     "pid": getattr(self.bridge, "pid", None),
+                                     "match_id": start[0] if start else None,
+                                     "tick_start": start[1] if start else None,
+                                     "tick_end": end[1] if end else None,
                                      "step": self.global_step, "episode": len(self.finished),
                                      "seconds": round(time.time() - self.episode_started, 2),
                                      "terminated": any(terminated.values()),
-                                     "agents": {str(h): {"return": round(r, 4), "events": self.episode_events.get(h, {})}
+                                     "agents": {str(h): {"return": round(r, 4), "events": self.episode_events.get(h, {}),
+                                                         "took": Event.FlagTaken.name in self.episode_events.get(h, {}),
+                                                         "captured": Event.FlagCaptured.name in self.episode_events.get(h, {})}
                                                 for h, r in self.episode_returns.items()}})
                 self._start_episode()
             else:
