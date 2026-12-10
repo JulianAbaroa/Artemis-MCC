@@ -38,6 +38,11 @@ export namespace Engine::Render::DrawCapture::State
         auto SetPlacement(GhostPlacement placement) -> void;
         auto GetPlacement() const -> GhostPlacement;
 
+        // IN.1 C: draws the ghosts of each draw in batches with one instanced call (the vertex shaders patched to read the palette of their instance) and not with a call
+        // per ghost. Off by default.
+        auto SetInstanced(bool isInstanced) -> void;
+        auto IsInstanced() const -> bool;
+
         // Asks for the dump of the vertex shaders of the recipe (IN.1 B). The render thread takes the request at its next Present.
         auto RequestShaderDump() -> void;
         auto TakeShaderDumpRequest() -> bool;
@@ -50,6 +55,7 @@ export namespace Engine::Render::DrawCapture::State
         // The switches of the panel: a whole shape or a single draw of the recipe left out of the emission (all on by default, forgotten when a recipe is made).
         auto SetShapeEnabled(std::uint32_t shape, bool isEnabled) -> void;
         auto SetDrawEnabled(std::uint32_t shape, std::uint32_t draw, bool isEnabled) -> void;
+        auto SetDrawOldPath(std::uint32_t shape, std::uint32_t draw, bool isOldPath) -> void;
         auto ClearSwitches() -> void;
         auto GetSwitches() const -> RecipeSwitches;
 
@@ -63,6 +69,7 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<bool> m_IsEmitting{ false };
         std::atomic<bool> m_IsHideTarget{ false };
         std::atomic<bool> m_IsShaderDumpRequested{ false };
+        std::atomic<bool> m_IsInstanced{ false };
         std::atomic<GhostPlacement> m_Placement{ GhostPlacement::Line };
         std::atomic<std::uint32_t> m_MissingHooks{ k_RecipeAllHooks };
         std::atomic<std::uint64_t> m_SwitchVersion{ 0 };

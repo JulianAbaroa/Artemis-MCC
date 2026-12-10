@@ -1565,6 +1565,38 @@ export namespace Engine::Render::DrawCapture::Type
     };
 
     // Counters of one frame of the emission, and the average the panel shows.
+    // IN.1 C: why a draw of the recipe is drawn with a call per ghost (the old path) and not with one instanced call per batch of ghosts. None is the draw that is
+    // instanced (or every draw while the instancing is off, which is not a fallback).
+    enum class InstanceFallback : std::uint8_t
+    {
+        None,
+        NoBytecode,
+        PatchRefused,
+        DeviceRefused,
+        SwitchedOff,
+        NotPlain,
+        BadPalette,
+        NoBuffer,
+        VsLive
+    };
+
+    inline constexpr std::size_t k_InstanceFallbackCount{ 9 };
+
+    // What the cache of variants says about one vertex shader at one step: the variant to bind (null when there is none) and why not.
+    struct InstanceVariant
+    {
+        ID3D11VertexShader* Shader{ nullptr };
+        InstanceFallback Reason{ InstanceFallback::None };
+
+        // Set only by the call that made the entry: the caller logs the refusals once.
+        bool IsNew{ false };
+        std::string Detail{};
+    };
+
+    // The palette of the instances is read by the patched shaders at the slot 12 with up to 4096 float4 (the most a constant buffer holds): 65536 bytes.
+    inline constexpr std::uint32_t k_InstanceConstants{ 4096 };
+    inline constexpr std::uint32_t k_InstanceBufferBytes{ 65536 };
+
     struct RecipeFrameCounts
     {
         std::uint32_t Emissions{ 0 };
@@ -1573,6 +1605,14 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t NoSet{ 0 };
         std::uint32_t Ghosts{ 0 };
         std::uint32_t SrvHazards{ 0 };
+
+        // IN.1 C: draw calls made (an instanced batch is one), the batches, the ghost draws that went by instancing and by the old path, and the draws that fell back
+        // to the old path by reason (the instancing was on).
+        std::uint32_t DrawCalls{ 0 };
+        std::uint32_t InstancedBatches{ 0 };
+        std::uint32_t InstancedGhostDraws{ 0 };
+        std::uint32_t OldPathGhostDraws{ 0 };
+        std::array<std::uint32_t, k_InstanceFallbackCount> Fallbacks{};
         double Microseconds{ 0.0 };
     };
 
@@ -1585,6 +1625,7 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t Count{ 0 };
         bool IsEnabled{ true };
         bool HasBytecode{ false };
+        bool IsOldPath{ false };
     };
 
     // What the panel turned off: whole shapes and single draws (shape number in the high half of the key). Not saved.
@@ -1592,6 +1633,9 @@ export namespace Engine::Render::DrawCapture::Type
     {
         std::set<std::uint32_t> ShapesOff{};
         std::set<std::uint64_t> DrawsOff{};
+
+        // IN.1 C: the draws the panel sends to the old path (a call per ghost) even with the instancing on.
+        std::set<std::uint64_t> OldPath{};
     };
 
     inline constexpr auto MakeDrawSwitchKey(std::uint32_t shape, std::uint32_t draw) -> std::uint64_t
@@ -1651,6 +1695,17 @@ export namespace Engine::Render::DrawCapture::Type
         ShaderBytecodeCounts Shaders{};
         std::uint32_t DrawsWithBytecode{ 0 };
         std::string ShaderDumpPath{};
+
+        // IN.1 C: whether the instancing is on, per frame (average of the window) the draw calls, the instanced batches, the ghost draws by each path and the draws
+        // that fell back by reason, and the variants of the vertex shaders the cache holds (made, refused).
+        bool IsInstanced{ false };
+        float DrawCallsPerFrame{ 0.0f };
+        float InstancedBatchesPerFrame{ 0.0f };
+        float InstancedGhostDrawsPerFrame{ 0.0f };
+        float OldPathGhostDrawsPerFrame{ 0.0f };
+        std::array<float, k_InstanceFallbackCount> FallbacksPerFrame{};
+        std::uint32_t VariantsMade{ 0 };
+        std::uint32_t VariantsRefused{ 0 };
 
         // A line the panel shows under the state (why a recipe was refused), or empty.
         std::string Note{};

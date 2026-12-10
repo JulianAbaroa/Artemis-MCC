@@ -55,4 +55,47 @@ export namespace Common::Dxbc::Type
         DxbcError Error{ DxbcError::None };
         DxbcContainer Container{};
     };
+
+    // Why a container was not patched to read the constant buffer of the palette by SV_InstanceID.
+    enum class DxbcPatchError : std::uint8_t
+    {
+        None,
+        BadStep,
+        NotContainer,
+        NoShaderChunk,
+        NotVertexShader,
+        NoInputSignature,
+        UnsupportedSignature,
+        AlreadyInstanced,
+        NoPaletteBuffer,
+        NoTemps,
+        MalformedShader,
+        UnsupportedIndexing,
+        TooManyOperands,
+        InstructionTooLong,
+        NoRegisterLeft
+    };
+
+    // What patching a container gave: Bytes is the new container (checksum written) when Error is None.
+    struct DxbcPatch
+    {
+        DxbcPatchError Error{ DxbcPatchError::None };
+        std::vector<std::byte> Bytes{};
+        std::uint32_t PatchedOperands{ 0 };
+        std::uint32_t AddedInstructions{ 0 };
+        std::uint32_t InstanceRegister{ 0 };
+        std::uint32_t TempRegister{ 0 };
+    };
+
+    // What checking a container found: the first problem, or Valid.
+    enum class DxbcValidation : std::uint8_t
+    {
+        Valid,
+        BadContainer,
+        SizeMismatch,
+        BadChecksum,
+        NoShaderChunk,
+        BadShaderLength,
+        BadTokens
+    };
 }

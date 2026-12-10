@@ -13,5 +13,6 @@ export import :RecipeDecision;
 export import :RecipeObjects;
 export import :GpuTiming;
 export import :ShaderDump;
+export import :InstanceVariants;
 export import :CloneService;
 export import :RecipeService;

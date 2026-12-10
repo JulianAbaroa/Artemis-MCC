@@ -44,6 +44,18 @@ export namespace Engine::Render::DrawCapture::System
     auto DecideEmission(std::span<const Engine::Render::DrawCapture::Type::SegmentShape> shapes, const Engine::Render::DrawCapture::Type::SegmentShape& current,
         bool isNewEpoch, std::uint32_t emittedMask) -> Engine::Render::DrawCapture::Type::EmitChoice;
 
+    // IN.1 C: whether a draw of the recipe may be drawn by instancing (the instancing is on), before its variant of the vertex shader is looked for.
+    // param isOldPath: The panel sent this draw to the old path. isVertexShaderLive: The vertex shader slot of the shape is taken live, so the shader of the draw is not
+    // the one bound and has no variant. kind: How the original draw was made: only DrawIndexed is repeated as one instanced call.
+    // param paletteBytes: The palette of the draw: a whole number of float4 and at most k_InstanceConstants of them. hasBuffer: The buffer of the instances exists.
+    // return: None when it may, or why it may not.
+    auto DecideInstancing(bool isOldPath, bool isVertexShaderLive, Engine::Render::DrawCapture::Type::DrawKind kind, std::size_t paletteBytes, bool hasBuffer)
+        -> Engine::Render::DrawCapture::Type::InstanceFallback;
+
+    // return: How many ghosts go in the next instanced call of a draw whose palette takes stepFloat4s float4: as many as remaining, as many as the 4096 float4 of the
+    // buffer allow. 0 when the palette does not fit even once.
+    auto ChooseInstanceBatch(std::uint32_t stepFloat4s, std::uint32_t remaining) -> std::uint32_t;
+
     // return: The average of the frames of the emission, for the panel: emissions, draws, skipped draws, frames with no set, microseconds per frame and per draw.
     auto SummarizeRecipeFrames(const std::vector<Engine::Render::DrawCapture::Type::RecipeFrameCounts>& frames, Engine::Render::DrawCapture::Type::DrawRecipeStatus status)
         -> Engine::Render::DrawCapture::Type::DrawRecipeStatus;
@@ -56,5 +68,6 @@ export namespace Engine::Render::DrawCapture::System
     auto DescribeMissingHooks(std::uint32_t mask) -> std::string;
 
     auto DescribeRecipeExclusion(Engine::Render::DrawCapture::Type::RecipeExclusion exclusion) -> std::string_view;
+    auto DescribeInstanceFallback(Engine::Render::DrawCapture::Type::InstanceFallback reason) -> std::string_view;
     auto DescribeRecipeState(Engine::Render::DrawCapture::Type::RecipeState state) -> std::string_view;
 }

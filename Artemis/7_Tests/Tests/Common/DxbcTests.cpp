@@ -12,6 +12,11 @@ namespace
 {
     using Common::Dxbc::System::ComputeDxbcChecksum;
     using Common::Dxbc::System::DescribeDxbcError;
+    using Common::Dxbc::System::DescribeDxbcPatchError;
+    using Common::Dxbc::System::PatchInstancing;
+    using Common::Dxbc::System::ValidateDxbc;
+    using Common::Dxbc::Type::DxbcPatchError;
+    using Common::Dxbc::Type::DxbcValidation;
     using Common::Dxbc::System::FormatFourCc;
     using Common::Dxbc::System::ReadDxbc;
     using Common::Dxbc::Type::DxbcError;
@@ -180,4 +185,87 @@ TEST(DxbcTests, AContainerMadeByHandIsReadAndBytesAfterItsSizeAreIgnored)
     EXPECT_TRUE(ComputeDxbcChecksum(std::span<const std::byte>{ bytes }.first(20)).has_value());
     EXPECT_FALSE(DescribeDxbcError(DxbcError::ChunkOutOfRange).empty());
     EXPECT_EQ(FormatFourCc(std::array<char, 4>{ 'A', '\x01', 'z', '~' }), "A?z~");
+}
+
+namespace
+{
+    // The two shapes of the shaders of the recipe: a palette read with a relative index (one index per vertex, three rows each) and one read with immediate indices.
+    const std::string k_SkinnedSource{ "cbuffer SkinningVS : register(b12) { float4 Nodes[210]; };\n"
+        "float4 main(float4 p : POSITION, uint4 b : BLENDINDICES) : SV_Position\n{\n"
+        "    uint i = b.x * 3; uint j = b.y * 3;\n"
+        "    float4 r = Nodes[i + 0] * p.x + Nodes[i + 1] * p.y + Nodes[i + 2] * p.z + Nodes[j + 1] * p.w;\n    return r;\n}\n" };
+    const std::string k_RigidSource{ "cbuffer SkinningVS : register(b12) { float4 Rows[3]; };\n"
+        "float4 main(float4 p : POSITION) : SV_Position\n{\n"
+        "    return float4(dot(p, Rows[0]), dot(p, Rows[1]), dot(p, Rows[2]), 1);\n}\n" };
+}
+
+TEST(DxbcTests, TheValidatorAcceptsACompiledShaderAndRefusesAChangedOne)
+{
+    const std::vector<std::byte> code{ Compile(k_SkinnedSource) };
+    if (code.empty()) GTEST_SKIP() << "No d3dcompiler_47.dll.";
+
+    EXPECT_EQ(ValidateDxbc(code), DxbcValidation::Valid);
+
+    std::vector<std::byte> changed{ code };
+    changed[changed.size() / 2] ^= std::byte{ 0x01 };
+    EXPECT_EQ(ValidateDxbc(changed), DxbcValidation::BadChecksum);
+
+    std::vector<std::byte> longer{ code };
+    longer.push_back(std::byte{ 0 });
+    EXPECT_EQ(ValidateDxbc(longer), DxbcValidation::SizeMismatch);
+    EXPECT_EQ(ValidateDxbc(std::span<const std::byte>{ code.data(), 10 }), DxbcValidation::BadContainer);
+}
+
+TEST(DxbcTests, ARelativeIndexedPaletteIsPatchedToReadByInstance)
+{
+    const std::vector<std::byte> code{ Compile(k_SkinnedSource) };
+    if (code.empty()) GTEST_SKIP() << "No d3dcompiler_47.dll.";
+
+    const auto patch{ PatchInstancing(code, 12, 210) };
+    ASSERT_EQ(patch.Error, DxbcPatchError::None) << DescribeDxbcPatchError(patch.Error);
+    EXPECT_EQ(ValidateDxbc(patch.Bytes), DxbcValidation::Valid);
+    EXPECT_GT(patch.Bytes.size(), code.size());
+    EXPECT_GE(patch.PatchedOperands, 4u);
+    EXPECT_GE(patch.AddedInstructions, 2u);
+    EXPECT_NE(patch.Bytes, code);
+}
+
+TEST(DxbcTests, AnImmediateIndexedPaletteIsPatchedToReadByInstance)
+{
+    const std::vector<std::byte> code{ Compile(k_RigidSource) };
+    if (code.empty()) GTEST_SKIP() << "No d3dcompiler_47.dll.";
+
+    const auto patch{ PatchInstancing(code, 12, 4) };
+    ASSERT_EQ(patch.Error, DxbcPatchError::None) << DescribeDxbcPatchError(patch.Error);
+    EXPECT_EQ(ValidateDxbc(patch.Bytes), DxbcValidation::Valid);
+    EXPECT_EQ(patch.PatchedOperands, 3u);
+    EXPECT_EQ(patch.AddedInstructions, 1u);
+}
+
+TEST(DxbcTests, APatchIsRefusedWithItsReason)
+{
+    const std::vector<std::byte> code{ Compile(k_SkinnedSource) };
+    if (code.empty()) GTEST_SKIP() << "No d3dcompiler_47.dll.";
+
+    EXPECT_EQ(PatchInstancing(code, 12, 0).Error, DxbcPatchError::BadStep);
+    EXPECT_EQ(PatchInstancing(code, 12, 4097).Error, DxbcPatchError::BadStep);
+    EXPECT_EQ(PatchInstancing(code, 13, 4).Error, DxbcPatchError::NoPaletteBuffer);
+    EXPECT_EQ(PatchInstancing(std::span<const std::byte>{ code.data(), 12 }, 12, 4).Error, DxbcPatchError::NotContainer);
+
+    // A second patch finds the instance already read.
+    const auto first{ PatchInstancing(code, 12, 4) };
+    ASSERT_EQ(first.Error, DxbcPatchError::None);
+    EXPECT_EQ(PatchInstancing(first.Bytes, 12, 4).Error, DxbcPatchError::AlreadyInstanced);
+
+    const std::vector<std::byte> own{ Compile("float4 main(uint i : SV_InstanceID) : SV_Position { return float4(i, 0, 0, 1); }") };
+    ASSERT_FALSE(own.empty());
+    EXPECT_EQ(PatchInstancing(own, 12, 4).Error, DxbcPatchError::AlreadyInstanced);
+
+    const std::vector<std::byte> plain{ Compile("float4 main(float4 p : POSITION) : SV_Position { return p; }") };
+    ASSERT_FALSE(plain.empty());
+    EXPECT_EQ(PatchInstancing(plain, 12, 4).Error, DxbcPatchError::NoPaletteBuffer);
+
+    const std::vector<std::byte> pixel{ Compile("float4 main() : SV_Target { return 1; }", "ps_5_0") };
+    ASSERT_FALSE(pixel.empty());
+    EXPECT_NE(PatchInstancing(pixel, 12, 4).Error, DxbcPatchError::None);
 }

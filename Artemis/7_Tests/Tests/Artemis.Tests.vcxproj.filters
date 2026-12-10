@@ -81,6 +81,9 @@
     <ClCompile Include="Engine\DrawRecipeTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Engine\DrawInstancingTests.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Engine\DrawShaderTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>

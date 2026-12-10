@@ -10,6 +10,18 @@ namespace
 
 export namespace Engine::Render::DrawCapture::State
 {
+    // IN.1 C: while one of these lives on a thread, the vertex shaders that thread creates are the mod's own (the instanced variants) and the hook of CreateVertexShader does
+    // not keep them or count them: ShaderBytecodeStore::Add does nothing on that thread.
+    class OwnShaderCreation
+    {
+    public:
+        OwnShaderCreation();
+        ~OwnShaderCreation();
+
+        OwnShaderCreation(const OwnShaderCreation&) = delete;
+        auto operator=(const OwnShaderCreation&) -> OwnShaderCreation& = delete;
+    };
+
     // A copy of the bytecode of each vertex shader the game creates (TEMPORAL IN.1 B, D427), by the pointer the creation returned, so the bytecode of the shaders
     // the recipe draws with can be read later. No reference is held to the shader: when its pointer comes again the new bytecode replaces the old. The copies
     // together may not pass k_ShaderBytecodeMaxBytes: what does not fit is counted and not kept.

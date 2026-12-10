@@ -153,6 +153,9 @@
     <ClCompile Include="Team\Type\Common.Team.Type.ixx">
       <Filter>Team\Type</Filter>
     </ClCompile>
+    <ClCompile Include="Dxbc\System\Common.Dxbc.Patch.cpp">
+      <Filter>Dxbc\System</Filter>
+    </ClCompile>
     <ClCompile Include="Dxbc\System\Common.Dxbc.System.cpp">
       <Filter>Dxbc\System</Filter>
     </ClCompile>

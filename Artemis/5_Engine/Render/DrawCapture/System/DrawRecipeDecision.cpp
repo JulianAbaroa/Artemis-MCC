@@ -13,6 +13,9 @@ namespace
     using Engine::Render::DrawCapture::Type::EmitChoice;
     using Engine::Render::DrawCapture::Type::EmitDecision;
     using Engine::Render::DrawCapture::Type::ExcludedShape;
+    using Engine::Render::DrawCapture::Type::InstanceFallback;
+    using Engine::Render::DrawCapture::Type::k_InstanceConstants;
+    using Engine::Render::DrawCapture::Type::k_InstanceFallbackCount;
     using Engine::Render::DrawCapture::Type::RecipeExclusion;
     using Engine::Render::DrawCapture::Type::RecipeFrameCounts;
     using Engine::Render::DrawCapture::Type::RecipeLive;
@@ -250,6 +253,23 @@ namespace Engine::Render::DrawCapture::System
         return EmitChoice{ .Decision = EmitDecision::NotRecipeShape };
     }
 
+    auto DecideInstancing(bool isOldPath, bool isVertexShaderLive, DrawKind kind, std::size_t paletteBytes, bool hasBuffer) -> InstanceFallback
+    {
+        if (isOldPath) return InstanceFallback::SwitchedOff;
+        if (isVertexShaderLive) return InstanceFallback::VsLive;
+        if (kind != DrawKind::DrawIndexed) return InstanceFallback::NotPlain;
+        constexpr std::size_t float4Bytes{ 16 };
+        if (paletteBytes == 0 || (paletteBytes % float4Bytes) != 0 || paletteBytes / float4Bytes > k_InstanceConstants) return InstanceFallback::BadPalette;
+        if (!hasBuffer) return InstanceFallback::NoBuffer;
+        return InstanceFallback::None;
+    }
+
+    auto ChooseInstanceBatch(std::uint32_t stepFloat4s, std::uint32_t remaining) -> std::uint32_t
+    {
+        if (stepFloat4s == 0 || stepFloat4s > k_InstanceConstants) return 0;
+        return (std::min)(remaining, k_InstanceConstants / stepFloat4s);
+    }
+
     auto SummarizeRecipeFrames(const std::vector<RecipeFrameCounts>& frames, DrawRecipeStatus status) -> DrawRecipeStatus
     {
         if (frames.empty()) return status;
@@ -261,8 +281,18 @@ namespace Engine::Render::DrawCapture::System
         double hazards{ 0 };
         double ghosts{ 0 };
         double microseconds{ 0 };
+        double calls{ 0 };
+        double batches{ 0 };
+        double instanced{ 0 };
+        double oldPath{ 0 };
+        std::array<double, k_InstanceFallbackCount> fallbacks{};
         for (const RecipeFrameCounts& frame : frames)
         {
+            calls += frame.DrawCalls;
+            batches += frame.InstancedBatches;
+            instanced += frame.InstancedGhostDraws;
+            oldPath += frame.OldPathGhostDraws;
+            for (std::size_t i{ 0 }; i < k_InstanceFallbackCount; ++i) fallbacks[i] += frame.Fallbacks[i];
             emissions += frame.Emissions;
             draws += frame.Draws;
             skipped += frame.SkippedDraws;
@@ -273,6 +303,11 @@ namespace Engine::Render::DrawCapture::System
         }
 
         const double count{ static_cast<double>(frames.size()) };
+        status.DrawCallsPerFrame = static_cast<float>(calls / count);
+        status.InstancedBatchesPerFrame = static_cast<float>(batches / count);
+        status.InstancedGhostDrawsPerFrame = static_cast<float>(instanced / count);
+        status.OldPathGhostDrawsPerFrame = static_cast<float>(oldPath / count);
+        for (std::size_t i{ 0 }; i < k_InstanceFallbackCount; ++i) status.FallbacksPerFrame[i] = static_cast<float>(fallbacks[i] / count);
         status.EmissionsPerFrame = static_cast<float>(emissions / count);
         status.DrawsPerFrame = static_cast<float>(draws / count);
         status.SkippedPerFrame = static_cast<float>(skipped / count);
@@ -322,6 +357,23 @@ namespace Engine::Render::DrawCapture::System
         }
 
         return "?";
+    }
+
+    auto DescribeInstanceFallback(InstanceFallback reason) -> std::string_view
+    {
+        switch (reason)
+        {
+        case InstanceFallback::None: return "instanced";
+        case InstanceFallback::NoBytecode: return "no bytecode";
+        case InstanceFallback::PatchRefused: return "patch refused";
+        case InstanceFallback::DeviceRefused: return "device refused";
+        case InstanceFallback::SwitchedOff: return "old path switch";
+        case InstanceFallback::NotPlain: return "not a plain indexed draw";
+        case InstanceFallback::BadPalette: return "palette size";
+        case InstanceFallback::NoBuffer: return "no buffer";
+        case InstanceFallback::VsLive: return "vertex shader slot is live";
+        }
+        return "unknown";
     }
 
     auto DescribeRecipeState(RecipeState state) -> std::string_view

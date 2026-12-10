@@ -80,6 +80,24 @@ namespace Engine::Render::DrawCapture::State
         m_SwitchVersion.fetch_add(1, std::memory_order_release);
     }
 
+    auto DrawRecipeStore::SetDrawOldPath(std::uint32_t shape, std::uint32_t draw, bool isOldPath) -> void
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        if (isOldPath) m_Switches.OldPath.insert(MakeDrawSwitchKey(shape, draw));
+        else m_Switches.OldPath.erase(MakeDrawSwitchKey(shape, draw));
+        m_SwitchVersion.fetch_add(1, std::memory_order_release);
+    }
+
+    auto DrawRecipeStore::SetInstanced(bool isInstanced) -> void
+    {
+        m_IsInstanced.store(isInstanced, std::memory_order_release);
+    }
+
+    auto DrawRecipeStore::IsInstanced() const -> bool
+    {
+        return m_IsInstanced.load(std::memory_order_acquire);
+    }
+
     auto DrawRecipeStore::ClearSwitches() -> void
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
