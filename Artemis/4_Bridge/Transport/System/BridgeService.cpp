@@ -319,6 +319,11 @@ namespace Bridge::Transport::System
         return static_cast<std::uint64_t>(counter.QuadPart);
     }
 
+    auto BridgeService::GetMatchId() const -> std::uint32_t
+    {
+        return static_cast<std::uint32_t>(m_Engine.GetEngineStarts());
+    }
+
     auto BridgeService::CaptureClock(bool isConsecutive, BridgeClock& out) -> void
     {
         out.CaptureQpc = this->ReadQpc();

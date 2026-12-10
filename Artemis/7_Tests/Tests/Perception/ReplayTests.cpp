@@ -8,6 +8,7 @@ import Common.Semantic.Type;
 import Common.Team.Type;
 import Contract.Bridge.Type;
 import Blam.Layout.Object.Type;
+import Blam.Layout.Pose.Type;
 import Bridge.Codec.Dump.Type;
 import Bridge.Codec.Dump.System;
 import Bridge.Codec.Layer;
@@ -66,6 +67,7 @@ namespace
     using Tests::Support::Replay::ReplayResult;
     using Tests::Support::Replay::ReplayStatus;
 
+    using Blam::Layout::Pose::Type::k_SampleEveryTicks;
     using Blam::Layout::Snapshot::Type::k_SnapshotDumpEndMarker;
     using Blam::Layout::Snapshot::Type::k_SnapshotFirstAfterLoad;
     using Common::Engine::Type::k_NoHandle;
@@ -348,6 +350,8 @@ namespace
     {
         // Records and flags compared.
         std::size_t Records{};
+        // Records whose light snapshot was a pose sample.
+        std::size_t Samples{};
         std::size_t Flags{};
         // Flags of the full tick that the light pass did not give (the tag of the flag was not classified yet).
         std::size_t Missing{};
@@ -693,11 +697,18 @@ namespace
     // Decodes the light snapshot of a record the way the sparse mode does and builds its flags, before the full pipeline runs the record.
     // return: The flags, or nothing while the full pipeline never published objectives (the first record).
     // note: Touches only the light stores of the chain, which the full pipeline does not read.
-    auto BuildLightFlags(Chain& chain, const Snapshot& snapshot) -> std::optional<Perception::Details::Type::ObjectiveDetails>
+    // param samples: Counts the records whose light snapshot was a pose sample (the period of the recorder, D431, so the light tables go through both kinds
+    // of tick as in the game and the flags of a sample tick are checked against the full tick too, D432).
+    auto BuildLightFlags(Chain& chain, const Snapshot& snapshot, std::size_t& samples) -> std::optional<Perception::Details::Type::ObjectiveDetails>
     {
-        const Snapshot light{ SnapshotCodec::MakeLight(snapshot) };
+        const Snapshot light{ SnapshotCodec::MakeLight(snapshot, k_SampleEveryTicks) };
         chain.m_Tables.m_LightObjectService.UpdateObjectTable(light);
         chain.m_Tables.m_LightGameService.Update(light);
+        if (light.IsPoseSample)
+        {
+            ++samples;
+            chain.m_Tables.m_LightPlayerService.UpdatePlayerTable(light);
+        }
 
         if (!chain.m_Environment.m_ObjectiveDetailsStore.Acquire()) return std::nullopt;
 
@@ -784,7 +795,7 @@ namespace
         {
             before = [&](const Chain& chain, const Snapshot& snapshot, std::size_t) -> std::function<void()>
             {
-                lightFlags = BuildLightFlags(const_cast<Chain&>(chain), snapshot);
+                lightFlags = BuildLightFlags(const_cast<Chain&>(chain), snapshot, result->LightFlags.Samples);
                 return {};
             };
         }
@@ -2126,6 +2137,7 @@ TEST_F(ReplayTests, LightFlagPassGivesTheObjectiveDetailsOfTheFullTick)
             data.Missing, data.Different);
 
         EXPECT_GT(data.Records, 0u);
+        EXPECT_GT(data.Samples, data.Records / 4);
         EXPECT_GT(data.Flags, 0u);
         EXPECT_EQ(data.Different, 0u);
         for (const std::string& line : data.First) ADD_FAILURE() << line;

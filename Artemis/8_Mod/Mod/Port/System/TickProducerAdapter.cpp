@@ -2,6 +2,7 @@ module Mod.Port.System;
 import :TickProducer;
 
 import Control.Lockstep.System;
+import Blam.Layout.Pose.Type;
 import Bridge.Codec.Flat.Type;
 import std;
 
@@ -10,6 +11,7 @@ namespace
     using Bridge::Codec::Flat::Type::BridgeClock;
     using Bridge::Codec::Pipeline::Type::CapturedTick;
     using Control::Lockstep::System::IsLightTick;
+    using Blam::Layout::Pose::Type::k_SampleEveryTicks;
     using Engine::Capture::Type::k_ReadTimeout;
 
     using std::chrono::nanoseconds;
@@ -57,7 +59,7 @@ namespace Mod::Port::System
         const bool isLight{ IsLightTick(clock.IsSparse, clock.IsDecision, m_IsPreviousSparse, isFirstAfterLoad) };
 
         CapturedTick tick{
-            .Snapshot = isLight ? m_CaptureService.CaptureLight() : m_CaptureService.Capture(),
+            .Snapshot = isLight ? m_CaptureService.CaptureLight(m_SettingsStore.IsPoseRecordingEnabled() ? k_SampleEveryTicks : 0) : m_CaptureService.Capture(),
             .Clock = clock,
             .Generation = ++m_Generation,
             .Epoch = epoch,

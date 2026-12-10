@@ -14,6 +14,7 @@ import Views.View.Type;
 import Bridge.Codec.Layer;
 import Bridge.Codec.Pipeline.Type;
 import Bridge.Codec.Pipeline.System;
+import Mod.Pose.System;
 import std;
 
 namespace
@@ -38,16 +39,18 @@ export namespace Mod::Thread::System
         using ObservedTick = Bridge::Codec::Pipeline::Type::ObservedTick;
         using TickQueue = Bridge::Codec::Pipeline::Type::TickQueue;
 
+        using PoseRecorderService = Mod::Pose::System::PoseRecorderService;
+
     public:
         AIThread(Services::Layer& service, Engine::Base::Layer& base, Engine::Capture::Layer& capture,
             Bridge::Transport::Layer& transport, Blam::Map::Layer& map,
             Blam::MapModel::Layer& resolved, Blam::Runtime::Layer& tables,
             Perception::Layer& environment, Views::Layer& egocentric,
-            Bridge::Codec::Layer& exportLayer, TickQueue& tickQueue) :
+            Bridge::Codec::Layer& exportLayer, TickQueue& tickQueue, PoseRecorderService& poseRecorder) :
             m_Service(service), m_Base(base), m_Capture(capture), m_Transport(transport), m_Map(map),
             m_Resolved(resolved), m_Tables(tables),
             m_Environment(environment), m_Egocentric(egocentric),
-            m_Export(exportLayer), m_TickQueue(tickQueue) {}
+            m_Export(exportLayer), m_TickQueue(tickQueue), m_Pose(poseRecorder) {}
         ~AIThread() = default;
 
         // Runs the thread loop until the lifecycle stops.
@@ -69,6 +72,7 @@ export namespace Mod::Thread::System
         Views::Layer& m_Egocentric;
         Bridge::Codec::Layer& m_Export;
         TickQueue& m_TickQueue;
+        PoseRecorderService& m_Pose;
         std::vector<std::function<void(const ObservedTick&)>> m_Observers{};
 
         // Longest wait for the next queued tick. The thread looks at the lifecycle again after it, so a teardown or a stop is noticed.
@@ -127,6 +131,11 @@ export namespace Mod::Thread::System
         // no observer runs.
         // return: False if the engine started tearing down before or while it ran (the pass did not complete).
         auto ExecuteLightTick(const CapturedTick& tick) -> bool;
+
+        // Builds the pose frame of a pose sample tick and hands it to the recorder (D426). Does nothing when recording is off, the recorder has no folder,
+        // or the tick is not a sample: a light one the capture did not extend, or a full one with an odd game tick (D431).
+        // note: The frame comes from the light stores on a light sample and from the stores of the full tick on a full one. Never waits for the writer.
+        auto RecordPose(const CapturedTick& tick) -> void;
 
         // Takes a queued tick through the pipeline, hands it to the bridge on a decision and to the observers, and records the telemetry.
         auto ProcessTick(const CapturedTick& tick) -> void;

@@ -100,6 +100,14 @@ export namespace Services::Settings::State
         auto IsLogsAutoScrollEnabled() const -> bool;
         auto SetLogsAutoScrollEnabled(bool value) -> void;
 
+        // Whether the pose recorder writes the .gpose of every match of the training (D426). On by default.
+        auto IsPoseRecordingEnabled() const -> bool;
+        auto SetPoseRecordingEnabled(bool value) -> void;
+
+        // Gigabytes of .gpose files kept in the poses folder: the oldest are deleted when a new file opens. 0 = no limit (D426). A value under the size of one file (2 GB) counts as one file.
+        auto GetPoseKeepGB() const -> std::uint32_t;
+        auto SetPoseKeepGB(std::uint32_t value) -> void;
+
         // Folder of the DLL.
         auto GetBaseDirectory() const -> std::string;
         auto SetBaseDirectory(const std::string& directory) -> void;
@@ -132,6 +140,8 @@ export namespace Services::Settings::State
         std::atomic<float> m_MenuAlpha{ 1.0f };
         std::atomic<float> m_UIScale{ 1.0f };
         std::atomic<bool> m_IsLogsAutoScrollEnabled{ true };
+        std::atomic<bool> m_IsPoseRecordingEnabled{ true };
+        std::atomic<std::uint32_t> m_PoseKeepGB{ 0 };
         std::atomic<std::uint32_t> m_EveryTickDemand{ 0 };
 
         std::string m_BaseDirectory{};

@@ -35,6 +35,14 @@ export namespace Services::Telemetry::Type
         std::uint64_t LightNs{ 0 };
         // Longest light tick since the previous photo. It is not a difference: the store restarts it when a photo is taken.
         std::uint64_t LightMaxNs{ 0 };
+        // The pose recorder (D426): samples the AI thread handed to it, those it dropped because the writer queue was full, the time the AI thread spent
+        // building, quantizing and handing over each one, and the bytes the writer thread wrote to disk.
+        std::uint64_t PoseSamples{ 0 };
+        std::uint64_t PoseDropped{ 0 };
+        std::uint64_t PoseSubmitNs{ 0 };
+        std::uint64_t PoseWrittenBytes{ 0 };
+        // Siblings of the chain of children the capture of a pose sample did not follow (nesting deeper than k_PoseChainDepth, 0 with every real object).
+        std::uint64_t PoseChainOverflows{ 0 };
         // The parts of ReadWaitNs (D305): the time copying the game into a Snapshot and the time waiting for room in the tick queue.
         std::uint64_t CaptureNs{ 0 };
         std::uint64_t QueueWaitNs{ 0 };

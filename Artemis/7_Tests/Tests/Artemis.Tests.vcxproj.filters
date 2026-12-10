@@ -258,6 +258,24 @@
     <ClCompile Include="Engine\TickProducerTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\8_Mod\Mod\Pose\Type\Mod.Pose.Type.ixx">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\8_Mod\Mod\Pose\State\Mod.Pose.State.ixx">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\8_Mod\Mod\Pose\State\PoseQueueStore.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\8_Mod\Mod\Pose\System\Mod.Pose.System.ixx">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\8_Mod\Mod\Pose\System\PoseRecorderService.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="Engine\PoseRecorderTests.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\8_Mod\Mod\Port\System\TickProducerAdapter.ixx">
       <Filter>Engine</Filter>
     </ClCompile>

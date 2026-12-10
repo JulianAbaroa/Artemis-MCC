@@ -108,6 +108,7 @@
     <ClCompile Include="Blam\BoundsBvhRefitTests.cpp" />
     <ClCompile Include="Blam\RaycasterTests.cpp" />
     <ClCompile Include="Engine\TickProducerTests.cpp" />
+    <ClCompile Include="Engine\PoseRecorderTests.cpp" />
     <ClCompile Include="Viewer\OptionsStoreTests.cpp" />
     <ClCompile Include="Viewer\ObsTargetsTests.cpp" />
     <ClCompile Include="Viewer\IconTableTests.cpp" />
@@ -158,6 +159,11 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Options\Type\DevTools.Viewer.Options.Type.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Options\State\OptionsStore.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Options\State\OptionsStore.cpp" />
+    <ClCompile Include="..\..\8_Mod\Mod\Pose\Type\Mod.Pose.Type.ixx" />
+    <ClCompile Include="..\..\8_Mod\Mod\Pose\State\Mod.Pose.State.ixx" />
+    <ClCompile Include="..\..\8_Mod\Mod\Pose\State\PoseQueueStore.cpp" />
+    <ClCompile Include="..\..\8_Mod\Mod\Pose\System\Mod.Pose.System.ixx" />
+    <ClCompile Include="..\..\8_Mod\Mod\Pose\System\PoseRecorderService.cpp" />
     <ClCompile Include="..\..\8_Mod\Mod\Port\System\TickProducerAdapter.ixx" />
     <ClCompile Include="..\..\8_Mod\Mod\Port\System\TickProducerAdapter.cpp" />
     <ClCompile Include="Blam\SbspCollisionTests.cpp" />

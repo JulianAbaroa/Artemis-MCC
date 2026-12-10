@@ -487,7 +487,8 @@ TEST_F(CaptureServiceTests, ReusedSnapshotGetsTheNewEpochAndCleanupDoesNotBreakT
 namespace
 {
     // A snapshot with objects of several kinds (the weapons are the ones of kind k_LightKindId) and every region filled with a pattern.
-    auto MakeSourceWithWeapons() -> Snapshot
+    // bigSize: Bytes of the datums 3, 20 and 40 (the biped, its parent and its first child in the pose tests).
+    auto MakeSourceWithWeapons(std::uint32_t bigSize = 0x200) -> Snapshot
     {
         Snapshot source{};
         source.HasThreadContext = true;
@@ -497,7 +498,7 @@ namespace
             { 40, 9 }, { 1500, k_LightKindId } } };
         for (const auto& [index, kind] : objects)
         {
-            const auto bytes{ source.RawObjects.Emplace((1u << 16) | index, 0, kind, 0x200) };
+            const auto bytes{ source.RawObjects.Emplace((1u << 16) | index, 0, kind, (index == 3 || index == 20 || index == 40) ? bigSize : 0x200u) };
             for (std::size_t i{ 0 }; i < bytes->size(); ++i) (*bytes)[i] = static_cast<std::uint8_t>(index + i);
         }
 
@@ -816,9 +817,10 @@ namespace
     // The source of the weapons plus a pose chain: player 0 has the biped 3, attached to the vehicle 20, with the children 40 (which has the child 41 and the
     // sibling 7, a weapon) and no others. Player 2 is in use without a biped. Object 50 has nothing to do with them.
     // param tick: The engine tick of the time globals.
-    auto MakePoseSource(std::uint32_t tick) -> Snapshot
+    // bigSize: Bytes of the datums of the biped, its parent and the first child. Large ones make the copy of the parent grow the arena of the snapshot.
+    auto MakePoseSource(std::uint32_t tick, std::uint32_t bigSize = 0x200) -> Snapshot
     {
-        Snapshot source{ MakeSourceWithWeapons() };
+        Snapshot source{ MakeSourceWithWeapons(bigSize) };
         for (const std::uint32_t index : { 41u, 50u }) source.RawObjects.Emplace(HandleOf(index), 0, 0, 0x200);
 
         const auto link = [&](std::uint32_t index, std::uint32_t parent, std::uint32_t child, std::uint32_t sibling)
@@ -867,6 +869,21 @@ TEST_F(CaptureServiceTests, CaptureLightOfASampleTickAlsoHoldsThePlayersAndTheOb
     EXPECT_TRUE(light->IsCaptured(RegionId::PlayerArray));
     EXPECT_FALSE(light->IsCaptured(RegionId::PlayerMapping));
     EXPECT_FALSE(light->IsCaptured(RegionId::Placements));
+}
+
+TEST_F(CaptureServiceTests, ASampleKeepsTheLinksOfABipedWhenCopyingItsParentGrowsTheArena)
+{
+    // Three datums of 40000 bytes: the arena of 64 KB cannot hold the biped and its parent, so the copy of the parent grows it and frees what the
+    // span of the biped pointed to. The links must have been read before.
+    m_Memory.Load(MakePoseSource(10, 40'000), m_Store);
+
+    const auto full{ m_Service.Capture() };
+    const auto light{ m_Service.CaptureLight(k_SampleEvery) };
+
+    ExpectSameSnapshot(*light, MakeLight(*full, k_SampleEvery));
+    EXPECT_EQ(light->RawObjects.Size(), 7u);
+    for (const std::uint32_t index : { 3u, 7u, 20u, 21u, 40u, 41u, 1500u }) EXPECT_TRUE(Has(light, index)) << index;
+    EXPECT_FALSE(Has(light, 50));
 }
 
 TEST_F(CaptureServiceTests, CaptureLightOfAnotherTickCostsWhatItAlwaysDid)

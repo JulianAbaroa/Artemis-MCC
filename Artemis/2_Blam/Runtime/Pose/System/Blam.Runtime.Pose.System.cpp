@@ -16,6 +16,7 @@ namespace
     using Blam::Layout::Snapshot::Type::BlockRange;
     using Blam::Layout::Snapshot::Type::RawObject;
     using Blam::Layout::Snapshot::Type::Snapshot;
+    using Blam::Layout::Snapshot::Type::k_PoseChainDepth;
     using Blam::Runtime::Game::Type::Alive::AliveGame;
     using Blam::Runtime::Object::State::BoneMatricesStore;
     using Blam::Runtime::Object::Type::Alive::AliveObject;
@@ -76,7 +77,7 @@ namespace
             const AliveObject* parent{ this->Find(biped->ParentHandle) };
             if (parent != nullptr && !m_Emitted.contains(parent->Handle)) this->Add(*parent, PoseRole::Parent, player.Handle, team);
 
-            this->AddChildren(biped->ChildHandle, player.Handle, team);
+            this->AddChildren(biped->ChildHandle, player.Handle, team, 1);
         }
 
         // Adds the flags by handle.
@@ -97,8 +98,10 @@ namespace
 
     private:
         // Adds the chain of siblings that starts at the handle, each one followed by its own children.
-        auto AddChildren(std::uint32_t first, std::uint32_t owner, std::uint8_t team) -> void
+        auto AddChildren(std::uint32_t first, std::uint32_t owner, std::uint8_t team, std::size_t depth) -> void
         {
+            if (depth > k_PoseChainDepth) return;
+
             std::uint32_t handle{ first };
             for (std::uint32_t visited{ 0 }; visited < k_MaxObjects; ++visited)
             {
@@ -108,7 +111,7 @@ namespace
                 if (!m_Emitted.contains(handle) && !m_WorldHandles.contains(handle))
                 {
                     this->Add(*child, PoseRole::Child, owner, team);
-                    this->AddChildren(child->ChildHandle, owner, team);
+                    this->AddChildren(child->ChildHandle, owner, team, depth + 1);
                 }
 
                 handle = child->NextSiblingHandle;

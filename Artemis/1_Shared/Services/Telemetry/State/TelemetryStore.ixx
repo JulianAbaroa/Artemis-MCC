@@ -64,6 +64,12 @@ export namespace Services::Telemetry::State
         std::atomic<std::uint64_t> m_TotalLightTicks{ 0 };
         std::atomic<std::uint64_t> m_TotalLightNs{ 0 };
         std::atomic<std::uint64_t> m_LightMaxNs{ 0 };
+        // Pose recorder (D426).
+        std::atomic<std::uint64_t> m_PoseSamples{ 0 };
+        std::atomic<std::uint64_t> m_PoseDropped{ 0 };
+        std::atomic<std::uint64_t> m_PoseSubmitNs{ 0 };
+        std::atomic<std::uint64_t> m_PoseWrittenBytes{ 0 };
+        std::atomic<std::uint64_t> m_PoseChainOverflows{ 0 };
         // Time the game thread spent copying the game into a Snapshot and waiting for room in the tick queue, summed over all ticks (D305).
         // Both are part of the read wait.
         std::atomic<std::uint64_t> m_TotalCaptureNs{ 0 };
@@ -120,6 +126,18 @@ export namespace Services::Telemetry::State
         // Records one light tick of the sparse mode: its duration. Not a sweep: it does not touch the sweep counters or the histogram.
         // note: The AI thread is the only writer.
         auto RecordLightTick(std::uint64_t durationNs) -> void;
+
+        // Records one pose sample handed to the recorder: the time it took the AI thread and whether the writer queue refused it.
+        // note: The AI thread is the only writer.
+        auto RecordPoseSample(std::uint64_t submitNs, bool isDropped) -> void;
+
+        // Records the siblings the capture of a pose sample left out because the chain of children was nested deeper than the capture follows.
+        // note: The game thread is the only writer.
+        auto RecordPoseChainOverflow(std::uint64_t siblings) -> void;
+
+        // Records the bytes the writer thread of the pose recorder wrote.
+        // note: The writer thread is the only writer.
+        auto RecordPoseWritten(std::uint64_t bytes) -> void;
 
         // Registers the names of the stages RecordSweep receives, once, before the first sweep.
         // note: The names must outlive the store (string literals). Not thread-safe: the writer is the thread that records the sweeps.

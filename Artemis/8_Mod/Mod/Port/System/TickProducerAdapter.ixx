@@ -1,5 +1,6 @@
 export module Mod.Port.System:TickProducer;
 
+import Services.Settings.State;
 import Engine.Base.Lifecycle.State;
 import Engine.Base.Puppet.System;
 import Engine.Capture.Type;
@@ -25,12 +26,13 @@ export namespace Mod::Port::System
         using ProducedTick = Engine::Capture::Type::ProducedTick;
         using BridgeService = Bridge::Transport::System::BridgeService;
         using TickQueue = Bridge::Codec::Pipeline::Type::TickQueue;
+        using SettingsStore = Services::Settings::State::SettingsStore;
 
     public:
         TickProducerAdapter(LifecycleStore& lifecycleStore, CaptureService& captureService, BridgeService& bridgeService,
-            TickQueue& tickQueue, PuppetService& puppetService, CaptureStore& captureStore) :
+            TickQueue& tickQueue, PuppetService& puppetService, CaptureStore& captureStore, SettingsStore& settingsStore) :
             m_LifecycleStore(lifecycleStore), m_CaptureService(captureService), m_BridgeService(bridgeService), m_TickQueue(tickQueue),
-            m_PuppetService(puppetService), m_CaptureStore(captureStore) {}
+            m_PuppetService(puppetService), m_CaptureStore(captureStore), m_SettingsStore(settingsStore) {}
         ~TickProducerAdapter() override = default;
 
         TickProducerAdapter(const TickProducerAdapter&) = delete;
@@ -41,7 +43,8 @@ export namespace Mod::Port::System
         // The queue wait is capped by k_ReadTimeout: past it the tick is lost, counted in
         // the next queued one (DroppedBefore) and the clock does not count the jump as a skip. Neither does it count the ticks that went by
         // while the queue was shut or the map was not loaded.
-        // note: The first tick of a teardown epoch starts the numbering and the sparse state over. A decision tick that was queued is marked
+        // note: A light capture is asked to be a pose sample every k_SampleEveryTicks (D431) while the PoseRecording setting is on, and never when it is off,
+        // so the extension of the light capture costs nothing then (D432). The first tick of a teardown epoch starts the numbering and the sparse state over. A decision tick that was queued is marked
         // for the bridge, so Lockstep waits for its answer however far behind the AI thread is. Marked means queued for the AI thread, not
         // delivered to the client.
         auto Produce() -> ProducedTick override;
@@ -53,6 +56,7 @@ export namespace Mod::Port::System
         TickQueue& m_TickQueue;
         PuppetService& m_PuppetService;
         CaptureStore& m_CaptureStore;
+        SettingsStore& m_SettingsStore;
 
         // Teardown epoch the state below belongs to, or the maximum before the first tick.
         std::uint64_t m_Epoch{ std::numeric_limits<std::uint64_t>::max() };

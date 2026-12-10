@@ -18,6 +18,10 @@ export namespace Blam::Layout::Snapshot::Type
     // note: It is the value of Blam::MapModel::Definitions::Type::Object::ObjectKind::Weapon, which this project cannot import (a test checks it).
     inline constexpr std::uint8_t k_LightKindId{ 0x02 };
 
+    // Levels of nesting of the chain of children the pose of a tick follows below a biped (D432). The capture keeps the siblings still to visit of each level,
+    // and BuildPoseFrame stops at the same depth, so a chain deeper than this (the engine has none) is cut in both.
+    inline constexpr std::size_t k_PoseChainDepth{ 64 };
+
     // Everything the tick reads from the game, copied at its start: the live objects and the regions of memory (or, when IsLight, the little the flags need).
     // note: Built by the capture on the AI thread and never modified once published. Reads never touch the game.
     struct Snapshot

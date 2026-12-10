@@ -1,6 +1,21 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="Pose">
+      <UniqueIdentifier>{570e791c-d44a-5fe7-a9a5-59cbe8083637}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Pose\State">
+      <UniqueIdentifier>{feafcf4a-2b43-5732-b8df-4a9249f87a7a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Pose\System">
+      <UniqueIdentifier>{4e5866a6-d9a4-50a3-a2f2-291fc84eb0d9}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Pose\Type">
+      <UniqueIdentifier>{7a3cce27-92b1-55dc-80b5-3eee9e5c8666}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Thread\System\Pose">
+      <UniqueIdentifier>{c214d465-a37d-5094-ab63-d799440e3000}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Port">
       <UniqueIdentifier>{5a084340-6562-5c00-8a83-4c827922c8e1}</UniqueIdentifier>
     </Filter>
@@ -71,6 +86,27 @@
     </ClCompile>
     <ClCompile Include="Thread\System\Main\MainThread.ixx">
       <Filter>Thread\System\Main</Filter>
+    </ClCompile>
+    <ClCompile Include="Pose\State\Mod.Pose.State.ixx">
+      <Filter>Pose\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Pose\State\PoseQueueStore.cpp">
+      <Filter>Pose\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Pose\System\Mod.Pose.System.ixx">
+      <Filter>Pose\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Pose\System\PoseRecorderService.cpp">
+      <Filter>Pose\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Pose\Type\Mod.Pose.Type.ixx">
+      <Filter>Pose\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Thread\System\Pose\PoseThread.cpp">
+      <Filter>Thread\System\Pose</Filter>
+    </ClCompile>
+    <ClCompile Include="Thread\System\Pose\PoseThread.ixx">
+      <Filter>Thread\System\Pose</Filter>
     </ClCompile>
     <ClCompile Include="Port\Mod.Port.System.ixx">
       <Filter>Port</Filter>

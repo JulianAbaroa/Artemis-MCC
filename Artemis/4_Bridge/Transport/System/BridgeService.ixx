@@ -77,6 +77,9 @@ export namespace Bridge::Transport::System
         // note: Sets CaptureQpc and copies the Need marks Apply left (P.3 C). The first read of a new match is not a skip either: every engine starts the clock again (D139).
         auto CaptureClock(bool isConsecutive, BridgeClock& out) -> void;
 
+        // return: The id of the current match, the one the flat tick header and the control block carry (the engine starts of the match cycle). Any thread.
+        auto GetMatchId() const -> std::uint32_t;
+
         // Forgets the last read tick. Game thread, when the first tick of a new teardown epoch is produced.
         auto ResetClock() -> void;
 

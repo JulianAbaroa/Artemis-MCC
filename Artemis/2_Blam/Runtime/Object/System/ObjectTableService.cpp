@@ -219,6 +219,10 @@ namespace Blam::Runtime::Object::System
                 isChanged = true;
             }
 
+            // The pose frame of a sample tick needs the matrices of the weapons (the flags), which the light ticks before it did not read: a weapon that
+            // did not change since then has no table and is read now (D432). One that has none in its datum is looked at again on every sample, which is cheap.
+            if (snapshot.IsLight && snapshot.IsPoseSample && m_BoneMatricesStore.Get(handle) == nullptr) this->ReadBoneMatrixTable(datum, *object);
+
             const std::optional<Placement> placement{ this->ReadPlacement(snapshot, datum) };
             if (placement != object->Placement)
             {
@@ -287,10 +291,12 @@ namespace Blam::Runtime::Object::System
 
         object.Multiplayer = this->ReadMultiplayer(datum);
 
-        // note: The flag pass of a light snapshot does not read the damage of a weapon. The skeleton is read always: the pose frame of a sample tick
-        // needs the matrices of the flags, and a weapon that did not change would not be read again on that tick (D432).
-        this->ReadBoneMatrixTable(datum, object);
-        if (!isLight) this->ReadDamageSectionTable(datum, object);
+        // note: The flag pass of a light snapshot reads neither the skeleton nor the damage of a weapon. The skeleton of a pose sample is read in UpdateRows.
+        if (!isLight)
+        {
+            this->ReadBoneMatrixTable(datum, object);
+            this->ReadDamageSectionTable(datum, object);
+        }
 
         switch (object.Profile.ObjectKind)
         {
