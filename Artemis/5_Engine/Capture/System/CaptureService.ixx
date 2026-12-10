@@ -55,8 +55,11 @@ export namespace Engine::Capture::System
         // Copies only what the flag pass needs into a light Snapshot (IsLight): the objects of kind k_LightKindId (the flags are weapons,
         // and this project cannot filter by tag) and the regions IsLightRegion says (game clock, game engine globals and megalo objects).
         // return: The snapshot, not published: the store keeps the last full one. Without the thread context it holds nothing.
+        // param sampleEveryTicks: The period of the pose samples in game ticks (D431), 0 for none. On a tick that is a multiple of it (the engine tick of
+        // the TimeGlobals just copied) the snapshot is a pose sample (IsPoseSample): it also holds the region PlayerArray and the objects of the live player
+        // bipeds, their parent and the chain of their children (D432), the same MakeLight gives. Any other tick costs what a light capture always cost.
         // note: Game thread only, like Capture. It takes no telemetry and never checks the capacities.
-        auto CaptureLight() -> std::shared_ptr<const Snapshot>;
+        auto CaptureLight(std::uint32_t sampleEveryTicks = 0) -> std::shared_ptr<const Snapshot>;
 
         // Connects the owner of the applied actions, which Capture copies into the region PlayerActions (D371). Null disconnects it.
         // note: Without one the region stays empty (no error, no log). Connect it before the tick hooks go in, disconnect it after they are out.
@@ -104,7 +107,16 @@ export namespace Engine::Capture::System
         // note: The mark is read on every call. Without a readable mark or capacity it walks what it can: the capacity, then k_MaxObjects.
         // It also tells the telemetry the mark and the live count (the maxima of a run).
         // param isLight: Copies only the objects of kind k_LightKindId and leaves the telemetry alone.
-        auto CopyObjects(Snapshot& snapshot, std::uintptr_t threadContext, std::uintptr_t tableBase, bool isLight) -> void;
+        // return: The number of slots of the object table it walked.
+        auto CopyObjects(Snapshot& snapshot, std::uintptr_t threadContext, std::uintptr_t tableBase, bool isLight) -> std::uint32_t;
+
+        // Copies the datum of the object table slot into the snapshot, when the slot is live and has a datum of a valid size.
+        // param isLightOnly: Skips the objects whose kind is not k_LightKindId.
+        // return: Whether the object was added.
+        auto CopyEntry(Snapshot& snapshot, std::uintptr_t tableBase, std::uint32_t index, bool isLightOnly) -> bool;
+
+        // Adds to a light snapshot what the pose of a sample tick needs (D432): the region PlayerArray and the objects SelectPoseObjects chooses.
+        auto CopyPoseObjects(Snapshot& snapshot, std::uintptr_t tableBase, std::uint32_t slotLimit) -> void;
 
         // Copies RegionSize(id) bytes from the address into the region.
         // note: An address of 0 or a failed read leave the region as not captured.

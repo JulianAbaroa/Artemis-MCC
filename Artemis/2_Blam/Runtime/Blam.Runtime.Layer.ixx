@@ -39,6 +39,7 @@ export namespace Blam::Runtime
             m_InteractionService(log, m_InteractionStore),
             m_GameService(log, m_GameStore),
             m_LightObjectService(log, m_LightObjectStore, m_LightBoneMatricesStore, m_LightDamageSectionsStore, resolved.m_TagResolverService),
+            m_LightPlayerService(log, m_LightPlayerStore),
             m_LightGameService(log, m_LightGameStore) {}
         ~Layer() = default;
 
@@ -54,10 +55,12 @@ export namespace Blam::Runtime
         GameStore m_GameStore{};
 
         // What the light snapshot of a tick without pipeline decodes into (Q101): the weapons and the game globals, apart from the stores of the
-        // full tick, which a light tick never touches.
+        // full tick, which a light tick never touches. On a pose sample tick (D432) also the players and the objects around their bipeds, which
+        // BuildPoseFrame reads from these stores.
         ObjectTableStore m_LightObjectStore{};
         BoneMatricesStore m_LightBoneMatricesStore{};
         DamageSectionsStore m_LightDamageSectionsStore{};
+        PlayerTableStore m_LightPlayerStore{};
         GameStore m_LightGameStore{};
 
         // --- System ---
@@ -66,6 +69,7 @@ export namespace Blam::Runtime
         InteractionService m_InteractionService;
         GameService m_GameService;
         ObjectTableService m_LightObjectService;
+        PlayerTableService m_LightPlayerService;
         GameService m_LightGameService;
 
         // Removes the objects, players, interaction and game state.
@@ -76,6 +80,7 @@ export namespace Blam::Runtime
             m_InteractionService.Cleanup();
             m_GameService.Cleanup();
             m_LightObjectStore.Cleanup();
+            m_LightPlayerStore.Cleanup();
             m_LightGameStore.Cleanup();
         }
     };

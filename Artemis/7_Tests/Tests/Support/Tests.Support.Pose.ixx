@@ -125,6 +125,23 @@ export namespace Tests::Support::Pose
         return object;
     }
 
+    // return: Whether two frames hold the same objects, in the same order, with the same fields, nodes and appearance (bit by bit).
+    auto IsSameFrame(const PoseFrame& a, const PoseFrame& b) -> bool
+    {
+        if (a.MatchId != b.MatchId || a.GameTick != b.GameTick || a.MapId != b.MapId || a.Objects.size() != b.Objects.size()) return false;
+
+        for (std::size_t index{ 0 }; index < a.Objects.size(); ++index)
+        {
+            const PoseObject& x{ a.Objects[index] };
+            const PoseObject& y{ b.Objects[index] };
+            if (x.Handle != y.Handle || x.OwnerPlayer != y.OwnerPlayer || x.ParentHandle != y.ParentHandle || x.Role != y.Role || x.Team != y.Team ||
+                x.DefinitionIndex != y.DefinitionIndex || x.Appearance != y.Appearance || x.Nodes.size() != y.Nodes.size()) return false;
+
+            if (!x.Nodes.empty() && std::memcmp(x.Nodes.data(), y.Nodes.data(), x.Nodes.size() * sizeof(BoneMatrix)) != 0) return false;
+        }
+        return true;
+    }
+
     // Moves every node of the object a little: translation by (dx, dy, dz) and the rotation by a small turn about z.
     auto Step(PoseObject& object, float dx, float dy, float dz, double turn) -> void
     {

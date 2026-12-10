@@ -16,6 +16,7 @@ import Services.Telemetry.State;
 import Services.Telemetry.Type;
 import Blam.Layout.Action.Type;
 import Blam.Layout.Object.Type;
+import Blam.Layout.Player.Type;
 import Blam.Layout.Snapshot.System;
 import Blam.Layout.Snapshot.Type;
 import Blam.MapModel.Definitions.Type;
@@ -29,6 +30,7 @@ import std;
 namespace
 {
     using Common::Engine::Type::k_MaxObjects;
+    using Common::Engine::Type::k_NoHandle;
     using Common::Engine::Type::k_MaxPlayers;
     using Common::Log::System::Log;
     using Common::Log::Type::LogLevel;
@@ -56,6 +58,10 @@ namespace
     using Blam::MapModel::Definitions::Type::Object::ObjectKind;
     using Blam::MapModel::Definitions::Type::Object::ToObjectKind;
     using Blam::Layout::Snapshot::System::MakeLight;
+    using Blam::Layout::Object::Type::Constant::k_TimeGlobalsEngineTickOffset;
+    using Blam::Layout::Player::Type::Size::k_Base;
+    namespace ObjeOffset = Blam::Layout::Object::Type::Obje::Offset;
+    namespace PlayerOffset = Blam::Layout::Player::Type::Offset;
     using Tests::Support::EngineMemory::FakeEngineMemory;
     using Tests::Support::Log::CollectingSink;
 
@@ -507,6 +513,7 @@ namespace
     auto ExpectSameSnapshot(const Snapshot& actual, const Snapshot& expected) -> void
     {
         EXPECT_EQ(actual.IsLight, expected.IsLight);
+        EXPECT_EQ(actual.IsPoseSample, expected.IsPoseSample);
         EXPECT_EQ(actual.HasThreadContext, expected.HasThreadContext);
         EXPECT_EQ(actual.HasObjectTable, expected.HasObjectTable);
         EXPECT_EQ(actual.TeardownEpoch, expected.TeardownEpoch);
@@ -788,4 +795,116 @@ TEST_F(CaptureServiceTests, ALightCaptureHasNoPlayerActions)
 
     EXPECT_TRUE(m_Service.Capture()->IsCaptured(RegionId::PlayerActions));
     for (int tick{ 0 }; tick < 10; ++tick) EXPECT_FALSE(m_Service.CaptureLight()->IsCaptured(RegionId::PlayerActions));
+}
+
+
+// D432: the extended light capture of a pose sample tick.
+namespace
+{
+    constexpr std::uint32_t k_SampleEvery{ 2 };
+
+    auto HandleOf(std::uint32_t index) -> std::uint32_t
+    {
+        return (1u << 16) | index;
+    }
+
+    auto Write32(std::span<std::uint8_t> bytes, std::size_t offset, std::uint32_t value) -> void
+    {
+        std::memcpy(bytes.data() + offset, &value, sizeof(value));
+    }
+
+    // The source of the weapons plus a pose chain: player 0 has the biped 3, attached to the vehicle 20, with the children 40 (which has the child 41 and the
+    // sibling 7, a weapon) and no others. Player 2 is in use without a biped. Object 50 has nothing to do with them.
+    // param tick: The engine tick of the time globals.
+    auto MakePoseSource(std::uint32_t tick) -> Snapshot
+    {
+        Snapshot source{ MakeSourceWithWeapons() };
+        for (const std::uint32_t index : { 41u, 50u }) source.RawObjects.Emplace(HandleOf(index), 0, 0, 0x200);
+
+        const auto link = [&](std::uint32_t index, std::uint32_t parent, std::uint32_t child, std::uint32_t sibling)
+        {
+            const std::span<std::uint8_t> bytes{ source.RawObjects.Edit(HandleOf(index)) };
+            Write32(bytes, ObjeOffset::k_ParentHandle, parent);
+            Write32(bytes, ObjeOffset::k_ChildHandle, child);
+            Write32(bytes, ObjeOffset::k_NextSiblingHandle, sibling);
+        };
+        for (const auto& raw : source.RawObjects) link(raw.Handle & 0xFFFF, k_NoHandle, k_NoHandle, k_NoHandle);
+        link(3, HandleOf(20), HandleOf(40), k_NoHandle);
+        link(40, HandleOf(3), HandleOf(41), HandleOf(7));
+        link(41, HandleOf(40), k_NoHandle, k_NoHandle);
+
+        std::vector<std::uint8_t>& players{ source.Regions[static_cast<std::size_t>(RegionId::PlayerArray)].Bytes };
+        std::ranges::fill(players, std::uint8_t{ 0 });
+        const std::uint16_t salt{ 1 };
+        std::memcpy(players.data() + PlayerOffset::k_Handle, &salt, sizeof(salt));
+        Write32(players, PlayerOffset::k_AliveBipedHandle, HandleOf(3));
+        std::memcpy(players.data() + (2 * k_Base) + PlayerOffset::k_Handle, &salt, sizeof(salt));
+        Write32(players, (2 * k_Base) + PlayerOffset::k_AliveBipedHandle, k_NoHandle);
+
+        std::vector<std::uint8_t>& time{ source.Regions[static_cast<std::size_t>(RegionId::TimeGlobals)].Bytes };
+        Write32(time, k_TimeGlobalsEngineTickOffset, tick);
+        return source;
+    }
+}
+
+TEST_F(CaptureServiceTests, CaptureLightOfASampleTickAlsoHoldsThePlayersAndTheObjectsAroundTheirBipeds)
+{
+    m_Memory.Load(MakePoseSource(10), m_Store);
+
+    const auto full{ m_Service.Capture() };
+    const auto light{ m_Service.CaptureLight(k_SampleEvery) };
+
+    EXPECT_TRUE(light->IsLight);
+    EXPECT_TRUE(light->IsPoseSample);
+    EXPECT_FALSE(full->IsPoseSample);
+    ExpectSameSnapshot(*light, MakeLight(*full, k_SampleEvery));
+
+    // The weapons, the biped, its parent and the chain of its children. Not the object nobody links.
+    EXPECT_EQ(light->RawObjects.Size(), 7u);
+    for (const std::uint32_t index : { 3u, 7u, 20u, 21u, 40u, 41u, 1500u }) EXPECT_TRUE(Has(light, index)) << index;
+    EXPECT_FALSE(Has(light, 50));
+    EXPECT_FALSE(Has(light, 9));
+    EXPECT_TRUE(light->IsCaptured(RegionId::PlayerArray));
+    EXPECT_FALSE(light->IsCaptured(RegionId::PlayerMapping));
+    EXPECT_FALSE(light->IsCaptured(RegionId::Placements));
+}
+
+TEST_F(CaptureServiceTests, CaptureLightOfAnotherTickCostsWhatItAlwaysDid)
+{
+    m_Memory.Load(MakePoseSource(11), m_Store);
+
+    const auto full{ m_Service.Capture() };
+    const auto odd{ m_Service.CaptureLight(k_SampleEvery) };
+    EXPECT_FALSE(odd->IsPoseSample);
+    EXPECT_EQ(odd->RawObjects.Size(), 3u);
+    EXPECT_FALSE(odd->IsCaptured(RegionId::PlayerArray));
+    ExpectSameSnapshot(*odd, MakeLight(*full, k_SampleEvery));
+    ExpectSameSnapshot(*odd, MakeLight(*full));
+
+    // Without a period there is no sample either, whatever the tick.
+    m_Memory.Load(MakePoseSource(10), m_Store);
+    const auto none{ m_Service.CaptureLight() };
+    EXPECT_FALSE(none->IsPoseSample);
+    EXPECT_EQ(none->RawObjects.Size(), 3u);
+    EXPECT_FALSE(none->IsCaptured(RegionId::PlayerArray));
+}
+
+TEST_F(CaptureServiceTests, ASampleLightSnapshotLeavesNothingBehindInTheNextLightOne)
+{
+    for (int round{ 0 }; round < 4; ++round)
+    {
+        m_Memory.Load(MakePoseSource(10), m_Store);
+        {
+            const auto sample{ m_Service.CaptureLight(k_SampleEvery) };
+            EXPECT_EQ(sample->RawObjects.Size(), 7u);
+        }
+
+        m_Memory.Load(MakePoseSource(11), m_Store);
+        {
+            const auto plain{ m_Service.CaptureLight(k_SampleEvery) };
+            EXPECT_FALSE(plain->IsPoseSample);
+            EXPECT_EQ(plain->RawObjects.Size(), 3u);
+            EXPECT_FALSE(plain->IsCaptured(RegionId::PlayerArray));
+        }
+    }
 }
