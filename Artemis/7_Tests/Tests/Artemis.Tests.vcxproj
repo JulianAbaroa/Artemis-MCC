@@ -199,6 +199,7 @@
     <ClCompile Include="Engine\DrawGpuTimingTests.cpp" />
     <ClCompile Include="Engine\DrawRecipeTests.cpp" />
     <ClCompile Include="Engine\DrawSegmentTests.cpp" />
+    <ClCompile Include="Engine\DrawInstancingTests.cpp" />
     <ClCompile Include="Engine\DrawShaderTests.cpp" />
     <ClCompile Include="Engine\PuppetProbeTests.cpp" />
     <ClCompile Include="Engine\PovTests.cpp" />

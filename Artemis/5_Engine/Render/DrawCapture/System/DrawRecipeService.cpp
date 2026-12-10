@@ -34,6 +34,8 @@ namespace
     using Engine::Render::DrawCapture::Type::EmitDecision;
     using Engine::Render::DrawCapture::Type::EmissionSaved;
     using Engine::Render::DrawCapture::Type::GhostPlacement;
+    using Engine::Render::DrawCapture::Type::InstanceFallback;
+    using Engine::Render::DrawCapture::Type::InstanceVariant;
     using Engine::Render::DrawCapture::Type::PaletteList;
     using Engine::Render::DrawCapture::Type::Recipe;
     using Engine::Render::DrawCapture::Type::RecipeCapture;
@@ -51,6 +53,7 @@ namespace
     using Engine::Render::DrawCapture::Type::ViewportBinding;
 
     using Engine::Render::DrawCapture::Type::k_CloneWindowFrames;
+    using Engine::Render::DrawCapture::Type::k_InstanceBufferBytes;
     using Engine::Render::DrawCapture::Type::k_MaxPaletteBytes;
     using Engine::Render::DrawCapture::Type::k_PaletteSlot;
     using Engine::Render::DrawCapture::Type::k_TargetSlots;
@@ -58,6 +61,7 @@ namespace
     // Folder inside the Artemis folder of LOCALAPPDATA and prefix of the file name of the dump of the shaders (the folder of the draw capture).
     constexpr std::string_view k_ShaderDumpFolder{ "Captures" };
     constexpr std::string_view k_ShaderDumpPrefix{ "IN1_" };
+    constexpr std::size_t k_Float4Bytes{ 16 };
 
     auto Now() -> std::int64_t
     {
@@ -119,7 +123,8 @@ namespace
             const RecipeDraw& draw{ data.Draws[i] };
             status.List.push_back(RecipeDrawStatus{ .VertexShader = reinterpret_cast<std::uint64_t>(draw.VertexShader.Get()),
                 .PixelShader = reinterpret_cast<std::uint64_t>(draw.PixelShader.Get()), .Blend = reinterpret_cast<std::uint64_t>(draw.Blend.Get()), .Count = draw.Arguments.Count,
-                .IsEnabled = !switches.DrawsOff.contains(MakeDrawSwitchKey(index, static_cast<std::uint32_t>(i))), .HasBytecode = shaders.Contains(draw.VertexShader.Get()) });
+                .IsEnabled = !switches.DrawsOff.contains(MakeDrawSwitchKey(index, static_cast<std::uint32_t>(i))), .HasBytecode = shaders.Contains(draw.VertexShader.Get()),
+                .IsOldPath = switches.OldPath.contains(MakeDrawSwitchKey(index, static_cast<std::uint32_t>(i))) });
         }
 
         for (const TargetShape& target : data.Shape.Targets)
@@ -302,6 +307,20 @@ namespace Engine::Render::DrawCapture::System
         // The views of the recipe that read a target the game has bound are bound as null: D3D11 would unbind the target, and the restore does not touch the output.
         const std::vector<std::uint64_t> outputs{ ReadOutputResources(context) };
         bool isFailed{ false };
+        const bool isInstanced{ m_DrawRecipeStore.IsInstanced() };
+
+        // The buffer of the instances is made the first time the instancing is on: when it cannot be made the draws go the old way (NoBuffer).
+        if (isInstanced && m_InstanceBuffer == nullptr && !m_IsInstanceBufferFailed)
+        {
+            ID3D11Device* device{ m_RenderStore.GetDevice() };
+            const D3D11_BUFFER_DESC desc{ .ByteWidth = k_InstanceBufferBytes, .Usage = D3D11_USAGE_DYNAMIC, .BindFlags = D3D11_BIND_CONSTANT_BUFFER,
+                .CPUAccessFlags = D3D11_CPU_ACCESS_WRITE };
+            if (device == nullptr || FAILED(device->CreateBuffer(&desc, nullptr, m_InstanceBuffer.GetAddressOf())))
+            {
+                m_IsInstanceBufferFailed = true;
+                m_Log.Message("[DrawRecipeService] ERROR: The buffer of the instances could not be created: the ghosts are drawn one by one.");
+            }
+        }
 
         {
             EmissionScope scope{ context, m_Context1.Get() };
@@ -318,7 +337,8 @@ namespace Engine::Render::DrawCapture::System
             std::uint32_t drawIndex{ 0 };
             for (const RecipeDraw& draw : data.Draws)
             {
-                if (m_Switches.DrawsOff.contains(MakeDrawSwitchKey(static_cast<std::uint32_t>(shape), drawIndex++))) continue;
+                const std::uint64_t switchKey{ MakeDrawSwitchKey(static_cast<std::uint32_t>(shape), drawIndex++) };
+                if (m_Switches.DrawsOff.contains(switchKey)) continue;
 
                 const SetObject* owner{ FindOwner(m_Set.Objects, m_Set.Count, draw.ObjectHandle) };
                 if (owner == nullptr || draw.List < 0 || static_cast<std::size_t>(draw.List) >= owner->Mode->Lists.size())
@@ -336,27 +356,106 @@ namespace Engine::Render::DrawCapture::System
                 }
 
                 m_Counts.SrvHazards += BindRecipeDraw(context, m_Context1.Get(), draw, data.Live, outputs);
-                for (std::uint32_t index{ 1 }; index <= allowed; ++index)
+                const auto& arguments{ draw.Arguments };
+
+                // IN.1 C: with the instancing on, the draw goes by batches of ghosts when its variant of the vertex shader exists. Whatever is missing sends the draw
+                // to the old path (a call per ghost) and is counted by reason. Nothing here is fatal.
+                const std::uint32_t paletteStep{ static_cast<std::uint32_t>(draw.Palette.size() / k_Float4Bytes) };
+                ID3D11VertexShader* variantShader{ nullptr };
+                if (isInstanced)
                 {
-                    D3D11_MAPPED_SUBRESOURCE mapped{};
-                    if (!BuildMirrorPalette(owner->Skins, list, GhostOffset(step, index, wanted, placement), std::span<const std::byte>{ draw.Palette },
-                        std::span<std::byte>{ m_Scratch.data(), draw.Palette.size() }) ||
-                        FAILED(calls.Map(context, m_PaletteBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || mapped.pData == nullptr)
+                    InstanceFallback reason{ DecideInstancing(m_Switches.OldPath.contains(switchKey), data.Live.IsVertexShader, arguments.Kind, draw.Palette.size(), m_InstanceBuffer != nullptr) };
+                    if (reason == InstanceFallback::None)
                     {
-                        isFailed = true;
-                        break;
+                        const InstanceVariant variant{ m_Variants.Get(m_RenderStore.GetDevice(), m_ShaderBytecodeStore, draw.VertexShader.Get(), paletteStep) };
+                        reason = variant.Reason;
+                        variantShader = variant.Shader;
+                        if (variant.IsNew && reason != InstanceFallback::None)
+                        {
+                            const auto shader{ reinterpret_cast<std::uintptr_t>(draw.VertexShader.Get()) };
+                            if (reason == InstanceFallback::DeviceRefused)
+                            {
+                                m_Log.Message("[DrawRecipeService] ERROR: Vertex shader {:#x} with a palette of {} float4 has no instanced variant ({}). Its draws go one ghost at a time.",
+                                    shader, paletteStep, variant.Detail);
+                            }
+                            else
+                            {
+                                m_Log.Message("[DrawRecipeService] WARNING: Vertex shader {:#x} with a palette of {} float4 has no instanced variant ({}). Its draws go one ghost at a time.",
+                                    shader, paletteStep, variant.Detail);
+                            }
+                        }
                     }
 
-                    std::memcpy(mapped.pData, m_Scratch.data(), draw.Palette.size());
-                    calls.Unmap(context, m_PaletteBuffer.Get(), 0);
+                    if (reason != InstanceFallback::None) ++m_Counts.Fallbacks[static_cast<std::size_t>(reason)];
+                }
 
-                    ID3D11Buffer* palette{ m_PaletteBuffer.Get() };
-                    context->VSSetConstantBuffers(k_PaletteSlot, 1, &palette);
+                if (variantShader != nullptr)
+                {
+                    std::uint32_t done{ 0 };
+                    while (done < allowed && !isFailed)
+                    {
+                        const std::uint32_t batch{ ChooseInstanceBatch(paletteStep, allowed - done) };
+                        D3D11_MAPPED_SUBRESOURCE mapped{};
+                        if (batch == 0 || FAILED(calls.Map(context, m_InstanceBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || mapped.pData == nullptr)
+                        {
+                            isFailed = true;
+                            break;
+                        }
 
-                    const auto& arguments{ draw.Arguments };
-                    if (arguments.Kind == DrawKind::DrawIndexed) calls.DrawIndexed(context, arguments.Count, arguments.Start, arguments.BaseVertex);
-                    else calls.DrawIndexedInstanced(context, arguments.Count, arguments.InstanceCount, arguments.Start, arguments.BaseVertex, arguments.StartInstance);
-                    ++m_Counts.Draws;
+                        bool isBuilt{ true };
+                        for (std::uint32_t slot{ 0 }; slot < batch && isBuilt; ++slot)
+                        {
+                            isBuilt = BuildMirrorPalette(owner->Skins, list, GhostOffset(step, done + slot + 1, wanted, placement), std::span<const std::byte>{ draw.Palette },
+                                std::span<std::byte>{ m_Scratch.data(), draw.Palette.size() });
+                            if (isBuilt) std::memcpy(static_cast<std::byte*>(mapped.pData) + static_cast<std::size_t>(slot) * draw.Palette.size(), m_Scratch.data(), draw.Palette.size());
+                        }
+
+                        calls.Unmap(context, m_InstanceBuffer.Get(), 0);
+                        if (!isBuilt)
+                        {
+                            isFailed = true;
+                            break;
+                        }
+
+                        ID3D11Buffer* instances{ m_InstanceBuffer.Get() };
+                        context->VSSetShader(variantShader, nullptr, 0);
+                        context->VSSetConstantBuffers(k_PaletteSlot, 1, &instances);
+                        calls.DrawIndexedInstanced(context, arguments.Count, batch, arguments.Start, arguments.BaseVertex, 0);
+                        ++m_Counts.DrawCalls;
+                        ++m_Counts.InstancedBatches;
+                        m_Counts.InstancedGhostDraws += batch;
+                        m_Counts.Draws += batch;
+                        done += batch;
+                    }
+
+                    // The next draw expects its own shader (the variant is only for the batches): put it back.
+                    context->VSSetShader(draw.VertexShader.Get(), nullptr, 0);
+                }
+                else
+                {
+                    for (std::uint32_t index{ 1 }; index <= allowed; ++index)
+                    {
+                        D3D11_MAPPED_SUBRESOURCE mapped{};
+                        if (!BuildMirrorPalette(owner->Skins, list, GhostOffset(step, index, wanted, placement), std::span<const std::byte>{ draw.Palette },
+                            std::span<std::byte>{ m_Scratch.data(), draw.Palette.size() }) ||
+                            FAILED(calls.Map(context, m_PaletteBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || mapped.pData == nullptr)
+                        {
+                            isFailed = true;
+                            break;
+                        }
+
+                        std::memcpy(mapped.pData, m_Scratch.data(), draw.Palette.size());
+                        calls.Unmap(context, m_PaletteBuffer.Get(), 0);
+
+                        ID3D11Buffer* palette{ m_PaletteBuffer.Get() };
+                        context->VSSetConstantBuffers(k_PaletteSlot, 1, &palette);
+
+                        if (arguments.Kind == DrawKind::DrawIndexed) calls.DrawIndexed(context, arguments.Count, arguments.Start, arguments.BaseVertex);
+                        else calls.DrawIndexedInstanced(context, arguments.Count, arguments.InstanceCount, arguments.Start, arguments.BaseVertex, arguments.StartInstance);
+                        ++m_Counts.Draws;
+                        ++m_Counts.DrawCalls;
+                        ++m_Counts.OldPathGhostDraws;
+                    }
                 }
 
                 if (isFailed) break;
@@ -440,6 +539,7 @@ namespace Engine::Render::DrawCapture::System
 
         m_Note.clear();
         m_Recipe = std::move(made);
+        m_Variants.Clear();
         m_DrawRecipeStore.ClearSwitches();
         m_ShapeList.clear();
         for (const RecipeShapeData& data : m_Recipe->Shapes) m_ShapeList.push_back(data.Shape);
@@ -496,6 +596,7 @@ namespace Engine::Render::DrawCapture::System
         m_ShapeEmissions.clear();
         m_TargetShapes.clear();
         m_DepthShapes.clear();
+        m_Variants.Clear();
         m_GpuTimer.Release();
         this->DropBoundViews();
     }
@@ -540,6 +641,9 @@ namespace Engine::Render::DrawCapture::System
         status.Gpu = m_GpuTimer.GetStatus(status.GhostsPerFrame);
         status.Shaders = m_ShaderBytecodeStore.GetCounts();
         status.ShaderDumpPath = m_ShaderDumpPath;
+        status.IsInstanced = m_DrawRecipeStore.IsInstanced();
+        status.VariantsMade = m_Variants.GetMade();
+        status.VariantsRefused = m_Variants.GetRefused();
         status.Note = m_Note;
         status.IsTargetHidden = m_IsHideAsked.load();
         status.MissingHooks = m_DrawRecipeStore.GetMissingHooks();
@@ -572,6 +676,8 @@ namespace Engine::Render::DrawCapture::System
         ClearTargetSet(m_Set);
         m_Set.Modes.clear();
         m_PaletteBuffer.Reset();
+        m_InstanceBuffer.Reset();
+        m_Variants.Clear();
         m_Context1.Reset();
         m_GpuTimer.Release();
         m_TargetShapes.clear();
@@ -585,6 +691,7 @@ namespace Engine::Render::DrawCapture::System
         m_State = RecipeState::Off;
         m_IsActive = false;
         m_IsFailed = false;
+        m_IsInstanceBufferFailed = false;
         m_IsLateDone = false;
         m_Note.clear();
         m_Switches = {};
@@ -596,6 +703,8 @@ namespace Engine::Render::DrawCapture::System
         m_Recipe.reset();
         m_ShapeList.clear();
         m_PaletteBuffer.Reset();
+        m_InstanceBuffer.Reset();
+        m_Variants.Clear();
         m_Context1.Reset();
         m_GpuTimer.Release();
         this->DropBoundViews();

@@ -76,6 +76,7 @@ namespace
     using Engine::Render::DrawCapture::System::DescribeCaptureFailure;
     using Engine::Render::DrawCapture::System::DescribeCloneState;
     using Engine::Render::DrawCapture::System::DescribeMissingHooks;
+    using Engine::Render::DrawCapture::System::DescribeInstanceFallback;
     using Engine::Render::DrawCapture::System::DescribeRecipeExclusion;
     using Engine::Render::DrawCapture::System::DescribeRecipeState;
     using Engine::Render::DrawCapture::System::DescribeModeStatus;
@@ -93,12 +94,14 @@ namespace
     using Engine::Render::DrawCapture::Type::ListSummary;
     using Engine::Render::DrawCapture::Type::ObjectSummary;
     using Engine::Render::DrawCapture::Type::GhostPlacement;
+    using Engine::Render::DrawCapture::Type::InstanceFallback;
     using Engine::Render::DrawCapture::Type::GpuTimingStatus;
     using Engine::Render::DrawCapture::Type::PaletteSource;
     using Engine::Render::DrawCapture::Type::TargetReadPoint;
     using Engine::Render::DrawCapture::Type::PassAverage;
     using Engine::Render::DrawCapture::Type::k_MatchBins;
     using Engine::Render::DrawCapture::Type::k_MaxClones;
+    using Engine::Render::DrawCapture::Type::k_InstanceFallbackCount;
     using Engine::Render::DrawCapture::Type::k_RecipeExclusionCount;
     using Engine::Base::Puppet::System::ChooseRenderSlotMode;
     using Engine::Base::Puppet::Type::k_RenderSlotModeCount;
@@ -1134,6 +1137,12 @@ namespace DevTools::Workbench::Viewer::System
         StatusGuiService::ShowTooltip("Asks the engine to hide the followed player while the recipe is emitted: the original disappears and the copies stay. Let go when the "
             "emission stops.");
 
+        bool isInstanced{ m_DrawRecipeStore.IsInstanced() };
+        if (ImGui::Checkbox("Instanced", &isInstanced)) m_DrawRecipeStore.SetInstanced(isInstanced);
+        StatusGuiService::ShowTooltip("Draws the ghosts of each draw with one instanced call per batch (up to 4096 float4 of palettes per call) using the vertex shaders of the "
+            "game patched to read the palette of their instance, instead of a call per ghost. A draw that cannot be patched (no bytecode, refused patch, refused by the device) "
+            "goes the old way and is counted below. Off by default. Not saved.");
+
         const DrawRecipeStatus status{ m_DrawRecipeStore.GetStatus() };
         const std::string_view state{ DescribeRecipeState(status.State) };
         if (!status.Note.empty()) ImGui::TextDisabled("%s", status.Note.c_str());
@@ -1161,6 +1170,9 @@ namespace DevTools::Workbench::Viewer::System
 
                     bool isDrawOn{ item.IsEnabled };
                     if (ImGui::Checkbox("##draw", &isDrawOn)) m_DrawRecipeStore.SetDrawEnabled(static_cast<std::uint32_t>(i), static_cast<std::uint32_t>(draw), isDrawOn);
+                    ImGui::SameLine();
+                    bool isOldPath{ item.IsOldPath };
+                    if (ImGui::Checkbox("old path##old", &isOldPath)) m_DrawRecipeStore.SetDrawOldPath(static_cast<std::uint32_t>(i), static_cast<std::uint32_t>(draw), isOldPath);
                     ImGui::SameLine();
                     ImGui::TextDisabled("%zu: vs %llx (%s) ps %llx blend %llx count %u", draw, static_cast<unsigned long long>(item.VertexShader),
                         item.HasBytecode ? "bytecode" : "no bytecode", static_cast<unsigned long long>(item.PixelShader), static_cast<unsigned long long>(item.Blend), item.Count);
@@ -1194,6 +1206,20 @@ namespace DevTools::Workbench::Viewer::System
             ImGui::TextDisabled("per frame: %.1f emissions, %.0f draws, %.0f skipped, %.0f with no set, %.1f srv hazards skipped, %.0f us (%.2f us per draw)",
                 status.EmissionsPerFrame, status.DrawsPerFrame, status.SkippedPerFrame, status.NoSetPerFrame, status.SrvHazardsPerFrame, status.MicrosecondsPerFrame,
                 status.MicrosecondsPerDraw);
+        }
+
+        if (status.State == RecipeState::Emitting || status.InstancedBatchesPerFrame > 0.0f || status.OldPathGhostDrawsPerFrame > 0.0f)
+        {
+            ImGui::TextDisabled("instancing %s: %.0f draw calls per frame, %.0f instanced batches, ghost draws %.0f instanced and %.0f old path; variants %u made, %u refused",
+                status.IsInstanced ? "on" : "off", status.DrawCallsPerFrame, status.InstancedBatchesPerFrame, status.InstancedGhostDrawsPerFrame,
+                status.OldPathGhostDrawsPerFrame, status.VariantsMade, status.VariantsRefused);
+            for (std::size_t i{ 1 }; i < k_InstanceFallbackCount; ++i)
+            {
+                if (status.FallbacksPerFrame[i] <= 0.0f) continue;
+
+                const std::string_view reason{ DescribeInstanceFallback(static_cast<InstanceFallback>(i)) };
+                ImGui::TextDisabled("  old path by fallback: %.1f draws per frame (%.*s)", status.FallbacksPerFrame[i], static_cast<int>(reason.size()), reason.data());
+            }
         }
 
         if (status.HasRecipe || status.Shaders.Created > 0)

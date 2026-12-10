@@ -6,6 +6,7 @@ module;
 export module Engine.Render.DrawCapture.System:RecipeService;
 
 import :GpuTiming;
+import :InstanceVariants;
 
 import Common.Engine.Type;
 import Common.Log.System;
@@ -128,6 +129,11 @@ export namespace Engine::Render::DrawCapture::System
         ID3D11DeviceContext* m_Context{ nullptr };
         ComPtr<ID3D11DeviceContext1> m_Context1{};
         ComPtr<ID3D11Buffer> m_PaletteBuffer{};
+
+        // IN.1 C: the buffer of 4096 float4 the palettes of a batch of ghosts go in, and the patched vertex shaders.
+        ComPtr<ID3D11Buffer> m_InstanceBuffer{};
+        InstanceVariants m_Variants{};
+        bool m_IsInstanceBufferFailed{ false };
         std::vector<std::byte> m_Scratch{};
 
         std::optional<Recipe> m_Recipe{};

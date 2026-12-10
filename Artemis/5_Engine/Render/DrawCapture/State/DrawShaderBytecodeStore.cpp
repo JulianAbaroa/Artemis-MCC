@@ -9,12 +9,27 @@ namespace
     using Engine::Render::DrawCapture::Type::ShaderBytecodeCounts;
 
     using Engine::Render::DrawCapture::Type::k_ShaderBytecodeMaxBytes;
+
+    // How many own creations are open on this thread.
+    thread_local std::uint32_t t_OwnCreations{ 0 };
 }
 
 namespace Engine::Render::DrawCapture::State
 {
+    OwnShaderCreation::OwnShaderCreation()
+    {
+        ++t_OwnCreations;
+    }
+
+    OwnShaderCreation::~OwnShaderCreation()
+    {
+        --t_OwnCreations;
+    }
+
     auto ShaderBytecodeStore::Add(const void* shader, std::span<const std::byte> bytecode) -> void
     {
+        if (t_OwnCreations > 0) return;
+
         const std::lock_guard<std::mutex> lock{ m_Mutex };
         ++m_Created;
         ++m_CreatedSinceLoad;
