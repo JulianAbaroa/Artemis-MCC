@@ -1,0 +1,169 @@
+module Blam.Runtime.Pose.System;
+
+import Common.Engine.Type;
+import Common.Team.Type;
+import Blam.Layout.Object.Type;
+import std;
+
+namespace
+{
+    using Common::Team::Type::Team;
+
+    using Blam::Layout::Pose::Type::PoseAppearance;
+    using Blam::Layout::Pose::Type::PoseFrame;
+    using Blam::Layout::Pose::Type::PoseObject;
+    using Blam::Layout::Pose::Type::PoseRole;
+    using Blam::Layout::Snapshot::Type::BlockRange;
+    using Blam::Layout::Snapshot::Type::RawObject;
+    using Blam::Layout::Snapshot::Type::Snapshot;
+    using Blam::Runtime::Game::Type::Alive::AliveGame;
+    using Blam::Runtime::Object::State::BoneMatricesStore;
+    using Blam::Runtime::Object::Type::Alive::AliveObject;
+    using Blam::Runtime::Object::Type::Alive::ObjectTable;
+    using Blam::Runtime::Object::Type::BoneMatrix::BoneMatrixTable;
+    using Blam::Runtime::Object::Type::Weapon::Weapon;
+    using Blam::Runtime::Player::Type::Alive::AlivePlayer;
+    using Blam::Runtime::Player::Type::Alive::PlayerTable;
+
+    using Common::Engine::Type::k_HandleIndexMask;
+    using Common::Engine::Type::k_MaxObjects;
+    using Common::Engine::Type::k_NoHandle;
+    using Blam::Layout::Object::Type::Constant::k_RegionBlockMaxSize;
+
+    namespace ObjeOffset = Blam::Layout::Object::Type::Obje::Offset;
+
+    // return: The bytes of a variable block of the datum, empty when the object has not got it or it is larger than a pose keeps.
+    auto CopyBlock(const RawObject& raw, std::size_t descriptorOffset) -> std::vector<std::uint8_t>
+    {
+        const std::optional<BlockRange> block{ raw.FindBlock(descriptorOffset) };
+        if (!block || block->Size > k_RegionBlockMaxSize) return {};
+
+        const std::span<const std::uint8_t> bytes{ raw.Bytes.subspan(block->Offset, block->Size) };
+        return std::vector<std::uint8_t>{ bytes.begin(), bytes.end() };
+    }
+
+    // Builds the objects of one frame in order, each handle once.
+    class FrameBuilder
+    {
+    public:
+        FrameBuilder(const Snapshot& snapshot, const ObjectTable& objects, const BoneMatricesStore& bones, const AliveGame& game, PoseFrame& frame) :
+            m_Snapshot(snapshot), m_Objects(objects), m_Bones(bones), m_Frame(frame)
+        {
+            for (const auto& element : game.MegaloObjects)
+            {
+                const AliveObject* object{ this->Find(element.ObjectHandle) };
+                if (object != nullptr && std::holds_alternative<Weapon>(object->Specific)) m_WorldHandles.insert(element.ObjectHandle);
+            }
+        }
+
+        // return: The live object of the handle, or null (no handle, not in the table, or the slot has another salt).
+        auto Find(std::uint32_t handle) const -> const AliveObject*
+        {
+            if (handle == k_NoHandle) return nullptr;
+
+            const auto found{ m_Objects.find(handle) };
+            return found == m_Objects.end() ? nullptr : &found->second;
+        }
+
+        auto AddPlayer(const AlivePlayer& player) -> void
+        {
+            const AliveObject* biped{ this->Find(player.AliveBipedHandle) };
+            if (biped == nullptr || m_Emitted.contains(biped->Handle)) return;
+
+            const std::uint8_t team{ static_cast<std::uint8_t>(player.Team) };
+            this->Add(*biped, PoseRole::Biped, player.Handle, team);
+
+            const AliveObject* parent{ this->Find(biped->ParentHandle) };
+            if (parent != nullptr && !m_Emitted.contains(parent->Handle)) this->Add(*parent, PoseRole::Parent, player.Handle, team);
+
+            this->AddChildren(biped->ChildHandle, player.Handle, team);
+        }
+
+        // Adds the flags by handle.
+        auto AddWorld() -> void
+        {
+            std::vector<std::uint32_t> handles{ m_WorldHandles.begin(), m_WorldHandles.end() };
+            std::ranges::sort(handles);
+
+            for (const std::uint32_t handle : handles)
+            {
+                const AliveObject* object{ this->Find(handle) };
+                if (object == nullptr || m_Emitted.contains(handle)) continue;
+
+                const Team team{ object->Multiplayer ? object->Multiplayer->Team : Team::Neutral };
+                this->Add(*object, PoseRole::World, k_NoHandle, static_cast<std::uint8_t>(team));
+            }
+        }
+
+    private:
+        // Adds the chain of siblings that starts at the handle, each one followed by its own children.
+        auto AddChildren(std::uint32_t first, std::uint32_t owner, std::uint8_t team) -> void
+        {
+            std::uint32_t handle{ first };
+            for (std::uint32_t visited{ 0 }; visited < k_MaxObjects; ++visited)
+            {
+                const AliveObject* child{ this->Find(handle) };
+                if (child == nullptr) return;
+
+                if (!m_Emitted.contains(handle) && !m_WorldHandles.contains(handle))
+                {
+                    this->Add(*child, PoseRole::Child, owner, team);
+                    this->AddChildren(child->ChildHandle, owner, team);
+                }
+
+                handle = child->NextSiblingHandle;
+            }
+        }
+
+        auto Add(const AliveObject& object, PoseRole role, std::uint32_t owner, std::uint8_t team) -> void
+        {
+            m_Emitted.insert(object.Handle);
+
+            const BoneMatrixTable* table{ m_Bones.Get(object.Handle) };
+            if (table == nullptr || table->Matrices.empty()) return;
+
+            PoseObject pose{
+                .Handle = object.Handle,
+                .OwnerPlayer = owner,
+                .ParentHandle = object.ParentHandle,
+                .Role = role,
+                .Team = team,
+                .DefinitionIndex = object.DatumIndex,
+                .Nodes = table->Matrices };
+
+            const RawObject* raw{ m_Snapshot.RawObjects.Find(object.Handle) };
+            if (raw != nullptr)
+            {
+                pose.Appearance = PoseAppearance{ .Colors = CopyBlock(*raw, ObjeOffset::k_Block188Size), .Regions = CopyBlock(*raw, ObjeOffset::k_RegionStateSize) };
+            }
+
+            m_Frame.Objects.push_back(std::move(pose));
+        }
+
+        const Snapshot& m_Snapshot;
+        const ObjectTable& m_Objects;
+        const BoneMatricesStore& m_Bones;
+        PoseFrame& m_Frame;
+        std::unordered_set<std::uint32_t> m_WorldHandles{};
+        std::unordered_set<std::uint32_t> m_Emitted{};
+    };
+}
+
+namespace Blam::Runtime::Pose::System
+{
+    auto BuildPoseFrame(const Snapshot& snapshot, const ObjectTable& objects, const BoneMatricesStore& bones, const PlayerTable& players,
+        const AliveGame& game, std::uint32_t matchId, std::uint32_t mapId) -> PoseFrame
+    {
+        PoseFrame frame{ .MatchId = matchId, .GameTick = game.EngineTick, .MapId = mapId };
+        FrameBuilder builder{ snapshot, objects, bones, game, frame };
+
+        std::vector<const AlivePlayer*> ordered{};
+        ordered.reserve(players.size());
+        for (const auto& [handle, player] : players) ordered.push_back(&player);
+        std::ranges::sort(ordered, [](const AlivePlayer* a, const AlivePlayer* b) { return (a->Handle & k_HandleIndexMask) < (b->Handle & k_HandleIndexMask); });
+
+        for (const AlivePlayer* player : ordered) builder.AddPlayer(*player);
+        builder.AddWorld();
+        return frame;
+    }
+}

@@ -18,6 +18,10 @@ export namespace Blam::Layout::Object::Type::Constant
     // note: Entries below it are skipped as corrupt.
     constexpr std::uint16_t k_MinDatumSize{ 0x1A8 };
 
+    // Largest variable block of an object that is copied whole: the regions block (+0x17C, Blam.Runtime keeps it for the damage) and the colors block
+    // (+0x188, a pose keeps it). A larger one is left out.
+    constexpr std::uint16_t k_RegionBlockMaxSize{ 0x400 };
+
     // Pointer of the thread context to the game mode, and the offset of the mode inside it.
     // note: The engine calls the block "game globals": mode and game variant (the variant at +0x14E8, FUN_18007a164).
     constexpr std::uintptr_t k_ThreadContextGameModeOffset{ 0x48 };

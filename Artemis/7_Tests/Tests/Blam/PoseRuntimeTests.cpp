@@ -1,0 +1,298 @@
+#include <gtest/gtest.h>
+
+import Common.Engine.Type;
+import Common.Team.Type;
+import Blam.Layout.Object.Type;
+import Blam.Layout.Pose.Type;
+import Blam.Layout.Pose.System;
+import Blam.Layout.Snapshot.Type;
+import Blam.Runtime.Game.Type;
+import Blam.Runtime.Object.State;
+import Blam.Runtime.Object.Type;
+import Blam.Runtime.Player.Type;
+import Blam.Runtime.Pose.System;
+import Tests.Support.Blam;
+import Tests.Support.Pose;
+import std;
+
+// The pose frame of a tick of Blam.Runtime (GRAB.1 A, D429): the players, their children, their parents and the flags, from tables built by hand.
+
+namespace
+{
+    using Common::Engine::Type::k_NoHandle;
+    using Common::Team::Type::Team;
+    using Blam::Layout::Pose::Type::PoseFrame;
+    using Blam::Layout::Pose::Type::PoseObject;
+    using Blam::Layout::Pose::Type::PoseRole;
+    using Blam::Layout::Snapshot::Type::Snapshot;
+    using Blam::Runtime::Game::Type::Alive::AliveGame;
+    using Blam::Runtime::Game::Type::Alive::AliveMegaloObject;
+    using Blam::Runtime::Object::State::BoneMatricesStore;
+    using Blam::Runtime::Object::Type::Alive::AliveObject;
+    using Blam::Runtime::Object::Type::Alive::ObjectTable;
+    using Blam::Runtime::Object::Type::Weapon::Weapon;
+    using Blam::Runtime::Player::Type::Alive::AlivePlayer;
+    using Blam::Runtime::Player::Type::Alive::PlayerTable;
+    using Tests::Support::Blam::OwnedObject;
+    using Tests::Support::Blam::Put;
+    using Tests::Support::Blam::PutObject;
+    using Tests::Support::Pose::NodeOf;
+
+    namespace ObjeOffset = Blam::Layout::Object::Type::Obje::Offset;
+
+    constexpr std::uint32_t k_P0{ 0x1000'0000u };
+    constexpr std::uint32_t k_P1{ 0x1001'0001u };
+    constexpr std::uint32_t k_P2{ 0x1002'0002u };
+
+    constexpr std::uint32_t k_Biped0{ 0x2000'0010u };
+    constexpr std::uint32_t k_Vehicle{ 0x2001'0011u };
+    constexpr std::uint32_t k_Weapon0{ 0x2002'0012u };
+    constexpr std::uint32_t k_Ability{ 0x2003'0013u };
+    constexpr std::uint32_t k_Attachment{ 0x2004'0014u };
+    constexpr std::uint32_t k_DeadBiped{ 0x2005'0015u };
+    constexpr std::uint32_t k_Biped2{ 0x2006'0016u };
+    constexpr std::uint32_t k_CarriedFlag{ 0x2007'0017u };
+    constexpr std::uint32_t k_GroundFlag{ 0x2008'0018u };
+    constexpr std::uint32_t k_LooseWeapon{ 0x2009'0019u };
+
+    // Bytes of a datum with the two appearance blocks at 0x300 and 0x340: colors (size, bytes) and regions.
+    auto MakeDatum(std::uint32_t handle, std::uint8_t seed) -> OwnedObject
+    {
+        OwnedObject datum{ .Handle = handle, .Address = static_cast<std::uintptr_t>(0x7FF000000000) + handle, .KindId = 0, .Bytes = std::vector<std::uint8_t>(0x400, 0) };
+        Put(datum.Bytes, ObjeOffset::k_Block188Size, std::uint16_t{ 8 });
+        Put(datum.Bytes, ObjeOffset::k_Block188Offset, std::uint16_t{ 0x300 });
+        Put(datum.Bytes, ObjeOffset::k_RegionStateSize, std::uint16_t{ 6 });
+        Put(datum.Bytes, ObjeOffset::k_RegionStateOffset, std::uint16_t{ 0x340 });
+        for (std::size_t index{ 0 }; index < 8; ++index) datum.Bytes[0x300 + index] = static_cast<std::uint8_t>(seed + index);
+        for (std::size_t index{ 0 }; index < 6; ++index) datum.Bytes[0x340 + index] = static_cast<std::uint8_t>(0x80 + seed + index);
+        return datum;
+    }
+
+    // A tick of a match: tables, bone matrices and the Snapshot with the datums.
+    struct Scene
+    {
+        ObjectTable Objects{};
+        BoneMatricesStore Bones{};
+        PlayerTable Players{};
+        AliveGame Game{};
+        Snapshot Raw{};
+
+        // Adds an object with one node at (x, 0, 0), its datum in the Snapshot and its links.
+        auto AddObject(std::uint32_t handle, std::uint32_t parent, std::uint32_t child, std::uint32_t sibling, float x, bool isWeapon = false, bool isBones = true) -> void
+        {
+            AliveObject object{ .DatumIndex = 0x3000'0000u + handle };
+            object.Handle = handle;
+            object.ParentHandle = parent;
+            object.ChildHandle = child;
+            object.NextSiblingHandle = sibling;
+            if (isWeapon) object.Specific = Weapon{};
+            Objects.emplace(handle, object);
+
+            if (isBones) Bones.Write(handle).Matrices = { NodeOf({ 1, 0, 0, 0, 1, 0, 0, 0, 1 }, x, 0, 0), NodeOf({ 1, 0, 0, 0, 1, 0, 0, 0, 1 }, x, 1, 0) };
+            PutObject(Raw, MakeDatum(handle, static_cast<std::uint8_t>(handle & 0xFF)));
+        }
+
+        auto AddPlayer(std::uint32_t handle, Team team, std::uint32_t biped) -> void
+        {
+            AlivePlayer player{};
+            player.Handle = handle;
+            player.Team = team;
+            player.AliveBipedHandle = biped;
+            player.CurrentBipedHandle = biped;
+            player.DeadBipedHandle = k_NoHandle;
+            Players.emplace(handle, player);
+        }
+
+        auto Build() const -> PoseFrame
+        {
+            return Blam::Runtime::Pose::System::BuildPoseFrame(Raw, Objects, Bones, Players, Game, 77, 3006);
+        }
+    };
+
+    // Player 0 with a biped that holds a weapon (which has an attachment) and an armor ability and rides a vehicle, a dead player 1, player 2 whose
+    // biped carries a flag, a flag on the ground and a weapon on the ground that nobody tracks.
+    auto MakeScene() -> Scene
+    {
+        Scene scene{};
+        scene.Game.EngineTick = 1234;
+
+        scene.AddObject(k_Biped0, k_Vehicle, k_Weapon0, k_NoHandle, 10);
+        scene.AddObject(k_Vehicle, k_NoHandle, k_NoHandle, k_NoHandle, 11);
+        scene.AddObject(k_Weapon0, k_Biped0, k_Attachment, k_Ability, 12, true);
+        scene.AddObject(k_Attachment, k_Weapon0, k_NoHandle, k_NoHandle, 13);
+        scene.AddObject(k_Ability, k_Biped0, k_NoHandle, k_NoHandle, 14);
+
+        scene.AddObject(k_DeadBiped, k_NoHandle, k_NoHandle, k_NoHandle, 15);
+        scene.AddObject(k_Biped2, k_NoHandle, k_CarriedFlag, k_NoHandle, 16);
+        scene.AddObject(k_CarriedFlag, k_Biped2, k_NoHandle, k_NoHandle, 17, true);
+        scene.AddObject(k_GroundFlag, k_NoHandle, k_NoHandle, k_NoHandle, 18, true);
+        scene.AddObject(k_LooseWeapon, k_NoHandle, k_NoHandle, k_NoHandle, 19, true);
+
+        scene.AddPlayer(k_P0, Team::Red, k_Biped0);
+        scene.AddPlayer(k_P1, Team::Blue, k_NoHandle);
+        scene.Players[k_P1].DeadBipedHandle = k_DeadBiped;
+        scene.AddPlayer(k_P2, Team::Blue, k_Biped2);
+
+        scene.Game.MegaloObjects.push_back(AliveMegaloObject{ .ObjectHandle = k_GroundFlag, .State = 0 });
+        scene.Game.MegaloObjects.push_back(AliveMegaloObject{ .ObjectHandle = k_CarriedFlag, .State = 1 });
+        return scene;
+    }
+
+    auto HandlesOf(const PoseFrame& frame) -> std::vector<std::uint32_t>
+    {
+        std::vector<std::uint32_t> handles{};
+        for (const PoseObject& object : frame.Objects) handles.push_back(object.Handle);
+        return handles;
+    }
+
+    auto Find(const PoseFrame& frame, std::uint32_t handle) -> const PoseObject*
+    {
+        for (const PoseObject& object : frame.Objects)
+        {
+            if (object.Handle == handle) return &object;
+        }
+        return nullptr;
+    }
+}
+
+TEST(PoseRuntimeTests, ThePlayersTheirChildrenTheirParentsAndTheFlagsComeOutInOrder)
+{
+    const PoseFrame frame{ MakeScene().Build() };
+
+    EXPECT_EQ(frame.MatchId, 77u);
+    EXPECT_EQ(frame.MapId, 3006u);
+    EXPECT_EQ(frame.GameTick, 1234u);
+
+    // Player 0: biped, vehicle, then the chain of children (the weapon, its attachment, then its sibling the ability). The dead player has no
+    // biped. Player 2: biped alone (the flag it carries is World). Then the flags by handle. The loose weapon is nobody's.
+    const std::vector<std::uint32_t> expected{ k_Biped0, k_Vehicle, k_Weapon0, k_Attachment, k_Ability, k_Biped2, k_CarriedFlag, k_GroundFlag };
+    EXPECT_EQ(HandlesOf(frame), expected);
+}
+
+TEST(PoseRuntimeTests, EachObjectHasItsRoleOwnerTeamAndDefinition)
+{
+    const PoseFrame frame{ MakeScene().Build() };
+
+    const auto expect{ [&](std::uint32_t handle, PoseRole role, std::uint32_t owner, Team team, std::uint32_t parent) {
+        const PoseObject* object{ Find(frame, handle) };
+        ASSERT_NE(object, nullptr) << std::format("{:08X}", handle);
+        EXPECT_EQ(object->Role, role) << std::format("{:08X}", handle);
+        EXPECT_EQ(object->OwnerPlayer, owner) << std::format("{:08X}", handle);
+        EXPECT_EQ(object->Team, static_cast<std::uint8_t>(team)) << std::format("{:08X}", handle);
+        EXPECT_EQ(object->ParentHandle, parent) << std::format("{:08X}", handle);
+        EXPECT_EQ(object->DefinitionIndex, 0x3000'0000u + handle) << std::format("{:08X}", handle);
+        EXPECT_EQ(object->Nodes.size(), 2u);
+    } };
+
+    expect(k_Biped0, PoseRole::Biped, k_P0, Team::Red, k_Vehicle);
+    expect(k_Vehicle, PoseRole::Parent, k_P0, Team::Red, k_NoHandle);
+    expect(k_Weapon0, PoseRole::Child, k_P0, Team::Red, k_Biped0);
+    expect(k_Attachment, PoseRole::Child, k_P0, Team::Red, k_Weapon0);
+    expect(k_Ability, PoseRole::Child, k_P0, Team::Red, k_Biped0);
+    expect(k_Biped2, PoseRole::Biped, k_P2, Team::Blue, k_NoHandle);
+    expect(k_CarriedFlag, PoseRole::World, k_NoHandle, Team::Neutral, k_Biped2);
+    expect(k_GroundFlag, PoseRole::World, k_NoHandle, Team::Neutral, k_NoHandle);
+}
+
+TEST(PoseRuntimeTests, ADeadPlayerALooseWeaponAndTheDeadBodyAreLeftOut)
+{
+    const PoseFrame frame{ MakeScene().Build() };
+
+    EXPECT_EQ(Find(frame, k_DeadBiped), nullptr);
+    EXPECT_EQ(Find(frame, k_LooseWeapon), nullptr);
+}
+
+TEST(PoseRuntimeTests, ACarriedFlagIsWorldOnceAndNotAChildOfItsCarrier)
+{
+    const PoseFrame frame{ MakeScene().Build() };
+
+    const std::size_t count{ static_cast<std::size_t>(std::ranges::count(HandlesOf(frame), k_CarriedFlag)) };
+    EXPECT_EQ(count, 1u);
+    EXPECT_EQ(Find(frame, k_CarriedFlag)->Role, PoseRole::World);
+}
+
+TEST(PoseRuntimeTests, TheOrderDoesNotDependOnTheOrderOfTheTables)
+{
+    Scene forward{ MakeScene() };
+
+    Scene reverse{};
+    reverse.Game = forward.Game;
+    const std::array<std::uint32_t, 3> players{ k_P2, k_P1, k_P0 };
+    for (const std::uint32_t handle : players) reverse.Players.emplace(handle, forward.Players.at(handle));
+    for (const auto& [handle, object] : forward.Objects) reverse.Objects.emplace(handle, object);
+    reverse.Raw = forward.Raw;
+    for (const auto& [handle, object] : forward.Objects) reverse.Bones.Write(handle).Matrices = forward.Bones.Get(handle)->Matrices;
+    std::ranges::reverse(reverse.Game.MegaloObjects);
+
+    EXPECT_EQ(Blam::Layout::Pose::System::Quantize(forward.Build()), Blam::Layout::Pose::System::Quantize(reverse.Build()));
+}
+
+TEST(PoseRuntimeTests, TwoPlayersInOneVehicleGiveItOnce)
+{
+    Scene scene{};
+    scene.AddObject(k_Biped0, k_Vehicle, k_NoHandle, k_NoHandle, 1);
+    scene.AddObject(k_Biped2, k_Vehicle, k_NoHandle, k_NoHandle, 2);
+    scene.AddObject(k_Vehicle, k_NoHandle, k_Biped0, k_NoHandle, 3);
+    scene.AddPlayer(k_P0, Team::Red, k_Biped0);
+    scene.AddPlayer(k_P2, Team::Blue, k_Biped2);
+
+    const PoseFrame frame{ scene.Build() };
+    const std::vector<std::uint32_t> expected{ k_Biped0, k_Vehicle, k_Biped2 };
+    EXPECT_EQ(HandlesOf(frame), expected);
+    EXPECT_EQ(Find(frame, k_Vehicle)->OwnerPlayer, k_P0) << "the first player by index is the owner";
+}
+
+TEST(PoseRuntimeTests, AnObjectWithoutMatricesIsLeftOutButItsChildrenAreNot)
+{
+    Scene scene{};
+    scene.AddObject(k_Biped0, k_NoHandle, k_Weapon0, k_NoHandle, 1, false, false);
+    scene.AddObject(k_Weapon0, k_Biped0, k_NoHandle, k_NoHandle, 2, true);
+    scene.AddPlayer(k_P0, Team::Red, k_Biped0);
+
+    EXPECT_EQ(HandlesOf(scene.Build()), std::vector<std::uint32_t>{ k_Weapon0 });
+}
+
+TEST(PoseRuntimeTests, TheAppearanceIsTheTwoBlocksOfTheDatum)
+{
+    const PoseFrame frame{ MakeScene().Build() };
+
+    const PoseObject* biped{ Find(frame, k_Biped0) };
+    ASSERT_NE(biped, nullptr);
+    ASSERT_TRUE(biped->Appearance.has_value());
+
+    const std::uint8_t seed{ static_cast<std::uint8_t>(k_Biped0 & 0xFF) };
+    ASSERT_EQ(biped->Appearance->Colors.size(), 8u);
+    ASSERT_EQ(biped->Appearance->Regions.size(), 6u);
+    EXPECT_EQ(biped->Appearance->Colors[0], seed);
+    EXPECT_EQ(biped->Appearance->Colors[7], static_cast<std::uint8_t>(seed + 7));
+    EXPECT_EQ(biped->Appearance->Regions[0], static_cast<std::uint8_t>(0x80 + seed));
+}
+
+TEST(PoseRuntimeTests, ABlockThatDoesNotFitInTheDatumGivesAnEmptyAppearance)
+{
+    Scene scene{};
+    scene.AddObject(k_Biped0, k_NoHandle, k_NoHandle, k_NoHandle, 1);
+    scene.AddPlayer(k_P0, Team::Red, k_Biped0);
+
+    // Replace the datum: the colors block points past the end, the regions block does not exist.
+    scene.Raw = Snapshot{};
+    OwnedObject datum{ MakeDatum(k_Biped0, 1) };
+    Put(datum.Bytes, ObjeOffset::k_Block188Offset, std::uint16_t{ 0x3FF });
+    Put(datum.Bytes, ObjeOffset::k_RegionStateOffset, std::uint16_t{ 0xFFFF });
+    PutObject(scene.Raw, datum);
+
+    const PoseFrame frame{ scene.Build() };
+    ASSERT_EQ(frame.Objects.size(), 1u);
+    ASSERT_TRUE(frame.Objects[0].Appearance.has_value());
+    EXPECT_TRUE(frame.Objects[0].Appearance->Colors.empty());
+    EXPECT_TRUE(frame.Objects[0].Appearance->Regions.empty());
+}
+
+TEST(PoseRuntimeTests, ANoPlayerSceneGivesTheFlagsOnly)
+{
+    Scene scene{ MakeScene() };
+    scene.Players.clear();
+
+    const std::vector<std::uint32_t> expected{ k_CarriedFlag, k_GroundFlag };
+    EXPECT_EQ(HandlesOf(scene.Build()), expected);
+}

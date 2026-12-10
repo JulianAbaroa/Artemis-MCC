@@ -1,6 +1,21 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="Pose">
+      <UniqueIdentifier>{1a954712-165a-5b42-ba82-d2af3dac3492}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Pose\System">
+      <UniqueIdentifier>{b1171afe-05bb-525a-85ff-69ca5186ccce}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Pose\Type">
+      <UniqueIdentifier>{06670079-5189-51e2-a7ad-5c82ddce6ccf}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="$(ArtemisRoot)External">
+      <UniqueIdentifier>{b2ac639b-367d-50c9-9f0c-9e43e1e4948d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="$(ArtemisRoot)External\zstd">
+      <UniqueIdentifier>{1f8d5fe7-052a-55df-8908-1c8d74c58b4b}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Collision">
       <UniqueIdentifier>{7f5d34f3-e923-4952-816c-157a0053e28a}</UniqueIdentifier>
     </Filter>
@@ -338,6 +353,104 @@
     </ClCompile>
     <ClCompile Include="MapVariantFile\Type\MapVariantFileParse.ixx">
       <Filter>MapVariantFile\Type</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Pose\Blam.Layout.Pose.Type.ixx">
+      <Filter>Pose</Filter>
+    </ClCompile>
+    <ClCompile Include="Pose\System\Blam.Layout.Pose.System.cpp">
+      <Filter>Pose\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Pose\System\Blam.Layout.Pose.System.ixx">
+      <Filter>Pose\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Pose\Type\PoseFile.ixx">
+      <Filter>Pose\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Pose\Type\PoseFrame.ixx">
+      <Filter>Pose\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Pose\Type\PoseQuantized.ixx">
+      <Filter>Pose\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\common\debug.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\common\entropy_common.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\common\error_private.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\common\fse_decompress.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\common\pool.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\common\threading.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\common\xxhash.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\common\zstd_common.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\fse_compress.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\hist.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\huf_compress.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_compress.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_compress_literals.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_compress_sequences.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_compress_superblock.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_double_fast.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_fast.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_lazy.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_ldm.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_opt.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_preSplit.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstdmt_compress.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\decompress\huf_decompress.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\decompress\zstd_ddict.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\decompress\zstd_decompress.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
+    </ClCompile>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\decompress\zstd_decompress_block.c">
+      <Filter>$(ArtemisRoot)External\zstd</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>

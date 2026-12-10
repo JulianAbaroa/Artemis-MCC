@@ -1,0 +1,26 @@
+export module Blam.Runtime.Pose.System;
+
+import Blam.Layout.Pose.Type;
+import Blam.Layout.Snapshot.Type;
+import Blam.Runtime.Game.Type;
+import Blam.Runtime.Object.Type;
+import Blam.Runtime.Object.State;
+import Blam.Runtime.Player.Type;
+import std;
+
+export namespace Blam::Runtime::Pose::System
+{
+    // Builds the PoseFrame of a tick (D429) from the Snapshot and the tables the pipeline already decoded.
+    // param matchId: The id of the match of the bridge, which is not in the Snapshot.
+    // param mapId: The MapId of the scnr tag of the loaded map, which Blam.Runtime does not keep.
+    // return: The GameTick is the engine tick of the game globals. The objects are, in this order: for each player by table index with a live biped, the
+    // biped (Biped), the object it is attached to (Parent, once even with two players in it) and the chain of its children, recursively and in the
+    // order of the engine (Child), then the flags by handle (World). Each object comes out once, with the matrices of the bone store and, always, its
+    // appearance. An object without matrices is left out.
+    // note: A flag is a weapon the megalo script of the game keeps in its objects array (the same the objective details read), without the tag
+    // classification of Perception. It is World whether it lies on the ground or a player carries it, so its role does not change when it is picked
+    // up, and it is not repeated in the children of the carrier. A weapon the script tracks that is not a flag is World too.
+    auto BuildPoseFrame(const Blam::Layout::Snapshot::Type::Snapshot& snapshot, const Blam::Runtime::Object::Type::Alive::ObjectTable& objects,
+        const Blam::Runtime::Object::State::BoneMatricesStore& bones, const Blam::Runtime::Player::Type::Alive::PlayerTable& players,
+        const Blam::Runtime::Game::Type::Alive::AliveGame& game, std::uint32_t matchId, std::uint32_t mapId) -> Blam::Layout::Pose::Type::PoseFrame;
+}
