@@ -153,6 +153,8 @@ export namespace DevTools::Workbench::Bench::Type
         std::string Director{};
         // Keeps the first local player out of the match (Q128): the spawn hook refuses his biped for this match only. The Viewer option is not touched.
         bool IsLocalStayingOut{ false };
+        // Turns the pose recorder off for this match only (D426, the speed measurements): the Workbench option is not touched.
+        bool IsPosesOff{ false };
         // Announcer volume of this match in whole percent, 0 to 100 (RE.1). Nothing leaves the volume of the Viewer option.
         std::optional<std::uint32_t> AnnouncerPercent{};
     };

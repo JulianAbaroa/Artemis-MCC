@@ -278,6 +278,27 @@ namespace DevTools::Workbench::Settings::System
             StatusGuiService::ShowTooltip("Deletes the replays, timelines, event registry and preferences. Asks first.");
         }
 
+        {
+            SectionBox box{};
+
+            // The poses go to the Poses folder of the local storage (D426).
+            const DisabledScope noStorage{ !m_SettingsStore.IsAppDataEnabled(), "Needs local storage, turn it on above." };
+
+            bool isRecordingPoses{ m_SettingsStore.IsPoseRecordingEnabled() };
+            if (ImGui::Checkbox("Record poses (.gpose)", &isRecordingPoses)) m_SettingsStore.SetPoseRecordingEnabled(isRecordingPoses);
+
+            noStorage.Tooltip("Writes the poses of every agent of every match to the Poses folder of the storage, 30 times per second.");
+
+            int keepGB{ static_cast<int>(m_SettingsStore.GetPoseKeepGB()) };
+            ImGui::SetNextItemWidth(120.0f);
+            if (ImGui::InputInt("Keep at most (GB)", &keepGB, 0, 0))
+            {
+                m_SettingsStore.SetPoseKeepGB(static_cast<std::uint32_t>((std::max)(keepGB, 0)));
+            }
+
+            noStorage.Tooltip("Size of the pose files kept: the oldest are deleted when a new one opens. 0 keeps everything. At least one file (2 GB).");
+        }
+
         if (shouldOpenDisablePopup) ImGui::OpenPopup(k_DisablePopup);
         if (shouldOpenDeletePopup)  ImGui::OpenPopup(k_DeletePopup);
 

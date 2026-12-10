@@ -23,4 +23,8 @@ export namespace Blam::Runtime::Pose::System
     auto BuildPoseFrame(const Blam::Layout::Snapshot::Type::Snapshot& snapshot, const Blam::Runtime::Object::Type::Alive::ObjectTable& objects,
         const Blam::Runtime::Object::State::BoneMatricesStore& bones, const Blam::Runtime::Player::Type::Alive::PlayerTable& players,
         const Blam::Runtime::Game::Type::Alive::AliveGame& game, std::uint32_t matchId, std::uint32_t mapId) -> Blam::Layout::Pose::Type::PoseFrame;
+
+    // return: A hash (FNV-1a, 64 bits) of the map variant block the game globals of a full Snapshot hold, which the engine runs (D426, the identity of the map
+    // variant of a block of the .gpose). Nothing when the Snapshot has not the region GameGlobals (a light one) or it is shorter than the block.
+    auto HashMapVariant(const Blam::Layout::Snapshot::Type::Snapshot& snapshot) -> std::optional<std::uint64_t>;
 }

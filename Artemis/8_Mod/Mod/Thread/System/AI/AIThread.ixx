@@ -101,6 +101,12 @@ export namespace Mod::Thread::System
         // Teardown epoch of the tick being processed.
         std::uint64_t m_TickEpoch{ 0 };
 
+        // The map variant the pose frames of the match say (D426): its name, read when the match changes, and the hash of its block, taken from the first
+        // full tick of the match that has the game globals (0 until then).
+        std::optional<std::uint32_t> m_PoseVariantMatch{};
+        std::string m_PoseVariantName{};
+        std::uint64_t m_PoseVariantHash{ 0 };
+
         // Time of each stage in the current sweep, in nanoseconds.
         std::array<std::uint64_t, k_StageNames.size()> m_StageNs{};
         // Next stage to record.

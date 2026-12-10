@@ -218,6 +218,29 @@ def test_game_compiles_announcer_percent_and_rejects_other_values():
             raise AssertionError(bad)
 
 
+def test_game_compiles_poses_false_and_rejects_other_values():
+    sys.path.insert(0, TOOLS)
+    try:
+        game = LoadTool("game")
+    finally:
+        sys.path.remove(TOOLS)
+
+    def Lines(**keys):
+        scenario = {"name": "s", "matches": [dict({"name": "m", "config": "c"}, **keys)]}
+        return game.Compile(scenario, None)[0].splitlines()
+
+    assert "poses off" in Lines(poses=False)
+    assert not any(line.startswith("poses") for line in Lines(poses=True))
+    assert not any(line.startswith("poses") for line in Lines())
+    for bad in ("no", 0, None):
+        try:
+            Lines(poses=bad)
+        except ValueError as error:
+            assert "poses" in str(error)
+        else:
+            raise AssertionError(bad)
+
+
 def test_game_compiles_local_spawn_false_and_rejects_other_values():
     sys.path.insert(0, TOOLS)
     try:

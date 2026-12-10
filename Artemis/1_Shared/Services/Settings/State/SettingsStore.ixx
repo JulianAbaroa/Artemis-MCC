@@ -104,6 +104,13 @@ export namespace Services::Settings::State
         auto IsPoseRecordingEnabled() const -> bool;
         auto SetPoseRecordingEnabled(bool value) -> void;
 
+        // Whether the recorder runs now: the option, unless the bench turned it off for the match in progress (key "poses" of the bench). Any thread.
+        // note: The preferences and the Workbench read and write the option (IsPoseRecordingEnabled), never this.
+        auto IsPoseRecordingActive() const -> bool;
+
+        // Turns the recording off for the match in progress without touching the option. The bench sets it when a match begins and clears it when it ends.
+        auto SetPoseRecordingBenchOff(bool value) -> void;
+
         // Gigabytes of .gpose files kept in the poses folder: the oldest are deleted when a new file opens. 0 = no limit (D426). A value under the size of one file (2 GB) counts as one file.
         auto GetPoseKeepGB() const -> std::uint32_t;
         auto SetPoseKeepGB(std::uint32_t value) -> void;
@@ -141,6 +148,7 @@ export namespace Services::Settings::State
         std::atomic<float> m_UIScale{ 1.0f };
         std::atomic<bool> m_IsLogsAutoScrollEnabled{ true };
         std::atomic<bool> m_IsPoseRecordingEnabled{ true };
+        std::atomic<bool> m_IsPoseRecordingBenchOff{ false };
         std::atomic<std::uint32_t> m_PoseKeepGB{ 0 };
         std::atomic<std::uint32_t> m_EveryTickDemand{ 0 };
 

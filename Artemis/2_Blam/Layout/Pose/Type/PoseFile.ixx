@@ -101,6 +101,32 @@ export namespace Blam::Layout::Pose::Type
 
     static_assert(sizeof(PoseFileHeader) == 32);
 
+    // Where a block is and what it holds in a version 1 file, 40 bytes: the index of the footer is an array of these there.
+    struct PoseBlockInfoV1
+    {
+        std::uint64_t Offset{};
+        std::uint32_t CompressedBytes{};
+        std::uint32_t RawBytes{};
+        std::uint32_t FrameCount{};
+        std::uint32_t MatchId{};
+        std::uint32_t MapId{};
+        std::uint32_t FirstTick{};
+        std::uint32_t LastTick{};
+        std::uint32_t Reserved{};
+    };
+
+    static_assert(sizeof(PoseBlockInfoV1) == 40);
+
+    // Start of a block of a version 1 file, followed by CompressedBytes of zstd.
+    struct PoseBlockHeaderV1
+    {
+        std::array<char, 4> Marker{};
+        std::uint32_t Reserved{};
+        PoseBlockInfoV1 Info{};
+    };
+
+    static_assert(sizeof(PoseBlockHeaderV1) == 48);
+
     // Where a block is and what it holds. The index of the footer is an array of these.
     struct PoseBlockInfo
     {
@@ -117,9 +143,12 @@ export namespace Blam::Layout::Pose::Type
         std::uint32_t FirstTick{};
         std::uint32_t LastTick{};
         std::uint32_t Reserved{};
+        // Hash of the block of the map variant the match ran (0 = unknown) and its name, zero padded (empty = unknown or the one the map loaded with).
+        std::uint64_t MapVariantHash{};
+        std::array<char, k_PoseMapVariantNameBytes> MapVariantName{};
     };
 
-    static_assert(sizeof(PoseBlockInfo) == 40);
+    static_assert(sizeof(PoseBlockInfo) == 112);
 
     // Start of a block, followed by CompressedBytes of zstd.
     struct PoseBlockHeader
@@ -129,7 +158,7 @@ export namespace Blam::Layout::Pose::Type
         PoseBlockInfo Info{};
     };
 
-    static_assert(sizeof(PoseBlockHeader) == 48);
+    static_assert(sizeof(PoseBlockHeader) == 120);
 
     // End of a complete .gpose file, after the array of PoseBlockInfo that starts at IndexOffset. A file without it was cut.
     struct PoseFooter
