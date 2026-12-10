@@ -324,6 +324,11 @@ namespace Bridge::Transport::System
         return static_cast<std::uint32_t>(m_Engine.GetEngineStarts());
     }
 
+    auto BridgeService::GetActiveMapName() const -> std::string
+    {
+        return m_Engine.GetActiveSetup().Map;
+    }
+
     auto BridgeService::CaptureClock(bool isConsecutive, BridgeClock& out) -> void
     {
         out.CaptureQpc = this->ReadQpc();

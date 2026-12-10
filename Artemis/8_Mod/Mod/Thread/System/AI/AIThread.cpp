@@ -28,6 +28,7 @@ namespace
     using Services::Telemetry::System::OtherStageNs;
     using Services::Telemetry::Type::k_MaxStages;
     using Common::Engine::Type::k_NoHandle;
+    using Blam::Layout::Pose::Type::PoseFrame;
     using Blam::Layout::Pose::Type::k_SampleEveryTicks;
 
     using std::chrono::steady_clock;
@@ -236,7 +237,7 @@ namespace Mod::Thread::System
 
     auto AIThread::RecordPose(const CapturedTick& tick) -> void
     {
-        if (!m_Pose.IsConfigured() || !m_Service.m_SettingsStore.IsPoseRecordingEnabled()) return;
+        if (!m_Pose.IsConfigured() || !m_Service.m_SettingsStore.IsPoseRecordingActive()) return;
 
         const Snapshot& snapshot{ *tick.Snapshot };
         if (snapshot.IsLight && !snapshot.IsPoseSample) return;
@@ -247,8 +248,22 @@ namespace Mod::Thread::System
         if (!objects || !players || !game || game->EngineTick % k_SampleEveryTicks != 0) return;
 
         const auto& bones{ snapshot.IsLight ? m_Tables.m_LightBoneMatricesStore : m_Tables.m_BoneMatricesStore };
-        m_Pose.Submit(Blam::Runtime::Pose::System::BuildPoseFrame(snapshot, *objects, bones, *players, *game, m_Transport.m_BridgeService.GetMatchId(),
-            static_cast<std::uint32_t>(m_Resolved.m_DefinitionsStore.GetMapId())));
+        const std::uint32_t matchId{ m_Transport.m_BridgeService.GetMatchId() };
+        PoseFrame frame{ Blam::Runtime::Pose::System::BuildPoseFrame(snapshot, *objects, bones, *players, *game, matchId,
+            static_cast<std::uint32_t>(m_Resolved.m_DefinitionsStore.GetMapId())) };
+
+        // The identity of the map variant: the name once per match, the hash from the first full snapshot of the match.
+        if (m_PoseVariantMatch != matchId)
+        {
+            m_PoseVariantMatch = matchId;
+            m_PoseVariantName = m_Transport.m_BridgeService.GetActiveMapName();
+            m_PoseVariantHash = 0;
+        }
+        if (m_PoseVariantHash == 0) m_PoseVariantHash = Blam::Runtime::Pose::System::HashMapVariant(snapshot).value_or(0);
+
+        frame.MapVariantName = m_PoseVariantName;
+        frame.MapVariantHash = m_PoseVariantHash;
+        m_Pose.Submit(frame);
     }
 
     auto AIThread::ExecuteTick(const CapturedTick& tick) -> bool

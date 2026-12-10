@@ -59,7 +59,7 @@ namespace Mod::Port::System
         const bool isLight{ IsLightTick(clock.IsSparse, clock.IsDecision, m_IsPreviousSparse, isFirstAfterLoad) };
 
         CapturedTick tick{
-            .Snapshot = isLight ? m_CaptureService.CaptureLight(m_SettingsStore.IsPoseRecordingEnabled() ? k_SampleEveryTicks : 0) : m_CaptureService.Capture(),
+            .Snapshot = isLight ? m_CaptureService.CaptureLight(m_SettingsStore.IsPoseRecordingActive() ? k_SampleEveryTicks : 0) : m_CaptureService.Capture(),
             .Clock = clock,
             .Generation = ++m_Generation,
             .Epoch = epoch,

@@ -62,6 +62,8 @@ export namespace Blam::Layout::Pose::Type
         std::uint32_t MatchId{};
         std::uint32_t GameTick{};
         std::uint32_t MapId{};
+        std::string MapVariantName{};
+        std::uint64_t MapVariantHash{};
         std::vector<QuantizedPoseObject> Objects{};
 
         friend auto operator==(const QuantizedPoseFrame&, const QuantizedPoseFrame&) -> bool = default;

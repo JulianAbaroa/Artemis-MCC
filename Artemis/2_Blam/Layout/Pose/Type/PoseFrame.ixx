@@ -13,7 +13,18 @@ namespace
 export namespace Blam::Layout::Pose::Type
 {
     // Version of the .gpose format (D429). Raised when a header, a block or the order of the streams of a block changes.
-    inline constexpr std::uint32_t k_PoseVersion{ 1 };
+    // Version 2 added the identity of the map variant to every block (name and hash). A reader still reads version 1, whose blocks have none.
+    inline constexpr std::uint32_t k_PoseVersion{ 2 };
+
+    // The bits of a UTF-8 byte that tell a continuation byte (10xxxxxx) from the start of a character.
+    inline constexpr std::uint8_t k_Utf8ContinuationMask{ 0xC0 };
+    inline constexpr std::uint8_t k_Utf8Continuation{ 0x80 };
+
+    // Oldest version of the format a reader reads.
+    inline constexpr std::uint32_t k_PoseFirstVersion{ 1 };
+
+    // Bytes of the name of a map variant in a block (UTF-8, cut at a character, no end zero when it fills them).
+    inline constexpr std::size_t k_PoseMapVariantNameBytes{ 64 };
 
     // Nodes of an object a pose keeps. The engine reads fewer than 1024 per object, so a pose never loses a node of a real one.
     inline constexpr std::size_t k_MaxPoseNodes{ 1024 };
@@ -70,6 +81,10 @@ export namespace Blam::Layout::Pose::Type
         std::uint32_t GameTick{};
         // MapId of the scnr tag of the loaded map.
         std::uint32_t MapId{};
+        // The map variant of the match (D426): its name, UTF-8 (the writer keeps k_PoseMapVariantNameBytes of it), and a hash of its block.
+        // Empty and 0 when the caller does not know it.
+        std::string MapVariantName{};
+        std::uint64_t MapVariantHash{};
         std::vector<PoseObject> Objects{};
     };
 }

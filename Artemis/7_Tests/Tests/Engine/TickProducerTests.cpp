@@ -445,3 +445,42 @@ TEST_F(TickProducerTests, LightTicksAreSamplesOfTheSampleTickOnlyWhilePoseRecord
     EXPECT_FALSE(off.Snapshot->IsPoseSample);
     EXPECT_FALSE(off.Snapshot->IsCaptured(RegionId::PlayerArray));
 }
+
+TEST_F(TickProducerTests, TheBenchTurnsThePoseSamplesOffForAMatchWithoutTouchingTheOption)
+{
+    Snapshot source{};
+    source.HasThreadContext = true;
+    source.HasObjectTable = true;
+    for (std::size_t id{ 0 }; id < k_RegionCount; ++id)
+    {
+        source.Regions[id].OriginalAddress = 0x1000;
+        source.Regions[id].Bytes.assign(RegionSize(static_cast<RegionId>(id)), 0);
+    }
+    const std::uint32_t evenTick{ 10 };
+    std::memcpy(source.Regions[static_cast<std::size_t>(RegionId::TimeGlobals)].Bytes.data() + k_TimeGlobalsEngineTickOffset, &evenTick, sizeof(evenTick));
+    m_Memory.Load(source, m_Store);
+
+    this->Load();
+    this->SetSparse();
+    this->Produce(1);
+    this->TakeOne();
+
+    m_Settings.SetPoseRecordingBenchOff(true);
+    EXPECT_TRUE(m_Settings.IsPoseRecordingEnabled());
+    EXPECT_FALSE(m_Settings.IsPoseRecordingActive());
+    this->Produce(2);
+    const CapturedTick off{ this->TakeOne() };
+    ASSERT_TRUE(off.IsLight);
+    EXPECT_FALSE(off.Snapshot->IsPoseSample);
+
+    m_Settings.SetPoseRecordingBenchOff(false);
+    EXPECT_TRUE(m_Settings.IsPoseRecordingActive());
+    this->Produce(3);
+    const CapturedTick on{ this->TakeOne() };
+    ASSERT_TRUE(on.IsLight);
+    EXPECT_TRUE(on.Snapshot->IsPoseSample);
+
+    // The option off wins whatever the bench says.
+    m_Settings.SetPoseRecordingEnabled(false);
+    EXPECT_FALSE(m_Settings.IsPoseRecordingActive());
+}

@@ -808,6 +808,11 @@ namespace DevTools::Workbench::Bench::System
                 if (value != "off") return fail("local_spawn takes off");
                 match.IsLocalStayingOut = true;
             }
+            else if (key == "poses")
+            {
+                if (value != "off") return fail("poses takes off");
+                match.IsPosesOff = true;
+            }
             else if (key == "announcer")
             {
                 const auto percent{ ParseNumber<std::uint32_t>(value) };
@@ -1127,6 +1132,9 @@ namespace DevTools::Workbench::Bench::System
 
         // The local player stays out of this match only (Q128): EndMatch gives the store back to the option of the Viewer.
         m_LocalSpawnStore.SetBenchOn(match.IsLocalStayingOut);
+
+        // The pose recorder is off for this match only when the scenario says so (D426): ReleaseMatchRequests gives it back to the option.
+        m_SettingsStore.SetPoseRecordingBenchOff(match.IsPosesOff);
 
         // The announcer volume of this match only (RE.1): ReleaseMatchRequests gives it back to the option of the Viewer.
         if (match.AnnouncerPercent) m_AnnouncerStore.SetBenchGain(static_cast<float>(*match.AnnouncerPercent) / 100.0f);
@@ -1718,6 +1726,7 @@ namespace DevTools::Workbench::Bench::System
     {
         m_DirectorStore.ClearLoadRequest();
         m_LocalSpawnStore.SetBenchOn(false);
+        m_SettingsStore.SetPoseRecordingBenchOff(false);
         m_AnnouncerStore.ClearBenchGain();
     }
 

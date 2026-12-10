@@ -296,3 +296,31 @@ TEST(PoseRuntimeTests, ANoPlayerSceneGivesTheFlagsOnly)
     const std::vector<std::uint32_t> expected{ k_CarriedFlag, k_GroundFlag };
     EXPECT_EQ(HandlesOf(scene.Build()), expected);
 }
+
+TEST(PoseRuntimeTests, TheMapVariantHashFollowsTheBlockOfTheGameGlobalsAndIsNothingWithoutThem)
+{
+    using Blam::Layout::Object::Type::Constant::k_GameGlobalsMapVariant;
+    using Blam::Layout::Object::Type::Constant::k_GameGlobalsSize;
+    using Blam::Layout::Object::Type::Constant::k_MapVariantSize;
+    using Blam::Layout::Snapshot::Type::RegionId;
+
+    Snapshot snapshot{};
+    EXPECT_FALSE(Blam::Runtime::Pose::System::HashMapVariant(snapshot).has_value());
+
+    std::vector<std::uint8_t>& globals{ snapshot.Regions[static_cast<std::size_t>(RegionId::GameGlobals)].Bytes };
+    globals.assign(k_GameGlobalsSize, std::uint8_t{ 7 });
+    const std::optional<std::uint64_t> first{ Blam::Runtime::Pose::System::HashMapVariant(snapshot) };
+    ASSERT_TRUE(first.has_value());
+    EXPECT_EQ(Blam::Runtime::Pose::System::HashMapVariant(snapshot), first);
+
+    // Outside the block nothing counts, inside it every byte does.
+    globals[k_GameGlobalsMapVariant - 1] = 9;
+    globals[k_GameGlobalsMapVariant + k_MapVariantSize] = 9;
+    EXPECT_EQ(Blam::Runtime::Pose::System::HashMapVariant(snapshot), first);
+    globals[k_GameGlobalsMapVariant + k_MapVariantSize - 1] = 9;
+    EXPECT_NE(Blam::Runtime::Pose::System::HashMapVariant(snapshot), first);
+
+    // A region shorter than the block gives nothing.
+    globals.resize(k_GameGlobalsMapVariant + 10);
+    EXPECT_FALSE(Blam::Runtime::Pose::System::HashMapVariant(snapshot).has_value());
+}

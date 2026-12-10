@@ -15,6 +15,7 @@ namespace
     using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Layout::Snapshot::Type::BlockRange;
     using Blam::Layout::Snapshot::Type::RawObject;
+    using Blam::Layout::Snapshot::Type::RegionId;
     using Blam::Layout::Snapshot::Type::Snapshot;
     using Blam::Layout::Snapshot::Type::k_PoseChainDepth;
     using Blam::Runtime::Game::Type::Alive::AliveGame;
@@ -26,6 +27,8 @@ namespace
     using Blam::Runtime::Player::Type::Alive::AlivePlayer;
     using Blam::Runtime::Player::Type::Alive::PlayerTable;
 
+    using Blam::Layout::Object::Type::Constant::k_GameGlobalsMapVariant;
+    using Blam::Layout::Object::Type::Constant::k_MapVariantSize;
     using Common::Engine::Type::k_HandleIndexMask;
     using Common::Engine::Type::k_MaxObjects;
     using Common::Engine::Type::k_NoHandle;
@@ -154,6 +157,23 @@ namespace
 
 namespace Blam::Runtime::Pose::System
 {
+    auto HashMapVariant(const Snapshot& snapshot) -> std::optional<std::uint64_t>
+    {
+        if (!snapshot.IsCaptured(RegionId::GameGlobals)) return std::nullopt;
+
+        const std::vector<std::uint8_t>& globals{ snapshot.Regions[static_cast<std::size_t>(RegionId::GameGlobals)].Bytes };
+        if (globals.size() < k_GameGlobalsMapVariant + k_MapVariantSize) return std::nullopt;
+
+        constexpr std::uint64_t k_Offset{ 0xCBF29CE484222325ull };
+        constexpr std::uint64_t k_Prime{ 0x100000001B3ull };
+        std::uint64_t hash{ k_Offset };
+        for (const std::uint8_t byte : std::span<const std::uint8_t>{ globals }.subspan(k_GameGlobalsMapVariant, k_MapVariantSize))
+        {
+            hash = (hash ^ byte) * k_Prime;
+        }
+        return hash;
+    }
+
     auto BuildPoseFrame(const Snapshot& snapshot, const ObjectTable& objects, const BoneMatricesStore& bones, const PlayerTable& players,
         const AliveGame& game, std::uint32_t matchId, std::uint32_t mapId) -> PoseFrame
     {

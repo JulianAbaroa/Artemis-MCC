@@ -15,6 +15,10 @@ namespace
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Layout::Pose::Type::PoseAppearance;
     using Blam::Layout::Pose::Type::PoseBlockHeader;
+    using Blam::Layout::Pose::Type::PoseBlockHeaderV1;
+    using Blam::Layout::Pose::Type::PoseBlockInfoV1;
+    using Blam::Layout::Pose::Type::PoseFileHeader;
+    using Blam::Layout::Pose::Type::PoseFooter;
     using Blam::Layout::Pose::Type::PoseFileInfo;
     using Blam::Layout::Pose::Type::PoseFrame;
     using Blam::Layout::Pose::Type::PoseObject;
@@ -26,6 +30,8 @@ namespace
     using Blam::Layout::Pose::Type::QuantizedPoseFrame;
     using Blam::Layout::Pose::Type::QuantizedRotation;
     using Blam::Layout::Object::Type::Constant::k_RegionBlockMaxSize;
+    using Blam::Layout::Pose::Type::k_PoseEndMarker;
+    using Blam::Layout::Pose::Type::k_PoseMapVariantNameBytes;
     using Blam::Layout::Pose::Type::k_PoseVersion;
     using Tests::Support::Pose::AngleBetween;
     using Tests::Support::Pose::MakeObject;
@@ -442,6 +448,115 @@ TEST(PoseFileTests, AnotherMatchOrAnotherMapClosesTheBlock)
     EXPECT_EQ(back.State.Blocks[1].MapId, 11u);
     EXPECT_EQ(back.State.Blocks[2].MatchId, 2u);
     EXPECT_EQ(back.Frames, frames);
+}
+
+namespace
+{
+    // return: The frames with the map variant given.
+    auto WithVariant(std::vector<QuantizedPoseFrame> frames, std::string_view name, std::uint64_t hash) -> std::vector<QuantizedPoseFrame>
+    {
+        for (QuantizedPoseFrame& frame : frames)
+        {
+            frame.MapVariantName = name;
+            frame.MapVariantHash = hash;
+        }
+        return frames;
+    }
+
+    // return: The file as a version 1 writer wrote it: the same compressed blocks with the 48 byte headers and the 40 byte index, no map variant.
+    auto ToVersion1(const std::string& v2, const PoseWriterState& written, bool isFooter) -> std::string
+    {
+        PoseFileHeader header{};
+        std::memcpy(&header, v2.data(), sizeof(header));
+        header.Version = 1;
+
+        std::string out(reinterpret_cast<const char*>(&header), sizeof(header));
+        std::vector<PoseBlockInfoV1> index{};
+        for (const auto& block : written.Blocks)
+        {
+            PoseBlockHeader modern{};
+            std::memcpy(&modern, v2.data() + block.Offset, sizeof(modern));
+
+            PoseBlockHeaderV1 old{ .Marker = modern.Marker };
+            old.Info = PoseBlockInfoV1{ .Offset = out.size(), .CompressedBytes = block.CompressedBytes, .RawBytes = block.RawBytes, .FrameCount = block.FrameCount,
+                .MatchId = block.MatchId, .MapId = block.MapId, .FirstTick = block.FirstTick, .LastTick = block.LastTick };
+            index.push_back(old.Info);
+            out.append(reinterpret_cast<const char*>(&old), sizeof(old));
+            out.append(v2, block.Offset + sizeof(modern), block.CompressedBytes);
+        }
+
+        if (!isFooter) return out;
+
+        const PoseFooter footer{ .Marker = k_PoseEndMarker, .BlockCount = static_cast<std::uint32_t>(index.size()), .IndexOffset = out.size(),
+            .FrameCount = written.FrameCount };
+        out.append(reinterpret_cast<const char*>(index.data()), index.size() * sizeof(PoseBlockInfoV1));
+        out.append(reinterpret_cast<const char*>(&footer), sizeof(footer));
+        return out;
+    }
+}
+
+TEST(PoseFileTests, TheMapVariantOfEveryBlockComesBackAndAnotherOneClosesTheBlock)
+{
+    std::vector<QuantizedPoseFrame> frames{};
+    for (const auto& part : { WithVariant(MakeFrames(1, 10, 0, 3, 2, 8, 1), "Forge Arena", 0xABCDEF0123456789ull), WithVariant(MakeFrames(1, 10, 12, 2, 2, 8, 2), "Forge Arena", 0x1ull),
+        WithVariant(MakeFrames(1, 10, 20, 2, 2, 8, 3), "Other", 0x1ull), WithVariant(MakeFrames(2, 10, 0, 2, 2, 8, 4), "", 0) })
+    {
+        frames.insert(frames.end(), part.begin(), part.end());
+    }
+
+    const ReadBack back{ ReadAll(WriteAll(frames)) };
+    ASSERT_EQ(back.State.Blocks.size(), 4u);
+    EXPECT_EQ(back.State.Info.Version, 2u);
+    EXPECT_EQ(back.Frames, frames);
+    EXPECT_EQ(back.Frames[0].MapVariantName, "Forge Arena");
+    EXPECT_EQ(back.Frames[0].MapVariantHash, 0xABCDEF0123456789ull);
+    EXPECT_EQ(back.Frames.back().MapVariantName, "");
+    EXPECT_EQ(back.State.Blocks[2].MapVariantName[0], 'O');
+
+    // The other end of the codec keeps them too.
+    EXPECT_EQ(Codec::Dequantize(frames[0]).MapVariantName, "Forge Arena");
+    EXPECT_EQ(Codec::Quantize(Codec::Dequantize(frames[0])), frames[0]);
+}
+
+TEST(PoseFileTests, AMapVariantNameIsKeptUpTo64BytesAndNeverCutInsideACharacter)
+{
+    // 63 ASCII bytes and a two byte character: it does not fit whole, so it goes out entirely.
+    const std::string name{ std::string(63, 'a') + "\xC3\xA9" };
+    ASSERT_EQ(name.size(), 65u);
+    const ReadBack cut{ ReadAll(WriteAll(WithVariant(MakeFrames(1, 1, 0, 1, 1, 4, 1), name, 5))) };
+    ASSERT_EQ(cut.Frames.size(), 1u);
+    EXPECT_EQ(cut.Frames[0].MapVariantName, std::string(63, 'a'));
+
+    // Exactly 64 bytes fill the field without an end zero.
+    const ReadBack full{ ReadAll(WriteAll(WithVariant(MakeFrames(1, 1, 0, 1, 1, 4, 1), std::string(100, 'b'), 5))) };
+    EXPECT_EQ(full.Frames[0].MapVariantName, std::string(k_PoseMapVariantNameBytes, 'b'));
+}
+
+TEST(PoseFileTests, AVersion1FileStillReadsWithAnEmptyMapVariantWithAndWithoutFooter)
+{
+    const std::vector<QuantizedPoseFrame> frames{ MakeFrames(7, 3006, 100, 30, 3, 10, 5) };
+    PoseWriterState written{};
+    const std::string v2{ WriteAll(WithVariant(frames, "Name", 9), PoseWriterOptions{ .BlockBytes = 1500 }, true, &written) };
+    ASSERT_GE(written.Blocks.size(), 2u);
+
+    for (const bool isFooter : { true, false })
+    {
+        const ReadBack back{ ReadAll(ToVersion1(v2, written, isFooter)) };
+        EXPECT_TRUE(back.OpenReason.empty());
+        EXPECT_EQ(back.State.Info.Version, 1u);
+        EXPECT_EQ(back.State.IsCut, !isFooter);
+        EXPECT_TRUE(back.Reasons.empty());
+        ASSERT_EQ(back.State.Blocks.size(), written.Blocks.size());
+        ASSERT_EQ(back.Frames.size(), frames.size());
+        for (std::size_t index{ 0 }; index < frames.size(); ++index)
+        {
+            EXPECT_EQ(back.Frames[index].MapVariantName, "");
+            EXPECT_EQ(back.Frames[index].MapVariantHash, 0u);
+            EXPECT_EQ(back.Frames[index].MatchId, 7u);
+            EXPECT_EQ(back.Frames[index].GameTick, frames[index].GameTick);
+            EXPECT_EQ(back.Frames[index].Objects, frames[index].Objects);
+        }
+    }
 }
 
 TEST(PoseFileTests, ABlockClosesWhenItsRawBytesPassTheLimitAndEachOneDecodesAlone)

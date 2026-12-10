@@ -20,7 +20,9 @@ namespace
     using Blam::Layout::Object::Type::Constant::k_RegionBlockMaxSize;
     using Blam::Layout::Pose::Type::PoseAppearance;
     using Blam::Layout::Pose::Type::PoseBlockHeader;
+    using Blam::Layout::Pose::Type::PoseBlockHeaderV1;
     using Blam::Layout::Pose::Type::PoseBlockInfo;
+    using Blam::Layout::Pose::Type::PoseBlockInfoV1;
     using Blam::Layout::Pose::Type::PoseBlockResult;
     using Blam::Layout::Pose::Type::PoseFileHeader;
     using Blam::Layout::Pose::Type::PoseFileInfo;
@@ -37,6 +39,10 @@ namespace
     using Blam::Layout::Pose::Type::k_MaxPoseNodes;
     using Blam::Layout::Pose::Type::k_PoseBlockMarker;
     using Blam::Layout::Pose::Type::k_PoseEndMarker;
+    using Blam::Layout::Pose::Type::k_PoseFirstVersion;
+    using Blam::Layout::Pose::Type::k_PoseMapVariantNameBytes;
+    using Blam::Layout::Pose::Type::k_Utf8Continuation;
+    using Blam::Layout::Pose::Type::k_Utf8ContinuationMask;
     using Blam::Layout::Pose::Type::k_PoseMagic;
     using Blam::Layout::Pose::Type::k_PoseMaxBlockBytes;
     using Blam::Layout::Pose::Type::k_PoseStreamCount;
@@ -458,6 +464,56 @@ namespace
         return compressed;
     }
 
+    // return: The name as the block keeps it: its first k_PoseMapVariantNameBytes bytes, cut before a character that would not fit, zero padded.
+    auto ClampName(std::string_view name) -> std::array<char, k_PoseMapVariantNameBytes>
+    {
+        std::size_t length{ (std::min)(name.size(), k_PoseMapVariantNameBytes) };
+        // A byte 10xxxxxx continues a character: if the cut falls on one, the character goes whole.
+        while (length > 0 && length < name.size() && (static_cast<std::uint8_t>(name[length]) & k_Utf8ContinuationMask) == k_Utf8Continuation) --length;
+
+        std::array<char, k_PoseMapVariantNameBytes> clamped{};
+        std::copy_n(name.begin(), length, clamped.begin());
+        return clamped;
+    }
+
+    // return: The name a block says, up to its first zero.
+    auto NameOf(const PoseBlockInfo& info) -> std::string
+    {
+        const auto end{ std::ranges::find(info.MapVariantName, '\0') };
+        return std::string(info.MapVariantName.begin(), end);
+    }
+
+    // return: The block of a version 1 file as the reader keeps it, without a map variant.
+    auto FromV1(const PoseBlockInfoV1& old) -> PoseBlockInfo
+    {
+        return PoseBlockInfo{ .Offset = old.Offset, .CompressedBytes = old.CompressedBytes, .RawBytes = old.RawBytes, .FrameCount = old.FrameCount,
+            .MatchId = old.MatchId, .MapId = old.MapId, .FirstTick = old.FirstTick, .LastTick = old.LastTick, .Reserved = old.Reserved };
+    }
+
+    // return: Bytes of the header of a block, and of an entry of the index, in a file of the version.
+    auto BlockHeaderBytes(std::uint32_t version) -> std::size_t
+    {
+        return version == k_PoseFirstVersion ? sizeof(PoseBlockHeaderV1) : sizeof(PoseBlockHeader);
+    }
+
+    auto IndexEntryBytes(std::uint32_t version) -> std::size_t
+    {
+        return version == k_PoseFirstVersion ? sizeof(PoseBlockInfoV1) : sizeof(PoseBlockInfo);
+    }
+
+    // Reads the header of a block of a file of the version.
+    // return: Whether all of it was read.
+    auto ReadBlockHeader(std::istream& stream, std::uint32_t version, PoseBlockHeader& header) -> bool
+    {
+        if (version != k_PoseFirstVersion) return ReadValue(stream, header);
+
+        PoseBlockHeaderV1 old{};
+        if (!ReadValue(stream, old)) return false;
+
+        header = PoseBlockHeader{ .Marker = old.Marker, .Reserved = old.Reserved, .Info = FromV1(old.Info) };
+        return true;
+    }
+
     auto CloseBlock(std::ostream& stream, PoseWriterState& state) -> std::uint64_t
     {
         if (state.Block.FrameCount == 0) return 0;
@@ -670,7 +726,8 @@ namespace
             if (tick < 0 || tick > (std::numeric_limits<std::uint32_t>::max)()) return Fail(frameIndex, "a tick out of range");
             if (count > cursors.Of(PoseStream::Link).Remaining()) return Fail(frameIndex, "more objects than links");
 
-            QuantizedPoseFrame frame{ .MatchId = info.MatchId, .GameTick = static_cast<std::uint32_t>(tick), .MapId = info.MapId };
+            QuantizedPoseFrame frame{ .MatchId = info.MatchId, .GameTick = static_cast<std::uint32_t>(tick), .MapId = info.MapId,
+                .MapVariantName = NameOf(info), .MapVariantHash = info.MapVariantHash };
             frame.Objects.resize(static_cast<std::size_t>(count));
             std::int64_t expected{ 0 };
 
@@ -712,18 +769,28 @@ namespace
         stream.seekg(static_cast<std::streamoff>(fileBytes - sizeof(PoseFooter)));
         if (!ReadValue(stream, footer) || footer.Marker != k_PoseEndMarker || footer.IndexOffset > fileBytes) return false;
 
-        const std::uint64_t indexBytes{ std::uint64_t{ footer.BlockCount } * sizeof(PoseBlockInfo) };
+        const std::uint32_t version{ state.Info.Version };
+        const std::uint64_t indexBytes{ std::uint64_t{ footer.BlockCount } * IndexEntryBytes(version) };
         if (footer.IndexOffset < headerBytes || footer.IndexOffset + indexBytes + sizeof(PoseFooter) != fileBytes) return false;
 
         std::vector<PoseBlockInfo> blocks(footer.BlockCount);
         stream.seekg(static_cast<std::streamoff>(footer.IndexOffset));
-        const std::size_t read{ ReadRaw(stream, std::as_writable_bytes(std::span<PoseBlockInfo>{ blocks })) };
-        if (read != indexBytes) return false;
+        if (version == k_PoseFirstVersion)
+        {
+            std::vector<PoseBlockInfoV1> old(footer.BlockCount);
+            if (ReadRaw(stream, std::as_writable_bytes(std::span<PoseBlockInfoV1>{ old })) != indexBytes) return false;
+
+            std::ranges::transform(old, blocks.begin(), FromV1);
+        }
+        else if (ReadRaw(stream, std::as_writable_bytes(std::span<PoseBlockInfo>{ blocks })) != indexBytes)
+        {
+            return false;
+        }
 
         for (const PoseBlockInfo& block : blocks)
         {
             if (block.CompressedBytes > k_PoseMaxBlockBytes || block.RawBytes > k_PoseMaxBlockBytes) return false;
-            if (block.Offset < headerBytes || block.Offset + sizeof(PoseBlockHeader) + block.CompressedBytes > footer.IndexOffset) return false;
+            if (block.Offset < headerBytes || block.Offset + BlockHeaderBytes(version) + block.CompressedBytes > footer.IndexOffset) return false;
         }
 
         state.Blocks = std::move(blocks);
@@ -736,13 +803,15 @@ namespace
         state.IsCut = true;
         state.CutReason = "the file has no footer.";
 
+        const std::uint32_t version{ state.Info.Version };
+        const std::size_t blockHeaderBytes{ BlockHeaderBytes(version) };
         std::uint64_t position{ headerBytes };
         while (position < fileBytes)
         {
             PoseBlockHeader header{};
             stream.clear();
             stream.seekg(static_cast<std::streamoff>(position));
-            if (fileBytes - position < sizeof(header) || !ReadValue(stream, header))
+            if (fileBytes - position < blockHeaderBytes || !ReadBlockHeader(stream, version, header))
             {
                 state.CutReason = std::format("the file is cut inside the block header at offset {}.", position);
                 return;
@@ -757,7 +826,7 @@ namespace
                 state.CutReason = std::format("the block at offset {} has sizes out of range.", position);
                 return;
             }
-            if (position + sizeof(header) + header.Info.CompressedBytes > fileBytes)
+            if (position + blockHeaderBytes + header.Info.CompressedBytes > fileBytes)
             {
                 state.CutReason = std::format("the file is cut inside the block at offset {}.", position);
                 return;
@@ -766,7 +835,7 @@ namespace
             PoseBlockInfo info{ header.Info };
             info.Offset = position;
             state.Blocks.push_back(info);
-            position += sizeof(header) + header.Info.CompressedBytes;
+            position += blockHeaderBytes + header.Info.CompressedBytes;
         }
     }
 }
@@ -900,7 +969,8 @@ namespace Blam::Layout::Pose::System
 
     auto Quantize(const Type::PoseFrame& frame) -> Type::QuantizedPoseFrame
     {
-        Type::QuantizedPoseFrame quantized{ .MatchId = frame.MatchId, .GameTick = frame.GameTick, .MapId = frame.MapId };
+        Type::QuantizedPoseFrame quantized{ .MatchId = frame.MatchId, .GameTick = frame.GameTick, .MapId = frame.MapId, .MapVariantName = frame.MapVariantName,
+            .MapVariantHash = frame.MapVariantHash };
         quantized.Objects.reserve(frame.Objects.size());
         for (const PoseObject& object : frame.Objects) quantized.Objects.push_back(QuantizeObject(object));
         return quantized;
@@ -908,7 +978,8 @@ namespace Blam::Layout::Pose::System
 
     auto Dequantize(const Type::QuantizedPoseFrame& frame) -> Type::PoseFrame
     {
-        Type::PoseFrame pose{ .MatchId = frame.MatchId, .GameTick = frame.GameTick, .MapId = frame.MapId };
+        Type::PoseFrame pose{ .MatchId = frame.MatchId, .GameTick = frame.GameTick, .MapId = frame.MapId, .MapVariantName = frame.MapVariantName,
+            .MapVariantHash = frame.MapVariantHash };
         pose.Objects.reserve(frame.Objects.size());
         for (const QuantizedPoseObject& object : frame.Objects) pose.Objects.push_back(DequantizeObject(object));
         return pose;
@@ -941,12 +1012,16 @@ namespace Blam::Layout::Pose::System
         if (!state.IsOpen) return 0;
 
         std::uint64_t written{ 0 };
-        if (state.Block.FrameCount > 0 && (frame.MatchId != state.Block.MatchId || frame.MapId != state.Block.MapId)) written += CloseBlock(stream, state);
+        const std::array<char, k_PoseMapVariantNameBytes> variantName{ ClampName(frame.MapVariantName) };
+        if (state.Block.FrameCount > 0 && (frame.MatchId != state.Block.MatchId || frame.MapId != state.Block.MapId
+            || frame.MapVariantHash != state.Block.MapVariantHash || variantName != state.Block.MapVariantName)) written += CloseBlock(stream, state);
 
         if (state.Block.FrameCount == 0)
         {
             state.Block.MatchId = frame.MatchId;
             state.Block.MapId = frame.MapId;
+            state.Block.MapVariantHash = frame.MapVariantHash;
+            state.Block.MapVariantName = variantName;
             state.Block.FirstTick = frame.GameTick;
             state.LastTick = frame.GameTick;
         }
@@ -996,7 +1071,10 @@ namespace Blam::Layout::Pose::System
         PoseFileHeader header{};
         if (!ReadValue(stream, header)) return "not a .gpose file: it is shorter than its header.";
         if (header.Magic != k_PoseMagic) return "not a .gpose file.";
-        if (header.Version != k_PoseVersion) return std::format("the .gpose version {} is not supported, this reader reads {}.", header.Version, k_PoseVersion);
+        if (header.Version < k_PoseFirstVersion || header.Version > k_PoseVersion)
+        {
+            return std::format("the .gpose version {} is not supported, this reader reads {} to {}.", header.Version, k_PoseFirstVersion, k_PoseVersion);
+        }
         if (header.HeaderSize < sizeof(PoseFileHeader) || header.HeaderSize > fileBytes) return "the .gpose header has an invalid size.";
 
         state.Info = PoseFileInfo{
@@ -1032,7 +1110,7 @@ namespace Blam::Layout::Pose::System
         PoseBlockHeader header{};
         stream.clear();
         stream.seekg(static_cast<std::streamoff>(info.Offset));
-        if (!ReadValue(stream, header)) return PoseBlockResult{ .Reason = "the file is cut inside the block header." };
+        if (!ReadBlockHeader(stream, state.Info.Version, header)) return PoseBlockResult{ .Reason = "the file is cut inside the block header." };
         if (header.Marker != k_PoseBlockMarker || header.Info.CompressedBytes != info.CompressedBytes || header.Info.RawBytes != info.RawBytes)
         {
             return PoseBlockResult{ .Reason = "the block header does not match the index." };

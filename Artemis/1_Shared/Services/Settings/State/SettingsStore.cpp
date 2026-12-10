@@ -102,6 +102,16 @@ namespace Services::Settings::State
         m_IsPoseRecordingEnabled.store(value);
     }
 
+    auto SettingsStore::IsPoseRecordingActive() const -> bool
+    {
+        return m_IsPoseRecordingEnabled.load() && !m_IsPoseRecordingBenchOff.load();
+    }
+
+    auto SettingsStore::SetPoseRecordingBenchOff(bool value) -> void
+    {
+        m_IsPoseRecordingBenchOff.store(value);
+    }
+
     auto SettingsStore::GetPoseKeepGB() const -> std::uint32_t
     {
         return m_PoseKeepGB.load();

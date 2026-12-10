@@ -80,6 +80,9 @@ export namespace Bridge::Transport::System
         // return: The id of the current match, the one the flat tick header and the control block carry (the engine starts of the match cycle). Any thread.
         auto GetMatchId() const -> std::uint32_t;
 
+        // return: The name of the map variant of the active setup (empty = the one the match loaded with). Any thread.
+        auto GetActiveMapName() const -> std::string;
+
         // Forgets the last read tick. Game thread, when the first tick of a new teardown epoch is produced.
         auto ResetClock() -> void;
 

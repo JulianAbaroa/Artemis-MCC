@@ -99,6 +99,7 @@
     <Compile Include="Agent\scripts\train_stage0.py" />
     <Compile Include="Agent\scripts\net_probe.py" />
     <Compile Include="Agent\scripts\pov_probe.py" />
+    <Compile Include="Agent\scripts\pose_check.py" />
     <Compile Include="Agent\scripts\variant_poke.py" />
     <Compile Include="Agent\scripts\variant_layout.py" />
     <Compile Include="Tools\TagTranspiler\GenerateStructure.py" />
@@ -120,6 +121,7 @@
     <Compile Include="Tools\Tests\test_bridge_setup.py" />
     <Compile Include="Tools\Tests\test_ctf.py" />
     <Compile Include="Tools\Tests\test_theater_index.py" />
+    <Compile Include="Tools\Tests\test_pose_check.py" />
     <Compile Include="Tools\Tests\test_ctf_golden.py" />
     <Compile Include="Tools\Tests\test_generators.py" />
     <Compile Include="Tools\Tests\test_generate_icons.py" />
