@@ -81,8 +81,8 @@ export namespace Blam::Layout::Pose::Type
         std::uint32_t Pid{};
         // Time of the start of the recording, given by the caller.
         std::uint64_t StartUnixSeconds{};
-        // Game ticks between two frames (k_SampleEvery15Hz for 15 Hz).
-        std::uint32_t SampleEveryTicks{ k_SampleEvery15Hz };
+        // Game ticks between two frames (k_SampleEveryTicks for the recorder).
+        std::uint32_t SampleEveryTicks{ k_SampleEveryTicks };
     };
 
     // Start of a .gpose file.

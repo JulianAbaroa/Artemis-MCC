@@ -1026,11 +1026,11 @@ def test_mod_wires_the_engine_before_the_tools():
     assert members == [
         "m_Module", "m_IsMinHookReady", "m_Service", "m_Base", "m_Capture", "m_Control", "m_Match", "m_Render", "m_BridgeEngineAdapter",
         "m_Transport", "m_BridgeActionSource", "m_TickQueue", "m_TickProducer", "m_TickGate", "m_IsEngineWired", "m_Preferences", "m_EngineAccess", "m_Map",
-        "m_Resolved", "m_Tables", "m_Environment", "m_Egocentric", "m_Export", "m_Gui", "m_Viewer", "m_UI", "m_Main", "m_AI", "m_Bench", "m_Bridge", "m_Dump",
-        "m_AIThread", "m_BenchThread", "m_BridgeThread", "m_DumpThread"], members
+        "m_Resolved", "m_Tables", "m_Environment", "m_Egocentric", "m_Export", "m_Gui", "m_Viewer", "m_UI", "m_Main", "m_PoseQueue", "m_PoseRecorder", "m_AI", "m_Bench",
+        "m_Bridge", "m_Dump", "m_Pose", "m_AIThread", "m_BenchThread", "m_BridgeThread", "m_DumpThread", "m_PoseThread"], members
     assert members.index("m_IsEngineWired") > members.index("m_BridgeActionSource")
     assert members.index("m_IsEngineWired") < members.index("m_Gui")
-    assert members[-4:] == ["m_AIThread", "m_BenchThread", "m_BridgeThread", "m_DumpThread"]
+    assert members[-5:] == ["m_AIThread", "m_BenchThread", "m_BridgeThread", "m_DumpThread", "m_PoseThread"]
 
 
 STATEFUL_PROJECTS = ("Services", "Blam.Map", "Blam.MapModel", "Blam.Runtime", "Perception", "Views", "Bridge.Codec", "Bridge.Transport",

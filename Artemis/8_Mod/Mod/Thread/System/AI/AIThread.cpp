@@ -8,7 +8,9 @@ import Services.Telemetry.System;
 import Contract.Bridge.Type;
 import Control.Lockstep.Type;
 import Engine.Base.Lifecycle.Type;
+import Blam.Layout.Pose.Type;
 import Blam.Runtime.Player.Type;
+import Blam.Runtime.Pose.System;
 import Views.View.System;
 import Bridge.Codec.Flat.Type;
 import std;
@@ -26,6 +28,7 @@ namespace
     using Services::Telemetry::System::OtherStageNs;
     using Services::Telemetry::Type::k_MaxStages;
     using Common::Engine::Type::k_NoHandle;
+    using Blam::Layout::Pose::Type::k_SampleEveryTicks;
 
     using std::chrono::steady_clock;
     using std::chrono::nanoseconds;
@@ -179,6 +182,10 @@ namespace Mod::Thread::System
                 return;
             }
 
+            // A light tick is no decision: nothing waits for it. It stays before EndTick because the Cleanup of the game thread empties the light tables
+            // once the tick ends.
+            this->RecordPose(tick);
+
             const auto lightEnd{ steady_clock::now() };
             lifecycle.EndTick();
             telemetry.RecordLightTick(static_cast<std::uint64_t>(
@@ -211,6 +218,10 @@ namespace Mod::Thread::System
         }
         this->EndStage();
 
+        // After the decision went to the FlatStore and the observers ran, so building and quantizing the poses adds nothing to the lockstep latency.
+        // The tick is still in progress (EndTick is below), so the tables it reads are not cleaned.
+        this->RecordPose(tick);
+
         const auto tickEnd{ steady_clock::now() };
         lifecycle.EndTick();
 
@@ -221,6 +232,23 @@ namespace Mod::Thread::System
         m_StageNs.back() = OtherStageNs(sweepNs, std::span<const std::uint64_t>{ m_StageNs }.first(m_StageNs.size() - 1));
         telemetry.RecordSweep(sweepNs, m_StageNs);
         if (sweepNs >= static_cast<std::uint64_t>(k_SlowSweep.count())) this->ReportSlowSweep(sweepNs);
+    }
+
+    auto AIThread::RecordPose(const CapturedTick& tick) -> void
+    {
+        if (!m_Pose.IsConfigured() || !m_Service.m_SettingsStore.IsPoseRecordingEnabled()) return;
+
+        const Snapshot& snapshot{ *tick.Snapshot };
+        if (snapshot.IsLight && !snapshot.IsPoseSample) return;
+
+        const auto objects{ snapshot.IsLight ? m_Tables.m_LightObjectStore.Acquire() : m_Tables.m_ObjectStore.Acquire() };
+        const auto players{ snapshot.IsLight ? m_Tables.m_LightPlayerStore.Acquire() : m_Tables.m_PlayerStore.Acquire() };
+        const auto game{ snapshot.IsLight ? m_Tables.m_LightGameStore.Acquire() : m_Tables.m_GameStore.Acquire() };
+        if (!objects || !players || !game || game->EngineTick % k_SampleEveryTicks != 0) return;
+
+        const auto& bones{ snapshot.IsLight ? m_Tables.m_LightBoneMatricesStore : m_Tables.m_BoneMatricesStore };
+        m_Pose.Submit(Blam::Runtime::Pose::System::BuildPoseFrame(snapshot, *objects, bones, *players, *game, m_Transport.m_BridgeService.GetMatchId(),
+            static_cast<std::uint32_t>(m_Resolved.m_DefinitionsStore.GetMapId())));
     }
 
     auto AIThread::ExecuteTick(const CapturedTick& tick) -> bool
@@ -322,6 +350,7 @@ namespace Mod::Thread::System
     {
         this->SetConsuming(false);
         this->DiscardPending();
+        m_Pose.EndMatch();
         m_IsLoaded = false;
         m_Last = 0;
     }

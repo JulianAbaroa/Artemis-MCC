@@ -25,12 +25,16 @@ import DevTools.Gui.Layer;
 import DevTools.Viewer.Layer;
 import DevTools.Workbench.Layer;
 import Mod.Port.System;
+import Mod.Pose.Type;
+import Mod.Pose.State;
+import Mod.Pose.System;
 import Mod.Thread.System;
 import std;
 
 namespace
 {
     using Engine::Capture::Type::k_TickQueueDepth;
+    using Mod::Pose::Type::k_DefaultQueueBytes;
 }
 
 export namespace Mod
@@ -58,6 +62,9 @@ export namespace Mod
         using BenchThread = Mod::Thread::System::BenchThread;
         using BridgeThread = Mod::Thread::System::BridgeThread;
         using DumpThread = Mod::Thread::System::DumpThread;
+        using PoseThread = Mod::Thread::System::PoseThread;
+        using PoseQueueStore = Mod::Pose::State::PoseQueueStore;
+        using PoseRecorderService = Mod::Pose::System::PoseRecorderService;
 
     public:
         // Builds all layers. Initialization happens in Start.
@@ -105,7 +112,7 @@ export namespace Mod
         // The ticks the game thread copies for the AI thread (D305), and the producer that fills the queue from the tick hooks.
         TickQueue m_TickQueue{ k_TickQueueDepth };
         TickProducerAdapter m_TickProducer{ m_Base.m_LifecycleStore, m_Capture.m_CaptureService, m_Transport.m_BridgeService, m_TickQueue, m_Base.m_PuppetService,
-            m_Capture.m_CaptureStore };
+            m_Capture.m_CaptureStore, m_Service.m_SettingsStore };
         TickGateAdapter m_TickGate{ m_Transport.m_BridgeService };
 
         // Registers the lifecycle callbacks of the engine. A member and not the body of the constructor so they are registered before the
@@ -167,16 +174,20 @@ export namespace Mod
         DevTools::Workbench::Layer m_UI{ m_Service, m_EngineAccess, m_Map, m_Resolved, m_Tables, m_Export, m_Gui, m_Viewer, m_Preferences };
 
         MainThread m_Main{ m_Service, m_Base, m_Control, m_Match, m_Render };
-        AIThread m_AI{ m_Service, m_Base, m_Capture, m_Transport, m_Map, m_Resolved, m_Tables, m_Environment, m_Egocentric, m_Export, m_TickQueue };
+        PoseQueueStore m_PoseQueue{ k_DefaultQueueBytes };
+        PoseRecorderService m_PoseRecorder{ m_Service.m_Log, m_Service.m_TelemetryStore, m_PoseQueue };
+        AIThread m_AI{ m_Service, m_Base, m_Capture, m_Transport, m_Map, m_Resolved, m_Tables, m_Environment, m_Egocentric, m_Export, m_TickQueue, m_PoseRecorder };
         BenchThread m_Bench{ m_Service, m_Base, m_UI.m_BenchUIService };
         BridgeThread m_Bridge{ m_Service, m_Base, m_Transport, m_Export };
         DumpThread m_Dump{ m_Service, m_Base, m_UI.m_TickDumpUIService };
+        PoseThread m_Pose{ m_Service, m_Base, m_PoseRecorder };
 
         // Last members: they are joined first when the Layer is destroyed.
         std::jthread m_AIThread{};
         std::jthread m_BenchThread{};
         std::jthread m_BridgeThread{};
         std::jthread m_DumpThread{};
+        std::jthread m_PoseThread{};
 
         static constexpr milliseconds k_RenderShutdownTimeout{ 500 };
 

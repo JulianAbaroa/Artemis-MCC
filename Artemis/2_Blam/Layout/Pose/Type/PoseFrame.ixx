@@ -18,8 +18,8 @@ export namespace Blam::Layout::Pose::Type
     // Nodes of an object a pose keeps. The engine reads fewer than 1024 per object, so a pose never loses a node of a real one.
     inline constexpr std::size_t k_MaxPoseNodes{ 1024 };
 
-    // Game ticks between two samples of a recording at 15 Hz (the game runs at 60).
-    inline constexpr std::uint32_t k_SampleEvery15Hz{ 4 };
+    // Game ticks between two samples of a recording: 30 Hz, the game runs at 60 (D431).
+    inline constexpr std::uint32_t k_SampleEveryTicks{ 2 };
 
     // What an object of a pose is for the theater.
     enum class PoseRole : std::uint8_t

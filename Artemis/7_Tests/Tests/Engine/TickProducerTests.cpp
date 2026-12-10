@@ -12,6 +12,8 @@ import Engine.Capture.Type;
 import Engine.Capture.System;
 import Services.Settings.State;
 import Services.Telemetry.State;
+import Blam.Layout.Object.Type;
+import Blam.Layout.Snapshot.Type;
 import Bridge.Codec.Pipeline.Type;
 import Bridge.Transport.State;
 import Bridge.Transport.System;
@@ -50,6 +52,11 @@ namespace
     using Engine::Base::Puppet::State::PuppetStatusStore;
     using Engine::Base::Puppet::System::PuppetService;
     using Mod::Port::System::TickProducerAdapter;
+    using Blam::Layout::Object::Type::Constant::k_TimeGlobalsEngineTickOffset;
+    using Blam::Layout::Snapshot::Type::RegionId;
+    using Blam::Layout::Snapshot::Type::RegionSize;
+    using Blam::Layout::Snapshot::Type::Snapshot;
+    using Blam::Layout::Snapshot::Type::k_RegionCount;
     using Tests::Support::EngineMemory::FakeEngineMemory;
     using Tests::Support::FakeBridge::FakeBridgeEngine;
     using Tests::Support::Log::CollectingSink;
@@ -76,7 +83,7 @@ namespace
         PuppetRequestStore m_PuppetRequests{};
         PuppetStatusStore m_PuppetStatus{};
         PuppetService m_Puppets{ m_Log, m_Aob, m_Lifecycle, m_PuppetRequests, m_PuppetStatus };
-        TickProducerAdapter m_Producer{ m_Lifecycle, m_Capture, m_Bridge, m_Queue, m_Puppets, m_Store };
+        TickProducerAdapter m_Producer{ m_Lifecycle, m_Capture, m_Bridge, m_Queue, m_Puppets, m_Store, m_Settings };
         std::unique_ptr<BridgeRegion> m_Region{ std::make_unique<BridgeRegion>() };
 
         // A connected client that asks for a decision every 4 ticks and the queue open, like the AI thread that consumes. The AI thread has
@@ -404,4 +411,37 @@ TEST_F(TickProducerTests, AClosedQueueDoesNotCountAClockSkip)
     this->Produce(12);
     EXPECT_EQ(this->ClockSkips(), 1u);
     EXPECT_TRUE(this->HasSkipWarning());
+}
+
+// D432: the light capture is a pose sample on the even ticks while PoseRecording is on, and an ordinary light capture when it is off.
+TEST_F(TickProducerTests, LightTicksAreSamplesOfTheSampleTickOnlyWhilePoseRecordingIsOn)
+{
+    Snapshot source{};
+    source.HasThreadContext = true;
+    source.HasObjectTable = true;
+    for (std::size_t id{ 0 }; id < k_RegionCount; ++id)
+    {
+        source.Regions[id].OriginalAddress = 0x1000;
+        source.Regions[id].Bytes.assign(RegionSize(static_cast<RegionId>(id)), 0);
+    }
+    const std::uint32_t evenTick{ 10 };
+    std::memcpy(source.Regions[static_cast<std::size_t>(RegionId::TimeGlobals)].Bytes.data() + k_TimeGlobalsEngineTickOffset, &evenTick, sizeof(evenTick));
+    m_Memory.Load(source, m_Store);
+
+    this->Load();
+    this->SetSparse();
+    this->Produce(1);
+    this->TakeOne();
+
+    this->Produce(2);
+    const CapturedTick on{ this->TakeOne() };
+    ASSERT_TRUE(on.IsLight);
+    EXPECT_TRUE(on.Snapshot->IsPoseSample);
+
+    m_Settings.SetPoseRecordingEnabled(false);
+    this->Produce(3);
+    const CapturedTick off{ this->TakeOne() };
+    ASSERT_TRUE(off.IsLight);
+    EXPECT_FALSE(off.Snapshot->IsPoseSample);
+    EXPECT_FALSE(off.Snapshot->IsCaptured(RegionId::PlayerArray));
 }

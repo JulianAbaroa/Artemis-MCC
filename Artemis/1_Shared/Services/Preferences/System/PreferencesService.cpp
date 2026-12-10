@@ -87,6 +87,8 @@ namespace Services::Preferences::System
     {
         file << "Settings_ShouldFreezeMouse=" << (m_SettingsStore.IsMouseFreezeEnabled() ? "1" : "0") << "\n";
         file << "Settings_ShouldOpenUIOnStart=" << (m_SettingsStore.IsOpenUIOnStartEnabled() ? "1" : "0") << "\n";
+        file << "Settings_PoseRecording=" << (m_SettingsStore.IsPoseRecordingEnabled() ? "1" : "0") << "\n";
+        file << "Settings_PoseKeepGB=" << m_SettingsStore.GetPoseKeepGB() << "\n";
 
         file << std::fixed << std::setprecision(2);
         file << "Settings_MenuAlpha=" << m_SettingsStore.GetMenuAlpha() << "\n";
@@ -108,6 +110,21 @@ namespace Services::Preferences::System
         else if (key == "Settings_ShouldOpenUIOnStart")
         {
             m_SettingsStore.SetOpenUIOnStartEnabled(value == "1" || value == "true");
+        }
+        else if (key == "Settings_PoseRecording")
+        {
+            m_SettingsStore.SetPoseRecordingEnabled(value == "1" || value == "true");
+        }
+        else if (key == "Settings_PoseKeepGB")
+        {
+            try
+            {
+                m_SettingsStore.SetPoseKeepGB(static_cast<std::uint32_t>(std::stoul(value)));
+            }
+            catch (...)
+            {
+                m_SettingsStore.SetPoseKeepGB(0);
+            }
         }
         else if (key == "Settings_MenuAlpha")
         {

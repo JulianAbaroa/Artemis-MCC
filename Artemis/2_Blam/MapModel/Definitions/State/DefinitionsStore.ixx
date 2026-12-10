@@ -41,6 +41,15 @@ export namespace Blam::MapModel::Definitions::State
         TagStore<Type::Vehi::Vehi> m_Vehi{};
         TagStore<Type::Weap::Weap> m_Weap{};
 
+        // return: The MapId of the scnr of the loaded map, engine id. 0 while the scnr is not frozen or there is none.
+        // note: A map has one scnr. With more, the first one gives the id (D56).
+        auto GetMapId() const -> std::int32_t
+        {
+            if (!m_Scnr.IsFrozen() || m_Scnr.All().empty()) return 0;
+
+            return m_Scnr.All().begin()->second.MapId;
+        }
+
         // return: The model tag (hlmt) of a crate or a scenery tag, empty for any other tag.
         // note: Explosives and lifts are crates, except the propane tank of some maps, a scenery.
         auto ModelOf(const std::string& tagName) const -> std::string

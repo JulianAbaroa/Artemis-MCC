@@ -81,6 +81,7 @@ namespace Mod
         m_BenchThread = std::jthread([this] { m_Bench.Run(); });
         m_BridgeThread = std::jthread([this] { m_Bridge.Run(); });
         m_DumpThread = std::jthread([this] { m_Dump.Run(); });
+        m_PoseThread = std::jthread([this] { m_Pose.Run(); });
 
         m_Main.Run();
     }

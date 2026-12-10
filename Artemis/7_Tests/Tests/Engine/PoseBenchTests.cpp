@@ -41,11 +41,13 @@ namespace
     using Tests::Support::Pose::RotationOf;
     using std::chrono::steady_clock;
 
-    using Blam::Layout::Pose::Type::k_SampleEvery15Hz;
+    using Blam::Layout::Pose::Type::k_SampleEveryTicks;
     using Common::Engine::Type::k_TicksPerSecond;
 
     constexpr std::uint32_t k_MatchId{ 1 };
     constexpr std::uint32_t k_MapId{ 1 };
+    // The lane of the bench that samples at half the rate of the recorder.
+    constexpr std::uint32_t k_SampleEvery15Hz{ 2 * k_SampleEveryTicks };
 
     // Bytes of an object sample written with fixed widths and no difference: meta (handle, owner, parent, role, team, definition) and the root as
     // three int32, then per node a rotation of 6 bytes and a position relative to the root of three int16.

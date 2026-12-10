@@ -70,6 +70,23 @@ namespace Services::Telemetry::State
         }
     }
 
+    auto TelemetryStore::RecordPoseSample(std::uint64_t submitNs, bool isDropped) -> void
+    {
+        m_PoseSamples.fetch_add(1, std::memory_order_relaxed);
+        m_PoseSubmitNs.fetch_add(submitNs, std::memory_order_relaxed);
+        if (isDropped) m_PoseDropped.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    auto TelemetryStore::RecordPoseChainOverflow(std::uint64_t siblings) -> void
+    {
+        m_PoseChainOverflows.fetch_add(siblings, std::memory_order_relaxed);
+    }
+
+    auto TelemetryStore::RecordPoseWritten(std::uint64_t bytes) -> void
+    {
+        m_PoseWrittenBytes.fetch_add(bytes, std::memory_order_relaxed);
+    }
+
     auto TelemetryStore::RecordLightTick(std::uint64_t durationNs) -> void
     {
         m_LightTicks.fetch_add(1, std::memory_order_relaxed);
@@ -108,6 +125,11 @@ namespace Services::Telemetry::State
         out.LightTicks = m_TotalLightTicks.load(std::memory_order_relaxed);
         out.LightNs = m_TotalLightNs.load(std::memory_order_relaxed);
         out.LightMaxNs = m_LightMaxNs.exchange(0, std::memory_order_relaxed);
+        out.PoseSamples = m_PoseSamples.load(std::memory_order_relaxed);
+        out.PoseDropped = m_PoseDropped.load(std::memory_order_relaxed);
+        out.PoseSubmitNs = m_PoseSubmitNs.load(std::memory_order_relaxed);
+        out.PoseWrittenBytes = m_PoseWrittenBytes.load(std::memory_order_relaxed);
+        out.PoseChainOverflows = m_PoseChainOverflows.load(std::memory_order_relaxed);
         out.CaptureNs = m_TotalCaptureNs.load(std::memory_order_relaxed);
         out.QueueWaitNs = m_TotalQueueWaitNs.load(std::memory_order_relaxed);
         out.QueueDepthSum = m_TotalQueueDepth.load(std::memory_order_relaxed);

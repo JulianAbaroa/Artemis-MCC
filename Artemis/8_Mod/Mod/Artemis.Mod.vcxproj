@@ -122,8 +122,15 @@
     <ClCompile Include="Thread\System\Bridge\BridgeThread.ixx" />
     <ClCompile Include="Thread\System\Dump\DumpThread.cpp" />
     <ClCompile Include="Thread\System\Dump\DumpThread.ixx" />
+    <ClCompile Include="Thread\System\Pose\PoseThread.cpp" />
+    <ClCompile Include="Thread\System\Pose\PoseThread.ixx" />
     <ClCompile Include="Thread\System\Main\MainThread.cpp" />
     <ClCompile Include="Thread\System\Main\MainThread.ixx" />
+    <ClCompile Include="Pose\State\Mod.Pose.State.ixx" />
+    <ClCompile Include="Pose\State\PoseQueueStore.cpp" />
+    <ClCompile Include="Pose\System\Mod.Pose.System.ixx" />
+    <ClCompile Include="Pose\System\PoseRecorderService.cpp" />
+    <ClCompile Include="Pose\Type\Mod.Pose.Type.ixx" />
     <ClCompile Include="Port\Mod.Port.System.ixx" />
     <ClCompile Include="Port\System\BridgeActionSource.cpp" />
     <ClCompile Include="Port\System\BridgeActionSource.ixx" />

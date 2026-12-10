@@ -66,6 +66,11 @@ namespace Services::Telemetry::System
         result.LightTicks = Difference(later.LightTicks, earlier.LightTicks);
         result.LightNs = Difference(later.LightNs, earlier.LightNs);
         result.LightMaxNs = later.LightMaxNs;
+        result.PoseSamples = Difference(later.PoseSamples, earlier.PoseSamples);
+        result.PoseDropped = Difference(later.PoseDropped, earlier.PoseDropped);
+        result.PoseSubmitNs = Difference(later.PoseSubmitNs, earlier.PoseSubmitNs);
+        result.PoseWrittenBytes = Difference(later.PoseWrittenBytes, earlier.PoseWrittenBytes);
+        result.PoseChainOverflows = Difference(later.PoseChainOverflows, earlier.PoseChainOverflows);
         result.CaptureNs = Difference(later.CaptureNs, earlier.CaptureNs);
         result.QueueWaitNs = Difference(later.QueueWaitNs, earlier.QueueWaitNs);
         result.QueueDepthSum = Difference(later.QueueDepthSum, earlier.QueueDepthSum);

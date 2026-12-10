@@ -281,7 +281,7 @@ namespace Engine::Capture::System
 
         snapshot.IsPoseSample = true;
 
-        SelectPoseObjects(snapshot.Regions[static_cast<std::size_t>(RegionId::PlayerArray)].Bytes, [&](std::uint32_t handle) -> std::span<const std::uint8_t>
+        const std::uint32_t overflow{ SelectPoseObjects(snapshot.Regions[static_cast<std::size_t>(RegionId::PlayerArray)].Bytes, [&](std::uint32_t handle) -> std::span<const std::uint8_t>
         {
             if (const RawObject* existing{ snapshot.RawObjects.Find(handle) }) return existing->Bytes;
 
@@ -294,7 +294,8 @@ namespace Engine::Capture::System
 
             const RawObject* added{ snapshot.RawObjects.Find(handle) };
             return added != nullptr ? added->Bytes : std::span<const std::uint8_t>{};
-        });
+        }) };
+        if (overflow > 0) m_TelemetryStore.RecordPoseChainOverflow(overflow);
     }
 
     auto CaptureService::CopyRegion(Snapshot& snapshot, RegionId id, std::uintptr_t address) -> void

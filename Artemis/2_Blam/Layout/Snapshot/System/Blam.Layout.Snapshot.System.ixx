@@ -23,9 +23,11 @@ export namespace Blam::Layout::Snapshot::System
     // param players: The bytes of the region PlayerArray.
     // param copy: Called with each handle to visit. It returns the bytes of the datum of the object, and the same bytes again when it is called for a
     // handle it already copied. It returns nothing when no live object has that handle, which ends the chain it was walking.
-    // note: A handle is visited more than once only when the links make a loop, and the walk stops after k_MaxObjects visits.
+    // note: A handle is visited more than once only when the links make a loop, and the walk stops after k_MaxObjects visits. No recursion. The bytes copy
+    // returns are used before the next call of copy, which can invalidate them.
+    // return: How many siblings it did not visit because the chain was nested deeper than k_PoseChainDepth levels (0 with every real object).
     template <typename Copy>
-    auto SelectPoseObjects(std::span<const std::uint8_t> players, Copy&& copy) -> void
+    auto SelectPoseObjects(std::span<const std::uint8_t> players, Copy&& copy) -> std::uint32_t
     {
         using Common::Engine::Type::k_MaxObjects;
         using Common::Engine::Type::k_MaxPlayers;
@@ -44,18 +46,41 @@ export namespace Blam::Layout::Snapshot::System
         };
 
         std::uint32_t budget{ k_MaxObjects };
+        std::uint32_t dropped{ 0 };
 
-        const auto walkChain = [&](auto& self, std::uint32_t first) -> void
+        // Walks a chain of siblings with the children of each, depth first, with a stack of its own: it runs on the game thread, so no recursion.
+        // The stack holds the siblings still to visit. One that does not fit is not visited.
+        const auto walkChain = [&](std::uint32_t first) -> void
         {
+            std::array<std::uint32_t, Type::k_PoseChainDepth> pending{};
+            std::size_t count{ 0 };
+
             std::uint32_t handle{ first };
-            while (handle != k_NoHandle && budget > 0)
+            while (budget > 0)
             {
+                if (handle == k_NoHandle)
+                {
+                    if (count == 0) return;
+
+                    handle = pending[--count];
+                    continue;
+                }
+
                 --budget;
                 const std::span<const std::uint8_t> datum{ copy(handle) };
-                if (datum.empty()) return;
+                if (datum.empty())
+                {
+                    handle = k_NoHandle;
+                    continue;
+                }
 
-                self(self, ReadHandleAt(datum, ObjeOffset::k_ChildHandle));
-                handle = ReadHandleAt(datum, ObjeOffset::k_NextSiblingHandle);
+                const std::uint32_t sibling{ ReadHandleAt(datum, ObjeOffset::k_NextSiblingHandle) };
+                if (sibling != k_NoHandle)
+                {
+                    if (count < pending.size()) pending[count++] = sibling;
+                    else ++dropped;
+                }
+                handle = ReadHandleAt(datum, ObjeOffset::k_ChildHandle);
             }
         };
 
@@ -75,15 +100,18 @@ export namespace Blam::Layout::Snapshot::System
             const std::span<const std::uint8_t> datum{ copy(biped) };
             if (datum.empty()) continue;
 
+            // The links are read now: the bytes of a datum are valid only until the next copy, which can grow the arena of the snapshot.
             const std::uint32_t parent{ ReadHandleAt(datum, ObjeOffset::k_ParentHandle) };
+            const std::uint32_t child{ ReadHandleAt(datum, ObjeOffset::k_ChildHandle) };
             if (parent != k_NoHandle && budget > 0)
             {
                 --budget;
                 copy(parent);
             }
 
-            walkChain(walkChain, ReadHandleAt(datum, ObjeOffset::k_ChildHandle));
+            walkChain(child);
         }
+        return dropped;
     }
 
     // Writes the header of a .sdump file (D202).

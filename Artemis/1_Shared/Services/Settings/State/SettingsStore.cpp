@@ -92,6 +92,26 @@ namespace Services::Settings::State
         m_IsLogsAutoScrollEnabled.store(value);
     }
 
+    auto SettingsStore::IsPoseRecordingEnabled() const -> bool
+    {
+        return m_IsPoseRecordingEnabled.load();
+    }
+
+    auto SettingsStore::SetPoseRecordingEnabled(bool value) -> void
+    {
+        m_IsPoseRecordingEnabled.store(value);
+    }
+
+    auto SettingsStore::GetPoseKeepGB() const -> std::uint32_t
+    {
+        return m_PoseKeepGB.load();
+    }
+
+    auto SettingsStore::SetPoseKeepGB(std::uint32_t value) -> void
+    {
+        m_PoseKeepGB.store(value);
+    }
+
     auto SettingsStore::GetBaseDirectory() const -> std::string
     {
         std::lock_guard<std::mutex> lock(m_Mutex);
