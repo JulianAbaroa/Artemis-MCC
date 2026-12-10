@@ -31,6 +31,7 @@ The project has three parts:
   - [MinHook](https://github.com/TsudaKageyu/minhook), BSD-2-Clause
   - [Dear ImGui](https://github.com/ocornut/imgui), MIT
   - [zlib](https://zlib.net), zlib License
+  - [Zstandard](https://github.com/facebook/zstd), BSD-3-Clause (dual-licensed BSD-3-Clause / GPL-2.0-only; used under BSD-3-Clause)
   - [GoogleTest](https://github.com/google/googletest) (with gMock), BSD-3-Clause. Only for the test executable, not linked into the DLL.
 
 ## Building
@@ -42,7 +43,7 @@ The project has three parts:
 - **Halo: The Master Chief Collection** (Steam), with Halo Reach installed and **Easy Anti-Cheat (EAC) disabled**.
 
 ### 1. Clone with submodules
-Artemis depends on MinHook, Dear ImGui, zlib and GoogleTest as git submodules, so clone recursively:
+Artemis depends on MinHook, Dear ImGui, zlib, Zstandard and GoogleTest as git submodules, so clone recursively:
 
 ```bash
 git clone --recursive https://github.com/JulianAbaroa/Artemis-MCC.git

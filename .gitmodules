@@ -11,3 +11,6 @@
 [submodule "Artemis/External/googletest"]
 	path = Artemis/External/googletest
 	url = https://github.com/google/googletest.git
+[submodule "Artemis/External/zstd"]
+	path = Artemis/External/zstd
+	url = https://github.com/facebook/zstd.git

@@ -36,7 +36,7 @@ return data, so they are tested without MCC.
 | | [Tests](7_Tests/Tests/CONTRACT.md) | executable | C++ tests without MCC, including the replay of a recorded match. |
 | `8_Mod` | [Mod](8_Mod/Mod/CONTRACT.md) | the DLL | Composes everything and runs the threads. |
 
-`External/` holds the git submodules; each library is compiled by its only owner: googletest by `GoogleTest`, zlib by `Blam.Map`,
+`External/` holds the git submodules; each library is compiled by its only owner: googletest by `GoogleTest`, zlib by `Blam.Map`, zstd by `Blam.Layout`,
 minhook by `Engine.Base`, imgui by `DevTools.Gui`, stb by `DevTools.Workbench`.
 
 ## One tick
