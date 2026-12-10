@@ -13,6 +13,12 @@
     <Filter Include="Game\Type">
       <UniqueIdentifier>{e7e36393-e084-43c8-a84a-de5804dffc5f}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Pose">
+      <UniqueIdentifier>{3ff803ab-907c-5040-ae4b-265f266aff15}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Pose\System">
+      <UniqueIdentifier>{89f3b4fd-787c-5539-85ae-d5493e196e4f}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Interaction">
       <UniqueIdentifier>{a5ca96b4-d973-48b8-b6c0-ea7328c84943}</UniqueIdentifier>
     </Filter>
@@ -83,6 +89,12 @@
     </ClCompile>
     <ClCompile Include="Game\Type\GameAlive.ixx">
       <Filter>Game\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Pose\System\Blam.Runtime.Pose.System.cpp">
+      <Filter>Pose\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Pose\System\Blam.Runtime.Pose.System.ixx">
+      <Filter>Pose\System</Filter>
     </ClCompile>
     <ClCompile Include="Interaction\State\InteractionStore.cpp">
       <Filter>Interaction\State</Filter>

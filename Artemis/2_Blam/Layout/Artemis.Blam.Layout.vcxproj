@@ -36,6 +36,11 @@
     <Import Project="..\..\Artemis.Component.props" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(ArtemisRoot)External\zstd\lib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\1_Shared\Common\Artemis.Common.vcxproj">
       <Project>{687DBFE3-1641-5AF5-B910-825E790EB11E}</Project>
@@ -107,6 +112,12 @@
     <ClCompile Include="Player\Type\PlayerSize.ixx" />
     <ClCompile Include="Player\Type\PlayerPowerup.ixx" />
     <ClCompile Include="Player\Type\PlayerTraits.ixx" />
+    <ClCompile Include="Pose\Blam.Layout.Pose.Type.ixx" />
+    <ClCompile Include="Pose\System\Blam.Layout.Pose.System.cpp" />
+    <ClCompile Include="Pose\System\Blam.Layout.Pose.System.ixx" />
+    <ClCompile Include="Pose\Type\PoseFile.ixx" />
+    <ClCompile Include="Pose\Type\PoseFrame.ixx" />
+    <ClCompile Include="Pose\Type\PoseQuantized.ixx" />
     <ClCompile Include="Snapshot\Blam.Layout.Snapshot.Type.ixx" />
     <ClCompile Include="Snapshot\System\Blam.Layout.Snapshot.System.cpp" />
     <ClCompile Include="Snapshot\System\Blam.Layout.Snapshot.System.ixx" />
@@ -122,6 +133,40 @@
     <ClCompile Include="Collision\Type\CollisionResult.ixx" />
     <ClCompile Include="MapVariantFile\Blam.Layout.MapVariantFile.Type.ixx" />
     <ClCompile Include="MapVariantFile\Type\MapVariantFileParse.ixx" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\common\debug.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\common\entropy_common.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\common\error_private.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\common\fse_decompress.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\common\pool.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\common\threading.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\common\xxhash.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\common\zstd_common.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\fse_compress.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\hist.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\huf_compress.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_compress.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_compress_literals.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_compress_sequences.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_compress_superblock.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_double_fast.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_fast.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_lazy.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_ldm.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_opt.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstd_preSplit.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\compress\zstdmt_compress.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\decompress\huf_decompress.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\decompress\zstd_ddict.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\decompress\zstd_decompress.c" />
+    <ClCompile Include="$(ArtemisRoot)External\zstd\lib\decompress\zstd_decompress_block.c" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Update="$(ArtemisRoot)External\zstd\lib\**\*.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <PreprocessorDefinitions>ZSTD_DISABLE_ASM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="CONTRACT.md" />

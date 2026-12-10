@@ -85,7 +85,7 @@ namespace
     using Blam::Layout::Object::Type::Constant::k_MinDatumSize;
     using Blam::Layout::Object::Type::Constant::k_ThreadContextObjectDataOffset;
     using Blam::Runtime::Object::Type::Constant::k_DamageSectionStride;
-    using Blam::Runtime::Object::Type::Constant::k_RegionBlockMaxSize;
+    using Blam::Layout::Object::Type::Constant::k_RegionBlockMaxSize;
 
     namespace ObjeOffset = Blam::Layout::Object::Type::Obje::Offset;
     namespace UnitOffset = Blam::Layout::Object::Type::Unit::Offset;

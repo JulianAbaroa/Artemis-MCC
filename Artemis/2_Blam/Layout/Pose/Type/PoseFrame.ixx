@@ -1,0 +1,75 @@
+export module Blam.Layout.Pose.Type:Frame;
+
+import Common.Engine.Type;
+import Blam.Layout.Object.Type;
+import std;
+
+namespace
+{
+    using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Common::Engine::Type::k_NoHandle;
+}
+
+export namespace Blam::Layout::Pose::Type
+{
+    // Version of the .gpose format (D429). Raised when a header, a block or the order of the streams of a block changes.
+    inline constexpr std::uint32_t k_PoseVersion{ 1 };
+
+    // Nodes of an object a pose keeps. The engine reads fewer than 1024 per object, so a pose never loses a node of a real one.
+    inline constexpr std::size_t k_MaxPoseNodes{ 1024 };
+
+    // Game ticks between two samples of a recording at 15 Hz (the game runs at 60).
+    inline constexpr std::uint32_t k_SampleEvery15Hz{ 4 };
+
+    // What an object of a pose is for the theater.
+    enum class PoseRole : std::uint8_t
+    {
+        // The unit of a player.
+        Biped,
+        // An object in the chain of children of a biped: weapons and armor abilities, recursively.
+        Child,
+        // The object a biped is attached to: a vehicle or a turret.
+        Parent,
+        // An object that matters without a player: the flags.
+        World
+    };
+
+    // The look of an object: the two blocks of its datum that decide how it is drawn. Copying them gives the exact appearance.
+    struct PoseAppearance
+    {
+        // Bytes of the block at +0x188 of the datum.
+        std::vector<std::uint8_t> Colors{};
+        // Bytes of the block at +0x17C of the datum.
+        std::vector<std::uint8_t> Regions{};
+
+        friend auto operator==(const PoseAppearance&, const PoseAppearance&) -> bool = default;
+    };
+
+    // One object of a tick, as it comes in and as it comes out of the reader (before and after the quantization).
+    struct PoseObject
+    {
+        // Complete handle of the object.
+        std::uint32_t Handle{};
+        // Complete handle of the player that owns it, k_NoHandle for a World object.
+        std::uint32_t OwnerPlayer{ k_NoHandle };
+        std::uint32_t ParentHandle{ k_NoHandle };
+        PoseRole Role{};
+        std::uint8_t Team{};
+        // Index of the tag of the definition of the object: the theater goes from it to the hlmt and the mode.
+        std::uint32_t DefinitionIndex{};
+        // The node matrices of the datum block at +0x178, node 0 first, in world space.
+        std::vector<BoneMatrix> Nodes{};
+        // Empty when the caller does not know it. The writer keeps it only when it is new or changes, the reader gives the last one it knows.
+        std::optional<PoseAppearance> Appearance{};
+    };
+
+    // The poses of one tick.
+    struct PoseFrame
+    {
+        std::uint32_t MatchId{};
+        std::uint32_t GameTick{};
+        // MapId of the scnr tag of the loaded map.
+        std::uint32_t MapId{};
+        std::vector<PoseObject> Objects{};
+    };
+}

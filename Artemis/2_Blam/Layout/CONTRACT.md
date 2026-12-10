@@ -6,14 +6,14 @@ Group `2_Blam` - pure static library (mostly generated) - the shape of the engin
 Describes the runtime memory of Halo Reach without reading it: the datum layout of every object type (generated from
 `Data/Datum/*.xml`), the offsets of the player, interaction and game structures, the per-tick player action, and the `Snapshot`
 type: every live object (`RawObject`) and every memory region (`RegionId`) copied at the start of a tick. It also owns the
-`.sdump` format that records a stream of Snapshots, and the flags and result of the engine ray test (`Collision`).
+`.sdump` format that records a stream of Snapshots, the `.gpose` format that records the pose of the objects that matter of every tick (D429), and the flags and result of the engine ray test (`Collision`).
 
 ## Does not
 - Read memory or know any address: `Engine.Capture` fills the Snapshot.
 - Interpret what was copied: that is `Blam.Runtime`.
 
 ## Input and output
-Types, offsets and the `.sdump` writer and reader. A Snapshot is immutable once published (its `RawObject` views point into the arena of its table: a table that is copied, cleared or added to rebases or drops them, so they are not kept across changes); every read from it is bounds-checked
+Types, offsets, the `.sdump` writer and reader and the `.gpose` writer and reader. A Snapshot is immutable once published (its `RawObject` views point into the arena of its table: a table that is copied, cleared or added to rebases or drops them, so they are not kept across changes); every read from it is bounds-checked
 and returns zeros (or nothing) when the region or the value is missing.
 
 ## Public interface
@@ -29,10 +29,12 @@ Other projects may import only these modules; everything else in the project is 
 | `Blam.Layout.Game.Type` | Offsets of the game globals (phase, round, round clock, team mapping and scores, game variant with its type, score to win, respawn, round and powerup settings, Megalo trait sets), the format of an engine timer (`TimerTicks`, `TimerTicksCeil`, `IsTimerRunning`), the megalo object elements and the event ring. Also the pure logic of the gametype presets (`:VariantPreset`, namespace `VariantPreset`, Q97, D264, D265): `ParseCatalog` and `ParsePreset` read the compiled files of `Tools/presets.py` (a wrong line invalidates the whole preset), `SaveBase` keeps the value of every field of the catalog, `Compose` gives the final value of each field (preset or saved base), `Plan` decides a request (rejected, with a reason and nothing to write, when the variant is not Megalo, a trait set does not exist, or between rounds a `Load` field would change) and returns the writes that change the variant, `Apply` writes them with their masks and `Verify` reads them back. It works on bytes it is given: the engine writes nothing here. |
 | `Blam.Layout.Action.Type` | Layout of the 0xA8-byte player action of a tick and its button bits (also the seated weapon switch button 44). |
 | `Blam.Layout.Snapshot.Type` | `Snapshot`, `RawObjectTable` (the live objects of a Snapshot, D276: the datums one after the other in one arena, an index by engine slot, iteration in the order they were added, `Find` checks the whole handle salt included), `RawObject` (a view of one datum inside that arena: `Read`, `ReadRaw`, `FindBlock` and `ReadBlock` are bounds-checked and give zero when the value does not fit), `RegionId`, `Region` and the `.sdump` records. The last region, `PlayerActions` (D371), is the mask (u32) and the 16 actions of 0xA8 bytes the simulation applied in the tick, in the order of the update queue (`k_AppliedMaskOffset`, `k_AppliedActionsOffset` of `Blam.Layout.Action.Type`, 2692 bytes, not light): it is not game memory, `Engine.Capture` copies it from the owner of the applied actions and it is empty without one and in recordings made before it existed. A light Snapshot (`IsLight`, Q101) holds only the objects of kind `k_LightKindId` (the weapons, which include the flags) and the regions `IsLightRegion` says (`TimeGlobals`, `GameEngineGlobals`, `MegaloObjects`): it is never written to a `.sdump` and the full pipeline never runs on it. |
+| `Blam.Layout.Pose.Type` | The `.gpose` types (GRAB.1, D429): `PoseFrame` (the tick, the MatchId and the MapId of the scnr, and its `PoseObject`s: handle, owner player, parent, `PoseRole` Biped / Child / Parent / World, team, definition tag index, the `BoneMatrix` of every node in world space and, optionally, the `PoseAppearance`: the bytes of the blocks at +0x188 and +0x17C of the datum), `QuantizedPoseFrame` (the same with every number as the format keeps it, comparable with `==`), the file structs (`PoseFileHeader`, `PoseBlockHeader`, `PoseBlockInfo`, `PoseFooter`), `PoseFileInfo`, `PoseWriterOptions`, and the states of the writer (`PoseWriterState`) and the reader (`PoseReaderState`) that the caller owns. |
+| `Blam.Layout.Pose.System` | `Quantize` / `Dequantize` (pure, so the game thread can quantize and another thread write): a rotation as smallest-three (2 bits for the largest component of the quaternion and 15 bits for each of the other three, at most 2e-4 rad of error, the scale of the matrix left out), a position in steps of 1 / 2048 wu (at most 1 / 4096 wu of error), a scale kept only when it is not 1. `WriteFileHeader`, `WriteFrame`, `Flush`, `WriteFooter` write a `.gpose` file: blocks of frames that are independent, each one closed when its raw bytes pass the limit of the options or the MatchId or the MapId changes, with a key frame first and then each frame as the difference with the previous one (objects matched by handle: new, gone and reordered ones are written as such), the fields of all the frames grouped in streams and the block compressed with zstd (level of the options, content checksum on). Same frames and options give the same bytes. `OpenReader` reads the header and the index of the footer, or walks the blocks of a file without footer (cut by a crash) and reports it as `IsCut`. `FindBlock` gives the block of a MatchId and a tick, `ReadBlock` reads one block alone, and a corrupt one gives its reason (zstd, checksum, sizes out of range) and does not stop the next. |
 | `Blam.Layout.Snapshot.System` | Write and read `.sdump` files (delta against the previous record, byte by byte), and `MakeLight`: the light Snapshot of a full one with the same content `CaptureService::CaptureLight` copies from the game (the offline mode of the sparse tests). The `.sdump` is version 4 (D371: ten region sizes, a header of 168 bytes with an explicit zero `Reserved` tail, so the files are deterministic): `OpenReader` still reads version 3 (nine regions, 160 bytes, the nine golden films), where `PlayerActions` stays empty in every record (a block of region 9 in such a file is refused as corrupt: the region ids are checked against the regions of the file), and the writer always writes version 4. |
 
 ## Depends on
-`Common`.
+`Common`. It compiles zstd (`External/zstd`, without the dictionary builder, the legacy formats and the assembly) and no other project includes `zstd.h`: the compression stays inside the `.gpose` format.
 
 ## State between ticks
 None. The `.sdump` writer keeps the previous Snapshot in a `SnapshotWriterState` the caller owns.
@@ -42,7 +44,7 @@ Types only; a published Snapshot can be read from any thread.
 
 ## Errors
 Reads outside a region, a datum or a block return zero-initialized values or `nullopt`, never undefined memory. A `.sdump` with
-other region sizes is refused; a file without footer is reported as cut.
+other region sizes is refused; a file without footer is reported as cut. A `.gpose` of another version is refused, one without footer is read up to its last complete block (`IsCut`), and a block that does not decompress or does not fit its index gives a reason.
 
 ## Requirements
 - Generated files are never edited by hand: change the XML and run `GenerateDatum.py` (`--check` compares byte for byte).
@@ -52,5 +54,5 @@ other region sizes is refused; a file without footer is reported as cut.
   recordings. A new region or a new size raises the `.sdump` version.
 
 ## Tests
-`LayoutTests` (snapshot reads, bounds) and `SnapshotRecordTests` (`.sdump` round trip) in `Artemis.Tests`; the offsets are
+`LayoutTests` (snapshot reads, bounds), `SnapshotRecordTests` (`.sdump` round trip), `PoseQuantizeTests` and `PoseFileTests` (the quantization error, the `.gpose` round trip, blocks, cut and corrupt files) in `Artemis.Tests`, and `DISABLED_PoseBench` (sizes, errors and cost over the golden recordings); the offsets are
 `static_assert`ed against the generated structs.

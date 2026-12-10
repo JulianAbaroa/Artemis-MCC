@@ -167,6 +167,8 @@
     <ClCompile Include="Blam\ObjectStoreTests.cpp" />
     <ClCompile Include="Blam\RawObjectTableTests.cpp" />
     <ClCompile Include="Blam\RuntimeTests.cpp" />
+    <ClCompile Include="Blam\PoseRuntimeTests.cpp" />
+    <ClCompile Include="Blam\PoseTests.cpp" />
     <ClCompile Include="Blam\SnapshotRecordTests.cpp" />
     <ClCompile Include="Blam\TagResolverTests.cpp" />
     <ClCompile Include="Bridge\TransportTests.cpp" />
@@ -215,6 +217,7 @@
     <ClCompile Include="Engine\MatchSetupTests.cpp" />
     <ClCompile Include="Engine\PresetTests.cpp" />
     <ClCompile Include="Engine\OracleStoreTests.cpp" />
+    <ClCompile Include="Engine\PoseBenchTests.cpp" />
     <ClCompile Include="Engine\SnapshotBenchTests.cpp" />
     <ClCompile Include="Perception\CollidableSceneTests.cpp" />
     <ClCompile Include="Perception\PipelineTests.cpp" />
@@ -242,6 +245,7 @@
     <ClCompile Include="Views\ViewsSelfTests.cpp" />
     <ClCompile Include="Views\RaycastOracleTests.cpp" />
     <ClCompile Include="Views\RaycastSceneTests.cpp" />
+    <ClCompile Include="Support\Tests.Support.Pose.ixx" />
     <ClCompile Include="Support\Tests.Support.Bench.ixx" />
     <ClCompile Include="Support\Tests.Support.Blam.ixx" />
     <ClCompile Include="Support\Tests.Support.EngineMemory.ixx" />

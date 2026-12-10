@@ -100,7 +100,7 @@ namespace
     }
 
     using Blam::Runtime::Object::Type::Constant::k_DamageSectionStride;
-    using Blam::Runtime::Object::Type::Constant::k_RegionBlockMaxSize;
+    using Blam::Layout::Object::Type::Constant::k_RegionBlockMaxSize;
 
     using Blam::Layout::Object::Type::Constant::k_MinDatumSize;
 

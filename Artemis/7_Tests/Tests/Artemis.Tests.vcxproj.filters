@@ -138,6 +138,9 @@
     <ClCompile Include="Engine\OracleStoreTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Engine\PoseBenchTests.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Engine\SnapshotBenchTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
@@ -209,6 +212,9 @@
     </ClCompile>
     <ClCompile Include="Views\RaycastSceneTests.cpp">
       <Filter>Views</Filter>
+    </ClCompile>
+    <ClCompile Include="Support\Tests.Support.Pose.ixx">
+      <Filter>Support</Filter>
     </ClCompile>
     <ClCompile Include="Support\Tests.Support.Bench.ixx">
       <Filter>Support</Filter>
@@ -488,6 +494,12 @@
     </ClCompile>
     <ClCompile Include="Support\Tests.Support.ViewScene.ixx">
       <Filter>Support</Filter>
+    </ClCompile>
+    <ClCompile Include="Blam\PoseRuntimeTests.cpp">
+      <Filter>Blam</Filter>
+    </ClCompile>
+    <ClCompile Include="Blam\PoseTests.cpp">
+      <Filter>Blam</Filter>
     </ClCompile>
     <ClCompile Include="Blam\SnapshotRecordTests.cpp">
       <Filter>Blam</Filter>

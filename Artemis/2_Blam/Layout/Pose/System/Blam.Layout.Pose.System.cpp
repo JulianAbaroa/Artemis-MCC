@@ -1,0 +1,1054 @@
+module;
+
+#include <zstd.h>
+
+module Blam.Layout.Pose.System;
+
+import Common.Stream.System;
+import Blam.Layout.Object.Type;
+import std;
+
+namespace
+{
+    using Common::Stream::System::ReadRaw;
+    using Common::Stream::System::ReadValue;
+    using Common::Stream::System::WriteRaw;
+    using Common::Stream::System::WriteRows;
+    using Common::Stream::System::WriteValue;
+
+    using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Object::Type::Constant::k_RegionBlockMaxSize;
+    using Blam::Layout::Pose::Type::PoseAppearance;
+    using Blam::Layout::Pose::Type::PoseBlockHeader;
+    using Blam::Layout::Pose::Type::PoseBlockInfo;
+    using Blam::Layout::Pose::Type::PoseBlockResult;
+    using Blam::Layout::Pose::Type::PoseFileHeader;
+    using Blam::Layout::Pose::Type::PoseFileInfo;
+    using Blam::Layout::Pose::Type::PoseFooter;
+    using Blam::Layout::Pose::Type::PoseObject;
+    using Blam::Layout::Pose::Type::PoseReaderState;
+    using Blam::Layout::Pose::Type::PoseRole;
+    using Blam::Layout::Pose::Type::PoseStream;
+    using Blam::Layout::Pose::Type::PoseWriterState;
+    using Blam::Layout::Pose::Type::QuantizedPoseFrame;
+    using Blam::Layout::Pose::Type::QuantizedPoseObject;
+    using Blam::Layout::Pose::Type::QuantizedRotation;
+
+    using Blam::Layout::Pose::Type::k_MaxPoseNodes;
+    using Blam::Layout::Pose::Type::k_PoseBlockMarker;
+    using Blam::Layout::Pose::Type::k_PoseEndMarker;
+    using Blam::Layout::Pose::Type::k_PoseMagic;
+    using Blam::Layout::Pose::Type::k_PoseMaxBlockBytes;
+    using Blam::Layout::Pose::Type::k_PoseStreamCount;
+    using Blam::Layout::Pose::Type::k_PoseVersion;
+    using Blam::Layout::Pose::Type::k_PositionStepsPerUnit;
+    using Blam::Layout::Pose::Type::k_RotationCodeMax;
+    using Blam::Layout::Pose::Type::k_RotationComponentLimit;
+    using Blam::Layout::Pose::Type::k_ScaleTolerance;
+    namespace PoseFlag = Blam::Layout::Pose::Type::PoseFlag;
+
+    // Bytes of a packed rotation: 2 bits for the largest component and 15 for each of the other three.
+    constexpr std::size_t k_PackedRotationBytes{ 6 };
+    constexpr std::uint32_t k_ComponentMask{ k_RotationCodeMax };
+    constexpr std::uint32_t k_LargestMask{ 3 };
+    constexpr std::uint32_t k_Component0Shift{ 2 };
+    constexpr std::uint32_t k_Component1Shift{ 17 };
+    constexpr std::uint32_t k_Component2Shift{ 32 };
+
+    // Bit of a byte of a varint that says another byte follows, and the bits that carry the number.
+    constexpr std::uint8_t k_VarintMore{ 0x80 };
+    constexpr std::uint8_t k_VarintPayload{ 0x7F };
+
+    // Highest value of the PoseRole enum.
+    constexpr std::uint8_t k_MaxRole{ static_cast<std::uint8_t>(PoseRole::World) };
+
+    // Axes of a position.
+    constexpr std::size_t k_Axes{ 3 };
+
+    // ------------------------------------------------------------------------------------------------------------------------------------------
+    // Bytes
+
+    auto PutVarint(std::vector<std::uint8_t>& out, std::uint64_t value) -> void
+    {
+        while (value >= k_VarintMore)
+        {
+            out.push_back(static_cast<std::uint8_t>(value | k_VarintMore));
+            value >>= 7;
+        }
+        out.push_back(static_cast<std::uint8_t>(value));
+    }
+
+    auto ZigZag(std::int64_t value) -> std::uint64_t
+    {
+        return (static_cast<std::uint64_t>(value) << 1) ^ static_cast<std::uint64_t>(value >> 63);
+    }
+
+    auto UnZigZag(std::uint64_t value) -> std::int64_t
+    {
+        return static_cast<std::int64_t>(value >> 1) ^ -static_cast<std::int64_t>(value & 1);
+    }
+
+    auto PutZigZag(std::vector<std::uint8_t>& out, std::int64_t value) -> void
+    {
+        PutVarint(out, ZigZag(value));
+    }
+
+    template <typename T>
+        requires std::is_trivially_copyable_v<T>
+    auto PutValue(std::vector<std::uint8_t>& out, const T& value) -> void
+    {
+        const std::size_t at{ out.size() };
+        out.resize(at + sizeof(T));
+        std::memcpy(out.data() + at, &value, sizeof(T));
+    }
+
+    // Reads the values of a stream in order. A read past the end gives zeros and leaves the cursor failed, so a corrupt block is checked once per frame.
+    class Cursor
+    {
+    public:
+        Cursor() = default;
+        explicit Cursor(std::span<const std::uint8_t> bytes) : m_Bytes(bytes) {}
+
+        auto IsFailed() const -> bool { return m_IsFailed; }
+        auto Remaining() const -> std::size_t { return m_Bytes.size() - m_Position; }
+
+        auto Varint() -> std::uint64_t
+        {
+            std::uint64_t value{ 0 };
+            for (std::uint32_t shift{ 0 }; shift < 64; shift += 7)
+            {
+                if (m_Position >= m_Bytes.size())
+                {
+                    m_IsFailed = true;
+                    return 0;
+                }
+
+                const std::uint8_t byte{ m_Bytes[m_Position++] };
+                value |= static_cast<std::uint64_t>(byte & k_VarintPayload) << shift;
+                if ((byte & k_VarintMore) == 0) return value;
+            }
+
+            m_IsFailed = true;
+            return 0;
+        }
+
+        auto ZigZagValue() -> std::int64_t { return UnZigZag(this->Varint()); }
+
+        template <typename T>
+            requires std::is_trivially_copyable_v<T>
+        auto Value() -> T
+        {
+            T value{};
+            const std::span<const std::uint8_t> bytes{ this->Take(sizeof(T)) };
+            if (bytes.size() == sizeof(T)) std::memcpy(&value, bytes.data(), sizeof(T));
+            return value;
+        }
+
+        // return: The next count bytes, or nothing (and the cursor failed) when there are fewer.
+        auto Take(std::size_t count) -> std::span<const std::uint8_t>
+        {
+            if (count > this->Remaining())
+            {
+                m_IsFailed = true;
+                return {};
+            }
+
+            const std::span<const std::uint8_t> bytes{ m_Bytes.subspan(m_Position, count) };
+            m_Position += count;
+            return bytes;
+        }
+
+    private:
+        std::span<const std::uint8_t> m_Bytes{};
+        std::size_t m_Position{};
+        bool m_IsFailed{};
+    };
+
+    // ------------------------------------------------------------------------------------------------------------------------------------------
+    // Quantization
+
+    auto QuantizePosition(float value) -> std::int32_t
+    {
+        if (!std::isfinite(value)) return 0;
+
+        const double steps{ std::round(static_cast<double>(value) * k_PositionStepsPerUnit) };
+        return static_cast<std::int32_t>(std::clamp(steps, -2147483648.0, 2147483647.0));
+    }
+
+    auto DequantizePosition(std::int32_t steps) -> float
+    {
+        return static_cast<float>(static_cast<double>(steps) / k_PositionStepsPerUnit);
+    }
+
+    auto QuantizeComponent(double value) -> std::uint16_t
+    {
+        const double code{ std::round((value + k_RotationComponentLimit) / (2.0 * k_RotationComponentLimit) * k_RotationCodeMax) };
+        return static_cast<std::uint16_t>(std::clamp(code, 0.0, static_cast<double>(k_RotationCodeMax)));
+    }
+
+    auto DequantizeComponent(std::uint16_t code) -> double
+    {
+        return (static_cast<double>(code) / k_RotationCodeMax) * (2.0 * k_RotationComponentLimit) - k_RotationComponentLimit;
+    }
+
+    auto ClampAppearance(const PoseAppearance& appearance) -> PoseAppearance
+    {
+        PoseAppearance clamped{ appearance };
+        if (clamped.Colors.size() > k_RegionBlockMaxSize) clamped.Colors.resize(k_RegionBlockMaxSize);
+        if (clamped.Regions.size() > k_RegionBlockMaxSize) clamped.Regions.resize(k_RegionBlockMaxSize);
+        return clamped;
+    }
+
+    auto QuantizeObject(const PoseObject& object) -> QuantizedPoseObject
+    {
+        QuantizedPoseObject quantized{
+            .Handle = object.Handle,
+            .OwnerPlayer = object.OwnerPlayer,
+            .ParentHandle = object.ParentHandle,
+            .Role = object.Role,
+            .Team = object.Team,
+            .DefinitionIndex = object.DefinitionIndex };
+
+        const std::size_t nodeCount{ (std::min)(object.Nodes.size(), k_MaxPoseNodes) };
+        quantized.Positions.resize(nodeCount);
+        quantized.Rotations.resize(nodeCount);
+
+        bool isScaleOne{ true };
+        for (std::size_t node{ 0 }; node < nodeCount; ++node)
+        {
+            const BoneMatrix& matrix{ object.Nodes[node] };
+            quantized.Positions[node] = { QuantizePosition(matrix.Translation[0]), QuantizePosition(matrix.Translation[1]),
+                QuantizePosition(matrix.Translation[2]) };
+            quantized.Rotations[node] = Blam::Layout::Pose::System::QuantizeRotation(matrix.Rotation);
+            if (!(std::abs(matrix.Scale - 1.0f) <= k_ScaleTolerance)) isScaleOne = false;
+        }
+
+        if (!isScaleOne)
+        {
+            quantized.Scales.resize(nodeCount);
+            for (std::size_t node{ 0 }; node < nodeCount; ++node) quantized.Scales[node] = object.Nodes[node].Scale;
+        }
+
+        if (object.Appearance) quantized.Appearance = ClampAppearance(*object.Appearance);
+        return quantized;
+    }
+
+    auto DequantizeObject(const QuantizedPoseObject& quantized) -> PoseObject
+    {
+        PoseObject object{
+            .Handle = quantized.Handle,
+            .OwnerPlayer = quantized.OwnerPlayer,
+            .ParentHandle = quantized.ParentHandle,
+            .Role = quantized.Role,
+            .Team = quantized.Team,
+            .DefinitionIndex = quantized.DefinitionIndex,
+            .Appearance = quantized.Appearance };
+
+        object.Nodes.resize(quantized.Positions.size());
+        for (std::size_t node{ 0 }; node < object.Nodes.size(); ++node)
+        {
+            BoneMatrix& matrix{ object.Nodes[node] };
+            matrix.Scale = quantized.Scales.empty() ? 1.0f : quantized.Scales[node];
+            matrix.Rotation = Blam::Layout::Pose::System::DequantizeRotation(quantized.Rotations[node]);
+            for (std::size_t axis{ 0 }; axis < k_Axes; ++axis) matrix.Translation[axis] = DequantizePosition(quantized.Positions[node][axis]);
+        }
+
+        return object;
+    }
+
+    // ------------------------------------------------------------------------------------------------------------------------------------------
+    // Writer
+
+    auto StreamOf(PoseWriterState& state, PoseStream stream) -> std::vector<std::uint8_t>&
+    {
+        return state.Streams[static_cast<std::size_t>(stream)];
+    }
+
+    auto RawBytesOf(const PoseWriterState& state) -> std::size_t
+    {
+        std::size_t bytes{ k_PoseStreamCount * sizeof(std::uint32_t) };
+        for (const std::vector<std::uint8_t>& stream : state.Streams) bytes += stream.size();
+        return bytes;
+    }
+
+    auto PutRotation(std::vector<std::uint8_t>& out, const QuantizedRotation& rotation) -> void
+    {
+        const std::uint64_t packed{ (rotation.Largest & k_LargestMask) | (static_cast<std::uint64_t>(rotation.Codes[0]) << k_Component0Shift)
+            | (static_cast<std::uint64_t>(rotation.Codes[1]) << k_Component1Shift) | (static_cast<std::uint64_t>(rotation.Codes[2]) << k_Component2Shift) };
+        for (std::size_t byte{ 0 }; byte < k_PackedRotationBytes; ++byte) out.push_back(static_cast<std::uint8_t>(packed >> (8 * byte)));
+    }
+
+    auto TakeRotation(Cursor& cursor) -> QuantizedRotation
+    {
+        std::uint64_t packed{ 0 };
+        const std::span<const std::uint8_t> bytes{ cursor.Take(k_PackedRotationBytes) };
+        for (std::size_t byte{ 0 }; byte < bytes.size(); ++byte) packed |= static_cast<std::uint64_t>(bytes[byte]) << (8 * byte);
+
+        return QuantizedRotation{
+            .Largest = static_cast<std::uint8_t>(packed & k_LargestMask),
+            .Codes = { static_cast<std::uint16_t>((packed >> k_Component0Shift) & k_ComponentMask),
+                static_cast<std::uint16_t>((packed >> k_Component1Shift) & k_ComponentMask),
+                static_cast<std::uint16_t>((packed >> k_Component2Shift) & k_ComponentMask) } };
+    }
+
+    auto IsSameMeta(const QuantizedPoseObject& a, const QuantizedPoseObject& b) -> bool
+    {
+        return a.OwnerPlayer == b.OwnerPlayer && a.ParentHandle == b.ParentHandle && a.Role == b.Role && a.Team == b.Team
+            && a.DefinitionIndex == b.DefinitionIndex;
+    }
+
+    auto PutAppearanceBlock(std::vector<std::uint8_t>& out, const std::vector<std::uint8_t>& bytes) -> void
+    {
+        const std::size_t size{ (std::min)(bytes.size(), static_cast<std::size_t>(k_RegionBlockMaxSize)) };
+        PutValue(out, static_cast<std::uint16_t>(size));
+        out.insert(out.end(), bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(size));
+    }
+
+    // Writes one object of a frame to the streams. previous is the same object in the previous frame, null when it is new.
+    auto EncodeObject(PoseWriterState& state, const QuantizedPoseObject& object, const QuantizedPoseObject* previous) -> void
+    {
+        const std::size_t nodeCount{ object.Positions.size() };
+        const bool isFull{ previous == nullptr || previous->Positions.size() != nodeCount };
+        const bool isMeta{ previous == nullptr || !IsSameMeta(*previous, object) };
+        const bool isAppearance{ object.Appearance.has_value() && (previous == nullptr || previous->Appearance != object.Appearance) };
+        const bool isScale{ !object.Scales.empty() };
+
+        std::uint8_t flags{ 0 };
+        if (isFull) flags |= PoseFlag::k_Full;
+        if (isMeta) flags |= PoseFlag::k_Meta;
+        if (isAppearance) flags |= PoseFlag::k_Appearance;
+        if (isScale) flags |= PoseFlag::k_Scale;
+        StreamOf(state, PoseStream::Flags).push_back(flags);
+
+        if (isMeta)
+        {
+            std::vector<std::uint8_t>& meta{ StreamOf(state, PoseStream::Meta) };
+            if (previous == nullptr) PutValue(meta, object.Handle);
+            PutValue(meta, object.OwnerPlayer);
+            PutValue(meta, object.ParentHandle);
+            meta.push_back(static_cast<std::uint8_t>(object.Role));
+            meta.push_back(object.Team);
+            PutValue(meta, object.DefinitionIndex);
+        }
+
+        if (isFull) PutVarint(StreamOf(state, PoseStream::NodeCount), nodeCount);
+
+        if (nodeCount > 0)
+        {
+            std::vector<std::uint8_t>& root{ StreamOf(state, PoseStream::Root) };
+            std::vector<std::uint8_t>& relative{ StreamOf(state, PoseStream::Relative) };
+            const std::array<std::int32_t, 3>& rootNow{ object.Positions[0] };
+
+            for (std::size_t axis{ 0 }; axis < k_Axes; ++axis)
+            {
+                PutZigZag(root, isFull ? std::int64_t{ rootNow[axis] } : std::int64_t{ rootNow[axis] } - previous->Positions[0][axis]);
+            }
+
+            for (std::size_t node{ 1 }; node < nodeCount; ++node)
+            {
+                for (std::size_t axis{ 0 }; axis < k_Axes; ++axis)
+                {
+                    const std::int64_t offsetNow{ std::int64_t{ object.Positions[node][axis] } - rootNow[axis] };
+                    const std::int64_t offsetBefore{ isFull ? 0 : std::int64_t{ previous->Positions[node][axis] } - previous->Positions[0][axis] };
+                    PutZigZag(relative, offsetNow - offsetBefore);
+                }
+            }
+        }
+
+        std::vector<std::uint8_t>& absolute{ StreamOf(state, PoseStream::RotationAbsolute) };
+        for (std::size_t node{ 0 }; node < nodeCount; ++node)
+        {
+            const QuantizedRotation& rotation{ object.Rotations[node] };
+            if (isFull)
+            {
+                PutRotation(absolute, rotation);
+                continue;
+            }
+
+            const QuantizedRotation& before{ previous->Rotations[node] };
+            if (before.Largest == rotation.Largest)
+            {
+                StreamOf(state, PoseStream::RotationMode).push_back(0);
+                for (std::size_t code{ 0 }; code < rotation.Codes.size(); ++code)
+                {
+                    PutZigZag(StreamOf(state, PoseStream::RotationDelta), std::int64_t{ rotation.Codes[code] } - before.Codes[code]);
+                }
+            }
+            else
+            {
+                StreamOf(state, PoseStream::RotationMode).push_back(1);
+                PutRotation(absolute, rotation);
+            }
+        }
+
+        if (isScale)
+        {
+            for (const float scale : object.Scales) PutValue(StreamOf(state, PoseStream::Scale), scale);
+        }
+
+        if (isAppearance)
+        {
+            PutAppearanceBlock(StreamOf(state, PoseStream::Appearance), object.Appearance->Colors);
+            PutAppearanceBlock(StreamOf(state, PoseStream::Appearance), object.Appearance->Regions);
+        }
+    }
+
+    auto EncodeFrame(PoseWriterState& state, const QuantizedPoseFrame& frame) -> void
+    {
+        std::vector<std::uint8_t>& frameStream{ StreamOf(state, PoseStream::Frame) };
+        PutZigZag(frameStream, std::int64_t{ frame.GameTick } - state.LastTick);
+        PutVarint(frameStream, frame.Objects.size());
+
+        std::vector<bool> isUsed(state.Previous.size(), false);
+        std::vector<const QuantizedPoseObject*> matches(frame.Objects.size(), nullptr);
+        std::int64_t expected{ 0 };
+
+        for (std::size_t index{ 0 }; index < frame.Objects.size(); ++index)
+        {
+            const QuantizedPoseObject& object{ frame.Objects[index] };
+            const auto found{ state.PreviousIndex.find(object.Handle) };
+            const QuantizedPoseObject* previous{ nullptr };
+
+            if (found != state.PreviousIndex.end() && !isUsed[found->second])
+            {
+                isUsed[found->second] = true;
+                previous = &state.Previous[found->second];
+                matches[index] = previous;
+
+                const std::int64_t position{ static_cast<std::int64_t>(found->second) };
+                PutVarint(StreamOf(state, PoseStream::Link), 1 + ZigZag(position - expected));
+                expected = position + 1;
+            }
+            else
+            {
+                PutVarint(StreamOf(state, PoseStream::Link), 0);
+            }
+
+            EncodeObject(state, object, previous);
+        }
+
+        // The next frame is a difference with this one, carrying the last appearance each object had.
+        std::vector<QuantizedPoseObject> next{ frame.Objects };
+        for (std::size_t index{ 0 }; index < next.size(); ++index)
+        {
+            if (!next[index].Appearance && matches[index] != nullptr) next[index].Appearance = matches[index]->Appearance;
+        }
+
+        state.Previous = std::move(next);
+        state.PreviousIndex.clear();
+        for (std::size_t index{ 0 }; index < state.Previous.size(); ++index) state.PreviousIndex.emplace(state.Previous[index].Handle, index);
+    }
+
+    // return: The zstd frame of the bytes, empty if zstd fails.
+    auto Compress(std::span<const std::uint8_t> raw, int level) -> std::vector<std::uint8_t>
+    {
+        std::vector<std::uint8_t> compressed(ZSTD_compressBound(raw.size()));
+
+        ZSTD_CCtx* context{ ZSTD_createCCtx() };
+        if (context == nullptr) return {};
+
+        ZSTD_CCtx_setParameter(context, ZSTD_c_compressionLevel, level);
+        ZSTD_CCtx_setParameter(context, ZSTD_c_checksumFlag, 1);
+        const std::size_t size{ ZSTD_compress2(context, compressed.data(), compressed.size(), raw.data(), raw.size()) };
+        ZSTD_freeCCtx(context);
+
+        if (ZSTD_isError(size) != 0) return {};
+
+        compressed.resize(size);
+        return compressed;
+    }
+
+    auto CloseBlock(std::ostream& stream, PoseWriterState& state) -> std::uint64_t
+    {
+        if (state.Block.FrameCount == 0) return 0;
+
+        std::vector<std::uint8_t> raw{};
+        raw.reserve(RawBytesOf(state));
+        for (const std::vector<std::uint8_t>& part : state.Streams) PutValue(raw, static_cast<std::uint32_t>(part.size()));
+        for (const std::vector<std::uint8_t>& part : state.Streams) raw.insert(raw.end(), part.begin(), part.end());
+
+        const std::vector<std::uint8_t> compressed{ Compress(raw, state.Options.Level) };
+
+        std::uint64_t written{ 0 };
+        if (!compressed.empty())
+        {
+            PoseBlockHeader header{ .Marker = k_PoseBlockMarker, .Info = state.Block };
+            header.Info.Offset = state.Offset;
+            header.Info.CompressedBytes = static_cast<std::uint32_t>(compressed.size());
+            header.Info.RawBytes = static_cast<std::uint32_t>(raw.size());
+
+            written = WriteValue(stream, header);
+            WriteRaw(stream, std::as_bytes(std::span<const std::uint8_t>{ compressed }));
+            written += compressed.size();
+
+            if (stream.good())
+            {
+                state.Blocks.push_back(header.Info);
+                state.Offset += written;
+                state.FrameCount += header.Info.FrameCount;
+            }
+        }
+
+        for (std::vector<std::uint8_t>& part : state.Streams) part.clear();
+        state.Previous.clear();
+        state.PreviousIndex.clear();
+        state.Block = PoseBlockInfo{};
+        return written;
+    }
+
+    // ------------------------------------------------------------------------------------------------------------------------------------------
+    // Reader
+
+    // The streams of a block, one cursor each.
+    struct BlockCursors
+    {
+        std::array<Cursor, k_PoseStreamCount> Streams{};
+
+        auto Of(PoseStream stream) -> Cursor& { return Streams[static_cast<std::size_t>(stream)]; }
+
+        auto IsFailed() const -> bool
+        {
+            return std::ranges::any_of(Streams, [](const Cursor& cursor) { return cursor.IsFailed(); });
+        }
+    };
+
+    auto Fail(std::size_t frame, std::string_view what) -> PoseBlockResult
+    {
+        return PoseBlockResult{ .Reason = std::format("frame {} is corrupt: {}.", frame, what) };
+    }
+
+    // return: Whether the value is a position that fits.
+    auto ToPosition(std::int64_t value, std::int32_t& position) -> bool
+    {
+        if (value < (std::numeric_limits<std::int32_t>::min)() || value > (std::numeric_limits<std::int32_t>::max)()) return false;
+
+        position = static_cast<std::int32_t>(value);
+        return true;
+    }
+
+    auto TakeAppearanceBlock(Cursor& cursor, std::vector<std::uint8_t>& bytes) -> bool
+    {
+        const std::uint16_t size{ cursor.Value<std::uint16_t>() };
+        if (size > k_RegionBlockMaxSize) return false;
+
+        const std::span<const std::uint8_t> taken{ cursor.Take(size) };
+        bytes.assign(taken.begin(), taken.end());
+        return true;
+    }
+
+    // Reads one object. previous is the same object in the previous frame, null when it is new.
+    // return: Empty, or what is wrong.
+    auto DecodeObject(BlockCursors& cursors, std::uint8_t flags, const QuantizedPoseObject* previous, QuantizedPoseObject& object) -> std::string_view
+    {
+        const bool isFull{ (flags & PoseFlag::k_Full) != 0 };
+        if (previous == nullptr && (!isFull || (flags & PoseFlag::k_Meta) == 0)) return "a new object without its full data";
+
+        if (previous != nullptr) object = *previous;
+
+        if ((flags & PoseFlag::k_Meta) != 0)
+        {
+            Cursor& meta{ cursors.Of(PoseStream::Meta) };
+            if (previous == nullptr) object.Handle = meta.Value<std::uint32_t>();
+            object.OwnerPlayer = meta.Value<std::uint32_t>();
+            object.ParentHandle = meta.Value<std::uint32_t>();
+            const std::uint8_t role{ meta.Value<std::uint8_t>() };
+            if (role > k_MaxRole) return "a role that does not exist";
+            object.Role = static_cast<PoseRole>(role);
+            object.Team = meta.Value<std::uint8_t>();
+            object.DefinitionIndex = meta.Value<std::uint32_t>();
+        }
+
+        std::size_t nodeCount{ previous != nullptr ? previous->Positions.size() : 0 };
+        if (isFull)
+        {
+            const std::uint64_t count{ cursors.Of(PoseStream::NodeCount).Varint() };
+            if (count > k_MaxPoseNodes) return "too many nodes";
+            nodeCount = static_cast<std::size_t>(count);
+            object.Positions.assign(nodeCount, std::array<std::int32_t, 3>{});
+            object.Rotations.assign(nodeCount, QuantizedRotation{});
+        }
+
+        if (nodeCount > 0)
+        {
+            Cursor& root{ cursors.Of(PoseStream::Root) };
+            Cursor& relative{ cursors.Of(PoseStream::Relative) };
+            std::array<std::int32_t, 3> rootNow{};
+
+            for (std::size_t axis{ 0 }; axis < k_Axes; ++axis)
+            {
+                const std::int64_t base{ isFull ? 0 : std::int64_t{ previous->Positions[0][axis] } };
+                if (!ToPosition(base + root.ZigZagValue(), rootNow[axis])) return "a position out of range";
+                object.Positions[0][axis] = rootNow[axis];
+            }
+
+            for (std::size_t node{ 1 }; node < nodeCount; ++node)
+            {
+                for (std::size_t axis{ 0 }; axis < k_Axes; ++axis)
+                {
+                    const std::int64_t offsetBefore{ isFull ? 0 : std::int64_t{ previous->Positions[node][axis] } - previous->Positions[0][axis] };
+                    if (!ToPosition(rootNow[axis] + offsetBefore + relative.ZigZagValue(), object.Positions[node][axis]))
+                    {
+                        return "a position out of range";
+                    }
+                }
+            }
+        }
+
+        for (std::size_t node{ 0 }; node < nodeCount; ++node)
+        {
+            if (isFull)
+            {
+                object.Rotations[node] = TakeRotation(cursors.Of(PoseStream::RotationAbsolute));
+                continue;
+            }
+
+            const std::uint8_t mode{ cursors.Of(PoseStream::RotationMode).Value<std::uint8_t>() };
+            if (mode == 0)
+            {
+                const QuantizedRotation& before{ previous->Rotations[node] };
+                QuantizedRotation& rotation{ object.Rotations[node] };
+                rotation.Largest = before.Largest;
+                for (std::size_t code{ 0 }; code < rotation.Codes.size(); ++code)
+                {
+                    const std::int64_t value{ std::int64_t{ before.Codes[code] } + cursors.Of(PoseStream::RotationDelta).ZigZagValue() };
+                    if (value < 0 || value > k_RotationCodeMax) return "a rotation code out of range";
+                    rotation.Codes[code] = static_cast<std::uint16_t>(value);
+                }
+            }
+            else
+            {
+                object.Rotations[node] = TakeRotation(cursors.Of(PoseStream::RotationAbsolute));
+            }
+        }
+
+        object.Scales.clear();
+        if ((flags & PoseFlag::k_Scale) != 0)
+        {
+            object.Scales.resize(nodeCount);
+            for (float& scale : object.Scales) scale = cursors.Of(PoseStream::Scale).Value<float>();
+        }
+
+        if ((flags & PoseFlag::k_Appearance) != 0)
+        {
+            PoseAppearance appearance{};
+            Cursor& cursor{ cursors.Of(PoseStream::Appearance) };
+            if (!TakeAppearanceBlock(cursor, appearance.Colors) || !TakeAppearanceBlock(cursor, appearance.Regions)) return "an appearance too large";
+            object.Appearance = std::move(appearance);
+        }
+
+        return {};
+    }
+
+    auto DecodeBlock(std::span<const std::uint8_t> raw, const PoseBlockInfo& info) -> PoseBlockResult
+    {
+        constexpr std::size_t tableBytes{ k_PoseStreamCount * sizeof(std::uint32_t) };
+        if (raw.size() < tableBytes) return PoseBlockResult{ .Reason = "the block is shorter than its table of streams." };
+
+        BlockCursors cursors{};
+        std::size_t position{ tableBytes };
+        for (std::size_t stream{ 0 }; stream < k_PoseStreamCount; ++stream)
+        {
+            std::uint32_t size{};
+            std::memcpy(&size, raw.data() + (stream * sizeof(size)), sizeof(size));
+            if (size > raw.size() - position) return PoseBlockResult{ .Reason = "the sizes of the streams do not fit in the block." };
+
+            cursors.Streams[stream] = Cursor{ raw.subspan(position, size) };
+            position += size;
+        }
+        if (position != raw.size()) return PoseBlockResult{ .Reason = "the sizes of the streams do not add up to the block." };
+        if (info.FrameCount > raw.size()) return PoseBlockResult{ .Reason = "more frames than bytes in the block." };
+
+        PoseBlockResult result{};
+        result.Frames.reserve(info.FrameCount);
+        std::vector<QuantizedPoseObject> previous{};
+        std::int64_t tick{ info.FirstTick };
+
+        for (std::size_t frameIndex{ 0 }; frameIndex < info.FrameCount; ++frameIndex)
+        {
+            tick += cursors.Of(PoseStream::Frame).ZigZagValue();
+            const std::uint64_t count{ cursors.Of(PoseStream::Frame).Varint() };
+            if (tick < 0 || tick > (std::numeric_limits<std::uint32_t>::max)()) return Fail(frameIndex, "a tick out of range");
+            if (count > cursors.Of(PoseStream::Link).Remaining()) return Fail(frameIndex, "more objects than links");
+
+            QuantizedPoseFrame frame{ .MatchId = info.MatchId, .GameTick = static_cast<std::uint32_t>(tick), .MapId = info.MapId };
+            frame.Objects.resize(static_cast<std::size_t>(count));
+            std::int64_t expected{ 0 };
+
+            for (QuantizedPoseObject& object : frame.Objects)
+            {
+                const std::uint64_t link{ cursors.Of(PoseStream::Link).Varint() };
+                const std::uint8_t flags{ cursors.Of(PoseStream::Flags).Value<std::uint8_t>() };
+
+                const QuantizedPoseObject* before{ nullptr };
+                if (link != 0)
+                {
+                    const std::int64_t index{ expected + UnZigZag(link - 1) };
+                    if (index < 0 || index >= static_cast<std::int64_t>(previous.size())) return Fail(frameIndex, "a link out of range");
+
+                    before = &previous[static_cast<std::size_t>(index)];
+                    expected = index + 1;
+                }
+
+                const std::string_view problem{ DecodeObject(cursors, flags, before, object) };
+                if (!problem.empty()) return Fail(frameIndex, problem);
+            }
+
+            if (cursors.IsFailed()) return Fail(frameIndex, "a stream ends too soon");
+
+            previous = frame.Objects;
+            result.Frames.push_back(std::move(frame));
+        }
+
+        return result;
+    }
+
+    // return: Whether the index of the footer was read and every block in it is inside the file.
+    auto ReadIndex(std::istream& stream, PoseReaderState& state, std::uint64_t fileBytes, std::uint64_t headerBytes) -> bool
+    {
+        if (fileBytes < headerBytes + sizeof(PoseFooter)) return false;
+
+        PoseFooter footer{};
+        stream.clear();
+        stream.seekg(static_cast<std::streamoff>(fileBytes - sizeof(PoseFooter)));
+        if (!ReadValue(stream, footer) || footer.Marker != k_PoseEndMarker || footer.IndexOffset > fileBytes) return false;
+
+        const std::uint64_t indexBytes{ std::uint64_t{ footer.BlockCount } * sizeof(PoseBlockInfo) };
+        if (footer.IndexOffset < headerBytes || footer.IndexOffset + indexBytes + sizeof(PoseFooter) != fileBytes) return false;
+
+        std::vector<PoseBlockInfo> blocks(footer.BlockCount);
+        stream.seekg(static_cast<std::streamoff>(footer.IndexOffset));
+        const std::size_t read{ ReadRaw(stream, std::as_writable_bytes(std::span<PoseBlockInfo>{ blocks })) };
+        if (read != indexBytes) return false;
+
+        for (const PoseBlockInfo& block : blocks)
+        {
+            if (block.CompressedBytes > k_PoseMaxBlockBytes || block.RawBytes > k_PoseMaxBlockBytes) return false;
+            if (block.Offset < headerBytes || block.Offset + sizeof(PoseBlockHeader) + block.CompressedBytes > footer.IndexOffset) return false;
+        }
+
+        state.Blocks = std::move(blocks);
+        return true;
+    }
+
+    // Walks the blocks from the start of a file without footer and keeps the complete ones.
+    auto WalkBlocks(std::istream& stream, PoseReaderState& state, std::uint64_t fileBytes, std::uint64_t headerBytes) -> void
+    {
+        state.IsCut = true;
+        state.CutReason = "the file has no footer.";
+
+        std::uint64_t position{ headerBytes };
+        while (position < fileBytes)
+        {
+            PoseBlockHeader header{};
+            stream.clear();
+            stream.seekg(static_cast<std::streamoff>(position));
+            if (fileBytes - position < sizeof(header) || !ReadValue(stream, header))
+            {
+                state.CutReason = std::format("the file is cut inside the block header at offset {}.", position);
+                return;
+            }
+            if (header.Marker != k_PoseBlockMarker)
+            {
+                state.CutReason = std::format("no block starts at offset {}.", position);
+                return;
+            }
+            if (header.Info.CompressedBytes > k_PoseMaxBlockBytes || header.Info.RawBytes > k_PoseMaxBlockBytes)
+            {
+                state.CutReason = std::format("the block at offset {} has sizes out of range.", position);
+                return;
+            }
+            if (position + sizeof(header) + header.Info.CompressedBytes > fileBytes)
+            {
+                state.CutReason = std::format("the file is cut inside the block at offset {}.", position);
+                return;
+            }
+
+            PoseBlockInfo info{ header.Info };
+            info.Offset = position;
+            state.Blocks.push_back(info);
+            position += sizeof(header) + header.Info.CompressedBytes;
+        }
+    }
+}
+
+namespace Blam::Layout::Pose::System
+{
+    auto QuantizeRotation(const std::array<float, 9>& rotation) -> Type::QuantizedRotation
+    {
+        // basis[axis] is the image of the local axis (a row of the matrix), unit length.
+        std::array<std::array<double, 3>, 3> basis{};
+        for (std::size_t axis{ 0 }; axis < 3; ++axis)
+        {
+            std::array<double, 3> vector{ rotation[axis * 3], rotation[(axis * 3) + 1], rotation[(axis * 3) + 2] };
+            const double length{ std::sqrt((vector[0] * vector[0]) + (vector[1] * vector[1]) + (vector[2] * vector[2])) };
+            if (!std::isfinite(length) || length < 1e-12)
+            {
+                vector = { 0.0, 0.0, 0.0 };
+                vector[axis] = 1.0;
+            }
+            else
+            {
+                for (double& component : vector) component /= length;
+            }
+            basis[axis] = vector;
+        }
+
+        // The matrix R has the basis vectors as columns: R(row, column) = basis[column][row].
+        const auto r{ [&](std::size_t row, std::size_t column) { return basis[column][row]; } };
+        const double trace{ r(0, 0) + r(1, 1) + r(2, 2) };
+        double w{};
+        double x{};
+        double y{};
+        double z{};
+
+        if (trace > 0.0)
+        {
+            const double s{ std::sqrt(trace + 1.0) * 2.0 };
+            w = 0.25 * s;
+            x = (r(2, 1) - r(1, 2)) / s;
+            y = (r(0, 2) - r(2, 0)) / s;
+            z = (r(1, 0) - r(0, 1)) / s;
+        }
+        else if (r(0, 0) > r(1, 1) && r(0, 0) > r(2, 2))
+        {
+            const double s{ std::sqrt(1.0 + r(0, 0) - r(1, 1) - r(2, 2)) * 2.0 };
+            w = (r(2, 1) - r(1, 2)) / s;
+            x = 0.25 * s;
+            y = (r(0, 1) + r(1, 0)) / s;
+            z = (r(0, 2) + r(2, 0)) / s;
+        }
+        else if (r(1, 1) > r(2, 2))
+        {
+            const double s{ std::sqrt(1.0 + r(1, 1) - r(0, 0) - r(2, 2)) * 2.0 };
+            w = (r(0, 2) - r(2, 0)) / s;
+            x = (r(0, 1) + r(1, 0)) / s;
+            y = 0.25 * s;
+            z = (r(1, 2) + r(2, 1)) / s;
+        }
+        else
+        {
+            const double s{ std::sqrt(1.0 + r(2, 2) - r(0, 0) - r(1, 1)) * 2.0 };
+            w = (r(1, 0) - r(0, 1)) / s;
+            x = (r(0, 2) + r(2, 0)) / s;
+            y = (r(1, 2) + r(2, 1)) / s;
+            z = 0.25 * s;
+        }
+
+        std::array<double, 4> quaternion{ x, y, z, w };
+        const double norm{ std::sqrt((x * x) + (y * y) + (z * z) + (w * w)) };
+        if (!std::isfinite(norm) || norm < 1e-12)
+        {
+            quaternion = { 0.0, 0.0, 0.0, 1.0 };
+        }
+        else
+        {
+            for (double& component : quaternion) component /= norm;
+        }
+
+        std::size_t largest{ 0 };
+        for (std::size_t index{ 1 }; index < 4; ++index)
+        {
+            if (std::abs(quaternion[index]) > std::abs(quaternion[largest])) largest = index;
+        }
+
+        // q and -q are the same rotation: the largest component is kept positive.
+        const double sign{ quaternion[largest] < 0.0 ? -1.0 : 1.0 };
+        Type::QuantizedRotation quantized{ .Largest = static_cast<std::uint8_t>(largest) };
+        std::size_t slot{ 0 };
+        for (std::size_t index{ 0 }; index < 4; ++index)
+        {
+            if (index != largest) quantized.Codes[slot++] = QuantizeComponent(quaternion[index] * sign);
+        }
+
+        return quantized;
+    }
+
+    auto DequantizeRotation(const Type::QuantizedRotation& rotation) -> std::array<float, 9>
+    {
+        const std::size_t largest{ static_cast<std::size_t>(rotation.Largest & k_LargestMask) };
+        std::array<double, 4> quaternion{};
+        double sum{ 0.0 };
+        std::size_t slot{ 0 };
+        for (std::size_t index{ 0 }; index < 4; ++index)
+        {
+            if (index == largest) continue;
+
+            quaternion[index] = DequantizeComponent(rotation.Codes[slot++]);
+            sum += quaternion[index] * quaternion[index];
+        }
+        quaternion[largest] = std::sqrt((std::max)(0.0, 1.0 - sum));
+
+        const double x{ quaternion[0] };
+        const double y{ quaternion[1] };
+        const double z{ quaternion[2] };
+        const double w{ quaternion[3] };
+
+        // R(row, column), and the matrix keeps the columns (the basis vectors) one after the other.
+        const std::array<std::array<double, 3>, 3> r{ {
+            { 1.0 - (2.0 * ((y * y) + (z * z))), 2.0 * ((x * y) - (z * w)), 2.0 * ((x * z) + (y * w)) },
+            { 2.0 * ((x * y) + (z * w)), 1.0 - (2.0 * ((x * x) + (z * z))), 2.0 * ((y * z) - (x * w)) },
+            { 2.0 * ((x * z) - (y * w)), 2.0 * ((y * z) + (x * w)), 1.0 - (2.0 * ((x * x) + (y * y))) } } };
+
+        std::array<float, 9> matrix{};
+        for (std::size_t column{ 0 }; column < 3; ++column)
+        {
+            for (std::size_t row{ 0 }; row < 3; ++row) matrix[(column * 3) + row] = static_cast<float>(r[row][column]);
+        }
+
+        return matrix;
+    }
+
+    auto Quantize(const Type::PoseFrame& frame) -> Type::QuantizedPoseFrame
+    {
+        Type::QuantizedPoseFrame quantized{ .MatchId = frame.MatchId, .GameTick = frame.GameTick, .MapId = frame.MapId };
+        quantized.Objects.reserve(frame.Objects.size());
+        for (const PoseObject& object : frame.Objects) quantized.Objects.push_back(QuantizeObject(object));
+        return quantized;
+    }
+
+    auto Dequantize(const Type::QuantizedPoseFrame& frame) -> Type::PoseFrame
+    {
+        Type::PoseFrame pose{ .MatchId = frame.MatchId, .GameTick = frame.GameTick, .MapId = frame.MapId };
+        pose.Objects.reserve(frame.Objects.size());
+        for (const QuantizedPoseObject& object : frame.Objects) pose.Objects.push_back(DequantizeObject(object));
+        return pose;
+    }
+
+    auto WriteFileHeader(std::ostream& stream, Type::PoseWriterState& state, const Type::PoseFileInfo& info, const Type::PoseWriterOptions& options)
+        -> std::uint64_t
+    {
+        state = PoseWriterState{};
+        state.Info = info;
+        state.Info.Version = k_PoseVersion;
+        state.Options = options;
+
+        const PoseFileHeader header{
+            .Magic = k_PoseMagic,
+            .Version = k_PoseVersion,
+            .HeaderSize = sizeof(PoseFileHeader),
+            .Pid = info.Pid,
+            .StartUnixSeconds = info.StartUnixSeconds,
+            .SampleEveryTicks = info.SampleEveryTicks };
+
+        const std::uint64_t written{ WriteValue(stream, header) };
+        state.Offset = written;
+        state.IsOpen = true;
+        return written;
+    }
+
+    auto WriteFrame(std::ostream& stream, Type::PoseWriterState& state, const Type::QuantizedPoseFrame& frame) -> std::uint64_t
+    {
+        if (!state.IsOpen) return 0;
+
+        std::uint64_t written{ 0 };
+        if (state.Block.FrameCount > 0 && (frame.MatchId != state.Block.MatchId || frame.MapId != state.Block.MapId)) written += CloseBlock(stream, state);
+
+        if (state.Block.FrameCount == 0)
+        {
+            state.Block.MatchId = frame.MatchId;
+            state.Block.MapId = frame.MapId;
+            state.Block.FirstTick = frame.GameTick;
+            state.LastTick = frame.GameTick;
+        }
+
+        EncodeFrame(state, frame);
+        state.LastTick = frame.GameTick;
+        state.Block.LastTick = frame.GameTick;
+        ++state.Block.FrameCount;
+
+        if (RawBytesOf(state) >= state.Options.BlockBytes) written += CloseBlock(stream, state);
+        return written;
+    }
+
+    auto Flush(std::ostream& stream, Type::PoseWriterState& state) -> std::uint64_t
+    {
+        return CloseBlock(stream, state);
+    }
+
+    auto WriteFooter(std::ostream& stream, Type::PoseWriterState& state) -> std::uint64_t
+    {
+        if (!state.IsOpen) return 0;
+
+        std::uint64_t written{ CloseBlock(stream, state) };
+        const PoseFooter footer{
+            .Marker = k_PoseEndMarker,
+            .BlockCount = static_cast<std::uint32_t>(state.Blocks.size()),
+            .IndexOffset = state.Offset,
+            .FrameCount = state.FrameCount };
+
+        written += WriteRows(stream, std::span<const PoseBlockInfo>{ state.Blocks });
+        written += WriteValue(stream, footer);
+        state.IsOpen = false;
+        return written;
+    }
+
+    auto OpenReader(std::istream& stream, Type::PoseReaderState& state) -> std::string
+    {
+        state = PoseReaderState{};
+        stream.clear();
+        stream.seekg(0, std::ios::end);
+        const std::streamoff end{ stream.tellg() };
+        if (end < 0) return "the stream cannot be measured.";
+
+        const std::uint64_t fileBytes{ static_cast<std::uint64_t>(end) };
+        stream.seekg(0);
+
+        PoseFileHeader header{};
+        if (!ReadValue(stream, header)) return "not a .gpose file: it is shorter than its header.";
+        if (header.Magic != k_PoseMagic) return "not a .gpose file.";
+        if (header.Version != k_PoseVersion) return std::format("the .gpose version {} is not supported, this reader reads {}.", header.Version, k_PoseVersion);
+        if (header.HeaderSize < sizeof(PoseFileHeader) || header.HeaderSize > fileBytes) return "the .gpose header has an invalid size.";
+
+        state.Info = PoseFileInfo{
+            .Version = header.Version,
+            .Pid = header.Pid,
+            .StartUnixSeconds = header.StartUnixSeconds,
+            .SampleEveryTicks = header.SampleEveryTicks };
+        state.IsOpen = true;
+
+        if (!ReadIndex(stream, state, fileBytes, header.HeaderSize)) WalkBlocks(stream, state, fileBytes, header.HeaderSize);
+        return {};
+    }
+
+    auto FindBlock(const Type::PoseReaderState& state, std::uint32_t matchId, std::uint32_t gameTick) -> std::optional<std::size_t>
+    {
+        std::optional<std::size_t> found{};
+        for (std::size_t index{ 0 }; index < state.Blocks.size(); ++index)
+        {
+            const PoseBlockInfo& block{ state.Blocks[index] };
+            if (block.MatchId != matchId || block.FirstTick > gameTick) continue;
+
+            if (!found || block.FirstTick >= state.Blocks[*found].FirstTick) found = index;
+        }
+
+        return found;
+    }
+
+    auto ReadBlock(std::istream& stream, const Type::PoseReaderState& state, std::size_t blockIndex) -> Type::PoseBlockResult
+    {
+        if (!state.IsOpen || blockIndex >= state.Blocks.size()) return PoseBlockResult{ .Reason = "the block is not in the file." };
+
+        const PoseBlockInfo& info{ state.Blocks[blockIndex] };
+        PoseBlockHeader header{};
+        stream.clear();
+        stream.seekg(static_cast<std::streamoff>(info.Offset));
+        if (!ReadValue(stream, header)) return PoseBlockResult{ .Reason = "the file is cut inside the block header." };
+        if (header.Marker != k_PoseBlockMarker || header.Info.CompressedBytes != info.CompressedBytes || header.Info.RawBytes != info.RawBytes)
+        {
+            return PoseBlockResult{ .Reason = "the block header does not match the index." };
+        }
+
+        std::vector<std::uint8_t> compressed(info.CompressedBytes);
+        if (ReadRaw(stream, std::as_writable_bytes(std::span<std::uint8_t>{ compressed })) != compressed.size())
+        {
+            return PoseBlockResult{ .Reason = "the file is cut inside the block." };
+        }
+
+        std::vector<std::uint8_t> raw(info.RawBytes);
+        const std::size_t size{ ZSTD_decompress(raw.data(), raw.size(), compressed.data(), compressed.size()) };
+        if (ZSTD_isError(size) != 0) return PoseBlockResult{ .Reason = std::format("zstd refuses the block: {}.", ZSTD_getErrorName(size)) };
+        if (size != raw.size()) return PoseBlockResult{ .Reason = "the block does not decompress to the size of its header." };
+
+        return DecodeBlock(raw, info);
+    }
+}

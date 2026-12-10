@@ -90,6 +90,8 @@
     <ClCompile Include="Object\Type\Specific\ObjectScenery.ixx" />
     <ClCompile Include="Object\Type\Specific\ObjectVehicle.ixx" />
     <ClCompile Include="Object\Type\Specific\ObjectWeapon.ixx" />
+    <ClCompile Include="Pose\System\Blam.Runtime.Pose.System.cpp" />
+    <ClCompile Include="Pose\System\Blam.Runtime.Pose.System.ixx" />
     <ClCompile Include="Player\State\PlayerTableStore.cpp" />
     <ClCompile Include="Player\State\PlayerTableStore.ixx" />
     <ClCompile Include="Player\System\PlayerTableService.cpp" />
