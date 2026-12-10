@@ -432,6 +432,12 @@ class CtfEnv:
             else:
                 state.paid_flags.discard(base)
 
+    @property
+    def clock(self):
+        """(match_id, GameTick) of the last tick the episode saw, None before the first reset. After a reset it is the first tick of the
+        episode; when a match cuts the episode (D372) it stays at the last tick of the old match."""
+        return self._reference
+
     def _clock(self):
         return self.published.match_id, int(self.published.match["GameTick"])
 
