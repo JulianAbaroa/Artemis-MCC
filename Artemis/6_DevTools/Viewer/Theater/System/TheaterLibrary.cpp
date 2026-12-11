@@ -1,16 +1,23 @@
 module DevTools.Viewer.Theater.System;
 import :Library;
 
+import Common.Engine.Type;
+import Common.Math.Type;
+import Common.Semantic.Type;
 import Engine.Render.DrawCapture.Type;
 import Blam.Layout.Pose.Type;
 import Blam.Layout.Pose.System;
 import Blam.Runtime.Theater.Type;
 import Blam.Runtime.Theater.System;
+import Perception.Details.Type;
 import DevTools.Viewer.Theater.Type;
 import std;
 
 namespace
 {
+    using Common::Engine::Type::k_NoHandle;
+    using Common::Math::Type::Vec3;
+    using Common::Semantic::Type::FlagState;
     using Blam::Layout::Pose::Type::PoseObject;
     using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Layout::Pose::Type::PoseReaderState;
@@ -30,6 +37,8 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
     using DevTools::Viewer::Theater::Type::TheaterRunInfo;
+    using Perception::Details::Type::ObjectiveDetail;
+    using Perception::Details::Type::ObjectiveDetails;
 
     constexpr std::string_view k_GposeExtension{ ".gpose" };
 
@@ -206,6 +215,44 @@ namespace DevTools::Viewer::Theater::System
         return wrapped;
     }
 
+    auto ChooseRecipeFlag(const ObjectiveDetails& objectives, const std::optional<Vec3>& near) -> std::uint32_t
+    {
+        // The distance from the point to the stand of a flag, the largest float when either is not known.
+        const auto distanceOf = [&objectives, &near](const ObjectiveDetail& flag) -> float
+        {
+            const auto stand{ objectives.Stands.find(flag.HomeStand) };
+            if (!near || stand == objectives.Stands.end()) return (std::numeric_limits<float>::max)();
+
+            const float x{ stand->second.WorldOrigin.X - near->X };
+            const float y{ stand->second.WorldOrigin.Y - near->Y };
+            const float z{ stand->second.WorldOrigin.Z - near->Z };
+            return std::sqrt(x * x + y * y + z * z);
+        };
+
+        // note: The map has no order, so a tie goes to the lowest handle and the choice does not change between frames.
+        const auto choose = [&objectives, &distanceOf](FlagState state) -> std::uint32_t
+        {
+            std::uint32_t best{ k_NoHandle };
+            float bestDistance{ 0.0f };
+            for (const auto& [handle, flag] : objectives.Flags)
+            {
+                if (flag.State != state || flag.CarrierBiped != k_NoHandle) continue;
+
+                const float distance{ distanceOf(flag) };
+                if (best == k_NoHandle || distance < bestDistance || (distance == bestDistance && handle < best))
+                {
+                    best = handle;
+                    bestDistance = distance;
+                }
+            }
+
+            return best;
+        };
+
+        const std::uint32_t home{ choose(FlagState::Home) };
+        return home != k_NoHandle ? home : choose(FlagState::Dropped);
+    }
+
     auto ChooseGhostTeam(std::span<const PoseObject> objects) -> std::uint8_t
     {
         for (const PoseObject& object : objects)
@@ -225,7 +272,11 @@ namespace DevTools::Viewer::Theater::System
 
             GhostPose ghost{};
             ghost.Objects.reserve(pose.Objects.size());
-            for (const PoseObject& object : pose.Objects) ghost.Objects.push_back(GhostObject{ .DefinitionTag = object.DefinitionIndex, .Nodes = object.Nodes });
+            for (const PoseObject& object : pose.Objects)
+            {
+                ghost.Objects.push_back(GhostObject{ .DefinitionTag = object.DefinitionIndex, .Nodes = object.Nodes, .Team = object.Team });
+            }
+
             ghost.Team = ChooseGhostTeam(pose.Objects);
 
             frame.Ghosts.push_back(std::move(ghost));

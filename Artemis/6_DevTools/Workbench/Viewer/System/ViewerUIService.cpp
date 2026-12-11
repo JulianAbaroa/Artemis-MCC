@@ -12,6 +12,7 @@ import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.System;
 import Blam.Runtime.Theater.Type;
 import Perception.Players.Type;
+import Perception.Details.Type;
 import DevTools.Gui.Style.Type;
 import DevTools.Gui.Format.System;
 import DevTools.Gui.Widget.System;
@@ -19,6 +20,7 @@ import DevTools.Viewer.Camera.Type;
 import DevTools.Viewer.Director.Type;
 import DevTools.Viewer.Director.System;
 import DevTools.Viewer.Theater.Type;
+import DevTools.Viewer.Theater.System;
 import std;
 
 namespace
@@ -87,6 +89,7 @@ namespace
     using Engine::Render::DrawCapture::System::DescribePassMark;
     using Engine::Render::DrawCapture::System::DescribeCaptureState;
     using Engine::Render::DrawCapture::System::IsCaptureRunning;
+    using DevTools::Viewer::Theater::System::ChooseRecipeFlag;
     using Engine::Render::DrawCapture::Type::DrawCaptureFailure;
     using Engine::Render::DrawCapture::Type::DrawCaptureStatus;
     using Engine::Render::DrawCapture::Type::DrawCloneStatus;
@@ -1364,6 +1367,20 @@ namespace DevTools::Workbench::Viewer::System
                 recipe.IsTheater ? "draws the theater" : "draws the copies", recipe.TheaterGhostsPerFrame, recipe.TheaterMissingPerFrame, recipe.Owners, recipe.OwnersWithoutTag);
             ImGui::TextDisabled("team color: %u draws of the recipe carry it, %.0f ghost draws per frame in the color of their team%s", recipe.TeamColorDraws,
                 recipe.TeamColoredPerFrame, recipe.TeamColorDraws == 0 ? " (none: every ghost keeps the color of the target)" : "");
+
+            // The flag that a ghost carries is not in the recipe of a bot: it is captured on its own and added to the recipe (only the pole, the cloth does not match a palette)
+            const auto tick{ m_TickStore.Acquire() };
+            const Players* players{ tick && tick->Players ? tick->Players.get() : nullptr };
+            const Player* followed{ FindFollowed(players, m_ObservedStore.Get()) };
+            const std::uint32_t flag{ tick && tick->ObjectiveDetails
+                ? ChooseRecipeFlag(*tick->ObjectiveDetails, followed ? std::optional<Vec3>{ followed->CameraPosition } : std::nullopt) : k_NoHandle };
+            const bool isCapturing{ IsCaptureRunning(m_DrawCaptureStore.GetStatus().State) };
+
+            DisabledScope disabled{ isCapturing || flag == k_NoHandle, "A capture is running, or no flag is on its stand or dropped in this match." };
+            if (ImGui::Button("Add flag to recipe")) m_DrawCaptureStore.RequestRecipeAddition(flag);
+            disabled.Tooltip("Captures the flag nearest to the camera (on its stand, else dropped) and adds its draws to the recipe, so the ghosts that carry one draw its pole. "
+                "Keep the flag in view and the camera still; Hide target off.");
+            if (!recipe.Note.empty()) ImGui::TextDisabled("%s", recipe.Note.c_str());
         }
 
         if (ImGui::TreeNode("runs"))

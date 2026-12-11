@@ -1,9 +1,13 @@
 #include <gtest/gtest.h>
 
+import Common.Engine.Type;
+import Common.Math.Type;
+import Common.Semantic.Type;
 import Blam.Layout.Object.Type;
 import Blam.Layout.Pose.Type;
 import Blam.Runtime.Theater.Type;
 import Engine.Render.DrawCapture.Type;
+import Perception.Details.Type;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Theater.State;
 import DevTools.Viewer.Theater.System;
@@ -14,6 +18,9 @@ import std;
 
 namespace
 {
+    using Common::Engine::Type::k_NoHandle;
+    using Common::Math::Type::Vec3;
+    using Common::Semantic::Type::FlagState;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Layout::Pose::Type::PoseObject;
     using Blam::Layout::Pose::Type::PoseRole;
@@ -24,6 +31,7 @@ namespace
     using Blam::Runtime::Theater::Type::Run::RunPose;
     using DevTools::Viewer::Theater::State::TheaterStore;
     using DevTools::Viewer::Theater::System::ChooseGhostTeam;
+    using DevTools::Viewer::Theater::System::ChooseRecipeFlag;
     using DevTools::Viewer::Theater::System::CleanPath;
     using DevTools::Viewer::Theater::System::CountPlayback;
     using DevTools::Viewer::Theater::System::ListPoseFiles;
@@ -36,6 +44,9 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using Engine::Render::DrawCapture::Type::GhostFrame;
     using Engine::Render::DrawCapture::Type::k_NoTeam;
+    using Perception::Details::Type::ObjectiveDetail;
+    using Perception::Details::Type::ObjectiveDetails;
+    using Perception::Details::Type::StandDetail;
 
     auto Pose(RunPhase phase, std::vector<std::uint32_t> tags) -> RunPose
     {
@@ -138,6 +149,47 @@ TEST(TheaterLibraryTests, AGhostTakesTheTeamOfItsBiped)
     const GhostFrame frame{ ToGhostFrame(std::vector<RunPose>{ blue }) };
     ASSERT_EQ(frame.Ghosts.size(), 1u);
     EXPECT_EQ(frame.Ghosts[0].Team, 1u);
+}
+
+TEST(TheaterLibraryTests, EachGhostObjectKeepsItsOwnTeam)
+{
+    // A red biped that carries a blue flag: the ghost is red, its flag stays blue.
+    RunPose carrier{ Pose(RunPhase::Playing, { 0xE1000010, 0xE1000030 }) };
+    carrier.Objects[0].Role = PoseRole::Biped;
+    carrier.Objects[0].Team = 0;
+    carrier.Objects[1].Role = PoseRole::World;
+    carrier.Objects[1].Team = 1;
+    const GhostFrame frame{ ToGhostFrame(std::vector<RunPose>{ carrier }) };
+    ASSERT_EQ(frame.Ghosts.size(), 1u);
+    ASSERT_EQ(frame.Ghosts[0].Objects.size(), 2u);
+    EXPECT_EQ(frame.Ghosts[0].Team, 0u);
+    EXPECT_EQ(frame.Ghosts[0].Objects[0].Team, 0u);
+    EXPECT_EQ(frame.Ghosts[0].Objects[1].Team, 1u);
+}
+
+TEST(TheaterLibraryTests, TheFlagToCaptureIsTheOneOnItsStandNearestTheCamera)
+{
+    ObjectiveDetails objectives{};
+    objectives.Stands[0x200] = StandDetail{ .Handle = 0x200, .WorldOrigin = Vec3{ 0.0f, 0.0f, 0.0f } };
+    objectives.Stands[0x201] = StandDetail{ .Handle = 0x201, .WorldOrigin = Vec3{ 100.0f, 0.0f, 0.0f } };
+    objectives.Flags[0x100] = ObjectiveDetail{ .Handle = 0x100, .State = FlagState::Home, .HomeStand = 0x200 };
+    objectives.Flags[0x101] = ObjectiveDetail{ .Handle = 0x101, .State = FlagState::Home, .HomeStand = 0x201 };
+
+    EXPECT_EQ(ChooseRecipeFlag(objectives, Vec3{ 90.0f, 0.0f, 0.0f }), 0x101u);
+    EXPECT_EQ(ChooseRecipeFlag(objectives, Vec3{ 10.0f, 0.0f, 0.0f }), 0x100u);
+
+    // Without a camera both are as far, and the lowest handle wins so the choice does not change between frames.
+    EXPECT_EQ(ChooseRecipeFlag(objectives, std::nullopt), 0x100u);
+
+    // A carried flag is left out, and a dropped one serves only when none is home.
+    objectives.Flags[0x101].State = FlagState::Carried;
+    objectives.Flags[0x101].CarrierBiped = 0x300;
+    EXPECT_EQ(ChooseRecipeFlag(objectives, Vec3{ 90.0f, 0.0f, 0.0f }), 0x100u);
+    objectives.Flags[0x100].State = FlagState::Dropped;
+    EXPECT_EQ(ChooseRecipeFlag(objectives, Vec3{ 90.0f, 0.0f, 0.0f }), 0x100u);
+    objectives.Flags[0x100].State = FlagState::Carried;
+    EXPECT_EQ(ChooseRecipeFlag(objectives, std::nullopt), k_NoHandle);
+    EXPECT_EQ(ChooseRecipeFlag(ObjectiveDetails{}, std::nullopt), k_NoHandle);
 }
 
 TEST(TheaterLibraryTests, APastedPathLosesItsQuotesAndSpaces)

@@ -207,6 +207,9 @@ export namespace Engine::Render::DrawCapture::System
         // Makes the recipe from a capture, with the set of the target read now.
         auto BuildRecipe(Engine::Render::DrawCapture::Type::RecipeCapture&& capture) -> void;
 
+        // P6: adds a recipe made from another object (a flag) to the one there is, or says in the note why nothing was added.
+        auto AddFlagToRecipe(Engine::Render::DrawCapture::Type::Recipe&& made) -> void;
+
         // Reads the set again with the context of this thread now. A failure keeps the set of Present.
         auto ReadTargetLate() -> void;
 

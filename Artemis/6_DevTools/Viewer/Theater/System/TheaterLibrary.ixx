@@ -1,8 +1,10 @@
 export module DevTools.Viewer.Theater.System:Library;
 
+import Common.Math.Type;
 import Engine.Render.DrawCapture.Type;
 import Blam.Layout.Pose.Type;
 import Blam.Runtime.Theater.Type;
+import Perception.Details.Type;
 import DevTools.Viewer.Theater.Type;
 import std;
 
@@ -27,6 +29,10 @@ export namespace DevTools::Viewer::Theater::System
     // return: The clock kept inside the runs: past the length it goes back to 0 with the loop on, else it stays at the length (and before 0, at the length with the
     // loop on, else at 0). A length of 0 or less gives 0.
     auto WrapClock(const Blam::Runtime::Theater::Type::Clock::TheaterClock& clock, double length, bool isLoop) -> Blam::Runtime::Theater::Type::Clock::TheaterClock;
+
+    // return: The flag to add to the recipe: one at home, the one whose stand is nearest to the point (the camera of the followed player), else the lowest
+    // handle. A dropped one only when none is at home, k_NoHandle when every flag is carried or there is none.
+    auto ChooseRecipeFlag(const Perception::Details::Type::ObjectiveDetails& objectives, const std::optional<Common::Math::Type::Vec3>& near) -> std::uint32_t;
 
     // return: The team of a ghost: the one of its first biped, else of its first object, k_NoTeam when it has no objects.
     auto ChooseGhostTeam(std::span<const Blam::Layout::Pose::Type::PoseObject> objects) -> std::uint8_t;

@@ -48,6 +48,23 @@ export namespace Engine::Render::DrawCapture::System
     // Fills the order with the indices of the ghosts, grouped by team (stable: the ghosts of one team keep their order), so a batch of instances shares one color.
     auto OrderGhostsByTeam(std::span<const Engine::Render::DrawCapture::Type::GhostPose> ghosts, std::vector<std::uint32_t>& order) -> void;
 
-    // return: How many entries of the list from the index on name ghosts of the same team as the one at the index (0 when the index is past the end).
-    auto CountTeamRun(std::span<const Engine::Render::DrawCapture::Type::GhostPose> ghosts, std::span<const std::uint32_t> list, std::size_t from) -> std::size_t;
+    // return: The team of the object of a ghost that serves an owner (its cell of the table), k_NoTeam when the cell is empty or out of the table.
+    auto FindGhostTeam(const Engine::Render::DrawCapture::Type::GhostSkinTable& table, std::size_t ghost, std::size_t owner) -> std::uint8_t;
+
+    // return: How many entries of the list from the index on name ghosts whose object for that owner has the same team as the one at the index (0 when the index
+    // is past the end).
+    auto CountTeamRun(const Engine::Render::DrawCapture::Type::GhostSkinTable& table, std::size_t owner, std::span<const std::uint32_t> list, std::size_t from)
+        -> std::size_t;
+
+    // Adding an object to a recipe (a flag captured apart). Pure.
+
+    // Adds the owners and the shapes of a recipe made from another object to the recipe there is: the owners whose handle the recipe does not have yet, every
+    // shape as a new one (its draws keep the live slots of their own capture), the exclusions and the bytes of copies. The shapes of the recipe keep their indices.
+    // return: The draws added.
+    auto AddToRecipe(Engine::Render::DrawCapture::Type::Recipe& recipe, Engine::Render::DrawCapture::Type::Recipe&& added) -> std::size_t;
+
+    // return: The indices of the shapes equal to the current one that were not emitted in this frame (a bit of the mask each, the first 32), in order. A recipe with
+    // an added object can have two shapes that are the same segment.
+    auto FindShapesToEmit(std::span<const Engine::Render::DrawCapture::Type::SegmentShape> shapes, const Engine::Render::DrawCapture::Type::SegmentShape& current,
+        std::uint32_t emittedMask) -> std::vector<std::size_t>;
 }

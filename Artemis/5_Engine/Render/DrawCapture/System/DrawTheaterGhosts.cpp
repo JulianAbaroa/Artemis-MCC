@@ -13,6 +13,9 @@ namespace
     using Engine::Render::DrawCapture::Type::SetObject;
     using Engine::Render::DrawCapture::Type::SkinMatrix;
     using Engine::Render::DrawCapture::Type::GhostPose;
+    using Engine::Render::DrawCapture::Type::Recipe;
+    using Engine::Render::DrawCapture::Type::RecipeShapeData;
+    using Engine::Render::DrawCapture::Type::SegmentShape;
     using Engine::Render::DrawCapture::Type::k_MaxTeamConstantBytes;
     using Engine::Render::DrawCapture::Type::k_NoTeam;
     using Engine::Render::DrawCapture::Type::k_TeamColorOffsets;
@@ -94,6 +97,7 @@ namespace Engine::Render::DrawCapture::System
         // note: The cells keep their vectors between frames, so the skins of the next frame reuse their memory.
         table.Cells.resize(table.Ghosts * table.Owners);
         for (auto& cell : table.Cells) cell.clear();
+        table.Teams.assign(table.Ghosts * table.Owners, k_NoTeam);
 
         std::vector<std::uint8_t> used{};
         for (std::size_t ghost{ 0 }; ghost < ghosts.size(); ++ghost)
@@ -106,7 +110,10 @@ namespace Engine::Render::DrawCapture::System
                 if (!found) continue;
 
                 std::vector<SkinMatrix>& cell{ table.Cells[ghost * table.Owners + owner] };
-                if (ComputeSkins(ghosts[ghost].Objects[*found].Nodes, recipeOwner.Mode, cell)) used[*found] = 1;
+                if (!ComputeSkins(ghosts[ghost].Objects[*found].Nodes, recipeOwner.Mode, cell)) continue;
+
+                used[*found] = 1;
+                table.Teams[ghost * table.Owners + owner] = ghosts[ghost].Objects[*found].Team;
             }
         }
     }
@@ -189,14 +196,55 @@ namespace Engine::Render::DrawCapture::System
         std::ranges::stable_sort(order, {}, [ghosts](std::uint32_t ghost) { return ghosts[ghost].Team; });
     }
 
-    auto CountTeamRun(std::span<const GhostPose> ghosts, std::span<const std::uint32_t> list, std::size_t from) -> std::size_t
+    auto FindGhostTeam(const GhostSkinTable& table, std::size_t ghost, std::size_t owner) -> std::uint8_t
+    {
+        if (ghost >= table.Ghosts || owner >= table.Owners) return k_NoTeam;
+
+        const std::size_t cell{ ghost * table.Owners + owner };
+        return cell < table.Teams.size() ? table.Teams[cell] : k_NoTeam;
+    }
+
+    auto CountTeamRun(const GhostSkinTable& table, std::size_t owner, std::span<const std::uint32_t> list, std::size_t from) -> std::size_t
     {
         if (from >= list.size()) return 0;
 
-        const auto teamOf = [ghosts](std::uint32_t ghost) { return ghost < ghosts.size() ? ghosts[ghost].Team : k_NoTeam; };
-        const std::uint8_t team{ teamOf(list[from]) };
+        const std::uint8_t team{ FindGhostTeam(table, list[from], owner) };
         std::size_t count{ 1 };
-        while (from + count < list.size() && teamOf(list[from + count]) == team) ++count;
+        while (from + count < list.size() && FindGhostTeam(table, list[from + count], owner) == team) ++count;
         return count;
+    }
+
+    auto AddToRecipe(Recipe& recipe, Recipe&& added) -> std::size_t
+    {
+        for (auto& owner : added.Owners)
+        {
+            if (!FindRecipeOwner(recipe.Owners, owner.Handle).has_value()) recipe.Owners.push_back(std::move(owner));
+        }
+
+        std::size_t draws{ 0 };
+        for (RecipeShapeData& shape : added.Shapes)
+        {
+            draws += shape.Draws.size();
+            if (!shape.Draws.empty()) recipe.Shapes.push_back(std::move(shape));
+        }
+
+        for (std::size_t i{ 0 }; i < recipe.Excluded.size(); ++i) recipe.Excluded[i] += added.Excluded[i];
+        recipe.OutOfShape.insert(recipe.OutOfShape.end(), std::make_move_iterator(added.OutOfShape.begin()), std::make_move_iterator(added.OutOfShape.end()));
+        recipe.CopyBytes += added.CopyBytes;
+        return draws;
+    }
+
+    auto FindShapesToEmit(std::span<const SegmentShape> shapes, const SegmentShape& current, std::uint32_t emittedMask) -> std::vector<std::size_t>
+    {
+        std::vector<std::size_t> found{};
+        for (std::size_t i{ 0 }; i < shapes.size(); ++i)
+        {
+            if (!(shapes[i] == current)) continue;
+            if (i < 32 && (emittedMask & (1u << i)) != 0) continue;
+
+            found.push_back(i);
+        }
+
+        return found;
     }
 }

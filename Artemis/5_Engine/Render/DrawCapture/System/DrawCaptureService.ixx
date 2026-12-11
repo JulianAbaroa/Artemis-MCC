@@ -104,6 +104,9 @@ export namespace Engine::Render::DrawCapture::System
         // RE-G2d.B: whether the capture in progress ends in a recipe, and what frame C read for each draw of the target (by position), which the recipe keeps.
         bool m_IsRecipe{ false };
         std::map<std::uint32_t, Engine::Render::DrawCapture::Type::RecipeDraw> m_RecipeDraws{};
+
+        // P6: whether that recipe is an object to add to the recipe there is (a flag).
+        bool m_IsAddition{ false };
         std::atomic<bool> m_IsStopped{ false };
         std::atomic<bool> m_IsResetPending{ false };
 
