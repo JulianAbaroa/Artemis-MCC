@@ -191,9 +191,17 @@ namespace
 
     auto IsOtherMapVariant(const RunLocation& run, const RunFilter& filter) -> bool
     {
-        if (filter.IsUnknownKept && run.MapVariantHash == 0 && run.MapVariantName.empty()) return false;
-        if (filter.MapVariantHash != 0) return run.MapVariantHash != filter.MapVariantHash;
-        if (!filter.MapVariantName.empty()) return run.MapVariantName != filter.MapVariantName;
+        if (filter.MapVariantHash != 0)
+        {
+            if (filter.IsUnknownKept && run.MapVariantHash == 0) return false;
+            return run.MapVariantHash != filter.MapVariantHash;
+        }
+
+        if (!filter.MapVariantName.empty())
+        {
+            if (filter.IsUnknownKept && run.MapVariantName.empty()) return false;
+            return run.MapVariantName != filter.MapVariantName;
+        }
 
         return false;
     }

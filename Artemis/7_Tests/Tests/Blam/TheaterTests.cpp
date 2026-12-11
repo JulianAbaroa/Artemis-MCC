@@ -344,6 +344,15 @@ TEST(TheaterRunTests, RunsAreChosenByUpdateOutcomePlayerAndMapVariantAndTheBestC
     const RunSelection unknownKept{ Theater::SelectRuns(entries, states, RunFilter{ .MapVariantName = "Other", .IsUnknownKept = true }) };
     EXPECT_EQ(episodes(unknownKept), (std::vector<std::uint64_t>{ 2, 3 }));
     EXPECT_EQ(unknownKept.OtherMapVariant, 2u);
+
+    // A run with a hash but no name is unknown to a filter by name.
+    std::vector<File> hashOnly{};
+    hashOnly.push_back(WriteFile(k_Pid, { WalkFrames(0, 98, "", 0xC3) }));
+    const std::vector<PoseReaderState> hashOnlyStates{ hashOnly[0].State };
+    const std::vector<IndexEntry> first{ Entry(1, 10, 90, 1.0f) };
+    EXPECT_EQ(episodes(Theater::SelectRuns(first, hashOnlyStates, RunFilter{ .MapVariantName = "Other", .IsUnknownKept = true })),
+        (std::vector<std::uint64_t>{ 1 }));
+    EXPECT_TRUE(Theater::SelectRuns(first, hashOnlyStates, RunFilter{ .MapVariantName = "Other" }).Runs.empty());
 }
 
 TEST(TheaterRunTests, TheObjectsOfTheAgentAreReadWithTheFlagItCarriesAndItsVehicle)

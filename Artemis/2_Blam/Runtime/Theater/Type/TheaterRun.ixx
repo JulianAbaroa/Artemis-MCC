@@ -42,7 +42,7 @@ export namespace Blam::Runtime::Theater::Type::Run
         // Only the runs of this player handle.
         std::optional<std::uint32_t> Player{};
         // Only the runs played on this map variant: by its hash when it is not 0, else by its name when it is not empty. A run whose poses do not
-        // say their map variant is left out by either, unless IsUnknownKept.
+        // say their map variant (the hash or the name it is filtered by) is left out by either, unless IsUnknownKept.
         std::uint64_t MapVariantHash{};
         std::string MapVariantName{};
         bool IsUnknownKept{ false };
