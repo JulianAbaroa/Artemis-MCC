@@ -196,6 +196,18 @@
     <Filter Include="Style\Type">
       <UniqueIdentifier>{890723a9-78b6-519a-a175-4cbd3759e298}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Theater">
+      <UniqueIdentifier>{74e92e0f-7f8b-4535-bcaa-5ea075155240}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Theater\State">
+      <UniqueIdentifier>{aba96364-615f-41fb-9da6-fb6c682ea0bb}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Theater\System">
+      <UniqueIdentifier>{727b9332-9393-486f-9157-406c7550c842}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Theater\Type">
+      <UniqueIdentifier>{7f000829-d792-49a1-bc74-22a9c757e01f}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="DevTools.Viewer.Layer.ixx" />
@@ -618,6 +630,27 @@
     </ClCompile>
     <ClCompile Include="Inspector\System\Section\VitalitySection.ixx">
       <Filter>Inspector\System\Section</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\State\TheaterStore.cpp">
+      <Filter>Theater\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\State\TheaterStore.ixx">
+      <Filter>Theater\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\System\TheaterLibrary.cpp">
+      <Filter>Theater\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\System\TheaterLibrary.ixx">
+      <Filter>Theater\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\System\TheaterService.cpp">
+      <Filter>Theater\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\System\TheaterService.ixx">
+      <Filter>Theater\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\Type\DevTools.Viewer.Theater.Type.ixx">
+      <Filter>Theater\Type</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>

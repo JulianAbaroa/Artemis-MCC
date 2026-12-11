@@ -1,0 +1,175 @@
+#include <gtest/gtest.h>
+
+import Blam.Layout.Object.Type;
+import Blam.Layout.Pose.Type;
+import Blam.Runtime.Theater.Type;
+import Engine.Render.DrawCapture.Type;
+import DevTools.Viewer.Theater.Type;
+import DevTools.Viewer.Theater.State;
+import DevTools.Viewer.Theater.System;
+import std;
+
+// The theater of the Viewer (P6, Diseno/27): what a request filters, the clock kept inside the runs, the ghosts and the counts of a frame, the .gpose files of a
+// folder, the reasons a load gives nothing and the store of the panel, built from their own sources.
+
+namespace
+{
+    using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Pose::Type::PoseObject;
+    using Blam::Runtime::Theater::Type::Clock::TheaterClock;
+    using Blam::Runtime::Theater::Type::Run::RunFilter;
+    using Blam::Runtime::Theater::Type::Run::RunOutcome;
+    using Blam::Runtime::Theater::Type::Run::RunPhase;
+    using Blam::Runtime::Theater::Type::Run::RunPose;
+    using DevTools::Viewer::Theater::State::TheaterStore;
+    using DevTools::Viewer::Theater::System::CountPlayback;
+    using DevTools::Viewer::Theater::System::ListPoseFiles;
+    using DevTools::Viewer::Theater::System::LoadLibrary;
+    using DevTools::Viewer::Theater::System::ToGhostFrame;
+    using DevTools::Viewer::Theater::System::ToRunFilter;
+    using DevTools::Viewer::Theater::System::WrapClock;
+    using DevTools::Viewer::Theater::Type::TheaterControls;
+    using DevTools::Viewer::Theater::Type::TheaterLibrary;
+    using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
+    using Engine::Render::DrawCapture::Type::GhostFrame;
+
+    auto Pose(RunPhase phase, std::vector<std::uint32_t> tags) -> RunPose
+    {
+        RunPose pose{ .Phase = phase };
+        for (const std::uint32_t tag : tags) pose.Objects.push_back(PoseObject{ .DefinitionIndex = tag, .Nodes = std::vector<BoneMatrix>(2) });
+        return pose;
+    }
+
+    // A folder of its own under the temporary folder, removed at the end of the test.
+    struct TemporaryFolder
+    {
+        std::filesystem::path Path{};
+
+        explicit TemporaryFolder(std::string_view name)
+            : Path{ std::filesystem::temp_directory_path() / std::format("ArtemisTheater_{}_{}", name, std::chrono::steady_clock::now().time_since_epoch().count()) }
+        {
+            std::filesystem::create_directories(this->Path);
+        }
+
+        ~TemporaryFolder()
+        {
+            std::error_code error{};
+            std::filesystem::remove_all(this->Path, error);
+        }
+
+        auto Touch(std::string_view name, std::string_view text = {}) const -> std::filesystem::path
+        {
+            const std::filesystem::path file{ this->Path / name };
+            std::ofstream{ file, std::ios::binary } << text;
+            return file;
+        }
+    };
+}
+
+TEST(TheaterLibraryTests, TheRequestBecomesTheFilterOfTheRuns)
+{
+    const RunFilter all{ ToRunFilter(TheaterLoadRequest{}) };
+    EXPECT_EQ(all.Outcome, RunOutcome::Any);
+    EXPECT_EQ(all.Best, 8u);
+    EXPECT_FALSE(all.FirstUpdate.has_value());
+    EXPECT_FALSE(all.LastUpdate.has_value());
+    EXPECT_TRUE(all.MapVariantName.empty());
+
+    const RunFilter some{ ToRunFilter(TheaterLoadRequest{ .Outcome = RunOutcome::Captured, .Best = 3, .FirstUpdate = 10, .LastUpdate = 0, .MapVariantName = "Bloodline CTF" }) };
+    EXPECT_EQ(some.Outcome, RunOutcome::Captured);
+    EXPECT_EQ(some.Best, 3u);
+    EXPECT_EQ(some.FirstUpdate, std::optional<std::uint64_t>{ 10 });
+    EXPECT_FALSE(some.LastUpdate.has_value());
+    EXPECT_EQ(some.MapVariantName, "Bloodline CTF");
+}
+
+TEST(TheaterLibraryTests, TheClockStaysInsideTheRuns)
+{
+    EXPECT_DOUBLE_EQ(WrapClock(TheaterClock{ .Seconds = 12.0 }, 10.0, true).Seconds, 0.0);
+    EXPECT_DOUBLE_EQ(WrapClock(TheaterClock{ .Seconds = 12.0 }, 10.0, false).Seconds, 10.0);
+    EXPECT_DOUBLE_EQ(WrapClock(TheaterClock{ .Seconds = -1.0 }, 10.0, true).Seconds, 10.0);
+    EXPECT_DOUBLE_EQ(WrapClock(TheaterClock{ .Seconds = -1.0 }, 10.0, false).Seconds, 0.0);
+    EXPECT_DOUBLE_EQ(WrapClock(TheaterClock{ .Seconds = 4.0 }, 10.0, false).Seconds, 4.0);
+    EXPECT_DOUBLE_EQ(WrapClock(TheaterClock{ .Seconds = 4.0 }, 0.0, true).Seconds, 0.0);
+
+    // The speed and the pause go through.
+    const TheaterClock wrapped{ WrapClock(TheaterClock{ .Seconds = 11.0, .Speed = 2.0, .IsPaused = true }, 10.0, true) };
+    EXPECT_DOUBLE_EQ(wrapped.Speed, 2.0);
+    EXPECT_TRUE(wrapped.IsPaused);
+}
+
+TEST(TheaterLibraryTests, OnlyTheRunsThatPlayBecomeGhosts)
+{
+    const std::vector<RunPose> poses{ Pose(RunPhase::Playing, { 0xE1000010, 0xE1000020 }), Pose(RunPhase::Missing, {}), Pose(RunPhase::Playing, {}),
+        Pose(RunPhase::Ended, {}), Pose(RunPhase::Playing, { 0xE1000010 }) };
+
+    const GhostFrame frame{ ToGhostFrame(poses) };
+    ASSERT_EQ(frame.Ghosts.size(), 2u);
+    ASSERT_EQ(frame.Ghosts[0].Objects.size(), 2u);
+    EXPECT_EQ(frame.Ghosts[0].Objects[1].DefinitionTag, 0xE1000020u);
+    EXPECT_EQ(frame.Ghosts[0].Objects[1].Nodes.size(), 2u);
+    EXPECT_EQ(frame.Ghosts[1].Objects[0].DefinitionTag, 0xE1000010u);
+
+    const auto playback{ CountPlayback(poses) };
+    EXPECT_EQ(playback.Playing, 3u);
+    EXPECT_EQ(playback.Missing, 1u);
+    EXPECT_EQ(playback.Ended, 1u);
+    EXPECT_EQ(playback.Objects, 3u);
+}
+
+TEST(TheaterLibraryTests, TheFolderGivesItsPoseFilesByName)
+{
+    const TemporaryFolder folder{ "List" };
+    folder.Touch("b.gpose");
+    folder.Touch("a.gpose");
+    folder.Touch("notes.txt");
+    std::filesystem::create_directories(folder.Path / "old.gpose");
+
+    const std::vector<std::filesystem::path> files{ ListPoseFiles(folder.Path) };
+    ASSERT_EQ(files.size(), 2u);
+    EXPECT_EQ(files[0].filename(), "a.gpose");
+    EXPECT_EQ(files[1].filename(), "b.gpose");
+
+    EXPECT_TRUE(ListPoseFiles(folder.Path / "missing").empty());
+}
+
+TEST(TheaterLibraryTests, ALoadSaysWhyItGaveNothing)
+{
+    const TemporaryFolder folder{ "Load" };
+
+    const TheaterLibrary noIndex{ LoadLibrary(TheaterLoadRequest{ .IndexPath = (folder.Path / "none.gidx").string() }, folder.Path) };
+    EXPECT_FALSE(noIndex.Reason.empty());
+    EXPECT_TRUE(noIndex.Recordings.empty());
+    EXPECT_EQ(noIndex.Summary.PosesFolder, folder.Path.string());
+
+    const std::filesystem::path index{ folder.Touch("broken.gidx", "this is not an index\n") };
+    const TheaterLibrary broken{ LoadLibrary(TheaterLoadRequest{ .IndexPath = index.string(), .PosesFolder = (folder.Path / "poses").string() }, folder.Path) };
+    EXPECT_FALSE(broken.Reason.empty());
+    EXPECT_TRUE(broken.Recordings.empty());
+    EXPECT_EQ(broken.Summary.PosesFolder, (folder.Path / "poses").string());
+}
+
+TEST(TheaterLibraryTests, TheStoreHandsEachRequestOnce)
+{
+    TheaterStore store{};
+    EXPECT_FALSE(store.TakeLoadRequest().has_value());
+
+    store.RequestLoad(TheaterLoadRequest{ .IndexPath = "run.gidx", .Best = 4 });
+    const std::optional<TheaterLoadRequest> request{ store.TakeLoadRequest() };
+    ASSERT_TRUE(request.has_value());
+    EXPECT_EQ(request->IndexPath, "run.gidx");
+    EXPECT_EQ(request->Best, 4u);
+    EXPECT_FALSE(store.TakeLoadRequest().has_value());
+
+    store.RequestSeek(3.5);
+    EXPECT_EQ(store.TakeSeekRequest(), std::optional<double>{ 3.5 });
+    EXPECT_FALSE(store.TakeSeekRequest().has_value());
+
+    store.RequestUnload();
+    EXPECT_TRUE(store.TakeUnloadRequest());
+    EXPECT_FALSE(store.TakeUnloadRequest());
+
+    store.SetControls(TheaterControls{ .IsPaused = true, .Speed = 2.0f });
+    EXPECT_TRUE(store.GetControls().IsPaused);
+    EXPECT_FLOAT_EQ(store.GetControls().Speed, 2.0f);
+}

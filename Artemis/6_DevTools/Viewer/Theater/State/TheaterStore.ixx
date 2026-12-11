@@ -1,0 +1,55 @@
+export module DevTools.Viewer.Theater.State;
+
+import DevTools.Viewer.Theater.Type;
+import std;
+
+export namespace DevTools::Viewer::Theater::State
+{
+    // The theater of the Viewer (P6, Diseno/27): the requests of the panel (load, unload, seek), its switches, and the status and playback the player publishes.
+    // note: Thread-safe. The window thread asks, the render thread (Present) answers. One short mutex. Nothing is saved in the settings.
+    class TheaterStore
+    {
+    private:
+        using TheaterControls = DevTools::Viewer::Theater::Type::TheaterControls;
+        using TheaterLoadRequest = DevTools::Viewer::Theater::Type::TheaterLoadRequest;
+        using TheaterPlayback = DevTools::Viewer::Theater::Type::TheaterPlayback;
+        using TheaterStatus = DevTools::Viewer::Theater::Type::TheaterStatus;
+
+    public:
+        TheaterStore() = default;
+        ~TheaterStore() = default;
+
+        TheaterStore(const TheaterStore&) = delete;
+        auto operator=(const TheaterStore&) -> TheaterStore& = delete;
+
+        // Asks to load the runs of an index. A newer request replaces one that was not taken yet.
+        auto RequestLoad(TheaterLoadRequest request) -> void;
+        auto TakeLoadRequest() -> std::optional<TheaterLoadRequest>;
+
+        // Asks to forget what was loaded.
+        auto RequestUnload() -> void;
+        auto TakeUnloadRequest() -> bool;
+
+        // Asks to move the clock to these seconds of the runs.
+        auto RequestSeek(double seconds) -> void;
+        auto TakeSeekRequest() -> std::optional<double>;
+
+        auto SetControls(const TheaterControls& controls) -> void;
+        auto GetControls() const -> TheaterControls;
+
+        auto PublishStatus(TheaterStatus status) -> void;
+        auto GetStatus() const -> TheaterStatus;
+
+        auto PublishPlayback(const TheaterPlayback& playback) -> void;
+        auto GetPlayback() const -> TheaterPlayback;
+
+    private:
+        mutable std::mutex m_Mutex{};
+        std::optional<TheaterLoadRequest> m_LoadRequest{};
+        bool m_IsUnloadPending{ false };
+        std::optional<double> m_SeekRequest{};
+        TheaterControls m_Controls{};
+        TheaterStatus m_Status{};
+        TheaterPlayback m_Playback{};
+    };
+}

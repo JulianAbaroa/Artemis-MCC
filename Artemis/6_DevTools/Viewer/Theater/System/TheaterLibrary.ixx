@@ -1,0 +1,32 @@
+export module DevTools.Viewer.Theater.System:Library;
+
+import Engine.Render.DrawCapture.Type;
+import Blam.Runtime.Theater.Type;
+import DevTools.Viewer.Theater.Type;
+import std;
+
+export namespace DevTools::Viewer::Theater::System
+{
+    // The pieces of the theater of the Viewer (P6, Diseno/27) that do not need the game: what to load, the load itself and the ghosts of a frame.
+
+    // return: The filter of SelectRuns for a request: the outcome, the best N, the updates (0 does not limit that end) and the map variant by name.
+    auto ToRunFilter(const Type::TheaterLoadRequest& request) -> Blam::Runtime::Theater::Type::Run::RunFilter;
+
+    // return: The .gpose files of a folder (not of its subfolders), sorted by name. None when the folder cannot be read.
+    auto ListPoseFiles(const std::filesystem::path& folder) -> std::vector<std::filesystem::path>;
+
+    // Reads the index of the request, opens every .gpose of the folder, chooses the runs and reads their poses.
+    // param defaultPoses: The folder of the poses when the request names none.
+    // return: The runs and their summary, or in Reason why none: the index cannot be read or parsed, or the folder has no .gpose. Never throws.
+    auto LoadLibrary(const Type::TheaterLoadRequest& request, const std::filesystem::path& defaultPoses) -> Type::TheaterLibrary;
+
+    // return: The clock kept inside the runs: past the length it goes back to 0 with the loop on, else it stays at the length (and before 0, at the length with the
+    // loop on, else at 0). A length of 0 or less gives 0.
+    auto WrapClock(const Blam::Runtime::Theater::Type::Clock::TheaterClock& clock, double length, bool isLoop) -> Blam::Runtime::Theater::Type::Clock::TheaterClock;
+
+    // return: The ghosts of a frame: one per run with poses now (Playing, with objects), each object with its definition tag and its node matrices.
+    auto ToGhostFrame(std::span<const Blam::Runtime::Theater::Type::Run::RunPose> poses) -> Engine::Render::DrawCapture::Type::GhostFrame;
+
+    // return: How many runs play, are in a hole and ended, and the objects of the ones that play. Seconds and Length are left at 0.
+    auto CountPlayback(std::span<const Blam::Runtime::Theater::Type::Run::RunPose> poses) -> Type::TheaterPlayback;
+}

@@ -1411,9 +1411,54 @@ export namespace Engine::Render::DrawCapture::Type
         ShadowCopies Copies{};
     };
 
+    // P6 of the theater (Diseno/27): the poses of the ghosts the recipe draws in a frame, given by whoever plays the recorded runs (the Viewer) to the render thread.
+    // Most ghosts a frame holds: the cap of the recipe emission (k_MaxClones). A frame with more keeps the first ones.
+    inline constexpr std::size_t k_MaxGhosts{ 256 };
+
+    // One object of a ghost: the tag of its definition (the first u32 of its datum, the same in the poses and in the recipe) and its node matrices in world space.
+    struct GhostObject
+    {
+        std::uint32_t DefinitionTag{ 0 };
+        std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Nodes{};
+    };
+
+    // One ghost: the objects of one run at the instant of the frame (its biped, its weapons and armor ability, the object it rides).
+    struct GhostPose
+    {
+        std::vector<GhostObject> Objects{};
+    };
+
+    // The ghosts of one frame. Version goes up at each one the player publishes, so the render thread copies a frame only once.
+    struct GhostFrame
+    {
+        std::uint64_t Version{ 0 };
+        std::vector<GhostPose> Ghosts{};
+    };
+
+    // P6 (Diseno/27): an object of the set the recipe was made from, kept with the recipe so the ghosts of the theater are drawn without the target: its handle (the
+    // ObjectHandle of its draws), the tag of its definition (how a ghost object is matched to it) and a copy of its model (the inverses and the palette lists).
+    struct RecipeOwner
+    {
+        std::uint32_t Handle{ k_NoHandle };
+        std::uint32_t DefinitionTag{ 0 };
+        ModeLayout Mode{};
+    };
+
+    // P6: the skins of every ghost of a frame for every owner of the recipe, computed once per frame. Cell ghost * Owners + owner, empty when the ghost has no object
+    // of that definition or its nodes are not the ones of the model.
+    struct GhostSkinTable
+    {
+        std::size_t Ghosts{ 0 };
+        std::size_t Owners{ 0 };
+        std::vector<std::vector<SkinMatrix>> Cells{};
+    };
+
     struct Recipe
     {
         std::uint32_t Target{ k_NoHandle };
+
+        // P6: the objects of the set when the recipe was made, with their models.
+        std::vector<RecipeOwner> Owners{};
         std::vector<RecipeShapeData> Shapes{};
         std::array<std::uint32_t, k_RecipeExclusionCount> Excluded{};
         std::vector<ExcludedShape> OutOfShape{};
@@ -1614,6 +1659,11 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t OldPathGhostDraws{ 0 };
         std::array<std::uint32_t, k_InstanceFallbackCount> Fallbacks{};
         double Microseconds{ 0.0 };
+
+        // P6: the ghosts of the theater in the frame (0 when the copies of the clone are drawn) and the ghost draws left out because the ghost has no object of the
+        // definition of the draw.
+        std::uint32_t TheaterGhosts{ 0 };
+        std::uint32_t TheaterMissing{ 0 };
     };
 
     // One draw of a shape of the recipe, for the panel: what it is (the shaders and blend state it keeps, 0 when the slot is live) and whether it is emitted.
@@ -1706,6 +1756,14 @@ export namespace Engine::Render::DrawCapture::Type
         std::array<float, k_InstanceFallbackCount> FallbacksPerFrame{};
         std::uint32_t VariantsMade{ 0 };
         std::uint32_t VariantsRefused{ 0 };
+
+        // P6: whether the ghosts are the ones of the theater, per frame its ghosts and its ghost draws left out (no object of that definition), and the owners of the
+        // recipe and how many of them have no definition tag (a ghost cannot be matched to them).
+        bool IsTheater{ false };
+        float TheaterGhostsPerFrame{ 0.0f };
+        float TheaterMissingPerFrame{ 0.0f };
+        std::uint32_t Owners{ 0 };
+        std::uint32_t OwnersWithoutTag{ 0 };
 
         // A line the panel shows under the state (why a recipe was refused), or empty.
         std::string Note{};

@@ -1,0 +1,227 @@
+module DevTools.Viewer.Theater.System;
+import :Library;
+
+import Engine.Render.DrawCapture.Type;
+import Blam.Layout.Pose.Type;
+import Blam.Layout.Pose.System;
+import Blam.Runtime.Theater.Type;
+import Blam.Runtime.Theater.System;
+import DevTools.Viewer.Theater.Type;
+import std;
+
+namespace
+{
+    using Blam::Layout::Pose::Type::PoseObject;
+    using Blam::Layout::Pose::Type::PoseReaderState;
+    using Blam::Runtime::Theater::Type::Index::IndexFile;
+    using Blam::Runtime::Theater::Type::Clock::TheaterClock;
+    using Blam::Runtime::Theater::Type::Run::RunFilter;
+    using Blam::Runtime::Theater::Type::Run::RunLocation;
+    using Blam::Runtime::Theater::Type::Run::RunPhase;
+    using Blam::Runtime::Theater::Type::Run::RunPose;
+    using Blam::Runtime::Theater::Type::Run::RunRecording;
+    using Blam::Runtime::Theater::Type::Run::RunSelection;
+    using Engine::Render::DrawCapture::Type::GhostFrame;
+    using Engine::Render::DrawCapture::Type::GhostObject;
+    using Engine::Render::DrawCapture::Type::GhostPose;
+    using DevTools::Viewer::Theater::Type::TheaterLibrary;
+    using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
+    using DevTools::Viewer::Theater::Type::TheaterPlayback;
+    using DevTools::Viewer::Theater::Type::TheaterRunInfo;
+
+    constexpr std::string_view k_GposeExtension{ ".gpose" };
+
+    // return: The whole text of a file, or none when it cannot be read.
+    auto ReadText(const std::filesystem::path& path) -> std::optional<std::string>
+    {
+        std::ifstream stream{ path, std::ios::binary };
+        if (!stream) return std::nullopt;
+
+        std::ostringstream text{};
+        text << stream.rdbuf();
+        if (stream.bad()) return std::nullopt;
+
+        return text.str();
+    }
+
+    // return: Whether the extension of the path is .gpose, in any case.
+    auto IsPoseFile(const std::filesystem::path& path) -> bool
+    {
+        const std::string extension{ path.extension().string() };
+        return extension.size() == k_GposeExtension.size() && std::ranges::equal(extension, k_GposeExtension,
+            [](char left, char right) { return std::tolower(static_cast<unsigned char>(left)) == std::tolower(static_cast<unsigned char>(right)); });
+    }
+
+    auto ToRunInfo(const RunRecording& recording) -> TheaterRunInfo
+    {
+        const RunLocation& location{ recording.Location };
+        return TheaterRunInfo{ .Episode = location.Entry.Episode, .Update = location.Entry.Update, .Player = location.Entry.Player, .Return = location.Entry.Return,
+            .Took = location.Entry.Took, .Captured = location.Entry.Captured, .Seconds = Blam::Runtime::Theater::System::RunSeconds(location),
+            .MapVariantName = location.MapVariantName, .Samples = recording.Samples.size(), .IsComplete = location.IsComplete, .IsAmbiguous = location.IsAmbiguous,
+            .Errors = recording.Errors.size() };
+    }
+}
+
+namespace DevTools::Viewer::Theater::System
+{
+    auto ToRunFilter(const TheaterLoadRequest& request) -> RunFilter
+    {
+        RunFilter filter{ .Outcome = request.Outcome, .MapVariantName = request.MapVariantName, .Best = request.Best };
+        if (request.FirstUpdate != 0) filter.FirstUpdate = request.FirstUpdate;
+        if (request.LastUpdate != 0) filter.LastUpdate = request.LastUpdate;
+        return filter;
+    }
+
+    auto ListPoseFiles(const std::filesystem::path& folder) -> std::vector<std::filesystem::path>
+    {
+        std::vector<std::filesystem::path> files{};
+        std::error_code error{};
+        std::filesystem::directory_iterator iterator{ folder, error };
+        if (error) return files;
+
+        for (const std::filesystem::directory_entry& entry : iterator)
+        {
+            std::error_code entryError{};
+            if (entry.is_regular_file(entryError) && IsPoseFile(entry.path())) files.push_back(entry.path());
+        }
+
+        std::ranges::sort(files);
+        return files;
+    }
+
+    auto LoadLibrary(const TheaterLoadRequest& request, const std::filesystem::path& defaultPoses) -> TheaterLibrary
+    {
+        TheaterLibrary library{};
+        try
+        {
+            const std::filesystem::path folder{ request.PosesFolder.empty() ? defaultPoses : std::filesystem::path{ request.PosesFolder } };
+            library.Summary.IndexPath = request.IndexPath;
+            library.Summary.PosesFolder = folder.string();
+
+            const std::optional<std::string> text{ ReadText(std::filesystem::path{ request.IndexPath }) };
+            if (!text)
+            {
+                library.Reason = std::format("the index {} cannot be read.", request.IndexPath);
+                return library;
+            }
+
+            const IndexFile index{ Blam::Runtime::Theater::System::ParseIndex(*text) };
+            if (!index.Reason.empty())
+            {
+                library.Reason = std::format("the index is not a .gidx: {}", index.Reason);
+                return library;
+            }
+
+            library.Summary.TrainingName = index.TrainingName;
+            library.Summary.IndexLines = index.Entries.size();
+
+            const std::vector<std::filesystem::path> paths{ ListPoseFiles(folder) };
+            library.Summary.PoseFiles = paths.size();
+            if (paths.empty())
+            {
+                library.Reason = std::format("the folder {} has no .gpose files.", folder.string());
+                return library;
+            }
+
+            // Each stream stays open until the poses of the runs are read: ReadRuns reads the blocks from them.
+            std::vector<std::unique_ptr<std::ifstream>> streams{};
+            std::vector<std::istream*> pointers{};
+            std::vector<PoseReaderState> states{};
+            states.resize(paths.size());
+            for (std::size_t i{ 0 }; i < paths.size(); ++i)
+            {
+                streams.push_back(std::make_unique<std::ifstream>(paths[i], std::ios::binary));
+                std::istream* stream{ streams.back()->is_open() ? streams.back().get() : nullptr };
+                if (stream == nullptr || !Blam::Layout::Pose::System::OpenReader(*stream, states[i]).empty() || !states[i].IsOpen)
+                {
+                    ++library.Summary.UnreadFiles;
+                    states[i] = PoseReaderState{};
+                    stream = nullptr;
+                }
+                else if (states[i].IsCut)
+                {
+                    ++library.Summary.CutFiles;
+                }
+
+                pointers.push_back(stream);
+            }
+
+            const RunSelection selection{ Blam::Runtime::Theater::System::SelectRuns(index.Entries, states, ToRunFilter(request)) };
+            library.Summary.Filtered = selection.Filtered;
+            library.Summary.WithoutPoses = selection.WithoutPoses;
+            library.Summary.OtherMapVariant = selection.OtherMapVariant;
+            library.Summary.Invalid = selection.Invalid;
+
+            library.Recordings = Blam::Runtime::Theater::System::ReadRuns(selection.Runs, pointers, states);
+            for (const RunRecording& recording : library.Recordings)
+            {
+                library.Summary.Runs.push_back(ToRunInfo(recording));
+                library.Summary.Seconds = (std::max)(library.Summary.Seconds, library.Summary.Runs.back().Seconds);
+            }
+
+            if (library.Recordings.empty()) library.Reason = "no run of the index matches the filter and has poses in the folder.";
+        }
+        catch (const std::exception& exception)
+        {
+            library.Recordings.clear();
+            library.Reason = std::format("the load failed: {}", exception.what());
+        }
+
+        return library;
+    }
+
+    auto WrapClock(const TheaterClock& clock, double length, bool isLoop) -> TheaterClock
+    {
+        TheaterClock wrapped{ clock };
+        if (!(length > 0.0))
+        {
+            wrapped.Seconds = 0.0;
+            return wrapped;
+        }
+
+        if (wrapped.Seconds > length) wrapped.Seconds = isLoop ? 0.0 : length;
+        else if (wrapped.Seconds < 0.0) wrapped.Seconds = isLoop ? length : 0.0;
+
+        return wrapped;
+    }
+
+    auto ToGhostFrame(std::span<const RunPose> poses) -> GhostFrame
+    {
+        GhostFrame frame{};
+        for (const RunPose& pose : poses)
+        {
+            if (pose.Phase != RunPhase::Playing || pose.Objects.empty()) continue;
+
+            GhostPose ghost{};
+            ghost.Objects.reserve(pose.Objects.size());
+            for (const PoseObject& object : pose.Objects) ghost.Objects.push_back(GhostObject{ .DefinitionTag = object.DefinitionIndex, .Nodes = object.Nodes });
+
+            frame.Ghosts.push_back(std::move(ghost));
+        }
+
+        return frame;
+    }
+
+    auto CountPlayback(std::span<const RunPose> poses) -> TheaterPlayback
+    {
+        TheaterPlayback playback{};
+        for (const RunPose& pose : poses)
+        {
+            switch (pose.Phase)
+            {
+            case RunPhase::Playing:
+                ++playback.Playing;
+                playback.Objects += static_cast<std::uint32_t>(pose.Objects.size());
+                break;
+            case RunPhase::Missing:
+                ++playback.Missing;
+                break;
+            case RunPhase::Ended:
+                ++playback.Ended;
+                break;
+            }
+        }
+
+        return playback;
+    }
+}

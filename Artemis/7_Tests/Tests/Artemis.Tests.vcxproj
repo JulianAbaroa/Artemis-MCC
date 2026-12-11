@@ -269,6 +269,15 @@
     <ClCompile Include="Support\Tests.Support.Replay.ixx" />
     <ClCompile Include="Support\Tests.Support.ViewProbe.ixx" />
     <ClCompile Include="Support\Tests.Support.ViewScene.ixx" />
+    <ClCompile Include="Engine\DrawTheaterGhostsTests.cpp" />
+    <ClCompile Include="Viewer\TheaterLibraryTests.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\Type\DevTools.Viewer.Theater.Type.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\State\TheaterStore.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\State\TheaterStore.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterLibrary.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterLibrary.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterService.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterService.cpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="CONTRACT.md" />

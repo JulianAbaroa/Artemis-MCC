@@ -366,6 +366,10 @@ export namespace Engine::Base::Puppet::Type
 
         // The tag of the render model (mode) of the object: datum -> definition -> model (hlmt) -> render model, 0 when not found.
         std::uint32_t ModelTag{ 0 };
+
+        // P6 (Diseno/27): the tag of the definition of the object (the u32 at the start of its datum), 0 when not read. The poses of the theater keep the same tag
+        // for each object (PoseObject::DefinitionIndex), so a ghost object is matched to the object of the recipe by it.
+        std::uint32_t DefinitionTag{ 0 };
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Matrices{};
 
         // RE-G2c.2: the first child and the next sibling of the object (the weapons and the armor ability hang from the biped), k_NoHandle when it has none.

@@ -10,6 +10,7 @@ import Engine.Base.Puppet.Type;
 import Engine.Base.Puppet.System;
 import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.System;
+import Blam.Runtime.Theater.Type;
 import Perception.Players.Type;
 import DevTools.Gui.Style.Type;
 import DevTools.Gui.Format.System;
@@ -17,6 +18,7 @@ import DevTools.Gui.Widget.System;
 import DevTools.Viewer.Camera.Type;
 import DevTools.Viewer.Director.Type;
 import DevTools.Viewer.Director.System;
+import DevTools.Viewer.Theater.Type;
 import std;
 
 namespace
@@ -112,6 +114,27 @@ namespace
     using Engine::Base::Puppet::Type::PuppetWritePoint;
     using Engine::Base::Puppet::Type::k_InterpolationBlockCount;
     using Engine::Base::Puppet::Type::RenderCacheSample;
+    using Blam::Runtime::Theater::Type::Run::RunOutcome;
+    using DevTools::Viewer::Theater::Type::TheaterControls;
+    using DevTools::Viewer::Theater::Type::TheaterLoadState;
+    using DevTools::Viewer::Theater::Type::TheaterPlayback;
+    using DevTools::Viewer::Theater::Type::TheaterRunInfo;
+    using DevTools::Viewer::Theater::Type::TheaterStatus;
+    using DevTools::Viewer::Theater::Type::k_MaxGhostRuns;
+    using DevTools::Viewer::Theater::Type::k_MaxSpeed;
+    using DevTools::Viewer::Theater::Type::k_MinSpeed;
+
+    auto TheaterStateName(TheaterLoadState state) -> const char*
+    {
+        switch (state)
+        {
+        case TheaterLoadState::Empty: return "nothing loaded";
+        case TheaterLoadState::Loading: return "loading";
+        case TheaterLoadState::Loaded: return "loaded";
+        case TheaterLoadState::Failed: return "failed";
+        default: return "unknown";
+        }
+    }
 
     auto RelationName(ContextRelation relation) -> const char*
     {
@@ -257,9 +280,10 @@ namespace DevTools::Workbench::Viewer::System
     ViewerUIService::ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
         InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore, PuppetStatusStore& puppetStatusStore,
         RenderProbeStore& renderProbeStore, DrawCaptureStore& drawCaptureStore, DrawCloneStore& drawCloneStore,
-        DrawRecipeStore& drawRecipeStore) :
+        DrawRecipeStore& drawRecipeStore, TheaterStore& theaterStore) :
         m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_ObservedStore(observedStore), m_TickStore(tickStore),
-        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_PuppetRequestStore(puppetRequestStore), m_PuppetStatusStore(puppetStatusStore), m_RenderProbeStore(renderProbeStore), m_DrawCaptureStore(drawCaptureStore), m_DrawCloneStore(drawCloneStore), m_DrawRecipeStore(drawRecipeStore)
+        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_PuppetRequestStore(puppetRequestStore), m_PuppetStatusStore(puppetStatusStore), m_RenderProbeStore(renderProbeStore), m_DrawCaptureStore(drawCaptureStore), m_DrawCloneStore(drawCloneStore), m_DrawRecipeStore(drawRecipeStore),
+        m_TheaterStore(theaterStore)
     {
         for (const LayerInfo& info : k_Layers)
         {
@@ -1051,6 +1075,7 @@ namespace DevTools::Workbench::Viewer::System
         this->DrawDrawCapture();
         this->DrawDrawClone();
         this->DrawDrawRecipe();
+        this->DrawTheater();
     }
 
     auto ViewerUIService::PublishPuppetSource() -> void
@@ -1249,6 +1274,107 @@ namespace DevTools::Workbench::Viewer::System
             }
 
             ImGui::TextDisabled("gpu times are approximate: the gpu overlaps work, and the frame is the distance between two Presents (idle time under vsync included).");
+        }
+    }
+
+    auto ViewerUIService::DrawTheater() -> void
+    {
+        ImGui::SeparatorText("Theater (P6)");
+
+        ImGui::InputText("Theater: index (.gidx)", m_TheaterIndexPath.data(), m_TheaterIndexPath.size());
+        StatusGuiService::ShowTooltip("The .gidx of a training, made from its folder with: python -m artemis.theater.index runs\\<name> (run from the Agent folder). By "
+            "default it is runs\\<name>\\<name>.gidx.");
+        ImGui::InputText("Theater: poses folder", m_TheaterPosesFolder.data(), m_TheaterPosesFolder.size());
+        StatusGuiService::ShowTooltip("The folder of the .gpose files. Empty: the Poses folder of the Artemis folder in LOCALAPPDATA, where the recorder writes.");
+        ImGui::InputText("Theater: map variant", m_TheaterMapVariant.data(), m_TheaterMapVariant.size());
+        StatusGuiService::ShowTooltip("Only the runs played on the map variant of this name (as the panel lists it below). Empty: every map variant. Load the same map "
+            "variant in the game, or the ghosts walk through other walls.");
+
+        const std::array<const char*, 3> outcomes{ "any", "took a flag", "captured" };
+        int outcome{ static_cast<int>(m_TheaterRequest.Outcome) };
+        if (ImGui::Combo("Theater: outcome", &outcome, outcomes.data(), static_cast<int>(outcomes.size()))) m_TheaterRequest.Outcome = static_cast<RunOutcome>(outcome);
+
+        int best{ static_cast<int>(m_TheaterRequest.Best) };
+        if (ImGui::SliderInt("Theater: best runs", &best, 1, static_cast<int>(k_MaxGhostRuns))) m_TheaterRequest.Best = static_cast<std::uint32_t>(best);
+        StatusGuiService::ShowTooltip("Loads the best this many runs by return, after the outcome, the updates and the map variant.");
+
+        std::array<int, 2> updates{ static_cast<int>(m_TheaterRequest.FirstUpdate), static_cast<int>(m_TheaterRequest.LastUpdate) };
+        if (ImGui::InputInt2("Theater: updates (0 = no limit)", updates.data()))
+        {
+            m_TheaterRequest.FirstUpdate = static_cast<std::uint64_t>((std::max)(updates[0], 0));
+            m_TheaterRequest.LastUpdate = static_cast<std::uint64_t>((std::max)(updates[1], 0));
+        }
+
+        const TheaterStatus status{ m_TheaterStore.GetStatus() };
+        ImGui::BeginDisabled(status.State == TheaterLoadState::Loading || m_TheaterIndexPath[0] == '\0');
+        if (ImGui::Button("Load runs"))
+        {
+            TheaterLoadRequest request{ m_TheaterRequest };
+            request.IndexPath = m_TheaterIndexPath.data();
+            request.PosesFolder = m_TheaterPosesFolder.data();
+            request.MapVariantName = m_TheaterMapVariant.data();
+            m_TheaterStore.RequestLoad(std::move(request));
+        }
+        ImGui::EndDisabled();
+        StatusGuiService::ShowTooltip("Reads the index and the poses on a thread of their own. The runs then play at once, all from their start.");
+
+        ImGui::SameLine();
+        ImGui::BeginDisabled(status.State == TheaterLoadState::Empty);
+        if (ImGui::Button("Unload")) m_TheaterStore.RequestUnload();
+        ImGui::EndDisabled();
+
+        ImGui::TextDisabled("theater %s%s%s", TheaterStateName(status.State), status.Message.empty() ? "" : ": ", status.Message.c_str());
+
+        const auto& summary{ status.Summary };
+        if (status.State == TheaterLoadState::Loaded || status.State == TheaterLoadState::Failed)
+        {
+            ImGui::TextDisabled("training %s: %zu lines in the index; %zu .gpose files (%zu unreadable, %zu cut) in %s", summary.TrainingName.c_str(), summary.IndexLines,
+                summary.PoseFiles, summary.UnreadFiles, summary.CutFiles, summary.PosesFolder.c_str());
+            ImGui::TextDisabled("left out: %zu by the filter, %zu without poses, %zu on another map variant, %zu invalid", summary.Filtered, summary.WithoutPoses,
+                summary.OtherMapVariant, summary.Invalid);
+        }
+
+        if (status.State != TheaterLoadState::Loaded) return;
+
+        TheaterControls controls{ m_TheaterStore.GetControls() };
+        bool isChanged{ false };
+        isChanged |= ImGui::Checkbox("Pause", &controls.IsPaused);
+        ImGui::SameLine();
+        isChanged |= ImGui::Checkbox("Loop", &controls.IsLoop);
+        ImGui::SameLine();
+        isChanged |= ImGui::Checkbox("Draw ghosts", &controls.IsShowGhosts);
+        StatusGuiService::ShowTooltip("The recipe emission draws one ghost per run in place of the copies of the clone. Needs a recipe and Emit on. Off: the copies come back.");
+        isChanged |= ImGui::SliderFloat("Theater: speed", &controls.Speed, k_MinSpeed, k_MaxSpeed, "%.2fx");
+        if (isChanged) m_TheaterStore.SetControls(controls);
+
+        const TheaterPlayback playback{ m_TheaterStore.GetPlayback() };
+        float seconds{ static_cast<float>(playback.Seconds) };
+        if (ImGui::SliderFloat("Theater: time (s)", &seconds, 0.0f, static_cast<float>(playback.Length), "%.1f")) m_TheaterStore.RequestSeek(seconds);
+
+        ImGui::TextDisabled("runs: %u with poses, %u in a hole, %u ended; %u objects", playback.Playing, playback.Missing, playback.Ended, playback.Objects);
+
+        const DrawRecipeStatus recipe{ m_DrawRecipeStore.GetStatus() };
+        if (!recipe.HasRecipe)
+        {
+            ImGui::TextDisabled("no recipe: capture one with a bot of the same kind (Capture recipe above), then Emit.");
+        }
+        else
+        {
+            ImGui::TextDisabled("recipe %s: %.0f ghosts per frame, %.0f ghost draws left out (no object of that definition); %u owners, %u without a definition tag",
+                recipe.IsTheater ? "draws the theater" : "draws the copies", recipe.TheaterGhostsPerFrame, recipe.TheaterMissingPerFrame, recipe.Owners, recipe.OwnersWithoutTag);
+        }
+
+        if (ImGui::TreeNode("runs"))
+        {
+            for (const TheaterRunInfo& run : summary.Runs)
+            {
+                ImGui::TextDisabled("episode %llu, update %llu, player 0x%08X: return %.2f%s%s, %.1f s, %zu samples, %s%s%s%s", static_cast<unsigned long long>(run.Episode),
+                    static_cast<unsigned long long>(run.Update), run.Player, run.Return, run.Took ? ", took" : "", run.Captured ? ", captured" : "", run.Seconds, run.Samples,
+                    run.MapVariantName.empty() ? "map variant unknown" : run.MapVariantName.c_str(), run.IsComplete ? "" : ", incomplete", run.IsAmbiguous ? ", ambiguous" : "",
+                    run.Errors > 0 ? ", blocks unread" : "");
+            }
+
+            ImGui::TreePop();
         }
     }
 

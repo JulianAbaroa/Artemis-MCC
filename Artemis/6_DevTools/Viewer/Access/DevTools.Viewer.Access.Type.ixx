@@ -66,6 +66,7 @@ namespace
     using Engine::Render::DrawCapture::State::DrawRecipeStore;
     using Engine::Render::State::RenderStore;
     using Engine::Render::System::RenderService;
+    using Engine::Render::DrawCapture::State::GhostFrameStore;
 }
 
 export namespace DevTools::Viewer::Access::Type
@@ -85,6 +86,9 @@ export namespace DevTools::Viewer::Access::Type
 
         // The request and the status of the recipe emission (TEMPORAL RE-G2d.B).
         DrawRecipeStore& m_DrawRecipeStore;
+
+        // The ghosts of the theater (P6): the theater of the Viewer publishes the poses, the recipe emission draws them.
+        GhostFrameStore& m_GhostFrameStore;
         InputService& m_InputService;
         CaptureStore& m_CaptureStore;
         OracleStore& m_OracleStore;
