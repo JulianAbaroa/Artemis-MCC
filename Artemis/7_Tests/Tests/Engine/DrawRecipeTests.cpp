@@ -459,6 +459,19 @@ TEST(DrawRecipeTests, TheStoresKeepTheRequestsAndHandOverTheCaptureOnce)
     EXPECT_EQ(capture.TakeRequest(), 0x10006u);
     EXPECT_FALSE(capture.TakeRecipeRequested());
 
+    // P6: a flag to add to the recipe is a recipe capture that says so, and a later recipe of a bot is not an addition.
+    EXPECT_FALSE(capture.TakeAdditionRequested());
+    capture.RequestRecipeAddition(0x10007);
+    EXPECT_EQ(capture.TakeRequest(), 0x10007u);
+    EXPECT_TRUE(capture.TakeRecipeRequested());
+    EXPECT_TRUE(capture.TakeAdditionRequested());
+    EXPECT_FALSE(capture.TakeAdditionRequested());
+    capture.RequestRecipeAddition(0x10007);
+    capture.RequestRecipe(0x10005);
+    EXPECT_EQ(capture.TakeRequest(), 0x10005u);
+    EXPECT_TRUE(capture.TakeRecipeRequested());
+    EXPECT_FALSE(capture.TakeAdditionRequested());
+
     EXPECT_FALSE(capture.TakeRecipeCapture().has_value());
     capture.PutRecipeCapture(RecipeCapture{ .Target = 7 });
     const auto taken{ capture.TakeRecipeCapture() };

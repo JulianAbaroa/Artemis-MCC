@@ -15,9 +15,12 @@ namespace
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Engine::Render::DrawCapture::State::GhostFrameStore;
     using Engine::Render::DrawCapture::System::BuildGhostSkins;
+    using Engine::Render::DrawCapture::System::AddToRecipe;
     using Engine::Render::DrawCapture::System::CountTeamRun;
     using Engine::Render::DrawCapture::System::FindGhostObject;
     using Engine::Render::DrawCapture::System::FindGhostSkins;
+    using Engine::Render::DrawCapture::System::FindGhostTeam;
+    using Engine::Render::DrawCapture::System::FindShapesToEmit;
     using Engine::Render::DrawCapture::System::FindRecipeOwner;
     using Engine::Render::DrawCapture::System::FindTeamColor;
     using Engine::Render::DrawCapture::System::FindTeamRgb;
@@ -25,6 +28,7 @@ namespace
     using Engine::Render::DrawCapture::System::NeedsTeamColor;
     using Engine::Render::DrawCapture::System::OrderGhostsByTeam;
     using Engine::Render::DrawCapture::System::PatchTeamColor;
+    using Engine::Render::DrawCapture::Type::ExcludedShape;
     using Engine::Render::DrawCapture::Type::GhostFrame;
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
@@ -35,7 +39,11 @@ namespace
     using Engine::Render::DrawCapture::Type::TeamColorMatch;
     using Engine::Render::DrawCapture::Type::ModeLayout;
     using Engine::Render::DrawCapture::Type::ModeStatus;
+    using Engine::Render::DrawCapture::Type::Recipe;
+    using Engine::Render::DrawCapture::Type::RecipeDraw;
     using Engine::Render::DrawCapture::Type::RecipeOwner;
+    using Engine::Render::DrawCapture::Type::RecipeShapeData;
+    using Engine::Render::DrawCapture::Type::SegmentShape;
     using Engine::Render::DrawCapture::Type::SetObject;
 
     // The pixel cb0 of a red spartan as color_diff.py found it (172, 6, 6 over 255 at +0x00 and +0x10), the rest some other constants.
@@ -259,12 +267,89 @@ TEST(DrawTheaterGhostsTests, TheGhostsGoInRunsOfOneTeam)
     OrderGhostsByTeam(ghosts, order);
     EXPECT_EQ(order, (std::vector<std::uint32_t>{ 1, 4, 0, 2, 3 }));
 
-    EXPECT_EQ(CountTeamRun(ghosts, order, 0), 2u);
-    EXPECT_EQ(CountTeamRun(ghosts, order, 1), 1u);
-    EXPECT_EQ(CountTeamRun(ghosts, order, 2), 2u);
-    EXPECT_EQ(CountTeamRun(ghosts, order, 4), 1u);
-    EXPECT_EQ(CountTeamRun(ghosts, order, 5), 0u);
+    // The runs go by the team of the object that serves the owner: one owner, the teams of the ghosts above.
+    GhostSkinTable table{ .Ghosts = 5, .Owners = 1 };
+    table.Teams = { 1, 0, 1, k_NoTeam, 0 };
+    EXPECT_EQ(CountTeamRun(table, 0, order, 0), 2u);
+    EXPECT_EQ(CountTeamRun(table, 0, order, 1), 1u);
+    EXPECT_EQ(CountTeamRun(table, 0, order, 2), 2u);
+    EXPECT_EQ(CountTeamRun(table, 0, order, 4), 1u);
+    EXPECT_EQ(CountTeamRun(table, 0, order, 5), 0u);
 
     // A list cut short (fewer ghosts allowed) ends the run there.
-    EXPECT_EQ(CountTeamRun(ghosts, std::span<const std::uint32_t>{ order }.first(3), 2), 1u);
+    EXPECT_EQ(CountTeamRun(table, 0, std::span<const std::uint32_t>{ order }.first(3), 2), 1u);
+}
+
+TEST(DrawTheaterGhostsTests, EachCellKeepsTheTeamOfItsObject)
+{
+    // A red ghost that carries a blue flag: the cell of the flag has the team of the flag, not the one of the ghost.
+    constexpr std::uint32_t k_Flag{ 0xE1000030 };
+    const std::vector<RecipeOwner> owners{ Owner(0x10001, k_Spartan, 3), Owner(0x10002, k_Flag, 2) };
+    GhostObject spartan{ Object(k_Spartan, 3, 0.0f) };
+    spartan.Team = 0;
+    GhostObject flag{ Object(k_Flag, 2, 0.0f) };
+    flag.Team = 1;
+    const std::vector<GhostPose> ghosts{ GhostPose{ .Objects = { spartan, flag }, .Team = 0 }, GhostPose{ .Objects = { spartan }, .Team = 1 } };
+
+    GhostSkinTable table{};
+    BuildGhostSkins(ghosts, owners, table);
+    EXPECT_EQ(FindGhostTeam(table, 0, 0), 0u);
+    EXPECT_EQ(FindGhostTeam(table, 0, 1), 1u);
+    EXPECT_EQ(FindGhostTeam(table, 1, 0), 0u);
+
+    // An empty cell and one out of the table have no team.
+    EXPECT_EQ(FindGhostTeam(table, 1, 1), k_NoTeam);
+    EXPECT_EQ(FindGhostTeam(table, 2, 0), k_NoTeam);
+    EXPECT_EQ(FindGhostTeam(table, 0, 2), k_NoTeam);
+}
+
+TEST(DrawTheaterGhostsTests, AFlagCapturedApartJoinsTheRecipe)
+{
+    Recipe recipe{ .Target = 0x10001 };
+    recipe.Owners.push_back(Owner(0x10001, k_Spartan, 3));
+    recipe.Shapes.push_back(RecipeShapeData{ .Draws = std::vector<RecipeDraw>(2) });
+    recipe.Excluded[0] = 1;
+    recipe.CopyBytes = 100;
+
+    // The flag: its owner, the spartan again (the same handle stays once), a shape with draws on the same targets and an empty one.
+    Recipe flag{ .Target = 0x10003 };
+    flag.Owners.push_back(Owner(0x10003, 0xE1000030, 2));
+    flag.Owners.push_back(Owner(0x10001, k_Spartan, 3));
+    flag.Shapes.push_back(RecipeShapeData{ .Draws = std::vector<RecipeDraw>(3) });
+    flag.Shapes.push_back(RecipeShapeData{});
+    flag.Excluded[0] = 2;
+    flag.OutOfShape.push_back(ExcludedShape{});
+    flag.CopyBytes = 20;
+
+    EXPECT_EQ(AddToRecipe(recipe, std::move(flag)), 3u);
+    EXPECT_EQ(recipe.Target, 0x10001u);
+    ASSERT_EQ(recipe.Owners.size(), 2u);
+    EXPECT_EQ(recipe.Owners[1].Handle, 0x10003u);
+    ASSERT_EQ(recipe.Shapes.size(), 2u);
+    EXPECT_EQ(recipe.Shapes[0].Draws.size(), 2u);
+    EXPECT_EQ(recipe.Shapes[1].Draws.size(), 3u);
+    EXPECT_EQ(recipe.Excluded[0], 3u);
+    EXPECT_EQ(recipe.OutOfShape.size(), 1u);
+    EXPECT_EQ(recipe.CopyBytes, 120u);
+}
+
+TEST(DrawTheaterGhostsTests, EveryShapeOfTheSegmentIsEmittedOnce)
+{
+    // The shape of the spartan and the one of the flag are the same segment, a third one is another pass.
+    SegmentShape opaque{};
+    opaque.Pass = 1;
+    SegmentShape other{};
+    other.Pass = 2;
+    const std::vector<SegmentShape> shapes{ opaque, other, opaque };
+
+    EXPECT_EQ(FindShapesToEmit(shapes, opaque, 0), (std::vector<std::size_t>{ 0, 2 }));
+    EXPECT_EQ(FindShapesToEmit(shapes, other, 0), (std::vector<std::size_t>{ 1 }));
+
+    // A shape already emitted in this frame is left out.
+    EXPECT_EQ(FindShapesToEmit(shapes, opaque, 0b001), (std::vector<std::size_t>{ 2 }));
+    EXPECT_TRUE(FindShapesToEmit(shapes, opaque, 0b101).empty());
+
+    SegmentShape none{};
+    none.Pass = 3;
+    EXPECT_TRUE(FindShapesToEmit(shapes, none, 0).empty());
 }

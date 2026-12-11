@@ -1419,17 +1419,22 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<RecipeDraw> Draws{};
         SegmentAnalysis Analysis{};
         ShadowCopies Copies{};
+
+        // P6: the capture of an object to add to the recipe there is (a flag), not a recipe of its own.
+        bool IsAddition{ false };
     };
 
     // P6 of the theater (Diseno/27): the poses of the ghosts the recipe draws in a frame, given by whoever plays the recorded runs (the Viewer) to the render thread.
     // Most ghosts a frame holds: the cap of the recipe emission (k_MaxClones). A frame with more keeps the first ones.
     inline constexpr std::size_t k_MaxGhosts{ 256 };
 
-    // One object of a ghost: the tag of its definition (the first u32 of its datum, the same in the poses and in the recipe) and its node matrices in world space.
+    // One object of a ghost: the tag of its definition (the first u32 of its datum, the same in the poses and in the recipe), its node matrices in world space and
+    // its team as recorded (a carried flag has the team of the flag, not the one of the player).
     struct GhostObject
     {
         std::uint32_t DefinitionTag{ 0 };
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Nodes{};
+        std::uint8_t Team{ k_NoTeam };
     };
 
     // One ghost: the objects of one run at the instant of the frame (its biped, its weapons and armor ability, the object it rides) and the team of its player
@@ -1490,6 +1495,9 @@ export namespace Engine::Render::DrawCapture::Type
         std::size_t Ghosts{ 0 };
         std::size_t Owners{ 0 };
         std::vector<std::vector<SkinMatrix>> Cells{};
+
+        // The team of the object of each cell (k_NoTeam for an empty one), the color its draws take.
+        std::vector<std::uint8_t> Teams{};
     };
 
     struct Recipe

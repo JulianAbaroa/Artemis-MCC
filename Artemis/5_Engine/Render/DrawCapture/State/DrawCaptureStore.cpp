@@ -20,6 +20,7 @@ namespace Engine::Render::DrawCapture::State
     {
         if (target == k_NoHandle) return;
         m_IsRecipeRequested.store(false, std::memory_order_release);
+        m_IsAdditionRequested.store(false, std::memory_order_release);
         m_Request.store(target, std::memory_order_release);
     }
 
@@ -27,12 +28,26 @@ namespace Engine::Render::DrawCapture::State
     {
         if (target == k_NoHandle) return;
         m_IsRecipeRequested.store(true, std::memory_order_release);
+        m_IsAdditionRequested.store(false, std::memory_order_release);
+        m_Request.store(target, std::memory_order_release);
+    }
+
+    auto DrawCaptureStore::RequestRecipeAddition(std::uint32_t target) -> void
+    {
+        if (target == k_NoHandle) return;
+        m_IsRecipeRequested.store(true, std::memory_order_release);
+        m_IsAdditionRequested.store(true, std::memory_order_release);
         m_Request.store(target, std::memory_order_release);
     }
 
     auto DrawCaptureStore::TakeRecipeRequested() -> bool
     {
         return m_IsRecipeRequested.exchange(false, std::memory_order_acq_rel);
+    }
+
+    auto DrawCaptureStore::TakeAdditionRequested() -> bool
+    {
+        return m_IsAdditionRequested.exchange(false, std::memory_order_acq_rel);
     }
 
     auto DrawCaptureStore::PutRecipeCapture(RecipeCapture&& capture) -> void

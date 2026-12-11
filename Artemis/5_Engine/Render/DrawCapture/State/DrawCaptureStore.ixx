@@ -75,8 +75,14 @@ export namespace Engine::Render::DrawCapture::State
         // for the emitter to take. Does nothing for no handle.
         auto RequestRecipe(std::uint32_t target) -> void;
 
+        // P6: asks for the capture of an object to add to the recipe there is (a flag): a recipe capture whose result says IsAddition. Does nothing for no handle.
+        auto RequestRecipeAddition(std::uint32_t target) -> void;
+
         // return: Whether the request just taken was for a recipe. The flag is taken.
         auto TakeRecipeRequested() -> bool;
+
+        // return: Whether the recipe request just taken was an addition. The flag is taken.
+        auto TakeAdditionRequested() -> bool;
 
         // The finished capture of a recipe, for the emitter. A new one replaces one that was not taken.
         auto PutRecipeCapture(Engine::Render::DrawCapture::Type::RecipeCapture&& capture) -> void;
@@ -114,6 +120,7 @@ export namespace Engine::Render::DrawCapture::State
 
         std::atomic<std::uint32_t> m_Request{ k_NoHandle };
         std::atomic<bool> m_IsRecipeRequested{ false };
+        std::atomic<bool> m_IsAdditionRequested{ false };
         std::atomic<bool> m_IsCancelPending{ false };
         std::atomic<bool> m_IsRunning{ false };
         std::atomic<DrawCaptureMode> m_Mode{ DrawCaptureMode::None };

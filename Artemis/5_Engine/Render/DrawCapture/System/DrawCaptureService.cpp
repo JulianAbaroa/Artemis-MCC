@@ -320,16 +320,19 @@ namespace Engine::Render::DrawCapture::System
             m_Shadows = {};
             m_BufferInfos = {};
             m_IsRecipe = false;
+            m_IsAddition = false;
             m_RecipeDraws.clear();
         }
 
         const std::optional<std::uint32_t> requested{ m_DrawCaptureStore.TakeRequest() };
         const bool isRecipe{ requested.has_value() && m_DrawCaptureStore.TakeRecipeRequested() };
+        const bool isAddition{ requested.has_value() && m_DrawCaptureStore.TakeAdditionRequested() };
         const bool isRunning{ IsCaptureRunning(m_Progress.State) };
         if (requested && !isRunning)
         {
             m_Target = *requested;
             m_IsRecipe = isRecipe;
+            m_IsAddition = isRecipe && isAddition;
         }
 
         const ObjectHide request{ m_PuppetRequestStore.GetHideRequest() };
@@ -429,7 +432,7 @@ namespace Engine::Render::DrawCapture::System
 
     auto DrawCaptureService::PublishRecipe() -> void
     {
-        RecipeCapture capture{ .Target = m_Target, .Analysis = std::move(m_Result.Analysis), .Copies = std::move(m_Result.Copies) };
+        RecipeCapture capture{ .Target = m_Target, .Analysis = std::move(m_Result.Analysis), .Copies = std::move(m_Result.Copies), .IsAddition = m_IsAddition };
         for (DrawRecord& record : m_Result.FrameC)
         {
             if (!record.IsDifference) continue;
@@ -474,6 +477,7 @@ namespace Engine::Render::DrawCapture::System
             .DrawsC = summary.DrawsC, .Difference = summary.DifferenceAB, .Path = path });
         if (m_IsRecipe) this->PublishRecipe();
         m_IsRecipe = false;
+        m_IsAddition = false;
         m_RecipeDraws.clear();
         m_Result = DrawCaptureResult{};
         m_Ledger = StagingLedger{};

@@ -256,8 +256,12 @@ namespace Engine::Render::DrawCapture::System
             const EmitChoice choice{ DecideEmission(m_ShapeList, current, true, m_EmittedMask) };
             if (choice.Decision != EmitDecision::Emit) return;
 
-            m_EmittedMask |= 1u << choice.Shape;
-            this->Emit(context, calls, choice.Shape);
+            // P6: a recipe with an added object (a flag) can hold the same segment twice: each one is emitted here, in order.
+            for (const std::size_t shape : FindShapesToEmit(m_ShapeList, current, m_EmittedMask))
+            {
+                if (shape < 32) m_EmittedMask |= 1u << shape;
+                this->Emit(context, calls, shape);
+            }
         }
         catch (...)
         {
@@ -445,7 +449,7 @@ namespace Engine::Render::DrawCapture::System
                 std::uint8_t boundTeam{ k_NoTeam };
                 const auto bindTeam{ [&](std::uint32_t ghost, std::uint32_t count) -> bool
                 {
-                    const std::uint8_t team{ m_GhostFrame.Ghosts[m_GhostList[ghost]].Team };
+                    const std::uint8_t team{ FindGhostTeam(m_GhostSkins, m_GhostList[ghost], *theaterOwner) };
                     if (!NeedsTeamColor(draw.TeamSlots, draw.TeamOfConstants, team))
                     {
                         if (boundTeam != k_NoTeam) context->PSSetConstantBuffers(k_TeamColorSlot, 1, draw.PixelConstants[k_TeamColorSlot].GetAddressOf());
@@ -511,7 +515,7 @@ namespace Engine::Render::DrawCapture::System
                         std::uint32_t batch{ ChooseInstanceBatch(paletteStep, allowed - done) };
                         if (isTeamDraw)
                         {
-                            const std::size_t run{ CountTeamRun(m_GhostFrame.Ghosts, std::span<const std::uint32_t>{ m_GhostList }.first(allowed), done) };
+                            const std::size_t run{ CountTeamRun(m_GhostSkins, *theaterOwner, std::span<const std::uint32_t>{ m_GhostList }.first(allowed), done) };
                             batch = (std::min)(batch, static_cast<std::uint32_t>(run));
                         }
 
@@ -642,11 +646,26 @@ namespace Engine::Render::DrawCapture::System
             return;
         }
 
+        // P6: an object to add (a flag) needs a recipe to add it to.
+        const bool isAddition{ capture.IsAddition };
+        if (isAddition && !m_Recipe.has_value())
+        {
+            m_Note = "nothing to add the flag to: capture the recipe of a bot first";
+            m_Log.Message("[DrawRecipeService] WARNING: The flag was captured with no recipe to add it to.");
+            return;
+        }
+
         // The target is still, so the set read now is the one the palettes of the capture were written from.
         RefreshTargetSet(m_Set, m_Sources, capture.Target, nullptr);
 
         Recipe made{ MaterializeRecipe(device, m_Set, std::move(capture)) };
         made.Owners = MakeRecipeOwners(std::span<const SetObject>{ m_Set.Objects.data(), (std::min)(m_Set.Count, m_Set.Objects.size()) });
+
+        if (isAddition)
+        {
+            this->AddFlagToRecipe(std::move(made));
+            return;
+        }
 
         // A recipe with no draw (the target is not drawn: the player looked at in first person) is refused and the one we had is kept.
         std::size_t total{ 0 };
@@ -679,6 +698,35 @@ namespace Engine::Render::DrawCapture::System
 
         m_Log.Message("[DrawRecipeService] INFO: Recipe made: {} shapes, {} draws, {} bytes of copies, {} objects in the set, {} owners.", m_Recipe->Shapes.size(), draws,
             m_Recipe->CopyBytes, m_Set.Count, m_Recipe->Owners.size());
+    }
+
+    auto DrawRecipeService::AddFlagToRecipe(Recipe&& made) -> void
+    {
+        std::size_t total{ 0 };
+        for (const RecipeShapeData& data : made.Shapes) total += data.Draws.size();
+        if (total == 0)
+        {
+            m_Note = "the flag was not drawn (out of view?): nothing was added";
+            m_Log.Message("[DrawRecipeService] WARNING: The capture of the flag has no draws ({} shapes, {} objects in the set): nothing was added to the recipe.",
+                made.Shapes.size(), m_Set.Count);
+            return;
+        }
+
+        // note: The shapes there are keep their indices, so the switches of the panel and the emissions counted still name the same shapes.
+        const std::size_t owners{ made.Owners.size() };
+        const std::size_t added{ Engine::Render::DrawCapture::System::AddToRecipe(*m_Recipe, std::move(made)) };
+        m_Note.clear();
+        m_ShapeList.clear();
+        for (const RecipeShapeData& data : m_Recipe->Shapes) m_ShapeList.push_back(data.Shape);
+
+        m_ShapeEmissions.resize(m_ShapeList.size(), 0);
+
+        // The owners changed: the next frame makes the skins of the theater again.
+        m_GhostVersion = 0;
+        m_GhostSkins = {};
+
+        m_Log.Message("[DrawRecipeService] INFO: Flag added to the recipe: {} draws, {} owners in its set, now {} shapes and {} owners.", added, owners,
+            m_Recipe->Shapes.size(), m_Recipe->Owners.size());
     }
 
     auto DrawRecipeService::RefreshGhosts() -> void
