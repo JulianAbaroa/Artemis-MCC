@@ -18,7 +18,7 @@ return data, so they are tested without MCC.
 | `2_Blam` | [Blam.Layout](2_Blam/Layout/CONTRACT.md) | pure | The engine's memory as data; the Snapshot and its `.sdump` recording, and the `.gpose` pose recording. |
 | | [Blam.Map](2_Blam/Map/CONTRACT.md) | pure | Reads the `.map` file format. |
 | | [Blam.MapModel](2_Blam/MapModel/CONTRACT.md) | pure | What Artemis needs from a map, built once per map. |
-| | [Blam.Runtime](2_Blam/Runtime/CONTRACT.md) | pure | Live objects, players, interaction and game state of a tick, and the pose frame of a tick. |
+| | [Blam.Runtime](2_Blam/Runtime/CONTRACT.md) | pure | Live objects, players, interaction and game state of a tick, the pose frame of a tick, and the player of the theater (runs of a `.gidx` read from `.gpose`). |
 | `3_Domain` | [Control](3_Domain/Control/CONTRACT.md) | pure | Logic of the player action and of the bridge's lockstep. |
 | | [Perception](3_Domain/Perception/CONTRACT.md) | pure | The world as the engine knows it (entities, players, details, aim, events, match). |
 | | [Views](3_Domain/Views/CONTRACT.md) | pure | What one agent can know. |

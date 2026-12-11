@@ -177,6 +177,7 @@
     <ClCompile Include="Blam\PoseTests.cpp" />
     <ClCompile Include="Blam\SnapshotRecordTests.cpp" />
     <ClCompile Include="Blam\TagResolverTests.cpp" />
+    <ClCompile Include="Blam\TheaterTests.cpp" />
     <ClCompile Include="Bridge\TransportTests.cpp" />
     <ClCompile Include="Bridge\FlatTests.cpp" />
     <ClCompile Include="Common\DxbcTests.cpp" />
@@ -188,6 +189,7 @@
     <ClCompile Include="Common\BoundedQueueTests.cpp" />
     <ClCompile Include="Common\ByteBoundedQueueTests.cpp" />
     <ClCompile Include="Common\PoseInterpolationTests.cpp" />
+    <ClCompile Include="Common\QuaternionTests.cpp" />
     <ClCompile Include="Common\SnapshotHistoryTests.cpp" />
     <ClCompile Include="Common\SnapshotTests.cpp" />
     <ClCompile Include="Common\TextTests.cpp" />

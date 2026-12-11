@@ -4,16 +4,23 @@ import Blam.Layout.Object.Type;
 import Blam.Layout.Pose.Type;
 import std;
 
-// What the tests of the pose format and its bench share (D429): rotations built from a quaternion, the angle between two of them, and objects that
-// move from frame to frame.
+// What the tests of the pose format, its bench and the theater share (D429): rotations built from a quaternion, the angle between two of them,
+// objects that move from frame to frame, and a file turned into the first version of the format.
 
 namespace
 {
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Layout::Pose::Type::PoseAppearance;
+    using Blam::Layout::Pose::Type::PoseBlockHeader;
+    using Blam::Layout::Pose::Type::PoseBlockHeaderV1;
+    using Blam::Layout::Pose::Type::PoseBlockInfoV1;
+    using Blam::Layout::Pose::Type::PoseFileHeader;
+    using Blam::Layout::Pose::Type::PoseFooter;
     using Blam::Layout::Pose::Type::PoseFrame;
     using Blam::Layout::Pose::Type::PoseObject;
     using Blam::Layout::Pose::Type::PoseRole;
+    using Blam::Layout::Pose::Type::PoseWriterState;
+    using Blam::Layout::Pose::Type::k_PoseEndMarker;
 }
 
 export namespace Tests::Support::Pose
@@ -162,5 +169,37 @@ export namespace Tests::Support::Pose
                 node.Rotation[(row * 3) + 1] = (sine * rx) + (cosine * ry);
             }
         }
+    }
+
+    // return: The file as a version 1 writer wrote it: the same compressed blocks with the 48 byte headers and the 40 byte index, no map variant.
+    // note: The blocks are copied byte for byte, so it serves any test that needs a file of the first version.
+    auto ToVersion1(const std::string& v2, const PoseWriterState& written, bool isFooter) -> std::string
+    {
+        PoseFileHeader header{};
+        std::memcpy(&header, v2.data(), sizeof(header));
+        header.Version = 1;
+
+        std::string out(reinterpret_cast<const char*>(&header), sizeof(header));
+        std::vector<PoseBlockInfoV1> index{};
+        for (const auto& block : written.Blocks)
+        {
+            PoseBlockHeader modern{};
+            std::memcpy(&modern, v2.data() + block.Offset, sizeof(modern));
+
+            PoseBlockHeaderV1 old{ .Marker = modern.Marker };
+            old.Info = PoseBlockInfoV1{ .Offset = out.size(), .CompressedBytes = block.CompressedBytes, .RawBytes = block.RawBytes, .FrameCount = block.FrameCount,
+                .MatchId = block.MatchId, .MapId = block.MapId, .FirstTick = block.FirstTick, .LastTick = block.LastTick };
+            index.push_back(old.Info);
+            out.append(reinterpret_cast<const char*>(&old), sizeof(old));
+            out.append(v2, block.Offset + sizeof(modern), block.CompressedBytes);
+        }
+
+        if (!isFooter) return out;
+
+        const PoseFooter footer{ .Marker = k_PoseEndMarker, .BlockCount = static_cast<std::uint32_t>(index.size()), .IndexOffset = out.size(),
+            .FrameCount = written.FrameCount };
+        out.append(reinterpret_cast<const char*>(index.data()), index.size() * sizeof(PoseBlockInfoV1));
+        out.append(reinterpret_cast<const char*>(&footer), sizeof(footer));
+        return out;
     }
 }

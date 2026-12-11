@@ -12,6 +12,13 @@ export namespace Blam::Layout::Pose::System
     // return: The matrix of a rotation, rows as in QuantizeRotation. The angle with the matrix that was quantized is at most 2e-4 rad.
     auto DequantizeRotation(const Type::QuantizedRotation& rotation) -> std::array<float, 9>;
 
+    // return: The unit quaternion (x, y, z, w) of a rotation as smallest-three, with its largest component positive. What DequantizeRotation turns
+    // into a matrix, for a player that blends rotations (Common::Math::System::Slerp).
+    auto DequantizeQuaternion(const Type::QuantizedRotation& rotation) -> std::array<double, 4>;
+
+    // return: A coordinate of a quantized position in world units (steps of 1 / k_PositionStepsPerUnit).
+    auto DequantizePosition(std::int32_t steps) -> float;
+
     // return: The frame with every number as the format keeps it: rotations as smallest-three, positions in fixed point (a coordinate that is not
     // finite is 0, one beyond the int32 is cut), scales dropped when all are 1.
     // note: An object keeps at most k_MaxPoseNodes nodes and each block of its appearance k_RegionBlockMaxSize. Pure, so a recorder can call it on

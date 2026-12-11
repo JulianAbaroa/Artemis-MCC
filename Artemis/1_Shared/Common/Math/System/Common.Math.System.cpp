@@ -16,6 +16,12 @@ namespace
     constexpr Vec3 k_WorldX{ 1.0f, 0.0f, 0.0f };
     constexpr float k_ParallelEpsilon{ 1e-4f };
 
+    // A vector or a quaternion shorter than this cannot be normalized.
+    constexpr double k_DegenerateLength{ 1e-12 };
+
+    // Cosine of the angle under which slerp blends in a line: the sine of a smaller angle is too small to divide by.
+    constexpr double k_SlerpLinearCosine{ 0.9995 };
+
     auto IsFinitePose(const Pose& pose) -> bool
     {
         return Common::Math::System::IsFinite(pose.Position) && Common::Math::System::IsFinite(pose.Forward) &&
@@ -51,6 +57,124 @@ namespace Common::Math::System
         const Vec3 q{ quaternion.X, quaternion.Y, quaternion.Z };
         const Vec3 t{ Scale(Cross(q, v), 2.0f) };
         return Add(Add(v, Scale(t, quaternion.W)), Cross(q, t));
+    }
+
+    auto QuaternionOfRotation(const std::array<float, 9>& rotation) -> std::array<double, 4>
+    {
+        // basis[axis] is the image of the local axis (a row of the matrix), unit length.
+        std::array<std::array<double, 3>, 3> basis{};
+        for (std::size_t axis{ 0 }; axis < 3; ++axis)
+        {
+            std::array<double, 3> vector{ rotation[axis * 3], rotation[(axis * 3) + 1], rotation[(axis * 3) + 2] };
+            const double length{ std::sqrt((vector[0] * vector[0]) + (vector[1] * vector[1]) + (vector[2] * vector[2])) };
+            if (!std::isfinite(length) || length < k_DegenerateLength)
+            {
+                vector = { 0.0, 0.0, 0.0 };
+                vector[axis] = 1.0;
+            }
+            else
+            {
+                for (double& component : vector) component /= length;
+            }
+            basis[axis] = vector;
+        }
+
+        // The matrix R has the basis vectors as columns: R(row, column) = basis[column][row].
+        const auto r{ [&](std::size_t row, std::size_t column) { return basis[column][row]; } };
+        const double trace{ r(0, 0) + r(1, 1) + r(2, 2) };
+        double w{};
+        double x{};
+        double y{};
+        double z{};
+
+        if (trace > 0.0)
+        {
+            const double s{ std::sqrt(trace + 1.0) * 2.0 };
+            w = 0.25 * s;
+            x = (r(2, 1) - r(1, 2)) / s;
+            y = (r(0, 2) - r(2, 0)) / s;
+            z = (r(1, 0) - r(0, 1)) / s;
+        }
+        else if (r(0, 0) > r(1, 1) && r(0, 0) > r(2, 2))
+        {
+            const double s{ std::sqrt(1.0 + r(0, 0) - r(1, 1) - r(2, 2)) * 2.0 };
+            w = (r(2, 1) - r(1, 2)) / s;
+            x = 0.25 * s;
+            y = (r(0, 1) + r(1, 0)) / s;
+            z = (r(0, 2) + r(2, 0)) / s;
+        }
+        else if (r(1, 1) > r(2, 2))
+        {
+            const double s{ std::sqrt(1.0 + r(1, 1) - r(0, 0) - r(2, 2)) * 2.0 };
+            w = (r(0, 2) - r(2, 0)) / s;
+            x = (r(0, 1) + r(1, 0)) / s;
+            y = 0.25 * s;
+            z = (r(1, 2) + r(2, 1)) / s;
+        }
+        else
+        {
+            const double s{ std::sqrt(1.0 + r(2, 2) - r(0, 0) - r(1, 1)) * 2.0 };
+            w = (r(1, 0) - r(0, 1)) / s;
+            x = (r(0, 2) + r(2, 0)) / s;
+            y = (r(1, 2) + r(2, 1)) / s;
+            z = 0.25 * s;
+        }
+
+        std::array<double, 4> quaternion{ x, y, z, w };
+        const double norm{ std::sqrt((x * x) + (y * y) + (z * z) + (w * w)) };
+        if (!std::isfinite(norm) || norm < k_DegenerateLength) return { 0.0, 0.0, 0.0, 1.0 };
+
+        for (double& component : quaternion) component /= norm;
+        return quaternion;
+    }
+
+    auto RotationOfQuaternion(const std::array<double, 4>& quaternion) -> std::array<float, 9>
+    {
+        const double x{ quaternion[0] };
+        const double y{ quaternion[1] };
+        const double z{ quaternion[2] };
+        const double w{ quaternion[3] };
+
+        // R(row, column), and the matrix keeps the columns (the basis vectors) one after the other.
+        const std::array<std::array<double, 3>, 3> r{ {
+            { 1.0 - (2.0 * ((y * y) + (z * z))), 2.0 * ((x * y) - (z * w)), 2.0 * ((x * z) + (y * w)) },
+            { 2.0 * ((x * y) + (z * w)), 1.0 - (2.0 * ((x * x) + (z * z))), 2.0 * ((y * z) - (x * w)) },
+            { 2.0 * ((x * z) - (y * w)), 2.0 * ((y * z) + (x * w)), 1.0 - (2.0 * ((x * x) + (y * y))) } } };
+
+        std::array<float, 9> matrix{};
+        for (std::size_t column{ 0 }; column < 3; ++column)
+        {
+            for (std::size_t row{ 0 }; row < 3; ++row) matrix[(column * 3) + row] = static_cast<float>(r[row][column]);
+        }
+
+        return matrix;
+    }
+
+    auto Slerp(const std::array<double, 4>& a, const std::array<double, 4>& b, double fraction) -> std::array<double, 4>
+    {
+        // q and -q are the same rotation: going to whichever of the two is closer takes the shorter arc.
+        double dot{ (a[0] * b[0]) + (a[1] * b[1]) + (a[2] * b[2]) + (a[3] * b[3]) };
+        const double sign{ dot < 0.0 ? -1.0 : 1.0 };
+        dot *= sign;
+
+        double weightA{ 1.0 - fraction };
+        double weightB{ fraction };
+        if (dot < k_SlerpLinearCosine)
+        {
+            const double angle{ std::acos((std::min)(dot, 1.0)) };
+            const double sine{ std::sin(angle) };
+            weightA = std::sin((1.0 - fraction) * angle) / sine;
+            weightB = std::sin(fraction * angle) / sine;
+        }
+
+        std::array<double, 4> blended{};
+        for (std::size_t index{ 0 }; index < 4; ++index) blended[index] = (weightA * a[index]) + (weightB * sign * b[index]);
+
+        const double norm{ std::sqrt((blended[0] * blended[0]) + (blended[1] * blended[1]) + (blended[2] * blended[2]) + (blended[3] * blended[3])) };
+        if (!std::isfinite(norm) || norm < k_DegenerateLength) return a;
+
+        for (double& component : blended) component /= norm;
+        return blended;
     }
 
     auto Dot(const Vec3& a, const Vec3& b) -> float

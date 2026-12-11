@@ -98,6 +98,12 @@
     <ClCompile Include="Player\System\PlayerTableService.ixx" />
     <ClCompile Include="Player\Blam.Runtime.Player.Type.ixx" />
     <ClCompile Include="Player\Type\PlayerAlive.ixx" />
+    <ClCompile Include="Theater\System\Blam.Runtime.Theater.System.cpp" />
+    <ClCompile Include="Theater\System\Blam.Runtime.Theater.System.ixx" />
+    <ClCompile Include="Theater\Blam.Runtime.Theater.Type.ixx" />
+    <ClCompile Include="Theater\Type\TheaterClock.ixx" />
+    <ClCompile Include="Theater\Type\TheaterIndex.ixx" />
+    <ClCompile Include="Theater\Type\TheaterRun.ixx" />
     <ClCompile Include="Blam.Runtime.Layer.ixx" />
   </ItemGroup>
   <ItemGroup>
