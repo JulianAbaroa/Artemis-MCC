@@ -368,6 +368,7 @@ namespace Engine::Base::Puppet::System
         output.ContextState = context.State;
         output.IsRead = false;
         output.ModelTag = 0;
+        output.DefinitionTag = 0;
         output.ChildHandle = k_NoHandle;
         output.NextSiblingHandle = k_NoHandle;
         output.HasSlot = false;
@@ -390,6 +391,7 @@ namespace Engine::Base::Puppet::System
         std::uint32_t model{ 0 };
         std::uint32_t renderModel{ 0 };
         if (!m_Reader.ReadRaw(block->Datum + k_ObjectDefinitionTagOffset, &definition, sizeof(definition))) return true;
+        output.DefinitionTag = definition;
 
         const std::uintptr_t definitionAddress{ this->ResolveTag(definition) };
         if (definitionAddress == 0 ||

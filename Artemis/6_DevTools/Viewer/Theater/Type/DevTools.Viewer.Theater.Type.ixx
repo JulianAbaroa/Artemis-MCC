@@ -1,0 +1,128 @@
+export module DevTools.Viewer.Theater.Type;
+
+import Blam.Runtime.Theater.Type;
+import std;
+
+namespace
+{
+    using Blam::Runtime::Theater::Type::Run::RunOutcome;
+    using Blam::Runtime::Theater::Type::Run::RunRecording;
+}
+
+export namespace DevTools::Viewer::Theater::Type
+{
+    // The runs the panel loads when nothing else is asked: the best this many of the filter.
+    inline constexpr std::uint32_t k_DefaultBest{ 8 };
+
+    // The most runs the panel offers to load at once.
+    inline constexpr std::uint32_t k_MaxGhostRuns{ 64 };
+
+    // The slowest and the fastest speed of the player.
+    inline constexpr float k_MinSpeed{ 0.1f };
+    inline constexpr float k_MaxSpeed{ 8.0f };
+
+    // The folder of the poses inside the Artemis folder of LOCALAPPDATA, where the recorder writes (D426).
+    inline constexpr std::string_view k_PosesFolderName{ "Poses" };
+
+    // What to load (P6, Diseno/27): the .gidx of a training and the runs of it to play. A field left empty (or 0) does not filter.
+    struct TheaterLoadRequest
+    {
+        // The .gidx that python -m artemis.theater.index wrote for the run.
+        std::string IndexPath{};
+        // The folder of the .gpose files. Empty: the Poses folder of the Artemis folder.
+        std::string PosesFolder{};
+        RunOutcome Outcome{ RunOutcome::Any };
+        std::uint32_t Best{ k_DefaultBest };
+        // The range of updates of the training, both ends included. 0 does not limit that end.
+        std::uint64_t FirstUpdate{ 0 };
+        std::uint64_t LastUpdate{ 0 };
+        // Only the runs played on the map variant of this name.
+        std::string MapVariantName{};
+    };
+
+    enum class TheaterLoadState : std::uint8_t
+    {
+        Empty,
+        Loading,
+        Loaded,
+        Failed
+    };
+
+    // One run that was loaded, as the panel shows it.
+    struct TheaterRunInfo
+    {
+        std::uint64_t Episode{ 0 };
+        std::uint64_t Update{ 0 };
+        std::uint32_t Player{ 0 };
+        float Return{ 0.0f };
+        bool Took{ false };
+        bool Captured{ false };
+        double Seconds{ 0.0 };
+        std::string MapVariantName{};
+        std::size_t Samples{ 0 };
+        // The poses cover the whole run, and no other file had its ticks.
+        bool IsComplete{ false };
+        bool IsAmbiguous{ false };
+        // Blocks of the run that could not be read.
+        std::size_t Errors{ 0 };
+    };
+
+    // What a load found: the counts of the index, the files and the filter, and the runs.
+    struct TheaterSummary
+    {
+        std::string IndexPath{};
+        std::string PosesFolder{};
+        std::string TrainingName{};
+        std::size_t IndexLines{ 0 };
+        std::size_t PoseFiles{ 0 };
+        // .gpose files that could not be opened, and the ones without footer (a game that closed or crashed while it wrote).
+        std::size_t UnreadFiles{ 0 };
+        std::size_t CutFiles{ 0 };
+        std::size_t Filtered{ 0 };
+        std::size_t WithoutPoses{ 0 };
+        std::size_t OtherMapVariant{ 0 };
+        std::size_t Invalid{ 0 };
+        std::vector<TheaterRunInfo> Runs{};
+        // The longest run, in seconds of the clock.
+        double Seconds{ 0.0 };
+    };
+
+    // A load: the summary and the poses of its runs, in the order of the summary. Reason says why nothing was loaded.
+    struct TheaterLibrary
+    {
+        std::string Reason{};
+        TheaterSummary Summary{};
+        std::vector<RunRecording> Recordings{};
+    };
+
+    // The switches of the panel.
+    struct TheaterControls
+    {
+        bool IsPaused{ false };
+        float Speed{ 1.0f };
+        // Starts again at the end of the longest run.
+        bool IsLoop{ true };
+        // The recipe emission draws the ghosts. Off, it goes back to the copies of the clone.
+        bool IsShowGhosts{ true };
+    };
+
+    // Where the player is, published every frame.
+    struct TheaterPlayback
+    {
+        double Seconds{ 0.0 };
+        double Length{ 0.0 };
+        // Runs with poses now, in a hole of the recording and past their end, and the objects of the runs with poses.
+        std::uint32_t Playing{ 0 };
+        std::uint32_t Missing{ 0 };
+        std::uint32_t Ended{ 0 };
+        std::uint32_t Objects{ 0 };
+    };
+
+    struct TheaterStatus
+    {
+        TheaterLoadState State{ TheaterLoadState::Empty };
+        // Why the last load failed, or what it left out.
+        std::string Message{};
+        TheaterSummary Summary{};
+    };
+}

@@ -32,6 +32,9 @@ export namespace Engine::Render::DrawCapture::System
     // and viewport (an epoch, which the hooks of OMSetRenderTargets, ...AndUnorderedAccessViews and RSSetViewports know without reading the state) whose shape is
     // one of the recipe and has not been emitted in the frame, it binds the recipe of that shape (but the slots the shape shares live, from the anchor), writes the
     // palette of each ghost from the mirror of the target and draws with the saved originals, and puts everything back exactly.
+    // P6 (Diseno/27): while the ghost frame store is active (the theater of the Viewer plays), the ghosts are the recorded poses in place of the copies of the
+    // target: one ghost per pose, each object of the recipe drawn with the matrices of the recorded object of the same definition, at its recorded place. The
+    // owners of the recipe (with their models) are kept in it, so the theater needs no live target once the recipe is made.
     // note: Render thread only (the one of Present), the immediate context, outside the overlay. Entry points never throw: a failure turns the emission off with
     // an ERROR. Off, the hooks only read an atomic. Read only on the game side: no function of the engine is called.
     class DrawRecipeService
@@ -46,6 +49,7 @@ export namespace Engine::Render::DrawCapture::System
         using BoundTargets = Engine::Render::DrawCapture::Type::BoundTargets;
         using CloneCalls = Engine::Render::DrawCapture::Type::CloneCalls;
         using DrawRecipeStatus = Engine::Render::DrawCapture::Type::DrawRecipeStatus;
+        using GhostSkinTable = Engine::Render::DrawCapture::Type::GhostSkinTable;
         using Recipe = Engine::Render::DrawCapture::Type::Recipe;
         using RecipeFrameCounts = Engine::Render::DrawCapture::Type::RecipeFrameCounts;
         using RecipeState = Engine::Render::DrawCapture::Type::RecipeState;
@@ -58,13 +62,17 @@ export namespace Engine::Render::DrawCapture::System
         using DrawRecipeStore = Engine::Render::DrawCapture::State::DrawRecipeStore;
         using ShaderBytecodeStore = Engine::Render::DrawCapture::State::ShaderBytecodeStore;
         using RenderStore = Engine::Render::State::RenderStore;
+        using GhostFrameStore = Engine::Render::DrawCapture::State::GhostFrameStore;
+        using GhostFrame = Engine::Render::DrawCapture::Type::GhostFrame;
         using SettingsStore = Services::Settings::State::SettingsStore;
 
     public:
         DrawRecipeService(Log& log, RenderStore& renderStore, DrawCaptureStore& drawCaptureStore, DrawCloneStore& drawCloneStore, DrawRecipeStore& drawRecipeStore,
-            ShaderBytecodeStore& shaderBytecodeStore, SettingsStore& settingsStore, PuppetRequestStore& puppetRequestStore, TargetSources sources = {}) :
+            ShaderBytecodeStore& shaderBytecodeStore, SettingsStore& settingsStore, PuppetRequestStore& puppetRequestStore, GhostFrameStore& ghostFrameStore,
+            TargetSources sources = {}) :
             m_Log(log), m_RenderStore(renderStore), m_DrawCaptureStore(drawCaptureStore), m_DrawCloneStore(drawCloneStore), m_DrawRecipeStore(drawRecipeStore),
-            m_ShaderBytecodeStore(shaderBytecodeStore), m_SettingsStore(settingsStore), m_PuppetRequestStore(puppetRequestStore), m_Sources(std::move(sources)) {}
+            m_ShaderBytecodeStore(shaderBytecodeStore), m_SettingsStore(settingsStore), m_PuppetRequestStore(puppetRequestStore), m_GhostFrameStore(ghostFrameStore),
+            m_Sources(std::move(sources)) {}
         ~DrawRecipeService() = default;
 
         DrawRecipeService(const DrawRecipeService&) = delete;
@@ -112,6 +120,7 @@ export namespace Engine::Render::DrawCapture::System
         ShaderBytecodeStore& m_ShaderBytecodeStore;
         SettingsStore& m_SettingsStore;
         PuppetRequestStore& m_PuppetRequestStore;
+        GhostFrameStore& m_GhostFrameStore;
         TargetSources m_Sources;
 
         std::atomic<bool> m_IsStopped{ false };
@@ -141,6 +150,14 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<std::uint32_t> m_ShapeEmissions{};
         TargetSet m_Set{};
         bool m_IsLateDone{ false };
+
+        // P6: whether the ghosts of this frame come from the theater, its last frame (by version), the skins of each of its ghosts for each owner of the recipe and
+        // the ghosts a draw has skins for.
+        bool m_IsTheater{ false };
+        GhostFrame m_GhostFrame{};
+        std::uint64_t m_GhostVersion{ 0 };
+        GhostSkinTable m_GhostSkins{};
+        std::vector<std::uint32_t> m_GhostList{};
 
         // The switches of the panel, copied when their version changes, and the note of the last recipe that was refused.
         Engine::Render::DrawCapture::Type::RecipeSwitches m_Switches{};
@@ -206,6 +223,12 @@ export namespace Engine::Render::DrawCapture::System
 
         // Lets go of the recipe, the shapes and the views the hooks know (the references belong to a device and a context).
         auto DropRecipe() -> void;
+
+        // P6: takes the frame of the theater when it is new and makes the skins of its ghosts for the owners of the recipe, or forgets them when the theater is off.
+        auto RefreshGhosts() -> void;
+
+        // P6: forgets the frame of the theater and the skins made from it.
+        auto DropGhosts() -> void;
 
         auto Publish() -> void;
         auto CloseFrame() -> void;

@@ -239,6 +239,13 @@
     <ClCompile Include="Inspector\System\Section\ViewSection.ixx" />
     <ClCompile Include="Inspector\System\Section\VitalitySection.cpp" />
     <ClCompile Include="Inspector\System\Section\VitalitySection.ixx" />
+    <ClCompile Include="Theater\State\TheaterStore.cpp" />
+    <ClCompile Include="Theater\State\TheaterStore.ixx" />
+    <ClCompile Include="Theater\System\TheaterLibrary.cpp" />
+    <ClCompile Include="Theater\System\TheaterLibrary.ixx" />
+    <ClCompile Include="Theater\System\TheaterService.cpp" />
+    <ClCompile Include="Theater\System\TheaterService.ixx" />
+    <ClCompile Include="Theater\Type\DevTools.Viewer.Theater.Type.ixx" />
   </ItemGroup>
   <ItemGroup>
     <None Include="CONTRACT.md" />

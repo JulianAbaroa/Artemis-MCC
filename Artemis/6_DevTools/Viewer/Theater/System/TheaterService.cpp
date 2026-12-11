@@ -1,0 +1,181 @@
+module DevTools.Viewer.Theater.System;
+import :Library;
+
+import Common.Log.System;
+import Services.Settings.State;
+import Engine.Render.DrawCapture.Type;
+import Blam.Runtime.Theater.Type;
+import Blam.Runtime.Theater.System;
+import DevTools.Viewer.Theater.Type;
+import std;
+
+namespace
+{
+    using DevTools::Viewer::Theater::Type::TheaterControls;
+    using DevTools::Viewer::Theater::Type::TheaterLibrary;
+    using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
+    using DevTools::Viewer::Theater::Type::TheaterLoadState;
+    using DevTools::Viewer::Theater::Type::TheaterPlayback;
+    using DevTools::Viewer::Theater::Type::TheaterStatus;
+    using Blam::Runtime::Theater::Type::Run::RunRecording;
+
+    using DevTools::Viewer::Theater::Type::k_MaxSpeed;
+    using DevTools::Viewer::Theater::Type::k_MinSpeed;
+    using DevTools::Viewer::Theater::Type::k_PosesFolderName;
+
+    // The longest step of the clock in one frame: a hitch (a load, a breakpoint) does not jump the runs forward.
+    constexpr double k_MaxFrameSeconds{ 0.25 };
+}
+
+namespace DevTools::Viewer::Theater::System
+{
+    auto TheaterService::OnFrame() noexcept -> void
+    {
+        try
+        {
+            this->Step();
+        }
+        catch (...)
+        {
+            try
+            {
+                this->ShowGhosts(false);
+                if (!m_IsFailed) m_Log.Message("[TheaterService] ERROR: The frame of the theater failed. The ghosts are turned off.");
+                m_IsFailed = true;
+            }
+            catch (...)
+            {
+            }
+        }
+    }
+
+    auto TheaterService::Step() -> void
+    {
+        const auto now{ std::chrono::steady_clock::now() };
+        double realSeconds{ 0.0 };
+        if (m_LastFrame) realSeconds = std::clamp(std::chrono::duration<double>(now - *m_LastFrame).count(), 0.0, k_MaxFrameSeconds);
+        m_LastFrame = now;
+
+        if (m_TheaterStore.TakeUnloadRequest())
+        {
+            m_IsDiscardPending = m_IsLoading.load(std::memory_order_acquire);
+            this->Unload();
+        }
+
+        // The result of a load is taken before the next load starts. A load that finishes in between is taken at the next frame.
+        this->AdoptLoaded();
+        if (!m_IsLoading.load(std::memory_order_acquire))
+        {
+            if (std::optional<TheaterLoadRequest> request{ m_TheaterStore.TakeLoadRequest() }) this->StartLoad(std::move(*request));
+        }
+        if (!m_Library)
+        {
+            this->ShowGhosts(false);
+            return;
+        }
+
+        const TheaterControls controls{ m_TheaterStore.GetControls() };
+        const double length{ m_Library->Summary.Seconds };
+        if (std::optional<double> seek{ m_TheaterStore.TakeSeekRequest() }) m_Clock = Blam::Runtime::Theater::System::Seek(m_Clock, *seek);
+
+        m_Clock.IsPaused = controls.IsPaused;
+        m_Clock.Speed = std::clamp(static_cast<double>(controls.Speed), static_cast<double>(k_MinSpeed), static_cast<double>(k_MaxSpeed));
+        m_Clock = WrapClock(Blam::Runtime::Theater::System::Advance(m_Clock, realSeconds), length, controls.IsLoop);
+
+        // The poses are taken again only when the clock moved (or the ghosts were off): a paused run keeps the frame the recipe already has.
+        const bool isNew{ !m_PosedSeconds || *m_PosedSeconds != m_Clock.Seconds || !m_IsGhostsShown };
+        if (isNew)
+        {
+            m_Poses.clear();
+            for (const RunRecording& recording : m_Library->Recordings) m_Poses.push_back(Blam::Runtime::Theater::System::PoseAt(recording, m_Clock.Seconds));
+            m_PosedSeconds = m_Clock.Seconds;
+        }
+
+        TheaterPlayback playback{ CountPlayback(m_Poses) };
+        playback.Seconds = m_Clock.Seconds;
+        playback.Length = length;
+        m_TheaterStore.PublishPlayback(playback);
+
+        if (!controls.IsShowGhosts)
+        {
+            this->ShowGhosts(false);
+            return;
+        }
+
+        if (isNew) m_GhostFrameStore.Publish(ToGhostFrame(m_Poses));
+        this->ShowGhosts(true);
+    }
+
+    auto TheaterService::StartLoad(TheaterLoadRequest request) -> void
+    {
+        m_IsLoading.store(true, std::memory_order_release);
+        m_TheaterStore.PublishStatus(TheaterStatus{ .State = TheaterLoadState::Loading, .Message = std::format("loading {}", request.IndexPath) });
+
+        const std::filesystem::path poses{ std::filesystem::path{ m_SettingsStore.GetAppDataDirectory() } / k_PosesFolderName };
+        m_Loader = std::jthread{ [this, request = std::move(request), poses]() {
+            TheaterLibrary library{ LoadLibrary(request, poses) };
+            {
+                const std::lock_guard<std::mutex> lock{ m_LoadedMutex };
+                m_Loaded = std::move(library);
+            }
+
+            m_IsLoading.store(false, std::memory_order_release);
+        } };
+    }
+
+    auto TheaterService::AdoptLoaded() -> void
+    {
+        std::optional<TheaterLibrary> loaded{};
+        {
+            const std::lock_guard<std::mutex> lock{ m_LoadedMutex };
+            loaded.swap(m_Loaded);
+        }
+
+        if (!loaded) return;
+
+        if (m_IsDiscardPending)
+        {
+            m_IsDiscardPending = false;
+            return;
+        }
+
+        // A new load replaces what was playing, also when it fails, so the panel never shows the runs of one load with the summary of another.
+        this->Unload();
+        if (!loaded->Reason.empty())
+        {
+            m_Log.Message("[TheaterService] WARNING: Nothing was loaded: {}", loaded->Reason);
+            m_TheaterStore.PublishStatus(TheaterStatus{ .State = TheaterLoadState::Failed, .Message = loaded->Reason, .Summary = std::move(loaded->Summary) });
+            return;
+        }
+
+        const auto& summary{ loaded->Summary };
+        m_Log.Message("[TheaterService] INFO: Loaded {} runs of {} ({} lines in the index, {} .gpose files, {} without poses, {} on another map variant).", summary.Runs.size(),
+            summary.TrainingName, summary.IndexLines, summary.PoseFiles, summary.WithoutPoses, summary.OtherMapVariant);
+
+        m_TheaterStore.PublishStatus(TheaterStatus{ .State = TheaterLoadState::Loaded, .Summary = summary });
+        m_Library = std::move(loaded);
+        m_Clock = {};
+        m_PosedSeconds.reset();
+        m_IsFailed = false;
+    }
+
+    auto TheaterService::Unload() -> void
+    {
+        m_Library.reset();
+        m_Poses.clear();
+        m_PosedSeconds.reset();
+        m_Clock = {};
+        this->ShowGhosts(false);
+        m_TheaterStore.PublishPlayback(TheaterPlayback{});
+        m_TheaterStore.PublishStatus(TheaterStatus{});
+    }
+
+    auto TheaterService::ShowGhosts(bool isShown) -> void
+    {
+        if (isShown == m_IsGhostsShown) return;
+
+        m_IsGhostsShown = isShown;
+        m_GhostFrameStore.SetActive(isShown);
+        if (!isShown) m_GhostFrameStore.Clear();
+    }
+}

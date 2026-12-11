@@ -285,6 +285,8 @@ namespace Engine::Render::DrawCapture::System
         double batches{ 0 };
         double instanced{ 0 };
         double oldPath{ 0 };
+        double theaterGhosts{ 0 };
+        double theaterMissing{ 0 };
         std::array<double, k_InstanceFallbackCount> fallbacks{};
         for (const RecipeFrameCounts& frame : frames)
         {
@@ -292,6 +294,8 @@ namespace Engine::Render::DrawCapture::System
             batches += frame.InstancedBatches;
             instanced += frame.InstancedGhostDraws;
             oldPath += frame.OldPathGhostDraws;
+            theaterGhosts += frame.TheaterGhosts;
+            theaterMissing += frame.TheaterMissing;
             for (std::size_t i{ 0 }; i < k_InstanceFallbackCount; ++i) fallbacks[i] += frame.Fallbacks[i];
             emissions += frame.Emissions;
             draws += frame.Draws;
@@ -307,6 +311,8 @@ namespace Engine::Render::DrawCapture::System
         status.InstancedBatchesPerFrame = static_cast<float>(batches / count);
         status.InstancedGhostDrawsPerFrame = static_cast<float>(instanced / count);
         status.OldPathGhostDrawsPerFrame = static_cast<float>(oldPath / count);
+        status.TheaterGhostsPerFrame = static_cast<float>(theaterGhosts / count);
+        status.TheaterMissingPerFrame = static_cast<float>(theaterMissing / count);
         for (std::size_t i{ 0 }; i < k_InstanceFallbackCount; ++i) status.FallbacksPerFrame[i] = static_cast<float>(fallbacks[i] / count);
         status.EmissionsPerFrame = static_cast<float>(emissions / count);
         status.DrawsPerFrame = static_cast<float>(draws / count);

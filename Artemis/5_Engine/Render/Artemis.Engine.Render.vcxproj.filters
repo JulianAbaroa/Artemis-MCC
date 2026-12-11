@@ -273,6 +273,18 @@
     <ClCompile Include="Window\Type\Engine.Render.Window.Type.ixx">
       <Filter>Window\Type</Filter>
     </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawTheaterGhosts.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawTheaterGhosts.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\State\GhostFrameStore.cpp">
+      <Filter>DrawCapture\State</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\State\GhostFrameStore.ixx">
+      <Filter>DrawCapture\State</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="CONTRACT.md" />

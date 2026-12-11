@@ -12,6 +12,7 @@ import :CloneDecision;
 import :PaletteMap;
 import :Reader;
 import :TargetSet;
+import :TheaterGhosts;
 
 import Common.Engine.Type;
 import Common.Time.System;
@@ -49,6 +50,7 @@ namespace
     using Engine::Render::DrawCapture::Type::SegmentShape;
     using Engine::Render::DrawCapture::Type::ShaderDump;
     using Engine::Render::DrawCapture::Type::SetObject;
+    using Engine::Render::DrawCapture::Type::SkinMatrix;
     using Engine::Render::DrawCapture::Type::TargetShape;
     using Engine::Render::DrawCapture::Type::ViewportBinding;
 
@@ -288,21 +290,35 @@ namespace Engine::Render::DrawCapture::System
         }
 
         const std::int64_t start{ Now() };
-        this->ReadTargetLate();
-        if (m_Set.Count == 0)
+
+        // P6: the ghosts of the theater do not need the target, only the owners kept in the recipe and a frame with ghosts.
+        if (m_IsTheater)
         {
-            ++m_Counts.NoSet;
-            m_Counts.SkippedDraws += static_cast<std::uint32_t>(data.Draws.size());
-            return;
+            if (m_GhostFrame.Ghosts.empty())
+            {
+                m_Counts.SkippedDraws += static_cast<std::uint32_t>(data.Draws.size());
+                return;
+            }
+        }
+        else
+        {
+            this->ReadTargetLate();
+            if (m_Set.Count == 0)
+            {
+                ++m_Counts.NoSet;
+                m_Counts.SkippedDraws += static_cast<std::uint32_t>(data.Draws.size());
+                return;
+            }
         }
 
         ++m_Counts.Emissions;
         ++m_ShapeEmissions[shape];
 
-        const std::uint32_t wanted{ ClampCloneCount(m_DrawCloneStore.GetCount()) };
+        const std::uint32_t wanted{ m_IsTheater ? static_cast<std::uint32_t>(m_GhostFrame.Ghosts.size()) : ClampCloneCount(m_DrawCloneStore.GetCount()) };
         const Vec3 step{ m_DrawCloneStore.GetOffset() };
         const GhostPlacement placement{ m_DrawRecipeStore.GetPlacement() };
         m_Counts.Ghosts = wanted;
+        if (m_IsTheater) m_Counts.TheaterGhosts = wanted;
 
         // The views of the recipe that read a target the game has bound are bound as null: D3D11 would unbind the target, and the restore does not touch the output.
         const std::vector<std::uint64_t> outputs{ ReadOutputResources(context) };
@@ -340,20 +356,67 @@ namespace Engine::Render::DrawCapture::System
                 const std::uint64_t switchKey{ MakeDrawSwitchKey(static_cast<std::uint32_t>(shape), drawIndex++) };
                 if (m_Switches.DrawsOff.contains(switchKey)) continue;
 
-                const SetObject* owner{ FindOwner(m_Set.Objects, m_Set.Count, draw.ObjectHandle) };
-                if (owner == nullptr || draw.List < 0 || static_cast<std::size_t>(draw.List) >= owner->Mode->Lists.size())
+                // The model of the object the draw belongs to: the live one of the set, or for the theater the copy kept in the recipe.
+                const SetObject* owner{ nullptr };
+                std::optional<std::size_t> theaterOwner{};
+                const PaletteList* list{ nullptr };
+                if (m_IsTheater)
+                {
+                    theaterOwner = FindRecipeOwner(m_Recipe->Owners, draw.ObjectHandle);
+                    if (theaterOwner.has_value() && draw.List >= 0 && static_cast<std::size_t>(draw.List) < m_Recipe->Owners[*theaterOwner].Mode.Lists.size())
+                    {
+                        list = &m_Recipe->Owners[*theaterOwner].Mode.Lists[static_cast<std::size_t>(draw.List)];
+                    }
+                }
+                else
+                {
+                    owner = FindOwner(m_Set.Objects, m_Set.Count, draw.ObjectHandle);
+                    if (owner != nullptr && draw.List >= 0 && static_cast<std::size_t>(draw.List) < owner->Mode->Lists.size())
+                    {
+                        list = &owner->Mode->Lists[static_cast<std::size_t>(draw.List)];
+                    }
+                }
+
+                if (list == nullptr)
                 {
                     ++m_Counts.SkippedDraws;
                     continue;
                 }
 
-                const PaletteList& list{ owner->Mode->Lists[static_cast<std::size_t>(draw.List)] };
-                const std::uint32_t allowed{ CountAllowedClones(m_Counts.Draws, wanted) };
+                std::uint32_t allowed{ CountAllowedClones(m_Counts.Draws, wanted) };
+
+                // P6: only the ghosts that have an object of the definition of the draw are drawn (a ghost without the weapon of the recipe has no weapon).
+                if (m_IsTheater)
+                {
+                    m_GhostList.clear();
+                    for (std::uint32_t ghost{ 0 }; ghost < wanted; ++ghost)
+                    {
+                        if (FindGhostSkins(m_GhostSkins, ghost, *theaterOwner) != nullptr) m_GhostList.push_back(ghost);
+                    }
+
+                    m_Counts.TheaterMissing += wanted - static_cast<std::uint32_t>(m_GhostList.size());
+                    allowed = (std::min)(allowed, static_cast<std::uint32_t>(m_GhostList.size()));
+                }
+
                 if (allowed == 0 || draw.Palette.empty() || draw.Palette.size() > m_Scratch.size())
                 {
                     ++m_Counts.SkippedDraws;
                     continue;
                 }
+
+                // The palette of the ghost number ghost (from 0) of this draw, written in the scratch: a copy of the target moved by the offset, or the recorded
+                // pose of a ghost of the theater where it was.
+                const auto buildPalette{ [&](std::uint32_t ghost) -> bool
+                {
+                    const std::span<std::byte> output{ m_Scratch.data(), draw.Palette.size() };
+                    if (theaterOwner.has_value())
+                    {
+                        const std::vector<SkinMatrix>* skins{ FindGhostSkins(m_GhostSkins, m_GhostList[ghost], *theaterOwner) };
+                        return skins != nullptr && BuildMirrorPalette(*skins, *list, Vec3{}, std::span<const std::byte>{ draw.Palette }, output);
+                    }
+
+                    return BuildMirrorPalette(owner->Skins, *list, GhostOffset(step, ghost + 1, wanted, placement), std::span<const std::byte>{ draw.Palette }, output);
+                } };
 
                 m_Counts.SrvHazards += BindRecipeDraw(context, m_Context1.Get(), draw, data.Live, outputs);
                 const auto& arguments{ draw.Arguments };
@@ -405,8 +468,7 @@ namespace Engine::Render::DrawCapture::System
                         bool isBuilt{ true };
                         for (std::uint32_t slot{ 0 }; slot < batch && isBuilt; ++slot)
                         {
-                            isBuilt = BuildMirrorPalette(owner->Skins, list, GhostOffset(step, done + slot + 1, wanted, placement), std::span<const std::byte>{ draw.Palette },
-                                std::span<std::byte>{ m_Scratch.data(), draw.Palette.size() });
+                            isBuilt = buildPalette(done + slot);
                             if (isBuilt) std::memcpy(static_cast<std::byte*>(mapped.pData) + static_cast<std::size_t>(slot) * draw.Palette.size(), m_Scratch.data(), draw.Palette.size());
                         }
 
@@ -433,12 +495,10 @@ namespace Engine::Render::DrawCapture::System
                 }
                 else
                 {
-                    for (std::uint32_t index{ 1 }; index <= allowed; ++index)
+                    for (std::uint32_t index{ 0 }; index < allowed; ++index)
                     {
                         D3D11_MAPPED_SUBRESOURCE mapped{};
-                        if (!BuildMirrorPalette(owner->Skins, list, GhostOffset(step, index, wanted, placement), std::span<const std::byte>{ draw.Palette },
-                            std::span<std::byte>{ m_Scratch.data(), draw.Palette.size() }) ||
-                            FAILED(calls.Map(context, m_PaletteBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || mapped.pData == nullptr)
+                        if (!buildPalette(index) || FAILED(calls.Map(context, m_PaletteBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || mapped.pData == nullptr)
                         {
                             isFailed = true;
                             break;
@@ -525,6 +585,7 @@ namespace Engine::Render::DrawCapture::System
         RefreshTargetSet(m_Set, m_Sources, capture.Target, nullptr);
 
         Recipe made{ MaterializeRecipe(device, m_Set, std::move(capture)) };
+        made.Owners = MakeRecipeOwners(std::span<const SetObject>{ m_Set.Objects.data(), (std::min)(m_Set.Count, m_Set.Objects.size()) });
 
         // A recipe with no draw (the target is not drawn: the player looked at in first person) is refused and the one we had is kept.
         std::size_t total{ 0 };
@@ -551,8 +612,36 @@ namespace Engine::Render::DrawCapture::System
         std::size_t draws{ 0 };
         for (const RecipeShapeData& data : m_Recipe->Shapes) draws += data.Draws.size();
 
-        m_Log.Message("[DrawRecipeService] INFO: Recipe made: {} shapes, {} draws, {} bytes of copies, {} objects in the set.", m_Recipe->Shapes.size(), draws, m_Recipe->CopyBytes,
-            m_Set.Count);
+        // The skins of the theater were made for the owners of the recipe that goes: the next frame makes them again.
+        m_GhostVersion = 0;
+        m_GhostSkins = {};
+
+        m_Log.Message("[DrawRecipeService] INFO: Recipe made: {} shapes, {} draws, {} bytes of copies, {} objects in the set, {} owners.", m_Recipe->Shapes.size(), draws,
+            m_Recipe->CopyBytes, m_Set.Count, m_Recipe->Owners.size());
+    }
+
+    auto DrawRecipeService::RefreshGhosts() -> void
+    {
+        m_IsTheater = m_GhostFrameStore.IsActive() && m_Recipe.has_value();
+        if (!m_IsTheater)
+        {
+            if (m_GhostVersion != 0) this->DropGhosts();
+            return;
+        }
+
+        if (!m_GhostFrameStore.CopyIfNewer(m_GhostVersion, m_GhostFrame)) return;
+
+        m_GhostVersion = m_GhostFrame.Version;
+        BuildGhostSkins(m_GhostFrame.Ghosts, m_Recipe->Owners, m_GhostSkins);
+    }
+
+    auto DrawRecipeService::DropGhosts() -> void
+    {
+        m_IsTheater = false;
+        m_GhostFrame = {};
+        m_GhostVersion = 0;
+        m_GhostSkins = {};
+        m_GhostList.clear();
     }
 
     auto DrawRecipeService::UpdateHide() -> void
@@ -599,6 +688,7 @@ namespace Engine::Render::DrawCapture::System
         m_Variants.Clear();
         m_GpuTimer.Release();
         this->DropBoundViews();
+        this->DropGhosts();
     }
 
     auto DrawRecipeService::CloseFrame() -> void
@@ -626,6 +716,8 @@ namespace Engine::Render::DrawCapture::System
         {
             status.CopyBytes = m_Recipe->CopyBytes;
             status.Excluded = m_Recipe->Excluded;
+            status.Owners = static_cast<std::uint32_t>(m_Recipe->Owners.size());
+            for (const auto& owner : m_Recipe->Owners) status.OwnersWithoutTag += owner.DefinitionTag == 0 ? 1u : 0u;
             for (const auto& excluded : m_Recipe->OutOfShape) status.OutOfShapeDraws += excluded.Draws;
 
             for (std::size_t i{ 0 }; i < m_Recipe->Shapes.size(); ++i)
@@ -647,6 +739,7 @@ namespace Engine::Render::DrawCapture::System
         status.Note = m_Note;
         status.IsTargetHidden = m_IsHideAsked.load();
         status.MissingHooks = m_DrawRecipeStore.GetMissingHooks();
+        status.IsTheater = m_IsTheater;
         m_DrawRecipeStore.PublishStatus(status);
     }
 
@@ -696,6 +789,7 @@ namespace Engine::Render::DrawCapture::System
         m_Note.clear();
         m_Switches = {};
         m_SwitchVersion = (std::numeric_limits<std::uint64_t>::max)();
+        this->DropGhosts();
     }
 
     auto DrawRecipeService::Release() -> void
@@ -709,6 +803,7 @@ namespace Engine::Render::DrawCapture::System
         m_GpuTimer.Release();
         this->DropBoundViews();
         ClearTargetSet(m_Set);
+        this->DropGhosts();
         m_Context = nullptr;
     }
 
@@ -831,6 +926,10 @@ namespace Engine::Render::DrawCapture::System
             // note: The set read here is the one of Present. The first emission of the frame replaces it (ReadTargetLate), and keeps this one if it fails.
             if (m_State == RecipeState::Emitting) RefreshTargetSet(m_Set, m_Sources, m_Recipe->Target, nullptr);
         }
+
+        // P6: the ghosts of the theater for the frame that starts, made only while the recipe is emitted.
+        if (m_State == RecipeState::Emitting) this->RefreshGhosts();
+        else if (m_GhostVersion != 0 || m_IsTheater) this->DropGhosts();
 
         this->UpdateHide();
         if (isEnabled || m_Recipe.has_value() || m_State != RecipeState::Off || !m_Note.empty() || !m_ShaderDumpPath.empty()) this->Publish();

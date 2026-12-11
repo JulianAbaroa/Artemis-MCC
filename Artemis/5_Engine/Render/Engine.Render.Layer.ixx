@@ -36,6 +36,7 @@ export namespace Engine::Render
         using DrawRecipeService = Engine::Render::DrawCapture::System::DrawRecipeService;
         using TargetSources = Engine::Render::DrawCapture::Type::TargetSources;
         using DrawContextDetour = Engine::Render::DrawCapture::Hook::DrawContextDetour;
+        using GhostFrameStore = Engine::Render::DrawCapture::State::GhostFrameStore;
 
         using InputService = Engine::Render::Window::System::InputService;
         using GetRawInputDataDetour = Engine::Render::Window::Hook::GetRawInputDataDetour;
@@ -57,7 +58,7 @@ export namespace Engine::Render
                     .ResolveData = [&probe = base.m_RenderProbeService](std::uint32_t dir) { return probe.ResolveTagData(dir); },
                     .Read = [&probe = base.m_RenderProbeService](std::uintptr_t address, void* destination, std::size_t bytes) { return probe.ReadMemory(address, destination, bytes); } }),
             m_DrawRecipeService(service.m_Log, m_RenderStore, m_DrawCaptureStore, m_DrawCloneStore, m_DrawRecipeStore, m_ShaderBytecodeStore, service.m_SettingsStore,
-                base.m_PuppetRequestStore,
+                base.m_PuppetRequestStore, m_GhostFrameStore,
                 TargetSources{
                     .ReadMatrices = [&probe = base.m_RenderProbeService](std::uint32_t handle, auto& output) { return probe.ReadMirrorMatrices(handle, output); },
                     .ReadContext = [&probe = base.m_RenderProbeService, &clock = base.m_FrameClockReader]() { return probe.ReadContextView(clock.ReadOwnContext()); },
@@ -94,6 +95,9 @@ export namespace Engine::Render
 
         // The copies of the bytecode of the vertex shaders the game creates (IN.1 B).
         ShaderBytecodeStore m_ShaderBytecodeStore{};
+
+        // The ghosts of the theater (P6) the recipe emission draws in place of the copies of the clone.
+        GhostFrameStore m_GhostFrameStore{};
 
         // --- System ---
         InputService m_InputService;

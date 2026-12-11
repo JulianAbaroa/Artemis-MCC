@@ -14,5 +14,6 @@ export import :RecipeObjects;
 export import :GpuTiming;
 export import :ShaderDump;
 export import :InstanceVariants;
+export import :TheaterGhosts;
 export import :CloneService;
 export import :RecipeService;

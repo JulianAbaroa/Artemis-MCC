@@ -34,6 +34,8 @@ import DevTools.Viewer.Inspector.System;
 import DevTools.Viewer.Roster.System;
 import DevTools.Viewer.Scene.System;
 import DevTools.Viewer.Wall.System;
+import DevTools.Viewer.Theater.State;
+import DevTools.Viewer.Theater.System;
 import std;
 
 namespace
@@ -67,6 +69,7 @@ export namespace DevTools::Viewer
         using CollidableStore = DevTools::Viewer::Collidable::State::CollidableStore;
         using SelectionStore = DevTools::Viewer::Selection::State::SelectionStore;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
+        using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
         using LatencyStore = DevTools::Viewer::Latency::State::LatencyStore;
         using OverlayStore = DevTools::Viewer::Overlay::State::OverlayStore;
         using OptionsStore = DevTools::Viewer::Options::State::OptionsStore;
@@ -75,6 +78,7 @@ export namespace DevTools::Viewer
 
         using CameraService = DevTools::Viewer::Camera::System::CameraService;
         using DirectorService = DevTools::Viewer::Director::System::DirectorService;
+        using TheaterService = DevTools::Viewer::Theater::System::TheaterService;
         using CollidableSceneService = DevTools::Viewer::Collidable::System::CollidableSceneService;
         using WallCastService = DevTools::Viewer::Wall::System::WallCastService;
         using SelectionService = DevTools::Viewer::Selection::System::SelectionService;
@@ -94,6 +98,7 @@ export namespace DevTools::Viewer
             DevTools::Gui::Layer& gui,
             PreferencesService& preferences, const Blam::MapModel::World::System::Raycaster& raycaster, const Blam::Runtime::Object::State::ObjectTableStore& objectStore) :
             m_DirectorService(m_DirectorStore, service.m_Log),
+            m_TheaterService(service.m_Log, service.m_SettingsStore, m_TheaterStore, engine.m_GhostFrameStore),
             m_CameraService(m_CameraStore, engine.m_GameCameraService),
             m_CollidableSceneService(environment.m_CollidableService, m_CollidableStore),
             m_WallCastService(raycaster, objectStore, environment.m_CollidableService, m_DirectorStore),
@@ -125,6 +130,9 @@ export namespace DevTools::Viewer
 
             engine.m_RenderService.OnFrame([this, &gui, &engine, &service](const FrameContext&) {
                 engine.m_RenderProbeService.Sample(RenderProbePoint::Present, engine.m_FrameClockReader.ReadOwnContext(), engine.m_CaptureStore.GetThreadContext());
+
+                // The theater (P6) moves its clock and gives the recipe emission the ghosts of the frame that starts, with the Viewer active or not.
+                m_TheaterService.OnFrame();
 
                 // The director plays for the map that is loaded. Its file is loaded when the map changes and saved after every edit, here, so the panel
                 // works with the Viewer inactive too (VW.14).
@@ -254,9 +262,11 @@ export namespace DevTools::Viewer
         OptionsStore m_OptionsStore{};
         LatencyStore m_LatencyStore{};
         DirectorStore m_DirectorStore{};
+        TheaterStore m_TheaterStore{};
 
         // --- System ---
         DirectorService m_DirectorService;
+        TheaterService m_TheaterService;
         CameraService m_CameraService;
         CollidableSceneService m_CollidableSceneService;
         WallCastService m_WallCastService;

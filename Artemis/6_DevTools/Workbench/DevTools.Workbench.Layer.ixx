@@ -78,7 +78,7 @@ export namespace DevTools::Workbench
             m_SettingsUIService(service.m_SettingsStore, service.m_SettingsService, service.m_Log, m_HotkeyUIStore, preferences, m_SettingsUIStore),
             m_ViewerUIService(viewer.m_OptionsStore, viewer.m_CameraStore, service.m_ObservedPlayerStore, exportLayer.m_TickStore,
                 viewer.m_InspectorService, viewer.m_DirectorStore, engine.m_PuppetRequestStore, engine.m_PuppetStatusStore, engine.m_RenderProbeStore,
-                engine.m_DrawCaptureStore, engine.m_DrawCloneStore, engine.m_DrawRecipeStore),
+                engine.m_DrawCaptureStore, engine.m_DrawCloneStore, engine.m_DrawRecipeStore, viewer.m_TheaterStore),
             m_SimulationUIService(service.m_Log, service.m_TelemetryStore, engine.m_LifecycleStore, engine.m_MatchConfigStore,
                 engine.m_MatchConfigService, engine.m_MapVariantCatalogService, engine.m_MapVariantDecodeStore, engine.m_LocalUserStore,
                 engine.m_VirtualInputStore, engine.m_PlayerActionStore,

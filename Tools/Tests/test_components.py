@@ -747,7 +747,8 @@ PURE_ROOTS = {"Blam.Map", "Blam.MapModel", "Blam.Layout", "Blam.Runtime", "Perce
 # Views.Oracle.System: the oracle screen shows the pure comparison of the rays and its report (R3, D272, documented in the Views contract).
 # Control.Client.System: the Bench reads the AgentInput files of a scenario (ParseAgentInputLine, AreTickRangesOverlapping), pure functions over text.
 DEVTOOLS_PURE_SYSTEMS = {"Bridge.Codec.Dump.System", "Bridge.Codec.Flat.System", "Blam.Layout.Snapshot.System", "Perception.Collidable.System",
-                         "Blam.MapModel.Definitions.Reflect", "Views.View.System", "Control.Client.System", "Views.Oracle.System", "Blam.MapModel.World.System"}
+                         "Blam.MapModel.Definitions.Reflect", "Views.View.System", "Control.Client.System", "Views.Oracle.System", "Blam.MapModel.World.System",
+                         "Blam.Layout.Pose.System", "Blam.Runtime.Theater.System"}
 
 
 def DevToolsSources():

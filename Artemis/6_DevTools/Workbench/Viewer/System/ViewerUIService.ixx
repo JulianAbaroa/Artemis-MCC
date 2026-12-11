@@ -11,6 +11,8 @@ import DevTools.Viewer.Camera.State;
 import DevTools.Viewer.Director.Type;
 import DevTools.Viewer.Director.State;
 import DevTools.Viewer.Inspector.System;
+import DevTools.Viewer.Theater.Type;
+import DevTools.Viewer.Theater.State;
 import std;
 
 namespace
@@ -18,6 +20,9 @@ namespace
     using DevTools::Viewer::Options::Type::k_LayerCount;
 
     constexpr std::size_t k_SequenceNameSize{ 64 };
+
+    // The fields of the theater panel: a path and a map variant name.
+    constexpr std::size_t k_TheaterTextSize{ 512 };
 }
 
 export namespace DevTools::Workbench::Viewer::System
@@ -48,13 +53,15 @@ export namespace DevTools::Workbench::Viewer::System
         using CameraStore = DevTools::Viewer::Camera::State::CameraStore;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
         using InspectorService = DevTools::Viewer::Inspector::System::InspectorService;
+        using TheaterLoadRequest = DevTools::Viewer::Theater::Type::TheaterLoadRequest;
+        using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
 
     public:
         // Builds the tooltip of each layer from the flag table.
         ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
             InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore, PuppetStatusStore& puppetStatusStore,
             RenderProbeStore& renderProbeStore, DrawCaptureStore& drawCaptureStore, DrawCloneStore& drawCloneStore,
-            DrawRecipeStore& drawRecipeStore);
+            DrawRecipeStore& drawRecipeStore, TheaterStore& theaterStore);
         ~ViewerUIService() = default;
 
         ViewerUIService(const ViewerUIService&) = delete;
@@ -76,6 +83,13 @@ export namespace DevTools::Workbench::Viewer::System
         DrawCaptureStore& m_DrawCaptureStore;
         DrawCloneStore& m_DrawCloneStore;
         DrawRecipeStore& m_DrawRecipeStore;
+        TheaterStore& m_TheaterStore;
+
+        // What the theater panel will load: the outcome, the best N and the updates, and the texts of its fields.
+        TheaterLoadRequest m_TheaterRequest{};
+        std::array<char, k_TheaterTextSize> m_TheaterIndexPath{};
+        std::array<char, k_TheaterTextSize> m_TheaterPosesFolder{};
+        std::array<char, k_TheaterTextSize> m_TheaterMapVariant{};
 
         // The name typed for the next New or Rename of a sequence.
         std::array<char, k_SequenceNameSize> m_SequenceName{};
@@ -151,6 +165,10 @@ export namespace DevTools::Workbench::Viewer::System
         auto DrawDrawCapture() -> void;
         auto DrawDrawClone() -> void;
         auto DrawDrawRecipe() -> void;
+
+        // Draws the theater (P6, Diseno/27): the index and the folder of the poses, the filter, Load and Unload, what was loaded, the controls of the player (pause,
+        // speed, loop, seek, ghosts on) and what the recipe emission does with the ghosts.
+        auto DrawTheater() -> void;
 
         // Draws the checkbox of a flag that belongs to no layer.
         auto DrawFlag(Flag flag) -> void;

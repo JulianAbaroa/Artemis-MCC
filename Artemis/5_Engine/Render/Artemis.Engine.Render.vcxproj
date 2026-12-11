@@ -135,6 +135,10 @@
     <ClCompile Include="Window\System\InputService.cpp" />
     <ClCompile Include="Window\System\InputService.ixx" />
     <ClCompile Include="Window\Type\Engine.Render.Window.Type.ixx" />
+    <ClCompile Include="DrawCapture\System\DrawTheaterGhosts.cpp" />
+    <ClCompile Include="DrawCapture\System\DrawTheaterGhosts.ixx" />
+    <ClCompile Include="DrawCapture\State\GhostFrameStore.cpp" />
+    <ClCompile Include="DrawCapture\State\GhostFrameStore.ixx" />
   </ItemGroup>
   <ItemGroup>
     <None Include="CONTRACT.md" />
