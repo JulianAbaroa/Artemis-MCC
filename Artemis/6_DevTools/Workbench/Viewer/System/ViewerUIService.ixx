@@ -90,6 +90,7 @@ export namespace DevTools::Workbench::Viewer::System
         std::array<char, k_TheaterTextSize> m_TheaterIndexPath{};
         std::array<char, k_TheaterTextSize> m_TheaterPosesFolder{};
         std::array<char, k_TheaterTextSize> m_TheaterMapVariant{};
+        bool m_IsTheaterVariantFromGame{ true };
 
         // The name typed for the next New or Rename of a sequence.
         std::array<char, k_SequenceNameSize> m_SequenceName{};

@@ -58,6 +58,8 @@ export namespace DevTools::Viewer::Theater::Type
         bool Took{ false };
         bool Captured{ false };
         double Seconds{ 0.0 };
+        // When the run started on the clock of the training (StartRuns), in seconds.
+        double StartSeconds{ 0.0 };
         std::string MapVariantName{};
         std::size_t Samples{ 0 };
         // The poses cover the whole run, and no other file had its ticks.
@@ -85,6 +87,8 @@ export namespace DevTools::Viewer::Theater::Type
         std::vector<TheaterRunInfo> Runs{};
         // The longest run, in seconds of the clock.
         double Seconds{ 0.0 };
+        // The end of the last run on the clock of the training (the longest StartSeconds plus Seconds).
+        double RealSeconds{ 0.0 };
     };
 
     // A load: the summary and the poses of its runs, in the order of the summary. Reason says why nothing was loaded.
@@ -104,6 +108,8 @@ export namespace DevTools::Viewer::Theater::Type
         bool IsLoop{ true };
         // The recipe emission draws the ghosts. Off, it goes back to the copies of the clone.
         bool IsShowGhosts{ true };
+        // Each run starts when it started in the training (StartSeconds). Off, every run starts at 0.
+        bool IsRealTime{ true };
     };
 
     // Where the player is, published every frame.
@@ -116,6 +122,8 @@ export namespace DevTools::Viewer::Theater::Type
         std::uint32_t Missing{ 0 };
         std::uint32_t Ended{ 0 };
         std::uint32_t Objects{ 0 };
+        // Runs that have not started yet on the clock of the training.
+        std::uint32_t Waiting{ 0 };
     };
 
     struct TheaterStatus

@@ -41,6 +41,22 @@ export namespace DevTools::Viewer::Theater::System
     // of the run (ChooseGhostTeam) for its color.
     auto ToGhostFrame(std::span<const Blam::Runtime::Theater::Type::Run::RunPose> poses) -> Engine::Render::DrawCapture::Type::GhostFrame;
 
-    // return: How many runs play, are in a hole and ended, and the objects of the ones that play. Seconds and Length are left at 0.
+    // return: How many runs play, are in a hole and ended, and the objects of the ones that play. Seconds, Length and Waiting are left at 0.
     auto CountPlayback(std::span<const Blam::Runtime::Theater::Type::Run::RunPose> poses) -> Type::TheaterPlayback;
+
+    // Real time: the runs placed on the clock of the training, from the index alone (it has no wall clock). The game processes of a training (Pid) play side by
+    // side from 0. Inside one, its matches play one after the other in the order of MatchId, each as long as from its first TickStart to its last TickEnd among
+    // all the lines of the index, and a run starts at its TickStart inside its match.
+    // return: When each run starts, in seconds, in the order of runs. 0 for a run whose match has no valid line in the index.
+    auto StartRuns(std::span<const Blam::Runtime::Theater::Type::Index::IndexEntry> index, std::span<const Blam::Runtime::Theater::Type::Index::IndexEntry> runs)
+        -> std::vector<double>;
+
+    // return: The seconds of a run at a clock: the clock less its start in real time (none while it has not started), the clock itself otherwise.
+    auto RunSecondsAt(double clock, double start, bool isRealTime) -> std::optional<double>;
+
+    // return: How long the clock runs: until the last run ends in real time, until the longest run ends otherwise.
+    auto PlaybackLength(const Type::TheaterSummary& summary, bool isRealTime) -> double;
+
+    // return: The map variant a load filters by: the one of the game when asked for, else the one typed. Empty does not filter.
+    auto ChooseMapVariant(bool isFromGame, std::string_view game, std::string_view typed) -> std::string;
 }
