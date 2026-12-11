@@ -72,6 +72,21 @@ namespace DevTools::Viewer::Theater::System
         return filter;
     }
 
+    auto CleanPath(std::string_view text) -> std::string
+    {
+        const auto isSpace{ [](char letter) { return std::isspace(static_cast<unsigned char>(letter)) != 0; } };
+        while (!text.empty() && isSpace(text.front())) text.remove_prefix(1);
+        while (!text.empty() && isSpace(text.back())) text.remove_suffix(1);
+
+        if (text.size() >= 2 && text.front() == '"' && text.back() == '"')
+        {
+            text.remove_prefix(1);
+            text.remove_suffix(1);
+        }
+
+        return std::string{ text };
+    }
+
     auto ListPoseFiles(const std::filesystem::path& folder) -> std::vector<std::filesystem::path>
     {
         std::vector<std::filesystem::path> files{};
@@ -94,14 +109,20 @@ namespace DevTools::Viewer::Theater::System
         TheaterLibrary library{};
         try
         {
-            const std::filesystem::path folder{ request.PosesFolder.empty() ? defaultPoses : std::filesystem::path{ request.PosesFolder } };
-            library.Summary.IndexPath = request.IndexPath;
+            const std::string indexPath{ CleanPath(request.IndexPath) };
+            const std::string posesFolder{ CleanPath(request.PosesFolder) };
+            const std::filesystem::path folder{ posesFolder.empty() ? defaultPoses : std::filesystem::path{ posesFolder } };
+            library.Summary.IndexPath = indexPath;
             library.Summary.PosesFolder = folder.string();
 
-            const std::optional<std::string> text{ ReadText(std::filesystem::path{ request.IndexPath }) };
+            // note: The files are counted before the index is read, so a load that fails on the index still shows what the folder holds.
+            const std::vector<std::filesystem::path> paths{ ListPoseFiles(folder) };
+            library.Summary.PoseFiles = paths.size();
+
+            const std::optional<std::string> text{ ReadText(std::filesystem::path{ indexPath }) };
             if (!text)
             {
-                library.Reason = std::format("the index {} cannot be read.", request.IndexPath);
+                library.Reason = std::format("the index {} cannot be read.", indexPath);
                 return library;
             }
 
@@ -115,8 +136,6 @@ namespace DevTools::Viewer::Theater::System
             library.Summary.TrainingName = index.TrainingName;
             library.Summary.IndexLines = index.Entries.size();
 
-            const std::vector<std::filesystem::path> paths{ ListPoseFiles(folder) };
-            library.Summary.PoseFiles = paths.size();
             if (paths.empty())
             {
                 library.Reason = std::format("the folder {} has no .gpose files.", folder.string());

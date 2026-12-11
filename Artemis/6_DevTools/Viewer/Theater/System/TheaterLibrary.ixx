@@ -12,6 +12,9 @@ export namespace DevTools::Viewer::Theater::System
     // return: The filter of SelectRuns for a request: the outcome, the best N, the updates (0 does not limit that end) and the map variant by name.
     auto ToRunFilter(const Type::TheaterLoadRequest& request) -> Blam::Runtime::Theater::Type::Run::RunFilter;
 
+    // return: A path as typed or pasted, without the spaces around it and without one pair of double quotes around it (the Copy as path of Windows adds them).
+    auto CleanPath(std::string_view text) -> std::string;
+
     // return: The .gpose files of a folder (not of its subfolders), sorted by name. None when the folder cannot be read.
     auto ListPoseFiles(const std::filesystem::path& folder) -> std::vector<std::filesystem::path>;
 

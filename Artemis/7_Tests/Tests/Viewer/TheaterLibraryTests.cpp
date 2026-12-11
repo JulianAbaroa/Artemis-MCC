@@ -22,6 +22,7 @@ namespace
     using Blam::Runtime::Theater::Type::Run::RunPhase;
     using Blam::Runtime::Theater::Type::Run::RunPose;
     using DevTools::Viewer::Theater::State::TheaterStore;
+    using DevTools::Viewer::Theater::System::CleanPath;
     using DevTools::Viewer::Theater::System::CountPlayback;
     using DevTools::Viewer::Theater::System::ListPoseFiles;
     using DevTools::Viewer::Theater::System::LoadLibrary;
@@ -117,6 +118,16 @@ TEST(TheaterLibraryTests, OnlyTheRunsThatPlayBecomeGhosts)
     EXPECT_EQ(playback.Objects, 3u);
 }
 
+TEST(TheaterLibraryTests, APastedPathLosesItsQuotesAndSpaces)
+{
+    EXPECT_EQ(CleanPath("\"C:\\runs\\grab2_b6\\grab2_b6.gidx\""), "C:\\runs\\grab2_b6\\grab2_b6.gidx");
+    EXPECT_EQ(CleanPath("  C:\\Poses  "), "C:\\Poses");
+    EXPECT_EQ(CleanPath(" \"C:\\Poses\" "), "C:\\Poses");
+    EXPECT_EQ(CleanPath("\""), "\"");
+    EXPECT_EQ(CleanPath("\"\""), "");
+    EXPECT_EQ(CleanPath(""), "");
+}
+
 TEST(TheaterLibraryTests, TheFolderGivesItsPoseFilesByName)
 {
     const TemporaryFolder folder{ "List" };
@@ -136,11 +147,16 @@ TEST(TheaterLibraryTests, TheFolderGivesItsPoseFilesByName)
 TEST(TheaterLibraryTests, ALoadSaysWhyItGaveNothing)
 {
     const TemporaryFolder folder{ "Load" };
+    folder.Touch("run.gpose");
 
-    const TheaterLibrary noIndex{ LoadLibrary(TheaterLoadRequest{ .IndexPath = (folder.Path / "none.gidx").string() }, folder.Path) };
+    // A path pasted with its quotes is read without them, and the files of the folder are counted even when the index fails.
+    const std::string missing{ (folder.Path / "none.gidx").string() };
+    const TheaterLibrary noIndex{ LoadLibrary(TheaterLoadRequest{ .IndexPath = std::format("\"{}\"", missing) }, folder.Path) };
     EXPECT_FALSE(noIndex.Reason.empty());
     EXPECT_TRUE(noIndex.Recordings.empty());
+    EXPECT_EQ(noIndex.Summary.IndexPath, missing);
     EXPECT_EQ(noIndex.Summary.PosesFolder, folder.Path.string());
+    EXPECT_EQ(noIndex.Summary.PoseFiles, 1u);
 
     const std::filesystem::path index{ folder.Touch("broken.gidx", "this is not an index\n") };
     const TheaterLibrary broken{ LoadLibrary(TheaterLoadRequest{ .IndexPath = index.string(), .PosesFolder = (folder.Path / "poses").string() }, folder.Path) };
