@@ -21,6 +21,8 @@ namespace
     using Blam::Layout::Pose::Type::PoseObject;
     using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Layout::Pose::Type::PoseReaderState;
+    using Common::Engine::Type::k_TicksPerSecond;
+    using Blam::Runtime::Theater::Type::Index::IndexEntry;
     using Blam::Runtime::Theater::Type::Index::IndexFile;
     using Blam::Runtime::Theater::Type::Clock::TheaterClock;
     using Blam::Runtime::Theater::Type::Run::RunFilter;
@@ -39,6 +41,7 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
     using DevTools::Viewer::Theater::Type::TheaterRunInfo;
+    using DevTools::Viewer::Theater::Type::TheaterSummary;
     using Perception::Details::Type::ObjectiveDetail;
     using Perception::Details::Type::ObjectiveDetails;
 
@@ -188,10 +191,17 @@ namespace DevTools::Viewer::Theater::System
             library.Summary.Invalid = selection.Invalid;
 
             library.Recordings = Blam::Runtime::Theater::System::ReadRuns(selection.Runs, pointers, states);
-            for (const RunRecording& recording : library.Recordings)
+            std::vector<IndexEntry> entries{};
+            for (const RunRecording& recording : library.Recordings) entries.push_back(recording.Location.Entry);
+            const std::vector<double> starts{ StartRuns(index.Entries, entries) };
+
+            for (std::size_t i{ 0 }; i < library.Recordings.size(); ++i)
             {
-                library.Summary.Runs.push_back(ToRunInfo(recording));
-                library.Summary.Seconds = (std::max)(library.Summary.Seconds, library.Summary.Runs.back().Seconds);
+                TheaterRunInfo info{ ToRunInfo(library.Recordings[i]) };
+                info.StartSeconds = i < starts.size() ? starts[i] : 0.0;
+                library.Summary.Seconds = (std::max)(library.Summary.Seconds, info.Seconds);
+                library.Summary.RealSeconds = (std::max)(library.Summary.RealSeconds, info.StartSeconds + info.Seconds);
+                library.Summary.Runs.push_back(std::move(info));
             }
 
             if (library.Recordings.empty()) library.Reason = "no run of the index matches the filter and has poses in the folder.";
@@ -218,6 +228,74 @@ namespace DevTools::Viewer::Theater::System
         else if (wrapped.Seconds < 0.0) wrapped.Seconds = isLoop ? length : 0.0;
 
         return wrapped;
+    }
+
+    auto StartRuns(std::span<const IndexEntry> index, std::span<const IndexEntry> runs) -> std::vector<double>
+    {
+        // The first and last tick of each match of each process, from every valid line of the index.
+        struct MatchSpan
+        {
+            std::uint32_t First{ 0 };
+            std::uint32_t Last{ 0 };
+            double Start{ 0.0 };
+        };
+
+        std::map<std::pair<std::uint32_t, std::uint32_t>, MatchSpan> matches{};
+        for (const IndexEntry& entry : index)
+        {
+            if (entry.TickEnd < entry.TickStart) continue;
+
+            const auto [found, isNew]{ matches.try_emplace({ entry.Pid, entry.MatchId }, MatchSpan{ .First = entry.TickStart, .Last = entry.TickEnd }) };
+            if (isNew) continue;
+
+            found->second.First = (std::min)(found->second.First, entry.TickStart);
+            found->second.Last = (std::max)(found->second.Last, entry.TickEnd);
+        }
+
+        // note: The map is ordered by process and then by match, so the matches of one process are chained in order.
+        std::optional<std::uint32_t> pid{};
+        double next{ 0.0 };
+        for (auto& [key, span] : matches)
+        {
+            if (!pid || *pid != key.first) next = 0.0;
+
+            pid = key.first;
+            span.Start = next;
+            next += static_cast<double>(span.Last - span.First) / static_cast<double>(k_TicksPerSecond);
+        }
+
+        std::vector<double> starts{};
+        starts.reserve(runs.size());
+        for (const IndexEntry& run : runs)
+        {
+            const auto found{ matches.find({ run.Pid, run.MatchId }) };
+            if (found == matches.end() || run.TickStart < found->second.First)
+            {
+                starts.push_back(0.0);
+                continue;
+            }
+
+            starts.push_back(found->second.Start + (static_cast<double>(run.TickStart - found->second.First) / static_cast<double>(k_TicksPerSecond)));
+        }
+
+        return starts;
+    }
+
+    auto RunSecondsAt(double clock, double start, bool isRealTime) -> std::optional<double>
+    {
+        if (!isRealTime) return clock;
+        if (clock < start) return std::nullopt;
+        return clock - start;
+    }
+
+    auto PlaybackLength(const TheaterSummary& summary, bool isRealTime) -> double
+    {
+        return isRealTime ? summary.RealSeconds : summary.Seconds;
+    }
+
+    auto ChooseMapVariant(bool isFromGame, std::string_view game, std::string_view typed) -> std::string
+    {
+        return std::string{ isFromGame ? game : typed };
     }
 
     auto ChooseRecipeFlag(const ObjectiveDetails& objectives, const std::optional<Vec3>& near) -> std::uint32_t

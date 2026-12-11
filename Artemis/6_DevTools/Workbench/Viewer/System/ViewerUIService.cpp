@@ -89,6 +89,7 @@ namespace
     using Engine::Render::DrawCapture::System::DescribePassMark;
     using Engine::Render::DrawCapture::System::DescribeCaptureState;
     using Engine::Render::DrawCapture::System::IsCaptureRunning;
+    using DevTools::Viewer::Theater::System::ChooseMapVariant;
     using DevTools::Viewer::Theater::System::ChooseRecipeFlag;
     using Engine::Render::DrawCapture::Type::DrawCaptureFailure;
     using Engine::Render::DrawCapture::Type::DrawCaptureStatus;
@@ -1289,9 +1290,17 @@ namespace DevTools::Workbench::Viewer::System
             "default it is runs\\<name>\\<name>.gidx.");
         ImGui::InputText("Theater: poses folder", m_TheaterPosesFolder.data(), m_TheaterPosesFolder.size());
         StatusGuiService::ShowTooltip("The folder of the .gpose files. Empty: the Poses folder of the Artemis folder in LOCALAPPDATA, where the recorder writes.");
-        ImGui::InputText("Theater: map variant", m_TheaterMapVariant.data(), m_TheaterMapVariant.size());
-        StatusGuiService::ShowTooltip("Only the runs played on the map variant of this name (as the panel lists it below). Empty: every map variant. Load the same map "
-            "variant in the game, or the ghosts walk through other walls.");
+        ImGui::Checkbox("Theater: map variant of the game", &m_IsTheaterVariantFromGame);
+        StatusGuiService::ShowTooltip("Loads only the runs played on the map variant the game has loaded now. Off: the one typed below.");
+        const std::string gameVariant{ m_DirectorStore.GetMapName() };
+        if (m_IsTheaterVariantFromGame) ImGui::TextDisabled("map variant: %s", gameVariant.empty() ? "none loaded (every map variant)" : gameVariant.c_str());
+
+        {
+            DisabledScope typedVariant{ m_IsTheaterVariantFromGame, "Takes the map variant of the game: switch that off to type one." };
+            ImGui::InputText("Theater: map variant", m_TheaterMapVariant.data(), m_TheaterMapVariant.size());
+            typedVariant.Tooltip("Only the runs played on the map variant of this name (as the panel lists it below). Empty: every map variant. Load the same map "
+                "variant in the game, or the ghosts walk through other walls.");
+        }
 
         const std::array<const char*, 3> outcomes{ "any", "took a flag", "captured" };
         int outcome{ static_cast<int>(m_TheaterRequest.Outcome) };
@@ -1318,11 +1327,11 @@ namespace DevTools::Workbench::Viewer::System
             TheaterLoadRequest request{ m_TheaterRequest };
             request.IndexPath = m_TheaterIndexPath.data();
             request.PosesFolder = m_TheaterPosesFolder.data();
-            request.MapVariantName = m_TheaterMapVariant.data();
+            request.MapVariantName = ChooseMapVariant(m_IsTheaterVariantFromGame, gameVariant, m_TheaterMapVariant.data());
             m_TheaterStore.RequestLoad(std::move(request));
         }
         ImGui::EndDisabled();
-        StatusGuiService::ShowTooltip("Reads the index and the poses on a thread of their own. The runs then play at once, all from their start.");
+        StatusGuiService::ShowTooltip("Reads the index and the poses on a thread of their own. The runs then play at once, each from when it started in the training (Real time) or all from 0.");
 
         ImGui::SameLine();
         ImGui::BeginDisabled(status.State == TheaterLoadState::Empty);
@@ -1349,6 +1358,10 @@ namespace DevTools::Workbench::Viewer::System
         isChanged |= ImGui::Checkbox("Loop", &controls.IsLoop);
         ImGui::SameLine();
         isChanged |= ImGui::Checkbox("Draw ghosts", &controls.IsShowGhosts);
+        ImGui::SameLine();
+        isChanged |= ImGui::Checkbox("Real time", &controls.IsRealTime);
+        StatusGuiService::ShowTooltip("Each run starts when it started in the training: the game processes side by side, the matches of each one after the other. "
+            "Off: every run starts at 0.");
         StatusGuiService::ShowTooltip("The recipe emission draws one ghost per run in place of the copies of the clone. Needs a recipe and Emit on. Off: the copies come back.");
         isChanged |= ImGui::SliderFloat("Theater: speed", &controls.Speed, k_MinSpeed, k_MaxSpeed, "%.2fx");
         if (isChanged) m_TheaterStore.SetControls(controls);
@@ -1357,7 +1370,8 @@ namespace DevTools::Workbench::Viewer::System
         float seconds{ static_cast<float>(playback.Seconds) };
         if (ImGui::SliderFloat("Theater: time (s)", &seconds, 0.0f, static_cast<float>(playback.Length), "%.1f")) m_TheaterStore.RequestSeek(seconds);
 
-        ImGui::TextDisabled("runs: %u with poses, %u in a hole, %u ended; %u objects", playback.Playing, playback.Missing, playback.Ended, playback.Objects);
+        ImGui::TextDisabled("runs: %u with poses, %u in a hole, %u ended, %u not started yet; %u objects", playback.Playing, playback.Missing, playback.Ended,
+            playback.Waiting, playback.Objects);
 
         const DrawRecipeStatus recipe{ m_DrawRecipeStore.GetStatus() };
         if (!recipe.HasRecipe)
@@ -1390,8 +1404,9 @@ namespace DevTools::Workbench::Viewer::System
         {
             for (const TheaterRunInfo& run : summary.Runs)
             {
-                ImGui::TextDisabled("episode %llu, update %llu, player 0x%08X: return %.2f%s%s, %.1f s, %zu samples, %s%s%s%s", static_cast<unsigned long long>(run.Episode),
-                    static_cast<unsigned long long>(run.Update), run.Player, run.Return, run.Took ? ", took" : "", run.Captured ? ", captured" : "", run.Seconds, run.Samples,
+                ImGui::TextDisabled("episode %llu, update %llu, player 0x%08X: return %.2f%s%s, starts at %.1f s, %.1f s, %zu samples, %s%s%s%s",
+                    static_cast<unsigned long long>(run.Episode), static_cast<unsigned long long>(run.Update), run.Player, run.Return, run.Took ? ", took" : "",
+                    run.Captured ? ", captured" : "", run.StartSeconds, run.Seconds, run.Samples,
                     run.MapVariantName.empty() ? "map variant unknown" : run.MapVariantName.c_str(), run.IsComplete ? "" : ", incomplete", run.IsAmbiguous ? ", ambiguous" : "",
                     run.Errors > 0 ? ", blocks unread" : "");
             }

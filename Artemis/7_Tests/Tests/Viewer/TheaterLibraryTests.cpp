@@ -25,23 +25,29 @@ namespace
     using Blam::Layout::Pose::Type::PoseObject;
     using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Runtime::Theater::Type::Clock::TheaterClock;
+    using Blam::Runtime::Theater::Type::Index::IndexEntry;
     using Blam::Runtime::Theater::Type::Run::RunFilter;
     using Blam::Runtime::Theater::Type::Run::RunOutcome;
     using Blam::Runtime::Theater::Type::Run::RunPhase;
     using Blam::Runtime::Theater::Type::Run::RunPose;
     using DevTools::Viewer::Theater::State::TheaterStore;
     using DevTools::Viewer::Theater::System::ChooseGhostTeam;
+    using DevTools::Viewer::Theater::System::ChooseMapVariant;
     using DevTools::Viewer::Theater::System::ChooseRecipeFlag;
     using DevTools::Viewer::Theater::System::CleanPath;
     using DevTools::Viewer::Theater::System::CountPlayback;
     using DevTools::Viewer::Theater::System::ListPoseFiles;
     using DevTools::Viewer::Theater::System::LoadLibrary;
+    using DevTools::Viewer::Theater::System::PlaybackLength;
+    using DevTools::Viewer::Theater::System::RunSecondsAt;
+    using DevTools::Viewer::Theater::System::StartRuns;
     using DevTools::Viewer::Theater::System::ToGhostFrame;
     using DevTools::Viewer::Theater::System::ToRunFilter;
     using DevTools::Viewer::Theater::System::WrapClock;
     using DevTools::Viewer::Theater::Type::TheaterControls;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
+    using DevTools::Viewer::Theater::Type::TheaterSummary;
     using Engine::Render::DrawCapture::Type::GhostFrame;
     using Engine::Render::DrawCapture::Type::k_NoTeam;
     using Perception::Details::Type::ObjectiveDetail;
@@ -262,4 +268,44 @@ TEST(TheaterLibraryTests, TheStoreHandsEachRequestOnce)
     store.SetControls(TheaterControls{ .IsPaused = true, .Speed = 2.0f });
     EXPECT_TRUE(store.GetControls().IsPaused);
     EXPECT_FLOAT_EQ(store.GetControls().Speed, 2.0f);
+}
+
+TEST(TheaterLibraryTests, EachRunStartsWhenItStartedInTheTraining)
+{
+    // Process 7 played match 1 (ticks 600 to 1800, 20 s) and then match 2 (ticks 120 to 720, 10 s). Process 9 played at the same time, from 0.
+    const auto entry = [](std::uint32_t pid, std::uint32_t match, std::uint32_t start, std::uint32_t end) -> IndexEntry
+    {
+        return IndexEntry{ .Pid = pid, .MatchId = match, .TickStart = start, .TickEnd = end };
+    };
+    const std::vector<IndexEntry> index{ entry(7, 1, 600, 1200), entry(7, 1, 900, 1800), entry(7, 2, 120, 720), entry(9, 1, 300, 900), entry(7, 3, 500, 100) };
+
+    const std::vector<IndexEntry> runs{ entry(7, 1, 900, 1800), entry(7, 2, 120, 720), entry(7, 2, 420, 720), entry(9, 1, 300, 900), entry(8, 1, 0, 60) };
+    const std::vector<double> starts{ StartRuns(index, runs) };
+    ASSERT_EQ(starts.size(), 5u);
+    EXPECT_DOUBLE_EQ(starts[0], 5.0);
+    EXPECT_DOUBLE_EQ(starts[1], 20.0);
+    EXPECT_DOUBLE_EQ(starts[2], 25.0);
+    EXPECT_DOUBLE_EQ(starts[3], 0.0);
+
+    // A run whose match is not in the index starts at 0, and a line whose ticks go back is not a match.
+    EXPECT_DOUBLE_EQ(starts[4], 0.0);
+    EXPECT_DOUBLE_EQ(StartRuns(index, std::vector<IndexEntry>{ entry(7, 3, 500, 100) })[0], 0.0);
+}
+
+TEST(TheaterLibraryTests, ARunWaitsForItsStartInRealTime)
+{
+    EXPECT_FALSE(RunSecondsAt(4.0, 5.0, true).has_value());
+    EXPECT_DOUBLE_EQ(*RunSecondsAt(7.5, 5.0, true), 2.5);
+    EXPECT_DOUBLE_EQ(*RunSecondsAt(4.0, 5.0, false), 4.0);
+
+    const TheaterSummary summary{ .Seconds = 12.0, .RealSeconds = 40.0 };
+    EXPECT_DOUBLE_EQ(PlaybackLength(summary, true), 40.0);
+    EXPECT_DOUBLE_EQ(PlaybackLength(summary, false), 12.0);
+}
+
+TEST(TheaterLibraryTests, TheMapVariantComesFromTheGameWhenAskedFor)
+{
+    EXPECT_EQ(ChooseMapVariant(true, "B6", "Other"), "B6");
+    EXPECT_EQ(ChooseMapVariant(false, "B6", "Other"), "Other");
+    EXPECT_EQ(ChooseMapVariant(true, "", "Other"), "");
 }

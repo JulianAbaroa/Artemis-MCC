@@ -17,7 +17,6 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
     using DevTools::Viewer::Theater::Type::TheaterStatus;
-    using Blam::Runtime::Theater::Type::Run::RunRecording;
 
     using DevTools::Viewer::Theater::Type::k_MaxSpeed;
     using DevTools::Viewer::Theater::Type::k_MinSpeed;
@@ -75,7 +74,7 @@ namespace DevTools::Viewer::Theater::System
         }
 
         const TheaterControls controls{ m_TheaterStore.GetControls() };
-        const double length{ m_Library->Summary.Seconds };
+        const double length{ PlaybackLength(m_Library->Summary, controls.IsRealTime) };
         if (std::optional<double> seek{ m_TheaterStore.TakeSeekRequest() }) m_Clock = Blam::Runtime::Theater::System::Seek(m_Clock, *seek);
 
         m_Clock.IsPaused = controls.IsPaused;
@@ -83,15 +82,33 @@ namespace DevTools::Viewer::Theater::System
         m_Clock = WrapClock(Blam::Runtime::Theater::System::Advance(m_Clock, realSeconds), length, controls.IsLoop);
 
         // The poses are taken again only when the clock moved (or the ghosts were off): a paused run keeps the frame the recipe already has.
-        const bool isNew{ !m_PosedSeconds || *m_PosedSeconds != m_Clock.Seconds || !m_IsGhostsShown };
+        // note: Switching real time on or off moves every run, so it takes the poses again too.
+        const bool isNew{ !m_PosedSeconds || *m_PosedSeconds != m_Clock.Seconds || !m_IsGhostsShown || m_IsPosedRealTime != controls.IsRealTime };
         if (isNew)
         {
+            // In real time a run that has not started yet has no pose and no ghost.
             m_Poses.clear();
-            for (const RunRecording& recording : m_Library->Recordings) m_Poses.push_back(Blam::Runtime::Theater::System::PoseAt(recording, m_Clock.Seconds));
+            m_Waiting = 0;
+            const auto& runs{ m_Library->Summary.Runs };
+            for (std::size_t i{ 0 }; i < m_Library->Recordings.size(); ++i)
+            {
+                const double start{ i < runs.size() ? runs[i].StartSeconds : 0.0 };
+                const std::optional<double> seconds{ RunSecondsAt(m_Clock.Seconds, start, controls.IsRealTime) };
+                if (!seconds)
+                {
+                    ++m_Waiting;
+                    continue;
+                }
+
+                m_Poses.push_back(Blam::Runtime::Theater::System::PoseAt(m_Library->Recordings[i], *seconds));
+            }
+
             m_PosedSeconds = m_Clock.Seconds;
+            m_IsPosedRealTime = controls.IsRealTime;
         }
 
         TheaterPlayback playback{ CountPlayback(m_Poses) };
+        playback.Waiting = m_Waiting;
         playback.Seconds = m_Clock.Seconds;
         playback.Length = length;
         m_TheaterStore.PublishPlayback(playback);

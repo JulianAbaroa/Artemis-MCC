@@ -55,6 +55,9 @@ export namespace DevTools::Viewer::Theater::System
 
         // The seconds of the clock the last ghosts were made at: a paused clock does not make them again.
         std::optional<double> m_PosedSeconds{};
+        // Whether those ghosts were made in real time, and how many runs had not started then.
+        bool m_IsPosedRealTime{ true };
+        std::uint32_t m_Waiting{ 0 };
         bool m_IsGhostsShown{ false };
         bool m_IsFailed{ false };
 
