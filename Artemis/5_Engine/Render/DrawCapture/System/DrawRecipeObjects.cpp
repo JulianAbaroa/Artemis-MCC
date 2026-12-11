@@ -9,6 +9,7 @@ import :RecipeDecision;
 import :PaletteMap;
 import :CloneDecision;
 import :Segments;
+import :TheaterGhosts;
 
 import std;
 
@@ -31,6 +32,7 @@ namespace
     using Engine::Render::DrawCapture::Type::SetObject;
     using Engine::Render::DrawCapture::Type::ShadowCopyKey;
     using Engine::Render::DrawCapture::Type::TargetSet;
+    using Engine::Render::DrawCapture::Type::TeamColorMatch;
     using Engine::Render::DrawCapture::Type::WriteState;
 
     using Engine::Render::DrawCapture::Type::k_ConstantBufferSlots;
@@ -42,6 +44,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_ResourceSlots;
     using Engine::Render::DrawCapture::Type::k_SamplerSlots;
     using Engine::Render::DrawCapture::Type::k_TargetSlots;
+    using Engine::Render::DrawCapture::Type::k_TeamColorSlot;
     using Engine::Render::DrawCapture::Type::k_VertexBufferSlots;
 
     // The largest buffer that is copied whole to a constant buffer of ours (4096 constants).
@@ -550,6 +553,24 @@ namespace Engine::Render::DrawCapture::System
             draw.Palette.assign(AsBytes(bytes->second).begin(), AsBytes(bytes->second).end());
             draw.ObjectHandle = objects[static_cast<std::size_t>(match.Object)].Handle;
             draw.List = match.List;
+
+            // P6, team color: a pixel cb0 of our own (a whole write) that holds the team color of the target keeps its bytes, so a ghost of another team is drawn
+            // with a copy of it in its own color.
+            const auto& teamBinding{ record.PixelConstants[k_TeamColorSlot] };
+            if (draw.PixelConstants[k_TeamColorSlot] != nullptr && draw.PixelCount[k_TeamColorSlot] == 0 && teamBinding.State == WriteState::Hashed)
+            {
+                const auto teamBytes{ capture.Copies.find(ShadowCopyKey{ teamBinding.Buffer, teamBinding.Hash }) };
+                if (teamBytes != capture.Copies.end() && teamBytes->second.size() == teamBinding.ByteWidth)
+                {
+                    const TeamColorMatch team{ FindTeamColor(AsBytes(teamBytes->second)) };
+                    if (team.Slots != 0)
+                    {
+                        draw.TeamConstants.assign(AsBytes(teamBytes->second).begin(), AsBytes(teamBytes->second).end());
+                        draw.TeamSlots = team.Slots;
+                        draw.TeamOfConstants = team.Team;
+                    }
+                }
+            }
 
             recipe.CopyBytes += added;
             data.CopiedSlots += copied;

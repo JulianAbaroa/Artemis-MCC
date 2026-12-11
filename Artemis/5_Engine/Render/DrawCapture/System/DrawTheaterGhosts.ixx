@@ -27,4 +27,27 @@ export namespace Engine::Render::DrawCapture::System
     // return: The skins of a ghost for an owner, or null when its cell is empty or out of the table.
     auto FindGhostSkins(const Engine::Render::DrawCapture::Type::GhostSkinTable& table, std::size_t ghost, std::size_t owner)
         -> const std::vector<Engine::Render::DrawCapture::Type::SkinMatrix>*;
+
+    // Team color: the pixel cb0 of a spartan holds its team color at k_TeamColorOffsets. Pure.
+
+    // return: The color of a team from k_TeamColors, or none for a team that was not measured.
+    auto FindTeamRgb(std::uint8_t team) -> std::optional<std::array<float, 3>>;
+
+    // return: The offsets of k_TeamColorOffsets whose float3 is one of the colors of k_TeamColors (each within k_TeamColorTolerance), as bits, and the team of the
+    // first one. Bytes larger than k_MaxTeamConstantBytes, or a float3 that does not fit, hold none.
+    auto FindTeamColor(std::span<const std::byte> bytes) -> Engine::Render::DrawCapture::Type::TeamColorMatch;
+
+    // return: Whether a ghost of that team needs a recolored copy of the cb0: the cb0 holds the color (some slots), the team of the ghost was measured and it is not
+    // the team the cb0 already shows.
+    auto NeedsTeamColor(std::uint8_t slots, std::uint8_t constantsTeam, std::uint8_t ghostTeam) -> bool;
+
+    // Copies the bytes into the output and writes the color of the team at each offset of the slots. False (output untouched) when the team was not measured, the
+    // output is smaller than the bytes or no slot fits in them.
+    auto PatchTeamColor(std::span<const std::byte> bytes, std::uint8_t slots, std::uint8_t team, std::span<std::byte> output) -> bool;
+
+    // Fills the order with the indices of the ghosts, grouped by team (stable: the ghosts of one team keep their order), so a batch of instances shares one color.
+    auto OrderGhostsByTeam(std::span<const Engine::Render::DrawCapture::Type::GhostPose> ghosts, std::vector<std::uint32_t>& order) -> void;
+
+    // return: How many entries of the list from the index on name ghosts of the same team as the one at the index (0 when the index is past the end).
+    auto CountTeamRun(std::span<const Engine::Render::DrawCapture::Type::GhostPose> ghosts, std::span<const std::uint32_t> list, std::size_t from) -> std::size_t;
 }

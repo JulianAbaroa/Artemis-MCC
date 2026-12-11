@@ -1362,6 +1362,8 @@ namespace DevTools::Workbench::Viewer::System
         {
             ImGui::TextDisabled("recipe %s: %.0f ghosts per frame, %.0f ghost draws left out (no object of that definition); %u owners, %u without a definition tag",
                 recipe.IsTheater ? "draws the theater" : "draws the copies", recipe.TheaterGhostsPerFrame, recipe.TheaterMissingPerFrame, recipe.Owners, recipe.OwnersWithoutTag);
+            ImGui::TextDisabled("team color: %u draws of the recipe carry it, %.0f ghost draws per frame in the color of their team%s", recipe.TeamColorDraws,
+                recipe.TeamColoredPerFrame, recipe.TeamColorDraws == 0 ? " (none: every ghost keeps the color of the target)" : "");
         }
 
         if (ImGui::TreeNode("runs"))

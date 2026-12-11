@@ -12,6 +12,7 @@ import std;
 namespace
 {
     using Blam::Layout::Pose::Type::PoseObject;
+    using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Layout::Pose::Type::PoseReaderState;
     using Blam::Runtime::Theater::Type::Index::IndexFile;
     using Blam::Runtime::Theater::Type::Clock::TheaterClock;
@@ -24,6 +25,7 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostFrame;
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
+    using Engine::Render::DrawCapture::Type::k_NoTeam;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
@@ -204,6 +206,16 @@ namespace DevTools::Viewer::Theater::System
         return wrapped;
     }
 
+    auto ChooseGhostTeam(std::span<const PoseObject> objects) -> std::uint8_t
+    {
+        for (const PoseObject& object : objects)
+        {
+            if (object.Role == PoseRole::Biped) return object.Team;
+        }
+
+        return objects.empty() ? k_NoTeam : objects.front().Team;
+    }
+
     auto ToGhostFrame(std::span<const RunPose> poses) -> GhostFrame
     {
         GhostFrame frame{};
@@ -214,6 +226,7 @@ namespace DevTools::Viewer::Theater::System
             GhostPose ghost{};
             ghost.Objects.reserve(pose.Objects.size());
             for (const PoseObject& object : pose.Objects) ghost.Objects.push_back(GhostObject{ .DefinitionTag = object.DefinitionIndex, .Nodes = object.Nodes });
+            ghost.Team = ChooseGhostTeam(pose.Objects);
 
             frame.Ghosts.push_back(std::move(ghost));
         }

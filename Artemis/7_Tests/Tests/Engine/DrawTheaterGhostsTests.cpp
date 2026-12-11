@@ -15,19 +15,51 @@ namespace
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Engine::Render::DrawCapture::State::GhostFrameStore;
     using Engine::Render::DrawCapture::System::BuildGhostSkins;
+    using Engine::Render::DrawCapture::System::CountTeamRun;
     using Engine::Render::DrawCapture::System::FindGhostObject;
     using Engine::Render::DrawCapture::System::FindGhostSkins;
     using Engine::Render::DrawCapture::System::FindRecipeOwner;
+    using Engine::Render::DrawCapture::System::FindTeamColor;
+    using Engine::Render::DrawCapture::System::FindTeamRgb;
     using Engine::Render::DrawCapture::System::MakeRecipeOwners;
+    using Engine::Render::DrawCapture::System::NeedsTeamColor;
+    using Engine::Render::DrawCapture::System::OrderGhostsByTeam;
+    using Engine::Render::DrawCapture::System::PatchTeamColor;
     using Engine::Render::DrawCapture::Type::GhostFrame;
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
     using Engine::Render::DrawCapture::Type::GhostSkinTable;
     using Engine::Render::DrawCapture::Type::k_MaxGhosts;
+    using Engine::Render::DrawCapture::Type::k_MaxTeamConstantBytes;
+    using Engine::Render::DrawCapture::Type::k_NoTeam;
+    using Engine::Render::DrawCapture::Type::TeamColorMatch;
     using Engine::Render::DrawCapture::Type::ModeLayout;
     using Engine::Render::DrawCapture::Type::ModeStatus;
     using Engine::Render::DrawCapture::Type::RecipeOwner;
     using Engine::Render::DrawCapture::Type::SetObject;
+
+    // The pixel cb0 of a red spartan as color_diff.py found it (172, 6, 6 over 255 at +0x00 and +0x10), the rest some other constants.
+    constexpr std::array<float, 16> k_RedConstants{ 172.0f / 255.0f, 6.0f / 255.0f, 6.0f / 255.0f, 1.0f, 172.0f / 255.0f, 6.0f / 255.0f, 6.0f / 255.0f, 0.5f,
+        0.25f, 0.0f, 3.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f };
+
+    auto Bytes(std::span<const float> floats) -> std::vector<std::byte>
+    {
+        std::vector<std::byte> bytes(floats.size() * sizeof(float));
+        std::memcpy(bytes.data(), floats.data(), bytes.size());
+        return bytes;
+    }
+
+    auto FloatAt(std::span<const std::byte> bytes, std::size_t index) -> float
+    {
+        float value{ 0.0f };
+        std::memcpy(&value, bytes.data() + index * sizeof(float), sizeof(float));
+        return value;
+    }
+
+    auto TeamGhost(std::uint8_t team) -> GhostPose
+    {
+        return GhostPose{ .Team = team };
+    }
 
     constexpr std::uint32_t k_Spartan{ 0xE1000010 };
     constexpr std::uint32_t k_Rifle{ 0xE1000020 };
@@ -153,4 +185,86 @@ TEST(DrawTheaterGhostsTests, TheStoreHandsEachFrameOnceAndCapsTheGhosts)
     store.Clear();
     ASSERT_TRUE(store.CopyIfNewer(seen, copy));
     EXPECT_TRUE(copy.Ghosts.empty());
+}
+
+TEST(DrawTheaterGhostsTests, TheTeamColorIsFoundWhereTheShaderReadsIt)
+{
+    const std::vector<std::byte> red{ Bytes(k_RedConstants) };
+    const TeamColorMatch match{ FindTeamColor(red) };
+    EXPECT_EQ(match.Slots, 0b11u);
+    EXPECT_EQ(match.Team, 0u);
+
+    // Only the secondary holds it.
+    std::array<float, 16> secondary{ k_RedConstants };
+    secondary[0] = 0.9f;
+    EXPECT_EQ(FindTeamColor(Bytes(secondary)).Slots, 0b10u);
+
+    // A blue one, a cb0 with no team color, one too short for the secondary and one larger than the emitter recolors.
+    const std::array<float, 4> blue{ 10.0f / 255.0f, 45.0f / 255.0f, 153.0f / 255.0f, 1.0f };
+    const TeamColorMatch blueMatch{ FindTeamColor(Bytes(blue)) };
+    EXPECT_EQ(blueMatch.Slots, 0b01u);
+    EXPECT_EQ(blueMatch.Team, 1u);
+    const std::array<float, 8> none{ 0.5f, 0.5f, 0.5f, 1.0f, 0.1f, 0.2f, 0.3f, 1.0f };
+    EXPECT_EQ(FindTeamColor(Bytes(none)).Slots, 0u);
+    EXPECT_EQ(FindTeamColor(Bytes(none)).Team, k_NoTeam);
+    std::vector<std::byte> large(k_MaxTeamConstantBytes + 16);
+    std::memcpy(large.data(), red.data(), red.size());
+    EXPECT_EQ(FindTeamColor(large).Slots, 0u);
+
+    ASSERT_TRUE(FindTeamRgb(1).has_value());
+    EXPECT_FLOAT_EQ((*FindTeamRgb(1))[2], 153.0f / 255.0f);
+    EXPECT_FALSE(FindTeamRgb(2).has_value());
+    EXPECT_FALSE(FindTeamRgb(k_NoTeam).has_value());
+}
+
+TEST(DrawTheaterGhostsTests, AGhostOfTheOtherTeamGetsItsColorAndNothingElseChanges)
+{
+    // Only a ghost of a measured team that is not the one the cb0 shows needs a copy.
+    EXPECT_TRUE(NeedsTeamColor(0b11, 0, 1));
+    EXPECT_FALSE(NeedsTeamColor(0b11, 0, 0));
+    EXPECT_FALSE(NeedsTeamColor(0b11, 0, 4));
+    EXPECT_FALSE(NeedsTeamColor(0b11, 0, k_NoTeam));
+    EXPECT_FALSE(NeedsTeamColor(0, 0, 1));
+
+    const std::vector<std::byte> red{ Bytes(k_RedConstants) };
+    std::vector<std::byte> output(k_MaxTeamConstantBytes, std::byte{ 0x7F });
+    ASSERT_TRUE(PatchTeamColor(red, 0b11, 1, output));
+    EXPECT_FLOAT_EQ(FloatAt(output, 0), 10.0f / 255.0f);
+    EXPECT_FLOAT_EQ(FloatAt(output, 1), 45.0f / 255.0f);
+    EXPECT_FLOAT_EQ(FloatAt(output, 2), 153.0f / 255.0f);
+    EXPECT_FLOAT_EQ(FloatAt(output, 3), 1.0f);
+    EXPECT_FLOAT_EQ(FloatAt(output, 4), 10.0f / 255.0f);
+    EXPECT_FLOAT_EQ(FloatAt(output, 6), 153.0f / 255.0f);
+    EXPECT_FLOAT_EQ(FloatAt(output, 7), 0.5f);
+    EXPECT_FLOAT_EQ(FloatAt(output, 10), 3.0f);
+
+    // Only the slots asked for change.
+    ASSERT_TRUE(PatchTeamColor(red, 0b10, 1, output));
+    EXPECT_FLOAT_EQ(FloatAt(output, 0), 172.0f / 255.0f);
+    EXPECT_FLOAT_EQ(FloatAt(output, 4), 10.0f / 255.0f);
+
+    // A team that was not measured, an output too small or slots that do not fit leave the output as it was.
+    std::vector<std::byte> untouched(k_MaxTeamConstantBytes, std::byte{ 0x7F });
+    EXPECT_FALSE(PatchTeamColor(red, 0b11, 5, untouched));
+    std::vector<std::byte> small(16);
+    EXPECT_FALSE(PatchTeamColor(red, 0b11, 1, small));
+    EXPECT_FALSE(PatchTeamColor(std::span<const std::byte>{ red.data(), 8 }, 0b11, 1, untouched));
+    EXPECT_EQ(untouched[0], std::byte{ 0x7F });
+}
+
+TEST(DrawTheaterGhostsTests, TheGhostsGoInRunsOfOneTeam)
+{
+    const std::vector<GhostPose> ghosts{ TeamGhost(1), TeamGhost(0), TeamGhost(1), TeamGhost(k_NoTeam), TeamGhost(0) };
+    std::vector<std::uint32_t> order{ 9, 9 };
+    OrderGhostsByTeam(ghosts, order);
+    EXPECT_EQ(order, (std::vector<std::uint32_t>{ 1, 4, 0, 2, 3 }));
+
+    EXPECT_EQ(CountTeamRun(ghosts, order, 0), 2u);
+    EXPECT_EQ(CountTeamRun(ghosts, order, 1), 1u);
+    EXPECT_EQ(CountTeamRun(ghosts, order, 2), 2u);
+    EXPECT_EQ(CountTeamRun(ghosts, order, 4), 1u);
+    EXPECT_EQ(CountTeamRun(ghosts, order, 5), 0u);
+
+    // A list cut short (fewer ghosts allowed) ends the run there.
+    EXPECT_EQ(CountTeamRun(ghosts, std::span<const std::uint32_t>{ order }.first(3), 2), 1u);
 }
