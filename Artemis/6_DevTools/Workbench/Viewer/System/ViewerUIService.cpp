@@ -1299,7 +1299,10 @@ namespace DevTools::Workbench::Viewer::System
 
         int best{ static_cast<int>(m_TheaterRequest.Best) };
         if (ImGui::SliderInt("Theater: best runs", &best, 1, static_cast<int>(k_MaxGhostRuns))) m_TheaterRequest.Best = static_cast<std::uint32_t>(best);
-        StatusGuiService::ShowTooltip("Loads the best this many runs by return, after the outcome, the updates and the map variant.");
+        StatusGuiService::ShowTooltip("Loads the best this many runs by return, after the outcome, the updates and the map variant. Ctrl+click to type a number.");
+        ImGui::SameLine();
+        if (ImGui::Button("All##TheaterBest")) m_TheaterRequest.Best = k_MaxGhostRuns;
+        StatusGuiService::ShowTooltip("Asks for every run of the filter, up to the most ghosts the recipe draws at once (256), best first.");
 
         std::array<int, 2> updates{ static_cast<int>(m_TheaterRequest.FirstUpdate), static_cast<int>(m_TheaterRequest.LastUpdate) };
         if (ImGui::InputInt2("Theater: updates (0 = no limit)", updates.data()))

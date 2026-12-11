@@ -14,8 +14,8 @@ export namespace DevTools::Viewer::Theater::Type
     // The runs the panel loads when nothing else is asked: the best this many of the filter.
     inline constexpr std::uint32_t k_DefaultBest{ 8 };
 
-    // The most runs the panel offers to load at once.
-    inline constexpr std::uint32_t k_MaxGhostRuns{ 64 };
+    // The most runs the panel offers to load at once: as many ghosts as the recipe draws (k_MaxGhosts of Engine.Render.DrawCapture.Type).
+    inline constexpr std::uint32_t k_MaxGhostRuns{ 256 };
 
     // The slowest and the fastest speed of the player.
     inline constexpr float k_MinSpeed{ 0.1f };
