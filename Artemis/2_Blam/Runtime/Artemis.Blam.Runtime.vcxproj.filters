@@ -19,6 +19,15 @@
     <Filter Include="Pose\System">
       <UniqueIdentifier>{89f3b4fd-787c-5539-85ae-d5493e196e4f}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Theater">
+      <UniqueIdentifier>{d0ec4649-92bd-4bdd-b361-4b4506dc043d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Theater\System">
+      <UniqueIdentifier>{844ea422-06e1-41e2-83d8-cd8468d52d3c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Theater\Type">
+      <UniqueIdentifier>{09ae2525-f47b-4ce5-8a5a-0a3efe157f82}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Interaction">
       <UniqueIdentifier>{a5ca96b4-d973-48b8-b6c0-ea7328c84943}</UniqueIdentifier>
     </Filter>
@@ -95,6 +104,24 @@
     </ClCompile>
     <ClCompile Include="Pose\System\Blam.Runtime.Pose.System.ixx">
       <Filter>Pose\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\System\Blam.Runtime.Theater.System.cpp">
+      <Filter>Theater\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\System\Blam.Runtime.Theater.System.ixx">
+      <Filter>Theater\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\Blam.Runtime.Theater.Type.ixx">
+      <Filter>Theater</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\Type\TheaterClock.ixx">
+      <Filter>Theater\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\Type\TheaterIndex.ixx">
+      <Filter>Theater\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\Type\TheaterRun.ixx">
+      <Filter>Theater\Type</Filter>
     </ClCompile>
     <ClCompile Include="Interaction\State\InteractionStore.cpp">
       <Filter>Interaction\State</Filter>

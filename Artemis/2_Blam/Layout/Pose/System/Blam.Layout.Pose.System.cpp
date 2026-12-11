@@ -4,6 +4,7 @@ module;
 
 module Blam.Layout.Pose.System;
 
+import Common.Math.System;
 import Common.Stream.System;
 import Blam.Layout.Object.Type;
 import std;
@@ -181,11 +182,6 @@ namespace
         return static_cast<std::int32_t>(std::clamp(steps, -2147483648.0, 2147483647.0));
     }
 
-    auto DequantizePosition(std::int32_t steps) -> float
-    {
-        return static_cast<float>(static_cast<double>(steps) / k_PositionStepsPerUnit);
-    }
-
     auto QuantizeComponent(double value) -> std::uint16_t
     {
         const double code{ std::round((value + k_RotationComponentLimit) / (2.0 * k_RotationComponentLimit) * k_RotationCodeMax) };
@@ -256,7 +252,10 @@ namespace
             BoneMatrix& matrix{ object.Nodes[node] };
             matrix.Scale = quantized.Scales.empty() ? 1.0f : quantized.Scales[node];
             matrix.Rotation = Blam::Layout::Pose::System::DequantizeRotation(quantized.Rotations[node]);
-            for (std::size_t axis{ 0 }; axis < k_Axes; ++axis) matrix.Translation[axis] = DequantizePosition(quantized.Positions[node][axis]);
+            for (std::size_t axis{ 0 }; axis < k_Axes; ++axis)
+            {
+                matrix.Translation[axis] = Blam::Layout::Pose::System::DequantizePosition(quantized.Positions[node][axis]);
+            }
         }
 
         return object;
@@ -844,75 +843,7 @@ namespace Blam::Layout::Pose::System
 {
     auto QuantizeRotation(const std::array<float, 9>& rotation) -> Type::QuantizedRotation
     {
-        // basis[axis] is the image of the local axis (a row of the matrix), unit length.
-        std::array<std::array<double, 3>, 3> basis{};
-        for (std::size_t axis{ 0 }; axis < 3; ++axis)
-        {
-            std::array<double, 3> vector{ rotation[axis * 3], rotation[(axis * 3) + 1], rotation[(axis * 3) + 2] };
-            const double length{ std::sqrt((vector[0] * vector[0]) + (vector[1] * vector[1]) + (vector[2] * vector[2])) };
-            if (!std::isfinite(length) || length < 1e-12)
-            {
-                vector = { 0.0, 0.0, 0.0 };
-                vector[axis] = 1.0;
-            }
-            else
-            {
-                for (double& component : vector) component /= length;
-            }
-            basis[axis] = vector;
-        }
-
-        // The matrix R has the basis vectors as columns: R(row, column) = basis[column][row].
-        const auto r{ [&](std::size_t row, std::size_t column) { return basis[column][row]; } };
-        const double trace{ r(0, 0) + r(1, 1) + r(2, 2) };
-        double w{};
-        double x{};
-        double y{};
-        double z{};
-
-        if (trace > 0.0)
-        {
-            const double s{ std::sqrt(trace + 1.0) * 2.0 };
-            w = 0.25 * s;
-            x = (r(2, 1) - r(1, 2)) / s;
-            y = (r(0, 2) - r(2, 0)) / s;
-            z = (r(1, 0) - r(0, 1)) / s;
-        }
-        else if (r(0, 0) > r(1, 1) && r(0, 0) > r(2, 2))
-        {
-            const double s{ std::sqrt(1.0 + r(0, 0) - r(1, 1) - r(2, 2)) * 2.0 };
-            w = (r(2, 1) - r(1, 2)) / s;
-            x = 0.25 * s;
-            y = (r(0, 1) + r(1, 0)) / s;
-            z = (r(0, 2) + r(2, 0)) / s;
-        }
-        else if (r(1, 1) > r(2, 2))
-        {
-            const double s{ std::sqrt(1.0 + r(1, 1) - r(0, 0) - r(2, 2)) * 2.0 };
-            w = (r(0, 2) - r(2, 0)) / s;
-            x = (r(0, 1) + r(1, 0)) / s;
-            y = 0.25 * s;
-            z = (r(1, 2) + r(2, 1)) / s;
-        }
-        else
-        {
-            const double s{ std::sqrt(1.0 + r(2, 2) - r(0, 0) - r(1, 1)) * 2.0 };
-            w = (r(1, 0) - r(0, 1)) / s;
-            x = (r(0, 2) + r(2, 0)) / s;
-            y = (r(1, 2) + r(2, 1)) / s;
-            z = 0.25 * s;
-        }
-
-        std::array<double, 4> quaternion{ x, y, z, w };
-        const double norm{ std::sqrt((x * x) + (y * y) + (z * z) + (w * w)) };
-        if (!std::isfinite(norm) || norm < 1e-12)
-        {
-            quaternion = { 0.0, 0.0, 0.0, 1.0 };
-        }
-        else
-        {
-            for (double& component : quaternion) component /= norm;
-        }
+        const std::array<double, 4> quaternion{ Common::Math::System::QuaternionOfRotation(rotation) };
 
         std::size_t largest{ 0 };
         for (std::size_t index{ 1 }; index < 4; ++index)
@@ -932,7 +863,7 @@ namespace Blam::Layout::Pose::System
         return quantized;
     }
 
-    auto DequantizeRotation(const Type::QuantizedRotation& rotation) -> std::array<float, 9>
+    auto DequantizeQuaternion(const Type::QuantizedRotation& rotation) -> std::array<double, 4>
     {
         const std::size_t largest{ static_cast<std::size_t>(rotation.Largest & k_LargestMask) };
         std::array<double, 4> quaternion{};
@@ -947,24 +878,17 @@ namespace Blam::Layout::Pose::System
         }
         quaternion[largest] = std::sqrt((std::max)(0.0, 1.0 - sum));
 
-        const double x{ quaternion[0] };
-        const double y{ quaternion[1] };
-        const double z{ quaternion[2] };
-        const double w{ quaternion[3] };
+        return quaternion;
+    }
 
-        // R(row, column), and the matrix keeps the columns (the basis vectors) one after the other.
-        const std::array<std::array<double, 3>, 3> r{ {
-            { 1.0 - (2.0 * ((y * y) + (z * z))), 2.0 * ((x * y) - (z * w)), 2.0 * ((x * z) + (y * w)) },
-            { 2.0 * ((x * y) + (z * w)), 1.0 - (2.0 * ((x * x) + (z * z))), 2.0 * ((y * z) - (x * w)) },
-            { 2.0 * ((x * z) - (y * w)), 2.0 * ((y * z) + (x * w)), 1.0 - (2.0 * ((x * x) + (y * y))) } } };
+    auto DequantizeRotation(const Type::QuantizedRotation& rotation) -> std::array<float, 9>
+    {
+        return Common::Math::System::RotationOfQuaternion(Blam::Layout::Pose::System::DequantizeQuaternion(rotation));
+    }
 
-        std::array<float, 9> matrix{};
-        for (std::size_t column{ 0 }; column < 3; ++column)
-        {
-            for (std::size_t row{ 0 }; row < 3; ++row) matrix[(column * 3) + row] = static_cast<float>(r[row][column]);
-        }
-
-        return matrix;
+    auto DequantizePosition(std::int32_t steps) -> float
+    {
+        return static_cast<float>(static_cast<double>(steps) / k_PositionStepsPerUnit);
     }
 
     auto Quantize(const Type::PoseFrame& frame) -> Type::QuantizedPoseFrame

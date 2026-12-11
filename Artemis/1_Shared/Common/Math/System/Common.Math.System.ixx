@@ -37,6 +37,19 @@ export namespace Common::Math::System
     // Returns the vector rotated by a unit quaternion (x, y, z, w).
     auto Rotate(const Vec4& quaternion, const Vec3& v) -> Vec3;
 
+    // Returns the unit quaternion (x, y, z, w) of a rotation given by its three basis vectors one after the other (the layout of the Rotation of a
+    // BoneMatrix).
+    // note: Each basis vector is made unit first, so a scale in them does not matter. One that is not finite or has no length is taken as its axis,
+    // and a quaternion that cannot be normalized gives the identity. In double, so the .gpose (D429) loses nothing to it before it rounds.
+    auto QuaternionOfRotation(const std::array<float, 9>& rotation) -> std::array<double, 4>;
+
+    // Returns the rotation of a unit quaternion (x, y, z, w), laid out as in QuaternionOfRotation.
+    auto RotationOfQuaternion(const std::array<double, 4>& quaternion) -> std::array<float, 9>;
+
+    // Returns the unit quaternion a fraction of the way from a to b along the shorter arc (slerp): 0 gives a, 1 gives b or -b (the same rotation).
+    // note: Quaternions this close (cosine above 0.9995) are blended in a line and normalized, where the sine of the angle is too small to divide by.
+    auto Slerp(const std::array<double, 4>& a, const std::array<double, 4>& b, double fraction) -> std::array<double, 4>;
+
     // Returns the distance between two points.
     auto Distance(const Vec3& a, const Vec3& b) -> float;
 
