@@ -1328,6 +1328,7 @@ namespace DevTools::Workbench::Viewer::System
             request.IndexPath = m_TheaterIndexPath.data();
             request.PosesFolder = m_TheaterPosesFolder.data();
             request.MapVariantName = ChooseMapVariant(m_IsTheaterVariantFromGame, gameVariant, m_TheaterMapVariant.data());
+            request.IsMapVariantFromGame = m_IsTheaterVariantFromGame;
             m_TheaterStore.RequestLoad(std::move(request));
         }
         ImGui::EndDisabled();
@@ -1347,6 +1348,10 @@ namespace DevTools::Workbench::Viewer::System
                 summary.PoseFiles, summary.UnreadFiles, summary.CutFiles, summary.PosesFolder.c_str());
             ImGui::TextDisabled("left out: %zu by the filter, %zu without poses, %zu on another map variant, %zu invalid", summary.Filtered, summary.WithoutPoses,
                 summary.OtherMapVariant, summary.Invalid);
+            if (!summary.DroppedMapVariant.empty())
+            {
+                ImGui::TextDisabled("no run has the map variant of the game (%s), so every run is shown with its own", summary.DroppedMapVariant.c_str());
+            }
         }
 
         if (status.State != TheaterLoadState::Loaded) return;
