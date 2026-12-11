@@ -38,6 +38,8 @@ export namespace DevTools::Viewer::Theater::Type
         std::uint64_t LastUpdate{ 0 };
         // Only the runs played on the map variant of this name.
         std::string MapVariantName{};
+        // The name is the one of the game: when no run has it, the load shows every run (ShouldDropGameVariant).
+        bool IsMapVariantFromGame{ false };
     };
 
     enum class TheaterLoadState : std::uint8_t
@@ -84,6 +86,8 @@ export namespace DevTools::Viewer::Theater::Type
         std::size_t WithoutPoses{ 0 };
         std::size_t OtherMapVariant{ 0 };
         std::size_t Invalid{ 0 };
+        // The map variant of the game that no run had, so the load showed every run. Empty when it did not.
+        std::string DroppedMapVariant{};
         std::vector<TheaterRunInfo> Runs{};
         // The longest run, in seconds of the clock.
         double Seconds{ 0.0 };

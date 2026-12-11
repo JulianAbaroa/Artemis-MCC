@@ -184,7 +184,15 @@ namespace DevTools::Viewer::Theater::System
                 pointers.push_back(stream);
             }
 
-            const RunSelection selection{ Blam::Runtime::Theater::System::SelectRuns(index.Entries, states, ToRunFilter(request)) };
+            RunSelection selection{ Blam::Runtime::Theater::System::SelectRuns(index.Entries, states, ToRunFilter(request)) };
+            if (ShouldDropGameVariant(request, selection.Runs.size(), selection.OtherMapVariant))
+            {
+                RunFilter filter{ ToRunFilter(request) };
+                filter.MapVariantName.clear();
+                selection = Blam::Runtime::Theater::System::SelectRuns(index.Entries, states, filter);
+                library.Summary.DroppedMapVariant = request.MapVariantName;
+            }
+
             library.Summary.Filtered = selection.Filtered;
             library.Summary.WithoutPoses = selection.WithoutPoses;
             library.Summary.OtherMapVariant = selection.OtherMapVariant;
@@ -291,6 +299,11 @@ namespace DevTools::Viewer::Theater::System
     auto PlaybackLength(const TheaterSummary& summary, bool isRealTime) -> double
     {
         return isRealTime ? summary.RealSeconds : summary.Seconds;
+    }
+
+    auto ShouldDropGameVariant(const TheaterLoadRequest& request, std::size_t runs, std::size_t otherMapVariant) -> bool
+    {
+        return request.IsMapVariantFromGame && !request.MapVariantName.empty() && runs == 0 && otherMapVariant != 0;
     }
 
     auto ChooseMapVariant(bool isFromGame, std::string_view game, std::string_view typed) -> std::string

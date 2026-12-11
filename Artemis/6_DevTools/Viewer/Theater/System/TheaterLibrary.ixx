@@ -59,4 +59,7 @@ export namespace DevTools::Viewer::Theater::System
 
     // return: The map variant a load filters by: the one of the game when asked for, else the one typed. Empty does not filter.
     auto ChooseMapVariant(bool isFromGame, std::string_view game, std::string_view typed) -> std::string;
+
+    // return: The load filtered by the map variant of the game, found no run, and left some out as another map variant: it loads again with no filter.
+    auto ShouldDropGameVariant(const Type::TheaterLoadRequest& request, std::size_t runs, std::size_t otherMapVariant) -> bool;
 }

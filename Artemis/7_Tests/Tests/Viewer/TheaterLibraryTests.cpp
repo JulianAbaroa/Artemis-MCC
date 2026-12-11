@@ -40,6 +40,7 @@ namespace
     using DevTools::Viewer::Theater::System::LoadLibrary;
     using DevTools::Viewer::Theater::System::PlaybackLength;
     using DevTools::Viewer::Theater::System::RunSecondsAt;
+    using DevTools::Viewer::Theater::System::ShouldDropGameVariant;
     using DevTools::Viewer::Theater::System::StartRuns;
     using DevTools::Viewer::Theater::System::ToGhostFrame;
     using DevTools::Viewer::Theater::System::ToRunFilter;
@@ -308,4 +309,15 @@ TEST(TheaterLibraryTests, TheMapVariantComesFromTheGameWhenAskedFor)
     EXPECT_EQ(ChooseMapVariant(true, "B6", "Other"), "B6");
     EXPECT_EQ(ChooseMapVariant(false, "B6", "Other"), "Other");
     EXPECT_EQ(ChooseMapVariant(true, "", "Other"), "");
+}
+
+TEST(TheaterLibraryTests, TheGameVariantIsDroppedOnlyWhenItLeavesOutEveryRun)
+{
+    TheaterLoadRequest request{ .MapVariantName = "B6", .IsMapVariantFromGame = true };
+    EXPECT_TRUE(ShouldDropGameVariant(request, 0, 3));
+    EXPECT_FALSE(ShouldDropGameVariant(request, 2, 3));
+    EXPECT_FALSE(ShouldDropGameVariant(request, 0, 0));
+
+    request.IsMapVariantFromGame = false;
+    EXPECT_FALSE(ShouldDropGameVariant(request, 0, 3));
 }
