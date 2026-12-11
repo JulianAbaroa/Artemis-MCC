@@ -32,7 +32,9 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostFrame;
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
+    using Engine::Render::DrawCapture::Type::k_MaxGhosts;
     using Engine::Render::DrawCapture::Type::k_NoTeam;
+    using DevTools::Viewer::Theater::Type::k_MaxGhostRuns;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
@@ -75,6 +77,9 @@ namespace
 
 namespace DevTools::Viewer::Theater::System
 {
+    // The panel never asks for more runs than the recipe can draw as ghosts.
+    static_assert(k_MaxGhostRuns <= k_MaxGhosts);
+
     auto ToRunFilter(const TheaterLoadRequest& request) -> RunFilter
     {
         RunFilter filter{ .Outcome = request.Outcome, .MapVariantName = request.MapVariantName, .Best = request.Best };
