@@ -16,12 +16,14 @@ namespace
 {
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Layout::Pose::Type::PoseObject;
+    using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Runtime::Theater::Type::Clock::TheaterClock;
     using Blam::Runtime::Theater::Type::Run::RunFilter;
     using Blam::Runtime::Theater::Type::Run::RunOutcome;
     using Blam::Runtime::Theater::Type::Run::RunPhase;
     using Blam::Runtime::Theater::Type::Run::RunPose;
     using DevTools::Viewer::Theater::State::TheaterStore;
+    using DevTools::Viewer::Theater::System::ChooseGhostTeam;
     using DevTools::Viewer::Theater::System::CleanPath;
     using DevTools::Viewer::Theater::System::CountPlayback;
     using DevTools::Viewer::Theater::System::ListPoseFiles;
@@ -33,6 +35,7 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using Engine::Render::DrawCapture::Type::GhostFrame;
+    using Engine::Render::DrawCapture::Type::k_NoTeam;
 
     auto Pose(RunPhase phase, std::vector<std::uint32_t> tags) -> RunPose
     {
@@ -116,6 +119,25 @@ TEST(TheaterLibraryTests, OnlyTheRunsThatPlayBecomeGhosts)
     EXPECT_EQ(playback.Missing, 1u);
     EXPECT_EQ(playback.Ended, 1u);
     EXPECT_EQ(playback.Objects, 3u);
+}
+
+TEST(TheaterLibraryTests, AGhostTakesTheTeamOfItsBiped)
+{
+    // The weapon comes first in the run, but the team is the one of the biped.
+    const std::vector<PoseObject> objects{ PoseObject{ .Role = PoseRole::Child, .Team = 3 }, PoseObject{ .Role = PoseRole::Biped, .Team = 1 } };
+    EXPECT_EQ(ChooseGhostTeam(objects), 1u);
+
+    // Without a biped the first object says it, and without objects the team is not known.
+    const std::vector<PoseObject> flag{ PoseObject{ .Role = PoseRole::World, .Team = 0 } };
+    EXPECT_EQ(ChooseGhostTeam(flag), 0u);
+    EXPECT_EQ(ChooseGhostTeam(std::span<const PoseObject>{}), k_NoTeam);
+
+    RunPose blue{ Pose(RunPhase::Playing, { 0xE1000010 }) };
+    blue.Objects[0].Role = PoseRole::Biped;
+    blue.Objects[0].Team = 1;
+    const GhostFrame frame{ ToGhostFrame(std::vector<RunPose>{ blue }) };
+    ASSERT_EQ(frame.Ghosts.size(), 1u);
+    EXPECT_EQ(frame.Ghosts[0].Team, 1u);
 }
 
 TEST(TheaterLibraryTests, APastedPathLosesItsQuotesAndSpaces)

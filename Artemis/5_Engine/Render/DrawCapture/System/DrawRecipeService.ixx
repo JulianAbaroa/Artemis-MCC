@@ -159,6 +159,11 @@ export namespace Engine::Render::DrawCapture::System
         GhostSkinTable m_GhostSkins{};
         std::vector<std::uint32_t> m_GhostList{};
 
+        // P6, team color: the ghosts of the frame in the order by team, and the dynamic buffer the recolored pixel cb0 goes in.
+        std::vector<std::uint32_t> m_GhostOrder{};
+        ComPtr<ID3D11Buffer> m_TeamBuffer{};
+        bool m_IsTeamBufferFailed{ false };
+
         // The switches of the panel, copied when their version changes, and the note of the last recipe that was refused.
         Engine::Render::DrawCapture::Type::RecipeSwitches m_Switches{};
         std::uint64_t m_SwitchVersion{ (std::numeric_limits<std::uint64_t>::max)() };

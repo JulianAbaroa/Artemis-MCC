@@ -13,6 +13,39 @@ namespace
     using Engine::Render::DrawCapture::Type::SetObject;
     using Engine::Render::DrawCapture::Type::SkinMatrix;
     using Engine::Render::DrawCapture::Type::GhostPose;
+    using Engine::Render::DrawCapture::Type::k_MaxTeamConstantBytes;
+    using Engine::Render::DrawCapture::Type::k_NoTeam;
+    using Engine::Render::DrawCapture::Type::k_TeamColorOffsets;
+    using Engine::Render::DrawCapture::Type::k_TeamColors;
+    using Engine::Render::DrawCapture::Type::k_TeamColorTolerance;
+    using Engine::Render::DrawCapture::Type::TeamColorMatch;
+
+    inline constexpr std::size_t k_Float3Bytes{ 3 * sizeof(float) };
+
+    // return: Whether the float3 at the offset fits in the bytes.
+    auto FitsFloat3(std::size_t size, std::size_t offset) -> bool
+    {
+        return offset <= size && size - offset >= k_Float3Bytes;
+    }
+
+    // return: The float3 at the offset (it fits).
+    auto ReadFloat3(std::span<const std::byte> bytes, std::size_t offset) -> std::array<float, 3>
+    {
+        std::array<float, 3> value{};
+        std::memcpy(value.data(), bytes.data() + offset, k_Float3Bytes);
+        return value;
+    }
+
+    // return: Whether two colors are the same within the tolerance.
+    auto IsSameColor(const std::array<float, 3>& left, const std::array<float, 3>& right) -> bool
+    {
+        for (std::size_t i{ 0 }; i < left.size(); ++i)
+        {
+            if (!(std::fabs(left[i] - right[i]) <= k_TeamColorTolerance)) return false;
+        }
+
+        return true;
+    }
 }
 
 namespace Engine::Render::DrawCapture::System
@@ -84,5 +117,86 @@ namespace Engine::Render::DrawCapture::System
 
         const std::vector<SkinMatrix>& cell{ table.Cells[ghost * table.Owners + owner] };
         return cell.empty() ? nullptr : &cell;
+    }
+
+    auto FindTeamRgb(std::uint8_t team) -> std::optional<std::array<float, 3>>
+    {
+        for (const auto& color : k_TeamColors)
+        {
+            if (color.Team == team) return color.Rgb;
+        }
+
+        return std::nullopt;
+    }
+
+    auto FindTeamColor(std::span<const std::byte> bytes) -> TeamColorMatch
+    {
+        TeamColorMatch match{};
+        if (bytes.size() > k_MaxTeamConstantBytes) return match;
+
+        for (std::size_t slot{ 0 }; slot < k_TeamColorOffsets.size(); ++slot)
+        {
+            if (!FitsFloat3(bytes.size(), k_TeamColorOffsets[slot])) continue;
+
+            const std::array<float, 3> value{ ReadFloat3(bytes, k_TeamColorOffsets[slot]) };
+            for (const auto& color : k_TeamColors)
+            {
+                if (!IsSameColor(value, color.Rgb)) continue;
+
+                match.Slots = static_cast<std::uint8_t>(match.Slots | (1u << slot));
+                if (match.Team == k_NoTeam) match.Team = color.Team;
+                break;
+            }
+        }
+
+        return match;
+    }
+
+    auto NeedsTeamColor(std::uint8_t slots, std::uint8_t constantsTeam, std::uint8_t ghostTeam) -> bool
+    {
+        return slots != 0 && ghostTeam != constantsTeam && FindTeamRgb(ghostTeam).has_value();
+    }
+
+    auto PatchTeamColor(std::span<const std::byte> bytes, std::uint8_t slots, std::uint8_t team, std::span<std::byte> output) -> bool
+    {
+        const std::optional<std::array<float, 3>> rgb{ FindTeamRgb(team) };
+        if (!rgb || output.size() < bytes.size()) return false;
+
+        bool isAnyFit{ false };
+        for (std::size_t slot{ 0 }; slot < k_TeamColorOffsets.size(); ++slot)
+        {
+            if ((slots & (1u << slot)) != 0 && FitsFloat3(bytes.size(), k_TeamColorOffsets[slot])) isAnyFit = true;
+        }
+
+        if (!isAnyFit) return false;
+
+        std::memcpy(output.data(), bytes.data(), bytes.size());
+        for (std::size_t slot{ 0 }; slot < k_TeamColorOffsets.size(); ++slot)
+        {
+            if ((slots & (1u << slot)) == 0 || !FitsFloat3(bytes.size(), k_TeamColorOffsets[slot])) continue;
+
+            std::memcpy(output.data() + k_TeamColorOffsets[slot], rgb->data(), k_Float3Bytes);
+        }
+
+        return true;
+    }
+
+    auto OrderGhostsByTeam(std::span<const GhostPose> ghosts, std::vector<std::uint32_t>& order) -> void
+    {
+        order.resize(ghosts.size());
+        for (std::size_t i{ 0 }; i < ghosts.size(); ++i) order[i] = static_cast<std::uint32_t>(i);
+
+        std::ranges::stable_sort(order, {}, [ghosts](std::uint32_t ghost) { return ghosts[ghost].Team; });
+    }
+
+    auto CountTeamRun(std::span<const GhostPose> ghosts, std::span<const std::uint32_t> list, std::size_t from) -> std::size_t
+    {
+        if (from >= list.size()) return 0;
+
+        const auto teamOf = [ghosts](std::uint32_t ghost) { return ghost < ghosts.size() ? ghosts[ghost].Team : k_NoTeam; };
+        const std::uint8_t team{ teamOf(list[from]) };
+        std::size_t count{ 1 };
+        while (from + count < list.size() && teamOf(list[from + count]) == team) ++count;
+        return count;
     }
 }

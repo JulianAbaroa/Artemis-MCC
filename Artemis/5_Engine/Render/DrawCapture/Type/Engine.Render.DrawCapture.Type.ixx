@@ -1331,6 +1331,9 @@ export namespace Engine::Render::DrawCapture::Type
         bool IsRasterizerState{ false };
     };
 
+    // P6: a team that is not known (a ghost without objects, a constant buffer without the team color).
+    inline constexpr std::uint8_t k_NoTeam{ 0xFF };
+
     // One draw of the recipe: everything the emission binds (references kept by us), the arguments, and what the emitter needs for the palette. At capture the
     // own copies the draw needed on the GPU are made too (OwnVertex, OwnPixel for partial constant buffers and VertexCopies for per object vertex buffers).
     struct RecipeDraw
@@ -1378,6 +1381,13 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<std::byte> Palette{};
         std::uint32_t ObjectHandle{ k_NoHandle };
         std::int32_t List{ -1 };
+
+        // P6, team color: the shadow bytes of the pixel cb0 of the draw when that buffer carries the team color of the target (TeamSlots says at which of
+        // k_TeamColorOffsets) and the team of that color, so a ghost of another team is drawn with a copy of it that has its own color. Empty, 0 and k_NoTeam when
+        // it does not.
+        std::vector<std::byte> TeamConstants{};
+        std::uint8_t TeamSlots{ 0 };
+        std::uint8_t TeamOfConstants{ k_NoTeam };
     };
 
     // Everything the emission binds as the engine had it, to put it back exactly: the state of a draw plus the shaders the recipe does not use and the predicate.
@@ -1422,10 +1432,39 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Nodes{};
     };
 
-    // One ghost: the objects of one run at the instant of the frame (its biped, its weapons and armor ability, the object it rides).
+    // One ghost: the objects of one run at the instant of the frame (its biped, its weapons and armor ability, the object it rides) and the team of its player
+    // (the values of Common::Team::Type::Team), which decides its color.
     struct GhostPose
     {
         std::vector<GhostObject> Objects{};
+        std::uint8_t Team{ k_NoTeam };
+    };
+
+    // P6, team color (measured with Tools/color_diff.py on a red and a blue bot, 2026-12-11): the pixel shaders of a spartan read the team color as a float3 in
+    // cb0 at +0x00 (primary) and +0x10 (secondary), each channel a byte over 255. Only the teams that were measured are in the table: a ghost of any other team keeps
+    // the color of the target.
+    struct TeamColor
+    {
+        std::uint8_t Team{ k_NoTeam };
+        std::array<float, 3> Rgb{};
+    };
+
+    inline constexpr std::array<TeamColor, 2> k_TeamColors{
+        TeamColor{ .Team = 0, .Rgb = { 172.0f / 255.0f, 6.0f / 255.0f, 6.0f / 255.0f } },
+        TeamColor{ .Team = 1, .Rgb = { 10.0f / 255.0f, 45.0f / 255.0f, 153.0f / 255.0f } } };
+
+    // The offsets in the pixel cb0 that may hold the team color (a bit of RecipeDraw::TeamSlots each), the pixel slot it is in, the largest cb0 the emitter
+    // recolors and how far a float of the shadow may be from the table to count as that color.
+    inline constexpr std::array<std::size_t, 2> k_TeamColorOffsets{ 0x00, 0x10 };
+    inline constexpr UINT k_TeamColorSlot{ 0 };
+    inline constexpr std::size_t k_MaxTeamConstantBytes{ 256 };
+    inline constexpr float k_TeamColorTolerance{ 0.0005f };
+
+    // What the bytes of a pixel cb0 say about the team color: the offsets that hold one of the table (bits of k_TeamColorOffsets) and the team of the first.
+    struct TeamColorMatch
+    {
+        std::uint8_t Slots{ 0 };
+        std::uint8_t Team{ k_NoTeam };
     };
 
     // The ghosts of one frame. Version goes up at each one the player publishes, so the render thread copies a frame only once.
@@ -1664,6 +1703,9 @@ export namespace Engine::Render::DrawCapture::Type
         // definition of the draw.
         std::uint32_t TheaterGhosts{ 0 };
         std::uint32_t TheaterMissing{ 0 };
+
+        // P6: the ghost draws that went with the color of their own team (a copy of the pixel cb0 with the color changed).
+        std::uint32_t TeamColored{ 0 };
     };
 
     // One draw of a shape of the recipe, for the panel: what it is (the shaders and blend state it keeps, 0 when the slot is live) and whether it is emitted.
@@ -1764,6 +1806,10 @@ export namespace Engine::Render::DrawCapture::Type
         float TheaterMissingPerFrame{ 0.0f };
         std::uint32_t Owners{ 0 };
         std::uint32_t OwnersWithoutTag{ 0 };
+
+        // P6: the draws of the recipe whose pixel cb0 holds the team color, and per frame the ghost draws recolored for their team.
+        std::uint32_t TeamColorDraws{ 0 };
+        float TeamColoredPerFrame{ 0.0f };
 
         // A line the panel shows under the state (why a recipe was refused), or empty.
         std::string Note{};

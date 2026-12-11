@@ -57,8 +57,11 @@ namespace
     using Engine::Render::DrawCapture::Type::k_CloneWindowFrames;
     using Engine::Render::DrawCapture::Type::k_InstanceBufferBytes;
     using Engine::Render::DrawCapture::Type::k_MaxPaletteBytes;
+    using Engine::Render::DrawCapture::Type::k_MaxTeamConstantBytes;
+    using Engine::Render::DrawCapture::Type::k_NoTeam;
     using Engine::Render::DrawCapture::Type::k_PaletteSlot;
     using Engine::Render::DrawCapture::Type::k_TargetSlots;
+    using Engine::Render::DrawCapture::Type::k_TeamColorSlot;
 
     // Folder inside the Artemis folder of LOCALAPPDATA and prefix of the file name of the dump of the shaders (the folder of the draw capture).
     constexpr std::string_view k_ShaderDumpFolder{ "Captures" };
@@ -338,6 +341,20 @@ namespace Engine::Render::DrawCapture::System
             }
         }
 
+        // P6, team color: the buffer the recolored pixel cb0 of a ghost goes in, made the first time the theater draws. Without it every ghost keeps the color of
+        // the target.
+        if (m_IsTheater && m_TeamBuffer == nullptr && !m_IsTeamBufferFailed)
+        {
+            ID3D11Device* device{ m_RenderStore.GetDevice() };
+            const D3D11_BUFFER_DESC desc{ .ByteWidth = static_cast<UINT>(k_MaxTeamConstantBytes), .Usage = D3D11_USAGE_DYNAMIC, .BindFlags = D3D11_BIND_CONSTANT_BUFFER,
+                .CPUAccessFlags = D3D11_CPU_ACCESS_WRITE };
+            if (device == nullptr || FAILED(device->CreateBuffer(&desc, nullptr, m_TeamBuffer.GetAddressOf())))
+            {
+                m_IsTeamBufferFailed = true;
+                m_Log.Message("[DrawRecipeService] ERROR: The buffer of the team colors could not be created: the ghosts keep the color of the target.");
+            }
+        }
+
         {
             EmissionScope scope{ context, m_Context1.Get() };
 
@@ -388,8 +405,9 @@ namespace Engine::Render::DrawCapture::System
                 // P6: only the ghosts that have an object of the definition of the draw are drawn (a ghost without the weapon of the recipe has no weapon).
                 if (m_IsTheater)
                 {
+                    // note: In the order by team, so the ghosts of one team are next to each other and a batch of instances has one color.
                     m_GhostList.clear();
-                    for (std::uint32_t ghost{ 0 }; ghost < wanted; ++ghost)
+                    for (const std::uint32_t ghost : m_GhostOrder)
                     {
                         if (FindGhostSkins(m_GhostSkins, ghost, *theaterOwner) != nullptr) m_GhostList.push_back(ghost);
                     }
@@ -420,6 +438,39 @@ namespace Engine::Render::DrawCapture::System
 
                 m_Counts.SrvHazards += BindRecipeDraw(context, m_Context1.Get(), draw, data.Live, outputs);
                 const auto& arguments{ draw.Arguments };
+
+                // P6, team color: before the ghost number ghost (from 0) of this draw, its pixel cb0 is a copy in the color of its team when that is not the
+                // color of the target, else the one of the recipe. The buffer is written again only when the team changes.
+                const bool isTeamDraw{ m_IsTheater && draw.TeamSlots != 0 && m_TeamBuffer != nullptr && draw.TeamConstants.size() <= k_MaxTeamConstantBytes };
+                std::uint8_t boundTeam{ k_NoTeam };
+                const auto bindTeam{ [&](std::uint32_t ghost, std::uint32_t count) -> bool
+                {
+                    const std::uint8_t team{ m_GhostFrame.Ghosts[m_GhostList[ghost]].Team };
+                    if (!NeedsTeamColor(draw.TeamSlots, draw.TeamOfConstants, team))
+                    {
+                        if (boundTeam != k_NoTeam) context->PSSetConstantBuffers(k_TeamColorSlot, 1, draw.PixelConstants[k_TeamColorSlot].GetAddressOf());
+                        boundTeam = k_NoTeam;
+                        return true;
+                    }
+
+                    if (team != boundTeam)
+                    {
+                        D3D11_MAPPED_SUBRESOURCE mapped{};
+                        if (FAILED(calls.Map(context, m_TeamBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || mapped.pData == nullptr) return false;
+
+                        const bool isPatched{ PatchTeamColor(std::span<const std::byte>{ draw.TeamConstants }, draw.TeamSlots, team,
+                            std::span<std::byte>{ static_cast<std::byte*>(mapped.pData), k_MaxTeamConstantBytes }) };
+                        calls.Unmap(context, m_TeamBuffer.Get(), 0);
+                        if (!isPatched) return false;
+
+                        ID3D11Buffer* teamBuffer{ m_TeamBuffer.Get() };
+                        context->PSSetConstantBuffers(k_TeamColorSlot, 1, &teamBuffer);
+                        boundTeam = team;
+                    }
+
+                    m_Counts.TeamColored += count;
+                    return true;
+                } };
 
                 // IN.1 C: with the instancing on, the draw goes by batches of ghosts when its variant of the vertex shader exists. Whatever is missing sends the draw
                 // to the old path (a call per ghost) and is counted by reason. Nothing here is fatal.
@@ -457,9 +508,16 @@ namespace Engine::Render::DrawCapture::System
                     std::uint32_t done{ 0 };
                     while (done < allowed && !isFailed)
                     {
-                        const std::uint32_t batch{ ChooseInstanceBatch(paletteStep, allowed - done) };
+                        std::uint32_t batch{ ChooseInstanceBatch(paletteStep, allowed - done) };
+                        if (isTeamDraw)
+                        {
+                            const std::size_t run{ CountTeamRun(m_GhostFrame.Ghosts, std::span<const std::uint32_t>{ m_GhostList }.first(allowed), done) };
+                            batch = (std::min)(batch, static_cast<std::uint32_t>(run));
+                        }
+
                         D3D11_MAPPED_SUBRESOURCE mapped{};
-                        if (batch == 0 || FAILED(calls.Map(context, m_InstanceBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || mapped.pData == nullptr)
+                        if (batch == 0 || (isTeamDraw && !bindTeam(done, batch)) ||
+                            FAILED(calls.Map(context, m_InstanceBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || mapped.pData == nullptr)
                         {
                             isFailed = true;
                             break;
@@ -498,7 +556,8 @@ namespace Engine::Render::DrawCapture::System
                     for (std::uint32_t index{ 0 }; index < allowed; ++index)
                     {
                         D3D11_MAPPED_SUBRESOURCE mapped{};
-                        if (!buildPalette(index) || FAILED(calls.Map(context, m_PaletteBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || mapped.pData == nullptr)
+                        if ((isTeamDraw && !bindTeam(index, 1)) || !buildPalette(index) ||
+                            FAILED(calls.Map(context, m_PaletteBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || mapped.pData == nullptr)
                         {
                             isFailed = true;
                             break;
@@ -518,6 +577,8 @@ namespace Engine::Render::DrawCapture::System
                     }
                 }
 
+                // The next draw of the shape binds its own cb0, but the recipe one goes back anyway so nothing of a ghost stays bound.
+                if (boundTeam != k_NoTeam) context->PSSetConstantBuffers(k_TeamColorSlot, 1, draw.PixelConstants[k_TeamColorSlot].GetAddressOf());
                 if (isFailed) break;
             }
 
@@ -633,6 +694,7 @@ namespace Engine::Render::DrawCapture::System
 
         m_GhostVersion = m_GhostFrame.Version;
         BuildGhostSkins(m_GhostFrame.Ghosts, m_Recipe->Owners, m_GhostSkins);
+        OrderGhostsByTeam(m_GhostFrame.Ghosts, m_GhostOrder);
     }
 
     auto DrawRecipeService::DropGhosts() -> void
@@ -642,6 +704,7 @@ namespace Engine::Render::DrawCapture::System
         m_GhostVersion = 0;
         m_GhostSkins = {};
         m_GhostList.clear();
+        m_GhostOrder.clear();
     }
 
     auto DrawRecipeService::UpdateHide() -> void
@@ -718,6 +781,11 @@ namespace Engine::Render::DrawCapture::System
             status.Excluded = m_Recipe->Excluded;
             status.Owners = static_cast<std::uint32_t>(m_Recipe->Owners.size());
             for (const auto& owner : m_Recipe->Owners) status.OwnersWithoutTag += owner.DefinitionTag == 0 ? 1u : 0u;
+            for (const auto& shape : m_Recipe->Shapes)
+            {
+                for (const auto& draw : shape.Draws) status.TeamColorDraws += draw.TeamSlots != 0 ? 1u : 0u;
+            }
+
             for (const auto& excluded : m_Recipe->OutOfShape) status.OutOfShapeDraws += excluded.Draws;
 
             for (std::size_t i{ 0 }; i < m_Recipe->Shapes.size(); ++i)
@@ -770,6 +838,7 @@ namespace Engine::Render::DrawCapture::System
         m_Set.Modes.clear();
         m_PaletteBuffer.Reset();
         m_InstanceBuffer.Reset();
+        m_TeamBuffer.Reset();
         m_Variants.Clear();
         m_Context1.Reset();
         m_GpuTimer.Release();
@@ -785,6 +854,7 @@ namespace Engine::Render::DrawCapture::System
         m_IsActive = false;
         m_IsFailed = false;
         m_IsInstanceBufferFailed = false;
+        m_IsTeamBufferFailed = false;
         m_IsLateDone = false;
         m_Note.clear();
         m_Switches = {};
@@ -798,6 +868,7 @@ namespace Engine::Render::DrawCapture::System
         m_ShapeList.clear();
         m_PaletteBuffer.Reset();
         m_InstanceBuffer.Reset();
+        m_TeamBuffer.Reset();
         m_Variants.Clear();
         m_Context1.Reset();
         m_GpuTimer.Release();

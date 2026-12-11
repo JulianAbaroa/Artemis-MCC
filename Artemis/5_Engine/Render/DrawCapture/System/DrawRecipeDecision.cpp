@@ -287,6 +287,7 @@ namespace Engine::Render::DrawCapture::System
         double oldPath{ 0 };
         double theaterGhosts{ 0 };
         double theaterMissing{ 0 };
+        double teamColored{ 0 };
         std::array<double, k_InstanceFallbackCount> fallbacks{};
         for (const RecipeFrameCounts& frame : frames)
         {
@@ -296,6 +297,7 @@ namespace Engine::Render::DrawCapture::System
             oldPath += frame.OldPathGhostDraws;
             theaterGhosts += frame.TheaterGhosts;
             theaterMissing += frame.TheaterMissing;
+            teamColored += frame.TeamColored;
             for (std::size_t i{ 0 }; i < k_InstanceFallbackCount; ++i) fallbacks[i] += frame.Fallbacks[i];
             emissions += frame.Emissions;
             draws += frame.Draws;
@@ -313,6 +315,7 @@ namespace Engine::Render::DrawCapture::System
         status.OldPathGhostDrawsPerFrame = static_cast<float>(oldPath / count);
         status.TheaterGhostsPerFrame = static_cast<float>(theaterGhosts / count);
         status.TheaterMissingPerFrame = static_cast<float>(theaterMissing / count);
+        status.TeamColoredPerFrame = static_cast<float>(teamColored / count);
         for (std::size_t i{ 0 }; i < k_InstanceFallbackCount; ++i) status.FallbacksPerFrame[i] = static_cast<float>(fallbacks[i] / count);
         status.EmissionsPerFrame = static_cast<float>(emissions / count);
         status.DrawsPerFrame = static_cast<float>(draws / count);

@@ -1,6 +1,7 @@
 export module DevTools.Viewer.Theater.System:Library;
 
 import Engine.Render.DrawCapture.Type;
+import Blam.Layout.Pose.Type;
 import Blam.Runtime.Theater.Type;
 import DevTools.Viewer.Theater.Type;
 import std;
@@ -27,7 +28,11 @@ export namespace DevTools::Viewer::Theater::System
     // loop on, else at 0). A length of 0 or less gives 0.
     auto WrapClock(const Blam::Runtime::Theater::Type::Clock::TheaterClock& clock, double length, bool isLoop) -> Blam::Runtime::Theater::Type::Clock::TheaterClock;
 
-    // return: The ghosts of a frame: one per run with poses now (Playing, with objects), each object with its definition tag and its node matrices.
+    // return: The team of a ghost: the one of its first biped, else of its first object, k_NoTeam when it has no objects.
+    auto ChooseGhostTeam(std::span<const Blam::Layout::Pose::Type::PoseObject> objects) -> std::uint8_t;
+
+    // return: The ghosts of a frame: one per run with poses now (Playing, with objects), each object with its definition tag and its node matrices, and the team
+    // of the run (ChooseGhostTeam) for its color.
     auto ToGhostFrame(std::span<const Blam::Runtime::Theater::Type::Run::RunPose> poses) -> Engine::Render::DrawCapture::Type::GhostFrame;
 
     // return: How many runs play, are in a hole and ended, and the objects of the ones that play. Seconds and Length are left at 0.
