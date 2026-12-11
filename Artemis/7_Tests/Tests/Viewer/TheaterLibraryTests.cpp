@@ -96,6 +96,8 @@ TEST(TheaterLibraryTests, TheRequestBecomesTheFilterOfTheRuns)
     EXPECT_FALSE(all.FirstUpdate.has_value());
     EXPECT_FALSE(all.LastUpdate.has_value());
     EXPECT_TRUE(all.MapVariantName.empty());
+    EXPECT_FALSE(all.IsUnknownKept);
+    EXPECT_TRUE(ToRunFilter(TheaterLoadRequest{ .IsMapVariantFromGame = true }).IsUnknownKept);
 
     const RunFilter some{ ToRunFilter(TheaterLoadRequest{ .Outcome = RunOutcome::Captured, .Best = 3, .FirstUpdate = 10, .LastUpdate = 0, .MapVariantName = "Bloodline CTF" }) };
     EXPECT_EQ(some.Outcome, RunOutcome::Captured);

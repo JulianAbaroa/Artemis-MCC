@@ -339,6 +339,11 @@ TEST(TheaterRunTests, RunsAreChosenByUpdateOutcomePlayerAndMapVariantAndTheBestC
     const RunSelection byName{ Theater::SelectRuns(entries, states, RunFilter{ .MapVariantName = "Other" }) };
     EXPECT_EQ(episodes(byName), (std::vector<std::uint64_t>{ 2 }));
     EXPECT_EQ(byName.OtherMapVariant, 3u);
+
+    // Asked to keep them, the runs that do not say the map variant stay.
+    const RunSelection unknownKept{ Theater::SelectRuns(entries, states, RunFilter{ .MapVariantName = "Other", .IsUnknownKept = true }) };
+    EXPECT_EQ(episodes(unknownKept), (std::vector<std::uint64_t>{ 2, 3 }));
+    EXPECT_EQ(unknownKept.OtherMapVariant, 2u);
 }
 
 TEST(TheaterRunTests, TheObjectsOfTheAgentAreReadWithTheFlagItCarriesAndItsVehicle)
