@@ -85,7 +85,8 @@ namespace DevTools::Viewer::Theater::System
 
     auto ToRunFilter(const TheaterLoadRequest& request) -> RunFilter
     {
-        RunFilter filter{ .Outcome = request.Outcome, .MapVariantName = request.MapVariantName, .Best = request.Best };
+        // The game knows its map variant, but older runs do not say theirs: the game keeps them.
+        RunFilter filter{ .Outcome = request.Outcome, .MapVariantName = request.MapVariantName, .IsUnknownKept = request.IsMapVariantFromGame, .Best = request.Best };
         if (request.FirstUpdate != 0) filter.FirstUpdate = request.FirstUpdate;
         if (request.LastUpdate != 0) filter.LastUpdate = request.LastUpdate;
         return filter;
