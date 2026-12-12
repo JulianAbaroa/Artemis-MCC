@@ -125,6 +125,13 @@ export namespace DevTools::Workbench::Theater::Type
         std::uint32_t Failures{ 0 };
     };
 
+    // The name of a class of object, read from the tag table of the map (empty when the map had no tag of that handle).
+    struct TheaterClassName
+    {
+        std::uint32_t DefinitionTag{ 0 };
+        std::string Name{};
+    };
+
     // What the Theater tab remembers between frames while it plays. Never saved.
     struct TheaterPlay
     {
@@ -142,6 +149,8 @@ export namespace DevTools::Workbench::Theater::Type
         std::uint32_t ClassAsked{ 0 };
         std::chrono::steady_clock::time_point ClassAskedAt{};
         std::chrono::steady_clock::time_point ClassScanAt{};
+        // The names of the classes of the runs, each read once per Play on the map of the training.
+        std::vector<TheaterClassName> ClassNames{};
         // The recorded configuration the match is launched with, chosen at Play (ChooseMapConfig). Empty: the match the user started.
         std::string Config{};
         // The decision of the last frame, for the panel.

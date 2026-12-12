@@ -15,6 +15,7 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterClass;
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
     using DevTools::Workbench::Theater::Type::TheaterAction;
+    using DevTools::Workbench::Theater::Type::TheaterClassName;
     using DevTools::Workbench::Theater::Type::TheaterClassObject;
     using DevTools::Workbench::Theater::Type::TheaterClassTry;
     using DevTools::Workbench::Theater::Type::TheaterDecision;
@@ -218,6 +219,14 @@ namespace DevTools::Workbench::TheaterPlan::System
         const auto tried{ std::ranges::find(tries, definitionTag, &TheaterClassTry::DefinitionTag) };
         if (tried != tries.end()) ++tried->Failures;
         else tries.push_back(TheaterClassTry{ .DefinitionTag = definitionTag, .Failures = 1 });
+    }
+
+    auto DescribeClass(std::span<const TheaterClassName> names, std::uint32_t definitionTag) -> std::string
+    {
+        const auto named{ std::ranges::find(names, definitionTag, &TheaterClassName::DefinitionTag) };
+        if (named != names.end() && !named->Name.empty()) return named->Name;
+
+        return std::format("0x{:08X}", definitionTag);
     }
 
     auto DescribeTheaterStep(TheaterStep step) -> std::string_view

@@ -11,6 +11,7 @@ import Engine.Base.Memory.Type;
 import Engine.Base.MatchSetup.Type;
 import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.System;
+import Blam.MapModel.Tag.Type;
 import Blam.MapModel.Definitions.Type;
 import Blam.Runtime.Theater.Type;
 import Perception.Entities.Type;
@@ -37,6 +38,7 @@ namespace
     using Blam::Runtime::Theater::Type::Run::RunOutcome;
     using Common::Math::Type::Vec3;
     using Blam::MapModel::Definitions::Type::Object::ObjectKind;
+    using Blam::MapModel::Tag::Type::TagInfo;
     using Perception::Entities::Type::Entity;
     using Perception::Players::Type::Player;
     using Perception::Players::Type::Players;
@@ -53,6 +55,7 @@ namespace
     using DevTools::Viewer::Theater::System::ChooseRecipeFlag;
     using DevTools::Viewer::Theater::System::ReadRunsMapVariant;
     using DevTools::Workbench::Theater::Type::TheaterAction;
+    using DevTools::Workbench::Theater::Type::TheaterClassName;
     using DevTools::Workbench::Theater::Type::TheaterClassObject;
     using DevTools::Workbench::Theater::Type::TheaterClassTry;
     using DevTools::Workbench::Theater::Type::TheaterDecision;
@@ -64,6 +67,7 @@ namespace
     using DevTools::Workbench::TheaterPlan::System::ChooseClassObject;
     using DevTools::Workbench::TheaterPlan::System::ChooseMapConfig;
     using DevTools::Workbench::TheaterPlan::System::CountClassFailure;
+    using DevTools::Workbench::TheaterPlan::System::DescribeClass;
     using DevTools::Workbench::TheaterPlan::System::ChooseRecipeTarget;
     using DevTools::Workbench::TheaterPlan::System::DecideTheater;
     using DevTools::Workbench::TheaterPlan::System::DescribeTheaterStep;
@@ -117,11 +121,12 @@ namespace DevTools::Workbench::Theater::System
 {
     TheaterUIService::TheaterUIService(Log& log, const ObservedPlayerStore& observedStore, const SettingsStore& settingsStore, TickStore& tickStore, MatchConfigStore& matchConfigStore,
         MatchConfigService& matchConfigService, MatchCycleStore& matchCycleStore, MatchSetupService& matchSetupService, DrawCaptureStore& drawCaptureStore,
-        DrawRecipeStore& drawRecipeStore, GameCameraService& gameCameraService, RenderProbeService& renderProbeService, const DirectorStore& directorStore,
-        TheaterStore& theaterStore, TheaterUIStore& theaterUIStore) :
+        DrawRecipeStore& drawRecipeStore, GameCameraService& gameCameraService, RenderProbeService& renderProbeService, const TagResolverService& tagResolverService,
+        const DirectorStore& directorStore, TheaterStore& theaterStore, TheaterUIStore& theaterUIStore) :
         m_Log(log), m_ObservedStore(observedStore), m_SettingsStore(settingsStore), m_TickStore(tickStore), m_MatchConfigStore(matchConfigStore), m_MatchConfigService(matchConfigService),
         m_MatchCycleStore(matchCycleStore), m_MatchSetupService(matchSetupService), m_DrawCaptureStore(drawCaptureStore), m_DrawRecipeStore(drawRecipeStore),
-        m_GameCameraService(gameCameraService), m_RenderProbeService(renderProbeService), m_DirectorStore(directorStore), m_TheaterStore(theaterStore), m_TheaterUIStore(theaterUIStore)
+        m_GameCameraService(gameCameraService), m_RenderProbeService(renderProbeService), m_TagResolverService(tagResolverService),
+        m_DirectorStore(directorStore), m_TheaterStore(theaterStore), m_TheaterUIStore(theaterUIStore)
     {
     }
 
@@ -197,6 +202,9 @@ namespace DevTools::Workbench::Theater::System
             .HasClassObject = classObject.has_value(),
             .IsClassDue = isClassDue,
         };
+
+        // The names come from the map of the training, once its runs are loaded.
+        if (facts.IsMatchOnMap && facts.Runs == TheaterLoadState::Loaded) this->NameClasses(play, m_TheaterStore.GetStatus().Summary.Classes);
 
         const TheaterDecision decision{ DecideTheater(facts) };
         play.Decision = decision;
@@ -533,10 +541,22 @@ namespace DevTools::Workbench::Theater::System
             else if (failures > 0) state = std::format("missing, {} captures added nothing", failures);
             else state = "missing, none in view yet";
 
-            ImGui::TextDisabled("0x%08X (%u runs): %s", runClass.DefinitionTag, runClass.Runs, state.c_str());
+            const std::string name{ DescribeClass(play.ClassNames, runClass.DefinitionTag) };
+            ImGui::TextDisabled("%s (%u runs): %s", name.c_str(), runClass.Runs, state.c_str());
         }
 
         ImGui::TreePop();
+    }
+
+    auto TheaterUIService::NameClasses(TheaterPlay& play, std::span<const TheaterClass> classes) -> void
+    {
+        for (const TheaterClass& runClass : classes)
+        {
+            if (std::ranges::find(play.ClassNames, runClass.DefinitionTag, &TheaterClassName::DefinitionTag) != play.ClassNames.end()) continue;
+
+            const TagInfo info{ m_TagResolverService.ResolveHandle(runClass.DefinitionTag) };
+            play.ClassNames.push_back(TheaterClassName{ .DefinitionTag = runClass.DefinitionTag, .Name = info.IsValid ? info.TagName : std::string{} });
+        }
     }
 
     auto TheaterUIService::ListClassObjects(std::span<const std::uint32_t> missing) -> std::vector<TheaterClassObject>

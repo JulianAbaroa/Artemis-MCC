@@ -9,6 +9,7 @@ import Engine.Base.MatchSetup.System;
 import Engine.Match.State;
 import Engine.Match.System;
 import Engine.Render.DrawCapture.State;
+import Blam.MapModel.Tag.System;
 import Bridge.Codec.Tick.State;
 import DevTools.Viewer.Director.State;
 import DevTools.Viewer.Theater.State;
@@ -38,6 +39,7 @@ export namespace DevTools::Workbench::Theater::System
         using MatchConfigService = Engine::Match::System::MatchConfigService;
         using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
         using DrawRecipeStore = Engine::Render::DrawCapture::State::DrawRecipeStore;
+        using TagResolverService = Blam::MapModel::Tag::System::TagResolverService;
         using TickStore = Bridge::Codec::Tick::State::TickStore;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
@@ -48,8 +50,8 @@ export namespace DevTools::Workbench::Theater::System
     public:
         TheaterUIService(Log& log, const ObservedPlayerStore& observedStore, const SettingsStore& settingsStore, TickStore& tickStore, MatchConfigStore& matchConfigStore,
             MatchConfigService& matchConfigService, MatchCycleStore& matchCycleStore, MatchSetupService& matchSetupService, DrawCaptureStore& drawCaptureStore,
-            DrawRecipeStore& drawRecipeStore, GameCameraService& gameCameraService, RenderProbeService& renderProbeService, const DirectorStore& directorStore,
-            TheaterStore& theaterStore, TheaterUIStore& theaterUIStore);
+            DrawRecipeStore& drawRecipeStore, GameCameraService& gameCameraService, RenderProbeService& renderProbeService, const TagResolverService& tagResolverService,
+            const DirectorStore& directorStore, TheaterStore& theaterStore, TheaterUIStore& theaterUIStore);
         ~TheaterUIService() = default;
 
         TheaterUIService(const TheaterUIService&) = delete;
@@ -74,6 +76,7 @@ export namespace DevTools::Workbench::Theater::System
         DrawRecipeStore& m_DrawRecipeStore;
         GameCameraService& m_GameCameraService;
         RenderProbeService& m_RenderProbeService;
+        const TagResolverService& m_TagResolverService;
         const DirectorStore& m_DirectorStore;
         TheaterStore& m_TheaterStore;
         TheaterUIStore& m_TheaterUIStore;
@@ -110,6 +113,10 @@ export namespace DevTools::Workbench::Theater::System
 
         // Asks for the runs of the training, filtered by the map variant of the game.
         auto LoadRuns() -> void;
+
+        // Reads the tag name of each class of the runs not named yet this Play, from the tag table of the map that runs.
+        // note: Once per class and Play: the resolver logs a warning for a handle it does not know.
+        auto NameClasses(TheaterPlay& play, std::span<const DevTools::Viewer::Theater::Type::TheaterClass> classes) -> void;
 
         // return: The live objects of the tick (bipeds, vehicles, weapons, equipment) whose class is missing, with their class read from the engine.
         // note: Reads the definition tag of each such object from its datum: called at most every k_ClassScanDelay, never every frame.

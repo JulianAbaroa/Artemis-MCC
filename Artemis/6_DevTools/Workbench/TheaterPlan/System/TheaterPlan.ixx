@@ -48,6 +48,9 @@ export namespace DevTools::Workbench::TheaterPlan::System
     // Counts a capture of the class that added nothing.
     auto CountClassFailure(std::vector<Theater::Type::TheaterClassTry>& tries, std::uint32_t definitionTag) -> void;
 
+    // return: The tag name of a class for the panel, or its handle in hex when it has no name.
+    auto DescribeClass(std::span<const Theater::Type::TheaterClassName> names, std::uint32_t definitionTag) -> std::string;
+
     // return: The words of a step for the panel.
     auto DescribeTheaterStep(Theater::Type::TheaterStep step) -> std::string_view;
 }

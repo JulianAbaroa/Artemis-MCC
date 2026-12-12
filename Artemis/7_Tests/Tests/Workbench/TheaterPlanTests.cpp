@@ -22,6 +22,7 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterClass;
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
     using DevTools::Workbench::Theater::Type::TheaterAction;
+    using DevTools::Workbench::Theater::Type::TheaterClassName;
     using DevTools::Workbench::Theater::Type::TheaterClassObject;
     using DevTools::Workbench::Theater::Type::TheaterClassTry;
     using DevTools::Workbench::Theater::Type::TheaterDecision;
@@ -34,6 +35,7 @@ namespace
     using DevTools::Workbench::TheaterPlan::System::CountClassFailure;
     using DevTools::Workbench::TheaterPlan::System::ChooseRecipeTarget;
     using DevTools::Workbench::TheaterPlan::System::DecideTheater;
+    using DevTools::Workbench::TheaterPlan::System::DescribeClass;
     using DevTools::Workbench::TheaterPlan::System::FindMissingClasses;
     using DevTools::Workbench::TheaterPlan::System::IsInView;
     using DevTools::Workbench::TheaterPlan::System::ListTrainings;
@@ -293,6 +295,16 @@ TEST(TheaterPlanTests, TheObjectToCaptureIsTheNearestOneOfTheFirstMissingClassIn
     EXPECT_EQ(second->Handle, 0x12u);
     EXPECT_FALSE(ChooseClassObject(std::vector<std::uint32_t>{ 0xE1000040 }, objects, eye, forward).has_value());
     EXPECT_FALSE(ChooseClassObject({}, objects, eye, forward).has_value());
+}
+
+TEST(TheaterPlanTests, AClassShowsItsTagNameElseItsHandle)
+{
+    const std::vector<TheaterClassName> names{ TheaterClassName{ .DefinitionTag = 0xE1000010, .Name = "objects\\characters\\spartans\\spartans" },
+        TheaterClassName{ .DefinitionTag = 0xE1000020 } };
+
+    EXPECT_EQ(DescribeClass(names, 0xE1000010), "objects\\characters\\spartans\\spartans");
+    EXPECT_EQ(DescribeClass(names, 0xE1000020), "0xE1000020");
+    EXPECT_EQ(DescribeClass(names, 0x0000ABCD), "0x0000ABCD");
 }
 
 TEST(TheaterPlanTests, TheRecipeComesFromTheFollowedBotElseTheFirstOne)
