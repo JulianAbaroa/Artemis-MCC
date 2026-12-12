@@ -12,6 +12,7 @@ import Engine.Render.DrawCapture.State;
 import Blam.MapModel.Tag.System;
 import Bridge.Codec.Tick.State;
 import DevTools.Viewer.Director.State;
+import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Theater.State;
 import DevTools.Workbench.Theater.Type;
 import DevTools.Workbench.Theater.State;
