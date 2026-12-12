@@ -125,7 +125,6 @@ export namespace Mod
             .m_RenderService = m_Render.m_RenderService,
             .m_RenderStore = m_Render.m_RenderStore,
             .m_DrawCaptureStore = m_Render.m_DrawCaptureStore,
-            .m_DrawCloneStore = m_Render.m_DrawCloneStore,
             .m_DrawRecipeStore = m_Render.m_DrawRecipeStore,
             .m_GhostFrameStore = m_Render.m_GhostFrameStore,
             .m_InputService = m_Render.m_InputService,

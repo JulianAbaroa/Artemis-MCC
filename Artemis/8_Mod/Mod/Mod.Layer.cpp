@@ -151,7 +151,6 @@ namespace Mod
 
             // The draw capture was stopped by the unhook of the previous engine, if there was one.
             m_Render.m_DrawCaptureService.Resume();
-            m_Render.m_DrawCloneService.Resume();
             m_Render.m_DrawRecipeService.Resume();
 
             // A map is loading: the creations of shaders are counted from here (IN.1 B).
@@ -187,15 +186,10 @@ namespace Mod
             m_Base.m_OwnCameraService.Release(k_PovReleaseTimeout);
             m_Base.m_OwnCameraService.Uninstall();
 
-            // The puppets are not deleted here and there is no Release: at a map unload the engine deletes every object itself, and when the DLL is
-            // ejected in the middle of a match they stay in the running match as idle bipeds until the map unloads.
-            // A capture in progress has the object hidden: it is stopped and the object is shown again by the game thread before the probe goes.
+            // A capture in progress has the object hidden: it is stopped and the object is shown again by the game thread before the hide goes.
             m_Render.m_DrawCaptureService.Stop();
 
-            // The clone goes off with the map: its palette buffers belong to the engine that is being destroyed.
-            m_Render.m_DrawCloneService.Stop();
-
-            // The recipe goes off with the map too: it keeps references to buffers of the engine that is being destroyed, and the hide it asked for is let go.
+            // The recipe goes off with the map: it keeps references to buffers of the engine that is being destroyed, and the hide it asked for is let go.
             m_Render.m_DrawRecipeService.Stop();
             m_Base.m_PuppetService.ReleaseHide(k_PovReleaseTimeout);
             m_Base.m_PuppetService.Uninstall();
@@ -232,9 +226,8 @@ namespace Mod
             m_Render.m_DrawContextDetour.Install(frame.Context);
         });
 
-        // The buffers of the game may be created again with the swap chain, so the clone forgets the palette buffers it knows (RE-G2b).
+        // The buffers of the game may be created again with the swap chain, so the recipe forgets the buffers it knows.
         m_Render.m_RenderService.OnResize([this](const FrameContext&) {
-            m_Render.m_DrawCloneService.RequestForget();
             m_Render.m_DrawRecipeService.RequestForget();
         });
 
@@ -277,8 +270,7 @@ namespace Mod
         m_Render.m_PresentDetour.Uninstall();
         m_Render.m_ResizeBuffersDetour.Uninstall();
 
-        // The render thread and the hooks are gone: the clone lets go of its buffer and the context before the render store is cleaned up.
-        m_Render.m_DrawCloneService.Release();
+        // The render thread and the hooks are gone: the recipe lets go of its buffers and the context before the render store is cleaned up.
         m_Render.m_DrawRecipeService.Release();
 
         m_Render.m_RenderService.Shutdown();

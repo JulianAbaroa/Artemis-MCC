@@ -42,7 +42,7 @@ namespace
 namespace Engine::Render::DrawCapture::Hook
 {
     // note: In a capture frame the scope spans the call of the original, so WaitForIdle also covers the threads inside the trampoline. Outside one the draw
-    // detours take no scope (the clone, when on, takes it after the original): Uninstall sets the modes to off first and waits a grace period for the draws
+    // detours take no scope (the recipe, when on, takes it before the original): Uninstall sets the modes to off first and waits a grace period for the draws
     // already past the check. The Map, Unmap and UpdateSubresource detours always take it (see below).
     auto __stdcall DrawContextDetour::HookedDrawIndexed(ID3D11DeviceContext* context, UINT indexCount, UINT startIndex, INT baseVertex) -> void
     {
@@ -63,12 +63,6 @@ namespace Engine::Render::DrawCapture::Hook
         }
 
         if (s_OriginalDrawIndexed != nullptr) s_OriginalDrawIndexed(context, indexCount, startIndex, baseVertex);
-
-        if (self != nullptr && self->m_DrawCloneStore.IsEnabled())
-        {
-            RenderStore::HookScope scope{ self->m_RenderStore };
-            self->m_DrawCloneService.OnIndexedDraw(context, self->MakeCalls(), DrawArguments{ .Kind = DrawKind::DrawIndexed, .Count = indexCount, .Start = startIndex, .BaseVertex = baseVertex });
-        }
     }
 
     auto __stdcall DrawContextDetour::HookedDraw(ID3D11DeviceContext* context, UINT vertexCount, UINT startVertex) -> void
@@ -90,12 +84,6 @@ namespace Engine::Render::DrawCapture::Hook
         }
 
         if (s_OriginalDraw != nullptr) s_OriginalDraw(context, vertexCount, startVertex);
-
-        if (self != nullptr && self->m_DrawCloneStore.IsEnabled())
-        {
-            RenderStore::HookScope scope{ self->m_RenderStore };
-            self->m_DrawCloneService.OnOtherDraw(context);
-        }
     }
 
     auto __stdcall DrawContextDetour::HookedDrawIndexedInstanced(ID3D11DeviceContext* context, UINT indexCountPerInstance, UINT instanceCount, UINT startIndex,
@@ -119,13 +107,6 @@ namespace Engine::Render::DrawCapture::Hook
         }
 
         if (s_OriginalDrawIndexedInstanced != nullptr) s_OriginalDrawIndexedInstanced(context, indexCountPerInstance, instanceCount, startIndex, baseVertex, startInstance);
-
-        if (self != nullptr && self->m_DrawCloneStore.IsEnabled())
-        {
-            RenderStore::HookScope scope{ self->m_RenderStore };
-            self->m_DrawCloneService.OnIndexedDraw(context, self->MakeCalls(), DrawArguments{ .Kind = DrawKind::DrawIndexedInstanced, .Count = indexCountPerInstance,
-                .InstanceCount = instanceCount, .Start = startIndex, .BaseVertex = baseVertex, .StartInstance = startInstance });
-        }
     }
 
     auto __stdcall DrawContextDetour::HookedDrawInstanced(ID3D11DeviceContext* context, UINT vertexCountPerInstance, UINT instanceCount, UINT startVertex,
@@ -149,15 +130,9 @@ namespace Engine::Render::DrawCapture::Hook
         }
 
         if (s_OriginalDrawInstanced != nullptr) s_OriginalDrawInstanced(context, vertexCountPerInstance, instanceCount, startVertex, startInstance);
-
-        if (self != nullptr && self->m_DrawCloneStore.IsEnabled())
-        {
-            RenderStore::HookScope scope{ self->m_RenderStore };
-            self->m_DrawCloneService.OnOtherDraw(context);
-        }
     }
 
-    // note: The four write detours take the scope around the whole call, the original included, always (also with the clone off): WaitForIdle in Uninstall then
+    // note: The four write detours take the scope around the whole call, the original included, always (also with the capture off): WaitForIdle in Uninstall then
     // sees a thread inside the original, and the originals are only nulled after it, so a call that got past the check never finds a null one. The original is read
     // once at entry.
     auto __stdcall DrawContextDetour::HookedMap(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT subresource, D3D11_MAP mapType, UINT mapFlags,
@@ -176,8 +151,6 @@ namespace Engine::Render::DrawCapture::Hook
         {
             self->m_DrawCaptureService.OnMap(context, resource, subresource, mapType, result, mapped != nullptr ? mapped->pData : nullptr);
         }
-
-        if (self->m_DrawCloneStore.IsEnabled()) self->m_DrawCloneService.OnMap(context, resource, subresource, mapType, result, mapped);
         return result;
     }
 
@@ -192,10 +165,9 @@ namespace Engine::Render::DrawCapture::Hook
             return;
         }
 
-        // note: The clone and the capture read the mapped memory, so they go before the original.
+        // note: The capture reads the mapped memory, so it goes before the original.
         RenderStore::HookScope scope{ self->m_RenderStore };
         if (self->m_DrawCaptureStore.GetMode() != DrawCaptureMode::None) self->m_DrawCaptureService.OnUnmap(context, resource, subresource);
-        if (self->m_DrawCloneStore.IsEnabled()) self->m_DrawCloneService.OnUnmap(context, resource, subresource);
         original(context, resource, subresource);
     }
 
@@ -213,7 +185,6 @@ namespace Engine::Render::DrawCapture::Hook
 
         RenderStore::HookScope scope{ self->m_RenderStore };
         if (self->m_DrawCaptureStore.GetMode() != DrawCaptureMode::None) self->m_DrawCaptureService.OnUpdateSubresource(context, resource, dstSubresource, dstBox, srcData);
-        if (self->m_DrawCloneStore.IsEnabled()) self->m_DrawCloneService.OnUpdateSubresource(context, resource, dstSubresource, dstBox, srcData);
         original(context, resource, dstSubresource, dstBox, srcData, srcRowPitch, srcDepthPitch);
     }
 
@@ -235,7 +206,6 @@ namespace Engine::Render::DrawCapture::Hook
             self->m_DrawCaptureService.OnUpdateSubresource(context, resource, dstSubresource, dstBox, srcData, (copyFlags & D3D11_COPY_NO_OVERWRITE) != 0);
         }
 
-        if (self->m_DrawCloneStore.IsEnabled()) self->m_DrawCloneService.OnUpdateSubresource(context, resource, dstSubresource, dstBox, srcData);
         original(context, resource, dstSubresource, dstBox, srcData, srcRowPitch, srcDepthPitch, copyFlags);
     }
 
@@ -419,7 +389,6 @@ namespace Engine::Render::DrawCapture::Hook
         if (!m_IsInstalled) return;
 
         m_DrawCaptureService.Stop();
-        m_DrawCloneService.Stop();
         m_DrawRecipeService.Stop();
         for (void* address : m_Addresses) Engine::Base::Hook::System::DisableDetour(address);
 

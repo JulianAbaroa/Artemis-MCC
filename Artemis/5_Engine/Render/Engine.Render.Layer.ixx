@@ -29,8 +29,6 @@ export namespace Engine::Render
         using FirstPersonDetour = Engine::Render::Hook::FirstPersonDetour;
         using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
         using DrawCaptureService = Engine::Render::DrawCapture::System::DrawCaptureService;
-        using DrawCloneStore = Engine::Render::DrawCapture::State::DrawCloneStore;
-        using DrawCloneService = Engine::Render::DrawCapture::System::DrawCloneService;
         using DrawRecipeStore = Engine::Render::DrawCapture::State::DrawRecipeStore;
         using ShaderBytecodeStore = Engine::Render::DrawCapture::State::ShaderBytecodeStore;
         using DrawRecipeService = Engine::Render::DrawCapture::System::DrawRecipeService;
@@ -48,15 +46,6 @@ export namespace Engine::Render
             m_RenderService(service.m_Log, m_RenderStore),
             m_SwapChainLocator(service.m_Log),
             m_DrawCaptureService(service.m_Log, m_RenderStore, m_DrawCaptureStore, base.m_PuppetRequestStore, base.m_RenderProbeService, service.m_SettingsStore),
-            m_DrawCloneService(service.m_Log, m_RenderStore, m_DrawCaptureStore, m_DrawCloneStore, base.m_PuppetRequestStore, service.m_SettingsStore,
-                [&probe = base.m_RenderProbeService](std::uint32_t handle) { return probe.ReadMirrorNodes(handle); },
-                TargetSources{
-                    .ReadMatrices = [&probe = base.m_RenderProbeService](std::uint32_t handle, auto& output) { return probe.ReadMirrorMatrices(handle, output); },
-                    .ReadContext = [&probe = base.m_RenderProbeService, &clock = base.m_FrameClockReader]() { return probe.ReadContextView(clock.ReadOwnContext()); },
-                    .ReadMatricesIn = [&probe = base.m_RenderProbeService](const auto& context, std::uint32_t handle, auto& output) { return probe.ReadMirrorMatricesIn(context, handle, output); },
-                    .ResolveTag = [&probe = base.m_RenderProbeService](std::uint32_t tag) { return probe.ResolveTag(tag); },
-                    .ResolveData = [&probe = base.m_RenderProbeService](std::uint32_t dir) { return probe.ResolveTagData(dir); },
-                    .Read = [&probe = base.m_RenderProbeService](std::uintptr_t address, void* destination, std::size_t bytes) { return probe.ReadMemory(address, destination, bytes); } }),
             m_DrawRecipeService(service.m_Log, m_RenderStore, m_DrawCaptureStore, m_DrawRecipeStore, m_ShaderBytecodeStore, service.m_SettingsStore,
                 base.m_PuppetRequestStore, m_GhostFrameStore,
                 TargetSources{
@@ -68,12 +57,12 @@ export namespace Engine::Render
                     .Read = [&probe = base.m_RenderProbeService](std::uintptr_t address, void* destination, std::size_t bytes) { return probe.ReadMemory(address, destination, bytes); } }),
             m_GetRawInputDataDetour(service.m_Log, service.m_SettingsStore),
             m_WndProcDetour(service.m_Log, m_InputService, base.m_LifecycleStore, base.m_LifecycleService),
-            m_PresentDetour(service.m_Log, service.m_TelemetryStore, m_RenderStore, m_RenderService, m_SwapChainLocator, m_DrawCaptureService, m_DrawCloneService,
+            m_PresentDetour(service.m_Log, service.m_TelemetryStore, m_RenderStore, m_RenderService, m_SwapChainLocator, m_DrawCaptureService,
                 m_DrawRecipeService),
             m_ResizeBuffersDetour(service.m_Log, m_RenderStore, m_RenderService, m_SwapChainLocator),
             m_ChudDetour(service.m_Log, base.m_AOBService, m_RenderStore, m_RenderService),
             m_FirstPersonDetour(service.m_Log, base.m_AOBService, m_RenderStore, m_RenderService, base.m_CameraOverrideStore),
-            m_DrawContextDetour(service.m_Log, m_RenderStore, m_RenderService, m_DrawCaptureStore, m_DrawCaptureService, m_DrawCloneStore, m_DrawCloneService,
+            m_DrawContextDetour(service.m_Log, m_RenderStore, m_RenderService, m_DrawCaptureStore, m_DrawCaptureService,
                 m_DrawRecipeStore, m_DrawRecipeService, m_ShaderBytecodeStore) {}
         ~Layer() = default;
 
@@ -87,16 +76,13 @@ export namespace Engine::Render
         // The draw capture of the probe RE-G2a: its request, mode and status.
         DrawCaptureStore m_DrawCaptureStore{};
 
-        // The request and the status of the clone of RE-G2b.
-        DrawCloneStore m_DrawCloneStore{};
-
         // The request and the status of the recipe emission of RE-G2d.B.
         DrawRecipeStore m_DrawRecipeStore{};
 
         // The copies of the bytecode of the vertex shaders the game creates (IN.1 B).
         ShaderBytecodeStore m_ShaderBytecodeStore{};
 
-        // The ghosts of the theater (P6) the recipe emission draws in place of the copies of the clone.
+        // The ghosts of the theater (P6) the recipe emission draws in place of its copies.
         GhostFrameStore m_GhostFrameStore{};
 
         // --- System ---
@@ -104,7 +90,6 @@ export namespace Engine::Render
         RenderService m_RenderService;
         SwapChainLocator m_SwapChainLocator;
         DrawCaptureService m_DrawCaptureService;
-        DrawCloneService m_DrawCloneService;
         DrawRecipeService m_DrawRecipeService;
 
         // --- Hook ---

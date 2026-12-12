@@ -655,9 +655,10 @@ export namespace Engine::Render::DrawCapture::Type
         BufferWritesByBuffer Writes{};
         SegmentAnalysis Analysis{};
     };
-    // ---- TEMPORAL RE-G2b (D423): the clone of one object by draws that are issued again with the skinning palette moved ----
 
-    // The methods of ID3D11DeviceContext that the clone also hooks: the writes of a constant buffer that can hold a palette.
+    // ---- RE-G2b (D423): what is left of the draw clone (removed on 2026-12-12, A23 sec. 12) that the capture and the recipe use ----
+
+    // The methods of ID3D11DeviceContext that the capture also hooks: the writes of a constant buffer.
     using MapFunction = auto(__stdcall*)(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT subresource, D3D11_MAP mapType, UINT mapFlags,
         D3D11_MAPPED_SUBRESOURCE* mapped) -> HRESULT;
     using UnmapFunction = auto(__stdcall*)(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT subresource) -> void;
@@ -680,37 +681,27 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint32_t k_ConstantBytes{ 16 };
     inline constexpr std::uint32_t k_MaxPaletteBytes{ 4096 };
 
-    // Palette buffers that are known at once, clones of a draw, draws emitted by the clone in a frame.
-    inline constexpr std::size_t k_MaxPaletteBuffers{ 64 };
+    // Ghosts of a draw, and draws the ghosts may add in a frame (the names come from the draw clone, removed on 2026-12-12, A23 sec. 12).
     inline constexpr std::uint32_t k_MaxClones{ 256 };
     inline constexpr std::uint32_t k_MaxCloneDraws{ 32768 };
-
-    // A palette whose first matrix is this close (wu) to the reference of the target belongs to the target.
-    inline constexpr float k_TargetRadius{ 1.5f };
 
     // RE-G2c: a palette entry matches the skin of a node when its translation is within a tolerance (wu) and each element of its rotation times its scale within
     // another. RE-G2c.2: with the interpolation slot of the object the entry is measured against the segment the skin moves along between the two frames
     // of the slot (the render draws the pose interpolated between them), with k_MatchTranslation and k_MatchRotation. Without a slot it is measured against the
     // skin of the mirror, which is one tick old, with the wider k_MirrorMatchTranslation and k_MirrorMatchRotation. A list of c matrices only matches a palette of
-    // ByteWidth bytes when c * k_PaletteStride is more than ByteWidth / k_CoverageDivisor. The panel tells apart k_MatchBins sizes of palette, shows at most
-    // k_ListSummaryMax lists, and the model is read again every k_ModeRetryFrames frames while it does not read.
+    // ByteWidth bytes when c * k_PaletteStride is more than ByteWidth / k_CoverageDivisor. The model is read again every
+    // k_ModeRetryFrames frames while it does not read.
     inline constexpr float k_MatchTranslation{ 0.03f };
     inline constexpr float k_MatchRotation{ 0.03f };
     inline constexpr float k_MirrorMatchTranslation{ 0.30f };
     inline constexpr float k_MirrorMatchRotation{ 0.08f };
     inline constexpr std::size_t k_CoverageDivisor{ 2 };
-    inline constexpr std::size_t k_MatchBins{ 8 };
-    inline constexpr std::size_t k_ListSummaryMax{ 16 };
     inline constexpr std::uint32_t k_ModeRetryFrames{ 60 };
 
-    // Frames the panel averages, and the passes a frame tells apart.
+    // Frames the GPU timing window averages.
     inline constexpr std::size_t k_CloneWindowFrames{ 60 };
-    inline constexpr std::size_t k_PassTallies{ 16 };
 
-    // Reads the translation of the first node of an object in the mirror of the object table that the render reads.
-    using ReadReferenceFunction = std::function<Engine::Base::Puppet::Type::NodeTranslations(std::uint32_t handle)>;
-
-    // The originals the clone calls: its own draws and the map of its buffer never go through the hooks.
+    // The originals the recipe calls: its own draws and the map of its buffers never go through the hooks.
     struct CloneCalls
     {
         MapFunction Map{ nullptr };
@@ -719,114 +710,13 @@ export namespace Engine::Render::DrawCapture::Type
         DrawIndexedInstancedFunction DrawIndexedInstanced{ nullptr };
     };
 
-    // Where the last write of a palette buffer left it: unknown (a write the shadow cannot follow), far from the target, or near it.
-    enum class PaletteMark : std::uint8_t
-    {
-        None,
-        Unknown,
-        Far,
-        Near,
-
-        // RE-G2c: written near the target, but its entries are not the skins of any palette list of the model (a vehicle, a block, another biped).
-        Unmatched
-    };
-
-    // What a draw does with the palette bound to it.
-    enum class PaletteDraw : std::uint8_t
-    {
-        None,
-        Clone,
-        StaleNear
-    };
-
-    // What a write of a known buffer means for its shadow.
-    enum class WriteKind : std::uint8_t
-    {
-        Ignore,
-        Track,
-        Unknown
-    };
-
-    // The state of the clone. Off, SourceLost and Failed are the ones with the clone turned off (the last two say why).
-    enum class CloneState : std::uint8_t
-    {
-        Off,
-        NoSource,
-        NoReading,
-        Paused,
-        Running,
-        SourceLost,
-        Failed
-    };
-
-    // What decides the state of the clone at a frame boundary.
-    struct CloneInput
-    {
-        bool IsEnabled{ false };
-        bool HasSource{ false };
-        bool HadSource{ false };
-        bool IsRead{ false };
-        bool IsCaptureRunning{ false };
-
-        // The state shown while the clone is off: Off, or SourceLost / Failed after it turned itself off.
-        CloneState OffReason{ CloneState::Off };
-    };
-
-    struct CloneDecision
-    {
-        CloneState State{ CloneState::Off };
-        bool IsTurnedOff{ false };
-    };
-
-    // The copy of the palette a buffer was last written with, and what is known of that write. The buffer is only an identity (never dereferenced without a
-    // check, no reference held).
-    struct PaletteShadow
-    {
-        ID3D11Buffer* Buffer{ nullptr };
-        std::uint32_t ByteWidth{ 0 };
-        std::vector<std::byte> Bytes{};
-        PaletteMark Mark{ PaletteMark::None };
-
-        // The draw counter when the buffer was written: the write is fresh for the next draw only.
-        std::uint64_t WriteSerial{ 0 };
-
-        // The pointer Map gave, until Unmap. Null when there is none.
-        void* Mapped{ nullptr };
-
-        // RE-G2c: the palette list the last near write matched (an index into ModeLayout::Lists, -1 when there is none) and how many matrices it has.
-        std::int32_t List{ -1 };
-        std::uint32_t ListCount{ 0 };
-
-        // RE-G2c.2: the object of the set (the target is 0, then its children) whose list that is, -1 when there is none.
-        std::int32_t Object{ -1 };
-    };
-
-    struct PaletteShadows : std::vector<PaletteShadow>
-    {
-        using vector::vector;
-    };
-
-    // Times a palette of Count matrices matched in a frame.
-    struct MatchTally
-    {
-        std::uint32_t Count{ 0 };
-        std::uint32_t Times{ 0 };
-    };
-
-    // The draws of the target that were cloned in one pass of a frame.
-    struct PassTally
-    {
-        std::int32_t Mark{ k_NoPassMark };
-        std::uint32_t Count{ 0 };
-    };
-
     // TEMPORAL RE-G2c (D424): the palette of the target from matrices of our own. A skin is the float3x4 the engine writes in cb12 for a node, by rows (A23 sec. 6).
     struct SkinMatrix
     {
         std::array<float, 12> Values{};
     };
 
-    // Where the fields the clone needs are in the model (mode) tag in memory. They are the offsets of the tag of the map (Blam.Map, which the engine cannot import).
+    // Where the fields the palette map needs are in the model (mode) tag in memory. They are the offsets of the tag of the map (Blam.Map, which the engine cannot import).
     // A block is a count (int32) and the dir of its elements (u32) right after it.
     inline constexpr std::size_t k_ModeFlagsOffset{ 0x04 };
     inline constexpr std::size_t k_ModeNodesOffset{ 0x30 };
@@ -839,21 +729,6 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::size_t k_ModeNodeMapSize{ 0x0C };
     inline constexpr std::size_t k_ModeBlockDirOffset{ 4 };
     inline constexpr std::size_t k_ModeHeaderBytes{ k_ModeNodeMapsOffset + 8 };
-
-    // Where the clone takes the palette it writes in cb12: the one the engine wrote (translated), or the skins of the mirror of the target.
-    enum class PaletteSource : std::uint8_t
-    {
-        Engine,
-        Mirror
-    };
-
-    // RE-G2c.3: when the clone reads the set of the target (mirror, slot, children, skins). Present is the frame boundary (RE-G2c.2): the set is the one of the
-    // frame that ends. FirstWrite is the first palette write of the frame that is drawn, with the context of the render thread at that moment.
-    enum class TargetReadPoint : std::uint8_t
-    {
-        Present,
-        FirstWrite
-    };
 
     // What reading the model (mode tag) of the target gave.
     enum class ModeStatus : std::uint8_t
@@ -873,7 +748,7 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<std::uint8_t> Nodes{};
     };
 
-    // What of the model of the target the clone needs, kept while its tag does not change: the inverse matrices of the nodes and the palette lists.
+    // What of the model of the target the palette map needs, kept while its tag does not change: the inverse matrices of the nodes and the palette lists.
     struct ModeLayout
     {
         ModeStatus Status{ ModeStatus::NotRead };
@@ -900,25 +775,6 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<std::vector<std::uint8_t>> NodeMaps{};
     };
 
-    // The lists of a model for the panel: mesh and matrices (at most k_ListSummaryMax).
-    struct ListSummary
-    {
-        std::int32_t Mesh{ -1 };
-        std::uint32_t Count{ 0 };
-    };
-
-    struct ModeSummary
-    {
-        ModeStatus Status{ ModeStatus::NotRead };
-        std::uint32_t Tag{ 0 };
-        std::uint16_t Flags{ 0 };
-        bool HasNodeMaps{ false };
-        std::uint32_t NodeCount{ 0 };
-        std::uint32_t MirrorNodes{ 0 };
-        std::uint32_t MeshCount{ 0 };
-        std::vector<ListSummary> Lists{};
-    };
-
     // The model of the target is read with these four functions (the game memory behind them is guarded): the matrices of the mirror and the tag of the model,
     // the address of a tag, the address of a dir and a guarded copy. A missing one makes the identification by content unavailable.
     using ReadMatricesFunction = std::function<bool(std::uint32_t handle, Engine::Base::Puppet::Type::MirrorMatrices& output)>;
@@ -943,7 +799,7 @@ export namespace Engine::Render::DrawCapture::Type
         ReadMemoryFunction Read{};
     };
 
-    // RE-G2c.2: the objects whose palettes the clone follows are the target and its children (weapons, armor ability), at most k_MaxSetObjects, down to
+    // RE-G2c.2: the objects whose palettes the recipe follows are the target and its children (weapons, armor ability), at most k_MaxSetObjects, down to
     // k_MaxSetDepth levels of children. The links of an object in the mirror.
     inline constexpr std::size_t k_MaxSetObjects{ 8 };
     inline constexpr std::size_t k_MaxSetDepth{ 2 };
@@ -958,7 +814,7 @@ export namespace Engine::Render::DrawCapture::Type
     // Reads an object of the set and gives its links. It is called once for each handle the walk takes.
     using ReadLinksFunction = std::function<ObjectLinks(std::uint32_t handle)>;
 
-    // What the clone knows of one object of the set in the frame: its matrices and slot, its model (owned by the cache of models, which outlives the frame) and
+    // What the recipe knows of one object of the set in the frame: its matrices and slot, its model (owned by the cache of models, which outlives the frame) and
     // the skins computed from them. Skins are the ones of the mirror (one tick), SlotCurrent and SlotPrevious the ones of the two frames of the slot.
     struct SetObject
     {
@@ -972,7 +828,7 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<SkinMatrix> SlotPrevious{};
     };
 
-    // The model of a tag, kept while the clone is on, and the frames since it last failed to read.
+    // The model of a tag, kept while the recipe is on, and the frames since it last failed to read.
     struct ModeEntry
     {
         ModeLayout Mode{};
@@ -1007,185 +863,6 @@ export namespace Engine::Render::DrawCapture::Type
         std::int32_t Object{ -1 };
         bool HasSlot{ false };
         bool IsShortRejected{ false };
-    };
-
-    // The node, of the objects of the set, whose skin is the closest to an entry of a palette, and by how much (the same measure the match uses, as a fraction of
-    // its tolerance).
-    struct NearestSkin
-    {
-        std::int32_t Object{ -1 };
-        std::int32_t Node{ -1 };
-        float Error{ 0.0f };
-    };
-
-    // A write near the target seen in the frame that is dumped.
-    struct DumpWrite
-    {
-        std::uint64_t Buffer{ 0 };
-        std::uint32_t ByteWidth{ 0 };
-        std::uint32_t Matrices{ 0 };
-        std::int32_t Pass{ k_NoPassMark };
-        PaletteMatch Match{};
-        std::vector<std::byte> Bytes{};
-    };
-
-    // An object of the set as the file of the dump has it: its model, matrices and skins. The slot skins are only kept for the target (object 0).
-    struct DumpObject
-    {
-        std::uint32_t Handle{ k_NoHandle };
-        ModeLayout Mode{};
-        std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Matrices{};
-        std::vector<SkinMatrix> Skins{};
-        bool HasSlot{ false };
-        std::vector<SkinMatrix> SlotCurrent{};
-        std::vector<SkinMatrix> SlotPrevious{};
-    };
-
-    // RE-G2c.3: what one read of the set saw of the context it used: the table of the object mirror, the render state bytes and node 0 of the target.
-    struct ReadTrace
-    {
-        bool IsRead{ false };
-        std::uint64_t Table{ 0 };
-        std::array<std::uint8_t, 3> State{};
-        std::array<float, 3> Node0{};
-    };
-
-    // RE-G2c.3: how far the late read of a frame is from the one of Present.
-    struct LateMeasure
-    {
-        float Distance{ 0.0f };
-        bool IsTableChanged{ false };
-        bool IsStateChanged{ false };
-    };
-
-    // Everything the file of RE-G2c has: the objects of the set and the writes of one frame.
-    struct PaletteDump
-    {
-        // RE-G2c.3: the point the set was read at and the two reads (Late only when the first write of the frame read it again).
-        TargetReadPoint ReadPoint{ TargetReadPoint::FirstWrite };
-        ReadTrace Present{};
-        ReadTrace Late{};
-        std::vector<DumpObject> Objects{};
-        std::vector<DumpWrite> Writes{};
-    };
-
-    // What the clone counted in one frame.
-    struct CloneFrameCounts
-    {
-        std::uint32_t WritesNear{ 0 };
-        std::uint32_t WritesFar{ 0 };
-        std::uint32_t WritesUnknown{ 0 };
-        std::uint32_t Cloned{ 0 };
-        std::uint32_t Emitted{ 0 };
-        std::uint32_t StaleNear{ 0 };
-        std::uint32_t NonIndexedNear{ 0 };
-        std::uint32_t SkippedByCap{ 0 };
-        std::uint32_t KnownBuffers{ 0 };
-        double CloneMicroseconds{ 0.0 };
-        double PresentMilliseconds{ 0.0 };
-        std::array<PassTally, k_PassTallies> Passes{};
-
-        // RE-G2c: writes near the target that matched a palette list, that matched none, and that fell back to the near filter for lack of own data. Draws not
-        // cloned for lack of a list (source Mirror). The matched writes by number of matrices, the errors of the matches and the CPU time of the identification.
-        std::uint32_t MatchedWrites{ 0 };
-        std::uint32_t UnmatchedWrites{ 0 };
-        std::uint32_t FallbackWrites{ 0 };
-        std::uint32_t NoListDraws{ 0 };
-
-        // RE-G2c.2: the matches measured against the mirror for lack of a slot, the writes with no match that a list left out for covering too little would have
-        // matched, and the matches of each object of the set.
-        std::uint32_t MatchedWithoutSlot{ 0 };
-        std::uint32_t ShortListRejected{ 0 };
-        std::array<std::uint32_t, k_MaxSetObjects> ObjectMatched{};
-        std::array<MatchTally, k_MatchBins> Matched{};
-
-        // RE-G2c.3: the late read of the frame (the first palette write read the set again): done, failed, the distance of node 0 of the target to the read of
-        // Present, and whether the object table or the state bytes were not the same. Table and state are only compared when both reads got them.
-        std::uint32_t LateReads{ 0 };
-        std::uint32_t LateFailed{ 0 };
-        std::uint32_t TableChanged{ 0 };
-        std::uint32_t StateChanged{ 0 };
-        double LateDistanceSum{ 0.0 };
-        float LateDistanceMax{ 0.0f };
-        float MaxTranslationError{ 0.0f };
-        float MaxRotationError{ 0.0f };
-        double SumTranslationError{ 0.0 };
-        double SumRotationError{ 0.0 };
-        double IdentifyMicroseconds{ 0.0 };
-    };
-
-    struct PassAverage
-    {
-        std::int32_t Mark{ k_NoPassMark };
-        float Draws{ 0.0f };
-    };
-
-    // How many times per frame (average) a palette of Count matrices matched.
-    struct MatchAverage
-    {
-        std::uint32_t Count{ 0 };
-        float Times{ 0.0f };
-    };
-
-    // What the panel shows of an object of the set: its handle, model, nodes (and those of its mirror), whether it has a slot and the writes that matched it
-    // per frame.
-    struct ObjectSummary
-    {
-        std::uint32_t Handle{ k_NoHandle };
-        std::uint32_t Tag{ 0 };
-        ModeStatus Status{ ModeStatus::NotRead };
-        std::uint32_t NodeCount{ 0 };
-        bool HasSlot{ false };
-        float Writes{ 0.0f };
-    };
-
-    // What the panel shows of the clone: the average of the last frames.
-    struct DrawCloneStatus
-    {
-        CloneState State{ CloneState::Off };
-        std::uint32_t KnownBuffers{ 0 };
-        float WritesNear{ 0.0f };
-        float WritesFar{ 0.0f };
-        float WritesUnknown{ 0.0f };
-        float Cloned{ 0.0f };
-        float Emitted{ 0.0f };
-        float StaleNear{ 0.0f };
-        float NonIndexedNear{ 0.0f };
-        float SkippedByCap{ 0.0f };
-        float CloneMicroseconds{ 0.0f };
-        float MicrosecondsPerClone{ 0.0f };
-        float PresentMilliseconds{ 0.0f };
-        std::vector<PassAverage> Passes{};
-
-        // RE-G2c: the model of the target, the writes by identification, the matches by size, the errors and the cost of the identification.
-        ModeSummary Mode{};
-        float MatchedWrites{ 0.0f };
-        float UnmatchedWrites{ 0.0f };
-        float FallbackWrites{ 0.0f };
-        float NoListDraws{ 0.0f };
-
-        // RE-G2c.2: the counters of the frame boundary of the set, and the objects of the set (the target first) with their matches per frame.
-        float MatchedWithoutSlot{ 0.0f };
-        float ShortListRejected{ 0.0f };
-        std::array<float, k_MaxSetObjects> ObjectWrites{};
-
-        // RE-G2c.3: of the frames of the window, those that read late, those whose late read failed, those whose object table and whose state bytes changed
-        // between Present and the late read, and the distance of node 0 (mean over the frames that read late, and maximum).
-        std::uint32_t LateFrames{ 0 };
-        std::uint32_t LateFailedFrames{ 0 };
-        std::uint32_t TableChangedFrames{ 0 };
-        std::uint32_t StateChangedFrames{ 0 };
-        float LateDistanceMean{ 0.0f };
-        float LateDistanceMax{ 0.0f };
-        std::vector<ObjectSummary> Objects{};
-        std::vector<MatchAverage> Matches{};
-        float MaxTranslationError{ 0.0f };
-        float MeanTranslationError{ 0.0f };
-        float MaxRotationError{ 0.0f };
-        float MeanRotationError{ 0.0f };
-        float IdentifyMicroseconds{ 0.0f };
-        float IdentifyMicrosecondsPerWrite{ 0.0f };
-        std::string DumpPath{};
     };
 
     // ---- TEMPORAL RE-G2d.B (D425): the recipe of each draw of the target, emitted without the engine drawing the original ----
@@ -1707,7 +1384,7 @@ export namespace Engine::Render::DrawCapture::Type
         std::array<std::uint32_t, k_InstanceFallbackCount> Fallbacks{};
         double Microseconds{ 0.0 };
 
-        // P6: the ghosts of the theater in the frame (0 when the copies of the clone are drawn) and the ghost draws left out because the ghost has no object of the
+        // P6: the ghosts of the theater in the frame (0 when the copies of the recipe are drawn) and the ghost draws left out because the ghost has no object of the
         // definition of the draw.
         std::uint32_t TheaterGhosts{ 0 };
         std::uint32_t TheaterMissing{ 0 };

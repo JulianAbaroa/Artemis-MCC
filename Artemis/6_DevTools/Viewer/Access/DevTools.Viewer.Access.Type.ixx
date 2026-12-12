@@ -61,7 +61,6 @@ namespace
     using Engine::Capture::Oracle::State::OracleStore;
     using Bridge::Transport::System::BridgeService;
     using Engine::Render::DrawCapture::State::DrawCaptureStore;
-    using Engine::Render::DrawCapture::State::DrawCloneStore;
     using Engine::Render::DrawCapture::State::DrawRecipeStore;
     using Engine::Render::State::RenderStore;
     using Engine::Render::System::RenderService;
@@ -79,9 +78,6 @@ export namespace DevTools::Viewer::Access::Type
 
         // The request and the status of the draw capture (TEMPORAL RE-G2a): the Viewer asks, the render thread captures and publishes.
         DrawCaptureStore& m_DrawCaptureStore;
-
-        // The request and the status of the draw clone (TEMPORAL RE-G2b).
-        DrawCloneStore& m_DrawCloneStore;
 
         // The request and the status of the recipe emission (TEMPORAL RE-G2d.B).
         DrawRecipeStore& m_DrawRecipeStore;

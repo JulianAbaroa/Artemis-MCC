@@ -995,12 +995,10 @@ TEST(EngineLayerTests, TheDrawHooksReachTheOriginalOutsideAndInsideACaptureFrame
     }
     EXPECT_EQ(s_FakeDrawCalls, 12u);
 
-    // The write methods too, with the clone off and on (the fake context is not the one of the render store, so the clone takes nothing): every call
-    // reaches the original and Map keeps its result.
+    // The write methods too (the capture hooks them): every call reaches the original and Map keeps its result.
     s_FakeWriteCalls = 0;
-    for (const bool isCloneOn : { false, true, false })
+    for (int pass{ 0 }; pass < 3; ++pass)
     {
-        render.m_DrawCloneStore.SetEnabled(isCloneOn);
         EXPECT_EQ(map(context, nullptr, 0, D3D11_MAP_WRITE_DISCARD, 0, nullptr), S_OK);
         unmap(context, nullptr, 0);
         update(context, nullptr, 0, nullptr, nullptr, 0, 0);
@@ -1008,7 +1006,6 @@ TEST(EngineLayerTests, TheDrawHooksReachTheOriginalOutsideAndInsideACaptureFrame
         drawIndexed(context, 6, 0, 0);
     }
     EXPECT_EQ(s_FakeWriteCalls, 12u);
-    render.m_DrawCloneStore.SetEnabled(false);
     s_FakeDrawCalls = 0;
 
     render.m_DrawCaptureStore.SetMode(DrawCaptureMode::None);

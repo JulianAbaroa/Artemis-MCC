@@ -1,7 +1,3 @@
-module;
-
-#include <d3d11.h>
-
 export module Engine.Render.DrawCapture.System:PaletteMap;
 
 import Common.Math.Type;
@@ -63,30 +59,10 @@ export namespace Engine::Render::DrawCapture::System
     auto MatchPaletteSet(std::span<const Engine::Render::DrawCapture::Type::SetObject> objects, std::span<const std::byte> palette)
         -> Engine::Render::DrawCapture::Type::PaletteMatch;
 
-    // return: The node, over all the skinned objects, whose segment is the closest to a palette entry (48 bytes). Node -1 when the entry or the objects are empty.
-    auto FindNearestSkin(std::span<const Engine::Render::DrawCapture::Type::SetObject> objects, std::span<const std::byte> entry)
-        -> Engine::Render::DrawCapture::Type::NearestSkin;
-
     // Writes into output the palette of the clone from the skins: the first c matrices are the skins of the nodes of the list with the translation moved by
     // offset, the bytes after them are copied from the shadow as they are (the padding).
     // return: False, with nothing written, when the list does not fit the shadow, the output, or the skins.
     auto BuildMirrorPalette(std::span<const Engine::Render::DrawCapture::Type::SkinMatrix> skins, const Engine::Render::DrawCapture::Type::PaletteList& list,
         const Common::Math::Type::Vec3& offset, std::span<const std::byte> shadow, std::span<std::byte> output) -> bool;
 
-    // Counts a match in the frame: its size in the histogram (a size past k_MatchBins different ones is not told apart), its errors, its object and whether it was
-    // measured without a slot.
-    auto RecordMatch(Engine::Render::DrawCapture::Type::CloneFrameCounts& counts, const Engine::Render::DrawCapture::Type::PaletteMatch& match) -> void;
-
-    // return: What the panel shows of a model. mirrorNodes is the number of matrices of the target in the mirror.
-    auto SummarizeMode(const Engine::Render::DrawCapture::Type::ModeLayout& mode, std::uint32_t mirrorNodes) -> Engine::Render::DrawCapture::Type::ModeSummary;
-
-    auto DescribeModeStatus(Engine::Render::DrawCapture::Type::ModeStatus status) -> std::string_view;
-
-    auto DescribePaletteSource(Engine::Render::DrawCapture::Type::PaletteSource source) -> std::string_view;
-
-    auto DescribeTargetReadPoint(Engine::Render::DrawCapture::Type::TargetReadPoint point) -> std::string_view;
-
-    // return: The text of the RE-G2c file: the model, the matrices and inverses of the mirror and the skins, and every write near the target of the frame with the
-    // list it matched and, for each entry, the closest node of all of them, marked where it is not the one of the list.
-    auto FormatPaletteDump(const Engine::Render::DrawCapture::Type::PaletteDump& dump) -> std::string;
 }

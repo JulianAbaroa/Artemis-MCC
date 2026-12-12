@@ -16,12 +16,12 @@ export namespace Engine::Render::DrawCapture::Hook
 {
     // TEMPORAL RE-G2a (D422): hooks the four draw methods of the immediate context of the device (DrawIndexed, Draw, DrawIndexedInstanced and DrawInstanced, by
     // the vtable of the context) so the draw capture sees every draw call the game issues. RE-G2b (D423): also hooks Map, Unmap, UpdateSubresource and, when the
-    // context gives ID3D11DeviceContext1, UpdateSubresource1, and after each draw it lets the clone issue it again. Outside a capture frame a draw detour reads
-    // the atomics of the capture mode and of the clone and calls the original. Inside a capture frame it hands the draw to DrawCaptureService before the
+    // context gives ID3D11DeviceContext1, UpdateSubresource1 (the clone they were made for was removed on 2026-12-12, the capture still reads them). Outside a
+    // capture frame a draw detour reads the atomics of the capture mode and of the recipe and calls the original. Inside a capture frame it hands the draw to DrawCaptureService before the
     // original runs, which only reads state.
     // IN.1 B (D427): also hooks CreateVertexShader of the device, which keeps a copy of the bytecode of each vertex shader (ShaderBytecodeStore).
-    // note: The capture never changes the state of the pipeline. The clone does, inside the draw detour only: it rebinds the VS constant buffer of slot 12 to its
-    // own buffer, issues extra draws with the originals, and puts the binding back exactly before the detour returns. The methods are found by their vtable index, so there is no signature to check. Methods that
+    // note: The capture never changes the state of the pipeline. The recipe does, inside the draw detour only, before the original, and puts every binding back
+    // exactly before the detour returns. The methods are found by their vtable index, so there is no signature to check. Methods that
     // share an address are hooked once (a WARNING). Install after the context is known (the render service is initialized) and remove at shutdown.
     class DrawContextDetour
     {
@@ -41,8 +41,6 @@ export namespace Engine::Render::DrawCapture::Hook
         using UpdateSubresource1Function = Engine::Render::DrawCapture::Type::UpdateSubresource1Function;
         using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
         using DrawCaptureService = Engine::Render::DrawCapture::System::DrawCaptureService;
-        using DrawCloneStore = Engine::Render::DrawCapture::State::DrawCloneStore;
-        using DrawCloneService = Engine::Render::DrawCapture::System::DrawCloneService;
         using DrawRecipeStore = Engine::Render::DrawCapture::State::DrawRecipeStore;
         using ShaderBytecodeStore = Engine::Render::DrawCapture::State::ShaderBytecodeStore;
         using DrawRecipeService = Engine::Render::DrawCapture::System::DrawRecipeService;
@@ -54,10 +52,10 @@ export namespace Engine::Render::DrawCapture::Hook
 
     public:
         DrawContextDetour(Log& log, RenderStore& renderStore, RenderService& renderService, DrawCaptureStore& drawCaptureStore,
-            DrawCaptureService& drawCaptureService, DrawCloneStore& drawCloneStore, DrawCloneService& drawCloneService, DrawRecipeStore& drawRecipeStore,
+            DrawCaptureService& drawCaptureService, DrawRecipeStore& drawRecipeStore,
             DrawRecipeService& drawRecipeService, ShaderBytecodeStore& shaderBytecodeStore) :
             m_Log(log), m_RenderStore(renderStore), m_RenderService(renderService), m_DrawCaptureStore(drawCaptureStore),
-            m_DrawCaptureService(drawCaptureService), m_DrawCloneStore(drawCloneStore), m_DrawCloneService(drawCloneService), m_DrawRecipeStore(drawRecipeStore),
+            m_DrawCaptureService(drawCaptureService), m_DrawRecipeStore(drawRecipeStore),
             m_DrawRecipeService(drawRecipeService), m_ShaderBytecodeStore(shaderBytecodeStore) {}
         ~DrawContextDetour() = default;
 
@@ -80,8 +78,6 @@ export namespace Engine::Render::DrawCapture::Hook
         RenderService& m_RenderService;
         DrawCaptureStore& m_DrawCaptureStore;
         DrawCaptureService& m_DrawCaptureService;
-        DrawCloneStore& m_DrawCloneStore;
-        DrawCloneService& m_DrawCloneService;
         DrawRecipeStore& m_DrawRecipeStore;
         DrawRecipeService& m_DrawRecipeService;
         ShaderBytecodeStore& m_ShaderBytecodeStore;
@@ -132,7 +128,7 @@ export namespace Engine::Render::DrawCapture::Hook
         static auto __stdcall HookedUpdateSubresource1(ID3D11DeviceContext1* context, ID3D11Resource* resource, UINT dstSubresource, const D3D11_BOX* dstBox,
             const void* srcData, UINT srcRowPitch, UINT srcDepthPitch, UINT copyFlags) -> void;
 
-        // return: The originals the clone calls.
+        // return: The originals the recipe calls, so nothing it draws re-enters the hooks.
         static auto MakeCalls() -> CloneCalls;
     };
 }

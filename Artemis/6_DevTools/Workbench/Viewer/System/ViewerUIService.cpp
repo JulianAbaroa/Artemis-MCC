@@ -73,33 +73,22 @@ namespace
     using Common::Math::Type::Vec3;
     using Engine::Base::Puppet::Type::ContextRelation;
     using Engine::Render::DrawCapture::System::DescribeCaptureFailure;
-    using Engine::Render::DrawCapture::System::DescribeCloneState;
     using Engine::Render::DrawCapture::System::DescribeMissingHooks;
     using Engine::Render::DrawCapture::System::DescribeInstanceFallback;
     using Engine::Render::DrawCapture::System::DescribeRecipeExclusion;
     using Engine::Render::DrawCapture::System::DescribeRecipeState;
-    using Engine::Render::DrawCapture::System::DescribeModeStatus;
-    using Engine::Render::DrawCapture::System::DescribePaletteSource;
-    using Engine::Render::DrawCapture::System::DescribeTargetReadPoint;
     using Engine::Render::DrawCapture::System::DescribePassMark;
     using Engine::Render::DrawCapture::System::DescribeCaptureState;
     using Engine::Render::DrawCapture::System::IsCaptureRunning;
     using DevTools::Viewer::Theater::System::ChooseRecipeFlag;
     using Engine::Render::DrawCapture::Type::DrawCaptureFailure;
     using Engine::Render::DrawCapture::Type::DrawCaptureStatus;
-    using Engine::Render::DrawCapture::Type::DrawCloneStatus;
     using Engine::Render::DrawCapture::Type::DrawRecipeStatus;
     using Engine::Render::DrawCapture::Type::RecipeExclusion;
     using Engine::Render::DrawCapture::Type::RecipeState;
-    using Engine::Render::DrawCapture::Type::ListSummary;
-    using Engine::Render::DrawCapture::Type::ObjectSummary;
     using Engine::Render::DrawCapture::Type::GhostPlacement;
     using Engine::Render::DrawCapture::Type::InstanceFallback;
     using Engine::Render::DrawCapture::Type::GpuTimingStatus;
-    using Engine::Render::DrawCapture::Type::PaletteSource;
-    using Engine::Render::DrawCapture::Type::TargetReadPoint;
-    using Engine::Render::DrawCapture::Type::PassAverage;
-    using Engine::Render::DrawCapture::Type::k_MatchBins;
     using Engine::Render::DrawCapture::Type::k_MaxClones;
     using Engine::Render::DrawCapture::Type::k_InstanceFallbackCount;
     using Engine::Render::DrawCapture::Type::k_RecipeExclusionCount;
@@ -248,10 +237,10 @@ namespace DevTools::Workbench::Viewer::System
 {
     ViewerUIService::ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
         InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore,
-        RenderProbeStore& renderProbeStore, DrawCaptureStore& drawCaptureStore, DrawCloneStore& drawCloneStore,
+        RenderProbeStore& renderProbeStore, DrawCaptureStore& drawCaptureStore,
         DrawRecipeStore& drawRecipeStore) :
         m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_ObservedStore(observedStore), m_TickStore(tickStore),
-        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_PuppetRequestStore(puppetRequestStore), m_RenderProbeStore(renderProbeStore), m_DrawCaptureStore(drawCaptureStore), m_DrawCloneStore(drawCloneStore), m_DrawRecipeStore(drawRecipeStore)
+        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_PuppetRequestStore(puppetRequestStore), m_RenderProbeStore(renderProbeStore), m_DrawCaptureStore(drawCaptureStore), m_DrawRecipeStore(drawRecipeStore)
     {
         for (const LayerInfo& info : k_Layers)
         {
@@ -1041,7 +1030,6 @@ namespace DevTools::Workbench::Viewer::System
         this->DrawFlag(Flag::IconTestRow);
         this->DrawRenderProbe();
         this->DrawDrawCapture();
-        this->DrawDrawClone();
         this->DrawDrawRecipe();
     }
 
@@ -1121,7 +1109,7 @@ namespace DevTools::Workbench::Viewer::System
         if (ImGui::RadioButton("Grid", isGrid)) m_DrawRecipeStore.SetPlacement(GhostPlacement::Grid);
         ImGui::SameLine();
         ImGui::TextDisabled("placement");
-        StatusGuiService::ShowTooltip("Line: ghost i at i times the offset (as the clone does). Grid: ghosts on a square grid of ceil(sqrt(N)) columns on the X and Y of the "
+        StatusGuiService::ShowTooltip("Line: ghost i at i times the offset. Grid: ghosts on a square grid of ceil(sqrt(N)) columns on the X and Y of the "
             "world, each cell as far from the next as the length of the X and Y of the offset. The cell 0 is the target's.");
 
         bool isHidden{ m_DrawRecipeStore.IsHideTarget() };
@@ -1259,107 +1247,6 @@ namespace DevTools::Workbench::Viewer::System
 
             ImGui::TextDisabled("gpu times are approximate: the gpu overlaps work, and the frame is the distance between two Presents (idle time under vsync included).");
         }
-    }
-
-    auto ViewerUIService::DrawDrawClone() -> void
-    {
-        ImGui::SeparatorText("Draw clone (temporary)");
-
-        bool isEnabled{ m_DrawCloneStore.IsEnabled() };
-        if (ImGui::Checkbox("Clone", &isEnabled)) m_DrawCloneStore.SetEnabled(isEnabled);
-        StatusGuiService::ShowTooltip("Draws every draw call the engine issues for the followed player again, once per copy, with the skinning palette moved by the offset times "
-            "the number of the copy, in every pass. The copies share the lights and the shadows of the original. Not saved. It turns itself off at a map change.");
-
-        int count{ static_cast<int>(m_DrawCloneStore.GetCount()) };
-        if (ImGui::SliderInt("Clone: copies", &count, 1, static_cast<int>(k_MaxClones))) m_DrawCloneStore.SetCount(static_cast<std::uint32_t>(count));
-
-        const Vec3 offset{ m_DrawCloneStore.GetOffset() };
-        std::array<float, 3> values{ offset.X, offset.Y, offset.Z };
-        if (ImGui::InputFloat3("Clone: offset (wu)", values.data(), "%.2f")) m_DrawCloneStore.SetOffset(Vec3{ .X = values[0], .Y = values[1], .Z = values[2] });
-
-        bool isMatching{ m_DrawCloneStore.IsMatchByContent() };
-        if (ImGui::Checkbox("Clone: match by content", &isMatching)) m_DrawCloneStore.SetMatchByContent(isMatching);
-        StatusGuiService::ShowTooltip("On: a palette written near the target is the target's only if its entries are the skins (the node matrix times the inverse of the model) "
-            "of a palette list of its model. Off: any palette written near the target, as in the first version of the clone.");
-
-        const std::array<PaletteSource, 2> sources{ PaletteSource::Engine, PaletteSource::Mirror };
-        const std::string_view current{ DescribePaletteSource(m_DrawCloneStore.GetPaletteSource()) };
-        if (ImGui::BeginCombo("Clone: palette source", current.data()))
-        {
-            for (const PaletteSource source : sources)
-            {
-                const std::string_view name{ DescribePaletteSource(source) };
-                if (ImGui::Selectable(name.data(), source == m_DrawCloneStore.GetPaletteSource())) m_DrawCloneStore.SetPaletteSource(source);
-            }
-            ImGui::EndCombo();
-        }
-        StatusGuiService::ShowTooltip("Engine: the clone moves the palette the engine wrote. Mirror: the clone writes the skins computed from the matrices of the target in "
-            "the object table (one tick old, so it can be a little jerky next to the original). Needs the match by content.");
-
-        const std::array<TargetReadPoint, 2> points{ TargetReadPoint::Present, TargetReadPoint::FirstWrite };
-        const std::string_view currentPoint{ DescribeTargetReadPoint(m_DrawCloneStore.GetReadPoint()) };
-        if (ImGui::BeginCombo("Clone: read target at", currentPoint.data()))
-        {
-            for (const TargetReadPoint point : points)
-            {
-                const std::string_view name{ DescribeTargetReadPoint(point) };
-                if (ImGui::Selectable(name.data(), point == m_DrawCloneStore.GetReadPoint())) m_DrawCloneStore.SetReadPoint(point);
-            }
-            ImGui::EndCombo();
-        }
-        StatusGuiService::ShowTooltip("When the clone reads the mirror, the slot and the skins of the target. Present: at the frame boundary, so they are the ones of the "
-            "frame that ended. First palette write: again at the first palette write of the frame that is drawn, with the context of the render thread at that moment, "
-            "which is what the draws of that frame read.");
-
-        if (ImGui::Button("Dump palette map (one frame)")) m_DrawCloneStore.RequestDump();
-        StatusGuiService::ShowTooltip("Writes the objects of the set (the target and its children), their models, the matrices and skins of the target and every palette "
-            "written near the set in one frame, with the closest node of each entry and its place on the segment of the slot, to a file in the Captures folder of the "
-            "Artemis folder. The clone must be running.");
-
-        const DrawCloneStatus status{ m_DrawCloneStore.GetStatus() };
-        const std::string_view state{ DescribeCloneState(status.State) };
-        ImGui::TextDisabled("clone %.*s: %u palette buffers known", static_cast<int>(state.size()), state.data(), status.KnownBuffers);
-        ImGui::TextDisabled("palette writes per frame: near %.1f, far %.1f, unknown %.1f", status.WritesNear, status.WritesFar, status.WritesUnknown);
-        ImGui::TextDisabled("draws cloned per frame %.1f (emitted %.1f, over the cap %.1f), stale near %.1f, not indexed with a palette near %.1f", status.Cloned,
-            status.Emitted, status.SkippedByCap, status.StaleNear, status.NonIndexedNear);
-        ImGui::TextDisabled("clone cpu per frame %.0f us, per emitted draw %.2f us, interval between Present %.2f ms", status.CloneMicroseconds, status.MicrosecondsPerClone,
-            status.PresentMilliseconds);
-
-        for (const PassAverage& pass : status.Passes)
-        {
-            const std::string name{ DescribePassMark(pass.Mark) };
-            ImGui::TextDisabled("  pass %s: %.1f draws per frame", name.c_str(), pass.Draws);
-        }
-
-        const std::string_view mode{ DescribeModeStatus(status.Mode.Status) };
-        ImGui::TextDisabled("model of the target: %.*s, tag %#x, flags %#x, nodes %u (mirror %u), node maps %s, meshes %u", static_cast<int>(mode.size()), mode.data(),
-            status.Mode.Tag, status.Mode.Flags, status.Mode.NodeCount, status.Mode.MirrorNodes, status.Mode.HasNodeMaps ? "yes" : "no", status.Mode.MeshCount);
-
-        std::string lists{};
-        for (const ListSummary& list : status.Mode.Lists) lists += std::format(" {}:{}", list.Mesh, list.Count);
-        if (!lists.empty()) ImGui::TextDisabled("palette lists (mesh:matrices):%s", lists.c_str());
-
-        ImGui::TextDisabled("writes near per frame: matched %.1f, unmatched %.1f, without own data %.1f. Draws not cloned for lack of a list %.1f", status.MatchedWrites,
-            status.UnmatchedWrites, status.FallbackWrites, status.NoListDraws);
-        ImGui::TextDisabled("match without slot (against the mirror, wide tolerance) %.1f, short list rejected %.1f", status.MatchedWithoutSlot, status.ShortListRejected);
-
-        for (const ObjectSummary& object : status.Objects)
-        {
-            const std::string_view objectMode{ DescribeModeStatus(object.Status) };
-            ImGui::TextDisabled("  object %#x: model %#x (%.*s), nodes %u, slot %s, writes matched per frame %.1f", object.Handle, object.Tag, static_cast<int>(objectMode.size()),
-                objectMode.data(), object.NodeCount, object.HasSlot ? "yes" : "no", object.Writes);
-        }
-
-        std::string sizes{};
-        for (std::size_t index{ 0 }; index < status.Matches.size() && index < k_MatchBins; ++index) sizes += std::format(" {}:{:.1f}", status.Matches[index].Count, status.Matches[index].Times);
-        if (!sizes.empty()) ImGui::TextDisabled("matches per frame by matrices:%s", sizes.c_str());
-
-        ImGui::TextDisabled("match error (engine palette vs the segment of the slot, or the mirror skin without one): translation max %.3f mean %.3f wu, rotation max %.3f mean %.3f", status.MaxTranslationError,
-            status.MeanTranslationError, status.MaxRotationError, status.MeanRotationError);
-        ImGui::TextDisabled("identification cpu per frame %.1f us, per identified write %.2f us", status.IdentifyMicroseconds, status.IdentifyMicrosecondsPerWrite);
-        ImGui::TextDisabled("late read: node 0 moved since Present mean %.3f max %.3f wu. Frames with it %u, late read failed %u, object table changed %u, state bytes 0 / 1 changed %u",
-            status.LateDistanceMean, status.LateDistanceMax, status.LateFrames, status.LateFailedFrames, status.TableChangedFrames, status.StateChangedFrames);
-        if (!status.DumpPath.empty()) ImGui::TextDisabled("dump: %s", status.DumpPath.c_str());
     }
 
     auto ViewerUIService::DrawRenderProbe() -> void

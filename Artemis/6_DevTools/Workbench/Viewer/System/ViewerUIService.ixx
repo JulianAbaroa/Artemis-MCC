@@ -30,7 +30,6 @@ export namespace DevTools::Workbench::Viewer::System
         using PuppetRequestStore = Engine::Base::Puppet::State::PuppetRequestStore;
         using RenderProbeStore = Engine::Base::Puppet::State::RenderProbeStore;
         using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
-        using DrawCloneStore = Engine::Render::DrawCapture::State::DrawCloneStore;
         using DrawRecipeStore = Engine::Render::DrawCapture::State::DrawRecipeStore;
         using TickStore = Bridge::Codec::Tick::State::TickStore;
 
@@ -52,7 +51,7 @@ export namespace DevTools::Workbench::Viewer::System
         // Builds the tooltip of each layer from the flag table.
         ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
             InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore,
-            RenderProbeStore& renderProbeStore, DrawCaptureStore& drawCaptureStore, DrawCloneStore& drawCloneStore,
+            RenderProbeStore& renderProbeStore, DrawCaptureStore& drawCaptureStore,
             DrawRecipeStore& drawRecipeStore);
         ~ViewerUIService() = default;
 
@@ -72,7 +71,6 @@ export namespace DevTools::Workbench::Viewer::System
         PuppetRequestStore& m_PuppetRequestStore;
         RenderProbeStore& m_RenderProbeStore;
         DrawCaptureStore& m_DrawCaptureStore;
-        DrawCloneStore& m_DrawCloneStore;
         DrawRecipeStore& m_DrawRecipeStore;
 
         // The name typed for the next New or Rename of a sequence.
@@ -146,7 +144,6 @@ export namespace DevTools::Workbench::Viewer::System
 
         // The button of the draw capture (TEMPORAL RE-G2a) with its state and the file it wrote.
         auto DrawDrawCapture() -> void;
-        auto DrawDrawClone() -> void;
         auto DrawDrawRecipe() -> void;
 
         // Draws the checkbox of a flag that belongs to no layer.

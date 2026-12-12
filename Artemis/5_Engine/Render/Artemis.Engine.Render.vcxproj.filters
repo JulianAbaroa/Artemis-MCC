@@ -129,12 +129,6 @@
     <ClCompile Include="DrawCapture\State\DrawRecipeStore.ixx">
       <Filter>DrawCapture\State</Filter>
     </ClCompile>
-    <ClCompile Include="DrawCapture\State\DrawCloneStore.cpp">
-      <Filter>DrawCapture\State</Filter>
-    </ClCompile>
-    <ClCompile Include="DrawCapture\State\DrawCloneStore.ixx">
-      <Filter>DrawCapture\State</Filter>
-    </ClCompile>
     <ClCompile Include="DrawCapture\System\DrawCaptureDecision.cpp">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
@@ -229,12 +223,6 @@
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
     <ClCompile Include="DrawCapture\System\DrawPaletteMap.ixx">
-      <Filter>DrawCapture\System</Filter>
-    </ClCompile>
-    <ClCompile Include="DrawCapture\System\DrawCloneService.cpp">
-      <Filter>DrawCapture\System</Filter>
-    </ClCompile>
-    <ClCompile Include="DrawCapture\System\DrawCloneService.ixx">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
     <ClCompile Include="DrawCapture\Type\Engine.Render.DrawCapture.Type.ixx">

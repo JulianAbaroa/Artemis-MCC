@@ -1,10 +1,5 @@
-module;
-
-#include <d3d11.h>
-
 module Engine.Render.DrawCapture.System;
 import :PaletteMap;
-import :Decision;
 
 import Common.Engine.Type;
 import Common.Math.Type;
@@ -19,30 +14,18 @@ namespace
 
     using Engine::Render::DrawCapture::System::MeasureEntry;
 
-    using Engine::Render::DrawCapture::Type::CloneFrameCounts;
-    using Engine::Render::DrawCapture::Type::DumpObject;
-    using Engine::Render::DrawCapture::Type::DumpWrite;
     using Engine::Render::DrawCapture::Type::EntryMeasure;
     using Engine::Render::DrawCapture::Type::ObjectLinks;
-    using Engine::Render::DrawCapture::Type::ListSummary;
-    using Engine::Render::DrawCapture::Type::MatchTally;
     using Engine::Render::DrawCapture::Type::ModeLayout;
     using Engine::Render::DrawCapture::Type::ModeShape;
     using Engine::Render::DrawCapture::Type::ModeStatus;
-    using Engine::Render::DrawCapture::Type::ModeSummary;
-    using Engine::Render::DrawCapture::Type::NearestSkin;
-    using Engine::Render::DrawCapture::Type::PaletteDump;
     using Engine::Render::DrawCapture::Type::PaletteList;
     using Engine::Render::DrawCapture::Type::PaletteMatch;
-    using Engine::Render::DrawCapture::Type::PaletteSource;
     using Engine::Render::DrawCapture::Type::ReadLinksFunction;
-    using Engine::Render::DrawCapture::Type::ReadTrace;
     using Engine::Render::DrawCapture::Type::SetObject;
     using Engine::Render::DrawCapture::Type::SkinMatrix;
-    using Engine::Render::DrawCapture::Type::TargetReadPoint;
     using Engine::Render::DrawCapture::Type::TargetSources;
 
-    using Engine::Render::DrawCapture::Type::k_ListSummaryMax;
     using Engine::Render::DrawCapture::Type::k_ModeBlockDirOffset;
     using Engine::Render::DrawCapture::Type::k_ModeFlagsOffset;
     using Engine::Render::DrawCapture::Type::k_ModeHeaderBytes;
@@ -55,7 +38,6 @@ namespace
     using Engine::Render::DrawCapture::Type::k_ModeNodesOffset;
     using Engine::Render::DrawCapture::Type::k_ModeNodeSize;
     using Engine::Render::DrawCapture::Type::k_CoverageDivisor;
-    using Engine::Render::DrawCapture::Type::k_MatchBins;
     using Engine::Render::DrawCapture::Type::k_MatchRotation;
     using Engine::Render::DrawCapture::Type::k_MatchTranslation;
     using Engine::Render::DrawCapture::Type::k_MaxSetDepth;
@@ -164,12 +146,6 @@ namespace
         return fit;
     }
 
-    auto FormatMatrix(const BoneMatrix& matrix) -> std::string
-    {
-        const auto& r{ matrix.Rotation };
-        return std::format("s {:.4f} f ({:.4f} {:.4f} {:.4f}) l ({:.4f} {:.4f} {:.4f}) u ({:.4f} {:.4f} {:.4f}) p ({:.4f} {:.4f} {:.4f})", matrix.Scale, r[0], r[1], r[2],
-            r[3], r[4], r[5], r[6], r[7], r[8], matrix.Translation[0], matrix.Translation[1], matrix.Translation[2]);
-    }
 }
 
 namespace Engine::Render::DrawCapture::System
@@ -459,30 +435,6 @@ namespace Engine::Render::DrawCapture::System
         return best;
     }
 
-    auto FindNearestSkin(std::span<const SetObject> objects, std::span<const std::byte> entry) -> NearestSkin
-    {
-        NearestSkin nearest{};
-        if (entry.size() < k_PaletteStride) return nearest;
-
-        for (std::size_t object{ 0 }; object < objects.size(); ++object)
-        {
-            if (!objects[object].IsSkinned) continue;
-
-            const Tolerance tolerance{ ToleranceOf(objects[object]) };
-            for (std::size_t node{ 0 }; node < objects[object].Skins.size(); ++node)
-            {
-                const auto [first, second] = SegmentOf(objects[object], node);
-                const EntryMeasure measure{ MeasureEntry(entry, 0, *first, *second) };
-                const float score{ Score(measure.Translation, measure.Rotation, tolerance) };
-                if (nearest.Node < 0 || score < nearest.Error)
-                {
-                    nearest = NearestSkin{ .Object = static_cast<std::int32_t>(object), .Node = static_cast<std::int32_t>(node), .Error = score };
-                }
-            }
-        }
-        return nearest;
-    }
-
     auto BuildMirrorPalette(std::span<const SkinMatrix> skins, const PaletteList& list, const Vec3& offset, std::span<const std::byte> shadow,
         std::span<std::byte> output) -> bool
     {
@@ -500,196 +452,5 @@ namespace Engine::Render::DrawCapture::System
             std::memcpy(output.data() + (entry * k_PaletteStride), skin.Values.data(), k_PaletteStride);
         }
         return true;
-    }
-
-    auto RecordMatch(CloneFrameCounts& counts, const PaletteMatch& match) -> void
-    {
-        ++counts.MatchedWrites;
-        if (!match.HasSlot) ++counts.MatchedWithoutSlot;
-        if (match.Object >= 0 && static_cast<std::size_t>(match.Object) < counts.ObjectMatched.size()) ++counts.ObjectMatched[static_cast<std::size_t>(match.Object)];
-        counts.MaxTranslationError = (std::max)(counts.MaxTranslationError, match.TranslationError);
-        counts.MaxRotationError = (std::max)(counts.MaxRotationError, match.RotationError);
-        counts.SumTranslationError += match.TranslationError;
-        counts.SumRotationError += match.RotationError;
-
-        for (MatchTally& tally : counts.Matched)
-        {
-            if (tally.Times == 0)
-            {
-                tally.Count = match.Count;
-                tally.Times = 1;
-                return;
-            }
-            if (tally.Count == match.Count)
-            {
-                ++tally.Times;
-                return;
-            }
-        }
-    }
-
-    auto SummarizeMode(const ModeLayout& mode, std::uint32_t mirrorNodes) -> ModeSummary
-    {
-        ModeSummary summary{ .Status = mode.Status, .Tag = mode.Tag, .Flags = mode.Flags, .HasNodeMaps = mode.HasNodeMaps, .NodeCount = mode.NodeCount,
-            .MirrorNodes = mirrorNodes, .MeshCount = mode.MeshCount };
-        if (summary.Status == ModeStatus::Ok && mirrorNodes != mode.NodeCount) summary.Status = ModeStatus::NodeMismatch;
-
-        for (const PaletteList& list : mode.Lists)
-        {
-            if (summary.Lists.size() >= k_ListSummaryMax) break;
-            summary.Lists.push_back(ListSummary{ .Mesh = list.Mesh, .Count = static_cast<std::uint32_t>(list.Nodes.size()) });
-        }
-        return summary;
-    }
-
-    auto DescribeModeStatus(ModeStatus status) -> std::string_view
-    {
-        switch (status)
-        {
-        case ModeStatus::NotRead: return "not read";
-        case ModeStatus::NoTag: return "the slot has no model tag";
-        case ModeStatus::Unresolved: return "the model tag has no address";
-        case ModeStatus::BadMode: return "the model does not read";
-        case ModeStatus::NodeMismatch: return "the mirror has other nodes than the model";
-        case ModeStatus::Ok: return "ok";
-        }
-        return "unknown";
-    }
-
-    auto DescribePaletteSource(PaletteSource source) -> std::string_view
-    {
-        switch (source)
-        {
-        case PaletteSource::Engine: return "Engine";
-        case PaletteSource::Mirror: return "Mirror";
-        }
-        return "unknown";
-    }
-
-    auto DescribeTargetReadPoint(TargetReadPoint point) -> std::string_view
-    {
-        switch (point)
-        {
-        case TargetReadPoint::Present: return "Present";
-        case TargetReadPoint::FirstWrite: return "First palette write";
-        }
-        return "unknown";
-    }
-
-    auto FormatPaletteDump(const PaletteDump& dump) -> std::string
-    {
-        std::string text{};
-        text += "REG2c.3 palette map (one frame)\n";
-        text += std::format("read point: {}\n", DescribeTargetReadPoint(dump.ReadPoint));
-        const auto traceRow = [&](std::string_view title, const ReadTrace& trace)
-        {
-            if (!trace.IsRead)
-            {
-                text += std::format("{} read: none\n", title);
-                return;
-            }
-            text += std::format("{} read: object table {:#x} state bytes {} {} {} node 0 of the target {:.4f} {:.4f} {:.4f}\n", title, trace.Table, trace.State[0], trace.State[1],
-                trace.State[2], trace.Node0[0], trace.Node0[1], trace.Node0[2]);
-        };
-        traceRow("Present", dump.Present);
-        traceRow("Late", dump.Late);
-        text += std::format("set used for the match: {}\n", dump.Late.IsRead ? "the late read" : "the read of Present");
-        text += std::format("objects of the set: {} (the target first)\n", dump.Objects.size());
-
-        for (std::size_t index{ 0 }; index < dump.Objects.size(); ++index)
-        {
-            const DumpObject& object{ dump.Objects[index] };
-            const ModeLayout& mode{ object.Mode };
-            text += std::format("object {} handle {:#x} mode tag {:#x} status {} flags {:#06x} nodes {} meshes {} node maps {} slot {}\n", index, object.Handle, mode.Tag,
-                DescribeModeStatus(mode.Status), mode.Flags, mode.NodeCount, mode.MeshCount, mode.HasNodeMaps ? "yes" : "no", object.HasSlot ? "yes" : "no");
-            text += "  palette lists (index, mesh, matrices, nodes):\n";
-            for (std::size_t list{ 0 }; list < mode.Lists.size(); ++list)
-            {
-                text += std::format("    {} mesh {} c {}:", list, mode.Lists[list].Mesh, mode.Lists[list].Nodes.size());
-                for (const std::uint8_t node : mode.Lists[list].Nodes) text += std::format(" {}", node);
-                text += "\n";
-            }
-        }
-
-        if (!dump.Objects.empty())
-        {
-            const DumpObject& target{ dump.Objects.front() };
-            text += std::format("M[n] of the mirror of the target ({}):\n", target.Matrices.size());
-            for (std::size_t node{ 0 }; node < target.Matrices.size(); ++node) text += std::format("  {} {}\n", node, FormatMatrix(target.Matrices[node]));
-
-            text += std::format("Inv[n] of the model of the target ({}):\n", target.Mode.Inverses.size());
-            for (std::size_t node{ 0 }; node < target.Mode.Inverses.size(); ++node) text += std::format("  {} {}\n", node, FormatMatrix(target.Mode.Inverses[node]));
-
-            const auto skinRows = [&](std::string_view title, const std::vector<SkinMatrix>& skins)
-            {
-                text += std::format("{} ({}):\n", title, skins.size());
-                for (std::size_t node{ 0 }; node < skins.size(); ++node)
-                {
-                    text += std::format("  {}", node);
-                    for (const float value : skins[node].Values) text += std::format(" {:.4f}", value);
-                    text += "\n";
-                }
-            };
-            skinRows("S[n] = M[n] x Inv[n] of the mirror, float3x4 by rows", target.Skins);
-            skinRows("Sa[n] of the slot, current frame", target.SlotCurrent);
-            skinRows("Sb[n] of the slot, previous frame", target.SlotPrevious);
-        }
-
-        // The objects as the match sees them, for the nearest node over all of them.
-        std::vector<SetObject> view{};
-        for (const DumpObject& object : dump.Objects)
-        {
-            view.push_back(SetObject{ .Handle = object.Handle, .Mode = nullptr, .IsSkinned = !object.Skins.empty(), .HasSlot = object.HasSlot, .Skins = object.Skins,
-                .SlotCurrent = object.SlotCurrent, .SlotPrevious = object.SlotPrevious });
-        }
-
-        text += std::format("writes near the set in the frame: {}\n", dump.Writes.size());
-        for (std::size_t write{ 0 }; write < dump.Writes.size(); ++write)
-        {
-            const DumpWrite& item{ dump.Writes[write] };
-            const std::string pass{ DescribePassMark(item.Pass) };
-            text += std::format("write {} buffer {:#x} bytewidth {} k {} pass {}", write, item.Buffer, item.ByteWidth, item.Matrices, pass);
-
-            const bool isListed{ item.Match.IsMatch && item.Match.Object >= 0 && static_cast<std::size_t>(item.Match.Object) < dump.Objects.size() &&
-                item.Match.List >= 0 && static_cast<std::size_t>(item.Match.List) < dump.Objects[static_cast<std::size_t>(item.Match.Object)].Mode.Lists.size() };
-            const DumpObject* owner{ isListed ? &dump.Objects[static_cast<std::size_t>(item.Match.Object)] : nullptr };
-            if (owner != nullptr)
-            {
-                const std::int32_t mesh{ owner->Mode.Lists[static_cast<std::size_t>(item.Match.List)].Mesh };
-                text += std::format(" object {} list {} (mesh {}) c {} {} max error translation {:.4f} rotation {:.4f}\n", item.Match.Object, item.Match.List, mesh, item.Match.Count,
-                    item.Match.HasSlot ? "slot" : "mirror", item.Match.TranslationError, item.Match.RotationError);
-            }
-            else
-            {
-                text += item.Match.IsShortRejected ? " list none (a short list was rejected for covering too little)\n" : " list none\n";
-            }
-
-            for (std::uint32_t entry{ 0 }; entry < item.Matrices && (entry + 1) * k_PaletteStride <= item.Bytes.size(); ++entry)
-            {
-                const std::span<const std::byte> bytes{ item.Bytes.data() + (static_cast<std::size_t>(entry) * k_PaletteStride), k_PaletteStride };
-                const NearestSkin nearest{ FindNearestSkin(view, bytes) };
-                text += std::format("  entry {} nearest object {} node {} error {:.3f}", entry, nearest.Object, nearest.Node, nearest.Error);
-
-                if (owner != nullptr && entry < item.Match.Count)
-                {
-                    const std::uint8_t expected{ owner->Mode.Lists[static_cast<std::size_t>(item.Match.List)].Nodes[entry] };
-                    const SetObject& owned{ view[static_cast<std::size_t>(item.Match.Object)] };
-                    const auto [first, second] = SegmentOf(owned, expected);
-                    text += std::format(" list node {}", expected);
-                    if (first != nullptr)
-                    {
-                        const EntryMeasure measure{ MeasureEntry(bytes, 0, *first, *second) };
-                        text += std::format(" t {:.3f} translation {:.4f} rotation {:.4f}", measure.T, measure.Translation, measure.Rotation);
-                    }
-                    if (nearest.Object != item.Match.Object || nearest.Node != expected) text += " DIFFERENT";
-                }
-                else if (owner != nullptr)
-                {
-                    text += " (padding)";
-                }
-                text += "\n";
-            }
-        }
-        return text;
     }
 }
