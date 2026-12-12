@@ -257,8 +257,8 @@ namespace DevTools::Workbench::Theater::System
 
             const std::string config{ m_TheaterUIStore.GetMapConfig(training) };
             const bool isRunning{ config == k_RunningMatchConfig };
-            const std::string preview{ config.empty() ? runsLabel : isRunning ? std::string{ k_NoConfigLabel } : config };
-            const bool isComboOpen{ ImGui::BeginCombo("Map", preview.c_str()) };
+            const std::string mapPreview{ config.empty() ? runsLabel : isRunning ? std::string{ k_NoConfigLabel } : config };
+            const bool isComboOpen{ ImGui::BeginCombo("Map", mapPreview.c_str()) };
 
             // The folder is read each time the list opens, as the Simulation tab does.
             if (isComboOpen && !m_TheaterUIStore.IsConfigComboOpen()) m_TheaterUIStore.SetConfigNames(m_MatchConfigService.ListConfigs());
