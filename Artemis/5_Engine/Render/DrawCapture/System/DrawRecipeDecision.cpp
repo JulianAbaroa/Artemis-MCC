@@ -69,7 +69,9 @@ namespace Engine::Render::DrawCapture::System
     auto ExcludeRecipeDraw(const DrawRecord& draw) -> RecipeExclusion
     {
         if (draw.GeometryShader != 0 || draw.HullShader != 0 || draw.DomainShader != 0) return RecipeExclusion::OtherShader;
-        if (draw.Brief.Signature.Kind != DrawKind::DrawIndexed && draw.Brief.Signature.Kind != DrawKind::DrawIndexedInstanced) return RecipeExclusion::NotIndexed;
+        // P8: a plain Draw is kept (the flag cloth), the instanced one is not.
+        const DrawKind kind{ draw.Brief.Signature.Kind };
+        if (kind != DrawKind::DrawIndexed && kind != DrawKind::DrawIndexedInstanced && kind != DrawKind::Draw) return RecipeExclusion::NotIndexed;
         if (draw.VertexConstants[k_PaletteSlot].Buffer == 0) return RecipeExclusion::NoPalette;
         return RecipeExclusion::None;
     }

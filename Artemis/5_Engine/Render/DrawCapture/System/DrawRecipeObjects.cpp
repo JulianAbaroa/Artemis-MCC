@@ -17,8 +17,11 @@ namespace
 {
     using Microsoft::WRL::ComPtr;
 
+    using Engine::Render::DrawCapture::Type::AttachedMatch;
     using Engine::Render::DrawCapture::Type::DrawArguments;
+    using Engine::Render::DrawCapture::Type::DrawKind;
     using Engine::Render::DrawCapture::Type::DrawRecord;
+    using Engine::Render::DrawCapture::Type::DrawSignature;
     using Engine::Render::DrawCapture::Type::EmissionSaved;
     using Engine::Render::DrawCapture::Type::PaletteMatch;
     using Engine::Render::DrawCapture::Type::Recipe;
@@ -31,6 +34,7 @@ namespace
     using Engine::Render::DrawCapture::Type::RecipeSource;
     using Engine::Render::DrawCapture::Type::SetObject;
     using Engine::Render::DrawCapture::Type::ShadowCopyKey;
+    using Engine::Render::DrawCapture::Type::SkinMatrix;
     using Engine::Render::DrawCapture::Type::TargetSet;
     using Engine::Render::DrawCapture::Type::TeamColorMatch;
     using Engine::Render::DrawCapture::Type::WriteState;
@@ -40,6 +44,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxPaletteBytes;
     using Engine::Render::DrawCapture::Type::k_PaletteSlot;
     using Engine::Render::DrawCapture::Type::k_RecipeFirstCopiedVertexSlot;
+    using Engine::Render::DrawCapture::Type::k_RecipeMaxStreamedBytes;
     using Engine::Render::DrawCapture::Type::k_RecipeVertexCopyBytes;
     using Engine::Render::DrawCapture::Type::k_ResourceSlots;
     using Engine::Render::DrawCapture::Type::k_SamplerSlots;
@@ -297,18 +302,30 @@ namespace
         copyConstants(record.VertexConstants, draw.VertexConstants, draw.OwnVertex, true);
         copyConstants(record.PixelConstants, draw.PixelConstants, draw.OwnPixel, false);
 
-        for (std::size_t i{ k_RecipeFirstCopiedVertexSlot }; i < k_VertexBufferSlots; ++i)
+        // P8: a plain Draw says which vertices it reads (Start + Count), so its buffers are copied up to the last one, the slot 0 too when the game writes it
+        // every frame (the ring buffer of a cloth: what is there now is gone by the next frame).
+        const DrawSignature& signature{ record.Brief.Signature };
+        const bool isPlain{ signature.Kind == DrawKind::Draw };
+        for (std::size_t i{ 0 }; i < k_VertexBufferSlots; ++i)
         {
             ID3D11Buffer* source{ draw.VertexBuffers[i].Get() };
             if (source == nullptr) continue;
 
             D3D11_BUFFER_DESC desc{};
             source->GetDesc(&desc);
-            if (desc.Usage != D3D11_USAGE_DEFAULT || draw.Offsets[i] >= desc.ByteWidth) continue;
+            if (draw.Offsets[i] >= desc.ByteWidth) continue;
 
-            const std::uint32_t bytes{ (std::min)(k_RecipeVertexCopyBytes, desc.ByteWidth - draw.Offsets[i]) };
+            const bool isStreamed{ isPlain && desc.Usage == D3D11_USAGE_DYNAMIC };
+            if (!isStreamed && (i < k_RecipeFirstCopiedVertexSlot || desc.Usage != D3D11_USAGE_DEFAULT)) continue;
+
+            const std::uint64_t read{ (static_cast<std::uint64_t>(signature.Start) + signature.Count) * draw.Strides[i] };
+            const std::uint32_t wanted{ isPlain ? static_cast<std::uint32_t>((std::min)(read, static_cast<std::uint64_t>(k_RecipeMaxStreamedBytes))) : k_RecipeVertexCopyBytes };
+            const std::uint32_t bytes{ (std::min)(wanted, desc.ByteWidth - draw.Offsets[i]) };
             draw.VertexCopies[i] = MakeGpuCopy(device.Get(), context, source, draw.Offsets[i], bytes, D3D11_BIND_VERTEX_BUFFER);
-            if (draw.VertexCopies[i] != nullptr) draw.CopyBytes += bytes;
+            if (draw.VertexCopies[i] == nullptr) continue;
+
+            draw.CopyBytes += bytes;
+            if (isStreamed) draw.StreamedVertexSlots |= 1u << i;
         }
     }
 
@@ -492,7 +509,20 @@ namespace Engine::Render::DrawCapture::System
                 continue;
             }
 
-            const PaletteMatch match{ MatchPaletteSet(objects, AsBytes(bytes->second)) };
+            PaletteMatch match{ MatchPaletteSet(objects, AsBytes(bytes->second)) };
+
+            // P8 (flag cloth): a palette of one matrix near node 0 of an object of one node follows that node at a fixed place (list 0 is node 0 alone).
+            std::optional<SkinMatrix> attachment{};
+            if (!match.IsMatch)
+            {
+                const AttachedMatch attached{ MatchAttachedPalette(objects, AsBytes(bytes->second)) };
+                if (attached.IsMatch)
+                {
+                    match = PaletteMatch{ .IsMatch = true, .List = 0, .Count = 1, .Object = attached.Object };
+                    attachment = attached.Local;
+                }
+            }
+
             if (!match.IsMatch || match.Object < 0 || static_cast<std::size_t>(match.Object) >= objects.size())
             {
                 exclude(RecipeExclusion::NoMatch);
@@ -517,7 +547,7 @@ namespace Engine::Render::DrawCapture::System
             for (std::size_t i{ 0 }; i < k_VertexBufferSlots; ++i)
             {
                 if (data.Live.VertexBuffers[i]) draw.VertexBuffers[i].Reset();
-                else if (IsVertexBufferCopied(shape, static_cast<std::uint32_t>(i)) && draw.VertexCopies[i] != nullptr)
+                else if ((IsVertexBufferCopied(shape, static_cast<std::uint32_t>(i)) || (draw.StreamedVertexSlots & (1u << i)) != 0) && draw.VertexCopies[i] != nullptr)
                 {
                     draw.VertexBuffers[i] = draw.VertexCopies[i];
                     draw.Offsets[i] = 0;
@@ -553,6 +583,7 @@ namespace Engine::Render::DrawCapture::System
             draw.Palette.assign(AsBytes(bytes->second).begin(), AsBytes(bytes->second).end());
             draw.ObjectHandle = objects[static_cast<std::size_t>(match.Object)].Handle;
             draw.List = match.List;
+            draw.Attachment = attachment;
 
             // P6, team color: a pixel cb0 of our own (a whole write) that holds the team color of the target keeps its bytes, so a ghost of another team is drawn
             // with a copy of it in its own color.

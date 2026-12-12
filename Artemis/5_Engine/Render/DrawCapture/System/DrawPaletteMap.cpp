@@ -14,6 +14,7 @@ namespace
 
     using Engine::Render::DrawCapture::System::MeasureEntry;
 
+    using Engine::Render::DrawCapture::Type::AttachedMatch;
     using Engine::Render::DrawCapture::Type::EntryMeasure;
     using Engine::Render::DrawCapture::Type::ObjectLinks;
     using Engine::Render::DrawCapture::Type::ModeLayout;
@@ -37,6 +38,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_ModeNodeMapsOffset;
     using Engine::Render::DrawCapture::Type::k_ModeNodesOffset;
     using Engine::Render::DrawCapture::Type::k_ModeNodeSize;
+    using Engine::Render::DrawCapture::Type::k_AttachedReach;
     using Engine::Render::DrawCapture::Type::k_CoverageDivisor;
     using Engine::Render::DrawCapture::Type::k_MatchRotation;
     using Engine::Render::DrawCapture::Type::k_MatchTranslation;
@@ -53,6 +55,9 @@ namespace
     // Elements of a float3x4 that are rotation times scale (the others of each row are the translation).
     constexpr std::array<std::size_t, 9> k_RotationElements{ 0, 1, 2, 4, 5, 6, 8, 9, 10 };
     constexpr std::array<std::size_t, 3> k_TranslationElements{ 3, 7, 11 };
+
+    // A float3x4 whose 3x3 part has a determinant this small (a scale near 0) is not inverted.
+    constexpr float k_MinDeterminant{ 1.0e-9f };
 
     // A segment whose ends are this close (squared distance over the 12 elements) is a point.
     constexpr float k_DegenerateSegment{ 1.0e-12f };
@@ -451,6 +456,94 @@ namespace Engine::Render::DrawCapture::System
             for (std::size_t axis{ 0 }; axis < k_TranslationElements.size(); ++axis) skin.Values[k_TranslationElements[axis]] += delta[axis];
             std::memcpy(output.data() + (entry * k_PaletteStride), skin.Values.data(), k_PaletteStride);
         }
+        return true;
+    }
+
+    auto ComposeSkins(const SkinMatrix& a, const SkinMatrix& b) -> SkinMatrix
+    {
+        SkinMatrix result{};
+        for (std::size_t row{ 0 }; row < 3; ++row)
+        {
+            for (std::size_t column{ 0 }; column < 4; ++column)
+            {
+                float sum{ 0.0f };
+                for (std::size_t k{ 0 }; k < 3; ++k) sum += a.Values[(row * 4) + k] * b.Values[(k * 4) + column];
+                result.Values[(row * 4) + column] = sum;
+            }
+            result.Values[(row * 4) + 3] += a.Values[(row * 4) + 3];
+        }
+        return result;
+    }
+
+    auto InvertSkin(const SkinMatrix& skin) -> std::optional<SkinMatrix>
+    {
+        const auto at = [&skin](std::size_t row, std::size_t column) { return skin.Values[(row * 4) + column]; };
+
+        const float determinant{ (at(0, 0) * ((at(1, 1) * at(2, 2)) - (at(1, 2) * at(2, 1)))) - (at(0, 1) * ((at(1, 0) * at(2, 2)) - (at(1, 2) * at(2, 0)))) +
+            (at(0, 2) * ((at(1, 0) * at(2, 1)) - (at(1, 1) * at(2, 0)))) };
+        if (std::abs(determinant) < k_MinDeterminant) return std::nullopt;
+
+        // The inverse of the 3x3 part is its adjugate over the determinant, the translation is minus that inverse times the translation.
+        const float scale{ 1.0f / determinant };
+        SkinMatrix inverse{};
+        for (std::size_t row{ 0 }; row < 3; ++row)
+        {
+            for (std::size_t column{ 0 }; column < 3; ++column)
+            {
+                const std::size_t r1{ (column + 1) % 3 };
+                const std::size_t r2{ (column + 2) % 3 };
+                const std::size_t c1{ (row + 1) % 3 };
+                const std::size_t c2{ (row + 2) % 3 };
+                inverse.Values[(row * 4) + column] = ((at(r1, c1) * at(r2, c2)) - (at(r1, c2) * at(r2, c1))) * scale;
+            }
+        }
+
+        for (std::size_t row{ 0 }; row < 3; ++row)
+        {
+            float sum{ 0.0f };
+            for (std::size_t k{ 0 }; k < 3; ++k) sum += inverse.Values[(row * 4) + k] * at(k, 3);
+            inverse.Values[(row * 4) + 3] = -sum;
+        }
+        return inverse;
+    }
+
+    auto MatchAttachedPalette(std::span<const SetObject> objects, std::span<const std::byte> palette) -> AttachedMatch
+    {
+        if (palette.size() / k_PaletteStride != 1) return AttachedMatch{};
+
+        SkinMatrix written{};
+        std::memcpy(written.Values.data(), palette.data(), k_PaletteStride);
+
+        AttachedMatch best{};
+        float nearest{ k_AttachedReach };
+        for (std::size_t object{ 0 }; object < objects.size(); ++object)
+        {
+            const SetObject& item{ objects[object] };
+            if (!IsMatchable(item) || item.Mode->NodeCount != 1) continue;
+
+            const SkinMatrix* skin{ SegmentOf(item, 0).first };
+            if (skin == nullptr) continue;
+
+            const float distance{ std::hypot(written.Values[3] - skin->Values[3], written.Values[7] - skin->Values[7], written.Values[11] - skin->Values[11]) };
+            if (distance > nearest) continue;
+
+            const std::optional<SkinMatrix> inverse{ InvertSkin(*skin) };
+            if (!inverse) continue;
+
+            nearest = distance;
+            best = AttachedMatch{ .IsMatch = true, .Object = static_cast<std::int32_t>(object), .Local = ComposeSkins(*inverse, written) };
+        }
+        return best;
+    }
+
+    auto AttachPalette(std::span<std::byte> palette, const SkinMatrix& local) -> bool
+    {
+        if (palette.size() < k_PaletteStride) return false;
+
+        SkinMatrix first{};
+        std::memcpy(first.Values.data(), palette.data(), k_PaletteStride);
+        const SkinMatrix attached{ ComposeSkins(first, local) };
+        std::memcpy(palette.data(), attached.Values.data(), k_PaletteStride);
         return true;
     }
 }

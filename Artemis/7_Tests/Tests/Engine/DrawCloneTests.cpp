@@ -22,13 +22,17 @@ namespace
     using Common::Engine::Type::k_NoHandle;
     using Common::Math::Type::Vec3;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Engine::Render::DrawCapture::System::AttachPalette;
     using Engine::Render::DrawCapture::System::BuildMirrorPalette;
     using Engine::Render::DrawCapture::System::BuildPaletteLists;
+    using Engine::Render::DrawCapture::System::ComposeSkins;
     using Engine::Render::DrawCapture::System::ComputeSkin;
     using Engine::Render::DrawCapture::System::ComputeSkins;
     using Engine::Render::DrawCapture::System::CollectSetObjects;
     using Engine::Render::DrawCapture::System::ComputeObjectSkins;
+    using Engine::Render::DrawCapture::System::InvertSkin;
     using Engine::Render::DrawCapture::System::IsListCovered;
+    using Engine::Render::DrawCapture::System::MatchAttachedPalette;
     using Engine::Render::DrawCapture::System::MatchPaletteSet;
     using Engine::Render::DrawCapture::System::MeasureEntry;
     using Engine::Render::DrawCapture::System::OrderPaletteLists;
@@ -37,6 +41,7 @@ namespace
     using Engine::Render::DrawCapture::System::CountAllowedClones;
     using Engine::Render::DrawCapture::System::CloneOffset;
     using Engine::Render::DrawCapture::System::NeedsRangedBind;
+    using Engine::Render::DrawCapture::Type::AttachedMatch;
     using Engine::Render::DrawCapture::Type::EntryMeasure;
     using Engine::Render::DrawCapture::Type::ObjectLinks;
     using Engine::Render::DrawCapture::Type::SetObject;
@@ -665,4 +670,60 @@ TEST(DrawCloneTests, TheSkinsOfAnObjectNeedItsModelAndTheSlotNeedsAsManyMatrices
     object.Mode = nullptr;
     ComputeObjectSkins(object);
     EXPECT_FALSE(object.IsSkinned);
+}
+
+// P8 (flag cloth): a palette of one matrix that follows node 0 of an object of one node at a fixed place, the product and the inverse of the skins.
+TEST(DrawCloneTests, ASkinTimesItsInverseIsTheIdentityAndTheProductMovesThroughTheFirst)
+{
+    // A rotation of 90 degrees about z, scale 2, translation (1, 2, 3).
+    const SkinMatrix a{ .Values = { 0.0f, -2.0f, 0.0f, 1.0f, 2.0f, 0.0f, 0.0f, 2.0f, 0.0f, 0.0f, 2.0f, 3.0f } };
+    const SkinMatrix b{ Skin(1.0f, 0.0f, 0.0f) };
+
+    const SkinMatrix product{ ComposeSkins(a, b) };
+    EXPECT_FLOAT_EQ(product.Values[3], 1.0f);
+    EXPECT_FLOAT_EQ(product.Values[7], 4.0f);
+    EXPECT_FLOAT_EQ(product.Values[11], 3.0f);
+    EXPECT_FLOAT_EQ(product.Values[1], -2.0f);
+
+    const std::optional<SkinMatrix> inverse{ InvertSkin(a) };
+    ASSERT_TRUE(inverse.has_value());
+    const SkinMatrix identity{ ComposeSkins(a, *inverse) };
+    for (std::size_t row{ 0 }; row < 3; ++row)
+    {
+        for (std::size_t column{ 0 }; column < 4; ++column) EXPECT_NEAR(identity.Values[(row * 4) + column], (row == column) ? 1.0f : 0.0f, 1.0e-5f);
+    }
+
+    EXPECT_FALSE(InvertSkin(SkinMatrix{}).has_value());
+}
+
+TEST(DrawCloneTests, APaletteOfOneMatrixNearNodeZeroOfAnObjectOfOneNodeFollowsIt)
+{
+    const ModeLayout flag{ MakeMode(1, { PaletteList{ .Nodes = { 0 } } }) };
+    const ModeLayout spartan{ MakeMode(2, { PaletteList{ .Nodes = { 0 } } }) };
+
+    // The cloth: 0.3 wu under node 0 of the flag.
+    const std::vector<std::byte> cloth{ SkinBytes({ Skin(44.0f, 132.0f, 20.3f) }) };
+    const std::array<SetObject, 2> objects{ MirrorObject(spartan, { Skin(44.0f, 132.0f, 20.5f), Skin(0.0f, 0.0f, 0.0f) }),
+        MirrorObject(flag, { Skin(44.0f, 132.0f, 20.6f) }) };
+
+    const AttachedMatch match{ MatchAttachedPalette(objects, cloth) };
+    ASSERT_TRUE(match.IsMatch);
+    EXPECT_EQ(match.Object, 1);
+    EXPECT_NEAR(match.Local.Values[11], -0.3f, 1.0e-4f);
+    EXPECT_NEAR(match.Local.Values[3], 0.0f, 1.0e-4f);
+
+    // A ghost carries the flag elsewhere: its cloth is the skin of node 0 there times the local place.
+    std::vector<std::byte> palette{ SkinBytes({ Skin(10.0f, 20.0f, 30.0f) }, 1) };
+    ASSERT_TRUE(AttachPalette(palette, match.Local));
+    std::array<float, 12> moved{};
+    std::memcpy(moved.data(), palette.data(), 48);
+    EXPECT_NEAR(moved[3], 10.0f, 1.0e-4f);
+    EXPECT_NEAR(moved[11], 29.7f, 1.0e-4f);
+
+    // Too far, more than one matrix, or only objects of more nodes: no match.
+    EXPECT_FALSE(MatchAttachedPalette(objects, SkinBytes({ Skin(44.0f, 132.0f, 25.0f) })).IsMatch);
+    EXPECT_FALSE(MatchAttachedPalette(objects, SkinBytes({ Skin(44.0f, 132.0f, 20.3f) }, 1)).IsMatch);
+    EXPECT_FALSE(MatchAttachedPalette(std::span<const SetObject>{ objects.data(), 1 }, cloth).IsMatch);
+    std::vector<std::byte> tiny(16, std::byte{ 0 });
+    EXPECT_FALSE(AttachPalette(tiny, match.Local));
 }

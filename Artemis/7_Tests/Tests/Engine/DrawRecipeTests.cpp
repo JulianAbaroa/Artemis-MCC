@@ -309,7 +309,11 @@ TEST(DrawRecipeTests, ADrawIsLeftOutForTheFirstReasonThatAppliesAndCountedByIt)
     draw.DomainShader = 0x12;
     EXPECT_EQ(ExcludeRecipeDraw(draw), RecipeExclusion::OtherShader);
 
+    // P8: a plain Draw is kept (the flag cloth), an instanced one that is not indexed is not.
     draw.DomainShader = 0;
+    EXPECT_EQ(ExcludeRecipeDraw(draw), RecipeExclusion::None);
+
+    draw.Brief.Signature.Kind = DrawKind::DrawInstanced;
     EXPECT_EQ(ExcludeRecipeDraw(draw), RecipeExclusion::NotIndexed);
 
     draw.Brief.Signature.Kind = DrawKind::DrawIndexedInstanced;
@@ -321,7 +325,7 @@ TEST(DrawRecipeTests, ADrawIsLeftOutForTheFirstReasonThatAppliesAndCountedByIt)
     // The plan counts them: one draw with a geometry shader, one not indexed and one good.
     DrawCaptureResult result{ MakeResult() };
     result.FrameC[2].GeometryShader = 0x11;
-    result.FrameC[3].Brief.Signature.Kind = DrawKind::Draw;
+    result.FrameC[3].Brief.Signature.Kind = DrawKind::DrawInstanced;
     AnalyzeCapture(result);
     const std::vector<DrawRecord> records{ TargetRecords(result) };
     const RecipePlan plan{ PlanRecipe(records, result.Analysis) };

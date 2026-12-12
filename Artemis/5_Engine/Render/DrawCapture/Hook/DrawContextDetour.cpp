@@ -289,7 +289,8 @@ namespace Engine::Render::DrawCapture::Hook
 
     auto DrawContextDetour::MakeCalls() -> CloneCalls
     {
-        return CloneCalls{ .Map = s_OriginalMap, .Unmap = s_OriginalUnmap, .DrawIndexed = s_OriginalDrawIndexed, .DrawIndexedInstanced = s_OriginalDrawIndexedInstanced };
+        return CloneCalls{ .Map = s_OriginalMap, .Unmap = s_OriginalUnmap, .DrawIndexed = s_OriginalDrawIndexed, .DrawIndexedInstanced = s_OriginalDrawIndexedInstanced,
+            .Draw = s_OriginalDraw };
     }
 
     auto DrawContextDetour::InstallOne(const char* name, void* address, void* hooked, void** original) -> bool

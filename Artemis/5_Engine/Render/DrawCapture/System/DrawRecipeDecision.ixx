@@ -5,8 +5,8 @@ import std;
 
 export namespace Engine::Render::DrawCapture::System
 {
-    // return: Why a draw of the target cannot be in the recipe by what it binds: a geometry, hull or domain shader, a draw that is not indexed, or no palette in
-    // the vertex constant buffer 12. None when it can.
+    // return: Why a draw of the target cannot be in the recipe by what it binds: a geometry, hull or domain shader, an instanced draw that is not indexed, or no
+    // palette in the vertex constant buffer 12. None when it can (a plain Draw included, P8).
     auto ExcludeRecipeDraw(const Engine::Render::DrawCapture::Type::DrawRecord& draw) -> Engine::Render::DrawCapture::Type::RecipeExclusion;
 
     // return: Whether a recipe that already holds this many draws keeps one more (k_RecipeMaxDraws).

@@ -65,4 +65,21 @@ export namespace Engine::Render::DrawCapture::System
     auto BuildMirrorPalette(std::span<const Engine::Render::DrawCapture::Type::SkinMatrix> skins, const Engine::Render::DrawCapture::Type::PaletteList& list,
         const Common::Math::Type::Vec3& offset, std::span<const std::byte> shadow, std::span<std::byte> output) -> bool;
 
+    // P8 (flag cloth): the float3x4 a then b (the rotation of a times the one of b, the translation of b through a plus the one of a).
+    auto ComposeSkins(const Engine::Render::DrawCapture::Type::SkinMatrix& a, const Engine::Render::DrawCapture::Type::SkinMatrix& b)
+        -> Engine::Render::DrawCapture::Type::SkinMatrix;
+
+    // return: The inverse of a float3x4, none when its 3x3 part cannot be inverted.
+    auto InvertSkin(const Engine::Render::DrawCapture::Type::SkinMatrix& skin) -> std::optional<Engine::Render::DrawCapture::Type::SkinMatrix>;
+
+    // return: The object of the set a palette of exactly one matrix that matched no list follows: among the matchable objects of one node, the one whose skin of
+    // node 0 is nearest to the palette by translation, within k_AttachedReach, with the palette in the space of that skin (Local). No match otherwise.
+    // note: An object of more nodes is never taken: a part of a spartan that matched no list must not be pinned to its node 0.
+    auto MatchAttachedPalette(std::span<const Engine::Render::DrawCapture::Type::SetObject> objects, std::span<const std::byte> palette)
+        -> Engine::Render::DrawCapture::Type::AttachedMatch;
+
+    // Replaces the first matrix of a palette with that matrix times local (the skin of node 0 of a ghost becomes the matrix of its attached part).
+    // return: False, with nothing changed, when the palette has less than one matrix.
+    auto AttachPalette(std::span<std::byte> palette, const Engine::Render::DrawCapture::Type::SkinMatrix& local) -> bool;
+
 }

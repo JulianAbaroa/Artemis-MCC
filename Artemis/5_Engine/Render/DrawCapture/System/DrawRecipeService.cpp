@@ -433,13 +433,16 @@ namespace Engine::Render::DrawCapture::System
                 const auto buildPalette{ [&](std::uint32_t ghost) -> bool
                 {
                     const std::span<std::byte> output{ m_Scratch.data(), draw.Palette.size() };
+                    bool isBuilt{ false };
                     if (theaterOwner.has_value())
                     {
                         const std::vector<SkinMatrix>* skins{ FindGhostSkins(m_GhostSkins, m_GhostList[ghost], *theaterOwner) };
-                        return skins != nullptr && BuildMirrorPalette(*skins, *list, Vec3{}, std::span<const std::byte>{ draw.Palette }, output);
+                        isBuilt = skins != nullptr && BuildMirrorPalette(*skins, *list, Vec3{}, std::span<const std::byte>{ draw.Palette }, output);
                     }
+                    else isBuilt = BuildMirrorPalette(owner->Skins, *list, GhostOffset(step, ghost + 1, wanted, placement), std::span<const std::byte>{ draw.Palette }, output);
 
-                    return BuildMirrorPalette(owner->Skins, *list, GhostOffset(step, ghost + 1, wanted, placement), std::span<const std::byte>{ draw.Palette }, output);
+                    // P8 (flag cloth): a part pinned to node 0 takes the skin of node 0 times its own place.
+                    return isBuilt && (!draw.Attachment.has_value() || AttachPalette(output, *draw.Attachment));
                 } };
 
                 m_Counts.SrvHazards += BindRecipeDraw(context, m_Context1.Get(), draw, data.Live, outputs);
@@ -576,6 +579,11 @@ namespace Engine::Render::DrawCapture::System
                         context->VSSetConstantBuffers(k_PaletteSlot, 1, &palette);
 
                         if (arguments.Kind == DrawKind::DrawIndexed) calls.DrawIndexed(context, arguments.Count, arguments.Start, arguments.BaseVertex);
+                        else if (arguments.Kind == DrawKind::Draw)
+                        {
+                            // P8: without the original Draw (its hook not installed) the cloth is left out and the rest is drawn.
+                            if (calls.Draw != nullptr) calls.Draw(context, arguments.Count, arguments.Start);
+                        }
                         else calls.DrawIndexedInstanced(context, arguments.Count, arguments.InstanceCount, arguments.Start, arguments.BaseVertex, arguments.StartInstance);
                         ++m_Counts.Draws;
                         ++m_Counts.DrawCalls;

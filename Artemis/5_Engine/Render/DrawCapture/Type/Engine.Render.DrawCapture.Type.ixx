@@ -708,6 +708,9 @@ export namespace Engine::Render::DrawCapture::Type
         UnmapFunction Unmap{ nullptr };
         DrawIndexedFunction DrawIndexed{ nullptr };
         DrawIndexedInstancedFunction DrawIndexedInstanced{ nullptr };
+
+        // P8: the draws of the recipe that are not indexed (the flag cloth).
+        DrawFunction Draw{ nullptr };
     };
 
     // TEMPORAL RE-G2c (D424): the palette of the target from matrices of our own. A skin is the float3x4 the engine writes in cb12 for a node, by rows (A23 sec. 6).
@@ -865,6 +868,19 @@ export namespace Engine::Render::DrawCapture::Type
         bool IsShortRejected{ false };
     };
 
+    // P8 (flag cloth): how far from node 0 of an object of one node a palette of one matrix that matches no list may be and still follow that object, in wu. The
+    // cloth of a flag is drawn with a matrix of its own about 0.3 wu from the skin of the flag.
+    inline constexpr float k_AttachedReach{ 1.0f };
+
+    // A palette of one matrix that follows node 0 of an object of the set: the object and the matrix of the palette in the space of that skin (the palette is
+    // the skin of node 0 times Local).
+    struct AttachedMatch
+    {
+        bool IsMatch{ false };
+        std::int32_t Object{ -1 };
+        SkinMatrix Local{};
+    };
+
     // ---- TEMPORAL RE-G2d.B (D425): the recipe of each draw of the target, emitted without the engine drawing the original ----
 
     // The target and its children read in a frame (RE-G2c.2): the objects with their models, skins and slots, the models read so far, and the set that was put aside
@@ -923,6 +939,9 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::size_t k_RecipeMaxShapes{ 16 };
     inline constexpr std::uint64_t k_RecipeMaxCopyBytes{ 16ull * 1024 * 1024 };
     inline constexpr std::uint32_t k_RecipeVertexCopyBytes{ 4096 };
+
+    // P8: most bytes of one vertex buffer a plain Draw of the recipe copies (its Start + Count vertices). The flag cloth reads about 17 KB.
+    inline constexpr std::uint32_t k_RecipeMaxStreamedBytes{ 262144 };
 
     // Most shapes a recipe holds with the objects added to it (one class of object each, AddToRecipe): the emission marks the shapes emitted in a frame with one bit
     // each of a 32 bit mask.
@@ -1062,6 +1081,13 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<std::byte> Palette{};
         std::uint32_t ObjectHandle{ k_NoHandle };
         std::int32_t List{ -1 };
+
+        // P8 (flag cloth): a palette that follows node 0 of its object at a fixed place (MatchAttachedPalette): the emitter writes the skin of node 0 times this.
+        std::optional<SkinMatrix> Attachment{};
+
+        // P8: the vertex buffer slots whose copy was made from a buffer the game writes every frame (the ring buffer of a cloth), a bit per slot. Those are
+        // drawn from the copy whatever the class of the slot.
+        std::uint32_t StreamedVertexSlots{ 0 };
 
         // P6, team color: the shadow bytes of the pixel cb0 of the draw when that buffer carries the team color of the target (TeamSlots says at which of
         // k_TeamColorOffsets) and the team of that color, so a ghost of another team is drawn with a copy of it that has its own color. Empty, 0 and k_NoTeam when
