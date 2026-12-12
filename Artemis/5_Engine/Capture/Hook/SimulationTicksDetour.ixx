@@ -117,12 +117,8 @@ export namespace Engine::Capture::Hook
         // note: Runs after ApplyPov, before the ticks of the frame. Also in a pause. The engine command runs on the game thread, as the others.
         auto ApplyAnnouncer() -> void;
 
-        // Serves the requests of the puppet probe (TEMPORAL RE-G1a): creates and deletes the puppets. The service does nothing without a request.
-        // note: Runs after ApplyAnnouncer, before the ticks of the frame. Also in a pause. The matrices are written at the end of each tick, by Mod.
-        auto ApplyPuppets() -> void;
-
-        // Copies the puppets again with the write point After sim (RE-G1d), then writes their render slots (TEMPORAL RE-G1b), once per call of SimulationTicks.
-        // note: Runs right after the original SimulationTicks returned, when no tick runs. The service writes nothing if the engine says a tick is running.
-        auto ApplyPuppetSlots() -> void;
+        // Applies the hide state the draw capture and the draw recipe asked for (TEMPORAL RE-G2a). The service does nothing when it did not change.
+        // note: Runs after ApplyAnnouncer, before the ticks of the frame. Also in a pause.
+        auto ApplyObjectHide() -> void;
     };
 }

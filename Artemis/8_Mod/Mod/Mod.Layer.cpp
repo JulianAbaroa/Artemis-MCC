@@ -169,7 +169,7 @@ namespace Mod
             // The own camera of the Viewer finds the director functions of the engine, which are code of the game module too (D399).
             m_Base.m_OwnCameraService.Install();
 
-            // The functions of the puppet probe are code of the game module too (TEMPORAL RE-G1a).
+            // object_hide of the draw capture is code of the game module too (TEMPORAL RE-G2a).
             m_Base.m_PuppetService.Install();
         });
 

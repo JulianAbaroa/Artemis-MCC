@@ -55,7 +55,6 @@ namespace
     using Engine::Base::Pov::State::PovRequestStore;
     using Engine::Base::Pov::State::PovStatusStore;
     using Engine::Base::Puppet::State::PuppetRequestStore;
-    using Engine::Base::Puppet::State::PuppetStatusStore;
     using Engine::Base::Puppet::State::RenderProbeStore;
     using Engine::Base::Puppet::System::RenderProbeService;
     using Engine::Capture::State::CaptureStore;
@@ -102,9 +101,8 @@ export namespace DevTools::Viewer::Access::Type
 
         AnnouncerStore& m_AnnouncerStore;
 
-        // The requests and the status of the puppet probe (TEMPORAL RE-G1a). The Viewer writes the requests, the game thread owns the status.
+        // The hide requests of the draw capture and the object it works on (TEMPORAL RE-G2a): the Viewer gives the object, the game thread applies the hide.
         PuppetRequestStore& m_PuppetRequestStore;
-        PuppetStatusStore& m_PuppetStatusStore;
 
         // The render probe (TEMPORAL RE-G1c): the Viewer reads at the points of the frame, the panel shows what it published.
         RenderProbeService& m_RenderProbeService;

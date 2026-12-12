@@ -111,8 +111,8 @@ export namespace Mod
 
         // The ticks the game thread copies for the AI thread (D305), and the producer that fills the queue from the tick hooks.
         TickQueue m_TickQueue{ k_TickQueueDepth };
-        TickProducerAdapter m_TickProducer{ m_Base.m_LifecycleStore, m_Capture.m_CaptureService, m_Transport.m_BridgeService, m_TickQueue, m_Base.m_PuppetService,
-            m_Capture.m_CaptureStore, m_Service.m_SettingsStore };
+        TickProducerAdapter m_TickProducer{ m_Base.m_LifecycleStore, m_Capture.m_CaptureService, m_Transport.m_BridgeService, m_TickQueue,
+            m_Service.m_SettingsStore };
         TickGateAdapter m_TickGate{ m_Transport.m_BridgeService };
 
         // Registers the lifecycle callbacks of the engine. A member and not the body of the constructor so they are registered before the
@@ -138,7 +138,6 @@ export namespace Mod
             .m_OwnCameraStore = m_Base.m_OwnCameraStore,
             .m_AnnouncerStore = m_Base.m_AnnouncerStore,
             .m_PuppetRequestStore = m_Base.m_PuppetRequestStore,
-            .m_PuppetStatusStore = m_Base.m_PuppetStatusStore,
             .m_RenderProbeService = m_Base.m_RenderProbeService,
             .m_RenderProbeStore = m_Base.m_RenderProbeStore,
             .m_LifecycleService = m_Base.m_LifecycleService,

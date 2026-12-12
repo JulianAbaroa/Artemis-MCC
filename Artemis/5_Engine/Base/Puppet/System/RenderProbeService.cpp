@@ -7,7 +7,6 @@ import :RenderProbe;
 
 import Common.Engine.Type;
 import Common.Math.Type;
-import Common.Math.System;
 import Engine.Base.Host.Type;
 import Engine.Base.Memory.Type;
 import Blam.Layout.Object.Type;
@@ -18,7 +17,6 @@ namespace
     namespace ObjeOffset = Blam::Layout::Object::Type::Obje::Offset;
 
     using Common::Engine::Type::k_HandleIndexMask;
-    using Common::Engine::Type::k_MaxObjects;
     using Common::Engine::Type::k_NoHandle;
     using Common::Engine::Type::k_SaltShift;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
@@ -30,20 +28,13 @@ namespace
     using Blam::Layout::Object::Type::Constant::k_ObjectDataTableOffset;
     using Common::Math::Type::Vec3;
     using Engine::Base::Puppet::Type::MirrorBlock;
-    using Engine::Base::Puppet::Type::MirrorDistances;
     using Engine::Base::Puppet::Type::MirrorMatrices;
     using Engine::Base::Puppet::Type::NodeTranslations;
-    using Engine::Base::Puppet::Type::PuppetStatus;
-    using Engine::Base::Puppet::Type::RenderMirrorView;
     using Blam::Layout::Object::Type::Constant::k_ThreadContextObjectDataOffset;
     using Engine::Base::Host::Type::k_GameModuleName;
     using Engine::Base::Memory::Type::FrameClock::k_ThreadContextRenderStateOffset;
     using Engine::Base::Memory::Type::Signature::k_InterpolationBufferRva;
     using Engine::Base::Puppet::Type::ContextRelation;
-    using Engine::Base::Puppet::Type::InterpolationBlock;
-    using Engine::Base::Puppet::Type::InterpolationConditions;
-    using Engine::Base::Puppet::Type::PuppetHandles;
-    using Engine::Base::Puppet::Type::RenderInterpolationView;
     using Engine::Base::Puppet::Type::k_InterpolationFrameStride;
     using Engine::Base::Puppet::Type::k_InterpolationFrameValidOffset;
     using Engine::Base::Puppet::Type::k_DefinitionModelOffset;
@@ -58,7 +49,6 @@ namespace
     using Engine::Base::Memory::Type::TagMemory::k_TagLoadSize;
     using Engine::Base::Memory::Type::TagMemory::k_TagSegmentShift;
     using Engine::Base::Memory::Type::TagMemory::k_TagSegmentsLoadOffset;
-    using Engine::Base::Puppet::Type::k_InterpolationSlotVectorsOffset;
     using Engine::Base::Puppet::Type::RenderCacheSample;
     using Engine::Base::Puppet::Type::RenderContextView;
     using Engine::Base::Puppet::Type::RenderFrameRecord;
@@ -66,7 +56,6 @@ namespace
     using Engine::Base::Puppet::Type::RenderGlobalsView;
     using Engine::Base::Puppet::Type::RenderProbePoint;
     using Engine::Base::Puppet::Type::RenderProbeReading;
-    using Engine::Base::Puppet::Type::RenderPuppetView;
     using Engine::Base::Puppet::Type::RenderWindowSummary;
     using Engine::Base::Puppet::Type::k_FrameCacheExtendedLimit;
     using Engine::Base::Puppet::Type::k_FrameCacheGenerationRva;
@@ -85,10 +74,7 @@ namespace
     using Engine::Base::Puppet::Type::k_RenderObjectCountRva;
     using Engine::Base::Puppet::Type::k_RenderWindowFrames;
     using Engine::Base::Puppet::Type::k_SkinningCacheStampRva;
-    using Engine::Base::Puppet::Type::k_SlotFlagsRva;
-    using Engine::Base::Puppet::Type::k_SlotFlagsSecondRva;
 
-    constexpr auto k_PuppetLogInterval{ std::chrono::seconds(1) };
     constexpr auto k_CacheLogInterval{ std::chrono::seconds(5) };
 
     // return: The game module, or 0.
@@ -129,28 +115,6 @@ namespace
         return view;
     }
 
-    auto ReadPuppet(Engine::Base::Memory::System::MemoryReaderService& reader, std::uintptr_t module, std::uint32_t handle) -> RenderPuppetView
-    {
-        RenderPuppetView view{ .Handle = handle };
-        const std::uint32_t index{ handle & k_HandleIndexMask };
-        if (handle == k_NoHandle || index >= k_MaxObjects) return view;
-
-        const bool isFlags{ reader.ReadRaw(module + k_SlotFlagsRva + (index * sizeof(std::uint32_t)), &view.Flags, sizeof(view.Flags)) };
-        const bool isSecond{ reader.ReadRaw(module + k_SlotFlagsSecondRva + (index * sizeof(std::uint32_t)), &view.FlagsSecond, sizeof(view.FlagsSecond)) };
-
-        std::uint64_t buffer{ 0 };
-        if (reader.ReadRaw(module + k_InterpolationBufferRva, &buffer, sizeof(buffer)) && buffer != 0)
-        {
-            for (std::size_t frame{ 0 }; frame < k_InterpolationFrameCount; ++frame)
-            {
-                const std::optional<std::uintptr_t> slot{ Engine::Base::Puppet::System::FindInterpolationSlot(buffer, frame, handle) };
-                if (slot) view.HasOwner[frame] = reader.ReadRaw(*slot + k_InterpolationSlotHandleOffset, &view.Owner[frame], sizeof(std::uint32_t));
-            }
-        }
-
-        view.IsRead = isFlags && isSecond;
-        return view;
-    }
 }
 
 namespace Engine::Base::Puppet::System
@@ -167,56 +131,6 @@ namespace Engine::Base::Puppet::System
     auto IsEntrySaltValid(std::uint32_t handle, std::int32_t capacity, std::uint16_t entrySalt) -> bool
     {
         return capacity > 0 && (handle & k_HandleIndexMask) < static_cast<std::uint32_t>(capacity) && entrySalt != 0 && entrySalt == (handle >> k_SaltShift);
-    }
-
-    auto ComputeMirrorDistances(const NodeTranslations& mirror, const NodeTranslations& game, const NodeTranslations& source, const Vec3& delta) -> MirrorDistances
-    {
-        MirrorDistances distances{};
-
-        if (mirror.IsRead && game.IsRead)
-        {
-            distances.HasMirrorGame = true;
-            distances.MirrorGameFirst = Common::Math::System::Distance(mirror.First, game.First);
-            distances.MirrorGameHead = Common::Math::System::Distance(mirror.Head, game.Head);
-        }
-
-        if (game.IsRead && source.IsRead)
-        {
-            distances.HasGameExpected = true;
-            distances.GameExpectedFirst = Common::Math::System::Distance(game.First, Common::Math::System::Add(source.First, delta));
-            distances.GameExpectedHead = Common::Math::System::Distance(game.Head, Common::Math::System::Add(source.Head, delta));
-        }
-
-        return distances;
-    }
-
-    auto DecideInterpolationBlock(const InterpolationConditions& conditions) -> InterpolationBlock
-    {
-        if (!conditions.IsRead) return InterpolationBlock::Unread;
-        if (!conditions.IsPoseInterpolationOn) return InterpolationBlock::PoseInterpolationOff;
-        if (conditions.IsInsideTick) return InterpolationBlock::InsideTick;
-        if (!conditions.AreFramesValid) return InterpolationBlock::FrameNotValid;
-        if (!conditions.IsFlagClear) return InterpolationBlock::FlagSet;
-        if (!conditions.AreHandlesEqual) return InterpolationBlock::HandleMismatch;
-        if (!conditions.AreTagsEqual) return InterpolationBlock::TagMismatch;
-        return InterpolationBlock::None;
-    }
-
-    auto DescribeInterpolationBlock(InterpolationBlock block) -> std::string_view
-    {
-        switch (block)
-        {
-        case InterpolationBlock::None: return "interpolate";
-        case InterpolationBlock::Unread: return "unread";
-        case InterpolationBlock::PoseInterpolationOff: return "pose interpolation off";
-        case InterpolationBlock::InsideTick: return "inside tick";
-        case InterpolationBlock::FrameNotValid: return "frame not valid";
-        case InterpolationBlock::FlagSet: return "flag set";
-        case InterpolationBlock::HandleMismatch: return "handle mismatch";
-        case InterpolationBlock::TagMismatch: return "tag mismatch";
-        }
-
-        return "unknown";
     }
 
     auto IsNearCacheLimit(std::int32_t used, std::int32_t limit, std::int32_t margin) -> bool
@@ -489,77 +403,6 @@ namespace Engine::Base::Puppet::System
         return address != 0 && m_Reader.ReadRaw(address, destination, bytes);
     }
 
-    auto RenderProbeService::ReadMirror(const PuppetStatus& status) -> RenderMirrorView
-    {
-        RenderMirrorView view{ .Delta = status.FirstDelta };
-        if (status.FirstHandle == k_NoHandle) return view;
-
-        view.Mirror = this->ReadNodes(m_Reading.Render, status.FirstHandle);
-        view.Game = this->ReadNodes(m_Reading.Game, status.FirstHandle);
-        view.Source = this->ReadNodes(m_Reading.Game, status.SourceHandle);
-        view.Distances = ComputeMirrorDistances(view.Mirror, view.Game, view.Source, view.Delta);
-        return view;
-    }
-
-    auto RenderProbeService::ReadInterpolation(std::uintptr_t module, const PuppetStatus& status) -> RenderInterpolationView
-    {
-        RenderInterpolationView view{};
-        const PuppetHandles handles{ m_PuppetStatusStore.GetHandles() };
-        view.Puppets = static_cast<std::uint32_t>(handles.size());
-        if (handles.empty()) return view;
-
-        // note: The conditions are the ones of the render, read with ITS context: the state bytes say the frames and whether a tick runs.
-        const RenderContextView& render{ m_Reading.Render };
-        std::uint64_t buffer{ 0 };
-        InterpolationConditions shared{ .IsPoseInterpolationOn = m_Reading.Globals.PoseInterpolation != 0, .IsInsideTick = render.State[2] != 0 };
-        shared.IsRead = m_Reader.ReadRaw(module + k_InterpolationBufferRva, &buffer, sizeof(buffer)) && buffer != 0 && render.IsRead && m_Reading.Globals.IsRead;
-
-        const std::array<std::size_t, 2> frames{ render.State[0], render.State[1] };
-        std::array<std::uint8_t, 2> marks{};
-        for (std::size_t frame{ 0 }; shared.IsRead && frame < frames.size(); ++frame)
-        {
-            if (frames[frame] >= k_InterpolationFrameCount ||
-                !m_Reader.ReadRaw(buffer + (frames[frame] * k_InterpolationFrameStride) + k_InterpolationFrameValidOffset, &marks[frame], sizeof(marks[frame]))) shared.IsRead = false;
-        }
-
-        shared.AreFramesValid = marks[0] == 1 && marks[1] == 1;
-        view.IsRead = shared.IsRead;
-
-        for (const std::uint32_t handle : handles)
-        {
-            InterpolationConditions conditions{ shared };
-            std::uint32_t flag{ 0 };
-            std::array<std::array<std::uint32_t, 2>, 2> owners{};
-            const std::uint32_t index{ handle & k_HandleIndexMask };
-            conditions.IsRead = shared.IsRead && index < k_MaxObjects &&
-                m_Reader.ReadRaw(module + k_SlotFlagsRva + (index * sizeof(std::uint32_t)), &flag, sizeof(flag));
-
-            // The handle at +4 and the tag at +8 are one read of 8 bytes.
-            for (std::size_t frame{ 0 }; conditions.IsRead && frame < frames.size(); ++frame)
-            {
-                const std::optional<std::uintptr_t> slot{ FindInterpolationSlot(buffer, frames[frame], handle) };
-                conditions.IsRead = slot && m_Reader.ReadRaw(*slot + k_InterpolationSlotHandleOffset, owners[frame].data(), sizeof(owners[frame]));
-            }
-
-            conditions.IsFlagClear = flag == 0;
-            conditions.AreHandlesEqual = owners[0][0] == handle && owners[1][0] == handle;
-            conditions.AreTagsEqual = owners[0][1] == owners[1][1];
-            ++view.Counts[static_cast<std::size_t>(DecideInterpolationBlock(conditions))];
-        }
-
-        // The five vec3 of the first puppet and of the source in the current frame of the render, to learn which one is the position.
-        if (shared.IsRead && status.FirstHandle != k_NoHandle && status.SourceHandle != k_NoHandle)
-        {
-            const std::optional<std::uintptr_t> puppetSlot{ FindInterpolationSlot(buffer, frames[0], status.FirstHandle) };
-            const std::optional<std::uintptr_t> sourceSlot{ FindInterpolationSlot(buffer, frames[0], status.SourceHandle) };
-            view.HasVectors = puppetSlot && sourceSlot &&
-                m_Reader.ReadRaw(*puppetSlot + k_InterpolationSlotVectorsOffset, view.PuppetVectors.data(), sizeof(view.PuppetVectors)) &&
-                m_Reader.ReadRaw(*sourceSlot + k_InterpolationSlotVectorsOffset, view.SourceVectors.data(), sizeof(view.SourceVectors));
-        }
-
-        return view;
-    }
-
     auto RenderProbeService::Sample(RenderProbePoint point, std::uintptr_t ownContext, std::uintptr_t gameContext) -> void
     {
         std::lock_guard<std::mutex> lock(m_Mutex);
@@ -577,15 +420,6 @@ namespace Engine::Base::Puppet::System
         m_Reading.Game = ReadContext(m_Reader, gameContext);
         m_Reading.Relation = CompareContexts(m_Reading.Render, m_Reading.Game);
         m_Reading.Globals = ReadGlobals(m_Reader, module);
-        const PuppetStatus puppetStatus{ m_PuppetStatusStore.Get() };
-        m_Reading.Puppet = ReadPuppet(m_Reader, module, puppetStatus.FirstHandle);
-
-        // note: The mirror is read at the scene point only: the render uses it there.
-        if (point == RenderProbePoint::Scene)
-        {
-            m_Reading.Mirror = this->ReadMirror(puppetStatus);
-            m_Reading.Interpolation = this->ReadInterpolation(module, puppetStatus);
-        }
 
         const RenderCacheSample cache{ this->ReadCache(module) };
         (point == RenderProbePoint::Scene ? m_Reading.Scene : m_Reading.Present) = cache;
@@ -621,16 +455,10 @@ namespace Engine::Base::Puppet::System
         const auto now{ steady_clock::now() };
         const RenderProbeReading& reading{ m_Reading };
 
-        if (reading.Puppet.Handle != k_NoHandle && now - m_LastPuppetLog >= k_PuppetLogInterval)
-        {
-            m_LastPuppetLog = now;
-            this->LogReading(reading, true);
-        }
-
         if (now - m_LastCacheLog >= k_CacheLogInterval)
         {
             m_LastCacheLog = now;
-            this->LogReading(reading, false);
+            this->LogReading(reading);
         }
 
         if (!m_IsWarned && m_Reading.Frames > 0 && IsFrameNearLimit(reading.Last))
@@ -641,52 +469,8 @@ namespace Engine::Base::Puppet::System
         }
     }
 
-    auto RenderProbeService::LogReading(const RenderProbeReading& reading, bool isPuppetLine) -> void
+    auto RenderProbeService::LogReading(const RenderProbeReading& reading) -> void
     {
-        if (isPuppetLine)
-        {
-            const auto& puppet{ reading.Puppet };
-            m_Log.Message("[PuppetProbe] INFO: Render context {:016X} state {}{}{}, game context {:016X} state {}{}{}, relation {}, table {:016X} / {:016X}. "
-                "Interpolation {} stamp {} buffer {}. Puppet {:08X} flags {:08X} {:08X}, slot owners {:08X} {:08X} {:08X} {:08X}.",
-                reading.Render.Address, reading.Render.State[0], reading.Render.State[1], reading.Render.State[2],
-                reading.Game.Address, reading.Game.State[0], reading.Game.State[1], reading.Game.State[2],
-                static_cast<int>(reading.Relation), reading.Render.Table, reading.Game.Table,
-                reading.Globals.PoseInterpolation, reading.Globals.SkinningStamp, reading.Globals.HasInterpolationBuffer ? "yes" : "no",
-                puppet.Handle, puppet.Flags, puppet.FlagsSecond,
-                puppet.HasOwner[0] ? puppet.Owner[0] : 0u, puppet.HasOwner[1] ? puppet.Owner[1] : 0u, puppet.HasOwner[2] ? puppet.Owner[2] : 0u, puppet.HasOwner[3] ? puppet.Owner[3] : 0u);
-
-            const auto& mirror{ reading.Mirror };
-            m_Log.Message("[PuppetProbe] INFO: Mirror nodes of puppet {:08X} ({} nodes), first and head. Mirror {} ({:.3f} {:.3f} {:.3f}) ({:.3f} {:.3f} {:.3f}), game {} ({:.3f} {:.3f} {:.3f}) ({:.3f} {:.3f} {:.3f}), "
-                "source {} ({:.3f} {:.3f} {:.3f}) ({:.3f} {:.3f} {:.3f}), delta ({:.3f} {:.3f} {:.3f}). Mirror to game {:.3f} / {:.3f}, game to source + delta {:.3f} / {:.3f}.",
-                puppet.Handle, mirror.Game.Nodes,
-                mirror.Mirror.IsRead ? "read" : "none", mirror.Mirror.First.X, mirror.Mirror.First.Y, mirror.Mirror.First.Z, mirror.Mirror.Head.X, mirror.Mirror.Head.Y, mirror.Mirror.Head.Z,
-                mirror.Game.IsRead ? "read" : "none", mirror.Game.First.X, mirror.Game.First.Y, mirror.Game.First.Z, mirror.Game.Head.X, mirror.Game.Head.Y, mirror.Game.Head.Z,
-                mirror.Source.IsRead ? "read" : "none", mirror.Source.First.X, mirror.Source.First.Y, mirror.Source.First.Z, mirror.Source.Head.X, mirror.Source.Head.Y, mirror.Source.Head.Z,
-                mirror.Delta.X, mirror.Delta.Y, mirror.Delta.Z,
-                mirror.Distances.MirrorGameFirst, mirror.Distances.MirrorGameHead, mirror.Distances.GameExpectedFirst, mirror.Distances.GameExpectedHead);
-
-            const auto& interpolation{ reading.Interpolation };
-            const auto& counts{ interpolation.Counts };
-            m_Log.Message("[PuppetProbe] INFO: Render interpolation of {} puppets ({}): would interpolate {}, unread {}, pose interpolation off {}, inside tick {}, frame not valid {}, flag set {}, "
-                "handle mismatch {}, tag mismatch {}.", interpolation.Puppets, interpolation.IsRead ? "read" : "not read", counts[static_cast<std::size_t>(InterpolationBlock::None)],
-                counts[static_cast<std::size_t>(InterpolationBlock::Unread)], counts[static_cast<std::size_t>(InterpolationBlock::PoseInterpolationOff)],
-                counts[static_cast<std::size_t>(InterpolationBlock::InsideTick)], counts[static_cast<std::size_t>(InterpolationBlock::FrameNotValid)],
-                counts[static_cast<std::size_t>(InterpolationBlock::FlagSet)], counts[static_cast<std::size_t>(InterpolationBlock::HandleMismatch)],
-                counts[static_cast<std::size_t>(InterpolationBlock::TagMismatch)]);
-
-            if (interpolation.HasVectors)
-            {
-                const auto& own{ interpolation.PuppetVectors };
-                const auto& from{ interpolation.SourceVectors };
-                m_Log.Message("[PuppetProbe] INFO: Slot vectors, puppet {:08X}: ({:.3f} {:.3f} {:.3f}) ({:.3f} {:.3f} {:.3f}) ({:.3f} {:.3f} {:.3f}) ({:.3f} {:.3f} {:.3f}) ({:.3f} {:.3f} {:.3f}). "
-                    "Source: ({:.3f} {:.3f} {:.3f}) ({:.3f} {:.3f} {:.3f}) ({:.3f} {:.3f} {:.3f}) ({:.3f} {:.3f} {:.3f}) ({:.3f} {:.3f} {:.3f}).", puppet.Handle,
-                    own[0].X, own[0].Y, own[0].Z, own[1].X, own[1].Y, own[1].Z, own[2].X, own[2].Y, own[2].Z, own[3].X, own[3].Y, own[3].Z, own[4].X, own[4].Y, own[4].Z,
-                    from[0].X, from[0].Y, from[0].Z, from[1].X, from[1].Y, from[1].Z, from[2].X, from[2].Y, from[2].Z, from[3].X, from[3].Y, from[3].Z, from[4].X, from[4].Y, from[4].Z);
-            }
-
-            return;
-        }
-
         m_Log.Message("[PuppetProbe] INFO: Render cache used {} (scene {}, present {}), high water {}, generation {}, objects {} of {}. "
             "Last {} frames: max used {}, max objects {}, near limit {}, list full {}. Limits {} / {}.",
             reading.Last.Used, reading.Scene.Used, reading.Present.Used, reading.Present.HighWater, reading.Present.Generation,

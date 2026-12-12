@@ -43,7 +43,7 @@ namespace Engine::Capture::Hook
         self->ApplyPov();
         self->ApplyOwnCamera();
         self->ApplyAnnouncer();
-        self->ApplyPuppets();
+        self->ApplyObjectHide();
 
         // A pause runs the frame without ticks (D143): the engine returns at once when asked for none, and the time left is dropped
         // as its own pause check does, so nothing piles up for the frames after it.
@@ -56,7 +56,6 @@ namespace Engine::Capture::Hook
         auto start{ steady_clock::now() };
         s_OriginalFunction(requestedTicks, remainingTime);
         auto end{ steady_clock::now() };
-        self->ApplyPuppetSlots();
 
         if (isPaused)
         {
@@ -140,15 +139,7 @@ namespace Engine::Capture::Hook
         m_AnnouncerService.Update(m_CaptureStore.GetThreadContext());
     }
 
-    auto SimulationTicksDetour::ApplyPuppetSlots() -> void
-    {
-        const std::uintptr_t threadContext{ m_CaptureStore.GetThreadContext() };
-
-        m_PuppetService.WriteAfterSim(threadContext);
-        m_PuppetService.WriteRenderSlots(threadContext);
-    }
-
-    auto SimulationTicksDetour::ApplyPuppets() -> void
+    auto SimulationTicksDetour::ApplyObjectHide() -> void
     {
         m_PuppetService.Update(m_CaptureStore.GetThreadContext());
     }

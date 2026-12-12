@@ -379,12 +379,6 @@
     <ClCompile Include="Puppet\State\PuppetRequestStore.ixx">
       <Filter>Puppet\State</Filter>
     </ClCompile>
-    <ClCompile Include="Puppet\State\PuppetStatusStore.cpp">
-      <Filter>Puppet\State</Filter>
-    </ClCompile>
-    <ClCompile Include="Puppet\State\PuppetStatusStore.ixx">
-      <Filter>Puppet\State</Filter>
-    </ClCompile>
     <ClCompile Include="Puppet\State\RenderProbeStore.cpp">
       <Filter>Puppet\State</Filter>
     </ClCompile>

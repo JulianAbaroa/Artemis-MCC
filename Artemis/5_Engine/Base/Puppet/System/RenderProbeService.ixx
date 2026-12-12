@@ -1,7 +1,6 @@
 export module Engine.Base.Puppet.System:RenderProbe;
 
 import Common.Log.System;
-import Common.Math.Type;
 import Engine.Base.Memory.Type;
 import Engine.Base.Memory.System;
 import Engine.Base.Puppet.Type;
@@ -18,18 +17,6 @@ export namespace Engine::Base::Puppet::System
     // return: Whether an entry of an object table with this capacity is the one of the handle: the index is inside the table and the salt of the entry is
     // not 0 and the one of the handle.
     auto IsEntrySaltValid(std::uint32_t handle, std::int32_t capacity, std::uint16_t entrySalt) -> bool;
-
-    // return: The distances between the nodes of the puppet in the mirror and in the game, and between the ones in the game and where they must be
-    // (the nodes of the source plus delta). A distance is only there when both sides were read.
-    auto ComputeMirrorDistances(const Engine::Base::Puppet::Type::NodeTranslations& mirror, const Engine::Base::Puppet::Type::NodeTranslations& game,
-        const Engine::Base::Puppet::Type::NodeTranslations& source, const Common::Math::Type::Vec3& delta) -> Engine::Base::Puppet::Type::MirrorDistances;
-
-    // return: Why the render would not interpolate a puppet, the first condition that fails in the order of LookupAndVerifyEntryConsistency (pose
-    // interpolation on, no tick running, both frames valid, flag clear, handle in both frames, same tag), None when it would.
-    auto DecideInterpolationBlock(const Engine::Base::Puppet::Type::InterpolationConditions& conditions) -> Engine::Base::Puppet::Type::InterpolationBlock;
-
-    // return: A short name of the reason, for the log and the panel.
-    auto DescribeInterpolationBlock(Engine::Base::Puppet::Type::InterpolationBlock block) -> std::string_view;
 
     // return: Whether the cache used is within margin bytes of the limit or past it.
     auto IsNearCacheLimit(std::int32_t used, std::int32_t limit, std::int32_t margin) -> bool;
@@ -52,8 +39,9 @@ export namespace Engine::Base::Puppet::System
 
     // TEMPORAL RE-G1c (A22 sec. 8): measures what the thread that draws sees. Read only: nothing is written into the engine.
     // At each point of the frame (the exit of the opaque color pass 0x26E500, and Present) it reads the thread context of the thread, the globals of the
-    // render, the slot of the first puppet, the cache allocator of the frame and the list of objects to draw. At Present it closes the frame, keeps a
-    // window of 600 frames, publishes the reading and logs it.
+    // render, the cache allocator of the frame and the list of objects to draw. At Present it closes the frame, keeps a window of 600 frames, publishes the
+    // reading and logs it. The draw capture and the draw recipe read the mirror and the interpolation slot of an object through it (the puppets it was
+    // made for were removed on 2026-12-12, A22 sec. 17).
     // note: Both points run on the thread that draws, one at a time (a mutex keeps them apart). It takes no lock the game thread uses and never waits for it.
     // Every read is guarded, so a bad address gives no value and never a fault.
     class RenderProbeService
@@ -65,7 +53,6 @@ export namespace Engine::Base::Puppet::System
         using AOBService = Engine::Base::Memory::System::AOBService;
         using MemoryReaderService = Engine::Base::Memory::System::MemoryReaderService;
         using TagGlobals = Engine::Base::Memory::Type::TagMemory::TagGlobals;
-        using PuppetStatusStore = Engine::Base::Puppet::State::PuppetStatusStore;
         using RenderProbeStore = Engine::Base::Puppet::State::RenderProbeStore;
         using RenderFrameRecord = Engine::Base::Puppet::Type::RenderFrameRecord;
         using RenderFrameWindow = Engine::Base::Puppet::Type::RenderFrameWindow;
@@ -74,8 +61,8 @@ export namespace Engine::Base::Puppet::System
         using RenderCacheSample = Engine::Base::Puppet::Type::RenderCacheSample;
 
     public:
-        RenderProbeService(Log& log, MemoryReaderService& reader, AOBService& aobService, PuppetStatusStore& puppetStatusStore, RenderProbeStore& store) :
-            m_Log(log), m_Reader(reader), m_AOBService(aobService), m_PuppetStatusStore(puppetStatusStore), m_Store(store) {}
+        RenderProbeService(Log& log, MemoryReaderService& reader, AOBService& aobService, RenderProbeStore& store) :
+            m_Log(log), m_Reader(reader), m_AOBService(aobService), m_Store(store) {}
         ~RenderProbeService() = default;
 
         RenderProbeService(const RenderProbeService&) = delete;
@@ -126,15 +113,12 @@ export namespace Engine::Base::Puppet::System
         auto ReadCache(std::uintptr_t module) -> RenderCacheSample;
         auto ReadNodes(const Engine::Base::Puppet::Type::RenderContextView& context, std::uint32_t handle) -> Engine::Base::Puppet::Type::NodeTranslations;
         auto FindMirrorBlock(const Engine::Base::Puppet::Type::RenderContextView& context, std::uint32_t handle) -> std::optional<Engine::Base::Puppet::Type::MirrorBlock>;
-        auto ReadMirror(const Engine::Base::Puppet::Type::PuppetStatus& status) -> Engine::Base::Puppet::Type::RenderMirrorView;
-        auto ReadInterpolation(std::uintptr_t module, const Engine::Base::Puppet::Type::PuppetStatus& status) -> Engine::Base::Puppet::Type::RenderInterpolationView;
         auto CloseFrame() -> void;
-        auto LogReading(const RenderProbeReading& reading, bool isPuppetLine) -> void;
+        auto LogReading(const RenderProbeReading& reading) -> void;
 
         Log& m_Log;
         MemoryReaderService& m_Reader;
         AOBService& m_AOBService;
-        PuppetStatusStore& m_PuppetStatusStore;
         RenderProbeStore& m_Store;
 
         std::mutex m_Mutex{};
@@ -147,7 +131,6 @@ export namespace Engine::Base::Puppet::System
         RenderFrameWindow m_Window{};
         RenderFrameRecord m_FrameRecord{};
         bool m_IsFrameRecorded{ false };
-        steady_clock::time_point m_LastPuppetLog{};
         steady_clock::time_point m_LastCacheLog{};
     };
 }

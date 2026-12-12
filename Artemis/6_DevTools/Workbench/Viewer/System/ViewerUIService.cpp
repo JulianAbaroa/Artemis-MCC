@@ -7,7 +7,6 @@ module DevTools.Workbench.Viewer.System;
 import Common.Engine.Type;
 import Common.Math.Type;
 import Engine.Base.Puppet.Type;
-import Engine.Base.Puppet.System;
 import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.System;
 import Perception.Players.Type;
@@ -72,8 +71,6 @@ namespace
 
     using Common::Engine::Type::k_NoHandle;
     using Common::Math::Type::Vec3;
-    using Engine::Base::Puppet::Type::k_OffsetMax;
-    using Engine::Base::Puppet::Type::k_OffsetMin;
     using Engine::Base::Puppet::Type::ContextRelation;
     using Engine::Render::DrawCapture::System::DescribeCaptureFailure;
     using Engine::Render::DrawCapture::System::DescribeCloneState;
@@ -106,14 +103,6 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxClones;
     using Engine::Render::DrawCapture::Type::k_InstanceFallbackCount;
     using Engine::Render::DrawCapture::Type::k_RecipeExclusionCount;
-    using Engine::Base::Puppet::System::ChooseRenderSlotMode;
-    using Engine::Base::Puppet::Type::k_RenderSlotModeCount;
-    using Engine::Base::Puppet::System::DescribeFailure;
-    using Engine::Base::Puppet::System::DescribeInterpolationBlock;
-    using Engine::Base::Puppet::Type::PuppetFailure;
-    using Engine::Base::Puppet::Type::InterpolationBlock;
-    using Engine::Base::Puppet::Type::PuppetWritePoint;
-    using Engine::Base::Puppet::Type::k_InterpolationBlockCount;
     using Engine::Base::Puppet::Type::RenderCacheSample;
 
     auto RelationName(ContextRelation relation) -> const char*
@@ -258,11 +247,11 @@ namespace
 namespace DevTools::Workbench::Viewer::System
 {
     ViewerUIService::ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
-        InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore, PuppetStatusStore& puppetStatusStore,
+        InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore,
         RenderProbeStore& renderProbeStore, DrawCaptureStore& drawCaptureStore, DrawCloneStore& drawCloneStore,
         DrawRecipeStore& drawRecipeStore) :
         m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_ObservedStore(observedStore), m_TickStore(tickStore),
-        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_PuppetRequestStore(puppetRequestStore), m_PuppetStatusStore(puppetStatusStore), m_RenderProbeStore(renderProbeStore), m_DrawCaptureStore(drawCaptureStore), m_DrawCloneStore(drawCloneStore), m_DrawRecipeStore(drawRecipeStore)
+        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_PuppetRequestStore(puppetRequestStore), m_RenderProbeStore(renderProbeStore), m_DrawCaptureStore(drawCaptureStore), m_DrawCloneStore(drawCloneStore), m_DrawRecipeStore(drawRecipeStore)
     {
         for (const LayerInfo& info : k_Layers)
         {
@@ -1050,7 +1039,7 @@ namespace DevTools::Workbench::Viewer::System
         if (!ImGui::CollapsingHeader("Development")) return;
 
         this->DrawFlag(Flag::IconTestRow);
-        this->DrawPuppetProbe();
+        this->DrawRenderProbe();
         this->DrawDrawCapture();
         this->DrawDrawClone();
         this->DrawDrawRecipe();
@@ -1373,117 +1362,17 @@ namespace DevTools::Workbench::Viewer::System
         if (!status.DumpPath.empty()) ImGui::TextDisabled("dump: %s", status.DumpPath.c_str());
     }
 
-    auto ViewerUIService::DrawPuppetProbe() -> void
+    auto ViewerUIService::DrawRenderProbe() -> void
     {
-        ImGui::SeparatorText("Puppet probe (temporary)");
+        ImGui::SeparatorText("Render probe (temporary)");
 
-        if (ImGui::Button("Puppet: spawn 1")) m_PuppetRequestStore.AddSpawns(1);
-        StatusGuiService::ShowTooltip("Puppets copy the player the Viewer follows. With nobody observed, that is the first local player. A source inside a vehicle is ignored.");
-
-        ImGui::SameLine();
-        if (ImGui::Button("Puppet: spawn 10")) m_PuppetRequestStore.AddSpawns(10);
-
-        ImGui::SameLine();
-        if (ImGui::Button("Puppet: spawn until fail")) m_PuppetRequestStore.RequestSpawnUntilFail();
-        StatusGuiService::ShowTooltip("Creates one puppet per frame until the engine refuses one or the probe limit is reached, then logs what ran out. Delete all stops it.");
-
-        float offset{ m_PuppetRequestStore.GetOffset() };
-        if (ImGui::SliderFloat("Puppet: offset (wu)", &offset, k_OffsetMin, k_OffsetMax, "%.2f")) m_PuppetRequestStore.SetOffset(offset);
-
-        bool isPhysicsOff{ m_PuppetRequestStore.IsPhysicsOff() };
-        if (ImGui::Checkbox("Puppet: physics off", &isPhysicsOff)) m_PuppetRequestStore.SetPhysicsOff(isPhysicsOff);
-
-        bool isNoWeapon{ m_PuppetRequestStore.IsNoWeapon() };
-        if (ImGui::Checkbox("Puppet: no weapon", &isNoWeapon)) m_PuppetRequestStore.SetNoWeapon(isNoWeapon);
-        StatusGuiService::ShowTooltip("Deletes the children of each puppet (its weapon) right after it is created, to measure what a puppet costs with and without it.");
-
-        bool isMatrixWrite{ m_PuppetRequestStore.IsMatrixWrite() };
-        if (ImGui::Checkbox("Puppet: write matrices", &isMatrixWrite)) m_PuppetRequestStore.SetMatrixWrite(isMatrixWrite);
-
-        // RE-G1e: what is written in the slots of the interpolation buffer. Valid makes the render interpolate the puppets as it does the player.
-        const char* const slotModes[]{ "Off", "Matrices", "Valid" };
-        int slotMode{ static_cast<int>(m_PuppetRequestStore.GetRenderSlotMode()) };
-        if (ImGui::Combo("Puppet: render slot", &slotMode, slotModes, static_cast<int>(k_RenderSlotModeCount))) m_PuppetRequestStore.SetRenderSlotMode(ChooseRenderSlotMode(slotMode));
-        StatusGuiService::ShowTooltip("Off leaves the slot alone. Matrices writes the matrices only in a slot that is already the puppet's. Valid copies the two slots of the source after each simulation and marks the slot valid, so the render interpolates the puppet.");
-
-        // RE-G1d: where the matrices are copied again. The copy at the end of each tick is always done.
-        const char* const writePoints[]{ "tick end", "after sim" };
-        int writePoint{ static_cast<int>(m_PuppetRequestStore.GetWritePoint()) };
-        if (ImGui::Combo("Puppet: write point", &writePoint, writePoints, 2)) m_PuppetRequestStore.SetWritePoint(static_cast<PuppetWritePoint>(writePoint));
-        StatusGuiService::ShowTooltip("After sim copies the matrices, origin, sphere and appearance again right after the simulation of the frame returned, besides the copy at the end of each tick.");
-
-        bool isFreezeUpdate{ m_PuppetRequestStore.IsFreezeUpdate() };
-        if (ImGui::Checkbox("Puppet: freeze update", &isFreezeUpdate)) m_PuppetRequestStore.SetFreezeUpdate(isFreezeUpdate);
-        StatusGuiService::ShowTooltip("Clears the update bit (0x04 of entry + 2) of every puppet before the ticks of each frame, so the engine does not recompute its matrices.");
-
-        bool isCopyAppearance{ m_PuppetRequestStore.IsCopyAppearance() };
-        if (ImGui::Checkbox("Puppet: copy appearance", &isCopyAppearance)) m_PuppetRequestStore.SetCopyAppearance(isCopyAppearance);
-
-        if (ImGui::Button("Puppet: delete all")) m_PuppetRequestStore.RequestDeleteAll();
-
-        const auto status{ m_PuppetStatusStore.Get() };
-        ImGui::TextDisabled("alive %u / asked %u, created %u, failed %u, writes/tick %u, faults %u, write %.1f us", status.Alive, status.Requested,
-            status.Created, status.Failed, status.WritesPerTick, status.Faults, static_cast<double>(status.WriteNanoseconds) / 1000.0);
-        ImGui::TextDisabled("render slots written %llu, skipped: no buffer %llu, no state %llu, inside tick %llu, foreign %llu, invalid %llu", status.SlotsWritten,
-            status.SlotsNoBuffer, status.SlotsInactive, status.SlotsInsideTick, status.SlotsForeign, status.SlotsInvalid);
-        ImGui::TextDisabled("slot write: %u puppets, %.1f us, %llu bytes per tick, source invalid %llu, inside tick %llu", status.SlotPuppets,
-            static_cast<double>(status.SlotNanoseconds) / 1000.0, status.SlotBytes, status.SlotsSourceInvalid, status.SlotsInsideTick);
-        const auto budget{ m_PuppetStatusStore.GetBudget() };
-        const std::string table{ budget.HasTable ? std::format("{} / {}", budget.TableUsed, budget.TableCapacity) : std::string{ "-" } };
-        const std::string pool{ budget.HasPool ? std::format("{} bytes (last puppet took {} with weapon, kept {})", budget.PoolFree, budget.PoolDeltaCreated, budget.PoolDeltaKept)
-            : std::string{ "-" } };
-        const std::string havok{ budget.HasHavok ? std::format("{} / {}", budget.HavokUsed, budget.HavokCapacity) : std::string{ "-" } };
-        ImGui::TextDisabled("budget: object table %s, pool free %s, Havok %s", table.c_str(), pool.c_str(), havok.c_str());
-        if (budget.Failure != PuppetFailure::None)
-        {
-            const std::string_view failure{ DescribeFailure(budget.Failure) };
-            ImGui::TextDisabled("last failure: %.*s", static_cast<int>(failure.size()), failure.data());
-        }
-
-        ImGui::TextDisabled("appearance blocks copied %llu, skipped %llu", status.AppearanceCopied, status.AppearanceSkipped);
-        ImGui::TextDisabled("update held for %u puppets, set again by the engine %llu times", status.FrozenPuppets, status.FreezeRestored);
-
-        // RE-G1c: what the thread that draws reads, with or without puppets (the baseline of the map). -1 is a value that could not be read.
+        // RE-G1c: what the thread that draws reads (the baseline of the map). -1 is a value that could not be read.
         const auto render{ m_RenderProbeStore.Get() };
         ImGui::TextDisabled("render context %s: state %u %u %u (render) / %u %u %u (game), table %llX / %llX", RelationName(render.Relation),
             render.Render.State[0], render.Render.State[1], render.Render.State[2], render.Game.State[0], render.Game.State[1], render.Game.State[2],
             static_cast<unsigned long long>(render.Render.Table), static_cast<unsigned long long>(render.Game.Table));
         ImGui::TextDisabled("pose interpolation %u, skinning stamp %u, interpolation buffer %s", render.Globals.PoseInterpolation, render.Globals.SkinningStamp,
             render.Globals.HasInterpolationBuffer ? "yes" : "no");
-        ImGui::TextDisabled("first puppet %08X: flags %08X %08X, slot owners %08X %08X %08X %08X", render.Puppet.Handle, render.Puppet.Flags, render.Puppet.FlagsSecond,
-            render.Puppet.Owner[0], render.Puppet.Owner[1], render.Puppet.Owner[2], render.Puppet.Owner[3]);
-        const auto& interpolation{ render.Interpolation };
-        ImGui::TextDisabled("render would interpolate %u of %u puppets%s", interpolation.Counts[static_cast<std::size_t>(InterpolationBlock::None)], interpolation.Puppets,
-            interpolation.IsRead ? "" : " (not read)");
-        for (std::size_t block{ 1 }; block < k_InterpolationBlockCount; ++block)
-        {
-            if (interpolation.Counts[block] != 0)
-            {
-                const std::string_view name{ DescribeInterpolationBlock(static_cast<InterpolationBlock>(block)) };
-                ImGui::TextDisabled("  not interpolated, %.*s: %u", static_cast<int>(name.size()), name.data(), interpolation.Counts[block]);
-            }
-        }
-
-        if (interpolation.HasVectors)
-        {
-            const auto& own{ interpolation.PuppetVectors };
-            const auto& from{ interpolation.SourceVectors };
-            for (std::size_t vector{ 0 }; vector < own.size(); ++vector)
-            {
-                ImGui::TextDisabled("  slot vec3 %zu: puppet (%.2f %.2f %.2f), source (%.2f %.2f %.2f)", vector, own[vector].X, own[vector].Y, own[vector].Z,
-                    from[vector].X, from[vector].Y, from[vector].Z);
-            }
-        }
-
-        const auto& mirror{ render.Mirror };
-        ImGui::TextDisabled("mirror first node %s (%.2f %.2f %.2f), game %s (%.2f %.2f %.2f), source %s (%.2f %.2f %.2f)", mirror.Mirror.IsRead ? "read" : "none",
-            mirror.Mirror.First.X, mirror.Mirror.First.Y, mirror.Mirror.First.Z, mirror.Game.IsRead ? "read" : "none", mirror.Game.First.X, mirror.Game.First.Y, mirror.Game.First.Z,
-            mirror.Source.IsRead ? "read" : "none", mirror.Source.First.X, mirror.Source.First.Y, mirror.Source.First.Z);
-        ImGui::TextDisabled("mirror head node (%.2f %.2f %.2f), game (%.2f %.2f %.2f), source (%.2f %.2f %.2f), delta (%.2f %.2f %.2f)", mirror.Mirror.Head.X, mirror.Mirror.Head.Y,
-            mirror.Mirror.Head.Z, mirror.Game.Head.X, mirror.Game.Head.Y, mirror.Game.Head.Z, mirror.Source.Head.X, mirror.Source.Head.Y, mirror.Source.Head.Z,
-            mirror.Delta.X, mirror.Delta.Y, mirror.Delta.Z);
-        ImGui::TextDisabled("mirror to game: first %.3f, head %.3f. game to source + delta: first %.3f, head %.3f", mirror.Distances.MirrorGameFirst, mirror.Distances.MirrorGameHead,
-            mirror.Distances.GameExpectedFirst, mirror.Distances.GameExpectedHead);
         ImGui::TextDisabled("frame cache used: last %d (scene %lld, present %lld), max of %zu frames %d, near the limit %zu, list full %zu", render.Last.Used,
             UsedOf(render.Scene), UsedOf(render.Present), render.Window.Frames, render.Window.MaxUsed, render.Window.NearLimitFrames, render.Window.ListFullFrames);
         ImGui::TextDisabled("objects to draw: last %d of %d, max %d", render.Last.ObjectCount, render.Present.ObjectCapacity, render.Window.MaxObjects);

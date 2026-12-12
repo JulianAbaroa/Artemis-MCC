@@ -28,7 +28,6 @@ export namespace DevTools::Workbench::Viewer::System
     private:
         using ObservedPlayerStore = Services::Observed::State::ObservedPlayerStore;
         using PuppetRequestStore = Engine::Base::Puppet::State::PuppetRequestStore;
-        using PuppetStatusStore = Engine::Base::Puppet::State::PuppetStatusStore;
         using RenderProbeStore = Engine::Base::Puppet::State::RenderProbeStore;
         using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
         using DrawCloneStore = Engine::Render::DrawCapture::State::DrawCloneStore;
@@ -52,7 +51,7 @@ export namespace DevTools::Workbench::Viewer::System
     public:
         // Builds the tooltip of each layer from the flag table.
         ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
-            InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore, PuppetStatusStore& puppetStatusStore,
+            InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore,
             RenderProbeStore& renderProbeStore, DrawCaptureStore& drawCaptureStore, DrawCloneStore& drawCloneStore,
             DrawRecipeStore& drawRecipeStore);
         ~ViewerUIService() = default;
@@ -71,7 +70,6 @@ export namespace DevTools::Workbench::Viewer::System
         InspectorService& m_InspectorService;
         DirectorStore& m_DirectorStore;
         PuppetRequestStore& m_PuppetRequestStore;
-        PuppetStatusStore& m_PuppetStatusStore;
         RenderProbeStore& m_RenderProbeStore;
         DrawCaptureStore& m_DrawCaptureStore;
         DrawCloneStore& m_DrawCloneStore;
@@ -139,13 +137,12 @@ export namespace DevTools::Workbench::Viewer::System
         // Draws the development options, folded by default.
         auto DrawDevelopment() -> void;
 
-        // Gives the puppet probe the biped the Viewer follows: the one of the observed player, else the first local player. None when the tick has no
-        // such player.
+        // Gives the draw capture and the draw recipe the biped the Viewer follows: the one of the observed player, else the first local player. None when
+        // the tick has no such player.
         auto PublishPuppetSource() -> void;
 
-        // Draws the controls and the status line of the puppet probe (TEMPORAL RE-G1a): spawn 1 and 10, the offset, physics off, write matrices and
-        // delete all. Nothing is kept on disk.
-        auto DrawPuppetProbe() -> void;
+        // Draws what the render probe (TEMPORAL RE-G1c) read last: the render context, the globals, the frame cache and the objects to draw.
+        auto DrawRenderProbe() -> void;
 
         // The button of the draw capture (TEMPORAL RE-G2a) with its state and the file it wrote.
         auto DrawDrawCapture() -> void;

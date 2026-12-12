@@ -113,8 +113,6 @@
     <ClCompile Include="Puppet\Engine.Base.Puppet.State.ixx" />
     <ClCompile Include="Puppet\State\PuppetRequestStore.cpp" />
     <ClCompile Include="Puppet\State\PuppetRequestStore.ixx" />
-    <ClCompile Include="Puppet\State\PuppetStatusStore.cpp" />
-    <ClCompile Include="Puppet\State\PuppetStatusStore.ixx" />
     <ClCompile Include="Puppet\State\RenderProbeStore.cpp" />
     <ClCompile Include="Puppet\State\RenderProbeStore.ixx" />
     <ClCompile Include="Puppet\System\PuppetService.cpp" />
