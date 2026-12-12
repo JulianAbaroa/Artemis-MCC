@@ -28,7 +28,6 @@ export namespace DevTools::Workbench::Viewer::System
     private:
         using ObservedPlayerStore = Services::Observed::State::ObservedPlayerStore;
         using PuppetRequestStore = Engine::Base::Puppet::State::PuppetRequestStore;
-        using RenderProbeStore = Engine::Base::Puppet::State::RenderProbeStore;
         using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
         using DrawRecipeStore = Engine::Render::DrawCapture::State::DrawRecipeStore;
         using TickStore = Bridge::Codec::Tick::State::TickStore;
@@ -51,7 +50,7 @@ export namespace DevTools::Workbench::Viewer::System
         // Builds the tooltip of each layer from the flag table.
         ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
             InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore,
-            RenderProbeStore& renderProbeStore, DrawCaptureStore& drawCaptureStore,
+            DrawCaptureStore& drawCaptureStore,
             DrawRecipeStore& drawRecipeStore);
         ~ViewerUIService() = default;
 
@@ -69,7 +68,6 @@ export namespace DevTools::Workbench::Viewer::System
         InspectorService& m_InspectorService;
         DirectorStore& m_DirectorStore;
         PuppetRequestStore& m_PuppetRequestStore;
-        RenderProbeStore& m_RenderProbeStore;
         DrawCaptureStore& m_DrawCaptureStore;
         DrawRecipeStore& m_DrawRecipeStore;
 
@@ -138,9 +136,6 @@ export namespace DevTools::Workbench::Viewer::System
         // Gives the draw capture and the draw recipe the biped the Viewer follows: the one of the observed player, else the first local player. None when
         // the tick has no such player.
         auto PublishPuppetSource() -> void;
-
-        // Draws what the render probe (TEMPORAL RE-G1c) read last: the render context, the globals, the frame cache and the objects to draw.
-        auto DrawRenderProbe() -> void;
 
         // The button of the draw capture (TEMPORAL RE-G2a) with its state and the file it wrote.
         auto DrawDrawCapture() -> void;

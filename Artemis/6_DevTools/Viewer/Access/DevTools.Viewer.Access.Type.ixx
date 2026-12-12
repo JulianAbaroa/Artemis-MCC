@@ -55,7 +55,6 @@ namespace
     using Engine::Base::Pov::State::PovRequestStore;
     using Engine::Base::Pov::State::PovStatusStore;
     using Engine::Base::Puppet::State::PuppetRequestStore;
-    using Engine::Base::Puppet::State::RenderProbeStore;
     using Engine::Base::Puppet::System::RenderProbeService;
     using Engine::Capture::State::CaptureStore;
     using Engine::Capture::Oracle::State::OracleStore;
@@ -100,9 +99,8 @@ export namespace DevTools::Viewer::Access::Type
         // The hide requests of the draw capture and the object it works on (TEMPORAL RE-G2a): the Viewer gives the object, the game thread applies the hide.
         PuppetRequestStore& m_PuppetRequestStore;
 
-        // The render probe (TEMPORAL RE-G1c): the Viewer reads at the points of the frame, the panel shows what it published.
+        // The render probe: the Viewer refreshes the render context at the points of the frame, the draw capture and the recipe read the mirror through it.
         RenderProbeService& m_RenderProbeService;
-        RenderProbeStore& m_RenderProbeStore;
         LifecycleService& m_LifecycleService;
         LifecycleStore& m_LifecycleStore;
         MatchConfigStore& m_MatchConfigStore;

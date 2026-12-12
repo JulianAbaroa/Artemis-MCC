@@ -5,7 +5,6 @@ import Services.Layer;
 import Services.Observed.State;
 import Services.Preferences.System;
 import Engine.Base.Memory.Type;
-import Engine.Base.Puppet.Type;
 import Engine.Render.Type;
 import Engine.Render.Window.Type;
 import Blam.MapModel.World.System;
@@ -43,7 +42,6 @@ namespace
     using Common::Engine::Type::k_NoHandle;
 
     using Engine::Base::Memory::Type::OwnCamera::OwnCameraMode;
-    using Engine::Base::Puppet::Type::RenderProbePoint;
     using Engine::Render::Type::SceneStage;
 
     using DevTools::Viewer::Camera::System::DecideOwnCamera;
@@ -121,15 +119,16 @@ export namespace DevTools::Viewer
                 [this](std::ostream& stream) { m_OptionsStore.Save(stream); },
                 [this](std::string_view key, std::string_view value) { m_OptionsStore.Load(key, value); });
 
-            // The render probe reads at the exit of the opaque pass (the 3D point) and in Present, active or not (TEMPORAL RE-G1c).
+            // The render probe reads the render context at the exit of the opaque pass (the 3D point) and in Present, active or not: the draw capture and the
+            // recipe read the mirror through it.
             engine.m_RenderService.OnSceneProbe([&engine](SceneStage stage) {
                 if (stage != SceneStage::Opaque) return;
 
-                engine.m_RenderProbeService.Sample(RenderProbePoint::Scene, engine.m_FrameClockReader.ReadOwnContext(), engine.m_CaptureStore.GetThreadContext());
+                engine.m_RenderProbeService.Sample(engine.m_FrameClockReader.ReadOwnContext());
             });
 
             engine.m_RenderService.OnFrame([this, &gui, &engine, &service](const FrameContext&) {
-                engine.m_RenderProbeService.Sample(RenderProbePoint::Present, engine.m_FrameClockReader.ReadOwnContext(), engine.m_CaptureStore.GetThreadContext());
+                engine.m_RenderProbeService.Sample(engine.m_FrameClockReader.ReadOwnContext());
 
                 // The theater (P6) moves its clock and gives the recipe emission the ghosts of the frame that starts, with the Viewer active or not.
                 m_TheaterService.OnFrame();

@@ -4,75 +4,40 @@ import Common.Log.System;
 import Engine.Base.Memory.Type;
 import Engine.Base.Memory.System;
 import Engine.Base.Puppet.Type;
-import Engine.Base.Puppet.State;
 import std;
 
 export namespace Engine::Base::Puppet::System
 {
-    // return: How two thread contexts relate: Unknown when one was not read, Same for the same address, SameTable for another address with the same
-    // object table (a mirror), Different otherwise.
-    auto CompareContexts(const Engine::Base::Puppet::Type::RenderContextView& render, const Engine::Base::Puppet::Type::RenderContextView& game)
-        -> Engine::Base::Puppet::Type::ContextRelation;
-
     // return: Whether an entry of an object table with this capacity is the one of the handle: the index is inside the table and the salt of the entry is
     // not 0 and the one of the handle.
     auto IsEntrySaltValid(std::uint32_t handle, std::int32_t capacity, std::uint16_t entrySalt) -> bool;
 
-    // return: Whether the cache used is within margin bytes of the limit or past it.
-    auto IsNearCacheLimit(std::int32_t used, std::int32_t limit, std::int32_t margin) -> bool;
-
-    // return: The sample of one read as the record of a frame. The list is full when its count reached its capacity.
-    auto MakeFrameRecord(const Engine::Base::Puppet::Type::RenderCacheSample& sample) -> Engine::Base::Puppet::Type::RenderFrameRecord;
-
-    // return: Both records of the same frame in one: the most used, the most objects, and a full list if either was.
-    auto MergeFrameRecords(const Engine::Base::Puppet::Type::RenderFrameRecord& first, const Engine::Base::Puppet::Type::RenderFrameRecord& second)
-        -> Engine::Base::Puppet::Type::RenderFrameRecord;
-
-    // Adds a frame to the window. When it holds k_RenderWindowFrames the oldest one goes.
-    auto PushRenderFrame(Engine::Base::Puppet::Type::RenderFrameWindow& window, const Engine::Base::Puppet::Type::RenderFrameRecord& record) -> void;
-
-    // return: The most used and the most objects of the frames in the window, and how many were near the limit or had the list full.
-    auto SummarizeRenderWindow(const Engine::Base::Puppet::Type::RenderFrameWindow& window) -> Engine::Base::Puppet::Type::RenderWindowSummary;
-
-    // return: Whether a frame is near the limit: the cache within k_NearLimitMargin of the normal limit, or the list full.
-    auto IsFrameNearLimit(const Engine::Base::Puppet::Type::RenderFrameRecord& record) -> bool;
-
-    // TEMPORAL RE-G1c (A22 sec. 8): measures what the thread that draws sees. Read only: nothing is written into the engine.
-    // At each point of the frame (the exit of the opaque color pass 0x26E500, and Present) it reads the thread context of the thread, the globals of the
-    // render, the cache allocator of the frame and the list of objects to draw. At Present it closes the frame, keeps a window of 600 frames, publishes the
-    // reading and logs it. The draw capture and the draw recipe read the mirror and the interpolation slot of an object through it (the puppets it was
-    // made for were removed on 2026-12-12, A22 sec. 17).
+    // Reads, from the thread that draws, the mirror of the objects the render reads (A22 sec. 8). Read only: nothing is written into the engine.
+    // At each point of the frame (the exit of the opaque color pass 0x26E500, and Present) it reads the render context of the thread. The draw capture and the
+    // draw recipe read the mirror and the interpolation slot of an object through it. The puppets it was made for, its panel and its frame cache reads were
+    // removed on 2026-12-12 (A22 sec. 17).
     // note: Both points run on the thread that draws, one at a time (a mutex keeps them apart). It takes no lock the game thread uses and never waits for it.
     // Every read is guarded, so a bad address gives no value and never a fault.
     class RenderProbeService
     {
     private:
         using Log = Common::Log::System::Log;
-        using steady_clock = std::chrono::steady_clock;
 
         using AOBService = Engine::Base::Memory::System::AOBService;
         using MemoryReaderService = Engine::Base::Memory::System::MemoryReaderService;
         using TagGlobals = Engine::Base::Memory::Type::TagMemory::TagGlobals;
-        using RenderProbeStore = Engine::Base::Puppet::State::RenderProbeStore;
-        using RenderFrameRecord = Engine::Base::Puppet::Type::RenderFrameRecord;
-        using RenderFrameWindow = Engine::Base::Puppet::Type::RenderFrameWindow;
-        using RenderProbePoint = Engine::Base::Puppet::Type::RenderProbePoint;
-        using RenderProbeReading = Engine::Base::Puppet::Type::RenderProbeReading;
-        using RenderCacheSample = Engine::Base::Puppet::Type::RenderCacheSample;
 
     public:
-        RenderProbeService(Log& log, MemoryReaderService& reader, AOBService& aobService, RenderProbeStore& store) :
-            m_Log(log), m_Reader(reader), m_AOBService(aobService), m_Store(store) {}
+        RenderProbeService(Log& log, MemoryReaderService& reader, AOBService& aobService) :
+            m_Log(log), m_Reader(reader), m_AOBService(aobService) {}
         ~RenderProbeService() = default;
 
         RenderProbeService(const RenderProbeService&) = delete;
         auto operator=(const RenderProbeService&) -> RenderProbeService& = delete;
 
-        // Reads at one point of the frame. At Present it also closes the frame.
-        // param point: Where in the frame this read is made.
+        // Reads the render context of the thread that draws at one point of the frame. ReadMirrorNodes and ReadMirrorMatrices read through it.
         // param ownContext: The thread context of the calling thread, 0 if it has none.
-        // param gameContext: The thread context the game thread published, 0 if none.
-        auto Sample(RenderProbePoint point, std::uintptr_t ownContext, std::uintptr_t gameContext) -> void;
+        auto Sample(std::uintptr_t ownContext) -> void;
 
         // Reads the translation of the first and the last node block entry (0x178) of an object in the mirror the render reads, the context of the last Sample.
         // return: The nodes, not read when there was no Sample yet or the handle is not alive in the mirror.
@@ -86,7 +51,7 @@ export namespace Engine::Base::Puppet::System
         auto ReadMirrorMatrices(std::uint32_t handle, Engine::Base::Puppet::Type::MirrorMatrices& output) -> bool;
 
         // RE-G2c.3: reads the render context of the thread that calls (the TLS context FrameClockReader::ReadOwnContext gives) at this moment: state bytes, object
-        // data and table. It touches nothing of the last Sample, so the panel of the probe stays as it is.
+        // data and table. It touches nothing of the last Sample.
         // return: A view with IsRead false when the context or its state cannot be read.
         auto ReadContextView(std::uintptr_t context) -> Engine::Base::Puppet::Type::RenderContextView;
 
@@ -110,27 +75,17 @@ export namespace Engine::Base::Puppet::System
         auto ReadModule() -> std::uintptr_t;
         auto ReadSlotFrames(const Engine::Base::Puppet::Type::RenderContextView& render, std::uint32_t handle, Engine::Base::Puppet::Type::MirrorMatrices& output) -> void;
         auto ReadTagGlobals() -> TagGlobals;
-        auto ReadCache(std::uintptr_t module) -> RenderCacheSample;
         auto ReadNodes(const Engine::Base::Puppet::Type::RenderContextView& context, std::uint32_t handle) -> Engine::Base::Puppet::Type::NodeTranslations;
         auto FindMirrorBlock(const Engine::Base::Puppet::Type::RenderContextView& context, std::uint32_t handle) -> std::optional<Engine::Base::Puppet::Type::MirrorBlock>;
-        auto CloseFrame() -> void;
-        auto LogReading(const RenderProbeReading& reading) -> void;
 
         Log& m_Log;
         MemoryReaderService& m_Reader;
         AOBService& m_AOBService;
-        RenderProbeStore& m_Store;
 
         std::mutex m_Mutex{};
-        std::uintptr_t m_Module{ 0 };
         std::uintptr_t m_TagModule{ 0 };
         bool m_IsTagLookedUp{ false };
         TagGlobals m_TagGlobals{};
-        bool m_IsWarned{ false };
-        RenderProbeReading m_Reading{};
-        RenderFrameWindow m_Window{};
-        RenderFrameRecord m_FrameRecord{};
-        bool m_IsFrameRecorded{ false };
-        steady_clock::time_point m_LastCacheLog{};
+        Engine::Base::Puppet::Type::RenderContextView m_Render{};
     };
 }

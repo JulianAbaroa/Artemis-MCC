@@ -6,7 +6,6 @@ module DevTools.Workbench.Viewer.System;
 
 import Common.Engine.Type;
 import Common.Math.Type;
-import Engine.Base.Puppet.Type;
 import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.System;
 import Perception.Players.Type;
@@ -71,7 +70,6 @@ namespace
 
     using Common::Engine::Type::k_NoHandle;
     using Common::Math::Type::Vec3;
-    using Engine::Base::Puppet::Type::ContextRelation;
     using Engine::Render::DrawCapture::System::DescribeCaptureFailure;
     using Engine::Render::DrawCapture::System::DescribeMissingHooks;
     using Engine::Render::DrawCapture::System::DescribeInstanceFallback;
@@ -92,24 +90,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxClones;
     using Engine::Render::DrawCapture::Type::k_InstanceFallbackCount;
     using Engine::Render::DrawCapture::Type::k_RecipeExclusionCount;
-    using Engine::Base::Puppet::Type::RenderCacheSample;
 
-    auto RelationName(ContextRelation relation) -> const char*
-    {
-        switch (relation)
-        {
-        case ContextRelation::Same: return "same";
-        case ContextRelation::SameTable: return "mirror (same table)";
-        case ContextRelation::Different: return "different";
-        default: return "unknown";
-        }
-    }
-
-    // return: The cache used of a sample, or -1 when it was not read, for the panel.
-    auto UsedOf(const RenderCacheSample& sample) -> long long
-    {
-        return sample.IsRead ? sample.Used : -1;
-    }
     using DevTools::Viewer::Options::Type::DefaultCustomOf;
     using DevTools::Viewer::Options::Type::FlagOfViewFocus;
     using DevTools::Viewer::Options::Type::IsFlagOn;
@@ -237,10 +218,10 @@ namespace DevTools::Workbench::Viewer::System
 {
     ViewerUIService::ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
         InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore,
-        RenderProbeStore& renderProbeStore, DrawCaptureStore& drawCaptureStore,
+        DrawCaptureStore& drawCaptureStore,
         DrawRecipeStore& drawRecipeStore) :
         m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_ObservedStore(observedStore), m_TickStore(tickStore),
-        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_PuppetRequestStore(puppetRequestStore), m_RenderProbeStore(renderProbeStore), m_DrawCaptureStore(drawCaptureStore), m_DrawRecipeStore(drawRecipeStore)
+        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_PuppetRequestStore(puppetRequestStore), m_DrawCaptureStore(drawCaptureStore), m_DrawRecipeStore(drawRecipeStore)
     {
         for (const LayerInfo& info : k_Layers)
         {
@@ -1028,7 +1009,6 @@ namespace DevTools::Workbench::Viewer::System
         if (!ImGui::CollapsingHeader("Development")) return;
 
         this->DrawFlag(Flag::IconTestRow);
-        this->DrawRenderProbe();
         this->DrawDrawCapture();
         this->DrawDrawRecipe();
     }
@@ -1247,22 +1227,6 @@ namespace DevTools::Workbench::Viewer::System
 
             ImGui::TextDisabled("gpu times are approximate: the gpu overlaps work, and the frame is the distance between two Presents (idle time under vsync included).");
         }
-    }
-
-    auto ViewerUIService::DrawRenderProbe() -> void
-    {
-        ImGui::SeparatorText("Render probe (temporary)");
-
-        // RE-G1c: what the thread that draws reads (the baseline of the map). -1 is a value that could not be read.
-        const auto render{ m_RenderProbeStore.Get() };
-        ImGui::TextDisabled("render context %s: state %u %u %u (render) / %u %u %u (game), table %llX / %llX", RelationName(render.Relation),
-            render.Render.State[0], render.Render.State[1], render.Render.State[2], render.Game.State[0], render.Game.State[1], render.Game.State[2],
-            static_cast<unsigned long long>(render.Render.Table), static_cast<unsigned long long>(render.Game.Table));
-        ImGui::TextDisabled("pose interpolation %u, skinning stamp %u, interpolation buffer %s", render.Globals.PoseInterpolation, render.Globals.SkinningStamp,
-            render.Globals.HasInterpolationBuffer ? "yes" : "no");
-        ImGui::TextDisabled("frame cache used: last %d (scene %lld, present %lld), max of %zu frames %d, near the limit %zu, list full %zu", render.Last.Used,
-            UsedOf(render.Scene), UsedOf(render.Present), render.Window.Frames, render.Window.MaxUsed, render.Window.NearLimitFrames, render.Window.ListFullFrames);
-        ImGui::TextDisabled("objects to draw: last %d of %d, max %d", render.Last.ObjectCount, render.Present.ObjectCapacity, render.Window.MaxObjects);
     }
 
     auto ViewerUIService::DrawFlag(Flag flag) -> void
