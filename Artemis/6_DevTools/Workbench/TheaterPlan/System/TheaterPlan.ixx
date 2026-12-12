@@ -21,6 +21,11 @@ export namespace DevTools::Workbench::TheaterPlan::System
     // param observed: The player the Viewer follows, k_NoHandle for none.
     auto ChooseRecipeTarget(const Perception::Players::Type::Players& players, std::uint32_t observed) -> std::uint32_t;
 
+    // return: The recorded configuration a training is launched with, empty for the match the user started: the one saved for it, none when the saved one is
+    // k_RunningMatchConfig, and with nothing saved the map variant its runs were recorded on when a configuration has that name.
+    // param runsMapVariant: ReadRunsMapVariant of the training, empty for runs recorded without the name.
+    auto ChooseMapConfig(std::string_view saved, std::string_view runsMapVariant, std::span<const std::string> configs) -> std::string;
+
     // return: The words of a step for the panel.
     auto DescribeTheaterStep(Theater::Type::TheaterStep step) -> std::string_view;
 }

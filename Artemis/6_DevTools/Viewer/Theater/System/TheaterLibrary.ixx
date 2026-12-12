@@ -26,6 +26,15 @@ export namespace DevTools::Viewer::Theater::System
     // return: The runs and their summary, or in Reason why none: the index cannot be read or parsed, or the folder has no .gpose. Never throws.
     auto LoadLibrary(const Type::TheaterLoadRequest& request, const std::filesystem::path& defaultPoses) -> Type::TheaterLibrary;
 
+    // return: The map variant the runs of an index were recorded on: the name the most blocks of their matches say (a block of a process and a match of the
+    // index), ties by name. Empty when no such block has a name (runs recorded before the recorder saved it).
+    auto ChooseRunsMapVariant(std::span<const Blam::Runtime::Theater::Type::Index::IndexEntry> index,
+        std::span<const Blam::Layout::Pose::Type::PoseReaderState> files) -> std::string;
+
+    // Reads the index and the blocks of every .gpose of the folder (their table, not their poses) for ChooseRunsMapVariant.
+    // return: Its name, empty when the index or the files cannot be read. Never throws.
+    auto ReadRunsMapVariant(const std::filesystem::path& indexPath, const std::filesystem::path& posesFolder) -> std::string;
+
     // return: The clock kept inside the runs: past the length it goes back to 0 with the loop on, else it stays at the length (and before 0, at the length with the
     // loop on, else at 0). A length of 0 or less gives 0.
     auto WrapClock(const Blam::Runtime::Theater::Type::Clock::TheaterClock& clock, double length, bool isLoop) -> Blam::Runtime::Theater::Type::Clock::TheaterClock;

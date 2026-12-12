@@ -22,7 +22,9 @@ namespace
     using Common::Math::Type::Vec3;
     using Common::Semantic::Type::FlagState;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Pose::Type::PoseBlockInfo;
     using Blam::Layout::Pose::Type::PoseObject;
+    using Blam::Layout::Pose::Type::PoseReaderState;
     using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Runtime::Theater::Type::Clock::TheaterClock;
     using Blam::Runtime::Theater::Type::Index::IndexEntry;
@@ -34,11 +36,13 @@ namespace
     using DevTools::Viewer::Theater::System::ChooseGhostTeam;
     using DevTools::Viewer::Theater::System::ChooseMapVariant;
     using DevTools::Viewer::Theater::System::ChooseRecipeFlag;
+    using DevTools::Viewer::Theater::System::ChooseRunsMapVariant;
     using DevTools::Viewer::Theater::System::CleanPath;
     using DevTools::Viewer::Theater::System::CountPlayback;
     using DevTools::Viewer::Theater::System::ListPoseFiles;
     using DevTools::Viewer::Theater::System::LoadLibrary;
     using DevTools::Viewer::Theater::System::PlaybackLength;
+    using DevTools::Viewer::Theater::System::ReadRunsMapVariant;
     using DevTools::Viewer::Theater::System::RunSecondsAt;
     using DevTools::Viewer::Theater::System::ShouldDropGameVariant;
     using DevTools::Viewer::Theater::System::StartRuns;
@@ -54,6 +58,14 @@ namespace
     using Perception::Details::Type::ObjectiveDetail;
     using Perception::Details::Type::ObjectiveDetails;
     using Perception::Details::Type::StandDetail;
+
+    // return: A block of a match that says this map variant name.
+    auto Block(std::uint32_t matchId, std::string_view name) -> PoseBlockInfo
+    {
+        PoseBlockInfo block{ .MatchId = matchId };
+        std::ranges::copy(name.substr(0, block.MapVariantName.size()), block.MapVariantName.begin());
+        return block;
+    }
 
     auto Pose(RunPhase phase, std::vector<std::uint32_t> tags) -> RunPose
     {
@@ -322,4 +334,47 @@ TEST(TheaterLibraryTests, TheGameVariantIsDroppedOnlyWhenItLeavesOutEveryRun)
 
     request.IsMapVariantFromGame = false;
     EXPECT_FALSE(ShouldDropGameVariant(request, 0, 3));
+}
+
+TEST(TheaterLibraryTests, TheRunsSayTheMapVariantMostOfTheirBlocksWereRecordedOn)
+{
+    const std::vector<IndexEntry> index{ IndexEntry{ .Pid = 10, .MatchId = 1 }, IndexEntry{ .Pid = 10, .MatchId = 2 }, IndexEntry{ .Pid = 20, .MatchId = 1 } };
+
+    PoseReaderState first{ .IsOpen = true };
+    first.Info.Pid = 10;
+    first.Blocks = { Block(1, "Map B6"), Block(2, "Map B6"), Block(3, "Map C") };
+
+    // Blocks of another process or another match are not runs of the index, and an unnamed block counts for nothing.
+    PoseReaderState second{ .IsOpen = true };
+    second.Info.Pid = 20;
+    second.Blocks = { Block(1, ""), Block(1, "Map M.1"), Block(5, "Map M.1"), Block(6, "Map M.1") };
+
+    PoseReaderState other{ .IsOpen = true };
+    other.Info.Pid = 30;
+    other.Blocks = { Block(1, "Map M.1"), Block(1, "Map M.1") };
+
+    PoseReaderState closed{};
+    closed.Info.Pid = 10;
+    closed.Blocks = { Block(1, "Map M.1"), Block(1, "Map M.1") };
+
+    const std::vector<PoseReaderState> files{ first, second, other, closed };
+    EXPECT_EQ(ChooseRunsMapVariant(index, files), "Map B6");
+
+    // A tie goes to the first name.
+    const std::vector<PoseReaderState> tie{ second, PoseReaderState{ .Info = first.Info, .Blocks = { Block(1, "Map B6") }, .IsOpen = true } };
+    EXPECT_EQ(ChooseRunsMapVariant(index, tie), "Map B6");
+
+    // Runs recorded before the recorder saved the name have none.
+    const std::vector<PoseReaderState> unnamed{ PoseReaderState{ .Info = first.Info, .Blocks = { Block(1, "") }, .IsOpen = true } };
+    EXPECT_EQ(ChooseRunsMapVariant(index, unnamed), "");
+    EXPECT_EQ(ChooseRunsMapVariant({}, files), "");
+}
+
+TEST(TheaterLibraryTests, NoMapVariantIsReadFromAMissingIndex)
+{
+    const TemporaryFolder folder{ "RunsMap" };
+    folder.Touch("run.gpose", "not a pose file");
+
+    EXPECT_EQ(ReadRunsMapVariant(folder.Path / "none.gidx", folder.Path), "");
+    EXPECT_EQ(ReadRunsMapVariant(folder.Touch("broken.gidx", "this is not an index\n"), folder.Path), "");
 }

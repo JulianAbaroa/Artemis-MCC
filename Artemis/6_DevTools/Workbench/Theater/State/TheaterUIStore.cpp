@@ -42,6 +42,7 @@ namespace DevTools::Workbench::Theater::State
     auto TheaterUIStore::SetTrainings(std::vector<TheaterTraining> trainings) -> void
     {
         m_Trainings = std::move(trainings);
+        m_RunsMapVariants.clear();
     }
 
     auto TheaterUIStore::IsTrainingsListed() const -> bool
@@ -80,6 +81,18 @@ namespace DevTools::Workbench::Theater::State
         }
 
         m_MapConfigs.insert_or_assign(std::string{ training }, std::move(config));
+    }
+
+    auto TheaterUIStore::GetRunsMapVariant(std::string_view training) const -> std::optional<std::string>
+    {
+        const auto it{ m_RunsMapVariants.find(training) };
+        if (it == m_RunsMapVariants.end()) return std::nullopt;
+        return it->second;
+    }
+
+    auto TheaterUIStore::SetRunsMapVariant(std::string_view training, std::string name) -> void
+    {
+        m_RunsMapVariants.insert_or_assign(std::string{ training }, std::move(name));
     }
 
     auto TheaterUIStore::GetConfigNames() const -> const std::vector<std::string>&

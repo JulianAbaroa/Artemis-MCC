@@ -22,6 +22,7 @@ namespace
     using DevTools::Workbench::Theater::Type::TheaterFailure;
     using DevTools::Workbench::Theater::Type::TheaterStep;
     using DevTools::Workbench::Theater::Type::TheaterTraining;
+    using DevTools::Workbench::TheaterPlan::System::ChooseMapConfig;
     using DevTools::Workbench::TheaterPlan::System::ChooseRecipeTarget;
     using DevTools::Workbench::TheaterPlan::System::DecideTheater;
     using DevTools::Workbench::TheaterPlan::System::ListTrainings;
@@ -29,6 +30,7 @@ namespace
     using Common::Engine::Type::k_NoHandle;
     using DevTools::Workbench::Theater::Type::k_MaxCaptureTries;
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
+    using DevTools::Workbench::Theater::Type::k_RunningMatchConfig;
 
     // return: The facts of a Play on the map of the training, with the runs asked for and nothing else done yet.
     auto OnMap() -> TheaterFacts
@@ -231,4 +233,17 @@ TEST(TheaterPlanTests, AMissingFolderHasNoTraining)
 {
     EXPECT_TRUE(ListTrainings({}).empty());
     EXPECT_TRUE(ListTrainings(std::filesystem::temp_directory_path() / "artemis_theater_missing_folder").empty());
+}
+
+TEST(TheaterPlanTests, TheMapIsTheSavedOneElseTheConfigurationNamedAsTheMapOfTheRuns)
+{
+    const std::vector<std::string> configs{ "Map B4", "Map B6" };
+
+    EXPECT_EQ(ChooseMapConfig("Map B4", "Map B6", configs), "Map B4");
+    EXPECT_EQ(ChooseMapConfig(k_RunningMatchConfig, "Map B6", configs), "");
+
+    // Nothing saved: the configuration of the runs, when one has their name.
+    EXPECT_EQ(ChooseMapConfig("", "Map B6", configs), "Map B6");
+    EXPECT_EQ(ChooseMapConfig("", "Map M.1", configs), "");
+    EXPECT_EQ(ChooseMapConfig("", "", configs), "");
 }

@@ -6,6 +6,7 @@ module DevTools.Workbench.Theater.System;
 
 import Common.Engine.Type;
 import Common.Math.Type;
+import Services.Settings.State;
 import Engine.Base.MatchSetup.Type;
 import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.System;
@@ -43,6 +44,7 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterStatus;
     using DevTools::Viewer::Theater::System::ChooseMapVariant;
     using DevTools::Viewer::Theater::System::ChooseRecipeFlag;
+    using DevTools::Viewer::Theater::System::ReadRunsMapVariant;
     using DevTools::Workbench::Theater::Type::TheaterAction;
     using DevTools::Workbench::Theater::Type::TheaterDecision;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
@@ -50,6 +52,7 @@ namespace
     using DevTools::Workbench::Theater::Type::TheaterPlay;
     using DevTools::Workbench::Theater::Type::TheaterStep;
     using DevTools::Workbench::Theater::Type::TheaterTraining;
+    using DevTools::Workbench::TheaterPlan::System::ChooseMapConfig;
     using DevTools::Workbench::TheaterPlan::System::ChooseRecipeTarget;
     using DevTools::Workbench::TheaterPlan::System::DecideTheater;
     using DevTools::Workbench::TheaterPlan::System::DescribeTheaterStep;
@@ -59,8 +62,10 @@ namespace
     using DevTools::Viewer::Theater::Type::k_MaxGhostRuns;
     using DevTools::Viewer::Theater::Type::k_MaxSpeed;
     using DevTools::Viewer::Theater::Type::k_MinSpeed;
+    using DevTools::Viewer::Theater::Type::k_PosesFolderName;
     using DevTools::Workbench::Theater::Type::k_CaptureJudgeDelay;
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
+    using DevTools::Workbench::Theater::Type::k_RunningMatchConfig;
 
     using std::chrono::steady_clock;
 
@@ -69,6 +74,14 @@ namespace
 
     // The map combo entry that launches nothing: the match the user started.
     constexpr const char* k_NoConfigLabel{ "(the match that runs now)" };
+
+    // return: The map combo entry of the map of the runs (nothing saved for the training): the configuration it launches, or why it launches none.
+    auto RunsConfigLabel(std::string_view runsMapVariant, bool isConfig) -> std::string
+    {
+        if (runsMapVariant.empty()) return std::string{ "(of the runs: they have no map name, the match that runs now)" };
+        if (!isConfig) return std::format("(of the runs: {} is not a recorded configuration, the match that runs now)", runsMapVariant);
+        return std::format("{} (of the runs)", runsMapVariant);
+    }
 
     // return: The training of that name, or null.
     auto FindTraining(const std::vector<TheaterTraining>& trainings, std::string_view name) -> const TheaterTraining*
@@ -89,10 +102,10 @@ namespace
 
 namespace DevTools::Workbench::Theater::System
 {
-    TheaterUIService::TheaterUIService(Log& log, const ObservedPlayerStore& observedStore, TickStore& tickStore, MatchConfigStore& matchConfigStore,
+    TheaterUIService::TheaterUIService(Log& log, const ObservedPlayerStore& observedStore, const SettingsStore& settingsStore, TickStore& tickStore, MatchConfigStore& matchConfigStore,
         MatchConfigService& matchConfigService, MatchCycleStore& matchCycleStore, MatchSetupService& matchSetupService, DrawCaptureStore& drawCaptureStore,
         DrawRecipeStore& drawRecipeStore, const DirectorStore& directorStore, TheaterStore& theaterStore, TheaterUIStore& theaterUIStore) :
-        m_Log(log), m_ObservedStore(observedStore), m_TickStore(tickStore), m_MatchConfigStore(matchConfigStore), m_MatchConfigService(matchConfigService),
+        m_Log(log), m_ObservedStore(observedStore), m_SettingsStore(settingsStore), m_TickStore(tickStore), m_MatchConfigStore(matchConfigStore), m_MatchConfigService(matchConfigService),
         m_MatchCycleStore(matchCycleStore), m_MatchSetupService(matchSetupService), m_DrawCaptureStore(drawCaptureStore), m_DrawRecipeStore(drawRecipeStore),
         m_DirectorStore(directorStore), m_TheaterStore(theaterStore), m_TheaterUIStore(theaterUIStore)
     {
@@ -103,7 +116,7 @@ namespace DevTools::Workbench::Theater::System
         TheaterPlay play{ m_TheaterUIStore.GetPlay() };
         if (!play.IsRequested) return;
 
-        const std::string config{ m_TheaterUIStore.GetMapConfig(m_TheaterUIStore.GetTraining()) };
+        const std::string config{ play.Config };
         const bool isMatchRunning{ m_MatchCycleStore.GetEngineStarts() > m_MatchCycleStore.GetEngineDestroys() };
         const DrawCaptureStatus capture{ m_DrawCaptureStore.GetStatus() };
         const bool isCaptureRunning{ IsCaptureRunning(capture.State) };
@@ -236,8 +249,16 @@ namespace DevTools::Workbench::Theater::System
             if (!training.empty() && !FindTraining(trainings, training)) ImGui::TextDisabled("%s has no .gidx in the runs folder.", training.c_str());
             if (trainings.empty()) ImGui::TextDisabled("No training in the runs folder.");
 
+            const TheaterTraining* chosen{ FindTraining(trainings, training) };
+            const std::string runsMapVariant{ chosen ? this->FindRunsMapVariant(*chosen) : std::string{} };
+            const std::vector<std::string>& configNames{ m_TheaterUIStore.GetConfigNames() };
+            const bool isRunsConfig{ !runsMapVariant.empty() && std::ranges::find(configNames, runsMapVariant) != configNames.end() };
+            const std::string runsLabel{ RunsConfigLabel(runsMapVariant, isRunsConfig) };
+
             const std::string config{ m_TheaterUIStore.GetMapConfig(training) };
-            const bool isComboOpen{ ImGui::BeginCombo("Map", config.empty() ? k_NoConfigLabel : config.c_str()) };
+            const bool isRunning{ config == k_RunningMatchConfig };
+            const std::string preview{ config.empty() ? runsLabel : isRunning ? std::string{ k_NoConfigLabel } : config };
+            const bool isComboOpen{ ImGui::BeginCombo("Map", preview.c_str()) };
 
             // The folder is read each time the list opens, as the Simulation tab does.
             if (isComboOpen && !m_TheaterUIStore.IsConfigComboOpen()) m_TheaterUIStore.SetConfigNames(m_MatchConfigService.ListConfigs());
@@ -245,7 +266,8 @@ namespace DevTools::Workbench::Theater::System
 
             if (isComboOpen)
             {
-                if (ImGui::Selectable(k_NoConfigLabel, config.empty())) m_TheaterUIStore.SetMapConfig(training, {});
+                if (ImGui::Selectable(runsLabel.c_str(), config.empty())) m_TheaterUIStore.SetMapConfig(training, {});
+                if (ImGui::Selectable(k_NoConfigLabel, isRunning)) m_TheaterUIStore.SetMapConfig(training, std::string{ k_RunningMatchConfig });
 
                 for (const std::string& name : m_TheaterUIStore.GetConfigNames())
                 {
@@ -254,8 +276,9 @@ namespace DevTools::Workbench::Theater::System
 
                 ImGui::EndCombo();
             }
-            playing.Tooltip("The recorded configuration the match of this training is launched with (the runs do not say their map variant yet). Play leaves another "
-                "match and launches this one from the custom games lobby. (the match that runs now): nothing is launched. Saved for each training.");
+            playing.Tooltip("The recorded configuration the match of this training is launched with. Play leaves another match and launches this one from the "
+                "custom games lobby. (of the runs): the configuration named as the map the runs were recorded on, when there is one (runs recorded before the "
+                "recorder saved the name have none). (the match that runs now): nothing is launched. Saved for each training.");
         }
 
         if (!ImGui::TreeNode("Runs filter")) return;
@@ -424,9 +447,16 @@ namespace DevTools::Workbench::Theater::System
         controls.IsShowGhosts = true;
         m_TheaterStore.SetControls(controls);
 
+        const std::string training{ m_TheaterUIStore.GetTraining() };
+        const TheaterTraining* chosen{ FindTraining(m_TheaterUIStore.GetTrainings(), training) };
+        const std::string runsMapVariant{ chosen ? this->FindRunsMapVariant(*chosen) : std::string{} };
+        const std::vector<std::string> configs{ m_MatchConfigService.ListConfigs() };
+        const std::string config{ ChooseMapConfig(m_TheaterUIStore.GetMapConfig(training), runsMapVariant, configs) };
+
         // note: A recipe kept from the last Play already went through the flag step, and a second pole would be drawn twice.
-        m_TheaterUIStore.SetPlay(TheaterPlay{ .IsRequested = true, .IsFlagTried = m_DrawRecipeStore.GetStatus().HasRecipe });
-        m_Log.Message("[TheaterUIService] INFO: Play {} on {}.", m_TheaterUIStore.GetTraining(), m_TheaterUIStore.GetMapConfig(m_TheaterUIStore.GetTraining()));
+        m_TheaterUIStore.SetPlay(TheaterPlay{ .IsRequested = true, .IsFlagTried = m_DrawRecipeStore.GetStatus().HasRecipe, .Config = config });
+        m_Log.Message("[TheaterUIService] INFO: Play {} on {} (runs recorded on {}).", training, config.empty() ? std::string{ "the match that runs now" } : config,
+            runsMapVariant.empty() ? std::string{ "an unknown map" } : runsMapVariant);
     }
 
     auto TheaterUIService::Stop() -> void
@@ -471,6 +501,20 @@ namespace DevTools::Workbench::Theater::System
         m_MatchConfigService.RequestLaunch();
         m_Log.Message("[TheaterUIService] INFO: Launching {} with {} bot.", config, k_RecipeBots);
         return true;
+    }
+
+    auto TheaterUIService::FindRunsMapVariant(const TheaterTraining& training) -> std::string
+    {
+        if (const std::optional<std::string> known{ m_TheaterUIStore.GetRunsMapVariant(training.Name) }) return *known;
+
+        const std::filesystem::path poses{ std::filesystem::path{ m_SettingsStore.GetAppDataDirectory() } / k_PosesFolderName };
+        std::string name{ ReadRunsMapVariant(training.IndexPath, poses) };
+        m_TheaterUIStore.SetRunsMapVariant(training.Name, name);
+
+        // The combo shows whether a configuration has the name before it is opened.
+        m_TheaterUIStore.SetConfigNames(m_MatchConfigService.ListConfigs());
+        m_Log.Message("[TheaterUIService] INFO: The runs of {} were recorded on {}.", training.Name, name.empty() ? std::string{ "a map without name" } : name);
+        return name;
     }
 
     auto TheaterUIService::LoadRuns() -> void

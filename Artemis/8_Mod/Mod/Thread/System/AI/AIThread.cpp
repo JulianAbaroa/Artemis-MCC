@@ -252,14 +252,32 @@ namespace Mod::Thread::System
         PoseFrame frame{ Blam::Runtime::Pose::System::BuildPoseFrame(snapshot, *objects, bones, *players, *game, matchId,
             static_cast<std::uint32_t>(m_Resolved.m_DefinitionsStore.GetMapId())) };
 
-        // The identity of the map variant: the name once per match, the hash from the first full snapshot of the match.
+        // The identity of the map variant: the name once per match, the hash from the first full snapshot of the match. The name is chosen again once the
+        // hash is known, so a match the training starts again with no configuration keeps the name of the last one on the same map variant.
+        // note: The start config name is set before the start is counted (MatchConfigService::Transplant), so a new match id reads the name of its start.
         if (m_PoseVariantMatch != matchId)
         {
             m_PoseVariantMatch = matchId;
-            m_PoseVariantName = m_Transport.m_BridgeService.GetActiveMapName();
+            m_PoseVariantName = Blam::Runtime::Pose::System::ChooseMapVariantName(m_Transport.m_BridgeService.GetActiveMapName(),
+                m_Match.m_MatchConfigStore.GetStartConfigName(), 0, m_LastVariantName, m_LastVariantHash);
             m_PoseVariantHash = 0;
         }
-        if (m_PoseVariantHash == 0) m_PoseVariantHash = Blam::Runtime::Pose::System::HashMapVariant(snapshot).value_or(0);
+        if (m_PoseVariantHash == 0)
+        {
+            m_PoseVariantHash = Blam::Runtime::Pose::System::HashMapVariant(snapshot).value_or(0);
+            if (m_PoseVariantHash != 0)
+            {
+                if (m_PoseVariantName.empty())
+                {
+                    m_PoseVariantName = Blam::Runtime::Pose::System::ChooseMapVariantName({}, {}, m_PoseVariantHash, m_LastVariantName, m_LastVariantHash);
+                }
+                if (!m_PoseVariantName.empty())
+                {
+                    m_LastVariantName = m_PoseVariantName;
+                    m_LastVariantHash = m_PoseVariantHash;
+                }
+            }
+        }
 
         frame.MapVariantName = m_PoseVariantName;
         frame.MapVariantHash = m_PoseVariantHash;

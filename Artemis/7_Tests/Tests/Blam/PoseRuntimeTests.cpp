@@ -324,3 +324,19 @@ TEST(PoseRuntimeTests, TheMapVariantHashFollowsTheBlockOfTheGameGlobalsAndIsNoth
     globals.resize(k_GameGlobalsMapVariant + 10);
     EXPECT_FALSE(Blam::Runtime::Pose::System::HashMapVariant(snapshot).has_value());
 }
+TEST(PoseRuntimeTests, TheMapVariantNameIsTheSetupThenTheConfigurationThenTheLastMatchOnTheSameMapVariant)
+{
+    using Blam::Runtime::Pose::System::ChooseMapVariantName;
+
+    constexpr std::uint64_t k_Hash{ 0x1234 };
+    constexpr std::uint64_t k_OtherHash{ 0x5678 };
+
+    EXPECT_EQ(ChooseMapVariantName("Map M.1", "Map B6", k_Hash, "Map C", k_Hash), "Map M.1");
+    EXPECT_EQ(ChooseMapVariantName("", "Map B6", k_Hash, "Map C", k_Hash), "Map B6");
+
+    // A match started again with no configuration: the name of the last match, only on the same map variant and once the hash is known.
+    EXPECT_EQ(ChooseMapVariantName("", "", k_Hash, "Map B6", k_Hash), "Map B6");
+    EXPECT_EQ(ChooseMapVariantName("", "", k_OtherHash, "Map B6", k_Hash), "");
+    EXPECT_EQ(ChooseMapVariantName("", "", 0, "Map B6", k_Hash), "");
+    EXPECT_EQ(ChooseMapVariantName("", "", 0, "", 0), "");
+}

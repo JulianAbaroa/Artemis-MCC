@@ -2,6 +2,7 @@ export module DevTools.Workbench.Theater.System;
 
 import Common.Log.System;
 import Services.Observed.State;
+import Services.Settings.State;
 import Engine.Base.MatchSetup.System;
 import Engine.Match.State;
 import Engine.Match.System;
@@ -15,7 +16,8 @@ import std;
 
 export namespace DevTools::Workbench::Theater::System
 {
-    // The Theater tab of the launcher (Teatro v2): pick a training of the runs folder and the recorded configuration of its map, then Play leaves the match
+    // The Theater tab of the launcher (Teatro v2): pick a training of the runs folder and the recorded configuration of its map (by default the one its runs
+    // were recorded on), then Play leaves the match
     // that runs, launches the one of the training with a bot, loads the runs, captures the recipe from the bot and the flag pole, hides the bot and draws
     // one ghost per run. The controls of the player (pause, loop, real time, speed, time) and the runs follow.
     // note: Render thread. It only writes requests to the stores of the engine and the Viewer, as the panels of the Simulation and Viewer tabs do.
@@ -24,6 +26,7 @@ export namespace DevTools::Workbench::Theater::System
     private:
         using Log = Common::Log::System::Log;
         using ObservedPlayerStore = Services::Observed::State::ObservedPlayerStore;
+        using SettingsStore = Services::Settings::State::SettingsStore;
         using MatchSetupService = Engine::Base::MatchSetup::System::MatchSetupService;
         using MatchConfigStore = Engine::Match::State::MatchConfigStore;
         using MatchCycleStore = Engine::Match::State::MatchCycleStore;
@@ -34,10 +37,11 @@ export namespace DevTools::Workbench::Theater::System
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
         using TheaterPlay = DevTools::Workbench::Theater::Type::TheaterPlay;
+        using TheaterTraining = DevTools::Workbench::Theater::Type::TheaterTraining;
         using TheaterUIStore = DevTools::Workbench::Theater::State::TheaterUIStore;
 
     public:
-        TheaterUIService(Log& log, const ObservedPlayerStore& observedStore, TickStore& tickStore, MatchConfigStore& matchConfigStore,
+        TheaterUIService(Log& log, const ObservedPlayerStore& observedStore, const SettingsStore& settingsStore, TickStore& tickStore, MatchConfigStore& matchConfigStore,
             MatchConfigService& matchConfigService, MatchCycleStore& matchCycleStore, MatchSetupService& matchSetupService, DrawCaptureStore& drawCaptureStore,
             DrawRecipeStore& drawRecipeStore, const DirectorStore& directorStore, TheaterStore& theaterStore, TheaterUIStore& theaterUIStore);
         ~TheaterUIService() = default;
@@ -54,6 +58,7 @@ export namespace DevTools::Workbench::Theater::System
     private:
         Log& m_Log;
         const ObservedPlayerStore& m_ObservedStore;
+        const SettingsStore& m_SettingsStore;
         TickStore& m_TickStore;
         MatchConfigStore& m_MatchConfigStore;
         MatchConfigService& m_MatchConfigService;
@@ -86,6 +91,11 @@ export namespace DevTools::Workbench::Theater::System
         // Launches the match of the training with one bot to capture the recipe from.
         // return: False when the configuration cannot be read.
         auto Launch(TheaterPlay& play, const std::string& config) -> bool;
+
+        // return: The map variant the runs of a training were recorded on, read from its index and the .gpose files the first time and kept until the trainings
+        // are listed again. Empty for runs recorded without the name.
+        // note: Reads the table of every .gpose file of the poses folder on the first call for a training: once when it is chosen, never every frame.
+        auto FindRunsMapVariant(const TheaterTraining& training) -> std::string;
 
         // Asks for the runs of the training, filtered by the map variant of the game.
         auto LoadRuns() -> void;

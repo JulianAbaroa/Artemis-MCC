@@ -3,6 +3,7 @@ export module Mod.Thread.System:AI;
 import Services.Layer;
 import Engine.Base.Layer;
 import Engine.Capture.Layer;
+import Engine.Match.Layer;
 import Bridge.Transport.Layer;
 import Blam.Map.Layer;
 import Blam.MapModel.Layer;
@@ -42,12 +43,12 @@ export namespace Mod::Thread::System
         using PoseRecorderService = Mod::Pose::System::PoseRecorderService;
 
     public:
-        AIThread(Services::Layer& service, Engine::Base::Layer& base, Engine::Capture::Layer& capture,
+        AIThread(Services::Layer& service, Engine::Base::Layer& base, Engine::Capture::Layer& capture, Engine::Match::Layer& match,
             Bridge::Transport::Layer& transport, Blam::Map::Layer& map,
             Blam::MapModel::Layer& resolved, Blam::Runtime::Layer& tables,
             Perception::Layer& environment, Views::Layer& egocentric,
             Bridge::Codec::Layer& exportLayer, TickQueue& tickQueue, PoseRecorderService& poseRecorder) :
-            m_Service(service), m_Base(base), m_Capture(capture), m_Transport(transport), m_Map(map),
+            m_Service(service), m_Base(base), m_Capture(capture), m_Match(match), m_Transport(transport), m_Map(map),
             m_Resolved(resolved), m_Tables(tables),
             m_Environment(environment), m_Egocentric(egocentric),
             m_Export(exportLayer), m_TickQueue(tickQueue), m_Pose(poseRecorder) {}
@@ -64,6 +65,7 @@ export namespace Mod::Thread::System
         Services::Layer& m_Service;
         Engine::Base::Layer& m_Base;
         Engine::Capture::Layer& m_Capture;
+        Engine::Match::Layer& m_Match;
         Bridge::Transport::Layer& m_Transport;
         Blam::Map::Layer& m_Map;
         Blam::MapModel::Layer& m_Resolved;
@@ -101,11 +103,14 @@ export namespace Mod::Thread::System
         // Teardown epoch of the tick being processed.
         std::uint64_t m_TickEpoch{ 0 };
 
-        // The map variant the pose frames of the match say (D426): its name, read when the match changes, and the hash of its block, taken from the first
-        // full tick of the match that has the game globals (0 until then).
+        // The map variant the pose frames of the match say (D426): its name, chosen when the match changes and again once the hash is known, and the hash of
+        // its block, taken from the first full tick of the match that has the game globals (0 until then).
         std::optional<std::uint32_t> m_PoseVariantMatch{};
         std::string m_PoseVariantName{};
         std::uint64_t m_PoseVariantHash{ 0 };
+        // The name and the hash of the last match that had both: a match the training starts again with no configuration takes its name.
+        std::string m_LastVariantName{};
+        std::uint64_t m_LastVariantHash{ 0 };
 
         // Time of each stage in the current sweep, in nanoseconds.
         std::array<std::uint64_t, k_StageNames.size()> m_StageNs{};

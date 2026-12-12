@@ -20,6 +20,7 @@ namespace
     using Common::Semantic::Type::FlagState;
     using Blam::Layout::Pose::Type::PoseObject;
     using Blam::Layout::Pose::Type::PoseRole;
+    using Blam::Layout::Pose::Type::PoseBlockInfo;
     using Blam::Layout::Pose::Type::PoseReaderState;
     using Common::Engine::Type::k_TicksPerSecond;
     using Blam::Runtime::Theater::Type::Index::IndexEntry;
@@ -222,6 +223,67 @@ namespace DevTools::Viewer::Theater::System
         }
 
         return library;
+    }
+
+    auto ChooseRunsMapVariant(std::span<const IndexEntry> index, std::span<const PoseReaderState> files) -> std::string
+    {
+        std::set<std::pair<std::uint32_t, std::uint32_t>> matches{};
+        for (const IndexEntry& entry : index) matches.insert({ entry.Pid, entry.MatchId });
+
+        std::map<std::string, std::size_t, std::less<>> counts{};
+        for (const PoseReaderState& file : files)
+        {
+            if (!file.IsOpen) continue;
+
+            for (const PoseBlockInfo& block : file.Blocks)
+            {
+                if (!matches.contains({ file.Info.Pid, block.MatchId })) continue;
+
+                const auto end{ std::ranges::find(block.MapVariantName, '\0') };
+                const std::string name{ block.MapVariantName.begin(), end };
+                if (!name.empty()) ++counts[name];
+            }
+        }
+
+        // note: The map is ordered by name, so a tie goes to the first name and the choice does not change between reads.
+        std::string chosen{};
+        std::size_t most{ 0 };
+        for (const auto& [name, count] : counts)
+        {
+            if (count <= most) continue;
+
+            chosen = name;
+            most = count;
+        }
+
+        return chosen;
+    }
+
+    auto ReadRunsMapVariant(const std::filesystem::path& indexPath, const std::filesystem::path& posesFolder) -> std::string
+    {
+        try
+        {
+            const std::optional<std::string> text{ ReadText(indexPath) };
+            if (!text) return {};
+
+            const IndexFile index{ Blam::Runtime::Theater::System::ParseIndex(*text) };
+            if (!index.Reason.empty()) return {};
+
+            std::vector<PoseReaderState> states{};
+            for (const std::filesystem::path& path : ListPoseFiles(posesFolder))
+            {
+                std::ifstream stream{ path, std::ios::binary };
+                PoseReaderState state{};
+                if (stream && Blam::Layout::Pose::System::OpenReader(stream, state).empty()) states.push_back(std::move(state));
+            }
+
+            return ChooseRunsMapVariant(index.Entries, states);
+        }
+        catch (...)
+        {
+            // note: A path or a name that cannot be converted gives no name, as a file that cannot be read does.
+            return {};
+        }
     }
 
     auto WrapClock(const TheaterClock& clock, double length, bool isLoop) -> TheaterClock

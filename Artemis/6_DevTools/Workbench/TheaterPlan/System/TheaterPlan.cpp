@@ -21,6 +21,7 @@ namespace
     using Common::Engine::Type::k_NoHandle;
     using DevTools::Workbench::Theater::Type::k_MaxCaptureTries;
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
+    using DevTools::Workbench::Theater::Type::k_RunningMatchConfig;
 
     constexpr std::string_view k_IndexExtension{ ".gidx" };
 
@@ -76,6 +77,14 @@ namespace DevTools::Workbench::TheaterPlan::System
 
         std::ranges::sort(trainings, {}, &TheaterTraining::Name);
         return trainings;
+    }
+
+    auto ChooseMapConfig(std::string_view saved, std::string_view runsMapVariant, std::span<const std::string> configs) -> std::string
+    {
+        if (saved == k_RunningMatchConfig) return {};
+        if (!saved.empty()) return std::string{ saved };
+        if (!runsMapVariant.empty() && std::ranges::find(configs, runsMapVariant) != configs.end()) return std::string{ runsMapVariant };
+        return {};
     }
 
     auto DecideTheater(const TheaterFacts& facts) -> TheaterDecision

@@ -157,6 +157,15 @@ namespace
 
 namespace Blam::Runtime::Pose::System
 {
+    auto ChooseMapVariantName(std::string_view setupName, std::string_view startConfigName, std::uint64_t hash, std::string_view lastName,
+        std::uint64_t lastHash) -> std::string
+    {
+        if (!setupName.empty()) return std::string{ setupName };
+        if (!startConfigName.empty()) return std::string{ startConfigName };
+        if (hash != 0 && hash == lastHash) return std::string{ lastName };
+        return {};
+    }
+
     auto HashMapVariant(const Snapshot& snapshot) -> std::optional<std::uint64_t>
     {
         if (!snapshot.IsCaptured(RegionId::GameGlobals)) return std::nullopt;

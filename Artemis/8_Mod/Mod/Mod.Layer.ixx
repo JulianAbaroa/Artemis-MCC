@@ -174,7 +174,7 @@ export namespace Mod
         MainThread m_Main{ m_Service, m_Base, m_Control, m_Match, m_Render };
         PoseQueueStore m_PoseQueue{ k_DefaultQueueBytes };
         PoseRecorderService m_PoseRecorder{ m_Service.m_Log, m_Service.m_TelemetryStore, m_PoseQueue };
-        AIThread m_AI{ m_Service, m_Base, m_Capture, m_Transport, m_Map, m_Resolved, m_Tables, m_Environment, m_Egocentric, m_Export, m_TickQueue, m_PoseRecorder };
+        AIThread m_AI{ m_Service, m_Base, m_Capture, m_Match, m_Transport, m_Map, m_Resolved, m_Tables, m_Environment, m_Egocentric, m_Export, m_TickQueue, m_PoseRecorder };
         BenchThread m_Bench{ m_Service, m_Base, m_UI.m_BenchUIService };
         BridgeThread m_Bridge{ m_Service, m_Base, m_Transport, m_Export };
         DumpThread m_Dump{ m_Service, m_Base, m_UI.m_TickDumpUIService };

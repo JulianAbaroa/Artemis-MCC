@@ -107,9 +107,15 @@ export namespace DevTools::Workbench::Theater::Type
         std::chrono::steady_clock::time_point CaptureAskedAt{};
         std::uint32_t CaptureFailures{ 0 };
         bool IsFlagTried{ false };
+        // The recorded configuration the match is launched with, chosen at Play (ChooseMapConfig). Empty: the match the user started.
+        std::string Config{};
         // The decision of the last frame, for the panel.
         TheaterDecision Decision{};
     };
+
+    // The map saved for a training that launches nothing: the match the user started. A configuration is a file name, which cannot hold < or >, so no
+    // configuration has this name.
+    inline constexpr std::string_view k_RunningMatchConfig{ "<running>" };
 
     // Launches of the match that may fail before the tab gives up.
     inline constexpr std::uint32_t k_MaxLaunchTries{ 2 };

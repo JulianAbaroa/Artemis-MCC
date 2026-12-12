@@ -27,4 +27,12 @@ export namespace Blam::Runtime::Pose::System
     // return: A hash (FNV-1a, 64 bits) of the map variant block the game globals of a full Snapshot hold, which the engine runs (D426, the identity of the map
     // variant of a block of the .gpose). Nothing when the Snapshot has not the region GameGlobals (a light one) or it is shorter than the block.
     auto HashMapVariant(const Blam::Layout::Snapshot::Type::Snapshot& snapshot) -> std::optional<std::uint64_t>;
+
+    // return: The name of the map variant the poses of a match say (D426): the one the setup asked for, else the recorded configuration the start
+    // transplanted, else the name of the last named match when its map variant is this one (a match the training starts again with no configuration).
+    // Empty when none applies.
+    // param hash: The HashMapVariant of the match, 0 while it is not known.
+    // param lastName, lastHash: The name and the hash of the last match that had both.
+    auto ChooseMapVariantName(std::string_view setupName, std::string_view startConfigName, std::uint64_t hash, std::string_view lastName,
+        std::uint64_t lastHash) -> std::string;
 }
