@@ -56,12 +56,17 @@ export namespace Engine::Render::DrawCapture::System
     auto CountTeamRun(const Engine::Render::DrawCapture::Type::GhostSkinTable& table, std::size_t owner, std::span<const std::uint32_t> list, std::size_t from)
         -> std::size_t;
 
-    // Adding an object to a recipe (a flag captured apart). Pure.
+    // Adding an object to a recipe (a flag, a weapon, a vehicle captured apart): one recipe holds one copy of each class of object. Pure.
 
-    // Adds the owners and the shapes of a recipe made from another object to the recipe there is: the owners whose handle the recipe does not have yet, every
-    // shape as a new one (its draws keep the live slots of their own capture), the exclusions and the bytes of copies. The shapes of the recipe keep their indices.
-    // return: The draws added.
-    auto AddToRecipe(Engine::Render::DrawCapture::Type::Recipe& recipe, Engine::Render::DrawCapture::Type::Recipe&& added) -> std::size_t;
+    // Adds the owners and the shapes of a recipe made from another object to the recipe there is. An owner is a class of object (its definition tag): an owner whose
+    // handle or tag the recipe already has is left out with its draws, the others are added. Every shape left with draws goes as a new one (its draws keep the live
+    // slots of their own capture), with the exclusions and the bytes of copies. The shapes of the recipe keep their indices. Nothing is added when the shapes would
+    // pass k_RecipeMaxBookShapes (IsFull).
+    // note: A draw whose object is none of the owners of the addition stays, as before the classes.
+    auto AddToRecipe(Engine::Render::DrawCapture::Type::Recipe& recipe, Engine::Render::DrawCapture::Type::Recipe&& added) -> Engine::Render::DrawCapture::Type::RecipeAddition;
+
+    // return: The definition tags of the owners, without 0 and without repeats, in the order of the owners.
+    auto ListOwnerTags(std::span<const Engine::Render::DrawCapture::Type::RecipeOwner> owners) -> std::vector<std::uint32_t>;
 
     // return: The indices of the shapes equal to the current one that were not emitted in this frame (a bit of the mask each, the first 32), in order. A recipe with
     // an added object can have two shapes that are the same segment.

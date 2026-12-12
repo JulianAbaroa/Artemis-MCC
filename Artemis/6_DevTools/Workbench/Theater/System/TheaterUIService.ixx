@@ -3,6 +3,8 @@ export module DevTools.Workbench.Theater.System;
 import Common.Log.System;
 import Services.Observed.State;
 import Services.Settings.State;
+import Engine.Base.Memory.System;
+import Engine.Base.Puppet.System;
 import Engine.Base.MatchSetup.System;
 import Engine.Match.State;
 import Engine.Match.System;
@@ -19,7 +21,8 @@ export namespace DevTools::Workbench::Theater::System
     // The Theater tab of the launcher (Teatro v2): pick a training of the runs folder and the recorded configuration of its map (by default the one its runs
     // were recorded on), then Play leaves the match
     // that runs, launches the one of the training with a bot, loads the runs, captures the recipe from the bot and the flag pole, hides the bot and draws
-    // one ghost per run. The controls of the player (pause, loop, real time, speed, time) and the runs follow.
+    // one ghost per run. While the ghosts play, each class of object the runs draw and the recipe lacks is captured from a live object of it in view
+    // (Diseno/28 sec. 2). The controls of the player (pause, loop, real time, speed, time) and the runs follow.
     // note: Render thread. It only writes requests to the stores of the engine and the Viewer, as the panels of the Simulation and Viewer tabs do.
     class TheaterUIService
     {
@@ -27,6 +30,8 @@ export namespace DevTools::Workbench::Theater::System
         using Log = Common::Log::System::Log;
         using ObservedPlayerStore = Services::Observed::State::ObservedPlayerStore;
         using SettingsStore = Services::Settings::State::SettingsStore;
+        using GameCameraService = Engine::Base::Memory::System::GameCameraService;
+        using RenderProbeService = Engine::Base::Puppet::System::RenderProbeService;
         using MatchSetupService = Engine::Base::MatchSetup::System::MatchSetupService;
         using MatchConfigStore = Engine::Match::State::MatchConfigStore;
         using MatchCycleStore = Engine::Match::State::MatchCycleStore;
@@ -43,7 +48,8 @@ export namespace DevTools::Workbench::Theater::System
     public:
         TheaterUIService(Log& log, const ObservedPlayerStore& observedStore, const SettingsStore& settingsStore, TickStore& tickStore, MatchConfigStore& matchConfigStore,
             MatchConfigService& matchConfigService, MatchCycleStore& matchCycleStore, MatchSetupService& matchSetupService, DrawCaptureStore& drawCaptureStore,
-            DrawRecipeStore& drawRecipeStore, const DirectorStore& directorStore, TheaterStore& theaterStore, TheaterUIStore& theaterUIStore);
+            DrawRecipeStore& drawRecipeStore, GameCameraService& gameCameraService, RenderProbeService& renderProbeService, const DirectorStore& directorStore,
+            TheaterStore& theaterStore, TheaterUIStore& theaterUIStore);
         ~TheaterUIService() = default;
 
         TheaterUIService(const TheaterUIService&) = delete;
@@ -66,6 +72,8 @@ export namespace DevTools::Workbench::Theater::System
         MatchSetupService& m_MatchSetupService;
         DrawCaptureStore& m_DrawCaptureStore;
         DrawRecipeStore& m_DrawRecipeStore;
+        GameCameraService& m_GameCameraService;
+        RenderProbeService& m_RenderProbeService;
         const DirectorStore& m_DirectorStore;
         TheaterStore& m_TheaterStore;
         TheaterUIStore& m_TheaterUIStore;
@@ -78,6 +86,9 @@ export namespace DevTools::Workbench::Theater::System
 
         // Draws the controls of the player and the runs, once they are loaded.
         auto DrawPlayback() -> void;
+
+        // Draws the classes of object of the runs: in the recipe, missing (with the captures that added nothing) or given up.
+        auto DrawClasses(const TheaterPlay& play) -> void;
 
         // Starts a Play: forgets the runs and the emission of the last one, so the runs are read again on the map of the training.
         auto Play() -> void;
@@ -99,5 +110,9 @@ export namespace DevTools::Workbench::Theater::System
 
         // Asks for the runs of the training, filtered by the map variant of the game.
         auto LoadRuns() -> void;
+
+        // return: The live objects of the tick (bipeds, vehicles, weapons, equipment) whose class is missing, with their class read from the engine.
+        // note: Reads the definition tag of each such object from its datum: called at most every k_ClassScanDelay, never every frame.
+        auto ListClassObjects(std::span<const std::uint32_t> missing) -> std::vector<DevTools::Workbench::Theater::Type::TheaterClassObject>;
     };
 }

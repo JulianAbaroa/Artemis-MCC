@@ -24,6 +24,7 @@ namespace
     using Engine::Render::DrawCapture::System::FindRecipeOwner;
     using Engine::Render::DrawCapture::System::FindTeamColor;
     using Engine::Render::DrawCapture::System::FindTeamRgb;
+    using Engine::Render::DrawCapture::System::ListOwnerTags;
     using Engine::Render::DrawCapture::System::MakeRecipeOwners;
     using Engine::Render::DrawCapture::System::NeedsTeamColor;
     using Engine::Render::DrawCapture::System::OrderGhostsByTeam;
@@ -36,10 +37,12 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxGhosts;
     using Engine::Render::DrawCapture::Type::k_MaxTeamConstantBytes;
     using Engine::Render::DrawCapture::Type::k_NoTeam;
+    using Engine::Render::DrawCapture::Type::k_RecipeMaxBookShapes;
     using Engine::Render::DrawCapture::Type::TeamColorMatch;
     using Engine::Render::DrawCapture::Type::ModeLayout;
     using Engine::Render::DrawCapture::Type::ModeStatus;
     using Engine::Render::DrawCapture::Type::Recipe;
+    using Engine::Render::DrawCapture::Type::RecipeAddition;
     using Engine::Render::DrawCapture::Type::RecipeDraw;
     using Engine::Render::DrawCapture::Type::RecipeOwner;
     using Engine::Render::DrawCapture::Type::RecipeShapeData;
@@ -321,7 +324,11 @@ TEST(DrawTheaterGhostsTests, AFlagCapturedApartJoinsTheRecipe)
     flag.OutOfShape.push_back(ExcludedShape{});
     flag.CopyBytes = 20;
 
-    EXPECT_EQ(AddToRecipe(recipe, std::move(flag)), 3u);
+    const RecipeAddition added{ AddToRecipe(recipe, std::move(flag)) };
+    EXPECT_EQ(added.Draws, 3u);
+    EXPECT_EQ(added.Owners, 1u);
+    EXPECT_EQ(added.KnownOwners, 1u);
+    EXPECT_FALSE(added.IsFull);
     EXPECT_EQ(recipe.Target, 0x10001u);
     ASSERT_EQ(recipe.Owners.size(), 2u);
     EXPECT_EQ(recipe.Owners[1].Handle, 0x10003u);
@@ -331,6 +338,74 @@ TEST(DrawTheaterGhostsTests, AFlagCapturedApartJoinsTheRecipe)
     EXPECT_EQ(recipe.Excluded[0], 3u);
     EXPECT_EQ(recipe.OutOfShape.size(), 1u);
     EXPECT_EQ(recipe.CopyBytes, 120u);
+}
+
+TEST(DrawTheaterGhostsTests, AClassTheRecipeHasIsNotAddedAgain)
+{
+    constexpr std::uint32_t k_Rifle{ 0xE1000040 };
+    constexpr std::uint32_t k_Pistol{ 0xE1000050 };
+
+    // The recipe of a bot holding a rifle.
+    Recipe recipe{ .Target = 0x10001 };
+    recipe.Owners.push_back(Owner(0x10001, k_Spartan, 3));
+    recipe.Owners.push_back(Owner(0x10002, k_Rifle, 2));
+    recipe.Shapes.push_back(RecipeShapeData{ .Draws = std::vector<RecipeDraw>(2) });
+
+    // Another bot captured apart: its spartan and its rifle are classes the recipe has (other handles, same tags), only its pistol is new.
+    Recipe other{ .Target = 0x10005 };
+    other.Owners.push_back(Owner(0x10005, k_Spartan, 3));
+    other.Owners.push_back(Owner(0x10006, k_Rifle, 2));
+    other.Owners.push_back(Owner(0x10007, k_Pistol, 2));
+    std::vector<RecipeDraw> draws(4);
+    draws[0].ObjectHandle = 0x10005;
+    draws[1].ObjectHandle = 0x10006;
+    draws[2].ObjectHandle = 0x10007;
+    draws[3].ObjectHandle = 0x10007;
+    other.Shapes.push_back(RecipeShapeData{ .Draws = draws });
+
+    // A shape with only draws of known classes is not added.
+    std::vector<RecipeDraw> known(1);
+    known[0].ObjectHandle = 0x10005;
+    other.Shapes.push_back(RecipeShapeData{ .Draws = known });
+
+    const RecipeAddition added{ AddToRecipe(recipe, std::move(other)) };
+    EXPECT_EQ(added.Draws, 2u);
+    EXPECT_EQ(added.Owners, 1u);
+    EXPECT_EQ(added.KnownOwners, 2u);
+    ASSERT_EQ(recipe.Owners.size(), 3u);
+    EXPECT_EQ(recipe.Owners[2].DefinitionTag, k_Pistol);
+    ASSERT_EQ(recipe.Shapes.size(), 2u);
+    ASSERT_EQ(recipe.Shapes[1].Draws.size(), 2u);
+    EXPECT_EQ(recipe.Shapes[1].Draws[0].ObjectHandle, 0x10007u);
+    EXPECT_EQ(ListOwnerTags(recipe.Owners), (std::vector<std::uint32_t>{ k_Spartan, k_Rifle, k_Pistol }));
+}
+
+TEST(DrawTheaterGhostsTests, AFullRecipeTakesNoMoreObjects)
+{
+    Recipe recipe{ .Target = 0x10001 };
+    recipe.Owners.push_back(Owner(0x10001, k_Spartan, 3));
+    for (std::size_t i{ 0 }; i + 1 < k_RecipeMaxBookShapes; ++i) recipe.Shapes.push_back(RecipeShapeData{ .Draws = std::vector<RecipeDraw>(1) });
+
+    // Two shapes do not fit in the one left: nothing is added, not even the owner.
+    Recipe weapon{ .Target = 0x10009 };
+    weapon.Owners.push_back(Owner(0x10009, 0xE1000060, 2));
+    weapon.Shapes.push_back(RecipeShapeData{ .Draws = std::vector<RecipeDraw>(1) });
+    weapon.Shapes.push_back(RecipeShapeData{ .Draws = std::vector<RecipeDraw>(1) });
+    weapon.CopyBytes = 10;
+
+    const RecipeAddition added{ AddToRecipe(recipe, std::move(weapon)) };
+    EXPECT_TRUE(added.IsFull);
+    EXPECT_EQ(added.Draws, 0u);
+    EXPECT_EQ(recipe.Owners.size(), 1u);
+    EXPECT_EQ(recipe.Shapes.size(), k_RecipeMaxBookShapes - 1);
+    EXPECT_EQ(recipe.CopyBytes, 0u);
+}
+
+TEST(DrawTheaterGhostsTests, TheClassesOfTheOwnersHaveNoRepeatsAndNoZero)
+{
+    const std::vector<RecipeOwner> owners{ Owner(1, k_Spartan, 3), Owner(2, 0, 2), Owner(3, 0xE1000040, 2), Owner(4, k_Spartan, 3) };
+    EXPECT_EQ(ListOwnerTags(owners), (std::vector<std::uint32_t>{ k_Spartan, 0xE1000040 }));
+    EXPECT_TRUE(ListOwnerTags({}).empty());
 }
 
 TEST(DrawTheaterGhostsTests, EveryShapeOfTheSegmentIsEmittedOnce)

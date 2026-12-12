@@ -39,6 +39,7 @@ namespace
     using Engine::Render::DrawCapture::Type::InstanceVariant;
     using Engine::Render::DrawCapture::Type::PaletteList;
     using Engine::Render::DrawCapture::Type::Recipe;
+    using Engine::Render::DrawCapture::Type::RecipeAddition;
     using Engine::Render::DrawCapture::Type::RecipeCapture;
     using Engine::Render::DrawCapture::Type::RecipeDraw;
     using Engine::Render::DrawCapture::Type::RecipeFrameCounts;
@@ -60,6 +61,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxTeamConstantBytes;
     using Engine::Render::DrawCapture::Type::k_NoTeam;
     using Engine::Render::DrawCapture::Type::k_PaletteSlot;
+    using Engine::Render::DrawCapture::Type::k_RecipeMaxBookShapes;
     using Engine::Render::DrawCapture::Type::k_TargetSlots;
     using Engine::Render::DrawCapture::Type::k_TeamColorSlot;
 
@@ -646,12 +648,12 @@ namespace Engine::Render::DrawCapture::System
             return;
         }
 
-        // P6: an object to add (a flag) needs a recipe to add it to.
+        // P6: an object to add (a flag, a weapon, a vehicle) needs a recipe to add it to.
         const bool isAddition{ capture.IsAddition };
         if (isAddition && !m_Recipe.has_value())
         {
-            m_Note = "nothing to add the flag to: capture the recipe of a bot first";
-            m_Log.Message("[DrawRecipeService] WARNING: The flag was captured with no recipe to add it to.");
+            m_Note = "nothing to add the object to: capture the recipe of a bot first";
+            m_Log.Message("[DrawRecipeService] WARNING: An object to add was captured with no recipe to add it to.");
             return;
         }
 
@@ -663,7 +665,7 @@ namespace Engine::Render::DrawCapture::System
 
         if (isAddition)
         {
-            this->AddFlagToRecipe(std::move(made));
+            this->AddObjectToRecipe(std::move(made));
             return;
         }
 
@@ -700,21 +702,28 @@ namespace Engine::Render::DrawCapture::System
             m_Recipe->CopyBytes, m_Set.Count, m_Recipe->Owners.size());
     }
 
-    auto DrawRecipeService::AddFlagToRecipe(Recipe&& made) -> void
+    auto DrawRecipeService::AddObjectToRecipe(Recipe&& made) -> void
     {
         std::size_t total{ 0 };
         for (const RecipeShapeData& data : made.Shapes) total += data.Draws.size();
         if (total == 0)
         {
-            m_Note = "the flag was not drawn (out of view?): nothing was added";
-            m_Log.Message("[DrawRecipeService] WARNING: The capture of the flag has no draws ({} shapes, {} objects in the set): nothing was added to the recipe.",
+            m_Note = "the object added was not drawn (out of view?): nothing was added";
+            m_Log.Message("[DrawRecipeService] WARNING: The capture of the object to add has no draws ({} shapes, {} objects in the set): nothing was added to the recipe.",
                 made.Shapes.size(), m_Set.Count);
             return;
         }
 
         // note: The shapes there are keep their indices, so the switches of the panel and the emissions counted still name the same shapes.
-        const std::size_t owners{ made.Owners.size() };
-        const std::size_t added{ Engine::Render::DrawCapture::System::AddToRecipe(*m_Recipe, std::move(made)) };
+        const RecipeAddition added{ Engine::Render::DrawCapture::System::AddToRecipe(*m_Recipe, std::move(made)) };
+        if (added.IsFull)
+        {
+            m_Note = std::format("the recipe is full ({} shapes): the object was not added", m_Recipe->Shapes.size());
+            m_Log.Message("[DrawRecipeService] WARNING: The object to add does not fit in the recipe ({} shapes, at most {}): nothing was added.", m_Recipe->Shapes.size(),
+                k_RecipeMaxBookShapes);
+            return;
+        }
+
         m_Note.clear();
         m_ShapeList.clear();
         for (const RecipeShapeData& data : m_Recipe->Shapes) m_ShapeList.push_back(data.Shape);
@@ -725,8 +734,8 @@ namespace Engine::Render::DrawCapture::System
         m_GhostVersion = 0;
         m_GhostSkins = {};
 
-        m_Log.Message("[DrawRecipeService] INFO: Flag added to the recipe: {} draws, {} owners in its set, now {} shapes and {} owners.", added, owners,
-            m_Recipe->Shapes.size(), m_Recipe->Owners.size());
+        m_Log.Message("[DrawRecipeService] INFO: Object added to the recipe: {} draws, {} new classes, {} classes it had already, now {} shapes and {} owners.", added.Draws,
+            added.Owners, added.KnownOwners, m_Recipe->Shapes.size(), m_Recipe->Owners.size());
     }
 
     auto DrawRecipeService::RefreshGhosts() -> void
@@ -829,6 +838,7 @@ namespace Engine::Render::DrawCapture::System
             status.Excluded = m_Recipe->Excluded;
             status.Owners = static_cast<std::uint32_t>(m_Recipe->Owners.size());
             for (const auto& owner : m_Recipe->Owners) status.OwnersWithoutTag += owner.DefinitionTag == 0 ? 1u : 0u;
+            status.OwnerTags = ListOwnerTags(m_Recipe->Owners);
             for (const auto& shape : m_Recipe->Shapes)
             {
                 for (const auto& draw : shape.Draws) status.TeamColorDraws += draw.TeamSlots != 0 ? 1u : 0u;

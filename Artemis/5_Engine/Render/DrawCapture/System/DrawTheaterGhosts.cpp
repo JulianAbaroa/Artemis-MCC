@@ -14,10 +14,13 @@ namespace
     using Engine::Render::DrawCapture::Type::SkinMatrix;
     using Engine::Render::DrawCapture::Type::GhostPose;
     using Engine::Render::DrawCapture::Type::Recipe;
+    using Engine::Render::DrawCapture::Type::RecipeAddition;
+    using Engine::Render::DrawCapture::Type::RecipeDraw;
     using Engine::Render::DrawCapture::Type::RecipeShapeData;
     using Engine::Render::DrawCapture::Type::SegmentShape;
     using Engine::Render::DrawCapture::Type::k_MaxTeamConstantBytes;
     using Engine::Render::DrawCapture::Type::k_NoTeam;
+    using Engine::Render::DrawCapture::Type::k_RecipeMaxBookShapes;
     using Engine::Render::DrawCapture::Type::k_TeamColorOffsets;
     using Engine::Render::DrawCapture::Type::k_TeamColors;
     using Engine::Render::DrawCapture::Type::k_TeamColorTolerance;
@@ -214,24 +217,60 @@ namespace Engine::Render::DrawCapture::System
         return count;
     }
 
-    auto AddToRecipe(Recipe& recipe, Recipe&& added) -> std::size_t
+    auto AddToRecipe(Recipe& recipe, Recipe&& added) -> RecipeAddition
     {
-        for (auto& owner : added.Owners)
+        RecipeAddition result{};
+
+        // An owner of a class the recipe has (same handle, or same tag that is not 0) is left out, and its draws with it.
+        std::vector<std::uint32_t> known{};
+        std::vector<std::size_t> kept{};
+        for (std::size_t i{ 0 }; i < added.Owners.size(); ++i)
         {
-            if (!FindRecipeOwner(recipe.Owners, owner.Handle).has_value()) recipe.Owners.push_back(std::move(owner));
+            const RecipeOwner& owner{ added.Owners[i] };
+            const bool isKnown{ FindRecipeOwner(recipe.Owners, owner.Handle).has_value() ||
+                (owner.DefinitionTag != 0 && std::ranges::any_of(recipe.Owners, [&owner](const RecipeOwner& there) { return there.DefinitionTag == owner.DefinitionTag; })) };
+            if (isKnown) known.push_back(owner.Handle);
+            else kept.push_back(i);
         }
 
-        std::size_t draws{ 0 };
+        std::size_t shapes{ 0 };
         for (RecipeShapeData& shape : added.Shapes)
         {
-            draws += shape.Draws.size();
+            std::erase_if(shape.Draws, [&known](const RecipeDraw& draw) { return std::ranges::find(known, draw.ObjectHandle) != known.end(); });
+            if (!shape.Draws.empty()) ++shapes;
+        }
+
+        if (recipe.Shapes.size() + shapes > k_RecipeMaxBookShapes)
+        {
+            result.IsFull = true;
+            return result;
+        }
+
+        for (const std::size_t i : kept) recipe.Owners.push_back(std::move(added.Owners[i]));
+        result.Owners = kept.size();
+        result.KnownOwners = known.size();
+
+        for (RecipeShapeData& shape : added.Shapes)
+        {
+            result.Draws += shape.Draws.size();
             if (!shape.Draws.empty()) recipe.Shapes.push_back(std::move(shape));
         }
 
         for (std::size_t i{ 0 }; i < recipe.Excluded.size(); ++i) recipe.Excluded[i] += added.Excluded[i];
         recipe.OutOfShape.insert(recipe.OutOfShape.end(), std::make_move_iterator(added.OutOfShape.begin()), std::make_move_iterator(added.OutOfShape.end()));
         recipe.CopyBytes += added.CopyBytes;
-        return draws;
+        return result;
+    }
+
+    auto ListOwnerTags(std::span<const RecipeOwner> owners) -> std::vector<std::uint32_t>
+    {
+        std::vector<std::uint32_t> tags{};
+        for (const RecipeOwner& owner : owners)
+        {
+            if (owner.DefinitionTag != 0 && std::ranges::find(tags, owner.DefinitionTag) == tags.end()) tags.push_back(owner.DefinitionTag);
+        }
+
+        return tags;
     }
 
     auto FindShapesToEmit(std::span<const SegmentShape> shapes, const SegmentShape& current, std::uint32_t emittedMask) -> std::vector<std::size_t>

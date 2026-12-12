@@ -1,6 +1,7 @@
 module DevTools.Workbench.TheaterPlan.System;
 
 import Common.Engine.Type;
+import Common.Math.Type;
 import Perception.Players.Type;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Workbench.Theater.Type;
@@ -8,10 +9,14 @@ import std;
 
 namespace
 {
+    using Common::Math::Type::Vec3;
     using Perception::Players::Type::Player;
     using Perception::Players::Type::Players;
+    using DevTools::Viewer::Theater::Type::TheaterClass;
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
     using DevTools::Workbench::Theater::Type::TheaterAction;
+    using DevTools::Workbench::Theater::Type::TheaterClassObject;
+    using DevTools::Workbench::Theater::Type::TheaterClassTry;
     using DevTools::Workbench::Theater::Type::TheaterDecision;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
@@ -19,7 +24,11 @@ namespace
     using DevTools::Workbench::Theater::Type::TheaterTraining;
 
     using Common::Engine::Type::k_NoHandle;
+    using DevTools::Workbench::Theater::Type::k_ClassMinDistance;
+    using DevTools::Workbench::Theater::Type::k_ClassViewCos;
+    using DevTools::Workbench::Theater::Type::k_ClassViewDistance;
     using DevTools::Workbench::Theater::Type::k_MaxCaptureTries;
+    using DevTools::Workbench::Theater::Type::k_MaxClassTries;
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
     using DevTools::Workbench::Theater::Type::k_RunningMatchConfig;
 
@@ -116,11 +125,13 @@ namespace DevTools::Workbench::TheaterPlan::System
             return { .Action = TheaterAction::CaptureRecipe, .Step = TheaterStep::CapturingRecipe };
         }
 
-        if (facts.IsCaptureRunning) return { .Step = TheaterStep::AddingFlag };
+        if (facts.IsCaptureRunning) return { .Step = facts.IsEmitting ? TheaterStep::AddingClass : TheaterStep::AddingFlag };
 
         if (!facts.IsFlagTried) return { .Action = facts.HasFlag ? TheaterAction::AddFlag : TheaterAction::SkipFlag, .Step = TheaterStep::AddingFlag };
 
         if (!facts.IsEmitting) return { .Action = TheaterAction::StartEmission, .Step = TheaterStep::Playing };
+
+        if (facts.HasClassObject && facts.IsClassDue) return { .Action = TheaterAction::AddClass, .Step = TheaterStep::AddingClass };
 
         return { .Step = TheaterStep::Playing };
     }
@@ -143,6 +154,72 @@ namespace DevTools::Workbench::TheaterPlan::System
         return k_NoHandle;
     }
 
+    auto FindMissingClasses(std::span<const TheaterClass> runs, std::span<const std::uint32_t> recipe, std::span<const TheaterClassTry> tries) -> std::vector<std::uint32_t>
+    {
+        std::vector<std::uint32_t> missing{};
+        for (const TheaterClass& runClass : runs)
+        {
+            if (runClass.DefinitionTag == 0 || std::ranges::find(recipe, runClass.DefinitionTag) != recipe.end()) continue;
+
+            const auto tried{ std::ranges::find(tries, runClass.DefinitionTag, &TheaterClassTry::DefinitionTag) };
+            if (tried != tries.end() && tried->Failures >= k_MaxClassTries) continue;
+
+            missing.push_back(runClass.DefinitionTag);
+        }
+
+        return missing;
+    }
+
+    auto IsInView(const Vec3& eye, const Vec3& forward, const Vec3& point) -> bool
+    {
+        const float x{ point.X - eye.X };
+        const float y{ point.Y - eye.Y };
+        const float z{ point.Z - eye.Z };
+        const float distance{ std::sqrt(x * x + y * y + z * z) };
+        // note: An object at the eye is the one the camera follows (or what it holds): drawn in first person, or cut by the near plane.
+        if (!std::isfinite(distance) || distance > k_ClassViewDistance || distance < k_ClassMinDistance) return false;
+
+        const float length{ std::sqrt(forward.X * forward.X + forward.Y * forward.Y + forward.Z * forward.Z) };
+        if (!std::isfinite(length) || length < 0.001f) return false;
+
+        return (x * forward.X + y * forward.Y + z * forward.Z) / (distance * length) >= k_ClassViewCos;
+    }
+
+    auto ChooseClassObject(std::span<const std::uint32_t> missing, std::span<const TheaterClassObject> objects, const Vec3& eye, const Vec3& forward)
+        -> std::optional<TheaterClassObject>
+    {
+        for (const std::uint32_t tag : missing)
+        {
+            std::optional<TheaterClassObject> best{};
+            float bestDistance{ 0.0f };
+            for (const TheaterClassObject& object : objects)
+            {
+                if (object.DefinitionTag != tag || !IsInView(eye, forward, object.Position)) continue;
+
+                const float x{ object.Position.X - eye.X };
+                const float y{ object.Position.Y - eye.Y };
+                const float z{ object.Position.Z - eye.Z };
+                const float distance{ x * x + y * y + z * z };
+                if (!best || distance < bestDistance || (distance == bestDistance && object.Handle < best->Handle))
+                {
+                    best = object;
+                    bestDistance = distance;
+                }
+            }
+
+            if (best) return best;
+        }
+
+        return std::nullopt;
+    }
+
+    auto CountClassFailure(std::vector<TheaterClassTry>& tries, std::uint32_t definitionTag) -> void
+    {
+        const auto tried{ std::ranges::find(tries, definitionTag, &TheaterClassTry::DefinitionTag) };
+        if (tried != tries.end()) ++tried->Failures;
+        else tries.push_back(TheaterClassTry{ .DefinitionTag = definitionTag, .Failures = 1 });
+    }
+
     auto DescribeTheaterStep(TheaterStep step) -> std::string_view
     {
         switch (step)
@@ -156,6 +233,7 @@ namespace DevTools::Workbench::TheaterPlan::System
         case TheaterStep::CapturingRecipe: return "capturing the recipe from a bot";
         case TheaterStep::AddingFlag: return "adding the flag pole to the recipe";
         case TheaterStep::Playing: return "playing";
+        case TheaterStep::AddingClass: return "playing, adding a class of object to the recipe";
         case TheaterStep::Failed: return "stopped by a failure";
         default: return "unknown";
         }

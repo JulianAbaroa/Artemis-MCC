@@ -50,6 +50,11 @@ export namespace Engine::Base::Puppet::System
         // return: Whether the matrices were read. The model tag is 0 when it was not found, the slot fields are empty when there is no valid slot.
         auto ReadMirrorMatrices(std::uint32_t handle, Engine::Base::Puppet::Type::MirrorMatrices& output) -> bool;
 
+        // Reads the tag of the definition of an object (the u32 at the start of its datum) in the mirror the render reads, the context of the last Sample. The theater
+        // looks with it for a live object of a class its runs need (one recipe per class of object).
+        // return: The tag, 0 when there was no Sample yet, the handle is not alive in the mirror or the read fails.
+        auto ReadDefinitionTag(std::uint32_t handle) -> std::uint32_t;
+
         // RE-G2c.3: reads the render context of the thread that calls (the TLS context FrameClockReader::ReadOwnContext gives) at this moment: state bytes, object
         // data and table. It touches nothing of the last Sample.
         // return: A view with IsRead false when the context or its state cannot be read.

@@ -7,10 +7,13 @@ module DevTools.Workbench.Theater.System;
 import Common.Engine.Type;
 import Common.Math.Type;
 import Services.Settings.State;
+import Engine.Base.Memory.Type;
 import Engine.Base.MatchSetup.Type;
 import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.System;
+import Blam.MapModel.Definitions.Type;
 import Blam.Runtime.Theater.Type;
+import Perception.Entities.Type;
 import Perception.Players.Type;
 import Perception.Details.Type;
 import Bridge.Codec.Tick.Type;
@@ -22,6 +25,7 @@ import std;
 
 namespace
 {
+    using Engine::Base::Memory::Type::GameCamera::GameCamera;
     using Engine::Base::MatchSetup::Type::MatchSetup;
     using Engine::Base::MatchSetup::Type::MatchSetupOrigin;
     using Engine::Base::MatchSetup::Type::Roster;
@@ -32,10 +36,13 @@ namespace
     using Engine::Render::DrawCapture::System::IsCaptureRunning;
     using Blam::Runtime::Theater::Type::Run::RunOutcome;
     using Common::Math::Type::Vec3;
+    using Blam::MapModel::Definitions::Type::Object::ObjectKind;
+    using Perception::Entities::Type::Entity;
     using Perception::Players::Type::Player;
     using Perception::Players::Type::Players;
     using DevTools::Gui::Widget::System::DisabledScope;
     using DevTools::Gui::Widget::System::StatusGuiService;
+    using DevTools::Viewer::Theater::Type::TheaterClass;
     using DevTools::Viewer::Theater::Type::TheaterControls;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
@@ -46,16 +53,21 @@ namespace
     using DevTools::Viewer::Theater::System::ChooseRecipeFlag;
     using DevTools::Viewer::Theater::System::ReadRunsMapVariant;
     using DevTools::Workbench::Theater::Type::TheaterAction;
+    using DevTools::Workbench::Theater::Type::TheaterClassObject;
+    using DevTools::Workbench::Theater::Type::TheaterClassTry;
     using DevTools::Workbench::Theater::Type::TheaterDecision;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
     using DevTools::Workbench::Theater::Type::TheaterPlay;
     using DevTools::Workbench::Theater::Type::TheaterStep;
     using DevTools::Workbench::Theater::Type::TheaterTraining;
+    using DevTools::Workbench::TheaterPlan::System::ChooseClassObject;
     using DevTools::Workbench::TheaterPlan::System::ChooseMapConfig;
+    using DevTools::Workbench::TheaterPlan::System::CountClassFailure;
     using DevTools::Workbench::TheaterPlan::System::ChooseRecipeTarget;
     using DevTools::Workbench::TheaterPlan::System::DecideTheater;
     using DevTools::Workbench::TheaterPlan::System::DescribeTheaterStep;
+    using DevTools::Workbench::TheaterPlan::System::FindMissingClasses;
     using DevTools::Workbench::TheaterPlan::System::ListTrainings;
 
     using Common::Engine::Type::k_NoHandle;
@@ -64,6 +76,9 @@ namespace
     using DevTools::Viewer::Theater::Type::k_MinSpeed;
     using DevTools::Viewer::Theater::Type::k_PosesFolderName;
     using DevTools::Workbench::Theater::Type::k_CaptureJudgeDelay;
+    using DevTools::Workbench::Theater::Type::k_ClassRetryDelay;
+    using DevTools::Workbench::Theater::Type::k_ClassScanDelay;
+    using DevTools::Workbench::Theater::Type::k_MaxClassTries;
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
     using DevTools::Workbench::Theater::Type::k_RunningMatchConfig;
 
@@ -90,16 +105,23 @@ namespace
         const auto it{ std::ranges::find(players.Rows, biped, &Player::BipedHandle) };
         return it == players.Rows.end() ? nullptr : &*it;
     }
+
+    // return: Whether live objects of this kind can be the class of a run object (the pose of a run records bipeds, vehicles, weapons and equipment).
+    auto IsClassKind(ObjectKind kind) -> bool
+    {
+        return kind == ObjectKind::Biped || kind == ObjectKind::Vehicle || kind == ObjectKind::Weapon || kind == ObjectKind::Equipment;
+    }
 }
 
 namespace DevTools::Workbench::Theater::System
 {
     TheaterUIService::TheaterUIService(Log& log, const ObservedPlayerStore& observedStore, const SettingsStore& settingsStore, TickStore& tickStore, MatchConfigStore& matchConfigStore,
         MatchConfigService& matchConfigService, MatchCycleStore& matchCycleStore, MatchSetupService& matchSetupService, DrawCaptureStore& drawCaptureStore,
-        DrawRecipeStore& drawRecipeStore, const DirectorStore& directorStore, TheaterStore& theaterStore, TheaterUIStore& theaterUIStore) :
+        DrawRecipeStore& drawRecipeStore, GameCameraService& gameCameraService, RenderProbeService& renderProbeService, const DirectorStore& directorStore,
+        TheaterStore& theaterStore, TheaterUIStore& theaterUIStore) :
         m_Log(log), m_ObservedStore(observedStore), m_SettingsStore(settingsStore), m_TickStore(tickStore), m_MatchConfigStore(matchConfigStore), m_MatchConfigService(matchConfigService),
         m_MatchCycleStore(matchCycleStore), m_MatchSetupService(matchSetupService), m_DrawCaptureStore(drawCaptureStore), m_DrawRecipeStore(drawRecipeStore),
-        m_DirectorStore(directorStore), m_TheaterStore(theaterStore), m_TheaterUIStore(theaterUIStore)
+        m_GameCameraService(gameCameraService), m_RenderProbeService(renderProbeService), m_DirectorStore(directorStore), m_TheaterStore(theaterStore), m_TheaterUIStore(theaterUIStore)
     {
     }
 
@@ -112,13 +134,38 @@ namespace DevTools::Workbench::Theater::System
         const bool isMatchRunning{ m_MatchCycleStore.GetEngineStarts() > m_MatchCycleStore.GetEngineDestroys() };
         const DrawCaptureStatus capture{ m_DrawCaptureStore.GetStatus() };
         const bool isCaptureRunning{ IsCaptureRunning(capture.State) };
-        const bool hasRecipe{ m_DrawRecipeStore.GetStatus().HasRecipe };
+        const DrawRecipeStatus recipe{ m_DrawRecipeStore.GetStatus() };
+        const bool hasRecipe{ recipe.HasRecipe };
+        const auto now{ steady_clock::now() };
 
         // A capture is judged once it had the time to start and is no longer running: no recipe after it is a failure.
-        if (play.IsCaptureAsked && !isCaptureRunning && steady_clock::now() - play.CaptureAskedAt >= k_CaptureJudgeDelay)
+        if (play.IsCaptureAsked && !isCaptureRunning && now - play.CaptureAskedAt >= k_CaptureJudgeDelay)
         {
             play.IsCaptureAsked = false;
             if (!hasRecipe) ++play.CaptureFailures;
+        }
+
+        // A class capture is judged the same way: the class not in the recipe after it is a failure (not drawn, the recipe full, the capture failed).
+        if (play.ClassAsked != 0 && !isCaptureRunning && now - play.ClassAskedAt >= k_CaptureJudgeDelay)
+        {
+            if (std::ranges::find(recipe.OwnerTags, play.ClassAsked) == recipe.OwnerTags.end()) CountClassFailure(play.ClassTries, play.ClassAsked);
+            play.ClassAsked = 0;
+        }
+
+        // The live objects are looked over for a missing class only while the ghosts play, no capture runs or waits and the last one is old enough.
+        const bool isClassDue{ play.ClassAsked == 0 && now - play.ClassAskedAt >= k_ClassRetryDelay };
+        std::optional<TheaterClassObject> classObject{};
+        if (hasRecipe && isClassDue && !isCaptureRunning && m_DrawRecipeStore.IsEmitting() && now - play.ClassScanAt >= k_ClassScanDelay)
+        {
+            play.ClassScanAt = now;
+            const std::vector<std::uint32_t> missing{ FindMissingClasses(m_TheaterStore.GetStatus().Summary.Classes, recipe.OwnerTags, play.ClassTries) };
+            if (!missing.empty())
+            {
+                if (const std::optional<GameCamera> camera{ m_GameCameraService.Read() })
+                {
+                    classObject = ChooseClassObject(missing, this->ListClassObjects(missing), camera->Position, camera->Forward);
+                }
+            }
         }
 
         const auto tick{ m_TickStore.Acquire() };
@@ -147,6 +194,8 @@ namespace DevTools::Workbench::Theater::System
             .IsFlagTried = play.IsFlagTried,
             .HasFlag = flag != k_NoHandle,
             .IsEmitting = m_DrawRecipeStore.IsEmitting(),
+            .HasClassObject = classObject.has_value(),
+            .IsClassDue = isClassDue,
         };
 
         const TheaterDecision decision{ DecideTheater(facts) };
@@ -183,6 +232,13 @@ namespace DevTools::Workbench::Theater::System
             m_DrawRecipeStore.SetInstanced(true);
             m_DrawRecipeStore.SetHideTarget(true);
             m_DrawRecipeStore.SetEmitting(true);
+            break;
+        case TheaterAction::AddClass:
+            // note: The recipe service lets the hide of the bot go while the capture runs and pauses the ghosts for its few frames.
+            m_DrawCaptureStore.RequestRecipeAddition(classObject->Handle);
+            play.ClassAsked = classObject->DefinitionTag;
+            play.ClassAskedAt = now;
+            m_Log.Message("[TheaterUIService] INFO: Adding the class 0x{:08X} to the recipe from the object 0x{:08X}.", classObject->DefinitionTag, classObject->Handle);
             break;
         case TheaterAction::None:
         default:
@@ -416,6 +472,8 @@ namespace DevTools::Workbench::Theater::System
                 recipe.TheaterMissingPerFrame);
         }
 
+        this->DrawClasses(m_TheaterUIStore.GetPlay());
+
         const auto& summary{ status.Summary };
         ImGui::TextDisabled("training %s: %zu runs loaded, %zu left out by the filter, %zu without poses, %zu on another map variant", summary.TrainingName.c_str(),
             summary.Runs.size(), summary.Filtered, summary.WithoutPoses, summary.OtherMapVariant);
@@ -434,6 +492,70 @@ namespace DevTools::Workbench::Theater::System
         }
 
         ImGui::TreePop();
+    }
+
+    auto TheaterUIService::DrawClasses(const TheaterPlay& play) -> void
+    {
+        const TheaterStatus status{ m_TheaterStore.GetStatus() };
+        const std::vector<TheaterClass>& classes{ status.Summary.Classes };
+        if (classes.empty()) return;
+
+        const DrawRecipeStatus recipe{ m_DrawRecipeStore.GetStatus() };
+        std::size_t inRecipe{ 0 };
+        std::size_t givenUp{ 0 };
+        for (const TheaterClass& runClass : classes)
+        {
+            if (std::ranges::find(recipe.OwnerTags, runClass.DefinitionTag) != recipe.OwnerTags.end()) ++inRecipe;
+            else
+            {
+                const auto tried{ std::ranges::find(play.ClassTries, runClass.DefinitionTag, &TheaterClassTry::DefinitionTag) };
+                if (tried != play.ClassTries.end() && tried->Failures >= k_MaxClassTries) ++givenUp;
+            }
+        }
+
+        ImGui::TextDisabled("classes of object: %zu of the %zu the runs draw are in the recipe, %zu given up", inRecipe, classes.size(), givenUp);
+        StatusGuiService::ShowTooltip("One class per definition of object (an armor, a weapon, a vehicle, the flag). A class the recipe lacks is captured from a live "
+            "object of it near the camera and in front of it, while the ghosts play (they pause for a few frames). A class is given up after 3 captures that add "
+            "nothing, until the next Play. The ghosts of a class not in the recipe are not drawn.");
+
+        if (!ImGui::TreeNode("Classes")) return;
+
+        for (const TheaterClass& runClass : classes)
+        {
+            const bool isIn{ std::ranges::find(recipe.OwnerTags, runClass.DefinitionTag) != recipe.OwnerTags.end() };
+            const auto tried{ std::ranges::find(play.ClassTries, runClass.DefinitionTag, &TheaterClassTry::DefinitionTag) };
+            const std::uint32_t failures{ tried == play.ClassTries.end() ? 0u : tried->Failures };
+
+            std::string state{};
+            if (isIn) state = "in the recipe";
+            else if (play.ClassAsked == runClass.DefinitionTag) state = "capturing";
+            else if (failures >= k_MaxClassTries) state = "given up";
+            else if (failures > 0) state = std::format("missing, {} captures added nothing", failures);
+            else state = "missing, none in view yet";
+
+            ImGui::TextDisabled("0x%08X (%u runs): %s", runClass.DefinitionTag, runClass.Runs, state.c_str());
+        }
+
+        ImGui::TreePop();
+    }
+
+    auto TheaterUIService::ListClassObjects(std::span<const std::uint32_t> missing) -> std::vector<TheaterClassObject>
+    {
+        std::vector<TheaterClassObject> objects{};
+        const auto tick{ m_TickStore.Acquire() };
+        if (!tick || !tick->Entities) return objects;
+
+        for (const Entity& entity : tick->Entities->Rows)
+        {
+            if (!IsClassKind(entity.Kind)) continue;
+
+            const std::uint32_t tag{ m_RenderProbeService.ReadDefinitionTag(entity.Handle) };
+            if (tag == 0 || std::ranges::find(missing, tag) == missing.end()) continue;
+
+            objects.push_back(TheaterClassObject{ .Handle = entity.Handle, .DefinitionTag = tag, .Position = entity.WorldOrigin });
+        }
+
+        return objects;
     }
 
     auto TheaterUIService::Play() -> void

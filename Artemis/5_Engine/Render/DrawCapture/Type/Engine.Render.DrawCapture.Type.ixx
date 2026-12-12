@@ -924,6 +924,10 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint64_t k_RecipeMaxCopyBytes{ 16ull * 1024 * 1024 };
     inline constexpr std::uint32_t k_RecipeVertexCopyBytes{ 4096 };
 
+    // Most shapes a recipe holds with the objects added to it (one class of object each, AddToRecipe): the emission marks the shapes emitted in a frame with one bit
+    // each of a 32 bit mask.
+    inline constexpr std::size_t k_RecipeMaxBookShapes{ 32 };
+
     // The constant buffer slots of the pixel and vertex stage a recipe knows are the ones of the capture. The vertex buffer slots that are copied start at 1.
     inline constexpr std::size_t k_RecipeFirstCopiedVertexSlot{ 1 };
 
@@ -1175,6 +1179,16 @@ export namespace Engine::Render::DrawCapture::Type
 
         // The team of the object of each cell (k_NoTeam for an empty one), the color its draws take.
         std::vector<std::uint8_t> Teams{};
+    };
+
+    // What AddToRecipe did with an object captured apart: the draws and the owners (classes of object) it added, the owners it left out because the recipe already
+    // had their class, and whether it refused the whole object because its shapes do not fit in k_RecipeMaxBookShapes.
+    struct RecipeAddition
+    {
+        std::size_t Draws{ 0 };
+        std::size_t Owners{ 0 };
+        std::size_t KnownOwners{ 0 };
+        bool IsFull{ false };
     };
 
     struct Recipe
@@ -1491,6 +1505,10 @@ export namespace Engine::Render::DrawCapture::Type
         float TheaterMissingPerFrame{ 0.0f };
         std::uint32_t Owners{ 0 };
         std::uint32_t OwnersWithoutTag{ 0 };
+
+        // The classes of object the recipe draws: the definition tags of its owners, without 0 and without repeats, in the order of the owners. The theater compares
+        // them with the classes of its runs to know which ones to capture.
+        std::vector<std::uint32_t> OwnerTags{};
 
         // P6: the draws of the recipe whose pixel cb0 holds the team color, and per frame the ghost draws recolored for their team.
         std::uint32_t TeamColorDraws{ 0 };

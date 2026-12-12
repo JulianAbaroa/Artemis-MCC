@@ -38,6 +38,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxGhosts;
     using Engine::Render::DrawCapture::Type::k_NoTeam;
     using DevTools::Viewer::Theater::Type::k_MaxGhostRuns;
+    using DevTools::Viewer::Theater::Type::TheaterClass;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
@@ -214,6 +215,8 @@ namespace DevTools::Viewer::Theater::System
                 library.Summary.Runs.push_back(std::move(info));
             }
 
+            library.Summary.Classes = CollectRunClasses(library.Recordings);
+
             if (library.Recordings.empty()) library.Reason = "no run of the index matches the filter and has poses in the folder.";
         }
         catch (const std::exception& exception)
@@ -223,6 +226,31 @@ namespace DevTools::Viewer::Theater::System
         }
 
         return library;
+    }
+
+    auto CollectRunClasses(std::span<const RunRecording> recordings) -> std::vector<TheaterClass>
+    {
+        std::vector<TheaterClass> classes{};
+        std::vector<std::uint32_t> seen{};
+        for (const RunRecording& recording : recordings)
+        {
+            seen.clear();
+            for (const auto& sample : recording.Samples)
+            {
+                for (const auto& object : sample.Objects)
+                {
+                    if (object.DefinitionIndex == 0 || std::ranges::find(seen, object.DefinitionIndex) != seen.end()) continue;
+                    seen.push_back(object.DefinitionIndex);
+
+                    const auto found{ std::ranges::find(classes, object.DefinitionIndex, &TheaterClass::DefinitionTag) };
+                    if (found == classes.end()) classes.push_back(TheaterClass{ .DefinitionTag = object.DefinitionIndex, .Role = object.Role, .Runs = 1 });
+                    else ++found->Runs;
+                }
+            }
+        }
+
+        std::ranges::sort(classes, [](const TheaterClass& a, const TheaterClass& b) { return a.Runs != b.Runs ? a.Runs > b.Runs : a.DefinitionTag < b.DefinitionTag; });
+        return classes;
     }
 
     auto ChooseRunsMapVariant(std::span<const IndexEntry> index, std::span<const PoseReaderState> files) -> std::string
