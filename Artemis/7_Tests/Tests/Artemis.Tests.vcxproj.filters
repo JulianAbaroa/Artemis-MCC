@@ -414,6 +414,18 @@
     <ClCompile Include="..\..\6_DevTools\Workbench\Skip\System\SkipRequest.cpp">
       <Filter>Workbench</Filter>
     </ClCompile>
+    <ClCompile Include="Workbench\TheaterPlanTests.cpp">
+      <Filter>Workbench</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Workbench\Theater\Type\DevTools.Workbench.Theater.Type.ixx">
+      <Filter>Workbench</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Workbench\TheaterPlan\System\TheaterPlan.ixx">
+      <Filter>Workbench</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Workbench\TheaterPlan\System\TheaterPlan.cpp">
+      <Filter>Workbench</Filter>
+    </ClCompile>
     <ClCompile Include="Viewer\SelectionStoreTests.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>

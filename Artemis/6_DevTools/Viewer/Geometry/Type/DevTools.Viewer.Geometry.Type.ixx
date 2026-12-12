@@ -27,10 +27,11 @@ export namespace DevTools::Viewer::Geometry::Type
         Shield,
         Simulation,
         TakeHealthStation,
+        Theater,
         Viewer,
     };
 
-    inline constexpr std::size_t k_IconCount{ 14 };
+    inline constexpr std::size_t k_IconCount{ 15 };
 
     // A closed polygon of the vertices of an icon: Count vertices from First.
     struct IconContour
@@ -359,6 +360,25 @@ export namespace DevTools::Viewer::Geometry::Type
         { .First = 0, .Count = 8 }, { .First = 8, .Count = 12 },
     }};
 
+    inline constexpr std::array<Vec2, 11> k_TheaterVertices
+    {{
+        { .X = -0.416666667f, .Y = -0.291666667f }, { .X = 0.416666667f, .Y = -0.291666667f }, { .X = 0.416666667f, .Y = 0.291666667f },
+        { .X = -0.416666667f, .Y = 0.291666667f }, { .X = -0.333333333f, .Y = 0.208333333f }, { .X = 0.333333333f, .Y = 0.208333333f },
+        { .X = 0.333333333f, .Y = -0.208333333f }, { .X = -0.333333333f, .Y = -0.208333333f }, { .X = -0.0833333333f, .Y = -0.125f },
+        { .X = 0.145833333f, .Y = 0.0f }, { .X = -0.0833333333f, .Y = 0.125f },
+    }};
+
+    inline constexpr std::array<std::uint16_t, 27> k_TheaterIndices
+    {{
+        2, 3, 4, 2, 4, 5, 1, 2, 5, 1, 5, 6, 0, 1, 6, 0, 6, 7,
+        3, 0, 7, 7, 4, 3, 8, 9, 10,
+    }};
+
+    inline constexpr std::array<IconContour, 3> k_TheaterContours
+    {{
+        { .First = 0, .Count = 4 }, { .First = 4, .Count = 4 }, { .First = 8, .Count = 3 },
+    }};
+
     inline constexpr std::array<Vec2, 14> k_ViewerVertices
     {{
         { .X = -0.208333333f, .Y = -0.25f }, { .X = 0.208333333f, .Y = -0.25f }, { .X = 0.458333333f, .Y = 0.0f },
@@ -395,6 +415,7 @@ export namespace DevTools::Viewer::Geometry::Type
         { .Vertices = k_ShieldVertices, .Indices = k_ShieldIndices, .Contours = k_ShieldContours },
         { .Vertices = k_SimulationVertices, .Indices = k_SimulationIndices, .Contours = k_SimulationContours },
         { .Vertices = k_TakeHealthStationVertices, .Indices = k_TakeHealthStationIndices, .Contours = k_TakeHealthStationContours },
+        { .Vertices = k_TheaterVertices, .Indices = k_TheaterIndices, .Contours = k_TheaterContours },
         { .Vertices = k_ViewerVertices, .Indices = k_ViewerIndices, .Contours = k_ViewerContours },
     }};
 

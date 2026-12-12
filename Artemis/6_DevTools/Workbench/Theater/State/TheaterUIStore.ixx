@@ -1,0 +1,83 @@
+export module DevTools.Workbench.Theater.State;
+
+import DevTools.Viewer.Theater.Type;
+import DevTools.Workbench.Theater.Type;
+import std;
+
+namespace
+{
+    // The text field of the runs folder.
+    constexpr std::size_t k_RunsFolderSize{ 512 };
+}
+
+export namespace DevTools::Workbench::Theater::State
+{
+    // Choices of the Theater tab and what it remembers while it plays.
+    // note: UI thread only. The runs folder, the training and the configuration of each training are saved in the preferences.
+    class TheaterUIStore
+    {
+    private:
+        using TheaterLoadRequest = DevTools::Viewer::Theater::Type::TheaterLoadRequest;
+        using TheaterPlay = DevTools::Workbench::Theater::Type::TheaterPlay;
+        using TheaterTraining = DevTools::Workbench::Theater::Type::TheaterTraining;
+
+    public:
+        // Prefix of the keys of this store in the preferences file.
+        static constexpr std::string_view k_TheaterPreferencePrefix{ "Theater_" };
+
+        TheaterUIStore() = default;
+        ~TheaterUIStore() = default;
+
+        TheaterUIStore(const TheaterUIStore&) = delete;
+        auto operator=(const TheaterUIStore&) -> TheaterUIStore& = delete;
+
+        // The text of the runs folder field, edited in place by ImGui.
+        auto GetRunsFolderBuffer() -> std::span<char>;
+        auto GetRunsFolder() const -> std::string;
+
+        // The trainings read from the runs folder, and whether they were read since the folder changed.
+        auto GetTrainings() const -> const std::vector<TheaterTraining>&;
+        auto SetTrainings(std::vector<TheaterTraining> trainings) -> void;
+        auto IsTrainingsListed() const -> bool;
+        auto SetTrainingsListed(bool isListed) -> void;
+
+        // The name of the chosen training. Empty for none.
+        auto GetTraining() const -> const std::string&;
+        auto SetTraining(std::string name) -> void;
+
+        // The recorded configuration the match of a training is launched with. Empty: the match the user started.
+        auto GetMapConfig(std::string_view training) const -> std::string;
+        auto SetMapConfig(std::string_view training, std::string config) -> void;
+
+        // The recorded configurations of the map combo, read when it opens.
+        auto GetConfigNames() const -> const std::vector<std::string>&;
+        auto SetConfigNames(std::vector<std::string> names) -> void;
+        auto IsConfigComboOpen() const -> bool;
+        auto SetConfigComboOpen(bool isOpen) -> void;
+
+        // The filter of the runs: the outcome, the best N and the updates. The paths and the map variant are filled at Play.
+        auto GetRequest() const -> const TheaterLoadRequest&;
+        auto SetRequest(const TheaterLoadRequest& request) -> void;
+
+        auto GetPlay() const -> const TheaterPlay&;
+        auto SetPlay(const TheaterPlay& play) -> void;
+
+        // Writes the runs folder, the training and the configuration of each training as "<prefix><key>=<value>" lines.
+        // note: A name with a line break or an equals sign is not written, because the line could not be read back.
+        auto Save(std::ostream& stream) const -> void;
+
+        // Reads a key written by Save (without the prefix). Unknown keys are ignored.
+        auto Load(std::string_view key, std::string_view value) -> void;
+
+    private:
+        std::array<char, k_RunsFolderSize> m_RunsFolder{};
+        std::vector<TheaterTraining> m_Trainings{};
+        bool m_IsTrainingsListed{ false };
+        std::string m_Training{};
+        std::map<std::string, std::string, std::less<>> m_MapConfigs{};
+        std::vector<std::string> m_ConfigNames{};
+        bool m_IsConfigComboOpen{ false };
+        TheaterLoadRequest m_Request{};
+        TheaterPlay m_Play{};
+    };
+}

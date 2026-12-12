@@ -25,6 +25,9 @@ namespace DevTools::Workbench
 
         const bool isMenuVisible{ m_LauncherUIService.Update() };
 
+        // A Play of the theater goes on with the menu closed.
+        m_TheaterUIService.Update();
+
         if (isMenuVisible) m_LauncherUIService.DrawDockSpace();
 
         m_LauncherUIService.DrawTab(Tab::Simulation, "Simulation", [this] {
@@ -38,6 +41,9 @@ namespace DevTools::Workbench
         m_SimulationUIService.DrawWindows();
         m_LauncherUIService.DrawTab(Tab::Viewer, "Viewer", [this] {
             m_ViewerUIService.Draw();
+        });
+        m_LauncherUIService.DrawTab(Tab::Theater, "Theater", [this] {
+            m_TheaterUIService.Draw();
         });
         m_LauncherUIService.DrawTab(Tab::DefinitionsInspector, "Definitions Inspector", [this] {
             m_DefinitionsInspectorUIService.Draw();

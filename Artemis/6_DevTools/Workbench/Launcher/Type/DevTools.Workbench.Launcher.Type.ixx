@@ -9,6 +9,7 @@ export namespace DevTools::Workbench::Launcher::Type
     {
         Simulation = 0,
         Viewer,
+        Theater,
         DefinitionsInspector,
         Settings,
         Logs,

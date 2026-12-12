@@ -152,6 +152,13 @@
     <ClCompile Include="Oracle\System\OracleUIService.cpp" />
     <ClCompile Include="Oracle\System\OracleUIService.ixx" />
     <ClCompile Include="Oracle\Type\DevTools.Workbench.Oracle.Type.ixx" />
+    <ClCompile Include="Theater\State\TheaterUIStore.cpp" />
+    <ClCompile Include="Theater\State\TheaterUIStore.ixx" />
+    <ClCompile Include="Theater\System\TheaterUIService.cpp" />
+    <ClCompile Include="Theater\System\TheaterUIService.ixx" />
+    <ClCompile Include="Theater\Type\DevTools.Workbench.Theater.Type.ixx" />
+    <ClCompile Include="TheaterPlan\System\TheaterPlan.cpp" />
+    <ClCompile Include="TheaterPlan\System\TheaterPlan.ixx" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

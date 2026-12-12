@@ -149,6 +149,10 @@
     <ClCompile Include="..\..\6_DevTools\Workbench\Skip\Type\DevTools.Workbench.Skip.Type.ixx" />
     <ClCompile Include="..\..\6_DevTools\Workbench\Skip\System\SkipRequest.ixx" />
     <ClCompile Include="..\..\6_DevTools\Workbench\Skip\System\SkipRequest.cpp" />
+    <ClCompile Include="Workbench\TheaterPlanTests.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Workbench\Theater\Type\DevTools.Workbench.Theater.Type.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Workbench\TheaterPlan\System\TheaterPlan.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Workbench\TheaterPlan\System\TheaterPlan.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Selection\State\SelectionStore.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Selection\State\SelectionStore.cpp" />
     <ClCompile Include="Viewer\ViewStyleTests.cpp" />

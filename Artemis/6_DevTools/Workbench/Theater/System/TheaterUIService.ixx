@@ -1,0 +1,93 @@
+export module DevTools.Workbench.Theater.System;
+
+import Common.Log.System;
+import Services.Observed.State;
+import Engine.Base.MatchSetup.System;
+import Engine.Match.State;
+import Engine.Match.System;
+import Engine.Render.DrawCapture.State;
+import Bridge.Codec.Tick.State;
+import DevTools.Viewer.Director.State;
+import DevTools.Viewer.Theater.State;
+import DevTools.Workbench.Theater.Type;
+import DevTools.Workbench.Theater.State;
+import std;
+
+export namespace DevTools::Workbench::Theater::System
+{
+    // The Theater tab of the launcher (Teatro v2): pick a training of the runs folder and the recorded configuration of its map, then Play leaves the match
+    // that runs, launches the one of the training with a bot, loads the runs, captures the recipe from the bot and the flag pole, hides the bot and draws
+    // one ghost per run. The controls of the player (pause, loop, real time, speed, time) and the runs follow.
+    // note: Render thread. It only writes requests to the stores of the engine and the Viewer, as the panels of the Simulation and Viewer tabs do.
+    class TheaterUIService
+    {
+    private:
+        using Log = Common::Log::System::Log;
+        using ObservedPlayerStore = Services::Observed::State::ObservedPlayerStore;
+        using MatchSetupService = Engine::Base::MatchSetup::System::MatchSetupService;
+        using MatchConfigStore = Engine::Match::State::MatchConfigStore;
+        using MatchCycleStore = Engine::Match::State::MatchCycleStore;
+        using MatchConfigService = Engine::Match::System::MatchConfigService;
+        using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
+        using DrawRecipeStore = Engine::Render::DrawCapture::State::DrawRecipeStore;
+        using TickStore = Bridge::Codec::Tick::State::TickStore;
+        using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
+        using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
+        using TheaterPlay = DevTools::Workbench::Theater::Type::TheaterPlay;
+        using TheaterUIStore = DevTools::Workbench::Theater::State::TheaterUIStore;
+
+    public:
+        TheaterUIService(Log& log, const ObservedPlayerStore& observedStore, TickStore& tickStore, MatchConfigStore& matchConfigStore,
+            MatchConfigService& matchConfigService, MatchCycleStore& matchCycleStore, MatchSetupService& matchSetupService, DrawCaptureStore& drawCaptureStore,
+            DrawRecipeStore& drawRecipeStore, const DirectorStore& directorStore, TheaterStore& theaterStore, TheaterUIStore& theaterUIStore);
+        ~TheaterUIService() = default;
+
+        TheaterUIService(const TheaterUIService&) = delete;
+        auto operator=(const TheaterUIService&) -> TheaterUIService& = delete;
+
+        // Takes the next step of a Play. Called every frame, with the launcher open or not, so a Play goes on with the menu closed.
+        auto Update() -> void;
+
+        // Draws the content of the tab.
+        auto Draw() -> void;
+
+    private:
+        Log& m_Log;
+        const ObservedPlayerStore& m_ObservedStore;
+        TickStore& m_TickStore;
+        MatchConfigStore& m_MatchConfigStore;
+        MatchConfigService& m_MatchConfigService;
+        MatchCycleStore& m_MatchCycleStore;
+        MatchSetupService& m_MatchSetupService;
+        DrawCaptureStore& m_DrawCaptureStore;
+        DrawRecipeStore& m_DrawRecipeStore;
+        const DirectorStore& m_DirectorStore;
+        TheaterStore& m_TheaterStore;
+        TheaterUIStore& m_TheaterUIStore;
+
+        // Draws the runs folder, the training, the configuration of its map and the filter of the runs.
+        auto DrawTraining() -> void;
+
+        // Draws Play or Stop, where the Play is and why it stopped.
+        auto DrawPlay() -> void;
+
+        // Draws the controls of the player and the runs, once they are loaded.
+        auto DrawPlayback() -> void;
+
+        // Starts a Play: forgets the runs and the emission of the last one, so the runs are read again on the map of the training.
+        auto Play() -> void;
+
+        // Ends a Play: unloads the runs, stops the emission and lets the bot be seen again. The recipe stays for the next Play.
+        auto Stop() -> void;
+
+        // Leaves a failure: the launches and the captures are counted again from 0.
+        auto Retry() -> void;
+
+        // Launches the match of the training with one bot to capture the recipe from.
+        // return: False when the configuration cannot be read.
+        auto Launch(TheaterPlay& play, const std::string& config) -> bool;
+
+        // Asks for the runs of the training, filtered by the map variant of the game.
+        auto LoadRuns() -> void;
+    };
+}

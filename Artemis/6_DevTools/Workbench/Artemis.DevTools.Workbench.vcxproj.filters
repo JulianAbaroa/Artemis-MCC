@@ -1,6 +1,24 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="Theater">
+      <UniqueIdentifier>{76053632-9981-48f5-9f48-e096d9016c12}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Theater\State">
+      <UniqueIdentifier>{787d9483-34e9-4249-9573-32a31b5cd296}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Theater\System">
+      <UniqueIdentifier>{4e7fe8b5-c3a3-42f8-abf9-637bef1dd62f}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Theater\Type">
+      <UniqueIdentifier>{dac5b7ea-acbd-4853-ba53-79dc1df96eb8}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="TheaterPlan">
+      <UniqueIdentifier>{ad15c264-252d-4253-aaf4-cd363d3a4081}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="TheaterPlan\System">
+      <UniqueIdentifier>{e17b04ae-9d52-49e4-815e-8c5d7f3a0377}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Oracle">
       <UniqueIdentifier>{f4a1cc78-f173-464d-b02d-cade56c490f7}</UniqueIdentifier>
     </Filter>
@@ -265,6 +283,27 @@
     </ClCompile>
     <ClCompile Include="Oracle\Type\DevTools.Workbench.Oracle.Type.ixx">
       <Filter>Oracle\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\State\TheaterUIStore.cpp">
+      <Filter>Theater\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\State\TheaterUIStore.ixx">
+      <Filter>Theater\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\System\TheaterUIService.cpp">
+      <Filter>Theater\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\System\TheaterUIService.ixx">
+      <Filter>Theater\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\Type\DevTools.Workbench.Theater.Type.ixx">
+      <Filter>Theater\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="TheaterPlan\System\TheaterPlan.cpp">
+      <Filter>TheaterPlan\System</Filter>
+    </ClCompile>
+    <ClCompile Include="TheaterPlan\System\TheaterPlan.ixx">
+      <Filter>TheaterPlan\System</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
