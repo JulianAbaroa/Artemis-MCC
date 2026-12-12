@@ -1,15 +1,20 @@
 module Engine.Render.DrawCapture.State;
 import :Recipe;
 
+import Common.Math.Type;
 import Engine.Render.DrawCapture.Type;
 import std;
 
 namespace
 {
+    using Common::Math::Type::Vec3;
+
     using Engine::Render::DrawCapture::Type::DrawRecipeStatus;
     using Engine::Render::DrawCapture::Type::GhostPlacement;
     using Engine::Render::DrawCapture::Type::MakeDrawSwitchKey;
     using Engine::Render::DrawCapture::Type::RecipeSwitches;
+
+    using Engine::Render::DrawCapture::Type::k_MaxClones;
 }
 
 namespace Engine::Render::DrawCapture::State
@@ -32,6 +37,28 @@ namespace Engine::Render::DrawCapture::State
     auto DrawRecipeStore::IsHideTarget() const -> bool
     {
         return m_IsHideTarget.load(std::memory_order_relaxed);
+    }
+
+    auto DrawRecipeStore::SetCount(std::uint32_t count) -> void
+    {
+        m_Count.store(std::clamp<std::uint32_t>(count, 1, k_MaxClones), std::memory_order_relaxed);
+    }
+
+    auto DrawRecipeStore::GetCount() const -> std::uint32_t
+    {
+        return m_Count.load(std::memory_order_relaxed);
+    }
+
+    auto DrawRecipeStore::SetOffset(const Vec3& offset) -> void
+    {
+        m_OffsetX.store(offset.X, std::memory_order_relaxed);
+        m_OffsetY.store(offset.Y, std::memory_order_relaxed);
+        m_OffsetZ.store(offset.Z, std::memory_order_relaxed);
+    }
+
+    auto DrawRecipeStore::GetOffset() const -> Vec3
+    {
+        return Vec3{ .X = m_OffsetX.load(std::memory_order_relaxed), .Y = m_OffsetY.load(std::memory_order_relaxed), .Z = m_OffsetZ.load(std::memory_order_relaxed) };
     }
 
     auto DrawRecipeStore::SetPlacement(GhostPlacement placement) -> void

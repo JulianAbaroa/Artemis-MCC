@@ -321,8 +321,8 @@ namespace Engine::Render::DrawCapture::System
         ++m_Counts.Emissions;
         ++m_ShapeEmissions[shape];
 
-        const std::uint32_t wanted{ m_IsTheater ? static_cast<std::uint32_t>(m_GhostFrame.Ghosts.size()) : ClampCloneCount(m_DrawCloneStore.GetCount()) };
-        const Vec3 step{ m_DrawCloneStore.GetOffset() };
+        const std::uint32_t wanted{ m_IsTheater ? static_cast<std::uint32_t>(m_GhostFrame.Ghosts.size()) : ClampCloneCount(m_DrawRecipeStore.GetCount()) };
+        const Vec3 step{ m_DrawRecipeStore.GetOffset() };
         const GhostPlacement placement{ m_DrawRecipeStore.GetPlacement() };
         m_Counts.Ghosts = wanted;
         if (m_IsTheater) m_Counts.TheaterGhosts = wanted;

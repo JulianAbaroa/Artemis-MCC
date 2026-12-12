@@ -58,7 +58,6 @@ export namespace Engine::Render::DrawCapture::System
         using TargetShape = Engine::Render::DrawCapture::Type::TargetShape;
         using TargetSources = Engine::Render::DrawCapture::Type::TargetSources;
         using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
-        using DrawCloneStore = Engine::Render::DrawCapture::State::DrawCloneStore;
         using DrawRecipeStore = Engine::Render::DrawCapture::State::DrawRecipeStore;
         using ShaderBytecodeStore = Engine::Render::DrawCapture::State::ShaderBytecodeStore;
         using RenderStore = Engine::Render::State::RenderStore;
@@ -67,10 +66,10 @@ export namespace Engine::Render::DrawCapture::System
         using SettingsStore = Services::Settings::State::SettingsStore;
 
     public:
-        DrawRecipeService(Log& log, RenderStore& renderStore, DrawCaptureStore& drawCaptureStore, DrawCloneStore& drawCloneStore, DrawRecipeStore& drawRecipeStore,
+        DrawRecipeService(Log& log, RenderStore& renderStore, DrawCaptureStore& drawCaptureStore, DrawRecipeStore& drawRecipeStore,
             ShaderBytecodeStore& shaderBytecodeStore, SettingsStore& settingsStore, PuppetRequestStore& puppetRequestStore, GhostFrameStore& ghostFrameStore,
             TargetSources sources = {}) :
-            m_Log(log), m_RenderStore(renderStore), m_DrawCaptureStore(drawCaptureStore), m_DrawCloneStore(drawCloneStore), m_DrawRecipeStore(drawRecipeStore),
+            m_Log(log), m_RenderStore(renderStore), m_DrawCaptureStore(drawCaptureStore), m_DrawRecipeStore(drawRecipeStore),
             m_ShaderBytecodeStore(shaderBytecodeStore), m_SettingsStore(settingsStore), m_PuppetRequestStore(puppetRequestStore), m_GhostFrameStore(ghostFrameStore),
             m_Sources(std::move(sources)) {}
         ~DrawRecipeService() = default;
@@ -115,7 +114,6 @@ export namespace Engine::Render::DrawCapture::System
         Log& m_Log;
         RenderStore& m_RenderStore;
         DrawCaptureStore& m_DrawCaptureStore;
-        DrawCloneStore& m_DrawCloneStore;
         DrawRecipeStore& m_DrawRecipeStore;
         ShaderBytecodeStore& m_ShaderBytecodeStore;
         SettingsStore& m_SettingsStore;

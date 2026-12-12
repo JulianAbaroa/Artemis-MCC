@@ -57,7 +57,7 @@ export namespace Engine::Render
                     .ResolveTag = [&probe = base.m_RenderProbeService](std::uint32_t tag) { return probe.ResolveTag(tag); },
                     .ResolveData = [&probe = base.m_RenderProbeService](std::uint32_t dir) { return probe.ResolveTagData(dir); },
                     .Read = [&probe = base.m_RenderProbeService](std::uintptr_t address, void* destination, std::size_t bytes) { return probe.ReadMemory(address, destination, bytes); } }),
-            m_DrawRecipeService(service.m_Log, m_RenderStore, m_DrawCaptureStore, m_DrawCloneStore, m_DrawRecipeStore, m_ShaderBytecodeStore, service.m_SettingsStore,
+            m_DrawRecipeService(service.m_Log, m_RenderStore, m_DrawCaptureStore, m_DrawRecipeStore, m_ShaderBytecodeStore, service.m_SettingsStore,
                 base.m_PuppetRequestStore, m_GhostFrameStore,
                 TargetSources{
                     .ReadMatrices = [&probe = base.m_RenderProbeService](std::uint32_t handle, auto& output) { return probe.ReadMirrorMatrices(handle, output); },

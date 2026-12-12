@@ -1105,15 +1105,15 @@ namespace DevTools::Workbench::Viewer::System
 
         bool isEmitting{ m_DrawRecipeStore.IsEmitting() };
         if (ImGui::Checkbox("Emit", &isEmitting)) m_DrawRecipeStore.SetEmitting(isEmitting);
-        StatusGuiService::ShowTooltip("Draws the recipe again in each frame, N times (the copies and the offset of the clone), without the engine drawing the original for "
+        StatusGuiService::ShowTooltip("Draws the recipe again in each frame, N times (the copies and the offset below), without the engine drawing the original for "
             "them. Not saved. It turns itself off at a map change.");
 
-        int count{ static_cast<int>(m_DrawCloneStore.GetCount()) };
-        if (ImGui::SliderInt("Recipe: copies", &count, 1, static_cast<int>(k_MaxClones))) m_DrawCloneStore.SetCount(static_cast<std::uint32_t>(count));
+        int count{ static_cast<int>(m_DrawRecipeStore.GetCount()) };
+        if (ImGui::SliderInt("Recipe: copies", &count, 1, static_cast<int>(k_MaxClones))) m_DrawRecipeStore.SetCount(static_cast<std::uint32_t>(count));
 
-        const Vec3 offset{ m_DrawCloneStore.GetOffset() };
+        const Vec3 offset{ m_DrawRecipeStore.GetOffset() };
         std::array<float, 3> values{ offset.X, offset.Y, offset.Z };
-        if (ImGui::InputFloat3("Recipe: offset (wu)", values.data(), "%.2f")) m_DrawCloneStore.SetOffset(Vec3{ .X = values[0], .Y = values[1], .Z = values[2] });
+        if (ImGui::InputFloat3("Recipe: offset (wu)", values.data(), "%.2f")) m_DrawRecipeStore.SetOffset(Vec3{ .X = values[0], .Y = values[1], .Z = values[2] });
 
         const bool isGrid{ m_DrawRecipeStore.GetPlacement() == GhostPlacement::Grid };
         if (ImGui::RadioButton("Line", !isGrid)) m_DrawRecipeStore.SetPlacement(GhostPlacement::Line);

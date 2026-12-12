@@ -434,6 +434,22 @@ TEST(DrawRecipeTests, TheStatusAveragesTheFramesAndTheNamesAreKnown)
     EXPECT_EQ(DescribeRecipeState(RecipeState::NoRecipe), "on, no recipe");
 }
 
+TEST(DrawRecipeTests, TheStoreKeepsTheGhostCountClampedAndTheOffset)
+{
+    DrawRecipeStore store{};
+    EXPECT_EQ(store.GetCount(), 1u);
+    EXPECT_FLOAT_EQ(store.GetOffset().X, 1.0f);
+    EXPECT_FLOAT_EQ(store.GetOffset().Y, 0.0f);
+
+    store.SetCount(500);
+    store.SetOffset(Vec3{ .X = 0.5f, .Y = 2.0f, .Z = -1.0f });
+    EXPECT_EQ(store.GetCount(), 256u);
+    store.SetCount(0);
+    EXPECT_EQ(store.GetCount(), 1u);
+    EXPECT_FLOAT_EQ(store.GetOffset().Y, 2.0f);
+    EXPECT_FLOAT_EQ(store.GetOffset().Z, -1.0f);
+}
+
 TEST(DrawRecipeTests, TheStoresKeepTheRequestsAndHandOverTheCaptureOnce)
 {
     DrawRecipeStore store{};

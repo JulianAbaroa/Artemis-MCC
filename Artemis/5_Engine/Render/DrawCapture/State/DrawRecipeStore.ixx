@@ -1,10 +1,13 @@
 export module Engine.Render.DrawCapture.State:Recipe;
 
+import Common.Math.Type;
 import Engine.Render.DrawCapture.Type;
 import std;
 
 namespace
 {
+    using Common::Math::Type::Vec3;
+
     using Engine::Render::DrawCapture::Type::DrawRecipeStatus;
     using Engine::Render::DrawCapture::Type::GhostPlacement;
     using Engine::Render::DrawCapture::Type::RecipeSwitches;
@@ -15,7 +18,7 @@ namespace
 export namespace Engine::Render::DrawCapture::State
 {
     // What the recipe emission shares between the panel, the hooks and the render thread (TEMPORAL RE-G2d.B, D425): whether it emits, whether it hides the
-    // target, and the status the panel shows. The number of ghosts and the offset are the ones of the clone (DrawCloneStore).
+    // target, how many ghosts and how far apart, and the status the panel shows.
     // note: The two requests are atomics, read by the hooks without a lock. The status has a mutex. Nothing here is saved in the settings.
     class DrawRecipeStore
     {
@@ -34,7 +37,15 @@ export namespace Engine::Render::DrawCapture::State
         auto SetHideTarget(bool isHidden) -> void;
         auto IsHideTarget() const -> bool;
 
-        // Where the ghosts go (IN.1): on a line (default) or on a grid. The count and the offset are the ones of the clone.
+        // Ghosts of the recipe outside the theater, kept between 1 and k_MaxClones.
+        auto SetCount(std::uint32_t count) -> void;
+        auto GetCount() const -> std::uint32_t;
+
+        // Offset between a ghost and the next, in world units: ghost i is moved by i times it.
+        auto SetOffset(const Vec3& offset) -> void;
+        auto GetOffset() const -> Vec3;
+
+        // Where the ghosts go (IN.1): on a line (default) or on a grid.
         auto SetPlacement(GhostPlacement placement) -> void;
         auto GetPlacement() const -> GhostPlacement;
 
@@ -70,6 +81,10 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<bool> m_IsHideTarget{ false };
         std::atomic<bool> m_IsShaderDumpRequested{ false };
         std::atomic<bool> m_IsInstanced{ false };
+        std::atomic<std::uint32_t> m_Count{ 1 };
+        std::atomic<float> m_OffsetX{ 1.0f };
+        std::atomic<float> m_OffsetY{ 0.0f };
+        std::atomic<float> m_OffsetZ{ 0.0f };
         std::atomic<GhostPlacement> m_Placement{ GhostPlacement::Line };
         std::atomic<std::uint32_t> m_MissingHooks{ k_RecipeAllHooks };
         std::atomic<std::uint64_t> m_SwitchVersion{ 0 };
