@@ -1022,6 +1022,15 @@ namespace DevTools::Workbench::Viewer::System
         m_PuppetRequestStore.SetSourceBiped(followed ? followed->BipedHandle : k_NoHandle);
     }
 
+    auto ViewerUIService::ChooseFlagInView() -> std::uint32_t
+    {
+        const auto tick{ m_TickStore.Acquire() };
+        const Players* players{ tick && tick->Players ? tick->Players.get() : nullptr };
+        const Player* followed{ FindFollowed(players, m_ObservedStore.Get()) };
+        return tick && tick->ObjectiveDetails
+            ? ChooseRecipeFlag(*tick->ObjectiveDetails, followed ? std::optional<Vec3>{ followed->CameraPosition } : std::nullopt) : k_NoHandle;
+    }
+
     auto ViewerUIService::DrawDrawCapture() -> void
     {
         ImGui::SeparatorText("Draw capture (temporary)");
@@ -1034,6 +1043,15 @@ namespace DevTools::Workbench::Viewer::System
         ImGui::EndDisabled();
         StatusGuiService::ShowTooltip("Draws three frames of the same scene (the followed player, then hidden, then shown again) and writes the draw calls of the player to "
             "a file in the Captures folder of the Artemis folder. Keep the camera still. Needs the object_hide function of the engine.");
+
+        // P8 (flag cloth): the same capture of the flag, to see how the game draws its cloth (the draws that go away with the flag hidden).
+        {
+            const std::uint32_t flag{ this->ChooseFlagInView() };
+            DisabledScope disabled{ isRunning || flag == k_NoHandle, "A capture is running, or no flag is on its stand or dropped in this match." };
+            if (ImGui::Button("Capture draws: flag vs hidden")) m_DrawCaptureStore.Request(flag);
+            disabled.Tooltip("The same capture with the flag nearest to the camera (on its stand, else dropped) as the target, to measure how its cloth is drawn. "
+                "Keep the flag and its cloth in view and the camera still.");
+        }
 
         if (isRunning)
         {
@@ -1109,11 +1127,7 @@ namespace DevTools::Workbench::Viewer::System
         if (status.HasRecipe)
         {
             // The flag that a ghost carries is not in the recipe of a bot: it is captured on its own and added to the recipe (only the pole, the cloth does not match a palette)
-            const auto tick{ m_TickStore.Acquire() };
-            const Players* players{ tick && tick->Players ? tick->Players.get() : nullptr };
-            const Player* followed{ FindFollowed(players, m_ObservedStore.Get()) };
-            const std::uint32_t flag{ tick && tick->ObjectiveDetails
-                ? ChooseRecipeFlag(*tick->ObjectiveDetails, followed ? std::optional<Vec3>{ followed->CameraPosition } : std::nullopt) : k_NoHandle };
+            const std::uint32_t flag{ this->ChooseFlagInView() };
             const bool isCapturing{ IsCaptureRunning(m_DrawCaptureStore.GetStatus().State) };
 
             DisabledScope disabled{ isCapturing || flag == k_NoHandle, "A capture is running, or no flag is on its stand or dropped in this match." };

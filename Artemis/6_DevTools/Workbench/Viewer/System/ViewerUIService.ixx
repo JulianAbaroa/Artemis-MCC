@@ -137,6 +137,10 @@ export namespace DevTools::Workbench::Viewer::System
         // the tick has no such player.
         auto PublishPuppetSource() -> void;
 
+        // The flag nearest to the camera of the followed player (on its stand, else dropped, ChooseRecipeFlag), which the recipe and the capture of the flag take.
+        // k_NoHandle when the tick has no objectives or no such flag.
+        auto ChooseFlagInView() -> std::uint32_t;
+
         // The button of the draw capture (TEMPORAL RE-G2a) with its state and the file it wrote.
         auto DrawDrawCapture() -> void;
         auto DrawDrawRecipe() -> void;
