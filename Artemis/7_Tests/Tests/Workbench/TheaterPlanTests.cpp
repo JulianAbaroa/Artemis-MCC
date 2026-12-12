@@ -235,15 +235,18 @@ TEST(TheaterPlanTests, AMissingFolderHasNoTraining)
     EXPECT_TRUE(ListTrainings(std::filesystem::temp_directory_path() / "artemis_theater_missing_folder").empty());
 }
 
-TEST(TheaterPlanTests, TheMapIsTheSavedOneElseTheConfigurationNamedAsTheMapOfTheRuns)
+TEST(TheaterPlanTests, TheMapIsTheConfigurationNamedAsTheMapOfTheRunsElseTheSavedOne)
 {
     const std::vector<std::string> configs{ "Map B4", "Map B6" };
 
-    EXPECT_EQ(ChooseMapConfig("Map B4", "Map B6", configs), "Map B4");
-    EXPECT_EQ(ChooseMapConfig(k_RunningMatchConfig, "Map B6", configs), "");
-
-    // Nothing saved: the configuration of the runs, when one has their name.
+    // The runs name a configuration: it wins over the saved one.
+    EXPECT_EQ(ChooseMapConfig("Map B4", "Map B6", configs), "Map B6");
+    EXPECT_EQ(ChooseMapConfig(k_RunningMatchConfig, "Map B6", configs), "Map B6");
     EXPECT_EQ(ChooseMapConfig("", "Map B6", configs), "Map B6");
-    EXPECT_EQ(ChooseMapConfig("", "Map M.1", configs), "");
+
+    // Runs without a name, or on a map no configuration is named as: the saved one.
+    EXPECT_EQ(ChooseMapConfig("Map B4", "", configs), "Map B4");
+    EXPECT_EQ(ChooseMapConfig("Map B4", "Map M.1", configs), "Map B4");
+    EXPECT_EQ(ChooseMapConfig(k_RunningMatchConfig, "", configs), "");
     EXPECT_EQ(ChooseMapConfig("", "", configs), "");
 }

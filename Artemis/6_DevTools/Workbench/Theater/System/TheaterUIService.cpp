@@ -75,14 +75,6 @@ namespace
     // The map combo entry that launches nothing: the match the user started.
     constexpr const char* k_NoConfigLabel{ "(the match that runs now)" };
 
-    // return: The map combo entry of the map of the runs (nothing saved for the training): the configuration it launches, or why it launches none.
-    auto RunsConfigLabel(std::string_view runsMapVariant, bool isConfig) -> std::string
-    {
-        if (runsMapVariant.empty()) return std::string{ "(of the runs: they have no map name, the match that runs now)" };
-        if (!isConfig) return std::format("(of the runs: {} is not a recorded configuration, the match that runs now)", runsMapVariant);
-        return std::format("{} (of the runs)", runsMapVariant);
-    }
-
     // return: The training of that name, or null.
     auto FindTraining(const std::vector<TheaterTraining>& trainings, std::string_view name) -> const TheaterTraining*
     {
@@ -253,32 +245,39 @@ namespace DevTools::Workbench::Theater::System
             const std::string runsMapVariant{ chosen ? this->FindRunsMapVariant(*chosen) : std::string{} };
             const std::vector<std::string>& configNames{ m_TheaterUIStore.GetConfigNames() };
             const bool isRunsConfig{ !runsMapVariant.empty() && std::ranges::find(configNames, runsMapVariant) != configNames.end() };
-            const std::string runsLabel{ RunsConfigLabel(runsMapVariant, isRunsConfig) };
-
-            const std::string config{ m_TheaterUIStore.GetMapConfig(training) };
-            const bool isRunning{ config == k_RunningMatchConfig };
-            const std::string mapPreview{ config.empty() ? runsLabel : isRunning ? std::string{ k_NoConfigLabel } : config };
-            const bool isComboOpen{ ImGui::BeginCombo("Map", mapPreview.c_str()) };
-
-            // The folder is read each time the list opens, as the Simulation tab does.
-            if (isComboOpen && !m_TheaterUIStore.IsConfigComboOpen()) m_TheaterUIStore.SetConfigNames(m_MatchConfigService.ListConfigs());
-            m_TheaterUIStore.SetConfigComboOpen(isComboOpen);
-
-            if (isComboOpen)
+            if (isRunsConfig)
             {
-                if (ImGui::Selectable(runsLabel.c_str(), config.empty())) m_TheaterUIStore.SetMapConfig(training, {});
-                if (ImGui::Selectable(k_NoConfigLabel, isRunning)) m_TheaterUIStore.SetMapConfig(training, std::string{ k_RunningMatchConfig });
-
-                for (const std::string& name : m_TheaterUIStore.GetConfigNames())
-                {
-                    if (ImGui::Selectable(name.c_str(), name == config)) m_TheaterUIStore.SetMapConfig(training, name);
-                }
-
-                ImGui::EndCombo();
+                ImGui::Text("Map: %s", runsMapVariant.c_str());
+                playing.Tooltip("The map the runs were recorded on. Play leaves another match and launches the recorded configuration of that name from the "
+                    "custom games lobby.");
             }
-            playing.Tooltip("The recorded configuration the match of this training is launched with. Play leaves another match and launches this one from the "
-                "custom games lobby. (of the runs): the configuration named as the map the runs were recorded on, when there is one (runs recorded before the "
-                "recorder saved the name have none). (the match that runs now): nothing is launched. Saved for each training.");
+            else
+            {
+                if (!runsMapVariant.empty()) ImGui::TextDisabled("The runs were recorded on %s, and no recorded configuration has that name.", runsMapVariant.c_str());
+
+                const std::string config{ m_TheaterUIStore.GetMapConfig(training) };
+                const bool isRunning{ config.empty() || config == k_RunningMatchConfig };
+                const bool isComboOpen{ ImGui::BeginCombo("Map", isRunning ? k_NoConfigLabel : config.c_str()) };
+
+                // The folder is read each time the list opens, as the Simulation tab does.
+                if (isComboOpen && !m_TheaterUIStore.IsConfigComboOpen()) m_TheaterUIStore.SetConfigNames(m_MatchConfigService.ListConfigs());
+                m_TheaterUIStore.SetConfigComboOpen(isComboOpen);
+
+                if (isComboOpen)
+                {
+                    if (ImGui::Selectable(k_NoConfigLabel, isRunning)) m_TheaterUIStore.SetMapConfig(training, {});
+
+                    for (const std::string& name : m_TheaterUIStore.GetConfigNames())
+                    {
+                        if (ImGui::Selectable(name.c_str(), name == config)) m_TheaterUIStore.SetMapConfig(training, name);
+                    }
+
+                    ImGui::EndCombo();
+                }
+                playing.Tooltip("Only for runs recorded before the recorder saved the map name, or on a map no recorded configuration is named as: the "
+                    "recorded configuration the match of this training is launched with. Play leaves another match and launches this one from the custom "
+                    "games lobby. (the match that runs now): nothing is launched. Saved for each training.");
+            }
         }
 
         if (!ImGui::TreeNode("Runs filter")) return;
