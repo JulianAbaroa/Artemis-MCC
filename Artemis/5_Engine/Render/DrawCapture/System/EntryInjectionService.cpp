@@ -49,7 +49,10 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxPaletteMatrices;
     using Engine::Render::DrawCapture::Type::k_ObjectScaleRva;
     using Engine::Render::DrawCapture::Type::k_PaletteCacheRva;
+    using Engine::Render::DrawCapture::Type::k_MaxPaletteRegions;
     using Engine::Render::DrawCapture::Type::k_PaletteCountOffset;
+    using Engine::Render::DrawCapture::Type::k_PaletteRegionBytes;
+    using Engine::Render::DrawCapture::Type::k_PaletteRegionsOffset;
     using Engine::Render::DrawCapture::Type::k_PaletteAlignment;
     using Engine::Render::DrawCapture::Type::k_PaletteFrameRva;
     using Engine::Render::DrawCapture::Type::k_PaletteFrameShift;
@@ -94,6 +97,24 @@ namespace
     auto Distance(const Vec3& a, const Vec3& b) -> float
     {
         return std::hypot(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
+    }
+
+    // return: The matrices of the palette at the address of an entry of that many regions: the end of the last range of matrices of its regions, or the
+    // count at +0 for an entry with no region.
+    auto PaletteMatrices(std::uintptr_t palette, std::int32_t regions) -> std::uint32_t
+    {
+        if (regions <= 0) return ReadValue<std::uint16_t>(palette + k_PaletteCountOffset);
+
+        std::int32_t matrices{ 0 };
+        for (std::int32_t region{ 0 }; region < (std::min)(regions, k_MaxPaletteRegions); ++region)
+        {
+            const std::uintptr_t range{ palette + k_PaletteRegionsOffset + static_cast<std::uintptr_t>(region) * k_PaletteRegionBytes };
+            const auto first{ ReadValue<std::int16_t>(range) };
+            const auto count{ ReadValue<std::uint16_t>(range + sizeof(std::int16_t)) };
+            if (first >= 0 && count > 0) matrices = (std::max)(matrices, first + static_cast<std::int32_t>(count));
+        }
+
+        return static_cast<std::uint32_t>(matrices);
     }
 
     // return: The bytes of a palette of that many matrices.
@@ -281,15 +302,16 @@ namespace Engine::Render::DrawCapture::System
             const std::uint32_t offset{ palette & k_PaletteIndexMask };
             if (offset + k_PaletteMatricesOffset > k_PalettePriorityLimit) continue;
 
-            const auto matrices{ ReadValue<std::uint16_t>(cache + offset + k_PaletteCountOffset) };
+            const std::int32_t regions{ ReadValue<std::int32_t>(entry + k_EntryRegionCountOffset) };
+            const std::uint32_t matrices{ PaletteMatrices(cache + offset, regions) };
             if (matrices == 0 || matrices > k_MaxPaletteMatrices || offset + PaletteBytes(matrices) > k_PalettePriorityLimit) continue;
 
             const std::uintptr_t first{ cache + offset + k_PaletteMatricesOffset };
             candidates.push_back(EntryCandidate{
                 .Index = index,
                 .Model = ReadValue<std::uint16_t>(entry + k_EntryModelOffset),
-                .Regions = ReadValue<std::int32_t>(entry + k_EntryRegionCountOffset),
-                .Matrices = matrices,
+                .Regions = regions,
+                .Matrices = static_cast<std::uint16_t>(matrices),
                 .HasSecondPalette = ReadValue<std::uint32_t>(entry + k_EntrySecondPaletteOffset) != k_NoPalette,
                 .Position = Vec3{
                     .X = ReadValue<float>(first + sizeof(float) * k_PaletteTranslationFloats[0]),
@@ -319,7 +341,8 @@ namespace Engine::Render::DrawCapture::System
             if (palette != k_NoPalette && (palette & k_PaletteIndexMask) + k_PaletteMatricesOffset <= k_PalettePriorityLimit)
             {
                 const std::uintptr_t first{ cache + (palette & k_PaletteIndexMask) + k_PaletteMatricesOffset };
-                place = std::format("{} matrices at {:.2f} {:.2f} {:.2f}", ReadValue<std::uint16_t>(cache + (palette & k_PaletteIndexMask) + k_PaletteCountOffset),
+                place = std::format("{} matrices at {:.2f} {:.2f} {:.2f}", PaletteMatrices(cache + (palette & k_PaletteIndexMask),
+                    ReadValue<std::int32_t>(entry + k_EntryRegionCountOffset)),
                     ReadValue<float>(first + sizeof(float) * k_PaletteTranslationFloats[0]), ReadValue<float>(first + sizeof(float) * k_PaletteTranslationFloats[1]),
                     ReadValue<float>(first + sizeof(float) * k_PaletteTranslationFloats[2]));
             }
@@ -349,10 +372,17 @@ namespace Engine::Render::DrawCapture::System
             return -1;
         }
 
-        // The same model as last time nearest to where it was, so two objects of the same size do not take turns from one call to the next.
+        // The same model as last time nearest to where it was, so two objects of the same size do not take turns from one call to the next. While it is out of
+        // view nothing is drawn (taking whatever else is visible drew copies of the pieces of the map).
         const EntryCandidate* chosen{ &candidates.front() };
         if (m_LastModel)
         {
+            if (std::ranges::find(candidates, *m_LastModel, &EntryCandidate::Model) == candidates.end())
+            {
+                m_Status.Note = std::format("The source (model {}) is not visible in this pass.", *m_LastModel);
+                return -1;
+            }
+
             float nearest{ (std::numeric_limits<float>::max)() };
             for (const EntryCandidate& candidate : candidates)
             {
@@ -433,7 +463,7 @@ namespace Engine::Render::DrawCapture::System
             const std::uintptr_t entry{ module + k_RenderEntryTableRva + static_cast<std::uintptr_t>(index) * k_RenderEntryStride };
             const auto paletteIndex{ ReadValue<std::uint32_t>(entry + k_EntryPaletteOffset) };
             const std::uintptr_t palette{ module + k_PaletteCacheRva + (paletteIndex & k_PaletteIndexMask) };
-            const std::uint32_t bytes{ PaletteBytes(ReadValue<std::uint16_t>(palette + k_PaletteCountOffset)) };
+            const std::uint32_t bytes{ PaletteBytes(PaletteMatrices(palette, ReadValue<std::int32_t>(entry + k_EntryRegionCountOffset))) };
 
             GroupMember member{ .Index = index, .Palette = paletteIndex, .RenderState = ReadValue<std::uintptr_t>(entry + k_EntryRenderStateOffset) };
             member.PaletteBytes.resize(bytes);
@@ -508,7 +538,10 @@ namespace Engine::Render::DrawCapture::System
             return;
         }
 
+        // The pass list sets the two scale floats from the render state of the entry before it draws it, and puts them back after. The values of the engine
+        // are kept to put them back here too.
         const std::uintptr_t scale{ module + k_ObjectScaleRva };
+        const std::array<float, 2> engineScale{ ReadValue<float>(scale), ReadValue<float>(scale + sizeof(float)) };
         const steady_clock::time_point start{ steady_clock::now() };
         std::optional<std::uint16_t> scaledMember{};
 
@@ -516,7 +549,6 @@ namespace Engine::Render::DrawCapture::System
         {
             const GroupMember& member{ m_Members[injected.Member] };
 
-            // The pass list sets the two scale floats from the render state of the entry before it draws it, and puts them back after.
             if (scaledMember != injected.Member)
             {
                 scaledMember = injected.Member;
@@ -532,8 +564,8 @@ namespace Engine::Render::DrawCapture::System
             ++m_Status.ModelCalls;
         }
 
-        WriteValue<float>(scale, k_NeutralScale);
-        WriteValue<float>(scale + sizeof(float), k_NeutralScale);
+        WriteValue<float>(scale, engineScale[0]);
+        WriteValue<float>(scale + sizeof(float), engineScale[1]);
 
         m_Status.Microseconds += duration<float, micro>(steady_clock::now() - start).count();
         m_Status.SourceIndex = source;
@@ -569,6 +601,9 @@ namespace Engine::Render::DrawCapture::System
         m_Status.OuterMarkDepth = *m_OuterMarkDepth;
 
         const std::optional<InjectionPass> injectionPass{ EntryInjectionService::ToInjectionPass(pass) };
+        // Turning the injection off lets the next one choose its source again.
+        if (!m_Store.IsInjecting()) m_LastModel.reset();
+
         const bool isWanted{ m_Store.IsInjecting() && injectionPass && m_Store.IsPassEnabled(*injectionPass) && EntryInjectionService::IsWorldPass(outer) };
         if (isWanted && !isOuter) ++m_Status.BatchCalls;
 

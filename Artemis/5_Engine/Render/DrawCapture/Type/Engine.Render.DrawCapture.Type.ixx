@@ -1628,9 +1628,13 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint32_t k_PaletteLimit{ 0x30C00 };
     inline constexpr std::uint32_t k_PalettePriorityLimit{ 0x35C00 };
 
-    // A palette: u16 count of matrices at +0, the regions (s16 first, u16 count) from +8, the matrices from +0x48. A matrix is a float3x4 by rows: the
-    // translation is the fourth float of each row.
+    // A palette: a u16 at +0 (the matrix count only for a model of one region: a biped of 15 regions has 1 there), the matrices of each region (s16
+    // first, u16 count, the region index of the entry) from +8, at most k_MaxPaletteRegions, the matrices from +0x48 (0x29A0E4 uploads the ones of the
+    // region it draws). A matrix is a float3x4 by rows: the translation is the fourth float of each row.
     inline constexpr std::uint32_t k_PaletteCountOffset{ 0x00 };
+    inline constexpr std::uint32_t k_PaletteRegionsOffset{ 0x08 };
+    inline constexpr std::uint32_t k_PaletteRegionBytes{ 0x04 };
+    inline constexpr std::int32_t k_MaxPaletteRegions{ 16 };
     inline constexpr std::uint32_t k_PaletteMatricesOffset{ 0x48 };
     inline constexpr std::uint32_t k_PaletteMatrixBytes{ 0x30 };
     inline constexpr std::array<std::size_t, 3> k_PaletteTranslationFloats{ 3, 7, 11 };
