@@ -882,6 +882,9 @@ export namespace Engine::Render::DrawCapture::Type
 
         // How far the translation of the palette is from the one of node 0, in wu (for the log).
         float Distance{ 0.0f };
+
+        // The inverse of the skin of node 0 (the place of a part whose vertices are in world space, WorldPlace of RecipeDraw).
+        SkinMatrix Inverse{};
     };
 
     // ---- TEMPORAL RE-G2d.B (D425): the recipe of each draw of the target, emitted without the engine drawing the original ----
@@ -1088,6 +1091,11 @@ export namespace Engine::Render::DrawCapture::Type
         // P8 (flag cloth): a palette that follows node 0 of its object at a fixed place (MatchAttachedPalette): the emitter writes the skin of node 0 times this.
         std::optional<SkinMatrix> Attachment{};
 
+        // P8 (2026-12-13): for an attached plain draw whose vertices come from a buffer the game writes every frame (the cloth, simulated by the CPU of the game
+        // in world space, with a vertex shader that reads no palette), the inverse of the skin of node 0 at capture. With our cloth shader (WorldClothShaders) the
+        // emitter writes the skin of node 0 of the ghost times this, which moves the captured vertices from the flag at capture to the flag of the ghost.
+        std::optional<SkinMatrix> WorldPlace{};
+
         // P8: the vertex buffer slots whose copy was made from a buffer the game writes every frame (the ring buffer of a cloth), a bit per slot. Those are
         // drawn from the copy whatever the class of the slot.
         std::uint32_t StreamedVertexSlots{ 0 };
@@ -1236,6 +1244,7 @@ export namespace Engine::Render::DrawCapture::Type
         bool IsLayoutLive{ false };
         bool IsVertexShaderLive{ false };
         bool IsPixelShaderLive{ false };
+        bool IsWorldPlaced{ false };
     };
 
     struct Recipe
@@ -1422,6 +1431,15 @@ export namespace Engine::Render::DrawCapture::Type
         InstanceFallback Reason{ InstanceFallback::None };
 
         // Set only by the call that made the entry: the caller logs the refusals once.
+        bool IsNew{ false };
+        std::string Detail{};
+    };
+
+    // P8 (flag cloth): what WorldClothShaders gives for a vertex shader of the game: ours when it can take its place, else null, why, and whether this call made
+    // the entry (the caller logs once).
+    struct WorldClothShader
+    {
+        ID3D11VertexShader* Shader{ nullptr };
         bool IsNew{ false };
         std::string Detail{};
     };

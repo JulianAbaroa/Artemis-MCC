@@ -183,6 +183,12 @@
     <ClCompile Include="DrawCapture\System\DrawInstanceVariants.ixx">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawWorldCloth.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\DrawWorldCloth.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
     <ClCompile Include="DrawCapture\System\DrawGpuTiming.cpp">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>

@@ -142,6 +142,9 @@ export namespace DevTools::Workbench::Theater::Type
         bool IsCaptureAsked{ false };
         std::chrono::steady_clock::time_point CaptureAskedAt{};
         std::uint32_t CaptureFailures{ 0 };
+        // The bot the recipe would be captured from and when it was first seen: it is captured only once its spawn effect is over (k_SpawnSettleDelay).
+        std::uint32_t TargetSeen{ 0xFFFFFFFF };
+        std::chrono::steady_clock::time_point TargetSeenAt{};
         bool IsFlagTried{ false };
         // The classes of object tried this Play, the class whose capture waits to be judged (0 for none), when it was asked for, and when the live objects were
         // last looked over for a class.
@@ -182,6 +185,10 @@ export namespace DevTools::Workbench::Theater::Type
 
     // Nearer than this to the camera (world units) an object is not captured as a class: it is the one the camera follows or what it holds.
     inline constexpr float k_ClassMinDistance{ 1.5f };
+
+    // How long the bot must have been there before the recipe is captured from it: while it spawns the game draws the spawn effect on it, and a recipe captured
+    // then keeps that effect (the light blue trail on the ghosts, 2026-12-13).
+    inline constexpr std::chrono::milliseconds k_SpawnSettleDelay{ 4000 };
 
     // How long after asking for a capture its result is judged: the capture takes a few frames and the store shows the old state until it starts.
     inline constexpr std::chrono::milliseconds k_CaptureJudgeDelay{ 1500 };

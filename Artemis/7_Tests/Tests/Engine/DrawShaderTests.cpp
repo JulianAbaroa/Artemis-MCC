@@ -23,6 +23,8 @@ namespace
     using Engine::Render::DrawCapture::System::CollectRecipeShaders;
     using Engine::Render::DrawCapture::System::DescribeShaderBytecode;
     using Engine::Render::DrawCapture::System::FormatShaderDump;
+    using Engine::Render::DrawCapture::System::HaveSameSignatures;
+    using Engine::Render::DrawCapture::System::k_WorldClothSource;
     using Engine::Render::DrawCapture::System::ShaderCompiler;
     using Engine::Render::DrawCapture::Type::DrawKind;
     using Engine::Render::DrawCapture::Type::Recipe;
@@ -312,4 +314,41 @@ TEST(DrawShaderTests, TheCompilerGivesTheConstantBufferSlotAndTheInputsOfAShader
     // Bytes that are not a shader do not stop the dump.
     const auto bad{ compiler.Describe(Bytes(40, 1)) };
     EXPECT_NE(bad.Reflection.find("D3DReflect failed"), std::string::npos);
+}
+
+// P8 (flag cloth): our cloth shader compiles and has the inputs and outputs of the one of the game (written here from its disassembly, IN1 of 2026-12-13: world
+// space positions, no palette), so it can take its place; a shader with other inputs cannot.
+TEST(DrawShaderTests, WorldClothShaderHasTheSignaturesOfTheGameCloth)
+{
+    const std::string game{ R"(
+cbuffer ViewVS : register(b0) { float4 ViewRows[9]; };
+struct VertexIn { float4 Position : POSITION0; float2 Uv : TEXCOORD0; float3 Normal : NORMAL0; float3 Tangent : TANGENT0; };
+struct VertexOut { float4 Position : SV_Position; float Clip : SV_ClipDistance0; float2 Uv : TEXCOORD0; float3 Normal : TEXCOORD1; float3 Binormal : TEXCOORD2;
+    float3 Tangent : TEXCOORD3; float3 ToCamera : TEXCOORD4; };
+VertexOut main(VertexIn input)
+{
+    const float4 world = float4(input.Position.xyz, 1.0);
+    VertexOut output;
+    output.Position = float4(dot(world, ViewRows[0]), dot(world, ViewRows[1]), dot(world, ViewRows[2]), dot(world, ViewRows[3]));
+    output.Clip = dot(output.Position, ViewRows[8]);
+    output.Uv = input.Uv;
+    output.Normal = input.Normal;
+    const float3 binormal = cross(input.Normal, input.Tangent) * (input.Position.w * 2.0 - 1.0);
+    const float length2 = dot(binormal, binormal);
+    output.Binormal = length2 > 0.0 ? binormal * rsqrt(length2) : float3(0.0, 0.0, 0.0);
+    output.Tangent = input.Tangent;
+    output.ToCamera = ViewRows[7].xyz - world.xyz;
+    return output;
+}
+)" };
+
+    const std::vector<std::byte> original{ Compile(game) };
+    const std::vector<std::byte> ours{ Compile(k_WorldClothSource) };
+    const std::vector<std::byte> other{ Compile(MakeSkinSource(0)) };
+    if (original.empty() || other.empty()) GTEST_SKIP() << "No d3dcompiler_47.dll.";
+
+    ASSERT_FALSE(ours.empty()) << "Our cloth shader does not compile.";
+    EXPECT_TRUE(HaveSameSignatures(original, ours));
+    EXPECT_FALSE(HaveSameSignatures(original, other));
+    EXPECT_FALSE(HaveSameSignatures(original, std::vector<std::byte>(64)));
 }

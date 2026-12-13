@@ -14,5 +14,6 @@ export import :RecipeObjects;
 export import :GpuTiming;
 export import :ShaderDump;
 export import :InstanceVariants;
+export import :WorldCloth;
 export import :TheaterGhosts;
 export import :RecipeService;

@@ -534,6 +534,7 @@ namespace Engine::Render::DrawCapture::System
             // plain draws (effects) to the knife or the sheath put a part of the armor and a glow on every ghost where they do not belong.
             PaletteMatch match{};
             std::optional<SkinMatrix> attachment{};
+            std::optional<SkinMatrix> worldPlace{};
             if (!isPlain) match = MatchPaletteSet(objects, AsBytes(bytes->second));
             else if (targetObject != objects.end())
             {
@@ -543,6 +544,7 @@ namespace Engine::Render::DrawCapture::System
                 {
                     match = PaletteMatch{ .IsMatch = true, .List = 0, .Count = 1, .Object = static_cast<std::int32_t>(index) };
                     attachment = attached.Local;
+                    worldPlace = attached.Inverse;
                     note->IsAttached = true;
                     note->Distance = attached.Distance;
                 }
@@ -609,6 +611,7 @@ namespace Engine::Render::DrawCapture::System
             draw.ObjectHandle = objects[static_cast<std::size_t>(match.Object)].Handle;
             draw.List = match.List;
             draw.Attachment = attachment;
+            if (draw.StreamedVertexSlots != 0) draw.WorldPlace = worldPlace;
 
             // P6, team color: a pixel cb0 of our own (a whole write) that holds the team color of the target keeps its bytes, so a ghost of another team is drawn
             // with a copy of it in its own color.
@@ -640,6 +643,7 @@ namespace Engine::Render::DrawCapture::System
                 note->IsLayoutLive = data.Live.IsInputLayout;
                 note->IsVertexShaderLive = data.Live.IsVertexShader;
                 note->IsPixelShaderLive = data.Live.IsPixelShader;
+                note->IsWorldPlaced = draw.WorldPlace.has_value();
             }
 
             recipe.CopyBytes += added;

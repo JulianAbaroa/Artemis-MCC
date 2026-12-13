@@ -7,6 +7,7 @@ export module Engine.Render.DrawCapture.System:RecipeService;
 
 import :GpuTiming;
 import :InstanceVariants;
+import :WorldCloth;
 
 import Common.Engine.Type;
 import Common.Log.System;
@@ -140,6 +141,7 @@ export namespace Engine::Render::DrawCapture::System
         // IN.1 C: the buffer of 4096 float4 the palettes of a batch of ghosts go in, and the patched vertex shaders.
         ComPtr<ID3D11Buffer> m_InstanceBuffer{};
         InstanceVariants m_Variants{};
+        WorldClothShaders m_WorldCloth{};
         bool m_IsInstanceBufferFailed{ false };
         std::vector<std::byte> m_Scratch{};
 

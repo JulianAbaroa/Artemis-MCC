@@ -37,6 +37,7 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostPlacement;
     using Engine::Render::DrawCapture::Type::InstanceFallback;
     using Engine::Render::DrawCapture::Type::InstanceVariant;
+    using Engine::Render::DrawCapture::Type::WorldClothShader;
     using Engine::Render::DrawCapture::Type::PaletteList;
     using Engine::Render::DrawCapture::Type::PlainDrawNote;
     using Engine::Render::DrawCapture::Type::Recipe;
@@ -437,6 +438,22 @@ namespace Engine::Render::DrawCapture::System
                     continue;
                 }
 
+                // P8 (2026-12-13): a cloth whose vertices are in world space is drawn with our cloth shader, which moves them by the palette from the flag at
+                // capture to the flag of each ghost. Without it (logged once per shader) it is drawn as captured, where the flag was.
+                ID3D11VertexShader* worldShader{ nullptr };
+                if (draw.WorldPlace.has_value())
+                {
+                    const WorldClothShader world{ m_WorldCloth.Get(m_RenderStore.GetDevice(), m_ShaderBytecodeStore, draw.VertexShader.Get()) };
+                    worldShader = world.Shader;
+                    if (world.IsNew)
+                    {
+                        if (worldShader != nullptr) m_Log.Message("[DrawRecipeService] INFO: The cloth of {} vertices is drawn with our cloth shader, moved with the flag of each ghost.", draw.Arguments.Count);
+                        else m_Log.Message("[DrawRecipeService] WARNING: The cloth of {} vertices stays where it was captured: {}.", draw.Arguments.Count, world.Detail);
+                    }
+                }
+
+                const SkinMatrix* attachment{ worldShader != nullptr ? &*draw.WorldPlace : (draw.Attachment.has_value() ? &*draw.Attachment : nullptr) };
+
                 // The palette of the ghost number ghost (from 0) of this draw, written in the scratch: a copy of the target moved by the offset, or the recorded
                 // pose of a ghost of the theater where it was.
                 const auto buildPalette{ [&](std::uint32_t ghost) -> bool
@@ -451,10 +468,11 @@ namespace Engine::Render::DrawCapture::System
                     else isBuilt = BuildMirrorPalette(owner->Skins, *list, GhostOffset(step, ghost + 1, wanted, placement), std::span<const std::byte>{ draw.Palette }, output);
 
                     // P8 (flag cloth): a part pinned to node 0 takes the skin of node 0 times its own place.
-                    return isBuilt && (!draw.Attachment.has_value() || AttachPalette(output, *draw.Attachment));
+                    return isBuilt && (attachment == nullptr || AttachPalette(output, *attachment));
                 } };
 
                 m_Counts.SrvHazards += BindRecipeDraw(context, m_Context1.Get(), draw, data.Live, outputs);
+                if (worldShader != nullptr) context->VSSetShader(worldShader, nullptr, 0);
                 const auto& arguments{ draw.Arguments };
 
                 // P6, team color: before the ghost number ghost (from 0) of this draw, its pixel cb0 is a copy in the color of its team when that is not the
@@ -606,6 +624,9 @@ namespace Engine::Render::DrawCapture::System
                     }
                 }
 
+                // The next draw expects its own vertex shader: put the one of the cloth back.
+                if (worldShader != nullptr) context->VSSetShader(draw.VertexShader.Get(), nullptr, 0);
+
                 // The next draw of the shape binds its own cb0, but the recipe one goes back anyway so nothing of a ghost stays bound.
                 if (boundTeam != k_NoTeam) context->PSSetConstantBuffers(k_TeamColorSlot, 1, draw.PixelConstants[k_TeamColorSlot].GetAddressOf());
                 if (isFailed) break;
@@ -697,8 +718,9 @@ namespace Engine::Render::DrawCapture::System
             }
 
             m_Log.Message("[DrawRecipeService] INFO: Plain draw of {} vertices from {} (pass {}) kept in shape {}: attached {} ({:.3f} wu from node 0), vertex slots copied "
-                "at capture {:#x}, live vertex buffers {:#x}, live input layout {}, live vertex shader {}, live pixel shader {}.", note.Count, note.Start, note.Pass, note.Shape,
-                note.IsAttached, note.Distance, note.StreamedVertexSlots, note.LiveVertexBuffers, note.IsLayoutLive, note.IsVertexShaderLive, note.IsPixelShaderLive);
+                "at capture {:#x}, live vertex buffers {:#x}, live input layout {}, live vertex shader {}, live pixel shader {}, world space {}.", note.Count, note.Start, note.Pass,
+                note.Shape, note.IsAttached, note.Distance, note.StreamedVertexSlots, note.LiveVertexBuffers, note.IsLayoutLive, note.IsVertexShaderLive, note.IsPixelShaderLive,
+                note.IsWorldPlaced);
         }
         m_IsPlainEmissionLogged = false;
         m_IsPlainListLogged = false;
@@ -723,6 +745,7 @@ namespace Engine::Render::DrawCapture::System
         m_Note.clear();
         m_Recipe = std::move(made);
         m_Variants.Clear();
+        m_WorldCloth.Clear();
         m_DrawRecipeStore.ClearSwitches();
         m_ShapeList.clear();
         for (const RecipeShapeData& data : m_Recipe->Shapes) m_ShapeList.push_back(data.Shape);
@@ -846,6 +869,7 @@ namespace Engine::Render::DrawCapture::System
         m_TargetShapes.clear();
         m_DepthShapes.clear();
         m_Variants.Clear();
+        m_WorldCloth.Clear();
         m_GpuTimer.Release();
         this->DropBoundViews();
         this->DropGhosts();
@@ -938,6 +962,7 @@ namespace Engine::Render::DrawCapture::System
         m_InstanceBuffer.Reset();
         m_TeamBuffer.Reset();
         m_Variants.Clear();
+        m_WorldCloth.Clear();
         m_Context1.Reset();
         m_GpuTimer.Release();
         m_TargetShapes.clear();
@@ -968,6 +993,7 @@ namespace Engine::Render::DrawCapture::System
         m_InstanceBuffer.Reset();
         m_TeamBuffer.Reset();
         m_Variants.Clear();
+        m_WorldCloth.Clear();
         m_Context1.Reset();
         m_GpuTimer.Release();
         this->DropBoundViews();

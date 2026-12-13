@@ -531,7 +531,8 @@ namespace Engine::Render::DrawCapture::System
             if (!inverse) continue;
 
             nearest = distance;
-            best = AttachedMatch{ .IsMatch = true, .Object = static_cast<std::int32_t>(object), .Local = ComposeSkins(*inverse, written), .Distance = distance };
+            best = AttachedMatch{ .IsMatch = true, .Object = static_cast<std::int32_t>(object), .Local = ComposeSkins(*inverse, written), .Distance = distance,
+                .Inverse = *inverse };
         }
         return best;
     }

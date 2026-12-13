@@ -108,6 +108,8 @@
     <ClCompile Include="DrawCapture\System\DrawGpuTiming.cpp" />
     <ClCompile Include="DrawCapture\System\DrawInstanceVariants.cpp" />
     <ClCompile Include="DrawCapture\System\DrawInstanceVariants.ixx" />
+    <ClCompile Include="DrawCapture\System\DrawWorldCloth.cpp" />
+    <ClCompile Include="DrawCapture\System\DrawWorldCloth.ixx" />
     <ClCompile Include="DrawCapture\System\DrawShaderDump.cpp" />
     <ClCompile Include="DrawCapture\System\DrawShaderDump.ixx" />
     <ClCompile Include="DrawCapture\State\DrawShaderBytecodeStore.cpp" />

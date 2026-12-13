@@ -85,6 +85,7 @@ namespace
     using DevTools::Workbench::Theater::Type::k_MaxClassTries;
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
     using DevTools::Workbench::Theater::Type::k_RunningMatchConfig;
+    using DevTools::Workbench::Theater::Type::k_SpawnSettleDelay;
 
     using std::chrono::steady_clock;
 
@@ -177,6 +178,15 @@ namespace DevTools::Workbench::Theater::System
         const Players* players{ tick && tick->Players ? tick->Players.get() : nullptr };
         const std::uint32_t target{ players ? ChooseRecipeTarget(*players, m_ObservedStore.Get()) : k_NoHandle };
         const Player* owner{ players ? FindOwner(*players, target) : nullptr };
+
+        // The bot counts as there once it has been the same one for k_SpawnSettleDelay: a new bot (a spawn, a respawn) starts the wait again.
+        if (target != play.TargetSeen)
+        {
+            play.TargetSeen = target;
+            play.TargetSeenAt = now;
+        }
+
+        const bool isTargetSettled{ target != k_NoHandle && now - play.TargetSeenAt >= k_SpawnSettleDelay };
         const std::uint32_t flag{ tick && tick->ObjectiveDetails
             ? ChooseRecipeFlag(*tick->ObjectiveDetails, owner ? std::optional<Vec3>{ owner->CameraPosition } : std::nullopt) : k_NoHandle };
 
@@ -195,7 +205,7 @@ namespace DevTools::Workbench::Theater::System
             .IsCaptureRunning = isCaptureRunning,
             .IsCaptureDue = !play.IsCaptureAsked,
             .CaptureFailures = play.CaptureFailures,
-            .HasTarget = target != k_NoHandle,
+            .HasTarget = isTargetSettled,
             .IsFlagTried = play.IsFlagTried,
             .HasFlag = flag != k_NoHandle,
             .IsEmitting = m_DrawRecipeStore.IsEmitting(),
