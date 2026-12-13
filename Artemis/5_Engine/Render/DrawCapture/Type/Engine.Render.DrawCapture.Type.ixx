@@ -879,6 +879,9 @@ export namespace Engine::Render::DrawCapture::Type
         bool IsMatch{ false };
         std::int32_t Object{ -1 };
         SkinMatrix Local{};
+
+        // How far the translation of the palette is from the one of node 0, in wu (for the log).
+        float Distance{ 0.0f };
     };
 
     // ---- TEMPORAL RE-G2d.B (D425): the recipe of each draw of the target, emitted without the engine drawing the original ----
@@ -1217,6 +1220,24 @@ export namespace Engine::Render::DrawCapture::Type
         bool IsFull{ false };
     };
 
+    // P8: a plain Draw of a capture as the recipe saw it: left out and why, or kept in a shape (attached to node 0 of the target, the vertex buffers copied at
+    // the capture because the game writes them every frame, and the slots of the shape that stay live and so are not its own).
+    struct PlainDrawNote
+    {
+        std::int32_t Pass{ k_NoPassMark };
+        std::uint32_t Count{ 0 };
+        std::uint32_t Start{ 0 };
+        RecipeExclusion Exclusion{ RecipeExclusion::None };
+        std::int32_t Shape{ -1 };
+        bool IsAttached{ false };
+        float Distance{ 0.0f };
+        std::uint32_t StreamedVertexSlots{ 0 };
+        std::uint32_t LiveVertexBuffers{ 0 };
+        bool IsLayoutLive{ false };
+        bool IsVertexShaderLive{ false };
+        bool IsPixelShaderLive{ false };
+    };
+
     struct Recipe
     {
         std::uint32_t Target{ k_NoHandle };
@@ -1227,6 +1248,9 @@ export namespace Engine::Render::DrawCapture::Type
         std::array<std::uint32_t, k_RecipeExclusionCount> Excluded{};
         std::vector<ExcludedShape> OutOfShape{};
         std::uint64_t CopyBytes{ 0 };
+
+        // P8: what became of each plain Draw of the capture (the flag cloth), for the log. Not carried by AddToRecipe.
+        std::vector<PlainDrawNote> PlainDraws{};
     };
 
     // What the hooks of the render targets and viewports saw bound (render thread only), and the epoch that goes up at each change.

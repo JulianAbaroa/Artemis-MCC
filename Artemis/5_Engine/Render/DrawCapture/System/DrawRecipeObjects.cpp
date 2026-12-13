@@ -24,6 +24,7 @@ namespace
     using Engine::Render::DrawCapture::Type::DrawSignature;
     using Engine::Render::DrawCapture::Type::EmissionSaved;
     using Engine::Render::DrawCapture::Type::PaletteMatch;
+    using Engine::Render::DrawCapture::Type::PlainDrawNote;
     using Engine::Render::DrawCapture::Type::Recipe;
     using Engine::Render::DrawCapture::Type::RecipeCapture;
     using Engine::Render::DrawCapture::Type::RecipeDraw;
@@ -488,14 +489,33 @@ namespace Engine::Render::DrawCapture::System
         for (const auto& shape : plan.Shapes) recipe.Shapes.push_back(RecipeShapeData{ .Shape = shape.Shape, .Live = MakeRecipeLive(shape.Classes) });
 
         ImmutableCache cache{};
-        const auto exclude = [&recipe](RecipeExclusion reason) { ++recipe.Excluded[static_cast<std::size_t>(reason)]; };
         const std::span<const SetObject> objects{ set.Objects.data(), set.Count };
+
+        // P8: the object captured, the only one a plain Draw may follow.
+        const auto targetObject{ std::ranges::find_if(objects, [&capture](const SetObject& object) { return object.Handle == capture.Target; }) };
 
         for (const auto& item : plan.Draws)
         {
+            const DrawRecord& record{ capture.Records[item.Record] };
+            const bool isPlain{ record.Brief.Signature.Kind == DrawKind::Draw };
+
+            // P8: each plain Draw leaves a note for the log (one push per draw, so the pointer holds for this turn of the loop).
+            PlainDrawNote* note{ nullptr };
+            if (isPlain)
+            {
+                recipe.PlainDraws.push_back(PlainDrawNote{ .Pass = record.Brief.Pass, .Count = record.Brief.Signature.Count, .Start = record.Brief.Signature.Start,
+                    .Exclusion = item.Exclusion });
+                note = &recipe.PlainDraws.back();
+            }
+
+            const auto exclude = [&recipe, note](RecipeExclusion reason)
+            {
+                ++recipe.Excluded[static_cast<std::size_t>(reason)];
+                if (note != nullptr) note->Exclusion = reason;
+            };
+
             if (item.Exclusion != RecipeExclusion::None) continue;
 
-            const DrawRecord& record{ capture.Records[item.Record] };
             RecipeDraw& draw{ capture.Draws[item.Record] };
             const auto& shape{ plan.Shapes[static_cast<std::size_t>(item.Shape)] };
             RecipeShapeData& data{ recipe.Shapes[static_cast<std::size_t>(item.Shape)] };
@@ -509,17 +529,22 @@ namespace Engine::Render::DrawCapture::System
                 continue;
             }
 
-            PaletteMatch match{ MatchPaletteSet(objects, AsBytes(bytes->second)) };
-
-            // P8 (flag cloth): a palette of one matrix near node 0 of an object of one node follows that node at a fixed place (list 0 is node 0 alone).
+            // P8 (flag cloth): an indexed draw goes by the lists of the models. A plain Draw only follows node 0 of the object captured, when that object has one
+            // node, at a fixed place (list 0 is node 0 alone): the cloth of a flag. Pinning the one matrix palettes of a spartan (S[15] / S[21], A23 sec. 8) or its
+            // plain draws (effects) to the knife or the sheath put a part of the armor and a glow on every ghost where they do not belong.
+            PaletteMatch match{};
             std::optional<SkinMatrix> attachment{};
-            if (!match.IsMatch)
+            if (!isPlain) match = MatchPaletteSet(objects, AsBytes(bytes->second));
+            else if (targetObject != objects.end())
             {
-                const AttachedMatch attached{ MatchAttachedPalette(objects, AsBytes(bytes->second)) };
+                const std::size_t index{ static_cast<std::size_t>(targetObject - objects.begin()) };
+                const AttachedMatch attached{ MatchAttachedPalette(objects.subspan(index, 1), AsBytes(bytes->second)) };
                 if (attached.IsMatch)
                 {
-                    match = PaletteMatch{ .IsMatch = true, .List = 0, .Count = 1, .Object = attached.Object };
+                    match = PaletteMatch{ .IsMatch = true, .List = 0, .Count = 1, .Object = static_cast<std::int32_t>(index) };
                     attachment = attached.Local;
+                    note->IsAttached = true;
+                    note->Distance = attached.Distance;
                 }
             }
 
@@ -601,6 +626,20 @@ namespace Engine::Render::DrawCapture::System
                         draw.TeamOfConstants = team.Team;
                     }
                 }
+            }
+
+            if (note != nullptr)
+            {
+                note->Shape = item.Shape;
+                note->StreamedVertexSlots = draw.StreamedVertexSlots;
+                for (std::size_t i{ 0 }; i < k_VertexBufferSlots; ++i)
+                {
+                    if (data.Live.VertexBuffers[i]) note->LiveVertexBuffers |= 1u << i;
+                }
+
+                note->IsLayoutLive = data.Live.IsInputLayout;
+                note->IsVertexShaderLive = data.Live.IsVertexShader;
+                note->IsPixelShaderLive = data.Live.IsPixelShader;
             }
 
             recipe.CopyBytes += added;

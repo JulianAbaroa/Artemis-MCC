@@ -711,6 +711,7 @@ TEST(DrawCloneTests, APaletteOfOneMatrixNearNodeZeroOfAnObjectOfOneNodeFollowsIt
     EXPECT_EQ(match.Object, 1);
     EXPECT_NEAR(match.Local.Values[11], -0.3f, 1.0e-4f);
     EXPECT_NEAR(match.Local.Values[3], 0.0f, 1.0e-4f);
+    EXPECT_NEAR(match.Distance, 0.3f, 1.0e-4f);
 
     // A ghost carries the flag elsewhere: its cloth is the skin of node 0 there times the local place.
     std::vector<std::byte> palette{ SkinBytes({ Skin(10.0f, 20.0f, 30.0f) }, 1) };

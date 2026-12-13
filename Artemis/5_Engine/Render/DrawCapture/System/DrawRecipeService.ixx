@@ -149,6 +149,10 @@ export namespace Engine::Render::DrawCapture::System
         TargetSet m_Set{};
         bool m_IsLateDone{ false };
 
+        // P8: whether the log already has the first emission of a plain draw of this recipe (the flag cloth) and a plain draw without a list.
+        bool m_IsPlainEmissionLogged{ false };
+        bool m_IsPlainListLogged{ false };
+
         // P6: whether the ghosts of this frame come from the theater, its last frame (by version), the skins of each of its ghosts for each owner of the recipe and
         // the ghosts a draw has skins for.
         bool m_IsTheater{ false };

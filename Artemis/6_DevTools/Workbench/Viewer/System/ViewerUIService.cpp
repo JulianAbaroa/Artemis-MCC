@@ -1126,7 +1126,7 @@ namespace DevTools::Workbench::Viewer::System
 
         if (status.HasRecipe)
         {
-            // The flag that a ghost carries is not in the recipe of a bot: it is captured on its own and added to the recipe (only the pole, the cloth does not match a palette)
+            // The flag that a ghost carries is not in the recipe of a bot: it is captured on its own and added to the recipe (its pole, and its cloth pinned to node 0, P8)
             const std::uint32_t flag{ this->ChooseFlagInView() };
             const bool isCapturing{ IsCaptureRunning(m_DrawCaptureStore.GetStatus().State) };
 

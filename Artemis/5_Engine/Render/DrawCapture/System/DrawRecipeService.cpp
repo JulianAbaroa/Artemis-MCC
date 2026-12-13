@@ -38,10 +38,12 @@ namespace
     using Engine::Render::DrawCapture::Type::InstanceFallback;
     using Engine::Render::DrawCapture::Type::InstanceVariant;
     using Engine::Render::DrawCapture::Type::PaletteList;
+    using Engine::Render::DrawCapture::Type::PlainDrawNote;
     using Engine::Render::DrawCapture::Type::Recipe;
     using Engine::Render::DrawCapture::Type::RecipeAddition;
     using Engine::Render::DrawCapture::Type::RecipeCapture;
     using Engine::Render::DrawCapture::Type::RecipeDraw;
+    using Engine::Render::DrawCapture::Type::RecipeExclusion;
     using Engine::Render::DrawCapture::Type::RecipeFrameCounts;
     using Engine::Render::DrawCapture::Type::RecipeShapeData;
     using Engine::Render::DrawCapture::Type::MakeDrawSwitchKey;
@@ -402,6 +404,13 @@ namespace Engine::Render::DrawCapture::System
 
                 if (list == nullptr)
                 {
+                    if (draw.Arguments.Kind == DrawKind::Draw && !m_IsPlainListLogged)
+                    {
+                        m_IsPlainListLogged = true;
+                        m_Log.Message("[DrawRecipeService] WARNING: A plain draw of the recipe (list {}) has no list of nodes in its owner ({}): it is not drawn.", draw.List,
+                            theaterOwner.has_value() || owner != nullptr ? "owner found" : "no owner");
+                    }
+
                     ++m_Counts.SkippedDraws;
                     continue;
                 }
@@ -583,6 +592,12 @@ namespace Engine::Render::DrawCapture::System
                         {
                             // P8: without the original Draw (its hook not installed) the cloth is left out and the rest is drawn.
                             if (calls.Draw != nullptr) calls.Draw(context, arguments.Count, arguments.Start);
+                            if (!m_IsPlainEmissionLogged)
+                            {
+                                m_IsPlainEmissionLogged = true;
+                                m_Log.Message("[DrawRecipeService] INFO: First emission of a plain draw: {} vertices from {} in shape {}, {} ghosts, original Draw {}, attached {}.",
+                                    arguments.Count, arguments.Start, shape, allowed, calls.Draw != nullptr ? "found" : "MISSING", draw.Attachment.has_value());
+                            }
                         }
                         else calls.DrawIndexedInstanced(context, arguments.Count, arguments.InstanceCount, arguments.Start, arguments.BaseVertex, arguments.StartInstance);
                         ++m_Counts.Draws;
@@ -670,6 +685,23 @@ namespace Engine::Render::DrawCapture::System
 
         Recipe made{ MaterializeRecipe(device, m_Set, std::move(capture)) };
         made.Owners = MakeRecipeOwners(std::span<const SetObject>{ m_Set.Objects.data(), (std::min)(m_Set.Count, m_Set.Objects.size()) });
+
+        // P8: what became of each plain Draw of the capture (the flag cloth), one line each, so a test tells where the cloth is lost.
+        for (const PlainDrawNote& note : made.PlainDraws)
+        {
+            if (note.Exclusion != RecipeExclusion::None)
+            {
+                const std::string_view reason{ DescribeRecipeExclusion(note.Exclusion) };
+                m_Log.Message("[DrawRecipeService] INFO: Plain draw of {} vertices from {} (pass {}) left out: {}.", note.Count, note.Start, note.Pass, reason);
+                continue;
+            }
+
+            m_Log.Message("[DrawRecipeService] INFO: Plain draw of {} vertices from {} (pass {}) kept in shape {}: attached {} ({:.3f} wu from node 0), vertex slots copied "
+                "at capture {:#x}, live vertex buffers {:#x}, live input layout {}, live vertex shader {}, live pixel shader {}.", note.Count, note.Start, note.Pass, note.Shape,
+                note.IsAttached, note.Distance, note.StreamedVertexSlots, note.LiveVertexBuffers, note.IsLayoutLive, note.IsVertexShaderLive, note.IsPixelShaderLive);
+        }
+        m_IsPlainEmissionLogged = false;
+        m_IsPlainListLogged = false;
 
         if (isAddition)
         {
