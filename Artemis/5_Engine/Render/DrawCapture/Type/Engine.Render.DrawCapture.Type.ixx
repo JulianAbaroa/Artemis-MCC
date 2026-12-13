@@ -1602,6 +1602,11 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint32_t k_VisibleListCapacityRva{ 0x291C7C8 };
     inline constexpr std::uint32_t k_VisibleListUsedRva{ 0x291C7CA };
 
+    // The int32 depth of the stack of marks of the entry table. 0x14ED10 pushes the used counts of the entry table, the visible lists and other tables
+    // before a batch drawn apart (0x227538, objects of a separate list), and 0x14EF38 pops them after it: inside a batch an index is another object, so the
+    // copies are only drawn at the outer depth.
+    inline constexpr std::uint32_t k_RenderEntryMarkDepthRva{ 0x29207DC };
+
     // The fields of a render entry the test reads or writes.
     inline constexpr std::uint32_t k_EntryRegionCountOffset{ 0x00 };
     inline constexpr std::uint32_t k_EntryModelOffset{ 0x04 };
@@ -1672,11 +1677,28 @@ export namespace Engine::Render::DrawCapture::Type
     // The most copies the test draws.
     inline constexpr std::uint32_t k_MaxInjectedEntries{ 4096 };
 
-    // A copy of a render entry in Artemis memory and where it is drawn, relative to its source.
+    // The most entries of one group (an object and the ones around it: a spartan, its weapons, its armor ability) and the radius a new test groups them in,
+    // in world units (0 copies the source alone).
+    inline constexpr std::size_t k_MaxGroupMembers{ 16 };
+    inline constexpr float k_DefaultGroupRadius{ 1.0f };
+
+    // A copy of a render entry in Artemis memory, the member of the group it copies, and where it is drawn, relative to its source.
     struct alignas(16) InjectedEntry
     {
         std::array<std::uint8_t, k_RenderEntryStride> Bytes{};
         Vec3 Offset{};
+        std::uint16_t Member{ 0 };
+    };
+
+    // One entry of the group the copies are made of: its index and palette index in the table (to see that it is still the same object), its render state,
+    // the bytes of its palette, and the slot of the cache its copies share in the shared mode.
+    struct GroupMember
+    {
+        std::uint16_t Index{ 0 };
+        std::uint32_t Palette{ 0 };
+        std::uintptr_t RenderState{ 0 };
+        std::vector<std::uint8_t> PaletteBytes{};
+        std::uint32_t SharedSlot{ 0 };
     };
 
     // How the copies get their palette: each its own reservation, or one reservation rewritten before each copy is drawn.
@@ -1743,11 +1765,16 @@ export namespace Engine::Render::DrawCapture::Type
         // palette cache the copies reserved (also counted in the offset above) and the time of the calls.
         std::int32_t SourceIndex{ -1 };
         std::uint16_t SourceMatrices{ 0 };
+        std::uint32_t GroupMembers{ 0 };
         std::uint32_t Copies{ 0 };
         std::uint32_t SlotFailures{ 0 };
         std::uint32_t ModelCalls{ 0 };
         std::uint32_t PaletteBytes{ 0 };
         float Microseconds{ 0.0f };
+
+        // The calls of the last frame that would have drawn the copies but were inside a batch drawn apart (skipped), and the outer depth of the marks.
+        std::uint32_t BatchCalls{ 0 };
+        std::int32_t OuterMarkDepth{ 0 };
 
         // A line the panel shows under the counters (why the injection draws nothing), or empty.
         std::string Note{};

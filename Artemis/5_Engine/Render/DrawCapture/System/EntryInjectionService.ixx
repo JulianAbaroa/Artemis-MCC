@@ -12,9 +12,10 @@ export namespace Engine::Render::DrawCapture::System
 {
     // TEMPORAL RE-H1: the test of the render entry table (A24 sec. 11). At the exit of every call of the pass list of objects 0x29A600 it reads the counters of
     // the render entry table, of the visible lists and of the palette cache, and lists the visible entries with the most matrices. While the test is on and
-    // the pass is one of its passes, it copies one entry of the game (the chosen one, or the visible one with the most matrices) N times into Artemis memory,
-    // gives each copy a palette of the cache moved on a grid, and draws them with the model render of the engine 0x298EC0, as the pass list draws its own
-    // entries. The copies never enter the table of the engine, so they are not bound by its capacity.
+    // the pass is one of its passes, it copies a group of entries of the game (the chosen one, or the visible one with the most matrices, and the visible
+    // entries around it: a spartan, its weapons, its armor ability) N times into Artemis memory, gives each copy a palette of the cache moved on a grid, and
+    // draws them with the model render of the engine 0x298EC0, as the pass list draws its own entries. The copies never enter the table of the engine, so
+    // they are not bound by its capacity. Calls inside a batch drawn apart (between the marks 0x14ED10 and 0x14EF38) are skipped.
     // note: Render thread only for OnPassList (inside the pass list, after its original). ResolveFunctions and Stop run on the game thread while the hook
     // is not installed. The copies are drawn with defer 0, so their transparent parts are left out and nothing of theirs is read after the call.
     class EntryInjectionService
@@ -31,6 +32,7 @@ export namespace Engine::Render::DrawCapture::System
         using EntryCandidate = Engine::Render::DrawCapture::Type::EntryCandidate;
         using EntryInjectionStatus = Engine::Render::DrawCapture::Type::EntryInjectionStatus;
         using EntryTableReading = Engine::Render::DrawCapture::Type::EntryTableReading;
+        using GroupMember = Engine::Render::DrawCapture::Type::GroupMember;
         using InjectedEntry = Engine::Render::DrawCapture::Type::InjectedEntry;
         using InjectionPass = Engine::Render::DrawCapture::Type::InjectionPass;
         using InjectionSlot = Engine::Render::DrawCapture::Type::InjectionSlot;
@@ -80,6 +82,10 @@ export namespace Engine::Render::DrawCapture::System
         // the pass.
         static auto BuildOptions(std::uint8_t drawFlags, std::uint32_t flags, std::uint32_t pass) -> ModelDrawOptions;
 
+        // return: The candidates in the radius of the source (its first matrix to theirs), the source first and the nearest next, at most k_MaxGroupMembers.
+        // An empty list when the source is not a candidate.
+        static auto SelectGroup(const std::vector<EntryCandidate>& candidates, std::uint16_t source, float radius) -> std::vector<std::uint16_t>;
+
         // return: Where copy k (from 1) goes, relative to its source: cell k of a square grid of count + 1 cells on X and Y, the source in cell 0.
         static auto GridOffset(std::uint32_t copy, std::uint32_t count, float spacing) -> Vec3;
 
@@ -101,15 +107,18 @@ export namespace Engine::Render::DrawCapture::System
         std::uint16_t m_PeakListsUsed{ 0 };
         std::int32_t m_PeakPaletteOffset{ 0 };
 
-        // The copies and what they were built from: the source entry, its palette index (which changes every frame), the count, the spacing and the slot mode.
+        // The outer depth of the marks of the entry table (the lowest seen), and the model and place of the last source chosen by itself, so the choice
+        // keeps to the same object while it moves.
+        std::optional<std::int32_t> m_OuterMarkDepth{};
+        std::optional<std::uint16_t> m_LastModel{};
+        Vec3 m_LastPosition{};
+
+        // The copies, the group they copy and the settings they were built with.
         std::vector<InjectedEntry> m_Entries{};
-        std::vector<std::uint8_t> m_Palette{};
-        std::int32_t m_BuiltSource{ -1 };
-        std::uint32_t m_BuiltPalette{ 0 };
+        std::vector<GroupMember> m_Members{};
         std::uint32_t m_BuiltCount{ 0 };
         float m_BuiltSpacing{ 0.0f };
         InjectionSlot m_BuiltSlot{ InjectionSlot::Own };
-        std::uint32_t m_SharedSlot{ 0 };
 
         // return: The address of the function at the rva, or 0 with an ERROR.
         auto FindFunction(const char* name, const Signature& prologue, std::uint32_t rva) -> std::uintptr_t;
@@ -128,18 +137,22 @@ export namespace Engine::Render::DrawCapture::System
         // return: The visible entries with a palette among the used ones, the most matrices first (all of them, the panel keeps k_MaxEntryCandidates).
         auto ScanCandidates(std::uintptr_t module, std::uint16_t used) const -> std::vector<EntryCandidate>;
 
-        // return: The entry the copies are made of, or -1 with the reason in the note of the status.
+        // Writes every used entry to the log (index, model, regions, visible, flags, palettes, place), for the RE of what a spartan is made of.
+        auto LogEntries(std::uintptr_t module, const EntryTableReading& reading, std::int32_t markDepth) const -> void;
+
+        // return: The entry the copies are made of, or -1 with the reason in the note of the status. By itself: the entry of the last model nearest to where
+        // it was, else the one with the most matrices.
         auto ChooseSource(const std::vector<EntryCandidate>& candidates) -> std::int32_t;
 
-        // Copies the source and its palette, and gives each copy a palette of the cache (its own, or the shared one).
+        // Copies the entries of the group and their palettes, and gives each copy a palette of the cache (its own, or the one its member shares).
         // return: Whether at least one copy has a palette.
-        auto Build(std::uintptr_t module, std::int32_t source) -> bool;
+        auto Build(std::uintptr_t module, const std::vector<std::uint16_t>& group) -> bool;
 
-        // Writes the palette of the source, moved by the offset, at the index of the cache.
-        auto WritePalette(std::uintptr_t module, std::uint32_t index, const Vec3& offset) const -> void;
+        // Writes the palette of the member, moved by the offset, at the index of the cache.
+        auto WritePalette(std::uintptr_t module, const GroupMember& member, std::uint32_t index, const Vec3& offset) const -> void;
 
-        // return: Whether the copies were built from this source and its palette of this frame, with the settings of the panel.
-        auto IsBuilt(std::uintptr_t module, std::int32_t source) const -> bool;
+        // return: Whether the copies were built from this group with the palettes of this frame and the settings of the panel.
+        auto IsBuilt(std::uintptr_t module, const std::vector<std::uint16_t>& group) const -> bool;
 
         auto Inject(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags, const std::vector<EntryCandidate>& candidates) -> void;
     };

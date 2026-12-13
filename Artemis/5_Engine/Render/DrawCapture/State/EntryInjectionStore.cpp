@@ -78,6 +78,26 @@ namespace Engine::Render::DrawCapture::State
         return m_SourceIndex.load(std::memory_order_relaxed);
     }
 
+    auto EntryInjectionStore::SetGroupRadius(float radius) -> void
+    {
+        m_GroupRadius.store((std::max)(radius, 0.0f), std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::GetGroupRadius() const -> float
+    {
+        return m_GroupRadius.load(std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::RequestEntryLog() -> void
+    {
+        m_IsEntryLogRequested.store(true, std::memory_order_release);
+    }
+
+    auto EntryInjectionStore::TakeEntryLogRequest() -> bool
+    {
+        return m_IsEntryLogRequested.exchange(false, std::memory_order_acq_rel);
+    }
+
     auto EntryInjectionStore::RequestReset() -> void
     {
         m_IsResetRequested.store(true, std::memory_order_release);

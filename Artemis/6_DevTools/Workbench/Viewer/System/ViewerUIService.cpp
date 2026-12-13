@@ -1264,6 +1264,9 @@ namespace DevTools::Workbench::Viewer::System
         ImGui::TextDisabled("since reset: entries %u, visible lists %u, palette cache %d bytes", status.PeakEntriesUsed, status.PeakListsUsed, status.PeakPaletteOffset);
         ImGui::SameLine();
         if (ImGui::SmallButton("Reset peaks")) m_EntryInjectionStore.RequestReset();
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Log entries")) m_EntryInjectionStore.RequestEntryLog();
+        StatusGuiService::ShowTooltip("Writes every used entry of the next color pass to the log: model, regions, visible, flags, palette and place.");
 
         ImGui::TextDisabled("visible entries with a palette in the color pass: %u", status.VisibleEntries);
 
@@ -1280,7 +1283,7 @@ namespace DevTools::Workbench::Viewer::System
 
         bool isInjecting{ m_EntryInjectionStore.IsInjecting() };
         if (ImGui::Checkbox("Inject copies", &isInjecting)) m_EntryInjectionStore.SetInjecting(isInjecting);
-        StatusGuiService::ShowTooltip("Copies one render entry of the game N times in Artemis memory and has the engine draw the copies with its own model render, at the "
+        StatusGuiService::ShowTooltip("Copies one render entry of the game and the visible entries around it N times in Artemis memory and has the engine draw the copies with its own model render, at the "
             "end of each pass below, on a grid next to the source. The copies never enter the table of the engine. Their transparent parts are not drawn. Not saved. "
             "It turns itself off at a map change.");
 
@@ -1295,6 +1298,11 @@ namespace DevTools::Workbench::Viewer::System
 
         int source{ m_EntryInjectionStore.GetSourceIndex() };
         if (ImGui::InputInt("Entries: source (-1 = most matrices)", &source)) m_EntryInjectionStore.SetSourceIndex((std::max)(source, -1));
+
+        float radius{ m_EntryInjectionStore.GetGroupRadius() };
+        if (ImGui::DragFloat("Entries: group radius (wu)", &radius, 0.05f, 0.0f, 10.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp)) m_EntryInjectionStore.SetGroupRadius(radius);
+        StatusGuiService::ShowTooltip("The visible entries whose first matrix is this close to the source are copied with it (a spartan, its weapons, its armor "
+            "ability). 0 copies the source alone.");
 
         const bool isShared{ m_EntryInjectionStore.GetSlot() == InjectionSlot::Shared };
         if (ImGui::RadioButton("Own palettes", !isShared)) m_EntryInjectionStore.SetSlot(InjectionSlot::Own);
@@ -1316,9 +1324,10 @@ namespace DevTools::Workbench::Viewer::System
         if (!status.AreFunctionsFound) ImGui::TextDisabled("The model render of the engine was not found (see the log).");
         if (!status.Note.empty()) ImGui::TextDisabled("%s", status.Note.c_str());
 
-        ImGui::TextDisabled("last frame: source entry %d (%u matrices), %u copies, %u without room, %u model renders, %u palette bytes, %.0f us (%.2f us per render)",
-            status.SourceIndex, status.SourceMatrices, status.Copies, status.SlotFailures, status.ModelCalls, status.PaletteBytes, status.Microseconds,
-            status.ModelCalls > 0 ? status.Microseconds / static_cast<float>(status.ModelCalls) : 0.0f);
+        ImGui::TextDisabled("last frame: source entry %d (%u matrices), %u entries in the group, %u copies, %u without room, %u model renders, %u palette bytes, "
+            "%.0f us (%.2f us per render)", status.SourceIndex, status.SourceMatrices, status.GroupMembers, status.Copies, status.SlotFailures, status.ModelCalls,
+            status.PaletteBytes, status.Microseconds, status.ModelCalls > 0 ? status.Microseconds / static_cast<float>(status.ModelCalls) : 0.0f);
+        ImGui::TextDisabled("calls skipped inside a separate batch: %u (outer mark depth %d)", status.BatchCalls, status.OuterMarkDepth);
     }
 
     auto ViewerUIService::DrawFlag(Flag flag) -> void

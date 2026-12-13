@@ -9,6 +9,7 @@ namespace
     using Engine::Render::DrawCapture::Type::InjectionPass;
     using Engine::Render::DrawCapture::Type::InjectionSlot;
 
+    using Engine::Render::DrawCapture::Type::k_DefaultGroupRadius;
     using Engine::Render::DrawCapture::Type::k_DefaultInjectionPasses;
 }
 
@@ -49,6 +50,14 @@ export namespace Engine::Render::DrawCapture::State
         auto SetSourceIndex(std::int32_t index) -> void;
         auto GetSourceIndex() const -> std::int32_t;
 
+        // The radius around the source, in world units, of the entries copied with it (a spartan and what it carries). 0 copies the source alone.
+        auto SetGroupRadius(float radius) -> void;
+        auto GetGroupRadius() const -> float;
+
+        // Asks to write every used entry of the next color pass to the log. The render thread takes the request.
+        auto RequestEntryLog() -> void;
+        auto TakeEntryLogRequest() -> bool;
+
         // Asks to forget the peaks since the last reset. The render thread takes the request at its next frame.
         auto RequestReset() -> void;
         auto TakeResetRequest() -> bool;
@@ -59,11 +68,13 @@ export namespace Engine::Render::DrawCapture::State
     private:
         std::atomic<bool> m_IsInjecting{ false };
         std::atomic<bool> m_IsResetRequested{ false };
+        std::atomic<bool> m_IsEntryLogRequested{ false };
         std::atomic<std::uint32_t> m_Count{ 1 };
         std::atomic<float> m_Spacing{ 1.5f };
         std::atomic<InjectionSlot> m_Slot{ InjectionSlot::Own };
         std::atomic<std::uint8_t> m_Passes{ k_DefaultInjectionPasses };
         std::atomic<std::int32_t> m_SourceIndex{ -1 };
+        std::atomic<float> m_GroupRadius{ k_DefaultGroupRadius };
 
         mutable std::mutex m_Mutex{};
         EntryInjectionStatus m_Status{};
