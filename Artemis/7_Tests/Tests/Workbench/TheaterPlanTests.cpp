@@ -235,7 +235,7 @@ TEST(TheaterPlanTests, AClassIsAddedWhileTheGhostsPlay)
 TEST(TheaterPlanTests, TheMissingClassesAreTheOnesOfTheRunsNotInTheRecipeNorGivenUp)
 {
     const std::vector<TheaterClass> runs{ TheaterClass{ .DefinitionTag = 0xE1000010, .Role = PoseRole::Biped, .Runs = 5 },
-        TheaterClass{ .DefinitionTag = 0xE1000020, .Role = PoseRole::Child, .Runs = 3 }, TheaterClass{ .DefinitionTag = 0xE1000030, .Role = PoseRole::Vehicle, .Runs = 2 },
+        TheaterClass{ .DefinitionTag = 0xE1000020, .Role = PoseRole::Child, .Runs = 3 }, TheaterClass{ .DefinitionTag = 0xE1000030, .Role = PoseRole::Parent, .Runs = 2 },
         TheaterClass{ .DefinitionTag = 0xE1000040, .Role = PoseRole::Child, .Runs = 1 } };
     const std::vector<std::uint32_t> recipe{ 0xE1000010 };
 

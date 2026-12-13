@@ -170,13 +170,13 @@ TEST(TheaterLibraryTests, TheClassesOfTheRunsAreCountedOncePerRunMostUsedFirst)
     // The first run draws its armor in two samples and picks up a weapon; the second one has the same armor and a vehicle; the third one has no object.
     std::vector<RunRecording> runs(3);
     runs[0].Samples = { sample({ { 0xE1000010, PoseRole::Biped } }), sample({ { 0xE1000010, PoseRole::Biped }, { 0xE1000030, PoseRole::Child } }) };
-    runs[1].Samples = { sample({ { 0xE1000010, PoseRole::Biped }, { 0xE1000020, PoseRole::Vehicle }, { 0, PoseRole::Child } }) };
+    runs[1].Samples = { sample({ { 0xE1000010, PoseRole::Biped }, { 0xE1000020, PoseRole::Parent }, { 0, PoseRole::Child } }) };
     runs[2].Samples = { sample({}) };
 
     const std::vector<TheaterClass> classes{ CollectRunClasses(runs) };
     ASSERT_EQ(classes.size(), 3u);
     EXPECT_EQ(classes[0], (TheaterClass{ .DefinitionTag = 0xE1000010, .Role = PoseRole::Biped, .Runs = 2 }));
-    EXPECT_EQ(classes[1], (TheaterClass{ .DefinitionTag = 0xE1000020, .Role = PoseRole::Vehicle, .Runs = 1 }));
+    EXPECT_EQ(classes[1], (TheaterClass{ .DefinitionTag = 0xE1000020, .Role = PoseRole::Parent, .Runs = 1 }));
     EXPECT_EQ(classes[2], (TheaterClass{ .DefinitionTag = 0xE1000030, .Role = PoseRole::Child, .Runs = 1 }));
 
     EXPECT_TRUE(CollectRunClasses({}).empty());
