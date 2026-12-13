@@ -406,6 +406,20 @@ namespace Engine::Render::DrawCapture::System
         }
     }
 
+    auto EntryInjectionService::ReservePalette(std::uintptr_t module, std::uint32_t bytes) const -> std::uint32_t
+    {
+        // The engine reserves after the passes of objects too (first person, effects): the copies leave it k_PaletteHeadroom.
+        const std::uint32_t aligned{ (bytes + k_PaletteAlignment - 1) & ~(k_PaletteAlignment - 1) };
+        const auto offset{ ReadValue<std::int32_t>(module + k_PaletteOffsetRva) };
+        if (offset < 0 || static_cast<std::uint32_t>(offset) + aligned + k_PaletteHeadroom > k_PaletteLimit) return k_NoPalette;
+
+        const std::uint32_t slot{ (ReadValue<std::uint32_t>(module + k_PaletteFrameRva) << k_PaletteFrameShift) | static_cast<std::uint32_t>(offset) };
+        const std::int32_t next{ offset + static_cast<std::int32_t>(aligned) };
+        WriteValue<std::int32_t>(module + k_PaletteOffsetRva, next);
+        if (ReadValue<std::int32_t>(module + k_PalettePeakRva) < next) WriteValue<std::int32_t>(module + k_PalettePeakRva, next);
+        return slot;
+    }
+
     auto EntryInjectionService::Build(std::uintptr_t module, const std::vector<std::uint16_t>& group) -> bool
     {
         m_BuiltCount = m_Store.GetCount();
