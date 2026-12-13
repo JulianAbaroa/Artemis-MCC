@@ -160,19 +160,19 @@ namespace Engine::Render::DrawCapture::System
         const auto found{ std::ranges::find(candidates, source, &EntryCandidate::Index) };
         if (found == candidates.end()) return {};
 
-        std::vector<std::pair<float, std::uint16_t>> near{};
+        std::vector<std::pair<float, std::uint16_t>> nearby{};
         for (const EntryCandidate& candidate : candidates)
         {
             if (candidate.Index == source) continue;
 
             const float distance{ Distance(candidate.Position, found->Position) };
-            if (distance <= radius) near.emplace_back(distance, candidate.Index);
+            if (distance <= radius) nearby.emplace_back(distance, candidate.Index);
         }
 
-        std::ranges::sort(near);
+        std::ranges::sort(nearby);
 
         std::vector<std::uint16_t> group{ source };
-        for (const auto& [distance, index] : near)
+        for (const auto& [distance, index] : nearby)
         {
             if (group.size() == k_MaxGroupMembers) break;
             group.push_back(index);
@@ -353,7 +353,7 @@ namespace Engine::Render::DrawCapture::System
         const EntryCandidate* chosen{ &candidates.front() };
         if (m_LastModel)
         {
-            float nearest{ std::numeric_limits<float>::max() };
+            float nearest{ (std::numeric_limits<float>::max)() };
             for (const EntryCandidate& candidate : candidates)
             {
                 if (candidate.Model != *m_LastModel) continue;
