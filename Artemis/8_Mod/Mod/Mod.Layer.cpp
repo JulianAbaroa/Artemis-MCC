@@ -149,6 +149,10 @@ namespace Mod
             m_Render.m_ChudDetour.Install();
             m_Render.m_FirstPersonDetour.Install();
 
+            // The test of the render entry table (TEMPORAL RE-H1): the functions it calls are found first, then the pass list it reads and draws in is hooked.
+            m_Render.m_EntryInjectionService.ResolveFunctions();
+            m_Render.m_PassListDetour.Install();
+
             // The draw capture was stopped by the unhook of the previous engine, if there was one.
             m_Render.m_DrawCaptureService.Resume();
             m_Render.m_DrawRecipeService.Resume();
@@ -195,6 +199,8 @@ namespace Mod
             m_Base.m_PuppetService.Uninstall();
             m_Base.m_PlayerSpawnDetour.Uninstall();
             m_Base.m_ObserverCameraDetour.Uninstall();
+            m_Render.m_PassListDetour.Uninstall();
+            m_Render.m_EntryInjectionService.Stop();
             m_Render.m_FirstPersonDetour.Uninstall();
             m_Render.m_ChudDetour.Uninstall();
             m_Control.m_SetMachinesDetour.Uninstall();
@@ -264,6 +270,7 @@ namespace Mod
         m_Render.m_RenderService.RequestShutdown();
         m_Render.m_RenderService.WaitForShutdown(k_RenderShutdownTimeout);
 
+        m_Render.m_PassListDetour.Uninstall();
         m_Render.m_FirstPersonDetour.Uninstall();
         m_Render.m_ChudDetour.Uninstall();
         m_Render.m_DrawContextDetour.Uninstall();

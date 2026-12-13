@@ -1,0 +1,71 @@
+export module Engine.Render.DrawCapture.State:Injection;
+
+import Engine.Render.DrawCapture.Type;
+import std;
+
+namespace
+{
+    using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
+    using Engine::Render::DrawCapture::Type::InjectionPass;
+    using Engine::Render::DrawCapture::Type::InjectionSlot;
+
+    using Engine::Render::DrawCapture::Type::k_DefaultInjectionPasses;
+}
+
+export namespace Engine::Render::DrawCapture::State
+{
+    // What the entry injection test (TEMPORAL RE-H1) shares between the panel and the render thread: whether it injects, how many copies, how far apart, how
+    // they get their palette, in which passes, which entry they copy, and the status of the last frame.
+    // note: The requests are atomics, read by the pass list hook without a lock. The status has a mutex. Nothing here is saved in the settings.
+    class EntryInjectionStore
+    {
+    public:
+        EntryInjectionStore() = default;
+        ~EntryInjectionStore() = default;
+
+        EntryInjectionStore(const EntryInjectionStore&) = delete;
+        auto operator=(const EntryInjectionStore&) -> EntryInjectionStore& = delete;
+
+        // Turns the injection on or off. Off by default, and turned off when the engine is unhooked.
+        auto SetInjecting(bool isInjecting) -> void;
+        auto IsInjecting() const -> bool;
+
+        // Copies drawn per pass, kept between 1 and k_MaxInjectedEntries.
+        auto SetCount(std::uint32_t count) -> void;
+        auto GetCount() const -> std::uint32_t;
+
+        // Distance between two copies on the grid, in world units.
+        auto SetSpacing(float spacing) -> void;
+        auto GetSpacing() const -> float;
+
+        auto SetSlot(InjectionSlot slot) -> void;
+        auto GetSlot() const -> InjectionSlot;
+
+        // Draws the copies in the pass or not. Depth, albedo and color by default.
+        auto SetPass(InjectionPass pass, bool isEnabled) -> void;
+        auto IsPassEnabled(InjectionPass pass) const -> bool;
+
+        // The entry of the table the copies are made of, or -1 for the visible entry with the most matrices.
+        auto SetSourceIndex(std::int32_t index) -> void;
+        auto GetSourceIndex() const -> std::int32_t;
+
+        // Asks to forget the peaks since the last reset. The render thread takes the request at its next frame.
+        auto RequestReset() -> void;
+        auto TakeResetRequest() -> bool;
+
+        auto PublishStatus(const EntryInjectionStatus& status) -> void;
+        auto GetStatus() const -> EntryInjectionStatus;
+
+    private:
+        std::atomic<bool> m_IsInjecting{ false };
+        std::atomic<bool> m_IsResetRequested{ false };
+        std::atomic<std::uint32_t> m_Count{ 1 };
+        std::atomic<float> m_Spacing{ 1.5f };
+        std::atomic<InjectionSlot> m_Slot{ InjectionSlot::Own };
+        std::atomic<std::uint8_t> m_Passes{ k_DefaultInjectionPasses };
+        std::atomic<std::int32_t> m_SourceIndex{ -1 };
+
+        mutable std::mutex m_Mutex{};
+        EntryInjectionStatus m_Status{};
+    };
+}

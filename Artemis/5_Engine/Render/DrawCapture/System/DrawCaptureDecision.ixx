@@ -9,6 +9,9 @@ export namespace Engine::Render::DrawCapture::System
     // half. The mark of no pass is k_NoPassMark.
     auto EncodePassMark(Engine::Render::DrawCapture::Type::PassKind kind, std::int32_t number) -> std::int32_t;
 
+    // return: The kind of pass of the mark (None for k_NoPassMark).
+    auto DecodePassKind(std::int32_t mark) -> Engine::Render::DrawCapture::Type::PassKind;
+
     // return: The mark as text for the file, such as "depth 0xb", "opaque", "transparent" or "none".
     auto DescribePassMark(std::int32_t mark) -> std::string;
 

@@ -1,0 +1,142 @@
+export module Engine.Render.DrawCapture.System:InjectionService;
+
+import Common.Log.System;
+import Common.Math.Type;
+import Engine.Base.Memory.Type;
+import Engine.Base.Memory.System;
+import Engine.Render.DrawCapture.Type;
+import Engine.Render.DrawCapture.State;
+import std;
+
+export namespace Engine::Render::DrawCapture::System
+{
+    // TEMPORAL RE-H1: the test of the render entry table (A24 sec. 11). At the exit of every call of the pass list of objects 0x29A600 it reads the counters of
+    // the render entry table, of the visible lists and of the palette cache, and lists the visible entries with the most matrices. While the test is on and
+    // the pass is one of its passes, it copies one entry of the game (the chosen one, or the visible one with the most matrices) N times into Artemis memory,
+    // gives each copy a palette of the cache moved on a grid, and draws them with the model render of the engine 0x298EC0, as the pass list draws its own
+    // entries. The copies never enter the table of the engine, so they are not bound by its capacity.
+    // note: Render thread only for OnPassList (inside the pass list, after its original). ResolveFunctions and Stop run on the game thread while the hook
+    // is not installed. The copies are drawn with defer 0, so their transparent parts are left out and nothing of theirs is read after the call.
+    class EntryInjectionService
+    {
+    private:
+        using Log = Common::Log::System::Log;
+
+        using Vec3 = Common::Math::Type::Vec3;
+
+        using Signature = Engine::Base::Memory::Type::Signature::Signature;
+
+        using AOBService = Engine::Base::Memory::System::AOBService;
+
+        using EntryCandidate = Engine::Render::DrawCapture::Type::EntryCandidate;
+        using EntryInjectionStatus = Engine::Render::DrawCapture::Type::EntryInjectionStatus;
+        using EntryTableReading = Engine::Render::DrawCapture::Type::EntryTableReading;
+        using InjectedEntry = Engine::Render::DrawCapture::Type::InjectedEntry;
+        using InjectionPass = Engine::Render::DrawCapture::Type::InjectionPass;
+        using InjectionSlot = Engine::Render::DrawCapture::Type::InjectionSlot;
+        using PassKind = Engine::Render::DrawCapture::Type::PassKind;
+        using ModelDrawOptions = Engine::Render::DrawCapture::Type::ModelDrawOptions;
+        using RenderModelFunction = Engine::Render::DrawCapture::Type::RenderModelFunction;
+        using ReservePaletteFunction = Engine::Render::DrawCapture::Type::ReservePaletteFunction;
+
+        using EntryInjectionStore = Engine::Render::DrawCapture::State::EntryInjectionStore;
+
+    public:
+        EntryInjectionService(Log& log, AOBService& aobService, EntryInjectionStore& store) :
+            m_Log(log), m_AOBService(aobService), m_Store(store) {}
+        ~EntryInjectionService() = default;
+
+        EntryInjectionService(const EntryInjectionService&) = delete;
+        auto operator=(const EntryInjectionService&) -> EntryInjectionService& = delete;
+
+        // Finds the model render and the reservation of the palette cache by their RVA, and logs the first bytes at each one (their prologues are not
+        // pinned yet). Called when the engine is created, before the pass list is hooked.
+        // return: Whether both were found. Without them the counters still work and the injection draws nothing.
+        auto ResolveFunctions() -> bool;
+
+        // Turns the injection off and forgets the functions and the copies. Called when the engine is unhooked, after the pass list hook is removed.
+        auto Stop() -> void;
+
+        // Marks the pass list as hooked or not, for the panel.
+        auto SetHooked(bool isHooked) -> void;
+
+        // Reads the counters and, while the test is on and the pass is one of its passes, draws the copies.
+        // param pass: The pass of the call (0xB depth, 0 albedo, 2 color, 3 shadow, ...).
+        // param flags: The flags of the call, passed on to the model render.
+        // param outer: The kind of the pass of the game around the call (the mark of the thread): the copies are only drawn in the world passes.
+        // note: Never throws. Allocates only the list of candidates of a pass and a rebuild of the copies (once per frame with own palettes).
+        auto OnPassList(std::uint32_t pass, std::uint32_t flags, PassKind outer) -> void;
+
+        // return: The bytes at the address as hex separated by spaces, for the log.
+        static auto FormatCodeBytes(std::uintptr_t address, std::size_t count) -> std::string;
+
+        // return: The bit of the pass among the passes of the test, or nullopt for a pass the test never draws in.
+        static auto ToInjectionPass(std::uint32_t pass) -> std::optional<InjectionPass>;
+
+        // return: Whether a call of the pass list inside that pass of the game draws the world: outside every marked pass (the depth, albedo and shadow passes of
+        // the view) or inside its opaque color pass. Not the first person pass 0x26DA08 (it draws the arms with their own camera) nor the transparent pass.
+        static auto IsWorldPass(PassKind outer) -> bool;
+
+        // return: The options the pass list 0x29A960 builds for an entry with no fade, from the draw flags of the entry (+0x54), the flags of the pass and
+        // the pass.
+        static auto BuildOptions(std::uint8_t drawFlags, std::uint32_t flags, std::uint32_t pass) -> ModelDrawOptions;
+
+        // return: Where copy k (from 1) goes, relative to its source: cell k of a square grid of count + 1 cells on X and Y, the source in cell 0.
+        static auto GridOffset(std::uint32_t copy, std::uint32_t count, float spacing) -> Vec3;
+
+    private:
+        Log& m_Log;
+        AOBService& m_AOBService;
+        EntryInjectionStore& m_Store;
+
+        std::atomic<std::uintptr_t> m_Module{ 0 };
+        std::atomic<RenderModelFunction> m_RenderModel{ nullptr };
+        std::atomic<ReservePaletteFunction> m_ReservePalette{ nullptr };
+        std::atomic<bool> m_IsHooked{ false };
+
+        // The status of the frame in progress, published when the next frame starts, and the frame number of the palette cache it belongs to.
+        EntryInjectionStatus m_Status{};
+        std::uint32_t m_Frame{ 0 };
+
+        // The peaks since the last reset.
+        std::uint16_t m_PeakEntriesUsed{ 0 };
+        std::uint16_t m_PeakListsUsed{ 0 };
+        std::int32_t m_PeakPaletteOffset{ 0 };
+
+        // The copies and what they were built from: the source entry, its palette index (which changes every frame), the count, the spacing and the slot mode.
+        std::vector<InjectedEntry> m_Entries{};
+        std::vector<std::uint8_t> m_Palette{};
+        std::int32_t m_BuiltSource{ -1 };
+        std::uint32_t m_BuiltPalette{ 0 };
+        std::uint32_t m_BuiltCount{ 0 };
+        float m_BuiltSpacing{ 0.0f };
+        InjectionSlot m_BuiltSlot{ InjectionSlot::Own };
+        std::uint32_t m_SharedSlot{ 0 };
+
+        // return: The address of the function at the rva, or 0 with an ERROR.
+        auto FindFunction(const char* name, const Signature& prologue, std::uint32_t rva) -> std::uintptr_t;
+
+        auto ReadTables(std::uintptr_t module) const -> EntryTableReading;
+
+        // Publishes the status of the frame that ended and starts the one of the frame number.
+        auto StartFrame(std::uint32_t frame) -> void;
+
+        // return: The visible entries with a palette among the used ones, the most matrices first (all of them, the panel keeps k_MaxEntryCandidates).
+        auto ScanCandidates(std::uintptr_t module, std::uint16_t used) const -> std::vector<EntryCandidate>;
+
+        // return: The entry the copies are made of, or -1 with the reason in the note of the status.
+        auto ChooseSource(const std::vector<EntryCandidate>& candidates) -> std::int32_t;
+
+        // Copies the source and its palette, and gives each copy a palette of the cache (its own, or the shared one).
+        // return: Whether at least one copy has a palette.
+        auto Build(std::uintptr_t module, std::int32_t source) -> bool;
+
+        // Writes the palette of the source, moved by the offset, at the index of the cache.
+        auto WritePalette(std::uintptr_t module, std::uint32_t index, const Vec3& offset) const -> void;
+
+        // return: Whether the copies were built from this source and its palette of this frame, with the settings of the panel.
+        auto IsBuilt(std::uintptr_t module, std::int32_t source) const -> bool;
+
+        auto Inject(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags, const std::vector<EntryCandidate>& candidates) -> void;
+    };
+}

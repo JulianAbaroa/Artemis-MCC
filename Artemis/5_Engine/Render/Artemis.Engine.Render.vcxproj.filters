@@ -279,6 +279,24 @@
     <ClCompile Include="DrawCapture\State\GhostFrameStore.ixx">
       <Filter>DrawCapture\State</Filter>
     </ClCompile>
+    <ClCompile Include="DrawCapture\State\EntryInjectionStore.cpp">
+      <Filter>DrawCapture\State</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\State\EntryInjectionStore.ixx">
+      <Filter>DrawCapture\State</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\EntryInjectionService.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\EntryInjectionService.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Hook\PassListDetour.cpp">
+      <Filter>Hook</Filter>
+    </ClCompile>
+    <ClCompile Include="Hook\PassListDetour.ixx">
+      <Filter>Hook</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="CONTRACT.md" />

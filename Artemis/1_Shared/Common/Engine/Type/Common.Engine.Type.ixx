@@ -14,6 +14,11 @@ export namespace Common::Engine::Type
     inline constexpr std::int32_t k_NoInputUser{ -1 };
     inline constexpr std::uint32_t k_NoLocalIndex{ 0xFFFFFFFF };
 
+    // TEMPORAL RE-H1: index of no palette in the palette cache of the render, and the last argument the pass list of objects gives the model render. The
+    // engine writes -1 (NONE) in both. Here with the other NONE values so the value has one home.
+    inline constexpr std::uint32_t k_NoPalette{ 0xFFFFFFFF };
+    inline constexpr std::uint32_t k_ModelRenderExtra{ 0xFFFFFFFF };
+
     // Low half of a handle: the index of the datum in its table. The high half is the salt.
     inline constexpr std::uint32_t k_HandleIndexMask{ 0xFFFF };
 

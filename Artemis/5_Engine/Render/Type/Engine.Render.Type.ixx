@@ -35,6 +35,9 @@ export namespace Engine::Render::Type
     // The pass of the game that draws the transparent geometry after the opaque color pass (0x26ED8C), once per view.
     using TransparentPassFunction = auto(__fastcall*)(void* view) -> void;
 
+    // TEMPORAL RE-H1: the pass list of objects 0x29A600, which draws the visible entries of one pass: void(uint32 pass, uint8 defer, uint8 mask, uint32 flags).
+    using PassListFunction = auto(__fastcall*)(std::uint32_t pass, std::uint8_t defer, std::uint8_t mask, std::uint32_t flags) -> void;
+
     // Why the last completed frame did or did not draw the overlay at the scene point (the exit of the opaque color pass 0x26E500).
     enum class SceneStatus : std::uint8_t
     {

@@ -59,9 +59,14 @@ namespace Engine::Render::DrawCapture::System
         return (static_cast<std::int32_t>(kind) << k_PassKindShift) | (number & k_PassNumberMask);
     }
 
+    auto DecodePassKind(std::int32_t mark) -> PassKind
+    {
+        return static_cast<PassKind>(mark >> k_PassKindShift);
+    }
+
     auto DescribePassMark(std::int32_t mark) -> std::string
     {
-        const PassKind kind{ static_cast<PassKind>(mark >> k_PassKindShift) };
+        const PassKind kind{ DecodePassKind(mark) };
         switch (kind)
         {
         case PassKind::Depth: return std::format("depth {:#x}", mark & k_PassNumberMask);

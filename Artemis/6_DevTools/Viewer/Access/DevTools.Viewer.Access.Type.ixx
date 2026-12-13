@@ -61,6 +61,7 @@ namespace
     using Bridge::Transport::System::BridgeService;
     using Engine::Render::DrawCapture::State::DrawCaptureStore;
     using Engine::Render::DrawCapture::State::DrawRecipeStore;
+    using Engine::Render::DrawCapture::State::EntryInjectionStore;
     using Engine::Render::State::RenderStore;
     using Engine::Render::System::RenderService;
     using Engine::Render::DrawCapture::State::GhostFrameStore;
@@ -83,6 +84,9 @@ export namespace DevTools::Viewer::Access::Type
 
         // The ghosts of the theater (P6): the theater of the Viewer publishes the poses, the recipe emission draws them.
         GhostFrameStore& m_GhostFrameStore;
+
+        // The request and the status of the render entry injection test (TEMPORAL RE-H1).
+        EntryInjectionStore& m_EntryInjectionStore;
         InputService& m_InputService;
         CaptureStore& m_CaptureStore;
         OracleStore& m_OracleStore;

@@ -550,6 +550,37 @@ export namespace Engine::Base::Memory::Type::Signature
 
     inline constexpr std::uint32_t k_TransparentPassRva{ 0x26ED8C };
 
+    // TEMPORAL RE-H1: the three functions of the entry injection test (A24 sec. 4, 5 and 7): the pass list of objects 0x29A600 (hooked), the model render
+    // 0x298EC0 and the reservation of the palette cache 0x25093C (called). Their RVAs come from a decomp of haloreach.dll without the bytes, so the
+    // prologues are not known yet: the patterns only ask for one byte and the unwind table check of FindFunctionAtRva is the guard. The install logs the
+    // first bytes at each RVA, to write the real prologues here.
+    inline constexpr Signature k_PassListPrologue
+    {
+        "PassListPrologue",
+        "??"
+    };
+
+    inline constexpr std::uint32_t k_PassListRva{ 0x29A600 };
+
+    inline constexpr Signature k_RenderModelPrologue
+    {
+        "RenderModelPrologue",
+        "??"
+    };
+
+    inline constexpr std::uint32_t k_RenderModelRva{ 0x298EC0 };
+
+    inline constexpr Signature k_ReservePalettePrologue
+    {
+        "ReservePalettePrologue",
+        "??"
+    };
+
+    inline constexpr std::uint32_t k_ReservePaletteRva{ 0x25093C };
+
+    // Same rule as the first person functions: the prologue must begin exactly at the RVA.
+    inline constexpr std::uint32_t k_EntryInjectionWindow{ 0 };
+
     // Hides an object or shows it again (object_hide, RE-G2a): void(uint32 handle, bool isHidden).
     // note: Read from haloreach.dll (md5 012f4079af9a8bb0f624c178af8e0753) on 2026-12-08, the rip-relative load of the TLS index left as ??.
     // A prologue that does not match only makes the capture refuse with an ERROR.

@@ -30,6 +30,7 @@ export namespace DevTools::Workbench::Viewer::System
         using PuppetRequestStore = Engine::Base::Puppet::State::PuppetRequestStore;
         using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
         using DrawRecipeStore = Engine::Render::DrawCapture::State::DrawRecipeStore;
+        using EntryInjectionStore = Engine::Render::DrawCapture::State::EntryInjectionStore;
         using TickStore = Bridge::Codec::Tick::State::TickStore;
 
         using DirectorFile = DevTools::Viewer::Director::Type::DirectorFile;
@@ -51,7 +52,7 @@ export namespace DevTools::Workbench::Viewer::System
         ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
             InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore,
             DrawCaptureStore& drawCaptureStore,
-            DrawRecipeStore& drawRecipeStore);
+            DrawRecipeStore& drawRecipeStore, EntryInjectionStore& entryInjectionStore);
         ~ViewerUIService() = default;
 
         ViewerUIService(const ViewerUIService&) = delete;
@@ -70,6 +71,7 @@ export namespace DevTools::Workbench::Viewer::System
         PuppetRequestStore& m_PuppetRequestStore;
         DrawCaptureStore& m_DrawCaptureStore;
         DrawRecipeStore& m_DrawRecipeStore;
+        EntryInjectionStore& m_EntryInjectionStore;
 
         // The name typed for the next New or Rename of a sequence.
         std::array<char, k_SequenceNameSize> m_SequenceName{};
@@ -144,6 +146,9 @@ export namespace DevTools::Workbench::Viewer::System
         // The button of the draw capture (TEMPORAL RE-G2a) with its state and the file it wrote.
         auto DrawDrawCapture() -> void;
         auto DrawDrawRecipe() -> void;
+
+        // The test of the render entry table (TEMPORAL RE-H1): the counters of the tables of the engine and the copies drawn by its model render.
+        auto DrawEntryInjection() -> void;
 
         // Draws the checkbox of a flag that belongs to no layer.
         auto DrawFlag(Flag flag) -> void;

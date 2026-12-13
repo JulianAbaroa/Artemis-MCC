@@ -14,6 +14,8 @@ import std;
 
 namespace
 {
+    using Common::Math::Type::Vec3;
+
     using Common::Engine::Type::k_NoHandle;
 }
 
@@ -1583,6 +1585,170 @@ export namespace Engine::Render::DrawCapture::Type
         float TeamColoredPerFrame{ 0.0f };
 
         // A line the panel shows under the state (why a recipe was refused), or empty.
+        std::string Note{};
+    };
+
+    // TEMPORAL RE-H1: the render entry table and the palette cache of the engine (A24 sec. 3, 5 and 7), read every pass of objects and fed by the entry
+    // injection test: copies of a render entry of the game, kept in Artemis memory, drawn by the model render of the engine 0x298EC0 at the end of the passes
+    // of objects. It all goes when RE-H closes. RVAs of haloreach.dll, read from the decomp.
+
+    // The table of render entries the engine fills per view and its two u16 counters (capacity, then used).
+    inline constexpr std::uint32_t k_RenderEntryTableRva{ 0x29207F0 };
+    inline constexpr std::uint32_t k_RenderEntryCapacityRva{ 0x29207E8 };
+    inline constexpr std::uint32_t k_RenderEntryUsedRva{ 0x29207EA };
+    inline constexpr std::uint32_t k_RenderEntryStride{ 0xA8 };
+
+    // The u16 capacity and used count of the visible lists (16 bytes each: pass mask, first entry, entry count) the passes walk.
+    inline constexpr std::uint32_t k_VisibleListCapacityRva{ 0x291C7C8 };
+    inline constexpr std::uint32_t k_VisibleListUsedRva{ 0x291C7CA };
+
+    // The fields of a render entry the test reads or writes.
+    inline constexpr std::uint32_t k_EntryRegionCountOffset{ 0x00 };
+    inline constexpr std::uint32_t k_EntryModelOffset{ 0x04 };
+    inline constexpr std::uint32_t k_EntryDrawFlagsOffset{ 0x54 };
+    inline constexpr std::uint32_t k_EntryVisibleOffset{ 0x89 };
+    inline constexpr std::uint32_t k_EntryPaletteOffset{ 0x90 };
+    inline constexpr std::uint32_t k_EntrySecondPaletteOffset{ 0x94 };
+    inline constexpr std::uint32_t k_EntryRenderStateOffset{ 0x98 };
+
+    // The palette cache: a buffer the engine empties every frame (offset 0, a new frame number) and a reservation gives (frame << 18 | offset) of. The int32
+    // offset in use, the frame number and the highest offset ever used are three globals.
+    inline constexpr std::uint32_t k_PaletteCacheRva{ 0xC51C40 };
+    inline constexpr std::uint32_t k_PaletteOffsetRva{ 0x4E3888C };
+    inline constexpr std::uint32_t k_PaletteFrameRva{ 0x4E38884 };
+    inline constexpr std::uint32_t k_PalettePeakRva{ 0x4E38880 };
+    inline constexpr std::uint32_t k_PaletteIndexMask{ 0x3FFFF };
+
+    // The bytes a reservation may reach, without and with priority.
+    inline constexpr std::uint32_t k_PaletteLimit{ 0x30C00 };
+    inline constexpr std::uint32_t k_PalettePriorityLimit{ 0x35C00 };
+
+    // A palette: u16 count of matrices at +0, the regions (s16 first, u16 count) from +8, the matrices from +0x48. A matrix is a float3x4 by rows: the
+    // translation is the fourth float of each row.
+    inline constexpr std::uint32_t k_PaletteCountOffset{ 0x00 };
+    inline constexpr std::uint32_t k_PaletteMatricesOffset{ 0x48 };
+    inline constexpr std::uint32_t k_PaletteMatrixBytes{ 0x30 };
+    inline constexpr std::array<std::size_t, 3> k_PaletteTranslationFloats{ 3, 7, 11 };
+
+    // The two floats the pass list sets from the render state of each entry (+0xE8, +0xEC) before it draws it and puts back to 1 after.
+    inline constexpr std::uint32_t k_ObjectScaleRva{ 0xB43B10 };
+    inline constexpr std::uint32_t k_RenderStateScaleOffset{ 0xE8 };
+
+    // The passes of objects (the first argument of the pass list 0x29A600): depth only, albedo, opaque color and shadow.
+    inline constexpr std::uint32_t k_DepthPass{ 0xB };
+    inline constexpr std::uint32_t k_AlbedoPass{ 0 };
+    inline constexpr std::uint32_t k_ColorPass{ 2 };
+    inline constexpr std::uint32_t k_ShadowPass{ 3 };
+
+    // The options the pass list 0x29A960 builds for the model render, for an entry with no fade. Switches[3] must not be 0 or no part is drawn.
+    struct ModelDrawOptions
+    {
+        std::array<std::uint8_t, 4> Switches{};
+        std::uint32_t Mode{ 0 };
+        std::uint32_t Reserved{ 0 };
+        float Fade{ 0.0f };
+    };
+
+    static_assert(sizeof(ModelDrawOptions) == 0x10);
+
+    // The model render of the engine: draws the parts of one entry that belong to the pass. With defer 0 the transparent parts are left out.
+    using RenderModelFunction = auto(__fastcall*)(void* entry, const ModelDrawOptions* options, std::uint8_t defer, std::uint32_t flags, std::int32_t pass,
+        std::uint32_t extra) -> void;
+
+    // The reservation of the palette cache. return: (frame << 18 | offset), or k_NoPalette when the bytes do not fit.
+    using ReservePaletteFunction = auto(__fastcall*)(std::uint32_t bytes, std::int32_t isPriority) -> std::uint32_t;
+
+    // The most matrices a palette the test copies may have, and the most candidates the panel lists.
+    inline constexpr std::uint32_t k_MaxPaletteMatrices{ 255 };
+    inline constexpr std::size_t k_MaxEntryCandidates{ 8 };
+
+    // The bytes of the palette cache the injection leaves free for the reservations the engine makes after it in the frame.
+    inline constexpr std::uint32_t k_PaletteHeadroom{ 0x8000 };
+
+    // The bytes logged at the RVA of each function of the test, to pin its prologue later.
+    inline constexpr std::size_t k_LoggedPrologueBytes{ 32 };
+
+    // The most copies the test draws.
+    inline constexpr std::uint32_t k_MaxInjectedEntries{ 4096 };
+
+    // A copy of a render entry in Artemis memory and where it is drawn, relative to its source.
+    struct alignas(16) InjectedEntry
+    {
+        std::array<std::uint8_t, k_RenderEntryStride> Bytes{};
+        Vec3 Offset{};
+    };
+
+    // How the copies get their palette: each its own reservation, or one reservation rewritten before each copy is drawn.
+    enum class InjectionSlot : std::uint8_t
+    {
+        Own,
+        Shared
+    };
+
+    // The passes the copies are drawn in, as bits.
+    enum class InjectionPass : std::uint8_t
+    {
+        Depth = 1,
+        Albedo = 2,
+        Color = 4,
+        Shadow = 8
+    };
+
+    // The passes of a new test: depth, albedo and color (the three the engine draws an opaque object in before the light).
+    inline constexpr std::uint8_t k_DefaultInjectionPasses{ static_cast<std::uint8_t>(InjectionPass::Depth) | static_cast<std::uint8_t>(InjectionPass::Albedo)
+        | static_cast<std::uint8_t>(InjectionPass::Color) };
+
+    // The counters of the two tables at one call of the pass list.
+    struct EntryTableReading
+    {
+        std::uint16_t EntriesUsed{ 0 };
+        std::uint16_t EntriesCapacity{ 0 };
+        std::uint16_t ListsUsed{ 0 };
+        std::uint16_t ListsCapacity{ 0 };
+        std::int32_t PaletteOffset{ 0 };
+        std::int32_t PalettePeak{ 0 };
+        std::uint32_t PaletteFrame{ 0 };
+    };
+
+    // A visible entry of the table with a palette, a source the copies can be made of.
+    struct EntryCandidate
+    {
+        std::uint16_t Index{ 0 };
+        std::uint16_t Model{ 0 };
+        std::int32_t Regions{ 0 };
+        std::uint16_t Matrices{ 0 };
+        bool HasSecondPalette{ false };
+        Vec3 Position{};
+    };
+
+    // What the panel shows of the test, published once per frame of the engine.
+    struct EntryInjectionStatus
+    {
+        // Whether the pass list is hooked and the two functions the injection calls are found.
+        bool IsHooked{ false };
+        bool AreFunctionsFound{ false };
+
+        // The highest counters of the last frame, and the highest since the last reset.
+        EntryTableReading Frame{};
+        std::uint16_t PeakEntriesUsed{ 0 };
+        std::uint16_t PeakListsUsed{ 0 };
+        std::int32_t PeakPaletteOffset{ 0 };
+
+        // The visible entries of the last color pass and the ones with the most matrices.
+        std::uint16_t VisibleEntries{ 0 };
+        std::vector<EntryCandidate> Candidates{};
+
+        // The last frame of the injection: its source, the copies with a palette, the reservations refused, the calls of the model render, the bytes of the
+        // palette cache the copies reserved (also counted in the offset above) and the time of the calls.
+        std::int32_t SourceIndex{ -1 };
+        std::uint16_t SourceMatrices{ 0 };
+        std::uint32_t Copies{ 0 };
+        std::uint32_t SlotFailures{ 0 };
+        std::uint32_t ModelCalls{ 0 };
+        std::uint32_t PaletteBytes{ 0 };
+        float Microseconds{ 0.0f };
+
+        // A line the panel shows under the counters (why the injection draws nothing), or empty.
         std::string Note{};
     };
 }

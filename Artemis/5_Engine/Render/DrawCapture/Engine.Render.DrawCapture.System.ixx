@@ -17,3 +17,4 @@ export import :InstanceVariants;
 export import :WorldCloth;
 export import :TheaterGhosts;
 export import :RecipeService;
+export import :InjectionService;

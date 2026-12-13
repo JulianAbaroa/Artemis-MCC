@@ -90,6 +90,12 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxClones;
     using Engine::Render::DrawCapture::Type::k_InstanceFallbackCount;
     using Engine::Render::DrawCapture::Type::k_RecipeExclusionCount;
+    using Engine::Render::DrawCapture::Type::EntryCandidate;
+    using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
+    using Engine::Render::DrawCapture::Type::InjectionPass;
+    using Engine::Render::DrawCapture::Type::InjectionSlot;
+    using Engine::Render::DrawCapture::Type::k_MaxInjectedEntries;
+    using Engine::Render::DrawCapture::Type::k_PalettePriorityLimit;
 
     using DevTools::Viewer::Options::Type::DefaultCustomOf;
     using DevTools::Viewer::Options::Type::FlagOfViewFocus;
@@ -219,9 +225,10 @@ namespace DevTools::Workbench::Viewer::System
     ViewerUIService::ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
         InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore,
         DrawCaptureStore& drawCaptureStore,
-        DrawRecipeStore& drawRecipeStore) :
+        DrawRecipeStore& drawRecipeStore, EntryInjectionStore& entryInjectionStore) :
         m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_ObservedStore(observedStore), m_TickStore(tickStore),
-        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_PuppetRequestStore(puppetRequestStore), m_DrawCaptureStore(drawCaptureStore), m_DrawRecipeStore(drawRecipeStore)
+        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_PuppetRequestStore(puppetRequestStore), m_DrawCaptureStore(drawCaptureStore), m_DrawRecipeStore(drawRecipeStore),
+        m_EntryInjectionStore(entryInjectionStore)
     {
         for (const LayerInfo& info : k_Layers)
         {
@@ -1011,6 +1018,7 @@ namespace DevTools::Workbench::Viewer::System
         this->DrawFlag(Flag::IconTestRow);
         this->DrawDrawCapture();
         this->DrawDrawRecipe();
+        this->DrawEntryInjection();
     }
 
     auto ViewerUIService::PublishPuppetSource() -> void
@@ -1241,6 +1249,76 @@ namespace DevTools::Workbench::Viewer::System
 
             ImGui::TextDisabled("gpu times are approximate: the gpu overlaps work, and the frame is the distance between two Presents (idle time under vsync included).");
         }
+    }
+
+    auto ViewerUIService::DrawEntryInjection() -> void
+    {
+        ImGui::SeparatorText("Render entries (temporary)");
+
+        const EntryInjectionStatus status{ m_EntryInjectionStore.GetStatus() };
+
+        if (!status.IsHooked) ImGui::TextDisabled("The pass list of the engine is not hooked (see the log): no counters.");
+
+        ImGui::TextDisabled("last frame: entries %u of %u, visible lists %u of %u, palette cache %d of %u bytes (engine peak %d)", status.Frame.EntriesUsed,
+            status.Frame.EntriesCapacity, status.Frame.ListsUsed, status.Frame.ListsCapacity, status.Frame.PaletteOffset, k_PalettePriorityLimit, status.Frame.PalettePeak);
+        ImGui::TextDisabled("since reset: entries %u, visible lists %u, palette cache %d bytes", status.PeakEntriesUsed, status.PeakListsUsed, status.PeakPaletteOffset);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Reset peaks")) m_EntryInjectionStore.RequestReset();
+
+        ImGui::TextDisabled("visible entries with a palette in the color pass: %u", status.VisibleEntries);
+
+        if (ImGui::TreeNode("entries with the most matrices"))
+        {
+            for (const EntryCandidate& candidate : status.Candidates)
+            {
+                ImGui::TextDisabled("entry %u: model %u, %d regions, %u matrices%s, at %.1f %.1f %.1f", candidate.Index, candidate.Model, candidate.Regions,
+                    candidate.Matrices, candidate.HasSecondPalette ? ", second palette" : "", candidate.Position.X, candidate.Position.Y, candidate.Position.Z);
+            }
+
+            ImGui::TreePop();
+        }
+
+        bool isInjecting{ m_EntryInjectionStore.IsInjecting() };
+        if (ImGui::Checkbox("Inject copies", &isInjecting)) m_EntryInjectionStore.SetInjecting(isInjecting);
+        StatusGuiService::ShowTooltip("Copies one render entry of the game N times in Artemis memory and has the engine draw the copies with its own model render, at the "
+            "end of each pass below, on a grid next to the source. The copies never enter the table of the engine. Their transparent parts are not drawn. Not saved. "
+            "It turns itself off at a map change.");
+
+        int count{ static_cast<int>(m_EntryInjectionStore.GetCount()) };
+        if (ImGui::SliderInt("Entries: copies", &count, 1, static_cast<int>(k_MaxInjectedEntries), "%d", ImGuiSliderFlags_Logarithmic))
+        {
+            m_EntryInjectionStore.SetCount(static_cast<std::uint32_t>(count));
+        }
+
+        float spacing{ m_EntryInjectionStore.GetSpacing() };
+        if (ImGui::DragFloat("Entries: spacing (wu)", &spacing, 0.05f, 0.1f, 20.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp)) m_EntryInjectionStore.SetSpacing(spacing);
+
+        int source{ m_EntryInjectionStore.GetSourceIndex() };
+        if (ImGui::InputInt("Entries: source (-1 = most matrices)", &source)) m_EntryInjectionStore.SetSourceIndex((std::max)(source, -1));
+
+        const bool isShared{ m_EntryInjectionStore.GetSlot() == InjectionSlot::Shared };
+        if (ImGui::RadioButton("Own palettes", !isShared)) m_EntryInjectionStore.SetSlot(InjectionSlot::Own);
+        ImGui::SameLine();
+        if (ImGui::RadioButton("One shared palette", isShared)) m_EntryInjectionStore.SetSlot(InjectionSlot::Shared);
+        StatusGuiService::ShowTooltip("Own palettes: each copy reserves its palette in the palette cache of the engine, which caps how many fit. One shared palette: one "
+            "reservation, rewritten before each copy is drawn, which works only if the engine uploads the palette when it draws.");
+
+        for (const auto& [pass, name] : std::array<std::pair<InjectionPass, const char*>, 4>{ { { InjectionPass::Depth, "depth" }, { InjectionPass::Albedo, "albedo" },
+            { InjectionPass::Color, "color" }, { InjectionPass::Shadow, "shadow" } } })
+        {
+            bool isOn{ m_EntryInjectionStore.IsPassEnabled(pass) };
+            if (ImGui::Checkbox(name, &isOn)) m_EntryInjectionStore.SetPass(pass, isOn);
+            ImGui::SameLine();
+        }
+
+        ImGui::TextDisabled("passes");
+
+        if (!status.AreFunctionsFound) ImGui::TextDisabled("The model render or the palette reservation of the engine was not found (see the log).");
+        if (!status.Note.empty()) ImGui::TextDisabled("%s", status.Note.c_str());
+
+        ImGui::TextDisabled("last frame: source entry %d (%u matrices), %u copies, %u without room, %u model renders, %u palette bytes, %.0f us (%.2f us per render)",
+            status.SourceIndex, status.SourceMatrices, status.Copies, status.SlotFailures, status.ModelCalls, status.PaletteBytes, status.Microseconds,
+            status.ModelCalls > 0 ? status.Microseconds / static_cast<float>(status.ModelCalls) : 0.0f);
     }
 
     auto ViewerUIService::DrawFlag(Flag flag) -> void

@@ -137,6 +137,12 @@
     <ClCompile Include="DrawCapture\System\DrawTheaterGhosts.ixx" />
     <ClCompile Include="DrawCapture\State\GhostFrameStore.cpp" />
     <ClCompile Include="DrawCapture\State\GhostFrameStore.ixx" />
+    <ClCompile Include="DrawCapture\State\EntryInjectionStore.cpp" />
+    <ClCompile Include="DrawCapture\State\EntryInjectionStore.ixx" />
+    <ClCompile Include="DrawCapture\System\EntryInjectionService.cpp" />
+    <ClCompile Include="DrawCapture\System\EntryInjectionService.ixx" />
+    <ClCompile Include="Hook\PassListDetour.cpp" />
+    <ClCompile Include="Hook\PassListDetour.ixx" />
   </ItemGroup>
   <ItemGroup>
     <None Include="CONTRACT.md" />
