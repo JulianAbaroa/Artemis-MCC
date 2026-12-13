@@ -1313,7 +1313,7 @@ namespace DevTools::Workbench::Viewer::System
 
         ImGui::TextDisabled("passes");
 
-        if (!status.AreFunctionsFound) ImGui::TextDisabled("The model render or the palette reservation of the engine was not found (see the log).");
+        if (!status.AreFunctionsFound) ImGui::TextDisabled("The model render of the engine was not found (see the log).");
         if (!status.Note.empty()) ImGui::TextDisabled("%s", status.Note.c_str());
 
         ImGui::TextDisabled("last frame: source entry %d (%u matrices), %u copies, %u without room, %u model renders, %u palette bytes, %.0f us (%.2f us per render)",

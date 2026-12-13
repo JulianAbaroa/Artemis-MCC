@@ -37,7 +37,6 @@ export namespace Engine::Render::DrawCapture::System
         using PassKind = Engine::Render::DrawCapture::Type::PassKind;
         using ModelDrawOptions = Engine::Render::DrawCapture::Type::ModelDrawOptions;
         using RenderModelFunction = Engine::Render::DrawCapture::Type::RenderModelFunction;
-        using ReservePaletteFunction = Engine::Render::DrawCapture::Type::ReservePaletteFunction;
 
         using EntryInjectionStore = Engine::Render::DrawCapture::State::EntryInjectionStore;
 
@@ -49,9 +48,9 @@ export namespace Engine::Render::DrawCapture::System
         EntryInjectionService(const EntryInjectionService&) = delete;
         auto operator=(const EntryInjectionService&) -> EntryInjectionService& = delete;
 
-        // Finds the model render and the reservation of the palette cache by their RVA, and logs the first bytes at each one (their prologues are not
-        // pinned yet). Called when the engine is created, before the pass list is hooked.
-        // return: Whether both were found. Without them the counters still work and the injection draws nothing.
+        // Finds the model render by its RVA and logs its first bytes (its prologue is not pinned yet). Called when the engine is created, before the pass
+        // list is hooked.
+        // return: Whether it was found. Without it the counters still work and the injection draws nothing.
         auto ResolveFunctions() -> bool;
 
         // Turns the injection off and forgets the functions and the copies. Called when the engine is unhooked, after the pass list hook is removed.
@@ -91,7 +90,6 @@ export namespace Engine::Render::DrawCapture::System
 
         std::atomic<std::uintptr_t> m_Module{ 0 };
         std::atomic<RenderModelFunction> m_RenderModel{ nullptr };
-        std::atomic<ReservePaletteFunction> m_ReservePalette{ nullptr };
         std::atomic<bool> m_IsHooked{ false };
 
         // The status of the frame in progress, published when the next frame starts, and the frame number of the palette cache it belongs to.
@@ -117,6 +115,12 @@ export namespace Engine::Render::DrawCapture::System
         auto FindFunction(const char* name, const Signature& prologue, std::uint32_t rva) -> std::uintptr_t;
 
         auto ReadTables(std::uintptr_t module) const -> EntryTableReading;
+
+        // Reserves the bytes in the palette cache as the engine's reservation 0x25093C does (it is a leaf function with no unwind entry, so it is not
+        // called): rounds them up, moves the offset of the cache and its peak. Keeps k_PaletteHeadroom free for the engine.
+        // return: (frame << k_PaletteFrameShift | offset), or k_NoPalette when the bytes do not fit.
+        // note: Only on the render thread, inside the pass list, where the engine reserves too.
+        auto ReservePalette(std::uintptr_t module, std::uint32_t bytes) const -> std::uint32_t;
 
         // Publishes the status of the frame that ended and starts the one of the frame number.
         auto StartFrame(std::uint32_t frame) -> void;

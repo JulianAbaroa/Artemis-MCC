@@ -550,10 +550,10 @@ export namespace Engine::Base::Memory::Type::Signature
 
     inline constexpr std::uint32_t k_TransparentPassRva{ 0x26ED8C };
 
-    // TEMPORAL RE-H1: the three functions of the entry injection test (A24 sec. 4, 5 and 7): the pass list of objects 0x29A600 (hooked), the model render
-    // 0x298EC0 and the reservation of the palette cache 0x25093C (called). Their RVAs come from a decomp of haloreach.dll without the bytes, so the
-    // prologues are not known yet: the patterns only ask for one byte and the unwind table check of FindFunctionAtRva is the guard. The install logs the
-    // first bytes at each RVA, to write the real prologues here.
+    // TEMPORAL RE-H1: the two functions of the entry injection test (A24 sec. 4 and 5): the pass list of objects 0x29A600 (hooked) and the model render
+    // 0x298EC0 (called). Their RVAs come from a decomp of haloreach.dll without the bytes, so the prologues are not known yet: the patterns only ask for
+    // one byte and the unwind table check of FindFunctionAtRva is the guard. The install logs the first bytes at each RVA, to write the real prologues
+    // here. The reservation of the palette cache 0x25093C is a leaf function with no unwind entry, so the test does its work itself (A24 sec. 7).
     inline constexpr Signature k_PassListPrologue
     {
         "PassListPrologue",
@@ -569,14 +569,6 @@ export namespace Engine::Base::Memory::Type::Signature
     };
 
     inline constexpr std::uint32_t k_RenderModelRva{ 0x298EC0 };
-
-    inline constexpr Signature k_ReservePalettePrologue
-    {
-        "ReservePalettePrologue",
-        "??"
-    };
-
-    inline constexpr std::uint32_t k_ReservePaletteRva{ 0x25093C };
 
     // Same rule as the first person functions: the prologue must begin exactly at the RVA.
     inline constexpr std::uint32_t k_EntryInjectionWindow{ 0 };

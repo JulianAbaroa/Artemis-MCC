@@ -1655,8 +1655,9 @@ export namespace Engine::Render::DrawCapture::Type
     using RenderModelFunction = auto(__fastcall*)(void* entry, const ModelDrawOptions* options, std::uint8_t defer, std::uint32_t flags, std::int32_t pass,
         std::uint32_t extra) -> void;
 
-    // The reservation of the palette cache. return: (frame << 18 | offset), or k_NoPalette when the bytes do not fit.
-    using ReservePaletteFunction = auto(__fastcall*)(std::uint32_t bytes, std::int32_t isPriority) -> std::uint32_t;
+    // The reservation of the palette cache 0x25093C rounds the bytes up to k_PaletteAlignment and gives (frame << k_PaletteFrameShift | offset).
+    inline constexpr std::uint32_t k_PaletteAlignment{ 4 };
+    inline constexpr std::uint32_t k_PaletteFrameShift{ 18 };
 
     // The most matrices a palette the test copies may have, and the most candidates the panel lists.
     inline constexpr std::uint32_t k_MaxPaletteMatrices{ 255 };

@@ -22,7 +22,6 @@ namespace
     using Engine::Render::DrawCapture::Type::ModelDrawOptions;
     using Engine::Render::DrawCapture::Type::PassKind;
     using Engine::Render::DrawCapture::Type::RenderModelFunction;
-    using Engine::Render::DrawCapture::Type::ReservePaletteFunction;
     using std::chrono::duration;
     using std::chrono::steady_clock;
     using std::micro;
@@ -33,8 +32,6 @@ namespace
     using Engine::Base::Memory::Type::Signature::k_EntryInjectionWindow;
     using Engine::Base::Memory::Type::Signature::k_RenderModelPrologue;
     using Engine::Base::Memory::Type::Signature::k_RenderModelRva;
-    using Engine::Base::Memory::Type::Signature::k_ReservePalettePrologue;
-    using Engine::Base::Memory::Type::Signature::k_ReservePaletteRva;
     using Engine::Render::DrawCapture::Type::k_AlbedoPass;
     using Engine::Render::DrawCapture::Type::k_ColorPass;
     using Engine::Render::DrawCapture::Type::k_DepthPass;
@@ -51,7 +48,9 @@ namespace
     using Engine::Render::DrawCapture::Type::k_ObjectScaleRva;
     using Engine::Render::DrawCapture::Type::k_PaletteCacheRva;
     using Engine::Render::DrawCapture::Type::k_PaletteCountOffset;
+    using Engine::Render::DrawCapture::Type::k_PaletteAlignment;
     using Engine::Render::DrawCapture::Type::k_PaletteFrameRva;
+    using Engine::Render::DrawCapture::Type::k_PaletteFrameShift;
     using Engine::Render::DrawCapture::Type::k_PaletteHeadroom;
     using Engine::Render::DrawCapture::Type::k_PaletteIndexMask;
     using Engine::Render::DrawCapture::Type::k_PaletteLimit;
@@ -166,18 +165,15 @@ namespace Engine::Render::DrawCapture::System
         m_Module.store(reinterpret_cast<std::uintptr_t>(GetModuleHandleW(k_GameModuleName)));
 
         const std::uintptr_t renderModel{ this->FindFunction("model render", k_RenderModelPrologue, k_RenderModelRva) };
-        const std::uintptr_t reservePalette{ this->FindFunction("palette reservation", k_ReservePalettePrologue, k_ReservePaletteRva) };
 
         m_RenderModel.store(renderModel != 0 ? reinterpret_cast<RenderModelFunction>(renderModel) : nullptr);
-        m_ReservePalette.store(reservePalette != 0 ? reinterpret_cast<ReservePaletteFunction>(reservePalette) : nullptr);
-        return renderModel != 0 && reservePalette != 0;
+        return renderModel != 0;
     }
 
     auto EntryInjectionService::Stop() -> void
     {
         m_Store.SetInjecting(false);
         m_RenderModel.store(nullptr);
-        m_ReservePalette.store(nullptr);
         m_Module.store(0);
 
         m_Entries.clear();
@@ -217,7 +213,7 @@ namespace Engine::Render::DrawCapture::System
         }
 
         m_Status.IsHooked = m_IsHooked.load();
-        m_Status.AreFunctionsFound = m_RenderModel.load() != nullptr && m_ReservePalette.load() != nullptr;
+        m_Status.AreFunctionsFound = m_RenderModel.load() != nullptr;
         m_Status.PeakEntriesUsed = m_PeakEntriesUsed;
         m_Status.PeakListsUsed = m_PeakListsUsed;
         m_Status.PeakPaletteOffset = m_PeakPaletteOffset;
@@ -322,6 +318,20 @@ namespace Engine::Render::DrawCapture::System
         }
     }
 
+    auto EntryInjectionService::ReservePalette(std::uintptr_t module, std::uint32_t bytes) const -> std::uint32_t
+    {
+        // The engine reserves after the passes of objects too (first person, effects): the copies leave it k_PaletteHeadroom.
+        const std::uint32_t aligned{ (bytes + k_PaletteAlignment - 1) & ~(k_PaletteAlignment - 1) };
+        const auto offset{ ReadValue<std::int32_t>(module + k_PaletteOffsetRva) };
+        if (offset < 0 || static_cast<std::uint32_t>(offset) + aligned + k_PaletteHeadroom > k_PaletteLimit) return k_NoPalette;
+
+        const std::uint32_t slot{ (ReadValue<std::uint32_t>(module + k_PaletteFrameRva) << k_PaletteFrameShift) | static_cast<std::uint32_t>(offset) };
+        const std::int32_t next{ offset + static_cast<std::int32_t>(aligned) };
+        WriteValue<std::int32_t>(module + k_PaletteOffsetRva, next);
+        if (ReadValue<std::int32_t>(module + k_PalettePeakRva) < next) WriteValue<std::int32_t>(module + k_PalettePeakRva, next);
+        return slot;
+    }
+
     auto EntryInjectionService::Build(std::uintptr_t module, std::int32_t source) -> bool
     {
         const std::uintptr_t entry{ module + k_RenderEntryTableRva + static_cast<std::uintptr_t>(source) * k_RenderEntryStride };
@@ -343,7 +353,6 @@ namespace Engine::Render::DrawCapture::System
         std::memcpy(copy.Bytes.data(), reinterpret_cast<const void*>(entry), k_RenderEntryStride);
         m_Entries.assign(m_BuiltCount, copy);
 
-        const ReservePaletteFunction reserve{ m_ReservePalette.load() };
         std::uint32_t withPalette{ 0 };
 
         for (std::uint32_t index{ 0 }; index < m_BuiltCount; ++index)
@@ -358,9 +367,7 @@ namespace Engine::Render::DrawCapture::System
                 continue;
             }
 
-            // The engine reserves after the passes of objects too (first person, effects): the copies leave it k_PaletteHeadroom.
-            const auto used{ ReadValue<std::int32_t>(module + k_PaletteOffsetRva) };
-            const std::uint32_t slot{ static_cast<std::uint32_t>(used) + bytes + k_PaletteHeadroom <= k_PaletteLimit ? reserve(bytes, 0) : k_NoPalette };
+            const std::uint32_t slot{ this->ReservePalette(module, bytes) };
 
             if (slot == k_NoPalette)
             {
@@ -383,9 +390,9 @@ namespace Engine::Render::DrawCapture::System
     auto EntryInjectionService::Inject(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags, const std::vector<EntryCandidate>& candidates) -> void
     {
         const RenderModelFunction renderModel{ m_RenderModel.load() };
-        if (renderModel == nullptr || m_ReservePalette.load() == nullptr)
+        if (renderModel == nullptr)
         {
-            m_Status.Note = "The model render or the palette reservation was not found (see the log).";
+            m_Status.Note = "The model render of the engine was not found (see the log).";
             return;
         }
 
