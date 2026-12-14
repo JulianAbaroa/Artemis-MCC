@@ -12,7 +12,6 @@ import std;
 namespace
 {
     using Common::Engine::Type::k_HandleIndexMask;
-    using Common::Engine::Type::k_MaxObjects;
     using Common::Engine::Type::k_NoHandle;
     using Common::Engine::Type::k_SaltShift;
     using Engine::Base::Memory::Type::Signature::k_ObjectHidePrologue;
@@ -21,9 +20,6 @@ namespace
     using Engine::Base::Puppet::Type::ObjectHide;
     using Engine::Base::Puppet::Type::ObjectHideAction;
     using Engine::Base::Puppet::Type::ObjectHideFunction;
-    using Engine::Base::Puppet::Type::k_InterpolationFrameCount;
-    using Engine::Base::Puppet::Type::k_InterpolationFrameStride;
-    using Engine::Base::Puppet::Type::k_InterpolationSlotStride;
     using Blam::Layout::Object::Type::Constant::k_DataArrayCapacity;
     using Blam::Layout::Object::Type::Constant::k_EntryAddressOffset;
     using Blam::Layout::Object::Type::Constant::k_EntryDatumSizeOffset;
@@ -87,14 +83,6 @@ namespace
 
 namespace Engine::Base::Puppet::System
 {
-    auto FindInterpolationSlot(std::uintptr_t buffer, std::size_t frame, std::uint32_t handle) -> std::optional<std::uintptr_t>
-    {
-        const std::uint32_t index{ handle & k_HandleIndexMask };
-        if (buffer == 0 || frame >= k_InterpolationFrameCount || index >= k_MaxObjects) return std::nullopt;
-
-        return buffer + (frame * k_InterpolationFrameStride) + (index * k_InterpolationSlotStride);
-    }
-
     auto DecideObjectHide(const ObjectHide& request, const ObjectHide& applied, bool isAlive) -> ObjectHideAction
     {
         if (request == applied) return ObjectHideAction::None;

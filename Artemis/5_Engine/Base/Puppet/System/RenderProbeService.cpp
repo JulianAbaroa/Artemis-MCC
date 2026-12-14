@@ -28,18 +28,10 @@ namespace
     using Blam::Layout::Object::Type::Constant::k_ObjectDataTableOffset;
     using Common::Math::Type::Vec3;
     using Engine::Base::Puppet::Type::MirrorBlock;
-    using Engine::Base::Puppet::Type::MirrorMatrices;
     using Engine::Base::Puppet::Type::NodeTranslations;
     using Blam::Layout::Object::Type::Constant::k_ThreadContextObjectDataOffset;
     using Engine::Base::Host::Type::k_GameModuleName;
     using Engine::Base::Memory::Type::FrameClock::k_ThreadContextRenderStateOffset;
-    using Engine::Base::Memory::Type::Signature::k_InterpolationBufferRva;
-    using Engine::Base::Puppet::Type::k_InterpolationFrameStride;
-    using Engine::Base::Puppet::Type::k_InterpolationFrameValidOffset;
-    using Engine::Base::Puppet::Type::k_DefinitionModelOffset;
-    using Engine::Base::Puppet::Type::k_ModelRenderModelOffset;
-    using Engine::Base::Puppet::Type::k_ObjectDefinitionTagOffset;
-    using Engine::Base::Puppet::Type::k_TagReferenceTagOffset;
     using Engine::Base::Memory::Type::Signature::k_TagFlagTest;
     using Engine::Base::Memory::Type::TagMemory::DecodeTagGlobals;
     using Engine::Base::Memory::Type::TagMemory::TagDirAddress;
@@ -49,12 +41,6 @@ namespace
     using Engine::Base::Memory::Type::TagMemory::k_TagSegmentShift;
     using Engine::Base::Memory::Type::TagMemory::k_TagSegmentsLoadOffset;
     using Engine::Base::Puppet::Type::RenderContextView;
-    using Engine::Base::Puppet::Type::k_InterpolationFrameCount;
-    using Engine::Base::Puppet::Type::k_InterpolationSlotHandleOffset;
-    using Engine::Base::Puppet::Type::k_InterpolationSlotMatricesOffset;
-    using Engine::Base::Puppet::Type::k_InterpolationSlotMaxNodes;
-    using Engine::Base::Puppet::Type::k_RenderStateCurrentFrameOffset;
-    using Engine::Base::Puppet::Type::k_RenderStatePreviousFrameOffset;
 
     // return: The game module, or 0.
     auto FindGameModule() -> std::uintptr_t
@@ -155,93 +141,6 @@ namespace Engine::Base::Puppet::System
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
         return this->ReadNodes(m_Render, handle);
-    }
-
-    auto RenderProbeService::ReadMirrorMatrices(std::uint32_t handle, MirrorMatrices& output) -> bool
-    {
-        const std::lock_guard<std::mutex> lock{ m_Mutex };
-        return this->ReadMirrorMatricesIn(m_Render, handle, output);
-    }
-
-    auto RenderProbeService::ReadContextView(std::uintptr_t context) -> RenderContextView
-    {
-        return ReadContext(m_Reader, context);
-    }
-
-    auto RenderProbeService::ReadMirrorMatricesIn(const RenderContextView& context, std::uint32_t handle, MirrorMatrices& output) -> bool
-    {
-        output.ContextTable = context.Table;
-        output.ContextState = context.State;
-        output.IsRead = false;
-        output.ModelTag = 0;
-        output.DefinitionTag = 0;
-        output.ChildHandle = k_NoHandle;
-        output.NextSiblingHandle = k_NoHandle;
-        output.HasSlot = false;
-        output.SlotCurrent.clear();
-        output.SlotPrevious.clear();
-
-        const std::optional<MirrorBlock> block{ this->FindMirrorBlock(context, handle) };
-        if (!block) return false;
-
-        output.Matrices.resize(block->Count);
-        if (!m_Reader.ReadRaw(block->Address, output.Matrices.data(), block->Count * sizeof(BoneMatrix))) return false;
-        output.IsRead = true;
-
-        m_Reader.ReadRaw(block->Datum + ObjeOffset::k_ChildHandle, &output.ChildHandle, sizeof(output.ChildHandle));
-        m_Reader.ReadRaw(block->Datum + ObjeOffset::k_NextSiblingHandle, &output.NextSiblingHandle, sizeof(output.NextSiblingHandle));
-        this->ReadSlotFrames(context, handle, output);
-
-        // note: The render model is reached from the definition of the object (A23 sec. 6): definition -> model (hlmt) -> render model.
-        std::uint32_t definition{ 0 };
-        std::uint32_t model{ 0 };
-        std::uint32_t renderModel{ 0 };
-        if (!m_Reader.ReadRaw(block->Datum + k_ObjectDefinitionTagOffset, &definition, sizeof(definition))) return true;
-        output.DefinitionTag = definition;
-
-        const std::uintptr_t definitionAddress{ this->ResolveTag(definition) };
-        if (definitionAddress == 0 ||
-            !m_Reader.ReadRaw(definitionAddress + k_DefinitionModelOffset + k_TagReferenceTagOffset, &model, sizeof(model))) return true;
-
-        const std::uintptr_t modelAddress{ this->ResolveTag(model) };
-        if (modelAddress == 0 ||
-            !m_Reader.ReadRaw(modelAddress + k_ModelRenderModelOffset + k_TagReferenceTagOffset, &renderModel, sizeof(renderModel))) return true;
-
-        output.ModelTag = renderModel;
-        return true;
-    }
-
-    auto RenderProbeService::ReadSlotFrames(const RenderContextView& render, std::uint32_t handle, MirrorMatrices& output) -> void
-    {
-        const std::uintptr_t module{ this->ReadModule() };
-        const std::size_t count{ output.Matrices.size() };
-        if (module == 0 || !render.IsRead || handle == k_NoHandle || count == 0 || count > k_InterpolationSlotMaxNodes) return;
-
-        // note: Both frames must be valid and hold the object, as LookupAndVerifyEntryConsistency asks before it interpolates.
-        std::uint64_t buffer{ 0 };
-        if (!m_Reader.ReadRaw(module + k_InterpolationBufferRva, &buffer, sizeof(buffer)) || buffer == 0) return;
-
-        const std::array<std::size_t, 2> frames{ render.State[k_RenderStateCurrentFrameOffset], render.State[k_RenderStatePreviousFrameOffset] };
-        std::array<std::vector<BoneMatrix>*, 2> targets{ &output.SlotCurrent, &output.SlotPrevious };
-        for (std::size_t frame{ 0 }; frame < frames.size(); ++frame)
-        {
-            std::uint8_t mark{ 0 };
-            std::array<std::uint32_t, 2> owner{};
-            if (frames[frame] >= k_InterpolationFrameCount ||
-                !m_Reader.ReadRaw(buffer + (frames[frame] * k_InterpolationFrameStride) + k_InterpolationFrameValidOffset, &mark, sizeof(mark)) || mark != 1) return;
-
-            const std::optional<std::uintptr_t> slot{ FindInterpolationSlot(buffer, frames[frame], handle) };
-            if (!slot || !m_Reader.ReadRaw(*slot + k_InterpolationSlotHandleOffset, owner.data(), sizeof(owner)) || owner[0] != handle) return;
-
-            targets[frame]->resize(count);
-            if (!m_Reader.ReadRaw(*slot + k_InterpolationSlotMatricesOffset, targets[frame]->data(), count * sizeof(BoneMatrix)))
-            {
-                output.SlotCurrent.clear();
-                output.SlotPrevious.clear();
-                return;
-            }
-        }
-        output.HasSlot = true;
     }
 
     auto RenderProbeService::ReadTagGlobals() -> TagGlobals

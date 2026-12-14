@@ -117,7 +117,7 @@ export namespace Engine::Capture::Hook
         // note: Runs after ApplyPov, before the ticks of the frame. Also in a pause. The engine command runs on the game thread, as the others.
         auto ApplyAnnouncer() -> void;
 
-        // Applies the hide state the draw capture and the draw recipe asked for (TEMPORAL RE-G2a). The service does nothing when it did not change.
+        // Applies the hide state the draw capture asked for (TEMPORAL RE-G2a). The service does nothing when it did not change.
         // note: Runs after ApplyAnnouncer, before the ticks of the frame. Also in a pause.
         auto ApplyObjectHide() -> void;
     };

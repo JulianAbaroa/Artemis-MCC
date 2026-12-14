@@ -12,7 +12,7 @@ namespace
 
 export namespace Engine::Base::Puppet::State
 {
-    // The hide state of the draw capture and the draw recipe (TEMPORAL RE-G2a) and the object they work on. The puppets of RE-G1 it was made for were
+    // The hide state of the draw capture (TEMPORAL RE-G2a) and the object it works on. The puppets of RE-G1 it was made for were
     // removed on 2026-12-12 (A22 sec. 17).
     // note: Atomics only: the render thread writes it and the game thread reads it. Cleanup drops all of it between matches.
     class PuppetRequestStore
@@ -24,7 +24,7 @@ export namespace Engine::Base::Puppet::State
         PuppetRequestStore(const PuppetRequestStore&) = delete;
         auto operator=(const PuppetRequestStore&) -> PuppetRequestStore& = delete;
 
-        // Sets the object the draw capture and the draw recipe work on (the player the Viewer follows), none for no one.
+        // Sets the object the draw capture works on (the player the Viewer follows), none for no one.
         auto SetSourceBiped(std::uint32_t bipedHandle) -> void;
         auto GetSourceBiped() const -> std::uint32_t;
 

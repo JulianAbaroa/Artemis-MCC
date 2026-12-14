@@ -8,8 +8,8 @@ import Engine.Base.Puppet.State;
 import Engine.Base.Puppet.System;
 import std;
 
-// What is left of the puppet probe (TEMPORAL, A22 sec. 17): the hide of the draw capture (RE-G2a), the slot of an object in the interpolation buffer, the
-// entry check of the render probe, the store and the service without the game. The calls to the engine have no test without MCC.
+// What is left of the puppet probe (TEMPORAL, A22 sec. 17): the hide of the draw capture (RE-G2a), the entry
+// check of the render probe, the store and the service without the game. The calls to the engine have no test without MCC.
 
 namespace
 {
@@ -19,28 +19,6 @@ namespace
     using Engine::Base::Puppet::Type::ObjectHide;
     using Engine::Base::Puppet::Type::ObjectHideAction;
     using Engine::Base::Puppet::System::IsEntrySaltValid;
-    using Engine::Base::Puppet::System::FindInterpolationSlot;
-}
-
-TEST(PuppetProbeTests, TheSlotOfAnObjectIsFoundByFrameAndIndex)
-{
-    constexpr std::uintptr_t k_Buffer{ 0x100000000 };
-    constexpr std::uintptr_t k_Frame{ 0x1A2B834 };
-    constexpr std::uintptr_t k_Slot{ 0x3410 };
-
-    EXPECT_EQ(FindInterpolationSlot(k_Buffer, 0, 0xE5B30000), std::optional<std::uintptr_t>{ k_Buffer });
-    EXPECT_EQ(FindInterpolationSlot(k_Buffer, 0, 0xE5B30344), std::optional<std::uintptr_t>{ k_Buffer + (0x344 * k_Slot) });
-    EXPECT_EQ(FindInterpolationSlot(k_Buffer, 1, 0xE5B30344), std::optional<std::uintptr_t>{ k_Buffer + k_Frame + (0x344 * k_Slot) });
-    EXPECT_EQ(FindInterpolationSlot(k_Buffer, 1, 0x000107FF), std::optional<std::uintptr_t>{ k_Buffer + k_Frame + (0x7FF * k_Slot) });
-    EXPECT_EQ(FindInterpolationSlot(k_Buffer, 3, 0x00010001), std::optional<std::uintptr_t>{ k_Buffer + (3 * k_Frame) + k_Slot });
-}
-
-TEST(PuppetProbeTests, ThereIsNoSlotForNoBufferAFrameOutOfRangeOrAnIndexOfTheLimitOrMore)
-{
-    EXPECT_FALSE(FindInterpolationSlot(0, 0, 0x00010001).has_value());
-    EXPECT_FALSE(FindInterpolationSlot(0x1000, 4, 0x00010001).has_value());
-    EXPECT_FALSE(FindInterpolationSlot(0x1000, 0, 0x00010800).has_value());
-    EXPECT_FALSE(FindInterpolationSlot(0x1000, 0, 0xFFFFFFFF).has_value());
 }
 
 TEST(PuppetProbeTests, TheServiceWithoutTheGameFindsNoHideAndCallsNothing)
