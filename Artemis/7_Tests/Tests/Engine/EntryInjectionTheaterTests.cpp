@@ -227,7 +227,7 @@ TEST(EntryInjectionTheater, SavedDatumsReadBackAsWritten)
 {
     SavedDatum first{ .ModeTag = 0xE1230456, .NodeCount = 51, .MeshCount = 12 };
     first.Header.Bytes[4] = 1;
-    first.Datum.assign(0x1A8, 0x5A);
+    first.Datum.assign(20304, 0x5A);
     SavedDatum second{ .ModeTag = 0xE7890ABC, .NodeCount = 3, .MeshCount = 1 };
     second.Datum.assign(0x200, 0x11);
     const std::array<SavedDatum, 2> saved{ first, second };

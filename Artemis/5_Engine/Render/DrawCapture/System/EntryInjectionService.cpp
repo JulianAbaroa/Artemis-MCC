@@ -1006,7 +1006,8 @@ namespace Engine::Render::DrawCapture::System
             std::uint32_t size{ 0 };
             if (!take(&datum.ModeTag, sizeof(datum.ModeTag)) || !take(&datum.NodeCount, sizeof(datum.NodeCount)) || !take(&datum.MeshCount, sizeof(datum.MeshCount))
                 || !take(datum.Header.Bytes.data(), datum.Header.Bytes.size()) || !take(&size, sizeof(size))) return std::nullopt;
-            if (size < ObjectConstant::k_MinDatumSize || size > k_FakeDatumBytes) return std::nullopt;
+            // The header keeps the size of a datum in a u16.
+            if (size < ObjectConstant::k_MinDatumSize || size > (std::numeric_limits<std::uint16_t>::max)()) return std::nullopt;
 
             datum.Datum.resize(size);
             if (!take(datum.Datum.data(), size)) return std::nullopt;
