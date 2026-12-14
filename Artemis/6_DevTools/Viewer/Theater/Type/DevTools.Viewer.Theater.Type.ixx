@@ -17,6 +17,14 @@ export namespace DevTools::Viewer::Theater::Type
     // The most runs the panel offers to load at once: as many ghosts as the engine path draws (k_MaxGhosts of Engine.Render.DrawCapture.Type).
     inline constexpr std::uint32_t k_MaxGhostRuns{ 256 };
 
+    // The test of performance: the runs drawn this many times, each copy moved on a grid around the runs as recorded (CopyOffsets). The ghosts past k_MaxGhosts of
+    // Engine.Render.DrawCapture.Type are left out. With the 32 runs of a training, 16 copies are 512 ghosts, 64 are 2048 and 128 are 4096.
+    inline constexpr std::uint32_t k_MaxCopies{ 128 };
+    // The distance between two copies, in world units: by default about the width of a spartan, so the copies of a run stand side by side.
+    inline constexpr float k_DefaultCopySpacing{ 0.5f };
+    inline constexpr float k_MinCopySpacing{ 0.1f };
+    inline constexpr float k_MaxCopySpacing{ 20.0f };
+
     // The slowest and the fastest speed of the player.
     inline constexpr float k_MinSpeed{ 0.1f };
     inline constexpr float k_MaxSpeed{ 8.0f };
@@ -118,6 +126,9 @@ export namespace DevTools::Viewer::Theater::Type
         bool IsShowGhosts{ true };
         // Each run starts when it started in the training (StartSeconds). Off, every run starts at 0.
         bool IsRealTime{ true };
+        // The test of performance: how many times the runs are drawn, and the world units between two copies.
+        std::uint32_t Copies{ 1 };
+        float CopySpacing{ k_DefaultCopySpacing };
     };
 
     // Where the player is, published every frame.
@@ -132,6 +143,9 @@ export namespace DevTools::Viewer::Theater::Type
         std::uint32_t Objects{ 0 };
         // Runs that have not started yet on the clock of the training.
         std::uint32_t Waiting{ 0 };
+        // The ghosts given to the engine path with their copies, and the time the last frame of ghosts took to make (the ghosts, their copies and the hand-over).
+        std::uint32_t Ghosts{ 0 };
+        float MakeMicroseconds{ 0.0f };
         // The clock waits because the game advances no ticks (IsGameTicking): the map loads, the menus of MCC or a pause.
         bool IsWaitingForGame{ false };
     };

@@ -50,6 +50,14 @@ export namespace DevTools::Viewer::Theater::System
     // of the run (ChooseGhostTeam) for its color.
     auto ToGhostFrame(std::span<const Blam::Runtime::Theater::Type::Run::RunPose> poses) -> Engine::Render::DrawCapture::Type::GhostFrame;
 
+    // return: The offsets of the copies of the test of performance, the first one 0: the cells of a square grid of the spacing around the runs as recorded,
+    // nearest first (by rings, then by row and column), on the ground plane. None for 0 copies.
+    auto CopyOffsets(std::uint32_t copies, float spacing) -> std::vector<Common::Math::Type::Vec3>;
+
+    // return: The ghosts of the frame drawn that many times: the ghosts as given, then each further copy of all of them with every node moved by its offset
+    // (CopyOffsets). Ghosts past k_MaxGhosts are not made.
+    auto RepeatGhosts(Engine::Render::DrawCapture::Type::GhostFrame frame, std::uint32_t copies, float spacing) -> Engine::Render::DrawCapture::Type::GhostFrame;
+
     // return: How many runs play, are in a hole and ended, and the objects of the ones that play. Seconds, Length and Waiting are left at 0.
     auto CountPlayback(std::span<const Blam::Runtime::Theater::Type::Run::RunPose> poses) -> Type::TheaterPlayback;
 

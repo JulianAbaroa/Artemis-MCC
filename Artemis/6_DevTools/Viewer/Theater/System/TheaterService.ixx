@@ -69,6 +69,12 @@ export namespace DevTools::Viewer::Theater::System
         // Whether those ghosts were made in real time, and how many runs had not started then.
         bool m_IsPosedRealTime{ true };
         std::uint32_t m_Waiting{ 0 };
+
+        // The copies of the test of performance the last ghosts were made with, how many ghosts that made and the time it took.
+        std::uint32_t m_MadeCopies{ 0 };
+        float m_MadeSpacing{ 0.0f };
+        std::uint32_t m_MadeGhosts{ 0 };
+        float m_MakeMicroseconds{ 0.0f };
         bool m_IsGhostsShown{ false };
         bool m_IsFailed{ false };
 

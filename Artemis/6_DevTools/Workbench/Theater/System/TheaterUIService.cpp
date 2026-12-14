@@ -56,8 +56,11 @@ namespace
     using DevTools::Workbench::TheaterPlan::System::ShouldStartWithEngine;
 
     using Common::Engine::Type::k_NoHandle;
+    using DevTools::Viewer::Theater::Type::k_MaxCopies;
+    using DevTools::Viewer::Theater::Type::k_MaxCopySpacing;
     using DevTools::Viewer::Theater::Type::k_MaxGhostRuns;
     using DevTools::Viewer::Theater::Type::k_MaxSpeed;
+    using DevTools::Viewer::Theater::Type::k_MinCopySpacing;
     using DevTools::Viewer::Theater::Type::k_MinSpeed;
     using DevTools::Viewer::Theater::Type::k_PosesFolderName;
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
@@ -419,6 +422,37 @@ namespace DevTools::Workbench::Theater::System
             StatusGuiService::ShowTooltip("The ghosts as objects of the engine (the Render entries part of the Viewer tab has the details). An object without a "
                 "template is drawn with the datum of its model saved on disk, when there is one. Its template is taken the first time an object of that model is "
                 "in view.");
+
+            ImGui::TreePop();
+        }
+
+        if (ImGui::TreeNode("Performance test"))
+        {
+            int copies{ static_cast<int>(controls.Copies) };
+            if (ImGui::SliderInt("Copies of the runs", &copies, 1, static_cast<int>(k_MaxCopies)))
+            {
+                controls.Copies = static_cast<std::uint32_t>(copies);
+                m_TheaterStore.SetControls(controls);
+            }
+            StatusGuiService::ShowTooltip("Draws the runs this many times, each copy moved on a grid around the runs as recorded, to measure many ghosts. With the "
+                "32 runs of a training: 16 copies are 512 ghosts, 64 are 2048 and 128 are 4096. Ctrl+click to type a number. Not saved.");
+
+            if (ImGui::SliderFloat("Copy spacing", &controls.CopySpacing, k_MinCopySpacing, k_MaxCopySpacing, "%.1f wu", ImGuiSliderFlags_Logarithmic))
+            {
+                m_TheaterStore.SetControls(controls);
+            }
+            StatusGuiService::ShowTooltip("The world units between two copies. Small keeps every copy of a run in view, large spreads them over the map so the "
+                "culling leaves the ones out of view.");
+
+            const EntryInjectionStatus ghosts{ m_EntryInjectionStore.GetStatus() };
+            const auto& average{ ghosts.Averages };
+            ImGui::TextDisabled("%u ghosts made in %.0f us", playback.Ghosts, playback.MakeMicroseconds);
+            ImGui::TextDisabled("per frame over the last second: frame %.2f ms, datums %.2f ms, engine preparation %.2f ms, draw %.2f ms", average.FrameMilliseconds,
+                average.DatumMilliseconds, average.EngineMilliseconds, average.DrawMilliseconds);
+            ImGui::TextDisabled("%.0f objects built by the engine, %u refused, %u waiting for the queue, %.0f model renders", average.BuiltObjects,
+                ghosts.RefusedObjects, ghosts.WaitingObjects, average.ModelCalls);
+            StatusGuiService::ShowTooltip("The Render entries part of the Viewer tab has the switches of the ghosts: the shared palette slot, the passes, the "
+                "culling and the log of these times.");
 
             ImGui::TreePop();
         }

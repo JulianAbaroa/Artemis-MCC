@@ -5,6 +5,7 @@ import Common.Engine.Type;
 import Common.Math.Type;
 import Common.Semantic.Type;
 import Engine.Render.DrawCapture.Type;
+import Blam.Layout.Object.Type;
 import Blam.Layout.Pose.Type;
 import Blam.Layout.Pose.System;
 import Blam.Runtime.Theater.Type;
@@ -18,6 +19,7 @@ namespace
     using Common::Engine::Type::k_NoHandle;
     using Common::Math::Type::Vec3;
     using Common::Semantic::Type::FlagState;
+    using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Layout::Pose::Type::PoseObject;
     using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Layout::Pose::Type::PoseBlockInfo;
@@ -446,6 +448,62 @@ namespace DevTools::Viewer::Theater::System
             ghost.Team = ChooseGhostTeam(pose.Objects);
 
             frame.Ghosts.push_back(std::move(ghost));
+        }
+
+        return frame;
+    }
+
+    auto CopyOffsets(std::uint32_t copies, float spacing) -> std::vector<Vec3>
+    {
+        // The odd side of the smallest square around the runs that holds every copy.
+        auto side{ static_cast<std::int32_t>(std::ceil(std::sqrt(static_cast<double>(copies)))) };
+        if (side % 2 == 0) ++side;
+        const std::int32_t half{ side / 2 };
+
+        std::vector<std::array<std::int32_t, 2>> cells{};
+        cells.reserve(static_cast<std::size_t>(side) * static_cast<std::size_t>(side));
+        for (std::int32_t row{ -half }; row <= half; ++row)
+        {
+            for (std::int32_t column{ -half }; column <= half; ++column) cells.push_back({ row, column });
+        }
+
+        std::ranges::stable_sort(cells, {}, [](const std::array<std::int32_t, 2>& cell) { return (std::max)(std::abs(cell[0]), std::abs(cell[1])); });
+
+        std::vector<Vec3> offsets{};
+        offsets.reserve(copies);
+        for (std::size_t copy{ 0 }; copy < copies && copy < cells.size(); ++copy)
+        {
+            offsets.push_back(Vec3{ .X = static_cast<float>(cells[copy][1]) * spacing, .Y = static_cast<float>(cells[copy][0]) * spacing, .Z = 0.0f });
+        }
+
+        return offsets;
+    }
+
+    auto RepeatGhosts(GhostFrame frame, std::uint32_t copies, float spacing) -> GhostFrame
+    {
+        if (copies <= 1 || frame.Ghosts.empty()) return frame;
+
+        const std::vector<Vec3> offsets{ CopyOffsets(copies, spacing) };
+        const std::size_t runs{ frame.Ghosts.size() };
+        frame.Ghosts.reserve((std::min)(runs * offsets.size(), k_MaxGhosts));
+        for (std::size_t copy{ 1 }; copy < offsets.size(); ++copy)
+        {
+            const Vec3& offset{ offsets[copy] };
+            for (std::size_t run{ 0 }; run < runs && frame.Ghosts.size() < k_MaxGhosts; ++run)
+            {
+                GhostPose ghost{ frame.Ghosts[run] };
+                for (GhostObject& object : ghost.Objects)
+                {
+                    for (BoneMatrix& node : object.Nodes)
+                    {
+                        node.Translation[0] += offset.X;
+                        node.Translation[1] += offset.Y;
+                        node.Translation[2] += offset.Z;
+                    }
+                }
+
+                frame.Ghosts.push_back(std::move(ghost));
+            }
         }
 
         return frame;

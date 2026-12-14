@@ -38,12 +38,14 @@ namespace
     using DevTools::Viewer::Theater::System::ChooseNearestFlag;
     using DevTools::Viewer::Theater::System::ChooseRunsMapVariant;
     using DevTools::Viewer::Theater::System::CleanPath;
+    using DevTools::Viewer::Theater::System::CopyOffsets;
     using DevTools::Viewer::Theater::System::CountPlayback;
     using DevTools::Viewer::Theater::System::IsGameTicking;
     using DevTools::Viewer::Theater::System::ListPoseFiles;
     using DevTools::Viewer::Theater::System::LoadLibrary;
     using DevTools::Viewer::Theater::System::PlaybackLength;
     using DevTools::Viewer::Theater::System::ReadRunsMapVariant;
+    using DevTools::Viewer::Theater::System::RepeatGhosts;
     using DevTools::Viewer::Theater::System::RunSecondsAt;
     using DevTools::Viewer::Theater::System::ShouldDropGameVariant;
     using DevTools::Viewer::Theater::System::StartRuns;
@@ -56,6 +58,9 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterSummary;
     using DevTools::Viewer::Theater::Type::k_TickGapSeconds;
     using Engine::Render::DrawCapture::Type::GhostFrame;
+    using Engine::Render::DrawCapture::Type::GhostObject;
+    using Engine::Render::DrawCapture::Type::GhostPose;
+    using Engine::Render::DrawCapture::Type::k_MaxGhosts;
     using Engine::Render::DrawCapture::Type::k_NoTeam;
     using Perception::Details::Type::ObjectiveDetail;
     using Perception::Details::Type::ObjectiveDetails;
@@ -395,4 +400,62 @@ TEST(TheaterLibraryTests, NoMapVariantIsReadFromAMissingIndex)
 
     EXPECT_EQ(ReadRunsMapVariant(folder.Path / "none.gidx", folder.Path), "");
     EXPECT_EQ(ReadRunsMapVariant(folder.Touch("broken.gidx", "this is not an index\n"), folder.Path), "");
+}
+
+TEST(TheaterLibraryTests, TheCopiesSpreadOnAGridAroundTheRuns)
+{
+    const std::vector<Vec3> offsets{ CopyOffsets(10, 2.0f) };
+    ASSERT_EQ(offsets.size(), 10u);
+    EXPECT_EQ(offsets[0].X, 0.0f);
+    EXPECT_EQ(offsets[0].Y, 0.0f);
+
+    // The first ring of 8 cells comes before the second one, and no two copies share a cell.
+    for (std::size_t copy{ 1 }; copy < 9; ++copy) EXPECT_LE((std::max)(std::abs(offsets[copy].X), std::abs(offsets[copy].Y)), 2.0f);
+    EXPECT_EQ((std::max)(std::abs(offsets[9].X), std::abs(offsets[9].Y)), 4.0f);
+    for (std::size_t first{ 0 }; first < offsets.size(); ++first)
+    {
+        for (std::size_t second{ first + 1 }; second < offsets.size(); ++second)
+        {
+            EXPECT_FALSE(offsets[first].X == offsets[second].X && offsets[first].Y == offsets[second].Y);
+        }
+    }
+
+    EXPECT_EQ(CopyOffsets(128, 1.0f).size(), 128u);
+    EXPECT_TRUE(CopyOffsets(0, 1.0f).empty());
+}
+
+TEST(TheaterLibraryTests, RepeatedGhostsAreMovedCopiesOfTheRuns)
+{
+    GhostFrame frame{};
+    for (std::uint8_t run{ 0 }; run < 2; ++run)
+    {
+        GhostObject object{ .DefinitionTag = 0xE1000010u + run, .Nodes = std::vector<BoneMatrix>(2), .Team = run };
+        object.Nodes[1].Translation = { 1.0f, 2.0f, 3.0f };
+        frame.Ghosts.push_back(GhostPose{ .Objects = { object }, .Team = run });
+    }
+
+    const GhostFrame same{ RepeatGhosts(frame, 1, 3.0f) };
+    EXPECT_EQ(same.Ghosts.size(), 2u);
+
+    const GhostFrame repeated{ RepeatGhosts(frame, 4, 3.0f) };
+    ASSERT_EQ(repeated.Ghosts.size(), 8u);
+    const std::vector<Vec3> offsets{ CopyOffsets(4, 3.0f) };
+    for (std::size_t copy{ 0 }; copy < 4; ++copy)
+    {
+        for (std::size_t run{ 0 }; run < 2; ++run)
+        {
+            const GhostPose& ghost{ repeated.Ghosts[copy * 2 + run] };
+            EXPECT_EQ(ghost.Team, static_cast<std::uint8_t>(run));
+            EXPECT_EQ(ghost.Objects[0].DefinitionTag, 0xE1000010u + static_cast<std::uint32_t>(run));
+            EXPECT_EQ(ghost.Objects[0].Nodes[1].Translation[0], 1.0f + offsets[copy].X);
+            EXPECT_EQ(ghost.Objects[0].Nodes[1].Translation[1], 2.0f + offsets[copy].Y);
+            EXPECT_EQ(ghost.Objects[0].Nodes[1].Translation[2], 3.0f);
+        }
+    }
+
+    // The copies stop at the most ghosts a frame holds.
+    EXPECT_EQ(RepeatGhosts(frame, 128, 1.0f).Ghosts.size(), 256u);
+    GhostFrame many{};
+    many.Ghosts.assign(64, frame.Ghosts[0]);
+    EXPECT_EQ(RepeatGhosts(many, 128, 1.0f).Ghosts.size(), k_MaxGhosts);
 }

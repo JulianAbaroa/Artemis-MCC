@@ -12,6 +12,7 @@ import std;
 
 namespace
 {
+    using Engine::Render::DrawCapture::Type::GhostFrame;
     using DevTools::Viewer::Theater::Type::TheaterControls;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
@@ -19,6 +20,8 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
     using DevTools::Viewer::Theater::Type::TheaterStatus;
 
+    using Engine::Render::DrawCapture::Type::k_MaxGhosts;
+    using DevTools::Viewer::Theater::Type::k_MaxCopies;
     using DevTools::Viewer::Theater::Type::k_MaxSpeed;
     using DevTools::Viewer::Theater::Type::k_MinSpeed;
     using DevTools::Viewer::Theater::Type::k_PosesFolderName;
@@ -112,21 +115,29 @@ namespace DevTools::Viewer::Theater::System
             m_IsPosedRealTime = controls.IsRealTime;
         }
 
+        // The ghosts are made again with new poses or when the copies of the test of performance change.
+        const bool isCopiesChanged{ controls.Copies != m_MadeCopies || controls.CopySpacing != m_MadeSpacing };
+        if (controls.IsShowGhosts && (isNew || isCopiesChanged))
+        {
+            const auto start{ std::chrono::steady_clock::now() };
+            GhostFrame frame{ RepeatGhosts(ToGhostFrame(m_Poses), std::clamp(controls.Copies, std::uint32_t{ 1 }, k_MaxCopies), controls.CopySpacing) };
+            m_MadeGhosts = static_cast<std::uint32_t>((std::min)(frame.Ghosts.size(), k_MaxGhosts));
+            m_GhostFrameStore.Publish(std::move(frame));
+            m_MakeMicroseconds = std::chrono::duration<float, std::micro>(std::chrono::steady_clock::now() - start).count();
+            m_MadeCopies = controls.Copies;
+            m_MadeSpacing = controls.CopySpacing;
+        }
+
         TheaterPlayback playback{ CountPlayback(m_Poses) };
         playback.Waiting = m_Waiting;
         playback.Seconds = m_Clock.Seconds;
         playback.Length = length;
         playback.IsWaitingForGame = !isGameTicking;
+        playback.Ghosts = controls.IsShowGhosts ? m_MadeGhosts : 0;
+        playback.MakeMicroseconds = m_MakeMicroseconds;
         m_TheaterStore.PublishPlayback(playback);
 
-        if (!controls.IsShowGhosts)
-        {
-            this->ShowGhosts(false);
-            return;
-        }
-
-        if (isNew) m_GhostFrameStore.Publish(ToGhostFrame(m_Poses));
-        this->ShowGhosts(true);
+        this->ShowGhosts(controls.IsShowGhosts);
     }
 
     auto TheaterService::ObserveTicks(std::chrono::steady_clock::time_point now) -> bool
