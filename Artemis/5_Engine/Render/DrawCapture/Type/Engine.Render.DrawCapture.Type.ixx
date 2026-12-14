@@ -1588,9 +1588,9 @@ export namespace Engine::Render::DrawCapture::Type
         std::string Note{};
     };
 
-    // TEMPORAL RE-H1: the render entry table and the palette cache of the engine (A24 sec. 3, 5 and 7), read every pass of objects and fed by the entry
-    // injection test: copies of a render entry of the game, kept in Artemis memory, drawn by the model render of the engine 0x298EC0 at the end of the passes
-    // of objects. It all goes when RE-H closes. RVAs of haloreach.dll, read from the decomp.
+    // RE-H1: the render entry table and the palette cache of the engine (A24 sec. 3, 5 and 7), read every pass of objects, and the ghosts of the theater drawn
+    // as objects of the engine: each ghost object has its render entry built by the engine (0x24A588) from a fake table of objects and is drawn by the model
+    // render 0x298EC0 at the end of the passes of objects. RVAs of haloreach.dll, read from the decomp.
 
     // The table of render entries the engine fills per view and its two u16 counters (capacity, then used).
     inline constexpr std::uint32_t k_RenderEntryTableRva{ 0x29207F0 };
@@ -1616,17 +1616,6 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint32_t k_EntrySecondPaletteOffset{ 0x94 };
     inline constexpr std::uint32_t k_EntryRenderStateOffset{ 0x98 };
 
-    // The mesh of each region the model render draws (a byte per region, k_NoMesh for a region left out), the pointer 0x24A810 sets to the last 16 bytes of the
-    // region block of the object (+0x17C of its datum: a mask of four u32 0x1CC318 writes), and the center of the object 0x2993E8 reads for its light.
-    inline constexpr std::uint32_t k_EntryRegionMeshesOffset{ 0x0E };
-    inline constexpr std::uint8_t k_NoMesh{ 0xFF };
-    inline constexpr std::uint32_t k_EntryRegionMaskOffset{ 0x40 };
-    inline constexpr std::size_t k_RegionMaskBytes{ 0x10 };
-    inline constexpr std::uint32_t k_EntryCenterOffset{ 0x6C };
-
-    // The render state of +0x98 points 0x120 into a block of 0x270 of a pool of the engine (0x264768). The model render reads it up to +0x104 (the probes of
-    // light at +0xF0 to +0x100, the scale at +0xE8): a template keeps the rest of the block from the pointer on.
-    inline constexpr std::size_t k_RenderStateCopyBytes{ 0x270 - 0x120 };
 
     // The palette cache: a buffer the engine empties every frame (offset 0, a new frame number) and a reservation gives (frame << 18 | offset) of. The int32
     // offset in use, the frame number and the highest offset ever used are three globals.
@@ -1636,8 +1625,7 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint32_t k_PalettePeakRva{ 0x4E38880 };
     inline constexpr std::uint32_t k_PaletteIndexMask{ 0x3FFFF };
 
-    // The bytes a reservation may reach, without and with priority.
-    inline constexpr std::uint32_t k_PaletteLimit{ 0x30C00 };
+    // The bytes a reservation with priority may reach.
     inline constexpr std::uint32_t k_PalettePriorityLimit{ 0x35C00 };
 
     // A palette: a u16 at +0 (the matrix count only for a model of one region: a biped of 15 regions has 1 there), the matrices of each region (s16
@@ -1654,7 +1642,7 @@ export namespace Engine::Render::DrawCapture::Type
     // The two floats the pass list sets from the render state of each entry (+0xE8, +0xEC) before it draws it and puts back to 1 after.
     inline constexpr std::uint32_t k_ObjectScaleRva{ 0xB43B10 };
 
-    // The probe of the fake object (Diseno A24). 0x24A588 builds the render entry of one object (handle, distance -1.0f so it measures it from the sphere, flag 0,
+    // The fake object (Diseno A24). 0x24A588 builds the render entry of one object (handle, distance -1.0f so it measures it from the sphere, flag 0,
     // entry, extra byte), reading the object through three slots of the thread context: the headers of the objects (+0x10), the pool of render states (+0x218) and
     // the map from an object to its render state (+0x678). The probe points the three at tables of its own for one call, with one object at index 0x800: the pose
     // history takes only indices under 0x800, so the fake object reads its nodes from its datum and collides with no object of the game.
@@ -1733,62 +1721,14 @@ export namespace Engine::Render::DrawCapture::Type
     using RenderModelFunction = auto(__fastcall*)(void* entry, const ModelDrawOptions* options, std::uint8_t defer, std::uint32_t flags, std::int32_t pass,
         std::uint32_t extra) -> void;
 
-    // The reservation of the palette cache 0x25093C rounds the bytes up to k_PaletteAlignment and gives (frame << k_PaletteFrameShift | offset).
-    inline constexpr std::uint32_t k_PaletteAlignment{ 4 };
-    inline constexpr std::uint32_t k_PaletteFrameShift{ 18 };
-
-    // The most matrices a palette the test copies may have, and the most candidates the panel lists.
+    // The most matrices a palette of a listed entry may have, and the most entries the panel lists.
     inline constexpr std::uint32_t k_MaxPaletteMatrices{ 255 };
     inline constexpr std::size_t k_MaxEntryCandidates{ 8 };
 
-    // The bytes of the palette cache the injection leaves free for the reservations the engine makes after it in the frame.
-    inline constexpr std::uint32_t k_PaletteHeadroom{ 0x8000 };
-
-    // The bytes logged at the RVA of each function of the test, to pin its prologue later.
+    // The bytes logged at the RVA of each function of the engine called, to pin its prologue later.
     inline constexpr std::size_t k_LoggedPrologueBytes{ 32 };
 
-    // The most copies the test draws.
-    inline constexpr std::uint32_t k_MaxInjectedEntries{ 4096 };
-
-    // The most entries of one group (an object and the ones around it: a spartan, its weapons, its armor ability) and the radius a new test groups them in,
-    // in world units (0 copies the source alone).
-    inline constexpr std::size_t k_MaxGroupMembers{ 16 };
-    inline constexpr float k_DefaultGroupRadius{ 1.0f };
-
-    // A copy of a render entry in Artemis memory, the member of the group it copies, and where it is drawn, relative to its source.
-    struct alignas(16) InjectedEntry
-    {
-        std::array<std::uint8_t, k_RenderEntryStride> Bytes{};
-        Vec3 Offset{};
-        std::uint16_t Member{ 0 };
-    };
-
-    // One entry of the group the copies are made of: its index and palette index in the table (to see that it is still the same object), its render state,
-    // its bytes and the bytes of its palette as they were copied (the copies are laid out again from them while the source is out of view), the place of its
-    // first matrix, and the slot of the cache its copies share in the shared mode.
-    struct GroupMember
-    {
-        std::uint16_t Index{ 0 };
-        std::uint32_t Palette{ 0 };
-        std::uintptr_t RenderState{ 0 };
-        std::array<std::uint8_t, k_RenderEntryStride> EntryBytes{};
-        std::vector<std::uint8_t> PaletteBytes{};
-        Vec3 Position{};
-        std::uint32_t SharedSlot{ 0 };
-    };
-
-    // The radius in world units of the sphere around the first matrix of the source a copy is culled with, added to the group radius (a spartan and what it
-    // carries fit in it).
-    inline constexpr float k_CopyCullRadius{ 1.0f };
-
-    // How the copies get their palette: each its own reservation, or one reservation rewritten before each copy is drawn.
-    enum class InjectionSlot : std::uint8_t
-    {
-        Own,
-        Shared
-    };
-
-    // The passes the copies are drawn in, as bits.
+    // The passes the ghosts are drawn in, as bits.
     enum class InjectionPass : std::uint8_t
     {
         Depth = 1,
@@ -1797,16 +1737,9 @@ export namespace Engine::Render::DrawCapture::Type
         Shadow = 8
     };
 
-    // The passes of a new test: depth, albedo and color (the three the engine draws an opaque object in before the light).
+    // The passes by default: depth, albedo and color (the three the engine draws an opaque object in before the light).
     inline constexpr std::uint8_t k_DefaultInjectionPasses{ static_cast<std::uint8_t>(InjectionPass::Depth) | static_cast<std::uint8_t>(InjectionPass::Albedo)
         | static_cast<std::uint8_t>(InjectionPass::Color) };
-
-    // What the injection draws: copies of a group of visible entries of the game, or the ghosts of the theater (the recorded poses of the runs, GhostFrameStore).
-    enum class InjectionSource : std::uint8_t
-    {
-        Copies,
-        Theater
-    };
 
     // The most models the theater keeps a template of, and the most the panel lists of the models a ghost needs that have none yet.
     inline constexpr std::size_t k_MaxEntryTemplates{ 64 };
@@ -1815,70 +1748,43 @@ export namespace Engine::Render::DrawCapture::Type
     // The radius in world units of the sphere around the root of a ghost object it is culled with.
     inline constexpr float k_GhostCullRadius{ 2.0f };
 
-    // The render entry of one model taken once from an entry of the game, which every ghost object of that model is drawn with: its bytes, its palette (the
-    // header of the regions and the matrices), a copy of its render state and of its region mask, the place of its center and of its first matrix. The entry
-    // of a ghost points into the copies, so a template never moves once made (the service keeps them by pointer).
-    struct alignas(16) EntryTemplate
+    // The copy of the datum of an object of one render model, taken once from a visible entry of the game, which every ghost object of that model is built
+    // from: the model of the entry (the index of its mode tag), the datum and its header in the table of objects.
+    struct EntryTemplate
     {
         std::uint16_t Model{ 0 };
-        std::array<std::uint8_t, k_RenderEntryStride> EntryBytes{};
-        std::vector<std::uint8_t> PaletteBytes{};
-        std::array<std::uint8_t, k_RenderStateCopyBytes> RenderState{};
-        bool HasRenderState{ false };
-        std::array<std::uint8_t, k_RegionMaskBytes> RegionMask{};
-        bool HasRegionMask{ false };
-        Vec3 Center{};
-        Vec3 Root{};
-
-        // The probe of the fake object (Diseno A24): the datum of the object the template was taken from and its header in the table of objects, or empty.
         std::vector<std::uint8_t> Datum{};
         ObjectHeader DatumHeader{};
     };
 
-    // Why the model of a definition of the theater cannot be drawn.
+    // Why a definition of the theater has no template yet.
     enum class TheaterModelState : std::uint8_t
     {
         // The definition, its model (hlmt) or its render model (mode) did not resolve, or the mode did not read.
         Unresolved,
-        // The mode read, no entry of the game showed it yet.
+        // The mode read, no entry of the game showed it yet in this match (its ghosts take the saved datum of the mode, when there is one).
         NoTemplate,
-        // The template does not fit the mode (a mesh or node out of range, matrices past the palette, two nodes for one matrix), or the recorded nodes are not
-        // the nodes of the mode.
-        BadLayout,
         Ready
     };
 
-    // What the theater knows of one definition of a ghost object: the tag of its render model, the layout of that model, its template and the node each matrix of
-    // the palette of the template takes (-1 for a matrix that keeps the one of the template, moved with the object).
+    // What the theater knows of one definition of a ghost object: the tag of its render model, the layout of that model and its template.
     struct TheaterModel
     {
         std::uint32_t ModeTag{ 0 };
         ModeLayout Mode{};
         const EntryTemplate* Template{ nullptr };
-        std::vector<std::int16_t> SlotNodes{};
         TheaterModelState State{ TheaterModelState::Unresolved };
     };
 
-    // One ghost object of the frame ready to draw: its template, where its palette is in the bytes of the frame, its center and its root.
-    struct GhostDraw
-    {
-        const EntryTemplate* Template{ nullptr };
-        std::size_t PaletteOffset{ 0 };
-        Vec3 Center{};
-        Vec3 Root{};
-    };
-
-    // What the last build of the ghost objects counted, for the panel: the ghosts and their objects, the objects left out (no render model, no template, a
-    // template or nodes that do not fit), the models still without a template (at most k_MaxListedModels) and the bytes of palette reserved in the frame.
+    // What the last count of the ghost objects found, for the panel: the ghosts and their objects, the objects with no render model or no template in this match,
+    // and the models still without a template (at most k_MaxListedModels).
     struct TheaterCounts
     {
         std::uint32_t Ghosts{ 0 };
         std::uint32_t Objects{ 0 };
         std::uint32_t Unresolved{ 0 };
         std::uint32_t WithoutTemplate{ 0 };
-        std::uint32_t BadLayout{ 0 };
         std::vector<std::uint16_t> Missing{};
-        std::uint32_t PaletteBytes{ 0 };
     };
 
     // The counters of the two tables at one call of the pass list.
@@ -1893,7 +1799,7 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t PaletteFrame{ 0 };
     };
 
-    // A visible entry of the table with a palette, a source the copies can be made of.
+    // A visible entry of the table with a palette: a template is taken from one.
     struct EntryCandidate
     {
         std::uint16_t Index{ 0 };
@@ -1904,10 +1810,10 @@ export namespace Engine::Render::DrawCapture::Type
         Vec3 Position{};
     };
 
-    // What the panel shows of the test, published once per frame of the engine.
+    // What the panel shows of the render entries and the ghosts, published once per frame of the engine.
     struct EntryInjectionStatus
     {
-        // Whether the pass list is hooked and the two functions the injection calls are found.
+        // Whether the pass list is hooked and the model render is found.
         bool IsHooked{ false };
         bool AreFunctionsFound{ false };
 
@@ -1921,41 +1827,31 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint16_t VisibleEntries{ 0 };
         std::vector<EntryCandidate> Candidates{};
 
-        // The last frame of the injection: its source, the copies with a palette, the reservations refused, the calls of the model render, the bytes of the
-        // palette cache the copies reserved (also counted in the offset above) and the time of the calls.
-        std::int32_t SourceIndex{ -1 };
-        std::uint16_t SourceMatrices{ 0 };
-        std::uint32_t GroupMembers{ 0 };
-        std::uint32_t Copies{ 0 };
-        std::uint32_t SlotFailures{ 0 };
+        // The last frame of the ghosts: the calls of the model render and their time in every pass, the time the engine took to build their entries, and the
+        // objects left out of the last pass because they were out of the view.
         std::uint32_t ModelCalls{ 0 };
-        std::uint32_t PaletteBytes{ 0 };
         float Microseconds{ 0.0f };
+        float PrepareMicroseconds{ 0.0f };
+        std::uint32_t CulledObjects{ 0 };
 
-        // Whether the last call drew the copies of the last source while it was out of view, and the copies it left out because they were out of the view.
-        bool IsHolding{ false };
-        std::uint32_t CulledCopies{ 0 };
-
-        // The calls of the last frame that would have drawn the copies but were inside a batch drawn apart (skipped), and the outer depth of the marks.
+        // The calls of the last frame that would have drawn the ghosts but were inside a batch drawn apart (skipped), and the outer depth of the marks.
         std::uint32_t BatchCalls{ 0 };
         std::int32_t OuterMarkDepth{ 0 };
 
-        // The theater: the templates kept and their models, the ghosts and ghost objects of the frame and the ones drawn, the objects left out (no model, no
-        // template, a template that does not fit) and the models still without a template.
-        bool IsTheater{ false };
+        // The theater: the templates kept, the ghosts and ghost objects of the frame and the most drawn in one pass, the objects with no render model or no
+        // template in this match, and the models still without a template.
         std::uint32_t Templates{ 0 };
         std::uint32_t TheaterGhosts{ 0 };
         std::uint32_t TheaterObjects{ 0 };
         std::uint32_t TheaterObjectsDrawn{ 0 };
         std::uint32_t UnresolvedObjects{ 0 };
         std::uint32_t ObjectsWithoutTemplate{ 0 };
-        std::uint32_t BadLayoutObjects{ 0 };
         std::vector<std::uint16_t> MissingModels{};
 
-        // A line the panel shows under the counters (why the injection draws nothing), or empty.
+        // A line the panel shows under the counters (why no ghost is drawn), or empty.
         std::string Note{};
 
-        // What the probe of the fake object did in its last frame, or empty while it is off.
+        // What the engine built of the ghost objects in the last frame, or empty while the ghosts are not drawn.
         std::string FakeObjectNote{};
     };
 }
