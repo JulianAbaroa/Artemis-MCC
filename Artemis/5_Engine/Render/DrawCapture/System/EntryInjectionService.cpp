@@ -240,9 +240,19 @@ namespace
         return renderModel;
     }
 
+    // Keeps where the engine faulted: the code of the exception, the address of the instruction and, for an access violation, the address it read or wrote.
+    auto KeepFault(const EXCEPTION_POINTERS* pointers, std::array<std::uintptr_t, 3>& fault) -> int
+    {
+        const EXCEPTION_RECORD& record{ *pointers->ExceptionRecord };
+        fault[0] = record.ExceptionCode;
+        fault[1] = reinterpret_cast<std::uintptr_t>(record.ExceptionAddress);
+        fault[2] = record.NumberParameters >= 2 ? static_cast<std::uintptr_t>(record.ExceptionInformation[1]) : 0;
+        return EXCEPTION_EXECUTE_HANDLER;
+    }
+
     // Points the three slots of the thread context at the fake tables for one call of the entry preparation, and puts them back even when the engine faults.
     // Gives 1 when the engine built the entry, 0 when it did not and -1 when it faulted.
-    auto CallPrepareEntry(PrepareEntryFunction prepare, std::uintptr_t context, const std::array<std::uintptr_t, 3>& tables, void* entry) -> std::int32_t
+    auto CallPrepareEntry(PrepareEntryFunction prepare, std::uintptr_t context, const std::array<std::uintptr_t, 3>& tables, void* entry, std::array<std::uintptr_t, 3>& fault) -> std::int32_t
     {
         const std::array<std::uintptr_t, 3> offsets{ k_ThreadContextObjectDataOffset, k_ThreadContextRenderPoolOffset, k_ThreadContextPoolMapOffset };
         std::array<std::uintptr_t, 3> saved{};
@@ -255,7 +265,7 @@ namespace
             std::uint8_t extra{ 0 };
             result = prepare(k_FakeObjectHandle, std::bit_cast<std::uint32_t>(-1.0f), 0, entry, &extra) != 0 ? 1 : 0;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (KeepFault(GetExceptionInformation(), fault))
         {
             result = -1;
         }
@@ -1069,7 +1079,8 @@ namespace Engine::Render::DrawCapture::System
         m_FakeEntry.assign(k_RenderEntryStride, 0);
         const std::array<std::uintptr_t, 3> tables{ reinterpret_cast<std::uintptr_t>(m_FakeHeaderArray.data()), reinterpret_cast<std::uintptr_t>(m_FakePoolArray.data()),
             reinterpret_cast<std::uintptr_t>(m_FakePoolMap.data()) };
-        const std::int32_t result{ CallPrepareEntry(prepare, context, tables, m_FakeEntry.data()) };
+        std::array<std::uintptr_t, 3> fault{};
+        const std::int32_t result{ CallPrepareEntry(prepare, context, tables, m_FakeEntry.data(), fault) };
         m_IsFakeObjectFaulted = result < 0;
         m_IsFakeEntryBuilt = result > 0;
         if (m_IsFakeEntryBuilt)
@@ -1086,8 +1097,11 @@ namespace Engine::Render::DrawCapture::System
 
         std::uintptr_t renderState{ 0 };
         std::memcpy(&renderState, m_FakeEntry.data() + k_EntryRenderStateOffset, sizeof(renderState));
-        m_Log.Message("[EntryInjectionService] INFO: fake object: thread {}, context {:X}, queue flag {}, result {}, render state {:X}, module {:X}, entry {}.",
-            GetCurrentThreadId(), context, ReadValue<std::uint8_t>(context + k_ThreadContextQueueFlagOffset), result, renderState, module,
+        const std::uintptr_t datum{ reinterpret_cast<std::uintptr_t>(m_FakeDatum.data()) };
+        m_Log.Message("[EntryInjectionService] INFO: fake object: thread {}, context {:X}, queue flag {}, result {}, fault code {:X} at rva {:X} reading {:X} "
+            "(datum {:X}, pool {:X}), render state {:X}, module {:X}, entry {}.",
+            GetCurrentThreadId(), context, ReadValue<std::uint8_t>(context + k_ThreadContextQueueFlagOffset), result, fault[0], fault[1] - module, fault[2], datum,
+            reinterpret_cast<std::uintptr_t>(m_FakePool.data()), renderState, module,
             EntryInjectionService::FormatCodeBytes(reinterpret_cast<std::uintptr_t>(m_FakeEntry.data()), k_RenderEntryStride));
     }
 
