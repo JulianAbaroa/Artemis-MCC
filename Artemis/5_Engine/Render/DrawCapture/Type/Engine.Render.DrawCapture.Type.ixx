@@ -1664,9 +1664,12 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uintptr_t k_ThreadContextQueueFlagOffset{ 0x6F0 + 0x8 };
     inline constexpr std::uint32_t k_FakeObjectIndex{ 1u << 11 };
     inline constexpr std::uint32_t k_FakeObjectSalt{ 0x7A11 };
-    inline constexpr std::uint32_t k_FakeObjectHandle{ k_FakeObjectSalt << 16 | k_FakeObjectIndex };
-    inline constexpr std::uint32_t k_FakeObjectCount{ k_FakeObjectIndex + 1 };
-    inline constexpr std::uint32_t k_FakePoolCapacity{ 64 };
+    // One fake object for each object of each ghost, at indices 0x800 and up.
+    inline constexpr std::uint32_t k_MaxFakeObjects{ 256 };
+    inline constexpr std::uint32_t k_FakeObjectCount{ k_FakeObjectIndex + k_MaxFakeObjects };
+    inline constexpr std::uint32_t k_FakePoolCapacity{ k_MaxFakeObjects };
+    // The types of object that are units (biped, vehicle, giant): only their datum has the fields of a unit.
+    inline constexpr std::uint32_t k_UnitKindMask{ 1u << 0 | 1u << 1 | 1u << 12 };
     inline constexpr std::size_t k_DataArrayHeaderBytes{ 0x60 };
     inline constexpr std::size_t k_DataArrayUsedBitsOffset{ 0x58 };
     inline constexpr std::size_t k_DataArrayNextIndexOffset{ 0x40 };
@@ -1677,7 +1680,6 @@ export namespace Engine::Render::DrawCapture::Type
         std::array<std::uint8_t, k_ObjectHeaderBytes> Bytes{};
     };
     inline constexpr std::size_t k_EntryObjectHandleOffset{ 0xA0 };
-    inline constexpr float k_FakeObjectShift{ 1.5f };
     using PrepareEntryFunction = auto(__fastcall*)(std::uint32_t handle, std::uint32_t distanceBits, std::uint8_t flag, void* entry, std::uint8_t* extra) -> std::uint8_t;
     inline constexpr std::uint32_t k_RenderStateScaleOffset{ 0xE8 };
 

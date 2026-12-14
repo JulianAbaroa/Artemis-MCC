@@ -33,6 +33,7 @@ export namespace Engine::Render::DrawCapture::System
 
         using AOBService = Engine::Base::Memory::System::AOBService;
         using ObjectHeader = Engine::Render::DrawCapture::Type::ObjectHeader;
+        using GhostObject = Engine::Render::DrawCapture::Type::GhostObject;
         using GameCameraService = Engine::Base::Memory::System::GameCameraService;
         using GameCamera = Engine::Base::Memory::Type::GameCamera::GameCamera;
 
@@ -244,9 +245,10 @@ export namespace Engine::Render::DrawCapture::System
         // The probe of the fake object (Diseno A24): the first object of the first ghost, 1.5 wu aside on X, put in fake tables of objects so the engine builds its
         // render entry itself (0x24A588) once per frame, then drawn with the model render. Faults of the engine inside the call are caught and stop the probe.
         auto CopyDatum(std::uint32_t handle, ObjectHeader& header) const -> std::vector<std::uint8_t>;
-        auto BuildFakeObject(std::uintptr_t context) -> bool;
-        auto PrepareFakeObject(std::uintptr_t module) -> void;
-        auto DrawFakeObject(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags) -> void;
+        auto BuildFakeTables(std::uintptr_t context) -> bool;
+        auto BuildFakeObject(std::uint32_t slot, const GhostObject& ghost) -> bool;
+        auto PrepareFakeObjects(std::uintptr_t module) -> void;
+        auto DrawFakeObjects(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags) -> void;
         auto ResetFakeObject() -> void;
 
         std::atomic<std::uintptr_t> m_PrepareEntry{ 0 };
@@ -258,10 +260,10 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<std::uint8_t> m_FakePool{};
         std::vector<std::uint32_t> m_FakePoolBits{};
         std::vector<std::uint32_t> m_FakePoolMap{};
-        std::vector<std::uint8_t> m_FakeDatum{};
-        std::vector<std::uint8_t> m_FakeEntry{};
+        std::vector<std::vector<std::uint8_t>> m_FakeDatums{};
+        std::vector<std::uint8_t> m_FakeEntries{};
+        std::vector<Vec3> m_FakeRoots{};
         std::uint32_t m_FakeEntryFrame{ 0 };
-        bool m_IsFakeEntryBuilt{ false };
         bool m_IsFakeObjectFaulted{ false };
         bool m_IsFakeObjectLogged{ false };
     };

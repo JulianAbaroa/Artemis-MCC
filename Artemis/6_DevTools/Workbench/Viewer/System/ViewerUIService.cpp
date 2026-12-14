@@ -1300,10 +1300,10 @@ namespace DevTools::Workbench::Viewer::System
         StatusGuiService::ShowTooltip("Forgets the templates and the models of the ghosts: each one is taken again from the next object of its model in view.");
         ImGui::SameLine();
         bool isFakeObjectTest{ m_EntryInjectionStore.IsFakeObjectTest() };
-        if (ImGui::Checkbox("Fake object test", &isFakeObjectTest)) m_EntryInjectionStore.SetFakeObjectTest(isFakeObjectTest);
-        StatusGuiService::ShowTooltip("Theater ghosts only: puts the first object of the first ghost, 1.5 wu aside on X, in a fake table of objects and lets the "
-            "engine build its entry itself (lighting, regions, level of detail), then draws it. Look for a second spartan next to the first one, and for the line "
-            "\"fake object\" in the log.");
+        if (ImGui::Checkbox("Ghosts as engine objects", &isFakeObjectTest)) m_EntryInjectionStore.SetFakeObjectTest(isFakeObjectTest);
+        StatusGuiService::ShowTooltip("Theater ghosts only: each object of each ghost (spartans, weapons, abilities, flags) is put in a fake table of objects, with a "
+            "copy of the datum of the object its template was taken from, and the engine builds its entry itself (lighting, regions, level of detail). Replaces "
+            "the drawing of the templates. A model needs Retake templates once with an object of it in view, for the copy of its datum.");
 
         int count{ static_cast<int>(m_EntryInjectionStore.GetCount()) };
         if (ImGui::SliderInt("Entries: copies", &count, 1, static_cast<int>(k_MaxInjectedEntries), "%d", ImGuiSliderFlags_Logarithmic))
