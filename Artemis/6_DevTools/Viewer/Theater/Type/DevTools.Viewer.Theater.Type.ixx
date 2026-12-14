@@ -22,6 +22,10 @@ export namespace DevTools::Viewer::Theater::Type
     inline constexpr float k_MaxSpeed{ 8.0f };
 
     // The folder of the poses inside the Artemis folder of LOCALAPPDATA, where the recorder writes (D426).
+
+    // The longest time since the last tick of the game for which the game still counts as running (D434). While the map loads, in the menus of MCC or with the
+    // game paused no tick comes, so the clock of the theater waits. Longer than a hitch of the game, shorter than a loading screen.
+    inline constexpr double k_TickGapSeconds{ 0.5 };
     inline constexpr std::string_view k_PosesFolderName{ "Poses" };
 
     // What to load (P6, Diseno/27): the .gidx of a training and the runs of it to play. A field left empty (or 0) does not filter.
@@ -128,6 +132,8 @@ export namespace DevTools::Viewer::Theater::Type
         std::uint32_t Objects{ 0 };
         // Runs that have not started yet on the clock of the training.
         std::uint32_t Waiting{ 0 };
+        // The clock waits because the game advances no ticks (IsGameTicking): the map loads, the menus of MCC or a pause.
+        bool IsWaitingForGame{ false };
     };
 
     struct TheaterStatus

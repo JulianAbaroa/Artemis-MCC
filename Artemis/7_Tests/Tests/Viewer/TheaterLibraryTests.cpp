@@ -39,6 +39,7 @@ namespace
     using DevTools::Viewer::Theater::System::ChooseRunsMapVariant;
     using DevTools::Viewer::Theater::System::CleanPath;
     using DevTools::Viewer::Theater::System::CountPlayback;
+    using DevTools::Viewer::Theater::System::IsGameTicking;
     using DevTools::Viewer::Theater::System::ListPoseFiles;
     using DevTools::Viewer::Theater::System::LoadLibrary;
     using DevTools::Viewer::Theater::System::PlaybackLength;
@@ -53,6 +54,7 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterSummary;
+    using DevTools::Viewer::Theater::Type::k_TickGapSeconds;
     using Engine::Render::DrawCapture::Type::GhostFrame;
     using Engine::Render::DrawCapture::Type::k_NoTeam;
     using Perception::Details::Type::ObjectiveDetail;
@@ -316,6 +318,18 @@ TEST(TheaterLibraryTests, ARunWaitsForItsStartInRealTime)
     const TheaterSummary summary{ .Seconds = 12.0, .RealSeconds = 40.0 };
     EXPECT_DOUBLE_EQ(PlaybackLength(summary, true), 40.0);
     EXPECT_DOUBLE_EQ(PlaybackLength(summary, false), 12.0);
+}
+
+TEST(TheaterLibraryTests, TheClockWaitsUntilTheGameTicks)
+{
+    // No tick seen yet: the loading screen of a match that just started.
+    EXPECT_FALSE(IsGameTicking(std::nullopt));
+
+    EXPECT_TRUE(IsGameTicking(0.0));
+    EXPECT_TRUE(IsGameTicking(k_TickGapSeconds));
+
+    // The ticks stopped: the next loading screen, the menus of MCC or a pause.
+    EXPECT_FALSE(IsGameTicking(k_TickGapSeconds + 0.01));
 }
 
 TEST(TheaterLibraryTests, TheMapVariantComesFromTheGameWhenAskedFor)

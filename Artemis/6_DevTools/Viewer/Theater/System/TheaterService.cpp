@@ -3,6 +3,7 @@ import :Library;
 
 import Common.Log.System;
 import Services.Settings.State;
+import Services.Telemetry.State;
 import Engine.Render.DrawCapture.Type;
 import Blam.Runtime.Theater.Type;
 import Blam.Runtime.Theater.System;
@@ -55,6 +56,9 @@ namespace DevTools::Viewer::Theater::System
         if (m_LastFrame) realSeconds = std::clamp(std::chrono::duration<double>(now - *m_LastFrame).count(), 0.0, k_MaxFrameSeconds);
         m_LastFrame = now;
 
+        // The ticks are watched every frame, with runs loaded or not, so a match that starts is known to be on its loading screen until its first tick.
+        const bool isGameTicking{ this->ObserveTicks(now) };
+
         if (m_TheaterStore.TakeUnloadRequest())
         {
             m_IsDiscardPending = m_IsLoading.load(std::memory_order_acquire);
@@ -79,7 +83,8 @@ namespace DevTools::Viewer::Theater::System
 
         m_Clock.IsPaused = controls.IsPaused;
         m_Clock.Speed = std::clamp(static_cast<double>(controls.Speed), static_cast<double>(k_MinSpeed), static_cast<double>(k_MaxSpeed));
-        m_Clock = WrapClock(Blam::Runtime::Theater::System::Advance(m_Clock, realSeconds), length, controls.IsLoop);
+        // note: A seek moves the clock while the game waits too, so the ghosts can be placed before the match starts.
+        m_Clock = WrapClock(Blam::Runtime::Theater::System::Advance(m_Clock, isGameTicking ? realSeconds : 0.0), length, controls.IsLoop);
 
         // The poses are taken again only when the clock moved (or the ghosts were off): a paused run keeps the frame the engine path already has.
         // note: Switching real time on or off moves every run, so it takes the poses again too.
@@ -111,6 +116,7 @@ namespace DevTools::Viewer::Theater::System
         playback.Waiting = m_Waiting;
         playback.Seconds = m_Clock.Seconds;
         playback.Length = length;
+        playback.IsWaitingForGame = !isGameTicking;
         m_TheaterStore.PublishPlayback(playback);
 
         if (!controls.IsShowGhosts)
@@ -121,6 +127,17 @@ namespace DevTools::Viewer::Theater::System
 
         if (isNew) m_GhostFrameStore.Publish(ToGhostFrame(m_Poses));
         this->ShowGhosts(true);
+    }
+
+    auto TheaterService::ObserveTicks(std::chrono::steady_clock::time_point now) -> bool
+    {
+        const std::uint64_t ticks{ m_TelemetryStore.m_TotalTicks.load(std::memory_order_relaxed) };
+        if (m_SeenTicks && *m_SeenTicks != ticks) m_LastTickAt = now;
+        m_SeenTicks = ticks;
+
+        std::optional<double> secondsSinceTick{};
+        if (m_LastTickAt) secondsSinceTick = std::chrono::duration<double>(now - *m_LastTickAt).count();
+        return IsGameTicking(secondsSinceTick);
     }
 
     auto TheaterService::StartLoad(TheaterLoadRequest request) -> void

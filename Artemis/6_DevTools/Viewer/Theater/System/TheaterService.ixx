@@ -4,6 +4,7 @@ export import :Library;
 
 import Common.Log.System;
 import Services.Settings.State;
+import Services.Telemetry.State;
 import Engine.Render.DrawCapture.State;
 import Blam.Runtime.Theater.Type;
 import DevTools.Viewer.Theater.Type;
@@ -14,13 +15,15 @@ export namespace DevTools::Viewer::Theater::System
 {
     // The player of the theater (P6, Diseno/27): loads the runs of a training (its .gidx and the .gpose of the recorder) on a thread of its own, moves a clock
     // with the real time, takes the poses of every run at that clock and gives them to the engine path as ghosts (GhostFrameStore). Every run starts at 0, so
-    // the runs play side by side, each where it was played.
+    // the runs play side by side, each where it was played. The clock moves only while the game advances its ticks (D434): not on the loading screen, in the
+    // menus of MCC or with the game paused.
     // note: OnFrame is for the render thread at Present. The load runs on its own thread and hands its result over behind a mutex. Never throws.
     class TheaterService
     {
     private:
         using Log = Common::Log::System::Log;
         using SettingsStore = Services::Settings::State::SettingsStore;
+        using TelemetryStore = Services::Telemetry::State::TelemetryStore;
 
         using TheaterClock = Blam::Runtime::Theater::Type::Clock::TheaterClock;
         using RunPose = Blam::Runtime::Theater::Type::Run::RunPose;
@@ -31,8 +34,10 @@ export namespace DevTools::Viewer::Theater::System
 
     public:
         // param settingsStore: Gives the Artemis folder of LOCALAPPDATA, whose Poses folder is the one of the recorder.
-        TheaterService(Log& log, const SettingsStore& settingsStore, TheaterStore& theaterStore, GhostFrameStore& ghostFrameStore) :
-            m_Log(log), m_SettingsStore(settingsStore), m_TheaterStore(theaterStore), m_GhostFrameStore(ghostFrameStore) {}
+        // param telemetryStore: Gives the count of the ticks of the game, which tells whether the game runs.
+        TheaterService(Log& log, const SettingsStore& settingsStore, const TelemetryStore& telemetryStore, TheaterStore& theaterStore,
+            GhostFrameStore& ghostFrameStore) :
+            m_Log(log), m_SettingsStore(settingsStore), m_TelemetryStore(telemetryStore), m_TheaterStore(theaterStore), m_GhostFrameStore(ghostFrameStore) {}
         ~TheaterService() = default;
 
         TheaterService(const TheaterService&) = delete;
@@ -44,6 +49,7 @@ export namespace DevTools::Viewer::Theater::System
     private:
         Log& m_Log;
         const SettingsStore& m_SettingsStore;
+        const TelemetryStore& m_TelemetryStore;
         TheaterStore& m_TheaterStore;
         GhostFrameStore& m_GhostFrameStore;
 
@@ -51,6 +57,11 @@ export namespace DevTools::Viewer::Theater::System
         std::optional<TheaterLibrary> m_Library{};
         TheaterClock m_Clock{};
         std::optional<std::chrono::steady_clock::time_point> m_LastFrame{};
+
+        // The count of the ticks of the game at the last frame, and when it last changed. None until it changed once while the theater looked, so the ticks
+        // of a match that ended before do not count.
+        std::optional<std::uint64_t> m_SeenTicks{};
+        std::optional<std::chrono::steady_clock::time_point> m_LastTickAt{};
         std::vector<RunPose> m_Poses{};
 
         // The seconds of the clock the last ghosts were made at: a paused clock does not make them again.
@@ -73,6 +84,10 @@ export namespace DevTools::Viewer::Theater::System
 
         // The body of OnFrame, which may throw.
         auto Step() -> void;
+
+        // Notes whether the count of the ticks of the game changed since the last frame.
+        // return: Whether the game advances its ticks (IsGameTicking).
+        auto ObserveTicks(std::chrono::steady_clock::time_point now) -> bool;
 
         // Starts the load of a request on the thread of the loader.
         auto StartLoad(TheaterLoadRequest request) -> void;

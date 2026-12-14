@@ -96,7 +96,7 @@ export namespace DevTools::Viewer
             DevTools::Gui::Layer& gui,
             PreferencesService& preferences, const Blam::MapModel::World::System::Raycaster& raycaster, const Blam::Runtime::Object::State::ObjectTableStore& objectStore) :
             m_DirectorService(m_DirectorStore, service.m_Log),
-            m_TheaterService(service.m_Log, service.m_SettingsStore, m_TheaterStore, engine.m_GhostFrameStore),
+            m_TheaterService(service.m_Log, service.m_SettingsStore, service.m_TelemetryStore, m_TheaterStore, engine.m_GhostFrameStore),
             m_CameraService(m_CameraStore, engine.m_GameCameraService),
             m_CollidableSceneService(environment.m_CollidableService, m_CollidableStore),
             m_WallCastService(raycaster, objectStore, environment.m_CollidableService, m_DirectorStore),

@@ -63,6 +63,10 @@ export namespace DevTools::Viewer::Theater::System
     // return: The seconds of a run at a clock: the clock less its start in real time (none while it has not started), the clock itself otherwise.
     auto RunSecondsAt(double clock, double start, bool isRealTime) -> std::optional<double>;
 
+    // return: Whether the game advances its ticks (D434): a tick came no longer ago than k_TickGapSeconds. False before the first tick seen.
+    // param secondsSinceTick: The seconds since the count of ticks of the game last changed, none while it did not change since the theater began to look.
+    auto IsGameTicking(std::optional<double> secondsSinceTick) -> bool;
+
     // return: How long the clock runs: until the last run ends in real time, until the longest run ends otherwise.
     auto PlaybackLength(const Type::TheaterSummary& summary, bool isRealTime) -> double;
 

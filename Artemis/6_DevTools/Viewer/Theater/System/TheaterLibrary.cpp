@@ -38,6 +38,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxGhosts;
     using Engine::Render::DrawCapture::Type::k_NoTeam;
     using DevTools::Viewer::Theater::Type::k_MaxGhostRuns;
+    using DevTools::Viewer::Theater::Type::k_TickGapSeconds;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
@@ -357,6 +358,11 @@ namespace DevTools::Viewer::Theater::System
         if (!isRealTime) return clock;
         if (clock < start) return std::nullopt;
         return clock - start;
+    }
+
+    auto IsGameTicking(std::optional<double> secondsSinceTick) -> bool
+    {
+        return secondsSinceTick && *secondsSinceTick <= k_TickGapSeconds;
     }
 
     auto PlaybackLength(const TheaterSummary& summary, bool isRealTime) -> double
