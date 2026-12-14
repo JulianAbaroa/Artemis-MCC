@@ -1298,6 +1298,12 @@ namespace DevTools::Workbench::Viewer::System
         ImGui::SameLine();
         if (ImGui::SmallButton("Retake templates")) m_EntryInjectionStore.RequestTemplateReset();
         StatusGuiService::ShowTooltip("Forgets the templates and the models of the ghosts: each one is taken again from the next object of its model in view.");
+        ImGui::SameLine();
+        bool isFakeObjectTest{ m_EntryInjectionStore.IsFakeObjectTest() };
+        if (ImGui::Checkbox("Fake object test", &isFakeObjectTest)) m_EntryInjectionStore.SetFakeObjectTest(isFakeObjectTest);
+        StatusGuiService::ShowTooltip("Theater ghosts only: puts the first object of the first ghost, 1.5 wu aside on X, in a fake table of objects and lets the "
+            "engine build its entry itself (lighting, regions, level of detail), then draws it. Look for a second spartan next to the first one, and for the line "
+            "\"fake object\" in the log.");
 
         int count{ static_cast<int>(m_EntryInjectionStore.GetCount()) };
         if (ImGui::SliderInt("Entries: copies", &count, 1, static_cast<int>(k_MaxInjectedEntries), "%d", ImGuiSliderFlags_Logarithmic))
@@ -1364,6 +1370,8 @@ namespace DevTools::Workbench::Viewer::System
                 for (const std::uint16_t model : status.MissingModels) models += std::format(" {}", model);
                 ImGui::TextDisabled("models waiting for one object in view:%s", models.c_str());
             }
+
+            if (!status.FakeObjectNote.empty()) ImGui::TextDisabled("fake object: %s", status.FakeObjectNote.c_str());
         }
         ImGui::TextDisabled("calls skipped inside a separate batch: %u (outer mark depth %d)", status.BatchCalls, status.OuterMarkDepth);
     }

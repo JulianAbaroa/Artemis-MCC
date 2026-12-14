@@ -239,5 +239,28 @@ export namespace Engine::Render::DrawCapture::System
 
         // Draws the ghost objects in the view with the model render, each with the entry of its template and its own palette.
         auto InjectTheater(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags) -> void;
+
+        // The probe of the fake object (Diseno A24): the first object of the first ghost, 1.5 wu aside on X, put in fake tables of objects so the engine builds its
+        // render entry itself (0x24A588) once per frame, then drawn with the model render. Faults of the engine inside the call are caught and stop the probe.
+        auto BuildFakeObject(std::uintptr_t context) -> bool;
+        auto PrepareFakeObject(std::uintptr_t module) -> void;
+        auto DrawFakeObject(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags) -> void;
+        auto ResetFakeObject() -> void;
+
+        std::atomic<std::uintptr_t> m_PrepareEntry{ 0 };
+        const std::uint32_t* m_TlsIndex{ nullptr };
+        std::vector<std::uint8_t> m_FakeHeaderArray{};
+        std::vector<std::uint8_t> m_FakeHeaders{};
+        std::vector<std::uint32_t> m_FakeHeaderBits{};
+        std::vector<std::uint8_t> m_FakePoolArray{};
+        std::vector<std::uint8_t> m_FakePool{};
+        std::vector<std::uint32_t> m_FakePoolBits{};
+        std::vector<std::uint32_t> m_FakePoolMap{};
+        std::vector<std::uint8_t> m_FakeDatum{};
+        std::vector<std::uint8_t> m_FakeEntry{};
+        std::uint32_t m_FakeEntryFrame{ 0 };
+        bool m_IsFakeEntryBuilt{ false };
+        bool m_IsFakeObjectFaulted{ false };
+        bool m_IsFakeObjectLogged{ false };
     };
 }

@@ -129,6 +129,16 @@ namespace Engine::Render::DrawCapture::State
         return m_IsTemplateResetRequested.exchange(false, std::memory_order_acq_rel);
     }
 
+    auto EntryInjectionStore::SetFakeObjectTest(bool isOn) -> void
+    {
+        m_IsFakeObjectTest.store(isOn, std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::IsFakeObjectTest() const -> bool
+    {
+        return m_IsFakeObjectTest.load(std::memory_order_relaxed);
+    }
+
     auto EntryInjectionStore::RequestEntryLog() -> void
     {
         m_IsEntryLogRequested.store(true, std::memory_order_release);

@@ -1653,6 +1653,33 @@ export namespace Engine::Render::DrawCapture::Type
 
     // The two floats the pass list sets from the render state of each entry (+0xE8, +0xEC) before it draws it and puts back to 1 after.
     inline constexpr std::uint32_t k_ObjectScaleRva{ 0xB43B10 };
+
+    // The probe of the fake object (Diseno A24). 0x24A588 builds the render entry of one object (handle, distance -1.0f so it measures it from the sphere, flag 0,
+    // entry, extra byte), reading the object through three slots of the thread context: the headers of the objects (+0x10), the pool of render states (+0x218) and
+    // the map from an object to its render state (+0x678). The probe points the three at tables of its own for one call, with one object at index 0x800: the pose
+    // history takes only indices under 0x800, so the fake object reads its nodes from its datum and collides with no object of the game.
+    inline constexpr std::uint32_t k_PrepareEntryRva{ 0x24A588 };
+    inline constexpr std::uintptr_t k_ThreadContextRenderPoolOffset{ 0x218 };
+    inline constexpr std::uintptr_t k_ThreadContextPoolMapOffset{ 0x678 };
+    inline constexpr std::uintptr_t k_ThreadContextQueueFlagOffset{ 0x6F0 + 0x8 };
+    inline constexpr std::uint32_t k_FakeObjectIndex{ 1u << 11 };
+    inline constexpr std::uint32_t k_FakeObjectSalt{ 0x7A11 };
+    inline constexpr std::uint32_t k_FakeObjectHandle{ k_FakeObjectSalt << 16 | k_FakeObjectIndex };
+    inline constexpr std::uint32_t k_FakeObjectCount{ k_FakeObjectIndex + 1 };
+    inline constexpr std::uint32_t k_FakePoolCapacity{ 64 };
+    inline constexpr std::size_t k_DataArrayHeaderBytes{ 0x60 };
+    inline constexpr std::size_t k_DataArrayUsedBitsOffset{ 0x58 };
+    inline constexpr std::size_t k_DataArrayNextIndexOffset{ 0x40 };
+    inline constexpr std::size_t k_FakeDatumBytes{ 0x4000 };
+    inline constexpr std::size_t k_FakeDatumBlocksOffset{ k_FakeDatumBytes / 4 };
+    inline constexpr std::size_t k_RegionStateStride{ 6 };
+    inline constexpr std::size_t k_RegionMaskTailBytes{ 0x20 };
+    inline constexpr std::size_t k_RegionMaskBytes{ k_RegionMaskTailBytes / 2 };
+    inline constexpr std::uint32_t k_DatumRegionMaskFlag{ 1u << 10 };
+    inline constexpr std::size_t k_EntryObjectHandleOffset{ 0xA0 };
+    inline constexpr float k_FakeObjectShift{ 1.5f };
+    inline constexpr float k_FakeObjectRadius{ 1.0f };
+    using PrepareEntryFunction = auto(__fastcall*)(std::uint32_t handle, std::uint32_t distanceBits, std::uint8_t flag, void* entry, std::uint8_t* extra) -> std::uint8_t;
     inline constexpr std::uint32_t k_RenderStateScaleOffset{ 0xE8 };
 
     // The passes of objects (the first argument of the pass list 0x29A600): depth only, albedo, opaque color and shadow.
@@ -1893,5 +1920,8 @@ export namespace Engine::Render::DrawCapture::Type
 
         // A line the panel shows under the counters (why the injection draws nothing), or empty.
         std::string Note{};
+
+        // What the probe of the fake object did in its last frame, or empty while it is off.
+        std::string FakeObjectNote{};
     };
 }

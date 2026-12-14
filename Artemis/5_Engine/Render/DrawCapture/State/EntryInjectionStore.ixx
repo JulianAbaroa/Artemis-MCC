@@ -71,6 +71,10 @@ export namespace Engine::Render::DrawCapture::State
         auto RequestTemplateReset() -> void;
         auto TakeTemplateResetRequest() -> bool;
 
+        // The probe of the fake object (Diseno A24): one ghost prepared by the engine itself from a fake table of objects.
+        auto SetFakeObjectTest(bool isOn) -> void;
+        auto IsFakeObjectTest() const -> bool;
+
         // Asks to write every used entry of the next color pass to the log. The render thread takes the request.
         auto RequestEntryLog() -> void;
         auto TakeEntryLogRequest() -> bool;
@@ -87,6 +91,7 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<bool> m_IsResetRequested{ false };
         std::atomic<bool> m_IsEntryLogRequested{ false };
         std::atomic<bool> m_IsTemplateResetRequested{ false };
+        std::atomic<bool> m_IsFakeObjectTest{ false };
         std::atomic<InjectionSource> m_Source{ InjectionSource::Copies };
         std::atomic<std::uint32_t> m_Count{ 1 };
         std::atomic<float> m_Spacing{ 1.5f };

@@ -9,8 +9,10 @@ import :PaletteMap;
 import Common.Engine.Type;
 import Common.Math.Type;
 import Engine.Base.Host.Type;
+import Engine.Base.Hook.System;
 import Engine.Base.Memory.Type;
 import Engine.Base.Puppet.Type;
+import Blam.Layout.Object.Type;
 import std;
 
 namespace
@@ -51,7 +53,43 @@ namespace
     using Engine::Base::Memory::Type::Signature::k_EntryInjectionWindow;
     using Engine::Base::Memory::Type::Signature::k_RenderModelPrologue;
     using Engine::Base::Memory::Type::Signature::k_RenderModelRva;
+    using Engine::Render::DrawCapture::Type::PrepareEntryFunction;
     using Engine::Render::DrawCapture::Type::k_AlbedoPass;
+    using Engine::Render::DrawCapture::Type::k_DataArrayHeaderBytes;
+    using Engine::Render::DrawCapture::Type::k_DataArrayNextIndexOffset;
+    using Engine::Render::DrawCapture::Type::k_DataArrayUsedBitsOffset;
+    using Engine::Render::DrawCapture::Type::k_DatumRegionMaskFlag;
+    using Engine::Render::DrawCapture::Type::k_EntryObjectHandleOffset;
+    using Engine::Render::DrawCapture::Type::k_FakeDatumBlocksOffset;
+    using Engine::Render::DrawCapture::Type::k_FakeDatumBytes;
+    using Engine::Render::DrawCapture::Type::k_FakeObjectCount;
+    using Engine::Render::DrawCapture::Type::k_FakeObjectHandle;
+    using Engine::Render::DrawCapture::Type::k_FakeObjectIndex;
+    using Engine::Render::DrawCapture::Type::k_FakeObjectRadius;
+    using Engine::Render::DrawCapture::Type::k_FakeObjectSalt;
+    using Engine::Render::DrawCapture::Type::k_FakeObjectShift;
+    using Engine::Render::DrawCapture::Type::k_FakePoolCapacity;
+    using Engine::Render::DrawCapture::Type::k_PrepareEntryRva;
+    using Engine::Render::DrawCapture::Type::k_RegionMaskBytes;
+    using Engine::Render::DrawCapture::Type::k_RegionMaskTailBytes;
+    using Engine::Render::DrawCapture::Type::k_RegionStateStride;
+    using Engine::Render::DrawCapture::Type::k_ThreadContextPoolMapOffset;
+    using Engine::Render::DrawCapture::Type::k_ThreadContextQueueFlagOffset;
+    using Engine::Render::DrawCapture::Type::k_ThreadContextRenderPoolOffset;
+    using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Object::Type::Constant::k_DataArrayCapacity;
+    using Blam::Layout::Object::Type::Constant::k_DataArrayData;
+    using Blam::Layout::Object::Type::Constant::k_DataArrayElementSize;
+    using Blam::Layout::Object::Type::Constant::k_DataArrayFirstUnusedIndex;
+    using Blam::Layout::Object::Type::Constant::k_DataArrayLiveCount;
+    using Blam::Layout::Object::Type::Constant::k_EntryAddressOffset;
+    using Blam::Layout::Object::Type::Constant::k_EntryDatumSizeOffset;
+    using Blam::Layout::Object::Type::Constant::k_EntryKindOffset;
+    using Blam::Layout::Object::Type::Constant::k_EntrySaltOffset;
+    using Blam::Layout::Object::Type::Constant::k_ThreadContextObjectDataOffset;
+    namespace ObjeOffset = Blam::Layout::Object::Type::Obje::Offset;
+    namespace UnitOffset = Blam::Layout::Object::Type::Unit::Offset;
+    namespace ObjectConstant = Blam::Layout::Object::Type::Constant;
     using Engine::Render::DrawCapture::Type::k_ColorPass;
     using Engine::Render::DrawCapture::Type::k_DepthPass;
     using Engine::Render::DrawCapture::Type::k_EntryDrawFlagsOffset;
@@ -202,6 +240,42 @@ namespace
 
         return renderModel;
     }
+
+    // Points the three slots of the thread context at the fake tables for one call of the entry preparation, and puts them back even when the engine faults.
+    // Gives 1 when the engine built the entry, 0 when it did not and -1 when it faulted.
+    auto CallPrepareEntry(PrepareEntryFunction prepare, std::uintptr_t context, const std::array<std::uintptr_t, 3>& tables, void* entry) -> std::int32_t
+    {
+        const std::array<std::uintptr_t, 3> offsets{ k_ThreadContextObjectDataOffset, k_ThreadContextRenderPoolOffset, k_ThreadContextPoolMapOffset };
+        std::array<std::uintptr_t, 3> saved{};
+        for (std::size_t index{ 0 }; index < offsets.size(); ++index) saved[index] = *reinterpret_cast<std::uintptr_t*>(context + offsets[index]);
+
+        std::int32_t result{ -1 };
+        __try
+        {
+            for (std::size_t index{ 0 }; index < offsets.size(); ++index) *reinterpret_cast<std::uintptr_t*>(context + offsets[index]) = tables[index];
+            std::uint8_t extra{ 0 };
+            result = prepare(k_FakeObjectHandle, std::bit_cast<std::uint32_t>(-1.0f), 0, entry, &extra) != 0 ? 1 : 0;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            result = -1;
+        }
+
+        for (std::size_t index{ 0 }; index < offsets.size(); ++index) *reinterpret_cast<std::uintptr_t*>(context + offsets[index]) = saved[index];
+        return result;
+    }
+
+    // Writes the fields of a data array the lookups read: how many elements fit, the next one, the first unused one, how many live, the elements and their bits.
+    auto SetDataArray(std::vector<std::uint8_t>& dataArray, std::int32_t capacity, std::int32_t used, void* data, void* bits) -> void
+    {
+        const auto write{ [&dataArray](std::uintptr_t offset, const auto value) { std::memcpy(dataArray.data() + offset, &value, sizeof(value)); } };
+        write(k_DataArrayCapacity, capacity);
+        write(k_DataArrayNextIndexOffset, used);
+        write(k_DataArrayFirstUnusedIndex, used);
+        write(k_DataArrayLiveCount, used > 0 ? std::int32_t{ 1 } : std::int32_t{ 0 });
+        write(k_DataArrayData, reinterpret_cast<std::uintptr_t>(data));
+        write(k_DataArrayUsedBitsOffset, reinterpret_cast<std::uintptr_t>(bits));
+    }
 }
 
 namespace Engine::Render::DrawCapture::System
@@ -303,6 +377,22 @@ namespace Engine::Render::DrawCapture::System
         const std::uintptr_t renderModel{ this->FindFunction("model render", k_RenderModelPrologue, k_RenderModelRva) };
 
         m_RenderModel.store(renderModel != 0 ? reinterpret_cast<RenderModelFunction>(renderModel) : nullptr);
+
+        // The probe of the fake object: the entry preparation is taken only when the unwind table of the module says a function starts at its rva.
+        const std::uintptr_t module{ m_Module.load() };
+        std::uintptr_t prepare{ 0 };
+        if (module != 0)
+        {
+            DWORD64 imageBase{ 0 };
+            const PRUNTIME_FUNCTION function{ RtlLookupFunctionEntry(module + k_PrepareEntryRva, &imageBase, nullptr) };
+            if (function != nullptr && imageBase == module && function->BeginAddress == k_PrepareEntryRva) prepare = module + k_PrepareEntryRva;
+        }
+
+        m_PrepareEntry.store(prepare);
+        m_TlsIndex = Engine::Base::Hook::System::FindTlsIndex(m_AOBService);
+        if (prepare != 0) m_Log.Message("[EntryInjectionService] INFO: The entry preparation is at rva {:X}, first bytes: {}.", k_PrepareEntryRva, EntryInjectionService::FormatCodeBytes(prepare, k_LoggedPrologueBytes));
+        else m_Log.Message("[EntryInjectionService] WARNING: No function starts at rva {:X} (the entry preparation), the fake object test is off.", k_PrepareEntryRva);
+
         return renderModel != 0;
     }
 
@@ -654,6 +744,8 @@ namespace Engine::Render::DrawCapture::System
             this->BuildGhostDraws();
             this->CaptureTemplates(module, candidates);
             this->InjectTheater(module, pass, flags);
+            if (m_Store.IsFakeObjectTest()) this->DrawFakeObject(module, pass, flags);
+            else if (!m_FakeHeaderArray.empty() || m_IsFakeObjectFaulted) this->ResetFakeObject();
             return;
         }
 
@@ -841,6 +933,188 @@ namespace Engine::Render::DrawCapture::System
         m_BuiltTemplates = 0;
         m_GhostLayoutFrame = 0;
         m_TheaterCounts = TheaterCounts{};
+        this->ResetFakeObject();
+    }
+
+    auto EntryInjectionService::ResetFakeObject() -> void
+    {
+        m_FakeHeaderArray.clear();
+        m_FakeHeaders.clear();
+        m_FakeHeaderBits.clear();
+        m_FakePoolArray.clear();
+        m_FakePool.clear();
+        m_FakePoolBits.clear();
+        m_FakePoolMap.clear();
+        m_FakeDatum.clear();
+        m_FakeEntry.clear();
+        m_FakeEntryFrame = 0;
+        m_IsFakeEntryBuilt = false;
+        m_IsFakeObjectFaulted = false;
+        m_IsFakeObjectLogged = false;
+        m_Status.FakeObjectNote.clear();
+    }
+
+    auto EntryInjectionService::BuildFakeObject(std::uintptr_t context) -> bool
+    {
+        if (m_GhostFrame.Ghosts.empty() || m_GhostFrame.Ghosts.front().Objects.empty()) return false;
+
+        const GhostObject& ghost{ m_GhostFrame.Ghosts.front().Objects.front() };
+        const std::size_t nodeBytes{ ghost.Nodes.size() * sizeof(BoneMatrix) };
+        const std::size_t regionBytes{ static_cast<std::size_t>(k_MaxPaletteRegions) * k_RegionStateStride + k_RegionMaskTailBytes };
+        const std::size_t nodesOffset{ k_FakeDatumBlocksOffset + regionBytes };
+        if (ghost.Nodes.empty() || nodesOffset + nodeBytes > k_FakeDatumBytes) return false;
+
+        // The tables are made once from the real ones (their element sizes and the fields the probe does not know), then only the datum changes.
+        if (m_FakeHeaderArray.empty())
+        {
+            const auto realHeaders{ ReadValue<std::uintptr_t>(context + k_ThreadContextObjectDataOffset) };
+            const auto realPool{ ReadValue<std::uintptr_t>(context + k_ThreadContextRenderPoolOffset) };
+            if (realHeaders == 0 || realPool == 0) return false;
+
+            m_FakeHeaderArray.assign(k_DataArrayHeaderBytes, 0);
+            m_FakePoolArray.assign(k_DataArrayHeaderBytes, 0);
+            std::memcpy(m_FakeHeaderArray.data(), reinterpret_cast<const void*>(realHeaders), k_DataArrayHeaderBytes);
+            std::memcpy(m_FakePoolArray.data(), reinterpret_cast<const void*>(realPool), k_DataArrayHeaderBytes);
+
+            std::uint32_t poolElementSize{ 0 };
+            std::memcpy(&poolElementSize, m_FakePoolArray.data() + k_DataArrayElementSize, sizeof(poolElementSize));
+            if (poolElementSize == 0 || poolElementSize > k_FakeDatumBytes)
+            {
+                m_FakeHeaderArray.clear();
+                return false;
+            }
+
+            m_FakeHeaders.assign(static_cast<std::size_t>(k_FakeObjectCount) * ObjectConstant::k_EntrySize, 0);
+            m_FakeHeaderBits.assign((k_FakeObjectCount + 31) / 32, 0);
+            m_FakeHeaderBits[k_FakeObjectIndex / 32] |= 1u << (k_FakeObjectIndex % 32);
+            m_FakePool.assign(static_cast<std::size_t>(k_FakePoolCapacity) * poolElementSize, 0);
+            m_FakePoolBits.assign((k_FakePoolCapacity + 31) / 32, 0);
+            m_FakePoolMap.assign(k_FakeObjectCount, 0xFFFFFFFF);
+            m_FakeDatum.assign(k_FakeDatumBytes, 0);
+
+            SetDataArray(m_FakeHeaderArray, static_cast<std::int32_t>(k_FakeObjectCount), static_cast<std::int32_t>(k_FakeObjectCount), m_FakeHeaders.data(), m_FakeHeaderBits.data());
+            SetDataArray(m_FakePoolArray, static_cast<std::int32_t>(k_FakePoolCapacity), 0, m_FakePool.data(), m_FakePoolBits.data());
+
+            std::uint8_t* header{ m_FakeHeaders.data() + static_cast<std::size_t>(k_FakeObjectIndex) * ObjectConstant::k_EntrySize };
+            const auto salt{ static_cast<std::uint16_t>(k_FakeObjectSalt) };
+            const auto datumSize{ static_cast<std::uint16_t>(k_FakeDatumBytes) };
+            const auto datum{ reinterpret_cast<std::uintptr_t>(m_FakeDatum.data()) };
+            std::memcpy(header + k_EntrySaltOffset, &salt, sizeof(salt));
+            header[k_EntryKindOffset] = 0;
+            std::memcpy(header + k_EntryDatumSizeOffset, &datumSize, sizeof(datumSize));
+            std::memcpy(header + k_EntryAddressOffset, &datum, sizeof(datum));
+        }
+
+        // The datum of a biped with no player: its definition, no parent, child or sibling, its sphere around the root node, every region on and the recorded nodes.
+        std::uint8_t* datum{ m_FakeDatum.data() };
+        std::memset(datum, 0, k_FakeDatumBytes);
+        const auto write{ [datum](std::size_t offset, const auto value) { std::memcpy(datum + offset, &value, sizeof(value)); } };
+        const std::uint32_t none{ 0xFFFFFFFF };
+        write(ObjeOffset::k_TagHandle, ghost.DefinitionTag);
+        write(ObjeOffset::k_Unknown4, k_DatumRegionMaskFlag);
+        write(ObjeOffset::k_NextSiblingHandle, none);
+        write(ObjeOffset::k_ChildHandle, none);
+        write(ObjeOffset::k_ParentHandle, none);
+        write(ObjeOffset::k_Unknown104, none);
+        write(UnitOffset::k_ControllingPlayerHandle, none);
+        write(UnitOffset::k_Handle1d0, none);
+        write(UnitOffset::k_Unknown320, none);
+        write(UnitOffset::k_Unknown984, none);
+
+        const std::array<float, 3>& root{ ghost.Nodes.front().Translation };
+        const std::array<float, 3> center{ root[0] + k_FakeObjectShift, root[1], root[2] };
+        write(ObjeOffset::k_BoundingCenter, center);
+        write(ObjeOffset::k_BoundingRadius, k_FakeObjectRadius);
+
+        write(ObjeOffset::k_RegionStateSize, static_cast<std::int16_t>(regionBytes));
+        write(ObjeOffset::k_RegionStateOffset, static_cast<std::int16_t>(k_FakeDatumBlocksOffset));
+        std::memset(datum + nodesOffset - k_RegionMaskBytes, 0xFF, k_RegionMaskBytes);
+        write(ObjeOffset::k_NodeMatricesSize, static_cast<std::int16_t>(nodeBytes));
+        write(ObjeOffset::k_NodeMatricesOffset, static_cast<std::int16_t>(nodesOffset));
+
+        for (std::size_t index{ 0 }; index < ghost.Nodes.size(); ++index)
+        {
+            BoneMatrix node{ ghost.Nodes[index] };
+            node.Translation[0] += k_FakeObjectShift;
+            std::memcpy(datum + nodesOffset + index * sizeof(BoneMatrix), &node, sizeof(node));
+        }
+
+        return true;
+    }
+
+    auto EntryInjectionService::PrepareFakeObject(std::uintptr_t module) -> void
+    {
+        m_FakeEntryFrame = m_Frame;
+        m_IsFakeEntryBuilt = false;
+
+        const auto prepare{ reinterpret_cast<PrepareEntryFunction>(m_PrepareEntry.load()) };
+        if (prepare == nullptr || m_TlsIndex == nullptr)
+        {
+            m_Status.FakeObjectNote = "The entry preparation or the thread context of the engine was not found (see the log).";
+            return;
+        }
+
+        if (m_IsFakeObjectFaulted)
+        {
+            m_Status.FakeObjectNote = "The engine faulted inside the preparation, the test is stopped (untick and tick it to try again).";
+            return;
+        }
+
+        const std::uintptr_t context{ Engine::Base::Hook::System::ReadThreadContext(*m_TlsIndex) };
+        if (context == 0 || !this->BuildFakeObject(context))
+        {
+            m_Status.FakeObjectNote = "No ghost to make the fake object from: load a theater and show its ghosts.";
+            return;
+        }
+
+        m_FakeEntry.assign(k_RenderEntryStride, 0);
+        const std::array<std::uintptr_t, 3> tables{ reinterpret_cast<std::uintptr_t>(m_FakeHeaderArray.data()), reinterpret_cast<std::uintptr_t>(m_FakePoolArray.data()),
+            reinterpret_cast<std::uintptr_t>(m_FakePoolMap.data()) };
+        const std::int32_t result{ CallPrepareEntry(prepare, context, tables, m_FakeEntry.data()) };
+        m_IsFakeObjectFaulted = result < 0;
+        m_IsFakeEntryBuilt = result > 0;
+        if (m_IsFakeEntryBuilt)
+        {
+            const std::uint32_t none{ 0xFFFFFFFF };
+            std::memcpy(m_FakeEntry.data() + k_EntryObjectHandleOffset, &none, sizeof(none));
+        }
+
+        m_Status.FakeObjectNote = result > 0 ? "The engine built the entry of the fake object (1.5 wu aside the first ghost)."
+            : result == 0 ? "The engine did not build the entry of the fake object (see the log)." : "The engine faulted inside the preparation, the test is stopped.";
+
+        if (m_IsFakeObjectLogged && result >= 0) return;
+        m_IsFakeObjectLogged = true;
+
+        std::uintptr_t renderState{ 0 };
+        std::memcpy(&renderState, m_FakeEntry.data() + k_EntryRenderStateOffset, sizeof(renderState));
+        m_Log.Message("[EntryInjectionService] INFO: fake object: thread {}, context {:X}, queue flag {}, result {}, render state {:X}, module {:X}, entry {}.",
+            GetCurrentThreadId(), context, ReadValue<std::uint8_t>(context + k_ThreadContextQueueFlagOffset), result, renderState, module,
+            EntryInjectionService::FormatCodeBytes(reinterpret_cast<std::uintptr_t>(m_FakeEntry.data()), k_RenderEntryStride));
+    }
+
+    auto EntryInjectionService::DrawFakeObject(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags) -> void
+    {
+        if (m_FakeEntryFrame != m_Frame || m_FakeEntry.empty()) this->PrepareFakeObject(module);
+
+        const RenderModelFunction renderModel{ m_RenderModel.load() };
+        if (!m_IsFakeEntryBuilt || renderModel == nullptr) return;
+
+        std::uintptr_t renderState{ 0 };
+        std::memcpy(&renderState, m_FakeEntry.data() + k_EntryRenderStateOffset, sizeof(renderState));
+        if (renderState == 0) return;
+
+        // The model render reads the scale of the object from a global that the engine sets from the render state before each object.
+        const std::uintptr_t scale{ module + k_ObjectScaleRva };
+        const std::array<float, 2> engineScale{ ReadValue<float>(scale), ReadValue<float>(scale + sizeof(float)) };
+        WriteValue<float>(scale, ReadValue<float>(renderState + k_RenderStateScaleOffset));
+        WriteValue<float>(scale + sizeof(float), ReadValue<float>(renderState + k_RenderStateScaleOffset + sizeof(float)));
+
+        const ModelDrawOptions options{ EntryInjectionService::BuildOptions(m_FakeEntry[k_EntryDrawFlagsOffset], flags, pass) };
+        renderModel(m_FakeEntry.data(), &options, 0, flags, static_cast<std::int32_t>(pass), k_ModelRenderExtra);
+        ++m_Status.ModelCalls;
+
+        WriteValue<float>(scale, engineScale[0]);
+        WriteValue<float>(scale + sizeof(float), engineScale[1]);
     }
 
     auto EntryInjectionService::AttachTemplate(TheaterModel& model, const EntryTemplate& entryTemplate) -> void
