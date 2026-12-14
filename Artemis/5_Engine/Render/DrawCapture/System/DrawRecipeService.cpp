@@ -810,6 +810,14 @@ namespace Engine::Render::DrawCapture::System
             return;
         }
 
+        // RE-H1: the render entries draw the ghosts. The recipe stays in the theater with no ghost, so it draws neither the ghosts nor its copies.
+        if (m_GhostFrameStore.IsDrawnByEntries())
+        {
+            if (m_GhostVersion != 0 || !m_GhostFrame.Ghosts.empty()) this->DropGhosts();
+            m_IsTheater = true;
+            return;
+        }
+
         if (!m_GhostFrameStore.CopyIfNewer(m_GhostVersion, m_GhostFrame)) return;
 
         m_GhostVersion = m_GhostFrame.Version;

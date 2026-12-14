@@ -309,6 +309,7 @@ namespace Engine::Render::DrawCapture::System
     auto EntryInjectionService::Stop() -> void
     {
         m_Store.SetInjecting(false);
+        m_GhostFrameStore.SetDrawnByEntries(false);
         m_RenderModel.store(nullptr);
         m_Module.store(0);
 
@@ -1201,6 +1202,9 @@ namespace Engine::Render::DrawCapture::System
         const std::optional<InjectionPass> injectionPass{ EntryInjectionService::ToInjectionPass(pass) };
         // Turning the injection off lets the next one choose its source again.
         if (!m_Store.IsInjecting()) m_LastModel.reset();
+
+        // While the entries draw the ghosts of the theater, the recipe draws none of them (a ghost drawn twice fights with itself in depth).
+        m_GhostFrameStore.SetDrawnByEntries(m_Store.IsInjecting() && m_Store.GetSource() == InjectionSource::Theater);
 
         const bool isWanted{ m_Store.IsInjecting() && injectionPass && m_Store.IsPassEnabled(*injectionPass) && EntryInjectionService::IsWorldPass(outer) };
         if (isWanted && !isOuter) ++m_Status.BatchCalls;

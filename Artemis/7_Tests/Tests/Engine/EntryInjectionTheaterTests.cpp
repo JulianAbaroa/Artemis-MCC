@@ -2,6 +2,7 @@
 
 import Common.Math.Type;
 import Engine.Render.DrawCapture.Type;
+import Engine.Render.DrawCapture.State;
 import Engine.Render.DrawCapture.System;
 import std;
 
@@ -11,6 +12,7 @@ import std;
 namespace
 {
     using Common::Math::Type::Vec3;
+    using Engine::Render::DrawCapture::State::GhostFrameStore;
     using Engine::Render::DrawCapture::System::EntryInjectionService;
     using Engine::Render::DrawCapture::Type::k_NoMesh;
     using Engine::Render::DrawCapture::Type::k_PaletteMatricesOffset;
@@ -178,4 +180,16 @@ TEST(EntryInjectionTheater, WritesNothingWhenThePaletteDoesNotFit)
     std::vector<std::uint8_t> small(palette.size() - 1);
     const std::array<std::int16_t, 2> nodes{ 0, -1 };
     EXPECT_FALSE(EntryInjectionService::WriteGhostPalette(palette, nodes, skins, Vec3{}, small));
+}
+
+TEST(EntryInjectionTheater, TheGhostStoreSaysWhenTheEntriesDrawTheGhosts)
+{
+    GhostFrameStore store{};
+    EXPECT_FALSE(store.IsDrawnByEntries());
+
+    store.SetDrawnByEntries(true);
+    EXPECT_TRUE(store.IsDrawnByEntries());
+
+    store.SetDrawnByEntries(false);
+    EXPECT_FALSE(store.IsDrawnByEntries());
 }

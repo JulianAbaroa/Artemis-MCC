@@ -34,8 +34,14 @@ export namespace Engine::Render::DrawCapture::State
         // Forgets the last frame: the next copy gives an empty one.
         auto Clear() -> void;
 
+        // TEMPORAL RE-H1: whether the render entries draw the ghosts (the injection is on with the theater as its source). The recipe then draws none, so a
+        // ghost is not drawn twice. Written by the injection on the render thread at each call of the pass list.
+        auto SetDrawnByEntries(bool isDrawnByEntries) -> void;
+        auto IsDrawnByEntries() const -> bool;
+
     private:
         std::atomic<bool> m_IsActive{ false };
+        std::atomic<bool> m_IsDrawnByEntries{ false };
 
         mutable std::mutex m_Mutex{};
         GhostFrame m_Frame{};
