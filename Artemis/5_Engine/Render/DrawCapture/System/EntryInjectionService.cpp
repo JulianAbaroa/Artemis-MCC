@@ -73,6 +73,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_RegionMaskBytes;
     using Engine::Render::DrawCapture::Type::k_RegionMaskTailBytes;
     using Engine::Render::DrawCapture::Type::k_RegionStateStride;
+    using Engine::Render::DrawCapture::Type::k_ModeRegionCountOffset;
     using Engine::Render::DrawCapture::Type::k_ThreadContextPoolMapOffset;
     using Engine::Render::DrawCapture::Type::k_ThreadContextQueueFlagOffset;
     using Engine::Render::DrawCapture::Type::k_ThreadContextRenderPoolOffset;
@@ -969,7 +970,14 @@ namespace Engine::Render::DrawCapture::System
 
         const GhostObject& ghost{ m_GhostFrame.Ghosts.front().Objects.front() };
         const std::size_t nodeBytes{ ghost.Nodes.size() * sizeof(BoneMatrix) };
-        const std::size_t regionBytes{ static_cast<std::size_t>(k_MaxPaletteRegions) * k_RegionStateStride + k_RegionMaskTailBytes };
+        // The regions of the datum are as many as the render model has: more would make the engine read past the regions of the tag.
+        const std::uint32_t mode{ ReadModeTag(m_Sources, ghost.DefinitionTag) };
+        const std::uintptr_t modeAddress{ mode != 0 ? m_Sources.ResolveTag(mode) : 0 };
+        std::int32_t regionCount{ 0 };
+        if (modeAddress == 0 || !m_Sources.Read(modeAddress + k_ModeRegionCountOffset, &regionCount, sizeof(regionCount)) || regionCount <= 0 ||
+            regionCount > k_MaxPaletteRegions) return false;
+
+        const std::size_t regionBytes{ static_cast<std::size_t>(regionCount) * k_RegionStateStride + k_RegionMaskTailBytes };
         const std::size_t nodesOffset{ k_FakeDatumBlocksOffset + regionBytes };
         if (ghost.Nodes.empty() || nodesOffset + nodeBytes > k_FakeDatumBytes) return false;
 
@@ -1077,7 +1085,7 @@ namespace Engine::Render::DrawCapture::System
         const std::uintptr_t context{ Engine::Base::Hook::System::ReadThreadContext(*m_TlsIndex) };
         if (context == 0 || !this->BuildFakeObject(context))
         {
-            m_Status.FakeObjectNote = "No ghost to make the fake object from: load a theater and show its ghosts.";
+            m_Status.FakeObjectNote = "No ghost to make the fake object from, or its render model could not be read: load a theater and show its ghosts.";
             return;
         }
 

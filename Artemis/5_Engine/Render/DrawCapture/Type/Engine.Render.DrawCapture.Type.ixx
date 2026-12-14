@@ -1673,6 +1673,9 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::size_t k_FakeDatumBytes{ 0x4000 };
     inline constexpr std::size_t k_FakeDatumBlocksOffset{ k_FakeDatumBytes / 4 };
     inline constexpr std::size_t k_RegionStateStride{ 6 };
+    // The count of the regions block of a render model tag: the region block of the datum must hold exactly that many regions (0x24AAEC reads one tag region
+    // per region of the datum, with no bound).
+    inline constexpr std::uintptr_t k_ModeRegionCountOffset{ 0xC };
     inline constexpr std::size_t k_RegionMaskTailBytes{ 0x20 };
     inline constexpr std::uint32_t k_DatumRegionMaskFlag{ 1u << 10 };
     inline constexpr std::size_t k_EntryObjectHandleOffset{ 0xA0 };
