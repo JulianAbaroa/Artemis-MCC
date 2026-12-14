@@ -1029,6 +1029,11 @@ namespace Engine::Render::DrawCapture::System
         write(UnitOffset::k_Handle1d0, none);
         write(UnitOffset::k_Unknown320, none);
         write(UnitOffset::k_Unknown984, none);
+        // Fields the preparation compares with -1 (none): 0 would be read as a real tag or object (0x24B1E8 resolves +0x990 as a tag and faulted on 0).
+        write(UnitOffset::k_Unknown990, none);
+        write(ObjeOffset::k_UnknownFc, none);
+        write(ObjeOffset::k_Unknown19C, none);
+        write(ObjeOffset::k_Unknown1A0, none);
 
         const std::array<float, 3>& root{ ghost.Nodes.front().Translation };
         const std::array<float, 3> center{ root[0] + k_FakeObjectShift, root[1], root[2] };
