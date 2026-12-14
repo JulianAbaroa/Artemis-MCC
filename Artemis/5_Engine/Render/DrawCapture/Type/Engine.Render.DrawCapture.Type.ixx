@@ -1682,6 +1682,32 @@ export namespace Engine::Render::DrawCapture::Type
     {
         std::array<std::uint8_t, k_ObjectHeaderBytes> Bytes{};
     };
+
+    // A copy of the datum of an object of one render model kept on disk, so the ghosts of that model are drawn as objects of the engine with no object of that
+    // model in the game: the render model (its tag and the counts of its layout, which a copy taken on another map does not match), the header and the datum.
+    // The handles of live objects in the datum are -1 (they belong to the match it was taken in).
+    struct SavedDatum
+    {
+        std::uint32_t ModeTag{ 0 };
+        std::uint32_t NodeCount{ 0 };
+        std::uint32_t MeshCount{ 0 };
+        ObjectHeader Header{};
+        std::vector<std::uint8_t> Datum{};
+    };
+
+    // The file of the saved datums in the folder of Artemis: its name, its first four bytes ("AGDT") and the version of its layout. After the magic, the
+    // version and the count (u32 each), each datum: the mode tag, the node count, the mesh count (u32 each), the header, the size of the datum (u32), the datum.
+    inline constexpr std::string_view k_SavedDatumFile{ "GhostObjectDatums.bin" };
+    inline constexpr std::uint32_t k_SavedDatumMagic{ 0x54444741 };
+    inline constexpr std::uint32_t k_SavedDatumVersion{ 1 };
+
+    // Where the datum of a ghost object comes from: the template of its model (taken in this match) or the saved datum of its mode, none when neither.
+    struct DatumSource
+    {
+        const std::vector<std::uint8_t>* Datum{ nullptr };
+        const ObjectHeader* Header{ nullptr };
+        bool IsSaved{ false };
+    };
     inline constexpr std::size_t k_EntryObjectHandleOffset{ 0xA0 };
     using PrepareEntryFunction = auto(__fastcall*)(std::uint32_t handle, std::uint32_t distanceBits, std::uint8_t flag, void* entry, std::uint8_t* extra) -> std::uint8_t;
     inline constexpr std::uint32_t k_RenderStateScaleOffset{ 0xE8 };

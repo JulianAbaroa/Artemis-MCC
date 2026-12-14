@@ -2,6 +2,7 @@ export module Engine.Render.DrawCapture.System:InjectionService;
 
 import Common.Log.System;
 import Common.Math.Type;
+import Services.Settings.State;
 import Engine.Base.Memory.Type;
 import Engine.Base.Memory.System;
 import Engine.Render.DrawCapture.Type;
@@ -33,6 +34,8 @@ export namespace Engine::Render::DrawCapture::System
 
         using AOBService = Engine::Base::Memory::System::AOBService;
         using ObjectHeader = Engine::Render::DrawCapture::Type::ObjectHeader;
+        using SavedDatum = Engine::Render::DrawCapture::Type::SavedDatum;
+        using DatumSource = Engine::Render::DrawCapture::Type::DatumSource;
         using GhostObject = Engine::Render::DrawCapture::Type::GhostObject;
         using GameCameraService = Engine::Base::Memory::System::GameCameraService;
         using GameCamera = Engine::Base::Memory::Type::GameCamera::GameCamera;
@@ -58,11 +61,13 @@ export namespace Engine::Render::DrawCapture::System
 
         using EntryInjectionStore = Engine::Render::DrawCapture::State::EntryInjectionStore;
         using GhostFrameStore = Engine::Render::DrawCapture::State::GhostFrameStore;
+        using SettingsStore = Services::Settings::State::SettingsStore;
 
     public:
         EntryInjectionService(Log& log, AOBService& aobService, GameCameraService& gameCamera, EntryInjectionStore& store, GhostFrameStore& ghostFrameStore,
-            TargetSources sources) :
-            m_Log(log), m_AOBService(aobService), m_GameCamera(gameCamera), m_Store(store), m_GhostFrameStore(ghostFrameStore), m_Sources(std::move(sources)) {}
+            SettingsStore& settingsStore, TargetSources sources) :
+            m_Log(log), m_AOBService(aobService), m_GameCamera(gameCamera), m_Store(store), m_GhostFrameStore(ghostFrameStore), m_SettingsStore(settingsStore),
+            m_Sources(std::move(sources)) {}
         ~EntryInjectionService() = default;
 
         EntryInjectionService(const EntryInjectionService&) = delete;
@@ -121,12 +126,24 @@ export namespace Engine::Render::DrawCapture::System
         static auto WriteGhostPalette(std::span<const std::uint8_t> palette, std::span<const std::int16_t> nodes, std::span<const SkinMatrix> skins,
             const Vec3& shift, std::span<std::uint8_t> output) -> bool;
 
+        // Writes -1 over each u32 of a datum that is the handle of a live object: its index has a header in the table with that salt and a datum.
+        // param headers: The headers of the table of objects, k_ObjectHeaderBytes each from index 0.
+        // return: The offsets in the datum that were written.
+        static auto ClearObjectHandles(std::span<std::uint8_t> datum, std::span<const std::uint8_t> headers) -> std::vector<std::size_t>;
+
+        // return: The bytes of the file of the saved datums (k_SavedDatumFile).
+        static auto EncodeSavedDatums(std::span<const SavedDatum> saved) -> std::vector<std::uint8_t>;
+
+        // return: The datums of the bytes of the file, or none when the magic or the version is not the one of k_SavedDatumFile or a datum goes past the end.
+        static auto DecodeSavedDatums(std::span<const std::uint8_t> bytes) -> std::optional<std::vector<SavedDatum>>;
+
     private:
         Log& m_Log;
         AOBService& m_AOBService;
         GameCameraService& m_GameCamera;
         EntryInjectionStore& m_Store;
         GhostFrameStore& m_GhostFrameStore;
+        SettingsStore& m_SettingsStore;
         TargetSources m_Sources;
 
         std::atomic<std::uintptr_t> m_Module{ 0 };
@@ -251,6 +268,12 @@ export namespace Engine::Render::DrawCapture::System
         auto DrawFakeObjects(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags) -> void;
         auto ResetFakeObject() -> void;
 
+        // The datums kept on disk (k_SavedDatumFile), by mode tag. They are read once, the first time a ghost is built as an object. Each new datum copy of a
+        // template is added and the file written again. A ghost whose model has no template takes the saved datum of its mode when the counts of the layout match.
+        auto LoadSavedDatums() -> void;
+        auto SaveDatum(const EntryTemplate& entryTemplate) -> void;
+        auto FindDatum(std::uint32_t definition) const -> DatumSource;
+
         std::atomic<std::uintptr_t> m_PrepareEntry{ 0 };
         const std::uint32_t* m_TlsIndex{ nullptr };
         std::vector<std::uint8_t> m_FakeHeaderArray{};
@@ -266,5 +289,8 @@ export namespace Engine::Render::DrawCapture::System
         std::uint32_t m_FakeEntryFrame{ 0 };
         bool m_IsFakeObjectFaulted{ false };
         bool m_IsFakeObjectLogged{ false };
+        std::unordered_map<std::uint32_t, SavedDatum> m_SavedDatums{};
+        bool m_IsSavedDatumsLoaded{ false };
+        std::uint32_t m_SavedDatumUses{ 0 };
     };
 }

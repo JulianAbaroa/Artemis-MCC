@@ -52,7 +52,7 @@ export namespace Engine::Render
             m_DrawRecipeService(service.m_Log, m_RenderStore, m_DrawCaptureStore, m_DrawRecipeStore, m_ShaderBytecodeStore, service.m_SettingsStore,
                 base.m_PuppetRequestStore, m_GhostFrameStore, Layer::MakeTargetSources(base)),
             m_EntryInjectionService(service.m_Log, base.m_AOBService, base.m_GameCameraService, m_EntryInjectionStore, m_GhostFrameStore,
-                Layer::MakeTargetSources(base)),
+                service.m_SettingsStore, Layer::MakeTargetSources(base)),
             m_GetRawInputDataDetour(service.m_Log, service.m_SettingsStore),
             m_WndProcDetour(service.m_Log, m_InputService, base.m_LifecycleStore, base.m_LifecycleService),
             m_PresentDetour(service.m_Log, service.m_TelemetryStore, m_RenderStore, m_RenderService, m_SwapChainLocator, m_DrawCaptureService,

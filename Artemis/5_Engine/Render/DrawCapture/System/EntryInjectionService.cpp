@@ -69,6 +69,12 @@ namespace
     using Engine::Render::DrawCapture::Type::k_UnitKindMask;
     using Engine::Render::DrawCapture::Type::k_TeamColors;
     using Engine::Render::DrawCapture::Type::TeamColor;
+    using Engine::Render::DrawCapture::Type::DatumSource;
+    using Engine::Render::DrawCapture::Type::SavedDatum;
+    using Engine::Render::DrawCapture::Type::k_SavedDatumFile;
+    using Engine::Render::DrawCapture::Type::k_SavedDatumMagic;
+    using Engine::Render::DrawCapture::Type::k_SavedDatumVersion;
+    using Common::Engine::Type::k_NoHandle;
     using Engine::Render::DrawCapture::Type::k_ChangeColorBytes;
     using Engine::Render::DrawCapture::Type::k_ChangeColorTolerance;
     using Engine::Render::DrawCapture::Type::k_PrepareEntryRva;
@@ -929,6 +935,87 @@ namespace Engine::Render::DrawCapture::System
         return true;
     }
 
+    auto EntryInjectionService::ClearObjectHandles(std::span<std::uint8_t> datum, std::span<const std::uint8_t> headers) -> std::vector<std::size_t>
+    {
+        std::vector<std::size_t> cleared{};
+        const std::size_t count{ headers.size() / k_ObjectHeaderBytes };
+        for (std::size_t offset{ 0 }; offset + sizeof(std::uint32_t) <= datum.size(); offset += sizeof(std::uint32_t))
+        {
+            std::uint32_t value{ 0 };
+            std::memcpy(&value, datum.data() + offset, sizeof(value));
+            const std::size_t index{ value & 0xFFFF };
+            const auto salt{ static_cast<std::uint16_t>(value >> 16) };
+            if (value == k_NoHandle || salt == 0 || index >= count) continue;
+
+            std::uint16_t headerSalt{ 0 };
+            std::uintptr_t address{ 0 };
+            const std::uint8_t* header{ headers.data() + index * k_ObjectHeaderBytes };
+            std::memcpy(&headerSalt, header + k_EntrySaltOffset, sizeof(headerSalt));
+            std::memcpy(&address, header + k_EntryAddressOffset, sizeof(address));
+            if (headerSalt != salt || address == 0) continue;
+
+            std::memcpy(datum.data() + offset, &k_NoHandle, sizeof(k_NoHandle));
+            cleared.push_back(offset);
+        }
+
+        return cleared;
+    }
+
+    auto EntryInjectionService::EncodeSavedDatums(std::span<const SavedDatum> saved) -> std::vector<std::uint8_t>
+    {
+        std::vector<std::uint8_t> bytes{};
+        const auto append{ [&bytes](const void* data, std::size_t size) {
+            const auto* first{ static_cast<const std::uint8_t*>(data) };
+            bytes.insert(bytes.end(), first, first + size); } };
+        const auto appendValue{ [&append](const std::uint32_t value) { append(&value, sizeof(value)); } };
+
+        appendValue(k_SavedDatumMagic);
+        appendValue(k_SavedDatumVersion);
+        appendValue(static_cast<std::uint32_t>(saved.size()));
+        for (const SavedDatum& datum : saved)
+        {
+            appendValue(datum.ModeTag);
+            appendValue(datum.NodeCount);
+            appendValue(datum.MeshCount);
+            append(datum.Header.Bytes.data(), datum.Header.Bytes.size());
+            appendValue(static_cast<std::uint32_t>(datum.Datum.size()));
+            append(datum.Datum.data(), datum.Datum.size());
+        }
+
+        return bytes;
+    }
+
+    auto EntryInjectionService::DecodeSavedDatums(std::span<const std::uint8_t> bytes) -> std::optional<std::vector<SavedDatum>>
+    {
+        std::size_t position{ 0 };
+        const auto take{ [&bytes, &position](void* data, std::size_t size) {
+            if (size > bytes.size() - position) return false;
+            std::memcpy(data, bytes.data() + position, size);
+            position += size;
+            return true; } };
+
+        std::uint32_t magic{ 0 };
+        std::uint32_t version{ 0 };
+        std::uint32_t count{ 0 };
+        if (!take(&magic, sizeof(magic)) || !take(&version, sizeof(version)) || !take(&count, sizeof(count))) return std::nullopt;
+        if (magic != k_SavedDatumMagic || version != k_SavedDatumVersion || count > k_MaxEntryTemplates) return std::nullopt;
+
+        std::vector<SavedDatum> saved(count);
+        for (SavedDatum& datum : saved)
+        {
+            std::uint32_t size{ 0 };
+            if (!take(&datum.ModeTag, sizeof(datum.ModeTag)) || !take(&datum.NodeCount, sizeof(datum.NodeCount)) || !take(&datum.MeshCount, sizeof(datum.MeshCount))
+                || !take(datum.Header.Bytes.data(), datum.Header.Bytes.size()) || !take(&size, sizeof(size))) return std::nullopt;
+            if (size < ObjectConstant::k_MinDatumSize || size > k_FakeDatumBytes) return std::nullopt;
+
+            datum.Datum.resize(size);
+            if (!take(datum.Datum.data(), size)) return std::nullopt;
+        }
+
+        if (position != bytes.size()) return std::nullopt;
+        return saved;
+    }
+
     auto EntryInjectionService::ResetTheater() -> void
     {
         m_GhostDraws.clear();
@@ -963,6 +1050,89 @@ namespace Engine::Render::DrawCapture::System
         m_Status.FakeObjectNote.clear();
     }
 
+    auto EntryInjectionService::LoadSavedDatums() -> void
+    {
+        m_IsSavedDatumsLoaded = true;
+        const std::string storage{ m_SettingsStore.GetAppDataDirectory() };
+        if (storage.empty()) return;
+
+        const std::filesystem::path file{ std::filesystem::path(storage) / k_SavedDatumFile };
+        std::error_code error{};
+        if (!std::filesystem::exists(file, error)) return;
+
+        const std::uintmax_t size{ std::filesystem::file_size(file, error) };
+        std::vector<std::uint8_t> bytes(error ? 0 : static_cast<std::size_t>(size));
+        std::ifstream stream{ file, std::ios::binary };
+        if (!stream || !stream.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) bytes.clear();
+        const std::optional<std::vector<SavedDatum>> saved{ EntryInjectionService::DecodeSavedDatums(bytes) };
+        if (!saved)
+        {
+            m_Log.Message("[EntryInjectionService] WARNING: The saved datums {} do not read (another version or cut), they are not used.", file.string());
+            return;
+        }
+
+        for (const SavedDatum& datum : *saved) m_SavedDatums.insert_or_assign(datum.ModeTag, datum);
+        m_Log.Message("[EntryInjectionService] INFO: {} saved datums read from {}.", m_SavedDatums.size(), file.string());
+    }
+
+    auto EntryInjectionService::SaveDatum(const EntryTemplate& entryTemplate) -> void
+    {
+        if (entryTemplate.Datum.empty()) return;
+        if (!m_IsSavedDatumsLoaded) this->LoadSavedDatums();
+
+        const auto model{ std::ranges::find_if(m_TheaterModels, [&entryTemplate](const auto& resolved) {
+            return resolved.second.Mode.Status == ModeStatus::Ok && EntryModelOf(resolved.second.ModeTag) == entryTemplate.Model; }) };
+        if (model == m_TheaterModels.end()) return;
+
+        const TheaterModel& resolved{ model->second };
+        m_SavedDatums.insert_or_assign(resolved.ModeTag, SavedDatum{ .ModeTag = resolved.ModeTag, .NodeCount = resolved.Mode.NodeCount,
+            .MeshCount = resolved.Mode.MeshCount, .Header = entryTemplate.DatumHeader, .Datum = entryTemplate.Datum });
+
+        const std::string storage{ m_SettingsStore.GetAppDataDirectory() };
+        if (storage.empty())
+        {
+            m_Log.Message("[EntryInjectionService] ERROR: There is no Artemis folder in LOCALAPPDATA, the datum of mode {:08X} is not saved.", resolved.ModeTag);
+            return;
+        }
+
+        std::vector<SavedDatum> saved{};
+        for (const auto& kept : m_SavedDatums) saved.push_back(kept.second);
+        const std::vector<std::uint8_t> bytes{ EntryInjectionService::EncodeSavedDatums(saved) };
+
+        const std::filesystem::path file{ std::filesystem::path(storage) / k_SavedDatumFile };
+        std::error_code error{};
+        std::filesystem::create_directories(file.parent_path(), error);
+        std::ofstream stream{ file, std::ios::binary | std::ios::trunc };
+        if (!error && stream && stream.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())))
+        {
+            m_Log.Message("[EntryInjectionService] INFO: Datum of mode {:08X} saved ({} bytes), {} datums in {}.", resolved.ModeTag, entryTemplate.Datum.size(),
+                saved.size(), file.string());
+        }
+        else
+        {
+            m_Log.Message("[EntryInjectionService] ERROR: The saved datums file {} could not be written.", file.string());
+        }
+    }
+
+    auto EntryInjectionService::FindDatum(std::uint32_t definition) const -> DatumSource
+    {
+        const auto model{ m_TheaterModels.find(definition) };
+        if (model == m_TheaterModels.end()) return DatumSource{};
+
+        const TheaterModel& resolved{ model->second };
+        if (resolved.Template != nullptr && !resolved.Template->Datum.empty())
+        {
+            return DatumSource{ .Datum = &resolved.Template->Datum, .Header = &resolved.Template->DatumHeader };
+        }
+
+        // A saved datum of another map can have the same mode tag: the counts of the layout must match too.
+        const auto saved{ m_SavedDatums.find(resolved.ModeTag) };
+        if (resolved.Mode.Status != ModeStatus::Ok || saved == m_SavedDatums.end() || saved->second.NodeCount != resolved.Mode.NodeCount ||
+            saved->second.MeshCount != resolved.Mode.MeshCount) return DatumSource{};
+
+        return DatumSource{ .Datum = &saved->second.Datum, .Header = &saved->second.Header, .IsSaved = true };
+    }
+
     auto EntryInjectionService::CopyDatum(std::uint32_t handle, ObjectHeader& header) const -> std::vector<std::uint8_t>
     {
         std::vector<std::uint8_t> datum{};
@@ -985,7 +1155,25 @@ namespace Engine::Render::DrawCapture::System
         if (salt != (handle >> 16) || address == 0 || size < ObjectConstant::k_MinDatumSize) return datum;
 
         datum.resize(size);
-        if (!m_Sources.Read(address, datum.data(), size)) datum.clear();
+        if (!m_Sources.Read(address, datum.data(), size))
+        {
+            datum.clear();
+            return datum;
+        }
+
+        // The handles of other objects belong to this match: the copy is kept on disk and used in other matches, so they are cleared (every live datum is
+        // below the first unused index of the table).
+        std::int32_t used{ 0 };
+        if (!m_Sources.Read(headers + k_DataArrayFirstUnusedIndex, &used, sizeof(used)) || used <= 0) return datum;
+
+        std::vector<std::uint8_t> table(static_cast<std::size_t>((std::min)(used, static_cast<std::int32_t>(k_FakeObjectIndex))) * k_ObjectHeaderBytes);
+        if (!m_Sources.Read(data, table.data(), table.size())) return datum;
+
+        const std::vector<std::size_t> cleared{ EntryInjectionService::ClearObjectHandles(datum, table) };
+        std::string offsets{};
+        for (const std::size_t offset : cleared) offsets += std::format(" {:X}", offset);
+        m_Log.Message("[EntryInjectionService] INFO: Datum of object {:08X} ({} bytes) copied, {} handles of live objects cleared at:{}.", handle, size,
+            cleared.size(), offsets.empty() ? " none" : offsets);
         return datum;
     }
 
@@ -1046,11 +1234,10 @@ namespace Engine::Render::DrawCapture::System
     {
         // The datum is a copy of the datum of the object the template of this model was taken from (every field the engine expects is valid), with the nodes of
         // the ghost, its sphere moved with it and no parent, child, sibling or player.
-        const auto model{ m_TheaterModels.find(ghost.DefinitionTag) };
-        const EntryTemplate* entryTemplate{ model != m_TheaterModels.end() ? model->second.Template : nullptr };
-        if (entryTemplate == nullptr || entryTemplate->Datum.empty() || ghost.Nodes.empty()) return false;
+        const DatumSource found{ this->FindDatum(ghost.DefinitionTag) };
+        if (found.Datum == nullptr || ghost.Nodes.empty()) return false;
 
-        const std::vector<std::uint8_t>& source{ entryTemplate->Datum };
+        const std::vector<std::uint8_t>& source{ *found.Datum };
         std::int16_t nodeSize{ 0 };
         std::int16_t nodeOffset{ 0 };
         std::memcpy(&nodeSize, source.data() + ObjeOffset::k_NodeMatricesSize, sizeof(nodeSize));
@@ -1067,7 +1254,7 @@ namespace Engine::Render::DrawCapture::System
         write(ObjeOffset::k_ChildHandle, none);
         write(ObjeOffset::k_ParentHandle, none);
 
-        const std::uint8_t kind{ entryTemplate->DatumHeader.Bytes[k_EntryKindOffset] };
+        const std::uint8_t kind{ found.Header->Bytes[k_EntryKindOffset] };
         if (kind < 32 && (k_UnitKindMask >> kind & 1u) != 0)
         {
             write(UnitOffset::k_ControllingPlayerHandle, none);
@@ -1102,7 +1289,7 @@ namespace Engine::Render::DrawCapture::System
         const auto salt{ static_cast<std::uint16_t>(k_FakeObjectSalt) };
         const auto datumSize{ static_cast<std::uint16_t>(copy.size()) };
         const auto datumAddress{ reinterpret_cast<std::uintptr_t>(datum) };
-        std::memcpy(header, entryTemplate->DatumHeader.Bytes.data(), ObjectConstant::k_EntrySize);
+        std::memcpy(header, found.Header->Bytes.data(), ObjectConstant::k_EntrySize);
         std::memcpy(header + k_EntrySaltOffset, &salt, sizeof(salt));
         std::memcpy(header + k_EntryDatumSizeOffset, &datumSize, sizeof(datumSize));
         std::memcpy(header + k_EntryAddressOffset, &datumAddress, sizeof(datumAddress));
@@ -1110,6 +1297,7 @@ namespace Engine::Render::DrawCapture::System
 
         const std::array<float, 3>& root{ ghost.Nodes.front().Translation };
         m_FakeRoots[slot] = Vec3{ .X = root[0], .Y = root[1], .Z = root[2] };
+        if (found.IsSaved) ++m_SavedDatumUses;
         return true;
     }
 
@@ -1140,6 +1328,8 @@ namespace Engine::Render::DrawCapture::System
         }
 
         if (!this->BuildFakeTables(context)) return;
+        if (!m_IsSavedDatumsLoaded) this->LoadSavedDatums();
+        m_SavedDatumUses = 0;
 
         // Every object of every ghost gets a slot of its own in this frame.
         std::vector<const GhostObject*> objects{};
@@ -1191,8 +1381,9 @@ namespace Engine::Render::DrawCapture::System
             break;
         }
 
-        m_Status.FakeObjectNote = std::format("{} of {} ghost objects built by the engine, {} without a datum copy or with nodes that do not fit, {} refused{}.",
-            built, objects.size(), objects.size() - slots.size(), refused, m_IsFakeObjectFaulted ? ", stopped by a fault (see the log)" : "");
+        m_Status.FakeObjectNote = std::format("{} of {} ghost objects built by the engine ({} with a datum saved on disk), {} without a datum copy or with nodes "
+            "that do not fit, {} refused{}.", built, objects.size(), m_SavedDatumUses, objects.size() - slots.size(), refused,
+            m_IsFakeObjectFaulted ? ", stopped by a fault (see the log)" : "");
 
         if (m_IsFakeObjectLogged) return;
         m_IsFakeObjectLogged = true;
@@ -1373,6 +1564,8 @@ namespace Engine::Render::DrawCapture::System
                 TheaterModel& model{ resolved.second };
                 if (model.State == TheaterModelState::NoTemplate && EntryModelOf(model.ModeTag) == kept.Model) this->AttachTemplate(model, kept);
             }
+
+            this->SaveDatum(kept);
 
             if (needed.empty()) return;
         }
