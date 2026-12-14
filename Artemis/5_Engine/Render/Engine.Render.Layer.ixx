@@ -58,7 +58,7 @@ export namespace Engine::Render
                     .ResolveTag = [&probe = base.m_RenderProbeService](std::uint32_t tag) { return probe.ResolveTag(tag); },
                     .ResolveData = [&probe = base.m_RenderProbeService](std::uint32_t dir) { return probe.ResolveTagData(dir); },
                     .Read = [&probe = base.m_RenderProbeService](std::uintptr_t address, void* destination, std::size_t bytes) { return probe.ReadMemory(address, destination, bytes); } }),
-            m_EntryInjectionService(service.m_Log, base.m_AOBService, m_EntryInjectionStore),
+            m_EntryInjectionService(service.m_Log, base.m_AOBService, base.m_GameCameraService, m_EntryInjectionStore),
             m_GetRawInputDataDetour(service.m_Log, service.m_SettingsStore),
             m_WndProcDetour(service.m_Log, m_InputService, base.m_LifecycleStore, base.m_LifecycleService),
             m_PresentDetour(service.m_Log, service.m_TelemetryStore, m_RenderStore, m_RenderService, m_SwapChainLocator, m_DrawCaptureService,

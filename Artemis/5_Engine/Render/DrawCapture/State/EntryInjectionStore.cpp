@@ -88,6 +88,26 @@ namespace Engine::Render::DrawCapture::State
         return m_GroupRadius.load(std::memory_order_relaxed);
     }
 
+    auto EntryInjectionStore::SetCulling(bool isCulling) -> void
+    {
+        m_IsCulling.store(isCulling, std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::IsCulling() const -> bool
+    {
+        return m_IsCulling.load(std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::SetHolding(bool isHolding) -> void
+    {
+        m_IsHolding.store(isHolding, std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::IsHolding() const -> bool
+    {
+        return m_IsHolding.load(std::memory_order_relaxed);
+    }
+
     auto EntryInjectionStore::RequestEntryLog() -> void
     {
         m_IsEntryLogRequested.store(true, std::memory_order_release);

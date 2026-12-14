@@ -47,6 +47,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxGroupMembers;
     using Engine::Render::DrawCapture::Type::k_MaxEntryCandidates;
     using Engine::Render::DrawCapture::Type::k_MaxPaletteMatrices;
+    using Engine::Render::DrawCapture::Type::k_CopyCullRadius;
     using Engine::Render::DrawCapture::Type::k_ObjectScaleRva;
     using Engine::Render::DrawCapture::Type::k_PaletteCacheRva;
     using Engine::Render::DrawCapture::Type::k_MaxPaletteRegions;
@@ -404,8 +405,7 @@ namespace Engine::Render::DrawCapture::System
 
     auto EntryInjectionService::IsBuilt(std::uintptr_t module, const std::vector<std::uint16_t>& group) const -> bool
     {
-        if (group.size() != m_Members.size() || m_Store.GetCount() != m_BuiltCount || m_Store.GetSpacing() != m_BuiltSpacing || m_Store.GetSlot() != m_BuiltSlot)
-            return false;
+        if (group.size() != m_Members.size() || !this->IsLaidOut()) return false;
 
         for (std::size_t member{ 0 }; member < group.size(); ++member)
         {
@@ -450,13 +450,9 @@ namespace Engine::Render::DrawCapture::System
         return slot;
     }
 
-    auto EntryInjectionService::Build(std::uintptr_t module, const std::vector<std::uint16_t>& group) -> bool
+    auto EntryInjectionService::Capture(std::uintptr_t module, const std::vector<std::uint16_t>& group) -> void
     {
-        m_BuiltCount = m_Store.GetCount();
-        m_BuiltSpacing = m_Store.GetSpacing();
-        m_BuiltSlot = m_Store.GetSlot();
         m_Members.clear();
-        m_Entries.clear();
 
         for (const std::uint16_t index : group)
         {
@@ -464,19 +460,41 @@ namespace Engine::Render::DrawCapture::System
             const auto paletteIndex{ ReadValue<std::uint32_t>(entry + k_EntryPaletteOffset) };
             const std::uintptr_t palette{ module + k_PaletteCacheRva + (paletteIndex & k_PaletteIndexMask) };
             const std::uint32_t bytes{ PaletteBytes(PaletteMatrices(palette, ReadValue<std::int32_t>(entry + k_EntryRegionCountOffset))) };
+            const std::uintptr_t first{ palette + k_PaletteMatricesOffset };
 
-            GroupMember member{ .Index = index, .Palette = paletteIndex, .RenderState = ReadValue<std::uintptr_t>(entry + k_EntryRenderStateOffset) };
+            GroupMember member{
+                .Index = index,
+                .Palette = paletteIndex,
+                .RenderState = ReadValue<std::uintptr_t>(entry + k_EntryRenderStateOffset),
+                .Position = Vec3{
+                    .X = ReadValue<float>(first + sizeof(float) * k_PaletteTranslationFloats[0]),
+                    .Y = ReadValue<float>(first + sizeof(float) * k_PaletteTranslationFloats[1]),
+                    .Z = ReadValue<float>(first + sizeof(float) * k_PaletteTranslationFloats[2]) } };
+            std::memcpy(member.EntryBytes.data(), reinterpret_cast<const void*>(entry), k_RenderEntryStride);
             member.PaletteBytes.resize(bytes);
             std::memcpy(member.PaletteBytes.data(), reinterpret_cast<const void*>(palette), bytes);
 
-            if (m_BuiltSlot == InjectionSlot::Shared)
+            m_Members.push_back(std::move(member));
+        }
+    }
+
+    auto EntryInjectionService::Layout(std::uintptr_t module) -> bool
+    {
+        m_BuiltCount = m_Store.GetCount();
+        m_BuiltSpacing = m_Store.GetSpacing();
+        m_BuiltSlot = m_Store.GetSlot();
+        m_LayoutFrame = m_Frame;
+        m_Entries.clear();
+
+        if (m_BuiltSlot == InjectionSlot::Shared)
+        {
+            for (GroupMember& member : m_Members)
             {
+                const std::uint32_t bytes{ static_cast<std::uint32_t>(member.PaletteBytes.size()) };
                 member.SharedSlot = this->ReservePalette(module, bytes);
                 if (member.SharedSlot == k_NoPalette) m_Status.SlotFailures += m_BuiltCount;
                 else m_Status.PaletteBytes += bytes;
             }
-
-            m_Members.push_back(std::move(member));
         }
 
         m_Entries.reserve(static_cast<std::size_t>(m_BuiltCount) * m_Members.size());
@@ -507,15 +525,35 @@ namespace Engine::Render::DrawCapture::System
                     continue;
                 }
 
-                InjectedEntry injected{ .Offset = offset, .Member = static_cast<std::uint16_t>(memberIndex) };
-                const std::uintptr_t entry{ module + k_RenderEntryTableRva + static_cast<std::uintptr_t>(member.Index) * k_RenderEntryStride };
-                std::memcpy(injected.Bytes.data(), reinterpret_cast<const void*>(entry), k_RenderEntryStride);
+                InjectedEntry injected{ .Bytes = member.EntryBytes, .Offset = offset, .Member = static_cast<std::uint16_t>(memberIndex) };
                 std::memcpy(injected.Bytes.data() + k_EntryPaletteOffset, &slot, sizeof(slot));
                 m_Entries.push_back(injected);
             }
         }
 
         return !m_Entries.empty();
+    }
+
+    auto EntryInjectionService::IsLaidOut() const -> bool
+    {
+        return m_LayoutFrame == m_Frame && m_Store.GetCount() == m_BuiltCount && m_Store.GetSpacing() == m_BuiltSpacing && m_Store.GetSlot() == m_BuiltSlot;
+    }
+
+    auto EntryInjectionService::IsInView(const GameCamera& camera, const Vec3& point, float radius) -> bool
+    {
+        const Vec3 toPoint{ .X = point.X - camera.Position.X, .Y = point.Y - camera.Position.Y, .Z = point.Z - camera.Position.Z };
+        const auto dot{ [&toPoint](const Vec3& axis) { return toPoint.X * axis.X + toPoint.Y * axis.Y + toPoint.Z * axis.Z; } };
+
+        const float depth{ dot(camera.Forward) };
+        if (depth < -radius) return false;
+
+        // A side of the projection is the plane focal * across = depth: the sphere is outside when its distance to that plane passes its radius.
+        const float across{ std::abs(dot(camera.Right)) };
+        const float upward{ std::abs(dot(camera.Up)) };
+        if (camera.M00 * across - depth > radius * std::sqrt(camera.M00 * camera.M00 + 1.0f)) return false;
+        if (camera.M11 * upward - depth > radius * std::sqrt(camera.M11 * camera.M11 + 1.0f)) return false;
+
+        return true;
     }
 
     auto EntryInjectionService::Inject(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags, const std::vector<EntryCandidate>& candidates) -> void
@@ -528,15 +566,43 @@ namespace Engine::Render::DrawCapture::System
         }
 
         const std::int32_t source{ this->ChooseSource(candidates) };
-        if (source < 0) return;
-
-        const std::vector<std::uint16_t> group{ EntryInjectionService::SelectGroup(candidates, static_cast<std::uint16_t>(source), m_Store.GetGroupRadius()) };
-        if (!this->IsBuilt(module, group) && !this->Build(module, group))
+        if (source >= 0)
         {
-            m_Status.Note = "The palette cache has no room for one copy.";
-            m_Members.clear();
-            return;
+            const std::vector<std::uint16_t> group{ EntryInjectionService::SelectGroup(candidates, static_cast<std::uint16_t>(source), m_Store.GetGroupRadius()) };
+            if (!this->IsBuilt(module, group))
+            {
+                this->Capture(module, group);
+                if (!this->Layout(module))
+                {
+                    m_Status.Note = "The palette cache has no room for one copy.";
+                    return;
+                }
+            }
+
+            m_Status.IsHolding = false;
         }
+        else
+        {
+            // The source is out of view: the copies keep its last bytes, laid out again for the palettes of this frame. Its render state lives in a pool
+            // of the engine, so the pointer stays readable even if the object goes.
+            if (!m_Store.IsHolding() || !m_LastModel || m_Members.empty()) return;
+            if (!this->IsLaidOut() && !this->Layout(module))
+            {
+                m_Status.Note = "The palette cache has no room for one copy.";
+                return;
+            }
+
+            m_Status.IsHolding = true;
+            m_Status.Note = std::format("Holding the last copies of model {}, out of view in this pass.", *m_LastModel);
+        }
+
+        // The camera the game renders this view with. Without it nothing is culled.
+        const std::optional<GameCamera> camera{ m_Store.IsCulling() ? m_GameCamera.Read() : std::nullopt };
+        const float cullRadius{ m_Store.GetGroupRadius() + k_CopyCullRadius };
+        const Vec3 origin{ m_Members.front().Position };
+        std::uint32_t culled{ 0 };
+        std::optional<Vec3> lastOffset{};
+        bool isCopyInView{ true };
 
         // The pass list sets the two scale floats from the render state of the entry before it draws it, and puts them back after. The values of the engine
         // are kept to put them back here too.
@@ -547,6 +613,17 @@ namespace Engine::Render::DrawCapture::System
 
         for (InjectedEntry& injected : m_Entries)
         {
+            // The entries of one copy are in a row with the same offset: the copy is culled once, around the first matrix of the source.
+            if (camera && (!lastOffset || lastOffset->X != injected.Offset.X || lastOffset->Y != injected.Offset.Y || lastOffset->Z != injected.Offset.Z))
+            {
+                lastOffset = injected.Offset;
+                const Vec3 place{ .X = origin.X + injected.Offset.X, .Y = origin.Y + injected.Offset.Y, .Z = origin.Z + injected.Offset.Z };
+                isCopyInView = EntryInjectionService::IsInView(*camera, place, cullRadius);
+                if (!isCopyInView) ++culled;
+            }
+
+            if (!isCopyInView) continue;
+
             const GroupMember& member{ m_Members[injected.Member] };
 
             if (scaledMember != injected.Member)
@@ -571,6 +648,7 @@ namespace Engine::Render::DrawCapture::System
         m_Status.SourceIndex = source;
         m_Status.SourceMatrices = static_cast<std::uint16_t>((m_Members.front().PaletteBytes.size() - k_PaletteMatricesOffset) / k_PaletteMatrixBytes);
         m_Status.GroupMembers = static_cast<std::uint32_t>(m_Members.size());
+        m_Status.CulledCopies = culled;
         m_Status.Copies = m_Members.empty() ? 0u : static_cast<std::uint32_t>(m_Entries.size() / m_Members.size());
     }
 

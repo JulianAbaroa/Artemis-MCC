@@ -1321,12 +1321,23 @@ namespace DevTools::Workbench::Viewer::System
 
         ImGui::TextDisabled("passes");
 
+        bool isCulling{ m_EntryInjectionStore.IsCulling() };
+        if (ImGui::Checkbox("Cull copies out of view", &isCulling)) m_EntryInjectionStore.SetCulling(isCulling);
+        StatusGuiService::ShowTooltip("Leaves out the copies outside the view of the camera the game renders the pass with (a sphere of the group radius plus 1 wu "
+            "around each copy of the source).");
+        ImGui::SameLine();
+        bool isHolding{ m_EntryInjectionStore.IsHolding() };
+        if (ImGui::Checkbox("Hold copies when the source is out of view", &isHolding)) m_EntryInjectionStore.SetHolding(isHolding);
+        StatusGuiService::ShowTooltip("While the source is out of view the copies keep its last pose and lighting, laid out again each frame. Off: they disappear "
+            "with it.");
+
         if (!status.AreFunctionsFound) ImGui::TextDisabled("The model render of the engine was not found (see the log).");
         if (!status.Note.empty()) ImGui::TextDisabled("%s", status.Note.c_str());
 
         ImGui::TextDisabled("last frame: source entry %d (%u matrices), %u entries in the group, %u copies, %u without room, %u model renders, %u palette bytes, "
             "%.0f us (%.2f us per render)", status.SourceIndex, status.SourceMatrices, status.GroupMembers, status.Copies, status.SlotFailures, status.ModelCalls,
             status.PaletteBytes, status.Microseconds, status.ModelCalls > 0 ? status.Microseconds / static_cast<float>(status.ModelCalls) : 0.0f);
+        ImGui::TextDisabled("last call: %u copies culled out of view%s", status.CulledCopies, status.IsHolding ? ", holding the last source" : "");
         ImGui::TextDisabled("calls skipped inside a separate batch: %u (outer mark depth %d)", status.BatchCalls, status.OuterMarkDepth);
     }
 

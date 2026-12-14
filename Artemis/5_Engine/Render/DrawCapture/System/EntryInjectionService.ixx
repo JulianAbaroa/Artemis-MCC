@@ -15,7 +15,9 @@ export namespace Engine::Render::DrawCapture::System
     // the pass is one of its passes, it copies a group of entries of the game (the chosen one, or the visible one with the most matrices, and the visible
     // entries around it: a spartan, its weapons, its armor ability) N times into Artemis memory, gives each copy a palette of the cache moved on a grid, and
     // draws them with the model render of the engine 0x298EC0, as the pass list draws its own entries. The copies never enter the table of the engine, so
-    // they are not bound by its capacity. Calls inside a batch drawn apart (between the marks 0x14ED10 and 0x14EF38) are skipped.
+    // they are not bound by its capacity. Calls inside a batch drawn apart (between the marks 0x14ED10 and 0x14EF38) are skipped. The copies outside the view
+    // of the camera the pass draws with (s_render_projection) are left out, and while the source is out of view the copies are laid out again each frame
+    // from its last bytes.
     // note: Render thread only for OnPassList (inside the pass list, after its original). ResolveFunctions and Stop run on the game thread while the hook
     // is not installed. The copies are drawn with defer 0, so their transparent parts are left out and nothing of theirs is read after the call.
     class EntryInjectionService
@@ -28,6 +30,8 @@ export namespace Engine::Render::DrawCapture::System
         using Signature = Engine::Base::Memory::Type::Signature::Signature;
 
         using AOBService = Engine::Base::Memory::System::AOBService;
+        using GameCameraService = Engine::Base::Memory::System::GameCameraService;
+        using GameCamera = Engine::Base::Memory::Type::GameCamera::GameCamera;
 
         using EntryCandidate = Engine::Render::DrawCapture::Type::EntryCandidate;
         using EntryInjectionStatus = Engine::Render::DrawCapture::Type::EntryInjectionStatus;
@@ -43,8 +47,8 @@ export namespace Engine::Render::DrawCapture::System
         using EntryInjectionStore = Engine::Render::DrawCapture::State::EntryInjectionStore;
 
     public:
-        EntryInjectionService(Log& log, AOBService& aobService, EntryInjectionStore& store) :
-            m_Log(log), m_AOBService(aobService), m_Store(store) {}
+        EntryInjectionService(Log& log, AOBService& aobService, GameCameraService& gameCamera, EntryInjectionStore& store) :
+            m_Log(log), m_AOBService(aobService), m_GameCamera(gameCamera), m_Store(store) {}
         ~EntryInjectionService() = default;
 
         EntryInjectionService(const EntryInjectionService&) = delete;
@@ -92,6 +96,7 @@ export namespace Engine::Render::DrawCapture::System
     private:
         Log& m_Log;
         AOBService& m_AOBService;
+        GameCameraService& m_GameCamera;
         EntryInjectionStore& m_Store;
 
         std::atomic<std::uintptr_t> m_Module{ 0 };
@@ -119,6 +124,7 @@ export namespace Engine::Render::DrawCapture::System
         std::uint32_t m_BuiltCount{ 0 };
         float m_BuiltSpacing{ 0.0f };
         InjectionSlot m_BuiltSlot{ InjectionSlot::Own };
+        std::uint32_t m_LayoutFrame{ 0 };
 
         // return: The address of the function at the rva, or 0 with an ERROR.
         auto FindFunction(const char* name, const Signature& prologue, std::uint32_t rva) -> std::uintptr_t;
@@ -144,14 +150,25 @@ export namespace Engine::Render::DrawCapture::System
         // it was, else the one with the most matrices.
         auto ChooseSource(const std::vector<EntryCandidate>& candidates) -> std::int32_t;
 
-        // Copies the entries of the group and their palettes, and gives each copy a palette of the cache (its own, or the one its member shares).
+        // Copies the entries of the group, their palettes and the place of their first matrix into the members.
+        auto Capture(std::uintptr_t module, const std::vector<std::uint16_t>& group) -> void;
+
+        // Lays the copies of the members out on the grid with the settings of the panel and gives each copy a palette of the cache of this frame (its own,
+        // or the one its member shares).
         // return: Whether at least one copy has a palette.
-        auto Build(std::uintptr_t module, const std::vector<std::uint16_t>& group) -> bool;
+        auto Layout(std::uintptr_t module) -> bool;
+
+        // return: Whether the copies were laid out in this frame with the settings of the panel.
+        auto IsLaidOut() const -> bool;
+
+        // return: Whether a sphere of the radius at the point is not entirely outside the view of the camera (behind it, or past a side of the
+        // projection, the off-center terms left out, which are 0 for a full screen view).
+        static auto IsInView(const GameCamera& camera, const Vec3& point, float radius) -> bool;
 
         // Writes the palette of the member, moved by the offset, at the index of the cache.
         auto WritePalette(std::uintptr_t module, const GroupMember& member, std::uint32_t index, const Vec3& offset) const -> void;
 
-        // return: Whether the copies were built from this group with the palettes of this frame and the settings of the panel.
+        // return: Whether the copies were laid out from this group with the palettes of this frame and the settings of the panel.
         auto IsBuilt(std::uintptr_t module, const std::vector<std::uint16_t>& group) const -> bool;
 
         auto Inject(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags, const std::vector<EntryCandidate>& candidates) -> void;

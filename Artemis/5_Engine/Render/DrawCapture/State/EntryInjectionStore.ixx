@@ -54,6 +54,14 @@ export namespace Engine::Render::DrawCapture::State
         auto SetGroupRadius(float radius) -> void;
         auto GetGroupRadius() const -> float;
 
+        // Leaves out the copies outside the view of the camera the pass draws with. On by default.
+        auto SetCulling(bool isCulling) -> void;
+        auto IsCulling() const -> bool;
+
+        // Keeps drawing the copies of the last source while it is out of view, as they were when it was last seen. On by default.
+        auto SetHolding(bool isHolding) -> void;
+        auto IsHolding() const -> bool;
+
         // Asks to write every used entry of the next color pass to the log. The render thread takes the request.
         auto RequestEntryLog() -> void;
         auto TakeEntryLogRequest() -> bool;
@@ -75,6 +83,8 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<std::uint8_t> m_Passes{ k_DefaultInjectionPasses };
         std::atomic<std::int32_t> m_SourceIndex{ -1 };
         std::atomic<float> m_GroupRadius{ k_DefaultGroupRadius };
+        std::atomic<bool> m_IsCulling{ true };
+        std::atomic<bool> m_IsHolding{ true };
 
         mutable std::mutex m_Mutex{};
         EntryInjectionStatus m_Status{};

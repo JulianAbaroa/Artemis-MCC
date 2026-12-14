@@ -1695,15 +1695,22 @@ export namespace Engine::Render::DrawCapture::Type
     };
 
     // One entry of the group the copies are made of: its index and palette index in the table (to see that it is still the same object), its render state,
-    // the bytes of its palette, and the slot of the cache its copies share in the shared mode.
+    // its bytes and the bytes of its palette as they were copied (the copies are laid out again from them while the source is out of view), the place of its
+    // first matrix, and the slot of the cache its copies share in the shared mode.
     struct GroupMember
     {
         std::uint16_t Index{ 0 };
         std::uint32_t Palette{ 0 };
         std::uintptr_t RenderState{ 0 };
+        std::array<std::uint8_t, k_RenderEntryStride> EntryBytes{};
         std::vector<std::uint8_t> PaletteBytes{};
+        Vec3 Position{};
         std::uint32_t SharedSlot{ 0 };
     };
+
+    // The radius in world units of the sphere around the first matrix of the source a copy is culled with, added to the group radius (a spartan and what it
+    // carries fit in it).
+    inline constexpr float k_CopyCullRadius{ 1.0f };
 
     // How the copies get their palette: each its own reservation, or one reservation rewritten before each copy is drawn.
     enum class InjectionSlot : std::uint8_t
@@ -1775,6 +1782,10 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t ModelCalls{ 0 };
         std::uint32_t PaletteBytes{ 0 };
         float Microseconds{ 0.0f };
+
+        // Whether the last call drew the copies of the last source while it was out of view, and the copies it left out because they were out of the view.
+        bool IsHolding{ false };
+        std::uint32_t CulledCopies{ 0 };
 
         // The calls of the last frame that would have drawn the copies but were inside a batch drawn apart (skipped), and the outer depth of the marks.
         std::uint32_t BatchCalls{ 0 };
