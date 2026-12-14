@@ -70,7 +70,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_TeamColors;
     using Engine::Render::DrawCapture::Type::TeamColor;
     using Engine::Render::DrawCapture::Type::k_ChangeColorBytes;
-    using Engine::Render::DrawCapture::Type::k_TeamColorTolerance;
+    using Engine::Render::DrawCapture::Type::k_ChangeColorTolerance;
     using Engine::Render::DrawCapture::Type::k_PrepareEntryRva;
     using Engine::Render::DrawCapture::Type::k_RegionMaskBytes;
     using Engine::Render::DrawCapture::Type::k_ThreadContextPoolMapOffset;
@@ -1088,8 +1088,8 @@ namespace Engine::Render::DrawCapture::System
                 std::array<float, 3> color{};
                 std::memcpy(color.data(), datum + colorOffset + offset, sizeof(color));
                 const bool isTeamColor{ std::ranges::any_of(k_TeamColors, [&color](const TeamColor& known) {
-                    return std::abs(known.Rgb[0] - color[0]) <= k_TeamColorTolerance && std::abs(known.Rgb[1] - color[1]) <= k_TeamColorTolerance &&
-                        std::abs(known.Rgb[2] - color[2]) <= k_TeamColorTolerance; }) };
+                    return std::abs(known.Rgb[0] - color[0]) <= k_ChangeColorTolerance && std::abs(known.Rgb[1] - color[1]) <= k_ChangeColorTolerance &&
+                        std::abs(known.Rgb[2] - color[2]) <= k_ChangeColorTolerance; }) };
                 if (isTeamColor) std::memcpy(datum + colorOffset + offset, teamColor->Rgb.data(), sizeof(color));
             }
         }

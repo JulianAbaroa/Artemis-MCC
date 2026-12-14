@@ -1671,7 +1671,7 @@ export namespace Engine::Render::DrawCapture::Type
     // The types of object that are units (biped, vehicle, giant): only their datum has the fields of a unit.
     // The change colors of a datum are three floats each: an entry with the color of a measured team is the team color of the copied object.
     inline constexpr std::size_t k_ChangeColorBytes{ 3 * sizeof(float) };
-    inline constexpr float k_TeamColorTolerance{ 2.0f / 255.0f };
+    inline constexpr float k_ChangeColorTolerance{ 2.0f / 255.0f };
     inline constexpr std::uint32_t k_UnitKindMask{ 1u << 0 | 1u << 1 | 1u << 12 };
     inline constexpr std::size_t k_DataArrayHeaderBytes{ 0x60 };
     inline constexpr std::size_t k_DataArrayUsedBitsOffset{ 0x58 };
