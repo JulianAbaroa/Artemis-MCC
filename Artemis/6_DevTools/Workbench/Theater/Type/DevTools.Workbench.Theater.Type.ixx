@@ -38,7 +38,9 @@ export namespace DevTools::Workbench::Theater::Type
         Launch,
         LoadRuns,
         // Draw the ghosts of the theater as objects of the engine (EntryInjectionStore::SetDrawingGhosts).
-        DrawGhosts
+        DrawGhosts,
+        // End the Play: the match its runs were loaded on ended (D435).
+        Stop
     };
 
     // Why the Theater tab stopped.
@@ -68,6 +70,8 @@ export namespace DevTools::Workbench::Theater::Type
         bool IsRunsAsked{ false };
         // The ghosts are drawn as objects of the engine.
         bool IsDrawingGhosts{ false };
+        // The match the runs of this Play were asked on was destroyed: the game left it for the menus of MCC.
+        bool IsMatchEnded{ false };
     };
 
     struct TheaterDecision
@@ -86,10 +90,32 @@ export namespace DevTools::Workbench::Theater::Type
         bool IsLeaveAsked{ false };
         std::uint32_t LaunchTries{ 0 };
         bool IsRunsAsked{ false };
+        // The engine start the runs were asked on (MatchCycleStore::GetEngineStarts), 0 before. The Play ends when that match is destroyed.
+        std::uint64_t MatchStart{ 0 };
         // The recorded configuration the match is launched with, chosen at Play (ChooseMapConfig). Empty: the match the user started.
         std::string Config{};
         // The decision of the last frame, for the panel.
         TheaterDecision Decision{};
+    };
+
+    // What decides whether a Play starts by itself when a match starts (Start when game engine starts, D435).
+    struct TheaterAutoStartFacts
+    {
+        // The option Start when game engine starts is on.
+        bool IsOptionOn{ false };
+        // A training of the runs folder is chosen.
+        bool HasTraining{ false };
+        bool IsPlayRequested{ false };
+        bool IsMatchRunning{ false };
+        // The engine start of the running match, and the last one a Play ended or was stopped on (0 for none): a Play the user stopped does not start again
+        // in the same match.
+        std::uint64_t EngineStarts{ 0 };
+        std::uint64_t HandledStart{ 0 };
+        // The map variant of the running match is the one of this engine start (the Viewer took it at a Present after the start).
+        bool IsGameMapKnown{ false };
+        // The map variant the runs were recorded on (empty for runs recorded without the name) and the one of the running match.
+        std::string RunsMapVariant{};
+        std::string GameMapVariant{};
     };
 
     // The map saved for a training that launches nothing: the match the user started. A configuration is a file name, which cannot hold < or >, so no

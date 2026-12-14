@@ -32,6 +32,7 @@ namespace
     using DevTools::Viewer::Theater::System::ChooseMapVariant;
     using DevTools::Viewer::Theater::System::ReadRunsMapVariant;
     using DevTools::Workbench::Theater::Type::TheaterAction;
+    using DevTools::Workbench::Theater::Type::TheaterAutoStartFacts;
     using DevTools::Workbench::Theater::Type::TheaterDecision;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
@@ -42,6 +43,7 @@ namespace
     using DevTools::Workbench::TheaterPlan::System::DecideTheater;
     using DevTools::Workbench::TheaterPlan::System::DescribeTheaterStep;
     using DevTools::Workbench::TheaterPlan::System::ListTrainings;
+    using DevTools::Workbench::TheaterPlan::System::ShouldStartWithEngine;
 
     using DevTools::Viewer::Theater::Type::k_MaxGhostRuns;
     using DevTools::Viewer::Theater::Type::k_MaxSpeed;
@@ -77,11 +79,16 @@ namespace DevTools::Workbench::Theater::System
 
     auto TheaterUIService::Update() -> void
     {
+        const std::uint64_t engineStarts{ m_MatchCycleStore.GetEngineStarts() };
+        const std::uint64_t engineDestroys{ m_MatchCycleStore.GetEngineDestroys() };
+        const bool isMatchRunning{ engineStarts > engineDestroys };
+
+        if (!m_TheaterUIStore.GetPlay().IsRequested) this->StartWithEngine(engineStarts, isMatchRunning);
+
         TheaterPlay play{ m_TheaterUIStore.GetPlay() };
         if (!play.IsRequested) return;
 
         const std::string config{ play.Config };
-        const bool isMatchRunning{ m_MatchCycleStore.GetEngineStarts() > m_MatchCycleStore.GetEngineDestroys() };
 
         const TheaterFacts facts{
             .IsPlayRequested = true,
@@ -95,6 +102,8 @@ namespace DevTools::Workbench::Theater::System
             .Runs = m_TheaterStore.GetStatus().State,
             .IsRunsAsked = play.IsRunsAsked,
             .IsDrawingGhosts = m_EntryInjectionStore.IsDrawingGhosts(),
+            // note: Match N (the Nth start) is destroyed once the destroys reach N.
+            .IsMatchEnded = play.MatchStart != 0 && engineDestroys >= play.MatchStart,
         };
 
         const TheaterDecision decision{ DecideTheater(facts) };
@@ -112,10 +121,15 @@ namespace DevTools::Workbench::Theater::System
         case TheaterAction::LoadRuns:
             this->LoadRuns();
             play.IsRunsAsked = true;
+            play.MatchStart = engineStarts;
             break;
         case TheaterAction::DrawGhosts:
             m_EntryInjectionStore.SetDrawingGhosts(true);
             break;
+        case TheaterAction::Stop:
+            m_Log.Message("[TheaterUIService] INFO: The match of the Play ended, so the theater stops.");
+            this->Stop(play.MatchStart);
+            return;
         case TheaterAction::None:
         default:
             break;
@@ -260,19 +274,32 @@ namespace DevTools::Workbench::Theater::System
 
         const TheaterPlay& play{ m_TheaterUIStore.GetPlay() };
         const std::string training{ m_TheaterUIStore.GetTraining() };
-        const bool hasTraining{ FindTraining(m_TheaterUIStore.GetTrainings(), training) != nullptr };
+        const TheaterTraining* chosen{ FindTraining(m_TheaterUIStore.GetTrainings(), training) };
+
+        bool isStartWithEngine{ m_TheaterUIStore.IsStartWithEngine() };
+        if (ImGui::Checkbox("Start when game engine starts", &isStartWithEngine)) m_TheaterUIStore.SetStartWithEngine(isStartWithEngine);
+        StatusGuiService::ShowTooltip("Every match that starts on the map of the runs plays the runs of the training by itself, as Auto-play on match start does "
+            "for the director. It never leaves or launches a match. Stop leaves the match that runs alone. Saved.");
 
         if (!play.IsRequested)
         {
-            DisabledScope none{ !hasTraining, "Pick a training of the runs folder first." };
+            DisabledScope none{ chosen == nullptr, "Pick a training of the runs folder first." };
             if (ImGui::Button("Play")) this->Play();
             none.Tooltip("Leaves the match that runs, launches the one of the training with a bot, loads the runs and draws one ghost per run as objects of "
-                "the engine. The bot gives the engine the models of a spartan the first time. It goes on with the menu closed.");
+                "the engine. The bot gives the engine the models of a spartan the first time. It goes on with the menu closed and ends with the match.");
+
+            if (isStartWithEngine && chosen)
+            {
+                const std::string map{ this->FindRunsMapVariant(*chosen) };
+                ImGui::SameLine();
+                ImGui::TextDisabled("starts with the next match on %s", map.empty() ? "any map" : map.c_str());
+            }
             return;
         }
 
-        if (ImGui::Button("Stop")) this->Stop();
-        StatusGuiService::ShowTooltip("Unloads the runs and stops drawing the ghosts. The templates of the models stay for the next Play on this map.");
+        if (ImGui::Button("Stop")) this->Stop(m_MatchCycleStore.GetEngineStarts());
+        StatusGuiService::ShowTooltip("Unloads the runs and stops drawing the ghosts. The templates of the models stay for the next Play on this map. The Play also "
+            "stops by itself when its match ends.");
 
         const TheaterDecision& decision{ play.Decision };
         const std::string_view step{ DescribeTheaterStep(decision.Step) };
@@ -321,27 +348,42 @@ namespace DevTools::Workbench::Theater::System
         isChanged |= ImGui::Checkbox("Real time", &controls.IsRealTime);
         StatusGuiService::ShowTooltip("Each run starts when it started in the training: the game processes side by side, the matches of each one after the other. "
             "Off: every run starts at 0.");
+        ImGui::SameLine();
+        isChanged |= ImGui::Checkbox("Ghosts", &controls.IsShowGhosts);
+        StatusGuiService::ShowTooltip("Off: the runs keep playing and no ghost is drawn. Play turns it on.");
         isChanged |= ImGui::SliderFloat("Speed", &controls.Speed, k_MinSpeed, k_MaxSpeed, "%.2fx");
         if (isChanged) m_TheaterStore.SetControls(controls);
 
+        // The length goes in the format of the slider, so the slider reads "12.3 of 95.0 s".
         const TheaterPlayback playback{ m_TheaterStore.GetPlayback() };
+        const std::string timeFormat{ std::format("%.1f of {:.1f} s", playback.Length) };
         float seconds{ static_cast<float>(playback.Seconds) };
-        if (ImGui::SliderFloat("Time (s)", &seconds, 0.0f, static_cast<float>(playback.Length), "%.1f")) m_TheaterStore.RequestSeek(seconds);
-
-        ImGui::TextDisabled("runs: %u playing, %u in a hole, %u ended, %u not started yet", playback.Playing, playback.Missing, playback.Ended, playback.Waiting);
-
-        const EntryInjectionStatus ghosts{ m_EntryInjectionStore.GetStatus() };
-        ImGui::TextDisabled("ghosts: %u with %u objects, %u objects drawn in a pass, %u objects without a template", ghosts.TheaterGhosts, ghosts.TheaterObjects,
-            ghosts.TheaterObjectsDrawn, ghosts.ObjectsWithoutTemplate);
-        StatusGuiService::ShowTooltip("The ghosts as objects of the engine (the Render entries part of the Viewer tab has the details). An object without a template "
-            "is drawn with the datum of its model saved on disk, when there is one. Its template is taken the first time an object of that model is in view.");
+        if (ImGui::SliderFloat("Time", &seconds, 0.0f, static_cast<float>(playback.Length), timeFormat.c_str())) m_TheaterStore.RequestSeek(seconds);
+        StatusGuiService::ShowTooltip("The clock of the runs. It moves while the game advances its ticks: it waits on the loading screen and in a pause. Ctrl+click to "
+            "type a time.");
 
         const auto& summary{ status.Summary };
-        ImGui::TextDisabled("training %s: %zu runs loaded, %zu left out by the filter, %zu without poses, %zu on another map variant", summary.TrainingName.c_str(),
-            summary.Runs.size(), summary.Filtered, summary.WithoutPoses, summary.OtherMapVariant);
+        if (playback.IsWaitingForGame) ImGui::TextDisabled("waiting for the game: the clock moves from the first tick of the match");
+        ImGui::TextDisabled("%zu runs of %s: %u playing, %u not started yet, %u ended", summary.Runs.size(), summary.TrainingName.c_str(), playback.Playing,
+            playback.Waiting, playback.Ended);
         if (!summary.DroppedMapVariant.empty())
         {
             ImGui::TextDisabled("no run has the map variant of the game (%s), so every run is shown", summary.DroppedMapVariant.c_str());
+        }
+
+        if (ImGui::TreeNode("Details"))
+        {
+            ImGui::TextDisabled("runs: %u in a hole of the recording, %zu left out by the filter, %zu without poses, %zu on another map variant", playback.Missing,
+                summary.Filtered, summary.WithoutPoses, summary.OtherMapVariant);
+
+            const EntryInjectionStatus ghosts{ m_EntryInjectionStore.GetStatus() };
+            ImGui::TextDisabled("ghosts: %u with %u objects, %u objects drawn in a pass, %u objects without a template", ghosts.TheaterGhosts, ghosts.TheaterObjects,
+                ghosts.TheaterObjectsDrawn, ghosts.ObjectsWithoutTemplate);
+            StatusGuiService::ShowTooltip("The ghosts as objects of the engine (the Render entries part of the Viewer tab has the details). An object without a "
+                "template is drawn with the datum of its model saved on disk, when there is one. Its template is taken the first time an object of that model is "
+                "in view.");
+
+            ImGui::TreePop();
         }
 
         if (!ImGui::TreeNode("Runs")) return;
@@ -358,6 +400,16 @@ namespace DevTools::Workbench::Theater::System
 
     auto TheaterUIService::Play() -> void
     {
+        const std::string training{ m_TheaterUIStore.GetTraining() };
+        const TheaterTraining* chosen{ FindTraining(m_TheaterUIStore.GetTrainings(), training) };
+        const std::string runsMapVariant{ chosen ? this->FindRunsMapVariant(*chosen) : std::string{} };
+        const std::vector<std::string> configs{ m_MatchConfigService.ListConfigs() };
+
+        this->BeginPlay(ChooseMapConfig(m_TheaterUIStore.GetMapConfig(training), runsMapVariant, configs));
+    }
+
+    auto TheaterUIService::BeginPlay(std::string config) -> void
+    {
         m_TheaterStore.RequestUnload();
 
         TheaterControls controls{ m_TheaterStore.GetControls() };
@@ -365,21 +417,45 @@ namespace DevTools::Workbench::Theater::System
         m_TheaterStore.SetControls(controls);
 
         const std::string training{ m_TheaterUIStore.GetTraining() };
-        const TheaterTraining* chosen{ FindTraining(m_TheaterUIStore.GetTrainings(), training) };
-        const std::string runsMapVariant{ chosen ? this->FindRunsMapVariant(*chosen) : std::string{} };
-        const std::vector<std::string> configs{ m_MatchConfigService.ListConfigs() };
-        const std::string config{ ChooseMapConfig(m_TheaterUIStore.GetMapConfig(training), runsMapVariant, configs) };
-
-        m_TheaterUIStore.SetPlay(TheaterPlay{ .IsRequested = true, .Config = config });
+        const std::optional<std::string> runsMapVariant{ m_TheaterUIStore.GetRunsMapVariant(training) };
         m_Log.Message("[TheaterUIService] INFO: Play {} on {} (runs recorded on {}).", training, config.empty() ? std::string{ "the match that runs now" } : config,
-            runsMapVariant.empty() ? std::string{ "an unknown map" } : runsMapVariant);
+            runsMapVariant && !runsMapVariant->empty() ? *runsMapVariant : std::string{ "an unknown map" });
+
+        m_TheaterUIStore.SetPlay(TheaterPlay{ .IsRequested = true, .Config = std::move(config) });
     }
 
-    auto TheaterUIService::Stop() -> void
+    auto TheaterUIService::StartWithEngine(std::uint64_t engineStarts, bool isMatchRunning) -> void
+    {
+        // Cheap checks first: the map variant of the runs is read from disk the first time.
+        if (!m_TheaterUIStore.IsStartWithEngine() || !isMatchRunning || engineStarts == m_TheaterUIStore.GetHandledStart()) return;
+
+        const TheaterTraining* chosen{ FindTraining(m_TheaterUIStore.GetTrainings(), m_TheaterUIStore.GetTraining()) };
+        const TheaterAutoStartFacts facts{
+            .IsOptionOn = true,
+            .HasTraining = chosen != nullptr,
+            .IsMatchRunning = true,
+            .EngineStarts = engineStarts,
+            .HandledStart = m_TheaterUIStore.GetHandledStart(),
+            .IsGameMapKnown = m_DirectorStore.GetMatchId() == engineStarts,
+            .RunsMapVariant = chosen ? this->FindRunsMapVariant(*chosen) : std::string{},
+            .GameMapVariant = m_DirectorStore.GetMapName(),
+        };
+
+        if (!ShouldStartWithEngine(facts)) return;
+
+        // note: The match that runs is played, never left or launched: the option follows the matches, Play chooses one.
+        m_TheaterUIStore.SetHandledStart(engineStarts);
+        m_Log.Message("[TheaterUIService] INFO: A match started on {}: the theater starts with it.", facts.GameMapVariant.empty() ? std::string{ "a map without name" } :
+            facts.GameMapVariant);
+        this->BeginPlay({});
+    }
+
+    auto TheaterUIService::Stop(std::uint64_t handledStart) -> void
     {
         m_TheaterStore.RequestUnload();
         m_EntryInjectionStore.SetDrawingGhosts(false);
         m_TheaterUIStore.SetPlay(TheaterPlay{});
+        m_TheaterUIStore.SetHandledStart(handledStart);
     }
 
     auto TheaterUIService::Retry() -> void

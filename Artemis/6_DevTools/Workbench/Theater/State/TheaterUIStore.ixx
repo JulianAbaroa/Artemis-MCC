@@ -13,7 +13,7 @@ namespace
 export namespace DevTools::Workbench::Theater::State
 {
     // Choices of the Theater tab and what it remembers while it plays.
-    // note: UI thread only. The runs folder, the training and the configuration of each training are saved in the preferences.
+    // note: UI thread only. The runs folder, the training, the configuration of each training and Start when game engine starts are saved in the preferences.
     class TheaterUIStore
     {
     private:
@@ -66,7 +66,15 @@ export namespace DevTools::Workbench::Theater::State
         auto GetPlay() const -> const TheaterPlay&;
         auto SetPlay(const TheaterPlay& play) -> void;
 
-        // Writes the runs folder, the training and the configuration of each training as "<prefix><key>=<value>" lines.
+        // Start when game engine starts (D435): every match that starts on the map of the runs plays them by itself. Saved.
+        auto IsStartWithEngine() const -> bool;
+        auto SetStartWithEngine(bool isOn) -> void;
+
+        // The last engine start a Play ended or was stopped on, so Start when game engine starts does not start it again in that match. 0 for none. Not saved.
+        auto GetHandledStart() const -> std::uint64_t;
+        auto SetHandledStart(std::uint64_t engineStarts) -> void;
+
+        // Writes the runs folder, the training, the configuration of each training and Start when game engine starts as "<prefix><key>=<value>" lines.
         // note: A name with a line break or an equals sign is not written, because the line could not be read back.
         auto Save(std::ostream& stream) const -> void;
 
@@ -84,5 +92,7 @@ export namespace DevTools::Workbench::Theater::State
         bool m_IsConfigComboOpen{ false };
         TheaterLoadRequest m_Request{};
         TheaterPlay m_Play{};
+        bool m_IsStartWithEngine{ false };
+        std::uint64_t m_HandledStart{ 0 };
     };
 }

@@ -18,7 +18,8 @@ export namespace DevTools::Workbench::Theater::System
     // The Theater tab of the launcher (Teatro v2): pick a training of the runs folder and the recorded configuration of its map (by default the one its runs
     // were recorded on), then Play leaves the match that runs, launches the one of the training with a bot, loads the runs and draws one ghost per run as
     // objects of the engine (EntryInjectionStore). The bot is a live object of each model a spartan ghost needs, so the engine can take its datum the first
-    // time (later matches take the datums saved on disk). The controls of the player (pause, loop, real time, speed, time) and the runs follow.
+    // time (later matches take the datums saved on disk). The controls of the player (pause, loop, real time, speed, time) and the runs follow. The Play
+    // ends by itself when its match ends, and with Start when game engine starts every match on the map of the runs plays them by itself (D435).
     // note: Render thread. It only writes requests to the stores of the engine and the Viewer, as the panels of the Simulation and Viewer tabs do.
     class TheaterUIService
     {
@@ -45,7 +46,8 @@ export namespace DevTools::Workbench::Theater::System
         TheaterUIService(const TheaterUIService&) = delete;
         auto operator=(const TheaterUIService&) -> TheaterUIService& = delete;
 
-        // Takes the next step of a Play. Called every frame, with the launcher open or not, so a Play goes on with the menu closed.
+        // Takes the next step of a Play, or starts one for a match that started (Start when game engine starts). Called every frame, with the launcher open or
+        // not, so a Play goes on with the menu closed.
         auto Update() -> void;
 
         // Draws the content of the tab.
@@ -72,11 +74,19 @@ export namespace DevTools::Workbench::Theater::System
         // Draws the controls of the player and the runs, once they are loaded.
         auto DrawPlayback() -> void;
 
-        // Starts a Play: forgets the runs of the last one, so the runs are read again on the map of the training.
+        // Starts a Play from the button: the configuration of the training, launched when another match or none runs.
         auto Play() -> void;
 
+        // Starts a Play: forgets the runs of the last one, so the runs are read again on the map of the training.
+        // param config: The recorded configuration to launch, empty for the match that runs now.
+        auto BeginPlay(std::string config) -> void;
+
+        // Starts a Play on the match that started, when Start when game engine starts asks for it (ShouldStartWithEngine).
+        auto StartWithEngine(std::uint64_t engineStarts, bool isMatchRunning) -> void;
+
         // Ends a Play: unloads the runs and stops drawing the ghosts. The templates and the saved datums stay for the next Play.
-        auto Stop() -> void;
+        // param handledStart: The engine start Start when game engine starts leaves alone from now on: the match of the Play, or the one that runs.
+        auto Stop(std::uint64_t handledStart) -> void;
 
         // Leaves a failure: the launches are counted again from 0.
         auto Retry() -> void;

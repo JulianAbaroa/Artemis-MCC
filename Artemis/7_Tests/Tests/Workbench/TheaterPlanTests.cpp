@@ -11,6 +11,7 @@ namespace
 {
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
     using DevTools::Workbench::Theater::Type::TheaterAction;
+    using DevTools::Workbench::Theater::Type::TheaterAutoStartFacts;
     using DevTools::Workbench::Theater::Type::TheaterDecision;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
@@ -19,6 +20,7 @@ namespace
     using DevTools::Workbench::TheaterPlan::System::ChooseMapConfig;
     using DevTools::Workbench::TheaterPlan::System::DecideTheater;
     using DevTools::Workbench::TheaterPlan::System::ListTrainings;
+    using DevTools::Workbench::TheaterPlan::System::ShouldStartWithEngine;
 
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
     using DevTools::Workbench::Theater::Type::k_RunningMatchConfig;
@@ -34,6 +36,13 @@ namespace
     auto OffMap() -> TheaterFacts
     {
         return TheaterFacts{ .IsPlayRequested = true, .HasMapConfig = true, .IsMatchRunning = true };
+    }
+
+    // return: The facts of a match that just started on the map of the runs, with Start when game engine starts on and nothing handled yet.
+    auto MatchStarted() -> TheaterAutoStartFacts
+    {
+        return TheaterAutoStartFacts{ .IsOptionOn = true, .HasTraining = true, .IsMatchRunning = true, .EngineStarts = 5, .HandledStart = 4, .IsGameMapKnown = true,
+            .RunsMapVariant = "Map B6", .GameMapVariant = "Map B6" };
     }
 
     // A folder of the temp folder of its own, removed at the end of the test.
@@ -138,6 +147,75 @@ TEST(TheaterPlanTests, TheGhostsAreTurnedOnOnceAndPlayOnceTheRunsAreLoaded)
 
     facts.IsDrawingGhosts = false;
     EXPECT_EQ(DecideTheater(facts), (TheaterDecision{ .Action = TheaterAction::DrawGhosts, .Step = TheaterStep::Playing }));
+}
+
+TEST(TheaterPlanTests, APlayStopsWhenItsMatchEnds)
+{
+    TheaterFacts facts{ OnMap() };
+    facts.Runs = TheaterLoadState::Loaded;
+    facts.IsDrawingGhosts = true;
+    facts.IsMatchEnded = true;
+    EXPECT_EQ(DecideTheater(facts), (TheaterDecision{ .Action = TheaterAction::Stop, .Step = TheaterStep::Idle }));
+
+    // Also after a failure, and never by relaunching the match of the training from the lobby.
+    facts.Runs = TheaterLoadState::Failed;
+    facts.IsMatchRunning = false;
+    facts.IsMatchOnMap = false;
+    facts.IsLobbyOpen = true;
+    EXPECT_EQ(DecideTheater(facts), (TheaterDecision{ .Action = TheaterAction::Stop, .Step = TheaterStep::Idle }));
+}
+
+TEST(TheaterPlanTests, APlayStartsWithAMatchOnTheMapOfTheRuns)
+{
+    EXPECT_TRUE(ShouldStartWithEngine(MatchStarted()));
+
+    // Runs recorded without the name, or a match whose map has none: any map.
+    TheaterAutoStartFacts facts{ MatchStarted() };
+    facts.RunsMapVariant = "";
+    facts.GameMapVariant = "Map B4";
+    EXPECT_TRUE(ShouldStartWithEngine(facts));
+
+    facts = MatchStarted();
+    facts.GameMapVariant = "";
+    EXPECT_TRUE(ShouldStartWithEngine(facts));
+
+    facts = MatchStarted();
+    facts.GameMapVariant = "Map B4";
+    EXPECT_FALSE(ShouldStartWithEngine(facts));
+}
+
+TEST(TheaterPlanTests, APlayDoesNotStartByItselfWithoutTheOptionAMatchOrAFreshMap)
+{
+    TheaterAutoStartFacts facts{ MatchStarted() };
+    facts.IsOptionOn = false;
+    EXPECT_FALSE(ShouldStartWithEngine(facts));
+
+    facts = MatchStarted();
+    facts.HasTraining = false;
+    EXPECT_FALSE(ShouldStartWithEngine(facts));
+
+    facts = MatchStarted();
+    facts.IsPlayRequested = true;
+    EXPECT_FALSE(ShouldStartWithEngine(facts));
+
+    facts = MatchStarted();
+    facts.IsMatchRunning = false;
+    EXPECT_FALSE(ShouldStartWithEngine(facts));
+
+    // The map name of the Viewer is still the one of the last match.
+    facts = MatchStarted();
+    facts.IsGameMapKnown = false;
+    EXPECT_FALSE(ShouldStartWithEngine(facts));
+}
+
+TEST(TheaterPlanTests, AStoppedMatchDoesNotStartAgainButTheNextOneDoes)
+{
+    TheaterAutoStartFacts facts{ MatchStarted() };
+    facts.HandledStart = facts.EngineStarts;
+    EXPECT_FALSE(ShouldStartWithEngine(facts));
+
+    ++facts.EngineStarts;
+    EXPECT_TRUE(ShouldStartWithEngine(facts));
 }
 
 TEST(TheaterPlanTests, ATrainingIsAFolderWithAnIndex)

@@ -8,6 +8,7 @@ namespace
 {
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
     using DevTools::Workbench::Theater::Type::TheaterAction;
+    using DevTools::Workbench::Theater::Type::TheaterAutoStartFacts;
     using DevTools::Workbench::Theater::Type::TheaterDecision;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
@@ -77,6 +78,9 @@ namespace DevTools::Workbench::TheaterPlan::System
     {
         if (!facts.IsPlayRequested) return { .Step = TheaterStep::Idle };
 
+        // The runs belong to the match they were loaded on: the Play never goes on in the menus of MCC or relaunches the match by itself.
+        if (facts.IsMatchEnded) return { .Action = TheaterAction::Stop, .Step = TheaterStep::Idle };
+
         if (!facts.IsMatchOnMap)
         {
             if (!facts.HasMapConfig) return { .Step = TheaterStep::WaitingForMatch };
@@ -97,6 +101,14 @@ namespace DevTools::Workbench::TheaterPlan::System
         // The ghosts are drawn from the start: they appear once the runs are loaded and the theater shows them.
         const TheaterStep step{ facts.Runs == TheaterLoadState::Loaded ? TheaterStep::Playing : TheaterStep::LoadingRuns };
         return { .Action = facts.IsDrawingGhosts ? TheaterAction::None : TheaterAction::DrawGhosts, .Step = step };
+    }
+
+    auto ShouldStartWithEngine(const TheaterAutoStartFacts& facts) -> bool
+    {
+        if (!facts.IsOptionOn || !facts.HasTraining || facts.IsPlayRequested || !facts.IsMatchRunning) return false;
+        if (facts.EngineStarts == facts.HandledStart || !facts.IsGameMapKnown) return false;
+
+        return facts.RunsMapVariant.empty() || facts.GameMapVariant.empty() || facts.RunsMapVariant == facts.GameMapVariant;
     }
 
     auto DescribeTheaterStep(TheaterStep step) -> std::string_view
