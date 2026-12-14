@@ -1,31 +1,16 @@
 #include <gtest/gtest.h>
 
 import Engine.Render.DrawCapture.Type;
-import Engine.Render.DrawCapture.State;
 import Engine.Render.DrawCapture.System;
 import std;
 
-// RE-H1, the ghosts of the theater as objects of the engine: the handles cleared in a copied datum, the file of the saved datums, and the store that says the
-// entries draw the ghosts.
+// RE-H1, the ghosts of the theater as objects of the engine: the handles cleared in a copied datum and the file of the saved datums.
 
 namespace
 {
-    using Engine::Render::DrawCapture::State::GhostFrameStore;
     using Engine::Render::DrawCapture::System::EntryInjectionService;
     using Engine::Render::DrawCapture::Type::SavedDatum;
     using Engine::Render::DrawCapture::Type::k_ObjectHeaderBytes;
-}
-
-TEST(EntryInjectionTheater, TheGhostStoreSaysWhenTheEntriesDrawTheGhosts)
-{
-    GhostFrameStore store{};
-    EXPECT_FALSE(store.IsDrawnByEntries());
-
-    store.SetDrawnByEntries(true);
-    EXPECT_TRUE(store.IsDrawnByEntries());
-
-    store.SetDrawnByEntries(false);
-    EXPECT_FALSE(store.IsDrawnByEntries());
 }
 
 TEST(EntryInjectionTheater, ClearsTheHandlesOfLiveObjectsInADatum)

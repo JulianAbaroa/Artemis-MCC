@@ -60,7 +60,6 @@ namespace
     using Engine::Capture::Oracle::State::OracleStore;
     using Bridge::Transport::System::BridgeService;
     using Engine::Render::DrawCapture::State::DrawCaptureStore;
-    using Engine::Render::DrawCapture::State::DrawRecipeStore;
     using Engine::Render::DrawCapture::State::EntryInjectionStore;
     using Engine::Render::State::RenderStore;
     using Engine::Render::System::RenderService;
@@ -79,10 +78,7 @@ export namespace DevTools::Viewer::Access::Type
         // The request and the status of the draw capture (TEMPORAL RE-G2a): the Viewer asks, the render thread captures and publishes.
         DrawCaptureStore& m_DrawCaptureStore;
 
-        // The request and the status of the recipe emission (TEMPORAL RE-G2d.B).
-        DrawRecipeStore& m_DrawRecipeStore;
-
-        // The ghosts of the theater (P6): the theater of the Viewer publishes the poses, the recipe emission draws them.
+        // The ghosts of the theater (P6): the theater of the Viewer publishes the poses, the engine path draws them (EntryInjectionService).
         GhostFrameStore& m_GhostFrameStore;
 
         // The request and the status of the render entry injection test (TEMPORAL RE-H1).
@@ -103,7 +99,7 @@ export namespace DevTools::Viewer::Access::Type
         // The hide requests of the draw capture and the object it works on (TEMPORAL RE-G2a): the Viewer gives the object, the game thread applies the hide.
         PuppetRequestStore& m_PuppetRequestStore;
 
-        // The render probe: the Viewer refreshes the render context at the points of the frame, the draw capture and the recipe read the mirror through it.
+        // The render probe: the Viewer refreshes the render context at the points of the frame, the draw capture reads the mirror through it.
         RenderProbeService& m_RenderProbeService;
         LifecycleService& m_LifecycleService;
         LifecycleStore& m_LifecycleStore;

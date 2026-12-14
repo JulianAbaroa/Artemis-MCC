@@ -13,7 +13,7 @@ import std;
 export namespace DevTools::Viewer::Theater::System
 {
     // The player of the theater (P6, Diseno/27): loads the runs of a training (its .gidx and the .gpose of the recorder) on a thread of its own, moves a clock
-    // with the real time, takes the poses of every run at that clock and gives them to the recipe emission as ghosts (GhostFrameStore). Every run starts at 0, so
+    // with the real time, takes the poses of every run at that clock and gives them to the engine path as ghosts (GhostFrameStore). Every run starts at 0, so
     // the runs play side by side, each where it was played.
     // note: OnFrame is for the render thread at Present. The load runs on its own thread and hands its result over behind a mutex. Never throws.
     class TheaterService
@@ -83,7 +83,7 @@ export namespace DevTools::Viewer::Theater::System
         // Forgets the runs and turns the ghosts off.
         auto Unload() -> void;
 
-        // Turns the ghosts of the recipe on or off, and forgets the last frame when off.
+        // Turns the ghosts on or off, and forgets the last frame when off.
         auto ShowGhosts(bool isShown) -> void;
     };
 }

@@ -14,7 +14,7 @@ export namespace DevTools::Viewer::Theater::Type
     // The runs the panel loads when nothing else is asked: the best this many of the filter.
     inline constexpr std::uint32_t k_DefaultBest{ 8 };
 
-    // The most runs the panel offers to load at once: as many ghosts as the recipe draws (k_MaxGhosts of Engine.Render.DrawCapture.Type).
+    // The most runs the panel offers to load at once: as many ghosts as the engine path draws (k_MaxGhosts of Engine.Render.DrawCapture.Type).
     inline constexpr std::uint32_t k_MaxGhostRuns{ 256 };
 
     // The slowest and the fastest speed of the player.
@@ -110,7 +110,7 @@ export namespace DevTools::Viewer::Theater::Type
         float Speed{ 1.0f };
         // Starts again at the end of the longest run.
         bool IsLoop{ true };
-        // The recipe emission draws the ghosts. Off, it goes back to the copies of the clone.
+        // The ghosts are drawn as engine objects. Off, none is drawn.
         bool IsShowGhosts{ true };
         // Each run starts when it started in the training (StartSeconds). Off, every run starts at 0.
         bool IsRealTime{ true };

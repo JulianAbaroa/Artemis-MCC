@@ -13,26 +13,6 @@ namespace
 
 namespace Engine::Render::DrawCapture::State
 {
-    auto GhostFrameStore::SetActive(bool isActive) -> void
-    {
-        m_IsActive.store(isActive, std::memory_order_release);
-    }
-
-    auto GhostFrameStore::IsActive() const -> bool
-    {
-        return m_IsActive.load(std::memory_order_acquire);
-    }
-
-    auto GhostFrameStore::SetDrawnByEntries(bool isDrawnByEntries) -> void
-    {
-        m_IsDrawnByEntries.store(isDrawnByEntries, std::memory_order_release);
-    }
-
-    auto GhostFrameStore::IsDrawnByEntries() const -> bool
-    {
-        return m_IsDrawnByEntries.load(std::memory_order_acquire);
-    }
-
     auto GhostFrameStore::Publish(GhostFrame frame) -> void
     {
         if (frame.Ghosts.size() > k_MaxGhosts) frame.Ghosts.resize(k_MaxGhosts);

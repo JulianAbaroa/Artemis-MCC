@@ -196,7 +196,7 @@ namespace
         return nullptr;
     }
 
-    // The class of each slot the draw binds, and the shadow bytes of its constant buffers of class OBJECT or DRAW (what a recipe would copy).
+    // The class of each slot the draw binds, and the shadow bytes of its constant buffers of class OBJECT or DRAW (what a copy of the draw would need).
     auto AppendClasses(std::string& text, const DrawRecord& draw, const SegmentClasses* classes, const DrawCaptureResult& result) -> void
     {
         if (classes == nullptr) return;

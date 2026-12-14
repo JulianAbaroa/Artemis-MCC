@@ -323,7 +323,6 @@ namespace Engine::Render::DrawCapture::System
     auto EntryInjectionService::Stop() -> void
     {
         m_Store.SetDrawingGhosts(false);
-        m_GhostFrameStore.SetDrawnByEntries(false);
         m_RenderModel.store(nullptr);
         m_Module.store(0);
 
@@ -1151,9 +1150,6 @@ namespace Engine::Render::DrawCapture::System
         const bool isDrawingGhosts{ m_Store.IsDrawingGhosts() };
         // Turning the ghosts off forgets the fake tables, so a fault of the engine is tried again the next time.
         if (!isDrawingGhosts && (!m_FakeHeaderArray.empty() || m_IsFakeObjectFaulted)) this->ResetFakeObject();
-
-        // While the entries draw the ghosts of the theater, the recipe draws none of them (a ghost drawn twice fights with itself in depth).
-        m_GhostFrameStore.SetDrawnByEntries(isDrawingGhosts);
 
         const bool isWanted{ isDrawingGhosts && injectionPass && m_Store.IsPassEnabled(*injectionPass) && EntryInjectionService::IsWorldPass(outer) };
         if (isWanted && !isOuter) ++m_Status.BatchCalls;

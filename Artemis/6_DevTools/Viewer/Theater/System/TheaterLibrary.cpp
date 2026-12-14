@@ -81,7 +81,7 @@ namespace
 
 namespace DevTools::Viewer::Theater::System
 {
-    // The panel never asks for more runs than the recipe can draw as ghosts.
+    // The panel never asks for more runs than the engine path can draw as ghosts.
     static_assert(k_MaxGhostRuns <= k_MaxGhosts);
 
     auto ToRunFilter(const TheaterLoadRequest& request) -> RunFilter
@@ -374,7 +374,7 @@ namespace DevTools::Viewer::Theater::System
         return std::string{ isFromGame ? game : typed };
     }
 
-    auto ChooseRecipeFlag(const ObjectiveDetails& objectives, const std::optional<Vec3>& near) -> std::uint32_t
+    auto ChooseNearestFlag(const ObjectiveDetails& objectives, const std::optional<Vec3>& near) -> std::uint32_t
     {
         // The distance from the point to the stand of a flag, the largest float when either is not known.
         const auto distanceOf = [&objectives, &near](const ObjectiveDetail& flag) -> float

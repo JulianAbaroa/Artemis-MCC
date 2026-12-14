@@ -71,25 +71,11 @@ namespace
     using Common::Engine::Type::k_NoHandle;
     using Common::Math::Type::Vec3;
     using Engine::Render::DrawCapture::System::DescribeCaptureFailure;
-    using Engine::Render::DrawCapture::System::DescribeMissingHooks;
-    using Engine::Render::DrawCapture::System::DescribeInstanceFallback;
-    using Engine::Render::DrawCapture::System::DescribeRecipeExclusion;
-    using Engine::Render::DrawCapture::System::DescribeRecipeState;
-    using Engine::Render::DrawCapture::System::DescribePassMark;
     using Engine::Render::DrawCapture::System::DescribeCaptureState;
     using Engine::Render::DrawCapture::System::IsCaptureRunning;
-    using DevTools::Viewer::Theater::System::ChooseRecipeFlag;
+    using DevTools::Viewer::Theater::System::ChooseNearestFlag;
     using Engine::Render::DrawCapture::Type::DrawCaptureFailure;
     using Engine::Render::DrawCapture::Type::DrawCaptureStatus;
-    using Engine::Render::DrawCapture::Type::DrawRecipeStatus;
-    using Engine::Render::DrawCapture::Type::RecipeExclusion;
-    using Engine::Render::DrawCapture::Type::RecipeState;
-    using Engine::Render::DrawCapture::Type::GhostPlacement;
-    using Engine::Render::DrawCapture::Type::InstanceFallback;
-    using Engine::Render::DrawCapture::Type::GpuTimingStatus;
-    using Engine::Render::DrawCapture::Type::k_MaxClones;
-    using Engine::Render::DrawCapture::Type::k_InstanceFallbackCount;
-    using Engine::Render::DrawCapture::Type::k_RecipeExclusionCount;
     using Engine::Render::DrawCapture::Type::EntryCandidate;
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
     using Engine::Render::DrawCapture::Type::InjectionPass;
@@ -100,7 +86,6 @@ namespace
     using DevTools::Viewer::Options::Type::IsFlagOn;
     using DevTools::Viewer::Options::Type::IsViewBlockInObs;
     using DevTools::Viewer::Options::Type::k_Flags;
-    using DevTools::Viewer::Options::Type::k_LayerCount;
     using DevTools::Viewer::Options::Type::k_Layers;
     using DevTools::Viewer::Options::Type::k_Scalars;
     using DevTools::Viewer::Options::Type::ViewBlockOfFlag;
@@ -222,10 +207,9 @@ namespace DevTools::Workbench::Viewer::System
 {
     ViewerUIService::ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
         InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore,
-        DrawCaptureStore& drawCaptureStore,
-        DrawRecipeStore& drawRecipeStore, EntryInjectionStore& entryInjectionStore) :
+        DrawCaptureStore& drawCaptureStore, EntryInjectionStore& entryInjectionStore) :
         m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_ObservedStore(observedStore), m_TickStore(tickStore),
-        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_PuppetRequestStore(puppetRequestStore), m_DrawCaptureStore(drawCaptureStore), m_DrawRecipeStore(drawRecipeStore),
+        m_InspectorService(inspectorService), m_DirectorStore(directorStore), m_PuppetRequestStore(puppetRequestStore), m_DrawCaptureStore(drawCaptureStore),
         m_EntryInjectionStore(entryInjectionStore)
     {
         for (const LayerInfo& info : k_Layers)
@@ -1015,7 +999,6 @@ namespace DevTools::Workbench::Viewer::System
 
         this->DrawFlag(Flag::IconTestRow);
         this->DrawDrawCapture();
-        this->DrawDrawRecipe();
         this->DrawEntryInjection();
     }
 
@@ -1034,7 +1017,7 @@ namespace DevTools::Workbench::Viewer::System
         const Players* players{ tick && tick->Players ? tick->Players.get() : nullptr };
         const Player* followed{ FindFollowed(players, m_ObservedStore.Get()) };
         return tick && tick->ObjectiveDetails
-            ? ChooseRecipeFlag(*tick->ObjectiveDetails, followed ? std::optional<Vec3>{ followed->CameraPosition } : std::nullopt) : k_NoHandle;
+            ? ChooseNearestFlag(*tick->ObjectiveDetails, followed ? std::optional<Vec3>{ followed->CameraPosition } : std::nullopt) : k_NoHandle;
     }
 
     auto ViewerUIService::DrawDrawCapture() -> void
@@ -1075,178 +1058,6 @@ namespace DevTools::Workbench::Viewer::System
         }
 
         if (!status.Path.empty()) ImGui::TextDisabled("file: %s", status.Path.c_str());
-    }
-
-    auto ViewerUIService::DrawDrawRecipe() -> void
-    {
-        ImGui::SeparatorText("Draw recipe (temporary)");
-
-        const DrawCaptureStatus capture{ m_DrawCaptureStore.GetStatus() };
-        const bool isRunning{ IsCaptureRunning(capture.State) };
-
-        ImGui::BeginDisabled(isRunning);
-        if (ImGui::Button("Capture recipe")) m_DrawCaptureStore.RequestRecipe(m_PuppetRequestStore.GetSourceBiped());
-        ImGui::EndDisabled();
-        StatusGuiService::ShowTooltip("Runs the same capture as Capture draws (the followed player, then hidden, then shown again) and makes a recipe of the draws of the player "
-            "from it. Keep the target and the camera still, and turn Hide target off first. Needs the object_hide function of the engine.");
-
-        if (ImGui::Button("Dump recipe shaders")) m_DrawRecipeStore.RequestShaderDump();
-        StatusGuiService::ShowTooltip("Writes IN1_<date>.txt in the Captures folder: for each vertex shader of the recipe its bytecode (size, hash, DXBC chunks and checksums), "
-            "its reflection and disassembly (needs d3dcompiler_47.dll in System32) and the draws that use it. The bytecode is only known for shaders created after the hook was "
-            "installed: load the map after the DLL is deployed.");
-
-        bool isEmitting{ m_DrawRecipeStore.IsEmitting() };
-        if (ImGui::Checkbox("Emit", &isEmitting)) m_DrawRecipeStore.SetEmitting(isEmitting);
-        StatusGuiService::ShowTooltip("Draws the recipe again in each frame, N times (the copies and the offset below), without the engine drawing the original for "
-            "them. Not saved. It turns itself off at a map change.");
-
-        int count{ static_cast<int>(m_DrawRecipeStore.GetCount()) };
-        if (ImGui::SliderInt("Recipe: copies", &count, 1, static_cast<int>(k_MaxClones))) m_DrawRecipeStore.SetCount(static_cast<std::uint32_t>(count));
-
-        const Vec3 offset{ m_DrawRecipeStore.GetOffset() };
-        std::array<float, 3> values{ offset.X, offset.Y, offset.Z };
-        if (ImGui::InputFloat3("Recipe: offset (wu)", values.data(), "%.2f")) m_DrawRecipeStore.SetOffset(Vec3{ .X = values[0], .Y = values[1], .Z = values[2] });
-
-        const bool isGrid{ m_DrawRecipeStore.GetPlacement() == GhostPlacement::Grid };
-        if (ImGui::RadioButton("Line", !isGrid)) m_DrawRecipeStore.SetPlacement(GhostPlacement::Line);
-        ImGui::SameLine();
-        if (ImGui::RadioButton("Grid", isGrid)) m_DrawRecipeStore.SetPlacement(GhostPlacement::Grid);
-        ImGui::SameLine();
-        ImGui::TextDisabled("placement");
-        StatusGuiService::ShowTooltip("Line: ghost i at i times the offset. Grid: ghosts on a square grid of ceil(sqrt(N)) columns on the X and Y of the "
-            "world, each cell as far from the next as the length of the X and Y of the offset. The cell 0 is the target's.");
-
-        bool isHidden{ m_DrawRecipeStore.IsHideTarget() };
-        if (ImGui::Checkbox("Hide target", &isHidden)) m_DrawRecipeStore.SetHideTarget(isHidden);
-        StatusGuiService::ShowTooltip("Asks the engine to hide the followed player while the recipe is emitted: the original disappears and the copies stay. Let go when the "
-            "emission stops.");
-
-        bool isInstanced{ m_DrawRecipeStore.IsInstanced() };
-        if (ImGui::Checkbox("Instanced", &isInstanced)) m_DrawRecipeStore.SetInstanced(isInstanced);
-        StatusGuiService::ShowTooltip("Draws the ghosts of each draw with one instanced call per batch (up to 4096 float4 of palettes per call) using the vertex shaders of the "
-            "game patched to read the palette of their instance, instead of a call per ghost. A draw that cannot be patched (no bytecode, refused patch, refused by the device) "
-            "goes the old way and is counted below. Off by default. Not saved.");
-
-        const DrawRecipeStatus status{ m_DrawRecipeStore.GetStatus() };
-        const std::string_view state{ DescribeRecipeState(status.State) };
-
-        if (status.HasRecipe)
-        {
-            // The flag that a ghost carries is not in the recipe of a bot: it is captured on its own and added to the recipe (its pole, and its cloth pinned to node 0, P8)
-            const std::uint32_t flag{ this->ChooseFlagInView() };
-            const bool isCapturing{ IsCaptureRunning(m_DrawCaptureStore.GetStatus().State) };
-
-            DisabledScope disabled{ isCapturing || flag == k_NoHandle, "A capture is running, or no flag is on its stand or dropped in this match." };
-            if (ImGui::Button("Add flag to recipe")) m_DrawCaptureStore.RequestRecipeAddition(flag);
-            disabled.Tooltip("Captures the flag nearest to the camera (on its stand, else dropped) and adds its draws to the recipe, so the ghosts that carry one draw its pole. "
-                "Keep the flag in view and the camera still; Hide target off.");
-        }
-
-        if (!status.Note.empty()) ImGui::TextDisabled("%s", status.Note.c_str());
-        ImGui::TextDisabled("recipe %.*s: %u draws, %llu bytes of copies%s", static_cast<int>(state.size()), state.data(), status.Draws,
-            static_cast<unsigned long long>(status.CopyBytes), status.IsTargetHidden ? ", target hidden" : "");
-
-        for (std::size_t i{ 0 }; i < status.Shapes.size(); ++i)
-        {
-            const auto& shape{ status.Shapes[i] };
-            const std::string_view pass{ DescribePassMark(shape.Pass) };
-            ImGui::PushID(static_cast<int>(i));
-
-            bool isShapeOn{ shape.IsEnabled };
-            if (ImGui::Checkbox("emit", &isShapeOn)) m_DrawRecipeStore.SetShapeEnabled(static_cast<std::uint32_t>(i), isShapeOn);
-            ImGui::SameLine();
-            ImGui::TextDisabled("shape %zu (%.*s): rtv %u dsv %u %ux%u, %u draws, %u live slots, %u copied slots, %u emissions", i, static_cast<int>(pass.size()), pass.data(),
-                shape.TargetFormat, shape.DepthFormat, shape.Width, shape.Height, shape.Draws, shape.LiveSlots, shape.CopiedSlots, shape.Emissions);
-
-            if (ImGui::TreeNode("draws"))
-            {
-                for (std::size_t draw{ 0 }; draw < shape.List.size(); ++draw)
-                {
-                    const auto& item{ shape.List[draw] };
-                    ImGui::PushID(static_cast<int>(draw));
-
-                    bool isDrawOn{ item.IsEnabled };
-                    if (ImGui::Checkbox("##draw", &isDrawOn)) m_DrawRecipeStore.SetDrawEnabled(static_cast<std::uint32_t>(i), static_cast<std::uint32_t>(draw), isDrawOn);
-                    ImGui::SameLine();
-                    bool isOldPath{ item.IsOldPath };
-                    if (ImGui::Checkbox("old path##old", &isOldPath)) m_DrawRecipeStore.SetDrawOldPath(static_cast<std::uint32_t>(i), static_cast<std::uint32_t>(draw), isOldPath);
-                    ImGui::SameLine();
-                    ImGui::TextDisabled("%zu: vs %llx (%s) ps %llx blend %llx count %u", draw, static_cast<unsigned long long>(item.VertexShader),
-                        item.HasBytecode ? "bytecode" : "no bytecode", static_cast<unsigned long long>(item.PixelShader), static_cast<unsigned long long>(item.Blend), item.Count);
-                    ImGui::PopID();
-                }
-
-                ImGui::TreePop();
-            }
-
-            ImGui::PopID();
-        }
-
-        for (std::size_t i{ 1 }; i < k_RecipeExclusionCount; ++i)
-        {
-            if (status.Excluded[i] == 0) continue;
-
-            const std::string_view reason{ DescribeRecipeExclusion(static_cast<RecipeExclusion>(i)) };
-            ImGui::TextDisabled("excluded: %u (%.*s)", status.Excluded[i], static_cast<int>(reason.size()), reason.data());
-        }
-
-        if (status.MissingHooks != 0)
-        {
-            const std::string missing{ DescribeMissingHooks(status.MissingHooks) };
-            ImGui::TextDisabled("missing hooks (the emission refuses to run): %s", missing.c_str());
-        }
-
-        if (status.OutOfShapeDraws > 0) ImGui::TextDisabled("draws of the target in shapes that cannot be emitted: %u", status.OutOfShapeDraws);
-
-        if (status.State == RecipeState::Emitting || status.EmissionsPerFrame > 0.0f)
-        {
-            ImGui::TextDisabled("per frame: %.1f emissions, %.0f draws, %.0f skipped, %.0f with no set, %.1f srv hazards skipped, %.0f us (%.2f us per draw)",
-                status.EmissionsPerFrame, status.DrawsPerFrame, status.SkippedPerFrame, status.NoSetPerFrame, status.SrvHazardsPerFrame, status.MicrosecondsPerFrame,
-                status.MicrosecondsPerDraw);
-        }
-
-        if (status.State == RecipeState::Emitting || status.InstancedBatchesPerFrame > 0.0f || status.OldPathGhostDrawsPerFrame > 0.0f)
-        {
-            ImGui::TextDisabled("instancing %s: %.0f draw calls per frame, %.0f instanced batches, ghost draws %.0f instanced and %.0f old path; variants %u made, %u refused",
-                status.IsInstanced ? "on" : "off", status.DrawCallsPerFrame, status.InstancedBatchesPerFrame, status.InstancedGhostDrawsPerFrame,
-                status.OldPathGhostDrawsPerFrame, status.VariantsMade, status.VariantsRefused);
-            for (std::size_t i{ 1 }; i < k_InstanceFallbackCount; ++i)
-            {
-                if (status.FallbacksPerFrame[i] <= 0.0f) continue;
-
-                const std::string_view reason{ DescribeInstanceFallback(static_cast<InstanceFallback>(i)) };
-                ImGui::TextDisabled("  old path by fallback: %.1f draws per frame (%.*s)", status.FallbacksPerFrame[i], static_cast<int>(reason.size()), reason.data());
-            }
-        }
-
-        if (status.HasRecipe || status.Shaders.Created > 0)
-        {
-            const auto& shaders{ status.Shaders };
-            ImGui::TextDisabled("vertex shaders: hook %s, %u created (%u since the last map load), %u copies (%llu bytes), %u not kept; draws of the recipe with bytecode: %u of %u",
-                shaders.IsHooked ? "installed" : "NOT installed", shaders.Created, shaders.CreatedSinceLoad, shaders.Stored, static_cast<unsigned long long>(shaders.Bytes),
-                shaders.Dropped, status.DrawsWithBytecode, status.Draws);
-        }
-
-        if (!status.ShaderDumpPath.empty()) ImGui::TextDisabled("shader dump: %s", status.ShaderDumpPath.c_str());
-
-        const GpuTimingStatus& gpu{ status.Gpu };
-        if (status.State == RecipeState::Emitting || gpu.Samples > 0 || gpu.Counts.Disjoint > 0 || gpu.Counts.NoAnswer > 0)
-        {
-            if (!gpu.IsAvailable)
-            {
-                ImGui::TextDisabled("gpu timing: unavailable (the timestamp queries could not be created)");
-            }
-            else
-            {
-                ImGui::TextDisabled("gpu of the ghosts: %.3f ms per frame (mean of %u frames), max %.3f ms", gpu.RecipeMs, gpu.Samples, gpu.RecipeMsMax);
-                ImGui::TextDisabled("gpu of the whole frame: %.2f ms (max %.2f ms)", gpu.FrameMs, gpu.FrameMsMax);
-                ImGui::TextDisabled("per ghost (%.0f ghosts per frame): cpu %.2f us, gpu %.2f us", status.GhostsPerFrame, status.MicrosecondsPerGhost,
-                    gpu.RecipeMsPerGhost * 1000.0f);
-                ImGui::TextDisabled("gpu frames used %u, discarded: %u disjoint, %u with no answer", gpu.Counts.Used, gpu.Counts.Disjoint, gpu.Counts.NoAnswer);
-            }
-
-            ImGui::TextDisabled("gpu times are approximate: the gpu overlaps work, and the frame is the distance between two Presents (idle time under vsync included).");
-        }
     }
 
     auto ViewerUIService::DrawEntryInjection() -> void

@@ -75,18 +75,6 @@
     <ClCompile Include="Engine\DrawCaptureTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\DrawGpuTimingTests.cpp">
-      <Filter>Engine</Filter>
-    </ClCompile>
-    <ClCompile Include="Engine\DrawRecipeTests.cpp">
-      <Filter>Engine</Filter>
-    </ClCompile>
-    <ClCompile Include="Engine\DrawInstancingTests.cpp">
-      <Filter>Engine</Filter>
-    </ClCompile>
-    <ClCompile Include="Engine\DrawShaderTests.cpp">
-      <Filter>Engine</Filter>
-    </ClCompile>
     <ClCompile Include="Engine\DrawSegmentTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
@@ -543,9 +531,6 @@
     <ClCompile Include="Blam\SnapshotRecordTests.cpp">
       <Filter>Blam</Filter>
     </ClCompile>
-    <ClCompile Include="Common\DxbcTests.cpp">
-      <Filter>Common</Filter>
-    </ClCompile>
     <ClCompile Include="Common\HashTests.cpp">
       <Filter>Common</Filter>
     </ClCompile>
@@ -557,9 +542,6 @@
     </ClCompile>
     <ClCompile Include="Perception\ReplaySparseTests.cpp">
       <Filter>Perception</Filter>
-    </ClCompile>
-    <ClCompile Include="Engine\DrawTheaterGhostsTests.cpp">
-      <Filter>Engine</Filter>
     </ClCompile>
     <ClCompile Include="Engine\EntryInjectionTheaterTests.cpp">
       <Filter>Engine</Filter>

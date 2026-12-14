@@ -35,7 +35,7 @@ namespace
     using DevTools::Viewer::Theater::State::TheaterStore;
     using DevTools::Viewer::Theater::System::ChooseGhostTeam;
     using DevTools::Viewer::Theater::System::ChooseMapVariant;
-    using DevTools::Viewer::Theater::System::ChooseRecipeFlag;
+    using DevTools::Viewer::Theater::System::ChooseNearestFlag;
     using DevTools::Viewer::Theater::System::ChooseRunsMapVariant;
     using DevTools::Viewer::Theater::System::CleanPath;
     using DevTools::Viewer::Theater::System::CountPlayback;
@@ -196,21 +196,21 @@ TEST(TheaterLibraryTests, TheFlagToCaptureIsTheOneOnItsStandNearestTheCamera)
     objectives.Flags[0x100] = ObjectiveDetail{ .Handle = 0x100, .State = FlagState::Home, .HomeStand = 0x200 };
     objectives.Flags[0x101] = ObjectiveDetail{ .Handle = 0x101, .State = FlagState::Home, .HomeStand = 0x201 };
 
-    EXPECT_EQ(ChooseRecipeFlag(objectives, Vec3{ 90.0f, 0.0f, 0.0f }), 0x101u);
-    EXPECT_EQ(ChooseRecipeFlag(objectives, Vec3{ 10.0f, 0.0f, 0.0f }), 0x100u);
+    EXPECT_EQ(ChooseNearestFlag(objectives, Vec3{ 90.0f, 0.0f, 0.0f }), 0x101u);
+    EXPECT_EQ(ChooseNearestFlag(objectives, Vec3{ 10.0f, 0.0f, 0.0f }), 0x100u);
 
     // Without a camera both are as far, and the lowest handle wins so the choice does not change between frames.
-    EXPECT_EQ(ChooseRecipeFlag(objectives, std::nullopt), 0x100u);
+    EXPECT_EQ(ChooseNearestFlag(objectives, std::nullopt), 0x100u);
 
     // A carried flag is left out, and a dropped one serves only when none is home.
     objectives.Flags[0x101].State = FlagState::Carried;
     objectives.Flags[0x101].CarrierBiped = 0x300;
-    EXPECT_EQ(ChooseRecipeFlag(objectives, Vec3{ 90.0f, 0.0f, 0.0f }), 0x100u);
+    EXPECT_EQ(ChooseNearestFlag(objectives, Vec3{ 90.0f, 0.0f, 0.0f }), 0x100u);
     objectives.Flags[0x100].State = FlagState::Dropped;
-    EXPECT_EQ(ChooseRecipeFlag(objectives, Vec3{ 90.0f, 0.0f, 0.0f }), 0x100u);
+    EXPECT_EQ(ChooseNearestFlag(objectives, Vec3{ 90.0f, 0.0f, 0.0f }), 0x100u);
     objectives.Flags[0x100].State = FlagState::Carried;
-    EXPECT_EQ(ChooseRecipeFlag(objectives, std::nullopt), k_NoHandle);
-    EXPECT_EQ(ChooseRecipeFlag(ObjectiveDetails{}, std::nullopt), k_NoHandle);
+    EXPECT_EQ(ChooseNearestFlag(objectives, std::nullopt), k_NoHandle);
+    EXPECT_EQ(ChooseNearestFlag(ObjectiveDetails{}, std::nullopt), k_NoHandle);
 }
 
 TEST(TheaterLibraryTests, APastedPathLosesItsQuotesAndSpaces)

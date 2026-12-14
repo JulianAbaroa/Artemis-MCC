@@ -155,10 +155,6 @@ namespace Mod
 
             // The draw capture was stopped by the unhook of the previous engine, if there was one.
             m_Render.m_DrawCaptureService.Resume();
-            m_Render.m_DrawRecipeService.Resume();
-
-            // A map is loading: the creations of shaders are counted from here (IN.1 B).
-            m_Render.m_ShaderBytecodeStore.MarkMapLoad();
 
             // The camera of the game is built by code of the game module too: its hook goes in and out with the engine.
             m_Base.m_ObserverCameraDetour.Install();
@@ -192,9 +188,6 @@ namespace Mod
 
             // A capture in progress has the object hidden: it is stopped and the object is shown again by the game thread before the hide goes.
             m_Render.m_DrawCaptureService.Stop();
-
-            // The recipe goes off with the map: it keeps references to buffers of the engine that is being destroyed, and the hide it asked for is let go.
-            m_Render.m_DrawRecipeService.Stop();
             m_Base.m_PuppetService.ReleaseHide(k_PovReleaseTimeout);
             m_Base.m_PuppetService.Uninstall();
             m_Base.m_PlayerSpawnDetour.Uninstall();
@@ -230,11 +223,6 @@ namespace Mod
 
             // The draw methods are hooked by the vtable of the context, which is only known once the swap chain is bound (TEMPORAL RE-G2a).
             m_Render.m_DrawContextDetour.Install(frame.Context);
-        });
-
-        // The buffers of the game may be created again with the swap chain, so the recipe forgets the buffers it knows.
-        m_Render.m_RenderService.OnResize([this](const FrameContext&) {
-            m_Render.m_DrawRecipeService.RequestForget();
         });
 
         m_Base.m_LifecycleService.OnShutdown([this] {
@@ -276,9 +264,6 @@ namespace Mod
         m_Render.m_DrawContextDetour.Uninstall();
         m_Render.m_PresentDetour.Uninstall();
         m_Render.m_ResizeBuffersDetour.Uninstall();
-
-        // The render thread and the hooks are gone: the recipe lets go of its buffers and the context before the render store is cleaned up.
-        m_Render.m_DrawRecipeService.Release();
 
         m_Render.m_RenderService.Shutdown();
     }

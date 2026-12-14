@@ -39,9 +39,9 @@ export namespace DevTools::Viewer::Theater::System
     // loop on, else at 0). A length of 0 or less gives 0.
     auto WrapClock(const Blam::Runtime::Theater::Type::Clock::TheaterClock& clock, double length, bool isLoop) -> Blam::Runtime::Theater::Type::Clock::TheaterClock;
 
-    // return: The flag to add to the recipe: one at home, the one whose stand is nearest to the point (the camera of the followed player), else the lowest
+    // return: The flag the capture of the flag of the Viewer tab takes (P8): one at home, the one whose stand is nearest to the point (the camera of the followed player), else the lowest
     // handle. A dropped one only when none is at home, k_NoHandle when every flag is carried or there is none.
-    auto ChooseRecipeFlag(const Perception::Details::Type::ObjectiveDetails& objectives, const std::optional<Common::Math::Type::Vec3>& near) -> std::uint32_t;
+    auto ChooseNearestFlag(const Perception::Details::Type::ObjectiveDetails& objectives, const std::optional<Common::Math::Type::Vec3>& near) -> std::uint32_t;
 
     // return: The team of a ghost: the one of its first biped, else of its first object, k_NoTeam when it has no objects.
     auto ChooseGhostTeam(std::span<const Blam::Layout::Pose::Type::PoseObject> objects) -> std::uint8_t;

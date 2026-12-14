@@ -29,7 +29,6 @@ export namespace DevTools::Workbench::Viewer::System
         using ObservedPlayerStore = Services::Observed::State::ObservedPlayerStore;
         using PuppetRequestStore = Engine::Base::Puppet::State::PuppetRequestStore;
         using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
-        using DrawRecipeStore = Engine::Render::DrawCapture::State::DrawRecipeStore;
         using EntryInjectionStore = Engine::Render::DrawCapture::State::EntryInjectionStore;
         using TickStore = Bridge::Codec::Tick::State::TickStore;
 
@@ -51,8 +50,7 @@ export namespace DevTools::Workbench::Viewer::System
         // Builds the tooltip of each layer from the flag table.
         ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
             InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore,
-            DrawCaptureStore& drawCaptureStore,
-            DrawRecipeStore& drawRecipeStore, EntryInjectionStore& entryInjectionStore);
+            DrawCaptureStore& drawCaptureStore, EntryInjectionStore& entryInjectionStore);
         ~ViewerUIService() = default;
 
         ViewerUIService(const ViewerUIService&) = delete;
@@ -70,7 +68,6 @@ export namespace DevTools::Workbench::Viewer::System
         DirectorStore& m_DirectorStore;
         PuppetRequestStore& m_PuppetRequestStore;
         DrawCaptureStore& m_DrawCaptureStore;
-        DrawRecipeStore& m_DrawRecipeStore;
         EntryInjectionStore& m_EntryInjectionStore;
 
         // The name typed for the next New or Rename of a sequence.
@@ -135,17 +132,16 @@ export namespace DevTools::Workbench::Viewer::System
         // Draws the development options, folded by default.
         auto DrawDevelopment() -> void;
 
-        // Gives the draw capture and the draw recipe the biped the Viewer follows: the one of the observed player, else the first local player. None when
+        // Gives the draw capture the biped the Viewer follows: the one of the observed player, else the first local player. None when
         // the tick has no such player.
         auto PublishPuppetSource() -> void;
 
-        // The flag nearest to the camera of the followed player (on its stand, else dropped, ChooseRecipeFlag), which the recipe and the capture of the flag take.
+        // The flag nearest to the camera of the followed player (on its stand, else dropped, ChooseNearestFlag), which the capture of the flag takes.
         // k_NoHandle when the tick has no objectives or no such flag.
         auto ChooseFlagInView() -> std::uint32_t;
 
         // The button of the draw capture (TEMPORAL RE-G2a) with its state and the file it wrote.
         auto DrawDrawCapture() -> void;
-        auto DrawDrawRecipe() -> void;
 
         // The test of the render entry table (TEMPORAL RE-H1): the counters of the tables of the engine and the copies drawn by its model render.
         auto DrawEntryInjection() -> void;

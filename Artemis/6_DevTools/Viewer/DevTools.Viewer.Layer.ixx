@@ -119,8 +119,8 @@ export namespace DevTools::Viewer
                 [this](std::ostream& stream) { m_OptionsStore.Save(stream); },
                 [this](std::string_view key, std::string_view value) { m_OptionsStore.Load(key, value); });
 
-            // The render probe reads the render context at the exit of the opaque pass (the 3D point) and in Present, active or not: the draw capture and the
-            // recipe read the mirror through it.
+            // The render probe reads the render context at the exit of the opaque pass (the 3D point) and in Present, active or not: the draw capture reads the
+            // mirror through it.
             engine.m_RenderService.OnSceneProbe([&engine](SceneStage stage) {
                 if (stage != SceneStage::Opaque) return;
 
@@ -130,7 +130,7 @@ export namespace DevTools::Viewer
             engine.m_RenderService.OnFrame([this, &gui, &engine, &service](const FrameContext&) {
                 engine.m_RenderProbeService.Sample(engine.m_FrameClockReader.ReadOwnContext());
 
-                // The theater (P6) moves its clock and gives the recipe emission the ghosts of the frame that starts, with the Viewer active or not.
+                // The theater (P6) moves its clock and gives the engine path the ghosts of the frame that starts, with the Viewer active or not.
                 m_TheaterService.OnFrame();
 
                 // The director plays for the map that is loaded. Its file is loaded when the map changes and saved after every edit, here, so the panel

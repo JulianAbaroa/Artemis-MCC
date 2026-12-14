@@ -71,35 +71,12 @@ export namespace Engine::Render::DrawCapture::State
         // Asks for a capture of the object. Does nothing for no handle.
         auto Request(std::uint32_t target) -> void;
 
-        // Asks for a capture of the object that ends in a recipe (RE-G2d.B): the same capture, and when it is done the service puts the capture of the recipe
-        // for the emitter to take. Does nothing for no handle.
-        auto RequestRecipe(std::uint32_t target) -> void;
-
-        // P6: asks for the capture of an object to add to the recipe there is (a flag): a recipe capture whose result says IsAddition. Does nothing for no handle.
-        auto RequestRecipeAddition(std::uint32_t target) -> void;
-
-        // return: Whether the request just taken was for a recipe. The flag is taken.
-        auto TakeRecipeRequested() -> bool;
-
-        // return: Whether the recipe request just taken was an addition. The flag is taken.
-        auto TakeAdditionRequested() -> bool;
-
-        // The finished capture of a recipe, for the emitter. A new one replaces one that was not taken.
-        auto PutRecipeCapture(Engine::Render::DrawCapture::Type::RecipeCapture&& capture) -> void;
-
-        // return: The capture of a recipe if there is one, and forgets it.
-        auto TakeRecipeCapture() -> std::optional<Engine::Render::DrawCapture::Type::RecipeCapture>;
-
         // return: The object of the pending request, or nothing. The request is taken.
         auto TakeRequest() -> std::optional<std::uint32_t>;
 
         // Asks to stop the capture in progress, the object is shown again.
         auto Cancel() -> void;
         auto TakeCancel() -> bool;
-
-        // Whether a capture is in progress (started, not Done or Failed), set by the capture at each frame boundary. The clone pauses while it is.
-        auto SetRunning(bool isRunning) -> void;
-        auto IsRunning() const -> bool;
 
         // The mode the draw hooks work in, set by the capture at each frame boundary.
         auto SetMode(DrawCaptureMode mode) -> void;
@@ -119,14 +96,10 @@ export namespace Engine::Render::DrawCapture::State
         static inline thread_local bool s_IsOverlay{ false };
 
         std::atomic<std::uint32_t> m_Request{ k_NoHandle };
-        std::atomic<bool> m_IsRecipeRequested{ false };
-        std::atomic<bool> m_IsAdditionRequested{ false };
         std::atomic<bool> m_IsCancelPending{ false };
-        std::atomic<bool> m_IsRunning{ false };
         std::atomic<DrawCaptureMode> m_Mode{ DrawCaptureMode::None };
 
         mutable std::mutex m_Mutex{};
         DrawCaptureStatus m_Status{};
-        std::optional<Engine::Render::DrawCapture::Type::RecipeCapture> m_RecipeCapture{};
     };
 }

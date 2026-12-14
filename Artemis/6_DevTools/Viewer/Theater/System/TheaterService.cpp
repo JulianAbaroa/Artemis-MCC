@@ -81,7 +81,7 @@ namespace DevTools::Viewer::Theater::System
         m_Clock.Speed = std::clamp(static_cast<double>(controls.Speed), static_cast<double>(k_MinSpeed), static_cast<double>(k_MaxSpeed));
         m_Clock = WrapClock(Blam::Runtime::Theater::System::Advance(m_Clock, realSeconds), length, controls.IsLoop);
 
-        // The poses are taken again only when the clock moved (or the ghosts were off): a paused run keeps the frame the recipe already has.
+        // The poses are taken again only when the clock moved (or the ghosts were off): a paused run keeps the frame the engine path already has.
         // note: Switching real time on or off moves every run, so it takes the poses again too.
         const bool isNew{ !m_PosedSeconds || *m_PosedSeconds != m_Clock.Seconds || !m_IsGhostsShown || m_IsPosedRealTime != controls.IsRealTime };
         if (isNew)
@@ -192,7 +192,6 @@ namespace DevTools::Viewer::Theater::System
         if (isShown == m_IsGhostsShown) return;
 
         m_IsGhostsShown = isShown;
-        m_GhostFrameStore.SetActive(isShown);
         if (!isShown) m_GhostFrameStore.Clear();
     }
 }

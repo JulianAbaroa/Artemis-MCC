@@ -184,7 +184,6 @@
     <ClCompile Include="Blam\TheaterTests.cpp" />
     <ClCompile Include="Bridge\TransportTests.cpp" />
     <ClCompile Include="Bridge\FlatTests.cpp" />
-    <ClCompile Include="Common\DxbcTests.cpp" />
     <ClCompile Include="Common\HashTests.cpp" />
     <ClCompile Include="Common\LogParseTests.cpp" />
     <ClCompile Include="Common\LogTests.cpp" />
@@ -210,11 +209,7 @@
     <ClCompile Include="Engine\AnnouncerTests.cpp" />
     <ClCompile Include="Engine\DrawCaptureTests.cpp" />
     <ClCompile Include="Engine\DrawCloneTests.cpp" />
-    <ClCompile Include="Engine\DrawGpuTimingTests.cpp" />
-    <ClCompile Include="Engine\DrawRecipeTests.cpp" />
     <ClCompile Include="Engine\DrawSegmentTests.cpp" />
-    <ClCompile Include="Engine\DrawInstancingTests.cpp" />
-    <ClCompile Include="Engine\DrawShaderTests.cpp" />
     <ClCompile Include="Engine\PuppetProbeTests.cpp" />
     <ClCompile Include="Engine\PovTests.cpp" />
     <ClCompile Include="Engine\ClientFrameTests.cpp" />
@@ -273,7 +268,6 @@
     <ClCompile Include="Support\Tests.Support.Replay.ixx" />
     <ClCompile Include="Support\Tests.Support.ViewProbe.ixx" />
     <ClCompile Include="Support\Tests.Support.ViewScene.ixx" />
-    <ClCompile Include="Engine\DrawTheaterGhostsTests.cpp" />
     <ClCompile Include="Engine\EntryInjectionTheaterTests.cpp" />
     <ClCompile Include="Viewer\TheaterLibraryTests.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\Type\DevTools.Viewer.Theater.Type.ixx" />

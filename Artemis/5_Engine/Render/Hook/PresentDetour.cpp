@@ -34,8 +34,6 @@ namespace Engine::Render::Hook
             // The frame boundary of the draw capture (RE-G2a), before the overlay draws of this Present.
             self->m_DrawCaptureService.OnPresent();
 
-            // The frame boundary of the recipe emission (RE-G2d.B), after the capture so it takes the recipe capture that just finished.
-            self->m_DrawRecipeService.OnPresent();
             self->m_RenderStore.EndFrame();
             self->m_RenderService.PresentFrame(swapChain);
             self->m_RenderStore.NextPresentFrame();
