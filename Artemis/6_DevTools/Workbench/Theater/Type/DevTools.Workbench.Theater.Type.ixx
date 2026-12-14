@@ -1,13 +1,7 @@
 export module DevTools.Workbench.Theater.Type;
 
-import Common.Math.Type;
 import DevTools.Viewer.Theater.Type;
 import std;
-
-namespace
-{
-    using Common::Math::Type::Vec3;
-}
 
 export namespace DevTools::Workbench::Theater::Type
 {
@@ -31,13 +25,8 @@ export namespace DevTools::Workbench::Theater::Type
         Launching,
         // No configuration is chosen and no match runs: the user starts one.
         WaitingForMatch,
-        // The match runs but no bot is alive to capture the recipe from.
-        WaitingForBot,
-        CapturingRecipe,
-        AddingFlag,
+        LoadingRuns,
         Playing,
-        // Playing, while a class of object of the runs that the recipe does not draw yet is captured from a live object in view.
-        AddingClass,
         Failed
     };
 
@@ -48,14 +37,8 @@ export namespace DevTools::Workbench::Theater::Type
         Leave,
         Launch,
         LoadRuns,
-        CaptureRecipe,
-        AddFlag,
-        // No flag can be captured now: the ghosts go without its pole.
-        SkipFlag,
-        // Emit, Hide target and Instanced of the recipe on.
-        StartEmission,
-        // Capture a class of object the runs need from a live object in view and add it to the recipe.
-        AddClass
+        // Draw the ghosts of the theater as objects of the engine (EntryInjectionStore::SetDrawingGhosts).
+        DrawGhosts
     };
 
     // Why the Theater tab stopped.
@@ -63,8 +46,7 @@ export namespace DevTools::Workbench::Theater::Type
     {
         None,
         Launch,
-        Runs,
-        Recipe
+        Runs
     };
 
     // What the Theater tab knows in a frame, read from the stores of the engine, the Viewer and its own.
@@ -84,21 +66,8 @@ export namespace DevTools::Workbench::Theater::Type
         DevTools::Viewer::Theater::Type::TheaterLoadState Runs{ DevTools::Viewer::Theater::Type::TheaterLoadState::Empty };
         // The runs of this Play were asked for.
         bool IsRunsAsked{ false };
-        bool HasRecipe{ false };
-        bool IsCaptureRunning{ false };
-        // The capture asked for before has been judged, so another may start.
-        bool IsCaptureDue{ true };
-        std::uint32_t CaptureFailures{ 0 };
-        // A bot is alive to capture the recipe from.
-        bool HasTarget{ false };
-        bool IsFlagTried{ false };
-        // A flag is on its stand or dropped.
-        bool HasFlag{ false };
-        bool IsEmitting{ false };
-        // A class of object of the runs that the recipe lacks has a live object in view (ChooseClassObject).
-        bool HasClassObject{ false };
-        // No class capture waits to be judged and the last one is k_ClassRetryDelay old.
-        bool IsClassDue{ false };
+        // The ghosts are drawn as objects of the engine.
+        bool IsDrawingGhosts{ false };
     };
 
     struct TheaterDecision
@@ -110,28 +79,6 @@ export namespace DevTools::Workbench::Theater::Type
         friend auto operator==(const TheaterDecision&, const TheaterDecision&) -> bool = default;
     };
 
-    // A live object of the match a class of object can be captured from: its handle, its class (the definition tag) and where it is.
-    struct TheaterClassObject
-    {
-        std::uint32_t Handle{ 0 };
-        std::uint32_t DefinitionTag{ 0 };
-        Vec3 Position{};
-    };
-
-    // A class of object of the runs the Theater tried to capture, and how many of those captures added nothing.
-    struct TheaterClassTry
-    {
-        std::uint32_t DefinitionTag{ 0 };
-        std::uint32_t Failures{ 0 };
-    };
-
-    // The name of a class of object, read from the tag table of the map (empty when the map had no tag of that handle).
-    struct TheaterClassName
-    {
-        std::uint32_t DefinitionTag{ 0 };
-        std::string Name{};
-    };
-
     // What the Theater tab remembers between frames while it plays. Never saved.
     struct TheaterPlay
     {
@@ -139,18 +86,6 @@ export namespace DevTools::Workbench::Theater::Type
         bool IsLeaveAsked{ false };
         std::uint32_t LaunchTries{ 0 };
         bool IsRunsAsked{ false };
-        bool IsCaptureAsked{ false };
-        std::chrono::steady_clock::time_point CaptureAskedAt{};
-        std::uint32_t CaptureFailures{ 0 };
-        bool IsFlagTried{ false };
-        // The classes of object tried this Play, the class whose capture waits to be judged (0 for none), when it was asked for, and when the live objects were
-        // last looked over for a class.
-        std::vector<TheaterClassTry> ClassTries{};
-        std::uint32_t ClassAsked{ 0 };
-        std::chrono::steady_clock::time_point ClassAskedAt{};
-        std::chrono::steady_clock::time_point ClassScanAt{};
-        // The names of the classes of the runs, each read once per Play on the map of the training.
-        std::vector<TheaterClassName> ClassNames{};
         // The recorded configuration the match is launched with, chosen at Play (ChooseMapConfig). Empty: the match the user started.
         std::string Config{};
         // The decision of the last frame, for the panel.
@@ -163,26 +98,4 @@ export namespace DevTools::Workbench::Theater::Type
 
     // Launches of the match that may fail before the tab gives up.
     inline constexpr std::uint32_t k_MaxLaunchTries{ 2 };
-
-    // Captures of the recipe that may fail before the tab gives up (the bot may be off screen at the first).
-    inline constexpr std::uint32_t k_MaxCaptureTries{ 3 };
-
-    // Captures of a class of object that may add nothing before the tab stops trying that class (the object may be hidden behind a wall).
-    inline constexpr std::uint32_t k_MaxClassTries{ 3 };
-
-    // The least time between two captures of a class while the ghosts play: each capture pauses the ghosts for a few frames.
-    inline constexpr std::chrono::milliseconds k_ClassRetryDelay{ 5000 };
-
-    // How often the live objects are looked over for a class the recipe lacks: each look reads the tag of every weapon, vehicle and biped of the match.
-    inline constexpr std::chrono::milliseconds k_ClassScanDelay{ 500 };
-
-    // An object is in view for a class capture when it is this near the camera (world units) and inside this cosine of the camera forward (about 30 degrees).
-    inline constexpr float k_ClassViewDistance{ 25.0f };
-    inline constexpr float k_ClassViewCos{ 0.866f };
-
-    // Nearer than this to the camera (world units) an object is not captured as a class: it is the one the camera follows or what it holds.
-    inline constexpr float k_ClassMinDistance{ 1.5f };
-
-    // How long after asking for a capture its result is judged: the capture takes a few frames and the store shows the old state until it starts.
-    inline constexpr std::chrono::milliseconds k_CaptureJudgeDelay{ 1500 };
 }

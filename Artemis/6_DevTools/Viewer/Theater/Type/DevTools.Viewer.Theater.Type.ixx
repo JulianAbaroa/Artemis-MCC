@@ -1,12 +1,10 @@
 export module DevTools.Viewer.Theater.Type;
 
-import Blam.Layout.Pose.Type;
 import Blam.Runtime.Theater.Type;
 import std;
 
 namespace
 {
-    using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Runtime::Theater::Type::Run::RunOutcome;
     using Blam::Runtime::Theater::Type::Run::RunRecording;
 }
@@ -73,17 +71,6 @@ export namespace DevTools::Viewer::Theater::Type
         std::size_t Errors{ 0 };
     };
 
-    // One class of object the loaded runs draw (recipes per class, Diseno/28 sec. 2): the tag of its definition, the role it has in the runs (the first one seen:
-    // the biped, a weapon or armor ability it holds, what it rides, a flag) and how many runs have it at least once.
-    struct TheaterClass
-    {
-        std::uint32_t DefinitionTag{ 0 };
-        PoseRole Role{ PoseRole::Biped };
-        std::uint32_t Runs{ 0 };
-
-        friend auto operator==(const TheaterClass&, const TheaterClass&) -> bool = default;
-    };
-
     // What a load found: the counts of the index, the files and the filter, and the runs.
     struct TheaterSummary
     {
@@ -106,8 +93,6 @@ export namespace DevTools::Viewer::Theater::Type
         double Seconds{ 0.0 };
         // The end of the last run on the clock of the training (the longest StartSeconds plus Seconds).
         double RealSeconds{ 0.0 };
-        // The classes of object of the runs (CollectRunClasses), each one recipe of the theater.
-        std::vector<TheaterClass> Classes{};
     };
 
     // A load: the summary and the poses of its runs, in the order of the summary. Reason says why nothing was loaded.

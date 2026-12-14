@@ -163,16 +163,6 @@ namespace Engine::Base::Puppet::System
         return this->ReadMirrorMatricesIn(m_Render, handle, output);
     }
 
-    auto RenderProbeService::ReadDefinitionTag(std::uint32_t handle) -> std::uint32_t
-    {
-        const std::lock_guard<std::mutex> lock{ m_Mutex };
-        const std::optional<MirrorBlock> block{ this->FindMirrorBlock(m_Render, handle) };
-        std::uint32_t definition{ 0 };
-        if (!block || !m_Reader.ReadRaw(block->Datum + k_ObjectDefinitionTagOffset, &definition, sizeof(definition))) return 0;
-
-        return definition;
-    }
-
     auto RenderProbeService::ReadContextView(std::uintptr_t context) -> RenderContextView
     {
         return ReadContext(m_Reader, context);

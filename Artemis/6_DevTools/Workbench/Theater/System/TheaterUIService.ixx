@@ -1,16 +1,11 @@
 export module DevTools.Workbench.Theater.System;
 
 import Common.Log.System;
-import Services.Observed.State;
 import Services.Settings.State;
-import Engine.Base.Memory.System;
-import Engine.Base.Puppet.System;
 import Engine.Base.MatchSetup.System;
 import Engine.Match.State;
 import Engine.Match.System;
 import Engine.Render.DrawCapture.State;
-import Blam.MapModel.Tag.System;
-import Bridge.Codec.Tick.State;
 import DevTools.Viewer.Director.State;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Theater.State;
@@ -21,27 +16,20 @@ import std;
 export namespace DevTools::Workbench::Theater::System
 {
     // The Theater tab of the launcher (Teatro v2): pick a training of the runs folder and the recorded configuration of its map (by default the one its runs
-    // were recorded on), then Play leaves the match
-    // that runs, launches the one of the training with a bot, loads the runs, captures the recipe from the bot and the flag pole, hides the bot and draws
-    // one ghost per run. While the ghosts play, each class of object the runs draw and the recipe lacks is captured from a live object of it in view
-    // (Diseno/28 sec. 2). The controls of the player (pause, loop, real time, speed, time) and the runs follow.
+    // were recorded on), then Play leaves the match that runs, launches the one of the training with a bot, loads the runs and draws one ghost per run as
+    // objects of the engine (EntryInjectionStore). The bot is a live object of each model a spartan ghost needs, so the engine can take its datum the first
+    // time (later matches take the datums saved on disk). The controls of the player (pause, loop, real time, speed, time) and the runs follow.
     // note: Render thread. It only writes requests to the stores of the engine and the Viewer, as the panels of the Simulation and Viewer tabs do.
     class TheaterUIService
     {
     private:
         using Log = Common::Log::System::Log;
-        using ObservedPlayerStore = Services::Observed::State::ObservedPlayerStore;
         using SettingsStore = Services::Settings::State::SettingsStore;
-        using GameCameraService = Engine::Base::Memory::System::GameCameraService;
-        using RenderProbeService = Engine::Base::Puppet::System::RenderProbeService;
         using MatchSetupService = Engine::Base::MatchSetup::System::MatchSetupService;
         using MatchConfigStore = Engine::Match::State::MatchConfigStore;
         using MatchCycleStore = Engine::Match::State::MatchCycleStore;
         using MatchConfigService = Engine::Match::System::MatchConfigService;
-        using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
-        using DrawRecipeStore = Engine::Render::DrawCapture::State::DrawRecipeStore;
-        using TagResolverService = Blam::MapModel::Tag::System::TagResolverService;
-        using TickStore = Bridge::Codec::Tick::State::TickStore;
+        using EntryInjectionStore = Engine::Render::DrawCapture::State::EntryInjectionStore;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
         using TheaterPlay = DevTools::Workbench::Theater::Type::TheaterPlay;
@@ -49,10 +37,9 @@ export namespace DevTools::Workbench::Theater::System
         using TheaterUIStore = DevTools::Workbench::Theater::State::TheaterUIStore;
 
     public:
-        TheaterUIService(Log& log, const ObservedPlayerStore& observedStore, const SettingsStore& settingsStore, TickStore& tickStore, MatchConfigStore& matchConfigStore,
-            MatchConfigService& matchConfigService, MatchCycleStore& matchCycleStore, MatchSetupService& matchSetupService, DrawCaptureStore& drawCaptureStore,
-            DrawRecipeStore& drawRecipeStore, GameCameraService& gameCameraService, RenderProbeService& renderProbeService, const TagResolverService& tagResolverService,
-            const DirectorStore& directorStore, TheaterStore& theaterStore, TheaterUIStore& theaterUIStore);
+        TheaterUIService(Log& log, const SettingsStore& settingsStore, MatchConfigStore& matchConfigStore, MatchConfigService& matchConfigService,
+            MatchCycleStore& matchCycleStore, MatchSetupService& matchSetupService, EntryInjectionStore& entryInjectionStore, const DirectorStore& directorStore,
+            TheaterStore& theaterStore, TheaterUIStore& theaterUIStore);
         ~TheaterUIService() = default;
 
         TheaterUIService(const TheaterUIService&) = delete;
@@ -66,18 +53,12 @@ export namespace DevTools::Workbench::Theater::System
 
     private:
         Log& m_Log;
-        const ObservedPlayerStore& m_ObservedStore;
         const SettingsStore& m_SettingsStore;
-        TickStore& m_TickStore;
         MatchConfigStore& m_MatchConfigStore;
         MatchConfigService& m_MatchConfigService;
         MatchCycleStore& m_MatchCycleStore;
         MatchSetupService& m_MatchSetupService;
-        DrawCaptureStore& m_DrawCaptureStore;
-        DrawRecipeStore& m_DrawRecipeStore;
-        GameCameraService& m_GameCameraService;
-        RenderProbeService& m_RenderProbeService;
-        const TagResolverService& m_TagResolverService;
+        EntryInjectionStore& m_EntryInjectionStore;
         const DirectorStore& m_DirectorStore;
         TheaterStore& m_TheaterStore;
         TheaterUIStore& m_TheaterUIStore;
@@ -91,19 +72,16 @@ export namespace DevTools::Workbench::Theater::System
         // Draws the controls of the player and the runs, once they are loaded.
         auto DrawPlayback() -> void;
 
-        // Draws the classes of object of the runs: in the recipe, missing (with the captures that added nothing) or given up.
-        auto DrawClasses(const TheaterPlay& play) -> void;
-
-        // Starts a Play: forgets the runs and the emission of the last one, so the runs are read again on the map of the training.
+        // Starts a Play: forgets the runs of the last one, so the runs are read again on the map of the training.
         auto Play() -> void;
 
-        // Ends a Play: unloads the runs, stops the emission and lets the bot be seen again. The recipe stays for the next Play.
+        // Ends a Play: unloads the runs and stops drawing the ghosts. The templates and the saved datums stay for the next Play.
         auto Stop() -> void;
 
-        // Leaves a failure: the launches and the captures are counted again from 0.
+        // Leaves a failure: the launches are counted again from 0.
         auto Retry() -> void;
 
-        // Launches the match of the training with one bot to capture the recipe from.
+        // Launches the match of the training with one bot, a live spartan the templates of the ghosts are taken from.
         // return: False when the configuration cannot be read.
         auto Launch(TheaterPlay& play, const std::string& config) -> bool;
 
@@ -114,13 +92,5 @@ export namespace DevTools::Workbench::Theater::System
 
         // Asks for the runs of the training, filtered by the map variant of the game.
         auto LoadRuns() -> void;
-
-        // Reads the tag name of each class of the runs not named yet this Play, from the tag table of the map that runs.
-        // note: Once per class and Play: the resolver logs a warning for a handle it does not know.
-        auto NameClasses(TheaterPlay& play, std::span<const DevTools::Viewer::Theater::Type::TheaterClass> classes) -> void;
-
-        // return: The live objects of the tick (bipeds, vehicles, weapons, equipment) whose class is missing, with their class read from the engine.
-        // note: Reads the definition tag of each such object from its datum: called at most every k_ClassScanDelay, never every frame.
-        auto ListClassObjects(std::span<const std::uint32_t> missing) -> std::vector<DevTools::Workbench::Theater::Type::TheaterClassObject>;
     };
 }

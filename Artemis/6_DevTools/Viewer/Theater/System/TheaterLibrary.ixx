@@ -12,10 +12,6 @@ export namespace DevTools::Viewer::Theater::System
 {
     // The pieces of the theater of the Viewer (P6, Diseno/27) that do not need the game: what to load, the load itself and the ghosts of a frame.
 
-    // return: The classes of object of the runs: each definition tag (not 0) of their samples once, with the role it had the first time it was seen and how many runs
-    // have it, the most used first (ties by tag).
-    auto CollectRunClasses(std::span<const Blam::Runtime::Theater::Type::Run::RunRecording> recordings) -> std::vector<Type::TheaterClass>;
-
     // return: The filter of SelectRuns for a request: the outcome, the best N, the updates (0 does not limit that end) and the map variant by name.
     auto ToRunFilter(const Type::TheaterLoadRequest& request) -> Blam::Runtime::Theater::Type::Run::RunFilter;
 

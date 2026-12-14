@@ -26,22 +26,18 @@ namespace
     using Blam::Layout::Pose::Type::PoseObject;
     using Blam::Layout::Pose::Type::PoseReaderState;
     using Blam::Layout::Pose::Type::PoseRole;
-    using Blam::Layout::Pose::Type::QuantizedPoseObject;
     using Blam::Runtime::Theater::Type::Clock::TheaterClock;
     using Blam::Runtime::Theater::Type::Index::IndexEntry;
     using Blam::Runtime::Theater::Type::Run::RunFilter;
     using Blam::Runtime::Theater::Type::Run::RunOutcome;
     using Blam::Runtime::Theater::Type::Run::RunPhase;
     using Blam::Runtime::Theater::Type::Run::RunPose;
-    using Blam::Runtime::Theater::Type::Run::RunRecording;
-    using Blam::Runtime::Theater::Type::Run::RunSample;
     using DevTools::Viewer::Theater::State::TheaterStore;
     using DevTools::Viewer::Theater::System::ChooseGhostTeam;
     using DevTools::Viewer::Theater::System::ChooseMapVariant;
     using DevTools::Viewer::Theater::System::ChooseRecipeFlag;
     using DevTools::Viewer::Theater::System::ChooseRunsMapVariant;
     using DevTools::Viewer::Theater::System::CleanPath;
-    using DevTools::Viewer::Theater::System::CollectRunClasses;
     using DevTools::Viewer::Theater::System::CountPlayback;
     using DevTools::Viewer::Theater::System::ListPoseFiles;
     using DevTools::Viewer::Theater::System::LoadLibrary;
@@ -53,7 +49,6 @@ namespace
     using DevTools::Viewer::Theater::System::ToGhostFrame;
     using DevTools::Viewer::Theater::System::ToRunFilter;
     using DevTools::Viewer::Theater::System::WrapClock;
-    using DevTools::Viewer::Theater::Type::TheaterClass;
     using DevTools::Viewer::Theater::Type::TheaterControls;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
@@ -156,30 +151,6 @@ TEST(TheaterLibraryTests, OnlyTheRunsThatPlayBecomeGhosts)
     EXPECT_EQ(playback.Missing, 1u);
     EXPECT_EQ(playback.Ended, 1u);
     EXPECT_EQ(playback.Objects, 3u);
-}
-
-TEST(TheaterLibraryTests, TheClassesOfTheRunsAreCountedOncePerRunMostUsedFirst)
-{
-    // return: A sample with objects of these classes and roles.
-    const auto sample{ [](std::vector<std::pair<std::uint32_t, PoseRole>> objects) {
-        RunSample result{};
-        for (const auto& [tag, role] : objects) result.Objects.push_back(QuantizedPoseObject{ .Role = role, .DefinitionIndex = tag });
-        return result;
-    } };
-
-    // The first run draws its armor in two samples and picks up a weapon; the second one has the same armor and a vehicle; the third one has no object.
-    std::vector<RunRecording> runs(3);
-    runs[0].Samples = { sample({ { 0xE1000010, PoseRole::Biped } }), sample({ { 0xE1000010, PoseRole::Biped }, { 0xE1000030, PoseRole::Child } }) };
-    runs[1].Samples = { sample({ { 0xE1000010, PoseRole::Biped }, { 0xE1000020, PoseRole::Parent }, { 0, PoseRole::Child } }) };
-    runs[2].Samples = { sample({}) };
-
-    const std::vector<TheaterClass> classes{ CollectRunClasses(runs) };
-    ASSERT_EQ(classes.size(), 3u);
-    EXPECT_EQ(classes[0], (TheaterClass{ .DefinitionTag = 0xE1000010, .Role = PoseRole::Biped, .Runs = 2 }));
-    EXPECT_EQ(classes[1], (TheaterClass{ .DefinitionTag = 0xE1000020, .Role = PoseRole::Parent, .Runs = 1 }));
-    EXPECT_EQ(classes[2], (TheaterClass{ .DefinitionTag = 0xE1000030, .Role = PoseRole::Child, .Runs = 1 }));
-
-    EXPECT_TRUE(CollectRunClasses({}).empty());
 }
 
 TEST(TheaterLibraryTests, AGhostTakesTheTeamOfItsBiped)
