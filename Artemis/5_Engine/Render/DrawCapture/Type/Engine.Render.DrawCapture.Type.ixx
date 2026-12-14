@@ -4,6 +4,7 @@ module;
 
 export module Engine.Render.DrawCapture.Type;
 
+import Common.Engine.Type;
 import Common.Math.Type;
 import Blam.Layout.Object.Type;
 import std;
@@ -11,6 +12,8 @@ import std;
 namespace
 {
     using Common::Math::Type::Vec3;
+
+    using Common::Engine::Type::k_NoPalette;
 }
 
 export namespace Engine::Render::DrawCapture::Type
@@ -746,8 +749,8 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint8_t k_NoTeam{ 0xFF };
 
     // P6 of the theater (Diseno/27): the poses of the ghosts drawn in a frame, given by whoever plays the recorded runs (the Viewer) to the render thread.
-    // Most ghosts a frame holds. A frame with more keeps the first ones.
-    inline constexpr std::size_t k_MaxGhosts{ 256 };
+    // Most ghosts a frame holds. A frame with more keeps the first ones. The test of performance of the theater repeats its runs up to this many.
+    inline constexpr std::size_t k_MaxGhosts{ 4096 };
 
     // One object of a ghost: the tag of its definition (the first u32 of its datum), its node matrices in world space and
     // its team as recorded (a carried flag has the team of the flag, not the one of the player).
@@ -826,8 +829,17 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint32_t k_PalettePeakRva{ 0x4E38880 };
     inline constexpr std::uint32_t k_PaletteIndexMask{ 0x3FFFF };
 
-    // The bytes a reservation with priority may reach.
+    // The bytes a reservation may reach, without and with priority. 0x24B190 reserves the palette of an object (0x48 + 0x30 per matrix, about 3.9 KB for a
+    // spartan) without priority each frame, so about 50 spartans fit with the objects of the game: past that, 0x24A588 refuses the entry.
+    inline constexpr std::uint32_t k_PaletteLimit{ 0x30C00 };
     inline constexpr std::uint32_t k_PalettePriorityLimit{ 0x35C00 };
+
+    // The reservation of the palette cache 0x25093C rounds the bytes up to k_PaletteAlignment and gives (frame << k_PaletteFrameShift | offset).
+    inline constexpr std::uint32_t k_PaletteAlignment{ 4 };
+    inline constexpr std::uint32_t k_PaletteFrameShift{ 18 };
+
+    // The bytes of the palette cache the shared slot of the ghosts leaves free for the reservations the engine makes after it in the frame.
+    inline constexpr std::uint32_t k_PaletteHeadroom{ 0x8000 };
 
     // A palette: a u16 at +0 (the matrix count only for a model of one region: a biped of 15 regions has 1 there), the matrices of each region (s16
     // first, u16 count, the region index of the entry) from +8, at most k_MaxPaletteRegions, the matrices from +0x48 (0x29A0E4 uploads the ones of the
@@ -845,18 +857,30 @@ export namespace Engine::Render::DrawCapture::Type
 
     // The fake object (Diseno A24). 0x24A588 builds the render entry of one object (handle, distance -1.0f so it measures it from the sphere, flag 0,
     // entry, extra byte), reading the object through three slots of the thread context: the headers of the objects (+0x10), the pool of render states (+0x218) and
-    // the map from an object to its render state (+0x678). The probe points the three at tables of its own for one call, with one object at index 0x800: the pose
-    // history takes only indices under 0x800, so the fake object reads its nodes from its datum and collides with no object of the game.
+    // the map from an object to its render state (+0x678). The ghosts point the three at tables of their own for each call, with their objects at index 0x800 and
+    // up: the pose history takes only indices under 0x800, so a fake object reads its nodes from its datum and collides with no object of the game.
     inline constexpr std::uint32_t k_PrepareEntryRva{ 0x24A588 };
     inline constexpr std::uintptr_t k_ThreadContextRenderPoolOffset{ 0x218 };
     inline constexpr std::uintptr_t k_ThreadContextPoolMapOffset{ 0x678 };
     inline constexpr std::uintptr_t k_ThreadContextQueueFlagOffset{ 0x6F0 + 0x8 };
     inline constexpr std::uint32_t k_FakeObjectIndex{ 1u << 11 };
     inline constexpr std::uint32_t k_FakeObjectSalt{ 0x7A11 };
-    // One fake object for each object of each ghost, at indices 0x800 and up.
-    inline constexpr std::uint32_t k_MaxFakeObjects{ 256 };
+    // One fake object for each object of each ghost, at indices 0x800 and up. The lookups read the index of a handle as an unsigned u16, the fake objects stay
+    // under 0x8000 all the same: 30720 objects, about 5000 ghosts of 6 objects.
+    inline constexpr std::uint32_t k_MaxFakeObjects{ 0x7800 };
     inline constexpr std::uint32_t k_FakeObjectCount{ k_FakeObjectIndex + k_MaxFakeObjects };
     inline constexpr std::uint32_t k_FakePoolCapacity{ k_MaxFakeObjects };
+    static_assert(k_FakeObjectCount <= 0x8000);
+
+    // The object messaging queue of the thread context (+0x590, allocated with 0x410C bytes): an int32 count at +8, then 2048 bits, then 2048 entries of 8 bytes.
+    // On the render thread (the u8 at +0x6F8 is 0) 0x264A50 adds an entry each time 0x264BFC takes a new block of the pool of render states for an object, with no
+    // check of the count, and the count goes back to 0 only when the game thread empties the queue (0x47C370). A fake object whose block is not taken yet is
+    // prepared only while the count is under k_ObjectMessageBudget, the rest waits for a next frame. A slot of the map from an object to its render
+    // state with no block holds -1 (k_NoHandle).
+    inline constexpr std::uintptr_t k_ThreadContextObjectMessagesOffset{ 0x590 };
+    inline constexpr std::uintptr_t k_ObjectMessageCountOffset{ 0x8 };
+    inline constexpr std::int32_t k_ObjectMessageCapacity{ 2048 };
+    inline constexpr std::int32_t k_ObjectMessageBudget{ k_ObjectMessageCapacity / 2 };
     // The types of object that are units (biped, vehicle, giant): only their datum has the fields of a unit.
     // The change colors of a datum are three floats each: an entry with the color of a measured team is the team color of the copied object.
     inline constexpr std::size_t k_ChangeColorBytes{ 3 * sizeof(float) };
@@ -924,6 +948,18 @@ export namespace Engine::Render::DrawCapture::Type
 
     // The most matrices a palette of a listed entry may have, and the most entries the panel lists.
     inline constexpr std::uint32_t k_MaxPaletteMatrices{ 255 };
+    // The most bytes the palettes of one ghost object take (its palette and its second palette), so the shared slot holds any of them.
+    inline constexpr std::uint32_t k_MaxSharedPaletteBytes{ 2 * (k_PaletteMatricesOffset + k_PaletteMatrixBytes * k_MaxPaletteMatrices) };
+
+    // The palettes of a ghost object taken out of the palette cache when the ghosts share one slot of it: the bytes the entry preparation reserved, the offset in
+    // the cache they started at, and the palette indices of the entry (+0x90, +0x94) they belong to.
+    struct FakePalette
+    {
+        std::vector<std::uint8_t> Bytes{};
+        std::uint32_t Base{ 0 };
+        std::uint32_t First{ k_NoPalette };
+        std::uint32_t Second{ k_NoPalette };
+    };
     inline constexpr std::size_t k_MaxEntryCandidates{ 8 };
 
     // The bytes logged at the RVA of each function of the engine called, to pin its prologue later.
@@ -1012,6 +1048,23 @@ export namespace Engine::Render::DrawCapture::Type
         Vec3 Position{};
     };
 
+    // The seconds the times of the ghosts are averaged over.
+    inline constexpr double k_TimingWindowSeconds{ 1.0 };
+
+    // The times of the ghosts averaged per frame over one window: the frames it held, the frame, the preparation (the datums of Artemis, then the engine), the
+    // calls of the model render and their time, and the ghosts and objects drawn. Milliseconds.
+    struct EntryInjectionTimings
+    {
+        std::uint32_t Frames{ 0 };
+        float FrameMilliseconds{ 0.0f };
+        float DatumMilliseconds{ 0.0f };
+        float EngineMilliseconds{ 0.0f };
+        float DrawMilliseconds{ 0.0f };
+        float ModelCalls{ 0.0f };
+        float Ghosts{ 0.0f };
+        float BuiltObjects{ 0.0f };
+    };
+
     // What the panel shows of the render entries and the ghosts, published once per frame of the engine.
     struct EntryInjectionStatus
     {
@@ -1035,6 +1088,22 @@ export namespace Engine::Render::DrawCapture::Type
         float Microseconds{ 0.0f };
         float PrepareMicroseconds{ 0.0f };
         std::uint32_t CulledObjects{ 0 };
+
+        // The parts of PrepareMicroseconds: the fake tables and the datums of the objects (Artemis), and the calls of 0x24A588 (the engine). The time since the
+        // frame before started.
+        float DatumMicroseconds{ 0.0f };
+        float EngineMicroseconds{ 0.0f };
+        float FrameMicroseconds{ 0.0f };
+
+        // The ghost objects of the frame the engine built, refused, and left for a next frame because the object messaging queue was near full. The bytes of the
+        // shared slot of the palette cache, 0 while the ghosts keep a palette each.
+        std::uint32_t BuiltObjects{ 0 };
+        std::uint32_t RefusedObjects{ 0 };
+        std::uint32_t WaitingObjects{ 0 };
+        std::uint32_t SharedPaletteBytes{ 0 };
+
+        // The times averaged over the last window of k_TimingWindowSeconds.
+        EntryInjectionTimings Averages{};
 
         // The calls of the last frame that would have drawn the ghosts but were inside a batch drawn apart (skipped), and the outer depth of the marks.
         std::uint32_t BatchCalls{ 0 };

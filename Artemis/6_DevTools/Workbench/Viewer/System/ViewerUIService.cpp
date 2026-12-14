@@ -1115,12 +1115,31 @@ namespace DevTools::Workbench::Viewer::System
         StatusGuiService::ShowTooltip("Leaves out the ghost objects outside the view of the camera the game renders the pass with (a sphere of 2 wu around the root "
             "of each object).");
 
+        bool isSharingPalette{ m_EntryInjectionStore.IsSharingPalette() };
+        if (ImGui::Checkbox("Share one palette slot", &isSharingPalette)) m_EntryInjectionStore.SetSharingPalette(isSharingPalette);
+        StatusGuiService::ShowTooltip("The palette cache of the engine (195 KB a frame, shared with the game) holds the node matrices of about 50 spartans: past "
+            "that the engine refuses the entries of the ghosts. On, each palette is taken out of the cache once the engine builds the entry and copied back into "
+            "one slot before each draw, so thousands fit. Off by default while it is measured. Not saved.");
+        ImGui::SameLine();
+        bool isLoggingTimings{ m_EntryInjectionStore.IsLoggingTimings() };
+        if (ImGui::Checkbox("Log timings", &isLoggingTimings)) m_EntryInjectionStore.SetLoggingTimings(isLoggingTimings);
+        StatusGuiService::ShowTooltip("Writes the times of the ghosts averaged over each second to the log. Not saved.");
+
         if (!status.AreFunctionsFound) ImGui::TextDisabled("The model render of the engine was not found (see the log).");
         if (!status.Note.empty()) ImGui::TextDisabled("%s", status.Note.c_str());
 
         ImGui::TextDisabled("last frame: %u model renders in %.0f us (%.2f us per render), the engine built the entries in %.0f us, %u objects culled out of view",
             status.ModelCalls, status.Microseconds, status.ModelCalls > 0 ? status.Microseconds / static_cast<float>(status.ModelCalls) : 0.0f,
             status.PrepareMicroseconds, status.CulledObjects);
+        const auto& average{ status.Averages };
+        ImGui::TextDisabled("per frame over the last second (%u frames): frame %.2f ms, %.0f ghosts, datums %.2f ms, engine preparation %.2f ms, draw %.2f ms in "
+            "%.0f model renders", average.Frames, average.FrameMilliseconds, average.Ghosts, average.DatumMilliseconds, average.EngineMilliseconds,
+            average.DrawMilliseconds, average.ModelCalls);
+        StatusGuiService::ShowTooltip("Datums: the fake tables and the copy of the datum of every ghost object (Artemis). Engine preparation: the engine builds "
+            "the entry of each object (level of detail, regions, lighting, palette). Draw: the model render of every object in every pass. The frame is the whole "
+            "frame of the game: compare it with the ghosts off.");
+        ImGui::TextDisabled("last frame: %u objects built, %u refused by the engine, %u waiting for the object messaging queue, shared palette slot %u bytes",
+            status.BuiltObjects, status.RefusedObjects, status.WaitingObjects, status.SharedPaletteBytes);
         ImGui::TextDisabled("theater: %u templates, %u ghosts with %u objects, %u objects drawn in a pass", status.Templates, status.TheaterGhosts,
             status.TheaterObjects, status.TheaterObjectsDrawn);
         ImGui::TextDisabled("theater: %u objects with no render model, %u without a template (drawn with the datum saved on disk when there is one)",

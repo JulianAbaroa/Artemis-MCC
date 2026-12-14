@@ -1,5 +1,6 @@
 export module Engine.Render.DrawCapture.System:InjectionService;
 
+import Common.Engine.Type;
 import Common.Log.System;
 import Common.Math.Type;
 import Services.Settings.State;
@@ -8,6 +9,11 @@ import Engine.Base.Memory.System;
 import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.State;
 import std;
+
+namespace
+{
+    using Common::Engine::Type::k_NoPalette;
+}
 
 export namespace Engine::Render::DrawCapture::System
 {
@@ -40,6 +46,8 @@ export namespace Engine::Render::DrawCapture::System
 
         using EntryCandidate = Engine::Render::DrawCapture::Type::EntryCandidate;
         using EntryInjectionStatus = Engine::Render::DrawCapture::Type::EntryInjectionStatus;
+        using EntryInjectionTimings = Engine::Render::DrawCapture::Type::EntryInjectionTimings;
+        using FakePalette = Engine::Render::DrawCapture::Type::FakePalette;
         using EntryTemplate = Engine::Render::DrawCapture::Type::EntryTemplate;
         using GhostFrame = Engine::Render::DrawCapture::Type::GhostFrame;
         using TargetSources = Engine::Render::DrawCapture::Type::TargetSources;
@@ -108,6 +116,13 @@ export namespace Engine::Render::DrawCapture::System
         // return: The datums of the bytes of the file, or none when the magic or the version is not the one of k_SavedDatumFile or a datum goes past the end.
         static auto DecodeSavedDatums(std::span<const std::uint8_t> bytes) -> std::optional<std::vector<SavedDatum>>;
 
+        // return: The palette index of the shared slot for a palette index of a ghost object, taken out of the cache from the offset base: the slot plus the
+        // offset of the palette past the base. k_NoPalette for k_NoPalette or a palette before the base.
+        static auto RebasePalette(std::uint32_t index, std::uint32_t base, std::uint32_t slot) -> std::uint32_t;
+
+        // return: The times of a window per frame: each sum over its count of frames (Frames is kept). All 0 for a window with no frame.
+        static auto AverageTimings(const EntryInjectionTimings& sum) -> EntryInjectionTimings;
+
     private:
         Log& m_Log;
         AOBService& m_AOBService;
@@ -133,6 +148,12 @@ export namespace Engine::Render::DrawCapture::System
         // The outer depth of the marks of the entry table (the lowest seen).
         std::optional<std::int32_t> m_OuterMarkDepth{};
 
+        // When the frame in progress started, the sums of the window of times in progress, when it started, and the averages of the last window.
+        std::optional<std::chrono::steady_clock::time_point> m_FrameStart{};
+        EntryInjectionTimings m_TimingSum{};
+        std::optional<std::chrono::steady_clock::time_point> m_TimingWindowStart{};
+        EntryInjectionTimings m_Averages{};
+
         // The theater: the templates (by pointer, the models point at them), what each definition of a ghost object resolved to, the last frame of ghosts, what
         // it was counted from and what the count found.
         std::vector<std::unique_ptr<EntryTemplate>> m_Templates{};
@@ -149,6 +170,9 @@ export namespace Engine::Render::DrawCapture::System
 
         // Publishes the status of the frame that ended and starts the one of the frame number.
         auto StartFrame(std::uint32_t frame) -> void;
+
+        // Adds the times of the frame that ended to the window, and when the window is over, averages it for the panel and the log.
+        auto AddTimings(std::chrono::steady_clock::time_point now) -> void;
 
         // return: The visible entries with a palette among the used ones, the most matrices first (all of them, the panel keeps k_MaxEntryCandidates).
         auto ScanCandidates(std::uintptr_t module, std::uint16_t used) const -> std::vector<EntryCandidate>;
@@ -187,6 +211,13 @@ export namespace Engine::Render::DrawCapture::System
         auto DrawFakeObjects(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags) -> void;
         auto ResetFakeObject() -> void;
 
+        // The ghosts in one slot of the palette cache (EntryInjectionStore::IsSharingPalette). TakePalette copies what the entry preparation of the slot reserved
+        // in the cache since the offset before and gives it back to the cache, and keeps the copy of an earlier frame when the engine reused it. ReservePalette
+        // reserves bytes of the cache for the frame as 0x25093C does, leaving k_PaletteHeadroom to the engine.
+        // return: Whether the palettes of the entry are kept, and the index of the reserved bytes or k_NoPalette.
+        auto TakePalette(std::uintptr_t module, std::uint32_t slot, std::int32_t before, const std::uint8_t* entry) -> bool;
+        auto ReservePalette(std::uintptr_t module, std::uint32_t bytes) const -> std::uint32_t;
+
         // The datums kept on disk (k_SavedDatumFile), by mode tag. They are read once, the first time a ghost is built as an object. Each new datum copy of a
         // template is added and the file written again. A ghost whose model has no template takes the saved datum of its mode when the counts of the layout match.
         auto LoadSavedDatums() -> void;
@@ -203,6 +234,10 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<std::uint32_t> m_FakePoolBits{};
         std::vector<std::uint32_t> m_FakePoolMap{};
         std::vector<std::vector<std::uint8_t>> m_FakeDatums{};
+        std::vector<FakePalette> m_FakePalettes{};
+        // Whether the frame prepared shares one slot of the palette cache, and its index.
+        bool m_IsPaletteShared{ false };
+        std::uint32_t m_SharedPalette{ k_NoPalette };
         std::vector<std::uint8_t> m_FakeEntries{};
         std::vector<Vec3> m_FakeRoots{};
         std::uint32_t m_FakeEntryFrame{ 0 };

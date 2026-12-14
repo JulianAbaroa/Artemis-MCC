@@ -45,6 +45,26 @@ namespace Engine::Render::DrawCapture::State
         return m_IsCulling.load(std::memory_order_relaxed);
     }
 
+    auto EntryInjectionStore::SetSharingPalette(bool isSharingPalette) -> void
+    {
+        m_IsSharingPalette.store(isSharingPalette, std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::IsSharingPalette() const -> bool
+    {
+        return m_IsSharingPalette.load(std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::SetLoggingTimings(bool isLoggingTimings) -> void
+    {
+        m_IsLoggingTimings.store(isLoggingTimings, std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::IsLoggingTimings() const -> bool
+    {
+        return m_IsLoggingTimings.load(std::memory_order_relaxed);
+    }
+
     auto EntryInjectionStore::RequestTemplateReset() -> void
     {
         m_IsTemplateResetRequested.store(true, std::memory_order_release);

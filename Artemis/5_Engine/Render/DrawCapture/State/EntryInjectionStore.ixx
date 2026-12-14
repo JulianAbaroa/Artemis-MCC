@@ -14,7 +14,8 @@ namespace
 export namespace Engine::Render::DrawCapture::State
 {
     // What the render entries (RE-H1) share between the panel and the render thread: whether the ghosts of the theater are drawn as objects of the engine, in
-    // which passes, whether they are culled, the requests of the panel, and the status of the last frame.
+    // which passes, whether they are culled, whether they share one slot of the palette cache, whether their times are logged, the requests of the panel, and
+    // the status of the last frame.
     // note: The requests are atomics, read by the pass list hook without a lock. The status has a mutex. Nothing here is saved in the settings.
     class EntryInjectionStore
     {
@@ -36,6 +37,15 @@ export namespace Engine::Render::DrawCapture::State
         // Leaves out the ghost objects outside the view of the camera the pass draws with. On by default.
         auto SetCulling(bool isCulling) -> void;
         auto IsCulling() const -> bool;
+
+        // Draws the ghosts with one slot of the palette cache for all of them: each palette is taken out of the cache after the engine builds the entry and copied
+        // back into the slot before each draw, so the cache no longer limits them to about 50 spartans. Off by default.
+        auto SetSharingPalette(bool isSharingPalette) -> void;
+        auto IsSharingPalette() const -> bool;
+
+        // Writes the times of the ghosts averaged over each window of k_TimingWindowSeconds to the log. Off by default.
+        auto SetLoggingTimings(bool isLoggingTimings) -> void;
+        auto IsLoggingTimings() const -> bool;
 
         // Asks to forget the templates of the theater, so they are taken again from the entries of the game. The render thread takes the request.
         auto RequestTemplateReset() -> void;
@@ -59,6 +69,8 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<bool> m_IsTemplateResetRequested{ false };
         std::atomic<std::uint8_t> m_Passes{ k_DefaultInjectionPasses };
         std::atomic<bool> m_IsCulling{ true };
+        std::atomic<bool> m_IsSharingPalette{ false };
+        std::atomic<bool> m_IsLoggingTimings{ false };
 
         mutable std::mutex m_Mutex{};
         EntryInjectionStatus m_Status{};

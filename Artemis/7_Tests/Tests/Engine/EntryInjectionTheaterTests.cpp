@@ -4,11 +4,13 @@ import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.System;
 import std;
 
-// RE-H1, the ghosts of the theater as objects of the engine: the handles cleared in a copied datum and the file of the saved datums.
+// RE-H1, the ghosts of the theater as objects of the engine: the handles cleared in a copied datum, the file of the saved datums, the palettes moved to the
+// shared slot and the times averaged per frame.
 
 namespace
 {
     using Engine::Render::DrawCapture::System::EntryInjectionService;
+    using Engine::Render::DrawCapture::Type::EntryInjectionTimings;
     using Engine::Render::DrawCapture::Type::SavedDatum;
     using Engine::Render::DrawCapture::Type::k_ObjectHeaderBytes;
 }
@@ -66,4 +68,31 @@ TEST(EntryInjectionTheater, SavedDatumsReadBackAsWritten)
     std::vector<std::uint8_t> otherMagic{ bytes };
     otherMagic[0] = 0;
     EXPECT_FALSE(EntryInjectionService::DecodeSavedDatums(otherMagic).has_value());
+}
+
+TEST(EntryInjectionTheater, PalettesMoveToTheSharedSlotAtTheSameDistance)
+{
+    // A palette reserved at offset 0x1200 of frame 5, taken out from base 0x1200, and its second palette 0x400 bytes after it, into the slot at 0x9000 of frame 6.
+    const std::uint32_t slot{ 6u << 18 | 0x9000u };
+    EXPECT_EQ(EntryInjectionService::RebasePalette(5u << 18 | 0x1200u, 0x1200, slot), slot);
+    EXPECT_EQ(EntryInjectionService::RebasePalette(5u << 18 | 0x1600u, 0x1200, slot), slot + 0x400u);
+    EXPECT_EQ(EntryInjectionService::RebasePalette(0xFFFFFFFFu, 0x1200, slot), 0xFFFFFFFFu);
+    EXPECT_EQ(EntryInjectionService::RebasePalette(5u << 18 | 0x1000u, 0x1200, slot), 0xFFFFFFFFu);
+}
+
+TEST(EntryInjectionTheater, TimingsAreAveragedPerFrame)
+{
+    const EntryInjectionTimings sum{ .Frames = 4, .FrameMilliseconds = 66.0f, .DatumMilliseconds = 8.0f, .EngineMilliseconds = 20.0f, .DrawMilliseconds = 12.0f,
+        .ModelCalls = 400.0f, .Ghosts = 128.0f, .BuiltObjects = 768.0f };
+    const EntryInjectionTimings average{ EntryInjectionService::AverageTimings(sum) };
+    EXPECT_EQ(average.Frames, 4u);
+    EXPECT_FLOAT_EQ(average.FrameMilliseconds, 16.5f);
+    EXPECT_FLOAT_EQ(average.DatumMilliseconds, 2.0f);
+    EXPECT_FLOAT_EQ(average.EngineMilliseconds, 5.0f);
+    EXPECT_FLOAT_EQ(average.DrawMilliseconds, 3.0f);
+    EXPECT_FLOAT_EQ(average.ModelCalls, 100.0f);
+    EXPECT_FLOAT_EQ(average.Ghosts, 32.0f);
+    EXPECT_FLOAT_EQ(average.BuiltObjects, 192.0f);
+
+    EXPECT_EQ(EntryInjectionService::AverageTimings(EntryInjectionTimings{}).FrameMilliseconds, 0.0f);
 }

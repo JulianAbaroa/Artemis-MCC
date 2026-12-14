@@ -72,6 +72,15 @@ namespace
     using Engine::Render::DrawCapture::Type::k_PrepareEntryRva;
     using Engine::Render::DrawCapture::Type::k_ThreadContextPoolMapOffset;
     using Engine::Render::DrawCapture::Type::k_ThreadContextQueueFlagOffset;
+    using Engine::Render::DrawCapture::Type::k_ThreadContextObjectMessagesOffset;
+    using Engine::Render::DrawCapture::Type::k_ObjectMessageCountOffset;
+    using Engine::Render::DrawCapture::Type::k_ObjectMessageBudget;
+    using Engine::Render::DrawCapture::Type::k_MaxSharedPaletteBytes;
+    using Engine::Render::DrawCapture::Type::k_PaletteAlignment;
+    using Engine::Render::DrawCapture::Type::k_PaletteFrameShift;
+    using Engine::Render::DrawCapture::Type::k_PaletteHeadroom;
+    using Engine::Render::DrawCapture::Type::k_PaletteLimit;
+    using Engine::Render::DrawCapture::Type::k_TimingWindowSeconds;
     using Engine::Render::DrawCapture::Type::k_ThreadContextRenderPoolOffset;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Layout::Object::Type::Constant::k_DataArrayCapacity;
@@ -361,6 +370,11 @@ namespace Engine::Render::DrawCapture::System
             m_PeakPaletteOffset = 0;
         }
 
+        const steady_clock::time_point now{ steady_clock::now() };
+        if (m_FrameStart) m_Status.FrameMicroseconds = duration<float, micro>(now - *m_FrameStart).count();
+        m_FrameStart = now;
+        this->AddTimings(now);
+
         m_Status.IsHooked = m_IsHooked.load();
         m_Status.AreFunctionsFound = m_RenderModel.load() != nullptr;
         m_Status.PeakEntriesUsed = m_PeakEntriesUsed;
@@ -375,6 +389,57 @@ namespace Engine::Render::DrawCapture::System
         m_Status.Candidates = std::move(candidates);
         m_Status.VisibleEntries = visible;
         m_Frame = frame;
+    }
+
+    auto EntryInjectionService::AddTimings(steady_clock::time_point now) -> void
+    {
+        // The first frame has no frame before it to be timed from.
+        if (m_Status.FrameMicroseconds > 0.0f)
+        {
+            ++m_TimingSum.Frames;
+            m_TimingSum.FrameMilliseconds += m_Status.FrameMicroseconds / 1000.0f;
+            m_TimingSum.DatumMilliseconds += m_Status.DatumMicroseconds / 1000.0f;
+            m_TimingSum.EngineMilliseconds += m_Status.EngineMicroseconds / 1000.0f;
+            m_TimingSum.DrawMilliseconds += m_Status.Microseconds / 1000.0f;
+            m_TimingSum.ModelCalls += static_cast<float>(m_Status.ModelCalls);
+            m_TimingSum.Ghosts += static_cast<float>(m_Status.TheaterGhosts);
+            m_TimingSum.BuiltObjects += static_cast<float>(m_Status.BuiltObjects);
+        }
+
+        if (!m_TimingWindowStart) m_TimingWindowStart = now;
+        if (duration<double>(now - *m_TimingWindowStart).count() >= k_TimingWindowSeconds)
+        {
+            m_Averages = EntryInjectionService::AverageTimings(m_TimingSum);
+            m_TimingSum = EntryInjectionTimings{};
+            m_TimingWindowStart = now;
+
+            if (m_Store.IsLoggingTimings() && m_Averages.Frames > 0)
+            {
+                m_Log.Message("[EntryInjectionService] INFO: Timings per frame over {} frames: frame {:.2f} ms, {:.0f} ghosts with {:.0f} objects built, datums "
+                    "{:.2f} ms, engine preparation {:.2f} ms, draw {:.2f} ms in {:.0f} model renders.", m_Averages.Frames, m_Averages.FrameMilliseconds,
+                    m_Averages.Ghosts, m_Averages.BuiltObjects, m_Averages.DatumMilliseconds, m_Averages.EngineMilliseconds, m_Averages.DrawMilliseconds,
+                    m_Averages.ModelCalls);
+            }
+        }
+
+        m_Status.Averages = m_Averages;
+    }
+
+    auto EntryInjectionService::AverageTimings(const EntryInjectionTimings& sum) -> EntryInjectionTimings
+    {
+        if (sum.Frames == 0) return EntryInjectionTimings{};
+
+        const auto frames{ static_cast<float>(sum.Frames) };
+        return EntryInjectionTimings{ .Frames = sum.Frames, .FrameMilliseconds = sum.FrameMilliseconds / frames, .DatumMilliseconds = sum.DatumMilliseconds / frames,
+            .EngineMilliseconds = sum.EngineMilliseconds / frames, .DrawMilliseconds = sum.DrawMilliseconds / frames, .ModelCalls = sum.ModelCalls / frames,
+            .Ghosts = sum.Ghosts / frames, .BuiltObjects = sum.BuiltObjects / frames };
+    }
+
+    auto EntryInjectionService::RebasePalette(std::uint32_t index, std::uint32_t base, std::uint32_t slot) -> std::uint32_t
+    {
+        if (index == k_NoPalette || (index & k_PaletteIndexMask) < base) return k_NoPalette;
+
+        return slot + ((index & k_PaletteIndexMask) - base);
     }
 
     auto EntryInjectionService::ScanCandidates(std::uintptr_t module, std::uint16_t used) const -> std::vector<EntryCandidate>
@@ -596,6 +661,9 @@ namespace Engine::Render::DrawCapture::System
         m_FakePoolBits.clear();
         m_FakePoolMap.clear();
         m_FakeDatums.clear();
+        m_FakePalettes.clear();
+        m_IsPaletteShared = false;
+        m_SharedPalette = k_NoPalette;
         m_FakeEntries.clear();
         m_FakeRoots.clear();
         m_FakeEntryFrame = 0;
@@ -763,6 +831,7 @@ namespace Engine::Render::DrawCapture::System
             m_FakePoolBits.assign((k_FakePoolCapacity + 31) / 32, 0);
             m_FakePoolMap.assign(k_FakeObjectCount, 0xFFFFFFFF);
             m_FakeDatums.resize(k_MaxFakeObjects);
+            m_FakePalettes.resize(k_MaxFakeObjects);
 
             SetDataArray(m_FakeHeaderArray, static_cast<std::int32_t>(k_FakeObjectCount), static_cast<std::int32_t>(k_FakeObjectCount), m_FakeHeaders.data(), m_FakeHeaderBits.data());
             SetDataArray(m_FakePoolArray, static_cast<std::int32_t>(k_FakePoolCapacity), 0, m_FakePool.data(), m_FakePoolBits.data());
@@ -858,10 +927,11 @@ namespace Engine::Render::DrawCapture::System
     auto EntryInjectionService::PrepareFakeObjects(std::uintptr_t module) -> void
     {
         const steady_clock::time_point start{ steady_clock::now() };
-        const auto timed{ [this, start]() { m_Status.PrepareMicroseconds = duration<float, micro>(steady_clock::now() - start).count(); } };
         m_FakeEntryFrame = m_Frame;
         m_FakeEntries.clear();
         m_FakeRoots.clear();
+        m_IsPaletteShared = m_Store.IsSharingPalette();
+        m_SharedPalette = k_NoPalette;
 
         const auto prepare{ reinterpret_cast<PrepareEntryFunction>(m_PrepareEntry.load()) };
         if (prepare == nullptr || m_TlsIndex == nullptr)
@@ -905,27 +975,49 @@ namespace Engine::Render::DrawCapture::System
             if (this->BuildFakeObject(slot, *objects[slot])) slots.push_back(slot);
         }
 
+        const steady_clock::time_point engineStart{ steady_clock::now() };
+        m_Status.DatumMicroseconds = duration<float, micro>(engineStart - start).count();
+
         const std::array<std::uintptr_t, 3> tables{ reinterpret_cast<std::uintptr_t>(m_FakeHeaderArray.data()), reinterpret_cast<std::uintptr_t>(m_FakePoolArray.data()),
             reinterpret_cast<std::uintptr_t>(m_FakePoolMap.data()) };
+        const auto messages{ ReadValue<std::uintptr_t>(context + k_ThreadContextObjectMessagesOffset) };
         std::uint32_t built{ 0 };
         std::uint32_t refused{ 0 };
+        std::uint32_t waiting{ 0 };
+        std::uint32_t sharedBytes{ 0 };
         for (const std::uint32_t slot : slots)
         {
             std::uint8_t* entry{ m_FakeEntries.data() + static_cast<std::size_t>(slot) * k_RenderEntryStride };
+
+            // An object whose block of render state is not taken yet adds an entry to the object messaging queue, which has no check of its count: past the
+            // budget it waits for a next frame (the queue is emptied by the game thread).
+            const bool isNewBlock{ m_FakePoolMap[k_FakeObjectIndex + slot] == k_NoHandle };
+            if (isNewBlock && messages != 0 && ReadValue<std::int32_t>(messages + k_ObjectMessageCountOffset) >= k_ObjectMessageBudget)
+            {
+                ++waiting;
+                continue;
+            }
+
             std::array<std::uintptr_t, 3> fault{};
             const std::uint32_t handle{ k_FakeObjectSalt << 16 | (k_FakeObjectIndex + slot) };
+            const auto paletteOffset{ ReadValue<std::int32_t>(module + k_PaletteOffsetRva) };
             const std::int32_t result{ CallPrepareEntry(prepare, context, tables, handle, entry, fault) };
-            if (result > 0)
+            const bool isPaletteKept{ result > 0 && (!m_IsPaletteShared || this->TakePalette(module, slot, paletteOffset, entry)) };
+            // A refused entry may have reserved a palette before it failed: the shared ghosts give it back too.
+            if (m_IsPaletteShared && result >= 0) WriteValue<std::int32_t>(module + k_PaletteOffsetRva, paletteOffset);
+
+            if (isPaletteKept)
             {
                 const std::uint32_t none{ 0xFFFFFFFF };
                 std::memcpy(entry + k_EntryObjectHandleOffset, &none, sizeof(none));
+                if (m_IsPaletteShared) sharedBytes = (std::max)(sharedBytes, static_cast<std::uint32_t>(m_FakePalettes[slot].Bytes.size()));
                 ++built;
                 continue;
             }
 
             // An entry the engine did not build is left empty (no render state), so it is not drawn.
             std::memset(entry, 0, k_RenderEntryStride);
-            if (result == 0)
+            if (result >= 0)
             {
                 ++refused;
                 continue;
@@ -937,9 +1029,22 @@ namespace Engine::Render::DrawCapture::System
             break;
         }
 
-        timed();
+        // The slot holds the largest palettes of the frame, each object copies its own into it before it is drawn.
+        if (m_IsPaletteShared && sharedBytes > 0)
+        {
+            m_SharedPalette = this->ReservePalette(module, sharedBytes);
+            if (m_SharedPalette != k_NoPalette) m_Status.SharedPaletteBytes = sharedBytes;
+        }
+
+        const steady_clock::time_point end{ steady_clock::now() };
+        m_Status.EngineMicroseconds = duration<float, micro>(end - engineStart).count();
+        m_Status.PrepareMicroseconds = duration<float, micro>(end - start).count();
+        m_Status.BuiltObjects = built;
+        m_Status.RefusedObjects = refused;
+        m_Status.WaitingObjects = waiting;
         m_Status.FakeObjectNote = std::format("{} of {} ghost objects built by the engine ({} with a datum saved on disk), {} without a datum copy or with nodes "
-            "that do not fit, {} refused{}.", built, objects.size(), m_SavedDatumUses, objects.size() - slots.size(), refused,
+            "that do not fit, {} refused, {} waiting for the object messaging queue{}{}.", built, objects.size(), m_SavedDatumUses, objects.size() - slots.size(),
+            refused, waiting, m_IsPaletteShared && sharedBytes > 0 && m_SharedPalette == k_NoPalette ? ", no room in the palette cache for the shared slot" : "",
             m_IsFakeObjectFaulted ? ", stopped by a fault (see the log)" : "");
 
         if (m_IsFakeObjectLogged) return;
@@ -988,6 +1093,23 @@ namespace Engine::Render::DrawCapture::System
                 continue;
             }
 
+            // The shared ghosts: the palettes of the object go back into the slot of the frame, and the entry points at them there.
+            if (m_IsPaletteShared)
+            {
+                const FakePalette& palette{ m_FakePalettes[slot] };
+                if (!palette.Bytes.empty() && m_SharedPalette == k_NoPalette) continue;
+
+                if (!palette.Bytes.empty())
+                {
+                    std::memcpy(reinterpret_cast<void*>(module + k_PaletteCacheRva + (m_SharedPalette & k_PaletteIndexMask)), palette.Bytes.data(), palette.Bytes.size());
+                }
+
+                const std::array<std::uint32_t, 2> indices{ EntryInjectionService::RebasePalette(palette.First, palette.Base, m_SharedPalette),
+                    EntryInjectionService::RebasePalette(palette.Second, palette.Base, m_SharedPalette) };
+                std::memcpy(entry + k_EntryPaletteOffset, &indices[0], sizeof(indices[0]));
+                std::memcpy(entry + k_EntrySecondPaletteOffset, &indices[1], sizeof(indices[1]));
+            }
+
             WriteValue<float>(scale, ReadValue<float>(renderState + k_RenderStateScaleOffset));
             WriteValue<float>(scale + sizeof(float), ReadValue<float>(renderState + k_RenderStateScaleOffset + sizeof(float)));
 
@@ -1002,6 +1124,46 @@ namespace Engine::Render::DrawCapture::System
         m_Status.Microseconds += duration<float, micro>(steady_clock::now() - start).count();
         m_Status.TheaterObjectsDrawn = (std::max)(m_Status.TheaterObjectsDrawn, drawn);
         m_Status.CulledObjects = culled;
+    }
+
+    auto EntryInjectionService::TakePalette(std::uintptr_t module, std::uint32_t slot, std::int32_t before, const std::uint8_t* entry) -> bool
+    {
+        FakePalette& palette{ m_FakePalettes[slot] };
+        std::uint32_t first{ 0 };
+        std::uint32_t second{ 0 };
+        std::memcpy(&first, entry + k_EntryPaletteOffset, sizeof(first));
+        std::memcpy(&second, entry + k_EntrySecondPaletteOffset, sizeof(second));
+        if (first == k_NoPalette && second == k_NoPalette)
+        {
+            palette = FakePalette{};
+            return true;
+        }
+
+        // The render state keeps the palettes it reserved in this frame of the engine: the engine reused them and reserved nothing, so the copy taken when they were
+        // reserved still holds them.
+        const auto after{ ReadValue<std::int32_t>(module + k_PaletteOffsetRva) };
+        if (after == before) return !palette.Bytes.empty() && palette.First == first && palette.Second == second;
+        if (before < 0 || after < before || static_cast<std::uint32_t>(after - before) > k_MaxSharedPaletteBytes) return false;
+
+        palette.Base = static_cast<std::uint32_t>(before);
+        palette.First = first;
+        palette.Second = second;
+        palette.Bytes.resize(static_cast<std::size_t>(after - before));
+        std::memcpy(palette.Bytes.data(), reinterpret_cast<const void*>(module + k_PaletteCacheRva + palette.Base), palette.Bytes.size());
+        return true;
+    }
+
+    auto EntryInjectionService::ReservePalette(std::uintptr_t module, std::uint32_t bytes) const -> std::uint32_t
+    {
+        const std::uint32_t aligned{ (bytes + k_PaletteAlignment - 1) & ~(k_PaletteAlignment - 1) };
+        const auto offset{ ReadValue<std::int32_t>(module + k_PaletteOffsetRva) };
+        if (offset < 0 || static_cast<std::uint32_t>(offset) + aligned + k_PaletteHeadroom > k_PaletteLimit) return k_NoPalette;
+
+        const std::uint32_t slot{ (ReadValue<std::uint32_t>(module + k_PaletteFrameRva) << k_PaletteFrameShift) | static_cast<std::uint32_t>(offset) };
+        const std::int32_t next{ offset + static_cast<std::int32_t>(aligned) };
+        WriteValue<std::int32_t>(module + k_PaletteOffsetRva, next);
+        if (ReadValue<std::int32_t>(module + k_PalettePeakRva) < next) WriteValue<std::int32_t>(module + k_PalettePeakRva, next);
+        return slot;
     }
 
     auto EntryInjectionService::ResolveTheaterModel(std::uint32_t definition) -> TheaterModel&
