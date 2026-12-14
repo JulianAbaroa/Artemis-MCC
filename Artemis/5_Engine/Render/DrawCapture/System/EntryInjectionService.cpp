@@ -67,6 +67,10 @@ namespace
     using Engine::Render::DrawCapture::Type::k_FakePoolCapacity;
     using Engine::Render::DrawCapture::Type::k_MaxFakeObjects;
     using Engine::Render::DrawCapture::Type::k_UnitKindMask;
+    using Engine::Render::DrawCapture::Type::k_TeamColors;
+    using Engine::Render::DrawCapture::Type::TeamColor;
+    using Engine::Render::DrawCapture::Type::k_ChangeColorBytes;
+    using Engine::Render::DrawCapture::Type::k_TeamColorTolerance;
     using Engine::Render::DrawCapture::Type::k_PrepareEntryRva;
     using Engine::Render::DrawCapture::Type::k_RegionMaskBytes;
     using Engine::Render::DrawCapture::Type::k_ThreadContextPoolMapOffset;
@@ -1071,6 +1075,25 @@ namespace Engine::Render::DrawCapture::System
             write(UnitOffset::k_Unknown984, none);
         }
 
+        // The team color: each change color of the copy that has the color of a measured team gets the color of the team of the ghost.
+        const auto teamColor{ std::ranges::find(k_TeamColors, ghost.Team, &TeamColor::Team) };
+        std::int16_t colorSize{ 0 };
+        std::int16_t colorOffset{ 0 };
+        std::memcpy(&colorSize, datum + ObjeOffset::k_Block188Size, sizeof(colorSize));
+        std::memcpy(&colorOffset, datum + ObjeOffset::k_Block188Offset, sizeof(colorOffset));
+        if (teamColor != k_TeamColors.end() && colorSize > 0 && colorOffset > 0 && static_cast<std::size_t>(colorOffset) + colorSize <= copy.size())
+        {
+            for (std::size_t offset{ 0 }; offset + k_ChangeColorBytes <= static_cast<std::size_t>(colorSize); offset += k_ChangeColorBytes)
+            {
+                std::array<float, 3> color{};
+                std::memcpy(color.data(), datum + colorOffset + offset, sizeof(color));
+                const bool isTeamColor{ std::ranges::any_of(k_TeamColors, [&color](const TeamColor& known) {
+                    return std::abs(known.Rgb[0] - color[0]) <= k_TeamColorTolerance && std::abs(known.Rgb[1] - color[1]) <= k_TeamColorTolerance &&
+                        std::abs(known.Rgb[2] - color[2]) <= k_TeamColorTolerance; }) };
+                if (isTeamColor) std::memcpy(datum + colorOffset + offset, teamColor->Rgb.data(), sizeof(color));
+            }
+        }
+
         write(ObjeOffset::k_BoundingCenter, ghost.Nodes.front().Translation);
         std::memcpy(datum + nodeOffset, ghost.Nodes.data(), nodeBytes);
 
@@ -1173,6 +1196,20 @@ namespace Engine::Render::DrawCapture::System
 
         if (m_IsFakeObjectLogged) return;
         m_IsFakeObjectLogged = true;
+
+        for (const std::uint32_t slot : slots)
+        {
+            const std::vector<std::uint8_t>& copy{ m_FakeDatums[slot] };
+            std::int16_t colorSize{ 0 };
+            std::int16_t colorOffset{ 0 };
+            std::memcpy(&colorSize, copy.data() + ObjeOffset::k_Block188Size, sizeof(colorSize));
+            std::memcpy(&colorOffset, copy.data() + ObjeOffset::k_Block188Offset, sizeof(colorOffset));
+            if (colorSize <= 0 || colorOffset <= 0 || static_cast<std::size_t>(colorOffset) + colorSize > copy.size()) continue;
+
+            m_Log.Message("[EntryInjectionService] INFO: change colors of fake object {} (definition {:X}, team {}): {}.", slot, objects[slot]->DefinitionTag,
+                objects[slot]->Team, EntryInjectionService::FormatCodeBytes(reinterpret_cast<std::uintptr_t>(copy.data() + colorOffset), static_cast<std::size_t>(colorSize)));
+            break;
+        }
         m_Log.Message("[EntryInjectionService] INFO: ghosts as objects: thread {}, queue flag {}, {}", GetCurrentThreadId(),
             ReadValue<std::uint8_t>(context + k_ThreadContextQueueFlagOffset), m_Status.FakeObjectNote);
     }
