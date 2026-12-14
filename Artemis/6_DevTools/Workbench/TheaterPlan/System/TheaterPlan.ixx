@@ -1,5 +1,6 @@
 export module DevTools.Workbench.TheaterPlan.System;
 
+import Engine.Base.Puppet.Type;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Workbench.Theater.Type;
 import std;
@@ -18,6 +19,11 @@ export namespace DevTools::Workbench::TheaterPlan::System
     // return: Whether a Play starts by itself (D435): the option is on, a training is chosen, no Play runs, a match runs whose start was not handled yet, and
     // its map variant is the one of the runs (any map for runs recorded without the name, or a match whose map variant has no name).
     auto ShouldStartWithEngine(const Theater::Type::TheaterAutoStartFacts& facts) -> bool;
+
+    // return: The hide the theater asks of the engine for the bot of its launch (D436), or nothing to leave it as it is. The bot is hidden once the ghosts
+    // are drawn and no ghost biped lacks a template (it stays hidden while that holds, also with no ghost in the frame), and shown again when one lacks it or
+    // the Play ends. A draw capture under way, or a hide another one asked, is left alone.
+    auto DecideBotHide(const Theater::Type::TheaterBotFacts& facts) -> std::optional<Engine::Base::Puppet::Type::ObjectHide>;
 
     // return: The recorded configuration a training is launched with, empty for the match the user started: the map variant its runs were recorded on when a
     // configuration has that name, else the one saved for it (none when the saved one is k_RunningMatchConfig).

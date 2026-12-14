@@ -475,6 +475,7 @@ namespace Engine::Render::DrawCapture::System
         m_Status.TheaterObjects = m_TheaterCounts.Objects;
         m_Status.UnresolvedObjects = m_TheaterCounts.Unresolved;
         m_Status.ObjectsWithoutTemplate = m_TheaterCounts.WithoutTemplate;
+        m_Status.BipedsWithoutTemplate = m_TheaterCounts.BipedsWithoutTemplate;
         m_Status.MissingModels = m_TheaterCounts.Missing;
 
         if (m_RenderModel.load() == nullptr)
@@ -1111,6 +1112,7 @@ namespace Engine::Render::DrawCapture::System
                 if (model.State != TheaterModelState::NoTemplate) continue;
 
                 ++m_TheaterCounts.WithoutTemplate;
+                if (object.IsBiped) ++m_TheaterCounts.BipedsWithoutTemplate;
                 const std::uint16_t entryModel{ EntryModelOf(model.ModeTag) };
                 if (m_TheaterCounts.Missing.size() < k_MaxListedModels && std::ranges::find(m_TheaterCounts.Missing, entryModel) == m_TheaterCounts.Missing.end())
                 {

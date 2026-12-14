@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+import Common.Engine.Type;
+import Engine.Base.Puppet.Type;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Workbench.Theater.Type;
 import DevTools.Workbench.TheaterPlan.System;
@@ -9,19 +11,23 @@ import std;
 
 namespace
 {
+    using Engine::Base::Puppet::Type::ObjectHide;
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
     using DevTools::Workbench::Theater::Type::TheaterAction;
     using DevTools::Workbench::Theater::Type::TheaterAutoStartFacts;
+    using DevTools::Workbench::Theater::Type::TheaterBotFacts;
     using DevTools::Workbench::Theater::Type::TheaterDecision;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
     using DevTools::Workbench::Theater::Type::TheaterStep;
     using DevTools::Workbench::Theater::Type::TheaterTraining;
     using DevTools::Workbench::TheaterPlan::System::ChooseMapConfig;
+    using DevTools::Workbench::TheaterPlan::System::DecideBotHide;
     using DevTools::Workbench::TheaterPlan::System::DecideTheater;
     using DevTools::Workbench::TheaterPlan::System::ListTrainings;
     using DevTools::Workbench::TheaterPlan::System::ShouldStartWithEngine;
 
+    using Common::Engine::Type::k_NoHandle;
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
     using DevTools::Workbench::Theater::Type::k_RunningMatchConfig;
 
@@ -30,6 +36,12 @@ namespace
     {
         return TheaterFacts{ .IsPlayRequested = true, .HasMapConfig = true, .IsMatchRunning = true, .IsMatchOnMap = true, .Runs = TheaterLoadState::Loading,
             .IsRunsAsked = true };
+    }
+
+    // return: The facts of a Play that launched its match with the bot, whose ghosts are drawn and whose bipeds have their template, with no hide asked.
+    auto BotReady() -> TheaterBotFacts
+    {
+        return TheaterBotFacts{ .IsBotLaunched = true, .IsDrawingGhosts = true, .GhostObjects = 6, .BipedsWithoutTemplate = 0, .BotBiped = 0xE2000040 };
     }
 
     // return: The facts of a Play while another match runs.
@@ -256,4 +268,77 @@ TEST(TheaterPlanTests, TheMapIsTheConfigurationNamedAsTheMapOfTheRunsElseTheSave
     EXPECT_EQ(ChooseMapConfig("Map B4", "Map M.1", configs), "Map B4");
     EXPECT_EQ(ChooseMapConfig(k_RunningMatchConfig, "", configs), "");
     EXPECT_EQ(ChooseMapConfig("", "", configs), "");
+}
+
+
+TEST(TheaterPlanTests, TheBotOfTheLaunchIsHiddenOnceTheGhostBipedsHaveTheirTemplate)
+{
+    // Ready: its biped is hidden, and once asked nothing more is asked.
+    const ObjectHide hidden{ .Handle = 0xE2000040, .IsHidden = true };
+    EXPECT_EQ(DecideBotHide(BotReady()), hidden);
+    TheaterBotFacts asked{ BotReady() };
+    asked.Request = hidden;
+    asked.Own = hidden;
+    EXPECT_FALSE(DecideBotHide(asked).has_value());
+
+    // It waits while a ghost biped has no template, while no ghost was drawn yet, and without a bot, a launch of its own or ghosts.
+    TheaterBotFacts waiting{ BotReady() };
+    waiting.BipedsWithoutTemplate = 2;
+    EXPECT_FALSE(DecideBotHide(waiting).has_value());
+    waiting = BotReady();
+    waiting.GhostObjects = 0;
+    EXPECT_FALSE(DecideBotHide(waiting).has_value());
+    waiting = BotReady();
+    waiting.BotBiped = k_NoHandle;
+    EXPECT_FALSE(DecideBotHide(waiting).has_value());
+    waiting = BotReady();
+    waiting.IsBotLaunched = false;
+    EXPECT_FALSE(DecideBotHide(waiting).has_value());
+    waiting = BotReady();
+    waiting.IsDrawingGhosts = false;
+    EXPECT_FALSE(DecideBotHide(waiting).has_value());
+
+    // Hidden, it stays hidden with no ghost in the frame, and a new biped after a respawn is hidden in its place.
+    asked.GhostObjects = 0;
+    EXPECT_FALSE(DecideBotHide(asked).has_value());
+    asked.BotBiped = 0xE3000050;
+    EXPECT_EQ(DecideBotHide(asked), (ObjectHide{ .Handle = 0xE3000050, .IsHidden = true }));
+}
+
+TEST(TheaterPlanTests, TheBotIsShownAgainWhenAGhostBipedLacksItsTemplateOrThePlayEnds)
+{
+    const ObjectHide hidden{ .Handle = 0xE2000040, .IsHidden = true };
+    const ObjectHide shown{ .Handle = 0xE2000040, .IsHidden = false };
+
+    TheaterBotFacts retaken{ BotReady() };
+    retaken.Request = hidden;
+    retaken.Own = hidden;
+    retaken.BipedsWithoutTemplate = 1;
+    EXPECT_EQ(DecideBotHide(retaken), shown);
+
+    TheaterBotFacts ended{ retaken };
+    ended.BipedsWithoutTemplate = 0;
+    ended.IsBotLaunched = false;
+    EXPECT_EQ(DecideBotHide(ended), shown);
+
+    // Shown, nothing more is asked.
+    ended.Request = shown;
+    ended.Own = shown;
+    EXPECT_FALSE(DecideBotHide(ended).has_value());
+}
+
+TEST(TheaterPlanTests, TheHideOfADrawCaptureIsLeftAlone)
+{
+    // While a capture works nothing is asked, and an object another one hid stays hidden.
+    TheaterBotFacts capture{ BotReady() };
+    capture.IsCaptureBusy = true;
+    EXPECT_FALSE(DecideBotHide(capture).has_value());
+
+    TheaterBotFacts others{ BotReady() };
+    others.Request = ObjectHide{ .Handle = 0xE4000060, .IsHidden = true };
+    EXPECT_FALSE(DecideBotHide(others).has_value());
+
+    // Once the capture showed its object again the bot is hidden.
+    others.Request.IsHidden = false;
+    EXPECT_EQ(DecideBotHide(others), (ObjectHide{ .Handle = 0xE2000040, .IsHidden = true }));
 }

@@ -1,20 +1,25 @@
 module DevTools.Workbench.TheaterPlan.System;
 
+import Common.Engine.Type;
+import Engine.Base.Puppet.Type;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Workbench.Theater.Type;
 import std;
 
 namespace
 {
+    using Engine::Base::Puppet::Type::ObjectHide;
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
     using DevTools::Workbench::Theater::Type::TheaterAction;
     using DevTools::Workbench::Theater::Type::TheaterAutoStartFacts;
+    using DevTools::Workbench::Theater::Type::TheaterBotFacts;
     using DevTools::Workbench::Theater::Type::TheaterDecision;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
     using DevTools::Workbench::Theater::Type::TheaterStep;
     using DevTools::Workbench::Theater::Type::TheaterTraining;
 
+    using Common::Engine::Type::k_NoHandle;
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
     using DevTools::Workbench::Theater::Type::k_RunningMatchConfig;
 
@@ -109,6 +114,28 @@ namespace DevTools::Workbench::TheaterPlan::System
         if (facts.EngineStarts == facts.HandledStart || !facts.IsGameMapKnown) return false;
 
         return facts.RunsMapVariant.empty() || facts.GameMapVariant.empty() || facts.RunsMapVariant == facts.GameMapVariant;
+    }
+
+    auto DecideBotHide(const TheaterBotFacts& facts) -> std::optional<ObjectHide>
+    {
+        if (facts.IsCaptureBusy) return std::nullopt;
+
+        // note: Once hidden it stays hidden with no ghost in the frame, so a loop of the runs does not show it for a moment.
+        const bool isTemplateReady{ facts.BipedsWithoutTemplate == 0 && (facts.GhostObjects > 0 || facts.Own.IsHidden) };
+        const bool isHideWanted{ facts.IsBotLaunched && facts.IsDrawingGhosts && isTemplateReady && facts.BotBiped != k_NoHandle };
+
+        ObjectHide wanted{};
+        if (isHideWanted) wanted = ObjectHide{ .Handle = facts.BotBiped, .IsHidden = true };
+        else if (facts.Own.IsHidden) wanted = ObjectHide{ .Handle = facts.Own.Handle, .IsHidden = false };
+        else return std::nullopt;
+
+        if (wanted == facts.Request) return std::nullopt;
+
+        // note: An object another one hid stays hidden: only a hide of the theater or none is replaced.
+        const bool isOthersHide{ facts.Request.IsHidden && facts.Request != facts.Own };
+        if (isOthersHide) return std::nullopt;
+
+        return wanted;
     }
 
     auto DescribeTheaterStep(TheaterStep step) -> std::string_view

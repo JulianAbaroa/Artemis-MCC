@@ -1,7 +1,14 @@
 export module DevTools.Workbench.Theater.Type;
 
+import Common.Engine.Type;
+import Engine.Base.Puppet.Type;
 import DevTools.Viewer.Theater.Type;
 import std;
+
+namespace
+{
+    using Common::Engine::Type::k_NoHandle;
+}
 
 export namespace DevTools::Workbench::Theater::Type
 {
@@ -92,6 +99,8 @@ export namespace DevTools::Workbench::Theater::Type
         bool IsRunsAsked{ false };
         // The engine start the runs were asked on (MatchCycleStore::GetEngineStarts), 0 before. The Play ends when that match is destroyed.
         std::uint64_t MatchStart{ 0 };
+        // The Play launched its match with the bot the templates are taken from (D436): only that bot is hidden.
+        bool IsBotLaunched{ false };
         // The recorded configuration the match is launched with, chosen at Play (ChooseMapConfig). Empty: the match the user started.
         std::string Config{};
         // The decision of the last frame, for the panel.
@@ -116,6 +125,24 @@ export namespace DevTools::Workbench::Theater::Type
         // The map variant the runs were recorded on (empty for runs recorded without the name) and the one of the running match.
         std::string RunsMapVariant{};
         std::string GameMapVariant{};
+    };
+
+    // What decides the hide of the bot of a launch (D436): it gives the engine the template of the spartan, then the ghosts are seen without it.
+    struct TheaterBotFacts
+    {
+        // The Play launched its match with the bot, and the ghosts are drawn as objects of the engine.
+        bool IsBotLaunched{ false };
+        bool IsDrawingGhosts{ false };
+        // The ghost objects of the last frame and the bipeds among them without a template in this match (EntryInjectionStatus).
+        std::uint32_t GhostObjects{ 0 };
+        std::uint32_t BipedsWithoutTemplate{ 0 };
+        // The biped of the bot, alive or a corpse, or k_NoHandle.
+        std::uint32_t BotBiped{ k_NoHandle };
+        // A draw capture is between its frames A and C: the hide of the engine is its own until it ends.
+        bool IsCaptureBusy{ false };
+        // The hide asked of the engine now (PuppetRequestStore::GetHideRequest), and the last one the theater asked.
+        Engine::Base::Puppet::Type::ObjectHide Request{};
+        Engine::Base::Puppet::Type::ObjectHide Own{};
     };
 
     // The map saved for a training that launches nothing: the match the user started. A configuration is a file name, which cannot hold < or >, so no

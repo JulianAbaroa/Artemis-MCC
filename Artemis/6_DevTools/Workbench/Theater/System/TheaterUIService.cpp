@@ -4,10 +4,14 @@ module;
 
 module DevTools.Workbench.Theater.System;
 
+import Common.Engine.Type;
 import Services.Settings.State;
 import Engine.Base.MatchSetup.Type;
+import Engine.Base.Puppet.Type;
 import Engine.Render.DrawCapture.Type;
 import Blam.Runtime.Theater.Type;
+import Perception.Players.Type;
+import Bridge.Codec.Tick.Type;
 import DevTools.Gui.Widget.System;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Theater.System;
@@ -19,7 +23,11 @@ namespace
     using Engine::Base::MatchSetup::Type::MatchSetup;
     using Engine::Base::MatchSetup::Type::MatchSetupOrigin;
     using Engine::Base::MatchSetup::Type::Roster;
+    using Engine::Base::Puppet::Type::ObjectHide;
+    using Engine::Render::DrawCapture::Type::DrawCaptureState;
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
+    using Perception::Players::Type::Player;
+    using Perception::Players::Type::Players;
     using Blam::Runtime::Theater::Type::Run::RunOutcome;
     using DevTools::Gui::Widget::System::DisabledScope;
     using DevTools::Gui::Widget::System::StatusGuiService;
@@ -33,6 +41,7 @@ namespace
     using DevTools::Viewer::Theater::System::ReadRunsMapVariant;
     using DevTools::Workbench::Theater::Type::TheaterAction;
     using DevTools::Workbench::Theater::Type::TheaterAutoStartFacts;
+    using DevTools::Workbench::Theater::Type::TheaterBotFacts;
     using DevTools::Workbench::Theater::Type::TheaterDecision;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
@@ -40,11 +49,13 @@ namespace
     using DevTools::Workbench::Theater::Type::TheaterStep;
     using DevTools::Workbench::Theater::Type::TheaterTraining;
     using DevTools::Workbench::TheaterPlan::System::ChooseMapConfig;
+    using DevTools::Workbench::TheaterPlan::System::DecideBotHide;
     using DevTools::Workbench::TheaterPlan::System::DecideTheater;
     using DevTools::Workbench::TheaterPlan::System::DescribeTheaterStep;
     using DevTools::Workbench::TheaterPlan::System::ListTrainings;
     using DevTools::Workbench::TheaterPlan::System::ShouldStartWithEngine;
 
+    using Common::Engine::Type::k_NoHandle;
     using DevTools::Viewer::Theater::Type::k_MaxGhostRuns;
     using DevTools::Viewer::Theater::Type::k_MaxSpeed;
     using DevTools::Viewer::Theater::Type::k_MinSpeed;
@@ -58,6 +69,26 @@ namespace
     // The map combo entry that launches nothing: the match the user started.
     constexpr const char* k_NoConfigLabel{ "(the match that runs now)" };
 
+    // return: The biped of the bot of a launch (alive or a corpse): the first player that is not local, or k_NoHandle. A launch of the theater has one bot and
+    // the local players (D436).
+    auto FindBotBiped(const Players* players) -> std::uint32_t
+    {
+        if (!players) return k_NoHandle;
+
+        for (const Player& player : players->Rows)
+        {
+            if (!player.LocalIndex) return player.BipedHandle;
+        }
+
+        return k_NoHandle;
+    }
+
+    // return: Whether a draw capture is between its frame A and its frame C, when it hides and shows its own object.
+    auto IsCaptureBusy(DrawCaptureState state) -> bool
+    {
+        return state != DrawCaptureState::Idle && state != DrawCaptureState::Done && state != DrawCaptureState::Failed;
+    }
+
     // return: The training of that name, or null.
     auto FindTraining(const std::vector<TheaterTraining>& trainings, std::string_view name) -> const TheaterTraining*
     {
@@ -70,10 +101,12 @@ namespace DevTools::Workbench::Theater::System
 {
     TheaterUIService::TheaterUIService(Log& log, const SettingsStore& settingsStore, MatchConfigStore& matchConfigStore, MatchConfigService& matchConfigService,
         MatchCycleStore& matchCycleStore, MatchSetupService& matchSetupService, EntryInjectionStore& entryInjectionStore, const DirectorStore& directorStore,
-        TheaterStore& theaterStore, TheaterUIStore& theaterUIStore) :
+        TheaterStore& theaterStore, TheaterUIStore& theaterUIStore, const TickStore& tickStore, PuppetRequestStore& puppetRequestStore,
+        const DrawCaptureStore& drawCaptureStore) :
         m_Log(log), m_SettingsStore(settingsStore), m_MatchConfigStore(matchConfigStore), m_MatchConfigService(matchConfigService),
         m_MatchCycleStore(matchCycleStore), m_MatchSetupService(matchSetupService), m_EntryInjectionStore(entryInjectionStore), m_DirectorStore(directorStore),
-        m_TheaterStore(theaterStore), m_TheaterUIStore(theaterUIStore)
+        m_TheaterStore(theaterStore), m_TheaterUIStore(theaterUIStore), m_TickStore(tickStore), m_PuppetRequestStore(puppetRequestStore),
+        m_DrawCaptureStore(drawCaptureStore)
     {
     }
 
@@ -82,6 +115,9 @@ namespace DevTools::Workbench::Theater::System
         const std::uint64_t engineStarts{ m_MatchCycleStore.GetEngineStarts() };
         const std::uint64_t engineDestroys{ m_MatchCycleStore.GetEngineDestroys() };
         const bool isMatchRunning{ engineStarts > engineDestroys };
+
+        // note: Before the step of this frame, so a Play that ended in the last one shows the bot again.
+        this->UpdateBotHide(m_TheaterUIStore.GetPlay());
 
         if (!m_TheaterUIStore.GetPlay().IsRequested) this->StartWithEngine(engineStarts, isMatchRunning);
 
@@ -286,7 +322,8 @@ namespace DevTools::Workbench::Theater::System
             DisabledScope none{ chosen == nullptr, "Pick a training of the runs folder first." };
             if (ImGui::Button("Play")) this->Play();
             none.Tooltip("Leaves the match that runs, launches the one of the training with a bot, loads the runs and draws one ghost per run as objects of "
-                "the engine. The bot gives the engine the models of a spartan the first time. It goes on with the menu closed and ends with the match.");
+                "the engine. The bot gives the engine the models of a spartan the first time, and is hidden once the ghosts have them. It goes on with the menu "
+                "closed and ends with the match.");
 
             if (isStartWithEngine && chosen)
             {
@@ -458,6 +495,33 @@ namespace DevTools::Workbench::Theater::System
         m_TheaterUIStore.SetHandledStart(handledStart);
     }
 
+    auto TheaterUIService::UpdateBotHide(const TheaterPlay& play) -> void
+    {
+        if (!play.IsBotLaunched && !m_BotHide.IsHidden) return;
+        if (!m_PuppetRequestStore.IsHideAvailable()) return;
+
+        const EntryInjectionStatus ghosts{ m_EntryInjectionStore.GetStatus() };
+        const auto tick{ m_TickStore.Acquire() };
+
+        const TheaterBotFacts facts{
+            .IsBotLaunched = play.IsRequested && play.IsBotLaunched,
+            .IsDrawingGhosts = m_EntryInjectionStore.IsDrawingGhosts(),
+            .GhostObjects = ghosts.TheaterObjects,
+            .BipedsWithoutTemplate = ghosts.BipedsWithoutTemplate,
+            .BotBiped = FindBotBiped(tick ? tick->Players.get() : nullptr),
+            .IsCaptureBusy = IsCaptureBusy(m_DrawCaptureStore.GetStatus().State),
+            .Request = m_PuppetRequestStore.GetHideRequest(),
+            .Own = m_BotHide,
+        };
+
+        const std::optional<ObjectHide> hide{ DecideBotHide(facts) };
+        if (!hide) return;
+
+        m_PuppetRequestStore.SetHideRequest(*hide);
+        m_BotHide = *hide;
+        m_Log.Message("[TheaterUIService] INFO: The bot of the launch is {}.", hide->IsHidden ? "hidden, the ghost bipeds have their template" : "shown again");
+    }
+
     auto TheaterUIService::Retry() -> void
     {
         TheaterPlay play{ m_TheaterUIStore.GetPlay() };
@@ -489,6 +553,7 @@ namespace DevTools::Workbench::Theater::System
         // note: The setup stays active for the next starts, as one asked from the Simulation tab does.
         m_MatchSetupService.Request(MatchSetup{ .Bots = Roster{ .Auto = k_TheaterBots } }, MatchSetupOrigin::Ui);
         m_MatchConfigService.RequestLaunch();
+        play.IsBotLaunched = true;
         m_Log.Message("[TheaterUIService] INFO: Launching {} with {} bot.", config, k_TheaterBots);
         return true;
     }

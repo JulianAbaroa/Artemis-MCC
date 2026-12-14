@@ -188,6 +188,10 @@ TEST(TheaterLibraryTests, EachGhostObjectKeepsItsOwnTeam)
     EXPECT_EQ(frame.Ghosts[0].Team, 0u);
     EXPECT_EQ(frame.Ghosts[0].Objects[0].Team, 0u);
     EXPECT_EQ(frame.Ghosts[0].Objects[1].Team, 1u);
+
+    // Only the biped is marked as one: the bot of a launch waits for its template (D436).
+    EXPECT_TRUE(frame.Ghosts[0].Objects[0].IsBiped);
+    EXPECT_FALSE(frame.Ghosts[0].Objects[1].IsBiped);
 }
 
 TEST(TheaterLibraryTests, TheFlagToCaptureIsTheOneOnItsStandNearestTheCamera)

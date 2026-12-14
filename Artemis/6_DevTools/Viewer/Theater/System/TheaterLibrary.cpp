@@ -439,7 +439,8 @@ namespace DevTools::Viewer::Theater::System
             ghost.Objects.reserve(pose.Objects.size());
             for (const PoseObject& object : pose.Objects)
             {
-                ghost.Objects.push_back(GhostObject{ .DefinitionTag = object.DefinitionIndex, .Nodes = object.Nodes, .Team = object.Team });
+                ghost.Objects.push_back(GhostObject{ .DefinitionTag = object.DefinitionIndex, .Nodes = object.Nodes, .Team = object.Team,
+                    .IsBiped = object.Role == PoseRole::Biped });
             }
 
             ghost.Team = ChooseGhostTeam(pose.Objects);

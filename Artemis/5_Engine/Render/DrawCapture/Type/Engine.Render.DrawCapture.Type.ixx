@@ -756,6 +756,9 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t DefinitionTag{ 0 };
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Nodes{};
         std::uint8_t Team{ k_NoTeam };
+        // The biped of the run (not a weapon, an ability, a flag or a ride): the theater keeps the bot of its launch visible until the bipeds have a
+        // template (D436).
+        bool IsBiped{ false };
     };
 
     // One ghost: the objects of one run at the instant of the frame (its biped, its weapons and armor ability, the object it rides) and the team of its player
@@ -982,6 +985,7 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t Objects{ 0 };
         std::uint32_t Unresolved{ 0 };
         std::uint32_t WithoutTemplate{ 0 };
+        std::uint32_t BipedsWithoutTemplate{ 0 };
         std::vector<std::uint16_t> Missing{};
     };
 
@@ -1044,6 +1048,8 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t TheaterObjectsDrawn{ 0 };
         std::uint32_t UnresolvedObjects{ 0 };
         std::uint32_t ObjectsWithoutTemplate{ 0 };
+        // The ones of them that are bipeds (GhostObject::IsBiped): the bot of a launch stays visible while there is one (D436).
+        std::uint32_t BipedsWithoutTemplate{ 0 };
         std::vector<std::uint16_t> MissingModels{};
 
         // A line the panel shows under the counters (why no ghost is drawn), or empty.

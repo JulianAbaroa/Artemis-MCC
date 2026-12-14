@@ -3,9 +3,12 @@ export module DevTools.Workbench.Theater.System;
 import Common.Log.System;
 import Services.Settings.State;
 import Engine.Base.MatchSetup.System;
+import Engine.Base.Puppet.Type;
+import Engine.Base.Puppet.State;
 import Engine.Match.State;
 import Engine.Match.System;
 import Engine.Render.DrawCapture.State;
+import Bridge.Codec.Tick.State;
 import DevTools.Viewer.Director.State;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Theater.State;
@@ -19,7 +22,8 @@ export namespace DevTools::Workbench::Theater::System
     // were recorded on), then Play leaves the match that runs, launches the one of the training with a bot, loads the runs and draws one ghost per run as
     // objects of the engine (EntryInjectionStore). The bot is a live object of each model a spartan ghost needs, so the engine can take its datum the first
     // time (later matches take the datums saved on disk). The controls of the player (pause, loop, real time, speed, time) and the runs follow. The Play
-    // ends by itself when its match ends, and with Start when game engine starts every match on the map of the runs plays them by itself (D435).
+    // ends by itself when its match ends, and with Start when game engine starts every match on the map of the runs plays them by itself (D435). The bot of a
+    // launch is hidden once the ghost bipeds have a template (D436).
     // note: Render thread. It only writes requests to the stores of the engine and the Viewer, as the panels of the Simulation and Viewer tabs do.
     class TheaterUIService
     {
@@ -31,6 +35,10 @@ export namespace DevTools::Workbench::Theater::System
         using MatchCycleStore = Engine::Match::State::MatchCycleStore;
         using MatchConfigService = Engine::Match::System::MatchConfigService;
         using EntryInjectionStore = Engine::Render::DrawCapture::State::EntryInjectionStore;
+        using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
+        using ObjectHide = Engine::Base::Puppet::Type::ObjectHide;
+        using PuppetRequestStore = Engine::Base::Puppet::State::PuppetRequestStore;
+        using TickStore = Bridge::Codec::Tick::State::TickStore;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
         using TheaterPlay = DevTools::Workbench::Theater::Type::TheaterPlay;
@@ -40,7 +48,8 @@ export namespace DevTools::Workbench::Theater::System
     public:
         TheaterUIService(Log& log, const SettingsStore& settingsStore, MatchConfigStore& matchConfigStore, MatchConfigService& matchConfigService,
             MatchCycleStore& matchCycleStore, MatchSetupService& matchSetupService, EntryInjectionStore& entryInjectionStore, const DirectorStore& directorStore,
-            TheaterStore& theaterStore, TheaterUIStore& theaterUIStore);
+            TheaterStore& theaterStore, TheaterUIStore& theaterUIStore, const TickStore& tickStore, PuppetRequestStore& puppetRequestStore,
+            const DrawCaptureStore& drawCaptureStore);
         ~TheaterUIService() = default;
 
         TheaterUIService(const TheaterUIService&) = delete;
@@ -64,6 +73,12 @@ export namespace DevTools::Workbench::Theater::System
         const DirectorStore& m_DirectorStore;
         TheaterStore& m_TheaterStore;
         TheaterUIStore& m_TheaterUIStore;
+        const TickStore& m_TickStore;
+        PuppetRequestStore& m_PuppetRequestStore;
+        const DrawCaptureStore& m_DrawCaptureStore;
+
+        // The last hide the theater asked for the bot of its launch (DecideBotHide), so it only replaces its own.
+        ObjectHide m_BotHide{};
 
         // Draws the runs folder, the training, the configuration of its map and the filter of the runs.
         auto DrawTraining() -> void;
@@ -87,6 +102,9 @@ export namespace DevTools::Workbench::Theater::System
         // Ends a Play: unloads the runs and stops drawing the ghosts. The templates and the saved datums stay for the next Play.
         // param handledStart: The engine start Start when game engine starts leaves alone from now on: the match of the Play, or the one that runs.
         auto Stop(std::uint64_t handledStart) -> void;
+
+        // Hides the bot of the launch of a Play once the ghost bipeds have a template, and shows it again when one lacks it or the Play ends (D436).
+        auto UpdateBotHide(const TheaterPlay& play) -> void;
 
         // Leaves a failure: the launches are counted again from 0.
         auto Retry() -> void;
