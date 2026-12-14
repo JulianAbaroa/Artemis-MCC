@@ -106,7 +106,6 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxEntryTemplates;
     using Engine::Render::DrawCapture::Type::k_MaxListedModels;
     using Engine::Render::DrawCapture::Type::k_NoMesh;
-    using Engine::Render::DrawCapture::Type::k_RegionMaskBytes;
     using Engine::Render::DrawCapture::Type::k_RenderStateCopyBytes;
     using Engine::Render::DrawCapture::Type::k_LoggedPrologueBytes;
     using Engine::Render::DrawCapture::Type::k_MaxGroupMembers;

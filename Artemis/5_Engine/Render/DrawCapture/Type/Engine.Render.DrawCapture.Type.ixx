@@ -1674,7 +1674,6 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::size_t k_FakeDatumBlocksOffset{ k_FakeDatumBytes / 4 };
     inline constexpr std::size_t k_RegionStateStride{ 6 };
     inline constexpr std::size_t k_RegionMaskTailBytes{ 0x20 };
-    inline constexpr std::size_t k_RegionMaskBytes{ k_RegionMaskTailBytes / 2 };
     inline constexpr std::uint32_t k_DatumRegionMaskFlag{ 1u << 10 };
     inline constexpr std::size_t k_EntryObjectHandleOffset{ 0xA0 };
     inline constexpr float k_FakeObjectShift{ 1.5f };
