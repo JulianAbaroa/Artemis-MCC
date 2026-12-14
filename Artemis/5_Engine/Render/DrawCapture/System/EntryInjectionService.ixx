@@ -32,6 +32,7 @@ export namespace Engine::Render::DrawCapture::System
         using Signature = Engine::Base::Memory::Type::Signature::Signature;
 
         using AOBService = Engine::Base::Memory::System::AOBService;
+        using ObjectHeader = Engine::Render::DrawCapture::Type::ObjectHeader;
         using GameCameraService = Engine::Base::Memory::System::GameCameraService;
         using GameCamera = Engine::Base::Memory::Type::GameCamera::GameCamera;
 
@@ -242,6 +243,7 @@ export namespace Engine::Render::DrawCapture::System
 
         // The probe of the fake object (Diseno A24): the first object of the first ghost, 1.5 wu aside on X, put in fake tables of objects so the engine builds its
         // render entry itself (0x24A588) once per frame, then drawn with the model render. Faults of the engine inside the call are caught and stop the probe.
+        auto CopyDatum(std::uint32_t handle, ObjectHeader& header) const -> std::vector<std::uint8_t>;
         auto BuildFakeObject(std::uintptr_t context) -> bool;
         auto PrepareFakeObject(std::uintptr_t module) -> void;
         auto DrawFakeObject(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags) -> void;

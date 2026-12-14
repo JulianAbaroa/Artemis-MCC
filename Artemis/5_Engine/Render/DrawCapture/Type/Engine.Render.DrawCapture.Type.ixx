@@ -1671,16 +1671,13 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::size_t k_DataArrayUsedBitsOffset{ 0x58 };
     inline constexpr std::size_t k_DataArrayNextIndexOffset{ 0x40 };
     inline constexpr std::size_t k_FakeDatumBytes{ 0x4000 };
-    inline constexpr std::size_t k_FakeDatumBlocksOffset{ k_FakeDatumBytes / 4 };
-    inline constexpr std::size_t k_RegionStateStride{ 6 };
-    // The count of the regions block of a render model tag: the region block of the datum must hold exactly that many regions (0x24AAEC reads one tag region
-    // per region of the datum, with no bound).
-    inline constexpr std::uintptr_t k_ModeRegionCountOffset{ 0xC };
-    inline constexpr std::size_t k_RegionMaskTailBytes{ 0x20 };
-    inline constexpr std::uint32_t k_DatumRegionMaskFlag{ 1u << 10 };
+    inline constexpr std::size_t k_ObjectHeaderBytes{ 0x18 };
+    struct ObjectHeader
+    {
+        std::array<std::uint8_t, k_ObjectHeaderBytes> Bytes{};
+    };
     inline constexpr std::size_t k_EntryObjectHandleOffset{ 0xA0 };
     inline constexpr float k_FakeObjectShift{ 1.5f };
-    inline constexpr float k_FakeObjectRadius{ 1.0f };
     using PrepareEntryFunction = auto(__fastcall*)(std::uint32_t handle, std::uint32_t distanceBits, std::uint8_t flag, void* entry, std::uint8_t* extra) -> std::uint8_t;
     inline constexpr std::uint32_t k_RenderStateScaleOffset{ 0xE8 };
 
@@ -1801,6 +1798,10 @@ export namespace Engine::Render::DrawCapture::Type
         bool HasRegionMask{ false };
         Vec3 Center{};
         Vec3 Root{};
+
+        // The probe of the fake object (Diseno A24): the datum of the object the template was taken from and its header in the table of objects, or empty.
+        std::vector<std::uint8_t> Datum{};
+        ObjectHeader DatumHeader{};
     };
 
     // Why the model of a definition of the theater cannot be drawn.

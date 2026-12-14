@@ -58,22 +58,17 @@ namespace
     using Engine::Render::DrawCapture::Type::k_DataArrayHeaderBytes;
     using Engine::Render::DrawCapture::Type::k_DataArrayNextIndexOffset;
     using Engine::Render::DrawCapture::Type::k_DataArrayUsedBitsOffset;
-    using Engine::Render::DrawCapture::Type::k_DatumRegionMaskFlag;
     using Engine::Render::DrawCapture::Type::k_EntryObjectHandleOffset;
-    using Engine::Render::DrawCapture::Type::k_FakeDatumBlocksOffset;
     using Engine::Render::DrawCapture::Type::k_FakeDatumBytes;
+    using Engine::Render::DrawCapture::Type::k_ObjectHeaderBytes;
     using Engine::Render::DrawCapture::Type::k_FakeObjectCount;
     using Engine::Render::DrawCapture::Type::k_FakeObjectHandle;
     using Engine::Render::DrawCapture::Type::k_FakeObjectIndex;
-    using Engine::Render::DrawCapture::Type::k_FakeObjectRadius;
     using Engine::Render::DrawCapture::Type::k_FakeObjectSalt;
     using Engine::Render::DrawCapture::Type::k_FakeObjectShift;
     using Engine::Render::DrawCapture::Type::k_FakePoolCapacity;
     using Engine::Render::DrawCapture::Type::k_PrepareEntryRva;
     using Engine::Render::DrawCapture::Type::k_RegionMaskBytes;
-    using Engine::Render::DrawCapture::Type::k_RegionMaskTailBytes;
-    using Engine::Render::DrawCapture::Type::k_RegionStateStride;
-    using Engine::Render::DrawCapture::Type::k_ModeRegionCountOffset;
     using Engine::Render::DrawCapture::Type::k_ThreadContextPoolMapOffset;
     using Engine::Render::DrawCapture::Type::k_ThreadContextQueueFlagOffset;
     using Engine::Render::DrawCapture::Type::k_ThreadContextRenderPoolOffset;
@@ -964,30 +959,74 @@ namespace Engine::Render::DrawCapture::System
         m_Status.FakeObjectNote.clear();
     }
 
+    auto EntryInjectionService::CopyDatum(std::uint32_t handle, ObjectHeader& header) const -> std::vector<std::uint8_t>
+    {
+        std::vector<std::uint8_t> datum{};
+        if (m_TlsIndex == nullptr || handle == 0xFFFFFFFF) return datum;
+
+        const std::uintptr_t context{ Engine::Base::Hook::System::ReadThreadContext(*m_TlsIndex) };
+        std::uintptr_t headers{ 0 };
+        std::uintptr_t data{ 0 };
+        if (context == 0 || !m_Sources.Read(context + k_ThreadContextObjectDataOffset, &headers, sizeof(headers)) || headers == 0 ||
+            !m_Sources.Read(headers + k_DataArrayData, &data, sizeof(data)) || data == 0) return datum;
+
+        if (!m_Sources.Read(data + static_cast<std::uintptr_t>(handle & 0xFFFF) * ObjectConstant::k_EntrySize, header.Bytes.data(), header.Bytes.size())) return datum;
+
+        std::uint16_t salt{ 0 };
+        std::uint16_t size{ 0 };
+        std::uintptr_t address{ 0 };
+        std::memcpy(&salt, header.Bytes.data() + k_EntrySaltOffset, sizeof(salt));
+        std::memcpy(&size, header.Bytes.data() + k_EntryDatumSizeOffset, sizeof(size));
+        std::memcpy(&address, header.Bytes.data() + k_EntryAddressOffset, sizeof(address));
+        if (salt != (handle >> 16) || address == 0 || size < ObjectConstant::k_MinDatumSize) return datum;
+
+        datum.resize(size);
+        if (!m_Sources.Read(address, datum.data(), size)) datum.clear();
+        return datum;
+    }
+
     auto EntryInjectionService::BuildFakeObject(std::uintptr_t context) -> bool
     {
-        if (m_GhostFrame.Ghosts.empty() || m_GhostFrame.Ghosts.front().Objects.empty()) return false;
+        if (m_GhostFrame.Ghosts.empty() || m_GhostFrame.Ghosts.front().Objects.empty())
+        {
+            m_Status.FakeObjectNote = "No ghosts: load a theater and show its ghosts.";
+            return false;
+        }
 
+        // The datum is a copy of the datum of the object the template of this model was taken from (every field the engine expects is valid), with the nodes of
+        // the ghost, its sphere moved with it and no parent, child, sibling or player.
         const GhostObject& ghost{ m_GhostFrame.Ghosts.front().Objects.front() };
+        const auto model{ m_TheaterModels.find(ghost.DefinitionTag) };
+        const EntryTemplate* entryTemplate{ model != m_TheaterModels.end() ? model->second.Template : nullptr };
+        if (entryTemplate == nullptr || entryTemplate->Datum.empty())
+        {
+            m_Status.FakeObjectNote = "The template of the first ghost has no copy of its datum yet: press Retake templates with an object of that model in view.";
+            return false;
+        }
+
+        const std::vector<std::uint8_t>& source{ entryTemplate->Datum };
+        std::int16_t nodeSize{ 0 };
+        std::int16_t nodeOffset{ 0 };
+        std::memcpy(&nodeSize, source.data() + ObjeOffset::k_NodeMatricesSize, sizeof(nodeSize));
+        std::memcpy(&nodeOffset, source.data() + ObjeOffset::k_NodeMatricesOffset, sizeof(nodeOffset));
         const std::size_t nodeBytes{ ghost.Nodes.size() * sizeof(BoneMatrix) };
-        // The regions of the datum are as many as the render model has: more would make the engine read past the regions of the tag.
-        const std::uint32_t mode{ ReadModeTag(m_Sources, ghost.DefinitionTag) };
-        const std::uintptr_t modeAddress{ mode != 0 ? m_Sources.ResolveTag(mode) : 0 };
-        std::int32_t regionCount{ 0 };
-        if (modeAddress == 0 || !m_Sources.Read(modeAddress + k_ModeRegionCountOffset, &regionCount, sizeof(regionCount)) || regionCount <= 0 ||
-            regionCount > k_MaxPaletteRegions) return false;
+        if (nodeOffset <= 0 || static_cast<std::size_t>(nodeSize) != nodeBytes || static_cast<std::size_t>(nodeOffset) + nodeBytes > source.size())
+        {
+            m_Status.FakeObjectNote = std::format("The nodes of the ghost ({}) do not fit the copied datum ({} bytes at {}).", ghost.Nodes.size(), nodeSize, nodeOffset);
+            return false;
+        }
 
-        const std::size_t regionBytes{ static_cast<std::size_t>(regionCount) * k_RegionStateStride + k_RegionMaskTailBytes };
-        const std::size_t nodesOffset{ k_FakeDatumBlocksOffset + regionBytes };
-        if (ghost.Nodes.empty() || nodesOffset + nodeBytes > k_FakeDatumBytes) return false;
+        const auto realHeaders{ ReadValue<std::uintptr_t>(context + k_ThreadContextObjectDataOffset) };
+        const auto realPool{ ReadValue<std::uintptr_t>(context + k_ThreadContextRenderPoolOffset) };
+        if (realHeaders == 0 || realPool == 0)
+        {
+            m_Status.FakeObjectNote = "The tables of objects of the engine were not found on this thread.";
+            return false;
+        }
 
-        // The tables are made once from the real ones (their element sizes and the fields the probe does not know), then only the datum changes.
+        // The pool and the arrays are made once from the real ones (their element sizes and the fields the probe does not know).
         if (m_FakeHeaderArray.empty())
         {
-            const auto realHeaders{ ReadValue<std::uintptr_t>(context + k_ThreadContextObjectDataOffset) };
-            const auto realPool{ ReadValue<std::uintptr_t>(context + k_ThreadContextRenderPoolOffset) };
-            if (realHeaders == 0 || realPool == 0) return false;
-
             m_FakeHeaderArray.assign(k_DataArrayHeaderBytes, 0);
             m_FakePoolArray.assign(k_DataArrayHeaderBytes, 0);
             std::memcpy(m_FakeHeaderArray.data(), reinterpret_cast<const void*>(realHeaders), k_DataArrayHeaderBytes);
@@ -1003,64 +1042,58 @@ namespace Engine::Render::DrawCapture::System
 
             m_FakeHeaders.assign(static_cast<std::size_t>(k_FakeObjectCount) * ObjectConstant::k_EntrySize, 0);
             m_FakeHeaderBits.assign((k_FakeObjectCount + 31) / 32, 0);
-            m_FakeHeaderBits[k_FakeObjectIndex / 32] |= 1u << (k_FakeObjectIndex % 32);
             m_FakePool.assign(static_cast<std::size_t>(k_FakePoolCapacity) * poolElementSize, 0);
             m_FakePoolBits.assign((k_FakePoolCapacity + 31) / 32, 0);
             m_FakePoolMap.assign(k_FakeObjectCount, 0xFFFFFFFF);
-            m_FakeDatum.assign(k_FakeDatumBytes, 0);
 
             SetDataArray(m_FakeHeaderArray, static_cast<std::int32_t>(k_FakeObjectCount), static_cast<std::int32_t>(k_FakeObjectCount), m_FakeHeaders.data(), m_FakeHeaderBits.data());
             SetDataArray(m_FakePoolArray, static_cast<std::int32_t>(k_FakePoolCapacity), 0, m_FakePool.data(), m_FakePoolBits.data());
-
-            std::uint8_t* header{ m_FakeHeaders.data() + static_cast<std::size_t>(k_FakeObjectIndex) * ObjectConstant::k_EntrySize };
-            const auto salt{ static_cast<std::uint16_t>(k_FakeObjectSalt) };
-            const auto datumSize{ static_cast<std::uint16_t>(k_FakeDatumBytes) };
-            const auto datum{ reinterpret_cast<std::uintptr_t>(m_FakeDatum.data()) };
-            std::memcpy(header + k_EntrySaltOffset, &salt, sizeof(salt));
-            header[k_EntryKindOffset] = 0;
-            std::memcpy(header + k_EntryDatumSizeOffset, &datumSize, sizeof(datumSize));
-            std::memcpy(header + k_EntryAddressOffset, &datum, sizeof(datum));
         }
 
-        // The datum of a biped with no player: its definition, no parent, child or sibling, its sphere around the root node, every region on and the recorded nodes.
+        // The headers of the real objects of this frame come first, so a handle of the copied datum still finds its object (or not, as in the game).
+        const auto realData{ ReadValue<std::uintptr_t>(realHeaders + k_DataArrayData) };
+        const auto realBits{ ReadValue<std::uintptr_t>(realHeaders + k_DataArrayUsedBitsOffset) };
+        const auto realUsed{ static_cast<std::uint32_t>(std::clamp(ReadValue<std::int32_t>(realHeaders + k_DataArrayFirstUnusedIndex), 0,
+            static_cast<std::int32_t>(k_FakeObjectIndex))) };
+        std::ranges::fill(m_FakeHeaderBits, 0u);
+        if (realData != 0 && realBits != 0)
+        {
+            std::memcpy(m_FakeHeaders.data(), reinterpret_cast<const void*>(realData), static_cast<std::size_t>(realUsed) * ObjectConstant::k_EntrySize);
+            std::memcpy(m_FakeHeaderBits.data(), reinterpret_cast<const void*>(realBits), (realUsed + 31) / 32 * sizeof(std::uint32_t));
+        }
+
+        m_FakeHeaderBits[k_FakeObjectIndex / 32] |= 1u << (k_FakeObjectIndex % 32);
+
+        m_FakeDatum = source;
         std::uint8_t* datum{ m_FakeDatum.data() };
-        std::memset(datum, 0, k_FakeDatumBytes);
         const auto write{ [datum](std::size_t offset, const auto value) { std::memcpy(datum + offset, &value, sizeof(value)); } };
         const std::uint32_t none{ 0xFFFFFFFF };
-        write(ObjeOffset::k_TagHandle, ghost.DefinitionTag);
-        write(ObjeOffset::k_Unknown4, k_DatumRegionMaskFlag);
         write(ObjeOffset::k_NextSiblingHandle, none);
         write(ObjeOffset::k_ChildHandle, none);
         write(ObjeOffset::k_ParentHandle, none);
-        write(ObjeOffset::k_Unknown104, none);
         write(UnitOffset::k_ControllingPlayerHandle, none);
         write(UnitOffset::k_Handle1d0, none);
-        write(UnitOffset::k_Unknown320, none);
         write(UnitOffset::k_Unknown984, none);
-        // Fields the preparation compares with -1 (none): 0 would be read as a real tag or object (0x24B1E8 resolves +0x990 as a tag and faulted on 0).
-        write(UnitOffset::k_Unknown990, none);
-        write(ObjeOffset::k_UnknownFc, none);
-        write(ObjeOffset::k_Unknown19C, none);
-        write(ObjeOffset::k_Unknown1A0, none);
 
         const std::array<float, 3>& root{ ghost.Nodes.front().Translation };
         const std::array<float, 3> center{ root[0] + k_FakeObjectShift, root[1], root[2] };
         write(ObjeOffset::k_BoundingCenter, center);
-        write(ObjeOffset::k_BoundingRadius, k_FakeObjectRadius);
-
-        write(ObjeOffset::k_RegionStateSize, static_cast<std::int16_t>(regionBytes));
-        write(ObjeOffset::k_RegionStateOffset, static_cast<std::int16_t>(k_FakeDatumBlocksOffset));
-        std::memset(datum + nodesOffset - k_RegionMaskBytes, 0xFF, k_RegionMaskBytes);
-        write(ObjeOffset::k_NodeMatricesSize, static_cast<std::int16_t>(nodeBytes));
-        write(ObjeOffset::k_NodeMatricesOffset, static_cast<std::int16_t>(nodesOffset));
 
         for (std::size_t index{ 0 }; index < ghost.Nodes.size(); ++index)
         {
             BoneMatrix node{ ghost.Nodes[index] };
             node.Translation[0] += k_FakeObjectShift;
-            std::memcpy(datum + nodesOffset + index * sizeof(BoneMatrix), &node, sizeof(node));
+            std::memcpy(datum + nodeOffset + index * sizeof(BoneMatrix), &node, sizeof(node));
         }
 
+        std::uint8_t* header{ m_FakeHeaders.data() + static_cast<std::size_t>(k_FakeObjectIndex) * ObjectConstant::k_EntrySize };
+        const auto salt{ static_cast<std::uint16_t>(k_FakeObjectSalt) };
+        const auto datumSize{ static_cast<std::uint16_t>(m_FakeDatum.size()) };
+        const auto datumAddress{ reinterpret_cast<std::uintptr_t>(datum) };
+        std::memcpy(header, entryTemplate->DatumHeader.Bytes.data(), ObjectConstant::k_EntrySize);
+        std::memcpy(header + k_EntrySaltOffset, &salt, sizeof(salt));
+        std::memcpy(header + k_EntryDatumSizeOffset, &datumSize, sizeof(datumSize));
+        std::memcpy(header + k_EntryAddressOffset, &datumAddress, sizeof(datumAddress));
         return true;
     }
 
@@ -1083,11 +1116,13 @@ namespace Engine::Render::DrawCapture::System
         }
 
         const std::uintptr_t context{ Engine::Base::Hook::System::ReadThreadContext(*m_TlsIndex) };
-        if (context == 0 || !this->BuildFakeObject(context))
+        if (context == 0)
         {
-            m_Status.FakeObjectNote = "No ghost to make the fake object from, or its render model could not be read: load a theater and show its ghosts.";
+            m_Status.FakeObjectNote = "The thread context of the engine was not found.";
             return;
         }
+
+        if (!this->BuildFakeObject(context)) return;
 
         m_FakeEntry.assign(k_RenderEntryStride, 0);
         const std::array<std::uintptr_t, 3> tables{ reinterpret_cast<std::uintptr_t>(m_FakeHeaderArray.data()), reinterpret_cast<std::uintptr_t>(m_FakePoolArray.data()),
@@ -1248,6 +1283,9 @@ namespace Engine::Render::DrawCapture::System
 
             entryTemplate->HasRegionMask = regionMask != 0 && m_Sources.Read(regionMask, entryTemplate->RegionMask.data(), k_RegionMaskBytes);
             if (regionMask != 0 && !entryTemplate->HasRegionMask) continue;
+
+            // The datum of the object, for the probe of the fake object: a copy of every field the engine expects, with the header that finds it.
+            entryTemplate->Datum = this->CopyDatum(ReadValue<std::uint32_t>(entry + k_EntryObjectHandleOffset), entryTemplate->DatumHeader);
 
             std::array<float, 3> center{};
             std::memcpy(center.data(), entryTemplate->EntryBytes.data() + k_EntryCenterOffset, sizeof(center));
