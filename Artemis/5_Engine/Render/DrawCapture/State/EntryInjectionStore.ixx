@@ -8,6 +8,7 @@ namespace
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
     using Engine::Render::DrawCapture::Type::InjectionPass;
     using Engine::Render::DrawCapture::Type::InjectionSlot;
+    using Engine::Render::DrawCapture::Type::InjectionSource;
 
     using Engine::Render::DrawCapture::Type::k_DefaultGroupRadius;
     using Engine::Render::DrawCapture::Type::k_DefaultInjectionPasses;
@@ -15,8 +16,8 @@ namespace
 
 export namespace Engine::Render::DrawCapture::State
 {
-    // What the entry injection test (TEMPORAL RE-H1) shares between the panel and the render thread: whether it injects, how many copies, how far apart, how
-    // they get their palette, in which passes, which entry they copy, and the status of the last frame.
+    // What the entry injection test (TEMPORAL RE-H1) shares between the panel and the render thread: whether it injects, what (copies or the ghosts of the
+    // theater), how many copies, how far apart, how they get their palette, in which passes, which entry they copy, and the status of the last frame.
     // note: The requests are atomics, read by the pass list hook without a lock. The status has a mutex. Nothing here is saved in the settings.
     class EntryInjectionStore
     {
@@ -62,6 +63,14 @@ export namespace Engine::Render::DrawCapture::State
         auto SetHolding(bool isHolding) -> void;
         auto IsHolding() const -> bool;
 
+        // Draws copies of a group of visible entries (by default) or the ghosts of the theater from their recorded poses.
+        auto SetSource(InjectionSource source) -> void;
+        auto GetSource() const -> InjectionSource;
+
+        // Asks to forget the templates of the theater, so they are taken again from the entries of the game. The render thread takes the request.
+        auto RequestTemplateReset() -> void;
+        auto TakeTemplateResetRequest() -> bool;
+
         // Asks to write every used entry of the next color pass to the log. The render thread takes the request.
         auto RequestEntryLog() -> void;
         auto TakeEntryLogRequest() -> bool;
@@ -77,6 +86,8 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<bool> m_IsInjecting{ false };
         std::atomic<bool> m_IsResetRequested{ false };
         std::atomic<bool> m_IsEntryLogRequested{ false };
+        std::atomic<bool> m_IsTemplateResetRequested{ false };
+        std::atomic<InjectionSource> m_Source{ InjectionSource::Copies };
         std::atomic<std::uint32_t> m_Count{ 1 };
         std::atomic<float> m_Spacing{ 1.5f };
         std::atomic<InjectionSlot> m_Slot{ InjectionSlot::Own };

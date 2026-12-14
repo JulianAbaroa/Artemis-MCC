@@ -1616,6 +1616,18 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint32_t k_EntrySecondPaletteOffset{ 0x94 };
     inline constexpr std::uint32_t k_EntryRenderStateOffset{ 0x98 };
 
+    // The mesh of each region the model render draws (a byte per region, k_NoMesh for a region left out), the pointer 0x24A810 sets to the last 16 bytes of the
+    // region block of the object (+0x17C of its datum: a mask of four u32 0x1CC318 writes), and the center of the object 0x2993E8 reads for its light.
+    inline constexpr std::uint32_t k_EntryRegionMeshesOffset{ 0x0E };
+    inline constexpr std::uint8_t k_NoMesh{ 0xFF };
+    inline constexpr std::uint32_t k_EntryRegionMaskOffset{ 0x40 };
+    inline constexpr std::size_t k_RegionMaskBytes{ 0x10 };
+    inline constexpr std::uint32_t k_EntryCenterOffset{ 0x6C };
+
+    // The render state of +0x98 points 0x120 into a block of 0x270 of a pool of the engine (0x264768). The model render reads it up to +0x104 (the probes of
+    // light at +0xF0 to +0x100, the scale at +0xE8): a template keeps the rest of the block from the pointer on.
+    inline constexpr std::size_t k_RenderStateCopyBytes{ 0x270 - 0x120 };
+
     // The palette cache: a buffer the engine empties every frame (offset 0, a new frame number) and a reservation gives (frame << 18 | offset) of. The int32
     // offset in use, the frame number and the highest offset ever used are three globals.
     inline constexpr std::uint32_t k_PaletteCacheRva{ 0xC51C40 };
@@ -1732,6 +1744,82 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint8_t k_DefaultInjectionPasses{ static_cast<std::uint8_t>(InjectionPass::Depth) | static_cast<std::uint8_t>(InjectionPass::Albedo)
         | static_cast<std::uint8_t>(InjectionPass::Color) };
 
+    // What the injection draws: copies of a group of visible entries of the game, or the ghosts of the theater (the recorded poses of the runs, GhostFrameStore).
+    enum class InjectionSource : std::uint8_t
+    {
+        Copies,
+        Theater
+    };
+
+    // The most models the theater keeps a template of, and the most the panel lists of the models a ghost needs that have none yet.
+    inline constexpr std::size_t k_MaxEntryTemplates{ 64 };
+    inline constexpr std::size_t k_MaxListedModels{ 8 };
+
+    // The radius in world units of the sphere around the root of a ghost object it is culled with.
+    inline constexpr float k_GhostCullRadius{ 2.0f };
+
+    // The render entry of one model taken once from an entry of the game, which every ghost object of that model is drawn with: its bytes, its palette (the
+    // header of the regions and the matrices), a copy of its render state and of its region mask, the place of its center and of its first matrix. The entry
+    // of a ghost points into the copies, so a template never moves once made (the service keeps them by pointer).
+    struct alignas(16) EntryTemplate
+    {
+        std::uint16_t Model{ 0 };
+        std::array<std::uint8_t, k_RenderEntryStride> EntryBytes{};
+        std::vector<std::uint8_t> PaletteBytes{};
+        std::array<std::uint8_t, k_RenderStateCopyBytes> RenderState{};
+        bool HasRenderState{ false };
+        std::array<std::uint8_t, k_RegionMaskBytes> RegionMask{};
+        bool HasRegionMask{ false };
+        Vec3 Center{};
+        Vec3 Root{};
+    };
+
+    // Why the model of a definition of the theater cannot be drawn.
+    enum class TheaterModelState : std::uint8_t
+    {
+        // The definition, its model (hlmt) or its render model (mode) did not resolve, or the mode did not read.
+        Unresolved,
+        // The mode read, no entry of the game showed it yet.
+        NoTemplate,
+        // The template does not fit the mode (a mesh or node out of range, matrices past the palette, two nodes for one matrix), or the recorded nodes are not
+        // the nodes of the mode.
+        BadLayout,
+        Ready
+    };
+
+    // What the theater knows of one definition of a ghost object: the tag of its render model, the layout of that model, its template and the node each matrix of
+    // the palette of the template takes (-1 for a matrix that keeps the one of the template, moved with the object).
+    struct TheaterModel
+    {
+        std::uint32_t ModeTag{ 0 };
+        ModeLayout Mode{};
+        const EntryTemplate* Template{ nullptr };
+        std::vector<std::int16_t> SlotNodes{};
+        TheaterModelState State{ TheaterModelState::Unresolved };
+    };
+
+    // One ghost object of the frame ready to draw: its template, where its palette is in the bytes of the frame, its center and its root.
+    struct GhostDraw
+    {
+        const EntryTemplate* Template{ nullptr };
+        std::size_t PaletteOffset{ 0 };
+        Vec3 Center{};
+        Vec3 Root{};
+    };
+
+    // What the last build of the ghost objects counted, for the panel: the ghosts and their objects, the objects left out (no render model, no template, a
+    // template or nodes that do not fit), the models still without a template (at most k_MaxListedModels) and the bytes of palette reserved in the frame.
+    struct TheaterCounts
+    {
+        std::uint32_t Ghosts{ 0 };
+        std::uint32_t Objects{ 0 };
+        std::uint32_t Unresolved{ 0 };
+        std::uint32_t WithoutTemplate{ 0 };
+        std::uint32_t BadLayout{ 0 };
+        std::vector<std::uint16_t> Missing{};
+        std::uint32_t PaletteBytes{ 0 };
+    };
+
     // The counters of the two tables at one call of the pass list.
     struct EntryTableReading
     {
@@ -1790,6 +1878,18 @@ export namespace Engine::Render::DrawCapture::Type
         // The calls of the last frame that would have drawn the copies but were inside a batch drawn apart (skipped), and the outer depth of the marks.
         std::uint32_t BatchCalls{ 0 };
         std::int32_t OuterMarkDepth{ 0 };
+
+        // The theater: the templates kept and their models, the ghosts and ghost objects of the frame and the ones drawn, the objects left out (no model, no
+        // template, a template that does not fit) and the models still without a template.
+        bool IsTheater{ false };
+        std::uint32_t Templates{ 0 };
+        std::uint32_t TheaterGhosts{ 0 };
+        std::uint32_t TheaterObjects{ 0 };
+        std::uint32_t TheaterObjectsDrawn{ 0 };
+        std::uint32_t UnresolvedObjects{ 0 };
+        std::uint32_t ObjectsWithoutTemplate{ 0 };
+        std::uint32_t BadLayoutObjects{ 0 };
+        std::vector<std::uint16_t> MissingModels{};
 
         // A line the panel shows under the counters (why the injection draws nothing), or empty.
         std::string Note{};

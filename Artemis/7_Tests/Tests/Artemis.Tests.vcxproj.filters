@@ -561,6 +561,9 @@
     <ClCompile Include="Engine\DrawTheaterGhostsTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Engine\EntryInjectionTheaterTests.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Viewer\TheaterLibraryTests.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>

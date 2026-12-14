@@ -17,7 +17,9 @@ export namespace Engine::Render::DrawCapture::System
     // draws them with the model render of the engine 0x298EC0, as the pass list draws its own entries. The copies never enter the table of the engine, so
     // they are not bound by its capacity. Calls inside a batch drawn apart (between the marks 0x14ED10 and 0x14EF38) are skipped. The copies outside the view
     // of the camera the pass draws with (s_render_projection) are left out, and while the source is out of view the copies are laid out again each frame
-    // from its last bytes.
+    // from its last bytes. With the theater as its source it draws the ghosts of GhostFrameStore instead: each ghost object with the template of its model
+    // (an entry of the game of that model copied once, with its palette, its render state and its region mask) and a palette made from its recorded nodes
+    // and the inverses of the model, so no object of the game is needed once the template is taken.
     // note: Render thread only for OnPassList (inside the pass list, after its original). ResolveFunctions and Stop run on the game thread while the hook
     // is not installed. The copies are drawn with defer 0, so their transparent parts are left out and nothing of theirs is read after the call.
     class EntryInjectionService
@@ -35,6 +37,14 @@ export namespace Engine::Render::DrawCapture::System
 
         using EntryCandidate = Engine::Render::DrawCapture::Type::EntryCandidate;
         using EntryInjectionStatus = Engine::Render::DrawCapture::Type::EntryInjectionStatus;
+        using EntryTemplate = Engine::Render::DrawCapture::Type::EntryTemplate;
+        using GhostDraw = Engine::Render::DrawCapture::Type::GhostDraw;
+        using GhostFrame = Engine::Render::DrawCapture::Type::GhostFrame;
+        using ModeLayout = Engine::Render::DrawCapture::Type::ModeLayout;
+        using SkinMatrix = Engine::Render::DrawCapture::Type::SkinMatrix;
+        using TargetSources = Engine::Render::DrawCapture::Type::TargetSources;
+        using TheaterCounts = Engine::Render::DrawCapture::Type::TheaterCounts;
+        using TheaterModel = Engine::Render::DrawCapture::Type::TheaterModel;
         using EntryTableReading = Engine::Render::DrawCapture::Type::EntryTableReading;
         using GroupMember = Engine::Render::DrawCapture::Type::GroupMember;
         using InjectedEntry = Engine::Render::DrawCapture::Type::InjectedEntry;
@@ -45,10 +55,12 @@ export namespace Engine::Render::DrawCapture::System
         using RenderModelFunction = Engine::Render::DrawCapture::Type::RenderModelFunction;
 
         using EntryInjectionStore = Engine::Render::DrawCapture::State::EntryInjectionStore;
+        using GhostFrameStore = Engine::Render::DrawCapture::State::GhostFrameStore;
 
     public:
-        EntryInjectionService(Log& log, AOBService& aobService, GameCameraService& gameCamera, EntryInjectionStore& store) :
-            m_Log(log), m_AOBService(aobService), m_GameCamera(gameCamera), m_Store(store) {}
+        EntryInjectionService(Log& log, AOBService& aobService, GameCameraService& gameCamera, EntryInjectionStore& store, GhostFrameStore& ghostFrameStore,
+            TargetSources sources) :
+            m_Log(log), m_AOBService(aobService), m_GameCamera(gameCamera), m_Store(store), m_GhostFrameStore(ghostFrameStore), m_Sources(std::move(sources)) {}
         ~EntryInjectionService() = default;
 
         EntryInjectionService(const EntryInjectionService&) = delete;
@@ -93,11 +105,27 @@ export namespace Engine::Render::DrawCapture::System
         // return: Where copy k (from 1) goes, relative to its source: cell k of a square grid of count + 1 cells on X and Y, the source in cell 0.
         static auto GridOffset(std::uint32_t copy, std::uint32_t count, float spacing) -> Vec3;
 
+        // return: The node of the ghost each matrix of the palette of a template takes, -1 for a matrix that keeps the one of the template (moved with the
+        // object). With node maps matrix 0 is node 0 unless a region says otherwise. Region r with a mesh takes the nodes of the list of that mesh from its first
+        // matrix (s16 at +8 + 4r, its count the u16 after it), as many as both have. A mesh with no list keeps the matrices of the template. None when a mesh
+        // is out of the model, a node out of its nodes, the matrices of a region go past the palette or two regions give one matrix different nodes.
+        // param palette: The bytes of the palette of the template: the header of k_PaletteMatricesOffset bytes, then whole matrices.
+        // param meshes: The mesh of each region of the entry (+0xE), k_NoMesh for a region that is not drawn.
+        static auto MapPaletteNodes(std::span<const std::uint8_t> palette, std::span<const std::uint8_t> meshes, std::int32_t regions, const ModeLayout& mode)
+            -> std::optional<std::vector<std::int16_t>>;
+
+        // Writes the palette of a ghost object: the bytes of the template, the matrices of a node replaced by its skin, the others moved by the shift.
+        // return: False, with nothing written, when the output is not the size of the palette, the nodes are not one per matrix or a node has no skin.
+        static auto WriteGhostPalette(std::span<const std::uint8_t> palette, std::span<const std::int16_t> nodes, std::span<const SkinMatrix> skins,
+            const Vec3& shift, std::span<std::uint8_t> output) -> bool;
+
     private:
         Log& m_Log;
         AOBService& m_AOBService;
         GameCameraService& m_GameCamera;
         EntryInjectionStore& m_Store;
+        GhostFrameStore& m_GhostFrameStore;
+        TargetSources m_Sources;
 
         std::atomic<std::uintptr_t> m_Module{ 0 };
         std::atomic<RenderModelFunction> m_RenderModel{ nullptr };
@@ -125,6 +153,23 @@ export namespace Engine::Render::DrawCapture::System
         float m_BuiltSpacing{ 0.0f };
         InjectionSlot m_BuiltSlot{ InjectionSlot::Own };
         std::uint32_t m_LayoutFrame{ 0 };
+
+        // The theater: the templates (by pointer, the entries of the ghosts point into them), what each definition of a ghost object resolved to, the last
+        // frame of ghosts, the objects of it ready to draw with their palettes, the slot of the cache of each one (or of each template when they share it) in
+        // the frame of the palettes it was laid out for, what they were built from and what the build counted.
+        std::vector<std::unique_ptr<EntryTemplate>> m_Templates{};
+        std::unordered_map<std::uint32_t, TheaterModel> m_TheaterModels{};
+        GhostFrame m_GhostFrame{};
+        std::vector<GhostDraw> m_GhostDraws{};
+        std::vector<std::uint8_t> m_GhostPalettes{};
+        std::vector<SkinMatrix> m_Skins{};
+        std::vector<std::uint32_t> m_GhostSlots{};
+        std::unordered_map<const EntryTemplate*, std::uint32_t> m_TemplateSlots{};
+        std::uint32_t m_GhostLayoutFrame{ 0 };
+        InjectionSlot m_GhostLayoutSlot{ InjectionSlot::Own };
+        std::uint64_t m_BuiltGhostVersion{ 0 };
+        std::size_t m_BuiltTemplates{ 0 };
+        TheaterCounts m_TheaterCounts{};
 
         // return: The address of the function at the rva, or 0 with an ERROR.
         auto FindFunction(const char* name, const Signature& prologue, std::uint32_t rva) -> std::uintptr_t;
@@ -172,5 +217,27 @@ export namespace Engine::Render::DrawCapture::System
         auto IsBuilt(std::uintptr_t module, const std::vector<std::uint16_t>& group) const -> bool;
 
         auto Inject(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags, const std::vector<EntryCandidate>& candidates) -> void;
+
+        // Forgets the templates and what the definitions resolved to.
+        auto ResetTheater() -> void;
+
+        // return: What the definition of a ghost object resolved to, resolved now the first time: definition -> model (hlmt) -> render model (mode) and the
+        // layout of the mode, its template when there is one.
+        auto ResolveTheaterModel(std::uint32_t definition) -> TheaterModel&;
+
+        // Gives a model its template and checks that it fits the mode: Ready or BadLayout (logged once).
+        auto AttachTemplate(TheaterModel& model, const EntryTemplate& entryTemplate) -> void;
+
+        // Takes a template of each visible entry whose model a ghost needs and has none yet (copies its entry, palette, render state and region mask).
+        auto CaptureTemplates(std::uintptr_t module, const std::vector<EntryCandidate>& candidates) -> void;
+
+        // Takes the newest frame of ghosts and, when it or the templates changed, makes the palette of every ghost object that has a ready model.
+        auto BuildGhostDraws() -> void;
+
+        // Reserves the palettes of the ghost objects in the cache for this frame: one per object (written now), or one per template with shared palettes.
+        auto LayoutGhosts(std::uintptr_t module) -> void;
+
+        // Draws the ghost objects in the view with the model render, each with the entry of its template and its own palette.
+        auto InjectTheater(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags) -> void;
     };
 }

@@ -93,6 +93,7 @@ namespace
     using Engine::Render::DrawCapture::Type::EntryCandidate;
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
     using Engine::Render::DrawCapture::Type::InjectionPass;
+    using Engine::Render::DrawCapture::Type::InjectionSource;
     using Engine::Render::DrawCapture::Type::InjectionSlot;
     using Engine::Render::DrawCapture::Type::k_MaxInjectedEntries;
     using Engine::Render::DrawCapture::Type::k_PalettePriorityLimit;
@@ -1287,6 +1288,17 @@ namespace DevTools::Workbench::Viewer::System
             "end of each pass below, on a grid next to the source. The copies never enter the table of the engine. Their transparent parts are not drawn. Not saved. "
             "It turns itself off at a map change.");
 
+        const bool isTheater{ m_EntryInjectionStore.GetSource() == InjectionSource::Theater };
+        if (ImGui::RadioButton("Copies of a source", !isTheater)) m_EntryInjectionStore.SetSource(InjectionSource::Copies);
+        ImGui::SameLine();
+        if (ImGui::RadioButton("Theater ghosts", isTheater)) m_EntryInjectionStore.SetSource(InjectionSource::Theater);
+        StatusGuiService::ShowTooltip("Theater ghosts: draws every object of the ghosts the theater shows (load a theater and show its ghosts) with the entry of its "
+            "model and a palette made from its recorded pose, no object of the game behind it. The entry of each model (a template) is taken once from an object of "
+            "that model in view, then kept until the map changes. With a recipe made, the recipe draws the ghosts too.");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Retake templates")) m_EntryInjectionStore.RequestTemplateReset();
+        StatusGuiService::ShowTooltip("Forgets the templates and the models of the ghosts: each one is taken again from the next object of its model in view.");
+
         int count{ static_cast<int>(m_EntryInjectionStore.GetCount()) };
         if (ImGui::SliderInt("Entries: copies", &count, 1, static_cast<int>(k_MaxInjectedEntries), "%d", ImGuiSliderFlags_Logarithmic))
         {
@@ -1338,6 +1350,21 @@ namespace DevTools::Workbench::Viewer::System
             "%.0f us (%.2f us per render)", status.SourceIndex, status.SourceMatrices, status.GroupMembers, status.Copies, status.SlotFailures, status.ModelCalls,
             status.PaletteBytes, status.Microseconds, status.ModelCalls > 0 ? status.Microseconds / static_cast<float>(status.ModelCalls) : 0.0f);
         ImGui::TextDisabled("last call: %u copies culled out of view%s", status.CulledCopies, status.IsHolding ? ", holding the last source" : "");
+
+        if (status.IsTheater)
+        {
+            ImGui::TextDisabled("theater: %u templates, %u ghosts with %u objects, %u objects drawn in a pass", status.Templates, status.TheaterGhosts,
+                status.TheaterObjects, status.TheaterObjectsDrawn);
+            ImGui::TextDisabled("theater: left out %u with no render model, %u waiting for a template, %u whose template or nodes do not fit (see the log)",
+                status.UnresolvedObjects, status.ObjectsWithoutTemplate, status.BadLayoutObjects);
+
+            if (!status.MissingModels.empty())
+            {
+                std::string models{};
+                for (const std::uint16_t model : status.MissingModels) models += std::format(" {}", model);
+                ImGui::TextDisabled("models waiting for one object in view:%s", models.c_str());
+            }
+        }
         ImGui::TextDisabled("calls skipped inside a separate batch: %u (outer mark depth %d)", status.BatchCalls, status.OuterMarkDepth);
     }
 

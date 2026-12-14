@@ -50,15 +50,9 @@ export namespace Engine::Render
             m_SwapChainLocator(service.m_Log),
             m_DrawCaptureService(service.m_Log, m_RenderStore, m_DrawCaptureStore, base.m_PuppetRequestStore, base.m_RenderProbeService, service.m_SettingsStore),
             m_DrawRecipeService(service.m_Log, m_RenderStore, m_DrawCaptureStore, m_DrawRecipeStore, m_ShaderBytecodeStore, service.m_SettingsStore,
-                base.m_PuppetRequestStore, m_GhostFrameStore,
-                TargetSources{
-                    .ReadMatrices = [&probe = base.m_RenderProbeService](std::uint32_t handle, auto& output) { return probe.ReadMirrorMatrices(handle, output); },
-                    .ReadContext = [&probe = base.m_RenderProbeService, &clock = base.m_FrameClockReader]() { return probe.ReadContextView(clock.ReadOwnContext()); },
-                    .ReadMatricesIn = [&probe = base.m_RenderProbeService](const auto& context, std::uint32_t handle, auto& output) { return probe.ReadMirrorMatricesIn(context, handle, output); },
-                    .ResolveTag = [&probe = base.m_RenderProbeService](std::uint32_t tag) { return probe.ResolveTag(tag); },
-                    .ResolveData = [&probe = base.m_RenderProbeService](std::uint32_t dir) { return probe.ResolveTagData(dir); },
-                    .Read = [&probe = base.m_RenderProbeService](std::uintptr_t address, void* destination, std::size_t bytes) { return probe.ReadMemory(address, destination, bytes); } }),
-            m_EntryInjectionService(service.m_Log, base.m_AOBService, base.m_GameCameraService, m_EntryInjectionStore),
+                base.m_PuppetRequestStore, m_GhostFrameStore, Layer::MakeTargetSources(base)),
+            m_EntryInjectionService(service.m_Log, base.m_AOBService, base.m_GameCameraService, m_EntryInjectionStore, m_GhostFrameStore,
+                Layer::MakeTargetSources(base)),
             m_GetRawInputDataDetour(service.m_Log, service.m_SettingsStore),
             m_WndProcDetour(service.m_Log, m_InputService, base.m_LifecycleStore, base.m_LifecycleService),
             m_PresentDetour(service.m_Log, service.m_TelemetryStore, m_RenderStore, m_RenderService, m_SwapChainLocator, m_DrawCaptureService,
@@ -70,6 +64,18 @@ export namespace Engine::Render
             m_DrawContextDetour(service.m_Log, m_RenderStore, m_RenderService, m_DrawCaptureStore, m_DrawCaptureService,
                 m_DrawRecipeStore, m_DrawRecipeService, m_ShaderBytecodeStore) {}
         ~Layer() = default;
+
+        // return: The reads of the model of an object through the probe of the base (the recipe and the theater of the injection use them).
+        static auto MakeTargetSources(Engine::Base::Layer& base) -> TargetSources
+        {
+            return TargetSources{
+                .ReadMatrices = [&probe = base.m_RenderProbeService](std::uint32_t handle, auto& output) { return probe.ReadMirrorMatrices(handle, output); },
+                .ReadContext = [&probe = base.m_RenderProbeService, &clock = base.m_FrameClockReader]() { return probe.ReadContextView(clock.ReadOwnContext()); },
+                .ReadMatricesIn = [&probe = base.m_RenderProbeService](const auto& context, std::uint32_t handle, auto& output) { return probe.ReadMirrorMatricesIn(context, handle, output); },
+                .ResolveTag = [&probe = base.m_RenderProbeService](std::uint32_t tag) { return probe.ResolveTag(tag); },
+                .ResolveData = [&probe = base.m_RenderProbeService](std::uint32_t dir) { return probe.ResolveTagData(dir); },
+                .Read = [&probe = base.m_RenderProbeService](std::uintptr_t address, void* destination, std::size_t bytes) { return probe.ReadMemory(address, destination, bytes); } };
+        }
 
         // Not copyable. Members hold references to each other.
         Layer(const Layer&) = delete;

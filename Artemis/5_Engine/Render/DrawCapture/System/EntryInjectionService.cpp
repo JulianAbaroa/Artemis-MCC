@@ -4,17 +4,31 @@ module;
 
 module Engine.Render.DrawCapture.System;
 import :InjectionService;
+import :PaletteMap;
 
 import Common.Engine.Type;
 import Common.Math.Type;
 import Engine.Base.Host.Type;
 import Engine.Base.Memory.Type;
+import Engine.Base.Puppet.Type;
 import std;
 
 namespace
 {
     using Common::Math::Type::Vec3;
     using Engine::Render::DrawCapture::Type::EntryCandidate;
+    using Engine::Render::DrawCapture::Type::EntryTemplate;
+    using Engine::Render::DrawCapture::Type::GhostDraw;
+    using Engine::Render::DrawCapture::Type::GhostObject;
+    using Engine::Render::DrawCapture::Type::GhostPose;
+    using Engine::Render::DrawCapture::Type::InjectionSource;
+    using Engine::Render::DrawCapture::Type::ModeLayout;
+    using Engine::Render::DrawCapture::Type::ModeStatus;
+    using Engine::Render::DrawCapture::Type::PaletteList;
+    using Engine::Render::DrawCapture::Type::SkinMatrix;
+    using Engine::Render::DrawCapture::Type::TargetSources;
+    using Engine::Render::DrawCapture::Type::TheaterModel;
+    using Engine::Render::DrawCapture::Type::TheaterModelState;
     using Engine::Render::DrawCapture::Type::EntryTableReading;
     using Engine::Render::DrawCapture::Type::GroupMember;
     using Engine::Render::DrawCapture::Type::InjectedEntry;
@@ -27,9 +41,13 @@ namespace
     using std::chrono::steady_clock;
     using std::micro;
 
+    using Common::Engine::Type::k_HandleIndexMask;
     using Common::Engine::Type::k_ModelRenderExtra;
     using Common::Engine::Type::k_NoPalette;
     using Engine::Base::Host::Type::k_GameModuleName;
+    using Engine::Base::Puppet::Type::k_DefinitionModelOffset;
+    using Engine::Base::Puppet::Type::k_ModelRenderModelOffset;
+    using Engine::Base::Puppet::Type::k_TagReferenceTagOffset;
     using Engine::Base::Memory::Type::Signature::k_EntryInjectionWindow;
     using Engine::Base::Memory::Type::Signature::k_RenderModelPrologue;
     using Engine::Base::Memory::Type::Signature::k_RenderModelRva;
@@ -43,6 +61,15 @@ namespace
     using Engine::Render::DrawCapture::Type::k_EntryRenderStateOffset;
     using Engine::Render::DrawCapture::Type::k_EntrySecondPaletteOffset;
     using Engine::Render::DrawCapture::Type::k_EntryVisibleOffset;
+    using Engine::Render::DrawCapture::Type::k_EntryCenterOffset;
+    using Engine::Render::DrawCapture::Type::k_EntryRegionMaskOffset;
+    using Engine::Render::DrawCapture::Type::k_EntryRegionMeshesOffset;
+    using Engine::Render::DrawCapture::Type::k_GhostCullRadius;
+    using Engine::Render::DrawCapture::Type::k_MaxEntryTemplates;
+    using Engine::Render::DrawCapture::Type::k_MaxListedModels;
+    using Engine::Render::DrawCapture::Type::k_NoMesh;
+    using Engine::Render::DrawCapture::Type::k_RegionMaskBytes;
+    using Engine::Render::DrawCapture::Type::k_RenderStateCopyBytes;
     using Engine::Render::DrawCapture::Type::k_LoggedPrologueBytes;
     using Engine::Render::DrawCapture::Type::k_MaxGroupMembers;
     using Engine::Render::DrawCapture::Type::k_MaxEntryCandidates;
@@ -122,6 +149,58 @@ namespace
     auto PaletteBytes(std::uint32_t matrices) -> std::uint32_t
     {
         return k_PaletteMatricesOffset + k_PaletteMatrixBytes * matrices;
+    }
+
+    // return: The model an entry of that render model carries at +4: the index of the tag (its low half).
+    auto EntryModelOf(std::uint32_t modeTag) -> std::uint16_t
+    {
+        return static_cast<std::uint16_t>(modeTag & k_HandleIndexMask);
+    }
+
+    // return: The translation of matrix m of the bytes of a palette.
+    auto PaletteTranslation(std::span<const std::uint8_t> palette, std::size_t matrix) -> Vec3
+    {
+        std::array<float, 3> values{};
+        const std::size_t first{ k_PaletteMatricesOffset + matrix * k_PaletteMatrixBytes };
+        for (std::size_t axis{ 0 }; axis < values.size(); ++axis)
+        {
+            std::memcpy(&values[axis], palette.data() + first + sizeof(float) * k_PaletteTranslationFloats[axis], sizeof(float));
+        }
+
+        return Vec3{ .X = values[0], .Y = values[1], .Z = values[2] };
+    }
+
+    // return: The translation of a skin.
+    auto SkinTranslation(const SkinMatrix& skin) -> Vec3
+    {
+        return Vec3{ .X = skin.Values[k_PaletteTranslationFloats[0]], .Y = skin.Values[k_PaletteTranslationFloats[1]], .Z = skin.Values[k_PaletteTranslationFloats[2]] };
+    }
+
+    auto Add(const Vec3& a, const Vec3& b) -> Vec3
+    {
+        return Vec3{ .X = a.X + b.X, .Y = a.Y + b.Y, .Z = a.Z + b.Z };
+    }
+
+    auto Subtract(const Vec3& a, const Vec3& b) -> Vec3
+    {
+        return Vec3{ .X = a.X - b.X, .Y = a.Y - b.Y, .Z = a.Z - b.Z };
+    }
+
+    // return: The tag of the render model (mode) of a definition of an object: definition -> model (hlmt) -> render model (A23 sec. 6), or 0 when a step does not
+    // resolve.
+    auto ReadModeTag(const TargetSources& sources, std::uint32_t definition) -> std::uint32_t
+    {
+        if (!sources.ResolveTag || !sources.Read || definition == 0) return 0;
+
+        const std::uintptr_t definitionAddress{ sources.ResolveTag(definition) };
+        std::uint32_t model{ 0 };
+        if (definitionAddress == 0 || !sources.Read(definitionAddress + k_DefinitionModelOffset + k_TagReferenceTagOffset, &model, sizeof(model))) return 0;
+
+        const std::uintptr_t modelAddress{ model != 0 ? sources.ResolveTag(model) : 0 };
+        std::uint32_t renderModel{ 0 };
+        if (modelAddress == 0 || !sources.Read(modelAddress + k_ModelRenderModelOffset + k_TagReferenceTagOffset, &renderModel, sizeof(renderModel))) return 0;
+
+        return renderModel;
     }
 }
 
@@ -238,6 +317,8 @@ namespace Engine::Render::DrawCapture::System
         m_BuiltCount = 0;
         m_OuterMarkDepth.reset();
         m_LastModel.reset();
+
+        this->ResetTheater();
 
         m_Status = EntryInjectionStatus{};
         m_Frame = 0;
@@ -565,6 +646,16 @@ namespace Engine::Render::DrawCapture::System
             return;
         }
 
+        if (m_Store.GetSource() == InjectionSource::Theater)
+        {
+            if (m_Store.TakeTemplateResetRequest()) this->ResetTheater();
+
+            this->BuildGhostDraws();
+            this->CaptureTemplates(module, candidates);
+            this->InjectTheater(module, pass, flags);
+            return;
+        }
+
         const std::int32_t source{ this->ChooseSource(candidates) };
         if (source >= 0)
         {
@@ -650,6 +741,435 @@ namespace Engine::Render::DrawCapture::System
         m_Status.GroupMembers = static_cast<std::uint32_t>(m_Members.size());
         m_Status.CulledCopies = culled;
         m_Status.Copies = m_Members.empty() ? 0u : static_cast<std::uint32_t>(m_Entries.size() / m_Members.size());
+    }
+
+    auto EntryInjectionService::MapPaletteNodes(std::span<const std::uint8_t> palette, std::span<const std::uint8_t> meshes, std::int32_t regions,
+        const ModeLayout& mode) -> std::optional<std::vector<std::int16_t>>
+    {
+        if (palette.size() < k_PaletteMatricesOffset || (palette.size() - k_PaletteMatricesOffset) % k_PaletteMatrixBytes != 0) return std::nullopt;
+
+        const std::size_t matrices{ (palette.size() - k_PaletteMatricesOffset) / k_PaletteMatrixBytes };
+        std::vector<std::int16_t> nodes(matrices, std::int16_t{ -1 });
+        std::vector<bool> isGiven(matrices, false);
+
+        // With node maps the engine writes the skin of node 0 first (A23 sec. 6). A region may still give that matrix, so it is not a conflict.
+        if (mode.HasNodeMaps && matrices > 0) nodes[0] = 0;
+
+        const std::size_t count{ (std::min)({ static_cast<std::size_t>((std::max)(regions, 0)), static_cast<std::size_t>(k_MaxPaletteRegions), meshes.size() }) };
+        for (std::size_t region{ 0 }; region < count; ++region)
+        {
+            const std::uint8_t mesh{ meshes[region] };
+            if (mesh == k_NoMesh) continue;
+            if (mesh >= mode.MeshCount) return std::nullopt;
+
+            std::int16_t first{ 0 };
+            std::uint16_t length{ 0 };
+            const std::size_t range{ k_PaletteRegionsOffset + region * k_PaletteRegionBytes };
+            std::memcpy(&first, palette.data() + range, sizeof(first));
+            std::memcpy(&length, palette.data() + range + sizeof(first), sizeof(length));
+            if (first < 0 || length == 0) continue;
+            if (static_cast<std::size_t>(first) + length > matrices) return std::nullopt;
+
+            const auto list{ std::ranges::find(mode.Lists, static_cast<std::int32_t>(mesh), &PaletteList::Mesh) };
+            if (list == mode.Lists.end()) continue;
+
+            const std::size_t taken{ (std::min)(static_cast<std::size_t>(length), list->Nodes.size()) };
+            for (std::size_t index{ 0 }; index < taken; ++index)
+            {
+                const std::uint8_t node{ list->Nodes[index] };
+                if (node >= mode.NodeCount) return std::nullopt;
+
+                const std::size_t slot{ static_cast<std::size_t>(first) + index };
+                if (isGiven[slot] && nodes[slot] != node) return std::nullopt;
+
+                nodes[slot] = static_cast<std::int16_t>(node);
+                isGiven[slot] = true;
+            }
+        }
+
+        return nodes;
+    }
+
+    auto EntryInjectionService::WriteGhostPalette(std::span<const std::uint8_t> palette, std::span<const std::int16_t> nodes, std::span<const SkinMatrix> skins,
+        const Vec3& shift, std::span<std::uint8_t> output) -> bool
+    {
+        if (palette.size() < k_PaletteMatricesOffset || output.size() != palette.size()) return false;
+
+        const std::size_t matrices{ (palette.size() - k_PaletteMatricesOffset) / k_PaletteMatrixBytes };
+        if (nodes.size() != matrices) return false;
+        for (const std::int16_t node : nodes)
+        {
+            if (node >= 0 && static_cast<std::size_t>(node) >= skins.size()) return false;
+        }
+
+        std::memcpy(output.data(), palette.data(), palette.size());
+
+        const std::array<float, 3> offset{ shift.X, shift.Y, shift.Z };
+        for (std::size_t matrix{ 0 }; matrix < matrices; ++matrix)
+        {
+            std::uint8_t* first{ output.data() + k_PaletteMatricesOffset + matrix * k_PaletteMatrixBytes };
+
+            if (nodes[matrix] >= 0)
+            {
+                std::memcpy(first, skins[static_cast<std::size_t>(nodes[matrix])].Values.data(), k_PaletteMatrixBytes);
+                continue;
+            }
+
+            for (std::size_t axis{ 0 }; axis < offset.size(); ++axis)
+            {
+                float value{ 0.0f };
+                std::memcpy(&value, first + sizeof(float) * k_PaletteTranslationFloats[axis], sizeof(float));
+                value += offset[axis];
+                std::memcpy(first + sizeof(float) * k_PaletteTranslationFloats[axis], &value, sizeof(float));
+            }
+        }
+
+        return true;
+    }
+
+    auto EntryInjectionService::ResetTheater() -> void
+    {
+        m_GhostDraws.clear();
+        m_GhostPalettes.clear();
+        m_GhostSlots.clear();
+        m_TemplateSlots.clear();
+        m_TheaterModels.clear();
+        m_Templates.clear();
+        m_GhostFrame = GhostFrame{};
+        m_BuiltGhostVersion = 0;
+        m_BuiltTemplates = 0;
+        m_GhostLayoutFrame = 0;
+        m_TheaterCounts = TheaterCounts{};
+    }
+
+    auto EntryInjectionService::AttachTemplate(TheaterModel& model, const EntryTemplate& entryTemplate) -> void
+    {
+        model.Template = &entryTemplate;
+
+        const std::span<const std::uint8_t> meshes{ entryTemplate.EntryBytes.data() + k_EntryRegionMeshesOffset, static_cast<std::size_t>(k_MaxPaletteRegions) };
+        std::int32_t regions{ 0 };
+        std::memcpy(&regions, entryTemplate.EntryBytes.data() + k_EntryRegionCountOffset, sizeof(regions));
+
+        std::optional<std::vector<std::int16_t>> nodes{ EntryInjectionService::MapPaletteNodes(entryTemplate.PaletteBytes, meshes, regions, model.Mode) };
+        const bool hasNode{ nodes && std::ranges::any_of(*nodes, [](std::int16_t node) { return node >= 0; }) };
+        if (!hasNode)
+        {
+            model.State = TheaterModelState::BadLayout;
+            model.SlotNodes.clear();
+
+            std::string ranges{};
+            for (std::int32_t region{ 0 }; region < (std::min)(regions, k_MaxPaletteRegions); ++region)
+            {
+                std::int16_t first{ 0 };
+                std::uint16_t length{ 0 };
+                const std::size_t range{ k_PaletteRegionsOffset + static_cast<std::size_t>(region) * k_PaletteRegionBytes };
+                std::memcpy(&first, entryTemplate.PaletteBytes.data() + range, sizeof(first));
+                std::memcpy(&length, entryTemplate.PaletteBytes.data() + range + sizeof(first), sizeof(length));
+                ranges += std::format(" [mesh {} first {} count {}]", meshes[static_cast<std::size_t>(region)], first, length);
+            }
+
+            m_Log.Message("[EntryInjectionService] WARNING: The template of model {} does not fit its render model {:08X} ({} nodes, {} meshes, node maps {}, {} "
+                "matrices):{}.", entryTemplate.Model, model.ModeTag, model.Mode.NodeCount, model.Mode.MeshCount, model.Mode.HasNodeMaps,
+                (entryTemplate.PaletteBytes.size() - k_PaletteMatricesOffset) / k_PaletteMatrixBytes, ranges);
+            return;
+        }
+
+        model.SlotNodes = std::move(*nodes);
+        model.State = TheaterModelState::Ready;
+    }
+
+    auto EntryInjectionService::ResolveTheaterModel(std::uint32_t definition) -> TheaterModel&
+    {
+        const auto [found, isNew]{ m_TheaterModels.try_emplace(definition) };
+        TheaterModel& model{ found->second };
+        if (!isNew) return model;
+
+        // note: Each definition is resolved once, so the tag lookups of the render thread stay few.
+        model.ModeTag = ReadModeTag(m_Sources, definition);
+        if (model.ModeTag == 0)
+        {
+            m_Log.Message("[EntryInjectionService] WARNING: The render model of definition {:08X} did not resolve, its ghost objects are not drawn.", definition);
+            return model;
+        }
+
+        model.Mode = ReadModeLayout(m_Sources, model.ModeTag);
+        if (model.Mode.Status != ModeStatus::Ok)
+        {
+            m_Log.Message("[EntryInjectionService] WARNING: The render model {:08X} of definition {:08X} did not read (status {}), its ghost objects are not drawn.",
+                model.ModeTag, definition, static_cast<std::uint32_t>(model.Mode.Status));
+            return model;
+        }
+
+        model.State = TheaterModelState::NoTemplate;
+        const auto entryTemplate{ std::ranges::find(m_Templates, EntryModelOf(model.ModeTag),
+            [](const std::unique_ptr<EntryTemplate>& kept) { return kept->Model; }) };
+        if (entryTemplate != m_Templates.end()) this->AttachTemplate(model, **entryTemplate);
+
+        return model;
+    }
+
+    auto EntryInjectionService::CaptureTemplates(std::uintptr_t module, const std::vector<EntryCandidate>& candidates) -> void
+    {
+        if (m_Templates.size() >= k_MaxEntryTemplates || !m_Sources.Read) return;
+
+        std::vector<std::uint16_t> needed{};
+        for (const auto& resolved : m_TheaterModels)
+        {
+            const TheaterModel& model{ resolved.second };
+            const std::uint16_t entryModel{ EntryModelOf(model.ModeTag) };
+            if (model.State == TheaterModelState::NoTemplate && std::ranges::find(needed, entryModel) == needed.end()) needed.push_back(entryModel);
+        }
+
+        if (needed.empty()) return;
+
+        const std::uintptr_t cache{ module + k_PaletteCacheRva };
+        for (const EntryCandidate& candidate : candidates)
+        {
+            if (m_Templates.size() >= k_MaxEntryTemplates) return;
+
+            const auto wanted{ std::ranges::find(needed, candidate.Model) };
+            if (wanted == needed.end()) continue;
+
+            const std::uintptr_t entry{ module + k_RenderEntryTableRva + static_cast<std::uintptr_t>(candidate.Index) * k_RenderEntryStride };
+            const std::uintptr_t renderState{ ReadValue<std::uintptr_t>(entry + k_EntryRenderStateOffset) };
+            const std::uintptr_t regionMask{ ReadValue<std::uintptr_t>(entry + k_EntryRegionMaskOffset) };
+            const std::uintptr_t palette{ cache + (ReadValue<std::uint32_t>(entry + k_EntryPaletteOffset) & k_PaletteIndexMask) };
+
+            auto entryTemplate{ std::make_unique<EntryTemplate>() };
+            entryTemplate->Model = candidate.Model;
+            std::memcpy(entryTemplate->EntryBytes.data(), reinterpret_cast<const void*>(entry), k_RenderEntryStride);
+            entryTemplate->PaletteBytes.resize(PaletteBytes(candidate.Matrices));
+            std::memcpy(entryTemplate->PaletteBytes.data(), reinterpret_cast<const void*>(palette), entryTemplate->PaletteBytes.size());
+
+            // The render state and the region mask belong to the object: a ghost needs its own copy of both, which a template without cannot give.
+            entryTemplate->HasRenderState = renderState != 0 && m_Sources.Read(renderState, entryTemplate->RenderState.data(), k_RenderStateCopyBytes);
+            if (!entryTemplate->HasRenderState) continue;
+
+            entryTemplate->HasRegionMask = regionMask != 0 && m_Sources.Read(regionMask, entryTemplate->RegionMask.data(), k_RegionMaskBytes);
+            if (regionMask != 0 && !entryTemplate->HasRegionMask) continue;
+
+            std::array<float, 3> center{};
+            std::memcpy(center.data(), entryTemplate->EntryBytes.data() + k_EntryCenterOffset, sizeof(center));
+            entryTemplate->Center = Vec3{ .X = center[0], .Y = center[1], .Z = center[2] };
+            entryTemplate->Root = candidate.Position;
+
+            m_Log.Message("[EntryInjectionService] INFO: Template of model {} taken from entry {}: {} regions, {} matrices, region mask {}.",
+                candidate.Model, candidate.Index, candidate.Regions, candidate.Matrices, entryTemplate->HasRegionMask);
+
+            const EntryTemplate& kept{ *m_Templates.emplace_back(std::move(entryTemplate)) };
+            needed.erase(wanted);
+
+            for (auto& resolved : m_TheaterModels)
+            {
+                TheaterModel& model{ resolved.second };
+                if (model.State == TheaterModelState::NoTemplate && EntryModelOf(model.ModeTag) == kept.Model) this->AttachTemplate(model, kept);
+            }
+
+            if (needed.empty()) return;
+        }
+    }
+
+    auto EntryInjectionService::BuildGhostDraws() -> void
+    {
+        const bool isNewFrame{ m_GhostFrameStore.CopyIfNewer(m_GhostFrame.Version, m_GhostFrame) };
+        if (!isNewFrame && m_BuiltGhostVersion == m_GhostFrame.Version && m_BuiltTemplates == m_Templates.size()) return;
+
+        m_BuiltGhostVersion = m_GhostFrame.Version;
+        m_BuiltTemplates = m_Templates.size();
+        m_GhostDraws.clear();
+        m_GhostPalettes.clear();
+        m_GhostLayoutFrame = 0;
+        m_TheaterCounts = TheaterCounts{ .Ghosts = static_cast<std::uint32_t>(m_GhostFrame.Ghosts.size()) };
+
+        for (const GhostPose& ghost : m_GhostFrame.Ghosts)
+        {
+            for (const GhostObject& object : ghost.Objects)
+            {
+                ++m_TheaterCounts.Objects;
+                const TheaterModel& model{ this->ResolveTheaterModel(object.DefinitionTag) };
+
+                if (model.State == TheaterModelState::Unresolved)
+                {
+                    ++m_TheaterCounts.Unresolved;
+                    continue;
+                }
+
+                if (model.State == TheaterModelState::NoTemplate)
+                {
+                    ++m_TheaterCounts.WithoutTemplate;
+                    const std::uint16_t entryModel{ EntryModelOf(model.ModeTag) };
+                    if (m_TheaterCounts.Missing.size() < k_MaxListedModels && std::ranges::find(m_TheaterCounts.Missing, entryModel) == m_TheaterCounts.Missing.end())
+                    {
+                        m_TheaterCounts.Missing.push_back(entryModel);
+                    }
+                    continue;
+                }
+
+                // A first matrix that takes a node places the matrices that keep the template: they move with it.
+                const auto anchor{ std::ranges::find_if(model.SlotNodes, [](std::int16_t node) { return node >= 0; }) };
+                if (model.State != TheaterModelState::Ready || anchor == model.SlotNodes.end() || !ComputeSkins(object.Nodes, model.Mode, m_Skins))
+                {
+                    ++m_TheaterCounts.BadLayout;
+                    continue;
+                }
+
+                const EntryTemplate& entryTemplate{ *model.Template };
+                const auto anchorSlot{ static_cast<std::size_t>(std::distance(model.SlotNodes.begin(), anchor)) };
+                const Vec3 shift{ Subtract(SkinTranslation(m_Skins[static_cast<std::size_t>(*anchor)]), PaletteTranslation(entryTemplate.PaletteBytes, anchorSlot)) };
+
+                const std::size_t offset{ m_GhostPalettes.size() };
+                m_GhostPalettes.resize(offset + entryTemplate.PaletteBytes.size());
+                if (!EntryInjectionService::WriteGhostPalette(entryTemplate.PaletteBytes, model.SlotNodes, m_Skins, shift,
+                    std::span<std::uint8_t>{ m_GhostPalettes.data() + offset, entryTemplate.PaletteBytes.size() }))
+                {
+                    m_GhostPalettes.resize(offset);
+                    ++m_TheaterCounts.BadLayout;
+                    continue;
+                }
+
+                m_GhostDraws.push_back(GhostDraw{
+                    .Template = &entryTemplate,
+                    .PaletteOffset = offset,
+                    .Center = Add(entryTemplate.Center, shift),
+                    .Root = Add(entryTemplate.Root, shift) });
+            }
+        }
+    }
+
+    auto EntryInjectionService::LayoutGhosts(std::uintptr_t module) -> void
+    {
+        m_GhostLayoutFrame = m_Frame;
+        m_GhostLayoutSlot = m_Store.GetSlot();
+        m_GhostSlots.assign(m_GhostDraws.size(), k_NoPalette);
+        m_TemplateSlots.clear();
+        m_TheaterCounts.PaletteBytes = 0;
+
+        for (std::size_t index{ 0 }; index < m_GhostDraws.size(); ++index)
+        {
+            const GhostDraw& draw{ m_GhostDraws[index] };
+            const auto bytes{ static_cast<std::uint32_t>(draw.Template->PaletteBytes.size()) };
+
+            if (m_GhostLayoutSlot == InjectionSlot::Shared)
+            {
+                const auto [found, isNew]{ m_TemplateSlots.try_emplace(draw.Template, k_NoPalette) };
+                if (isNew)
+                {
+                    found->second = this->ReservePalette(module, bytes);
+                    if (found->second != k_NoPalette) m_TheaterCounts.PaletteBytes += bytes;
+                }
+                m_GhostSlots[index] = found->second;
+                continue;
+            }
+
+            const std::uint32_t slot{ this->ReservePalette(module, bytes) };
+            if (slot == k_NoPalette) continue;
+
+            m_TheaterCounts.PaletteBytes += bytes;
+            std::memcpy(reinterpret_cast<void*>(module + k_PaletteCacheRva + (slot & k_PaletteIndexMask)), m_GhostPalettes.data() + draw.PaletteOffset, bytes);
+            m_GhostSlots[index] = slot;
+        }
+    }
+
+    auto EntryInjectionService::InjectTheater(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags) -> void
+    {
+        const RenderModelFunction renderModel{ m_RenderModel.load() };
+        this->BuildGhostDraws();
+
+        m_Status.IsTheater = true;
+        m_Status.Templates = static_cast<std::uint32_t>(m_Templates.size());
+        m_Status.TheaterGhosts = m_TheaterCounts.Ghosts;
+        m_Status.TheaterObjects = m_TheaterCounts.Objects;
+        m_Status.UnresolvedObjects = m_TheaterCounts.Unresolved;
+        m_Status.ObjectsWithoutTemplate = m_TheaterCounts.WithoutTemplate;
+        m_Status.BadLayoutObjects = m_TheaterCounts.BadLayout;
+        m_Status.MissingModels = m_TheaterCounts.Missing;
+
+        if (renderModel == nullptr)
+        {
+            m_Status.Note = "The model render of the engine was not found (see the log).";
+            return;
+        }
+
+        if (m_GhostDraws.empty())
+        {
+            if (m_GhostFrame.Ghosts.empty()) m_Status.Note = "No ghosts: load a theater and show its ghosts.";
+            else if (m_TheaterCounts.WithoutTemplate > 0) m_Status.Note = "Waiting for an object of each missing model to be in view once, to take its template.";
+            else m_Status.Note = "No ghost object can be drawn (see the log).";
+            return;
+        }
+
+        // The palettes are reserved once per frame of the cache, by the first pass that draws: the other passes of the frame draw with the same slots.
+        if (m_GhostLayoutFrame != m_Frame || m_GhostLayoutSlot != m_Store.GetSlot() || m_GhostSlots.size() != m_GhostDraws.size()) this->LayoutGhosts(module);
+        m_Status.PaletteBytes = m_TheaterCounts.PaletteBytes;
+
+        const std::optional<GameCamera> camera{ m_Store.IsCulling() ? m_GameCamera.Read() : std::nullopt };
+        const std::uintptr_t scale{ module + k_ObjectScaleRva };
+        const std::array<float, 2> engineScale{ ReadValue<float>(scale), ReadValue<float>(scale + sizeof(float)) };
+        const steady_clock::time_point start{ steady_clock::now() };
+        const EntryTemplate* scaledTemplate{ nullptr };
+        alignas(16) std::array<std::uint8_t, k_RenderEntryStride> entry{};
+        std::uint32_t culled{ 0 };
+        std::uint32_t drawn{ 0 };
+
+        for (std::size_t index{ 0 }; index < m_GhostDraws.size(); ++index)
+        {
+            const GhostDraw& draw{ m_GhostDraws[index] };
+            const std::uint32_t slot{ m_GhostSlots[index] };
+            if (slot == k_NoPalette)
+            {
+                ++m_Status.SlotFailures;
+                continue;
+            }
+
+            if (camera && !EntryInjectionService::IsInView(*camera, draw.Root, k_GhostCullRadius))
+            {
+                ++culled;
+                continue;
+            }
+
+            const EntryTemplate& entryTemplate{ *draw.Template };
+            if (scaledTemplate != &entryTemplate)
+            {
+                scaledTemplate = &entryTemplate;
+                std::array<float, 2> templateScale{};
+                std::memcpy(templateScale.data(), entryTemplate.RenderState.data() + k_RenderStateScaleOffset, sizeof(templateScale));
+                WriteValue<float>(scale, templateScale[0]);
+                WriteValue<float>(scale + sizeof(float), templateScale[1]);
+            }
+
+            if (m_GhostLayoutSlot == InjectionSlot::Shared)
+            {
+                std::memcpy(reinterpret_cast<void*>(module + k_PaletteCacheRva + (slot & k_PaletteIndexMask)), m_GhostPalettes.data() + draw.PaletteOffset,
+                    entryTemplate.PaletteBytes.size());
+            }
+
+            // The entry of the template, pointed at the copies of its render state and region mask, with the palette of the ghost as both palettes (the one of
+            // the last frame of the template is gone) and its center moved with it.
+            entry = entryTemplate.EntryBytes;
+            const auto renderState{ reinterpret_cast<std::uintptr_t>(entryTemplate.RenderState.data()) };
+            const std::array<float, 3> center{ draw.Center.X, draw.Center.Y, draw.Center.Z };
+            std::memcpy(entry.data() + k_EntryPaletteOffset, &slot, sizeof(slot));
+            std::memcpy(entry.data() + k_EntrySecondPaletteOffset, &slot, sizeof(slot));
+            std::memcpy(entry.data() + k_EntryRenderStateOffset, &renderState, sizeof(renderState));
+            std::memcpy(entry.data() + k_EntryCenterOffset, center.data(), sizeof(center));
+            if (entryTemplate.HasRegionMask)
+            {
+                const auto regionMask{ reinterpret_cast<std::uintptr_t>(entryTemplate.RegionMask.data()) };
+                std::memcpy(entry.data() + k_EntryRegionMaskOffset, &regionMask, sizeof(regionMask));
+            }
+
+            const ModelDrawOptions options{ EntryInjectionService::BuildOptions(entry[k_EntryDrawFlagsOffset], flags, pass) };
+            renderModel(entry.data(), &options, 0, flags, static_cast<std::int32_t>(pass), k_ModelRenderExtra);
+            ++m_Status.ModelCalls;
+            ++drawn;
+        }
+
+        WriteValue<float>(scale, engineScale[0]);
+        WriteValue<float>(scale + sizeof(float), engineScale[1]);
+
+        m_Status.Microseconds += duration<float, micro>(steady_clock::now() - start).count();
+        m_Status.TheaterObjectsDrawn = (std::max)(m_Status.TheaterObjectsDrawn, drawn);
+        m_Status.CulledCopies = culled;
     }
 
     auto EntryInjectionService::OnPassList(std::uint32_t pass, std::uint32_t flags, PassKind outer) -> void

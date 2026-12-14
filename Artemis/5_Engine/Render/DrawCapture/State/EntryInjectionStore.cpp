@@ -9,6 +9,7 @@ namespace
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
     using Engine::Render::DrawCapture::Type::InjectionPass;
     using Engine::Render::DrawCapture::Type::InjectionSlot;
+    using Engine::Render::DrawCapture::Type::InjectionSource;
 
     using Engine::Render::DrawCapture::Type::k_MaxInjectedEntries;
 }
@@ -106,6 +107,26 @@ namespace Engine::Render::DrawCapture::State
     auto EntryInjectionStore::IsHolding() const -> bool
     {
         return m_IsHolding.load(std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::SetSource(InjectionSource source) -> void
+    {
+        m_Source.store(source, std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::GetSource() const -> InjectionSource
+    {
+        return m_Source.load(std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::RequestTemplateReset() -> void
+    {
+        m_IsTemplateResetRequested.store(true, std::memory_order_release);
+    }
+
+    auto EntryInjectionStore::TakeTemplateResetRequest() -> bool
+    {
+        return m_IsTemplateResetRequested.exchange(false, std::memory_order_acq_rel);
     }
 
     auto EntryInjectionStore::RequestEntryLog() -> void

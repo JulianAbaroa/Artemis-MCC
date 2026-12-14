@@ -274,6 +274,7 @@
     <ClCompile Include="Support\Tests.Support.ViewProbe.ixx" />
     <ClCompile Include="Support\Tests.Support.ViewScene.ixx" />
     <ClCompile Include="Engine\DrawTheaterGhostsTests.cpp" />
+    <ClCompile Include="Engine\EntryInjectionTheaterTests.cpp" />
     <ClCompile Include="Viewer\TheaterLibraryTests.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\Type\DevTools.Viewer.Theater.Type.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\State\TheaterStore.ixx" />
