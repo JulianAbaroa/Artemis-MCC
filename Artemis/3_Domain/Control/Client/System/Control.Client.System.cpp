@@ -700,6 +700,10 @@ namespace Control::Client::System
         -> ClientStep
     {
         ClientStep step{ .State = state };
+
+        // note: The output has 4 bytes of padding before Buttons and 4 at the end. Value initialization leaves them with what the stack had, and the
+        // steps are compared byte by byte (TheSameInputsGiveTheSameStep), so they are zeroed.
+        std::memset(&step.Output, 0, sizeof(step.Output));
         if (frame.Mode != k_KeyboardMouseMode)
         {
             step.Status = ClientStatus::WrongMode;
