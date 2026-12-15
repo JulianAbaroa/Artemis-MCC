@@ -991,18 +991,18 @@ export namespace Engine::Render::DrawCapture::Type
 
     // M11 of the camera of the game at normal zoom, the focal value the distances of the far parts are measured at (GL1, D437): the effective distance of an
     // object is its distance times this over the current M11.
-    // note: Provisional, to be measured in game (the panel shows the current M11).
-    inline constexpr float k_FarPartReferenceFocal{ 1.5f };
+    // note: Measured in game by the user (2026-12-15, panel line of the M11): 2.189 at normal zoom, 9.654 with the zoom of a scope.
+    inline constexpr float k_FarPartReferenceFocal{ 2.189f };
 
     // The distance in wu, at normal zoom, past which a ghost object of each part is not drawn (the biped, the object it rides and the flags have none: they
-    // are never dropped). The defaults are the ones of D437.
+    // are never dropped). The defaults are the ones of D437 (tuned in game by the user, 2026-12-15).
     struct FarPartLimits
     {
         // The knife and the children of the children.
-        float OtherChild{ 20.0f };
-        float ArmorAbility{ 50.0f };
-        float UnequippedWeapon{ 100.0f };
-        float EquippedWeapon{ 200.0f };
+        float OtherChild{ 10.0f };
+        float ArmorAbility{ 20.0f };
+        float UnequippedWeapon{ 40.0f };
+        float EquippedWeapon{ 60.0f };
     };
 
     // The copy of the datum of an object of one render model, taken once from a visible entry of the game, which every ghost object of that model is built

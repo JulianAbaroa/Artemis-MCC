@@ -1143,8 +1143,7 @@ namespace DevTools::Workbench::Viewer::System
             ImGui::TextDisabled("left out last frame: %u (knife %u, armor ability %u, unequipped weapon %u, equipped weapon %u)", status.DroppedObjects,
                 status.DroppedParts[static_cast<std::size_t>(PosePart::OtherChild)], status.DroppedParts[static_cast<std::size_t>(PosePart::ArmorAbility)],
                 status.DroppedParts[static_cast<std::size_t>(PosePart::UnequippedWeapon)], status.DroppedParts[static_cast<std::size_t>(PosePart::EquippedWeapon)]);
-            StatusGuiService::ShowTooltip("Distances in wu at normal zoom. With the game camera at normal zoom, M11 is the reference value: the constant of the "
-                "reference is provisional, so read it here and set it in the code.");
+            StatusGuiService::ShowTooltip("Distances in wu at normal zoom (M11 of the reference). A zoom-in raises the M11 and brings the parts back from farther.");
         }
 
         bool isSharingPalette{ m_EntryInjectionStore.IsSharingPalette() };

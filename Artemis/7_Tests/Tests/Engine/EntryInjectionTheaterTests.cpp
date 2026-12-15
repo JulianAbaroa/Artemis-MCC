@@ -117,8 +117,8 @@ TEST(EntryInjectionTheater, AZoomThatDoublesM11HalvesTheEffectiveDistance)
 TEST(EntryInjectionTheater, EachPartIsDrawnUpToItsLimitAndTheBipedTheRideAndTheFlagsAlways)
 {
     const FarPartLimits limits{};
-    const std::array<std::pair<PosePart, float>, 4> parts{ { { PosePart::OtherChild, 20.0f }, { PosePart::ArmorAbility, 50.0f },
-        { PosePart::UnequippedWeapon, 100.0f }, { PosePart::EquippedWeapon, 200.0f } } };
+    const std::array<std::pair<PosePart, float>, 4> parts{ { { PosePart::OtherChild, 10.0f }, { PosePart::ArmorAbility, 20.0f },
+        { PosePart::UnequippedWeapon, 40.0f }, { PosePart::EquippedWeapon, 60.0f } } };
     for (const auto& [part, limit] : parts)
     {
         EXPECT_TRUE(EntryInjectionService::IsPartDrawn(part, limit, limits));
@@ -137,10 +137,10 @@ TEST(EntryInjectionTheater, TheFarPartsAreDroppedByDefaultWithTheLimitsOfD437And
     EntryInjectionStore store{};
     EXPECT_TRUE(store.IsDroppingFarParts());
     FarPartLimits limits{ store.GetFarPartLimits() };
-    EXPECT_EQ(limits.OtherChild, 20.0f);
-    EXPECT_EQ(limits.ArmorAbility, 50.0f);
-    EXPECT_EQ(limits.UnequippedWeapon, 100.0f);
-    EXPECT_EQ(limits.EquippedWeapon, 200.0f);
+    EXPECT_EQ(limits.OtherChild, 10.0f);
+    EXPECT_EQ(limits.ArmorAbility, 20.0f);
+    EXPECT_EQ(limits.UnequippedWeapon, 40.0f);
+    EXPECT_EQ(limits.EquippedWeapon, 60.0f);
 
     store.SetDroppingFarParts(false);
     store.SetFarPartLimit(PosePart::ArmorAbility, 75.0f);
@@ -148,5 +148,5 @@ TEST(EntryInjectionTheater, TheFarPartsAreDroppedByDefaultWithTheLimitsOfD437And
     limits = store.GetFarPartLimits();
     EXPECT_FALSE(store.IsDroppingFarParts());
     EXPECT_EQ(limits.ArmorAbility, 75.0f);
-    EXPECT_EQ(limits.OtherChild, 20.0f);
+    EXPECT_EQ(limits.OtherChild, 10.0f);
 }
