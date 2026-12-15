@@ -14,3 +14,6 @@
 [submodule "Artemis/External/zstd"]
 	path = Artemis/External/zstd
 	url = https://github.com/facebook/zstd.git
+[submodule "Artemis/External/meshoptimizer"]
+	path = Artemis/External/meshoptimizer
+	url = https://github.com/zeux/meshoptimizer.git
