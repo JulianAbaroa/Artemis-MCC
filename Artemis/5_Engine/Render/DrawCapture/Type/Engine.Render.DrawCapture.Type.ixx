@@ -7,6 +7,7 @@ export module Engine.Render.DrawCapture.Type;
 import Common.Engine.Type;
 import Common.Math.Type;
 import Blam.Layout.Object.Type;
+import Blam.Layout.Pose.Type;
 import std;
 
 namespace
@@ -762,6 +763,9 @@ export namespace Engine::Render::DrawCapture::Type
         // The biped of the run (not a weapon, an ability, a flag or a ride): the theater keeps the bot of its launch visible until the bipeds have a
         // template (D436).
         bool IsBiped{ false };
+        // What the object is for dropping far parts (GL1): the part of a child of the biped. Unknown means it is never dropped (the biped, the
+        // object it rides, the flags), so a child of a recording that has no part (before .gpose version 3) is given EquippedWeapon by whoever fills it.
+        Blam::Layout::Pose::Type::PosePart Part{ Blam::Layout::Pose::Type::PosePart::Unknown };
     };
 
     // One ghost: the objects of one run at the instant of the frame (its biped, its weapons and armor ability, the object it rides) and the team of its player

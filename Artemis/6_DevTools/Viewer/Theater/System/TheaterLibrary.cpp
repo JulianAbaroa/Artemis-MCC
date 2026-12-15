@@ -21,6 +21,7 @@ namespace
     using Common::Semantic::Type::FlagState;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Layout::Pose::Type::PoseObject;
+    using Blam::Layout::Pose::Type::PosePart;
     using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Layout::Pose::Type::PoseBlockInfo;
     using Blam::Layout::Pose::Type::PoseReaderState;
@@ -430,6 +431,14 @@ namespace DevTools::Viewer::Theater::System
         return objects.empty() ? k_NoTeam : objects.front().Team;
     }
 
+    // return: The part the ghost drops by. Only a Child can be dropped, and one with no part (a recording before version 3) is a weapon in hand.
+    auto GhostPartOf(const PoseObject& object) -> PosePart
+    {
+        if (object.Role != PoseRole::Child) return PosePart::Unknown;
+
+        return object.Part == PosePart::Unknown ? PosePart::EquippedWeapon : object.Part;
+    }
+
     auto ToGhostFrame(std::span<const RunPose> poses) -> GhostFrame
     {
         GhostFrame frame{};
@@ -442,7 +451,7 @@ namespace DevTools::Viewer::Theater::System
             for (const PoseObject& object : pose.Objects)
             {
                 ghost.Objects.push_back(GhostObject{ .DefinitionTag = object.DefinitionIndex, .Nodes = object.Nodes, .Team = object.Team,
-                    .IsBiped = object.Role == PoseRole::Biped });
+                    .IsBiped = object.Role == PoseRole::Biped, .Part = GhostPartOf(object) });
             }
 
             ghost.Team = ChooseGhostTeam(pose.Objects);

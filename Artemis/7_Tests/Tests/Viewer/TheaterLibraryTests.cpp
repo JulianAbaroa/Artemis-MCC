@@ -24,6 +24,7 @@ namespace
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Layout::Pose::Type::PoseBlockInfo;
     using Blam::Layout::Pose::Type::PoseObject;
+    using Blam::Layout::Pose::Type::PosePart;
     using Blam::Layout::Pose::Type::PoseReaderState;
     using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Runtime::Theater::Type::Clock::TheaterClock;
@@ -197,6 +198,36 @@ TEST(TheaterLibraryTests, EachGhostObjectKeepsItsOwnTeam)
     // Only the biped is marked as one: the bot of a launch waits for its template (D436).
     EXPECT_TRUE(frame.Ghosts[0].Objects[0].IsBiped);
     EXPECT_FALSE(frame.Ghosts[0].Objects[1].IsBiped);
+}
+
+TEST(TheaterLibraryTests, AGhostObjectCarriesThePartItIsDroppedBy)
+{
+    RunPose run{ Pose(RunPhase::Playing, { 0xE1000010, 0xE1000011, 0xE1000012, 0xE1000013, 0xE1000014, 0xE1000015, 0xE1000016 }) };
+    const std::array<PoseRole, 7> roles{ PoseRole::Biped, PoseRole::Parent, PoseRole::World, PoseRole::Child, PoseRole::Child, PoseRole::Child,
+        PoseRole::Child };
+    const std::array<PosePart, 7> parts{ PosePart::Unknown, PosePart::Unknown, PosePart::Unknown, PosePart::ArmorAbility, PosePart::UnequippedWeapon,
+        PosePart::OtherChild, PosePart::Unknown };
+    for (std::size_t index{ 0 }; index < roles.size(); ++index)
+    {
+        run.Objects[index].Role = roles[index];
+        run.Objects[index].Part = parts[index];
+    }
+    // A biped, a ride or a flag has no part even when the file says one.
+    run.Objects[0].Part = PosePart::EquippedWeapon;
+    run.Objects[2].Part = PosePart::OtherChild;
+
+    const GhostFrame frame{ ToGhostFrame(std::vector<RunPose>{ run }) };
+    ASSERT_EQ(frame.Ghosts.size(), 1u);
+    const auto& objects{ frame.Ghosts[0].Objects };
+    ASSERT_EQ(objects.size(), 7u);
+    EXPECT_EQ(objects[0].Part, PosePart::Unknown);
+    EXPECT_EQ(objects[1].Part, PosePart::Unknown);
+    EXPECT_EQ(objects[2].Part, PosePart::Unknown);
+    EXPECT_EQ(objects[3].Part, PosePart::ArmorAbility);
+    EXPECT_EQ(objects[4].Part, PosePart::UnequippedWeapon);
+    EXPECT_EQ(objects[5].Part, PosePart::OtherChild);
+    // A child of a file before version 3 has no part: it is treated as the weapon in hand, the one that goes last.
+    EXPECT_EQ(objects[6].Part, PosePart::EquippedWeapon);
 }
 
 TEST(TheaterLibraryTests, TheFlagToCaptureIsTheOneOnItsStandNearestTheCamera)
