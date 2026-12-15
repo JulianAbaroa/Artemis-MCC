@@ -152,7 +152,7 @@ namespace Engine::Base::Audio::System
         const float requested{ m_Store.GetRequestedGain() };
         if (!m_LastApplied && requested == k_AnnouncerDefaultGain) return;
 
-        // The game module can be loaded again at another base for the next match (bc313f9), so what was found in the old one is found again.
+        // The game module can be loaded again at another base for the next match (ba84638), so what was found in the old one is found again.
         const auto module{ reinterpret_cast<std::uintptr_t>(GetModuleHandleW(k_GameModuleName)) };
         if (module != m_Module)
         {

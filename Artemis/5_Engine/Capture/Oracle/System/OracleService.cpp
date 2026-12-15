@@ -124,7 +124,7 @@ namespace Engine::Capture::Oracle::System
 
     auto OracleService::ResolveFunction() -> bool
     {
-        // note: The game module can be loaded again at another base for the next match (2026-11-25, bc313f9: BotService called the
+        // note: The game module can be loaded again at another base for the next match (2026-11-25, ba84638: BotService called the
         // old base and MCC crashed), so a function found in the old module is found again. A failed resolve or a fault stays off:
         // the fault left the game state untrusted until the game restarts, whatever the base.
         const auto module{ reinterpret_cast<std::uintptr_t>(GetModuleHandleW(k_GameModuleName)) };
