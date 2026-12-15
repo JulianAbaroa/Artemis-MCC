@@ -8,6 +8,7 @@ import Common.Engine.Type;
 import Common.Math.Type;
 import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.System;
+import Blam.Layout.Pose.Type;
 import Perception.Players.Type;
 import Perception.Details.Type;
 import DevTools.Gui.Style.Type;
@@ -78,8 +79,11 @@ namespace
     using Engine::Render::DrawCapture::Type::DrawCaptureStatus;
     using Engine::Render::DrawCapture::Type::EntryCandidate;
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
+    using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::InjectionPass;
+    using Engine::Render::DrawCapture::Type::k_FarPartReferenceFocal;
     using Engine::Render::DrawCapture::Type::k_PalettePriorityLimit;
+    using Blam::Layout::Pose::Type::PosePart;
 
     using DevTools::Viewer::Options::Type::DefaultCustomOf;
     using DevTools::Viewer::Options::Type::FlagOfViewFocus;
@@ -1114,6 +1118,34 @@ namespace DevTools::Workbench::Viewer::System
         if (ImGui::Checkbox("Cull ghosts out of view", &isCulling)) m_EntryInjectionStore.SetCulling(isCulling);
         StatusGuiService::ShowTooltip("Leaves out the ghost objects outside the view of the camera the game renders the pass with (a sphere of 2 wu around the root "
             "of each object).");
+
+        bool isDroppingFarParts{ m_EntryInjectionStore.IsDroppingFarParts() };
+        if (ImGui::Checkbox("Drop far parts", &isDroppingFarParts)) m_EntryInjectionStore.SetDroppingFarParts(isDroppingFarParts);
+        StatusGuiService::ShowTooltip("Leaves out the small parts of a ghost (knife, armor ability, weapons) past a distance, and they come back as the camera "
+            "gets closer. The distance is the effective one: the distance of the object to the camera times the M11 of the reference over the current M11 of the "
+            "game camera, so a zoom-in brings the parts back (what counts is the size on the screen). The biped, the vehicle and the flags are never left out. "
+            "Not saved.");
+        if (isDroppingFarParts)
+        {
+            const FarPartLimits limits{ m_EntryInjectionStore.GetFarPartLimits() };
+            const std::array<std::pair<PosePart, const char*>, 4> parts{ { { PosePart::OtherChild, "Knife" }, { PosePart::ArmorAbility, "Armor ability" },
+                { PosePart::UnequippedWeapon, "Unequipped weapon" }, { PosePart::EquippedWeapon, "Equipped weapon" } } };
+            const std::array<float, 4> values{ limits.OtherChild, limits.ArmorAbility, limits.UnequippedWeapon, limits.EquippedWeapon };
+            for (std::size_t index{ 0 }; index < parts.size(); ++index)
+            {
+                float value{ values[index] };
+                if (ImGui::SliderFloat(parts[index].second, &value, 0.0f, 500.0f, "%.0f wu")) m_EntryInjectionStore.SetFarPartLimit(parts[index].first, value);
+            }
+
+            const float m11{ status.CameraM11 };
+            const float factor{ m11 > 0.0f ? k_FarPartReferenceFocal / m11 : 0.0f };
+            ImGui::TextDisabled("camera M11 %.3f, effective distance of 1 wu = %.3f wu (reference M11 %.3f)", m11, factor, k_FarPartReferenceFocal);
+            ImGui::TextDisabled("left out last frame: %u (knife %u, armor ability %u, unequipped weapon %u, equipped weapon %u)", status.DroppedObjects,
+                status.DroppedParts[static_cast<std::size_t>(PosePart::OtherChild)], status.DroppedParts[static_cast<std::size_t>(PosePart::ArmorAbility)],
+                status.DroppedParts[static_cast<std::size_t>(PosePart::UnequippedWeapon)], status.DroppedParts[static_cast<std::size_t>(PosePart::EquippedWeapon)]);
+            StatusGuiService::ShowTooltip("Distances in wu at normal zoom. With the game camera at normal zoom, M11 is the reference value: the constant of the "
+                "reference is provisional, so read it here and set it in the code.");
+        }
 
         bool isSharingPalette{ m_EntryInjectionStore.IsSharingPalette() };
         if (ImGui::Checkbox("Share one palette slot", &isSharingPalette)) m_EntryInjectionStore.SetSharingPalette(isSharingPalette);
