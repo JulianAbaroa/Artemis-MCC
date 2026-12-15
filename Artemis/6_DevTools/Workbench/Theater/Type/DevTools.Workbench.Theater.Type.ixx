@@ -21,7 +21,21 @@ export namespace DevTools::Workbench::Theater::Type
         friend auto operator==(const TheaterTraining&, const TheaterTraining&) -> bool = default;
     };
 
+    // The length of the text fields of the measurement of the test of performance.
+    inline constexpr std::size_t k_MeasureTextSize{ 64 };
+
+    // What the panel asks of a measurement of the test of performance (GR0 R0), as typed: the ghost counts (ParseGhostCounts), the word written with its marks,
+    // and the seconds each step settles and is measured. Not saved.
+    struct TheaterMeasureInput
+    {
+        std::array<char, k_MeasureTextSize> Ghosts{ "512 1024 2048 4096" };
+        std::array<char, k_MeasureTextSize> Label{};
+        float SettleSeconds{ 3.0f };
+        float HoldSeconds{ 8.0f };
+    };
+
     // Where the Theater tab is on the way from Play to the ghosts.
+
     enum class TheaterStep : std::uint8_t
     {
         Idle,

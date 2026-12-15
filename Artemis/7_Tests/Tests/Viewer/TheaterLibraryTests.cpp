@@ -39,11 +39,14 @@ namespace
     using DevTools::Viewer::Theater::System::ChooseNearestFlag;
     using DevTools::Viewer::Theater::System::ChooseRunsMapVariant;
     using DevTools::Viewer::Theater::System::CleanPath;
+    using DevTools::Viewer::Theater::System::CopiesForGhosts;
     using DevTools::Viewer::Theater::System::CopyOffsets;
     using DevTools::Viewer::Theater::System::CountPlayback;
     using DevTools::Viewer::Theater::System::IsGameTicking;
     using DevTools::Viewer::Theater::System::ListPoseFiles;
     using DevTools::Viewer::Theater::System::LoadLibrary;
+    using DevTools::Viewer::Theater::System::MeasurementAt;
+    using DevTools::Viewer::Theater::System::ParseGhostCounts;
     using DevTools::Viewer::Theater::System::PlaybackLength;
     using DevTools::Viewer::Theater::System::ReadRunsMapVariant;
     using DevTools::Viewer::Theater::System::RepeatGhosts;
@@ -53,11 +56,16 @@ namespace
     using DevTools::Viewer::Theater::System::ToGhostFrame;
     using DevTools::Viewer::Theater::System::ToRunFilter;
     using DevTools::Viewer::Theater::System::WrapClock;
+    using DevTools::Viewer::Theater::Type::MeasurementPhase;
+    using DevTools::Viewer::Theater::Type::MeasurementPoint;
     using DevTools::Viewer::Theater::Type::TheaterControls;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
+    using DevTools::Viewer::Theater::Type::TheaterMeasurement;
     using DevTools::Viewer::Theater::Type::TheaterSummary;
+    using DevTools::Viewer::Theater::Type::k_MaxCopies;
     using DevTools::Viewer::Theater::Type::k_TickGapSeconds;
+
     using Engine::Render::DrawCapture::Type::GhostFrame;
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
@@ -325,6 +333,17 @@ TEST(TheaterLibraryTests, TheStoreHandsEachRequestOnce)
     store.SetControls(TheaterControls{ .IsPaused = true, .Speed = 2.0f });
     EXPECT_TRUE(store.GetControls().IsPaused);
     EXPECT_FLOAT_EQ(store.GetControls().Speed, 2.0f);
+
+    store.RequestMeasurement(TheaterMeasurement{ .Ghosts = { 512 }, .Label = "far" });
+    const std::optional<TheaterMeasurement> measurement{ store.TakeMeasurementRequest() };
+    ASSERT_TRUE(measurement.has_value());
+    EXPECT_EQ(measurement->Label, "far");
+    EXPECT_FALSE(store.TakeMeasurementRequest().has_value());
+
+    store.RequestMeasurementStop();
+    EXPECT_TRUE(store.TakeMeasurementStopRequest());
+    EXPECT_FALSE(store.TakeMeasurementStopRequest());
+
 }
 
 TEST(TheaterLibraryTests, EachRunStartsWhenItStartedInTheTraining)
@@ -489,4 +508,40 @@ TEST(TheaterLibraryTests, RepeatedGhostsAreMovedCopiesOfTheRuns)
     GhostFrame many{};
     many.Ghosts.assign(64, frame.Ghosts[0]);
     EXPECT_EQ(RepeatGhosts(many, 128, 1.0f).Ghosts.size(), k_MaxGhosts);
+}
+
+TEST(TheaterLibraryTests, AMeasurementAsksTheCopiesThatReachItsGhosts)
+{
+    EXPECT_EQ(CopiesForGhosts(512, 32), 16u);
+    EXPECT_EQ(CopiesForGhosts(500, 32), 16u);
+    EXPECT_EQ(CopiesForGhosts(1, 32), 1u);
+    EXPECT_EQ(CopiesForGhosts(4096, 0), 1u);
+    EXPECT_EQ(CopiesForGhosts(1000000, 1), k_MaxCopies);
+}
+
+TEST(TheaterLibraryTests, TheGhostCountsAreReadFromWhatThePanelSays)
+{
+    EXPECT_EQ(ParseGhostCounts("512 1024, 2048  4096"), (std::vector<std::uint32_t>{ 512, 1024, 2048, 4096 }));
+    EXPECT_EQ(ParseGhostCounts("0 abc 64"), (std::vector<std::uint32_t>{ 64 }));
+    EXPECT_TRUE(ParseGhostCounts("").empty());
+}
+
+TEST(TheaterLibraryTests, AMeasurementSettlesThenMeasuresEachStep)
+{
+    const TheaterMeasurement measurement{ .Ghosts = { 512, 1024 }, .SettleSeconds = 2.0, .HoldSeconds = 3.0 };
+
+    const MeasurementPoint start{ MeasurementAt(measurement, 0.0) };
+    EXPECT_EQ(start.Step, 0u);
+    EXPECT_EQ(start.Phase, MeasurementPhase::Settling);
+
+    const MeasurementPoint measuring{ MeasurementAt(measurement, 2.5) };
+    EXPECT_EQ(measuring.Step, 0u);
+    EXPECT_EQ(measuring.Phase, MeasurementPhase::Measuring);
+
+    const MeasurementPoint second{ MeasurementAt(measurement, 5.5) };
+    EXPECT_EQ(second.Step, 1u);
+    EXPECT_EQ(second.Phase, MeasurementPhase::Settling);
+
+    EXPECT_EQ(MeasurementAt(measurement, 10.5).Phase, MeasurementPhase::Finished);
+    EXPECT_EQ(MeasurementAt(TheaterMeasurement{}, 0.0).Phase, MeasurementPhase::Finished);
 }

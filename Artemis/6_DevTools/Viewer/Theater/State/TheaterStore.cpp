@@ -7,6 +7,7 @@ namespace
 {
     using DevTools::Viewer::Theater::Type::TheaterControls;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
+    using DevTools::Viewer::Theater::Type::TheaterMeasurement;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
     using DevTools::Viewer::Theater::Type::TheaterStatus;
 }
@@ -53,7 +54,34 @@ namespace DevTools::Viewer::Theater::State
         return std::exchange(m_SeekRequest, std::nullopt);
     }
 
+    auto TheaterStore::RequestMeasurement(TheaterMeasurement measurement) -> void
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        m_MeasurementRequest = std::move(measurement);
+        m_IsMeasurementStopPending = false;
+    }
+
+    auto TheaterStore::TakeMeasurementRequest() -> std::optional<TheaterMeasurement>
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        return std::exchange(m_MeasurementRequest, std::nullopt);
+    }
+
+    auto TheaterStore::RequestMeasurementStop() -> void
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        m_IsMeasurementStopPending = true;
+        m_MeasurementRequest.reset();
+    }
+
+    auto TheaterStore::TakeMeasurementStopRequest() -> bool
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        return std::exchange(m_IsMeasurementStopPending, false);
+    }
+
     auto TheaterStore::SetControls(const TheaterControls& controls) -> void
+
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
         m_Controls = controls;

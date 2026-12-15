@@ -25,6 +25,31 @@ export namespace DevTools::Viewer::Theater::Type
     inline constexpr float k_MinCopySpacing{ 0.1f };
     inline constexpr float k_MaxCopySpacing{ 20.0f };
 
+    // The automatic measurement of the test of performance (GR0 R0): each ghost count in turn, the copies set for it, a time to settle (the ghosts are made and
+    // the window of the times in progress passes) and a time measured. Its marks go to the log with the times of the ghosts, so nothing is noted by hand.
+    struct TheaterMeasurement
+    {
+        std::vector<std::uint32_t> Ghosts{};
+        double SettleSeconds{ 3.0 };
+        double HoldSeconds{ 8.0 };
+        // A word of the user written with the marks, such as near or far.
+        std::string Label{};
+    };
+
+    enum class MeasurementPhase : std::uint8_t
+    {
+        Settling,
+        Measuring,
+        Finished
+    };
+
+    // Where a measurement is at a time since it started: the step (index in TheaterMeasurement::Ghosts) and its phase.
+    struct MeasurementPoint
+    {
+        std::size_t Step{ 0 };
+        MeasurementPhase Phase{ MeasurementPhase::Settling };
+    };
+
     // The slowest and the fastest speed of the player.
     inline constexpr float k_MinSpeed{ 0.1f };
     inline constexpr float k_MaxSpeed{ 8.0f };
@@ -146,6 +171,12 @@ export namespace DevTools::Viewer::Theater::Type
         // The ghosts given to the engine path with their copies, and the time the last frame of ghosts took to make (the ghosts, their copies and the hand-over).
         std::uint32_t Ghosts{ 0 };
         float MakeMicroseconds{ 0.0f };
+        // The measurement in progress: its step counted from 1 (0 while none runs), its steps and the phase of the step.
+        std::size_t MeasurementStep{ 0 };
+        std::size_t MeasurementSteps{ 0 };
+        MeasurementPhase StepPhase{ MeasurementPhase::Settling };
+
+
         // The clock waits because the game advances no ticks (IsGameTicking): the map loads, the menus of MCC or a pause.
         bool IsWaitingForGame{ false };
     };

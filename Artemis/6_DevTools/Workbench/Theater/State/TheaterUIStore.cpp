@@ -7,6 +7,7 @@ import std;
 namespace
 {
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
+    using DevTools::Workbench::Theater::Type::TheaterMeasureInput;
     using DevTools::Workbench::Theater::Type::TheaterPlay;
     using DevTools::Workbench::Theater::Type::TheaterTraining;
 
@@ -150,6 +151,12 @@ namespace DevTools::Workbench::Theater::State
     {
         return m_HandledStart;
     }
+
+    auto TheaterUIStore::GetMeasureInput() -> TheaterMeasureInput&
+    {
+        return m_MeasureInput;
+    }
+
 
     auto TheaterUIStore::SetHandledStart(std::uint64_t engineStarts) -> void
     {

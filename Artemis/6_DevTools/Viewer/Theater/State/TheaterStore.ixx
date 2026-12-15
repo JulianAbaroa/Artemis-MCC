@@ -12,6 +12,7 @@ export namespace DevTools::Viewer::Theater::State
     private:
         using TheaterControls = DevTools::Viewer::Theater::Type::TheaterControls;
         using TheaterLoadRequest = DevTools::Viewer::Theater::Type::TheaterLoadRequest;
+        using TheaterMeasurement = DevTools::Viewer::Theater::Type::TheaterMeasurement;
         using TheaterPlayback = DevTools::Viewer::Theater::Type::TheaterPlayback;
         using TheaterStatus = DevTools::Viewer::Theater::Type::TheaterStatus;
 
@@ -34,7 +35,16 @@ export namespace DevTools::Viewer::Theater::State
         auto RequestSeek(double seconds) -> void;
         auto TakeSeekRequest() -> std::optional<double>;
 
+        // Asks to run a measurement of the test of performance (GR0 R0). A newer request replaces one that was not taken yet.
+        auto RequestMeasurement(TheaterMeasurement measurement) -> void;
+        auto TakeMeasurementRequest() -> std::optional<TheaterMeasurement>;
+
+        // Asks to stop the measurement in progress.
+        auto RequestMeasurementStop() -> void;
+        auto TakeMeasurementStopRequest() -> bool;
+
         auto SetControls(const TheaterControls& controls) -> void;
+
         auto GetControls() const -> TheaterControls;
 
         auto PublishStatus(TheaterStatus status) -> void;
@@ -48,6 +58,9 @@ export namespace DevTools::Viewer::Theater::State
         std::optional<TheaterLoadRequest> m_LoadRequest{};
         bool m_IsUnloadPending{ false };
         std::optional<double> m_SeekRequest{};
+        std::optional<TheaterMeasurement> m_MeasurementRequest{};
+        bool m_IsMeasurementStopPending{ false };
+
         TheaterControls m_Controls{};
         TheaterStatus m_Status{};
         TheaterPlayback m_Playback{};

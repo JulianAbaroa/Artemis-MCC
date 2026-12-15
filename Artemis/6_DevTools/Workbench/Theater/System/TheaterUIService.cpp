@@ -34,10 +34,13 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterControls;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
+    using DevTools::Viewer::Theater::Type::TheaterMeasurement;
+    using DevTools::Viewer::Theater::Type::MeasurementPhase;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
     using DevTools::Viewer::Theater::Type::TheaterRunInfo;
     using DevTools::Viewer::Theater::Type::TheaterStatus;
     using DevTools::Viewer::Theater::System::ChooseMapVariant;
+    using DevTools::Viewer::Theater::System::ParseGhostCounts;
     using DevTools::Viewer::Theater::System::ReadRunsMapVariant;
     using DevTools::Workbench::Theater::Type::TheaterAction;
     using DevTools::Workbench::Theater::Type::TheaterAutoStartFacts;
@@ -45,6 +48,7 @@ namespace
     using DevTools::Workbench::Theater::Type::TheaterDecision;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
+    using DevTools::Workbench::Theater::Type::TheaterMeasureInput;
     using DevTools::Workbench::Theater::Type::TheaterPlay;
     using DevTools::Workbench::Theater::Type::TheaterStep;
     using DevTools::Workbench::Theater::Type::TheaterTraining;
@@ -454,7 +458,48 @@ namespace DevTools::Workbench::Theater::System
             StatusGuiService::ShowTooltip("The Render entries part of the Viewer tab has the switches of the ghosts: the shared palette slot, the passes, the "
                 "culling and the log of these times.");
 
+            ImGui::SeparatorText("Measurement");
+            TheaterMeasureInput& measure{ m_TheaterUIStore.GetMeasureInput() };
+            const bool isMeasuring{ playback.MeasurementSteps > 0 };
+            {
+                const DisabledScope running{ isMeasuring, "Stop the measurement first to change it." };
+                ImGui::InputText("Ghost counts", measure.Ghosts.data(), measure.Ghosts.size());
+                running.Tooltip("The numbers of ghosts to measure, one step each, in order, separated by spaces. Each step sets the copies that come closest to "
+                    "the number with the runs loaded.");
+                ImGui::InputText("Label", measure.Label.data(), measure.Label.size());
+                running.Tooltip("A name written with each step in the log, like far or near, to tell the measurements apart.");
+                ImGui::SliderFloat("Settle", &measure.SettleSeconds, 1.0f, 10.0f, "%.1f s");
+                running.Tooltip("The seconds each step waits after its copies change before measuring, so the times are not those of the change.");
+                ImGui::SliderFloat("Hold", &measure.HoldSeconds, 2.0f, 30.0f, "%.1f s");
+                running.Tooltip("The seconds each step is measured. The log writes the times every second.");
+
+            }
+
+            if (!isMeasuring)
+            {
+                if (ImGui::Button("Measure"))
+                {
+                    m_EntryInjectionStore.SetLoggingTimings(true);
+                    m_TheaterStore.RequestMeasurement(TheaterMeasurement{
+                        .Ghosts = ParseGhostCounts(measure.Ghosts.data()),
+                        .SettleSeconds = measure.SettleSeconds,
+                        .HoldSeconds = measure.HoldSeconds,
+                        .Label = std::string{ measure.Label.data() },
+                    });
+                }
+                StatusGuiService::ShowTooltip("Turns on the log of the times and goes through the ghost counts with the camera where it is. Everything the "
+                    "measurement needs goes to the log: read it with python Tools/read_timings.py and the log file.");
+            }
+            else
+            {
+                if (ImGui::Button("Stop measurement")) m_TheaterStore.RequestMeasurementStop();
+                ImGui::SameLine();
+                ImGui::TextDisabled("step %zu of %zu, %s", playback.MeasurementStep + 1, playback.MeasurementSteps,
+                    playback.StepPhase == MeasurementPhase::Settling ? "settling" : "measuring");
+            }
+
             ImGui::TreePop();
+
         }
 
         if (!ImGui::TreeNode("Runs")) return;

@@ -58,7 +58,18 @@ export namespace DevTools::Viewer::Theater::System
     // (CopyOffsets). Ghosts past k_MaxGhosts are not made.
     auto RepeatGhosts(Engine::Render::DrawCapture::Type::GhostFrame frame, std::uint32_t copies, float spacing) -> Engine::Render::DrawCapture::Type::GhostFrame;
 
+    // return: The copies of the runs that make the ghost count with that many runs (the count over the runs, rounded up), between 1 and k_MaxCopies.
+    auto CopiesForGhosts(std::uint32_t ghosts, std::uint32_t runs) -> std::uint32_t;
+
+    // return: The ghost counts written in the text, separated by spaces or commas, in their order. A word that is not a number above 0 is left out.
+    auto ParseGhostCounts(std::string_view text) -> std::vector<std::uint32_t>;
+
+    // return: The step and phase of the measurement at the seconds since it started: each step settles SettleSeconds, then is measured HoldSeconds. Finished
+    // (with the step past the last) once every step is over, at once when it has no step.
+    auto MeasurementAt(const Type::TheaterMeasurement& measurement, double seconds) -> Type::MeasurementPoint;
+
     // return: How many runs play, are in a hole and ended, and the objects of the ones that play. Seconds, Length and Waiting are left at 0.
+
     auto CountPlayback(std::span<const Blam::Runtime::Theater::Type::Run::RunPose> poses) -> Type::TheaterPlayback;
 
     // Real time: the runs placed on the clock of the training, from the index alone (it has no wall clock). The game processes of a training (Pid) play side by

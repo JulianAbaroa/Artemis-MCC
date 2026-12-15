@@ -40,7 +40,11 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostPose;
     using Engine::Render::DrawCapture::Type::k_MaxGhosts;
     using Engine::Render::DrawCapture::Type::k_NoTeam;
+    using DevTools::Viewer::Theater::Type::k_MaxCopies;
     using DevTools::Viewer::Theater::Type::k_MaxGhostRuns;
+    using DevTools::Viewer::Theater::Type::MeasurementPhase;
+    using DevTools::Viewer::Theater::Type::MeasurementPoint;
+    using DevTools::Viewer::Theater::Type::TheaterMeasurement;
     using DevTools::Viewer::Theater::Type::k_TickGapSeconds;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
@@ -518,7 +522,44 @@ namespace DevTools::Viewer::Theater::System
         return frame;
     }
 
+    auto CopiesForGhosts(std::uint32_t ghosts, std::uint32_t runs) -> std::uint32_t
+    {
+        if (runs == 0) return 1;
+        return std::clamp((ghosts + runs - 1) / runs, std::uint32_t{ 1 }, k_MaxCopies);
+    }
+
+    auto ParseGhostCounts(std::string_view text) -> std::vector<std::uint32_t>
+    {
+        std::vector<std::uint32_t> counts{};
+        for (const auto word : std::views::split(text, ' '))
+        {
+            for (const auto part : std::views::split(std::string_view{ word.begin(), word.end() }, ','))
+            {
+                const std::string_view number{ part.begin(), part.end() };
+                std::uint32_t value{ 0 };
+                const auto [end, error]{ std::from_chars(number.data(), number.data() + number.size(), value) };
+                if (number.empty() || error != std::errc{} || end != number.data() + number.size() || value == 0) continue;
+                counts.push_back(value);
+            }
+        }
+
+        return counts;
+    }
+
+    auto MeasurementAt(const TheaterMeasurement& measurement, double seconds) -> MeasurementPoint
+    {
+        const double stepSeconds{ measurement.SettleSeconds + measurement.HoldSeconds };
+        const std::size_t steps{ measurement.Ghosts.size() };
+        if (steps == 0 || stepSeconds <= 0.0 || seconds >= stepSeconds * static_cast<double>(steps)) return MeasurementPoint{ .Step = steps, .Phase = MeasurementPhase::Finished };
+
+        const double clamped{ (std::max)(seconds, 0.0) };
+        const auto step{ static_cast<std::size_t>(clamped / stepSeconds) };
+        const double inStep{ clamped - (stepSeconds * static_cast<double>(step)) };
+        return MeasurementPoint{ .Step = step, .Phase = inStep < measurement.SettleSeconds ? MeasurementPhase::Settling : MeasurementPhase::Measuring };
+    }
+
     auto CountPlayback(std::span<const RunPose> poses) -> TheaterPlayback
+
     {
         TheaterPlayback playback{};
         for (const RunPose& pose : poses)

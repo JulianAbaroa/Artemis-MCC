@@ -17,6 +17,9 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
+    using DevTools::Viewer::Theater::Type::TheaterMeasurement;
+    using DevTools::Viewer::Theater::Type::MeasurementPhase;
+    using DevTools::Viewer::Theater::Type::MeasurementPoint;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
     using DevTools::Viewer::Theater::Type::TheaterStatus;
 
@@ -76,11 +79,17 @@ namespace DevTools::Viewer::Theater::System
         }
         if (!m_Library)
         {
+            if (m_Measurement)
+            {
+                TheaterControls controls{ m_TheaterStore.GetControls() };
+                this->EndMeasurement("stopped, no runs are loaded", controls);
+            }
             this->ShowGhosts(false);
             return;
         }
 
-        const TheaterControls controls{ m_TheaterStore.GetControls() };
+        TheaterControls controls{ m_TheaterStore.GetControls() };
+        this->StepMeasurement(now, controls);
         const double length{ PlaybackLength(m_Library->Summary, controls.IsRealTime) };
         if (std::optional<double> seek{ m_TheaterStore.TakeSeekRequest() }) m_Clock = Blam::Runtime::Theater::System::Seek(m_Clock, *seek);
 
@@ -135,12 +144,91 @@ namespace DevTools::Viewer::Theater::System
         playback.IsWaitingForGame = !isGameTicking;
         playback.Ghosts = controls.IsShowGhosts ? m_MadeGhosts : 0;
         playback.MakeMicroseconds = m_MakeMicroseconds;
+        if (m_Measurement && m_MeasurementPoint)
+        {
+            playback.MeasurementStep = m_MeasurementPoint->Step + 1;
+            playback.MeasurementSteps = m_Measurement->Ghosts.size();
+            playback.StepPhase = m_MeasurementPoint->Phase;
+        }
         m_TheaterStore.PublishPlayback(playback);
 
         this->ShowGhosts(controls.IsShowGhosts);
     }
 
+    auto TheaterService::StepMeasurement(std::chrono::steady_clock::time_point now, TheaterControls& controls) -> void
+    {
+        if (m_TheaterStore.TakeMeasurementStopRequest() && m_Measurement) this->EndMeasurement("stopped", controls);
+
+        if (std::optional<TheaterMeasurement> request{ m_TheaterStore.TakeMeasurementRequest() })
+        {
+            if (m_Measurement) this->EndMeasurement("replaced by a new one", controls);
+            if (request->Ghosts.empty())
+            {
+                m_Log.Message("[TheaterService] WARNING: The measurement has no ghost count, it does not start.");
+            }
+            else
+            {
+                std::string counts{};
+                for (const std::uint32_t ghosts : request->Ghosts) counts += std::format("{}{}", counts.empty() ? "" : " ", ghosts);
+
+                m_Measurement = std::move(*request);
+                m_MeasurementStart = now;
+                m_MeasurementPoint.reset();
+                m_CopiesBeforeMeasurement = controls.Copies;
+                m_Log.Message("[TheaterService] INFO: Measurement started: label '{}', ghost counts {}, {} runs, copy spacing {:.2f} wu, settle {:.1f} s, hold {:.1f} s, "
+                    "ghosts {}.", m_Measurement->Label, counts, m_Library->Recordings.size(), controls.CopySpacing, m_Measurement->SettleSeconds,
+                    m_Measurement->HoldSeconds, controls.IsShowGhosts ? "shown" : "hidden");
+            }
+        }
+
+        if (!m_Measurement) return;
+
+        const std::size_t steps{ m_Measurement->Ghosts.size() };
+        const MeasurementPoint point{ MeasurementAt(*m_Measurement, std::chrono::duration<double>(now - m_MeasurementStart).count()) };
+        const bool isNewStep{ !m_MeasurementPoint || m_MeasurementPoint->Step != point.Step };
+        if (isNewStep && m_MeasurementPoint && m_MeasurementPoint->Phase == MeasurementPhase::Measuring)
+        {
+            m_Log.Message("[TheaterService] INFO: Measurement step {} of {} ends.", m_MeasurementPoint->Step + 1, steps);
+        }
+
+        if (point.Phase == MeasurementPhase::Finished)
+        {
+            this->EndMeasurement("finished", controls);
+            return;
+        }
+
+        if (isNewStep)
+        {
+            const auto runs{ static_cast<std::uint32_t>(m_Library->Recordings.size()) };
+            const std::uint32_t asked{ m_Measurement->Ghosts[point.Step] };
+            controls.Copies = CopiesForGhosts(asked, runs);
+            m_TheaterStore.SetControls(controls);
+            m_Log.Message("[TheaterService] INFO: Measurement step {} of {}: {} copies of {} runs for {} ghosts asked.", point.Step + 1, steps, controls.Copies, runs,
+                asked);
+        }
+
+        const bool isMeasuringNow{ point.Phase == MeasurementPhase::Measuring && (isNewStep || m_MeasurementPoint->Phase != MeasurementPhase::Measuring) };
+        if (isMeasuringNow)
+        {
+            m_Log.Message("[TheaterService] INFO: Measurement step {} of {} measured from here: {} ghosts made, label '{}'.", point.Step + 1, steps, m_MadeGhosts,
+                m_Measurement->Label);
+        }
+
+        m_MeasurementPoint = point;
+    }
+
+    auto TheaterService::EndMeasurement(std::string_view why, TheaterControls& controls) -> void
+    {
+        m_Log.Message("[TheaterService] INFO: Measurement {} (label '{}'), copies back to {}.", why, m_Measurement ? m_Measurement->Label : std::string{},
+            m_CopiesBeforeMeasurement);
+        controls.Copies = m_CopiesBeforeMeasurement;
+        m_TheaterStore.SetControls(controls);
+        m_Measurement.reset();
+        m_MeasurementPoint.reset();
+    }
+
     auto TheaterService::ObserveTicks(std::chrono::steady_clock::time_point now) -> bool
+
     {
         const std::uint64_t ticks{ m_TelemetryStore.m_TotalTicks.load(std::memory_order_relaxed) };
         if (m_SeenTicks && *m_SeenTicks != ticks) m_LastTickAt = now;

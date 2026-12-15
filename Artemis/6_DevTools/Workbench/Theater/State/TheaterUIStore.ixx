@@ -18,6 +18,7 @@ export namespace DevTools::Workbench::Theater::State
     {
     private:
         using TheaterLoadRequest = DevTools::Viewer::Theater::Type::TheaterLoadRequest;
+        using TheaterMeasureInput = DevTools::Workbench::Theater::Type::TheaterMeasureInput;
         using TheaterPlay = DevTools::Workbench::Theater::Type::TheaterPlay;
         using TheaterTraining = DevTools::Workbench::Theater::Type::TheaterTraining;
 
@@ -74,6 +75,10 @@ export namespace DevTools::Workbench::Theater::State
         auto GetHandledStart() const -> std::uint64_t;
         auto SetHandledStart(std::uint64_t engineStarts) -> void;
 
+        // What the panel asks of a measurement of the test of performance, edited in place by the panel. Not saved.
+        auto GetMeasureInput() -> TheaterMeasureInput&;
+
+
         // Writes the runs folder, the training, the configuration of each training and Start when game engine starts as "<prefix><key>=<value>" lines.
         // note: A name with a line break or an equals sign is not written, because the line could not be read back.
         auto Save(std::ostream& stream) const -> void;
@@ -94,5 +99,7 @@ export namespace DevTools::Workbench::Theater::State
         TheaterPlay m_Play{};
         bool m_IsStartWithEngine{ false };
         std::uint64_t m_HandledStart{ 0 };
+        TheaterMeasureInput m_MeasureInput{};
     };
+
 }

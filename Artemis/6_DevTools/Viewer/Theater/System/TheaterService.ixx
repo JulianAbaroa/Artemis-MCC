@@ -30,6 +30,9 @@ export namespace DevTools::Viewer::Theater::System
         using GhostFrameStore = Engine::Render::DrawCapture::State::GhostFrameStore;
         using TheaterLibrary = DevTools::Viewer::Theater::Type::TheaterLibrary;
         using TheaterLoadRequest = DevTools::Viewer::Theater::Type::TheaterLoadRequest;
+        using TheaterControls = DevTools::Viewer::Theater::Type::TheaterControls;
+        using TheaterMeasurement = DevTools::Viewer::Theater::Type::TheaterMeasurement;
+        using MeasurementPoint = DevTools::Viewer::Theater::Type::MeasurementPoint;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
 
     public:
@@ -81,6 +84,13 @@ export namespace DevTools::Viewer::Theater::System
         // An unload asked while a load ran: its result is dropped when it arrives.
         bool m_IsDiscardPending{ false };
 
+        // The measurement of the test of performance in progress (GR0 R0): what was asked, when it started, the step and phase last seen, and the copies to put
+        // back when it ends.
+        std::optional<TheaterMeasurement> m_Measurement{};
+        std::chrono::steady_clock::time_point m_MeasurementStart{};
+        std::optional<MeasurementPoint> m_MeasurementPoint{};
+        std::uint32_t m_CopiesBeforeMeasurement{ 1 };
+
         std::atomic<bool> m_IsLoading{ false };
         std::mutex m_LoadedMutex{};
         std::optional<TheaterLibrary> m_Loaded{};
@@ -106,5 +116,14 @@ export namespace DevTools::Viewer::Theater::System
 
         // Turns the ghosts on or off, and forgets the last frame when off.
         auto ShowGhosts(bool isShown) -> void;
+
+        // Starts, advances and ends the measurement: sets the copies of each step (CopiesForGhosts) before the ghosts of the frame are made, and writes its marks
+        // to the log (start, each step with its copies, the start and the end of the measured part of each step, the end), which Tools/read_timings.py reads
+        // with the times of the ghosts.
+        auto StepMeasurement(std::chrono::steady_clock::time_point now, TheaterControls& controls) -> void;
+
+        // Ends the measurement in progress, logs why and puts the copies back.
+        auto EndMeasurement(std::string_view why, TheaterControls& controls) -> void;
+
     };
 }
