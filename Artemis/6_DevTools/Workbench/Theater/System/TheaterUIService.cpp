@@ -449,8 +449,8 @@ namespace DevTools::Workbench::Theater::System
             ImGui::TextDisabled("%u ghosts made in %.0f us", playback.Ghosts, playback.MakeMicroseconds);
             ImGui::TextDisabled("per frame over the last second: frame %.2f ms, datums %.2f ms, engine preparation %.2f ms, draw %.2f ms", average.FrameMilliseconds,
                 average.DatumMilliseconds, average.EngineMilliseconds, average.DrawMilliseconds);
-            ImGui::TextDisabled("%.0f objects built by the engine, %u refused, %u waiting for the queue, %.0f model renders", average.BuiltObjects,
-                ghosts.RefusedObjects, ghosts.WaitingObjects, average.ModelCalls);
+            ImGui::TextDisabled("%.0f objects built by the engine, %u refused, %u not visible, %u waiting for the queue, %.0f model renders",
+                average.BuiltObjects, ghosts.RefusedObjects, ghosts.HiddenObjects, ghosts.WaitingObjects, average.ModelCalls);
             StatusGuiService::ShowTooltip("The Render entries part of the Viewer tab has the switches of the ghosts: the shared palette slot, the passes, the "
                 "culling and the log of these times.");
 

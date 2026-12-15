@@ -983,6 +983,7 @@ namespace Engine::Render::DrawCapture::System
         const auto messages{ ReadValue<std::uintptr_t>(context + k_ThreadContextObjectMessagesOffset) };
         std::uint32_t built{ 0 };
         std::uint32_t refused{ 0 };
+        std::uint32_t hidden{ 0 };
         std::uint32_t waiting{ 0 };
         std::uint32_t sharedBytes{ 0 };
         for (const std::uint32_t slot : slots)
@@ -1002,7 +1003,13 @@ namespace Engine::Render::DrawCapture::System
             const std::uint32_t handle{ k_FakeObjectSalt << 16 | (k_FakeObjectIndex + slot) };
             const auto paletteOffset{ ReadValue<std::int32_t>(module + k_PaletteOffsetRva) };
             const std::int32_t result{ CallPrepareEntry(prepare, context, tables, handle, entry, fault) };
-            const bool isPaletteKept{ result > 0 && (!m_IsPaletteShared || this->TakePalette(module, slot, paletteOffset, entry)) };
+
+            // An object the engine sees as not visible (+0x89 off) gets no first palette: the pass list of the engine never draws such an entry, and the model
+            // render reads that palette with no check (0x29A0E4), so it is not drawn either.
+            std::uint32_t firstPalette{ k_NoPalette };
+            std::memcpy(&firstPalette, entry + k_EntryPaletteOffset, sizeof(firstPalette));
+            const bool isHidden{ result > 0 && firstPalette == k_NoPalette };
+            const bool isPaletteKept{ result > 0 && !isHidden && (!m_IsPaletteShared || this->TakePalette(module, slot, paletteOffset, entry)) };
             // A refused entry may have reserved a palette before it failed: the shared ghosts give it back too.
             if (m_IsPaletteShared && result >= 0) WriteValue<std::int32_t>(module + k_PaletteOffsetRva, paletteOffset);
 
@@ -1017,6 +1024,12 @@ namespace Engine::Render::DrawCapture::System
 
             // An entry the engine did not build is left empty (no render state), so it is not drawn.
             std::memset(entry, 0, k_RenderEntryStride);
+            if (isHidden)
+            {
+                ++hidden;
+                continue;
+            }
+
             if (result >= 0)
             {
                 ++refused;
@@ -1041,10 +1054,11 @@ namespace Engine::Render::DrawCapture::System
         m_Status.PrepareMicroseconds = duration<float, micro>(end - start).count();
         m_Status.BuiltObjects = built;
         m_Status.RefusedObjects = refused;
+        m_Status.HiddenObjects = hidden;
         m_Status.WaitingObjects = waiting;
         m_Status.FakeObjectNote = std::format("{} of {} ghost objects built by the engine ({} with a datum saved on disk), {} without a datum copy or with nodes "
-            "that do not fit, {} refused, {} waiting for the object messaging queue{}{}.", built, objects.size(), m_SavedDatumUses, objects.size() - slots.size(),
-            refused, waiting, m_IsPaletteShared && sharedBytes > 0 && m_SharedPalette == k_NoPalette ? ", no room in the palette cache for the shared slot" : "",
+            "that do not fit, {} refused, {} not visible to the engine, {} waiting for the object messaging queue{}{}.", built, objects.size(), m_SavedDatumUses,
+            objects.size() - slots.size(), refused, hidden, waiting, m_IsPaletteShared && sharedBytes > 0 && m_SharedPalette == k_NoPalette ? ", no room in the palette cache for the shared slot" : "",
             m_IsFakeObjectFaulted ? ", stopped by a fault (see the log)" : "");
 
         if (m_IsFakeObjectLogged) return;

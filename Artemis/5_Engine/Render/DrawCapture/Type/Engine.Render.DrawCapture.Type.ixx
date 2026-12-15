@@ -1095,10 +1095,11 @@ export namespace Engine::Render::DrawCapture::Type
         float EngineMicroseconds{ 0.0f };
         float FrameMicroseconds{ 0.0f };
 
-        // The ghost objects of the frame the engine built, refused, and left for a next frame because the object messaging queue was near full. The bytes of the
-        // shared slot of the palette cache, 0 while the ghosts keep a palette each.
+        // The ghost objects of the frame the engine built, refused, built as not visible (no first palette, not drawn), and left for a next frame because the
+        // object messaging queue was near full. The bytes of the shared slot of the palette cache, 0 while the ghosts keep a palette each.
         std::uint32_t BuiltObjects{ 0 };
         std::uint32_t RefusedObjects{ 0 };
+        std::uint32_t HiddenObjects{ 0 };
         std::uint32_t WaitingObjects{ 0 };
         std::uint32_t SharedPaletteBytes{ 0 };
 

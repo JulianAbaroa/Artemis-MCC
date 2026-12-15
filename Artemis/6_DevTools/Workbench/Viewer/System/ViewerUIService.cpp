@@ -1138,8 +1138,8 @@ namespace DevTools::Workbench::Viewer::System
         StatusGuiService::ShowTooltip("Datums: the fake tables and the copy of the datum of every ghost object (Artemis). Engine preparation: the engine builds "
             "the entry of each object (level of detail, regions, lighting, palette). Draw: the model render of every object in every pass. The frame is the whole "
             "frame of the game: compare it with the ghosts off.");
-        ImGui::TextDisabled("last frame: %u objects built, %u refused by the engine, %u waiting for the object messaging queue, shared palette slot %u bytes",
-            status.BuiltObjects, status.RefusedObjects, status.WaitingObjects, status.SharedPaletteBytes);
+        ImGui::TextDisabled("last frame: %u objects built, %u refused by the engine, %u not visible to the engine, %u waiting for the object messaging queue, "
+            "shared palette slot %u bytes", status.BuiltObjects, status.RefusedObjects, status.HiddenObjects, status.WaitingObjects, status.SharedPaletteBytes);
         ImGui::TextDisabled("theater: %u templates, %u ghosts with %u objects, %u objects drawn in a pass", status.Templates, status.TheaterGhosts,
             status.TheaterObjects, status.TheaterObjectsDrawn);
         ImGui::TextDisabled("theater: %u objects with no render model, %u without a template (drawn with the datum saved on disk when there is one)",
