@@ -76,6 +76,26 @@ namespace Engine::Render::DrawCapture::State
             .UnequippedWeapon = m_UnequippedWeaponLimit.load(std::memory_order_relaxed), .EquippedWeapon = m_EquippedWeaponLimit.load(std::memory_order_relaxed) };
     }
 
+    auto EntryInjectionStore::SetHalvingFarGhosts(bool isHalvingFarGhosts) -> void
+    {
+        m_IsHalvingFarGhosts.store(isHalvingFarGhosts, std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::IsHalvingFarGhosts() const -> bool
+    {
+        return m_IsHalvingFarGhosts.load(std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::SetHalfRateDistance(float distance) -> void
+    {
+        m_HalfRateDistance.store(distance, std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::GetHalfRateDistance() const -> float
+    {
+        return m_HalfRateDistance.load(std::memory_order_relaxed);
+    }
+
     auto EntryInjectionStore::SetSharingPalette(bool isSharingPalette) -> void
     {
         m_IsSharingPalette.store(isSharingPalette, std::memory_order_relaxed);

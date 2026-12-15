@@ -12,6 +12,7 @@ namespace
     using Engine::Render::DrawCapture::Type::InjectionPass;
 
     using Engine::Render::DrawCapture::Type::k_DefaultInjectionPasses;
+    using Engine::Render::DrawCapture::Type::k_HalfRateDistance;
 }
 
 export namespace Engine::Render::DrawCapture::State
@@ -54,6 +55,15 @@ export namespace Engine::Render::DrawCapture::State
         auto SetFarPartLimit(PosePart part, float distance) -> void;
         auto GetFarPartLimits() const -> FarPartLimits;
 
+        // Prepares the objects of a far ghost (see HalfRateDistance) in one frame of every two, and draws them the other frame with what the frame before
+        // built (GL2, D438). Only works while the ghosts share one palette slot. On by default.
+        auto SetHalvingFarGhosts(bool isHalvingFarGhosts) -> void;
+        auto IsHalvingFarGhosts() const -> bool;
+
+        // The distance in wu, at normal zoom, past which the biped of a ghost makes it far.
+        auto SetHalfRateDistance(float distance) -> void;
+        auto GetHalfRateDistance() const -> float;
+
         // Writes the times of the ghosts averaged over each window of k_TimingWindowSeconds to the log. Off by default.
         auto SetLoggingTimings(bool isLoggingTimings) -> void;
         auto IsLoggingTimings() const -> bool;
@@ -87,6 +97,8 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<float> m_ArmorAbilityLimit{ FarPartLimits{}.ArmorAbility };
         std::atomic<float> m_UnequippedWeaponLimit{ FarPartLimits{}.UnequippedWeapon };
         std::atomic<float> m_EquippedWeaponLimit{ FarPartLimits{}.EquippedWeapon };
+        std::atomic<bool> m_IsHalvingFarGhosts{ true };
+        std::atomic<float> m_HalfRateDistance{ k_HalfRateDistance };
 
         mutable std::mutex m_Mutex{};
         EntryInjectionStatus m_Status{};

@@ -31,6 +31,8 @@ namespace
     using Engine::Render::DrawCapture::Type::InjectionPass;
     using Engine::Render::DrawCapture::Type::ModelDrawOptions;
     using Engine::Render::DrawCapture::Type::PassKind;
+    using Engine::Render::DrawCapture::Type::PreparedSlot;
+    using Engine::Render::DrawCapture::Type::PreparedSlotKey;
     using Engine::Render::DrawCapture::Type::RenderModelFunction;
     using std::chrono::duration;
     using std::chrono::steady_clock;
@@ -108,6 +110,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_EntryVisibleOffset;
     using Engine::Render::DrawCapture::Type::k_FarPartReferenceFocal;
     using Engine::Render::DrawCapture::Type::k_GhostCullRadius;
+    using Engine::Render::DrawCapture::Type::k_ReuseMaxMove;
     using Engine::Render::DrawCapture::Type::k_MaxEntryTemplates;
     using Engine::Render::DrawCapture::Type::k_MaxListedModels;
     using Engine::Render::DrawCapture::Type::k_LoggedPrologueBytes;
@@ -136,6 +139,17 @@ namespace
     using Engine::Render::DrawCapture::Type::k_ShadowPass;
     using Engine::Render::DrawCapture::Type::k_VisibleListCapacityRva;
     using Engine::Render::DrawCapture::Type::k_VisibleListUsedRva;
+
+    // Bits of m_SlotHalfRate: the ghost of the object is far, and it is its turn to be prepared.
+    constexpr std::uint8_t k_SlotFar{ 1 };
+    constexpr std::uint8_t k_SlotTurn{ 2 };
+
+    // Returns the key of a ghost object. The object has nodes.
+    auto MakeSlotKey(const GhostObject& object) -> PreparedSlotKey
+    {
+        const std::array<float, 3>& root{ object.Nodes.front().Translation };
+        return PreparedSlotKey{ .DefinitionTag = object.DefinitionTag, .Team = object.Team, .Root = Vec3{ .X = root[0], .Y = root[1], .Z = root[2] } };
+    }
 
     // Reads a value of the game module by its address.
     template <typename T>
@@ -407,6 +421,7 @@ namespace Engine::Render::DrawCapture::System
             m_TimingSum.Ghosts += static_cast<float>(m_Status.TheaterGhosts);
             m_TimingSum.BuiltObjects += static_cast<float>(m_Status.BuiltObjects);
             m_TimingSum.DroppedObjects += static_cast<float>(m_Status.DroppedObjects);
+            m_TimingSum.ReusedObjects += static_cast<float>(m_Status.ReusedObjects);
         }
 
         if (!m_TimingWindowStart) m_TimingWindowStart = now;
@@ -418,9 +433,9 @@ namespace Engine::Render::DrawCapture::System
 
             if (m_Store.IsLoggingTimings() && m_Averages.Frames > 0)
             {
-                m_Log.Message("[EntryInjectionService] INFO: Timings per frame over {} frames: frame {:.2f} ms, {:.0f} ghosts with {:.0f} objects built and {:.0f} far parts left out, datums "
+                m_Log.Message("[EntryInjectionService] INFO: Timings per frame over {} frames: frame {:.2f} ms, {:.0f} ghosts with {:.0f} objects built and {:.0f} far parts left out, {:.0f} far objects reused, datums "
                     "{:.2f} ms, engine preparation {:.2f} ms, draw {:.2f} ms in {:.0f} model renders.", m_Averages.Frames, m_Averages.FrameMilliseconds,
-                    m_Averages.Ghosts, m_Averages.BuiltObjects, m_Averages.DroppedObjects, m_Averages.DatumMilliseconds, m_Averages.EngineMilliseconds, m_Averages.DrawMilliseconds,
+                    m_Averages.Ghosts, m_Averages.BuiltObjects, m_Averages.DroppedObjects, m_Averages.ReusedObjects, m_Averages.DatumMilliseconds, m_Averages.EngineMilliseconds, m_Averages.DrawMilliseconds,
                     m_Averages.ModelCalls);
             }
         }
@@ -435,7 +450,8 @@ namespace Engine::Render::DrawCapture::System
         const auto frames{ static_cast<float>(sum.Frames) };
         return EntryInjectionTimings{ .Frames = sum.Frames, .FrameMilliseconds = sum.FrameMilliseconds / frames, .DatumMilliseconds = sum.DatumMilliseconds / frames,
             .EngineMilliseconds = sum.EngineMilliseconds / frames, .DrawMilliseconds = sum.DrawMilliseconds / frames, .ModelCalls = sum.ModelCalls / frames,
-            .Ghosts = sum.Ghosts / frames, .BuiltObjects = sum.BuiltObjects / frames, .DroppedObjects = sum.DroppedObjects / frames };
+            .Ghosts = sum.Ghosts / frames, .BuiltObjects = sum.BuiltObjects / frames, .DroppedObjects = sum.DroppedObjects / frames,
+            .ReusedObjects = sum.ReusedObjects / frames };
     }
 
     auto EntryInjectionService::EffectiveDistance(float distance, float m11, float referenceFocal) -> float
@@ -456,17 +472,45 @@ namespace Engine::Render::DrawCapture::System
         return true;
     }
 
+    auto EntryInjectionService::DistanceToCamera(const std::array<float, 3>& point, const GameCamera& camera) -> float
+    {
+        const float dx{ point[0] - camera.Position.X };
+        const float dy{ point[1] - camera.Position.Y };
+        const float dz{ point[2] - camera.Position.Z };
+        return std::sqrt((dx * dx) + (dy * dy) + (dz * dz));
+    }
+
     auto EntryInjectionService::IsFarPartDropped(const GhostObject& object, const GameCamera& camera, const FarPartLimits& limits) -> bool
     {
         if (object.Part == PosePart::Unknown || object.Nodes.empty()) return false;
 
         // The same point the culling by camera uses: the root of the object.
-        const std::array<float, 3>& root{ object.Nodes.front().Translation };
-        const float dx{ root[0] - camera.Position.X };
-        const float dy{ root[1] - camera.Position.Y };
-        const float dz{ root[2] - camera.Position.Z };
-        const float distance{ std::sqrt((dx * dx) + (dy * dy) + (dz * dz)) };
+        const float distance{ EntryInjectionService::DistanceToCamera(object.Nodes.front().Translation, camera) };
         return !EntryInjectionService::IsPartDrawn(object.Part, EntryInjectionService::EffectiveDistance(distance, camera.M11, k_FarPartReferenceFocal), limits);
+    }
+
+    auto EntryInjectionService::IsGhostFar(const std::array<float, 3>& root, const GameCamera& camera, float threshold) -> bool
+    {
+        const float distance{ EntryInjectionService::DistanceToCamera(root, camera) };
+        return EntryInjectionService::EffectiveDistance(distance, camera.M11, k_FarPartReferenceFocal) > threshold;
+    }
+
+    auto EntryInjectionService::IsGhostTurn(std::size_t ghostIndex, std::uint32_t frame) -> bool
+    {
+        return ((ghostIndex + frame) & 1u) == 0;
+    }
+
+    auto EntryInjectionService::CanReuseSlot(const PreparedSlotKey& key, const PreparedSlot& kept, std::uint32_t frame, bool isHalving, bool isPaletteShared,
+        bool isFar, bool isTurn) -> bool
+    {
+        if (!isHalving || !isPaletteShared || !isFar || isTurn) return false;
+        if (!kept.Frame || *kept.Frame + 1 != frame) return false;
+        if (kept.Key.DefinitionTag != key.DefinitionTag || kept.Key.Team != key.Team) return false;
+
+        const float dx{ key.Root.X - kept.Key.Root.X };
+        const float dy{ key.Root.Y - kept.Key.Root.Y };
+        const float dz{ key.Root.Z - kept.Key.Root.Z };
+        return (dx * dx) + (dy * dy) + (dz * dz) < k_ReuseMaxMove * k_ReuseMaxMove;
     }
 
     auto EntryInjectionService::RebasePalette(std::uint32_t index, std::uint32_t base, std::uint32_t slot) -> std::uint32_t
@@ -699,6 +743,9 @@ namespace Engine::Render::DrawCapture::System
         m_IsPaletteShared = false;
         m_SharedPalette = k_NoPalette;
         m_FakeEntries.clear();
+        m_PreviousEntries.clear();
+        m_PreparedSlots.clear();
+        m_SlotHalfRate.clear();
         m_FakeRoots.clear();
         m_FakeEntryFrame = 0;
         m_IsFakeObjectFaulted = false;
@@ -866,6 +913,7 @@ namespace Engine::Render::DrawCapture::System
             m_FakePoolMap.assign(k_FakeObjectCount, 0xFFFFFFFF);
             m_FakeDatums.resize(k_MaxFakeObjects);
             m_FakePalettes.resize(k_MaxFakeObjects);
+            m_PreparedSlots.resize(k_MaxFakeObjects);
 
             SetDataArray(m_FakeHeaderArray, static_cast<std::int32_t>(k_FakeObjectCount), static_cast<std::int32_t>(k_FakeObjectCount), m_FakeHeaders.data(), m_FakeHeaderBits.data());
             SetDataArray(m_FakePoolArray, static_cast<std::int32_t>(k_FakePoolCapacity), 0, m_FakePool.data(), m_FakePoolBits.data());
@@ -962,6 +1010,7 @@ namespace Engine::Render::DrawCapture::System
     {
         const steady_clock::time_point start{ steady_clock::now() };
         m_FakeEntryFrame = m_Frame;
+        std::swap(m_FakeEntries, m_PreviousEntries);
         m_FakeEntries.clear();
         m_FakeRoots.clear();
         m_IsPaletteShared = m_Store.IsSharingPalette();
@@ -991,13 +1040,34 @@ namespace Engine::Render::DrawCapture::System
         if (!m_IsSavedDatumsLoaded) this->LoadSavedDatums();
         m_SavedDatumUses = 0;
 
-        // Every object of every ghost gets a slot of its own in this frame.
+        const std::optional<GameCamera> camera{ m_GameCamera.Read() };
+
+        // Every object of every ghost gets a slot of its own in this frame. A far ghost (its biped, or its first object) is prepared in one frame of every two,
+        // and its objects are told apart by the bits of m_SlotHalfRate (GL2).
+        const bool isHalving{ m_Store.IsHalvingFarGhosts() };
+        const float halfRateDistance{ m_Store.GetHalfRateDistance() };
         std::vector<const GhostObject*> objects{};
-        for (const GhostPose& ghost : m_GhostFrame.Ghosts)
+        m_SlotHalfRate.clear();
+        for (std::size_t ghostIndex{ 0 }; ghostIndex < m_GhostFrame.Ghosts.size(); ++ghostIndex)
         {
+            const GhostPose& ghost{ m_GhostFrame.Ghosts[ghostIndex] };
+            std::uint8_t halfRate{ 0 };
+            if (isHalving && m_IsPaletteShared && camera && !ghost.Objects.empty())
+            {
+                const auto biped{ std::ranges::find_if(ghost.Objects, &GhostObject::IsBiped) };
+                const GhostObject& lead{ biped != ghost.Objects.end() ? *biped : ghost.Objects.front() };
+                if (!lead.Nodes.empty() && EntryInjectionService::IsGhostFar(lead.Nodes.front().Translation, *camera, halfRateDistance))
+                {
+                    halfRate = k_SlotFar;
+                    if (EntryInjectionService::IsGhostTurn(ghostIndex, m_Frame)) halfRate |= k_SlotTurn;
+                }
+            }
+
             for (const GhostObject& object : ghost.Objects)
             {
-                if (objects.size() < k_MaxFakeObjects) objects.push_back(&object);
+                if (objects.size() >= k_MaxFakeObjects) continue;
+                objects.push_back(&object);
+                m_SlotHalfRate.push_back(halfRate);
             }
         }
 
@@ -1006,11 +1076,12 @@ namespace Engine::Render::DrawCapture::System
 
         // A far part keeps its slot: it is not built nor prepared and its entry stays empty, so the slots of the other objects (and the block of render state
         // of the pool each one keeps) do not move when an object crosses its limit.
-        const std::optional<GameCamera> camera{ m_GameCamera.Read() };
         const bool isDropping{ camera && m_Store.IsDroppingFarParts() };
         const FarPartLimits limits{ m_Store.GetFarPartLimits() };
         std::array<std::uint32_t, 5> dropped{};
         std::uint32_t droppedCount{ 0 };
+        std::uint32_t reusedCount{ 0 };
+        std::uint32_t sharedBytes{ 0 };
         std::vector<std::uint32_t> slots{};
         for (std::uint32_t slot{ 0 }; slot < objects.size(); ++slot)
         {
@@ -1021,8 +1092,24 @@ namespace Engine::Render::DrawCapture::System
                 continue;
             }
 
+            // A far ghost on its off frame keeps the entry and the palette of the frame before: nothing is built nor prepared for it. The entry of the frame
+            // before still has its render state in the pool and no handle, and the palette is the copy kept in m_FakePalettes.
+            const std::uint8_t halfRate{ m_SlotHalfRate[slot] };
+            const bool hasPreviousEntry{ m_PreviousEntries.size() >= (static_cast<std::size_t>(slot) + 1) * k_RenderEntryStride };
+            if (hasPreviousEntry && !objects[slot]->Nodes.empty() && EntryInjectionService::CanReuseSlot(MakeSlotKey(*objects[slot]), m_PreparedSlots[slot], m_Frame,
+                isHalving, m_IsPaletteShared, (halfRate & k_SlotFar) != 0, (halfRate & k_SlotTurn) != 0))
+            {
+                const std::size_t offset{ static_cast<std::size_t>(slot) * k_RenderEntryStride };
+                std::memcpy(m_FakeEntries.data() + offset, m_PreviousEntries.data() + offset, k_RenderEntryStride);
+                m_FakeRoots[slot] = m_PreparedSlots[slot].Key.Root;
+                sharedBytes = (std::max)(sharedBytes, static_cast<std::uint32_t>(m_FakePalettes[slot].Bytes.size()));
+                ++reusedCount;
+                continue;
+            }
+
             if (this->BuildFakeObject(slot, *objects[slot])) slots.push_back(slot);
         }
+        m_Status.ReusedObjects = reusedCount;
         m_Status.DroppedObjects = droppedCount;
         m_Status.DroppedParts = dropped;
         m_Status.CameraM11 = camera ? camera->M11 : 0.0f;
@@ -1037,7 +1124,6 @@ namespace Engine::Render::DrawCapture::System
         std::uint32_t refused{ 0 };
         std::uint32_t hidden{ 0 };
         std::uint32_t waiting{ 0 };
-        std::uint32_t sharedBytes{ 0 };
         for (const std::uint32_t slot : slots)
         {
             std::uint8_t* entry{ m_FakeEntries.data() + static_cast<std::size_t>(slot) * k_RenderEntryStride };
@@ -1064,6 +1150,10 @@ namespace Engine::Render::DrawCapture::System
             const bool isPaletteKept{ result > 0 && !isHidden && (!m_IsPaletteShared || this->TakePalette(module, slot, paletteOffset, entry)) };
             // A refused entry may have reserved a palette before it failed: the shared ghosts give it back too.
             if (m_IsPaletteShared && result >= 0) WriteValue<std::int32_t>(module + k_PaletteOffsetRva, paletteOffset);
+
+            // What was prepared in this frame can be reused by the next one, built or not (refused and not visible entries stay empty). The reuse needs the palette
+            // copy of the slot, so only the shared palette keeps it.
+            if (m_IsPaletteShared && result >= 0) m_PreparedSlots[slot] = PreparedSlot{ .Key = MakeSlotKey(*objects[slot]), .Frame = m_Frame };
 
             if (isPaletteKept)
             {
@@ -1109,8 +1199,8 @@ namespace Engine::Render::DrawCapture::System
         m_Status.HiddenObjects = hidden;
         m_Status.WaitingObjects = waiting;
         m_Status.FakeObjectNote = std::format("{} of {} ghost objects built by the engine ({} with a datum saved on disk), {} without a datum copy or with nodes "
-            "that do not fit, {} far parts left out, {} refused, {} not visible to the engine, {} waiting for the object messaging queue{}{}.", built, objects.size(),
-            m_SavedDatumUses, objects.size() - slots.size() - droppedCount, droppedCount, refused, hidden, waiting, m_IsPaletteShared && sharedBytes > 0 && m_SharedPalette == k_NoPalette ? ", no room in the palette cache for the shared slot" : "",
+            "that do not fit, {} far parts left out, {} far objects reused, {} refused, {} not visible to the engine, {} waiting for the object messaging queue{}{}.",
+            built, objects.size(), m_SavedDatumUses, objects.size() - slots.size() - droppedCount - reusedCount, droppedCount, reusedCount, refused, hidden, waiting, m_IsPaletteShared && sharedBytes > 0 && m_SharedPalette == k_NoPalette ? ", no room in the palette cache for the shared slot" : "",
             m_IsFakeObjectFaulted ? ", stopped by a fault (see the log)" : "");
 
         if (m_IsFakeObjectLogged) return;

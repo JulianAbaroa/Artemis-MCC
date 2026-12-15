@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+import Common.Math.Type;
+import Engine.Base.Memory.Type;
 import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.State;
 import Engine.Render.DrawCapture.System;
@@ -16,6 +18,10 @@ namespace
     using Blam::Layout::Pose::Type::PosePart;
     using Engine::Render::DrawCapture::Type::EntryInjectionTimings;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
+    using Engine::Render::DrawCapture::Type::PreparedSlot;
+    using Engine::Render::DrawCapture::Type::PreparedSlotKey;
+    using Engine::Base::Memory::Type::GameCamera::GameCamera;
+    using Engine::Render::DrawCapture::Type::k_FarPartReferenceFocal;
     using Engine::Render::DrawCapture::Type::SavedDatum;
     using Engine::Render::DrawCapture::Type::k_ObjectHeaderBytes;
 }
@@ -88,7 +94,7 @@ TEST(EntryInjectionTheater, PalettesMoveToTheSharedSlotAtTheSameDistance)
 TEST(EntryInjectionTheater, TimingsAreAveragedPerFrame)
 {
     const EntryInjectionTimings sum{ .Frames = 4, .FrameMilliseconds = 66.0f, .DatumMilliseconds = 8.0f, .EngineMilliseconds = 20.0f, .DrawMilliseconds = 12.0f,
-        .ModelCalls = 400.0f, .Ghosts = 128.0f, .BuiltObjects = 768.0f, .DroppedObjects = 40.0f };
+        .ModelCalls = 400.0f, .Ghosts = 128.0f, .BuiltObjects = 768.0f, .DroppedObjects = 40.0f, .ReusedObjects = 80.0f };
     const EntryInjectionTimings average{ EntryInjectionService::AverageTimings(sum) };
     EXPECT_EQ(average.Frames, 4u);
     EXPECT_FLOAT_EQ(average.FrameMilliseconds, 16.5f);
@@ -99,6 +105,7 @@ TEST(EntryInjectionTheater, TimingsAreAveragedPerFrame)
     EXPECT_FLOAT_EQ(average.Ghosts, 32.0f);
     EXPECT_FLOAT_EQ(average.BuiltObjects, 192.0f);
     EXPECT_FLOAT_EQ(average.DroppedObjects, 10.0f);
+    EXPECT_FLOAT_EQ(average.ReusedObjects, 20.0f);
 
     EXPECT_EQ(EntryInjectionService::AverageTimings(EntryInjectionTimings{}).FrameMilliseconds, 0.0f);
 }
@@ -149,4 +156,139 @@ TEST(EntryInjectionTheater, TheFarPartsAreDroppedByDefaultWithTheLimitsOfD437And
     EXPECT_FALSE(store.IsDroppingFarParts());
     EXPECT_EQ(limits.ArmorAbility, 75.0f);
     EXPECT_EQ(limits.OtherChild, 10.0f);
+}
+
+namespace
+{
+    // A camera at the origin with the zoom of the reference, or with the M11 given.
+    GameCamera CameraWithM11(float m11)
+    {
+        GameCamera camera{};
+        camera.M11 = m11;
+        return camera;
+    }
+
+    PreparedSlotKey KeyAt(float x, std::uint32_t definition = 7, std::uint8_t team = 1)
+    {
+        return PreparedSlotKey{ .DefinitionTag = definition, .Team = team, .Root = Common::Math::Type::Vec3{ .X = x, .Y = 0.0f, .Z = 0.0f } };
+    }
+
+    // Reuse of a slot prepared in frame 10 for the key at x = 100, asked in frame 11 with everything on, a far ghost and an off frame, but for what is changed.
+    bool CanReuse(const PreparedSlotKey& key, const PreparedSlot& kept = PreparedSlot{ .Key = KeyAt(100.0f), .Frame = 10 }, std::uint32_t frame = 11,
+        bool isHalving = true, bool isPaletteShared = true, bool isFar = true, bool isTurn = false)
+    {
+        return EntryInjectionService::CanReuseSlot(key, kept, frame, isHalving, isPaletteShared, isFar, isTurn);
+    }
+}
+
+TEST(EntryInjectionTheater, AGhostIsFarOnlyBeyondTheThresholdOfTheEffectiveDistance)
+{
+    const float focal{ k_FarPartReferenceFocal };
+    const GameCamera camera{ CameraWithM11(focal) };
+
+    // The edge is near, one step past is far.
+    EXPECT_FALSE(EntryInjectionService::IsGhostFar({ 30.0f, 0.0f, 0.0f }, camera, 30.0f));
+    EXPECT_TRUE(EntryInjectionService::IsGhostFar({ 30.01f, 0.0f, 0.0f }, camera, 30.0f));
+    EXPECT_FALSE(EntryInjectionService::IsGhostFar({ 0.0f, 0.0f, 0.0f }, camera, 30.0f));
+    EXPECT_TRUE(EntryInjectionService::IsGhostFar({ 18.0f, 24.0f, 1.0f }, camera, 30.0f));
+
+    // The camera position counts.
+    GameCamera moved{ camera };
+    moved.Position = Common::Math::Type::Vec3{ .X = 100.0f, .Y = 0.0f, .Z = 0.0f };
+    EXPECT_FALSE(EntryInjectionService::IsGhostFar({ 120.0f, 0.0f, 0.0f }, moved, 30.0f));
+    EXPECT_TRUE(EntryInjectionService::IsGhostFar({ 0.0f, 0.0f, 0.0f }, moved, 30.0f));
+
+    // A zoom that doubles M11 halves the distance: 50 wu is far at normal zoom and near at double.
+    EXPECT_TRUE(EntryInjectionService::IsGhostFar({ 50.0f, 0.0f, 0.0f }, camera, 30.0f));
+    EXPECT_FALSE(EntryInjectionService::IsGhostFar({ 50.0f, 0.0f, 0.0f }, CameraWithM11(focal * 2.0f), 30.0f));
+    EXPECT_TRUE(EntryInjectionService::IsGhostFar({ 61.0f, 0.0f, 0.0f }, CameraWithM11(focal * 2.0f), 30.0f));
+
+    // Without a camera (M11 not positive) nothing is far.
+    EXPECT_FALSE(EntryInjectionService::IsGhostFar({ 5000.0f, 0.0f, 0.0f }, CameraWithM11(0.0f), 30.0f));
+}
+
+TEST(EntryInjectionTheater, TheTurnAlternatesEveryFrameAndHalfOfTheGhostsAreInTurnInEachOne)
+{
+    // The parity is the one of the index of the ghost plus the frame.
+    EXPECT_TRUE(EntryInjectionService::IsGhostTurn(0, 10));
+    EXPECT_FALSE(EntryInjectionService::IsGhostTurn(0, 11));
+    EXPECT_FALSE(EntryInjectionService::IsGhostTurn(1, 10));
+    EXPECT_TRUE(EntryInjectionService::IsGhostTurn(1, 11));
+
+    // Four far ghosts: two are prepared in every frame, and a ghost is prepared every other frame.
+    for (std::uint32_t frame{ 100 }; frame < 108; ++frame)
+    {
+        std::size_t inTurn{ 0 };
+        for (std::size_t ghost{ 0 }; ghost < 4; ++ghost)
+        {
+            if (EntryInjectionService::IsGhostTurn(ghost, frame)) ++inTurn;
+            EXPECT_NE(EntryInjectionService::IsGhostTurn(ghost, frame), EntryInjectionService::IsGhostTurn(ghost, frame + 1));
+        }
+        EXPECT_EQ(inTurn, 2u);
+    }
+}
+
+TEST(EntryInjectionTheater, ASlotIsReusedOnlyInTheFrameRightAfterItsPreparationWithTheSameKeyOfAFarGhostOffItsTurn)
+{
+    // Everything holds: reused. A root that moved less than 0.5 wu is the same object, 0.6 is not.
+    EXPECT_TRUE(CanReuse(KeyAt(100.0f)));
+    EXPECT_TRUE(CanReuse(KeyAt(100.4f)));
+    EXPECT_TRUE(CanReuse(KeyAt(99.6f)));
+    EXPECT_FALSE(CanReuse(KeyAt(100.6f)));
+    EXPECT_FALSE(CanReuse(KeyAt(99.4f)));
+
+    // Another definition or another team is another object.
+    EXPECT_FALSE(CanReuse(KeyAt(100.0f, 8)));
+    EXPECT_FALSE(CanReuse(KeyAt(100.0f, 7, 0)));
+
+    // A slot prepared two frames ago, in this same frame, in a later one, or never is prepared.
+    EXPECT_FALSE(CanReuse(KeyAt(100.0f), PreparedSlot{ .Key = KeyAt(100.0f), .Frame = 9 }));
+    EXPECT_FALSE(CanReuse(KeyAt(100.0f), PreparedSlot{ .Key = KeyAt(100.0f), .Frame = 11 }));
+    EXPECT_FALSE(CanReuse(KeyAt(100.0f), PreparedSlot{ .Key = KeyAt(100.0f), .Frame = 12 }));
+    EXPECT_FALSE(CanReuse(KeyAt(100.0f), PreparedSlot{}));
+
+    // Without the box, without the shared palette, for a near ghost or on its turn, it is prepared.
+    EXPECT_FALSE(CanReuse(KeyAt(100.0f), PreparedSlot{ .Key = KeyAt(100.0f), .Frame = 10 }, 11, false));
+    EXPECT_FALSE(CanReuse(KeyAt(100.0f), PreparedSlot{ .Key = KeyAt(100.0f), .Frame = 10 }, 11, true, false));
+    EXPECT_FALSE(CanReuse(KeyAt(100.0f), PreparedSlot{ .Key = KeyAt(100.0f), .Frame = 10 }, 11, true, true, false));
+    EXPECT_FALSE(CanReuse(KeyAt(100.0f), PreparedSlot{ .Key = KeyAt(100.0f), .Frame = 10 }, 11, true, true, true, true));
+}
+
+TEST(EntryInjectionTheater, AFarGhostIsNeverLeftTwoFramesInARowWithoutPreparing)
+{
+    // A far ghost over eight frames: a frame is reused only when the one before prepared it, so prepared and reused frames alternate.
+    PreparedSlot kept{};
+    const PreparedSlotKey key{ KeyAt(100.0f) };
+    std::uint32_t reusedInARow{ 0 };
+    std::uint32_t prepared{ 0 };
+    for (std::uint32_t frame{ 20 }; frame < 28; ++frame)
+    {
+        const bool isTurn{ EntryInjectionService::IsGhostTurn(3, frame) };
+        if (EntryInjectionService::CanReuseSlot(key, kept, frame, true, true, true, isTurn))
+        {
+            ++reusedInARow;
+            EXPECT_LE(reusedInARow, 1u);
+            continue;
+        }
+
+        reusedInARow = 0;
+        ++prepared;
+        kept = PreparedSlot{ .Key = key, .Frame = frame };
+    }
+    EXPECT_EQ(prepared, 5u);
+
+    // Even when the first frame is not its turn, a slot that was never prepared is prepared first and reused after.
+    EXPECT_FALSE(EntryInjectionService::CanReuseSlot(key, PreparedSlot{}, 21, true, true, true, false));
+}
+
+TEST(EntryInjectionTheater, TheFarGhostsAreHalvedBeyond30WuByDefaultAndTheStoreKeepsWhatIsSet)
+{
+    EntryInjectionStore store{};
+    EXPECT_TRUE(store.IsHalvingFarGhosts());
+    EXPECT_EQ(store.GetHalfRateDistance(), 30.0f);
+
+    store.SetHalvingFarGhosts(false);
+    store.SetHalfRateDistance(75.0f);
+    EXPECT_FALSE(store.IsHalvingFarGhosts());
+    EXPECT_EQ(store.GetHalfRateDistance(), 75.0f);
 }

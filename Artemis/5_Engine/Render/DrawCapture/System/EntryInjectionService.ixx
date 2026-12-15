@@ -49,6 +49,8 @@ export namespace Engine::Render::DrawCapture::System
         using EntryInjectionStatus = Engine::Render::DrawCapture::Type::EntryInjectionStatus;
         using EntryInjectionTimings = Engine::Render::DrawCapture::Type::EntryInjectionTimings;
         using FarPartLimits = Engine::Render::DrawCapture::Type::FarPartLimits;
+        using PreparedSlot = Engine::Render::DrawCapture::Type::PreparedSlot;
+        using PreparedSlotKey = Engine::Render::DrawCapture::Type::PreparedSlotKey;
         using PosePart = Blam::Layout::Pose::Type::PosePart;
         using FakePalette = Engine::Render::DrawCapture::Type::FakePalette;
         using EntryTemplate = Engine::Render::DrawCapture::Type::EntryTemplate;
@@ -134,6 +136,22 @@ export namespace Engine::Render::DrawCapture::System
         // distance does not pass the limit of its part.
         static auto IsPartDrawn(PosePart part, float effectiveDistance, const FarPartLimits& limits) -> bool;
 
+        // return: Whether a ghost is far (GL2, D438): its root (the one of its biped) is at an effective distance from the camera past the threshold. Never when the
+        // M11 of the camera is not positive.
+        static auto IsGhostFar(const std::array<float, 3>& root, const GameCamera& camera, float threshold) -> bool;
+
+        // return: Whether a far ghost is prepared in the frame: its index plus the frame is even, so each frame prepares half of the far ghosts and not all of them
+        // in the same frame.
+        static auto IsGhostTurn(std::size_t ghostIndex, std::uint32_t frame) -> bool;
+
+        // return: Whether the slot of an object may be drawn with the entry and the palette of the frame before (GL2, D438): halving is on, the palette is shared,
+        // the ghost is far and it is not its turn, the slot was prepared in the frame right before (never two frames in a row without preparing) and for the same
+        // definition and team, with its root less than k_ReuseMaxMove from the root of that preparation.
+        // param key: The key of the object that is now in the slot.
+        // param kept: What the slot was last prepared for.
+        static auto CanReuseSlot(const PreparedSlotKey& key, const PreparedSlot& kept, std::uint32_t frame, bool isHalving, bool isPaletteShared, bool isFar,
+            bool isTurn) -> bool;
+
     private:
         Log& m_Log;
         AOBService& m_AOBService;
@@ -190,6 +208,9 @@ export namespace Engine::Render::DrawCapture::System
 
         // Writes every used entry to the log (index, model, regions, visible, flags, palettes, place), for the RE of what a spartan is made of.
         auto LogEntries(std::uintptr_t module, const EntryTableReading& reading, std::int32_t markDepth) const -> void;
+
+        // return: The distance in wu from the point to the position of the camera.
+        static auto DistanceToCamera(const std::array<float, 3>& point, const GameCamera& camera) -> float;
 
         // return: Whether the ghost object is left out of the frame for being far (GL1): its root is farther from the camera than the limit of its part.
         static auto IsFarPartDropped(const GhostObject& object, const GameCamera& camera, const FarPartLimits& limits) -> bool;
@@ -253,6 +274,11 @@ export namespace Engine::Render::DrawCapture::System
         bool m_IsPaletteShared{ false };
         std::uint32_t m_SharedPalette{ k_NoPalette };
         std::vector<std::uint8_t> m_FakeEntries{};
+        // The entries of the frame before (swapped with m_FakeEntries each frame), what each slot was last prepared for, and for each object of the frame
+        // whether its ghost is far and its turn (GL2).
+        std::vector<std::uint8_t> m_PreviousEntries{};
+        std::vector<PreparedSlot> m_PreparedSlots{};
+        std::vector<std::uint8_t> m_SlotHalfRate{};
         std::vector<Vec3> m_FakeRoots{};
         std::uint32_t m_FakeEntryFrame{ 0 };
         bool m_IsFakeObjectFaulted{ false };

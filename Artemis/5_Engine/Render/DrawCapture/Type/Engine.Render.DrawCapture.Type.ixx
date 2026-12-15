@@ -1005,6 +1005,28 @@ export namespace Engine::Render::DrawCapture::Type
         float EquippedWeapon{ 60.0f };
     };
 
+    // The distance in wu, at normal zoom, past which the biped of a ghost makes it far: a far ghost is prepared in one frame of every two (GL2, D438).
+    inline constexpr float k_HalfRateDistance{ 30.0f };
+
+    // The most the root of a ghost object may move, in wu, between the frame its slot was prepared in and the frame that reuses that preparation (GL2).
+    inline constexpr float k_ReuseMaxMove{ 0.5f };
+
+    // What a slot of the fake objects was prepared for (GL2, D438): the definition, the team and the root of the object. A far ghost reuses the preparation of its
+    // slot only when the object now in the slot has the same key, so a slot that passed to another object does not inherit its entry.
+    struct PreparedSlotKey
+    {
+        std::uint32_t DefinitionTag{ 0 };
+        std::uint8_t Team{ k_NoTeam };
+        Vec3 Root{};
+    };
+
+    // The key a slot was last prepared with and the frame of that preparation (none until then).
+    struct PreparedSlot
+    {
+        PreparedSlotKey Key{};
+        std::optional<std::uint32_t> Frame{};
+    };
+
     // The copy of the datum of an object of one render model, taken once from a visible entry of the game, which every ghost object of that model is built
     // from: the model of the entry (the index of its mode tag), the datum and its header in the table of objects.
     struct EntryTemplate
@@ -1084,6 +1106,7 @@ export namespace Engine::Render::DrawCapture::Type
         float Ghosts{ 0.0f };
         float BuiltObjects{ 0.0f };
         float DroppedObjects{ 0.0f };
+        float ReusedObjects{ 0.0f };
     };
 
     // What the panel shows of the render entries and the ghosts, published once per frame of the engine.
@@ -1115,6 +1138,9 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t DroppedObjects{ 0 };
         std::array<std::uint32_t, 5> DroppedParts{};
         float CameraM11{ 0.0f };
+
+        // The far ghost objects of the last frame drawn with the entry and the palette of the frame before instead of being prepared (GL2).
+        std::uint32_t ReusedObjects{ 0 };
 
         // The parts of PrepareMicroseconds: the fake tables and the datums of the objects (Artemis), and the calls of 0x24A588 (the engine). The time since the
         // frame before started.
