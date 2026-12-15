@@ -1081,6 +1081,12 @@ def CheckViewBatch(s, batch):
     seated = Bf & (B["Binding"] == sem.Binding.Seated)
     Row("ray_origin_is_not_the_biped_center", body & ~seated & Bf & (origin != VecBits(B["BoundingCenter"])).any(axis=-1))
     Row("ray_not_cast_is_not_zero", comp & ~has_origin & AnyNonZero(rays).any(axis=2))
+
+    # The yaw of the probes: zero without body, a finite angle of the circle with a body, the yaw of the aim frame while the biped rides a vehicle (D404).
+    probe = V["ProbeYaw"]
+    Row("probe_yaw_without_body", comp & ~body & (Bits32(probe) != 0))
+    Row("probe_yaw_not_an_angle", body & (~np.isfinite(probe) | (np.abs(probe) > np.float32(np.pi) + 1.0e-6)))
+    Row("probe_yaw_in_a_vehicle_is_not_the_frame", body & seated & (Bits32(probe) != Bits32(V["Self"]["FrameYaw"])))
     rcast = has_origin[:, :, None] & comp[:, :, None] & AnyNonZero(rays)  # the rays past the pattern are zero bytes
     s.values["ray_casts"] += int(rcast.sum())
     rkind = rays["Kind"]

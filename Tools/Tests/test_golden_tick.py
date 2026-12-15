@@ -1030,16 +1030,16 @@ def test_views_exercised_the_families():
 @CoversMany(("ViewAimHit", ("Distance", "MaxDistance", "Point", "Material", "Kind", "ObjectHandle", "Function", "Subtype", "Relation", "PlayerRow",
                             "RegionIndex", "IsHead", "SurfaceFlags")),
             ("ViewRay", ("Distance", "Kind", "ObjectHandle", "Material", "Function", "Relation", "SurfaceFlags")),
-            ("View", ("AimHit", "RayOrigin", "Rays")),
+            ("View", ("AimHit", "RayOrigin", "ProbeYaw", "Rays")),
             ("ViewHead", ("Mode",)))
 def test_views_aim_and_rays(film):
     """The aim ray and the rays of the pattern. Without body or eye the AimHit is zero bytes; cast, Distance is within MaxDistance, Kind is Miss, Static or Dynamic,
     a Miss has Distance MaxDistance, Point zero and Material -1, a hit is on the line of the eye along the aim, a non-dynamic hit has no object, PlayerRow 0xFF, Function,
     Subtype and Relation None, RegionIndex -1 and SurfaceFlags only for Static, IsHead is 0 (F4.8), a Dynamic one is an entity of the tick whose Function, Subtype
     and Relation are the entity ones, PlayerRow the last row of the biped. RayOrigin is the bounding center of the biped (not zero for a seated one) and zero without
-    body; the rays past the pattern are zero bytes and each cast one has the same shape (range 150). The Mode of every computed View is HumanLike (F4.8)."""
+    body, ProbeYaw is zero without body, an angle of the circle with one and the FrameYaw of a seated one (D404); the rays past the pattern are zero bytes and each cast one has the same shape (range 150). The Mode of every computed View is HumanLike (F4.8)."""
     s = Views(film)
-    for rule in RulesOf("aim_", "ray_", "view_mode"):
+    for rule in RulesOf("aim_", "ray_", "probe_", "view_mode"):
         s.Clean(rule)
     assert s.values["aim_casts"] > 0 and s.values["ray_casts"] > 0
 
