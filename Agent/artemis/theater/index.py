@@ -110,6 +110,18 @@ def WriteIndex(run_dir, out=None):
     return path, episodes, text.count("\n") - 2, skipped
 
 
+def IndexAfterTraining(run_dir):
+    """The .gidx of a run that just ended, so the theater finds its episodes without running this module by hand. return: the line for the log of
+    the training (never raises: a run without metrics.jsonl or a file that cannot be written only says why)."""
+    if not os.path.isfile(os.path.join(run_dir, "metrics.jsonl")):
+        return "index: no metrics.jsonl, no .gidx written"
+    try:
+        path, episodes, lines, skipped = WriteIndex(run_dir)
+    except (OSError, ValueError) as error:
+        return "WARN index: %s" % error
+    return "index: %s: %d episodes, %d lines, %d skipped (no pid or match_id)" % (path, episodes, lines, skipped)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m artemis.theater.index", description="Index of the episodes of a run (.gidx).")
     parser.add_argument("run", help="run directory (holds metrics.jsonl)")

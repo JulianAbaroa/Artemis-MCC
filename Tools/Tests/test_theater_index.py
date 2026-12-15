@@ -162,3 +162,11 @@ def test_ctf_env_exposes_the_clock_of_its_last_tick(ctf):
     assert env.clock is None
     env._reference = (7, 450)
     assert env.clock == (7, 450) and isinstance(ctf.CtfEnv.clock, property)
+
+def test_a_training_that_ends_writes_its_gidx_and_one_without_metrics_says_so(tmp_path):
+    run = tmp_path / "run_b"
+    run.mkdir()
+    assert index.IndexAfterTraining(str(run)) == "index: no metrics.jsonl, no .gidx written"
+    (run / "metrics.jsonl").write_text(json.dumps(Row()) + "\n", encoding="ascii")
+    line = index.IndexAfterTraining(str(run))
+    assert line.startswith("index: ") and line.endswith("1 episodes, 1 lines, 0 skipped (no pid or match_id)") and (run / "run_b.gidx").is_file()

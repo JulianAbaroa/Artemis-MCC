@@ -23,6 +23,7 @@ from artemis.env import PROFILES, CtfConfig, CtfEnv, MatchEnded  # noqa: E402
 from artemis.env.ctf import OBS_V2  # noqa: E402
 from artemis.train.plateau import PlateauReason  # noqa: E402
 from artemis.train.ppo import Ppo, PpoConfig  # noqa: E402
+from artemis.theater import index  # noqa: E402
 from artemis.training import load_list  # noqa: E402
 
 RUNS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "runs")
@@ -106,6 +107,7 @@ def Main():
         finally:
             env.release()
             Log(f"end: lost events {bridge.event_gaps}, counters {bridge.counters()}")
+            Log(index.IndexAfterTraining(folder))
     return 0
 
 
