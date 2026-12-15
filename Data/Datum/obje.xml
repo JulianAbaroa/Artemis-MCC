@@ -85,4 +85,6 @@
 	<uint16 name="Mode Data Offset" offset="0x196" confidence="low" tooltip="Offset of the block from the datum start." />
 	<uint16 name="Block 198 Size" offset="0x198" confidence="low" tooltip="Variable block descriptor: obje tag +0xF8 count x 0xC." />
 	<uint16 name="Block 198 Offset" offset="0x19A" confidence="low" tooltip="Offset of the block from the datum start." />
+	<uint32 name="Unknown 19C" offset="0x19C" confidence="low" default="0xFFFFFFFF" tooltip="-1 when none. Read by the preparation at 0x502FE0 (fake object test writes -1)." />
+	<uint32 name="Unknown 1A0" offset="0x1A0" confidence="low" default="0xFFFFFFFF" tooltip="-1 when none. Read by the preparation at 0x502FE0 (fake object test writes -1)." />
 </plugin>

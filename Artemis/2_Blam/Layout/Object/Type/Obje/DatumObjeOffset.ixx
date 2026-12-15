@@ -95,6 +95,6 @@ export namespace Blam::Layout::Object::Type::Obje::Offset
     constexpr std::size_t k_ModeDataOffset                              = 0x196;  // uint16.
     constexpr std::size_t k_Block198Size                                = 0x198;  // uint16.
     constexpr std::size_t k_Block198Offset                              = 0x19A;  // uint16.
-    constexpr std::size_t k_Unknown19C                                  = 0x19C;  // uint32, -1 when none (0x502FE0).
-    constexpr std::size_t k_Unknown1A0                                  = 0x1A0;  // uint32, -1 when none (0x502FE0).
+    constexpr std::size_t k_Unknown19c                                  = 0x19C;  // uint32.
+    constexpr std::size_t k_Unknown1a0                                  = 0x1A0;  // uint32.
 }

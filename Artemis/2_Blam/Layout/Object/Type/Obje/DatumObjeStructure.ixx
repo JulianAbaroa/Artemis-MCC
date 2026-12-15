@@ -117,7 +117,9 @@ export namespace Blam::Layout::Object::Type::Obje::Structure
         std::uint16_t ModeDataOffset;  // 0x196  uint16. | Offset of the block from the datum start.
         std::uint16_t Block198Size;  // 0x198  uint16. | Variable block descriptor: obje tag +0xF8 count x 0xC.
         std::uint16_t Block198Offset;  // 0x19A  uint16. | Offset of the block from the datum start.
-        std::uint8_t  _tail_0x19C[0xC];  // trailing pad
+        std::uint32_t Unknown19c;  // 0x19C  uint32. | -1 when none. Read by the preparation at 0x502FE0 (fake object test writes -1).
+        std::uint32_t Unknown1a0;  // 0x1A0  uint32. | -1 when none. Read by the preparation at 0x502FE0 (fake object test writes -1).
+        std::uint8_t  _tail_0x1A4[0x4];  // trailing pad
     };
     static_assert(sizeof(ObjeData) == 0x1A8, "ObjeData size mismatch");
 
