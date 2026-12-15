@@ -141,7 +141,7 @@ export namespace Tests::Support::Pose
         {
             const PoseObject& x{ a.Objects[index] };
             const PoseObject& y{ b.Objects[index] };
-            if (x.Handle != y.Handle || x.OwnerPlayer != y.OwnerPlayer || x.ParentHandle != y.ParentHandle || x.Role != y.Role || x.Team != y.Team ||
+            if (x.Handle != y.Handle || x.OwnerPlayer != y.OwnerPlayer || x.ParentHandle != y.ParentHandle || x.Role != y.Role || x.Part != y.Part || x.Team != y.Team ||
                 x.DefinitionIndex != y.DefinitionIndex || x.Appearance != y.Appearance || x.Nodes.size() != y.Nodes.size()) return false;
 
             if (!x.Nodes.empty() && std::memcmp(x.Nodes.data(), y.Nodes.data(), x.Nodes.size() * sizeof(BoneMatrix)) != 0) return false;

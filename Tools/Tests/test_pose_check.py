@@ -1,6 +1,6 @@
 """
 test_pose_check.py
-Agent/scripts/pose_check.py (GRAB.2, D426): the minimal reader of the .gpose (versions 1 and 2, with and without footer) and the count of the
+Agent/scripts/pose_check.py (GRAB.2, D426): the minimal reader of the .gpose (versions 1 to 3, with and without footer) and the count of the
 episodes of a run with and without poses. The files are written here with the layout of Blam.Layout.Pose; the blocks carry no real frames
 because the reader never decodes them.
 """
@@ -88,12 +88,14 @@ def test_refuses_what_is_not_a_gpose_or_another_version(tmp_path):
             pass
         else:
             raise AssertionError(name)
+    v3 = pose_check.ReadPoseFile(WritePose(tmp_path / "v3.gpose", [Block(1, 0, 10, name="Arena", variant_hash=7)], version=3))
+    assert v3["version"] == 3 and v3["blocks"][0]["map_variant_name"] == "Arena"
     try:
-        pose_check.ReadPoseFile(WritePose(tmp_path / "v3.gpose", [Block(1, 0, 10)], version=3))
+        pose_check.ReadPoseFile(WritePose(tmp_path / "v4.gpose", [Block(1, 0, 10)], version=4))
     except ValueError as error:
-        assert "version 3" in str(error)
+        assert "version 4" in str(error)
     else:
-        raise AssertionError("version 3")
+        raise AssertionError("version 4")
 
 
 def test_counts_episodes_with_and_without_poses(tmp_path):

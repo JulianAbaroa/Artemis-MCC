@@ -18,6 +18,7 @@ namespace
     using Blam::Layout::Pose::Type::PoseFileInfo;
     using Blam::Layout::Pose::Type::PoseFrame;
     using Blam::Layout::Pose::Type::PoseObject;
+    using Blam::Layout::Pose::Type::PosePart;
     using Blam::Layout::Pose::Type::PoseReaderState;
     using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Layout::Pose::Type::PoseStream;
@@ -330,6 +331,65 @@ TEST(PoseFileTests, AnObjectThatDiesAndAnotherInItsSlotWithAnotherSaltAreTwoObje
     EXPECT_EQ(back.Frames, frames);
 }
 
+TEST(PoseFileTests, ThePartOfEveryChildComesBackAndAChangeOfPartIsKept)
+{
+    std::mt19937 random{ 21 };
+    PoseObject biped{ MakeObject(0xB0010001, 4, random, 10, 10, 10) };
+    PoseObject equipped{ MakeObject(0xB0010002, 3, random, 11, 10, 10) };
+    PoseObject unequipped{ MakeObject(0xB0010003, 3, random, 12, 10, 10) };
+    PoseObject ability{ MakeObject(0xB0010004, 3, random, 13, 10, 10) };
+    PoseObject other{ MakeObject(0xB0010005, 3, random, 14, 10, 10) };
+    PoseObject world{ MakeObject(0xB0010006, 3, random, 15, 10, 10) };
+    for (PoseObject* child : { &equipped, &unequipped, &ability, &other }) child->Role = PoseRole::Child;
+    world.Role = PoseRole::World;
+    equipped.Part = PosePart::EquippedWeapon;
+    unequipped.Part = PosePart::UnequippedWeapon;
+    ability.Part = PosePart::ArmorAbility;
+    other.Part = PosePart::OtherChild;
+
+    // The weapon in the hand is put away and the other one is drawn.
+    PoseObject swappedEquipped{ equipped };
+    PoseObject swappedUnequipped{ unequipped };
+    swappedEquipped.Part = PosePart::UnequippedWeapon;
+    swappedUnequipped.Part = PosePart::EquippedWeapon;
+
+    const std::vector<QuantizedPoseFrame> frames{
+        QuantizedOf(1, 1, 100, { biped, equipped, unequipped, ability, other, world }),
+        QuantizedOf(1, 1, 104, { biped, equipped, unequipped, ability, other, world }),
+        QuantizedOf(1, 1, 108, { biped, swappedEquipped, swappedUnequipped, ability, other, world }) };
+
+    const ReadBack back{ ReadAll(WriteAll(frames)) };
+    EXPECT_TRUE(back.Reasons.empty());
+    EXPECT_EQ(back.Frames, frames);
+    ASSERT_EQ(back.Frames.size(), 3u);
+    EXPECT_EQ(back.Frames[0].Objects[0].Part, PosePart::Unknown);
+    EXPECT_EQ(back.Frames[1].Objects[1].Part, PosePart::EquippedWeapon);
+    EXPECT_EQ(back.Frames[1].Objects[2].Part, PosePart::UnequippedWeapon);
+    EXPECT_EQ(back.Frames[1].Objects[3].Part, PosePart::ArmorAbility);
+    EXPECT_EQ(back.Frames[1].Objects[4].Part, PosePart::OtherChild);
+    EXPECT_EQ(back.Frames[1].Objects[5].Part, PosePart::Unknown);
+    EXPECT_EQ(back.Frames[2].Objects[1].Part, PosePart::UnequippedWeapon);
+    EXPECT_EQ(back.Frames[2].Objects[2].Part, PosePart::EquippedWeapon);
+}
+
+TEST(PoseFileTests, AVersion2FileStillReadsAndGivesAnUnknownPart)
+{
+    const std::vector<QuantizedPoseFrame> frames{ MakeFrames(7, 3006, 100, 30, 3, 10, 5) };
+    std::string bytes{ WriteAll(frames) };
+
+    // The blocks of version 2 and 3 are laid out the same: a version 2 writer left the bits above the role at zero, as an Unknown part does.
+    bytes[4] = 2;
+    const ReadBack back{ ReadAll(bytes) };
+    EXPECT_TRUE(back.OpenReason.empty());
+    EXPECT_EQ(back.State.Info.Version, 2u);
+    EXPECT_TRUE(back.Reasons.empty());
+    EXPECT_EQ(back.Frames, frames);
+    for (const QuantizedPoseFrame& frame : back.Frames)
+    {
+        for (const auto& object : frame.Objects) EXPECT_EQ(object.Part, PosePart::Unknown);
+    }
+}
+
 TEST(PoseFileTests, ARotationWhoseLargestComponentChangesStillComesBackExactly)
 {
     // A turn about z of 5 degrees per frame: the quaternion (0, 0, sin, cos) swaps its largest component between w and z.
@@ -471,7 +531,7 @@ TEST(PoseFileTests, TheMapVariantOfEveryBlockComesBackAndAnotherOneClosesTheBloc
 
     const ReadBack back{ ReadAll(WriteAll(frames)) };
     ASSERT_EQ(back.State.Blocks.size(), 4u);
-    EXPECT_EQ(back.State.Info.Version, 2u);
+    EXPECT_EQ(back.State.Info.Version, k_PoseVersion);
     EXPECT_EQ(back.Frames, frames);
     EXPECT_EQ(back.Frames[0].MapVariantName, "Forge Arena");
     EXPECT_EQ(back.Frames[0].MapVariantHash, 0xABCDEF0123456789ull);

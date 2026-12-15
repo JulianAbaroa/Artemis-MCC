@@ -30,6 +30,7 @@ namespace
     using Blam::Layout::Pose::Type::PoseFooter;
     using Blam::Layout::Pose::Type::PoseObject;
     using Blam::Layout::Pose::Type::PoseReaderState;
+    using Blam::Layout::Pose::Type::PosePart;
     using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Layout::Pose::Type::PoseStream;
     using Blam::Layout::Pose::Type::PoseWriterState;
@@ -66,8 +67,14 @@ namespace
     constexpr std::uint8_t k_VarintMore{ 0x80 };
     constexpr std::uint8_t k_VarintPayload{ 0x7F };
 
-    // Highest value of the PoseRole enum.
+    // Highest value of the PoseRole enum and of the PosePart enum.
     constexpr std::uint8_t k_MaxRole{ static_cast<std::uint8_t>(PoseRole::World) };
+    constexpr std::uint8_t k_MaxPart{ static_cast<std::uint8_t>(PosePart::OtherChild) };
+
+    // Version 3 keeps the role in the low bits of its byte and the part above them, so the byte costs the same as before.
+    constexpr std::uint8_t k_RoleBits{ 2 };
+    constexpr std::uint8_t k_RoleMask{ (1 << k_RoleBits) - 1 };
+    constexpr std::uint32_t k_PartFirstVersion{ 3 };
 
     // Axes of a position.
     constexpr std::size_t k_Axes{ 3 };
@@ -208,6 +215,7 @@ namespace
             .OwnerPlayer = object.OwnerPlayer,
             .ParentHandle = object.ParentHandle,
             .Role = object.Role,
+            .Part = object.Part,
             .Team = object.Team,
             .DefinitionIndex = object.DefinitionIndex };
 
@@ -242,6 +250,7 @@ namespace
             .OwnerPlayer = quantized.OwnerPlayer,
             .ParentHandle = quantized.ParentHandle,
             .Role = quantized.Role,
+            .Part = quantized.Part,
             .Team = quantized.Team,
             .DefinitionIndex = quantized.DefinitionIndex,
             .Appearance = quantized.Appearance };
@@ -298,7 +307,7 @@ namespace
 
     auto IsSameMeta(const QuantizedPoseObject& a, const QuantizedPoseObject& b) -> bool
     {
-        return a.OwnerPlayer == b.OwnerPlayer && a.ParentHandle == b.ParentHandle && a.Role == b.Role && a.Team == b.Team
+        return a.OwnerPlayer == b.OwnerPlayer && a.ParentHandle == b.ParentHandle && a.Role == b.Role && a.Part == b.Part && a.Team == b.Team
             && a.DefinitionIndex == b.DefinitionIndex;
     }
 
@@ -331,7 +340,7 @@ namespace
             if (previous == nullptr) PutValue(meta, object.Handle);
             PutValue(meta, object.OwnerPlayer);
             PutValue(meta, object.ParentHandle);
-            meta.push_back(static_cast<std::uint8_t>(object.Role));
+            meta.push_back(static_cast<std::uint8_t>(static_cast<std::uint8_t>(object.Role) | (static_cast<std::uint8_t>(object.Part) << k_RoleBits)));
             meta.push_back(object.Team);
             PutValue(meta, object.DefinitionIndex);
         }
@@ -593,7 +602,7 @@ namespace
 
     // Reads one object. previous is the same object in the previous frame, null when it is new.
     // return: Empty, or what is wrong.
-    auto DecodeObject(BlockCursors& cursors, std::uint8_t flags, const QuantizedPoseObject* previous, QuantizedPoseObject& object) -> std::string_view
+    auto DecodeObject(BlockCursors& cursors, std::uint32_t version, std::uint8_t flags, const QuantizedPoseObject* previous, QuantizedPoseObject& object) -> std::string_view
     {
         const bool isFull{ (flags & PoseFlag::k_Full) != 0 };
         if (previous == nullptr && (!isFull || (flags & PoseFlag::k_Meta) == 0)) return "a new object without its full data";
@@ -606,9 +615,13 @@ namespace
             if (previous == nullptr) object.Handle = meta.Value<std::uint32_t>();
             object.OwnerPlayer = meta.Value<std::uint32_t>();
             object.ParentHandle = meta.Value<std::uint32_t>();
-            const std::uint8_t role{ meta.Value<std::uint8_t>() };
+            const std::uint8_t packed{ meta.Value<std::uint8_t>() };
+            const std::uint8_t role{ version >= k_PartFirstVersion ? static_cast<std::uint8_t>(packed & k_RoleMask) : packed };
+            const std::uint8_t part{ version >= k_PartFirstVersion ? static_cast<std::uint8_t>(packed >> k_RoleBits) : std::uint8_t{ 0 } };
             if (role > k_MaxRole) return "a role that does not exist";
+            if (part > k_MaxPart) return "a part that does not exist";
             object.Role = static_cast<PoseRole>(role);
+            object.Part = static_cast<PosePart>(part);
             object.Team = meta.Value<std::uint8_t>();
             object.DefinitionIndex = meta.Value<std::uint32_t>();
         }
@@ -694,7 +707,7 @@ namespace
         return {};
     }
 
-    auto DecodeBlock(std::span<const std::uint8_t> raw, const PoseBlockInfo& info) -> PoseBlockResult
+    auto DecodeBlock(std::span<const std::uint8_t> raw, std::uint32_t version, const PoseBlockInfo& info) -> PoseBlockResult
     {
         constexpr std::size_t tableBytes{ k_PoseStreamCount * sizeof(std::uint32_t) };
         if (raw.size() < tableBytes) return PoseBlockResult{ .Reason = "the block is shorter than its table of streams." };
@@ -745,7 +758,7 @@ namespace
                     expected = index + 1;
                 }
 
-                const std::string_view problem{ DecodeObject(cursors, flags, before, object) };
+                const std::string_view problem{ DecodeObject(cursors, version, flags, before, object) };
                 if (!problem.empty()) return Fail(frameIndex, problem);
             }
 
@@ -1051,6 +1064,6 @@ namespace Blam::Layout::Pose::System
         if (ZSTD_isError(size) != 0) return PoseBlockResult{ .Reason = std::format("zstd refuses the block: {}.", ZSTD_getErrorName(size)) };
         if (size != raw.size()) return PoseBlockResult{ .Reason = "the block does not decompress to the size of its header." };
 
-        return DecodeBlock(raw, info);
+        return DecodeBlock(raw, state.Info.Version, info);
     }
 }

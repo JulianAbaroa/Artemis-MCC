@@ -14,7 +14,9 @@ export namespace Blam::Layout::Pose::Type
 {
     // Version of the .gpose format (D429). Raised when a header, a block or the order of the streams of a block changes.
     // Version 2 added the identity of the map variant to every block (name and hash). A reader still reads version 1, whose blocks have none.
-    inline constexpr std::uint32_t k_PoseVersion{ 2 };
+    // Version 3 added the part of a child (PosePart), packed in the bits above the role in the role byte of the meta stream. A reader still reads
+    // versions 1 and 2, whose objects have no part.
+    inline constexpr std::uint32_t k_PoseVersion{ 3 };
 
     // The bits of a UTF-8 byte that tell a continuation byte (10xxxxxx) from the start of a character.
     inline constexpr std::uint8_t k_Utf8ContinuationMask{ 0xC0 };
@@ -45,6 +47,20 @@ export namespace Blam::Layout::Pose::Type
         World
     };
 
+    // What a child of a biped is, for the theater to drop the small ones far from the camera (GL1). Only a Child has a part.
+    enum class PosePart : std::uint8_t
+    {
+        // Not known: a child of a version 1 or 2 file, and every object that is not a Child.
+        Unknown,
+        // The weapon in the hand of the biped.
+        EquippedWeapon,
+        // A weapon the biped carries and does not hold.
+        UnequippedWeapon,
+        ArmorAbility,
+        // Anything else: the knife, the children of the children.
+        OtherChild
+    };
+
     // The look of an object: the two blocks of its datum that decide how it is drawn. Copying them gives the exact appearance.
     struct PoseAppearance
     {
@@ -65,6 +81,8 @@ export namespace Blam::Layout::Pose::Type
         std::uint32_t OwnerPlayer{ k_NoHandle };
         std::uint32_t ParentHandle{ k_NoHandle };
         PoseRole Role{};
+        // Unknown unless the Role is Child.
+        PosePart Part{};
         std::uint8_t Team{};
         // Index of the tag of the definition of the object: the theater goes from it to the hlmt and the mode.
         std::uint32_t DefinitionIndex{};

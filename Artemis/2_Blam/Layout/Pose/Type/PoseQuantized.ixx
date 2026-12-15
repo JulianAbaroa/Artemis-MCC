@@ -44,6 +44,7 @@ export namespace Blam::Layout::Pose::Type
         std::uint32_t OwnerPlayer{ k_NoHandle };
         std::uint32_t ParentHandle{ k_NoHandle };
         PoseRole Role{};
+        PosePart Part{};
         std::uint8_t Team{};
         std::uint32_t DefinitionIndex{};
         // World position of each node in steps of 1 / k_PositionStepsPerUnit. The root is node 0.

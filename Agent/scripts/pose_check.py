@@ -11,7 +11,7 @@ that its index of the footer lists. An episode "has poses" when blocks of its pi
     --gidx       read this .gidx instead of the metrics.jsonl of the run dir
     --json       print the result as JSON
 
-The reader of the .gpose is minimal: the header of the file and the index of blocks of the footer (versions 1 and 2), or, for a file without
+The reader of the .gpose is minimal: the header of the file and the index of blocks of the footer (versions 1 to 3, the blocks of 2 and 3 have the same header), or, for a file without
 footer (a crash), the blocks it can walk. It decodes no frame. A tick the poses miss by up to two samples at either end of an episode, or a gap of
 up to two samples inside it (a dropped sample), does not count against it. Exit code 0 when every episode has poses, 1 when one has not, 2 on
 an error (no run, no .gpose).
@@ -31,7 +31,7 @@ MAGIC = b"GPOS"
 BLOCK_MARKER = b"GBLK"
 END_MARKER = b"GEND"
 FIRST_VERSION = 1
-LAST_VERSION = 2
+LAST_VERSION = 3
 
 HEADER = struct.Struct("<4sIIIQI4s")                  # magic, version, header size, pid, start unix seconds, sample every, reserved
 FOOTER = struct.Struct("<4sIQQ")                       # marker, block count, index offset, frame count
