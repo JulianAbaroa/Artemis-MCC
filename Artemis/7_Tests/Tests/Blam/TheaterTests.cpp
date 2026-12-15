@@ -23,6 +23,7 @@ namespace
     using Blam::Layout::Pose::Type::PoseFrame;
     using Blam::Layout::Pose::Type::PoseObject;
     using Blam::Layout::Pose::Type::PoseReaderState;
+    using Blam::Layout::Pose::Type::PosePart;
     using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Layout::Pose::Type::PoseWriterState;
     using Blam::Layout::Pose::Type::QuantizedPoseFrame;
@@ -85,7 +86,9 @@ namespace
         const double angle{ 0.01 * static_cast<double>(tick) };
         PoseFrame frame{ .MatchId = matchId, .GameTick = tick, .MapId = k_Map };
         frame.Objects.push_back(Body(k_Biped, k_Agent, k_NoHandle, PoseRole::Biped, x, 0.0f, 0.0f, angle));
-        frame.Objects.push_back(Body(k_Rifle, k_Agent, k_Biped, PoseRole::Child, x + 0.3f, 0.0f, 0.5f, angle));
+        PoseObject rifle{ Body(k_Rifle, k_Agent, k_Biped, PoseRole::Child, x + 0.3f, 0.0f, 0.5f, angle) };
+        rifle.Part = PosePart::UnequippedWeapon;
+        frame.Objects.push_back(std::move(rifle));
         frame.Objects.push_back(Body(k_OtherBiped, k_Other, k_NoHandle, PoseRole::Biped, 50.0f, 50.0f, 0.0f));
         frame.Objects.push_back(Body(k_Flag, k_NoHandle, k_Biped, PoseRole::World, x, 0.0f, 1.5f));
         frame.Objects.push_back(Body(k_LooseFlag, k_NoHandle, k_NoHandle, PoseRole::World, 10.0f, 10.0f, 0.0f));
@@ -393,8 +396,16 @@ TEST(TheaterRunTests, TheObjectsOfTheAgentAreReadWithTheFlagItCarriesAndItsVehic
 
 TEST(TheaterRunTests, AVersion1FileIsReadAsTheSameRunWithoutItsMapVariant)
 {
+    // A version 1 file has no part: the role byte of a child is the bare role, so the frames turned into one carry none (GL1).
+    const auto withoutParts{ [](std::vector<QuantizedPoseFrame> frames) {
+        for (QuantizedPoseFrame& frame : frames)
+        {
+            for (auto& object : frame.Objects) object.Part = PosePart::Unknown;
+        }
+        return frames;
+    } };
     std::vector<File> files{};
-    files.push_back(WriteFile(k_Pid, { WalkFrames(0, 98), WalkFrames(100, 198) }));
+    files.push_back(WriteFile(k_Pid, { withoutParts(WalkFrames(0, 98)), withoutParts(WalkFrames(100, 198)) }));
     const RunRecording modern{ RecordingOf(Entry(1, 50, 150), files) };
 
     File old{ .Bytes = ToVersion1(files[0].Bytes, files[0].Written, true) };
@@ -459,9 +470,13 @@ TEST(TheaterPlayTests, BetweenTwoSamplesTheObjectsAreBlended)
     EXPECT_EQ(biped->Role, PoseRole::Biped);
     EXPECT_EQ(biped->OwnerPlayer, k_Agent);
     EXPECT_FALSE(biped->Appearance.has_value());
+    // The part of a child (GL1) survives the blend: the theater drops far parts by it.
+    EXPECT_EQ(Find(pose, k_Rifle)->Part, PosePart::UnequippedWeapon);
+    EXPECT_EQ(biped->Part, PosePart::Unknown);
 
     // On a sample, its poses as recorded.
     const RunPose exact{ Theater::PoseAt(recording, 10.0 * k_Seconds) };
+    EXPECT_EQ(Find(exact, k_Rifle)->Part, PosePart::UnequippedWeapon);
     EXPECT_NEAR(Find(exact, k_Biped)->Nodes[0].Translation[0], 2.0, 1e-3);
     EXPECT_NEAR(Find(exact, k_Flag)->Nodes[0].Translation[2], 1.5, 1e-3);
 }

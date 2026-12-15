@@ -250,7 +250,7 @@ namespace
     auto Header(const QuantizedPoseObject& object) -> PoseObject
     {
         return PoseObject{ .Handle = object.Handle, .OwnerPlayer = object.OwnerPlayer, .ParentHandle = object.ParentHandle, .Role = object.Role,
-            .Team = object.Team, .DefinitionIndex = object.DefinitionIndex };
+            .Part = object.Part, .Team = object.Team, .DefinitionIndex = object.DefinitionIndex };
     }
 
     auto Held(const QuantizedPoseObject& object) -> PoseObject
