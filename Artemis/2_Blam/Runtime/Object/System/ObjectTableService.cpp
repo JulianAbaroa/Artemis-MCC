@@ -507,7 +507,7 @@ namespace Blam::Runtime::Object::System
         const std::uint8_t slot{ datum.Read<std::uint8_t>(UnitOffset::k_ActiveWeaponSlot) };
         biped.EquippedWeaponHandle = slot < k_WeaponSlots
             ? datum.Read<std::uint32_t>(UnitOffset::k_PrimaryWeaponHandle + (slot * k_WeaponSlotStride))
-            : k_NoTick;
+            : k_NoHandle;
 
         biped.ArmorAbilityHandle = datum.Read<std::uint32_t>(UnitOffset::k_ArmorAbilityHandle);
 

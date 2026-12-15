@@ -420,7 +420,7 @@ TEST_F(RuntimeTests, WeaponInAVehicleSlotIsNotEquipped)
     ASSERT_NE(table, nullptr);
     const Biped* biped{ std::get_if<Biped>(&table->at(k_BipedHandle).Specific) };
     ASSERT_NE(biped, nullptr);
-    EXPECT_EQ(biped->EquippedWeaponHandle, k_NoTick);
+    EXPECT_EQ(biped->EquippedWeaponHandle, k_NoHandle);
 }
 
 TEST_F(RuntimeTests, ParentedObjectIsPlacedThroughItsParent)
