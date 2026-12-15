@@ -116,7 +116,7 @@ def read_log(path: str) -> tuple:
 def print_steps(steps: list, show_step: bool) -> None:
     header = f"{'label':>8} {'step':>5} " if show_step else ""
     print(header + f"{'ghosts':>6} {'from':>8} {'lines':>5} {'fps':>5} {'frame':>6} {'draw':>6} {'engine':>6} {'datums':>6} {'built':>6} {'far':>5} "
-          f"{'reused':>6} {'cpu us/g':>8} {'gpu':>6} {'depth':>6} {'albedo':>6} {'color':>6} {'shadow':>6} {'gpu us/g':>8} {'tri/g':>7} "
+          f"{'reused':>6} {'cpu us/g':>8} {'period':>6} {'depth':>6} {'albedo':>6} {'color':>6} {'shadow':>6} {'pass us/g':>9} {'tri/g':>7} {'ns/tri':>6} "
           f"{'near':>6} {'median':>6} {'far wu':>6}")
     for step in steps:
         cpu = weighted(step.cpu, CPU_FIELDS)
@@ -132,16 +132,18 @@ def print_steps(steps: list, show_step: bool) -> None:
             row += f"{step.ghost_count():>6} {step.first_time:>8} {0:>5} " + " " * 64
         if gpu:
             triangles = sum(gpu[f"{name}_t"] for name in PASSES)
+            passes_ms = sum(gpu[name] for name in PASSES)
             row += (f"{gpu['gpu']:>6.2f} {gpu['depth']:>6.2f} {gpu['albedo']:>6.2f} {gpu['color']:>6.2f} {gpu['shadow']:>6.2f} "
-                    f"{gpu['gpu'] * 1000.0 / ghosts:>8.1f} {triangles / ghosts:>7.0f} ")
+                    f"{passes_ms * 1000.0 / ghosts:>9.1f} {triangles / ghosts:>7.0f} {passes_ms * 1e6 / max(triangles, 1):>6.3f} ")
         else:
-            row += f"{'-':>6} {'-':>6} {'-':>6} {'-':>6} {'-':>6} {'-':>8} {'-':>7} "
+            row += f"{'-':>6} {'-':>6} {'-':>6} {'-':>6} {'-':>6} {'-':>9} {'-':>7} {'-':>6} "
         if cpu and step.cpu[0]["median"] is not None:
             row += f"{cpu['nearest']:>6.1f} {cpu['median']:>6.1f} {cpu['farthest']:>6.1f}"
         print(row.rstrip())
     print()
-    print("Times in ms per frame. cpu us/g and gpu us/g: microseconds per ghost. tri/g: triangles per ghost in all the passes. "
-          "near/median/far: distance of the ghosts to the camera in world units.")
+    print("Times in ms per frame. period: GPU time between two frame starts (the frame period, not the work of the ghosts). depth / albedo /"
+          " color / shadow: GPU time of the ghosts in each pass. cpu us/g and pass us/g: microseconds per ghost. tri/g: triangles per ghost in"
+          " all the passes. ns/tri: GPU nanoseconds per triangle of the passes. near/median/far: distance of the ghosts to the camera in wu.")
 
     settings = []
     for step in steps:
