@@ -1146,6 +1146,18 @@ namespace DevTools::Workbench::Viewer::System
             StatusGuiService::ShowTooltip("Distances in wu at normal zoom (M11 of the reference). A zoom-in raises the M11 and brings the parts back from farther.");
         }
 
+        bool isHalvingFarGhosts{ m_EntryInjectionStore.IsHalvingFarGhosts() };
+        if (ImGui::Checkbox("Prepare far ghosts every other frame", &isHalvingFarGhosts)) m_EntryInjectionStore.SetHalvingFarGhosts(isHalvingFarGhosts);
+        StatusGuiService::ShowTooltip("A ghost whose biped is past the distance below (effective distance, like the far parts) is prepared in one frame of every "
+            "two and drawn the other with what the frame before built, so its pose is one frame behind. Half of the far ghosts are prepared in each frame. Only "
+            "works with 'Share one palette slot'. Not saved.");
+        if (isHalvingFarGhosts)
+        {
+            float halfRateDistance{ m_EntryInjectionStore.GetHalfRateDistance() };
+            if (ImGui::SliderFloat("Half rate beyond", &halfRateDistance, 0.0f, 500.0f, "%.0f wu")) m_EntryInjectionStore.SetHalfRateDistance(halfRateDistance);
+            ImGui::TextDisabled("far objects reused last frame: %u", status.ReusedObjects);
+        }
+
         bool isSharingPalette{ m_EntryInjectionStore.IsSharingPalette() };
         if (ImGui::Checkbox("Share one palette slot", &isSharingPalette)) m_EntryInjectionStore.SetSharingPalette(isSharingPalette);
         StatusGuiService::ShowTooltip("The palette cache of the engine (195 KB a frame, shared with the game) holds the node matrices of about 50 spartans: past "
