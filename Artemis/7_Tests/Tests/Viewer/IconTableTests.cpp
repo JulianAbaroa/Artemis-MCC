@@ -25,9 +25,9 @@ namespace
     }
 }
 
-TEST(IconTableTests, HasTheNineIcons)
+TEST(IconTableTests, HasTheFifteenIcons)
 {
-    EXPECT_EQ(k_IconCount, 14u);
+    EXPECT_EQ(k_IconCount, 15u);
     EXPECT_EQ(static_cast<std::size_t>(IconId::Viewer) + 1, k_IconCount);
 }
 

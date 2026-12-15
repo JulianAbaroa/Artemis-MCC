@@ -103,9 +103,10 @@ def test_metadata_is_ignored():
 
 # --- every icon of the repo -----------------------------------------------------------------------------------------------------
 
-def test_the_repo_has_the_nine_icons():
-    assert NAMES == ["enter_vehicle.svg", "grab_armor_ability.svg", "grab_objective.svg", "grab_weapon.svg", "grenade.svg",
-                     "health.svg", "hijack.svg", "shield.svg", "take_health_station.svg"]
+def test_the_repo_has_the_fifteen_icons():
+    assert NAMES == ["definitions.svg", "enter_vehicle.svg", "grab_armor_ability.svg", "grab_objective.svg", "grab_weapon.svg",
+                     "grenade.svg", "health.svg", "hijack.svg", "logs.svg", "settings.svg", "shield.svg", "simulation.svg",
+                     "take_health_station.svg", "theater.svg", "viewer.svg"]
 
 
 @pytest.mark.parametrize("fileName", NAMES)
@@ -257,5 +258,5 @@ def test_the_enum_follows_the_alphabetical_order_of_the_files():
     text = open(OUT, "r", encoding="utf-8").read()
     start = text.index("enum class IconId")
     names = [line.strip().rstrip(",") for line in text[start:].split("{", 1)[1].split("};", 1)[0].split("\n") if line.strip()]
-    assert names == ["EnterVehicle", "GrabArmorAbility", "GrabObjective", "GrabWeapon", "Grenade", "Health", "Hijack",
-                     "Shield", "TakeHealthStation"]
+    assert names == ["Definitions", "EnterVehicle", "GrabArmorAbility", "GrabObjective", "GrabWeapon", "Grenade", "Health",
+                     "Hijack", "Logs", "Settings", "Shield", "Simulation", "TakeHealthStation", "Theater", "Viewer"]
