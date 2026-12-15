@@ -1,6 +1,7 @@
 export module Engine.Render.DrawCapture.System:InjectionService;
 
 import :GhostGpuMeter;
+import :GhostLod;
 
 import Common.Engine.Type;
 import Common.Log.System;
@@ -203,6 +204,9 @@ export namespace Engine::Render::DrawCapture::System
         GhostGpuMeter m_GpuMeter{};
         std::string m_LoggedSettings{};
 
+        // The simplified meshes the far ghost objects are drawn with (GR0, own LOD).
+        GhostLod m_GhostLod{};
+
 
         // The theater: the templates (by pointer, the models point at them), what each definition of a ghost object resolved to, the last frame of ghosts, what
         // it was counted from and what the count found.
@@ -231,6 +235,10 @@ export namespace Engine::Render::DrawCapture::System
         // Writes the objects of the sample of the LOD taken since the last window, one line per kind (triangles, count and distances of each LOD and
         // permutation drawn), and asks for the next sample.
         auto LogLodSample() -> void;
+
+        // Writes the draws of the ghosts drawn with each level of the own LOD since the last window, and one line per mesh made since then (its triangles and
+        // the ones of each level, or why it was not simplified).
+        auto LogGhostLod() -> void;
 
 
         // return: The settings of the ghosts that change their times, as one line of text.

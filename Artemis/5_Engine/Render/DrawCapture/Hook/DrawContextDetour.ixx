@@ -19,6 +19,8 @@ export namespace Engine::Render::DrawCapture::Hook
     // context gives ID3D11DeviceContext1, UpdateSubresource1 (the clone they were made for was removed on 2026-12-12, the capture still reads them). Outside a
     // capture frame a draw detour reads the atomic of the capture mode and calls the original. Inside a capture frame it hands the draw to DrawCaptureService
     // before the original runs, which only reads state. The hooks of the draw recipe (render targets, viewports, CreateVertexShader) were removed on 2026-12-14.
+    // GR0 (own LOD): DrawIndexed first asks GhostLod, which inside the scope of a far ghost object draws a simplified mesh instead of the original (it sets its
+    // own index buffer and topology and puts the ones of the engine back).
     // note: The capture never changes the state of the pipeline. The methods are found by their vtable index, so there is no signature to check. Methods that
     // share an address are hooked once (a WARNING). Install after the context is known (the render service is initialized) and remove at shutdown.
     class DrawContextDetour

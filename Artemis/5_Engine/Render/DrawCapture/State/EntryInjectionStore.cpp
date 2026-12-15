@@ -10,6 +10,7 @@ namespace
     using Blam::Layout::Pose::Type::PosePart;
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
+    using Engine::Render::DrawCapture::Type::GhostLodLimits;
     using Engine::Render::DrawCapture::Type::InjectionPass;
 }
 
@@ -94,6 +95,40 @@ namespace Engine::Render::DrawCapture::State
     auto EntryInjectionStore::GetHalfRateDistance() const -> float
     {
         return m_HalfRateDistance.load(std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::SetUsingGhostLod(bool isUsingGhostLod) -> void
+    {
+        m_IsUsingGhostLod.store(isUsingGhostLod, std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::IsUsingGhostLod() const -> bool
+    {
+        return m_IsUsingGhostLod.load(std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::SetGhostLodLimit(std::size_t level, float distance) -> void
+    {
+        switch (level)
+        {
+        case 0:
+            m_LodHalfLimit.store(distance, std::memory_order_relaxed);
+            break;
+        case 1:
+            m_LodFifthLimit.store(distance, std::memory_order_relaxed);
+            break;
+        case 2:
+            m_LodTwelfthLimit.store(distance, std::memory_order_relaxed);
+            break;
+        default:
+            break;
+        }
+    }
+
+    auto EntryInjectionStore::GetGhostLodLimits() const -> GhostLodLimits
+    {
+        return GhostLodLimits{ .Half = m_LodHalfLimit.load(std::memory_order_relaxed), .Fifth = m_LodFifthLimit.load(std::memory_order_relaxed),
+            .Twelfth = m_LodTwelfthLimit.load(std::memory_order_relaxed) };
     }
 
     auto EntryInjectionStore::SetSharingPalette(bool isSharingPalette) -> void

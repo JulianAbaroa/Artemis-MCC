@@ -1160,6 +1160,10 @@ export namespace Engine::Render::DrawCapture::Type
         // The far ghost objects of the last frame drawn with the entry and the palette of the frame before instead of being prepared (GL2).
         std::uint32_t ReusedObjects{ 0 };
 
+        // The draws of the ghosts with a simplified mesh of the own LOD kept, and the ones that could not be simplified (GR0).
+        std::uint32_t LodMeshes{ 0 };
+        std::uint32_t LodFailures{ 0 };
+
         // The parts of PrepareMicroseconds: the fake tables and the datums of the objects (Artemis), and the calls of 0x24A588 (the engine). The time since the
         // frame before started.
         float DatumMicroseconds{ 0.0f };
@@ -1298,5 +1302,89 @@ export namespace Engine::Render::DrawCapture::Type
         std::array<float, k_LodSampleObjects> Distances{};
         std::uint32_t Count{ 0 };
         LodSampleState State{ LodSampleState::Idle };
+    };
+
+    // The simplified meshes of the ghosts (GR0, own LOD): the levels past the mesh of the engine (level 0), and the share of the triangles each one asks
+    // meshoptimizer for.
+    inline constexpr std::size_t k_GhostLodLevels{ 3 };
+    inline constexpr std::array<float, k_GhostLodLevels> k_GhostLodRatios{ 0.5f, 0.2f, 0.08f };
+
+    // The error meshoptimizer may take to reach a level, as a share of the size of the part (it stops earlier when it reaches the triangles).
+    inline constexpr float k_GhostLodMaxError{ 0.2f };
+
+    // The most draws of the ghosts with a simplified mesh kept at once. Past it a new draw keeps the mesh of the engine.
+    inline constexpr std::size_t k_GhostLodMaxMeshes{ 1024 };
+
+    // The most bytes of the vertices of one draw read back to simplify it.
+    inline constexpr std::size_t k_GhostLodMaxVertexBytes{ 8u << 20 };
+
+    // The distance in wu, at normal zoom (like the far parts), from which a ghost object is drawn with each level. Closer than the first it keeps the mesh of
+    // the engine.
+    struct GhostLodLimits
+    {
+        float Half{ 15.0f };
+        float Fifth{ 35.0f };
+        float Twelfth{ 70.0f };
+    };
+
+    // What one draw of the engine became: its triangles and the ones of each level with the error meshoptimizer took (a share of the size of the part), or why
+    // it could not be simplified. Note is empty when it was.
+    struct GhostLodMeshNote
+    {
+        std::uint32_t Triangles{ 0 };
+        std::uint32_t Vertices{ 0 };
+        std::array<std::uint32_t, k_GhostLodLevels> LevelTriangles{};
+        std::array<float, k_GhostLodLevels> LevelErrors{};
+        float Milliseconds{ 0.0f };
+        std::string Note{};
+    };
+
+    // The draws of the ghosts asked at each level (0 = the mesh of the engine) and the ones drawn with a simplified mesh, since the last read.
+    struct GhostLodCounts
+    {
+        std::array<std::uint64_t, k_GhostLodLevels + 1> Asked{};
+        std::array<std::uint64_t, k_GhostLodLevels + 1> Swapped{};
+        std::uint32_t Meshes{ 0 };
+        std::uint32_t Failures{ 0 };
+    };
+
+    // The key of one draw of the engine: its buffers, the part of the index buffer it reads and its first vertex. The buffers are only compared.
+    struct GhostLodKey
+    {
+        std::uintptr_t IndexBuffer{ 0 };
+        std::uint32_t IndexOffset{ 0 };
+        std::uint32_t Start{ 0 };
+        std::uint32_t Count{ 0 };
+        std::int32_t BaseVertex{ 0 };
+        std::uintptr_t VertexBuffer{ 0 };
+        std::uint32_t VertexOffset{ 0 };
+
+        auto operator==(const GhostLodKey&) const -> bool = default;
+    };
+
+    struct GhostLodKeyHash
+    {
+        auto operator()(const GhostLodKey& key) const noexcept -> std::size_t
+        {
+            std::size_t hash{ std::hash<std::uintptr_t>{}(key.IndexBuffer) };
+            for (const std::uint64_t value : { static_cast<std::uint64_t>(key.IndexOffset), static_cast<std::uint64_t>(key.Start), static_cast<std::uint64_t>(key.Count),
+                static_cast<std::uint64_t>(static_cast<std::uint32_t>(key.BaseVertex)), static_cast<std::uint64_t>(key.VertexBuffer),
+                static_cast<std::uint64_t>(key.VertexOffset) })
+            {
+                hash ^= std::hash<std::uint64_t>{}(value) + 0x9E3779B97F4A7C15ull + (hash << 6) + (hash >> 2);
+            }
+
+            return hash;
+        }
+    };
+
+    // The simplified meshes of one draw: an index buffer per level (a triangle list over the vertices of the engine) with its index count, and the buffers of
+    // the engine it was made from, held so their addresses are not reused while the key names them. No buffer when it could not be simplified.
+    struct GhostLodMesh
+    {
+        std::array<ComPtr<ID3D11Buffer>, k_GhostLodLevels> Levels{};
+        std::array<std::uint32_t, k_GhostLodLevels> Counts{};
+        ComPtr<ID3D11Buffer> SourceIndices{};
+        ComPtr<ID3D11Buffer> SourceVertices{};
     };
 }

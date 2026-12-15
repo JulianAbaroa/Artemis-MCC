@@ -16,6 +16,7 @@ namespace
     using Engine::Render::DrawCapture::Type::DrawArguments;
     using Engine::Render::DrawCapture::Type::DrawCaptureMode;
     using Engine::Render::DrawCapture::Type::DrawKind;
+    using Engine::Render::DrawCapture::System::GhostLod;
     using Engine::Render::Type::k_DisableGrace;
     using Engine::Render::Type::k_IdleTimeout;
 
@@ -36,6 +37,9 @@ namespace Engine::Render::DrawCapture::Hook
     auto __stdcall DrawContextDetour::HookedDrawIndexed(ID3D11DeviceContext* context, UINT indexCount, UINT startIndex, INT baseVertex) -> void
     {
         DrawContextDetour* self{ s_Instance.load(std::memory_order_relaxed) };
+
+        // The own LOD of the ghosts: inside the draw of a far ghost object the draw is made with a simplified mesh (only on the thread that opened the scope).
+        if (GhostLod::TryDraw(context, indexCount, startIndex, baseVertex, s_OriginalDrawIndexed)) return;
 
         if (self != nullptr && self->m_DrawCaptureStore.GetMode() != DrawCaptureMode::None)
         {

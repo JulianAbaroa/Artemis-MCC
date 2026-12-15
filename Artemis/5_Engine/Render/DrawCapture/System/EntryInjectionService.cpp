@@ -24,6 +24,9 @@ namespace
     using Engine::Render::DrawCapture::Type::EntryTemplate;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::GhostGpuTimings;
+    using Engine::Render::DrawCapture::Type::GhostLodCounts;
+    using Engine::Render::DrawCapture::Type::GhostLodLimits;
+    using Engine::Render::DrawCapture::Type::GhostLodMeshNote;
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
     using Engine::Render::DrawCapture::Type::LodSampleBin;
@@ -362,6 +365,7 @@ namespace Engine::Render::DrawCapture::System
 
         m_OuterMarkDepth.reset();
         m_GpuMeter.Release();
+        m_GhostLod.Release();
         m_LoggedSettings.clear();
 
         this->ResetTheater();
@@ -403,7 +407,12 @@ namespace Engine::Render::DrawCapture::System
         m_FrameStart = now;
 
         // The frame boundary of the GPU meter: it measures while the times are logged, on the thread that owns the immediate context.
-        if (this->IsRenderThread()) m_GpuMeter.OnFrame(m_RenderStore.GetDevice(), m_RenderStore.GetContext(), m_Store.IsLoggingTimings() && m_Store.IsDrawingGhosts());
+        if (this->IsRenderThread())
+        {
+            m_GpuMeter.OnFrame(m_RenderStore.GetDevice(), m_RenderStore.GetContext(), m_Store.IsLoggingTimings() && m_Store.IsDrawingGhosts());
+            m_GhostLod.OnDevice(m_RenderStore.GetDevice());
+        }
+
         this->AddTimings(now);
 
         m_Status.IsHooked = m_IsHooked.load();
@@ -473,6 +482,7 @@ namespace Engine::Render::DrawCapture::System
             m_Averages.Frames, m_Averages.FrameMilliseconds, m_Averages.Ghosts, m_Averages.BuiltObjects, m_Averages.DroppedObjects, m_Averages.ReusedObjects,
             m_Averages.DatumMilliseconds, m_Averages.EngineMilliseconds, m_Averages.DrawMilliseconds, m_Averages.ModelCalls, m_Averages.NearestGhost,
             m_Averages.MedianGhost, m_Averages.FarthestGhost);
+        this->LogGhostLod();
 
         const GhostGpuTimings gpu{ m_GpuMeter.TakeTimings() };
         if (gpu.Frames == 0)
@@ -518,6 +528,30 @@ namespace Engine::Render::DrawCapture::System
             m_Log.Message("[EntryInjectionService] INFO: LOD sample of the {} in the color pass over {} objects: {}.", EntryInjectionService::SampleKindName(kind),
                 objects, text);
             first = last;
+        }
+    }
+
+    auto EntryInjectionService::LogGhostLod() -> void
+    {
+        if (!this->IsRenderThread()) return;
+
+        const GhostLodCounts counts{ m_GhostLod.TakeCounts() };
+        m_Log.Message("[EntryInjectionService] INFO: Own LOD of the ghosts in this window: draws asked at level 0 {}, 1 {}, 2 {}, 3 {}; drawn simplified at "
+            "level 1 {}, 2 {}, 3 {}; {} meshes kept, {} not simplified.", counts.Asked[0], counts.Asked[1], counts.Asked[2], counts.Asked[3], counts.Swapped[1],
+            counts.Swapped[2], counts.Swapped[3], counts.Meshes, counts.Failures);
+
+        for (const GhostLodMeshNote& note : m_GhostLod.TakeNotes())
+        {
+            if (!note.Note.empty())
+            {
+                m_Log.Message("[EntryInjectionService] WARNING: Own LOD mesh not simplified ({} triangles, {} vertices): {}.", note.Triangles, note.Vertices,
+                    note.Note);
+                continue;
+            }
+
+            m_Log.Message("[EntryInjectionService] INFO: Own LOD mesh of {} triangles over {} vertices: level 1 {} (error {:.4f}), level 2 {} (error {:.4f}), "
+                "level 3 {} (error {:.4f}), made in {:.2f} ms.", note.Triangles, note.Vertices, note.LevelTriangles[0], note.LevelErrors[0], note.LevelTriangles[1],
+                note.LevelErrors[1], note.LevelTriangles[2], note.LevelErrors[2], note.Milliseconds);
         }
     }
 
@@ -576,10 +610,12 @@ namespace Engine::Render::DrawCapture::System
         }
 
         const FarPartLimits limits{ m_Store.GetFarPartLimits() };
+        const GhostLodLimits lod{ m_Store.GetGhostLodLimits() };
         return std::format("passes {}, shared palette {}, culling {}, far parts {} (other {:.0f}, ability {:.0f}, unequipped {:.0f}, equipped {:.0f} wu), half "
-            "rate {} beyond {:.0f} wu", passes.empty() ? "none" : passes, onOff(m_Store.IsSharingPalette()), onOff(m_Store.IsCulling()),
-            onOff(m_Store.IsDroppingFarParts()), limits.OtherChild, limits.ArmorAbility, limits.UnequippedWeapon, limits.EquippedWeapon,
-            onOff(m_Store.IsHalvingFarGhosts()), m_Store.GetHalfRateDistance());
+            "rate {} beyond {:.0f} wu, own LOD {} (level 1 from {:.0f}, 2 from {:.0f}, 3 from {:.0f} wu)", passes.empty() ? "none" : passes,
+            onOff(m_Store.IsSharingPalette()), onOff(m_Store.IsCulling()), onOff(m_Store.IsDroppingFarParts()), limits.OtherChild, limits.ArmorAbility,
+            limits.UnequippedWeapon, limits.EquippedWeapon, onOff(m_Store.IsHalvingFarGhosts()), m_Store.GetHalfRateDistance(), onOff(m_Store.IsUsingGhostLod()),
+            lod.Half, lod.Fifth, lod.Twelfth);
     }
 
     auto EntryInjectionService::IsRenderThread() const -> bool
@@ -1413,6 +1449,11 @@ namespace Engine::Render::DrawCapture::System
         const bool isSampling{ isTimingGpu && *injectionPass == InjectionPass::Color && m_GpuMeter.IsSamplingObjects() };
         const std::optional<GameCamera> sampleCamera{ isSampling ? (camera ? camera : m_GameCamera.Read()) : std::nullopt };
 
+        // The own LOD: the level of each object from its effective distance (like the far parts), on the thread that owns the immediate context.
+        const bool isUsingLod{ m_Store.IsUsingGhostLod() && this->IsRenderThread() };
+        const std::optional<GameCamera> lodCamera{ isUsingLod ? (camera ? camera : m_GameCamera.Read()) : std::nullopt };
+        const GhostLodLimits lodLimits{ m_Store.GetGhostLodLimits() };
+
         for (std::size_t slot{ 0 }; slot < m_FakeRoots.size(); ++slot)
         {
             std::uint8_t* entry{ m_FakeEntries.data() + slot * k_RenderEntryStride };
@@ -1446,8 +1487,18 @@ namespace Engine::Render::DrawCapture::System
             WriteValue<float>(scale + sizeof(float), ReadValue<float>(renderState + k_RenderStateScaleOffset + sizeof(float)));
 
             const ModelDrawOptions options{ EntryInjectionService::BuildOptions(entry[k_EntryDrawFlagsOffset], flags, pass) };
+            std::uint8_t level{ 0 };
+            if (lodCamera)
+            {
+                const Vec3& root{ m_FakeRoots[slot] };
+                const float distance{ EntryInjectionService::DistanceToCamera({ root.X, root.Y, root.Z }, *lodCamera) };
+                level = GhostLod::ChooseLevel(EntryInjectionService::EffectiveDistance(distance, lodCamera->M11, k_FarPartReferenceFocal), lodLimits);
+            }
+
             if (sampleCamera) m_GpuMeter.BeginObject(m_RenderStore.GetContext());
+            if (lodCamera) m_GhostLod.Begin(level);
             renderModel(entry, &options, 0, flags, static_cast<std::int32_t>(pass), k_ModelRenderExtra);
+            if (lodCamera) m_GhostLod.End();
             if (sampleCamera)
             {
                 const Vec3& root{ m_FakeRoots[slot] };
@@ -1464,6 +1515,8 @@ namespace Engine::Render::DrawCapture::System
         m_Status.Microseconds += duration<float, micro>(steady_clock::now() - start).count();
         m_Status.TheaterObjectsDrawn = (std::max)(m_Status.TheaterObjectsDrawn, drawn);
         m_Status.CulledObjects = culled;
+        m_Status.LodMeshes = m_GhostLod.GetMeshCount();
+        m_Status.LodFailures = m_GhostLod.GetFailureCount();
     }
 
     auto EntryInjectionService::TakePalette(std::uintptr_t module, std::uint32_t slot, std::int32_t before, const std::uint8_t* entry) -> bool

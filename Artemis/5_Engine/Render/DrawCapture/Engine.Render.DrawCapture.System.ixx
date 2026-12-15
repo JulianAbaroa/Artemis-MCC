@@ -8,4 +8,5 @@ export import :Dump;
 export import :Service;
 export import :PaletteMap;
 export import :GhostGpuMeter;
+export import :GhostLod;
 export import :InjectionService;

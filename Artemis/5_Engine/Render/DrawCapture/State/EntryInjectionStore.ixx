@@ -9,6 +9,7 @@ namespace
     using Blam::Layout::Pose::Type::PosePart;
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
+    using Engine::Render::DrawCapture::Type::GhostLodLimits;
     using Engine::Render::DrawCapture::Type::InjectionPass;
 
     using Engine::Render::DrawCapture::Type::k_DefaultInjectionPasses;
@@ -64,6 +65,14 @@ export namespace Engine::Render::DrawCapture::State
         auto SetHalfRateDistance(float distance) -> void;
         auto GetHalfRateDistance() const -> float;
 
+        // Draws the far ghost objects with simplified meshes of their own (GhostLod, GR0), from the distances of GetGhostLodLimits. On by default.
+        auto SetUsingGhostLod(bool isUsingGhostLod) -> void;
+        auto IsUsingGhostLod() const -> bool;
+
+        // The distance in wu, at normal zoom, from which each level is used (0 to 2: Half, Fifth, Twelfth). Another level does nothing.
+        auto SetGhostLodLimit(std::size_t level, float distance) -> void;
+        auto GetGhostLodLimits() const -> GhostLodLimits;
+
         // Writes the times of the ghosts averaged over each window of k_TimingWindowSeconds to the log. Off by default.
         auto SetLoggingTimings(bool isLoggingTimings) -> void;
         auto IsLoggingTimings() const -> bool;
@@ -99,6 +108,10 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<float> m_EquippedWeaponLimit{ FarPartLimits{}.EquippedWeapon };
         std::atomic<bool> m_IsHalvingFarGhosts{ true };
         std::atomic<float> m_HalfRateDistance{ k_HalfRateDistance };
+        std::atomic<bool> m_IsUsingGhostLod{ true };
+        std::atomic<float> m_LodHalfLimit{ GhostLodLimits{}.Half };
+        std::atomic<float> m_LodFifthLimit{ GhostLodLimits{}.Fifth };
+        std::atomic<float> m_LodTwelfthLimit{ GhostLodLimits{}.Twelfth };
 
         mutable std::mutex m_Mutex{};
         EntryInjectionStatus m_Status{};

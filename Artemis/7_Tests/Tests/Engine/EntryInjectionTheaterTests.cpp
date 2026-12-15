@@ -16,6 +16,10 @@ namespace
     using Engine::Render::DrawCapture::State::EntryInjectionStore;
     using Engine::Render::DrawCapture::System::EntryInjectionService;
     using Engine::Render::DrawCapture::System::GhostGpuMeter;
+    using Engine::Render::DrawCapture::System::GhostLod;
+    using Engine::Render::DrawCapture::Type::GhostLodLimits;
+    using Engine::Render::DrawCapture::Type::GhostLodMeshNote;
+    using Engine::Render::DrawCapture::Type::k_GhostLodLevels;
     using Blam::Layout::Pose::Type::PosePart;
     using Engine::Render::DrawCapture::Type::EntryInjectionTimings;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
@@ -367,4 +371,63 @@ TEST(EntryInjectionTheater, AnObjectIsSampledAsItsBipedOrItsPart)
     EXPECT_EQ(EntryInjectionService::ToSampleKind(GhostObject{ .Part = PosePart::ArmorAbility }), GhostSampleKind::ArmorAbility);
     EXPECT_EQ(EntryInjectionService::ToSampleKind(GhostObject{}), GhostSampleKind::Other);
     EXPECT_EQ(EntryInjectionService::SampleKindName(GhostSampleKind::Biped), "bipeds");
+}
+
+TEST(EntryInjectionTheater, TheOwnLodLevelFollowsTheDistance)
+{
+    const GhostLodLimits limits{ .Half = 10.0f, .Fifth = 20.0f, .Twelfth = 40.0f };
+    EXPECT_EQ(GhostLod::ChooseLevel(5.0f, limits), 0);
+    EXPECT_EQ(GhostLod::ChooseLevel(10.0f, limits), 1);
+    EXPECT_EQ(GhostLod::ChooseLevel(25.0f, limits), 2);
+    EXPECT_EQ(GhostLod::ChooseLevel(400.0f, limits), 3);
+}
+
+TEST(EntryInjectionTheater, AStripBecomesAListWithItsWindingAndWithoutTheDegenerateTriangles)
+{
+    // Two strips joined by repeated indices: 0 1 2 3, then 3 4 (degenerate), then 4 5 6.
+    const std::array<std::uint16_t, 9> strip{ 0, 1, 2, 3, 3, 4, 4, 5, 6 };
+    const std::vector<std::uint32_t> list{ GhostLod::Unstrip(strip) };
+    const std::vector<std::uint32_t> expected{ 0, 1, 2, 2, 1, 3, 4, 5, 6 };
+    EXPECT_EQ(list, expected);
+    EXPECT_TRUE(GhostLod::Unstrip(std::array<std::uint16_t, 2>{ 0, 1 }).empty());
+}
+
+TEST(EntryInjectionTheater, TheOwnLodSimplifiesAGridToFewerTrianglesOverItsVertices)
+{
+    // A curved grid of 33 x 33 vertices with the position at the start of a vertex of 44 bytes, like the ones of the engine.
+    constexpr std::size_t side{ 33 };
+    constexpr std::size_t stride{ 44 };
+    std::vector<std::uint8_t> vertices(side * side * stride);
+    for (std::size_t y{ 0 }; y < side; ++y)
+    {
+        for (std::size_t x{ 0 }; x < side; ++x)
+        {
+            const std::array<float, 3> position{ static_cast<float>(x), static_cast<float>(y), 0.05f * static_cast<float>(x * x) };
+            std::memcpy(vertices.data() + (y * side + x) * stride, position.data(), sizeof(position));
+        }
+    }
+
+    std::vector<std::uint32_t> list{};
+    for (std::uint32_t y{ 0 }; y + 1 < side; ++y)
+    {
+        for (std::uint32_t x{ 0 }; x + 1 < side; ++x)
+        {
+            const std::uint32_t corner{ y * static_cast<std::uint32_t>(side) + x };
+            list.insert(list.end(), { corner, corner + 1, corner + static_cast<std::uint32_t>(side), corner + 1, corner + static_cast<std::uint32_t>(side) + 1,
+                corner + static_cast<std::uint32_t>(side) });
+        }
+    }
+
+    GhostLodMeshNote note{};
+    const auto levels{ GhostLod::SimplifyLevels(list, vertices.data(), side * side, stride, note) };
+    std::size_t previous{ list.size() };
+    for (std::size_t level{ 0 }; level < k_GhostLodLevels; ++level)
+    {
+        ASSERT_FALSE(levels[level].empty());
+        EXPECT_EQ(levels[level].size() % 3, 0u);
+        EXPECT_LT(levels[level].size(), previous);
+        EXPECT_EQ(note.LevelTriangles[level], levels[level].size() / 3);
+        EXPECT_TRUE(std::ranges::all_of(levels[level], [](std::uint16_t index) { return index < side * side; }));
+        previous = levels[level].size();
+    }
 }

@@ -80,6 +80,7 @@ namespace
     using Engine::Render::DrawCapture::Type::EntryCandidate;
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
+    using Engine::Render::DrawCapture::Type::GhostLodLimits;
     using Engine::Render::DrawCapture::Type::InjectionPass;
     using Engine::Render::DrawCapture::Type::k_FarPartReferenceFocal;
     using Engine::Render::DrawCapture::Type::k_PalettePriorityLimit;
@@ -1156,6 +1157,25 @@ namespace DevTools::Workbench::Viewer::System
             float halfRateDistance{ m_EntryInjectionStore.GetHalfRateDistance() };
             if (ImGui::SliderFloat("Half rate beyond", &halfRateDistance, 0.0f, 500.0f, "%.0f wu")) m_EntryInjectionStore.SetHalfRateDistance(halfRateDistance);
             ImGui::TextDisabled("far objects reused last frame: %u", status.ReusedObjects);
+        }
+
+        bool isUsingGhostLod{ m_EntryInjectionStore.IsUsingGhostLod() };
+        if (ImGui::Checkbox("Simplified meshes for far ghosts (own LOD)", &isUsingGhostLod)) m_EntryInjectionStore.SetUsingGhostLod(isUsingGhostLod);
+        StatusGuiService::ShowTooltip("The engine draws a spartan with all its triangles at any distance. On, each ghost object past the distances below (effective "
+            "distance, like the far parts) is drawn over the same vertices with fewer triangles: 50 %, 20 % and 8 % of each part, made by meshoptimizer the first "
+            "time each part is drawn far (a short stop then). Off draws them as the engine does, to compare. Not saved.");
+        if (isUsingGhostLod)
+        {
+            const GhostLodLimits limits{ m_EntryInjectionStore.GetGhostLodLimits() };
+            const std::array<std::pair<float, const char*>, 3> levels{ { { limits.Half, "50 % from" }, { limits.Fifth, "20 % from" },
+                { limits.Twelfth, "8 % from" } } };
+            for (std::size_t level{ 0 }; level < levels.size(); ++level)
+            {
+                float value{ levels[level].first };
+                if (ImGui::SliderFloat(levels[level].second, &value, 0.0f, 500.0f, "%.0f wu")) m_EntryInjectionStore.SetGhostLodLimit(level, value);
+            }
+
+            ImGui::TextDisabled("simplified meshes: %u, parts that could not be simplified: %u (see the log)", status.LodMeshes, status.LodFailures);
         }
 
         bool isSharingPalette{ m_EntryInjectionStore.IsSharingPalette() };

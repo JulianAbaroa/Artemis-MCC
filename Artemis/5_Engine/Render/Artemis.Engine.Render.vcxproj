@@ -38,7 +38,7 @@
   <PropertyGroup Label="UserMacros" />
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(ArtemisRoot);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ArtemisRoot);$(ArtemisRoot)External\meshoptimizer\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -117,11 +117,22 @@
     <ClCompile Include="DrawCapture\State\EntryInjectionStore.ixx" />
     <ClCompile Include="DrawCapture\System\GhostGpuMeter.cpp" />
     <ClCompile Include="DrawCapture\System\GhostGpuMeter.ixx" />
+    <ClCompile Include="DrawCapture\System\GhostLod.cpp" />
+    <ClCompile Include="DrawCapture\System\GhostLod.ixx" />
     <ClCompile Include="DrawCapture\System\EntryInjectionService.cpp" />
 
     <ClCompile Include="DrawCapture\System\EntryInjectionService.ixx" />
     <ClCompile Include="Hook\PassListDetour.cpp" />
     <ClCompile Include="Hook\PassListDetour.ixx" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="$(ArtemisRoot)External\meshoptimizer\src\allocator.cpp" />
+    <ClCompile Include="$(ArtemisRoot)External\meshoptimizer\src\simplifier.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Update="$(ArtemisRoot)External\meshoptimizer\src\*.cpp">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="CONTRACT.md" />
