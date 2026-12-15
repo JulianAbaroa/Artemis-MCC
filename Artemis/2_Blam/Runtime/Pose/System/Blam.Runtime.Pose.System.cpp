@@ -12,6 +12,7 @@ namespace
     using Blam::Layout::Pose::Type::PoseAppearance;
     using Blam::Layout::Pose::Type::PoseFrame;
     using Blam::Layout::Pose::Type::PoseObject;
+    using Blam::Layout::Pose::Type::PosePart;
     using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Layout::Snapshot::Type::BlockRange;
     using Blam::Layout::Snapshot::Type::RawObject;
@@ -22,6 +23,7 @@ namespace
     using Blam::Runtime::Object::State::BoneMatricesStore;
     using Blam::Runtime::Object::Type::Alive::AliveObject;
     using Blam::Runtime::Object::Type::Alive::ObjectTable;
+    using Blam::Runtime::Object::Type::Biped::Biped;
     using Blam::Runtime::Object::Type::BoneMatrix::BoneMatrixTable;
     using Blam::Runtime::Object::Type::Weapon::Weapon;
     using Blam::Runtime::Player::Type::Alive::AlivePlayer;
@@ -80,7 +82,7 @@ namespace
             const AliveObject* parent{ this->Find(biped->ParentHandle) };
             if (parent != nullptr && !m_Emitted.contains(parent->Handle)) this->Add(*parent, PoseRole::Parent, player.Handle, team);
 
-            this->AddChildren(biped->ChildHandle, player.Handle, team, 1);
+            this->AddChildren(biped->ChildHandle, player.Handle, team, 1, std::get_if<Biped>(&biped->Specific));
         }
 
         // Adds the flags by handle.
@@ -101,7 +103,7 @@ namespace
 
     private:
         // Adds the chain of siblings that starts at the handle, each one followed by its own children.
-        auto AddChildren(std::uint32_t first, std::uint32_t owner, std::uint8_t team, std::size_t depth) -> void
+        auto AddChildren(std::uint32_t first, std::uint32_t owner, std::uint8_t team, std::size_t depth, const Biped* holder) -> void
         {
             if (depth > k_PoseChainDepth) return;
 
@@ -113,15 +115,17 @@ namespace
 
                 if (!m_Emitted.contains(handle) && !m_WorldHandles.contains(handle))
                 {
-                    this->Add(*child, PoseRole::Child, owner, team);
-                    this->AddChildren(child->ChildHandle, owner, team, depth + 1);
+                    // note: A biped the table has not decoded (no Biped in its row) leaves the part Unknown.
+                    const PosePart part{ holder != nullptr ? Blam::Runtime::Pose::System::ChoosePart(handle, *holder) : PosePart::Unknown };
+                    this->Add(*child, PoseRole::Child, owner, team, part);
+                    this->AddChildren(child->ChildHandle, owner, team, depth + 1, holder);
                 }
 
                 handle = child->NextSiblingHandle;
             }
         }
 
-        auto Add(const AliveObject& object, PoseRole role, std::uint32_t owner, std::uint8_t team) -> void
+        auto Add(const AliveObject& object, PoseRole role, std::uint32_t owner, std::uint8_t team, PosePart part = PosePart::Unknown) -> void
         {
             m_Emitted.insert(object.Handle);
 
@@ -133,6 +137,7 @@ namespace
                 .OwnerPlayer = owner,
                 .ParentHandle = object.ParentHandle,
                 .Role = role,
+                .Part = part,
                 .Team = team,
                 .DefinitionIndex = object.DatumIndex,
                 .Nodes = table->Matrices };
@@ -157,6 +162,15 @@ namespace
 
 namespace Blam::Runtime::Pose::System
 {
+    auto ChoosePart(std::uint32_t handle, const Biped& holder) -> PosePart
+    {
+        if (handle == k_NoHandle) return PosePart::OtherChild;
+        if (handle == holder.EquippedWeaponHandle) return PosePart::EquippedWeapon;
+        if (handle == holder.PrimaryWeaponHandle || handle == holder.SecondaryWeaponHandle) return PosePart::UnequippedWeapon;
+        if (handle == holder.ArmorAbilityHandle) return PosePart::ArmorAbility;
+        return PosePart::OtherChild;
+    }
+
     auto ChooseMapVariantName(std::string_view setupName, std::string_view startConfigName, std::uint64_t hash, std::string_view lastName,
         std::uint64_t lastHash) -> std::string
     {

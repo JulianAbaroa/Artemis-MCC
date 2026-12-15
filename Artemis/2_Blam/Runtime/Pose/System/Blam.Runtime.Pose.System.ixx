@@ -16,13 +16,21 @@ export namespace Blam::Runtime::Pose::System
     // return: The GameTick is the engine tick of the game globals. The objects are, in this order: for each player by table index with a live biped, the
     // biped (Biped), the object it is attached to (Parent, once even with two players in it) and the chain of its children, recursively and in the
     // order of the engine (Child), then the flags by handle (World). Each object comes out once, with the matrices of the bone store and, always, its
-    // appearance. An object without matrices is left out.
+    // appearance. An object without matrices is left out. A Child carries its part (ChoosePart) when its biped is decoded in the table, else Unknown.
     // note: A flag is a weapon the megalo script of the game keeps in its objects array (the same the objective details read), without the tag
     // classification of Perception. It is World whether it lies on the ground or a player carries it, so its role does not change when it is picked
     // up, and it is not repeated in the children of the carrier. A weapon the script tracks that is not a flag is World too.
     auto BuildPoseFrame(const Blam::Layout::Snapshot::Type::Snapshot& snapshot, const Blam::Runtime::Object::Type::Alive::ObjectTable& objects,
         const Blam::Runtime::Object::State::BoneMatricesStore& bones, const Blam::Runtime::Player::Type::Alive::PlayerTable& players,
         const Blam::Runtime::Game::Type::Alive::AliveGame& game, std::uint32_t matchId, std::uint32_t mapId) -> Blam::Layout::Pose::Type::PoseFrame;
+
+    // Decides what a child of a biped is (GL1): the weapon in its hand, a weapon it carries and does not hold, its armor ability, or anything else.
+    // param handle: Complete handle of the child.
+    // param holder: The biped the child hangs from, as the object table decoded it (the same handles the perception reads).
+    // return: EquippedWeapon when it is the weapon in the hand (whatever slot), UnequippedWeapon when it is in a slot and not in the hand,
+    // ArmorAbility, else OtherChild (the knife, the children of the children). Never Unknown. In a vehicle the equipped handle is k_NoHandle, so both
+    // weapons are unequipped.
+    auto ChoosePart(std::uint32_t handle, const Blam::Runtime::Object::Type::Biped::Biped& holder) -> Blam::Layout::Pose::Type::PosePart;
 
     // return: A hash (FNV-1a, 64 bits) of the map variant block the game globals of a full Snapshot hold, which the engine runs (D426, the identity of the map
     // variant of a block of the .gpose). Nothing when the Snapshot has not the region GameGlobals (a light one) or it is shorter than the block.

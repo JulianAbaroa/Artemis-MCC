@@ -23,6 +23,7 @@ namespace
     using Common::Team::Type::Team;
     using Blam::Layout::Pose::Type::PoseFrame;
     using Blam::Layout::Pose::Type::PoseObject;
+    using Blam::Layout::Pose::Type::PosePart;
     using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Layout::Snapshot::Type::Snapshot;
     using Blam::Runtime::Game::Type::Alive::AliveGame;
@@ -30,7 +31,9 @@ namespace
     using Blam::Runtime::Object::State::BoneMatricesStore;
     using Blam::Runtime::Object::Type::Alive::AliveObject;
     using Blam::Runtime::Object::Type::Alive::ObjectTable;
+    using Blam::Runtime::Object::Type::Biped::Biped;
     using Blam::Runtime::Object::Type::Weapon::Weapon;
+    using Blam::Runtime::Pose::System::ChoosePart;
     using Blam::Runtime::Player::Type::Alive::AlivePlayer;
     using Blam::Runtime::Player::Type::Alive::PlayerTable;
     using Tests::Support::Blam::OwnedObject;
@@ -54,6 +57,7 @@ namespace
     constexpr std::uint32_t k_CarriedFlag{ 0x2007'0017u };
     constexpr std::uint32_t k_GroundFlag{ 0x2008'0018u };
     constexpr std::uint32_t k_LooseWeapon{ 0x2009'0019u };
+    constexpr std::uint32_t k_Pistol{ 0x200A'001Au };
 
     // Bytes of a datum with the two appearance blocks at 0x300 and 0x340: colors (size, bytes) and regions.
     auto MakeDatum(std::uint32_t handle, std::uint8_t seed) -> OwnedObject
@@ -124,9 +128,16 @@ namespace
 
         scene.AddObject(k_DeadBiped, k_NoHandle, k_NoHandle, k_NoHandle, 15);
         scene.AddObject(k_Biped2, k_NoHandle, k_CarriedFlag, k_NoHandle, 16);
-        scene.AddObject(k_CarriedFlag, k_Biped2, k_NoHandle, k_NoHandle, 17, true);
+        scene.AddObject(k_CarriedFlag, k_Biped2, k_NoHandle, k_Pistol, 17, true);
+        scene.AddObject(k_Pistol, k_Biped2, k_NoHandle, k_NoHandle, 20, true);
         scene.AddObject(k_GroundFlag, k_NoHandle, k_NoHandle, k_NoHandle, 18, true);
         scene.AddObject(k_LooseWeapon, k_NoHandle, k_NoHandle, k_NoHandle, 19, true);
+
+        // The biped 0 holds weapon 0 in slot 0 and its ability. The biped 2 holds the flag (in Reach the flag is the weapon in the hand) and keeps a pistol.
+        scene.Objects.at(k_Biped0).Specific = Biped{ .PrimaryWeaponHandle = k_Weapon0, .SecondaryWeaponHandle = k_NoHandle, .EquippedWeaponHandle = k_Weapon0,
+            .ArmorAbilityHandle = k_Ability };
+        scene.Objects.at(k_Biped2).Specific = Biped{ .PrimaryWeaponHandle = k_CarriedFlag, .SecondaryWeaponHandle = k_Pistol,
+            .EquippedWeaponHandle = k_CarriedFlag, .ArmorAbilityHandle = k_NoHandle };
 
         scene.AddPlayer(k_P0, Team::Red, k_Biped0);
         scene.AddPlayer(k_P1, Team::Blue, k_NoHandle);
@@ -164,8 +175,8 @@ TEST(PoseRuntimeTests, ThePlayersTheirChildrenTheirParentsAndTheFlagsComeOutInOr
     EXPECT_EQ(frame.GameTick, 1234u);
 
     // Player 0: biped, vehicle, then the chain of children (the weapon, its attachment, then its sibling the ability). The dead player has no
-    // biped. Player 2: biped alone (the flag it carries is World). Then the flags by handle. The loose weapon is nobody's.
-    const std::vector<std::uint32_t> expected{ k_Biped0, k_Vehicle, k_Weapon0, k_Attachment, k_Ability, k_Biped2, k_CarriedFlag, k_GroundFlag };
+    // biped. Player 2: biped and its pistol (the flag it carries is World). Then the flags by handle. The loose weapon is nobody's.
+    const std::vector<std::uint32_t> expected{ k_Biped0, k_Vehicle, k_Weapon0, k_Attachment, k_Ability, k_Biped2, k_Pistol, k_CarriedFlag, k_GroundFlag };
     EXPECT_EQ(HandlesOf(frame), expected);
 }
 
@@ -190,8 +201,62 @@ TEST(PoseRuntimeTests, EachObjectHasItsRoleOwnerTeamAndDefinition)
     expect(k_Attachment, PoseRole::Child, k_P0, Team::Red, k_Weapon0);
     expect(k_Ability, PoseRole::Child, k_P0, Team::Red, k_Biped0);
     expect(k_Biped2, PoseRole::Biped, k_P2, Team::Blue, k_NoHandle);
+    expect(k_Pistol, PoseRole::Child, k_P2, Team::Blue, k_Biped2);
     expect(k_CarriedFlag, PoseRole::World, k_NoHandle, Team::Neutral, k_Biped2);
     expect(k_GroundFlag, PoseRole::World, k_NoHandle, Team::Neutral, k_NoHandle);
+}
+
+TEST(PoseRuntimeTests, EachChildHasItsPartAndTheOthersHaveNone)
+{
+    const PoseFrame frame{ MakeScene().Build() };
+
+    EXPECT_EQ(Find(frame, k_Weapon0)->Part, PosePart::EquippedWeapon);
+    EXPECT_EQ(Find(frame, k_Attachment)->Part, PosePart::OtherChild);
+    EXPECT_EQ(Find(frame, k_Ability)->Part, PosePart::ArmorAbility);
+    // The flag in the hand stays World and has no part, and the weapon in a slot behind it is unequipped.
+    EXPECT_EQ(Find(frame, k_Pistol)->Part, PosePart::UnequippedWeapon);
+    EXPECT_EQ(Find(frame, k_CarriedFlag)->Part, PosePart::Unknown);
+    EXPECT_EQ(Find(frame, k_Biped0)->Part, PosePart::Unknown);
+    EXPECT_EQ(Find(frame, k_Vehicle)->Part, PosePart::Unknown);
+}
+
+TEST(PoseRuntimeTests, AChildOfABipedTheTableDidNotDecodeHasAnUnknownPart)
+{
+    Scene scene{ MakeScene() };
+    scene.Objects.at(k_Biped0).Specific = {};
+
+    EXPECT_EQ(Find(scene.Build(), k_Weapon0)->Part, PosePart::Unknown);
+}
+
+TEST(PoseRuntimeTests, ThePartOfAChildFollowsTheHandlesOfItsBiped)
+{
+    constexpr std::uint32_t k_A{ 0x3000'0001u };
+    constexpr std::uint32_t k_B{ 0x3001'0002u };
+    constexpr std::uint32_t k_Ability2{ 0x3002'0003u };
+    constexpr std::uint32_t k_Knife{ 0x3003'0004u };
+
+    // Weapon A in slot 0 and in the hand, B in slot 1.
+    const Biped slot0{ .PrimaryWeaponHandle = k_A, .SecondaryWeaponHandle = k_B, .EquippedWeaponHandle = k_A, .ArmorAbilityHandle = k_Ability2 };
+    EXPECT_EQ(ChoosePart(k_A, slot0), PosePart::EquippedWeapon);
+    EXPECT_EQ(ChoosePart(k_B, slot0), PosePart::UnequippedWeapon);
+    EXPECT_EQ(ChoosePart(k_Ability2, slot0), PosePart::ArmorAbility);
+    EXPECT_EQ(ChoosePart(k_Knife, slot0), PosePart::OtherChild);
+
+    // The secondary weapon in the hand.
+    const Biped slot1{ .PrimaryWeaponHandle = k_A, .SecondaryWeaponHandle = k_B, .EquippedWeaponHandle = k_B, .ArmorAbilityHandle = k_NoHandle };
+    EXPECT_EQ(ChoosePart(k_A, slot1), PosePart::UnequippedWeapon);
+    EXPECT_EQ(ChoosePart(k_B, slot1), PosePart::EquippedWeapon);
+
+    // In a vehicle nothing is in the hand: both are put away.
+    const Biped vehicle{ .PrimaryWeaponHandle = k_A, .SecondaryWeaponHandle = k_B, .EquippedWeaponHandle = k_NoHandle, .ArmorAbilityHandle = k_NoHandle };
+    EXPECT_EQ(ChoosePart(k_A, vehicle), PosePart::UnequippedWeapon);
+    EXPECT_EQ(ChoosePart(k_B, vehicle), PosePart::UnequippedWeapon);
+
+    // Empty handles never match a child.
+    const Biped empty{ .PrimaryWeaponHandle = k_NoHandle, .SecondaryWeaponHandle = k_NoHandle, .EquippedWeaponHandle = k_NoHandle,
+        .ArmorAbilityHandle = k_NoHandle };
+    EXPECT_EQ(ChoosePart(k_Knife, empty), PosePart::OtherChild);
+    EXPECT_EQ(ChoosePart(k_NoHandle, empty), PosePart::OtherChild);
 }
 
 TEST(PoseRuntimeTests, ADeadPlayerALooseWeaponAndTheDeadBodyAreLeftOut)
