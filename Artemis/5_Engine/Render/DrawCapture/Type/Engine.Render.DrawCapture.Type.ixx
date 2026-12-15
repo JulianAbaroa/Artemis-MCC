@@ -1253,4 +1253,50 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t SpanCount{ 0 };
         bool IsPending{ false };
     };
+
+    // What a sampled object is for the sample of the LOD (GR0 R0): the biped of a ghost, a part of it (PosePart) or another object (its ride, a flag).
+    enum class GhostSampleKind : std::uint8_t
+    {
+        Biped,
+        EquippedWeapon,
+        UnequippedWeapon,
+        ArmorAbility,
+        OtherChild,
+        Other
+    };
+
+    // The objects whose triangles are sampled in one frame (the color pass), and the distinct triangle counts kept in a window of the log.
+    inline constexpr std::size_t k_LodSampleObjects{ 512 };
+    inline constexpr std::size_t k_LodSampleBins{ 64 };
+
+    // Where the sample of the LOD is: asked for the next frame, recorded in the open frame, waiting for the answers of the GPU, or none.
+    enum class LodSampleState : std::uint8_t
+    {
+        Idle,
+        Wanted,
+        Recording,
+        Pending
+    };
+
+    // The objects of one kind drawn with the same number of triangles in the sampled frames (one LOD and permutation of one model): how many and between
+    // which distances to the camera of the game (wu, not scaled by the zoom).
+    struct LodSampleBin
+    {
+        GhostSampleKind Kind{ GhostSampleKind::Other };
+        std::uint64_t Triangles{ 0 };
+        std::uint32_t Count{ 0 };
+        float Nearest{ 0.0f };
+        float Farthest{ 0.0f };
+    };
+
+    // The queries of the sample of the LOD, for GhostGpuMeter: one pipeline statistics query around each sampled draw, with the kind and the distance of its
+    // object.
+    struct LodSampleSlot
+    {
+        std::array<ComPtr<ID3D11Query>, k_LodSampleObjects> Queries{};
+        std::array<GhostSampleKind, k_LodSampleObjects> Kinds{};
+        std::array<float, k_LodSampleObjects> Distances{};
+        std::uint32_t Count{ 0 };
+        LodSampleState State{ LodSampleState::Idle };
+    };
 }

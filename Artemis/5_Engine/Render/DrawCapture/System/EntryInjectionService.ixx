@@ -52,6 +52,7 @@ export namespace Engine::Render::DrawCapture::System
         using EntryInjectionStatus = Engine::Render::DrawCapture::Type::EntryInjectionStatus;
         using EntryInjectionTimings = Engine::Render::DrawCapture::Type::EntryInjectionTimings;
         using GhostDistances = Engine::Render::DrawCapture::Type::GhostDistances;
+        using GhostSampleKind = Engine::Render::DrawCapture::Type::GhostSampleKind;
         using FarPartLimits = Engine::Render::DrawCapture::Type::FarPartLimits;
         using PreparedSlot = Engine::Render::DrawCapture::Type::PreparedSlot;
         using PreparedSlotKey = Engine::Render::DrawCapture::Type::PreparedSlotKey;
@@ -160,6 +161,12 @@ export namespace Engine::Render::DrawCapture::System
         // return: The nearest, the median (the upper one of an even count) and the farthest of the distances, and their count. All zero when empty.
         static auto SummarizeDistances(std::vector<float> distances) -> GhostDistances;
 
+        // return: What the object is for the sample of the LOD: Biped for the biped of a ghost, else its part (Other for Unknown).
+        static auto ToSampleKind(const GhostObject& object) -> GhostSampleKind;
+
+        // return: The words of a kind in the log, plural ("bipeds", "equipped weapons").
+        static auto SampleKindName(GhostSampleKind kind) -> std::string_view;
+
     private:
         Log& m_Log;
         AOBService& m_AOBService;
@@ -220,6 +227,11 @@ export namespace Engine::Render::DrawCapture::System
         // Writes the times of the last window to the log: the settings of the ghosts when they changed since the last time, the CPU line and the GPU line.
         // note: Everything a measurement needs is in these lines, so nothing has to be noted by hand (GR0 R0). Tools/read_timings.py reads them.
         auto LogTimings() -> void;
+
+        // Writes the objects of the sample of the LOD taken since the last window, one line per kind (triangles, count and distances of each LOD and
+        // permutation drawn), and asks for the next sample.
+        auto LogLodSample() -> void;
+
 
         // return: The settings of the ghosts that change their times, as one line of text.
         auto FormatSettings() const -> std::string;
@@ -305,6 +317,9 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<PreparedSlot> m_PreparedSlots{};
         std::vector<std::uint8_t> m_SlotHalfRate{};
         std::vector<Vec3> m_FakeRoots{};
+        // What the object of each slot is, for the sample of the LOD (GR0 R0).
+        std::vector<GhostSampleKind> m_FakeKinds{};
+
         std::uint32_t m_FakeEntryFrame{ 0 };
         bool m_IsFakeObjectFaulted{ false };
         bool m_IsFakeObjectLogged{ false };

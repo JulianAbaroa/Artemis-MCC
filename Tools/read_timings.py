@@ -31,6 +31,8 @@ GPU = re.compile(
     + ", ".join(f"{name} {PASS.format(name)}" for name in ("depth", "albedo", "color", "shadow"))
 )
 GPU_NONE = re.compile(r"GPU of the ghosts: no frame answered in this window \((?P<discarded>\d+) discarded(?P<thread>, not on the thread of Present)?\)")
+LOD = re.compile(r"LOD sample of the (?P<kind>[a-z ]+?) in the color pass over \d+ objects: (?P<bins>.*)\.\s*$")
+LOD_BIN = re.compile(r"(?P<triangles>\d+) triangles x (?P<count>\d+) at (?P<near>[\d.]+)-(?P<far>[\d.]+) wu")
 SETTINGS = re.compile(r"Ghost settings: (?P<settings>.*)\.\s*$")
 STARTED = re.compile(r"Measurement started: label '(?P<label>[^']*)', ghost counts (?P<counts>[\d ]+), (?P<runs>\d+) runs, copy spacing (?P<spacing>[\d.]+) wu")
 MEASURED = re.compile(r"Measurement step (?P<step>\d+) of (?P<steps>\d+) measured from here: (?P<made>\d+) ghosts made, label '(?P<label>[^']*)'")
@@ -60,6 +62,13 @@ class Step:
     gpu: list = field(default_factory=list)
     gpu_empty: int = 0
     gpu_note: str = ""
+    lod: dict = field(default_factory=dict)
+
+    def add_lod(self, kind: str, bins: str) -> None:
+        for match in LOD_BIN.finditer(bins):
+            key = (kind, int(match["triangles"]))
+            count, near, far = self.lod.get(key, (0, float("inf"), 0.0))
+            self.lod[key] = (count + int(match["count"]), min(near, float(match["near"])), max(far, float(match["far"])))
 
     def ghost_count(self) -> int:
         if not self.cpu:
@@ -104,7 +113,9 @@ def read_log(path: str) -> tuple:
             target = current if current else (runs[-1] if runs else None)
             if target is None:
                 continue
-            if match := GPU.search(text):
+            if match := LOD.search(text):
+                target.add_lod(match["kind"], match["bins"])
+            elif match := GPU.search(text):
                 target.gpu.append(match.groupdict())
             elif match := GPU_NONE.search(text):
                 target.gpu_empty += 1
@@ -155,6 +166,16 @@ def print_steps(steps: list, show_step: bool) -> None:
         if step.gpu_empty or step.gpu_note:
             where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"
             print(f"GPU without answer in {step.gpu_empty} lines of {where}{', ' + step.gpu_note if step.gpu_note else ''}.")
+    for step in steps:
+        if not step.lod:
+            continue
+        where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"
+        print(f"LOD of {where} (triangles in the color pass x objects, distance to the camera):")
+        kinds = sorted({kind for kind, _ in step.lod}, key=lambda kind: (kind != "bipeds", kind))
+        for kind in kinds:
+            bins = sorted(((triangles, value) for (name, triangles), value in step.lod.items() if name == kind), key=lambda item: -item[0])
+            print(f"  {kind}: " + "; ".join(f"{triangles} x {count} at {near:.1f}-{far:.1f} wu" for triangles, (count, near, far) in bins[:12])
+                  + (f"; {len(bins) - 12} more" if len(bins) > 12 else ""))
     for step in steps:
         if step.gpu:
             where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"

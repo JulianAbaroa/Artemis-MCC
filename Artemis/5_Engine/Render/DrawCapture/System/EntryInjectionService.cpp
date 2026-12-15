@@ -26,6 +26,8 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostGpuTimings;
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
+    using Engine::Render::DrawCapture::Type::LodSampleBin;
+
     using Engine::Render::DrawCapture::Type::ModeStatus;
     using Engine::Render::DrawCapture::Type::TargetSources;
     using Engine::Render::DrawCapture::Type::TheaterModel;
@@ -477,6 +479,7 @@ namespace Engine::Render::DrawCapture::System
         {
             m_Log.Message("[EntryInjectionService] INFO: GPU of the ghosts: no frame answered in this window ({} discarded{}).", gpu.Discarded,
                 this->IsRenderThread() ? "" : ", not on the thread of Present");
+            this->LogLodSample();
             return;
         }
 
@@ -489,9 +492,75 @@ namespace Engine::Render::DrawCapture::System
         m_Log.Message("[EntryInjectionService] INFO: GPU of the ghosts per frame over {} frames ({} discarded): frame {:.2f} ms, depth {}, albedo {}, color {}, "
             "shadow {}.", gpu.Frames, gpu.Discarded, gpu.FrameMilliseconds, pass(InjectionPass::Depth), pass(InjectionPass::Albedo), pass(InjectionPass::Color),
             pass(InjectionPass::Shadow));
+        this->LogLodSample();
+
+    }
+
+    auto EntryInjectionService::LogLodSample() -> void
+    {
+        const std::vector<LodSampleBin> bins{ m_GpuMeter.TakeObjectSamples() };
+        m_GpuMeter.RequestObjectSample();
+
+        std::size_t first{ 0 };
+        while (first < bins.size())
+        {
+            const GhostSampleKind kind{ bins[first].Kind };
+            std::size_t last{ first };
+            std::uint32_t objects{ 0 };
+            std::string text{};
+            for (; last < bins.size() && bins[last].Kind == kind; ++last)
+            {
+                const LodSampleBin& bin{ bins[last] };
+                objects += bin.Count;
+                text += std::format("{}{} triangles x {} at {:.1f}-{:.1f} wu", text.empty() ? "" : "; ", bin.Triangles, bin.Count, bin.Nearest, bin.Farthest);
+            }
+
+            m_Log.Message("[EntryInjectionService] INFO: LOD sample of the {} in the color pass over {} objects: {}.", EntryInjectionService::SampleKindName(kind),
+                objects, text);
+            first = last;
+        }
+    }
+
+    auto EntryInjectionService::ToSampleKind(const GhostObject& object) -> GhostSampleKind
+    {
+        if (object.IsBiped) return GhostSampleKind::Biped;
+
+        switch (object.Part)
+        {
+        case PosePart::EquippedWeapon:
+            return GhostSampleKind::EquippedWeapon;
+        case PosePart::UnequippedWeapon:
+            return GhostSampleKind::UnequippedWeapon;
+        case PosePart::ArmorAbility:
+            return GhostSampleKind::ArmorAbility;
+        case PosePart::OtherChild:
+            return GhostSampleKind::OtherChild;
+        default:
+            return GhostSampleKind::Other;
+        }
+    }
+
+    auto EntryInjectionService::SampleKindName(GhostSampleKind kind) -> std::string_view
+    {
+        switch (kind)
+        {
+        case GhostSampleKind::Biped:
+            return "bipeds";
+        case GhostSampleKind::EquippedWeapon:
+            return "equipped weapons";
+        case GhostSampleKind::UnequippedWeapon:
+            return "unequipped weapons";
+        case GhostSampleKind::ArmorAbility:
+            return "armor abilities";
+        case GhostSampleKind::OtherChild:
+            return "other children";
+        default:
+            return "other objects";
+        }
     }
 
     auto EntryInjectionService::FormatSettings() const -> std::string
+
     {
         const auto onOff{ [](bool isOn)
         {
@@ -1167,6 +1236,8 @@ namespace Engine::Render::DrawCapture::System
 
         m_Status.Distances = EntryInjectionService::SummarizeDistances(std::move(distances));
         m_FakeRoots.resize(objects.size());
+        m_FakeKinds.resize(objects.size());
+        for (std::size_t slot{ 0 }; slot < objects.size(); ++slot) m_FakeKinds[slot] = EntryInjectionService::ToSampleKind(*objects[slot]);
         m_FakeEntries.assign(objects.size() * k_RenderEntryStride, 0);
 
         // A far part keeps its slot: it is not built nor prepared and its entry stays empty, so the slots of the other objects (and the block of render state
@@ -1338,6 +1409,10 @@ namespace Engine::Render::DrawCapture::System
         const bool isTimingGpu{ injectionPass && this->IsRenderThread() };
         if (isTimingGpu) m_GpuMeter.BeginPass(m_RenderStore.GetContext(), *injectionPass);
 
+        // The sample of the LOD: the triangles of each object of the color pass of one frame per window, with its distance to the camera.
+        const bool isSampling{ isTimingGpu && *injectionPass == InjectionPass::Color && m_GpuMeter.IsSamplingObjects() };
+        const std::optional<GameCamera> sampleCamera{ isSampling ? (camera ? camera : m_GameCamera.Read()) : std::nullopt };
+
         for (std::size_t slot{ 0 }; slot < m_FakeRoots.size(); ++slot)
         {
             std::uint8_t* entry{ m_FakeEntries.data() + slot * k_RenderEntryStride };
@@ -1371,7 +1446,14 @@ namespace Engine::Render::DrawCapture::System
             WriteValue<float>(scale + sizeof(float), ReadValue<float>(renderState + k_RenderStateScaleOffset + sizeof(float)));
 
             const ModelDrawOptions options{ EntryInjectionService::BuildOptions(entry[k_EntryDrawFlagsOffset], flags, pass) };
+            if (sampleCamera) m_GpuMeter.BeginObject(m_RenderStore.GetContext());
             renderModel(entry, &options, 0, flags, static_cast<std::int32_t>(pass), k_ModelRenderExtra);
+            if (sampleCamera)
+            {
+                const Vec3& root{ m_FakeRoots[slot] };
+                m_GpuMeter.EndObject(m_RenderStore.GetContext(), m_FakeKinds[slot], EntryInjectionService::DistanceToCamera({ root.X, root.Y, root.Z }, *sampleCamera));
+            }
+
             ++m_Status.ModelCalls;
             ++drawn;
         }

@@ -21,6 +21,11 @@ namespace
     using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::GhostDistances;
     using Engine::Render::DrawCapture::Type::GhostGpuTimings;
+    using Engine::Render::DrawCapture::Type::GhostObject;
+    using Engine::Render::DrawCapture::Type::GhostSampleKind;
+    using Engine::Render::DrawCapture::Type::LodSampleBin;
+    using Engine::Render::DrawCapture::Type::k_LodSampleBins;
+
     using Engine::Render::DrawCapture::Type::GhostPassGpu;
     using Engine::Render::DrawCapture::Type::InjectionPass;
     using Engine::Render::DrawCapture::Type::PreparedSlot;
@@ -336,4 +341,30 @@ TEST(EntryInjectionTheater, TheGpuTimesOfThePassesAreReadFromTheTicksAndAveraged
     EXPECT_DOUBLE_EQ(average.Passes[0].Primitives, 500.0);
 
     EXPECT_EQ(GhostGpuMeter::AverageTimings(GhostGpuTimings{}).FrameMilliseconds, 0.0f);
+}
+
+TEST(EntryInjectionTheater, TheLodSampleKeepsOneBinPerKindAndTriangleCountWithItsDistances)
+{
+    std::vector<LodSampleBin> bins{};
+    EXPECT_TRUE(GhostGpuMeter::AddLodSample(bins, GhostSampleKind::Biped, 44000, 5.0f));
+    EXPECT_TRUE(GhostGpuMeter::AddLodSample(bins, GhostSampleKind::Biped, 44000, 2.0f));
+    EXPECT_TRUE(GhostGpuMeter::AddLodSample(bins, GhostSampleKind::Biped, 26500, 40.0f));
+    EXPECT_TRUE(GhostGpuMeter::AddLodSample(bins, GhostSampleKind::EquippedWeapon, 44000, 6.0f));
+    ASSERT_EQ(bins.size(), 3u);
+    EXPECT_EQ(bins[0].Count, 2u);
+    EXPECT_FLOAT_EQ(bins[0].Nearest, 2.0f);
+    EXPECT_FLOAT_EQ(bins[0].Farthest, 5.0f);
+
+    for (std::uint64_t triangles{ 0 }; bins.size() < k_LodSampleBins; ++triangles) GhostGpuMeter::AddLodSample(bins, GhostSampleKind::Other, triangles, 1.0f);
+    EXPECT_FALSE(GhostGpuMeter::AddLodSample(bins, GhostSampleKind::Other, 999999, 1.0f));
+    EXPECT_TRUE(GhostGpuMeter::AddLodSample(bins, GhostSampleKind::Biped, 26500, 50.0f));
+}
+
+TEST(EntryInjectionTheater, AnObjectIsSampledAsItsBipedOrItsPart)
+{
+    EXPECT_EQ(EntryInjectionService::ToSampleKind(GhostObject{ .IsBiped = true }), GhostSampleKind::Biped);
+    EXPECT_EQ(EntryInjectionService::ToSampleKind(GhostObject{ .Part = PosePart::EquippedWeapon }), GhostSampleKind::EquippedWeapon);
+    EXPECT_EQ(EntryInjectionService::ToSampleKind(GhostObject{ .Part = PosePart::ArmorAbility }), GhostSampleKind::ArmorAbility);
+    EXPECT_EQ(EntryInjectionService::ToSampleKind(GhostObject{}), GhostSampleKind::Other);
+    EXPECT_EQ(EntryInjectionService::SampleKindName(GhostSampleKind::Biped), "bipeds");
 }
