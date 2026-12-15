@@ -733,7 +733,7 @@ def test_the_dll_and_the_tests_reference_the_five_engine_projects():
 
 def test_the_dll_does_not_list_the_sources_of_the_engine_projects():
     listed = {include.replace("\\", "/") for include in COMPILE.findall(Read("Artemis/8_Mod/Mod/Artemis.Mod.vcxproj"))}
-    assert not [p for p in listed if "/" in p and p.split("/")[0] not in ("Port", "Thread", "Proxy")]
+    assert not [p for p in listed if "/" in p and p.split("/")[0] not in ("Port", "Pose", "Thread", "Proxy")]
 
 
 # ---- M7.1: tick observers, the scene apart from the pipeline, the Gui without Domain, EngineAccess (D222-D227)
@@ -834,9 +834,9 @@ def test_only_the_wiring_and_the_devtools_import_the_development_tools():
 def test_the_dll_keeps_only_the_wiring_the_runtime_and_the_platform_port():
     allowed_files = {"Mod.Layer.ixx", "Mod.Layer.cpp", "DllMain.cpp", "Artemis.Mod.vcxproj", "Artemis.Mod.vcxproj.filters", "CONTRACT.md"}
     tracked = {path[len("Artemis/8_Mod/Mod/"):].split("/")[0] for path in Tracked("Artemis/8_Mod/Mod")}
-    assert tracked == allowed_files | {"Thread", "Port", "Proxy"}, tracked
+    assert tracked == allowed_files | {"Thread", "Port", "Pose", "Proxy"}, tracked
     on_disk = sorted(n for n in os.listdir(os.path.join(REPO, "Artemis/8_Mod/Mod")) if not n.endswith(".user"))
-    assert on_disk == sorted(allowed_files | {"Thread", "Port", "Proxy"}), on_disk
+    assert on_disk == sorted(allowed_files | {"Thread", "Port", "Pose", "Proxy"}), on_disk
 
 
 def test_the_dll_references_the_devtools_project_and_the_tests_do_not():
