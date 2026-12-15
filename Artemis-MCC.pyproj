@@ -53,6 +53,7 @@
     <Compile Include="Tools\tickdump.py" />
     <Compile Include="Tools\livechat.py" />
     <Compile Include="Tools\start_training.py" />
+    <Compile Include="Tools\read_timings.py" />
     <Compile Include="Tools\record.py" />
     <Compile Include="Tools\check_rules.py" />
     <Compile Include="Tools\components.py" />
