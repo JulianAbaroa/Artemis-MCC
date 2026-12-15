@@ -144,6 +144,10 @@ namespace
     constexpr std::uint8_t k_SlotFar{ 1 };
     constexpr std::uint8_t k_SlotTurn{ 2 };
 
+    // The distance 0x24A588 is given: a negative one makes it measure the distance of the object to the LOD camera (0x24B2F4), which picks the LOD and
+    // whether the object is visible (0x24B84C). It is read from xmm1, so the parameter must be a float.
+    constexpr float k_ComputeDistance{ -1.0f };
+
     // Returns the key of a ghost object. The object has nodes.
     auto MakeSlotKey(const GhostObject& object) -> PreparedSlotKey
     {
@@ -236,7 +240,7 @@ namespace
         {
             for (std::size_t index{ 0 }; index < offsets.size(); ++index) *reinterpret_cast<std::uintptr_t*>(context + offsets[index]) = tables[index];
             std::uint8_t extra{ 0 };
-            result = prepare(handle, std::bit_cast<std::uint32_t>(-1.0f), 0, entry, &extra) != 0 ? 1 : 0;
+            result = prepare(handle, k_ComputeDistance, 0, entry, &extra) != 0 ? 1 : 0;
         }
         __except (KeepFault(GetExceptionInformation(), fault))
         {

@@ -926,7 +926,7 @@ export namespace Engine::Render::DrawCapture::Type
         bool IsSaved{ false };
     };
     inline constexpr std::size_t k_EntryObjectHandleOffset{ 0xA0 };
-    using PrepareEntryFunction = auto(__fastcall*)(std::uint32_t handle, std::uint32_t distanceBits, std::uint8_t flag, void* entry, std::uint8_t* extra) -> std::uint8_t;
+    using PrepareEntryFunction = auto(__fastcall*)(std::uint32_t handle, float distance, std::uint8_t flag, void* entry, std::uint8_t* extra) -> std::uint8_t;
     inline constexpr std::uint32_t k_RenderStateScaleOffset{ 0xE8 };
 
     // The passes of objects (the first argument of the pass list 0x29A600): depth only, albedo, opaque color and shadow.
