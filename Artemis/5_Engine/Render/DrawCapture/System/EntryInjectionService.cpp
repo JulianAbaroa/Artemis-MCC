@@ -1,9 +1,11 @@
 module;
 
 #include <windows.h>
+#include <d3d11.h>
 
 module Engine.Render.DrawCapture.System;
 import :InjectionService;
+import :GhostGpuMeter;
 import :PaletteMap;
 
 import Common.Engine.Type;
@@ -21,6 +23,7 @@ namespace
     using Engine::Render::DrawCapture::Type::EntryCandidate;
     using Engine::Render::DrawCapture::Type::EntryTemplate;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
+    using Engine::Render::DrawCapture::Type::GhostGpuTimings;
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
     using Engine::Render::DrawCapture::Type::ModeStatus;
@@ -356,8 +359,11 @@ namespace Engine::Render::DrawCapture::System
         m_Module.store(0);
 
         m_OuterMarkDepth.reset();
+        m_GpuMeter.Release();
+        m_LoggedSettings.clear();
 
         this->ResetTheater();
+
 
         m_Status = EntryInjectionStatus{};
         m_Frame = 0;
@@ -393,6 +399,9 @@ namespace Engine::Render::DrawCapture::System
         const steady_clock::time_point now{ steady_clock::now() };
         if (m_FrameStart) m_Status.FrameMicroseconds = duration<float, micro>(now - *m_FrameStart).count();
         m_FrameStart = now;
+
+        // The frame boundary of the GPU meter: it measures while the times are logged, on the thread that owns the immediate context.
+        if (this->IsRenderThread()) m_GpuMeter.OnFrame(m_RenderStore.GetDevice(), m_RenderStore.GetContext(), m_Store.IsLoggingTimings() && m_Store.IsDrawingGhosts());
         this->AddTimings(now);
 
         m_Status.IsHooked = m_IsHooked.load();
@@ -426,6 +435,13 @@ namespace Engine::Render::DrawCapture::System
             m_TimingSum.BuiltObjects += static_cast<float>(m_Status.BuiltObjects);
             m_TimingSum.DroppedObjects += static_cast<float>(m_Status.DroppedObjects);
             m_TimingSum.ReusedObjects += static_cast<float>(m_Status.ReusedObjects);
+            if (m_Status.Distances.Count > 0)
+            {
+                ++m_TimingSum.DistanceFrames;
+                m_TimingSum.NearestGhost += m_Status.Distances.Nearest;
+                m_TimingSum.MedianGhost += m_Status.Distances.Median;
+                m_TimingSum.FarthestGhost += m_Status.Distances.Farthest;
+            }
         }
 
         if (!m_TimingWindowStart) m_TimingWindowStart = now;
@@ -435,24 +451,93 @@ namespace Engine::Render::DrawCapture::System
             m_TimingSum = EntryInjectionTimings{};
             m_TimingWindowStart = now;
 
-            if (m_Store.IsLoggingTimings() && m_Averages.Frames > 0)
-            {
-                m_Log.Message("[EntryInjectionService] INFO: Timings per frame over {} frames: frame {:.2f} ms, {:.0f} ghosts with {:.0f} objects built and {:.0f} far parts left out, {:.0f} far objects reused, datums "
-                    "{:.2f} ms, engine preparation {:.2f} ms, draw {:.2f} ms in {:.0f} model renders.", m_Averages.Frames, m_Averages.FrameMilliseconds,
-                    m_Averages.Ghosts, m_Averages.BuiltObjects, m_Averages.DroppedObjects, m_Averages.ReusedObjects, m_Averages.DatumMilliseconds, m_Averages.EngineMilliseconds, m_Averages.DrawMilliseconds,
-                    m_Averages.ModelCalls);
-            }
+            if (m_Store.IsLoggingTimings() && m_Averages.Frames > 0) this->LogTimings();
         }
 
         m_Status.Averages = m_Averages;
     }
+
+    auto EntryInjectionService::LogTimings() -> void
+    {
+        const std::string settings{ this->FormatSettings() };
+        if (settings != m_LoggedSettings)
+        {
+            m_Log.Message("[EntryInjectionService] INFO: Ghost settings: {}.", settings);
+            m_LoggedSettings = settings;
+        }
+
+        m_Log.Message("[EntryInjectionService] INFO: Timings per frame over {} frames: frame {:.2f} ms, {:.0f} ghosts with {:.0f} objects built and {:.0f} far parts left out, {:.0f} far objects reused, datums "
+            "{:.2f} ms, engine preparation {:.2f} ms, draw {:.2f} ms in {:.0f} model renders, ghosts from the camera nearest {:.1f} median {:.1f} farthest {:.1f} wu.",
+            m_Averages.Frames, m_Averages.FrameMilliseconds, m_Averages.Ghosts, m_Averages.BuiltObjects, m_Averages.DroppedObjects, m_Averages.ReusedObjects,
+            m_Averages.DatumMilliseconds, m_Averages.EngineMilliseconds, m_Averages.DrawMilliseconds, m_Averages.ModelCalls, m_Averages.NearestGhost,
+            m_Averages.MedianGhost, m_Averages.FarthestGhost);
+
+        const GhostGpuTimings gpu{ m_GpuMeter.TakeTimings() };
+        if (gpu.Frames == 0)
+        {
+            m_Log.Message("[EntryInjectionService] INFO: GPU of the ghosts: no frame answered in this window ({} discarded{}).", gpu.Discarded,
+                this->IsRenderThread() ? "" : ", not on the thread of Present");
+            return;
+        }
+
+        const auto pass{ [&gpu](InjectionPass kind)
+        {
+            const auto& p{ gpu.Passes[GhostGpuMeter::ToPassIndex(kind)] };
+            return std::format("{:.3f} ms {:.0f} vertices {:.0f} triangles {:.0f} vs {:.0f} ps", p.Milliseconds, p.Vertices, p.Primitives, p.VertexShaderRuns,
+                p.PixelShaderRuns);
+        } };
+        m_Log.Message("[EntryInjectionService] INFO: GPU of the ghosts per frame over {} frames ({} discarded): frame {:.2f} ms, depth {}, albedo {}, color {}, "
+            "shadow {}.", gpu.Frames, gpu.Discarded, gpu.FrameMilliseconds, pass(InjectionPass::Depth), pass(InjectionPass::Albedo), pass(InjectionPass::Color),
+            pass(InjectionPass::Shadow));
+    }
+
+    auto EntryInjectionService::FormatSettings() const -> std::string
+    {
+        const auto onOff{ [](bool isOn)
+        {
+            return isOn ? "on" : "off";
+        } };
+        std::string passes{};
+        for (const auto& [kind, name] : { std::pair{ InjectionPass::Depth, "depth" }, std::pair{ InjectionPass::Albedo, "albedo" },
+            std::pair{ InjectionPass::Color, "color" }, std::pair{ InjectionPass::Shadow, "shadow" } })
+        {
+            if (!m_Store.IsPassEnabled(kind)) continue;
+            if (!passes.empty()) passes += ' ';
+            passes += name;
+        }
+
+        const FarPartLimits limits{ m_Store.GetFarPartLimits() };
+        return std::format("passes {}, shared palette {}, culling {}, far parts {} (other {:.0f}, ability {:.0f}, unequipped {:.0f}, equipped {:.0f} wu), half "
+            "rate {} beyond {:.0f} wu", passes.empty() ? "none" : passes, onOff(m_Store.IsSharingPalette()), onOff(m_Store.IsCulling()),
+            onOff(m_Store.IsDroppingFarParts()), limits.OtherChild, limits.ArmorAbility, limits.UnequippedWeapon, limits.EquippedWeapon,
+            onOff(m_Store.IsHalvingFarGhosts()), m_Store.GetHalfRateDistance());
+    }
+
+    auto EntryInjectionService::IsRenderThread() const -> bool
+    {
+        return GetCurrentThreadId() == m_RenderStore.GetPresentThread();
+    }
+
+    auto EntryInjectionService::SummarizeDistances(std::vector<float> distances) -> GhostDistances
+    {
+        if (distances.empty()) return GhostDistances{};
+
+        const auto middle{ distances.begin() + static_cast<std::ptrdiff_t>(distances.size() / 2) };
+        std::ranges::nth_element(distances, middle);
+        const auto [nearest, farthest]{ std::ranges::minmax(distances) };
+        return GhostDistances{ .Count = static_cast<std::uint32_t>(distances.size()), .Nearest = nearest, .Median = *middle, .Farthest = farthest };
+    }
+
 
     auto EntryInjectionService::AverageTimings(const EntryInjectionTimings& sum) -> EntryInjectionTimings
     {
         if (sum.Frames == 0) return EntryInjectionTimings{};
 
         const auto frames{ static_cast<float>(sum.Frames) };
-        return EntryInjectionTimings{ .Frames = sum.Frames, .FrameMilliseconds = sum.FrameMilliseconds / frames, .DatumMilliseconds = sum.DatumMilliseconds / frames,
+        const auto distanceFrames{ static_cast<float>((std::max)(sum.DistanceFrames, 1u)) };
+        return EntryInjectionTimings{ .Frames = sum.Frames, .DistanceFrames = sum.DistanceFrames, .NearestGhost = sum.NearestGhost / distanceFrames,
+            .MedianGhost = sum.MedianGhost / distanceFrames, .FarthestGhost = sum.FarthestGhost / distanceFrames,
+            .FrameMilliseconds = sum.FrameMilliseconds / frames, .DatumMilliseconds = sum.DatumMilliseconds / frames,
             .EngineMilliseconds = sum.EngineMilliseconds / frames, .DrawMilliseconds = sum.DrawMilliseconds / frames, .ModelCalls = sum.ModelCalls / frames,
             .Ghosts = sum.Ghosts / frames, .BuiltObjects = sum.BuiltObjects / frames, .DroppedObjects = sum.DroppedObjects / frames,
             .ReusedObjects = sum.ReusedObjects / frames };
@@ -1051,19 +1136,24 @@ namespace Engine::Render::DrawCapture::System
         const bool isHalving{ m_Store.IsHalvingFarGhosts() };
         const float halfRateDistance{ m_Store.GetHalfRateDistance() };
         std::vector<const GhostObject*> objects{};
+        std::vector<float> distances{};
         m_SlotHalfRate.clear();
         for (std::size_t ghostIndex{ 0 }; ghostIndex < m_GhostFrame.Ghosts.size(); ++ghostIndex)
         {
             const GhostPose& ghost{ m_GhostFrame.Ghosts[ghostIndex] };
             std::uint8_t halfRate{ 0 };
-            if (isHalving && m_IsPaletteShared && camera && !ghost.Objects.empty())
+            if (camera && !ghost.Objects.empty())
             {
                 const auto biped{ std::ranges::find_if(ghost.Objects, &GhostObject::IsBiped) };
                 const GhostObject& lead{ biped != ghost.Objects.end() ? *biped : ghost.Objects.front() };
-                if (!lead.Nodes.empty() && EntryInjectionService::IsGhostFar(lead.Nodes.front().Translation, *camera, halfRateDistance))
+                if (!lead.Nodes.empty())
                 {
-                    halfRate = k_SlotFar;
-                    if (EntryInjectionService::IsGhostTurn(ghostIndex, m_Frame)) halfRate |= k_SlotTurn;
+                    distances.push_back(EntryInjectionService::DistanceToCamera(lead.Nodes.front().Translation, *camera));
+                    if (isHalving && m_IsPaletteShared && EntryInjectionService::IsGhostFar(lead.Nodes.front().Translation, *camera, halfRateDistance))
+                    {
+                        halfRate = k_SlotFar;
+                        if (EntryInjectionService::IsGhostTurn(ghostIndex, m_Frame)) halfRate |= k_SlotTurn;
+                    }
                 }
             }
 
@@ -1075,6 +1165,7 @@ namespace Engine::Render::DrawCapture::System
             }
         }
 
+        m_Status.Distances = EntryInjectionService::SummarizeDistances(std::move(distances));
         m_FakeRoots.resize(objects.size());
         m_FakeEntries.assign(objects.size() * k_RenderEntryStride, 0);
 
@@ -1241,6 +1332,12 @@ namespace Engine::Render::DrawCapture::System
         const steady_clock::time_point start{ steady_clock::now() };
         std::uint32_t drawn{ 0 };
         std::uint32_t culled{ 0 };
+
+        // The GPU meter times the draws of the ghosts of this pass (it does nothing without an open frame).
+        const std::optional<InjectionPass> injectionPass{ EntryInjectionService::ToInjectionPass(pass) };
+        const bool isTimingGpu{ injectionPass && this->IsRenderThread() };
+        if (isTimingGpu) m_GpuMeter.BeginPass(m_RenderStore.GetContext(), *injectionPass);
+
         for (std::size_t slot{ 0 }; slot < m_FakeRoots.size(); ++slot)
         {
             std::uint8_t* entry{ m_FakeEntries.data() + slot * k_RenderEntryStride };
@@ -1279,6 +1376,7 @@ namespace Engine::Render::DrawCapture::System
             ++drawn;
         }
 
+        if (isTimingGpu) m_GpuMeter.EndPass(m_RenderStore.GetContext());
         WriteValue<float>(scale, engineScale[0]);
         WriteValue<float>(scale + sizeof(float), engineScale[1]);
         m_Status.Microseconds += duration<float, micro>(steady_clock::now() - start).count();

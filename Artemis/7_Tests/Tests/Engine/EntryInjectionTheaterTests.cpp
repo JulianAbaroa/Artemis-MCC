@@ -15,9 +15,14 @@ namespace
 {
     using Engine::Render::DrawCapture::State::EntryInjectionStore;
     using Engine::Render::DrawCapture::System::EntryInjectionService;
+    using Engine::Render::DrawCapture::System::GhostGpuMeter;
     using Blam::Layout::Pose::Type::PosePart;
     using Engine::Render::DrawCapture::Type::EntryInjectionTimings;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
+    using Engine::Render::DrawCapture::Type::GhostDistances;
+    using Engine::Render::DrawCapture::Type::GhostGpuTimings;
+    using Engine::Render::DrawCapture::Type::GhostPassGpu;
+    using Engine::Render::DrawCapture::Type::InjectionPass;
     using Engine::Render::DrawCapture::Type::PreparedSlot;
     using Engine::Render::DrawCapture::Type::PreparedSlotKey;
     using Engine::Base::Memory::Type::GameCamera::GameCamera;
@@ -94,7 +99,8 @@ TEST(EntryInjectionTheater, PalettesMoveToTheSharedSlotAtTheSameDistance)
 TEST(EntryInjectionTheater, TimingsAreAveragedPerFrame)
 {
     const EntryInjectionTimings sum{ .Frames = 4, .FrameMilliseconds = 66.0f, .DatumMilliseconds = 8.0f, .EngineMilliseconds = 20.0f, .DrawMilliseconds = 12.0f,
-        .ModelCalls = 400.0f, .Ghosts = 128.0f, .BuiltObjects = 768.0f, .DroppedObjects = 40.0f, .ReusedObjects = 80.0f };
+        .ModelCalls = 400.0f, .Ghosts = 128.0f, .BuiltObjects = 768.0f, .DroppedObjects = 40.0f, .ReusedObjects = 80.0f, .DistanceFrames = 2, .NearestGhost = 10.0f,
+        .MedianGhost = 60.0f, .FarthestGhost = 200.0f };
     const EntryInjectionTimings average{ EntryInjectionService::AverageTimings(sum) };
     EXPECT_EQ(average.Frames, 4u);
     EXPECT_FLOAT_EQ(average.FrameMilliseconds, 16.5f);
@@ -106,6 +112,10 @@ TEST(EntryInjectionTheater, TimingsAreAveragedPerFrame)
     EXPECT_FLOAT_EQ(average.BuiltObjects, 192.0f);
     EXPECT_FLOAT_EQ(average.DroppedObjects, 10.0f);
     EXPECT_FLOAT_EQ(average.ReusedObjects, 20.0f);
+    EXPECT_FLOAT_EQ(average.NearestGhost, 5.0f);
+    EXPECT_FLOAT_EQ(average.MedianGhost, 30.0f);
+    EXPECT_FLOAT_EQ(average.FarthestGhost, 100.0f);
+
 
     EXPECT_EQ(EntryInjectionService::AverageTimings(EntryInjectionTimings{}).FrameMilliseconds, 0.0f);
 }
@@ -291,4 +301,39 @@ TEST(EntryInjectionTheater, TheFarGhostsAreHalvedBeyond30WuByDefaultAndTheStoreK
     store.SetHalfRateDistance(75.0f);
     EXPECT_FALSE(store.IsHalvingFarGhosts());
     EXPECT_EQ(store.GetHalfRateDistance(), 75.0f);
+}
+
+TEST(EntryInjectionTheater, TheDistancesOfAFrameGiveTheNearestTheMedianAndTheFarthestGhost)
+{
+    const GhostDistances distances{ EntryInjectionService::SummarizeDistances({ 40.0f, 5.0f, 300.0f, 20.0f, 80.0f }) };
+    EXPECT_EQ(distances.Count, 5u);
+    EXPECT_FLOAT_EQ(distances.Nearest, 5.0f);
+    EXPECT_FLOAT_EQ(distances.Median, 40.0f);
+    EXPECT_FLOAT_EQ(distances.Farthest, 300.0f);
+
+    EXPECT_EQ(EntryInjectionService::SummarizeDistances({}).Count, 0u);
+}
+
+TEST(EntryInjectionTheater, TheGpuTimesOfThePassesAreReadFromTheTicksAndAveragedPerFrame)
+{
+    EXPECT_EQ(GhostGpuMeter::ToPassIndex(InjectionPass::Depth), 0u);
+    EXPECT_EQ(GhostGpuMeter::ToPassIndex(InjectionPass::Albedo), 1u);
+    EXPECT_EQ(GhostGpuMeter::ToPassIndex(InjectionPass::Color), 2u);
+    EXPECT_EQ(GhostGpuMeter::ToPassIndex(InjectionPass::Shadow), 3u);
+
+    EXPECT_FLOAT_EQ(GhostGpuMeter::ToMilliseconds(1000, 3000, 1000000), 2.0f);
+    EXPECT_EQ(GhostGpuMeter::ToMilliseconds(3000, 1000, 1000000), 0.0f);
+    EXPECT_EQ(GhostGpuMeter::ToMilliseconds(1000, 3000, 0), 0.0f);
+
+    GhostGpuTimings sum{ .Frames = 2, .Discarded = 1, .FrameMilliseconds = 6.0f };
+    sum.Passes[0] = GhostPassGpu{ .Milliseconds = 4.0f, .Vertices = 2000.0, .Primitives = 1000.0 };
+    const GhostGpuTimings average{ GhostGpuMeter::AverageTimings(sum) };
+    EXPECT_EQ(average.Frames, 2u);
+    EXPECT_EQ(average.Discarded, 1u);
+    EXPECT_FLOAT_EQ(average.FrameMilliseconds, 3.0f);
+    EXPECT_FLOAT_EQ(average.Passes[0].Milliseconds, 2.0f);
+    EXPECT_DOUBLE_EQ(average.Passes[0].Vertices, 1000.0);
+    EXPECT_DOUBLE_EQ(average.Passes[0].Primitives, 500.0);
+
+    EXPECT_EQ(GhostGpuMeter::AverageTimings(GhostGpuTimings{}).FrameMilliseconds, 0.0f);
 }

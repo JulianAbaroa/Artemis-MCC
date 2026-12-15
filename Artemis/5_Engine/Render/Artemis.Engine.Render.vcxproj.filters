@@ -213,7 +213,14 @@
     <ClCompile Include="DrawCapture\State\EntryInjectionStore.ixx">
       <Filter>DrawCapture\State</Filter>
     </ClCompile>
+    <ClCompile Include="DrawCapture\System\GhostGpuMeter.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\GhostGpuMeter.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
     <ClCompile Include="DrawCapture\System\EntryInjectionService.cpp">
+
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
     <ClCompile Include="DrawCapture\System\EntryInjectionService.ixx">

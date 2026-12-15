@@ -7,4 +7,5 @@ export import :Segments;
 export import :Dump;
 export import :Service;
 export import :PaletteMap;
+export import :GhostGpuMeter;
 export import :InjectionService;

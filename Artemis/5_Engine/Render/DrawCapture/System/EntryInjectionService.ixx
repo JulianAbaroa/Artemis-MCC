@@ -1,5 +1,7 @@
 export module Engine.Render.DrawCapture.System:InjectionService;
 
+import :GhostGpuMeter;
+
 import Common.Engine.Type;
 import Common.Log.System;
 import Common.Math.Type;
@@ -8,6 +10,7 @@ import Engine.Base.Memory.Type;
 import Engine.Base.Memory.System;
 import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.State;
+import Engine.Render.State;
 import Blam.Layout.Pose.Type;
 import std;
 
@@ -48,6 +51,7 @@ export namespace Engine::Render::DrawCapture::System
         using EntryCandidate = Engine::Render::DrawCapture::Type::EntryCandidate;
         using EntryInjectionStatus = Engine::Render::DrawCapture::Type::EntryInjectionStatus;
         using EntryInjectionTimings = Engine::Render::DrawCapture::Type::EntryInjectionTimings;
+        using GhostDistances = Engine::Render::DrawCapture::Type::GhostDistances;
         using FarPartLimits = Engine::Render::DrawCapture::Type::FarPartLimits;
         using PreparedSlot = Engine::Render::DrawCapture::Type::PreparedSlot;
         using PreparedSlotKey = Engine::Render::DrawCapture::Type::PreparedSlotKey;
@@ -67,12 +71,13 @@ export namespace Engine::Render::DrawCapture::System
         using EntryInjectionStore = Engine::Render::DrawCapture::State::EntryInjectionStore;
         using GhostFrameStore = Engine::Render::DrawCapture::State::GhostFrameStore;
         using SettingsStore = Services::Settings::State::SettingsStore;
+        using RenderStore = Engine::Render::State::RenderStore;
 
     public:
         EntryInjectionService(Log& log, AOBService& aobService, GameCameraService& gameCamera, EntryInjectionStore& store, GhostFrameStore& ghostFrameStore,
-            SettingsStore& settingsStore, TargetSources sources) :
+            SettingsStore& settingsStore, const RenderStore& renderStore, TargetSources sources) :
             m_Log(log), m_AOBService(aobService), m_GameCamera(gameCamera), m_Store(store), m_GhostFrameStore(ghostFrameStore), m_SettingsStore(settingsStore),
-            m_Sources(std::move(sources)) {}
+            m_RenderStore(renderStore), m_Sources(std::move(sources)) {}
         ~EntryInjectionService() = default;
 
         EntryInjectionService(const EntryInjectionService&) = delete;
@@ -152,6 +157,9 @@ export namespace Engine::Render::DrawCapture::System
         static auto CanReuseSlot(const PreparedSlotKey& key, const PreparedSlot& kept, std::uint32_t frame, bool isHalving, bool isPaletteShared, bool isFar,
             bool isTurn) -> bool;
 
+        // return: The nearest, the median (the upper one of an even count) and the farthest of the distances, and their count. All zero when empty.
+        static auto SummarizeDistances(std::vector<float> distances) -> GhostDistances;
+
     private:
         Log& m_Log;
         AOBService& m_AOBService;
@@ -159,6 +167,7 @@ export namespace Engine::Render::DrawCapture::System
         EntryInjectionStore& m_Store;
         GhostFrameStore& m_GhostFrameStore;
         SettingsStore& m_SettingsStore;
+        const RenderStore& m_RenderStore;
         TargetSources m_Sources;
 
         std::atomic<std::uintptr_t> m_Module{ 0 };
@@ -183,6 +192,11 @@ export namespace Engine::Render::DrawCapture::System
         std::optional<std::chrono::steady_clock::time_point> m_TimingWindowStart{};
         EntryInjectionTimings m_Averages{};
 
+        // The GPU of the ghosts while their times are logged (GR0 R0), and the settings of the ghosts last written to the log.
+        GhostGpuMeter m_GpuMeter{};
+        std::string m_LoggedSettings{};
+
+
         // The theater: the templates (by pointer, the models point at them), what each definition of a ghost object resolved to, the last frame of ghosts, what
         // it was counted from and what the count found.
         std::vector<std::unique_ptr<EntryTemplate>> m_Templates{};
@@ -202,6 +216,17 @@ export namespace Engine::Render::DrawCapture::System
 
         // Adds the times of the frame that ended to the window, and when the window is over, averages it for the panel and the log.
         auto AddTimings(std::chrono::steady_clock::time_point now) -> void;
+
+        // Writes the times of the last window to the log: the settings of the ghosts when they changed since the last time, the CPU line and the GPU line.
+        // note: Everything a measurement needs is in these lines, so nothing has to be noted by hand (GR0 R0). Tools/read_timings.py reads them.
+        auto LogTimings() -> void;
+
+        // return: The settings of the ghosts that change their times, as one line of text.
+        auto FormatSettings() const -> std::string;
+
+        // return: Whether the call runs on the thread of Present, the one that owns the immediate context the GPU meter uses.
+        auto IsRenderThread() const -> bool;
+
 
         // return: The visible entries with a palette among the used ones, the most matrices first (all of them, the panel keeps k_MaxEntryCandidates).
         auto ScanCandidates(std::uintptr_t module, std::uint16_t used) const -> std::vector<EntryCandidate>;

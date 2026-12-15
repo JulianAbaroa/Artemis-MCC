@@ -115,7 +115,10 @@
     <ClCompile Include="DrawCapture\State\GhostFrameStore.ixx" />
     <ClCompile Include="DrawCapture\State\EntryInjectionStore.cpp" />
     <ClCompile Include="DrawCapture\State\EntryInjectionStore.ixx" />
+    <ClCompile Include="DrawCapture\System\GhostGpuMeter.cpp" />
+    <ClCompile Include="DrawCapture\System\GhostGpuMeter.ixx" />
     <ClCompile Include="DrawCapture\System\EntryInjectionService.cpp" />
+
     <ClCompile Include="DrawCapture\System\EntryInjectionService.ixx" />
     <ClCompile Include="Hook\PassListDetour.cpp" />
     <ClCompile Include="Hook\PassListDetour.ixx" />

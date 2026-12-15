@@ -47,7 +47,8 @@ export namespace Engine::Render
             m_SwapChainLocator(service.m_Log),
             m_DrawCaptureService(service.m_Log, m_RenderStore, m_DrawCaptureStore, base.m_PuppetRequestStore, base.m_RenderProbeService, service.m_SettingsStore),
             m_EntryInjectionService(service.m_Log, base.m_AOBService, base.m_GameCameraService, m_EntryInjectionStore, m_GhostFrameStore,
-                service.m_SettingsStore, Layer::MakeTargetSources(base)),
+                service.m_SettingsStore, m_RenderStore, Layer::MakeTargetSources(base)),
+
             m_GetRawInputDataDetour(service.m_Log, service.m_SettingsStore),
             m_WndProcDetour(service.m_Log, m_InputService, base.m_LifecycleStore, base.m_LifecycleService),
             m_PresentDetour(service.m_Log, service.m_TelemetryStore, m_RenderStore, m_RenderService, m_SwapChainLocator, m_DrawCaptureService),

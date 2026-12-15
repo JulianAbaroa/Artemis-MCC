@@ -1,6 +1,7 @@
 module;
 
 #include <d3d11_1.h>
+#include <wrl/client.h>
 
 export module Engine.Render.DrawCapture.Type;
 
@@ -13,6 +14,8 @@ import std;
 namespace
 {
     using Common::Math::Type::Vec3;
+    using Microsoft::WRL::ComPtr;
+
 
     using Common::Engine::Type::k_NoPalette;
 }
@@ -1093,11 +1096,26 @@ export namespace Engine::Render::DrawCapture::Type
     // The seconds the times of the ghosts are averaged over.
     inline constexpr double k_TimingWindowSeconds{ 1.0 };
 
+    // How far the ghosts of one frame are from the camera of the game: the distance of the biped of each ghost (its first object without one), in world units.
+    // Count is the ghosts measured, 0 when the camera could not be read (GR0 R0).
+    struct GhostDistances
+    {
+        std::uint32_t Count{ 0 };
+        float Nearest{ 0.0f };
+        float Median{ 0.0f };
+        float Farthest{ 0.0f };
+    };
+
     // The times of the ghosts averaged per frame over one window: the frames it held, the frame, the preparation (the datums of Artemis, then the engine), the
-    // calls of the model render and their time, and the ghosts and objects drawn. Milliseconds.
+    // calls of the model render and their time, and the ghosts and objects drawn. Milliseconds. The distances are averaged over the DistanceFrames frames
+    // whose camera was read.
     struct EntryInjectionTimings
     {
         std::uint32_t Frames{ 0 };
+        std::uint32_t DistanceFrames{ 0 };
+        float NearestGhost{ 0.0f };
+        float MedianGhost{ 0.0f };
+        float FarthestGhost{ 0.0f };
         float FrameMilliseconds{ 0.0f };
         float DatumMilliseconds{ 0.0f };
         float EngineMilliseconds{ 0.0f };
@@ -1159,6 +1177,10 @@ export namespace Engine::Render::DrawCapture::Type
         // The times averaged over the last window of k_TimingWindowSeconds.
         EntryInjectionTimings Averages{};
 
+        // How far the ghosts prepared in the last frame were from the camera (GR0 R0).
+        GhostDistances Distances{};
+
+
         // The calls of the last frame that would have drawn the ghosts but were inside a batch drawn apart (skipped), and the outer depth of the marks.
         std::uint32_t BatchCalls{ 0 };
         std::int32_t OuterMarkDepth{ 0 };
@@ -1180,5 +1202,55 @@ export namespace Engine::Render::DrawCapture::Type
 
         // What the engine built of the ghost objects in the last frame, or empty while the ghosts are not drawn.
         std::string FakeObjectNote{};
+    };
+
+    // The GPU meter of the ghosts (GR0 R0, D440): the frames whose queries wait for their answer, and the most draws of the ghosts timed in one frame (a pass
+    // can be drawn more than once in a frame).
+    inline constexpr std::size_t k_GhostGpuRingFrames{ 8 };
+    inline constexpr std::size_t k_GhostGpuMaxSpans{ 16 };
+
+    // The passes the GPU meter tells apart, indexed by the bit of InjectionPass: depth, albedo, color, shadow.
+    inline constexpr std::size_t k_GhostGpuPasses{ 4 };
+
+    // What the GPU did for the ghosts in one pass of a frame: the time between the timestamps around their draws (approximate, the GPU overlaps work) and the
+    // counts of the pipeline statistics query around them (vertices and triangles read by the input assembler, runs of the vertex and pixel shaders).
+    struct GhostPassGpu
+    {
+        float Milliseconds{ 0.0f };
+        double Vertices{ 0.0 };
+        double Primitives{ 0.0 };
+        double VertexShaderRuns{ 0.0 };
+        double PixelShaderRuns{ 0.0 };
+    };
+
+    // The GPU of the ghosts averaged per frame over the frames answered in one window: the frames used, the ones discarded (disjoint clock, or no answer
+    // before their slot was needed again), the time between two frame starts of the engine (idle time under vsync included) and each pass.
+    struct GhostGpuTimings
+    {
+        std::uint32_t Frames{ 0 };
+        std::uint32_t Discarded{ 0 };
+        float FrameMilliseconds{ 0.0f };
+        std::array<GhostPassGpu, k_GhostGpuPasses> Passes{};
+    };
+
+    // The queries of one draw of the ghosts in a pass, for GhostGpuMeter: two timestamps and the pipeline statistics, and the index of the pass in
+    // GhostGpuTimings::Passes.
+    struct GhostGpuSpan
+    {
+        ComPtr<ID3D11Query> Begin{};
+        ComPtr<ID3D11Query> End{};
+        ComPtr<ID3D11Query> Statistics{};
+        std::size_t Pass{ 0 };
+    };
+
+    // The queries of one frame of the ring of GhostGpuMeter. IsPending is true from the end of the frame until its answers are read.
+    struct GhostGpuSlot
+    {
+        ComPtr<ID3D11Query> Disjoint{};
+        ComPtr<ID3D11Query> Begin{};
+        ComPtr<ID3D11Query> End{};
+        std::array<GhostGpuSpan, k_GhostGpuMaxSpans> Spans{};
+        std::uint32_t SpanCount{ 0 };
+        bool IsPending{ false };
     };
 }
