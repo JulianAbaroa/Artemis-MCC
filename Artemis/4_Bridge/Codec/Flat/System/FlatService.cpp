@@ -336,7 +336,9 @@ namespace
         return row;
     }
 
-    auto ToBridge(const ExplosiveDetail& explosive) -> BridgeExplosive
+    // note: Not inlined on purpose. Inlined into the loop of FlattenByHandle, MSVC (VS 2026, Release, LTCG) filled RadiusMin, RadiusMax and Damage with the bits of
+    // the Handle (FlatTests Explosives). The row has 4 fields of 4 bytes, the other rows of the loops are larger.
+    [[msvc::noinline]] auto ToBridge(const ExplosiveDetail& explosive) -> BridgeExplosive
     {
         BridgeExplosive row{ Zeroed<BridgeExplosive>() };
         row.Handle = explosive.Handle;
