@@ -20,6 +20,7 @@ namespace
     using Common::Math::Type::Vec3;
     using Engine::Render::DrawCapture::Type::EntryCandidate;
     using Engine::Render::DrawCapture::Type::EntryTemplate;
+    using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
     using Engine::Render::DrawCapture::Type::ModeStatus;
@@ -105,6 +106,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_EntryRenderStateOffset;
     using Engine::Render::DrawCapture::Type::k_EntrySecondPaletteOffset;
     using Engine::Render::DrawCapture::Type::k_EntryVisibleOffset;
+    using Engine::Render::DrawCapture::Type::k_FarPartReferenceFocal;
     using Engine::Render::DrawCapture::Type::k_GhostCullRadius;
     using Engine::Render::DrawCapture::Type::k_MaxEntryTemplates;
     using Engine::Render::DrawCapture::Type::k_MaxListedModels;
@@ -404,6 +406,7 @@ namespace Engine::Render::DrawCapture::System
             m_TimingSum.ModelCalls += static_cast<float>(m_Status.ModelCalls);
             m_TimingSum.Ghosts += static_cast<float>(m_Status.TheaterGhosts);
             m_TimingSum.BuiltObjects += static_cast<float>(m_Status.BuiltObjects);
+            m_TimingSum.DroppedObjects += static_cast<float>(m_Status.DroppedObjects);
         }
 
         if (!m_TimingWindowStart) m_TimingWindowStart = now;
@@ -415,9 +418,9 @@ namespace Engine::Render::DrawCapture::System
 
             if (m_Store.IsLoggingTimings() && m_Averages.Frames > 0)
             {
-                m_Log.Message("[EntryInjectionService] INFO: Timings per frame over {} frames: frame {:.2f} ms, {:.0f} ghosts with {:.0f} objects built, datums "
+                m_Log.Message("[EntryInjectionService] INFO: Timings per frame over {} frames: frame {:.2f} ms, {:.0f} ghosts with {:.0f} objects built and {:.0f} far parts left out, datums "
                     "{:.2f} ms, engine preparation {:.2f} ms, draw {:.2f} ms in {:.0f} model renders.", m_Averages.Frames, m_Averages.FrameMilliseconds,
-                    m_Averages.Ghosts, m_Averages.BuiltObjects, m_Averages.DatumMilliseconds, m_Averages.EngineMilliseconds, m_Averages.DrawMilliseconds,
+                    m_Averages.Ghosts, m_Averages.BuiltObjects, m_Averages.DroppedObjects, m_Averages.DatumMilliseconds, m_Averages.EngineMilliseconds, m_Averages.DrawMilliseconds,
                     m_Averages.ModelCalls);
             }
         }
@@ -432,7 +435,38 @@ namespace Engine::Render::DrawCapture::System
         const auto frames{ static_cast<float>(sum.Frames) };
         return EntryInjectionTimings{ .Frames = sum.Frames, .FrameMilliseconds = sum.FrameMilliseconds / frames, .DatumMilliseconds = sum.DatumMilliseconds / frames,
             .EngineMilliseconds = sum.EngineMilliseconds / frames, .DrawMilliseconds = sum.DrawMilliseconds / frames, .ModelCalls = sum.ModelCalls / frames,
-            .Ghosts = sum.Ghosts / frames, .BuiltObjects = sum.BuiltObjects / frames };
+            .Ghosts = sum.Ghosts / frames, .BuiltObjects = sum.BuiltObjects / frames, .DroppedObjects = sum.DroppedObjects / frames };
+    }
+
+    auto EntryInjectionService::EffectiveDistance(float distance, float m11, float referenceFocal) -> float
+    {
+        return m11 > 0.0f ? distance * (referenceFocal / m11) : 0.0f;
+    }
+
+    auto EntryInjectionService::IsPartDrawn(PosePart part, float effectiveDistance, const FarPartLimits& limits) -> bool
+    {
+        switch (part)
+        {
+        case PosePart::OtherChild: return effectiveDistance <= limits.OtherChild;
+        case PosePart::ArmorAbility: return effectiveDistance <= limits.ArmorAbility;
+        case PosePart::UnequippedWeapon: return effectiveDistance <= limits.UnequippedWeapon;
+        case PosePart::EquippedWeapon: return effectiveDistance <= limits.EquippedWeapon;
+        case PosePart::Unknown: break;
+        }
+        return true;
+    }
+
+    auto EntryInjectionService::IsFarPartDropped(const GhostObject& object, const GameCamera& camera, const FarPartLimits& limits) -> bool
+    {
+        if (object.Part == PosePart::Unknown || object.Nodes.empty()) return false;
+
+        // The same point the culling by camera uses: the root of the object.
+        const std::array<float, 3>& root{ object.Nodes.front().Translation };
+        const float dx{ root[0] - camera.Position.X };
+        const float dy{ root[1] - camera.Position.Y };
+        const float dz{ root[2] - camera.Position.Z };
+        const float distance{ std::sqrt((dx * dx) + (dy * dy) + (dz * dz)) };
+        return !EntryInjectionService::IsPartDrawn(object.Part, EntryInjectionService::EffectiveDistance(distance, camera.M11, k_FarPartReferenceFocal), limits);
     }
 
     auto EntryInjectionService::RebasePalette(std::uint32_t index, std::uint32_t base, std::uint32_t slot) -> std::uint32_t
@@ -969,11 +1003,29 @@ namespace Engine::Render::DrawCapture::System
 
         m_FakeRoots.resize(objects.size());
         m_FakeEntries.assign(objects.size() * k_RenderEntryStride, 0);
+
+        // A far part keeps its slot: it is not built nor prepared and its entry stays empty, so the slots of the other objects (and the block of render state
+        // of the pool each one keeps) do not move when an object crosses its limit.
+        const std::optional<GameCamera> camera{ m_GameCamera.Read() };
+        const bool isDropping{ camera && m_Store.IsDroppingFarParts() };
+        const FarPartLimits limits{ m_Store.GetFarPartLimits() };
+        std::array<std::uint32_t, 5> dropped{};
+        std::uint32_t droppedCount{ 0 };
         std::vector<std::uint32_t> slots{};
         for (std::uint32_t slot{ 0 }; slot < objects.size(); ++slot)
         {
+            if (isDropping && EntryInjectionService::IsFarPartDropped(*objects[slot], *camera, limits))
+            {
+                ++dropped[static_cast<std::size_t>(objects[slot]->Part)];
+                ++droppedCount;
+                continue;
+            }
+
             if (this->BuildFakeObject(slot, *objects[slot])) slots.push_back(slot);
         }
+        m_Status.DroppedObjects = droppedCount;
+        m_Status.DroppedParts = dropped;
+        m_Status.CameraM11 = camera ? camera->M11 : 0.0f;
 
         const steady_clock::time_point engineStart{ steady_clock::now() };
         m_Status.DatumMicroseconds = duration<float, micro>(engineStart - start).count();
@@ -1057,8 +1109,8 @@ namespace Engine::Render::DrawCapture::System
         m_Status.HiddenObjects = hidden;
         m_Status.WaitingObjects = waiting;
         m_Status.FakeObjectNote = std::format("{} of {} ghost objects built by the engine ({} with a datum saved on disk), {} without a datum copy or with nodes "
-            "that do not fit, {} refused, {} not visible to the engine, {} waiting for the object messaging queue{}{}.", built, objects.size(), m_SavedDatumUses,
-            objects.size() - slots.size(), refused, hidden, waiting, m_IsPaletteShared && sharedBytes > 0 && m_SharedPalette == k_NoPalette ? ", no room in the palette cache for the shared slot" : "",
+            "that do not fit, {} far parts left out, {} refused, {} not visible to the engine, {} waiting for the object messaging queue{}{}.", built, objects.size(),
+            m_SavedDatumUses, objects.size() - slots.size() - droppedCount, droppedCount, refused, hidden, waiting, m_IsPaletteShared && sharedBytes > 0 && m_SharedPalette == k_NoPalette ? ", no room in the palette cache for the shared slot" : "",
             m_IsFakeObjectFaulted ? ", stopped by a fault (see the log)" : "");
 
         if (m_IsFakeObjectLogged) return;

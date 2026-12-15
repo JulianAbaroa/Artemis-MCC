@@ -2,11 +2,14 @@ module Engine.Render.DrawCapture.State;
 import :Injection;
 
 import Engine.Render.DrawCapture.Type;
+import Blam.Layout.Pose.Type;
 import std;
 
 namespace
 {
+    using Blam::Layout::Pose::Type::PosePart;
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
+    using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::InjectionPass;
 }
 
@@ -43,6 +46,34 @@ namespace Engine::Render::DrawCapture::State
     auto EntryInjectionStore::IsCulling() const -> bool
     {
         return m_IsCulling.load(std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::SetDroppingFarParts(bool isDroppingFarParts) -> void
+    {
+        m_IsDroppingFarParts.store(isDroppingFarParts, std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::IsDroppingFarParts() const -> bool
+    {
+        return m_IsDroppingFarParts.load(std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::SetFarPartLimit(PosePart part, float distance) -> void
+    {
+        switch (part)
+        {
+        case PosePart::OtherChild: m_OtherChildLimit.store(distance, std::memory_order_relaxed); break;
+        case PosePart::ArmorAbility: m_ArmorAbilityLimit.store(distance, std::memory_order_relaxed); break;
+        case PosePart::UnequippedWeapon: m_UnequippedWeaponLimit.store(distance, std::memory_order_relaxed); break;
+        case PosePart::EquippedWeapon: m_EquippedWeaponLimit.store(distance, std::memory_order_relaxed); break;
+        case PosePart::Unknown: break;
+        }
+    }
+
+    auto EntryInjectionStore::GetFarPartLimits() const -> FarPartLimits
+    {
+        return FarPartLimits{ .OtherChild = m_OtherChildLimit.load(std::memory_order_relaxed), .ArmorAbility = m_ArmorAbilityLimit.load(std::memory_order_relaxed),
+            .UnequippedWeapon = m_UnequippedWeaponLimit.load(std::memory_order_relaxed), .EquippedWeapon = m_EquippedWeaponLimit.load(std::memory_order_relaxed) };
     }
 
     auto EntryInjectionStore::SetSharingPalette(bool isSharingPalette) -> void

@@ -8,6 +8,7 @@ import Engine.Base.Memory.Type;
 import Engine.Base.Memory.System;
 import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.State;
+import Blam.Layout.Pose.Type;
 import std;
 
 namespace
@@ -47,6 +48,8 @@ export namespace Engine::Render::DrawCapture::System
         using EntryCandidate = Engine::Render::DrawCapture::Type::EntryCandidate;
         using EntryInjectionStatus = Engine::Render::DrawCapture::Type::EntryInjectionStatus;
         using EntryInjectionTimings = Engine::Render::DrawCapture::Type::EntryInjectionTimings;
+        using FarPartLimits = Engine::Render::DrawCapture::Type::FarPartLimits;
+        using PosePart = Blam::Layout::Pose::Type::PosePart;
         using FakePalette = Engine::Render::DrawCapture::Type::FakePalette;
         using EntryTemplate = Engine::Render::DrawCapture::Type::EntryTemplate;
         using GhostFrame = Engine::Render::DrawCapture::Type::GhostFrame;
@@ -123,6 +126,14 @@ export namespace Engine::Render::DrawCapture::System
         // return: The times of a window per frame: each sum over its count of frames (Frames is kept). All 0 for a window with no frame.
         static auto AverageTimings(const EntryInjectionTimings& sum) -> EntryInjectionTimings;
 
+        // return: The distance of an object to the camera as the size it has on the screen sees it (GL1, D437): the distance times referenceFocal over m11,
+        // so a zoom that doubles M11 halves it. 0 when m11 is not positive (no camera read), so nothing is far.
+        static auto EffectiveDistance(float distance, float m11, float referenceFocal) -> float;
+
+        // return: Whether an object of the part is drawn at the effective distance: always for Unknown (the biped, the ride, the flags), else when the
+        // distance does not pass the limit of its part.
+        static auto IsPartDrawn(PosePart part, float effectiveDistance, const FarPartLimits& limits) -> bool;
+
     private:
         Log& m_Log;
         AOBService& m_AOBService;
@@ -179,6 +190,9 @@ export namespace Engine::Render::DrawCapture::System
 
         // Writes every used entry to the log (index, model, regions, visible, flags, palettes, place), for the RE of what a spartan is made of.
         auto LogEntries(std::uintptr_t module, const EntryTableReading& reading, std::int32_t markDepth) const -> void;
+
+        // return: Whether the ghost object is left out of the frame for being far (GL1): its root is farther from the camera than the limit of its part.
+        static auto IsFarPartDropped(const GhostObject& object, const GameCamera& camera, const FarPartLimits& limits) -> bool;
 
         // return: Whether a sphere of the radius at the point is not entirely outside the view of the camera (behind it, or past a side of the
         // projection, the off-center terms left out, which are 0 for a full screen view).

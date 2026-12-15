@@ -989,6 +989,22 @@ export namespace Engine::Render::DrawCapture::Type
     // The radius in world units of the sphere around the root of a ghost object it is culled with.
     inline constexpr float k_GhostCullRadius{ 2.0f };
 
+    // M11 of the camera of the game at normal zoom, the focal value the distances of the far parts are measured at (GL1, D437): the effective distance of an
+    // object is its distance times this over the current M11.
+    // note: Provisional, to be measured in game (the panel shows the current M11).
+    inline constexpr float k_FarPartReferenceFocal{ 1.5f };
+
+    // The distance in wu, at normal zoom, past which a ghost object of each part is not drawn (the biped, the object it rides and the flags have none: they
+    // are never dropped). The defaults are the ones of D437.
+    struct FarPartLimits
+    {
+        // The knife and the children of the children.
+        float OtherChild{ 20.0f };
+        float ArmorAbility{ 50.0f };
+        float UnequippedWeapon{ 100.0f };
+        float EquippedWeapon{ 200.0f };
+    };
+
     // The copy of the datum of an object of one render model, taken once from a visible entry of the game, which every ghost object of that model is built
     // from: the model of the entry (the index of its mode tag), the datum and its header in the table of objects.
     struct EntryTemplate
@@ -1067,6 +1083,7 @@ export namespace Engine::Render::DrawCapture::Type
         float ModelCalls{ 0.0f };
         float Ghosts{ 0.0f };
         float BuiltObjects{ 0.0f };
+        float DroppedObjects{ 0.0f };
     };
 
     // What the panel shows of the render entries and the ghosts, published once per frame of the engine.
@@ -1092,6 +1109,12 @@ export namespace Engine::Render::DrawCapture::Type
         float Microseconds{ 0.0f };
         float PrepareMicroseconds{ 0.0f };
         std::uint32_t CulledObjects{ 0 };
+
+        // The far parts (GL1): the ghost objects of the last frame that were not prepared because of their distance, in all and by part (indexed by the
+        // value of PosePart, Unknown is never dropped), and the M11 of the camera of the game that frame, 0 when it could not be read.
+        std::uint32_t DroppedObjects{ 0 };
+        std::array<std::uint32_t, 5> DroppedParts{};
+        float CameraM11{ 0.0f };
 
         // The parts of PrepareMicroseconds: the fake tables and the datums of the objects (Artemis), and the calls of 0x24A588 (the engine). The time since the
         // frame before started.

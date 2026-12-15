@@ -1,7 +1,9 @@
 #include <gtest/gtest.h>
 
 import Engine.Render.DrawCapture.Type;
+import Engine.Render.DrawCapture.State;
 import Engine.Render.DrawCapture.System;
+import Blam.Layout.Pose.Type;
 import std;
 
 // RE-H1, the ghosts of the theater as objects of the engine: the handles cleared in a copied datum, the file of the saved datums, the palettes moved to the
@@ -9,8 +11,11 @@ import std;
 
 namespace
 {
+    using Engine::Render::DrawCapture::State::EntryInjectionStore;
     using Engine::Render::DrawCapture::System::EntryInjectionService;
+    using Blam::Layout::Pose::Type::PosePart;
     using Engine::Render::DrawCapture::Type::EntryInjectionTimings;
+    using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::SavedDatum;
     using Engine::Render::DrawCapture::Type::k_ObjectHeaderBytes;
 }
@@ -83,7 +88,7 @@ TEST(EntryInjectionTheater, PalettesMoveToTheSharedSlotAtTheSameDistance)
 TEST(EntryInjectionTheater, TimingsAreAveragedPerFrame)
 {
     const EntryInjectionTimings sum{ .Frames = 4, .FrameMilliseconds = 66.0f, .DatumMilliseconds = 8.0f, .EngineMilliseconds = 20.0f, .DrawMilliseconds = 12.0f,
-        .ModelCalls = 400.0f, .Ghosts = 128.0f, .BuiltObjects = 768.0f };
+        .ModelCalls = 400.0f, .Ghosts = 128.0f, .BuiltObjects = 768.0f, .DroppedObjects = 40.0f };
     const EntryInjectionTimings average{ EntryInjectionService::AverageTimings(sum) };
     EXPECT_EQ(average.Frames, 4u);
     EXPECT_FLOAT_EQ(average.FrameMilliseconds, 16.5f);
@@ -93,6 +98,55 @@ TEST(EntryInjectionTheater, TimingsAreAveragedPerFrame)
     EXPECT_FLOAT_EQ(average.ModelCalls, 100.0f);
     EXPECT_FLOAT_EQ(average.Ghosts, 32.0f);
     EXPECT_FLOAT_EQ(average.BuiltObjects, 192.0f);
+    EXPECT_FLOAT_EQ(average.DroppedObjects, 10.0f);
 
     EXPECT_EQ(EntryInjectionService::AverageTimings(EntryInjectionTimings{}).FrameMilliseconds, 0.0f);
+}
+
+TEST(EntryInjectionTheater, AZoomThatDoublesM11HalvesTheEffectiveDistance)
+{
+    EXPECT_FLOAT_EQ(EntryInjectionService::EffectiveDistance(100.0f, 1.5f, 1.5f), 100.0f);
+    EXPECT_FLOAT_EQ(EntryInjectionService::EffectiveDistance(100.0f, 3.0f, 1.5f), 50.0f);
+    EXPECT_FLOAT_EQ(EntryInjectionService::EffectiveDistance(100.0f, 0.75f, 1.5f), 200.0f);
+
+    // Without a camera nothing is far.
+    EXPECT_EQ(EntryInjectionService::EffectiveDistance(1000.0f, 0.0f, 1.5f), 0.0f);
+    EXPECT_EQ(EntryInjectionService::EffectiveDistance(1000.0f, -1.0f, 1.5f), 0.0f);
+}
+
+TEST(EntryInjectionTheater, EachPartIsDrawnUpToItsLimitAndTheBipedTheRideAndTheFlagsAlways)
+{
+    const FarPartLimits limits{};
+    const std::array<std::pair<PosePart, float>, 4> parts{ { { PosePart::OtherChild, 20.0f }, { PosePart::ArmorAbility, 50.0f },
+        { PosePart::UnequippedWeapon, 100.0f }, { PosePart::EquippedWeapon, 200.0f } } };
+    for (const auto& [part, limit] : parts)
+    {
+        EXPECT_TRUE(EntryInjectionService::IsPartDrawn(part, limit, limits));
+        EXPECT_FALSE(EntryInjectionService::IsPartDrawn(part, std::nextafter(limit, 1000.0f), limits));
+        EXPECT_TRUE(EntryInjectionService::IsPartDrawn(part, 0.0f, limits));
+    }
+
+    EXPECT_TRUE(EntryInjectionService::IsPartDrawn(PosePart::Unknown, 100000.0f, limits));
+
+    // The limits are the ones given.
+    EXPECT_FALSE(EntryInjectionService::IsPartDrawn(PosePart::EquippedWeapon, 60.0f, FarPartLimits{ .EquippedWeapon = 50.0f }));
+}
+
+TEST(EntryInjectionTheater, TheFarPartsAreDroppedByDefaultWithTheLimitsOfD437AndTheStoreKeepsWhatIsSet)
+{
+    EntryInjectionStore store{};
+    EXPECT_TRUE(store.IsDroppingFarParts());
+    FarPartLimits limits{ store.GetFarPartLimits() };
+    EXPECT_EQ(limits.OtherChild, 20.0f);
+    EXPECT_EQ(limits.ArmorAbility, 50.0f);
+    EXPECT_EQ(limits.UnequippedWeapon, 100.0f);
+    EXPECT_EQ(limits.EquippedWeapon, 200.0f);
+
+    store.SetDroppingFarParts(false);
+    store.SetFarPartLimit(PosePart::ArmorAbility, 75.0f);
+    store.SetFarPartLimit(PosePart::Unknown, 1.0f);
+    limits = store.GetFarPartLimits();
+    EXPECT_FALSE(store.IsDroppingFarParts());
+    EXPECT_EQ(limits.ArmorAbility, 75.0f);
+    EXPECT_EQ(limits.OtherChild, 20.0f);
 }

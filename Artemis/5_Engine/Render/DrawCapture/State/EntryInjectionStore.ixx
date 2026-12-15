@@ -1,11 +1,14 @@
 export module Engine.Render.DrawCapture.State:Injection;
 
 import Engine.Render.DrawCapture.Type;
+import Blam.Layout.Pose.Type;
 import std;
 
 namespace
 {
+    using Blam::Layout::Pose::Type::PosePart;
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
+    using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::InjectionPass;
 
     using Engine::Render::DrawCapture::Type::k_DefaultInjectionPasses;
@@ -43,6 +46,14 @@ export namespace Engine::Render::DrawCapture::State
         auto SetSharingPalette(bool isSharingPalette) -> void;
         auto IsSharingPalette() const -> bool;
 
+        // Leaves out the small parts of a ghost (the knife, the armor ability, the weapons) past a distance, seen at normal zoom (GL1, D437). On by default.
+        auto SetDroppingFarParts(bool isDroppingFarParts) -> void;
+        auto IsDroppingFarParts() const -> bool;
+
+        // The distance in wu past which a part is dropped. Unknown has none (never dropped), setting it does nothing.
+        auto SetFarPartLimit(PosePart part, float distance) -> void;
+        auto GetFarPartLimits() const -> FarPartLimits;
+
         // Writes the times of the ghosts averaged over each window of k_TimingWindowSeconds to the log. Off by default.
         auto SetLoggingTimings(bool isLoggingTimings) -> void;
         auto IsLoggingTimings() const -> bool;
@@ -71,6 +82,11 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<bool> m_IsCulling{ true };
         std::atomic<bool> m_IsSharingPalette{ false };
         std::atomic<bool> m_IsLoggingTimings{ false };
+        std::atomic<bool> m_IsDroppingFarParts{ true };
+        std::atomic<float> m_OtherChildLimit{ FarPartLimits{}.OtherChild };
+        std::atomic<float> m_ArmorAbilityLimit{ FarPartLimits{}.ArmorAbility };
+        std::atomic<float> m_UnequippedWeaponLimit{ FarPartLimits{}.UnequippedWeapon };
+        std::atomic<float> m_EquippedWeaponLimit{ FarPartLimits{}.EquippedWeapon };
 
         mutable std::mutex m_Mutex{};
         EntryInjectionStatus m_Status{};
