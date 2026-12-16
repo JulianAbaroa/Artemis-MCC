@@ -513,8 +513,9 @@ namespace Engine::Render::DrawCapture::System
 
         const GhostLodCounts counts{ m_GhostLod.TakeCounts() };
         m_Log.Message("[EntryInjectionService] INFO: Own LOD of the ghosts in this window: draws asked at level 0 {}, 1 {}, 2 {}, 3 {}; drawn simplified at "
-            "level 1 {}, 2 {}, 3 {}; {} meshes kept, {} not simplified.", counts.Asked[0], counts.Asked[1], counts.Asked[2],
-            counts.Asked[3], counts.Swapped[1], counts.Swapped[2], counts.Swapped[3], counts.Meshes, counts.Failures);
+            "level 1 {}, 2 {}, 3 {}; instanced draws drawn simplified at "
+            "level 1 {}, 2 {}, 3 {}; {} meshes kept, {} not simplified.", counts.Asked[0], counts.Asked[1], counts.Asked[2], counts.Asked[3], counts.Swapped[1],
+            counts.Swapped[2], counts.Swapped[3], counts.Instanced[1], counts.Instanced[2], counts.Instanced[3], counts.Meshes, counts.Failures);
 
         for (const GhostLodMeshNote& note : m_GhostLod.TakeNotes())
         {
@@ -543,10 +544,10 @@ namespace Engine::Render::DrawCapture::System
             fallbacks += std::format("{}{} x {}", fallbacks.empty() ? "" : "; ", GhostInstancing::DescribeFallback(static_cast<InstanceFallback>(reason)), counts.Fallbacks[reason]);
         }
 
-        m_Log.Message("[EntryInjectionService] INFO: Instanced ghosts in this window: {} groups drawn as one with {} objects, {} objects drawn one by one; {} draws "
+        m_Log.Message("[EntryInjectionService] INFO: Instanced ghosts in this window: {} groups drawn as one (G0 {}, G1 {}, G2 {}, G3 {}) with {} objects, {} objects drawn one by one; {} draws "
             "of first objects, {} made instanced in {} batches that drew {} objects, {} palette rows moved from the first object, {:.1f} MB of palettes written; "
             "definitions instanced {}, drawn one by one {}; {} shader variants, {} refused; {} game shaders kept, {} not kept, CreateVertexShader {}; draws "
-            "drawn alone: {}.", counts.Groups, counts.GroupObjects, counts.SingleObjects, counts.TemplateDraws, counts.InstancedDraws, counts.Batches,
+            "drawn alone: {}.", counts.Groups, counts.GroupsByLevel[0], counts.GroupsByLevel[1], counts.GroupsByLevel[2], counts.GroupsByLevel[3], counts.GroupObjects, counts.SingleObjects, counts.TemplateDraws, counts.InstancedDraws, counts.Batches,
             counts.InstancesDrawn, counts.MovedRows, static_cast<double>(counts.CopiedBytes) / (1024.0 * 1024.0), counts.TagsWorking, counts.TagsFailing,
             counts.Variants, counts.VariantsRefused, counts.ShadersKept, counts.ShadersDropped, counts.IsShaderHooked ? "hooked" : "not hooked",
             fallbacks.empty() ? "none" : fallbacks);
@@ -1407,7 +1408,18 @@ namespace Engine::Render::DrawCapture::System
         const bool isInstancing{ m_Store.IsInstancing() && this->IsRenderThread() && m_SharedPalette != k_NoPalette };
         const float cellSize{ m_Store.GetInstanceCellSize() };
 
-        // Draws one object with the engine. In a group (Probe or Instance) its draws go to GhostInstancing and the own LOD is not used.
+        // The level of the own LOD of an object from its effective distance (like the far parts), 0 when the own LOD is off.
+        const auto levelOf = [&](std::size_t slot) -> std::uint8_t
+        {
+            if (!lodCamera) return 0;
+
+            const Vec3& root{ m_FakeRoots[slot] };
+            const float distance{ EntryInjectionService::DistanceToCamera({ root.X, root.Y, root.Z }, *lodCamera) };
+            return GhostLod::ChooseLevel(EntryInjectionService::EffectiveDistance(distance, lodCamera->M11, k_FarPartReferenceFocal), lodLimits);
+        };
+
+        // Draws one object with the engine. In a group (Probe or Instance) its draws go to GhostInstancing, which takes the level from here, and the scope of
+        // GhostLod stays closed.
         // return: For a Probe, whether the definition can be instanced.
         const auto drawSlot = [&](std::size_t slot, InstanceMode mode, std::span<const InstanceMember> members) -> bool
         {
@@ -1431,18 +1443,13 @@ namespace Engine::Render::DrawCapture::System
             WriteValue<float>(scale + sizeof(float), ReadValue<float>(renderState + k_RenderStateScaleOffset + sizeof(float)));
 
             const ModelDrawOptions options{ EntryInjectionService::BuildOptions(entry[k_EntryDrawFlagsOffset], flags, pass) };
-            std::uint8_t level{ 0 };
-            if (lodCamera && mode == InstanceMode::None)
-            {
-                const Vec3& root{ m_FakeRoots[slot] };
-                const float distance{ EntryInjectionService::DistanceToCamera({ root.X, root.Y, root.Z }, *lodCamera) };
-                level = GhostLod::ChooseLevel(EntryInjectionService::EffectiveDistance(distance, lodCamera->M11, k_FarPartReferenceFocal), lodLimits);
-            }
+            // The check of a definition (Probe) draws the full mesh.
+            const std::uint8_t level{ mode == InstanceMode::Probe ? std::uint8_t{ 0 } : levelOf(slot) };
 
             const bool isGrouped{ mode != InstanceMode::None };
             const bool isScoped{ !isGrouped && lodCamera };
             if (isScoped) m_GhostLod.Begin(level);
-            if (isGrouped) m_GhostInstancing.Begin(mode, m_FakeTags[slot], members);
+            if (isGrouped) m_GhostInstancing.Begin(mode, m_FakeTags[slot], members, level, &m_GhostLod);
             renderModel(entry, &options, 0, flags, static_cast<std::int32_t>(pass), k_ModelRenderExtra);
             const bool isWorking{ isGrouped && m_GhostInstancing.End() };
             if (isScoped) m_GhostLod.End();
@@ -1486,7 +1493,8 @@ namespace Engine::Render::DrawCapture::System
                     continue;
                 }
 
-                const InstanceGroupKey key{ .DefinitionTag = m_FakeTags[slot], .Team = m_FakeTeams[slot], .Cell = GhostInstancing::MakeCell(m_FakeRoots[slot], cellSize) };
+                const InstanceGroupKey key{ .DefinitionTag = m_FakeTags[slot], .Team = m_FakeTeams[slot], .Cell = GhostInstancing::MakeCell(m_FakeRoots[slot], cellSize),
+                    .Level = levelOf(slot) };
                 std::vector<std::uint32_t>& group{ m_InstanceGroups[key] };
                 if (group.empty()) m_InstanceOrder.push_back(key);
                 group.push_back(slot);
@@ -1517,7 +1525,7 @@ namespace Engine::Render::DrawCapture::System
 
                 drawSlot(group.front(), InstanceMode::Instance, m_InstanceMembers);
                 drawn += static_cast<std::uint32_t>(group.size() - 1);
-                m_GhostInstancing.CountGroup(group.size());
+                m_GhostInstancing.CountGroup(group.size(), key.Level);
             }
             m_GhostInstancing.CountSingles(singles);
         }

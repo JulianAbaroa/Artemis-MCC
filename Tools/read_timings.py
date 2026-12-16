@@ -31,6 +31,8 @@ GPU = re.compile(
     + ", ".join(f"{name} {PASS.format(name)}" for name in ("albedo", "color"))
 )
 GPU_NONE = re.compile(r"GPU of the ghosts: no frame answered in this window \((?P<discarded>\d+) discarded(?P<thread>, not on the thread of Present)?\)")
+GROUPS = re.compile(r"Instanced ghosts in this window: (?P<groups>\d+) groups drawn as one \(G0 (?P<g0>\d+), G1 (?P<g1>\d+), G2 (?P<g2>\d+), G3 (?P<g3>\d+)\)")
+LOD_DRAWS = re.compile(r"Own LOD of the ghosts in this window: .*?instanced draws drawn simplified at level 1 (?P<i1>\d+), 2 (?P<i2>\d+), 3 (?P<i3>\d+)")
 SETTINGS = re.compile(r"Ghost settings: (?P<settings>.*)\.\s*$")
 STARTED = re.compile(r"Measurement started: label '(?P<label>[^']*)', ghost counts (?P<counts>[\d ]+), (?P<runs>\d+) runs, copy spacing (?P<spacing>[\d.]+) wu")
 MEASURED = re.compile(r"Measurement step (?P<step>\d+) of (?P<steps>\d+) measured from here: (?P<made>\d+) ghosts made, label '(?P<label>[^']*)'")
@@ -60,6 +62,8 @@ class Step:
     gpu: list = field(default_factory=list)
     gpu_empty: int = 0
     gpu_note: str = ""
+    groups: list = field(default_factory=list)
+    lod_draws: list = field(default_factory=list)
 
     def ghost_count(self) -> int:
         if not self.cpu:
@@ -104,7 +108,11 @@ def read_log(path: str) -> tuple:
             target = current if current else (runs[-1] if runs else None)
             if target is None:
                 continue
-            if match := GPU.search(text):
+            if match := GROUPS.search(text):
+                target.groups.append(match.groupdict())
+            elif match := LOD_DRAWS.search(text):
+                target.lod_draws.append(match.groupdict())
+            elif match := GPU.search(text):
                 target.gpu.append(match.groupdict())
             elif match := GPU_NONE.search(text):
                 target.gpu_empty += 1
@@ -155,6 +163,17 @@ def print_steps(steps: list, show_step: bool) -> None:
         if step.gpu_empty or step.gpu_note:
             where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"
             print(f"GPU without answer in {step.gpu_empty} lines of {where}{', ' + step.gpu_note if step.gpu_note else ''}.")
+    for step in steps:
+        if not step.groups and not step.lod_draws:
+            continue
+        where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"
+        text = []
+        if step.groups:
+            text.append("groups per window " + " ".join(f"G{level} {sum(int(line[f'g{level}']) for line in step.groups) / len(step.groups):.1f}" for level in range(4)))
+        if step.lod_draws:
+            text.append("instanced draws simplified per window " + " ".join(
+                f"L{level} {sum(int(line[f'i{level}']) for line in step.lod_draws) / len(step.lod_draws):.0f}" for level in (1, 2, 3)))
+        print(f"Instancing of {where}: " + ", ".join(text) + ".")
     for step in steps:
         if step.gpu:
             where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"

@@ -124,6 +124,7 @@
     <Compile Include="Tools\Tests\test_ctf.py" />
     <Compile Include="Tools\Tests\test_theater_index.py" />
     <Compile Include="Tools\Tests\test_pose_check.py" />
+    <Compile Include="Tools\Tests\test_read_timings.py" />
     <Compile Include="Tools\Tests\test_ctf_golden.py" />
     <Compile Include="Tools\Tests\test_generators.py" />
     <Compile Include="Tools\Tests\test_generate_icons.py" />

@@ -14,6 +14,7 @@ namespace
     using Microsoft::WRL::ComPtr;
 
     using Engine::Render::DrawCapture::Type::GhostLodCounts;
+    using Engine::Render::DrawCapture::Type::GhostLodDraw;
     using Engine::Render::DrawCapture::Type::GhostLodKey;
     using Engine::Render::DrawCapture::Type::GhostLodLimits;
     using Engine::Render::DrawCapture::Type::GhostLodMesh;
@@ -80,11 +81,25 @@ namespace Engine::Render::DrawCapture::System
 
     auto GhostLod::Draw(ID3D11DeviceContext* context, std::uint8_t level, UINT indexCount, UINT startIndex, INT baseVertex, DrawIndexedFunction original) -> bool
     {
+        const std::optional<GhostLodDraw> draw{ this->ResolveLevel(context, level, indexCount, startIndex, baseVertex) };
+        if (!draw) return false;
+
+        // A level simplified to nothing draws nothing.
+        if (draw->Count == 0) return true;
+
+        GhostLod::DrawWith(context, *draw, [&](UINT count) { original(context, count, 0, baseVertex); });
+        return true;
+    }
+
+    auto GhostLod::ResolveLevel(ID3D11DeviceContext* context, std::uint8_t level, UINT indexCount, UINT startIndex, INT baseVertex) -> std::optional<GhostLodDraw>
+    {
+        if (context == nullptr || level == 0 || level > k_GhostLodLevels) return std::nullopt;
+
         ComPtr<ID3D11Buffer> indexBuffer{};
         DXGI_FORMAT indexFormat{ DXGI_FORMAT_UNKNOWN };
         UINT indexOffset{ 0 };
         context->IAGetIndexBuffer(indexBuffer.GetAddressOf(), &indexFormat, &indexOffset);
-        if (indexBuffer == nullptr || indexFormat != DXGI_FORMAT_R16_UINT) return false;
+        if (indexBuffer == nullptr || indexFormat != DXGI_FORMAT_R16_UINT) return std::nullopt;
 
         const GhostLodKey key{ .IndexBuffer = reinterpret_cast<std::uintptr_t>(indexBuffer.Get()), .IndexOffset = indexOffset, .Start = startIndex,
             .Count = indexCount, .BaseVertex = baseVertex };
@@ -92,7 +107,7 @@ namespace Engine::Render::DrawCapture::System
         auto found{ m_Meshes.find(key) };
         if (found == m_Meshes.end())
         {
-            if (m_Meshes.size() >= k_GhostLodMaxMeshes) return false;
+            if (m_Meshes.size() >= k_GhostLodMaxMeshes) return std::nullopt;
 
             GhostLodMeshNote note{};
             GhostLodMesh mesh{ this->Build(context, indexBuffer.Get(), indexOffset, indexCount, startIndex, baseVertex, note) };
@@ -103,21 +118,36 @@ namespace Engine::Render::DrawCapture::System
 
         const GhostLodMesh& mesh{ found->second };
         const std::size_t index{ static_cast<std::size_t>(level) - 1 };
-        if (mesh.SourceIndices == nullptr) return false;
+        if (mesh.SourceIndices == nullptr) return std::nullopt;
 
-        // A level simplified to nothing draws nothing.
-        if (mesh.Counts[index] == 0) return true;
+        if (mesh.Counts[index] == 0) return GhostLodDraw{};
 
         D3D11_PRIMITIVE_TOPOLOGY topology{ D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED };
         context->IAGetPrimitiveTopology(&topology);
-        if (topology != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP) return false;
+        if (topology != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP) return std::nullopt;
 
-        context->IASetIndexBuffer(mesh.Levels[index].Get(), DXGI_FORMAT_R16_UINT, 0);
+        return GhostLodDraw{ .Indices = mesh.Levels[index].Get(), .Count = mesh.Counts[index] };
+    }
+
+    auto GhostLod::DrawWith(ID3D11DeviceContext* context, const GhostLodDraw& draw, const std::function<void(UINT)>& drawIt) -> void
+    {
+        ComPtr<ID3D11Buffer> indexBuffer{};
+        DXGI_FORMAT indexFormat{ DXGI_FORMAT_UNKNOWN };
+        UINT indexOffset{ 0 };
+        context->IAGetIndexBuffer(indexBuffer.GetAddressOf(), &indexFormat, &indexOffset);
+        D3D11_PRIMITIVE_TOPOLOGY topology{ D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED };
+        context->IAGetPrimitiveTopology(&topology);
+
+        context->IASetIndexBuffer(draw.Indices, DXGI_FORMAT_R16_UINT, 0);
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        original(context, mesh.Counts[index], 0, baseVertex);
+        drawIt(draw.Count);
         context->IASetPrimitiveTopology(topology);
         context->IASetIndexBuffer(indexBuffer.Get(), indexFormat, indexOffset);
-        return true;
+    }
+
+    auto GhostLod::CountInstanced(std::uint8_t level) -> void
+    {
+        ++m_Counts.Instanced[(std::min)(level, static_cast<std::uint8_t>(k_GhostLodLevels))];
     }
 
     auto GhostLod::Build(ID3D11DeviceContext* context, ID3D11Buffer* indexBuffer, UINT indexOffset, UINT indexCount, UINT startIndex, INT baseVertex,

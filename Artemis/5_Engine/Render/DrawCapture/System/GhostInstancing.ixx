@@ -5,6 +5,8 @@ module;
 
 export module Engine.Render.DrawCapture.System:GhostInstancing;
 
+import :GhostLod;
+
 import Common.Math.Type;
 import Engine.Render.DrawCapture.Type;
 import std;
@@ -95,7 +97,10 @@ export namespace Engine::Render::DrawCapture::System
         static auto TryDraw(ID3D11DeviceContext* context, UINT indexCount, UINT startIndex, INT baseVertex) -> bool;
 
         // Opens the group of the draws of its first object on this thread (members[0] is that object, the engine draws it with its palette in the slot).
-        auto Begin(InstanceMode mode, std::uint32_t definitionTag, std::span<const InstanceMember> members) -> void;
+        // param level: The level of the own LOD of the whole group (0 = the mesh of the engine). In a group of Instance at level 1 or more each instanced draw
+        // uses the simplified mesh of that level from lod, and a draw whose mesh cannot be had is drawn with the mesh of the engine, without failing the definition.
+        // param lod: The own LOD to take the meshes from, or null.
+        auto Begin(InstanceMode mode, std::uint32_t definitionTag, std::span<const InstanceMember> members, std::uint8_t level, GhostLod* lod) -> void;
 
         // Closes the group. After a Probe, notes whether the definition works (a Probe that saw no draw leaves it unknown).
         // return: For a Probe, whether every draw of the first object can be instanced (and there was one). False otherwise.
@@ -104,8 +109,8 @@ export namespace Engine::Render::DrawCapture::System
         // return: What is known of the definition.
         auto GetState(std::uint32_t definitionTag) const -> InstanceTagState;
 
-        // Counts a group drawn as one, and objects drawn one by one.
-        auto CountGroup(std::size_t objects) -> void;
+        // Counts a group drawn as one (at its level of the own LOD), and objects drawn one by one.
+        auto CountGroup(std::size_t objects, std::uint8_t level) -> void;
         auto CountSingles(std::size_t objects) -> void;
 
         // A device other than the one of the ring buffer and the variants lets them go.
@@ -150,6 +155,9 @@ export namespace Engine::Render::DrawCapture::System
         InstanceMode m_Mode{ InstanceMode::None };
         std::uint32_t m_Tag{ 0 };
         std::vector<InstanceMember> m_Members{};
+        // The level of the own LOD of the open group and where its meshes come from (identity only for the pointer, owned by EntryInjectionService).
+        std::uint8_t m_Level{ 0 };
+        GhostLod* m_Lod{ nullptr };
         std::array<InstanceCapture, k_MaxCapturedPalettes> m_Captured{};
         std::size_t m_CapturedCount{ 0 };
         bool m_IsEmitting{ false };

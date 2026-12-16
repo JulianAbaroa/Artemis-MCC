@@ -1,0 +1,43 @@
+"""
+test_read_timings.py
+Tests of Tools/read_timings.py: the lines of the log it reads (the GPU of the two passes of the ghosts, the instanced groups by level of the own LOD and the
+instanced draws simplified) and the steps it prints.
+"""
+import read_timings
+
+GPU_PASS = "{0} ms 100 vertices 50 triangles 10 vs 20 ps"
+GPU_LINE = ("[EntryInjectionService] INFO: GPU of the ghosts per frame over 4 frames (1 discarded): frame 16.50 ms, albedo " + GPU_PASS.format("2.000")
+            + ", color " + GPU_PASS.format("3.000") + ".")
+GROUPS_LINE = ("[EntryInjectionService] INFO: Instanced ghosts in this window: 12 groups drawn as one (G0 3, G1 4, G2 5, G3 0) with 90 objects, "
+               "2 objects drawn one by one; 5 draws.")
+LOD_LINE = ("[EntryInjectionService] INFO: Own LOD of the ghosts in this window: draws asked at level 0 1, 1 2, 2 3, 3 4; drawn simplified at level "
+            "1 1, 2 2, 3 3; instanced draws drawn simplified at level 1 5, 2 6, 3 7; 4 meshes kept, 0 not simplified.")
+
+
+def test_gpu_line_has_only_albedo_and_color():
+    match = read_timings.GPU.search(GPU_LINE)
+    assert match is not None
+    assert float(match["albedo"]) == 2.0 and float(match["color"]) == 3.0
+    assert read_timings.PASSES == ("albedo", "color")
+
+
+def test_instanced_groups_and_draws_by_level():
+    groups = read_timings.GROUPS.search(GROUPS_LINE)
+    assert groups is not None and [int(groups[f"g{level}"]) for level in range(4)] == [3, 4, 5, 0]
+    draws = read_timings.LOD_DRAWS.search(LOD_LINE)
+    assert draws is not None and [int(draws[f"i{level}"]) for level in (1, 2, 3)] == [5, 6, 7]
+
+
+def test_log_without_the_old_lod_sample_still_reads(tmp_path):
+    log = tmp_path / "Artemis.txt"
+    lines = [
+        "2026-12-16 10:00:00 [Theater] INFO: Measurement started: label 'a', ghost counts 8, 1 runs, copy spacing 1.0 wu",
+        "2026-12-16 10:00:01 [Theater] INFO: Measurement step 1 of 1 measured from here: 8 ghosts made, label 'a'",
+        "2026-12-16 10:00:02 " + GROUPS_LINE,
+        "2026-12-16 10:00:02 " + LOD_LINE,
+        "2026-12-16 10:00:02 " + GPU_LINE,
+    ]
+    log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    measured, _ = read_timings.read_log(str(log))
+    assert len(measured) == 1
+    assert len(measured[0].groups) == 1 and len(measured[0].lod_draws) == 1 and len(measured[0].gpu) == 1

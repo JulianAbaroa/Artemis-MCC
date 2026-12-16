@@ -1292,6 +1292,8 @@ export namespace Engine::Render::DrawCapture::Type
     {
         std::array<std::uint64_t, k_GhostLodLevels + 1> Asked{};
         std::array<std::uint64_t, k_GhostLodLevels + 1> Swapped{};
+        // The instanced draws drawn with a simplified mesh at each level.
+        std::array<std::uint64_t, k_GhostLodLevels + 1> Instanced{};
         std::uint32_t Meshes{ 0 };
         std::uint32_t Failures{ 0 };
     };
@@ -1322,6 +1324,14 @@ export namespace Engine::Render::DrawCapture::Type
 
             return hash;
         }
+    };
+
+    // One draw of the engine at a level of the own LOD: the index buffer of the level (a triangle list, held by GhostLod) and its index count. Count 0 means the
+    // level draws nothing.
+    struct GhostLodDraw
+    {
+        ID3D11Buffer* Indices{ nullptr };
+        UINT Count{ 0 };
     };
 
     // The simplified meshes of one draw: an index buffer per level (a triangle list over the vertices of the engine) with its index count, and the buffers of
@@ -1449,12 +1459,13 @@ export namespace Engine::Render::DrawCapture::Type
         auto operator==(const InstanceCell&) const -> bool = default;
     };
 
-    // The key of a group: objects of one definition, one team and one cell are drawn as one.
+    // The key of a group: objects of one definition, one team, one cell and one level of the own LOD are drawn as one.
     struct InstanceGroupKey
     {
         std::uint32_t DefinitionTag{ 0 };
         std::uint8_t Team{ k_NoTeam };
         InstanceCell Cell{};
+        std::uint8_t Level{ 0 };
 
         auto operator==(const InstanceGroupKey&) const -> bool = default;
     };
@@ -1474,6 +1485,7 @@ export namespace Engine::Render::DrawCapture::Type
             mix(static_cast<std::uint32_t>(key.Cell.X));
             mix(static_cast<std::uint32_t>(key.Cell.Y));
             mix(static_cast<std::uint32_t>(key.Cell.Z));
+            mix(key.Level);
             return static_cast<std::size_t>(hash);
         }
     };
@@ -1483,6 +1495,8 @@ export namespace Engine::Render::DrawCapture::Type
     struct GhostInstanceCounts
     {
         std::uint64_t Groups{ 0 };
+        // The groups drawn as one at each level of the own LOD (0 = the mesh of the engine), which add up to Groups.
+        std::array<std::uint64_t, k_GhostLodLevels + 1> GroupsByLevel{};
         std::uint64_t GroupObjects{ 0 };
         std::uint64_t SingleObjects{ 0 };
         std::uint64_t TemplateDraws{ 0 };

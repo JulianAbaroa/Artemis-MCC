@@ -27,6 +27,7 @@ export namespace Engine::Render::DrawCapture::System
     private:
         using DrawIndexedFunction = Engine::Render::DrawCapture::Type::DrawIndexedFunction;
         using GhostLodCounts = Engine::Render::DrawCapture::Type::GhostLodCounts;
+        using GhostLodDraw = Engine::Render::DrawCapture::Type::GhostLodDraw;
         using GhostLodKey = Engine::Render::DrawCapture::Type::GhostLodKey;
         using GhostLodKeyHash = Engine::Render::DrawCapture::Type::GhostLodKeyHash;
         using GhostLodLimits = Engine::Render::DrawCapture::Type::GhostLodLimits;
@@ -47,6 +48,19 @@ export namespace Engine::Render::DrawCapture::System
         // The DrawIndexed detour calls it before the original: inside a scope of level 1 or more, draws with the simplified mesh of the level.
         // return: Whether the draw was made here (the original must not run then).
         static auto TryDraw(ID3D11DeviceContext* context, UINT indexCount, UINT startIndex, INT baseVertex, DrawIndexedFunction original) -> bool;
+
+        // Finds or makes the simplified mesh of the draw the engine is about to make (the index buffer and the topology are the ones bound now) and gives its
+        // level.
+        // return: The mesh of the level, with Count 0 when the level draws nothing, or nothing when the draw keeps the mesh of the engine (level 0, an index buffer
+        // that is not 16-bit, a topology that is not a strip, a mesh that could not be made).
+        auto ResolveLevel(ID3D11DeviceContext* context, std::uint8_t level, UINT indexCount, UINT startIndex, INT baseVertex) -> std::optional<GhostLodDraw>;
+
+        // Binds the index buffer of the level and the triangle list topology, calls drawIt with the index count, and puts the index buffer and topology of the
+        // engine back.
+        static auto DrawWith(ID3D11DeviceContext* context, const GhostLodDraw& draw, const std::function<void(UINT)>& drawIt) -> void;
+
+        // Counts one instanced draw drawn with the mesh of the level.
+        auto CountInstanced(std::uint8_t level) -> void;
 
         // A device other than the one of the meshes lets them go.
         auto OnDevice(ID3D11Device* device) -> void;

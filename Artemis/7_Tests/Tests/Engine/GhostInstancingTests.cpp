@@ -143,20 +143,24 @@ TEST(GhostInstancingTests, TheCellOfARootIsRoundedDownAndASizeOfZeroIsOneCell)
     EXPECT_EQ(GhostInstancing::MakeCell(Vec3{ .X = 5.0f }, -3.0f), (InstanceCell{}));
 }
 
-TEST(GhostInstancingTests, GroupKeysDifferByDefinitionTeamAndCell)
+TEST(GhostInstancingTests, GroupKeysDifferByDefinitionTeamCellAndLevel)
 {
     const InstanceGroupKey key{ .DefinitionTag = 0xE1234, .Team = 0, .Cell = { .X = 1, .Y = 2, .Z = 3 } };
     InstanceGroupKey otherTeam{ key };
     otherTeam.Team = 1;
     InstanceGroupKey otherCell{ key };
     otherCell.Cell.Z = 4;
+    InstanceGroupKey otherLevel{ key };
+    otherLevel.Level = 2;
 
     EXPECT_EQ(key, InstanceGroupKey(key));
     EXPECT_NE(key, otherTeam);
     EXPECT_NE(key, otherCell);
+    EXPECT_NE(key, otherLevel);
     const InstanceGroupKeyHash hash{};
     EXPECT_NE(hash(key), hash(otherTeam));
     EXPECT_NE(hash(key), hash(otherCell));
+    EXPECT_NE(hash(key), hash(otherLevel));
 }
 
 TEST(GhostInstancingTests, InstancingIsOffByDefaultAndTheCellSizeIsClamped)
@@ -182,7 +186,7 @@ TEST(GhostInstancingTests, AGroupWithNoDrawLeavesItsDefinitionUnknown)
 
     const std::vector<std::uint8_t> palette{ MakePalette(4, 0.5f) };
     const std::array<Engine::Render::DrawCapture::Type::InstanceMember, 2> members{ { { .Palette = &palette }, { .Palette = &palette } } };
-    instancing.Begin(Engine::Render::DrawCapture::Type::InstanceMode::Probe, 0xABC, members);
+    instancing.Begin(Engine::Render::DrawCapture::Type::InstanceMode::Probe, 0xABC, members, 0, nullptr);
     EXPECT_FALSE(instancing.End());
     EXPECT_EQ(instancing.GetState(0xABC), Engine::Render::DrawCapture::Type::InstanceTagState::Unknown);
     EXPECT_TRUE(instancing.TakeNotes().empty());

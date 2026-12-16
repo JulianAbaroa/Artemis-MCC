@@ -17,6 +17,7 @@ namespace
 
     using Common::Math::Type::Vec3;
     using Engine::Render::DrawCapture::Type::GhostInstanceCounts;
+    using Engine::Render::DrawCapture::Type::GhostLodDraw;
     using Engine::Render::DrawCapture::Type::InstanceCell;
     using Engine::Render::DrawCapture::Type::InstanceFallback;
     using Engine::Render::DrawCapture::Type::InstanceMember;
@@ -26,6 +27,7 @@ namespace
     using Engine::Render::DrawCapture::Type::PaletteRowMatch;
 
     using Engine::Render::DrawCapture::Type::k_ConstantAlignmentFloat4s;
+    using Engine::Render::DrawCapture::Type::k_GhostLodLevels;
     using Engine::Render::DrawCapture::Type::k_InstancePaletteFloat4s;
     using Engine::Render::DrawCapture::Type::k_InstanceRingBytes;
     using Engine::Render::DrawCapture::Type::k_NoPaletteRow;
@@ -207,9 +209,11 @@ namespace Engine::Render::DrawCapture::System
         }
     }
 
-    auto GhostInstancing::Begin(InstanceMode mode, std::uint32_t definitionTag, std::span<const InstanceMember> members) -> void
+    auto GhostInstancing::Begin(InstanceMode mode, std::uint32_t definitionTag, std::span<const InstanceMember> members, std::uint8_t level, GhostLod* lod) -> void
     {
         m_Mode = mode;
+        m_Level = level;
+        m_Lod = lod;
         m_Tag = definitionTag;
         m_Members.assign(members.begin(), members.end());
         for (Engine::Render::DrawCapture::Type::InstanceCapture& capture : m_Captured)
@@ -234,6 +238,8 @@ namespace Engine::Render::DrawCapture::System
         const InstanceMode mode{ m_Mode };
         m_Mode = InstanceMode::None;
         m_Members.clear();
+        m_Level = 0;
+        m_Lod = nullptr;
         if (mode != InstanceMode::Probe) return false;
 
         // A group whose first object made no draw here (the engine left it out, or drew it another way) says nothing: the definition is checked again later.
@@ -257,9 +263,10 @@ namespace Engine::Render::DrawCapture::System
         return found != m_Tags.end() ? found->second : InstanceTagState::Unknown;
     }
 
-    auto GhostInstancing::CountGroup(std::size_t objects) -> void
+    auto GhostInstancing::CountGroup(std::size_t objects, std::uint8_t level) -> void
     {
         ++m_Counts.Groups;
+        ++m_Counts.GroupsByLevel[(std::min)(level, static_cast<std::uint8_t>(k_GhostLodLevels))];
         m_Counts.GroupObjects += objects;
     }
 
@@ -593,6 +600,19 @@ namespace Engine::Render::DrawCapture::System
             return false;
         }
 
+        // The own LOD: the mesh of the level for every draw of the group. A mesh that cannot be had leaves the draw with the mesh of the engine (not a failure).
+        std::optional<GhostLodDraw> lodDraw{};
+        if (m_Level > 0 && m_Lod != nullptr)
+        {
+            lodDraw = m_Lod->ResolveLevel(context, m_Level, indexCount, startIndex, baseVertex);
+            if (lodDraw)
+            {
+                m_Lod->CountInstanced(m_Level);
+                // A level simplified to nothing draws nothing.
+                if (lodDraw->Count == 0) return true;
+            }
+        }
+
         if (m_Ring == nullptr)
         {
             D3D11_BUFFER_DESC desc{};
@@ -655,7 +675,14 @@ namespace Engine::Render::DrawCapture::System
             UINT window{ k_InstancePaletteFloat4s };
             context1->VSSetConstantBuffers1(k_PaletteSlot, 1, &ring, &first, &window);
             context->VSSetShader(variant.Shader, nullptr, 0);
-            context->DrawIndexedInstanced(indexCount, count, startIndex, baseVertex, 0);
+            if (lodDraw)
+            {
+                GhostLod::DrawWith(context, *lodDraw, [&](UINT lodCount) { context->DrawIndexedInstanced(lodCount, count, 0, baseVertex, 0); });
+            }
+            else
+            {
+                context->DrawIndexedInstanced(indexCount, count, startIndex, baseVertex, 0);
+            }
 
             const std::uint32_t used{ count * step };
             m_RingNext += (used + k_ConstantAlignmentFloat4s - 1) / k_ConstantAlignmentFloat4s * k_ConstantAlignmentFloat4s;
