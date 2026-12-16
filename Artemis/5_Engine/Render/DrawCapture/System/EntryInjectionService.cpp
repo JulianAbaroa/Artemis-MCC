@@ -78,6 +78,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_FakeObjectSalt;
     using Engine::Render::DrawCapture::Type::k_FakePoolCapacity;
     using Engine::Render::DrawCapture::Type::k_MaxFakeObjects;
+    using Engine::Render::DrawCapture::Type::k_NoTableIndex;
     using Engine::Render::DrawCapture::Type::k_UnitKindMask;
     using Engine::Render::DrawCapture::Type::k_TeamColors;
     using Engine::Render::DrawCapture::Type::TeamColor;
@@ -550,14 +551,18 @@ namespace Engine::Render::DrawCapture::System
         }
 
         m_Log.Message("[EntryInjectionService] INFO: Instanced ghosts in this window: {} groups drawn as one (G0 {}, G1 {}, G2 {}, G3 {}) with {} objects, {} objects drawn one by one; {} draws "
-            "of first objects, {} made instanced in {} batches that drew {} objects, {} palette rows copied from the first object, {:.1f} MB of palettes written; "
+            "of first objects, {} made instanced in {} batches that drew {} objects, {} palette rows copied from the first object, {:.1f} MB of palettes uploaded once per frame ({} objects, {:.3f} ms of cpu per frame over {} frames), "
+            "{} rows built on the gpu in {} dispatches, map cache {} hits {} misses; "
             "definitions instanced {}, drawn one by one {}; {} shader variants, {} refused; {} game shaders kept, {} not kept, CreateVertexShader {}; draws "
-            "drawn alone: {}.", counts.Groups, counts.GroupsByLevel[0], counts.GroupsByLevel[1], counts.GroupsByLevel[2], counts.GroupsByLevel[3], counts.GroupObjects, counts.SingleObjects, counts.TemplateDraws, counts.InstancedDraws, counts.Batches,
-            counts.InstancesDrawn, counts.LeadRows, static_cast<double>(counts.CopiedBytes) / (1024.0 * 1024.0), counts.TagsWorking, counts.TagsFailing,
+            "drawn alone or rows built on the cpu: {}.", counts.Groups, counts.GroupsByLevel[0], counts.GroupsByLevel[1], counts.GroupsByLevel[2], counts.GroupsByLevel[3], counts.GroupObjects, counts.SingleObjects, counts.TemplateDraws, counts.InstancedDraws, counts.Batches,
+            counts.InstancesDrawn, counts.LeadRows, static_cast<double>(counts.UploadedBytes) / (1024.0 * 1024.0), counts.UploadedObjects,
+            counts.UploadMilliseconds / static_cast<double>((std::max<std::uint64_t>)(counts.UploadFrames, 1)), counts.UploadFrames, counts.RowsBuilt, counts.Dispatches,
+            counts.MapHits, counts.MapMisses, counts.TagsWorking, counts.TagsFailing,
             counts.Variants, counts.VariantsRefused, counts.ShadersKept, counts.ShadersDropped, counts.IsShaderHooked ? "hooked" : "not hooked",
             fallbacks.empty() ? "none" : fallbacks);
 
         for (const std::string& note : m_GhostInstancing.TakeNotes()) m_Log.Message("[EntryInjectionService] INFO: Instanced ghosts, {}.", note);
+        for (const std::string& warning : m_GhostInstancing.TakeWarnings()) m_Log.Message("[EntryInjectionService] WARNING: Instanced ghosts, {}.", warning);
     }
 
     auto EntryInjectionService::FormatSettings() const -> std::string
@@ -1461,6 +1466,8 @@ namespace Engine::Render::DrawCapture::System
             m_PlanLodCamera = m_FramePlan.IsUsingLod ? m_PlanCamera : std::nullopt;
             m_FramePlan.Culled = decideSlots(m_PlanCamera, m_PlanLodCamera, m_FramePlan.LodLimits, m_FramePlan.CellSize, m_FramePlan.Slots);
             GhostInstancing::BuildPlan(m_FramePlan, [&](std::uint32_t tag) { return m_GhostInstancing.GetState(tag); });
+            // The palettes of the objects of the groups that are drawn as one go to the GPU once for the frame, for every pass of it.
+            m_GhostInstancing.PrepareFrame(m_RenderStore.GetContext(), m_FramePlan, m_FakePalettes);
             m_FramePlan.Frame = m_Frame;
             m_FramePlan.IsBuilt = true;
         }
@@ -1532,7 +1539,13 @@ namespace Engine::Render::DrawCapture::System
                 }
 
                 m_InstanceMembers.clear();
-                for (const std::uint32_t slot : group) m_InstanceMembers.push_back(InstanceMember{ .Palette = &m_FakePalettes[slot].Bytes, .Root = m_FakeRoots[slot], .Team = m_FakeTeams[slot], .Slot = slot });
+                std::uint32_t tableIndex{ planned.TableStart };
+                for (const std::uint32_t slot : group)
+                {
+                    m_InstanceMembers.push_back(InstanceMember{ .Palette = &m_FakePalettes[slot].Bytes, .Root = m_FakeRoots[slot], .Team = m_FakeTeams[slot], .Slot = slot,
+                        .TableIndex = planned.Action == GhostGroupAction::Instance ? tableIndex : k_NoTableIndex });
+                    ++tableIndex;
+                }
 
                 // The first group of a definition checks it: its first object is drawn while its draws are tried, then the others are drawn one by one.
                 if (planned.Action == GhostGroupAction::Probe)

@@ -57,13 +57,24 @@ export namespace Engine::Render::DrawCapture::System
     // object, so the same rows are copied from the palette of each other object. A row that is not found is the row of the first object (the real objects
     // have zeros there). A definition is checked once (Probe): its first group is drawn one by one while the draws of its first object are tried. If one of them cannot
     // be instanced the definition stays drawn one by one. A draw that fails later is drawn alone (the others miss it in that frame) and counted.
+    // GR5 (R3 on the CPU): the palettes of the objects of the groups are uploaded once per frame (PrepareFrame) and the rows of each draw are built by a compute
+    // shader in a work buffer, copied to a ring of constants (a default buffer) at the place of each batch. The map of a draw (where each of its rows is in the
+    // palette of an object) is kept by definition, draw, size and shader and checked against the constants of the first object each time. If the compute shader or
+    // the copy do not work (checked once with known data) the rows are built on the CPU as before.
     // note: Render thread only (the group is per thread), immediate context of the game. The vertex shader and the palette binding of the engine are put back
-    // after each instanced draw.
+    // after each instanced draw, and so is the compute state.
     class GhostInstancing
     {
     private:
         using DrawIndexedFunction = Engine::Render::DrawCapture::Type::DrawIndexedFunction;
+        using FakePalette = Engine::Render::DrawCapture::Type::FakePalette;
         using GhostInstanceCounts = Engine::Render::DrawCapture::Type::GhostInstanceCounts;
+        using GhostGpuState = Engine::Render::DrawCapture::Type::GhostGpuState;
+        using GhostMapEntry = Engine::Render::DrawCapture::Type::GhostMapEntry;
+        using GhostMapKey = Engine::Render::DrawCapture::Type::GhostMapKey;
+        using GhostPaletteEntry = Engine::Render::DrawCapture::Type::GhostPaletteEntry;
+        using GhostPaletteUpload = Engine::Render::DrawCapture::Type::GhostPaletteUpload;
+        using GhostRowJob = Engine::Render::DrawCapture::Type::GhostRowJob;
         using InstanceCell = Engine::Render::DrawCapture::Type::InstanceCell;
         using GhostFramePlan = Engine::Render::DrawCapture::Type::GhostFramePlan;
         using GhostPlanSlot = Engine::Render::DrawCapture::Type::GhostPlanSlot;
@@ -124,6 +135,15 @@ export namespace Engine::Render::DrawCapture::System
         // return: One line per definition checked since the last call. Forgets them.
         auto TakeNotes() -> std::vector<std::string>;
 
+        // return: The reasons the GPU build of the rows failed since the last call (each one is said once). Forgets them.
+        auto TakeWarnings() -> std::vector<std::string>;
+
+        // Uploads once for the frame the palettes of the objects of the groups of Instance (GR5) and gives each group its place in the table (plan.Groups[].TableStart),
+        // so every draw of every pass of the frame builds its rows on the GPU from them. The first call makes the compute shader and tests it. A frame it cannot
+        // prepare keeps its draws on the CPU path.
+        // param context: The immediate context of the game, on its thread. Only used when plan.IsInstancing.
+        auto PrepareFrame(ID3D11DeviceContext* context, GhostFramePlan& plan, std::span<const FakePalette> palettes) -> void;
+
         // Lets go of the ring buffer and the variants, and forgets the definitions.
         auto Release() -> void;
 
@@ -144,6 +164,26 @@ export namespace Engine::Render::DrawCapture::System
         // return: The rows copied from the first object (not from its palette).
         static auto BuildMemberRows(std::span<const std::uint8_t> constants, const PaletteRowMatch& match, std::span<const std::uint8_t> palette,
             std::span<std::uint8_t> out) -> std::uint32_t;
+
+        // Gives the groups of Instance of the plan their place in the table and lays the palettes of their objects one after the other, each at a multiple of 16
+        // bytes. The first object of a group (the engine draws it with its own bytes) and an object with no palette get an empty entry.
+        static auto BuildPaletteUpload(GhostFramePlan& plan, std::span<const FakePalette> palettes) -> GhostPaletteUpload;
+
+        // return: Where the constants of the first object start in the map of a draw (after the offset of each row, at a multiple of 16 bytes).
+        static auto GetFixedOffset(std::size_t rows) -> std::uint32_t;
+
+        // return: The map of a draw as the compute shader reads it: the byte offset of each row (k_NoPaletteRow when it is in no palette), then the constants of the first
+        // object as they are, as many float4 as step.
+        static auto BuildDrawData(std::span<const std::uint8_t> constants, const PaletteRowMatch& match, std::uint32_t step) -> std::vector<std::uint8_t>;
+
+        // return: Whether the map made for some constants still holds for these (the rows found are where the map says in the palette of this first object, the rows
+        // not found are what they were), so it needs no new search.
+        static auto IsMapValid(const PaletteRowMatch& match, std::span<const std::uint8_t> madeFrom, std::span<const std::uint8_t> constants,
+            std::span<const std::uint8_t> lead) -> bool;
+
+        // return: What the compute shader writes for job.Members objects of a draw, step float4 each, computed here the same way (the reference of the shader).
+        static auto BuildRowsReference(std::span<const std::uint8_t> palettes, std::span<const GhostPaletteEntry> table, std::span<const std::uint8_t> drawData,
+            const GhostRowJob& job) -> std::vector<std::uint8_t>;
 
         // return: The instances of one batch for a palette of step float4 (0 when it does not fit).
         static auto ChooseBatch(std::uint32_t stepFloat4s) -> std::uint32_t;
@@ -174,9 +214,30 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<std::string> m_Notes{};
         GhostInstanceCounts m_Counts{};
 
-        // The ring of palettes: the buffer, its size in float4 and the next free float4.
+        // The ring of palettes of the CPU path: the buffer, its size in float4 and the next free float4.
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_Ring{};
         std::uint32_t m_RingNext{ 0 };
+
+        // GR5, the build of the rows on the GPU: the draw of the first object that is being drawn, the state of the path, the compute shader, its constants, the
+        // buffer it writes, the ring (a default buffer, filled by copies from the work buffer) and the palettes and table of the frame.
+        std::uint32_t m_DrawIndex{ 0 };
+        GhostGpuState m_GpuState{ GhostGpuState::Unknown };
+        bool m_IsFrameReady{ false };
+        bool m_IsMapWarned{ false };
+        Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_RowShader{};
+        Microsoft::WRL::ComPtr<ID3D11Buffer> m_JobBuffer{};
+        Microsoft::WRL::ComPtr<ID3D11Buffer> m_WorkBuffer{};
+        Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_WorkView{};
+        Microsoft::WRL::ComPtr<ID3D11Buffer> m_GpuRing{};
+        std::uint32_t m_GpuRingNext{ 0 };
+        Microsoft::WRL::ComPtr<ID3D11Buffer> m_PaletteBuffer{};
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_PaletteView{};
+        std::uint32_t m_PaletteCapacity{ 0 };
+        Microsoft::WRL::ComPtr<ID3D11Buffer> m_TableBuffer{};
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_TableView{};
+        std::uint32_t m_TableCapacity{ 0 };
+        std::map<GhostMapKey, GhostMapEntry> m_Maps{};
+        std::vector<std::string> m_Warnings{};
         // The device of the ring and the variants (identity only, never called through).
         ID3D11Device* m_Device{ nullptr };
 
@@ -188,6 +249,25 @@ export namespace Engine::Render::DrawCapture::System
 
         // return: The capture slot of a resource (a new one takes the next, the oldest goes when all are used).
         auto AcquireCapture(ID3D11Resource* resource) -> InstanceCapture&;
+
+        // The state of the GPU path: made and tested on the first call, then kept (a failure is kept too and warned once).
+        auto EnsureGpu(ID3D11DeviceContext* context, ID3D11Device* device) -> bool;
+        auto CreateGpu(ID3D11Device* device, std::string& reason) -> bool;
+        auto TestGpu(ID3D11DeviceContext* context, ID3D11Device* device, std::string& reason) -> bool;
+        auto ReleaseGpu() -> void;
+
+        // Writes the palettes and the table of the frame into their buffers (made larger when they do not fit).
+        auto UploadFrame(ID3D11DeviceContext* context, ID3D11Device* device, const GhostPaletteUpload& upload) -> bool;
+
+        // return: The map of the draw if it is kept and still holds for these constants, or nothing.
+        auto FindMap(const GhostMapKey& key, std::span<const std::uint8_t> constants, std::span<const std::uint8_t> lead) -> GhostMapEntry*;
+
+        // return: The map made and kept for the draw, or nothing when its buffer could not be made.
+        auto MakeMap(ID3D11Device* device, const GhostMapKey& key, std::span<const std::uint8_t> constants, const PaletteRowMatch& match, std::uint32_t step) -> GhostMapEntry*;
+
+        // Builds the rows of job.Members objects in the work buffer. The compute state of the engine is put back.
+        auto RunRows(ID3D11DeviceContext* context, const GhostRowJob& job, ID3D11ShaderResourceView* palettes, ID3D11ShaderResourceView* table,
+            ID3D11ShaderResourceView* drawData) -> void;
 
         auto Draw(ID3D11DeviceContext* context, UINT indexCount, UINT startIndex, INT baseVertex) -> bool;
         auto Fail(InstanceFallback reason, std::string detail) -> bool;

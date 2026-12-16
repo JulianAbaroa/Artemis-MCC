@@ -1402,16 +1402,22 @@ export namespace Engine::Render::DrawCapture::Type
         DeviceRefused,
         NoRingBuffer,
         TooLarge,
+        NoGpuBuild,
         Count
     };
 
-    // One object of an open group: its palette (the bytes the engine wrote for it in the cache, header included), its root, its team and its slot.
+    // The table index of an object that has no entry in the palette table of the frame.
+    inline constexpr std::uint32_t k_NoTableIndex{ (std::numeric_limits<std::uint32_t>::max)() };
+
+    // One object of an open group: its palette (the bytes the engine wrote for it in the cache, header included), its root, its team, its slot and its entry in the
+    // palette table of the frame (GR5, the first object of the group and the objects with no palette have an empty one).
     struct InstanceMember
     {
         const std::vector<std::uint8_t>* Palette{ nullptr };
         Vec3 Root{};
         std::uint8_t Team{ k_NoTeam };
         std::uint32_t Slot{ 0 };
+        std::uint32_t TableIndex{ k_NoTableIndex };
     };
 
     // Where the rows of the palette constant buffer of a draw are in the palette of its object: the byte offset of each row (k_NoPaletteRow when it is
@@ -1425,6 +1431,66 @@ export namespace Engine::Render::DrawCapture::Type
 
     // The offset of a row of the palette constants that is not in the palette of its object.
     inline constexpr std::uint32_t k_NoPaletteRow{ (std::numeric_limits<std::uint32_t>::max)() };
+
+    // GR5 (R3 on the CPU, step B1): the palettes of the objects that go in instanced groups are uploaded once per frame in one buffer of the GPU, one after the
+    // other (each one at a multiple of 16 bytes), and the rows of the constant buffer of each draw are built there by a compute shader.
+    // The place of the palette of an object in that buffer (Bytes 0: the object has none there, its rows are the fixed ones).
+    struct GhostPaletteEntry
+    {
+        std::uint32_t Offset{ 0 };
+        std::uint32_t Bytes{ 0 };
+    };
+
+    // The palettes of the frame and the table of the objects of the instanced groups in the order of the groups (GhostPlanGroup::TableStart is where a group starts).
+    struct GhostPaletteUpload
+    {
+        std::vector<std::uint8_t> Bytes{};
+        std::vector<GhostPaletteEntry> Entries{};
+        std::uint32_t Objects{ 0 };
+    };
+
+    // The constants of one dispatch of the compute shader (32 bytes, the same order as its cbuffer).
+    struct GhostRowJob
+    {
+        std::uint32_t Members{ 0 };
+        std::uint32_t Rows{ 0 };
+        std::uint32_t Step{ 0 };
+        std::uint32_t FirstTable{ 0 };
+        std::uint32_t FixedOffset{ 0 };
+        std::uint32_t Padding0{ 0 };
+        std::uint32_t Padding1{ 0 };
+        std::uint32_t Padding2{ 0 };
+    };
+
+    // Whether the compute path to build the rows works: not tried yet, working, or failed (the rows are built on the CPU as before).
+    enum class GhostGpuState : std::uint8_t
+    {
+        Unknown,
+        Ready,
+        Failed
+    };
+
+    // What the map of a draw is cached by: the definition, the draw inside the render of the first object, the bytes of its constant buffer and the vertex shader.
+    struct GhostMapKey
+    {
+        std::uint32_t DefinitionTag{ 0 };
+        std::uint32_t DrawIndex{ 0 };
+        std::uint32_t Bytes{ 0 };
+        std::uintptr_t Shader{ 0 };
+
+        auto operator<=>(const GhostMapKey&) const = default;
+    };
+
+    // The map of one draw: where each row is in the palette of an object, the constants of the first object it was made from (to check it) and the buffer of
+    // the GPU that holds the offset of each row and then the constants as they are (the rows that are in no palette).
+    struct GhostMapEntry
+    {
+        PaletteRowMatch Match{};
+        std::vector<std::uint8_t> Constants{};
+        std::uint32_t FixedOffset{ 0 };
+        ComPtr<ID3D11Buffer> Buffer{};
+        ComPtr<ID3D11ShaderResourceView> View{};
+    };
 
     // The variant of a vertex shader that reads its palette by instance, or why there is none.
     struct InstanceVariant
@@ -1515,6 +1581,8 @@ export namespace Engine::Render::DrawCapture::Type
         InstanceGroupKey Key{};
         GhostGroupAction Action{ GhostGroupAction::Alone };
         std::vector<std::uint32_t> Slots{};
+        // Where the objects of the group start in the palette table of the frame (only a group of Instance has them).
+        std::uint32_t TableStart{ 0 };
     };
 
     struct GhostFramePlan
@@ -1535,7 +1603,8 @@ export namespace Engine::Render::DrawCapture::Type
     };
 
     // The instanced ghosts since the last read: the groups opened, their objects, the draws of the first objects made instanced and alone (by reason), the
-    // instanced draws and the objects they drew, the rows of palette copied from the first object, the definitions checked and the shaders kept.
+    // instanced draws and the objects they drew, the rows of palette copied from the first object, the palettes uploaded and the rows built on the GPU, the
+    // definitions checked and the shaders kept.
     struct GhostInstanceCounts
     {
         std::uint64_t Groups{ 0 };
@@ -1548,7 +1617,15 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint64_t Batches{ 0 };
         std::uint64_t InstancesDrawn{ 0 };
         std::uint64_t LeadRows{ 0 };
-        std::uint64_t CopiedBytes{ 0 };
+        // GR5: the palettes uploaded once per frame (bytes, objects, frames, CPU time), the rows built on the GPU, the dispatches and the map cache.
+        std::uint64_t UploadedBytes{ 0 };
+        std::uint64_t UploadedObjects{ 0 };
+        std::uint64_t UploadFrames{ 0 };
+        double UploadMilliseconds{ 0.0 };
+        std::uint64_t RowsBuilt{ 0 };
+        std::uint64_t Dispatches{ 0 };
+        std::uint64_t MapHits{ 0 };
+        std::uint64_t MapMisses{ 0 };
         std::array<std::uint64_t, static_cast<std::size_t>(InstanceFallback::Count)> Fallbacks{};
         std::uint32_t TagsWorking{ 0 };
         std::uint32_t TagsFailing{ 0 };

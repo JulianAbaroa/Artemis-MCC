@@ -14,9 +14,12 @@ namespace
     using Common::Math::Type::Vec3;
     using Engine::Render::DrawCapture::State::EntryInjectionStore;
     using Engine::Render::DrawCapture::System::GhostInstancing;
+    using Engine::Render::DrawCapture::Type::FakePalette;
     using Engine::Render::DrawCapture::Type::GhostFramePlan;
     using Engine::Render::DrawCapture::Type::GhostGroupAction;
+    using Engine::Render::DrawCapture::Type::GhostPaletteEntry;
     using Engine::Render::DrawCapture::Type::GhostPlanSlot;
+    using Engine::Render::DrawCapture::Type::GhostRowJob;
     using Engine::Render::DrawCapture::Type::InstanceCell;
     using Engine::Render::DrawCapture::Type::InstanceTagState;
     using Engine::Render::DrawCapture::Type::InstanceGroupKey;
@@ -24,6 +27,7 @@ namespace
     using Engine::Render::DrawCapture::Type::PaletteRowMatch;
 
     using Engine::Render::DrawCapture::Type::k_InstanceCellSize;
+    using Engine::Render::DrawCapture::Type::k_NoPaletteRow;
     using Engine::Render::DrawCapture::Type::k_PaletteRowBytes;
 
     // An object of the list of a frame: its slot, whether it is seen, whether it has a palette, its definition, team and level (one cell).
@@ -260,4 +264,146 @@ TEST(GhostInstancingTests, WithoutInstancingTheListHasNoGroupsAndTheLevelsStay)
     EXPECT_TRUE(plan.Groups.empty());
     EXPECT_TRUE(plan.Singles.empty());
     EXPECT_EQ(plan.Levels[1], 3);
+}
+
+// GR5 B1: the palettes of the frame, the map of a draw and what the compute shader writes.
+TEST(GhostInstancingTests, ThePalettesOfTheInstancedGroupsAreLaidOutOnceAtMultiplesOf16)
+{
+    GhostFramePlan plan{};
+    plan.Slots = { MakePlanSlot(0, true, true, 0xA, 0, 0), MakePlanSlot(1, true, true, 0xA, 0, 0), MakePlanSlot(2, true, true, 0xA, 0, 0), MakePlanSlot(3, true, true, 0xB, 0, 0),
+        MakePlanSlot(4, true, true, 0xB, 0, 0) };
+    plan.IsInstancing = true;
+    GhostInstancing::BuildPlan(plan, [](std::uint32_t tag) { return tag == 0xA ? InstanceTagState::Works : InstanceTagState::Unknown; });
+    ASSERT_EQ(plan.Groups.size(), 2u);
+    ASSERT_EQ(plan.Groups[0].Action, GhostGroupAction::Instance);
+    ASSERT_EQ(plan.Groups[1].Action, GhostGroupAction::Probe);
+
+    std::vector<FakePalette> palettes(5);
+    palettes[0].Bytes = MakePalette(3, 0.0f);
+    palettes[1].Bytes = MakePalette(3, 1.0f);
+    palettes[2].Bytes = MakePalette(5, 2.0f);
+    palettes[3].Bytes = MakePalette(3, 3.0f);
+    palettes[4].Bytes = MakePalette(3, 4.0f);
+
+    const auto upload{ GhostInstancing::BuildPaletteUpload(plan, palettes) };
+    // Only the group of Instance: its first object has an empty entry (the engine draws it), the other two are laid out one after the other.
+    ASSERT_EQ(upload.Entries.size(), 3u);
+    EXPECT_EQ(plan.Groups[0].TableStart, 0u);
+    EXPECT_EQ(upload.Objects, 2u);
+    EXPECT_EQ(upload.Entries[0].Bytes, 0u);
+    EXPECT_EQ(upload.Entries[1].Offset, 0u);
+    EXPECT_EQ(upload.Entries[1].Bytes, palettes[1].Bytes.size());
+    EXPECT_EQ(upload.Entries[2].Offset % 16u, 0u);
+    EXPECT_EQ(upload.Entries[2].Offset, (palettes[1].Bytes.size() + 15) / 16 * 16);
+    EXPECT_EQ(upload.Entries[2].Bytes, palettes[2].Bytes.size());
+    EXPECT_EQ(upload.Bytes.size() % 16u, 0u);
+    EXPECT_EQ(std::memcmp(upload.Bytes.data() + upload.Entries[2].Offset, palettes[2].Bytes.data(), palettes[2].Bytes.size()), 0);
+
+    // An object with no palette gets an empty entry too, and the next group starts after the ones before it.
+    palettes[1].Bytes.clear();
+    const auto again{ GhostInstancing::BuildPaletteUpload(plan, palettes) };
+    EXPECT_EQ(again.Entries[1].Bytes, 0u);
+    EXPECT_EQ(again.Objects, 1u);
+}
+
+TEST(GhostInstancingTests, TheMapOfADrawHoldsTheOffsetOfEachRowThenTheConstants)
+{
+    const std::vector<std::uint8_t> lead{ MakePalette(12, 0.5f) };
+    const std::vector<std::uint8_t> constants{ MakeConstants(lead, 2, 5, 2) };
+    const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(constants, lead) };
+    const std::uint32_t step{ 7 * 3 };
+    const std::vector<std::uint8_t> data{ GhostInstancing::BuildDrawData(constants, match, step) };
+
+    const std::uint32_t fixedOffset{ GhostInstancing::GetFixedOffset(7) };
+    EXPECT_EQ(fixedOffset, 32u);
+    ASSERT_EQ(data.size(), fixedOffset + step * 16u);
+    for (std::size_t row{ 0 }; row < 7; ++row)
+    {
+        std::uint32_t offset{ 0 };
+        std::memcpy(&offset, data.data() + row * sizeof(offset), sizeof(offset));
+        EXPECT_EQ(offset, match.Offsets[row]) << "row " << row;
+    }
+    EXPECT_EQ(std::memcmp(data.data() + fixedOffset, constants.data(), constants.size()), 0);
+}
+
+TEST(GhostInstancingTests, TheMapOfADrawHoldsWhileTheFoundRowsAndTheOthersAreTheSame)
+{
+    const std::vector<std::uint8_t> lead{ MakePalette(12, 0.5f) };
+    const std::vector<std::uint8_t> constants{ MakeConstants(lead, 2, 5, 2) };
+    const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(constants, lead) };
+    ASSERT_EQ(match.Rows, 5u);
+
+    // Another object leads the same group: another palette in the same layout, the same constants where nothing was found.
+    const std::vector<std::uint8_t> otherLead{ MakePalette(12, 77.0f) };
+    std::vector<std::uint8_t> otherConstants{ constants };
+    std::memcpy(otherConstants.data(), otherLead.data() + 0x48 + 2 * k_PaletteRowBytes, 5 * k_PaletteRowBytes);
+    EXPECT_TRUE(GhostInstancing::IsMapValid(match, constants, constants, lead));
+    EXPECT_TRUE(GhostInstancing::IsMapValid(match, constants, otherConstants, otherLead));
+
+    // A found row that is not in the palette where the map says, a row that was in no palette that changed, another size or another number of rows: not valid.
+    EXPECT_FALSE(GhostInstancing::IsMapValid(match, constants, otherConstants, lead));
+    std::vector<std::uint8_t> changed{ constants };
+    changed[5 * k_PaletteRowBytes + 3] ^= 0x01;
+    EXPECT_FALSE(GhostInstancing::IsMapValid(match, constants, changed, lead));
+    std::vector<std::uint8_t> shorter{ constants.begin(), constants.end() - static_cast<std::ptrdiff_t>(k_PaletteRowBytes) };
+    EXPECT_FALSE(GhostInstancing::IsMapValid(match, constants, shorter, lead));
+    EXPECT_FALSE(GhostInstancing::IsMapValid(PaletteRowMatch{}, constants, constants, lead));
+    EXPECT_FALSE(GhostInstancing::IsMapValid(match, constants, constants, MakePalette(3, 0.5f)));
+}
+
+TEST(GhostInstancingTests, TheRowsTheShaderBuildsAreTheOnesTheCpuBuildsByteForByte)
+{
+    const std::vector<std::uint8_t> lead{ MakePalette(14, 0.5f) };
+    // A draw with rows out of order, one that is in no palette, extra rows and a tail that is not a whole row.
+    std::vector<std::uint8_t> constants{ MakeConstants(lead, 2, 4, 0) };
+    const std::vector<std::uint8_t> moved{ MakeConstants(lead, 9, 1, 0) };
+    constants.insert(constants.end(), moved.begin(), moved.end());
+    const std::vector<std::uint8_t> extra(k_PaletteRowBytes * 2 + 16, 0xC3);
+    constants.insert(constants.end(), extra.begin(), extra.end());
+    const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(constants, lead) };
+    ASSERT_GT(match.Rows, 0u);
+    ASSERT_LT(match.Rows, constants.size() / k_PaletteRowBytes);
+
+    const std::uint32_t step{ static_cast<std::uint32_t>((constants.size() + 15) / 16) };
+    const std::vector<std::uint8_t> data{ GhostInstancing::BuildDrawData(constants, match, step) };
+
+    // The group: the first object (empty entry), a full palette, a palette too short for some rows, an object with no palette.
+    const std::vector<std::vector<std::uint8_t>> palettes{ lead, MakePalette(14, 1000.0f), MakePalette(5, 2000.0f), {} };
+    FakePalette none{};
+    GhostFramePlan plan{};
+    plan.IsInstancing = true;
+    plan.Slots = { MakePlanSlot(0, true, true, 0xA, 0, 0), MakePlanSlot(1, true, true, 0xA, 0, 0), MakePlanSlot(2, true, true, 0xA, 0, 0), MakePlanSlot(3, true, true, 0xA, 0, 0) };
+    GhostInstancing::BuildPlan(plan, [](std::uint32_t) { return InstanceTagState::Works; });
+    std::vector<FakePalette> fakes(4, none);
+    for (std::size_t index{ 0 }; index < palettes.size(); ++index) fakes[index].Bytes = palettes[index];
+    const auto upload{ GhostInstancing::BuildPaletteUpload(plan, fakes) };
+    ASSERT_EQ(upload.Entries.size(), 4u);
+
+    const GhostRowJob job{ .Members = 4, .Rows = static_cast<std::uint32_t>(constants.size() / k_PaletteRowBytes), .Step = step, .FirstTable = plan.Groups[0].TableStart,
+        .FixedOffset = GhostInstancing::GetFixedOffset(constants.size() / k_PaletteRowBytes) };
+    const std::vector<std::uint8_t> built{ GhostInstancing::BuildRowsReference(upload.Bytes, upload.Entries, data, job) };
+    ASSERT_EQ(built.size(), 4u * step * 16u);
+
+    for (std::size_t member{ 0 }; member < 4; ++member)
+    {
+        std::vector<std::uint8_t> expected(constants.size(), 0);
+        if (member == 0 || palettes[member].empty()) expected = constants;
+        else GhostInstancing::BuildMemberRows(constants, match, palettes[member], expected);
+        EXPECT_EQ(std::memcmp(built.data() + member * step * 16u, expected.data(), expected.size()), 0) << "member " << member;
+    }
+}
+
+TEST(GhostInstancingTests, AMemberWithAnEntryOutsideTheTableOrThePaletteKeepsTheFixedRows)
+{
+    const std::vector<std::uint8_t> lead{ MakePalette(6, 0.5f) };
+    const std::vector<std::uint8_t> constants{ MakeConstants(lead, 0, 3, 0) };
+    const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(constants, lead) };
+    const std::vector<std::uint8_t> data{ GhostInstancing::BuildDrawData(constants, match, 9) };
+    const std::array<GhostPaletteEntry, 1> table{ GhostPaletteEntry{} };
+    const GhostRowJob job{ .Members = 2, .Rows = 3, .Step = 9, .FirstTable = 0, .FixedOffset = GhostInstancing::GetFixedOffset(3) };
+    const std::vector<std::uint8_t> built{ GhostInstancing::BuildRowsReference({}, table, data, job) };
+    ASSERT_EQ(built.size(), 2u * 9u * 16u);
+    EXPECT_EQ(std::memcmp(built.data(), constants.data(), constants.size()), 0);
+    EXPECT_EQ(std::memcmp(built.data() + 9 * 16, constants.data(), constants.size()), 0);
+    EXPECT_NE(k_NoPaletteRow, 0u);
 }
