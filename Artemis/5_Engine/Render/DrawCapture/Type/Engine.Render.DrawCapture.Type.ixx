@@ -742,6 +742,12 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr float k_SkinCheckTolerance{ 1.0e-3f };
     // The most objects of one definition that are checked in a window of the timings.
     inline constexpr std::uint32_t k_SkinChecksPerDefinition{ 4 };
+    // GR6 B0: the poses (first objects of the groups, each one of another ghost) a matrix that equals several nodes is checked against before the nodes that stay are
+    // taken as equal, and the most objects of one definition that arm or refine its layout in one frame.
+    inline constexpr std::uint32_t k_SkinAmbiguityChecks{ 64 };
+    inline constexpr std::uint32_t k_SkinArmsPerFrame{ 4 };
+    // The frames a layout that is not valid for a reason that more poses do not change waits before it is deduced again.
+    inline constexpr std::uint32_t k_SkinRetryFrames{ 30 };
 
     // What of the palette of a definition does not change from one object to the next: the header as the engine wrote it, the node of each matrix and the inverse
     // matrices of the model. A layout that is not valid keeps the reason, and the definition stays with the engine.
@@ -753,6 +759,14 @@ export namespace Engine::Render::DrawCapture::Type
         // The matrices of the palette, and how many of them matched exactly one node.
         std::uint32_t Matrices{ 0 };
         std::uint32_t Resolved{ 0 };
+        // GR6 B0: the nodes still possible for each matrix that equals several in the poses seen (empty for the others, and all empty when none is left), the poses
+        // seen while some were, the matrices that more poses told apart (and the first of them), and the matrices of nodes that stayed equal in every pose, whose
+        // first node was taken.
+        std::vector<std::vector<std::uint8_t>> Pending{};
+        std::uint32_t Poses{ 0 };
+        std::uint32_t ByPoses{ 0 };
+        std::uint32_t PoseMatrix{ 0 };
+        std::uint32_t EqualNodes{ 0 };
         std::vector<std::uint8_t> Header{};
         std::vector<std::uint8_t> Nodes{};
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Inverses{};
@@ -780,6 +794,11 @@ export namespace Engine::Render::DrawCapture::Type
         float PositionError{ 0.0f };
         bool IsValid{ true };
         std::string Reason{};
+        // GR6 B0: what the layout of the definition says of its ambiguous matrices (see GhostSkinLayout).
+        std::uint32_t Poses{ 0 };
+        std::uint32_t ByPoses{ 0 };
+        std::uint32_t PoseMatrix{ 0 };
+        std::uint32_t EqualNodes{ 0 };
     };
 
     // The model of a template is read with these three functions (the game memory behind them is guarded): the address of a tag, the address of a dir and a
@@ -1100,6 +1119,8 @@ export namespace Engine::Render::DrawCapture::Type
         GhostSkinLayout Skin{};
         const EntryTemplate* Template{ nullptr };
         TheaterModelState State{ TheaterModelState::Unresolved };
+        // GR6 B: the frame before which a layout that is not valid is not deduced again.
+        std::uint32_t SkinRetryFrame{ 0 };
     };
 
     // What the last count of the ghost objects found, for the panel: the ghosts and their objects, the objects with no render model or no template in this match,
@@ -1169,6 +1190,10 @@ export namespace Engine::Render::DrawCapture::Type
         float BuiltObjects{ 0.0f };
         float DroppedObjects{ 0.0f };
         float ReusedObjects{ 0.0f };
+        // GR6 B: the objects the engine prepared, the palettes built from nodes and the time of that.
+        float EngineCalls{ 0.0f };
+        float NodePalettes{ 0.0f };
+        float NodeMilliseconds{ 0.0f };
     };
 
     // What the panel shows of the render entries and the ghosts, published once per frame of the engine.
@@ -1221,6 +1246,12 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t HiddenObjects{ 0 };
         std::uint32_t WaitingObjects{ 0 };
         std::uint32_t SharedPaletteBytes{ 0 };
+
+        // GR6 B: the objects the engine was asked to prepare (calls of 0x24A588), the palettes of the other objects of the instanced groups built from their nodes and
+        // the microseconds of building them.
+        std::uint32_t EngineCalls{ 0 };
+        std::uint32_t NodePalettes{ 0 };
+        float NodeMicroseconds{ 0.0f };
 
         // The times averaged over the last window of k_TimingWindowSeconds.
         EntryInjectionTimings Averages{};
@@ -1714,12 +1745,36 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<std::uint32_t> Slots{};
         // Where the objects of the group start in the palette table of the frame (only a group of Instance has them).
         std::uint32_t TableStart{ 0 };
+        // GR6 B: only the first object of the group is prepared by the engine, the palettes of the others are built from their nodes (they have no datum nor entry).
+        bool IsFromNodes{ false };
+    };
+
+    // What the list of a frame decided before the preparation would change with the camera read after it, summed over the frames compared in a window: the objects
+    // compared and the ones whose being seen, level or group would change.
+    struct GhostPlanDifference
+    {
+        std::uint32_t Frames{ 0 };
+        std::uint32_t Objects{ 0 };
+        std::uint32_t Visible{ 0 };
+        std::uint32_t Level{ 0 };
+        std::uint32_t Group{ 0 };
+    };
+
+    // What became of an object after the preparation of its frame: it has an entry the engine built, it has a palette, or its palette was built from its nodes (it
+    // is drawn with the first object of its group and has no entry).
+    struct GhostSlotState
+    {
+        bool HasEntry{ false };
+        bool HasPalette{ false };
+        bool IsFromNodes{ false };
     };
 
     struct GhostFramePlan
     {
         std::uint32_t Frame{ 0 };
         bool IsBuilt{ false };
+        // The palettes of the frame went to the GPU (GhostInstancing::PrepareFrame).
+        bool IsUploaded{ false };
         bool IsInstancing{ false };
         bool IsUsingLod{ false };
         float CellSize{ 0.0f };

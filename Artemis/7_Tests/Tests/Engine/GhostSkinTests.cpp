@@ -11,6 +11,7 @@ import std;
 namespace
 {
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Engine::Render::DrawCapture::System::BuildMemberPalette;
     using Engine::Render::DrawCapture::System::BuildPaletteFromNodes;
     using Engine::Render::DrawCapture::System::BuildPaletteLists;
     using Engine::Render::DrawCapture::System::CheckGhostSkin;
@@ -18,12 +19,15 @@ namespace
     using Engine::Render::DrawCapture::System::CompareSkinPalette;
     using Engine::Render::DrawCapture::System::CountPaletteMatrices;
     using Engine::Render::DrawCapture::System::DeduceSkinLayout;
+    using Engine::Render::DrawCapture::System::FitsSkinLayout;
+    using Engine::Render::DrawCapture::System::RefineSkinLayout;
     using Engine::Render::DrawCapture::Type::GhostSkinCheck;
     using Engine::Render::DrawCapture::Type::GhostSkinLayout;
     using Engine::Render::DrawCapture::Type::GhostSkinReport;
     using Engine::Render::DrawCapture::Type::ModeLayout;
     using Engine::Render::DrawCapture::Type::ModeShape;
     using Engine::Render::DrawCapture::Type::ModeStatus;
+    using Engine::Render::DrawCapture::Type::k_SkinAmbiguityChecks;
 
     constexpr std::size_t k_Header{ 0x48 };
     constexpr std::size_t k_Matrix{ 0x30 };
@@ -282,4 +286,135 @@ TEST(GhostSkinTests, TheCheckArmsTheLayoutFromTheFirstObjectAndComparesTheOthers
     CheckGhostSkin(layout, mode, second, Palette(Header({ { 0, 3 }, { 1, 1 } }), second, inverses, { 0, 1, 2 }), report);
     EXPECT_EQ(report.Rebuilds, 1u);
     EXPECT_TRUE(layout.IsValid);
+}
+
+// GR6 B0: a matrix that equals several nodes in a pose is told apart by the next poses, or taken as equal after k_SkinAmbiguityChecks of them.
+TEST(GhostSkinTests, AMatrixThatEqualsSeveralNodesIsToldApartByTheNextPose)
+{
+    // The bind pose: every skin matrix is the identity, and the range (1, 2) fits both maps of the model, so the matrices 1 and 2 stay undecided (the matrix 0 is the node 0).
+    const std::vector<BoneMatrix> inverses{ Identity(), Moved(-1, 0, 0), Moved(0, -2, 0), Moved(0, 0, -3) };
+    const std::vector<BoneMatrix> bind{ Identity(), Moved(1, 0, 0), Moved(0, 2, 0), Moved(0, 0, 3) };
+    const ModeLayout mode{ PlainMode(inverses, true, { { 2, 3 }, { 1, 3 } }) };
+    const std::vector<std::uint8_t> header{ Header({ { 1, 2 } }) };
+    GhostSkinLayout layout{ DeduceSkinLayout(Palette(header, bind, inverses, { 0, 2, 3 }), bind, mode) };
+    ASSERT_FALSE(layout.IsValid);
+    EXPECT_EQ(layout.Poses, 1u);
+    EXPECT_EQ(layout.Pending.size(), 3u);
+    EXPECT_EQ(layout.Pending[1].size(), 4u);
+    EXPECT_NE(layout.Reason.find("matrix 1"), std::string::npos) << layout.Reason;
+
+    // Another pose of another ghost: the skin matrices differ, so each matrix keeps one node.
+    const std::vector<BoneMatrix> other{ Moved(0, 7, 0), Quarter(-1, 4, 1), Moved(9, 3, 0), Quarter(2, 2, 2) };
+    EXPECT_TRUE(RefineSkinLayout(layout, Palette(header, other, inverses, { 0, 2, 3 }), other));
+    ASSERT_TRUE(layout.IsValid) << layout.Reason;
+    EXPECT_EQ(layout.Nodes, (std::vector<std::uint8_t>{ 0, 2, 3 }));
+    EXPECT_EQ(layout.ByPoses, 2u);
+    EXPECT_EQ(layout.PoseMatrix, 1u);
+    EXPECT_EQ(layout.Poses, 2u);
+    EXPECT_EQ(layout.EqualNodes, 0u);
+    EXPECT_TRUE(layout.Pending.empty());
+
+    // The layout rebuilds a third pose exactly.
+    const std::vector<BoneMatrix> third{ Moved(3, 3, 3), Moved(1, 4, 1), Quarter(0, 0, 5), Moved(0, 0, 8) };
+    EXPECT_EQ(CompareSkinPalette(layout, third, Palette(header, third, inverses, { 0, 2, 3 })).Matched, 3u);
+}
+
+TEST(GhostSkinTests, AnAmbiguityThatNoPoseResolvesTakesTheFirstNodeAfterTheChecks)
+{
+    // The nodes 2 and 3 have the same inverse and the same node matrix in every pose, so the matrices 1 and 2 equal both nodes always.
+    const std::vector<BoneMatrix> inverses{ Identity(), Moved(-1, 0, 0), Moved(0, -2, 0), Moved(0, -2, 0) };
+    const ModeLayout mode{ PlainMode(inverses, true, { { 2, 3 }, { 3, 2 } }) };
+    const std::vector<std::uint8_t> header{ Header({ { 1, 2 } }) };
+    const auto pose = [](float seed) { return std::vector<BoneMatrix>{ Moved(seed, 0, 0), Quarter(seed, 1, 0), Moved(0, 3 + seed, 0), Moved(0, 3 + seed, 0) }; };
+
+    std::vector<BoneMatrix> nodes{ pose(0.0f) };
+    GhostSkinLayout layout{ DeduceSkinLayout(Palette(header, nodes, inverses, { 0, 2, 3 }), nodes, mode) };
+    ASSERT_FALSE(layout.IsValid);
+    ASSERT_EQ(layout.Poses, 1u);
+
+    for (std::uint32_t poseIndex{ 2 }; poseIndex < k_SkinAmbiguityChecks; ++poseIndex)
+    {
+        nodes = pose(static_cast<float>(poseIndex));
+        ASSERT_TRUE(RefineSkinLayout(layout, Palette(header, nodes, inverses, { 0, 2, 3 }), nodes));
+        ASSERT_FALSE(layout.IsValid) << "pose " << poseIndex;
+        EXPECT_EQ(layout.Poses, poseIndex);
+    }
+
+    // The last check: the nodes that stayed are taken as equal, the first one of each matrix.
+    nodes = pose(100.0f);
+    ASSERT_TRUE(RefineSkinLayout(layout, Palette(header, nodes, inverses, { 0, 2, 3 }), nodes));
+    ASSERT_TRUE(layout.IsValid) << layout.Reason;
+    EXPECT_EQ(layout.Poses, k_SkinAmbiguityChecks);
+    EXPECT_EQ(layout.EqualNodes, 2u);
+    EXPECT_EQ(layout.ByPoses, 0u);
+    EXPECT_EQ(layout.Nodes, (std::vector<std::uint8_t>{ 0, 2, 2 }));
+
+    // The palette built with them is the one of the engine, the equal nodes having the same skin matrix.
+    const std::vector<BoneMatrix> last{ pose(7.0f) };
+    EXPECT_EQ(CompareSkinPalette(layout, last, Palette(header, last, inverses, { 0, 2, 3 })).Matched, 3u);
+}
+
+TEST(GhostSkinTests, ARefinementThatNoNodeFitsAsksForTheLayoutToBeDeducedAgain)
+{
+    const std::vector<BoneMatrix> inverses{ Identity(), Moved(-1, 0, 0), Moved(0, -2, 0), Moved(0, 0, -3) };
+    const std::vector<BoneMatrix> bind{ Identity(), Moved(1, 0, 0), Moved(0, 2, 0), Moved(0, 0, 3) };
+    const ModeLayout mode{ PlainMode(inverses, true, { { 2, 3 }, { 1, 3 } }) };
+    const std::vector<std::uint8_t> header{ Header({ { 1, 2 } }) };
+    GhostSkinLayout layout{ DeduceSkinLayout(Palette(header, bind, inverses, { 0, 2, 3 }), bind, mode) };
+    ASSERT_FALSE(layout.Pending.empty());
+
+    // A palette with a matrix that is the skin matrix of no node of this pose, and nodes of another count.
+    const std::vector<BoneMatrix> other{ Moved(0, 7, 0), Quarter(-1, 4, 1), Moved(9, 3, 0), Quarter(2, 2, 2) };
+    std::vector<std::uint8_t> palette{ Palette(header, other, inverses, { 0, 2, 3 }) };
+    const float wrong{ 99.0f };
+    std::memcpy(palette.data() + k_Header + k_Matrix + 4, &wrong, sizeof(wrong));
+    EXPECT_FALSE(RefineSkinLayout(layout, palette, other));
+    EXPECT_FALSE(RefineSkinLayout(layout, Palette(header, other, inverses, { 0, 2, 3 }), std::span<const BoneMatrix>{ other }.first(2)));
+
+    // The check of an object refines the layout with its pose and deduces it again when the refinement fails.
+    GhostSkinReport report{};
+    CheckGhostSkin(layout, mode, other, Palette(header, other, inverses, { 0, 2, 3 }), report);
+    EXPECT_TRUE(layout.IsValid);
+    EXPECT_EQ(report.ByPoses, 2u);
+    EXPECT_EQ(report.Poses, 2u);
+}
+
+TEST(GhostSkinTests, ThePaletteOfAnObjectOfAGroupKeepsTheBytesAroundThePaletteOfTheFirstObject)
+{
+    const std::vector<BoneMatrix> inverses{ Identity(), Moved(-1, 0, 0), Moved(0, -2, 0) };
+    const std::vector<BoneMatrix> first{ Moved(4, 0, 0), Quarter(0, 1, 0), Moved(3, 3, 3) };
+    const std::vector<BoneMatrix> second{ Moved(-4, 8, 0), Quarter(5, 1, 0), Moved(0, 3, 3) };
+    const ModeLayout mode{ PlainMode(inverses, false, { { 0 } }) };
+    const std::vector<std::uint8_t> header{ Header({ { 0, 3 } }) };
+
+    // The bytes of the first object: 5 bytes before the palette and 7 after it.
+    std::vector<std::uint8_t> lead(5, 0xAA);
+    const std::vector<std::uint8_t> palette{ Palette(header, first, inverses, { 0, 1, 2 }) };
+    lead.insert(lead.end(), palette.begin(), palette.end());
+    lead.insert(lead.end(), 7, 0xBB);
+    const std::span<const std::uint8_t> bytes{ std::span<const std::uint8_t>{ lead }.subspan(5) };
+
+    GhostSkinLayout layout{};
+    GhostSkinReport report{};
+    CheckGhostSkin(layout, mode, first, bytes, report);
+    ASSERT_TRUE(layout.IsValid);
+    EXPECT_TRUE(FitsSkinLayout(layout, bytes));
+    EXPECT_FALSE(FitsSkinLayout(layout, std::span<const std::uint8_t>{ lead }.subspan(0, 5 + k_Header + k_Matrix)));
+    std::vector<std::uint8_t> other{ palette };
+    other[2] = 2;
+    EXPECT_FALSE(FitsSkinLayout(layout, other));
+
+    std::vector<std::uint8_t> built{};
+    ASSERT_TRUE(BuildMemberPalette(layout, second, lead, 5, built));
+    std::vector<std::uint8_t> expected(5, 0xAA);
+    const std::vector<std::uint8_t> rebuilt{ Palette(header, second, inverses, { 0, 1, 2 }) };
+    expected.insert(expected.end(), rebuilt.begin(), rebuilt.end());
+    expected.insert(expected.end(), 7, 0xBB);
+    EXPECT_EQ(built, expected);
+
+    // Nodes of another count, a palette that does not fit in the bytes and a layout that is not valid build nothing.
+    EXPECT_FALSE(BuildMemberPalette(layout, std::span<const BoneMatrix>{ second }.first(2), lead, 5, built));
+    EXPECT_FALSE(BuildMemberPalette(layout, second, lead, 13, built));
+    layout.IsValid = false;
+    EXPECT_FALSE(BuildMemberPalette(layout, second, lead, 5, built));
 }

@@ -37,6 +37,7 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostRowJob;
     using Engine::Render::DrawCapture::Type::GhostPlanGroup;
     using Engine::Render::DrawCapture::Type::GhostPlanSlot;
+    using Engine::Render::DrawCapture::Type::GhostSlotState;
     using Engine::Render::DrawCapture::Type::InstanceCell;
     using Engine::Render::DrawCapture::Type::InstanceGroupKey;
     using Engine::Render::DrawCapture::Type::InstanceGroupKeyHash;
@@ -530,6 +531,49 @@ namespace Engine::Render::DrawCapture::System
             if (group.Slots.size() < 2 || state == InstanceTagState::Fails) group.Action = GhostGroupAction::Alone;
             else group.Action = state == InstanceTagState::Unknown ? GhostGroupAction::Probe : GhostGroupAction::Instance;
         }
+    }
+
+    auto GhostInstancing::MarkNodeGroups(GhostFramePlan& plan, const std::function<bool(std::uint32_t)>& hasLayout) -> void
+    {
+        for (GhostPlanGroup& group : plan.Groups)
+        {
+            group.IsFromNodes = plan.IsInstancing && group.Action == GhostGroupAction::Instance && group.Slots.size() > 1 && hasLayout(group.Key.DefinitionTag);
+        }
+    }
+
+    auto GhostInstancing::SettlePlan(GhostFramePlan& plan, const std::function<GhostSlotState(std::uint32_t)>& stateOf) -> void
+    {
+        const auto isDrawn = [&stateOf](std::uint32_t slot)
+        {
+            const GhostSlotState state{ stateOf(slot) };
+            return state.IsFromNodes || state.HasEntry;
+        };
+        std::erase_if(plan.Visible, [&isDrawn](std::uint32_t slot) { return !isDrawn(slot); });
+        std::erase_if(plan.Singles, [&isDrawn](std::uint32_t slot) { return !isDrawn(slot); });
+
+        std::vector<std::uint32_t> alone{};
+        for (GhostPlanGroup& group : plan.Groups)
+        {
+            std::erase_if(group.Slots, [&](std::uint32_t slot)
+            {
+                const GhostSlotState state{ stateOf(slot) };
+                if (state.IsFromNodes) return false;
+                if (!state.HasEntry) return true;
+
+                // The engine built it with no palette: it is drawn on its own.
+                if (!state.HasPalette) alone.push_back(slot);
+                return !state.HasPalette;
+            });
+
+            if (group.Slots.size() < 2 && group.Action != GhostGroupAction::Alone)
+            {
+                group.Action = GhostGroupAction::Alone;
+                group.IsFromNodes = false;
+            }
+        }
+
+        std::erase_if(plan.Groups, [](const GhostPlanGroup& group) { return group.Slots.empty(); });
+        plan.Singles.insert(plan.Singles.end(), alone.begin(), alone.end());
     }
 
     auto GhostInstancing::FindPaletteRows(std::span<const std::uint8_t> constants, std::span<const std::uint8_t> palette) -> PaletteRowMatch

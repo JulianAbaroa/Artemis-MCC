@@ -60,6 +60,9 @@ export namespace Engine::Render::DrawCapture::System
         using PosePart = Blam::Layout::Pose::Type::PosePart;
         using FakePalette = Engine::Render::DrawCapture::Type::FakePalette;
         using GhostFramePlan = Engine::Render::DrawCapture::Type::GhostFramePlan;
+        using GhostLodLimits = Engine::Render::DrawCapture::Type::GhostLodLimits;
+        using GhostPlanDifference = Engine::Render::DrawCapture::Type::GhostPlanDifference;
+        using GhostPlanSlot = Engine::Render::DrawCapture::Type::GhostPlanSlot;
         using GhostSkinReport = Engine::Render::DrawCapture::Type::GhostSkinReport;
         using InstanceMember = Engine::Render::DrawCapture::Type::InstanceMember;
         using EntryTemplate = Engine::Render::DrawCapture::Type::EntryTemplate;
@@ -255,9 +258,16 @@ export namespace Engine::Render::DrawCapture::System
         // of the engine and whether its layout is valid.
         auto LogGhostSkins() -> void;
 
-        // Rebuilds the palette of the first object of each group of the frame from its nodes and compares it with the one the engine made (at most
-        // k_SkinChecksPerDefinition objects of a definition in a window). Only with the timings logged.
-        auto CheckSkins() -> void;
+        // return: What the layout of a definition says of its ambiguous matrices, as " (...)" for the line of the log, or empty.
+        static auto FormatAmbiguity(const GhostSkinReport& report) -> std::string;
+
+        // Arms the palette layout of each definition from the first object of a group of the frame that the engine prepared, and refines the ones whose matrices
+        // equal several nodes with each new pose (at most k_SkinArmsPerFrame objects of a definition in a frame). With the timings logged it also compares the
+        // palette rebuilt from the nodes with the one the engine made (at most k_SkinChecksPerDefinition objects of a definition in a window).
+        auto ArmSkins() -> void;
+
+        // Writes what the list of the frame decided before the engine preparation would change with the camera read after it, once per window.
+        auto LogPlanDifference() -> void;
 
 
         // return: The settings of the ghosts that change their times, as one line of text.
@@ -307,6 +317,22 @@ export namespace Engine::Render::DrawCapture::System
         auto BuildFakeTables(std::uintptr_t context) -> bool;
         auto BuildFakeObject(std::uint32_t slot, const GhostObject& ghost) -> bool;
         auto PrepareFakeObjects(std::uintptr_t module) -> void;
+
+        // GR6 B: the list of the frame, decided before the engine prepares anything. Every object that is eligible (isEligible, by slot) is listed as having a palette
+        // and an entry, which SettleFrame corrects once it is known.
+        // return: The objects the camera does not see.
+        auto DecideSlots(const std::optional<GameCamera>& viewCamera, const std::optional<GameCamera>& lodCamera, const GhostLodLimits& limits, float cellSize,
+            std::span<const std::uint8_t> isEligible, std::vector<GhostPlanSlot>& out) const -> std::uint32_t;
+        auto PlanFrame(const std::optional<GameCamera>& camera, std::span<const std::uint8_t> isEligible) -> void;
+
+        // Builds the palette of every object of the groups that are prepared from nodes (all but the first object of each) from its nodes, in threads when there are
+        // many. A group whose first object has no entry or a palette that does not fit the layout is prepared by the engine whole: its objects are given back in
+        // demoted.
+        auto BuildNodePalettes(std::vector<std::uint32_t>& demoted) -> void;
+
+        // Takes what became of each object (entry, palette, built from nodes) to the list of the frame and compares the decision with the camera read now (once per
+        // window with the timings logged).
+        auto SettleFrame(std::span<const std::uint8_t> isEligible) -> void;
         auto DrawFakeObjects(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags) -> void;
         auto ResetFakeObject() -> void;
 
@@ -348,6 +374,11 @@ export namespace Engine::Render::DrawCapture::System
         // The ghost object of each slot, for the checks of the palettes (it points into m_GhostFrame).
         std::vector<const GhostObject*> m_FakeObjects{};
         std::vector<std::uint8_t> m_FakeTeams{};
+        // GR6 B: the objects whose palette was built from their nodes in this frame (they have no entry), and the work of building them.
+        std::vector<std::uint8_t> m_NodeBuilt{};
+        // The decision of the list compared with a later camera, summed in the window (see LogPlanDifference).
+        GhostPlanDifference m_PlanDifference{};
+        bool m_IsPlanCompared{ false };
 
         std::uint32_t m_FakeEntryFrame{ 0 };
         bool m_IsFakeObjectFaulted{ false };

@@ -32,6 +32,8 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostGroupAction;
     using Engine::Render::DrawCapture::Type::GhostPlanGroup;
     using Engine::Render::DrawCapture::Type::GhostPlanSlot;
+    using Engine::Render::DrawCapture::Type::GhostSkinLayout;
+    using Engine::Render::DrawCapture::Type::GhostSlotState;
     using Engine::Render::DrawCapture::Type::InstanceGroupKey;
     using Engine::Render::DrawCapture::Type::InstanceMember;
     using Engine::Render::DrawCapture::Type::InstanceMode;
@@ -145,7 +147,9 @@ namespace
     using Engine::Render::DrawCapture::Type::k_PaletteIndexMask;
     using Engine::Render::DrawCapture::Type::k_PaletteMatricesOffset;
     using Engine::Render::DrawCapture::Type::k_PaletteMatrixBytes;
+    using Engine::Render::DrawCapture::Type::k_SkinArmsPerFrame;
     using Engine::Render::DrawCapture::Type::k_SkinChecksPerDefinition;
+    using Engine::Render::DrawCapture::Type::k_SkinRetryFrames;
     using Engine::Render::DrawCapture::Type::k_PaletteOffsetRva;
     using Engine::Render::DrawCapture::Type::k_PalettePeakRva;
     using Engine::Render::DrawCapture::Type::k_PalettePriorityLimit;
@@ -168,6 +172,9 @@ namespace
     constexpr float k_ComputeDistance{ -1.0f };
 
     // Returns the key of a ghost object. The object has nodes.
+    // The palettes built from nodes in one frame from which they are built in threads (fewer are not worth the cost of starting them).
+    constexpr std::size_t k_ParallelPalettes{ 256 };
+
     auto MakeSlotKey(const GhostObject& object) -> PreparedSlotKey
     {
         const std::array<float, 3>& root{ object.Nodes.front().Translation };
@@ -458,6 +465,9 @@ namespace Engine::Render::DrawCapture::System
             m_TimingSum.BuiltObjects += static_cast<float>(m_Status.BuiltObjects);
             m_TimingSum.DroppedObjects += static_cast<float>(m_Status.DroppedObjects);
             m_TimingSum.ReusedObjects += static_cast<float>(m_Status.ReusedObjects);
+            m_TimingSum.EngineCalls += static_cast<float>(m_Status.EngineCalls);
+            m_TimingSum.NodePalettes += static_cast<float>(m_Status.NodePalettes);
+            m_TimingSum.NodeMilliseconds += m_Status.NodeMicroseconds / 1000.0f;
             if (m_Status.Distances.Count > 0)
             {
                 ++m_TimingSum.DistanceFrames;
@@ -490,10 +500,12 @@ namespace Engine::Render::DrawCapture::System
         }
 
         m_Log.Message("[EntryInjectionService] INFO: Timings per frame over {} frames: frame {:.2f} ms, {:.0f} ghosts with {:.0f} objects built and {:.0f} far parts left out, {:.0f} far objects reused, datums "
-            "{:.2f} ms, engine preparation {:.2f} ms, draw {:.2f} ms in {:.0f} model renders, ghosts from the camera nearest {:.1f} median {:.1f} farthest {:.1f} wu.",
+            "{:.2f} ms, engine preparation {:.2f} ms, draw {:.2f} ms in {:.0f} model renders, {:.0f} objects prepared by the engine, {:.0f} palettes built from nodes in {:.2f} ms, "
+            "ghosts from the camera nearest {:.1f} median {:.1f} farthest {:.1f} wu.",
             m_Averages.Frames, m_Averages.FrameMilliseconds, m_Averages.Ghosts, m_Averages.BuiltObjects, m_Averages.DroppedObjects, m_Averages.ReusedObjects,
-            m_Averages.DatumMilliseconds, m_Averages.EngineMilliseconds, m_Averages.DrawMilliseconds, m_Averages.ModelCalls, m_Averages.NearestGhost,
-            m_Averages.MedianGhost, m_Averages.FarthestGhost);
+            m_Averages.DatumMilliseconds, m_Averages.EngineMilliseconds, m_Averages.DrawMilliseconds, m_Averages.ModelCalls, m_Averages.EngineCalls, m_Averages.NodePalettes,
+            m_Averages.NodeMilliseconds, m_Averages.NearestGhost, m_Averages.MedianGhost, m_Averages.FarthestGhost);
+        this->LogPlanDifference();
         this->LogGhostLod();
         this->LogGhostInstancing();
         this->LogGhostSkins();
@@ -587,13 +599,25 @@ namespace Engine::Render::DrawCapture::System
         {
             m_Log.Message("[EntryInjectionService] INFO: Own palettes of the ghost objects in this window: definition {:08X}: {} of {} matrices matched to nodes, max error {:.2e} (rotation) "
                 "{:.2e} wu (position), layout {}, {} objects checked, {} layouts armed again.", definition, report.Matched, report.Matrices, report.RotationError, report.PositionError,
-                report.IsValid ? std::string{ "ok" } : std::format("invalid ({})", report.Reason), report.Objects, report.Rebuilds);
+                report.IsValid ? std::format("ok{}", EntryInjectionService::FormatAmbiguity(report)) : std::format("invalid ({})", report.Reason), report.Objects, report.Rebuilds);
         }
         m_SkinReports.clear();
     }
 
-    auto EntryInjectionService::CheckSkins() -> void
+    auto EntryInjectionService::FormatAmbiguity(const GhostSkinReport& report) -> std::string
     {
+        std::string text{};
+        if (report.ByPoses == 1) text = std::format("matrix {} resolved by {} poses", report.PoseMatrix, report.Poses);
+        else if (report.ByPoses > 1) text = std::format("{} matrices resolved by {} poses, the first {}", report.ByPoses, report.Poses, report.PoseMatrix);
+
+        if (report.EqualNodes > 0) text += std::format("{}{} matrices with equal nodes, first taken", text.empty() ? "" : ", ", report.EqualNodes);
+        return text.empty() ? std::string{} : std::format(" ({})", text);
+    }
+
+    auto EntryInjectionService::ArmSkins() -> void
+    {
+        const bool isLogging{ m_Store.IsLoggingTimings() };
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> armed{};
         for (const GhostPlanGroup& group : m_FramePlan.Groups)
         {
             if (group.Slots.empty()) continue;
@@ -607,12 +631,37 @@ namespace Engine::Render::DrawCapture::System
             const std::uint32_t offset{ (palette.First & k_PaletteIndexMask) - palette.Base };
             if (palette.First == k_NoPalette || (palette.First & k_PaletteIndexMask) < palette.Base || offset >= palette.Bytes.size()) continue;
 
-            const auto found{ m_SkinReports.find(object.DefinitionTag) };
-            if (found != m_SkinReports.end() && found->second.Objects >= k_SkinChecksPerDefinition) continue;
-
             TheaterModel& model{ this->ResolveTheaterModel(object.DefinitionTag) };
-            CheckGhostSkin(model.Skin, model.Mode, object.Nodes, std::span<const std::uint8_t>{ palette.Bytes }.subspan(offset), m_SkinReports[object.DefinitionTag]);
+            const std::span<const std::uint8_t> bytes{ std::span<const std::uint8_t>{ palette.Bytes }.subspan(offset) };
+            const auto found{ m_SkinReports.find(object.DefinitionTag) };
+            const bool isChecking{ isLogging && (found == m_SkinReports.end() || found->second.Objects < k_SkinChecksPerDefinition) };
+
+            // A layout that is not valid is deduced from this object, or refined with its pose when only some matrices are still ambiguous. One that is valid is
+            // armed again only when the palette of the engine is not the one it is for.
+            const bool isArming{ model.Skin.IsValid ? !FitsSkinLayout(model.Skin, bytes) : (!model.Skin.Pending.empty() || m_Frame >= model.SkinRetryFrame) };
+            if (!isChecking && !isArming) continue;
+
+            const auto count{ std::ranges::find(armed, object.DefinitionTag, &std::pair<std::uint32_t, std::uint32_t>::first) };
+            if (count != armed.end() && count->second >= k_SkinArmsPerFrame) continue;
+
+            if (count == armed.end()) armed.emplace_back(object.DefinitionTag, 1u);
+            else ++count->second;
+
+            GhostSkinReport scratch{};
+            CheckGhostSkin(model.Skin, model.Mode, object.Nodes, bytes, isChecking ? m_SkinReports[object.DefinitionTag] : scratch);
+            if (!model.Skin.IsValid && model.Skin.Pending.empty()) model.SkinRetryFrame = m_Frame + k_SkinRetryFrames;
         }
+    }
+
+    auto EntryInjectionService::LogPlanDifference() -> void
+    {
+        const GhostPlanDifference& difference{ m_PlanDifference };
+        m_IsPlanCompared = false;
+        if (difference.Frames == 0) return;
+
+        m_Log.Message("[EntryInjectionService] INFO: List of the frame decided before the engine preparation, compared with the camera read after it in {} frames: of {} objects, {} "
+            "would change if they are seen, {} their level and {} their group.", difference.Frames, difference.Objects, difference.Visible, difference.Level, difference.Group);
+        m_PlanDifference = GhostPlanDifference{};
     }
 
     auto EntryInjectionService::FormatSettings() const -> std::string
@@ -656,7 +705,8 @@ namespace Engine::Render::DrawCapture::System
             .FrameMilliseconds = sum.FrameMilliseconds / frames, .DatumMilliseconds = sum.DatumMilliseconds / frames,
             .EngineMilliseconds = sum.EngineMilliseconds / frames, .DrawMilliseconds = sum.DrawMilliseconds / frames, .ModelCalls = sum.ModelCalls / frames,
             .Ghosts = sum.Ghosts / frames, .BuiltObjects = sum.BuiltObjects / frames, .DroppedObjects = sum.DroppedObjects / frames,
-            .ReusedObjects = sum.ReusedObjects / frames };
+            .ReusedObjects = sum.ReusedObjects / frames, .EngineCalls = sum.EngineCalls / frames, .NodePalettes = sum.NodePalettes / frames,
+            .NodeMilliseconds = sum.NodeMilliseconds / frames };
     }
 
     auto EntryInjectionService::EffectiveDistance(float distance, float m11, float referenceFocal) -> float
@@ -1221,6 +1271,8 @@ namespace Engine::Render::DrawCapture::System
         m_FakeEntries.clear();
         m_FakeRoots.clear();
         m_SharedPalette = k_NoPalette;
+        m_FramePlan.IsBuilt = false;
+        m_NodeBuilt.clear();
 
         const auto prepare{ reinterpret_cast<PrepareEntryFunction>(m_PrepareEntry.load()) };
         if (prepare == nullptr || m_TlsIndex == nullptr)
@@ -1303,8 +1355,18 @@ namespace Engine::Render::DrawCapture::System
         std::uint32_t reusedCount{ 0 };
         std::uint32_t sharedBytes{ 0 };
         std::vector<std::uint32_t> slots{};
+        // The objects the list of the frame holds (their entry or their palette is made below, or they leave it) and the ones that reuse the entry of the frame before.
+        std::vector<std::uint8_t> isEligible(objects.size(), 0);
+        std::vector<std::uint8_t> isReused(objects.size(), 0);
+        m_NodeBuilt.assign(objects.size(), 0);
         for (std::uint32_t slot{ 0 }; slot < objects.size(); ++slot)
         {
+            if (!objects[slot]->Nodes.empty())
+            {
+                const std::array<float, 3>& root{ objects[slot]->Nodes.front().Translation };
+                m_FakeRoots[slot] = Vec3{ .X = root[0], .Y = root[1], .Z = root[2] };
+            }
+
             if (isDropping && EntryInjectionService::IsFarPartDropped(*objects[slot], *camera, limits))
             {
                 ++dropped[static_cast<std::size_t>(objects[slot]->Part)];
@@ -1312,8 +1374,8 @@ namespace Engine::Render::DrawCapture::System
                 continue;
             }
 
-            // A far ghost on its off frame keeps the entry and the palette of the frame before: nothing is built nor prepared for it. The entry of the frame
-            // before still has its render state in the pool and no handle, and the palette is the copy kept in m_FakePalettes.
+            // A far ghost on its off frame keeps the entry and the palette of the frame before: nothing is built nor prepared for it. The entry of the frame before
+            // still has its render state in the pool and no handle, and the palette is the copy kept in m_FakePalettes.
             const std::uint8_t halfRate{ m_SlotHalfRate[slot] };
             const bool hasPreviousEntry{ m_PreviousEntries.size() >= (static_cast<std::size_t>(slot) + 1) * k_RenderEntryStride };
             if (hasPreviousEntry && !objects[slot]->Nodes.empty() && EntryInjectionService::CanReuseSlot(MakeSlotKey(*objects[slot]), m_PreparedSlots[slot], m_Frame,
@@ -1323,16 +1385,35 @@ namespace Engine::Render::DrawCapture::System
                 std::memcpy(m_FakeEntries.data() + offset, m_PreviousEntries.data() + offset, k_RenderEntryStride);
                 m_FakeRoots[slot] = m_PreparedSlots[slot].Key.Root;
                 sharedBytes = (std::max)(sharedBytes, static_cast<std::uint32_t>(m_FakePalettes[slot].Bytes.size()));
+                std::uintptr_t renderState{ 0 };
+                std::memcpy(&renderState, m_FakeEntries.data() + offset + k_EntryRenderStateOffset, sizeof(renderState));
+                isEligible[slot] = renderState != 0 ? 1 : 0;
+                isReused[slot] = 1;
                 ++reusedCount;
                 continue;
             }
 
-            if (this->BuildFakeObject(slot, *objects[slot])) slots.push_back(slot);
+            isEligible[slot] = objects[slot]->Nodes.empty() ? 0 : 1;
         }
         m_Status.ReusedObjects = reusedCount;
         m_Status.DroppedObjects = droppedCount;
         m_Status.DroppedParts = dropped;
         m_Status.CameraM11 = camera ? camera->M11 : 0.0f;
+
+        // GR6 B: the list of the frame is decided now, before anything is prepared, with the camera read above. In a group that is prepared from nodes only its first
+        // object has a datum and an entry.
+        this->PlanFrame(camera, isEligible);
+        std::vector<std::uint8_t> isMember(objects.size(), 0);
+        for (const GhostPlanGroup& group : m_FramePlan.Groups)
+        {
+            if (!group.IsFromNodes) continue;
+
+            for (std::size_t index{ 1 }; index < group.Slots.size(); ++index) isMember[group.Slots[index]] = 1;
+        }
+        for (std::uint32_t slot{ 0 }; slot < objects.size(); ++slot)
+        {
+            if (isEligible[slot] != 0 && isReused[slot] == 0 && isMember[slot] == 0 && this->BuildFakeObject(slot, *objects[slot])) slots.push_back(slot);
+        }
 
         const steady_clock::time_point engineStart{ steady_clock::now() };
         m_Status.DatumMicroseconds = duration<float, micro>(engineStart - start).count();
@@ -1344,7 +1425,9 @@ namespace Engine::Render::DrawCapture::System
         std::uint32_t refused{ 0 };
         std::uint32_t hidden{ 0 };
         std::uint32_t waiting{ 0 };
-        for (const std::uint32_t slot : slots)
+        std::uint32_t engineCalls{ 0 };
+        // return: False when the engine faulted, which stops the preparation.
+        const auto prepareSlot = [&](std::uint32_t slot) -> bool
         {
             std::uint8_t* entry{ m_FakeEntries.data() + static_cast<std::size_t>(slot) * k_RenderEntryStride };
 
@@ -1354,13 +1437,14 @@ namespace Engine::Render::DrawCapture::System
             if (isNewBlock && messages != 0 && ReadValue<std::int32_t>(messages + k_ObjectMessageCountOffset) >= k_ObjectMessageBudget)
             {
                 ++waiting;
-                continue;
+                return true;
             }
 
             std::array<std::uintptr_t, 3> fault{};
             const std::uint32_t handle{ k_FakeObjectSalt << 16 | (k_FakeObjectIndex + slot) };
             const auto paletteOffset{ ReadValue<std::int32_t>(module + k_PaletteOffsetRva) };
             const std::int32_t result{ CallPrepareEntry(prepare, context, tables, handle, entry, fault) };
+            ++engineCalls;
 
             // An object the engine sees as not visible (+0x89 off) gets no first palette: the pass list of the engine never draws such an entry, and the model
             // render reads that palette with no check (0x29A0E4), so it is not drawn either.
@@ -1381,7 +1465,7 @@ namespace Engine::Render::DrawCapture::System
                 std::memcpy(entry + k_EntryObjectHandleOffset, &none, sizeof(none));
                 sharedBytes = (std::max)(sharedBytes, static_cast<std::uint32_t>(m_FakePalettes[slot].Bytes.size()));
                 ++built;
-                continue;
+                return true;
             }
 
             // An entry the engine did not build is left empty (no render state), so it is not drawn.
@@ -1389,19 +1473,36 @@ namespace Engine::Render::DrawCapture::System
             if (isHidden)
             {
                 ++hidden;
-                continue;
+                return true;
             }
 
             if (result >= 0)
             {
                 ++refused;
-                continue;
+                return true;
             }
 
             m_IsFakeObjectFaulted = true;
             m_Log.Message("[EntryInjectionService] ERROR: fake object {} (definition {:X}): the engine faulted, code {:X} at rva {:X} reading {:X}, datum {:X}.",
                 slot, objects[slot]->DefinitionTag, fault[0], fault[1] - module, fault[2], reinterpret_cast<std::uintptr_t>(m_FakeDatums[slot].data()));
-            break;
+            return false;
+        };
+
+        for (const std::uint32_t slot : slots)
+        {
+            if (!prepareSlot(slot)) break;
+        }
+
+        // The objects of the groups prepared from nodes take their palette from their nodes. A group whose first object did not come out right is prepared by the
+        // engine whole, with its next frame trying again.
+        std::vector<std::uint32_t> demoted{};
+        if (!m_IsFakeObjectFaulted) this->BuildNodePalettes(demoted);
+        for (const std::uint32_t slot : demoted)
+        {
+            if (m_IsFakeObjectFaulted || !this->BuildFakeObject(slot, *objects[slot])) continue;
+
+            slots.push_back(slot);
+            if (!prepareSlot(slot)) break;
         }
 
         // The slot holds the largest palettes of the frame, each object copies its own into it before it is drawn.
@@ -1411,17 +1512,22 @@ namespace Engine::Render::DrawCapture::System
             if (m_SharedPalette != k_NoPalette) m_Status.SharedPaletteBytes = sharedBytes;
         }
 
+        this->ArmSkins();
+        this->SettleFrame(isEligible);
+
         const steady_clock::time_point end{ steady_clock::now() };
-        m_Status.EngineMicroseconds = duration<float, micro>(end - engineStart).count();
+        m_Status.EngineMicroseconds = (std::max)(0.0f, duration<float, micro>(end - engineStart).count() - m_Status.NodeMicroseconds);
         m_Status.PrepareMicroseconds = duration<float, micro>(end - start).count();
+        m_Status.EngineCalls = engineCalls;
         m_Status.BuiltObjects = built;
         m_Status.RefusedObjects = refused;
         m_Status.HiddenObjects = hidden;
         m_Status.WaitingObjects = waiting;
-        m_Status.FakeObjectNote = std::format("{} of {} ghost objects built by the engine ({} with a datum saved on disk), {} without a datum copy or with nodes "
+        const std::size_t accounted{ slots.size() + droppedCount + reusedCount + m_Status.NodePalettes };
+        m_Status.FakeObjectNote = std::format("{} of {} ghost objects built by the engine ({} with a datum saved on disk), {} palettes built from nodes, {} without a datum copy or with nodes "
             "that do not fit, {} far parts left out, {} far objects reused, {} refused, {} not visible to the engine, {} waiting for the object messaging queue{}{}.",
-            built, objects.size(), m_SavedDatumUses, objects.size() - slots.size() - droppedCount - reusedCount, droppedCount, reusedCount, refused, hidden, waiting, sharedBytes > 0 && m_SharedPalette == k_NoPalette ? ", no room in the palette cache for the shared slot" : "",
-            m_IsFakeObjectFaulted ? ", stopped by a fault (see the log)" : "");
+            built, objects.size(), m_SavedDatumUses, m_Status.NodePalettes, objects.size() > accounted ? objects.size() - accounted : std::size_t{ 0 }, droppedCount, reusedCount, refused, hidden,
+            waiting, sharedBytes > 0 && m_SharedPalette == k_NoPalette ? ", no room in the palette cache for the shared slot" : "", m_IsFakeObjectFaulted ? ", stopped by a fault (see the log)" : "");
 
         if (m_IsFakeObjectLogged) return;
         m_IsFakeObjectLogged = true;
@@ -1458,7 +1564,7 @@ namespace Engine::Render::DrawCapture::System
         if (m_FakeEntryFrame != m_Frame) this->PrepareFakeObjects(module);
 
         const RenderModelFunction renderModel{ m_RenderModel.load() };
-        if (renderModel == nullptr || m_FakeEntries.empty()) return;
+        if (renderModel == nullptr || m_FakeEntries.empty() || !m_FramePlan.IsBuilt || m_FramePlan.Frame != m_Frame) return;
 
         // The model render reads the scale of the object from a global that the engine sets from the render state before each object.
         const std::uintptr_t scale{ module + k_ObjectScaleRva };
@@ -1471,59 +1577,12 @@ namespace Engine::Render::DrawCapture::System
         const bool isTimingGpu{ injectionPass && this->IsRenderThread() };
         if (isTimingGpu) m_GpuMeter.BeginPass(m_RenderStore.GetContext(), *injectionPass);
 
-        // The own LOD: the level of an object from its effective distance (like the far parts), on the thread that owns the immediate context.
-        const auto levelOf = [&](std::size_t slot, const std::optional<GameCamera>& lodCamera, const GhostLodLimits& limits) -> std::uint8_t
+        // The list of the frame was decided with the preparation (PlanFrame, SettleFrame). The first pass of the frame that draws ghosts sends the palettes of its
+        // groups to the GPU, and every pass of the frame (albedo, color) draws exactly that list, so an object at a border (seen, level, group) is the same in every pass.
+        if (!m_FramePlan.IsUploaded)
         {
-            if (!lodCamera) return 0;
-
-            const Vec3& root{ m_FakeRoots[slot] };
-            const float distance{ EntryInjectionService::DistanceToCamera({ root.X, root.Y, root.Z }, *lodCamera) };
-            return GhostLod::ChooseLevel(EntryInjectionService::EffectiveDistance(distance, lodCamera->M11, k_FarPartReferenceFocal), limits);
-        };
-
-        // What would be decided for every object with an entry from a camera: seen or not, its palette and its group key (the level, the cell, the definition and the
-        // team). The shared ghosts need their palettes in the shared slot.
-        // return: The objects the camera does not see.
-        const auto decideSlots = [&](const std::optional<GameCamera>& viewCamera, const std::optional<GameCamera>& lodCamera, const GhostLodLimits& limits, float cellSize,
-            std::vector<GhostPlanSlot>& out) -> std::uint32_t
-        {
-            out.clear();
-            std::uint32_t notSeen{ 0 };
-            for (std::size_t slot{ 0 }; slot < m_FakeRoots.size(); ++slot)
-            {
-                std::uintptr_t renderState{ 0 };
-                std::memcpy(&renderState, m_FakeEntries.data() + slot * k_RenderEntryStride + k_EntryRenderStateOffset, sizeof(renderState));
-                if (renderState == 0) continue;
-
-                GhostPlanSlot entry{ .Slot = static_cast<std::uint32_t>(slot), .HasPalette = !m_FakePalettes[slot].Bytes.empty() };
-                if (viewCamera && !EntryInjectionService::IsInView(*viewCamera, m_FakeRoots[slot], k_GhostCullRadius)) ++notSeen;
-                else entry.IsVisible = !entry.HasPalette || m_SharedPalette != k_NoPalette;
-                entry.Key = InstanceGroupKey{ .DefinitionTag = m_FakeTags[slot], .Team = m_FakeTeams[slot], .Cell = GhostInstancing::MakeCell(m_FakeRoots[slot], cellSize),
-                    .Level = levelOf(slot, lodCamera, limits) };
-                out.push_back(entry);
-            }
-            return notSeen;
-        };
-
-        // The list of the frame: decided once, by the first pass of the frame that draws ghosts. The later passes (color) draw exactly that list, so an object at a
-        // border (seen, level, group) is the same in every pass.
-        const bool isPlanning{ !m_FramePlan.IsBuilt || m_FramePlan.Frame != m_Frame };
-        if (isPlanning)
-        {
-            m_PlanCamera = m_GameCamera.Read();
-            const bool isRenderThread{ this->IsRenderThread() };
-            m_FramePlan.IsUsingLod = m_Store.IsUsingGhostLod() && isRenderThread;
-            m_FramePlan.IsInstancing = m_Store.IsInstancing() && isRenderThread && m_SharedPalette != k_NoPalette;
-            m_FramePlan.CellSize = m_Store.GetInstanceCellSize();
-            m_FramePlan.LodLimits = m_Store.GetGhostLodLimits();
-            m_PlanLodCamera = m_FramePlan.IsUsingLod ? m_PlanCamera : std::nullopt;
-            m_FramePlan.Culled = decideSlots(m_PlanCamera, m_PlanLodCamera, m_FramePlan.LodLimits, m_FramePlan.CellSize, m_FramePlan.Slots);
-            GhostInstancing::BuildPlan(m_FramePlan, [&](std::uint32_t tag) { return m_GhostInstancing.GetState(tag); });
-            // The palettes of the objects of the groups that are drawn as one go to the GPU once for the frame, for every pass of it.
             m_GhostInstancing.PrepareFrame(m_RenderStore.GetContext(), m_FramePlan, m_FakePalettes);
-            if (m_Store.IsLoggingTimings()) this->CheckSkins();
-            m_FramePlan.Frame = m_Frame;
-            m_FramePlan.IsBuilt = true;
+            m_FramePlan.IsUploaded = true;
         }
 
         const GhostFramePlan& plan{ m_FramePlan };
@@ -1625,6 +1684,159 @@ namespace Engine::Render::DrawCapture::System
         m_Status.CulledObjects = culled;
         m_Status.LodMeshes = m_GhostLod.GetMeshCount();
         m_Status.LodFailures = m_GhostLod.GetFailureCount();
+    }
+
+    auto EntryInjectionService::DecideSlots(const std::optional<GameCamera>& viewCamera, const std::optional<GameCamera>& lodCamera, const GhostLodLimits& limits, float cellSize,
+        std::span<const std::uint8_t> isEligible, std::vector<GhostPlanSlot>& out) const -> std::uint32_t
+    {
+        out.clear();
+        std::uint32_t notSeen{ 0 };
+        for (std::size_t slot{ 0 }; slot < isEligible.size(); ++slot)
+        {
+            if (isEligible[slot] == 0) continue;
+
+            // note: Every listed object has a palette here, SettleFrame moves the ones the engine built without.
+            GhostPlanSlot entry{ .Slot = static_cast<std::uint32_t>(slot), .HasPalette = true };
+            if (viewCamera && !EntryInjectionService::IsInView(*viewCamera, m_FakeRoots[slot], k_GhostCullRadius)) ++notSeen;
+            else entry.IsVisible = true;
+
+            // The own LOD: the level of an object from its effective distance (like the far parts).
+            std::uint8_t level{ 0 };
+            if (lodCamera)
+            {
+                const Vec3& root{ m_FakeRoots[slot] };
+                const float distance{ EntryInjectionService::DistanceToCamera({ root.X, root.Y, root.Z }, *lodCamera) };
+                level = GhostLod::ChooseLevel(EntryInjectionService::EffectiveDistance(distance, lodCamera->M11, k_FarPartReferenceFocal), limits);
+            }
+
+            entry.Key = InstanceGroupKey{ .DefinitionTag = m_FakeTags[slot], .Team = m_FakeTeams[slot], .Cell = GhostInstancing::MakeCell(m_FakeRoots[slot], cellSize), .Level = level };
+            out.push_back(entry);
+        }
+        return notSeen;
+    }
+
+    auto EntryInjectionService::PlanFrame(const std::optional<GameCamera>& camera, std::span<const std::uint8_t> isEligible) -> void
+    {
+        const bool isRenderThread{ this->IsRenderThread() };
+        m_PlanCamera = camera;
+        m_FramePlan.IsUsingLod = m_Store.IsUsingGhostLod() && isRenderThread;
+        m_FramePlan.IsInstancing = m_Store.IsInstancing() && isRenderThread;
+        m_FramePlan.CellSize = m_Store.GetInstanceCellSize();
+        m_FramePlan.LodLimits = m_Store.GetGhostLodLimits();
+        m_PlanLodCamera = m_FramePlan.IsUsingLod ? m_PlanCamera : std::nullopt;
+        m_FramePlan.Culled = this->DecideSlots(m_PlanCamera, m_PlanLodCamera, m_FramePlan.LodLimits, m_FramePlan.CellSize, isEligible, m_FramePlan.Slots);
+        GhostInstancing::BuildPlan(m_FramePlan, [&](std::uint32_t tag) { return m_GhostInstancing.GetState(tag); });
+        GhostInstancing::MarkNodeGroups(m_FramePlan, [&](std::uint32_t tag) { return this->ResolveTheaterModel(tag).Skin.IsValid; });
+        m_FramePlan.Frame = m_Frame;
+        m_FramePlan.IsBuilt = true;
+        m_FramePlan.IsUploaded = false;
+    }
+
+    auto EntryInjectionService::BuildNodePalettes(std::vector<std::uint32_t>& demoted) -> void
+    {
+        const steady_clock::time_point start{ steady_clock::now() };
+
+        struct Task
+        {
+            std::uint32_t Slot{ 0 };
+            const GhostSkinLayout* Layout{ nullptr };
+            std::span<const std::uint8_t> Lead{};
+            std::size_t Offset{ 0 };
+            bool IsBuilt{ false };
+        };
+
+        std::vector<Task> tasks{};
+        for (GhostPlanGroup& group : m_FramePlan.Groups)
+        {
+            if (!group.IsFromNodes) continue;
+
+            // The first object is the group: its entry must have been built, with the palette the layout is for.
+            const std::uint32_t lead{ group.Slots.front() };
+            const TheaterModel& model{ this->ResolveTheaterModel(m_FakeTags[lead]) };
+            const FakePalette& palette{ m_FakePalettes[lead] };
+            std::uintptr_t renderState{ 0 };
+            std::memcpy(&renderState, m_FakeEntries.data() + static_cast<std::size_t>(lead) * k_RenderEntryStride + k_EntryRenderStateOffset, sizeof(renderState));
+
+            const std::uint32_t index{ palette.First & k_PaletteIndexMask };
+            const bool isFit{ renderState != 0 && palette.First != k_NoPalette && palette.Second == k_NoPalette && index >= palette.Base && index - palette.Base < palette.Bytes.size() &&
+                FitsSkinLayout(model.Skin, std::span<const std::uint8_t>{ palette.Bytes }.subspan(index - palette.Base)) };
+            if (!isFit)
+            {
+                group.IsFromNodes = false;
+                demoted.insert(demoted.end(), group.Slots.begin() + 1, group.Slots.end());
+                continue;
+            }
+
+            for (std::size_t member{ 1 }; member < group.Slots.size(); ++member)
+            {
+                tasks.push_back(Task{ .Slot = group.Slots[member], .Layout = &model.Skin, .Lead = palette.Bytes, .Offset = index - palette.Base });
+            }
+        }
+
+        // note: Each task writes the bytes of the palette of its own slot and reads the lead and the layout, so the tasks do not touch each other.
+        const auto build = [this](Task& task)
+        {
+            task.IsBuilt = BuildMemberPalette(*task.Layout, m_FakeObjects[task.Slot]->Nodes, task.Lead, task.Offset, m_FakePalettes[task.Slot].Bytes);
+        };
+        if (tasks.size() >= k_ParallelPalettes) std::for_each(std::execution::par, tasks.begin(), tasks.end(), build);
+        else std::ranges::for_each(tasks, build);
+
+        std::uint32_t built{ 0 };
+        for (const Task& task : tasks)
+        {
+            FakePalette& palette{ m_FakePalettes[task.Slot] };
+            if (!task.IsBuilt)
+            {
+                palette = FakePalette{};
+                continue;
+            }
+
+            palette.Base = 0;
+            palette.First = k_NoPalette;
+            palette.Second = k_NoPalette;
+            m_NodeBuilt[task.Slot] = 1;
+            ++built;
+        }
+
+        m_Status.NodePalettes = built;
+        m_Status.NodeMicroseconds = duration<float, micro>(steady_clock::now() - start).count();
+    }
+
+    auto EntryInjectionService::SettleFrame(std::span<const std::uint8_t> isEligible) -> void
+    {
+        const bool isShared{ m_SharedPalette != k_NoPalette };
+        GhostInstancing::SettlePlan(m_FramePlan, [&](std::uint32_t slot) -> GhostSlotState
+        {
+            GhostSlotState state{ .HasPalette = !m_FakePalettes[slot].Bytes.empty() };
+            if (m_NodeBuilt[slot] != 0)
+            {
+                state.IsFromNodes = isShared;
+                return state;
+            }
+
+            std::uintptr_t renderState{ 0 };
+            std::memcpy(&renderState, m_FakeEntries.data() + static_cast<std::size_t>(slot) * k_RenderEntryStride + k_EntryRenderStateOffset, sizeof(renderState));
+            state.HasEntry = renderState != 0 && (!state.HasPalette || isShared);
+            return state;
+        });
+
+        if (!m_Store.IsLoggingTimings() || m_IsPlanCompared) return;
+
+        // Once per window: the same decision with the camera read now, to see whether reading it before the preparation changes anything.
+        m_IsPlanCompared = true;
+        const std::optional<GameCamera> later{ m_GameCamera.Read() };
+        std::vector<GhostPlanSlot> again{};
+        this->DecideSlots(later, m_FramePlan.IsUsingLod ? later : std::nullopt, m_FramePlan.LodLimits, m_FramePlan.CellSize, isEligible, again);
+        m_PlanDifference.Frames += 1;
+        for (std::size_t index{ 0 }; index < again.size() && index < m_FramePlan.Slots.size(); ++index)
+        {
+            const GhostPlanSlot& before{ m_FramePlan.Slots[index] };
+            const GhostPlanSlot& now{ again[index] };
+            ++m_PlanDifference.Objects;
+            if (before.IsVisible != now.IsVisible) ++m_PlanDifference.Visible;
+            if (before.Key.Level != now.Key.Level) ++m_PlanDifference.Level;
+            if (!(before.Key == now.Key)) ++m_PlanDifference.Group;
+        }
     }
 
     auto EntryInjectionService::TakePalette(std::uintptr_t module, std::uint32_t slot, std::int32_t before, const std::uint8_t* entry) -> bool

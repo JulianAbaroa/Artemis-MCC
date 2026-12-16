@@ -37,6 +37,22 @@ export namespace Engine::Render::DrawCapture::System
     auto DeduceSkinLayout(std::span<const std::uint8_t> palette, std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> nodes,
         const Engine::Render::DrawCapture::Type::ModeLayout& mode) -> Engine::Render::DrawCapture::Type::GhostSkinLayout;
 
+    // GR6 B0: tells apart the matrices that equal several nodes with one more pose. Each matrix that is still ambiguous keeps the nodes that its matrix equals in this
+    // palette too, and a matrix left with one node is resolved. After k_SkinAmbiguityChecks poses the nodes that stayed (they have the same skin matrix in every pose)
+    // are equal for drawing and the first is taken. The layout becomes valid when none is left.
+    // return: False when the palette does not fit the layout or a matrix equals none of its nodes in this pose, then the layout has to be deduced again.
+    auto RefineSkinLayout(Engine::Render::DrawCapture::Type::GhostSkinLayout& layout, std::span<const std::uint8_t> palette,
+        std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> nodes) -> bool;
+
+    // return: Whether the palette is the one the layout is for: a valid layout, the same header and the same matrices.
+    auto FitsSkinLayout(const Engine::Render::DrawCapture::Type::GhostSkinLayout& layout, std::span<const std::uint8_t> palette) -> bool;
+
+    // GR6 B: the bytes of the palette of an object of an instanced group, which the engine did not prepare: the bytes of the first object of its group (lead), the
+    // palette that starts at offset in them rebuilt from the nodes of this object. What is outside the palette (before and after it) is the one of the first object.
+    // return: Whether it was built, false when the layout is not valid, the bytes do not hold the palette or the nodes do not fit.
+    auto BuildMemberPalette(const Engine::Render::DrawCapture::Type::GhostSkinLayout& layout, std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> nodes,
+        std::span<const std::uint8_t> lead, std::size_t offset, std::vector<std::uint8_t>& output) -> bool;
+
     // Writes the palette of an object: the header of the layout and the skin matrix of the node of each matrix.
     // return: Whether it was written, false when the layout is not valid or the nodes or the output do not fit it.
     auto BuildPaletteFromNodes(const Engine::Render::DrawCapture::Type::GhostSkinLayout& layout, std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> nodes,

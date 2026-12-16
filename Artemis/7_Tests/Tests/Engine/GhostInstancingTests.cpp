@@ -25,8 +25,10 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostMapMiss;
     using Engine::Render::DrawCapture::Type::GhostPaletteUpload;
     using Engine::Render::DrawCapture::Type::GhostPaletteEntry;
+    using Engine::Render::DrawCapture::Type::GhostPlanGroup;
     using Engine::Render::DrawCapture::Type::GhostPlanSlot;
     using Engine::Render::DrawCapture::Type::GhostRowJob;
+    using Engine::Render::DrawCapture::Type::GhostSlotState;
     using Engine::Render::DrawCapture::Type::InstanceCell;
     using Engine::Render::DrawCapture::Type::InstanceTagState;
     using Engine::Render::DrawCapture::Type::InstanceGroupKey;
@@ -702,4 +704,85 @@ TEST(GhostInstancingTests, TheShaderFindsItsJobByThreadAndBuildsTheRowsOfEachDra
             EXPECT_EQ(std::memcmp(built.data() + at, expected.data(), expected.size()), 0) << "job " << job << " member " << member;
         }
     }
+}
+
+// GR6 B: the list of the frame is decided before the preparation, the engine prepares only the first object of the groups drawn from nodes, and the list is settled
+// with what each object became.
+TEST(GhostInstancingTests, OnlyAGroupOfInstanceWithALayoutIsPreparedFromNodesAndItsFirstObjectStaysWithTheEngine)
+{
+    GhostFramePlan plan{};
+    plan.IsInstancing = true;
+    // Definition A is checked (Instance, with a layout), B is checked without a layout, C is not checked yet (Probe), D is alone in its group, E has a layout but fails.
+    plan.Slots = { MakePlanSlot(0, true, true, 0xA, 0, 0), MakePlanSlot(1, true, true, 0xB, 0, 0), MakePlanSlot(2, true, true, 0xA, 0, 0), MakePlanSlot(3, true, true, 0xC, 0, 0),
+        MakePlanSlot(4, true, true, 0xA, 0, 0), MakePlanSlot(5, true, true, 0xB, 0, 0), MakePlanSlot(6, true, true, 0xC, 0, 0), MakePlanSlot(7, true, true, 0xD, 0, 0),
+        MakePlanSlot(8, true, true, 0xE, 0, 0), MakePlanSlot(9, true, true, 0xE, 0, 0) };
+    GhostInstancing::BuildPlan(plan, [](std::uint32_t tag) { return tag == 0xC ? InstanceTagState::Unknown : tag == 0xE ? InstanceTagState::Fails : InstanceTagState::Works; });
+    GhostInstancing::MarkNodeGroups(plan, [](std::uint32_t tag) { return tag == 0xA || tag == 0xD || tag == 0xE || tag == 0xC; });
+
+    ASSERT_EQ(plan.Groups.size(), 5u);
+    EXPECT_TRUE(plan.Groups[0].IsFromNodes);
+    EXPECT_EQ(plan.Groups[0].Slots, (std::vector<std::uint32_t>{ 0, 2, 4 }));
+    EXPECT_EQ(plan.Groups[1].Action, GhostGroupAction::Instance);
+    EXPECT_FALSE(plan.Groups[1].IsFromNodes);
+    EXPECT_EQ(plan.Groups[2].Action, GhostGroupAction::Probe);
+    EXPECT_FALSE(plan.Groups[2].IsFromNodes);
+    EXPECT_EQ(plan.Groups[3].Action, GhostGroupAction::Alone);
+    EXPECT_FALSE(plan.Groups[3].IsFromNodes);
+    EXPECT_EQ(plan.Groups[4].Action, GhostGroupAction::Alone);
+    EXPECT_FALSE(plan.Groups[4].IsFromNodes);
+
+    // Without instancing nothing is prepared from nodes.
+    GhostFramePlan off{ plan };
+    off.IsInstancing = false;
+    GhostInstancing::MarkNodeGroups(off, [](std::uint32_t) { return true; });
+    EXPECT_TRUE(std::ranges::none_of(off.Groups, &GhostPlanGroup::IsFromNodes));
+}
+
+TEST(GhostInstancingTests, TheListIsSettledWithWhatEachObjectBecameAfterThePreparation)
+{
+    GhostFramePlan plan{};
+    plan.IsInstancing = true;
+    plan.Slots = { MakePlanSlot(0, true, true, 0xA, 0, 0), MakePlanSlot(1, true, true, 0xA, 0, 0), MakePlanSlot(2, true, true, 0xA, 0, 0), MakePlanSlot(3, true, true, 0xB, 0, 0),
+        MakePlanSlot(4, true, true, 0xB, 0, 0), MakePlanSlot(5, true, true, 0xB, 0, 0), MakePlanSlot(6, true, true, 0xC, 0, 0), MakePlanSlot(7, true, true, 0xC, 0, 0) };
+    GhostInstancing::BuildPlan(plan, [](std::uint32_t) { return InstanceTagState::Works; });
+    GhostInstancing::MarkNodeGroups(plan, [](std::uint32_t tag) { return tag == 0xA; });
+    ASSERT_EQ(plan.Groups.size(), 3u);
+
+    // A: the first object has an entry and its palette, the others come from nodes. B: the first one is hidden for the engine (no entry), a second has an entry and no
+    // palette, the third is a normal one. C: the engine built none of them.
+    const auto stateOf = [](std::uint32_t slot) -> GhostSlotState
+    {
+        switch (slot)
+        {
+        case 0: return GhostSlotState{ .HasEntry = true, .HasPalette = true };
+        case 1:
+        case 2: return GhostSlotState{ .HasPalette = true, .IsFromNodes = true };
+        case 4: return GhostSlotState{ .HasEntry = true };
+        case 5: return GhostSlotState{ .HasEntry = true, .HasPalette = true };
+        default: return GhostSlotState{};
+        }
+    };
+    GhostInstancing::SettlePlan(plan, stateOf);
+
+    EXPECT_EQ(plan.Visible, (std::vector<std::uint32_t>{ 0, 1, 2, 4, 5 }));
+    ASSERT_EQ(plan.Groups.size(), 2u);
+    EXPECT_EQ(plan.Groups[0].Slots, (std::vector<std::uint32_t>{ 0, 1, 2 }));
+    EXPECT_EQ(plan.Groups[0].Action, GhostGroupAction::Instance);
+    EXPECT_TRUE(plan.Groups[0].IsFromNodes);
+    // B has one object left: it is drawn alone, and the one with no palette is drawn on its own.
+    EXPECT_EQ(plan.Groups[1].Slots, (std::vector<std::uint32_t>{ 5 }));
+    EXPECT_EQ(plan.Groups[1].Action, GhostGroupAction::Alone);
+    EXPECT_EQ(plan.Singles, (std::vector<std::uint32_t>{ 4 }));
+}
+
+TEST(GhostInstancingTests, TheListOfAFrameWithoutInstancingKeepsOnlyTheObjectsTheEngineBuilt)
+{
+    GhostFramePlan plan{};
+    plan.Slots = { MakePlanSlot(0, true, true, 0xA, 0, 1), MakePlanSlot(1, true, true, 0xA, 0, 2), MakePlanSlot(2, false, true, 0xA, 0, 0) };
+    GhostInstancing::BuildPlan(plan, [](std::uint32_t) { return InstanceTagState::Works; });
+    GhostInstancing::SettlePlan(plan, [](std::uint32_t slot) { return GhostSlotState{ .HasEntry = slot != 1, .HasPalette = true }; });
+    EXPECT_EQ(plan.Visible, (std::vector<std::uint32_t>{ 0 }));
+    EXPECT_EQ(plan.Levels[0], 1);
+    EXPECT_TRUE(plan.Groups.empty());
+    EXPECT_TRUE(plan.Singles.empty());
 }

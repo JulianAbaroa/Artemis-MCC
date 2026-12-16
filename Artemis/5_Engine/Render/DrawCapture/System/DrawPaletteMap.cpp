@@ -1,3 +1,7 @@
+module;
+
+#include <emmintrin.h>
+
 module Engine.Render.DrawCapture.System;
 import :PaletteMap;
 
@@ -36,6 +40,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_PaletteRegionBytes;
     using Engine::Render::DrawCapture::Type::k_PaletteRegionsOffset;
     using Engine::Render::DrawCapture::Type::k_PaletteTranslationFloats;
+    using Engine::Render::DrawCapture::Type::k_SkinAmbiguityChecks;
     using Engine::Render::DrawCapture::Type::k_SkinCheckTolerance;
     using Engine::Render::DrawCapture::Type::k_SkinMatchTolerance;
 
@@ -252,33 +257,28 @@ namespace Engine::Render::DrawCapture::System
 
     auto ComposeSkin(const BoneMatrix& node, const BoneMatrix& inverse) -> std::array<float, 12>
     {
-        // The vectors of the product are the ones of the inverse (B) taken through the rotation of the node (A): v = v.x * forward + v.y * left + v.z * up.
-        const auto rotate = [&node](const float* vector, std::array<float, 3>& out)
+        // The vectors of the product are the ones of the inverse (B) taken through the rotation of the node (A): v = v.x * forward + v.y * left + v.z * up, one
+        // vector of four lanes each (the fourth lane of every one is left over and never stored). The three loads of the rotation read the floats after them in the
+        // node, which are inside it (the rotation is followed by the translation).
+        const __m128 forward{ _mm_loadu_ps(node.Rotation.data()) };
+        const __m128 left{ _mm_loadu_ps(node.Rotation.data() + 3) };
+        const __m128 up{ _mm_loadu_ps(node.Rotation.data() + 6) };
+        const auto rotate = [&](const float* vector) -> __m128
         {
-            for (std::size_t axis{ 0 }; axis < 3; ++axis)
-            {
-                out[axis] = (vector[0] * node.Rotation[axis]) + (vector[1] * node.Rotation[3 + axis]) + (vector[2] * node.Rotation[6 + axis]);
-            }
+            return _mm_add_ps(_mm_add_ps(_mm_mul_ps(_mm_set1_ps(vector[0]), forward), _mm_mul_ps(_mm_set1_ps(vector[1]), left)), _mm_mul_ps(_mm_set1_ps(vector[2]), up));
         };
 
-        const float scale{ node.Scale * inverse.Scale };
-        std::array<float, 3> forward{};
-        std::array<float, 3> left{};
-        std::array<float, 3> up{};
-        std::array<float, 3> position{};
-        rotate(inverse.Rotation.data(), forward);
-        rotate(inverse.Rotation.data() + 3, left);
-        rotate(inverse.Rotation.data() + 6, up);
-        rotate(inverse.Translation.data(), position);
+        const __m128 scale{ _mm_set1_ps(node.Scale * inverse.Scale) };
+        __m128 columns[4]{ _mm_mul_ps(rotate(inverse.Rotation.data()), scale), _mm_mul_ps(rotate(inverse.Rotation.data() + 3), scale),
+            _mm_mul_ps(rotate(inverse.Rotation.data() + 6), scale),
+            _mm_add_ps(_mm_mul_ps(_mm_set1_ps(node.Scale), rotate(inverse.Translation.data())), _mm_set_ps(0.0f, node.Translation[2], node.Translation[1], node.Translation[0])) };
 
+        // Row i is (f[i], l[i], u[i], p[i]).
+        _MM_TRANSPOSE4_PS(columns[0], columns[1], columns[2], columns[3]);
         std::array<float, 12> matrix{};
-        for (std::size_t row{ 0 }; row < 3; ++row)
-        {
-            matrix[(row * 4) + 0] = forward[row] * scale;
-            matrix[(row * 4) + 1] = left[row] * scale;
-            matrix[(row * 4) + 2] = up[row] * scale;
-            matrix[(row * 4) + 3] = (node.Scale * position[row]) + node.Translation[row];
-        }
+        _mm_storeu_ps(matrix.data(), columns[0]);
+        _mm_storeu_ps(matrix.data() + 4, columns[1]);
+        _mm_storeu_ps(matrix.data() + 8, columns[2]);
         return matrix;
     }
 
@@ -374,6 +374,8 @@ namespace Engine::Render::DrawCapture::System
 
         layout.Nodes.assign(matrices, 0);
         std::string reason{};
+        std::vector<std::vector<std::uint8_t>> pending(matrices);
+        bool isOnlyAmbiguous{ true };
         for (std::uint32_t matrix{ 0 }; matrix < matrices; ++matrix)
         {
             if (candidates[matrix].size() == 1)
@@ -383,14 +385,110 @@ namespace Engine::Render::DrawCapture::System
                 continue;
             }
 
+            if (candidates[matrix].empty()) isOnlyAmbiguous = false;
+            else
+            {
+                layout.Nodes[matrix] = candidates[matrix].front();
+                pending[matrix] = candidates[matrix];
+            }
+
             if (!reason.empty()) continue;
             reason = candidates[matrix].empty() ? std::format("matrix {} of {} is the skin matrix of no node", matrix, matrices)
                 : std::format("matrix {} of {} equals {} nodes and the render model does not tell which", matrix, matrices, candidates[matrix].size());
         }
 
+        // GR6 B0: the matrices that equal several nodes in this pose are told apart by the next poses.
+        if (!reason.empty() && isOnlyAmbiguous)
+        {
+            layout.Pending = std::move(pending);
+            layout.Poses = 1;
+            reason += std::format(" (pose 1 of {})", k_SkinAmbiguityChecks);
+        }
+
         layout.IsValid = reason.empty();
         layout.Reason = std::move(reason);
         return layout;
+    }
+
+    auto RefineSkinLayout(GhostSkinLayout& layout, std::span<const std::uint8_t> palette, std::span<const BoneMatrix> nodes) -> bool
+    {
+        if (layout.Pending.empty()) return true;
+        if (nodes.size() != layout.NodeCount || layout.Inverses.size() != layout.NodeCount || layout.Pending.size() != layout.Matrices || layout.Nodes.size() != layout.Matrices ||
+            palette.size() < k_PaletteMatricesOffset + (static_cast<std::size_t>(layout.Matrices) * k_PaletteMatrixBytes)) return false;
+
+        std::vector<std::array<float, k_SkinFloats>> skins{};
+        skins.reserve(nodes.size());
+        for (std::size_t node{ 0 }; node < nodes.size(); ++node) skins.push_back(ComposeSkin(nodes[node], layout.Inverses[node]));
+
+        // The refinement is made on copies, so a palette that does not fit leaves the layout as it was.
+        std::vector<std::vector<std::uint8_t>> pending{ layout.Pending };
+        std::vector<std::uint8_t> chosen{ layout.Nodes };
+        std::uint32_t byPoses{ layout.ByPoses };
+        std::uint32_t poseMatrix{ layout.PoseMatrix };
+        const std::uint32_t poses{ layout.Poses + 1 };
+        std::string reason{};
+        for (std::uint32_t matrix{ 0 }; matrix < layout.Matrices; ++matrix)
+        {
+            std::vector<std::uint8_t>& list{ pending[matrix] };
+            if (list.size() < 2) continue;
+
+            const std::array<float, k_SkinFloats> loaded{ LoadMatrix(palette, matrix) };
+            std::erase_if(list, [&](std::uint8_t node) { return node >= skins.size() || !IsSameMatrix(loaded, skins[node]); });
+            if (list.empty()) return false;
+
+            chosen[matrix] = list.front();
+            if (list.size() == 1)
+            {
+                if (byPoses++ == 0) poseMatrix = matrix;
+                list.clear();
+                continue;
+            }
+
+            if (reason.empty()) reason = std::format("matrix {} of {} equals {} nodes in {} poses", matrix, layout.Matrices, list.size(), poses);
+        }
+
+        layout.Poses = poses;
+        layout.ByPoses = byPoses;
+        layout.PoseMatrix = poseMatrix;
+        layout.Nodes = std::move(chosen);
+        layout.Pending = std::move(pending);
+
+        // Nodes that have the same skin matrix in every pose seen are the same for drawing: the first is taken.
+        if (!reason.empty() && layout.Poses >= k_SkinAmbiguityChecks)
+        {
+            for (const std::vector<std::uint8_t>& list : layout.Pending) layout.EqualNodes += list.size() > 1 ? 1u : 0u;
+            reason.clear();
+        }
+
+        if (!reason.empty())
+        {
+            layout.Reason = std::format("{} (pose {} of {})", reason, layout.Poses, k_SkinAmbiguityChecks);
+            return true;
+        }
+
+        layout.Pending.clear();
+        layout.Resolved = layout.Matrices;
+        layout.IsValid = true;
+        layout.Reason.clear();
+        return true;
+    }
+
+    auto FitsSkinLayout(const GhostSkinLayout& layout, std::span<const std::uint8_t> palette) -> bool
+    {
+        return layout.IsValid && layout.Header.size() == k_PaletteMatricesOffset && palette.size() >= k_PaletteMatricesOffset + (static_cast<std::size_t>(layout.Matrices) * k_PaletteMatrixBytes) &&
+            CountPaletteMatrices(palette) == layout.Matrices && std::memcmp(layout.Header.data(), palette.data(), layout.Header.size()) == 0;
+    }
+
+    auto BuildMemberPalette(const GhostSkinLayout& layout, std::span<const BoneMatrix> nodes, std::span<const std::uint8_t> lead, std::size_t offset, std::vector<std::uint8_t>& output) -> bool
+    {
+        const std::size_t size{ k_PaletteMatricesOffset + (static_cast<std::size_t>(layout.Matrices) * k_PaletteMatrixBytes) };
+        if (!layout.IsValid || offset > lead.size() || lead.size() - offset < size) return false;
+
+        output.resize(lead.size());
+        if (offset > 0) std::memcpy(output.data(), lead.data(), offset);
+        const std::size_t tail{ lead.size() - offset - size };
+        if (tail > 0) std::memcpy(output.data() + offset + size, lead.data() + offset + size, tail);
+        return BuildPaletteFromNodes(layout, nodes, std::span<std::uint8_t>{ output }.subspan(offset, size));
     }
 
     auto BuildPaletteFromNodes(const GhostSkinLayout& layout, std::span<const BoneMatrix> nodes, std::span<std::uint8_t> output) -> bool
@@ -400,20 +498,26 @@ namespace Engine::Render::DrawCapture::System
 
         std::memcpy(output.data(), layout.Header.data(), layout.Header.size());
 
-        // The skin matrix of a node is composed once, however many matrices use it.
-        std::array<std::array<float, k_SkinFloats>, k_MaxPaletteMatrices + 1> skins{};
-        std::bitset<k_MaxPaletteMatrices + 1> isComposed{};
+        // The skin matrix of a node is composed once, however many matrices use it: the next matrix of the node is a copy of the first.
+        constexpr std::uint16_t k_NoMatrix{ (std::numeric_limits<std::uint16_t>::max)() };
+        std::array<std::uint16_t, k_MaxPaletteMatrices + 1> firstOf{};
+        firstOf.fill(k_NoMatrix);
+        std::uint8_t* matrices{ output.data() + k_PaletteMatricesOffset };
         for (std::uint32_t matrix{ 0 }; matrix < layout.Matrices; ++matrix)
         {
             const std::uint8_t node{ layout.Nodes[matrix] };
             if (node >= nodes.size()) return false;
 
-            if (!isComposed.test(node))
+            std::uint8_t* at{ matrices + (static_cast<std::size_t>(matrix) * k_PaletteMatrixBytes) };
+            if (firstOf[node] != k_NoMatrix)
             {
-                skins[node] = ComposeSkin(nodes[node], layout.Inverses[node]);
-                isComposed.set(node);
+                std::memcpy(at, matrices + (static_cast<std::size_t>(firstOf[node]) * k_PaletteMatrixBytes), k_PaletteMatrixBytes);
+                continue;
             }
-            std::memcpy(output.data() + k_PaletteMatricesOffset + (static_cast<std::size_t>(matrix) * k_PaletteMatrixBytes), skins[node].data(), k_PaletteMatrixBytes);
+
+            const std::array<float, k_SkinFloats> skin{ ComposeSkin(nodes[node], layout.Inverses[node]) };
+            std::memcpy(at, skin.data(), k_PaletteMatrixBytes);
+            firstOf[node] = static_cast<std::uint16_t>(matrix);
         }
         return true;
     }
@@ -454,6 +558,10 @@ namespace Engine::Render::DrawCapture::System
             if (isArmed) ++report.Rebuilds;
             layout = DeduceSkinLayout(palette, nodes, mode);
         }
+        else if (!layout.IsValid && !layout.Pending.empty())
+        {
+            if (!RefineSkinLayout(layout, palette, nodes)) layout = DeduceSkinLayout(palette, nodes, mode);
+        }
         else if (!layout.IsValid && layout.Resolved < layout.Matrices)
         {
             layout = DeduceSkinLayout(palette, nodes, mode);
@@ -461,6 +569,10 @@ namespace Engine::Render::DrawCapture::System
 
         ++report.Objects;
         report.Matrices = (std::max)(report.Matrices, matrices);
+        report.Poses = layout.Poses;
+        report.ByPoses = layout.ByPoses;
+        report.PoseMatrix = layout.PoseMatrix;
+        report.EqualNodes = layout.EqualNodes;
         if (!layout.IsValid)
         {
             report.Matched = report.Objects == 1 ? layout.Resolved : (std::min)(report.Matched, layout.Resolved);

@@ -10,6 +10,8 @@ GPU_LINE = ("[EntryInjectionService] INFO: GPU of the ghosts per frame over 4 fr
             + ", color " + GPU_PASS.format("3.000") + ".")
 GROUPS_LINE = ("[EntryInjectionService] INFO: Instanced ghosts in this window: 12 groups drawn as one (G0 3, G1 4, G2 5, G3 0) with 90 objects, "
                "2 objects drawn one by one; 5 draws.")
+CPU_PREFIX = ("[EntryInjectionService] INFO: Timings per frame over 4 frames: frame 16.00 ms, 100 ghosts with 120 objects built and 3 far parts left out, 2 far objects reused, "
+              "datums 1.00 ms, engine preparation 2.00 ms, draw 3.00 ms in 50 model renders")
 LOD_LINE = ("[EntryInjectionService] INFO: Own LOD of the ghosts in this window: draws asked at level 0 1, 1 2, 2 3, 3 4; drawn simplified at level "
             "1 1, 2 2, 3 3; instanced draws drawn simplified at level 1 5, 2 6, 3 7; 4 meshes kept, 0 not simplified.")
 
@@ -19,6 +21,15 @@ def test_gpu_line_has_only_albedo_and_color():
     assert match is not None
     assert float(match["albedo"]) == 2.0 and float(match["color"]) == 3.0
     assert read_timings.PASSES == ("albedo", "color")
+
+
+def test_cpu_line_reads_the_engine_calls_and_the_palettes_from_nodes_and_the_old_line_too():
+    new = read_timings.CPU.search(CPU_PREFIX + ", 130 objects prepared by the engine, 3900 palettes built from nodes in 1.25 ms, ghosts from the camera nearest 1.0 median 2.0 farthest 3.0 wu.")
+    assert new is not None
+    assert int(new["calls"]) == 130 and float(new["nodes"]) == 3900 and float(new["nodems"]) == 1.25 and float(new["median"]) == 2.0
+    old = read_timings.CPU.search(CPU_PREFIX + ", ghosts from the camera nearest 1.0 median 2.0 farthest 3.0 wu.")
+    assert old is not None and old["calls"] is None and float(old["farthest"]) == 3.0
+    assert read_timings.weighted([old.groupdict()], read_timings.CPU_FIELDS)["nodems"] == 0
 
 
 def test_instanced_groups_and_draws_by_level():

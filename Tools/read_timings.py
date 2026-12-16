@@ -2,7 +2,7 @@
 
 Everything a measurement needs is written to the log by the mod, so nothing is typed by hand:
   - EntryInjectionService, while 'Log timings' is on, writes once per second the CPU times per frame ('Timings per frame', with
-    the ghosts and how far from the camera they are), the GPU times and work of each pass of the ghosts ('GPU of the ghosts')
+    the ghosts, the objects the engine prepared and the palettes built from nodes, and how far from the camera they are), the GPU times and work of each pass of the ghosts ('GPU of the ghosts')
     and the switches of the ghosts each time they change ('Ghost settings').
   - The Theater 'Performance test' > 'Measure' goes through a list of ghost counts and marks each step in the log
     ('Measurement started', 'Measurement step N of M measured from here', 'Measurement step N of M ends').
@@ -23,6 +23,7 @@ CPU = re.compile(
     r"Timings per frame over (?P<frames>\d+) frames: frame (?P<frame>[\d.]+) ms, (?P<ghosts>\d+) ghosts with (?P<built>\d+) objects built"
     r"(?: and (?P<dropped>\d+) far parts left out)?(?:, (?P<reused>\d+) far objects reused)?, datums (?P<datums>[\d.]+) ms, "
     r"engine preparation (?P<engine>[\d.]+) ms, draw (?P<draw>[\d.]+) ms in (?P<renders>\d+) model renders"
+    r"(?:, (?P<calls>\d+) objects prepared by the engine, (?P<nodes>[\d.]+) palettes built from nodes in (?P<nodems>[\d.]+) ms)?"
     r"(?:, ghosts from the camera nearest (?P<nearest>[\d.]+) median (?P<median>[\d.]+) farthest (?P<farthest>[\d.]+) wu)?"
 )
 PASS = r"(?P<{0}>[\d.]+) ms (?P<{0}_v>\d+) vertices (?P<{0}_t>\d+) triangles (?P<{0}_vs>\d+) vs (?P<{0}_ps>\d+) ps"
@@ -38,7 +39,7 @@ STARTED = re.compile(r"Measurement started: label '(?P<label>[^']*)', ghost coun
 MEASURED = re.compile(r"Measurement step (?P<step>\d+) of (?P<steps>\d+) measured from here: (?P<made>\d+) ghosts made, label '(?P<label>[^']*)'")
 ENDS = re.compile(r"Measurement step \d+ of \d+ ends\.|Measurement (?:finished|stopped)")
 
-CPU_FIELDS = ("frame", "datums", "engine", "draw", "built", "dropped", "reused", "renders", "nearest", "median", "farthest")
+CPU_FIELDS = ("frame", "datums", "engine", "draw", "built", "dropped", "reused", "renders", "calls", "nodes", "nodems", "nearest", "median", "farthest")
 PASSES = ("albedo", "color")
 GPU_FIELDS = ("gpu",) + tuple(f"{name}{suffix}" for name in PASSES for suffix in ("", "_v", "_t"))
 
@@ -124,7 +125,7 @@ def read_log(path: str) -> tuple:
 def print_steps(steps: list, show_step: bool) -> None:
     header = f"{'label':>8} {'step':>5} " if show_step else ""
     print(header + f"{'ghosts':>6} {'from':>8} {'lines':>5} {'fps':>5} {'frame':>6} {'draw':>6} {'engine':>6} {'datums':>6} {'built':>6} {'far':>5} "
-          f"{'reused':>6} {'cpu us/g':>8} {'period':>6} {'albedo':>6} {'color':>6} {'pass us/g':>9} {'tri/g':>7} {'ns/tri':>6} "
+          f"{'reused':>6} {'engcall':>7} {'nodes':>6} {'node ms':>7} {'cpu us/g':>8} {'period':>6} {'albedo':>6} {'color':>6} {'pass us/g':>9} {'tri/g':>7} {'ns/tri':>6} "
           f"{'near':>6} {'median':>6} {'far wu':>6}")
     for step in steps:
         cpu = weighted(step.cpu, CPU_FIELDS)
@@ -132,12 +133,13 @@ def print_steps(steps: list, show_step: bool) -> None:
         ghosts = max(step.ghost_count(), 1)
         row = f"{step.label[:8]:>8} {step.step:>5} " if show_step else ""
         if cpu:
-            cpu_ms = cpu["draw"] + cpu["engine"] + cpu["datums"]
+            cpu_ms = cpu["draw"] + cpu["engine"] + cpu["datums"] + cpu["nodems"]
             row += (f"{step.ghost_count():>6} {step.first_time:>8} {len(step.cpu):>5} {1000.0 / max(cpu['frame'], 0.001):>5.1f} {cpu['frame']:>6.1f} "
                     f"{cpu['draw']:>6.1f} {cpu['engine']:>6.2f} {cpu['datums']:>6.2f} {cpu['built']:>6.0f} {cpu['dropped']:>5.0f} {cpu['reused']:>6.0f} "
+                    f"{cpu['calls']:>7.0f} {cpu['nodes']:>6.0f} {cpu['nodems']:>7.2f} "
                     f"{cpu_ms * 1000.0 / ghosts:>8.1f} ")
         else:
-            row += f"{step.ghost_count():>6} {step.first_time:>8} {0:>5} " + " " * 64
+            row += f"{step.ghost_count():>6} {step.first_time:>8} {0:>5} " + " " * 86
         if gpu:
             triangles = sum(gpu[f"{name}_t"] for name in PASSES)
             passes_ms = sum(gpu[name] for name in PASSES)

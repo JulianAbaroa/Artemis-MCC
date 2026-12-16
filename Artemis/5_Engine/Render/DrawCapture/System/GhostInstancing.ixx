@@ -84,6 +84,7 @@ export namespace Engine::Render::DrawCapture::System
         using InstanceCell = Engine::Render::DrawCapture::Type::InstanceCell;
         using GhostFramePlan = Engine::Render::DrawCapture::Type::GhostFramePlan;
         using GhostPlanSlot = Engine::Render::DrawCapture::Type::GhostPlanSlot;
+        using GhostSlotState = Engine::Render::DrawCapture::Type::GhostSlotState;
         using InstanceFallback = Engine::Render::DrawCapture::Type::InstanceFallback;
         using InstanceMember = Engine::Render::DrawCapture::Type::InstanceMember;
         using InstanceMode = Engine::Render::DrawCapture::Type::InstanceMode;
@@ -159,6 +160,15 @@ export namespace Engine::Render::DrawCapture::System
         // Arranges the list of a frame from plan.Slots: the visible objects, their levels, the objects with no palette and the groups (by key, in the order of their first
         // object, each one drawn as plan.IsInstancing and the state of its definition say). The state of a definition is read here, once for the frame.
         static auto BuildPlan(GhostFramePlan& plan, const std::function<InstanceTagState(std::uint32_t)>& stateOf) -> void;
+
+        // GR6 B: marks the groups of Instance whose definition has a palette layout (hasLayout of its tag): only their first object is prepared by the engine, the
+        // others take their palette from their nodes. A group of another action is prepared by the engine whole.
+        static auto MarkNodeGroups(GhostFramePlan& plan, const std::function<bool(std::uint32_t)>& hasLayout) -> void;
+
+        // GR6 B: settles the list of the frame after the preparation, which is when it is known what each object became. An object that is neither drawn with the
+        // engine (an entry) nor built from its nodes leaves the list, one the engine built with no palette goes to the objects drawn alone, and a group left with one
+        // object is drawn alone. Order is kept.
+        static auto SettlePlan(GhostFramePlan& plan, const std::function<GhostSlotState(std::uint32_t)>& stateOf) -> void;
 
         // return: Where each row of the palette constant buffer is in the palette of the object (at its nodes, after the header), the offset of the first row and the rows found.
         // No rows when none is anywhere.
