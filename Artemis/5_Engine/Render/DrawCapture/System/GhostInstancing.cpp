@@ -26,6 +26,10 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostGpuState;
     using Engine::Render::DrawCapture::Type::GhostMapEntry;
     using Engine::Render::DrawCapture::Type::GhostMapKey;
+    using Engine::Render::DrawCapture::Type::GhostFrameConstants;
+    using Engine::Render::DrawCapture::Type::GhostJobList;
+    using Engine::Render::DrawCapture::Type::GhostJobPlace;
+    using Engine::Render::DrawCapture::Type::GhostJobSource;
     using Engine::Render::DrawCapture::Type::GhostPaletteEntry;
     using Engine::Render::DrawCapture::Type::GhostPaletteUpload;
     using Engine::Render::DrawCapture::Type::GhostRowJob;
@@ -43,9 +47,11 @@ namespace
     using Engine::Render::DrawCapture::Type::PaletteRowMatch;
 
     using Engine::Render::DrawCapture::Type::k_ConstantAlignmentFloat4s;
+    using Engine::Render::DrawCapture::Type::k_FrameChunkFloat4s;
     using Engine::Render::DrawCapture::Type::k_GhostLodLevels;
     using Engine::Render::DrawCapture::Type::k_InstancePaletteFloat4s;
     using Engine::Render::DrawCapture::Type::k_InstanceRingBytes;
+    using Engine::Render::DrawCapture::Type::k_MaxFrameChunks;
     using Engine::Render::DrawCapture::Type::k_NoPaletteRow;
     using Engine::Render::DrawCapture::Type::k_NoTableIndex;
     using Engine::Render::DrawCapture::Type::k_PaletteMatricesOffset;
@@ -70,54 +76,75 @@ namespace
 
     constexpr std::uint32_t k_Float4Bytes{ 16 };
 
-    // The buffers of the palettes and of the table of a frame are never smaller than this (they grow by powers of two), and the maps of the draws kept at most.
+    // The buffers of the palettes, the table, the jobs and the maps of a frame are never smaller than this (they grow by powers of two), the output buffer neither, the
+    // maps of the draws kept at most (the maps start again at three quarters of the limits, between frames) and how many frames a draw keeps its job after it was last drawn.
     constexpr std::uint32_t k_MinPaletteBufferBytes{ 65536 };
     constexpr std::uint32_t k_MinTableBufferBytes{ 4096 };
+    constexpr std::uint32_t k_MinJobBufferBytes{ 4096 };
+    constexpr std::uint32_t k_MinMapBufferBytes{ 65536 };
+    constexpr std::uint64_t k_MinOutputBytes{ 1024u * 1024u };
     constexpr std::size_t k_MaxMaps{ 512 };
+    constexpr std::size_t k_MaxMapBytes{ 16u * 1024u * 1024u };
+    constexpr std::uint32_t k_MapRecentFrames{ 3 };
 
-    // The compute shader that builds the rows: one thread per float4 of an object of the batch (k_RowShaderThreads per group), reading the palettes of the frame
-    // (t0), the table of their places (t1) and the map of the draw (t2: the offset of each row in the palette, then the constants of the first object) and writing
-    // the work buffer (u0). Its job constants (b0) are GhostRowJob. A row that is in no palette, or that the palette of the object is too short to have, is the
-    // fixed one, as BuildMemberRows does.
-    constexpr std::uint32_t k_RowShaderThreads{ 64 };
-    constexpr std::uint32_t k_RowShaderViews{ 3 };
+    // The compute shader that builds the rows of every job of a frame in one dispatch: one thread per float4 of the output (k_RowShaderThreads per group, the groups in
+    // a grid of g_GroupsX per row because a dimension of a dispatch is at most k_MaxDispatchGroups). A thread finds its job by binary search over the thread where
+    // each job starts (the table of jobs, t3, is GhostRowJob of 32 bytes), so every thread does the same work however the jobs are sized (a group of threads per job would
+    // leave most of them idle on the many small jobs). It reads the palettes of the frame (t0), the table of their places (t1) and the maps (t2: at the MapOffset of the job
+    // the offset of each row in the palette, then from its FixedOffset the constants of the first object) and writes the output (u0). A row that is in no palette, or
+    // that the palette of the object is too short to have, is the fixed one, as BuildMemberRows does. Its frame constants (b0) are GhostFrameConstants.
+    constexpr std::uint32_t k_RowShaderThreads{ 128 };
+    constexpr std::uint32_t k_RowShaderViews{ 4 };
+    constexpr std::uint32_t k_MaxDispatchGroups{ 65535 };
     constexpr const char* k_RowShaderSource{ R"(
-cbuffer Job : register(b0)
+cbuffer Frame : register(b0)
 {
-    uint g_Members;
-    uint g_Rows;
-    uint g_Step;
-    uint g_FirstTable;
-    uint g_FixedOffset;
-    uint3 g_Padding;
+    uint g_Jobs;
+    uint g_Threads;
+    uint g_GroupsX;
+    uint g_Padding;
 };
 
 ByteAddressBuffer g_Palettes : register(t0);
 ByteAddressBuffer g_Table : register(t1);
-ByteAddressBuffer g_Draw : register(t2);
-RWByteAddressBuffer g_Work : register(u0);
+ByteAddressBuffer g_Maps : register(t2);
+ByteAddressBuffer g_JobTable : register(t3);
+RWByteAddressBuffer g_Out : register(u0);
 
-[numthreads(64, 1, 1)]
-void CSMain(uint3 id : SV_DispatchThreadID)
+[numthreads(128, 1, 1)]
+void CSMain(uint3 group : SV_GroupID, uint index : SV_GroupIndex)
 {
-    if (id.x >= g_Members * g_Step) return;
+    uint id = (group.y * g_GroupsX + group.x) * 128 + index;
+    if (id >= g_Threads) return;
 
-    uint member = id.x / g_Step;
-    uint float4Index = id.x - member * g_Step;
+    uint low = 0;
+    uint high = g_Jobs - 1;
+    while (low < high)
+    {
+        uint middle = (low + high + 1) >> 1;
+        if (g_JobTable.Load(middle * 32) <= id) low = middle;
+        else high = middle - 1;
+    }
+
+    uint4 head = g_JobTable.Load4(low * 32);
+    uint4 tail = g_JobTable.Load4(low * 32 + 16);
+    uint local = id - head.x;
+    uint member = local / tail.x;
+    uint float4Index = local - member * tail.x;
     uint row = float4Index / 3;
     uint part = float4Index - row * 3;
 
-    uint4 value = g_Draw.Load4(g_FixedOffset + float4Index * 16);
-    if (row < g_Rows)
+    uint4 value = g_Maps.Load4(tail.z + tail.w + float4Index * 16);
+    if (row < head.w)
     {
-        uint2 entry = g_Table.Load2((g_FirstTable + member) * 8);
-        uint source = g_Draw.Load(row * 4);
+        uint2 entry = g_Table.Load2((tail.y + member) * 8);
+        uint source = g_Maps.Load(tail.z + row * 4);
         if (source != 0xFFFFFFFF && source + 48 <= entry.y)
         {
             value = g_Palettes.Load4(entry.x + source + part * 16);
         }
     }
-    g_Work.Store4(id.x * 16, value);
+    g_Out.Store4((head.y + local) * 16, value);
 }
 )" };
 
@@ -148,6 +175,37 @@ void CSMain(uint3 id : SV_DispatchThreadID)
             buffer.Reset();
             return false;
         }
+        return true;
+    }
+
+    // Makes a dynamic raw buffer larger when the bytes do not fit (a power of two, at least the minimum), the old contents are not kept.
+    // param isNew: Set when the buffer was made again.
+    auto FitRawBuffer(ID3D11Device* device, std::uint32_t bytes, std::uint32_t minimum, std::uint32_t& capacity, ComPtr<ID3D11Buffer>& buffer, ComPtr<ID3D11ShaderResourceView>& view,
+        bool& isNew) -> bool
+    {
+        if (buffer != nullptr && bytes <= capacity) return true;
+
+        const std::uint32_t wanted{ std::bit_ceil((std::max)(bytes, minimum)) };
+        buffer.Reset();
+        view.Reset();
+        capacity = 0;
+        if (!CreateRawBuffer(device, {}, wanted, buffer, view)) return false;
+
+        capacity = wanted;
+        isNew = true;
+        return true;
+    }
+
+    // Writes the bytes at the start of a dynamic buffer (discard).
+    auto WriteDynamic(ID3D11DeviceContext* context, ID3D11Buffer* buffer, const void* data, std::size_t bytes) -> bool
+    {
+        if (bytes == 0) return true;
+
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(context->Map(buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || mapped.pData == nullptr) return false;
+
+        std::memcpy(mapped.pData, data, bytes);
+        context->Unmap(buffer, 0);
         return true;
     }
 
@@ -529,6 +587,7 @@ namespace Engine::Render::DrawCapture::System
         case InstanceFallback::NoRingBuffer: return "the ring buffer of the palettes could not be used";
         case InstanceFallback::TooLarge: return "the palette is larger than one instance can read";
         case InstanceFallback::NoGpuBuild: return "the rows were built on the CPU (no GPU build of them)";
+        case InstanceFallback::NoFrameJob: return "the rows were built on the CPU (the draw had no job in the list of the frame: new, or its map changed)";
         default: return "unknown";
         }
     }
@@ -692,32 +751,115 @@ namespace Engine::Render::DrawCapture::System
         return tail >= constants.size() || std::memcmp(madeFrom.data() + tail, constants.data() + tail, constants.size() - tail) == 0;
     }
 
-    auto GhostInstancing::BuildRowsReference(std::span<const std::uint8_t> palettes, std::span<const GhostPaletteEntry> table, std::span<const std::uint8_t> drawData,
-        const GhostRowJob& job) -> std::vector<std::uint8_t>
+    auto GhostInstancing::BuildJobList(const GhostFramePlan& plan, const std::unordered_map<std::uint32_t, std::vector<GhostJobSource>>& sources, std::uint32_t chunkFloat4s,
+        std::uint32_t maxChunks, GhostJobList& list) -> void
     {
-        // The same arithmetic as the compute shader, one float4 per thread.
-        const std::size_t total{ static_cast<std::size_t>(job.Members) * job.Step };
-        std::vector<std::uint8_t> out(total * k_Float4Bytes, 0);
-        for (std::size_t id{ 0 }; id < total; ++id)
+        list.Jobs.clear();
+        list.Places.clear();
+        list.Threads = 0;
+        list.Dropped = 0;
+        list.ChunkFloat4s.assign(1, 0);
+
+        for (const GhostPlanGroup& group : plan.Groups)
         {
-            const std::size_t member{ id / job.Step };
-            const std::size_t float4{ id % job.Step };
+            if (group.Action != GhostGroupAction::Instance) continue;
+
+            const auto known{ sources.find(group.Key.DefinitionTag) };
+            if (known == sources.end()) continue;
+
+            for (const GhostJobSource& source : known->second)
+            {
+                const std::uint32_t batch{ GhostInstancing::ChooseBatch(source.Step) };
+                if (batch == 0) continue;
+
+                for (std::size_t drawn{ 0 }; drawn < group.Slots.size(); drawn += batch)
+                {
+                    const auto count{ static_cast<std::uint32_t>((std::min)(static_cast<std::size_t>(batch), group.Slots.size() - drawn)) };
+                    const std::uint32_t firstTable{ group.TableStart + static_cast<std::uint32_t>(drawn) };
+                    const std::uint64_t id{ (static_cast<std::uint64_t>(firstTable) << 32) | source.MapOffset };
+                    if (list.Places.contains(id)) continue;
+
+                    // The window of the batch (4096 float4) has to fit in the chunk.
+                    if (list.ChunkFloat4s.back() + k_InstancePaletteFloat4s > chunkFloat4s)
+                    {
+                        if (list.ChunkFloat4s.size() >= maxChunks)
+                        {
+                            ++list.Dropped;
+                            continue;
+                        }
+                        list.ChunkFloat4s.push_back(0);
+                    }
+
+                    const auto chunk{ static_cast<std::uint32_t>(list.ChunkFloat4s.size() - 1) };
+                    std::uint32_t& used{ list.ChunkFloat4s.back() };
+                    list.Jobs.push_back(GhostRowJob{ .ThreadStart = list.Threads, .OutFloat4 = chunk * chunkFloat4s + used, .Members = count, .Rows = source.Rows,
+                        .Step = source.Step, .FirstTable = firstTable, .MapOffset = source.MapOffset, .FixedOffset = source.FixedOffset });
+                    list.Places.emplace(id, GhostJobPlace{ .Chunk = chunk, .First = used });
+                    list.Threads += count * source.Step;
+                    used += static_cast<std::uint32_t>(AlignUp(static_cast<std::size_t>(count) * source.Step, k_ConstantAlignmentFloat4s));
+                }
+            }
+        }
+
+        if (list.Jobs.empty()) list.ChunkFloat4s.clear();
+    }
+
+    auto GhostInstancing::FindJob(const GhostJobList& list, std::uint32_t firstTable, std::uint32_t mapOffset) -> const GhostJobPlace*
+    {
+        const auto found{ list.Places.find((static_cast<std::uint64_t>(firstTable) << 32) | mapOffset) };
+        return found == list.Places.end() ? nullptr : &found->second;
+    }
+
+    auto GhostInstancing::FindJobIndex(std::span<const GhostRowJob> jobs, std::uint32_t thread) -> std::size_t
+    {
+        std::size_t low{ 0 };
+        std::size_t high{ jobs.size() - 1 };
+        while (low < high)
+        {
+            const std::size_t middle{ (low + high + 1) / 2 };
+            if (jobs[middle].ThreadStart <= thread) low = middle;
+            else high = middle - 1;
+        }
+        return low;
+    }
+
+    auto GhostInstancing::BuildRowsReference(std::span<const std::uint8_t> palettes, std::span<const GhostPaletteEntry> table, std::span<const std::uint8_t> maps,
+        std::span<const GhostRowJob> jobs) -> std::vector<std::uint8_t>
+    {
+        if (jobs.empty()) return {};
+
+        // The same arithmetic as the compute shader, one float4 per thread.
+        std::size_t end{ 0 };
+        for (const GhostRowJob& job : jobs) end = (std::max)(end, (static_cast<std::size_t>(job.OutFloat4) + static_cast<std::size_t>(job.Members) * job.Step) * k_Float4Bytes);
+
+        std::vector<std::uint8_t> out(end, 0);
+        const std::uint32_t threads{ jobs.back().ThreadStart + jobs.back().Members * jobs.back().Step };
+        for (std::uint32_t id{ 0 }; id < threads; ++id)
+        {
+            const GhostRowJob& job{ jobs[GhostInstancing::FindJobIndex(jobs, id)] };
+            const std::size_t local{ id - job.ThreadStart };
+            const std::size_t member{ local / job.Step };
+            const std::size_t float4{ local % job.Step };
             const std::size_t row{ float4 / k_PaletteRowFloat4s };
             const std::size_t part{ float4 % k_PaletteRowFloat4s };
 
             std::array<std::uint8_t, k_Float4Bytes> value{};
-            if (job.FixedOffset + (float4 + 1) * k_Float4Bytes <= drawData.size()) std::memcpy(value.data(), drawData.data() + job.FixedOffset + float4 * k_Float4Bytes, k_Float4Bytes);
+            const std::size_t fixedAt{ static_cast<std::size_t>(job.MapOffset) + job.FixedOffset + float4 * k_Float4Bytes };
+            if (fixedAt + k_Float4Bytes <= maps.size()) std::memcpy(value.data(), maps.data() + fixedAt, k_Float4Bytes);
             if (row < job.Rows && job.FirstTable + member < table.size())
             {
                 const GhostPaletteEntry& entry{ table[job.FirstTable + member] };
                 std::uint32_t source{ k_NoPaletteRow };
-                std::memcpy(&source, drawData.data() + row * sizeof(source), sizeof(source));
-                if (source != k_NoPaletteRow && static_cast<std::uint64_t>(source) + k_PaletteRowBytes <= entry.Bytes)
+                const std::size_t sourceAt{ static_cast<std::size_t>(job.MapOffset) + row * sizeof(source) };
+                if (sourceAt + sizeof(source) <= maps.size()) std::memcpy(&source, maps.data() + sourceAt, sizeof(source));
+
+                const std::size_t paletteAt{ static_cast<std::size_t>(entry.Offset) + source + part * k_Float4Bytes };
+                if (source != k_NoPaletteRow && static_cast<std::uint64_t>(source) + k_PaletteRowBytes <= entry.Bytes && paletteAt + k_Float4Bytes <= palettes.size())
                 {
-                    std::memcpy(value.data(), palettes.data() + entry.Offset + source + part * k_Float4Bytes, k_Float4Bytes);
+                    std::memcpy(value.data(), palettes.data() + paletteAt, k_Float4Bytes);
                 }
             }
-            std::memcpy(out.data() + id * k_Float4Bytes, value.data(), k_Float4Bytes);
+            std::memcpy(out.data() + (static_cast<std::size_t>(job.OutFloat4) + local) * k_Float4Bytes, value.data(), k_Float4Bytes);
         }
         return out;
     }
@@ -725,6 +867,11 @@ namespace Engine::Render::DrawCapture::System
     auto GhostInstancing::PrepareFrame(ID3D11DeviceContext* context, GhostFramePlan& plan, std::span<const FakePalette> palettes) -> void
     {
         m_IsFrameReady = false;
+        m_FrameList.Jobs.clear();
+        m_FrameList.Places.clear();
+        m_FrameList.ChunkFloat4s.clear();
+        m_FrameList.Threads = 0;
+        m_FrameList.Dropped = 0;
         if (!plan.IsInstancing || context == nullptr) return;
 
         const auto start{ std::chrono::steady_clock::now() };
@@ -738,11 +885,65 @@ namespace Engine::Render::DrawCapture::System
         this->OnDevice(device.Get());
         if (!this->EnsureGpu(context, device.Get()) || !this->UploadFrame(context, device.Get(), upload)) return;
 
+        const auto uploaded{ std::chrono::steady_clock::now() };
+        ++m_FrameSerial;
+
+        // The maps start again when they are close to the limit (never in the middle of a frame: the jobs refer to their offsets).
+        if (m_Maps.size() >= k_MaxMaps * 3 / 4 || m_MapData.size() >= k_MaxMapBytes * 3 / 4)
+        {
+            m_Maps.clear();
+            m_MapData.clear();
+            m_MapContents.clear();
+            m_IsMapDataDirty = true;
+            ++m_Counts.MapResets;
+        }
+
+        // The known draws of each definition: the maps that a draw used in the last frames.
+        std::unordered_map<std::uint32_t, std::vector<GhostJobSource>> sources{};
+        for (const auto& [key, entry] : m_Maps)
+        {
+            if (entry.LastFrame + k_MapRecentFrames < m_FrameSerial) continue;
+
+            sources[key.DefinitionTag].push_back(GhostJobSource{ .MapOffset = entry.Offset, .Rows = entry.Rows, .Step = entry.Step, .FixedOffset = entry.FixedOffset });
+        }
+        GhostInstancing::BuildJobList(plan, sources, k_FrameChunkFloat4s, k_MaxFrameChunks, m_FrameList);
+
+        if (!m_FrameList.Jobs.empty())
+        {
+            bool isBuilt{ this->UploadJobs(context, device.Get()) };
+            if (isBuilt)
+            {
+                const std::array<ID3D11ShaderResourceView*, k_RowShaderViews> views{ m_PaletteView.Get(), m_TableView.Get(), m_MapView.Get(), m_JobView.Get() };
+                isBuilt = this->RunRows(context, device.Get(), views, static_cast<std::uint32_t>(m_FrameList.Jobs.size()), m_FrameList.Threads, m_FrameList.ChunkFloat4s);
+            }
+
+            if (!isBuilt)
+            {
+                m_FrameList.Jobs.clear();
+                m_FrameList.Places.clear();
+                m_FrameList.ChunkFloat4s.clear();
+                m_FrameList.Threads = 0;
+                if (!m_IsJobWarned && m_Warnings.size() < k_MaxInstanceNotes)
+                {
+                    m_IsJobWarned = true;
+                    m_Warnings.push_back("the rows of the frame could not be built on the GPU, they are built on the CPU");
+                }
+                return;
+            }
+
+            for (const GhostRowJob& job : m_FrameList.Jobs) m_Counts.RowsBuilt += static_cast<std::uint64_t>(job.Members) * job.Rows;
+            m_Counts.FrameJobs += m_FrameList.Jobs.size();
+            m_Counts.FrameFloat4s += m_FrameList.Threads;
+        }
+
+        const auto end{ std::chrono::steady_clock::now() };
         m_IsFrameReady = true;
         ++m_Counts.UploadFrames;
         m_Counts.UploadedBytes += upload.Bytes.size() + upload.Entries.size() * sizeof(GhostPaletteEntry);
         m_Counts.UploadedObjects += upload.Objects;
-        m_Counts.UploadMilliseconds += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        m_Counts.JobsDropped += m_FrameList.Dropped;
+        m_Counts.UploadMilliseconds += std::chrono::duration<double, std::milli>(uploaded - start).count();
+        m_Counts.JobMilliseconds += std::chrono::duration<double, std::milli>(end - uploaded).count();
     }
 
     auto GhostInstancing::EnsureGpu(ID3D11DeviceContext* context, ID3D11Device* device) -> bool
@@ -781,84 +982,85 @@ namespace Engine::Render::DrawCapture::System
             return false;
         }
 
-        D3D11_BUFFER_DESC job{};
-        job.ByteWidth = sizeof(GhostRowJob);
-        job.Usage = D3D11_USAGE_DEFAULT;
-        job.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-        if (FAILED(device->CreateBuffer(&job, nullptr, m_JobBuffer.GetAddressOf())))
+        D3D11_BUFFER_DESC constants{};
+        constants.ByteWidth = sizeof(GhostFrameConstants);
+        constants.Usage = D3D11_USAGE_DEFAULT;
+        constants.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        if (FAILED(device->CreateBuffer(&constants, nullptr, m_FrameConstants.GetAddressOf())))
         {
             reason = "the constants of the compute shader could not be made";
             return false;
         }
 
-        D3D11_BUFFER_DESC work{};
-        work.ByteWidth = k_InstancePaletteFloat4s * k_Float4Bytes;
-        work.Usage = D3D11_USAGE_DEFAULT;
-        work.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
-        work.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
-        D3D11_UNORDERED_ACCESS_VIEW_DESC view{};
-        view.Format = DXGI_FORMAT_R32_TYPELESS;
-        view.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
-        view.Buffer.NumElements = work.ByteWidth / sizeof(std::uint32_t);
-        view.Buffer.Flags = D3D11_BUFFER_UAV_FLAG_RAW;
-        if (FAILED(device->CreateBuffer(&work, nullptr, m_WorkBuffer.GetAddressOf())) || FAILED(device->CreateUnorderedAccessView(m_WorkBuffer.Get(), &view, m_WorkView.GetAddressOf())))
-        {
-            reason = "the work buffer could not be made";
-            return false;
-        }
-
-        D3D11_BUFFER_DESC ring{};
-        ring.ByteWidth = k_InstanceRingBytes;
-        ring.Usage = D3D11_USAGE_DEFAULT;
-        ring.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-        if (FAILED(device->CreateBuffer(&ring, nullptr, m_GpuRing.GetAddressOf())))
-        {
-            reason = "the ring of constants could not be made";
-            return false;
-        }
-
-        m_GpuRingNext = 0;
         return true;
     }
 
     auto GhostInstancing::TestGpu(ID3D11DeviceContext* context, ID3D11Device* device, std::string& reason) -> bool
     {
-        // Known data through the real path: the compute shader, then the copy of the work buffer into the ring (a default constant buffer), read back once.
+        // Known data through the real path: the compute shader with two jobs of two draws, then the copy of the output into a chunk (a default constant buffer), read back once.
         constexpr std::uint32_t k_Rows{ 3 };
+        constexpr std::uint32_t k_OtherRows{ 2 };
         constexpr std::uint32_t k_Step{ 9 };
+        constexpr std::uint32_t k_OtherStep{ 7 };
         std::vector<std::uint8_t> palette(k_PaletteMatricesOffset + 4 * k_PaletteRowBytes, 0);
         for (std::size_t index{ 0 }; index < palette.size(); ++index) palette[index] = static_cast<std::uint8_t>(index * 7 + 3);
         std::vector<std::uint8_t> constants(k_Rows * k_PaletteRowBytes, 0);
         for (std::size_t index{ 0 }; index < constants.size(); ++index) constants[index] = static_cast<std::uint8_t>(index * 13 + 5);
+        std::vector<std::uint8_t> otherConstants(k_OtherRows * k_PaletteRowBytes, 0);
+        for (std::size_t index{ 0 }; index < otherConstants.size(); ++index) otherConstants[index] = static_cast<std::uint8_t>(index * 11 + 9);
 
         PaletteRowMatch match{};
         match.Offsets = { k_PaletteMatricesOffset, k_NoPaletteRow, k_PaletteMatricesOffset + 2 * k_PaletteRowBytes };
         match.Rows = 2;
-        const std::vector<std::uint8_t> drawData{ GhostInstancing::BuildDrawData(constants, match, k_Step) };
+        PaletteRowMatch otherMatch{};
+        otherMatch.Offsets = { k_PaletteMatricesOffset + k_PaletteRowBytes, k_NoPaletteRow };
+        otherMatch.Rows = 1;
+        std::vector<std::uint8_t> maps{ GhostInstancing::BuildDrawData(constants, match, k_Step) };
+        maps.resize(AlignUp(maps.size(), k_Float4Bytes), 0);
+        const auto otherOffset{ static_cast<std::uint32_t>(maps.size()) };
+        const std::vector<std::uint8_t> otherData{ GhostInstancing::BuildDrawData(otherConstants, otherMatch, k_OtherStep) };
+        maps.insert(maps.end(), otherData.begin(), otherData.end());
+        maps.resize(AlignUp(maps.size(), k_Float4Bytes), 0);
+
         const std::array<GhostPaletteEntry, 2> table{ GhostPaletteEntry{}, GhostPaletteEntry{ .Offset = 0, .Bytes = static_cast<std::uint32_t>(palette.size()) } };
-        const GhostRowJob job{ .Members = 2, .Rows = k_Rows, .Step = k_Step, .FirstTable = 0, .FixedOffset = GhostInstancing::GetFixedOffset(k_Rows) };
-        const std::vector<std::uint8_t> expected{ GhostInstancing::BuildRowsReference(palette, std::span<const GhostPaletteEntry>{ table }, drawData, job) };
+        constexpr std::uint32_t k_OtherStart{ 2 * k_Step };
+        constexpr std::uint32_t k_OtherOut{ 32 };
+        const std::array<GhostRowJob, 2> jobs{
+            GhostRowJob{ .ThreadStart = 0, .OutFloat4 = 0, .Members = 2, .Rows = k_Rows, .Step = k_Step, .FirstTable = 0, .MapOffset = 0,
+                .FixedOffset = GhostInstancing::GetFixedOffset(k_Rows) },
+            GhostRowJob{ .ThreadStart = k_OtherStart, .OutFloat4 = k_OtherOut, .Members = 2, .Rows = k_OtherRows, .Step = k_OtherStep, .FirstTable = 0, .MapOffset = otherOffset,
+                .FixedOffset = GhostInstancing::GetFixedOffset(k_OtherRows) } };
+        const std::vector<std::uint8_t> expected{ GhostInstancing::BuildRowsReference(palette, table, maps, jobs) };
 
         palette.resize(AlignUp(palette.size(), k_Float4Bytes), 0);
         ComPtr<ID3D11Buffer> paletteBuffer{};
         ComPtr<ID3D11ShaderResourceView> paletteView{};
         ComPtr<ID3D11Buffer> tableBuffer{};
         ComPtr<ID3D11ShaderResourceView> tableView{};
-        ComPtr<ID3D11Buffer> drawBuffer{};
-        ComPtr<ID3D11ShaderResourceView> drawView{};
+        ComPtr<ID3D11Buffer> mapBuffer{};
+        ComPtr<ID3D11ShaderResourceView> mapView{};
+        ComPtr<ID3D11Buffer> jobBuffer{};
+        ComPtr<ID3D11ShaderResourceView> jobView{};
         if (!CreateRawBuffer(device, palette, static_cast<std::uint32_t>(palette.size()), paletteBuffer, paletteView)
             || !CreateRawBuffer(device, std::span<const std::uint8_t>{ reinterpret_cast<const std::uint8_t*>(table.data()), sizeof(table) }, sizeof(table), tableBuffer, tableView)
-            || !CreateRawBuffer(device, drawData, static_cast<std::uint32_t>(drawData.size()), drawBuffer, drawView))
+            || !CreateRawBuffer(device, maps, static_cast<std::uint32_t>(maps.size()), mapBuffer, mapView)
+            || !CreateRawBuffer(device, std::span<const std::uint8_t>{ reinterpret_cast<const std::uint8_t*>(jobs.data()), sizeof(jobs) }, sizeof(jobs), jobBuffer, jobView))
         {
             reason = "the buffers of the test could not be made";
             return false;
         }
 
-        this->RunRows(context, job, paletteView.Get(), tableView.Get(), drawView.Get());
+        const std::array<ID3D11ShaderResourceView*, k_RowShaderViews> views{ paletteView.Get(), tableView.Get(), mapView.Get(), jobView.Get() };
+        const auto outFloat4s{ static_cast<std::uint32_t>(expected.size() / k_Float4Bytes) };
+        const std::array<std::uint32_t, 1> chunkFloat4s{ outFloat4s };
+        if (!this->RunRows(context, device, views, static_cast<std::uint32_t>(jobs.size()), k_OtherStart + 2 * k_OtherStep, chunkFloat4s))
+        {
+            reason = "the output buffer of the test could not be made";
+            return false;
+        }
+
         const auto bytes{ static_cast<std::uint32_t>(expected.size()) };
         const D3D11_BOX box{ .left = 0, .top = 0, .front = 0, .right = bytes, .bottom = 1, .back = 1 };
-        context->CopySubresourceRegion(m_GpuRing.Get(), 0, 0, 0, 0, m_WorkBuffer.Get(), 0, &box);
-
         D3D11_BUFFER_DESC staging{};
         staging.ByteWidth = bytes;
         staging.Usage = D3D11_USAGE_STAGING;
@@ -870,7 +1072,7 @@ namespace Engine::Render::DrawCapture::System
             return false;
         }
 
-        context->CopySubresourceRegion(readback.Get(), 0, 0, 0, 0, m_GpuRing.Get(), 0, &box);
+        context->CopySubresourceRegion(readback.Get(), 0, 0, 0, 0, m_Chunks[0].Get(), 0, &box);
         D3D11_MAPPED_SUBRESOURCE mapped{};
         if (FAILED(context->Map(readback.Get(), 0, D3D11_MAP_READ, 0, &mapped)) || mapped.pData == nullptr)
         {
@@ -878,102 +1080,142 @@ namespace Engine::Render::DrawCapture::System
             return false;
         }
 
-        const bool isEqual{ std::memcmp(mapped.pData, expected.data(), expected.size()) == 0 };
+        // Only what the jobs write counts (the gap between them is not written).
+        bool isEqual{ true };
+        for (const GhostRowJob& job : jobs)
+        {
+            const std::size_t at{ static_cast<std::size_t>(job.OutFloat4) * k_Float4Bytes };
+            const std::size_t size{ static_cast<std::size_t>(job.Members) * job.Step * k_Float4Bytes };
+            isEqual = isEqual && std::memcmp(static_cast<const std::uint8_t*>(mapped.pData) + at, expected.data() + at, size) == 0;
+        }
         context->Unmap(readback.Get(), 0);
-        if (!isEqual) reason = "the compute shader and the copy into the ring of constants gave other bytes than the reference (CopySubresourceRegion of a buffer with an unordered access view into a constant buffer)";
+        if (!isEqual) reason = "the compute shader and the copy into a chunk of constants gave other bytes than the reference (CopySubresourceRegion of a buffer with an unordered access view into a constant buffer)";
         return isEqual;
     }
 
     auto GhostInstancing::ReleaseGpu() -> void
     {
         m_RowShader.Reset();
-        m_JobBuffer.Reset();
-        m_WorkBuffer.Reset();
-        m_WorkView.Reset();
-        m_GpuRing.Reset();
-        m_GpuRingNext = 0;
+        m_FrameConstants.Reset();
+        m_OutBuffer.Reset();
+        m_OutView.Reset();
+        m_OutCapacity = 0;
+        m_Chunks.clear();
         m_PaletteBuffer.Reset();
         m_PaletteView.Reset();
         m_PaletteCapacity = 0;
         m_TableBuffer.Reset();
         m_TableView.Reset();
         m_TableCapacity = 0;
+        m_MapBuffer.Reset();
+        m_MapView.Reset();
+        m_MapCapacity = 0;
+        m_JobBuffer.Reset();
+        m_JobView.Reset();
+        m_JobCapacity = 0;
         m_Maps.clear();
+        m_MapData.clear();
+        m_MapContents.clear();
+        m_IsMapDataDirty = false;
+        m_FrameList = GhostJobList{};
         m_IsFrameReady = false;
     }
 
     auto GhostInstancing::UploadFrame(ID3D11DeviceContext* context, ID3D11Device* device, const GhostPaletteUpload& upload) -> bool
     {
         const auto tableBytes{ static_cast<std::uint32_t>(upload.Entries.size() * sizeof(GhostPaletteEntry)) };
-        const auto fit{ [&](std::uint32_t bytes, std::uint32_t minimum, std::uint32_t& capacity, ComPtr<ID3D11Buffer>& buffer, ComPtr<ID3D11ShaderResourceView>& view) -> bool
-        {
-            if (buffer != nullptr && bytes <= capacity) return true;
-
-            const std::uint32_t wanted{ std::bit_ceil((std::max)(bytes, minimum)) };
-            buffer.Reset();
-            view.Reset();
-            capacity = 0;
-            if (!CreateRawBuffer(device, {}, wanted, buffer, view)) return false;
-            capacity = wanted;
-            return true;
-        } };
-        const auto write{ [&](ID3D11Buffer* buffer, const void* data, std::size_t bytes) -> bool
-        {
-            if (bytes == 0) return true;
-
-            D3D11_MAPPED_SUBRESOURCE mapped{};
-            if (FAILED(context->Map(buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || mapped.pData == nullptr) return false;
-            std::memcpy(mapped.pData, data, bytes);
-            context->Unmap(buffer, 0);
-            return true;
-        } };
-
-        const bool isDone{ fit(static_cast<std::uint32_t>(upload.Bytes.size()), k_MinPaletteBufferBytes, m_PaletteCapacity, m_PaletteBuffer, m_PaletteView)
-            && fit(tableBytes, k_MinTableBufferBytes, m_TableCapacity, m_TableBuffer, m_TableView)
-            && write(m_PaletteBuffer.Get(), upload.Bytes.data(), upload.Bytes.size()) && write(m_TableBuffer.Get(), upload.Entries.data(), tableBytes) };
+        bool isNew{ false };
+        const bool isDone{ FitRawBuffer(device, static_cast<std::uint32_t>(upload.Bytes.size()), k_MinPaletteBufferBytes, m_PaletteCapacity, m_PaletteBuffer, m_PaletteView, isNew)
+            && FitRawBuffer(device, tableBytes, k_MinTableBufferBytes, m_TableCapacity, m_TableBuffer, m_TableView, isNew)
+            && WriteDynamic(context, m_PaletteBuffer.Get(), upload.Bytes.data(), upload.Bytes.size()) && WriteDynamic(context, m_TableBuffer.Get(), upload.Entries.data(), tableBytes) };
         if (!isDone && m_Warnings.size() < k_MaxInstanceNotes) m_Warnings.push_back("the palettes of the frame could not be uploaded, the rows of the frame are built on the CPU");
         return isDone;
     }
 
-    auto GhostInstancing::FindMap(const GhostMapKey& key, std::span<const std::uint8_t> constants, std::span<const std::uint8_t> lead) -> GhostMapEntry*
+    auto GhostInstancing::UploadJobs(ID3D11DeviceContext* context, ID3D11Device* device) -> bool
     {
-        const auto found{ m_Maps.find(key) };
-        if (found == m_Maps.end() || found->second.View == nullptr || !GhostInstancing::IsMapValid(found->second.Match, found->second.Constants, constants, lead)) return nullptr;
-
-        ++m_Counts.MapHits;
-        return &found->second;
-    }
-
-    auto GhostInstancing::MakeMap(ID3D11Device* device, const GhostMapKey& key, std::span<const std::uint8_t> constants, const PaletteRowMatch& match, std::uint32_t step)
-        -> GhostMapEntry*
-    {
-        ++m_Counts.MapMisses;
-        if (m_Maps.size() >= k_MaxMaps) m_Maps.clear();
-
-        GhostMapEntry entry{};
-        entry.Match = match;
-        entry.Constants.assign(constants.begin(), constants.end());
-        entry.FixedOffset = GhostInstancing::GetFixedOffset(constants.size() / k_PaletteRowBytes);
-        const std::vector<std::uint8_t> data{ GhostInstancing::BuildDrawData(constants, match, step) };
-        if (!CreateRawBuffer(device, data, static_cast<std::uint32_t>(AlignUp(data.size(), sizeof(std::uint32_t))), entry.Buffer, entry.View))
+        const auto jobBytes{ static_cast<std::uint32_t>(m_FrameList.Jobs.size() * sizeof(GhostRowJob)) };
+        bool isNewJobs{ false };
+        bool isNewMaps{ false };
+        if (!FitRawBuffer(device, jobBytes, k_MinJobBufferBytes, m_JobCapacity, m_JobBuffer, m_JobView, isNewJobs)
+            || !FitRawBuffer(device, static_cast<std::uint32_t>(m_MapData.size()), k_MinMapBufferBytes, m_MapCapacity, m_MapBuffer, m_MapView, isNewMaps)
+            || !WriteDynamic(context, m_JobBuffer.Get(), m_FrameList.Jobs.data(), jobBytes))
         {
-            if (!m_IsMapWarned)
-            {
-                m_IsMapWarned = true;
-                m_Warnings.push_back("the map of a draw could not be made on the GPU, its rows are built on the CPU");
-            }
-            return nullptr;
+            return false;
         }
 
-        return &(m_Maps.insert_or_assign(key, std::move(entry)).first->second);
+        // The data of the maps goes again only when it changed (or the buffer is a new one).
+        if (m_IsMapDataDirty || isNewMaps)
+        {
+            if (!WriteDynamic(context, m_MapBuffer.Get(), m_MapData.data(), m_MapData.size())) return false;
+
+            m_IsMapDataDirty = false;
+            ++m_Counts.MapUploads;
+        }
+        return true;
     }
 
-    auto GhostInstancing::RunRows(ID3D11DeviceContext* context, const GhostRowJob& job, ID3D11ShaderResourceView* palettes, ID3D11ShaderResourceView* table,
-        ID3D11ShaderResourceView* drawData) -> void
+    auto GhostInstancing::EnsureOutput(ID3D11Device* device, std::uint64_t bytes) -> bool
     {
-        context->UpdateSubresource(m_JobBuffer.Get(), 0, nullptr, &job, 0, 0);
+        if (m_OutBuffer != nullptr && bytes <= m_OutCapacity) return true;
 
-        // The compute state of the engine goes back after the dispatch.
+        constexpr std::uint64_t k_ChunkBytes{ static_cast<std::uint64_t>(k_FrameChunkFloat4s) * k_Float4Bytes };
+        const std::uint64_t wanted{ bytes <= k_ChunkBytes ? std::bit_ceil((std::max)(bytes, k_MinOutputBytes)) : (bytes + k_ChunkBytes - 1) / k_ChunkBytes * k_ChunkBytes };
+        m_OutBuffer.Reset();
+        m_OutView.Reset();
+        m_OutCapacity = 0;
+
+        D3D11_BUFFER_DESC desc{};
+        desc.ByteWidth = static_cast<UINT>(wanted);
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
+        desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
+        D3D11_UNORDERED_ACCESS_VIEW_DESC view{};
+        view.Format = DXGI_FORMAT_R32_TYPELESS;
+        view.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
+        view.Buffer.NumElements = desc.ByteWidth / sizeof(std::uint32_t);
+        view.Buffer.Flags = D3D11_BUFFER_UAV_FLAG_RAW;
+        if (FAILED(device->CreateBuffer(&desc, nullptr, m_OutBuffer.GetAddressOf())) || FAILED(device->CreateUnorderedAccessView(m_OutBuffer.Get(), &view, m_OutView.GetAddressOf())))
+        {
+            m_OutBuffer.Reset();
+            m_OutView.Reset();
+            return false;
+        }
+
+        m_OutCapacity = desc.ByteWidth;
+        return true;
+    }
+
+    auto GhostInstancing::EnsureChunk(ID3D11Device* device, std::size_t index) -> bool
+    {
+        if (m_Chunks.size() <= index) m_Chunks.resize(index + 1);
+        if (m_Chunks[index] != nullptr) return true;
+
+        D3D11_BUFFER_DESC desc{};
+        desc.ByteWidth = k_FrameChunkFloat4s * k_Float4Bytes;
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        return SUCCEEDED(device->CreateBuffer(&desc, nullptr, m_Chunks[index].GetAddressOf())) && m_Chunks[index] != nullptr;
+    }
+
+    auto GhostInstancing::RunRows(ID3D11DeviceContext* context, ID3D11Device* device, std::span<ID3D11ShaderResourceView* const> views, std::uint32_t jobs, std::uint32_t threads,
+        std::span<const std::uint32_t> chunkFloat4s) -> bool
+    {
+        if (jobs == 0 || threads == 0 || chunkFloat4s.empty() || views.size() != k_RowShaderViews) return false;
+
+        const std::uint64_t outFloat4s{ static_cast<std::uint64_t>(chunkFloat4s.size() - 1) * k_FrameChunkFloat4s + chunkFloat4s.back() };
+        if (!this->EnsureOutput(device, outFloat4s * k_Float4Bytes)) return false;
+        for (std::size_t chunk{ 0 }; chunk < chunkFloat4s.size(); ++chunk)
+        {
+            if (!this->EnsureChunk(device, chunk)) return false;
+        }
+
+        const std::uint32_t groups{ (threads + k_RowShaderThreads - 1) / k_RowShaderThreads };
+        const std::uint32_t groupsX{ (std::min)(groups, k_MaxDispatchGroups) };
+        const GhostFrameConstants constants{ .Jobs = jobs, .Threads = threads, .GroupsX = groupsX };
+        context->UpdateSubresource(m_FrameConstants.Get(), 0, nullptr, &constants, 0, 0);
+
+        // The compute state of the engine goes back after the dispatch (once for the frame).
         ComPtr<ID3D11ComputeShader> savedShader{};
         context->CSGetShader(savedShader.GetAddressOf(), nullptr, nullptr);
         ComPtr<ID3D11Buffer> savedConstants{};
@@ -983,16 +1225,15 @@ namespace Engine::Render::DrawCapture::System
         ComPtr<ID3D11UnorderedAccessView> savedUnordered{};
         context->CSGetUnorderedAccessViews(0, 1, savedUnordered.GetAddressOf());
 
-        ID3D11Buffer* constants{ m_JobBuffer.Get() };
-        const std::array<ID3D11ShaderResourceView*, k_RowShaderViews> views{ palettes, table, drawData };
-        ID3D11UnorderedAccessView* unordered{ m_WorkView.Get() };
+        ID3D11Buffer* frameConstants{ m_FrameConstants.Get() };
+        ID3D11UnorderedAccessView* unordered{ m_OutView.Get() };
         context->CSSetShader(m_RowShader.Get(), nullptr, 0);
-        context->CSSetConstantBuffers(0, 1, &constants);
+        context->CSSetConstantBuffers(0, 1, &frameConstants);
         context->CSSetShaderResources(0, k_RowShaderViews, views.data());
         context->CSSetUnorderedAccessViews(0, 1, &unordered, nullptr);
-        context->Dispatch((job.Members * job.Step + k_RowShaderThreads - 1) / k_RowShaderThreads, 1, 1);
+        context->Dispatch(groupsX, (groups + groupsX - 1) / groupsX, 1);
 
-        // The work buffer is not bound for writing when it is copied.
+        // The output buffer is not bound for writing when it is copied.
         ID3D11UnorderedAccessView* noUnordered{ nullptr };
         const UINT keepCount{ 0xFFFFFFFFu };
         context->CSSetUnorderedAccessViews(0, 1, &noUnordered, nullptr);
@@ -1006,7 +1247,69 @@ namespace Engine::Render::DrawCapture::System
         ID3D11Buffer* restoredConstants{ savedConstants.Get() };
         context->CSSetConstantBuffers(0, 1, &restoredConstants);
         context->CSSetShader(savedShader.Get(), nullptr, 0);
+
+        for (std::size_t chunk{ 0 }; chunk < chunkFloat4s.size(); ++chunk)
+        {
+            const auto left{ static_cast<UINT>(chunk * k_FrameChunkFloat4s * k_Float4Bytes) };
+            const D3D11_BOX box{ .left = left, .top = 0, .front = 0, .right = left + chunkFloat4s[chunk] * k_Float4Bytes, .bottom = 1, .back = 1 };
+            context->CopySubresourceRegion(m_Chunks[chunk].Get(), 0, 0, 0, 0, m_OutBuffer.Get(), 0, &box);
+        }
         ++m_Counts.Dispatches;
+        return true;
+    }
+
+    auto GhostInstancing::FindMap(const GhostMapKey& key, std::span<const std::uint8_t> constants, std::span<const std::uint8_t> lead) -> GhostMapEntry*
+    {
+        const auto found{ m_Maps.find(key) };
+        if (found == m_Maps.end() || !GhostInstancing::IsMapValid(found->second.Match, found->second.Constants, constants, lead)) return nullptr;
+
+        ++m_Counts.MapHits;
+        return &found->second;
+    }
+
+    auto GhostInstancing::MakeMap(const GhostMapKey& key, std::span<const std::uint8_t> constants, const PaletteRowMatch& match, std::uint32_t step) -> GhostMapEntry*
+    {
+        ++m_Counts.MapMisses;
+        if (m_Maps.size() >= k_MaxMaps && !m_Maps.contains(key)) return nullptr;
+
+        const auto rows{ static_cast<std::uint32_t>(constants.size() / k_PaletteRowBytes) };
+        const std::vector<std::uint8_t> data{ GhostInstancing::BuildDrawData(constants, match, step) };
+        // The same data and rows share one place in the maps (and so one job in a frame).
+        std::string content{ reinterpret_cast<const char*>(data.data()), data.size() };
+        content.append(reinterpret_cast<const char*>(&rows), sizeof(rows));
+
+        std::uint32_t offset{ 0 };
+        const auto known{ m_MapContents.find(content) };
+        if (known != m_MapContents.end()) offset = known->second;
+        else
+        {
+            const std::size_t at{ AlignUp(m_MapData.size(), k_Float4Bytes) };
+            if (at + data.size() > k_MaxMapBytes)
+            {
+                if (!m_IsMapWarned)
+                {
+                    m_IsMapWarned = true;
+                    m_Warnings.push_back("the maps of the draws do not fit, the rows of the draws that have none are built on the CPU until they start again");
+                }
+                return nullptr;
+            }
+
+            m_MapData.resize(at, 0);
+            m_MapData.insert(m_MapData.end(), data.begin(), data.end());
+            m_MapData.resize(AlignUp(m_MapData.size(), k_Float4Bytes), 0);
+            m_MapContents.emplace(std::move(content), static_cast<std::uint32_t>(at));
+            m_IsMapDataDirty = true;
+            offset = static_cast<std::uint32_t>(at);
+        }
+
+        GhostMapEntry entry{};
+        entry.Match = match;
+        entry.Constants.assign(constants.begin(), constants.end());
+        entry.Offset = offset;
+        entry.Rows = rows;
+        entry.Step = step;
+        entry.FixedOffset = GhostInstancing::GetFixedOffset(rows);
+        return &(m_Maps.insert_or_assign(key, std::move(entry)).first->second);
     }
 
     auto GhostInstancing::Draw(ID3D11DeviceContext* context, UINT indexCount, UINT startIndex, INT baseVertex) -> bool
@@ -1077,12 +1380,19 @@ namespace Engine::Render::DrawCapture::System
             }
         }
 
-        // The rows are built on the GPU when the palettes of the frame are there and the map of the draw is. Otherwise on the CPU, as before GR5.
-        if (isGpuReady && mapEntry == nullptr) mapEntry = this->MakeMap(device.Get(), mapKey, *constants, match, step);
-        const bool isGpu{ isGpuReady && mapEntry != nullptr };
-        if (isWanted && !isGpu) ++m_Counts.Fallbacks[static_cast<std::size_t>(InstanceFallback::NoGpuBuild)];
+        // The rows come from the jobs of the frame (built by one dispatch before the passes) when every batch of the draw has one. Otherwise on the CPU, as before GR5.
+        if (isGpuReady && mapEntry == nullptr) mapEntry = this->MakeMap(mapKey, *constants, match, step);
+        if (mapEntry != nullptr) mapEntry->LastFrame = m_FrameSerial;
+        bool isServed{ isGpuReady && mapEntry != nullptr };
+        for (std::size_t batchFirst{ 0 }; isServed && batchFirst < m_Members.size(); batchFirst += batch)
+        {
+            isServed = GhostInstancing::FindJob(m_FrameList, m_Members[batchFirst].TableIndex, mapEntry->Offset) != nullptr;
+        }
 
-        if (!isGpu && m_Ring == nullptr)
+        if (isServed) ++m_Counts.ServedDraws;
+        else if (isWanted) ++m_Counts.Fallbacks[static_cast<std::size_t>(isGpuReady ? InstanceFallback::NoFrameJob : InstanceFallback::NoGpuBuild)];
+
+        if (!isServed && m_Ring == nullptr)
         {
             D3D11_BUFFER_DESC desc{};
             desc.ByteWidth = k_InstanceRingBytes;
@@ -1105,30 +1415,25 @@ namespace Engine::Render::DrawCapture::System
         while (drawn < m_Members.size())
         {
             const auto count{ static_cast<std::uint32_t>((std::min)(static_cast<std::size_t>(batch), m_Members.size() - drawn)) };
-            ID3D11Buffer* ring{ isGpu ? m_GpuRing.Get() : m_Ring.Get() };
-            std::uint32_t& ringNext{ isGpu ? m_GpuRingNext : m_RingNext };
+            ID3D11Buffer* ring{ nullptr };
+            UINT first{ 0 };
 
-            if (isGpu)
+            if (isServed)
             {
-                // The window of a batch is 4096 float4 from a multiple of 16: when it would pass the end of the ring, the ring starts again (the copies are in order
-                // with the draws, so nothing the GPU still reads is overwritten).
-                if (ringNext + k_InstancePaletteFloat4s > ringFloat4s) ringNext = 0;
-
-                const GhostRowJob job{ .Members = count, .Rows = rows, .Step = step, .FirstTable = m_Members[drawn].TableIndex, .FixedOffset = mapEntry->FixedOffset };
-                this->RunRows(context, job, m_PaletteView.Get(), m_TableView.Get(), mapEntry->View.Get());
-                const D3D11_BOX box{ .left = 0, .top = 0, .front = 0, .right = count * step * k_Float4Bytes, .bottom = 1, .back = 1 };
-                context->CopySubresourceRegion(ring, 0, ringNext * k_Float4Bytes, 0, 0, m_WorkBuffer.Get(), 0, &box);
-                m_Counts.RowsBuilt += static_cast<std::uint64_t>(count) * rows;
-                m_Counts.LeadRows += static_cast<std::uint64_t>(count) * (rows - match.Rows);
+                // The window of the batch is already built in its chunk.
+                const GhostJobPlace* place{ GhostInstancing::FindJob(m_FrameList, m_Members[drawn].TableIndex, mapEntry->Offset) };
+                ring = m_Chunks[place->Chunk].Get();
+                first = place->First;
             }
             else
             {
                 // The window of a batch is 4096 float4 from a multiple of 16: when it would pass the end of the ring, the ring starts again with a discard.
+                ring = m_Ring.Get();
                 D3D11_MAP mapType{ D3D11_MAP_WRITE_NO_OVERWRITE };
-                if (ringNext + k_InstancePaletteFloat4s > ringFloat4s)
+                if (m_RingNext + k_InstancePaletteFloat4s > ringFloat4s)
                 {
                     mapType = D3D11_MAP_WRITE_DISCARD;
-                    ringNext = 0;
+                    m_RingNext = 0;
                 }
 
                 D3D11_MAPPED_SUBRESOURCE mapped{};
@@ -1139,7 +1444,7 @@ namespace Engine::Render::DrawCapture::System
                     break;
                 }
 
-                std::uint8_t* base{ static_cast<std::uint8_t*>(mapped.pData) + static_cast<std::size_t>(ringNext) * k_Float4Bytes };
+                std::uint8_t* base{ static_cast<std::uint8_t*>(mapped.pData) + static_cast<std::size_t>(m_RingNext) * k_Float4Bytes };
                 for (std::uint32_t index{ 0 }; index < count; ++index)
                 {
                     const InstanceMember& member{ m_Members[drawn + index] };
@@ -1153,9 +1458,9 @@ namespace Engine::Render::DrawCapture::System
                     m_Counts.LeadRows += GhostInstancing::BuildMemberRows(*constants, match, *member.Palette, out);
                 }
                 context->Unmap(ring, 0);
+                first = m_RingNext;
             }
 
-            UINT first{ ringNext };
             UINT window{ k_InstancePaletteFloat4s };
             context1->VSSetConstantBuffers1(k_PaletteSlot, 1, &ring, &first, &window);
             context->VSSetShader(variant.Shader, nullptr, 0);
@@ -1168,8 +1473,11 @@ namespace Engine::Render::DrawCapture::System
                 context->DrawIndexedInstanced(indexCount, count, startIndex, baseVertex, 0);
             }
 
-            const std::uint32_t used{ count * step };
-            ringNext += (used + k_ConstantAlignmentFloat4s - 1) / k_ConstantAlignmentFloat4s * k_ConstantAlignmentFloat4s;
+            if (!isServed)
+            {
+                const std::uint32_t used{ count * step };
+                m_RingNext += (used + k_ConstantAlignmentFloat4s - 1) / k_ConstantAlignmentFloat4s * k_ConstantAlignmentFloat4s;
+            }
             ++m_Counts.Batches;
             m_Counts.InstancesDrawn += count;
             drawn += count;

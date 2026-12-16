@@ -543,6 +543,7 @@ namespace Engine::Render::DrawCapture::System
         if (!this->IsRenderThread()) return;
 
         const GhostInstanceCounts counts{ m_GhostInstancing.TakeCounts() };
+        const auto uploadFrames{ static_cast<double>((std::max<std::uint64_t>)(counts.UploadFrames, 1)) };
         std::string fallbacks{};
         for (std::size_t reason{ 1 }; reason < counts.Fallbacks.size(); ++reason)
         {
@@ -552,12 +553,14 @@ namespace Engine::Render::DrawCapture::System
 
         m_Log.Message("[EntryInjectionService] INFO: Instanced ghosts in this window: {} groups drawn as one (G0 {}, G1 {}, G2 {}, G3 {}) with {} objects, {} objects drawn one by one; {} draws "
             "of first objects, {} made instanced in {} batches that drew {} objects, {} palette rows copied from the first object, {:.1f} MB of palettes uploaded once per frame ({} objects, {:.3f} ms of cpu per frame over {} frames), "
-            "{} rows built on the gpu in {} dispatches, map cache {} hits {} misses; "
+            "{:.0f} jobs and {:.1f} MB of rows built on the gpu per frame ({} rows in the window) in {} dispatches ({:.3f} ms of cpu per frame to list and launch them, {} jobs left out, {} map uploads, {} map resets), "
+            "{} draws served by the list, map cache {} hits {} misses; "
             "definitions instanced {}, drawn one by one {}; {} shader variants, {} refused; {} game shaders kept, {} not kept, CreateVertexShader {}; draws "
             "drawn alone or rows built on the cpu: {}.", counts.Groups, counts.GroupsByLevel[0], counts.GroupsByLevel[1], counts.GroupsByLevel[2], counts.GroupsByLevel[3], counts.GroupObjects, counts.SingleObjects, counts.TemplateDraws, counts.InstancedDraws, counts.Batches,
             counts.InstancesDrawn, counts.LeadRows, static_cast<double>(counts.UploadedBytes) / (1024.0 * 1024.0), counts.UploadedObjects,
-            counts.UploadMilliseconds / static_cast<double>((std::max<std::uint64_t>)(counts.UploadFrames, 1)), counts.UploadFrames, counts.RowsBuilt, counts.Dispatches,
-            counts.MapHits, counts.MapMisses, counts.TagsWorking, counts.TagsFailing,
+            counts.UploadMilliseconds / static_cast<double>((std::max<std::uint64_t>)(counts.UploadFrames, 1)), counts.UploadFrames,
+            static_cast<double>(counts.FrameJobs) / uploadFrames, static_cast<double>(counts.FrameFloat4s) * 16.0 / (1024.0 * 1024.0) / uploadFrames, counts.RowsBuilt, counts.Dispatches,
+            counts.JobMilliseconds / uploadFrames, counts.JobsDropped, counts.MapUploads, counts.MapResets, counts.ServedDraws, counts.MapHits, counts.MapMisses, counts.TagsWorking, counts.TagsFailing,
             counts.Variants, counts.VariantsRefused, counts.ShadersKept, counts.ShadersDropped, counts.IsShaderHooked ? "hooked" : "not hooked",
             fallbacks.empty() ? "none" : fallbacks);
 

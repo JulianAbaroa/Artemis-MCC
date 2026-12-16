@@ -17,6 +17,8 @@ namespace
     using Engine::Render::DrawCapture::Type::FakePalette;
     using Engine::Render::DrawCapture::Type::GhostFramePlan;
     using Engine::Render::DrawCapture::Type::GhostGroupAction;
+    using Engine::Render::DrawCapture::Type::GhostJobList;
+    using Engine::Render::DrawCapture::Type::GhostJobSource;
     using Engine::Render::DrawCapture::Type::GhostPaletteEntry;
     using Engine::Render::DrawCapture::Type::GhostPlanSlot;
     using Engine::Render::DrawCapture::Type::GhostRowJob;
@@ -381,9 +383,9 @@ TEST(GhostInstancingTests, TheRowsTheShaderBuildsAreTheOnesTheCpuBuildsByteForBy
     const auto upload{ GhostInstancing::BuildPaletteUpload(plan, fakes) };
     ASSERT_EQ(upload.Entries.size(), 4u);
 
-    const GhostRowJob job{ .Members = 4, .Rows = static_cast<std::uint32_t>(constants.size() / k_PaletteRowBytes), .Step = step, .FirstTable = plan.Groups[0].TableStart,
-        .FixedOffset = GhostInstancing::GetFixedOffset(constants.size() / k_PaletteRowBytes) };
-    const std::vector<std::uint8_t> built{ GhostInstancing::BuildRowsReference(upload.Bytes, upload.Entries, data, job) };
+    const std::array<GhostRowJob, 1> jobs{ GhostRowJob{ .Members = 4, .Rows = static_cast<std::uint32_t>(constants.size() / k_PaletteRowBytes), .Step = step,
+        .FirstTable = plan.Groups[0].TableStart, .FixedOffset = GhostInstancing::GetFixedOffset(constants.size() / k_PaletteRowBytes) } };
+    const std::vector<std::uint8_t> built{ GhostInstancing::BuildRowsReference(upload.Bytes, upload.Entries, data, jobs) };
     ASSERT_EQ(built.size(), 4u * step * 16u);
 
     for (std::size_t member{ 0 }; member < 4; ++member)
@@ -402,8 +404,8 @@ TEST(GhostInstancingTests, AMemberWithAnEntryOutsideTheTableOrThePaletteKeepsThe
     const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(constants, lead) };
     const std::vector<std::uint8_t> data{ GhostInstancing::BuildDrawData(constants, match, 9) };
     const std::array<GhostPaletteEntry, 1> table{ GhostPaletteEntry{} };
-    const GhostRowJob job{ .Members = 2, .Rows = 3, .Step = 9, .FirstTable = 0, .FixedOffset = GhostInstancing::GetFixedOffset(3) };
-    const std::vector<std::uint8_t> built{ GhostInstancing::BuildRowsReference({}, table, data, job) };
+    const std::array<GhostRowJob, 1> jobs{ GhostRowJob{ .Members = 2, .Rows = 3, .Step = 9, .FirstTable = 0, .FixedOffset = GhostInstancing::GetFixedOffset(3) } };
+    const std::vector<std::uint8_t> built{ GhostInstancing::BuildRowsReference({}, table, data, jobs) };
     ASSERT_EQ(built.size(), 2u * 9u * 16u);
     EXPECT_EQ(std::memcmp(built.data(), constants.data(), constants.size()), 0);
     EXPECT_EQ(std::memcmp(built.data() + 9 * 16, constants.data(), constants.size()), 0);
@@ -436,8 +438,172 @@ TEST(GhostInstancingTests, TheFirstObjectOfAGroupTakesItsOwnRowsWhenTheMapWasMad
     fakes[1].Bytes = MakePalette(6, 50.0f);
     const auto upload{ GhostInstancing::BuildPaletteUpload(plan, fakes) };
 
-    const GhostRowJob job{ .Members = 1, .Rows = static_cast<std::uint32_t>(olderConstants.size() / k_PaletteRowBytes), .Step = step, .FirstTable = plan.Groups[0].TableStart,
-        .FixedOffset = GhostInstancing::GetFixedOffset(olderConstants.size() / k_PaletteRowBytes) };
-    const std::vector<std::uint8_t> built{ GhostInstancing::BuildRowsReference(upload.Bytes, upload.Entries, data, job) };
+    const std::array<GhostRowJob, 1> jobs{ GhostRowJob{ .Members = 1, .Rows = static_cast<std::uint32_t>(olderConstants.size() / k_PaletteRowBytes), .Step = step,
+        .FirstTable = plan.Groups[0].TableStart, .FixedOffset = GhostInstancing::GetFixedOffset(olderConstants.size() / k_PaletteRowBytes) } };
+    const std::vector<std::uint8_t> built{ GhostInstancing::BuildRowsReference(upload.Bytes, upload.Entries, data, jobs) };
     EXPECT_EQ(std::memcmp(built.data(), leadConstants.data(), leadConstants.size()), 0);
+}
+
+// GR5 B1b: the jobs of a frame, built into one output and one dispatch.
+TEST(GhostInstancingTests, TheJobsOfAFrameAreOnePerBatchOfEachKnownDrawOfEachInstancedGroup)
+{
+    GhostFramePlan plan{};
+    plan.IsInstancing = true;
+    // Group 0: definition 0xA with 3 objects. Group 1: definition 0xB with 3. Group 2: definition 0xC (not known yet, a Probe). Group 3: definition 0xD with one object.
+    plan.Slots = { MakePlanSlot(0, true, true, 0xA, 0, 0), MakePlanSlot(1, true, true, 0xA, 0, 0), MakePlanSlot(2, true, true, 0xA, 0, 0),
+        MakePlanSlot(3, true, true, 0xB, 0, 0), MakePlanSlot(4, true, true, 0xB, 0, 0), MakePlanSlot(5, true, true, 0xB, 0, 0),
+        MakePlanSlot(6, true, true, 0xC, 0, 0), MakePlanSlot(7, true, true, 0xC, 0, 0), MakePlanSlot(8, true, true, 0xD, 0, 0) };
+    GhostInstancing::BuildPlan(plan, [](std::uint32_t tag) { return tag == 0xC ? InstanceTagState::Unknown : InstanceTagState::Works; });
+    ASSERT_EQ(plan.Groups.size(), 4u);
+    plan.Groups[0].TableStart = 0;
+    plan.Groups[1].TableStart = 3;
+
+    // Definition A: two draws (steps 30 and 100), one batch each. Definition B: a draw of step 2000, two instances per batch, so two batches for three objects.
+    std::unordered_map<std::uint32_t, std::vector<GhostJobSource>> sources{};
+    sources[0xA] = { GhostJobSource{ .MapOffset = 0, .Rows = 9, .Step = 30, .FixedOffset = 48 }, GhostJobSource{ .MapOffset = 400, .Rows = 33, .Step = 100, .FixedOffset = 144 } };
+    sources[0xB] = { GhostJobSource{ .MapOffset = 1000, .Rows = 600, .Step = 2000, .FixedOffset = 2400 } };
+    sources[0xC] = { GhostJobSource{ .MapOffset = 5000, .Rows = 9, .Step = 30, .FixedOffset = 48 } };
+    sources[0xD] = { GhostJobSource{ .MapOffset = 6000, .Rows = 9, .Step = 30, .FixedOffset = 48 } };
+
+    GhostJobList list{};
+    GhostInstancing::BuildJobList(plan, sources, 1u << 20, 4, list);
+    ASSERT_EQ(list.Jobs.size(), 4u);
+    EXPECT_EQ(list.Dropped, 0u);
+    // The threads follow one another, the places are at multiples of 16 float4.
+    EXPECT_EQ(list.Jobs[0].ThreadStart, 0u);
+    EXPECT_EQ(list.Jobs[0].Members, 3u);
+    EXPECT_EQ(list.Jobs[0].Step, 30u);
+    EXPECT_EQ(list.Jobs[0].FirstTable, 0u);
+    EXPECT_EQ(list.Jobs[0].OutFloat4, 0u);
+    EXPECT_EQ(list.Jobs[1].ThreadStart, 90u);
+    EXPECT_EQ(list.Jobs[1].MapOffset, 400u);
+    EXPECT_EQ(list.Jobs[1].OutFloat4, 96u);
+    EXPECT_EQ(list.Jobs[2].ThreadStart, 390u);
+    EXPECT_EQ(list.Jobs[2].Members, 2u);
+    EXPECT_EQ(list.Jobs[2].FirstTable, 3u);
+    EXPECT_EQ(list.Jobs[2].OutFloat4, 96u + 304u);
+    EXPECT_EQ(list.Jobs[3].ThreadStart, 390u + 4000u);
+    EXPECT_EQ(list.Jobs[3].Members, 1u);
+    EXPECT_EQ(list.Jobs[3].FirstTable, 5u);
+    EXPECT_EQ(list.Jobs[3].OutFloat4 % 16u, 0u);
+    EXPECT_EQ(list.Threads, 390u + 4000u + 2000u);
+    ASSERT_EQ(list.ChunkFloat4s.size(), 1u);
+    EXPECT_EQ(list.ChunkFloat4s[0], list.Jobs[3].OutFloat4 + 2000u);
+
+    // A batch is found by its first table index and the map of its draw.
+    ASSERT_NE(GhostInstancing::FindJob(list, 0, 400), nullptr);
+    EXPECT_EQ(GhostInstancing::FindJob(list, 0, 400)->First, 96u);
+    ASSERT_NE(GhostInstancing::FindJob(list, 5, 1000), nullptr);
+    EXPECT_EQ(GhostInstancing::FindJob(list, 5, 1000)->First, list.Jobs[3].OutFloat4);
+    EXPECT_EQ(GhostInstancing::FindJob(list, 4, 1000), nullptr);
+    EXPECT_EQ(GhostInstancing::FindJob(list, 0, 401), nullptr);
+    // Not a group of Instance (a Probe, a group of one), and a definition with no known draw: no job.
+    EXPECT_EQ(GhostInstancing::FindJob(list, 6, 5000), nullptr);
+    EXPECT_EQ(GhostInstancing::FindJob(list, 8, 6000), nullptr);
+
+    // No known draw at all: no job and no chunk.
+    GhostInstancing::BuildJobList(plan, {}, 1u << 20, 4, list);
+    EXPECT_TRUE(list.Jobs.empty());
+    EXPECT_TRUE(list.ChunkFloat4s.empty());
+    EXPECT_EQ(list.Threads, 0u);
+}
+
+TEST(GhostInstancingTests, DrawsWithTheSameMapShareAJobAndTheChunksHoldTheWindowOfEveryBatch)
+{
+    GhostFramePlan plan{};
+    plan.IsInstancing = true;
+    plan.Slots = { MakePlanSlot(0, true, true, 0xA, 0, 0), MakePlanSlot(1, true, true, 0xA, 0, 0) };
+    GhostInstancing::BuildPlan(plan, [](std::uint32_t) { return InstanceTagState::Works; });
+    plan.Groups[0].TableStart = 0;
+
+    // Two draws (the albedo and the color pass) with the same map: one job. A third one with another map.
+    std::unordered_map<std::uint32_t, std::vector<GhostJobSource>> sources{};
+    const GhostJobSource same{ .MapOffset = 64, .Rows = 9, .Step = 4000, .FixedOffset = 48 };
+    sources[0xA] = { same, same, GhostJobSource{ .MapOffset = 9000, .Rows = 9, .Step = 4000, .FixedOffset = 48 } };
+
+    GhostJobList list{};
+    // Chunks of 8192 float4 (a window is 4096): a job of 2 x 4000 float4 does not exist (one instance per batch), so each batch takes 4000 -> aligned 4000.
+    GhostInstancing::BuildJobList(plan, sources, 8192, 2, list);
+    // 2 batches of one object each for the first map, 2 for the second: 4 jobs. The window of 4096 must fit: 0 and 4000 do not, so the second is in the next chunk.
+    ASSERT_EQ(list.Jobs.size(), 4u);
+    ASSERT_NE(GhostInstancing::FindJob(list, 0, 64), nullptr);
+    EXPECT_EQ(GhostInstancing::FindJob(list, 0, 64)->Chunk, 0u);
+    EXPECT_EQ(GhostInstancing::FindJob(list, 0, 64)->First, 0u);
+    ASSERT_NE(GhostInstancing::FindJob(list, 1, 64), nullptr);
+    EXPECT_EQ(GhostInstancing::FindJob(list, 1, 64)->Chunk, 0u);
+    EXPECT_EQ(GhostInstancing::FindJob(list, 1, 64)->First, 4000u);
+    // After 4000 + 4000 float4 in the chunk the window of the next does not fit (8000 + 4096 > 8192): the chunk ends, and the third job goes to chunk 1.
+    ASSERT_NE(GhostInstancing::FindJob(list, 0, 9000), nullptr);
+    EXPECT_EQ(GhostInstancing::FindJob(list, 0, 9000)->Chunk, 1u);
+    EXPECT_EQ(GhostInstancing::FindJob(list, 0, 9000)->First, 0u);
+    EXPECT_EQ(list.Jobs[2].OutFloat4, 8192u);
+    for (const auto& [id, place] : list.Places) EXPECT_LE(place.First + 4096u, 8192u);
+
+    // With one chunk only, what does not fit is left out and counted.
+    GhostInstancing::BuildJobList(plan, sources, 8192, 1, list);
+    EXPECT_EQ(list.Jobs.size(), 2u);
+    EXPECT_EQ(list.Dropped, 2u);
+    EXPECT_EQ(GhostInstancing::FindJob(list, 0, 9000), nullptr);
+    ASSERT_EQ(list.ChunkFloat4s.size(), 1u);
+}
+
+TEST(GhostInstancingTests, TheShaderFindsItsJobByThreadAndBuildsTheRowsOfEachDrawByteForByte)
+{
+    // Two draws of one group (different rows and sizes) in one buffer of maps, two jobs, one dispatch.
+    const std::vector<std::uint8_t> lead{ MakePalette(14, 0.5f) };
+    const std::vector<std::uint8_t> constantsA{ MakeConstants(lead, 2, 4, 1) };
+    const std::vector<std::uint8_t> constantsB{ MakeConstants(lead, 7, 2, 3) };
+    const PaletteRowMatch matchA{ GhostInstancing::FindPaletteRows(constantsA, lead) };
+    const PaletteRowMatch matchB{ GhostInstancing::FindPaletteRows(constantsB, lead) };
+    ASSERT_GT(matchA.Rows, 0u);
+    ASSERT_GT(matchB.Rows, 0u);
+    const auto stepOf{ [](const std::vector<std::uint8_t>& constants) { return static_cast<std::uint32_t>((constants.size() + 15) / 16); } };
+    const std::uint32_t stepA{ stepOf(constantsA) };
+    const std::uint32_t stepB{ stepOf(constantsB) };
+
+    std::vector<std::uint8_t> maps{ GhostInstancing::BuildDrawData(constantsA, matchA, stepA) };
+    maps.resize((maps.size() + 15) / 16 * 16, 0);
+    const auto offsetB{ static_cast<std::uint32_t>(maps.size()) };
+    const std::vector<std::uint8_t> dataB{ GhostInstancing::BuildDrawData(constantsB, matchB, stepB) };
+    maps.insert(maps.end(), dataB.begin(), dataB.end());
+
+    GhostFramePlan plan{};
+    plan.IsInstancing = true;
+    plan.Slots = { MakePlanSlot(0, true, true, 0xA, 0, 0), MakePlanSlot(1, true, true, 0xA, 0, 0), MakePlanSlot(2, true, true, 0xA, 0, 0) };
+    GhostInstancing::BuildPlan(plan, [](std::uint32_t) { return InstanceTagState::Works; });
+    const std::vector<std::vector<std::uint8_t>> palettes{ lead, MakePalette(14, 1000.0f), MakePalette(5, 2000.0f) };
+    std::vector<FakePalette> fakes(3);
+    for (std::size_t index{ 0 }; index < palettes.size(); ++index) fakes[index].Bytes = palettes[index];
+    const auto upload{ GhostInstancing::BuildPaletteUpload(plan, fakes) };
+
+    std::unordered_map<std::uint32_t, std::vector<GhostJobSource>> sources{};
+    sources[0xA] = { GhostJobSource{ .MapOffset = 0, .Rows = static_cast<std::uint32_t>(constantsA.size() / k_PaletteRowBytes), .Step = stepA,
+        .FixedOffset = GhostInstancing::GetFixedOffset(constantsA.size() / k_PaletteRowBytes) },
+        GhostJobSource{ .MapOffset = offsetB, .Rows = static_cast<std::uint32_t>(constantsB.size() / k_PaletteRowBytes), .Step = stepB,
+            .FixedOffset = GhostInstancing::GetFixedOffset(constantsB.size() / k_PaletteRowBytes) } };
+    GhostJobList list{};
+    GhostInstancing::BuildJobList(plan, sources, 1u << 20, 2, list);
+    ASSERT_EQ(list.Jobs.size(), 2u);
+
+    // Every thread belongs to the job that starts at or before it.
+    EXPECT_EQ(GhostInstancing::FindJobIndex(list.Jobs, 0), 0u);
+    EXPECT_EQ(GhostInstancing::FindJobIndex(list.Jobs, list.Jobs[1].ThreadStart - 1), 0u);
+    EXPECT_EQ(GhostInstancing::FindJobIndex(list.Jobs, list.Jobs[1].ThreadStart), 1u);
+    EXPECT_EQ(GhostInstancing::FindJobIndex(list.Jobs, list.Threads - 1), 1u);
+
+    const std::vector<std::uint8_t> built{ GhostInstancing::BuildRowsReference(upload.Bytes, upload.Entries, maps, list.Jobs) };
+    const std::array<const std::vector<std::uint8_t>*, 2> constants{ &constantsA, &constantsB };
+    const std::array<const PaletteRowMatch*, 2> matches{ &matchA, &matchB };
+    for (std::size_t job{ 0 }; job < 2; ++job)
+    {
+        const GhostRowJob& made{ list.Jobs[job] };
+        for (std::size_t member{ 0 }; member < made.Members; ++member)
+        {
+            std::vector<std::uint8_t> expected(constants[job]->size(), 0);
+            GhostInstancing::BuildMemberRows(*constants[job], *matches[job], palettes[member], expected);
+            const std::size_t at{ (static_cast<std::size_t>(made.OutFloat4) + member * made.Step) * 16u };
+            ASSERT_LE(at + expected.size(), built.size());
+            EXPECT_EQ(std::memcmp(built.data() + at, expected.data(), expected.size()), 0) << "job " << job << " member " << member;
+        }
+    }
 }

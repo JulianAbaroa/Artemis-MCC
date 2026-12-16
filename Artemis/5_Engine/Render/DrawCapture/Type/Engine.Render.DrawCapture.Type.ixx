@@ -1363,6 +1363,11 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint32_t k_InstanceRingBytes{ 16u * 1024u * 1024u };
     inline constexpr std::uint32_t k_ConstantAlignmentFloat4s{ 16 };
 
+    // GR5 B1b: the rows of every instanced draw of a frame are built by one dispatch into one buffer and copied into constant buffers of this many float4 (a chunk,
+    // a window of 4096 float4 never passes the end of one), at most this many chunks.
+    inline constexpr std::uint32_t k_FrameChunkFloat4s{ 2u * 1024u * 1024u };
+    inline constexpr std::uint32_t k_MaxFrameChunks{ 8 };
+
     // The size in wu of the cells of the groups of instanced ghosts by default, and the largest one.
     inline constexpr float k_InstanceCellSize{ 10.0f };
     inline constexpr float k_MaxInstanceCellSize{ 1000.0f };
@@ -1403,6 +1408,7 @@ export namespace Engine::Render::DrawCapture::Type
         NoRingBuffer,
         TooLarge,
         NoGpuBuild,
+        NoFrameJob,
         Count
     };
 
@@ -1449,17 +1455,56 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t Objects{ 0 };
     };
 
-    // The constants of one dispatch of the compute shader (32 bytes, the same order as its cbuffer).
+    // The constants of the dispatch of a frame (16 bytes, the same order as the cbuffer of the compute shader): the jobs, the threads (one per float4 built) and the
+    // groups along x of the grid (the shader numbers its threads by group row by row).
+    struct GhostFrameConstants
+    {
+        std::uint32_t Jobs{ 0 };
+        std::uint32_t Threads{ 0 };
+        std::uint32_t GroupsX{ 0 };
+        std::uint32_t Padding{ 0 };
+    };
+
+    // One job of the dispatch of a frame: the rows of Members objects of one batch of one draw (32 bytes, the order the shader reads the table of jobs). Its threads
+    // are ThreadStart onward, one per float4, and it writes from OutFloat4 of the output buffer. The map of the draw is at MapOffset of the buffer of maps (the offset of
+    // each row, then the constants of the first object from FixedOffset on, counted from MapOffset).
     struct GhostRowJob
     {
+        std::uint32_t ThreadStart{ 0 };
+        std::uint32_t OutFloat4{ 0 };
         std::uint32_t Members{ 0 };
         std::uint32_t Rows{ 0 };
         std::uint32_t Step{ 0 };
         std::uint32_t FirstTable{ 0 };
+        std::uint32_t MapOffset{ 0 };
         std::uint32_t FixedOffset{ 0 };
-        std::uint32_t Padding0{ 0 };
-        std::uint32_t Padding1{ 0 };
-        std::uint32_t Padding2{ 0 };
+    };
+
+    // A draw of a definition known from earlier frames: where its map is in the buffer of maps and its sizes.
+    struct GhostJobSource
+    {
+        std::uint32_t MapOffset{ 0 };
+        std::uint32_t Rows{ 0 };
+        std::uint32_t Step{ 0 };
+        std::uint32_t FixedOffset{ 0 };
+    };
+
+    // Where the rows of a job are once copied: the chunk and the float4 inside it where the window of its batch starts.
+    struct GhostJobPlace
+    {
+        std::uint32_t Chunk{ 0 };
+        std::uint32_t First{ 0 };
+    };
+
+    // The jobs of a frame. Places are found by the first table index of the batch and the offset of the map (so draws with the same map share a job), ChunkFloat4s
+    // is how many float4 of each chunk are used, Threads the threads of the dispatch, Dropped the jobs that did not fit in the chunks.
+    struct GhostJobList
+    {
+        std::vector<GhostRowJob> Jobs{};
+        std::unordered_map<std::uint64_t, GhostJobPlace> Places{};
+        std::vector<std::uint32_t> ChunkFloat4s{};
+        std::uint32_t Threads{ 0 };
+        std::uint32_t Dropped{ 0 };
     };
 
     // Whether the compute path to build the rows works: not tried yet, working, or failed (the rows are built on the CPU as before).
@@ -1481,15 +1526,17 @@ export namespace Engine::Render::DrawCapture::Type
         auto operator<=>(const GhostMapKey&) const = default;
     };
 
-    // The map of one draw: where each row is in the palette of an object, the constants of the first object it was made from (to check it) and the buffer of
-    // the GPU that holds the offset of each row and then the constants as they are (the rows that are in no palette).
+    // The map of one draw: where each row is in the palette of an object, the constants of the first object it was made from (to check it), where its data is in
+    // the buffer of maps (the same offset for the same data), its rows, its step, where the constants start in it and the last frame a draw used it.
     struct GhostMapEntry
     {
         PaletteRowMatch Match{};
         std::vector<std::uint8_t> Constants{};
+        std::uint32_t Offset{ 0 };
+        std::uint32_t Rows{ 0 };
+        std::uint32_t Step{ 0 };
         std::uint32_t FixedOffset{ 0 };
-        ComPtr<ID3D11Buffer> Buffer{};
-        ComPtr<ID3D11ShaderResourceView> View{};
+        std::uint32_t LastFrame{ 0 };
     };
 
     // The variant of a vertex shader that reads its palette by instance, or why there is none.
@@ -1617,13 +1664,21 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint64_t Batches{ 0 };
         std::uint64_t InstancesDrawn{ 0 };
         std::uint64_t LeadRows{ 0 };
-        // GR5: the palettes uploaded once per frame (bytes, objects, frames, CPU time), the rows built on the GPU, the dispatches and the map cache.
+        // GR5: the palettes uploaded once per frame (bytes, objects, frames, CPU time), the rows built on the GPU, the dispatches and the map cache. B1b: the jobs
+        // of the frames, their float4, the jobs left out, the CPU time to list and launch them, the draws served by the list, the maps uploaded and the cache resets.
         std::uint64_t UploadedBytes{ 0 };
         std::uint64_t UploadedObjects{ 0 };
         std::uint64_t UploadFrames{ 0 };
         double UploadMilliseconds{ 0.0 };
         std::uint64_t RowsBuilt{ 0 };
         std::uint64_t Dispatches{ 0 };
+        std::uint64_t FrameJobs{ 0 };
+        std::uint64_t FrameFloat4s{ 0 };
+        std::uint64_t JobsDropped{ 0 };
+        double JobMilliseconds{ 0.0 };
+        std::uint64_t ServedDraws{ 0 };
+        std::uint64_t MapUploads{ 0 };
+        std::uint64_t MapResets{ 0 };
         std::uint64_t MapHits{ 0 };
         std::uint64_t MapMisses{ 0 };
         std::array<std::uint64_t, static_cast<std::size_t>(InstanceFallback::Count)> Fallbacks{};
