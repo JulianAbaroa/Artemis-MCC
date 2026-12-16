@@ -108,7 +108,7 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<float> m_EquippedWeaponLimit{ FarPartLimits{}.EquippedWeapon };
         std::atomic<bool> m_IsHalvingFarGhosts{ true };
         std::atomic<float> m_HalfRateDistance{ k_HalfRateDistance };
-        std::atomic<bool> m_IsUsingGhostLod{ true };
+        std::atomic<bool> m_IsUsingGhostLod{ false };
         std::atomic<float> m_LodHalfLimit{ GhostLodLimits{}.Half };
         std::atomic<float> m_LodFifthLimit{ GhostLodLimits{}.Fifth };
         std::atomic<float> m_LodTwelfthLimit{ GhostLodLimits{}.Twelfth };
