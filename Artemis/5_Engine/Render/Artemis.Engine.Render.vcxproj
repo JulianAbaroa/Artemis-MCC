@@ -128,6 +128,7 @@
   <ItemGroup>
     <ClCompile Include="$(ArtemisRoot)External\meshoptimizer\src\allocator.cpp" />
     <ClCompile Include="$(ArtemisRoot)External\meshoptimizer\src\simplifier.cpp" />
+    <ClCompile Include="$(ArtemisRoot)External\meshoptimizer\src\vcacheoptimizer.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Update="$(ArtemisRoot)External\meshoptimizer\src\*.cpp">

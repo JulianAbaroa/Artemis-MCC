@@ -19,11 +19,10 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostLodMesh;
     using Engine::Render::DrawCapture::Type::GhostLodMeshNote;
 
+    using Engine::Render::DrawCapture::Type::k_GhostLodErrors;
     using Engine::Render::DrawCapture::Type::k_GhostLodLevels;
-    using Engine::Render::DrawCapture::Type::k_GhostLodMaxError;
     using Engine::Render::DrawCapture::Type::k_GhostLodMaxMeshes;
     using Engine::Render::DrawCapture::Type::k_GhostLodMaxVertexBytes;
-    using Engine::Render::DrawCapture::Type::k_GhostLodRatios;
 
     using std::chrono::duration;
     using std::chrono::steady_clock;
@@ -85,14 +84,8 @@ namespace Engine::Render::DrawCapture::System
         context->IAGetIndexBuffer(indexBuffer.GetAddressOf(), &indexFormat, &indexOffset);
         if (indexBuffer == nullptr || indexFormat != DXGI_FORMAT_R16_UINT) return false;
 
-        ComPtr<ID3D11Buffer> vertexBuffer{};
-        UINT stride{ 0 };
-        UINT vertexOffset{ 0 };
-        context->IAGetVertexBuffers(0, 1, vertexBuffer.GetAddressOf(), &stride, &vertexOffset);
-        if (vertexBuffer == nullptr) return false;
-
         const GhostLodKey key{ .IndexBuffer = reinterpret_cast<std::uintptr_t>(indexBuffer.Get()), .IndexOffset = indexOffset, .Start = startIndex,
-            .Count = indexCount, .BaseVertex = baseVertex, .VertexBuffer = reinterpret_cast<std::uintptr_t>(vertexBuffer.Get()), .VertexOffset = vertexOffset };
+            .Count = indexCount, .BaseVertex = baseVertex };
 
         auto found{ m_Meshes.find(key) };
         if (found == m_Meshes.end())
@@ -332,14 +325,18 @@ namespace Engine::Render::DrawCapture::System
         std::array<std::vector<std::uint16_t>, k_GhostLodLevels> levels{};
         if (list.empty() || vertices == nullptr || vertexCount == 0) return levels;
 
+        const float* positions{ reinterpret_cast<const float*>(vertices) };
+        note.Scale = meshopt_simplifyScale(positions, vertexCount, stride);
+
+        // Each level takes as many triangles away as its error allows (no triangle target), then its triangles are ordered for the vertex cache of the GPU,
+        // so a vertex is shaded about once as in the strip of the engine (a list in the order of the simplifier shades it about twice).
         std::vector<std::uint32_t> simplified(list.size());
         for (std::size_t level{ 0 }; level < k_GhostLodLevels; ++level)
         {
-            const std::size_t triangles{ (std::max)(static_cast<std::size_t>(1),
-                static_cast<std::size_t>(std::lround(static_cast<double>(list.size() / 3) * k_GhostLodRatios[level]))) };
             float error{ 0.0f };
-            const std::size_t count{ meshopt_simplify(simplified.data(), list.data(), list.size(), reinterpret_cast<const float*>(vertices), vertexCount, stride,
-                triangles * 3, k_GhostLodMaxError, meshopt_SimplifyLockBorder, &error) };
+            const std::size_t count{ meshopt_simplify(simplified.data(), list.data(), list.size(), positions, vertexCount, stride, 0, k_GhostLodErrors[level],
+                meshopt_SimplifyLockBorder, &error) };
+            meshopt_optimizeVertexCache(simplified.data(), simplified.data(), count, vertexCount);
 
             levels[level].resize(count);
             std::ranges::transform(std::span{ simplified }.first(count), levels[level].begin(), [](std::uint32_t index) { return static_cast<std::uint16_t>(index); });

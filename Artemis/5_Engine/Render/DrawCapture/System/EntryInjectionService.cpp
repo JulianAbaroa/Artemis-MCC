@@ -549,9 +549,9 @@ namespace Engine::Render::DrawCapture::System
                 continue;
             }
 
-            m_Log.Message("[EntryInjectionService] INFO: Own LOD mesh of {} triangles over {} vertices: level 1 {} (error {:.4f}), level 2 {} (error {:.4f}), "
-                "level 3 {} (error {:.4f}), made in {:.2f} ms.", note.Triangles, note.Vertices, note.LevelTriangles[0], note.LevelErrors[0], note.LevelTriangles[1],
-                note.LevelErrors[1], note.LevelTriangles[2], note.LevelErrors[2], note.Milliseconds);
+            m_Log.Message("[EntryInjectionService] INFO: Own LOD mesh of {} triangles over {} vertices of size {:.4f}: level 1 {} (error {:.4f}), level 2 {} "
+                "(error {:.4f}), level 3 {} (error {:.4f}), made in {:.2f} ms.", note.Triangles, note.Vertices, note.Scale, note.LevelTriangles[0],
+                note.LevelErrors[0], note.LevelTriangles[1], note.LevelErrors[1], note.LevelTriangles[2], note.LevelErrors[2], note.Milliseconds);
         }
     }
 

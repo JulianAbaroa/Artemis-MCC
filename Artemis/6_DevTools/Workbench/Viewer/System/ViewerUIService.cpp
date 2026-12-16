@@ -1162,13 +1162,13 @@ namespace DevTools::Workbench::Viewer::System
         bool isUsingGhostLod{ m_EntryInjectionStore.IsUsingGhostLod() };
         if (ImGui::Checkbox("Simplified meshes for far ghosts (own LOD)", &isUsingGhostLod)) m_EntryInjectionStore.SetUsingGhostLod(isUsingGhostLod);
         StatusGuiService::ShowTooltip("The engine draws a spartan with all its triangles at any distance. On, each ghost object past the distances below (effective "
-            "distance, like the far parts) is drawn over the same vertices with fewer triangles: 50 %, 20 % and 8 % of each part, made by meshoptimizer the first "
-            "time each part is drawn far (a short stop then). Off draws them as the engine does, to compare. Not saved.");
+            "distance, like the far parts) is drawn over the same vertices with fewer triangles: as few as an error of 1 %, 2.5 % and 5 % of the size of each part "
+            "allows, made by meshoptimizer the first time each part is drawn far (a short stop then). Off draws them as the engine does, to compare. Not saved.");
         if (isUsingGhostLod)
         {
             const GhostLodLimits limits{ m_EntryInjectionStore.GetGhostLodLimits() };
-            const std::array<std::pair<float, const char*>, 3> levels{ { { limits.Half, "50 % from" }, { limits.Fifth, "20 % from" },
-                { limits.Twelfth, "8 % from" } } };
+            const std::array<std::pair<float, const char*>, 3> levels{ { { limits.Half, "Level 1 from" }, { limits.Fifth, "Level 2 from" },
+                { limits.Twelfth, "Level 3 from" } } };
             for (std::size_t level{ 0 }; level < levels.size(); ++level)
             {
                 float value{ levels[level].first };

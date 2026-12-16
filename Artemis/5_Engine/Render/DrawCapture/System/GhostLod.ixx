@@ -18,7 +18,7 @@ export namespace Engine::Render::DrawCapture::System
     // fewer triangles over the same vertices. Each draw of the engine inside the scope of a ghost object (Begin / End) is replaced, at levels 1 to
     // k_GhostLodLevels, by a draw of the same vertices with a simplified index buffer and the triangle list topology, with the same shaders and state. The
     // simplified mesh of a draw is made the first time it is asked for: its triangle strip and its vertices are read back from the GPU, the strip is made a list
-    // and meshoptimizer simplifies it to each share of k_GhostLodRatios. A draw that is not a strip of 16-bit indices, or that cannot be read, keeps the mesh
+    // and meshoptimizer simplifies it to each error of k_GhostLodErrors and orders it for the vertex cache. A draw that is not a strip of 16-bit indices, or that cannot be read, keeps the mesh
     // of the engine (its key is remembered with no mesh, so it is not read again).
     // note: Render thread only (the scope is per thread, so a draw of another thread is never touched), immediate context of the game. The vertex position is
     // read as three floats at the start of the vertex (MeshReader.md sec. 6). The index buffer and the topology of the engine are put back after each draw.
@@ -71,7 +71,8 @@ export namespace Engine::Render::DrawCapture::System
         // strips of the engine are joined by them, with no restart index).
         static auto Unstrip(std::span<const std::uint16_t> strip) -> std::vector<std::uint32_t>;
 
-        // Simplifies a triangle list to each share of k_GhostLodRatios, with the borders locked (the parts of a model meet there).
+        // Simplifies a triangle list to each error of k_GhostLodErrors, with the borders locked (the parts of a model meet there), and orders the triangles of each
+        // level for the vertex cache.
         // param vertices: The vertices the list indexes, each with its position as three floats at its start, stride bytes apart.
         // param note: Gets the triangles and the error of each level.
         // return: The index list of each level (a level may be empty).

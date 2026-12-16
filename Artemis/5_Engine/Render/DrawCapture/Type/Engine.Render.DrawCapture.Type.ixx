@@ -1304,13 +1304,11 @@ export namespace Engine::Render::DrawCapture::Type
         LodSampleState State{ LodSampleState::Idle };
     };
 
-    // The simplified meshes of the ghosts (GR0, own LOD): the levels past the mesh of the engine (level 0), and the share of the triangles each one asks
-    // meshoptimizer for.
+    // The simplified meshes of the ghosts (GR0, own LOD): the levels past the mesh of the engine (level 0), and the most error each one lets meshoptimizer take,
+    // as a share of the size of the part. A level has as few triangles as that error allows, so a part keeps its shape and the flat ones lose the most. With
+    // the default distances the error of a part of 0.5 wu is under a pixel at 1920 wide and normal zoom.
     inline constexpr std::size_t k_GhostLodLevels{ 3 };
-    inline constexpr std::array<float, k_GhostLodLevels> k_GhostLodRatios{ 0.5f, 0.2f, 0.08f };
-
-    // The error meshoptimizer may take to reach a level, as a share of the size of the part (it stops earlier when it reaches the triangles).
-    inline constexpr float k_GhostLodMaxError{ 0.2f };
+    inline constexpr std::array<float, k_GhostLodLevels> k_GhostLodErrors{ 0.01f, 0.025f, 0.05f };
 
     // The most draws of the ghosts with a simplified mesh kept at once. Past it a new draw keeps the mesh of the engine.
     inline constexpr std::size_t k_GhostLodMaxMeshes{ 1024 };
@@ -1328,11 +1326,12 @@ export namespace Engine::Render::DrawCapture::Type
     };
 
     // What one draw of the engine became: its triangles and the ones of each level with the error meshoptimizer took (a share of the size of the part), or why
-    // it could not be simplified. Note is empty when it was.
+    // it could not be simplified. Note is empty when it was. Scale is the size of the part in the units of its vertices (meshopt_simplifyScale).
     struct GhostLodMeshNote
     {
         std::uint32_t Triangles{ 0 };
         std::uint32_t Vertices{ 0 };
+        float Scale{ 0.0f };
         std::array<std::uint32_t, k_GhostLodLevels> LevelTriangles{};
         std::array<float, k_GhostLodLevels> LevelErrors{};
         float Milliseconds{ 0.0f };
@@ -1348,7 +1347,8 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t Failures{ 0 };
     };
 
-    // The key of one draw of the engine: its buffers, the part of the index buffer it reads and its first vertex. The buffers are only compared.
+    // The key of one draw of the engine: its index buffer, the part of it the draw reads and its first vertex (the index buffer of a part of a model names its
+    // vertex buffer). The buffer is only compared.
     struct GhostLodKey
     {
         std::uintptr_t IndexBuffer{ 0 };
@@ -1356,8 +1356,6 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t Start{ 0 };
         std::uint32_t Count{ 0 };
         std::int32_t BaseVertex{ 0 };
-        std::uintptr_t VertexBuffer{ 0 };
-        std::uint32_t VertexOffset{ 0 };
 
         auto operator==(const GhostLodKey&) const -> bool = default;
     };
@@ -1368,8 +1366,7 @@ export namespace Engine::Render::DrawCapture::Type
         {
             std::size_t hash{ std::hash<std::uintptr_t>{}(key.IndexBuffer) };
             for (const std::uint64_t value : { static_cast<std::uint64_t>(key.IndexOffset), static_cast<std::uint64_t>(key.Start), static_cast<std::uint64_t>(key.Count),
-                static_cast<std::uint64_t>(static_cast<std::uint32_t>(key.BaseVertex)), static_cast<std::uint64_t>(key.VertexBuffer),
-                static_cast<std::uint64_t>(key.VertexOffset) })
+                static_cast<std::uint64_t>(static_cast<std::uint32_t>(key.BaseVertex)) })
             {
                 hash ^= std::hash<std::uint64_t>{}(value) + 0x9E3779B97F4A7C15ull + (hash << 6) + (hash >> 2);
             }

@@ -394,7 +394,8 @@ TEST(EntryInjectionTheater, AStripBecomesAListWithItsWindingAndWithoutTheDegener
 
 TEST(EntryInjectionTheater, TheOwnLodSimplifiesAGridToFewerTrianglesOverItsVertices)
 {
-    // A curved grid of 33 x 33 vertices with the position at the start of a vertex of 44 bytes, like the ones of the engine.
+    // A wavy grid of 33 x 33 vertices with the position at the start of a vertex of 44 bytes, like the ones of the engine (each error of a level takes a
+    // different share of its triangles).
     constexpr std::size_t side{ 33 };
     constexpr std::size_t stride{ 44 };
     std::vector<std::uint8_t> vertices(side * side * stride);
@@ -402,7 +403,8 @@ TEST(EntryInjectionTheater, TheOwnLodSimplifiesAGridToFewerTrianglesOverItsVerti
     {
         for (std::size_t x{ 0 }; x < side; ++x)
         {
-            const std::array<float, 3> position{ static_cast<float>(x), static_cast<float>(y), 0.05f * static_cast<float>(x * x) };
+            const std::array<float, 3> position{ static_cast<float>(x), static_cast<float>(y),
+                3.0f * std::sin(0.4f * static_cast<float>(x)) * std::cos(0.3f * static_cast<float>(y)) };
             std::memcpy(vertices.data() + (y * side + x) * stride, position.data(), sizeof(position));
         }
     }
