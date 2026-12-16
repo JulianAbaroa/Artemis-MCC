@@ -28,6 +28,8 @@ namespace
     using Engine::Render::DrawCapture::Type::k_ConstantAlignmentFloat4s;
     using Engine::Render::DrawCapture::Type::k_InstancePaletteFloat4s;
     using Engine::Render::DrawCapture::Type::k_InstanceRingBytes;
+    using Engine::Render::DrawCapture::Type::k_NoPaletteRow;
+    using Engine::Render::DrawCapture::Type::k_PaletteMatricesOffset;
     using Engine::Render::DrawCapture::Type::k_PaletteRowBytes;
     using Engine::Render::DrawCapture::Type::k_PaletteSlot;
     using Engine::Render::DrawCapture::Type::k_ShaderBytecodeMaxBytes;
@@ -328,23 +330,32 @@ namespace Engine::Render::DrawCapture::System
         const std::size_t rows{ constants.size() / k_PaletteRowBytes };
         if (rows == 0 || palette.size() < k_PaletteRowBytes) return PaletteRowMatch{};
 
-        PaletteRowMatch best{};
-        // 4 byte steps: the rows of the palette start after its header of 0x48 bytes, which is not a multiple of 16.
-        for (std::size_t offset{ 0 }; offset + k_PaletteRowBytes <= palette.size(); offset += sizeof(float))
+        const auto isAt = [&](std::size_t offset, std::size_t row) -> bool
         {
-            if (std::memcmp(palette.data() + offset, constants.data(), k_PaletteRowBytes) != 0) continue;
+            return offset + k_PaletteRowBytes <= palette.size() && std::memcmp(palette.data() + offset, constants.data() + row * k_PaletteRowBytes, k_PaletteRowBytes) == 0;
+        };
 
-            std::size_t matched{ 1 };
-            while (matched < rows && offset + (matched + 1) * k_PaletteRowBytes <= palette.size() &&
-                std::memcmp(palette.data() + offset + matched * k_PaletteRowBytes, constants.data() + matched * k_PaletteRowBytes, k_PaletteRowBytes) == 0)
+        // Each row on its own: first right after the row before (the usual case, the rows of a draw are nodes in order), then at every node of the palette (its
+        // matrices start after its header of 0x48 bytes, one row each, the log of the dump showed them so).
+        PaletteRowMatch match{};
+        match.Offsets.assign(rows, k_NoPaletteRow);
+        std::size_t next{ palette.size() };
+        for (std::size_t row{ 0 }; row < rows; ++row)
+        {
+            std::size_t found{ palette.size() };
+            if (isAt(next, row)) found = next;
+            for (std::size_t offset{ k_PaletteMatricesOffset }; found == palette.size() && offset + k_PaletteRowBytes <= palette.size(); offset += k_PaletteRowBytes)
             {
-                ++matched;
+                if (isAt(offset, row)) found = offset;
             }
+            if (found == palette.size()) continue;
 
-            if (matched > best.Rows) best = PaletteRowMatch{ .Offset = static_cast<std::uint32_t>(offset), .Rows = static_cast<std::uint32_t>(matched) };
-            if (matched == rows) break;
+            match.Offsets[row] = static_cast<std::uint32_t>(found);
+            ++match.Rows;
+            next = found + k_PaletteRowBytes;
         }
-        return best;
+        if (match.Offsets.front() != k_NoPaletteRow) match.Offset = match.Offsets.front();
+        return match;
     }
 
     auto GhostInstancing::BuildMemberRows(std::span<const std::uint8_t> constants, const PaletteRowMatch& match, std::span<const std::uint8_t> palette, const Vec3& delta,
@@ -357,8 +368,8 @@ namespace Engine::Render::DrawCapture::System
         for (std::size_t row{ 0 }; row < rows; ++row)
         {
             std::uint8_t* target{ out.data() + row * k_PaletteRowBytes };
-            const std::size_t source{ static_cast<std::size_t>(match.Offset) + row * k_PaletteRowBytes };
-            if (row < match.Rows && source + k_PaletteRowBytes <= palette.size())
+            const std::size_t source{ row < match.Offsets.size() ? static_cast<std::size_t>(match.Offsets[row]) : static_cast<std::size_t>(k_NoPaletteRow) };
+            if (source != k_NoPaletteRow && source + k_PaletteRowBytes <= palette.size())
             {
                 std::memcpy(target, palette.data() + source, k_PaletteRowBytes);
                 continue;

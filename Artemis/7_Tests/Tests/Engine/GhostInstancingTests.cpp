@@ -205,3 +205,25 @@ TEST(GhostInstancingTests, RowsNotFoundAreWrittenWithTheNearestRowReadByColumns)
     EXPECT_NE(text.find("read by columns: offset 72, rotation differs by 0, translation minus the palette 10.000 20.000 30.000"), std::string::npos) << text;
     EXPECT_NE(text.find("root 1.000 2.000 3.000"), std::string::npos) << text;
 }
+
+TEST(GhostInstancingTests, RowsOfNodesOutOfOrderAreEachFoundAndCopiedFromTheSameNodes)
+{
+    const std::vector<std::uint8_t> lead{ MakePalette(10, 0.5f) };
+    const std::vector<std::uint8_t> member{ MakePalette(10, 1000.0f) };
+    std::vector<std::uint8_t> constants(4 * k_PaletteRowBytes, 0xC3);
+    for (std::size_t row{ 0 }; const std::size_t node : { 5u, 2u, 7u })
+    {
+        std::memcpy(constants.data() + row++ * k_PaletteRowBytes, lead.data() + 0x48 + node * k_PaletteRowBytes, k_PaletteRowBytes);
+    }
+
+    const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(constants, lead) };
+    EXPECT_EQ(match.Rows, 3u);
+    EXPECT_EQ(match.Offset, 0x48u + 5u * k_PaletteRowBytes);
+
+    std::vector<std::uint8_t> out(constants.size(), 0);
+    EXPECT_EQ(GhostInstancing::BuildMemberRows(constants, match, member, Vec3{}, out), 1u);
+    EXPECT_EQ(ReadRow(out, 0), ReadRow(std::span{ member }.subspan(0x48), 5));
+    EXPECT_EQ(ReadRow(out, 1), ReadRow(std::span{ member }.subspan(0x48), 2));
+    EXPECT_EQ(ReadRow(out, 2), ReadRow(std::span{ member }.subspan(0x48), 7));
+    EXPECT_EQ(ReadRow(out, 3), ReadRow(constants, 3));
+}

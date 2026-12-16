@@ -1454,13 +1454,17 @@ export namespace Engine::Render::DrawCapture::Type
         Vec3 Root{};
     };
 
-    // Where the rows of the palette constant buffer of a draw are in the palette of its object: the byte offset of the first row and how many rows in a row
-    // match from there (the rows after them are taken from the first object, moved by the difference of the roots).
+    // Where the rows of the palette constant buffer of a draw are in the palette of its object: the byte offset of each row (k_NoPaletteRow when it is
+    // nowhere, such a row is taken from the first object, moved by the difference of the roots), the offset of the first row and how many rows were found.
     struct PaletteRowMatch
     {
+        std::vector<std::uint32_t> Offsets{};
         std::uint32_t Offset{ 0 };
         std::uint32_t Rows{ 0 };
     };
+
+    // The offset of a row of the palette constants that is not in the palette of its object.
+    inline constexpr std::uint32_t k_NoPaletteRow{ std::numeric_limits<std::uint32_t>::max() };
 
     // The variant of a vertex shader that reads its palette by instance, or why there is none.
     struct InstanceVariant

@@ -123,12 +123,12 @@ export namespace Engine::Render::DrawCapture::System
         // return: The cell of a root (a size of 0 or less gives the same cell to every root).
         static auto MakeCell(const Vec3& root, float size) -> InstanceCell;
 
-        // return: Where the rows of the palette constant buffer are in the palette of the object: the offset (4 byte steps) where the first row is and the most
-        // rows in a row that match from there. No rows when the first row is nowhere.
+        // return: Where each row of the palette constant buffer is in the palette of the object (at its nodes, after the header), the offset of the first row and the rows found.
+        // No rows when none is anywhere.
         static auto FindPaletteRows(std::span<const std::uint8_t> constants, std::span<const std::uint8_t> palette) -> PaletteRowMatch;
 
-        // Writes the palette constants of another object of the group: the matched rows from its palette, the other rows from the constants of the first object
-        // with their translation moved by delta (also every row when its palette is shorter than the match).
+        // Writes the palette constants of another object of the group: the found rows from the same place of its palette, the other rows from the constants of
+        // the first object with their translation moved by delta (also a row whose place its palette is too short to have).
         // param out: As many bytes as constants.
         // return: The rows moved (not copied from its palette).
         static auto BuildMemberRows(std::span<const std::uint8_t> constants, const PaletteRowMatch& match, std::span<const std::uint8_t> palette, const Vec3& delta,
