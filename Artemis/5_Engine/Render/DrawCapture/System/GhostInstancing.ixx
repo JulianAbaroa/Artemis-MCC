@@ -97,7 +97,7 @@ export namespace Engine::Render::DrawCapture::System
         // Opens the group of the draws of its first object on this thread (members[0] is that object, the engine draws it with its palette in the slot).
         auto Begin(InstanceMode mode, std::uint32_t definitionTag, std::span<const InstanceMember> members) -> void;
 
-        // Closes the group. After a Probe, notes whether the definition works.
+        // Closes the group. After a Probe, notes whether the definition works (a Probe that saw no draw leaves it unknown).
         // return: For a Probe, whether every draw of the first object can be instanced (and there was one). False otherwise.
         auto End() -> bool;
 

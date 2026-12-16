@@ -234,6 +234,9 @@ namespace Engine::Render::DrawCapture::System
         m_Members.clear();
         if (mode != InstanceMode::Probe) return false;
 
+        // A group whose first object made no draw here (the engine left it out, or drew it another way) says nothing: the definition is checked again later.
+        if (m_ProbeDraws == 0 && m_ProbeReason == InstanceFallback::None) return false;
+
         const bool isWorking{ m_ProbeReason == InstanceFallback::None && m_ProbeDraws > 0 };
         m_Tags[m_Tag] = isWorking ? InstanceTagState::Works : InstanceTagState::Fails;
         if (m_Notes.size() < k_MaxInstanceNotes)

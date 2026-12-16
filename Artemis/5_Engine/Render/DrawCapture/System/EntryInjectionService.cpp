@@ -1494,8 +1494,10 @@ namespace Engine::Render::DrawCapture::System
         const GhostLodLimits lodLimits{ m_Store.GetGhostLodLimits() };
         const bool isOneTriangle{ m_Store.IsDrawingOneTriangle() && this->IsRenderThread() };
 
-        // The instanced ghosts: the objects of one definition, team and cell are drawn as one, which needs their palettes in the shared slot.
-        const bool isInstancing{ m_Store.IsInstancing() && this->IsRenderThread() && m_IsPaletteShared && m_SharedPalette != k_NoPalette };
+        // The instanced ghosts: the objects of one definition, team and cell are drawn as one, which needs their palettes in the shared slot. Only the albedo
+        // and color passes, the ones whose draws were checked (in another pass the group would not be drawn at all if the draws go another way).
+        const bool isInstancing{ m_Store.IsInstancing() && this->IsRenderThread() && m_IsPaletteShared && m_SharedPalette != k_NoPalette &&
+            (pass == k_AlbedoPass || pass == k_ColorPass) };
         const float cellSize{ m_Store.GetInstanceCellSize() };
 
         // Draws one object with the engine. In a group (Probe or Instance) its draws go to GhostInstancing and the own LOD is not used.

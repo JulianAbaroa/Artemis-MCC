@@ -175,7 +175,7 @@ TEST(GhostInstancingTests, InstancingIsOffByDefaultAndTheCellSizeIsClamped)
     EXPECT_EQ(store.GetInstanceCellSize(), k_InstanceCellSize);
 }
 
-TEST(GhostInstancingTests, AGroupWithNoDrawFailsItsCheckAndADefinitionStartsUnknown)
+TEST(GhostInstancingTests, AGroupWithNoDrawLeavesItsDefinitionUnknown)
 {
     GhostInstancing instancing{};
     EXPECT_EQ(instancing.GetState(0xABC), Engine::Render::DrawCapture::Type::InstanceTagState::Unknown);
@@ -184,9 +184,9 @@ TEST(GhostInstancingTests, AGroupWithNoDrawFailsItsCheckAndADefinitionStartsUnkn
     const std::array<Engine::Render::DrawCapture::Type::InstanceMember, 2> members{ { { .Palette = &palette }, { .Palette = &palette } } };
     instancing.Begin(Engine::Render::DrawCapture::Type::InstanceMode::Probe, 0xABC, members);
     EXPECT_FALSE(instancing.End());
-    EXPECT_EQ(instancing.GetState(0xABC), Engine::Render::DrawCapture::Type::InstanceTagState::Fails);
-    EXPECT_EQ(instancing.TakeNotes().size(), 1u);
-    EXPECT_EQ(instancing.TakeCounts().TagsFailing, 1u);
+    EXPECT_EQ(instancing.GetState(0xABC), Engine::Render::DrawCapture::Type::InstanceTagState::Unknown);
+    EXPECT_TRUE(instancing.TakeNotes().empty());
+    EXPECT_EQ(instancing.TakeCounts().TagsFailing, 0u);
 }
 
 TEST(GhostInstancingTests, RowsNotFoundAreWrittenWithTheNearestRowReadByColumns)
