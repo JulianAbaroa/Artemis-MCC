@@ -25,6 +25,7 @@ namespace
     using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::GhostGpuTimings;
     using Engine::Render::DrawCapture::Type::GhostInstanceCounts;
+    using Engine::Render::DrawCapture::Type::GhostMapMiss;
     using Engine::Render::DrawCapture::Type::GhostLodCounts;
     using Engine::Render::DrawCapture::Type::InstanceFallback;
     using Engine::Render::DrawCapture::Type::GhostFramePlan;
@@ -552,17 +553,27 @@ namespace Engine::Render::DrawCapture::System
         }
 
         m_Log.Message("[EntryInjectionService] INFO: Instanced ghosts in this window: {} groups drawn as one (G0 {}, G1 {}, G2 {}, G3 {}) with {} objects, {} objects drawn one by one; {} draws "
-            "of first objects, {} made instanced in {} batches that drew {} objects, {} palette rows copied from the first object, {:.1f} MB of palettes uploaded once per frame ({} objects, {:.3f} ms of cpu per frame over {} frames), "
+            "of first objects, {} made instanced in {} batches that drew {} objects, {} palette rows copied from the first object, {:.1f} MB of palettes uploaded once per frame ({} objects, {:.3f} ms of cpu per frame over {} frames: offsets {:.3f}, copy {:.3f}, map and unmap {:.3f}), "
             "{:.0f} jobs and {:.1f} MB of rows built on the gpu per frame ({} rows in the window) in {} dispatches ({:.3f} ms of cpu per frame to list and launch them, {} jobs left out, {} map uploads, {} map resets), "
             "{} draws served by the list, map cache {} hits {} misses; "
             "definitions instanced {}, drawn one by one {}; {} shader variants, {} refused; {} game shaders kept, {} not kept, CreateVertexShader {}; draws "
             "drawn alone or rows built on the cpu: {}.", counts.Groups, counts.GroupsByLevel[0], counts.GroupsByLevel[1], counts.GroupsByLevel[2], counts.GroupsByLevel[3], counts.GroupObjects, counts.SingleObjects, counts.TemplateDraws, counts.InstancedDraws, counts.Batches,
             counts.InstancesDrawn, counts.LeadRows, static_cast<double>(counts.UploadedBytes) / (1024.0 * 1024.0), counts.UploadedObjects,
-            counts.UploadMilliseconds / static_cast<double>((std::max<std::uint64_t>)(counts.UploadFrames, 1)), counts.UploadFrames,
+            counts.UploadMilliseconds / uploadFrames, counts.UploadFrames, counts.UploadOffsetMilliseconds / uploadFrames, counts.UploadCopyMilliseconds / uploadFrames,
+            counts.UploadMapMilliseconds / uploadFrames,
             static_cast<double>(counts.FrameJobs) / uploadFrames, static_cast<double>(counts.FrameFloat4s) * 16.0 / (1024.0 * 1024.0) / uploadFrames, counts.RowsBuilt, counts.Dispatches,
             counts.JobMilliseconds / uploadFrames, counts.JobsDropped, counts.MapUploads, counts.MapResets, counts.ServedDraws, counts.MapHits, counts.MapMisses, counts.TagsWorking, counts.TagsFailing,
             counts.Variants, counts.VariantsRefused, counts.ShadersKept, counts.ShadersDropped, counts.IsShaderHooked ? "hooked" : "not hooked",
             fallbacks.empty() ? "none" : fallbacks);
+
+        const auto missed{ [&counts](GhostMapMiss reason) { return counts.MapMissReasons[static_cast<std::size_t>(reason)]; } };
+        m_Log.Message("[EntryInjectionService] INFO: Instanced ghosts, map misses: new key {}, other size {}, found row moved {}, row in no palette changed {} (zeros to data {}, data to zeros {}, "
+            "data to other data {}), bytes after the rows changed {}; {} full checks, {} of them failed after the samples passed; draws of first objects: {} (definition, index) slots, "
+            "{} geometries, {} slots with more than one geometry; maps kept: {} by key, {} different data, {} (definition, index) slots, the most data of one slot {}, {} slots with more than one.",
+            missed(GhostMapMiss::NewKey), missed(GhostMapMiss::Size), missed(GhostMapMiss::FoundRowMoved), missed(GhostMapMiss::FixedRowChanged), counts.FixedChanges[0],
+            counts.FixedChanges[1], counts.FixedChanges[2], missed(GhostMapMiss::TailChanged), counts.MapFullChecks, counts.MapSamplesMissed, counts.DrawIndexSlots,
+            counts.DrawGeometries, counts.DrawIndexesWithSeveralGeometries, counts.MapEntries, counts.MapDataKinds, counts.MapIndexSlots, counts.MapMostPerIndex,
+            counts.MapIndexesWithSeveral);
 
         for (const std::string& note : m_GhostInstancing.TakeNotes()) m_Log.Message("[EntryInjectionService] INFO: Instanced ghosts, {}.", note);
         for (const std::string& warning : m_GhostInstancing.TakeWarnings()) m_Log.Message("[EntryInjectionService] WARNING: Instanced ghosts, {}.", warning);

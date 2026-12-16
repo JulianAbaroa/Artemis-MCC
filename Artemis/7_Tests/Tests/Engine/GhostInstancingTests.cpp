@@ -19,6 +19,11 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostGroupAction;
     using Engine::Render::DrawCapture::Type::GhostJobList;
     using Engine::Render::DrawCapture::Type::GhostJobSource;
+    using Engine::Render::DrawCapture::Type::GhostMapCheck;
+    using Engine::Render::DrawCapture::Type::GhostMapEntry;
+    using Engine::Render::DrawCapture::Type::GhostMapKey;
+    using Engine::Render::DrawCapture::Type::GhostMapMiss;
+    using Engine::Render::DrawCapture::Type::GhostPaletteUpload;
     using Engine::Render::DrawCapture::Type::GhostPaletteEntry;
     using Engine::Render::DrawCapture::Type::GhostPlanSlot;
     using Engine::Render::DrawCapture::Type::GhostRowJob;
@@ -61,6 +66,24 @@ namespace
         std::vector<std::uint8_t> constants((count + extra) * k_PaletteRowBytes, 0xC3);
         std::memcpy(constants.data(), palette.data() + 0x48 + first * k_PaletteRowBytes, count * k_PaletteRowBytes);
         return constants;
+    }
+
+    // The buffer of palettes as the upload writes it (WritePalettes into a buffer filled with garbage, to see the gaps written).
+    auto LayOut(const GhostPaletteUpload& upload, std::span<const FakePalette> palettes) -> std::vector<std::uint8_t>
+    {
+        std::vector<std::uint8_t> bytes(upload.TotalBytes, 0xEE);
+        GhostInstancing::WritePalettes(upload, palettes, bytes);
+        return bytes;
+    }
+
+    // The map of a draw as a draw makes it: the rows found in the palette of its first object and the rows it checks.
+    auto MakeEntry(const std::vector<std::uint8_t>& constants, const std::vector<std::uint8_t>& lead) -> GhostMapEntry
+    {
+        GhostMapEntry entry{};
+        entry.Match = GhostInstancing::FindPaletteRows(constants, lead);
+        entry.Constants = constants;
+        entry.Samples = GhostInstancing::PickSampleRows(entry.Match);
+        return entry;
     }
 
     auto ReadRow(std::span<const std::uint8_t> bytes, std::size_t row) -> std::array<float, k_RowFloats>
@@ -300,8 +323,14 @@ TEST(GhostInstancingTests, ThePalettesOfTheInstancedGroupsAreLaidOutOnceAtMultip
     EXPECT_EQ(upload.Entries[2].Offset % 16u, 0u);
     EXPECT_EQ(upload.Entries[2].Offset, second + (palettes[1].Bytes.size() + 15) / 16 * 16);
     EXPECT_EQ(upload.Entries[2].Bytes, palettes[2].Bytes.size());
-    EXPECT_EQ(upload.Bytes.size() % 16u, 0u);
-    EXPECT_EQ(std::memcmp(upload.Bytes.data() + upload.Entries[2].Offset, palettes[2].Bytes.data(), palettes[2].Bytes.size()), 0);
+    EXPECT_EQ(upload.TotalBytes % 16u, 0u);
+    EXPECT_EQ(upload.Slots, (std::vector<std::uint32_t>{ 0, 1, 2 }));
+    // The palettes go straight to their offsets, the gaps up to the multiple of 16 are zeros and nothing is written past the end.
+    const std::vector<std::uint8_t> laid{ LayOut(upload, palettes) };
+    ASSERT_EQ(laid.size(), upload.TotalBytes);
+    EXPECT_EQ(std::memcmp(laid.data() + upload.Entries[2].Offset, palettes[2].Bytes.data(), palettes[2].Bytes.size()), 0);
+    EXPECT_EQ(std::memcmp(laid.data() + upload.Entries[0].Offset, palettes[0].Bytes.data(), palettes[0].Bytes.size()), 0);
+    for (std::size_t index{ upload.Entries[2].Offset + palettes[2].Bytes.size() }; index < laid.size(); ++index) EXPECT_EQ(laid[index], 0u) << "byte " << index;
 
     // An object with no palette gets an empty entry too, and the next group starts after the ones before it.
     palettes[1].Bytes.clear();
@@ -341,18 +370,85 @@ TEST(GhostInstancingTests, TheMapOfADrawHoldsWhileTheFoundRowsAndTheOthersAreThe
     const std::vector<std::uint8_t> otherLead{ MakePalette(12, 77.0f) };
     std::vector<std::uint8_t> otherConstants{ constants };
     std::memcpy(otherConstants.data(), otherLead.data() + 0x48 + 2 * k_PaletteRowBytes, 5 * k_PaletteRowBytes);
-    EXPECT_TRUE(GhostInstancing::IsMapValid(match, constants, constants, lead));
-    EXPECT_TRUE(GhostInstancing::IsMapValid(match, constants, otherConstants, otherLead));
+    const GhostMapEntry entry{ MakeEntry(constants, lead) };
+    for (const bool isFull : { false, true })
+    {
+        EXPECT_EQ(GhostInstancing::CheckMap(entry, constants, lead, isFull).Miss, GhostMapMiss::None);
+        EXPECT_EQ(GhostInstancing::CheckMap(entry, otherConstants, otherLead, isFull).Miss, GhostMapMiss::None);
 
-    // A found row that is not in the palette where the map says, a row that was in no palette that changed, another size or another number of rows: not valid.
-    EXPECT_FALSE(GhostInstancing::IsMapValid(match, constants, otherConstants, lead));
-    std::vector<std::uint8_t> changed{ constants };
-    changed[5 * k_PaletteRowBytes + 3] ^= 0x01;
-    EXPECT_FALSE(GhostInstancing::IsMapValid(match, constants, changed, lead));
-    std::vector<std::uint8_t> shorter{ constants.begin(), constants.end() - static_cast<std::ptrdiff_t>(k_PaletteRowBytes) };
-    EXPECT_FALSE(GhostInstancing::IsMapValid(match, constants, shorter, lead));
-    EXPECT_FALSE(GhostInstancing::IsMapValid(PaletteRowMatch{}, constants, constants, lead));
-    EXPECT_FALSE(GhostInstancing::IsMapValid(match, constants, constants, MakePalette(3, 0.5f)));
+        // A found row that is not in the palette where the map says, a row that was in no palette that changed, another size or another number of rows: not valid.
+        EXPECT_EQ(GhostInstancing::CheckMap(entry, otherConstants, lead, isFull).Miss, GhostMapMiss::FoundRowMoved);
+        std::vector<std::uint8_t> changed{ constants };
+        changed[5 * k_PaletteRowBytes + 3] ^= 0x01;
+        const GhostMapCheck fixedChanged{ GhostInstancing::CheckMap(entry, changed, lead, isFull) };
+        EXPECT_EQ(fixedChanged.Miss, GhostMapMiss::FixedRowChanged);
+        EXPECT_FALSE(fixedChanged.WasZero);
+        EXPECT_FALSE(fixedChanged.IsZero);
+        std::vector<std::uint8_t> shorter{ constants.begin(), constants.end() - static_cast<std::ptrdiff_t>(k_PaletteRowBytes) };
+        EXPECT_EQ(GhostInstancing::CheckMap(entry, shorter, lead, isFull).Miss, GhostMapMiss::Size);
+        EXPECT_EQ(GhostInstancing::CheckMap(entry, constants, MakePalette(3, 0.5f), isFull).Miss, GhostMapMiss::FoundRowMoved);
+    }
+    GhostMapEntry noMatch{ entry };
+    noMatch.Match = PaletteRowMatch{};
+    EXPECT_EQ(GhostInstancing::CheckMap(noMatch, constants, lead, true).Miss, GhostMapMiss::Size);
+}
+
+TEST(GhostInstancingTests, ACheapCheckLooksAtTheFirstMiddleAndLastRowsAndTheFullCheckAtAll)
+{
+    // 40 rows found in the palette, then 9 rows in no palette: the samples are the first, middle and last of each kind.
+    const std::vector<std::uint8_t> lead{ MakePalette(60, 0.25f) };
+    const std::vector<std::uint8_t> constants{ MakeConstants(lead, 4, 40, 9) };
+    const GhostMapEntry entry{ MakeEntry(constants, lead) };
+    ASSERT_EQ(entry.Match.Rows, 40u);
+    EXPECT_EQ(entry.Samples, (std::vector<std::uint32_t>{ 0, 20, 39, 40, 44, 48 }));
+    EXPECT_TRUE(GhostInstancing::PickSampleRows(PaletteRowMatch{}).empty());
+    PaletteRowMatch one{};
+    one.Offsets = { 0x48 };
+    EXPECT_EQ(GhostInstancing::PickSampleRows(one), (std::vector<std::uint32_t>{ 0 }));
+
+    // A row that nobody samples changes: the cheap check does not see it, the full check does (and says what changed: data to zeros here).
+    std::vector<std::uint8_t> other{ constants };
+    std::memset(other.data() + 42 * k_PaletteRowBytes, 0, k_PaletteRowBytes);
+    EXPECT_EQ(GhostInstancing::CheckMap(entry, other, lead, false).Miss, GhostMapMiss::None);
+    const GhostMapCheck full{ GhostInstancing::CheckMap(entry, other, lead, true) };
+    EXPECT_EQ(full.Miss, GhostMapMiss::FixedRowChanged);
+    EXPECT_FALSE(full.WasZero);
+    EXPECT_TRUE(full.IsZero);
+
+    // A sampled row that was zeros and is data now.
+    GhostMapEntry zeros{ entry };
+    std::memset(zeros.Constants.data() + 44 * k_PaletteRowBytes, 0, k_PaletteRowBytes);
+    const GhostMapCheck sampled{ GhostInstancing::CheckMap(zeros, constants, lead, false) };
+    EXPECT_EQ(sampled.Miss, GhostMapMiss::FixedRowChanged);
+    EXPECT_TRUE(sampled.WasZero);
+    EXPECT_FALSE(sampled.IsZero);
+
+    // The bytes after the last whole row are always checked.
+    std::vector<std::uint8_t> withTail{ constants };
+    withTail.push_back(1);
+    GhostMapEntry tailed{ entry };
+    tailed.Constants = constants;
+    tailed.Constants.push_back(2);
+    tailed.Match.Offsets = entry.Match.Offsets;
+    EXPECT_EQ(GhostInstancing::CheckMap(tailed, withTail, lead, false).Miss, GhostMapMiss::TailChanged);
+}
+
+TEST(GhostInstancingTests, TheMapOfADrawIsKeyedByItsGeometryNotByItsIndexInTheRender)
+{
+    const GhostMapKey base{ .DefinitionTag = 0xA, .StartIndex = 30, .IndexCount = 600, .BaseVertex = 7, .Occurrence = 0, .Bytes = 480, .Shader = 0x1000 };
+    EXPECT_EQ(base, GhostMapKey{ base });
+
+    // Another start, count, base vertex, occurrence, size, shader or definition is another map.
+    for (const GhostMapKey& other : { GhostMapKey{ .DefinitionTag = 0xB, .StartIndex = 30, .IndexCount = 600, .BaseVertex = 7, .Occurrence = 0, .Bytes = 480, .Shader = 0x1000 },
+        GhostMapKey{ .DefinitionTag = 0xA, .StartIndex = 31, .IndexCount = 600, .BaseVertex = 7, .Occurrence = 0, .Bytes = 480, .Shader = 0x1000 },
+        GhostMapKey{ .DefinitionTag = 0xA, .StartIndex = 30, .IndexCount = 601, .BaseVertex = 7, .Occurrence = 0, .Bytes = 480, .Shader = 0x1000 },
+        GhostMapKey{ .DefinitionTag = 0xA, .StartIndex = 30, .IndexCount = 600, .BaseVertex = -7, .Occurrence = 0, .Bytes = 480, .Shader = 0x1000 },
+        GhostMapKey{ .DefinitionTag = 0xA, .StartIndex = 30, .IndexCount = 600, .BaseVertex = 7, .Occurrence = 1, .Bytes = 480, .Shader = 0x1000 },
+        GhostMapKey{ .DefinitionTag = 0xA, .StartIndex = 30, .IndexCount = 600, .BaseVertex = 7, .Occurrence = 0, .Bytes = 528, .Shader = 0x1000 },
+        GhostMapKey{ .DefinitionTag = 0xA, .StartIndex = 30, .IndexCount = 600, .BaseVertex = 7, .Occurrence = 0, .Bytes = 480, .Shader = 0x2000 } })
+    {
+        EXPECT_NE(base, other);
+    }
 }
 
 TEST(GhostInstancingTests, TheRowsTheShaderBuildsAreTheOnesTheCpuBuildsByteForByte)
@@ -385,7 +481,7 @@ TEST(GhostInstancingTests, TheRowsTheShaderBuildsAreTheOnesTheCpuBuildsByteForBy
 
     const std::array<GhostRowJob, 1> jobs{ GhostRowJob{ .Members = 4, .Rows = static_cast<std::uint32_t>(constants.size() / k_PaletteRowBytes), .Step = step,
         .FirstTable = plan.Groups[0].TableStart, .FixedOffset = GhostInstancing::GetFixedOffset(constants.size() / k_PaletteRowBytes) } };
-    const std::vector<std::uint8_t> built{ GhostInstancing::BuildRowsReference(upload.Bytes, upload.Entries, data, jobs) };
+    const std::vector<std::uint8_t> built{ GhostInstancing::BuildRowsReference(LayOut(upload, fakes), upload.Entries, data, jobs) };
     ASSERT_EQ(built.size(), 4u * step * 16u);
 
     for (std::size_t member{ 0 }; member < 4; ++member)
@@ -440,7 +536,7 @@ TEST(GhostInstancingTests, TheFirstObjectOfAGroupTakesItsOwnRowsWhenTheMapWasMad
 
     const std::array<GhostRowJob, 1> jobs{ GhostRowJob{ .Members = 1, .Rows = static_cast<std::uint32_t>(olderConstants.size() / k_PaletteRowBytes), .Step = step,
         .FirstTable = plan.Groups[0].TableStart, .FixedOffset = GhostInstancing::GetFixedOffset(olderConstants.size() / k_PaletteRowBytes) } };
-    const std::vector<std::uint8_t> built{ GhostInstancing::BuildRowsReference(upload.Bytes, upload.Entries, data, jobs) };
+    const std::vector<std::uint8_t> built{ GhostInstancing::BuildRowsReference(LayOut(upload, fakes), upload.Entries, data, jobs) };
     EXPECT_EQ(std::memcmp(built.data(), leadConstants.data(), leadConstants.size()), 0);
 }
 
@@ -591,7 +687,7 @@ TEST(GhostInstancingTests, TheShaderFindsItsJobByThreadAndBuildsTheRowsOfEachDra
     EXPECT_EQ(GhostInstancing::FindJobIndex(list.Jobs, list.Jobs[1].ThreadStart), 1u);
     EXPECT_EQ(GhostInstancing::FindJobIndex(list.Jobs, list.Threads - 1), 1u);
 
-    const std::vector<std::uint8_t> built{ GhostInstancing::BuildRowsReference(upload.Bytes, upload.Entries, maps, list.Jobs) };
+    const std::vector<std::uint8_t> built{ GhostInstancing::BuildRowsReference(LayOut(upload, fakes), upload.Entries, maps, list.Jobs) };
     const std::array<const std::vector<std::uint8_t>*, 2> constants{ &constantsA, &constantsB };
     const std::array<const PaletteRowMatch*, 2> matches{ &matchA, &matchB };
     for (std::size_t job{ 0 }; job < 2; ++job)

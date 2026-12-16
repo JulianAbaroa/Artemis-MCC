@@ -1447,11 +1447,14 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t Bytes{ 0 };
     };
 
-    // The palettes of the frame and the table of the objects of the instanced groups in the order of the groups (GhostPlanGroup::TableStart is where a group starts).
+    // The table of the objects of the instanced groups in the order of the groups (GhostPlanGroup::TableStart is where a group starts) and where the palette of each one
+    // goes in the buffer of palettes (B1c: only the offsets are made here, the palettes are copied straight into the mapped buffer). Slots has the slot of the palette of
+    // each entry (the same order), TotalBytes is the size of the buffer used.
     struct GhostPaletteUpload
     {
-        std::vector<std::uint8_t> Bytes{};
         std::vector<GhostPaletteEntry> Entries{};
+        std::vector<std::uint32_t> Slots{};
+        std::uint32_t TotalBytes{ 0 };
         std::uint32_t Objects{ 0 };
     };
 
@@ -1515,23 +1518,55 @@ export namespace Engine::Render::DrawCapture::Type
         Failed
     };
 
-    // What the map of a draw is cached by: the definition, the draw inside the render of the first object, the bytes of its constant buffer and the vertex shader.
+    // What the map of a draw is cached by (B1c): the definition, the geometry of the original draw (start, count and base vertex), how many draws of the same geometry,
+    // size and shader this group made before it, the bytes of its constant buffer and the vertex shader. The index of the draw inside the render of the first object is
+    // not in it: first objects of one definition can emit other draws or in another order.
     struct GhostMapKey
     {
         std::uint32_t DefinitionTag{ 0 };
-        std::uint32_t DrawIndex{ 0 };
+        std::uint32_t StartIndex{ 0 };
+        std::uint32_t IndexCount{ 0 };
+        std::int32_t BaseVertex{ 0 };
+        std::uint32_t Occurrence{ 0 };
         std::uint32_t Bytes{ 0 };
         std::uintptr_t Shader{ 0 };
 
         auto operator<=>(const GhostMapKey&) const = default;
     };
 
-    // The map of one draw: where each row is in the palette of an object, the constants of the first object it was made from (to check it), where its data is in
-    // the buffer of maps (the same offset for the same data), its rows, its step, where the constants start in it and the last frame a draw used it.
+    // Why a cached map was not used for a draw: no map of its key, another size, a found row that is not where the map says in the palette of this first object, a row
+    // that was in no palette and changed, or the bytes after the rows changed.
+    enum class GhostMapMiss : std::uint8_t
+    {
+        None,
+        NewKey,
+        Size,
+        FoundRowMoved,
+        FixedRowChanged,
+        TailChanged,
+        Count
+    };
+
+    // The result of checking a map against the constants of a first object: why it does not hold and, for a changed row that was in no palette, whether the row of the
+    // map and the one now were all zeros.
+    struct GhostMapCheck
+    {
+        GhostMapMiss Miss{ GhostMapMiss::None };
+        bool WasZero{ false };
+        bool IsZero{ false };
+    };
+
+    // The map of one draw: where each row is in the palette of an object, the constants of the first object it was made from (to check it), the rows a draw checks
+    // (Samples: the first, middle and last of the found rows and of the others, the full check is made once every few frames), where its data is in the buffer of maps (the
+    // same offset for the same data), its rows, its step, where the constants start in it, the last frame a draw used it, the last frame it was checked in full and the
+    // index of the draw it was made for (only to count).
     struct GhostMapEntry
     {
         PaletteRowMatch Match{};
         std::vector<std::uint8_t> Constants{};
+        std::vector<std::uint32_t> Samples{};
+        std::uint32_t DrawIndex{ 0 };
+        std::uint32_t LastFullFrame{ 0 };
         std::uint32_t Offset{ 0 };
         std::uint32_t Rows{ 0 };
         std::uint32_t Step{ 0 };
@@ -1681,6 +1716,25 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint64_t MapResets{ 0 };
         std::uint64_t MapHits{ 0 };
         std::uint64_t MapMisses{ 0 };
+        // B1c: the misses of the map cache by reason (GhostMapMiss), the changed rows that were in no palette (zeros to data, data to zeros, data to other data), the
+        // full checks and the ones that failed after the samples passed, the parts of the upload of the palettes (offsets, copy, Map and Unmap) in ms, the draws of the
+        // first objects seen (by index inside its render, and by geometry) and the indexes with more than one geometry, and the maps kept (by key, different data, by
+        // definition and draw index with the most different data and the indexes with more than one).
+        std::array<std::uint64_t, static_cast<std::size_t>(GhostMapMiss::Count)> MapMissReasons{};
+        std::array<std::uint64_t, 3> FixedChanges{};
+        std::uint64_t MapFullChecks{ 0 };
+        std::uint64_t MapSamplesMissed{ 0 };
+        double UploadOffsetMilliseconds{ 0.0 };
+        double UploadCopyMilliseconds{ 0.0 };
+        double UploadMapMilliseconds{ 0.0 };
+        std::uint64_t DrawIndexSlots{ 0 };
+        std::uint64_t DrawGeometries{ 0 };
+        std::uint64_t DrawIndexesWithSeveralGeometries{ 0 };
+        std::uint32_t MapEntries{ 0 };
+        std::uint32_t MapDataKinds{ 0 };
+        std::uint32_t MapIndexSlots{ 0 };
+        std::uint32_t MapMostPerIndex{ 0 };
+        std::uint32_t MapIndexesWithSeveral{ 0 };
         std::array<std::uint64_t, static_cast<std::size_t>(InstanceFallback::Count)> Fallbacks{};
         std::uint32_t TagsWorking{ 0 };
         std::uint32_t TagsFailing{ 0 };

@@ -24,8 +24,10 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostGroupAction;
     using Engine::Render::DrawCapture::Type::GhostFramePlan;
     using Engine::Render::DrawCapture::Type::GhostGpuState;
+    using Engine::Render::DrawCapture::Type::GhostMapCheck;
     using Engine::Render::DrawCapture::Type::GhostMapEntry;
     using Engine::Render::DrawCapture::Type::GhostMapKey;
+    using Engine::Render::DrawCapture::Type::GhostMapMiss;
     using Engine::Render::DrawCapture::Type::GhostFrameConstants;
     using Engine::Render::DrawCapture::Type::GhostJobList;
     using Engine::Render::DrawCapture::Type::GhostJobPlace;
@@ -86,6 +88,8 @@ namespace
     constexpr std::size_t k_MaxMaps{ 512 };
     constexpr std::size_t k_MaxMapBytes{ 16u * 1024u * 1024u };
     constexpr std::uint32_t k_MapRecentFrames{ 3 };
+    // A map is checked in full (every row) once every this many frames, the draws in between check a few rows of it (GhostInstancing::PickSampleRows).
+    constexpr std::uint32_t k_MapFullCheckFrames{ 64 };
 
     // The compute shader that builds the rows of every job of a frame in one dispatch: one thread per float4 of the output (k_RowShaderThreads per group, the groups in
     // a grid of g_GroupsX per row because a dimension of a dispatch is at most k_MaxDispatchGroups). A thread finds its job by binary search over the thread where
@@ -360,6 +364,7 @@ namespace Engine::Render::DrawCapture::System
         m_CapturedCount = 0;
         m_IsEmitting = false;
         m_DrawIndex = 0;
+        m_Occurrences.clear();
         m_ProbeDraws = 0;
         m_ProbeReason = InstanceFallback::None;
         m_ProbeDetail.clear();
@@ -435,6 +440,26 @@ namespace Engine::Render::DrawCapture::System
         {
             if (entry.Shader != nullptr) ++counts.Variants;
             else ++counts.VariantsRefused;
+        }
+        // The diagnosis of the maps: the draws of the first objects seen in the window, and the maps kept now.
+        counts.DrawIndexSlots = m_SeenIndexes.size();
+        counts.DrawGeometries = m_SeenGeometries.size();
+        for (const auto& [slot, geometries] : m_SeenIndexes)
+        {
+            if (geometries > 1) ++counts.DrawIndexesWithSeveralGeometries;
+        }
+        m_SeenIndexes.clear();
+        m_SeenGeometries.clear();
+
+        std::unordered_map<std::uint64_t, std::set<std::uint32_t>> dataByIndex{};
+        for (const auto& [key, entry] : m_Maps) dataByIndex[(static_cast<std::uint64_t>(key.DefinitionTag) << 32) | entry.DrawIndex].insert(entry.Offset);
+        counts.MapEntries = static_cast<std::uint32_t>(m_Maps.size());
+        counts.MapDataKinds = static_cast<std::uint32_t>(m_MapContents.size());
+        counts.MapIndexSlots = static_cast<std::uint32_t>(dataByIndex.size());
+        for (const auto& [slot, offsets] : dataByIndex)
+        {
+            counts.MapMostPerIndex = (std::max)(counts.MapMostPerIndex, static_cast<std::uint32_t>(offsets.size()));
+            if (offsets.size() > 1) ++counts.MapIndexesWithSeveral;
         }
         counts.ShadersKept = GetStore().GetKept();
         counts.ShadersDropped = GetStore().GetDropped();
@@ -680,6 +705,7 @@ namespace Engine::Render::DrawCapture::System
     auto GhostInstancing::BuildPaletteUpload(GhostFramePlan& plan, std::span<const FakePalette> palettes) -> GhostPaletteUpload
     {
         GhostPaletteUpload upload{};
+        std::size_t cursor{ 0 };
         for (GhostPlanGroup& group : plan.Groups)
         {
             if (group.Action != GhostGroupAction::Instance) continue;
@@ -691,20 +717,33 @@ namespace Engine::Render::DrawCapture::System
                 const std::size_t size{ slot < palettes.size() ? palettes[slot].Bytes.size() : std::size_t{ 0 } };
                 // The first object too: the fixed rows of a cached map are the constants of whichever first object made it, so the first object of this
                 // group takes its rows from its own palette like the others (2026-12-16: with an empty entry it was drawn with the pose of an older one).
+                upload.Slots.push_back(slot);
                 if (size == 0)
                 {
                     upload.Entries.push_back(GhostPaletteEntry{});
                     continue;
                 }
 
-                const auto offset{ static_cast<std::uint32_t>(upload.Bytes.size()) };
-                upload.Bytes.insert(upload.Bytes.end(), palettes[slot].Bytes.begin(), palettes[slot].Bytes.end());
-                upload.Bytes.resize(AlignUp(upload.Bytes.size(), k_Float4Bytes), 0);
-                upload.Entries.push_back(GhostPaletteEntry{ .Offset = offset, .Bytes = static_cast<std::uint32_t>(size) });
+                upload.Entries.push_back(GhostPaletteEntry{ .Offset = static_cast<std::uint32_t>(cursor), .Bytes = static_cast<std::uint32_t>(size) });
+                cursor = AlignUp(cursor + size, k_Float4Bytes);
                 ++upload.Objects;
             }
         }
+        upload.TotalBytes = static_cast<std::uint32_t>(cursor);
         return upload;
+    }
+
+    auto GhostInstancing::WritePalettes(const GhostPaletteUpload& upload, std::span<const FakePalette> palettes, std::span<std::uint8_t> out) -> void
+    {
+        for (std::size_t index{ 0 }; index < upload.Entries.size(); ++index)
+        {
+            const GhostPaletteEntry& entry{ upload.Entries[index] };
+            if (entry.Bytes == 0) continue;
+
+            std::memcpy(out.data() + entry.Offset, palettes[upload.Slots[index]].Bytes.data(), entry.Bytes);
+            const std::size_t padding{ AlignUp(entry.Bytes, k_Float4Bytes) - entry.Bytes };
+            if (padding != 0) std::memset(out.data() + entry.Offset + entry.Bytes, 0, padding);
+        }
     }
 
     auto GhostInstancing::GetFixedOffset(std::size_t rows) -> std::uint32_t
@@ -726,29 +765,76 @@ namespace Engine::Render::DrawCapture::System
         return data;
     }
 
-    auto GhostInstancing::IsMapValid(const PaletteRowMatch& match, std::span<const std::uint8_t> madeFrom, std::span<const std::uint8_t> constants,
-        std::span<const std::uint8_t> lead) -> bool
+    auto GhostInstancing::CheckMap(const GhostMapEntry& entry, std::span<const std::uint8_t> constants, std::span<const std::uint8_t> lead, bool isFull) -> GhostMapCheck
     {
-        if (madeFrom.size() != constants.size()) return false;
-
+        const std::vector<std::uint8_t>& madeFrom{ entry.Constants };
+        const PaletteRowMatch& match{ entry.Match };
         const std::size_t rows{ constants.size() / k_PaletteRowBytes };
-        if (match.Offsets.size() != rows) return false;
+        if (madeFrom.size() != constants.size() || match.Offsets.size() != rows) return GhostMapCheck{ .Miss = GhostMapMiss::Size };
 
-        for (std::size_t row{ 0 }; row < rows; ++row)
+        const auto isZero{ [](const std::uint8_t* row) -> bool
+        {
+            return std::ranges::all_of(std::span<const std::uint8_t>{ row, k_PaletteRowBytes }, [](std::uint8_t value) { return value == 0; });
+        } };
+        const auto checkRow{ [&](std::size_t row) -> GhostMapCheck
         {
             const std::uint8_t* current{ constants.data() + row * k_PaletteRowBytes };
             const std::uint32_t source{ match.Offsets[row] };
             if (source == k_NoPaletteRow)
             {
-                if (std::memcmp(madeFrom.data() + row * k_PaletteRowBytes, current, k_PaletteRowBytes) != 0) return false;
-                continue;
+                const std::uint8_t* made{ madeFrom.data() + row * k_PaletteRowBytes };
+                if (std::memcmp(made, current, k_PaletteRowBytes) == 0) return GhostMapCheck{};
+                return GhostMapCheck{ .Miss = GhostMapMiss::FixedRowChanged, .WasZero = isZero(made), .IsZero = isZero(current) };
             }
 
-            if (static_cast<std::size_t>(source) + k_PaletteRowBytes > lead.size() || std::memcmp(lead.data() + source, current, k_PaletteRowBytes) != 0) return false;
+            if (static_cast<std::size_t>(source) + k_PaletteRowBytes > lead.size() || std::memcmp(lead.data() + source, current, k_PaletteRowBytes) != 0)
+            {
+                return GhostMapCheck{ .Miss = GhostMapMiss::FoundRowMoved };
+            }
+            return GhostMapCheck{};
+        } };
+
+        if (isFull)
+        {
+            for (std::size_t row{ 0 }; row < rows; ++row)
+            {
+                const GhostMapCheck check{ checkRow(row) };
+                if (check.Miss != GhostMapMiss::None) return check;
+            }
+        }
+        else
+        {
+            for (const std::uint32_t row : entry.Samples)
+            {
+                if (row >= rows) continue;
+
+                const GhostMapCheck check{ checkRow(row) };
+                if (check.Miss != GhostMapMiss::None) return check;
+            }
         }
 
         const std::size_t tail{ rows * k_PaletteRowBytes };
-        return tail >= constants.size() || std::memcmp(madeFrom.data() + tail, constants.data() + tail, constants.size() - tail) == 0;
+        if (tail < constants.size() && std::memcmp(madeFrom.data() + tail, constants.data() + tail, constants.size() - tail) != 0) return GhostMapCheck{ .Miss = GhostMapMiss::TailChanged };
+        return GhostMapCheck{};
+    }
+
+    auto GhostInstancing::PickSampleRows(const PaletteRowMatch& match) -> std::vector<std::uint32_t>
+    {
+        std::vector<std::uint32_t> found{};
+        std::vector<std::uint32_t> fixed{};
+        for (std::size_t row{ 0 }; row < match.Offsets.size(); ++row) (match.Offsets[row] == k_NoPaletteRow ? fixed : found).push_back(static_cast<std::uint32_t>(row));
+
+        std::vector<std::uint32_t> samples{};
+        for (const std::vector<std::uint32_t>* list : { &found, &fixed })
+        {
+            if (list->empty()) continue;
+
+            for (const std::uint32_t row : { list->front(), (*list)[list->size() / 2], list->back() })
+            {
+                if (std::ranges::find(samples, row) == samples.end()) samples.push_back(row);
+            }
+        }
+        return samples;
     }
 
     auto GhostInstancing::BuildJobList(const GhostFramePlan& plan, const std::unordered_map<std::uint32_t, std::vector<GhostJobSource>>& sources, std::uint32_t chunkFloat4s,
@@ -876,6 +962,7 @@ namespace Engine::Render::DrawCapture::System
 
         const auto start{ std::chrono::steady_clock::now() };
         const GhostPaletteUpload upload{ GhostInstancing::BuildPaletteUpload(plan, palettes) };
+        const auto offsetsDone{ std::chrono::steady_clock::now() };
         if (upload.Entries.empty()) return;
 
         ComPtr<ID3D11Device> device{};
@@ -883,7 +970,7 @@ namespace Engine::Render::DrawCapture::System
         if (device == nullptr) return;
 
         this->OnDevice(device.Get());
-        if (!this->EnsureGpu(context, device.Get()) || !this->UploadFrame(context, device.Get(), upload)) return;
+        if (!this->EnsureGpu(context, device.Get()) || !this->UploadFrame(context, device.Get(), upload, palettes)) return;
 
         const auto uploaded{ std::chrono::steady_clock::now() };
         ++m_FrameSerial;
@@ -939,10 +1026,11 @@ namespace Engine::Render::DrawCapture::System
         const auto end{ std::chrono::steady_clock::now() };
         m_IsFrameReady = true;
         ++m_Counts.UploadFrames;
-        m_Counts.UploadedBytes += upload.Bytes.size() + upload.Entries.size() * sizeof(GhostPaletteEntry);
+        m_Counts.UploadedBytes += upload.TotalBytes + upload.Entries.size() * sizeof(GhostPaletteEntry);
         m_Counts.UploadedObjects += upload.Objects;
         m_Counts.JobsDropped += m_FrameList.Dropped;
         m_Counts.UploadMilliseconds += std::chrono::duration<double, std::milli>(uploaded - start).count();
+        m_Counts.UploadOffsetMilliseconds += std::chrono::duration<double, std::milli>(offsetsDone - start).count();
         m_Counts.JobMilliseconds += std::chrono::duration<double, std::milli>(end - uploaded).count();
     }
 
@@ -1121,13 +1209,39 @@ namespace Engine::Render::DrawCapture::System
         m_IsFrameReady = false;
     }
 
-    auto GhostInstancing::UploadFrame(ID3D11DeviceContext* context, ID3D11Device* device, const GhostPaletteUpload& upload) -> bool
+    auto GhostInstancing::UploadFrame(ID3D11DeviceContext* context, ID3D11Device* device, const GhostPaletteUpload& upload, std::span<const FakePalette> palettes) -> bool
     {
         const auto tableBytes{ static_cast<std::uint32_t>(upload.Entries.size() * sizeof(GhostPaletteEntry)) };
         bool isNew{ false };
-        const bool isDone{ FitRawBuffer(device, static_cast<std::uint32_t>(upload.Bytes.size()), k_MinPaletteBufferBytes, m_PaletteCapacity, m_PaletteBuffer, m_PaletteView, isNew)
-            && FitRawBuffer(device, tableBytes, k_MinTableBufferBytes, m_TableCapacity, m_TableBuffer, m_TableView, isNew)
-            && WriteDynamic(context, m_PaletteBuffer.Get(), upload.Bytes.data(), upload.Bytes.size()) && WriteDynamic(context, m_TableBuffer.Get(), upload.Entries.data(), tableBytes) };
+        bool isDone{ FitRawBuffer(device, upload.TotalBytes, k_MinPaletteBufferBytes, m_PaletteCapacity, m_PaletteBuffer, m_PaletteView, isNew)
+            && FitRawBuffer(device, tableBytes, k_MinTableBufferBytes, m_TableCapacity, m_TableBuffer, m_TableView, isNew) };
+
+        // The palettes go straight into the mapped buffer (write-combined memory: written once in order, never read), no vector in between.
+        double mapMilliseconds{ 0.0 };
+        if (isDone && upload.TotalBytes > 0)
+        {
+            const auto mapStart{ std::chrono::steady_clock::now() };
+            D3D11_MAPPED_SUBRESOURCE mapped{};
+            isDone = SUCCEEDED(context->Map(m_PaletteBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) && mapped.pData != nullptr;
+            if (isDone)
+            {
+                const auto copyStart{ std::chrono::steady_clock::now() };
+                GhostInstancing::WritePalettes(upload, palettes, std::span<std::uint8_t>{ static_cast<std::uint8_t*>(mapped.pData), upload.TotalBytes });
+                const auto copyEnd{ std::chrono::steady_clock::now() };
+                context->Unmap(m_PaletteBuffer.Get(), 0);
+                const auto unmapEnd{ std::chrono::steady_clock::now() };
+                m_Counts.UploadCopyMilliseconds += std::chrono::duration<double, std::milli>(copyEnd - copyStart).count();
+                mapMilliseconds = std::chrono::duration<double, std::milli>((copyStart - mapStart) + (unmapEnd - copyEnd)).count();
+            }
+        }
+
+        if (isDone)
+        {
+            const auto tableStart{ std::chrono::steady_clock::now() };
+            isDone = WriteDynamic(context, m_TableBuffer.Get(), upload.Entries.data(), tableBytes);
+            mapMilliseconds += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tableStart).count();
+        }
+        m_Counts.UploadMapMilliseconds += mapMilliseconds;
         if (!isDone && m_Warnings.size() < k_MaxInstanceNotes) m_Warnings.push_back("the palettes of the frame could not be uploaded, the rows of the frame are built on the CPU");
         return isDone;
     }
@@ -1261,10 +1375,46 @@ namespace Engine::Render::DrawCapture::System
     auto GhostInstancing::FindMap(const GhostMapKey& key, std::span<const std::uint8_t> constants, std::span<const std::uint8_t> lead) -> GhostMapEntry*
     {
         const auto found{ m_Maps.find(key) };
-        if (found == m_Maps.end() || !GhostInstancing::IsMapValid(found->second.Match, found->second.Constants, constants, lead)) return nullptr;
+        if (found == m_Maps.end())
+        {
+            ++m_Counts.MapMissReasons[static_cast<std::size_t>(GhostMapMiss::NewKey)];
+            return nullptr;
+        }
+
+        // A few rows of the map each draw, every row once every k_MapFullCheckFrames frames (a full check that fails after the samples passed is counted).
+        GhostMapEntry& entry{ found->second };
+        GhostMapCheck check{ GhostInstancing::CheckMap(entry, constants, lead, false) };
+        if (check.Miss == GhostMapMiss::None && entry.LastFullFrame + k_MapFullCheckFrames <= m_FrameSerial)
+        {
+            ++m_Counts.MapFullChecks;
+            check = GhostInstancing::CheckMap(entry, constants, lead, true);
+            if (check.Miss != GhostMapMiss::None) ++m_Counts.MapSamplesMissed;
+            else entry.LastFullFrame = m_FrameSerial;
+        }
+
+        if (check.Miss != GhostMapMiss::None)
+        {
+            ++m_Counts.MapMissReasons[static_cast<std::size_t>(check.Miss)];
+            if (check.Miss == GhostMapMiss::FixedRowChanged) ++m_Counts.FixedChanges[check.WasZero ? 0 : (check.IsZero ? 1 : 2)];
+            return nullptr;
+        }
 
         ++m_Counts.MapHits;
-        return &found->second;
+        return &entry;
+    }
+
+    auto GhostInstancing::NoteGeometry(const GhostMapKey& key, std::uint32_t drawIndex) -> void
+    {
+        const std::uint64_t slot{ (static_cast<std::uint64_t>(key.DefinitionTag) << 32) | drawIndex };
+        std::uint64_t hash{ 1469598103934665603ull };
+        for (const std::uint64_t value : { slot, static_cast<std::uint64_t>(key.StartIndex), static_cast<std::uint64_t>(key.IndexCount),
+            static_cast<std::uint64_t>(static_cast<std::uint32_t>(key.BaseVertex)), static_cast<std::uint64_t>(key.Shader) })
+        {
+            hash ^= value;
+            hash *= 1099511628211ull;
+        }
+
+        if (m_SeenGeometries.insert(hash).second) ++m_SeenIndexes[slot];
     }
 
     auto GhostInstancing::MakeMap(const GhostMapKey& key, std::span<const std::uint8_t> constants, const PaletteRowMatch& match, std::uint32_t step) -> GhostMapEntry*
@@ -1305,6 +1455,8 @@ namespace Engine::Render::DrawCapture::System
         GhostMapEntry entry{};
         entry.Match = match;
         entry.Constants.assign(constants.begin(), constants.end());
+        entry.Samples = GhostInstancing::PickSampleRows(match);
+        entry.LastFullFrame = m_FrameSerial;
         entry.Offset = offset;
         entry.Rows = rows;
         entry.Step = step;
@@ -1343,8 +1495,17 @@ namespace Engine::Render::DrawCapture::System
         const std::vector<std::uint8_t>& lead{ *m_Members.front().Palette };
         const bool isWanted{ m_Mode == InstanceMode::Instance && m_Members.front().TableIndex != k_NoTableIndex };
         const bool isGpuReady{ isWanted && m_IsFrameReady && m_GpuState == GhostGpuState::Ready };
-        const GhostMapKey mapKey{ .DefinitionTag = m_Tag, .DrawIndex = drawIndex, .Bytes = static_cast<std::uint32_t>(constants->size()),
-            .Shader = reinterpret_cast<std::uintptr_t>(shader.Get()) };
+        // The key is the geometry of the draw, not its index in the render of this first object (another first object can emit other draws or in another order).
+        GhostMapKey mapKey{ .DefinitionTag = m_Tag, .StartIndex = startIndex, .IndexCount = indexCount, .BaseVertex = baseVertex,
+            .Bytes = static_cast<std::uint32_t>(constants->size()), .Shader = reinterpret_cast<std::uintptr_t>(shader.Get()) };
+        if (isWanted)
+        {
+            // The draws of this group with the same geometry, size and shader are numbered in the order they come.
+            const auto sameDraw{ std::ranges::find_if(m_Occurrences, [&mapKey](const auto& seen) { return seen.first == mapKey; }) };
+            if (sameDraw == m_Occurrences.end()) m_Occurrences.emplace_back(mapKey, 1u);
+            else mapKey.Occurrence = sameDraw->second++;
+            this->NoteGeometry(mapKey, drawIndex);
+        }
         GhostMapEntry* mapEntry{ isGpuReady ? this->FindMap(mapKey, *constants, lead) : nullptr };
         const PaletteRowMatch found{ mapEntry == nullptr ? GhostInstancing::FindPaletteRows(*constants, lead) : PaletteRowMatch{} };
         const PaletteRowMatch& match{ mapEntry != nullptr ? mapEntry->Match : found };
@@ -1381,7 +1542,11 @@ namespace Engine::Render::DrawCapture::System
         }
 
         // The rows come from the jobs of the frame (built by one dispatch before the passes) when every batch of the draw has one. Otherwise on the CPU, as before GR5.
-        if (isGpuReady && mapEntry == nullptr) mapEntry = this->MakeMap(mapKey, *constants, match, step);
+        if (isGpuReady && mapEntry == nullptr)
+        {
+            mapEntry = this->MakeMap(mapKey, *constants, match, step);
+            if (mapEntry != nullptr) mapEntry->DrawIndex = drawIndex;
+        }
         if (mapEntry != nullptr) mapEntry->LastFrame = m_FrameSerial;
         bool isServed{ isGpuReady && mapEntry != nullptr };
         for (std::size_t batchFirst{ 0 }; isServed && batchFirst < m_Members.size(); batchFirst += batch)

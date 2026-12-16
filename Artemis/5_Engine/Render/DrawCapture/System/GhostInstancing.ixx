@@ -60,8 +60,8 @@ export namespace Engine::Render::DrawCapture::System
     // GR5 (R3 on the CPU): the palettes of the objects of the groups are uploaded once per frame (PrepareFrame) and the rows of every instanced draw of the frame are
     // built before the passes by ONE dispatch of a compute shader (a job per batch of each known draw of each group, found from the draws of earlier frames), into one
     // output buffer that is copied into chunk constant buffers (default buffers, at most k_MaxFrameChunks of k_FrameChunkFloat4s), so a draw only binds the window of its
-    // job. The map of a draw (where each of its rows is in the palette of an object) is kept by definition, draw, size and shader, all the maps in one buffer, and
-    // checked against the constants of the first object each time. A draw with no job (new, or its map changed) and every draw when the compute shader or the copy do not
+    // job. The map of a draw (where each of its rows is in the palette of an object) is kept by definition, geometry of the draw (start, count, base vertex), size and shader,
+    // all the maps in one buffer, and checked against the constants of the first object each time (a few rows of it, the whole map once every few frames). A draw with no job (new, or its map changed) and every draw when the compute shader or the copy do not
     // work (checked once with known data) build their rows on the CPU as before.
     // note: Render thread only (the group is per thread), immediate context of the game. The vertex shader and the palette binding of the engine are put back
     // after each instanced draw, and so is the compute state.
@@ -72,6 +72,7 @@ export namespace Engine::Render::DrawCapture::System
         using FakePalette = Engine::Render::DrawCapture::Type::FakePalette;
         using GhostInstanceCounts = Engine::Render::DrawCapture::Type::GhostInstanceCounts;
         using GhostGpuState = Engine::Render::DrawCapture::Type::GhostGpuState;
+        using GhostMapCheck = Engine::Render::DrawCapture::Type::GhostMapCheck;
         using GhostMapEntry = Engine::Render::DrawCapture::Type::GhostMapEntry;
         using GhostMapKey = Engine::Render::DrawCapture::Type::GhostMapKey;
         using GhostJobList = Engine::Render::DrawCapture::Type::GhostJobList;
@@ -170,10 +171,14 @@ export namespace Engine::Render::DrawCapture::System
         static auto BuildMemberRows(std::span<const std::uint8_t> constants, const PaletteRowMatch& match, std::span<const std::uint8_t> palette,
             std::span<std::uint8_t> out) -> std::uint32_t;
 
-        // Gives the groups of Instance of the plan their place in the table and lays the palettes of their objects one after the other, each at a multiple of 16
-        // bytes. Only an object with no palette gets an empty entry (the first object of a group has its palette there too: the fixed rows of a cached map are
-        // another object's).
+        // Gives the groups of Instance of the plan their place in the table and decides where the palettes of their objects go, one after the other, each at a multiple
+        // of 16 bytes (only offsets: no bytes are copied). Only an object with no palette gets an empty entry (the first object of a group has its palette there too: the
+        // fixed rows of a cached map are another object's).
         static auto BuildPaletteUpload(GhostFramePlan& plan, std::span<const FakePalette> palettes) -> GhostPaletteUpload;
+
+        // Copies the palettes of the entries to their offsets of out, straight from their source (the gaps up to the multiple of 16 are zeros).
+        // param out: At least upload.TotalBytes bytes (the mapped palette buffer, write-combined memory: written in order, never read).
+        static auto WritePalettes(const GhostPaletteUpload& upload, std::span<const FakePalette> palettes, std::span<std::uint8_t> out) -> void;
 
         // return: Where the constants of the first object start in the map of a draw (after the offset of each row, at a multiple of 16 bytes).
         static auto GetFixedOffset(std::size_t rows) -> std::uint32_t;
@@ -182,10 +187,13 @@ export namespace Engine::Render::DrawCapture::System
         // object as they are, as many float4 as step.
         static auto BuildDrawData(std::span<const std::uint8_t> constants, const PaletteRowMatch& match, std::uint32_t step) -> std::vector<std::uint8_t>;
 
-        // return: Whether the map made for some constants still holds for these (the rows found are where the map says in the palette of this first object, the rows
-        // not found are what they were), so it needs no new search.
-        static auto IsMapValid(const PaletteRowMatch& match, std::span<const std::uint8_t> madeFrom, std::span<const std::uint8_t> constants,
-            std::span<const std::uint8_t> lead) -> bool;
+        // return: Why a map made for some constants does not hold for these (the rows found are where the map says in the palette of this first object, the rows not
+        // found are what they were, the size and the bytes after the rows are the same), or None when it holds and needs no new search.
+        // param isFull: Every row is checked. Otherwise only the rows of entry.Samples.
+        static auto CheckMap(const GhostMapEntry& entry, std::span<const std::uint8_t> constants, std::span<const std::uint8_t> lead, bool isFull) -> GhostMapCheck;
+
+        // return: The rows a draw checks of a map: the first, middle and last of the found rows and of the rows not found.
+        static auto PickSampleRows(const PaletteRowMatch& match) -> std::vector<std::uint32_t>;
 
         // Lists the jobs of a frame: for every group of Instance, every known draw of its definition and every batch of it (ChooseBatch), one job with its place in the
         // chunks (a window of 4096 float4 from a multiple of 16 never passes the end of a chunk). The batches that have the same first table index and map offset
@@ -242,6 +250,10 @@ export namespace Engine::Render::DrawCapture::System
         // its constants, the output buffer it writes (a UAV, copied into the chunks, constant buffers a window of a batch is bound from), the palettes, the table, the
         // maps and the jobs of the frame, and the list of the jobs of the frame.
         std::uint32_t m_DrawIndex{ 0 };
+        // B1c: the draws of the open group by key (to number the ones of the same geometry), and what the draws of the first objects looked like in this window (to count).
+        std::vector<std::pair<GhostMapKey, std::uint32_t>> m_Occurrences{};
+        std::unordered_set<std::uint64_t> m_SeenGeometries{};
+        std::unordered_map<std::uint64_t, std::uint32_t> m_SeenIndexes{};
         std::uint32_t m_FrameSerial{ 0 };
         GhostGpuState m_GpuState{ GhostGpuState::Unknown };
         bool m_IsFrameReady{ false };
@@ -290,10 +302,13 @@ export namespace Engine::Render::DrawCapture::System
         auto TestGpu(ID3D11DeviceContext* context, ID3D11Device* device, std::string& reason) -> bool;
         auto ReleaseGpu() -> void;
 
-        // Writes the palettes and the table of the frame into their buffers (made larger when they do not fit).
-        auto UploadFrame(ID3D11DeviceContext* context, ID3D11Device* device, const GhostPaletteUpload& upload) -> bool;
+        // Writes the palettes and the table of the frame into their buffers (made larger when they do not fit), each palette straight into the mapped buffer.
+        auto UploadFrame(ID3D11DeviceContext* context, ID3D11Device* device, const GhostPaletteUpload& upload, std::span<const FakePalette> palettes) -> bool;
 
-        // return: The map of the draw if it is kept and still holds for these constants, or nothing.
+        // Counts the draw of a first object by its index and by its geometry (the diagnosis of the maps).
+        auto NoteGeometry(const GhostMapKey& key, std::uint32_t drawIndex) -> void;
+
+        // return: The map of the draw if it is kept and still holds for these constants (counting why not otherwise), or nothing.
         auto FindMap(const GhostMapKey& key, std::span<const std::uint8_t> constants, std::span<const std::uint8_t> lead) -> GhostMapEntry*;
 
         // return: The map made and kept for the draw (its data is added to the maps unless the same data is there), or nothing when the maps are full.
