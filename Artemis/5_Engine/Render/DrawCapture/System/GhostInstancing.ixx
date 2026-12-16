@@ -65,6 +65,10 @@ export namespace Engine::Render::DrawCapture::System
         using DrawIndexedFunction = Engine::Render::DrawCapture::Type::DrawIndexedFunction;
         using GhostInstanceCounts = Engine::Render::DrawCapture::Type::GhostInstanceCounts;
         using InstanceCell = Engine::Render::DrawCapture::Type::InstanceCell;
+        using ColorWatchBuffer = Engine::Render::DrawCapture::Type::ColorWatchBuffer;
+        using ColorWatchCounts = Engine::Render::DrawCapture::Type::ColorWatchCounts;
+        using ColorWatchObject = Engine::Render::DrawCapture::Type::ColorWatchObject;
+        using ColorWatchMode = Engine::Render::DrawCapture::Type::ColorWatchMode;
         using GhostFramePlan = Engine::Render::DrawCapture::Type::GhostFramePlan;
         using GhostPlanDifferences = Engine::Render::DrawCapture::Type::GhostPlanDifferences;
         using GhostPlanSlot = Engine::Render::DrawCapture::Type::GhostPlanSlot;
@@ -99,6 +103,20 @@ export namespace Engine::Render::DrawCapture::System
 
         // The UpdateSubresource and UpdateSubresource1 detours call it before the original: inside a group that keeps every buffer, a write of a buffer is kept.
         static auto OnUpdate(ID3D11Resource* resource, const D3D11_BOX* box, const void* data) -> void;
+
+        // The team color of the ghost draws (GR3 B0 2, only while the times are logged): the Map, Unmap and Update detours keep the last bytes written to the buffers seen as
+        // PS cb0 at the draws of the ghost objects, and the DrawIndexed detour calls WatchDraw before anything else.
+        static auto WatchDraw(ID3D11DeviceContext* context) -> void;
+
+        // Turns the watch on or off for this thread (the render thread).
+        auto SetWatching(bool isWatching) -> void;
+
+        // Opens and closes the draws of one ghost object (not of a Compare): its slot, team (k_NoTeam when unknown) and how it is drawn.
+        auto WatchBegin(std::uint32_t slot, std::uint8_t team, ColorWatchMode mode, bool isColorPass) -> void;
+        auto WatchEnd() -> void;
+
+        // return: What the watch saw since the last call. Forgets it.
+        auto TakeWatch() -> ColorWatchCounts;
 
         // The DrawIndexed detour calls it first: inside a group of Instance, draws the whole group instanced. Inside a group of Probe, checks the draw.
         // return: Whether the draw was made here (the original must not run then).
@@ -233,6 +251,22 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<std::string> m_Notes{};
         GhostInstanceCounts m_Counts{};
         std::vector<std::uint8_t> m_Scratch{};
+
+        // The watch of the team color: the buffers seen as PS cb0 with the last bytes written to them, the writes counted, the object open, the one before it and the totals.
+        std::unordered_map<const void*, ColorWatchBuffer> m_WatchBuffers{};
+        std::uint64_t m_WriteCount{ 0 };
+        bool m_IsWatchOpen{ false };
+        ColorWatchObject m_WatchObject{};
+        std::optional<ColorWatchObject> m_WatchPrevious{};
+        std::uint64_t m_WatchPreviousEnd{ 0 };
+        ColorWatchCounts m_WatchCounts{};
+
+        static auto WatchMapped(ID3D11Resource* resource, D3D11_MAP mapType, HRESULT result, void* data) -> void;
+        static auto WatchUnmapped(ID3D11Resource* resource) -> void;
+        static auto WatchUpdated(ID3D11Resource* resource, const D3D11_BOX* box, const void* data) -> void;
+
+        // Looks at the PS cb0 bound at a draw of the open object.
+        auto CheckColor(ID3D11DeviceContext* context) -> void;
 
         // The ring of palettes: the buffer, its size in float4 and the next free float4.
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_Ring{};

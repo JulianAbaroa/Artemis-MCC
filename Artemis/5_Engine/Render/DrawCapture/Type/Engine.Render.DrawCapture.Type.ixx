@@ -1576,6 +1576,72 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<GhostPlanGroup> Groups{};
     };
 
+    // The team color seen at the draws of the ghost objects (GR3 B0 2): how the engine drew the object (alone, the first of a group, or the check of a definition).
+    enum class ColorWatchMode : std::uint8_t
+    {
+        Alone,
+        First,
+        Probe
+    };
+
+    // One object whose PS cb0 was not the color of its team.
+    struct ColorWatchExample
+    {
+        std::uint32_t Slot{ 0 };
+        ColorWatchMode Mode{ ColorWatchMode::Alone };
+        bool IsColorPass{ false };
+        std::uint8_t Team{ k_NoTeam };
+        std::array<float, 6> Rows{};
+        std::uint32_t PreviousSlot{ 0 };
+        std::uint8_t PreviousTeam{ k_NoTeam };
+        bool IsWrittenDuringDraw{ false };
+        bool IsWrittenSincePrevious{ false };
+    };
+
+    // A buffer seen as PS cb0 at the draws of the ghost objects: the last bytes written to it, the write being made, its size and the number of its last write.
+    struct ColorWatchBuffer
+    {
+        std::vector<std::uint8_t> Bytes{};
+        const void* Pending{ nullptr };
+        std::uint32_t Size{ 0 };
+        std::uint64_t LastWrite{ 0 };
+    };
+
+    // The ghost object being drawn (or the one drawn before): what its draws showed of its PS cb0.
+    struct ColorWatchObject
+    {
+        std::uint32_t Slot{ 0 };
+        std::uint8_t Team{ k_NoTeam };
+        ColorWatchMode Mode{ ColorWatchMode::Alone };
+        bool IsColorPass{ false };
+        std::uint64_t BeginWrites{ 0 };
+        bool IsEvaluated{ false };
+        bool IsMatching{ false };
+        bool IsOtherTeam{ false };
+        bool IsWithoutBytes{ false };
+        std::uint64_t FirstWrite{ 0 };
+        std::array<float, 6> FirstRows{};
+    };
+
+    // What the draws of the ghost objects bound as PS cb0 since the last read.
+    struct ColorWatchCounts
+    {
+        std::uint32_t Objects{ 0 };
+        std::uint32_t Evaluated{ 0 };
+        std::uint32_t Wrong{ 0 };
+        std::uint32_t WrongOtherTeam{ 0 };
+        std::uint32_t WrongNoWrite{ 0 };
+        std::uint32_t NoWrite{ 0 };
+        std::uint32_t WrittenDuring{ 0 };
+        std::uint32_t NoBytes{ 0 };
+        std::uint32_t NoBuffer{ 0 };
+        std::uint32_t Unmeasured{ 0 };
+        std::uint32_t Buffers{ 0 };
+        std::vector<ColorWatchExample> Examples{};
+    };
+
+    inline constexpr std::size_t k_MaxColorWatchExamples{ 5 };
+
     // What a later pass of a frame would have decided differently from the list of the frame (only counted while the times are logged).
     struct GhostPlanDifferences
     {

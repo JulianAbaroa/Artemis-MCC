@@ -27,6 +27,8 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostInstanceCounts;
     using Engine::Render::DrawCapture::Type::GhostLodCounts;
     using Engine::Render::DrawCapture::Type::InstanceFallback;
+    using Engine::Render::DrawCapture::Type::ColorWatchCounts;
+    using Engine::Render::DrawCapture::Type::ColorWatchMode;
     using Engine::Render::DrawCapture::Type::GhostFramePlan;
     using Engine::Render::DrawCapture::Type::GhostGroupAction;
     using Engine::Render::DrawCapture::Type::GhostPlanDifferences;
@@ -588,6 +590,21 @@ namespace Engine::Render::DrawCapture::System
             fallbacks.empty() ? "none" : fallbacks);
 
         for (const std::string& note : m_GhostInstancing.TakeNotes()) m_Log.Message("[EntryInjectionService] INFO: Instanced ghosts, {}.", note);
+
+        const ColorWatchCounts watch{ m_GhostInstancing.TakeWatch() };
+        std::string examples{};
+        for (const auto& example : watch.Examples)
+        {
+            examples += std::format("{}[slot {}, {}, {} pass, team {}, color seen {:.5f} {:.5f} {:.5f} / {:.5f} {:.5f} {:.5f}, object drawn before: slot {} team {}, PS cb0 written during its draw: {}, written since the object before: {}]",
+                examples.empty() ? "" : " ", example.Slot, example.Mode == ColorWatchMode::Alone ? "alone" : example.Mode == ColorWatchMode::First ? "first of a group" : "probe",
+                example.IsColorPass ? "color" : "albedo", example.Team, example.Rows[0], example.Rows[1], example.Rows[2], example.Rows[3], example.Rows[4], example.Rows[5],
+                example.PreviousSlot, example.PreviousTeam, example.IsWrittenDuringDraw ? "yes" : "no", example.IsWrittenSincePrevious ? "yes" : "no");
+        }
+        m_Log.Message("[EntryInjectionService] INFO: Team color at the draws of the ghost objects in this window (PS cb0, Instancing {}): {} objects drawn in the albedo and color passes, "
+            "{} evaluated, {} with a color that is not their team ({} of them the color of the other team, {} of them with no write of PS cb0 since the object drawn before), {} evaluated "
+            "with no write of PS cb0 since the object drawn before, {} evaluated with a write during their own draw, {} with no bytes seen of their PS cb0, {} with no 64 byte PS cb0, {} of a team "
+            "with no measured color, {} PS cb0 buffers seen; examples: {}.", m_Store.IsInstancing() ? "on" : "off", watch.Objects, watch.Evaluated, watch.Wrong, watch.WrongOtherTeam,
+            watch.WrongNoWrite, watch.NoWrite, watch.WrittenDuring, watch.NoBytes, watch.NoBuffer, watch.Unmeasured, watch.Buffers, examples.empty() ? "none" : examples);
 
         const GhostPlanDifferences plan{ std::exchange(m_PlanDifferences, GhostPlanDifferences{}) };
         m_Log.Message("[EntryInjectionService] INFO: List of the ghosts per frame in this window: {} frames decided once; {} later passes compared with it, {} of them would have decided "
@@ -1562,6 +1579,8 @@ namespace Engine::Render::DrawCapture::System
         const std::uint32_t culled{ plan.Culled };
         const bool isInstancing{ plan.IsInstancing };
         m_GhostInstancing.SetDiagnosing(isInstancing && m_Store.IsLoggingTimings());
+        const bool isWatching{ injectionPass && m_Store.IsLoggingTimings() && this->IsRenderThread() };
+        m_GhostInstancing.SetWatching(isWatching);
         const auto planLevel = [&](std::size_t slot) -> std::uint8_t { return slot < plan.Levels.size() ? plan.Levels[slot] : std::uint8_t{ 0 }; };
 
         // Draws one object with the engine. In a group (Probe or Instance) its draws go to GhostInstancing, which takes the level from here, and the scope of
@@ -1589,14 +1608,21 @@ namespace Engine::Render::DrawCapture::System
             WriteValue<float>(scale + sizeof(float), ReadValue<float>(renderState + k_RenderStateScaleOffset + sizeof(float)));
 
             const ModelDrawOptions options{ EntryInjectionService::BuildOptions(entry[k_EntryDrawFlagsOffset], flags, pass) };
-            // The check of a definition (Probe) draws the full mesh.
-            const std::uint8_t level{ mode == InstanceMode::Probe || mode == InstanceMode::Compare ? std::uint8_t{ 0 } : planLevel(slot) };
+            // The check of a definition (Probe) draws the full mesh. A Compare draw is made by the engine on top of the instanced draw of the same object, so it
+            // takes the level of its object (its own scope of the own LOD): two meshes of different levels in the same place flashed.
+            const std::uint8_t level{ mode == InstanceMode::Probe ? std::uint8_t{ 0 } : planLevel(slot) };
 
             const bool isGrouped{ mode != InstanceMode::None };
-            const bool isScoped{ !isGrouped && m_PlanLodCamera };
+            const bool isScoped{ (!isGrouped || mode == InstanceMode::Compare) && m_PlanLodCamera };
             if (isScoped) m_GhostLod.Begin(level);
-            if (isGrouped) m_GhostInstancing.Begin(mode, m_FakeTags[slot], members, level, &m_GhostLod);
+            if (isGrouped) m_GhostInstancing.Begin(mode, m_FakeTags[slot], members, mode == InstanceMode::Compare ? std::uint8_t{ 0 } : level, &m_GhostLod);
+            const bool isWatched{ isWatching && mode != InstanceMode::Compare };
+            if (isWatched)
+            {
+                m_GhostInstancing.WatchBegin(static_cast<std::uint32_t>(slot), m_FakeTeams[slot], mode == InstanceMode::Probe ? ColorWatchMode::Probe : mode == InstanceMode::Instance ? ColorWatchMode::First : ColorWatchMode::Alone, pass == k_ColorPass);
+            }
             renderModel(entry, &options, 0, flags, static_cast<std::int32_t>(pass), k_ModelRenderExtra);
+            if (isWatched) m_GhostInstancing.WatchEnd();
             const bool isWorking{ isGrouped && m_GhostInstancing.End() };
             if (isScoped) m_GhostLod.End();
 

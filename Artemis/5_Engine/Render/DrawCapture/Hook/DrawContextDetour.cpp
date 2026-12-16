@@ -41,6 +41,9 @@ namespace Engine::Render::DrawCapture::Hook
     {
         DrawContextDetour* self{ s_Instance.load(std::memory_order_relaxed) };
 
+        // The team color of the ghost draws (only while the times are logged).
+        GhostInstancing::WatchDraw(context);
+
         // The instanced ghosts: inside the draws of the first object of a group, the draw is made for the whole group (only on the thread that opened it).
         if (GhostInstancing::TryDraw(context, indexCount, startIndex, baseVertex)) return;
 

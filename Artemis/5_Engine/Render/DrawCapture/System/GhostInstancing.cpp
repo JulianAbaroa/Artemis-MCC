@@ -26,6 +26,11 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostPlanDifferences;
     using Engine::Render::DrawCapture::Type::GhostPlanGroup;
     using Engine::Render::DrawCapture::Type::GhostPlanSlot;
+    using Engine::Render::DrawCapture::Type::ColorWatchBuffer;
+    using Engine::Render::DrawCapture::Type::ColorWatchCounts;
+    using Engine::Render::DrawCapture::Type::ColorWatchObject;
+    using Engine::Render::DrawCapture::Type::ColorWatchExample;
+    using Engine::Render::DrawCapture::Type::ColorWatchMode;
     using Engine::Render::DrawCapture::Type::InstanceCell;
     using Engine::Render::DrawCapture::Type::InstanceGroupKey;
     using Engine::Render::DrawCapture::Type::InstanceGroupKeyHash;
@@ -39,6 +44,10 @@ namespace
     using Engine::Render::DrawCapture::Type::k_ConstantAlignmentFloat4s;
     using Engine::Render::DrawCapture::Type::k_GhostLodLevels;
     using Engine::Render::DrawCapture::Type::k_InstancePaletteFloat4s;
+    using Engine::Render::DrawCapture::Type::k_ChangeColorTolerance;
+    using Engine::Render::DrawCapture::Type::k_MaxColorWatchExamples;
+    using Engine::Render::DrawCapture::Type::k_NoTeam;
+    using Engine::Render::DrawCapture::Type::k_TeamColors;
     using Engine::Render::DrawCapture::Type::k_MaxCompareDraws;
     using Engine::Render::DrawCapture::Type::k_MaxDiagnosedRanges;
     using Engine::Render::DrawCapture::Type::k_MaxDiagnosedRows;
@@ -55,6 +64,9 @@ namespace
 
     // The open group of this thread.
     thread_local Engine::Render::DrawCapture::System::GhostInstancing* t_Active{ nullptr };
+
+    // The instance that watches the team color on this thread.
+    thread_local Engine::Render::DrawCapture::System::GhostInstancing* t_Watch{ nullptr };
 
     // While the mod creates a variant on this thread, the creation is not kept as a shader of the game.
     thread_local bool t_IsOwnCreation{ false };
@@ -268,6 +280,7 @@ namespace Engine::Render::DrawCapture::System
 
     auto GhostInstancing::OnMap(ID3D11Resource* resource, D3D11_MAP mapType, HRESULT result, void* data) -> void
     {
+        GhostInstancing::WatchMapped(resource, mapType, result, data);
         GhostInstancing* self{ t_Active };
         if (self == nullptr || self->m_IsEmitting || resource == nullptr || data == nullptr || FAILED(result)) return;
         // A group that keeps every buffer also keeps the writes of a ring (the memory of a no-overwrite map holds what was written before).
@@ -287,6 +300,196 @@ namespace Engine::Render::DrawCapture::System
         slot.Size = desc.ByteWidth;
     }
 
+    auto GhostInstancing::WatchMapped(ID3D11Resource* resource, D3D11_MAP mapType, HRESULT result, void* data) -> void
+    {
+        GhostInstancing* self{ t_Watch };
+        if (self == nullptr || resource == nullptr || data == nullptr || FAILED(result)) return;
+        if (mapType != D3D11_MAP_WRITE_DISCARD && mapType != D3D11_MAP_WRITE_NO_OVERWRITE && mapType != D3D11_MAP_WRITE) return;
+
+        const auto found{ self->m_WatchBuffers.find(resource) };
+        if (found == self->m_WatchBuffers.end()) return;
+
+        found->second.Pending = data;
+        found->second.LastWrite = ++self->m_WriteCount;
+    }
+
+    auto GhostInstancing::WatchUnmapped(ID3D11Resource* resource) -> void
+    {
+        GhostInstancing* self{ t_Watch };
+        if (self == nullptr || resource == nullptr) return;
+
+        const auto found{ self->m_WatchBuffers.find(resource) };
+        if (found == self->m_WatchBuffers.end() || found->second.Pending == nullptr) return;
+
+        try
+        {
+            const auto* source{ static_cast<const std::uint8_t*>(found->second.Pending) };
+            found->second.Bytes.assign(source, source + found->second.Size);
+        }
+        catch (...)
+        {
+            found->second.Bytes.clear();
+        }
+        found->second.Pending = nullptr;
+    }
+
+    auto GhostInstancing::WatchUpdated(ID3D11Resource* resource, const D3D11_BOX* box, const void* data) -> void
+    {
+        GhostInstancing* self{ t_Watch };
+        if (self == nullptr || resource == nullptr || data == nullptr) return;
+
+        const auto found{ self->m_WatchBuffers.find(resource) };
+        if (found == self->m_WatchBuffers.end()) return;
+
+        try
+        {
+            ColorWatchBuffer& buffer{ found->second };
+            const auto* source{ static_cast<const std::uint8_t*>(data) };
+            if (box == nullptr) buffer.Bytes.assign(source, source + buffer.Size);
+            else if (box->right > box->left && box->right <= buffer.Bytes.size()) std::memcpy(buffer.Bytes.data() + box->left, source, box->right - box->left);
+            else return;
+
+            buffer.LastWrite = ++self->m_WriteCount;
+        }
+        catch (...)
+        {
+        }
+    }
+
+    auto GhostInstancing::WatchDraw(ID3D11DeviceContext* context) -> void
+    {
+        GhostInstancing* self{ t_Watch };
+        if (self == nullptr || !self->m_IsWatchOpen || context == nullptr) return;
+
+        try
+        {
+            self->CheckColor(context);
+        }
+        catch (...)
+        {
+        }
+    }
+
+    auto GhostInstancing::SetWatching(bool isWatching) -> void
+    {
+        t_Watch = isWatching ? this : nullptr;
+        if (!isWatching) m_IsWatchOpen = false;
+    }
+
+    auto GhostInstancing::WatchBegin(std::uint32_t slot, std::uint8_t team, ColorWatchMode mode, bool isColorPass) -> void
+    {
+        m_IsWatchOpen = t_Watch == this;
+        if (!m_IsWatchOpen) return;
+
+        m_WatchObject = ColorWatchObject{ .Slot = slot, .Team = team, .Mode = mode, .IsColorPass = isColorPass, .BeginWrites = m_WriteCount };
+    }
+
+    auto GhostInstancing::WatchEnd() -> void
+    {
+        if (!m_IsWatchOpen) return;
+
+        m_IsWatchOpen = false;
+        const ColorWatchObject& object{ m_WatchObject };
+        ++m_WatchCounts.Objects;
+        const auto team{ std::ranges::find(k_TeamColors, object.Team, &Engine::Render::DrawCapture::Type::TeamColor::Team) };
+        if (team == k_TeamColors.end()) ++m_WatchCounts.Unmeasured;
+        else if (!object.IsEvaluated)
+        {
+            if (object.IsWithoutBytes) ++m_WatchCounts.NoBytes;
+            else ++m_WatchCounts.NoBuffer;
+        }
+        else
+        {
+            ++m_WatchCounts.Evaluated;
+            const bool isSkipped{ m_WatchPrevious && object.FirstWrite <= m_WatchPreviousEnd };
+            const bool isDuring{ object.FirstWrite > object.BeginWrites };
+            if (isSkipped) ++m_WatchCounts.NoWrite;
+            if (isDuring) ++m_WatchCounts.WrittenDuring;
+            if (!object.IsMatching)
+            {
+                ++m_WatchCounts.Wrong;
+                if (object.IsOtherTeam) ++m_WatchCounts.WrongOtherTeam;
+                if (isSkipped) ++m_WatchCounts.WrongNoWrite;
+                if (m_WatchCounts.Examples.size() < k_MaxColorWatchExamples)
+                {
+                    m_WatchCounts.Examples.push_back(ColorWatchExample{ .Slot = object.Slot, .Mode = object.Mode, .IsColorPass = object.IsColorPass, .Team = object.Team,
+                        .Rows = object.FirstRows, .PreviousSlot = m_WatchPrevious ? m_WatchPrevious->Slot : 0u, .PreviousTeam = m_WatchPrevious ? m_WatchPrevious->Team : k_NoTeam,
+                        .IsWrittenDuringDraw = isDuring, .IsWrittenSincePrevious = !isSkipped });
+                }
+            }
+        }
+
+        m_WatchPrevious = object;
+        m_WatchPreviousEnd = m_WriteCount;
+    }
+
+    auto GhostInstancing::TakeWatch() -> ColorWatchCounts
+    {
+        m_WatchCounts.Buffers = static_cast<std::uint32_t>(m_WatchBuffers.size());
+        return std::exchange(m_WatchCounts, ColorWatchCounts{});
+    }
+
+    auto GhostInstancing::CheckColor(ID3D11DeviceContext* context) -> void
+    {
+        ComPtr<ID3D11DeviceContext1> context1{};
+        if (FAILED(context->QueryInterface(IID_PPV_ARGS(context1.GetAddressOf()))) || context1 == nullptr) return;
+
+        ComPtr<ID3D11Buffer> bound{};
+        UINT first{ 0 };
+        UINT count{ 0 };
+        context1->PSGetConstantBuffers1(0, 1, bound.GetAddressOf(), &first, &count);
+        if (bound == nullptr) return;
+
+        const void* key{ static_cast<ID3D11Resource*>(bound.Get()) };
+        auto found{ m_WatchBuffers.find(key) };
+        if (found == m_WatchBuffers.end())
+        {
+            D3D11_BUFFER_DESC desc{};
+            bound->GetDesc(&desc);
+            if ((desc.BindFlags & D3D11_BIND_CONSTANT_BUFFER) == 0 || desc.ByteWidth == 0 || desc.ByteWidth > k_MaxCapturedBytes) return;
+
+            found = m_WatchBuffers.try_emplace(key, ColorWatchBuffer{ .Size = desc.ByteWidth }).first;
+        }
+
+        // Only a window of 64 bytes (the team color: two rows of a float4) is the color of the object.
+        const std::size_t offset{ static_cast<std::size_t>(first) * k_Float4Bytes };
+        const std::size_t window{ count != 0 ? static_cast<std::size_t>(count) * k_Float4Bytes : found->second.Size };
+        if (window != 4 * k_Float4Bytes) return;
+
+        const std::vector<std::uint8_t>& bytes{ found->second.Bytes };
+        ColorWatchObject& object{ m_WatchObject };
+        if (bytes.size() < offset + window)
+        {
+            object.IsWithoutBytes = true;
+            return;
+        }
+
+        std::array<float, 6> rows{};
+        for (std::size_t row{ 0 }; row < 2; ++row) std::memcpy(rows.data() + row * 3, bytes.data() + offset + row * k_Float4Bytes, 3 * sizeof(float));
+
+        const auto isTeam = [&rows](const Engine::Render::DrawCapture::Type::TeamColor& known) -> bool
+        {
+            for (std::size_t index{ 0 }; index < rows.size(); ++index)
+            {
+                if (std::abs(known.Rgb[index % 3] - rows[index]) > k_ChangeColorTolerance) return false;
+            }
+            return true;
+        };
+        const auto team{ std::ranges::find(k_TeamColors, object.Team, &Engine::Render::DrawCapture::Type::TeamColor::Team) };
+        if (team == k_TeamColors.end()) return;
+
+        const bool isMatching{ isTeam(*team) };
+        const bool isOther{ std::ranges::any_of(k_TeamColors, [&](const auto& known) { return known.Team != object.Team && isTeam(known); }) };
+        if (!object.IsEvaluated)
+        {
+            object.FirstWrite = found->second.LastWrite;
+            object.FirstRows = rows;
+        }
+        object.IsEvaluated = true;
+        object.IsMatching = object.IsMatching || isMatching;
+        object.IsOtherTeam = object.IsOtherTeam || isOther;
+    }
+
     auto GhostInstancing::AcquireCapture(ID3D11Resource* resource) -> InstanceCapture&
     {
         // The same buffer keeps its slot (its last write is the one a draw reads), a new one takes the next.
@@ -300,6 +503,7 @@ namespace Engine::Render::DrawCapture::System
 
     auto GhostInstancing::OnUpdate(ID3D11Resource* resource, const D3D11_BOX* box, const void* data) -> void
     {
+        GhostInstancing::WatchUpdated(resource, box, data);
         GhostInstancing* self{ t_Active };
         if (self == nullptr || !self->m_IsCaptureAll || self->m_IsEmitting || resource == nullptr || data == nullptr) return;
 
@@ -335,6 +539,7 @@ namespace Engine::Render::DrawCapture::System
 
     auto GhostInstancing::OnUnmap(ID3D11Resource* resource) -> void
     {
+        GhostInstancing::WatchUnmapped(resource);
         GhostInstancing* self{ t_Active };
         if (self == nullptr || self->m_IsEmitting || resource == nullptr) return;
 
@@ -513,6 +718,7 @@ namespace Engine::Render::DrawCapture::System
         m_Variants.clear();
         m_Tags.clear();
         m_Dumped.clear();
+        m_WatchBuffers.clear();
         m_Device = nullptr;
     }
 
