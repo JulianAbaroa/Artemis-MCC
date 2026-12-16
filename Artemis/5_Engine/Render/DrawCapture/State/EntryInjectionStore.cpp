@@ -12,6 +12,9 @@ namespace
     using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::GhostLodLimits;
     using Engine::Render::DrawCapture::Type::InjectionPass;
+
+    using Engine::Render::DrawCapture::Type::k_InstanceCellSize;
+    using Engine::Render::DrawCapture::Type::k_MaxInstanceCellSize;
 }
 
 namespace Engine::Render::DrawCapture::State
@@ -115,6 +118,26 @@ namespace Engine::Render::DrawCapture::State
     auto EntryInjectionStore::IsDrawingOneTriangle() const -> bool
     {
         return m_IsDrawingOneTriangle.load(std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::SetInstancing(bool isInstancing) -> void
+    {
+        m_IsInstancing.store(isInstancing, std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::IsInstancing() const -> bool
+    {
+        return m_IsInstancing.load(std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::SetInstanceCellSize(float size) -> void
+    {
+        m_InstanceCellSize.store(std::isfinite(size) ? std::clamp(size, 0.0f, k_MaxInstanceCellSize) : k_InstanceCellSize, std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::GetInstanceCellSize() const -> float
+    {
+        return m_InstanceCellSize.load(std::memory_order_relaxed);
     }
 
     auto EntryInjectionStore::SetGhostLodLimit(std::size_t level, float distance) -> void

@@ -19,6 +19,9 @@ export namespace Engine::Render::DrawCapture::Hook
     // context gives ID3D11DeviceContext1, UpdateSubresource1 (the clone they were made for was removed on 2026-12-12, the capture still reads them). Outside a
     // capture frame a draw detour reads the atomic of the capture mode and calls the original. Inside a capture frame it hands the draw to DrawCaptureService
     // before the original runs, which only reads state. The hooks of the draw recipe (render targets, viewports, CreateVertexShader) were removed on 2026-12-14.
+    // R2a (GR0): CreateVertexShader of the device is hooked again (it was until 2026-12-14) to keep the bytecode of the shaders of the game, DrawIndexed first asks
+    // GhostInstancing (which inside the group of the first ghost object of a group draws the whole group instanced) and Map and Unmap hand it the writes of the
+    // constant buffers while a group is open.
     // GR0 (own LOD): DrawIndexed first asks GhostLod, which inside the scope of a far ghost object draws a simplified mesh instead of the original (it sets its
     // own index buffer and topology and puts the ones of the engine back).
     // note: The capture never changes the state of the pipeline. The methods are found by their vtable index, so there is no signature to check. Methods that
@@ -28,6 +31,7 @@ export namespace Engine::Render::DrawCapture::Hook
     private:
         using Log = Common::Log::System::Log;
 
+        using CreateVertexShaderFunction = Engine::Render::DrawCapture::Type::CreateVertexShaderFunction;
         using DrawArguments = Engine::Render::DrawCapture::Type::DrawArguments;
         using DrawFunction = Engine::Render::DrawCapture::Type::DrawFunction;
         using DrawIndexedFunction = Engine::Render::DrawCapture::Type::DrawIndexedFunction;
@@ -52,7 +56,8 @@ export namespace Engine::Render::DrawCapture::Hook
         DrawContextDetour(const DrawContextDetour&) = delete;
         auto operator=(const DrawContextDetour&) -> DrawContextDetour& = delete;
 
-        // Hooks the draw methods and the write methods of the vtable of the context (UpdateSubresource1 only if the context gives ID3D11DeviceContext1).
+        // Hooks the draw methods and the write methods of the vtable of the context (UpdateSubresource1 only if the context gives ID3D11DeviceContext1) and
+        // CreateVertexShader of the vtable of its device.
         // Does nothing if already installed.
         // return: True if at least one is hooked.
         auto Install(ID3D11DeviceContext* context) -> bool;
@@ -77,9 +82,11 @@ export namespace Engine::Render::DrawCapture::Hook
         static inline UnmapFunction s_OriginalUnmap{ nullptr };
         static inline UpdateSubresourceFunction s_OriginalUpdateSubresource{ nullptr };
         static inline UpdateSubresource1Function s_OriginalUpdateSubresource1{ nullptr };
+        static inline CreateVertexShaderFunction s_OriginalCreateVertexShader{ nullptr };
 
-        // One entry per hooked method: the four draw methods, Map, Unmap, UpdateSubresource and UpdateSubresource1. InstallOne refuses a ninth.
-        static constexpr std::size_t k_HookCount{ 8 };
+        // One entry per hooked method: the four draw methods, Map, Unmap, UpdateSubresource, UpdateSubresource1 and CreateVertexShader of the device.
+        // InstallOne refuses a tenth.
+        static constexpr std::size_t k_HookCount{ 9 };
         std::array<void*, k_HookCount> m_Addresses{};
         bool m_IsInstalled{ false };
         std::mutex m_Mutex{};
@@ -100,5 +107,7 @@ export namespace Engine::Render::DrawCapture::Hook
             const void* srcData, UINT srcRowPitch, UINT srcDepthPitch) -> void;
         static auto __stdcall HookedUpdateSubresource1(ID3D11DeviceContext1* context, ID3D11Resource* resource, UINT dstSubresource, const D3D11_BOX* dstBox,
             const void* srcData, UINT srcRowPitch, UINT srcDepthPitch, UINT copyFlags) -> void;
+        static auto __stdcall HookedCreateVertexShader(ID3D11Device* device, const void* shaderBytecode, SIZE_T bytecodeLength, ID3D11ClassLinkage* classLinkage,
+            ID3D11VertexShader** vertexShader) -> HRESULT;
     };
 }

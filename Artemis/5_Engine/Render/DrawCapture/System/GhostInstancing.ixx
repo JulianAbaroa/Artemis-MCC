@@ -1,0 +1,179 @@
+module;
+
+#include <d3d11_1.h>
+#include <wrl/client.h>
+
+export module Engine.Render.DrawCapture.System:GhostInstancing;
+
+import Common.Math.Type;
+import Engine.Render.DrawCapture.Type;
+import std;
+
+namespace
+{
+    using Engine::Render::DrawCapture::Type::k_MaxCapturedPalettes;
+}
+
+export namespace Engine::Render::DrawCapture::System
+{
+    // A copy of the bytecode of each vertex shader the game creates, by the pointer the creation returned, so the shaders the ghosts are drawn with can be
+    // patched later. No reference is held to a shader: when its pointer comes again the new bytecode replaces the old and its version goes up (a variant made from
+    // the old bytecode is not used again). The copies together may not pass k_ShaderBytecodeMaxBytes: what does not fit is counted and not kept.
+    // note: Any thread (the game creates shaders on loading threads), a mutex guards the data. Nothing here is saved.
+    class ShaderBytecodeStore
+    {
+    public:
+        ShaderBytecodeStore() = default;
+        ~ShaderBytecodeStore() = default;
+
+        ShaderBytecodeStore(const ShaderBytecodeStore&) = delete;
+        auto operator=(const ShaderBytecodeStore&) -> ShaderBytecodeStore& = delete;
+
+        // Keeps a copy of the bytecode of a created shader (replacing the one of the same pointer) if it fits.
+        auto Add(const void* shader, std::span<const std::byte> bytecode) -> void;
+
+        // return: A copy of the bytecode of the shader and its version, or nothing.
+        auto Find(const void* shader) const -> std::optional<std::pair<std::vector<std::byte>, std::uint32_t>>;
+
+        // return: The shaders kept and the ones not kept for the cap.
+        auto GetKept() const -> std::uint32_t;
+        auto GetDropped() const -> std::uint32_t;
+
+    private:
+        mutable std::mutex m_Mutex{};
+        std::unordered_map<std::uintptr_t, std::pair<std::vector<std::byte>, std::uint32_t>> m_Shaders{};
+        std::uint32_t m_Version{ 0 };
+        std::uint32_t m_Dropped{ 0 };
+        std::uint64_t m_Bytes{ 0 };
+    };
+
+    // R2a (GR0): the ghost objects of one definition, team and cell are drawn as one. The engine draws only the first object of the group (its palette is the
+    // one in the shared slot of the cache), and each of its draws is made one DrawIndexedInstanced of the whole group, with the vertex shader of the draw patched
+    // to read its palette by instance (Common::Dxbc PatchInstancing, IN.1) and the palettes of the objects in a ring buffer: every other state of the draw (vertex
+    // and index buffers, the other constant buffers, so the light and the team color, textures and render state) is the one of the first object.
+    // The palette of a draw is read when the engine writes it (Map with discard of a constant buffer, Unmap) and its rows are found in the palette of the first
+    // object, so the same rows are copied from the palette of each other object. A row that is not found is the row of the first object moved by the difference
+    // of the roots. A definition is checked once (Probe): its first group is drawn one by one while the draws of its first object are tried. If one of them cannot
+    // be instanced the definition stays drawn one by one. A draw that fails later is drawn alone (the others miss it in that frame) and counted.
+    // note: Render thread only (the group is per thread), immediate context of the game. The vertex shader and the palette binding of the engine are put back
+    // after each instanced draw.
+    class GhostInstancing
+    {
+    private:
+        using DrawIndexedFunction = Engine::Render::DrawCapture::Type::DrawIndexedFunction;
+        using GhostInstanceCounts = Engine::Render::DrawCapture::Type::GhostInstanceCounts;
+        using InstanceCell = Engine::Render::DrawCapture::Type::InstanceCell;
+        using InstanceFallback = Engine::Render::DrawCapture::Type::InstanceFallback;
+        using InstanceMember = Engine::Render::DrawCapture::Type::InstanceMember;
+        using InstanceMode = Engine::Render::DrawCapture::Type::InstanceMode;
+        using InstanceTagState = Engine::Render::DrawCapture::Type::InstanceTagState;
+        using InstanceVariant = Engine::Render::DrawCapture::Type::InstanceVariant;
+        using PaletteRowMatch = Engine::Render::DrawCapture::Type::PaletteRowMatch;
+        using Vec3 = Common::Math::Type::Vec3;
+        using InstanceCapture = Engine::Render::DrawCapture::Type::InstanceCapture;
+        using InstanceVariantEntry = Engine::Render::DrawCapture::Type::InstanceVariantEntry;
+
+    public:
+        GhostInstancing() = default;
+        ~GhostInstancing() = default;
+
+        GhostInstancing(const GhostInstancing&) = delete;
+        auto operator=(const GhostInstancing&) -> GhostInstancing& = delete;
+
+        // The CreateVertexShader detour calls it after the original, with the shader it made.
+        static auto OnCreateVertexShader(const void* shader, std::span<const std::byte> bytecode) -> void;
+
+        // Whether the hook of CreateVertexShader is installed.
+        static auto SetShaderHooked(bool isHooked) -> void;
+
+        // The Map and Unmap detours call them (Map after the original, Unmap before it): inside an open group, the writes of a constant buffer are kept.
+        static auto OnMap(ID3D11Resource* resource, D3D11_MAP mapType, HRESULT result, void* data) -> void;
+        static auto OnUnmap(ID3D11Resource* resource) -> void;
+
+        // The DrawIndexed detour calls it first: inside a group of Instance, draws the whole group instanced. Inside a group of Probe, checks the draw.
+        // return: Whether the draw was made here (the original must not run then).
+        static auto TryDraw(ID3D11DeviceContext* context, UINT indexCount, UINT startIndex, INT baseVertex) -> bool;
+
+        // Opens the group of the draws of its first object on this thread (members[0] is that object, the engine draws it with its palette in the slot).
+        auto Begin(InstanceMode mode, std::uint32_t definitionTag, std::span<const InstanceMember> members) -> void;
+
+        // Closes the group. After a Probe, notes whether the definition works.
+        // return: For a Probe, whether every draw of the first object can be instanced (and there was one). False otherwise.
+        auto End() -> bool;
+
+        // return: What is known of the definition.
+        auto GetState(std::uint32_t definitionTag) const -> InstanceTagState;
+
+        // Counts a group drawn as one, and objects drawn one by one.
+        auto CountGroup(std::size_t objects) -> void;
+        auto CountSingles(std::size_t objects) -> void;
+
+        // A device other than the one of the ring buffer and the variants lets them go.
+        auto OnDevice(ID3D11Device* device) -> void;
+
+        // return: The counts since the last call. Forgets them.
+        auto TakeCounts() -> GhostInstanceCounts;
+
+        // return: One line per definition checked since the last call. Forgets them.
+        auto TakeNotes() -> std::vector<std::string>;
+
+        // Lets go of the ring buffer and the variants, and forgets the definitions.
+        auto Release() -> void;
+
+        // return: The cell of a root (a size of 0 or less gives the same cell to every root).
+        static auto MakeCell(const Vec3& root, float size) -> InstanceCell;
+
+        // return: Where the rows of the palette constant buffer are in the palette of the object: the offset (16 byte steps) where the first row is and the most
+        // rows in a row that match from there. No rows when the first row is nowhere.
+        static auto FindPaletteRows(std::span<const std::uint8_t> constants, std::span<const std::uint8_t> palette) -> PaletteRowMatch;
+
+        // Writes the palette constants of another object of the group: the matched rows from its palette, the other rows from the constants of the first object
+        // with their translation moved by delta (also every row when its palette is shorter than the match).
+        // param out: As many bytes as constants.
+        // return: The rows moved (not copied from its palette).
+        static auto BuildMemberRows(std::span<const std::uint8_t> constants, const PaletteRowMatch& match, std::span<const std::uint8_t> palette, const Vec3& delta,
+            std::span<std::uint8_t> out) -> std::uint32_t;
+
+        // return: The instances of one batch for a palette of step float4 (0 when it does not fit).
+        static auto ChooseBatch(std::uint32_t stepFloat4s) -> std::uint32_t;
+
+        // return: A short text for the reason ("no palette rows found").
+        static auto DescribeFallback(InstanceFallback reason) -> std::string_view;
+
+    private:
+        InstanceMode m_Mode{ InstanceMode::None };
+        std::uint32_t m_Tag{ 0 };
+        std::vector<InstanceMember> m_Members{};
+        std::array<InstanceCapture, k_MaxCapturedPalettes> m_Captured{};
+        std::size_t m_CapturedCount{ 0 };
+        bool m_IsEmitting{ false };
+
+        // The check of the open Probe: its draws, whether they all passed, the first reason one did not, and the rows seen.
+        std::uint32_t m_ProbeDraws{ 0 };
+        InstanceFallback m_ProbeReason{ InstanceFallback::None };
+        std::string m_ProbeDetail{};
+        std::uint32_t m_ProbeRows{ 0 };
+        std::uint32_t m_ProbeMatchedRows{ 0 };
+
+        std::unordered_map<std::uint32_t, InstanceTagState> m_Tags{};
+        std::map<std::tuple<std::uintptr_t, std::uint32_t, std::uint32_t>, InstanceVariantEntry> m_Variants{};
+        std::vector<std::string> m_Notes{};
+        GhostInstanceCounts m_Counts{};
+        std::vector<std::uint8_t> m_Scratch{};
+
+        // The ring of palettes: the buffer, its size in float4 and the next free float4.
+        Microsoft::WRL::ComPtr<ID3D11Buffer> m_Ring{};
+        std::uint32_t m_RingNext{ 0 };
+        // The device of the ring and the variants (identity only, never called through).
+        ID3D11Device* m_Device{ nullptr };
+
+        // return: The kept bytes of the buffer, or nothing.
+        auto FindCaptured(ID3D11Resource* resource) const -> const std::vector<std::uint8_t>*;
+
+        // return: The variant of the shader for the step (made the first time), or the reason there is none.
+        auto GetVariant(ID3D11Device* device, ID3D11VertexShader* original, std::uint32_t step, std::string& detail) -> InstanceVariant;
+
+        auto Draw(ID3D11DeviceContext* context, UINT indexCount, UINT startIndex, INT baseVertex) -> bool;
+        auto Fail(InstanceFallback reason, std::string detail) -> bool;
+    };
+}

@@ -1,0 +1,190 @@
+#include <gtest/gtest.h>
+
+import Common.Math.Type;
+import Engine.Render.DrawCapture.Type;
+import Engine.Render.DrawCapture.State;
+import Engine.Render.DrawCapture.System;
+import std;
+
+// R2a (GR0), the instanced ghosts: the rows of a palette constant buffer found in the palette of the object, the palettes of the other objects of a group,
+// the size of a batch, the cells of the groups and the settings.
+
+namespace
+{
+    using Common::Math::Type::Vec3;
+    using Engine::Render::DrawCapture::State::EntryInjectionStore;
+    using Engine::Render::DrawCapture::System::GhostInstancing;
+    using Engine::Render::DrawCapture::Type::InstanceCell;
+    using Engine::Render::DrawCapture::Type::InstanceGroupKey;
+    using Engine::Render::DrawCapture::Type::InstanceGroupKeyHash;
+    using Engine::Render::DrawCapture::Type::PaletteRowMatch;
+
+    using Engine::Render::DrawCapture::Type::k_InstanceCellSize;
+    using Engine::Render::DrawCapture::Type::k_PaletteRowBytes;
+
+    constexpr std::size_t k_RowFloats{ k_PaletteRowBytes / sizeof(float) };
+
+    // A palette as the engine keeps it: a header of 0x48 bytes, then one float3x4 per node, each value distinct (node * 100 + element + seed).
+    auto MakePalette(std::size_t nodes, float seed) -> std::vector<std::uint8_t>
+    {
+        constexpr std::size_t k_Header{ 0x48 };
+        std::vector<std::uint8_t> bytes(k_Header + nodes * k_PaletteRowBytes, 0x5A);
+        for (std::size_t node{ 0 }; node < nodes; ++node)
+        {
+            std::array<float, k_RowFloats> row{};
+            for (std::size_t element{ 0 }; element < k_RowFloats; ++element) row[element] = static_cast<float>(node * 100 + element) + seed;
+            std::memcpy(bytes.data() + k_Header + node * k_PaletteRowBytes, row.data(), k_PaletteRowBytes);
+        }
+        return bytes;
+    }
+
+    // The constants of a draw: the rows of the palette from the node first, count of them, then extra rows of garbage.
+    auto MakeConstants(const std::vector<std::uint8_t>& palette, std::size_t first, std::size_t count, std::size_t extra) -> std::vector<std::uint8_t>
+    {
+        std::vector<std::uint8_t> constants((count + extra) * k_PaletteRowBytes, 0xC3);
+        std::memcpy(constants.data(), palette.data() + 0x48 + first * k_PaletteRowBytes, count * k_PaletteRowBytes);
+        return constants;
+    }
+
+    auto ReadRow(std::span<const std::uint8_t> bytes, std::size_t row) -> std::array<float, k_RowFloats>
+    {
+        std::array<float, k_RowFloats> values{};
+        std::memcpy(values.data(), bytes.data() + row * k_PaletteRowBytes, k_PaletteRowBytes);
+        return values;
+    }
+}
+
+TEST(GhostInstancingTests, TheRowsOfADrawAreFoundAfterTheHeaderOfThePalette)
+{
+    const std::vector<std::uint8_t> palette{ MakePalette(20, 0.5f) };
+    const std::vector<std::uint8_t> constants{ MakeConstants(palette, 3, 9, 0) };
+
+    const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(constants, palette) };
+    EXPECT_EQ(match.Offset, 0x48u + 3u * k_PaletteRowBytes);
+    EXPECT_EQ(match.Rows, 9u);
+}
+
+TEST(GhostInstancingTests, RowsAfterTheOnesTheEngineWroteAreNotMatched)
+{
+    const std::vector<std::uint8_t> palette{ MakePalette(20, 0.5f) };
+    const std::vector<std::uint8_t> constants{ MakeConstants(palette, 0, 5, 4) };
+
+    const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(constants, palette) };
+    EXPECT_EQ(match.Offset, 0x48u);
+    EXPECT_EQ(match.Rows, 5u);
+}
+
+TEST(GhostInstancingTests, ARowThatIsNowhereGivesNoMatch)
+{
+    const std::vector<std::uint8_t> palette{ MakePalette(10, 0.5f) };
+    const std::vector<std::uint8_t> other{ MakePalette(10, 7.25f) };
+    EXPECT_EQ(GhostInstancing::FindPaletteRows(MakeConstants(other, 0, 4, 0), palette).Rows, 0u);
+    EXPECT_EQ(GhostInstancing::FindPaletteRows({}, palette).Rows, 0u);
+    EXPECT_EQ(GhostInstancing::FindPaletteRows(MakeConstants(palette, 0, 4, 0), {}).Rows, 0u);
+}
+
+TEST(GhostInstancingTests, AnotherObjectTakesTheMatchedRowsFromItsPaletteAndMovesTheRest)
+{
+    const std::vector<std::uint8_t> lead{ MakePalette(12, 0.5f) };
+    const std::vector<std::uint8_t> member{ MakePalette(12, 1000.0f) };
+    const std::vector<std::uint8_t> constants{ MakeConstants(lead, 2, 6, 2) };
+    const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(constants, lead) };
+    ASSERT_EQ(match.Rows, 6u);
+
+    std::vector<std::uint8_t> out(constants.size(), 0);
+    const Vec3 delta{ .X = 10.0f, .Y = -20.0f, .Z = 0.5f };
+    EXPECT_EQ(GhostInstancing::BuildMemberRows(constants, match, member, delta, out), 2u);
+
+    for (std::size_t row{ 0 }; row < 6; ++row)
+    {
+        EXPECT_EQ(ReadRow(out, row), ReadRow(std::span{ member }.subspan(0x48), row + 2)) << "row " << row;
+    }
+
+    for (std::size_t row{ 6 }; row < 8; ++row)
+    {
+        std::array<float, k_RowFloats> expected{ ReadRow(constants, row) };
+        expected[3] += delta.X;
+        expected[7] += delta.Y;
+        expected[11] += delta.Z;
+        EXPECT_EQ(ReadRow(out, row), expected) << "row " << row;
+    }
+}
+
+TEST(GhostInstancingTests, AShorterPaletteMovesTheRowsItDoesNotHave)
+{
+    const std::vector<std::uint8_t> lead{ MakePalette(12, 0.5f) };
+    const std::vector<std::uint8_t> member{ MakePalette(4, 1000.0f) };
+    const std::vector<std::uint8_t> constants{ MakeConstants(lead, 2, 6, 0) };
+    const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(constants, lead) };
+
+    std::vector<std::uint8_t> out(constants.size(), 0);
+    EXPECT_EQ(GhostInstancing::BuildMemberRows(constants, match, member, Vec3{}, out), 4u);
+    EXPECT_EQ(ReadRow(out, 1), ReadRow(std::span{ member }.subspan(0x48), 3));
+    EXPECT_EQ(ReadRow(out, 2), ReadRow(constants, 2));
+
+    std::vector<std::uint8_t> small(constants.size() - 1, 0);
+    EXPECT_EQ(GhostInstancing::BuildMemberRows(constants, match, member, Vec3{}, small), 0u);
+}
+
+TEST(GhostInstancingTests, ABatchHoldsTheInstancesThatFitIn4096Float4)
+{
+    EXPECT_EQ(GhostInstancing::ChooseBatch(210), 19u);
+    EXPECT_EQ(GhostInstancing::ChooseBatch(128), 32u);
+    EXPECT_EQ(GhostInstancing::ChooseBatch(4), 1024u);
+    EXPECT_EQ(GhostInstancing::ChooseBatch(4096), 1u);
+    EXPECT_EQ(GhostInstancing::ChooseBatch(4097), 0u);
+    EXPECT_EQ(GhostInstancing::ChooseBatch(0), 0u);
+}
+
+TEST(GhostInstancingTests, TheCellOfARootIsRoundedDownAndASizeOfZeroIsOneCell)
+{
+    EXPECT_EQ(GhostInstancing::MakeCell(Vec3{ .X = 15.0f, .Y = -0.5f, .Z = 29.9f }, 10.0f), (InstanceCell{ .X = 1, .Y = -1, .Z = 2 }));
+    EXPECT_EQ(GhostInstancing::MakeCell(Vec3{ .X = 1500.0f, .Y = -800.0f, .Z = 3.0f }, 0.0f), (InstanceCell{}));
+    EXPECT_EQ(GhostInstancing::MakeCell(Vec3{ .X = 5.0f }, -3.0f), (InstanceCell{}));
+}
+
+TEST(GhostInstancingTests, GroupKeysDifferByDefinitionTeamAndCell)
+{
+    const InstanceGroupKey key{ .DefinitionTag = 0xE1234, .Team = 0, .Cell = { .X = 1, .Y = 2, .Z = 3 } };
+    InstanceGroupKey otherTeam{ key };
+    otherTeam.Team = 1;
+    InstanceGroupKey otherCell{ key };
+    otherCell.Cell.Z = 4;
+
+    EXPECT_EQ(key, InstanceGroupKey(key));
+    EXPECT_NE(key, otherTeam);
+    EXPECT_NE(key, otherCell);
+    const InstanceGroupKeyHash hash{};
+    EXPECT_NE(hash(key), hash(otherTeam));
+    EXPECT_NE(hash(key), hash(otherCell));
+}
+
+TEST(GhostInstancingTests, InstancingIsOffByDefaultAndTheCellSizeIsClamped)
+{
+    EntryInjectionStore store{};
+    EXPECT_FALSE(store.IsInstancing());
+    EXPECT_EQ(store.GetInstanceCellSize(), k_InstanceCellSize);
+
+    store.SetInstancing(true);
+    EXPECT_TRUE(store.IsInstancing());
+    store.SetInstanceCellSize(-5.0f);
+    EXPECT_EQ(store.GetInstanceCellSize(), 0.0f);
+    store.SetInstanceCellSize(5000.0f);
+    EXPECT_EQ(store.GetInstanceCellSize(), 1000.0f);
+    store.SetInstanceCellSize(std::numeric_limits<float>::quiet_NaN());
+    EXPECT_EQ(store.GetInstanceCellSize(), k_InstanceCellSize);
+}
+
+TEST(GhostInstancingTests, AGroupWithNoDrawFailsItsCheckAndADefinitionStartsUnknown)
+{
+    GhostInstancing instancing{};
+    EXPECT_EQ(instancing.GetState(0xABC), Engine::Render::DrawCapture::Type::InstanceTagState::Unknown);
+
+    const std::vector<std::uint8_t> palette{ MakePalette(4, 0.5f) };
+    const std::array<Engine::Render::DrawCapture::Type::InstanceMember, 2> members{ { { .Palette = &palette }, { .Palette = &palette } } };
+    instancing.Begin(Engine::Render::DrawCapture::Type::InstanceMode::Probe, 0xABC, members);
+    EXPECT_FALSE(instancing.End());
+    EXPECT_EQ(instancing.GetState(0xABC), Engine::Render::DrawCapture::Type::InstanceTagState::Fails);
+    EXPECT_EQ(instancing.TakeNotes().size(), 1u);
+    EXPECT_EQ(instancing.TakeCounts().TagsFailing, 1u);
+}

@@ -14,6 +14,7 @@ namespace
 
     using Engine::Render::DrawCapture::Type::k_DefaultInjectionPasses;
     using Engine::Render::DrawCapture::Type::k_HalfRateDistance;
+    using Engine::Render::DrawCapture::Type::k_InstanceCellSize;
 }
 
 export namespace Engine::Render::DrawCapture::State
@@ -76,6 +77,15 @@ export namespace Engine::Render::DrawCapture::State
         // almost no geometry. Off by default, not saved.
         auto SetDrawingOneTriangle(bool isDrawingOneTriangle) -> void;
         auto IsDrawingOneTriangle() const -> bool;
+
+        // Draws the ghost objects of one definition, team and cell as one (GhostInstancing, R2a): the engine draws the first object of each group and each of its
+        // draws is made instanced for the whole group, which takes the light of that first object. Needs the shared palette slot. Off by default, not saved.
+        auto SetInstancing(bool isInstancing) -> void;
+        auto IsInstancing() const -> bool;
+
+        // The size in wu of the cells of the groups (0 puts every object of a definition and team in one group, whatever its place). Clamped to 0 to 1000.
+        auto SetInstanceCellSize(float size) -> void;
+        auto GetInstanceCellSize() const -> float;
         auto GetGhostLodLimits() const -> GhostLodLimits;
 
         // Writes the times of the ghosts averaged over each window of k_TimingWindowSeconds to the log. Off by default.
@@ -115,6 +125,8 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<float> m_HalfRateDistance{ k_HalfRateDistance };
         std::atomic<bool> m_IsUsingGhostLod{ false };
         std::atomic<bool> m_IsDrawingOneTriangle{ false };
+        std::atomic<bool> m_IsInstancing{ false };
+        std::atomic<float> m_InstanceCellSize{ k_InstanceCellSize };
         std::atomic<float> m_LodHalfLimit{ GhostLodLimits{}.Half };
         std::atomic<float> m_LodFifthLimit{ GhostLodLimits{}.Fifth };
         std::atomic<float> m_LodTwelfthLimit{ GhostLodLimits{}.Twelfth };

@@ -16,10 +16,13 @@ namespace
     using Engine::Render::DrawCapture::Type::DrawArguments;
     using Engine::Render::DrawCapture::Type::DrawCaptureMode;
     using Engine::Render::DrawCapture::Type::DrawKind;
+    using Engine::Render::DrawCapture::System::GhostInstancing;
     using Engine::Render::DrawCapture::System::GhostLod;
+    using Engine::Render::DrawCapture::Type::CreateVertexShaderFunction;
     using Engine::Render::Type::k_DisableGrace;
     using Engine::Render::Type::k_IdleTimeout;
 
+    using Engine::Render::DrawCapture::Type::k_CreateVertexShaderSlot;
     using Engine::Render::DrawCapture::Type::k_DrawIndexedInstancedSlot;
     using Engine::Render::DrawCapture::Type::k_DrawIndexedSlot;
     using Engine::Render::DrawCapture::Type::k_DrawInstancedSlot;
@@ -37,6 +40,9 @@ namespace Engine::Render::DrawCapture::Hook
     auto __stdcall DrawContextDetour::HookedDrawIndexed(ID3D11DeviceContext* context, UINT indexCount, UINT startIndex, INT baseVertex) -> void
     {
         DrawContextDetour* self{ s_Instance.load(std::memory_order_relaxed) };
+
+        // The instanced ghosts: inside the draws of the first object of a group, the draw is made for the whole group (only on the thread that opened it).
+        if (GhostInstancing::TryDraw(context, indexCount, startIndex, baseVertex)) return;
 
         // The own LOD of the ghosts: inside the draw of a far ghost object the draw is made with a simplified mesh (only on the thread that opened the scope).
         if (GhostLod::TryDraw(context, indexCount, startIndex, baseVertex, s_OriginalDrawIndexed)) return;
@@ -116,6 +122,7 @@ namespace Engine::Render::DrawCapture::Hook
 
         RenderStore::HookScope scope{ self->m_RenderStore };
         const HRESULT result{ original(context, resource, subresource, mapType, mapFlags, mapped) };
+        GhostInstancing::OnMap(resource, mapType, result, mapped != nullptr ? mapped->pData : nullptr);
         if (self->m_DrawCaptureStore.GetMode() != DrawCaptureMode::None)
         {
             self->m_DrawCaptureService.OnMap(context, resource, subresource, mapType, result, mapped != nullptr ? mapped->pData : nullptr);
@@ -136,6 +143,7 @@ namespace Engine::Render::DrawCapture::Hook
 
         // note: The capture reads the mapped memory, so it goes before the original.
         RenderStore::HookScope scope{ self->m_RenderStore };
+        GhostInstancing::OnUnmap(resource);
         if (self->m_DrawCaptureStore.GetMode() != DrawCaptureMode::None) self->m_DrawCaptureService.OnUnmap(context, resource, subresource);
         original(context, resource, subresource);
     }
@@ -176,6 +184,24 @@ namespace Engine::Render::DrawCapture::Hook
         }
 
         original(context, resource, dstSubresource, dstBox, srcData, srcRowPitch, srcDepthPitch, copyFlags);
+    }
+
+    auto __stdcall DrawContextDetour::HookedCreateVertexShader(ID3D11Device* device, const void* shaderBytecode, SIZE_T bytecodeLength, ID3D11ClassLinkage* classLinkage,
+        ID3D11VertexShader** vertexShader) -> HRESULT
+    {
+        DrawContextDetour* self{ s_Instance.load(std::memory_order_relaxed) };
+        const CreateVertexShaderFunction original{ s_OriginalCreateVertexShader };
+        if (original == nullptr) return E_FAIL;
+        if (self == nullptr) return original(device, shaderBytecode, bytecodeLength, classLinkage, vertexShader);
+
+        // The game's call goes first and its result is never touched: what follows only copies the bytecode.
+        RenderStore::HookScope scope{ self->m_RenderStore };
+        const HRESULT result{ original(device, shaderBytecode, bytecodeLength, classLinkage, vertexShader) };
+        if (SUCCEEDED(result) && vertexShader != nullptr && *vertexShader != nullptr && shaderBytecode != nullptr)
+        {
+            GhostInstancing::OnCreateVertexShader(*vertexShader, std::span<const std::byte>{ static_cast<const std::byte*>(shaderBytecode), static_cast<std::size_t>(bytecodeLength) });
+        }
+        return result;
     }
 
     auto DrawContextDetour::InstallOne(const char* name, void* address, void* hooked, void** original) -> bool
@@ -234,7 +260,19 @@ namespace Engine::Render::DrawCapture::Hook
                 reinterpret_cast<void**>(&s_OriginalUpdateSubresource1));
         }
 
-        m_IsInstalled = isDrawIndexedHooked || isDrawHooked || isDrawIndexedInstancedHooked || isDrawInstancedHooked || isMapHooked || isUnmapHooked || isUpdateHooked ||
+        // The bytecode of the vertex shaders (R2a, the instanced ghosts): the method is in the vtable of the device of the context.
+        bool isShaderHooked{ false };
+        ComPtr<ID3D11Device> device{};
+        context->GetDevice(device.GetAddressOf());
+        if (device != nullptr)
+        {
+            void** deviceTable{ *reinterpret_cast<void***>(device.Get()) };
+            isShaderHooked = this->InstallOne("CreateVertexShader", deviceTable[k_CreateVertexShaderSlot], reinterpret_cast<void*>(&HookedCreateVertexShader),
+                reinterpret_cast<void**>(&s_OriginalCreateVertexShader));
+        }
+        GhostInstancing::SetShaderHooked(isShaderHooked);
+
+        m_IsInstalled = isShaderHooked || isDrawIndexedHooked || isDrawHooked || isDrawIndexedInstancedHooked || isDrawInstancedHooked || isMapHooked || isUnmapHooked || isUpdateHooked ||
             isUpdate1Hooked;
         if (!m_IsInstalled) s_Instance.store(nullptr);
         return m_IsInstalled;
@@ -262,6 +300,7 @@ namespace Engine::Render::DrawCapture::Hook
             if (address != nullptr) Engine::Base::Hook::System::RemoveDetour(address, "[DrawContextDetour]", m_Log);
         }
 
+        GhostInstancing::SetShaderHooked(false);
         m_Addresses = {};
         s_OriginalDrawIndexed = nullptr;
         s_OriginalDraw = nullptr;
@@ -271,6 +310,7 @@ namespace Engine::Render::DrawCapture::Hook
         s_OriginalUnmap = nullptr;
         s_OriginalUpdateSubresource = nullptr;
         s_OriginalUpdateSubresource1 = nullptr;
+        s_OriginalCreateVertexShader = nullptr;
 
         m_IsInstalled = false;
         s_Instance.store(nullptr);

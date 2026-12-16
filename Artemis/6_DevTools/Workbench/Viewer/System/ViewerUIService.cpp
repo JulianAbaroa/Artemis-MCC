@@ -1184,6 +1184,18 @@ namespace DevTools::Workbench::Viewer::System
             "changes of state run as always, and the GPU has almost no geometry, so the ghosts look broken. If the frame time stays the same, the geometry is not "
             "what costs. Off by default. Not saved.");
 
+        bool isInstancing{ m_EntryInjectionStore.IsInstancing() };
+        if (ImGui::Checkbox("Draw equal ghosts as one (instancing)", &isInstancing)) m_EntryInjectionStore.SetInstancing(isInstancing);
+        StatusGuiService::ShowTooltip("The ghost objects of one kind (biped, each weapon), one team and one area of the cell size below are drawn as one: the engine "
+            "draws the first of each group, and each of its draws is made one instanced draw of the whole group, with the bones of each object. The others take the "
+            "light of that first one, so a smaller cell gives closer light and more groups. The first group of each kind is checked once (drawn as always that "
+            "frame). Only works with 'Share one palette slot'. Off by default. Not saved.");
+        if (isInstancing)
+        {
+            float cellSize{ m_EntryInjectionStore.GetInstanceCellSize() };
+            if (ImGui::SliderFloat("Cell size", &cellSize, 0.0f, 200.0f, cellSize > 0.0f ? "%.0f wu" : "whole map")) m_EntryInjectionStore.SetInstanceCellSize(cellSize);
+        }
+
         bool isSharingPalette{ m_EntryInjectionStore.IsSharingPalette() };
         if (ImGui::Checkbox("Share one palette slot", &isSharingPalette)) m_EntryInjectionStore.SetSharingPalette(isSharingPalette);
         StatusGuiService::ShowTooltip("The palette cache of the engine (195 KB a frame, shared with the game) holds the node matrices of about 50 spartans: past "

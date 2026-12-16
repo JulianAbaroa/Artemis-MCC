@@ -117,6 +117,8 @@
     <ClCompile Include="DrawCapture\State\EntryInjectionStore.ixx" />
     <ClCompile Include="DrawCapture\System\GhostGpuMeter.cpp" />
     <ClCompile Include="DrawCapture\System\GhostGpuMeter.ixx" />
+    <ClCompile Include="DrawCapture\System\GhostInstancing.cpp" />
+    <ClCompile Include="DrawCapture\System\GhostInstancing.ixx" />
     <ClCompile Include="DrawCapture\System\GhostLod.cpp" />
     <ClCompile Include="DrawCapture\System\GhostLod.ixx" />
     <ClCompile Include="DrawCapture\System\EntryInjectionService.cpp" />

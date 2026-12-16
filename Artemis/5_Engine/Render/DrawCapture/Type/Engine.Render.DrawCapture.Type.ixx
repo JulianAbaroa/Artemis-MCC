@@ -1385,4 +1385,167 @@ export namespace Engine::Render::DrawCapture::Type
         ComPtr<ID3D11Buffer> SourceIndices{};
         ComPtr<ID3D11Buffer> SourceVertices{};
     };
+
+    // ---- R2a (GR0): the instanced ghosts ----
+
+    // CreateVertexShader of ID3D11Device, hooked to keep the bytecode of the shaders of the game, and its index in the vtable of the device.
+    using CreateVertexShaderFunction = auto(__stdcall*)(ID3D11Device* device, const void* shaderBytecode, SIZE_T bytecodeLength, ID3D11ClassLinkage* classLinkage,
+        ID3D11VertexShader** vertexShader) -> HRESULT;
+    inline constexpr std::size_t k_CreateVertexShaderSlot{ 12 };
+
+    // The constant buffer of the skinning palette of the vertex shaders of the game (cbuffer SkinningVS, float4 Nodes[210]) and the bytes of one of its matrices
+    // (float3x4, the translation in the fourth column).
+    inline constexpr std::uint32_t k_PaletteSlot{ 12 };
+    inline constexpr std::uint32_t k_PaletteRowBytes{ 48 };
+    inline constexpr std::uint32_t k_PaletteRowFloat4s{ 3 };
+
+    // A patched shader reads the palette as CB[4096]: a batch holds floor(4096 / step) instances. The palettes of the batches go into one ring buffer of
+    // k_InstanceRingBytes, bound by a window of 4096 float4 (VSSetConstantBuffers1), so a batch is no Map with discard of its own.
+    inline constexpr std::uint32_t k_InstancePaletteFloat4s{ 4096 };
+    inline constexpr std::uint32_t k_InstanceRingBytes{ 16u * 1024u * 1024u };
+    inline constexpr std::uint32_t k_ConstantAlignmentFloat4s{ 16 };
+
+    // The size in wu of the cells of the groups of instanced ghosts by default, and the largest one.
+    inline constexpr float k_InstanceCellSize{ 10.0f };
+    inline constexpr float k_MaxInstanceCellSize{ 1000.0f };
+
+    // The shaders of the game kept at most, in bytes of bytecode.
+    inline constexpr std::uint64_t k_ShaderBytecodeMaxBytes{ 64u * 1024u * 1024u };
+
+    // The palette writes of one draw kept while a group is open (Map with discard, then Unmap).
+    inline constexpr std::size_t k_MaxCapturedPalettes{ 32 };
+
+    // How a group of ghost objects is drawn: one by one by the engine, the first one by the engine while its draws are checked (the first frame of a definition),
+    // or the first one by the engine with each of its draws made one instanced draw of the whole group.
+    enum class InstanceMode : std::uint8_t
+    {
+        None,
+        Probe,
+        Instance
+    };
+
+    // What is known of a definition: not tried yet, its draws can be instanced, or they cannot (InstanceFallback says why).
+    enum class InstanceTagState : std::uint8_t
+    {
+        Unknown,
+        Works,
+        Fails
+    };
+
+    // Why a draw of the first object of a group was drawn alone (the others of the group miss that draw in that frame) or why a definition fails its check.
+    enum class InstanceFallback : std::uint8_t
+    {
+        None,
+        NoPaletteBinding,
+        NoPaletteBytes,
+        NoRowMatch,
+        NoBytecode,
+        PatchRefused,
+        DeviceRefused,
+        NoRingBuffer,
+        TooLarge,
+        Count
+    };
+
+    // One object of an open group: its palette (the bytes the engine wrote for it in the cache, header included) and its root.
+    struct InstanceMember
+    {
+        const std::vector<std::uint8_t>* Palette{ nullptr };
+        Vec3 Root{};
+    };
+
+    // Where the rows of the palette constant buffer of a draw are in the palette of its object: the byte offset of the first row and how many rows in a row
+    // match from there (the rows after them are taken from the first object, moved by the difference of the roots).
+    struct PaletteRowMatch
+    {
+        std::uint32_t Offset{ 0 };
+        std::uint32_t Rows{ 0 };
+    };
+
+    // The variant of a vertex shader that reads its palette by instance, or why there is none.
+    struct InstanceVariant
+    {
+        ID3D11VertexShader* Shader{ nullptr };
+        InstanceFallback Reason{ InstanceFallback::None };
+        bool IsNew{ false };
+        std::string Detail{};
+    };
+
+    // A palette write kept while a group is open: the buffer, the memory of its Map (until the Unmap) and the bytes copied at the Unmap.
+    struct InstanceCapture
+    {
+        ID3D11Resource* Resource{ nullptr };
+        void* Data{ nullptr };
+        std::uint32_t Size{ 0 };
+        std::vector<std::uint8_t> Bytes{};
+    };
+
+    // A variant made (or refused) for a shader of the game, a version of its bytecode and a step.
+    struct InstanceVariantEntry
+    {
+        ComPtr<ID3D11VertexShader> Shader{};
+        InstanceFallback Reason{ InstanceFallback::None };
+    };
+
+    // The cell of a group: the root of the object divided by the size of the cell, rounded down (a size of 0 puts every object in one cell).
+    struct InstanceCell
+    {
+        std::int32_t X{ 0 };
+        std::int32_t Y{ 0 };
+        std::int32_t Z{ 0 };
+
+        auto operator==(const InstanceCell&) const -> bool = default;
+    };
+
+    // The key of a group: objects of one definition, one team and one cell are drawn as one.
+    struct InstanceGroupKey
+    {
+        std::uint32_t DefinitionTag{ 0 };
+        std::uint8_t Team{ k_NoTeam };
+        InstanceCell Cell{};
+
+        auto operator==(const InstanceGroupKey&) const -> bool = default;
+    };
+
+    struct InstanceGroupKeyHash
+    {
+        auto operator()(const InstanceGroupKey& key) const noexcept -> std::size_t
+        {
+            std::uint64_t hash{ 1469598103934665603ull };
+            const auto mix = [&hash](std::uint64_t value)
+            {
+                hash ^= value;
+                hash *= 1099511628211ull;
+            };
+            mix(key.DefinitionTag);
+            mix(key.Team);
+            mix(static_cast<std::uint32_t>(key.Cell.X));
+            mix(static_cast<std::uint32_t>(key.Cell.Y));
+            mix(static_cast<std::uint32_t>(key.Cell.Z));
+            return static_cast<std::size_t>(hash);
+        }
+    };
+
+    // The instanced ghosts since the last read: the groups opened, their objects, the draws of the first objects made instanced and alone (by reason), the
+    // instanced draws and the objects they drew, the rows of palette moved from the first object, the definitions checked and the shaders kept.
+    struct GhostInstanceCounts
+    {
+        std::uint64_t Groups{ 0 };
+        std::uint64_t GroupObjects{ 0 };
+        std::uint64_t SingleObjects{ 0 };
+        std::uint64_t TemplateDraws{ 0 };
+        std::uint64_t InstancedDraws{ 0 };
+        std::uint64_t Batches{ 0 };
+        std::uint64_t InstancesDrawn{ 0 };
+        std::uint64_t MovedRows{ 0 };
+        std::uint64_t CopiedBytes{ 0 };
+        std::array<std::uint64_t, static_cast<std::size_t>(InstanceFallback::Count)> Fallbacks{};
+        std::uint32_t TagsWorking{ 0 };
+        std::uint32_t TagsFailing{ 0 };
+        std::uint32_t Variants{ 0 };
+        std::uint32_t VariantsRefused{ 0 };
+        std::uint32_t ShadersKept{ 0 };
+        std::uint32_t ShadersDropped{ 0 };
+        bool IsShaderHooked{ false };
+    };
 }

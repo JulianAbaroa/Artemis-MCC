@@ -2,6 +2,7 @@ export module Engine.Render.DrawCapture.System:InjectionService;
 
 import :GhostGpuMeter;
 import :GhostLod;
+import :GhostInstancing;
 
 import Common.Engine.Type;
 import Common.Log.System;
@@ -59,6 +60,9 @@ export namespace Engine::Render::DrawCapture::System
         using PreparedSlotKey = Engine::Render::DrawCapture::Type::PreparedSlotKey;
         using PosePart = Blam::Layout::Pose::Type::PosePart;
         using FakePalette = Engine::Render::DrawCapture::Type::FakePalette;
+        using InstanceGroupKey = Engine::Render::DrawCapture::Type::InstanceGroupKey;
+        using InstanceGroupKeyHash = Engine::Render::DrawCapture::Type::InstanceGroupKeyHash;
+        using InstanceMember = Engine::Render::DrawCapture::Type::InstanceMember;
         using EntryTemplate = Engine::Render::DrawCapture::Type::EntryTemplate;
         using GhostFrame = Engine::Render::DrawCapture::Type::GhostFrame;
         using TargetSources = Engine::Render::DrawCapture::Type::TargetSources;
@@ -207,6 +211,14 @@ export namespace Engine::Render::DrawCapture::System
         // The simplified meshes the far ghost objects are drawn with (GR0, own LOD).
         GhostLod m_GhostLod{};
 
+        // The groups of ghost objects drawn as one (R2a): the slots drawn in this pass, the slots of each group, the groups in the order of their first object,
+        // and the objects of the group being drawn.
+        GhostInstancing m_GhostInstancing{};
+        std::vector<std::uint32_t> m_VisibleSlots{};
+        std::unordered_map<InstanceGroupKey, std::vector<std::uint32_t>, InstanceGroupKeyHash> m_InstanceGroups{};
+        std::vector<InstanceGroupKey> m_InstanceOrder{};
+        std::vector<InstanceMember> m_InstanceMembers{};
+
 
         // The theater: the templates (by pointer, the models point at them), what each definition of a ghost object resolved to, the last frame of ghosts, what
         // it was counted from and what the count found.
@@ -239,6 +251,9 @@ export namespace Engine::Render::DrawCapture::System
         // Writes the draws of the ghosts drawn with each level of the own LOD since the last window, and one line per mesh made since then (its triangles and
         // the ones of each level, or why it was not simplified).
         auto LogGhostLod() -> void;
+
+        // Writes what the instanced ghosts did since the last window (groups, instanced draws, draws drawn alone and why) and one line per definition checked.
+        auto LogGhostInstancing() -> void;
 
 
         // return: The settings of the ghosts that change their times, as one line of text.
@@ -327,6 +342,9 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<Vec3> m_FakeRoots{};
         // What the object of each slot is, for the sample of the LOD (GR0 R0).
         std::vector<GhostSampleKind> m_FakeKinds{};
+        // The definition and the team of the object of each slot, for the groups of the instanced ghosts.
+        std::vector<std::uint32_t> m_FakeTags{};
+        std::vector<std::uint8_t> m_FakeTeams{};
 
         std::uint32_t m_FakeEntryFrame{ 0 };
         bool m_IsFakeObjectFaulted{ false };
