@@ -29,6 +29,9 @@ namespace
     using Engine::Render::DrawCapture::Type::k_ConstantAlignmentFloat4s;
     using Engine::Render::DrawCapture::Type::k_GhostLodLevels;
     using Engine::Render::DrawCapture::Type::k_InstancePaletteFloat4s;
+    using Engine::Render::DrawCapture::Type::k_MaxCompareDraws;
+    using Engine::Render::DrawCapture::Type::k_MaxDiagnosedRanges;
+    using Engine::Render::DrawCapture::Type::k_MaxDiagnosedRows;
     using Engine::Render::DrawCapture::Type::k_InstanceRingBytes;
     using Engine::Render::DrawCapture::Type::k_NoPaletteRow;
     using Engine::Render::DrawCapture::Type::k_PaletteMatricesOffset;
@@ -78,6 +81,70 @@ namespace
         {
             text += std::format("{}{:.5g}", index == 0 ? "" : " ", ReadFloat(bytes, offset + index * sizeof(float)));
         }
+    }
+
+    // The floats of the header of a palette (before its first matrix).
+    constexpr std::size_t k_HeaderFloats{ k_PaletteMatricesOffset / sizeof(float) };
+
+    // How far two floats of a row may be and still count as the same.
+    constexpr float k_RowTolerance{ 1.0e-3f };
+
+    // The most notes of the diagnosis of a group.
+    constexpr std::uint32_t k_MaxDiagNotes{ 2 };
+
+    auto RowText(std::span<const std::uint8_t> bytes, std::size_t row) -> std::string
+    {
+        std::string text{};
+        AppendFloats(text, bytes, row * k_PaletteRowBytes, k_PaletteRowFloats);
+        return text;
+    }
+
+    auto IsRowFound(const PaletteRowMatch& match, std::size_t row) -> bool
+    {
+        return row < match.Offsets.size() && match.Offsets[row] != k_NoPaletteRow;
+    }
+
+    // return: Whether two rows are the same (floats within the tolerance).
+    auto AreRowsClose(std::span<const std::uint8_t> first, std::span<const std::uint8_t> second, std::size_t row) -> bool
+    {
+        if (std::memcmp(first.data() + row * k_PaletteRowBytes, second.data() + row * k_PaletteRowBytes, k_PaletteRowBytes) == 0) return true;
+        for (std::size_t element{ 0 }; element < k_PaletteRowFloats; ++element)
+        {
+            const float difference{ std::fabs(ReadFloat(first, row * k_PaletteRowBytes + element * sizeof(float)) - ReadFloat(second, row * k_PaletteRowBytes + element * sizeof(float))) };
+            if (!(difference <= k_RowTolerance)) return false;
+        }
+        return true;
+    }
+
+    // return: The largest distance of R * transpose(R) to the identity, R the rotation of the row (0 for a rotation).
+    auto RotationError(std::span<const std::uint8_t> bytes, std::size_t row) -> float
+    {
+        std::array<float, 9> rotation{};
+        for (std::size_t element{ 0 }; element < rotation.size(); ++element) rotation[element] = ReadFloat(bytes, row * k_PaletteRowBytes + k_RowRotation[element] * sizeof(float));
+
+        float worst{ 0.0f };
+        for (std::size_t first{ 0 }; first < 3; ++first)
+        {
+            for (std::size_t second{ 0 }; second < 3; ++second)
+            {
+                float dot{ 0.0f };
+                for (std::size_t axis{ 0 }; axis < 3; ++axis) dot += rotation[first * 3 + axis] * rotation[second * 3 + axis];
+                const float error{ std::fabs(dot - (first == second ? 1.0f : 0.0f)) };
+                if (!std::isfinite(error)) return std::numeric_limits<float>::infinity();
+                worst = (std::max)(worst, error);
+            }
+        }
+        return worst;
+    }
+
+    // return: The first offset (steps of 4 bytes) where the row of the constants is in the palette, or "none".
+    auto FindAnywhere(std::span<const std::uint8_t> palette, std::span<const std::uint8_t> constants, std::size_t row) -> std::string
+    {
+        for (std::size_t offset{ 0 }; offset + k_PaletteRowBytes <= palette.size(); offset += sizeof(float))
+        {
+            if (std::memcmp(palette.data() + offset, constants.data() + row * k_PaletteRowBytes, k_PaletteRowBytes) == 0) return std::format("{}", offset);
+        }
+        return "none";
     }
 
     auto GetStore() -> Engine::Render::DrawCapture::System::ShaderBytecodeStore&
@@ -216,6 +283,20 @@ namespace Engine::Render::DrawCapture::System
         m_Lod = lod;
         m_Tag = definitionTag;
         m_Members.assign(members.begin(), members.end());
+        m_DrawIndex = 0;
+        m_DiagNotes = 0;
+        m_IsDiagGroup = false;
+        if (mode == InstanceMode::Probe || mode == InstanceMode::Instance)
+        {
+            // The first group of a definition is diagnosed at its Probe, and one per window while the log of timings is on.
+            const bool isNew{ mode == InstanceMode::Probe ? m_Diagnosed.insert(definitionTag).second : (m_IsDiagnosing && m_DiagnosedWindow.insert(definitionTag).second) };
+            m_IsDiagGroup = isNew && members.size() >= 2 && members[1].Palette != nullptr;
+            if (m_IsDiagGroup)
+            {
+                m_CompareDraws.clear();
+                m_IsComparePending = false;
+            }
+        }
         for (Engine::Render::DrawCapture::Type::InstanceCapture& capture : m_Captured)
         {
             capture.Resource = nullptr;
@@ -240,10 +321,16 @@ namespace Engine::Render::DrawCapture::System
         m_Members.clear();
         m_Level = 0;
         m_Lod = nullptr;
+        m_IsDiagGroup = false;
+        if (mode == InstanceMode::Compare) m_CompareDraws.clear();
         if (mode != InstanceMode::Probe) return false;
 
         // A group whose first object made no draw here (the engine left it out, or drew it another way) says nothing: the definition is checked again later.
-        if (m_ProbeDraws == 0 && m_ProbeReason == InstanceFallback::None) return false;
+        if (m_ProbeDraws == 0 && m_ProbeReason == InstanceFallback::None)
+        {
+            m_Diagnosed.erase(m_Tag);
+            return false;
+        }
 
         const bool isWorking{ m_ProbeReason == InstanceFallback::None && m_ProbeDraws > 0 };
         m_Tags[m_Tag] = isWorking ? InstanceTagState::Works : InstanceTagState::Fails;
@@ -306,7 +393,20 @@ namespace Engine::Render::DrawCapture::System
 
     auto GhostInstancing::TakeNotes() -> std::vector<std::string>
     {
+        m_DiagnosedWindow.clear();
         return std::exchange(m_Notes, {});
+    }
+
+    auto GhostInstancing::SetDiagnosing(bool isDiagnosing) -> void
+    {
+        m_IsDiagnosing = isDiagnosing;
+    }
+
+    auto GhostInstancing::TakeCompare(std::uint32_t definitionTag) -> bool
+    {
+        const bool isPending{ m_IsComparePending && m_CompareTag == definitionTag };
+        m_IsComparePending = false;
+        return isPending;
     }
 
     auto GhostInstancing::Release() -> void
@@ -394,6 +494,128 @@ namespace Engine::Render::DrawCapture::System
         const std::size_t tail{ rows * k_PaletteRowBytes };
         if (tail < constants.size()) std::memcpy(out.data() + tail, constants.data() + tail, constants.size() - tail);
         return moved;
+    }
+
+    auto GhostInstancing::DescribeUnmatchedRows(std::span<const std::uint8_t> constants, const PaletteRowMatch& match, std::span<const std::uint8_t> lead,
+        std::span<const std::uint8_t> member, const Vec3& delta) -> std::string
+    {
+        const std::size_t rows{ constants.size() / k_PaletteRowBytes };
+        std::vector<std::pair<std::size_t, std::size_t>> ranges{};
+        std::size_t missing{ 0 };
+        for (std::size_t row{ 0 }; row < rows; ++row)
+        {
+            if (IsRowFound(match, row)) continue;
+
+            ++missing;
+            if (!ranges.empty() && ranges.back().second + 1 == row) ranges.back().second = row;
+            else ranges.emplace_back(row, row);
+        }
+        if (missing == 0) return {};
+
+        std::string text{ std::format("constants {} bytes = {} rows + {} bytes, {} rows found in the palette and {} not found in {} ranges (", constants.size(), rows,
+            constants.size() % k_PaletteRowBytes, rows - missing, missing, ranges.size()) };
+        for (std::size_t range{ 0 }; range < ranges.size() && range < k_MaxDiagnosedRanges; ++range)
+        {
+            text += std::format("{}{}-{}", range == 0 ? "" : ", ", ranges[range].first, ranges[range].second);
+        }
+        text += std::format("{}), palette of the first object {} bytes, of the second {} bytes, header of the first [", ranges.size() > k_MaxDiagnosedRanges ? ", ..." : "", lead.size(), member.size());
+        AppendFloats(text, lead, 0, k_HeaderFloats);
+        text += "], header of the second [";
+        AppendFloats(text, member, 0, k_HeaderFloats);
+        text += "]";
+
+        std::vector<std::uint8_t> written(constants.size(), 0);
+        GhostInstancing::BuildMemberRows(constants, match, member, delta, written);
+        for (std::size_t range{ 0 }; range < ranges.size() && range < k_MaxDiagnosedRows; ++range)
+        {
+            const std::size_t row{ ranges[range].first };
+            text += std::format("; row {}: constants [{}], rotation error {:.3g}, those bytes in the palette of the first object at {}, of the second at {}, the second gets [{}]", row,
+                RowText(constants, row), RotationError(constants, row), FindAnywhere(lead, constants, row), FindAnywhere(member, constants, row), RowText(written, row));
+        }
+        return text;
+    }
+
+    auto GhostInstancing::DescribeMemberComparison(std::span<const std::uint8_t> lead, std::span<const std::uint8_t> real, const PaletteRowMatch& match,
+        std::span<const std::uint8_t> member, const Vec3& delta) -> std::string
+    {
+        if (lead.size() != real.size()) return std::format("the constants of the second object are {} bytes, those of the first {} bytes", real.size(), lead.size());
+
+        const std::size_t rows{ lead.size() / k_PaletteRowBytes };
+        std::vector<std::uint8_t> written(lead.size(), 0);
+        GhostInstancing::BuildMemberRows(lead, match, member, delta, written);
+
+        std::size_t wrongFound{ 0 };
+        std::size_t wrongMoved{ 0 };
+        std::size_t differFound{ 0 };
+        std::size_t differMoved{ 0 };
+        std::vector<std::size_t> firstWrong{};
+        for (std::size_t row{ 0 }; row < rows; ++row)
+        {
+            const bool isFound{ IsRowFound(match, row) };
+            if (!AreRowsClose(lead, real, row)) ++(isFound ? differFound : differMoved);
+            if (AreRowsClose(written, real, row)) continue;
+
+            ++(isFound ? wrongFound : wrongMoved);
+            if (firstWrong.size() < k_MaxDiagnosedRows) firstWrong.push_back(row);
+        }
+
+        const std::size_t tail{ rows * k_PaletteRowBytes };
+        const bool isTailSame{ std::memcmp(lead.data() + tail, real.data() + tail, lead.size() - tail) == 0 };
+        std::string text{ std::format("second object, root difference {:.3f} {:.3f} {:.3f}, {} rows: BuildMemberRows writes {} rows wrong (rows of the palette {}, moved rows {}), "
+            "the rows that differ from the first object {} (rows of the palette {}, moved rows {}), the tail of {} bytes is {}", delta.X, delta.Y, delta.Z, rows,
+            wrongFound + wrongMoved, wrongFound, wrongMoved, differFound + differMoved, differFound, differMoved, lead.size() - tail, isTailSame ? "the same" : "different") };
+        for (const std::size_t row : firstWrong)
+        {
+            text += std::format("; row {} ({}): real [{}], written [{}], first object [{}]", row, IsRowFound(match, row) ? "in the palette" : "moved", RowText(real, row),
+                RowText(written, row), RowText(lead, row));
+        }
+        return text;
+    }
+
+    auto GhostInstancing::DiagnoseLead(std::uint32_t drawIndex, std::span<const std::uint8_t> constants, const PaletteRowMatch& match) -> void
+    {
+        if (drawIndex < k_MaxCompareDraws)
+        {
+            if (m_CompareDraws.size() <= drawIndex) m_CompareDraws.resize(drawIndex + 1);
+            m_CompareDraws[drawIndex].assign(constants.begin(), constants.end());
+            m_IsComparePending = true;
+            m_CompareTag = m_Tag;
+        }
+
+        if (m_DiagNotes >= k_MaxDiagNotes || m_Notes.size() >= k_MaxInstanceNotes || m_Members.size() < 2 || m_Members[1].Palette == nullptr) return;
+
+        const Vec3 delta{ .X = m_Members[1].Root.X - m_Members[0].Root.X, .Y = m_Members[1].Root.Y - m_Members[0].Root.Y, .Z = m_Members[1].Root.Z - m_Members[0].Root.Z };
+        std::string text{ GhostInstancing::DescribeUnmatchedRows(constants, match, *m_Members[0].Palette, *m_Members[1].Palette, delta) };
+        if (text.empty()) return;
+
+        ++m_DiagNotes;
+        m_Notes.push_back(std::format("definition {:X} {} diagnosis, draw {} of a group of {}: {}", m_Tag, m_Mode == InstanceMode::Probe ? "probe" : "window", drawIndex, m_Members.size(), text));
+    }
+
+    auto GhostInstancing::CompareDraw(ID3D11DeviceContext* context) -> bool
+    {
+        const std::uint32_t drawIndex{ m_DrawIndex++ };
+        if (drawIndex >= m_CompareDraws.size() || m_CompareDraws[drawIndex].empty() || m_Members.size() < 2 || m_Members[0].Palette == nullptr || m_Members[1].Palette == nullptr) return false;
+
+        ComPtr<ID3D11DeviceContext1> context1{};
+        if (FAILED(context->QueryInterface(IID_PPV_ARGS(context1.GetAddressOf()))) || context1 == nullptr) return false;
+
+        ComPtr<ID3D11Buffer> bound{};
+        UINT firstConstant{ 0 };
+        UINT constantCount{ 0 };
+        context1->VSGetConstantBuffers1(k_PaletteSlot, 1, bound.GetAddressOf(), &firstConstant, &constantCount);
+        if (bound == nullptr) return false;
+
+        const std::vector<std::uint8_t>* real{ this->FindCaptured(bound.Get()) };
+        if (real == nullptr || m_Notes.size() >= k_MaxInstanceNotes || m_DiagNotes >= k_MaxDiagNotes + 1) return false;
+
+        // The first object is in members[1] here: its palette gives the rows, the second object (members[0]) is the one compared.
+        const std::vector<std::uint8_t>& lead{ m_CompareDraws[drawIndex] };
+        const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(lead, *m_Members[1].Palette) };
+        const Vec3 delta{ .X = m_Members[0].Root.X - m_Members[1].Root.X, .Y = m_Members[0].Root.Y - m_Members[1].Root.Y, .Z = m_Members[0].Root.Z - m_Members[1].Root.Z };
+        ++m_DiagNotes;
+        m_Notes.push_back(std::format("definition {:X} compare, draw {}: {}", m_Tag, drawIndex, GhostInstancing::DescribeMemberComparison(lead, *real, match, *m_Members[0].Palette, delta)));
+        return false;
     }
 
     auto GhostInstancing::ChooseBatch(std::uint32_t stepFloat4s) -> std::uint32_t
@@ -549,7 +771,10 @@ namespace Engine::Render::DrawCapture::System
 
     auto GhostInstancing::Draw(ID3D11DeviceContext* context, UINT indexCount, UINT startIndex, INT baseVertex) -> bool
     {
+        if (m_Mode == InstanceMode::Compare) return this->CompareDraw(context);
+
         ++m_Counts.TemplateDraws;
+        const std::uint32_t drawIndex{ m_DrawIndex++ };
 
         ComPtr<ID3D11DeviceContext1> context1{};
         if (FAILED(context->QueryInterface(IID_PPV_ARGS(context1.GetAddressOf()))) || context1 == nullptr)
@@ -571,6 +796,7 @@ namespace Engine::Render::DrawCapture::System
         const std::vector<std::uint8_t>& lead{ *m_Members.front().Palette };
         const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(*constants, lead) };
         const auto rows{ static_cast<std::uint32_t>(constants->size() / k_PaletteRowBytes) };
+        if (m_IsDiagGroup) this->DiagnoseLead(drawIndex, *constants, match);
         if (match.Rows == 0)
         {
             if (m_Dumped.insert(m_Tag).second && m_Notes.size() < k_MaxInstanceNotes)

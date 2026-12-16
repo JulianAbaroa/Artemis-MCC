@@ -126,6 +126,49 @@ TEST(GhostInstancingTests, AShorterPaletteMovesTheRowsItDoesNotHave)
     EXPECT_EQ(GhostInstancing::BuildMemberRows(constants, match, member, Vec3{}, small), 0u);
 }
 
+TEST(GhostInstancingTests, TheRowsNotFoundAreDescribedByRangesWithTheValuesTheSecondObjectGets)
+{
+    const std::vector<std::uint8_t> lead{ MakePalette(12, 0.5f) };
+    const std::vector<std::uint8_t> member{ MakePalette(12, 1000.0f) };
+    const std::vector<std::uint8_t> all{ MakeConstants(lead, 0, 6, 0) };
+    const PaletteRowMatch allMatch{ GhostInstancing::FindPaletteRows(all, lead) };
+    EXPECT_TRUE(GhostInstancing::DescribeUnmatchedRows(all, allMatch, lead, member, Vec3{}).empty());
+
+    const std::vector<std::uint8_t> constants{ MakeConstants(lead, 0, 6, 3) };
+    const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(constants, lead) };
+    const std::string text{ GhostInstancing::DescribeUnmatchedRows(constants, match, lead, member, Vec3{ .X = 1.0f }) };
+    EXPECT_NE(text.find("6 rows found in the palette and 3 not found in 1 ranges (6-8)"), std::string::npos) << text;
+    EXPECT_NE(text.find("row 6: constants ["), std::string::npos) << text;
+    EXPECT_NE(text.find("at none"), std::string::npos) << text;
+}
+
+TEST(GhostInstancingTests, TheComparisonCountsTheRowsTheSecondObjectGetsWrong)
+{
+    const std::vector<std::uint8_t> lead{ MakePalette(12, 0.5f) };
+    const std::vector<std::uint8_t> member{ MakePalette(12, 1000.0f) };
+    const std::vector<std::uint8_t> constants{ MakeConstants(lead, 0, 6, 2) };
+    const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(constants, lead) };
+    const Vec3 delta{ .X = 10.0f, .Y = -20.0f, .Z = 0.5f };
+
+    // The real constants of the second object: its palette rows, then the extra rows moved by the delta, except the last one (it keeps the value of the first).
+    std::vector<std::uint8_t> real(constants.size(), 0);
+    GhostInstancing::BuildMemberRows(constants, match, member, delta, real);
+    EXPECT_NE(GhostInstancing::DescribeMemberComparison(constants, real, match, member, delta).find("writes 0 rows wrong"), std::string::npos);
+
+    std::memcpy(real.data() + 7 * k_PaletteRowBytes, constants.data() + 7 * k_PaletteRowBytes, k_PaletteRowBytes);
+    const std::string text{ GhostInstancing::DescribeMemberComparison(constants, real, match, member, delta) };
+    EXPECT_NE(text.find("writes 1 rows wrong (rows of the palette 0, moved rows 1)"), std::string::npos) << text;
+    EXPECT_NE(text.find("row 7 (moved)"), std::string::npos) << text;
+
+    EXPECT_FALSE(GhostInstancing::DescribeMemberComparison(constants, std::span{ real }.first(real.size() - k_PaletteRowBytes), match, member, delta).empty());
+}
+
+TEST(GhostInstancingTests, ACompareIsOnlyAskedForAfterADiagnosedGroup)
+{
+    GhostInstancing instancing{};
+    EXPECT_FALSE(instancing.TakeCompare(0xABC));
+}
+
 TEST(GhostInstancingTests, ABatchHoldsTheInstancesThatFitIn4096Float4)
 {
     EXPECT_EQ(GhostInstancing::ChooseBatch(210), 19u);

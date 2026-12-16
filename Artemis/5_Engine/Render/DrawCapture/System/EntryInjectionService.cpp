@@ -1407,6 +1407,7 @@ namespace Engine::Render::DrawCapture::System
         // The instanced ghosts: the objects of one definition, team and cell are drawn as one, which needs their palettes in the shared slot.
         const bool isInstancing{ m_Store.IsInstancing() && this->IsRenderThread() && m_SharedPalette != k_NoPalette };
         const float cellSize{ m_Store.GetInstanceCellSize() };
+        m_GhostInstancing.SetDiagnosing(isInstancing && m_Store.IsLoggingTimings());
 
         // The level of the own LOD of an object from its effective distance (like the far parts), 0 when the own LOD is off.
         const auto levelOf = [&](std::size_t slot) -> std::uint8_t
@@ -1444,7 +1445,7 @@ namespace Engine::Render::DrawCapture::System
 
             const ModelDrawOptions options{ EntryInjectionService::BuildOptions(entry[k_EntryDrawFlagsOffset], flags, pass) };
             // The check of a definition (Probe) draws the full mesh.
-            const std::uint8_t level{ mode == InstanceMode::Probe ? std::uint8_t{ 0 } : levelOf(slot) };
+            const std::uint8_t level{ mode == InstanceMode::Probe || mode == InstanceMode::Compare ? std::uint8_t{ 0 } : levelOf(slot) };
 
             const bool isGrouped{ mode != InstanceMode::None };
             const bool isScoped{ !isGrouped && lodCamera };
@@ -1457,6 +1458,17 @@ namespace Engine::Render::DrawCapture::System
             ++m_Status.ModelCalls;
             ++drawn;
             return isWorking;
+        };
+
+        // The diagnosis of the palette rows: after the first object of a group diagnosed was drawn, its second object is drawn by the engine too, with the order of
+        // the two swapped, so GhostInstancing compares the real constants of the second with those kept from the first. The image does not change (same pose).
+        const auto compareSecond = [&](const std::vector<std::uint32_t>& group, std::uint32_t definitionTag)
+        {
+            if (!m_GhostInstancing.TakeCompare(definitionTag)) return;
+
+            std::swap(m_InstanceMembers[0], m_InstanceMembers[1]);
+            drawSlot(group[1], InstanceMode::Compare, m_InstanceMembers);
+            std::swap(m_InstanceMembers[0], m_InstanceMembers[1]);
         };
 
         m_VisibleSlots.clear();
@@ -1518,12 +1530,14 @@ namespace Engine::Render::DrawCapture::System
                 if (state == InstanceTagState::Unknown)
                 {
                     drawSlot(group.front(), InstanceMode::Probe, m_InstanceMembers);
+                    compareSecond(group, key.DefinitionTag);
                     for (std::size_t index{ 1 }; index < group.size(); ++index) drawSlot(group[index], InstanceMode::None, {});
                     singles += group.size();
                     continue;
                 }
 
                 drawSlot(group.front(), InstanceMode::Instance, m_InstanceMembers);
+                compareSecond(group, key.DefinitionTag);
                 drawn += static_cast<std::uint32_t>(group.size() - 1);
                 m_GhostInstancing.CountGroup(group.size(), key.Level);
             }

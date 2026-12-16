@@ -1374,13 +1374,20 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::size_t k_MaxCapturedPalettes{ 32 };
 
     // How a group of ghost objects is drawn: one by one by the engine, the first one by the engine while its draws are checked (the first frame of a definition),
-    // or the first one by the engine with each of its draws made one instanced draw of the whole group.
+    // the first one by the engine with each of its draws made one instanced draw of the whole group, or (Compare, diagnosis only) the first one by the engine
+    // while its constants are compared with those kept from the draws of the other object that opened the group before (nothing is instanced or counted).
     enum class InstanceMode : std::uint8_t
     {
         None,
         Probe,
-        Instance
+        Instance,
+        Compare
     };
+
+    // The most draws of a group whose constants are kept for a Compare, and the most rows and ranges the diagnosis of a draw writes.
+    inline constexpr std::size_t k_MaxCompareDraws{ 64 };
+    inline constexpr std::size_t k_MaxDiagnosedRanges{ 8 };
+    inline constexpr std::size_t k_MaxDiagnosedRows{ 3 };
 
     // What is known of a definition: not tried yet, its draws can be instanced, or they cannot (InstanceFallback says why).
     enum class InstanceTagState : std::uint8_t

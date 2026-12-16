@@ -102,6 +102,14 @@ export namespace Engine::Render::DrawCapture::System
         // param lod: The own LOD to take the meshes from, or null.
         auto Begin(InstanceMode mode, std::uint32_t definitionTag, std::span<const InstanceMember> members, std::uint8_t level, GhostLod* lod) -> void;
 
+        // Turns on the diagnosis of the groups drawn instanced (the Probe of a definition always diagnoses): the first draw of a group of two or more objects
+        // writes a note with the rows of its constants that are not in its palette, and the second object is drawn by the engine in a Compare group.
+        auto SetDiagnosing(bool isDiagnosing) -> void;
+
+        // return: Whether the group just closed for the definition kept the constants of its draws for a Compare (the caller draws its second object in a group
+        // of Compare with the second object first and the first object second). Takes the request.
+        auto TakeCompare(std::uint32_t definitionTag) -> bool;
+
         // Closes the group. After a Probe, notes whether the definition works (a Probe that saw no draw leaves it unknown).
         // return: For a Probe, whether every draw of the first object can be instanced (and there was one). False otherwise.
         auto End() -> bool;
@@ -151,6 +159,18 @@ export namespace Engine::Render::DrawCapture::System
         // one of the palette there.
         static auto DescribeRowMismatch(std::span<const std::uint8_t> constants, std::span<const std::uint8_t> palette, const Vec3& root) -> std::string;
 
+        // return: The rows of the constants of a draw that are not in the palette of the first object, for the log: how many and where (ranges), the sizes and
+        // the header of both palettes and, for the first rows not found, their floats, how far their rotation is from a rotation, where those bytes are in either
+        // palette (any offset), and what BuildMemberRows writes for the second object. Empty when every row is found.
+        static auto DescribeUnmatchedRows(std::span<const std::uint8_t> constants, const PaletteRowMatch& match, std::span<const std::uint8_t> lead,
+            std::span<const std::uint8_t> member, const Vec3& delta) -> std::string;
+
+        // return: How BuildMemberRows does against the real constants of the second object (the same draw): the rows it writes wrong (found in the palette or moved),
+        // the rows that differ between both objects, and the first wrong rows with the real, the written and the first object values. Empty when the sizes differ.
+        // param delta: Root of the second object minus the root of the first.
+        static auto DescribeMemberComparison(std::span<const std::uint8_t> lead, std::span<const std::uint8_t> real, const PaletteRowMatch& match,
+            std::span<const std::uint8_t> member, const Vec3& delta) -> std::string;
+
     private:
         InstanceMode m_Mode{ InstanceMode::None };
         std::uint32_t m_Tag{ 0 };
@@ -168,6 +188,19 @@ export namespace Engine::Render::DrawCapture::System
         std::string m_ProbeDetail{};
         std::uint32_t m_ProbeRows{ 0 };
         std::uint32_t m_ProbeMatchedRows{ 0 };
+
+        // The diagnosis: whether the open group diagnoses (its second object has a palette and the definition was not diagnosed yet), the index of the next draw
+        // of the group, the notes it wrote, the constants kept per draw for a Compare (the empty ones are draws that had none) and whether one waits for it.
+        bool m_IsDiagnosing{ false };
+        bool m_IsDiagGroup{ false };
+        bool m_IsComparePending{ false };
+        std::uint32_t m_DrawIndex{ 0 };
+        std::uint32_t m_DiagNotes{ 0 };
+        std::uint32_t m_CompareTag{ 0 };
+        std::vector<std::vector<std::uint8_t>> m_CompareDraws{};
+        // The definitions diagnosed at their Probe, and in this window.
+        std::unordered_set<std::uint32_t> m_Diagnosed{};
+        std::unordered_set<std::uint32_t> m_DiagnosedWindow{};
 
         std::unordered_map<std::uint32_t, InstanceTagState> m_Tags{};
         // The definitions whose rows not found were already written to the log.
@@ -188,6 +221,13 @@ export namespace Engine::Render::DrawCapture::System
 
         // return: The variant of the shader for the step (made the first time), or the reason there is none.
         auto GetVariant(ID3D11Device* device, ID3D11VertexShader* original, std::uint32_t step, std::string& detail) -> InstanceVariant;
+
+        // Keeps the constants of a draw of the first object and writes the note of its rows not found (the diagnosis).
+        auto DiagnoseLead(std::uint32_t drawIndex, std::span<const std::uint8_t> constants, const PaletteRowMatch& match) -> void;
+
+        // The draw of a Compare group: compares its constants (the second object) with the ones kept for the same draw. Never instances, never fails the definition.
+        // return: false (the engine draws it).
+        auto CompareDraw(ID3D11DeviceContext* context) -> bool;
 
         auto Draw(ID3D11DeviceContext* context, UINT indexCount, UINT startIndex, INT baseVertex) -> bool;
         auto Fail(InstanceFallback reason, std::string detail) -> bool;
