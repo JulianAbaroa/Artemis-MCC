@@ -329,7 +329,8 @@ namespace Engine::Render::DrawCapture::System
         if (rows == 0 || palette.size() < k_PaletteRowBytes) return PaletteRowMatch{};
 
         PaletteRowMatch best{};
-        for (std::size_t offset{ 0 }; offset + k_PaletteRowBytes <= palette.size(); offset += k_Float4Bytes)
+        // 4 byte steps: the rows of the palette start after its header of 0x48 bytes, which is not a multiple of 16.
+        for (std::size_t offset{ 0 }; offset + k_PaletteRowBytes <= palette.size(); offset += sizeof(float))
         {
             if (std::memcmp(palette.data() + offset, constants.data(), k_PaletteRowBytes) != 0) continue;
 

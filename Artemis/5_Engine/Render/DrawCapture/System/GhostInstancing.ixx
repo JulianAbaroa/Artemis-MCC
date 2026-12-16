@@ -123,7 +123,7 @@ export namespace Engine::Render::DrawCapture::System
         // return: The cell of a root (a size of 0 or less gives the same cell to every root).
         static auto MakeCell(const Vec3& root, float size) -> InstanceCell;
 
-        // return: Where the rows of the palette constant buffer are in the palette of the object: the offset (16 byte steps) where the first row is and the most
+        // return: Where the rows of the palette constant buffer are in the palette of the object: the offset (4 byte steps) where the first row is and the most
         // rows in a row that match from there. No rows when the first row is nowhere.
         static auto FindPaletteRows(std::span<const std::uint8_t> constants, std::span<const std::uint8_t> palette) -> PaletteRowMatch;
 
