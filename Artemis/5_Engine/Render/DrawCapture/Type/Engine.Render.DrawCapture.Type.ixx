@@ -1269,9 +1269,9 @@ export namespace Engine::Render::DrawCapture::Type
     // the engine.
     struct GhostLodLimits
     {
-        float Half{ 15.0f };
-        float Fifth{ 35.0f };
-        float Twelfth{ 70.0f };
+        float Half{ 10.0f };
+        float Fifth{ 15.0f };
+        float Twelfth{ 20.0f };
     };
 
     // What one draw of the engine became: its triangles and the ones of each level with the error meshoptimizer took (a share of the size of the part), or why
@@ -1374,20 +1374,13 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::size_t k_MaxCapturedPalettes{ 32 };
 
     // How a group of ghost objects is drawn: one by one by the engine, the first one by the engine while its draws are checked (the first frame of a definition),
-    // the first one by the engine with each of its draws made one instanced draw of the whole group, or (Compare, diagnosis only) the first one by the engine
-    // while its constants are compared with those kept from the draws of the other object that opened the group before (nothing is instanced or counted).
+    // or the first one by the engine with each of its draws made one instanced draw of the whole group.
     enum class InstanceMode : std::uint8_t
     {
         None,
         Probe,
-        Instance,
-        Compare
+        Instance
     };
-
-    // The most draws of a group whose constants are kept for a Compare, and the most rows and ranges the diagnosis of a draw writes.
-    inline constexpr std::size_t k_MaxCompareDraws{ 64 };
-    inline constexpr std::size_t k_MaxDiagnosedRanges{ 8 };
-    inline constexpr std::size_t k_MaxDiagnosedRows{ 3 };
 
     // What is known of a definition: not tried yet, its draws can be instanced, or they cannot (InstanceFallback says why).
     enum class InstanceTagState : std::uint8_t
@@ -1412,48 +1405,13 @@ export namespace Engine::Render::DrawCapture::Type
         Count
     };
 
-    // One object of an open group: its palette (the bytes the engine wrote for it in the cache, header included), its root, its team and its slot (the last two
-    // are for the logs of the diagnosis).
+    // One object of an open group: its palette (the bytes the engine wrote for it in the cache, header included), its root, its team and its slot.
     struct InstanceMember
     {
         const std::vector<std::uint8_t>* Palette{ nullptr };
         Vec3 Root{};
         std::uint8_t Team{ k_NoTeam };
         std::uint32_t Slot{ 0 };
-    };
-
-    // Where a buffer of a draw is bound: the constant buffers of the vertex and pixel stages, and the vertex buffers of the input assembler.
-    enum class BoundStage : std::uint8_t
-    {
-        Vertex,
-        Pixel,
-        Input
-    };
-
-    // The slots a snapshot of a draw looks at, and the most bytes it keeps of a buffer.
-    inline constexpr std::size_t k_SnapshotConstantSlots{ 14 };
-    inline constexpr std::size_t k_SnapshotInputSlots{ 8 };
-    inline constexpr std::size_t k_SnapshotViewSlots{ 16 };
-    inline constexpr std::size_t k_MaxSnapshotWindow{ 32768 };
-
-    // A buffer bound for a draw: its stage and slot, its identity (never called through), the first constant (in float4) or the offset (in bytes) it is bound
-    // from, the stride of a vertex buffer, and the bytes the engine wrote for it (the window the draw reads) when they were seen (IsCaptured).
-    struct BoundBuffer
-    {
-        BoundStage Stage{ BoundStage::Vertex };
-        std::uint8_t Slot{ 0 };
-        const void* Resource{ nullptr };
-        std::uint32_t First{ 0 };
-        std::uint32_t Stride{ 0 };
-        bool IsCaptured{ false };
-        std::vector<std::uint8_t> Bytes{};
-    };
-
-    // Everything a draw binds that can carry the team color: its buffers and the shader resource views of the pixel stage (identity only).
-    struct DrawSnapshot
-    {
-        std::vector<BoundBuffer> Buffers{};
-        std::array<const void*, k_SnapshotViewSlots> Views{};
     };
 
     // Where the rows of the palette constant buffer of a draw are in the palette of its object: the byte offset of each row (k_NoPaletteRow when it is
@@ -1574,85 +1532,6 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<std::uint8_t> Levels{};
         std::vector<std::uint32_t> Singles{};
         std::vector<GhostPlanGroup> Groups{};
-    };
-
-    // The team color seen at the draws of the ghost objects (GR3 B0 2): how the engine drew the object (alone, the first of a group, or the check of a definition).
-    enum class ColorWatchMode : std::uint8_t
-    {
-        Alone,
-        First,
-        Probe
-    };
-
-    // One object whose PS cb0 was not the color of its team.
-    struct ColorWatchExample
-    {
-        std::uint32_t Slot{ 0 };
-        ColorWatchMode Mode{ ColorWatchMode::Alone };
-        bool IsColorPass{ false };
-        std::uint8_t Team{ k_NoTeam };
-        std::array<float, 6> Rows{};
-        std::uint32_t PreviousSlot{ 0 };
-        std::uint8_t PreviousTeam{ k_NoTeam };
-        bool IsWrittenDuringDraw{ false };
-        bool IsWrittenSincePrevious{ false };
-    };
-
-    // A buffer seen as PS cb0 at the draws of the ghost objects: the last bytes written to it, the write being made, its size and the number of its last write.
-    struct ColorWatchBuffer
-    {
-        std::vector<std::uint8_t> Bytes{};
-        const void* Pending{ nullptr };
-        std::uint32_t Size{ 0 };
-        std::uint64_t LastWrite{ 0 };
-    };
-
-    // The ghost object being drawn (or the one drawn before): what its draws showed of its PS cb0.
-    struct ColorWatchObject
-    {
-        std::uint32_t Slot{ 0 };
-        std::uint8_t Team{ k_NoTeam };
-        ColorWatchMode Mode{ ColorWatchMode::Alone };
-        bool IsColorPass{ false };
-        std::uint64_t BeginWrites{ 0 };
-        bool IsEvaluated{ false };
-        bool IsMatching{ false };
-        bool IsOtherTeam{ false };
-        bool IsWithoutBytes{ false };
-        std::uint64_t FirstWrite{ 0 };
-        std::array<float, 6> FirstRows{};
-    };
-
-    // What the draws of the ghost objects bound as PS cb0 since the last read.
-    struct ColorWatchCounts
-    {
-        std::uint32_t Objects{ 0 };
-        std::uint32_t Evaluated{ 0 };
-        std::uint32_t Wrong{ 0 };
-        std::uint32_t WrongOtherTeam{ 0 };
-        std::uint32_t WrongNoWrite{ 0 };
-        std::uint32_t NoWrite{ 0 };
-        std::uint32_t WrittenDuring{ 0 };
-        std::uint32_t NoBytes{ 0 };
-        std::uint32_t NoBuffer{ 0 };
-        std::uint32_t Unmeasured{ 0 };
-        std::uint32_t Buffers{ 0 };
-        std::vector<ColorWatchExample> Examples{};
-    };
-
-    inline constexpr std::size_t k_MaxColorWatchExamples{ 5 };
-
-    // What a later pass of a frame would have decided differently from the list of the frame (only counted while the times are logged).
-    struct GhostPlanDifferences
-    {
-        std::uint32_t Frames{ 0 };
-        std::uint32_t Passes{ 0 };
-        std::uint32_t PassesDiffering{ 0 };
-        std::uint32_t Slots{ 0 };
-        std::uint32_t Culling{ 0 };
-        std::uint32_t Level{ 0 };
-        std::uint32_t Group{ 0 };
-        std::uint32_t First{ 0 };
     };
 
     // The instanced ghosts since the last read: the groups opened, their objects, the draws of the first objects made instanced and alone (by reason), the

@@ -41,9 +41,6 @@ namespace Engine::Render::DrawCapture::Hook
     {
         DrawContextDetour* self{ s_Instance.load(std::memory_order_relaxed) };
 
-        // The team color of the ghost draws (only while the times are logged).
-        GhostInstancing::WatchDraw(context);
-
         // The instanced ghosts: inside the draws of the first object of a group, the draw is made for the whole group (only on the thread that opened it).
         if (GhostInstancing::TryDraw(context, indexCount, startIndex, baseVertex)) return;
 
@@ -164,7 +161,6 @@ namespace Engine::Render::DrawCapture::Hook
         }
 
         RenderStore::HookScope scope{ self->m_RenderStore };
-        GhostInstancing::OnUpdate(resource, dstBox, srcData);
         if (self->m_DrawCaptureStore.GetMode() != DrawCaptureMode::None) self->m_DrawCaptureService.OnUpdateSubresource(context, resource, dstSubresource, dstBox, srcData);
         original(context, resource, dstSubresource, dstBox, srcData, srcRowPitch, srcDepthPitch);
     }
@@ -182,7 +178,6 @@ namespace Engine::Render::DrawCapture::Hook
         }
 
         RenderStore::HookScope scope{ self->m_RenderStore };
-        if ((copyFlags & D3D11_COPY_NO_OVERWRITE) == 0) GhostInstancing::OnUpdate(resource, dstBox, srcData);
         if (self->m_DrawCaptureStore.GetMode() != DrawCaptureMode::None)
         {
             self->m_DrawCaptureService.OnUpdateSubresource(context, resource, dstSubresource, dstBox, srcData, (copyFlags & D3D11_COPY_NO_OVERWRITE) != 0);

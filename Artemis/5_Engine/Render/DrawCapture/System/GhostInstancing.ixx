@@ -65,12 +65,7 @@ export namespace Engine::Render::DrawCapture::System
         using DrawIndexedFunction = Engine::Render::DrawCapture::Type::DrawIndexedFunction;
         using GhostInstanceCounts = Engine::Render::DrawCapture::Type::GhostInstanceCounts;
         using InstanceCell = Engine::Render::DrawCapture::Type::InstanceCell;
-        using ColorWatchBuffer = Engine::Render::DrawCapture::Type::ColorWatchBuffer;
-        using ColorWatchCounts = Engine::Render::DrawCapture::Type::ColorWatchCounts;
-        using ColorWatchObject = Engine::Render::DrawCapture::Type::ColorWatchObject;
-        using ColorWatchMode = Engine::Render::DrawCapture::Type::ColorWatchMode;
         using GhostFramePlan = Engine::Render::DrawCapture::Type::GhostFramePlan;
-        using GhostPlanDifferences = Engine::Render::DrawCapture::Type::GhostPlanDifferences;
         using GhostPlanSlot = Engine::Render::DrawCapture::Type::GhostPlanSlot;
         using InstanceFallback = Engine::Render::DrawCapture::Type::InstanceFallback;
         using InstanceMember = Engine::Render::DrawCapture::Type::InstanceMember;
@@ -79,8 +74,6 @@ export namespace Engine::Render::DrawCapture::System
         using InstanceVariant = Engine::Render::DrawCapture::Type::InstanceVariant;
         using PaletteRowMatch = Engine::Render::DrawCapture::Type::PaletteRowMatch;
         using Vec3 = Common::Math::Type::Vec3;
-        using BoundStage = Engine::Render::DrawCapture::Type::BoundStage;
-        using DrawSnapshot = Engine::Render::DrawCapture::Type::DrawSnapshot;
         using InstanceCapture = Engine::Render::DrawCapture::Type::InstanceCapture;
         using InstanceVariantEntry = Engine::Render::DrawCapture::Type::InstanceVariantEntry;
 
@@ -97,26 +90,9 @@ export namespace Engine::Render::DrawCapture::System
         // Whether the hook of CreateVertexShader is installed.
         static auto SetShaderHooked(bool isHooked) -> void;
 
-        // The Map and Unmap detours call them (Map after the original, Unmap before it): inside an open group, the writes of a constant buffer are kept.
+        // The Map and Unmap detours call them (Map after the original, Unmap before it): inside an open group, the writes of a constant buffer with a discard are kept.
         static auto OnMap(ID3D11Resource* resource, D3D11_MAP mapType, HRESULT result, void* data) -> void;
         static auto OnUnmap(ID3D11Resource* resource) -> void;
-
-        // The UpdateSubresource and UpdateSubresource1 detours call it before the original: inside a group that keeps every buffer, a write of a buffer is kept.
-        static auto OnUpdate(ID3D11Resource* resource, const D3D11_BOX* box, const void* data) -> void;
-
-        // The team color of the ghost draws (GR3 B0 2, only while the times are logged): the Map, Unmap and Update detours keep the last bytes written to the buffers seen as
-        // PS cb0 at the draws of the ghost objects, and the DrawIndexed detour calls WatchDraw before anything else.
-        static auto WatchDraw(ID3D11DeviceContext* context) -> void;
-
-        // Turns the watch on or off for this thread (the render thread).
-        auto SetWatching(bool isWatching) -> void;
-
-        // Opens and closes the draws of one ghost object (not of a Compare): its slot, team (k_NoTeam when unknown) and how it is drawn.
-        auto WatchBegin(std::uint32_t slot, std::uint8_t team, ColorWatchMode mode, bool isColorPass) -> void;
-        auto WatchEnd() -> void;
-
-        // return: What the watch saw since the last call. Forgets it.
-        auto TakeWatch() -> ColorWatchCounts;
 
         // The DrawIndexed detour calls it first: inside a group of Instance, draws the whole group instanced. Inside a group of Probe, checks the draw.
         // return: Whether the draw was made here (the original must not run then).
@@ -127,14 +103,6 @@ export namespace Engine::Render::DrawCapture::System
         // uses the simplified mesh of that level from lod, and a draw whose mesh cannot be had is drawn with the mesh of the engine, without failing the definition.
         // param lod: The own LOD to take the meshes from, or null.
         auto Begin(InstanceMode mode, std::uint32_t definitionTag, std::span<const InstanceMember> members, std::uint8_t level, GhostLod* lod) -> void;
-
-        // Turns on the diagnosis of the groups drawn instanced (the Probe of a definition always diagnoses): the first draw of a group of two or more objects
-        // writes a note with the rows of its constants that are not in its palette, and the second object is drawn by the engine in a Compare group.
-        auto SetDiagnosing(bool isDiagnosing) -> void;
-
-        // return: Whether the group just closed for the definition kept the constants of its draws for a Compare (the caller draws its second object in a group
-        // of Compare with the second object first and the first object second). Takes the request.
-        auto TakeCompare(std::uint32_t definitionTag) -> bool;
 
         // Closes the group. After a Probe, notes whether the definition works (a Probe that saw no draw leaves it unknown).
         // return: For a Probe, whether every draw of the first object can be instanced (and there was one). False otherwise.
@@ -166,10 +134,6 @@ export namespace Engine::Render::DrawCapture::System
         // object, each one drawn as plan.IsInstancing and the state of its definition say). The state of a definition is read here, once for the frame.
         static auto BuildPlan(GhostFramePlan& plan, const std::function<InstanceTagState(std::uint32_t)>& stateOf) -> void;
 
-        // Counts what a later pass would have decided differently from the list of the frame: the objects seen or not, their level, their group and the first
-        // object of their group (an object counts once, for the first reason).
-        static auto CompareSlots(std::span<const GhostPlanSlot> planned, std::span<const GhostPlanSlot> now, GhostPlanDifferences& totals) -> void;
-
         // return: Where each row of the palette constant buffer is in the palette of the object (at its nodes, after the header), the offset of the first row and the rows found.
         // No rows when none is anywhere.
         static auto FindPaletteRows(std::span<const std::uint8_t> constants, std::span<const std::uint8_t> palette) -> PaletteRowMatch;
@@ -186,29 +150,6 @@ export namespace Engine::Render::DrawCapture::System
 
         // return: A short text for the reason ("no palette rows found").
         static auto DescribeFallback(InstanceFallback reason) -> std::string_view;
-
-        // return: A text for the log when the rows of a draw are not in the palette of its object: the root of the object, the first rows of the constants
-        // and the start of the palette (as floats), and for the first row of the constants the place of the palette nearest in its rotation, read by rows
-        // (float3x4) and read by columns (float4x3, the translation last), with how much the rotation differs and the translation of the constants minus the
-        // one of the palette there.
-        static auto DescribeRowMismatch(std::span<const std::uint8_t> constants, std::span<const std::uint8_t> palette, const Vec3& root) -> std::string;
-
-        // return: What differs between two draws of the same model of two objects, for the log: for each buffer bound in both (stage, slot) whose bytes were seen
-        // in both, how many rows of 16 bytes differ and the first two (floats and hex). Also the buffers bound in only one, the ones bound to another buffer whose bytes
-        // were not seen, the offsets that differ, the equal ones, and the slots of the pixel stage with another view.
-        static auto DescribeBufferDifferences(const DrawSnapshot& first, const DrawSnapshot& second) -> std::string;
-
-        // return: The rows of the constants of a draw that are not in the palette of the first object, for the log: how many and where (ranges), the sizes and
-        // the header of both palettes and, for the first rows not found, their floats, how far their rotation is from a rotation, where those bytes are in either
-        // palette (any offset), and what BuildMemberRows writes for the second object. Empty when every row is found.
-        static auto DescribeUnmatchedRows(std::span<const std::uint8_t> constants, const PaletteRowMatch& match, std::span<const std::uint8_t> lead,
-            std::span<const std::uint8_t> member) -> std::string;
-
-        // return: How BuildMemberRows does against the real constants of the second object (the same draw): the rows it writes wrong (found in the palette or moved),
-        // the rows that differ between both objects, and the first wrong rows with the real, the written and the first object values. Empty when the sizes differ.
-        // param delta: Root of the second object minus the root of the first.
-        static auto DescribeMemberComparison(std::span<const std::uint8_t> lead, std::span<const std::uint8_t> real, const PaletteRowMatch& match,
-            std::span<const std::uint8_t> member, const Vec3& delta) -> std::string;
 
     private:
         InstanceMode m_Mode{ InstanceMode::None };
@@ -228,45 +169,10 @@ export namespace Engine::Render::DrawCapture::System
         std::uint32_t m_ProbeRows{ 0 };
         std::uint32_t m_ProbeMatchedRows{ 0 };
 
-        // The diagnosis: whether the open group diagnoses (its second object has a palette and the definition was not diagnosed yet), the index of the next draw
-        // of the group, the notes it wrote, the constants kept per draw for a Compare (the empty ones are draws that had none) and whether one waits for it.
-        bool m_IsDiagnosing{ false };
-        bool m_IsDiagGroup{ false };
-        bool m_IsComparePending{ false };
-        std::uint32_t m_DrawIndex{ 0 };
-        std::uint32_t m_DiagNotes{ 0 };
-        std::uint32_t m_CompareTag{ 0 };
-        std::vector<std::vector<std::uint8_t>> m_CompareDraws{};
-        std::vector<DrawSnapshot> m_LeadSnapshots{};
-        // Whether the open group keeps every buffer written (a group of the diagnosis or a Compare), not only the constant buffers written with a discard.
-        bool m_IsCaptureAll{ false };
-        // The definitions diagnosed at their Probe, and in this window.
-        std::unordered_set<std::uint32_t> m_Diagnosed{};
-        std::unordered_set<std::uint32_t> m_DiagnosedWindow{};
-
         std::unordered_map<std::uint32_t, InstanceTagState> m_Tags{};
-        // The definitions whose rows not found were already written to the log.
-        std::unordered_set<std::uint32_t> m_Dumped{};
         std::map<std::tuple<std::uintptr_t, std::uint32_t, std::uint32_t>, InstanceVariantEntry> m_Variants{};
         std::vector<std::string> m_Notes{};
         GhostInstanceCounts m_Counts{};
-        std::vector<std::uint8_t> m_Scratch{};
-
-        // The watch of the team color: the buffers seen as PS cb0 with the last bytes written to them, the writes counted, the object open, the one before it and the totals.
-        std::unordered_map<const void*, ColorWatchBuffer> m_WatchBuffers{};
-        std::uint64_t m_WriteCount{ 0 };
-        bool m_IsWatchOpen{ false };
-        ColorWatchObject m_WatchObject{};
-        std::optional<ColorWatchObject> m_WatchPrevious{};
-        std::uint64_t m_WatchPreviousEnd{ 0 };
-        ColorWatchCounts m_WatchCounts{};
-
-        static auto WatchMapped(ID3D11Resource* resource, D3D11_MAP mapType, HRESULT result, void* data) -> void;
-        static auto WatchUnmapped(ID3D11Resource* resource) -> void;
-        static auto WatchUpdated(ID3D11Resource* resource, const D3D11_BOX* box, const void* data) -> void;
-
-        // Looks at the PS cb0 bound at a draw of the open object.
-        auto CheckColor(ID3D11DeviceContext* context) -> void;
 
         // The ring of palettes: the buffer, its size in float4 and the next free float4.
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_Ring{};
@@ -280,18 +186,8 @@ export namespace Engine::Render::DrawCapture::System
         // return: The variant of the shader for the step (made the first time), or the reason there is none.
         auto GetVariant(ID3D11Device* device, ID3D11VertexShader* original, std::uint32_t step, std::string& detail) -> InstanceVariant;
 
-        // Keeps the constants and the snapshot of a draw of the first object and writes the note of its rows not found (the diagnosis).
-        auto DiagnoseLead(ID3D11DeviceContext1* context, std::uint32_t drawIndex, std::span<const std::uint8_t> constants, const PaletteRowMatch& match) -> void;
-
-        // return: What the draw binds now (the buffers with the bytes seen of them, and the views of the pixel stage).
-        auto TakeSnapshot(ID3D11DeviceContext1* context) const -> DrawSnapshot;
-
         // return: The capture slot of a resource (a new one takes the next, the oldest goes when all are used).
         auto AcquireCapture(ID3D11Resource* resource) -> InstanceCapture&;
-
-        // The draw of a Compare group: compares its constants (the second object) with the ones kept for the same draw. Never instances, never fails the definition.
-        // return: false (the engine draws it).
-        auto CompareDraw(ID3D11DeviceContext* context) -> bool;
 
         auto Draw(ID3D11DeviceContext* context, UINT indexCount, UINT startIndex, INT baseVertex) -> bool;
         auto Fail(InstanceFallback reason, std::string detail) -> bool;

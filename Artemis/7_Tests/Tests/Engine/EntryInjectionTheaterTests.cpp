@@ -350,6 +350,18 @@ TEST(EntryInjectionTheater, TheOwnLodLevelFollowsTheDistance)
     EXPECT_EQ(GhostLod::ChooseLevel(400.0f, limits), 3);
 }
 
+TEST(EntryInjectionTheater, TheOwnLodLevelsStartAt10And15And20WorldUnitsByDefault)
+{
+    const GhostLodLimits limits{};
+    EXPECT_EQ(limits.Half, 10.0f);
+    EXPECT_EQ(limits.Fifth, 15.0f);
+    EXPECT_EQ(limits.Twelfth, 20.0f);
+    EXPECT_EQ(GhostLod::ChooseLevel(9.9f, limits), 0);
+    EXPECT_EQ(GhostLod::ChooseLevel(10.0f, limits), 1);
+    EXPECT_EQ(GhostLod::ChooseLevel(15.0f, limits), 2);
+    EXPECT_EQ(GhostLod::ChooseLevel(20.0f, limits), 3);
+}
+
 TEST(EntryInjectionTheater, AStripBecomesAListWithItsWindingAndWithoutTheDegenerateTriangles)
 {
     // Two strips joined by repeated indices: 0 1 2 3, then 3 4 (degenerate), then 4 5 6.

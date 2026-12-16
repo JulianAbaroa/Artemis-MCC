@@ -27,11 +27,8 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostInstanceCounts;
     using Engine::Render::DrawCapture::Type::GhostLodCounts;
     using Engine::Render::DrawCapture::Type::InstanceFallback;
-    using Engine::Render::DrawCapture::Type::ColorWatchCounts;
-    using Engine::Render::DrawCapture::Type::ColorWatchMode;
     using Engine::Render::DrawCapture::Type::GhostFramePlan;
     using Engine::Render::DrawCapture::Type::GhostGroupAction;
-    using Engine::Render::DrawCapture::Type::GhostPlanDifferences;
     using Engine::Render::DrawCapture::Type::GhostPlanGroup;
     using Engine::Render::DrawCapture::Type::GhostPlanSlot;
     using Engine::Render::DrawCapture::Type::InstanceGroupKey;
@@ -86,7 +83,6 @@ namespace
     using Engine::Render::DrawCapture::Type::TeamColor;
     using Engine::Render::DrawCapture::Type::DatumSource;
     using Engine::Render::DrawCapture::Type::SavedDatum;
-    using Engine::Render::DrawCapture::Type::k_NoTeam;
     using Engine::Render::DrawCapture::Type::k_SavedDatumFile;
     using Engine::Render::DrawCapture::Type::k_SavedDatumMagic;
     using Engine::Render::DrawCapture::Type::k_SavedDatumVersion;
@@ -283,33 +279,6 @@ namespace
         write(k_DataArrayUsedBitsOffset, reinterpret_cast<std::uintptr_t>(bits));
     }
 
-    // How a slot was got in this frame, for the audit of the team colors.
-    constexpr std::uint8_t k_SlotReused{ 1 };
-    constexpr std::uint8_t k_SlotBuilt{ 2 };
-
-    // The team the change colors of a datum belong to: the first change color that has the color of a measured team gives its team, k_NoTeam when none has.
-    auto TeamOfChangeColors(const std::vector<std::uint8_t>& copy) -> std::uint8_t
-    {
-        std::int16_t colorSize{ 0 };
-        std::int16_t colorOffset{ 0 };
-        if (copy.size() < ObjeOffset::k_Block188Size + sizeof(colorSize) || copy.size() < ObjeOffset::k_Block188Offset + sizeof(colorOffset)) return k_NoTeam;
-
-        std::memcpy(&colorSize, copy.data() + ObjeOffset::k_Block188Size, sizeof(colorSize));
-        std::memcpy(&colorOffset, copy.data() + ObjeOffset::k_Block188Offset, sizeof(colorOffset));
-        if (colorSize <= 0 || colorOffset <= 0 || static_cast<std::size_t>(colorOffset) + colorSize > copy.size()) return k_NoTeam;
-
-        for (std::size_t offset{ 0 }; offset + k_ChangeColorBytes <= static_cast<std::size_t>(colorSize); offset += k_ChangeColorBytes)
-        {
-            std::array<float, 3> color{};
-            std::memcpy(color.data(), copy.data() + colorOffset + offset, sizeof(color));
-            for (const TeamColor& known : k_TeamColors)
-            {
-                if (std::abs(known.Rgb[0] - color[0]) <= k_ChangeColorTolerance && std::abs(known.Rgb[1] - color[1]) <= k_ChangeColorTolerance &&
-                    std::abs(known.Rgb[2] - color[2]) <= k_ChangeColorTolerance) return known.Team;
-            }
-        }
-        return k_NoTeam;
-    }
 }
 
 namespace Engine::Render::DrawCapture::System
@@ -501,7 +470,6 @@ namespace Engine::Render::DrawCapture::System
             m_Averages = EntryInjectionService::AverageTimings(m_TimingSum);
             m_TimingSum = EntryInjectionTimings{};
             m_TimingWindowStart = now;
-            m_IsTeamAuditPending = true;
 
             if (m_Store.IsLoggingTimings() && m_Averages.Frames > 0) this->LogTimings();
         }
@@ -590,26 +558,6 @@ namespace Engine::Render::DrawCapture::System
             fallbacks.empty() ? "none" : fallbacks);
 
         for (const std::string& note : m_GhostInstancing.TakeNotes()) m_Log.Message("[EntryInjectionService] INFO: Instanced ghosts, {}.", note);
-
-        const ColorWatchCounts watch{ m_GhostInstancing.TakeWatch() };
-        std::string examples{};
-        for (const auto& example : watch.Examples)
-        {
-            examples += std::format("{}[slot {}, {}, {} pass, team {}, color seen {:.5f} {:.5f} {:.5f} / {:.5f} {:.5f} {:.5f}, object drawn before: slot {} team {}, PS cb0 written during its draw: {}, written since the object before: {}]",
-                examples.empty() ? "" : " ", example.Slot, example.Mode == ColorWatchMode::Alone ? "alone" : example.Mode == ColorWatchMode::First ? "first of a group" : "probe",
-                example.IsColorPass ? "color" : "albedo", example.Team, example.Rows[0], example.Rows[1], example.Rows[2], example.Rows[3], example.Rows[4], example.Rows[5],
-                example.PreviousSlot, example.PreviousTeam, example.IsWrittenDuringDraw ? "yes" : "no", example.IsWrittenSincePrevious ? "yes" : "no");
-        }
-        m_Log.Message("[EntryInjectionService] INFO: Team color at the draws of the ghost objects in this window (PS cb0, Instancing {}): {} objects drawn in the albedo and color passes, "
-            "{} evaluated, {} with a color that is not their team ({} of them the color of the other team, {} of them with no write of PS cb0 since the object drawn before), {} evaluated "
-            "with no write of PS cb0 since the object drawn before, {} evaluated with a write during their own draw, {} with no bytes seen of their PS cb0, {} with no 64 byte PS cb0, {} of a team "
-            "with no measured color, {} PS cb0 buffers seen; examples: {}.", m_Store.IsInstancing() ? "on" : "off", watch.Objects, watch.Evaluated, watch.Wrong, watch.WrongOtherTeam,
-            watch.WrongNoWrite, watch.NoWrite, watch.WrittenDuring, watch.NoBytes, watch.NoBuffer, watch.Unmeasured, watch.Buffers, examples.empty() ? "none" : examples);
-
-        const GhostPlanDifferences plan{ std::exchange(m_PlanDifferences, GhostPlanDifferences{}) };
-        m_Log.Message("[EntryInjectionService] INFO: List of the ghosts per frame in this window: {} frames decided once; {} later passes compared with it, {} of them would have decided "
-            "differently; objects that would differ (of {} compared): seen or not {}, level of the own LOD {}, group {}, first object of the group {}.", plan.Frames, plan.Passes,
-            plan.PassesDiffering, plan.Slots, plan.Culling, plan.Level, plan.Group, plan.First);
     }
 
     auto EntryInjectionService::FormatSettings() const -> std::string
@@ -947,8 +895,6 @@ namespace Engine::Render::DrawCapture::System
         m_PreviousEntries.clear();
         m_PreparedSlots.clear();
         m_SlotHalfRate.clear();
-        m_SlotGhost.clear();
-        m_SlotOrigin.clear();
         m_FramePlan.IsBuilt = false;
         m_FakeRoots.clear();
         m_FakeEntryFrame = 0;
@@ -1252,7 +1198,6 @@ namespace Engine::Render::DrawCapture::System
         std::vector<const GhostObject*> objects{};
         std::vector<float> distances{};
         m_SlotHalfRate.clear();
-        m_SlotGhost.clear();
         for (std::size_t ghostIndex{ 0 }; ghostIndex < m_GhostFrame.Ghosts.size(); ++ghostIndex)
         {
             const GhostPose& ghost{ m_GhostFrame.Ghosts[ghostIndex] };
@@ -1277,7 +1222,6 @@ namespace Engine::Render::DrawCapture::System
                 if (objects.size() >= k_MaxFakeObjects) continue;
                 objects.push_back(&object);
                 m_SlotHalfRate.push_back(halfRate);
-                m_SlotGhost.push_back(static_cast<std::uint32_t>(ghostIndex));
             }
         }
 
@@ -1291,7 +1235,6 @@ namespace Engine::Render::DrawCapture::System
             m_FakeTeams[slot] = objects[slot]->Team;
         }
         m_FakeEntries.assign(objects.size() * k_RenderEntryStride, 0);
-        m_SlotOrigin.assign(objects.size(), 0);
 
         // A far part keeps its slot: it is not built nor prepared and its entry stays empty, so the slots of the other objects (and the block of render state
         // of the pool each one keeps) do not move when an object crosses its limit.
@@ -1322,16 +1265,11 @@ namespace Engine::Render::DrawCapture::System
                 std::memcpy(m_FakeEntries.data() + offset, m_PreviousEntries.data() + offset, k_RenderEntryStride);
                 m_FakeRoots[slot] = m_PreparedSlots[slot].Key.Root;
                 sharedBytes = (std::max)(sharedBytes, static_cast<std::uint32_t>(m_FakePalettes[slot].Bytes.size()));
-                m_SlotOrigin[slot] = k_SlotReused;
                 ++reusedCount;
                 continue;
             }
 
-            if (this->BuildFakeObject(slot, *objects[slot]))
-            {
-                m_SlotOrigin[slot] = k_SlotBuilt;
-                slots.push_back(slot);
-            }
+            if (this->BuildFakeObject(slot, *objects[slot])) slots.push_back(slot);
         }
         m_Status.ReusedObjects = reusedCount;
         m_Status.DroppedObjects = droppedCount;
@@ -1457,42 +1395,6 @@ namespace Engine::Render::DrawCapture::System
         return EntryInjectionService::FormatCodeBytes(reinterpret_cast<std::uintptr_t>(copy.data() + colorOffset), static_cast<std::size_t>(colorSize));
     }
 
-    auto EntryInjectionService::AuditTeamColors() -> void
-    {
-        std::size_t groups{ 0 };
-        std::size_t members{ 0 };
-        std::size_t differing{ 0 };
-        std::size_t wrongTeam{ 0 };
-        std::string examples{};
-        std::size_t listed{ 0 };
-        for (const GhostPlanGroup& group : m_FramePlan.Groups)
-        {
-            ++groups;
-            const std::string leadColors{ EntryInjectionService::FormatChangeColors(m_FakeDatums[group.Slots.front()]) };
-            for (const std::uint32_t slot : group.Slots)
-            {
-                ++members;
-                const std::uint8_t colorTeam{ TeamOfChangeColors(m_FakeDatums[slot]) };
-                const bool isDifferent{ EntryInjectionService::FormatChangeColors(m_FakeDatums[slot]) != leadColors };
-                const bool isWrongTeam{ colorTeam != m_FakeTeams[slot] };
-                if (isDifferent) ++differing;
-                if (isWrongTeam) ++wrongTeam;
-                if ((isDifferent || isWrongTeam) && listed < 3)
-                {
-                    const std::uint8_t origin{ slot < m_SlotOrigin.size() ? m_SlotOrigin[slot] : std::uint8_t{ 0 } };
-                    examples += std::format("{}[slot {}, ghost {}, key team {}, team of its colors {}, {}, {}{}]", listed == 0 ? "" : " ", slot,
-                        slot < m_SlotGhost.size() ? m_SlotGhost[slot] : 0u, m_FakeTeams[slot], colorTeam, (origin & k_SlotReused) != 0 ? "reused by the half rate this frame" : "not reused this frame",
-                        (origin & k_SlotBuilt) != 0 ? "prepared this frame" : "not prepared this frame", isDifferent ? ", colors differ from the first of its group" : "");
-                    ++listed;
-                }
-            }
-        }
-
-        m_Log.Message("[EntryInjectionService] INFO: Team colors of the frame list {}: {} groups checked, {} members checked, {} members whose change colors differ from the first of "
-            "their group, {} members whose team of the key does not match the team of their change colors; first examples: {}.", m_Frame, groups, members, differing, wrongTeam,
-            examples.empty() ? "none" : examples);
-    }
-
     auto EntryInjectionService::DrawFakeObjects(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags) -> void
     {
         if (m_FakeEntryFrame != m_Frame) this->PrepareFakeObjects(module);
@@ -1546,7 +1448,7 @@ namespace Engine::Render::DrawCapture::System
         };
 
         // The list of the frame: decided once, by the first pass of the frame that draws ghosts. The later passes (color) draw exactly that list, so an object at a
-        // border (seen, level, group) is the same in every pass. What a later pass would have decided differently is counted while the times are logged.
+        // border (seen, level, group) is the same in every pass.
         const bool isPlanning{ !m_FramePlan.IsBuilt || m_FramePlan.Frame != m_Frame };
         if (isPlanning)
         {
@@ -1561,26 +1463,11 @@ namespace Engine::Render::DrawCapture::System
             GhostInstancing::BuildPlan(m_FramePlan, [&](std::uint32_t tag) { return m_GhostInstancing.GetState(tag); });
             m_FramePlan.Frame = m_Frame;
             m_FramePlan.IsBuilt = true;
-            ++m_PlanDifferences.Frames;
-            if (m_IsTeamAuditPending && m_FramePlan.IsInstancing && m_Store.IsLoggingTimings())
-            {
-                m_IsTeamAuditPending = false;
-                this->AuditTeamColors();
-            }
-        }
-        else if (m_Store.IsLoggingTimings())
-        {
-            const std::optional<GameCamera> nowCamera{ m_GameCamera.Read() };
-            decideSlots(nowCamera, m_FramePlan.IsUsingLod ? nowCamera : std::nullopt, m_FramePlan.LodLimits, m_FramePlan.CellSize, m_PlanScratch);
-            GhostInstancing::CompareSlots(m_FramePlan.Slots, m_PlanScratch, m_PlanDifferences);
         }
 
         const GhostFramePlan& plan{ m_FramePlan };
         const std::uint32_t culled{ plan.Culled };
         const bool isInstancing{ plan.IsInstancing };
-        m_GhostInstancing.SetDiagnosing(isInstancing && m_Store.IsLoggingTimings());
-        const bool isWatching{ injectionPass && m_Store.IsLoggingTimings() && this->IsRenderThread() };
-        m_GhostInstancing.SetWatching(isWatching);
         const auto planLevel = [&](std::size_t slot) -> std::uint8_t { return slot < plan.Levels.size() ? plan.Levels[slot] : std::uint8_t{ 0 }; };
 
         // Draws one object with the engine. In a group (Probe or Instance) its draws go to GhostInstancing, which takes the level from here, and the scope of
@@ -1608,72 +1495,20 @@ namespace Engine::Render::DrawCapture::System
             WriteValue<float>(scale + sizeof(float), ReadValue<float>(renderState + k_RenderStateScaleOffset + sizeof(float)));
 
             const ModelDrawOptions options{ EntryInjectionService::BuildOptions(entry[k_EntryDrawFlagsOffset], flags, pass) };
-            // The check of a definition (Probe) draws the full mesh. A Compare draw is made by the engine on top of the instanced draw of the same object, so it
-            // takes the level of its object (its own scope of the own LOD): two meshes of different levels in the same place flashed.
+            // The check of a definition (Probe) draws the full mesh.
             const std::uint8_t level{ mode == InstanceMode::Probe ? std::uint8_t{ 0 } : planLevel(slot) };
 
             const bool isGrouped{ mode != InstanceMode::None };
-            const bool isScoped{ (!isGrouped || mode == InstanceMode::Compare) && m_PlanLodCamera };
+            const bool isScoped{ !isGrouped && m_PlanLodCamera };
             if (isScoped) m_GhostLod.Begin(level);
-            if (isGrouped) m_GhostInstancing.Begin(mode, m_FakeTags[slot], members, mode == InstanceMode::Compare ? std::uint8_t{ 0 } : level, &m_GhostLod);
-            const bool isWatched{ isWatching && mode != InstanceMode::Compare };
-            if (isWatched)
-            {
-                m_GhostInstancing.WatchBegin(static_cast<std::uint32_t>(slot), m_FakeTeams[slot], mode == InstanceMode::Probe ? ColorWatchMode::Probe : mode == InstanceMode::Instance ? ColorWatchMode::First : ColorWatchMode::Alone, pass == k_ColorPass);
-            }
+            if (isGrouped) m_GhostInstancing.Begin(mode, m_FakeTags[slot], members, level, &m_GhostLod);
             renderModel(entry, &options, 0, flags, static_cast<std::int32_t>(pass), k_ModelRenderExtra);
-            if (isWatched) m_GhostInstancing.WatchEnd();
             const bool isWorking{ isGrouped && m_GhostInstancing.End() };
             if (isScoped) m_GhostLod.End();
 
             ++m_Status.ModelCalls;
             ++drawn;
             return isWorking;
-        };
-
-        // The diagnosis of the palette rows and of the team color: after the first object of a group diagnosed was drawn, its second object (same team) and, when
-        // one is visible, an object of the same definition of the other team are drawn by the engine too, each in a Compare group with the pair in the order
-        // (compared, first), so GhostInstancing compares what the draws bind with what was kept from the first object. The image does not change (same pose).
-        const auto compareSecond = [&](const std::vector<std::uint32_t>& group, std::uint32_t definitionTag)
-        {
-            if (!m_GhostInstancing.TakeCompare(definitionTag)) return;
-
-            const std::uint32_t leadSlot{ group.front() };
-            std::optional<std::uint32_t> otherTeamSlot{};
-            for (const std::uint32_t slot : plan.Visible)
-            {
-                if (m_FakeTags[slot] != definitionTag || m_FakeTeams[slot] == m_FakeTeams[leadSlot] || m_FakePalettes[slot].Bytes.empty()) continue;
-
-                otherTeamSlot = slot;
-                break;
-            }
-
-            const auto describe = [&](std::uint32_t slot) -> std::string
-            {
-                const std::string colors{ EntryInjectionService::FormatChangeColors(m_FakeDatums[slot]) };
-                return std::format("slot {} team {} change colors [{}]", slot, m_FakeTeams[slot], colors.empty() ? "none" : colors);
-            };
-            const std::string leadColors{ EntryInjectionService::FormatChangeColors(m_FakeDatums[leadSlot]) };
-            const auto compareColors = [&](std::uint32_t slot) -> std::string
-            {
-                return EntryInjectionService::FormatChangeColors(m_FakeDatums[slot]) == leadColors ? "the same change colors as the first" : "different change colors than the first";
-            };
-            m_Log.Message("[EntryInjectionService] INFO: Team colors of definition {:X}: group team {}, first object {}; second object {}, {}; {}.", definitionTag,
-                m_FakeTeams[leadSlot], describe(leadSlot), describe(group[1]), compareColors(group[1]),
-                otherTeamSlot ? std::format("object of the other team {}, {}", describe(*otherTeamSlot), compareColors(*otherTeamSlot)) : std::string{ "no object of the other team is visible" });
-
-            std::swap(m_InstanceMembers[0], m_InstanceMembers[1]);
-            drawSlot(group[1], InstanceMode::Compare, m_InstanceMembers);
-            std::swap(m_InstanceMembers[0], m_InstanceMembers[1]);
-
-            if (!otherTeamSlot) return;
-
-            const auto memberOf = [&](std::uint32_t slot) -> InstanceMember
-            {
-                return InstanceMember{ .Palette = &m_FakePalettes[slot].Bytes, .Root = m_FakeRoots[slot], .Team = m_FakeTeams[slot], .Slot = slot };
-            };
-            const std::array<InstanceMember, 2> pair{ memberOf(*otherTeamSlot), memberOf(leadSlot) };
-            drawSlot(*otherTeamSlot, InstanceMode::Compare, pair);
         };
 
         if (!isInstancing)
@@ -1703,14 +1538,12 @@ namespace Engine::Render::DrawCapture::System
                 if (planned.Action == GhostGroupAction::Probe)
                 {
                     drawSlot(group.front(), InstanceMode::Probe, m_InstanceMembers);
-                    compareSecond(group, planned.Key.DefinitionTag);
                     for (std::size_t index{ 1 }; index < group.size(); ++index) drawSlot(group[index], InstanceMode::None, {});
                     singles += group.size();
                     continue;
                 }
 
                 drawSlot(group.front(), InstanceMode::Instance, m_InstanceMembers);
-                compareSecond(group, planned.Key.DefinitionTag);
                 drawn += static_cast<std::uint32_t>(group.size() - 1);
                 m_GhostInstancing.CountGroup(group.size(), planned.Key.Level);
             }
