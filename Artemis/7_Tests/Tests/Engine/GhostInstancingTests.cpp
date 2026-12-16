@@ -188,3 +188,20 @@ TEST(GhostInstancingTests, AGroupWithNoDrawFailsItsCheckAndADefinitionStartsUnkn
     EXPECT_EQ(instancing.TakeNotes().size(), 1u);
     EXPECT_EQ(instancing.TakeCounts().TagsFailing, 1u);
 }
+
+TEST(GhostInstancingTests, RowsNotFoundAreWrittenWithTheNearestRowReadByColumns)
+{
+    // A palette with its node kept by columns (float4x3), and constants by rows whose translation is moved by 10 20 30.
+    constexpr std::size_t k_Header{ 0x48 };
+    const std::array<float, k_RowFloats> columns{ 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 100.0f, 200.0f, 300.0f };
+    const std::array<float, k_RowFloats> rows{ 1.0f, 4.0f, 7.0f, 110.0f, 2.0f, 5.0f, 8.0f, 220.0f, 3.0f, 6.0f, 9.0f, 330.0f };
+    std::vector<std::uint8_t> palette(k_Header + k_PaletteRowBytes, 0);
+    std::memcpy(palette.data() + k_Header, columns.data(), k_PaletteRowBytes);
+    std::vector<std::uint8_t> constants(k_PaletteRowBytes, 0);
+    std::memcpy(constants.data(), rows.data(), k_PaletteRowBytes);
+
+    EXPECT_EQ(GhostInstancing::FindPaletteRows(constants, palette).Rows, 0u);
+    const std::string text{ GhostInstancing::DescribeRowMismatch(constants, palette, Vec3{ .X = 1.0f, .Y = 2.0f, .Z = 3.0f }) };
+    EXPECT_NE(text.find("read by columns: offset 72, rotation differs by 0, translation minus the palette 10.000 20.000 30.000"), std::string::npos) << text;
+    EXPECT_NE(text.find("root 1.000 2.000 3.000"), std::string::npos) << text;
+}

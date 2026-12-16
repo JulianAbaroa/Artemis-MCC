@@ -140,6 +140,12 @@ export namespace Engine::Render::DrawCapture::System
         // return: A short text for the reason ("no palette rows found").
         static auto DescribeFallback(InstanceFallback reason) -> std::string_view;
 
+        // return: A text for the log when the rows of a draw are not in the palette of its object: the root of the object, the first rows of the constants
+        // and the start of the palette (as floats), and for the first row of the constants the place of the palette nearest in its rotation, read by rows
+        // (float3x4) and read by columns (float4x3, the translation last), with how much the rotation differs and the translation of the constants minus the
+        // one of the palette there.
+        static auto DescribeRowMismatch(std::span<const std::uint8_t> constants, std::span<const std::uint8_t> palette, const Vec3& root) -> std::string;
+
     private:
         InstanceMode m_Mode{ InstanceMode::None };
         std::uint32_t m_Tag{ 0 };
@@ -156,6 +162,8 @@ export namespace Engine::Render::DrawCapture::System
         std::uint32_t m_ProbeMatchedRows{ 0 };
 
         std::unordered_map<std::uint32_t, InstanceTagState> m_Tags{};
+        // The definitions whose rows not found were already written to the log.
+        std::unordered_set<std::uint32_t> m_Dumped{};
         std::map<std::tuple<std::uintptr_t, std::uint32_t, std::uint32_t>, InstanceVariantEntry> m_Variants{};
         std::vector<std::string> m_Notes{};
         GhostInstanceCounts m_Counts{};

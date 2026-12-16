@@ -51,6 +51,31 @@ namespace
     // The floats of the translation in a row of the palette (the fourth column of a float3x4).
     constexpr std::array<std::size_t, 3> k_TranslationFloats{ 3, 7, 11 };
 
+    constexpr std::size_t k_PaletteRowFloats{ k_PaletteRowBytes / sizeof(float) };
+
+    // The floats of the start of a palette written when its rows are not found (its header and the first rows).
+    constexpr std::size_t k_DumpPaletteFloats{ 54 };
+
+    // The rotation of a row read by rows, in the order of a float3x4, and the same elements read by columns (a float4x3).
+    constexpr std::array<std::size_t, 9> k_RowRotation{ 0, 1, 2, 4, 5, 6, 8, 9, 10 };
+    constexpr std::array<std::size_t, 9> k_ColumnRotation{ 0, 3, 6, 1, 4, 7, 2, 5, 8 };
+    constexpr std::array<std::size_t, 3> k_ColumnTranslation{ 9, 10, 11 };
+
+    auto ReadFloat(std::span<const std::uint8_t> bytes, std::size_t offset) -> float
+    {
+        float value{ 0.0f };
+        if (offset + sizeof(float) <= bytes.size()) std::memcpy(&value, bytes.data() + offset, sizeof(float));
+        return value;
+    }
+
+    auto AppendFloats(std::string& text, std::span<const std::uint8_t> bytes, std::size_t offset, std::size_t count) -> void
+    {
+        for (std::size_t index{ 0 }; index < count && offset + (index + 1) * sizeof(float) <= bytes.size(); ++index)
+        {
+            text += std::format("{}{:.5g}", index == 0 ? "" : " ", ReadFloat(bytes, offset + index * sizeof(float)));
+        }
+    }
+
     auto GetStore() -> Engine::Render::DrawCapture::System::ShaderBytecodeStore&
     {
         static Engine::Render::DrawCapture::System::ShaderBytecodeStore store{};
@@ -278,6 +303,7 @@ namespace Engine::Render::DrawCapture::System
         m_RingNext = 0;
         m_Variants.clear();
         m_Tags.clear();
+        m_Dumped.clear();
         m_Device = nullptr;
     }
 
@@ -369,6 +395,54 @@ namespace Engine::Render::DrawCapture::System
         case InstanceFallback::TooLarge: return "the palette is larger than one instance can read";
         default: return "unknown";
         }
+    }
+
+    auto GhostInstancing::DescribeRowMismatch(std::span<const std::uint8_t> constants, std::span<const std::uint8_t> palette, const Vec3& root) -> std::string
+    {
+        std::string text{ std::format("root {:.3f} {:.3f} {:.3f}, constants of {} bytes, rows 0 to 2:", root.X, root.Y, root.Z, constants.size()) };
+        for (std::size_t row{ 0 }; row < 3 && (row + 1) * k_PaletteRowBytes <= constants.size(); ++row)
+        {
+            text += " [";
+            AppendFloats(text, constants, row * k_PaletteRowBytes, k_PaletteRowFloats);
+            text += "]";
+        }
+        text += std::format(", palette of {} bytes, its first {} floats: [", palette.size(), k_DumpPaletteFloats);
+        AppendFloats(text, palette, 0, k_DumpPaletteFloats);
+        text += "]";
+        if (constants.size() < k_PaletteRowBytes) return text;
+
+        // The place of the palette (4 byte steps) whose rotation is nearest to the one of the first row, the elements read through rotation.
+        const auto describeNearest = [&](const std::array<std::size_t, 9>& rotation, const std::array<std::size_t, 3>& translation) -> std::string
+        {
+            const float infinity{ std::numeric_limits<float>::infinity() };
+            float best{ infinity };
+            std::size_t bestOffset{ 0 };
+            for (std::size_t offset{ 0 }; offset + k_PaletteRowBytes <= palette.size(); offset += sizeof(float))
+            {
+                float worst{ 0.0f };
+                for (std::size_t element{ 0 }; element < rotation.size(); ++element)
+                {
+                    const float difference{ std::fabs(ReadFloat(palette, offset + rotation[element] * sizeof(float)) - ReadFloat(constants, k_RowRotation[element] * sizeof(float))) };
+                    worst = std::isfinite(difference) ? (std::max)(worst, difference) : infinity;
+                }
+                if (worst < best)
+                {
+                    best = worst;
+                    bestOffset = offset;
+                }
+            }
+            if (!std::isfinite(best)) return "none";
+
+            const auto moved = [&](std::size_t axis) -> float
+            {
+                return ReadFloat(constants, k_TranslationFloats[axis] * sizeof(float)) - ReadFloat(palette, bestOffset + translation[axis] * sizeof(float));
+            };
+            return std::format("offset {}, rotation differs by {:.5g}, translation minus the palette {:.3f} {:.3f} {:.3f}", bestOffset, best, moved(0), moved(1), moved(2));
+        };
+
+        text += std::format(", nearest to row 0 read by rows: {}, read by columns: {}", describeNearest(k_RowRotation, k_TranslationFloats),
+            describeNearest(k_ColumnRotation, k_ColumnTranslation));
+        return text;
     }
 
     auto GhostInstancing::FindCaptured(ID3D11Resource* resource) const -> const std::vector<std::uint8_t>*
@@ -475,7 +549,14 @@ namespace Engine::Render::DrawCapture::System
         const std::vector<std::uint8_t>& lead{ *m_Members.front().Palette };
         const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(*constants, lead) };
         const auto rows{ static_cast<std::uint32_t>(constants->size() / k_PaletteRowBytes) };
-        if (match.Rows == 0) return this->Fail(InstanceFallback::NoRowMatch, std::format("{} rows, palette of {} bytes", rows, lead.size()));
+        if (match.Rows == 0)
+        {
+            if (m_Dumped.insert(m_Tag).second && m_Notes.size() < k_MaxInstanceNotes)
+            {
+                m_Notes.push_back(std::format("definition {:X} rows not found, {}", m_Tag, GhostInstancing::DescribeRowMismatch(*constants, lead, m_Members.front().Root)));
+            }
+            return this->Fail(InstanceFallback::NoRowMatch, std::format("{} rows, palette of {} bytes", rows, lead.size()));
+        }
 
         const auto step{ static_cast<std::uint32_t>((constants->size() + k_Float4Bytes - 1) / k_Float4Bytes) };
         const std::uint32_t batch{ GhostInstancing::ChooseBatch(step) };
