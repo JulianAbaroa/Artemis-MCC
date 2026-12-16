@@ -1343,6 +1343,7 @@ export namespace Engine::Render::DrawCapture::Type
     {
         std::array<std::uint64_t, k_GhostLodLevels + 1> Asked{};
         std::array<std::uint64_t, k_GhostLodLevels + 1> Swapped{};
+        std::uint64_t OneTriangle{ 0 };
         std::uint32_t Meshes{ 0 };
         std::uint32_t Failures{ 0 };
     };

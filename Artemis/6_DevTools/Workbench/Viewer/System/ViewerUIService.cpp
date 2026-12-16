@@ -1178,6 +1178,12 @@ namespace DevTools::Workbench::Viewer::System
             ImGui::TextDisabled("simplified meshes: %u, parts that could not be simplified: %u (see the log)", status.LodMeshes, status.LodFailures);
         }
 
+        bool isDrawingOneTriangle{ m_EntryInjectionStore.IsDrawingOneTriangle() };
+        if (ImGui::Checkbox("One triangle per ghost draw (test)", &isDrawingOneTriangle)) m_EntryInjectionStore.SetDrawingOneTriangle(isDrawingOneTriangle);
+        StatusGuiService::ShowTooltip("A test of what the ghosts cost. On, each draw of a ghost object draws its first triangle only: the engine, the driver and the "
+            "changes of state run as always, and the GPU has almost no geometry, so the ghosts look broken. If the frame time stays the same, the geometry is not "
+            "what costs. Off by default. Not saved.");
+
         bool isSharingPalette{ m_EntryInjectionStore.IsSharingPalette() };
         if (ImGui::Checkbox("Share one palette slot", &isSharingPalette)) m_EntryInjectionStore.SetSharingPalette(isSharingPalette);
         StatusGuiService::ShowTooltip("The palette cache of the engine (195 KB a frame, shared with the game) holds the node matrices of about 50 spartans: past "

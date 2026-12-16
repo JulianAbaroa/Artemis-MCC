@@ -107,6 +107,16 @@ namespace Engine::Render::DrawCapture::State
         return m_IsUsingGhostLod.load(std::memory_order_relaxed);
     }
 
+    auto EntryInjectionStore::SetDrawingOneTriangle(bool isDrawingOneTriangle) -> void
+    {
+        m_IsDrawingOneTriangle.store(isDrawingOneTriangle, std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::IsDrawingOneTriangle() const -> bool
+    {
+        return m_IsDrawingOneTriangle.load(std::memory_order_relaxed);
+    }
+
     auto EntryInjectionStore::SetGhostLodLimit(std::size_t level, float distance) -> void
     {
         switch (level)

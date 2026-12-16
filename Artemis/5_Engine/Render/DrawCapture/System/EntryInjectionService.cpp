@@ -537,8 +537,8 @@ namespace Engine::Render::DrawCapture::System
 
         const GhostLodCounts counts{ m_GhostLod.TakeCounts() };
         m_Log.Message("[EntryInjectionService] INFO: Own LOD of the ghosts in this window: draws asked at level 0 {}, 1 {}, 2 {}, 3 {}; drawn simplified at "
-            "level 1 {}, 2 {}, 3 {}; {} meshes kept, {} not simplified.", counts.Asked[0], counts.Asked[1], counts.Asked[2], counts.Asked[3], counts.Swapped[1],
-            counts.Swapped[2], counts.Swapped[3], counts.Meshes, counts.Failures);
+            "level 1 {}, 2 {}, 3 {}; {} drawn as one triangle (test); {} meshes kept, {} not simplified.", counts.Asked[0], counts.Asked[1], counts.Asked[2],
+            counts.Asked[3], counts.Swapped[1], counts.Swapped[2], counts.Swapped[3], counts.OneTriangle, counts.Meshes, counts.Failures);
 
         for (const GhostLodMeshNote& note : m_GhostLod.TakeNotes())
         {
@@ -612,10 +612,10 @@ namespace Engine::Render::DrawCapture::System
         const FarPartLimits limits{ m_Store.GetFarPartLimits() };
         const GhostLodLimits lod{ m_Store.GetGhostLodLimits() };
         return std::format("passes {}, shared palette {}, culling {}, far parts {} (other {:.0f}, ability {:.0f}, unequipped {:.0f}, equipped {:.0f} wu), half "
-            "rate {} beyond {:.0f} wu, own LOD {} (level 1 from {:.0f}, 2 from {:.0f}, 3 from {:.0f} wu)", passes.empty() ? "none" : passes,
+            "rate {} beyond {:.0f} wu, own LOD {} (level 1 from {:.0f}, 2 from {:.0f}, 3 from {:.0f} wu), one triangle per draw {}", passes.empty() ? "none" : passes,
             onOff(m_Store.IsSharingPalette()), onOff(m_Store.IsCulling()), onOff(m_Store.IsDroppingFarParts()), limits.OtherChild, limits.ArmorAbility,
             limits.UnequippedWeapon, limits.EquippedWeapon, onOff(m_Store.IsHalvingFarGhosts()), m_Store.GetHalfRateDistance(), onOff(m_Store.IsUsingGhostLod()),
-            lod.Half, lod.Fifth, lod.Twelfth);
+            lod.Half, lod.Fifth, lod.Twelfth, onOff(m_Store.IsDrawingOneTriangle()));
     }
 
     auto EntryInjectionService::IsRenderThread() const -> bool
@@ -1453,6 +1453,7 @@ namespace Engine::Render::DrawCapture::System
         const bool isUsingLod{ m_Store.IsUsingGhostLod() && this->IsRenderThread() };
         const std::optional<GameCamera> lodCamera{ isUsingLod ? (camera ? camera : m_GameCamera.Read()) : std::nullopt };
         const GhostLodLimits lodLimits{ m_Store.GetGhostLodLimits() };
+        const bool isOneTriangle{ m_Store.IsDrawingOneTriangle() && this->IsRenderThread() };
 
         for (std::size_t slot{ 0 }; slot < m_FakeRoots.size(); ++slot)
         {
@@ -1496,9 +1497,10 @@ namespace Engine::Render::DrawCapture::System
             }
 
             if (sampleCamera) m_GpuMeter.BeginObject(m_RenderStore.GetContext());
-            if (lodCamera) m_GhostLod.Begin(level);
+            const bool isScoped{ lodCamera || isOneTriangle };
+            if (isScoped) m_GhostLod.Begin(level, isOneTriangle);
             renderModel(entry, &options, 0, flags, static_cast<std::int32_t>(pass), k_ModelRenderExtra);
-            if (lodCamera) m_GhostLod.End();
+            if (isScoped) m_GhostLod.End();
             if (sampleCamera)
             {
                 const Vec3& root{ m_FakeRoots[slot] };

@@ -40,11 +40,13 @@ export namespace Engine::Render::DrawCapture::System
         GhostLod(const GhostLod&) = delete;
         auto operator=(const GhostLod&) -> GhostLod& = delete;
 
-        // Opens and closes the scope of the draws of one ghost object on this thread. Level 0 keeps the mesh of the engine.
-        auto Begin(std::uint8_t level) -> void;
+        // Opens and closes the scope of the draws of one ghost object on this thread. Level 0 keeps the mesh of the engine. One triangle (a test) draws
+        // each draw of the object with its first triangle only: the engine, the driver and the state changes run as always, the GPU has almost no geometry.
+        auto Begin(std::uint8_t level, bool isOneTriangle) -> void;
         auto End() -> void;
 
-        // The DrawIndexed detour calls it before the original: inside a scope of level 1 or more, draws with the simplified mesh of the level.
+        // The DrawIndexed detour calls it before the original: inside a scope of level 1 or more, draws with the simplified mesh of the level. Inside a
+        // scope of one triangle, draws the first triangle of the draw.
         // return: Whether the draw was made here (the original must not run then).
         static auto TryDraw(ID3D11DeviceContext* context, UINT indexCount, UINT startIndex, INT baseVertex, DrawIndexedFunction original) -> bool;
 

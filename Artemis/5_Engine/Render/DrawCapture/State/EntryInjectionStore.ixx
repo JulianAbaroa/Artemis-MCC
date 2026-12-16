@@ -65,12 +65,17 @@ export namespace Engine::Render::DrawCapture::State
         auto SetHalfRateDistance(float distance) -> void;
         auto GetHalfRateDistance() const -> float;
 
-        // Draws the far ghost objects with simplified meshes of their own (GhostLod, GR0), from the distances of GetGhostLodLimits. On by default.
+        // Draws the far ghost objects with simplified meshes of their own (GhostLod, GR0), from the distances of GetGhostLodLimits. Off by default.
         auto SetUsingGhostLod(bool isUsingGhostLod) -> void;
         auto IsUsingGhostLod() const -> bool;
 
         // The distance in wu, at normal zoom, from which each level is used (0 to 2: Half, Fifth, Twelfth). Another level does nothing.
         auto SetGhostLodLimit(std::size_t level, float distance) -> void;
+
+        // A test of what the ghosts cost: each draw of a ghost object draws one triangle only, so the engine and the driver work as always and the GPU has
+        // almost no geometry. Off by default, not saved.
+        auto SetDrawingOneTriangle(bool isDrawingOneTriangle) -> void;
+        auto IsDrawingOneTriangle() const -> bool;
         auto GetGhostLodLimits() const -> GhostLodLimits;
 
         // Writes the times of the ghosts averaged over each window of k_TimingWindowSeconds to the log. Off by default.
@@ -109,6 +114,7 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<bool> m_IsHalvingFarGhosts{ true };
         std::atomic<float> m_HalfRateDistance{ k_HalfRateDistance };
         std::atomic<bool> m_IsUsingGhostLod{ false };
+        std::atomic<bool> m_IsDrawingOneTriangle{ false };
         std::atomic<float> m_LodHalfLimit{ GhostLodLimits{}.Half };
         std::atomic<float> m_LodFifthLimit{ GhostLodLimits{}.Fifth };
         std::atomic<float> m_LodTwelfthLimit{ GhostLodLimits{}.Twelfth };
