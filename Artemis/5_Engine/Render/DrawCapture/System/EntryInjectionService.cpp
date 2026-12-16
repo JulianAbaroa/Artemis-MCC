@@ -545,10 +545,10 @@ namespace Engine::Render::DrawCapture::System
         }
 
         m_Log.Message("[EntryInjectionService] INFO: Instanced ghosts in this window: {} groups drawn as one (G0 {}, G1 {}, G2 {}, G3 {}) with {} objects, {} objects drawn one by one; {} draws "
-            "of first objects, {} made instanced in {} batches that drew {} objects, {} palette rows moved from the first object, {:.1f} MB of palettes written; "
+            "of first objects, {} made instanced in {} batches that drew {} objects, {} palette rows copied from the first object, {:.1f} MB of palettes written; "
             "definitions instanced {}, drawn one by one {}; {} shader variants, {} refused; {} game shaders kept, {} not kept, CreateVertexShader {}; draws "
             "drawn alone: {}.", counts.Groups, counts.GroupsByLevel[0], counts.GroupsByLevel[1], counts.GroupsByLevel[2], counts.GroupsByLevel[3], counts.GroupObjects, counts.SingleObjects, counts.TemplateDraws, counts.InstancedDraws, counts.Batches,
-            counts.InstancesDrawn, counts.MovedRows, static_cast<double>(counts.CopiedBytes) / (1024.0 * 1024.0), counts.TagsWorking, counts.TagsFailing,
+            counts.InstancesDrawn, counts.LeadRows, static_cast<double>(counts.CopiedBytes) / (1024.0 * 1024.0), counts.TagsWorking, counts.TagsFailing,
             counts.Variants, counts.VariantsRefused, counts.ShadersKept, counts.ShadersDropped, counts.IsShaderHooked ? "hooked" : "not hooked",
             fallbacks.empty() ? "none" : fallbacks);
 
@@ -1365,18 +1365,28 @@ namespace Engine::Render::DrawCapture::System
         for (const std::uint32_t slot : slots)
         {
             const std::vector<std::uint8_t>& copy{ m_FakeDatums[slot] };
-            std::int16_t colorSize{ 0 };
-            std::int16_t colorOffset{ 0 };
-            std::memcpy(&colorSize, copy.data() + ObjeOffset::k_Block188Size, sizeof(colorSize));
-            std::memcpy(&colorOffset, copy.data() + ObjeOffset::k_Block188Offset, sizeof(colorOffset));
-            if (colorSize <= 0 || colorOffset <= 0 || static_cast<std::size_t>(colorOffset) + colorSize > copy.size()) continue;
+            const std::string colors{ EntryInjectionService::FormatChangeColors(copy) };
+            if (colors.empty()) continue;
 
             m_Log.Message("[EntryInjectionService] INFO: change colors of fake object {} (definition {:X}, team {}): {}.", slot, objects[slot]->DefinitionTag,
-                objects[slot]->Team, EntryInjectionService::FormatCodeBytes(reinterpret_cast<std::uintptr_t>(copy.data() + colorOffset), static_cast<std::size_t>(colorSize)));
+                objects[slot]->Team, colors);
             break;
         }
         m_Log.Message("[EntryInjectionService] INFO: ghosts as objects: thread {}, queue flag {}, {}", GetCurrentThreadId(),
             ReadValue<std::uint8_t>(context + k_ThreadContextQueueFlagOffset), m_Status.FakeObjectNote);
+    }
+
+    auto EntryInjectionService::FormatChangeColors(const std::vector<std::uint8_t>& copy) -> std::string
+    {
+        std::int16_t colorSize{ 0 };
+        std::int16_t colorOffset{ 0 };
+        if (copy.size() < ObjeOffset::k_Block188Size + sizeof(colorSize) || copy.size() < ObjeOffset::k_Block188Offset + sizeof(colorOffset)) return {};
+
+        std::memcpy(&colorSize, copy.data() + ObjeOffset::k_Block188Size, sizeof(colorSize));
+        std::memcpy(&colorOffset, copy.data() + ObjeOffset::k_Block188Offset, sizeof(colorOffset));
+        if (colorSize <= 0 || colorOffset <= 0 || static_cast<std::size_t>(colorOffset) + colorSize > copy.size()) return {};
+
+        return EntryInjectionService::FormatCodeBytes(reinterpret_cast<std::uintptr_t>(copy.data() + colorOffset), static_cast<std::size_t>(colorSize));
     }
 
     auto EntryInjectionService::DrawFakeObjects(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags) -> void
@@ -1460,15 +1470,49 @@ namespace Engine::Render::DrawCapture::System
             return isWorking;
         };
 
-        // The diagnosis of the palette rows: after the first object of a group diagnosed was drawn, its second object is drawn by the engine too, with the order of
-        // the two swapped, so GhostInstancing compares the real constants of the second with those kept from the first. The image does not change (same pose).
+        // The diagnosis of the palette rows and of the team color: after the first object of a group diagnosed was drawn, its second object (same team) and, when
+        // one is visible, an object of the same definition of the other team are drawn by the engine too, each in a Compare group with the pair in the order
+        // (compared, first), so GhostInstancing compares what the draws bind with what was kept from the first object. The image does not change (same pose).
         const auto compareSecond = [&](const std::vector<std::uint32_t>& group, std::uint32_t definitionTag)
         {
             if (!m_GhostInstancing.TakeCompare(definitionTag)) return;
 
+            const std::uint32_t leadSlot{ group.front() };
+            std::optional<std::uint32_t> otherTeamSlot{};
+            for (const std::uint32_t slot : m_VisibleSlots)
+            {
+                if (m_FakeTags[slot] != definitionTag || m_FakeTeams[slot] == m_FakeTeams[leadSlot] || m_FakePalettes[slot].Bytes.empty()) continue;
+
+                otherTeamSlot = slot;
+                break;
+            }
+
+            const auto describe = [&](std::uint32_t slot) -> std::string
+            {
+                const std::string colors{ EntryInjectionService::FormatChangeColors(m_FakeDatums[slot]) };
+                return std::format("slot {} team {} change colors [{}]", slot, m_FakeTeams[slot], colors.empty() ? "none" : colors);
+            };
+            const std::string leadColors{ EntryInjectionService::FormatChangeColors(m_FakeDatums[leadSlot]) };
+            const auto compareColors = [&](std::uint32_t slot) -> std::string
+            {
+                return EntryInjectionService::FormatChangeColors(m_FakeDatums[slot]) == leadColors ? "the same change colors as the first" : "different change colors than the first";
+            };
+            m_Log.Message("[EntryInjectionService] INFO: Team colors of definition {:X}: group team {}, first object {}; second object {}, {}; {}.", definitionTag,
+                m_FakeTeams[leadSlot], describe(leadSlot), describe(group[1]), compareColors(group[1]),
+                otherTeamSlot ? std::format("object of the other team {}, {}", describe(*otherTeamSlot), compareColors(*otherTeamSlot)) : std::string{ "no object of the other team is visible" });
+
             std::swap(m_InstanceMembers[0], m_InstanceMembers[1]);
             drawSlot(group[1], InstanceMode::Compare, m_InstanceMembers);
             std::swap(m_InstanceMembers[0], m_InstanceMembers[1]);
+
+            if (!otherTeamSlot) return;
+
+            const auto memberOf = [&](std::uint32_t slot) -> InstanceMember
+            {
+                return InstanceMember{ .Palette = &m_FakePalettes[slot].Bytes, .Root = m_FakeRoots[slot], .Team = m_FakeTeams[slot], .Slot = slot };
+            };
+            const std::array<InstanceMember, 2> pair{ memberOf(*otherTeamSlot), memberOf(leadSlot) };
+            drawSlot(*otherTeamSlot, InstanceMode::Compare, pair);
         };
 
         m_VisibleSlots.clear();
@@ -1524,7 +1568,7 @@ namespace Engine::Render::DrawCapture::System
                 }
 
                 m_InstanceMembers.clear();
-                for (const std::uint32_t slot : group) m_InstanceMembers.push_back(InstanceMember{ .Palette = &m_FakePalettes[slot].Bytes, .Root = m_FakeRoots[slot] });
+                for (const std::uint32_t slot : group) m_InstanceMembers.push_back(InstanceMember{ .Palette = &m_FakePalettes[slot].Bytes, .Root = m_FakeRoots[slot], .Team = m_FakeTeams[slot], .Slot = slot });
 
                 // The first group of a definition checks it: its first object is drawn while its draws are tried, then the others are drawn one by one.
                 if (state == InstanceTagState::Unknown)

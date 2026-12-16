@@ -1412,15 +1412,52 @@ export namespace Engine::Render::DrawCapture::Type
         Count
     };
 
-    // One object of an open group: its palette (the bytes the engine wrote for it in the cache, header included) and its root.
+    // One object of an open group: its palette (the bytes the engine wrote for it in the cache, header included), its root, its team and its slot (the last two
+    // are for the logs of the diagnosis).
     struct InstanceMember
     {
         const std::vector<std::uint8_t>* Palette{ nullptr };
         Vec3 Root{};
+        std::uint8_t Team{ k_NoTeam };
+        std::uint32_t Slot{ 0 };
+    };
+
+    // Where a buffer of a draw is bound: the constant buffers of the vertex and pixel stages, and the vertex buffers of the input assembler.
+    enum class BoundStage : std::uint8_t
+    {
+        Vertex,
+        Pixel,
+        Input
+    };
+
+    // The slots a snapshot of a draw looks at, and the most bytes it keeps of a buffer.
+    inline constexpr std::size_t k_SnapshotConstantSlots{ 14 };
+    inline constexpr std::size_t k_SnapshotInputSlots{ 8 };
+    inline constexpr std::size_t k_SnapshotViewSlots{ 16 };
+    inline constexpr std::size_t k_MaxSnapshotWindow{ 32768 };
+
+    // A buffer bound for a draw: its stage and slot, its identity (never called through), the first constant (in float4) or the offset (in bytes) it is bound
+    // from, the stride of a vertex buffer, and the bytes the engine wrote for it (the window the draw reads) when they were seen (IsCaptured).
+    struct BoundBuffer
+    {
+        BoundStage Stage{ BoundStage::Vertex };
+        std::uint8_t Slot{ 0 };
+        const void* Resource{ nullptr };
+        std::uint32_t First{ 0 };
+        std::uint32_t Stride{ 0 };
+        bool IsCaptured{ false };
+        std::vector<std::uint8_t> Bytes{};
+    };
+
+    // Everything a draw binds that can carry the team color: its buffers and the shader resource views of the pixel stage (identity only).
+    struct DrawSnapshot
+    {
+        std::vector<BoundBuffer> Buffers{};
+        std::array<const void*, k_SnapshotViewSlots> Views{};
     };
 
     // Where the rows of the palette constant buffer of a draw are in the palette of its object: the byte offset of each row (k_NoPaletteRow when it is
-    // nowhere, such a row is taken from the first object, moved by the difference of the roots), the offset of the first row and how many rows were found.
+    // nowhere, such a row is taken from the first object as it is), the offset of the first row and how many rows were found.
     struct PaletteRowMatch
     {
         std::vector<std::uint32_t> Offsets{};
@@ -1498,7 +1535,7 @@ export namespace Engine::Render::DrawCapture::Type
     };
 
     // The instanced ghosts since the last read: the groups opened, their objects, the draws of the first objects made instanced and alone (by reason), the
-    // instanced draws and the objects they drew, the rows of palette moved from the first object, the definitions checked and the shaders kept.
+    // instanced draws and the objects they drew, the rows of palette copied from the first object, the definitions checked and the shaders kept.
     struct GhostInstanceCounts
     {
         std::uint64_t Groups{ 0 };
@@ -1510,7 +1547,7 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint64_t InstancedDraws{ 0 };
         std::uint64_t Batches{ 0 };
         std::uint64_t InstancesDrawn{ 0 };
-        std::uint64_t MovedRows{ 0 };
+        std::uint64_t LeadRows{ 0 };
         std::uint64_t CopiedBytes{ 0 };
         std::array<std::uint64_t, static_cast<std::size_t>(InstanceFallback::Count)> Fallbacks{};
         std::uint32_t TagsWorking{ 0 };

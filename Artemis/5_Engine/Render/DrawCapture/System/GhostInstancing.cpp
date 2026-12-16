@@ -18,6 +18,9 @@ namespace
     using Common::Math::Type::Vec3;
     using Engine::Render::DrawCapture::Type::GhostInstanceCounts;
     using Engine::Render::DrawCapture::Type::GhostLodDraw;
+    using Engine::Render::DrawCapture::Type::BoundBuffer;
+    using Engine::Render::DrawCapture::Type::BoundStage;
+    using Engine::Render::DrawCapture::Type::DrawSnapshot;
     using Engine::Render::DrawCapture::Type::InstanceCell;
     using Engine::Render::DrawCapture::Type::InstanceFallback;
     using Engine::Render::DrawCapture::Type::InstanceMember;
@@ -32,6 +35,10 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxCompareDraws;
     using Engine::Render::DrawCapture::Type::k_MaxDiagnosedRanges;
     using Engine::Render::DrawCapture::Type::k_MaxDiagnosedRows;
+    using Engine::Render::DrawCapture::Type::k_MaxSnapshotWindow;
+    using Engine::Render::DrawCapture::Type::k_SnapshotConstantSlots;
+    using Engine::Render::DrawCapture::Type::k_SnapshotInputSlots;
+    using Engine::Render::DrawCapture::Type::k_SnapshotViewSlots;
     using Engine::Render::DrawCapture::Type::k_InstanceRingBytes;
     using Engine::Render::DrawCapture::Type::k_NoPaletteRow;
     using Engine::Render::DrawCapture::Type::k_PaletteMatricesOffset;
@@ -89,8 +96,45 @@ namespace
     // How far two floats of a row may be and still count as the same.
     constexpr float k_RowTolerance{ 1.0e-3f };
 
-    // The most notes of the diagnosis of a group.
+    // The most notes of the diagnosis of a group, the draws of a Compare whose rows of cb12 are written, and the draws of a Compare whose buffers are compared.
     constexpr std::uint32_t k_MaxDiagNotes{ 2 };
+    constexpr std::uint32_t k_MaxCompareRowNotes{ 3 };
+    constexpr std::uint32_t k_MaxCompareBufferNotes{ 12 };
+
+    // The most differing buffers written for one draw, and the rows of each.
+    constexpr std::size_t k_MaxDifferingBuffers{ 12 };
+    constexpr std::size_t k_MaxDifferingQuads{ 2 };
+
+    // The floats and the words of a row of 16 bytes (a float4), as the log shows it.
+    auto QuadText(std::span<const std::uint8_t> bytes, std::size_t row) -> std::string
+    {
+        std::string text{};
+        AppendFloats(text, bytes, row * k_Float4Bytes, 4);
+        text += " | ";
+        for (std::size_t word{ 0 }; word < 4; ++word)
+        {
+            std::uint32_t value{ 0 };
+            if ((row * k_Float4Bytes + (word + 1) * sizeof(value)) <= bytes.size()) std::memcpy(&value, bytes.data() + row * k_Float4Bytes + word * sizeof(value), sizeof(value));
+            text += std::format("{}{:x}", word == 0 ? "" : " ", value);
+        }
+        return text;
+    }
+
+    auto DescribeBinding(const BoundBuffer& buffer) -> std::string
+    {
+        switch (buffer.Stage)
+        {
+        case BoundStage::Vertex: return std::format("VS cb{}", buffer.Slot);
+        case BoundStage::Pixel: return std::format("PS cb{}", buffer.Slot);
+        default: return std::format("IA vb{}", buffer.Slot);
+        }
+    }
+
+    auto FindBinding(const DrawSnapshot& snapshot, BoundStage stage, std::uint8_t slot) -> const BoundBuffer*
+    {
+        const auto found{ std::ranges::find_if(snapshot.Buffers, [&](const BoundBuffer& buffer) { return buffer.Stage == stage && buffer.Slot == slot; }) };
+        return found != snapshot.Buffers.end() ? &*found : nullptr;
+    }
 
     auto RowText(std::span<const std::uint8_t> bytes, std::size_t row) -> std::string
     {
@@ -218,7 +262,9 @@ namespace Engine::Render::DrawCapture::System
     auto GhostInstancing::OnMap(ID3D11Resource* resource, D3D11_MAP mapType, HRESULT result, void* data) -> void
     {
         GhostInstancing* self{ t_Active };
-        if (self == nullptr || self->m_IsEmitting || resource == nullptr || data == nullptr || FAILED(result) || mapType != D3D11_MAP_WRITE_DISCARD) return;
+        if (self == nullptr || self->m_IsEmitting || resource == nullptr || data == nullptr || FAILED(result)) return;
+        // A group that keeps every buffer also keeps the writes of a ring (the memory of a no-overwrite map holds what was written before).
+        if (mapType != D3D11_MAP_WRITE_DISCARD && !(self->m_IsCaptureAll && mapType == D3D11_MAP_WRITE_NO_OVERWRITE)) return;
 
         D3D11_RESOURCE_DIMENSION dimension{ D3D11_RESOURCE_DIMENSION_UNKNOWN };
         resource->GetType(&dimension);
@@ -226,17 +272,58 @@ namespace Engine::Render::DrawCapture::System
 
         D3D11_BUFFER_DESC desc{};
         static_cast<ID3D11Buffer*>(resource)->GetDesc(&desc);
-        if ((desc.BindFlags & D3D11_BIND_CONSTANT_BUFFER) == 0 || desc.ByteWidth == 0 || desc.ByteWidth > k_MaxCapturedBytes) return;
+        const UINT kept{ static_cast<UINT>(self->m_IsCaptureAll ? (D3D11_BIND_CONSTANT_BUFFER | D3D11_BIND_VERTEX_BUFFER) : D3D11_BIND_CONSTANT_BUFFER) };
+        if ((desc.BindFlags & kept) == 0 || desc.ByteWidth == 0 || desc.ByteWidth > k_MaxCapturedBytes) return;
 
-        // The same buffer keeps its slot (its last write is the one a draw reads), a new one takes the next.
-        const auto found{ std::ranges::find(self->m_Captured, resource, &Engine::Render::DrawCapture::Type::InstanceCapture::Resource) };
-        Engine::Render::DrawCapture::Type::InstanceCapture& slot{ found != self->m_Captured.end() ? *found
-                                                                                                  : self->m_Captured[self->m_CapturedCount++ % self->m_Captured.size()] };
-        if (found == self->m_Captured.end()) slot.Bytes.clear();
-
-        slot.Resource = resource;
+        Engine::Render::DrawCapture::Type::InstanceCapture& slot{ self->AcquireCapture(resource) };
         slot.Data = data;
         slot.Size = desc.ByteWidth;
+    }
+
+    auto GhostInstancing::AcquireCapture(ID3D11Resource* resource) -> InstanceCapture&
+    {
+        // The same buffer keeps its slot (its last write is the one a draw reads), a new one takes the next.
+        const auto found{ std::ranges::find(m_Captured, resource, &InstanceCapture::Resource) };
+        InstanceCapture& slot{ found != m_Captured.end() ? *found : m_Captured[m_CapturedCount++ % m_Captured.size()] };
+        if (found == m_Captured.end()) slot.Bytes.clear();
+
+        slot.Resource = resource;
+        return slot;
+    }
+
+    auto GhostInstancing::OnUpdate(ID3D11Resource* resource, const D3D11_BOX* box, const void* data) -> void
+    {
+        GhostInstancing* self{ t_Active };
+        if (self == nullptr || !self->m_IsCaptureAll || self->m_IsEmitting || resource == nullptr || data == nullptr) return;
+
+        D3D11_RESOURCE_DIMENSION dimension{ D3D11_RESOURCE_DIMENSION_UNKNOWN };
+        resource->GetType(&dimension);
+        if (dimension != D3D11_RESOURCE_DIMENSION_BUFFER) return;
+
+        D3D11_BUFFER_DESC desc{};
+        static_cast<ID3D11Buffer*>(resource)->GetDesc(&desc);
+        if ((desc.BindFlags & (D3D11_BIND_CONSTANT_BUFFER | D3D11_BIND_VERTEX_BUFFER)) == 0 || desc.ByteWidth == 0 || desc.ByteWidth > k_MaxCapturedBytes) return;
+
+        try
+        {
+            // Without a box the whole buffer is written. With one (its left and right are bytes in a buffer) only the part of a buffer already kept is.
+            if (box == nullptr)
+            {
+                InstanceCapture& slot{ self->AcquireCapture(resource) };
+                slot.Data = nullptr;
+                slot.Size = desc.ByteWidth;
+                slot.Bytes.assign(static_cast<const std::uint8_t*>(data), static_cast<const std::uint8_t*>(data) + desc.ByteWidth);
+                return;
+            }
+
+            const auto found{ std::ranges::find(self->m_Captured, resource, &InstanceCapture::Resource) };
+            if (found == self->m_Captured.end() || found->Data != nullptr || box->right <= box->left || box->right > found->Bytes.size()) return;
+
+            std::memcpy(found->Bytes.data() + box->left, data, box->right - box->left);
+        }
+        catch (...)
+        {
+        }
     }
 
     auto GhostInstancing::OnUnmap(ID3D11Resource* resource) -> void
@@ -286,6 +373,7 @@ namespace Engine::Render::DrawCapture::System
         m_DrawIndex = 0;
         m_DiagNotes = 0;
         m_IsDiagGroup = false;
+        m_IsCaptureAll = false;
         if (mode == InstanceMode::Probe || mode == InstanceMode::Instance)
         {
             // The first group of a definition is diagnosed at its Probe, and one per window while the log of timings is on.
@@ -294,9 +382,11 @@ namespace Engine::Render::DrawCapture::System
             if (m_IsDiagGroup)
             {
                 m_CompareDraws.clear();
+                m_LeadSnapshots.clear();
                 m_IsComparePending = false;
             }
         }
+        m_IsCaptureAll = m_IsDiagGroup || mode == InstanceMode::Compare;
         for (Engine::Render::DrawCapture::Type::InstanceCapture& capture : m_Captured)
         {
             capture.Resource = nullptr;
@@ -322,7 +412,7 @@ namespace Engine::Render::DrawCapture::System
         m_Level = 0;
         m_Lod = nullptr;
         m_IsDiagGroup = false;
-        if (mode == InstanceMode::Compare) m_CompareDraws.clear();
+        m_IsCaptureAll = false;
         if (mode != InstanceMode::Probe) return false;
 
         // A group whose first object made no draw here (the engine left it out, or drew it another way) says nothing: the definition is checked again later.
@@ -465,13 +555,13 @@ namespace Engine::Render::DrawCapture::System
         return match;
     }
 
-    auto GhostInstancing::BuildMemberRows(std::span<const std::uint8_t> constants, const PaletteRowMatch& match, std::span<const std::uint8_t> palette, const Vec3& delta,
+    auto GhostInstancing::BuildMemberRows(std::span<const std::uint8_t> constants, const PaletteRowMatch& match, std::span<const std::uint8_t> palette,
         std::span<std::uint8_t> out) -> std::uint32_t
     {
         if (out.size() < constants.size()) return 0;
 
         const std::size_t rows{ constants.size() / k_PaletteRowBytes };
-        std::uint32_t moved{ 0 };
+        std::uint32_t copied{ 0 };
         for (std::size_t row{ 0 }; row < rows; ++row)
         {
             std::uint8_t* target{ out.data() + row * k_PaletteRowBytes };
@@ -482,22 +572,18 @@ namespace Engine::Render::DrawCapture::System
                 continue;
             }
 
-            std::array<float, k_PaletteRowBytes / sizeof(float)> values{};
-            std::memcpy(values.data(), constants.data() + row * k_PaletteRowBytes, k_PaletteRowBytes);
-            values[k_TranslationFloats[0]] += delta.X;
-            values[k_TranslationFloats[1]] += delta.Y;
-            values[k_TranslationFloats[2]] += delta.Z;
-            std::memcpy(target, values.data(), k_PaletteRowBytes);
-            ++moved;
+            // A row that is not in the palette is the same for every object (the logs of the real objects show zeros there): the one of the first object.
+            std::memcpy(target, constants.data() + row * k_PaletteRowBytes, k_PaletteRowBytes);
+            ++copied;
         }
 
         const std::size_t tail{ rows * k_PaletteRowBytes };
         if (tail < constants.size()) std::memcpy(out.data() + tail, constants.data() + tail, constants.size() - tail);
-        return moved;
+        return copied;
     }
 
     auto GhostInstancing::DescribeUnmatchedRows(std::span<const std::uint8_t> constants, const PaletteRowMatch& match, std::span<const std::uint8_t> lead,
-        std::span<const std::uint8_t> member, const Vec3& delta) -> std::string
+        std::span<const std::uint8_t> member) -> std::string
     {
         const std::size_t rows{ constants.size() / k_PaletteRowBytes };
         std::vector<std::pair<std::size_t, std::size_t>> ranges{};
@@ -525,7 +611,7 @@ namespace Engine::Render::DrawCapture::System
         text += "]";
 
         std::vector<std::uint8_t> written(constants.size(), 0);
-        GhostInstancing::BuildMemberRows(constants, match, member, delta, written);
+        GhostInstancing::BuildMemberRows(constants, match, member, written);
         for (std::size_t range{ 0 }; range < ranges.size() && range < k_MaxDiagnosedRows; ++range)
         {
             const std::size_t row{ ranges[range].first };
@@ -542,50 +628,182 @@ namespace Engine::Render::DrawCapture::System
 
         const std::size_t rows{ lead.size() / k_PaletteRowBytes };
         std::vector<std::uint8_t> written(lead.size(), 0);
-        GhostInstancing::BuildMemberRows(lead, match, member, delta, written);
+        GhostInstancing::BuildMemberRows(lead, match, member, written);
 
         std::size_t wrongFound{ 0 };
-        std::size_t wrongMoved{ 0 };
+        std::size_t wrongCopied{ 0 };
         std::size_t differFound{ 0 };
-        std::size_t differMoved{ 0 };
+        std::size_t differCopied{ 0 };
         std::vector<std::size_t> firstWrong{};
         for (std::size_t row{ 0 }; row < rows; ++row)
         {
             const bool isFound{ IsRowFound(match, row) };
-            if (!AreRowsClose(lead, real, row)) ++(isFound ? differFound : differMoved);
+            if (!AreRowsClose(lead, real, row)) ++(isFound ? differFound : differCopied);
             if (AreRowsClose(written, real, row)) continue;
 
-            ++(isFound ? wrongFound : wrongMoved);
+            ++(isFound ? wrongFound : wrongCopied);
             if (firstWrong.size() < k_MaxDiagnosedRows) firstWrong.push_back(row);
         }
 
         const std::size_t tail{ rows * k_PaletteRowBytes };
         const bool isTailSame{ std::memcmp(lead.data() + tail, real.data() + tail, lead.size() - tail) == 0 };
-        std::string text{ std::format("second object, root difference {:.3f} {:.3f} {:.3f}, {} rows: BuildMemberRows writes {} rows wrong (rows of the palette {}, moved rows {}), "
-            "the rows that differ from the first object {} (rows of the palette {}, moved rows {}), the tail of {} bytes is {}", delta.X, delta.Y, delta.Z, rows,
-            wrongFound + wrongMoved, wrongFound, wrongMoved, differFound + differMoved, differFound, differMoved, lead.size() - tail, isTailSame ? "the same" : "different") };
+        std::string text{ std::format("second object, root difference {:.3f} {:.3f} {:.3f}, {} rows: BuildMemberRows writes {} rows wrong (rows of the palette {}, rows copied from the first object {}), "
+            "the rows that differ from the first object {} (rows of the palette {}, rows copied {}), the tail of {} bytes is {}", delta.X, delta.Y, delta.Z, rows,
+            wrongFound + wrongCopied, wrongFound, wrongCopied, differFound + differCopied, differFound, differCopied, lead.size() - tail, isTailSame ? "the same" : "different") };
         for (const std::size_t row : firstWrong)
         {
-            text += std::format("; row {} ({}): real [{}], written [{}], first object [{}]", row, IsRowFound(match, row) ? "in the palette" : "moved", RowText(real, row),
+            text += std::format("; row {} ({}): real [{}], written [{}], first object [{}]", row, IsRowFound(match, row) ? "in the palette" : "copied", RowText(real, row),
                 RowText(written, row), RowText(lead, row));
         }
         return text;
     }
 
-    auto GhostInstancing::DiagnoseLead(std::uint32_t drawIndex, std::span<const std::uint8_t> constants, const PaletteRowMatch& match) -> void
+    auto GhostInstancing::TakeSnapshot(ID3D11DeviceContext1* context) const -> DrawSnapshot
+    {
+        DrawSnapshot snapshot{};
+        const auto add = [&](BoundStage stage, std::size_t slot, ID3D11Buffer* buffer, UINT first, UINT count, UINT stride) -> void
+        {
+            if (buffer == nullptr) return;
+
+            BoundBuffer entry{ .Stage = stage, .Slot = static_cast<std::uint8_t>(slot), .Resource = buffer, .First = first, .Stride = stride };
+            if (const std::vector<std::uint8_t>* bytes{ this->FindCaptured(buffer) })
+            {
+                const bool isInput{ stage == BoundStage::Input };
+                const std::size_t begin{ isInput ? static_cast<std::size_t>(first) : static_cast<std::size_t>(first) * k_Float4Bytes };
+                if (begin < bytes->size())
+                {
+                    std::size_t length{ bytes->size() - begin };
+                    if (!isInput && count != 0) length = (std::min)(length, static_cast<std::size_t>(count) * k_Float4Bytes);
+                    length = (std::min)(length, k_MaxSnapshotWindow);
+                    entry.Bytes.assign(bytes->begin() + static_cast<std::ptrdiff_t>(begin), bytes->begin() + static_cast<std::ptrdiff_t>(begin + length));
+                    entry.IsCaptured = true;
+                }
+            }
+            snapshot.Buffers.push_back(std::move(entry));
+        };
+
+        for (const BoundStage stage : { BoundStage::Vertex, BoundStage::Pixel })
+        {
+            std::array<ID3D11Buffer*, k_SnapshotConstantSlots> buffers{};
+            std::array<UINT, k_SnapshotConstantSlots> firsts{};
+            std::array<UINT, k_SnapshotConstantSlots> counts{};
+            if (stage == BoundStage::Vertex) context->VSGetConstantBuffers1(0, k_SnapshotConstantSlots, buffers.data(), firsts.data(), counts.data());
+            else context->PSGetConstantBuffers1(0, k_SnapshotConstantSlots, buffers.data(), firsts.data(), counts.data());
+
+            for (std::size_t slot{ 0 }; slot < buffers.size(); ++slot)
+            {
+                add(stage, slot, buffers[slot], firsts[slot], counts[slot], 0);
+                if (buffers[slot] != nullptr) buffers[slot]->Release();
+            }
+        }
+
+        std::array<ID3D11Buffer*, k_SnapshotInputSlots> inputs{};
+        std::array<UINT, k_SnapshotInputSlots> strides{};
+        std::array<UINT, k_SnapshotInputSlots> offsets{};
+        context->IAGetVertexBuffers(0, k_SnapshotInputSlots, inputs.data(), strides.data(), offsets.data());
+        for (std::size_t slot{ 0 }; slot < inputs.size(); ++slot)
+        {
+            add(BoundStage::Input, slot, inputs[slot], offsets[slot], 0, strides[slot]);
+            if (inputs[slot] != nullptr) inputs[slot]->Release();
+        }
+
+        std::array<ID3D11ShaderResourceView*, k_SnapshotViewSlots> views{};
+        context->PSGetShaderResources(0, k_SnapshotViewSlots, views.data());
+        for (std::size_t slot{ 0 }; slot < views.size(); ++slot)
+        {
+            snapshot.Views[slot] = views[slot];
+            if (views[slot] != nullptr) views[slot]->Release();
+        }
+        return snapshot;
+    }
+
+    auto GhostInstancing::DescribeBufferDifferences(const DrawSnapshot& first, const DrawSnapshot& second) -> std::string
+    {
+        std::vector<std::pair<BoundStage, std::uint8_t>> keys{};
+        for (const DrawSnapshot* snapshot : { &first, &second })
+        {
+            for (const BoundBuffer& buffer : snapshot->Buffers) keys.emplace_back(buffer.Stage, buffer.Slot);
+        }
+        std::ranges::sort(keys);
+        keys.erase(std::ranges::unique(keys).begin(), keys.end());
+
+        std::string differing{};
+        std::string equal{};
+        std::string unseen{};
+        std::size_t written{ 0 };
+        for (const auto& [stage, slot] : keys)
+        {
+            const BoundBuffer* a{ FindBinding(first, stage, slot) };
+            const BoundBuffer* b{ FindBinding(second, stage, slot) };
+            const std::string name{ DescribeBinding(a != nullptr ? *a : *b) };
+            std::string text{};
+            if (a == nullptr || b == nullptr)
+            {
+                text = std::format("{} bound only in the {} object", name, a != nullptr ? "first" : "second");
+            }
+            else if (a->IsCaptured && b->IsCaptured)
+            {
+                const std::size_t rows{ (std::min)(a->Bytes.size(), b->Bytes.size()) / k_Float4Bytes };
+                std::size_t different{ 0 };
+                std::string quads{};
+                for (std::size_t row{ 0 }; row < rows; ++row)
+                {
+                    if (std::memcmp(a->Bytes.data() + row * k_Float4Bytes, b->Bytes.data() + row * k_Float4Bytes, k_Float4Bytes) == 0) continue;
+
+                    if (++different <= k_MaxDifferingQuads) quads += std::format("; row {} [{}] first, [{}] second", row, QuadText(a->Bytes, row), QuadText(b->Bytes, row));
+                }
+
+                const bool isSameWindow{ a->First == b->First && a->Bytes.size() == b->Bytes.size() };
+                if (different == 0 && isSameWindow)
+                {
+                    equal += std::format("{}{}", equal.empty() ? "" : ", ", name);
+                    continue;
+                }
+                text = std::format("{} ({} bytes{}{}): {} of {} rows differ{}", name, a->Bytes.size(), a->Bytes.size() != b->Bytes.size() ? std::format(" and {}", b->Bytes.size()) : "",
+                    a->First != b->First ? std::format(", bound from {} and {}", a->First, b->First) : "", different, rows, quads);
+            }
+            else if (a->Resource != b->Resource || a->First != b->First)
+            {
+                text = std::format("{} another buffer or offset (from {} and {}), bytes seen: first {}, second {}", name, a->First, b->First, a->IsCaptured ? "yes" : "no",
+                    b->IsCaptured ? "yes" : "no");
+            }
+            else
+            {
+                unseen += std::format("{}{}", unseen.empty() ? "" : ", ", name);
+                continue;
+            }
+
+            if (written++ < k_MaxDifferingBuffers) differing += std::format("; {}", text);
+        }
+
+        std::string views{};
+        for (std::size_t slot{ 0 }; slot < first.Views.size(); ++slot)
+        {
+            if (first.Views[slot] != second.Views[slot]) views += std::format("{}{}", views.empty() ? "" : ", ", slot);
+        }
+
+        return std::format("differing buffers {}{}{}; equal {}; same buffer, bytes not seen {}; pixel views that differ {}", written, written > k_MaxDifferingBuffers ? " (not all written)" : "",
+            differing, equal.empty() ? "none" : equal, unseen.empty() ? "none" : unseen, views.empty() ? "none" : views);
+    }
+
+    auto GhostInstancing::DiagnoseLead(ID3D11DeviceContext1* context, std::uint32_t drawIndex, std::span<const std::uint8_t> constants, const PaletteRowMatch& match) -> void
     {
         if (drawIndex < k_MaxCompareDraws)
         {
-            if (m_CompareDraws.size() <= drawIndex) m_CompareDraws.resize(drawIndex + 1);
+            if (m_CompareDraws.size() <= drawIndex)
+            {
+                m_CompareDraws.resize(drawIndex + 1);
+                m_LeadSnapshots.resize(drawIndex + 1);
+            }
             m_CompareDraws[drawIndex].assign(constants.begin(), constants.end());
+            m_LeadSnapshots[drawIndex] = this->TakeSnapshot(context);
             m_IsComparePending = true;
             m_CompareTag = m_Tag;
         }
 
         if (m_DiagNotes >= k_MaxDiagNotes || m_Notes.size() >= k_MaxInstanceNotes || m_Members.size() < 2 || m_Members[1].Palette == nullptr) return;
 
-        const Vec3 delta{ .X = m_Members[1].Root.X - m_Members[0].Root.X, .Y = m_Members[1].Root.Y - m_Members[0].Root.Y, .Z = m_Members[1].Root.Z - m_Members[0].Root.Z };
-        std::string text{ GhostInstancing::DescribeUnmatchedRows(constants, match, *m_Members[0].Palette, *m_Members[1].Palette, delta) };
+        std::string text{ GhostInstancing::DescribeUnmatchedRows(constants, match, *m_Members[0].Palette, *m_Members[1].Palette) };
         if (text.empty()) return;
 
         ++m_DiagNotes;
@@ -596,25 +814,32 @@ namespace Engine::Render::DrawCapture::System
     {
         const std::uint32_t drawIndex{ m_DrawIndex++ };
         if (drawIndex >= m_CompareDraws.size() || m_CompareDraws[drawIndex].empty() || m_Members.size() < 2 || m_Members[0].Palette == nullptr || m_Members[1].Palette == nullptr) return false;
+        if (m_Notes.size() + 2 > k_MaxInstanceNotes || m_DiagNotes >= k_MaxCompareBufferNotes) return false;
 
         ComPtr<ID3D11DeviceContext1> context1{};
         if (FAILED(context->QueryInterface(IID_PPV_ARGS(context1.GetAddressOf()))) || context1 == nullptr) return false;
+
+        // The first object is in members[1] here and the object compared in members[0].
+        const InstanceMember& other{ m_Members[0] };
+        const InstanceMember& lead{ m_Members[1] };
 
         ComPtr<ID3D11Buffer> bound{};
         UINT firstConstant{ 0 };
         UINT constantCount{ 0 };
         context1->VSGetConstantBuffers1(k_PaletteSlot, 1, bound.GetAddressOf(), &firstConstant, &constantCount);
-        if (bound == nullptr) return false;
+        const std::vector<std::uint8_t>* real{ bound != nullptr ? this->FindCaptured(bound.Get()) : nullptr };
+        if (real != nullptr && m_DiagNotes < k_MaxCompareRowNotes)
+        {
+            const std::vector<std::uint8_t>& leadConstants{ m_CompareDraws[drawIndex] };
+            const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(leadConstants, *lead.Palette) };
+            const Vec3 delta{ .X = other.Root.X - lead.Root.X, .Y = other.Root.Y - lead.Root.Y, .Z = other.Root.Z - lead.Root.Z };
+            m_Notes.push_back(std::format("definition {:X} compare, draw {}: {}", m_Tag, drawIndex, GhostInstancing::DescribeMemberComparison(leadConstants, *real, match, *other.Palette, delta)));
+        }
 
-        const std::vector<std::uint8_t>* real{ this->FindCaptured(bound.Get()) };
-        if (real == nullptr || m_Notes.size() >= k_MaxInstanceNotes || m_DiagNotes >= k_MaxDiagNotes + 1) return false;
-
-        // The first object is in members[1] here: its palette gives the rows, the second object (members[0]) is the one compared.
-        const std::vector<std::uint8_t>& lead{ m_CompareDraws[drawIndex] };
-        const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(lead, *m_Members[1].Palette) };
-        const Vec3 delta{ .X = m_Members[0].Root.X - m_Members[1].Root.X, .Y = m_Members[0].Root.Y - m_Members[1].Root.Y, .Z = m_Members[0].Root.Z - m_Members[1].Root.Z };
+        m_Notes.push_back(std::format("definition {:X} compare buffers, draw {}, first object slot {} team {}, second object slot {} team {} ({} team): {}", m_Tag, drawIndex, lead.Slot,
+            static_cast<std::uint32_t>(lead.Team), other.Slot, static_cast<std::uint32_t>(other.Team), other.Team == lead.Team ? "same" : "other",
+            GhostInstancing::DescribeBufferDifferences(m_LeadSnapshots[drawIndex], this->TakeSnapshot(context1.Get()))));
         ++m_DiagNotes;
-        m_Notes.push_back(std::format("definition {:X} compare, draw {}: {}", m_Tag, drawIndex, GhostInstancing::DescribeMemberComparison(lead, *real, match, *m_Members[0].Palette, delta)));
         return false;
     }
 
@@ -796,7 +1021,7 @@ namespace Engine::Render::DrawCapture::System
         const std::vector<std::uint8_t>& lead{ *m_Members.front().Palette };
         const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(*constants, lead) };
         const auto rows{ static_cast<std::uint32_t>(constants->size() / k_PaletteRowBytes) };
-        if (m_IsDiagGroup) this->DiagnoseLead(drawIndex, *constants, match);
+        if (m_IsDiagGroup) this->DiagnoseLead(context1.Get(), drawIndex, *constants, match);
         if (match.Rows == 0)
         {
             if (m_Dumped.insert(m_Tag).second && m_Notes.size() < k_MaxInstanceNotes)
@@ -856,7 +1081,6 @@ namespace Engine::Render::DrawCapture::System
         }
 
         const std::uint32_t ringFloat4s{ k_InstanceRingBytes / k_Float4Bytes };
-        const Vec3& leadRoot{ m_Members.front().Root };
         ID3D11Buffer* ring{ m_Ring.Get() };
         std::size_t drawn{ 0 };
 
@@ -892,8 +1116,7 @@ namespace Engine::Render::DrawCapture::System
                     continue;
                 }
 
-                const Vec3 delta{ .X = member.Root.X - leadRoot.X, .Y = member.Root.Y - leadRoot.Y, .Z = member.Root.Z - leadRoot.Z };
-                m_Counts.MovedRows += GhostInstancing::BuildMemberRows(*constants, match, *member.Palette, delta, out);
+                m_Counts.LeadRows += GhostInstancing::BuildMemberRows(*constants, match, *member.Palette, out);
             }
             context->Unmap(ring, 0);
 

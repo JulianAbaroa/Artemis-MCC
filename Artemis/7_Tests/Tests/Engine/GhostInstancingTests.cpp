@@ -83,7 +83,7 @@ TEST(GhostInstancingTests, ARowThatIsNowhereGivesNoMatch)
     EXPECT_EQ(GhostInstancing::FindPaletteRows(MakeConstants(palette, 0, 4, 0), {}).Rows, 0u);
 }
 
-TEST(GhostInstancingTests, AnotherObjectTakesTheMatchedRowsFromItsPaletteAndMovesTheRest)
+TEST(GhostInstancingTests, AnotherObjectTakesTheMatchedRowsFromItsPaletteAndCopiesTheRest)
 {
     const std::vector<std::uint8_t> lead{ MakePalette(12, 0.5f) };
     const std::vector<std::uint8_t> member{ MakePalette(12, 1000.0f) };
@@ -92,8 +92,7 @@ TEST(GhostInstancingTests, AnotherObjectTakesTheMatchedRowsFromItsPaletteAndMove
     ASSERT_EQ(match.Rows, 6u);
 
     std::vector<std::uint8_t> out(constants.size(), 0);
-    const Vec3 delta{ .X = 10.0f, .Y = -20.0f, .Z = 0.5f };
-    EXPECT_EQ(GhostInstancing::BuildMemberRows(constants, match, member, delta, out), 2u);
+    EXPECT_EQ(GhostInstancing::BuildMemberRows(constants, match, member, out), 2u);
 
     for (std::size_t row{ 0 }; row < 6; ++row)
     {
@@ -102,11 +101,7 @@ TEST(GhostInstancingTests, AnotherObjectTakesTheMatchedRowsFromItsPaletteAndMove
 
     for (std::size_t row{ 6 }; row < 8; ++row)
     {
-        std::array<float, k_RowFloats> expected{ ReadRow(constants, row) };
-        expected[3] += delta.X;
-        expected[7] += delta.Y;
-        expected[11] += delta.Z;
-        EXPECT_EQ(ReadRow(out, row), expected) << "row " << row;
+        EXPECT_EQ(ReadRow(out, row), ReadRow(constants, row)) << "row " << row;
     }
 }
 
@@ -118,12 +113,12 @@ TEST(GhostInstancingTests, AShorterPaletteMovesTheRowsItDoesNotHave)
     const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(constants, lead) };
 
     std::vector<std::uint8_t> out(constants.size(), 0);
-    EXPECT_EQ(GhostInstancing::BuildMemberRows(constants, match, member, Vec3{}, out), 4u);
+    EXPECT_EQ(GhostInstancing::BuildMemberRows(constants, match, member, out), 4u);
     EXPECT_EQ(ReadRow(out, 1), ReadRow(std::span{ member }.subspan(0x48), 3));
     EXPECT_EQ(ReadRow(out, 2), ReadRow(constants, 2));
 
     std::vector<std::uint8_t> small(constants.size() - 1, 0);
-    EXPECT_EQ(GhostInstancing::BuildMemberRows(constants, match, member, Vec3{}, small), 0u);
+    EXPECT_EQ(GhostInstancing::BuildMemberRows(constants, match, member, small), 0u);
 }
 
 TEST(GhostInstancingTests, TheRowsNotFoundAreDescribedByRangesWithTheValuesTheSecondObjectGets)
@@ -132,11 +127,11 @@ TEST(GhostInstancingTests, TheRowsNotFoundAreDescribedByRangesWithTheValuesTheSe
     const std::vector<std::uint8_t> member{ MakePalette(12, 1000.0f) };
     const std::vector<std::uint8_t> all{ MakeConstants(lead, 0, 6, 0) };
     const PaletteRowMatch allMatch{ GhostInstancing::FindPaletteRows(all, lead) };
-    EXPECT_TRUE(GhostInstancing::DescribeUnmatchedRows(all, allMatch, lead, member, Vec3{}).empty());
+    EXPECT_TRUE(GhostInstancing::DescribeUnmatchedRows(all, allMatch, lead, member).empty());
 
     const std::vector<std::uint8_t> constants{ MakeConstants(lead, 0, 6, 3) };
     const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(constants, lead) };
-    const std::string text{ GhostInstancing::DescribeUnmatchedRows(constants, match, lead, member, Vec3{ .X = 1.0f }) };
+    const std::string text{ GhostInstancing::DescribeUnmatchedRows(constants, match, lead, member) };
     EXPECT_NE(text.find("6 rows found in the palette and 3 not found in 1 ranges (6-8)"), std::string::npos) << text;
     EXPECT_NE(text.find("row 6: constants ["), std::string::npos) << text;
     EXPECT_NE(text.find("at none"), std::string::npos) << text;
@@ -150,17 +145,61 @@ TEST(GhostInstancingTests, TheComparisonCountsTheRowsTheSecondObjectGetsWrong)
     const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(constants, lead) };
     const Vec3 delta{ .X = 10.0f, .Y = -20.0f, .Z = 0.5f };
 
-    // The real constants of the second object: its palette rows, then the extra rows moved by the delta, except the last one (it keeps the value of the first).
+    // The real constants of the second object: its palette rows, then the extra rows as the first object has them, except the last one (zeros, like the real ones).
     std::vector<std::uint8_t> real(constants.size(), 0);
-    GhostInstancing::BuildMemberRows(constants, match, member, delta, real);
+    GhostInstancing::BuildMemberRows(constants, match, member, real);
     EXPECT_NE(GhostInstancing::DescribeMemberComparison(constants, real, match, member, delta).find("writes 0 rows wrong"), std::string::npos);
 
-    std::memcpy(real.data() + 7 * k_PaletteRowBytes, constants.data() + 7 * k_PaletteRowBytes, k_PaletteRowBytes);
+    std::memset(real.data() + 7 * k_PaletteRowBytes, 0, k_PaletteRowBytes);
     const std::string text{ GhostInstancing::DescribeMemberComparison(constants, real, match, member, delta) };
-    EXPECT_NE(text.find("writes 1 rows wrong (rows of the palette 0, moved rows 1)"), std::string::npos) << text;
-    EXPECT_NE(text.find("row 7 (moved)"), std::string::npos) << text;
+    EXPECT_NE(text.find("writes 1 rows wrong (rows of the palette 0, rows copied from the first object 1)"), std::string::npos) << text;
+    EXPECT_NE(text.find("row 7 (copied)"), std::string::npos) << text;
 
     EXPECT_FALSE(GhostInstancing::DescribeMemberComparison(constants, std::span{ real }.first(real.size() - k_PaletteRowBytes), match, member, delta).empty());
+}
+
+TEST(GhostInstancingTests, TheBuffersOfTwoDrawsAreComparedByStageAndSlot)
+{
+    using Engine::Render::DrawCapture::Type::BoundBuffer;
+    using Engine::Render::DrawCapture::Type::BoundStage;
+    using Engine::Render::DrawCapture::Type::DrawSnapshot;
+
+    const auto bytesOf = [](std::initializer_list<float> floats) -> std::vector<std::uint8_t>
+    {
+        std::vector<std::uint8_t> bytes(floats.size() * sizeof(float), 0);
+        std::memcpy(bytes.data(), floats.begin(), bytes.size());
+        return bytes;
+    };
+    int first{ 0 };
+    int second{ 0 };
+    const auto buffer = [&](BoundStage stage, std::uint8_t slot, const void* resource, bool isCaptured, std::vector<std::uint8_t> bytes) -> BoundBuffer
+    {
+        return BoundBuffer{ .Stage = stage, .Slot = slot, .Resource = resource, .IsCaptured = isCaptured, .Bytes = std::move(bytes) };
+    };
+
+    DrawSnapshot a{};
+    DrawSnapshot b{};
+    a.Buffers.push_back(buffer(BoundStage::Pixel, 2, &first, true, bytesOf({ 1, 2, 3, 4, 5, 6, 7, 8 })));
+    b.Buffers.push_back(buffer(BoundStage::Pixel, 2, &second, true, bytesOf({ 1, 2, 3, 4, 5, 6, 7, 9 })));
+    a.Buffers.push_back(buffer(BoundStage::Vertex, 0, &first, true, bytesOf({ 1, 1, 1, 1 })));
+    b.Buffers.push_back(buffer(BoundStage::Vertex, 0, &first, true, bytesOf({ 1, 1, 1, 1 })));
+    a.Buffers.push_back(buffer(BoundStage::Vertex, 4, &first, false, {}));
+    b.Buffers.push_back(buffer(BoundStage::Vertex, 4, &first, false, {}));
+    a.Buffers.push_back(buffer(BoundStage::Input, 1, &first, false, {}));
+    b.Buffers.push_back(buffer(BoundStage::Input, 1, &second, false, {}));
+    a.Buffers.push_back(buffer(BoundStage::Vertex, 7, &first, false, {}));
+    a.Views[3] = &first;
+    b.Views[3] = &second;
+
+    const std::string text{ GhostInstancing::DescribeBufferDifferences(a, b) };
+    EXPECT_NE(text.find("differing buffers 3"), std::string::npos) << text;
+    EXPECT_NE(text.find("PS cb2 (32 bytes): 1 of 2 rows differ; row 1 [5 6 7 8 | 40a00000 40c00000 40e00000 41000000] first, [5 6 7 9 | 40a00000 40c00000 40e00000 41100000] second"),
+        std::string::npos) << text;
+    EXPECT_NE(text.find("IA vb1 another buffer or offset"), std::string::npos) << text;
+    EXPECT_NE(text.find("VS cb7 bound only in the first object"), std::string::npos) << text;
+    EXPECT_NE(text.find("equal VS cb0"), std::string::npos) << text;
+    EXPECT_NE(text.find("same buffer, bytes not seen VS cb4"), std::string::npos) << text;
+    EXPECT_NE(text.find("pixel views that differ 3"), std::string::npos) << text;
 }
 
 TEST(GhostInstancingTests, ACompareIsOnlyAskedForAfterADiagnosedGroup)
@@ -268,7 +307,7 @@ TEST(GhostInstancingTests, RowsOfNodesOutOfOrderAreEachFoundAndCopiedFromTheSame
     EXPECT_EQ(match.Offset, 0x48u + 5u * k_PaletteRowBytes);
 
     std::vector<std::uint8_t> out(constants.size(), 0);
-    EXPECT_EQ(GhostInstancing::BuildMemberRows(constants, match, member, Vec3{}, out), 1u);
+    EXPECT_EQ(GhostInstancing::BuildMemberRows(constants, match, member, out), 1u);
     EXPECT_EQ(ReadRow(out, 0), ReadRow(std::span{ member }.subspan(0x48), 5));
     EXPECT_EQ(ReadRow(out, 1), ReadRow(std::span{ member }.subspan(0x48), 2));
     EXPECT_EQ(ReadRow(out, 2), ReadRow(std::span{ member }.subspan(0x48), 7));

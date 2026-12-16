@@ -109,6 +109,9 @@ export namespace Engine::Render::DrawCapture::System
         // return: The bytes at the address as hex separated by spaces, for the log.
         static auto FormatCodeBytes(std::uintptr_t address, std::size_t count) -> std::string;
 
+        // return: The change colors of the datum copy of a fake object as hex bytes, for the log (empty when it has none).
+        static auto FormatChangeColors(const std::vector<std::uint8_t>& copy) -> std::string;
+
         // return: The pass among the passes of the ghosts, or nullopt for a pass they are never drawn in.
         static auto ToInjectionPass(std::uint32_t pass) -> std::optional<InjectionPass>;
 
