@@ -1464,7 +1464,7 @@ export namespace Engine::Render::DrawCapture::Type
     };
 
     // The offset of a row of the palette constants that is not in the palette of its object.
-    inline constexpr std::uint32_t k_NoPaletteRow{ std::numeric_limits<std::uint32_t>::max() };
+    inline constexpr std::uint32_t k_NoPaletteRow{ (std::numeric_limits<std::uint32_t>::max)() };
 
     // The variant of a vertex shader that reads its palette by instance, or why there is none.
     struct InstanceVariant
