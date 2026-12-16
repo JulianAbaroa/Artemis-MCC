@@ -21,7 +21,14 @@ namespace
     using Engine::Render::DrawCapture::Type::BoundBuffer;
     using Engine::Render::DrawCapture::Type::BoundStage;
     using Engine::Render::DrawCapture::Type::DrawSnapshot;
+    using Engine::Render::DrawCapture::Type::GhostGroupAction;
+    using Engine::Render::DrawCapture::Type::GhostFramePlan;
+    using Engine::Render::DrawCapture::Type::GhostPlanDifferences;
+    using Engine::Render::DrawCapture::Type::GhostPlanGroup;
+    using Engine::Render::DrawCapture::Type::GhostPlanSlot;
     using Engine::Render::DrawCapture::Type::InstanceCell;
+    using Engine::Render::DrawCapture::Type::InstanceGroupKey;
+    using Engine::Render::DrawCapture::Type::InstanceGroupKeyHash;
     using Engine::Render::DrawCapture::Type::InstanceFallback;
     using Engine::Render::DrawCapture::Type::InstanceMember;
     using Engine::Render::DrawCapture::Type::InstanceMode;
@@ -520,6 +527,92 @@ namespace Engine::Render::DrawCapture::System
             return static_cast<std::int32_t>(std::clamp(cell, -1.0e9f, 1.0e9f));
         };
         return InstanceCell{ .X = toCell(root.X), .Y = toCell(root.Y), .Z = toCell(root.Z) };
+    }
+
+    auto GhostInstancing::BuildPlan(GhostFramePlan& plan, const std::function<InstanceTagState(std::uint32_t)>& stateOf) -> void
+    {
+        plan.Visible.clear();
+        plan.Levels.clear();
+        plan.Singles.clear();
+        plan.Groups.clear();
+
+        std::unordered_map<InstanceGroupKey, std::size_t, InstanceGroupKeyHash> groupOf{};
+        for (const GhostPlanSlot& entry : plan.Slots)
+        {
+            if (!entry.IsVisible) continue;
+
+            plan.Visible.push_back(entry.Slot);
+            if (plan.Levels.size() <= entry.Slot) plan.Levels.resize(static_cast<std::size_t>(entry.Slot) + 1, 0);
+            plan.Levels[entry.Slot] = entry.Key.Level;
+            if (!plan.IsInstancing) continue;
+
+            if (!entry.HasPalette)
+            {
+                plan.Singles.push_back(entry.Slot);
+                continue;
+            }
+
+            const auto [found, isNew] = groupOf.try_emplace(entry.Key, plan.Groups.size());
+            if (isNew) plan.Groups.push_back(GhostPlanGroup{ .Key = entry.Key });
+            plan.Groups[found->second].Slots.push_back(entry.Slot);
+        }
+
+        for (GhostPlanGroup& group : plan.Groups)
+        {
+            const InstanceTagState state{ stateOf(group.Key.DefinitionTag) };
+            if (group.Slots.size() < 2 || state == InstanceTagState::Fails) group.Action = GhostGroupAction::Alone;
+            else group.Action = state == InstanceTagState::Unknown ? GhostGroupAction::Probe : GhostGroupAction::Instance;
+        }
+    }
+
+    auto GhostInstancing::CompareSlots(std::span<const GhostPlanSlot> planned, std::span<const GhostPlanSlot> now, GhostPlanDifferences& totals) -> void
+    {
+        const auto firstsOf = [](std::span<const GhostPlanSlot> slots)
+        {
+            std::unordered_map<InstanceGroupKey, std::uint32_t, InstanceGroupKeyHash> firsts{};
+            for (const GhostPlanSlot& entry : slots)
+            {
+                if (entry.IsVisible && entry.HasPalette) firsts.try_emplace(entry.Key, entry.Slot);
+            }
+            return firsts;
+        };
+        const auto plannedFirsts{ firstsOf(planned) };
+        const auto nowFirsts{ firstsOf(now) };
+
+        bool isDiffering{ false };
+        for (std::size_t index{ 0 }; index < planned.size() && index < now.size(); ++index)
+        {
+            const GhostPlanSlot& before{ planned[index] };
+            const GhostPlanSlot& after{ now[index] };
+            if (before.Slot != after.Slot) break;
+
+            ++totals.Slots;
+            if (before.IsVisible != after.IsVisible)
+            {
+                ++totals.Culling;
+                isDiffering = true;
+            }
+            else if (!before.IsVisible) continue;
+            else if (before.Key.Level != after.Key.Level)
+            {
+                ++totals.Level;
+                isDiffering = true;
+            }
+            else if (!before.HasPalette) continue;
+            else if (!(before.Key == after.Key))
+            {
+                ++totals.Group;
+                isDiffering = true;
+            }
+            else if (plannedFirsts.at(before.Key) != nowFirsts.at(after.Key))
+            {
+                ++totals.First;
+                isDiffering = true;
+            }
+        }
+
+        ++totals.Passes;
+        if (isDiffering) ++totals.PassesDiffering;
     }
 
     auto GhostInstancing::FindPaletteRows(std::span<const std::uint8_t> constants, std::span<const std::uint8_t> palette) -> PaletteRowMatch

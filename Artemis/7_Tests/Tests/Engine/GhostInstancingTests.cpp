@@ -14,13 +14,25 @@ namespace
     using Common::Math::Type::Vec3;
     using Engine::Render::DrawCapture::State::EntryInjectionStore;
     using Engine::Render::DrawCapture::System::GhostInstancing;
+    using Engine::Render::DrawCapture::Type::GhostFramePlan;
+    using Engine::Render::DrawCapture::Type::GhostGroupAction;
+    using Engine::Render::DrawCapture::Type::GhostPlanDifferences;
+    using Engine::Render::DrawCapture::Type::GhostPlanSlot;
     using Engine::Render::DrawCapture::Type::InstanceCell;
+    using Engine::Render::DrawCapture::Type::InstanceTagState;
     using Engine::Render::DrawCapture::Type::InstanceGroupKey;
     using Engine::Render::DrawCapture::Type::InstanceGroupKeyHash;
     using Engine::Render::DrawCapture::Type::PaletteRowMatch;
 
     using Engine::Render::DrawCapture::Type::k_InstanceCellSize;
     using Engine::Render::DrawCapture::Type::k_PaletteRowBytes;
+
+    // An object of the list of a frame: its slot, whether it is seen, whether it has a palette, its definition, team and level (one cell).
+    auto MakePlanSlot(std::uint32_t slot, bool isVisible, bool hasPalette, std::uint32_t tag, std::uint8_t team, std::uint8_t level) -> GhostPlanSlot
+    {
+        return GhostPlanSlot{ .Slot = slot, .IsVisible = isVisible, .HasPalette = hasPalette,
+            .Key = InstanceGroupKey{ .DefinitionTag = tag, .Team = team, .Level = level } };
+    }
 
     constexpr std::size_t k_RowFloats{ k_PaletteRowBytes / sizeof(float) };
 
@@ -312,4 +324,77 @@ TEST(GhostInstancingTests, RowsOfNodesOutOfOrderAreEachFoundAndCopiedFromTheSame
     EXPECT_EQ(ReadRow(out, 1), ReadRow(std::span{ member }.subspan(0x48), 2));
     EXPECT_EQ(ReadRow(out, 2), ReadRow(std::span{ member }.subspan(0x48), 7));
     EXPECT_EQ(ReadRow(out, 3), ReadRow(constants, 3));
+}
+
+TEST(GhostInstancingTests, TheListOfAFrameHoldsTheVisibleObjectsTheirLevelsAndTheirGroupsInOrder)
+{
+    GhostFramePlan plan{};
+    plan.IsInstancing = true;
+    plan.Slots = { MakePlanSlot(0, true, true, 0xA, 0, 0), MakePlanSlot(1, false, true, 0xA, 0, 0), MakePlanSlot(2, true, false, 0xB, 0, 2), MakePlanSlot(3, true, true, 0xA, 1, 0),
+        MakePlanSlot(4, true, true, 0xA, 0, 0), MakePlanSlot(6, true, true, 0xC, 0, 1) };
+    const auto stateOf = [](std::uint32_t tag) { return tag == 0xA ? InstanceTagState::Works : tag == 0xB ? InstanceTagState::Fails : InstanceTagState::Unknown; };
+    GhostInstancing::BuildPlan(plan, stateOf);
+
+    EXPECT_EQ(plan.Visible, (std::vector<std::uint32_t>{ 0, 2, 3, 4, 6 }));
+    EXPECT_EQ(plan.Levels.size(), 7u);
+    EXPECT_EQ(plan.Levels[2], 2);
+    EXPECT_EQ(plan.Levels[6], 1);
+    EXPECT_EQ(plan.Singles, (std::vector<std::uint32_t>{ 2 }));
+    ASSERT_EQ(plan.Groups.size(), 3u);
+    EXPECT_EQ(plan.Groups[0].Slots, (std::vector<std::uint32_t>{ 0, 4 }));
+    EXPECT_EQ(plan.Groups[0].Action, GhostGroupAction::Instance);
+    EXPECT_EQ(plan.Groups[1].Slots, (std::vector<std::uint32_t>{ 3 }));
+    EXPECT_EQ(plan.Groups[1].Action, GhostGroupAction::Alone);
+    EXPECT_EQ(plan.Groups[2].Action, GhostGroupAction::Alone);
+
+    // Asked again with the same objects the list is the same, and a definition checked in the meantime changes the action only when the list is built again.
+    GhostFramePlan again{ plan };
+    GhostInstancing::BuildPlan(again, [](std::uint32_t) { return InstanceTagState::Unknown; });
+    EXPECT_EQ(again.Visible, plan.Visible);
+    EXPECT_EQ(again.Groups[0].Slots, plan.Groups[0].Slots);
+    EXPECT_EQ(again.Groups[0].Action, GhostGroupAction::Probe);
+    EXPECT_EQ(plan.Groups[0].Action, GhostGroupAction::Instance);
+}
+
+TEST(GhostInstancingTests, WithoutInstancingTheListHasNoGroupsAndTheLevelsStay)
+{
+    GhostFramePlan plan{};
+    plan.Slots = { MakePlanSlot(0, true, true, 0xA, 0, 3), MakePlanSlot(1, true, true, 0xA, 0, 3) };
+    GhostInstancing::BuildPlan(plan, [](std::uint32_t) { return InstanceTagState::Works; });
+    EXPECT_EQ(plan.Visible.size(), 2u);
+    EXPECT_TRUE(plan.Groups.empty());
+    EXPECT_TRUE(plan.Singles.empty());
+    EXPECT_EQ(plan.Levels[1], 3);
+}
+
+TEST(GhostInstancingTests, ALaterPassCountsWhatItWouldHaveDecidedDifferently)
+{
+    const std::vector<GhostPlanSlot> planned{ MakePlanSlot(0, true, true, 0xA, 0, 0), MakePlanSlot(1, true, true, 0xA, 0, 0), MakePlanSlot(2, true, true, 0xA, 0, 0),
+        MakePlanSlot(3, true, true, 0xA, 0, 0), MakePlanSlot(4, true, true, 0xA, 1, 0) };
+    GhostPlanDifferences same{};
+    GhostInstancing::CompareSlots(planned, planned, same);
+    EXPECT_EQ(same.Passes, 1u);
+    EXPECT_EQ(same.PassesDiffering, 0u);
+    EXPECT_EQ(same.Slots, 5u);
+
+    // Slot 0 is not seen any more, 1 changes level, 3 goes to another team (group); 2 and 4 keep their key but not the first object of their group.
+    std::vector<GhostPlanSlot> now{ planned };
+    now[0].IsVisible = false;
+    now[1].Key.Level = 1;
+    now[3].Key.Team = 1;
+    GhostPlanDifferences differences{};
+    GhostInstancing::CompareSlots(planned, now, differences);
+    EXPECT_EQ(differences.PassesDiffering, 1u);
+    EXPECT_EQ(differences.Culling, 1u);
+    EXPECT_EQ(differences.Level, 1u);
+    EXPECT_EQ(differences.Group, 1u);
+    EXPECT_EQ(differences.First, 2u);
+
+    // Only the first object of the group changes: slot 0 leaves (the first of its group is now slot 1), the others keep their key.
+    std::vector<GhostPlanSlot> firstGone{ planned };
+    firstGone[0].IsVisible = false;
+    GhostPlanDifferences first{};
+    GhostInstancing::CompareSlots(planned, firstGone, first);
+    EXPECT_EQ(first.Culling, 1u);
+    EXPECT_EQ(first.First, 3u);
 }

@@ -1534,6 +1534,61 @@ export namespace Engine::Render::DrawCapture::Type
         }
     };
 
+    // What the engine objects of one frame were decided as, once for the frame (GR3 B0): the first pass of the frame that draws ghosts decides which objects are
+    // seen, their level of the own LOD, their groups and the order of the groups, and every pass of the frame (albedo, color) draws that list.
+    struct GhostPlanSlot
+    {
+        std::uint32_t Slot{ 0 };
+        bool IsVisible{ false };
+        bool HasPalette{ false };
+        InstanceGroupKey Key{};
+    };
+
+    // How a group of the list is drawn: its objects one by one, its first object checked (Probe) and the rest one by one, or all as one.
+    enum class GhostGroupAction : std::uint8_t
+    {
+        Alone,
+        Probe,
+        Instance
+    };
+
+    struct GhostPlanGroup
+    {
+        InstanceGroupKey Key{};
+        GhostGroupAction Action{ GhostGroupAction::Alone };
+        std::vector<std::uint32_t> Slots{};
+    };
+
+    struct GhostFramePlan
+    {
+        std::uint32_t Frame{ 0 };
+        bool IsBuilt{ false };
+        bool IsInstancing{ false };
+        bool IsUsingLod{ false };
+        float CellSize{ 0.0f };
+        GhostLodLimits LodLimits{};
+        std::uint32_t Culled{ 0 };
+        // Every object with an entry, as it was decided. Then the visible ones in order, the level of each slot, the objects with no palette and the groups in the order of their first object.
+        std::vector<GhostPlanSlot> Slots{};
+        std::vector<std::uint32_t> Visible{};
+        std::vector<std::uint8_t> Levels{};
+        std::vector<std::uint32_t> Singles{};
+        std::vector<GhostPlanGroup> Groups{};
+    };
+
+    // What a later pass of a frame would have decided differently from the list of the frame (only counted while the times are logged).
+    struct GhostPlanDifferences
+    {
+        std::uint32_t Frames{ 0 };
+        std::uint32_t Passes{ 0 };
+        std::uint32_t PassesDiffering{ 0 };
+        std::uint32_t Slots{ 0 };
+        std::uint32_t Culling{ 0 };
+        std::uint32_t Level{ 0 };
+        std::uint32_t Group{ 0 };
+        std::uint32_t First{ 0 };
+    };
+
     // The instanced ghosts since the last read: the groups opened, their objects, the draws of the first objects made instanced and alone (by reason), the
     // instanced draws and the objects they drew, the rows of palette copied from the first object, the definitions checked and the shaders kept.
     struct GhostInstanceCounts

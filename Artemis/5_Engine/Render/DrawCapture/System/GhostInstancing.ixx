@@ -65,6 +65,9 @@ export namespace Engine::Render::DrawCapture::System
         using DrawIndexedFunction = Engine::Render::DrawCapture::Type::DrawIndexedFunction;
         using GhostInstanceCounts = Engine::Render::DrawCapture::Type::GhostInstanceCounts;
         using InstanceCell = Engine::Render::DrawCapture::Type::InstanceCell;
+        using GhostFramePlan = Engine::Render::DrawCapture::Type::GhostFramePlan;
+        using GhostPlanDifferences = Engine::Render::DrawCapture::Type::GhostPlanDifferences;
+        using GhostPlanSlot = Engine::Render::DrawCapture::Type::GhostPlanSlot;
         using InstanceFallback = Engine::Render::DrawCapture::Type::InstanceFallback;
         using InstanceMember = Engine::Render::DrawCapture::Type::InstanceMember;
         using InstanceMode = Engine::Render::DrawCapture::Type::InstanceMode;
@@ -140,6 +143,14 @@ export namespace Engine::Render::DrawCapture::System
 
         // return: The cell of a root (a size of 0 or less gives the same cell to every root).
         static auto MakeCell(const Vec3& root, float size) -> InstanceCell;
+
+        // Arranges the list of a frame from plan.Slots: the visible objects, their levels, the objects with no palette and the groups (by key, in the order of their first
+        // object, each one drawn as plan.IsInstancing and the state of its definition say). The state of a definition is read here, once for the frame.
+        static auto BuildPlan(GhostFramePlan& plan, const std::function<InstanceTagState(std::uint32_t)>& stateOf) -> void;
+
+        // Counts what a later pass would have decided differently from the list of the frame: the objects seen or not, their level, their group and the first
+        // object of their group (an object counts once, for the first reason).
+        static auto CompareSlots(std::span<const GhostPlanSlot> planned, std::span<const GhostPlanSlot> now, GhostPlanDifferences& totals) -> void;
 
         // return: Where each row of the palette constant buffer is in the palette of the object (at its nodes, after the header), the offset of the first row and the rows found.
         // No rows when none is anywhere.

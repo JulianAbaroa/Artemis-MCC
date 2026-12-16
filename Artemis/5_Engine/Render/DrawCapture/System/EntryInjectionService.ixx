@@ -59,8 +59,9 @@ export namespace Engine::Render::DrawCapture::System
         using PreparedSlotKey = Engine::Render::DrawCapture::Type::PreparedSlotKey;
         using PosePart = Blam::Layout::Pose::Type::PosePart;
         using FakePalette = Engine::Render::DrawCapture::Type::FakePalette;
-        using InstanceGroupKey = Engine::Render::DrawCapture::Type::InstanceGroupKey;
-        using InstanceGroupKeyHash = Engine::Render::DrawCapture::Type::InstanceGroupKeyHash;
+        using GhostFramePlan = Engine::Render::DrawCapture::Type::GhostFramePlan;
+        using GhostPlanDifferences = Engine::Render::DrawCapture::Type::GhostPlanDifferences;
+        using GhostPlanSlot = Engine::Render::DrawCapture::Type::GhostPlanSlot;
         using InstanceMember = Engine::Render::DrawCapture::Type::InstanceMember;
         using EntryTemplate = Engine::Render::DrawCapture::Type::EntryTemplate;
         using GhostFrame = Engine::Render::DrawCapture::Type::GhostFrame;
@@ -111,6 +112,10 @@ export namespace Engine::Render::DrawCapture::System
 
         // return: The change colors of the datum copy of a fake object as hex bytes, for the log (empty when it has none).
         static auto FormatChangeColors(const std::vector<std::uint8_t>& copy) -> std::string;
+
+        // Checks the list of the frame against the datums (GR3 B0 c): each member of each group against the first of its group, and the team of the key against the team
+        // the change colors of its datum belong to. One line of the log.
+        auto AuditTeamColors() -> void;
 
         // return: The pass among the passes of the ghosts, or nullopt for a pass they are never drawn in.
         static auto ToInjectionPass(std::uint32_t pass) -> std::optional<InjectionPass>;
@@ -206,13 +211,17 @@ export namespace Engine::Render::DrawCapture::System
         // The simplified meshes the far ghost objects are drawn with (GR0, own LOD).
         GhostLod m_GhostLod{};
 
-        // The groups of ghost objects drawn as one (R2a): the slots drawn in this pass, the slots of each group, the groups in the order of their first object,
-        // and the objects of the group being drawn.
+        // The groups of ghost objects drawn as one (R2a) and the objects of the group being drawn.
         GhostInstancing m_GhostInstancing{};
-        std::vector<std::uint32_t> m_VisibleSlots{};
-        std::unordered_map<InstanceGroupKey, std::vector<std::uint32_t>, InstanceGroupKeyHash> m_InstanceGroups{};
-        std::vector<InstanceGroupKey> m_InstanceOrder{};
         std::vector<InstanceMember> m_InstanceMembers{};
+
+        // The list of the frame (GR3 B0): the first pass of a frame that draws ghosts decides the camera, the visible objects, their level, their groups and the order
+        // of the groups, and every pass of the frame draws that list. The scratch and the totals are for the diagnosis of the later passes (Log timings).
+        GhostFramePlan m_FramePlan{};
+        std::optional<GameCamera> m_PlanCamera{};
+        std::optional<GameCamera> m_PlanLodCamera{};
+        std::vector<GhostPlanSlot> m_PlanScratch{};
+        GhostPlanDifferences m_PlanDifferences{};
 
 
         // The theater: the templates (by pointer, the models point at them), what each definition of a ghost object resolved to, the last frame of ghosts, what
@@ -329,6 +338,10 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<std::uint8_t> m_PreviousEntries{};
         std::vector<PreparedSlot> m_PreparedSlots{};
         std::vector<std::uint8_t> m_SlotHalfRate{};
+        // The ghost of each slot, and how the slot was got in this frame (k_SlotReused, k_SlotBuilt), for the audit of the team colors.
+        std::vector<std::uint32_t> m_SlotGhost{};
+        std::vector<std::uint8_t> m_SlotOrigin{};
+        bool m_IsTeamAuditPending{ true };
         std::vector<Vec3> m_FakeRoots{};
         // The definition and the team of the object of each slot, for the groups of the instanced ghosts.
         std::vector<std::uint32_t> m_FakeTags{};
