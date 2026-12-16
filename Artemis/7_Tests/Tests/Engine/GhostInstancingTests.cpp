@@ -286,15 +286,17 @@ TEST(GhostInstancingTests, ThePalettesOfTheInstancedGroupsAreLaidOutOnceAtMultip
     palettes[4].Bytes = MakePalette(3, 4.0f);
 
     const auto upload{ GhostInstancing::BuildPaletteUpload(plan, palettes) };
-    // Only the group of Instance: its first object has an empty entry (the engine draws it), the other two are laid out one after the other.
+    // Only the group of Instance, its three objects one after the other (the first one too: a cached map holds the rows of another first object).
     ASSERT_EQ(upload.Entries.size(), 3u);
     EXPECT_EQ(plan.Groups[0].TableStart, 0u);
-    EXPECT_EQ(upload.Objects, 2u);
-    EXPECT_EQ(upload.Entries[0].Bytes, 0u);
-    EXPECT_EQ(upload.Entries[1].Offset, 0u);
+    EXPECT_EQ(upload.Objects, 3u);
+    EXPECT_EQ(upload.Entries[0].Offset, 0u);
+    EXPECT_EQ(upload.Entries[0].Bytes, palettes[0].Bytes.size());
+    const std::size_t second{ (palettes[0].Bytes.size() + 15) / 16 * 16 };
+    EXPECT_EQ(upload.Entries[1].Offset, second);
     EXPECT_EQ(upload.Entries[1].Bytes, palettes[1].Bytes.size());
     EXPECT_EQ(upload.Entries[2].Offset % 16u, 0u);
-    EXPECT_EQ(upload.Entries[2].Offset, (palettes[1].Bytes.size() + 15) / 16 * 16);
+    EXPECT_EQ(upload.Entries[2].Offset, second + (palettes[1].Bytes.size() + 15) / 16 * 16);
     EXPECT_EQ(upload.Entries[2].Bytes, palettes[2].Bytes.size());
     EXPECT_EQ(upload.Bytes.size() % 16u, 0u);
     EXPECT_EQ(std::memcmp(upload.Bytes.data() + upload.Entries[2].Offset, palettes[2].Bytes.data(), palettes[2].Bytes.size()), 0);
@@ -303,7 +305,7 @@ TEST(GhostInstancingTests, ThePalettesOfTheInstancedGroupsAreLaidOutOnceAtMultip
     palettes[1].Bytes.clear();
     const auto again{ GhostInstancing::BuildPaletteUpload(plan, palettes) };
     EXPECT_EQ(again.Entries[1].Bytes, 0u);
-    EXPECT_EQ(again.Objects, 1u);
+    EXPECT_EQ(again.Objects, 2u);
 }
 
 TEST(GhostInstancingTests, TheMapOfADrawHoldsTheOffsetOfEachRowThenTheConstants)
@@ -367,7 +369,7 @@ TEST(GhostInstancingTests, TheRowsTheShaderBuildsAreTheOnesTheCpuBuildsByteForBy
     const std::uint32_t step{ static_cast<std::uint32_t>((constants.size() + 15) / 16) };
     const std::vector<std::uint8_t> data{ GhostInstancing::BuildDrawData(constants, match, step) };
 
-    // The group: the first object (empty entry), a full palette, a palette too short for some rows, an object with no palette.
+    // The group: the first object, a full palette, a palette too short for some rows, an object with no palette.
     const std::vector<std::vector<std::uint8_t>> palettes{ lead, MakePalette(14, 1000.0f), MakePalette(5, 2000.0f), {} };
     FakePalette none{};
     GhostFramePlan plan{};
@@ -387,7 +389,7 @@ TEST(GhostInstancingTests, TheRowsTheShaderBuildsAreTheOnesTheCpuBuildsByteForBy
     for (std::size_t member{ 0 }; member < 4; ++member)
     {
         std::vector<std::uint8_t> expected(constants.size(), 0);
-        if (member == 0 || palettes[member].empty()) expected = constants;
+        if (palettes[member].empty()) expected = constants;
         else GhostInstancing::BuildMemberRows(constants, match, palettes[member], expected);
         EXPECT_EQ(std::memcmp(built.data() + member * step * 16u, expected.data(), expected.size()), 0) << "member " << member;
     }
@@ -406,4 +408,36 @@ TEST(GhostInstancingTests, AMemberWithAnEntryOutsideTheTableOrThePaletteKeepsThe
     EXPECT_EQ(std::memcmp(built.data(), constants.data(), constants.size()), 0);
     EXPECT_EQ(std::memcmp(built.data() + 9 * 16, constants.data(), constants.size()), 0);
     EXPECT_NE(k_NoPaletteRow, 0u);
+}
+
+TEST(GhostInstancingTests, TheFirstObjectOfAGroupTakesItsOwnRowsWhenTheMapWasMadeByAnother)
+{
+    // The map of a draw is cached with the constants of the first object that made it. A later group whose first object has another pose must draw it with its
+    // own rows, not with the cached ones (2026-12-16: the base ghosts lost their body).
+    const std::vector<std::uint8_t> older{ MakePalette(6, 0.5f) };
+    const std::vector<std::uint8_t> olderConstants{ MakeConstants(older, 0, 3, 0) };
+    const PaletteRowMatch match{ GhostInstancing::FindPaletteRows(olderConstants, older) };
+    ASSERT_GT(match.Rows, 0u);
+
+    const std::uint32_t step{ static_cast<std::uint32_t>((olderConstants.size() + 15) / 16) };
+    const std::vector<std::uint8_t> data{ GhostInstancing::BuildDrawData(olderConstants, match, step) };
+
+    const std::vector<std::uint8_t> lead{ MakePalette(6, 900.0f) };
+    std::vector<std::uint8_t> leadConstants(olderConstants.size(), 0);
+    GhostInstancing::BuildMemberRows(olderConstants, match, lead, leadConstants);
+    ASSERT_NE(std::memcmp(leadConstants.data(), olderConstants.data(), olderConstants.size()), 0);
+
+    GhostFramePlan plan{};
+    plan.IsInstancing = true;
+    plan.Slots = { MakePlanSlot(0, true, true, 0xA, 0, 0), MakePlanSlot(1, true, true, 0xA, 0, 0) };
+    GhostInstancing::BuildPlan(plan, [](std::uint32_t) { return InstanceTagState::Works; });
+    std::vector<FakePalette> fakes(2);
+    fakes[0].Bytes = lead;
+    fakes[1].Bytes = MakePalette(6, 50.0f);
+    const auto upload{ GhostInstancing::BuildPaletteUpload(plan, fakes) };
+
+    const GhostRowJob job{ .Members = 1, .Rows = static_cast<std::uint32_t>(olderConstants.size() / k_PaletteRowBytes), .Step = step, .FirstTable = plan.Groups[0].TableStart,
+        .FixedOffset = GhostInstancing::GetFixedOffset(olderConstants.size() / k_PaletteRowBytes) };
+    const std::vector<std::uint8_t> built{ GhostInstancing::BuildRowsReference(upload.Bytes, upload.Entries, data, job) };
+    EXPECT_EQ(std::memcmp(built.data(), leadConstants.data(), leadConstants.size()), 0);
 }

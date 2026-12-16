@@ -630,7 +630,9 @@ namespace Engine::Render::DrawCapture::System
             {
                 const std::uint32_t slot{ group.Slots[index] };
                 const std::size_t size{ slot < palettes.size() ? palettes[slot].Bytes.size() : std::size_t{ 0 } };
-                if (index == 0 || size == 0)
+                // The first object too: the fixed rows of a cached map are the constants of whichever first object made it, so the first object of this
+                // group takes its rows from its own palette like the others (2026-12-16: with an empty entry it was drawn with the pose of an older one).
+                if (size == 0)
                 {
                     upload.Entries.push_back(GhostPaletteEntry{});
                     continue;

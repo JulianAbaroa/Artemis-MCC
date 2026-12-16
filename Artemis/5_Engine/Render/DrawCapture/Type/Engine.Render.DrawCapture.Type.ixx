@@ -1410,7 +1410,7 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint32_t k_NoTableIndex{ (std::numeric_limits<std::uint32_t>::max)() };
 
     // One object of an open group: its palette (the bytes the engine wrote for it in the cache, header included), its root, its team, its slot and its entry in the
-    // palette table of the frame (GR5, the first object of the group and the objects with no palette have an empty one).
+    // palette table of the frame (GR5, only the objects with no palette have an empty one).
     struct InstanceMember
     {
         const std::vector<std::uint8_t>* Palette{ nullptr };

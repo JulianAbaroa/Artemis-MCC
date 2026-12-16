@@ -166,7 +166,8 @@ export namespace Engine::Render::DrawCapture::System
             std::span<std::uint8_t> out) -> std::uint32_t;
 
         // Gives the groups of Instance of the plan their place in the table and lays the palettes of their objects one after the other, each at a multiple of 16
-        // bytes. The first object of a group (the engine draws it with its own bytes) and an object with no palette get an empty entry.
+        // bytes. Only an object with no palette gets an empty entry (the first object of a group has its palette there too: the fixed rows of a cached map are
+        // another object's).
         static auto BuildPaletteUpload(GhostFramePlan& plan, std::span<const FakePalette> palettes) -> GhostPaletteUpload;
 
         // return: Where the constants of the first object start in the map of a draw (after the offset of each row, at a multiple of 16 bytes).
