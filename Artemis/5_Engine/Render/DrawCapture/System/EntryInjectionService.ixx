@@ -60,6 +60,7 @@ export namespace Engine::Render::DrawCapture::System
         using PosePart = Blam::Layout::Pose::Type::PosePart;
         using FakePalette = Engine::Render::DrawCapture::Type::FakePalette;
         using GhostFramePlan = Engine::Render::DrawCapture::Type::GhostFramePlan;
+        using GhostSkinReport = Engine::Render::DrawCapture::Type::GhostSkinReport;
         using InstanceMember = Engine::Render::DrawCapture::Type::InstanceMember;
         using EntryTemplate = Engine::Render::DrawCapture::Type::EntryTemplate;
         using GhostFrame = Engine::Render::DrawCapture::Type::GhostFrame;
@@ -216,6 +217,9 @@ export namespace Engine::Render::DrawCapture::System
         std::optional<GameCamera> m_PlanLodCamera{};
 
 
+        // GR6 A: what the checks of the palettes built from the nodes found in this window, by definition.
+        std::map<std::uint32_t, GhostSkinReport> m_SkinReports{};
+
         // The theater: the templates (by pointer, the models point at them), what each definition of a ghost object resolved to, the last frame of ghosts, what
         // it was counted from and what the count found.
         std::vector<std::unique_ptr<EntryTemplate>> m_Templates{};
@@ -246,6 +250,14 @@ export namespace Engine::Render::DrawCapture::System
 
         // Writes what the instanced ghosts did since the last window (groups, instanced draws, draws drawn alone and why) and one line per definition checked.
         auto LogGhostInstancing() -> void;
+
+        // Writes one line per definition checked in this window: its matrices that matched a node, the errors of the palette rebuilt from the nodes against the one
+        // of the engine and whether its layout is valid.
+        auto LogGhostSkins() -> void;
+
+        // Rebuilds the palette of the first object of each group of the frame from its nodes and compares it with the one the engine made (at most
+        // k_SkinChecksPerDefinition objects of a definition in a window). Only with the timings logged.
+        auto CheckSkins() -> void;
 
 
         // return: The settings of the ghosts that change their times, as one line of text.
@@ -333,6 +345,8 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<Vec3> m_FakeRoots{};
         // The definition and the team of the object of each slot, for the groups of the instanced ghosts.
         std::vector<std::uint32_t> m_FakeTags{};
+        // The ghost object of each slot, for the checks of the palettes (it points into m_GhostFrame).
+        std::vector<const GhostObject*> m_FakeObjects{};
         std::vector<std::uint8_t> m_FakeTeams{};
 
         std::uint32_t m_FakeEntryFrame{ 0 };

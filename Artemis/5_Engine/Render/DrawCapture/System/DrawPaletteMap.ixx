@@ -1,6 +1,7 @@
 export module Engine.Render.DrawCapture.System:PaletteMap;
 
 import Engine.Render.DrawCapture.Type;
+import Blam.Layout.Object.Type;
 import std;
 
 export namespace Engine::Render::DrawCapture::System
@@ -18,5 +19,37 @@ export namespace Engine::Render::DrawCapture::System
     // Reads the model (mode tag) of the target from memory: flags, nodes with their inverse matrices, meshes and node maps, then builds its palette lists.
     // return: The layout with its status: Unresolved when the tag has no address, BadMode when a block does not read or its counts or nodes are out of range.
     auto ReadModeLayout(const Engine::Render::DrawCapture::Type::TargetSources& sources, std::uint32_t tag) -> Engine::Render::DrawCapture::Type::ModeLayout;
+
+    // GR6 A: the palette of a ghost object from its nodes. Everything here is pure.
+
+    // Composes the skin matrix of a node: the matrix of the node after its inverse (the product of the engine at 0x24F330, scale = sA * sB, R = RA * RB,
+    // t = sA * RA * tB + tA) written as a float3x4 by rows: row i is (f[i] * s, l[i] * s, u[i] * s, p[i]).
+    // return: The 12 floats of the matrix.
+    auto ComposeSkin(const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix& node, const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix& inverse) -> std::array<float, 12>;
+
+    // return: The matrices a palette holds, from its header (the end of the last range of its regions or of its instance mesh, the count at +0 with no region), or
+    // 0 when the header does not say.
+    auto CountPaletteMatrices(std::span<const std::uint8_t> palette) -> std::uint32_t;
+
+    // Finds the node of each matrix of a palette the engine built for an object, from the content: a matrix is the skin matrix of the nodes it equals. The matrices
+    // that equal several nodes (nodes that did not move) are told apart with the lists of the model. The header is kept as it is.
+    // return: The layout, valid when every matrix gave exactly one node, or with the reason it is not.
+    auto DeduceSkinLayout(std::span<const std::uint8_t> palette, std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> nodes,
+        const Engine::Render::DrawCapture::Type::ModeLayout& mode) -> Engine::Render::DrawCapture::Type::GhostSkinLayout;
+
+    // Writes the palette of an object: the header of the layout and the skin matrix of the node of each matrix.
+    // return: Whether it was written, false when the layout is not valid or the nodes or the output do not fit it.
+    auto BuildPaletteFromNodes(const Engine::Render::DrawCapture::Type::GhostSkinLayout& layout, std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> nodes,
+        std::span<std::uint8_t> output) -> bool;
+
+    // return: How the palette rebuilt from the nodes compares with the one given (no matrices when the layout does not fit).
+    auto CompareSkinPalette(const Engine::Render::DrawCapture::Type::GhostSkinLayout& layout, std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> nodes,
+        std::span<const std::uint8_t> palette) -> Engine::Render::DrawCapture::Type::GhostSkinCheck;
+
+    // Checks one object of a definition against the palette the engine built for it and adds the result to the report. The layout is armed from the first palette
+    // and again when the header or the number of matrices change.
+    auto CheckGhostSkin(Engine::Render::DrawCapture::Type::GhostSkinLayout& layout, const Engine::Render::DrawCapture::Type::ModeLayout& mode,
+        std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> nodes, std::span<const std::uint8_t> palette,
+        Engine::Render::DrawCapture::Type::GhostSkinReport& report) -> void;
 
 }

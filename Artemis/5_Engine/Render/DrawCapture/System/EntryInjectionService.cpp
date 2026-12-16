@@ -145,6 +145,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_PaletteIndexMask;
     using Engine::Render::DrawCapture::Type::k_PaletteMatricesOffset;
     using Engine::Render::DrawCapture::Type::k_PaletteMatrixBytes;
+    using Engine::Render::DrawCapture::Type::k_SkinChecksPerDefinition;
     using Engine::Render::DrawCapture::Type::k_PaletteOffsetRva;
     using Engine::Render::DrawCapture::Type::k_PalettePeakRva;
     using Engine::Render::DrawCapture::Type::k_PalettePriorityLimit;
@@ -495,6 +496,7 @@ namespace Engine::Render::DrawCapture::System
             m_Averages.MedianGhost, m_Averages.FarthestGhost);
         this->LogGhostLod();
         this->LogGhostInstancing();
+        this->LogGhostSkins();
 
         const GhostGpuTimings gpu{ m_GpuMeter.TakeTimings() };
         if (gpu.Frames == 0)
@@ -577,6 +579,40 @@ namespace Engine::Render::DrawCapture::System
 
         for (const std::string& note : m_GhostInstancing.TakeNotes()) m_Log.Message("[EntryInjectionService] INFO: Instanced ghosts, {}.", note);
         for (const std::string& warning : m_GhostInstancing.TakeWarnings()) m_Log.Message("[EntryInjectionService] WARNING: Instanced ghosts, {}.", warning);
+    }
+
+    auto EntryInjectionService::LogGhostSkins() -> void
+    {
+        for (const auto& [definition, report] : m_SkinReports)
+        {
+            m_Log.Message("[EntryInjectionService] INFO: Own palettes of the ghost objects in this window: definition {:08X}: {} of {} matrices matched to nodes, max error {:.2e} (rotation) "
+                "{:.2e} wu (position), layout {}, {} objects checked, {} layouts armed again.", definition, report.Matched, report.Matrices, report.RotationError, report.PositionError,
+                report.IsValid ? std::string{ "ok" } : std::format("invalid ({})", report.Reason), report.Objects, report.Rebuilds);
+        }
+        m_SkinReports.clear();
+    }
+
+    auto EntryInjectionService::CheckSkins() -> void
+    {
+        for (const GhostPlanGroup& group : m_FramePlan.Groups)
+        {
+            if (group.Slots.empty()) continue;
+
+            // The first object of the group, when the engine prepared it in this frame (a far object that reuses its slot has a palette of an earlier pose).
+            const std::uint32_t slot{ group.Slots.front() };
+            if (slot >= m_FakeObjects.size() || slot >= m_FakePalettes.size() || slot >= m_PreparedSlots.size() || m_PreparedSlots[slot].Frame != m_Frame) continue;
+
+            const GhostObject& object{ *m_FakeObjects[slot] };
+            const FakePalette& palette{ m_FakePalettes[slot] };
+            const std::uint32_t offset{ (palette.First & k_PaletteIndexMask) - palette.Base };
+            if (palette.First == k_NoPalette || (palette.First & k_PaletteIndexMask) < palette.Base || offset >= palette.Bytes.size()) continue;
+
+            const auto found{ m_SkinReports.find(object.DefinitionTag) };
+            if (found != m_SkinReports.end() && found->second.Objects >= k_SkinChecksPerDefinition) continue;
+
+            TheaterModel& model{ this->ResolveTheaterModel(object.DefinitionTag) };
+            CheckGhostSkin(model.Skin, model.Mode, object.Nodes, std::span<const std::uint8_t>{ palette.Bytes }.subspan(offset), m_SkinReports[object.DefinitionTag]);
+        }
     }
 
     auto EntryInjectionService::FormatSettings() const -> std::string
@@ -908,6 +944,8 @@ namespace Engine::Render::DrawCapture::System
         m_FakePoolBits.clear();
         m_FakePoolMap.clear();
         m_FakeDatums.clear();
+        m_FakeObjects.clear();
+        m_SkinReports.clear();
         m_FakePalettes.clear();
         m_SharedPalette = k_NoPalette;
         m_FakeEntries.clear();
@@ -1245,6 +1283,7 @@ namespace Engine::Render::DrawCapture::System
         }
 
         m_Status.Distances = EntryInjectionService::SummarizeDistances(std::move(distances));
+        m_FakeObjects = objects;
         m_FakeRoots.resize(objects.size());
         m_FakeTags.resize(objects.size());
         m_FakeTeams.resize(objects.size());
@@ -1482,6 +1521,7 @@ namespace Engine::Render::DrawCapture::System
             GhostInstancing::BuildPlan(m_FramePlan, [&](std::uint32_t tag) { return m_GhostInstancing.GetState(tag); });
             // The palettes of the objects of the groups that are drawn as one go to the GPU once for the frame, for every pass of it.
             m_GhostInstancing.PrepareFrame(m_RenderStore.GetContext(), m_FramePlan, m_FakePalettes);
+            if (m_Store.IsLoggingTimings()) this->CheckSkins();
             m_FramePlan.Frame = m_Frame;
             m_FramePlan.IsBuilt = true;
         }

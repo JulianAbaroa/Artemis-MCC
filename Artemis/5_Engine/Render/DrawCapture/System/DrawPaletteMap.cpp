@@ -8,12 +8,17 @@ namespace
 {
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
 
+    using Engine::Render::DrawCapture::Type::GhostSkinCheck;
+    using Engine::Render::DrawCapture::Type::GhostSkinLayout;
+    using Engine::Render::DrawCapture::Type::GhostSkinReport;
     using Engine::Render::DrawCapture::Type::ModeLayout;
     using Engine::Render::DrawCapture::Type::ModeShape;
     using Engine::Render::DrawCapture::Type::ModeStatus;
     using Engine::Render::DrawCapture::Type::PaletteList;
     using Engine::Render::DrawCapture::Type::TargetSources;
 
+    using Engine::Render::DrawCapture::Type::k_MaxPaletteMatrices;
+    using Engine::Render::DrawCapture::Type::k_MaxPaletteRegions;
     using Engine::Render::DrawCapture::Type::k_ModeBlockDirOffset;
     using Engine::Render::DrawCapture::Type::k_ModeFlagsOffset;
     using Engine::Render::DrawCapture::Type::k_ModeHeaderBytes;
@@ -25,6 +30,14 @@ namespace
     using Engine::Render::DrawCapture::Type::k_ModeNodeMapsOffset;
     using Engine::Render::DrawCapture::Type::k_ModeNodesOffset;
     using Engine::Render::DrawCapture::Type::k_ModeNodeSize;
+    using Engine::Render::DrawCapture::Type::k_PaletteCountOffset;
+    using Engine::Render::DrawCapture::Type::k_PaletteMatricesOffset;
+    using Engine::Render::DrawCapture::Type::k_PaletteMatrixBytes;
+    using Engine::Render::DrawCapture::Type::k_PaletteRegionBytes;
+    using Engine::Render::DrawCapture::Type::k_PaletteRegionsOffset;
+    using Engine::Render::DrawCapture::Type::k_PaletteTranslationFloats;
+    using Engine::Render::DrawCapture::Type::k_SkinCheckTolerance;
+    using Engine::Render::DrawCapture::Type::k_SkinMatchTolerance;
 
     // The nodes and the meshes a model may have (the interpolation slot holds at most 255 matrices).
     constexpr std::uint32_t k_MaxModeNodes{ 255 };
@@ -47,6 +60,67 @@ namespace
     auto LoadBlock(std::span<const std::byte> bytes, std::size_t offset) -> BlockHeader
     {
         return BlockHeader{ .Count = Load<std::int32_t>(bytes, offset), .Dir = Load<std::uint32_t>(bytes, offset + k_ModeBlockDirOffset) };
+    }
+
+    // The floats of a skin matrix and of the palette of the instance mesh at +4 (first, count).
+    constexpr std::size_t k_SkinFloats{ 12 };
+    constexpr std::size_t k_PaletteInstanceOffset{ 4 };
+
+    struct MatrixRange
+    {
+        std::int32_t First{ 0 };
+        std::int32_t Count{ 0 };
+    };
+
+    // return: The ranges of matrices the header of a palette gives: the instance mesh, then each region.
+    auto ReadRanges(std::span<const std::uint8_t> header) -> std::vector<MatrixRange>
+    {
+        std::vector<MatrixRange> ranges{};
+        if (header.size() < k_PaletteMatricesOffset) return ranges;
+
+        const auto word = [&header](std::size_t offset)
+        {
+            std::uint16_t value{};
+            std::memcpy(&value, header.data() + offset, sizeof(value));
+            return value;
+        };
+
+        if (word(k_PaletteInstanceOffset + sizeof(std::uint16_t)) > 0) ranges.push_back(MatrixRange{ .First = static_cast<std::int16_t>(word(k_PaletteInstanceOffset)), .Count = word(k_PaletteInstanceOffset + sizeof(std::uint16_t)) });
+
+        const std::int32_t regions{ (std::min<std::int32_t>)(word(sizeof(std::uint16_t)), k_MaxPaletteRegions) };
+        for (std::int32_t region{ 0 }; region < regions; ++region)
+        {
+            const std::size_t at{ k_PaletteRegionsOffset + static_cast<std::size_t>(region) * k_PaletteRegionBytes };
+            ranges.push_back(MatrixRange{ .First = static_cast<std::int16_t>(word(at)), .Count = word(at + sizeof(std::uint16_t)) });
+        }
+        return ranges;
+    }
+
+    auto LoadMatrix(std::span<const std::uint8_t> palette, std::size_t index) -> std::array<float, k_SkinFloats>
+    {
+        std::array<float, k_SkinFloats> matrix{};
+        std::memcpy(matrix.data(), palette.data() + k_PaletteMatricesOffset + (index * k_PaletteMatrixBytes), k_PaletteMatrixBytes);
+        return matrix;
+    }
+
+    // return: Whether two floats are equal within a tolerance relative to their size (at least 1).
+    auto IsNear(float first, float second) -> bool
+    {
+        return std::abs(first - second) <= k_SkinMatchTolerance * (std::max)({ 1.0f, std::abs(first), std::abs(second) });
+    }
+
+    auto IsSameMatrix(const std::array<float, k_SkinFloats>& first, const std::array<float, k_SkinFloats>& second) -> bool
+    {
+        for (std::size_t index{ 0 }; index < k_SkinFloats; ++index)
+        {
+            if (!IsNear(first[index], second[index])) return false;
+        }
+        return true;
+    }
+
+    auto IsPositionFloat(std::size_t index) -> bool
+    {
+        return std::ranges::find(k_PaletteTranslationFloats, index) != k_PaletteTranslationFloats.end();
     }
 
     // Reads bytes of the data a dir points to.
@@ -173,6 +247,237 @@ namespace Engine::Render::DrawCapture::System
         mode.MatchOrder = OrderPaletteLists(mode.Lists);
         mode.Status = ModeStatus::Ok;
         return mode;
+    }
+
+
+    auto ComposeSkin(const BoneMatrix& node, const BoneMatrix& inverse) -> std::array<float, 12>
+    {
+        // The vectors of the product are the ones of the inverse (B) taken through the rotation of the node (A): v = v.x * forward + v.y * left + v.z * up.
+        const auto rotate = [&node](const float* vector, std::array<float, 3>& out)
+        {
+            for (std::size_t axis{ 0 }; axis < 3; ++axis)
+            {
+                out[axis] = (vector[0] * node.Rotation[axis]) + (vector[1] * node.Rotation[3 + axis]) + (vector[2] * node.Rotation[6 + axis]);
+            }
+        };
+
+        const float scale{ node.Scale * inverse.Scale };
+        std::array<float, 3> forward{};
+        std::array<float, 3> left{};
+        std::array<float, 3> up{};
+        std::array<float, 3> position{};
+        rotate(inverse.Rotation.data(), forward);
+        rotate(inverse.Rotation.data() + 3, left);
+        rotate(inverse.Rotation.data() + 6, up);
+        rotate(inverse.Translation.data(), position);
+
+        std::array<float, 12> matrix{};
+        for (std::size_t row{ 0 }; row < 3; ++row)
+        {
+            matrix[(row * 4) + 0] = forward[row] * scale;
+            matrix[(row * 4) + 1] = left[row] * scale;
+            matrix[(row * 4) + 2] = up[row] * scale;
+            matrix[(row * 4) + 3] = (node.Scale * position[row]) + node.Translation[row];
+        }
+        return matrix;
+    }
+
+    auto CountPaletteMatrices(std::span<const std::uint8_t> palette) -> std::uint32_t
+    {
+        if (palette.size() < k_PaletteMatricesOffset) return 0;
+
+        std::int32_t matrices{ 0 };
+        const std::vector<MatrixRange> ranges{ ReadRanges(palette.first(k_PaletteMatricesOffset)) };
+        for (const MatrixRange& range : ranges)
+        {
+            if (range.First >= 0 && range.Count > 0) matrices = (std::max)(matrices, range.First + range.Count);
+        }
+
+        if (matrices == 0 && ranges.empty())
+        {
+            std::uint16_t count{};
+            std::memcpy(&count, palette.data() + k_PaletteCountOffset, sizeof(count));
+            matrices = count;
+        }
+        return static_cast<std::uint32_t>(matrices);
+    }
+
+    auto DeduceSkinLayout(std::span<const std::uint8_t> palette, std::span<const BoneMatrix> nodes, const ModeLayout& mode) -> GhostSkinLayout
+    {
+        GhostSkinLayout layout{ .NodeCount = static_cast<std::uint32_t>(nodes.size()) };
+        const auto fail = [&layout](std::string reason) -> GhostSkinLayout
+        {
+            layout.IsValid = false;
+            layout.Reason = std::move(reason);
+            return layout;
+        };
+
+        if (mode.Status != Engine::Render::DrawCapture::Type::ModeStatus::Ok || mode.Inverses.size() != mode.NodeCount) return fail("the render model was not read");
+        if (nodes.size() != mode.NodeCount) return fail(std::format("the ghost object has {} nodes and the render model {}", nodes.size(), mode.NodeCount));
+
+        const std::uint32_t matrices{ CountPaletteMatrices(palette) };
+        if (matrices == 0 || matrices > k_MaxPaletteMatrices) return fail(std::format("the header of the palette gives {} matrices", matrices));
+        if (palette.size() < k_PaletteMatricesOffset + (static_cast<std::size_t>(matrices) * k_PaletteMatrixBytes)) return fail("the palette is smaller than its header says");
+
+        layout.Matrices = matrices;
+        layout.Header.assign(palette.begin(), palette.begin() + k_PaletteMatricesOffset);
+        layout.Inverses = mode.Inverses;
+
+        // The nodes each matrix equals.
+        std::vector<std::array<float, k_SkinFloats>> skins{};
+        skins.reserve(nodes.size());
+        for (std::size_t node{ 0 }; node < nodes.size(); ++node) skins.push_back(ComposeSkin(nodes[node], mode.Inverses[node]));
+
+        std::vector<std::vector<std::uint8_t>> candidates(matrices);
+        for (std::uint32_t matrix{ 0 }; matrix < matrices; ++matrix)
+        {
+            const std::array<float, k_SkinFloats> loaded{ LoadMatrix(palette, matrix) };
+            for (std::size_t node{ 0 }; node < skins.size(); ++node)
+            {
+                if (IsSameMatrix(loaded, skins[node])) candidates[matrix].push_back(static_cast<std::uint8_t>(node));
+            }
+        }
+
+        const auto has = [](const std::vector<std::uint8_t>& list, std::uint8_t node) { return std::ranges::find(list, node) != list.end(); };
+
+        // Nodes that did not move equal each other. A range of the header that only one list of the model fits gives the node of each of its matrices.
+        for (const MatrixRange& range : ReadRanges(layout.Header))
+        {
+            if (range.First < 0 || range.Count <= 0 || static_cast<std::uint32_t>(range.First + range.Count) > matrices) continue;
+
+            const std::vector<std::uint8_t>* fitting{ nullptr };
+            bool isUnique{ true };
+            for (const auto& list : mode.Lists)
+            {
+                if (list.Nodes.size() != static_cast<std::size_t>(range.Count)) continue;
+
+                bool isFit{ true };
+                for (std::size_t index{ 0 }; index < list.Nodes.size() && isFit; ++index) isFit = has(candidates[static_cast<std::size_t>(range.First) + index], list.Nodes[index]);
+                if (!isFit) continue;
+
+                if (fitting != nullptr && *fitting != list.Nodes) isUnique = false;
+                if (fitting == nullptr) fitting = &list.Nodes;
+            }
+
+            if (fitting == nullptr || !isUnique) continue;
+            for (std::size_t index{ 0 }; index < fitting->size(); ++index) candidates[static_cast<std::size_t>(range.First) + index] = { (*fitting)[index] };
+        }
+
+        // A matrix still shared: the first matrix is the node 0, and a model without node maps has the nodes in order.
+        for (std::uint32_t matrix{ 0 }; matrix < matrices; ++matrix)
+        {
+            if (candidates[matrix].size() > 1 && matrix < nodes.size() && (matrix == 0 || !mode.HasNodeMaps) && has(candidates[matrix], static_cast<std::uint8_t>(matrix)))
+            {
+                candidates[matrix] = { static_cast<std::uint8_t>(matrix) };
+            }
+        }
+
+        layout.Nodes.assign(matrices, 0);
+        std::string reason{};
+        for (std::uint32_t matrix{ 0 }; matrix < matrices; ++matrix)
+        {
+            if (candidates[matrix].size() == 1)
+            {
+                layout.Nodes[matrix] = candidates[matrix].front();
+                ++layout.Resolved;
+                continue;
+            }
+
+            if (!reason.empty()) continue;
+            reason = candidates[matrix].empty() ? std::format("matrix {} of {} is the skin matrix of no node", matrix, matrices)
+                : std::format("matrix {} of {} equals {} nodes and the render model does not tell which", matrix, matrices, candidates[matrix].size());
+        }
+
+        layout.IsValid = reason.empty();
+        layout.Reason = std::move(reason);
+        return layout;
+    }
+
+    auto BuildPaletteFromNodes(const GhostSkinLayout& layout, std::span<const BoneMatrix> nodes, std::span<std::uint8_t> output) -> bool
+    {
+        if (!layout.IsValid || nodes.size() != layout.NodeCount || layout.Inverses.size() != layout.NodeCount || layout.Nodes.size() != layout.Matrices) return false;
+        if (layout.Header.size() != k_PaletteMatricesOffset || output.size() != k_PaletteMatricesOffset + (static_cast<std::size_t>(layout.Matrices) * k_PaletteMatrixBytes)) return false;
+
+        std::memcpy(output.data(), layout.Header.data(), layout.Header.size());
+
+        // The skin matrix of a node is composed once, however many matrices use it.
+        std::array<std::array<float, k_SkinFloats>, k_MaxPaletteMatrices + 1> skins{};
+        std::bitset<k_MaxPaletteMatrices + 1> isComposed{};
+        for (std::uint32_t matrix{ 0 }; matrix < layout.Matrices; ++matrix)
+        {
+            const std::uint8_t node{ layout.Nodes[matrix] };
+            if (node >= nodes.size()) return false;
+
+            if (!isComposed.test(node))
+            {
+                skins[node] = ComposeSkin(nodes[node], layout.Inverses[node]);
+                isComposed.set(node);
+            }
+            std::memcpy(output.data() + k_PaletteMatricesOffset + (static_cast<std::size_t>(matrix) * k_PaletteMatrixBytes), skins[node].data(), k_PaletteMatrixBytes);
+        }
+        return true;
+    }
+
+    auto CompareSkinPalette(const GhostSkinLayout& layout, std::span<const BoneMatrix> nodes, std::span<const std::uint8_t> palette) -> GhostSkinCheck
+    {
+        GhostSkinCheck check{};
+        std::vector<std::uint8_t> rebuilt(k_PaletteMatricesOffset + (static_cast<std::size_t>(layout.Matrices) * k_PaletteMatrixBytes), 0);
+        if (palette.size() < rebuilt.size() || !BuildPaletteFromNodes(layout, nodes, rebuilt)) return check;
+
+        check.Matrices = layout.Matrices;
+        for (std::uint32_t matrix{ 0 }; matrix < layout.Matrices; ++matrix)
+        {
+            const std::array<float, k_SkinFloats> mine{ LoadMatrix(rebuilt, matrix) };
+            const std::array<float, k_SkinFloats> theirs{ LoadMatrix(palette, matrix) };
+            float worst{ 0.0f };
+            for (std::size_t index{ 0 }; index < k_SkinFloats; ++index)
+            {
+                const float error{ std::abs(mine[index] - theirs[index]) };
+                worst = (std::max)(worst, error);
+                float& largest{ IsPositionFloat(index) ? check.PositionError : check.RotationError };
+                largest = (std::max)(largest, error);
+            }
+            if (worst <= k_SkinCheckTolerance) ++check.Matched;
+        }
+        return check;
+    }
+
+    auto CheckGhostSkin(GhostSkinLayout& layout, const ModeLayout& mode, std::span<const BoneMatrix> nodes, std::span<const std::uint8_t> palette, GhostSkinReport& report) -> void
+    {
+        const std::uint32_t matrices{ CountPaletteMatrices(palette) };
+        const bool isArmed{ !layout.Header.empty() };
+        const bool isSame{ isArmed && layout.Matrices == matrices && layout.NodeCount == nodes.size() && palette.size() >= k_PaletteMatricesOffset &&
+            std::memcmp(layout.Header.data(), palette.data(), layout.Header.size()) == 0 };
+        if (!isSame)
+        {
+            // note: A layout that was not valid is deduced again with each object, the nodes of a pose that did not tell the matrices apart may do it in the next.
+            if (isArmed) ++report.Rebuilds;
+            layout = DeduceSkinLayout(palette, nodes, mode);
+        }
+        else if (!layout.IsValid && layout.Resolved < layout.Matrices)
+        {
+            layout = DeduceSkinLayout(palette, nodes, mode);
+        }
+
+        ++report.Objects;
+        report.Matrices = (std::max)(report.Matrices, matrices);
+        if (!layout.IsValid)
+        {
+            report.Matched = report.Objects == 1 ? layout.Resolved : (std::min)(report.Matched, layout.Resolved);
+            if (report.IsValid) report.Reason = layout.Reason;
+            report.IsValid = false;
+            return;
+        }
+
+        const GhostSkinCheck check{ CompareSkinPalette(layout, nodes, palette) };
+        report.Matched = report.Objects == 1 ? check.Matched : (std::min)(report.Matched, check.Matched);
+        report.RotationError = (std::max)(report.RotationError, check.RotationError);
+        report.PositionError = (std::max)(report.PositionError, check.PositionError);
+        if (check.Matched < check.Matrices && report.IsValid)
+        {
+            report.IsValid = false;
+            report.Reason = std::format("{} matrices of {} differ from the engine by more than {}", check.Matrices - check.Matched, check.Matrices, k_SkinCheckTolerance);
+        }
     }
 
 }

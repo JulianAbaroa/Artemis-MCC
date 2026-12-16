@@ -1,0 +1,285 @@
+#include <gtest/gtest.h>
+
+import Blam.Layout.Object.Type;
+import Engine.Render.DrawCapture.Type;
+import Engine.Render.DrawCapture.System;
+import std;
+
+// GR6 A, the palette of a ghost object from its nodes: the skin matrix of a node (numbers by hand), the palette built from a layout, the layout deduced from a
+// palette of the engine by content, and the check of an object against it.
+
+namespace
+{
+    using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Engine::Render::DrawCapture::System::BuildPaletteFromNodes;
+    using Engine::Render::DrawCapture::System::BuildPaletteLists;
+    using Engine::Render::DrawCapture::System::CheckGhostSkin;
+    using Engine::Render::DrawCapture::System::ComposeSkin;
+    using Engine::Render::DrawCapture::System::CompareSkinPalette;
+    using Engine::Render::DrawCapture::System::CountPaletteMatrices;
+    using Engine::Render::DrawCapture::System::DeduceSkinLayout;
+    using Engine::Render::DrawCapture::Type::GhostSkinCheck;
+    using Engine::Render::DrawCapture::Type::GhostSkinLayout;
+    using Engine::Render::DrawCapture::Type::GhostSkinReport;
+    using Engine::Render::DrawCapture::Type::ModeLayout;
+    using Engine::Render::DrawCapture::Type::ModeShape;
+    using Engine::Render::DrawCapture::Type::ModeStatus;
+
+    constexpr std::size_t k_Header{ 0x48 };
+    constexpr std::size_t k_Matrix{ 0x30 };
+
+    auto Identity() -> BoneMatrix
+    {
+        return BoneMatrix{ .Scale = 1.0f, .Rotation = { 1, 0, 0, 0, 1, 0, 0, 0, 1 }, .Translation = { 0, 0, 0 } };
+    }
+
+    // A quarter turn about up: forward (0, 1, 0), left (-1, 0, 0), up (0, 0, 1).
+    auto Quarter(float x, float y, float z) -> BoneMatrix
+    {
+        return BoneMatrix{ .Scale = 1.0f, .Rotation = { 0, 1, 0, -1, 0, 0, 0, 0, 1 }, .Translation = { x, y, z } };
+    }
+
+    auto Moved(float x, float y, float z) -> BoneMatrix
+    {
+        BoneMatrix matrix{ Identity() };
+        matrix.Translation = { x, y, z };
+        return matrix;
+    }
+
+    // The header of a palette: its regions as (first, count), the rest zero.
+    auto Header(std::initializer_list<std::pair<std::int16_t, std::uint16_t>> regions) -> std::vector<std::uint8_t>
+    {
+        std::vector<std::uint8_t> header(k_Header, 0);
+        const auto count{ static_cast<std::uint16_t>(regions.size()) };
+        std::memcpy(header.data() + 2, &count, sizeof(count));
+        std::size_t at{ 8 };
+        for (const auto& [first, matrices] : regions)
+        {
+            std::memcpy(header.data() + at, &first, sizeof(first));
+            std::memcpy(header.data() + at + 2, &matrices, sizeof(matrices));
+            at += 4;
+        }
+        return header;
+    }
+
+    // The palette of an object: the header and the skin matrix of the node of each matrix.
+    auto Palette(std::vector<std::uint8_t> header, const std::vector<BoneMatrix>& nodes, const std::vector<BoneMatrix>& inverses, const std::vector<std::uint8_t>& order) -> std::vector<std::uint8_t>
+    {
+        for (const std::uint8_t node : order)
+        {
+            const std::array<float, 12> skin{ ComposeSkin(nodes[node], inverses[node]) };
+            const std::size_t at{ header.size() };
+            header.resize(at + k_Matrix);
+            std::memcpy(header.data() + at, skin.data(), k_Matrix);
+        }
+        return header;
+    }
+
+    auto PlainMode(const std::vector<BoneMatrix>& inverses, bool hasMaps, const std::vector<std::vector<std::uint8_t>>& maps) -> ModeLayout
+    {
+        ModeLayout mode{ .Status = ModeStatus::Ok, .HasNodeMaps = hasMaps, .NodeCount = static_cast<std::uint32_t>(inverses.size()), .Inverses = inverses };
+        mode.Lists = BuildPaletteLists(ModeShape{ .NodeCount = mode.NodeCount, .RigidNodes = std::vector<std::int8_t>(maps.size(), -1), .NodeMaps = hasMaps ? maps : std::vector<std::vector<std::uint8_t>>{} });
+        mode.MeshCount = static_cast<std::uint32_t>(maps.size());
+        return mode;
+    }
+
+    void ExpectRows(const std::array<float, 12>& skin, const std::array<float, 12>& expected)
+    {
+        for (std::size_t index{ 0 }; index < 12; ++index) EXPECT_NEAR(skin[index], expected[index], 1.0e-6f) << "float " << index;
+    }
+}
+
+TEST(GhostSkinTests, TheSkinMatrixOfIdentitiesIsTheIdentityByRows)
+{
+    ExpectRows(ComposeSkin(Identity(), Identity()), { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 });
+}
+
+TEST(GhostSkinTests, TheSkinMatrixRotatesTheInverseThroughTheNodeAndAddsItsPosition)
+{
+    // Node: a quarter turn at (1, 2, 3). Inverse: a move of (1, 0, 0). A point p goes to the node after it is moved: the quarter turn of (1, 0, 0) is (0, 1, 0), so the
+    // position is (1, 3, 3), the forward vector (0, 1, 0), the left one (-1, 0, 0) and the up one (0, 0, 1). The rows are (f[i], l[i], u[i], p[i]).
+    ExpectRows(ComposeSkin(Quarter(1, 2, 3), Moved(1, 0, 0)), { 0, -1, 0, 1, 1, 0, 0, 3, 0, 0, 1, 3 });
+}
+
+TEST(GhostSkinTests, TheSkinMatrixMultipliesTheScalesAndTheNodeScalesTheInversePosition)
+{
+    BoneMatrix node{ Identity() };
+    node.Scale = 2.0f;
+    BoneMatrix inverse{ Moved(1, 1, 1) };
+    inverse.Scale = 0.5f;
+    ExpectRows(ComposeSkin(node, inverse), { 1, 0, 0, 2, 0, 1, 0, 2, 0, 0, 1, 2 });
+
+    node.Scale = 3.0f;
+    node.Translation = { 0.5f, 0.0f, -1.0f };
+    ExpectRows(ComposeSkin(node, Identity()), { 3, 0, 0, 0.5f, 0, 3, 0, 0, 0, 0, 3, -1 });
+}
+
+TEST(GhostSkinTests, ANodeAfterItsInverseIsTheIdentity)
+{
+    // The inverse of the quarter turn at (1, 2, 3): forward (0, -1, 0), left (1, 0, 0), up (0, 0, 1) and position (-2, 1, -3).
+    const BoneMatrix inverse{ .Scale = 1.0f, .Rotation = { 0, -1, 0, 1, 0, 0, 0, 0, 1 }, .Translation = { -2, 1, -3 } };
+    ExpectRows(ComposeSkin(Quarter(1, 2, 3), inverse), { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 });
+}
+
+TEST(GhostSkinTests, ThePaletteHoldsTheHeaderAndTheSkinMatrixOfTheNodeOfEachMatrix)
+{
+    const std::vector<BoneMatrix> inverses{ Identity(), Moved(-1, 0, 0), Moved(0, -2, 0) };
+    const std::vector<BoneMatrix> nodes{ Moved(5, 0, 0), Quarter(1, 1, 1), Moved(0, 3, 0) };
+    const std::vector<std::uint8_t> header{ Header({ { 1, 2 } }) };
+
+    // The matrices are the node 0, then the nodes 2 and 1 of a list of the model.
+    const std::vector<std::uint8_t> expected{ Palette(header, nodes, inverses, { 0, 2, 1 }) };
+    EXPECT_EQ(CountPaletteMatrices(expected), 3u);
+
+    GhostSkinLayout layout{ .IsValid = true, .NodeCount = 3, .Matrices = 3, .Resolved = 3, .Header = header, .Nodes = { 0, 2, 1 }, .Inverses = inverses };
+    std::vector<std::uint8_t> built(expected.size(), 0xCD);
+    ASSERT_TRUE(BuildPaletteFromNodes(layout, nodes, built));
+    EXPECT_EQ(built, expected);
+
+    // What does not fit is refused: nodes of another count, a wrong size, a layout that is not valid.
+    EXPECT_FALSE(BuildPaletteFromNodes(layout, std::span<const BoneMatrix>{ nodes }.first(2), built));
+    std::vector<std::uint8_t> small(expected.size() - 1, 0);
+    EXPECT_FALSE(BuildPaletteFromNodes(layout, nodes, small));
+    layout.IsValid = false;
+    EXPECT_FALSE(BuildPaletteFromNodes(layout, nodes, built));
+}
+
+TEST(GhostSkinTests, TheMatricesOfAPaletteAreCountedFromItsRanges)
+{
+    EXPECT_EQ(CountPaletteMatrices(Header({ { 0, 4 }, { 4, 3 } })), 7u);
+    EXPECT_EQ(CountPaletteMatrices(Header({ { 2, 1 } })), 3u);
+    EXPECT_EQ(CountPaletteMatrices(std::vector<std::uint8_t>(k_Header, 0)), 0u);
+    EXPECT_EQ(CountPaletteMatrices(std::vector<std::uint8_t>(8, 0)), 0u);
+
+    // With no region the count at +0 is the matrices, and the instance mesh has its own range.
+    std::vector<std::uint8_t> counted(k_Header, 0);
+    counted[0] = 5;
+    EXPECT_EQ(CountPaletteMatrices(counted), 5u);
+    std::vector<std::uint8_t> instance{ Header({ { 0, 2 } }) };
+    instance[4] = 2;
+    instance[6] = 3;
+    EXPECT_EQ(CountPaletteMatrices(instance), 5u);
+}
+
+TEST(GhostSkinTests, TheLayoutIsDeducedFromTheContentOfThePaletteOfTheEngine)
+{
+    // A model with node maps: the matrix 0 is the node 0, and the region has the map of its mesh {3, 1}.
+    const std::vector<BoneMatrix> inverses{ Identity(), Moved(-1, 0, 0), Moved(0, -2, 0), Moved(0, 0, -3) };
+    const std::vector<BoneMatrix> nodes{ Moved(5, 0, 0), Quarter(1, 1, 1), Moved(0, 3, 0), Quarter(2, 0, 2) };
+    const ModeLayout mode{ PlainMode(inverses, true, { { 3, 1 } }) };
+    const std::vector<std::uint8_t> palette{ Palette(Header({ { 1, 2 } }), nodes, inverses, { 0, 3, 1 }) };
+
+    const GhostSkinLayout layout{ DeduceSkinLayout(palette, nodes, mode) };
+    ASSERT_TRUE(layout.IsValid) << layout.Reason;
+    EXPECT_EQ(layout.Nodes, (std::vector<std::uint8_t>{ 0, 3, 1 }));
+    EXPECT_EQ(layout.Resolved, 3u);
+    EXPECT_EQ(layout.Header, Header({ { 1, 2 } }));
+
+    // Another pose of the same object is rebuilt exactly.
+    const std::vector<BoneMatrix> other{ Moved(0, 7, 0), Quarter(-1, 4, 1), Moved(9, 3, 0), Moved(2, 2, 2) };
+    const GhostSkinCheck check{ CompareSkinPalette(layout, other, Palette(Header({ { 1, 2 } }), other, inverses, { 0, 3, 1 })) };
+    EXPECT_EQ(check.Matrices, 3u);
+    EXPECT_EQ(check.Matched, 3u);
+    EXPECT_LT(check.RotationError, 1.0e-6f);
+    EXPECT_LT(check.PositionError, 1.0e-6f);
+}
+
+TEST(GhostSkinTests, NodesThatDidNotMoveAreToldApartWithTheListsOfTheModel)
+{
+    // The pose is the bind pose: every skin matrix is the identity, so the content gives every node for every matrix. The matrix 0 is the node 0 and the range
+    // (1, 2) fits only the map {2, 3}.
+    const std::vector<BoneMatrix> inverses{ Identity(), Moved(-1, 0, 0), Moved(0, -2, 0), Moved(0, 0, -3) };
+    const std::vector<BoneMatrix> nodes{ Identity(), Moved(1, 0, 0), Moved(0, 2, 0), Moved(0, 0, 3) };
+    const ModeLayout mode{ PlainMode(inverses, true, { { 2, 3 } }) };
+    const std::vector<std::uint8_t> palette{ Palette(Header({ { 1, 2 } }), nodes, inverses, { 0, 2, 3 }) };
+
+    const GhostSkinLayout layout{ DeduceSkinLayout(palette, nodes, mode) };
+    ASSERT_TRUE(layout.IsValid) << layout.Reason;
+    EXPECT_EQ(layout.Nodes, (std::vector<std::uint8_t>{ 0, 2, 3 }));
+
+    // A model with two maps of the same size that fit the content leaves the matrices undecided: the layout is not valid.
+    const ModeLayout twoMaps{ PlainMode(inverses, true, { { 2, 3 }, { 1, 3 } }) };
+    const GhostSkinLayout undecided{ DeduceSkinLayout(palette, nodes, twoMaps) };
+    EXPECT_FALSE(undecided.IsValid);
+    EXPECT_EQ(undecided.Resolved, 1u);
+    EXPECT_NE(undecided.Reason.find("matrix 1"), std::string::npos) << undecided.Reason;
+}
+
+TEST(GhostSkinTests, AModelWithoutNodeMapsHasTheNodesInOrder)
+{
+    const std::vector<BoneMatrix> inverses{ Identity(), Moved(-1, 0, 0), Moved(0, -2, 0) };
+    const std::vector<BoneMatrix> nodes{ Identity(), Moved(1, 0, 0), Moved(0, 2, 0) };
+    const ModeLayout mode{ PlainMode(inverses, false, { { 0 } }) };
+    const std::vector<std::uint8_t> palette{ Palette(Header({ { 0, 3 } }), nodes, inverses, { 0, 1, 2 }) };
+
+    const GhostSkinLayout layout{ DeduceSkinLayout(palette, nodes, mode) };
+    ASSERT_TRUE(layout.IsValid) << layout.Reason;
+    EXPECT_EQ(layout.Nodes, (std::vector<std::uint8_t>{ 0, 1, 2 }));
+}
+
+TEST(GhostSkinTests, AMatrixOfNoNodeAModelNotReadAndANodeCountThatDoesNotFitMakeTheLayoutInvalid)
+{
+    const std::vector<BoneMatrix> inverses{ Identity(), Moved(-1, 0, 0) };
+    const std::vector<BoneMatrix> nodes{ Moved(4, 0, 0), Quarter(0, 1, 0) };
+    const ModeLayout mode{ PlainMode(inverses, false, { { 0 } }) };
+    std::vector<std::uint8_t> palette{ Palette(Header({ { 0, 2 } }), nodes, inverses, { 0, 1 }) };
+
+    // The second matrix is changed so that it is the skin matrix of no node.
+    const float wrong{ 77.0f };
+    std::memcpy(palette.data() + k_Header + k_Matrix + 4, &wrong, sizeof(wrong));
+    const GhostSkinLayout none{ DeduceSkinLayout(palette, nodes, mode) };
+    EXPECT_FALSE(none.IsValid);
+    EXPECT_EQ(none.Resolved, 1u);
+    EXPECT_NE(none.Reason.find("no node"), std::string::npos) << none.Reason;
+
+    const std::vector<std::uint8_t> good{ Palette(Header({ { 0, 2 } }), nodes, inverses, { 0, 1 }) };
+    ModeLayout unread{ mode };
+    unread.Status = ModeStatus::BadMode;
+    EXPECT_FALSE(DeduceSkinLayout(good, nodes, unread).IsValid);
+    EXPECT_FALSE(DeduceSkinLayout(good, std::span<const BoneMatrix>{ nodes }.first(1), mode).IsValid);
+    EXPECT_FALSE(DeduceSkinLayout(std::span<const std::uint8_t>{ good }.first(k_Header + 10), nodes, mode).IsValid);
+    EXPECT_FALSE(DeduceSkinLayout(std::vector<std::uint8_t>(k_Header, 0), nodes, mode).IsValid);
+}
+
+TEST(GhostSkinTests, TheCheckArmsTheLayoutFromTheFirstObjectAndComparesTheOthersWithIt)
+{
+    const std::vector<BoneMatrix> inverses{ Identity(), Moved(-1, 0, 0), Moved(0, -2, 0) };
+    const ModeLayout mode{ PlainMode(inverses, false, { { 0 } }) };
+    const std::vector<std::uint8_t> header{ Header({ { 0, 3 } }) };
+    GhostSkinLayout layout{};
+    GhostSkinReport report{};
+
+    const std::vector<BoneMatrix> first{ Moved(4, 0, 0), Quarter(0, 1, 0), Moved(3, 3, 3) };
+    CheckGhostSkin(layout, mode, first, Palette(header, first, inverses, { 0, 1, 2 }), report);
+    EXPECT_TRUE(layout.IsValid);
+    EXPECT_EQ(report.Objects, 1u);
+    EXPECT_EQ(report.Matched, 3u);
+    EXPECT_TRUE(report.IsValid);
+
+    const std::vector<BoneMatrix> second{ Moved(-4, 8, 0), Quarter(5, 1, 0), Moved(0, 3, 3) };
+    CheckGhostSkin(layout, mode, second, Palette(header, second, inverses, { 0, 1, 2 }), report);
+    EXPECT_EQ(report.Objects, 2u);
+    EXPECT_EQ(report.Rebuilds, 0u);
+    EXPECT_EQ(report.Matched, 3u);
+    EXPECT_EQ(report.Matrices, 3u);
+    EXPECT_LT(report.RotationError, 1.0e-6f);
+    EXPECT_LT(report.PositionError, 1.0e-6f);
+    EXPECT_TRUE(report.IsValid);
+
+    // A matrix of the engine that is not what the nodes give is reported with its error.
+    std::vector<std::uint8_t> off{ Palette(header, second, inverses, { 0, 1, 2 }) };
+    float moved{};
+    std::memcpy(&moved, off.data() + k_Header + (2 * k_Matrix) + 44, sizeof(moved));
+    moved += 0.01f;
+    std::memcpy(off.data() + k_Header + (2 * k_Matrix) + 44, &moved, sizeof(moved));
+    CheckGhostSkin(layout, mode, second, off, report);
+    EXPECT_FALSE(report.IsValid);
+    EXPECT_EQ(report.Matched, 2u);
+    EXPECT_NEAR(report.PositionError, 0.01f, 1.0e-4f);
+    EXPECT_NE(report.Reason.find("1 matrices of 3"), std::string::npos) << report.Reason;
+
+    // A palette with another header arms the layout again.
+    CheckGhostSkin(layout, mode, second, Palette(Header({ { 0, 3 }, { 1, 1 } }), second, inverses, { 0, 1, 2 }), report);
+    EXPECT_EQ(report.Rebuilds, 1u);
+    EXPECT_TRUE(layout.IsValid);
+}

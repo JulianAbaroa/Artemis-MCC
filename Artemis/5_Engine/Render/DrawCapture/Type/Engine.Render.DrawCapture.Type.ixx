@@ -734,6 +734,54 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<std::vector<std::uint8_t>> NodeMaps{};
     };
 
+    // GR6 A: the palette of a ghost object built from its nodes. The palette of an object is a header of k_PaletteMatricesOffset bytes followed by float3x4
+    // skin matrices, and the skin matrix of a node is its node matrix composed with the inverse matrix of the node in the render model.
+    // The relative tolerance with which a matrix of the palette of the engine is taken to be the skin matrix of a node, and the absolute one under which a rebuilt
+    // matrix counts as equal to the one of the engine.
+    inline constexpr float k_SkinMatchTolerance{ 1.0e-4f };
+    inline constexpr float k_SkinCheckTolerance{ 1.0e-3f };
+    // The most objects of one definition that are checked in a window of the timings.
+    inline constexpr std::uint32_t k_SkinChecksPerDefinition{ 4 };
+
+    // What of the palette of a definition does not change from one object to the next: the header as the engine wrote it, the node of each matrix and the inverse
+    // matrices of the model. A layout that is not valid keeps the reason, and the definition stays with the engine.
+    struct GhostSkinLayout
+    {
+        bool IsValid{ false };
+        std::string Reason{};
+        std::uint32_t NodeCount{ 0 };
+        // The matrices of the palette, and how many of them matched exactly one node.
+        std::uint32_t Matrices{ 0 };
+        std::uint32_t Resolved{ 0 };
+        std::vector<std::uint8_t> Header{};
+        std::vector<std::uint8_t> Nodes{};
+        std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Inverses{};
+    };
+
+    // How a palette rebuilt from the nodes of an object compares with the one of the engine: the matrices that agree and the largest difference of a number of the
+    // rotation part (the first three columns) and of the position (the fourth column).
+    struct GhostSkinCheck
+    {
+        std::uint32_t Matrices{ 0 };
+        std::uint32_t Matched{ 0 };
+        float RotationError{ 0.0f };
+        float PositionError{ 0.0f };
+    };
+
+    // What the checks of one definition found in a window: the objects checked, the layouts armed again because the palette changed, the fewest matrices that
+    // agreed, the largest differences, and whether the layout is valid and why not.
+    struct GhostSkinReport
+    {
+        std::uint32_t Objects{ 0 };
+        std::uint32_t Rebuilds{ 0 };
+        std::uint32_t Matrices{ 0 };
+        std::uint32_t Matched{ 0 };
+        float RotationError{ 0.0f };
+        float PositionError{ 0.0f };
+        bool IsValid{ true };
+        std::string Reason{};
+    };
+
     // The model of a template is read with these three functions (the game memory behind them is guarded): the address of a tag, the address of a dir and a
     // guarded copy. A missing one leaves the model unread.
     using ResolveTagFunction = std::function<std::uintptr_t(std::uint32_t tag)>;
@@ -1049,6 +1097,7 @@ export namespace Engine::Render::DrawCapture::Type
     {
         std::uint32_t ModeTag{ 0 };
         ModeLayout Mode{};
+        GhostSkinLayout Skin{};
         const EntryTemplate* Template{ nullptr };
         TheaterModelState State{ TheaterModelState::Unresolved };
     };
