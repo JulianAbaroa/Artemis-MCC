@@ -54,7 +54,6 @@ export namespace Engine::Render::DrawCapture::System
         using EntryInjectionStatus = Engine::Render::DrawCapture::Type::EntryInjectionStatus;
         using EntryInjectionTimings = Engine::Render::DrawCapture::Type::EntryInjectionTimings;
         using GhostDistances = Engine::Render::DrawCapture::Type::GhostDistances;
-        using GhostSampleKind = Engine::Render::DrawCapture::Type::GhostSampleKind;
         using FarPartLimits = Engine::Render::DrawCapture::Type::FarPartLimits;
         using PreparedSlot = Engine::Render::DrawCapture::Type::PreparedSlot;
         using PreparedSlotKey = Engine::Render::DrawCapture::Type::PreparedSlotKey;
@@ -110,7 +109,7 @@ export namespace Engine::Render::DrawCapture::System
         // return: The bytes at the address as hex separated by spaces, for the log.
         static auto FormatCodeBytes(std::uintptr_t address, std::size_t count) -> std::string;
 
-        // return: The bit of the pass among the passes of the ghosts, or nullopt for a pass they are never drawn in.
+        // return: The pass among the passes of the ghosts, or nullopt for a pass they are never drawn in.
         static auto ToInjectionPass(std::uint32_t pass) -> std::optional<InjectionPass>;
 
         // return: Whether a call of the pass list inside that pass of the game draws the world: outside every marked pass (the depth, albedo and shadow passes of
@@ -155,22 +154,15 @@ export namespace Engine::Render::DrawCapture::System
         // in the same frame.
         static auto IsGhostTurn(std::size_t ghostIndex, std::uint32_t frame) -> bool;
 
-        // return: Whether the slot of an object may be drawn with the entry and the palette of the frame before (GL2, D438): halving is on, the palette is shared,
-        // the ghost is far and it is not its turn, the slot was prepared in the frame right before (never two frames in a row without preparing) and for the same
+        // return: Whether the slot of an object may be drawn with the entry and the palette of the frame before (GL2, D438): halving is on, the ghost is far and it is not its turn, the slot was prepared in the frame right before (never two frames in a row without preparing) and for the same
         // definition and team, with its root less than k_ReuseMaxMove from the root of that preparation.
         // param key: The key of the object that is now in the slot.
         // param kept: What the slot was last prepared for.
-        static auto CanReuseSlot(const PreparedSlotKey& key, const PreparedSlot& kept, std::uint32_t frame, bool isHalving, bool isPaletteShared, bool isFar,
+        static auto CanReuseSlot(const PreparedSlotKey& key, const PreparedSlot& kept, std::uint32_t frame, bool isHalving, bool isFar,
             bool isTurn) -> bool;
 
         // return: The nearest, the median (the upper one of an even count) and the farthest of the distances, and their count. All zero when empty.
         static auto SummarizeDistances(std::vector<float> distances) -> GhostDistances;
-
-        // return: What the object is for the sample of the LOD: Biped for the biped of a ghost, else its part (Other for Unknown).
-        static auto ToSampleKind(const GhostObject& object) -> GhostSampleKind;
-
-        // return: The words of a kind in the log, plural ("bipeds", "equipped weapons").
-        static auto SampleKindName(GhostSampleKind kind) -> std::string_view;
 
     private:
         Log& m_Log;
@@ -244,10 +236,6 @@ export namespace Engine::Render::DrawCapture::System
         // note: Everything a measurement needs is in these lines, so nothing has to be noted by hand (GR0 R0). Tools/read_timings.py reads them.
         auto LogTimings() -> void;
 
-        // Writes the objects of the sample of the LOD taken since the last window, one line per kind (triangles, count and distances of each LOD and
-        // permutation drawn), and asks for the next sample.
-        auto LogLodSample() -> void;
-
         // Writes the draws of the ghosts drawn with each level of the own LOD since the last window, and one line per mesh made since then (its triangles and
         // the ones of each level, or why it was not simplified).
         auto LogGhostLod() -> void;
@@ -306,7 +294,7 @@ export namespace Engine::Render::DrawCapture::System
         auto DrawFakeObjects(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags) -> void;
         auto ResetFakeObject() -> void;
 
-        // The ghosts in one slot of the palette cache (EntryInjectionStore::IsSharingPalette). TakePalette copies what the entry preparation of the slot reserved
+        // The ghosts share one slot of the palette cache. TakePalette copies what the entry preparation of the slot reserved
         // in the cache since the offset before and gives it back to the cache, and keeps the copy of an earlier frame when the engine reused it. ReservePalette
         // reserves bytes of the cache for the frame as 0x25093C does, leaving k_PaletteHeadroom to the engine.
         // return: Whether the palettes of the entry are kept, and the index of the reserved bytes or k_NoPalette.
@@ -330,8 +318,7 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<std::uint32_t> m_FakePoolMap{};
         std::vector<std::vector<std::uint8_t>> m_FakeDatums{};
         std::vector<FakePalette> m_FakePalettes{};
-        // Whether the frame prepared shares one slot of the palette cache, and its index.
-        bool m_IsPaletteShared{ false };
+        // The index of the slot of the palette cache the ghosts of the frame share.
         std::uint32_t m_SharedPalette{ k_NoPalette };
         std::vector<std::uint8_t> m_FakeEntries{};
         // The entries of the frame before (swapped with m_FakeEntries each frame), what each slot was last prepared for, and for each object of the frame
@@ -340,8 +327,6 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<PreparedSlot> m_PreparedSlots{};
         std::vector<std::uint8_t> m_SlotHalfRate{};
         std::vector<Vec3> m_FakeRoots{};
-        // What the object of each slot is, for the sample of the LOD (GR0 R0).
-        std::vector<GhostSampleKind> m_FakeKinds{};
         // The definition and the team of the object of each slot, for the groups of the instanced ghosts.
         std::vector<std::uint32_t> m_FakeTags{};
         std::vector<std::uint8_t> m_FakeTeams{};

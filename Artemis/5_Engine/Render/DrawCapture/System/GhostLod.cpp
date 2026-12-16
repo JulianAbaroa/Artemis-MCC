@@ -31,7 +31,6 @@ namespace
     // The open scope of a ghost object on this thread: the meshes it draws with and its level.
     thread_local Engine::Render::DrawCapture::System::GhostLod* t_Active{ nullptr };
     thread_local std::uint8_t t_Level{ 0 };
-    thread_local bool t_IsOneTriangle{ false };
 
     // The most notes kept while nobody takes them.
     constexpr std::size_t k_MaxNotes{ 256 };
@@ -48,18 +47,16 @@ namespace
 
 namespace Engine::Render::DrawCapture::System
 {
-    auto GhostLod::Begin(std::uint8_t level, bool isOneTriangle) -> void
+    auto GhostLod::Begin(std::uint8_t level) -> void
     {
         t_Active = this;
         t_Level = level;
-        t_IsOneTriangle = isOneTriangle;
     }
 
     auto GhostLod::End() -> void
     {
         t_Active = nullptr;
         t_Level = 0;
-        t_IsOneTriangle = false;
     }
 
     auto GhostLod::TryDraw(ID3D11DeviceContext* context, UINT indexCount, UINT startIndex, INT baseVertex, DrawIndexedFunction original) -> bool
@@ -70,16 +67,6 @@ namespace Engine::Render::DrawCapture::System
         const std::uint8_t level{ (std::min)(t_Level, static_cast<std::uint8_t>(k_GhostLodLevels)) };
         ++self->m_Counts.Asked[level];
         if (context == nullptr || original == nullptr) return false;
-
-        // The test of one triangle: the first three indices of the draw (one triangle of a strip or a list), so only the geometry goes away.
-        if (t_IsOneTriangle && indexCount >= 3)
-        {
-            t_Active = nullptr;
-            original(context, 3, startIndex, baseVertex);
-            t_Active = self;
-            ++self->m_Counts.OneTriangle;
-            return true;
-        }
 
         if (level == 0) return false;
 

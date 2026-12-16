@@ -28,18 +28,16 @@ CPU = re.compile(
 PASS = r"(?P<{0}>[\d.]+) ms (?P<{0}_v>\d+) vertices (?P<{0}_t>\d+) triangles (?P<{0}_vs>\d+) vs (?P<{0}_ps>\d+) ps"
 GPU = re.compile(
     r"GPU of the ghosts per frame over (?P<frames>\d+) frames \((?P<discarded>\d+) discarded\): frame (?P<gpu>[\d.]+) ms, "
-    + ", ".join(f"{name} {PASS.format(name)}" for name in ("depth", "albedo", "color", "shadow"))
+    + ", ".join(f"{name} {PASS.format(name)}" for name in ("albedo", "color"))
 )
 GPU_NONE = re.compile(r"GPU of the ghosts: no frame answered in this window \((?P<discarded>\d+) discarded(?P<thread>, not on the thread of Present)?\)")
-LOD = re.compile(r"LOD sample of the (?P<kind>[a-z ]+?) in the color pass over \d+ objects: (?P<bins>.*)\.\s*$")
-LOD_BIN = re.compile(r"(?P<triangles>\d+) triangles x (?P<count>\d+) at (?P<near>[\d.]+)-(?P<far>[\d.]+) wu")
 SETTINGS = re.compile(r"Ghost settings: (?P<settings>.*)\.\s*$")
 STARTED = re.compile(r"Measurement started: label '(?P<label>[^']*)', ghost counts (?P<counts>[\d ]+), (?P<runs>\d+) runs, copy spacing (?P<spacing>[\d.]+) wu")
 MEASURED = re.compile(r"Measurement step (?P<step>\d+) of (?P<steps>\d+) measured from here: (?P<made>\d+) ghosts made, label '(?P<label>[^']*)'")
 ENDS = re.compile(r"Measurement step \d+ of \d+ ends\.|Measurement (?:finished|stopped)")
 
 CPU_FIELDS = ("frame", "datums", "engine", "draw", "built", "dropped", "reused", "renders", "nearest", "median", "farthest")
-PASSES = ("depth", "albedo", "color", "shadow")
+PASSES = ("albedo", "color")
 GPU_FIELDS = ("gpu",) + tuple(f"{name}{suffix}" for name in PASSES for suffix in ("", "_v", "_t"))
 
 
@@ -62,13 +60,6 @@ class Step:
     gpu: list = field(default_factory=list)
     gpu_empty: int = 0
     gpu_note: str = ""
-    lod: dict = field(default_factory=dict)
-
-    def add_lod(self, kind: str, bins: str) -> None:
-        for match in LOD_BIN.finditer(bins):
-            key = (kind, int(match["triangles"]))
-            count, near, far = self.lod.get(key, (0, float("inf"), 0.0))
-            self.lod[key] = (count + int(match["count"]), min(near, float(match["near"])), max(far, float(match["far"])))
 
     def ghost_count(self) -> int:
         if not self.cpu:
@@ -113,9 +104,7 @@ def read_log(path: str) -> tuple:
             target = current if current else (runs[-1] if runs else None)
             if target is None:
                 continue
-            if match := LOD.search(text):
-                target.add_lod(match["kind"], match["bins"])
-            elif match := GPU.search(text):
+            if match := GPU.search(text):
                 target.gpu.append(match.groupdict())
             elif match := GPU_NONE.search(text):
                 target.gpu_empty += 1
@@ -127,7 +116,7 @@ def read_log(path: str) -> tuple:
 def print_steps(steps: list, show_step: bool) -> None:
     header = f"{'label':>8} {'step':>5} " if show_step else ""
     print(header + f"{'ghosts':>6} {'from':>8} {'lines':>5} {'fps':>5} {'frame':>6} {'draw':>6} {'engine':>6} {'datums':>6} {'built':>6} {'far':>5} "
-          f"{'reused':>6} {'cpu us/g':>8} {'period':>6} {'depth':>6} {'albedo':>6} {'color':>6} {'shadow':>6} {'pass us/g':>9} {'tri/g':>7} {'ns/tri':>6} "
+          f"{'reused':>6} {'cpu us/g':>8} {'period':>6} {'albedo':>6} {'color':>6} {'pass us/g':>9} {'tri/g':>7} {'ns/tri':>6} "
           f"{'near':>6} {'median':>6} {'far wu':>6}")
     for step in steps:
         cpu = weighted(step.cpu, CPU_FIELDS)
@@ -144,16 +133,16 @@ def print_steps(steps: list, show_step: bool) -> None:
         if gpu:
             triangles = sum(gpu[f"{name}_t"] for name in PASSES)
             passes_ms = sum(gpu[name] for name in PASSES)
-            row += (f"{gpu['gpu']:>6.2f} {gpu['depth']:>6.2f} {gpu['albedo']:>6.2f} {gpu['color']:>6.2f} {gpu['shadow']:>6.2f} "
+            row += (f"{gpu['gpu']:>6.2f} {gpu['albedo']:>6.2f} {gpu['color']:>6.2f} "
                     f"{passes_ms * 1000.0 / ghosts:>9.1f} {triangles / ghosts:>7.0f} {passes_ms * 1e6 / max(triangles, 1):>6.3f} ")
         else:
-            row += f"{'-':>6} {'-':>6} {'-':>6} {'-':>6} {'-':>6} {'-':>9} {'-':>7} {'-':>6} "
+            row += f"{'-':>6} {'-':>6} {'-':>6} {'-':>9} {'-':>7} {'-':>6} "
         if cpu and step.cpu[0]["median"] is not None:
             row += f"{cpu['nearest']:>6.1f} {cpu['median']:>6.1f} {cpu['farthest']:>6.1f}"
         print(row.rstrip())
     print()
-    print("Times in ms per frame. period: GPU time between two frame starts (the frame period, not the work of the ghosts). depth / albedo /"
-          " color / shadow: GPU time of the ghosts in each pass. cpu us/g and pass us/g: microseconds per ghost. tri/g: triangles per ghost in"
+    print("Times in ms per frame. period: GPU time between two frame starts (the frame period, not the work of the ghosts). albedo /"
+          " color: GPU time of the ghosts in each pass. cpu us/g and pass us/g: microseconds per ghost. tri/g: triangles per ghost in"
           " all the passes. ns/tri: GPU nanoseconds per triangle of the passes. near/median/far: distance of the ghosts to the camera in wu.")
 
     settings = []
@@ -166,16 +155,6 @@ def print_steps(steps: list, show_step: bool) -> None:
         if step.gpu_empty or step.gpu_note:
             where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"
             print(f"GPU without answer in {step.gpu_empty} lines of {where}{', ' + step.gpu_note if step.gpu_note else ''}.")
-    for step in steps:
-        if not step.lod:
-            continue
-        where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"
-        print(f"LOD of {where} (triangles in the color pass x objects, distance to the camera):")
-        kinds = sorted({kind for kind, _ in step.lod}, key=lambda kind: (kind != "bipeds", kind))
-        for kind in kinds:
-            bins = sorted(((triangles, value) for (name, triangles), value in step.lod.items() if name == kind), key=lambda item: -item[0])
-            print(f"  {kind}: " + "; ".join(f"{triangles} x {count} at {near:.1f}-{far:.1f} wu" for triangles, (count, near, far) in bins[:12])
-                  + (f"; {len(bins) - 12} more" if len(bins) > 12 else ""))
     for step in steps:
         if step.gpu:
             where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"

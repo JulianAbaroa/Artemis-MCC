@@ -81,7 +81,6 @@ namespace
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::GhostLodLimits;
-    using Engine::Render::DrawCapture::Type::InjectionPass;
     using Engine::Render::DrawCapture::Type::k_FarPartReferenceFocal;
     using Engine::Render::DrawCapture::Type::k_PalettePriorityLimit;
     using Blam::Layout::Pose::Type::PosePart;
@@ -1105,21 +1104,6 @@ namespace DevTools::Workbench::Viewer::System
         if (ImGui::SmallButton("Retake templates")) m_EntryInjectionStore.RequestTemplateReset();
         StatusGuiService::ShowTooltip("Forgets the templates and the models of the ghosts: each one is taken again from the next object of its model in view.");
 
-        for (const auto& [pass, name] : std::array<std::pair<InjectionPass, const char*>, 4>{ { { InjectionPass::Depth, "depth" }, { InjectionPass::Albedo, "albedo" },
-            { InjectionPass::Color, "color" }, { InjectionPass::Shadow, "shadow" } } })
-        {
-            bool isOn{ m_EntryInjectionStore.IsPassEnabled(pass) };
-            if (ImGui::Checkbox(name, &isOn)) m_EntryInjectionStore.SetPass(pass, isOn);
-            ImGui::SameLine();
-        }
-
-        ImGui::TextDisabled("passes");
-
-        bool isCulling{ m_EntryInjectionStore.IsCulling() };
-        if (ImGui::Checkbox("Cull ghosts out of view", &isCulling)) m_EntryInjectionStore.SetCulling(isCulling);
-        StatusGuiService::ShowTooltip("Leaves out the ghost objects outside the view of the camera the game renders the pass with (a sphere of 2 wu around the root "
-            "of each object).");
-
         bool isDroppingFarParts{ m_EntryInjectionStore.IsDroppingFarParts() };
         if (ImGui::Checkbox("Drop far parts", &isDroppingFarParts)) m_EntryInjectionStore.SetDroppingFarParts(isDroppingFarParts);
         StatusGuiService::ShowTooltip("Leaves out the small parts of a ghost (knife, armor ability, weapons) past a distance, and they come back as the camera "
@@ -1150,8 +1134,8 @@ namespace DevTools::Workbench::Viewer::System
         bool isHalvingFarGhosts{ m_EntryInjectionStore.IsHalvingFarGhosts() };
         if (ImGui::Checkbox("Prepare far ghosts every other frame", &isHalvingFarGhosts)) m_EntryInjectionStore.SetHalvingFarGhosts(isHalvingFarGhosts);
         StatusGuiService::ShowTooltip("A ghost whose biped is past the distance below (effective distance, like the far parts) is prepared in one frame of every "
-            "two and drawn the other with what the frame before built, so its pose is one frame behind. Half of the far ghosts are prepared in each frame. Only "
-            "works with 'Share one palette slot'. Not saved.");
+            "two and drawn the other with what the frame before built, so its pose is one frame behind. Half of the far ghosts are prepared in each frame. "
+            "Not saved.");
         if (isHalvingFarGhosts)
         {
             float halfRateDistance{ m_EntryInjectionStore.GetHalfRateDistance() };
@@ -1178,30 +1162,18 @@ namespace DevTools::Workbench::Viewer::System
             ImGui::TextDisabled("simplified meshes: %u, parts that could not be simplified: %u (see the log)", status.LodMeshes, status.LodFailures);
         }
 
-        bool isDrawingOneTriangle{ m_EntryInjectionStore.IsDrawingOneTriangle() };
-        if (ImGui::Checkbox("One triangle per ghost draw (test)", &isDrawingOneTriangle)) m_EntryInjectionStore.SetDrawingOneTriangle(isDrawingOneTriangle);
-        StatusGuiService::ShowTooltip("A test of what the ghosts cost. On, each draw of a ghost object draws its first triangle only: the engine, the driver and the "
-            "changes of state run as always, and the GPU has almost no geometry, so the ghosts look broken. If the frame time stays the same, the geometry is not "
-            "what costs. Off by default. Not saved.");
-
         bool isInstancing{ m_EntryInjectionStore.IsInstancing() };
         if (ImGui::Checkbox("Draw equal ghosts as one (instancing)", &isInstancing)) m_EntryInjectionStore.SetInstancing(isInstancing);
         StatusGuiService::ShowTooltip("The ghost objects of one kind (biped, each weapon), one team and one area of the cell size below are drawn as one: the engine "
             "draws the first of each group, and each of its draws is made one instanced draw of the whole group, with the bones of each object. The others take the "
             "light of that first one, so a smaller cell gives closer light and more groups. The first group of each kind is checked once (drawn as always that "
-            "frame). Only works with 'Share one palette slot'. Off by default. Not saved.");
+            "frame). Off by default. Not saved.");
         if (isInstancing)
         {
             float cellSize{ m_EntryInjectionStore.GetInstanceCellSize() };
             if (ImGui::SliderFloat("Cell size", &cellSize, 0.0f, 200.0f, cellSize > 0.0f ? "%.0f wu" : "whole map")) m_EntryInjectionStore.SetInstanceCellSize(cellSize);
         }
 
-        bool isSharingPalette{ m_EntryInjectionStore.IsSharingPalette() };
-        if (ImGui::Checkbox("Share one palette slot", &isSharingPalette)) m_EntryInjectionStore.SetSharingPalette(isSharingPalette);
-        StatusGuiService::ShowTooltip("The palette cache of the engine (195 KB a frame, shared with the game) holds the node matrices of about 50 spartans: past "
-            "that the engine refuses the entries of the ghosts. On, each palette is taken out of the cache once the engine builds the entry and copied back into "
-            "one slot before each draw, so thousands fit. Off by default while it is measured. Not saved.");
-        ImGui::SameLine();
         bool isLoggingTimings{ m_EntryInjectionStore.IsLoggingTimings() };
         if (ImGui::Checkbox("Log timings", &isLoggingTimings)) m_EntryInjectionStore.SetLoggingTimings(isLoggingTimings);
         StatusGuiService::ShowTooltip("Writes the times of the ghosts averaged over each second to the log. Not saved.");

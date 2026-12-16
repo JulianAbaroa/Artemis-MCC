@@ -972,18 +972,13 @@ export namespace Engine::Render::DrawCapture::Type
     // The bytes logged at the RVA of each function of the engine called, to pin its prologue later.
     inline constexpr std::size_t k_LoggedPrologueBytes{ 32 };
 
-    // The passes the ghosts are drawn in, as bits.
+    // The passes the ghosts are drawn in: the two the engine draws an opaque object in before the light. The value is the index of the pass in
+    // GhostGpuTimings::Passes.
     enum class InjectionPass : std::uint8_t
     {
-        Depth = 1,
-        Albedo = 2,
-        Color = 4,
-        Shadow = 8
+        Albedo = 0,
+        Color = 1
     };
-
-    // The passes by default: depth, albedo and color (the three the engine draws an opaque object in before the light).
-    inline constexpr std::uint8_t k_DefaultInjectionPasses{ static_cast<std::uint8_t>(InjectionPass::Depth) | static_cast<std::uint8_t>(InjectionPass::Albedo)
-        | static_cast<std::uint8_t>(InjectionPass::Color) };
 
     // The most models the theater keeps a template of, and the most the panel lists of the models a ghost needs that have none yet.
     inline constexpr std::size_t k_MaxEntryTemplates{ 64 };
@@ -1213,8 +1208,8 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::size_t k_GhostGpuRingFrames{ 8 };
     inline constexpr std::size_t k_GhostGpuMaxSpans{ 16 };
 
-    // The passes the GPU meter tells apart, indexed by the bit of InjectionPass: depth, albedo, color, shadow.
-    inline constexpr std::size_t k_GhostGpuPasses{ 4 };
+    // The passes the GPU meter tells apart, indexed by the value of InjectionPass: albedo, color.
+    inline constexpr std::size_t k_GhostGpuPasses{ 2 };
 
     // What the GPU did for the ghosts in one pass of a frame: the time between the timestamps around their draws (approximate, the GPU overlaps work) and the
     // counts of the pipeline statistics query around them (vertices and triangles read by the input assembler, runs of the vertex and pixel shaders).
@@ -1258,52 +1253,6 @@ export namespace Engine::Render::DrawCapture::Type
         bool IsPending{ false };
     };
 
-    // What a sampled object is for the sample of the LOD (GR0 R0): the biped of a ghost, a part of it (PosePart) or another object (its ride, a flag).
-    enum class GhostSampleKind : std::uint8_t
-    {
-        Biped,
-        EquippedWeapon,
-        UnequippedWeapon,
-        ArmorAbility,
-        OtherChild,
-        Other
-    };
-
-    // The objects whose triangles are sampled in one frame (the color pass), and the distinct triangle counts kept in a window of the log.
-    inline constexpr std::size_t k_LodSampleObjects{ 512 };
-    inline constexpr std::size_t k_LodSampleBins{ 64 };
-
-    // Where the sample of the LOD is: asked for the next frame, recorded in the open frame, waiting for the answers of the GPU, or none.
-    enum class LodSampleState : std::uint8_t
-    {
-        Idle,
-        Wanted,
-        Recording,
-        Pending
-    };
-
-    // The objects of one kind drawn with the same number of triangles in the sampled frames (one LOD and permutation of one model): how many and between
-    // which distances to the camera of the game (wu, not scaled by the zoom).
-    struct LodSampleBin
-    {
-        GhostSampleKind Kind{ GhostSampleKind::Other };
-        std::uint64_t Triangles{ 0 };
-        std::uint32_t Count{ 0 };
-        float Nearest{ 0.0f };
-        float Farthest{ 0.0f };
-    };
-
-    // The queries of the sample of the LOD, for GhostGpuMeter: one pipeline statistics query around each sampled draw, with the kind and the distance of its
-    // object.
-    struct LodSampleSlot
-    {
-        std::array<ComPtr<ID3D11Query>, k_LodSampleObjects> Queries{};
-        std::array<GhostSampleKind, k_LodSampleObjects> Kinds{};
-        std::array<float, k_LodSampleObjects> Distances{};
-        std::uint32_t Count{ 0 };
-        LodSampleState State{ LodSampleState::Idle };
-    };
-
     // The simplified meshes of the ghosts (GR0, own LOD): the levels past the mesh of the engine (level 0), and the most error each one lets meshoptimizer take,
     // as a share of the size of the part. A level has as few triangles as that error allows, so a part keeps its shape and the flat ones lose the most. With
     // the default distances the error of a part of 0.5 wu is under a pixel at 1920 wide and normal zoom.
@@ -1343,7 +1292,6 @@ export namespace Engine::Render::DrawCapture::Type
     {
         std::array<std::uint64_t, k_GhostLodLevels + 1> Asked{};
         std::array<std::uint64_t, k_GhostLodLevels + 1> Swapped{};
-        std::uint64_t OneTriangle{ 0 };
         std::uint32_t Meshes{ 0 };
         std::uint32_t Failures{ 0 };
     };

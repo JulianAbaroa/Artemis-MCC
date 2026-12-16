@@ -26,9 +26,6 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostDistances;
     using Engine::Render::DrawCapture::Type::GhostGpuTimings;
     using Engine::Render::DrawCapture::Type::GhostObject;
-    using Engine::Render::DrawCapture::Type::GhostSampleKind;
-    using Engine::Render::DrawCapture::Type::LodSampleBin;
-    using Engine::Render::DrawCapture::Type::k_LodSampleBins;
 
     using Engine::Render::DrawCapture::Type::GhostPassGpu;
     using Engine::Render::DrawCapture::Type::InjectionPass;
@@ -194,9 +191,9 @@ namespace
 
     // Reuse of a slot prepared in frame 10 for the key at x = 100, asked in frame 11 with everything on, a far ghost and an off frame, but for what is changed.
     bool CanReuse(const PreparedSlotKey& key, const PreparedSlot& kept = PreparedSlot{ .Key = KeyAt(100.0f), .Frame = 10 }, std::uint32_t frame = 11,
-        bool isHalving = true, bool isPaletteShared = true, bool isFar = true, bool isTurn = false)
+        bool isHalving = true, bool isFar = true, bool isTurn = false)
     {
-        return EntryInjectionService::CanReuseSlot(key, kept, frame, isHalving, isPaletteShared, isFar, isTurn);
+        return EntryInjectionService::CanReuseSlot(key, kept, frame, isHalving, isFar, isTurn);
     }
 }
 
@@ -266,11 +263,10 @@ TEST(EntryInjectionTheater, ASlotIsReusedOnlyInTheFrameRightAfterItsPreparationW
     EXPECT_FALSE(CanReuse(KeyAt(100.0f), PreparedSlot{ .Key = KeyAt(100.0f), .Frame = 12 }));
     EXPECT_FALSE(CanReuse(KeyAt(100.0f), PreparedSlot{}));
 
-    // Without the box, without the shared palette, for a near ghost or on its turn, it is prepared.
+    // Without the box, for a near ghost or on its turn, it is prepared.
     EXPECT_FALSE(CanReuse(KeyAt(100.0f), PreparedSlot{ .Key = KeyAt(100.0f), .Frame = 10 }, 11, false));
     EXPECT_FALSE(CanReuse(KeyAt(100.0f), PreparedSlot{ .Key = KeyAt(100.0f), .Frame = 10 }, 11, true, false));
-    EXPECT_FALSE(CanReuse(KeyAt(100.0f), PreparedSlot{ .Key = KeyAt(100.0f), .Frame = 10 }, 11, true, true, false));
-    EXPECT_FALSE(CanReuse(KeyAt(100.0f), PreparedSlot{ .Key = KeyAt(100.0f), .Frame = 10 }, 11, true, true, true, true));
+    EXPECT_FALSE(CanReuse(KeyAt(100.0f), PreparedSlot{ .Key = KeyAt(100.0f), .Frame = 10 }, 11, true, true, true));
 }
 
 TEST(EntryInjectionTheater, AFarGhostIsNeverLeftTwoFramesInARowWithoutPreparing)
@@ -283,7 +279,7 @@ TEST(EntryInjectionTheater, AFarGhostIsNeverLeftTwoFramesInARowWithoutPreparing)
     for (std::uint32_t frame{ 20 }; frame < 28; ++frame)
     {
         const bool isTurn{ EntryInjectionService::IsGhostTurn(3, frame) };
-        if (EntryInjectionService::CanReuseSlot(key, kept, frame, true, true, true, isTurn))
+        if (EntryInjectionService::CanReuseSlot(key, kept, frame, true, true, isTurn))
         {
             ++reusedInARow;
             EXPECT_LE(reusedInARow, 1u);
@@ -297,7 +293,7 @@ TEST(EntryInjectionTheater, AFarGhostIsNeverLeftTwoFramesInARowWithoutPreparing)
     EXPECT_EQ(prepared, 5u);
 
     // Even when the first frame is not its turn, a slot that was never prepared is prepared first and reused after.
-    EXPECT_FALSE(EntryInjectionService::CanReuseSlot(key, PreparedSlot{}, 21, true, true, true, false));
+    EXPECT_FALSE(EntryInjectionService::CanReuseSlot(key, PreparedSlot{}, 21, true, true, false));
 }
 
 TEST(EntryInjectionTheater, TheFarGhostsAreHalvedBeyond30WuByDefaultAndTheStoreKeepsWhatIsSet)
@@ -325,10 +321,8 @@ TEST(EntryInjectionTheater, TheDistancesOfAFrameGiveTheNearestTheMedianAndTheFar
 
 TEST(EntryInjectionTheater, TheGpuTimesOfThePassesAreReadFromTheTicksAndAveragedPerFrame)
 {
-    EXPECT_EQ(GhostGpuMeter::ToPassIndex(InjectionPass::Depth), 0u);
-    EXPECT_EQ(GhostGpuMeter::ToPassIndex(InjectionPass::Albedo), 1u);
-    EXPECT_EQ(GhostGpuMeter::ToPassIndex(InjectionPass::Color), 2u);
-    EXPECT_EQ(GhostGpuMeter::ToPassIndex(InjectionPass::Shadow), 3u);
+    EXPECT_EQ(GhostGpuMeter::ToPassIndex(InjectionPass::Albedo), 0u);
+    EXPECT_EQ(GhostGpuMeter::ToPassIndex(InjectionPass::Color), 1u);
 
     EXPECT_FLOAT_EQ(GhostGpuMeter::ToMilliseconds(1000, 3000, 1000000), 2.0f);
     EXPECT_EQ(GhostGpuMeter::ToMilliseconds(3000, 1000, 1000000), 0.0f);
@@ -345,32 +339,6 @@ TEST(EntryInjectionTheater, TheGpuTimesOfThePassesAreReadFromTheTicksAndAveraged
     EXPECT_DOUBLE_EQ(average.Passes[0].Primitives, 500.0);
 
     EXPECT_EQ(GhostGpuMeter::AverageTimings(GhostGpuTimings{}).FrameMilliseconds, 0.0f);
-}
-
-TEST(EntryInjectionTheater, TheLodSampleKeepsOneBinPerKindAndTriangleCountWithItsDistances)
-{
-    std::vector<LodSampleBin> bins{};
-    EXPECT_TRUE(GhostGpuMeter::AddLodSample(bins, GhostSampleKind::Biped, 44000, 5.0f));
-    EXPECT_TRUE(GhostGpuMeter::AddLodSample(bins, GhostSampleKind::Biped, 44000, 2.0f));
-    EXPECT_TRUE(GhostGpuMeter::AddLodSample(bins, GhostSampleKind::Biped, 26500, 40.0f));
-    EXPECT_TRUE(GhostGpuMeter::AddLodSample(bins, GhostSampleKind::EquippedWeapon, 44000, 6.0f));
-    ASSERT_EQ(bins.size(), 3u);
-    EXPECT_EQ(bins[0].Count, 2u);
-    EXPECT_FLOAT_EQ(bins[0].Nearest, 2.0f);
-    EXPECT_FLOAT_EQ(bins[0].Farthest, 5.0f);
-
-    for (std::uint64_t triangles{ 0 }; bins.size() < k_LodSampleBins; ++triangles) GhostGpuMeter::AddLodSample(bins, GhostSampleKind::Other, triangles, 1.0f);
-    EXPECT_FALSE(GhostGpuMeter::AddLodSample(bins, GhostSampleKind::Other, 999999, 1.0f));
-    EXPECT_TRUE(GhostGpuMeter::AddLodSample(bins, GhostSampleKind::Biped, 26500, 50.0f));
-}
-
-TEST(EntryInjectionTheater, AnObjectIsSampledAsItsBipedOrItsPart)
-{
-    EXPECT_EQ(EntryInjectionService::ToSampleKind(GhostObject{ .IsBiped = true }), GhostSampleKind::Biped);
-    EXPECT_EQ(EntryInjectionService::ToSampleKind(GhostObject{ .Part = PosePart::EquippedWeapon }), GhostSampleKind::EquippedWeapon);
-    EXPECT_EQ(EntryInjectionService::ToSampleKind(GhostObject{ .Part = PosePart::ArmorAbility }), GhostSampleKind::ArmorAbility);
-    EXPECT_EQ(EntryInjectionService::ToSampleKind(GhostObject{}), GhostSampleKind::Other);
-    EXPECT_EQ(EntryInjectionService::SampleKindName(GhostSampleKind::Biped), "bipeds");
 }
 
 TEST(EntryInjectionTheater, TheOwnLodLevelFollowsTheDistance)

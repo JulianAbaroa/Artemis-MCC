@@ -10,17 +10,15 @@ namespace
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::GhostLodLimits;
-    using Engine::Render::DrawCapture::Type::InjectionPass;
 
-    using Engine::Render::DrawCapture::Type::k_DefaultInjectionPasses;
     using Engine::Render::DrawCapture::Type::k_HalfRateDistance;
     using Engine::Render::DrawCapture::Type::k_InstanceCellSize;
 }
 
 export namespace Engine::Render::DrawCapture::State
 {
-    // What the render entries (RE-H1) share between the panel and the render thread: whether the ghosts of the theater are drawn as objects of the engine, in
-    // which passes, whether they are culled, whether they share one slot of the palette cache, whether their times are logged, the requests of the panel, and
+    // What the render entries (RE-H1) share between the panel and the render thread: whether the ghosts of the theater are drawn as objects of the engine,
+    // whether their times are logged, the requests of the panel, and
     // the status of the last frame.
     // note: The requests are atomics, read by the pass list hook without a lock. The status has a mutex. Nothing here is saved in the settings.
     class EntryInjectionStore
@@ -36,19 +34,6 @@ export namespace Engine::Render::DrawCapture::State
         auto SetDrawingGhosts(bool isDrawingGhosts) -> void;
         auto IsDrawingGhosts() const -> bool;
 
-        // Draws the ghosts in the pass or not. Depth, albedo and color by default.
-        auto SetPass(InjectionPass pass, bool isEnabled) -> void;
-        auto IsPassEnabled(InjectionPass pass) const -> bool;
-
-        // Leaves out the ghost objects outside the view of the camera the pass draws with. On by default.
-        auto SetCulling(bool isCulling) -> void;
-        auto IsCulling() const -> bool;
-
-        // Draws the ghosts with one slot of the palette cache for all of them: each palette is taken out of the cache after the engine builds the entry and copied
-        // back into the slot before each draw, so the cache no longer limits them to about 50 spartans. Off by default.
-        auto SetSharingPalette(bool isSharingPalette) -> void;
-        auto IsSharingPalette() const -> bool;
-
         // Leaves out the small parts of a ghost (the knife, the armor ability, the weapons) past a distance, seen at normal zoom (GL1, D437). On by default.
         auto SetDroppingFarParts(bool isDroppingFarParts) -> void;
         auto IsDroppingFarParts() const -> bool;
@@ -58,7 +43,7 @@ export namespace Engine::Render::DrawCapture::State
         auto GetFarPartLimits() const -> FarPartLimits;
 
         // Prepares the objects of a far ghost (see HalfRateDistance) in one frame of every two, and draws them the other frame with what the frame before
-        // built (GL2, D438). Only works while the ghosts share one palette slot. On by default.
+        // built (GL2, D438). On by default.
         auto SetHalvingFarGhosts(bool isHalvingFarGhosts) -> void;
         auto IsHalvingFarGhosts() const -> bool;
 
@@ -73,13 +58,8 @@ export namespace Engine::Render::DrawCapture::State
         // The distance in wu, at normal zoom, from which each level is used (0 to 2: Half, Fifth, Twelfth). Another level does nothing.
         auto SetGhostLodLimit(std::size_t level, float distance) -> void;
 
-        // A test of what the ghosts cost: each draw of a ghost object draws one triangle only, so the engine and the driver work as always and the GPU has
-        // almost no geometry. Off by default, not saved.
-        auto SetDrawingOneTriangle(bool isDrawingOneTriangle) -> void;
-        auto IsDrawingOneTriangle() const -> bool;
-
         // Draws the ghost objects of one definition, team and cell as one (GhostInstancing, R2a): the engine draws the first object of each group and each of its
-        // draws is made instanced for the whole group, which takes the light of that first object. Needs the shared palette slot. Off by default, not saved.
+        // draws is made instanced for the whole group, which takes the light of that first object. Off by default, not saved.
         auto SetInstancing(bool isInstancing) -> void;
         auto IsInstancing() const -> bool;
 
@@ -112,9 +92,6 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<bool> m_IsResetRequested{ false };
         std::atomic<bool> m_IsEntryLogRequested{ false };
         std::atomic<bool> m_IsTemplateResetRequested{ false };
-        std::atomic<std::uint8_t> m_Passes{ k_DefaultInjectionPasses };
-        std::atomic<bool> m_IsCulling{ true };
-        std::atomic<bool> m_IsSharingPalette{ false };
         std::atomic<bool> m_IsLoggingTimings{ false };
         std::atomic<bool> m_IsDroppingFarParts{ true };
         std::atomic<float> m_OtherChildLimit{ FarPartLimits{}.OtherChild };
@@ -124,7 +101,6 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<bool> m_IsHalvingFarGhosts{ true };
         std::atomic<float> m_HalfRateDistance{ k_HalfRateDistance };
         std::atomic<bool> m_IsUsingGhostLod{ false };
-        std::atomic<bool> m_IsDrawingOneTriangle{ false };
         std::atomic<bool> m_IsInstancing{ false };
         std::atomic<float> m_InstanceCellSize{ k_InstanceCellSize };
         std::atomic<float> m_LodHalfLimit{ GhostLodLimits{}.Half };

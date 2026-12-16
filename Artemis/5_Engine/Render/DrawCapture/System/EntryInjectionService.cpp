@@ -35,7 +35,6 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostLodMeshNote;
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
-    using Engine::Render::DrawCapture::Type::LodSampleBin;
 
     using Engine::Render::DrawCapture::Type::ModeStatus;
     using Engine::Render::DrawCapture::Type::TargetSources;
@@ -150,7 +149,6 @@ namespace
     using Engine::Render::DrawCapture::Type::k_RenderEntryTableRva;
     using Engine::Render::DrawCapture::Type::k_RenderEntryUsedRva;
     using Engine::Render::DrawCapture::Type::k_RenderStateScaleOffset;
-    using Engine::Render::DrawCapture::Type::k_ShadowPass;
     using Engine::Render::DrawCapture::Type::k_VisibleListCapacityRva;
     using Engine::Render::DrawCapture::Type::k_VisibleListUsedRva;
 
@@ -296,10 +294,8 @@ namespace Engine::Render::DrawCapture::System
 
     auto EntryInjectionService::ToInjectionPass(std::uint32_t pass) -> std::optional<InjectionPass>
     {
-        if (pass == k_DepthPass) return InjectionPass::Depth;
         if (pass == k_AlbedoPass) return InjectionPass::Albedo;
         if (pass == k_ColorPass) return InjectionPass::Color;
-        if (pass == k_ShadowPass) return InjectionPass::Shadow;
         return std::nullopt;
     }
 
@@ -498,7 +494,6 @@ namespace Engine::Render::DrawCapture::System
         {
             m_Log.Message("[EntryInjectionService] INFO: GPU of the ghosts: no frame answered in this window ({} discarded{}).", gpu.Discarded,
                 this->IsRenderThread() ? "" : ", not on the thread of Present");
-            this->LogLodSample();
             return;
         }
 
@@ -508,36 +503,8 @@ namespace Engine::Render::DrawCapture::System
             return std::format("{:.3f} ms {:.0f} vertices {:.0f} triangles {:.0f} vs {:.0f} ps", p.Milliseconds, p.Vertices, p.Primitives, p.VertexShaderRuns,
                 p.PixelShaderRuns);
         } };
-        m_Log.Message("[EntryInjectionService] INFO: GPU of the ghosts per frame over {} frames ({} discarded): frame {:.2f} ms, depth {}, albedo {}, color {}, "
-            "shadow {}.", gpu.Frames, gpu.Discarded, gpu.FrameMilliseconds, pass(InjectionPass::Depth), pass(InjectionPass::Albedo), pass(InjectionPass::Color),
-            pass(InjectionPass::Shadow));
-        this->LogLodSample();
-
-    }
-
-    auto EntryInjectionService::LogLodSample() -> void
-    {
-        const std::vector<LodSampleBin> bins{ m_GpuMeter.TakeObjectSamples() };
-        m_GpuMeter.RequestObjectSample();
-
-        std::size_t first{ 0 };
-        while (first < bins.size())
-        {
-            const GhostSampleKind kind{ bins[first].Kind };
-            std::size_t last{ first };
-            std::uint32_t objects{ 0 };
-            std::string text{};
-            for (; last < bins.size() && bins[last].Kind == kind; ++last)
-            {
-                const LodSampleBin& bin{ bins[last] };
-                objects += bin.Count;
-                text += std::format("{}{} triangles x {} at {:.1f}-{:.1f} wu", text.empty() ? "" : "; ", bin.Triangles, bin.Count, bin.Nearest, bin.Farthest);
-            }
-
-            m_Log.Message("[EntryInjectionService] INFO: LOD sample of the {} in the color pass over {} objects: {}.", EntryInjectionService::SampleKindName(kind),
-                objects, text);
-            first = last;
-        }
+        m_Log.Message("[EntryInjectionService] INFO: GPU of the ghosts per frame over {} frames ({} discarded): frame {:.2f} ms, albedo {}, color {}.", gpu.Frames,
+            gpu.Discarded, gpu.FrameMilliseconds, pass(InjectionPass::Albedo), pass(InjectionPass::Color));
     }
 
     auto EntryInjectionService::LogGhostLod() -> void
@@ -546,8 +513,8 @@ namespace Engine::Render::DrawCapture::System
 
         const GhostLodCounts counts{ m_GhostLod.TakeCounts() };
         m_Log.Message("[EntryInjectionService] INFO: Own LOD of the ghosts in this window: draws asked at level 0 {}, 1 {}, 2 {}, 3 {}; drawn simplified at "
-            "level 1 {}, 2 {}, 3 {}; {} drawn as one triangle (test); {} meshes kept, {} not simplified.", counts.Asked[0], counts.Asked[1], counts.Asked[2],
-            counts.Asked[3], counts.Swapped[1], counts.Swapped[2], counts.Swapped[3], counts.OneTriangle, counts.Meshes, counts.Failures);
+            "level 1 {}, 2 {}, 3 {}; {} meshes kept, {} not simplified.", counts.Asked[0], counts.Asked[1], counts.Asked[2],
+            counts.Asked[3], counts.Swapped[1], counts.Swapped[2], counts.Swapped[3], counts.Meshes, counts.Failures);
 
         for (const GhostLodMeshNote& note : m_GhostLod.TakeNotes())
         {
@@ -587,67 +554,18 @@ namespace Engine::Render::DrawCapture::System
         for (const std::string& note : m_GhostInstancing.TakeNotes()) m_Log.Message("[EntryInjectionService] INFO: Instanced ghosts, {}.", note);
     }
 
-    auto EntryInjectionService::ToSampleKind(const GhostObject& object) -> GhostSampleKind
-    {
-        if (object.IsBiped) return GhostSampleKind::Biped;
-
-        switch (object.Part)
-        {
-        case PosePart::EquippedWeapon:
-            return GhostSampleKind::EquippedWeapon;
-        case PosePart::UnequippedWeapon:
-            return GhostSampleKind::UnequippedWeapon;
-        case PosePart::ArmorAbility:
-            return GhostSampleKind::ArmorAbility;
-        case PosePart::OtherChild:
-            return GhostSampleKind::OtherChild;
-        default:
-            return GhostSampleKind::Other;
-        }
-    }
-
-    auto EntryInjectionService::SampleKindName(GhostSampleKind kind) -> std::string_view
-    {
-        switch (kind)
-        {
-        case GhostSampleKind::Biped:
-            return "bipeds";
-        case GhostSampleKind::EquippedWeapon:
-            return "equipped weapons";
-        case GhostSampleKind::UnequippedWeapon:
-            return "unequipped weapons";
-        case GhostSampleKind::ArmorAbility:
-            return "armor abilities";
-        case GhostSampleKind::OtherChild:
-            return "other children";
-        default:
-            return "other objects";
-        }
-    }
-
     auto EntryInjectionService::FormatSettings() const -> std::string
-
     {
         const auto onOff{ [](bool isOn)
         {
             return isOn ? "on" : "off";
         } };
-        std::string passes{};
-        for (const auto& [kind, name] : { std::pair{ InjectionPass::Depth, "depth" }, std::pair{ InjectionPass::Albedo, "albedo" },
-            std::pair{ InjectionPass::Color, "color" }, std::pair{ InjectionPass::Shadow, "shadow" } })
-        {
-            if (!m_Store.IsPassEnabled(kind)) continue;
-            if (!passes.empty()) passes += ' ';
-            passes += name;
-        }
-
         const FarPartLimits limits{ m_Store.GetFarPartLimits() };
         const GhostLodLimits lod{ m_Store.GetGhostLodLimits() };
-        return std::format("passes {}, shared palette {}, culling {}, far parts {} (other {:.0f}, ability {:.0f}, unequipped {:.0f}, equipped {:.0f} wu), half "
-            "rate {} beyond {:.0f} wu, own LOD {} (level 1 from {:.0f}, 2 from {:.0f}, 3 from {:.0f} wu), one triangle per draw {}, instancing {} (cells of {:.0f} wu)", passes.empty() ? "none" : passes,
-            onOff(m_Store.IsSharingPalette()), onOff(m_Store.IsCulling()), onOff(m_Store.IsDroppingFarParts()), limits.OtherChild, limits.ArmorAbility,
-            limits.UnequippedWeapon, limits.EquippedWeapon, onOff(m_Store.IsHalvingFarGhosts()), m_Store.GetHalfRateDistance(), onOff(m_Store.IsUsingGhostLod()),
-            lod.Half, lod.Fifth, lod.Twelfth, onOff(m_Store.IsDrawingOneTriangle()), onOff(m_Store.IsInstancing()), m_Store.GetInstanceCellSize());
+        return std::format("far parts {} (other {:.0f}, ability {:.0f}, unequipped {:.0f}, equipped {:.0f} wu), half rate {} beyond {:.0f} wu, own LOD {} "
+            "(level 1 from {:.0f}, 2 from {:.0f}, 3 from {:.0f} wu), instancing {} (cells of {:.0f} wu)", onOff(m_Store.IsDroppingFarParts()), limits.OtherChild,
+            limits.ArmorAbility, limits.UnequippedWeapon, limits.EquippedWeapon, onOff(m_Store.IsHalvingFarGhosts()), m_Store.GetHalfRateDistance(),
+            onOff(m_Store.IsUsingGhostLod()), lod.Half, lod.Fifth, lod.Twelfth, onOff(m_Store.IsInstancing()), m_Store.GetInstanceCellSize());
     }
 
     auto EntryInjectionService::IsRenderThread() const -> bool
@@ -726,10 +644,10 @@ namespace Engine::Render::DrawCapture::System
         return ((ghostIndex + frame) & 1u) == 0;
     }
 
-    auto EntryInjectionService::CanReuseSlot(const PreparedSlotKey& key, const PreparedSlot& kept, std::uint32_t frame, bool isHalving, bool isPaletteShared,
-        bool isFar, bool isTurn) -> bool
+    auto EntryInjectionService::CanReuseSlot(const PreparedSlotKey& key, const PreparedSlot& kept, std::uint32_t frame, bool isHalving, bool isFar,
+        bool isTurn) -> bool
     {
-        if (!isHalving || !isPaletteShared || !isFar || isTurn) return false;
+        if (!isHalving || !isFar || isTurn) return false;
         if (!kept.Frame || *kept.Frame + 1 != frame) return false;
         if (kept.Key.DefinitionTag != key.DefinitionTag || kept.Key.Team != key.Team) return false;
 
@@ -966,7 +884,6 @@ namespace Engine::Render::DrawCapture::System
         m_FakePoolMap.clear();
         m_FakeDatums.clear();
         m_FakePalettes.clear();
-        m_IsPaletteShared = false;
         m_SharedPalette = k_NoPalette;
         m_FakeEntries.clear();
         m_PreviousEntries.clear();
@@ -1239,7 +1156,6 @@ namespace Engine::Render::DrawCapture::System
         std::swap(m_FakeEntries, m_PreviousEntries);
         m_FakeEntries.clear();
         m_FakeRoots.clear();
-        m_IsPaletteShared = m_Store.IsSharingPalette();
         m_SharedPalette = k_NoPalette;
 
         const auto prepare{ reinterpret_cast<PrepareEntryFunction>(m_PrepareEntry.load()) };
@@ -1286,7 +1202,7 @@ namespace Engine::Render::DrawCapture::System
                 if (!lead.Nodes.empty())
                 {
                     distances.push_back(EntryInjectionService::DistanceToCamera(lead.Nodes.front().Translation, *camera));
-                    if (isHalving && m_IsPaletteShared && EntryInjectionService::IsGhostFar(lead.Nodes.front().Translation, *camera, halfRateDistance))
+                    if (isHalving && EntryInjectionService::IsGhostFar(lead.Nodes.front().Translation, *camera, halfRateDistance))
                     {
                         halfRate = k_SlotFar;
                         if (EntryInjectionService::IsGhostTurn(ghostIndex, m_Frame)) halfRate |= k_SlotTurn;
@@ -1304,12 +1220,10 @@ namespace Engine::Render::DrawCapture::System
 
         m_Status.Distances = EntryInjectionService::SummarizeDistances(std::move(distances));
         m_FakeRoots.resize(objects.size());
-        m_FakeKinds.resize(objects.size());
         m_FakeTags.resize(objects.size());
         m_FakeTeams.resize(objects.size());
         for (std::size_t slot{ 0 }; slot < objects.size(); ++slot)
         {
-            m_FakeKinds[slot] = EntryInjectionService::ToSampleKind(*objects[slot]);
             m_FakeTags[slot] = objects[slot]->DefinitionTag;
             m_FakeTeams[slot] = objects[slot]->Team;
         }
@@ -1338,7 +1252,7 @@ namespace Engine::Render::DrawCapture::System
             const std::uint8_t halfRate{ m_SlotHalfRate[slot] };
             const bool hasPreviousEntry{ m_PreviousEntries.size() >= (static_cast<std::size_t>(slot) + 1) * k_RenderEntryStride };
             if (hasPreviousEntry && !objects[slot]->Nodes.empty() && EntryInjectionService::CanReuseSlot(MakeSlotKey(*objects[slot]), m_PreparedSlots[slot], m_Frame,
-                isHalving, m_IsPaletteShared, (halfRate & k_SlotFar) != 0, (halfRate & k_SlotTurn) != 0))
+                isHalving, (halfRate & k_SlotFar) != 0, (halfRate & k_SlotTurn) != 0))
             {
                 const std::size_t offset{ static_cast<std::size_t>(slot) * k_RenderEntryStride };
                 std::memcpy(m_FakeEntries.data() + offset, m_PreviousEntries.data() + offset, k_RenderEntryStride);
@@ -1388,19 +1302,19 @@ namespace Engine::Render::DrawCapture::System
             std::uint32_t firstPalette{ k_NoPalette };
             std::memcpy(&firstPalette, entry + k_EntryPaletteOffset, sizeof(firstPalette));
             const bool isHidden{ result > 0 && firstPalette == k_NoPalette };
-            const bool isPaletteKept{ result > 0 && !isHidden && (!m_IsPaletteShared || this->TakePalette(module, slot, paletteOffset, entry)) };
-            // A refused entry may have reserved a palette before it failed: the shared ghosts give it back too.
-            if (m_IsPaletteShared && result >= 0) WriteValue<std::int32_t>(module + k_PaletteOffsetRva, paletteOffset);
+            const bool isPaletteKept{ result > 0 && !isHidden && this->TakePalette(module, slot, paletteOffset, entry) };
+            // A refused entry may have reserved a palette before it failed: it is given back too.
+            if (result >= 0) WriteValue<std::int32_t>(module + k_PaletteOffsetRva, paletteOffset);
 
             // What was prepared in this frame can be reused by the next one, built or not (refused and not visible entries stay empty). The reuse needs the palette
-            // copy of the slot, so only the shared palette keeps it.
-            if (m_IsPaletteShared && result >= 0) m_PreparedSlots[slot] = PreparedSlot{ .Key = MakeSlotKey(*objects[slot]), .Frame = m_Frame };
+            // copy of the slot.
+            if (result >= 0) m_PreparedSlots[slot] = PreparedSlot{ .Key = MakeSlotKey(*objects[slot]), .Frame = m_Frame };
 
             if (isPaletteKept)
             {
                 const std::uint32_t none{ 0xFFFFFFFF };
                 std::memcpy(entry + k_EntryObjectHandleOffset, &none, sizeof(none));
-                if (m_IsPaletteShared) sharedBytes = (std::max)(sharedBytes, static_cast<std::uint32_t>(m_FakePalettes[slot].Bytes.size()));
+                sharedBytes = (std::max)(sharedBytes, static_cast<std::uint32_t>(m_FakePalettes[slot].Bytes.size()));
                 ++built;
                 continue;
             }
@@ -1426,7 +1340,7 @@ namespace Engine::Render::DrawCapture::System
         }
 
         // The slot holds the largest palettes of the frame, each object copies its own into it before it is drawn.
-        if (m_IsPaletteShared && sharedBytes > 0)
+        if (sharedBytes > 0)
         {
             m_SharedPalette = this->ReservePalette(module, sharedBytes);
             if (m_SharedPalette != k_NoPalette) m_Status.SharedPaletteBytes = sharedBytes;
@@ -1441,7 +1355,7 @@ namespace Engine::Render::DrawCapture::System
         m_Status.WaitingObjects = waiting;
         m_Status.FakeObjectNote = std::format("{} of {} ghost objects built by the engine ({} with a datum saved on disk), {} without a datum copy or with nodes "
             "that do not fit, {} far parts left out, {} far objects reused, {} refused, {} not visible to the engine, {} waiting for the object messaging queue{}{}.",
-            built, objects.size(), m_SavedDatumUses, objects.size() - slots.size() - droppedCount - reusedCount, droppedCount, reusedCount, refused, hidden, waiting, m_IsPaletteShared && sharedBytes > 0 && m_SharedPalette == k_NoPalette ? ", no room in the palette cache for the shared slot" : "",
+            built, objects.size(), m_SavedDatumUses, objects.size() - slots.size() - droppedCount - reusedCount, droppedCount, reusedCount, refused, hidden, waiting, sharedBytes > 0 && m_SharedPalette == k_NoPalette ? ", no room in the palette cache for the shared slot" : "",
             m_IsFakeObjectFaulted ? ", stopped by a fault (see the log)" : "");
 
         if (m_IsFakeObjectLogged) return;
@@ -1472,7 +1386,7 @@ namespace Engine::Render::DrawCapture::System
         if (renderModel == nullptr || m_FakeEntries.empty()) return;
 
         // The model render reads the scale of the object from a global that the engine sets from the render state before each object.
-        const std::optional<GameCamera> camera{ m_Store.IsCulling() ? m_GameCamera.Read() : std::nullopt };
+        const std::optional<GameCamera> camera{ m_GameCamera.Read() };
         const std::uintptr_t scale{ module + k_ObjectScaleRva };
         const std::array<float, 2> engineScale{ ReadValue<float>(scale), ReadValue<float>(scale + sizeof(float)) };
         const steady_clock::time_point start{ steady_clock::now() };
@@ -1484,20 +1398,13 @@ namespace Engine::Render::DrawCapture::System
         const bool isTimingGpu{ injectionPass && this->IsRenderThread() };
         if (isTimingGpu) m_GpuMeter.BeginPass(m_RenderStore.GetContext(), *injectionPass);
 
-        // The sample of the LOD: the triangles of each object of the color pass of one frame per window, with its distance to the camera.
-        const bool isSampling{ isTimingGpu && *injectionPass == InjectionPass::Color && m_GpuMeter.IsSamplingObjects() };
-        const std::optional<GameCamera> sampleCamera{ isSampling ? (camera ? camera : m_GameCamera.Read()) : std::nullopt };
-
         // The own LOD: the level of each object from its effective distance (like the far parts), on the thread that owns the immediate context.
         const bool isUsingLod{ m_Store.IsUsingGhostLod() && this->IsRenderThread() };
-        const std::optional<GameCamera> lodCamera{ isUsingLod ? (camera ? camera : m_GameCamera.Read()) : std::nullopt };
+        const std::optional<GameCamera> lodCamera{ isUsingLod ? camera : std::nullopt };
         const GhostLodLimits lodLimits{ m_Store.GetGhostLodLimits() };
-        const bool isOneTriangle{ m_Store.IsDrawingOneTriangle() && this->IsRenderThread() };
 
-        // The instanced ghosts: the objects of one definition, team and cell are drawn as one, which needs their palettes in the shared slot. Only the albedo
-        // and color passes, the ones whose draws were checked (in another pass the group would not be drawn at all if the draws go another way).
-        const bool isInstancing{ m_Store.IsInstancing() && this->IsRenderThread() && m_IsPaletteShared && m_SharedPalette != k_NoPalette &&
-            (pass == k_AlbedoPass || pass == k_ColorPass) };
+        // The instanced ghosts: the objects of one definition, team and cell are drawn as one, which needs their palettes in the shared slot.
+        const bool isInstancing{ m_Store.IsInstancing() && this->IsRenderThread() && m_SharedPalette != k_NoPalette };
         const float cellSize{ m_Store.GetInstanceCellSize() };
 
         // Draws one object with the engine. In a group (Probe or Instance) its draws go to GhostInstancing and the own LOD is not used.
@@ -1509,19 +1416,16 @@ namespace Engine::Render::DrawCapture::System
             std::memcpy(&renderState, entry + k_EntryRenderStateOffset, sizeof(renderState));
 
             // The shared ghosts: the palettes of the object go back into the slot of the frame, and the entry points at them there.
-            if (m_IsPaletteShared)
+            const FakePalette& palette{ m_FakePalettes[slot] };
+            if (!palette.Bytes.empty())
             {
-                const FakePalette& palette{ m_FakePalettes[slot] };
-                if (!palette.Bytes.empty())
-                {
-                    std::memcpy(reinterpret_cast<void*>(module + k_PaletteCacheRva + (m_SharedPalette & k_PaletteIndexMask)), palette.Bytes.data(), palette.Bytes.size());
-                }
-
-                const std::array<std::uint32_t, 2> indices{ EntryInjectionService::RebasePalette(palette.First, palette.Base, m_SharedPalette),
-                    EntryInjectionService::RebasePalette(palette.Second, palette.Base, m_SharedPalette) };
-                std::memcpy(entry + k_EntryPaletteOffset, &indices[0], sizeof(indices[0]));
-                std::memcpy(entry + k_EntrySecondPaletteOffset, &indices[1], sizeof(indices[1]));
+                std::memcpy(reinterpret_cast<void*>(module + k_PaletteCacheRva + (m_SharedPalette & k_PaletteIndexMask)), palette.Bytes.data(), palette.Bytes.size());
             }
+
+            const std::array<std::uint32_t, 2> indices{ EntryInjectionService::RebasePalette(palette.First, palette.Base, m_SharedPalette),
+                EntryInjectionService::RebasePalette(palette.Second, palette.Base, m_SharedPalette) };
+            std::memcpy(entry + k_EntryPaletteOffset, &indices[0], sizeof(indices[0]));
+            std::memcpy(entry + k_EntrySecondPaletteOffset, &indices[1], sizeof(indices[1]));
 
             WriteValue<float>(scale, ReadValue<float>(renderState + k_RenderStateScaleOffset));
             WriteValue<float>(scale + sizeof(float), ReadValue<float>(renderState + k_RenderStateScaleOffset + sizeof(float)));
@@ -1535,19 +1439,13 @@ namespace Engine::Render::DrawCapture::System
                 level = GhostLod::ChooseLevel(EntryInjectionService::EffectiveDistance(distance, lodCamera->M11, k_FarPartReferenceFocal), lodLimits);
             }
 
-            if (sampleCamera) m_GpuMeter.BeginObject(m_RenderStore.GetContext());
             const bool isGrouped{ mode != InstanceMode::None };
-            const bool isScoped{ !isGrouped && (lodCamera || isOneTriangle) };
-            if (isScoped) m_GhostLod.Begin(level, isOneTriangle);
+            const bool isScoped{ !isGrouped && lodCamera };
+            if (isScoped) m_GhostLod.Begin(level);
             if (isGrouped) m_GhostInstancing.Begin(mode, m_FakeTags[slot], members);
             renderModel(entry, &options, 0, flags, static_cast<std::int32_t>(pass), k_ModelRenderExtra);
             const bool isWorking{ isGrouped && m_GhostInstancing.End() };
             if (isScoped) m_GhostLod.End();
-            if (sampleCamera)
-            {
-                const Vec3& root{ m_FakeRoots[slot] };
-                m_GpuMeter.EndObject(m_RenderStore.GetContext(), m_FakeKinds[slot], EntryInjectionService::DistanceToCamera({ root.X, root.Y, root.Z }, *sampleCamera));
-            }
 
             ++m_Status.ModelCalls;
             ++drawn;
@@ -1565,7 +1463,7 @@ namespace Engine::Render::DrawCapture::System
                 ++culled;
                 continue;
             }
-            if (m_IsPaletteShared && !m_FakePalettes[slot].Bytes.empty() && m_SharedPalette == k_NoPalette) continue;
+            if (!m_FakePalettes[slot].Bytes.empty() && m_SharedPalette == k_NoPalette) continue;
             m_VisibleSlots.push_back(static_cast<std::uint32_t>(slot));
         }
 
@@ -1823,7 +1721,7 @@ namespace Engine::Render::DrawCapture::System
         // Turning the ghosts off forgets the fake tables, so a fault of the engine is tried again the next time.
         if (!isDrawingGhosts && (!m_FakeHeaderArray.empty() || m_IsFakeObjectFaulted)) this->ResetFakeObject();
 
-        const bool isWanted{ isDrawingGhosts && injectionPass && m_Store.IsPassEnabled(*injectionPass) && EntryInjectionService::IsWorldPass(outer) };
+        const bool isWanted{ isDrawingGhosts && injectionPass && EntryInjectionService::IsWorldPass(outer) };
         if (isWanted && !isOuter) ++m_Status.BatchCalls;
 
         const bool isDrawing{ isWanted && isOuter };

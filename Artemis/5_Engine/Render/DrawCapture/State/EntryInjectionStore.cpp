@@ -11,7 +11,6 @@ namespace
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::GhostLodLimits;
-    using Engine::Render::DrawCapture::Type::InjectionPass;
 
     using Engine::Render::DrawCapture::Type::k_InstanceCellSize;
     using Engine::Render::DrawCapture::Type::k_MaxInstanceCellSize;
@@ -27,29 +26,6 @@ namespace Engine::Render::DrawCapture::State
     auto EntryInjectionStore::IsDrawingGhosts() const -> bool
     {
         return m_IsDrawingGhosts.load(std::memory_order_relaxed);
-    }
-
-    auto EntryInjectionStore::SetPass(InjectionPass pass, bool isEnabled) -> void
-    {
-        const auto bit{ static_cast<std::uint8_t>(pass) };
-
-        if (isEnabled) m_Passes.fetch_or(bit, std::memory_order_relaxed);
-        else m_Passes.fetch_and(static_cast<std::uint8_t>(~bit), std::memory_order_relaxed);
-    }
-
-    auto EntryInjectionStore::IsPassEnabled(InjectionPass pass) const -> bool
-    {
-        return (m_Passes.load(std::memory_order_relaxed) & static_cast<std::uint8_t>(pass)) != 0;
-    }
-
-    auto EntryInjectionStore::SetCulling(bool isCulling) -> void
-    {
-        m_IsCulling.store(isCulling, std::memory_order_relaxed);
-    }
-
-    auto EntryInjectionStore::IsCulling() const -> bool
-    {
-        return m_IsCulling.load(std::memory_order_relaxed);
     }
 
     auto EntryInjectionStore::SetDroppingFarParts(bool isDroppingFarParts) -> void
@@ -110,16 +86,6 @@ namespace Engine::Render::DrawCapture::State
         return m_IsUsingGhostLod.load(std::memory_order_relaxed);
     }
 
-    auto EntryInjectionStore::SetDrawingOneTriangle(bool isDrawingOneTriangle) -> void
-    {
-        m_IsDrawingOneTriangle.store(isDrawingOneTriangle, std::memory_order_relaxed);
-    }
-
-    auto EntryInjectionStore::IsDrawingOneTriangle() const -> bool
-    {
-        return m_IsDrawingOneTriangle.load(std::memory_order_relaxed);
-    }
-
     auto EntryInjectionStore::SetInstancing(bool isInstancing) -> void
     {
         m_IsInstancing.store(isInstancing, std::memory_order_relaxed);
@@ -162,16 +128,6 @@ namespace Engine::Render::DrawCapture::State
     {
         return GhostLodLimits{ .Half = m_LodHalfLimit.load(std::memory_order_relaxed), .Fifth = m_LodFifthLimit.load(std::memory_order_relaxed),
             .Twelfth = m_LodTwelfthLimit.load(std::memory_order_relaxed) };
-    }
-
-    auto EntryInjectionStore::SetSharingPalette(bool isSharingPalette) -> void
-    {
-        m_IsSharingPalette.store(isSharingPalette, std::memory_order_relaxed);
-    }
-
-    auto EntryInjectionStore::IsSharingPalette() const -> bool
-    {
-        return m_IsSharingPalette.load(std::memory_order_relaxed);
     }
 
     auto EntryInjectionStore::SetLoggingTimings(bool isLoggingTimings) -> void

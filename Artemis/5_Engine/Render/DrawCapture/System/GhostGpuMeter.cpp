@@ -13,19 +13,11 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostGpuSlot;
     using Engine::Render::DrawCapture::Type::GhostGpuSpan;
     using Engine::Render::DrawCapture::Type::GhostGpuTimings;
-    using Engine::Render::DrawCapture::Type::GhostSampleKind;
-    using Engine::Render::DrawCapture::Type::LodSampleBin;
-    using Engine::Render::DrawCapture::Type::LodSampleSlot;
-    using Engine::Render::DrawCapture::Type::LodSampleState;
     using Engine::Render::DrawCapture::Type::GhostPassGpu;
     using Engine::Render::DrawCapture::Type::InjectionPass;
 
     using Engine::Render::DrawCapture::Type::k_GhostGpuPasses;
     using Engine::Render::DrawCapture::Type::k_GhostGpuRingFrames;
-    using Engine::Render::DrawCapture::Type::k_LodSampleBins;
-
-    // The triangles of a sampled object whose query failed.
-    constexpr std::uint64_t k_NotRead{ (std::numeric_limits<std::uint64_t>::max)() };
 
     enum class ReadResult : std::uint8_t
 
@@ -58,17 +50,14 @@ namespace Engine::Render::DrawCapture::System
         if (m_Open != k_NoSlot)
         {
             GhostGpuSlot& slot{ m_Slots[m_Open] };
-            if (m_IsInObject) this->EndObject(context, GhostSampleKind::Other, 0.0f);
             if (m_IsInPass) this->EndPass(context);
             context->End(slot.End.Get());
             context->End(slot.Disjoint.Get());
             slot.IsPending = true;
             m_Open = k_NoSlot;
-            if (m_Sample.State == LodSampleState::Recording) m_Sample.State = m_Sample.Count > 0 ? LodSampleState::Pending : LodSampleState::Idle;
         }
 
         this->Collect(context);
-        this->CollectSample(context);
 
         if (!isWanted || !this->Create(device)) return;
 
@@ -79,11 +68,6 @@ namespace Engine::Render::DrawCapture::System
         slot.SpanCount = 0;
         context->Begin(slot.Disjoint.Get());
         context->End(slot.Begin.Get());
-        if (m_Sample.State == LodSampleState::Wanted)
-        {
-            m_Sample.State = LodSampleState::Recording;
-            m_Sample.Count = 0;
-        }
 
         m_Open = m_Next;
         m_Next = (m_Next + 1) % k_GhostGpuRingFrames;
@@ -120,99 +104,9 @@ namespace Engine::Render::DrawCapture::System
         return GhostGpuMeter::AverageTimings(std::exchange(m_Sum, GhostGpuTimings{}));
     }
 
-    auto GhostGpuMeter::RequestObjectSample() -> void
-    {
-        if (m_Sample.State == LodSampleState::Idle) m_Sample.State = LodSampleState::Wanted;
-    }
-
-    auto GhostGpuMeter::IsSamplingObjects() const -> bool
-    {
-        return m_Sample.State == LodSampleState::Recording;
-    }
-
-    auto GhostGpuMeter::BeginObject(ID3D11DeviceContext* context) -> void
-    {
-        if (m_Sample.State != LodSampleState::Recording || m_IsInObject || context == nullptr) return;
-        if (m_Sample.Count >= m_Sample.Queries.size()) return;
-
-        context->Begin(m_Sample.Queries[m_Sample.Count].Get());
-        m_IsInObject = true;
-    }
-
-    auto GhostGpuMeter::EndObject(ID3D11DeviceContext* context, GhostSampleKind kind, float distance) -> void
-    {
-        if (!m_IsInObject || context == nullptr) return;
-
-        context->End(m_Sample.Queries[m_Sample.Count].Get());
-        m_Sample.Kinds[m_Sample.Count] = kind;
-        m_Sample.Distances[m_Sample.Count] = distance;
-        ++m_Sample.Count;
-        m_IsInObject = false;
-    }
-
-    auto GhostGpuMeter::TakeObjectSamples() -> std::vector<LodSampleBin>
-    {
-        std::vector<LodSampleBin> bins{ std::exchange(m_SampleBins, std::vector<LodSampleBin>{}) };
-        const auto order{ [](const LodSampleBin& left, const LodSampleBin& right)
-        {
-            if (left.Kind != right.Kind) return left.Kind < right.Kind;
-            return left.Triangles > right.Triangles;
-        } };
-        std::ranges::sort(bins, order);
-        return bins;
-    }
-
-    auto GhostGpuMeter::AddLodSample(std::vector<LodSampleBin>& bins, GhostSampleKind kind, std::uint64_t triangles, float distance) -> bool
-    {
-        const auto same{ [kind, triangles](const LodSampleBin& bin)
-        {
-            return bin.Kind == kind && bin.Triangles == triangles;
-        } };
-        const auto found{ std::ranges::find_if(bins, same) };
-        if (found != bins.end())
-        {
-            ++found->Count;
-            found->Nearest = (std::min)(found->Nearest, distance);
-            found->Farthest = (std::max)(found->Farthest, distance);
-            return true;
-        }
-
-        if (bins.size() >= k_LodSampleBins) return false;
-        bins.push_back(LodSampleBin{ .Kind = kind, .Triangles = triangles, .Count = 1, .Nearest = distance, .Farthest = distance });
-        return true;
-    }
-
-    auto GhostGpuMeter::CollectSample(ID3D11DeviceContext* context) -> void
-    {
-        if (m_Sample.State != LodSampleState::Pending) return;
-
-        // A failed query is left out (its count stays at k_NotRead), and the whole sample waits while any answer is missing.
-        std::vector<std::uint64_t> triangles(m_Sample.Count, k_NotRead);
-        for (std::uint32_t i{ 0 }; i < m_Sample.Count; ++i)
-        {
-            D3D11_QUERY_DATA_PIPELINE_STATISTICS statistics{};
-            const ReadResult read{ ReadQuery(context, m_Sample.Queries[i].Get(), statistics) };
-            if (read == ReadResult::NotReady) return;
-            if (read == ReadResult::Ready) triangles[i] = statistics.IAPrimitives;
-        }
-
-        for (std::uint32_t i{ 0 }; i < m_Sample.Count; ++i)
-        {
-            if (triangles[i] != k_NotRead) GhostGpuMeter::AddLodSample(m_SampleBins, m_Sample.Kinds[i], triangles[i], m_Sample.Distances[i]);
-
-        }
-
-        m_Sample.Count = 0;
-        m_Sample.State = LodSampleState::Idle;
-    }
-
     auto GhostGpuMeter::Release() -> void
     {
         for (GhostGpuSlot& slot : m_Slots) slot = GhostGpuSlot{};
-        m_Sample = LodSampleSlot{};
-        m_IsInObject = false;
-        m_SampleBins.clear();
-
         m_Device = nullptr;
         m_IsCreated = false;
         m_IsUnavailable = false;
@@ -224,8 +118,7 @@ namespace Engine::Render::DrawCapture::System
 
     auto GhostGpuMeter::ToPassIndex(InjectionPass pass) -> std::size_t
     {
-        const auto index{ static_cast<std::size_t>(std::countr_zero(static_cast<unsigned int>(pass))) };
-        return (std::min)(index, k_GhostGpuPasses - 1);
+        return static_cast<std::size_t>(pass);
     }
 
     auto GhostGpuMeter::ToMilliseconds(std::uint64_t begin, std::uint64_t end, std::uint64_t frequency) -> float
@@ -273,12 +166,6 @@ namespace Engine::Render::DrawCapture::System
                     && SUCCEEDED(device->CreateQuery(&statisticsDesc, span.Statistics.ReleaseAndGetAddressOf()));
             }
         }
-
-        for (auto& query : m_Sample.Queries)
-        {
-            isCreated = isCreated && SUCCEEDED(device->CreateQuery(&statisticsDesc, query.ReleaseAndGetAddressOf()));
-        }
-
 
         if (!isCreated)
         {
