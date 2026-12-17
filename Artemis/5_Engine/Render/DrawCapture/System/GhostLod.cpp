@@ -18,6 +18,7 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostLodKey;
     using Engine::Render::DrawCapture::Type::GhostLodLimits;
     using Engine::Render::DrawCapture::Type::GhostLodMesh;
+    using Engine::Render::DrawCapture::Type::GhostLodPartInfo;
     using Engine::Render::DrawCapture::Type::GhostLodMeshNote;
 
     using Engine::Render::DrawCapture::Type::k_GhostLodErrors;
@@ -114,6 +115,8 @@ namespace Engine::Render::DrawCapture::System
             GhostLodMeshNote note{};
             GhostLodMesh mesh{ this->Build(context, indexBuffer.Get(), indexOffset, indexCount, startIndex, baseVertex, note) };
             if (mesh.SourceIndices == nullptr) ++m_Failures;
+            mesh.Triangles = note.Triangles;
+            mesh.Scale = note.Scale;
             if (m_Notes.size() < k_MaxNotes) m_Notes.push_back(std::move(note));
             found = m_Meshes.emplace(key, std::move(mesh)).first;
         }
@@ -145,6 +148,24 @@ namespace Engine::Render::DrawCapture::System
         drawIt(draw.Count);
         context->IASetPrimitiveTopology(topology);
         context->IASetIndexBuffer(indexBuffer.Get(), indexFormat, indexOffset);
+    }
+
+    auto GhostLod::FindPart(ID3D11DeviceContext* context, UINT indexCount, UINT startIndex, INT baseVertex) const -> std::optional<GhostLodPartInfo>
+    {
+        if (context == nullptr) return std::nullopt;
+
+        ComPtr<ID3D11Buffer> indexBuffer{};
+        DXGI_FORMAT indexFormat{ DXGI_FORMAT_UNKNOWN };
+        UINT indexOffset{ 0 };
+        context->IAGetIndexBuffer(indexBuffer.GetAddressOf(), &indexFormat, &indexOffset);
+        if (indexBuffer == nullptr) return std::nullopt;
+
+        const GhostLodKey key{ .IndexBuffer = reinterpret_cast<std::uintptr_t>(indexBuffer.Get()), .IndexOffset = indexOffset, .Start = startIndex,
+            .Count = indexCount, .BaseVertex = baseVertex };
+        const auto found{ m_Meshes.find(key) };
+        if (found == m_Meshes.end() || found->second.SourceIndices == nullptr) return std::nullopt;
+
+        return GhostLodPartInfo{ .Triangles = found->second.Triangles, .Scale = found->second.Scale };
     }
 
     auto GhostLod::CountInstanced(std::uint8_t level) -> void

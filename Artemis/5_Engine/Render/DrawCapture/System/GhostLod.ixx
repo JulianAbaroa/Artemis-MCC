@@ -33,6 +33,7 @@ export namespace Engine::Render::DrawCapture::System
         using GhostLodLimits = Engine::Render::DrawCapture::Type::GhostLodLimits;
         using GhostLodMesh = Engine::Render::DrawCapture::Type::GhostLodMesh;
         using GhostLodMeshNote = Engine::Render::DrawCapture::Type::GhostLodMeshNote;
+        using GhostLodPartInfo = Engine::Render::DrawCapture::Type::GhostLodPartInfo;
 
     public:
         GhostLod() = default;
@@ -58,6 +59,10 @@ export namespace Engine::Render::DrawCapture::System
         // Binds the index buffer of the level and the triangle list topology, calls drawIt with the index count, and puts the index buffer and topology of the
         // engine back.
         static auto DrawWith(ID3D11DeviceContext* context, const GhostLodDraw& draw, const std::function<void(UINT)>& drawIt) -> void;
+
+        // return: The triangles and the size of the draw the engine is about to make (the index buffer bound now), or nothing when GhostLod made no mesh of it
+        // (it only makes them for the draws it is asked a level above 0 for).
+        auto FindPart(ID3D11DeviceContext* context, UINT indexCount, UINT startIndex, INT baseVertex) const -> std::optional<GhostLodPartInfo>;
 
         // Counts one instanced draw drawn with the mesh of the level.
         auto CountInstanced(std::uint8_t level) -> void;

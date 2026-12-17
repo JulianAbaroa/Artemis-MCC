@@ -24,6 +24,9 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostMapKey;
     using Engine::Render::DrawCapture::Type::GhostMapMiss;
     using Engine::Render::DrawCapture::Type::GhostPaletteUpload;
+    using Engine::Render::DrawCapture::Type::GhostPartDraw;
+    using Engine::Render::DrawCapture::Type::GhostPartKey;
+    using Engine::Render::DrawCapture::Type::GhostPartTable;
     using Engine::Render::DrawCapture::Type::GhostPaletteEntry;
     using Engine::Render::DrawCapture::Type::GhostPlanGroup;
     using Engine::Render::DrawCapture::Type::GhostPlanSlot;
@@ -198,6 +201,85 @@ TEST(GhostInstancingTests, GroupKeysDifferByDefinitionTeamCellAndLevel)
     EXPECT_NE(hash(key), hash(otherTeam));
     EXPECT_NE(hash(key), hash(otherCell));
     EXPECT_NE(hash(key), hash(otherLevel));
+}
+
+TEST(GhostInstancingTests, TheCellSizeIsTheWholeMapByDefault)
+{
+    EntryInjectionStore store{};
+    EXPECT_EQ(Engine::Render::DrawCapture::Type::k_InstanceCellSize, 0.0f);
+    EXPECT_EQ(store.GetInstanceCellSize(), 0.0f);
+}
+
+TEST(GhostInstancingTests, PartsAreSummedByKeyAndTheirMaterialsCountedPerDefinitionAndPass)
+{
+    GhostPartTable table{};
+    const GhostPartKey key{ .DefinitionTag = 0xAB, .StartIndex = 10, .IndexCount = 30, .BaseVertex = 5, .VertexShader = 1, .PixelShader = 2, .Pass = 0 };
+    GhostInstancing::AddPart(table, key, 111, GhostPartDraw{ .Objects = 100, .Triangles = 20, .Level = 0, .Rows = 4, .Scale = 0.5f });
+    GhostInstancing::AddPart(table, key, 111, GhostPartDraw{ .Objects = 50, .Triangles = 10, .Level = 2, .Rows = 6, .Scale = 0.0f });
+    ASSERT_EQ(table.Parts.size(), 1u);
+    const auto& part{ table.Parts.at(key) };
+    EXPECT_EQ(part.Draws, 2u);
+    EXPECT_EQ(part.Objects, 150u);
+    EXPECT_EQ(part.Triangles, 2500u);
+    EXPECT_EQ(part.LevelObjects[0], 100u);
+    EXPECT_EQ(part.LevelObjects[2], 50u);
+    EXPECT_EQ(part.Rows, 6u);
+    EXPECT_EQ(part.Scale, 0.5f);
+
+    // Another part of the same definition and pass with another material, one with the same material, and the same geometry in the color pass.
+    GhostPartKey other{ key };
+    other.StartIndex = 99;
+    GhostInstancing::AddPart(table, other, 222, GhostPartDraw{ .Objects = 10, .Triangles = 3 });
+    GhostPartKey same{ key };
+    same.IndexCount = 31;
+    GhostInstancing::AddPart(table, same, 111, GhostPartDraw{ .Objects = 10, .Triangles = 3 });
+    GhostPartKey color{ key };
+    color.Pass = 1;
+    GhostInstancing::AddPart(table, color, 111, GhostPartDraw{ .Objects = 10, .Triangles = 3 });
+    EXPECT_EQ(table.Parts.at(key).Material, 0u);
+    EXPECT_EQ(table.Parts.at(other).Material, 1u);
+    EXPECT_EQ(table.Parts.at(same).Material, 0u);
+    EXPECT_EQ(table.Parts.at(color).Material, 0u);
+
+    const std::vector<std::string> lines{ GhostInstancing::DescribeParts(table, 10) };
+    ASSERT_GE(lines.size(), 1u);
+    EXPECT_NE(lines[0].find("over 10 frames: 4 parts, 18.0 objects drawn per frame"), std::string::npos) << lines[0];
+    EXPECT_NE(lines[0].find("000000AB albedo 3 parts, 2 materials, 17.0 objects per frame"), std::string::npos) << lines[0];
+    EXPECT_NE(lines[0].find("000000AB color 1 parts, 1 materials, 1.0 objects per frame"), std::string::npos) << lines[0];
+}
+
+TEST(GhostInstancingTests, ThePartsOfAWindowAreLimitedAndTheRestIsCounted)
+{
+    GhostPartTable table{};
+    for (std::uint32_t index{ 0 }; index < Engine::Render::DrawCapture::Type::k_MaxGhostParts + 5; ++index)
+    {
+        GhostInstancing::AddPart(table, GhostPartKey{ .DefinitionTag = 1, .StartIndex = index }, 1, GhostPartDraw{ .Objects = 2, .Triangles = 1 });
+    }
+    EXPECT_EQ(table.Parts.size(), Engine::Render::DrawCapture::Type::k_MaxGhostParts);
+    EXPECT_EQ(table.DroppedDraws, 5u);
+    EXPECT_EQ(table.DroppedObjects, 10u);
+
+    // A part already kept still adds up.
+    GhostInstancing::AddPart(table, GhostPartKey{ .DefinitionTag = 1, .StartIndex = 0 }, 1, GhostPartDraw{ .Objects = 3, .Triangles = 1 });
+    EXPECT_EQ(table.Parts.at(GhostPartKey{ .DefinitionTag = 1, .StartIndex = 0 }).Objects, 5u);
+    EXPECT_EQ(table.DroppedDraws, 5u);
+    EXPECT_NE(GhostInstancing::DescribeParts(table, 1)[0].find("5 draws with 10 objects beyond the 1024 parts kept are not counted"), std::string::npos);
+}
+
+TEST(GhostInstancingTests, ThePartsAreListedByObjectsPerFrameAndOnlyTheTopOnes)
+{
+    GhostPartTable table{};
+    EXPECT_TRUE(GhostInstancing::DescribeParts(table, 5).empty());
+    for (std::uint32_t index{ 0 }; index < Engine::Render::DrawCapture::Type::k_TopGhostParts + 10; ++index)
+    {
+        GhostInstancing::AddPart(table, GhostPartKey{ .DefinitionTag = 7, .StartIndex = index, .IndexCount = 9, .Pass = 1 }, 5,
+            GhostPartDraw{ .Objects = 100 + index, .Triangles = 12, .Level = 1, .Rows = 3, .Scale = 0.25f });
+    }
+    const std::vector<std::string> lines{ GhostInstancing::DescribeParts(table, 10) };
+    ASSERT_EQ(lines.size(), 1u + Engine::Render::DrawCapture::Type::k_TopGhostParts);
+    EXPECT_NE(lines[1].find("Ghost part: definition 00000007 color draw 49/9/0 material 0 scale 0.250 rows 3: 14.9 objects per frame, 12 triangles per object, levels L1 14.9"), std::string::npos) << lines[1];
+    EXPECT_NE(lines[2].find("draw 48/9/0"), std::string::npos) << lines[2];
+    EXPECT_NE(lines.back().find("draw 10/9/0"), std::string::npos) << lines.back();
 }
 
 TEST(GhostInstancingTests, InstancingIsOffByDefaultAndTheCellSizeIsClamped)

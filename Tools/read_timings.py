@@ -13,7 +13,13 @@ With marks, the lines of each measured step are averaged (weighted by their fram
 the distances. Without marks (copies changed by hand), consecutive lines with the same ghost count form a run; the first line of
 a run is left out, runs shorter than --min-lines too, and the longest run of each count is kept (--all lists every run).
 
-  python Tools/read_timings.py <Artemis.txt> [--min-lines 3] [--all]
+Each step also prints what the ghosts were made of (GR8, 'Log timings' on): from the last window of the step, the summary per definition and pass
+('Ghost parts in this window'), and the 40 parts with most objects per frame ('Ghost part:' lines) averaged over the windows of the step. A part is one draw of
+the engine (start/count/base index) of a definition in a pass, with the material number it has in its definition, its size in wu (0 when unknown, the own LOD
+only knows the parts it simplified), the rows of palette it reads, the objects drawn per frame, the triangles of each and the levels of the own LOD it was
+drawn at (L0 is the mesh of the engine). Use --parts N for another number of parts (0 prints none).
+
+  python Tools/read_timings.py <Artemis.txt> [--min-lines 3] [--all] [--parts 40]
 """
 
 import argparse
@@ -38,6 +44,10 @@ GPU_NONE = re.compile(r"GPU of the ghosts: no frame answered in this window \((?
 GROUPS = re.compile(r"Instanced ghosts in this window: (?P<groups>\d+) groups drawn as one \((?P<levels>G\d+ \d+(?:, G\d+ \d+)*)\)")
 LOD_DRAWS = re.compile(r"Own LOD of the ghosts in this window: .*?instanced draws drawn simplified at level (?P<levels>\d+ \d+(?:, \d+ \d+)*)")
 LEVEL = re.compile(r"G?(?P<level>\d+) (?P<count>\d+)")
+PARTS = re.compile(r"Ghost parts in this window over (?P<frames>\d+) frames: (?P<parts>\d+) parts, (?P<objects>[\d.]+) objects drawn per frame(?P<dropped>, [^;]*)?; per definition and pass: (?P<groups>.*?)\.?\s*$")
+PART = re.compile(r"Ghost part: definition (?P<tag>[0-9A-F]{8}) (?P<pass>\w+) draw (?P<start>\d+)/(?P<count>\d+)/(?P<base>-?\d+) material (?P<material>\d+) scale (?P<scale>[\d.]+) "
+                  r"rows (?P<rows>\d+): (?P<objects>[\d.]+) objects per frame, (?P<triangles>[\d.]+) triangles per object, levels (?P<levels>.*?)\.?\s*$")
+PART_LEVEL = re.compile(r"L(?P<level>\d+) (?P<count>[\d.]+)")
 SETTINGS = re.compile(r"Ghost settings: (?P<settings>.*)\.\s*$")
 STARTED = re.compile(r"Measurement started: label '(?P<label>[^']*)', ghost counts (?P<counts>[\d ]+), (?P<runs>\d+) runs, copy spacing (?P<spacing>[\d.]+) wu")
 MEASURED = re.compile(r"Measurement step (?P<step>\d+) of (?P<steps>\d+) measured from here: (?P<made>\d+) ghosts made, label '(?P<label>[^']*)'")
@@ -83,6 +93,8 @@ class Step:
     groups: list = field(default_factory=list)
     lod_draws: list = field(default_factory=list)
     makes: dict = field(default_factory=dict)
+    # One entry per window with parts: {"summary": the line's groups, "dropped": text, "parts": [the 'Ghost part:' lines of the window]}.
+    part_windows: list = field(default_factory=list)
 
     def ghost_count(self) -> int:
         if not self.cpu:
@@ -132,7 +144,13 @@ def read_log(path: str) -> tuple:
             target = current if current else (runs[-1] if runs else None)
             if target is None:
                 continue
-            if match := GROUPS.search(text):
+            if match := PARTS.search(text):
+                target.part_windows.append({"frames": int(match["frames"]), "parts": int(match["parts"]), "objects": float(match["objects"]), "groups": match["groups"],
+                                            "dropped": (match["dropped"] or "").lstrip(", "), "lines": []})
+            elif match := PART.search(text):
+                if target.part_windows:
+                    target.part_windows[-1]["lines"].append(match.groupdict())
+            elif match := GROUPS.search(text):
                 target.groups.append(levels(match["levels"]))
             elif match := LOD_DRAWS.search(text):
                 target.lod_draws.append(levels(match["levels"]))
@@ -145,7 +163,7 @@ def read_log(path: str) -> tuple:
     return measured, runs
 
 
-def print_steps(steps: list, show_step: bool) -> None:
+def print_steps(steps: list, show_step: bool, parts: int = 40) -> None:
     header = f"{'label':>8} {'step':>5} " if show_step else ""
     print(header + f"{'ghosts':>6} {'from':>8} {'lines':>5} {'fps':>5} {'frame':>6} {'draw':>6} {'engine':>6} {'datums':>6} {'built':>6} {'far':>5} "
           f"{'reused':>6} {'unseen':>6} {'behind':>6} {'engcall':>7} {'nodes':>6} {'node ms':>7} {'cpu us/g':>8} {'period':>6} {'albedo':>6} {'color':>6} {'pass us/g':>9} {'tri/g':>7} {'ns/tri':>6} "
@@ -202,10 +220,55 @@ def print_steps(steps: list, show_step: bool) -> None:
         if step.cpu:
             print_split(step)
     for step in steps:
+        print_parts(step, parts)
+    for step in steps:
         if step.gpu:
             where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"
             gpu = weighted(step.gpu, GPU_FIELDS)
             print(f"Per pass of {where}: " + ", ".join(f"{name} {gpu[name + '_v']:.0f} vertices {gpu[name + '_t']:.0f} triangles" for name in PASSES) + ".")
+
+
+def average_parts(windows: list) -> list:
+    """The parts of the windows of a step, one row per part (definition, pass, draw, material), sorted by objects per frame, most first.
+
+    Objects per frame and the objects of each level are averaged over all the windows (a window without the part counts 0 there), triangles per object are
+    weighted by the objects, the size and the rows are the largest seen.
+    """
+    rows = {}
+    for window in windows:
+        for line in window["lines"]:
+            key = (line["tag"], line["pass"], int(line["start"]), int(line["count"]), int(line["base"]), int(line["material"]))
+            row = rows.setdefault(key, {"objects": 0.0, "triangles": 0.0, "scale": 0.0, "rows": 0, "levels": {}})
+            objects = float(line["objects"])
+            row["objects"] += objects
+            row["triangles"] += objects * float(line["triangles"])
+            row["scale"] = max(row["scale"], float(line["scale"]))
+            row["rows"] = max(row["rows"], int(line["rows"]))
+            for level in PART_LEVEL.finditer(line["levels"]):
+                row["levels"][int(level["level"])] = row["levels"].get(int(level["level"]), 0.0) + float(level["count"])
+    result = []
+    for key, row in rows.items():
+        count = len(windows)
+        result.append({"key": key, "objects": row["objects"] / count, "triangles": row["triangles"] / row["objects"] if row["objects"] else 0.0, "scale": row["scale"],
+                       "rows": row["rows"], "levels": {level: value / count for level, value in sorted(row["levels"].items())}})
+    result.sort(key=lambda row: (-row["objects"], row["key"]))
+    return result
+
+
+def print_parts(step: Step, top: int) -> None:
+    """The summary of the last window of the step with parts and its top parts averaged over its windows."""
+    if not step.part_windows or top <= 0:
+        return
+    where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"
+    last = step.part_windows[-1]
+    print(f"Parts of {where} (last window of {len(step.part_windows)}, {last['frames']} frames): {last['parts']} parts, {last['objects']:.1f} objects drawn per frame"
+          f"{', ' + last['dropped'] if last['dropped'] else ''}; per definition and pass: {last['groups']}.")
+    print(f"  Top {top} parts of {where} averaged over {len(step.part_windows)} windows:")
+    print(f"  {'definition':>10} {'pass':>6} {'start/count/base':>18} {'mat':>3} {'scale':>7} {'rows':>4} {'objects/frame':>13} {'tri/object':>10}  levels (objects per frame)")
+    for row in average_parts(step.part_windows)[:top]:
+        tag, pass_name, start, count, base, material = row["key"]
+        levels_text = ", ".join(f"L{level} {value:.1f}" for level, value in row["levels"].items())
+        print(f"  {tag:>10} {pass_name:>6} {f'{start}/{count}/{base}':>18} {material:>3} {row['scale']:>7.3f} {row['rows']:>4} {row['objects']:>13.1f} {row['triangles']:>10.0f}  {levels_text}")
 
 
 def print_split(step: Step) -> None:
@@ -239,11 +302,12 @@ def main() -> int:
     parser.add_argument("log")
     parser.add_argument("--min-lines", type=int, default=3, help="lines a run without marks needs after its first one (default 3)")
     parser.add_argument("--all", action="store_true", help="every run without marks, not only the longest of each ghost count")
+    parser.add_argument("--parts", type=int, default=40, help="parts of the ghosts listed for each step (default 40, 0 none)")
     args = parser.parse_args()
 
     measured, runs = read_log(args.log)
     if measured:
-        print_steps(measured, show_step=True)
+        print_steps(measured, show_step=True, parts=args.parts)
         return 0
 
     runs = [run for run in runs if len(run.cpu) - 1 >= args.min_lines]
@@ -259,7 +323,7 @@ def main() -> int:
         print("No measurement and no run of 'Timings per frame' lines long enough (Theater > Performance test > Measure, or 'Log timings').")
         return 1
 
-    print_steps(runs, show_step=False)
+    print_steps(runs, show_step=False, parts=args.parts)
     return 0
 
 

@@ -627,6 +627,7 @@ namespace Engine::Render::DrawCapture::System
 
         for (const std::string& note : m_GhostInstancing.TakeNotes()) m_Log.Message("[EntryInjectionService] INFO: Instanced ghosts, {}.", note);
         for (const std::string& warning : m_GhostInstancing.TakeWarnings()) m_Log.Message("[EntryInjectionService] WARNING: Instanced ghosts, {}.", warning);
+        for (const std::string& line : GhostInstancing::DescribeParts(m_GhostInstancing.TakeParts(), counts.UploadFrames)) m_Log.Message("[EntryInjectionService] INFO: {}.", line);
     }
 
     auto EntryInjectionService::LogGhostPrepare() -> void
@@ -1745,6 +1746,7 @@ namespace Engine::Render::DrawCapture::System
         const std::optional<InjectionPass> injectionPass{ EntryInjectionService::ToInjectionPass(pass) };
         const bool isTimingGpu{ injectionPass && this->IsRenderThread() };
         if (isTimingGpu) m_GpuMeter.BeginPass(m_RenderStore.GetContext(), *injectionPass);
+        m_GhostInstancing.SetPass(injectionPass);
 
         // The list of the frame was decided with the preparation (PlanFrame, SettleFrame). The first pass of the frame that draws ghosts sends the palettes of its
         // groups to the GPU, and every pass of the frame (albedo, color) draws exactly that list, so an object at a border (seen, level, group) is the same in every pass.
@@ -1899,7 +1901,11 @@ namespace Engine::Render::DrawCapture::System
         m_PlanCamera = camera;
         m_FramePlan.IsUsingLod = m_Store.IsUsingGhostLod() && isRenderThread;
         m_FramePlan.IsInstancing = m_Store.IsInstancing() && isRenderThread;
-        if (isRenderThread) m_GhostInstancing.SetOneBone(m_Store.IsOneBoneSkinning());
+        if (isRenderThread)
+        {
+            m_GhostInstancing.SetOneBone(m_Store.IsOneBoneSkinning());
+            m_GhostInstancing.SetCountingParts(m_Store.IsLoggingTimings());
+        }
         m_FramePlan.CellSize = m_Store.GetInstanceCellSize();
         m_FramePlan.LodLimits = m_Store.GetGhostLodLimits();
         m_PlanLodCamera = m_FramePlan.IsUsingLod ? m_PlanCamera : std::nullopt;

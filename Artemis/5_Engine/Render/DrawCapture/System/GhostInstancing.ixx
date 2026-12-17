@@ -13,6 +13,7 @@ import std;
 
 namespace
 {
+    using Engine::Render::DrawCapture::Type::k_GhostPartOtherPass;
     using Engine::Render::DrawCapture::Type::k_MaxCapturedPalettes;
 }
 
@@ -75,6 +76,11 @@ export namespace Engine::Render::DrawCapture::System
         using GhostMapCheck = Engine::Render::DrawCapture::Type::GhostMapCheck;
         using GhostMapEntry = Engine::Render::DrawCapture::Type::GhostMapEntry;
         using GhostMapKey = Engine::Render::DrawCapture::Type::GhostMapKey;
+        using GhostLodDraw = Engine::Render::DrawCapture::Type::GhostLodDraw;
+        using GhostPartDraw = Engine::Render::DrawCapture::Type::GhostPartDraw;
+        using GhostPartKey = Engine::Render::DrawCapture::Type::GhostPartKey;
+        using GhostPartTable = Engine::Render::DrawCapture::Type::GhostPartTable;
+        using InjectionPass = Engine::Render::DrawCapture::Type::InjectionPass;
         using GhostJobList = Engine::Render::DrawCapture::Type::GhostJobList;
         using GhostJobPlace = Engine::Render::DrawCapture::Type::GhostJobPlace;
         using GhostJobSource = Engine::Render::DrawCapture::Type::GhostJobSource;
@@ -132,6 +138,22 @@ export namespace Engine::Render::DrawCapture::System
         // Skins every vertex of an instanced draw with the first bone of its object (a test of what the bones cost, Common::Dxbc PatchInstancing): the variants
         // of the shaders are kept apart for each way.
         auto SetOneBone(bool isOneBone) -> void;
+
+        // GR8: which pass the groups that follow are drawn in (nothing for a pass that is not albedo or color), and whether the parts they draw are counted (they
+        // are while 'Log timings' is on: it costs a lookup and some reads of the engine's bindings per instanced draw).
+        auto SetPass(std::optional<InjectionPass> pass) -> void;
+        auto SetCountingParts(bool isCounting) -> void;
+
+        // return: The parts counted since the last call. Forgets them.
+        auto TakeParts() -> GhostPartTable;
+
+        // Adds one instanced draw to a part of the table (a new key past k_MaxGhostParts is only counted as dropped).
+        // param material: A hash of the pixel shader and the resources it has bound. The materials of a definition and pass are numbered in the order they come.
+        static auto AddPart(GhostPartTable& table, const GhostPartKey& key, std::uint64_t material, const GhostPartDraw& draw) -> void;
+
+        // return: The lines the log says of the parts of a window: a summary per definition and pass, then the k_TopGhostParts parts with most objects per frame.
+        // Without the prefix and the final period. Nothing for an empty table.
+        static auto DescribeParts(const GhostPartTable& table, std::uint64_t frames) -> std::vector<std::string>;
 
         // Counts a group drawn as one (at its level of the own LOD), and objects drawn one by one.
         auto CountGroup(std::size_t objects, std::uint8_t level) -> void;
@@ -254,6 +276,10 @@ export namespace Engine::Render::DrawCapture::System
         std::size_t m_CapturedCount{ 0 };
         bool m_IsEmitting{ false };
         bool m_IsOneBone{ false };
+        // GR8: the pass of the open group (k_GhostPartOtherPass when it is neither albedo nor color), whether parts are counted, and the ones of the window.
+        std::uint8_t m_Pass{ k_GhostPartOtherPass };
+        bool m_IsCountingParts{ false };
+        GhostPartTable m_Parts{};
 
         // The check of the open Probe: its draws, whether they all passed, the first reason one did not, and the rows seen.
         std::uint32_t m_ProbeDraws{ 0 };
@@ -352,6 +378,10 @@ export namespace Engine::Render::DrawCapture::System
         // return: Whether the buffers could be made.
         auto RunRows(ID3D11DeviceContext* context, ID3D11Device* device, std::span<ID3D11ShaderResourceView* const> views, std::uint32_t jobs, std::uint32_t threads,
             std::span<const std::uint32_t> chunkFloat4s) -> bool;
+
+        // Counts the instanced draw just made as part of the window's parts (the engine's bindings are back in place).
+        auto CountPart(ID3D11DeviceContext* context, ID3D11VertexShader* vertexShader, UINT indexCount, UINT startIndex, INT baseVertex,
+            const std::optional<GhostLodDraw>& lodDraw, std::uint64_t objects, std::uint32_t rows) -> void;
 
         auto Draw(ID3D11DeviceContext* context, UINT indexCount, UINT startIndex, INT baseVertex) -> bool;
         auto Fail(InstanceFallback reason, std::string detail) -> bool;

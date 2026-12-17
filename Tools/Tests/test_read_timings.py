@@ -109,3 +109,51 @@ def test_cpu_line_reads_the_objects_out_of_view_and_the_line_without_them():
     assert read_timings.weighted([old.groupdict()], read_timings.CPU_FIELDS)["unseen"] == 0
     hidden = read_timings.CPU.search(CPU_PREFIX.replace("2 far objects reused, ", "2 far objects reused, 700 out of view left unbuilt, 300 behind the depth, ") + ".")
     assert hidden is not None and float(hidden["occluded"]) == 300 and float(hidden["unseen"]) == 700
+
+
+PARTS_LINE = ("[EntryInjectionService] INFO: Ghost parts in this window over 10 frames: 3 parts, 409.5 objects drawn per frame; per definition and pass: "
+              "000000AB albedo 2 parts, 2 materials, 300.0 objects per frame, 6000 triangles per frame; 000000AB color 1 parts, 1 materials, 109.5 objects per frame, 900 triangles per frame.")
+
+
+def part_line(start, objects, triangles, levels, material=0, scale="0.250", rows=4):
+    return (f"[EntryInjectionService] INFO: Ghost part: definition 000000AB albedo draw {start}/30/5 material {material} scale {scale} rows {rows}: {objects} objects per frame, "
+            f"{triangles} triangles per object, levels {levels}.")
+
+
+def test_part_lines_are_read_and_averaged_over_the_windows_of_a_step(tmp_path, capsys):
+    log = tmp_path / "Artemis.txt"
+    lines = [
+        "2026-12-17 10:00:00 [Theater] INFO: Measurement started: label 'a', ghost counts 8, 1 runs, copy spacing 1.0 wu",
+        "2026-12-17 10:00:01 [Theater] INFO: Measurement step 1 of 1 measured from here: 8 ghosts made, label 'a'",
+        "2026-12-17 10:00:02 " + PARTS_LINE,
+        "2026-12-17 10:00:02 " + part_line(10, "200.0", "20", "L0 50.0, L2 150.0"),
+        "2026-12-17 10:00:02 " + part_line(40, "100.0", "10", "L1 100.0", material=1, scale="0.000"),
+        "2026-12-17 10:00:03 " + PARTS_LINE,
+        "2026-12-17 10:00:03 " + part_line(10, "100.0", "20", "L0 100.0", rows=6),
+    ]
+    log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    measured, _ = read_timings.read_log(str(log))
+    assert len(measured) == 1 and len(measured[0].part_windows) == 2
+    assert [len(window["lines"]) for window in measured[0].part_windows] == [2, 1]
+    assert measured[0].part_windows[0]["frames"] == 10 and measured[0].part_windows[0]["groups"].startswith("000000AB albedo 2 parts")
+
+    rows = read_timings.average_parts(measured[0].part_windows)
+    assert [row["key"][2] for row in rows] == [10, 40]
+    first = rows[0]
+    assert first["objects"] == 150.0 and first["triangles"] == 20.0 and first["rows"] == 6 and first["scale"] == 0.25
+    assert first["levels"] == {0: 75.0, 2: 75.0}
+    assert rows[1]["objects"] == 50.0 and rows[1]["levels"] == {1: 50.0}
+
+    read_timings.print_parts(measured[0], 40)
+    printed = capsys.readouterr().out
+    assert "Parts of a 1/1 (last window of 2, 10 frames): 3 parts, 409.5 objects drawn per frame; per definition and pass: 000000AB albedo 2 parts" in printed
+    assert "Top 40 parts of a 1/1 averaged over 2 windows" in printed
+    assert "10/30/5   0   0.250    6         150.0         20  L0 75.0, L2 75.0" in printed
+    read_timings.print_parts(measured[0], 0)
+    assert capsys.readouterr().out == ""
+
+
+def test_the_summary_of_a_window_with_dropped_parts_is_read():
+    match = read_timings.PARTS.search("Ghost parts in this window over 4 frames: 1024 parts, 10.0 objects drawn per frame, 5 draws with 10 objects beyond the 1024 parts kept are not counted; "
+                                      "per definition and pass: 00000001 color 1024 parts, 3 materials, 10.0 objects per frame, 20 triangles per frame.")
+    assert match is not None and match["dropped"].startswith(", 5 draws") and match["groups"].startswith("00000001 color")

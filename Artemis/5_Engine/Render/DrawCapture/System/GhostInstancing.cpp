@@ -21,6 +21,7 @@ namespace
     using Common::Math::Type::Vec3;
     using Engine::Render::DrawCapture::Type::GhostInstanceCounts;
     using Engine::Render::DrawCapture::Type::GhostLodDraw;
+    using Engine::Render::DrawCapture::Type::GhostLodPartInfo;
     using Engine::Render::DrawCapture::Type::GhostGroupAction;
     using Engine::Render::DrawCapture::Type::GhostFramePlan;
     using Engine::Render::DrawCapture::Type::GhostGpuState;
@@ -33,6 +34,11 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostJobPlace;
     using Engine::Render::DrawCapture::Type::GhostJobSource;
     using Engine::Render::DrawCapture::Type::GhostPaletteEntry;
+    using Engine::Render::DrawCapture::Type::GhostPart;
+    using Engine::Render::DrawCapture::Type::GhostPartDraw;
+    using Engine::Render::DrawCapture::Type::GhostPartKey;
+    using Engine::Render::DrawCapture::Type::GhostPartTable;
+    using Engine::Render::DrawCapture::Type::InjectionPass;
     using Engine::Render::DrawCapture::Type::GhostPaletteUpload;
     using Engine::Render::DrawCapture::Type::GhostRowJob;
     using Engine::Render::DrawCapture::Type::GhostPlanGroup;
@@ -52,6 +58,10 @@ namespace
     using Engine::Render::DrawCapture::Type::k_ConstantAlignmentFloat4s;
     using Engine::Render::DrawCapture::Type::k_FrameChunkFloat4s;
     using Engine::Render::DrawCapture::Type::k_GhostLodLevels;
+    using Engine::Render::DrawCapture::Type::k_GhostPartOtherPass;
+    using Engine::Render::DrawCapture::Type::k_MaxGhostMaterials;
+    using Engine::Render::DrawCapture::Type::k_MaxGhostParts;
+    using Engine::Render::DrawCapture::Type::k_TopGhostParts;
     using Engine::Render::DrawCapture::Type::k_InstancePaletteFloat4s;
     using Engine::Render::DrawCapture::Type::k_InstanceRingBytes;
     using Engine::Render::DrawCapture::Type::k_MaxFrameChunks;
@@ -62,6 +72,36 @@ namespace
     using Engine::Render::DrawCapture::Type::k_PaletteRowFloat4s;
     using Engine::Render::DrawCapture::Type::k_PaletteSlot;
     using Engine::Render::DrawCapture::Type::k_ShaderBytecodeMaxBytes;
+
+    // The pixel shader resource slots a material reads.
+    constexpr UINT k_MaterialSlots{ 16 };
+
+    // What the parts of one definition and pass add up to in a window.
+    struct PartTotals
+    {
+        std::uint32_t Parts{ 0 };
+        std::uint64_t Objects{ 0 };
+        std::uint64_t Triangles{ 0 };
+    };
+
+    auto DescribePass(std::uint8_t pass) -> std::string_view
+    {
+        if (pass == static_cast<std::uint8_t>(InjectionPass::Albedo)) return "albedo";
+        if (pass == static_cast<std::uint8_t>(InjectionPass::Color)) return "color";
+        return "other";
+    }
+
+    // return: The order of appearance of the material among the ones of its definition and pass (it is added when new, the last place holds the rest past the limit).
+    auto FindMaterial(GhostPartTable& table, const GhostPartKey& key, std::uint64_t material) -> std::uint32_t
+    {
+        std::vector<std::uint64_t>& seen{ table.Materials[std::make_pair(key.DefinitionTag, key.Pass)] };
+        const auto found{ std::ranges::find(seen, material) };
+        if (found != seen.end()) return static_cast<std::uint32_t>(found - seen.begin());
+        if (seen.size() >= k_MaxGhostMaterials) return static_cast<std::uint32_t>(seen.size() - 1);
+
+        seen.push_back(material);
+        return static_cast<std::uint32_t>(seen.size() - 1);
+    }
 
     // The open group of this thread.
     thread_local Engine::Render::DrawCapture::System::GhostInstancing* t_Active{ nullptr };
@@ -433,6 +473,146 @@ namespace Engine::Render::DrawCapture::System
         m_Device = device;
     }
 
+    auto GhostInstancing::SetPass(std::optional<InjectionPass> pass) -> void
+    {
+        m_Pass = pass ? static_cast<std::uint8_t>(*pass) : k_GhostPartOtherPass;
+    }
+
+    auto GhostInstancing::SetCountingParts(bool isCounting) -> void
+    {
+        if (!isCounting) m_Parts = GhostPartTable{};
+        m_IsCountingParts = isCounting;
+    }
+
+    auto GhostInstancing::TakeParts() -> GhostPartTable
+    {
+        GhostPartTable parts{ std::move(m_Parts) };
+        m_Parts = GhostPartTable{};
+        return parts;
+    }
+
+    auto GhostInstancing::AddPart(GhostPartTable& table, const GhostPartKey& key, std::uint64_t material, const GhostPartDraw& draw) -> void
+    {
+        auto found{ table.Parts.find(key) };
+        if (found == table.Parts.end())
+        {
+            if (table.Parts.size() >= k_MaxGhostParts)
+            {
+                ++table.DroppedDraws;
+                table.DroppedObjects += draw.Objects;
+                return;
+            }
+
+            GhostPart part{};
+            part.Key = key;
+            part.Material = FindMaterial(table, key, material);
+            found = table.Parts.emplace(key, std::move(part)).first;
+        }
+        else
+        {
+            FindMaterial(table, key, material);
+        }
+
+        GhostPart& part{ found->second };
+        ++part.Draws;
+        part.Objects += draw.Objects;
+        part.Triangles += draw.Objects * draw.Triangles;
+        part.LevelObjects[(std::min<std::size_t>)(draw.Level, k_GhostLodLevels)] += draw.Objects;
+        part.Rows = (std::max)(part.Rows, draw.Rows);
+        part.Scale = (std::max)(part.Scale, draw.Scale);
+    }
+
+    auto GhostInstancing::DescribeParts(const GhostPartTable& table, std::uint64_t frames) -> std::vector<std::string>
+    {
+        std::vector<std::string> lines{};
+        if (table.Parts.empty() && table.DroppedDraws == 0) return lines;
+
+        const double perFrame{ 1.0 / static_cast<double>((std::max<std::uint64_t>)(frames, 1)) };
+        std::map<std::pair<std::uint32_t, std::uint8_t>, PartTotals> totals{};
+        std::vector<const GhostPart*> sorted{};
+        std::uint64_t objects{ 0 };
+        for (const auto& [key, part] : table.Parts)
+        {
+            PartTotals& total{ totals[std::make_pair(key.DefinitionTag, key.Pass)] };
+            ++total.Parts;
+            total.Objects += part.Objects;
+            total.Triangles += part.Triangles;
+            objects += part.Objects;
+            sorted.push_back(&part);
+        }
+
+        std::string summary{};
+        for (const auto& [group, total] : totals)
+        {
+            const auto materials{ table.Materials.find(group) };
+            summary += std::format("{}{:08X} {} {} parts, {} materials, {:.1f} objects per frame, {:.0f} triangles per frame", summary.empty() ? "" : "; ", group.first,
+                DescribePass(group.second), total.Parts, materials == table.Materials.end() ? 0 : materials->second.size(), static_cast<double>(total.Objects) * perFrame,
+                static_cast<double>(total.Triangles) * perFrame);
+        }
+
+        std::string dropped{};
+        if (table.DroppedDraws > 0)
+        {
+            dropped = std::format(", {} draws with {} objects beyond the {} parts kept are not counted", table.DroppedDraws, table.DroppedObjects, k_MaxGhostParts);
+        }
+
+        lines.push_back(std::format("Ghost parts in this window over {} frames: {} parts, {:.1f} objects drawn per frame{}; per definition and pass: {}", (std::max<std::uint64_t>)(frames, 1),
+            table.Parts.size(), static_cast<double>(objects) * perFrame, dropped, summary.empty() ? "none" : summary));
+
+        const auto keyOf{ [](const GhostPart* part) {
+            const GhostPartKey& key{ part->Key };
+            return std::tie(key.DefinitionTag, key.Pass, key.StartIndex, key.IndexCount, key.BaseVertex, key.VertexShader, key.PixelShader);
+        } };
+        std::ranges::sort(sorted, [&keyOf](const GhostPart* left, const GhostPart* right) {
+            if (left->Objects != right->Objects) return left->Objects > right->Objects;
+            return keyOf(left) < keyOf(right);
+        });
+        sorted.resize((std::min)(sorted.size(), k_TopGhostParts));
+
+        for (const GhostPart* part : sorted)
+        {
+            std::string levels{};
+            for (std::size_t level{ 0 }; level < part->LevelObjects.size(); ++level)
+            {
+                if (part->LevelObjects[level] == 0) continue;
+                levels += std::format("{}L{} {:.1f}", levels.empty() ? "" : ", ", level, static_cast<double>(part->LevelObjects[level]) * perFrame);
+            }
+
+            const GhostPartKey& key{ part->Key };
+            lines.push_back(std::format("Ghost part: definition {:08X} {} draw {}/{}/{} material {} scale {:.3f} rows {}: {:.1f} objects per frame, {:.0f} triangles per object, levels {}",
+                key.DefinitionTag, DescribePass(key.Pass), key.StartIndex, key.IndexCount, key.BaseVertex, part->Material, part->Scale, part->Rows,
+                static_cast<double>(part->Objects) * perFrame, static_cast<double>(part->Triangles) / static_cast<double>((std::max<std::uint64_t>)(part->Objects, 1)), levels));
+        }
+
+        return lines;
+    }
+
+    auto GhostInstancing::CountPart(ID3D11DeviceContext* context, ID3D11VertexShader* vertexShader, UINT indexCount, UINT startIndex, INT baseVertex,
+        const std::optional<GhostLodDraw>& lodDraw, std::uint64_t objects, std::uint32_t rows) -> void
+    {
+        // The material is the pixel shader and the resources it has bound (identities only, the references the calls took are let go).
+        ComPtr<ID3D11PixelShader> pixel{};
+        context->PSGetShader(pixel.GetAddressOf(), nullptr, nullptr);
+        std::array<ID3D11ShaderResourceView*, k_MaterialSlots> views{};
+        context->PSGetShaderResources(0, k_MaterialSlots, views.data());
+        std::uint64_t material{ reinterpret_cast<std::uintptr_t>(pixel.Get()) };
+        for (ID3D11ShaderResourceView* view : views)
+        {
+            material = (material ^ reinterpret_cast<std::uintptr_t>(view)) * 0x100000001B3ull;
+            if (view != nullptr) view->Release();
+        }
+
+        const std::optional<GhostLodPartInfo> info{ m_Lod != nullptr ? m_Lod->FindPart(context, indexCount, startIndex, baseVertex) : std::nullopt };
+        std::uint32_t triangles{ indexCount > 2 ? indexCount - 2 : 0 };
+        if (lodDraw) triangles = lodDraw->Count / 3;
+        else if (info) triangles = info->Triangles;
+
+        const GhostPartKey key{ .DefinitionTag = m_Tag, .StartIndex = startIndex, .IndexCount = indexCount, .BaseVertex = baseVertex,
+            .VertexShader = reinterpret_cast<std::uintptr_t>(vertexShader), .PixelShader = reinterpret_cast<std::uintptr_t>(pixel.Get()), .Pass = m_Pass };
+        GhostInstancing::AddPart(m_Parts, key, material, GhostPartDraw{ .Objects = objects, .Triangles = triangles, .Level = lodDraw ? m_Level : std::uint8_t{ 0 }, .Rows = rows,
+            .Scale = info ? info->Scale : 0.0f });
+    }
+
     auto GhostInstancing::TakeCounts() -> GhostInstanceCounts
     {
         GhostInstanceCounts counts{ m_Counts };
@@ -486,6 +666,7 @@ namespace Engine::Render::DrawCapture::System
         m_GpuState = GhostGpuState::Unknown;
         m_Variants.clear();
         m_Tags.clear();
+        m_Parts = GhostPartTable{};
         m_Device = nullptr;
     }
 
@@ -1736,6 +1917,7 @@ namespace Engine::Render::DrawCapture::System
         context->VSSetShader(shader.Get(), nullptr, 0);
         ID3D11Buffer* engineBuffer{ bound.Get() };
         context->VSSetConstantBuffers(k_PaletteSlot, 1, &engineBuffer);
+        if (m_IsCountingParts && drawn > 0) this->CountPart(context, shader.Get(), indexCount, startIndex, baseVertex, lodDraw, drawn, match.Rows);
         ++m_Counts.InstancedDraws;
         return true;
     }

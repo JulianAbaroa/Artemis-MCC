@@ -1470,6 +1470,16 @@ export namespace Engine::Render::DrawCapture::Type
         std::array<std::uint32_t, k_GhostLodLevels> Counts{};
         ComPtr<ID3D11Buffer> SourceIndices{};
         ComPtr<ID3D11Buffer> SourceVertices{};
+        // The triangles of the mesh of the engine and its size in the units of its vertices (GhostLodMeshNote).
+        std::uint32_t Triangles{ 0 };
+        float Scale{ 0.0f };
+    };
+
+    // What GhostLod knows of one draw of the engine whose mesh it made: its triangles and its size in the units of its vertices.
+    struct GhostLodPartInfo
+    {
+        std::uint32_t Triangles{ 0 };
+        float Scale{ 0.0f };
     };
 
     // ---- R2a (GR0): the instanced ghosts ----
@@ -1496,8 +1506,9 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint32_t k_FrameChunkFloat4s{ 2u * 1024u * 1024u };
     inline constexpr std::uint32_t k_MaxFrameChunks{ 8 };
 
-    // The size in wu of the cells of the groups of instanced ghosts by default, and the largest one.
-    inline constexpr float k_InstanceCellSize{ 10.0f };
+    // The size in wu of the cells of the groups of instanced ghosts by default (0 = the whole map is one cell: measured with 4096 ghosts, 1/4 of the groups
+    // and the same GPU time, with less CPU time to draw and prepare them), and the largest one.
+    inline constexpr float k_InstanceCellSize{ 0.0f };
     inline constexpr float k_MaxInstanceCellSize{ 1000.0f };
 
     // The shaders of the game kept at most, in bytes of bytecode.
@@ -1855,6 +1866,76 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<std::uint8_t> Levels{};
         std::vector<std::uint32_t> Singles{};
         std::vector<GhostPlanGroup> Groups{};
+    };
+
+    // GR8, the parts of the ghosts drawn instanced in a window (a diagnosis for 'Log timings'). A part is one draw of the engine of a definition in a pass: the
+    // pass is the InjectionPass (0 albedo, 1 color) or k_GhostPartOtherPass.
+    inline constexpr std::uint8_t k_GhostPartOtherPass{ 2 };
+    // The most parts a window keeps (the draws of the rest are only counted) and the ones the log lists.
+    inline constexpr std::size_t k_MaxGhostParts{ 1024 };
+    inline constexpr std::size_t k_TopGhostParts{ 40 };
+    // The most different materials kept for one definition and pass.
+    inline constexpr std::size_t k_MaxGhostMaterials{ 256 };
+
+    struct GhostPartKey
+    {
+        std::uint32_t DefinitionTag{ 0 };
+        std::uint32_t StartIndex{ 0 };
+        std::uint32_t IndexCount{ 0 };
+        std::int32_t BaseVertex{ 0 };
+        std::uintptr_t VertexShader{ 0 };
+        std::uintptr_t PixelShader{ 0 };
+        std::uint8_t Pass{ 0 };
+
+        auto operator==(const GhostPartKey&) const -> bool = default;
+    };
+
+    struct GhostPartKeyHash
+    {
+        auto operator()(const GhostPartKey& key) const noexcept -> std::size_t
+        {
+            std::size_t hash{ std::hash<std::uintptr_t>{}(key.VertexShader) };
+            for (const std::uint64_t value : { static_cast<std::uint64_t>(key.DefinitionTag), static_cast<std::uint64_t>(key.StartIndex), static_cast<std::uint64_t>(key.IndexCount),
+                static_cast<std::uint64_t>(static_cast<std::uint32_t>(key.BaseVertex)), static_cast<std::uint64_t>(key.PixelShader), static_cast<std::uint64_t>(key.Pass) })
+            {
+                hash ^= std::hash<std::uint64_t>{}(value) + 0x9E3779B97F4A7C15ull + (hash << 6) + (hash >> 2);
+            }
+
+            return hash;
+        }
+    };
+
+    // One instanced draw of a part: the objects it drew, the triangles of each, the level of the own LOD (0 = the mesh of the engine), the rows of palette the
+    // draw reads and the size of the part in wu (0 = unknown).
+    struct GhostPartDraw
+    {
+        std::uint64_t Objects{ 0 };
+        std::uint32_t Triangles{ 0 };
+        std::uint8_t Level{ 0 };
+        std::uint32_t Rows{ 0 };
+        float Scale{ 0.0f };
+    };
+
+    // What a part drew in the window. Material is the order of appearance of its material among the ones of its definition and pass.
+    struct GhostPart
+    {
+        GhostPartKey Key{};
+        std::uint32_t Material{ 0 };
+        std::uint64_t Draws{ 0 };
+        std::uint64_t Objects{ 0 };
+        std::uint64_t Triangles{ 0 };
+        std::array<std::uint64_t, k_GhostLodLevels + 1> LevelObjects{};
+        std::uint32_t Rows{ 0 };
+        float Scale{ 0.0f };
+    };
+
+    // The parts of a window. Materials holds, for each (definition, pass), the hashes of the materials seen in order. Dropped counts what did not fit.
+    struct GhostPartTable
+    {
+        std::unordered_map<GhostPartKey, GhostPart, GhostPartKeyHash> Parts{};
+        std::map<std::pair<std::uint32_t, std::uint8_t>, std::vector<std::uint64_t>> Materials{};
+        std::uint64_t DroppedDraws{ 0 };
+        std::uint64_t DroppedObjects{ 0 };
     };
 
     // The instanced ghosts since the last read: the groups opened, their objects, the draws of the first objects made instanced and alone (by reason), the
