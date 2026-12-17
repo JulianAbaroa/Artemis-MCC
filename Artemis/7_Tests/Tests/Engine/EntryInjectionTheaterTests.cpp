@@ -8,12 +8,13 @@ import Engine.Render.DrawCapture.System;
 import Blam.Layout.Pose.Type;
 import std;
 
-// RE-H1, the ghosts of the theater as objects of the engine: the handles cleared in a copied datum, the file of the saved datums, the palettes moved to the
-// shared slot and the times averaged per frame.
+// RE-H1, the ghosts of the theater as objects of the engine: the frames of ghosts shared with their spares, the handles cleared in a copied datum, the file
+// of the saved datums, the palettes moved to the shared slot and the times averaged per frame.
 
 namespace
 {
     using Engine::Render::DrawCapture::State::EntryInjectionStore;
+    using Engine::Render::DrawCapture::State::GhostFrameStore;
     using Engine::Render::DrawCapture::System::EntryInjectionService;
     using Engine::Render::DrawCapture::System::GhostGpuMeter;
     using Engine::Render::DrawCapture::System::GhostLod;
@@ -27,7 +28,9 @@ namespace
     using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::GhostDistances;
     using Engine::Render::DrawCapture::Type::GhostGpuTimings;
+    using Engine::Render::DrawCapture::Type::GhostFrame;
     using Engine::Render::DrawCapture::Type::GhostObject;
+    using Engine::Render::DrawCapture::Type::GhostPose;
 
     using Engine::Render::DrawCapture::Type::GhostPassGpu;
     using Engine::Render::DrawCapture::Type::InjectionPass;
@@ -37,6 +40,61 @@ namespace
     using Engine::Render::DrawCapture::Type::k_FarPartReferenceFocal;
     using Engine::Render::DrawCapture::Type::SavedDatum;
     using Engine::Render::DrawCapture::Type::k_ObjectHeaderBytes;
+    using Engine::Render::DrawCapture::Type::k_MaxGhosts;
+}
+
+TEST(EntryInjectionTheater, GhostFramesAreSharedAndComeBackAsSpares)
+{
+    GhostFrameStore store{};
+    EXPECT_EQ(store.ShareIfNewer(0), nullptr);
+    EXPECT_TRUE(store.TakeSpare().Ghosts.empty());
+
+    const auto frameOf{ [](std::size_t ghosts) { return GhostFrame{ .Version = 99, .Ghosts = std::vector<GhostPose>(ghosts) }; } };
+
+    // The reader is given the frame itself with the next version, once.
+    store.Publish(frameOf(3));
+    std::shared_ptr<const GhostFrame> first{ store.ShareIfNewer(0) };
+    ASSERT_NE(first, nullptr);
+    EXPECT_EQ(first->Version, 1u);
+    EXPECT_EQ(first->Ghosts.size(), 3u);
+    EXPECT_EQ(store.ShareIfNewer(1), nullptr);
+    const GhostPose* firstGhosts{ first->Ghosts.data() };
+
+    // A newer frame does not take the one the reader holds: it comes back as a spare, with its memory, when the reader lets it go.
+    store.Publish(frameOf(5));
+    EXPECT_EQ(store.CountSpares(), 0u);
+    std::shared_ptr<const GhostFrame> second{ store.ShareIfNewer(first->Version) };
+    ASSERT_NE(second, nullptr);
+    EXPECT_EQ(second->Version, 2u);
+    EXPECT_EQ(first->Ghosts.data(), firstGhosts);
+    first.reset();
+    EXPECT_EQ(store.CountSpares(), 1u);
+    GhostFrame spare{ store.TakeSpare() };
+    EXPECT_EQ(spare.Ghosts.data(), firstGhosts);
+    EXPECT_EQ(store.CountSpares(), 0u);
+
+    // A frame nobody reads comes back when the next one is published, and the copy still gives the whole frame.
+    store.Publish(std::move(spare));
+    second.reset();
+    store.Publish(frameOf(2));
+    EXPECT_EQ(store.CountSpares(), 2u);
+    GhostFrame copy{};
+    EXPECT_TRUE(store.CopyIfNewer(0, copy));
+    EXPECT_EQ(copy.Version, 4u);
+    EXPECT_EQ(copy.Ghosts.size(), 2u);
+
+    // The spares stop at two, and a frame past the most ghosts is cut.
+    store.Publish(frameOf(1));
+    store.Publish(frameOf(1));
+    EXPECT_EQ(store.CountSpares(), 2u);
+    store.Publish(frameOf(k_MaxGhosts + 3));
+    EXPECT_EQ(store.ShareIfNewer(0)->Ghosts.size(), k_MaxGhosts);
+
+    // A cleared store gives an empty frame.
+    store.Clear();
+    std::shared_ptr<const GhostFrame> cleared{ store.ShareIfNewer(0) };
+    ASSERT_NE(cleared, nullptr);
+    EXPECT_TRUE(cleared->Ghosts.empty());
 }
 
 TEST(EntryInjectionTheater, ClearsTheHandlesOfLiveObjectsInADatum)

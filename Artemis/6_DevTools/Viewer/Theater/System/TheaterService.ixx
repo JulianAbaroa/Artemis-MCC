@@ -90,6 +90,10 @@ export namespace DevTools::Viewer::Theater::System
         std::chrono::steady_clock::time_point m_MeasurementStart{};
         std::optional<MeasurementPoint> m_MeasurementPoint{};
         std::uint32_t m_CopiesBeforeMeasurement{ 1 };
+        // While a step is measured: the frames, how many of them made the ghosts again and the time those makes took.
+        std::uint32_t m_MeasuredFrames{ 0 };
+        std::uint32_t m_MeasuredMakes{ 0 };
+        double m_MeasuredMakeMicroseconds{ 0.0 };
 
         std::atomic<bool> m_IsLoading{ false };
         std::mutex m_LoadedMutex{};

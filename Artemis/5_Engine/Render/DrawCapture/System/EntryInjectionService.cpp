@@ -961,7 +961,7 @@ namespace Engine::Render::DrawCapture::System
             return;
         }
 
-        if (m_GhostFrame.Ghosts.empty())
+        if (m_GhostFrame->Ghosts.empty())
         {
             m_Status.Note = "No ghosts: load a theater and show its ghosts.";
             return;
@@ -1056,7 +1056,7 @@ namespace Engine::Render::DrawCapture::System
     {
         m_TheaterModels.clear();
         m_Templates.clear();
-        m_GhostFrame = GhostFrame{};
+        m_GhostFrame = std::make_shared<const GhostFrame>();
         m_BuiltGhostVersion = 0;
         m_BuiltTemplates = 0;
         m_TheaterCounts = TheaterCounts{};
@@ -1074,6 +1074,7 @@ namespace Engine::Render::DrawCapture::System
         m_FakePoolMap.clear();
         m_FakeDatums.clear();
         m_FakeObjects.clear();
+        m_FakeObjectFrame.reset();
         m_SkinReports.clear();
         m_FakePalettes.clear();
         m_SharedPalette = k_NoPalette;
@@ -1386,9 +1387,9 @@ namespace Engine::Render::DrawCapture::System
         std::vector<const GhostObject*> objects{};
         std::vector<float> distances{};
         m_SlotHalfRate.clear();
-        for (std::size_t ghostIndex{ 0 }; ghostIndex < m_GhostFrame.Ghosts.size(); ++ghostIndex)
+        for (std::size_t ghostIndex{ 0 }; ghostIndex < m_GhostFrame->Ghosts.size(); ++ghostIndex)
         {
-            const GhostPose& ghost{ m_GhostFrame.Ghosts[ghostIndex] };
+            const GhostPose& ghost{ m_GhostFrame->Ghosts[ghostIndex] };
             std::uint8_t halfRate{ 0 };
             if (camera && !ghost.Objects.empty())
             {
@@ -1415,6 +1416,7 @@ namespace Engine::Render::DrawCapture::System
 
         m_Status.Distances = EntryInjectionService::SummarizeDistances(std::move(distances));
         m_FakeObjects = objects;
+        m_FakeObjectFrame = m_GhostFrame;
         m_FakeRoots.resize(objects.size());
         m_FakeTags.resize(objects.size());
         m_FakeTeams.resize(objects.size());
@@ -2117,14 +2119,16 @@ namespace Engine::Render::DrawCapture::System
 
     auto EntryInjectionService::CountGhosts() -> void
     {
-        const bool isNewFrame{ m_GhostFrameStore.CopyIfNewer(m_GhostFrame.Version, m_GhostFrame) };
-        if (!isNewFrame && m_BuiltGhostVersion == m_GhostFrame.Version && m_BuiltTemplates == m_Templates.size()) return;
+        std::shared_ptr<const GhostFrame> newer{ m_GhostFrameStore.ShareIfNewer(m_GhostFrame->Version) };
+        const bool isNewFrame{ newer != nullptr };
+        if (isNewFrame) m_GhostFrame = std::move(newer);
+        if (!isNewFrame && m_BuiltGhostVersion == m_GhostFrame->Version && m_BuiltTemplates == m_Templates.size()) return;
 
-        m_BuiltGhostVersion = m_GhostFrame.Version;
+        m_BuiltGhostVersion = m_GhostFrame->Version;
         m_BuiltTemplates = m_Templates.size();
-        m_TheaterCounts = TheaterCounts{ .Ghosts = static_cast<std::uint32_t>(m_GhostFrame.Ghosts.size()) };
+        m_TheaterCounts = TheaterCounts{ .Ghosts = static_cast<std::uint32_t>(m_GhostFrame->Ghosts.size()) };
 
-        for (const GhostPose& ghost : m_GhostFrame.Ghosts)
+        for (const GhostPose& ghost : m_GhostFrame->Ghosts)
         {
             for (const GhostObject& object : ghost.Objects)
             {

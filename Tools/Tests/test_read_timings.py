@@ -73,3 +73,22 @@ def test_cpu_line_reads_the_present_times_and_the_frame_is_split(tmp_path, capsy
     # 16 ms = ghosts 1 + 2 + 3 + 1.25 = 7.25, Present 4.5, Artemis 0.75, game 3.5.
     assert "Frame of a 1/1: 16.0 ms = ghosts 7.2 + Present 4.5 + Artemis at Present 0.8 + game 3.5." in printed
     assert "Frame of b 1/1: 16.0 ms = ghosts 7.2 + rest 8.8 (game, Present and Artemis at Present together)." in printed
+
+
+def test_the_makes_of_the_theater_are_read_into_their_step(tmp_path, capsys):
+    tail = ", 130 objects prepared by the engine, 3900 palettes built from nodes in 1.25 ms, ghosts from the camera nearest 1.0 median 2.0 farthest 3.0 wu"
+    log = tmp_path / "Artemis.txt"
+    log.write_text("\n".join([
+        "2026-12-17 10:00:00 [TheaterService] INFO: Measurement started: label 'm', ghost counts 100, 32 runs, copy spacing 0.50 wu, settle 3.0 s, hold 8.0 s.",
+        "2026-12-17 10:00:03 [TheaterService] INFO: Measurement step 1 of 1 measured from here: 100 ghosts made, label 'm'.",
+        "2026-12-17 10:00:04 " + CPU_PREFIX + tail + ", Present 4.50 ms, Artemis at Present 0.75 ms.",
+        "2026-12-17 10:00:11 [TheaterService] INFO: Measurement step 1 of 1: the theater made the ghosts 30 times in 60 frames, 1.20 ms each.",
+        "2026-12-17 10:00:11 [TheaterService] INFO: Measurement step 1 of 1 ends.",
+    ]) + "\n", encoding="utf-8")
+
+    measured, _ = read_timings.read_log(str(log))
+    assert len(measured) == 1 and measured[0].makes == {"makes": 30.0, "frames": 60.0, "make": 1.2}
+    read_timings.print_split(measured[0])
+    printed = capsys.readouterr().out
+    # 30 makes of 1.2 ms over 60 frames are 0.6 ms per frame.
+    assert "Artemis at Present 0.8 (the theater made the ghosts in 0.6 ms of it, 1.20 ms each in 30 of 60 frames) + game 3.5." in printed

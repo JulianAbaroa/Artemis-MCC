@@ -42,6 +42,7 @@ namespace
     using DevTools::Viewer::Theater::System::CopiesForGhosts;
     using DevTools::Viewer::Theater::System::CopyOffsets;
     using DevTools::Viewer::Theater::System::CountPlayback;
+    using DevTools::Viewer::Theater::System::FillGhostFrame;
     using DevTools::Viewer::Theater::System::IsGameTicking;
     using DevTools::Viewer::Theater::System::ListPoseFiles;
     using DevTools::Viewer::Theater::System::LoadLibrary;
@@ -88,6 +89,30 @@ namespace
         RunPose pose{ .Phase = phase };
         for (const std::uint32_t tag : tags) pose.Objects.push_back(PoseObject{ .DefinitionIndex = tag, .Nodes = std::vector<BoneMatrix>(2) });
         return pose;
+    }
+
+    // Expects the two frames to hold the same ghosts, every field and every byte of every node.
+    auto ExpectSameGhosts(const GhostFrame& made, const GhostFrame& expected) -> void
+    {
+        ASSERT_EQ(made.Ghosts.size(), expected.Ghosts.size());
+        for (std::size_t ghost{ 0 }; ghost < made.Ghosts.size(); ++ghost)
+        {
+            const GhostPose& left{ made.Ghosts[ghost] };
+            const GhostPose& right{ expected.Ghosts[ghost] };
+            EXPECT_EQ(left.Team, right.Team);
+            ASSERT_EQ(left.Objects.size(), right.Objects.size());
+            for (std::size_t object{ 0 }; object < left.Objects.size(); ++object)
+            {
+                const GhostObject& a{ left.Objects[object] };
+                const GhostObject& b{ right.Objects[object] };
+                EXPECT_EQ(a.DefinitionTag, b.DefinitionTag);
+                EXPECT_EQ(a.Team, b.Team);
+                EXPECT_EQ(a.IsBiped, b.IsBiped);
+                EXPECT_EQ(a.Part, b.Part);
+                ASSERT_EQ(a.Nodes.size(), b.Nodes.size());
+                EXPECT_EQ(std::memcmp(a.Nodes.data(), b.Nodes.data(), a.Nodes.size() * sizeof(BoneMatrix)), 0);
+            }
+        }
     }
 
     // A folder of its own under the temporary folder, removed at the end of the test.
@@ -508,6 +533,56 @@ TEST(TheaterLibraryTests, RepeatedGhostsAreMovedCopiesOfTheRuns)
     GhostFrame many{};
     many.Ghosts.assign(64, frame.Ghosts[0]);
     EXPECT_EQ(RepeatGhosts(many, 128, 1.0f).Ghosts.size(), k_MaxGhosts);
+}
+
+TEST(TheaterLibraryTests, AFilledFrameHoldsTheRepeatedGhostsAndKeepsItsMemory)
+{
+    // Runs that play, with a biped, a weapon of a team of its own and nodes that differ, among runs that do not play.
+    std::vector<RunPose> poses{};
+    for (std::uint32_t run{ 0 }; run < 3; ++run)
+    {
+        RunPose pose{ Pose(RunPhase::Playing, { 0xE1000010 + run, 0xE1000020 + run }) };
+        pose.Objects[0].Role = PoseRole::Biped;
+        pose.Objects[0].Team = static_cast<std::uint8_t>(run);
+        pose.Objects[1].Role = PoseRole::Child;
+        pose.Objects[1].Team = 5;
+        pose.Objects[0].Nodes[1].Translation = { 1.0f + static_cast<float>(run), -2.0f, 0.5f };
+        pose.Objects[1].Nodes.resize(3);
+        poses.push_back(std::move(pose));
+        poses.push_back(Pose(RunPhase::Ended, {}));
+    }
+
+    for (const std::uint32_t copies : { 1u, 4u, 9u })
+    {
+        // A frame that held more ghosts, objects and nodes before: everything of it is written again.
+        GhostFrame frame{ RepeatGhosts(ToGhostFrame(poses), 16, 7.0f) };
+        for (GhostPose& ghost : frame.Ghosts)
+        {
+            ghost.Objects.push_back(GhostObject{ .DefinitionTag = 0xDEAD, .Nodes = std::vector<BoneMatrix>(9), .IsBiped = true });
+            ghost.Team = 9;
+        }
+
+        FillGhostFrame(poses, copies, 3.0f, frame);
+        ExpectSameGhosts(frame, RepeatGhosts(ToGhostFrame(poses), copies, 3.0f));
+    }
+
+    // Filled again with the same runs, the frame keeps the memory of its ghosts, objects and nodes.
+    GhostFrame frame{};
+    FillGhostFrame(poses, 4, 3.0f, frame);
+    const GhostPose* ghosts{ frame.Ghosts.data() };
+    const GhostObject* objects{ frame.Ghosts[5].Objects.data() };
+    const BoneMatrix* nodes{ frame.Ghosts[5].Objects[1].Nodes.data() };
+    FillGhostFrame(poses, 4, 3.0f, frame);
+    EXPECT_EQ(frame.Ghosts.data(), ghosts);
+    EXPECT_EQ(frame.Ghosts[5].Objects.data(), objects);
+    EXPECT_EQ(frame.Ghosts[5].Objects[1].Nodes.data(), nodes);
+
+    // The copies stop at the most ghosts a frame holds, and no run that plays gives no ghost.
+    std::vector<RunPose> many(64, poses[0]);
+    FillGhostFrame(many, 128, 1.0f, frame);
+    EXPECT_EQ(frame.Ghosts.size(), k_MaxGhosts);
+    FillGhostFrame(std::vector<RunPose>{ Pose(RunPhase::Missing, {}) }, 4, 1.0f, frame);
+    EXPECT_TRUE(frame.Ghosts.empty());
 }
 
 TEST(TheaterLibraryTests, AMeasurementAsksTheCopiesThatReachItsGhosts)

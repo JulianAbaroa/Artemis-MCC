@@ -878,6 +878,14 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<GhostPose> Ghosts{};
     };
 
+    // GR0 R3: the frames of the GhostFrameStore nobody holds any more, kept with their memory to be filled again. Shared with every frame the store gives,
+    // so a frame let go after the store can still be given back.
+    struct GhostFrameSpares
+    {
+        std::mutex Mutex{};
+        std::vector<GhostFrame> Frames{};
+    };
+
     // RE-H1: the render entry table and the palette cache of the engine (A24 sec. 3, 5 and 7), read every pass of objects, and the ghosts of the theater drawn
     // as objects of the engine: each ghost object has its render entry built by the engine (0x24A588) from a fake table of objects and is drawn by the model
     // render 0x298EC0 at the end of the passes of objects. RVAs of haloreach.dll, read from the decomp.

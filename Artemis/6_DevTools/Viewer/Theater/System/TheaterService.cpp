@@ -129,13 +129,21 @@ namespace DevTools::Viewer::Theater::System
         if (controls.IsShowGhosts && (isNew || isCopiesChanged))
         {
             const auto start{ std::chrono::steady_clock::now() };
-            GhostFrame frame{ RepeatGhosts(ToGhostFrame(m_Poses), std::clamp(controls.Copies, std::uint32_t{ 1 }, k_MaxCopies), controls.CopySpacing) };
+            // GR0 R3: the frame is a spare of the store, filled where it is, so the ghosts are made without allocating.
+            GhostFrame frame{ m_GhostFrameStore.TakeSpare() };
+            FillGhostFrame(m_Poses, std::clamp(controls.Copies, std::uint32_t{ 1 }, k_MaxCopies), controls.CopySpacing, frame);
             m_MadeGhosts = static_cast<std::uint32_t>((std::min)(frame.Ghosts.size(), k_MaxGhosts));
             m_GhostFrameStore.Publish(std::move(frame));
             m_MakeMicroseconds = std::chrono::duration<float, std::micro>(std::chrono::steady_clock::now() - start).count();
             m_MadeCopies = controls.Copies;
             m_MadeSpacing = controls.CopySpacing;
+            if (m_MeasurementPoint && m_MeasurementPoint->Phase == MeasurementPhase::Measuring)
+            {
+                ++m_MeasuredMakes;
+                m_MeasuredMakeMicroseconds += m_MakeMicroseconds;
+            }
         }
+        if (m_MeasurementPoint && m_MeasurementPoint->Phase == MeasurementPhase::Measuring) ++m_MeasuredFrames;
 
         TheaterPlayback playback{ CountPlayback(m_Poses) };
         playback.Waiting = m_Waiting;
@@ -188,6 +196,10 @@ namespace DevTools::Viewer::Theater::System
         const bool isNewStep{ !m_MeasurementPoint || m_MeasurementPoint->Step != point.Step };
         if (isNewStep && m_MeasurementPoint && m_MeasurementPoint->Phase == MeasurementPhase::Measuring)
         {
+            // The time the theater took to make the ghosts in the step, part of Artemis at Present in the timings of the injection.
+            const double makeMilliseconds{ m_MeasuredMakes == 0 ? 0.0 : m_MeasuredMakeMicroseconds / 1000.0 / static_cast<double>(m_MeasuredMakes) };
+            m_Log.Message("[TheaterService] INFO: Measurement step {} of {}: the theater made the ghosts {} times in {} frames, {:.2f} ms each.",
+                m_MeasurementPoint->Step + 1, steps, m_MeasuredMakes, m_MeasuredFrames, makeMilliseconds);
             m_Log.Message("[TheaterService] INFO: Measurement step {} of {} ends.", m_MeasurementPoint->Step + 1, steps);
         }
 
@@ -212,6 +224,9 @@ namespace DevTools::Viewer::Theater::System
         {
             m_Log.Message("[TheaterService] INFO: Measurement step {} of {} measured from here: {} ghosts made, label '{}'.", point.Step + 1, steps, m_MadeGhosts,
                 m_Measurement->Label);
+            m_MeasuredMakes = 0;
+            m_MeasuredFrames = 0;
+            m_MeasuredMakeMicroseconds = 0.0;
         }
 
         m_MeasurementPoint = point;

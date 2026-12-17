@@ -58,6 +58,11 @@ export namespace DevTools::Viewer::Theater::System
     // (CopyOffsets). Ghosts past k_MaxGhosts are not made.
     auto RepeatGhosts(Engine::Render::DrawCapture::Type::GhostFrame frame, std::uint32_t copies, float spacing) -> Engine::Render::DrawCapture::Type::GhostFrame;
 
+    // Writes into frame the ghosts RepeatGhosts(ToGhostFrame(poses), copies, spacing) gives, reusing the memory frame already has (GR0 R3: a frame of the
+    // GhostFrameStore spares), so the player makes 4096 ghosts each frame without allocating. Its Version is left as it was.
+    auto FillGhostFrame(std::span<const Blam::Runtime::Theater::Type::Run::RunPose> poses, std::uint32_t copies, float spacing,
+        Engine::Render::DrawCapture::Type::GhostFrame& frame) -> void;
+
     // return: The copies of the runs that make the ghost count with that many runs (the count over the runs, rounded up), between 1 and k_MaxCopies.
     auto CopiesForGhosts(std::uint32_t ghosts, std::uint32_t runs) -> std::uint32_t;
 

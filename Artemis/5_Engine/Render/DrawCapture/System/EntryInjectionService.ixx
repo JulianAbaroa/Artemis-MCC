@@ -228,7 +228,8 @@ export namespace Engine::Render::DrawCapture::System
         // it was counted from and what the count found.
         std::vector<std::unique_ptr<EntryTemplate>> m_Templates{};
         std::unordered_map<std::uint32_t, TheaterModel> m_TheaterModels{};
-        GhostFrame m_GhostFrame{};
+        // GR0 R3: the frame is shared with the store, not copied (an empty one until the first arrives).
+        std::shared_ptr<const GhostFrame> m_GhostFrame{ std::make_shared<const GhostFrame>() };
         std::uint64_t m_BuiltGhostVersion{ 0 };
         std::size_t m_BuiltTemplates{ 0 };
         TheaterCounts m_TheaterCounts{};
@@ -375,8 +376,10 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<Vec3> m_FakeRoots{};
         // The definition and the team of the object of each slot, for the groups of the instanced ghosts.
         std::vector<std::uint32_t> m_FakeTags{};
-        // The ghost object of each slot, for the checks of the palettes (it points into m_GhostFrame).
+        // The ghost object of each slot, for the checks of the palettes and the palettes built from nodes, and the frame it points into: held until the
+        // objects are prepared again, so a newer frame taken by a later pass of the same frame does not give the old one back to the store while it is read.
         std::vector<const GhostObject*> m_FakeObjects{};
+        std::shared_ptr<const GhostFrame> m_FakeObjectFrame{};
         std::vector<std::uint8_t> m_FakeTeams{};
         // GR6 B: the objects whose palette was built from their nodes in this frame (they have no entry), and the work of building them.
         std::vector<std::uint8_t> m_NodeBuilt{};

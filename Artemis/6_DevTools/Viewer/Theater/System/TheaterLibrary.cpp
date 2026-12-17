@@ -522,6 +522,51 @@ namespace DevTools::Viewer::Theater::System
         return frame;
     }
 
+    auto FillGhostFrame(std::span<const RunPose> poses, std::uint32_t copies, float spacing, GhostFrame& frame) -> void
+    {
+        const auto isGhost{ [](const RunPose& pose) { return pose.Phase == RunPhase::Playing && !pose.Objects.empty(); } };
+        const auto runs{ static_cast<std::size_t>(std::ranges::count_if(poses, isGhost)) };
+        const std::vector<Vec3> offsets{ copies <= 1 || runs == 0 ? std::vector<Vec3>{ Vec3{} } : CopyOffsets(copies, spacing) };
+        const std::size_t total{ copies <= 1 ? runs : (std::min)(runs * offsets.size(), k_MaxGhosts) };
+
+        frame.Ghosts.resize(total);
+        std::size_t index{ 0 };
+        for (std::size_t copy{ 0 }; copy < offsets.size() && index < total; ++copy)
+        {
+            const Vec3& offset{ offsets[copy] };
+            for (const RunPose& pose : poses)
+            {
+                if (!isGhost(pose)) continue;
+                if (index >= total) break;
+
+                GhostPose& ghost{ frame.Ghosts[index++] };
+                ghost.Objects.resize(pose.Objects.size());
+                for (std::size_t objectIndex{ 0 }; objectIndex < pose.Objects.size(); ++objectIndex)
+                {
+                    const PoseObject& object{ pose.Objects[objectIndex] };
+                    GhostObject& made{ ghost.Objects[objectIndex] };
+                    made.DefinitionTag = object.DefinitionIndex;
+                    // note: The assignment keeps the memory the nodes already have.
+                    made.Nodes = object.Nodes;
+                    made.Team = object.Team;
+                    made.IsBiped = object.Role == PoseRole::Biped;
+                    made.Part = GhostPartOf(object);
+
+                    // The first copy is the runs as recorded: its nodes are not touched, as RepeatGhosts leaves them.
+                    if (copy == 0) continue;
+                    for (BoneMatrix& node : made.Nodes)
+                    {
+                        node.Translation[0] += offset.X;
+                        node.Translation[1] += offset.Y;
+                        node.Translation[2] += offset.Z;
+                    }
+                }
+
+                ghost.Team = ChooseGhostTeam(pose.Objects);
+            }
+        }
+    }
+
     auto CopiesForGhosts(std::uint32_t ghosts, std::uint32_t runs) -> std::uint32_t
     {
         if (runs == 0) return 1;

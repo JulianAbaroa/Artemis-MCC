@@ -6,7 +6,8 @@ Everything a measurement needs is written to the log by the mod, so nothing is t
     Present and of Artemis at Present, to split the frame), the GPU times and work of each pass of the ghosts ('GPU of the ghosts')
     and the switches of the ghosts each time they change ('Ghost settings').
   - The Theater 'Performance test' > 'Measure' goes through a list of ghost counts and marks each step in the log
-    ('Measurement started', 'Measurement step N of M measured from here', 'Measurement step N of M ends').
+    ('Measurement started', 'Measurement step N of M measured from here', 'Measurement step N of M ends'), and before the end of a step how many
+    times the theater made the ghosts in it and how long each make took (a part of Artemis at Present).
 
 With marks, the lines of each measured step are averaged (weighted by their frames) and shown with the label, the settings and
 the distances. Without marks (copies changed by hand), consecutive lines with the same ghost count form a run; the first line of
@@ -40,6 +41,7 @@ LEVEL = re.compile(r"G?(?P<level>\d+) (?P<count>\d+)")
 SETTINGS = re.compile(r"Ghost settings: (?P<settings>.*)\.\s*$")
 STARTED = re.compile(r"Measurement started: label '(?P<label>[^']*)', ghost counts (?P<counts>[\d ]+), (?P<runs>\d+) runs, copy spacing (?P<spacing>[\d.]+) wu")
 MEASURED = re.compile(r"Measurement step (?P<step>\d+) of (?P<steps>\d+) measured from here: (?P<made>\d+) ghosts made, label '(?P<label>[^']*)'")
+MAKES = re.compile(r"Measurement step \d+ of \d+: the theater made the ghosts (?P<makes>\d+) times in (?P<frames>\d+) frames, (?P<make>[\d.]+) ms each")
 ENDS = re.compile(r"Measurement step \d+ of \d+ ends\.|Measurement (?:finished|stopped)")
 
 CPU_FIELDS = ("frame", "datums", "engine", "draw", "built", "dropped", "reused", "renders", "calls", "nodes", "nodems", "nearest", "median", "farthest", "present",
@@ -80,6 +82,7 @@ class Step:
     gpu_note: str = ""
     groups: list = field(default_factory=list)
     lod_draws: list = field(default_factory=list)
+    makes: dict = field(default_factory=dict)
 
     def ghost_count(self) -> int:
         if not self.cpu:
@@ -107,6 +110,10 @@ def read_log(path: str) -> tuple:
                 current = Step(ghosts=int(match["made"]), first_time=time, label=match["label"] or label, step=f"{match['step']}/{match['steps']}",
                                spacing=spacing, settings=settings)
                 measured.append(current)
+                continue
+            if match := MAKES.search(text):
+                if current:
+                    current.makes = {name: float(match[name]) for name in ("makes", "frames", "make")}
                 continue
             if ENDS.search(text):
                 current = None
@@ -213,7 +220,12 @@ def print_split(step: Step) -> None:
         print(f"Frame of {where}: {cpu['frame']:.1f} ms = ghosts {ghosts_ms:.1f} + rest {rest:.1f} (game, Present and Artemis at Present together).")
         return
     game = rest - cpu["present"] - cpu["artemis"]
-    print(f"Frame of {where}: {cpu['frame']:.1f} ms = ghosts {ghosts_ms:.1f} + Present {cpu['present']:.1f} + Artemis at Present {cpu['artemis']:.1f} + game {game:.1f}.")
+    made = ""
+    if step.makes and step.makes["frames"] > 0:
+        # The time of the makes spread over the frames of the step, as Artemis at Present is.
+        per_frame = step.makes["make"] * step.makes["makes"] / step.makes["frames"]
+        made = f" (the theater made the ghosts in {per_frame:.1f} ms of it, {step.makes['make']:.2f} ms each in {step.makes['makes']:.0f} of {step.makes['frames']:.0f} frames)"
+    print(f"Frame of {where}: {cpu['frame']:.1f} ms = ghosts {ghosts_ms:.1f} + Present {cpu['present']:.1f} + Artemis at Present {cpu['artemis']:.1f}{made} + game {game:.1f}.")
 
 
 def main() -> int:
