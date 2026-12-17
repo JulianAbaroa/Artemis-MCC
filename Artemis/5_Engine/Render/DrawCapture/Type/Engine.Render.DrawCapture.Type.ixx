@@ -1337,12 +1337,25 @@ export namespace Engine::Render::DrawCapture::Type
     };
 
     // The simplified meshes of the ghosts (GR0, own LOD): the levels past the mesh of the engine (level 0), and the most error each one lets meshoptimizer take,
-    // as a share of the size of the part. A level has as few triangles as that error allows, so a part keeps its shape and the flat ones lose the most. With
-    // the default distances the error of a part of 0.5 wu is under a pixel at 1920 wide and normal zoom. Levels 1 and 2 keep the borders of the part where
-    // they are. The last one, for the far ghosts, may move them, collapse across the seams of normals and texture coordinates and drop small loose pieces
-    // (measured on 2026-12-17: with the borders and seams kept, level 3 had 34 % of the triangles of the engine and level 2 36 %).
-    inline constexpr std::size_t k_GhostLodLevels{ 3 };
-    inline constexpr std::array<float, k_GhostLodLevels> k_GhostLodErrors{ 0.01f, 0.025f, 0.05f };
+    // as a share of the size of the part. A level has as few triangles as that error allows, so a part keeps its shape and the flat ones lose the most. Each
+    // level doubles the error of the one before, so a ghost twice as far takes the next level with the same error on screen. Levels 1 and 2, for the ghosts
+    // near the camera, keep the borders of the part where they are. The others may move them, collapse across the seams of normals and texture coordinates and
+    // drop small loose pieces (measured on 2026-12-17: with the borders and seams kept, the levels stopped near 35 % of the triangles of the engine).
+    inline constexpr std::size_t k_GhostLodLevels{ 6 };
+    inline constexpr std::array<float, k_GhostLodLevels> k_GhostLodErrors{ 0.005f, 0.01f, 0.02f, 0.04f, 0.08f, 0.16f };
+
+    // The levels that keep the borders and the seams of the part (the first ones, for the ghosts near the camera).
+    inline constexpr std::size_t k_GhostLodLockedLevels{ 2 };
+
+    // The size in wu the error of a level is taken over (meshoptimizer measures it over the bounds of the vertices of the part, about one wu for a spartan).
+    inline constexpr float k_GhostLodReferenceSize{ 1.0f };
+
+    // Pixels per unit of the tangent of the view at normal zoom, half the height of a 1080 image times the M11 of the game camera: an error of e wu at d wu
+    // covers about e times this over d pixels.
+    inline constexpr float k_GhostLodReferenceFocalPixels{ k_FarPartReferenceFocal * 540.0f };
+
+    // The most error on screen the slider of the own LOD lets a level take, in pixels.
+    inline constexpr float k_GhostLodMaxPixels{ 8.0f };
 
     // The most draws of the ghosts with a simplified mesh kept at once. Past it a new draw keeps the mesh of the engine.
     inline constexpr std::size_t k_GhostLodMaxMeshes{ 1024 };
@@ -1350,13 +1363,12 @@ export namespace Engine::Render::DrawCapture::Type
     // The most bytes of the vertices of one draw read back to simplify it.
     inline constexpr std::size_t k_GhostLodMaxVertexBytes{ 8u << 20 };
 
-    // The distance in wu, at normal zoom (like the far parts), from which a ghost object is drawn with each level. Closer than the first it keeps the mesh of
-    // the engine.
+    // The most error on screen a level may have, in pixels at 1080 high and normal zoom: a ghost object takes the farthest level whose error is under it at its
+    // distance (the distance of each level is GhostLod::GetLevelDistance). With 1 pixel the levels start at about 6, 12, 24, 47, 95 and 189 wu. 0 keeps the
+    // mesh of the engine.
     struct GhostLodLimits
     {
-        float Half{ 10.0f };
-        float Fifth{ 15.0f };
-        float Twelfth{ 20.0f };
+        float MaxPixels{ 1.0f };
     };
 
     // What one draw of the engine became: its triangles and the ones of each level with the error meshoptimizer took (a share of the size of the part), or why

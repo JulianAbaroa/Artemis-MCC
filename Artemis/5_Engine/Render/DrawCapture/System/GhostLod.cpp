@@ -22,8 +22,11 @@ namespace
 
     using Engine::Render::DrawCapture::Type::k_GhostLodErrors;
     using Engine::Render::DrawCapture::Type::k_GhostLodLevels;
+    using Engine::Render::DrawCapture::Type::k_GhostLodLockedLevels;
     using Engine::Render::DrawCapture::Type::k_GhostLodMaxMeshes;
     using Engine::Render::DrawCapture::Type::k_GhostLodMaxVertexBytes;
+    using Engine::Render::DrawCapture::Type::k_GhostLodReferenceFocalPixels;
+    using Engine::Render::DrawCapture::Type::k_GhostLodReferenceSize;
 
     using std::chrono::duration;
     using std::chrono::steady_clock;
@@ -322,11 +325,19 @@ namespace Engine::Render::DrawCapture::System
         m_Device = nullptr;
     }
 
+    auto GhostLod::GetLevelDistance(std::size_t level, const GhostLodLimits& limits) -> float
+    {
+        if (level == 0 || level > k_GhostLodLevels || !(limits.MaxPixels > 0.0f)) return std::numeric_limits<float>::infinity();
+        return k_GhostLodErrors[level - 1] * k_GhostLodReferenceSize * k_GhostLodReferenceFocalPixels / limits.MaxPixels;
+    }
+
     auto GhostLod::ChooseLevel(float distance, const GhostLodLimits& limits) -> std::uint8_t
     {
-        if (distance >= limits.Twelfth) return 3;
-        if (distance >= limits.Fifth) return 2;
-        if (distance >= limits.Half) return 1;
+        for (std::size_t level{ k_GhostLodLevels }; level > 0; --level)
+        {
+            if (distance >= GhostLod::GetLevelDistance(level, limits)) return static_cast<std::uint8_t>(level);
+        }
+
         return 0;
     }
 
@@ -360,15 +371,15 @@ namespace Engine::Render::DrawCapture::System
         const float* positions{ reinterpret_cast<const float*>(vertices) };
         note.Scale = meshopt_simplifyScale(positions, vertexCount, stride);
 
-        // Each level takes as many triangles away as its error allows (no triangle target), levels 1 and 2 with the borders locked and the last one with the
-        // borders and the seams free and the small loose pieces dropped. Then its triangles are ordered for the vertex cache of the GPU, so a vertex is
+        // Each level takes as many triangles away as its error allows (no triangle target), the first k_GhostLodLockedLevels with the borders locked and the
+        // others with the borders and the seams free and the small loose pieces dropped. Then its triangles are ordered for the vertex cache of the GPU, so a vertex is
         // shaded about once as in the strip of the engine (a list in the order of the simplifier shades it about twice).
         std::vector<std::uint32_t> simplified(list.size());
         for (std::size_t level{ 0 }; level < k_GhostLodLevels; ++level)
         {
-            const bool isLast{ level + 1 == k_GhostLodLevels };
-            const unsigned int options{ isLast ? static_cast<unsigned int>(meshopt_SimplifyPermissive | meshopt_SimplifyPrune)
-                : static_cast<unsigned int>(meshopt_SimplifyLockBorder) };
+            const bool isLocked{ level < k_GhostLodLockedLevels };
+            const unsigned int options{ isLocked ? static_cast<unsigned int>(meshopt_SimplifyLockBorder)
+                : static_cast<unsigned int>(meshopt_SimplifyPermissive | meshopt_SimplifyPrune) };
             float error{ 0.0f };
             const std::size_t count{ meshopt_simplify(simplified.data(), list.data(), list.size(), positions, vertexCount, stride, 0, k_GhostLodErrors[level],
                 options, &error) };

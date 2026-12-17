@@ -51,12 +51,13 @@ export namespace Engine::Render::DrawCapture::State
         auto SetHalfRateDistance(float distance) -> void;
         auto GetHalfRateDistance() const -> float;
 
-        // Draws the far ghost objects with simplified meshes of their own (GhostLod, GR0), from the distances of GetGhostLodLimits. Off by default.
+        // Draws the far ghost objects with simplified meshes of their own (GhostLod, GR0), each at the level GetGhostLodLimits allows. Off by default.
         auto SetUsingGhostLod(bool isUsingGhostLod) -> void;
         auto IsUsingGhostLod() const -> bool;
 
-        // The distance in wu, at normal zoom, from which each level is used (0 to 2: Half, Fifth, Twelfth). Another level does nothing.
-        auto SetGhostLodLimit(std::size_t level, float distance) -> void;
+        // The most error on screen, in pixels, a level of the own LOD may have (GhostLodLimits::MaxPixels). Clamped to 0 to k_GhostLodMaxPixels, the default
+        // when it is not finite.
+        auto SetGhostLodMaxPixels(float pixels) -> void;
 
         // Draws the ghost objects of one definition, team and cell as one (GhostInstancing, R2a): the engine draws the first object of each group and each of its
         // draws is made instanced for the whole group, which takes the light of that first object. Off by default, not saved.
@@ -109,9 +110,7 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<bool> m_IsInstancing{ false };
         std::atomic<bool> m_IsOneBoneSkinning{ false };
         std::atomic<float> m_InstanceCellSize{ k_InstanceCellSize };
-        std::atomic<float> m_LodHalfLimit{ GhostLodLimits{}.Half };
-        std::atomic<float> m_LodFifthLimit{ GhostLodLimits{}.Fifth };
-        std::atomic<float> m_LodTwelfthLimit{ GhostLodLimits{}.Twelfth };
+        std::atomic<float> m_LodMaxPixels{ GhostLodLimits{}.MaxPixels };
 
         mutable std::mutex m_Mutex{};
         EntryInjectionStatus m_Status{};

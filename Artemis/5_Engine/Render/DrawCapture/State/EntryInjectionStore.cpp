@@ -12,6 +12,7 @@ namespace
     using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::GhostLodLimits;
 
+    using Engine::Render::DrawCapture::Type::k_GhostLodMaxPixels;
     using Engine::Render::DrawCapture::Type::k_InstanceCellSize;
     using Engine::Render::DrawCapture::Type::k_MaxInstanceCellSize;
 }
@@ -116,28 +117,14 @@ namespace Engine::Render::DrawCapture::State
         return m_InstanceCellSize.load(std::memory_order_relaxed);
     }
 
-    auto EntryInjectionStore::SetGhostLodLimit(std::size_t level, float distance) -> void
+    auto EntryInjectionStore::SetGhostLodMaxPixels(float pixels) -> void
     {
-        switch (level)
-        {
-        case 0:
-            m_LodHalfLimit.store(distance, std::memory_order_relaxed);
-            break;
-        case 1:
-            m_LodFifthLimit.store(distance, std::memory_order_relaxed);
-            break;
-        case 2:
-            m_LodTwelfthLimit.store(distance, std::memory_order_relaxed);
-            break;
-        default:
-            break;
-        }
+        m_LodMaxPixels.store(std::isfinite(pixels) ? std::clamp(pixels, 0.0f, k_GhostLodMaxPixels) : GhostLodLimits{}.MaxPixels, std::memory_order_relaxed);
     }
 
     auto EntryInjectionStore::GetGhostLodLimits() const -> GhostLodLimits
     {
-        return GhostLodLimits{ .Half = m_LodHalfLimit.load(std::memory_order_relaxed), .Fifth = m_LodFifthLimit.load(std::memory_order_relaxed),
-            .Twelfth = m_LodTwelfthLimit.load(std::memory_order_relaxed) };
+        return GhostLodLimits{ .MaxPixels = m_LodMaxPixels.load(std::memory_order_relaxed) };
     }
 
     auto EntryInjectionStore::SetLoggingTimings(bool isLoggingTimings) -> void

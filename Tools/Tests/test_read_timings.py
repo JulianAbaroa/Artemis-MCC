@@ -8,12 +8,14 @@ import read_timings
 GPU_PASS = "{0} ms 100 vertices 50 triangles 10 vs 20 ps"
 GPU_LINE = ("[EntryInjectionService] INFO: GPU of the ghosts per frame over 4 frames (1 discarded): frame 16.50 ms, albedo " + GPU_PASS.format("2.000")
             + ", color " + GPU_PASS.format("3.000") + ".")
-GROUPS_LINE = ("[EntryInjectionService] INFO: Instanced ghosts in this window: 12 groups drawn as one (G0 3, G1 4, G2 5, G3 0) with 90 objects, "
+GROUPS_LINE = ("[EntryInjectionService] INFO: Instanced ghosts in this window: 12 groups drawn as one (G0 3, G1 4, G2 5, G3 0, G4 1, G5 2, G6 6) with 90 objects, "
                "2 objects drawn one by one; 5 draws.")
 CPU_PREFIX = ("[EntryInjectionService] INFO: Timings per frame over 4 frames: frame 16.00 ms, 100 ghosts with 120 objects built and 3 far parts left out, 2 far objects reused, "
               "datums 1.00 ms, engine preparation 2.00 ms, draw 3.00 ms in 50 model renders")
-LOD_LINE = ("[EntryInjectionService] INFO: Own LOD of the ghosts in this window: draws asked at level 0 1, 1 2, 2 3, 3 4; drawn simplified at level "
-            "1 1, 2 2, 3 3; instanced draws drawn simplified at level 1 5, 2 6, 3 7; 4 meshes kept, 0 not simplified.")
+LOD_LINE = ("[EntryInjectionService] INFO: Own LOD of the ghosts in this window: draws asked at level 0 1, 1 2, 2 3, 3 4, 4 0, 5 0, 6 1; drawn simplified at level "
+            "1 1, 2 2, 3 3, 4 0, 5 0, 6 1; instanced draws drawn simplified at level 1 5, 2 6, 3 7, 4 8, 5 9, 6 10; 4 meshes kept, 0 not simplified.")
+OLD_LOD_LINE = ("[EntryInjectionService] INFO: Own LOD of the ghosts in this window: draws asked at level 0 1, 1 2, 2 3, 3 4; drawn simplified at level "
+                "1 1, 2 2, 3 3; instanced draws drawn simplified at level 1 5, 2 6, 3 7; 4 meshes kept, 0 not simplified.")
 
 
 def test_gpu_line_has_only_albedo_and_color():
@@ -32,11 +34,14 @@ def test_cpu_line_reads_the_engine_calls_and_the_palettes_from_nodes_and_the_old
     assert read_timings.weighted([old.groupdict()], read_timings.CPU_FIELDS)["nodems"] == 0
 
 
-def test_instanced_groups_and_draws_by_level():
+def test_instanced_groups_and_draws_by_level_whatever_the_count_of_levels():
     groups = read_timings.GROUPS.search(GROUPS_LINE)
-    assert groups is not None and [int(groups[f"g{level}"]) for level in range(4)] == [3, 4, 5, 0]
+    assert groups is not None and read_timings.levels(groups["levels"]) == {0: 3, 1: 4, 2: 5, 3: 0, 4: 1, 5: 2, 6: 6}
     draws = read_timings.LOD_DRAWS.search(LOD_LINE)
-    assert draws is not None and [int(draws[f"i{level}"]) for level in (1, 2, 3)] == [5, 6, 7]
+    assert draws is not None and read_timings.levels(draws["levels"]) == {1: 5, 2: 6, 3: 7, 4: 8, 5: 9, 6: 10}
+    old = read_timings.LOD_DRAWS.search(OLD_LOD_LINE)
+    assert old is not None and read_timings.levels(old["levels"]) == {1: 5, 2: 6, 3: 7}
+    assert read_timings.average_levels([{1: 4, 2: 2}, {1: 2, 3: 6}]) == {1: 3.0, 2: 1.0, 3: 3.0}
 
 
 def test_log_without_the_old_lod_sample_still_reads(tmp_path):

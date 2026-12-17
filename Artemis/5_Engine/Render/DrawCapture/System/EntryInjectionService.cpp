@@ -42,6 +42,7 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostLodMeshNote;
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
+    using Engine::Render::DrawCapture::Type::k_GhostLodLevels;
 
     using Engine::Render::DrawCapture::Type::ModeStatus;
     using Engine::Render::DrawCapture::Type::TargetSources;
@@ -289,6 +290,17 @@ namespace
         write(k_DataArrayUsedBitsOffset, reinterpret_cast<std::uintptr_t>(bits));
     }
 
+    // return: The counts of the levels from first on as "<level> <count>" joined by commas, with prefix before each level (for the lines of the own LOD).
+    auto JoinLevels(std::span<const std::uint64_t> counts, std::size_t first, std::string_view prefix) -> std::string
+    {
+        std::string text{};
+        for (std::size_t level{ first }; level < counts.size(); ++level)
+        {
+            text += std::format("{}{}{} {}", text.empty() ? "" : ", ", prefix, level, counts[level]);
+        }
+
+        return text;
+    }
 }
 
 namespace Engine::Render::DrawCapture::System
@@ -534,10 +546,9 @@ namespace Engine::Render::DrawCapture::System
         if (!this->IsRenderThread()) return;
 
         const GhostLodCounts counts{ m_GhostLod.TakeCounts() };
-        m_Log.Message("[EntryInjectionService] INFO: Own LOD of the ghosts in this window: draws asked at level 0 {}, 1 {}, 2 {}, 3 {}; drawn simplified at "
-            "level 1 {}, 2 {}, 3 {}; instanced draws drawn simplified at "
-            "level 1 {}, 2 {}, 3 {}; {} meshes kept, {} not simplified.", counts.Asked[0], counts.Asked[1], counts.Asked[2], counts.Asked[3], counts.Swapped[1],
-            counts.Swapped[2], counts.Swapped[3], counts.Instanced[1], counts.Instanced[2], counts.Instanced[3], counts.Meshes, counts.Failures);
+        m_Log.Message("[EntryInjectionService] INFO: Own LOD of the ghosts in this window: draws asked at level {}; drawn simplified at level {}; instanced "
+            "draws drawn simplified at level {}; {} meshes kept, {} not simplified.", JoinLevels(counts.Asked, 0, ""), JoinLevels(counts.Swapped, 1, ""),
+            JoinLevels(counts.Instanced, 1, ""), counts.Meshes, counts.Failures);
 
         for (const GhostLodMeshNote& note : m_GhostLod.TakeNotes())
         {
@@ -548,9 +559,14 @@ namespace Engine::Render::DrawCapture::System
                 continue;
             }
 
-            m_Log.Message("[EntryInjectionService] INFO: Own LOD mesh of {} triangles over {} vertices of size {:.4f}: level 1 {} (error {:.4f}), level 2 {} "
-                "(error {:.4f}), level 3 {} (error {:.4f}), made in {:.2f} ms.", note.Triangles, note.Vertices, note.Scale, note.LevelTriangles[0],
-                note.LevelErrors[0], note.LevelTriangles[1], note.LevelErrors[1], note.LevelTriangles[2], note.LevelErrors[2], note.Milliseconds);
+            std::string levels{};
+            for (std::size_t level{ 0 }; level < k_GhostLodLevels; ++level)
+            {
+                levels += std::format("{}level {} {} (error {:.4f})", levels.empty() ? "" : ", ", level + 1, note.LevelTriangles[level], note.LevelErrors[level]);
+            }
+
+            m_Log.Message("[EntryInjectionService] INFO: Own LOD mesh of {} triangles over {} vertices of size {:.4f}: {}, made in {:.2f} ms.", note.Triangles,
+                note.Vertices, note.Scale, levels, note.Milliseconds);
         }
     }
 
@@ -567,12 +583,12 @@ namespace Engine::Render::DrawCapture::System
             fallbacks += std::format("{}{} x {}", fallbacks.empty() ? "" : "; ", GhostInstancing::DescribeFallback(static_cast<InstanceFallback>(reason)), counts.Fallbacks[reason]);
         }
 
-        m_Log.Message("[EntryInjectionService] INFO: Instanced ghosts in this window: {} groups drawn as one (G0 {}, G1 {}, G2 {}, G3 {}) with {} objects, {} objects drawn one by one; {} draws "
+        m_Log.Message("[EntryInjectionService] INFO: Instanced ghosts in this window: {} groups drawn as one ({}) with {} objects, {} objects drawn one by one; {} draws "
             "of first objects, {} made instanced in {} batches that drew {} objects, {} palette rows copied from the first object, {:.1f} MB of palettes uploaded once per frame ({} objects, {:.3f} ms of cpu per frame over {} frames: offsets {:.3f}, copy {:.3f}, map and unmap {:.3f}), "
             "{:.0f} jobs and {:.1f} MB of rows built on the gpu per frame ({} rows in the window) in {} dispatches ({:.3f} ms of cpu per frame to list and launch them, {} jobs left out, {} map uploads, {} map resets), "
             "{} draws served by the list, map cache {} hits {} misses; "
             "definitions instanced {}, drawn one by one {}; {} shader variants, {} refused; {} game shaders kept, {} not kept, CreateVertexShader {}; draws "
-            "drawn alone or rows built on the cpu: {}.", counts.Groups, counts.GroupsByLevel[0], counts.GroupsByLevel[1], counts.GroupsByLevel[2], counts.GroupsByLevel[3], counts.GroupObjects, counts.SingleObjects, counts.TemplateDraws, counts.InstancedDraws, counts.Batches,
+            "drawn alone or rows built on the cpu: {}.", counts.Groups, JoinLevels(counts.GroupsByLevel, 0, "G"), counts.GroupObjects, counts.SingleObjects, counts.TemplateDraws, counts.InstancedDraws, counts.Batches,
             counts.InstancesDrawn, counts.LeadRows, static_cast<double>(counts.UploadedBytes) / (1024.0 * 1024.0), counts.UploadedObjects,
             counts.UploadMilliseconds / uploadFrames, counts.UploadFrames, counts.UploadOffsetMilliseconds / uploadFrames, counts.UploadCopyMilliseconds / uploadFrames,
             counts.UploadMapMilliseconds / uploadFrames,
@@ -695,10 +711,16 @@ namespace Engine::Render::DrawCapture::System
         } };
         const FarPartLimits limits{ m_Store.GetFarPartLimits() };
         const GhostLodLimits lod{ m_Store.GetGhostLodLimits() };
+        std::string lodLevels{};
+        for (std::size_t level{ 1 }; level <= k_GhostLodLevels; ++level)
+        {
+            lodLevels += std::format("{}{:.0f}", lodLevels.empty() ? "" : ", ", GhostLod::GetLevelDistance(level, lod));
+        }
+
         return std::format("far parts {} (other {:.0f}, ability {:.0f}, unequipped {:.0f}, equipped {:.0f} wu), half rate {} beyond {:.0f} wu, own LOD {} "
-            "(level 1 from {:.0f}, 2 from {:.0f}, 3 from {:.0f} wu), instancing {} (cells of {:.0f} wu), one bone {}", onOff(m_Store.IsDroppingFarParts()), limits.OtherChild,
+            "(at most {:.1f} px, levels from {} wu), instancing {} (cells of {:.0f} wu), one bone {}", onOff(m_Store.IsDroppingFarParts()), limits.OtherChild,
             limits.ArmorAbility, limits.UnequippedWeapon, limits.EquippedWeapon, onOff(m_Store.IsHalvingFarGhosts()), m_Store.GetHalfRateDistance(),
-            onOff(m_Store.IsUsingGhostLod()), lod.Half, lod.Fifth, lod.Twelfth, onOff(m_Store.IsInstancing()), m_Store.GetInstanceCellSize(),
+            onOff(m_Store.IsUsingGhostLod()), lod.MaxPixels, lodLevels, onOff(m_Store.IsInstancing()), m_Store.GetInstanceCellSize(),
             onOff(m_Store.IsOneBoneSkinning()));
     }
 

@@ -19,7 +19,9 @@ namespace
     using Engine::Render::DrawCapture::System::GhostLod;
     using Engine::Render::DrawCapture::Type::GhostLodLimits;
     using Engine::Render::DrawCapture::Type::GhostLodMeshNote;
+    using Engine::Render::DrawCapture::Type::k_GhostLodErrors;
     using Engine::Render::DrawCapture::Type::k_GhostLodLevels;
+    using Engine::Render::DrawCapture::Type::k_GhostLodMaxPixels;
     using Blam::Layout::Pose::Type::PosePart;
     using Engine::Render::DrawCapture::Type::EntryInjectionTimings;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
@@ -341,25 +343,57 @@ TEST(EntryInjectionTheater, TheGpuTimesOfThePassesAreReadFromTheTicksAndAveraged
     EXPECT_EQ(GhostGpuMeter::AverageTimings(GhostGpuTimings{}).FrameMilliseconds, 0.0f);
 }
 
-TEST(EntryInjectionTheater, TheOwnLodLevelFollowsTheDistance)
-{
-    const GhostLodLimits limits{ .Half = 10.0f, .Fifth = 20.0f, .Twelfth = 40.0f };
-    EXPECT_EQ(GhostLod::ChooseLevel(5.0f, limits), 0);
-    EXPECT_EQ(GhostLod::ChooseLevel(10.0f, limits), 1);
-    EXPECT_EQ(GhostLod::ChooseLevel(25.0f, limits), 2);
-    EXPECT_EQ(GhostLod::ChooseLevel(400.0f, limits), 3);
-}
-
-TEST(EntryInjectionTheater, TheOwnLodLevelsStartAt10And15And20WorldUnitsByDefault)
+TEST(EntryInjectionTheater, TheOwnLodLevelFollowsTheDistanceOfEachLevel)
 {
     const GhostLodLimits limits{};
-    EXPECT_EQ(limits.Half, 10.0f);
-    EXPECT_EQ(limits.Fifth, 15.0f);
-    EXPECT_EQ(limits.Twelfth, 20.0f);
-    EXPECT_EQ(GhostLod::ChooseLevel(9.9f, limits), 0);
-    EXPECT_EQ(GhostLod::ChooseLevel(10.0f, limits), 1);
-    EXPECT_EQ(GhostLod::ChooseLevel(15.0f, limits), 2);
-    EXPECT_EQ(GhostLod::ChooseLevel(20.0f, limits), 3);
+    EXPECT_EQ(GhostLod::ChooseLevel(0.0f, limits), 0);
+    for (std::size_t level{ 1 }; level <= k_GhostLodLevels; ++level)
+    {
+        const float distance{ GhostLod::GetLevelDistance(level, limits) };
+        EXPECT_EQ(GhostLod::ChooseLevel(distance * 0.99f, limits), level - 1) << level;
+        EXPECT_EQ(GhostLod::ChooseLevel(distance * 1.01f, limits), level) << level;
+    }
+
+    EXPECT_EQ(GhostLod::ChooseLevel(1.0e6f, limits), k_GhostLodLevels);
+}
+
+TEST(EntryInjectionTheater, TheOwnLodLevelsGetTwiceAsFarEachAndStartNear6WorldUnitsWithOnePixel)
+{
+    const GhostLodLimits limits{};
+    EXPECT_EQ(limits.MaxPixels, 1.0f);
+    EXPECT_NEAR(GhostLod::GetLevelDistance(1, limits), 5.9f, 0.1f);
+    for (std::size_t level{ 2 }; level <= k_GhostLodLevels; ++level)
+    {
+        EXPECT_NEAR(GhostLod::GetLevelDistance(level, limits) / GhostLod::GetLevelDistance(level - 1, limits),
+            k_GhostLodErrors[level - 1] / k_GhostLodErrors[level - 2], 1.0e-4f);
+    }
+
+    EXPECT_TRUE(std::isinf(GhostLod::GetLevelDistance(0, limits)));
+    EXPECT_TRUE(std::isinf(GhostLod::GetLevelDistance(k_GhostLodLevels + 1, limits)));
+}
+
+TEST(EntryInjectionTheater, MorePixelsOfErrorBringTheOwnLodLevelsCloserAndNoneKeepsTheMeshOfTheEngine)
+{
+    const GhostLodLimits two{ .MaxPixels = 2.0f };
+    EXPECT_NEAR(GhostLod::GetLevelDistance(3, two), GhostLod::GetLevelDistance(3, GhostLodLimits{}) / 2.0f, 1.0e-3f);
+
+    const GhostLodLimits none{ .MaxPixels = 0.0f };
+    EXPECT_TRUE(std::isinf(GhostLod::GetLevelDistance(1, none)));
+    EXPECT_EQ(GhostLod::ChooseLevel(1.0e6f, none), 0);
+}
+
+TEST(EntryInjectionTheater, TheMostErrorOnScreenOfTheOwnLodIsClamped)
+{
+    EntryInjectionStore store{};
+    EXPECT_EQ(store.GetGhostLodLimits().MaxPixels, 1.0f);
+    store.SetGhostLodMaxPixels(2.5f);
+    EXPECT_EQ(store.GetGhostLodLimits().MaxPixels, 2.5f);
+    store.SetGhostLodMaxPixels(-1.0f);
+    EXPECT_EQ(store.GetGhostLodLimits().MaxPixels, 0.0f);
+    store.SetGhostLodMaxPixels(100.0f);
+    EXPECT_EQ(store.GetGhostLodLimits().MaxPixels, k_GhostLodMaxPixels);
+    store.SetGhostLodMaxPixels(std::numeric_limits<float>::quiet_NaN());
+    EXPECT_EQ(store.GetGhostLodLimits().MaxPixels, 1.0f);
 }
 
 TEST(EntryInjectionTheater, AStripBecomesAListWithItsWindingAndWithoutTheDegenerateTriangles)

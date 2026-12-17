@@ -32,8 +32,9 @@ GPU = re.compile(
     + ", ".join(f"{name} {PASS.format(name)}" for name in ("albedo", "color"))
 )
 GPU_NONE = re.compile(r"GPU of the ghosts: no frame answered in this window \((?P<discarded>\d+) discarded(?P<thread>, not on the thread of Present)?\)")
-GROUPS = re.compile(r"Instanced ghosts in this window: (?P<groups>\d+) groups drawn as one \(G0 (?P<g0>\d+), G1 (?P<g1>\d+), G2 (?P<g2>\d+), G3 (?P<g3>\d+)\)")
-LOD_DRAWS = re.compile(r"Own LOD of the ghosts in this window: .*?instanced draws drawn simplified at level 1 (?P<i1>\d+), 2 (?P<i2>\d+), 3 (?P<i3>\d+)")
+GROUPS = re.compile(r"Instanced ghosts in this window: (?P<groups>\d+) groups drawn as one \((?P<levels>G\d+ \d+(?:, G\d+ \d+)*)\)")
+LOD_DRAWS = re.compile(r"Own LOD of the ghosts in this window: .*?instanced draws drawn simplified at level (?P<levels>\d+ \d+(?:, \d+ \d+)*)")
+LEVEL = re.compile(r"G?(?P<level>\d+) (?P<count>\d+)")
 SETTINGS = re.compile(r"Ghost settings: (?P<settings>.*)\.\s*$")
 STARTED = re.compile(r"Measurement started: label '(?P<label>[^']*)', ghost counts (?P<counts>[\d ]+), (?P<runs>\d+) runs, copy spacing (?P<spacing>[\d.]+) wu")
 MEASURED = re.compile(r"Measurement step (?P<step>\d+) of (?P<steps>\d+) measured from here: (?P<made>\d+) ghosts made, label '(?P<label>[^']*)'")
@@ -49,6 +50,17 @@ def weighted(lines: list, names: tuple) -> dict:
     if frames == 0:
         return {}
     return {name: sum(float(line[name] or 0) * int(line["frames"]) for line in lines) / frames for name in names}
+
+
+def levels(text: str) -> dict:
+    """The counts of a list of levels of the own LOD ('G0 3, G1 4' or '1 5, 2 6'), by level."""
+    return {int(match["level"]): int(match["count"]) for match in LEVEL.finditer(text)}
+
+
+def average_levels(lines: list) -> dict:
+    """The count of each level averaged over the lines (a level a line lacks counts 0 there), in the order of the levels."""
+    found = sorted({level for line in lines for level in line})
+    return {level: sum(line.get(level, 0) for line in lines) / len(lines) for level in found}
 
 
 @dataclass
@@ -110,9 +122,9 @@ def read_log(path: str) -> tuple:
             if target is None:
                 continue
             if match := GROUPS.search(text):
-                target.groups.append(match.groupdict())
+                target.groups.append(levels(match["levels"]))
             elif match := LOD_DRAWS.search(text):
-                target.lod_draws.append(match.groupdict())
+                target.lod_draws.append(levels(match["levels"]))
             elif match := GPU.search(text):
                 target.gpu.append(match.groupdict())
             elif match := GPU_NONE.search(text):
@@ -171,10 +183,9 @@ def print_steps(steps: list, show_step: bool) -> None:
         where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"
         text = []
         if step.groups:
-            text.append("groups per window " + " ".join(f"G{level} {sum(int(line[f'g{level}']) for line in step.groups) / len(step.groups):.1f}" for level in range(4)))
+            text.append("groups per window " + " ".join(f"G{level} {count:.1f}" for level, count in average_levels(step.groups).items()))
         if step.lod_draws:
-            text.append("instanced draws simplified per window " + " ".join(
-                f"L{level} {sum(int(line[f'i{level}']) for line in step.lod_draws) / len(step.lod_draws):.0f}" for level in (1, 2, 3)))
+            text.append("instanced draws simplified per window " + " ".join(f"L{level} {count:.0f}" for level, count in average_levels(step.lod_draws).items()))
         print(f"Instancing of {where}: " + ", ".join(text) + ".")
     for step in steps:
         if step.gpu:

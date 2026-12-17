@@ -78,15 +78,22 @@ export namespace Engine::Render::DrawCapture::System
         // Lets go of the meshes.
         auto Release() -> void;
 
-        // return: The level of an object at the distance (wu at normal zoom): 0 closer than Half, then 1, 2 and 3 from Half, Fifth and Twelfth.
+        // return: The distance (wu at normal zoom) from which a level has at most MaxPixels of error on screen: its error in k_GhostLodErrors times
+        // k_GhostLodReferenceSize and k_GhostLodReferenceFocalPixels over MaxPixels. Infinity for level 0, a level past k_GhostLodLevels or a MaxPixels
+        // that is not above 0.
+        static auto GetLevelDistance(std::size_t level, const GhostLodLimits& limits) -> float;
+
+        // return: The level of an object at the distance (wu at normal zoom): the highest level whose GetLevelDistance it is at or past, 0 closer than the
+        // first.
         static auto ChooseLevel(float distance, const GhostLodLimits& limits) -> std::uint8_t;
 
         // return: The triangles of a triangle strip as a list, in the winding of the strip (the odd triangles are turned), without the degenerate ones (the
         // strips of the engine are joined by them, with no restart index).
         static auto Unstrip(std::span<const std::uint16_t> strip) -> std::vector<std::uint32_t>;
 
-        // Simplifies a triangle list to each error of k_GhostLodErrors, levels 1 and 2 with the borders locked (the parts of a model meet there), the last one
-        // with the borders and the seams free and small loose pieces dropped (for the far ghosts), and orders the triangles of each level for the vertex cache.
+        // Simplifies a triangle list to each error of k_GhostLodErrors, the first k_GhostLodLockedLevels with the borders locked (the parts of a model meet
+        // there), the others with the borders and the seams free and small loose pieces dropped (for the far ghosts), and orders the triangles of each level
+        // for the vertex cache.
         // param vertices: The vertices the list indexes, each with its position as three floats at its start, stride bytes apart.
         // param note: Gets the triangles and the error of each level.
         // return: The index list of each level (a level may be empty).

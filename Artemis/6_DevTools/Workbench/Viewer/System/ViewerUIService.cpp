@@ -73,6 +73,7 @@ namespace
     using Common::Math::Type::Vec3;
     using Engine::Render::DrawCapture::System::DescribeCaptureFailure;
     using Engine::Render::DrawCapture::System::DescribeCaptureState;
+    using Engine::Render::DrawCapture::System::GhostLod;
     using Engine::Render::DrawCapture::System::IsCaptureRunning;
     using DevTools::Viewer::Theater::System::ChooseNearestFlag;
     using Engine::Render::DrawCapture::Type::DrawCaptureFailure;
@@ -82,6 +83,8 @@ namespace
     using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::GhostLodLimits;
     using Engine::Render::DrawCapture::Type::k_FarPartReferenceFocal;
+    using Engine::Render::DrawCapture::Type::k_GhostLodLevels;
+    using Engine::Render::DrawCapture::Type::k_GhostLodMaxPixels;
     using Engine::Render::DrawCapture::Type::k_PalettePriorityLimit;
     using Blam::Layout::Pose::Type::PosePart;
 
@@ -1145,19 +1148,23 @@ namespace DevTools::Workbench::Viewer::System
 
         bool isUsingGhostLod{ m_EntryInjectionStore.IsUsingGhostLod() };
         if (ImGui::Checkbox("Simplified meshes for far ghosts (own LOD)", &isUsingGhostLod)) m_EntryInjectionStore.SetUsingGhostLod(isUsingGhostLod);
-        StatusGuiService::ShowTooltip("The engine draws a spartan with all its triangles at any distance. On, each ghost object past the distances below (effective "
-            "distance, like the far parts) is drawn over the same vertices with fewer triangles: as few as an error of 1 %, 2.5 % and 5 % of the size of each part "
-            "allows, made by meshoptimizer the first time each part is drawn far (a short stop then). Off draws them as the engine does, to compare. Not saved.");
+        StatusGuiService::ShowTooltip("The engine draws a spartan with all its triangles at any distance. On, each ghost object is drawn over the same vertices "
+            "with fewer triangles once the error of a simplified level would cover at most the pixels below on screen (1080 high, effective distance like the far "
+            "parts). Six levels, each with twice the error of the one before (0.5 % to 16 % of the size of the part), made by meshoptimizer the first time each part "
+            "is drawn with them (a short stop then). The first two keep the borders of the parts. Off draws them as the engine does, to compare. Not saved.");
         if (isUsingGhostLod)
         {
             const GhostLodLimits limits{ m_EntryInjectionStore.GetGhostLodLimits() };
-            const std::array<std::pair<float, const char*>, 3> levels{ { { limits.Half, "Level 1 from" }, { limits.Fifth, "Level 2 from" },
-                { limits.Twelfth, "Level 3 from" } } };
-            for (std::size_t level{ 0 }; level < levels.size(); ++level)
+            float maxPixels{ limits.MaxPixels };
+            if (ImGui::SliderFloat("Most error on screen", &maxPixels, 0.0f, k_GhostLodMaxPixels, "%.1f px")) m_EntryInjectionStore.SetGhostLodMaxPixels(maxPixels);
+
+            std::string distances{};
+            for (std::size_t level{ 1 }; level <= k_GhostLodLevels; ++level)
             {
-                float value{ levels[level].first };
-                if (ImGui::SliderFloat(levels[level].second, &value, 0.0f, 500.0f, "%.0f wu")) m_EntryInjectionStore.SetGhostLodLimit(level, value);
+                distances += std::format("{}{:.0f}", distances.empty() ? "" : ", ", GhostLod::GetLevelDistance(level, limits));
             }
+
+            ImGui::TextDisabled("levels 1 to %zu from %s wu", k_GhostLodLevels, distances.c_str());
 
             ImGui::TextDisabled("simplified meshes: %u, parts that could not be simplified: %u (see the log)", status.LodMeshes, status.LodFailures);
         }
