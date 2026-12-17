@@ -28,11 +28,14 @@ export namespace Common::Dxbc::System
     // the constant buffer of the slot as dynamically indexed with 4096 float4, computes InstanceID * step once at the start and adds that offset to every index
     // that reads the buffer (an immediate index gets the offset as a relative one, a relative index gets one iadd before its instruction). The rest of the
     // shader is copied, the lengths, the offsets of the chunks and the checksum are written. Nothing is read outside the span and nothing throws.
+    // With one bone (a test of what the bones cost) a relative index loses its register and keeps only its immediate part and the offset, so every vertex
+    // of an instance reads the rows of the first bone at the same address.
     // param bytes: The container of the shader.
     // param slot: The constant buffer of the palette (12).
     // param stepFloat4s: float4 between the palette of one instance and the next (at least 1, at most 4096).
+    // param isOneBone: Whether every vertex reads the first bone of its instance (a test, false for the real skinning).
     // return: The patched container, or the reason it was refused (the original is not touched).
-    auto PatchInstancing(std::span<const std::byte> bytes, std::uint32_t slot, std::uint32_t stepFloat4s) -> Common::Dxbc::Type::DxbcPatch;
+    auto PatchInstancing(std::span<const std::byte> bytes, std::uint32_t slot, std::uint32_t stepFloat4s, bool isOneBone) -> Common::Dxbc::Type::DxbcPatch;
 
     // Checks a container the way the device would before it accepts it: the container and its sizes, the checksum, the length of the shader chunk and that the
     // tokens of the shader are exactly consumed by instructions whose lengths and operands are consistent.

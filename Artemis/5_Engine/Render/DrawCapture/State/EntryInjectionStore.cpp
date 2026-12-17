@@ -96,6 +96,16 @@ namespace Engine::Render::DrawCapture::State
         return m_IsInstancing.load(std::memory_order_relaxed);
     }
 
+    auto EntryInjectionStore::SetOneBoneSkinning(bool isOneBoneSkinning) -> void
+    {
+        m_IsOneBoneSkinning.store(isOneBoneSkinning, std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::IsOneBoneSkinning() const -> bool
+    {
+        return m_IsOneBoneSkinning.load(std::memory_order_relaxed);
+    }
+
     auto EntryInjectionStore::SetInstanceCellSize(float size) -> void
     {
         m_InstanceCellSize.store(std::isfinite(size) ? std::clamp(size, 0.0f, k_MaxInstanceCellSize) : k_InstanceCellSize, std::memory_order_relaxed);

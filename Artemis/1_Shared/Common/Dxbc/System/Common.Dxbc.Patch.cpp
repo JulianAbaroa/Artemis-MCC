@@ -371,7 +371,7 @@ namespace
 
 namespace Common::Dxbc::System
 {
-    auto PatchInstancing(std::span<const std::byte> bytes, std::uint32_t slot, std::uint32_t stepFloat4s) -> DxbcPatch
+    auto PatchInstancing(std::span<const std::byte> bytes, std::uint32_t slot, std::uint32_t stepFloat4s, bool isOneBone) -> DxbcPatch
     {
         DxbcPatch result{};
         const auto fail = [&result](DxbcPatchError error) -> DxbcPatch
@@ -496,7 +496,7 @@ namespace Common::Dxbc::System
                 body.push_back(newToken);
                 copyTokens(operand.Start + 1, operand.ImmediatePosition[1]);
                 body.push_back(rep == k_RepRelative ? 0u : tokens[operand.ImmediatePosition[1]]);
-                if (rep == k_RepImmediate32)
+                if (rep == k_RepImmediate32 || isOneBone)
                 {
                     AppendRelativeIndex(body, temp, 0);
                     continue;

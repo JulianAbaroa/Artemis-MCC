@@ -221,7 +221,7 @@ TEST(DxbcTests, ARelativeIndexedPaletteIsPatchedToReadByInstance)
     const std::vector<std::byte> code{ Compile(k_SkinnedSource) };
     if (code.empty()) GTEST_SKIP() << "No d3dcompiler_47.dll.";
 
-    const auto patch{ PatchInstancing(code, 12, 210) };
+    const auto patch{ PatchInstancing(code, 12, 210, false) };
     ASSERT_EQ(patch.Error, DxbcPatchError::None) << DescribeDxbcPatchError(patch.Error);
     EXPECT_EQ(ValidateDxbc(patch.Bytes), DxbcValidation::Valid);
     EXPECT_GT(patch.Bytes.size(), code.size());
@@ -230,12 +230,26 @@ TEST(DxbcTests, ARelativeIndexedPaletteIsPatchedToReadByInstance)
     EXPECT_NE(patch.Bytes, code);
 }
 
+TEST(DxbcTests, WithOneBoneTheRelativeIndicesLoseTheirRegisterAndNeedNoAdd)
+{
+    const std::vector<std::byte> code{ Compile(k_SkinnedSource) };
+    if (code.empty()) GTEST_SKIP() << "No d3dcompiler_47.dll.";
+
+    const auto full{ PatchInstancing(code, 12, 210, false) };
+    const auto patch{ PatchInstancing(code, 12, 210, true) };
+    ASSERT_EQ(patch.Error, DxbcPatchError::None) << DescribeDxbcPatchError(patch.Error);
+    EXPECT_EQ(ValidateDxbc(patch.Bytes), DxbcValidation::Valid);
+    EXPECT_EQ(patch.PatchedOperands, full.PatchedOperands);
+    EXPECT_EQ(patch.AddedInstructions, 1u);
+    EXPECT_LT(patch.Bytes.size(), full.Bytes.size());
+}
+
 TEST(DxbcTests, AnImmediateIndexedPaletteIsPatchedToReadByInstance)
 {
     const std::vector<std::byte> code{ Compile(k_RigidSource) };
     if (code.empty()) GTEST_SKIP() << "No d3dcompiler_47.dll.";
 
-    const auto patch{ PatchInstancing(code, 12, 4) };
+    const auto patch{ PatchInstancing(code, 12, 4, false) };
     ASSERT_EQ(patch.Error, DxbcPatchError::None) << DescribeDxbcPatchError(patch.Error);
     EXPECT_EQ(ValidateDxbc(patch.Bytes), DxbcValidation::Valid);
     EXPECT_EQ(patch.PatchedOperands, 3u);
@@ -247,25 +261,25 @@ TEST(DxbcTests, APatchIsRefusedWithItsReason)
     const std::vector<std::byte> code{ Compile(k_SkinnedSource) };
     if (code.empty()) GTEST_SKIP() << "No d3dcompiler_47.dll.";
 
-    EXPECT_EQ(PatchInstancing(code, 12, 0).Error, DxbcPatchError::BadStep);
-    EXPECT_EQ(PatchInstancing(code, 12, 4097).Error, DxbcPatchError::BadStep);
-    EXPECT_EQ(PatchInstancing(code, 13, 4).Error, DxbcPatchError::NoPaletteBuffer);
-    EXPECT_EQ(PatchInstancing(std::span<const std::byte>{ code.data(), 12 }, 12, 4).Error, DxbcPatchError::NotContainer);
+    EXPECT_EQ(PatchInstancing(code, 12, 0, false).Error, DxbcPatchError::BadStep);
+    EXPECT_EQ(PatchInstancing(code, 12, 4097, false).Error, DxbcPatchError::BadStep);
+    EXPECT_EQ(PatchInstancing(code, 13, 4, false).Error, DxbcPatchError::NoPaletteBuffer);
+    EXPECT_EQ(PatchInstancing(std::span<const std::byte>{ code.data(), 12 }, 12, 4, false).Error, DxbcPatchError::NotContainer);
 
     // A second patch finds the instance already read.
-    const auto first{ PatchInstancing(code, 12, 4) };
+    const auto first{ PatchInstancing(code, 12, 4, false) };
     ASSERT_EQ(first.Error, DxbcPatchError::None);
-    EXPECT_EQ(PatchInstancing(first.Bytes, 12, 4).Error, DxbcPatchError::AlreadyInstanced);
+    EXPECT_EQ(PatchInstancing(first.Bytes, 12, 4, false).Error, DxbcPatchError::AlreadyInstanced);
 
     const std::vector<std::byte> own{ Compile("float4 main(uint i : SV_InstanceID) : SV_Position { return float4(i, 0, 0, 1); }") };
     ASSERT_FALSE(own.empty());
-    EXPECT_EQ(PatchInstancing(own, 12, 4).Error, DxbcPatchError::AlreadyInstanced);
+    EXPECT_EQ(PatchInstancing(own, 12, 4, false).Error, DxbcPatchError::AlreadyInstanced);
 
     const std::vector<std::byte> plain{ Compile("float4 main(float4 p : POSITION) : SV_Position { return p; }") };
     ASSERT_FALSE(plain.empty());
-    EXPECT_EQ(PatchInstancing(plain, 12, 4).Error, DxbcPatchError::NoPaletteBuffer);
+    EXPECT_EQ(PatchInstancing(plain, 12, 4, false).Error, DxbcPatchError::NoPaletteBuffer);
 
     const std::vector<std::byte> pixel{ Compile("float4 main() : SV_Target { return 1; }", "ps_5_0") };
     ASSERT_FALSE(pixel.empty());
-    EXPECT_NE(PatchInstancing(pixel, 12, 4).Error, DxbcPatchError::None);
+    EXPECT_NE(PatchInstancing(pixel, 12, 4, false).Error, DxbcPatchError::None);
 }

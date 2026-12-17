@@ -1172,6 +1172,11 @@ namespace DevTools::Workbench::Viewer::System
         {
             float cellSize{ m_EntryInjectionStore.GetInstanceCellSize() };
             if (ImGui::SliderFloat("Cell size", &cellSize, 0.0f, 200.0f, cellSize > 0.0f ? "%.0f wu" : "whole map")) m_EntryInjectionStore.SetInstanceCellSize(cellSize);
+
+            bool isOneBone{ m_EntryInjectionStore.IsOneBoneSkinning() };
+            if (ImGui::Checkbox("Test: skin with one bone", &isOneBone)) m_EntryInjectionStore.SetOneBoneSkinning(isOneBone);
+            StatusGuiService::ShowTooltip("Every vertex of the instanced ghosts takes the first bone of its object, so they are drawn rigid. A test of what the "
+                "bones cost on the GPU, to measure against the same view without it. Off by default. Not saved.");
         }
 
         bool isLoggingTimings{ m_EntryInjectionStore.IsLoggingTimings() };

@@ -63,6 +63,11 @@ export namespace Engine::Render::DrawCapture::State
         auto SetInstancing(bool isInstancing) -> void;
         auto IsInstancing() const -> bool;
 
+        // Skins every vertex of the instanced ghosts with the first bone of its object (a test of what the bones cost on the GPU: the ghosts are drawn rigid).
+        // Off by default, not saved.
+        auto SetOneBoneSkinning(bool isOneBoneSkinning) -> void;
+        auto IsOneBoneSkinning() const -> bool;
+
         // The size in wu of the cells of the groups (0 puts every object of a definition and team in one group, whatever its place). Clamped to 0 to 1000.
         auto SetInstanceCellSize(float size) -> void;
         auto GetInstanceCellSize() const -> float;
@@ -102,6 +107,7 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<float> m_HalfRateDistance{ k_HalfRateDistance };
         std::atomic<bool> m_IsUsingGhostLod{ false };
         std::atomic<bool> m_IsInstancing{ false };
+        std::atomic<bool> m_IsOneBoneSkinning{ false };
         std::atomic<float> m_InstanceCellSize{ k_InstanceCellSize };
         std::atomic<float> m_LodHalfLimit{ GhostLodLimits{}.Half };
         std::atomic<float> m_LodFifthLimit{ GhostLodLimits{}.Fifth };

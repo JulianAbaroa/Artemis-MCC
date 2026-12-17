@@ -129,6 +129,10 @@ export namespace Engine::Render::DrawCapture::System
         // return: What is known of the definition.
         auto GetState(std::uint32_t definitionTag) const -> InstanceTagState;
 
+        // Skins every vertex of an instanced draw with the first bone of its object (a test of what the bones cost, Common::Dxbc PatchInstancing): the variants
+        // of the shaders are kept apart for each way.
+        auto SetOneBone(bool isOneBone) -> void;
+
         // Counts a group drawn as one (at its level of the own LOD), and objects drawn one by one.
         auto CountGroup(std::size_t objects, std::uint8_t level) -> void;
         auto CountSingles(std::size_t objects) -> void;
@@ -249,6 +253,7 @@ export namespace Engine::Render::DrawCapture::System
         std::array<InstanceCapture, k_MaxCapturedPalettes> m_Captured{};
         std::size_t m_CapturedCount{ 0 };
         bool m_IsEmitting{ false };
+        bool m_IsOneBone{ false };
 
         // The check of the open Probe: its draws, whether they all passed, the first reason one did not, and the rows seen.
         std::uint32_t m_ProbeDraws{ 0 };
@@ -258,7 +263,7 @@ export namespace Engine::Render::DrawCapture::System
         std::uint32_t m_ProbeMatchedRows{ 0 };
 
         std::unordered_map<std::uint32_t, InstanceTagState> m_Tags{};
-        std::map<std::tuple<std::uintptr_t, std::uint32_t, std::uint32_t>, InstanceVariantEntry> m_Variants{};
+        std::map<std::tuple<std::uintptr_t, std::uint32_t, std::uint32_t, bool>, InstanceVariantEntry> m_Variants{};
         std::vector<std::string> m_Notes{};
         GhostInstanceCounts m_Counts{};
 

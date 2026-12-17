@@ -405,6 +405,11 @@ namespace Engine::Render::DrawCapture::System
         return found != m_Tags.end() ? found->second : InstanceTagState::Unknown;
     }
 
+    auto GhostInstancing::SetOneBone(bool isOneBone) -> void
+    {
+        m_IsOneBone = isOneBone;
+    }
+
     auto GhostInstancing::CountGroup(std::size_t objects, std::uint8_t level) -> void
     {
         ++m_Counts.Groups;
@@ -713,14 +718,14 @@ namespace Engine::Render::DrawCapture::System
             return InstanceVariant{ .Reason = InstanceFallback::NoBytecode };
         }
 
-        const auto key{ std::make_tuple(reinterpret_cast<std::uintptr_t>(original), bytecode->second, step) };
+        const auto key{ std::make_tuple(reinterpret_cast<std::uintptr_t>(original), bytecode->second, step, m_IsOneBone) };
         if (const auto found{ m_Variants.find(key) }; found != m_Variants.end())
         {
             return InstanceVariant{ .Shader = found->second.Shader.Get(), .Reason = found->second.Reason };
         }
 
         Engine::Render::DrawCapture::Type::InstanceVariantEntry entry{};
-        const auto patch{ Common::Dxbc::System::PatchInstancing(bytecode->first, k_PaletteSlot, step) };
+        const auto patch{ Common::Dxbc::System::PatchInstancing(bytecode->first, k_PaletteSlot, step, m_IsOneBone) };
         if (patch.Error != Common::Dxbc::Type::DxbcPatchError::None)
         {
             entry.Reason = InstanceFallback::PatchRefused;

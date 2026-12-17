@@ -696,9 +696,10 @@ namespace Engine::Render::DrawCapture::System
         const FarPartLimits limits{ m_Store.GetFarPartLimits() };
         const GhostLodLimits lod{ m_Store.GetGhostLodLimits() };
         return std::format("far parts {} (other {:.0f}, ability {:.0f}, unequipped {:.0f}, equipped {:.0f} wu), half rate {} beyond {:.0f} wu, own LOD {} "
-            "(level 1 from {:.0f}, 2 from {:.0f}, 3 from {:.0f} wu), instancing {} (cells of {:.0f} wu)", onOff(m_Store.IsDroppingFarParts()), limits.OtherChild,
+            "(level 1 from {:.0f}, 2 from {:.0f}, 3 from {:.0f} wu), instancing {} (cells of {:.0f} wu), one bone {}", onOff(m_Store.IsDroppingFarParts()), limits.OtherChild,
             limits.ArmorAbility, limits.UnequippedWeapon, limits.EquippedWeapon, onOff(m_Store.IsHalvingFarGhosts()), m_Store.GetHalfRateDistance(),
-            onOff(m_Store.IsUsingGhostLod()), lod.Half, lod.Fifth, lod.Twelfth, onOff(m_Store.IsInstancing()), m_Store.GetInstanceCellSize());
+            onOff(m_Store.IsUsingGhostLod()), lod.Half, lod.Fifth, lod.Twelfth, onOff(m_Store.IsInstancing()), m_Store.GetInstanceCellSize(),
+            onOff(m_Store.IsOneBoneSkinning()));
     }
 
     auto EntryInjectionService::IsRenderThread() const -> bool
@@ -1795,6 +1796,7 @@ namespace Engine::Render::DrawCapture::System
         m_PlanCamera = camera;
         m_FramePlan.IsUsingLod = m_Store.IsUsingGhostLod() && isRenderThread;
         m_FramePlan.IsInstancing = m_Store.IsInstancing() && isRenderThread;
+        if (isRenderThread) m_GhostInstancing.SetOneBone(m_Store.IsOneBoneSkinning());
         m_FramePlan.CellSize = m_Store.GetInstanceCellSize();
         m_FramePlan.LodLimits = m_Store.GetGhostLodLimits();
         m_PlanLodCamera = m_FramePlan.IsUsingLod ? m_PlanCamera : std::nullopt;
