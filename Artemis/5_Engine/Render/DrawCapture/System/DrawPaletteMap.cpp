@@ -13,6 +13,7 @@ namespace
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
 
     using Engine::Render::DrawCapture::Type::GhostSkinCheck;
+    using Engine::Render::DrawCapture::Type::GhostSkinEntry;
     using Engine::Render::DrawCapture::Type::GhostSkinLayout;
     using Engine::Render::DrawCapture::Type::GhostSkinReport;
     using Engine::Render::DrawCapture::Type::ModeLayout;
@@ -24,6 +25,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxPaletteMatrices;
     using Engine::Render::DrawCapture::Type::k_MaxPaletteRegions;
     using Engine::Render::DrawCapture::Type::k_ModeBlockDirOffset;
+    using Engine::Render::DrawCapture::Type::k_NoSkinLayout;
     using Engine::Render::DrawCapture::Type::k_ModeFlagsOffset;
     using Engine::Render::DrawCapture::Type::k_ModeHeaderBytes;
     using Engine::Render::DrawCapture::Type::k_ModeMeshesOffset;
@@ -70,6 +72,9 @@ namespace
     // The floats of a skin matrix and of the palette of the instance mesh at +4 (first, count).
     constexpr std::size_t k_SkinFloats{ 12 };
     constexpr std::size_t k_PaletteInstanceOffset{ 4 };
+    // The log lists every (first, count) pair of a header up to k_ShortRegionList regions, and at most k_MaxDescribedRegions of those that differ otherwise.
+    constexpr std::size_t k_ShortRegionList{ 6 };
+    constexpr std::size_t k_MaxDescribedRegions{ 8 };
 
     struct MatrixRange
     {
@@ -78,6 +83,25 @@ namespace
     };
 
     // return: The ranges of matrices the header of a palette gives: the instance mesh, then each region.
+    // GR7: the bytes of a header the engine reads: the matrices, the regions, the instance mesh and the (first, count) of each region. The pairs after the last
+    // region are left as the cache had them, so two palettes of the same meshes can differ there.
+    auto UsedHeaderBytes(std::span<const std::uint8_t> header) -> std::size_t
+    {
+        if (header.size() < k_PaletteMatricesOffset) return 0;
+
+        std::uint16_t regions{};
+        std::memcpy(&regions, header.data() + sizeof(std::uint16_t), sizeof(regions));
+        const std::size_t used{ k_PaletteRegionsOffset + static_cast<std::size_t>((std::min<std::int32_t>)(regions, k_MaxPaletteRegions)) * k_PaletteRegionBytes };
+        return (std::min<std::size_t>)(used, k_PaletteMatricesOffset);
+    }
+
+    // Whether a palette has the header of a layout in the bytes the engine reads.
+    auto IsSameHeader(std::span<const std::uint8_t> header, std::span<const std::uint8_t> palette) -> bool
+    {
+        const std::size_t used{ UsedHeaderBytes(header) };
+        return used > 0 && palette.size() >= k_PaletteMatricesOffset && UsedHeaderBytes(palette) == used && std::memcmp(header.data(), palette.data(), used) == 0;
+    }
+
     auto ReadRanges(std::span<const std::uint8_t> header) -> std::vector<MatrixRange>
     {
         std::vector<MatrixRange> ranges{};
@@ -476,7 +500,60 @@ namespace Engine::Render::DrawCapture::System
     auto FitsSkinLayout(const GhostSkinLayout& layout, std::span<const std::uint8_t> palette) -> bool
     {
         return layout.IsValid && layout.Header.size() == k_PaletteMatricesOffset && palette.size() >= k_PaletteMatricesOffset + (static_cast<std::size_t>(layout.Matrices) * k_PaletteMatrixBytes) &&
-            CountPaletteMatrices(palette) == layout.Matrices && std::memcmp(layout.Header.data(), palette.data(), layout.Header.size()) == 0;
+            CountPaletteMatrices(palette) == layout.Matrices && IsSameHeader(layout.Header, palette);
+    }
+
+    auto FindSkinHeader(std::span<const GhostSkinEntry> entries, std::span<const std::uint8_t> palette) -> std::size_t
+    {
+        if (palette.size() < k_PaletteMatricesOffset) return k_NoSkinLayout;
+
+        const std::uint32_t matrices{ CountPaletteMatrices(palette) };
+        for (std::size_t index{ 0 }; index < entries.size(); ++index)
+        {
+            const GhostSkinLayout& layout{ entries[index].Layout };
+            if (layout.Header.size() == k_PaletteMatricesOffset && layout.Matrices == matrices && IsSameHeader(layout.Header, palette)) return index;
+        }
+        return k_NoSkinLayout;
+    }
+
+    auto FindSkinLayout(std::span<const GhostSkinEntry> entries, std::span<const std::uint8_t> palette) -> std::size_t
+    {
+        for (std::size_t index{ 0 }; index < entries.size(); ++index)
+        {
+            if (FitsSkinLayout(entries[index].Layout, palette)) return index;
+        }
+        return k_NoSkinLayout;
+    }
+
+    auto DescribeSkinLayouts(std::span<const GhostSkinEntry> entries) -> std::string
+    {
+        std::string text{};
+        std::vector<MatrixRange> first{};
+        for (std::size_t index{ 0 }; index < entries.size(); ++index)
+        {
+            const GhostSkinEntry& entry{ entries[index] };
+            const std::vector<MatrixRange> ranges{ ReadRanges(entry.Layout.Header) };
+            if (index == 0) first = ranges;
+
+            std::string pairs{};
+            std::size_t shown{ 0 };
+            for (std::size_t range{ 0 }; range < ranges.size(); ++range)
+            {
+                const bool isDifferent{ index > 0 && (range >= first.size() || ranges[range].First != first[range].First || ranges[range].Count != first[range].Count) };
+                if (ranges.size() > k_ShortRegionList && !isDifferent) continue;
+                if (shown++ == k_MaxDescribedRegions)
+                {
+                    pairs += " ...";
+                    break;
+                }
+                pairs += std::format("{}{}:({},{})", pairs.empty() ? "" : " ", range, ranges[range].First, ranges[range].Count);
+            }
+
+            const char* state{ entry.Layout.IsValid ? "ok" : (entry.Layout.Pending.empty() ? "invalid" : "deducing") };
+            text += std::format("{}layout {}: {} matrices, {} regions{}, {}, {} groups", text.empty() ? "" : "; ", index, entry.Layout.Matrices, ranges.size(),
+                pairs.empty() ? std::string{} : std::format(" [{}]", pairs), state, entry.Groups);
+        }
+        return text;
     }
 
     auto BuildMemberPalette(const GhostSkinLayout& layout, std::span<const BoneMatrix> nodes, std::span<const std::uint8_t> lead, std::size_t offset, std::vector<std::uint8_t>& output) -> bool
@@ -550,8 +627,7 @@ namespace Engine::Render::DrawCapture::System
     {
         const std::uint32_t matrices{ CountPaletteMatrices(palette) };
         const bool isArmed{ !layout.Header.empty() };
-        const bool isSame{ isArmed && layout.Matrices == matrices && layout.NodeCount == nodes.size() && palette.size() >= k_PaletteMatricesOffset &&
-            std::memcmp(layout.Header.data(), palette.data(), layout.Header.size()) == 0 };
+        const bool isSame{ isArmed && layout.Matrices == matrices && layout.NodeCount == nodes.size() && IsSameHeader(layout.Header, palette) };
         if (!isSame)
         {
             // note: A layout that was not valid is deduced again with each object, the nodes of a pose that did not tell the matrices apart may do it in the next.

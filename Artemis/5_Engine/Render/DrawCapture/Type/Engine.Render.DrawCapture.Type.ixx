@@ -748,6 +748,9 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint32_t k_SkinArmsPerFrame{ 4 };
     // The frames a layout that is not valid for a reason that more poses do not change waits before it is deduced again.
     inline constexpr std::uint32_t k_SkinRetryFrames{ 30 };
+    // GR7: the most layouts (one per header of the palette) a definition keeps, and the index that says none.
+    inline constexpr std::size_t k_MaxSkinLayouts{ 8 };
+    inline constexpr std::size_t k_NoSkinLayout{ (std::numeric_limits<std::size_t>::max)() };
 
     // What of the palette of a definition does not change from one object to the next: the header as the engine wrote it, the node of each matrix and the inverse
     // matrices of the model. A layout that is not valid keeps the reason, and the definition stays with the engine.
@@ -770,6 +773,15 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<std::uint8_t> Header{};
         std::vector<std::uint8_t> Nodes{};
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Inverses{};
+    };
+
+    // GR7: one layout of a definition with what the theater keeps beside it: the frame before which a layout that is not valid is not deduced again (GR6 B) and
+    // the groups of the window that were built from it.
+    struct GhostSkinEntry
+    {
+        GhostSkinLayout Layout{};
+        std::uint32_t RetryFrame{ 0 };
+        std::uint32_t Groups{ 0 };
     };
 
     // How a palette rebuilt from the nodes of an object compares with the one of the engine: the matrices that agree and the largest difference of a number of the
@@ -1116,14 +1128,12 @@ export namespace Engine::Render::DrawCapture::Type
     {
         std::uint32_t ModeTag{ 0 };
         ModeLayout Mode{};
-        GhostSkinLayout Skin{};
+        // GR7: one layout per header of the palette (the engine writes another one when it picks another mesh for a region), at most k_MaxSkinLayouts. A valid layout
+        // is never replaced, and a header that comes when the list is full is left to the engine (SkinsRefused, the groups of the window).
+        std::vector<GhostSkinEntry> Skins{};
+        std::uint32_t SkinsRefused{ 0 };
         const EntryTemplate* Template{ nullptr };
         TheaterModelState State{ TheaterModelState::Unresolved };
-        // GR6 B: the frame before which a layout that is not valid is not deduced again.
-        std::uint32_t SkinRetryFrame{ 0 };
-        // GR6 B fix 2: the layout being deduced from objects that the valid one does not fit (another header). A valid layout is never lost to it: it replaces it only
-        // when it is valid itself.
-        GhostSkinLayout Candidate{};
     };
 
     // What the last count of the ghost objects found, for the panel: the ghosts and their objects, the objects with no render model or no template in this match,

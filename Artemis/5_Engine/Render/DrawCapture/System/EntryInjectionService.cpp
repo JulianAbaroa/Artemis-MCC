@@ -32,6 +32,7 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostGroupAction;
     using Engine::Render::DrawCapture::Type::GhostPlanGroup;
     using Engine::Render::DrawCapture::Type::GhostPlanSlot;
+    using Engine::Render::DrawCapture::Type::GhostSkinEntry;
     using Engine::Render::DrawCapture::Type::GhostSkinLayout;
     using Engine::Render::DrawCapture::Type::GhostSlotState;
     using Engine::Render::DrawCapture::Type::InstanceGroupKey;
@@ -150,6 +151,8 @@ namespace
     using Engine::Render::DrawCapture::Type::k_PaletteMatrixBytes;
     using Engine::Render::DrawCapture::Type::k_SkinArmsPerFrame;
     using Engine::Render::DrawCapture::Type::k_SkinChecksPerDefinition;
+    using Engine::Render::DrawCapture::Type::k_MaxSkinLayouts;
+    using Engine::Render::DrawCapture::Type::k_NoSkinLayout;
     using Engine::Render::DrawCapture::Type::k_SkinRetryFrames;
     using Engine::Render::DrawCapture::Type::k_PaletteOffsetRva;
     using Engine::Render::DrawCapture::Type::k_PalettePeakRva;
@@ -630,6 +633,18 @@ namespace Engine::Render::DrawCapture::System
             m_Log.Message("[EntryInjectionService] INFO: Own palettes of the ghost objects in this window: definition {:08X}: {} of {} matrices matched to nodes, max error {:.2e} (rotation) "
                 "{:.2e} wu (position), layout {}, {} objects checked, {} layouts armed again.", definition, report.Matched, report.Matrices, report.RotationError, report.PositionError,
                 report.IsValid ? std::format("ok{}", EntryInjectionService::FormatAmbiguity(report)) : std::format("invalid ({})", report.Reason), report.Objects, report.Rebuilds);
+
+            // GR7: the headers the definition kept in this window, which groups were built from each and how many were refused for a full list.
+            const auto found{ m_TheaterModels.find(definition) };
+            if (found == m_TheaterModels.end()) continue;
+
+            TheaterModel& model{ found->second };
+            const auto valid{ std::ranges::count_if(model.Skins, [](const GhostSkinEntry& entry) { return entry.Layout.IsValid; }) };
+            m_Log.Message("[EntryInjectionService] INFO: Own palette headers of definition {:08X} in this window: {} layouts ({} valid, {} deducing){}: {}; {} groups refused for a full list.",
+                definition, model.Skins.size(), valid, std::ranges::count_if(model.Skins, [](const GhostSkinEntry& entry) { return !entry.Layout.Pending.empty(); }),
+                model.Skins.size() >= k_MaxSkinLayouts ? ", layouts full" : "", DescribeSkinLayouts(model.Skins), model.SkinsRefused);
+            for (GhostSkinEntry& entry : model.Skins) entry.Groups = 0;
+            model.SkinsRefused = 0;
         }
         m_SkinReports.clear();
     }
@@ -667,12 +682,17 @@ namespace Engine::Render::DrawCapture::System
             const auto found{ m_SkinReports.find(object.DefinitionTag) };
             const bool isChecking{ isLogging && (found == m_SkinReports.end() || found->second.Objects < k_SkinChecksPerDefinition) };
 
-            // A layout that is not valid is deduced from this object, or refined with its pose when only some matrices are still ambiguous. One that is valid is
-            // armed again only when the palette of the engine is not the one it is for.
-            // A valid layout is never lost to an object it does not fit (another header): that object is deduced into a candidate, which replaces it only when valid.
-            const bool isTrial{ model.Skin.IsValid && !FitsSkinLayout(model.Skin, bytes) };
-            GhostSkinLayout& layout{ isTrial ? model.Candidate : model.Skin };
-            const bool isArming{ isTrial || (!model.Skin.IsValid && (!model.Skin.Pending.empty() || m_Frame >= model.SkinRetryFrame)) };
+            // GR7: each header of the palette has its own layout. The one of this object's header that is not valid is deduced from it, or refined with its pose
+            // when only some matrices are still ambiguous. A header with no layout gets a new one while the list is not full, and a valid layout is never replaced.
+            std::size_t index{ FindSkinHeader(model.Skins, bytes) };
+            const bool isNew{ index == k_NoSkinLayout };
+            if (isNew && model.Skins.size() >= k_MaxSkinLayouts)
+            {
+                ++model.SkinsRefused;
+                continue;
+            }
+
+            const bool isArming{ isNew || (!model.Skins[index].Layout.IsValid && (!model.Skins[index].Layout.Pending.empty() || m_Frame >= model.Skins[index].RetryFrame)) };
             if (!isChecking && !isArming) continue;
 
             const auto count{ std::ranges::find(armed, object.DefinitionTag, &std::pair<std::uint32_t, std::uint32_t>::first) };
@@ -681,14 +701,18 @@ namespace Engine::Render::DrawCapture::System
             if (count == armed.end()) armed.emplace_back(object.DefinitionTag, 1u);
             else ++count->second;
 
-            GhostSkinReport scratch{};
-            CheckGhostSkin(layout, model.Mode, object.Nodes, bytes, isChecking ? m_SkinReports[object.DefinitionTag] : scratch);
-            if (isTrial && model.Candidate.IsValid)
+            if (isNew)
             {
-                model.Skin = std::move(model.Candidate);
-                model.Candidate = GhostSkinLayout{};
+                model.Skins.emplace_back();
+                index = model.Skins.size() - 1;
             }
-            if (!model.Skin.IsValid && model.Skin.Pending.empty()) model.SkinRetryFrame = m_Frame + k_SkinRetryFrames;
+
+            GhostSkinEntry& entry{ model.Skins[index] };
+            GhostSkinReport scratch{};
+            CheckGhostSkin(entry.Layout, model.Mode, object.Nodes, bytes, isChecking ? m_SkinReports[object.DefinitionTag] : scratch);
+            // note: A deduction that failed before it read the header has no header to find it by, so it is not kept and the next object tries again.
+            if (isNew && entry.Layout.Header.empty()) model.Skins.pop_back();
+            else if (!entry.Layout.IsValid && entry.Layout.Pending.empty()) entry.RetryFrame = m_Frame + k_SkinRetryFrames;
         }
     }
 
@@ -1826,7 +1850,8 @@ namespace Engine::Render::DrawCapture::System
         GhostInstancing::BuildPlan(m_FramePlan, [&](std::uint32_t tag) { return m_GhostInstancing.GetState(tag); });
         GhostInstancing::MarkNodeGroups(m_FramePlan, [&](std::uint32_t tag)
         {
-            const bool isValid{ this->ResolveTheaterModel(tag).Skin.IsValid };
+            const std::vector<GhostSkinEntry>& skins{ this->ResolveTheaterModel(tag).Skins };
+            const bool isValid{ std::ranges::any_of(skins, [](const GhostSkinEntry& entry) { return entry.Layout.IsValid; }) };
             if (!isValid) ++m_PrepareReports[tag].NoLayout;
             return isValid;
         });
@@ -1855,14 +1880,15 @@ namespace Engine::Render::DrawCapture::System
 
             // The first object is the group: its entry must have been built, with the palette the layout is for.
             const std::uint32_t lead{ group.Slots.front() };
-            const TheaterModel& model{ this->ResolveTheaterModel(m_FakeTags[lead]) };
+            TheaterModel& model{ this->ResolveTheaterModel(m_FakeTags[lead]) };
             const FakePalette& palette{ m_FakePalettes[lead] };
             std::uintptr_t renderState{ 0 };
             std::memcpy(&renderState, m_FakeEntries.data() + static_cast<std::size_t>(lead) * k_RenderEntryStride + k_EntryRenderStateOffset, sizeof(renderState));
 
             const std::uint32_t index{ palette.First & k_PaletteIndexMask };
-            const bool isFit{ renderState != 0 && palette.First != k_NoPalette && palette.Second == k_NoPalette && index >= palette.Base && index - palette.Base < palette.Bytes.size() &&
-                FitsSkinLayout(model.Skin, std::span<const std::uint8_t>{ palette.Bytes }.subspan(index - palette.Base)) };
+            const bool isPalette{ renderState != 0 && palette.First != k_NoPalette && palette.Second == k_NoPalette && index >= palette.Base && index - palette.Base < palette.Bytes.size() };
+            const std::size_t skin{ isPalette ? FindSkinLayout(model.Skins, std::span<const std::uint8_t>{ palette.Bytes }.subspan(index - palette.Base)) : k_NoSkinLayout };
+            const bool isFit{ skin != k_NoSkinLayout };
             GhostPrepareReport& report{ m_PrepareReports[m_FakeTags[lead]] };
             if (!isFit && m_IsHidden[lead] != 0)
             {
@@ -1883,9 +1909,10 @@ namespace Engine::Render::DrawCapture::System
                 continue;
             }
 
+            ++model.Skins[skin].Groups;
             for (std::size_t member{ 1 }; member < group.Slots.size(); ++member)
             {
-                tasks.push_back(Task{ .Slot = group.Slots[member], .Layout = &model.Skin, .Lead = palette.Bytes, .Offset = index - palette.Base });
+                tasks.push_back(Task{ .Slot = group.Slots[member], .Layout = &model.Skins[skin].Layout, .Lead = palette.Bytes, .Offset = index - palette.Base });
             }
         }
 

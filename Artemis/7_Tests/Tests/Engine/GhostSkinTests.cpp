@@ -19,14 +19,20 @@ namespace
     using Engine::Render::DrawCapture::System::CompareSkinPalette;
     using Engine::Render::DrawCapture::System::CountPaletteMatrices;
     using Engine::Render::DrawCapture::System::DeduceSkinLayout;
+    using Engine::Render::DrawCapture::System::DescribeSkinLayouts;
+    using Engine::Render::DrawCapture::System::FindSkinHeader;
+    using Engine::Render::DrawCapture::System::FindSkinLayout;
     using Engine::Render::DrawCapture::System::FitsSkinLayout;
     using Engine::Render::DrawCapture::System::RefineSkinLayout;
     using Engine::Render::DrawCapture::Type::GhostSkinCheck;
+    using Engine::Render::DrawCapture::Type::GhostSkinEntry;
     using Engine::Render::DrawCapture::Type::GhostSkinLayout;
     using Engine::Render::DrawCapture::Type::GhostSkinReport;
     using Engine::Render::DrawCapture::Type::ModeLayout;
     using Engine::Render::DrawCapture::Type::ModeShape;
     using Engine::Render::DrawCapture::Type::ModeStatus;
+    using Engine::Render::DrawCapture::Type::k_MaxSkinLayouts;
+    using Engine::Render::DrawCapture::Type::k_NoSkinLayout;
     using Engine::Render::DrawCapture::Type::k_SkinAmbiguityChecks;
 
     constexpr std::size_t k_Header{ 0x48 };
@@ -419,26 +425,125 @@ TEST(GhostSkinTests, ThePaletteOfAnObjectOfAGroupKeepsTheBytesAroundThePaletteOf
     EXPECT_FALSE(BuildMemberPalette(layout, second, lead, 5, built));
 }
 
-TEST(GhostSkinTests, AValidLayoutSurvivesAnObjectItDoesNotFitAndACandidateReplacesItOnlyWhenValid)
+namespace
+{
+    // What ArmSkins does with the first object of a group: the layout of its header, a new one while the list is not full, else none.
+    auto ArmLayout(std::vector<GhostSkinEntry>& skins, const ModeLayout& mode, const std::vector<BoneMatrix>& nodes, const std::vector<std::uint8_t>& palette) -> std::size_t
+    {
+        std::size_t index{ FindSkinHeader(skins, palette) };
+        if (index == k_NoSkinLayout)
+        {
+            if (skins.size() >= k_MaxSkinLayouts) return k_NoSkinLayout;
+            skins.emplace_back();
+            index = skins.size() - 1;
+        }
+
+        GhostSkinReport report{};
+        CheckGhostSkin(skins[index].Layout, mode, nodes, palette, report);
+        return index;
+    }
+}
+
+TEST(GhostSkinTests, TwoHeadersOfOneDefinitionKeepTheirOwnValidLayoutAndEachPaletteFindsIt)
 {
     const std::vector<BoneMatrix> inverses{ Identity(), Moved(-1, 0, 0), Moved(0, -2, 0) };
     const ModeLayout mode{ PlainMode(inverses, false, { { 0, 1, 2 } }) };
     const std::vector<std::uint8_t> header{ Header({ { 0, 3 } }) };
     const std::vector<std::uint8_t> other{ Header({ { 0, 2 }, { 2, 1 } }) };
     const std::vector<BoneMatrix> nodes{ Moved(1, 0, 0), Quarter(0, 1, 0), Moved(0, 3, 0) };
+    const std::vector<std::uint8_t> first{ Palette(header, nodes, inverses, { 0, 1, 2 }) };
+    const std::vector<std::uint8_t> second{ Palette(other, nodes, inverses, { 0, 1, 2 }) };
 
-    GhostSkinReport report{};
-    GhostSkinLayout layout{};
-    CheckGhostSkin(layout, mode, nodes, Palette(header, nodes, inverses, { 0, 1, 2 }), report);
-    ASSERT_TRUE(layout.IsValid) << layout.Reason;
+    std::vector<GhostSkinEntry> skins{};
+    EXPECT_EQ(FindSkinLayout(skins, first), k_NoSkinLayout);
+    EXPECT_EQ(ArmLayout(skins, mode, nodes, first), 0u);
+    EXPECT_EQ(ArmLayout(skins, mode, nodes, second), 1u);
+    ASSERT_EQ(skins.size(), 2u);
+    EXPECT_TRUE(skins[0].Layout.IsValid);
+    EXPECT_TRUE(skins[1].Layout.IsValid);
+    EXPECT_EQ(skins[0].Layout.Header, header);
+    EXPECT_EQ(skins[1].Layout.Header, other);
+    EXPECT_EQ(FindSkinLayout(skins, first), 0u);
+    EXPECT_EQ(FindSkinLayout(skins, second), 1u);
+    EXPECT_EQ(FindSkinHeader(skins, second), 1u);
 
-    // What ArmSkins does with an object the layout does not fit: it works on a candidate, the layout stays as it was.
-    const std::vector<std::uint8_t> strange{ Palette(other, nodes, inverses, { 0, 1, 2 }) };
-    ASSERT_FALSE(FitsSkinLayout(layout, strange));
-    GhostSkinLayout candidate{};
-    GhostSkinReport trial{};
-    CheckGhostSkin(candidate, mode, nodes, strange, trial);
-    EXPECT_TRUE(layout.IsValid);
-    EXPECT_TRUE(FitsSkinLayout(layout, Palette(header, nodes, inverses, { 0, 1, 2 })));
-    EXPECT_EQ(candidate.Header, other);
+    // The same header again finds its layout and adds none.
+    EXPECT_EQ(ArmLayout(skins, mode, nodes, first), 0u);
+    EXPECT_EQ(skins.size(), 2u);
+    EXPECT_FALSE(DescribeSkinLayouts(skins).empty());
+}
+
+TEST(GhostSkinTests, AValidLayoutIsNotLostWhenAnotherHeaderComesWhoseDeductionIsNotValid)
+{
+    const std::vector<BoneMatrix> inverses{ Identity(), Moved(-1, 0, 0), Moved(0, -2, 0) };
+    const ModeLayout mode{ PlainMode(inverses, false, { { 0, 1, 2 } }) };
+    const std::vector<std::uint8_t> header{ Header({ { 0, 3 } }) };
+    const std::vector<std::uint8_t> other{ Header({ { 0, 2 }, { 2, 1 } }) };
+    const std::vector<BoneMatrix> nodes{ Moved(1, 0, 0), Quarter(0, 1, 0), Moved(0, 3, 0) };
+    const std::vector<std::uint8_t> first{ Palette(header, nodes, inverses, { 0, 1, 2 }) };
+
+    std::vector<GhostSkinEntry> skins{};
+    ASSERT_EQ(ArmLayout(skins, mode, nodes, first), 0u);
+    ASSERT_TRUE(skins[0].Layout.IsValid);
+
+    // A palette of another header whose matrices are the skin matrix of no node: its layout is not valid, the first one stays and still fits.
+    std::vector<std::uint8_t> strange{ Palette(other, nodes, inverses, { 0, 1, 2 }) };
+    const float wrong{ 123.0f };
+    std::memcpy(strange.data() + k_Header + 4, &wrong, sizeof(wrong));
+    EXPECT_EQ(ArmLayout(skins, mode, nodes, strange), 1u);
+    ASSERT_EQ(skins.size(), 2u);
+    EXPECT_FALSE(skins[1].Layout.IsValid);
+    EXPECT_TRUE(skins[0].Layout.IsValid);
+    EXPECT_EQ(FindSkinLayout(skins, first), 0u);
+    EXPECT_EQ(FindSkinLayout(skins, strange), k_NoSkinLayout);
+    EXPECT_EQ(FindSkinHeader(skins, strange), 1u);
+}
+
+TEST(GhostSkinTests, AFullListTakesNoNewHeaderAndTheSearchFindsNone)
+{
+    const std::vector<BoneMatrix> inverses{ Identity(), Moved(-1, 0, 0), Moved(0, -2, 0) };
+    const ModeLayout mode{ PlainMode(inverses, false, { { 0, 1, 2 } }) };
+    const std::vector<BoneMatrix> nodes{ Moved(1, 0, 0), Quarter(0, 1, 0), Moved(0, 3, 0) };
+
+    // Headers with another count of regions (the regions past the first are empty): the same matrices, another header each.
+    std::vector<GhostSkinEntry> skins{};
+    for (std::int16_t start{ 0 }; start < static_cast<std::int16_t>(k_MaxSkinLayouts); ++start)
+    {
+        std::vector<std::uint8_t> header{ Header({ { 0, 3 } }) };
+        header[2] = static_cast<std::uint8_t>(start + 1);
+        ASSERT_EQ(ArmLayout(skins, mode, nodes, Palette(header, nodes, inverses, { 0, 1, 2 })), static_cast<std::size_t>(start));
+    }
+    ASSERT_EQ(skins.size(), k_MaxSkinLayouts);
+    for (const GhostSkinEntry& entry : skins) EXPECT_TRUE(entry.Layout.IsValid);
+
+    std::vector<std::uint8_t> extraHeader{ Header({ { 0, 3 } }) };
+    extraHeader[2] = 0x7F;
+    const std::vector<std::uint8_t> extra{ Palette(extraHeader, nodes, inverses, { 0, 1, 2 }) };
+    EXPECT_EQ(FindSkinHeader(skins, extra), k_NoSkinLayout);
+    EXPECT_EQ(ArmLayout(skins, mode, nodes, extra), k_NoSkinLayout);
+    EXPECT_EQ(FindSkinLayout(skins, extra), k_NoSkinLayout);
+    EXPECT_EQ(skins.size(), k_MaxSkinLayouts);
+}
+
+
+TEST(GhostSkinTests, TheBytesOfAHeaderAfterItsLastRegionDoNotMakeAnotherLayout)
+{
+    const std::vector<BoneMatrix> inverses{ Identity(), Moved(-1, 0, 0), Moved(0, -2, 0) };
+    const ModeLayout mode{ PlainMode(inverses, false, { { 0, 1, 2 } }) };
+    const std::vector<BoneMatrix> nodes{ Moved(1, 0, 0), Quarter(0, 1, 0), Moved(0, 3, 0) };
+    const std::vector<std::uint8_t> header{ Header({ { 0, 3 } }) };
+    std::vector<std::uint8_t> stale{ header };
+    stale[k_Header - 1] = 0x5A;
+    stale[k_Header - 6] = 0x11;
+
+    std::vector<GhostSkinEntry> skins{};
+    ASSERT_EQ(ArmLayout(skins, mode, nodes, Palette(header, nodes, inverses, { 0, 1, 2 })), 0u);
+    ASSERT_TRUE(skins[0].Layout.IsValid);
+
+    // The engine reads the pairs up to its count of regions: what the cache left after them is the same header.
+    const std::vector<std::uint8_t> other{ Palette(stale, nodes, inverses, { 0, 1, 2 }) };
+    EXPECT_EQ(FindSkinHeader(skins, other), 0u);
+    EXPECT_EQ(FindSkinLayout(skins, other), 0u);
+    EXPECT_EQ(ArmLayout(skins, mode, nodes, other), 0u);
+    EXPECT_EQ(skins.size(), 1u);
 }

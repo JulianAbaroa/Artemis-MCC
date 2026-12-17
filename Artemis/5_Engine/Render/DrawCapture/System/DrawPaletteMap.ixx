@@ -47,6 +47,17 @@ export namespace Engine::Render::DrawCapture::System
     // return: Whether the palette is the one the layout is for: a valid layout, the same header and the same matrices.
     auto FitsSkinLayout(const Engine::Render::DrawCapture::Type::GhostSkinLayout& layout, std::span<const std::uint8_t> palette) -> bool;
 
+    // GR7: the layouts of a definition, one per header of the palette.
+    // return: The index of the first layout that has the header and the number of matrices of the palette, valid or not (k_NoSkinLayout when none has).
+    auto FindSkinHeader(std::span<const Engine::Render::DrawCapture::Type::GhostSkinEntry> entries, std::span<const std::uint8_t> palette) -> std::size_t;
+
+    // return: The index of the valid layout the palette fits (k_NoSkinLayout when none does).
+    auto FindSkinLayout(std::span<const Engine::Render::DrawCapture::Type::GhostSkinEntry> entries, std::span<const std::uint8_t> palette) -> std::size_t;
+
+    // return: One short text of the headers the layouts keep, for the log: for each, the matrices, the regions (all the (first, count) pairs when they are few, else
+    // only those that differ from the first layout), its state and the groups built from it.
+    auto DescribeSkinLayouts(std::span<const Engine::Render::DrawCapture::Type::GhostSkinEntry> entries) -> std::string;
+
     // GR6 B: the bytes of the palette of an object of an instanced group, which the engine did not prepare: the bytes of the first object of its group (lead), the
     // palette that starts at offset in them rebuilt from the nodes of this object. What is outside the palette (before and after it) is the one of the first object.
     // return: Whether it was built, false when the layout is not valid, the bytes do not hold the palette or the nodes do not fit.
