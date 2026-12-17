@@ -600,9 +600,9 @@ namespace Engine::Render::DrawCapture::System
         {
             m_Log.Message("[EntryInjectionService] INFO: Ghost objects of definition {:08X} in this window: {} prepared by the engine ({} built, {} not visible, {} refused, {} waiting for the "
                 "object messaging queue), {} palettes built from nodes in {} groups; groups left to the engine: {} with no valid layout, {} with a first object that has no entry, {} with a "
-                "second palette, {} whose palette does not fit the layout ({} objects prepared by the engine for it), {} with a first object chosen among those that hold a block.",
+                "second palette, {} whose palette does not fit the layout ({} objects prepared by the engine for it), {} with a first object chosen among those that hold a block; {} groups hidden with their first object ({} objects not prepared).",
                 definition, report.Prepared, report.Built, report.Hidden, report.Refused, report.Waiting, report.NodePalettes, report.NodeGroups, report.NoLayout, report.NoEntry,
-                report.SecondPalette, report.NoFit, report.DemotedObjects, report.LeadsChanged);
+                report.SecondPalette, report.NoFit, report.DemotedObjects, report.LeadsChanged, report.HiddenGroups, report.HiddenObjects);
         }
         m_PrepareReports.clear();
     }
@@ -653,7 +653,10 @@ namespace Engine::Render::DrawCapture::System
 
             // A layout that is not valid is deduced from this object, or refined with its pose when only some matrices are still ambiguous. One that is valid is
             // armed again only when the palette of the engine is not the one it is for.
-            const bool isArming{ model.Skin.IsValid ? !FitsSkinLayout(model.Skin, bytes) : (!model.Skin.Pending.empty() || m_Frame >= model.SkinRetryFrame) };
+            // A valid layout is never lost to an object it does not fit (another header): that object is deduced into a candidate, which replaces it only when valid.
+            const bool isTrial{ model.Skin.IsValid && !FitsSkinLayout(model.Skin, bytes) };
+            GhostSkinLayout& layout{ isTrial ? model.Candidate : model.Skin };
+            const bool isArming{ isTrial || (!model.Skin.IsValid && (!model.Skin.Pending.empty() || m_Frame >= model.SkinRetryFrame)) };
             if (!isChecking && !isArming) continue;
 
             const auto count{ std::ranges::find(armed, object.DefinitionTag, &std::pair<std::uint32_t, std::uint32_t>::first) };
@@ -663,7 +666,12 @@ namespace Engine::Render::DrawCapture::System
             else ++count->second;
 
             GhostSkinReport scratch{};
-            CheckGhostSkin(model.Skin, model.Mode, object.Nodes, bytes, isChecking ? m_SkinReports[object.DefinitionTag] : scratch);
+            CheckGhostSkin(layout, model.Mode, object.Nodes, bytes, isChecking ? m_SkinReports[object.DefinitionTag] : scratch);
+            if (isTrial && model.Candidate.IsValid)
+            {
+                model.Skin = std::move(model.Candidate);
+                model.Candidate = GhostSkinLayout{};
+            }
             if (!model.Skin.IsValid && model.Skin.Pending.empty()) model.SkinRetryFrame = m_Frame + k_SkinRetryFrames;
         }
     }
@@ -1375,6 +1383,7 @@ namespace Engine::Render::DrawCapture::System
         std::vector<std::uint8_t> isReused(objects.size(), 0);
         m_NodeBuilt.assign(objects.size(), 0);
         m_IsKept.assign(objects.size(), 0);
+        m_IsHidden.assign(objects.size(), 0);
         for (std::uint32_t slot{ 0 }; slot < objects.size(); ++slot)
         {
             if (!objects[slot]->Nodes.empty())
@@ -1440,9 +1449,13 @@ namespace Engine::Render::DrawCapture::System
 
             for (std::size_t index{ 1 }; index < group.Slots.size(); ++index) isMember[group.Slots[index]] = 1;
         }
+        // The other objects of a group of Instance that the engine prepares whole wait for its first object: when the engine sees that one as not visible, the group is
+        // not visible (same definition, cell and level) and its other objects are not prepared in this frame.
+        std::vector<std::uint8_t> isDeferred(objects.size(), 0);
+        GhostInstancing::MarkDeferred(m_FramePlan, isDeferred);
         for (std::uint32_t slot{ 0 }; slot < objects.size(); ++slot)
         {
-            if (isEligible[slot] != 0 && isReused[slot] == 0 && isMember[slot] == 0 && this->BuildFakeObject(slot, *objects[slot])) slots.push_back(slot);
+            if (isEligible[slot] != 0 && isReused[slot] == 0 && isMember[slot] == 0 && isDeferred[slot] == 0 && this->BuildFakeObject(slot, *objects[slot])) slots.push_back(slot);
         }
 
         const steady_clock::time_point engineStart{ steady_clock::now() };
@@ -1509,6 +1522,7 @@ namespace Engine::Render::DrawCapture::System
             {
                 ++hidden;
                 ++outcome.Hidden;
+                m_IsHidden[slot] = 1;
                 return true;
             }
 
@@ -1528,6 +1542,29 @@ namespace Engine::Render::DrawCapture::System
         for (const std::uint32_t slot : slots)
         {
             if (!prepareSlot(slot)) break;
+        }
+
+        for (const GhostPlanGroup& group : m_FramePlan.Groups)
+        {
+            if (m_IsFakeObjectFaulted) break;
+            if (group.IsFromNodes || group.Action != GhostGroupAction::Instance || group.Slots.size() < 2) continue;
+
+            GhostPrepareReport& report{ m_PrepareReports[m_FakeTags[group.Slots.front()]] };
+            if (m_IsHidden[group.Slots.front()] != 0)
+            {
+                ++report.HiddenGroups;
+                for (std::size_t index{ 1 }; index < group.Slots.size(); ++index) report.HiddenObjects += isDeferred[group.Slots[index]] != 0 && isReused[group.Slots[index]] == 0 ? 1u : 0u;
+                continue;
+            }
+
+            for (std::size_t index{ 1 }; index < group.Slots.size(); ++index)
+            {
+                const std::uint32_t slot{ group.Slots[index] };
+                if (isReused[slot] != 0 || !this->BuildFakeObject(slot, *objects[slot])) continue;
+
+                slots.push_back(slot);
+                if (!prepareSlot(slot)) break;
+            }
         }
 
         // The objects of the groups prepared from nodes take their palette from their nodes. A group whose first object did not come out right is prepared by the
@@ -1803,6 +1840,14 @@ namespace Engine::Render::DrawCapture::System
             const bool isFit{ renderState != 0 && palette.First != k_NoPalette && palette.Second == k_NoPalette && index >= palette.Base && index - palette.Base < palette.Bytes.size() &&
                 FitsSkinLayout(model.Skin, std::span<const std::uint8_t>{ palette.Bytes }.subspan(index - palette.Base)) };
             GhostPrepareReport& report{ m_PrepareReports[m_FakeTags[lead]] };
+            if (!isFit && m_IsHidden[lead] != 0)
+            {
+                // The engine sees the first object as not visible: the group is not visible and its objects are not prepared.
+                ++report.HiddenGroups;
+                report.HiddenObjects += static_cast<std::uint32_t>(group.Slots.size() - 1);
+                group.IsFromNodes = false;
+                continue;
+            }
             if (!isFit)
             {
                 if (renderState == 0) ++report.NoEntry;

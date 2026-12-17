@@ -382,6 +382,8 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<std::uint8_t> m_NodeBuilt{};
         // GR6 B fix: the objects the engine prepared in this frame and kept a palette of (a refused, hidden or waiting one keeps the palette of an earlier frame).
         std::vector<std::uint8_t> m_IsKept{};
+        // GR6 B fix 2: the objects the engine saw as not visible in this frame.
+        std::vector<std::uint8_t> m_IsHidden{};
         std::map<std::uint32_t, GhostPrepareReport> m_PrepareReports{};
         // The decision of the list compared with a later camera, summed in the window (see LogPlanDifference).
         GhostPlanDifference m_PlanDifference{};

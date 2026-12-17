@@ -809,3 +809,18 @@ TEST(GhostInstancingTests, TheEngineStartsAGroupFromNodesWithAnObjectThatAlready
     EXPECT_EQ(GhostInstancing::ChooseLeads(plan, [](std::uint32_t) { return false; }), 0u);
     EXPECT_EQ(plan.Groups[0].Slots.front(), 2u);
 }
+
+TEST(GhostInstancingTests, ThePartsOfAGroupThatTheEngineWouldPrepareWholeWaitForItsFirstObject)
+{
+    GhostFramePlan plan{};
+    plan.IsInstancing = true;
+    plan.Slots = { MakePlanSlot(0, true, true, 0xA, 0, 0), MakePlanSlot(1, true, true, 0xA, 0, 0), MakePlanSlot(2, true, true, 0xA, 0, 0), MakePlanSlot(3, true, true, 0xB, 0, 0),
+        MakePlanSlot(4, true, true, 0xB, 0, 0), MakePlanSlot(5, true, true, 0xC, 0, 0) };
+    GhostInstancing::BuildPlan(plan, [](std::uint32_t) { return InstanceTagState::Works; });
+    GhostInstancing::MarkNodeGroups(plan, [](std::uint32_t tag) { return tag == 0xB; });
+
+    // A is prepared whole (its first object, slot 0, goes first), B from nodes (no deferral), C is alone.
+    std::vector<std::uint8_t> isDeferred(6, 0);
+    EXPECT_EQ(GhostInstancing::MarkDeferred(plan, isDeferred), 2u);
+    EXPECT_EQ(isDeferred, (std::vector<std::uint8_t>{ 0, 1, 1, 0, 0, 0 }));
+}

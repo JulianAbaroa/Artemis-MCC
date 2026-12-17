@@ -541,12 +541,30 @@ namespace Engine::Render::DrawCapture::System
         }
     }
 
+    auto GhostInstancing::MarkDeferred(const GhostFramePlan& plan, std::span<std::uint8_t> isDeferred) -> std::uint32_t
+    {
+        std::uint32_t marked{ 0 };
+        for (const GhostPlanGroup& group : plan.Groups)
+        {
+            if (group.IsFromNodes || group.Action != GhostGroupAction::Instance) continue;
+
+            for (std::size_t index{ 1 }; index < group.Slots.size(); ++index)
+            {
+                if (group.Slots[index] >= isDeferred.size()) continue;
+
+                isDeferred[group.Slots[index]] = 1;
+                ++marked;
+            }
+        }
+        return marked;
+    }
+
     auto GhostInstancing::ChooseLeads(GhostFramePlan& plan, const std::function<bool(std::uint32_t)>& isPreferred) -> std::uint32_t
     {
         std::uint32_t changed{ 0 };
         for (GhostPlanGroup& group : plan.Groups)
         {
-            if (!group.IsFromNodes || group.Slots.empty() || isPreferred(group.Slots.front())) continue;
+            if (group.Action != GhostGroupAction::Instance || group.Slots.empty() || isPreferred(group.Slots.front())) continue;
 
             const auto found{ std::find_if(group.Slots.begin() + 1, group.Slots.end(), isPreferred) };
             if (found == group.Slots.end()) continue;

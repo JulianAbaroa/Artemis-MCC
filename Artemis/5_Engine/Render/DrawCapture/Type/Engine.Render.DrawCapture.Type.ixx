@@ -744,7 +744,7 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint32_t k_SkinChecksPerDefinition{ 4 };
     // GR6 B0: the poses (first objects of the groups, each one of another ghost) a matrix that equals several nodes is checked against before the nodes that stay are
     // taken as equal, and the most objects of one definition that arm or refine its layout in one frame.
-    inline constexpr std::uint32_t k_SkinAmbiguityChecks{ 64 };
+    inline constexpr std::uint32_t k_SkinAmbiguityChecks{ 16 };
     inline constexpr std::uint32_t k_SkinArmsPerFrame{ 4 };
     // The frames a layout that is not valid for a reason that more poses do not change waits before it is deduced again.
     inline constexpr std::uint32_t k_SkinRetryFrames{ 30 };
@@ -1121,6 +1121,9 @@ export namespace Engine::Render::DrawCapture::Type
         TheaterModelState State{ TheaterModelState::Unresolved };
         // GR6 B: the frame before which a layout that is not valid is not deduced again.
         std::uint32_t SkinRetryFrame{ 0 };
+        // GR6 B fix 2: the layout being deduced from objects that the valid one does not fit (another header). A valid layout is never lost to it: it replaces it only
+        // when it is valid itself.
+        GhostSkinLayout Candidate{};
     };
 
     // What the last count of the ghost objects found, for the panel: the ghosts and their objects, the objects with no render model or no template in this match,
@@ -1777,6 +1780,8 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t NoFit{ 0 };
         std::uint32_t DemotedObjects{ 0 };
         std::uint32_t LeadsChanged{ 0 };
+        std::uint32_t HiddenGroups{ 0 };
+        std::uint32_t HiddenObjects{ 0 };
     };
 
     // What became of an object after the preparation of its frame: it has an entry the engine built, it has a palette, or its palette was built from its nodes (it

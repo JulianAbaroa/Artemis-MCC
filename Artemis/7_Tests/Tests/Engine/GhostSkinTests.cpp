@@ -418,3 +418,27 @@ TEST(GhostSkinTests, ThePaletteOfAnObjectOfAGroupKeepsTheBytesAroundThePaletteOf
     layout.IsValid = false;
     EXPECT_FALSE(BuildMemberPalette(layout, second, lead, 5, built));
 }
+
+TEST(GhostSkinTests, AValidLayoutSurvivesAnObjectItDoesNotFitAndACandidateReplacesItOnlyWhenValid)
+{
+    const std::vector<BoneMatrix> inverses{ Identity(), Moved(-1, 0, 0), Moved(0, -2, 0) };
+    const ModeLayout mode{ PlainMode(inverses, false, { { 0, 1, 2 } }) };
+    const std::vector<std::uint8_t> header{ Header({ { 0, 3 } }) };
+    const std::vector<std::uint8_t> other{ Header({ { 0, 2 }, { 2, 1 } }) };
+    const std::vector<BoneMatrix> nodes{ Moved(1, 0, 0), Quarter(0, 1, 0), Moved(0, 3, 0) };
+
+    GhostSkinReport report{};
+    GhostSkinLayout layout{};
+    CheckGhostSkin(layout, mode, nodes, Palette(header, nodes, inverses, { 0, 1, 2 }), report);
+    ASSERT_TRUE(layout.IsValid) << layout.Reason;
+
+    // What ArmSkins does with an object the layout does not fit: it works on a candidate, the layout stays as it was.
+    const std::vector<std::uint8_t> strange{ Palette(other, nodes, inverses, { 0, 1, 2 }) };
+    ASSERT_FALSE(FitsSkinLayout(layout, strange));
+    GhostSkinLayout candidate{};
+    GhostSkinReport trial{};
+    CheckGhostSkin(candidate, mode, nodes, strange, trial);
+    EXPECT_TRUE(layout.IsValid);
+    EXPECT_TRUE(FitsSkinLayout(layout, Palette(header, nodes, inverses, { 0, 1, 2 })));
+    EXPECT_EQ(candidate.Header, other);
+}
