@@ -1128,7 +1128,8 @@ export namespace Engine::Render::DrawCapture::Type
     {
         std::uint32_t ModeTag{ 0 };
         ModeLayout Mode{};
-        // GR7: one layout per header of the palette (the engine writes another one when it picks another mesh for a region), at most k_MaxSkinLayouts. A valid layout
+        // GR7: one layout per header of the palette (the bytes the engine reads: another mesh for a region, as another permutation would give, is another header;
+        // measured 2026-12-17: today every definition has one), at most k_MaxSkinLayouts. A valid layout
         // is never replaced, and a header that comes when the list is full is left to the engine (SkinsRefused, the groups of the window).
         std::vector<GhostSkinEntry> Skins{};
         std::uint32_t SkinsRefused{ 0 };
