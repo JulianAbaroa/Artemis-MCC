@@ -14,6 +14,7 @@ import Engine.Base.Host.Type;
 import Engine.Base.Hook.System;
 import Engine.Base.Memory.Type;
 import Engine.Base.Puppet.Type;
+import Engine.Render.Type;
 import Blam.Layout.Object.Type;
 import std;
 
@@ -56,6 +57,7 @@ namespace
     using Engine::Render::DrawCapture::Type::PreparedSlot;
     using Engine::Render::DrawCapture::Type::PreparedSlotKey;
     using Engine::Render::DrawCapture::Type::RenderModelFunction;
+    using Engine::Render::Type::PresentTimes;
     using std::chrono::duration;
     using std::chrono::steady_clock;
     using std::micro;
@@ -483,6 +485,11 @@ namespace Engine::Render::DrawCapture::System
             m_TimingSum.EngineCalls += static_cast<float>(m_Status.EngineCalls);
             m_TimingSum.NodePalettes += static_cast<float>(m_Status.NodePalettes);
             m_TimingSum.NodeMilliseconds += m_Status.NodeMicroseconds / 1000.0f;
+
+            // The last Present falls inside the interval timed here (between two frame starts).
+            const PresentTimes present{ m_RenderStore.GetPresentTimes() };
+            m_TimingSum.PresentMilliseconds += present.PresentMicroseconds / 1000.0f;
+            m_TimingSum.ArtemisPresentMilliseconds += present.ArtemisMicroseconds / 1000.0f;
             if (m_Status.Distances.Count > 0)
             {
                 ++m_TimingSum.DistanceFrames;
@@ -516,10 +523,11 @@ namespace Engine::Render::DrawCapture::System
 
         m_Log.Message("[EntryInjectionService] INFO: Timings per frame over {} frames: frame {:.2f} ms, {:.0f} ghosts with {:.0f} objects built and {:.0f} far parts left out, {:.0f} far objects reused, datums "
             "{:.2f} ms, engine preparation {:.2f} ms, draw {:.2f} ms in {:.0f} model renders, {:.0f} objects prepared by the engine, {:.0f} palettes built from nodes in {:.2f} ms, "
-            "ghosts from the camera nearest {:.1f} median {:.1f} farthest {:.1f} wu.",
+            "ghosts from the camera nearest {:.1f} median {:.1f} farthest {:.1f} wu, Present {:.2f} ms, Artemis at Present {:.2f} ms.",
             m_Averages.Frames, m_Averages.FrameMilliseconds, m_Averages.Ghosts, m_Averages.BuiltObjects, m_Averages.DroppedObjects, m_Averages.ReusedObjects,
             m_Averages.DatumMilliseconds, m_Averages.EngineMilliseconds, m_Averages.DrawMilliseconds, m_Averages.ModelCalls, m_Averages.EngineCalls, m_Averages.NodePalettes,
-            m_Averages.NodeMilliseconds, m_Averages.NearestGhost, m_Averages.MedianGhost, m_Averages.FarthestGhost);
+            m_Averages.NodeMilliseconds, m_Averages.NearestGhost, m_Averages.MedianGhost, m_Averages.FarthestGhost, m_Averages.PresentMilliseconds,
+            m_Averages.ArtemisPresentMilliseconds);
         this->LogPlanDifference();
         this->LogGhostLod();
         this->LogGhostInstancing();
@@ -776,7 +784,8 @@ namespace Engine::Render::DrawCapture::System
             .EngineMilliseconds = sum.EngineMilliseconds / frames, .DrawMilliseconds = sum.DrawMilliseconds / frames, .ModelCalls = sum.ModelCalls / frames,
             .Ghosts = sum.Ghosts / frames, .BuiltObjects = sum.BuiltObjects / frames, .DroppedObjects = sum.DroppedObjects / frames,
             .ReusedObjects = sum.ReusedObjects / frames, .EngineCalls = sum.EngineCalls / frames, .NodePalettes = sum.NodePalettes / frames,
-            .NodeMilliseconds = sum.NodeMilliseconds / frames };
+            .NodeMilliseconds = sum.NodeMilliseconds / frames, .PresentMilliseconds = sum.PresentMilliseconds / frames,
+            .ArtemisPresentMilliseconds = sum.ArtemisPresentMilliseconds / frames };
     }
 
     auto EntryInjectionService::EffectiveDistance(float distance, float m11, float referenceFocal) -> float

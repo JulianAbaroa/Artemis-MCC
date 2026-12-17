@@ -108,7 +108,7 @@ TEST(EntryInjectionTheater, TimingsAreAveragedPerFrame)
 {
     const EntryInjectionTimings sum{ .Frames = 4, .FrameMilliseconds = 66.0f, .DatumMilliseconds = 8.0f, .EngineMilliseconds = 20.0f, .DrawMilliseconds = 12.0f,
         .ModelCalls = 400.0f, .Ghosts = 128.0f, .BuiltObjects = 768.0f, .DroppedObjects = 40.0f, .ReusedObjects = 80.0f, .DistanceFrames = 2, .NearestGhost = 10.0f,
-        .MedianGhost = 60.0f, .FarthestGhost = 200.0f };
+        .MedianGhost = 60.0f, .FarthestGhost = 200.0f, .PresentMilliseconds = 20.0f, .ArtemisPresentMilliseconds = 4.0f };
     const EntryInjectionTimings average{ EntryInjectionService::AverageTimings(sum) };
     EXPECT_EQ(average.Frames, 4u);
     EXPECT_FLOAT_EQ(average.FrameMilliseconds, 16.5f);
@@ -123,6 +123,8 @@ TEST(EntryInjectionTheater, TimingsAreAveragedPerFrame)
     EXPECT_FLOAT_EQ(average.NearestGhost, 5.0f);
     EXPECT_FLOAT_EQ(average.MedianGhost, 30.0f);
     EXPECT_FLOAT_EQ(average.FarthestGhost, 100.0f);
+    EXPECT_FLOAT_EQ(average.PresentMilliseconds, 5.0f);
+    EXPECT_FLOAT_EQ(average.ArtemisPresentMilliseconds, 1.0f);
 
 
     EXPECT_EQ(EntryInjectionService::AverageTimings(EntryInjectionTimings{}).FrameMilliseconds, 0.0f);

@@ -12,6 +12,7 @@ namespace
     using Engine::Render::Type::DrawPlace;
     using Engine::Render::Type::MaskPairKind;
     using Engine::Render::Type::MaskTextures;
+    using Engine::Render::Type::PresentTimes;
     using Engine::Render::Type::SceneDepthMode;
     using Engine::Render::Type::SceneStage;
     using Engine::Render::Type::SceneStatus;
@@ -250,6 +251,18 @@ namespace Engine::Render::State
     auto RenderStore::SetPresentThread(std::uint32_t threadId) -> void
     {
         m_PresentThread.store(threadId, std::memory_order_relaxed);
+    }
+
+    auto RenderStore::GetPresentTimes() const -> PresentTimes
+    {
+        return PresentTimes{ .ArtemisMicroseconds = m_PresentArtemisMicroseconds.load(std::memory_order_relaxed),
+            .PresentMicroseconds = m_PresentCallMicroseconds.load(std::memory_order_relaxed) };
+    }
+
+    auto RenderStore::SetPresentTimes(PresentTimes times) -> void
+    {
+        m_PresentArtemisMicroseconds.store(times.ArtemisMicroseconds, std::memory_order_relaxed);
+        m_PresentCallMicroseconds.store(times.PresentMicroseconds, std::memory_order_relaxed);
     }
 
     auto RenderStore::EndFrame() -> void

@@ -2,7 +2,8 @@
 
 Everything a measurement needs is written to the log by the mod, so nothing is typed by hand:
   - EntryInjectionService, while 'Log timings' is on, writes once per second the CPU times per frame ('Timings per frame', with
-    the ghosts, the objects the engine prepared and the palettes built from nodes, and how far from the camera they are), the GPU times and work of each pass of the ghosts ('GPU of the ghosts')
+    the ghosts, the objects the engine prepared and the palettes built from nodes, how far from the camera they are and the time of the call of
+    Present and of Artemis at Present, to split the frame), the GPU times and work of each pass of the ghosts ('GPU of the ghosts')
     and the switches of the ghosts each time they change ('Ghost settings').
   - The Theater 'Performance test' > 'Measure' goes through a list of ghost counts and marks each step in the log
     ('Measurement started', 'Measurement step N of M measured from here', 'Measurement step N of M ends').
@@ -25,6 +26,7 @@ CPU = re.compile(
     r"engine preparation (?P<engine>[\d.]+) ms, draw (?P<draw>[\d.]+) ms in (?P<renders>\d+) model renders"
     r"(?:, (?P<calls>\d+) objects prepared by the engine, (?P<nodes>[\d.]+) palettes built from nodes in (?P<nodems>[\d.]+) ms)?"
     r"(?:, ghosts from the camera nearest (?P<nearest>[\d.]+) median (?P<median>[\d.]+) farthest (?P<farthest>[\d.]+) wu)?"
+    r"(?:, Present (?P<present>[\d.]+) ms, Artemis at Present (?P<artemis>[\d.]+) ms)?"
 )
 PASS = r"(?P<{0}>[\d.]+) ms (?P<{0}_v>\d+) vertices (?P<{0}_t>\d+) triangles (?P<{0}_vs>\d+) vs (?P<{0}_ps>\d+) ps"
 GPU = re.compile(
@@ -40,7 +42,8 @@ STARTED = re.compile(r"Measurement started: label '(?P<label>[^']*)', ghost coun
 MEASURED = re.compile(r"Measurement step (?P<step>\d+) of (?P<steps>\d+) measured from here: (?P<made>\d+) ghosts made, label '(?P<label>[^']*)'")
 ENDS = re.compile(r"Measurement step \d+ of \d+ ends\.|Measurement (?:finished|stopped)")
 
-CPU_FIELDS = ("frame", "datums", "engine", "draw", "built", "dropped", "reused", "renders", "calls", "nodes", "nodems", "nearest", "median", "farthest")
+CPU_FIELDS = ("frame", "datums", "engine", "draw", "built", "dropped", "reused", "renders", "calls", "nodes", "nodems", "nearest", "median", "farthest", "present",
+              "artemis")
 PASSES = ("albedo", "color")
 GPU_FIELDS = ("gpu",) + tuple(f"{name}{suffix}" for name in PASSES for suffix in ("", "_v", "_t"))
 
@@ -188,10 +191,29 @@ def print_steps(steps: list, show_step: bool) -> None:
             text.append("instanced draws simplified per window " + " ".join(f"L{level} {count:.0f}" for level, count in average_levels(step.lod_draws).items()))
         print(f"Instancing of {where}: " + ", ".join(text) + ".")
     for step in steps:
+        if step.cpu:
+            print_split(step)
+    for step in steps:
         if step.gpu:
             where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"
             gpu = weighted(step.gpu, GPU_FIELDS)
             print(f"Per pass of {where}: " + ", ".join(f"{name} {gpu[name + '_v']:.0f} vertices {gpu[name + '_t']:.0f} triangles" for name in PASSES) + ".")
+
+
+def print_split(step: Step) -> None:
+    """Splits the CPU frame of a step: the ghosts, the call of Present (the wait for the GPU or the vertical sync), Artemis at Present and the rest (the game).
+
+    A frame held by the GPU spends its spare time in Present. Logs without the Present times give only the ghosts and the rest.
+    """
+    cpu = weighted(step.cpu, CPU_FIELDS)
+    where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"
+    ghosts_ms = cpu["draw"] + cpu["engine"] + cpu["datums"] + cpu["nodems"]
+    rest = cpu["frame"] - ghosts_ms
+    if step.cpu[0]["present"] is None:
+        print(f"Frame of {where}: {cpu['frame']:.1f} ms = ghosts {ghosts_ms:.1f} + rest {rest:.1f} (game, Present and Artemis at Present together).")
+        return
+    game = rest - cpu["present"] - cpu["artemis"]
+    print(f"Frame of {where}: {cpu['frame']:.1f} ms = ghosts {ghosts_ms:.1f} + Present {cpu['present']:.1f} + Artemis at Present {cpu['artemis']:.1f} + game {game:.1f}.")
 
 
 def main() -> int:

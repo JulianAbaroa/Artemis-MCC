@@ -425,6 +425,15 @@ export namespace Engine::Render::Type
     using SceneProbeHandler = std::function<void(SceneStage)>;
     using ShutdownCallback = std::function<void()>;
 
+    // CPU time of the last Present on its thread, to tell the work of the frame from the wait for the GPU.
+    struct PresentTimes
+    {
+        // The work of Artemis inside the hook before the call of the game (frame boundaries and the Viewer overlay).
+        float ArtemisMicroseconds{ 0.0f };
+        // The call of the original Present: long when the GPU is behind (the queue of frames is full) or for the vertical sync.
+        float PresentMicroseconds{ 0.0f };
+    };
+
     // Longest wait of a render hook for the frame in flight when it is removed.
     inline constexpr std::chrono::milliseconds k_IdleTimeout{ 1000 };
 

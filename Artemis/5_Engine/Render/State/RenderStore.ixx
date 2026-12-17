@@ -16,6 +16,7 @@ namespace
     using Engine::Render::Type::DrawPlace;
     using Engine::Render::Type::MaskPairKind;
     using Engine::Render::Type::MaskTextures;
+    using Engine::Render::Type::PresentTimes;
     using Engine::Render::Type::SceneDepthMode;
     using Engine::Render::Type::SceneStage;
     using Engine::Render::Type::SceneStatus;
@@ -201,6 +202,10 @@ export namespace Engine::Render::State
         auto GetPresentThread() const -> std::uint32_t;
         auto SetPresentThread(std::uint32_t threadId) -> void;
 
+        // CPU times of the last Present, written by the Present hook after the call of the game, read by the ghost timings. Any thread.
+        auto GetPresentTimes() const -> PresentTimes;
+        auto SetPresentTimes(PresentTimes times) -> void;
+
         // Closes the frame at Present: the first person test counts become the ones of the last frame and start again, and the mask copy of the frame is closed too.
         auto EndFrame() -> void;
 
@@ -283,6 +288,8 @@ export namespace Engine::Render::State
         std::atomic<std::uint32_t> m_FirstPersonUnitObject{ k_NoHandle };
         std::atomic<std::uint32_t> m_FirstPersonUnitObjectLastFrame{ k_NoHandle };
         std::atomic<std::uint32_t> m_PresentThread{ 0 };
+        std::atomic<float> m_PresentArtemisMicroseconds{ 0.0f };
+        std::atomic<float> m_PresentCallMicroseconds{ 0.0f };
 
         // Number of Present frames completed, which is the index of the one in progress. The scene call mark holds that index plus one (0 = never).
         std::atomic<std::uint64_t> m_PresentIndex{ 0 };

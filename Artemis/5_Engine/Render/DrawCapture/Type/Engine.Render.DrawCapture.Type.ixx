@@ -1128,8 +1128,8 @@ export namespace Engine::Render::DrawCapture::Type
     {
         std::uint32_t ModeTag{ 0 };
         ModeLayout Mode{};
-        // GR7: one layout per header of the palette (the bytes the engine reads: another mesh for a region, as another permutation would give, is another header;
-        // measured 2026-12-17: today every definition has one), at most k_MaxSkinLayouts. A valid layout
+        // GR7: one layout per header of the palette (the bytes the engine reads: another mesh for a region, as another permutation would give, is another header,
+        // and measured 2026-12-17 every definition has one), at most k_MaxSkinLayouts. A valid layout
         // is never replaced, and a header that comes when the list is full is left to the engine (SkinsRefused, the groups of the window).
         std::vector<GhostSkinEntry> Skins{};
         std::uint32_t SkinsRefused{ 0 };
@@ -1208,6 +1208,10 @@ export namespace Engine::Render::DrawCapture::Type
         float EngineCalls{ 0.0f };
         float NodePalettes{ 0.0f };
         float NodeMilliseconds{ 0.0f };
+        // The CPU of the frame outside the ghosts: the call of the game's Present (the wait for the GPU or the vertical sync) and the work of
+        // Artemis at Present before it (Viewer overlay). The rest of the frame is the game itself.
+        float PresentMilliseconds{ 0.0f };
+        float ArtemisPresentMilliseconds{ 0.0f };
     };
 
     // What the panel shows of the render entries and the ghosts, published once per frame of the engine.

@@ -13,6 +13,11 @@ import std;
 namespace
 {
     using std::chrono::milliseconds;
+    using std::chrono::steady_clock;
+    using std::chrono::duration;
+    using std::micro;
+
+    using Engine::Render::Type::PresentTimes;
 
     using Engine::Render::Type::k_IdleTimeout;
 }
@@ -23,8 +28,9 @@ namespace Engine::Render::Hook
         UINT syncInterval, UINT flags) -> HRESULT
     {
         auto* self = s_Instance;
+        if (!self) return s_OriginalFunction(swapChain, syncInterval, flags);
 
-        if (self)
+        const steady_clock::time_point start{ steady_clock::now() };
         {
             RenderStore::HookScope scope{ self->m_RenderStore };
 
@@ -39,7 +45,14 @@ namespace Engine::Render::Hook
             self->m_RenderStore.NextPresentFrame();
         }
 
-        return s_OriginalFunction(swapChain, syncInterval, flags);
+        // The call of the game is timed apart: a long one is the wait for the GPU or for the vertical sync, not work of the frame.
+        // note: The store outlives the hook (Layer), so it is written after the call, outside the scope that Uninstall drains.
+        RenderStore& store{ self->m_RenderStore };
+        const steady_clock::time_point call{ steady_clock::now() };
+        const HRESULT result{ s_OriginalFunction(swapChain, syncInterval, flags) };
+        store.SetPresentTimes(PresentTimes{ .ArtemisMicroseconds = duration<float, micro>(call - start).count(),
+            .PresentMicroseconds = duration<float, micro>(steady_clock::now() - call).count() });
+        return result;
     }
 
     auto PresentDetour::Install() -> bool

@@ -57,3 +57,19 @@ def test_log_without_the_old_lod_sample_still_reads(tmp_path):
     measured, _ = read_timings.read_log(str(log))
     assert len(measured) == 1
     assert len(measured[0].groups) == 1 and len(measured[0].lod_draws) == 1 and len(measured[0].gpu) == 1
+
+
+def test_cpu_line_reads_the_present_times_and_the_frame_is_split(tmp_path, capsys):
+    tail = ", 130 objects prepared by the engine, 3900 palettes built from nodes in 1.25 ms, ghosts from the camera nearest 1.0 median 2.0 farthest 3.0 wu"
+    line = read_timings.CPU.search(CPU_PREFIX + tail + ", Present 4.50 ms, Artemis at Present 0.75 ms.")
+    assert line is not None and float(line["present"]) == 4.5 and float(line["artemis"]) == 0.75
+    assert read_timings.CPU.search(CPU_PREFIX + tail + ".")["present"] is None
+
+    step = read_timings.Step(ghosts=100, first_time="10:00:00", label="a", step="1/1", cpu=[line.groupdict()])
+    read_timings.print_split(step)
+    old = read_timings.Step(ghosts=100, first_time="10:00:00", label="b", step="1/1", cpu=[read_timings.CPU.search(CPU_PREFIX + tail + ".").groupdict()])
+    read_timings.print_split(old)
+    printed = capsys.readouterr().out
+    # 16 ms = ghosts 1 + 2 + 3 + 1.25 = 7.25, Present 4.5, Artemis 0.75, game 3.5.
+    assert "Frame of a 1/1: 16.0 ms = ghosts 7.2 + Present 4.5 + Artemis at Present 0.8 + game 3.5." in printed
+    assert "Frame of b 1/1: 16.0 ms = ghosts 7.2 + rest 8.8 (game, Present and Artemis at Present together)." in printed
