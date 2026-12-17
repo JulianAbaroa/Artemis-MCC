@@ -18,10 +18,13 @@ namespace
     using Engine::Render::DrawCapture::Type::DrawKind;
     using Engine::Render::DrawCapture::System::GhostInstancing;
     using Engine::Render::DrawCapture::System::GhostLod;
+    using Engine::Render::DrawCapture::System::GhostVertexDump;
+    using Engine::Render::DrawCapture::Type::CreateInputLayoutFunction;
     using Engine::Render::DrawCapture::Type::CreateVertexShaderFunction;
     using Engine::Render::Type::k_DisableGrace;
     using Engine::Render::Type::k_IdleTimeout;
 
+    using Engine::Render::DrawCapture::Type::k_CreateInputLayoutSlot;
     using Engine::Render::DrawCapture::Type::k_CreateVertexShaderSlot;
     using Engine::Render::DrawCapture::Type::k_DrawIndexedInstancedSlot;
     using Engine::Render::DrawCapture::Type::k_DrawIndexedSlot;
@@ -204,6 +207,24 @@ namespace Engine::Render::DrawCapture::Hook
         return result;
     }
 
+    auto __stdcall DrawContextDetour::HookedCreateInputLayout(ID3D11Device* device, const D3D11_INPUT_ELEMENT_DESC* elements, UINT elementCount, const void* shaderBytecode,
+        SIZE_T bytecodeLength, ID3D11InputLayout** layout) -> HRESULT
+    {
+        DrawContextDetour* self{ s_Instance.load(std::memory_order_relaxed) };
+        const CreateInputLayoutFunction original{ s_OriginalCreateInputLayout };
+        if (original == nullptr) return E_FAIL;
+        if (self == nullptr) return original(device, elements, elementCount, shaderBytecode, bytecodeLength, layout);
+
+        // The game's call goes first and its result is never touched: what follows only copies the elements.
+        RenderStore::HookScope scope{ self->m_RenderStore };
+        const HRESULT result{ original(device, elements, elementCount, shaderBytecode, bytecodeLength, layout) };
+        if (SUCCEEDED(result) && layout != nullptr && *layout != nullptr && elements != nullptr && elementCount > 0)
+        {
+            GhostVertexDump::OnCreateInputLayout(*layout, std::span<const D3D11_INPUT_ELEMENT_DESC>{ elements, elementCount });
+        }
+        return result;
+    }
+
     auto DrawContextDetour::InstallOne(const char* name, void* address, void* hooked, void** original) -> bool
     {
         if (address == nullptr) return false;
@@ -272,7 +293,16 @@ namespace Engine::Render::DrawCapture::Hook
         }
         GhostInstancing::SetShaderHooked(isShaderHooked);
 
-        m_IsInstalled = isShaderHooked || isDrawIndexedHooked || isDrawHooked || isDrawIndexedInstancedHooked || isDrawInstancedHooked || isMapHooked || isUnmapHooked || isUpdateHooked ||
+        // GR9a: the elements of the input layouts of the game (made when the map loads), for the dump of the vertex format of the ghosts.
+        bool isLayoutHooked{ false };
+        if (device != nullptr)
+        {
+            void** deviceTable{ *reinterpret_cast<void***>(device.Get()) };
+            isLayoutHooked = this->InstallOne("CreateInputLayout", deviceTable[k_CreateInputLayoutSlot], reinterpret_cast<void*>(&HookedCreateInputLayout),
+                reinterpret_cast<void**>(&s_OriginalCreateInputLayout));
+        }
+
+        m_IsInstalled = isShaderHooked || isLayoutHooked || isDrawIndexedHooked || isDrawHooked || isDrawIndexedInstancedHooked || isDrawInstancedHooked || isMapHooked || isUnmapHooked || isUpdateHooked ||
             isUpdate1Hooked;
         if (!m_IsInstalled) s_Instance.store(nullptr);
         return m_IsInstalled;
@@ -311,6 +341,7 @@ namespace Engine::Render::DrawCapture::Hook
         s_OriginalUpdateSubresource = nullptr;
         s_OriginalUpdateSubresource1 = nullptr;
         s_OriginalCreateVertexShader = nullptr;
+        s_OriginalCreateInputLayout = nullptr;
 
         m_IsInstalled = false;
         s_Instance.store(nullptr);

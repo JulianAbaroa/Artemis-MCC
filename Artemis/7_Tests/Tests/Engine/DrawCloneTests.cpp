@@ -62,13 +62,17 @@ TEST(DrawCloneTests, TheSlotsOfTheHookedMethodsAreTheOnesOfTheInterfaces)
     const std::optional<std::size_t> update{ VirtualSlot(&ID3D11DeviceContext::UpdateSubresource) };
     const std::optional<std::size_t> update1{ VirtualSlot(&ID3D11DeviceContext1::UpdateSubresource1) };
     const std::optional<std::size_t> drawIndexed{ VirtualSlot(&ID3D11DeviceContext::DrawIndexed) };
-    if (!map || !unmap || !update || !update1 || !drawIndexed) GTEST_SKIP() << "The thunk of a virtual method does not have the expected code.";
+    const std::optional<std::size_t> createShader{ VirtualSlot(&ID3D11Device::CreateVertexShader) };
+    const std::optional<std::size_t> createLayout{ VirtualSlot(&ID3D11Device::CreateInputLayout) };
+    if (!map || !unmap || !update || !update1 || !drawIndexed || !createShader || !createLayout) GTEST_SKIP() << "The thunk of a virtual method does not have the expected code.";
 
     EXPECT_EQ(*drawIndexed, Engine::Render::DrawCapture::Type::k_DrawIndexedSlot);
     EXPECT_EQ(*map, Engine::Render::DrawCapture::Type::k_MapSlot);
     EXPECT_EQ(*unmap, Engine::Render::DrawCapture::Type::k_UnmapSlot);
     EXPECT_EQ(*update, Engine::Render::DrawCapture::Type::k_UpdateSubresourceSlot);
     EXPECT_EQ(*update1, Engine::Render::DrawCapture::Type::k_UpdateSubresource1Slot);
+    EXPECT_EQ(*createShader, Engine::Render::DrawCapture::Type::k_CreateVertexShaderSlot);
+    EXPECT_EQ(*createLayout, Engine::Render::DrawCapture::Type::k_CreateInputLayoutSlot);
     std::cout << "[ vtable   ] DrawIndexed " << *drawIndexed << ", Map " << *map << ", Unmap " << *unmap << ", UpdateSubresource " << *update << ", UpdateSubresource1 "
               << *update1 << "\n";
 }
@@ -178,6 +182,47 @@ TEST(DrawCloneTests, ThePaletteListsOfAModelAreTheRigidNodeAllTheNodesOrTheNodeM
     const std::vector<PaletteList> lists{ PaletteList{ .Nodes = { 0 } }, PaletteList{ .Mesh = 0, .Nodes = { 1, 2 } }, PaletteList{ .Mesh = 1, .Nodes = { 0 } },
         PaletteList{ .Mesh = 2, .Nodes = { 3, 4, 5 } }, PaletteList{ .Mesh = 3, .Nodes = { 1, 2 } } };
     EXPECT_EQ(OrderPaletteLists(lists), (std::vector<std::uint32_t>{ 3, 1, 0 }));
+}
+
+TEST(DrawCloneTests, TheVertexTypeFlagsAndCompressionInfoOfTheModelAreRead)
+{
+    // GR9a: the meshes give their vertex type and flags, and the compression info block (at 0x74) its flags and bounds.
+    FakeMode mode{ 0x0000, 3, { -1, 2 }, {} };
+    std::uint32_t meshDir{ 0 };
+    std::memcpy(&meshDir, mode.Memory.data() + 0x68 + 4, sizeof(meshDir));
+    const std::size_t meshAt{ static_cast<std::size_t>(meshDir) * 4 };
+    mode.PutValue<std::uint16_t>(meshAt + 0x2C, 0x0100);
+    mode.PutValue<std::uint8_t>(meshAt + 0x2F, 2);
+    mode.PutValue<std::uint16_t>(meshAt + 0x5C + 0x2C, 0x0201);
+    mode.PutValue<std::uint8_t>(meshAt + 0x5C + 0x2F, 1);
+
+    const std::size_t compressionAt{ mode.Allocate(2 * 0x34) };
+    for (std::size_t entry{ 0 }; entry < 2; ++entry)
+    {
+        const std::size_t at{ compressionAt + (entry * 0x34) };
+        mode.PutValue<std::uint16_t>(at, static_cast<std::uint16_t>(entry + 1));
+        for (std::size_t value{ 0 }; value < 6; ++value) mode.PutValue<float>(at + 4 + (value * 4), static_cast<float>(entry * 10 + value) - 2.5f);
+        for (std::size_t value{ 0 }; value < 4; ++value) mode.PutValue<float>(at + 0x1C + (value * 4), static_cast<float>(value) * 0.25f);
+    }
+    mode.PutBlock(0x74, 2, compressionAt);
+
+    const ModeLayout read{ ReadModeLayout(mode.Sources(), mode.Tag) };
+    ASSERT_EQ(read.Status, ModeStatus::Ok);
+    ASSERT_EQ(read.Meshes.size(), 2u);
+    EXPECT_EQ(read.Meshes[0].VertexType, 2);
+    EXPECT_EQ(read.Meshes[0].Flags, 0x0100);
+    EXPECT_EQ(read.Meshes[1].VertexType, 1);
+    EXPECT_EQ(read.Meshes[1].Flags, 0x0201);
+    ASSERT_EQ(read.Compression.size(), 2u);
+    EXPECT_EQ(read.Compression[0].Flags, 1);
+    EXPECT_EQ(read.Compression[1].Flags, 2);
+    EXPECT_FLOAT_EQ(read.Compression[0].Position[0], -2.5f);
+    EXPECT_FLOAT_EQ(read.Compression[1].Position[5], 12.5f);
+    EXPECT_FLOAT_EQ(read.Compression[1].Texcoord[3], 0.75f);
+
+    // No block (the usual fake) gives none, and a model without the block still reads.
+    FakeMode plain{ 0x0000, 3, { -1 }, {} };
+    EXPECT_TRUE(ReadModeLayout(plain.Sources(), plain.Tag).Compression.empty());
 }
 
 TEST(DrawCloneTests, TheModelIsReadFromMemoryWithItsListsAndInverses)

@@ -237,6 +237,12 @@
     <ClCompile Include="DrawCapture\System\GhostLod.ixx">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
+    <ClCompile Include="DrawCapture\System\GhostVertexDump.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\GhostVertexDump.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
     <ClCompile Include="DrawCapture\System\EntryInjectionService.cpp">
 
       <Filter>DrawCapture\System</Filter>

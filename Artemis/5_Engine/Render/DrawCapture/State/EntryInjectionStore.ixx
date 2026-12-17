@@ -94,6 +94,10 @@ export namespace Engine::Render::DrawCapture::State
         auto RequestEntryLog() -> void;
         auto TakeEntryLogRequest() -> bool;
 
+        // GR9a: asks for the dump of the vertex format of the instanced ghosts (a text file in the captures folder). The render thread takes the request.
+        auto RequestVertexDump() -> void;
+        auto TakeVertexDumpRequest() -> bool;
+
         // Asks to forget the peaks since the last reset. The render thread takes the request at its next frame.
         auto RequestReset() -> void;
         auto TakeResetRequest() -> bool;
@@ -105,6 +109,7 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<bool> m_IsDrawingGhosts{ false };
         std::atomic<bool> m_IsResetRequested{ false };
         std::atomic<bool> m_IsEntryLogRequested{ false };
+        std::atomic<bool> m_IsVertexDumpRequested{ false };
         std::atomic<bool> m_IsTemplateResetRequested{ false };
         std::atomic<bool> m_IsLoggingTimings{ false };
         std::atomic<bool> m_IsDroppingFarParts{ true };

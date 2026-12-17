@@ -32,6 +32,7 @@ export namespace Engine::Render::DrawCapture::Hook
         using Log = Common::Log::System::Log;
 
         using CreateVertexShaderFunction = Engine::Render::DrawCapture::Type::CreateVertexShaderFunction;
+        using CreateInputLayoutFunction = Engine::Render::DrawCapture::Type::CreateInputLayoutFunction;
         using DrawArguments = Engine::Render::DrawCapture::Type::DrawArguments;
         using DrawFunction = Engine::Render::DrawCapture::Type::DrawFunction;
         using DrawIndexedFunction = Engine::Render::DrawCapture::Type::DrawIndexedFunction;
@@ -57,7 +58,7 @@ export namespace Engine::Render::DrawCapture::Hook
         auto operator=(const DrawContextDetour&) -> DrawContextDetour& = delete;
 
         // Hooks the draw methods and the write methods of the vtable of the context (UpdateSubresource1 only if the context gives ID3D11DeviceContext1) and
-        // CreateVertexShader of the vtable of its device.
+        // CreateVertexShader and CreateInputLayout of the vtable of its device.
         // Does nothing if already installed.
         // return: True if at least one is hooked.
         auto Install(ID3D11DeviceContext* context) -> bool;
@@ -83,10 +84,11 @@ export namespace Engine::Render::DrawCapture::Hook
         static inline UpdateSubresourceFunction s_OriginalUpdateSubresource{ nullptr };
         static inline UpdateSubresource1Function s_OriginalUpdateSubresource1{ nullptr };
         static inline CreateVertexShaderFunction s_OriginalCreateVertexShader{ nullptr };
+        static inline CreateInputLayoutFunction s_OriginalCreateInputLayout{ nullptr };
 
-        // One entry per hooked method: the four draw methods, Map, Unmap, UpdateSubresource, UpdateSubresource1 and CreateVertexShader of the device.
-        // InstallOne refuses a tenth.
-        static constexpr std::size_t k_HookCount{ 9 };
+        // One entry per hooked method: the four draw methods, Map, Unmap, UpdateSubresource, UpdateSubresource1, and CreateVertexShader and CreateInputLayout of the
+        // device. InstallOne refuses an eleventh.
+        static constexpr std::size_t k_HookCount{ 10 };
         std::array<void*, k_HookCount> m_Addresses{};
         bool m_IsInstalled{ false };
         std::mutex m_Mutex{};
@@ -109,5 +111,7 @@ export namespace Engine::Render::DrawCapture::Hook
             const void* srcData, UINT srcRowPitch, UINT srcDepthPitch, UINT copyFlags) -> void;
         static auto __stdcall HookedCreateVertexShader(ID3D11Device* device, const void* shaderBytecode, SIZE_T bytecodeLength, ID3D11ClassLinkage* classLinkage,
             ID3D11VertexShader** vertexShader) -> HRESULT;
+        static auto __stdcall HookedCreateInputLayout(ID3D11Device* device, const D3D11_INPUT_ELEMENT_DESC* elements, UINT elementCount, const void* shaderBytecode,
+            SIZE_T bytecodeLength, ID3D11InputLayout** layout) -> HRESULT;
     };
 }

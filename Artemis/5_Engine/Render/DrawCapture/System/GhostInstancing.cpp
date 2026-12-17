@@ -8,6 +8,8 @@ module;
 
 module Engine.Render.DrawCapture.System:GhostInstancing;
 
+import :GhostVertexDump;
+
 import Common.Dxbc.Type;
 import Common.Dxbc.System;
 import Common.Math.Type;
@@ -67,6 +69,8 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxFrameChunks;
     using Engine::Render::DrawCapture::Type::k_NoPaletteRow;
     using Engine::Render::DrawCapture::Type::k_NoTableIndex;
+    using Engine::Render::DrawCapture::Type::k_Float4Bytes;
+    using Engine::Render::DrawCapture::Type::k_MaxVertexDumpParts;
     using Engine::Render::DrawCapture::Type::k_PaletteMatricesOffset;
     using Engine::Render::DrawCapture::Type::k_PaletteRowBytes;
     using Engine::Render::DrawCapture::Type::k_PaletteRowFloat4s;
@@ -116,8 +120,6 @@ namespace
 
     // The largest constant buffer whose writes are kept.
     constexpr std::uint32_t k_MaxCapturedBytes{ 65536 };
-
-    constexpr std::uint32_t k_Float4Bytes{ 16 };
 
     // The buffers of the palettes, the table, the jobs and the maps of a frame are never smaller than this (they grow by powers of two), the output buffer neither, the
     // maps of the draws kept at most (the maps start again at three quarters of the limits, between frames) and how many frames a draw keeps its job after it was last drawn.
@@ -484,6 +486,37 @@ namespace Engine::Render::DrawCapture::System
         m_IsCountingParts = isCounting;
     }
 
+    auto GhostInstancing::ArmVertexDump() -> void
+    {
+        m_IsDumpingVertices = true;
+    }
+
+    auto GhostInstancing::HasVertexParts() const -> bool
+    {
+        return m_IsDumpingVertices && !m_VertexParts.empty();
+    }
+
+    auto GhostInstancing::TakeVertexParts() -> std::vector<GhostVertexPart>
+    {
+        m_IsDumpingVertices = false;
+        return std::exchange(m_VertexParts, {});
+    }
+
+    auto GhostInstancing::DumpPart(ID3D11DeviceContext* context, ID3D11VertexShader* vertexShader, UINT indexCount, UINT startIndex, INT baseVertex, std::uint64_t objects) -> void
+    {
+        // One entry per part (definition, geometry, vertex shader and pass), the first time it is drawn instanced after the dump was asked for.
+        const auto shader{ reinterpret_cast<std::uintptr_t>(vertexShader) };
+        const bool isKnown{ std::ranges::any_of(m_VertexParts, [&](const GhostVertexPart& part)
+            { return part.DefinitionTag == m_Tag && part.StartIndex == startIndex && part.IndexCount == indexCount && part.BaseVertex == baseVertex &&
+                part.VertexShader == shader && part.Pass == m_Pass; }) };
+        if (isKnown || m_VertexParts.size() >= k_MaxVertexDumpParts) return;
+
+        GhostVertexPart part{ .DefinitionTag = m_Tag, .StartIndex = startIndex, .IndexCount = indexCount, .BaseVertex = baseVertex, .VertexShader = shader, .Pass = m_Pass,
+            .Objects = objects };
+        if (const auto kept{ GetStore().Find(vertexShader) }) part.Bytecode = kept->first;
+        m_VertexParts.push_back(GhostVertexDump::Collect(context, std::move(part)));
+    }
+
     auto GhostInstancing::TakeParts() -> GhostPartTable
     {
         GhostPartTable parts{ std::move(m_Parts) };
@@ -667,6 +700,8 @@ namespace Engine::Render::DrawCapture::System
         m_Variants.clear();
         m_Tags.clear();
         m_Parts = GhostPartTable{};
+        m_IsDumpingVertices = false;
+        m_VertexParts.clear();
         m_Device = nullptr;
     }
 
@@ -1918,6 +1953,7 @@ namespace Engine::Render::DrawCapture::System
         ID3D11Buffer* engineBuffer{ bound.Get() };
         context->VSSetConstantBuffers(k_PaletteSlot, 1, &engineBuffer);
         if (m_IsCountingParts && drawn > 0) this->CountPart(context, shader.Get(), indexCount, startIndex, baseVertex, lodDraw, drawn, match.Rows);
+        if (m_IsDumpingVertices && drawn > 0) this->DumpPart(context, shader.Get(), indexCount, startIndex, baseVertex, drawn);
         ++m_Counts.InstancedDraws;
         return true;
     }

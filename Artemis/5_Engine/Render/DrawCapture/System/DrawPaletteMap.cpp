@@ -16,7 +16,9 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostSkinEntry;
     using Engine::Render::DrawCapture::Type::GhostSkinLayout;
     using Engine::Render::DrawCapture::Type::GhostSkinReport;
+    using Engine::Render::DrawCapture::Type::ModeCompression;
     using Engine::Render::DrawCapture::Type::ModeLayout;
+    using Engine::Render::DrawCapture::Type::ModeMeshInfo;
     using Engine::Render::DrawCapture::Type::ModeShape;
     using Engine::Render::DrawCapture::Type::ModeStatus;
     using Engine::Render::DrawCapture::Type::PaletteList;
@@ -26,9 +28,16 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxPaletteRegions;
     using Engine::Render::DrawCapture::Type::k_ModeBlockDirOffset;
     using Engine::Render::DrawCapture::Type::k_NoSkinLayout;
+    using Engine::Render::DrawCapture::Type::k_MaxModeCompressions;
+    using Engine::Render::DrawCapture::Type::k_ModeCompressionOffset;
+    using Engine::Render::DrawCapture::Type::k_ModeCompressionPositionOffset;
+    using Engine::Render::DrawCapture::Type::k_ModeCompressionSize;
+    using Engine::Render::DrawCapture::Type::k_ModeCompressionTexcoordOffset;
     using Engine::Render::DrawCapture::Type::k_ModeFlagsOffset;
     using Engine::Render::DrawCapture::Type::k_ModeHeaderBytes;
     using Engine::Render::DrawCapture::Type::k_ModeMeshesOffset;
+    using Engine::Render::DrawCapture::Type::k_ModeMeshFlagsOffset;
+    using Engine::Render::DrawCapture::Type::k_ModeMeshVertexTypeOffset;
     using Engine::Render::DrawCapture::Type::k_ModeMeshRigidNodeOffset;
     using Engine::Render::DrawCapture::Type::k_ModeMeshSize;
     using Engine::Render::DrawCapture::Type::k_ModeNodeInverseOffset;
@@ -254,6 +263,11 @@ namespace Engine::Render::DrawCapture::System
         if (!ReadDir(sources, meshes.Dir, static_cast<std::size_t>(meshes.Count) * k_ModeMeshSize, bytes)) return mode;
         for (std::size_t mesh{ 0 }; mesh < mode.MeshCount; ++mesh)
         {
+            mode.Meshes.push_back(ModeMeshInfo{ .VertexType = Load<std::uint8_t>(bytes, (mesh * k_ModeMeshSize) + k_ModeMeshVertexTypeOffset),
+                .Flags = Load<std::uint16_t>(bytes, (mesh * k_ModeMeshSize) + k_ModeMeshFlagsOffset) });
+        }
+        for (std::size_t mesh{ 0 }; mesh < mode.MeshCount; ++mesh)
+        {
             shape.RigidNodes.push_back(Load<std::int8_t>(bytes, (mesh * k_ModeMeshSize) + k_ModeMeshRigidNodeOffset));
         }
 
@@ -270,6 +284,21 @@ namespace Engine::Render::DrawCapture::System
             std::vector<std::uint8_t>& list{ shape.NodeMaps.emplace_back() };
             for (const std::byte node : bytes) list.push_back(static_cast<std::uint8_t>(node));
             if (std::ranges::any_of(list, [&](std::uint8_t node) { return node >= mode.NodeCount; })) return mode;
+        }
+
+        // The compression info is for the dump of the vertex format only: a block that does not read is left empty.
+        const BlockHeader compression{ LoadBlock(header, k_ModeCompressionOffset) };
+        if (compression.Count > 0 && compression.Count <= static_cast<std::int32_t>(k_MaxModeCompressions) &&
+            ReadDir(sources, compression.Dir, static_cast<std::size_t>(compression.Count) * k_ModeCompressionSize, bytes))
+        {
+            for (std::size_t entry{ 0 }; entry < static_cast<std::size_t>(compression.Count); ++entry)
+            {
+                const std::size_t at{ entry * k_ModeCompressionSize };
+                ModeCompression& kept{ mode.Compression.emplace_back() };
+                kept.Flags = Load<std::uint16_t>(bytes, at);
+                for (std::size_t value{ 0 }; value < kept.Position.size(); ++value) kept.Position[value] = Load<float>(bytes, at + k_ModeCompressionPositionOffset + (value * 4));
+                for (std::size_t value{ 0 }; value < kept.Texcoord.size(); ++value) kept.Texcoord[value] = Load<float>(bytes, at + k_ModeCompressionTexcoordOffset + (value * 4));
+            }
         }
 
         mode.Lists = BuildPaletteLists(shape);

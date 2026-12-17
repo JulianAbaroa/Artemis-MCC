@@ -684,6 +684,14 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::size_t k_ModeMeshesOffset{ 0x68 };
     inline constexpr std::size_t k_ModeMeshSize{ 0x5C };
     inline constexpr std::size_t k_ModeMeshRigidNodeOffset{ 0x2E };
+    inline constexpr std::size_t k_ModeMeshFlagsOffset{ 0x2C };
+    inline constexpr std::size_t k_ModeMeshVertexTypeOffset{ 0x2F };
+    // GR9a: the compression info block of the model (position and texcoord bounds), at most k_MaxModeCompressions of k_ModeCompressionSize bytes.
+    inline constexpr std::size_t k_ModeCompressionOffset{ 0x74 };
+    inline constexpr std::size_t k_ModeCompressionSize{ 0x34 };
+    inline constexpr std::size_t k_ModeCompressionPositionOffset{ 4 };
+    inline constexpr std::size_t k_ModeCompressionTexcoordOffset{ 0x1C };
+    inline constexpr std::size_t k_MaxModeCompressions{ 64 };
     inline constexpr std::size_t k_ModeNodeMapsOffset{ 0xB0 };
     inline constexpr std::size_t k_ModeNodeMapSize{ 0x0C };
     inline constexpr std::size_t k_ModeBlockDirOffset{ 4 };
@@ -707,6 +715,21 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<std::uint8_t> Nodes{};
     };
 
+    // GR9a: the vertex type and the flags of a mesh of the model (what the dump of the vertex format shows).
+    struct ModeMeshInfo
+    {
+        std::uint8_t VertexType{ 0 };
+        std::uint16_t Flags{ 0 };
+    };
+
+    // GR9a: one entry of the compression info of the model: its flags, the position bounds (min and max of x, y and z) and the texcoord bounds (min and max of x and y).
+    struct ModeCompression
+    {
+        std::uint16_t Flags{ 0 };
+        std::array<float, 6> Position{};
+        std::array<float, 4> Texcoord{};
+    };
+
     // What of the model of the target the palette map needs, kept while its tag does not change: the inverse matrices of the nodes and the palette lists.
     struct ModeLayout
     {
@@ -717,6 +740,10 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t NodeCount{ 0 };
         std::uint32_t MeshCount{ 0 };
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Inverses{};
+
+        // GR9a: the vertex type and flags of each mesh, and the compression info (read with the model, the palette map does not need them).
+        std::vector<ModeMeshInfo> Meshes{};
+        std::vector<ModeCompression> Compression{};
 
         // The list [0] first, then the one of each mesh that has matrices.
         std::vector<PaletteList> Lists{};
@@ -1489,9 +1516,86 @@ export namespace Engine::Render::DrawCapture::Type
         ID3D11VertexShader** vertexShader) -> HRESULT;
     inline constexpr std::size_t k_CreateVertexShaderSlot{ 12 };
 
+    // GR9a: CreateInputLayout of ID3D11Device, hooked to keep the elements of the input layouts of the game (an ID3D11InputLayout cannot be read back), and its
+    // index in the vtable of the device. The layouts are made when the map loads. The store keeps at most k_MaxInputLayouts of at most k_MaxLayoutElements.
+    using CreateInputLayoutFunction = auto(__stdcall*)(ID3D11Device* device, const D3D11_INPUT_ELEMENT_DESC* elements, UINT elementCount, const void* shaderBytecode,
+        SIZE_T bytecodeLength, ID3D11InputLayout** layout) -> HRESULT;
+    inline constexpr std::size_t k_CreateInputLayoutSlot{ 11 };
+    inline constexpr std::size_t k_MaxInputLayouts{ 4096 };
+    inline constexpr std::size_t k_MaxLayoutElements{ 32 };
+
+    // GR9a: the dump of the vertex format of the instanced ghosts: the parts written (distinct by definition, geometry, vertex shader and pass), the vertices read of
+    // each vertex buffer, the vertex buffer slots and the vertex shader constant buffer slots looked at, and the most bytes read of one constant buffer.
+    inline constexpr std::string_view k_CapturesFolder{ "Captures" };
+    inline constexpr std::string_view k_VertexDumpPrefix{ "GR9a_" };
+    inline constexpr std::size_t k_MaxVertexDumpParts{ 64 };
+    inline constexpr std::uint32_t k_VertexDumpVertices{ 3 };
+    inline constexpr std::uint32_t k_VertexDumpBufferSlots{ 4 };
+    inline constexpr std::uint32_t k_VertexDumpConstantSlots{ 14 };
+    inline constexpr std::uint32_t k_VertexDumpConstantBytes{ 1024 };
+
+    // One element of an input layout as the game described it (the semantic name is a copy).
+    struct InputElement
+    {
+        std::string Semantic{};
+        std::uint32_t Index{ 0 };
+        std::uint32_t Format{ 0 };
+        std::uint32_t Slot{ 0 };
+        std::uint32_t Offset{ 0 };
+        bool IsPerInstance{ false };
+        std::uint32_t StepRate{ 0 };
+        auto operator==(const InputElement&) const -> bool = default;
+    };
+
+    // The first vertices of a part read from one vertex buffer: its binding and the bytes of the vertices of the first indices of the range, one after the other
+    // (empty when they could not be read).
+    struct GhostVertexBuffer
+    {
+        std::uint32_t Slot{ 0 };
+        std::uint32_t Stride{ 0 };
+        std::uint32_t Offset{ 0 };
+        std::uint32_t ByteWidth{ 0 };
+        std::vector<std::uint8_t> Vertices{};
+    };
+
+    // The bytes of the range a vertex shader constant buffer slot has bound.
+    struct GhostVertexConstants
+    {
+        std::uint32_t Slot{ 0 };
+        std::uint32_t ByteWidth{ 0 };
+        std::uint32_t FirstFloat4{ 0 };
+        std::uint32_t Float4s{ 0 };
+        std::vector<std::uint8_t> Bytes{};
+    };
+
+    // What the dump of the vertex format keeps of one instanced draw of a ghost: the state of the engine's draw, read when the draw is done.
+    struct GhostVertexPart
+    {
+        std::uint32_t DefinitionTag{ 0 };
+        std::uint32_t StartIndex{ 0 };
+        std::uint32_t IndexCount{ 0 };
+        std::int32_t BaseVertex{ 0 };
+        std::uintptr_t VertexShader{ 0 };
+        std::uint8_t Pass{ 0 };
+        std::uint64_t Objects{ 0 };
+        std::uint32_t Topology{ 0 };
+        std::uint32_t IndexFormat{ 0 };
+        std::uintptr_t Layout{ 0 };
+        // False when the layout was made before the hook (or over the cap): the elements are unknown then.
+        bool HasLayout{ false };
+        std::vector<InputElement> Elements{};
+        // The bytecode of the vertex shader, empty when it was not kept.
+        std::vector<std::byte> Bytecode{};
+        // The first indices of the range, with the base vertex added.
+        std::vector<std::uint32_t> Indices{};
+        std::vector<GhostVertexBuffer> Buffers{};
+        std::vector<GhostVertexConstants> Constants{};
+    };
+
     // The constant buffer of the skinning palette of the vertex shaders of the game (cbuffer SkinningVS, float4 Nodes[210]) and the bytes of one of its matrices
     // (float3x4, the translation in the fourth column).
     inline constexpr std::uint32_t k_PaletteSlot{ 12 };
+    inline constexpr std::uint32_t k_Float4Bytes{ 16 };
     inline constexpr std::uint32_t k_PaletteRowBytes{ 48 };
     inline constexpr std::uint32_t k_PaletteRowFloat4s{ 3 };
 

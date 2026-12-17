@@ -1203,6 +1203,12 @@ namespace DevTools::Workbench::Viewer::System
         if (ImGui::Checkbox("Log timings", &isLoggingTimings)) m_EntryInjectionStore.SetLoggingTimings(isLoggingTimings);
         StatusGuiService::ShowTooltip("Writes the times of the ghosts averaged over each second to the log. Not saved.");
 
+        if (ImGui::SmallButton("Dump ghost vertex format")) m_EntryInjectionStore.RequestVertexDump();
+        StatusGuiService::ShowTooltip("Needs the ghosts drawn as one (instancing) in view. After the next frame with them, writes a text file in the captures folder "
+            "with, for each part they draw: the elements of the input layout, the disassembly of the vertex shader, the first vertices of each vertex buffer, the "
+            "constant buffers of the vertex shader (but the palette) and the compression info of the model. The path goes to the log. It is only to read how the "
+            "vertices are made: nothing changes in what is drawn.");
+
         if (!status.AreFunctionsFound) ImGui::TextDisabled("The model render of the engine was not found (see the log).");
         if (!status.Note.empty()) ImGui::TextDisabled("%s", status.Note.c_str());
 

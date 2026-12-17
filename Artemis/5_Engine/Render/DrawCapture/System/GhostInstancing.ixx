@@ -6,6 +6,7 @@ module;
 export module Engine.Render.DrawCapture.System:GhostInstancing;
 
 import :GhostLod;
+import :GhostVertexDump;
 
 import Common.Math.Type;
 import Engine.Render.DrawCapture.Type;
@@ -80,6 +81,7 @@ export namespace Engine::Render::DrawCapture::System
         using GhostPartDraw = Engine::Render::DrawCapture::Type::GhostPartDraw;
         using GhostPartKey = Engine::Render::DrawCapture::Type::GhostPartKey;
         using GhostPartTable = Engine::Render::DrawCapture::Type::GhostPartTable;
+        using GhostVertexPart = Engine::Render::DrawCapture::Type::GhostVertexPart;
         using InjectionPass = Engine::Render::DrawCapture::Type::InjectionPass;
         using GhostJobList = Engine::Render::DrawCapture::Type::GhostJobList;
         using GhostJobPlace = Engine::Render::DrawCapture::Type::GhostJobPlace;
@@ -146,6 +148,16 @@ export namespace Engine::Render::DrawCapture::System
 
         // return: The parts counted since the last call. Forgets them.
         auto TakeParts() -> GhostPartTable;
+
+        // GR9a: asks for the dump of the vertex format: from now every part drawn instanced for the first time (at most k_MaxVertexDumpParts) has the state of its
+        // draw read (GhostVertexDump::Collect), until TakeVertexParts. It costs reads of the GPU buffers, once.
+        auto ArmVertexDump() -> void;
+
+        // return: Whether the dump is asked for and some part was read.
+        auto HasVertexParts() const -> bool;
+
+        // return: The parts read. Ends the dump (it is not asked for any more).
+        auto TakeVertexParts() -> std::vector<GhostVertexPart>;
 
         // Adds one instanced draw to a part of the table (a new key past k_MaxGhostParts is only counted as dropped).
         // param material: A hash of the pixel shader and the resources it has bound. The materials of a definition and pass are numbered in the order they come.
@@ -279,6 +291,9 @@ export namespace Engine::Render::DrawCapture::System
         // GR8: the pass of the open group (k_GhostPartOtherPass when it is neither albedo nor color), whether parts are counted, and the ones of the window.
         std::uint8_t m_Pass{ k_GhostPartOtherPass };
         bool m_IsCountingParts{ false };
+        // GR9a: whether the dump of the vertex format is asked for, and the parts read for it.
+        bool m_IsDumpingVertices{ false };
+        std::vector<GhostVertexPart> m_VertexParts{};
         GhostPartTable m_Parts{};
 
         // The check of the open Probe: its draws, whether they all passed, the first reason one did not, and the rows seen.
@@ -378,6 +393,9 @@ export namespace Engine::Render::DrawCapture::System
         // return: Whether the buffers could be made.
         auto RunRows(ID3D11DeviceContext* context, ID3D11Device* device, std::span<ID3D11ShaderResourceView* const> views, std::uint32_t jobs, std::uint32_t threads,
             std::span<const std::uint32_t> chunkFloat4s) -> bool;
+
+        // GR9a: reads the state of an instanced draw into the dump of the vertex format if its part was not read yet and the dump has room.
+        auto DumpPart(ID3D11DeviceContext* context, ID3D11VertexShader* vertexShader, UINT indexCount, UINT startIndex, INT baseVertex, std::uint64_t objects) -> void;
 
         // Counts the instanced draw just made as part of the window's parts (the engine's bindings are back in place).
         auto CountPart(ID3D11DeviceContext* context, ID3D11VertexShader* vertexShader, UINT indexCount, UINT startIndex, INT baseVertex,

@@ -294,6 +294,9 @@ export namespace Engine::Render::DrawCapture::System
         // return: The visible entries with a palette among the used ones, the most matrices first (all of them, the panel keeps k_MaxEntryCandidates).
         auto ScanCandidates(std::uintptr_t module, std::uint16_t used) const -> std::vector<EntryCandidate>;
 
+        // GR9a: writes the vertex format dump (the parts the instanced ghosts read) to a text file of the captures folder and says where in the log.
+        auto WriteVertexDump() -> void;
+
         // Writes every used entry to the log (index, model, regions, visible, flags, palettes, place), for the RE of what a spartan is made of.
         auto LogEntries(std::uintptr_t module, const EntryTableReading& reading, std::int32_t markDepth) const -> void;
 

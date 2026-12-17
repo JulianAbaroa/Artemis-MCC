@@ -549,6 +549,9 @@
     <ClCompile Include="Engine\GhostInstancingTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Engine\GhostVertexDumpTests.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Engine\GhostOcclusionTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>

@@ -44,8 +44,8 @@ namespace
     using Engine::Render::DrawCapture::Type::StageDecision;
     using Engine::Render::DrawCapture::Type::StagingLedger;
 
-    // Folder inside the Artemis folder of LOCALAPPDATA and prefix of the file name.
-    constexpr std::string_view k_CaptureFolder{ "Captures" };
+    // Folder inside the Artemis folder of LOCALAPPDATA (the same as the other dumps) and prefix of the file name.
+    using Engine::Render::DrawCapture::Type::k_CapturesFolder;
     constexpr std::string_view k_FilePrefix{ "REG2a_" };
 
     // return: The index of the cost of the frame the capture is in, or none outside frames A, B and C.
@@ -420,7 +420,7 @@ namespace Engine::Render::DrawCapture::System
         }
         else
         {
-            const std::filesystem::path folder{ std::filesystem::path(storage) / k_CaptureFolder };
+            const std::filesystem::path folder{ std::filesystem::path(storage) / k_CapturesFolder };
             std::error_code error{};
             std::filesystem::create_directories(folder, error);
 

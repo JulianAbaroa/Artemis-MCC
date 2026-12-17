@@ -10,6 +10,7 @@ import :PaletteMap;
 
 import Common.Engine.Type;
 import Common.Math.Type;
+import Common.Time.System;
 import Engine.Base.Host.Type;
 import Engine.Base.Hook.System;
 import Engine.Base.Memory.Type;
@@ -21,7 +22,9 @@ import std;
 namespace
 {
     using Common::Math::Type::Vec3;
+    using Engine::Render::DrawCapture::System::GhostVertexDump;
     using Engine::Render::DrawCapture::Type::EntryCandidate;
+    using Engine::Render::DrawCapture::Type::GhostVertexPart;
     using Engine::Render::DrawCapture::Type::EntryTemplate;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::GhostGpuTimings;
@@ -94,6 +97,8 @@ namespace
     using Engine::Render::DrawCapture::Type::DatumSource;
     using Engine::Render::DrawCapture::Type::SavedDatum;
     using Engine::Render::DrawCapture::Type::k_SavedDatumFile;
+    using Engine::Render::DrawCapture::Type::k_CapturesFolder;
+    using Engine::Render::DrawCapture::Type::k_VertexDumpPrefix;
     using Engine::Render::DrawCapture::Type::k_SavedDatumMagic;
     using Engine::Render::DrawCapture::Type::k_SavedDatumVersion;
     using Common::Engine::Type::k_NoHandle;
@@ -452,6 +457,7 @@ namespace Engine::Render::DrawCapture::System
             m_GhostLod.OnDevice(m_RenderStore.GetDevice());
             m_GhostInstancing.OnDevice(m_RenderStore.GetDevice());
             m_GhostOcclusion.OnFrame(m_RenderStore.GetDevice(), m_RenderStore.GetContext());
+            if (m_GhostInstancing.HasVertexParts()) this->WriteVertexDump();
         }
 
         this->AddTimings(now);
@@ -1895,6 +1901,52 @@ namespace Engine::Render::DrawCapture::System
         return notSeen;
     }
 
+    auto EntryInjectionService::WriteVertexDump() -> void
+    {
+        const std::vector<GhostVertexPart> parts{ m_GhostInstancing.TakeVertexParts() };
+
+        // The models of the definitions of the parts, once each.
+        std::vector<std::string> modes{};
+        std::vector<std::uint32_t> seen{};
+        for (const GhostVertexPart& part : parts)
+        {
+            if (std::ranges::find(seen, part.DefinitionTag) != seen.end()) continue;
+
+            seen.push_back(part.DefinitionTag);
+            const auto model{ m_TheaterModels.find(part.DefinitionTag) };
+            if (model == m_TheaterModels.end() || model->second.Mode.Status != ModeStatus::Ok)
+            {
+                modes.push_back(std::format("Model of definition {:08X}: not read by the theater (no compression info)", part.DefinitionTag));
+                continue;
+            }
+
+            const std::vector<std::string> lines{ GhostVertexDump::DescribeMode(part.DefinitionTag, model->second.Mode) };
+            modes.insert(modes.end(), lines.begin(), lines.end());
+        }
+
+        const std::string storage{ m_SettingsStore.GetAppDataDirectory() };
+        if (storage.empty())
+        {
+            m_Log.Message("[EntryInjectionService] ERROR: There is no Artemis folder in LOCALAPPDATA, the dump of the vertex format is not written.");
+            return;
+        }
+
+        const std::filesystem::path folder{ std::filesystem::path(storage) / k_CapturesFolder };
+        std::error_code error{};
+        std::filesystem::create_directories(folder, error);
+        const std::filesystem::path file{ folder / std::format("{}{:%Y%m%d_%H%M%S}.txt", k_VertexDumpPrefix, Common::Time::System::LocalNow()) };
+        const std::string text{ GhostVertexDump::BuildText(parts, modes, [](std::span<const std::byte> bytecode) { return GhostVertexDump::Disassemble(bytecode); }) };
+        std::ofstream stream{ file, std::ios::binary | std::ios::trunc };
+        if (!error && stream && stream.write(text.data(), static_cast<std::streamsize>(text.size())))
+        {
+            m_Log.Message("[EntryInjectionService] INFO: Vertex format of {} parts of the instanced ghosts written to {}.", parts.size(), file.string());
+        }
+        else
+        {
+            m_Log.Message("[EntryInjectionService] ERROR: The vertex format dump {} could not be written.", file.string());
+        }
+    }
+
     auto EntryInjectionService::PlanFrame(const std::optional<GameCamera>& camera, std::span<const std::uint8_t> isEligible) -> void
     {
         const bool isRenderThread{ this->IsRenderThread() };
@@ -1905,6 +1957,11 @@ namespace Engine::Render::DrawCapture::System
         {
             m_GhostInstancing.SetOneBone(m_Store.IsOneBoneSkinning());
             m_GhostInstancing.SetCountingParts(m_Store.IsLoggingTimings());
+            if (m_Store.TakeVertexDumpRequest())
+            {
+                m_GhostInstancing.ArmVertexDump();
+                m_Log.Message("[EntryInjectionService] INFO: The dump of the vertex format will be written after the next frame with instanced ghosts.");
+            }
         }
         m_FramePlan.CellSize = m_Store.GetInstanceCellSize();
         m_FramePlan.LodLimits = m_Store.GetGhostLodLimits();

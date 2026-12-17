@@ -83,6 +83,10 @@ export namespace Engine::Render::DrawCapture::System
         // Lets go of the meshes.
         auto Release() -> void;
 
+        // return: The bytes of the buffer from the offset, read back through a staging buffer, empty when it cannot be read.
+        static auto ReadBack(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Buffer* buffer, std::uint32_t offset, std::uint32_t bytes)
+            -> std::vector<std::uint8_t>;
+
         // return: The distance (wu at normal zoom) from which a level has at most MaxPixels of error on screen: its error in k_GhostLodErrors times
         // k_GhostLodReferenceSize and k_GhostLodReferenceFocalPixels over MaxPixels. Infinity for level 0, a level past k_GhostLodLevels or a MaxPixels
         // that is not above 0.
@@ -118,9 +122,5 @@ export namespace Engine::Render::DrawCapture::System
         // return: The simplified mesh of the draw, with no level buffer when it could not be made (the note says why).
         auto Build(ID3D11DeviceContext* context, ID3D11Buffer* indexBuffer, UINT indexOffset, UINT indexCount, UINT startIndex, INT baseVertex,
             GhostLodMeshNote& note) -> GhostLodMesh;
-
-        // return: The bytes of the buffer from the offset, read back through a staging buffer, empty when it cannot be read.
-        static auto ReadBack(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Buffer* buffer, std::uint32_t offset, std::uint32_t bytes)
-            -> std::vector<std::uint8_t>;
     };
 }

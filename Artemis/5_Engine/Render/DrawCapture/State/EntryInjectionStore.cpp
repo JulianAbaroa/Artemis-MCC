@@ -177,6 +177,16 @@ namespace Engine::Render::DrawCapture::State
         return m_IsEntryLogRequested.exchange(false, std::memory_order_acq_rel);
     }
 
+    auto EntryInjectionStore::RequestVertexDump() -> void
+    {
+        m_IsVertexDumpRequested.store(true, std::memory_order_release);
+    }
+
+    auto EntryInjectionStore::TakeVertexDumpRequest() -> bool
+    {
+        return m_IsVertexDumpRequested.exchange(false, std::memory_order_acq_rel);
+    }
+
     auto EntryInjectionStore::RequestReset() -> void
     {
         m_IsResetRequested.store(true, std::memory_order_release);
