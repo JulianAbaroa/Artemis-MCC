@@ -7,6 +7,7 @@ export module Engine.Render.DrawCapture.Type;
 
 import Common.Engine.Type;
 import Common.Math.Type;
+import Engine.Base.Memory.Type;
 import Blam.Layout.Object.Type;
 import Blam.Layout.Pose.Type;
 import std;
@@ -2297,6 +2298,18 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<std::uint32_t> Widths{};
         std::vector<std::uint32_t> Heights{};
         std::vector<std::vector<float>> Levels{};
+    };
+
+    // The frame a Hi-Z pyramid of the depth on the GPU was made for (GR9b A): its frame, the viewport the ghosts were colored with (x, y, width, height in pixels of
+    // the depth), the camera of that frame (the test of a box projects it with this camera and no other) and the size of the tiles it starts from.
+    struct GhostHiZInfo
+    {
+        std::uint32_t Frame{ 0 };
+        std::array<float, 4> Viewport{};
+        Engine::Base::Memory::Type::GameCamera::GameCamera Camera{};
+        std::uint32_t TilesWidth{ 0 };
+        std::uint32_t TilesHeight{ 0 };
+        std::uint32_t Levels{ 0 };
     };
 
     // One readback of the occlusion: the copy of the tiles the CPU maps, whether it waits for its frame, and the frame and viewport it was taken with.

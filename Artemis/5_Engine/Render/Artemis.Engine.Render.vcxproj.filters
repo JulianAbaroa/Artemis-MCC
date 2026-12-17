@@ -222,6 +222,12 @@
     <ClCompile Include="DrawCapture\System\GhostInstancing.cpp">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
+    <ClCompile Include="DrawCapture\System\GhostHiZ.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\GhostHiZ.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
     <ClCompile Include="DrawCapture\System\GhostInstancing.ixx">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>

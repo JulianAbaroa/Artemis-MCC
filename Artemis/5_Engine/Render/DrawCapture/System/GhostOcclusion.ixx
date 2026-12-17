@@ -5,6 +5,8 @@ module;
 
 export module Engine.Render.DrawCapture.System:GhostOcclusion;
 
+import :GhostHiZ;
+
 import Common.Math.Type;
 import Engine.Base.Memory.Type;
 import Engine.Render.DrawCapture.Type;
@@ -55,6 +57,12 @@ export namespace Engine::Render::DrawCapture::System
         // return: The camera of the grid UseGrid gave.
         auto GetGridCamera() const -> const GameCamera&;
 
+        // GR9b A: asks for the Hi-Z pyramid on the GPU to be made after each capture (off by default: nothing is made and Capture is as before).
+        auto SetBuildingPyramid(bool isBuilding) -> void;
+
+        // return: The pyramid of the last capture and its camera. Valid when IsReady, and only on the render thread.
+        auto GetPyramid() const -> const GhostHiZ&;
+
         // Counts one object tested, and found behind the depth or not.
         auto CountTest(bool isOccluded) -> void;
 
@@ -74,6 +82,10 @@ export namespace Engine::Render::DrawCapture::System
         // depth of the tiles under its rectangle on the screen, grown by one tile. A sphere that reaches the camera, leaves the viewport or has no radius is not.
         static auto IsOccluded(const GhostOcclusionGrid& grid, const GameCamera& camera, const Vec3& center, float radius) -> bool;
 
+        // return: The level where the tiles x0..x1 by y0..y1 (level 0 indexes, inclusive) are at most 2 by 2 values, or the last level when none is. The shader of the
+        // test on the GPU does the same.
+        static auto ChooseLevel(std::uint32_t x0, std::uint32_t y0, std::uint32_t x1, std::uint32_t y1, std::size_t levelCount) -> std::size_t;
+
         // return: The game depth (reversed Z) of a point at that distance along the view: (M22 * -distance + M32) / distance.
         static auto ToGameDepth(const GameCamera& camera, float distance) -> float;
 
@@ -83,6 +95,8 @@ export namespace Engine::Render::DrawCapture::System
         // The device the resources were made on (identity only, never called through).
         ID3D11Device* m_Device{ nullptr };
         bool m_IsUnavailable{ false };
+        bool m_IsBuildingPyramid{ false };
+        GhostHiZ m_HiZ{};
         std::string m_Reason{};
         Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_Shader{};
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_Constants{};

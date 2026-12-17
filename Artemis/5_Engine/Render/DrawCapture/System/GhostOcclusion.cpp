@@ -8,6 +8,7 @@ module;
 
 module Engine.Render.DrawCapture.System;
 import :GhostOcclusion;
+import :GhostHiZ;
 
 import Common.Math.Type;
 import Engine.Base.Memory.Type;
@@ -217,6 +218,13 @@ namespace Engine::Render::DrawCapture::System
         context->CSSetConstantBuffers(0, 1, &restoredConstants);
         context->CSSetShader(savedShader.Get(), nullptr, 0);
 
+        // The pyramid is made from the tiles of this frame with the camera of this frame, on the GPU only (no readback).
+        if (m_IsBuildingPyramid)
+        {
+            const std::array<float, 4> area{ viewport.TopLeftX, viewport.TopLeftY, viewport.Width, viewport.Height };
+            if (!m_HiZ.Build(device, context, m_Tiles.Get(), m_TilesWidth, m_TilesHeight, frame, area, camera)) ++m_Counts.Failures;
+        }
+
         context->CopyResource(slot.Staging.Get(), m_Tiles.Get());
         slot.IsPending = true;
         slot.Frame = frame;
@@ -249,6 +257,16 @@ namespace Engine::Render::DrawCapture::System
         return &m_Grid;
     }
 
+    auto GhostOcclusion::SetBuildingPyramid(bool isBuilding) -> void
+    {
+        m_IsBuildingPyramid = isBuilding;
+    }
+
+    auto GhostOcclusion::GetPyramid() const -> const GhostHiZ&
+    {
+        return m_HiZ;
+    }
+
     auto GhostOcclusion::GetGridCamera() const -> const GameCamera&
     {
         return m_GridCamera;
@@ -270,9 +288,11 @@ namespace Engine::Render::DrawCapture::System
         if (m_IsUnavailable) return m_Reason;
         if (m_DepthCopy == nullptr) return "no depth taken yet";
 
-        return std::format("depth of the game {} by {} (format {}), viewport {:.0f} by {:.0f} at {:.0f} {:.0f}, {} by {} tiles of {} pixels in {} levels",
+        std::string pyramid{};
+        if (m_IsBuildingPyramid) pyramid = m_HiZ.IsReady() ? std::format(", pyramid on the GPU of {} levels", m_HiZ.GetInfo().Levels) : std::format(", no pyramid on the GPU ({})", m_HiZ.GetReason());
+        return std::format("depth of the game {} by {} (format {}), viewport {:.0f} by {:.0f} at {:.0f} {:.0f}, {} by {} tiles of {} pixels in {} levels{}",
             m_DepthDesc.Width, m_DepthDesc.Height, static_cast<std::uint32_t>(m_DepthDesc.Format), m_Grid.ViewportWidth, m_Grid.ViewportHeight, m_Grid.ViewportX,
-            m_Grid.ViewportY, m_TilesWidth, m_TilesHeight, k_GhostOcclusionTile, m_Grid.Levels.size());
+            m_Grid.ViewportY, m_TilesWidth, m_TilesHeight, k_GhostOcclusionTile, m_Grid.Levels.size(), pyramid);
     }
 
     auto GhostOcclusion::Release() -> void
@@ -281,6 +301,7 @@ namespace Engine::Render::DrawCapture::System
         m_Device = nullptr;
         m_IsUnavailable = false;
         m_Reason.clear();
+        m_HiZ.Release();
         m_Shader.Reset();
         m_Constants.Reset();
         m_DepthCopy.Reset();
@@ -367,8 +388,7 @@ namespace Engine::Render::DrawCapture::System
         const auto y1{ static_cast<std::uint32_t>((std::min)(lastY, height - 1.0f)) };
 
         // The level where the rectangle covers at most 2 by 2 values: the smallest of them is at most the smallest of its tiles.
-        std::size_t level{ 0 };
-        while (level + 1 < grid.Levels.size() && (((x1 >> level) - (x0 >> level)) > 1 || ((y1 >> level) - (y0 >> level)) > 1)) ++level;
+        const std::size_t level{ GhostOcclusion::ChooseLevel(x0, y0, x1, y1, grid.Levels.size()) };
 
         const std::uint32_t levelWidth{ grid.Widths[level] };
         const std::vector<float>& values{ grid.Levels[level] };
@@ -379,6 +399,13 @@ namespace Engine::Render::DrawCapture::System
         }
 
         return GhostOcclusion::ToGameDepth(camera, nearest) < farthest;
+    }
+
+    auto GhostOcclusion::ChooseLevel(std::uint32_t x0, std::uint32_t y0, std::uint32_t x1, std::uint32_t y1, std::size_t levelCount) -> std::size_t
+    {
+        std::size_t level{ 0 };
+        while (level + 1 < levelCount && (((x1 >> level) - (x0 >> level)) > 1 || ((y1 >> level) - (y0 >> level)) > 1)) ++level;
+        return level;
     }
 
     auto GhostOcclusion::ToGameDepth(const GameCamera& camera, float distance) -> float
