@@ -1151,7 +1151,7 @@ namespace DevTools::Workbench::Viewer::System
         StatusGuiService::ShowTooltip("The engine draws a spartan with all its triangles at any distance. On, each ghost object is drawn over the same vertices "
             "with fewer triangles once the error of a simplified level would cover at most the pixels below on screen (1080 high, effective distance like the far "
             "parts). Six levels, each with twice the error of the one before (0.5 % to 16 % of the size of the part), made by meshoptimizer the first time each part "
-            "is drawn with them (a short stop then). The first two keep the borders of the parts. Off draws them as the engine does, to compare. Not saved.");
+            "is drawn with them (a short stop then). Off draws them as the engine does, to compare. Not saved.");
         if (isUsingGhostLod)
         {
             const GhostLodLimits limits{ m_EntryInjectionStore.GetGhostLodLimits() };
