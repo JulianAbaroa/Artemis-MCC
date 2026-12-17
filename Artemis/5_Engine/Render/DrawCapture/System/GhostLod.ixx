@@ -85,8 +85,8 @@ export namespace Engine::Render::DrawCapture::System
         // strips of the engine are joined by them, with no restart index).
         static auto Unstrip(std::span<const std::uint16_t> strip) -> std::vector<std::uint32_t>;
 
-        // Simplifies a triangle list to each error of k_GhostLodErrors, with the borders locked (the parts of a model meet there), and orders the triangles of each
-        // level for the vertex cache.
+        // Simplifies a triangle list to each error of k_GhostLodErrors, levels 1 and 2 with the borders locked (the parts of a model meet there), the last one
+        // with the borders and the seams free and small loose pieces dropped (for the far ghosts), and orders the triangles of each level for the vertex cache.
         // param vertices: The vertices the list indexes, each with its position as three floats at its start, stride bytes apart.
         // param note: Gets the triangles and the error of each level.
         // return: The index list of each level (a level may be empty).

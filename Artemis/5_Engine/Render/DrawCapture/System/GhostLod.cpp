@@ -360,14 +360,18 @@ namespace Engine::Render::DrawCapture::System
         const float* positions{ reinterpret_cast<const float*>(vertices) };
         note.Scale = meshopt_simplifyScale(positions, vertexCount, stride);
 
-        // Each level takes as many triangles away as its error allows (no triangle target), then its triangles are ordered for the vertex cache of the GPU,
-        // so a vertex is shaded about once as in the strip of the engine (a list in the order of the simplifier shades it about twice).
+        // Each level takes as many triangles away as its error allows (no triangle target), levels 1 and 2 with the borders locked and the last one with the
+        // borders and the seams free and the small loose pieces dropped. Then its triangles are ordered for the vertex cache of the GPU, so a vertex is
+        // shaded about once as in the strip of the engine (a list in the order of the simplifier shades it about twice).
         std::vector<std::uint32_t> simplified(list.size());
         for (std::size_t level{ 0 }; level < k_GhostLodLevels; ++level)
         {
+            const bool isLast{ level + 1 == k_GhostLodLevels };
+            const unsigned int options{ isLast ? static_cast<unsigned int>(meshopt_SimplifyPermissive | meshopt_SimplifyPrune)
+                : static_cast<unsigned int>(meshopt_SimplifyLockBorder) };
             float error{ 0.0f };
             const std::size_t count{ meshopt_simplify(simplified.data(), list.data(), list.size(), positions, vertexCount, stride, 0, k_GhostLodErrors[level],
-                meshopt_SimplifyLockBorder, &error) };
+                options, &error) };
             meshopt_optimizeVertexCache(simplified.data(), simplified.data(), count, vertexCount);
 
             levels[level].resize(count);
