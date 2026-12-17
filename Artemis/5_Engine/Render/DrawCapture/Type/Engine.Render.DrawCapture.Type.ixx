@@ -1339,7 +1339,7 @@ export namespace Engine::Render::DrawCapture::Type
     // The simplified meshes of the ghosts (GR0, own LOD): the levels past the mesh of the engine (level 0), and the most error each one lets meshoptimizer take,
     // as a share of the size of the part. A level has as few triangles as that error allows, so a part keeps its shape and the flat ones lose the most. With
     // the default distances the error of a part of 0.5 wu is under a pixel at 1920 wide and normal zoom. Levels 1 and 2 keep the borders of the part where
-    // they are; the last one, for the far ghosts, may move them, collapse across the seams of normals and texture coordinates and drop small loose pieces
+    // they are. The last one, for the far ghosts, may move them, collapse across the seams of normals and texture coordinates and drop small loose pieces
     // (measured on 2026-12-17: with the borders and seams kept, level 3 had 34 % of the triangles of the engine and level 2 36 %).
     inline constexpr std::size_t k_GhostLodLevels{ 3 };
     inline constexpr std::array<float, k_GhostLodLevels> k_GhostLodErrors{ 0.01f, 0.025f, 0.05f };
