@@ -107,3 +107,5 @@ def test_cpu_line_reads_the_objects_out_of_view_and_the_line_without_them():
     old = read_timings.CPU.search(CPU_PREFIX + ".")
     assert old is not None and old["unseen"] is None
     assert read_timings.weighted([old.groupdict()], read_timings.CPU_FIELDS)["unseen"] == 0
+    hidden = read_timings.CPU.search(CPU_PREFIX.replace("2 far objects reused, ", "2 far objects reused, 700 out of view left unbuilt, 300 behind the depth, ") + ".")
+    assert hidden is not None and float(hidden["occluded"]) == 300 and float(hidden["unseen"]) == 700

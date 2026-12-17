@@ -38,6 +38,9 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostFrame;
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
+    using Engine::Render::DrawCapture::Type::k_GhostBoundPad;
+    using Engine::Render::DrawCapture::Type::k_GhostSmallBoundPad;
+    using Engine::Render::DrawCapture::Type::k_GhostSmallBoundNodes;
     using Engine::Render::DrawCapture::Type::k_MaxGhosts;
     using Engine::Render::DrawCapture::Type::k_NoTeam;
     using DevTools::Viewer::Theater::Type::k_MaxCopies;
@@ -456,6 +459,7 @@ namespace DevTools::Viewer::Theater::System
             {
                 ghost.Objects.push_back(GhostObject{ .DefinitionTag = object.DefinitionIndex, .Nodes = object.Nodes, .Team = object.Team,
                     .IsBiped = object.Role == PoseRole::Biped, .Part = GhostPartOf(object) });
+                BoundGhostObject(ghost.Objects.back());
             }
 
             ghost.Team = ChooseGhostTeam(pose.Objects);
@@ -464,6 +468,40 @@ namespace DevTools::Viewer::Theater::System
         }
 
         return frame;
+    }
+
+    auto BoundGhostObject(GhostObject& object) -> void
+    {
+        if (object.Nodes.empty())
+        {
+            object.Center = Vec3{};
+            object.Radius = 0.0f;
+            return;
+        }
+
+        std::array<float, 3> low{ object.Nodes.front().Translation };
+        std::array<float, 3> high{ low };
+        for (const BoneMatrix& node : object.Nodes)
+        {
+            for (std::size_t axis{ 0 }; axis < 3; ++axis)
+            {
+                low[axis] = (std::min)(low[axis], node.Translation[axis]);
+                high[axis] = (std::max)(high[axis], node.Translation[axis]);
+            }
+        }
+
+        const Vec3 center{ .X = (low[0] + high[0]) * 0.5f, .Y = (low[1] + high[1]) * 0.5f, .Z = (low[2] + high[2]) * 0.5f };
+        float farthest{ 0.0f };
+        for (const BoneMatrix& node : object.Nodes)
+        {
+            const float dx{ node.Translation[0] - center.X };
+            const float dy{ node.Translation[1] - center.Y };
+            const float dz{ node.Translation[2] - center.Z };
+            farthest = (std::max)(farthest, (dx * dx) + (dy * dy) + (dz * dz));
+        }
+
+        object.Center = center;
+        object.Radius = std::sqrt(farthest) + (object.Nodes.size() < k_GhostSmallBoundNodes ? k_GhostSmallBoundPad : k_GhostBoundPad);
     }
 
     auto CopyOffsets(std::uint32_t copies, float spacing) -> std::vector<Vec3>
@@ -513,6 +551,7 @@ namespace DevTools::Viewer::Theater::System
                         node.Translation[1] += offset.Y;
                         node.Translation[2] += offset.Z;
                     }
+                    object.Center = Vec3{ .X = object.Center.X + offset.X, .Y = object.Center.Y + offset.Y, .Z = object.Center.Z + offset.Z };
                 }
 
                 frame.Ghosts.push_back(std::move(ghost));
@@ -552,14 +591,22 @@ namespace DevTools::Viewer::Theater::System
                     made.IsBiped = object.Role == PoseRole::Biped;
                     made.Part = GhostPartOf(object);
 
-                    // The first copy is the runs as recorded: its nodes are not touched, as RepeatGhosts leaves them.
-                    if (copy == 0) continue;
+                    // The first copy is the runs as recorded: its nodes are not touched, as RepeatGhosts leaves them. Its sphere is measured once and moved
+                    // with each further copy.
+                    if (copy == 0)
+                    {
+                        BoundGhostObject(made);
+                        continue;
+                    }
                     for (BoneMatrix& node : made.Nodes)
                     {
                         node.Translation[0] += offset.X;
                         node.Translation[1] += offset.Y;
                         node.Translation[2] += offset.Z;
                     }
+                    const GhostObject& first{ frame.Ghosts[index - 1 - copy * runs].Objects[objectIndex] };
+                    made.Center = Vec3{ .X = first.Center.X + offset.X, .Y = first.Center.Y + offset.Y, .Z = first.Center.Z + offset.Z };
+                    made.Radius = first.Radius;
                 }
 
                 ghost.Team = ChooseGhostTeam(pose.Objects);

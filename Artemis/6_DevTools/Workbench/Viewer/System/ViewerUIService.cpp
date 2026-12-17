@@ -1152,6 +1152,13 @@ namespace DevTools::Workbench::Viewer::System
             "CPU. Off prepares it as before. On by default. Not saved.");
         ImGui::TextDisabled("out of view left unbuilt last frame: %u", status.UnseenObjects);
 
+        bool isOccludingGhosts{ m_EntryInjectionStore.IsOccludingGhosts() };
+        if (ImGui::Checkbox("Leave ghosts behind the depth out (occlusion)", &isOccludingGhosts)) m_EntryInjectionStore.SetOccludingGhosts(isOccludingGhosts);
+        StatusGuiService::ShowTooltip("The depth of the game is read back from the GPU a few frames late, and a ghost object whose sphere was behind all of it "
+            "is left out like one out of the view. It is not used while the camera moves or turns. A ghost can show up a few frames late from behind a wall. "
+            "Off by default. Not saved.");
+        ImGui::TextDisabled("behind the depth last frame: %u", status.OccludedObjects);
+
         bool isUsingGhostLod{ m_EntryInjectionStore.IsUsingGhostLod() };
         if (ImGui::Checkbox("Simplified meshes for far ghosts (own LOD)", &isUsingGhostLod)) m_EntryInjectionStore.SetUsingGhostLod(isUsingGhostLod);
         StatusGuiService::ShowTooltip("The engine draws a spartan with all its triangles at any distance. On, each ghost object is drawn over the same vertices "

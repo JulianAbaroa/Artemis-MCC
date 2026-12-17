@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 
 CPU = re.compile(
     r"Timings per frame over (?P<frames>\d+) frames: frame (?P<frame>[\d.]+) ms, (?P<ghosts>\d+) ghosts with (?P<built>\d+) objects built"
-    r"(?: and (?P<dropped>\d+) far parts left out)?(?:, (?P<reused>\d+) far objects reused)?(?:, (?P<unseen>\d+) out of view left unbuilt)?, datums (?P<datums>[\d.]+) ms, "
+    r"(?: and (?P<dropped>\d+) far parts left out)?(?:, (?P<reused>\d+) far objects reused)?(?:, (?P<unseen>\d+) out of view left unbuilt)?(?:, (?P<occluded>\d+) behind the depth)?, datums (?P<datums>[\d.]+) ms, "
     r"engine preparation (?P<engine>[\d.]+) ms, draw (?P<draw>[\d.]+) ms in (?P<renders>\d+) model renders"
     r"(?:, (?P<calls>\d+) objects prepared by the engine, (?P<nodes>[\d.]+) palettes built from nodes in (?P<nodems>[\d.]+) ms)?"
     r"(?:, ghosts from the camera nearest (?P<nearest>[\d.]+) median (?P<median>[\d.]+) farthest (?P<farthest>[\d.]+) wu)?"
@@ -44,7 +44,7 @@ MEASURED = re.compile(r"Measurement step (?P<step>\d+) of (?P<steps>\d+) measure
 MAKES = re.compile(r"Measurement step \d+ of \d+: the theater made the ghosts (?P<makes>\d+) times in (?P<frames>\d+) frames, (?P<make>[\d.]+) ms each(?P<apart>, on a thread of its own)?")
 ENDS = re.compile(r"Measurement step \d+ of \d+ ends\.|Measurement (?:finished|stopped)")
 
-CPU_FIELDS = ("frame", "datums", "engine", "draw", "built", "dropped", "reused", "unseen", "renders", "calls", "nodes", "nodems", "nearest", "median", "farthest", "present",
+CPU_FIELDS = ("frame", "datums", "engine", "draw", "built", "dropped", "reused", "unseen", "occluded", "renders", "calls", "nodes", "nodems", "nearest", "median", "farthest", "present",
               "artemis")
 PASSES = ("albedo", "color")
 GPU_FIELDS = ("gpu",) + tuple(f"{name}{suffix}" for name in PASSES for suffix in ("", "_v", "_t"))
@@ -148,7 +148,7 @@ def read_log(path: str) -> tuple:
 def print_steps(steps: list, show_step: bool) -> None:
     header = f"{'label':>8} {'step':>5} " if show_step else ""
     print(header + f"{'ghosts':>6} {'from':>8} {'lines':>5} {'fps':>5} {'frame':>6} {'draw':>6} {'engine':>6} {'datums':>6} {'built':>6} {'far':>5} "
-          f"{'reused':>6} {'unseen':>6} {'engcall':>7} {'nodes':>6} {'node ms':>7} {'cpu us/g':>8} {'period':>6} {'albedo':>6} {'color':>6} {'pass us/g':>9} {'tri/g':>7} {'ns/tri':>6} "
+          f"{'reused':>6} {'unseen':>6} {'behind':>6} {'engcall':>7} {'nodes':>6} {'node ms':>7} {'cpu us/g':>8} {'period':>6} {'albedo':>6} {'color':>6} {'pass us/g':>9} {'tri/g':>7} {'ns/tri':>6} "
           f"{'near':>6} {'median':>6} {'far wu':>6}")
     for step in steps:
         cpu = weighted(step.cpu, CPU_FIELDS)
@@ -158,11 +158,11 @@ def print_steps(steps: list, show_step: bool) -> None:
         if cpu:
             cpu_ms = cpu["draw"] + cpu["engine"] + cpu["datums"] + cpu["nodems"]
             row += (f"{step.ghost_count():>6} {step.first_time:>8} {len(step.cpu):>5} {1000.0 / max(cpu['frame'], 0.001):>5.1f} {cpu['frame']:>6.1f} "
-                    f"{cpu['draw']:>6.1f} {cpu['engine']:>6.2f} {cpu['datums']:>6.2f} {cpu['built']:>6.0f} {cpu['dropped']:>5.0f} {cpu['reused']:>6.0f} {cpu['unseen']:>6.0f} "
+                    f"{cpu['draw']:>6.1f} {cpu['engine']:>6.2f} {cpu['datums']:>6.2f} {cpu['built']:>6.0f} {cpu['dropped']:>5.0f} {cpu['reused']:>6.0f} {cpu['unseen']:>6.0f} {cpu['occluded']:>6.0f} "
                     f"{cpu['calls']:>7.0f} {cpu['nodes']:>6.0f} {cpu['nodems']:>7.2f} "
                     f"{cpu_ms * 1000.0 / ghosts:>8.1f} ")
         else:
-            row += f"{step.ghost_count():>6} {step.first_time:>8} {0:>5} " + " " * 93
+            row += f"{step.ghost_count():>6} {step.first_time:>8} {0:>5} " + " " * 100
         if gpu:
             triangles = sum(gpu[f"{name}_t"] for name in PASSES)
             passes_ms = sum(gpu[name] for name in PASSES)
@@ -175,7 +175,7 @@ def print_steps(steps: list, show_step: bool) -> None:
         print(row.rstrip())
     print()
     print("Times in ms per frame. period: GPU time between two frame starts (the frame period, not the work of the ghosts). albedo /"
-          " color: GPU time of the ghosts in each pass. unseen: objects out of the view left unbuilt. cpu us/g and pass us/g: microseconds per ghost. tri/g: triangles per ghost in"
+          " color: GPU time of the ghosts in each pass. unseen: objects out of the view left unbuilt (behind: the ones of them behind the depth). cpu us/g and pass us/g: microseconds per ghost. tri/g: triangles per ghost in"
           " all the passes. ns/tri: GPU nanoseconds per triangle of the passes. near/median/far: distance of the ghosts to the camera in wu.")
 
     settings = []

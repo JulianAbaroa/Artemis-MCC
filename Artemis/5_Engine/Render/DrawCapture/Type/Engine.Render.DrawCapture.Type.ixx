@@ -848,6 +848,10 @@ export namespace Engine::Render::DrawCapture::Type
         // What the object is for dropping far parts (GL1): the part of a child of the biped. Unknown means it is never dropped (the biped, the
         // object it rides, the flags), so a child of a recording that has no part (before .gpose version 3) is given EquippedWeapon by whoever fills it.
         Blam::Layout::Pose::Type::PosePart Part{ Blam::Layout::Pose::Type::PosePart::Unknown };
+        // The sphere around the object for its occlusion: the middle of its nodes and the farthest of them from it plus the mesh around them (k_GhostBoundPad).
+        // A radius of 0 has no sphere (no nodes): the object is never found behind the depth.
+        Common::Math::Type::Vec3 Center{};
+        float Radius{ 0.0f };
     };
 
     // One ghost: the objects of one run at the instant of the frame (its biped, its weapons and armor ability, the object it rides) and the team of its player
@@ -1213,6 +1217,7 @@ export namespace Engine::Render::DrawCapture::Type
         float DroppedObjects{ 0.0f };
         float ReusedObjects{ 0.0f };
         float UnseenObjects{ 0.0f };
+        float OccludedObjects{ 0.0f };
         // GR6 B: the objects the engine prepared, the palettes built from nodes and the time of that.
         float EngineCalls{ 0.0f };
         float NodePalettes{ 0.0f };
@@ -1258,6 +1263,8 @@ export namespace Engine::Render::DrawCapture::Type
 
         // The ghost objects of the last frame out of the view that were not built nor prepared (they are not drawn either).
         std::uint32_t UnseenObjects{ 0 };
+        // The ones of them that were in the view but behind the depth of a frame before (R3 GPU, occlusion).
+        std::uint32_t OccludedObjects{ 0 };
 
         // The draws of the ghosts with a simplified mesh of the own LOD kept, and the ones that could not be simplified (GR0).
         std::uint32_t LodMeshes{ 0 };
@@ -1909,5 +1916,61 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t ShadersKept{ 0 };
         std::uint32_t ShadersDropped{ 0 };
         bool IsShaderHooked{ false };
+    };
+
+    // The occlusion of the ghosts by depth (R3 GPU, oclusion): after the ghosts of a frame are colored, the depth of the game is reduced on the GPU to the
+    // farthest depth of each tile of k_GhostOcclusionTile pixels (reversed Z: the smallest value) and read back a few frames later without waiting. A ghost
+    // object whose sphere is behind every tile it covers, for the camera of that frame, is not drawn, built nor prepared.
+    inline constexpr std::uint32_t k_GhostOcclusionTile{ 16 };
+    // The readbacks in flight: a frame is not captured while every slot still waits for its readback.
+    inline constexpr std::size_t k_GhostOcclusionRingFrames{ 3 };
+    // The oldest depth a frame is tested against, in frames of the engine.
+    inline constexpr std::uint32_t k_GhostOcclusionMaxAge{ 4 };
+    // How far the camera may have moved (wu) and turned (the least dot of the two forward axes) since the depth was taken for it to be used.
+    inline constexpr float k_GhostOcclusionMaxMove{ 0.25f };
+    inline constexpr float k_GhostOcclusionMinTurnDot{ 0.998f };
+    // What is added to the farthest node of a ghost object for its sphere, in wu: the mesh around the nodes of a biped, and around an object with fewer than
+    // k_GhostSmallBoundNodes nodes (a weapon is held by one or two).
+    inline constexpr float k_GhostBoundPad{ 0.2f };
+    inline constexpr float k_GhostSmallBoundPad{ 0.6f };
+    inline constexpr std::size_t k_GhostSmallBoundNodes{ 8 };
+
+    // The farthest depth of the tiles of one frame, as levels: level 0 holds one value per tile of the viewport, each next level the smallest of 2 by 2 values
+    // of the one before (its last row and column may hold one). Row by row. The viewport is the one the ghosts were colored with, in pixels of the depth.
+    struct GhostOcclusionGrid
+    {
+        std::uint32_t Frame{ 0 };
+        float ViewportX{ 0.0f };
+        float ViewportY{ 0.0f };
+        float ViewportWidth{ 0.0f };
+        float ViewportHeight{ 0.0f };
+        std::vector<std::uint32_t> Widths{};
+        std::vector<std::uint32_t> Heights{};
+        std::vector<std::vector<float>> Levels{};
+    };
+
+    // One readback of the occlusion: the copy of the tiles the CPU maps, whether it waits for its frame, and the frame and viewport it was taken with.
+    struct GhostOcclusionSlot
+    {
+        ComPtr<ID3D11Texture2D> Staging{};
+        bool IsPending{ false };
+        std::uint32_t Frame{ 0 };
+        std::array<float, 4> Viewport{};
+    };
+
+    // What the occlusion did since the last read: the depths captured, the readbacks taken, the frames not captured (no depth bound, every slot waiting, or a
+    // failure), the frames tested and the ones not tested (the depth too old, or the camera moved), and the objects tested and found behind the depth.
+    struct GhostOcclusionCounts
+    {
+        std::uint64_t Captures{ 0 };
+        std::uint64_t Readbacks{ 0 };
+        std::uint64_t NoDepth{ 0 };
+        std::uint64_t Busy{ 0 };
+        std::uint64_t Failures{ 0 };
+        std::uint64_t TestedFrames{ 0 };
+        std::uint64_t StaleFrames{ 0 };
+        std::uint64_t MovedFrames{ 0 };
+        std::uint64_t TestedObjects{ 0 };
+        std::uint64_t OccludedObjects{ 0 };
     };
 }

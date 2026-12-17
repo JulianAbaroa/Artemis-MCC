@@ -50,6 +50,10 @@ export namespace DevTools::Viewer::Theater::System
     // of the run (ChooseGhostTeam) for its color.
     auto ToGhostFrame(std::span<const Blam::Runtime::Theater::Type::Run::RunPose> poses) -> Engine::Render::DrawCapture::Type::GhostFrame;
 
+    // Sets the sphere of the object for its occlusion (GhostObject::Center and Radius) from its nodes: the middle of the box of their places, and the farthest
+    // of them from it plus k_GhostBoundPad (k_GhostSmallBoundPad with fewer than k_GhostSmallBoundNodes nodes). With no nodes the radius is 0.
+    auto BoundGhostObject(Engine::Render::DrawCapture::Type::GhostObject& object) -> void;
+
     // return: The offsets of the copies of the test of performance, the first one 0: the cells of a square grid of the spacing around the runs as recorded,
     // nearest first (by rings, then by row and column), on the ground plane. None for 0 copies.
     auto CopyOffsets(std::uint32_t copies, float spacing) -> std::vector<Common::Math::Type::Vec3>;

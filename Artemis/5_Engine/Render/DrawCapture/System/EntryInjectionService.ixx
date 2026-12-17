@@ -3,6 +3,7 @@ export module Engine.Render.DrawCapture.System:InjectionService;
 import :GhostGpuMeter;
 import :GhostLod;
 import :GhostInstancing;
+import :GhostOcclusion;
 
 import Common.Engine.Type;
 import Common.Log.System;
@@ -220,6 +221,11 @@ export namespace Engine::Render::DrawCapture::System
         std::optional<GameCamera> m_PlanCamera{};
         std::optional<GameCamera> m_PlanLodCamera{};
 
+        // The occlusion of the ghosts by the depth of the game (R3 GPU), the frame its depth was last taken in, and the slots of the list of the frame it hid.
+        GhostOcclusion m_GhostOcclusion{};
+        std::optional<std::uint32_t> m_OcclusionFrame{};
+        std::vector<std::uint8_t> m_IsOccluded{};
+
 
         // GR6 A: what the checks of the palettes built from the nodes found in this window, by definition.
         std::map<std::uint32_t, GhostSkinReport> m_SkinReports{};
@@ -270,6 +276,9 @@ export namespace Engine::Render::DrawCapture::System
 
         // Writes, per definition, what became of its objects in the preparation of the frames of the window, and clears it.
         auto LogGhostPrepare() -> void;
+
+        // Writes what the occlusion did in the window and the depth it takes, and clears it.
+        auto LogGhostOcclusion() -> void;
 
         // Writes what the list of the frame decided before the engine preparation would change with the camera read after it, once per window.
         auto LogPlanDifference() -> void;

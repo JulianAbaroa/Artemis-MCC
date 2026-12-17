@@ -73,6 +73,10 @@ export namespace Engine::Render::DrawCapture::State
         auto SetSkippingUnseenGhosts(bool isSkippingUnseenGhosts) -> void;
         auto IsSkippingUnseenGhosts() const -> bool;
 
+        // Leaves out the ghost objects behind the depth of the game of a frame before (R3 GPU, occlusion), as if out of the view. Off by default, not saved.
+        auto SetOccludingGhosts(bool isOccludingGhosts) -> void;
+        auto IsOccludingGhosts() const -> bool;
+
         // The size in wu of the cells of the groups (0 puts every object of a definition and team in one group, whatever its place). Clamped to 0 to 1000.
         auto SetInstanceCellSize(float size) -> void;
         auto GetInstanceCellSize() const -> float;
@@ -114,6 +118,7 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<bool> m_IsInstancing{ false };
         std::atomic<bool> m_IsOneBoneSkinning{ false };
         std::atomic<bool> m_IsSkippingUnseenGhosts{ true };
+        std::atomic<bool> m_IsOccludingGhosts{ false };
         std::atomic<float> m_InstanceCellSize{ k_InstanceCellSize };
         std::atomic<float> m_LodMaxPixels{ GhostLodLimits{}.MaxPixels };
 

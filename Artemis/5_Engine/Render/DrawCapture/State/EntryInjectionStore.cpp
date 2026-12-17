@@ -117,6 +117,16 @@ namespace Engine::Render::DrawCapture::State
         return m_IsSkippingUnseenGhosts.load(std::memory_order_relaxed);
     }
 
+    auto EntryInjectionStore::SetOccludingGhosts(bool isOccludingGhosts) -> void
+    {
+        m_IsOccludingGhosts.store(isOccludingGhosts, std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::IsOccludingGhosts() const -> bool
+    {
+        return m_IsOccludingGhosts.load(std::memory_order_relaxed);
+    }
+
     auto EntryInjectionStore::SetInstanceCellSize(float size) -> void
     {
         m_InstanceCellSize.store(std::isfinite(size) ? std::clamp(size, 0.0f, k_MaxInstanceCellSize) : k_InstanceCellSize, std::memory_order_relaxed);

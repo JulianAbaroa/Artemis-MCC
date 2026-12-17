@@ -33,6 +33,8 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostGroupAction;
     using Engine::Render::DrawCapture::Type::GhostPlanGroup;
     using Engine::Render::DrawCapture::Type::GhostPlanSlot;
+    using Engine::Render::DrawCapture::Type::GhostOcclusionCounts;
+    using Engine::Render::DrawCapture::Type::GhostOcclusionGrid;
     using Engine::Render::DrawCapture::Type::GhostSkinEntry;
     using Engine::Render::DrawCapture::Type::GhostSkinLayout;
     using Engine::Render::DrawCapture::Type::GhostSlotState;
@@ -401,6 +403,8 @@ namespace Engine::Render::DrawCapture::System
         m_GpuMeter.Release();
         m_GhostLod.Release();
         m_GhostInstancing.Release();
+        m_GhostOcclusion.Release();
+        m_OcclusionFrame.reset();
         m_LoggedSettings.clear();
 
         this->ResetTheater();
@@ -447,6 +451,7 @@ namespace Engine::Render::DrawCapture::System
             m_GpuMeter.OnFrame(m_RenderStore.GetDevice(), m_RenderStore.GetContext(), m_Store.IsLoggingTimings() && m_Store.IsDrawingGhosts());
             m_GhostLod.OnDevice(m_RenderStore.GetDevice());
             m_GhostInstancing.OnDevice(m_RenderStore.GetDevice());
+            m_GhostOcclusion.OnFrame(m_RenderStore.GetDevice(), m_RenderStore.GetContext());
         }
 
         this->AddTimings(now);
@@ -483,6 +488,7 @@ namespace Engine::Render::DrawCapture::System
             m_TimingSum.DroppedObjects += static_cast<float>(m_Status.DroppedObjects);
             m_TimingSum.ReusedObjects += static_cast<float>(m_Status.ReusedObjects);
             m_TimingSum.UnseenObjects += static_cast<float>(m_Status.UnseenObjects);
+            m_TimingSum.OccludedObjects += static_cast<float>(m_Status.OccludedObjects);
             m_TimingSum.EngineCalls += static_cast<float>(m_Status.EngineCalls);
             m_TimingSum.NodePalettes += static_cast<float>(m_Status.NodePalettes);
             m_TimingSum.NodeMilliseconds += m_Status.NodeMicroseconds / 1000.0f;
@@ -522,10 +528,10 @@ namespace Engine::Render::DrawCapture::System
             m_LoggedSettings = settings;
         }
 
-        m_Log.Message("[EntryInjectionService] INFO: Timings per frame over {} frames: frame {:.2f} ms, {:.0f} ghosts with {:.0f} objects built and {:.0f} far parts left out, {:.0f} far objects reused, {:.0f} out of view left unbuilt, datums "
+        m_Log.Message("[EntryInjectionService] INFO: Timings per frame over {} frames: frame {:.2f} ms, {:.0f} ghosts with {:.0f} objects built and {:.0f} far parts left out, {:.0f} far objects reused, {:.0f} out of view left unbuilt, {:.0f} behind the depth, datums "
             "{:.2f} ms, engine preparation {:.2f} ms, draw {:.2f} ms in {:.0f} model renders, {:.0f} objects prepared by the engine, {:.0f} palettes built from nodes in {:.2f} ms, "
             "ghosts from the camera nearest {:.1f} median {:.1f} farthest {:.1f} wu, Present {:.2f} ms, Artemis at Present {:.2f} ms.",
-            m_Averages.Frames, m_Averages.FrameMilliseconds, m_Averages.Ghosts, m_Averages.BuiltObjects, m_Averages.DroppedObjects, m_Averages.ReusedObjects, m_Averages.UnseenObjects,
+            m_Averages.Frames, m_Averages.FrameMilliseconds, m_Averages.Ghosts, m_Averages.BuiltObjects, m_Averages.DroppedObjects, m_Averages.ReusedObjects, m_Averages.UnseenObjects, m_Averages.OccludedObjects,
             m_Averages.DatumMilliseconds, m_Averages.EngineMilliseconds, m_Averages.DrawMilliseconds, m_Averages.ModelCalls, m_Averages.EngineCalls, m_Averages.NodePalettes,
             m_Averages.NodeMilliseconds, m_Averages.NearestGhost, m_Averages.MedianGhost, m_Averages.FarthestGhost, m_Averages.PresentMilliseconds,
             m_Averages.ArtemisPresentMilliseconds);
@@ -534,6 +540,7 @@ namespace Engine::Render::DrawCapture::System
         this->LogGhostInstancing();
         this->LogGhostSkins();
         this->LogGhostPrepare();
+        this->LogGhostOcclusion();
 
         const GhostGpuTimings gpu{ m_GpuMeter.TakeTimings() };
         if (gpu.Frames == 0)
@@ -633,6 +640,17 @@ namespace Engine::Render::DrawCapture::System
                 report.SecondPalette, report.NoFit, report.DemotedObjects, report.LeadsChanged, report.HiddenGroups, report.HiddenObjects);
         }
         m_PrepareReports.clear();
+    }
+
+    auto EntryInjectionService::LogGhostOcclusion() -> void
+    {
+        const GhostOcclusionCounts counts{ m_GhostOcclusion.TakeCounts() };
+        if (!m_Store.IsOccludingGhosts() && counts.Captures == 0) return;
+
+        m_Log.Message("[EntryInjectionService] INFO: Occlusion of the ghosts in this window: {} depths taken and {} read back ({} frames with no depth bound, {} with every readback "
+            "waiting, {} failures), {} frames tested, {} not tested because the depth was too old and {} because the camera moved, {} objects tested and {} behind the depth; {}.",
+            counts.Captures, counts.Readbacks, counts.NoDepth, counts.Busy, counts.Failures, counts.TestedFrames, counts.StaleFrames, counts.MovedFrames, counts.TestedObjects,
+            counts.OccludedObjects, m_GhostOcclusion.Describe());
     }
 
     auto EntryInjectionService::LogGhostSkins() -> void
@@ -751,10 +769,10 @@ namespace Engine::Render::DrawCapture::System
         }
 
         return std::format("far parts {} (other {:.0f}, ability {:.0f}, unequipped {:.0f}, equipped {:.0f} wu), half rate {} beyond {:.0f} wu, own LOD {} "
-            "(at most {:.1f} px, levels from {} wu), instancing {} (cells of {:.0f} wu), one bone {}, out of view unbuilt {}", onOff(m_Store.IsDroppingFarParts()), limits.OtherChild,
+            "(at most {:.1f} px, levels from {} wu), instancing {} (cells of {:.0f} wu), one bone {}, out of view unbuilt {}, occlusion {}", onOff(m_Store.IsDroppingFarParts()), limits.OtherChild,
             limits.ArmorAbility, limits.UnequippedWeapon, limits.EquippedWeapon, onOff(m_Store.IsHalvingFarGhosts()), m_Store.GetHalfRateDistance(),
             onOff(m_Store.IsUsingGhostLod()), lod.MaxPixels, lodLevels, onOff(m_Store.IsInstancing()), m_Store.GetInstanceCellSize(),
-            onOff(m_Store.IsOneBoneSkinning()), onOff(m_Store.IsSkippingUnseenGhosts()));
+            onOff(m_Store.IsOneBoneSkinning()), onOff(m_Store.IsSkippingUnseenGhosts()), onOff(m_Store.IsOccludingGhosts()));
     }
 
     auto EntryInjectionService::IsRenderThread() const -> bool
@@ -784,7 +802,7 @@ namespace Engine::Render::DrawCapture::System
             .FrameMilliseconds = sum.FrameMilliseconds / frames, .DatumMilliseconds = sum.DatumMilliseconds / frames,
             .EngineMilliseconds = sum.EngineMilliseconds / frames, .DrawMilliseconds = sum.DrawMilliseconds / frames, .ModelCalls = sum.ModelCalls / frames,
             .Ghosts = sum.Ghosts / frames, .BuiltObjects = sum.BuiltObjects / frames, .DroppedObjects = sum.DroppedObjects / frames,
-            .ReusedObjects = sum.ReusedObjects / frames, .UnseenObjects = sum.UnseenObjects / frames, .EngineCalls = sum.EngineCalls / frames, .NodePalettes = sum.NodePalettes / frames,
+            .ReusedObjects = sum.ReusedObjects / frames, .UnseenObjects = sum.UnseenObjects / frames, .OccludedObjects = sum.OccludedObjects / frames, .EngineCalls = sum.EngineCalls / frames, .NodePalettes = sum.NodePalettes / frames,
             .NodeMilliseconds = sum.NodeMilliseconds / frames, .PresentMilliseconds = sum.PresentMilliseconds / frames,
             .ArtemisPresentMilliseconds = sum.ArtemisPresentMilliseconds / frames };
     }
@@ -1827,6 +1845,15 @@ namespace Engine::Render::DrawCapture::System
             m_GhostInstancing.CountSingles(singles);
         }
 
+        // R3 GPU: the depth the ghosts were colored with is taken once per frame for the occlusion of the frames after it (inside the time of the pass, which
+        // counts its copy and its dispatch).
+        if (injectionPass == InjectionPass::Color && this->IsRenderThread() && m_Store.IsOccludingGhosts() && m_OcclusionFrame != m_Frame)
+        {
+            m_OcclusionFrame = m_Frame;
+            const std::optional<GameCamera> occlusionCamera{ m_GameCamera.Read() };
+            if (occlusionCamera) m_GhostOcclusion.Capture(m_RenderStore.GetDevice(), m_RenderStore.GetContext(), m_Frame, *occlusionCamera);
+        }
+
         if (isTimingGpu) m_GpuMeter.EndPass(m_RenderStore.GetContext());
         WriteValue<float>(scale, engineScale[0]);
         WriteValue<float>(scale + sizeof(float), engineScale[1]);
@@ -1877,6 +1904,29 @@ namespace Engine::Render::DrawCapture::System
         m_FramePlan.LodLimits = m_Store.GetGhostLodLimits();
         m_PlanLodCamera = m_FramePlan.IsUsingLod ? m_PlanCamera : std::nullopt;
         m_FramePlan.Culled = this->DecideSlots(m_PlanCamera, m_PlanLodCamera, m_FramePlan.LodLimits, m_FramePlan.CellSize, isEligible, m_FramePlan.Slots);
+
+        // R3 GPU: an object in the view whose sphere was behind the depth of a frame before is left out as if out of the view (not drawn, built nor prepared).
+        m_IsOccluded.assign(isEligible.size(), 0);
+        std::uint32_t occluded{ 0 };
+        const GhostOcclusionGrid* grid{ isRenderThread && m_Store.IsOccludingGhosts() ? m_GhostOcclusion.UseGrid(m_Frame, m_PlanCamera) : nullptr };
+        if (grid != nullptr)
+        {
+            const GameCamera& gridCamera{ m_GhostOcclusion.GetGridCamera() };
+            for (GhostPlanSlot& entry : m_FramePlan.Slots)
+            {
+                if (!entry.IsVisible || entry.Slot >= m_FakeObjects.size() || m_FakeObjects[entry.Slot] == nullptr) continue;
+
+                const GhostObject& object{ *m_FakeObjects[entry.Slot] };
+                const bool isOccluded{ GhostOcclusion::IsOccluded(*grid, gridCamera, object.Center, object.Radius) };
+                m_GhostOcclusion.CountTest(isOccluded);
+                if (!isOccluded) continue;
+
+                entry.IsVisible = false;
+                m_IsOccluded[entry.Slot] = 1;
+                ++occluded;
+            }
+        }
+        m_Status.OccludedObjects = occluded;
         GhostInstancing::BuildPlan(m_FramePlan, [&](std::uint32_t tag) { return m_GhostInstancing.GetState(tag); });
         GhostInstancing::MarkNodeGroups(m_FramePlan, [&](std::uint32_t tag)
         {
@@ -2007,7 +2057,8 @@ namespace Engine::Render::DrawCapture::System
             const GhostPlanSlot& before{ m_FramePlan.Slots[index] };
             const GhostPlanSlot& now{ again[index] };
             ++m_PlanDifference.Objects;
-            if (before.IsVisible != now.IsVisible) ++m_PlanDifference.Visible;
+            const bool isOccluded{ before.Slot < m_IsOccluded.size() && m_IsOccluded[before.Slot] != 0 };
+            if (before.IsVisible != now.IsVisible && !isOccluded) ++m_PlanDifference.Visible;
             if (before.Key.Level != now.Key.Level) ++m_PlanDifference.Level;
             if (!(before.Key == now.Key)) ++m_PlanDifference.Group;
         }

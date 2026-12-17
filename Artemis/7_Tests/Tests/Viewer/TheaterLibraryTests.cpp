@@ -38,6 +38,7 @@ namespace
     using DevTools::Viewer::Theater::System::ChooseMapVariant;
     using DevTools::Viewer::Theater::System::ChooseNearestFlag;
     using DevTools::Viewer::Theater::System::ChooseRunsMapVariant;
+    using DevTools::Viewer::Theater::System::BoundGhostObject;
     using DevTools::Viewer::Theater::System::CleanPath;
     using DevTools::Viewer::Theater::System::CopiesForGhosts;
     using DevTools::Viewer::Theater::System::CopyOffsets;
@@ -70,6 +71,9 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostFrame;
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
+    using Engine::Render::DrawCapture::Type::k_GhostBoundPad;
+    using Engine::Render::DrawCapture::Type::k_GhostSmallBoundNodes;
+    using Engine::Render::DrawCapture::Type::k_GhostSmallBoundPad;
     using Engine::Render::DrawCapture::Type::k_MaxGhosts;
     using Engine::Render::DrawCapture::Type::k_NoTeam;
     using Perception::Details::Type::ObjectiveDetail;
@@ -109,6 +113,10 @@ namespace
                 EXPECT_EQ(a.Team, b.Team);
                 EXPECT_EQ(a.IsBiped, b.IsBiped);
                 EXPECT_EQ(a.Part, b.Part);
+                EXPECT_FLOAT_EQ(a.Center.X, b.Center.X);
+                EXPECT_FLOAT_EQ(a.Center.Y, b.Center.Y);
+                EXPECT_FLOAT_EQ(a.Center.Z, b.Center.Z);
+                EXPECT_FLOAT_EQ(a.Radius, b.Radius);
                 ASSERT_EQ(a.Nodes.size(), b.Nodes.size());
                 EXPECT_EQ(std::memcmp(a.Nodes.data(), b.Nodes.data(), a.Nodes.size() * sizeof(BoneMatrix)), 0);
             }
@@ -506,6 +514,7 @@ TEST(TheaterLibraryTests, RepeatedGhostsAreMovedCopiesOfTheRuns)
     {
         GhostObject object{ .DefinitionTag = 0xE1000010u + run, .Nodes = std::vector<BoneMatrix>(2), .Team = run };
         object.Nodes[1].Translation = { 1.0f, 2.0f, 3.0f };
+        BoundGhostObject(object);
         frame.Ghosts.push_back(GhostPose{ .Objects = { object }, .Team = run });
     }
 
@@ -525,6 +534,10 @@ TEST(TheaterLibraryTests, RepeatedGhostsAreMovedCopiesOfTheRuns)
             EXPECT_EQ(ghost.Objects[0].Nodes[1].Translation[0], 1.0f + offsets[copy].X);
             EXPECT_EQ(ghost.Objects[0].Nodes[1].Translation[1], 2.0f + offsets[copy].Y);
             EXPECT_EQ(ghost.Objects[0].Nodes[1].Translation[2], 3.0f);
+            EXPECT_FLOAT_EQ(ghost.Objects[0].Center.X, 0.5f + offsets[copy].X);
+            EXPECT_FLOAT_EQ(ghost.Objects[0].Center.Y, 1.0f + offsets[copy].Y);
+            EXPECT_FLOAT_EQ(ghost.Objects[0].Center.Z, 1.5f);
+            EXPECT_FLOAT_EQ(ghost.Objects[0].Radius, frame.Ghosts[run].Objects[0].Radius);
         }
     }
 
@@ -533,6 +546,33 @@ TEST(TheaterLibraryTests, RepeatedGhostsAreMovedCopiesOfTheRuns)
     GhostFrame many{};
     many.Ghosts.assign(64, frame.Ghosts[0]);
     EXPECT_EQ(RepeatGhosts(many, 128, 1.0f).Ghosts.size(), k_MaxGhosts);
+}
+
+TEST(TheaterLibraryTests, AGhostObjectIsBoundByASphereAroundItsNodes)
+{
+    // A biped: the middle of the box of its nodes, and the farthest node from it plus the mesh around the nodes.
+    GhostObject biped{ .Nodes = std::vector<BoneMatrix>(k_GhostSmallBoundNodes) };
+    biped.Nodes[1].Translation = { 2.0f, 0.0f, 0.0f };
+    biped.Nodes[2].Translation = { 0.0f, 4.0f, 0.0f };
+    biped.Nodes[3].Translation = { 1.0f, 1.0f, -2.0f };
+    BoundGhostObject(biped);
+    EXPECT_FLOAT_EQ(biped.Center.X, 1.0f);
+    EXPECT_FLOAT_EQ(biped.Center.Y, 2.0f);
+    EXPECT_FLOAT_EQ(biped.Center.Z, -1.0f);
+    EXPECT_FLOAT_EQ(biped.Radius, std::sqrt(6.0f) + k_GhostBoundPad);
+
+    // A weapon of two nodes gets the wider pad, since its mesh reaches past them.
+    GhostObject weapon{ .Nodes = std::vector<BoneMatrix>(2) };
+    weapon.Nodes[1].Translation = { 0.0f, 0.0f, 1.0f };
+    BoundGhostObject(weapon);
+    EXPECT_FLOAT_EQ(weapon.Center.Z, 0.5f);
+    EXPECT_FLOAT_EQ(weapon.Radius, 0.5f + k_GhostSmallBoundPad);
+
+    // With no nodes there is no sphere, and the object is never taken for hidden.
+    GhostObject empty{ .Center = Vec3{ .X = 5.0f }, .Radius = 3.0f };
+    BoundGhostObject(empty);
+    EXPECT_EQ(empty.Center.X, 0.0f);
+    EXPECT_EQ(empty.Radius, 0.0f);
 }
 
 TEST(TheaterLibraryTests, AFilledFrameHoldsTheRepeatedGhostsAndKeepsItsMemory)
