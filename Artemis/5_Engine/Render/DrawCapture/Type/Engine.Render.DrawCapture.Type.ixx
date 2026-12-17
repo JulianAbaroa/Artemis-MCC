@@ -1592,6 +1592,158 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<GhostVertexConstants> Constants{};
     };
 
+    // ---- GR9a B and C: the exact box of each part of a ghost (A25) ----
+
+    // The caps: parts kept (a part is a definition and a geometry), the bytes of the vertices kept to check the boxes (the sum of all the parts), the most bytes read of
+    // the vertices of one part, the constant buffer slot and size of the position compression (VertexCompressionVS, three float4), the parts and members checked in a
+    // window, how far outside a box a vertex may be before it counts as outside (wu, float rounding), the objects whose boxes the Viewer shows and the most boxes kept
+    // for them in a frame.
+    inline constexpr std::size_t k_MaxPartBoxes{ 1024 };
+    inline constexpr std::uint64_t k_PartBoxKeptBytes{ 32ull * 1024 * 1024 };
+    inline constexpr std::uint32_t k_PartBoxReadBytes{ 16u * 1024 * 1024 };
+    inline constexpr std::uint32_t k_PartBoxCompressionSlot{ 11 };
+    inline constexpr std::uint32_t k_PartBoxCompressionBytes{ 48 };
+    inline constexpr std::size_t k_BoxCheckParts{ 32 };
+    inline constexpr std::size_t k_BoxCheckMembers{ 3 };
+    inline constexpr float k_BoxCheckTolerance{ 0.0001f };
+    inline constexpr std::size_t k_ShownBoxObjects{ 8 };
+    inline constexpr std::size_t k_MaxShownBoxes{ 4096 };
+
+    // Why a part has no box.
+    enum class PartBoxRefusal : std::uint8_t
+    {
+        None,
+        // The layout of the draw is not known (made before the hook, or over its caps) or has no usable POSITION.
+        NoLayout,
+        // The elements are not the formats of A25 (R32G32B32A32 or R32G32B32 float position, R8G8B8A8 uint indices and unorm weights, in slot 0, both blend ones or none).
+        LayoutFormat,
+        NoIndexBuffer,
+        NoVertexBuffer,
+        // The constants of the position compression (cb11) are not bound, not readable or not finite.
+        NoCompression,
+        // A read of the GPU gave nothing.
+        Unreadable,
+        // An index goes out of the vertex buffer.
+        IndexOutside,
+        NoVertices,
+        TooLarge,
+        // The cache of parts is full.
+        Capped
+    };
+    inline constexpr std::size_t k_PartBoxRefusalCount{ 11 };
+
+    // Where the vertex elements of a part are (A25): the stride and the offsets of the position and, for a skinned part, of the bone indices and the weights.
+    struct GhostBoxFormat
+    {
+        std::uint32_t Stride{ 0 };
+        std::uint32_t Position{ 0 };
+        bool IsFloat4Position{ true };
+        bool IsSkinned{ false };
+        std::uint32_t Indices{ 0 };
+        std::uint32_t Weights{ 0 };
+    };
+
+    // A vertex of a part as the vertex shader sees it before the palette: the position decompressed (the space of the model) and its four bone indices and weights.
+    struct GhostBoxVertex
+    {
+        std::array<float, 3> Position{};
+        std::array<std::uint8_t, 4> Indices{};
+        std::array<std::uint8_t, 4> Weights{};
+    };
+
+    // B_i: the box, in the space of the model, of the vertices of a part that use the matrix i of the palette (a weight above 0).
+    struct GhostBoxMatrix
+    {
+        std::uint32_t Index{ 0 };
+        std::array<float, 3> Min{};
+        std::array<float, 3> Max{};
+    };
+
+    // An axis aligned box.
+    struct GhostBox
+    {
+        Vec3 Min{};
+        Vec3 Max{};
+    };
+
+    // The box of a part: for each matrix it uses, B_i. The box in the world of a member is the union of the boxes of the matrices of its palette over the eight corners
+    // of each B_i, exact for any pose (a vertex is a convex combination of the matrices that move it).
+    struct GhostPartBox
+    {
+        std::vector<GhostBoxMatrix> Matrices{};
+        // The vertices the draw uses, and the ones with all four weights 0 (the shader divides by 0 there: they are left out).
+        std::uint32_t Vertices{ 0 };
+        std::uint32_t ZeroWeights{ 0 };
+    };
+
+    // What is kept of a part: its box or why it has none, and (for the check of the box in game) its vertices when they fit in k_PartBoxKeptBytes.
+    struct GhostPartBoxEntry
+    {
+        PartBoxRefusal Refusal{ PartBoxRefusal::None };
+        bool IsSkinned{ false };
+        bool AreVerticesKept{ false };
+        GhostPartBox Box{};
+        std::vector<GhostBoxVertex> Vertices{};
+    };
+
+    // The geometry of a draw of a definition (albedo and color share it) and the vertex buffer it reads.
+    struct GhostPartBoxKey
+    {
+        std::uint32_t DefinitionTag{ 0 };
+        std::uint32_t StartIndex{ 0 };
+        std::uint32_t IndexCount{ 0 };
+        std::int32_t BaseVertex{ 0 };
+        std::uintptr_t VertexBuffer{ 0 };
+        std::uint32_t VertexOffset{ 0 };
+
+        auto operator==(const GhostPartBoxKey&) const -> bool = default;
+    };
+
+    struct GhostPartBoxKeyHash
+    {
+        auto operator()(const GhostPartBoxKey& key) const noexcept -> std::size_t
+        {
+            std::size_t hash{ std::hash<std::uintptr_t>{}(key.VertexBuffer) };
+            for (const std::uint64_t value : { static_cast<std::uint64_t>(key.DefinitionTag), static_cast<std::uint64_t>(key.StartIndex), static_cast<std::uint64_t>(key.IndexCount),
+                static_cast<std::uint64_t>(static_cast<std::uint32_t>(key.BaseVertex)), static_cast<std::uint64_t>(key.VertexOffset) })
+            {
+                hash ^= std::hash<std::uint64_t>{}(value) + 0x9E3779B97F4A7C15ull + (hash << 6) + (hash >> 2);
+            }
+            return hash;
+        }
+    };
+
+    // GR9a C: what the check of the boxes saw in a window (the parts whose vertices were skinned on the CPU with the palette of some members and compared with the
+    // box of the part).
+    struct GhostBoxChecks
+    {
+        std::uint32_t PartsWithBox{ 0 };
+        std::uint32_t PartsWithoutBox{ 0 };
+        std::array<std::uint32_t, k_PartBoxRefusalCount> Refusals{};
+        std::uint32_t PartsChecked{ 0 };
+        // The parts with a box whose vertices were not kept (over the cap) and the members whose palette was too short for a matrix of the part.
+        std::uint32_t PartsNotKept{ 0 };
+        std::uint32_t ShortPalettes{ 0 };
+        std::uint32_t MembersChecked{ 0 };
+        std::uint64_t VerticesChecked{ 0 };
+        std::uint64_t VerticesOutside{ 0 };
+        float WorstOutside{ 0.0f };
+        // The sum of the slack (volume of the box of the skinned vertices over the volume of the box of the part) and how many were summed.
+        double SlackSum{ 0.0 };
+        std::uint32_t SlackCount{ 0 };
+        std::uint32_t ZeroWeights{ 0 };
+    };
+
+    // GR9a D: a box of a part of a ghost object in the world, for the Viewer.
+    struct GhostBoxDrawn
+    {
+        std::uint32_t Definition{ 0 };
+        std::uint32_t Object{ 0 };
+        float Distance{ 0.0f };
+        Vec3 Min{};
+        Vec3 Max{};
+    };
+
     // The constant buffer of the skinning palette of the vertex shaders of the game (cbuffer SkinningVS, float4 Nodes[210]) and the bytes of one of its matrices
     // (float3x4, the translation in the fourth column).
     inline constexpr std::uint32_t k_PaletteSlot{ 12 };
@@ -1667,6 +1819,19 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint8_t Team{ k_NoTeam };
         std::uint32_t Slot{ 0 };
         std::uint32_t TableIndex{ k_NoTableIndex };
+    };
+
+    // What the boxes need to know of an instanced draw: the part (definition and geometry), the pass (k_AlbedoPass), the objects of the group and the size of the rows of
+    // the palette constant buffer of the draw (the same for every object).
+    struct GhostBoxDraw
+    {
+        std::uint32_t DefinitionTag{ 0 };
+        std::uint32_t StartIndex{ 0 };
+        std::uint32_t IndexCount{ 0 };
+        std::int32_t BaseVertex{ 0 };
+        std::uint8_t Pass{ 0 };
+        std::span<const InstanceMember> Members{};
+        std::uint32_t RowBytes{ 0 };
     };
 
     // Where the rows of the palette constant buffer of a draw are in the palette of its object: the byte offset of each row (k_NoPaletteRow when it is

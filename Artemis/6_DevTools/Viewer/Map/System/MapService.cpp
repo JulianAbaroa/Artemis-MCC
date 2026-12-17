@@ -11,6 +11,7 @@ import Common.Math.Type;
 import Common.State.Type;
 import Engine.Base.Memory.Type;
 import Engine.Render.Type;
+import Engine.Render.DrawCapture.Type;
 import Perception.Players.Type;
 import Bridge.Codec.Tick.Type;
 import DevTools.Viewer.Camera.Type;
@@ -56,6 +57,7 @@ namespace
     using DevTools::Viewer::Profiler::System::CpuTimer;
     using DevTools::Viewer::Profiler::System::FrameProfiler;
     using DevTools::Viewer::Map::Type::FixturePassOptions;
+    using Engine::Render::DrawCapture::Type::GhostBoxDrawn;
     using DevTools::Viewer::Map::Type::FrameScenePick;
     using DevTools::Viewer::Map::Type::LimitsPassOptions;
     using DevTools::Viewer::Map::Type::ViewBlocks;
@@ -276,6 +278,12 @@ namespace DevTools::Viewer::Map::System
                         m_OptionsStore.IsEnabled(Flag::AimSpheres) ? tick->Aims : nullptr, tick->VitalityDetails,
                         m_OptionsStore.IsEnabled(Flag::HealthTintSpheres),
                         selected, hidden, tick->Generation, m_FramePoses);
+                }
+
+                {
+                    // note: The boxes of the parts of the nearest ghosts (GR9a D) come from the render thread of the engine. With the option off the pass has none.
+                    const std::vector<GhostBoxDrawn> ghostBoxes{ m_EntryInjectionStore.IsShowingPartBoxes() ? m_EntryInjectionStore.GetPartBoxes() : std::vector<GhostBoxDrawn>{} };
+                    m_GhostBoxPass.Upload(frame.Device, frame.Context, ghostBoxes);
                 }
 
                 m_Profiler.SetCounter(Counter::DynamicInstances,
@@ -538,6 +546,8 @@ namespace DevTools::Viewer::Map::System
 
         m_FixturePass.Draw(context, m_GpuPipeline);
 
+        m_GhostBoxPass.Draw(context, m_GpuPipeline);
+
         m_AimPass.Draw(context, m_GpuPipeline);
         mark(Gpu::Aim);
 
@@ -587,6 +597,7 @@ namespace DevTools::Viewer::Map::System
         m_IconPass.Release();
         m_AgentPass.Release();
         m_FixturePass.Release();
+        m_GhostBoxPass.Release();
         m_LimitsPass.Release();
         m_AimPass.Release();
         m_SceneService.Reset();

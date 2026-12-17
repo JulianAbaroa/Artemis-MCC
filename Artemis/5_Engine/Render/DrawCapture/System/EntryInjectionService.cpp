@@ -22,7 +22,10 @@ import std;
 namespace
 {
     using Common::Math::Type::Vec3;
+    using Engine::Render::DrawCapture::System::GhostPartBoxes;
     using Engine::Render::DrawCapture::System::GhostVertexDump;
+    using Engine::Render::DrawCapture::Type::GhostBoxDrawn;
+    using Engine::Render::DrawCapture::Type::k_ShownBoxObjects;
     using Engine::Render::DrawCapture::Type::EntryCandidate;
     using Engine::Render::DrawCapture::Type::GhostVertexPart;
     using Engine::Render::DrawCapture::Type::EntryTemplate;
@@ -634,6 +637,9 @@ namespace Engine::Render::DrawCapture::System
         for (const std::string& note : m_GhostInstancing.TakeNotes()) m_Log.Message("[EntryInjectionService] INFO: Instanced ghosts, {}.", note);
         for (const std::string& warning : m_GhostInstancing.TakeWarnings()) m_Log.Message("[EntryInjectionService] WARNING: Instanced ghosts, {}.", warning);
         for (const std::string& line : GhostInstancing::DescribeParts(m_GhostInstancing.TakeParts(), counts.UploadFrames)) m_Log.Message("[EntryInjectionService] INFO: {}.", line);
+
+        const std::string boxLine{ GhostPartBoxes::DescribeChecks(m_GhostInstancing.TakeBoxChecks()) };
+        if (!boxLine.empty()) m_Log.Message("[EntryInjectionService] INFO: {}.", boxLine);
     }
 
     auto EntryInjectionService::LogGhostPrepare() -> void
@@ -1863,6 +1869,7 @@ namespace Engine::Render::DrawCapture::System
         }
 
         if (isTimingGpu) m_GpuMeter.EndPass(m_RenderStore.GetContext());
+        if (injectionPass == InjectionPass::Albedo && this->IsRenderThread() && m_Store.IsShowingPartBoxes()) this->PublishPartBoxes();
         WriteValue<float>(scale, engineScale[0]);
         WriteValue<float>(scale + sizeof(float), engineScale[1]);
         m_Status.Microseconds += duration<float, micro>(steady_clock::now() - start).count();
@@ -1899,6 +1906,27 @@ namespace Engine::Render::DrawCapture::System
             out.push_back(entry);
         }
         return notSeen;
+    }
+
+    auto EntryInjectionService::PublishPartBoxes() -> void
+    {
+        // The boxes of the parts of the nearest objects only (the groups each kept their own nearest ones): the nearest k_ShownBoxObjects objects of all the groups.
+        std::vector<GhostBoxDrawn> boxes{ m_GhostInstancing.TakeShownBoxes() };
+        std::ranges::stable_sort(boxes, {}, &GhostBoxDrawn::Distance);
+
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> objects{};
+        std::vector<GhostBoxDrawn> kept{};
+        for (const GhostBoxDrawn& box : boxes)
+        {
+            const std::pair<std::uint32_t, std::uint32_t> object{ box.Definition, box.Object };
+            if (std::ranges::find(objects, object) == objects.end())
+            {
+                if (objects.size() >= k_ShownBoxObjects) continue;
+                objects.push_back(object);
+            }
+            kept.push_back(box);
+        }
+        m_Store.PublishPartBoxes(std::move(kept));
     }
 
     auto EntryInjectionService::WriteVertexDump() -> void
@@ -1957,6 +1985,7 @@ namespace Engine::Render::DrawCapture::System
         {
             m_GhostInstancing.SetOneBone(m_Store.IsOneBoneSkinning());
             m_GhostInstancing.SetCountingParts(m_Store.IsLoggingTimings());
+            m_GhostInstancing.ConfigureBoxes(m_Store.IsLoggingTimings(), m_Store.IsShowingPartBoxes(), camera ? camera->Position : Vec3{});
             if (m_Store.TakeVertexDumpRequest())
             {
                 m_GhostInstancing.ArmVertexDump();

@@ -294,6 +294,9 @@ export namespace Engine::Render::DrawCapture::System
         // return: The visible entries with a palette among the used ones, the most matrices first (all of them, the panel keeps k_MaxEntryCandidates).
         auto ScanCandidates(std::uintptr_t module, std::uint16_t used) const -> std::vector<EntryCandidate>;
 
+        // GR9a D: publishes to the store the boxes of the parts of the k_ShownBoxObjects ghost objects nearest to the eye that the albedo pass kept.
+        auto PublishPartBoxes() -> void;
+
         // GR9a: writes the vertex format dump (the parts the instanced ghosts read) to a text file of the captures folder and says where in the log.
         auto WriteVertexDump() -> void;
 

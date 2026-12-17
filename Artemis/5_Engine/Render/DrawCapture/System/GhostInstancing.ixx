@@ -7,6 +7,7 @@ export module Engine.Render.DrawCapture.System:GhostInstancing;
 
 import :GhostLod;
 import :GhostVertexDump;
+import :GhostPartBox;
 
 import Common.Math.Type;
 import Engine.Render.DrawCapture.Type;
@@ -82,6 +83,9 @@ export namespace Engine::Render::DrawCapture::System
         using GhostPartKey = Engine::Render::DrawCapture::Type::GhostPartKey;
         using GhostPartTable = Engine::Render::DrawCapture::Type::GhostPartTable;
         using GhostVertexPart = Engine::Render::DrawCapture::Type::GhostVertexPart;
+        using GhostBoxChecks = Engine::Render::DrawCapture::Type::GhostBoxChecks;
+        using GhostBoxDraw = Engine::Render::DrawCapture::Type::GhostBoxDraw;
+        using GhostBoxDrawn = Engine::Render::DrawCapture::Type::GhostBoxDrawn;
         using InjectionPass = Engine::Render::DrawCapture::Type::InjectionPass;
         using GhostJobList = Engine::Render::DrawCapture::Type::GhostJobList;
         using GhostJobPlace = Engine::Render::DrawCapture::Type::GhostJobPlace;
@@ -148,6 +152,17 @@ export namespace Engine::Render::DrawCapture::System
 
         // return: The parts counted since the last call. Forgets them.
         auto TakeParts() -> GhostPartTable;
+
+        // GR9a B, C and D: the exact boxes of the parts of the instanced draws. Called once per frame before the draws: isChecking skins a few objects of each part on the
+        // CPU and counts the vertices outside its box (Log timings), isShowing keeps the boxes of the objects nearest to the eye for the Viewer. With both off the draws
+        // do no work for them.
+        auto ConfigureBoxes(bool isChecking, bool isShowing, const Vec3& eye) -> void;
+
+        // return: What the checks of the boxes saw since the last call (GhostPartBoxes::DescribeChecks says it). Forgets it.
+        auto TakeBoxChecks() -> Engine::Render::DrawCapture::Type::GhostBoxChecks;
+
+        // return: The boxes kept for the Viewer since the last call. Forgets them.
+        auto TakeShownBoxes() -> std::vector<Engine::Render::DrawCapture::Type::GhostBoxDrawn>;
 
         // GR9a: asks for the dump of the vertex format: from now every part drawn instanced for the first time (at most k_MaxVertexDumpParts) has the state of its
         // draw read (GhostVertexDump::Collect), until TakeVertexParts. It costs reads of the GPU buffers, once.
@@ -292,6 +307,7 @@ export namespace Engine::Render::DrawCapture::System
         std::uint8_t m_Pass{ k_GhostPartOtherPass };
         bool m_IsCountingParts{ false };
         // GR9a: whether the dump of the vertex format is asked for, and the parts read for it.
+        GhostPartBoxes m_Boxes{};
         bool m_IsDumpingVertices{ false };
         std::vector<GhostVertexPart> m_VertexParts{};
         GhostPartTable m_Parts{};

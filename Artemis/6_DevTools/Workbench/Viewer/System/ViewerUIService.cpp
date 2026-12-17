@@ -1203,6 +1203,12 @@ namespace DevTools::Workbench::Viewer::System
         if (ImGui::Checkbox("Log timings", &isLoggingTimings)) m_EntryInjectionStore.SetLoggingTimings(isLoggingTimings);
         StatusGuiService::ShowTooltip("Writes the times of the ghosts averaged over each second to the log. Not saved.");
 
+        bool isShowingBoxes{ m_EntryInjectionStore.IsShowingPartBoxes() };
+        if (ImGui::Checkbox("Show part boxes of the nearest ghosts", &isShowingBoxes)) m_EntryInjectionStore.SetShowingPartBoxes(isShowingBoxes);
+        StatusGuiService::ShowTooltip("Needs the ghosts drawn as one (instancing) and the Viewer active. Draws, in the world, the box of every part (head, torso, arms, "
+            "legs, weapons) of the 8 ghost objects nearest to the eye, one color per kind of object. It is the exact box that holds every vertex of the part for the pose "
+            "of that frame (made from the bones of the object): each box has to wrap its part as it moves. Nothing changes in what is drawn by the game. Not saved.");
+
         if (ImGui::SmallButton("Dump ghost vertex format")) m_EntryInjectionStore.RequestVertexDump();
         StatusGuiService::ShowTooltip("Needs the ghosts drawn as one (instancing) in view. After the next frame with them, writes a text file in the captures folder "
             "with, for each part they draw: the elements of the input layout, the disassembly of the vertex shader, the first vertices of each vertex buffer, the "

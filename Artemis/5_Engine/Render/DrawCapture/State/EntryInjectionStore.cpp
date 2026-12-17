@@ -10,6 +10,7 @@ namespace
     using Blam::Layout::Pose::Type::PosePart;
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
+    using Engine::Render::DrawCapture::Type::GhostBoxDrawn;
     using Engine::Render::DrawCapture::Type::GhostLodLimits;
 
     using Engine::Render::DrawCapture::Type::k_GhostLodMaxPixels;
@@ -175,6 +176,29 @@ namespace Engine::Render::DrawCapture::State
     auto EntryInjectionStore::TakeEntryLogRequest() -> bool
     {
         return m_IsEntryLogRequested.exchange(false, std::memory_order_acq_rel);
+    }
+
+    auto EntryInjectionStore::SetShowingPartBoxes(bool isShowing) -> void
+    {
+        m_IsShowingPartBoxes.store(isShowing, std::memory_order_release);
+        if (!isShowing) this->PublishPartBoxes({});
+    }
+
+    auto EntryInjectionStore::IsShowingPartBoxes() const -> bool
+    {
+        return m_IsShowingPartBoxes.load(std::memory_order_acquire);
+    }
+
+    auto EntryInjectionStore::PublishPartBoxes(std::vector<GhostBoxDrawn> boxes) -> void
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        m_PartBoxes = std::move(boxes);
+    }
+
+    auto EntryInjectionStore::GetPartBoxes() const -> std::vector<GhostBoxDrawn>
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        return m_PartBoxes;
     }
 
     auto EntryInjectionStore::RequestVertexDump() -> void

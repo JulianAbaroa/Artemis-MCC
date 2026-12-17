@@ -9,6 +9,7 @@ module;
 module Engine.Render.DrawCapture.System:GhostInstancing;
 
 import :GhostVertexDump;
+import :GhostPartBox;
 
 import Common.Dxbc.Type;
 import Common.Dxbc.System;
@@ -486,6 +487,21 @@ namespace Engine::Render::DrawCapture::System
         m_IsCountingParts = isCounting;
     }
 
+    auto GhostInstancing::ConfigureBoxes(bool isChecking, bool isShowing, const Vec3& eye) -> void
+    {
+        m_Boxes.Configure(isChecking, isShowing, eye);
+    }
+
+    auto GhostInstancing::TakeBoxChecks() -> GhostBoxChecks
+    {
+        return m_Boxes.TakeChecks();
+    }
+
+    auto GhostInstancing::TakeShownBoxes() -> std::vector<GhostBoxDrawn>
+    {
+        return m_Boxes.TakeShown();
+    }
+
     auto GhostInstancing::ArmVertexDump() -> void
     {
         m_IsDumpingVertices = true;
@@ -702,6 +718,7 @@ namespace Engine::Render::DrawCapture::System
         m_Parts = GhostPartTable{};
         m_IsDumpingVertices = false;
         m_VertexParts.clear();
+        m_Boxes.Release();
         m_Device = nullptr;
     }
 
@@ -1954,6 +1971,17 @@ namespace Engine::Render::DrawCapture::System
         context->VSSetConstantBuffers(k_PaletteSlot, 1, &engineBuffer);
         if (m_IsCountingParts && drawn > 0) this->CountPart(context, shader.Get(), indexCount, startIndex, baseVertex, lodDraw, drawn, match.Rows);
         if (m_IsDumpingVertices && drawn > 0) this->DumpPart(context, shader.Get(), indexCount, startIndex, baseVertex, drawn);
+        if (m_Boxes.IsActive() && drawn > 0)
+        {
+            // The rows of the draw of an object of the group: the first object's constants, the others built from their palette as the instanced draw does.
+            const GhostBoxDraw boxDraw{ .DefinitionTag = m_Tag, .StartIndex = startIndex, .IndexCount = indexCount, .BaseVertex = baseVertex, .Pass = m_Pass,
+                .Members = m_Members, .RowBytes = static_cast<std::uint32_t>(constants->size()) };
+            m_Boxes.OnDraw(context, boxDraw, [&](std::size_t member, std::span<std::uint8_t> rows)
+                {
+                    if (member == 0 || m_Members[member].Palette == nullptr) std::memcpy(rows.data(), constants->data(), (std::min)(rows.size(), constants->size()));
+                    else GhostInstancing::BuildMemberRows(*constants, match, *m_Members[member].Palette, rows);
+                });
+        }
         ++m_Counts.InstancedDraws;
         return true;
     }

@@ -9,6 +9,7 @@ import :DynamicPass;
 import :ZonePass;
 import :RaycastPass;
 import :FixturePass;
+import :GhostBoxPass;
 import :LimitsPass;
 import :AimPass;
 import :ViewPass;
@@ -19,6 +20,7 @@ import :AgentPass;
 import Common.Log.System;
 import Engine.Base.Lifecycle.State;
 import Engine.Base.Memory.Type;
+import Engine.Render.DrawCapture.State;
 import Engine.Render.Type;
 import Engine.Render.System;
 import DevTools.Viewer.Collidable.Type;
@@ -49,6 +51,7 @@ export namespace DevTools::Viewer::Map::System
     static_assert(RenderPass<ZonePass>);
     static_assert(RenderPass<RaycastPass>);
     static_assert(RenderPass<FixturePass>);
+    static_assert(RenderPass<GhostBoxPass>);
     static_assert(RenderPass<LimitsPass>);
     static_assert(RenderPass<AimPass>);
     static_assert(RenderPass<ViewPass>);
@@ -68,6 +71,7 @@ export namespace DevTools::Viewer::Map::System
         using FrameClock = Engine::Base::Memory::Type::FrameClock::FrameClock;
 
         using FrameContext = Engine::Render::Type::FrameContext;
+        using EntryInjectionStore = Engine::Render::DrawCapture::State::EntryInjectionStore;
         using GpuPipeline = Engine::Render::System::GpuPipeline;
         using GpuStateGuard = Engine::Render::System::GpuStateGuard;
 
@@ -86,15 +90,16 @@ export namespace DevTools::Viewer::Map::System
         // param collidableStore: The scene drawn, with the Tick it belongs to (D294).
         // param latencyService: Told, once per frame, what the overlay draws against the clock of the game (VW.5c).
         // param lifecycleStore: Read to not wait for a scene while the pipeline is being torn down.
+        // param entryInjectionStore: Where the boxes of the parts of the nearest ghosts come from (GR9a D), when the Viewer shows them.
         MapService(Log& log, CollidableStore& collidableStore,
             SceneService& sceneService, OptionsStore& optionsStore, LatencyService& latencyService,
-            LifecycleStore& lifecycleStore) :
+            LifecycleStore& lifecycleStore, EntryInjectionStore& entryInjectionStore) :
             m_Log(log), m_CollidableStore(collidableStore),
             m_SceneService(sceneService), m_OptionsStore(optionsStore), m_LatencyService(latencyService),
-            m_LifecycleStore(lifecycleStore),
+            m_LifecycleStore(lifecycleStore), m_EntryInjectionStore(entryInjectionStore),
             m_GpuPipeline(log), m_MapPass(log),
             m_DynamicPass(log), m_ZonePass(log),
-            m_RaycastPass(log), m_ViewPass(log), m_ObsPass(log), m_IconPass(log), m_AgentPass(log), m_FixturePass(log), m_LimitsPass(log), m_AimPass(log) {}
+            m_RaycastPass(log), m_ViewPass(log), m_ObsPass(log), m_IconPass(log), m_AgentPass(log), m_FixturePass(log), m_GhostBoxPass(log), m_LimitsPass(log), m_AimPass(log) {}
         ~MapService() = default;
 
         MapService(const MapService&) = delete;
@@ -121,6 +126,7 @@ export namespace DevTools::Viewer::Map::System
         OptionsStore& m_OptionsStore;
         LatencyService& m_LatencyService;
         LifecycleStore& m_LifecycleStore;
+        EntryInjectionStore& m_EntryInjectionStore;
 
         GpuPipeline m_GpuPipeline;
         MapPass m_MapPass;
@@ -133,6 +139,7 @@ export namespace DevTools::Viewer::Map::System
         AgentPass m_AgentPass;
         std::vector<DevTools::Viewer::Map::Type::IconInstance> m_IconInstances{};
         FixturePass m_FixturePass;
+        GhostBoxPass m_GhostBoxPass;
         LimitsPass m_LimitsPass;
         AimPass m_AimPass;
         FrameProfiler m_Profiler{};

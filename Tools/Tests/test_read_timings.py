@@ -153,6 +153,39 @@ def test_part_lines_are_read_and_averaged_over_the_windows_of_a_step(tmp_path, c
     assert capsys.readouterr().out == ""
 
 
+BOXES_LINE = ("[EntryInjectionService] INFO: Ghost part boxes in this window: {with_} parts with box, 3 without box (layout is not known x 2; layout has other formats x 1), "
+              "20 checked with 60 objects, {vertices} vertices checked, {outside} outside (beyond 0.0001 wu), worst distance outside {worst} wu, mean slack {slack} (volume of the "
+              "skinned vertices over the volume of the box){notes}.")
+
+
+def test_the_check_of_the_boxes_is_read_and_summed_over_the_windows_of_a_step(tmp_path, capsys):
+    log = tmp_path / "Artemis.txt"
+    lines = [
+        "2026-12-17 10:00:00 [Theater] INFO: Measurement started: label 'a', ghost counts 8, 1 runs, copy spacing 1.0 wu",
+        "2026-12-17 10:00:01 [Theater] INFO: Measurement step 1 of 1 measured from here: 8 ghosts made, label 'a'",
+        "2026-12-17 10:00:02 " + BOXES_LINE.format(with_=20, vertices=1000, outside=0, worst="0.000000", slack="0.250", notes=""),
+        "2026-12-17 10:00:03 " + BOXES_LINE.format(with_=21, vertices=3000, outside=2, worst="0.000030", slack="0.750", notes="; 2 parts with the vertices not kept (over the cap)"),
+    ]
+    log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    measured, _ = read_timings.read_log(str(log))
+    assert len(measured) == 1 and len(measured[0].box_windows) == 2
+    first, second = measured[0].box_windows
+    assert first["with"] == 20 and first["without"] == 3 and first["reasons"].startswith("layout is not known x 2") and first["vertices"] == 1000 and first["slack"] == 0.25
+    assert first["notes"] == "" and second["outside"] == 2 and second["worst"] == 0.00003 and second["notes"].startswith("2 parts with the vertices not kept")
+
+    read_timings.print_boxes(measured[0])
+    printed = capsys.readouterr().out
+    assert "Part boxes of a 1/1 (2 windows): last window 21 parts with box, 3 without (layout is not known x 2; layout has other formats x 1); 4000 vertices checked in the step, 2 outside" in printed
+    assert "worst distance outside 0.000030 wu, mean slack 0.500" in printed
+    assert "last window: 2 parts with the vertices not kept" in printed
+
+
+def test_the_line_of_the_boxes_with_no_slack_is_read():
+    match = read_timings.BOXES.search(BOXES_LINE.format(with_=1, vertices=0, outside=0, worst="0.000000", slack="none", notes="").replace("mean slack none (volume of the skinned vertices "
+                                      "over the volume of the box)", "mean slack none"))
+    assert match is not None and match["slack"] is None and match["with"] == "1"
+
+
 def test_the_summary_of_a_window_with_dropped_parts_is_read():
     match = read_timings.PARTS.search("Ghost parts in this window over 4 frames: 1024 parts, 10.0 objects drawn per frame, 5 draws with 10 objects beyond the 1024 parts kept are not counted; "
                                       "per definition and pass: 00000001 color 1024 parts, 3 materials, 10.0 objects per frame, 20 triangles per frame.")
