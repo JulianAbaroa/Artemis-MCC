@@ -482,6 +482,7 @@ namespace Engine::Render::DrawCapture::System
             m_TimingSum.BuiltObjects += static_cast<float>(m_Status.BuiltObjects);
             m_TimingSum.DroppedObjects += static_cast<float>(m_Status.DroppedObjects);
             m_TimingSum.ReusedObjects += static_cast<float>(m_Status.ReusedObjects);
+            m_TimingSum.UnseenObjects += static_cast<float>(m_Status.UnseenObjects);
             m_TimingSum.EngineCalls += static_cast<float>(m_Status.EngineCalls);
             m_TimingSum.NodePalettes += static_cast<float>(m_Status.NodePalettes);
             m_TimingSum.NodeMilliseconds += m_Status.NodeMicroseconds / 1000.0f;
@@ -521,10 +522,10 @@ namespace Engine::Render::DrawCapture::System
             m_LoggedSettings = settings;
         }
 
-        m_Log.Message("[EntryInjectionService] INFO: Timings per frame over {} frames: frame {:.2f} ms, {:.0f} ghosts with {:.0f} objects built and {:.0f} far parts left out, {:.0f} far objects reused, datums "
+        m_Log.Message("[EntryInjectionService] INFO: Timings per frame over {} frames: frame {:.2f} ms, {:.0f} ghosts with {:.0f} objects built and {:.0f} far parts left out, {:.0f} far objects reused, {:.0f} out of view left unbuilt, datums "
             "{:.2f} ms, engine preparation {:.2f} ms, draw {:.2f} ms in {:.0f} model renders, {:.0f} objects prepared by the engine, {:.0f} palettes built from nodes in {:.2f} ms, "
             "ghosts from the camera nearest {:.1f} median {:.1f} farthest {:.1f} wu, Present {:.2f} ms, Artemis at Present {:.2f} ms.",
-            m_Averages.Frames, m_Averages.FrameMilliseconds, m_Averages.Ghosts, m_Averages.BuiltObjects, m_Averages.DroppedObjects, m_Averages.ReusedObjects,
+            m_Averages.Frames, m_Averages.FrameMilliseconds, m_Averages.Ghosts, m_Averages.BuiltObjects, m_Averages.DroppedObjects, m_Averages.ReusedObjects, m_Averages.UnseenObjects,
             m_Averages.DatumMilliseconds, m_Averages.EngineMilliseconds, m_Averages.DrawMilliseconds, m_Averages.ModelCalls, m_Averages.EngineCalls, m_Averages.NodePalettes,
             m_Averages.NodeMilliseconds, m_Averages.NearestGhost, m_Averages.MedianGhost, m_Averages.FarthestGhost, m_Averages.PresentMilliseconds,
             m_Averages.ArtemisPresentMilliseconds);
@@ -750,10 +751,10 @@ namespace Engine::Render::DrawCapture::System
         }
 
         return std::format("far parts {} (other {:.0f}, ability {:.0f}, unequipped {:.0f}, equipped {:.0f} wu), half rate {} beyond {:.0f} wu, own LOD {} "
-            "(at most {:.1f} px, levels from {} wu), instancing {} (cells of {:.0f} wu), one bone {}", onOff(m_Store.IsDroppingFarParts()), limits.OtherChild,
+            "(at most {:.1f} px, levels from {} wu), instancing {} (cells of {:.0f} wu), one bone {}, out of view unbuilt {}", onOff(m_Store.IsDroppingFarParts()), limits.OtherChild,
             limits.ArmorAbility, limits.UnequippedWeapon, limits.EquippedWeapon, onOff(m_Store.IsHalvingFarGhosts()), m_Store.GetHalfRateDistance(),
             onOff(m_Store.IsUsingGhostLod()), lod.MaxPixels, lodLevels, onOff(m_Store.IsInstancing()), m_Store.GetInstanceCellSize(),
-            onOff(m_Store.IsOneBoneSkinning()));
+            onOff(m_Store.IsOneBoneSkinning()), onOff(m_Store.IsSkippingUnseenGhosts()));
     }
 
     auto EntryInjectionService::IsRenderThread() const -> bool
@@ -783,7 +784,7 @@ namespace Engine::Render::DrawCapture::System
             .FrameMilliseconds = sum.FrameMilliseconds / frames, .DatumMilliseconds = sum.DatumMilliseconds / frames,
             .EngineMilliseconds = sum.EngineMilliseconds / frames, .DrawMilliseconds = sum.DrawMilliseconds / frames, .ModelCalls = sum.ModelCalls / frames,
             .Ghosts = sum.Ghosts / frames, .BuiltObjects = sum.BuiltObjects / frames, .DroppedObjects = sum.DroppedObjects / frames,
-            .ReusedObjects = sum.ReusedObjects / frames, .EngineCalls = sum.EngineCalls / frames, .NodePalettes = sum.NodePalettes / frames,
+            .ReusedObjects = sum.ReusedObjects / frames, .UnseenObjects = sum.UnseenObjects / frames, .EngineCalls = sum.EngineCalls / frames, .NodePalettes = sum.NodePalettes / frames,
             .NodeMilliseconds = sum.NodeMilliseconds / frames, .PresentMilliseconds = sum.PresentMilliseconds / frames,
             .ArtemisPresentMilliseconds = sum.ArtemisPresentMilliseconds / frames };
     }
@@ -1511,9 +1512,27 @@ namespace Engine::Render::DrawCapture::System
         // not visible (same definition, cell and level) and its other objects are not prepared in this frame.
         std::vector<std::uint8_t> isDeferred(objects.size(), 0);
         GhostInstancing::MarkDeferred(m_FramePlan, isDeferred);
+        // An object the list of the frame sees out of the view is not drawn: it is not built nor prepared either. It keeps its slot like a far part, and the reuse of
+        // the next frame needs this one prepared, so it is built again when it comes back into the view.
+        std::vector<std::uint8_t> isUnseen(objects.size(), 0);
+        std::uint32_t unseenCount{ 0 };
+        if (m_Store.IsSkippingUnseenGhosts())
+        {
+            for (const GhostPlanSlot& entry : m_FramePlan.Slots)
+            {
+                if (entry.IsVisible || isReused[entry.Slot] != 0) continue;
+
+                isUnseen[entry.Slot] = 1;
+                ++unseenCount;
+            }
+        }
+        m_Status.UnseenObjects = unseenCount;
         for (std::uint32_t slot{ 0 }; slot < objects.size(); ++slot)
         {
-            if (isEligible[slot] != 0 && isReused[slot] == 0 && isMember[slot] == 0 && isDeferred[slot] == 0 && this->BuildFakeObject(slot, *objects[slot])) slots.push_back(slot);
+            if (isEligible[slot] != 0 && isReused[slot] == 0 && isMember[slot] == 0 && isDeferred[slot] == 0 && isUnseen[slot] == 0 && this->BuildFakeObject(slot, *objects[slot]))
+            {
+                slots.push_back(slot);
+            }
         }
 
         const steady_clock::time_point engineStart{ steady_clock::now() };
@@ -1655,10 +1674,10 @@ namespace Engine::Render::DrawCapture::System
         m_Status.RefusedObjects = refused;
         m_Status.HiddenObjects = hidden;
         m_Status.WaitingObjects = waiting;
-        const std::size_t accounted{ slots.size() + droppedCount + reusedCount + m_Status.NodePalettes };
+        const std::size_t accounted{ slots.size() + droppedCount + reusedCount + unseenCount + m_Status.NodePalettes };
         m_Status.FakeObjectNote = std::format("{} of {} ghost objects built by the engine ({} with a datum saved on disk), {} palettes built from nodes, {} without a datum copy or with nodes "
-            "that do not fit, {} far parts left out, {} far objects reused, {} refused, {} not visible to the engine, {} waiting for the object messaging queue{}{}.",
-            built, objects.size(), m_SavedDatumUses, m_Status.NodePalettes, objects.size() > accounted ? objects.size() - accounted : std::size_t{ 0 }, droppedCount, reusedCount, refused, hidden,
+            "that do not fit, {} far parts left out, {} far objects reused, {} out of view left unbuilt, {} refused, {} not visible to the engine, {} waiting for the object messaging queue{}{}.",
+            built, objects.size(), m_SavedDatumUses, m_Status.NodePalettes, objects.size() > accounted ? objects.size() - accounted : std::size_t{ 0 }, droppedCount, reusedCount, unseenCount, refused, hidden,
             waiting, sharedBytes > 0 && m_SharedPalette == k_NoPalette ? ", no room in the palette cache for the shared slot" : "", m_IsFakeObjectFaulted ? ", stopped by a fault (see the log)" : "");
 
         if (m_IsFakeObjectLogged) return;

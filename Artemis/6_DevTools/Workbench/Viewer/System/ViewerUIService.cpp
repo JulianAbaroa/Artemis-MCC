@@ -1146,6 +1146,12 @@ namespace DevTools::Workbench::Viewer::System
             ImGui::TextDisabled("far objects reused last frame: %u", status.ReusedObjects);
         }
 
+        bool isSkippingUnseenGhosts{ m_EntryInjectionStore.IsSkippingUnseenGhosts() };
+        if (ImGui::Checkbox("Leave ghosts out of view unbuilt", &isSkippingUnseenGhosts)) m_EntryInjectionStore.SetSkippingUnseenGhosts(isSkippingUnseenGhosts);
+        StatusGuiService::ShowTooltip("A ghost object out of the view is not drawn, and with this it is not built nor prepared by the engine either, which saves its "
+            "CPU. Off prepares it as before. On by default. Not saved.");
+        ImGui::TextDisabled("out of view left unbuilt last frame: %u", status.UnseenObjects);
+
         bool isUsingGhostLod{ m_EntryInjectionStore.IsUsingGhostLod() };
         if (ImGui::Checkbox("Simplified meshes for far ghosts (own LOD)", &isUsingGhostLod)) m_EntryInjectionStore.SetUsingGhostLod(isUsingGhostLod);
         StatusGuiService::ShowTooltip("The engine draws a spartan with all its triangles at any distance. On, each ghost object is drawn over the same vertices "

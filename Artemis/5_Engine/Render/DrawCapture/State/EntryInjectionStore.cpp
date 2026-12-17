@@ -107,6 +107,16 @@ namespace Engine::Render::DrawCapture::State
         return m_IsOneBoneSkinning.load(std::memory_order_relaxed);
     }
 
+    auto EntryInjectionStore::SetSkippingUnseenGhosts(bool isSkippingUnseenGhosts) -> void
+    {
+        m_IsSkippingUnseenGhosts.store(isSkippingUnseenGhosts, std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::IsSkippingUnseenGhosts() const -> bool
+    {
+        return m_IsSkippingUnseenGhosts.load(std::memory_order_relaxed);
+    }
+
     auto EntryInjectionStore::SetInstanceCellSize(float size) -> void
     {
         m_InstanceCellSize.store(std::isfinite(size) ? std::clamp(size, 0.0f, k_MaxInstanceCellSize) : k_InstanceCellSize, std::memory_order_relaxed);

@@ -1212,6 +1212,7 @@ export namespace Engine::Render::DrawCapture::Type
         float BuiltObjects{ 0.0f };
         float DroppedObjects{ 0.0f };
         float ReusedObjects{ 0.0f };
+        float UnseenObjects{ 0.0f };
         // GR6 B: the objects the engine prepared, the palettes built from nodes and the time of that.
         float EngineCalls{ 0.0f };
         float NodePalettes{ 0.0f };
@@ -1254,6 +1255,9 @@ export namespace Engine::Render::DrawCapture::Type
 
         // The far ghost objects of the last frame drawn with the entry and the palette of the frame before instead of being prepared (GL2).
         std::uint32_t ReusedObjects{ 0 };
+
+        // The ghost objects of the last frame out of the view that were not built nor prepared (they are not drawn either).
+        std::uint32_t UnseenObjects{ 0 };
 
         // The draws of the ghosts with a simplified mesh of the own LOD kept, and the ones that could not be simplified (GR0).
         std::uint32_t LodMeshes{ 0 };

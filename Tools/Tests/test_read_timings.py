@@ -99,3 +99,11 @@ def test_the_makes_of_the_theater_are_read_into_their_step(tmp_path, capsys):
     read_timings.print_split(measured[0])
     printed = capsys.readouterr().out
     assert "Artemis at Present 0.8 + game 3.5. The theater made the ghosts on a thread of its own, 1.20 ms each in 30 of 60 frames." in printed
+
+
+def test_cpu_line_reads_the_objects_out_of_view_and_the_line_without_them():
+    new = read_timings.CPU.search(CPU_PREFIX.replace("2 far objects reused, ", "2 far objects reused, 700 out of view left unbuilt, ") + ".")
+    assert new is not None and float(new["unseen"]) == 700 and float(new["datums"]) == 1.0
+    old = read_timings.CPU.search(CPU_PREFIX + ".")
+    assert old is not None and old["unseen"] is None
+    assert read_timings.weighted([old.groupdict()], read_timings.CPU_FIELDS)["unseen"] == 0

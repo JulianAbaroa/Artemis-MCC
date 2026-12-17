@@ -165,7 +165,7 @@ TEST(EntryInjectionTheater, PalettesMoveToTheSharedSlotAtTheSameDistance)
 TEST(EntryInjectionTheater, TimingsAreAveragedPerFrame)
 {
     const EntryInjectionTimings sum{ .Frames = 4, .FrameMilliseconds = 66.0f, .DatumMilliseconds = 8.0f, .EngineMilliseconds = 20.0f, .DrawMilliseconds = 12.0f,
-        .ModelCalls = 400.0f, .Ghosts = 128.0f, .BuiltObjects = 768.0f, .DroppedObjects = 40.0f, .ReusedObjects = 80.0f, .DistanceFrames = 2, .NearestGhost = 10.0f,
+        .ModelCalls = 400.0f, .Ghosts = 128.0f, .BuiltObjects = 768.0f, .DroppedObjects = 40.0f, .ReusedObjects = 80.0f, .UnseenObjects = 120.0f, .DistanceFrames = 2, .NearestGhost = 10.0f,
         .MedianGhost = 60.0f, .FarthestGhost = 200.0f, .PresentMilliseconds = 20.0f, .ArtemisPresentMilliseconds = 4.0f };
     const EntryInjectionTimings average{ EntryInjectionService::AverageTimings(sum) };
     EXPECT_EQ(average.Frames, 4u);
@@ -178,6 +178,7 @@ TEST(EntryInjectionTheater, TimingsAreAveragedPerFrame)
     EXPECT_FLOAT_EQ(average.BuiltObjects, 192.0f);
     EXPECT_FLOAT_EQ(average.DroppedObjects, 10.0f);
     EXPECT_FLOAT_EQ(average.ReusedObjects, 20.0f);
+    EXPECT_FLOAT_EQ(average.UnseenObjects, 30.0f);
     EXPECT_FLOAT_EQ(average.NearestGhost, 5.0f);
     EXPECT_FLOAT_EQ(average.MedianGhost, 30.0f);
     EXPECT_FLOAT_EQ(average.FarthestGhost, 100.0f);
