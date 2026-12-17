@@ -62,6 +62,7 @@ export namespace Engine::Render::DrawCapture::System
         using GhostFramePlan = Engine::Render::DrawCapture::Type::GhostFramePlan;
         using GhostLodLimits = Engine::Render::DrawCapture::Type::GhostLodLimits;
         using GhostPlanDifference = Engine::Render::DrawCapture::Type::GhostPlanDifference;
+        using GhostPrepareReport = Engine::Render::DrawCapture::Type::GhostPrepareReport;
         using GhostPlanSlot = Engine::Render::DrawCapture::Type::GhostPlanSlot;
         using GhostSkinReport = Engine::Render::DrawCapture::Type::GhostSkinReport;
         using InstanceMember = Engine::Render::DrawCapture::Type::InstanceMember;
@@ -266,6 +267,9 @@ export namespace Engine::Render::DrawCapture::System
         // palette rebuilt from the nodes with the one the engine made (at most k_SkinChecksPerDefinition objects of a definition in a window).
         auto ArmSkins() -> void;
 
+        // Writes, per definition, what became of its objects in the preparation of the frames of the window, and clears it.
+        auto LogGhostPrepare() -> void;
+
         // Writes what the list of the frame decided before the engine preparation would change with the camera read after it, once per window.
         auto LogPlanDifference() -> void;
 
@@ -376,6 +380,9 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<std::uint8_t> m_FakeTeams{};
         // GR6 B: the objects whose palette was built from their nodes in this frame (they have no entry), and the work of building them.
         std::vector<std::uint8_t> m_NodeBuilt{};
+        // GR6 B fix: the objects the engine prepared in this frame and kept a palette of (a refused, hidden or waiting one keeps the palette of an earlier frame).
+        std::vector<std::uint8_t> m_IsKept{};
+        std::map<std::uint32_t, GhostPrepareReport> m_PrepareReports{};
         // The decision of the list compared with a later camera, summed in the window (see LogPlanDifference).
         GhostPlanDifference m_PlanDifference{};
         bool m_IsPlanCompared{ false };

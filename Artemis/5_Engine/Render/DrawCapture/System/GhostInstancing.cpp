@@ -541,6 +541,22 @@ namespace Engine::Render::DrawCapture::System
         }
     }
 
+    auto GhostInstancing::ChooseLeads(GhostFramePlan& plan, const std::function<bool(std::uint32_t)>& isPreferred) -> std::uint32_t
+    {
+        std::uint32_t changed{ 0 };
+        for (GhostPlanGroup& group : plan.Groups)
+        {
+            if (!group.IsFromNodes || group.Slots.empty() || isPreferred(group.Slots.front())) continue;
+
+            const auto found{ std::find_if(group.Slots.begin() + 1, group.Slots.end(), isPreferred) };
+            if (found == group.Slots.end()) continue;
+
+            std::iter_swap(group.Slots.begin(), found);
+            ++changed;
+        }
+        return changed;
+    }
+
     auto GhostInstancing::SettlePlan(GhostFramePlan& plan, const std::function<GhostSlotState(std::uint32_t)>& stateOf) -> void
     {
         const auto isDrawn = [&stateOf](std::uint32_t slot)

@@ -1760,6 +1760,25 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t Group{ 0 };
     };
 
+    // GR6 B fix: what became of the objects of one definition in the preparation of the frames of a window, to tell why an object is not drawn: what the engine
+    // did with the ones it prepared, the objects built from nodes, and the groups of that definition that were left to the engine (and why).
+    struct GhostPrepareReport
+    {
+        std::uint32_t Prepared{ 0 };
+        std::uint32_t Built{ 0 };
+        std::uint32_t Hidden{ 0 };
+        std::uint32_t Refused{ 0 };
+        std::uint32_t Waiting{ 0 };
+        std::uint32_t NodePalettes{ 0 };
+        std::uint32_t NodeGroups{ 0 };
+        std::uint32_t NoLayout{ 0 };
+        std::uint32_t NoEntry{ 0 };
+        std::uint32_t SecondPalette{ 0 };
+        std::uint32_t NoFit{ 0 };
+        std::uint32_t DemotedObjects{ 0 };
+        std::uint32_t LeadsChanged{ 0 };
+    };
+
     // What became of an object after the preparation of its frame: it has an entry the engine built, it has a palette, or its palette was built from its nodes (it
     // is drawn with the first object of its group and has no entry).
     struct GhostSlotState

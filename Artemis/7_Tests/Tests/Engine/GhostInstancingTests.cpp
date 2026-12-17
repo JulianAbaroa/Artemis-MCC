@@ -786,3 +786,26 @@ TEST(GhostInstancingTests, TheListOfAFrameWithoutInstancingKeepsOnlyTheObjectsTh
     EXPECT_TRUE(plan.Groups.empty());
     EXPECT_TRUE(plan.Singles.empty());
 }
+
+TEST(GhostInstancingTests, TheEngineStartsAGroupFromNodesWithAnObjectThatAlreadyHoldsABlockOfRenderState)
+{
+    GhostFramePlan plan{};
+    plan.IsInstancing = true;
+    plan.Slots = { MakePlanSlot(0, true, true, 0xA, 0, 0), MakePlanSlot(1, true, true, 0xA, 0, 0), MakePlanSlot(2, true, true, 0xA, 0, 0), MakePlanSlot(3, true, true, 0xB, 0, 0),
+        MakePlanSlot(4, true, true, 0xB, 0, 0), MakePlanSlot(5, true, true, 0xC, 0, 0), MakePlanSlot(6, true, true, 0xC, 0, 0) };
+    GhostInstancing::BuildPlan(plan, [](std::uint32_t) { return InstanceTagState::Works; });
+    GhostInstancing::MarkNodeGroups(plan, [](std::uint32_t tag) { return tag != 0xC; });
+
+    // Slot 2 holds a block (the first object of A changes), slot 3 does (B keeps its first), no slot of C does (it is not prepared from nodes anyway).
+    const std::uint32_t changed{ GhostInstancing::ChooseLeads(plan, [](std::uint32_t slot) { return slot == 2 || slot == 3; }) };
+    EXPECT_EQ(changed, 1u);
+    ASSERT_EQ(plan.Groups.size(), 3u);
+    EXPECT_EQ(plan.Groups[0].Slots.front(), 2u);
+    EXPECT_EQ(plan.Groups[0].Slots.size(), 3u);
+    EXPECT_EQ(plan.Groups[1].Slots, (std::vector<std::uint32_t>{ 3, 4 }));
+    EXPECT_EQ(plan.Groups[2].Slots, (std::vector<std::uint32_t>{ 5, 6 }));
+
+    // A group with no such object keeps its order.
+    EXPECT_EQ(GhostInstancing::ChooseLeads(plan, [](std::uint32_t) { return false; }), 0u);
+    EXPECT_EQ(plan.Groups[0].Slots.front(), 2u);
+}

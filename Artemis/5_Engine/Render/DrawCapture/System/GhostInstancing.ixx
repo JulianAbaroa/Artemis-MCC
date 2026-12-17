@@ -165,6 +165,11 @@ export namespace Engine::Render::DrawCapture::System
         // others take their palette from their nodes. A group of another action is prepared by the engine whole.
         static auto MarkNodeGroups(GhostFramePlan& plan, const std::function<bool(std::uint32_t)>& hasLayout) -> void;
 
+        // GR6 B fix: in each group prepared from nodes, the object that the engine prepares (the first) is one that already holds a block of render state of the
+        // engine (isPreferred), if there is one: an object that has none waits for the object messaging queue and the whole group with it.
+        // return: The groups whose first object changed.
+        static auto ChooseLeads(GhostFramePlan& plan, const std::function<bool(std::uint32_t)>& isPreferred) -> std::uint32_t;
+
         // GR6 B: settles the list of the frame after the preparation, which is when it is known what each object became. An object that is neither drawn with the
         // engine (an entry) nor built from its nodes leaves the list, one the engine built with no palette goes to the objects drawn alone, and a group left with one
         // object is drawn alone. Order is kept.

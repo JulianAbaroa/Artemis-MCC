@@ -509,6 +509,7 @@ namespace Engine::Render::DrawCapture::System
         this->LogGhostLod();
         this->LogGhostInstancing();
         this->LogGhostSkins();
+        this->LogGhostPrepare();
 
         const GhostGpuTimings gpu{ m_GpuMeter.TakeTimings() };
         if (gpu.Frames == 0)
@@ -593,6 +594,19 @@ namespace Engine::Render::DrawCapture::System
         for (const std::string& warning : m_GhostInstancing.TakeWarnings()) m_Log.Message("[EntryInjectionService] WARNING: Instanced ghosts, {}.", warning);
     }
 
+    auto EntryInjectionService::LogGhostPrepare() -> void
+    {
+        for (const auto& [definition, report] : m_PrepareReports)
+        {
+            m_Log.Message("[EntryInjectionService] INFO: Ghost objects of definition {:08X} in this window: {} prepared by the engine ({} built, {} not visible, {} refused, {} waiting for the "
+                "object messaging queue), {} palettes built from nodes in {} groups; groups left to the engine: {} with no valid layout, {} with a first object that has no entry, {} with a "
+                "second palette, {} whose palette does not fit the layout ({} objects prepared by the engine for it), {} with a first object chosen among those that hold a block.",
+                definition, report.Prepared, report.Built, report.Hidden, report.Refused, report.Waiting, report.NodePalettes, report.NodeGroups, report.NoLayout, report.NoEntry,
+                report.SecondPalette, report.NoFit, report.DemotedObjects, report.LeadsChanged);
+        }
+        m_PrepareReports.clear();
+    }
+
     auto EntryInjectionService::LogGhostSkins() -> void
     {
         for (const auto& [definition, report] : m_SkinReports)
@@ -622,9 +636,10 @@ namespace Engine::Render::DrawCapture::System
         {
             if (group.Slots.empty()) continue;
 
-            // The first object of the group, when the engine prepared it in this frame (a far object that reuses its slot has a palette of an earlier pose).
+            // The first object of the group, when the engine prepared it in this frame and kept its palette (an object that is reused, not visible, refused or waiting
+            // holds the palette of an earlier pose, which is the one of no node of the pose of now).
             const std::uint32_t slot{ group.Slots.front() };
-            if (slot >= m_FakeObjects.size() || slot >= m_FakePalettes.size() || slot >= m_PreparedSlots.size() || m_PreparedSlots[slot].Frame != m_Frame) continue;
+            if (slot >= m_FakeObjects.size() || slot >= m_FakePalettes.size() || slot >= m_IsKept.size() || m_IsKept[slot] == 0) continue;
 
             const GhostObject& object{ *m_FakeObjects[slot] };
             const FakePalette& palette{ m_FakePalettes[slot] };
@@ -1359,6 +1374,7 @@ namespace Engine::Render::DrawCapture::System
         std::vector<std::uint8_t> isEligible(objects.size(), 0);
         std::vector<std::uint8_t> isReused(objects.size(), 0);
         m_NodeBuilt.assign(objects.size(), 0);
+        m_IsKept.assign(objects.size(), 0);
         for (std::uint32_t slot{ 0 }; slot < objects.size(); ++slot)
         {
             if (!objects[slot]->Nodes.empty())
@@ -1403,6 +1419,20 @@ namespace Engine::Render::DrawCapture::System
         // GR6 B: the list of the frame is decided now, before anything is prepared, with the camera read above. In a group that is prepared from nodes only its first
         // object has a datum and an entry.
         this->PlanFrame(camera, isEligible);
+        // The object of a group that the engine prepares is one that holds a block of render state already (a new block waits for the object messaging queue and the
+        // group with it, and the first object of a group changes whenever a ghost crosses a cell or a level).
+        std::vector<std::uint32_t> firstObjects{};
+        for (const GhostPlanGroup& group : m_FramePlan.Groups) firstObjects.push_back(group.Slots.empty() ? 0u : group.Slots.front());
+        GhostInstancing::ChooseLeads(m_FramePlan, [&](std::uint32_t slot) { return m_FakePoolMap[k_FakeObjectIndex + slot] != k_NoHandle; });
+        for (std::size_t index{ 0 }; index < m_FramePlan.Groups.size(); ++index)
+        {
+            const GhostPlanGroup& group{ m_FramePlan.Groups[index] };
+            if (!group.IsFromNodes || group.Slots.empty()) continue;
+
+            GhostPrepareReport& report{ m_PrepareReports[m_FakeTags[group.Slots.front()]] };
+            ++report.NodeGroups;
+            if (group.Slots.front() != firstObjects[index]) ++report.LeadsChanged;
+        }
         std::vector<std::uint8_t> isMember(objects.size(), 0);
         for (const GhostPlanGroup& group : m_FramePlan.Groups)
         {
@@ -1437,6 +1467,7 @@ namespace Engine::Render::DrawCapture::System
             if (isNewBlock && messages != 0 && ReadValue<std::int32_t>(messages + k_ObjectMessageCountOffset) >= k_ObjectMessageBudget)
             {
                 ++waiting;
+                ++m_PrepareReports[m_FakeTags[slot]].Waiting;
                 return true;
             }
 
@@ -1445,6 +1476,8 @@ namespace Engine::Render::DrawCapture::System
             const auto paletteOffset{ ReadValue<std::int32_t>(module + k_PaletteOffsetRva) };
             const std::int32_t result{ CallPrepareEntry(prepare, context, tables, handle, entry, fault) };
             ++engineCalls;
+            GhostPrepareReport& outcome{ m_PrepareReports[m_FakeTags[slot]] };
+            ++outcome.Prepared;
 
             // An object the engine sees as not visible (+0x89 off) gets no first palette: the pass list of the engine never draws such an entry, and the model
             // render reads that palette with no check (0x29A0E4), so it is not drawn either.
@@ -1461,6 +1494,8 @@ namespace Engine::Render::DrawCapture::System
 
             if (isPaletteKept)
             {
+                ++outcome.Built;
+                m_IsKept[slot] = 1;
                 const std::uint32_t none{ 0xFFFFFFFF };
                 std::memcpy(entry + k_EntryObjectHandleOffset, &none, sizeof(none));
                 sharedBytes = (std::max)(sharedBytes, static_cast<std::uint32_t>(m_FakePalettes[slot].Bytes.size()));
@@ -1473,12 +1508,14 @@ namespace Engine::Render::DrawCapture::System
             if (isHidden)
             {
                 ++hidden;
+                ++outcome.Hidden;
                 return true;
             }
 
             if (result >= 0)
             {
                 ++refused;
+                ++outcome.Refused;
                 return true;
             }
 
@@ -1726,7 +1763,12 @@ namespace Engine::Render::DrawCapture::System
         m_PlanLodCamera = m_FramePlan.IsUsingLod ? m_PlanCamera : std::nullopt;
         m_FramePlan.Culled = this->DecideSlots(m_PlanCamera, m_PlanLodCamera, m_FramePlan.LodLimits, m_FramePlan.CellSize, isEligible, m_FramePlan.Slots);
         GhostInstancing::BuildPlan(m_FramePlan, [&](std::uint32_t tag) { return m_GhostInstancing.GetState(tag); });
-        GhostInstancing::MarkNodeGroups(m_FramePlan, [&](std::uint32_t tag) { return this->ResolveTheaterModel(tag).Skin.IsValid; });
+        GhostInstancing::MarkNodeGroups(m_FramePlan, [&](std::uint32_t tag)
+        {
+            const bool isValid{ this->ResolveTheaterModel(tag).Skin.IsValid };
+            if (!isValid) ++m_PrepareReports[tag].NoLayout;
+            return isValid;
+        });
         m_FramePlan.Frame = m_Frame;
         m_FramePlan.IsBuilt = true;
         m_FramePlan.IsUploaded = false;
@@ -1760,8 +1802,13 @@ namespace Engine::Render::DrawCapture::System
             const std::uint32_t index{ palette.First & k_PaletteIndexMask };
             const bool isFit{ renderState != 0 && palette.First != k_NoPalette && palette.Second == k_NoPalette && index >= palette.Base && index - palette.Base < palette.Bytes.size() &&
                 FitsSkinLayout(model.Skin, std::span<const std::uint8_t>{ palette.Bytes }.subspan(index - palette.Base)) };
+            GhostPrepareReport& report{ m_PrepareReports[m_FakeTags[lead]] };
             if (!isFit)
             {
+                if (renderState == 0) ++report.NoEntry;
+                else if (palette.Second != k_NoPalette) ++report.SecondPalette;
+                else ++report.NoFit;
+                report.DemotedObjects += static_cast<std::uint32_t>(group.Slots.size() - 1);
                 group.IsFromNodes = false;
                 demoted.insert(demoted.end(), group.Slots.begin() + 1, group.Slots.end());
                 continue;
@@ -1795,6 +1842,7 @@ namespace Engine::Render::DrawCapture::System
             palette.First = k_NoPalette;
             palette.Second = k_NoPalette;
             m_NodeBuilt[task.Slot] = 1;
+            ++m_PrepareReports[m_FakeTags[task.Slot]].NodePalettes;
             ++built;
         }
 
