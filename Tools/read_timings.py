@@ -41,7 +41,7 @@ LEVEL = re.compile(r"G?(?P<level>\d+) (?P<count>\d+)")
 SETTINGS = re.compile(r"Ghost settings: (?P<settings>.*)\.\s*$")
 STARTED = re.compile(r"Measurement started: label '(?P<label>[^']*)', ghost counts (?P<counts>[\d ]+), (?P<runs>\d+) runs, copy spacing (?P<spacing>[\d.]+) wu")
 MEASURED = re.compile(r"Measurement step (?P<step>\d+) of (?P<steps>\d+) measured from here: (?P<made>\d+) ghosts made, label '(?P<label>[^']*)'")
-MAKES = re.compile(r"Measurement step \d+ of \d+: the theater made the ghosts (?P<makes>\d+) times in (?P<frames>\d+) frames, (?P<make>[\d.]+) ms each")
+MAKES = re.compile(r"Measurement step \d+ of \d+: the theater made the ghosts (?P<makes>\d+) times in (?P<frames>\d+) frames, (?P<make>[\d.]+) ms each(?P<apart>, on a thread of its own)?")
 ENDS = re.compile(r"Measurement step \d+ of \d+ ends\.|Measurement (?:finished|stopped)")
 
 CPU_FIELDS = ("frame", "datums", "engine", "draw", "built", "dropped", "reused", "renders", "calls", "nodes", "nodems", "nearest", "median", "farthest", "present",
@@ -114,6 +114,7 @@ def read_log(path: str) -> tuple:
             if match := MAKES.search(text):
                 if current:
                     current.makes = {name: float(match[name]) for name in ("makes", "frames", "make")}
+                    current.makes["apart"] = match["apart"] is not None
                 continue
             if ENDS.search(text):
                 current = None
@@ -220,12 +221,17 @@ def print_split(step: Step) -> None:
         print(f"Frame of {where}: {cpu['frame']:.1f} ms = ghosts {ghosts_ms:.1f} + rest {rest:.1f} (game, Present and Artemis at Present together).")
         return
     game = rest - cpu["present"] - cpu["artemis"]
-    made = ""
+    made, apart = "", ""
     if step.makes and step.makes["frames"] > 0:
-        # The time of the makes spread over the frames of the step, as Artemis at Present is.
-        per_frame = step.makes["make"] * step.makes["makes"] / step.makes["frames"]
-        made = f" (the theater made the ghosts in {per_frame:.1f} ms of it, {step.makes['make']:.2f} ms each in {step.makes['makes']:.0f} of {step.makes['frames']:.0f} frames)"
-    print(f"Frame of {where}: {cpu['frame']:.1f} ms = ghosts {ghosts_ms:.1f} + Present {cpu['present']:.1f} + Artemis at Present {cpu['artemis']:.1f}{made} + game {game:.1f}.")
+        each = f"{step.makes['make']:.2f} ms each in {step.makes['makes']:.0f} of {step.makes['frames']:.0f} frames"
+        if step.makes.get("apart"):
+            # A maker on a thread of its own is not in the frame: it is shown after it.
+            apart = f" The theater made the ghosts on a thread of its own, {each}."
+        else:
+            # The time of the makes spread over the frames of the step, as Artemis at Present is.
+            per_frame = step.makes["make"] * step.makes["makes"] / step.makes["frames"]
+            made = f" (the theater made the ghosts in {per_frame:.1f} ms of it, {each})"
+    print(f"Frame of {where}: {cpu['frame']:.1f} ms = ghosts {ghosts_ms:.1f} + Present {cpu['present']:.1f} + Artemis at Present {cpu['artemis']:.1f}{made} + game {game:.1f}.{apart}")
 
 
 def main() -> int:

@@ -128,20 +128,9 @@ namespace DevTools::Viewer::Theater::System
         const bool isCopiesChanged{ controls.Copies != m_MadeCopies || controls.CopySpacing != m_MadeSpacing };
         if (controls.IsShowGhosts && (isNew || isCopiesChanged))
         {
-            const auto start{ std::chrono::steady_clock::now() };
-            // GR0 R3: the frame is a spare of the store, filled where it is, so the ghosts are made without allocating.
-            GhostFrame frame{ m_GhostFrameStore.TakeSpare() };
-            FillGhostFrame(m_Poses, std::clamp(controls.Copies, std::uint32_t{ 1 }, k_MaxCopies), controls.CopySpacing, frame);
-            m_MadeGhosts = static_cast<std::uint32_t>((std::min)(frame.Ghosts.size(), k_MaxGhosts));
-            m_GhostFrameStore.Publish(std::move(frame));
-            m_MakeMicroseconds = std::chrono::duration<float, std::micro>(std::chrono::steady_clock::now() - start).count();
+            this->AskGhosts(std::clamp(controls.Copies, std::uint32_t{ 1 }, k_MaxCopies), controls.CopySpacing);
             m_MadeCopies = controls.Copies;
             m_MadeSpacing = controls.CopySpacing;
-            if (m_MeasurementPoint && m_MeasurementPoint->Phase == MeasurementPhase::Measuring)
-            {
-                ++m_MeasuredMakes;
-                m_MeasuredMakeMicroseconds += m_MakeMicroseconds;
-            }
         }
         if (m_MeasurementPoint && m_MeasurementPoint->Phase == MeasurementPhase::Measuring) ++m_MeasuredFrames;
 
@@ -150,8 +139,8 @@ namespace DevTools::Viewer::Theater::System
         playback.Seconds = m_Clock.Seconds;
         playback.Length = length;
         playback.IsWaitingForGame = !isGameTicking;
-        playback.Ghosts = controls.IsShowGhosts ? m_MadeGhosts : 0;
-        playback.MakeMicroseconds = m_MakeMicroseconds;
+        playback.Ghosts = controls.IsShowGhosts ? m_MadeGhosts.load(std::memory_order_relaxed) : 0;
+        playback.MakeMicroseconds = m_MakeMicroseconds.load(std::memory_order_relaxed);
         if (m_Measurement && m_MeasurementPoint)
         {
             playback.MeasurementStep = m_MeasurementPoint->Step + 1;
@@ -196,10 +185,12 @@ namespace DevTools::Viewer::Theater::System
         const bool isNewStep{ !m_MeasurementPoint || m_MeasurementPoint->Step != point.Step };
         if (isNewStep && m_MeasurementPoint && m_MeasurementPoint->Phase == MeasurementPhase::Measuring)
         {
-            // The time the theater took to make the ghosts in the step, part of Artemis at Present in the timings of the injection.
-            const double makeMilliseconds{ m_MeasuredMakes == 0 ? 0.0 : m_MeasuredMakeMicroseconds / 1000.0 / static_cast<double>(m_MeasuredMakes) };
-            m_Log.Message("[TheaterService] INFO: Measurement step {} of {}: the theater made the ghosts {} times in {} frames, {:.2f} ms each.",
-                m_MeasurementPoint->Step + 1, steps, m_MeasuredMakes, m_MeasuredFrames, makeMilliseconds);
+            // The time the maker took to make the ghosts in the step, on its own thread (not in Artemis at Present).
+            const std::uint64_t makes{ m_Makes.load(std::memory_order_acquire) - m_MeasuredMakesStart };
+            const std::uint64_t nanoseconds{ m_MakeNanoseconds.load(std::memory_order_acquire) - m_MeasuredNanosecondsStart };
+            const double makeMilliseconds{ makes == 0 ? 0.0 : static_cast<double>(nanoseconds) / 1'000'000.0 / static_cast<double>(makes) };
+            m_Log.Message("[TheaterService] INFO: Measurement step {} of {}: the theater made the ghosts {} times in {} frames, {:.2f} ms each, on a thread of its own.",
+                m_MeasurementPoint->Step + 1, steps, makes, m_MeasuredFrames, makeMilliseconds);
             m_Log.Message("[TheaterService] INFO: Measurement step {} of {} ends.", m_MeasurementPoint->Step + 1, steps);
         }
 
@@ -222,11 +213,11 @@ namespace DevTools::Viewer::Theater::System
         const bool isMeasuringNow{ point.Phase == MeasurementPhase::Measuring && (isNewStep || m_MeasurementPoint->Phase != MeasurementPhase::Measuring) };
         if (isMeasuringNow)
         {
-            m_Log.Message("[TheaterService] INFO: Measurement step {} of {} measured from here: {} ghosts made, label '{}'.", point.Step + 1, steps, m_MadeGhosts,
-                m_Measurement->Label);
-            m_MeasuredMakes = 0;
+            m_Log.Message("[TheaterService] INFO: Measurement step {} of {} measured from here: {} ghosts made, label '{}'.", point.Step + 1, steps,
+                m_MadeGhosts.load(std::memory_order_relaxed), m_Measurement->Label);
             m_MeasuredFrames = 0;
-            m_MeasuredMakeMicroseconds = 0.0;
+            m_MeasuredMakesStart = m_Makes.load(std::memory_order_acquire);
+            m_MeasuredNanosecondsStart = m_MakeNanoseconds.load(std::memory_order_acquire);
         }
 
         m_MeasurementPoint = point;
@@ -323,6 +314,75 @@ namespace DevTools::Viewer::Theater::System
         if (isShown == m_IsGhostsShown) return;
 
         m_IsGhostsShown = isShown;
-        if (!isShown) m_GhostFrameStore.Clear();
+        if (isShown) return;
+
+        // A job of the shown ghosts is dropped, and one the maker holds is not published, before the frame is forgotten.
+        {
+            const std::lock_guard<std::mutex> lock{ m_MakeMutex };
+            ++m_ShownGeneration;
+            m_IsJobWaiting = false;
+        }
+        m_GhostFrameStore.Clear();
+    }
+
+    auto TheaterService::AskGhosts(std::uint32_t copies, float spacing) -> void
+    {
+        {
+            const std::lock_guard<std::mutex> lock{ m_MakeMutex };
+            // note: The assignment keeps the memory of the poses of the last job.
+            m_JobPoses = m_Poses;
+            m_JobCopies = copies;
+            m_JobSpacing = spacing;
+            m_JobGeneration = m_ShownGeneration;
+            m_IsJobWaiting = true;
+        }
+        m_MakeWake.notify_one();
+
+        if (!m_Maker.joinable()) m_Maker = std::jthread{ [this](std::stop_token stop) { this->MakeGhosts(stop); } };
+    }
+
+    auto TheaterService::MakeGhosts(std::stop_token stop) -> void
+    {
+        std::vector<RunPose> poses{};
+        while (!stop.stop_requested())
+        {
+            std::uint32_t copies{ 1 };
+            float spacing{ 0.0f };
+            std::uint64_t generation{ 0 };
+            {
+                std::unique_lock<std::mutex> lock{ m_MakeMutex };
+                if (!m_MakeWake.wait(lock, stop, [this]() { return m_IsJobWaiting; })) return;
+
+                std::swap(poses, m_JobPoses);
+                copies = m_JobCopies;
+                spacing = m_JobSpacing;
+                generation = m_JobGeneration;
+                m_IsJobWaiting = false;
+            }
+
+            try
+            {
+                const auto start{ std::chrono::steady_clock::now() };
+                GhostFrame frame{ m_GhostFrameStore.TakeSpare() };
+                FillGhostFrame(poses, copies, spacing, frame);
+                const auto made{ static_cast<std::uint32_t>((std::min)(frame.Ghosts.size(), k_MaxGhosts)) };
+                {
+                    // Under the lock of the jobs, so the ghosts hidden in between are not shown again.
+                    const std::lock_guard<std::mutex> lock{ m_MakeMutex };
+                    if (generation != m_ShownGeneration) continue;
+                    m_GhostFrameStore.Publish(std::move(frame));
+                }
+
+                const auto nanoseconds{ std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count() };
+                m_MadeGhosts.store(made, std::memory_order_relaxed);
+                m_MakeMicroseconds.store(static_cast<float>(nanoseconds) / 1000.0f, std::memory_order_relaxed);
+                m_MakeNanoseconds.fetch_add(static_cast<std::uint64_t>(nanoseconds), std::memory_order_release);
+                m_Makes.fetch_add(1, std::memory_order_release);
+            }
+            catch (const std::exception& exception)
+            {
+                m_Log.Message("[TheaterService] ERROR: The ghosts could not be made: {}.", exception.what());
+            }
+        }
     }
 }

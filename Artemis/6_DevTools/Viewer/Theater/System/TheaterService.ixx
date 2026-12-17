@@ -73,11 +73,9 @@ export namespace DevTools::Viewer::Theater::System
         bool m_IsPosedRealTime{ true };
         std::uint32_t m_Waiting{ 0 };
 
-        // The copies of the test of performance the last ghosts were made with, how many ghosts that made and the time it took.
+        // The copies of the test of performance the last ghosts were asked with.
         std::uint32_t m_MadeCopies{ 0 };
         float m_MadeSpacing{ 0.0f };
-        std::uint32_t m_MadeGhosts{ 0 };
-        float m_MakeMicroseconds{ 0.0f };
         bool m_IsGhostsShown{ false };
         bool m_IsFailed{ false };
 
@@ -90,14 +88,32 @@ export namespace DevTools::Viewer::Theater::System
         std::chrono::steady_clock::time_point m_MeasurementStart{};
         std::optional<MeasurementPoint> m_MeasurementPoint{};
         std::uint32_t m_CopiesBeforeMeasurement{ 1 };
-        // While a step is measured: the frames, how many of them made the ghosts again and the time those makes took.
+        // While a step is measured: its frames, and the makes and their time counted by the maker when the step started.
         std::uint32_t m_MeasuredFrames{ 0 };
-        std::uint32_t m_MeasuredMakes{ 0 };
-        double m_MeasuredMakeMicroseconds{ 0.0 };
+        std::uint64_t m_MeasuredMakesStart{ 0 };
+        std::uint64_t m_MeasuredNanosecondsStart{ 0 };
 
         std::atomic<bool> m_IsLoading{ false };
         std::mutex m_LoadedMutex{};
         std::optional<TheaterLibrary> m_Loaded{};
+
+        // GR0 R3: the maker of the ghosts, a thread of its own, so the frame of Present does not wait for the 4096 ghosts to be filled (2.5 ms in Artemis_5).
+        // Each frame with new poses leaves a job (the poses, the copies, their spacing and the generation of the shown ghosts) and the maker takes the
+        // last one: a job it did not reach is replaced. Hiding the ghosts moves the generation, so a job of before is not published after the clear.
+        std::mutex m_MakeMutex{};
+        std::condition_variable_any m_MakeWake{};
+        std::vector<RunPose> m_JobPoses{};
+        std::uint32_t m_JobCopies{ 1 };
+        float m_JobSpacing{ 0.0f };
+        std::uint64_t m_JobGeneration{ 0 };
+        bool m_IsJobWaiting{ false };
+        std::uint64_t m_ShownGeneration{ 0 };
+        // What the maker made last (for the panel and the marks of the measurement) and how many makes and nanoseconds it counted since it started.
+        std::atomic<std::uint32_t> m_MadeGhosts{ 0 };
+        std::atomic<float> m_MakeMicroseconds{ 0.0f };
+        std::atomic<std::uint64_t> m_Makes{ 0 };
+        std::atomic<std::uint64_t> m_MakeNanoseconds{ 0 };
+        std::jthread m_Maker{};
 
         // Last member: it is joined before the others go.
         std::jthread m_Loader{};
@@ -120,6 +136,12 @@ export namespace DevTools::Viewer::Theater::System
 
         // Turns the ghosts on or off, and forgets the last frame when off.
         auto ShowGhosts(bool isShown) -> void;
+
+        // Leaves the poses of the frame to the maker of the ghosts, which it starts the first time.
+        auto AskGhosts(std::uint32_t copies, float spacing) -> void;
+
+        // The loop of the maker: waits for a job, fills a spare of the store with its ghosts (FillGhostFrame) and publishes it, until it is asked to stop.
+        auto MakeGhosts(std::stop_token stop) -> void;
 
         // Starts, advances and ends the measurement: sets the copies of each step (CopiesForGhosts) before the ghosts of the frame are made, and writes its marks
         // to the log (start, each step with its copies, the start and the end of the measured part of each step, the end), which Tools/read_timings.py reads

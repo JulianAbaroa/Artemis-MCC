@@ -87,8 +87,15 @@ def test_the_makes_of_the_theater_are_read_into_their_step(tmp_path, capsys):
     ]) + "\n", encoding="utf-8")
 
     measured, _ = read_timings.read_log(str(log))
-    assert len(measured) == 1 and measured[0].makes == {"makes": 30.0, "frames": 60.0, "make": 1.2}
+    assert len(measured) == 1 and measured[0].makes == {"makes": 30.0, "frames": 60.0, "make": 1.2, "apart": False}
     read_timings.print_split(measured[0])
     printed = capsys.readouterr().out
     # 30 makes of 1.2 ms over 60 frames are 0.6 ms per frame.
     assert "Artemis at Present 0.8 (the theater made the ghosts in 0.6 ms of it, 1.20 ms each in 30 of 60 frames) + game 3.5." in printed
+
+    # A maker on a thread of its own is shown after the frame, not inside Artemis at Present.
+    apart = read_timings.MAKES.search("Measurement step 1 of 1: the theater made the ghosts 30 times in 60 frames, 1.20 ms each, on a thread of its own.")
+    measured[0].makes = {name: float(apart[name]) for name in ("makes", "frames", "make")} | {"apart": apart["apart"] is not None}
+    read_timings.print_split(measured[0])
+    printed = capsys.readouterr().out
+    assert "Artemis at Present 0.8 + game 3.5. The theater made the ghosts on a thread of its own, 1.20 ms each in 30 of 60 frames." in printed
