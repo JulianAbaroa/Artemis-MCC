@@ -26,6 +26,8 @@ namespace
     using Engine::Render::DrawCapture::System::GhostOcclusion;
     using Engine::Render::DrawCapture::System::GhostPartCull;
     using Engine::Render::DrawCapture::Type::GhostBoxMatrix;
+    using Engine::Render::DrawCapture::Type::GhostCullCounts;
+    using Engine::Render::DrawCapture::Type::GhostCullGeometry;
     using Engine::Render::DrawCapture::Type::GhostCullJob;
     using Engine::Render::DrawCapture::Type::GhostCullVerdict;
     using Engine::Render::DrawCapture::Type::GhostCullView;
@@ -327,9 +329,16 @@ TEST(GhostPartCullTests, TheShaderGivesTheVerdictsOfTheReference)
     ASSERT_TRUE(makeRaw(asBytes(cullJobs), buffers[5], srvs[5]));
     const std::array<ID3D11ShaderResourceView*, 7> views{ srvs[0].Get(), srvs[1].Get(), srvs[2].Get(), srvs[3].Get(), srvs[4].Get(), srvs[5].Get(), pyramid.GetView() };
 
+    // The geometry each job was last drawn with: what its arguments are made of.
+    const std::array<GhostCullGeometry, 3> geometry{ GhostCullGeometry{ .IndexCount = 300, .StartIndex = 12, .BaseVertex = -5, .IsKnown = 1 },
+        GhostCullGeometry{ .IndexCount = 450, .StartIndex = 0, .BaseVertex = 7, .IsKnown = 1 }, GhostCullGeometry{ .IndexCount = 90, .StartIndex = 30, .BaseVertex = 0, .IsKnown = 1 } };
+    ComPtr<ID3D11Buffer> geometryBuffer{};
+    ComPtr<ID3D11ShaderResourceView> geometryView{};
+    ASSERT_TRUE(makeRaw(asBytes(geometry), geometryBuffer, geometryView));
+
     GhostPartCull cull{};
-    ASSERT_TRUE(cull.Run(device.Get(), context.Get(), views, static_cast<std::uint32_t>(jobs.size()), threads, view));
-    EXPECT_FALSE(cull.Run(device.Get(), context.Get(), std::span<ID3D11ShaderResourceView* const>{ views.data(), 3 }, 3, threads, view));
+    ASSERT_TRUE(cull.Run(device.Get(), context.Get(), views, geometryView.Get(), static_cast<std::uint32_t>(jobs.size()), threads, view));
+    EXPECT_FALSE(cull.Run(device.Get(), context.Get(), std::span<ID3D11ShaderResourceView* const>{ views.data(), 3 }, geometryView.Get(), 3, threads, view));
 
     const auto readBack = [&](ID3D11Buffer* source, std::uint32_t bytes) -> std::vector<std::uint32_t>
     {
@@ -349,14 +358,50 @@ TEST(GhostPartCullTests, TheShaderGivesTheVerdictsOfTheReference)
     };
     const std::vector<std::uint32_t> visible{ readBack(cull.GetVisibility(), k_Members * 4) };
     const std::vector<std::uint32_t> counts{ readBack(cull.GetCounters(), 32) };
+    const std::vector<std::uint32_t> args{ readBack(cull.GetArgs(), 3 * 20) };
 
+    // The visible members of each job are numbered in order from 0 and the others have no slot; the arguments are its geometry and its visible members.
     std::uint32_t differences{ 0 };
+    std::array<std::uint32_t, 3> seen{};
     for (std::uint32_t member{ 0 }; member < k_Members; ++member)
     {
+        const std::size_t job{ member < 600 ? 0u : (member < 700 ? 1u : 2u) };
         const bool isVisible{ expected[member] == GhostCullVerdict::Visible || expected[member] == GhostCullVerdict::NoBox };
-        if (visible[member] != (isVisible ? 1u : 0u)) ++differences;
+        if (visible[member] != (isVisible ? seen[job]++ : 0xFFFFFFFFu)) ++differences;
     }
     EXPECT_EQ(differences, 0u);
+    for (std::size_t job{ 0 }; job < 3; ++job)
+    {
+        EXPECT_EQ(args[job * 5 + 0], geometry[job].IndexCount);
+        EXPECT_EQ(args[job * 5 + 1], seen[job]);
+        EXPECT_EQ(args[job * 5 + 2], geometry[job].StartIndex);
+        EXPECT_EQ(static_cast<std::int32_t>(args[job * 5 + 3]), geometry[job].BaseVertex);
+        EXPECT_EQ(args[job * 5 + 4], 0u);
+    }
+
+    // The counters are read back some frames later without waiting: the copy of the dispatch is there after a few polls.
+    GhostCullCounts read{};
+    for (int poll{ 0 }; poll < 200 && read.Dispatches == 0; ++poll)
+    {
+        context->Flush();
+        cull.OnFrame(context.Get());
+        read = cull.TakeCounts();
+    }
+    EXPECT_EQ(read.Dispatches, 1u);
+    EXPECT_EQ(read.Tested, k_Members);
+    EXPECT_EQ(read.Visible, counts[4]);
+    EXPECT_EQ(read.BehindDepth, counts[3]);
+    EXPECT_EQ(read.NoBox, counts[1]);
+    EXPECT_EQ(read.Skipped, 0u);
+
+    // The arguments written again by the CPU change only the geometry, not the instances.
+    cull.PatchArgs(context.Get(), 1, GhostCullGeometry{ .IndexCount = 111, .StartIndex = 22, .BaseVertex = 3, .IsKnown = 1 });
+    const std::vector<std::uint32_t> patched{ readBack(cull.GetArgs(), 3 * 20) };
+    EXPECT_EQ(patched[5], 111u);
+    EXPECT_EQ(patched[6], seen[1]);
+    EXPECT_EQ(patched[7], 22u);
+    EXPECT_EQ(patched[8], 3u);
+    EXPECT_EQ(patched[0], geometry[0].IndexCount);
     EXPECT_EQ(counts[0], k_Members);
     EXPECT_EQ(counts[1], tally[static_cast<std::size_t>(GhostCullVerdict::NoBox)]);
     EXPECT_EQ(counts[2], tally[static_cast<std::size_t>(GhostCullVerdict::OutOfView)]);
@@ -367,7 +412,7 @@ TEST(GhostPartCullTests, TheShaderGivesTheVerdictsOfTheReference)
     GhostCullView noDepth{ view };
     noDepth.IsHiZ = false;
     const std::array<ID3D11ShaderResourceView*, 7> noPyramid{ views[0], views[1], views[2], views[3], views[4], views[5], nullptr };
-    ASSERT_TRUE(cull.Run(device.Get(), context.Get(), noPyramid, 3, threads, noDepth));
+    ASSERT_TRUE(cull.Run(device.Get(), context.Get(), noPyramid, geometryView.Get(), 3, threads, noDepth));
     const std::vector<std::uint32_t> again{ readBack(cull.GetCounters(), 32) };
     EXPECT_EQ(again[0], k_Members);
     EXPECT_EQ(again[3], 0u);

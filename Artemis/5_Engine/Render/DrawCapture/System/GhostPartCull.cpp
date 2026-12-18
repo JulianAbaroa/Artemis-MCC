@@ -19,6 +19,8 @@ namespace
 
     using Engine::Base::Memory::Type::GameCamera::GameCamera;
     using Engine::Render::DrawCapture::Type::GhostCullConstants;
+    using Engine::Render::DrawCapture::Type::GhostCullCounts;
+    using Engine::Render::DrawCapture::Type::GhostCullGeometry;
     using Engine::Render::DrawCapture::Type::GhostCullJob;
     using Engine::Render::DrawCapture::Type::GhostCullVerdict;
     using Engine::Render::DrawCapture::Type::GhostCullView;
@@ -45,6 +47,10 @@ namespace
     constexpr std::uint32_t k_Threads{ 128 };
     constexpr std::uint32_t k_MaxGroups{ 65535 };
     constexpr std::uint32_t k_MinVisibilityBytes{ 4096 };
+    // The arguments of an indirect draw of one job (5 values), the least the buffer of them holds, and the threads of a group of the dispatch of the jobs.
+    constexpr std::uint32_t k_ArgsBytes{ 20 };
+    constexpr std::uint32_t k_MinArgsBytes{ 4096 };
+    constexpr std::uint32_t k_CompactThreads{ 64 };
 
     // The compute shader of the culling: one thread per member of each job. It finds its job by binary search over where the members of each job start (the jobs of the
     // culling, t5, are GhostCullJob of 16 bytes in the same order as the jobs of the rows, t3, GhostRowJob of 32 bytes) and reads the box of the part (t4), the rows of
@@ -267,6 +273,50 @@ void CSMain(uint3 group : SV_GroupID, uint index : SV_GroupIndex)
         uint previous;
         g_Counts.InterlockedAdd(index * 4, s_Counts[index], previous);
     }
+}
+)" };
+
+    // The compute shader of the slots and the arguments: one thread per job. It numbers the visible members of the job (the list of the verdicts, u0, one value per
+    // member from where the job starts, t0) 0, 1, 2 in order and puts 0xFFFFFFFF on the others, then writes the five values of the indirect draw of the job at 20 bytes
+    // for each (u1): the geometry of its draw (t2, GhostCullGeometry), the visible members as the instances and 0. The members of a job are in t1 (GhostRowJob).
+    constexpr const char* k_CompactSource{ R"(
+cbuffer Compact : register(b0)
+{
+    uint4 g_Jobs;
+};
+
+ByteAddressBuffer g_CullJobs : register(t0);
+ByteAddressBuffer g_JobTable : register(t1);
+ByteAddressBuffer g_Geometry : register(t2);
+RWByteAddressBuffer g_Visible : register(u0);
+RWByteAddressBuffer g_Args : register(u1);
+
+[numthreads(64, 1, 1)]
+void CSMain(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= g_Jobs.x) return;
+
+    uint start = g_CullJobs.Load(id.x * 16);
+    uint members = g_JobTable.Load(id.x * 32 + 8);
+    uint visible = 0;
+    for (uint member = 0; member < members; ++member)
+    {
+        uint at = (start + member) * 4;
+        if (g_Visible.Load(at) != 0)
+        {
+            g_Visible.Store(at, visible);
+            ++visible;
+        }
+        else g_Visible.Store(at, 0xFFFFFFFF);
+    }
+
+    uint4 geometry = g_Geometry.Load4(id.x * 16);
+    uint args = id.x * 20;
+    g_Args.Store(args, geometry.x);
+    g_Args.Store(args + 4, visible);
+    g_Args.Store(args + 8, geometry.y);
+    g_Args.Store(args + 12, geometry.z);
+    g_Args.Store(args + 16, 0);
 }
 )" };
 
@@ -530,14 +580,23 @@ namespace Engine::Render::DrawCapture::System
         m_Constants.Reset();
         m_Visibility.Reset();
         m_VisibilityView.Reset();
+        m_SlotsView.Reset();
         m_VisibilityCapacity = 0;
         m_Counters.Reset();
         m_CountersView.Reset();
+        m_CompactShader.Reset();
+        m_CompactConstants.Reset();
+        m_Args.Reset();
+        m_ArgsView.Reset();
+        m_ArgsCapacity = 0;
+        for (auto& slot : m_Staging) slot.Reset();
+        m_StagingHead = 0;
+        m_StagingCount = 0;
     }
 
     auto GhostPartCull::CreateResources(ID3D11Device* device) -> bool
     {
-        if (m_Shader != nullptr && m_Constants != nullptr && m_CountersView != nullptr) return true;
+        if (m_Shader != nullptr && m_Constants != nullptr && m_CountersView != nullptr && m_CompactShader != nullptr) return true;
 
         const std::array<std::pair<std::string, std::string>, 6> values{ std::pair<std::string, std::string>{ "CULL_MARGIN", Literal(k_CullMargin) },
             { "CULL_NEAR_GUARD", Literal(k_CullNearGuard) }, { "CULL_FRUSTUM_GUARD", Literal(k_CullFrustumGuard) }, { "CULL_TILE", Literal(static_cast<float>(k_GhostOcclusionTile)) },
@@ -567,14 +626,25 @@ namespace Engine::Render::DrawCapture::System
         counterView.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
         counterView.Buffer.NumElements = counters.ByteWidth / sizeof(std::uint32_t);
         counterView.Buffer.Flags = D3D11_BUFFER_UAV_FLAG_RAW;
-        if (FAILED(device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, m_Shader.GetAddressOf()))
-            || FAILED(device->CreateBuffer(&constants, nullptr, m_Constants.GetAddressOf())) || FAILED(device->CreateBuffer(&counters, nullptr, m_Counters.GetAddressOf()))
-            || FAILED(device->CreateUnorderedAccessView(m_Counters.Get(), &counterView, m_CountersView.GetAddressOf())))
+        ComPtr<ID3DBlob> compactCode{};
+        D3D11_BUFFER_DESC compactConstants{};
+        compactConstants.ByteWidth = 16;
+        compactConstants.Usage = D3D11_USAGE_DEFAULT;
+        compactConstants.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        D3D11_BUFFER_DESC staging{};
+        staging.ByteWidth = counters.ByteWidth;
+        staging.Usage = D3D11_USAGE_STAGING;
+        staging.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        bool isMade{ SUCCEEDED(D3DCompile(k_CompactSource, std::strlen(k_CompactSource), nullptr, nullptr, nullptr, "CSMain", "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, compactCode.GetAddressOf(), errors.ReleaseAndGetAddressOf()))
+            && compactCode != nullptr };
+        isMade = isMade && SUCCEEDED(device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, m_Shader.GetAddressOf()))
+            && SUCCEEDED(device->CreateComputeShader(compactCode->GetBufferPointer(), compactCode->GetBufferSize(), nullptr, m_CompactShader.GetAddressOf()))
+            && SUCCEEDED(device->CreateBuffer(&constants, nullptr, m_Constants.GetAddressOf())) && SUCCEEDED(device->CreateBuffer(&compactConstants, nullptr, m_CompactConstants.GetAddressOf()))
+            && SUCCEEDED(device->CreateBuffer(&counters, nullptr, m_Counters.GetAddressOf())) && SUCCEEDED(device->CreateUnorderedAccessView(m_Counters.Get(), &counterView, m_CountersView.GetAddressOf()));
+        for (auto& slot : m_Staging) isMade = isMade && SUCCEEDED(device->CreateBuffer(&staging, nullptr, slot.ReleaseAndGetAddressOf()));
+        if (!isMade)
         {
-            m_Shader.Reset();
-            m_Constants.Reset();
-            m_Counters.Reset();
-            m_CountersView.Reset();
+            this->Release();
             return false;
         }
         return true;
@@ -587,6 +657,7 @@ namespace Engine::Render::DrawCapture::System
 
         m_Visibility.Reset();
         m_VisibilityView.Reset();
+        m_SlotsView.Reset();
         m_VisibilityCapacity = 0;
         D3D11_BUFFER_DESC desc{};
         desc.ByteWidth = bytes;
@@ -598,10 +669,15 @@ namespace Engine::Render::DrawCapture::System
         view.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
         view.Buffer.NumElements = bytes / sizeof(std::uint32_t);
         view.Buffer.Flags = D3D11_BUFFER_UAV_FLAG_RAW;
-        if (FAILED(device->CreateBuffer(&desc, nullptr, m_Visibility.GetAddressOf())) || FAILED(device->CreateUnorderedAccessView(m_Visibility.Get(), &view, m_VisibilityView.GetAddressOf())))
+        D3D11_SHADER_RESOURCE_VIEW_DESC slots{ .Format = DXGI_FORMAT_R32_TYPELESS, .ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX };
+        slots.BufferEx.NumElements = bytes / sizeof(std::uint32_t);
+        slots.BufferEx.Flags = D3D11_BUFFEREX_SRV_FLAG_RAW;
+        if (FAILED(device->CreateBuffer(&desc, nullptr, m_Visibility.GetAddressOf())) || FAILED(device->CreateUnorderedAccessView(m_Visibility.Get(), &view, m_VisibilityView.GetAddressOf()))
+            || FAILED(device->CreateShaderResourceView(m_Visibility.Get(), &slots, m_SlotsView.GetAddressOf())))
         {
             m_Visibility.Reset();
             m_VisibilityView.Reset();
+            m_SlotsView.Reset();
             return false;
         }
 
@@ -609,25 +685,111 @@ namespace Engine::Render::DrawCapture::System
         return true;
     }
 
-    auto GhostPartCull::Run(ID3D11Device* device, ID3D11DeviceContext* context, std::span<ID3D11ShaderResourceView* const> views, std::uint32_t jobs, std::uint32_t threads,
-        const GhostCullView& view) -> bool
+    auto GhostPartCull::EnsureArgs(ID3D11Device* device, std::uint32_t jobs) -> bool
     {
-        if (device == nullptr || context == nullptr || views.size() != k_CullShaderViews || jobs == 0 || threads == 0) return false;
+        const std::uint32_t bytes{ std::bit_ceil((std::max)(jobs * k_ArgsBytes, k_MinArgsBytes)) };
+        if (m_Args != nullptr && bytes <= m_ArgsCapacity) return true;
+
+        m_Args.Reset();
+        m_ArgsView.Reset();
+        m_ArgsCapacity = 0;
+        D3D11_BUFFER_DESC desc{};
+        desc.ByteWidth = bytes;
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
+        desc.MiscFlags = D3D11_RESOURCE_MISC_DRAWINDIRECT_ARGS | D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
+        D3D11_UNORDERED_ACCESS_VIEW_DESC view{};
+        view.Format = DXGI_FORMAT_R32_TYPELESS;
+        view.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
+        view.Buffer.NumElements = bytes / sizeof(std::uint32_t);
+        view.Buffer.Flags = D3D11_BUFFER_UAV_FLAG_RAW;
+        if (FAILED(device->CreateBuffer(&desc, nullptr, m_Args.GetAddressOf())) || FAILED(device->CreateUnorderedAccessView(m_Args.Get(), &view, m_ArgsView.GetAddressOf())))
+        {
+            m_Args.Reset();
+            m_ArgsView.Reset();
+            return false;
+        }
+
+        m_ArgsCapacity = bytes;
+        return true;
+    }
+
+    auto GhostPartCull::GetSlotsView() const -> ID3D11ShaderResourceView*
+    {
+        return m_SlotsView.Get();
+    }
+
+    auto GhostPartCull::GetArgs() const -> ID3D11Buffer*
+    {
+        return m_Args.Get();
+    }
+
+    auto GhostPartCull::PatchArgs(ID3D11DeviceContext* context, std::uint32_t job, const GhostCullGeometry& geometry) -> void
+    {
+        if (m_Args == nullptr || context == nullptr) return;
+
+        // The index count, then the start and the base vertex: the instances in between are the ones of the GPU.
+        const UINT at{ job * k_ArgsBytes };
+        const D3D11_BOX count{ .left = at, .top = 0, .front = 0, .right = at + 4, .bottom = 1, .back = 1 };
+        context->UpdateSubresource(m_Args.Get(), 0, &count, &geometry.IndexCount, 0, 0);
+        const std::array<std::uint32_t, 3> rest{ geometry.StartIndex, static_cast<std::uint32_t>(geometry.BaseVertex), 0 };
+        const D3D11_BOX others{ .left = at + 8, .top = 0, .front = 0, .right = at + 20, .bottom = 1, .back = 1 };
+        context->UpdateSubresource(m_Args.Get(), 0, &others, rest.data(), 0, 0);
+    }
+
+    auto GhostPartCull::OnFrame(ID3D11DeviceContext* context) -> void
+    {
+        while (m_StagingCount > 0 && context != nullptr)
+        {
+            ID3D11Buffer* staging{ m_Staging[m_StagingHead].Get() };
+            D3D11_MAPPED_SUBRESOURCE mapped{};
+            const HRESULT result{ context->Map(staging, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped) };
+            if (result == DXGI_ERROR_WAS_STILL_DRAWING) return;
+
+            if (SUCCEEDED(result) && mapped.pData != nullptr)
+            {
+                std::array<std::uint32_t, 5> values{};
+                std::memcpy(values.data(), mapped.pData, sizeof(values));
+                context->Unmap(staging, 0);
+                m_Counts.Tested += values[0];
+                m_Counts.NoBox += values[1];
+                m_Counts.OutOfView += values[2];
+                m_Counts.BehindDepth += values[3];
+                m_Counts.Visible += values[4];
+                ++m_Counts.Dispatches;
+            }
+
+            m_StagingHead = (m_StagingHead + 1) % m_Staging.size();
+            --m_StagingCount;
+        }
+    }
+
+    auto GhostPartCull::TakeCounts() -> GhostCullCounts
+    {
+        return std::exchange(m_Counts, GhostCullCounts{});
+    }
+
+    auto GhostPartCull::Run(ID3D11Device* device, ID3D11DeviceContext* context, std::span<ID3D11ShaderResourceView* const> views, ID3D11ShaderResourceView* geometry,
+        std::uint32_t jobs, std::uint32_t threads, const GhostCullView& view) -> bool
+    {
+        if (device == nullptr || context == nullptr || geometry == nullptr || views.size() != k_CullShaderViews || jobs == 0 || threads == 0) return false;
         for (std::size_t index{ 0 }; index + 1 < views.size(); ++index)
         {
             if (views[index] == nullptr) return false;
         }
         if (view.IsHiZ && views.back() == nullptr) return false;
-        if (!this->CreateResources(device) || !this->EnsureVisibility(device, threads)) return false;
+        if (!this->CreateResources(device) || !this->EnsureVisibility(device, threads) || !this->EnsureArgs(device, jobs)) return false;
 
         const std::uint32_t groups{ (threads + k_Threads - 1) / k_Threads };
         const std::uint32_t groupsX{ (std::min)(groups, k_MaxGroups) };
         const GhostCullConstants constants{ GhostPartCull::MakeConstants(view, threads, jobs, groupsX) };
         context->UpdateSubresource(m_Constants.Get(), 0, nullptr, &constants, 0, 0);
+        const std::array<std::uint32_t, 4> compactConstants{ jobs, 0, 0, 0 };
+        context->UpdateSubresource(m_CompactConstants.Get(), 0, nullptr, compactConstants.data(), 0, 0);
         const std::array<UINT, 4> zero{};
         context->ClearUnorderedAccessViewUint(m_CountersView.Get(), zero.data());
 
-        // The compute state of the game goes back after the dispatch.
+        // The compute state of the game goes back after the dispatches.
         ComPtr<ID3D11ComputeShader> savedShader{};
         context->CSGetShader(savedShader.GetAddressOf(), nullptr, nullptr);
         ComPtr<ID3D11Buffer> savedConstants{};
@@ -646,7 +808,18 @@ namespace Engine::Render::DrawCapture::System
         context->CSSetUnorderedAccessViews(0, 2, unordered.data(), keepCounts.data());
         context->Dispatch(groupsX, (groups + groupsX - 1) / groupsX, 1);
 
+        // The slots and the arguments: one thread per job, from the verdicts just written.
         const std::array<ID3D11UnorderedAccessView*, 2> noUnordered{};
+        context->CSSetUnorderedAccessViews(0, 2, noUnordered.data(), nullptr);
+        const std::array<ID3D11ShaderResourceView*, 3> compactViews{ views[5], views[3], geometry };
+        ID3D11Buffer* compactBuffer{ m_CompactConstants.Get() };
+        const std::array<ID3D11UnorderedAccessView*, 2> compactUnordered{ m_VisibilityView.Get(), m_ArgsView.Get() };
+        context->CSSetShader(m_CompactShader.Get(), nullptr, 0);
+        context->CSSetConstantBuffers(0, 1, &compactBuffer);
+        context->CSSetShaderResources(0, static_cast<UINT>(compactViews.size()), compactViews.data());
+        context->CSSetUnorderedAccessViews(0, 2, compactUnordered.data(), keepCounts.data());
+        context->Dispatch((jobs + k_CompactThreads - 1) / k_CompactThreads, 1, 1);
+
         context->CSSetUnorderedAccessViews(0, 2, noUnordered.data(), nullptr);
         context->CSSetUnorderedAccessViews(0, 2, savedUnordered.data(), keepCounts.data());
         context->CSSetShaderResources(0, k_CullShaderViews, savedViews.data());
@@ -660,6 +833,14 @@ namespace Engine::Render::DrawCapture::System
         for (ID3D11UnorderedAccessView* saved : savedUnordered)
         {
             if (saved != nullptr) saved->Release();
+        }
+
+        // The counters go to the ring to be read a few frames later, without waiting. With every copy waiting these are lost (counted).
+        if (m_StagingCount == m_Staging.size()) ++m_Counts.Skipped;
+        else
+        {
+            context->CopyResource(m_Staging[(m_StagingHead + m_StagingCount) % m_Staging.size()].Get(), m_Counters.Get());
+            ++m_StagingCount;
         }
         return true;
     }

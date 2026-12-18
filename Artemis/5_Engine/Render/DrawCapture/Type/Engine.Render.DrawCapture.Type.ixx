@@ -1375,6 +1375,9 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t Discarded{ 0 };
         float FrameMilliseconds{ 0.0f };
         std::array<GhostPassGpu, k_GhostGpuPasses> Passes{};
+        // The time between the timestamps around the dispatches of the culling of the parts (inside the albedo pass when they are made there), and the frames that had them.
+        float CullMilliseconds{ 0.0f };
+        std::uint32_t CullFrames{ 0 };
     };
 
     // The queries of one draw of the ghosts in a pass, for GhostGpuMeter: two timestamps and the pipeline statistics, and the index of the pass in
@@ -1396,6 +1399,9 @@ export namespace Engine::Render::DrawCapture::Type
         std::array<GhostGpuSpan, k_GhostGpuMaxSpans> Spans{};
         std::uint32_t SpanCount{ 0 };
         bool IsPending{ false };
+        ComPtr<ID3D11Query> CullBegin{};
+        ComPtr<ID3D11Query> CullEnd{};
+        bool HasCull{ false };
     };
 
     // The simplified meshes of the ghosts (GR0, own LOD): the levels past the mesh of the engine (level 0), and the most error each one lets meshoptimizer take,
@@ -1897,6 +1903,18 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t FixedOffset{ 0 };
     };
 
+    // GR9b C: what a draw of a part is drawn with at one level of the own LOD, as the indirect arguments need it (16 bytes, the order the shader reads): the indices it
+    // draws, where they start and the base vertex. IsKnown is 0 until a draw at that level was seen, the culling does not touch such a draw.
+    struct GhostCullGeometry
+    {
+        std::uint32_t IndexCount{ 0 };
+        std::uint32_t StartIndex{ 0 };
+        std::int32_t BaseVertex{ 0 };
+        std::uint32_t IsKnown{ 0 };
+
+        auto operator==(const GhostCullGeometry&) const -> bool = default;
+    };
+
     // A draw of a definition known from earlier frames: where its map is in the buffer of maps and its sizes.
     struct GhostJobSource
     {
@@ -1906,6 +1924,8 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t FixedOffset{ 0 };
         // GR9b: the box of the part (k_NoPartBox when parts are not culled). Draws of the same data and of different parts do not share a job then.
         std::uint32_t PartBox{ k_NoPartBox };
+        // GR9b C: how the draw is drawn at each level of the own LOD. A job has a box only at a level where this is known.
+        std::array<GhostCullGeometry, k_GhostLodLevels + 1> Geometry{};
     };
 
     // Where the rows of a job are once copied: the chunk and the float4 inside it where the window of its batch starts.
@@ -1913,6 +1933,8 @@ export namespace Engine::Render::DrawCapture::Type
     {
         std::uint32_t Chunk{ 0 };
         std::uint32_t First{ 0 };
+        // The index of the job (its arguments for the indirect draw are in that place of their buffer).
+        std::uint32_t Job{ 0 };
     };
 
     // What a job is found by: the first table index of its batch, the offset of the map and the box of the part.
@@ -1942,6 +1964,8 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<GhostRowJob> Jobs{};
         // The box of the part of each job (the same order as Jobs).
         std::vector<std::uint32_t> Boxes{};
+        // How each job is drawn when it has a box (the indirect draw and the arguments written by the GPU).
+        std::vector<GhostCullGeometry> Geometry{};
         std::unordered_map<GhostJobKey, GhostJobPlace, GhostJobKeyHash> Places{};
         std::vector<std::uint32_t> ChunkFloat4s{};
         std::uint32_t Threads{ 0 };
@@ -2013,6 +2037,8 @@ export namespace Engine::Render::DrawCapture::Type
         // GR9b: the box of the part of the draw (k_NoPartBox when it has none) and whether it was looked for.
         std::uint32_t PartBox{ k_NoPartBox };
         bool IsBoxResolved{ false };
+        // GR9b C: how the draw was drawn at each level of the own LOD the last time.
+        std::array<GhostCullGeometry, k_GhostLodLevels + 1> Geometry{};
     };
 
     // The variant of a vertex shader that reads its palette by instance, or why there is none.
@@ -2420,6 +2446,21 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint64_t OutOfView{ 0 };
         std::uint64_t BehindDepth{ 0 };
         std::uint64_t Visible{ 0 };
+        // The dispatches whose counters were read, and the ones whose counters were not kept (every copy still waiting).
+        std::uint64_t Dispatches{ 0 };
+        std::uint64_t Skipped{ 0 };
+    };
+
+    // The cost of the culling of the parts on the CPU in a window (GhostInstancing): the frames it ran, the time to list and launch it (it is inside the time of the jobs of the
+    // instancing), the jobs and the ones drawn with indirect arguments, the batches drawn that way and the ones whose arguments were written again by the CPU.
+    struct GhostCullStats
+    {
+        std::uint64_t Frames{ 0 };
+        double Milliseconds{ 0.0 };
+        std::uint64_t Jobs{ 0 };
+        std::uint64_t CulledJobs{ 0 };
+        std::uint64_t IndirectBatches{ 0 };
+        std::uint64_t PatchedBatches{ 0 };
     };
 
     // One readback of the occlusion: the copy of the tiles the CPU maps, whether it waits for its frame, and the frame and viewport it was taken with.

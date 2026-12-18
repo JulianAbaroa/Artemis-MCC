@@ -180,6 +180,32 @@ def test_the_check_of_the_boxes_is_read_and_summed_over_the_windows_of_a_step(tm
     assert "last window: 2 parts with the vertices not kept" in printed
 
 
+CULLING_LINE = ("[EntryInjectionService] INFO: GPU culling of ghost parts in this window: {tested} members tested in 50 dispatches read back (1 not read), 100 with no box, {outside} out of the view, "
+                "{behind} behind the depth, {visible} visible; 60 frames, 120.0 jobs per frame of which 100.5 with a box, 5000 batches drawn indirect (3 with the arguments written again by the cpu); "
+                "gpu {gpu} ms per frame over 55 frames (inside the albedo pass), cpu {cpu} ms per frame (inside the cpu of the instanced ghosts).")
+
+
+def test_the_culling_of_the_parts_is_read_and_summed_over_the_windows_of_a_step(tmp_path, capsys):
+    log = tmp_path / "Artemis.txt"
+    lines = [
+        "2026-12-17 10:00:00 [Theater] INFO: Measurement started: label 'a', ghost counts 8, 1 runs, copy spacing 1.0 wu",
+        "2026-12-17 10:00:01 [Theater] INFO: Measurement step 1 of 1 measured from here: 8 ghosts made, label 'a'",
+        "2026-12-17 10:00:02 " + CULLING_LINE.format(tested=1000, outside=300, behind=100, visible=600, gpu="0.100", cpu="0.200"),
+        "2026-12-17 10:00:03 " + CULLING_LINE.format(tested=1000, outside=100, behind=100, visible=800, gpu="0.300", cpu="0.400"),
+    ]
+    log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    measured, _ = read_timings.read_log(str(log))
+    assert len(measured) == 1 and len(measured[0].cull_windows) == 2
+    first = measured[0].cull_windows[0]
+    assert first["tested"] == 1000 and first["outside"] == 300 and first["gpu"] == 0.1 and first["boxed"] == 100.5 and first["patched"] == 3
+
+    read_timings.print_culling(measured[0])
+    printed = capsys.readouterr().out
+    assert "GPU culling of a 1/1 (2 windows): 2000 members tested, no box 10.0%, out of the view 20.0%, behind the depth 10.0%, visible 70.0%" in printed
+    assert "10000 batches drawn indirect (6 patched by the cpu)" in printed
+    assert "0.200 ms on the gpu" in printed and "0.300 ms on the cpu" in printed
+
+
 def test_the_line_of_the_boxes_with_no_slack_is_read():
     match = read_timings.BOXES.search(BOXES_LINE.format(with_=1, vertices=0, outside=0, worst="0.000000", slack="none", notes="").replace("mean slack none (volume of the skinned vertices "
                                       "over the volume of the box)", "mean slack none"))

@@ -48,6 +48,7 @@ export namespace Engine::Render::DrawCapture::System
         using SavedDatum = Engine::Render::DrawCapture::Type::SavedDatum;
         using DatumSource = Engine::Render::DrawCapture::Type::DatumSource;
         using GhostObject = Engine::Render::DrawCapture::Type::GhostObject;
+        using GhostGpuTimings = Engine::Render::DrawCapture::Type::GhostGpuTimings;
         using GameCameraService = Engine::Base::Memory::System::GameCameraService;
         using GameCamera = Engine::Base::Memory::Type::GameCamera::GameCamera;
 
@@ -279,6 +280,9 @@ export namespace Engine::Render::DrawCapture::System
 
         // Writes what the occlusion did in the window and the depth it takes, and clears it.
         auto LogGhostOcclusion() -> void;
+
+        // Writes what the culling of the parts on the GPU did in the window (the counters, the time on the GPU and on the CPU), and clears it.
+        auto LogGhostCulling(const GhostGpuTimings& gpu) -> void;
 
         // Writes what the list of the frame decided before the engine preparation would change with the camera read after it, once per window.
         auto LogPlanDifference() -> void;

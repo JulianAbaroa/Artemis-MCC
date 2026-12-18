@@ -30,6 +30,8 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostVertexPart;
     using Engine::Render::DrawCapture::Type::EntryTemplate;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
+    using Engine::Render::DrawCapture::Type::GhostCullCounts;
+    using Engine::Render::DrawCapture::Type::GhostCullStats;
     using Engine::Render::DrawCapture::Type::GhostGpuTimings;
     using Engine::Render::DrawCapture::Type::GhostInstanceCounts;
     using Engine::Render::DrawCapture::Type::GhostMapMiss;
@@ -460,6 +462,7 @@ namespace Engine::Render::DrawCapture::System
             m_GhostLod.OnDevice(m_RenderStore.GetDevice());
             m_GhostInstancing.OnDevice(m_RenderStore.GetDevice());
             m_GhostOcclusion.OnFrame(m_RenderStore.GetDevice(), m_RenderStore.GetContext());
+            m_GhostInstancing.CollectCulling(m_RenderStore.GetContext());
             if (m_GhostInstancing.HasVertexParts()) this->WriteVertexDump();
         }
 
@@ -552,6 +555,7 @@ namespace Engine::Render::DrawCapture::System
         this->LogGhostOcclusion();
 
         const GhostGpuTimings gpu{ m_GpuMeter.TakeTimings() };
+        this->LogGhostCulling(gpu);
         if (gpu.Frames == 0)
         {
             m_Log.Message("[EntryInjectionService] INFO: GPU of the ghosts: no frame answered in this window ({} discarded{}).", gpu.Discarded,
@@ -664,6 +668,20 @@ namespace Engine::Render::DrawCapture::System
             "waiting, {} failures), {} frames tested, {} not tested because the depth was too old and {} because the camera moved, {} objects tested and {} behind the depth; {}.",
             counts.Captures, counts.Readbacks, counts.NoDepth, counts.Busy, counts.Failures, counts.TestedFrames, counts.StaleFrames, counts.MovedFrames, counts.TestedObjects,
             counts.OccludedObjects, m_GhostOcclusion.Describe());
+    }
+
+    auto EntryInjectionService::LogGhostCulling(const GhostGpuTimings& gpu) -> void
+    {
+        const GhostCullCounts counts{ m_GhostInstancing.TakeCullCounts() };
+        const GhostCullStats stats{ m_GhostInstancing.TakeCullStats() };
+        if (!m_Store.IsCullingGhostParts() && counts.Dispatches == 0 && stats.Frames == 0) return;
+
+        const double frames{ static_cast<double>((std::max<std::uint64_t>)(stats.Frames, 1)) };
+        m_Log.Message("[EntryInjectionService] INFO: GPU culling of ghost parts in this window: {} members tested in {} dispatches read back ({} not read), {} with no box, {} out of the view, "
+            "{} behind the depth, {} visible; {} frames, {:.1f} jobs per frame of which {:.1f} with a box, {} batches drawn indirect ({} with the arguments written again by the cpu); "
+            "gpu {:.3f} ms per frame over {} frames (inside the albedo pass), cpu {:.3f} ms per frame (inside the cpu of the instanced ghosts).",
+            counts.Tested, counts.Dispatches, counts.Skipped, counts.NoBox, counts.OutOfView, counts.BehindDepth, counts.Visible, stats.Frames, static_cast<double>(stats.Jobs) / frames,
+            static_cast<double>(stats.CulledJobs) / frames, stats.IndirectBatches, stats.PatchedBatches, gpu.CullMilliseconds, gpu.CullFrames, stats.Milliseconds / frames);
     }
 
     auto EntryInjectionService::LogGhostSkins() -> void
@@ -1987,7 +2005,7 @@ namespace Engine::Render::DrawCapture::System
             m_GhostInstancing.SetCountingParts(m_Store.IsLoggingTimings());
             m_GhostInstancing.ConfigureBoxes(m_Store.IsLoggingTimings(), m_Store.IsShowingPartBoxes(), camera ? camera->Position : Vec3{});
             m_GhostOcclusion.SetBuildingPyramid(m_Store.IsCullingGhostParts());
-            m_GhostInstancing.ConfigureCulling(m_Store.IsCullingGhostParts(), camera, m_GhostOcclusion.GetPyramid(), m_Frame);
+            m_GhostInstancing.ConfigureCulling(m_Store.IsCullingGhostParts(), camera, m_GhostOcclusion.GetPyramid(), m_Frame, &m_GpuMeter);
             if (m_GhostInstancing.IsCullBroken() && m_Store.IsCullingGhostParts())
             {
                 m_Store.SetCullingGhostParts(false);

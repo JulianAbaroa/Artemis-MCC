@@ -44,6 +44,11 @@ export namespace Engine::Render::DrawCapture::System
         auto BeginPass(ID3D11DeviceContext* context, InjectionPass pass) -> void;
         auto EndPass(ID3D11DeviceContext* context) -> void;
 
+        // GR9b D: the timestamps around the dispatches of the culling of the parts, once per frame (the next ones of the same frame do nothing). They only use the
+        // timestamp queries, so they may be inside an open pass (the time is then also in the pass).
+        auto BeginCull(ID3D11DeviceContext* context) -> void;
+        auto EndCull(ID3D11DeviceContext* context) -> void;
+
         // return: The frames answered since the last call averaged per frame, and the frames discarded. Forgets them.
         auto TakeTimings() -> GhostGpuTimings;
 
@@ -70,6 +75,7 @@ export namespace Engine::Render::DrawCapture::System
         std::size_t m_Open{ k_NoSlot };
         std::size_t m_Next{ 0 };
         bool m_IsInPass{ false };
+        bool m_IsInCull{ false };
         GhostGpuTimings m_Sum{};
 
         // return: Whether the queries exist (made now if needed). A failure leaves the meter unavailable until Release.

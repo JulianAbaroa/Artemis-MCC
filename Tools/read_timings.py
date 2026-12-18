@@ -21,6 +21,8 @@ drawn at (L0 is the mesh of the engine). Use --parts N for another number of par
 With 'Log timings' on, the check of the exact box of each part (GR9a C, 'Ghost part boxes in this window') is also summed over the windows of each step: parts with and
 without box, vertices skinned on the CPU and the ones outside their box (must be 0), the worst distance outside and the mean slack (volume of the vertices over the
 volume of the box, 1 is a tight box).
+With the culling of the parts on the GPU (GR9b, 'GPU culling of ghost parts in this window') the members tested and what became of them (no box, out of the view, behind the
+depth, visible), the jobs with a box, the batches drawn indirect and the time on the GPU and on the CPU are summed over the windows of each step.
 
   python Tools/read_timings.py <Artemis.txt> [--min-lines 3] [--all] [--parts 40]
 """
@@ -50,6 +52,10 @@ LEVEL = re.compile(r"G?(?P<level>\d+) (?P<count>\d+)")
 PARTS = re.compile(r"Ghost parts in this window over (?P<frames>\d+) frames: (?P<parts>\d+) parts, (?P<objects>[\d.]+) objects drawn per frame(?P<dropped>, [^;]*)?; per definition and pass: (?P<groups>.*?)\.?\s*$")
 PART = re.compile(r"Ghost part: definition (?P<tag>[0-9A-F]{8}) (?P<pass>\w+) draw (?P<start>\d+)/(?P<count>\d+)/(?P<base>-?\d+) material (?P<material>\d+) scale (?P<scale>[\d.]+) "
                   r"rows (?P<rows>\d+): (?P<objects>[\d.]+) objects per frame, (?P<triangles>[\d.]+) triangles per object, levels (?P<levels>.*?)\.?\s*$")
+CULLING = re.compile(r"GPU culling of ghost parts in this window: (?P<tested>\d+) members tested in (?P<dispatches>\d+) dispatches read back \((?P<skipped>\d+) not read\), "
+                     r"(?P<nobox>\d+) with no box, (?P<outside>\d+) out of the view, (?P<behind>\d+) behind the depth, (?P<visible>\d+) visible; (?P<frames>\d+) frames, "
+                     r"(?P<jobs>[\d.]+) jobs per frame of which (?P<boxed>[\d.]+) with a box, (?P<indirect>\d+) batches drawn indirect \((?P<patched>\d+) with the arguments written again "
+                     r"by the cpu\); gpu (?P<gpu>[\d.]+) ms per frame over (?P<gpuframes>\d+) frames \(inside the albedo pass\), cpu (?P<cpu>[\d.]+) ms per frame")
 BOXES = re.compile(r"Ghost part boxes in this window: (?P<with>\d+) parts with box, (?P<without>\d+) without box \((?P<reasons>[^)]*)\), (?P<checked>\d+) checked with "
                    r"(?P<members>\d+) objects, (?P<vertices>\d+) vertices checked, (?P<outside>\d+) outside \(beyond [\d.]+ wu\), worst distance outside (?P<worst>[\d.]+) wu, "
                    r"(?:mean slack (?P<slack>[\d.]+)|mean slack none)(?P<rest>[^;]*?)(?P<notes>; .*?)?\.?\s*$")
@@ -103,6 +109,8 @@ class Step:
     part_windows: list = field(default_factory=list)
     # One entry per window with the check of the boxes (GR9a C): the groups of BOXES with the numbers as numbers.
     box_windows: list = field(default_factory=list)
+    # One entry per window with the culling of the parts on the GPU (GR9b): the groups of CULLING with the numbers as numbers.
+    cull_windows: list = field(default_factory=list)
 
     def ghost_count(self) -> int:
         if not self.cpu:
@@ -155,6 +163,8 @@ def read_log(path: str) -> tuple:
             if match := PARTS.search(text):
                 target.part_windows.append({"frames": int(match["frames"]), "parts": int(match["parts"]), "objects": float(match["objects"]), "groups": match["groups"],
                                             "dropped": (match["dropped"] or "").lstrip(", "), "lines": []})
+            elif match := CULLING.search(text):
+                target.cull_windows.append({key: (float(value) if key in ("jobs", "boxed", "gpu", "cpu") else int(value)) for key, value in match.groupdict().items()})
             elif match := BOXES.search(text):
                 target.box_windows.append({"with": int(match["with"]), "without": int(match["without"]), "reasons": match["reasons"], "checked": int(match["checked"]),
                                            "members": int(match["members"]), "vertices": int(match["vertices"]), "outside": int(match["outside"]),
@@ -234,6 +244,7 @@ def print_steps(steps: list, show_step: bool, parts: int = 40) -> None:
     for step in steps:
         print_parts(step, parts)
         print_boxes(step)
+        print_culling(step)
     for step in steps:
         if step.gpu:
             where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"
@@ -282,6 +293,21 @@ def print_parts(step: Step, top: int) -> None:
         tag, pass_name, start, count, base, material = row["key"]
         levels_text = ", ".join(f"L{level} {value:.1f}" for level, value in row["levels"].items())
         print(f"  {tag:>10} {pass_name:>6} {f'{start}/{count}/{base}':>18} {material:>3} {row['scale']:>7.3f} {row['rows']:>4} {row['objects']:>13.1f} {row['triangles']:>10.0f}  {levels_text}")
+
+
+def print_culling(step: Step) -> None:
+    """The culling of the parts on the GPU (GR9b) of a step: the members tested and their verdicts summed over its windows, the means of the times per frame."""
+    if not step.cull_windows:
+        return
+    where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"
+    windows = step.cull_windows
+    total = lambda key: sum(window[key] for window in windows)
+    tested = total("tested")
+    share = lambda key: f"{100.0 * total(key) / tested:.1f}%" if tested else "0%"
+    print(f"GPU culling of {where} ({len(windows)} windows): {tested} members tested, no box {share('nobox')}, out of the view {share('outside')}, behind the depth {share('behind')}, "
+          f"visible {share('visible')}; {total('indirect')} batches drawn indirect ({total('patched')} patched by the cpu), {total('skipped')} readbacks lost; "
+          f"mean per frame: {sum(w['gpu'] for w in windows) / len(windows):.3f} ms on the gpu (inside the albedo pass), {sum(w['cpu'] for w in windows) / len(windows):.3f} ms on the cpu, "
+          f"{sum(w['jobs'] for w in windows) / len(windows):.1f} jobs of which {sum(w['boxed'] for w in windows) / len(windows):.1f} with a box.")
 
 
 def print_boxes(step: Step) -> None:

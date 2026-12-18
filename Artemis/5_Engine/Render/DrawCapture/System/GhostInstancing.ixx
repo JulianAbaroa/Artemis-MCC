@@ -10,6 +10,7 @@ import :GhostVertexDump;
 import :GhostPartBox;
 import :GhostHiZ;
 import :GhostPartCull;
+import :GhostGpuMeter;
 
 import Common.Math.Type;
 import Engine.Base.Memory.Type;
@@ -89,6 +90,9 @@ export namespace Engine::Render::DrawCapture::System
         using GhostVertexPart = Engine::Render::DrawCapture::Type::GhostVertexPart;
         using GameCamera = Engine::Base::Memory::Type::GameCamera::GameCamera;
         using GhostCullJob = Engine::Render::DrawCapture::Type::GhostCullJob;
+        using GhostCullCounts = Engine::Render::DrawCapture::Type::GhostCullCounts;
+        using GhostCullGeometry = Engine::Render::DrawCapture::Type::GhostCullGeometry;
+        using GhostCullStats = Engine::Render::DrawCapture::Type::GhostCullStats;
         using GhostCullView = Engine::Render::DrawCapture::Type::GhostCullView;
         using GhostBoxChecks = Engine::Render::DrawCapture::Type::GhostBoxChecks;
         using GhostBoxDraw = Engine::Render::DrawCapture::Type::GhostBoxDraw;
@@ -171,7 +175,17 @@ export namespace Engine::Render::DrawCapture::System
         // GR9b: turns the culling of the parts on the GPU on or off for the frame, with the camera of the frame, the pyramid of the depth of the frames before and the frame.
         // With it on, every instanced draw looks for the box of its part, its jobs are per part, and the dispatch of the culling runs before the one of the rows. Without a
         // camera it is off. The pyramid is read when the frame is prepared and must live until then.
-        auto ConfigureCulling(bool isCulling, const std::optional<GameCamera>& camera, const GhostHiZ& pyramid, std::uint32_t frame) -> void;
+        // meter: Where the GPU time of the culling dispatches is measured (not owned, may be none).
+        auto ConfigureCulling(bool isCulling, const std::optional<GameCamera>& camera, const GhostHiZ& pyramid, std::uint32_t frame, GhostGpuMeter* meter = nullptr) -> void;
+
+        // Reads back the counters of the culling dispatches of the frames before, without waiting (once per frame).
+        auto CollectCulling(ID3D11DeviceContext* context) -> void;
+
+        // return: What the culling tested and decided since the last call (read back some frames later). Forgets it.
+        auto TakeCullCounts() -> GhostCullCounts;
+
+        // return: What the culling cost on the CPU and how many batches it drew indirect since the last call. Forgets it.
+        auto TakeCullStats() -> GhostCullStats;
 
         // return: Whether the culling failed (a resource or the shader) and stays off until Release. The draws go on as they were.
         auto IsCullBroken() const -> bool;
@@ -328,6 +342,15 @@ export namespace Engine::Render::DrawCapture::System
         GhostPartCull m_Cull{};
         bool m_IsCulling{ false };
         bool m_IsCullBroken{ false };
+        // GR9b C and D: whether the culling dispatches ran in this frame (the rows are then built with the slots), where they are timed (not owned), the geometry of each job for the
+        // compaction (its buffer) and the culled variant of the shader of the rows.
+        bool m_IsCullRan{ false };
+        GhostGpuMeter* m_CullMeter{ nullptr };
+        GhostCullStats m_CullStats{};
+        Microsoft::WRL::ComPtr<ID3D11Buffer> m_GeometryBuffer{};
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_GeometryView{};
+        std::uint32_t m_GeometryCapacity{ 0 };
+        Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_CullRowShader{};
         GhostCullView m_CullView{};
         ID3D11ShaderResourceView* m_PyramidView{ nullptr };
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_BoxBuffer{};
@@ -434,7 +457,8 @@ export namespace Engine::Render::DrawCapture::System
         auto RunCull(ID3D11DeviceContext* context, ID3D11Device* device, std::span<ID3D11ShaderResourceView* const> views) -> bool;
 
         // return: The box a job of this draw is made for: the one of its part with the culling on, none otherwise (so the jobs are as before).
-        auto GetJobBox(const GhostMapEntry& entry) const -> std::uint32_t;
+        // param level: The level of the group (its geometry must be known: the arguments of the indirect draw come from it).
+        auto GetJobBox(const GhostMapEntry& entry, std::uint32_t level) const -> std::uint32_t;
 
         // Makes the output buffer and the chunks the dispatch needs.
         auto EnsureOutput(ID3D11Device* device, std::uint64_t bytes) -> bool;
