@@ -1853,7 +1853,12 @@ namespace Engine::Render::DrawCapture::System
             if (!isDone)
             {
                 m_IsSkinBroken = true;
-                if (m_Warnings.size() < k_MaxInstanceNotes) m_Warnings.push_back("the palettes of the ghosts could not be built from their nodes on the GPU, they are built on the CPU until the device changes");
+                if (m_Warnings.size() < k_MaxInstanceNotes)
+                {
+                    const std::string reason{ m_IsPaletteCopied ? m_Skin.GetReason() : std::string{ "the palettes were not copied to video memory" } };
+                    m_Warnings.push_back(std::format("the palettes of the ghosts could not be built from their nodes on the GPU, they are built on the CPU until the device changes: {}",
+                        reason));
+                }
             }
         }
 

@@ -52,12 +52,16 @@ export namespace Engine::Render::DrawCapture::System
         auto Run(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11ShaderResourceView* source, ID3D11UnorderedAccessView* palettes, std::uint32_t jobs,
             std::uint32_t threads, std::uint32_t jobsOffset) -> bool;
 
+        // return: Why the last Run that failed did (empty before any failure).
+        auto GetReason() const -> const std::string&;
+
         // Lets go of every resource.
         auto Release() -> void;
 
     private:
         Microsoft::WRL::ComPtr<ID3D11ComputeShader> m_Shader{};
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_Constants{};
+        std::string m_Reason{};
 
         // return: Whether the shader and its constants exist (made now if needed).
         auto CreateResources(ID3D11Device* device) -> bool;

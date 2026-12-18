@@ -56,12 +56,12 @@ float Value(uint at)
     return asfloat(g_Source.Load(at));
 }
 
-// The component row of v.x * forward + v.y * left + v.z * up, v the three floats at vector and the axes those of the rotation of the node.
-float Rotated(uint node, uint vector, uint row)
+// The component row of v.x * forward + v.y * left + v.z * up, v the three floats at from and the axes those of the rotation of the node (vector is a word of HLSL).
+float Rotated(uint node, uint from, uint row)
 {
-    precise float x = Value(vector) * Value(node + 4 + row * 4);
-    precise float y = Value(vector + 4) * Value(node + 16 + row * 4);
-    precise float z = Value(vector + 8) * Value(node + 28 + row * 4);
+    precise float x = Value(from) * Value(node + 4 + row * 4);
+    precise float y = Value(from + 4) * Value(node + 16 + row * 4);
+    precise float z = Value(from + 8) * Value(node + 28 + row * 4);
     precise float sum = (x + y) + z;
     return sum;
 }
@@ -208,7 +208,13 @@ namespace Engine::Render::DrawCapture::System
     auto GhostPaletteSkin::Run(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11ShaderResourceView* source, ID3D11UnorderedAccessView* palettes, std::uint32_t jobs,
         std::uint32_t threads, std::uint32_t jobsOffset) -> bool
     {
-        if (device == nullptr || context == nullptr || source == nullptr || palettes == nullptr || jobs == 0 || threads == 0 || !this->CreateResources(device)) return false;
+        if (device == nullptr || context == nullptr || source == nullptr || palettes == nullptr || jobs == 0 || threads == 0)
+        {
+            m_Reason = std::format("nothing to run with (device {}, context {}, source {}, palettes {}, {} jobs, {} threads)", device != nullptr, context != nullptr,
+                source != nullptr, palettes != nullptr, jobs, threads);
+            return false;
+        }
+        if (!this->CreateResources(device)) return false;
 
         const std::uint32_t groups{ (threads + k_SkinThreads - 1) / k_SkinThreads };
         const std::uint32_t groupsX{ (std::min)(groups, k_MaxSkinGroupsX) };
@@ -244,6 +250,11 @@ namespace Engine::Render::DrawCapture::System
         return true;
     }
 
+    auto GhostPaletteSkin::GetReason() const -> const std::string&
+    {
+        return m_Reason;
+    }
+
     auto GhostPaletteSkin::Release() -> void
     {
         m_Shader.Reset();
@@ -255,16 +266,24 @@ namespace Engine::Render::DrawCapture::System
         if (m_Shader != nullptr && m_Constants != nullptr) return true;
 
         ComPtr<ID3DBlob> code{};
+        ComPtr<ID3DBlob> errors{};
+        if (FAILED(D3DCompile(k_ShaderSource, std::strlen(k_ShaderSource), nullptr, nullptr, nullptr, "CSMain", "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, code.GetAddressOf(),
+            errors.GetAddressOf())) || code == nullptr)
+        {
+            const std::string text{ errors != nullptr ? std::string{ static_cast<const char*>(errors->GetBufferPointer()), errors->GetBufferSize() } : std::string{} };
+            m_Reason = std::format("the shader did not compile: {}", text.substr(0, (std::min)(text.size(), std::size_t{ 300 })));
+            this->Release();
+            return false;
+        }
+
         D3D11_BUFFER_DESC constants{};
         constants.ByteWidth = sizeof(GhostSkinConstants);
         constants.Usage = D3D11_USAGE_DEFAULT;
         constants.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-        const bool isMade{ SUCCEEDED(D3DCompile(k_ShaderSource, std::strlen(k_ShaderSource), nullptr, nullptr, nullptr, "CSMain", "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
-            code.GetAddressOf(), nullptr)) && code != nullptr
-            && SUCCEEDED(device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, m_Shader.GetAddressOf()))
-            && SUCCEEDED(device->CreateBuffer(&constants, nullptr, m_Constants.GetAddressOf())) };
-        if (!isMade)
+        if (FAILED(device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, m_Shader.GetAddressOf()))
+            || FAILED(device->CreateBuffer(&constants, nullptr, m_Constants.GetAddressOf())))
         {
+            m_Reason = "the shader or its constants could not be made";
             this->Release();
             return false;
         }
