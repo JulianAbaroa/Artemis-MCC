@@ -1165,6 +1165,11 @@ namespace DevTools::Workbench::Viewer::System
             "A part that is not seen is not drawn. A part that shows up from behind something can come a frame late. It needs the instancing, and an object drawn on its own "
             "is never tested. Off by default. Not saved.");
 
+        bool isCopyingGhostPalettes{ m_EntryInjectionStore.IsCopyingGhostPalettes() };
+        if (ImGui::Checkbox("Copy the ghost palettes to video memory before the rows", &isCopyingGhostPalettes)) m_EntryInjectionStore.SetCopyingGhostPalettes(isCopyingGhostPalettes);
+        StatusGuiService::ShowTooltip("The bones of every instanced ghost are written by the CPU each frame. With this on they are copied in one block to video memory before the "
+            "GPU builds the rows of the draws from them, so the GPU does not read them one by one from the memory of the CPU. On by default. Not saved.");
+
         bool isUsingGhostLod{ m_EntryInjectionStore.IsUsingGhostLod() };
         if (ImGui::Checkbox("Simplified meshes for far ghosts (own LOD)", &isUsingGhostLod)) m_EntryInjectionStore.SetUsingGhostLod(isUsingGhostLod);
         StatusGuiService::ShowTooltip("The engine draws a spartan with all its triangles at any distance. On, each ghost object is drawn over the same vertices "

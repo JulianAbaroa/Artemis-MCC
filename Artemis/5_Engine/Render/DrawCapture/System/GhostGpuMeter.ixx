@@ -53,7 +53,10 @@ export namespace Engine::Render::DrawCapture::System
         // return: The timestamp to end between the dispatch of the test and the one of the numbering, inside BeginCull and EndCull, null outside of them.
         auto GetCullTestedStamp() const -> ID3D11Query*;
 
-        // The timestamp after the rows built from the culling, once per frame after EndCull (the time from the end of the culling to it).
+        // GR9b F: the timestamps of the preparation of the instanced ghosts on the GPU, once per frame each and in this order: before the copy of the palettes, after it,
+        // and after the rows (the culling, when it runs, is between the second and the third). Each one does nothing without an open frame or once it was ended.
+        auto MarkPrepareBegin(ID3D11DeviceContext* context) -> void;
+        auto MarkPaletteCopied(ID3D11DeviceContext* context) -> void;
         auto MarkRowsBuilt(ID3D11DeviceContext* context) -> void;
 
         // return: The frames answered since the last call averaged per frame, and the frames discarded. Forgets them.

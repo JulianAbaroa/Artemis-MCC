@@ -1378,11 +1378,15 @@ export namespace Engine::Render::DrawCapture::Type
         // The time between the timestamps around the dispatches of the culling of the parts (inside the albedo pass when they are made there), and the frames that had them.
         float CullMilliseconds{ 0.0f };
         std::uint32_t CullFrames{ 0 };
-        // GR9b E: the same time split in the test of the members and the numbering of the visible ones (the slots and the arguments), and the time of the rows built
-        // after it (the dispatch of the rows of the culled members), averaged like the others.
+        // GR9b E: the same time split in the test of the members and the numbering of the visible ones (the slots and the arguments), averaged like the others.
         float CullTestMilliseconds{ 0.0f };
         float CullCompactMilliseconds{ 0.0f };
+        // GR9b F: the preparation of the instanced ghosts on the GPU (inside the first pass): the copy of the palettes to video memory (about 0 when they are not copied),
+        // and the rows (from the end of the culling when it ran, else from the end of the copy, to the rows in the constant buffers), averaged over the frames, and the
+        // frames that had them.
+        float PaletteCopyMilliseconds{ 0.0f };
         float RowsMilliseconds{ 0.0f };
+        std::uint32_t PrepareFrames{ 0 };
     };
 
     // The queries of one draw of the ghosts in a pass, for GhostGpuMeter: two timestamps and the pipeline statistics, and the index of the pass in
@@ -1407,10 +1411,14 @@ export namespace Engine::Render::DrawCapture::Type
         ComPtr<ID3D11Query> CullBegin{};
         ComPtr<ID3D11Query> CullEnd{};
         bool HasCull{ false };
-        // GR9b E: the timestamp between the test and the numbering of the culling, and the one after the rows built from it.
+        // GR9b E and F: the timestamp between the test and the numbering of the culling, the ones before and after the copy of the palettes, and the one after the rows.
         ComPtr<ID3D11Query> CullTested{};
+        ComPtr<ID3D11Query> PrepareBegin{};
+        ComPtr<ID3D11Query> PaletteCopied{};
         ComPtr<ID3D11Query> RowsBuilt{};
         bool HasCullTested{ false };
+        bool HasPrepareBegin{ false };
+        bool HasPaletteCopied{ false };
         bool HasRows{ false };
     };
 

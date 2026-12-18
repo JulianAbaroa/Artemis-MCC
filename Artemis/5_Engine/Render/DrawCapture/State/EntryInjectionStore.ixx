@@ -82,6 +82,11 @@ export namespace Engine::Render::DrawCapture::State
         auto SetCullingGhostParts(bool isCullingGhostParts) -> void;
         auto IsCullingGhostParts() const -> bool;
 
+        // Copies the palettes of the frame from the buffer the CPU writes to one in video memory before the rows of the instanced ghosts are built from them (GR9b F).
+        // On by default, not saved.
+        auto SetCopyingGhostPalettes(bool isCopyingGhostPalettes) -> void;
+        auto IsCopyingGhostPalettes() const -> bool;
+
         // The size in wu of the cells of the groups (0 puts every object of a definition and team in one group, whatever its place). Clamped to 0 to 1000.
         auto SetInstanceCellSize(float size) -> void;
         auto GetInstanceCellSize() const -> float;
@@ -138,6 +143,7 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<bool> m_IsSkippingUnseenGhosts{ true };
         std::atomic<bool> m_IsOccludingGhosts{ false };
         std::atomic<bool> m_IsCullingGhostParts{ false };
+        std::atomic<bool> m_IsCopyingGhostPalettes{ true };
         std::atomic<bool> m_IsShowingPartBoxes{ false };
         std::atomic<float> m_InstanceCellSize{ k_InstanceCellSize };
         std::atomic<float> m_LodMaxPixels{ GhostLodLimits{}.MaxPixels };

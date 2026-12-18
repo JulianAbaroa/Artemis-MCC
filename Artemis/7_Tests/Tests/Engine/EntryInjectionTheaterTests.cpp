@@ -401,6 +401,13 @@ TEST(EntryInjectionTheater, TheGpuTimesOfThePassesAreReadFromTheTicksAndAveraged
     EXPECT_DOUBLE_EQ(average.Passes[0].Vertices, 1000.0);
     EXPECT_DOUBLE_EQ(average.Passes[0].Primitives, 500.0);
 
+    // The copy of the palettes and the rows are averaged over the frames that measured them.
+    GhostGpuTimings prepared{ .Frames = 4, .PaletteCopyMilliseconds = 0.6f, .RowsMilliseconds = 9.0f, .PrepareFrames = 3 };
+    const GhostGpuTimings preparedAverage{ GhostGpuMeter::AverageTimings(prepared) };
+    EXPECT_EQ(preparedAverage.PrepareFrames, 3u);
+    EXPECT_FLOAT_EQ(preparedAverage.PaletteCopyMilliseconds, 0.2f);
+    EXPECT_FLOAT_EQ(preparedAverage.RowsMilliseconds, 3.0f);
+
     EXPECT_EQ(GhostGpuMeter::AverageTimings(GhostGpuTimings{}).FrameMilliseconds, 0.0f);
 }
 

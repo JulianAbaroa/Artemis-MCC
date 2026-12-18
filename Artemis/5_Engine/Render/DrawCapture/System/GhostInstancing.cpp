@@ -220,13 +220,15 @@ void CSMain(uint3 group : SV_GroupID, uint index : SV_GroupIndex)
     }
 
     // Makes a buffer that a shader reads as raw bytes: an immutable one with these bytes, or (no bytes) a dynamic one of that many bytes.
-    auto CreateRawBuffer(ID3D11Device* device, std::span<const std::uint8_t> bytes, std::uint32_t size, ComPtr<ID3D11Buffer>& buffer, ComPtr<ID3D11ShaderResourceView>& view) -> bool
+    auto CreateRawBuffer(ID3D11Device* device, std::span<const std::uint8_t> bytes, std::uint32_t size, ComPtr<ID3D11Buffer>& buffer, ComPtr<ID3D11ShaderResourceView>& view,
+        bool isVideo = false) -> bool
     {
+        const bool isDynamic{ bytes.empty() && !isVideo };
         D3D11_BUFFER_DESC desc{};
         desc.ByteWidth = size;
-        desc.Usage = bytes.empty() ? D3D11_USAGE_DYNAMIC : D3D11_USAGE_IMMUTABLE;
+        desc.Usage = isVideo ? D3D11_USAGE_DEFAULT : isDynamic ? D3D11_USAGE_DYNAMIC : D3D11_USAGE_IMMUTABLE;
         desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-        desc.CPUAccessFlags = bytes.empty() ? D3D11_CPU_ACCESS_WRITE : 0;
+        desc.CPUAccessFlags = isDynamic ? D3D11_CPU_ACCESS_WRITE : 0;
         desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
         const D3D11_SUBRESOURCE_DATA data{ .pSysMem = bytes.data() };
         if (device == nullptr || size == 0 || size % sizeof(std::uint32_t) != 0 || FAILED(device->CreateBuffer(&desc, bytes.empty() ? nullptr : &data, buffer.GetAddressOf()))) return false;
@@ -246,8 +248,9 @@ void CSMain(uint3 group : SV_GroupID, uint index : SV_GroupIndex)
 
     // Makes a dynamic raw buffer larger when the bytes do not fit (a power of two, at least the minimum), the old contents are not kept.
     // param isNew: Set when the buffer was made again.
+    // param isVideo: The buffer lives in video memory (default usage, filled by a copy on the GPU) and not in memory the CPU writes.
     auto FitRawBuffer(ID3D11Device* device, std::uint32_t bytes, std::uint32_t minimum, std::uint32_t& capacity, ComPtr<ID3D11Buffer>& buffer, ComPtr<ID3D11ShaderResourceView>& view,
-        bool& isNew) -> bool
+        bool& isNew, bool isVideo = false) -> bool
     {
         if (buffer != nullptr && bytes <= capacity) return true;
 
@@ -255,7 +258,7 @@ void CSMain(uint3 group : SV_GroupID, uint index : SV_GroupIndex)
         buffer.Reset();
         view.Reset();
         capacity = 0;
-        if (!CreateRawBuffer(device, {}, wanted, buffer, view)) return false;
+        if (!CreateRawBuffer(device, {}, wanted, buffer, view, isVideo)) return false;
 
         capacity = wanted;
         isNew = true;
@@ -513,10 +516,15 @@ namespace Engine::Render::DrawCapture::System
         m_Boxes.Configure(isChecking, isShowing, eye);
     }
 
+    auto GhostInstancing::SetCopyingPalettes(bool isCopying) -> void
+    {
+        m_IsCopyingPalettes = isCopying;
+    }
+
     auto GhostInstancing::ConfigureCulling(bool isCulling, const std::optional<GameCamera>& camera, const GhostHiZ& pyramid, std::uint32_t frame, GhostGpuMeter* meter) -> void
     {
         m_IsCulling = isCulling && camera.has_value() && !m_IsCullBroken;
-        m_CullMeter = meter;
+        m_GpuMeter = meter;
         if (!m_IsCulling) return;
 
         m_CullView = GhostPartCull::MakeView(*camera, pyramid, frame);
@@ -571,10 +579,10 @@ namespace Engine::Render::DrawCapture::System
         }
 
         const std::array<ID3D11ShaderResourceView*, k_CullShaderViews> all{ views[0], views[1], views[2], views[3], m_BoxView.Get(), m_CullJobView.Get(), m_PyramidView };
-        if (m_CullMeter != nullptr) m_CullMeter->BeginCull(context);
-        ID3D11Query* testedStamp{ m_CullMeter != nullptr ? m_CullMeter->GetCullTestedStamp() : nullptr };
+        if (m_GpuMeter != nullptr) m_GpuMeter->BeginCull(context);
+        ID3D11Query* testedStamp{ m_GpuMeter != nullptr ? m_GpuMeter->GetCullTestedStamp() : nullptr };
         const bool isRun{ m_Cull.Run(device, context, all, m_GeometryView.Get(), static_cast<std::uint32_t>(m_CullJobs.size()), members, m_CullView, testedStamp) };
-        if (m_CullMeter != nullptr) m_CullMeter->EndCull(context, isRun && testedStamp != nullptr);
+        if (m_GpuMeter != nullptr) m_GpuMeter->EndCull(context, isRun && testedStamp != nullptr);
         m_IsCullRan = isRun;
         return isRun;
     }
@@ -1417,7 +1425,8 @@ namespace Engine::Render::DrawCapture::System
             bool isBuilt{ this->UploadJobs(context, device.Get()) };
             if (isBuilt)
             {
-                const std::array<ID3D11ShaderResourceView*, k_RowShaderViews> views{ m_PaletteView.Get(), m_TableView.Get(), m_MapView.Get(), m_JobView.Get() };
+                ID3D11ShaderResourceView* const paletteView{ m_IsPaletteCopied ? m_PaletteVideoView.Get() : m_PaletteView.Get() };
+                const std::array<ID3D11ShaderResourceView*, k_RowShaderViews> views{ paletteView, m_TableView.Get(), m_MapView.Get(), m_JobView.Get() };
                 const auto cullStart{ std::chrono::steady_clock::now() };
                 if (m_IsCulling && !this->RunCull(context, device.Get(), views))
                 {
@@ -1444,7 +1453,7 @@ namespace Engine::Render::DrawCapture::System
                 isBuilt = this->RunRows(context, device.Get(), m_IsCullRan ? std::span<ID3D11ShaderResourceView* const>{ culledViews } : std::span<ID3D11ShaderResourceView* const>{ views },
                     static_cast<std::uint32_t>(m_FrameList.Jobs.size()), m_FrameList.Threads, m_FrameList.ChunkFloat4s);
                 if (!isBuilt && m_IsCullRan) m_IsCullBroken = true;
-                if (isBuilt && m_IsCullRan && m_CullMeter != nullptr) m_CullMeter->MarkRowsBuilt(context);
+                if (isBuilt && m_GpuMeter != nullptr) m_GpuMeter->MarkRowsBuilt(context);
             }
 
             if (!isBuilt)
@@ -1641,6 +1650,10 @@ namespace Engine::Render::DrawCapture::System
         m_PaletteBuffer.Reset();
         m_PaletteView.Reset();
         m_PaletteCapacity = 0;
+        m_PaletteVideoBuffer.Reset();
+        m_PaletteVideoView.Reset();
+        m_PaletteVideoCapacity = 0;
+        m_IsPaletteCopied = false;
         m_TableBuffer.Reset();
         m_TableView.Reset();
         m_TableCapacity = 0;
@@ -1689,6 +1702,25 @@ namespace Engine::Render::DrawCapture::System
                 mapMilliseconds = std::chrono::duration<double, std::milli>((copyStart - mapStart) + (unmapEnd - copyEnd)).count();
             }
         }
+
+        // GR9b F: the copy of the palettes to video memory, between the two stamps of the preparation (with it off, the stamps measure nothing between them).
+        m_IsPaletteCopied = false;
+        if (isDone && m_GpuMeter != nullptr) m_GpuMeter->MarkPrepareBegin(context);
+        if (isDone && m_IsCopyingPalettes && upload.TotalBytes > 0)
+        {
+            bool isNewVideo{ false };
+            if (FitRawBuffer(device, upload.TotalBytes, k_MinPaletteBufferBytes, m_PaletteVideoCapacity, m_PaletteVideoBuffer, m_PaletteVideoView, isNewVideo, true))
+            {
+                const D3D11_BOX box{ .left = 0, .top = 0, .front = 0, .right = upload.TotalBytes, .bottom = 1, .back = 1 };
+                context->CopySubresourceRegion(m_PaletteVideoBuffer.Get(), 0, 0, 0, 0, m_PaletteBuffer.Get(), 0, &box);
+                m_IsPaletteCopied = true;
+            }
+            else if (m_Warnings.size() < k_MaxInstanceNotes)
+            {
+                m_Warnings.push_back("the buffer of the palettes in video memory could not be made, the rows read the palettes from the memory of the CPU");
+            }
+        }
+        if (isDone && m_GpuMeter != nullptr) m_GpuMeter->MarkPaletteCopied(context);
 
         if (isDone)
         {

@@ -569,8 +569,9 @@ namespace Engine::Render::DrawCapture::System
             return std::format("{:.3f} ms {:.0f} vertices {:.0f} triangles {:.0f} vs {:.0f} ps", p.Milliseconds, p.Vertices, p.Primitives, p.VertexShaderRuns,
                 p.PixelShaderRuns);
         } };
-        m_Log.Message("[EntryInjectionService] INFO: GPU of the ghosts per frame over {} frames ({} discarded): frame {:.2f} ms, albedo {}, color {}.", gpu.Frames,
-            gpu.Discarded, gpu.FrameMilliseconds, pass(InjectionPass::Albedo), pass(InjectionPass::Color));
+        m_Log.Message("[EntryInjectionService] INFO: GPU of the ghosts per frame over {} frames ({} discarded): frame {:.2f} ms, albedo {}, color {}; prepare over {} frames "
+            "(palettes {}): palette copy {:.3f} ms, rows {:.3f} ms.", gpu.Frames, gpu.Discarded, gpu.FrameMilliseconds, pass(InjectionPass::Albedo), pass(InjectionPass::Color),
+            gpu.PrepareFrames, m_Store.IsCopyingGhostPalettes() ? "copied to video memory" : "read from the cpu buffer", gpu.PaletteCopyMilliseconds, gpu.RowsMilliseconds);
     }
 
     auto EntryInjectionService::LogGhostLod() -> void
@@ -2007,6 +2008,7 @@ namespace Engine::Render::DrawCapture::System
             m_GhostInstancing.ConfigureBoxes(m_Store.IsLoggingTimings(), m_Store.IsShowingPartBoxes(), camera ? camera->Position : Vec3{});
             m_GhostOcclusion.SetBuildingPyramid(m_Store.IsCullingGhostParts());
             m_GhostInstancing.ConfigureCulling(m_Store.IsCullingGhostParts(), camera, m_GhostOcclusion.GetPyramid(), m_Frame, &m_GpuMeter);
+            m_GhostInstancing.SetCopyingPalettes(m_Store.IsCopyingGhostPalettes());
             if (m_GhostInstancing.IsCullBroken() && m_Store.IsCullingGhostParts())
             {
                 m_Store.SetCullingGhostParts(false);

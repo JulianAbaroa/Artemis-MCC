@@ -175,8 +175,13 @@ export namespace Engine::Render::DrawCapture::System
         // GR9b: turns the culling of the parts on the GPU on or off for the frame, with the camera of the frame, the pyramid of the depth of the frames before and the frame.
         // With it on, every instanced draw looks for the box of its part, its jobs are per part, and the dispatch of the culling runs before the one of the rows. Without a
         // camera it is off. The pyramid is read when the frame is prepared and must live until then.
-        // meter: Where the GPU time of the culling dispatches is measured (not owned, may be none).
+        // meter: Where the GPU time of the culling dispatches, of the copy of the palettes and of the rows is measured (not owned, may be none). Given every frame, also with
+        // the culling off.
         auto ConfigureCulling(bool isCulling, const std::optional<GameCamera>& camera, const GhostHiZ& pyramid, std::uint32_t frame, GhostGpuMeter* meter = nullptr) -> void;
+
+        // GR9b F: with it on, the palettes of the frame are copied from the dynamic buffer (memory of the CPU) to a buffer in video memory before the rows are built, so
+        // the compute shaders read them from video memory and not over the bus.
+        auto SetCopyingPalettes(bool isCopying) -> void;
 
         // Reads back the counters of the culling dispatches of the frames before, without waiting (once per frame).
         auto CollectCulling(ID3D11DeviceContext* context) -> void;
@@ -345,7 +350,9 @@ export namespace Engine::Render::DrawCapture::System
         // GR9b C and D: whether the culling dispatches ran in this frame (the rows are then built with the slots), where they are timed (not owned), the geometry of each job for the
         // compaction (its buffer) and the culled variant of the shader of the rows.
         bool m_IsCullRan{ false };
-        GhostGpuMeter* m_CullMeter{ nullptr };
+        GhostGpuMeter* m_GpuMeter{ nullptr };
+        bool m_IsCopyingPalettes{ true };
+        bool m_IsPaletteCopied{ false };
         GhostCullStats m_CullStats{};
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_GeometryBuffer{};
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_GeometryView{};
@@ -402,6 +409,9 @@ export namespace Engine::Render::DrawCapture::System
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_PaletteBuffer{};
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_PaletteView{};
         std::uint32_t m_PaletteCapacity{ 0 };
+        Microsoft::WRL::ComPtr<ID3D11Buffer> m_PaletteVideoBuffer{};
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_PaletteVideoView{};
+        std::uint32_t m_PaletteVideoCapacity{ 0 };
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_TableBuffer{};
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_TableView{};
         std::uint32_t m_TableCapacity{ 0 };

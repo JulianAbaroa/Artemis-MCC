@@ -44,6 +44,7 @@ PASS = r"(?P<{0}>[\d.]+) ms (?P<{0}_v>\d+) vertices (?P<{0}_t>\d+) triangles (?P
 GPU = re.compile(
     r"GPU of the ghosts per frame over (?P<frames>\d+) frames \((?P<discarded>\d+) discarded\): frame (?P<gpu>[\d.]+) ms, "
     + ", ".join(f"{name} {PASS.format(name)}" for name in ("albedo", "color"))
+    + r"(?:; prepare over (?P<prepframes>\d+) frames \(palettes (?P<palettes>[^)]*)\): palette copy (?P<copy>[\d.]+) ms, rows (?P<rows>[\d.]+) ms)?"
 )
 GPU_NONE = re.compile(r"GPU of the ghosts: no frame answered in this window \((?P<discarded>\d+) discarded(?P<thread>, not on the thread of Present)?\)")
 GROUPS = re.compile(r"Instanced ghosts in this window: (?P<groups>\d+) groups drawn as one \((?P<levels>G\d+ \d+(?:, G\d+ \d+)*)\)")
@@ -252,6 +253,18 @@ def print_steps(steps: list, show_step: bool, parts: int = 40) -> None:
             where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"
             gpu = weighted(step.gpu, GPU_FIELDS)
             print(f"Per pass of {where}: " + ", ".join(f"{name} {gpu[name + '_v']:.0f} vertices {gpu[name + '_t']:.0f} triangles" for name in PASSES) + ".")
+            print_prepare(step, where)
+
+
+def print_prepare(step: Step, where: str) -> None:
+    """The preparation of the rows on the GPU (GR9b F) of a step, inside the albedo pass: the copy of the palettes and the rows, weighted by the frames of each window."""
+    lines = [line for line in step.gpu if line.get("prepframes") and int(line["prepframes"]) > 0]
+    if not lines:
+        return
+    frames = sum(int(line["prepframes"]) for line in lines)
+    mean = lambda key: sum(float(line[key]) * int(line["prepframes"]) for line in lines) / frames
+    kinds = sorted({line["palettes"] for line in lines})
+    print(f"Preparation of {where} inside the albedo pass ({frames} frames, palettes {' and '.join(kinds)}): palette copy {mean('copy'):.3f} ms, rows {mean('rows'):.3f} ms per frame.")
 
 
 def average_parts(windows: list) -> list:
