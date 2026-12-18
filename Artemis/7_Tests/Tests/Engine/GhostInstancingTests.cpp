@@ -283,12 +283,14 @@ TEST(GhostInstancingTests, ThePartsAreListedByObjectsPerFrameAndOnlyTheTopOnes)
     EXPECT_NE(lines.back().find("draw 10/9/0"), std::string::npos) << lines.back();
 }
 
-TEST(GhostInstancingTests, InstancingIsOffByDefaultAndTheCellSizeIsClamped)
+TEST(GhostInstancingTests, InstancingIsOnByDefaultAndTheCellSizeIsClamped)
 {
     EntryInjectionStore store{};
-    EXPECT_FALSE(store.IsInstancing());
+    EXPECT_TRUE(store.IsInstancing());
     EXPECT_EQ(store.GetInstanceCellSize(), k_InstanceCellSize);
 
+    store.SetInstancing(false);
+    EXPECT_FALSE(store.IsInstancing());
     store.SetInstancing(true);
     EXPECT_TRUE(store.IsInstancing());
     store.SetInstanceCellSize(-5.0f);

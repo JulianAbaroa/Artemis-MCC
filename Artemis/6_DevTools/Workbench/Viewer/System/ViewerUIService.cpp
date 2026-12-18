@@ -1180,7 +1180,7 @@ namespace DevTools::Workbench::Viewer::System
         StatusGuiService::ShowTooltip("The engine draws a spartan with all its triangles at any distance. On, each ghost object is drawn over the same vertices "
             "with fewer triangles once the error of a simplified level would cover at most the pixels below on screen (1080 high, effective distance like the far "
             "parts). Six levels, each with twice the error of the one before (0.5 % to 16 % of the size of the part), made by meshoptimizer the first time each part "
-            "is drawn with them (a short stop then). Off draws them as the engine does, to compare. Not saved.");
+            "is drawn with them (a short stop then). Off draws them as the engine does, to compare. On by default. Not saved.");
         if (isUsingGhostLod)
         {
             const GhostLodLimits limits{ m_EntryInjectionStore.GetGhostLodLimits() };
@@ -1203,7 +1203,7 @@ namespace DevTools::Workbench::Viewer::System
         StatusGuiService::ShowTooltip("The ghost objects of one kind (biped, each weapon), one team and one area of the cell size below are drawn as one: the engine "
             "draws the first of each group, and each of its draws is made one instanced draw of the whole group, with the bones of each object. The others take the "
             "light of that first one, so a smaller cell gives closer light and more groups. The first group of each kind is checked once (drawn as always that "
-            "frame). Off by default. Not saved.");
+            "frame). On by default. Not saved.");
         if (isInstancing)
         {
             float cellSize{ m_EntryInjectionStore.GetInstanceCellSize() };

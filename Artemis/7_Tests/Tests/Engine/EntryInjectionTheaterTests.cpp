@@ -435,8 +435,7 @@ TEST(EntryInjectionTheater, TheOwnLodLevelFollowsTheDistanceOfEachLevel)
 
 TEST(EntryInjectionTheater, TheOwnLodLevelsGetTwiceAsFarEachAndStartNear6WorldUnitsWithOnePixel)
 {
-    const GhostLodLimits limits{};
-    EXPECT_EQ(limits.MaxPixels, 1.0f);
+    const GhostLodLimits limits{ .MaxPixels = 1.0f };
     EXPECT_NEAR(GhostLod::GetLevelDistance(1, limits), 5.9f, 0.1f);
     for (std::size_t level{ 2 }; level <= k_GhostLodLevels; ++level)
     {
@@ -451,17 +450,18 @@ TEST(EntryInjectionTheater, TheOwnLodLevelsGetTwiceAsFarEachAndStartNear6WorldUn
 TEST(EntryInjectionTheater, MorePixelsOfErrorBringTheOwnLodLevelsCloserAndNoneKeepsTheMeshOfTheEngine)
 {
     const GhostLodLimits two{ .MaxPixels = 2.0f };
-    EXPECT_NEAR(GhostLod::GetLevelDistance(3, two), GhostLod::GetLevelDistance(3, GhostLodLimits{}) / 2.0f, 1.0e-3f);
+    EXPECT_NEAR(GhostLod::GetLevelDistance(3, two), GhostLod::GetLevelDistance(3, GhostLodLimits{ .MaxPixels = 1.0f }) / 2.0f, 1.0e-3f);
 
     const GhostLodLimits none{ .MaxPixels = 0.0f };
     EXPECT_TRUE(std::isinf(GhostLod::GetLevelDistance(1, none)));
     EXPECT_EQ(GhostLod::ChooseLevel(1.0e6f, none), 0);
 }
 
-TEST(EntryInjectionTheater, TheMostErrorOnScreenOfTheOwnLodIsClamped)
+TEST(EntryInjectionTheater, TheOwnLodIsOnByDefaultAndItsMostErrorOnScreenIsClamped)
 {
     EntryInjectionStore store{};
-    EXPECT_EQ(store.GetGhostLodLimits().MaxPixels, 1.0f);
+    EXPECT_TRUE(store.IsUsingGhostLod());
+    EXPECT_EQ(store.GetGhostLodLimits().MaxPixels, 2.0f);
     store.SetGhostLodMaxPixels(2.5f);
     EXPECT_EQ(store.GetGhostLodLimits().MaxPixels, 2.5f);
     store.SetGhostLodMaxPixels(-1.0f);
@@ -469,7 +469,7 @@ TEST(EntryInjectionTheater, TheMostErrorOnScreenOfTheOwnLodIsClamped)
     store.SetGhostLodMaxPixels(100.0f);
     EXPECT_EQ(store.GetGhostLodLimits().MaxPixels, k_GhostLodMaxPixels);
     store.SetGhostLodMaxPixels(std::numeric_limits<float>::quiet_NaN());
-    EXPECT_EQ(store.GetGhostLodLimits().MaxPixels, 1.0f);
+    EXPECT_EQ(store.GetGhostLodLimits().MaxPixels, 2.0f);
 }
 
 TEST(EntryInjectionTheater, AStripBecomesAListWithItsWindingAndWithoutTheDegenerateTriangles)

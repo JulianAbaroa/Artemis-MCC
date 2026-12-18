@@ -142,8 +142,8 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<float> m_EquippedWeaponLimit{ FarPartLimits{}.EquippedWeapon };
         std::atomic<bool> m_IsHalvingFarGhosts{ true };
         std::atomic<float> m_HalfRateDistance{ k_HalfRateDistance };
-        std::atomic<bool> m_IsUsingGhostLod{ false };
-        std::atomic<bool> m_IsInstancing{ false };
+        std::atomic<bool> m_IsUsingGhostLod{ true };
+        std::atomic<bool> m_IsInstancing{ true };
         std::atomic<bool> m_IsOneBoneSkinning{ false };
         std::atomic<bool> m_IsSkippingUnseenGhosts{ true };
         std::atomic<bool> m_IsOccludingGhosts{ false };

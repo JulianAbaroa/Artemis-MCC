@@ -13,7 +13,6 @@ import :GhostPartBox;
 import :GhostHiZ;
 import :GhostPartCull;
 import :GhostPaletteSkin;
-import :PaletteMap;
 
 import Common.Dxbc.Type;
 import Common.Dxbc.System;
@@ -1342,83 +1341,6 @@ namespace Engine::Render::DrawCapture::System
         }
     }
 
-    auto GhostInstancing::CheckSkin(const GhostPaletteUpload& upload, std::span<const FakePalette> palettes, std::span<const GhostSkinSource> skins) -> std::string
-    {
-        using BoneMatrix = Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
-        constexpr std::size_t k_CheckedMembers{ 64 };
-        constexpr float k_BadError{ 0.01f };
-
-        std::vector<std::uint8_t> source(upload.SourceBytes);
-        GhostInstancing::WritePalettes(upload, palettes, source, skins);
-        const std::size_t checked{ (std::min)(upload.SkinJobs.size(), k_CheckedMembers) };
-        std::vector<std::uint8_t> built(upload.TotalBytes);
-        GhostPaletteSkin::BuildReference(source, std::span<const GhostSkinJob>{ upload.SkinJobs }.first(checked), built);
-
-        float worst{ 0.0f };
-        std::size_t worstMember{ 0 };
-        std::size_t worstMatrix{ 0 };
-        std::size_t bad{ 0 };
-        std::size_t unbuilt{ 0 };
-        float axisLength{ 0.0f };
-        float axisSquare{ 0.0f };
-        float upError{ 0.0f };
-        std::size_t mirrored{ 0 };
-        std::size_t nodeCount{ 0 };
-        std::vector<std::uint8_t> cpu{};
-        for (std::size_t index{ 0 }; index < checked; ++index)
-        {
-            const GhostSkinJob& job{ upload.SkinJobs[index] };
-            const GhostSkinSource& skin{ skins[upload.SkinSlots[index]] };
-            for (const BoneMatrix& node : skin.Nodes)
-            {
-                const std::array<float, 3> forward{ node.Rotation[0], node.Rotation[1], node.Rotation[2] };
-                const std::array<float, 3> left{ node.Rotation[3], node.Rotation[4], node.Rotation[5] };
-                const std::array<float, 3> up{ node.Rotation[6], node.Rotation[7], node.Rotation[8] };
-                const auto dot = [](const std::array<float, 3>& a, const std::array<float, 3>& b) { return (a[0] * b[0]) + (a[1] * b[1]) + (a[2] * b[2]); };
-                axisLength = (std::max)({ axisLength, std::abs(std::sqrt(dot(forward, forward)) - 1.0f), std::abs(std::sqrt(dot(left, left)) - 1.0f),
-                    std::abs(std::sqrt(dot(up, up)) - 1.0f) });
-                axisSquare = (std::max)({ axisSquare, std::abs(dot(forward, left)), std::abs(dot(forward, up)), std::abs(dot(left, up)) });
-                const std::array<float, 3> crossed{ (forward[1] * left[2]) - (forward[2] * left[1]), (forward[2] * left[0]) - (forward[0] * left[2]),
-                    (forward[0] * left[1]) - (forward[1] * left[0]) };
-                const float side{ dot(crossed, up) < 0.0f ? -1.0f : 1.0f };
-                if (side < 0.0f) ++mirrored;
-                for (std::size_t row{ 0 }; row < 3; ++row) upError = (std::max)(upError, std::abs(up[row] - (side * crossed[row])));
-                ++nodeCount;
-            }
-
-            if (!BuildMemberPalette(*skin.Layout, skin.Nodes, palettes[skin.Lead].Bytes, skin.HeaderOffset, cpu) || cpu.size() < job.Bytes)
-            {
-                ++unbuilt;
-                continue;
-            }
-            for (std::size_t matrix{ 0 }; matrix < skin.Layout->Matrices; ++matrix)
-            {
-                float matrixError{ 0.0f };
-                for (std::size_t word{ 0 }; word < k_PaletteMatrixBytes / sizeof(float); ++word)
-                {
-                    const std::size_t at{ skin.HeaderOffset + k_PaletteMatricesOffset + (matrix * k_PaletteMatrixBytes) + (word * sizeof(float)) };
-                    if (at + sizeof(float) > cpu.size() || job.Destination + at + sizeof(float) > built.size()) break;
-                    float gpu{};
-                    float reference{};
-                    std::memcpy(&gpu, built.data() + job.Destination + at, sizeof(float));
-                    std::memcpy(&reference, cpu.data() + at, sizeof(float));
-                    const float error{ std::isfinite(gpu) ? std::abs(gpu - reference) : 1.0e30f };
-                    matrixError = (std::max)(matrixError, error);
-                }
-                if (matrixError > k_BadError) ++bad;
-                if (matrixError > worst)
-                {
-                    worst = matrixError;
-                    worstMember = index;
-                    worstMatrix = matrix;
-                }
-            }
-        }
-        return std::format("check of the build on the GPU over {} of {} members (twin of the shader on the CPU): worst matrix error {:.2e} (member {}, matrix {}), {} matrices "
-            "off by more than {}, {} members not built on the CPU; {} nodes: axes up to {:.2e} from length 1 and {:.2e} from square, up up to {:.2e} from forward x left, "
-            "{} mirrored", checked, upload.SkinJobs.size(), worst, worstMember, worstMatrix, bad, k_BadError, unbuilt, nodeCount, axisLength, axisSquare, upError, mirrored);
-    }
-
     auto GhostInstancing::GetFixedOffset(std::size_t rows) -> std::uint32_t
     {
         return static_cast<std::uint32_t>(AlignUp(rows * sizeof(std::uint32_t), k_Float4Bytes));
@@ -1943,12 +1865,6 @@ namespace Engine::Render::DrawCapture::System
         std::span<const GhostSkinSource> skins) -> bool
     {
         const bool isSkinned{ !upload.SkinJobs.empty() };
-        // GR9b G2: about once every two seconds, the build on the GPU checked with the nodes of the frame.
-        constexpr std::uint32_t k_SkinCheckFrames{ 120 };
-        if (isSkinned && m_SkinCheckFrames++ % k_SkinCheckFrames == 0 && m_Warnings.size() < k_MaxInstanceNotes)
-        {
-            m_Warnings.push_back(GhostInstancing::CheckSkin(upload, palettes, skins));
-        }
         const auto tableBytes{ static_cast<std::uint32_t>(upload.Entries.size() * sizeof(GhostPaletteEntry)) };
         bool isNew{ false };
         bool isDone{ FitRawBuffer(device, upload.SourceBytes, k_MinPaletteBufferBytes, m_PaletteCapacity, m_PaletteBuffer, m_PaletteView, isNew)

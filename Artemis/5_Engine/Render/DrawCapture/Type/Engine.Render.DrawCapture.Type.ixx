@@ -1454,11 +1454,11 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::size_t k_GhostLodMaxVertexBytes{ 8u << 20 };
 
     // The most error on screen a level may have, in pixels at 1080 high and normal zoom: a ghost object takes the farthest level whose error is under it at its
-    // distance (the distance of each level is GhostLod::GetLevelDistance). With 1 pixel the levels start at about 6, 12, 24, 47, 95 and 189 wu. 0 keeps the
-    // mesh of the engine.
+    // distance (the distance of each level is GhostLod::GetLevelDistance). 2 pixels by default (measured on 2026-12-18 as the best trade of time and look, 3 and 4
+    // looked bad), where the levels start at about 3, 6, 12, 24, 47 and 95 wu, with 1 pixel at twice those. 0 keeps the mesh of the engine.
     struct GhostLodLimits
     {
-        float MaxPixels{ 1.0f };
+        float MaxPixels{ 2.0f };
     };
 
     // What one draw of the engine became: its triangles and the ones of each level with the error meshoptimizer took (a share of the size of the part), or why
