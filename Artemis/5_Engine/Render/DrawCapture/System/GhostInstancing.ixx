@@ -301,6 +301,11 @@ export namespace Engine::Render::DrawCapture::System
         // param out: At least upload.SourceBytes bytes (the mapped palette buffer, write-combined memory: written in order, never read).
         static auto WritePalettes(const GhostPaletteUpload& upload, std::span<const FakePalette> palettes, std::span<std::uint8_t> out, std::span<const GhostSkinSource> skins = {}) -> void;
 
+        // GR9b G2: a check of the build on the GPU with the nodes of the frame: the palettes of the first members as the shader builds them (its twin on the CPU, over the
+        // same source) against the ones of the CPU from the nodes as they are, and how far the rotations of the nodes are from turns (the shader makes up again from them).
+        // return: One line for the log.
+        static auto CheckSkin(const GhostPaletteUpload& upload, std::span<const FakePalette> palettes, std::span<const GhostSkinSource> skins) -> std::string;
+
         // return: Where the constants of the first object start in the map of a draw (after the offset of each row, at a multiple of 16 bytes).
         static auto GetFixedOffset(std::size_t rows) -> std::uint32_t;
 
@@ -371,6 +376,8 @@ export namespace Engine::Render::DrawCapture::System
         // draw needs its bytes.
         GhostPaletteSkin m_Skin{};
         bool m_IsSkinBroken{ false };
+        // GR9b G2: the frames built on the GPU since the last check of the build (CheckSkin).
+        std::uint32_t m_SkinCheckFrames{ 0 };
         std::function<void(std::uint32_t)> m_PaletteBuilder{};
         GhostCullStats m_CullStats{};
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_GeometryBuffer{};
