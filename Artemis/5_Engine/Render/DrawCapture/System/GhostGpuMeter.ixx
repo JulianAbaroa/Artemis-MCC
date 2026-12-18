@@ -44,17 +44,8 @@ export namespace Engine::Render::DrawCapture::System
         auto BeginPass(ID3D11DeviceContext* context, InjectionPass pass) -> void;
         auto EndPass(ID3D11DeviceContext* context) -> void;
 
-        // GR9b D: the timestamps around the dispatches of the culling of the parts, once per frame (the next ones of the same frame do nothing). They only use the
-        // timestamp queries, so they may be inside an open pass (the time is then also in the pass).
-        // param isTested: Whether the timestamp of GetCullTestedStamp was ended (the culling ran).
-        auto BeginCull(ID3D11DeviceContext* context) -> void;
-        auto EndCull(ID3D11DeviceContext* context, bool isTested) -> void;
-
-        // return: The timestamp to end between the dispatch of the test and the one of the numbering, inside BeginCull and EndCull, null outside of them.
-        auto GetCullTestedStamp() const -> ID3D11Query*;
-
         // GR9b F: the timestamps of the preparation of the instanced ghosts on the GPU, once per frame each and in this order: before the copy of the palettes, after it,
-        // and after the rows (the culling, when it runs, is between the second and the third). Each one does nothing without an open frame or once it was ended.
+        // and after the rows. Each one does nothing without an open frame or once it was ended.
         auto MarkPrepareBegin(ID3D11DeviceContext* context) -> void;
         auto MarkPaletteCopied(ID3D11DeviceContext* context) -> void;
         auto MarkRowsBuilt(ID3D11DeviceContext* context) -> void;
@@ -88,7 +79,6 @@ export namespace Engine::Render::DrawCapture::System
         std::size_t m_Open{ k_NoSlot };
         std::size_t m_Next{ 0 };
         bool m_IsInPass{ false };
-        bool m_IsInCull{ false };
         GhostGpuTimings m_Sum{};
 
         // return: Whether the queries exist (made now if needed). A failure leaves the meter unavailable until Release.

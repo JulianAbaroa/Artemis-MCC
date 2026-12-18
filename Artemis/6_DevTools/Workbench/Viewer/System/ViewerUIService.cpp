@@ -1152,19 +1152,6 @@ namespace DevTools::Workbench::Viewer::System
             "CPU. Off prepares it as before. On by default. Not saved.");
         ImGui::TextDisabled("out of view left unbuilt last frame: %u", status.UnseenObjects);
 
-        bool isOccludingGhosts{ m_EntryInjectionStore.IsOccludingGhosts() };
-        if (ImGui::Checkbox("Leave ghosts behind the depth out (occlusion)", &isOccludingGhosts)) m_EntryInjectionStore.SetOccludingGhosts(isOccludingGhosts);
-        StatusGuiService::ShowTooltip("The depth of the game is read back from the GPU a few frames late, and a ghost object whose sphere was behind all of it "
-            "is left out like one out of the view. It is not used while the camera moves or turns. A ghost can show up a few frames late from behind a wall. "
-            "Off by default. Not saved.");
-        ImGui::TextDisabled("behind the depth last frame: %u", status.OccludedObjects);
-
-        bool isCullingGhostParts{ m_EntryInjectionStore.IsCullingGhostParts() };
-        if (ImGui::Checkbox("Leave ghost parts behind the depth out on the GPU", &isCullingGhostParts)) m_EntryInjectionStore.SetCullingGhostParts(isCullingGhostParts);
-        StatusGuiService::ShowTooltip("The box of each part of a ghost object (an arm, a leg) is tested on the GPU against the view and the depth of the frame before. "
-            "A part that is not seen is not drawn. A part that shows up from behind something can come a frame late. It needs the instancing, and an object drawn on its own "
-            "is never tested. Off by default. Not saved.");
-
         bool isCopyingGhostPalettes{ m_EntryInjectionStore.IsCopyingGhostPalettes() };
         if (ImGui::Checkbox("Copy the ghost palettes to video memory before the rows", &isCopyingGhostPalettes)) m_EntryInjectionStore.SetCopyingGhostPalettes(isCopyingGhostPalettes);
         StatusGuiService::ShowTooltip("The bones of every instanced ghost are written by the CPU each frame. With this on they are copied in one block to video memory before the "
@@ -1218,12 +1205,6 @@ namespace DevTools::Workbench::Viewer::System
         bool isLoggingTimings{ m_EntryInjectionStore.IsLoggingTimings() };
         if (ImGui::Checkbox("Log timings", &isLoggingTimings)) m_EntryInjectionStore.SetLoggingTimings(isLoggingTimings);
         StatusGuiService::ShowTooltip("Writes the times of the ghosts averaged over each second to the log. Not saved.");
-
-        bool isShowingBoxes{ m_EntryInjectionStore.IsShowingPartBoxes() };
-        if (ImGui::Checkbox("Show part boxes of the nearest ghosts", &isShowingBoxes)) m_EntryInjectionStore.SetShowingPartBoxes(isShowingBoxes);
-        StatusGuiService::ShowTooltip("Needs the ghosts drawn as one (instancing) and the Viewer active. Draws, in the world, the box of every part (head, torso, arms, "
-            "legs, weapons) of the 8 ghost objects nearest to the eye, one color per kind of object. It is the exact box that holds every vertex of the part for the pose "
-            "of that frame (made from the bones of the object): each box has to wrap its part as it moves. Nothing changes in what is drawn by the game. Not saved.");
 
         if (ImGui::SmallButton("Dump ghost vertex format")) m_EntryInjectionStore.RequestVertexDump();
         StatusGuiService::ShowTooltip("Needs the ghosts drawn as one (instancing) in view. After the next frame with them, writes a text file in the captures folder "

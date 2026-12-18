@@ -18,7 +18,6 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostFramePlan;
     using Engine::Render::DrawCapture::Type::GhostGroupAction;
     using Engine::Render::DrawCapture::Type::GhostJobList;
-    using Engine::Render::DrawCapture::Type::GhostCullGeometry;
     using Engine::Render::DrawCapture::Type::GhostJobSource;
     using Engine::Render::DrawCapture::Type::GhostMapCheck;
     using Engine::Render::DrawCapture::Type::GhostMapEntry;
@@ -730,44 +729,6 @@ TEST(GhostInstancingTests, DrawsWithTheSameMapShareAJobAndTheChunksHoldTheWindow
     ASSERT_EQ(list.ChunkFloat4s.size(), 1u);
 }
 
-TEST(GhostInstancingTests, DrawsWithTheSameMapAndOtherPartsDoNotShareAJobAndEachJobKeepsItsBox)
-{
-    GhostFramePlan plan{};
-    plan.IsInstancing = true;
-    plan.Slots = { MakePlanSlot(0, true, true, 0xA, 0, 0), MakePlanSlot(1, true, true, 0xA, 0, 0) };
-    GhostInstancing::BuildPlan(plan, [](std::uint32_t) { return InstanceTagState::Works; });
-    plan.Groups[0].TableStart = 0;
-
-    // The same map for three parts: two boxes and one with none, and the albedo and the color of the first box (one job).
-    std::unordered_map<std::uint32_t, std::vector<GhostJobSource>> sources{};
-    const GhostCullGeometry known{ .IndexCount = 300, .StartIndex = 6, .BaseVertex = 2, .IsKnown = 1 };
-    GhostJobSource first{ .MapOffset = 64, .Rows = 9, .Step = 30, .FixedOffset = 48, .PartBox = 16 };
-    first.Geometry[0] = known;
-    GhostJobSource second{ .MapOffset = 64, .Rows = 9, .Step = 30, .FixedOffset = 48, .PartBox = 80 };
-    second.Geometry[0] = known;
-    // A box whose geometry is not known yet makes a job with no box: nothing is left out of it, nothing is drawn with arguments.
-    GhostJobSource unknown{ .MapOffset = 64, .Rows = 9, .Step = 30, .FixedOffset = 48, .PartBox = 112 };
-    sources[0xA] = { first, first, second, GhostJobSource{ .MapOffset = 64, .Rows = 9, .Step = 30, .FixedOffset = 48 }, unknown };
-
-    GhostJobList list{};
-    GhostInstancing::BuildJobList(plan, sources, 1u << 20, 2, list);
-    ASSERT_EQ(list.Jobs.size(), 3u);
-    ASSERT_EQ(list.Boxes.size(), 3u);
-    EXPECT_EQ(list.Boxes[0], 16u);
-    EXPECT_EQ(list.Boxes[1], 80u);
-    EXPECT_EQ(list.Boxes[2], Engine::Render::DrawCapture::Type::k_NoPartBox);
-    ASSERT_NE(GhostInstancing::FindJob(list, 0, 64, 16), nullptr);
-    ASSERT_NE(GhostInstancing::FindJob(list, 0, 64, 80), nullptr);
-    ASSERT_NE(GhostInstancing::FindJob(list, 0, 64), nullptr);
-    EXPECT_NE(GhostInstancing::FindJob(list, 0, 64, 16)->First, GhostInstancing::FindJob(list, 0, 64, 80)->First);
-    ASSERT_EQ(list.Geometry.size(), 3u);
-    EXPECT_EQ(list.Geometry[0], known);
-    EXPECT_EQ(list.Geometry[2].IsKnown, 0u);
-    EXPECT_EQ(GhostInstancing::FindJob(list, 0, 64, 80)->Job, 1u);
-    EXPECT_EQ(GhostInstancing::FindJob(list, 0, 64, 112), nullptr);
-    EXPECT_EQ(GhostInstancing::FindJob(list, 0, 64, 96), nullptr);
-}
-
 TEST(GhostInstancingTests, TheShaderFindsItsJobByThreadAndBuildsTheRowsOfEachDrawByteForByte)
 {
     // Two draws of one group (different rows and sizes) in one buffer of maps, two jobs, one dispatch.
@@ -946,12 +907,4 @@ TEST(GhostInstancingTests, ThePartsOfAGroupThatTheEngineWouldPrepareWholeWaitFor
     std::vector<std::uint8_t> isDeferred(6, 0);
     EXPECT_EQ(GhostInstancing::MarkDeferred(plan, isDeferred), 2u);
     EXPECT_EQ(isDeferred, (std::vector<std::uint8_t>{ 0, 1, 1, 0, 0, 0 }));
-}
-
-TEST(GhostInstancingTests, ADeviceChangeLeavesTheCullingNotBroken)
-{
-    GhostInstancing instancing{};
-    instancing.OnDevice(reinterpret_cast<ID3D11Device*>(0x10));
-    instancing.OnDevice(reinterpret_cast<ID3D11Device*>(0x20));
-    EXPECT_FALSE(instancing.IsCullBroken());
 }

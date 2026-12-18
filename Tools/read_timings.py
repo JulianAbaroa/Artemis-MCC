@@ -18,11 +18,6 @@ Each step also prints what the ghosts were made of (GR8, 'Log timings' on): from
 the engine (start/count/base index) of a definition in a pass, with the material number it has in its definition, its size in wu (0 when unknown, the own LOD
 only knows the parts it simplified), the rows of palette it reads, the objects drawn per frame, the triangles of each and the levels of the own LOD it was
 drawn at (L0 is the mesh of the engine). Use --parts N for another number of parts (0 prints none).
-With 'Log timings' on, the check of the exact box of each part (GR9a C, 'Ghost part boxes in this window') is also summed over the windows of each step: parts with and
-without box, vertices skinned on the CPU and the ones outside their box (must be 0), the worst distance outside and the mean slack (volume of the vertices over the
-volume of the box, 1 is a tight box).
-With the culling of the parts on the GPU (GR9b, 'GPU culling of ghost parts in this window') the members tested and what became of them (no box, out of the view, behind the
-depth, visible), the jobs with a box, the batches drawn indirect and the time on the GPU and on the CPU are summed over the windows of each step.
 
   python Tools/read_timings.py <Artemis.txt> [--min-lines 3] [--all] [--parts 40]
 """
@@ -32,6 +27,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 
+# The "behind the depth" count is only in logs of before 2026-12-18, when the ghost objects behind the depth of the game could be left out. It is read and not shown.
 CPU = re.compile(
     r"Timings per frame over (?P<frames>\d+) frames: frame (?P<frame>[\d.]+) ms, (?P<ghosts>\d+) ghosts with (?P<built>\d+) objects built"
     r"(?: and (?P<dropped>\d+) far parts left out)?(?:, (?P<reused>\d+) far objects reused)?(?:, (?P<unseen>\d+) out of view left unbuilt)?(?:, (?P<occluded>\d+) behind the depth)?, datums (?P<datums>[\d.]+) ms, "
@@ -54,14 +50,6 @@ LEVEL = re.compile(r"G?(?P<level>\d+) (?P<count>\d+)")
 PARTS = re.compile(r"Ghost parts in this window over (?P<frames>\d+) frames: (?P<parts>\d+) parts, (?P<objects>[\d.]+) objects drawn per frame(?P<dropped>, [^;]*)?; per definition and pass: (?P<groups>.*?)\.?\s*$")
 PART = re.compile(r"Ghost part: definition (?P<tag>[0-9A-F]{8}) (?P<pass>\w+) draw (?P<start>\d+)/(?P<count>\d+)/(?P<base>-?\d+) material (?P<material>\d+) scale (?P<scale>[\d.]+) "
                   r"rows (?P<rows>\d+): (?P<objects>[\d.]+) objects per frame, (?P<triangles>[\d.]+) triangles per object, levels (?P<levels>.*?)\.?\s*$")
-CULLING = re.compile(r"GPU culling of ghost parts in this window: (?P<tested>\d+) members tested in (?P<dispatches>\d+) dispatches read back \((?P<skipped>\d+) not read\), "
-                     r"(?P<nobox>\d+) with no box, (?P<outside>\d+) out of the view, (?P<behind>\d+) behind the depth, (?P<visible>\d+) visible; (?P<frames>\d+) frames, "
-                     r"(?P<jobs>[\d.]+) jobs per frame of which (?P<boxed>[\d.]+) with a box, (?P<indirect>\d+) batches drawn indirect \((?P<patched>\d+) with the arguments written again "
-                     r"by the cpu\); gpu (?P<gpu>[\d.]+) ms per frame over (?P<gpuframes>\d+) frames \(inside the albedo pass(?:: test (?P<test>[\d.]+), compact (?P<compact>[\d.]+), "
-                     r"rows after it (?P<rows>[\d.]+))?\), cpu (?P<cpu>[\d.]+) ms per frame")
-BOXES = re.compile(r"Ghost part boxes in this window: (?P<with>\d+) parts with box, (?P<without>\d+) without box \((?P<reasons>[^)]*)\), (?P<checked>\d+) checked with "
-                   r"(?P<members>\d+) objects, (?P<vertices>\d+) vertices checked, (?P<outside>\d+) outside \(beyond [\d.]+ wu\), worst distance outside (?P<worst>[\d.]+) wu, "
-                   r"(?:mean slack (?P<slack>[\d.]+)|mean slack none)(?P<rest>[^;]*?)(?P<notes>; .*?)?\.?\s*$")
 PART_LEVEL = re.compile(r"L(?P<level>\d+) (?P<count>[\d.]+)")
 SETTINGS = re.compile(r"Ghost settings: (?P<settings>.*)\.\s*$")
 STARTED = re.compile(r"Measurement started: label '(?P<label>[^']*)', ghost counts (?P<counts>[\d ]+), (?P<runs>\d+) runs, copy spacing (?P<spacing>[\d.]+) wu")
@@ -69,7 +57,7 @@ MEASURED = re.compile(r"Measurement step (?P<step>\d+) of (?P<steps>\d+) measure
 MAKES = re.compile(r"Measurement step \d+ of \d+: the theater made the ghosts (?P<makes>\d+) times in (?P<frames>\d+) frames, (?P<make>[\d.]+) ms each(?P<apart>, on a thread of its own)?")
 ENDS = re.compile(r"Measurement step \d+ of \d+ ends\.|Measurement (?:finished|stopped)")
 
-CPU_FIELDS = ("frame", "datums", "engine", "draw", "built", "dropped", "reused", "unseen", "occluded", "renders", "calls", "nodes", "nodems", "nearest", "median", "farthest", "present",
+CPU_FIELDS = ("frame", "datums", "engine", "draw", "built", "dropped", "reused", "unseen", "renders", "calls", "nodes", "nodems", "nearest", "median", "farthest", "present",
               "artemis")
 PASSES = ("albedo", "color")
 GPU_FIELDS = ("gpu",) + tuple(f"{name}{suffix}" for name in PASSES for suffix in ("", "_v", "_t"))
@@ -110,10 +98,6 @@ class Step:
     makes: dict = field(default_factory=dict)
     # One entry per window with parts: {"summary": the line's groups, "dropped": text, "parts": [the 'Ghost part:' lines of the window]}.
     part_windows: list = field(default_factory=list)
-    # One entry per window with the check of the boxes (GR9a C): the groups of BOXES with the numbers as numbers.
-    box_windows: list = field(default_factory=list)
-    # One entry per window with the culling of the parts on the GPU (GR9b): the groups of CULLING with the numbers as numbers.
-    cull_windows: list = field(default_factory=list)
 
     def ghost_count(self) -> int:
         if not self.cpu:
@@ -166,13 +150,6 @@ def read_log(path: str) -> tuple:
             if match := PARTS.search(text):
                 target.part_windows.append({"frames": int(match["frames"]), "parts": int(match["parts"]), "objects": float(match["objects"]), "groups": match["groups"],
                                             "dropped": (match["dropped"] or "").lstrip(", "), "lines": []})
-            elif match := CULLING.search(text):
-                target.cull_windows.append({key: (None if value is None else float(value) if key in ("jobs", "boxed", "gpu", "cpu", "test", "compact", "rows") else int(value))
-                                            for key, value in match.groupdict().items()})
-            elif match := BOXES.search(text):
-                target.box_windows.append({"with": int(match["with"]), "without": int(match["without"]), "reasons": match["reasons"], "checked": int(match["checked"]),
-                                           "members": int(match["members"]), "vertices": int(match["vertices"]), "outside": int(match["outside"]),
-                                           "worst": float(match["worst"]), "slack": float(match["slack"]) if match["slack"] else None, "notes": (match["notes"] or "").lstrip("; ")})
             elif match := PART.search(text):
                 if target.part_windows:
                     target.part_windows[-1]["lines"].append(match.groupdict())
@@ -192,7 +169,7 @@ def read_log(path: str) -> tuple:
 def print_steps(steps: list, show_step: bool, parts: int = 40) -> None:
     header = f"{'label':>8} {'step':>5} " if show_step else ""
     print(header + f"{'ghosts':>6} {'from':>8} {'lines':>5} {'fps':>5} {'frame':>6} {'draw':>6} {'engine':>6} {'datums':>6} {'built':>6} {'far':>5} "
-          f"{'reused':>6} {'unseen':>6} {'behind':>6} {'engcall':>7} {'nodes':>6} {'node ms':>7} {'cpu us/g':>8} {'period':>6} {'albedo':>6} {'color':>6} {'pass us/g':>9} {'tri/g':>7} {'ns/tri':>6} "
+          f"{'reused':>6} {'unseen':>6} {'engcall':>7} {'nodes':>6} {'node ms':>7} {'cpu us/g':>8} {'period':>6} {'albedo':>6} {'color':>6} {'pass us/g':>9} {'tri/g':>7} {'ns/tri':>6} "
           f"{'near':>6} {'median':>6} {'far wu':>6}")
     for step in steps:
         cpu = weighted(step.cpu, CPU_FIELDS)
@@ -202,11 +179,11 @@ def print_steps(steps: list, show_step: bool, parts: int = 40) -> None:
         if cpu:
             cpu_ms = cpu["draw"] + cpu["engine"] + cpu["datums"] + cpu["nodems"]
             row += (f"{step.ghost_count():>6} {step.first_time:>8} {len(step.cpu):>5} {1000.0 / max(cpu['frame'], 0.001):>5.1f} {cpu['frame']:>6.1f} "
-                    f"{cpu['draw']:>6.1f} {cpu['engine']:>6.2f} {cpu['datums']:>6.2f} {cpu['built']:>6.0f} {cpu['dropped']:>5.0f} {cpu['reused']:>6.0f} {cpu['unseen']:>6.0f} {cpu['occluded']:>6.0f} "
+                    f"{cpu['draw']:>6.1f} {cpu['engine']:>6.2f} {cpu['datums']:>6.2f} {cpu['built']:>6.0f} {cpu['dropped']:>5.0f} {cpu['reused']:>6.0f} {cpu['unseen']:>6.0f} "
                     f"{cpu['calls']:>7.0f} {cpu['nodes']:>6.0f} {cpu['nodems']:>7.2f} "
                     f"{cpu_ms * 1000.0 / ghosts:>8.1f} ")
         else:
-            row += f"{step.ghost_count():>6} {step.first_time:>8} {0:>5} " + " " * 100
+            row += f"{step.ghost_count():>6} {step.first_time:>8} {0:>5} " + " " * 93
         if gpu:
             triangles = sum(gpu[f"{name}_t"] for name in PASSES)
             passes_ms = sum(gpu[name] for name in PASSES)
@@ -219,7 +196,7 @@ def print_steps(steps: list, show_step: bool, parts: int = 40) -> None:
         print(row.rstrip())
     print()
     print("Times in ms per frame. period: GPU time between two frame starts (the frame period, not the work of the ghosts). albedo /"
-          " color: GPU time of the ghosts in each pass. unseen: objects out of the view left unbuilt (behind: the ones of them behind the depth). cpu us/g and pass us/g: microseconds per ghost. tri/g: triangles per ghost in"
+          " color: GPU time of the ghosts in each pass. unseen: objects out of the view left unbuilt. cpu us/g and pass us/g: microseconds per ghost. tri/g: triangles per ghost in"
           " all the passes. ns/tri: GPU nanoseconds per triangle of the passes. near/median/far: distance of the ghosts to the camera in wu.")
 
     settings = []
@@ -247,8 +224,6 @@ def print_steps(steps: list, show_step: bool, parts: int = 40) -> None:
             print_split(step)
     for step in steps:
         print_parts(step, parts)
-        print_boxes(step)
-        print_culling(step)
     for step in steps:
         if step.gpu:
             where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"
@@ -313,42 +288,6 @@ def print_parts(step: Step, top: int) -> None:
         tag, pass_name, start, count, base, material = row["key"]
         levels_text = ", ".join(f"L{level} {value:.1f}" for level, value in row["levels"].items())
         print(f"  {tag:>10} {pass_name:>6} {f'{start}/{count}/{base}':>18} {material:>3} {row['scale']:>7.3f} {row['rows']:>4} {row['objects']:>13.1f} {row['triangles']:>10.0f}  {levels_text}")
-
-
-def print_culling(step: Step) -> None:
-    """The culling of the parts on the GPU (GR9b) of a step: the members tested and their verdicts summed over its windows, the means of the times per frame."""
-    if not step.cull_windows:
-        return
-    where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"
-    windows = step.cull_windows
-    total = lambda key: sum(window[key] for window in windows)
-    tested = total("tested")
-    share = lambda key: f"{100.0 * total(key) / tested:.1f}%" if tested else "0%"
-    print(f"GPU culling of {where} ({len(windows)} windows): {tested} members tested, no box {share('nobox')}, out of the view {share('outside')}, behind the depth {share('behind')}, "
-          f"visible {share('visible')}; {total('indirect')} batches drawn indirect ({total('patched')} patched by the cpu), {total('skipped')} readbacks lost; "
-          f"mean per frame: {sum(w['gpu'] for w in windows) / len(windows):.3f} ms on the gpu (inside the albedo pass), {sum(w['cpu'] for w in windows) / len(windows):.3f} ms on the cpu, "
-          f"{sum(w['jobs'] for w in windows) / len(windows):.1f} jobs of which {sum(w['boxed'] for w in windows) / len(windows):.1f} with a box.")
-    split = [window for window in windows if window.get("test") is not None]
-    if split:
-        mean = lambda key: sum(window[key] for window in split) / len(split)
-        print(f"  gpu split ({len(split)} windows): test {mean('test'):.3f} ms, compact {mean('compact'):.3f} ms, rows after it {mean('rows'):.3f} ms per frame.")
-
-
-def print_boxes(step: Step) -> None:
-    """The check of the boxes of the parts (GR9a C) of a step: the numbers of its windows summed (the last window gives the parts and the reasons)."""
-    if not step.box_windows:
-        return
-    where = f"{step.label} {step.step}".strip() or f"{step.ghosts} ghosts"
-    last = step.box_windows[-1]
-    slacks = [window["slack"] for window in step.box_windows if window["slack"] is not None]
-    vertices = sum(window["vertices"] for window in step.box_windows)
-    outside = sum(window["outside"] for window in step.box_windows)
-    worst = max(window["worst"] for window in step.box_windows)
-    print(f"Part boxes of {where} ({len(step.box_windows)} windows): last window {last['with']} parts with box, {last['without']} without ({last['reasons']}); "
-          f"{vertices} vertices checked in the step, {outside} outside, worst distance outside {worst:.6f} wu, "
-          f"mean slack {sum(slacks) / len(slacks):.3f}" if slacks else f"Part boxes of {where} ({len(step.box_windows)} windows): no slack")
-    if last["notes"]:
-        print(f"  last window: {last['notes']}")
 
 
 def print_split(step: Step) -> None:

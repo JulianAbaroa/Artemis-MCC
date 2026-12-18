@@ -3,7 +3,6 @@ export module Engine.Render.DrawCapture.System:InjectionService;
 import :GhostGpuMeter;
 import :GhostLod;
 import :GhostInstancing;
-import :GhostOcclusion;
 
 import Common.Engine.Type;
 import Common.Log.System;
@@ -223,11 +222,6 @@ export namespace Engine::Render::DrawCapture::System
         std::optional<GameCamera> m_PlanCamera{};
         std::optional<GameCamera> m_PlanLodCamera{};
 
-        // The occlusion of the ghosts by the depth of the game (R3 GPU), the frame its depth was last taken in, and the slots of the list of the frame it hid.
-        GhostOcclusion m_GhostOcclusion{};
-        std::optional<std::uint32_t> m_OcclusionFrame{};
-        std::vector<std::uint8_t> m_IsOccluded{};
-
 
         // GR6 A: what the checks of the palettes built from the nodes found in this window, by definition.
         std::map<std::uint32_t, GhostSkinReport> m_SkinReports{};
@@ -279,12 +273,6 @@ export namespace Engine::Render::DrawCapture::System
         // Writes, per definition, what became of its objects in the preparation of the frames of the window, and clears it.
         auto LogGhostPrepare() -> void;
 
-        // Writes what the occlusion did in the window and the depth it takes, and clears it.
-        auto LogGhostOcclusion() -> void;
-
-        // Writes what the culling of the parts on the GPU did in the window (the counters, the time on the GPU and on the CPU), and clears it.
-        auto LogGhostCulling(const GhostGpuTimings& gpu) -> void;
-
         // Writes what the list of the frame decided before the engine preparation would change with the camera read after it, once per window.
         auto LogPlanDifference() -> void;
 
@@ -298,9 +286,6 @@ export namespace Engine::Render::DrawCapture::System
 
         // return: The visible entries with a palette among the used ones, the most matrices first (all of them, the panel keeps k_MaxEntryCandidates).
         auto ScanCandidates(std::uintptr_t module, std::uint16_t used) const -> std::vector<EntryCandidate>;
-
-        // GR9a D: publishes to the store the boxes of the parts of the k_ShownBoxObjects ghost objects nearest to the eye that the albedo pass kept.
-        auto PublishPartBoxes() -> void;
 
         // GR9a: writes the vertex format dump (the parts the instanced ghosts read) to a text file of the captures folder and says where in the log.
         auto WriteVertexDump() -> void;

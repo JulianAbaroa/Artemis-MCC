@@ -271,9 +271,6 @@
     <ClCompile Include="Support\Tests.Support.ViewScene.ixx" />
     <ClCompile Include="Engine\EntryInjectionTheaterTests.cpp" />
     <ClCompile Include="Engine\GhostInstancingTests.cpp" />
-    <ClCompile Include="Engine\GhostOcclusionTests.cpp" />
-    <ClCompile Include="Engine\GhostPartCullTests.cpp" />
-    <ClCompile Include="Engine\GhostPartBoxTests.cpp" />
     <ClCompile Include="Engine\GhostSkinTests.cpp" />
     <ClCompile Include="Engine\GhostVertexDumpTests.cpp" />
     <ClCompile Include="Viewer\TheaterLibraryTests.cpp" />

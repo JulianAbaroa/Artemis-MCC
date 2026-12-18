@@ -876,10 +876,6 @@ export namespace Engine::Render::DrawCapture::Type
         // What the object is for dropping far parts (GL1): the part of a child of the biped. Unknown means it is never dropped (the biped, the
         // object it rides, the flags), so a child of a recording that has no part (before .gpose version 3) is given EquippedWeapon by whoever fills it.
         Blam::Layout::Pose::Type::PosePart Part{ Blam::Layout::Pose::Type::PosePart::Unknown };
-        // The sphere around the object for its occlusion: the middle of its nodes and the farthest of them from it plus the mesh around them (k_GhostBoundPad).
-        // A radius of 0 has no sphere (no nodes): the object is never found behind the depth.
-        Common::Math::Type::Vec3 Center{};
-        float Radius{ 0.0f };
     };
 
     // One ghost: the objects of one run at the instant of the frame (its biped, its weapons and armor ability, the object it rides) and the team of its player
@@ -1245,7 +1241,6 @@ export namespace Engine::Render::DrawCapture::Type
         float DroppedObjects{ 0.0f };
         float ReusedObjects{ 0.0f };
         float UnseenObjects{ 0.0f };
-        float OccludedObjects{ 0.0f };
         // GR6 B: the objects the engine prepared, the palettes built from nodes and the time of that.
         float EngineCalls{ 0.0f };
         float NodePalettes{ 0.0f };
@@ -1291,8 +1286,6 @@ export namespace Engine::Render::DrawCapture::Type
 
         // The ghost objects of the last frame out of the view that were not built nor prepared (they are not drawn either).
         std::uint32_t UnseenObjects{ 0 };
-        // The ones of them that were in the view but behind the depth of a frame before (R3 GPU, occlusion).
-        std::uint32_t OccludedObjects{ 0 };
 
         // The draws of the ghosts with a simplified mesh of the own LOD kept, and the ones that could not be simplified (GR0).
         std::uint32_t LodMeshes{ 0 };
@@ -1375,15 +1368,9 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t Discarded{ 0 };
         float FrameMilliseconds{ 0.0f };
         std::array<GhostPassGpu, k_GhostGpuPasses> Passes{};
-        // The time between the timestamps around the dispatches of the culling of the parts (inside the albedo pass when they are made there), and the frames that had them.
-        float CullMilliseconds{ 0.0f };
-        std::uint32_t CullFrames{ 0 };
-        // GR9b E: the same time split in the test of the members and the numbering of the visible ones (the slots and the arguments), averaged like the others.
-        float CullTestMilliseconds{ 0.0f };
-        float CullCompactMilliseconds{ 0.0f };
         // GR9b F: the preparation of the instanced ghosts on the GPU (inside the first pass): the copy of the palettes to video memory (about 0 when they are not copied),
-        // and the rows (from the end of the culling when it ran, else from the end of the copy, to the rows in the constant buffers), averaged over the frames, and the
-        // frames that had them.
+        // and the rows (from the end of the build of the palettes when it ran, else from the end of the copy, to the rows in the constant buffers), averaged over the
+        // frames, and the frames that had them.
         float PaletteCopyMilliseconds{ 0.0f };
         float RowsMilliseconds{ 0.0f };
         std::uint32_t PrepareFrames{ 0 };
@@ -1412,15 +1399,10 @@ export namespace Engine::Render::DrawCapture::Type
         std::array<GhostGpuSpan, k_GhostGpuMaxSpans> Spans{};
         std::uint32_t SpanCount{ 0 };
         bool IsPending{ false };
-        ComPtr<ID3D11Query> CullBegin{};
-        ComPtr<ID3D11Query> CullEnd{};
-        bool HasCull{ false };
-        // GR9b E and F: the timestamp between the test and the numbering of the culling, the ones before and after the copy of the palettes, and the one after the rows.
-        ComPtr<ID3D11Query> CullTested{};
+        // GR9b F: the timestamps before and after the copy of the palettes, and the one after the rows.
         ComPtr<ID3D11Query> PrepareBegin{};
         ComPtr<ID3D11Query> PaletteCopied{};
         ComPtr<ID3D11Query> RowsBuilt{};
-        bool HasCullTested{ false };
         bool HasPrepareBegin{ false };
         bool HasPaletteCopied{ false };
         bool HasRows{ false };
@@ -1624,163 +1606,6 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<GhostVertexConstants> Constants{};
     };
 
-    // ---- GR9a B and C: the exact box of each part of a ghost (A25) ----
-
-    // The caps: parts kept (a part is a definition and a geometry), the bytes of the vertices kept to check the boxes (the sum of all the parts), the most bytes read of
-    // the vertices of one part, the constant buffer slot and size of the position compression (VertexCompressionVS, three float4), the parts and members checked in a
-    // window, how far outside a box a vertex may be before it counts as outside (wu, float rounding), the objects whose boxes the Viewer shows and the most boxes kept
-    // for them in a frame.
-    inline constexpr std::size_t k_MaxPartBoxes{ 1024 };
-    inline constexpr std::uint64_t k_PartBoxKeptBytes{ 32ull * 1024 * 1024 };
-    inline constexpr std::uint32_t k_PartBoxReadBytes{ 16u * 1024 * 1024 };
-    inline constexpr std::uint32_t k_PartBoxCompressionSlot{ 11 };
-    inline constexpr std::uint32_t k_PartBoxCompressionBytes{ 48 };
-    inline constexpr std::size_t k_BoxCheckParts{ 32 };
-    inline constexpr std::size_t k_BoxCheckMembers{ 3 };
-    inline constexpr float k_BoxCheckTolerance{ 0.0001f };
-    inline constexpr std::size_t k_ShownBoxObjects{ 8 };
-    inline constexpr std::size_t k_MaxShownBoxes{ 4096 };
-
-    // Why a part has no box.
-    enum class PartBoxRefusal : std::uint8_t
-    {
-        None,
-        // The layout of the draw is not known (made before the hook, or over its caps) or has no usable POSITION.
-        NoLayout,
-        // The elements are not the formats of A25 (R32G32B32A32 or R32G32B32 float position, R8G8B8A8 uint indices and unorm weights, in slot 0, both blend ones or none).
-        LayoutFormat,
-        NoIndexBuffer,
-        NoVertexBuffer,
-        // The constants of the position compression (cb11) are not bound, not readable or not finite.
-        NoCompression,
-        // A read of the GPU gave nothing.
-        Unreadable,
-        // An index goes out of the vertex buffer.
-        IndexOutside,
-        NoVertices,
-        TooLarge,
-        // The cache of parts is full.
-        Capped
-    };
-    inline constexpr std::size_t k_PartBoxRefusalCount{ 11 };
-
-    // Where the vertex elements of a part are (A25): the stride and the offsets of the position and, for a skinned part, of the bone indices and the weights.
-    struct GhostBoxFormat
-    {
-        std::uint32_t Stride{ 0 };
-        std::uint32_t Position{ 0 };
-        bool IsFloat4Position{ true };
-        bool IsSkinned{ false };
-        std::uint32_t Indices{ 0 };
-        std::uint32_t Weights{ 0 };
-    };
-
-    // A vertex of a part as the vertex shader sees it before the palette: the position decompressed (the space of the model) and its four bone indices and weights.
-    struct GhostBoxVertex
-    {
-        std::array<float, 3> Position{};
-        std::array<std::uint8_t, 4> Indices{};
-        std::array<std::uint8_t, 4> Weights{};
-    };
-
-    // B_i: the box, in the space of the model, of the vertices of a part that use the matrix i of the palette (a weight above 0).
-    struct GhostBoxMatrix
-    {
-        std::uint32_t Index{ 0 };
-        std::array<float, 3> Min{};
-        std::array<float, 3> Max{};
-    };
-
-    // An axis aligned box.
-    struct GhostBox
-    {
-        Vec3 Min{};
-        Vec3 Max{};
-    };
-
-    // The box of a part: for each matrix it uses, B_i. The box in the world of a member is the union of the boxes of the matrices of its palette over the eight corners
-    // of each B_i, exact for any pose (a vertex is a convex combination of the matrices that move it).
-    struct GhostPartBox
-    {
-        std::vector<GhostBoxMatrix> Matrices{};
-        // The vertices the draw uses, and the ones with all four weights 0 (the shader divides by 0 there: they are left out).
-        std::uint32_t Vertices{ 0 };
-        std::uint32_t ZeroWeights{ 0 };
-    };
-
-    // No box of a part on the GPU: the draw, its jobs and its members are always visible.
-    inline constexpr std::uint32_t k_NoPartBox{ (std::numeric_limits<std::uint32_t>::max)() };
-
-    // What is kept of a part: its box or why it has none, and (for the check of the box in game) its vertices when they fit in k_PartBoxKeptBytes. TableOffset is where
-    // its box is in the table of the GPU (GhostPartCull), k_NoPartBox without one.
-    struct GhostPartBoxEntry
-    {
-        PartBoxRefusal Refusal{ PartBoxRefusal::None };
-        std::uint32_t TableOffset{ k_NoPartBox };
-        bool IsSkinned{ false };
-        bool AreVerticesKept{ false };
-        GhostPartBox Box{};
-        std::vector<GhostBoxVertex> Vertices{};
-    };
-
-    // The geometry of a draw of a definition (albedo and color share it) and the vertex buffer it reads.
-    struct GhostPartBoxKey
-    {
-        std::uint32_t DefinitionTag{ 0 };
-        std::uint32_t StartIndex{ 0 };
-        std::uint32_t IndexCount{ 0 };
-        std::int32_t BaseVertex{ 0 };
-        std::uintptr_t VertexBuffer{ 0 };
-        std::uint32_t VertexOffset{ 0 };
-
-        auto operator==(const GhostPartBoxKey&) const -> bool = default;
-    };
-
-    struct GhostPartBoxKeyHash
-    {
-        auto operator()(const GhostPartBoxKey& key) const noexcept -> std::size_t
-        {
-            std::size_t hash{ std::hash<std::uintptr_t>{}(key.VertexBuffer) };
-            for (const std::uint64_t value : { static_cast<std::uint64_t>(key.DefinitionTag), static_cast<std::uint64_t>(key.StartIndex), static_cast<std::uint64_t>(key.IndexCount),
-                static_cast<std::uint64_t>(static_cast<std::uint32_t>(key.BaseVertex)), static_cast<std::uint64_t>(key.VertexOffset) })
-            {
-                hash ^= std::hash<std::uint64_t>{}(value) + 0x9E3779B97F4A7C15ull + (hash << 6) + (hash >> 2);
-            }
-            return hash;
-        }
-    };
-
-    // GR9a C: what the check of the boxes saw in a window (the parts whose vertices were skinned on the CPU with the palette of some members and compared with the
-    // box of the part).
-    struct GhostBoxChecks
-    {
-        std::uint32_t PartsWithBox{ 0 };
-        std::uint32_t PartsWithoutBox{ 0 };
-        std::array<std::uint32_t, k_PartBoxRefusalCount> Refusals{};
-        std::uint32_t PartsChecked{ 0 };
-        // The parts with a box whose vertices were not kept (over the cap) and the members whose palette was too short for a matrix of the part.
-        std::uint32_t PartsNotKept{ 0 };
-        std::uint32_t ShortPalettes{ 0 };
-        std::uint32_t MembersChecked{ 0 };
-        std::uint64_t VerticesChecked{ 0 };
-        std::uint64_t VerticesOutside{ 0 };
-        float WorstOutside{ 0.0f };
-        // The sum of the slack (volume of the box of the skinned vertices over the volume of the box of the part) and how many were summed.
-        double SlackSum{ 0.0 };
-        std::uint32_t SlackCount{ 0 };
-        std::uint32_t ZeroWeights{ 0 };
-    };
-
-    // GR9a D: a box of a part of a ghost object in the world, for the Viewer.
-    struct GhostBoxDrawn
-    {
-        std::uint32_t Definition{ 0 };
-        std::uint32_t Object{ 0 };
-        float Distance{ 0.0f };
-        Vec3 Min{};
-        Vec3 Max{};
-    };
-
     // The constant buffer of the skinning palette of the vertex shaders of the game (cbuffer SkinningVS, float4 Nodes[210]) and the bytes of one of its matrices
     // (float3x4, the translation in the fourth column).
     inline constexpr std::uint32_t k_PaletteSlot{ 12 };
@@ -1856,19 +1681,6 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint8_t Team{ k_NoTeam };
         std::uint32_t Slot{ 0 };
         std::uint32_t TableIndex{ k_NoTableIndex };
-    };
-
-    // What the boxes need to know of an instanced draw: the part (definition and geometry), the pass (k_AlbedoPass), the objects of the group and the size of the rows of
-    // the palette constant buffer of the draw (the same for every object).
-    struct GhostBoxDraw
-    {
-        std::uint32_t DefinitionTag{ 0 };
-        std::uint32_t StartIndex{ 0 };
-        std::uint32_t IndexCount{ 0 };
-        std::int32_t BaseVertex{ 0 };
-        std::uint8_t Pass{ 0 };
-        std::span<const InstanceMember> Members{};
-        std::uint32_t RowBytes{ 0 };
     };
 
     // Where the rows of the palette constant buffer of a draw are in the palette of its object: the byte offset of each row (k_NoPaletteRow when it is
@@ -2020,18 +1832,6 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t FixedOffset{ 0 };
     };
 
-    // GR9b C: what a draw of a part is drawn with at one level of the own LOD, as the indirect arguments need it (16 bytes, the order the shader reads): the indices it
-    // draws, where they start and the base vertex. IsKnown is 0 until a draw at that level was seen, the culling does not touch such a draw.
-    struct GhostCullGeometry
-    {
-        std::uint32_t IndexCount{ 0 };
-        std::uint32_t StartIndex{ 0 };
-        std::int32_t BaseVertex{ 0 };
-        std::uint32_t IsKnown{ 0 };
-
-        auto operator==(const GhostCullGeometry&) const -> bool = default;
-    };
-
     // A draw of a definition known from earlier frames: where its map is in the buffer of maps and its sizes.
     struct GhostJobSource
     {
@@ -2039,10 +1839,6 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t Rows{ 0 };
         std::uint32_t Step{ 0 };
         std::uint32_t FixedOffset{ 0 };
-        // GR9b: the box of the part (k_NoPartBox when parts are not culled). Draws of the same data and of different parts do not share a job then.
-        std::uint32_t PartBox{ k_NoPartBox };
-        // GR9b C: how the draw is drawn at each level of the own LOD. A job has a box only at a level where this is known.
-        std::array<GhostCullGeometry, k_GhostLodLevels + 1> Geometry{};
     };
 
     // Where the rows of a job are once copied: the chunk and the float4 inside it where the window of its batch starts.
@@ -2050,40 +1846,14 @@ export namespace Engine::Render::DrawCapture::Type
     {
         std::uint32_t Chunk{ 0 };
         std::uint32_t First{ 0 };
-        // The index of the job (its arguments for the indirect draw are in that place of their buffer).
-        std::uint32_t Job{ 0 };
     };
 
-    // What a job is found by: the first table index of its batch, the offset of the map and the box of the part.
-    struct GhostJobKey
-    {
-        std::uint32_t FirstTable{ 0 };
-        std::uint32_t MapOffset{ 0 };
-        std::uint32_t PartBox{ k_NoPartBox };
-
-        auto operator==(const GhostJobKey&) const -> bool = default;
-    };
-
-    struct GhostJobKeyHash
-    {
-        auto operator()(const GhostJobKey& key) const noexcept -> std::size_t
-        {
-            std::size_t hash{ std::hash<std::uint64_t>{}((static_cast<std::uint64_t>(key.FirstTable) << 32) | key.MapOffset) };
-            hash ^= std::hash<std::uint32_t>{}(key.PartBox) + 0x9E3779B97F4A7C15ull + (hash << 6) + (hash >> 2);
-            return hash;
-        }
-    };
-
-    // The jobs of a frame. Places are found by the first table index of the batch, the offset of the map and the box of the part (so draws with the same map and part share a job), ChunkFloat4s
+    // The jobs of a frame. Places are found by the first table index of the batch and the offset of the map (so draws with the same map share a job), ChunkFloat4s
     // is how many float4 of each chunk are used, Threads the threads of the dispatch, Dropped the jobs that did not fit in the chunks.
     struct GhostJobList
     {
         std::vector<GhostRowJob> Jobs{};
-        // The box of the part of each job (the same order as Jobs).
-        std::vector<std::uint32_t> Boxes{};
-        // How each job is drawn when it has a box (the indirect draw and the arguments written by the GPU).
-        std::vector<GhostCullGeometry> Geometry{};
-        std::unordered_map<GhostJobKey, GhostJobPlace, GhostJobKeyHash> Places{};
+        std::unordered_map<std::uint64_t, GhostJobPlace> Places{};
         std::vector<std::uint32_t> ChunkFloat4s{};
         std::uint32_t Threads{ 0 };
         std::uint32_t Dropped{ 0 };
@@ -2151,11 +1921,6 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t Step{ 0 };
         std::uint32_t FixedOffset{ 0 };
         std::uint32_t LastFrame{ 0 };
-        // GR9b: the box of the part of the draw (k_NoPartBox when it has none) and whether it was looked for.
-        std::uint32_t PartBox{ k_NoPartBox };
-        bool IsBoxResolved{ false };
-        // GR9b C: how the draw was drawn at each level of the own LOD the last time.
-        std::array<GhostCullGeometry, k_GhostLodLevels + 1> Geometry{};
     };
 
     // The variant of a vertex shader that reads its palette by instance, or why there is none.
@@ -2442,166 +2207,5 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t ShadersKept{ 0 };
         std::uint32_t ShadersDropped{ 0 };
         bool IsShaderHooked{ false };
-    };
-
-    // The occlusion of the ghosts by depth (R3 GPU, oclusion): after the ghosts of a frame are colored, the depth of the game is reduced on the GPU to the
-    // farthest depth of each tile of k_GhostOcclusionTile pixels (reversed Z: the smallest value) and read back a few frames later without waiting. A ghost
-    // object whose sphere is behind every tile it covers, for the camera of that frame, is not drawn, built nor prepared.
-    inline constexpr std::uint32_t k_GhostOcclusionTile{ 16 };
-    // The readbacks in flight: a frame is not captured while every slot still waits for its readback.
-    inline constexpr std::size_t k_GhostOcclusionRingFrames{ 3 };
-    // The oldest depth a frame is tested against, in frames of the engine.
-    inline constexpr std::uint32_t k_GhostOcclusionMaxAge{ 4 };
-    // How far the camera may have moved (wu) and turned (the least dot of the two forward axes) since the depth was taken for it to be used.
-    inline constexpr float k_GhostOcclusionMaxMove{ 0.25f };
-    inline constexpr float k_GhostOcclusionMinTurnDot{ 0.998f };
-    // What is added to the farthest node of a ghost object for its sphere, in wu: the mesh around the nodes of a biped, and around an object with fewer than
-    // k_GhostSmallBoundNodes nodes (a weapon is held by one or two).
-    inline constexpr float k_GhostBoundPad{ 0.2f };
-    inline constexpr float k_GhostSmallBoundPad{ 0.6f };
-    inline constexpr std::size_t k_GhostSmallBoundNodes{ 8 };
-
-    // The farthest depth of the tiles of one frame, as levels: level 0 holds one value per tile of the viewport, each next level the smallest of 2 by 2 values
-    // of the one before (its last row and column may hold one). Row by row. The viewport is the one the ghosts were colored with, in pixels of the depth.
-    struct GhostOcclusionGrid
-    {
-        std::uint32_t Frame{ 0 };
-        float ViewportX{ 0.0f };
-        float ViewportY{ 0.0f };
-        float ViewportWidth{ 0.0f };
-        float ViewportHeight{ 0.0f };
-        std::vector<std::uint32_t> Widths{};
-        std::vector<std::uint32_t> Heights{};
-        std::vector<std::vector<float>> Levels{};
-    };
-
-    // The frame a Hi-Z pyramid of the depth on the GPU was made for (GR9b A): its frame, the viewport the ghosts were colored with (x, y, width, height in pixels of
-    // the depth), the camera of that frame (the test of a box projects it with this camera and no other) and the size of the tiles it starts from.
-    struct GhostHiZInfo
-    {
-        std::uint32_t Frame{ 0 };
-        std::array<float, 4> Viewport{};
-        Engine::Base::Memory::Type::GameCamera::GameCamera Camera{};
-        std::uint32_t TilesWidth{ 0 };
-        std::uint32_t TilesHeight{ 0 };
-        std::uint32_t Levels{ 0 };
-    };
-
-    // GR9b B: the culling of the parts of the ghosts on the GPU. A box in the world is made bigger by this margin (wu) before it is tested, a box with a corner closer than
-    // the near guard (wu) along the view is always visible, one that is outside the view by less than the frustum guard (in units of the screen, -1 to 1) is too, and a
-    // pyramid older than this many frames is not used.
-    inline constexpr float k_CullMargin{ 1e-3f };
-    inline constexpr float k_CullNearGuard{ 0.05f };
-    inline constexpr float k_CullFrustumGuard{ 0.02f };
-    inline constexpr std::uint32_t k_CullMaxPyramidAge{ 4 };
-    // The views the shader of the culling reads: the four of the rows (palettes, table, maps, jobs), the boxes, the jobs of the culling and the pyramid.
-    inline constexpr std::uint32_t k_CullShaderViews{ 7 };
-    inline constexpr std::uint32_t k_CullCounters{ 5 };
-    // The size in bytes of a box record, of one of its matrices and of a job of the culling in the buffers of the GPU.
-    inline constexpr std::uint32_t k_CullRecordBytes{ 16 };
-    inline constexpr std::uint32_t k_CullMatrixBytes{ 32 };
-    inline constexpr std::uint32_t k_CullJobBytes{ 16 };
-
-    // What the test of a member of a part says: visible, visible because the part has no box (or the rows do not give it), out of the view, or behind the depth.
-    enum class GhostCullVerdict : std::uint8_t
-    {
-        Visible,
-        NoBox,
-        OutOfView,
-        BehindDepth
-    };
-
-    // What the culling needs of a frame: the camera of the frame (the view), and whether a pyramid of the depth can be used with its camera, viewport and sizes.
-    struct GhostCullView
-    {
-        Engine::Base::Memory::Type::GameCamera::GameCamera Current{};
-        bool IsHiZ{ false };
-        Engine::Base::Memory::Type::GameCamera::GameCamera Pyramid{};
-        std::array<float, 4> Viewport{};
-        std::uint32_t TilesWidth{ 0 };
-        std::uint32_t TilesHeight{ 0 };
-        std::uint32_t Levels{ 0 };
-    };
-
-    // One job of the culling (16 bytes, the order the shader reads): where its members start in the list of the visibility (one value per member, job after job), and
-    // the box of its part. It is in the same place of its table as its job of the rows.
-    struct GhostCullJob
-    {
-        std::uint32_t VisibleStart{ 0 };
-        std::uint32_t PartBox{ k_NoPartBox };
-        std::uint32_t Padding0{ 0 };
-        std::uint32_t Padding1{ 0 };
-    };
-
-    // The constants of the culling dispatch (the order of its cbuffer, 13 float4): the counts, the camera of the frame (position, right, up, forward, then M00 M11 M20
-    // M21), the camera of the pyramid the same way, its M22 M32 and viewport size, and the size of its tiles and levels.
-    struct GhostCullConstants
-    {
-        std::uint32_t Threads{ 0 };
-        std::uint32_t Jobs{ 0 };
-        std::uint32_t GroupsX{ 0 };
-        std::uint32_t UseHiZ{ 0 };
-        std::array<float, 4> CurrentPosition{};
-        std::array<float, 4> CurrentRight{};
-        std::array<float, 4> CurrentUp{};
-        std::array<float, 4> CurrentForward{};
-        std::array<float, 4> CurrentProjection{};
-        std::array<float, 4> PyramidPosition{};
-        std::array<float, 4> PyramidRight{};
-        std::array<float, 4> PyramidUp{};
-        std::array<float, 4> PyramidForward{};
-        std::array<float, 4> PyramidProjection{};
-        std::array<float, 4> PyramidDepth{};
-        std::array<std::uint32_t, 4> Tiles{};
-    };
-
-    // What the culling dispatch counted: the members tested, the ones with no box, out of the view and behind the depth, and the ones left visible (with no box too).
-    struct GhostCullCounts
-    {
-        std::uint64_t Tested{ 0 };
-        std::uint64_t NoBox{ 0 };
-        std::uint64_t OutOfView{ 0 };
-        std::uint64_t BehindDepth{ 0 };
-        std::uint64_t Visible{ 0 };
-        // The dispatches whose counters were read, and the ones whose counters were not kept (every copy still waiting).
-        std::uint64_t Dispatches{ 0 };
-        std::uint64_t Skipped{ 0 };
-    };
-
-    // The cost of the culling of the parts on the CPU in a window (GhostInstancing): the frames it ran, the time to list and launch it (it is inside the time of the jobs of the
-    // instancing), the jobs and the ones drawn with indirect arguments, the batches drawn that way and the ones whose arguments were written again by the CPU.
-    struct GhostCullStats
-    {
-        std::uint64_t Frames{ 0 };
-        double Milliseconds{ 0.0 };
-        std::uint64_t Jobs{ 0 };
-        std::uint64_t CulledJobs{ 0 };
-        std::uint64_t IndirectBatches{ 0 };
-        std::uint64_t PatchedBatches{ 0 };
-    };
-
-    // One readback of the occlusion: the copy of the tiles the CPU maps, whether it waits for its frame, and the frame and viewport it was taken with.
-    struct GhostOcclusionSlot
-    {
-        ComPtr<ID3D11Texture2D> Staging{};
-        bool IsPending{ false };
-        std::uint32_t Frame{ 0 };
-        std::array<float, 4> Viewport{};
-    };
-
-    // What the occlusion did since the last read: the depths captured, the readbacks taken, the frames not captured (no depth bound, every slot waiting, or a
-    // failure), the frames tested and the ones not tested (the depth too old, or the camera moved), and the objects tested and found behind the depth.
-    struct GhostOcclusionCounts
-    {
-        std::uint64_t Captures{ 0 };
-        std::uint64_t Readbacks{ 0 };
-        std::uint64_t NoDepth{ 0 };
-        std::uint64_t Busy{ 0 };
-        std::uint64_t Failures{ 0 };
-        std::uint64_t TestedFrames{ 0 };
-        std::uint64_t StaleFrames{ 0 };
-        std::uint64_t MovedFrames{ 0 };
-        std::uint64_t TestedObjects{ 0 };
-        std::uint64_t OccludedObjects{ 0 };
     };
 }

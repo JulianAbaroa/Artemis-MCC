@@ -136,8 +136,6 @@
     <ClCompile Include="Map\System\DynamicPass.ixx" />
     <ClCompile Include="Map\System\FixturePass.cpp" />
     <ClCompile Include="Map\System\FixturePass.ixx" />
-    <ClCompile Include="Map\System\GhostBoxPass.cpp" />
-    <ClCompile Include="Map\System\GhostBoxPass.ixx" />
     <ClCompile Include="Map\System\LimitsPass.cpp" />
     <ClCompile Include="Map\System\LimitsPass.ixx" />
     <ClCompile Include="Map\System\MapPass.cpp" />

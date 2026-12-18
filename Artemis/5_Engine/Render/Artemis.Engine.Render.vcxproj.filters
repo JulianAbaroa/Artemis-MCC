@@ -222,18 +222,6 @@
     <ClCompile Include="DrawCapture\System\GhostInstancing.cpp">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
-    <ClCompile Include="DrawCapture\System\GhostHiZ.cpp">
-      <Filter>DrawCapture\System</Filter>
-    </ClCompile>
-    <ClCompile Include="DrawCapture\System\GhostHiZ.ixx">
-      <Filter>DrawCapture\System</Filter>
-    </ClCompile>
-    <ClCompile Include="DrawCapture\System\GhostPartCull.cpp">
-      <Filter>DrawCapture\System</Filter>
-    </ClCompile>
-    <ClCompile Include="DrawCapture\System\GhostPartCull.ixx">
-      <Filter>DrawCapture\System</Filter>
-    </ClCompile>
     <ClCompile Include="DrawCapture\System\GhostPaletteSkin.cpp">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
@@ -243,22 +231,10 @@
     <ClCompile Include="DrawCapture\System\GhostInstancing.ixx">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
-    <ClCompile Include="DrawCapture\System\GhostOcclusion.cpp">
-      <Filter>DrawCapture\System</Filter>
-    </ClCompile>
-    <ClCompile Include="DrawCapture\System\GhostOcclusion.ixx">
-      <Filter>DrawCapture\System</Filter>
-    </ClCompile>
     <ClCompile Include="DrawCapture\System\GhostLod.cpp">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
     <ClCompile Include="DrawCapture\System\GhostLod.ixx">
-      <Filter>DrawCapture\System</Filter>
-    </ClCompile>
-    <ClCompile Include="DrawCapture\System\GhostPartBox.cpp">
-      <Filter>DrawCapture\System</Filter>
-    </ClCompile>
-    <ClCompile Include="DrawCapture\System\GhostPartBox.ixx">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
     <ClCompile Include="DrawCapture\System\GhostVertexDump.cpp">

@@ -9,7 +9,6 @@ namespace
     using Blam::Layout::Pose::Type::PosePart;
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
-    using Engine::Render::DrawCapture::Type::GhostBoxDrawn;
     using Engine::Render::DrawCapture::Type::GhostLodLimits;
 
     using Engine::Render::DrawCapture::Type::k_HalfRateDistance;
@@ -74,14 +73,6 @@ export namespace Engine::Render::DrawCapture::State
         auto SetSkippingUnseenGhosts(bool isSkippingUnseenGhosts) -> void;
         auto IsSkippingUnseenGhosts() const -> bool;
 
-        // Leaves out the ghost objects behind the depth of the game of a frame before (R3 GPU, occlusion), as if out of the view. Off by default, not saved.
-        auto SetOccludingGhosts(bool isOccludingGhosts) -> void;
-        auto IsOccludingGhosts() const -> bool;
-
-        // Leaves out the parts of the ghost objects behind the depth of the frame before or out of the view, on the GPU (GR9b). Off by default, not saved.
-        auto SetCullingGhostParts(bool isCullingGhostParts) -> void;
-        auto IsCullingGhostParts() const -> bool;
-
         // Copies the palettes of the frame from the buffer the CPU writes to one in video memory before the rows of the instanced ghosts are built from them (GR9b F).
         // On by default, not saved.
         auto SetCopyingGhostPalettes(bool isCopyingGhostPalettes) -> void;
@@ -117,14 +108,6 @@ export namespace Engine::Render::DrawCapture::State
         auto RequestReset() -> void;
         auto TakeResetRequest() -> bool;
 
-        // GR9a D: shows the boxes of the parts of the ghost objects nearest to the eye in the Viewer (the render thread keeps them while it is on). Off by default, not saved.
-        auto SetShowingPartBoxes(bool isShowing) -> void;
-        auto IsShowingPartBoxes() const -> bool;
-
-        // The render thread publishes the boxes of the frame (the parts of the nearest objects), the Viewer reads them.
-        auto PublishPartBoxes(std::vector<GhostBoxDrawn> boxes) -> void;
-        auto GetPartBoxes() const -> std::vector<GhostBoxDrawn>;
-
         auto PublishStatus(const EntryInjectionStatus& status) -> void;
         auto GetStatus() const -> EntryInjectionStatus;
 
@@ -146,16 +129,12 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<bool> m_IsInstancing{ true };
         std::atomic<bool> m_IsOneBoneSkinning{ false };
         std::atomic<bool> m_IsSkippingUnseenGhosts{ true };
-        std::atomic<bool> m_IsOccludingGhosts{ false };
-        std::atomic<bool> m_IsCullingGhostParts{ false };
         std::atomic<bool> m_IsCopyingGhostPalettes{ true };
         std::atomic<bool> m_IsSkinningGhostPalettes{ true };
-        std::atomic<bool> m_IsShowingPartBoxes{ false };
         std::atomic<float> m_InstanceCellSize{ k_InstanceCellSize };
         std::atomic<float> m_LodMaxPixels{ GhostLodLimits{}.MaxPixels };
 
         mutable std::mutex m_Mutex{};
         EntryInjectionStatus m_Status{};
-        std::vector<GhostBoxDrawn> m_PartBoxes{};
     };
 }

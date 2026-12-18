@@ -319,12 +319,6 @@
     <ClCompile Include="Map\System\FixturePass.cpp">
       <Filter>Map\System</Filter>
     </ClCompile>
-    <ClCompile Include="Map\System\GhostBoxPass.cpp">
-      <Filter>Map\System</Filter>
-    </ClCompile>
-    <ClCompile Include="Map\System\GhostBoxPass.ixx">
-      <Filter>Map\System</Filter>
-    </ClCompile>
     <ClCompile Include="Map\System\FixturePass.ixx">
       <Filter>Map\System</Filter>
     </ClCompile>

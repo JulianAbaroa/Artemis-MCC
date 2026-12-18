@@ -9,9 +9,6 @@ module;
 module Engine.Render.DrawCapture.System:GhostInstancing;
 
 import :GhostVertexDump;
-import :GhostPartBox;
-import :GhostHiZ;
-import :GhostPartCull;
 import :GhostPaletteSkin;
 
 import Common.Dxbc.Type;
@@ -39,7 +36,6 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostFrameConstants;
     using Engine::Render::DrawCapture::Type::GhostJobList;
     using Engine::Render::DrawCapture::Type::GhostJobPlace;
-    using Engine::Render::DrawCapture::Type::GhostJobKey;
     using Engine::Render::DrawCapture::Type::GhostJobSource;
     using Engine::Render::DrawCapture::Type::GhostPaletteEntry;
     using Engine::Render::DrawCapture::Type::GhostPart;
@@ -69,7 +65,6 @@ namespace
     using Engine::Render::DrawCapture::Type::PaletteRowMatch;
 
     using Engine::Render::DrawCapture::Type::k_ConstantAlignmentFloat4s;
-    using Engine::Render::DrawCapture::Type::k_CullShaderViews;
     using Engine::Render::DrawCapture::Type::k_FrameChunkFloat4s;
     using Engine::Render::DrawCapture::Type::k_GhostLodLevels;
     using Engine::Render::DrawCapture::Type::k_GhostPartOtherPass;
@@ -80,7 +75,6 @@ namespace
     using Engine::Render::DrawCapture::Type::k_InstanceRingBytes;
     using Engine::Render::DrawCapture::Type::k_MaxFrameChunks;
     using Engine::Render::DrawCapture::Type::k_NoPaletteRow;
-    using Engine::Render::DrawCapture::Type::k_NoPartBox;
     using Engine::Render::DrawCapture::Type::k_NoTableIndex;
     using Engine::Render::DrawCapture::Type::k_Float4Bytes;
     using Engine::Render::DrawCapture::Type::k_MaxVertexDumpParts;
@@ -146,7 +140,6 @@ namespace
     constexpr std::uint32_t k_MinPaletteBufferBytes{ 65536 };
     constexpr std::uint32_t k_MinTableBufferBytes{ 4096 };
     constexpr std::uint32_t k_MinJobBufferBytes{ 4096 };
-    constexpr std::uint32_t k_MinBoxBufferBytes{ 4096 };
     constexpr std::uint32_t k_MinMapBufferBytes{ 65536 };
     constexpr std::uint64_t k_MinOutputBytes{ 1024u * 1024u };
     constexpr std::size_t k_MaxMaps{ 512 };
@@ -163,7 +156,6 @@ namespace
     // that the palette of the object is too short to have, is the fixed one, as BuildMemberRows does. Its frame constants (b0) are GhostFrameConstants.
     constexpr std::uint32_t k_RowShaderThreads{ 128 };
     constexpr std::uint32_t k_RowShaderViews{ 4 };
-    constexpr std::uint32_t k_RowShaderViewsCulled{ 6 };
     constexpr std::uint32_t k_MaxDispatchGroups{ 65535 };
     constexpr const char* k_RowShaderSource{ R"(
 cbuffer Frame : register(b0)
@@ -178,10 +170,6 @@ ByteAddressBuffer g_Palettes : register(t0);
 ByteAddressBuffer g_Table : register(t1);
 ByteAddressBuffer g_Maps : register(t2);
 ByteAddressBuffer g_JobTable : register(t3);
-#ifdef CULLED
-ByteAddressBuffer g_Slots : register(t4);
-ByteAddressBuffer g_CullJobs : register(t5);
-#endif
 RWByteAddressBuffer g_Out : register(u0);
 
 [numthreads(128, 1, 1)]
@@ -217,14 +205,7 @@ void CSMain(uint3 group : SV_GroupID, uint index : SV_GroupIndex)
             value = g_Palettes.Load4(entry.x + source + part * 16);
         }
     }
-    uint outLocal = local;
-#ifdef CULLED
-    // The visible members are numbered in order by the culling: a hidden one builds nothing and the others go to their slot.
-    uint slot = g_Slots.Load((g_CullJobs.Load(low * 16) + member) * 4);
-    if (slot == 0xFFFFFFFF) return;
-    outLocal = slot * tail.x + float4Index;
-#endif
-    g_Out.Store4((head.y + outLocal) * 16, value);
+    g_Out.Store4((head.y + local) * 16, value);
 }
 )" };
 
@@ -504,9 +485,6 @@ namespace Engine::Render::DrawCapture::System
         m_Ring.Reset();
         m_RingNext = 0;
         this->ReleaseGpu();
-        // The resources of the culling are of the old device: they are made again and a failure of the old one does not hold for the new one.
-        m_Cull.Release();
-        m_IsCullBroken = false;
         m_GpuState = GhostGpuState::Unknown;
         m_Variants.clear();
         m_Device = device;
@@ -521,11 +499,6 @@ namespace Engine::Render::DrawCapture::System
     {
         if (!isCounting) m_Parts = GhostPartTable{};
         m_IsCountingParts = isCounting;
-    }
-
-    auto GhostInstancing::ConfigureBoxes(bool isChecking, bool isShowing, const Vec3& eye) -> void
-    {
-        m_Boxes.Configure(isChecking, isShowing, eye);
     }
 
     auto GhostInstancing::SetCopyingPalettes(bool isCopying) -> void
@@ -549,80 +522,9 @@ namespace Engine::Render::DrawCapture::System
         return member.Palette;
     }
 
-    auto GhostInstancing::ConfigureCulling(bool isCulling, const std::optional<GameCamera>& camera, const GhostHiZ& pyramid, std::uint32_t frame, GhostGpuMeter* meter) -> void
+    auto GhostInstancing::SetGpuMeter(GhostGpuMeter* meter) -> void
     {
-        m_IsCulling = isCulling && camera.has_value() && !m_IsCullBroken;
         m_GpuMeter = meter;
-        if (!m_IsCulling) return;
-
-        m_CullView = GhostPartCull::MakeView(*camera, pyramid, frame);
-        m_PyramidView = m_CullView.IsHiZ ? pyramid.GetView() : nullptr;
-    }
-
-    auto GhostInstancing::IsCullBroken() const -> bool
-    {
-        return m_IsCullBroken;
-    }
-
-    auto GhostInstancing::GetJobBox(const GhostMapEntry& entry, std::uint32_t level) const -> std::uint32_t
-    {
-        return m_IsCulling && entry.IsBoxResolved && level < entry.Geometry.size() && entry.Geometry[level].IsKnown != 0 ? entry.PartBox : k_NoPartBox;
-    }
-
-    auto GhostInstancing::CollectCulling(ID3D11DeviceContext* context) -> void
-    {
-        m_Cull.OnFrame(context);
-    }
-
-    auto GhostInstancing::TakeCullCounts() -> GhostCullCounts
-    {
-        return m_Cull.TakeCounts();
-    }
-
-    auto GhostInstancing::TakeCullStats() -> GhostCullStats
-    {
-        return std::exchange(m_CullStats, GhostCullStats{});
-    }
-
-    auto GhostInstancing::RunCull(ID3D11DeviceContext* context, ID3D11Device* device, std::span<ID3D11ShaderResourceView* const> views) -> bool
-    {
-        const std::uint32_t members{ GhostPartCull::BuildCullJobs(m_FrameList.Boxes, m_FrameList.Jobs, m_CullJobs) };
-        if (members == 0) return true;
-
-        // The boxes go again only when the table grew (or the buffer is a new one), the jobs of the culling every frame.
-        const std::span<const std::uint8_t> table{ m_Boxes.GetTable() };
-        const bool isTableDirty{ m_Boxes.TakeIsTableDirty() };
-        const auto jobBytes{ static_cast<std::uint32_t>(m_CullJobs.size() * sizeof(GhostCullJob)) };
-        const auto geometryBytes{ static_cast<std::uint32_t>(m_FrameList.Geometry.size() * sizeof(GhostCullGeometry)) };
-        bool isNewBoxes{ false };
-        bool isNewJobs{ false };
-        bool isNewGeometry{ false };
-        if (!FitRawBuffer(device, static_cast<std::uint32_t>(table.size()), k_MinBoxBufferBytes, m_BoxCapacity, m_BoxBuffer, m_BoxView, isNewBoxes)
-            || !FitRawBuffer(device, jobBytes, k_MinJobBufferBytes, m_CullJobCapacity, m_CullJobBuffer, m_CullJobView, isNewJobs)
-            || !FitRawBuffer(device, geometryBytes, k_MinJobBufferBytes, m_GeometryCapacity, m_GeometryBuffer, m_GeometryView, isNewGeometry)
-            || !WriteDynamic(context, m_GeometryBuffer.Get(), m_FrameList.Geometry.data(), geometryBytes)
-            || !WriteDynamic(context, m_CullJobBuffer.Get(), m_CullJobs.data(), jobBytes) || ((isTableDirty || isNewBoxes) && !WriteDynamic(context, m_BoxBuffer.Get(), table.data(), table.size())))
-        {
-            return false;
-        }
-
-        const std::array<ID3D11ShaderResourceView*, k_CullShaderViews> all{ views[0], views[1], views[2], views[3], m_BoxView.Get(), m_CullJobView.Get(), m_PyramidView };
-        if (m_GpuMeter != nullptr) m_GpuMeter->BeginCull(context);
-        ID3D11Query* testedStamp{ m_GpuMeter != nullptr ? m_GpuMeter->GetCullTestedStamp() : nullptr };
-        const bool isRun{ m_Cull.Run(device, context, all, m_GeometryView.Get(), static_cast<std::uint32_t>(m_CullJobs.size()), members, m_CullView, testedStamp) };
-        if (m_GpuMeter != nullptr) m_GpuMeter->EndCull(context, isRun && testedStamp != nullptr);
-        m_IsCullRan = isRun;
-        return isRun;
-    }
-
-    auto GhostInstancing::TakeBoxChecks() -> GhostBoxChecks
-    {
-        return m_Boxes.TakeChecks();
-    }
-
-    auto GhostInstancing::TakeShownBoxes() -> std::vector<GhostBoxDrawn>
-    {
-        return m_Boxes.TakeShown();
     }
 
     auto GhostInstancing::ArmVertexDump() -> void
@@ -841,10 +743,6 @@ namespace Engine::Render::DrawCapture::System
         m_Parts = GhostPartTable{};
         m_IsDumpingVertices = false;
         m_VertexParts.clear();
-        m_Boxes.Release();
-        m_Cull.Release();
-        m_IsCullBroken = false;
-        m_PyramidView = nullptr;
         m_Device = nullptr;
     }
 
@@ -1436,8 +1334,6 @@ namespace Engine::Render::DrawCapture::System
         std::uint32_t maxChunks, GhostJobList& list) -> void
     {
         list.Jobs.clear();
-        list.Boxes.clear();
-        list.Geometry.clear();
         list.Places.clear();
         list.Threads = 0;
         list.Dropped = 0;
@@ -1459,10 +1355,7 @@ namespace Engine::Render::DrawCapture::System
                 {
                     const auto count{ static_cast<std::uint32_t>((std::min)(static_cast<std::size_t>(batch), group.Slots.size() - drawn)) };
                     const std::uint32_t firstTable{ group.TableStart + static_cast<std::uint32_t>(drawn) };
-                    // The arguments of the indirect draw come from the geometry the draw had at this level: without it the job has no box and is drawn as always.
-                    const GhostCullGeometry geometry{ group.Key.Level < source.Geometry.size() ? source.Geometry[group.Key.Level] : GhostCullGeometry{} };
-                    const std::uint32_t partBox{ geometry.IsKnown != 0 ? source.PartBox : k_NoPartBox };
-                    const GhostJobKey id{ .FirstTable = firstTable, .MapOffset = source.MapOffset, .PartBox = partBox };
+                    const std::uint64_t id{ (static_cast<std::uint64_t>(firstTable) << 32) | source.MapOffset };
                     if (list.Places.contains(id)) continue;
 
                     // The window of the batch (4096 float4) has to fit in the chunk.
@@ -1480,9 +1373,7 @@ namespace Engine::Render::DrawCapture::System
                     std::uint32_t& used{ list.ChunkFloat4s.back() };
                     list.Jobs.push_back(GhostRowJob{ .ThreadStart = list.Threads, .OutFloat4 = chunk * chunkFloat4s + used, .Members = count, .Rows = source.Rows,
                         .Step = source.Step, .FirstTable = firstTable, .MapOffset = source.MapOffset, .FixedOffset = source.FixedOffset });
-                    list.Boxes.push_back(partBox);
-                    list.Geometry.push_back(geometry);
-                    list.Places.emplace(id, GhostJobPlace{ .Chunk = chunk, .First = used, .Job = static_cast<std::uint32_t>(list.Jobs.size() - 1) });
+                    list.Places.emplace(id, GhostJobPlace{ .Chunk = chunk, .First = used });
                     list.Threads += count * source.Step;
                     used += static_cast<std::uint32_t>(AlignUp(static_cast<std::size_t>(count) * source.Step, k_ConstantAlignmentFloat4s));
                 }
@@ -1492,9 +1383,9 @@ namespace Engine::Render::DrawCapture::System
         if (list.Jobs.empty()) list.ChunkFloat4s.clear();
     }
 
-    auto GhostInstancing::FindJob(const GhostJobList& list, std::uint32_t firstTable, std::uint32_t mapOffset, std::uint32_t partBox) -> const GhostJobPlace*
+    auto GhostInstancing::FindJob(const GhostJobList& list, std::uint32_t firstTable, std::uint32_t mapOffset) -> const GhostJobPlace*
     {
-        const auto found{ list.Places.find(GhostJobKey{ .FirstTable = firstTable, .MapOffset = mapOffset, .PartBox = partBox }) };
+        const auto found{ list.Places.find((static_cast<std::uint64_t>(firstTable) << 32) | mapOffset) };
         return found == list.Places.end() ? nullptr : &found->second;
     }
 
@@ -1556,13 +1447,10 @@ namespace Engine::Render::DrawCapture::System
     {
         m_IsFrameReady = false;
         m_FrameList.Jobs.clear();
-        m_FrameList.Boxes.clear();
-        m_FrameList.Geometry.clear();
         m_FrameList.Places.clear();
         m_FrameList.ChunkFloat4s.clear();
         m_FrameList.Threads = 0;
         m_FrameList.Dropped = 0;
-        m_IsCullRan = false;
         if (!plan.IsInstancing || context == nullptr) return;
 
         const auto start{ std::chrono::steady_clock::now() };
@@ -1596,8 +1484,7 @@ namespace Engine::Render::DrawCapture::System
         {
             if (entry.LastFrame + k_MapRecentFrames < m_FrameSerial) continue;
 
-            sources[key.DefinitionTag].push_back(GhostJobSource{ .MapOffset = entry.Offset, .Rows = entry.Rows, .Step = entry.Step, .FixedOffset = entry.FixedOffset,
-                .PartBox = m_IsCulling && entry.IsBoxResolved ? entry.PartBox : k_NoPartBox, .Geometry = entry.Geometry });
+            sources[key.DefinitionTag].push_back(GhostJobSource{ .MapOffset = entry.Offset, .Rows = entry.Rows, .Step = entry.Step, .FixedOffset = entry.FixedOffset });
         }
         GhostInstancing::BuildJobList(plan, sources, k_FrameChunkFloat4s, k_MaxFrameChunks, m_FrameList);
 
@@ -1608,40 +1495,13 @@ namespace Engine::Render::DrawCapture::System
             {
                 ID3D11ShaderResourceView* const paletteView{ m_IsPaletteCopied ? m_PaletteVideoView.Get() : m_PaletteView.Get() };
                 const std::array<ID3D11ShaderResourceView*, k_RowShaderViews> views{ paletteView, m_TableView.Get(), m_MapView.Get(), m_JobView.Get() };
-                const auto cullStart{ std::chrono::steady_clock::now() };
-                if (m_IsCulling && !this->RunCull(context, device.Get(), views))
-                {
-                    // The culling cannot be done: it stays off and the frame is built on the CPU as it was.
-                    m_IsCullBroken = true;
-                    m_FrameList.Jobs.clear();
-                    m_FrameList.Boxes.clear();
-                    m_FrameList.Geometry.clear();
-                    m_FrameList.Places.clear();
-                    m_FrameList.ChunkFloat4s.clear();
-                    m_FrameList.Threads = 0;
-                    if (m_Warnings.size() < k_MaxInstanceNotes) m_Warnings.push_back("the culling of the parts on the GPU could not be done, it is off until the device changes");
-                    return;
-                }
-                if (m_IsCullRan)
-                {
-                    // The CPU cost of listing and launching the culling (it is inside the time of the jobs).
-                    ++m_CullStats.Frames;
-                    m_CullStats.Milliseconds += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - cullStart).count();
-                    m_CullStats.Jobs += m_FrameList.Jobs.size();
-                    m_CullStats.CulledJobs += static_cast<std::uint64_t>(std::ranges::count_if(m_FrameList.Boxes, [](std::uint32_t box) { return box != k_NoPartBox; }));
-                }
-                const std::array<ID3D11ShaderResourceView*, k_RowShaderViewsCulled> culledViews{ views[0], views[1], views[2], views[3], m_Cull.GetSlotsView(), m_CullJobView.Get() };
-                isBuilt = this->RunRows(context, device.Get(), m_IsCullRan ? std::span<ID3D11ShaderResourceView* const>{ culledViews } : std::span<ID3D11ShaderResourceView* const>{ views },
-                    static_cast<std::uint32_t>(m_FrameList.Jobs.size()), m_FrameList.Threads, m_FrameList.ChunkFloat4s);
-                if (!isBuilt && m_IsCullRan) m_IsCullBroken = true;
+                isBuilt = this->RunRows(context, device.Get(), views, static_cast<std::uint32_t>(m_FrameList.Jobs.size()), m_FrameList.Threads, m_FrameList.ChunkFloat4s);
                 if (isBuilt && m_GpuMeter != nullptr) m_GpuMeter->MarkRowsBuilt(context);
             }
 
             if (!isBuilt)
             {
                 m_FrameList.Jobs.clear();
-                m_FrameList.Boxes.clear();
-                m_FrameList.Geometry.clear();
                 m_FrameList.Places.clear();
                 m_FrameList.ChunkFloat4s.clear();
                 m_FrameList.Threads = 0;
@@ -1819,10 +1679,6 @@ namespace Engine::Render::DrawCapture::System
     auto GhostInstancing::ReleaseGpu() -> void
     {
         m_RowShader.Reset();
-        m_CullRowShader.Reset();
-        m_GeometryBuffer.Reset();
-        m_GeometryView.Reset();
-        m_GeometryCapacity = 0;
         m_FrameConstants.Reset();
         m_OutBuffer.Reset();
         m_OutView.Reset();
@@ -1847,12 +1703,6 @@ namespace Engine::Render::DrawCapture::System
         m_JobBuffer.Reset();
         m_JobView.Reset();
         m_JobCapacity = 0;
-        m_BoxBuffer.Reset();
-        m_BoxView.Reset();
-        m_BoxCapacity = 0;
-        m_CullJobBuffer.Reset();
-        m_CullJobView.Reset();
-        m_CullJobCapacity = 0;
         m_Maps.clear();
         m_MapData.clear();
         m_MapContents.clear();
@@ -2048,21 +1898,7 @@ namespace Engine::Render::DrawCapture::System
     auto GhostInstancing::RunRows(ID3D11DeviceContext* context, ID3D11Device* device, std::span<ID3D11ShaderResourceView* const> views, std::uint32_t jobs, std::uint32_t threads,
         std::span<const std::uint32_t> chunkFloat4s) -> bool
     {
-        const bool isCulled{ views.size() == k_RowShaderViewsCulled };
-        if (jobs == 0 || threads == 0 || chunkFloat4s.empty() || (views.size() != k_RowShaderViews && !isCulled)) return false;
-
-        // The variant that reads the slots of the culling is made the first time it is wanted (the other is the one of always).
-        if (isCulled && m_CullRowShader == nullptr)
-        {
-            const std::array<D3D_SHADER_MACRO, 2> macros{ D3D_SHADER_MACRO{ "CULLED", "1" }, D3D_SHADER_MACRO{ nullptr, nullptr } };
-            ComPtr<ID3DBlob> code{};
-            if (FAILED(D3DCompile(k_RowShaderSource, std::strlen(k_RowShaderSource), nullptr, macros.data(), nullptr, "CSMain", "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, code.GetAddressOf(), nullptr)) || code == nullptr
-                || FAILED(device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, m_CullRowShader.GetAddressOf())))
-            {
-                m_CullRowShader.Reset();
-                return false;
-            }
-        }
+        if (jobs == 0 || threads == 0 || chunkFloat4s.empty() || views.size() != k_RowShaderViews) return false;
 
         const std::uint64_t outFloat4s{ static_cast<std::uint64_t>(chunkFloat4s.size() - 1) * k_FrameChunkFloat4s + chunkFloat4s.back() };
         if (!this->EnsureOutput(device, outFloat4s * k_Float4Bytes)) return false;
@@ -2081,17 +1917,16 @@ namespace Engine::Render::DrawCapture::System
         context->CSGetShader(savedShader.GetAddressOf(), nullptr, nullptr);
         ComPtr<ID3D11Buffer> savedConstants{};
         context->CSGetConstantBuffers(0, 1, savedConstants.GetAddressOf());
-        std::array<ID3D11ShaderResourceView*, k_RowShaderViewsCulled> savedViews{};
-        const auto viewCount{ static_cast<UINT>(views.size()) };
-        context->CSGetShaderResources(0, viewCount, savedViews.data());
+        std::array<ID3D11ShaderResourceView*, k_RowShaderViews> savedViews{};
+        context->CSGetShaderResources(0, k_RowShaderViews, savedViews.data());
         ComPtr<ID3D11UnorderedAccessView> savedUnordered{};
         context->CSGetUnorderedAccessViews(0, 1, savedUnordered.GetAddressOf());
 
         ID3D11Buffer* frameConstants{ m_FrameConstants.Get() };
         ID3D11UnorderedAccessView* unordered{ m_OutView.Get() };
-        context->CSSetShader(isCulled ? m_CullRowShader.Get() : m_RowShader.Get(), nullptr, 0);
+        context->CSSetShader(m_RowShader.Get(), nullptr, 0);
         context->CSSetConstantBuffers(0, 1, &frameConstants);
-        context->CSSetShaderResources(0, viewCount, views.data());
+        context->CSSetShaderResources(0, k_RowShaderViews, views.data());
         context->CSSetUnorderedAccessViews(0, 1, &unordered, nullptr);
         context->Dispatch(groupsX, (groups + groupsX - 1) / groupsX, 1);
 
@@ -2101,7 +1936,7 @@ namespace Engine::Render::DrawCapture::System
         context->CSSetUnorderedAccessViews(0, 1, &noUnordered, nullptr);
         ID3D11UnorderedAccessView* restoredUnordered{ savedUnordered.Get() };
         context->CSSetUnorderedAccessViews(0, 1, &restoredUnordered, &keepCount);
-        context->CSSetShaderResources(0, viewCount, savedViews.data());
+        context->CSSetShaderResources(0, k_RowShaderViews, savedViews.data());
         for (ID3D11ShaderResourceView* view : savedViews)
         {
             if (view != nullptr) view->Release();
@@ -2296,12 +2131,10 @@ namespace Engine::Render::DrawCapture::System
             if (mapEntry != nullptr) mapEntry->DrawIndex = drawIndex;
         }
         if (mapEntry != nullptr) mapEntry->LastFrame = m_FrameSerial;
-        // The box the jobs of the frame were made for (the one the entry had when the frame was prepared, it can be found only after this draw).
-        const std::uint32_t jobBox{ mapEntry != nullptr ? this->GetJobBox(*mapEntry, m_Level) : k_NoPartBox };
         bool isServed{ isGpuReady && mapEntry != nullptr };
         for (std::size_t batchFirst{ 0 }; isServed && batchFirst < m_Members.size(); batchFirst += batch)
         {
-            isServed = GhostInstancing::FindJob(m_FrameList, m_Members[batchFirst].TableIndex, mapEntry->Offset, jobBox) != nullptr;
+            isServed = GhostInstancing::FindJob(m_FrameList, m_Members[batchFirst].TableIndex, mapEntry->Offset) != nullptr;
         }
 
         if (isServed) ++m_Counts.ServedDraws;
@@ -2336,7 +2169,7 @@ namespace Engine::Render::DrawCapture::System
             if (isServed)
             {
                 // The window of the batch is already built in its chunk.
-                const GhostJobPlace* place{ GhostInstancing::FindJob(m_FrameList, m_Members[drawn].TableIndex, mapEntry->Offset, jobBox) };
+                const GhostJobPlace* place{ GhostInstancing::FindJob(m_FrameList, m_Members[drawn].TableIndex, mapEntry->Offset) };
                 ring = m_Chunks[place->Chunk].Get();
                 first = place->First;
             }
@@ -2380,26 +2213,7 @@ namespace Engine::Render::DrawCapture::System
             UINT window{ k_InstancePaletteFloat4s };
             context1->VSSetConstantBuffers1(k_PaletteSlot, 1, &ring, &first, &window);
             context->VSSetShader(variant.Shader, nullptr, 0);
-            // A job with a box is drawn with the arguments the culling wrote (the instances are the visible members). If the geometry of the draw is not the one they were written
-            // with (rare) the CPU writes them again first.
-            const GhostJobPlace* place{ isServed && jobBox != k_NoPartBox ? GhostInstancing::FindJob(m_FrameList, m_Members[drawn].TableIndex, mapEntry->Offset, jobBox) : nullptr };
-            if (m_IsCullRan && place != nullptr && place->Job < m_FrameList.Geometry.size() && m_Cull.GetArgs() != nullptr)
-            {
-                const GhostCullGeometry now{ lodDraw ? GhostCullGeometry{ .IndexCount = lodDraw->Count, .StartIndex = 0, .BaseVertex = baseVertex, .IsKnown = 1 }
-                    : GhostCullGeometry{ .IndexCount = indexCount, .StartIndex = startIndex, .BaseVertex = baseVertex, .IsKnown = 1 } };
-                if (!(now == m_FrameList.Geometry[place->Job]))
-                {
-                    m_Cull.PatchArgs(context, place->Job, now);
-                    m_FrameList.Geometry[place->Job] = now;
-                    ++m_CullStats.PatchedBatches;
-                }
-                ++m_CullStats.IndirectBatches;
-                ID3D11Buffer* args{ m_Cull.GetArgs() };
-                const UINT argsAt{ place->Job * 20u };
-                if (lodDraw) GhostLod::DrawWith(context, *lodDraw, [&](UINT) { context->DrawIndexedInstancedIndirect(args, argsAt); });
-                else context->DrawIndexedInstancedIndirect(args, argsAt);
-            }
-            else if (lodDraw)
+            if (lodDraw)
             {
                 GhostLod::DrawWith(context, *lodDraw, [&](UINT lodCount) { context->DrawIndexedInstanced(lodCount, count, 0, baseVertex, 0); });
             }
@@ -2425,30 +2239,6 @@ namespace Engine::Render::DrawCapture::System
         context->VSSetConstantBuffers(k_PaletteSlot, 1, &engineBuffer);
         if (m_IsCountingParts && drawn > 0) this->CountPart(context, shader.Get(), indexCount, startIndex, baseVertex, lodDraw, drawn, match.Rows);
         if (m_IsDumpingVertices && drawn > 0) this->DumpPart(context, shader.Get(), indexCount, startIndex, baseVertex, drawn);
-        const GhostBoxDraw boxDraw{ .DefinitionTag = m_Tag, .StartIndex = startIndex, .IndexCount = indexCount, .BaseVertex = baseVertex, .Pass = m_Pass,
-            .Members = m_Members, .RowBytes = static_cast<std::uint32_t>(constants->size()) };
-        // The box of the part of a draw of the frame is looked for once per map (its first draw). The jobs of the next frames are per box.
-        if (m_IsCulling && mapEntry != nullptr && !mapEntry->IsBoxResolved && drawn > 0)
-        {
-            mapEntry->PartBox = m_Boxes.GetBoxOffset(context, boxDraw);
-            mapEntry->IsBoxResolved = true;
-        }
-        // The geometry this draw had at this level: what the culling writes the arguments of the next frames with.
-        if (m_IsCulling && mapEntry != nullptr && drawn > 0 && m_Level < mapEntry->Geometry.size())
-        {
-            mapEntry->Geometry[m_Level] = lodDraw ? GhostCullGeometry{ .IndexCount = lodDraw->Count, .StartIndex = 0, .BaseVertex = baseVertex, .IsKnown = 1 }
-                : GhostCullGeometry{ .IndexCount = indexCount, .StartIndex = startIndex, .BaseVertex = baseVertex, .IsKnown = 1 };
-        }
-        if (m_Boxes.IsActive() && drawn > 0)
-        {
-            // The rows of the draw of an object of the group: the first object's constants, the others built from their palette as the instanced draw does.
-            m_Boxes.OnDraw(context, boxDraw, [&](std::size_t member, std::span<std::uint8_t> rows)
-                {
-                    const std::vector<std::uint8_t>* palette{ member == 0 ? nullptr : this->GetMemberPalette(m_Members[member]) };
-                    if (palette == nullptr) std::memcpy(rows.data(), constants->data(), (std::min)(rows.size(), constants->size()));
-                    else GhostInstancing::BuildMemberRows(*constants, match, *palette, rows);
-                });
-        }
         ++m_Counts.InstancedDraws;
         return true;
     }
