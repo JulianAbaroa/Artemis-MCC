@@ -1159,6 +1159,12 @@ namespace DevTools::Workbench::Viewer::System
             "Off by default. Not saved.");
         ImGui::TextDisabled("behind the depth last frame: %u", status.OccludedObjects);
 
+        bool isCullingGhostParts{ m_EntryInjectionStore.IsCullingGhostParts() };
+        if (ImGui::Checkbox("Leave ghost parts behind the depth out on the GPU", &isCullingGhostParts)) m_EntryInjectionStore.SetCullingGhostParts(isCullingGhostParts);
+        StatusGuiService::ShowTooltip("The box of each part of a ghost object (an arm, a leg) is tested on the GPU against the view and the depth of the frame before. "
+            "A part that is not seen is not drawn. A part that shows up from behind something can come a frame late. It needs the instancing, and an object drawn on its own "
+            "is never tested. Off by default. Not saved.");
+
         bool isUsingGhostLod{ m_EntryInjectionStore.IsUsingGhostLod() };
         if (ImGui::Checkbox("Simplified meshes for far ghosts (own LOD)", &isUsingGhostLod)) m_EntryInjectionStore.SetUsingGhostLod(isUsingGhostLod);
         StatusGuiService::ShowTooltip("The engine draws a spartan with all its triangles at any distance. On, each ghost object is drawn over the same vertices "

@@ -555,6 +555,9 @@
     <ClCompile Include="Engine\GhostPartBoxTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Engine\GhostPartCullTests.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Engine\GhostOcclusionTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>

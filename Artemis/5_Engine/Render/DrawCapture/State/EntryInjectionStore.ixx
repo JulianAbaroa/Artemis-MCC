@@ -78,6 +78,10 @@ export namespace Engine::Render::DrawCapture::State
         auto SetOccludingGhosts(bool isOccludingGhosts) -> void;
         auto IsOccludingGhosts() const -> bool;
 
+        // Leaves out the parts of the ghost objects behind the depth of the frame before or out of the view, on the GPU (GR9b). Off by default, not saved.
+        auto SetCullingGhostParts(bool isCullingGhostParts) -> void;
+        auto IsCullingGhostParts() const -> bool;
+
         // The size in wu of the cells of the groups (0 puts every object of a definition and team in one group, whatever its place). Clamped to 0 to 1000.
         auto SetInstanceCellSize(float size) -> void;
         auto GetInstanceCellSize() const -> float;
@@ -133,6 +137,7 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<bool> m_IsOneBoneSkinning{ false };
         std::atomic<bool> m_IsSkippingUnseenGhosts{ true };
         std::atomic<bool> m_IsOccludingGhosts{ false };
+        std::atomic<bool> m_IsCullingGhostParts{ false };
         std::atomic<bool> m_IsShowingPartBoxes{ false };
         std::atomic<float> m_InstanceCellSize{ k_InstanceCellSize };
         std::atomic<float> m_LodMaxPixels{ GhostLodLimits{}.MaxPixels };

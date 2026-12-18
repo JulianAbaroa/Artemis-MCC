@@ -7,6 +7,7 @@ export module Engine.Render.DrawCapture.System:GhostPartBox;
 
 import :GhostLod;
 import :GhostVertexDump;
+import :GhostPartCull;
 
 import Common.Math.Type;
 import Engine.Render.DrawCapture.Type;
@@ -82,6 +83,16 @@ export namespace Engine::Render::DrawCapture::System
         // keeps the boxes of the nearest objects for the Viewer (albedo pass only).
         auto OnDraw(ID3D11DeviceContext* context, const GhostBoxDraw& draw, const RowsFunction& rows) -> void;
 
+        // GR9b: finds or makes the box of the part of a draw (as OnDraw does, whether or not anything is asked of it) and puts it in the table of the GPU.
+        // return: Where the box is in the table (GhostPartCull), k_NoPartBox when the part has none.
+        auto GetBoxOffset(ID3D11DeviceContext* context, const GhostBoxDraw& draw) -> std::uint32_t;
+
+        // return: The table of the boxes of the GPU (see GhostPartCull::PackBox).
+        auto GetTable() const -> std::span<const std::uint8_t>;
+
+        // return: Whether the table grew since the last call. Forgets it.
+        auto TakeIsTableDirty() -> bool;
+
         // return: What the checks saw since the last call. Forgets it (and the parts seen in the window).
         auto TakeChecks() -> GhostBoxChecks;
 
@@ -103,6 +114,9 @@ export namespace Engine::Render::DrawCapture::System
         GhostBoxChecks m_Checks{};
         std::vector<GhostBoxDrawn> m_Shown{};
         std::uint64_t m_KeptBytes{ 0 };
+        std::vector<std::uint8_t> m_Table{};
+        bool m_IsTableDirty{ false };
+        GhostPartBoxEntry m_Capped{ .Refusal = PartBoxRefusal::Capped };
         bool m_IsChecking{ false };
         bool m_IsShowing{ false };
         Vec3 m_Eye{};
@@ -114,6 +128,9 @@ export namespace Engine::Render::DrawCapture::System
 
         // return: The box of the part read from the GPU state of the draw (just made, the engine's bindings back in place).
         auto Read(ID3D11DeviceContext* context, const GhostBoxDraw& draw, ID3D11Buffer* vertexBuffer, std::uint32_t stride, std::uint32_t vertexOffset) -> GhostPartBoxEntry;
+
+        // return: The entry of the part of the draw, made (and its box put in the table) the first time, and its key. With the cache full, an entry with no box.
+        auto Lookup(ID3D11DeviceContext* context, const GhostBoxDraw& draw, GhostPartBoxKey& key) -> GhostPartBoxEntry&;
 
         // return: A number from 0 to count - 1 (xorshift, no two checks pick the same objects).
         auto Pick(std::uint32_t count) -> std::uint32_t;

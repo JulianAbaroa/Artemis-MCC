@@ -1861,7 +1861,7 @@ namespace Engine::Render::DrawCapture::System
 
         // R3 GPU: the depth the ghosts were colored with is taken once per frame for the occlusion of the frames after it (inside the time of the pass, which
         // counts its copy and its dispatch).
-        if (injectionPass == InjectionPass::Color && this->IsRenderThread() && m_Store.IsOccludingGhosts() && m_OcclusionFrame != m_Frame)
+        if (injectionPass == InjectionPass::Color && this->IsRenderThread() && (m_Store.IsOccludingGhosts() || m_Store.IsCullingGhostParts()) && m_OcclusionFrame != m_Frame)
         {
             m_OcclusionFrame = m_Frame;
             const std::optional<GameCamera> occlusionCamera{ m_GameCamera.Read() };
@@ -1986,6 +1986,13 @@ namespace Engine::Render::DrawCapture::System
             m_GhostInstancing.SetOneBone(m_Store.IsOneBoneSkinning());
             m_GhostInstancing.SetCountingParts(m_Store.IsLoggingTimings());
             m_GhostInstancing.ConfigureBoxes(m_Store.IsLoggingTimings(), m_Store.IsShowingPartBoxes(), camera ? camera->Position : Vec3{});
+            m_GhostOcclusion.SetBuildingPyramid(m_Store.IsCullingGhostParts());
+            m_GhostInstancing.ConfigureCulling(m_Store.IsCullingGhostParts(), camera, m_GhostOcclusion.GetPyramid(), m_Frame);
+            if (m_GhostInstancing.IsCullBroken() && m_Store.IsCullingGhostParts())
+            {
+                m_Store.SetCullingGhostParts(false);
+                m_Log.Message("[EntryInjectionService] ERROR: The culling of the ghost parts on the GPU failed and was turned off.");
+            }
             if (m_Store.TakeVertexDumpRequest())
             {
                 m_GhostInstancing.ArmVertexDump();

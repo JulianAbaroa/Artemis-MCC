@@ -12,6 +12,7 @@ export import :GhostLod;
 export import :GhostVertexDump;
 export import :GhostPartBox;
 export import :GhostHiZ;
+export import :GhostPartCull;
 export import :GhostInstancing;
 export import :GhostOcclusion;
 export import :InjectionService;

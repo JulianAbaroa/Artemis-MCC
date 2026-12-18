@@ -727,6 +727,34 @@ TEST(GhostInstancingTests, DrawsWithTheSameMapShareAJobAndTheChunksHoldTheWindow
     ASSERT_EQ(list.ChunkFloat4s.size(), 1u);
 }
 
+TEST(GhostInstancingTests, DrawsWithTheSameMapAndOtherPartsDoNotShareAJobAndEachJobKeepsItsBox)
+{
+    GhostFramePlan plan{};
+    plan.IsInstancing = true;
+    plan.Slots = { MakePlanSlot(0, true, true, 0xA, 0, 0), MakePlanSlot(1, true, true, 0xA, 0, 0) };
+    GhostInstancing::BuildPlan(plan, [](std::uint32_t) { return InstanceTagState::Works; });
+    plan.Groups[0].TableStart = 0;
+
+    // The same map for three parts: two boxes and one with none, and the albedo and the color of the first box (one job).
+    std::unordered_map<std::uint32_t, std::vector<GhostJobSource>> sources{};
+    const GhostJobSource first{ .MapOffset = 64, .Rows = 9, .Step = 30, .FixedOffset = 48, .PartBox = 16 };
+    sources[0xA] = { first, first, GhostJobSource{ .MapOffset = 64, .Rows = 9, .Step = 30, .FixedOffset = 48, .PartBox = 80 },
+        GhostJobSource{ .MapOffset = 64, .Rows = 9, .Step = 30, .FixedOffset = 48 } };
+
+    GhostJobList list{};
+    GhostInstancing::BuildJobList(plan, sources, 1u << 20, 2, list);
+    ASSERT_EQ(list.Jobs.size(), 3u);
+    ASSERT_EQ(list.Boxes.size(), 3u);
+    EXPECT_EQ(list.Boxes[0], 16u);
+    EXPECT_EQ(list.Boxes[1], 80u);
+    EXPECT_EQ(list.Boxes[2], Engine::Render::DrawCapture::Type::k_NoPartBox);
+    ASSERT_NE(GhostInstancing::FindJob(list, 0, 64, 16), nullptr);
+    ASSERT_NE(GhostInstancing::FindJob(list, 0, 64, 80), nullptr);
+    ASSERT_NE(GhostInstancing::FindJob(list, 0, 64), nullptr);
+    EXPECT_NE(GhostInstancing::FindJob(list, 0, 64, 16)->First, GhostInstancing::FindJob(list, 0, 64, 80)->First);
+    EXPECT_EQ(GhostInstancing::FindJob(list, 0, 64, 96), nullptr);
+}
+
 TEST(GhostInstancingTests, TheShaderFindsItsJobByThreadAndBuildsTheRowsOfEachDrawByteForByte)
 {
     // Two draws of one group (different rows and sizes) in one buffer of maps, two jobs, one dispatch.

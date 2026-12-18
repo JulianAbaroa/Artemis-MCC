@@ -8,8 +8,11 @@ export module Engine.Render.DrawCapture.System:GhostInstancing;
 import :GhostLod;
 import :GhostVertexDump;
 import :GhostPartBox;
+import :GhostHiZ;
+import :GhostPartCull;
 
 import Common.Math.Type;
+import Engine.Base.Memory.Type;
 import Engine.Render.DrawCapture.Type;
 import std;
 
@@ -17,6 +20,7 @@ namespace
 {
     using Engine::Render::DrawCapture::Type::k_GhostPartOtherPass;
     using Engine::Render::DrawCapture::Type::k_MaxCapturedPalettes;
+    using Engine::Render::DrawCapture::Type::k_NoPartBox;
 }
 
 export namespace Engine::Render::DrawCapture::System
@@ -83,6 +87,9 @@ export namespace Engine::Render::DrawCapture::System
         using GhostPartKey = Engine::Render::DrawCapture::Type::GhostPartKey;
         using GhostPartTable = Engine::Render::DrawCapture::Type::GhostPartTable;
         using GhostVertexPart = Engine::Render::DrawCapture::Type::GhostVertexPart;
+        using GameCamera = Engine::Base::Memory::Type::GameCamera::GameCamera;
+        using GhostCullJob = Engine::Render::DrawCapture::Type::GhostCullJob;
+        using GhostCullView = Engine::Render::DrawCapture::Type::GhostCullView;
         using GhostBoxChecks = Engine::Render::DrawCapture::Type::GhostBoxChecks;
         using GhostBoxDraw = Engine::Render::DrawCapture::Type::GhostBoxDraw;
         using GhostBoxDrawn = Engine::Render::DrawCapture::Type::GhostBoxDrawn;
@@ -160,6 +167,14 @@ export namespace Engine::Render::DrawCapture::System
 
         // return: What the checks of the boxes saw since the last call (GhostPartBoxes::DescribeChecks says it). Forgets it.
         auto TakeBoxChecks() -> Engine::Render::DrawCapture::Type::GhostBoxChecks;
+
+        // GR9b: turns the culling of the parts on the GPU on or off for the frame, with the camera of the frame, the pyramid of the depth of the frames before and the frame.
+        // With it on, every instanced draw looks for the box of its part, its jobs are per part, and the dispatch of the culling runs before the one of the rows. Without a
+        // camera it is off. The pyramid is read when the frame is prepared and must live until then.
+        auto ConfigureCulling(bool isCulling, const std::optional<GameCamera>& camera, const GhostHiZ& pyramid, std::uint32_t frame) -> void;
+
+        // return: Whether the culling failed (a resource or the shader) and stays off until Release. The draws go on as they were.
+        auto IsCullBroken() const -> bool;
 
         // return: The boxes kept for the Viewer since the last call. Forgets them.
         auto TakeShownBoxes() -> std::vector<Engine::Render::DrawCapture::Type::GhostBoxDrawn>;
@@ -276,7 +291,7 @@ export namespace Engine::Render::DrawCapture::System
             std::uint32_t maxChunks, GhostJobList& list) -> void;
 
         // return: The place of the job of a batch (its first table index and the offset of the map of the draw), or nothing.
-        static auto FindJob(const GhostJobList& list, std::uint32_t firstTable, std::uint32_t mapOffset) -> const GhostJobPlace*;
+        static auto FindJob(const GhostJobList& list, std::uint32_t firstTable, std::uint32_t mapOffset, std::uint32_t partBox = k_NoPartBox) -> const GhostJobPlace*;
 
         // return: The job a thread of the dispatch belongs to (the last one that starts at or before it), as the shader looks it up. jobs may not be empty.
         static auto FindJobIndex(std::span<const GhostRowJob> jobs, std::uint32_t thread) -> std::size_t;
@@ -308,6 +323,20 @@ export namespace Engine::Render::DrawCapture::System
         bool m_IsCountingParts{ false };
         // GR9a: whether the dump of the vertex format is asked for, and the parts read for it.
         GhostPartBoxes m_Boxes{};
+        // GR9b: the culling of the parts. Whether it is on for the frame, whether it failed, the view of the frame, the view of the pyramid of the depth (not owned), the
+        // boxes of the parts and the jobs of the culling on the GPU, and the jobs of the culling of the frame.
+        GhostPartCull m_Cull{};
+        bool m_IsCulling{ false };
+        bool m_IsCullBroken{ false };
+        GhostCullView m_CullView{};
+        ID3D11ShaderResourceView* m_PyramidView{ nullptr };
+        Microsoft::WRL::ComPtr<ID3D11Buffer> m_BoxBuffer{};
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_BoxView{};
+        std::uint32_t m_BoxCapacity{ 0 };
+        Microsoft::WRL::ComPtr<ID3D11Buffer> m_CullJobBuffer{};
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_CullJobView{};
+        std::uint32_t m_CullJobCapacity{ 0 };
+        std::vector<GhostCullJob> m_CullJobs{};
         bool m_IsDumpingVertices{ false };
         std::vector<GhostVertexPart> m_VertexParts{};
         GhostPartTable m_Parts{};
@@ -398,6 +427,14 @@ export namespace Engine::Render::DrawCapture::System
 
         // Writes the jobs of the frame and, when it changed, the data of the maps into their buffers (made larger when they do not fit).
         auto UploadJobs(ID3D11DeviceContext* context, ID3D11Device* device) -> bool;
+
+        // Tests the members of the jobs of the frame against the view and the depth with one dispatch (GR9b). The compute state of the engine is put back.
+        // param views: The palettes, the table, the maps and the jobs of the rows, in the order of the shader.
+        // return: Whether it could be done.
+        auto RunCull(ID3D11DeviceContext* context, ID3D11Device* device, std::span<ID3D11ShaderResourceView* const> views) -> bool;
+
+        // return: The box a job of this draw is made for: the one of its part with the culling on, none otherwise (so the jobs are as before).
+        auto GetJobBox(const GhostMapEntry& entry) const -> std::uint32_t;
 
         // Makes the output buffer and the chunks the dispatch needs.
         auto EnsureOutput(ID3D11Device* device, std::uint64_t bytes) -> bool;

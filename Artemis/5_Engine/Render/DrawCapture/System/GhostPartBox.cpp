@@ -467,18 +467,9 @@ namespace Engine::Render::DrawCapture::System
     {
         if (!this->IsActive() || draw.Members.empty() || draw.RowBytes == 0) return;
 
-        ComPtr<ID3D11Buffer> vertexBuffer{};
-        UINT stride{ 0 };
-        UINT vertexOffset{ 0 };
-        context->IAGetVertexBuffers(0, 1, vertexBuffer.GetAddressOf(), &stride, &vertexOffset);
-        const GhostPartBoxKey key{ .DefinitionTag = draw.DefinitionTag, .StartIndex = draw.StartIndex, .IndexCount = draw.IndexCount, .BaseVertex = draw.BaseVertex,
-            .VertexBuffer = reinterpret_cast<std::uintptr_t>(vertexBuffer.Get()), .VertexOffset = vertexOffset };
-
         // A part is read once. With the cache full the part is only counted (and has no box).
-        const GhostPartBoxEntry capped{ .Refusal = PartBoxRefusal::Capped };
-        auto found{ m_Entries.find(key) };
-        if (found == m_Entries.end() && m_Entries.size() < k_MaxPartBoxes) found = m_Entries.emplace(key, this->Read(context, draw, vertexBuffer.Get(), stride, vertexOffset)).first;
-        const GhostPartBoxEntry& entry{ found != m_Entries.end() ? found->second : capped };
+        GhostPartBoxKey key{};
+        const GhostPartBoxEntry& entry{ this->Lookup(context, draw, key) };
 
         // The window: each part is counted once, and checked once with a few objects.
         const auto [window, isNew] = m_Window.try_emplace(key);
@@ -539,6 +530,44 @@ namespace Engine::Render::DrawCapture::System
         }
     }
 
+    auto GhostPartBoxes::Lookup(ID3D11DeviceContext* context, const GhostBoxDraw& draw, GhostPartBoxKey& key) -> GhostPartBoxEntry&
+    {
+        ComPtr<ID3D11Buffer> vertexBuffer{};
+        UINT stride{ 0 };
+        UINT vertexOffset{ 0 };
+        context->IAGetVertexBuffers(0, 1, vertexBuffer.GetAddressOf(), &stride, &vertexOffset);
+        key = GhostPartBoxKey{ .DefinitionTag = draw.DefinitionTag, .StartIndex = draw.StartIndex, .IndexCount = draw.IndexCount, .BaseVertex = draw.BaseVertex,
+            .VertexBuffer = reinterpret_cast<std::uintptr_t>(vertexBuffer.Get()), .VertexOffset = vertexOffset };
+
+        auto found{ m_Entries.find(key) };
+        if (found == m_Entries.end() && m_Entries.size() < k_MaxPartBoxes)
+        {
+            found = m_Entries.emplace(key, this->Read(context, draw, vertexBuffer.Get(), stride, vertexOffset)).first;
+            if (found->second.Refusal == PartBoxRefusal::None)
+            {
+                found->second.TableOffset = GhostPartCull::PackBox(m_Table, found->second.Box);
+                m_IsTableDirty = true;
+            }
+        }
+        return found != m_Entries.end() ? found->second : m_Capped;
+    }
+
+    auto GhostPartBoxes::GetBoxOffset(ID3D11DeviceContext* context, const GhostBoxDraw& draw) -> std::uint32_t
+    {
+        GhostPartBoxKey key{};
+        return this->Lookup(context, draw, key).TableOffset;
+    }
+
+    auto GhostPartBoxes::GetTable() const -> std::span<const std::uint8_t>
+    {
+        return m_Table;
+    }
+
+    auto GhostPartBoxes::TakeIsTableDirty() -> bool
+    {
+        return std::exchange(m_IsTableDirty, false);
+    }
+
     auto GhostPartBoxes::TakeChecks() -> GhostBoxChecks
     {
         m_Window.clear();
@@ -557,5 +586,7 @@ namespace Engine::Render::DrawCapture::System
         m_Checks = GhostBoxChecks{};
         m_Shown.clear();
         m_KeptBytes = 0;
+        m_Table.clear();
+        m_IsTableDirty = true;
     }
 }

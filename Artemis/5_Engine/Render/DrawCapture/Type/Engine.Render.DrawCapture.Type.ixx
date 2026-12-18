@@ -1677,10 +1677,15 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t ZeroWeights{ 0 };
     };
 
-    // What is kept of a part: its box or why it has none, and (for the check of the box in game) its vertices when they fit in k_PartBoxKeptBytes.
+    // No box of a part on the GPU: the draw, its jobs and its members are always visible.
+    inline constexpr std::uint32_t k_NoPartBox{ (std::numeric_limits<std::uint32_t>::max)() };
+
+    // What is kept of a part: its box or why it has none, and (for the check of the box in game) its vertices when they fit in k_PartBoxKeptBytes. TableOffset is where
+    // its box is in the table of the GPU (GhostPartCull), k_NoPartBox without one.
     struct GhostPartBoxEntry
     {
         PartBoxRefusal Refusal{ PartBoxRefusal::None };
+        std::uint32_t TableOffset{ k_NoPartBox };
         bool IsSkinned{ false };
         bool AreVerticesKept{ false };
         GhostPartBox Box{};
@@ -1899,6 +1904,8 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t Rows{ 0 };
         std::uint32_t Step{ 0 };
         std::uint32_t FixedOffset{ 0 };
+        // GR9b: the box of the part (k_NoPartBox when parts are not culled). Draws of the same data and of different parts do not share a job then.
+        std::uint32_t PartBox{ k_NoPartBox };
     };
 
     // Where the rows of a job are once copied: the chunk and the float4 inside it where the window of its batch starts.
@@ -1908,12 +1915,34 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t First{ 0 };
     };
 
-    // The jobs of a frame. Places are found by the first table index of the batch and the offset of the map (so draws with the same map share a job), ChunkFloat4s
+    // What a job is found by: the first table index of its batch, the offset of the map and the box of the part.
+    struct GhostJobKey
+    {
+        std::uint32_t FirstTable{ 0 };
+        std::uint32_t MapOffset{ 0 };
+        std::uint32_t PartBox{ k_NoPartBox };
+
+        auto operator==(const GhostJobKey&) const -> bool = default;
+    };
+
+    struct GhostJobKeyHash
+    {
+        auto operator()(const GhostJobKey& key) const noexcept -> std::size_t
+        {
+            std::size_t hash{ std::hash<std::uint64_t>{}((static_cast<std::uint64_t>(key.FirstTable) << 32) | key.MapOffset) };
+            hash ^= std::hash<std::uint32_t>{}(key.PartBox) + 0x9E3779B97F4A7C15ull + (hash << 6) + (hash >> 2);
+            return hash;
+        }
+    };
+
+    // The jobs of a frame. Places are found by the first table index of the batch, the offset of the map and the box of the part (so draws with the same map and part share a job), ChunkFloat4s
     // is how many float4 of each chunk are used, Threads the threads of the dispatch, Dropped the jobs that did not fit in the chunks.
     struct GhostJobList
     {
         std::vector<GhostRowJob> Jobs{};
-        std::unordered_map<std::uint64_t, GhostJobPlace> Places{};
+        // The box of the part of each job (the same order as Jobs).
+        std::vector<std::uint32_t> Boxes{};
+        std::unordered_map<GhostJobKey, GhostJobPlace, GhostJobKeyHash> Places{};
         std::vector<std::uint32_t> ChunkFloat4s{};
         std::uint32_t Threads{ 0 };
         std::uint32_t Dropped{ 0 };
@@ -1981,6 +2010,9 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t Step{ 0 };
         std::uint32_t FixedOffset{ 0 };
         std::uint32_t LastFrame{ 0 };
+        // GR9b: the box of the part of the draw (k_NoPartBox when it has none) and whether it was looked for.
+        std::uint32_t PartBox{ k_NoPartBox };
+        bool IsBoxResolved{ false };
     };
 
     // The variant of a vertex shader that reads its palette by instance, or why there is none.
@@ -2310,6 +2342,84 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t TilesWidth{ 0 };
         std::uint32_t TilesHeight{ 0 };
         std::uint32_t Levels{ 0 };
+    };
+
+    // GR9b B: the culling of the parts of the ghosts on the GPU. A box in the world is made bigger by this margin (wu) before it is tested, a box with a corner closer than
+    // the near guard (wu) along the view is always visible, one that is outside the view by less than the frustum guard (in units of the screen, -1 to 1) is too, and a
+    // pyramid older than this many frames is not used.
+    inline constexpr float k_CullMargin{ 1e-3f };
+    inline constexpr float k_CullNearGuard{ 0.05f };
+    inline constexpr float k_CullFrustumGuard{ 0.02f };
+    inline constexpr std::uint32_t k_CullMaxPyramidAge{ 4 };
+    // The views the shader of the culling reads: the four of the rows (palettes, table, maps, jobs), the boxes, the jobs of the culling and the pyramid.
+    inline constexpr std::uint32_t k_CullShaderViews{ 7 };
+    inline constexpr std::uint32_t k_CullCounters{ 5 };
+    // The size in bytes of a box record, of one of its matrices and of a job of the culling in the buffers of the GPU.
+    inline constexpr std::uint32_t k_CullRecordBytes{ 16 };
+    inline constexpr std::uint32_t k_CullMatrixBytes{ 32 };
+    inline constexpr std::uint32_t k_CullJobBytes{ 16 };
+
+    // What the test of a member of a part says: visible, visible because the part has no box (or the rows do not give it), out of the view, or behind the depth.
+    enum class GhostCullVerdict : std::uint8_t
+    {
+        Visible,
+        NoBox,
+        OutOfView,
+        BehindDepth
+    };
+
+    // What the culling needs of a frame: the camera of the frame (the view), and whether a pyramid of the depth can be used with its camera, viewport and sizes.
+    struct GhostCullView
+    {
+        Engine::Base::Memory::Type::GameCamera::GameCamera Current{};
+        bool IsHiZ{ false };
+        Engine::Base::Memory::Type::GameCamera::GameCamera Pyramid{};
+        std::array<float, 4> Viewport{};
+        std::uint32_t TilesWidth{ 0 };
+        std::uint32_t TilesHeight{ 0 };
+        std::uint32_t Levels{ 0 };
+    };
+
+    // One job of the culling (16 bytes, the order the shader reads): where its members start in the list of the visibility (one value per member, job after job), and
+    // the box of its part. It is in the same place of its table as its job of the rows.
+    struct GhostCullJob
+    {
+        std::uint32_t VisibleStart{ 0 };
+        std::uint32_t PartBox{ k_NoPartBox };
+        std::uint32_t Padding0{ 0 };
+        std::uint32_t Padding1{ 0 };
+    };
+
+    // The constants of the culling dispatch (the order of its cbuffer, 13 float4): the counts, the camera of the frame (position, right, up, forward, then M00 M11 M20
+    // M21), the camera of the pyramid the same way, its M22 M32 and viewport size, and the size of its tiles and levels.
+    struct GhostCullConstants
+    {
+        std::uint32_t Threads{ 0 };
+        std::uint32_t Jobs{ 0 };
+        std::uint32_t GroupsX{ 0 };
+        std::uint32_t UseHiZ{ 0 };
+        std::array<float, 4> CurrentPosition{};
+        std::array<float, 4> CurrentRight{};
+        std::array<float, 4> CurrentUp{};
+        std::array<float, 4> CurrentForward{};
+        std::array<float, 4> CurrentProjection{};
+        std::array<float, 4> PyramidPosition{};
+        std::array<float, 4> PyramidRight{};
+        std::array<float, 4> PyramidUp{};
+        std::array<float, 4> PyramidForward{};
+        std::array<float, 4> PyramidProjection{};
+        std::array<float, 4> PyramidDepth{};
+        std::array<std::uint32_t, 4> Tiles{};
+    };
+
+    // What the culling dispatch counted: the members tested, the ones with no box, out of the view and behind the depth, and the ones left visible (with no box too).
+    struct GhostCullCounts
+    {
+        std::uint64_t Tested{ 0 };
+        std::uint64_t NoBox{ 0 };
+        std::uint64_t OutOfView{ 0 };
+        std::uint64_t BehindDepth{ 0 };
+        std::uint64_t Visible{ 0 };
     };
 
     // One readback of the occlusion: the copy of the tiles the CPU maps, whether it waits for its frame, and the frame and viewport it was taken with.
