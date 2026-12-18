@@ -1907,10 +1907,18 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint32_t k_SkinNodeBytes{ 52 };
     inline constexpr std::uint32_t k_SkinJobBytes{ 48 };
 
+    // GR9b G2: the nodes of the members go to the GPU packed, 32 bytes each instead of 52 (PackSkinNode): the scale and the position as they are, the forward and left
+    // axes of the rotation as signed 16 bit numbers (k_SkinAxisUnit is one), the up axis made again on the GPU as forward x left. The threads of a group of the dispatch.
+    inline constexpr std::uint32_t k_SkinPackedNodeBytes{ 32 };
+    inline constexpr float k_SkinAxisUnit{ 32767.0f };
+    inline constexpr std::uint32_t k_SkinGroupThreads{ 128 };
+
     // One job of the dispatch that builds the palettes from nodes (48 bytes, the order the shader reads): the palette of one member, Bytes long, one thread per float4 of it
     // from ThreadStart, written at Destination of the buffer of the palettes. Every offset is in the source. The bytes are those of the palette of the first object (at Lead)
     // except the header of the layout (at LayoutHeader, from HeaderStart of the palette) and the Matrices after it, each one composed (ComposeSkin) from the node of the
     // member (Nodes, k_SkinNodeBytes each) and the inverse of the layout (LayoutInverses) of its node (LayoutNodes, 4 bytes per matrix).
+    // GR9b G2: only the nodes the matrices of the layout use go to the GPU, NodeCount of them, packed (k_SkinPackedNodeBytes each), and LayoutNodes and LayoutInverses
+    // count them in that order (the place of a node among the used ones, not its number in the model).
     struct GhostSkinJob
     {
         std::uint32_t ThreadStart{ 0 };
@@ -1928,12 +1936,16 @@ export namespace Engine::Render::DrawCapture::Type
     };
 
     // Where the data of a layout is in the source: its header (k_PaletteMatricesOffset bytes), the node of each matrix (4 bytes each) and its inverses (k_SkinNodeBytes each).
+    // GR9b G2: Used has the nodes the matrices use, in the order of their first matrix (the inverses are those, in that order), MatrixNodes the place in Used of the
+    // node of each matrix.
     struct GhostSkinLayoutPlace
     {
         const GhostSkinLayout* Layout{ nullptr };
         std::uint32_t Header{ 0 };
         std::uint32_t Nodes{ 0 };
         std::uint32_t Inverses{ 0 };
+        std::vector<std::uint8_t> Used{};
+        std::vector<std::uint32_t> MatrixNodes{};
     };
 
     // A palette copied as it is into the source with no entry of its own: its slot and where it goes.
@@ -1943,14 +1955,18 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t Offset{ 0 };
     };
 
-    // The constants of the dispatch that builds the palettes (16 bytes, the order of its cbuffer): the jobs, the threads, the groups along x of the grid and where the jobs
-    // are in the source.
+    // The constants of the dispatch that builds the palettes (32 bytes, the order of its cbuffer): the jobs, the threads, the groups along x of the grid, where the jobs
+    // are in the source and where the job of the first thread of each group is (GR9b G2, one word per group).
     struct GhostSkinConstants
     {
         std::uint32_t Jobs{ 0 };
         std::uint32_t Threads{ 0 };
         std::uint32_t GroupsX{ 0 };
         std::uint32_t JobsOffset{ 0 };
+        std::uint32_t GroupsOffset{ 0 };
+        std::uint32_t Padding0{ 0 };
+        std::uint32_t Padding1{ 0 };
+        std::uint32_t Padding2{ 0 };
     };
 
     // The table of the objects of the instanced groups in the order of the groups (GhostPlanGroup::TableStart is where a group starts) and where the palette of each one
@@ -1970,6 +1986,9 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<GhostSkinLayoutPlace> SkinLayouts{};
         std::vector<GhostSkinJob> SkinJobs{};
         std::vector<std::uint32_t> SkinSlots{};
+        // GR9b G2: the job of the first thread of each group of k_SkinGroupThreads threads of the dispatch, in the source from SkinGroupsOffset (after the nodes).
+        std::vector<std::uint32_t> SkinGroupJobs{};
+        std::uint32_t SkinGroupsOffset{ 0 };
         std::uint32_t RawBytes{ 0 };
         std::uint32_t SkinJobsOffset{ 0 };
         std::uint32_t SourceBytes{ 0 };

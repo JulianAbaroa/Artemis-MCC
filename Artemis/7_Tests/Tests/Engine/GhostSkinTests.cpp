@@ -685,9 +685,14 @@ TEST(GhostSkinTests, ThePalettesBuiltFromTheNodesOfTheUploadAreTheOnesTheCpuBuil
         EXPECT_EQ(job.Destination % 16u, 0u);
         EXPECT_GE(job.Destination, upload.RawBytes);
         EXPECT_EQ(job.Nodes % 16u, 0u);
+        EXPECT_EQ(job.NodeCount, 3u);
         threads += (job.Bytes + 15) / 16;
     }
     EXPECT_EQ(upload.SkinThreads, threads);
+    EXPECT_EQ(upload.SkinJobs[1].Nodes - upload.SkinJobs[0].Nodes, 3u * 32u);
+    ASSERT_EQ(upload.SkinGroupJobs.size(), 1u);
+    EXPECT_EQ(upload.SkinGroupJobs[0], 0u);
+    EXPECT_EQ(upload.SkinGroupsOffset, upload.SkinJobs[2].Nodes + 3u * 32u);
     EXPECT_EQ(upload.SkinJobs[2].Destination + (upload.SkinJobs[2].Bytes + 15) / 16 * 16, upload.TotalBytes);
 
     std::vector<std::uint8_t> source{};
@@ -704,7 +709,25 @@ TEST(GhostSkinTests, ThePalettesBuiltFromTheNodesOfTheUploadAreTheOnesTheCpuBuil
             ASSERT_TRUE(BuildMemberPalette(layout, skins[slot].Nodes, palettes[skins[slot].Lead].Bytes, skins[slot].HeaderOffset, expected)) << "slot " << slot;
         }
         ASSERT_EQ(entry.Bytes, expected.size()) << "slot " << slot;
-        EXPECT_EQ(std::memcmp(out.data() + entry.Offset, expected.data(), expected.size()), 0) << "slot " << slot;
+        if (palettes[slot].Bytes.empty())
+        {
+            // Built on the GPU from packed nodes: the words outside the matrices are the same, the floats of the matrices within the rounding of the axes.
+            const std::size_t matrices{ skins[slot].HeaderOffset + k_Header };
+            EXPECT_EQ(std::memcmp(out.data() + entry.Offset, expected.data(), matrices), 0) << "slot " << slot;
+            for (std::size_t at{ matrices }; at + 4 <= expected.size(); at += 4)
+            {
+                float built{};
+                float cpu{};
+                std::memcpy(&built, out.data() + entry.Offset + at, 4);
+                std::memcpy(&cpu, expected.data() + at, 4);
+                if (at < matrices + 4 * k_Matrix) EXPECT_NEAR(built, cpu, 1.0e-3f) << "slot " << slot << " byte " << at;
+                else EXPECT_EQ(std::memcmp(&built, &cpu, 4), 0) << "slot " << slot << " byte " << at;
+            }
+        }
+        else
+        {
+            EXPECT_EQ(std::memcmp(out.data() + entry.Offset, expected.data(), expected.size()), 0) << "slot " << slot;
+        }
         // The bytes up to the multiple of 16 are zeros.
         for (std::size_t at{ entry.Offset + entry.Bytes }; at < (entry.Offset + entry.Bytes + 15) / 16 * 16; ++at) EXPECT_EQ(out[at], 0u) << "slot " << slot << " byte " << at;
     }
@@ -791,7 +814,7 @@ TEST(GhostSkinTests, TheShaderBuildsThePalettesOfTheReference)
 
     GhostPaletteSkin skin{};
     ASSERT_TRUE(skin.Run(device.Get(), context.Get(), sourceSrv.Get(), palettesUav.Get(), static_cast<std::uint32_t>(upload.SkinJobs.size()), upload.SkinThreads,
-        upload.SkinJobsOffset));
+        upload.SkinJobsOffset, upload.SkinGroupsOffset)) << skin.GetReason();
 
     D3D11_BUFFER_DESC readDesc{ .ByteWidth = upload.TotalBytes, .Usage = D3D11_USAGE_STAGING, .CPUAccessFlags = D3D11_CPU_ACCESS_READ };
     ComPtr<ID3D11Buffer> readBuffer{};
@@ -810,7 +833,7 @@ TEST(GhostSkinTests, TheShaderBuildsThePalettesOfTheReference)
     }
     EXPECT_EQ(mismatches, 0u);
 
-    // Against the CPU too, within a float: the build of the members on the CPU composes the same products with other instructions.
+    // Against the CPU too, within the rounding of the packed axes: the build of the members on the CPU composes the nodes as the engine gives them.
     std::vector<std::uint8_t> cpu{};
     ASSERT_TRUE(BuildMemberPalette(layout, nodes[1], palettes[0].Bytes, 8, cpu));
     const GhostPaletteEntry& first{ upload.Entries[1] };
@@ -821,6 +844,115 @@ TEST(GhostSkinTests, TheShaderBuildsThePalettesOfTheReference)
         float reference{};
         std::memcpy(&gpu, built.data() + first.Offset + at, 4);
         std::memcpy(&reference, cpu.data() + at, 4);
-        EXPECT_NEAR(gpu, reference, 1.0e-5f * (1.0f + std::abs(reference))) << "byte " << at;
+        EXPECT_NEAR(gpu, reference, 5.0e-3f) << "byte " << at;
+    }
+}
+
+// A packed node gives back its scale and position as they are and its axes within 1 / 32767, up made again from forward and left, also for a mirrored rotation.
+TEST(GhostSkinTests, APackedNodeKeepsItsScaleAndPositionAndItsAxesWithinTheirRounding)
+{
+    BoneMatrix turned{ Quarter(1.5f, -2.0f, 3.25f) };
+    turned.Scale = 1.25f;
+    BoneMatrix mirrored{ turned };
+    for (std::size_t at{ 6 }; at < 9; ++at) mirrored.Rotation[at] = -mirrored.Rotation[at];
+    const float angle{ 0.7f };
+    const BoneMatrix tilted{ .Scale = 0.8f, .Rotation = { std::cos(angle), std::sin(angle), 0, -std::sin(angle), std::cos(angle), 0, 0, 0, 1 }, .Translation = { -4, 5, 6 } };
+
+    for (const BoneMatrix& node : { turned, mirrored, tilted })
+    {
+        std::array<std::uint8_t, 32> packed{};
+        GhostPaletteSkin::PackNode(node, packed.data());
+        float scale{};
+        std::array<float, 3> position{};
+        std::memcpy(&scale, packed.data(), 4);
+        std::memcpy(position.data(), packed.data() + 4, 12);
+        EXPECT_EQ(position, node.Translation);
+
+        // The axes as the shader reads them, and up as forward x left.
+        const auto axis = [&packed](std::size_t which, std::size_t component)
+        {
+            std::uint32_t word{};
+            std::memcpy(&word, packed.data() + 16 + which * 8 + (component / 2) * 4, 4);
+            return static_cast<float>(static_cast<std::int16_t>(component % 2 != 0 ? word >> 16 : word & 0xFFFFu)) / 32767.0f;
+        };
+        const float sign{ scale < 0.0f ? -1.0f : 1.0f };
+        EXPECT_FLOAT_EQ(scale * sign, node.Scale);
+        for (std::size_t component{ 0 }; component < 3; ++component)
+        {
+            const std::size_t next{ (component + 1) % 3 };
+            const std::size_t after{ (component + 2) % 3 };
+            const float up{ (axis(0, next) * axis(1, after)) - (axis(0, after) * axis(1, next)) };
+            EXPECT_NEAR(axis(0, component) * sign, node.Rotation[component], 2.0e-5f);
+            EXPECT_NEAR(axis(1, component) * sign, node.Rotation[3 + component], 2.0e-5f);
+            EXPECT_NEAR(up * sign, node.Rotation[6 + component], 1.0e-4f);
+        }
+        std::uint32_t pad{};
+        std::memcpy(&pad, packed.data() + 20, 4);
+        EXPECT_EQ(pad >> 16, 0u);
+    }
+}
+
+// Only the nodes the matrices of a layout use go to the GPU, in the order of their first matrix, and every group of the dispatch starts at the job of its first thread.
+TEST(GhostSkinTests, OnlyTheNodesTheMatricesUseAreUploadedAndEachGroupKnowsItsFirstJob)
+{
+    const std::vector<BoneMatrix> inverses{ Identity(), Moved(-1, 0, 0), Moved(0, -2, 0), Moved(0, 0, -3) };
+    const GhostSkinLayout layout{ .IsValid = true, .NodeCount = 4, .Matrices = 4, .Resolved = 4, .Header = Header({ { 0, 4 } }), .Nodes = { 3, 1, 3, 1 },
+        .Inverses = inverses };
+    ASSERT_TRUE(GhostPaletteSkin::IsLayoutSkinnable(layout));
+
+    constexpr std::uint32_t k_Members{ 90 };
+    std::vector<std::vector<BoneMatrix>> nodes(k_Members + 1);
+    for (std::uint32_t member{ 0 }; member <= k_Members; ++member)
+    {
+        const float step{ static_cast<float>(member) };
+        nodes[member] = { Moved(step, 0, 0), Quarter(0, step, 0), Moved(0, 0, step), Quarter(step, 1, 2) };
+    }
+    std::vector<FakePalette> palettes(k_Members + 1);
+    palettes[0].Bytes = MakeLeadBytes(layout, nodes[0], 8, 0xA0);
+    std::vector<GhostSkinSource> skins(k_Members + 1);
+    GhostFramePlan plan{};
+    plan.Groups = { GhostPlanGroup{ .Action = GhostGroupAction::Instance } };
+    for (std::uint32_t slot{ 0 }; slot <= k_Members; ++slot)
+    {
+        plan.Groups[0].Slots.push_back(slot);
+        if (slot > 0) skins[slot] = GhostSkinSource{ .Layout = &layout, .Lead = 0, .HeaderOffset = 8, .Nodes = nodes[slot] };
+    }
+
+    const GhostPaletteUpload upload{ GhostInstancing::BuildPaletteUpload(plan, palettes, skins) };
+    ASSERT_EQ(upload.SkinJobs.size(), k_Members);
+    ASSERT_EQ(upload.SkinLayouts.size(), 1u);
+    EXPECT_EQ(upload.SkinLayouts[0].Used, (std::vector<std::uint8_t>{ 3, 1 }));
+    EXPECT_EQ(upload.SkinLayouts[0].MatrixNodes, (std::vector<std::uint32_t>{ 0, 1, 0, 1 }));
+    for (const GhostSkinJob& job : upload.SkinJobs) EXPECT_EQ(job.NodeCount, 2u);
+    EXPECT_EQ(upload.SkinJobs[1].Nodes - upload.SkinJobs[0].Nodes, 2u * 32u);
+
+    // Each member is 4 float4 of the first object (8 + 72 + 4 x 48 + 7 bytes = 279, 18 float4), so 128 threads hold several jobs.
+    ASSERT_EQ(upload.SkinGroupJobs.size(), (upload.SkinThreads + 127) / 128);
+    for (std::size_t group{ 0 }; group < upload.SkinGroupJobs.size(); ++group)
+    {
+        const std::uint32_t first{ static_cast<std::uint32_t>(group * 128) };
+        const GhostSkinJob& job{ upload.SkinJobs[upload.SkinGroupJobs[group]] };
+        const std::uint32_t end{ upload.SkinGroupJobs[group] + 1 < upload.SkinJobs.size() ? upload.SkinJobs[upload.SkinGroupJobs[group] + 1].ThreadStart : upload.SkinThreads };
+        EXPECT_LE(job.ThreadStart, first) << "group " << group;
+        EXPECT_LT(first, end) << "group " << group;
+    }
+
+    // The members built from the used nodes are the ones the CPU builds from all of them.
+    std::vector<std::uint8_t> source{};
+    const std::vector<std::uint8_t> out{ LayOutSkinned(upload, palettes, skins, source) };
+    for (std::uint32_t slot{ 1 }; slot <= k_Members; slot += 17)
+    {
+        std::vector<std::uint8_t> cpu{};
+        ASSERT_TRUE(BuildMemberPalette(layout, skins[slot].Nodes, palettes[0].Bytes, 8, cpu));
+        const GhostPaletteEntry& entry{ upload.Entries[slot] };
+        ASSERT_EQ(entry.Bytes, cpu.size());
+        for (std::size_t at{ 8 + k_Header }; at + 4 <= 8 + k_Header + 4 * k_Matrix; at += 4)
+        {
+            float built{};
+            float reference{};
+            std::memcpy(&built, out.data() + entry.Offset + at, 4);
+            std::memcpy(&reference, cpu.data() + at, 4);
+            EXPECT_NEAR(built, reference, 1.0e-3f) << "slot " << slot << " byte " << at;
+        }
     }
 }

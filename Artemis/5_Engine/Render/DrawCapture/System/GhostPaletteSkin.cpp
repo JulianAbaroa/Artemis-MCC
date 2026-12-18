@@ -2,6 +2,7 @@ module;
 
 #include <d3d11.h>
 #include <d3dcompiler.h>
+#include <emmintrin.h>
 #include <wrl/client.h>
 
 #pragma comment(lib, "d3dcompiler.lib")
@@ -10,6 +11,7 @@ module Engine.Render.DrawCapture.System;
 import :GhostPaletteSkin;
 
 import Engine.Render.DrawCapture.Type;
+import Blam.Layout.Object.Type;
 import std;
 
 namespace
@@ -22,23 +24,33 @@ namespace
 
     using Engine::Render::DrawCapture::Type::k_PaletteMatricesOffset;
     using Engine::Render::DrawCapture::Type::k_PaletteMatrixBytes;
+    using Engine::Render::DrawCapture::Type::k_SkinAxisUnit;
+    using Engine::Render::DrawCapture::Type::k_SkinGroupThreads;
     using Engine::Render::DrawCapture::Type::k_SkinJobBytes;
     using Engine::Render::DrawCapture::Type::k_SkinNodeBytes;
+    using Engine::Render::DrawCapture::Type::k_SkinPackedNodeBytes;
 
     static_assert(sizeof(GhostSkinJob) == k_SkinJobBytes, "the job of the build of the palettes is read by the shader as 48 bytes");
-    static_assert(sizeof(GhostSkinConstants) == 16, "the constants of the build of the palettes are one float4");
+    static_assert(sizeof(GhostSkinConstants) == 32, "the constants of the build of the palettes are two float4");
+    static_assert(k_SkinGroupThreads == 128, "the shader of the palettes has groups of 128 threads");
 
-    // The threads of a group and the most groups along one dimension of a dispatch.
-    constexpr std::uint32_t k_SkinThreads{ 128 };
+    // The most groups along one dimension of a dispatch.
     constexpr std::uint32_t k_MaxSkinGroupsX{ 65535 };
 
-    // The offsets in a node matrix (k_SkinNodeBytes): the scale, the rotation (forward, left, up, three floats each) and the translation.
+    // The offsets in an inverse of a layout (k_SkinNodeBytes): the scale, the rotation (forward, left, up, three floats each) and the translation.
     constexpr std::uint32_t k_NodeScale{ 0 };
     constexpr std::uint32_t k_NodeRotation{ 4 };
     constexpr std::uint32_t k_NodeTranslation{ 40 };
 
-    // The shader of the build of the palettes (GhostPaletteSkin). The source (t0) holds the jobs (GhostSkinJob, 48 bytes each, from g_JobsOffset) and what they point at,
-    // the palettes (u0) are written at the destination of each job. Rotated and Word are ReadWord: precise keeps every product and sum as the CPU does them.
+    // The offsets in a packed node (k_SkinPackedNodeBytes): the scale, the translation and the forward and left axes (two words each, the third number alone in the second).
+    constexpr std::uint32_t k_PackedTranslation{ 4 };
+    constexpr std::uint32_t k_PackedAxes{ 16 };
+    constexpr std::uint32_t k_PackedAxisBytes{ 8 };
+
+    // The shader of the build of the palettes (GhostPaletteSkin). The source (t0) holds the jobs (GhostSkinJob, 48 bytes each, from g_JobsOffset), the job of the first
+    // thread of each group (from g_GroupsOffset) and what the jobs point at, the palettes (u0) are written at the destination of each job. The nodes of the members are
+    // packed (PackNode, 32 bytes): the scale, the position, then the forward and left axes as signed 16 bit numbers, the up axis made again as forward x left.
+    // Axis, Up, Rotated and Word are ReadWord: precise keeps every product and sum as the CPU does them (0x38000100 is the float of 1 / 32767).
     constexpr const char* k_ShaderSource{ R"(
 cbuffer Skin : register(b0)
 {
@@ -46,6 +58,8 @@ cbuffer Skin : register(b0)
     uint g_Threads;
     uint g_GroupsX;
     uint g_JobsOffset;
+    uint g_GroupsOffset;
+    uint3 g_Padding;
 };
 
 ByteAddressBuffer g_Source : register(t0);
@@ -56,12 +70,32 @@ float Value(uint at)
     return asfloat(g_Source.Load(at));
 }
 
-// The component row of v.x * forward + v.y * left + v.z * up, v the three floats at from and the axes those of the rotation of the node (vector is a word of HLSL).
+// The component of the forward (axis 0) or left (axis 1) axis of a packed node.
+float Axis(uint node, uint axis, uint component)
+{
+    uint word = g_Source.Load(node + 16 + axis * 8 + (component >> 1) * 4);
+    int number = (component & 1) != 0 ? ((int)word >> 16) : ((int)(word << 16) >> 16);
+    precise float value = (float)number * asfloat(0x38000100u);
+    return value;
+}
+
+// The component row of the up axis: forward x left.
+float Up(uint node, uint row)
+{
+    uint next = (row + 1) % 3;
+    uint after = (row + 2) % 3;
+    precise float first = Axis(node, 0, next) * Axis(node, 1, after);
+    precise float second = Axis(node, 0, after) * Axis(node, 1, next);
+    precise float up = first - second;
+    return up;
+}
+
+// The component row of v.x * forward + v.y * left + v.z * up, v the three floats at from.
 float Rotated(uint node, uint from, uint row)
 {
-    precise float x = Value(from) * Value(node + 4 + row * 4);
-    precise float y = Value(from + 4) * Value(node + 16 + row * 4);
-    precise float z = Value(from + 8) * Value(node + 28 + row * 4);
+    precise float x = Value(from) * Axis(node, 0, row);
+    precise float y = Value(from + 4) * Axis(node, 1, row);
+    precise float z = Value(from + 8) * Up(node, row);
     precise float sum = (x + y) + z;
     return sum;
 }
@@ -83,7 +117,7 @@ uint Word(uint4 a, uint4 b, uint4 c, uint at)
     uint row = element >> 2;
     uint column = element & 3;
     uint nodeIndex = g_Source.Load(c.x + matrixIndex * 4);
-    uint node = b.x + nodeIndex * 52;
+    uint node = b.x + nodeIndex * 32;
     uint inverse = c.y + nodeIndex * 52;
     if (column < 3)
     {
@@ -93,18 +127,21 @@ uint Word(uint4 a, uint4 b, uint4 c, uint at)
     }
 
     precise float moved = Value(node) * Rotated(node, inverse + 40, row);
-    precise float position = moved + Value(node + 40 + row * 4);
+    precise float position = moved + Value(node + 4 + row * 4);
     return asuint(position);
 }
 
 [numthreads(128, 1, 1)]
 void CSMain(uint3 group : SV_GroupID, uint index : SV_GroupIndex)
 {
-    uint id = (group.y * g_GroupsX + group.x) * 128 + index;
+    uint groupIndex = group.y * g_GroupsX + group.x;
+    uint id = groupIndex * 128 + index;
     if (id >= g_Threads) return;
 
-    uint low = 0;
-    uint high = g_Jobs - 1;
+    // The jobs of a group are between the one of its first thread and the one of the first thread of the next group.
+    uint groups = (g_Threads + 127) / 128;
+    uint low = g_Source.Load(g_GroupsOffset + groupIndex * 4);
+    uint high = groupIndex + 1 < groups ? g_Source.Load(g_GroupsOffset + groupIndex * 4 + 4) : g_Jobs - 1;
     while (low < high)
     {
         uint middle = (low + high + 1) >> 1;
@@ -134,12 +171,30 @@ void CSMain(uint3 group : SV_GroupID, uint index : SV_GroupIndex)
         return std::bit_cast<float>(LoadWord(source, at));
     }
 
-    // The shader's Rotated: each product and the sums in the order of ComposeSkin.
-    auto Rotated(std::span<const std::uint8_t> source, std::uint32_t node, std::uint32_t vector, std::uint32_t row) -> float
+    // The shader's Axis: the component of the forward (axis 0) or left (axis 1) axis of a packed node.
+    auto Axis(std::span<const std::uint8_t> source, std::uint32_t node, std::uint32_t axis, std::uint32_t component) -> float
     {
-        const float x{ LoadFloat(source, vector) * LoadFloat(source, node + k_NodeRotation + (row * 4)) };
-        const float y{ LoadFloat(source, vector + 4) * LoadFloat(source, node + k_NodeRotation + 12 + (row * 4)) };
-        const float z{ LoadFloat(source, vector + 8) * LoadFloat(source, node + k_NodeRotation + 24 + (row * 4)) };
+        const std::uint32_t word{ LoadWord(source, node + k_PackedAxes + (axis * k_PackedAxisBytes) + ((component / 2) * 4)) };
+        const auto number{ static_cast<std::int16_t>(component % 2 != 0 ? word >> 16 : word & 0xFFFFu) };
+        return static_cast<float>(number) * (1.0f / k_SkinAxisUnit);
+    }
+
+    // The shader's Up: the component row of forward x left.
+    auto Up(std::span<const std::uint8_t> source, std::uint32_t node, std::uint32_t row) -> float
+    {
+        const std::uint32_t next{ (row + 1) % 3 };
+        const std::uint32_t after{ (row + 2) % 3 };
+        const float first{ Axis(source, node, 0, next) * Axis(source, node, 1, after) };
+        const float second{ Axis(source, node, 0, after) * Axis(source, node, 1, next) };
+        return first - second;
+    }
+
+    // The shader's Rotated: each product and the sums in the order of ComposeSkin.
+    auto Rotated(std::span<const std::uint8_t> source, std::uint32_t node, std::uint32_t from, std::uint32_t row) -> float
+    {
+        const float x{ LoadFloat(source, from) * Axis(source, node, 0, row) };
+        const float y{ LoadFloat(source, from + 4) * Axis(source, node, 1, row) };
+        const float z{ LoadFloat(source, from + 8) * Up(source, node, row) };
         const float sum{ x + y };
         return sum + z;
     }
@@ -178,18 +233,47 @@ namespace Engine::Render::DrawCapture::System
         const std::uint32_t row{ element / 4 };
         const std::uint32_t column{ element % 4 };
         const std::uint32_t nodeIndex{ LoadWord(source, job.LayoutNodes + (matrix * 4)) };
-        const std::uint32_t node{ job.Nodes + (nodeIndex * k_SkinNodeBytes) };
+        const std::uint32_t node{ job.Nodes + (nodeIndex * k_SkinPackedNodeBytes) };
         const std::uint32_t inverse{ job.LayoutInverses + (nodeIndex * k_SkinNodeBytes) };
         if (column < 3)
         {
-            const float scale{ LoadFloat(source, node + k_NodeScale) * LoadFloat(source, inverse + k_NodeScale) };
+            const float scale{ LoadFloat(source, node) * LoadFloat(source, inverse + k_NodeScale) };
             const float value{ Rotated(source, node, inverse + k_NodeRotation + (column * 12), row) * scale };
             return std::bit_cast<std::uint32_t>(value);
         }
 
-        const float moved{ LoadFloat(source, node + k_NodeScale) * Rotated(source, node, inverse + k_NodeTranslation, row) };
-        const float position{ moved + LoadFloat(source, node + k_NodeTranslation + (row * 4)) };
+        const float moved{ LoadFloat(source, node) * Rotated(source, node, inverse + k_NodeTranslation, row) };
+        const float position{ moved + LoadFloat(source, node + k_PackedTranslation + (row * 4)) };
         return std::bit_cast<std::uint32_t>(position);
+    }
+
+    auto GhostPaletteSkin::PackNode(const BoneMatrix& node, std::uint8_t* out) -> void
+    {
+        // The forward and left axes without the fourth float each load brings in, and up with it.
+        const __m128 xyz{ _mm_castsi128_ps(_mm_set_epi32(0, -1, -1, -1)) };
+        __m128 forward{ _mm_and_ps(_mm_loadu_ps(node.Rotation.data()), xyz) };
+        __m128 left{ _mm_and_ps(_mm_loadu_ps(node.Rotation.data() + 3), xyz) };
+        const __m128 up{ _mm_and_ps(_mm_loadu_ps(node.Rotation.data() + 6), xyz) };
+
+        // forward x left in the order z, x, y against up in the same order: a mirrored rotation (up against forward x left) is the turned one with the scale negated.
+        const __m128 crossed{ _mm_sub_ps(_mm_mul_ps(forward, _mm_shuffle_ps(left, left, _MM_SHUFFLE(3, 0, 2, 1))),
+            _mm_mul_ps(_mm_shuffle_ps(forward, forward, _MM_SHUFFLE(3, 0, 2, 1)), left)) };
+        const __m128 products{ _mm_mul_ps(crossed, _mm_shuffle_ps(up, up, _MM_SHUFFLE(3, 1, 0, 2))) };
+        const __m128 pairs{ _mm_add_ps(products, _mm_movehl_ps(products, products)) };
+        const float facing{ _mm_cvtss_f32(_mm_add_ss(pairs, _mm_shuffle_ps(pairs, pairs, _MM_SHUFFLE(1, 1, 1, 1)))) };
+        float scale{ node.Scale };
+        if (facing < 0.0f)
+        {
+            const __m128 negative{ _mm_set1_ps(-0.0f) };
+            forward = _mm_xor_ps(forward, negative);
+            left = _mm_xor_ps(left, negative);
+            scale = -scale;
+        }
+
+        const __m128 unit{ _mm_set1_ps(k_SkinAxisUnit) };
+        const __m128i axes{ _mm_packs_epi32(_mm_cvtps_epi32(_mm_mul_ps(forward, unit)), _mm_cvtps_epi32(_mm_mul_ps(left, unit))) };
+        _mm_storeu_ps(reinterpret_cast<float*>(out), _mm_set_ps(node.Translation[2], node.Translation[1], node.Translation[0], scale));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(out + k_PackedAxes), axes);
     }
 
     auto GhostPaletteSkin::BuildReference(std::span<const std::uint8_t> source, std::span<const GhostSkinJob> jobs, std::span<std::uint8_t> out) -> void
@@ -206,7 +290,7 @@ namespace Engine::Render::DrawCapture::System
     }
 
     auto GhostPaletteSkin::Run(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11ShaderResourceView* source, ID3D11UnorderedAccessView* palettes, std::uint32_t jobs,
-        std::uint32_t threads, std::uint32_t jobsOffset) -> bool
+        std::uint32_t threads, std::uint32_t jobsOffset, std::uint32_t groupsOffset) -> bool
     {
         if (device == nullptr || context == nullptr || source == nullptr || palettes == nullptr || jobs == 0 || threads == 0)
         {
@@ -216,9 +300,9 @@ namespace Engine::Render::DrawCapture::System
         }
         if (!this->CreateResources(device)) return false;
 
-        const std::uint32_t groups{ (threads + k_SkinThreads - 1) / k_SkinThreads };
+        const std::uint32_t groups{ (threads + k_SkinGroupThreads - 1) / k_SkinGroupThreads };
         const std::uint32_t groupsX{ (std::min)(groups, k_MaxSkinGroupsX) };
-        const GhostSkinConstants constants{ .Jobs = jobs, .Threads = threads, .GroupsX = groupsX, .JobsOffset = jobsOffset };
+        const GhostSkinConstants constants{ .Jobs = jobs, .Threads = threads, .GroupsX = groupsX, .JobsOffset = jobsOffset, .GroupsOffset = groupsOffset };
         context->UpdateSubresource(m_Constants.Get(), 0, nullptr, &constants, 0, 0);
 
         // The compute state of the engine goes back after the dispatch.

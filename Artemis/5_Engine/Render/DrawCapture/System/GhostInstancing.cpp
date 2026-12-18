@@ -79,7 +79,6 @@ namespace
     using Engine::Render::DrawCapture::Type::k_InstancePaletteFloat4s;
     using Engine::Render::DrawCapture::Type::k_InstanceRingBytes;
     using Engine::Render::DrawCapture::Type::k_MaxFrameChunks;
-    using Engine::Render::DrawCapture::Type::k_MaxPaletteMatrices;
     using Engine::Render::DrawCapture::Type::k_NoPaletteRow;
     using Engine::Render::DrawCapture::Type::k_NoPartBox;
     using Engine::Render::DrawCapture::Type::k_NoTableIndex;
@@ -91,8 +90,10 @@ namespace
     using Engine::Render::DrawCapture::Type::k_PaletteRowFloat4s;
     using Engine::Render::DrawCapture::Type::k_PaletteSlot;
     using Engine::Render::DrawCapture::Type::k_ShaderBytecodeMaxBytes;
+    using Engine::Render::DrawCapture::Type::k_SkinGroupThreads;
     using Engine::Render::DrawCapture::Type::k_SkinJobBytes;
     using Engine::Render::DrawCapture::Type::k_SkinNodeBytes;
+    using Engine::Render::DrawCapture::Type::k_SkinPackedNodeBytes;
 
     static_assert(sizeof(Blam::Layout::Object::Type::BoneMatrix::BoneMatrix) == k_SkinNodeBytes, "the shader of the palettes reads a node every 52 bytes");
 
@@ -1148,9 +1149,18 @@ namespace Engine::Render::DrawCapture::System
         constexpr std::uint32_t k_NoOffset{ (std::numeric_limits<std::uint32_t>::max)() };
         GhostPaletteUpload upload{};
         std::size_t cursor{ 0 };
+        std::size_t members{ 0 };
+        for (const GhostPlanGroup& group : plan.Groups)
+        {
+            if (group.Action == GhostGroupAction::Instance) members += group.Slots.size();
+        }
+        upload.Entries.reserve(members);
+        upload.Slots.reserve(members);
+
         // GR9b G: where the palette of each slot copied as it is starts (the first objects of the members built on the GPU read it), and the entries of those members.
         std::vector<std::uint32_t> rawOffsets(skins.empty() ? std::size_t{ 0 } : palettes.size(), k_NoOffset);
         std::vector<std::size_t> skinned{};
+        if (!skins.empty()) skinned.reserve(members);
         for (GhostPlanGroup& group : plan.Groups)
         {
             if (group.Action != GhostGroupAction::Instance) continue;
@@ -1180,6 +1190,7 @@ namespace Engine::Render::DrawCapture::System
         // The palettes of the first objects that no entry uploads go after the others. A member whose first object has no palette keeps its empty entry (its rows are
         // the fixed ones, as for any object with no palette).
         std::vector<std::size_t> built{};
+        built.reserve(skinned.size());
         for (const std::size_t index : skinned)
         {
             const std::uint32_t lead{ skins[upload.Slots[index]].Lead };
@@ -1195,42 +1206,85 @@ namespace Engine::Render::DrawCapture::System
         }
         upload.RawBytes = static_cast<std::uint32_t>(cursor);
 
-        // The rest of the source: the jobs, each layout once and the nodes of each member, in the order they are written.
+        // The rest of the source: the jobs, each layout once (with the nodes its matrices use, GR9b G2), the nodes of each member packed, in the order they are
+        // written, and the job of the first thread of each group of the dispatch.
         upload.SkinJobsOffset = static_cast<std::uint32_t>(cursor);
         cursor += built.size() * k_SkinJobBytes;
+        // The place of the layout of each member built on the GPU, in the order of built.
+        std::vector<std::uint32_t> places{};
+        places.reserve(built.size());
         for (const std::size_t index : built)
         {
             const GhostSkinLayout* layout{ skins[upload.Slots[index]].Layout };
-            if (std::ranges::any_of(upload.SkinLayouts, [layout](const GhostSkinLayoutPlace& place) { return place.Layout == layout; })) continue;
+            const auto found{ std::ranges::find_if(upload.SkinLayouts, [layout](const GhostSkinLayoutPlace& place) { return place.Layout == layout; }) };
+            if (found != upload.SkinLayouts.end())
+            {
+                places.push_back(static_cast<std::uint32_t>(found - upload.SkinLayouts.begin()));
+                continue;
+            }
 
             GhostSkinLayoutPlace place{ .Layout = layout, .Header = static_cast<std::uint32_t>(cursor) };
+            std::array<std::int32_t, 256> usedAt{};
+            usedAt.fill(-1);
+            place.MatrixNodes.reserve(layout->Nodes.size());
+            for (const std::uint8_t node : layout->Nodes)
+            {
+                if (usedAt[node] < 0)
+                {
+                    usedAt[node] = static_cast<std::int32_t>(place.Used.size());
+                    place.Used.push_back(node);
+                }
+                place.MatrixNodes.push_back(static_cast<std::uint32_t>(usedAt[node]));
+            }
             cursor += AlignUp(k_PaletteMatricesOffset, k_Float4Bytes);
             place.Nodes = static_cast<std::uint32_t>(cursor);
             cursor += AlignUp(static_cast<std::size_t>(layout->Matrices) * sizeof(std::uint32_t), k_Float4Bytes);
             place.Inverses = static_cast<std::uint32_t>(cursor);
-            cursor += AlignUp(static_cast<std::size_t>(layout->NodeCount) * k_SkinNodeBytes, k_Float4Bytes);
-            upload.SkinLayouts.push_back(place);
+            cursor += AlignUp(place.Used.size() * k_SkinNodeBytes, k_Float4Bytes);
+            places.push_back(static_cast<std::uint32_t>(upload.SkinLayouts.size()));
+            upload.SkinLayouts.push_back(std::move(place));
         }
 
         // The palettes built on the GPU go after the ones copied as they are, each one the size of the palette of its first object.
         std::size_t destination{ upload.RawBytes };
-        for (const std::size_t index : built)
+        upload.SkinJobs.reserve(built.size());
+        upload.SkinSlots.reserve(built.size());
+        for (std::size_t at{ 0 }; at < built.size(); ++at)
         {
+            const std::size_t index{ built[at] };
             const std::uint32_t slot{ upload.Slots[index] };
             const GhostSkinSource& skin{ skins[slot] };
-            const auto place{ std::ranges::find_if(upload.SkinLayouts, [&skin](const GhostSkinLayoutPlace& entry) { return entry.Layout == skin.Layout; }) };
+            const GhostSkinLayoutPlace& place{ upload.SkinLayouts[places[at]] };
             const auto bytes{ static_cast<std::uint32_t>(palettes[skin.Lead].Bytes.size()) };
+            const auto used{ static_cast<std::uint32_t>(place.Used.size()) };
             upload.SkinJobs.push_back(GhostSkinJob{ .ThreadStart = upload.SkinThreads, .Destination = static_cast<std::uint32_t>(destination), .Bytes = bytes,
                 .Lead = rawOffsets[skin.Lead], .Nodes = static_cast<std::uint32_t>(cursor), .HeaderStart = skin.HeaderOffset, .Matrices = skin.Layout->Matrices,
-                .LayoutHeader = place->Header, .LayoutNodes = place->Nodes, .LayoutInverses = place->Inverses, .NodeCount = skin.Layout->NodeCount });
+                .LayoutHeader = place.Header, .LayoutNodes = place.Nodes, .LayoutInverses = place.Inverses, .NodeCount = used });
             upload.SkinSlots.push_back(slot);
             upload.Entries[index] = GhostPaletteEntry{ .Offset = static_cast<std::uint32_t>(destination), .Bytes = bytes };
             ++upload.Objects;
 
-            cursor += AlignUp(skin.Nodes.size() * k_SkinNodeBytes, k_Float4Bytes);
+            cursor += static_cast<std::size_t>(used) * k_SkinPackedNodeBytes;
             const std::size_t padded{ AlignUp(bytes, k_Float4Bytes) };
             upload.SkinThreads += static_cast<std::uint32_t>(padded / k_Float4Bytes);
             destination += padded;
+        }
+
+        // GR9b G2: the job of the first thread of each group, so a thread searches only the jobs of its group.
+        if (!upload.SkinJobs.empty())
+        {
+            upload.SkinGroupJobs.resize((upload.SkinThreads + k_SkinGroupThreads - 1) / k_SkinGroupThreads);
+            for (std::size_t job{ 0 }; job < upload.SkinJobs.size(); ++job)
+            {
+                const std::uint32_t start{ upload.SkinJobs[job].ThreadStart };
+                const std::uint32_t end{ job + 1 < upload.SkinJobs.size() ? upload.SkinJobs[job + 1].ThreadStart : upload.SkinThreads };
+                for (std::uint32_t group{ (start + k_SkinGroupThreads - 1) / k_SkinGroupThreads }; group * k_SkinGroupThreads < end; ++group)
+                {
+                    upload.SkinGroupJobs[group] = static_cast<std::uint32_t>(job);
+                }
+            }
+            upload.SkinGroupsOffset = static_cast<std::uint32_t>(cursor);
+            cursor += AlignUp(upload.SkinGroupJobs.size() * sizeof(std::uint32_t), k_Float4Bytes);
         }
         upload.SourceBytes = static_cast<std::uint32_t>(cursor);
         upload.TotalBytes = static_cast<std::uint32_t>(destination);
@@ -1262,15 +1316,28 @@ namespace Engine::Render::DrawCapture::System
         {
             const GhostSkinLayout& layout{ *place.Layout };
             std::memcpy(out.data() + place.Header, layout.Header.data(), layout.Header.size());
-            std::array<std::uint32_t, k_MaxPaletteMatrices + 1> nodes{};
-            for (std::size_t matrix{ 0 }; matrix < layout.Nodes.size() && matrix < nodes.size(); ++matrix) nodes[matrix] = layout.Nodes[matrix];
-            std::memcpy(out.data() + place.Nodes, nodes.data(), (std::min)(layout.Nodes.size(), nodes.size()) * sizeof(std::uint32_t));
-            std::memcpy(out.data() + place.Inverses, layout.Inverses.data(), layout.Inverses.size() * k_SkinNodeBytes);
+            std::memcpy(out.data() + place.Nodes, place.MatrixNodes.data(), place.MatrixNodes.size() * sizeof(std::uint32_t));
+            for (std::size_t used{ 0 }; used < place.Used.size(); ++used)
+            {
+                std::memcpy(out.data() + place.Inverses + (used * k_SkinNodeBytes), &layout.Inverses[place.Used[used]], k_SkinNodeBytes);
+            }
         }
+        // GR9b G2: the nodes the layout uses, packed, in the order of Used.
         for (std::size_t index{ 0 }; index < upload.SkinJobs.size(); ++index)
         {
+            const GhostSkinJob& job{ upload.SkinJobs[index] };
             const std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> nodes{ skins[upload.SkinSlots[index]].Nodes };
-            std::memcpy(out.data() + upload.SkinJobs[index].Nodes, nodes.data(), nodes.size() * k_SkinNodeBytes);
+            const auto place{ std::ranges::find_if(upload.SkinLayouts, [&job](const GhostSkinLayoutPlace& entry) { return entry.Header == job.LayoutHeader; }) };
+            std::uint8_t* written{ out.data() + job.Nodes };
+            for (const std::uint8_t node : place->Used)
+            {
+                GhostPaletteSkin::PackNode(nodes[node], written);
+                written += k_SkinPackedNodeBytes;
+            }
+        }
+        if (!upload.SkinGroupJobs.empty())
+        {
+            std::memcpy(out.data() + upload.SkinGroupsOffset, upload.SkinGroupJobs.data(), upload.SkinGroupJobs.size() * sizeof(std::uint32_t));
         }
     }
 
@@ -1848,7 +1915,7 @@ namespace Engine::Render::DrawCapture::System
         if (isDone && isSkinned)
         {
             isDone = m_IsPaletteCopied && m_Skin.Run(device, context, m_PaletteView.Get(), m_PaletteVideoUnordered.Get(), static_cast<std::uint32_t>(upload.SkinJobs.size()),
-                upload.SkinThreads, upload.SkinJobsOffset);
+                upload.SkinThreads, upload.SkinJobsOffset, upload.SkinGroupsOffset);
             if (isDone && m_GpuMeter != nullptr) m_GpuMeter->MarkSkinned(context);
             if (!isDone)
             {
