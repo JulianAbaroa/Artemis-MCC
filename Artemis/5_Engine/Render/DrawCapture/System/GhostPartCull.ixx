@@ -70,9 +70,10 @@ export namespace Engine::Render::DrawCapture::System
         // boxes, the jobs of the culling and the pyramid (null with no pyramid in the view).
         // param geometry: The geometry of each job (GhostCullGeometry, 16 bytes each, as many as the jobs).
         // param threads: The sum of the members of the jobs, at least 1.
+        // param testedStamp: A timestamp query ended between the two dispatches (GhostGpuMeter), null for none.
         // return: Whether it ran. A failure leaves nothing to use (the caller does not cull).
         auto Run(ID3D11Device* device, ID3D11DeviceContext* context, std::span<ID3D11ShaderResourceView* const> views, ID3D11ShaderResourceView* geometry, std::uint32_t jobs,
-            std::uint32_t threads, const GhostCullView& view) -> bool;
+            std::uint32_t threads, const GhostCullView& view, ID3D11Query* testedStamp) -> bool;
 
         // return: The slots of the last Run (one 32 bit value per member, job after job), as a buffer and as a view for the shader of the rows, null before the first.
         auto GetVisibility() const -> ID3D11Buffer*;

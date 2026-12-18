@@ -46,8 +46,15 @@ export namespace Engine::Render::DrawCapture::System
 
         // GR9b D: the timestamps around the dispatches of the culling of the parts, once per frame (the next ones of the same frame do nothing). They only use the
         // timestamp queries, so they may be inside an open pass (the time is then also in the pass).
+        // param isTested: Whether the timestamp of GetCullTestedStamp was ended (the culling ran).
         auto BeginCull(ID3D11DeviceContext* context) -> void;
-        auto EndCull(ID3D11DeviceContext* context) -> void;
+        auto EndCull(ID3D11DeviceContext* context, bool isTested) -> void;
+
+        // return: The timestamp to end between the dispatch of the test and the one of the numbering, inside BeginCull and EndCull, null outside of them.
+        auto GetCullTestedStamp() const -> ID3D11Query*;
+
+        // The timestamp after the rows built from the culling, once per frame after EndCull (the time from the end of the culling to it).
+        auto MarkRowsBuilt(ID3D11DeviceContext* context) -> void;
 
         // return: The frames answered since the last call averaged per frame, and the frames discarded. Forgets them.
         auto TakeTimings() -> GhostGpuTimings;

@@ -572,8 +572,9 @@ namespace Engine::Render::DrawCapture::System
 
         const std::array<ID3D11ShaderResourceView*, k_CullShaderViews> all{ views[0], views[1], views[2], views[3], m_BoxView.Get(), m_CullJobView.Get(), m_PyramidView };
         if (m_CullMeter != nullptr) m_CullMeter->BeginCull(context);
-        const bool isRun{ m_Cull.Run(device, context, all, m_GeometryView.Get(), static_cast<std::uint32_t>(m_CullJobs.size()), members, m_CullView) };
-        if (m_CullMeter != nullptr) m_CullMeter->EndCull(context);
+        ID3D11Query* testedStamp{ m_CullMeter != nullptr ? m_CullMeter->GetCullTestedStamp() : nullptr };
+        const bool isRun{ m_Cull.Run(device, context, all, m_GeometryView.Get(), static_cast<std::uint32_t>(m_CullJobs.size()), members, m_CullView, testedStamp) };
+        if (m_CullMeter != nullptr) m_CullMeter->EndCull(context, isRun && testedStamp != nullptr);
         m_IsCullRan = isRun;
         return isRun;
     }
@@ -1443,6 +1444,7 @@ namespace Engine::Render::DrawCapture::System
                 isBuilt = this->RunRows(context, device.Get(), m_IsCullRan ? std::span<ID3D11ShaderResourceView* const>{ culledViews } : std::span<ID3D11ShaderResourceView* const>{ views },
                     static_cast<std::uint32_t>(m_FrameList.Jobs.size()), m_FrameList.Threads, m_FrameList.ChunkFloat4s);
                 if (!isBuilt && m_IsCullRan) m_IsCullBroken = true;
+                if (isBuilt && m_IsCullRan && m_CullMeter != nullptr) m_CullMeter->MarkRowsBuilt(context);
             }
 
             if (!isBuilt)

@@ -67,6 +67,8 @@ namespace Engine::Render::DrawCapture::System
         slot.IsPending = false;
         slot.SpanCount = 0;
         slot.HasCull = false;
+        slot.HasCullTested = false;
+        slot.HasRows = false;
         context->Begin(slot.Disjoint.Get());
         context->End(slot.Begin.Get());
 
@@ -108,13 +110,28 @@ namespace Engine::Render::DrawCapture::System
         m_IsInCull = true;
     }
 
-    auto GhostGpuMeter::EndCull(ID3D11DeviceContext* context) -> void
+    auto GhostGpuMeter::EndCull(ID3D11DeviceContext* context, bool isTested) -> void
     {
         if (m_Open == k_NoSlot || !m_IsInCull || context == nullptr) return;
 
         context->End(m_Slots[m_Open].CullEnd.Get());
         m_Slots[m_Open].HasCull = true;
+        m_Slots[m_Open].HasCullTested = isTested;
         m_IsInCull = false;
+    }
+
+    auto GhostGpuMeter::GetCullTestedStamp() const -> ID3D11Query*
+    {
+        if (m_Open == k_NoSlot || !m_IsInCull) return nullptr;
+        return m_Slots[m_Open].CullTested.Get();
+    }
+
+    auto GhostGpuMeter::MarkRowsBuilt(ID3D11DeviceContext* context) -> void
+    {
+        if (m_Open == k_NoSlot || m_IsInCull || context == nullptr || !m_Slots[m_Open].HasCull || m_Slots[m_Open].HasRows) return;
+
+        context->End(m_Slots[m_Open].RowsBuilt.Get());
+        m_Slots[m_Open].HasRows = true;
     }
 
     auto GhostGpuMeter::TakeTimings() -> GhostGpuTimings
@@ -155,6 +172,9 @@ namespace Engine::Render::DrawCapture::System
         average.FrameMilliseconds = static_cast<float>(sum.FrameMilliseconds / frames);
         average.CullMilliseconds = static_cast<float>(sum.CullMilliseconds / frames);
         average.CullFrames = sum.CullFrames;
+        average.CullTestMilliseconds = static_cast<float>(sum.CullTestMilliseconds / frames);
+        average.CullCompactMilliseconds = static_cast<float>(sum.CullCompactMilliseconds / frames);
+        average.RowsMilliseconds = static_cast<float>(sum.RowsMilliseconds / frames);
         for (std::size_t i{ 0 }; i < k_GhostGpuPasses; ++i)
         {
             const GhostPassGpu& pass{ sum.Passes[i] };
@@ -181,7 +201,9 @@ namespace Engine::Render::DrawCapture::System
                 && SUCCEEDED(device->CreateQuery(&stampDesc, slot.Begin.ReleaseAndGetAddressOf()))
                 && SUCCEEDED(device->CreateQuery(&stampDesc, slot.End.ReleaseAndGetAddressOf()))
                 && SUCCEEDED(device->CreateQuery(&stampDesc, slot.CullBegin.ReleaseAndGetAddressOf()))
-                && SUCCEEDED(device->CreateQuery(&stampDesc, slot.CullEnd.ReleaseAndGetAddressOf()));
+                && SUCCEEDED(device->CreateQuery(&stampDesc, slot.CullEnd.ReleaseAndGetAddressOf()))
+                && SUCCEEDED(device->CreateQuery(&stampDesc, slot.CullTested.ReleaseAndGetAddressOf()))
+                && SUCCEEDED(device->CreateQuery(&stampDesc, slot.RowsBuilt.ReleaseAndGetAddressOf()));
             for (GhostGpuSpan& span : slot.Spans)
             {
                 isCreated = isCreated && SUCCEEDED(device->CreateQuery(&stampDesc, span.Begin.ReleaseAndGetAddressOf()))
@@ -219,6 +241,9 @@ namespace Engine::Render::DrawCapture::System
             std::uint64_t end{ 0 };
             std::array<GhostPassGpu, k_GhostGpuPasses> passes{};
             float cullMilliseconds{ 0.0f };
+            float testMilliseconds{ 0.0f };
+            float compactMilliseconds{ 0.0f };
+            float rowsMilliseconds{ 0.0f };
             bool isCullUsed{ false };
             if (isUsed)
             {
@@ -237,6 +262,20 @@ namespace Engine::Render::DrawCapture::System
 
                     isCullUsed = cullFirst == ReadResult::Ready && cullLast == ReadResult::Ready;
                     cullMilliseconds = GhostGpuMeter::ToMilliseconds(cullBegin, cullEnd, disjoint.Frequency);
+
+                    // The split of the culling and the rows after it, each only when its timestamp was ended.
+                    std::uint64_t tested{ 0 };
+                    std::uint64_t built{ 0 };
+                    const ReadResult testedRead{ slot.HasCullTested ? ReadQuery(context, slot.CullTested.Get(), tested) : ReadResult::Failed };
+                    const ReadResult builtRead{ slot.HasRows ? ReadQuery(context, slot.RowsBuilt.Get(), built) : ReadResult::Failed };
+                    if (testedRead == ReadResult::NotReady || builtRead == ReadResult::NotReady) return;
+
+                    if (testedRead == ReadResult::Ready)
+                    {
+                        testMilliseconds = GhostGpuMeter::ToMilliseconds(cullBegin, tested, disjoint.Frequency);
+                        compactMilliseconds = GhostGpuMeter::ToMilliseconds(tested, cullEnd, disjoint.Frequency);
+                    }
+                    if (builtRead == ReadResult::Ready) rowsMilliseconds = GhostGpuMeter::ToMilliseconds(cullEnd, built, disjoint.Frequency);
                 }
 
                 for (std::uint32_t s{ 0 }; s < slot.SpanCount && isUsed; ++s)
@@ -271,6 +310,9 @@ namespace Engine::Render::DrawCapture::System
             if (isCullUsed)
             {
                 m_Sum.CullMilliseconds += cullMilliseconds;
+                m_Sum.CullTestMilliseconds += testMilliseconds;
+                m_Sum.CullCompactMilliseconds += compactMilliseconds;
+                m_Sum.RowsMilliseconds += rowsMilliseconds;
                 ++m_Sum.CullFrames;
             }
             for (std::size_t p{ 0 }; p < k_GhostGpuPasses; ++p)

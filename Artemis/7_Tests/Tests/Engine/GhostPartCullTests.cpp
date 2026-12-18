@@ -337,8 +337,8 @@ TEST(GhostPartCullTests, TheShaderGivesTheVerdictsOfTheReference)
     ASSERT_TRUE(makeRaw(asBytes(geometry), geometryBuffer, geometryView));
 
     GhostPartCull cull{};
-    ASSERT_TRUE(cull.Run(device.Get(), context.Get(), views, geometryView.Get(), static_cast<std::uint32_t>(jobs.size()), threads, view));
-    EXPECT_FALSE(cull.Run(device.Get(), context.Get(), std::span<ID3D11ShaderResourceView* const>{ views.data(), 3 }, geometryView.Get(), 3, threads, view));
+    ASSERT_TRUE(cull.Run(device.Get(), context.Get(), views, geometryView.Get(), static_cast<std::uint32_t>(jobs.size()), threads, view, nullptr));
+    EXPECT_FALSE(cull.Run(device.Get(), context.Get(), std::span<ID3D11ShaderResourceView* const>{ views.data(), 3 }, geometryView.Get(), 3, threads, view, nullptr));
 
     const auto readBack = [&](ID3D11Buffer* source, std::uint32_t bytes) -> std::vector<std::uint32_t>
     {
@@ -412,9 +412,95 @@ TEST(GhostPartCullTests, TheShaderGivesTheVerdictsOfTheReference)
     GhostCullView noDepth{ view };
     noDepth.IsHiZ = false;
     const std::array<ID3D11ShaderResourceView*, 7> noPyramid{ views[0], views[1], views[2], views[3], views[4], views[5], nullptr };
-    ASSERT_TRUE(cull.Run(device.Get(), context.Get(), noPyramid, geometryView.Get(), 3, threads, noDepth));
+    ASSERT_TRUE(cull.Run(device.Get(), context.Get(), noPyramid, geometryView.Get(), 3, threads, noDepth, nullptr));
     const std::vector<std::uint32_t> again{ readBack(cull.GetCounters(), 32) };
     EXPECT_EQ(again[0], k_Members);
     EXPECT_EQ(again[3], 0u);
     EXPECT_EQ(again[2], tally[static_cast<std::size_t>(GhostCullVerdict::OutOfView)]);
+}
+
+// GR9b E: the numbering with more jobs than one side of a dispatch holds (the groups go along x and then along y) and jobs of 0, 1 and 2 members, none with a box,
+// so every member is visible. Each job gets its own arguments (its geometry, made of its index here) and its members are numbered 0, 1 in order.
+TEST(GhostPartCullTests, TheNumberingOfTheJobsGoesPastOneSideOfADispatch)
+{
+    ComPtr<ID3D11Device> device{};
+    ComPtr<ID3D11DeviceContext> context{};
+    if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, device.GetAddressOf(), nullptr, context.GetAddressOf())))
+    {
+        GTEST_SKIP() << "No software D3D11 device.";
+    }
+
+    constexpr std::uint32_t k_Jobs{ 65600 };
+    std::vector<GhostRowJob> jobs(k_Jobs);
+    std::vector<GhostCullGeometry> geometry(k_Jobs);
+    for (std::uint32_t job{ 0 }; job < k_Jobs; ++job)
+    {
+        jobs[job] = GhostRowJob{ .Members = job % 3, .Rows = 1, .Step = 3 };
+        geometry[job] = GhostCullGeometry{ .IndexCount = job, .StartIndex = job * 2, .BaseVertex = 0, .IsKnown = 1 };
+    }
+    std::vector<GhostCullJob> cullJobs{};
+    const std::uint32_t threads{ GhostPartCull::BuildCullJobs({}, jobs, cullJobs) };
+    ASSERT_EQ(cullJobs.size(), k_Jobs);
+
+    const auto makeRaw = [&device](std::span<const std::uint8_t> bytes, ComPtr<ID3D11Buffer>& buffer, ComPtr<ID3D11ShaderResourceView>& view) -> bool
+    {
+        std::vector<std::uint8_t> padded{ bytes.begin(), bytes.end() };
+        padded.resize(std::max<std::size_t>((padded.size() + 15) / 16 * 16, 16), 0);
+        D3D11_BUFFER_DESC desc{ .ByteWidth = static_cast<UINT>(padded.size()), .Usage = D3D11_USAGE_IMMUTABLE, .BindFlags = D3D11_BIND_SHADER_RESOURCE,
+            .MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS };
+        const D3D11_SUBRESOURCE_DATA data{ .pSysMem = padded.data() };
+        D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc{ .Format = DXGI_FORMAT_R32_TYPELESS, .ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX };
+        viewDesc.BufferEx.NumElements = desc.ByteWidth / 4;
+        viewDesc.BufferEx.Flags = D3D11_BUFFEREX_SRV_FLAG_RAW;
+        return SUCCEEDED(device->CreateBuffer(&desc, &data, buffer.GetAddressOf())) && SUCCEEDED(device->CreateShaderResourceView(buffer.Get(), &viewDesc, view.GetAddressOf()));
+    };
+    const auto asBytes = []<typename T>(const T& values) { return std::span<const std::uint8_t>{ reinterpret_cast<const std::uint8_t*>(values.data()), values.size() * sizeof(typename T::value_type) }; };
+    const std::vector<std::uint8_t> empty(16, 0);
+    std::array<ComPtr<ID3D11Buffer>, 7> buffers{};
+    std::array<ComPtr<ID3D11ShaderResourceView>, 7> srvs{};
+    ASSERT_TRUE(makeRaw(empty, buffers[0], srvs[0]));
+    ASSERT_TRUE(makeRaw(empty, buffers[1], srvs[1]));
+    ASSERT_TRUE(makeRaw(empty, buffers[2], srvs[2]));
+    ASSERT_TRUE(makeRaw(asBytes(jobs), buffers[3], srvs[3]));
+    ASSERT_TRUE(makeRaw(empty, buffers[4], srvs[4]));
+    ASSERT_TRUE(makeRaw(asBytes(cullJobs), buffers[5], srvs[5]));
+    ASSERT_TRUE(makeRaw(asBytes(geometry), buffers[6], srvs[6]));
+    const std::array<ID3D11ShaderResourceView*, 7> views{ srvs[0].Get(), srvs[1].Get(), srvs[2].Get(), srvs[3].Get(), srvs[4].Get(), srvs[5].Get(), nullptr };
+
+    GhostPartCull cull{};
+    const GhostCullView view{ .Current = MakeCamera() };
+    ASSERT_TRUE(cull.Run(device.Get(), context.Get(), views, srvs[6].Get(), k_Jobs, threads, view, nullptr));
+
+    const auto readBack = [&](ID3D11Buffer* source, std::uint32_t bytes) -> std::vector<std::uint32_t>
+    {
+        D3D11_BUFFER_DESC desc{ .ByteWidth = bytes, .Usage = D3D11_USAGE_STAGING, .CPUAccessFlags = D3D11_CPU_ACCESS_READ };
+        ComPtr<ID3D11Buffer> staging{};
+        std::vector<std::uint32_t> values(bytes / 4, 0xDEADBEEFu);
+        if (FAILED(device->CreateBuffer(&desc, nullptr, staging.GetAddressOf()))) return values;
+
+        const D3D11_BOX region{ .left = 0, .top = 0, .front = 0, .right = bytes, .bottom = 1, .back = 1 };
+        context->CopySubresourceRegion(staging.Get(), 0, 0, 0, 0, source, 0, &region);
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return values;
+
+        std::memcpy(values.data(), mapped.pData, bytes);
+        context->Unmap(staging.Get(), 0);
+        return values;
+    };
+    const std::vector<std::uint32_t> visible{ readBack(cull.GetVisibility(), threads * 4) };
+    const std::vector<std::uint32_t> args{ readBack(cull.GetArgs(), k_Jobs * 20) };
+
+    std::uint32_t wrongArgs{ 0 };
+    std::uint32_t wrongSlots{ 0 };
+    for (std::uint32_t job{ 0 }; job < k_Jobs; ++job)
+    {
+        const std::size_t at{ static_cast<std::size_t>(job) * 5 };
+        if (args[at] != job || args[at + 1] != jobs[job].Members || args[at + 2] != job * 2 || args[at + 3] != 0 || args[at + 4] != 0) ++wrongArgs;
+        for (std::uint32_t member{ 0 }; member < jobs[job].Members; ++member)
+        {
+            if (visible[cullJobs[job].VisibleStart + member] != member) ++wrongSlots;
+        }
+    }
+    EXPECT_EQ(wrongArgs, 0u);
+    EXPECT_EQ(wrongSlots, 0u);
 }

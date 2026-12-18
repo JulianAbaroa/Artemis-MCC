@@ -47,10 +47,12 @@ namespace
     constexpr std::uint32_t k_Threads{ 128 };
     constexpr std::uint32_t k_MaxGroups{ 65535 };
     constexpr std::uint32_t k_MinVisibilityBytes{ 4096 };
-    // The arguments of an indirect draw of one job (5 values), the least the buffer of them holds, and the threads of a group of the dispatch of the jobs.
+    // The arguments of an indirect draw of one job (5 values) and the least the buffer of them holds.
     constexpr std::uint32_t k_ArgsBytes{ 20 };
     constexpr std::uint32_t k_MinArgsBytes{ 4096 };
-    constexpr std::uint32_t k_CompactThreads{ 64 };
+    // The threads of a group of the dispatch of the jobs (one group per job): a job of n members has each thread go over n / k_CompactThreads of them.
+    constexpr std::uint32_t k_CompactThreads{ 128 };
+    static_assert(std::has_single_bit(k_CompactThreads));
 
     // The compute shader of the culling: one thread per member of each job. It finds its job by binary search over where the members of each job start (the jobs of the
     // culling, t5, are GhostCullJob of 16 bytes in the same order as the jobs of the rows, t3, GhostRowJob of 32 bytes) and reads the box of the part (t4), the rows of
@@ -276,9 +278,12 @@ void CSMain(uint3 group : SV_GroupID, uint index : SV_GroupIndex)
 }
 )" };
 
-    // The compute shader of the slots and the arguments: one thread per job. It numbers the visible members of the job (the list of the verdicts, u0, one value per
-    // member from where the job starts, t0) 0, 1, 2 in order and puts 0xFFFFFFFF on the others, then writes the five values of the indirect draw of the job at 20 bytes
-    // for each (u1): the geometry of its draw (t2, GhostCullGeometry), the visible members as the instances and 0. The members of a job are in t1 (GhostRowJob).
+    // The compute shader of the slots and the arguments: one group per job (k_CompactThreads threads, GR9b E, D454). Each thread takes a run of the members of the job
+    // in order (the list of the verdicts, u0, one value per member from where the job starts, t0) and counts its visible ones, the group adds the counts up (a scan in
+    // groupshared, the threads before it), and each thread numbers its visible members from what the threads before it have, so they are 0, 1, 2 in the order of the
+    // members, and puts 0xFFFFFFFF on the others. The first thread writes the five values of the indirect draw of the job at 20 bytes for each (u1): the geometry of its
+    // draw (t2, GhostCullGeometry), the visible members as the instances and 0. The members of a job are in t1 (GhostRowJob). The groups go along x up to g_Jobs.y,
+    // then along y. The barriers are all outside of any branch or loop that depends on the data (cs_5_0 does not let one be inside).
     constexpr const char* k_CompactSource{ R"(
 cbuffer Compact : register(b0)
 {
@@ -291,32 +296,63 @@ ByteAddressBuffer g_Geometry : register(t2);
 RWByteAddressBuffer g_Visible : register(u0);
 RWByteAddressBuffer g_Args : register(u1);
 
-[numthreads(64, 1, 1)]
-void CSMain(uint3 id : SV_DispatchThreadID)
-{
-    if (id.x >= g_Jobs.x) return;
+groupshared uint s_Scan[COMPACT_THREADS * 2];
 
-    uint start = g_CullJobs.Load(id.x * 16);
-    uint members = g_JobTable.Load(id.x * 32 + 8);
-    uint visible = 0;
-    for (uint member = 0; member < members; ++member)
+[numthreads(COMPACT_THREADS, 1, 1)]
+void CSMain(uint3 group : SV_GroupID, uint index : SV_GroupIndex)
+{
+    uint job = group.y * g_Jobs.y + group.x;
+    bool isJob = job < g_Jobs.x;
+    uint start = isJob ? g_CullJobs.Load(job * 16) : 0;
+    uint members = isJob ? g_JobTable.Load(job * 32 + 8) : 0;
+    uint run = (members + COMPACT_THREADS - 1) / COMPACT_THREADS;
+    uint first = min(index * run, members);
+    uint last = min(first + run, members);
+
+    uint count = 0;
+    for (uint member = first; member < last; ++member)
     {
-        uint at = (start + member) * 4;
+        if (g_Visible.Load((start + member) * 4) != 0) ++count;
+    }
+
+    // The counts added up (Hillis and Steele, two halves taken in turn): the sum of the threads up to and with this one.
+    s_Scan[index] = count;
+    GroupMemoryBarrierWithGroupSync();
+    uint from = 0;
+    [unroll]
+    for (uint level = 0; level < COMPACT_LEVELS; ++level)
+    {
+        uint distance = 1u << level;
+        uint sum = s_Scan[from + index];
+        if (index >= distance) sum += s_Scan[from + index - distance];
+        from = COMPACT_THREADS - from;
+        s_Scan[from + index] = sum;
+        GroupMemoryBarrierWithGroupSync();
+    }
+
+    uint slot = s_Scan[from + index] - count;
+    uint visible = s_Scan[from + COMPACT_THREADS - 1];
+    for (uint numbered = first; numbered < last; ++numbered)
+    {
+        uint at = (start + numbered) * 4;
         if (g_Visible.Load(at) != 0)
         {
-            g_Visible.Store(at, visible);
-            ++visible;
+            g_Visible.Store(at, slot);
+            ++slot;
         }
         else g_Visible.Store(at, 0xFFFFFFFF);
     }
 
-    uint4 geometry = g_Geometry.Load4(id.x * 16);
-    uint args = id.x * 20;
-    g_Args.Store(args, geometry.x);
-    g_Args.Store(args + 4, visible);
-    g_Args.Store(args + 8, geometry.y);
-    g_Args.Store(args + 12, geometry.z);
-    g_Args.Store(args + 16, 0);
+    if (isJob && index == 0)
+    {
+        uint4 geometry = g_Geometry.Load4(job * 16);
+        uint args = job * 20;
+        g_Args.Store(args, geometry.x);
+        g_Args.Store(args + 4, visible);
+        g_Args.Store(args + 8, geometry.y);
+        g_Args.Store(args + 12, geometry.z);
+        g_Args.Store(args + 16, 0);
+    }
 }
 )" };
 
@@ -626,6 +662,10 @@ namespace Engine::Render::DrawCapture::System
         counterView.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
         counterView.Buffer.NumElements = counters.ByteWidth / sizeof(std::uint32_t);
         counterView.Buffer.Flags = D3D11_BUFFER_UAV_FLAG_RAW;
+        const std::string compactThreads{ std::format("{}", k_CompactThreads) };
+        const std::string compactLevels{ std::format("{}", std::countr_zero(k_CompactThreads)) };
+        const std::array<D3D_SHADER_MACRO, 3> compactMacros{ D3D_SHADER_MACRO{ .Name = "COMPACT_THREADS", .Definition = compactThreads.c_str() },
+            D3D_SHADER_MACRO{ .Name = "COMPACT_LEVELS", .Definition = compactLevels.c_str() }, D3D_SHADER_MACRO{} };
         ComPtr<ID3DBlob> compactCode{};
         D3D11_BUFFER_DESC compactConstants{};
         compactConstants.ByteWidth = 16;
@@ -635,7 +675,7 @@ namespace Engine::Render::DrawCapture::System
         staging.ByteWidth = counters.ByteWidth;
         staging.Usage = D3D11_USAGE_STAGING;
         staging.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-        bool isMade{ SUCCEEDED(D3DCompile(k_CompactSource, std::strlen(k_CompactSource), nullptr, nullptr, nullptr, "CSMain", "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, compactCode.GetAddressOf(), errors.ReleaseAndGetAddressOf()))
+        bool isMade{ SUCCEEDED(D3DCompile(k_CompactSource, std::strlen(k_CompactSource), nullptr, compactMacros.data(), nullptr, "CSMain", "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, compactCode.GetAddressOf(), errors.ReleaseAndGetAddressOf()))
             && compactCode != nullptr };
         isMade = isMade && SUCCEEDED(device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, m_Shader.GetAddressOf()))
             && SUCCEEDED(device->CreateComputeShader(compactCode->GetBufferPointer(), compactCode->GetBufferSize(), nullptr, m_CompactShader.GetAddressOf()))
@@ -770,7 +810,7 @@ namespace Engine::Render::DrawCapture::System
     }
 
     auto GhostPartCull::Run(ID3D11Device* device, ID3D11DeviceContext* context, std::span<ID3D11ShaderResourceView* const> views, ID3D11ShaderResourceView* geometry,
-        std::uint32_t jobs, std::uint32_t threads, const GhostCullView& view) -> bool
+        std::uint32_t jobs, std::uint32_t threads, const GhostCullView& view, ID3D11Query* testedStamp) -> bool
     {
         if (device == nullptr || context == nullptr || geometry == nullptr || views.size() != k_CullShaderViews || jobs == 0 || threads == 0) return false;
         for (std::size_t index{ 0 }; index + 1 < views.size(); ++index)
@@ -784,7 +824,8 @@ namespace Engine::Render::DrawCapture::System
         const std::uint32_t groupsX{ (std::min)(groups, k_MaxGroups) };
         const GhostCullConstants constants{ GhostPartCull::MakeConstants(view, threads, jobs, groupsX) };
         context->UpdateSubresource(m_Constants.Get(), 0, nullptr, &constants, 0, 0);
-        const std::array<std::uint32_t, 4> compactConstants{ jobs, 0, 0, 0 };
+        const std::uint32_t compactGroupsX{ (std::min)(jobs, k_MaxGroups) };
+        const std::array<std::uint32_t, 4> compactConstants{ jobs, compactGroupsX, 0, 0 };
         context->UpdateSubresource(m_CompactConstants.Get(), 0, nullptr, compactConstants.data(), 0, 0);
         const std::array<UINT, 4> zero{};
         context->ClearUnorderedAccessViewUint(m_CountersView.Get(), zero.data());
@@ -808,7 +849,9 @@ namespace Engine::Render::DrawCapture::System
         context->CSSetUnorderedAccessViews(0, 2, unordered.data(), keepCounts.data());
         context->Dispatch(groupsX, (groups + groupsX - 1) / groupsX, 1);
 
-        // The slots and the arguments: one thread per job, from the verdicts just written.
+        // The slots and the arguments: one group per job, from the verdicts just written. The timestamp between the two dispatches, when the meter gives one, splits
+        // the time of the test from the one of the numbering.
+        if (testedStamp != nullptr) context->End(testedStamp);
         const std::array<ID3D11UnorderedAccessView*, 2> noUnordered{};
         context->CSSetUnorderedAccessViews(0, 2, noUnordered.data(), nullptr);
         const std::array<ID3D11ShaderResourceView*, 3> compactViews{ views[5], views[3], geometry };
@@ -818,7 +861,7 @@ namespace Engine::Render::DrawCapture::System
         context->CSSetConstantBuffers(0, 1, &compactBuffer);
         context->CSSetShaderResources(0, static_cast<UINT>(compactViews.size()), compactViews.data());
         context->CSSetUnorderedAccessViews(0, 2, compactUnordered.data(), keepCounts.data());
-        context->Dispatch((jobs + k_CompactThreads - 1) / k_CompactThreads, 1, 1);
+        context->Dispatch(compactGroupsX, (jobs + compactGroupsX - 1) / compactGroupsX, 1);
 
         context->CSSetUnorderedAccessViews(0, 2, noUnordered.data(), nullptr);
         context->CSSetUnorderedAccessViews(0, 2, savedUnordered.data(), keepCounts.data());

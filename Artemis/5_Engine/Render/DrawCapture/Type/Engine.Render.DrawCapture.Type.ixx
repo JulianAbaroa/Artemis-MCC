@@ -1378,6 +1378,11 @@ export namespace Engine::Render::DrawCapture::Type
         // The time between the timestamps around the dispatches of the culling of the parts (inside the albedo pass when they are made there), and the frames that had them.
         float CullMilliseconds{ 0.0f };
         std::uint32_t CullFrames{ 0 };
+        // GR9b E: the same time split in the test of the members and the numbering of the visible ones (the slots and the arguments), and the time of the rows built
+        // after it (the dispatch of the rows of the culled members), averaged like the others.
+        float CullTestMilliseconds{ 0.0f };
+        float CullCompactMilliseconds{ 0.0f };
+        float RowsMilliseconds{ 0.0f };
     };
 
     // The queries of one draw of the ghosts in a pass, for GhostGpuMeter: two timestamps and the pipeline statistics, and the index of the pass in
@@ -1402,6 +1407,11 @@ export namespace Engine::Render::DrawCapture::Type
         ComPtr<ID3D11Query> CullBegin{};
         ComPtr<ID3D11Query> CullEnd{};
         bool HasCull{ false };
+        // GR9b E: the timestamp between the test and the numbering of the culling, and the one after the rows built from it.
+        ComPtr<ID3D11Query> CullTested{};
+        ComPtr<ID3D11Query> RowsBuilt{};
+        bool HasCullTested{ false };
+        bool HasRows{ false };
     };
 
     // The simplified meshes of the ghosts (GR0, own LOD): the levels past the mesh of the engine (level 0), and the most error each one lets meshoptimizer take,

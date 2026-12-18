@@ -679,9 +679,10 @@ namespace Engine::Render::DrawCapture::System
         const double frames{ static_cast<double>((std::max<std::uint64_t>)(stats.Frames, 1)) };
         m_Log.Message("[EntryInjectionService] INFO: GPU culling of ghost parts in this window: {} members tested in {} dispatches read back ({} not read), {} with no box, {} out of the view, "
             "{} behind the depth, {} visible; {} frames, {:.1f} jobs per frame of which {:.1f} with a box, {} batches drawn indirect ({} with the arguments written again by the cpu); "
-            "gpu {:.3f} ms per frame over {} frames (inside the albedo pass), cpu {:.3f} ms per frame (inside the cpu of the instanced ghosts).",
+            "gpu {:.3f} ms per frame over {} frames (inside the albedo pass: test {:.3f}, compact {:.3f}, rows after it {:.3f}), cpu {:.3f} ms per frame (inside the cpu of the instanced ghosts).",
             counts.Tested, counts.Dispatches, counts.Skipped, counts.NoBox, counts.OutOfView, counts.BehindDepth, counts.Visible, stats.Frames, static_cast<double>(stats.Jobs) / frames,
-            static_cast<double>(stats.CulledJobs) / frames, stats.IndirectBatches, stats.PatchedBatches, gpu.CullMilliseconds, gpu.CullFrames, stats.Milliseconds / frames);
+            static_cast<double>(stats.CulledJobs) / frames, stats.IndirectBatches, stats.PatchedBatches, gpu.CullMilliseconds, gpu.CullFrames, gpu.CullTestMilliseconds,
+            gpu.CullCompactMilliseconds, gpu.RowsMilliseconds, stats.Milliseconds / frames);
     }
 
     auto EntryInjectionService::LogGhostSkins() -> void

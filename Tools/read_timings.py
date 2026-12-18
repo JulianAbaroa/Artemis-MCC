@@ -55,7 +55,8 @@ PART = re.compile(r"Ghost part: definition (?P<tag>[0-9A-F]{8}) (?P<pass>\w+) dr
 CULLING = re.compile(r"GPU culling of ghost parts in this window: (?P<tested>\d+) members tested in (?P<dispatches>\d+) dispatches read back \((?P<skipped>\d+) not read\), "
                      r"(?P<nobox>\d+) with no box, (?P<outside>\d+) out of the view, (?P<behind>\d+) behind the depth, (?P<visible>\d+) visible; (?P<frames>\d+) frames, "
                      r"(?P<jobs>[\d.]+) jobs per frame of which (?P<boxed>[\d.]+) with a box, (?P<indirect>\d+) batches drawn indirect \((?P<patched>\d+) with the arguments written again "
-                     r"by the cpu\); gpu (?P<gpu>[\d.]+) ms per frame over (?P<gpuframes>\d+) frames \(inside the albedo pass\), cpu (?P<cpu>[\d.]+) ms per frame")
+                     r"by the cpu\); gpu (?P<gpu>[\d.]+) ms per frame over (?P<gpuframes>\d+) frames \(inside the albedo pass(?:: test (?P<test>[\d.]+), compact (?P<compact>[\d.]+), "
+                     r"rows after it (?P<rows>[\d.]+))?\), cpu (?P<cpu>[\d.]+) ms per frame")
 BOXES = re.compile(r"Ghost part boxes in this window: (?P<with>\d+) parts with box, (?P<without>\d+) without box \((?P<reasons>[^)]*)\), (?P<checked>\d+) checked with "
                    r"(?P<members>\d+) objects, (?P<vertices>\d+) vertices checked, (?P<outside>\d+) outside \(beyond [\d.]+ wu\), worst distance outside (?P<worst>[\d.]+) wu, "
                    r"(?:mean slack (?P<slack>[\d.]+)|mean slack none)(?P<rest>[^;]*?)(?P<notes>; .*?)?\.?\s*$")
@@ -164,7 +165,8 @@ def read_log(path: str) -> tuple:
                 target.part_windows.append({"frames": int(match["frames"]), "parts": int(match["parts"]), "objects": float(match["objects"]), "groups": match["groups"],
                                             "dropped": (match["dropped"] or "").lstrip(", "), "lines": []})
             elif match := CULLING.search(text):
-                target.cull_windows.append({key: (float(value) if key in ("jobs", "boxed", "gpu", "cpu") else int(value)) for key, value in match.groupdict().items()})
+                target.cull_windows.append({key: (None if value is None else float(value) if key in ("jobs", "boxed", "gpu", "cpu", "test", "compact", "rows") else int(value))
+                                            for key, value in match.groupdict().items()})
             elif match := BOXES.search(text):
                 target.box_windows.append({"with": int(match["with"]), "without": int(match["without"]), "reasons": match["reasons"], "checked": int(match["checked"]),
                                            "members": int(match["members"]), "vertices": int(match["vertices"]), "outside": int(match["outside"]),
@@ -308,6 +310,10 @@ def print_culling(step: Step) -> None:
           f"visible {share('visible')}; {total('indirect')} batches drawn indirect ({total('patched')} patched by the cpu), {total('skipped')} readbacks lost; "
           f"mean per frame: {sum(w['gpu'] for w in windows) / len(windows):.3f} ms on the gpu (inside the albedo pass), {sum(w['cpu'] for w in windows) / len(windows):.3f} ms on the cpu, "
           f"{sum(w['jobs'] for w in windows) / len(windows):.1f} jobs of which {sum(w['boxed'] for w in windows) / len(windows):.1f} with a box.")
+    split = [window for window in windows if window.get("test") is not None]
+    if split:
+        mean = lambda key: sum(window[key] for window in split) / len(split)
+        print(f"  gpu split ({len(split)} windows): test {mean('test'):.3f} ms, compact {mean('compact'):.3f} ms, rows after it {mean('rows'):.3f} ms per frame.")
 
 
 def print_boxes(step: Step) -> None:

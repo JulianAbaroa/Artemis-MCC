@@ -204,6 +204,27 @@ def test_the_culling_of_the_parts_is_read_and_summed_over_the_windows_of_a_step(
     assert "GPU culling of a 1/1 (2 windows): 2000 members tested, no box 10.0%, out of the view 20.0%, behind the depth 10.0%, visible 70.0%" in printed
     assert "10000 batches drawn indirect (6 patched by the cpu)" in printed
     assert "0.200 ms on the gpu" in printed and "0.300 ms on the cpu" in printed
+    assert "gpu split" not in printed and first["test"] is None
+
+
+def test_the_split_of_the_culling_on_the_gpu_is_read_when_the_line_has_it(tmp_path, capsys):
+    log = tmp_path / "Artemis.txt"
+    split = CULLING_LINE.replace("(inside the albedo pass)", "(inside the albedo pass: test {test}, compact {compact}, rows after it {rows})")
+    lines = [
+        "2026-12-18 10:00:00 [Theater] INFO: Measurement started: label 'a', ghost counts 8, 1 runs, copy spacing 1.0 wu",
+        "2026-12-18 10:00:01 [Theater] INFO: Measurement step 1 of 1 measured from here: 8 ghosts made, label 'a'",
+        "2026-12-18 10:00:02 " + split.format(tested=1000, outside=300, behind=100, visible=600, gpu="1.000", cpu="0.200", test="0.400", compact="0.600", rows="2.000"),
+        "2026-12-18 10:00:03 " + split.format(tested=1000, outside=100, behind=100, visible=800, gpu="3.000", cpu="0.400", test="0.600", compact="2.400", rows="4.000"),
+    ]
+    log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    measured, _ = read_timings.read_log(str(log))
+    assert len(measured) == 1 and len(measured[0].cull_windows) == 2
+    first = measured[0].cull_windows[0]
+    assert first["test"] == 0.4 and first["compact"] == 0.6 and first["rows"] == 2.0 and first["cpu"] == 0.2
+
+    read_timings.print_culling(measured[0])
+    printed = capsys.readouterr().out
+    assert "gpu split (2 windows): test 0.500 ms, compact 1.500 ms, rows after it 3.000 ms per frame." in printed
 
 
 def test_the_line_of_the_boxes_with_no_slack_is_read():
