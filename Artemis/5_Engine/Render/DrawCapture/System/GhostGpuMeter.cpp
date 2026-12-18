@@ -71,6 +71,7 @@ namespace Engine::Render::DrawCapture::System
         slot.HasPrepareBegin = false;
         slot.HasPaletteCopied = false;
         slot.HasRows = false;
+        slot.HasSkinned = false;
         context->Begin(slot.Disjoint.Get());
         context->End(slot.Begin.Get());
 
@@ -144,6 +145,14 @@ namespace Engine::Render::DrawCapture::System
         m_Slots[m_Open].HasPaletteCopied = true;
     }
 
+    auto GhostGpuMeter::MarkSkinned(ID3D11DeviceContext* context) -> void
+    {
+        if (m_Open == k_NoSlot || context == nullptr || !m_Slots[m_Open].HasPaletteCopied || m_Slots[m_Open].HasSkinned || m_Slots[m_Open].HasRows) return;
+
+        context->End(m_Slots[m_Open].Skinned.Get());
+        m_Slots[m_Open].HasSkinned = true;
+    }
+
     auto GhostGpuMeter::MarkRowsBuilt(ID3D11DeviceContext* context) -> void
     {
         if (m_Open == k_NoSlot || m_IsInCull || context == nullptr || !m_Slots[m_Open].HasPaletteCopied || m_Slots[m_Open].HasRows) return;
@@ -197,6 +206,8 @@ namespace Engine::Render::DrawCapture::System
         average.PaletteCopyMilliseconds = static_cast<float>(sum.PaletteCopyMilliseconds / prepareFrames);
         average.RowsMilliseconds = static_cast<float>(sum.RowsMilliseconds / prepareFrames);
         average.PrepareFrames = sum.PrepareFrames;
+        average.SkinMilliseconds = static_cast<float>(sum.SkinMilliseconds / prepareFrames);
+        average.SkinFrames = sum.SkinFrames;
         for (std::size_t i{ 0 }; i < k_GhostGpuPasses; ++i)
         {
             const GhostPassGpu& pass{ sum.Passes[i] };
@@ -227,7 +238,8 @@ namespace Engine::Render::DrawCapture::System
                 && SUCCEEDED(device->CreateQuery(&stampDesc, slot.CullTested.ReleaseAndGetAddressOf()))
                 && SUCCEEDED(device->CreateQuery(&stampDesc, slot.PrepareBegin.ReleaseAndGetAddressOf()))
                 && SUCCEEDED(device->CreateQuery(&stampDesc, slot.PaletteCopied.ReleaseAndGetAddressOf()))
-                && SUCCEEDED(device->CreateQuery(&stampDesc, slot.RowsBuilt.ReleaseAndGetAddressOf()));
+                && SUCCEEDED(device->CreateQuery(&stampDesc, slot.RowsBuilt.ReleaseAndGetAddressOf()))
+                && SUCCEEDED(device->CreateQuery(&stampDesc, slot.Skinned.ReleaseAndGetAddressOf()));
             for (GhostGpuSpan& span : slot.Spans)
             {
                 isCreated = isCreated && SUCCEEDED(device->CreateQuery(&stampDesc, span.Begin.ReleaseAndGetAddressOf()))
@@ -269,6 +281,8 @@ namespace Engine::Render::DrawCapture::System
             float compactMilliseconds{ 0.0f };
             float copyMilliseconds{ 0.0f };
             float rowsMilliseconds{ 0.0f };
+            float skinMilliseconds{ 0.0f };
+            bool isSkinUsed{ false };
             bool isCullUsed{ false };
             bool isPrepareUsed{ false };
             if (isUsed)
@@ -311,14 +325,21 @@ namespace Engine::Render::DrawCapture::System
                         ReadQuery(context, slot.RowsBuilt.Get(), built) };
                     if (std::ranges::find(reads, ReadResult::NotReady) != reads.end()) return;
 
+                    // GR9b G: the build of the palettes, only when its timestamp was ended. The rows start at its end then.
+                    std::uint64_t skinned{ 0 };
+                    const ReadResult skinRead{ slot.HasSkinned ? ReadQuery(context, slot.Skinned.Get(), skinned) : ReadResult::Failed };
+                    if (skinRead == ReadResult::NotReady) return;
+
                     isPrepareUsed = std::ranges::all_of(reads, [](ReadResult read) { return read == ReadResult::Ready; });
                     if (isPrepareUsed)
                     {
-                        std::uint64_t rowsBegin{ copied };
+                        isSkinUsed = skinRead == ReadResult::Ready && skinned >= copied;
+                        if (isSkinUsed) skinMilliseconds = GhostGpuMeter::ToMilliseconds(copied, skinned, disjoint.Frequency);
+                        std::uint64_t rowsBegin{ isSkinUsed ? skinned : copied };
                         if (isCullUsed)
                         {
                             std::uint64_t cullEnd{ 0 };
-                            if (ReadQuery(context, slot.CullEnd.Get(), cullEnd) == ReadResult::Ready && cullEnd >= copied) rowsBegin = cullEnd;
+                            if (ReadQuery(context, slot.CullEnd.Get(), cullEnd) == ReadResult::Ready && cullEnd >= rowsBegin) rowsBegin = cullEnd;
                         }
                         copyMilliseconds = GhostGpuMeter::ToMilliseconds(prepareBegin, copied, disjoint.Frequency);
                         rowsMilliseconds = GhostGpuMeter::ToMilliseconds(rowsBegin, built, disjoint.Frequency);
@@ -366,6 +387,8 @@ namespace Engine::Render::DrawCapture::System
                 m_Sum.PaletteCopyMilliseconds += copyMilliseconds;
                 m_Sum.RowsMilliseconds += rowsMilliseconds;
                 ++m_Sum.PrepareFrames;
+                m_Sum.SkinMilliseconds += skinMilliseconds;
+                if (isSkinUsed) ++m_Sum.SkinFrames;
             }
             for (std::size_t p{ 0 }; p < k_GhostGpuPasses; ++p)
             {

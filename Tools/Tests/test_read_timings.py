@@ -258,3 +258,23 @@ def test_the_preparation_of_the_rows_is_read_from_the_line_of_the_gpu_and_weight
     read_timings.print_prepare(measured[0], "a 1/1")
     printed = capsys.readouterr().out
     assert "Preparation of a 1/1 inside the albedo pass (4 frames, palettes copied to video memory): palette copy 0.400 ms, rows 5.000 ms per frame." in printed
+
+def test_the_build_of_the_palettes_from_the_nodes_is_read_and_weighted_by_the_frames_of_each_window(tmp_path, capsys):
+    log = tmp_path / "Artemis.txt"
+    plain = GPU_LINE[:-1] + "; prepare over {frames} frames (palettes copied to video memory): palette copy {copy} ms, rows {rows} ms."
+    skinned = GPU_LINE[:-1] + "; prepare over {frames} frames (palettes copied to video memory): palette copy {copy} ms, skin {skin} ms over {skinframes} frames, rows {rows} ms."
+    lines = [
+        "2026-12-18 10:00:00 [Theater] INFO: Measurement started: label 'a', ghost counts 8, 1 runs, copy spacing 1.0 wu",
+        "2026-12-18 10:00:01 [Theater] INFO: Measurement step 1 of 1 measured from here: 8 ghosts made, label 'a'",
+        "2026-12-18 10:00:02 " + skinned.format(frames=3, copy="0.100", skin="0.400", skinframes=3, rows="2.000"),
+        "2026-12-18 10:00:03 " + plain.format(frames=1, copy="0.500", rows="6.000"),
+    ]
+    log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    measured, _ = read_timings.read_log(str(log))
+    assert len(measured) == 1 and len(measured[0].gpu) == 2
+    first, second = measured[0].gpu
+    assert first["skin"] == "0.400" and first["skinframes"] == "3" and first["rows"] == "2.000" and second["skin"] is None
+
+    read_timings.print_prepare(measured[0], "a 1/1")
+    printed = capsys.readouterr().out
+    assert "palette copy 0.200 ms, palettes built from nodes 0.300 ms (3 frames), rows 3.000 ms per frame." in printed

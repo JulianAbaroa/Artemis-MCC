@@ -408,6 +408,14 @@ TEST(EntryInjectionTheater, TheGpuTimesOfThePassesAreReadFromTheTicksAndAveraged
     EXPECT_FLOAT_EQ(preparedAverage.PaletteCopyMilliseconds, 0.2f);
     EXPECT_FLOAT_EQ(preparedAverage.RowsMilliseconds, 3.0f);
 
+    // GR9b G: the build of the palettes from the nodes is averaged over the same frames (0 in the ones without it), and the frames that had it are kept.
+    GhostGpuTimings skinned{ .Frames = 4, .PaletteCopyMilliseconds = 0.6f, .RowsMilliseconds = 9.0f, .PrepareFrames = 3, .SkinMilliseconds = 0.9f, .SkinFrames = 2 };
+    const GhostGpuTimings skinnedAverage{ GhostGpuMeter::AverageTimings(skinned) };
+    EXPECT_FLOAT_EQ(skinnedAverage.SkinMilliseconds, 0.3f);
+    EXPECT_EQ(skinnedAverage.SkinFrames, 2u);
+    EXPECT_EQ(preparedAverage.SkinFrames, 0u);
+    EXPECT_FLOAT_EQ(preparedAverage.SkinMilliseconds, 0.0f);
+
     EXPECT_EQ(GhostGpuMeter::AverageTimings(GhostGpuTimings{}).FrameMilliseconds, 0.0f);
 }
 

@@ -10,6 +10,7 @@ import :GhostVertexDump;
 import :GhostPartBox;
 import :GhostHiZ;
 import :GhostPartCull;
+import :GhostPaletteSkin;
 import :GhostGpuMeter;
 
 import Common.Math.Type;
@@ -104,6 +105,7 @@ export namespace Engine::Render::DrawCapture::System
         using GhostPaletteEntry = Engine::Render::DrawCapture::Type::GhostPaletteEntry;
         using GhostPaletteUpload = Engine::Render::DrawCapture::Type::GhostPaletteUpload;
         using GhostRowJob = Engine::Render::DrawCapture::Type::GhostRowJob;
+        using GhostSkinSource = Engine::Render::DrawCapture::Type::GhostSkinSource;
         using InstanceCell = Engine::Render::DrawCapture::Type::InstanceCell;
         using GhostFramePlan = Engine::Render::DrawCapture::Type::GhostFramePlan;
         using GhostPlanSlot = Engine::Render::DrawCapture::Type::GhostPlanSlot;
@@ -183,6 +185,14 @@ export namespace Engine::Render::DrawCapture::System
         // the compute shaders read them from video memory and not over the bus.
         auto SetCopyingPalettes(bool isCopying) -> void;
 
+        // GR9b G: whether the palettes of the members of the groups built from nodes can be built on the GPU in the next frame: the rows are built on the GPU, the palettes
+        // are copied to video memory and the build did not fail. The first frame builds them on the CPU (the GPU is made and tested in it).
+        auto IsSkinningReady() const -> bool;
+
+        // GR9b G: what builds the palette of a member on the CPU when a draw needs its bytes and it was built on the GPU (the draws that build their rows on the CPU and the
+        // checks of the boxes): it fills the palette of the slot. Not called for a member whose palette has bytes.
+        auto SetPaletteBuilder(std::function<void(std::uint32_t)> builder) -> void;
+
         // Reads back the counters of the culling dispatches of the frames before, without waiting (once per frame).
         auto CollectCulling(ID3D11DeviceContext* context) -> void;
 
@@ -236,7 +246,8 @@ export namespace Engine::Render::DrawCapture::System
         // so every draw of every pass of the frame builds its rows on the GPU from them. The first call makes the compute shader and tests it. A frame it cannot
         // prepare keeps its draws on the CPU path.
         // param context: The immediate context of the game, on its thread. Only used when plan.IsInstancing.
-        auto PrepareFrame(ID3D11DeviceContext* context, GhostFramePlan& plan, std::span<const FakePalette> palettes) -> void;
+        // param skins: GR9b G, by slot (or empty): the members whose palette is built on the GPU (their palette has no bytes). Only given when IsSkinningReady.
+        auto PrepareFrame(ID3D11DeviceContext* context, GhostFramePlan& plan, std::span<const FakePalette> palettes, std::span<const GhostSkinSource> skins = {}) -> void;
 
         // Lets go of the ring buffer and the variants, and forgets the definitions.
         auto Release() -> void;
@@ -281,11 +292,14 @@ export namespace Engine::Render::DrawCapture::System
         // Gives the groups of Instance of the plan their place in the table and decides where the palettes of their objects go, one after the other, each at a multiple
         // of 16 bytes (only offsets: no bytes are copied). Only an object with no palette gets an empty entry (the first object of a group has its palette there too: the
         // fixed rows of a cached map are another object's).
-        static auto BuildPaletteUpload(GhostFramePlan& plan, std::span<const FakePalette> palettes) -> GhostPaletteUpload;
+        // GR9b G: a member with no bytes and a layout in skins (by slot) has its palette built on the GPU: its entry comes after the palettes copied as they are, and the
+        // source gets its job, its nodes, the layout of its definition (once) and the palette of its first object (when no entry has it).
+        static auto BuildPaletteUpload(GhostFramePlan& plan, std::span<const FakePalette> palettes, std::span<const GhostSkinSource> skins = {}) -> GhostPaletteUpload;
 
-        // Copies the palettes of the entries to their offsets of out, straight from their source (the gaps up to the multiple of 16 are zeros).
-        // param out: At least upload.TotalBytes bytes (the mapped palette buffer, write-combined memory: written in order, never read).
-        static auto WritePalettes(const GhostPaletteUpload& upload, std::span<const FakePalette> palettes, std::span<std::uint8_t> out) -> void;
+        // Writes the source of the upload: the palettes copied as they are at their offsets, straight from their objects (the gaps up to the multiple of 16 are zeros), then
+        // the jobs, the layouts and the nodes of the palettes built on the GPU.
+        // param out: At least upload.SourceBytes bytes (the mapped palette buffer, write-combined memory: written in order, never read).
+        static auto WritePalettes(const GhostPaletteUpload& upload, std::span<const FakePalette> palettes, std::span<std::uint8_t> out, std::span<const GhostSkinSource> skins = {}) -> void;
 
         // return: Where the constants of the first object start in the map of a draw (after the offset of each row, at a multiple of 16 bytes).
         static auto GetFixedOffset(std::size_t rows) -> std::uint32_t;
@@ -353,6 +367,11 @@ export namespace Engine::Render::DrawCapture::System
         GhostGpuMeter* m_GpuMeter{ nullptr };
         bool m_IsCopyingPalettes{ true };
         bool m_IsPaletteCopied{ false };
+        // GR9b G: the build of the palettes from the nodes on the GPU, whether it failed (it stays off until the device changes) and what builds a palette on the CPU when a
+        // draw needs its bytes.
+        GhostPaletteSkin m_Skin{};
+        bool m_IsSkinBroken{ false };
+        std::function<void(std::uint32_t)> m_PaletteBuilder{};
         GhostCullStats m_CullStats{};
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_GeometryBuffer{};
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_GeometryView{};
@@ -411,6 +430,7 @@ export namespace Engine::Render::DrawCapture::System
         std::uint32_t m_PaletteCapacity{ 0 };
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_PaletteVideoBuffer{};
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_PaletteVideoView{};
+        Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_PaletteVideoUnordered{};
         std::uint32_t m_PaletteVideoCapacity{ 0 };
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_TableBuffer{};
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_TableView{};
@@ -446,8 +466,16 @@ export namespace Engine::Render::DrawCapture::System
         auto TestGpu(ID3D11DeviceContext* context, ID3D11Device* device, std::string& reason) -> bool;
         auto ReleaseGpu() -> void;
 
-        // Writes the palettes and the table of the frame into their buffers (made larger when they do not fit), each palette straight into the mapped buffer.
-        auto UploadFrame(ID3D11DeviceContext* context, ID3D11Device* device, const GhostPaletteUpload& upload, std::span<const FakePalette> palettes) -> bool;
+        // Writes the palettes and the table of the frame into their buffers (made larger when they do not fit), each palette straight into the mapped buffer. With palettes
+        // built on the GPU (GR9b G) the copy to video memory and their build must work, or the frame is not prepared.
+        auto UploadFrame(ID3D11DeviceContext* context, ID3D11Device* device, const GhostPaletteUpload& upload, std::span<const FakePalette> palettes,
+            std::span<const GhostSkinSource> skins) -> bool;
+
+        // Makes the buffer of the palettes in video memory larger when they do not fit (it is read by the rows and written by the copy and the build of the palettes).
+        auto FitVideoPalettes(ID3D11Device* device, std::uint32_t bytes) -> bool;
+
+        // return: The palette of a member of the open group, built on the CPU first when it was built on the GPU and a draw needs its bytes (GR9b G).
+        auto GetMemberPalette(const InstanceMember& member) -> const std::vector<std::uint8_t>*;
 
         // Counts the draw of a first object by its index and by its geometry (the diagnosis of the maps).
         auto NoteGeometry(const GhostMapKey& key, std::uint32_t drawIndex) -> void;

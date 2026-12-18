@@ -148,6 +148,16 @@ namespace Engine::Render::DrawCapture::State
         return m_IsCopyingGhostPalettes.load(std::memory_order_relaxed);
     }
 
+    auto EntryInjectionStore::SetSkinningGhostPalettes(bool isSkinningGhostPalettes) -> void
+    {
+        m_IsSkinningGhostPalettes.store(isSkinningGhostPalettes, std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::IsSkinningGhostPalettes() const -> bool
+    {
+        return m_IsSkinningGhostPalettes.load(std::memory_order_relaxed);
+    }
+
     auto EntryInjectionStore::SetInstanceCellSize(float size) -> void
     {
         m_InstanceCellSize.store(std::isfinite(size) ? std::clamp(size, 0.0f, k_MaxInstanceCellSize) : k_InstanceCellSize, std::memory_order_relaxed);

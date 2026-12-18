@@ -234,6 +234,12 @@
     <ClCompile Include="DrawCapture\System\GhostPartCull.ixx">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
+    <ClCompile Include="DrawCapture\System\GhostPaletteSkin.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\GhostPaletteSkin.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
     <ClCompile Include="DrawCapture\System\GhostInstancing.ixx">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>

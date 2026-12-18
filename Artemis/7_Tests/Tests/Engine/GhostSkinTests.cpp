@@ -1,12 +1,19 @@
 #include <gtest/gtest.h>
 
+#include <d3d11.h>
+#include <wrl/client.h>
+
 import Blam.Layout.Object.Type;
 import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.System;
 import std;
 
+#pragma comment(lib, "d3d11.lib")
+
 // GR6 A, the palette of a ghost object from its nodes: the skin matrix of a node (numbers by hand), the palette built from a layout, the layout deduced from a
 // palette of the engine by content, and the check of an object against it.
+// GR9b G: the palettes of the members built on the GPU, the upload of their nodes and the reference of the shader against the CPU build, and the shader against the
+// reference on a software device.
 
 namespace
 {
@@ -546,4 +553,274 @@ TEST(GhostSkinTests, TheBytesOfAHeaderAfterItsLastRegionDoNotMakeAnotherLayout)
     EXPECT_EQ(FindSkinLayout(skins, other), 0u);
     EXPECT_EQ(ArmLayout(skins, mode, nodes, other), 0u);
     EXPECT_EQ(skins.size(), 1u);
+}
+
+namespace
+{
+    template <typename T>
+    using ComPtr = Microsoft::WRL::ComPtr<T>;
+
+    using Engine::Render::DrawCapture::System::GhostInstancing;
+    using Engine::Render::DrawCapture::System::GhostPaletteSkin;
+    using Engine::Render::DrawCapture::Type::FakePalette;
+    using Engine::Render::DrawCapture::Type::GhostFramePlan;
+    using Engine::Render::DrawCapture::Type::GhostGroupAction;
+    using Engine::Render::DrawCapture::Type::GhostPaletteEntry;
+    using Engine::Render::DrawCapture::Type::GhostPaletteUpload;
+    using Engine::Render::DrawCapture::Type::GhostPlanGroup;
+    using Engine::Render::DrawCapture::Type::GhostSkinJob;
+    using Engine::Render::DrawCapture::Type::GhostSkinSource;
+
+    // The layout of a definition of three nodes whose palette has four matrices (the node of the last one is the node of the second, its matrix a copy).
+    auto MakeSkinLayout(const std::vector<BoneMatrix>& inverses) -> GhostSkinLayout
+    {
+        return GhostSkinLayout{ .IsValid = true, .NodeCount = 3, .Matrices = 4, .Resolved = 4, .Header = Header({ { 0, 4 } }), .Nodes = { 2, 0, 1, 0 },
+            .Inverses = inverses };
+    }
+
+    // The bytes of a first object: prefix bytes before the palette (a multiple of 4) and 7 after it, so its size is no multiple of 16.
+    auto MakeLeadBytes(const GhostSkinLayout& layout, const std::vector<BoneMatrix>& nodes, std::size_t prefix, std::uint8_t fill) -> std::vector<std::uint8_t>
+    {
+        std::vector<std::uint8_t> bytes(prefix, fill);
+        const std::vector<std::uint8_t> palette{ Palette(layout.Header, nodes, layout.Inverses, layout.Nodes) };
+        bytes.insert(bytes.end(), palette.begin(), palette.end());
+        bytes.insert(bytes.end(), 7, static_cast<std::uint8_t>(fill + 1));
+        return bytes;
+    }
+
+    // What the buffer the rows read holds after the frame: the palettes copied as they are (the source up to RawBytes) and the ones the shader builds (its reference).
+    auto LayOutSkinned(const GhostPaletteUpload& upload, std::span<const FakePalette> palettes, std::span<const GhostSkinSource> skins, std::vector<std::uint8_t>& source)
+        -> std::vector<std::uint8_t>
+    {
+        source.assign(upload.SourceBytes, 0xEE);
+        GhostInstancing::WritePalettes(upload, palettes, source, skins);
+        std::vector<std::uint8_t> out(upload.TotalBytes, 0xCD);
+        std::memcpy(out.data(), source.data(), upload.RawBytes);
+        GhostPaletteSkin::BuildReference(source, upload.SkinJobs, out);
+        return out;
+    }
+}
+
+TEST(GhostSkinTests, ALayoutIsBuiltOnTheGpuOnlyWhenItsPartsHaveTheirSizesAndAMemberOnlyWhenItsPaletteFits)
+{
+    const std::vector<BoneMatrix> inverses{ Identity(), Moved(-1, 0, 0), Moved(0, -2, 0) };
+    GhostSkinLayout layout{ MakeSkinLayout(inverses) };
+    EXPECT_TRUE(GhostPaletteSkin::IsLayoutSkinnable(layout));
+
+    const std::size_t size{ k_Header + 4 * k_Matrix };
+    EXPECT_TRUE(GhostPaletteSkin::CanSkin(layout, 3, 8 + size, 8));
+    EXPECT_TRUE(GhostPaletteSkin::CanSkin(layout, 3, size, 0));
+    EXPECT_FALSE(GhostPaletteSkin::CanSkin(layout, 2, 8 + size, 8));
+    EXPECT_FALSE(GhostPaletteSkin::CanSkin(layout, 3, 8 + size - 1, 8));
+    EXPECT_FALSE(GhostPaletteSkin::CanSkin(layout, 3, 8 + size, 6));
+    EXPECT_FALSE(GhostPaletteSkin::CanSkin(layout, 3, 4, 8));
+
+    GhostSkinLayout invalid{ layout };
+    invalid.IsValid = false;
+    EXPECT_FALSE(GhostPaletteSkin::IsLayoutSkinnable(invalid));
+    GhostSkinLayout shortHeader{ layout };
+    shortHeader.Header.resize(k_Header - 4);
+    EXPECT_FALSE(GhostPaletteSkin::IsLayoutSkinnable(shortHeader));
+    GhostSkinLayout missingInverse{ layout };
+    missingInverse.Inverses.pop_back();
+    EXPECT_FALSE(GhostPaletteSkin::IsLayoutSkinnable(missingInverse));
+    GhostSkinLayout outOfRange{ layout };
+    outOfRange.Nodes[3] = 3;
+    EXPECT_FALSE(GhostPaletteSkin::IsLayoutSkinnable(outOfRange));
+}
+
+// Two groups: the first one with its first object, two members built on the GPU and one with a palette of its own, the second one a member built on the GPU whose
+// first object is in no group (its palette goes after the others), and a member whose first object has no palette (it keeps its empty entry).
+TEST(GhostSkinTests, ThePalettesBuiltFromTheNodesOfTheUploadAreTheOnesTheCpuBuilds)
+{
+    const std::vector<BoneMatrix> inverses{ Identity(), Moved(-1, 0, 0), Moved(0, -2, 0) };
+    const GhostSkinLayout layout{ MakeSkinLayout(inverses) };
+    ASSERT_TRUE(GhostPaletteSkin::IsLayoutSkinnable(layout));
+
+    const std::vector<std::vector<BoneMatrix>> nodes{
+        { Moved(4, 0, 0), Quarter(0, 1, 0), Moved(3, 3, 3) },
+        { Moved(-4, 8, 0), Quarter(5, 1, 0), Moved(0, 3, 3) },
+        { Quarter(2, 2, 2), Moved(1, 0, 0), Quarter(-1, -1, 0.5f) },
+        { Moved(9, 9, 9), Moved(8, 8, 8), Moved(7, 7, 7) },
+        { Quarter(0, 0, 4), Moved(0, 0, 4), Moved(0, 4, 0) },
+        { Moved(0.5f, 0.25f, 2), Quarter(3, 0, 0), Moved(-2, 0, 0) },
+        { Moved(1, 1, 1), Moved(1, 1, 1), Moved(1, 1, 1) } };
+    BoneMatrix scaled{ Quarter(1, 2, 3) };
+    scaled.Scale = 2.0f;
+    std::vector<std::vector<BoneMatrix>> skinNodes{ nodes };
+    skinNodes[2][0] = scaled;
+
+    std::vector<FakePalette> palettes(8);
+    palettes[0].Bytes = MakeLeadBytes(layout, nodes[0], 8, 0xA0);
+    palettes[3].Bytes = MakeLeadBytes(layout, nodes[3], 8, 0xB0);
+    palettes[4].Bytes = MakeLeadBytes(layout, nodes[4], 12, 0xC0);
+
+    std::vector<GhostSkinSource> skins(8);
+    skins[1] = GhostSkinSource{ .Layout = &layout, .Lead = 0, .HeaderOffset = 8, .Nodes = skinNodes[1] };
+    skins[2] = GhostSkinSource{ .Layout = &layout, .Lead = 0, .HeaderOffset = 8, .Nodes = skinNodes[2] };
+    skins[5] = GhostSkinSource{ .Layout = &layout, .Lead = 4, .HeaderOffset = 12, .Nodes = skinNodes[5] };
+    skins[6] = GhostSkinSource{ .Layout = &layout, .Lead = 7, .HeaderOffset = 8, .Nodes = skinNodes[6] };
+
+    GhostFramePlan plan{};
+    plan.Groups = { GhostPlanGroup{ .Action = GhostGroupAction::Instance, .Slots = { 0, 1, 2, 3 } }, GhostPlanGroup{ .Action = GhostGroupAction::Alone, .Slots = { 4 } },
+        GhostPlanGroup{ .Action = GhostGroupAction::Instance, .Slots = { 5, 6 } } };
+
+    const GhostPaletteUpload upload{ GhostInstancing::BuildPaletteUpload(plan, palettes, skins) };
+    ASSERT_EQ(upload.Entries.size(), 6u);
+    EXPECT_EQ(plan.Groups[2].TableStart, 4u);
+    EXPECT_EQ(upload.Objects, 5u);
+    ASSERT_EQ(upload.SkinJobs.size(), 3u);
+    EXPECT_EQ(upload.SkinSlots, (std::vector<std::uint32_t>{ 1, 2, 5 }));
+    ASSERT_EQ(upload.SkinLayouts.size(), 1u);
+    ASSERT_EQ(upload.ExtraLeads.size(), 1u);
+    EXPECT_EQ(upload.ExtraLeads[0].Slot, 4u);
+    EXPECT_EQ(upload.Entries[5].Bytes, 0u);
+    EXPECT_EQ(upload.RawBytes % 16u, 0u);
+    EXPECT_EQ(upload.SkinJobsOffset, upload.RawBytes);
+    EXPECT_EQ(upload.TotalBytes % 16u, 0u);
+    std::uint32_t threads{ 0 };
+    for (const GhostSkinJob& job : upload.SkinJobs)
+    {
+        EXPECT_EQ(job.ThreadStart, threads);
+        EXPECT_EQ(job.Destination % 16u, 0u);
+        EXPECT_GE(job.Destination, upload.RawBytes);
+        EXPECT_EQ(job.Nodes % 16u, 0u);
+        threads += (job.Bytes + 15) / 16;
+    }
+    EXPECT_EQ(upload.SkinThreads, threads);
+    EXPECT_EQ(upload.SkinJobs[2].Destination + (upload.SkinJobs[2].Bytes + 15) / 16 * 16, upload.TotalBytes);
+
+    std::vector<std::uint8_t> source{};
+    const std::vector<std::uint8_t> out{ LayOutSkinned(upload, palettes, skins, source) };
+    for (std::size_t index{ 0 }; index < upload.Entries.size(); ++index)
+    {
+        const GhostPaletteEntry& entry{ upload.Entries[index] };
+        if (entry.Bytes == 0) continue;
+
+        const std::uint32_t slot{ upload.Slots[index] };
+        std::vector<std::uint8_t> expected{ palettes[slot].Bytes };
+        if (expected.empty())
+        {
+            ASSERT_TRUE(BuildMemberPalette(layout, skins[slot].Nodes, palettes[skins[slot].Lead].Bytes, skins[slot].HeaderOffset, expected)) << "slot " << slot;
+        }
+        ASSERT_EQ(entry.Bytes, expected.size()) << "slot " << slot;
+        EXPECT_EQ(std::memcmp(out.data() + entry.Offset, expected.data(), expected.size()), 0) << "slot " << slot;
+        // The bytes up to the multiple of 16 are zeros.
+        for (std::size_t at{ entry.Offset + entry.Bytes }; at < (entry.Offset + entry.Bytes + 15) / 16 * 16; ++at) EXPECT_EQ(out[at], 0u) << "slot " << slot << " byte " << at;
+    }
+
+    // The first object in no group is in the source where the job of its member reads it.
+    EXPECT_EQ(upload.SkinJobs[2].Lead, upload.ExtraLeads[0].Offset);
+    EXPECT_EQ(std::memcmp(source.data() + upload.ExtraLeads[0].Offset, palettes[4].Bytes.data(), palettes[4].Bytes.size()), 0);
+
+    // Without layouts nothing is built on the GPU and the source is what the rows read.
+    const GhostPaletteUpload plain{ GhostInstancing::BuildPaletteUpload(plan, palettes) };
+    EXPECT_TRUE(plain.SkinJobs.empty());
+    EXPECT_EQ(plain.RawBytes, plain.TotalBytes);
+    EXPECT_EQ(plain.SourceBytes, plain.TotalBytes);
+    EXPECT_EQ(plain.Objects, 2u);
+}
+
+// The shader against the reference: many members with nodes of their own (fractions, scales and turns), so every float of every palette must be the one of the CPU.
+TEST(GhostSkinTests, TheShaderBuildsThePalettesOfTheReference)
+{
+    ComPtr<ID3D11Device> device{};
+    ComPtr<ID3D11DeviceContext> context{};
+    if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, device.GetAddressOf(), nullptr, context.GetAddressOf())))
+    {
+        GTEST_SKIP() << "No software D3D11 device.";
+    }
+
+    std::uint32_t seed{ 2463534242u };
+    const auto random = [&seed]() { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return static_cast<float>(seed & 0xFFFFFFu) / 16777216.0f; };
+    const auto randomNode = [&random]()
+    {
+        const float angle{ random() * 6.28318f };
+        const float cosine{ std::cos(angle) };
+        const float sine{ std::sin(angle) };
+        return BoneMatrix{ .Scale = 0.5f + random(), .Rotation = { cosine, sine, 0, -sine, cosine, 0, 0, 0, 1 },
+            .Translation = { random() * 20.0f - 10.0f, random() * 20.0f - 10.0f, random() * 4.0f } };
+    };
+
+    const std::vector<BoneMatrix> inverses{ randomNode(), randomNode(), randomNode() };
+    const GhostSkinLayout layout{ MakeSkinLayout(inverses) };
+    constexpr std::uint32_t k_Members{ 700 };
+    std::vector<std::vector<BoneMatrix>> nodes(k_Members + 1);
+    for (std::vector<BoneMatrix>& member : nodes) member = { randomNode(), randomNode(), randomNode() };
+
+    std::vector<FakePalette> palettes(k_Members + 1);
+    palettes[0].Bytes = MakeLeadBytes(layout, nodes[0], 8, 0xA0);
+    std::vector<GhostSkinSource> skins(k_Members + 1);
+    GhostFramePlan plan{};
+    plan.Groups = { GhostPlanGroup{ .Action = GhostGroupAction::Instance } };
+    for (std::uint32_t slot{ 0 }; slot <= k_Members; ++slot)
+    {
+        plan.Groups[0].Slots.push_back(slot);
+        if (slot > 0) skins[slot] = GhostSkinSource{ .Layout = &layout, .Lead = 0, .HeaderOffset = 8, .Nodes = nodes[slot] };
+    }
+    const GhostPaletteUpload upload{ GhostInstancing::BuildPaletteUpload(plan, palettes, skins) };
+    ASSERT_EQ(upload.SkinJobs.size(), k_Members);
+
+    std::vector<std::uint8_t> source{};
+    const std::vector<std::uint8_t> expected{ LayOutSkinned(upload, palettes, skins, source) };
+    std::vector<std::uint8_t> sourceBytes{ source };
+    sourceBytes.resize((sourceBytes.size() + 15) / 16 * 16, 0);
+
+    // The source as the frame uploads it, and the palettes the rows read: the copied ones first, the rest left with garbage to see it written.
+    D3D11_BUFFER_DESC sourceDesc{ .ByteWidth = static_cast<UINT>(sourceBytes.size()), .Usage = D3D11_USAGE_DEFAULT, .BindFlags = D3D11_BIND_SHADER_RESOURCE,
+        .MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS };
+    const D3D11_SUBRESOURCE_DATA sourceData{ .pSysMem = sourceBytes.data() };
+    ComPtr<ID3D11Buffer> sourceBuffer{};
+    ASSERT_TRUE(SUCCEEDED(device->CreateBuffer(&sourceDesc, &sourceData, sourceBuffer.GetAddressOf())));
+    D3D11_SHADER_RESOURCE_VIEW_DESC sourceView{ .Format = DXGI_FORMAT_R32_TYPELESS, .ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX };
+    sourceView.BufferEx = { .FirstElement = 0, .NumElements = static_cast<UINT>(sourceBytes.size() / 4), .Flags = D3D11_BUFFEREX_SRV_FLAG_RAW };
+    ComPtr<ID3D11ShaderResourceView> sourceSrv{};
+    ASSERT_TRUE(SUCCEEDED(device->CreateShaderResourceView(sourceBuffer.Get(), &sourceView, sourceSrv.GetAddressOf())));
+
+    std::vector<std::uint8_t> initial(upload.TotalBytes, 0xCD);
+    std::memcpy(initial.data(), source.data(), upload.RawBytes);
+    D3D11_BUFFER_DESC palettesDesc{ .ByteWidth = upload.TotalBytes, .Usage = D3D11_USAGE_DEFAULT, .BindFlags = D3D11_BIND_UNORDERED_ACCESS,
+        .MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS };
+    const D3D11_SUBRESOURCE_DATA palettesData{ .pSysMem = initial.data() };
+    ComPtr<ID3D11Buffer> palettesBuffer{};
+    ASSERT_TRUE(SUCCEEDED(device->CreateBuffer(&palettesDesc, &palettesData, palettesBuffer.GetAddressOf())));
+    D3D11_UNORDERED_ACCESS_VIEW_DESC palettesView{ .Format = DXGI_FORMAT_R32_TYPELESS, .ViewDimension = D3D11_UAV_DIMENSION_BUFFER };
+    palettesView.Buffer = { .FirstElement = 0, .NumElements = upload.TotalBytes / 4, .Flags = D3D11_BUFFER_UAV_FLAG_RAW };
+    ComPtr<ID3D11UnorderedAccessView> palettesUav{};
+    ASSERT_TRUE(SUCCEEDED(device->CreateUnorderedAccessView(palettesBuffer.Get(), &palettesView, palettesUav.GetAddressOf())));
+
+    GhostPaletteSkin skin{};
+    ASSERT_TRUE(skin.Run(device.Get(), context.Get(), sourceSrv.Get(), palettesUav.Get(), static_cast<std::uint32_t>(upload.SkinJobs.size()), upload.SkinThreads,
+        upload.SkinJobsOffset));
+
+    D3D11_BUFFER_DESC readDesc{ .ByteWidth = upload.TotalBytes, .Usage = D3D11_USAGE_STAGING, .CPUAccessFlags = D3D11_CPU_ACCESS_READ };
+    ComPtr<ID3D11Buffer> readBuffer{};
+    ASSERT_TRUE(SUCCEEDED(device->CreateBuffer(&readDesc, nullptr, readBuffer.GetAddressOf())));
+    context->CopyResource(readBuffer.Get(), palettesBuffer.Get());
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    ASSERT_TRUE(SUCCEEDED(context->Map(readBuffer.Get(), 0, D3D11_MAP_READ, 0, &mapped)));
+    std::vector<std::uint8_t> built(upload.TotalBytes);
+    std::memcpy(built.data(), mapped.pData, built.size());
+    context->Unmap(readBuffer.Get(), 0);
+
+    std::size_t mismatches{ 0 };
+    for (std::size_t at{ 0 }; at < built.size(); at += 4)
+    {
+        if (std::memcmp(built.data() + at, expected.data() + at, 4) != 0 && mismatches++ < 8) ADD_FAILURE() << "word at byte " << at;
+    }
+    EXPECT_EQ(mismatches, 0u);
+
+    // Against the CPU too, within a float: the build of the members on the CPU composes the same products with other instructions.
+    std::vector<std::uint8_t> cpu{};
+    ASSERT_TRUE(BuildMemberPalette(layout, nodes[1], palettes[0].Bytes, 8, cpu));
+    const GhostPaletteEntry& first{ upload.Entries[1] };
+    ASSERT_EQ(first.Bytes, cpu.size());
+    for (std::size_t at{ 8 + k_Header }; at + 4 <= 8 + k_Header + 4 * k_Matrix; at += 4)
+    {
+        float gpu{};
+        float reference{};
+        std::memcpy(&gpu, built.data() + first.Offset + at, 4);
+        std::memcpy(&reference, cpu.data() + at, 4);
+        EXPECT_NEAR(gpu, reference, 1.0e-5f * (1.0f + std::abs(reference))) << "byte " << at;
+    }
 }

@@ -87,6 +87,11 @@ export namespace Engine::Render::DrawCapture::State
         auto SetCopyingGhostPalettes(bool isCopyingGhostPalettes) -> void;
         auto IsCopyingGhostPalettes() const -> bool;
 
+        // Builds the palettes of the instanced ghosts that come from their nodes on the GPU, so only the nodes are uploaded (GR9b G). It works only with the copy of the
+        // palettes to video memory on. On by default, not saved.
+        auto SetSkinningGhostPalettes(bool isSkinningGhostPalettes) -> void;
+        auto IsSkinningGhostPalettes() const -> bool;
+
         // The size in wu of the cells of the groups (0 puts every object of a definition and team in one group, whatever its place). Clamped to 0 to 1000.
         auto SetInstanceCellSize(float size) -> void;
         auto GetInstanceCellSize() const -> float;
@@ -144,6 +149,7 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<bool> m_IsOccludingGhosts{ false };
         std::atomic<bool> m_IsCullingGhostParts{ false };
         std::atomic<bool> m_IsCopyingGhostPalettes{ true };
+        std::atomic<bool> m_IsSkinningGhostPalettes{ true };
         std::atomic<bool> m_IsShowingPartBoxes{ false };
         std::atomic<float> m_InstanceCellSize{ k_InstanceCellSize };
         std::atomic<float> m_LodMaxPixels{ GhostLodLimits{}.MaxPixels };

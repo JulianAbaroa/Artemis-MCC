@@ -67,6 +67,7 @@ export namespace Engine::Render::DrawCapture::System
         using GhostPrepareReport = Engine::Render::DrawCapture::Type::GhostPrepareReport;
         using GhostPlanSlot = Engine::Render::DrawCapture::Type::GhostPlanSlot;
         using GhostSkinReport = Engine::Render::DrawCapture::Type::GhostSkinReport;
+        using GhostSkinSource = Engine::Render::DrawCapture::Type::GhostSkinSource;
         using InstanceMember = Engine::Render::DrawCapture::Type::InstanceMember;
         using EntryTemplate = Engine::Render::DrawCapture::Type::EntryTemplate;
         using GhostFrame = Engine::Render::DrawCapture::Type::GhostFrame;
@@ -352,7 +353,12 @@ export namespace Engine::Render::DrawCapture::System
         // Builds the palette of every object of the groups that are prepared from nodes (all but the first object of each) from its nodes, in threads when there are
         // many. A group whose first object has no entry or a palette that does not fit the layout is prepared by the engine whole: its objects are given back in
         // demoted.
+        // GR9b G: with the build on the GPU on (and ready), a member whose palette can be built there is only noted (m_SkinSources) and its palette is left without bytes.
         auto BuildNodePalettes(std::vector<std::uint32_t>& demoted) -> void;
+
+        // GR9b G: builds on the CPU the palette of an object noted to be built on the GPU when something needs its bytes (it is drawn on its own, or a draw builds its rows on
+        // the CPU). Nothing for another object or one built already.
+        auto EnsureSkinnedPalette(std::uint32_t slot) -> void;
 
         // Takes what became of each object (entry, palette, built from nodes) to the list of the frame and compares the decision with the camera read now (once per
         // window with the timings logged).
@@ -402,6 +408,8 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<std::uint8_t> m_FakeTeams{};
         // GR6 B: the objects whose palette was built from their nodes in this frame (they have no entry), and the work of building them.
         std::vector<std::uint8_t> m_NodeBuilt{};
+        // GR9b G: by slot, the objects of the frame whose palette is built from their nodes on the GPU (no layout for the others).
+        std::vector<GhostSkinSource> m_SkinSources{};
         // GR6 B fix: the objects the engine prepared in this frame and kept a palette of (a refused, hidden or waiting one keeps the palette of an earlier frame).
         std::vector<std::uint8_t> m_IsKept{};
         // GR6 B fix 2: the objects the engine saw as not visible in this frame.

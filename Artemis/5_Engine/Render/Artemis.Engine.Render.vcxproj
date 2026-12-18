@@ -127,6 +127,8 @@
     <ClCompile Include="DrawCapture\System\GhostLod.ixx" />
     <ClCompile Include="DrawCapture\System\GhostPartCull.cpp" />
     <ClCompile Include="DrawCapture\System\GhostPartCull.ixx" />
+    <ClCompile Include="DrawCapture\System\GhostPaletteSkin.cpp" />
+    <ClCompile Include="DrawCapture\System\GhostPaletteSkin.ixx" />
     <ClCompile Include="DrawCapture\System\GhostPartBox.cpp" />
     <ClCompile Include="DrawCapture\System\GhostPartBox.ixx" />
     <ClCompile Include="DrawCapture\System\GhostVertexDump.cpp" />

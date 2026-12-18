@@ -7,6 +7,7 @@ module Engine.Render.DrawCapture.System;
 import :InjectionService;
 import :GhostGpuMeter;
 import :PaletteMap;
+import :GhostPaletteSkin;
 
 import Common.Engine.Type;
 import Common.Math.Type;
@@ -570,8 +571,9 @@ namespace Engine::Render::DrawCapture::System
                 p.PixelShaderRuns);
         } };
         m_Log.Message("[EntryInjectionService] INFO: GPU of the ghosts per frame over {} frames ({} discarded): frame {:.2f} ms, albedo {}, color {}; prepare over {} frames "
-            "(palettes {}): palette copy {:.3f} ms, rows {:.3f} ms.", gpu.Frames, gpu.Discarded, gpu.FrameMilliseconds, pass(InjectionPass::Albedo), pass(InjectionPass::Color),
-            gpu.PrepareFrames, m_Store.IsCopyingGhostPalettes() ? "copied to video memory" : "read from the cpu buffer", gpu.PaletteCopyMilliseconds, gpu.RowsMilliseconds);
+            "(palettes {}): palette copy {:.3f} ms, skin {:.3f} ms over {} frames, rows {:.3f} ms.", gpu.Frames, gpu.Discarded, gpu.FrameMilliseconds, pass(InjectionPass::Albedo),
+            pass(InjectionPass::Color), gpu.PrepareFrames, m_Store.IsCopyingGhostPalettes() ? "copied to video memory" : "read from the cpu buffer", gpu.PaletteCopyMilliseconds,
+            gpu.SkinMilliseconds, gpu.SkinFrames, gpu.RowsMilliseconds);
     }
 
     auto EntryInjectionService::LogGhostLod() -> void
@@ -802,10 +804,11 @@ namespace Engine::Render::DrawCapture::System
         }
 
         return std::format("far parts {} (other {:.0f}, ability {:.0f}, unequipped {:.0f}, equipped {:.0f} wu), half rate {} beyond {:.0f} wu, own LOD {} "
-            "(at most {:.1f} px, levels from {} wu), instancing {} (cells of {:.0f} wu), one bone {}, out of view unbuilt {}, occlusion {}", onOff(m_Store.IsDroppingFarParts()), limits.OtherChild,
+            "(at most {:.1f} px, levels from {} wu), instancing {} (cells of {:.0f} wu), one bone {}, out of view unbuilt {}, occlusion {}, palette copy {}, palettes from nodes on the gpu {}", onOff(m_Store.IsDroppingFarParts()), limits.OtherChild,
             limits.ArmorAbility, limits.UnequippedWeapon, limits.EquippedWeapon, onOff(m_Store.IsHalvingFarGhosts()), m_Store.GetHalfRateDistance(),
             onOff(m_Store.IsUsingGhostLod()), lod.MaxPixels, lodLevels, onOff(m_Store.IsInstancing()), m_Store.GetInstanceCellSize(),
-            onOff(m_Store.IsOneBoneSkinning()), onOff(m_Store.IsSkippingUnseenGhosts()), onOff(m_Store.IsOccludingGhosts()));
+            onOff(m_Store.IsOneBoneSkinning()), onOff(m_Store.IsSkippingUnseenGhosts()), onOff(m_Store.IsOccludingGhosts()), onOff(m_Store.IsCopyingGhostPalettes()),
+            onOff(m_Store.IsSkinningGhostPalettes()));
     }
 
     auto EntryInjectionService::IsRenderThread() const -> bool
@@ -1405,6 +1408,7 @@ namespace Engine::Render::DrawCapture::System
         m_SharedPalette = k_NoPalette;
         m_FramePlan.IsBuilt = false;
         m_NodeBuilt.clear();
+        m_SkinSources.clear();
 
         const auto prepare{ reinterpret_cast<PrepareEntryFunction>(m_PrepareEntry.load()) };
         if (prepare == nullptr || m_TlsIndex == nullptr)
@@ -1492,6 +1496,7 @@ namespace Engine::Render::DrawCapture::System
         std::vector<std::uint8_t> isEligible(objects.size(), 0);
         std::vector<std::uint8_t> isReused(objects.size(), 0);
         m_NodeBuilt.assign(objects.size(), 0);
+        m_SkinSources.assign(objects.size(), GhostSkinSource{});
         m_IsKept.assign(objects.size(), 0);
         m_IsHidden.assign(objects.size(), 0);
         for (std::uint32_t slot{ 0 }; slot < objects.size(); ++slot)
@@ -1784,7 +1789,8 @@ namespace Engine::Render::DrawCapture::System
         // groups to the GPU, and every pass of the frame (albedo, color) draws exactly that list, so an object at a border (seen, level, group) is the same in every pass.
         if (!m_FramePlan.IsUploaded)
         {
-            m_GhostInstancing.PrepareFrame(m_RenderStore.GetContext(), m_FramePlan, m_FakePalettes);
+            m_GhostInstancing.SetPaletteBuilder([this](std::uint32_t slot) { this->EnsureSkinnedPalette(slot); });
+            m_GhostInstancing.PrepareFrame(m_RenderStore.GetContext(), m_FramePlan, m_FakePalettes, m_SkinSources);
             m_FramePlan.IsUploaded = true;
         }
 
@@ -1802,7 +1808,8 @@ namespace Engine::Render::DrawCapture::System
             std::uintptr_t renderState{ 0 };
             std::memcpy(&renderState, entry + k_EntryRenderStateOffset, sizeof(renderState));
 
-            // The shared ghosts: the palettes of the object go back into the slot of the frame, and the entry points at them there.
+            // The shared ghosts: the palettes of the object go back into the slot of the frame, and the entry points at them there (one built on the GPU is built here first).
+            this->EnsureSkinnedPalette(static_cast<std::uint32_t>(slot));
             const FakePalette& palette{ m_FakePalettes[slot] };
             if (!palette.Bytes.empty())
             {
@@ -2071,8 +2078,11 @@ namespace Engine::Render::DrawCapture::System
             std::span<const std::uint8_t> Lead{};
             std::size_t Offset{ 0 };
             bool IsBuilt{ false };
+            bool IsSkinned{ false };
         };
 
+        // GR9b G: the palettes are built on the GPU when it is on and can be done in this frame (the rows are built on the GPU and the palettes copied to video memory).
+        const bool isSkinning{ m_Store.IsSkinningGhostPalettes() && m_Store.IsCopyingGhostPalettes() && m_GhostInstancing.IsSkinningReady() };
         std::vector<Task> tasks{};
         for (GhostPlanGroup& group : m_FramePlan.Groups)
         {
@@ -2110,15 +2120,30 @@ namespace Engine::Render::DrawCapture::System
             }
 
             ++model.Skins[skin].Groups;
+            const GhostSkinLayout& layout{ model.Skins[skin].Layout };
+            const bool isGroupSkinned{ isSkinning && GhostPaletteSkin::IsLayoutSkinnable(layout) };
             for (std::size_t member{ 1 }; member < group.Slots.size(); ++member)
             {
-                tasks.push_back(Task{ .Slot = group.Slots[member], .Layout = &model.Skins[skin].Layout, .Lead = palette.Bytes, .Offset = index - palette.Base });
+                const std::uint32_t slot{ group.Slots[member] };
+                const std::size_t offset{ index - palette.Base };
+                const bool isSkinned{ isGroupSkinned && GhostPaletteSkin::CanSkin(layout, m_FakeObjects[slot]->Nodes.size(), palette.Bytes.size(), offset) };
+                tasks.push_back(Task{ .Slot = slot, .Layout = &layout, .Lead = palette.Bytes, .Offset = offset, .IsBuilt = isSkinned, .IsSkinned = isSkinned });
+                if (isSkinned)
+                {
+                    m_SkinSources[slot] = GhostSkinSource{ .Layout = &layout, .Lead = lead, .HeaderOffset = static_cast<std::uint32_t>(offset), .Nodes = m_FakeObjects[slot]->Nodes };
+                }
             }
         }
 
-        // note: Each task writes the bytes of the palette of its own slot and reads the lead and the layout, so the tasks do not touch each other.
+        // note: Each task writes the bytes of the palette of its own slot and reads the lead and the layout, so the tasks do not touch each other. A palette built on the GPU
+        // is left without bytes (EnsureSkinnedPalette builds it here if something needs them).
         const auto build = [this](Task& task)
         {
+            if (task.IsSkinned)
+            {
+                m_FakePalettes[task.Slot].Bytes.clear();
+                return;
+            }
             task.IsBuilt = BuildMemberPalette(*task.Layout, m_FakeObjects[task.Slot]->Nodes, task.Lead, task.Offset, m_FakePalettes[task.Slot].Bytes);
         };
         if (tasks.size() >= k_ParallelPalettes) std::for_each(std::execution::par, tasks.begin(), tasks.end(), build);
@@ -2144,6 +2169,16 @@ namespace Engine::Render::DrawCapture::System
 
         m_Status.NodePalettes = built;
         m_Status.NodeMicroseconds = duration<float, micro>(steady_clock::now() - start).count();
+    }
+
+    auto EntryInjectionService::EnsureSkinnedPalette(std::uint32_t slot) -> void
+    {
+        if (slot >= m_SkinSources.size() || slot >= m_FakePalettes.size() || m_SkinSources[slot].Layout == nullptr || !m_FakePalettes[slot].Bytes.empty()) return;
+
+        const GhostSkinSource& skin{ m_SkinSources[slot] };
+        if (skin.Lead >= m_FakePalettes.size()) return;
+
+        BuildMemberPalette(*skin.Layout, skin.Nodes, m_FakePalettes[skin.Lead].Bytes, skin.HeaderOffset, m_FakePalettes[slot].Bytes);
     }
 
     auto EntryInjectionService::SettleFrame(std::span<const std::uint8_t> isEligible) -> void

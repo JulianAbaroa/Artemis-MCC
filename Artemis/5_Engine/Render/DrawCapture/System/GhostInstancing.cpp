@@ -12,11 +12,13 @@ import :GhostVertexDump;
 import :GhostPartBox;
 import :GhostHiZ;
 import :GhostPartCull;
+import :GhostPaletteSkin;
 
 import Common.Dxbc.Type;
 import Common.Dxbc.System;
 import Common.Math.Type;
 import Engine.Render.DrawCapture.Type;
+import Blam.Layout.Object.Type;
 import std;
 
 namespace
@@ -47,6 +49,11 @@ namespace
     using Engine::Render::DrawCapture::Type::InjectionPass;
     using Engine::Render::DrawCapture::Type::GhostPaletteUpload;
     using Engine::Render::DrawCapture::Type::GhostRowJob;
+    using Engine::Render::DrawCapture::Type::GhostRawPalette;
+    using Engine::Render::DrawCapture::Type::GhostSkinJob;
+    using Engine::Render::DrawCapture::Type::GhostSkinLayout;
+    using Engine::Render::DrawCapture::Type::GhostSkinLayoutPlace;
+    using Engine::Render::DrawCapture::Type::GhostSkinSource;
     using Engine::Render::DrawCapture::Type::GhostPlanGroup;
     using Engine::Render::DrawCapture::Type::GhostPlanSlot;
     using Engine::Render::DrawCapture::Type::GhostSlotState;
@@ -72,16 +79,22 @@ namespace
     using Engine::Render::DrawCapture::Type::k_InstancePaletteFloat4s;
     using Engine::Render::DrawCapture::Type::k_InstanceRingBytes;
     using Engine::Render::DrawCapture::Type::k_MaxFrameChunks;
+    using Engine::Render::DrawCapture::Type::k_MaxPaletteMatrices;
     using Engine::Render::DrawCapture::Type::k_NoPaletteRow;
     using Engine::Render::DrawCapture::Type::k_NoPartBox;
     using Engine::Render::DrawCapture::Type::k_NoTableIndex;
     using Engine::Render::DrawCapture::Type::k_Float4Bytes;
     using Engine::Render::DrawCapture::Type::k_MaxVertexDumpParts;
     using Engine::Render::DrawCapture::Type::k_PaletteMatricesOffset;
+    using Engine::Render::DrawCapture::Type::k_PaletteMatrixBytes;
     using Engine::Render::DrawCapture::Type::k_PaletteRowBytes;
     using Engine::Render::DrawCapture::Type::k_PaletteRowFloat4s;
     using Engine::Render::DrawCapture::Type::k_PaletteSlot;
     using Engine::Render::DrawCapture::Type::k_ShaderBytecodeMaxBytes;
+    using Engine::Render::DrawCapture::Type::k_SkinJobBytes;
+    using Engine::Render::DrawCapture::Type::k_SkinNodeBytes;
+
+    static_assert(sizeof(Blam::Layout::Object::Type::BoneMatrix::BoneMatrix) == k_SkinNodeBytes, "the shader of the palettes reads a node every 52 bytes");
 
     // The pixel shader resource slots a material reads.
     constexpr UINT k_MaterialSlots{ 16 };
@@ -220,13 +233,12 @@ void CSMain(uint3 group : SV_GroupID, uint index : SV_GroupIndex)
     }
 
     // Makes a buffer that a shader reads as raw bytes: an immutable one with these bytes, or (no bytes) a dynamic one of that many bytes.
-    auto CreateRawBuffer(ID3D11Device* device, std::span<const std::uint8_t> bytes, std::uint32_t size, ComPtr<ID3D11Buffer>& buffer, ComPtr<ID3D11ShaderResourceView>& view,
-        bool isVideo = false) -> bool
+    auto CreateRawBuffer(ID3D11Device* device, std::span<const std::uint8_t> bytes, std::uint32_t size, ComPtr<ID3D11Buffer>& buffer, ComPtr<ID3D11ShaderResourceView>& view) -> bool
     {
-        const bool isDynamic{ bytes.empty() && !isVideo };
+        const bool isDynamic{ bytes.empty() };
         D3D11_BUFFER_DESC desc{};
         desc.ByteWidth = size;
-        desc.Usage = isVideo ? D3D11_USAGE_DEFAULT : isDynamic ? D3D11_USAGE_DYNAMIC : D3D11_USAGE_IMMUTABLE;
+        desc.Usage = isDynamic ? D3D11_USAGE_DYNAMIC : D3D11_USAGE_IMMUTABLE;
         desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
         desc.CPUAccessFlags = isDynamic ? D3D11_CPU_ACCESS_WRITE : 0;
         desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
@@ -248,9 +260,8 @@ void CSMain(uint3 group : SV_GroupID, uint index : SV_GroupIndex)
 
     // Makes a dynamic raw buffer larger when the bytes do not fit (a power of two, at least the minimum), the old contents are not kept.
     // param isNew: Set when the buffer was made again.
-    // param isVideo: The buffer lives in video memory (default usage, filled by a copy on the GPU) and not in memory the CPU writes.
     auto FitRawBuffer(ID3D11Device* device, std::uint32_t bytes, std::uint32_t minimum, std::uint32_t& capacity, ComPtr<ID3D11Buffer>& buffer, ComPtr<ID3D11ShaderResourceView>& view,
-        bool& isNew, bool isVideo = false) -> bool
+        bool& isNew) -> bool
     {
         if (buffer != nullptr && bytes <= capacity) return true;
 
@@ -258,7 +269,7 @@ void CSMain(uint3 group : SV_GroupID, uint index : SV_GroupIndex)
         buffer.Reset();
         view.Reset();
         capacity = 0;
-        if (!CreateRawBuffer(device, {}, wanted, buffer, view, isVideo)) return false;
+        if (!CreateRawBuffer(device, {}, wanted, buffer, view)) return false;
 
         capacity = wanted;
         isNew = true;
@@ -519,6 +530,22 @@ namespace Engine::Render::DrawCapture::System
     auto GhostInstancing::SetCopyingPalettes(bool isCopying) -> void
     {
         m_IsCopyingPalettes = isCopying;
+    }
+
+    auto GhostInstancing::IsSkinningReady() const -> bool
+    {
+        return m_GpuState == GhostGpuState::Ready && m_IsCopyingPalettes && !m_IsSkinBroken;
+    }
+
+    auto GhostInstancing::SetPaletteBuilder(std::function<void(std::uint32_t)> builder) -> void
+    {
+        m_PaletteBuilder = std::move(builder);
+    }
+
+    auto GhostInstancing::GetMemberPalette(const InstanceMember& member) -> const std::vector<std::uint8_t>*
+    {
+        if (member.Palette != nullptr && member.Palette->empty() && m_PaletteBuilder) m_PaletteBuilder(member.Slot);
+        return member.Palette;
     }
 
     auto GhostInstancing::ConfigureCulling(bool isCulling, const std::optional<GameCamera>& camera, const GhostHiZ& pyramid, std::uint32_t frame, GhostGpuMeter* meter) -> void
@@ -1116,10 +1143,14 @@ namespace Engine::Render::DrawCapture::System
         return std::exchange(m_Warnings, {});
     }
 
-    auto GhostInstancing::BuildPaletteUpload(GhostFramePlan& plan, std::span<const FakePalette> palettes) -> GhostPaletteUpload
+    auto GhostInstancing::BuildPaletteUpload(GhostFramePlan& plan, std::span<const FakePalette> palettes, std::span<const GhostSkinSource> skins) -> GhostPaletteUpload
     {
+        constexpr std::uint32_t k_NoOffset{ (std::numeric_limits<std::uint32_t>::max)() };
         GhostPaletteUpload upload{};
         std::size_t cursor{ 0 };
+        // GR9b G: where the palette of each slot copied as it is starts (the first objects of the members built on the GPU read it), and the entries of those members.
+        std::vector<std::uint32_t> rawOffsets(skins.empty() ? std::size_t{ 0 } : palettes.size(), k_NoOffset);
+        std::vector<std::size_t> skinned{};
         for (GhostPlanGroup& group : plan.Groups)
         {
             if (group.Action != GhostGroupAction::Instance) continue;
@@ -1132,31 +1163,114 @@ namespace Engine::Render::DrawCapture::System
                 // The first object too: the fixed rows of a cached map are the constants of whichever first object made it, so the first object of this
                 // group takes its rows from its own palette like the others (2026-12-16: with an empty entry it was drawn with the pose of an older one).
                 upload.Slots.push_back(slot);
+                if (size == 0 && slot < skins.size() && skins[slot].Layout != nullptr) skinned.push_back(upload.Entries.size());
                 if (size == 0)
                 {
                     upload.Entries.push_back(GhostPaletteEntry{});
                     continue;
                 }
 
+                if (!rawOffsets.empty()) rawOffsets[slot] = static_cast<std::uint32_t>(cursor);
                 upload.Entries.push_back(GhostPaletteEntry{ .Offset = static_cast<std::uint32_t>(cursor), .Bytes = static_cast<std::uint32_t>(size) });
                 cursor = AlignUp(cursor + size, k_Float4Bytes);
                 ++upload.Objects;
             }
         }
-        upload.TotalBytes = static_cast<std::uint32_t>(cursor);
+
+        // The palettes of the first objects that no entry uploads go after the others. A member whose first object has no palette keeps its empty entry (its rows are
+        // the fixed ones, as for any object with no palette).
+        std::vector<std::size_t> built{};
+        for (const std::size_t index : skinned)
+        {
+            const std::uint32_t lead{ skins[upload.Slots[index]].Lead };
+            if (lead >= palettes.size() || palettes[lead].Bytes.empty()) continue;
+
+            if (rawOffsets[lead] == k_NoOffset)
+            {
+                rawOffsets[lead] = static_cast<std::uint32_t>(cursor);
+                upload.ExtraLeads.push_back(GhostRawPalette{ .Slot = lead, .Offset = static_cast<std::uint32_t>(cursor) });
+                cursor = AlignUp(cursor + palettes[lead].Bytes.size(), k_Float4Bytes);
+            }
+            built.push_back(index);
+        }
+        upload.RawBytes = static_cast<std::uint32_t>(cursor);
+
+        // The rest of the source: the jobs, each layout once and the nodes of each member, in the order they are written.
+        upload.SkinJobsOffset = static_cast<std::uint32_t>(cursor);
+        cursor += built.size() * k_SkinJobBytes;
+        for (const std::size_t index : built)
+        {
+            const GhostSkinLayout* layout{ skins[upload.Slots[index]].Layout };
+            if (std::ranges::any_of(upload.SkinLayouts, [layout](const GhostSkinLayoutPlace& place) { return place.Layout == layout; })) continue;
+
+            GhostSkinLayoutPlace place{ .Layout = layout, .Header = static_cast<std::uint32_t>(cursor) };
+            cursor += AlignUp(k_PaletteMatricesOffset, k_Float4Bytes);
+            place.Nodes = static_cast<std::uint32_t>(cursor);
+            cursor += AlignUp(static_cast<std::size_t>(layout->Matrices) * sizeof(std::uint32_t), k_Float4Bytes);
+            place.Inverses = static_cast<std::uint32_t>(cursor);
+            cursor += AlignUp(static_cast<std::size_t>(layout->NodeCount) * k_SkinNodeBytes, k_Float4Bytes);
+            upload.SkinLayouts.push_back(place);
+        }
+
+        // The palettes built on the GPU go after the ones copied as they are, each one the size of the palette of its first object.
+        std::size_t destination{ upload.RawBytes };
+        for (const std::size_t index : built)
+        {
+            const std::uint32_t slot{ upload.Slots[index] };
+            const GhostSkinSource& skin{ skins[slot] };
+            const auto place{ std::ranges::find_if(upload.SkinLayouts, [&skin](const GhostSkinLayoutPlace& entry) { return entry.Layout == skin.Layout; }) };
+            const auto bytes{ static_cast<std::uint32_t>(palettes[skin.Lead].Bytes.size()) };
+            upload.SkinJobs.push_back(GhostSkinJob{ .ThreadStart = upload.SkinThreads, .Destination = static_cast<std::uint32_t>(destination), .Bytes = bytes,
+                .Lead = rawOffsets[skin.Lead], .Nodes = static_cast<std::uint32_t>(cursor), .HeaderStart = skin.HeaderOffset, .Matrices = skin.Layout->Matrices,
+                .LayoutHeader = place->Header, .LayoutNodes = place->Nodes, .LayoutInverses = place->Inverses, .NodeCount = skin.Layout->NodeCount });
+            upload.SkinSlots.push_back(slot);
+            upload.Entries[index] = GhostPaletteEntry{ .Offset = static_cast<std::uint32_t>(destination), .Bytes = bytes };
+            ++upload.Objects;
+
+            cursor += AlignUp(skin.Nodes.size() * k_SkinNodeBytes, k_Float4Bytes);
+            const std::size_t padded{ AlignUp(bytes, k_Float4Bytes) };
+            upload.SkinThreads += static_cast<std::uint32_t>(padded / k_Float4Bytes);
+            destination += padded;
+        }
+        upload.SourceBytes = static_cast<std::uint32_t>(cursor);
+        upload.TotalBytes = static_cast<std::uint32_t>(destination);
         return upload;
     }
 
-    auto GhostInstancing::WritePalettes(const GhostPaletteUpload& upload, std::span<const FakePalette> palettes, std::span<std::uint8_t> out) -> void
+    auto GhostInstancing::WritePalettes(const GhostPaletteUpload& upload, std::span<const FakePalette> palettes, std::span<std::uint8_t> out, std::span<const GhostSkinSource> skins) -> void
     {
+        const auto copyRaw = [&](std::uint32_t slot, std::uint32_t offset, std::size_t bytes)
+        {
+            std::memcpy(out.data() + offset, palettes[slot].Bytes.data(), bytes);
+            const std::size_t padding{ AlignUp(bytes, k_Float4Bytes) - bytes };
+            if (padding != 0) std::memset(out.data() + offset + bytes, 0, padding);
+        };
+
+        // The entries of the palettes built on the GPU are past RawBytes: only their nodes are in the source.
         for (std::size_t index{ 0 }; index < upload.Entries.size(); ++index)
         {
             const GhostPaletteEntry& entry{ upload.Entries[index] };
-            if (entry.Bytes == 0) continue;
+            if (entry.Bytes == 0 || entry.Offset >= upload.RawBytes) continue;
 
-            std::memcpy(out.data() + entry.Offset, palettes[upload.Slots[index]].Bytes.data(), entry.Bytes);
-            const std::size_t padding{ AlignUp(entry.Bytes, k_Float4Bytes) - entry.Bytes };
-            if (padding != 0) std::memset(out.data() + entry.Offset + entry.Bytes, 0, padding);
+            copyRaw(upload.Slots[index], entry.Offset, entry.Bytes);
+        }
+        for (const GhostRawPalette& lead : upload.ExtraLeads) copyRaw(lead.Slot, lead.Offset, palettes[lead.Slot].Bytes.size());
+        if (upload.SkinJobs.empty()) return;
+
+        std::memcpy(out.data() + upload.SkinJobsOffset, upload.SkinJobs.data(), upload.SkinJobs.size() * sizeof(GhostSkinJob));
+        for (const GhostSkinLayoutPlace& place : upload.SkinLayouts)
+        {
+            const GhostSkinLayout& layout{ *place.Layout };
+            std::memcpy(out.data() + place.Header, layout.Header.data(), layout.Header.size());
+            std::array<std::uint32_t, k_MaxPaletteMatrices + 1> nodes{};
+            for (std::size_t matrix{ 0 }; matrix < layout.Nodes.size() && matrix < nodes.size(); ++matrix) nodes[matrix] = layout.Nodes[matrix];
+            std::memcpy(out.data() + place.Nodes, nodes.data(), (std::min)(layout.Nodes.size(), nodes.size()) * sizeof(std::uint32_t));
+            std::memcpy(out.data() + place.Inverses, layout.Inverses.data(), layout.Inverses.size() * k_SkinNodeBytes);
+        }
+        for (std::size_t index{ 0 }; index < upload.SkinJobs.size(); ++index)
+        {
+            const std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> nodes{ skins[upload.SkinSlots[index]].Nodes };
+            std::memcpy(out.data() + upload.SkinJobs[index].Nodes, nodes.data(), nodes.size() * k_SkinNodeBytes);
         }
     }
 
@@ -1371,7 +1485,7 @@ namespace Engine::Render::DrawCapture::System
         return out;
     }
 
-    auto GhostInstancing::PrepareFrame(ID3D11DeviceContext* context, GhostFramePlan& plan, std::span<const FakePalette> palettes) -> void
+    auto GhostInstancing::PrepareFrame(ID3D11DeviceContext* context, GhostFramePlan& plan, std::span<const FakePalette> palettes, std::span<const GhostSkinSource> skins) -> void
     {
         m_IsFrameReady = false;
         m_FrameList.Jobs.clear();
@@ -1385,7 +1499,7 @@ namespace Engine::Render::DrawCapture::System
         if (!plan.IsInstancing || context == nullptr) return;
 
         const auto start{ std::chrono::steady_clock::now() };
-        const GhostPaletteUpload upload{ GhostInstancing::BuildPaletteUpload(plan, palettes) };
+        const GhostPaletteUpload upload{ GhostInstancing::BuildPaletteUpload(plan, palettes, skins) };
         const auto offsetsDone{ std::chrono::steady_clock::now() };
         if (upload.Entries.empty()) return;
 
@@ -1394,7 +1508,7 @@ namespace Engine::Render::DrawCapture::System
         if (device == nullptr) return;
 
         this->OnDevice(device.Get());
-        if (!this->EnsureGpu(context, device.Get()) || !this->UploadFrame(context, device.Get(), upload, palettes)) return;
+        if (!this->EnsureGpu(context, device.Get()) || !this->UploadFrame(context, device.Get(), upload, palettes, skins)) return;
 
         const auto uploaded{ std::chrono::steady_clock::now() };
         ++m_FrameSerial;
@@ -1480,7 +1594,7 @@ namespace Engine::Render::DrawCapture::System
         const auto end{ std::chrono::steady_clock::now() };
         m_IsFrameReady = true;
         ++m_Counts.UploadFrames;
-        m_Counts.UploadedBytes += upload.TotalBytes + upload.Entries.size() * sizeof(GhostPaletteEntry);
+        m_Counts.UploadedBytes += upload.SourceBytes + upload.Entries.size() * sizeof(GhostPaletteEntry);
         m_Counts.UploadedObjects += upload.Objects;
         m_Counts.JobsDropped += m_FrameList.Dropped;
         m_Counts.UploadMilliseconds += std::chrono::duration<double, std::milli>(uploaded - start).count();
@@ -1652,8 +1766,11 @@ namespace Engine::Render::DrawCapture::System
         m_PaletteCapacity = 0;
         m_PaletteVideoBuffer.Reset();
         m_PaletteVideoView.Reset();
+        m_PaletteVideoUnordered.Reset();
         m_PaletteVideoCapacity = 0;
         m_IsPaletteCopied = false;
+        m_Skin.Release();
+        m_IsSkinBroken = false;
         m_TableBuffer.Reset();
         m_TableView.Reset();
         m_TableCapacity = 0;
@@ -1677,16 +1794,18 @@ namespace Engine::Render::DrawCapture::System
         m_IsFrameReady = false;
     }
 
-    auto GhostInstancing::UploadFrame(ID3D11DeviceContext* context, ID3D11Device* device, const GhostPaletteUpload& upload, std::span<const FakePalette> palettes) -> bool
+    auto GhostInstancing::UploadFrame(ID3D11DeviceContext* context, ID3D11Device* device, const GhostPaletteUpload& upload, std::span<const FakePalette> palettes,
+        std::span<const GhostSkinSource> skins) -> bool
     {
+        const bool isSkinned{ !upload.SkinJobs.empty() };
         const auto tableBytes{ static_cast<std::uint32_t>(upload.Entries.size() * sizeof(GhostPaletteEntry)) };
         bool isNew{ false };
-        bool isDone{ FitRawBuffer(device, upload.TotalBytes, k_MinPaletteBufferBytes, m_PaletteCapacity, m_PaletteBuffer, m_PaletteView, isNew)
+        bool isDone{ FitRawBuffer(device, upload.SourceBytes, k_MinPaletteBufferBytes, m_PaletteCapacity, m_PaletteBuffer, m_PaletteView, isNew)
             && FitRawBuffer(device, tableBytes, k_MinTableBufferBytes, m_TableCapacity, m_TableBuffer, m_TableView, isNew) };
 
         // The palettes go straight into the mapped buffer (write-combined memory: written once in order, never read), no vector in between.
         double mapMilliseconds{ 0.0 };
-        if (isDone && upload.TotalBytes > 0)
+        if (isDone && upload.SourceBytes > 0)
         {
             const auto mapStart{ std::chrono::steady_clock::now() };
             D3D11_MAPPED_SUBRESOURCE mapped{};
@@ -1694,7 +1813,7 @@ namespace Engine::Render::DrawCapture::System
             if (isDone)
             {
                 const auto copyStart{ std::chrono::steady_clock::now() };
-                GhostInstancing::WritePalettes(upload, palettes, std::span<std::uint8_t>{ static_cast<std::uint8_t*>(mapped.pData), upload.TotalBytes });
+                GhostInstancing::WritePalettes(upload, palettes, std::span<std::uint8_t>{ static_cast<std::uint8_t*>(mapped.pData), upload.SourceBytes }, skins);
                 const auto copyEnd{ std::chrono::steady_clock::now() };
                 context->Unmap(m_PaletteBuffer.Get(), 0);
                 const auto unmapEnd{ std::chrono::steady_clock::now() };
@@ -1703,16 +1822,19 @@ namespace Engine::Render::DrawCapture::System
             }
         }
 
-        // GR9b F: the copy of the palettes to video memory, between the two stamps of the preparation (with it off, the stamps measure nothing between them).
+        // GR9b F: the copy of the palettes to video memory, between the two stamps of the preparation (with it off, the stamps measure nothing between them). GR9b G: the
+        // palettes built on the GPU are written there, so with them the copy is made whatever the setting says.
         m_IsPaletteCopied = false;
         if (isDone && m_GpuMeter != nullptr) m_GpuMeter->MarkPrepareBegin(context);
-        if (isDone && m_IsCopyingPalettes && upload.TotalBytes > 0)
+        if (isDone && (m_IsCopyingPalettes || isSkinned) && upload.TotalBytes > 0)
         {
-            bool isNewVideo{ false };
-            if (FitRawBuffer(device, upload.TotalBytes, k_MinPaletteBufferBytes, m_PaletteVideoCapacity, m_PaletteVideoBuffer, m_PaletteVideoView, isNewVideo, true))
+            if (this->FitVideoPalettes(device, upload.TotalBytes))
             {
-                const D3D11_BOX box{ .left = 0, .top = 0, .front = 0, .right = upload.TotalBytes, .bottom = 1, .back = 1 };
-                context->CopySubresourceRegion(m_PaletteVideoBuffer.Get(), 0, 0, 0, 0, m_PaletteBuffer.Get(), 0, &box);
+                if (upload.RawBytes > 0)
+                {
+                    const D3D11_BOX box{ .left = 0, .top = 0, .front = 0, .right = upload.RawBytes, .bottom = 1, .back = 1 };
+                    context->CopySubresourceRegion(m_PaletteVideoBuffer.Get(), 0, 0, 0, 0, m_PaletteBuffer.Get(), 0, &box);
+                }
                 m_IsPaletteCopied = true;
             }
             else if (m_Warnings.size() < k_MaxInstanceNotes)
@@ -1721,6 +1843,19 @@ namespace Engine::Render::DrawCapture::System
             }
         }
         if (isDone && m_GpuMeter != nullptr) m_GpuMeter->MarkPaletteCopied(context);
+
+        // GR9b G: the palettes of the members built from nodes, from the source into the buffer the rows read. A failure leaves the frame on the CPU and the build off.
+        if (isDone && isSkinned)
+        {
+            isDone = m_IsPaletteCopied && m_Skin.Run(device, context, m_PaletteView.Get(), m_PaletteVideoUnordered.Get(), static_cast<std::uint32_t>(upload.SkinJobs.size()),
+                upload.SkinThreads, upload.SkinJobsOffset);
+            if (isDone && m_GpuMeter != nullptr) m_GpuMeter->MarkSkinned(context);
+            if (!isDone)
+            {
+                m_IsSkinBroken = true;
+                if (m_Warnings.size() < k_MaxInstanceNotes) m_Warnings.push_back("the palettes of the ghosts could not be built from their nodes on the GPU, they are built on the CPU until the device changes");
+            }
+        }
 
         if (isDone)
         {
@@ -1731,6 +1866,45 @@ namespace Engine::Render::DrawCapture::System
         m_Counts.UploadMapMilliseconds += mapMilliseconds;
         if (!isDone && m_Warnings.size() < k_MaxInstanceNotes) m_Warnings.push_back("the palettes of the frame could not be uploaded, the rows of the frame are built on the CPU");
         return isDone;
+    }
+
+    auto GhostInstancing::FitVideoPalettes(ID3D11Device* device, std::uint32_t bytes) -> bool
+    {
+        if (m_PaletteVideoBuffer != nullptr && m_PaletteVideoUnordered != nullptr && bytes <= m_PaletteVideoCapacity) return true;
+
+        m_PaletteVideoBuffer.Reset();
+        m_PaletteVideoView.Reset();
+        m_PaletteVideoUnordered.Reset();
+        m_PaletteVideoCapacity = 0;
+        const std::uint32_t wanted{ std::bit_ceil((std::max)(bytes, k_MinPaletteBufferBytes)) };
+        D3D11_BUFFER_DESC desc{};
+        desc.ByteWidth = wanted;
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+        desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
+        D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc{};
+        viewDesc.Format = DXGI_FORMAT_R32_TYPELESS;
+        viewDesc.ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX;
+        viewDesc.BufferEx.NumElements = wanted / sizeof(std::uint32_t);
+        viewDesc.BufferEx.Flags = D3D11_BUFFEREX_SRV_FLAG_RAW;
+        D3D11_UNORDERED_ACCESS_VIEW_DESC unorderedDesc{};
+        unorderedDesc.Format = DXGI_FORMAT_R32_TYPELESS;
+        unorderedDesc.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
+        unorderedDesc.Buffer.NumElements = wanted / sizeof(std::uint32_t);
+        unorderedDesc.Buffer.Flags = D3D11_BUFFER_UAV_FLAG_RAW;
+        const bool isMade{ device != nullptr && SUCCEEDED(device->CreateBuffer(&desc, nullptr, m_PaletteVideoBuffer.GetAddressOf()))
+            && SUCCEEDED(device->CreateShaderResourceView(m_PaletteVideoBuffer.Get(), &viewDesc, m_PaletteVideoView.GetAddressOf()))
+            && SUCCEEDED(device->CreateUnorderedAccessView(m_PaletteVideoBuffer.Get(), &unorderedDesc, m_PaletteVideoUnordered.GetAddressOf())) };
+        if (!isMade)
+        {
+            m_PaletteVideoBuffer.Reset();
+            m_PaletteVideoView.Reset();
+            m_PaletteVideoUnordered.Reset();
+            return false;
+        }
+
+        m_PaletteVideoCapacity = wanted;
+        return true;
     }
 
     auto GhostInstancing::UploadJobs(ID3D11DeviceContext* context, ID3D11Device* device) -> bool
@@ -2118,13 +2292,14 @@ namespace Engine::Render::DrawCapture::System
                 {
                     const InstanceMember& member{ m_Members[drawn + index] };
                     const std::span<std::uint8_t> out{ base + static_cast<std::size_t>(index) * step * k_Float4Bytes, constants->size() };
-                    if (drawn + index == 0 || member.Palette == nullptr)
+                    const std::vector<std::uint8_t>* palette{ drawn + index == 0 ? nullptr : this->GetMemberPalette(member) };
+                    if (palette == nullptr)
                     {
                         std::memcpy(out.data(), constants->data(), constants->size());
                         continue;
                     }
 
-                    m_Counts.LeadRows += GhostInstancing::BuildMemberRows(*constants, match, *member.Palette, out);
+                    m_Counts.LeadRows += GhostInstancing::BuildMemberRows(*constants, match, *palette, out);
                 }
                 context->Unmap(ring, 0);
                 first = m_RingNext;
@@ -2197,8 +2372,9 @@ namespace Engine::Render::DrawCapture::System
             // The rows of the draw of an object of the group: the first object's constants, the others built from their palette as the instanced draw does.
             m_Boxes.OnDraw(context, boxDraw, [&](std::size_t member, std::span<std::uint8_t> rows)
                 {
-                    if (member == 0 || m_Members[member].Palette == nullptr) std::memcpy(rows.data(), constants->data(), (std::min)(rows.size(), constants->size()));
-                    else GhostInstancing::BuildMemberRows(*constants, match, *m_Members[member].Palette, rows);
+                    const std::vector<std::uint8_t>* palette{ member == 0 ? nullptr : this->GetMemberPalette(m_Members[member]) };
+                    if (palette == nullptr) std::memcpy(rows.data(), constants->data(), (std::min)(rows.size(), constants->size()));
+                    else GhostInstancing::BuildMemberRows(*constants, match, *palette, rows);
                 });
         }
         ++m_Counts.InstancedDraws;

@@ -59,6 +59,9 @@ export namespace Engine::Render::DrawCapture::System
         auto MarkPaletteCopied(ID3D11DeviceContext* context) -> void;
         auto MarkRowsBuilt(ID3D11DeviceContext* context) -> void;
 
+        // GR9b G: the timestamp after the build of the palettes from the nodes, between the copy and the rows (only in a frame that builds them).
+        auto MarkSkinned(ID3D11DeviceContext* context) -> void;
+
         // return: The frames answered since the last call averaged per frame, and the frames discarded. Forgets them.
         auto TakeTimings() -> GhostGpuTimings;
 

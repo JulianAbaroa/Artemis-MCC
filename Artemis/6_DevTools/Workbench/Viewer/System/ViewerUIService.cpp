@@ -1170,6 +1170,11 @@ namespace DevTools::Workbench::Viewer::System
         StatusGuiService::ShowTooltip("The bones of every instanced ghost are written by the CPU each frame. With this on they are copied in one block to video memory before the "
             "GPU builds the rows of the draws from them, so the GPU does not read them one by one from the memory of the CPU. On by default. Not saved.");
 
+        bool isSkinningGhostPalettes{ m_EntryInjectionStore.IsSkinningGhostPalettes() };
+        if (ImGui::Checkbox("Build the ghost palettes from the nodes on the GPU", &isSkinningGhostPalettes)) m_EntryInjectionStore.SetSkinningGhostPalettes(isSkinningGhostPalettes);
+        StatusGuiService::ShowTooltip("The ghosts of a group take their bones from their nodes. With this on the CPU uploads only the nodes of each ghost and the GPU builds its "
+            "bones from them, so the CPU neither builds nor uploads them. It works only with the copy of the palettes to video memory on. On by default. Not saved.");
+
         bool isUsingGhostLod{ m_EntryInjectionStore.IsUsingGhostLod() };
         if (ImGui::Checkbox("Simplified meshes for far ghosts (own LOD)", &isUsingGhostLod)) m_EntryInjectionStore.SetUsingGhostLod(isUsingGhostLod);
         StatusGuiService::ShowTooltip("The engine draws a spartan with all its triangles at any distance. On, each ghost object is drawn over the same vertices "

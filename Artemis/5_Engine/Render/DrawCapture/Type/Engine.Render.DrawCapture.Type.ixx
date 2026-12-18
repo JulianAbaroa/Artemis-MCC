@@ -1387,6 +1387,10 @@ export namespace Engine::Render::DrawCapture::Type
         float PaletteCopyMilliseconds{ 0.0f };
         float RowsMilliseconds{ 0.0f };
         std::uint32_t PrepareFrames{ 0 };
+        // GR9b G: the build of the palettes from the nodes (from the end of the copy to the end of its dispatch, 0 in a frame without it), averaged like the copy, and the
+        // frames that had it. The rows start at its end then.
+        float SkinMilliseconds{ 0.0f };
+        std::uint32_t SkinFrames{ 0 };
     };
 
     // The queries of one draw of the ghosts in a pass, for GhostGpuMeter: two timestamps and the pipeline statistics, and the index of the pass in
@@ -1420,6 +1424,9 @@ export namespace Engine::Render::DrawCapture::Type
         bool HasPrepareBegin{ false };
         bool HasPaletteCopied{ false };
         bool HasRows{ false };
+        // GR9b G: the timestamp after the build of the palettes from the nodes.
+        ComPtr<ID3D11Query> Skinned{};
+        bool HasSkinned{ false };
     };
 
     // The simplified meshes of the ghosts (GR0, own LOD): the levels past the mesh of the engine (level 0), and the most error each one lets meshoptimizer take,
@@ -1885,6 +1892,67 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t Bytes{ 0 };
     };
 
+    // GR9b G: the palettes of the members of the groups built from nodes are built on the GPU, so only their nodes are uploaded. What a member needs for it: the layout
+    // of its definition (none: the member is not built on the GPU), the slot of the first object of its group (the palette of the member is that one outside the header
+    // and the matrices of the layout), where the header of the layout is in that palette and the nodes of the member.
+    struct GhostSkinSource
+    {
+        const GhostSkinLayout* Layout{ nullptr };
+        std::uint32_t Lead{ 0 };
+        std::uint32_t HeaderOffset{ 0 };
+        std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Nodes{};
+    };
+
+    // The size in bytes of a node matrix and of a job of the build of the palettes in the buffers of the GPU.
+    inline constexpr std::uint32_t k_SkinNodeBytes{ 52 };
+    inline constexpr std::uint32_t k_SkinJobBytes{ 48 };
+
+    // One job of the dispatch that builds the palettes from nodes (48 bytes, the order the shader reads): the palette of one member, Bytes long, one thread per float4 of it
+    // from ThreadStart, written at Destination of the buffer of the palettes. Every offset is in the source. The bytes are those of the palette of the first object (at Lead)
+    // except the header of the layout (at LayoutHeader, from HeaderStart of the palette) and the Matrices after it, each one composed (ComposeSkin) from the node of the
+    // member (Nodes, k_SkinNodeBytes each) and the inverse of the layout (LayoutInverses) of its node (LayoutNodes, 4 bytes per matrix).
+    struct GhostSkinJob
+    {
+        std::uint32_t ThreadStart{ 0 };
+        std::uint32_t Destination{ 0 };
+        std::uint32_t Bytes{ 0 };
+        std::uint32_t Lead{ 0 };
+        std::uint32_t Nodes{ 0 };
+        std::uint32_t HeaderStart{ 0 };
+        std::uint32_t Matrices{ 0 };
+        std::uint32_t LayoutHeader{ 0 };
+        std::uint32_t LayoutNodes{ 0 };
+        std::uint32_t LayoutInverses{ 0 };
+        std::uint32_t NodeCount{ 0 };
+        std::uint32_t Padding{ 0 };
+    };
+
+    // Where the data of a layout is in the source: its header (k_PaletteMatricesOffset bytes), the node of each matrix (4 bytes each) and its inverses (k_SkinNodeBytes each).
+    struct GhostSkinLayoutPlace
+    {
+        const GhostSkinLayout* Layout{ nullptr };
+        std::uint32_t Header{ 0 };
+        std::uint32_t Nodes{ 0 };
+        std::uint32_t Inverses{ 0 };
+    };
+
+    // A palette copied as it is into the source with no entry of its own: its slot and where it goes.
+    struct GhostRawPalette
+    {
+        std::uint32_t Slot{ 0 };
+        std::uint32_t Offset{ 0 };
+    };
+
+    // The constants of the dispatch that builds the palettes (16 bytes, the order of its cbuffer): the jobs, the threads, the groups along x of the grid and where the jobs
+    // are in the source.
+    struct GhostSkinConstants
+    {
+        std::uint32_t Jobs{ 0 };
+        std::uint32_t Threads{ 0 };
+        std::uint32_t GroupsX{ 0 };
+        std::uint32_t JobsOffset{ 0 };
+    };
+
     // The table of the objects of the instanced groups in the order of the groups (GhostPlanGroup::TableStart is where a group starts) and where the palette of each one
     // goes in the buffer of palettes (B1c: only the offsets are made here, the palettes are copied straight into the mapped buffer). Slots has the slot of the palette of
     // each entry (the same order), TotalBytes is the size of the buffer used.
@@ -1894,6 +1962,18 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<std::uint32_t> Slots{};
         std::uint32_t TotalBytes{ 0 };
         std::uint32_t Objects{ 0 };
+        // GR9b G: with palettes built on the GPU, the buffer the CPU writes (the source) is not the one the rows read. The palettes copied as they are come first in
+        // both, at the same offsets (RawBytes, ExtraLeads are the first objects whose palette no entry uploads), then the source has the jobs of the dispatch that
+        // builds the others (from SkinJobsOffset), the layouts and the nodes of the members (SourceBytes in all). The palettes built on the GPU come after RawBytes in
+        // the buffer the rows read, one job each (SkinSlots has the slot of each), SkinThreads float4 in all. Without them RawBytes and SourceBytes are TotalBytes.
+        std::vector<GhostRawPalette> ExtraLeads{};
+        std::vector<GhostSkinLayoutPlace> SkinLayouts{};
+        std::vector<GhostSkinJob> SkinJobs{};
+        std::vector<std::uint32_t> SkinSlots{};
+        std::uint32_t RawBytes{ 0 };
+        std::uint32_t SkinJobsOffset{ 0 };
+        std::uint32_t SourceBytes{ 0 };
+        std::uint32_t SkinThreads{ 0 };
     };
 
     // The constants of the dispatch of a frame (16 bytes, the same order as the cbuffer of the compute shader): the jobs, the threads (one per float4 built) and the
