@@ -155,8 +155,8 @@ TEST(GhostSkinTests, ThePaletteHoldsTheHeaderAndTheSkinMatrixOfTheNodeOfEachMatr
 
     // What does not fit is refused: nodes of another count, a wrong size, a layout that is not valid.
     EXPECT_FALSE(BuildPaletteFromNodes(layout, std::span<const BoneMatrix>{ nodes }.first(2), built));
-    std::vector<std::uint8_t> small(expected.size() - 1, 0);
-    EXPECT_FALSE(BuildPaletteFromNodes(layout, nodes, small));
+    std::vector<std::uint8_t> shorter(expected.size() - 1, 0);
+    EXPECT_FALSE(BuildPaletteFromNodes(layout, nodes, shorter));
     layout.IsValid = false;
     EXPECT_FALSE(BuildPaletteFromNodes(layout, nodes, built));
 }
