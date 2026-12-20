@@ -105,6 +105,8 @@ export namespace DevTools::Viewer::Theater::System
         std::vector<RunPose> m_JobPoses{};
         std::uint32_t m_JobCopies{ 1 };
         float m_JobSpacing{ 0.0f };
+        // POSE.1: the clock of the theater at the poses of the job, given to the frame so an animated custom pose follows the clock.
+        double m_JobSeconds{ 0.0 };
         std::uint64_t m_JobGeneration{ 0 };
         bool m_IsJobWaiting{ false };
         std::uint64_t m_ShownGeneration{ 0 };

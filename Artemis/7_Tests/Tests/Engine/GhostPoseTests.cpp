@@ -6,7 +6,8 @@ import Engine.Render.DrawCapture.System;
 import std;
 
 // POSE.1, custom poses of the ghosts: the rest pose from the inverses, the rig found on a hand-made skeleton (a clavicle, a twist bone off the arm, two fingers
-// per hand) and refused on broken ones, and the braids pose: bones keep their lengths and their axes stay a rotation, the wrists end beside the head, the elbows out.
+// per hand) and refused on broken ones, the braids pose (bones keep their lengths and their axes stay a rotation, the wrists end beside the head, the elbows out, the
+// fingers up) and the 67 animation (the hands go up and down in turns, fingers forward and palms up).
 
 namespace
 {
@@ -15,6 +16,7 @@ namespace
     using Engine::Render::DrawCapture::System::ComposeSkin;
     using Engine::Render::DrawCapture::System::DescribeSkeleton;
     using Engine::Render::DrawCapture::System::FindPoseRig;
+    using Engine::Render::DrawCapture::System::IsAnimatedPose;
     using Engine::Render::DrawCapture::System::RestPose;
     using Engine::Render::DrawCapture::Type::GhostPoseOptions;
     using Engine::Render::DrawCapture::Type::PoseKind;
@@ -73,8 +75,8 @@ namespace
         skeleton.Add(5, 0.0f, -0.02f, 0.005f);
         skeleton.Add(1, 0.0f, 0.0f, 0.12f);
         skeleton.Add(8, 0.0f, 0.0f, 0.15f);
-        skeleton.Add(9, 0.0f, 0.0f, 0.17f);
-        skeleton.Add(10, 0.0f, 0.0f, 0.18f);
+        skeleton.Add(9, 0.0f, 0.0f, 0.18f);
+        skeleton.Add(10, 0.0f, 0.0f, 0.19f);
         for (const float side : { 1.0f, -1.0f })
         {
             const std::int16_t clavicle{ skeleton.Add(9, 0.0f, side * 0.01f, 0.165f) };
@@ -136,6 +138,22 @@ namespace
             nodes.push_back(placed);
         }
         return nodes;
+    }
+
+    auto Unit(const std::array<float, 3>& vector) -> std::array<float, 3>
+    {
+        const float length{ std::hypot(vector[0], vector[1], vector[2]) };
+        return { vector[0] / length, vector[1] / length, vector[2] / length };
+    }
+
+    // The direction of the fingers of a hand in the frame of the placement: from the hand to the middle of its two fingers.
+    auto FingersOf(const std::vector<BoneMatrix>& nodes, std::size_t hand) -> std::array<float, 3>
+    {
+        const BoneMatrix place{ Place() };
+        const std::array<float, 3> wrist{ IntoPlace(place, PositionOf(nodes[hand])) };
+        const std::array<float, 3> first{ IntoPlace(place, PositionOf(nodes[hand + 1])) };
+        const std::array<float, 3> second{ IntoPlace(place, PositionOf(nodes[hand + 2])) };
+        return Unit({ (first[0] + second[0]) * 0.5f - wrist[0], (first[1] + second[1]) * 0.5f - wrist[1], (first[2] + second[2]) * 0.5f - wrist[2] });
     }
 
     auto RestOf(const Skeleton& skeleton) -> std::vector<BoneMatrix>
@@ -214,7 +232,7 @@ TEST(GhostPoseTests, BraidsPutsTheWristsBesideTheHead)
     const std::vector<BoneMatrix> before{ PlaceAll(rest) };
     std::vector<BoneMatrix> nodes{ before };
     const GhostPoseOptions options{ .Kind = PoseKind::Braids };
-    ApplyGhostPose(rig, skeleton.Parents, rest, options, nodes);
+    ApplyGhostPose(rig, skeleton.Parents, rest, options, 0.0, nodes);
 
     // Every bone keeps its length and every node a rotation (orthonormal, not mirrored).
     for (std::size_t index{ 1 }; index < nodes.size(); ++index)
@@ -229,8 +247,9 @@ TEST(GhostPoseTests, BraidsPutsTheWristsBesideTheHead)
         EXPECT_NEAR(facing, 1.0f, k_Near);
     }
 
-    // The legs, the spine and the shoulders do not move.
-    for (const std::size_t still : { 0, 1, 4, 6, 9, 13, 20 }) EXPECT_NEAR(Distance(PositionOf(nodes[still]), PositionOf(before[still])), 0.0f, k_Near) << still;
+    // The legs, the spine and the joints of the clavicles do not move. The shoulders rise with the clavicles.
+    for (const std::size_t still : { 0, 1, 4, 6, 9, 12, 19 }) EXPECT_NEAR(Distance(PositionOf(nodes[still]), PositionOf(before[still])), 0.0f, k_Near) << still;
+    EXPECT_GT(PositionOf(nodes[13])[2] - PositionOf(before[13])[2], 0.0f);
 
     // The wrists at the target: over the head joint, a little forward, out by 0.6 of the half shoulder width (0.04), the elbows out past the shoulders and up.
     const BoneMatrix place{ Place() };
@@ -238,9 +257,9 @@ TEST(GhostPoseTests, BraidsPutsTheWristsBesideTheHead)
     const std::array<float, 3> rightWrist{ IntoPlace(place, PositionOf(nodes[23])) };
     EXPECT_NEAR(leftWrist[0], 0.003f, k_Near);
     EXPECT_NEAR(leftWrist[1], 0.024f, k_Near);
-    EXPECT_NEAR(leftWrist[2], 0.1845f, k_Near);
+    EXPECT_NEAR(leftWrist[2], 0.1945f, k_Near);
     EXPECT_NEAR(rightWrist[1], -0.024f, k_Near);
-    EXPECT_NEAR(rightWrist[2], 0.1845f, k_Near);
+    EXPECT_NEAR(rightWrist[2], 0.1945f, k_Near);
 
     const std::array<float, 3> leftElbow{ IntoPlace(place, PositionOf(nodes[15])) };
     const std::array<float, 3> rightElbow{ IntoPlace(place, PositionOf(nodes[22])) };
@@ -250,6 +269,62 @@ TEST(GhostPoseTests, BraidsPutsTheWristsBesideTheHead)
 
     // The head turned up: the head joint went back a little and up stays up.
     EXPECT_LT(IntoPlace(place, PositionOf(nodes[11]))[0], 0.0f);
+
+    // The fingers point up.
+    EXPECT_GT(FingersOf(nodes, 16)[2], 0.8f);
+    EXPECT_GT(FingersOf(nodes, 23)[2], 0.8f);
+}
+
+TEST(GhostPoseTests, SixSevenMovesTheHandsInTurns)
+{
+    const Skeleton skeleton{ MakeSkeleton() };
+    const std::vector<BoneMatrix> rest{ RestOf(skeleton) };
+    const PoseRig rig{ FindPoseRig(skeleton.Parents, rest, k_NoForced) };
+    ASSERT_TRUE(rig.IsValid) << rig.Reason;
+    EXPECT_TRUE(IsAnimatedPose(PoseKind::SixSeven));
+    EXPECT_FALSE(IsAnimatedPose(PoseKind::Braids));
+
+    const GhostPoseOptions options{ .Kind = PoseKind::SixSeven, .ClavicleShare = 0.0f };
+    const BoneMatrix place{ Place() };
+    const auto heightsAt = [&](double seconds) -> std::array<float, 2>
+    {
+        std::vector<BoneMatrix> nodes{ PlaceAll(rest) };
+        ApplyGhostPose(rig, skeleton.Parents, rest, options, seconds, nodes);
+        return { IntoPlace(place, PositionOf(nodes[16]))[2], IntoPlace(place, PositionOf(nodes[23]))[2] };
+    };
+
+    // A quarter of the cycle: the left hand up by the amplitude (0.35 forearms of 0.03) and the right one down by as much. Three quarters: the other way round.
+    const std::array<float, 2> quarter{ heightsAt(options.CycleSeconds * 0.25) };
+    EXPECT_NEAR(quarter[0] - quarter[1], 2.0f * 0.35f * 0.03f, k_Near);
+    const std::array<float, 2> threeQuarters{ heightsAt(options.CycleSeconds * 0.75) };
+    EXPECT_NEAR(threeQuarters[1] - threeQuarters[0], 2.0f * 0.35f * 0.03f, k_Near);
+    const std::array<float, 2> start{ heightsAt(0.0) };
+    EXPECT_NEAR(start[0], start[1], k_Near);
+
+    // Hands in front of the body below the shoulders, fingers forward, palms up.
+    std::vector<BoneMatrix> nodes{ PlaceAll(rest) };
+    ApplyGhostPose(rig, skeleton.Parents, rest, options, 0.0, nodes);
+    const std::array<float, 3> wrist{ IntoPlace(place, PositionOf(nodes[16])) };
+    EXPECT_GT(wrist[0], 0.02f);
+    EXPECT_LT(wrist[2], 0.165f);
+    EXPECT_GT(FingersOf(nodes, 16)[0], 0.9f);
+
+    // The palm of the rest pose (inward, across the fingers) taken through the turn of the hand points up.
+    const std::array<float, 3> restFingers{ Unit({ 0.005f, 0.0125f, 0.0f }) };
+    const std::array<float, 3> restPalm{ Unit({ restFingers[1] * restFingers[0], -1.0f + restFingers[1] * restFingers[1], 0.0f }) };
+    const BoneMatrix& hand{ nodes[16] };
+    const BoneMatrix& handRest{ rest[16] };
+    std::array<float, 3> local{};
+    for (std::size_t axis{ 0 }; axis < 3; ++axis)
+    {
+        local[axis] = handRest.Rotation[axis * 3] * restPalm[0] + handRest.Rotation[(axis * 3) + 1] * restPalm[1] + handRest.Rotation[(axis * 3) + 2] * restPalm[2];
+    }
+    std::array<float, 3> palm{};
+    for (std::size_t lane{ 0 }; lane < 3; ++lane)
+    {
+        palm[lane] = hand.Rotation[lane] * local[0] + hand.Rotation[3 + lane] * local[1] + hand.Rotation[6 + lane] * local[2];
+    }
+    EXPECT_GT(palm[2], 0.9f);
 }
 
 TEST(GhostPoseTests, NoneAndInvalidRigLeaveTheNodes)
@@ -260,10 +335,10 @@ TEST(GhostPoseTests, NoneAndInvalidRigLeaveTheNodes)
     const std::vector<BoneMatrix> before{ PlaceAll(rest) };
 
     std::vector<BoneMatrix> nodes{ before };
-    ApplyGhostPose(rig, skeleton.Parents, rest, GhostPoseOptions{}, nodes);
+    ApplyGhostPose(rig, skeleton.Parents, rest, GhostPoseOptions{}, 0.0, nodes);
     for (std::size_t index{ 0 }; index < nodes.size(); ++index) EXPECT_EQ(PositionOf(nodes[index]), PositionOf(before[index]));
 
-    ApplyGhostPose(PoseRig{}, skeleton.Parents, rest, GhostPoseOptions{ .Kind = PoseKind::Braids }, nodes);
+    ApplyGhostPose(PoseRig{}, skeleton.Parents, rest, GhostPoseOptions{ .Kind = PoseKind::Braids }, 0.0, nodes);
     for (std::size_t index{ 0 }; index < nodes.size(); ++index) EXPECT_EQ(PositionOf(nodes[index]), PositionOf(before[index]));
 }
 

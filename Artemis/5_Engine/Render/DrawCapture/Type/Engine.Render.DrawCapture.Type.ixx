@@ -910,6 +910,8 @@ export namespace Engine::Render::DrawCapture::Type
     {
         std::uint64_t Version{ 0 };
         std::vector<GhostPose> Ghosts{};
+        // POSE.1: the clock of the theater at these poses, in seconds (an animated custom pose is timed by it).
+        double Seconds{ 0.0 };
     };
 
     // GR0 R3: the frames of the GhostFrameStore nobody holds any more, kept with their memory to be filled again. Shared with every frame the store gives,
@@ -1201,21 +1203,34 @@ export namespace Engine::Render::DrawCapture::Type
         // The ghosts keep their recorded pose.
         None,
         // Both hands up beside the head pulling the hair up, elbows out, head tilted up (the celebration of Apocalypse Hotel and of football).
-        Braids
+        Braids,
+        // The 67 meme: both hands in front at the height of the waist, palms up, going up and down in turns (an animation timed by the clock).
+        SixSeven
     };
 
-    // The pose the panel asks for every biped of the theater. The hand values are in units of the skeleton: height over the head joint in forearm lengths,
-    // width from the middle in half shoulder widths, forward in forearm lengths. Nodes forces the node of a role (k_NoPoseNode leaves it to the rig).
+    // The pose the panel asks for every biped of the theater. Each pose has its own place for the hands: the hand values are offsets from it, in units of the
+    // skeleton (height and forward in forearm lengths, width in half shoulder widths, outward positive). Nodes forces the node of a role (k_NoPoseNode leaves it
+    // to the rig).
     struct GhostPoseOptions
     {
         PoseKind Kind{ PoseKind::None };
         // The pose starts from the rest pose of the model placed at the root of the ghost (legs straight) instead of the recorded pose.
         bool IsFromRest{ false };
         bool IsHidingHeldWeapon{ true };
-        float HandHeight{ 0.15f };
-        float HandWidth{ 0.6f };
-        float HandForward{ 0.1f };
-        float HeadTiltDegrees{ 25.0f };
+        // An animated pose is timed by the frames of the game instead of the clock of the theater, so it moves while the theater is paused.
+        bool IsAnimatingWhilePaused{ false };
+        float HandHeight{ 0.0f };
+        float HandWidth{ 0.0f };
+        float HandForward{ 0.0f };
+        // Added to the head tilt of the pose, up positive.
+        float HeadTiltDegrees{ 0.0f };
+        // Turns each palm about its fingers (outward positive on both hands).
+        float HandRollDegrees{ 0.0f };
+        // The share of the turn of each arm the clavicle takes, so the shoulders rise with the arms.
+        float ClavicleShare{ 0.25f };
+        // The animated poses: seconds of one whole cycle and how far the hands go, in forearm lengths.
+        float CycleSeconds{ 0.5f };
+        float Amplitude{ 0.35f };
         std::array<std::int16_t, k_PoseRoleCount> Nodes{ k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode,
             k_NoPoseNode };
 

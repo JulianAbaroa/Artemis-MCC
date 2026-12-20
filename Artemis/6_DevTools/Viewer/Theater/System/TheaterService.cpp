@@ -333,6 +333,7 @@ namespace DevTools::Viewer::Theater::System
             m_JobPoses = m_Poses;
             m_JobCopies = copies;
             m_JobSpacing = spacing;
+            m_JobSeconds = m_Clock.Seconds;
             m_JobGeneration = m_ShownGeneration;
             m_IsJobWaiting = true;
         }
@@ -348,6 +349,7 @@ namespace DevTools::Viewer::Theater::System
         {
             std::uint32_t copies{ 1 };
             float spacing{ 0.0f };
+            double seconds{ 0.0 };
             std::uint64_t generation{ 0 };
             {
                 std::unique_lock<std::mutex> lock{ m_MakeMutex };
@@ -356,6 +358,7 @@ namespace DevTools::Viewer::Theater::System
                 std::swap(poses, m_JobPoses);
                 copies = m_JobCopies;
                 spacing = m_JobSpacing;
+                seconds = m_JobSeconds;
                 generation = m_JobGeneration;
                 m_IsJobWaiting = false;
             }
@@ -365,6 +368,7 @@ namespace DevTools::Viewer::Theater::System
                 const auto start{ std::chrono::steady_clock::now() };
                 GhostFrame frame{ m_GhostFrameStore.TakeSpare() };
                 FillGhostFrame(poses, copies, spacing, frame);
+                frame.Seconds = seconds;
                 const auto made{ static_cast<std::uint32_t>((std::min)(frame.Ghosts.size(), k_MaxGhosts)) };
                 {
                     // Under the lock of the jobs, so the ghosts hidden in between are not shown again.

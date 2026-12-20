@@ -1075,6 +1075,7 @@ namespace Engine::Render::DrawCapture::System
         m_SourceGhostFrame = m_GhostFrame;
         m_AppliedPose = GhostPoseOptions{};
         m_PoseNote.clear();
+        m_PoseClockStart.reset();
         m_BuiltGhostVersion = 0;
         m_BuiltTemplates = 0;
         m_TheaterCounts = TheaterCounts{};
@@ -2250,17 +2251,26 @@ namespace Engine::Render::DrawCapture::System
         bool isNewFrame{ newer != nullptr };
         if (isNewFrame) m_SourceGhostFrame = std::move(newer);
 
-        // POSE.1: a custom pose is written into a copy of the frame, again when the frame or the options change (also while the theater is paused).
+        // POSE.1: a custom pose is written into a copy of the frame, again when the frame or the options change (also while the theater is paused). An animated
+        // pose is timed by the clock of the theater (it moves with the frames of the theater), or by the frames of the game when it moves while paused, and
+        // then it is made once per frame of the game, not once per pass.
         const GhostPoseOptions pose{ m_Store.GetGhostPoseOptions() };
         const bool isLoggingSkeleton{ m_Store.TakeSkeletonLogRequest() };
         const bool isPoseChanged{ pose != m_AppliedPose };
-        if (isNewFrame || isPoseChanged || isLoggingSkeleton)
+        const bool isPosingByFrames{ IsAnimatedPose(pose.Kind) && pose.IsAnimatingWhilePaused };
+        const bool isNewPoseFrame{ isPosingByFrames && m_Frame != m_PosedFrame };
+        if (isNewFrame || isPoseChanged || isLoggingSkeleton || isNewPoseFrame)
         {
+            const auto now{ std::chrono::steady_clock::now() };
+            if (!m_PoseClockStart) m_PoseClockStart = now;
+            const double seconds{ isPosingByFrames ? std::chrono::duration<double>(now - *m_PoseClockStart).count() : m_SourceGhostFrame->Seconds };
+
             const bool isPosing{ pose.Kind != PoseKind::None || isLoggingSkeleton };
             if (!isPosing) m_PoseNote.clear();
-            m_GhostFrame = isPosing ? this->PoseGhosts(*m_SourceGhostFrame, pose, isLoggingSkeleton) : m_SourceGhostFrame;
+            m_GhostFrame = isPosing ? this->PoseGhosts(*m_SourceGhostFrame, pose, seconds, isLoggingSkeleton) : m_SourceGhostFrame;
             m_AppliedPose = pose;
-            isNewFrame = isNewFrame || isPoseChanged;
+            m_PosedFrame = m_Frame;
+            isNewFrame = isNewFrame || isPoseChanged || isNewPoseFrame;
         }
         m_Status.PoseNote = m_PoseNote;
 
@@ -2296,7 +2306,8 @@ namespace Engine::Render::DrawCapture::System
         }
     }
 
-    auto EntryInjectionService::PoseGhosts(const GhostFrame& source, const GhostPoseOptions& options, bool isLoggingSkeleton) -> std::shared_ptr<const GhostFrame>
+    auto EntryInjectionService::PoseGhosts(const GhostFrame& source, const GhostPoseOptions& options, double seconds, bool isLoggingSkeleton)
+        -> std::shared_ptr<const GhostFrame>
     {
         auto posed{ std::make_shared<GhostFrame>(source) };
         std::uint32_t posedBipeds{ 0 };
@@ -2343,7 +2354,7 @@ namespace Engine::Render::DrawCapture::System
                 continue;
             }
 
-            ApplyGhostPose(model.Rig, model.Mode.Parents, model.Rest, options, biped->Nodes);
+            ApplyGhostPose(model.Rig, model.Mode.Parents, model.Rest, options, seconds, biped->Nodes);
             ++posedBipeds;
             if (options.IsHidingHeldWeapon) std::erase_if(ghost.Objects, [](const GhostObject& object) { return object.Part == PosePart::EquippedWeapon; });
         }

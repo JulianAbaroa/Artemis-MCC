@@ -26,13 +26,19 @@ export namespace Engine::Render::DrawCapture::System
     auto FindPoseRig(std::span<const std::int16_t> parents, std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> rest,
         const std::array<std::int16_t, k_PoseRoleCount>& forced) -> Engine::Render::DrawCapture::Type::PoseRig;
 
-    // Puts the nodes of a biped in the pose of the options: the head turned up about the left axis of the chest (part at the neck, the rest at the head), then
-    // each arm by two bone inverse kinematics to a wrist beside the head with the elbow out to its side. Each joint turns the whole branch under it, so the hands
-    // and fingers follow. The targets are taken in the frame of the chest, so the pose follows where the chest faces in the recording.
+    // return: Whether the pose moves with time, so the posed frame is made again at every frame of the game.
+    auto IsAnimatedPose(Engine::Render::DrawCapture::Type::PoseKind kind) -> bool;
+
+    // Puts the nodes of a biped in the pose of the options at a time. Every joint the pose sets gets its whole orientation from the rest pose (not from the
+    // recording), measured in the frame of the chest: the neck and the head turned up about the left axis of the chest, the clavicles a share of the turn of their
+    // arm, each arm by two bone inverse kinematics to a wrist with the elbow toward a pole, the upper arm and the forearm turned so the elbow bends about its own
+    // hinge (the bend of the rest pose), the hand to the direction of its fingers and its palm, and the leaf children of the forearm (twist bones) half of the
+    // twist of the hand. Each joint turns the whole branch under it.
+    // param seconds: The time of an animated pose.
     // note: Does nothing when the rig is not valid or the counts of nodes, parents and rest differ.
     auto ApplyGhostPose(const Engine::Render::DrawCapture::Type::PoseRig& rig, std::span<const std::int16_t> parents,
         std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> rest, const Engine::Render::DrawCapture::Type::GhostPoseOptions& options,
-        std::span<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> nodes) -> void;
+        double seconds, std::span<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> nodes) -> void;
 
     // return: One line per node (index, parent, children, string id of the name, rest position, role in the rig), then one line with the rig, for the log.
     auto DescribeSkeleton(std::span<const std::int16_t> parents, std::span<const std::uint32_t> names,
