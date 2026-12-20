@@ -10,6 +10,7 @@ namespace
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::GhostLodLimits;
+    using Engine::Render::DrawCapture::Type::GhostPoseOptions;
 
     using Engine::Render::DrawCapture::Type::k_HalfRateDistance;
     using Engine::Render::DrawCapture::Type::k_InstanceCellSize;
@@ -108,6 +109,14 @@ export namespace Engine::Render::DrawCapture::State
         auto RequestReset() -> void;
         auto TakeResetRequest() -> bool;
 
+        // POSE.1: the custom pose the theater asks for its bipeds (PoseKind::None keeps the recorded poses).
+        auto SetGhostPoseOptions(const GhostPoseOptions& options) -> void;
+        auto GetGhostPoseOptions() const -> GhostPoseOptions;
+
+        // POSE.1: asks the engine path to write the skeleton of the first biped of the theater (nodes, parents, rest pose, rig) to the log once.
+        auto RequestSkeletonLog() -> void;
+        auto TakeSkeletonLogRequest() -> bool;
+
         auto PublishStatus(const EntryInjectionStatus& status) -> void;
         auto GetStatus() const -> EntryInjectionStatus;
 
@@ -134,7 +143,10 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<float> m_InstanceCellSize{ k_InstanceCellSize };
         std::atomic<float> m_LodMaxPixels{ GhostLodLimits{}.MaxPixels };
 
+        std::atomic<bool> m_IsSkeletonLogRequested{ false };
+
         mutable std::mutex m_Mutex{};
         EntryInjectionStatus m_Status{};
+        GhostPoseOptions m_PoseOptions{};
     };
 }

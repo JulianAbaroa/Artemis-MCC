@@ -682,6 +682,9 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::size_t k_ModeNodesOffset{ 0x30 };
     inline constexpr std::size_t k_ModeNodeSize{ 0x60 };
     inline constexpr std::size_t k_ModeNodeInverseOffset{ 0x28 };
+    // POSE.1: the name (a string id) and the parent (int16, -1 for the root) of a node.
+    inline constexpr std::size_t k_ModeNodeNameOffset{ 0x00 };
+    inline constexpr std::size_t k_ModeNodeParentOffset{ 0x04 };
     inline constexpr std::size_t k_ModeMeshesOffset{ 0x68 };
     inline constexpr std::size_t k_ModeMeshSize{ 0x5C };
     inline constexpr std::size_t k_ModeMeshRigidNodeOffset{ 0x2E };
@@ -741,6 +744,9 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t NodeCount{ 0 };
         std::uint32_t MeshCount{ 0 };
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Inverses{};
+        // POSE.1: the parent of each node (-1 for the root) and its name as a string id of the map (not resolved to text).
+        std::vector<std::int16_t> Parents{};
+        std::vector<std::uint32_t> Names{};
 
         // GR9a: the vertex type and flags of each mesh, and the compression info (read with the model, the palette map does not need them).
         std::vector<ModeMeshInfo> Meshes{};
@@ -1160,10 +1166,70 @@ export namespace Engine::Render::DrawCapture::Type
     };
 
     // What the theater knows of one definition of a ghost object: the tag of its render model, the layout of that model and its template.
+    // POSE.1 (custom poses, first test, 2026-12-20): the theater writes the node matrices of a ghost in world space and the engine only draws them (a ghost
+    // has no animation of its own), so a pose is any set of node matrices. The rig finds the joints a pose moves from the skeleton of the render model alone
+    // (parents and the rest pose of the inverses), because the names of the nodes are string ids Artemis does not resolve yet.
+    enum class PoseRole : std::uint8_t
+    {
+        LeftUpperArm,
+        LeftForearm,
+        LeftHand,
+        RightUpperArm,
+        RightForearm,
+        RightHand,
+        Neck,
+        Head,
+        Count
+    };
+
+    inline constexpr std::size_t k_PoseRoleCount{ static_cast<std::size_t>(PoseRole::Count) };
+    inline constexpr std::int16_t k_NoPoseNode{ -1 };
+
+    // The node of each role (k_NoPoseNode when not found), the node where both arms meet (the chest) and why the rig is not valid. Valid needs both arms,
+    // the neck and the head are optional.
+    struct PoseRig
+    {
+        std::array<std::int16_t, k_PoseRoleCount> Nodes{ k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode,
+            k_NoPoseNode };
+        std::int16_t Chest{ k_NoPoseNode };
+        bool IsValid{ false };
+        std::string Reason{};
+    };
+
+    enum class PoseKind : std::uint8_t
+    {
+        // The ghosts keep their recorded pose.
+        None,
+        // Both hands up beside the head pulling the hair up, elbows out, head tilted up (the celebration of Apocalypse Hotel and of football).
+        Braids
+    };
+
+    // The pose the panel asks for every biped of the theater. The hand values are in units of the skeleton: height over the head joint in forearm lengths,
+    // width from the middle in half shoulder widths, forward in forearm lengths. Nodes forces the node of a role (k_NoPoseNode leaves it to the rig).
+    struct GhostPoseOptions
+    {
+        PoseKind Kind{ PoseKind::None };
+        // The pose starts from the rest pose of the model placed at the root of the ghost (legs straight) instead of the recorded pose.
+        bool IsFromRest{ false };
+        bool IsHidingHeldWeapon{ true };
+        float HandHeight{ 0.15f };
+        float HandWidth{ 0.6f };
+        float HandForward{ 0.1f };
+        float HeadTiltDegrees{ 25.0f };
+        std::array<std::int16_t, k_PoseRoleCount> Nodes{ k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode,
+            k_NoPoseNode };
+
+        auto operator==(const GhostPoseOptions&) const -> bool = default;
+    };
+
     struct TheaterModel
     {
         std::uint32_t ModeTag{ 0 };
         ModeLayout Mode{};
+        // POSE.1: the rest pose of the nodes in model space (the inverses inverted), and the rig found with the forced nodes it was found with.
+        std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Rest{};
+        PoseRig Rig{};
+        std::optional<std::array<std::int16_t, k_PoseRoleCount>> RigForced{};
         // GR7: one layout per header of the palette (the bytes the engine reads: another mesh for a region, as another permutation would give, is another header,
         // and measured 2026-12-17 every definition has one), at most k_MaxSkinLayouts. A valid layout
         // is never replaced, and a header that comes when the list is full is left to the engine (SkinsRefused, the groups of the window).
@@ -1254,6 +1320,8 @@ export namespace Engine::Render::DrawCapture::Type
     // What the panel shows of the render entries and the ghosts, published once per frame of the engine.
     struct EntryInjectionStatus
     {
+        // POSE.1: what the last custom pose did (empty while none is asked).
+        std::string PoseNote{};
         // Whether the pass list is hooked and the model render is found.
         bool IsHooked{ false };
         bool AreFunctionsFound{ false };

@@ -41,6 +41,8 @@ namespace
     using Engine::Render::DrawCapture::Type::k_ModeMeshRigidNodeOffset;
     using Engine::Render::DrawCapture::Type::k_ModeMeshSize;
     using Engine::Render::DrawCapture::Type::k_ModeNodeInverseOffset;
+    using Engine::Render::DrawCapture::Type::k_ModeNodeNameOffset;
+    using Engine::Render::DrawCapture::Type::k_ModeNodeParentOffset;
     using Engine::Render::DrawCapture::Type::k_ModeNodeMapSize;
     using Engine::Render::DrawCapture::Type::k_ModeNodeMapsOffset;
     using Engine::Render::DrawCapture::Type::k_ModeNodesOffset;
@@ -254,9 +256,13 @@ namespace Engine::Render::DrawCapture::System
         if (!ReadDir(sources, nodes.Dir, static_cast<std::size_t>(nodes.Count) * k_ModeNodeSize, bytes)) return mode;
 
         mode.Inverses.resize(mode.NodeCount);
+        mode.Parents.resize(mode.NodeCount);
+        mode.Names.resize(mode.NodeCount);
         for (std::size_t node{ 0 }; node < mode.NodeCount; ++node)
         {
             std::memcpy(&mode.Inverses[node], bytes.data() + (node * k_ModeNodeSize) + k_ModeNodeInverseOffset, sizeof(BoneMatrix));
+            mode.Parents[node] = Load<std::int16_t>(bytes, (node * k_ModeNodeSize) + k_ModeNodeParentOffset);
+            mode.Names[node] = Load<std::uint32_t>(bytes, (node * k_ModeNodeSize) + k_ModeNodeNameOffset);
         }
 
         ModeShape shape{ .NodeCount = mode.NodeCount };

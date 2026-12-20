@@ -26,6 +26,8 @@ namespace
     using Engine::Base::Puppet::Type::ObjectHide;
     using Engine::Render::DrawCapture::Type::DrawCaptureState;
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
+    using Engine::Render::DrawCapture::Type::GhostPoseOptions;
+    using Engine::Render::DrawCapture::Type::PoseKind;
     using Perception::Players::Type::Player;
     using Perception::Players::Type::Players;
     using Blam::Runtime::Theater::Type::Run::RunOutcome;
@@ -426,6 +428,46 @@ namespace DevTools::Workbench::Theater::System
             StatusGuiService::ShowTooltip("The ghosts as objects of the engine (the Render entries part of the Viewer tab has the details). An object without a "
                 "template is drawn with the datum of its model saved on disk, when there is one. Its template is taken the first time an object of that model is "
                 "in view.");
+
+            ImGui::TreePop();
+        }
+
+        if (ImGui::TreeNode("Custom pose"))
+        {
+            GhostPoseOptions pose{ m_EntryInjectionStore.GetGhostPoseOptions() };
+            bool isPoseChanged{ false };
+            bool isBraids{ pose.Kind == PoseKind::Braids };
+            if (ImGui::Checkbox("Braids pose", &isBraids))
+            {
+                pose.Kind = isBraids ? PoseKind::Braids : PoseKind::None;
+                isPoseChanged = true;
+            }
+            StatusGuiService::ShowTooltip("POSE.1 test: every biped of the theater with both hands up beside the head pulling the hair up, the elbows out and the "
+                "head tilted up (Apocalypse Hotel, the football celebration). The nodes are written before the engine draws them. Not saved.");
+            ImGui::SameLine();
+            isPoseChanged |= ImGui::Checkbox("From rest pose", &pose.IsFromRest);
+            StatusGuiService::ShowTooltip("The pose starts from the rest pose of the model at the place of the ghost (legs straight). Off: from the recorded pose, "
+                "so the arms do the pose while the legs keep running.");
+            ImGui::SameLine();
+            isPoseChanged |= ImGui::Checkbox("Hide held weapon", &pose.IsHidingHeldWeapon);
+            isPoseChanged |= ImGui::SliderFloat("Hand height", &pose.HandHeight, -0.5f, 1.0f, "%.2f");
+            StatusGuiService::ShowTooltip("The wrists over the head joint, in forearm lengths.");
+            isPoseChanged |= ImGui::SliderFloat("Hand width", &pose.HandWidth, 0.1f, 1.5f, "%.2f");
+            StatusGuiService::ShowTooltip("The wrists from the middle of the head, in half shoulder widths.");
+            isPoseChanged |= ImGui::SliderFloat("Hand forward", &pose.HandForward, -0.5f, 1.0f, "%.2f");
+            StatusGuiService::ShowTooltip("The wrists in front of the head joint, in forearm lengths.");
+            isPoseChanged |= ImGui::SliderFloat("Head tilt", &pose.HeadTiltDegrees, -45.0f, 60.0f, "%.0f deg");
+            isPoseChanged |= ImGui::InputScalarN("Forced nodes", ImGuiDataType_S16, pose.Nodes.data(), static_cast<int>(pose.Nodes.size()));
+            StatusGuiService::ShowTooltip("The node of each joint when the rig finds a wrong one, -1 to let it find it: left upper arm, left forearm, left hand, right "
+                "upper arm, right forearm, right hand, neck, head. Log skeleton lists the nodes.");
+            if (isPoseChanged) m_EntryInjectionStore.SetGhostPoseOptions(pose);
+
+            if (ImGui::Button("Log skeleton")) m_EntryInjectionStore.RequestSkeletonLog();
+            StatusGuiService::ShowTooltip("Writes the nodes of the first biped of the theater to the log: parent, children, name id, rest position and the joint "
+                "the rig gave it. The ghosts must be shown.");
+
+            const EntryInjectionStatus ghosts{ m_EntryInjectionStore.GetStatus() };
+            if (!ghosts.PoseNote.empty()) ImGui::TextDisabled("%s", ghosts.PoseNote.c_str());
 
             ImGui::TreePop();
         }

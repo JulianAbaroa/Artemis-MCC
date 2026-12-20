@@ -228,6 +228,12 @@
     <ClCompile Include="DrawCapture\System\GhostPaletteSkin.ixx">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
+    <ClCompile Include="DrawCapture\System\GhostPose.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\GhostPose.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
     <ClCompile Include="DrawCapture\System\GhostInstancing.ixx">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>

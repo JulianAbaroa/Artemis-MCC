@@ -70,6 +70,7 @@ export namespace Engine::Render::DrawCapture::System
         using InstanceMember = Engine::Render::DrawCapture::Type::InstanceMember;
         using EntryTemplate = Engine::Render::DrawCapture::Type::EntryTemplate;
         using GhostFrame = Engine::Render::DrawCapture::Type::GhostFrame;
+        using GhostPoseOptions = Engine::Render::DrawCapture::Type::GhostPoseOptions;
         using TargetSources = Engine::Render::DrawCapture::Type::TargetSources;
         using TheaterCounts = Engine::Render::DrawCapture::Type::TheaterCounts;
         using TheaterModel = Engine::Render::DrawCapture::Type::TheaterModel;
@@ -232,6 +233,10 @@ export namespace Engine::Render::DrawCapture::System
         std::unordered_map<std::uint32_t, TheaterModel> m_TheaterModels{};
         // GR0 R3: the frame is shared with the store, not copied (an empty one until the first arrives).
         std::shared_ptr<const GhostFrame> m_GhostFrame{ std::make_shared<const GhostFrame>() };
+        // POSE.1: the frame as the store gave it, the custom pose it was posed with (m_GhostFrame is a posed copy while one is asked) and what the pose did.
+        std::shared_ptr<const GhostFrame> m_SourceGhostFrame{ std::make_shared<const GhostFrame>() };
+        GhostPoseOptions m_AppliedPose{};
+        std::string m_PoseNote{};
         std::uint64_t m_BuiltGhostVersion{ 0 };
         std::size_t m_BuiltTemplates{ 0 };
         TheaterCounts m_TheaterCounts{};
@@ -319,6 +324,11 @@ export namespace Engine::Render::DrawCapture::System
         // Takes the newest frame of ghosts and, when it or the templates changed, counts its objects: the ones with no render model, the ones with no template
         // and the models still without one.
         auto CountGhosts() -> void;
+
+        // POSE.1: a copy of the frame with the custom pose of the options written into the nodes of each biped (and its held weapon left out when asked), and the
+        // skeleton of the first biped written to the log when asked. The rig of each definition is found once per set of forced nodes.
+        // return: The posed copy, which keeps the version of the source.
+        auto PoseGhosts(const GhostFrame& source, const GhostPoseOptions& options, bool isLoggingSkeleton) -> std::shared_ptr<const GhostFrame>;
 
         // The ghosts as objects of the engine (Diseno A24): every object of every ghost put in fake tables of objects so the engine builds its render entry
         // itself (0x24A588) once per frame, then drawn with the model render. Faults of the engine inside the call are caught and stop the ghosts until they

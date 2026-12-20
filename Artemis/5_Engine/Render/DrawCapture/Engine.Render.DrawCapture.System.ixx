@@ -11,5 +11,6 @@ export import :GhostGpuMeter;
 export import :GhostLod;
 export import :GhostVertexDump;
 export import :GhostPaletteSkin;
+export import :GhostPose;
 export import :GhostInstancing;
 export import :InjectionService;

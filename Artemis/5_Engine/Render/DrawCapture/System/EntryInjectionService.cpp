@@ -8,6 +8,7 @@ import :InjectionService;
 import :GhostGpuMeter;
 import :PaletteMap;
 import :GhostPaletteSkin;
+import :GhostPose;
 
 import Common.Engine.Type;
 import Common.Math.Type;
@@ -48,6 +49,8 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostLodMeshNote;
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
+    using Engine::Render::DrawCapture::Type::GhostPoseOptions;
+    using Engine::Render::DrawCapture::Type::PoseKind;
     using Engine::Render::DrawCapture::Type::k_GhostLodLevels;
 
     using Engine::Render::DrawCapture::Type::ModeStatus;
@@ -1069,6 +1072,9 @@ namespace Engine::Render::DrawCapture::System
         m_TheaterModels.clear();
         m_Templates.clear();
         m_GhostFrame = std::make_shared<const GhostFrame>();
+        m_SourceGhostFrame = m_GhostFrame;
+        m_AppliedPose = GhostPoseOptions{};
+        m_PoseNote.clear();
         m_BuiltGhostVersion = 0;
         m_BuiltTemplates = 0;
         m_TheaterCounts = TheaterCounts{};
@@ -2240,9 +2246,24 @@ namespace Engine::Render::DrawCapture::System
 
     auto EntryInjectionService::CountGhosts() -> void
     {
-        std::shared_ptr<const GhostFrame> newer{ m_GhostFrameStore.ShareIfNewer(m_GhostFrame->Version) };
-        const bool isNewFrame{ newer != nullptr };
-        if (isNewFrame) m_GhostFrame = std::move(newer);
+        std::shared_ptr<const GhostFrame> newer{ m_GhostFrameStore.ShareIfNewer(m_SourceGhostFrame->Version) };
+        bool isNewFrame{ newer != nullptr };
+        if (isNewFrame) m_SourceGhostFrame = std::move(newer);
+
+        // POSE.1: a custom pose is written into a copy of the frame, again when the frame or the options change (also while the theater is paused).
+        const GhostPoseOptions pose{ m_Store.GetGhostPoseOptions() };
+        const bool isLoggingSkeleton{ m_Store.TakeSkeletonLogRequest() };
+        const bool isPoseChanged{ pose != m_AppliedPose };
+        if (isNewFrame || isPoseChanged || isLoggingSkeleton)
+        {
+            const bool isPosing{ pose.Kind != PoseKind::None || isLoggingSkeleton };
+            if (!isPosing) m_PoseNote.clear();
+            m_GhostFrame = isPosing ? this->PoseGhosts(*m_SourceGhostFrame, pose, isLoggingSkeleton) : m_SourceGhostFrame;
+            m_AppliedPose = pose;
+            isNewFrame = isNewFrame || isPoseChanged;
+        }
+        m_Status.PoseNote = m_PoseNote;
+
         if (!isNewFrame && m_BuiltGhostVersion == m_GhostFrame->Version && m_BuiltTemplates == m_Templates.size()) return;
 
         m_BuiltGhostVersion = m_GhostFrame->Version;
@@ -2273,6 +2294,63 @@ namespace Engine::Render::DrawCapture::System
                 }
             }
         }
+    }
+
+    auto EntryInjectionService::PoseGhosts(const GhostFrame& source, const GhostPoseOptions& options, bool isLoggingSkeleton) -> std::shared_ptr<const GhostFrame>
+    {
+        auto posed{ std::make_shared<GhostFrame>(source) };
+        std::uint32_t posedBipeds{ 0 };
+        std::string problem{};
+        bool isSkeletonLogged{ false };
+        for (GhostPose& ghost : posed->Ghosts)
+        {
+            const auto biped{ std::ranges::find_if(ghost.Objects, &GhostObject::IsBiped) };
+            if (biped == ghost.Objects.end()) continue;
+
+            TheaterModel& model{ this->ResolveTheaterModel(biped->DefinitionTag) };
+            if (model.Mode.Status != ModeStatus::Ok)
+            {
+                problem = std::format("the render model of biped {:08X} did not read", biped->DefinitionTag);
+                continue;
+            }
+
+            if (model.Rest.size() != model.Mode.Inverses.size()) model.Rest = RestPose(model.Mode.Inverses);
+            if (!model.RigForced || *model.RigForced != options.Nodes)
+            {
+                model.Rig = FindPoseRig(model.Mode.Parents, model.Rest, options.Nodes);
+                model.RigForced = options.Nodes;
+                m_Log.Message("[EntryInjectionService] INFO: Pose rig of biped {:08X} (mode {:08X}, {} nodes): {}.", biped->DefinitionTag, model.ModeTag,
+                    model.Mode.NodeCount, model.Rig.IsValid ? "valid" : model.Rig.Reason);
+            }
+
+            if (isLoggingSkeleton && !isSkeletonLogged)
+            {
+                m_Log.Message("[EntryInjectionService] INFO: Skeleton of biped {:08X} (mode {:08X}), rest pose in model space (x forward, y left, z up):",
+                    biped->DefinitionTag, model.ModeTag);
+                for (const std::string& line : DescribeSkeleton(model.Mode.Parents, model.Mode.Names, model.Rest, model.Rig)) m_Log.Message("[EntryInjectionService] INFO:   {}.", line);
+                isSkeletonLogged = true;
+            }
+
+            if (options.Kind == PoseKind::None) continue;
+            if (!model.Rig.IsValid)
+            {
+                problem = std::format("no rig for biped {:08X}: {}", biped->DefinitionTag, model.Rig.Reason);
+                continue;
+            }
+            if (biped->Nodes.size() != model.Rest.size())
+            {
+                problem = std::format("biped {:08X} has {} nodes and its model {}", biped->DefinitionTag, biped->Nodes.size(), model.Rest.size());
+                continue;
+            }
+
+            ApplyGhostPose(model.Rig, model.Mode.Parents, model.Rest, options, biped->Nodes);
+            ++posedBipeds;
+            if (options.IsHidingHeldWeapon) std::erase_if(ghost.Objects, [](const GhostObject& object) { return object.Part == PosePart::EquippedWeapon; });
+        }
+
+        if (options.Kind == PoseKind::None) m_PoseNote = isSkeletonLogged ? "skeleton written to the log" : "no biped to log";
+        else m_PoseNote = std::format("{} bipeds posed{}", posedBipeds, problem.empty() ? std::string{} : std::format(", {}", problem));
+        return posed;
     }
 
     auto EntryInjectionService::OnPassList(std::uint32_t pass, std::uint32_t flags, PassKind outer) -> void

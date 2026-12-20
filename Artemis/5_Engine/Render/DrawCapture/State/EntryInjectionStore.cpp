@@ -11,6 +11,7 @@ namespace
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::GhostLodLimits;
+    using Engine::Render::DrawCapture::Type::GhostPoseOptions;
 
     using Engine::Render::DrawCapture::Type::k_GhostLodMaxPixels;
     using Engine::Render::DrawCapture::Type::k_InstanceCellSize;
@@ -205,6 +206,28 @@ namespace Engine::Render::DrawCapture::State
     auto EntryInjectionStore::TakeResetRequest() -> bool
     {
         return m_IsResetRequested.exchange(false, std::memory_order_acq_rel);
+    }
+
+    auto EntryInjectionStore::SetGhostPoseOptions(const GhostPoseOptions& options) -> void
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        m_PoseOptions = options;
+    }
+
+    auto EntryInjectionStore::GetGhostPoseOptions() const -> GhostPoseOptions
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        return m_PoseOptions;
+    }
+
+    auto EntryInjectionStore::RequestSkeletonLog() -> void
+    {
+        m_IsSkeletonLogRequested.store(true, std::memory_order_release);
+    }
+
+    auto EntryInjectionStore::TakeSkeletonLogRequest() -> bool
+    {
+        return m_IsSkeletonLogRequested.exchange(false, std::memory_order_acq_rel);
     }
 
     auto EntryInjectionStore::PublishStatus(const EntryInjectionStatus& status) -> void

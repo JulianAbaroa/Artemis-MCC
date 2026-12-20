@@ -123,6 +123,8 @@
     <ClCompile Include="DrawCapture\System\GhostLod.ixx" />
     <ClCompile Include="DrawCapture\System\GhostPaletteSkin.cpp" />
     <ClCompile Include="DrawCapture\System\GhostPaletteSkin.ixx" />
+    <ClCompile Include="DrawCapture\System\GhostPose.cpp" />
+    <ClCompile Include="DrawCapture\System\GhostPose.ixx" />
     <ClCompile Include="DrawCapture\System\GhostVertexDump.cpp" />
     <ClCompile Include="DrawCapture\System\GhostVertexDump.ixx" />
     <ClCompile Include="DrawCapture\System\EntryInjectionService.cpp" />

@@ -272,6 +272,7 @@
     <ClCompile Include="Engine\EntryInjectionTheaterTests.cpp" />
     <ClCompile Include="Engine\GhostInstancingTests.cpp" />
     <ClCompile Include="Engine\GhostSkinTests.cpp" />
+    <ClCompile Include="Engine\GhostPoseTests.cpp" />
     <ClCompile Include="Engine\GhostVertexDumpTests.cpp" />
     <ClCompile Include="Viewer\TheaterLibraryTests.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\Type\DevTools.Viewer.Theater.Type.ixx" />
