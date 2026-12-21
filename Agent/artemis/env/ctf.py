@@ -179,6 +179,8 @@ class CtfEnv:
             raise ValueError(f"unknown role {self.config.role!r}")
         self.obs_size = ObsSize(self.nvec, self.config.obs_version)
         self.setups = setups
+        # Weight of the distance shaping in the current round: the one of the list entry of the round, else config.shaping (D389).
+        self.shaping = self.config.shaping
         self.agents = []
         self.states = {}
         self.published = None
@@ -340,6 +342,8 @@ class CtfEnv:
         of the setups of the environment (one episode is one round, so one setup per round), if it has any."""
         if setup is None and preset is None and map is None and roster is None and self.setups is not None:
             setup = self.setups.next_setup()
+            entry_shaping = getattr(self.setups, "shaping", None)
+            self.shaping = self.config.shaping if entry_shaping is None else float(entry_shaping)
         asked = MatchSetup.of(setup)
         asked = MatchSetup(preset if preset is not None else asked.preset, map if map is not None else asked.map,
                            roster if roster is not None else asked.roster)
@@ -532,7 +536,7 @@ class CtfEnv:
             # note: phi' - phi without the discount telescopes exactly over the episode. With gamma it would add (1 - gamma) |phi|
             # per step, a reward for staying alive as large as the capture on a long map.
             if phi is not None and state.phi is not None:
-                rewards[handle] += c.shaping * (phi - state.phi)
+                rewards[handle] += self.shaping * (phi - state.phi)
             state.phi = phi
         if c.timing:
             self.timings["observe"].append(time.perf_counter_ns() - started)

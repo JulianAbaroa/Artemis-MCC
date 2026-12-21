@@ -72,6 +72,9 @@ class TrainingEntry:
     roster: dict | None = None
     rounds: int = 1
     weight: float = 1.0
+    # Weight of the distance shaping in the rounds of this entry; None = the one of CtfConfig. 0 on maps with obstacles (D389: the straight
+    # distance pushes the agent into the wall).
+    shaping: float | None = None
 
 
 @dataclass
@@ -88,6 +91,8 @@ class TrainingList:
         self._rng = random.Random(self.seed)
         self._index = -1
         self._left = 0
+        # The shaping of the entry of the last next_setup() (None = the one of the environment); read by CtfEnv.reset.
+        self.shaping = None
 
     def next_setup(self) -> MatchSetup:
         """The setup of the next round."""
@@ -96,6 +101,7 @@ class TrainingList:
             self._left = self.entries[self._index].rounds
         self._left -= 1
         entry = self.entries[self._index]
+        self.shaping = entry.shaping
         return MatchSetup(entry.preset, entry.map, None if entry.roster is None else dict(entry.roster))
 
     def _next_index(self):
@@ -114,6 +120,8 @@ def _check_entry(entry, index, maps, locals_):
         raise ListError(f"{where}: rounds {entry.rounds!r} must be an integer of at least 1")
     if not isinstance(entry.weight, (int, float)) or isinstance(entry.weight, bool) or not entry.weight > 0:
         raise ListError(f"{where}: weight {entry.weight!r} must be above 0")
+    if entry.shaping is not None and (not isinstance(entry.shaping, (int, float)) or isinstance(entry.shaping, bool) or entry.shaping < 0):
+        raise ListError(f"{where}: shaping {entry.shaping!r} must be null or a number of at least 0")
     if entry.roster is not None:
         roster = entry.roster
         if not isinstance(roster, dict) or not set(roster) <= set(RELATIVE_ROSTER_KEYS):
@@ -135,9 +143,10 @@ def _build(data, maps, locals_, seed, path):
         raise ListError(f"{path}: order {data.get('order')!r} is not one of {ORDERS}")
     entries = []
     for index, row in enumerate(data["entries"]):
-        if not isinstance(row, dict) or not set(row) <= {"map", "preset", "roster", "rounds", "weight"} or "map" not in row:
-            raise ListError(f"{path}: entry {index}: expected the keys map, preset, roster, rounds and weight (map is needed)")
-        entries.append(TrainingEntry(row["map"], row.get("preset"), row.get("roster"), row.get("rounds", 1), row.get("weight", 1.0)))
+        if not isinstance(row, dict) or not set(row) <= {"map", "preset", "roster", "rounds", "weight", "shaping"} or "map" not in row:
+            raise ListError(f"{path}: entry {index}: expected the keys map, preset, roster, rounds, weight and shaping (map is needed)")
+        entries.append(TrainingEntry(row["map"], row.get("preset"), row.get("roster"), row.get("rounds", 1), row.get("weight", 1.0),
+                                     row.get("shaping")))
     for index, entry in enumerate(entries):
         _check_entry(entry, index, maps, locals_)
     presets = data.get("presets", {})
@@ -171,6 +180,8 @@ def save_list(path, name, order, entries, maps_path=None, presets_folder=None, c
     for entry in entries:
         entry = entry if isinstance(entry, TrainingEntry) else TrainingEntry(**entry)
         rows.append({"map": entry.map, "preset": entry.preset, "roster": entry.roster, "rounds": entry.rounds, "weight": entry.weight})
+        if entry.shaping is not None:
+            rows[-1]["shaping"] = entry.shaping
     used = sorted({row["preset"] for row in rows if row["preset"]})
     data = {"name": name, "order": order, "entries": rows, "presets": compile_presets(used, presets_folder, catalog_path)}
     result = _build(data, load_catalog(maps_path), locals, 0, path)

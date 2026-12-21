@@ -522,6 +522,25 @@ def test_an_environment_with_setups_asks_for_the_next_one_at_every_reset(ctf):
     assert bridge.setup_requests[0]["roster"] == {"0": 1}
 
 
+def test_the_shaping_of_the_list_entry_rules_the_round_and_none_falls_back_to_the_config(ctf):
+    bridge = FakeBridge([Frame(ctf), Frame(ctf, match_id=2), Frame(ctf, match_id=3)])
+    setups = FakeSetups({"map": "Map A"}, {"map": "Map B"}, {"map": "Map C"})
+    shapings = iter([0.0, None, 0.25])
+
+    def Next(pop=setups.next_setup):
+        setups.shaping = next(shapings)
+        return pop()
+
+    setups.next_setup = Next
+    env = ctf.CtfEnv(bridge, ctf.CtfConfig(shaping=2.0), setups=setups)
+    assert env.shaping == 2.0
+    seen = []
+    for _ in range(3):
+        env.reset()
+        seen.append(env.shaping)
+    assert seen == [0.0, 2.0, 0.25]
+
+
 def test_a_reset_with_its_own_setup_does_not_take_one_from_the_setups(ctf):
     bridge = FakeBridge([Frame(ctf)])
     setups = FakeSetups({"map": "Map A"})

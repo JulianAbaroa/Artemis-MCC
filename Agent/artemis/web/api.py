@@ -436,7 +436,8 @@ def _read_list(context, name, path):
         with open(path, encoding="utf-8") as handle:
             data = json.load(handle)
         rows = data["entries"]
-        entries = [{"map": row["map"], "preset": row.get("preset"), "roster": row.get("roster"), "rounds": row.get("rounds", 1), "weight": row.get("weight", 1.0)} for row in rows]
+        entries = [{"map": row["map"], "preset": row.get("preset"), "roster": row.get("roster"), "rounds": row.get("rounds", 1), "weight": row.get("weight", 1.0),
+                    **({"shaping": row["shaping"]} if row.get("shaping") is not None else {})} for row in rows]
         order = data["order"]
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         raise ApiError(409, f"{name}.json is not a list: {error!r}") from None

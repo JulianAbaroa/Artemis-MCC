@@ -102,6 +102,9 @@ def test_a_valid_list_loads(tmp_path):
     ({"rounds": 1.5}, "rounds"),
     ({"weight": 0}, "weight"),
     ({"weight": -1.0}, "weight"),
+    ({"shaping": -0.5}, "shaping"),
+    ({"shaping": "0"}, "shaping"),
+    ({"shaping": True}, "shaping"),
 ])
 def test_an_entry_that_is_not_valid_is_refused(tmp_path, entry, message):
     with pytest.raises(ListError, match=message):
@@ -164,6 +167,26 @@ def test_the_setup_carries_the_preset_the_map_and_a_copy_of_the_roster():
     assert (setup.preset, setup.map, setup.roster) == ("p", "Map A", {"rival": 1})
     setup.roster["rival"] = 9
     assert entry.roster == {"rival": 1}
+
+
+def test_next_setup_leaves_the_shaping_of_its_entry():
+    entries = [TrainingEntry("Map A"), TrainingEntry("Map B", shaping=0.0), TrainingEntry("Map C", shaping=0.5)]
+    result = TrainingList("t", "sequence", entries)
+    assert result.shaping is None
+    shapings = []
+    for _ in range(4):
+        result.next_setup()
+        shapings.append(result.shaping)
+    assert shapings == [None, 0.0, 0.5, None]
+
+
+def test_shaping_is_read_from_the_file_and_saved_only_when_set(tmp_path, presets):
+    assert [entry.shaping for entry in load_list(Write(tmp_path, [Entry(), Entry(shaping=0)])).entries] == [None, 0]
+    path = str(tmp_path / "saved.json")
+    save_list(path, "mine", "sequence", [Entry(), Entry(shaping=0.0)], presets_folder=presets)
+    rows = json.loads(open(path, encoding="ascii").read())["entries"]
+    assert "shaping" not in rows[0] and rows[1]["shaping"] == 0.0
+    assert [entry.shaping for entry in load_list(path, presets_folder=presets).entries] == [None, 0.0]
 
 
 def test_weighted_with_a_seed_is_reproducible_and_plays_each_draw_for_its_rounds():
