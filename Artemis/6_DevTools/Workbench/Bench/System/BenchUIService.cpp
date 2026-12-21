@@ -122,7 +122,8 @@ namespace
     // Runs of differing bytes the report lists for a decode.
     constexpr std::size_t k_MaxDiffRanges{ 48 };
 
-    // Ceiling of a match without limits (the gametype ends it): a paused or stuck match is left anyway.
+    // Ceiling of a match without limits (the gametype ends it): a paused or stuck match is left anyway. A match with max_seconds or
+    // max_ticks ends by its own limit only (an overnight training asks for hours).
     constexpr seconds k_RunTimeout{ 3600 };
 
     // Time after START was pressed without an engine start before the launch is requested again (START can be ignored by MCC).
@@ -1273,7 +1274,7 @@ namespace DevTools::Workbench::Bench::System
                 this->EndPerf(run, report);
                 this->Leave(run, "limit");
             }
-            else if (elapsed >= static_cast<double>(k_RunTimeout.count()))
+            else if (match.MaxTicks == 0 && match.MaxSeconds <= 0.0 && elapsed >= static_cast<double>(k_RunTimeout.count()))
             {
                 report.RunSeconds = elapsed;
                 this->EndPerf(run, report);
