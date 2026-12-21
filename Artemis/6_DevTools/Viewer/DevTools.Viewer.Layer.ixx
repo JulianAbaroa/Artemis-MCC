@@ -68,6 +68,7 @@ export namespace DevTools::Viewer
         using SelectionStore = DevTools::Viewer::Selection::State::SelectionStore;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
+        using TheaterWindowStore = DevTools::Viewer::Theater::State::TheaterWindowStore;
         using LatencyStore = DevTools::Viewer::Latency::State::LatencyStore;
         using OverlayStore = DevTools::Viewer::Overlay::State::OverlayStore;
         using OptionsStore = DevTools::Viewer::Options::State::OptionsStore;
@@ -96,7 +97,7 @@ export namespace DevTools::Viewer
             DevTools::Gui::Layer& gui,
             PreferencesService& preferences, const Blam::MapModel::World::System::Raycaster& raycaster, const Blam::Runtime::Object::State::ObjectTableStore& objectStore) :
             m_DirectorService(m_DirectorStore, service.m_Log),
-            m_TheaterService(service.m_Log, service.m_SettingsStore, service.m_TelemetryStore, m_TheaterStore, engine.m_GhostFrameStore),
+            m_TheaterService(service.m_Log, service.m_SettingsStore, service.m_TelemetryStore, m_TheaterStore, m_TheaterWindowStore, engine.m_GhostFrameStore),
             m_CameraService(m_CameraStore, engine.m_GameCameraService),
             m_CollidableSceneService(environment.m_CollidableService, m_CollidableStore),
             m_WallCastService(raycaster, objectStore, environment.m_CollidableService, m_DirectorStore),
@@ -262,6 +263,7 @@ export namespace DevTools::Viewer
         LatencyStore m_LatencyStore{};
         DirectorStore m_DirectorStore{};
         TheaterStore m_TheaterStore{};
+        TheaterWindowStore m_TheaterWindowStore{};
 
         // --- System ---
         DirectorService m_DirectorService;

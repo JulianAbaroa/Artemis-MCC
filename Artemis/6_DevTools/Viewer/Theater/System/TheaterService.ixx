@@ -1,6 +1,7 @@
 export module DevTools.Viewer.Theater.System;
 
 export import :Library;
+export import :Windows;
 
 import Common.Log.System;
 import Services.Settings.State;
@@ -34,13 +35,17 @@ export namespace DevTools::Viewer::Theater::System
         using TheaterMeasurement = DevTools::Viewer::Theater::Type::TheaterMeasurement;
         using MeasurementPoint = DevTools::Viewer::Theater::Type::MeasurementPoint;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
+        using TheaterWindowStore = DevTools::Viewer::Theater::State::TheaterWindowStore;
+        using PlayDirection = Blam::Runtime::Theater::Type::Run::PlayDirection;
 
     public:
         // param settingsStore: Gives the Artemis folder of LOCALAPPDATA, whose Poses folder is the one of the recorder.
         // param telemetryStore: Gives the count of the ticks of the game, which tells whether the game runs.
+        // param windowStore: The work of the workers that decode the blocks of poses of the runs (TL1).
         TheaterService(Log& log, const SettingsStore& settingsStore, const TelemetryStore& telemetryStore, TheaterStore& theaterStore,
-            GhostFrameStore& ghostFrameStore) :
-            m_Log(log), m_SettingsStore(settingsStore), m_TelemetryStore(telemetryStore), m_TheaterStore(theaterStore), m_GhostFrameStore(ghostFrameStore) {}
+            TheaterWindowStore& windowStore, GhostFrameStore& ghostFrameStore) :
+            m_Log(log), m_SettingsStore(settingsStore), m_TelemetryStore(telemetryStore), m_TheaterStore(theaterStore), m_GhostFrameStore(ghostFrameStore),
+            m_Windows(windowStore, WorkerCount()) {}
         ~TheaterService() = default;
 
         TheaterService(const TheaterService&) = delete;
@@ -56,8 +61,11 @@ export namespace DevTools::Viewer::Theater::System
         TheaterStore& m_TheaterStore;
         GhostFrameStore& m_GhostFrameStore;
 
+        // The poses of the runs in memory, a window of blocks for each (TL1).
+        TheaterWindows m_Windows;
+
         // Render thread only from here, but the hand-over of a load.
-        std::optional<TheaterLibrary> m_Library{};
+        std::shared_ptr<const TheaterLibrary> m_Library{};
         TheaterClock m_Clock{};
         std::optional<std::chrono::steady_clock::time_point> m_LastFrame{};
 
@@ -81,6 +89,21 @@ export namespace DevTools::Viewer::Theater::System
 
         // An unload asked while a load ran: its result is dropped when it arrives.
         bool m_IsDiscardPending{ false };
+
+        // The clock waits for poses (TL1): some run inside its time has not got the blocks of the clock in memory yet. The clock then stays where the last poses that
+        // were whole were made, or, at a seek or the first poses of a load, where it was put (IsHoldingClock) until every window holds its blocks.
+        bool m_IsWaitingForPoses{ false };
+        bool m_IsHoldingClock{ false };
+        // Where the blocks each run needs were last worked out, and when. The first poses of a load and a seek work them out at once.
+        std::optional<double> m_PlannedSeconds{};
+        std::chrono::steady_clock::time_point m_PlannedAt{};
+        bool m_IsPlanDue{ true };
+        std::vector<std::optional<double>> m_PlanSeconds{};
+        // The blocks decoded when the rate was last taken, and the rate (blocks per second) the panel shows.
+        std::uint64_t m_RateDecoded{ 0 };
+        std::chrono::steady_clock::time_point m_RateAt{};
+        float m_BlocksPerSecond{ 0.0f };
+        std::size_t m_LoggedErrors{ 0 };
 
         // The measurement of the test of performance in progress (GR0 R0): what was asked, when it started, the step and phase last seen, and the copies to put
         // back when it ends.

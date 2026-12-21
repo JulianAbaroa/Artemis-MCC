@@ -25,17 +25,9 @@ export namespace Blam::Runtime::Theater::System
     auto SelectRuns(std::span<const Type::Index::IndexEntry> entries, std::span<const Blam::Layout::Pose::Type::PoseReaderState> files,
         const Type::Run::RunFilter& filter) -> Type::Run::RunSelection;
 
-    // Reads the poses of the runs from their blocks. Each block is read once even when several runs share it, and dropped as soon as it was shared out.
-    // param streams: The streams of the files, in the order of files. A null stream fails its blocks.
-    // return: One recording (not a window: all the samples of the run) per run, in order: the objects of the agent (its biped, the chain of its
-    // children and the object it is attached to, whoever owns it) and the flags attached to one of them, by sample. A block that cannot be read is
-    // in Errors and the others are kept.
-    // note: For a few runs. A player that holds thousands of runs shares a block with DistributeBlock and keeps windows with MakeWindow.
-    auto ReadRuns(std::span<const Type::Run::RunLocation> runs, std::span<std::istream* const> streams,
-        std::span<const Blam::Layout::Pose::Type::PoseReaderState> files) -> std::vector<Type::Run::RunRecording>;
-
     // Shares one decoded block out to the runs that use it: for each run the samples of the block that are of its match and ticks (the episode
-    // with one sample of margin at each end), its objects as ReadRuns keeps them, and the appearances the block carries for them.
+    // with one sample of margin at each end), its objects (the biped of the player, the chain of its children, the object it is attached to whoever
+    // owns it, and the flags attached to one of them), and the appearances the block carries for them.
     // param block: The block as ReadBlock gave it, whole: it can be dropped after this call.
     // param where: Which block of which file it is, written to every share.
     // param runs: The runs that use the block, in the order of the shares returned. Each run keeps its own objects whoever else shares the frame.
@@ -44,14 +36,14 @@ export namespace Blam::Runtime::Theater::System
     auto DistributeBlock(const Blam::Layout::Pose::Type::PoseBlockResult& block, const Type::Run::RunBlock& where,
         std::span<const Type::Run::RunLocation* const> runs) -> std::vector<Type::Run::RunShare>;
 
-    // Joins what some blocks gave to a run into a window PoseAt can play.
-    // param files: The states OpenReader gave, to know the ticks of each block of the run.
-    // param shares: Of any blocks of the run, in any order. A share of a block that is not in run.Blocks is ignored.
-    // return: The recording (IsWindow) with the samples in tick order (a repeated tick keeps the first of the earlier block), the first appearance
-    // known of each object, the errors of the blocks that failed, and Covered. A block that failed counts as loaded: its ticks are a hole (Missing),
-    // not something to wait for.
-    auto MakeWindow(const Type::Run::RunLocation& run, std::span<const Blam::Layout::Pose::Type::PoseReaderState> files,
-        std::vector<Type::Run::RunShare> shares) -> Type::Run::RunRecording;
+    // Adds what a block gave to a window, in place (the samples merge in tick order, a repeated tick keeps the one already there).
+    // note: A share of a block that is not in the run, or that the window already holds, is ignored. A share with an Error counts as loaded: its ticks
+    // are a hole (Missing), not something to wait for.
+    auto ExtendWindow(Type::Run::RunRecording& window, std::span<const Blam::Layout::Pose::Type::PoseReaderState> files, Type::Run::RunShare share) -> void;
+
+    // Drops from a window every block that is not in keep, with its samples (the memory of the samples is given back). The appearances stay.
+    auto TrimWindow(Type::Run::RunRecording& window, std::span<const Blam::Layout::Pose::Type::PoseReaderState> files,
+        std::span<const Type::Run::RunBlock> keep) -> void;
 
     // Which blocks of a run the clock needs at these seconds (t = 0 at its first tick): Required, the block with the tick and, when the tick is
     // between the last frame of it and the next block, the next one (a pose there blends the two), and Prefetch for the direction of the clock.

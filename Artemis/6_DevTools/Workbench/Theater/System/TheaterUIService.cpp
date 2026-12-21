@@ -285,19 +285,20 @@ namespace DevTools::Workbench::Theater::System
         }
 
         int best{ static_cast<int>(request.Best) };
-        if (ImGui::SliderInt("Best runs", &best, 1, static_cast<int>(k_MaxGhostRuns)))
+        if (ImGui::SliderInt("Best runs", &best, 1, static_cast<int>(k_MaxGhostRuns), "%d", ImGuiSliderFlags_AlwaysClamp))
         {
             request.Best = static_cast<std::uint32_t>(best);
             isChanged = true;
         }
-        StatusGuiService::ShowTooltip("The best this many runs by return, after the outcome and the updates. Ctrl+click to type a number.");
+        StatusGuiService::ShowTooltip("The best this many runs by return, after the outcome and the updates. Ctrl+click to type a number (up to the most ghosts drawn at "
+            "once). A load whose poses do not fit in half of the memory is refused and says how many runs would.");
         ImGui::SameLine();
         if (ImGui::Button("All"))
         {
             request.Best = k_MaxGhostRuns;
             isChanged = true;
         }
-        StatusGuiService::ShowTooltip("Every run of the filter, up to the most ghosts drawn at once (256), best first.");
+        StatusGuiService::ShowTooltip("Every run of the filter, up to the most ghosts drawn at once (4096), best first.");
 
         std::array<int, 2> updates{ static_cast<int>(request.FirstUpdate), static_cast<int>(request.LastUpdate) };
         if (ImGui::InputInt2("Updates (0 = no limit)", updates.data()))
@@ -410,6 +411,13 @@ namespace DevTools::Workbench::Theater::System
 
         const auto& summary{ status.Summary };
         if (playback.IsWaitingForGame) ImGui::TextDisabled("waiting for the game: the clock moves from the first tick of the match");
+        if (playback.Pending != 0)
+        {
+            const std::uint32_t inTime{ playback.Playing + playback.Missing + playback.Pending };
+            ImGui::TextDisabled("waiting for poses: %u runs (poses ready %u / %u)", playback.Pending, inTime - playback.Pending, inTime);
+            StatusGuiService::ShowTooltip("The poses of a run are read from the .gpose in blocks while it plays. The clock waits until every run that plays has the "
+                "block of the clock in memory, so a video never shows a ghost missing.");
+        }
         ImGui::TextDisabled("%zu runs of %s: %u playing, %u not started yet, %u ended", summary.Runs.size(), summary.TrainingName.c_str(), playback.Playing,
             playback.Waiting, playback.Ended);
         if (!summary.DroppedMapVariant.empty())
@@ -421,6 +429,10 @@ namespace DevTools::Workbench::Theater::System
         {
             ImGui::TextDisabled("runs: %u in a hole of the recording, %zu left out by the filter, %zu without poses, %zu on another map variant", playback.Missing,
                 summary.Filtered, summary.WithoutPoses, summary.OtherMapVariant);
+            ImGui::TextDisabled("poses in memory: %.0f MB, blocks waiting or being decoded: %u, decoded: %.1f blocks/s", static_cast<double>(playback.PoseBytes) / 1048576.0,
+                playback.BlocksWanted, static_cast<double>(playback.BlocksPerSecond));
+            StatusGuiService::ShowTooltip("The window of each run: the block of its clock and the next one. At x1 the night of 2876 runs asks about 39 blocks per "
+                "second: if the clock waits at a higher speed, the workers (a quarter of the cores) do not keep up.");
 
             const EntryInjectionStatus ghosts{ m_EntryInjectionStore.GetStatus() };
             ImGui::TextDisabled("ghosts: %u with %u objects, %u objects drawn in a pass, %u objects without a template", ghosts.TheaterGhosts, ghosts.TheaterObjects,

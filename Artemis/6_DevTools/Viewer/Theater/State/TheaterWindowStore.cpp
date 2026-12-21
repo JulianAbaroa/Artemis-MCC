@@ -1,0 +1,209 @@
+module DevTools.Viewer.Theater.State;
+import :Window;
+
+import Blam.Runtime.Theater.Type;
+import DevTools.Viewer.Theater.Type;
+import std;
+
+namespace
+{
+    using Blam::Runtime::Theater::Type::Run::RunBlock;
+    using Blam::Runtime::Theater::Type::Run::RunShare;
+    using DevTools::Viewer::Theater::Type::WindowArrival;
+    using DevTools::Viewer::Theater::Type::WindowEntry;
+    using DevTools::Viewer::Theater::Type::WindowJob;
+    using DevTools::Viewer::Theater::Type::WindowQueue;
+    using DevTools::Viewer::Theater::Type::WindowStats;
+
+    constexpr std::uint32_t k_KeyShift{ 32 };
+
+    auto KeyOf(const RunBlock& block) -> std::uint64_t
+    {
+        return (static_cast<std::uint64_t>(block.File) << k_KeyShift) | static_cast<std::uint64_t>(block.Block);
+    }
+
+    auto BlockOf(std::uint64_t key) -> RunBlock
+    {
+        return RunBlock{ .File = static_cast<std::size_t>(key >> k_KeyShift), .Block = static_cast<std::size_t>(key & 0xFFFFFFFFu) };
+    }
+
+    auto IsWaiting(const WindowEntry& entry, WindowQueue queue) -> bool
+    {
+        return entry.Queue == queue && !entry.IsInFlight && !entry.Runs.empty();
+    }
+}
+
+namespace DevTools::Viewer::Theater::State
+{
+    auto TheaterWindowStore::Reset() -> std::uint64_t
+    {
+        std::uint64_t generation{ 0 };
+        {
+            const std::lock_guard<std::mutex> lock{ m_Mutex };
+            generation = ++m_Generation;
+            m_Entries.clear();
+            m_Required.clear();
+            m_Prefetch.clear();
+            m_Outstanding.clear();
+            m_Inbox.clear();
+            m_Decoded = 0;
+        }
+
+        m_Wake.notify_all();
+        return generation;
+    }
+
+    auto TheaterWindowStore::Want(std::uint64_t generation, std::size_t run, std::span<const RunBlock> required, std::span<const RunBlock> prefetch) -> void
+    {
+        {
+            const std::lock_guard<std::mutex> lock{ m_Mutex };
+            if (generation != m_Generation) return;
+
+            if (run >= m_Outstanding.size()) m_Outstanding.resize(run + 1);
+
+            // What the run waited for and no worker took is forgotten: the new lists say what it waits for now.
+            std::vector<std::uint64_t> kept{};
+            for (const std::uint64_t key : m_Outstanding[run])
+            {
+                const auto found{ m_Entries.find(key) };
+                if (found == m_Entries.end()) continue;
+
+                WindowEntry& entry{ found->second };
+                std::erase(entry.Runs, run);
+                if (std::ranges::find(entry.InFlightRuns, run) != entry.InFlightRuns.end()) kept.push_back(key);
+                else if (entry.Runs.empty() && !entry.IsInFlight) m_Entries.erase(found);
+            }
+            m_Outstanding[run] = std::move(kept);
+
+            const auto add{ [&](const RunBlock& block, bool isRequired)
+                {
+                    const std::uint64_t key{ KeyOf(block) };
+                    WindowEntry& entry{ m_Entries[key] };
+                    if (std::ranges::find(entry.InFlightRuns, run) != entry.InFlightRuns.end()) return;
+
+                    entry.Runs.push_back(run);
+                    m_Outstanding[run].push_back(key);
+                    if (isRequired) entry.IsRequired = true;
+                    if (entry.IsInFlight) return;
+
+                    if (isRequired && entry.Queue != WindowQueue::Required)
+                    {
+                        entry.Queue = WindowQueue::Required;
+                        m_Required.push_back(key);
+                    }
+                    else if (entry.Queue == WindowQueue::None)
+                    {
+                        entry.Queue = WindowQueue::Prefetch;
+                        m_Prefetch.push_back(key);
+                    }
+                } };
+            for (const RunBlock& block : required) add(block, true);
+            for (const RunBlock& block : prefetch) add(block, false);
+        }
+
+        m_Wake.notify_all();
+    }
+
+    auto TheaterWindowStore::CleanQueues() -> void
+    {
+        const auto clean{ [this](std::deque<std::uint64_t>& queue, WindowQueue which)
+            {
+                while (!queue.empty())
+                {
+                    const auto found{ m_Entries.find(queue.front()) };
+                    if (found != m_Entries.end() && IsWaiting(found->second, which)) return;
+
+                    queue.pop_front();
+                }
+            } };
+        clean(m_Required, WindowQueue::Required);
+        clean(m_Prefetch, WindowQueue::Prefetch);
+    }
+
+    auto TheaterWindowStore::Take(std::stop_token stop) -> std::optional<WindowJob>
+    {
+        std::unique_lock<std::mutex> lock{ m_Mutex };
+        const bool isWork{ m_Wake.wait(lock, stop, [this]()
+            {
+                this->CleanQueues();
+                return !m_Required.empty() || !m_Prefetch.empty();
+            }) };
+        if (!isWork || stop.stop_requested()) return std::nullopt;
+
+        std::deque<std::uint64_t>& queue{ m_Required.empty() ? m_Prefetch : m_Required };
+        const std::uint64_t key{ queue.front() };
+        queue.pop_front();
+
+        WindowEntry& entry{ m_Entries.at(key) };
+        WindowJob job{ .Generation = m_Generation, .Block = BlockOf(key), .Runs = std::move(entry.Runs) };
+        entry.Runs.clear();
+        entry.InFlightRuns = job.Runs;
+        entry.IsInFlight = true;
+        entry.IsRequired = false;
+        entry.Queue = WindowQueue::None;
+        return job;
+    }
+
+    auto TheaterWindowStore::Complete(const WindowJob& job, std::vector<RunShare> shares) -> void
+    {
+        {
+            const std::lock_guard<std::mutex> lock{ m_Mutex };
+            if (job.Generation != m_Generation) return;
+
+            const std::uint64_t key{ KeyOf(job.Block) };
+            for (std::size_t index{ 0 }; index < job.Runs.size() && index < shares.size(); ++index)
+            {
+                const std::size_t run{ job.Runs[index] };
+                m_Inbox.push_back(WindowArrival{ .Generation = job.Generation, .Run = run, .Share = std::move(shares[index]) });
+                if (run < m_Outstanding.size()) std::erase(m_Outstanding[run], key);
+            }
+            ++m_Decoded;
+
+            const auto found{ m_Entries.find(key) };
+            if (found == m_Entries.end()) return;
+
+            WindowEntry& entry{ found->second };
+            entry.IsInFlight = false;
+            entry.InFlightRuns.clear();
+            if (entry.Runs.empty())
+            {
+                m_Entries.erase(found);
+                return;
+            }
+
+            // A run asked for the block while it was decoded for the others: it goes back to the queue.
+            entry.Queue = entry.IsRequired ? WindowQueue::Required : WindowQueue::Prefetch;
+            (entry.IsRequired ? m_Required : m_Prefetch).push_back(key);
+        }
+
+        m_Wake.notify_all();
+    }
+
+    auto TheaterWindowStore::Drain(std::uint64_t generation, std::vector<WindowArrival>& out, std::size_t limit) -> void
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        if (generation != m_Generation) return;
+
+        while (!m_Inbox.empty() && out.size() < limit)
+        {
+            out.push_back(std::move(m_Inbox.front()));
+            m_Inbox.pop_front();
+        }
+    }
+
+    auto TheaterWindowStore::GetStats() const -> WindowStats
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        WindowStats stats{ .Decoded = m_Decoded };
+        for (const auto& [key, entry] : m_Entries)
+        {
+            if (entry.IsInFlight) ++stats.InFlight;
+            if (entry.IsInFlight || entry.Runs.empty()) continue;
+
+            if (entry.IsRequired) ++stats.QueuedRequired;
+            else ++stats.QueuedPrefetch;
+        }
+
+        return stats;
+    }
+}

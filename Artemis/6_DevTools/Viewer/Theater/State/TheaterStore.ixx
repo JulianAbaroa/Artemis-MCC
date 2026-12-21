@@ -1,5 +1,7 @@
 export module DevTools.Viewer.Theater.State;
 
+export import :Window;
+
 import DevTools.Viewer.Theater.Type;
 import std;
 

@@ -21,10 +21,15 @@ export namespace DevTools::Viewer::Theater::System
     // return: The .gpose files of a folder (not of its subfolders), sorted by name. None when the folder cannot be read.
     auto ListPoseFiles(const std::filesystem::path& folder) -> std::vector<std::filesystem::path>;
 
-    // Reads the index of the request, opens every .gpose of the folder, chooses the runs and reads their poses.
+    // Reads the index of the request, opens every .gpose of the folder (its table of blocks, not its poses) and chooses the runs and where their poses are.
     // param defaultPoses: The folder of the poses when the request names none.
-    // return: The runs and their summary, or in Reason why none: the index cannot be read or parsed, or the folder has no .gpose. Never throws.
-    auto LoadLibrary(const Type::TheaterLoadRequest& request, const std::filesystem::path& defaultPoses) -> Type::TheaterLibrary;
+    // param budgetBytes: The most the windows of the runs may take together (EstimateWindowBytes of each). 0 does not limit.
+    // return: The runs and their summary, or in Reason why none: the index cannot be read or parsed, the folder has no .gpose, no run matches, or the poses of the
+    // runs do not fit in the budget (the reason says how many runs would). Never throws.
+    auto LoadLibrary(const Type::TheaterLoadRequest& request, const std::filesystem::path& defaultPoses, std::uint64_t budgetBytes = 0) -> Type::TheaterLibrary;
+
+    // return: How many of the first runs fit in the budget when each takes its windowBytes (all of them when the budget is enough for every one).
+    auto FitRuns(std::span<const std::uint64_t> windowBytes, std::uint64_t budgetBytes) -> std::size_t;
 
     // return: The map variant the runs of an index were recorded on: the name the most blocks of their matches say (a block of a process and a match of the
     // index), ties by name. Empty when no such block has a name (runs recorded before the recorder saved it).
@@ -73,7 +78,7 @@ export namespace DevTools::Viewer::Theater::System
     // (with the step past the last) once every step is over, at once when it has no step.
     auto MeasurementAt(const Type::TheaterMeasurement& measurement, double seconds) -> Type::MeasurementPoint;
 
-    // return: How many runs play, are in a hole and ended, and the objects of the ones that play. Seconds, Length and Waiting are left at 0.
+    // return: How many runs play, are in a hole, ended and wait for their poses, and the objects of the ones that play. Seconds, Length and Waiting are left at 0.
 
     auto CountPlayback(std::span<const Blam::Runtime::Theater::Type::Run::RunPose> poses) -> Type::TheaterPlayback;
 

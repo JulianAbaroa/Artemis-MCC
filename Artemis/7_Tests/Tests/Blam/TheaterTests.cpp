@@ -21,6 +21,7 @@ namespace
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Layout::Pose::Type::PoseAppearance;
     using Blam::Layout::Pose::Type::PoseBlockInfo;
+    using Blam::Layout::Pose::Type::PoseBlockResult;
     using Blam::Layout::Pose::Type::PoseFileInfo;
     using Blam::Layout::Pose::Type::PoseFrame;
     using Blam::Layout::Pose::Type::PoseObject;
@@ -153,19 +154,38 @@ namespace
             .Player = k_Agent, .Return = value };
     }
 
-    // return: The recordings of the runs read from the files.
+    // return: The window of a run made of the shares of some of its blocks, in any order.
+    auto MakeWindow(const RunLocation& run, std::span<const PoseReaderState> files, std::vector<RunShare> shares) -> RunRecording
+    {
+        RunRecording window{ .Location = run, .IsWindow = true };
+        for (RunShare& share : shares) Theater::ExtendWindow(window, files, std::move(share));
+        return window;
+    }
+
+    // return: The recordings of the runs read from the files, each with all its blocks and as a whole run (not a window).
     auto Read(const std::vector<RunLocation>& runs, std::vector<File>& files) -> std::vector<RunRecording>
     {
-        std::vector<std::istringstream> streams{};
-        streams.reserve(files.size());
-        std::vector<std::istream*> pointers{};
         std::vector<PoseReaderState> states{};
-        for (File& file : files)
+        for (const File& file : files) states.push_back(file.State);
+
+        std::vector<RunRecording> recordings{};
+        for (const RunLocation& run : runs)
         {
-            pointers.push_back(&streams.emplace_back(file.Bytes));
-            states.push_back(file.State);
+            std::vector<RunShare> shares{};
+            const std::array<const RunLocation*, 1> alone{ &run };
+            for (const RunBlock& block : run.Blocks)
+            {
+                std::istringstream stream{ files[block.File].Bytes };
+                std::vector<RunShare> given{ Theater::DistributeBlock(Codec::ReadBlock(stream, states[block.File], block.Block), block, alone) };
+                shares.push_back(std::move(given.front()));
+            }
+
+            RunRecording recording{ MakeWindow(run, states, std::move(shares)) };
+            recording.IsWindow = false;
+            recording.Covered.clear();
+            recordings.push_back(std::move(recording));
         }
-        return Theater::ReadRuns(runs, pointers, states);
+        return recordings;
     }
 
     auto Find(const RunPose& pose, std::uint32_t handle) -> const PoseObject*
@@ -216,7 +236,7 @@ namespace
             std::vector<RunShare> given{ ShareOf(file, run.Blocks[position], alone) };
             shares.push_back(std::move(given.front()));
         }
-        return Theater::MakeWindow(run, std::vector<PoseReaderState>{ file.State }, std::move(shares));
+        return MakeWindow(run, std::vector<PoseReaderState>{ file.State }, std::move(shares));
     }
 }
 
@@ -476,10 +496,18 @@ TEST(TheaterRunTests, ABlockThatCannotBeReadIsAnErrorAndTheOthersAreKept)
     ASSERT_FALSE(recordings[0].Samples.empty());
     EXPECT_EQ(recordings[0].Samples.front().GameTick, 100u);
 
-    const std::vector<RunRecording> withoutStream{ Theater::ReadRuns(std::vector<RunLocation>{ run }, std::vector<std::istream*>{ nullptr },
-        std::vector<PoseReaderState>{ files[0].State }) };
-    EXPECT_EQ(withoutStream[0].Errors.size(), 2u);
-    EXPECT_TRUE(withoutStream[0].Samples.empty());
+    // Neither block could be read at all (no stream): both are errors, and the window says nothing is waited for.
+    std::vector<RunShare> failed{};
+    const std::array<const RunLocation*, 1> alone{ &run };
+    for (const RunBlock& block : run.Blocks)
+    {
+        failed.push_back(std::move(Theater::DistributeBlock(PoseBlockResult{ .Reason = "no stream" }, block, alone).front()));
+    }
+    const RunRecording withoutStream{ MakeWindow(run, std::vector<PoseReaderState>{ files[0].State }, std::move(failed)) };
+    EXPECT_EQ(withoutStream.Errors.size(), 2u);
+    EXPECT_TRUE(withoutStream.Samples.empty());
+    EXPECT_EQ(withoutStream.Blocks.size(), 2u);
+    EXPECT_NE(Theater::PoseAt(withoutStream, 0.5).Phase, RunPhase::Pending);
 }
 
 TEST(TheaterPlayTests, BetweenTwoSamplesTheObjectsAreBlended)
@@ -642,8 +670,8 @@ TEST(TheaterWindowTests, ABlockThatCannotBeReadIsAnErrorInEveryShare)
         EXPECT_TRUE(share.Samples.empty());
     }
 
-    const RunRecording window{ Theater::MakeWindow(run, std::vector<PoseReaderState>{ files[0].State }, shares) };
-    EXPECT_EQ(window.Errors.size(), 2u);
+    const RunRecording window{ MakeWindow(run, std::vector<PoseReaderState>{ files[0].State }, shares) };
+    EXPECT_EQ(window.Errors.size(), 1u);
     EXPECT_NE(Theater::PoseAt(window, 0.5).Phase, RunPhase::Pending);
 }
 
@@ -740,10 +768,67 @@ TEST(TheaterWindowTests, AWindowPlaysAsTheWholeRunWhereItHoldsTheBlocksAndIsPend
     EXPECT_EQ(at(apart, 290.0).Phase, RunPhase::Playing);
 
     // Nothing loaded: everything inside the run is pending, a run read whole never is.
-    const RunRecording empty{ Theater::MakeWindow(run, states, {}) };
+    const RunRecording empty{ MakeWindow(run, states, {}) };
     EXPECT_EQ(at(empty, 20.0).Phase, RunPhase::Pending);
     EXPECT_FALSE(whole.IsWindow);
     EXPECT_NE(at(whole, 150.0).Phase, RunPhase::Pending);
+}
+
+TEST(TheaterWindowTests, ABlockIsAddedToAWindowAndDroppedFromItWithItsSamples)
+{
+    std::vector<File> files{};
+    files.push_back(WriteFile(k_Pid, { WalkFrames(0, 98), WalkFrames(100, 198), WalkFrames(200, 298) }));
+    const std::vector<PoseReaderState> states{ files[0].State };
+    const RunLocation run{ Theater::LocateRun(states, Entry(1, 10, 290)) };
+    const std::array<const RunLocation*, 1> alone{ &run };
+
+    RunRecording window{ .Location = run, .IsWindow = true };
+    const auto add{ [&](std::size_t position)
+        {
+            std::vector<RunShare> given{ ShareOf(files[0], run.Blocks[position], alone) };
+            Theater::ExtendWindow(window, states, std::move(given.front()));
+        } };
+    const auto at{ [&](double tick) { return Theater::PoseAt(window, (tick - 10.0) * k_Seconds).Phase; } };
+
+    // Blocks come in any order, and the window keeps them in the order of the run with their ticks joined.
+    add(1);
+    add(0);
+    add(1);
+    EXPECT_EQ(window.Blocks, (std::vector<RunBlock>{ { 0, 0 }, { 0, 1 } }));
+    ASSERT_EQ(window.Covered.size(), 1u);
+    EXPECT_EQ(window.Covered[0].Last, 198u);
+    EXPECT_TRUE(std::ranges::is_sorted(window.Samples, {}, &RunSample::GameTick));
+    EXPECT_EQ(window.Samples.front().GameTick, 8u);
+    EXPECT_EQ(window.Samples.back().GameTick, 198u);
+    EXPECT_EQ(at(150.0), RunPhase::Playing);
+    EXPECT_EQ(at(250.0), RunPhase::Pending);
+
+    // The same window as the one made at once.
+    std::vector<RunShare> both{};
+    both.push_back(std::move(ShareOf(files[0], run.Blocks[0], alone).front()));
+    both.push_back(std::move(ShareOf(files[0], run.Blocks[1], alone).front()));
+    const RunRecording made{ MakeWindow(run, states, std::move(both)) };
+    EXPECT_EQ(made.Samples.size(), window.Samples.size());
+    EXPECT_EQ(made.Blocks, window.Blocks);
+
+    // The first block goes: its ticks are pending, and the memory of its samples is given back.
+    const std::uint64_t before{ Theater::WindowBytes(window) };
+    Theater::TrimWindow(window, states, std::vector<RunBlock>{ { 0, 1 }, { 0, 2 } });
+    EXPECT_EQ(window.Blocks, (std::vector<RunBlock>{ { 0, 1 } }));
+    EXPECT_EQ(window.Samples.front().GameTick, 100u);
+    EXPECT_LT(Theater::WindowBytes(window), before);
+    EXPECT_EQ(at(50.0), RunPhase::Pending);
+    EXPECT_EQ(at(150.0), RunPhase::Playing);
+    EXPECT_EQ(window.Covered[0].First, 100u);
+    EXPECT_TRUE(window.Appearances.contains(k_Biped));
+
+    // Nothing to drop: nothing changes. Everything dropped: everything pending.
+    Theater::TrimWindow(window, states, std::vector<RunBlock>{ { 0, 1 } });
+    EXPECT_EQ(window.Blocks.size(), 1u);
+    Theater::TrimWindow(window, states, {});
+    EXPECT_TRUE(window.Samples.empty());
+    EXPECT_TRUE(window.Covered.empty());
+    EXPECT_EQ(at(150.0), RunPhase::Pending);
 }
 
 TEST(TheaterWindowTests, TheMemoryOfAWindowIsEstimatedFromTheRawBytesOfItsBlocks)
@@ -956,7 +1041,7 @@ TEST(DISABLED_TheaterMeasure, TheNightOfTraining)
 
             std::vector<RunShare> mine{};
             mine.push_back(std::move(shares[index]));
-            const RunRecording window{ Theater::MakeWindow(single, states, std::move(mine)) };
+            const RunRecording window{ MakeWindow(single, states, std::move(mine)) };
             runFactor.Add(static_cast<double>(Theater::WindowBytes(window)) / estimate);
         }
     }

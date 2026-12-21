@@ -278,10 +278,14 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\Type\DevTools.Viewer.Theater.Type.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\State\TheaterStore.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\State\TheaterStore.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\State\TheaterWindowStore.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\State\TheaterWindowStore.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterLibrary.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterLibrary.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterService.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterService.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterWindows.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterWindows.cpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="CONTRACT.md" />

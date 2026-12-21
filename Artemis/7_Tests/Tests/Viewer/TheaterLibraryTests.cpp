@@ -5,12 +5,15 @@ import Common.Math.Type;
 import Common.Semantic.Type;
 import Blam.Layout.Object.Type;
 import Blam.Layout.Pose.Type;
+import Blam.Layout.Pose.System;
 import Blam.Runtime.Theater.Type;
+import Blam.Runtime.Theater.System;
 import Engine.Render.DrawCapture.Type;
 import Perception.Details.Type;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Theater.State;
 import DevTools.Viewer.Theater.System;
+import Tests.Support.Pose;
 import std;
 
 // The theater of the Viewer (P6, Diseno/27): what a request filters, the clock kept inside the runs, the ghosts and the counts of a frame, the .gpose files of a
@@ -29,11 +32,15 @@ namespace
     using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Runtime::Theater::Type::Clock::TheaterClock;
     using Blam::Runtime::Theater::Type::Index::IndexEntry;
+    using Blam::Runtime::Theater::Type::Run::PlayDirection;
+    using Blam::Runtime::Theater::Type::Run::RunBlock;
     using Blam::Runtime::Theater::Type::Run::RunFilter;
     using Blam::Runtime::Theater::Type::Run::RunOutcome;
     using Blam::Runtime::Theater::Type::Run::RunPhase;
     using Blam::Runtime::Theater::Type::Run::RunPose;
+    using Blam::Runtime::Theater::Type::Run::RunShare;
     using DevTools::Viewer::Theater::State::TheaterStore;
+    using DevTools::Viewer::Theater::State::TheaterWindowStore;
     using DevTools::Viewer::Theater::System::ChooseGhostTeam;
     using DevTools::Viewer::Theater::System::ChooseMapVariant;
     using DevTools::Viewer::Theater::System::ChooseNearestFlag;
@@ -43,6 +50,7 @@ namespace
     using DevTools::Viewer::Theater::System::CopyOffsets;
     using DevTools::Viewer::Theater::System::CountPlayback;
     using DevTools::Viewer::Theater::System::FillGhostFrame;
+    using DevTools::Viewer::Theater::System::FitRuns;
     using DevTools::Viewer::Theater::System::IsGameTicking;
     using DevTools::Viewer::Theater::System::ListPoseFiles;
     using DevTools::Viewer::Theater::System::LoadLibrary;
@@ -54,6 +62,7 @@ namespace
     using DevTools::Viewer::Theater::System::RunSecondsAt;
     using DevTools::Viewer::Theater::System::ShouldDropGameVariant;
     using DevTools::Viewer::Theater::System::StartRuns;
+    using DevTools::Viewer::Theater::System::TheaterWindows;
     using DevTools::Viewer::Theater::System::ToGhostFrame;
     using DevTools::Viewer::Theater::System::ToRunFilter;
     using DevTools::Viewer::Theater::System::WrapClock;
@@ -64,6 +73,8 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterMeasurement;
     using DevTools::Viewer::Theater::Type::TheaterSummary;
+    using DevTools::Viewer::Theater::Type::WindowArrival;
+    using DevTools::Viewer::Theater::Type::WindowJob;
     using DevTools::Viewer::Theater::Type::k_MaxCopies;
     using DevTools::Viewer::Theater::Type::k_TickGapSeconds;
 
@@ -323,7 +334,7 @@ TEST(TheaterLibraryTests, ALoadSaysWhyItGaveNothing)
     const std::string missing{ (folder.Path / "none.gidx").string() };
     const TheaterLibrary noIndex{ LoadLibrary(TheaterLoadRequest{ .IndexPath = std::format("\"{}\"", missing) }, folder.Path) };
     EXPECT_FALSE(noIndex.Reason.empty());
-    EXPECT_TRUE(noIndex.Recordings.empty());
+    EXPECT_TRUE(noIndex.Runs.empty());
     EXPECT_EQ(noIndex.Summary.IndexPath, missing);
     EXPECT_EQ(noIndex.Summary.PosesFolder, folder.Path.string());
     EXPECT_EQ(noIndex.Summary.PoseFiles, 1u);
@@ -331,7 +342,7 @@ TEST(TheaterLibraryTests, ALoadSaysWhyItGaveNothing)
     const std::filesystem::path index{ folder.Touch("broken.gidx", "this is not an index\n") };
     const TheaterLibrary broken{ LoadLibrary(TheaterLoadRequest{ .IndexPath = index.string(), .PosesFolder = (folder.Path / "poses").string() }, folder.Path) };
     EXPECT_FALSE(broken.Reason.empty());
-    EXPECT_TRUE(broken.Recordings.empty());
+    EXPECT_TRUE(broken.Runs.empty());
     EXPECT_EQ(broken.Summary.PosesFolder, (folder.Path / "poses").string());
 }
 
@@ -619,4 +630,310 @@ TEST(TheaterLibraryTests, AMeasurementSettlesThenMeasuresEachStep)
 
     EXPECT_EQ(MeasurementAt(measurement, 10.5).Phase, MeasurementPhase::Finished);
     EXPECT_EQ(MeasurementAt(TheaterMeasurement{}, 0.0).Phase, MeasurementPhase::Finished);
+}
+
+// TL1: the poses are not read at load but in windows of blocks while the runs play. Real .gpose files are written to a temporary folder.
+namespace
+{
+    namespace Codec = Blam::Layout::Pose::System;
+
+    constexpr std::uint32_t k_Pid{ 4242 };
+    constexpr std::uint32_t k_Match{ 7 };
+    constexpr std::uint32_t k_Agent{ 0x00010001 };
+    constexpr std::uint32_t k_Biped{ 0xE0010001 };
+    constexpr std::uint32_t k_BlockTicks{ 100 };
+
+    // Writes a .gpose of the process with this many blocks of 50 frames (a frame every 2 ticks, from tick 0) of a match with one biped of the agent.
+    auto WritePoseFile(const std::filesystem::path& path, std::uint32_t blocks) -> void
+    {
+        std::ofstream stream{ path, std::ios::binary };
+        Blam::Layout::Pose::Type::PoseWriterState state{};
+        Codec::WriteFileHeader(stream, state, Blam::Layout::Pose::Type::PoseFileInfo{ .Pid = k_Pid, .StartUnixSeconds = 1, .SampleEveryTicks = 2 });
+        for (std::uint32_t block{ 0 }; block < blocks; ++block)
+        {
+            for (std::uint32_t tick{ block * k_BlockTicks }; tick < (block + 1) * k_BlockTicks; tick += 2)
+            {
+                Blam::Layout::Pose::Type::PoseFrame frame{ .MatchId = k_Match, .GameTick = tick, .MapId = 0x10 };
+                const std::array<float, 9> rotation{ Tests::Support::Pose::RotationOf(0.0, 0.0, 0.0, 1.0) };
+                const float x{ 0.1f * static_cast<float>(tick) };
+                frame.Objects.push_back(PoseObject{ .Handle = k_Biped, .OwnerPlayer = k_Agent, .ParentHandle = k_NoHandle, .Role = PoseRole::Biped,
+                    .Nodes = { Tests::Support::Pose::NodeOf(rotation, x, 0.0f, 0.0f), Tests::Support::Pose::NodeOf(rotation, x, 0.0f, 1.0f) } });
+                Codec::WriteFrame(stream, state, Codec::Quantize(frame));
+            }
+            Codec::Flush(stream, state);
+        }
+        Codec::WriteFooter(stream, state);
+    }
+
+    // A folder with a .gpose of three blocks (ticks 0 to 298) and an index of one run (ticks 10 to 290) and another (ticks 20 to 100) of the same agent.
+    auto WriteTraining(const TemporaryFolder& folder) -> std::filesystem::path
+    {
+        WritePoseFile(folder.Path / "a.gpose", 3);
+        return folder.Touch("t.gidx", std::format("#gidx\t1\tt\nepisode\tupdate\tpid\tmatch_id\ttick_start\ttick_end\tplayer\treturn\ttook\tcaptured\tterminated\n"
+            "1\t1\t{0}\t{1}\t10\t290\t0x{2:08X}\t2.0\t0\t0\t0\n2\t2\t{0}\t{1}\t20\t100\t0x{2:08X}\t1.0\t0\t0\t0\n", k_Pid, k_Match, k_Agent));
+    }
+
+    auto Wanted(std::uint32_t block) -> RunBlock
+    {
+        return RunBlock{ .File = 0, .Block = block };
+    }
+
+    // Takes jobs from the store until it has none, giving each back with a share for every run (as a worker would, without reading).
+    auto Finish(TheaterWindowStore& store, std::stop_token stop) -> std::vector<WindowJob>
+    {
+        std::vector<WindowJob> jobs{};
+        while (store.GetStats().QueuedRequired + store.GetStats().QueuedPrefetch != 0)
+        {
+            std::optional<WindowJob> job{ store.Take(stop) };
+            if (!job) break;
+
+            std::vector<RunShare> shares(job->Runs.size());
+            for (RunShare& share : shares) share.Block = job->Block;
+            store.Complete(*job, std::move(shares));
+            jobs.push_back(std::move(*job));
+        }
+        return jobs;
+    }
+
+    // Plans and adopts until the window of the run holds the blocks asked, or five seconds pass.
+    auto WaitForBlocks(TheaterWindows& windows, std::span<const std::optional<double>> seconds, std::size_t run, std::size_t blocks) -> bool
+    {
+        const auto start{ std::chrono::steady_clock::now() };
+        windows.Plan(seconds, PlayDirection::Forward);
+        while (windows.Window(run).Blocks.size() < blocks)
+        {
+            if (std::chrono::steady_clock::now() - start > std::chrono::seconds{ 5 }) return false;
+
+            windows.Adopt(std::chrono::milliseconds{ 5 });
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 2 });
+        }
+        return true;
+    }
+}
+
+TEST(TheaterWindowStoreTests, TheBlocksARunCannotPlayWithoutComeFirstAndEachBlockIsTakenOnceForAllItsRuns)
+{
+    TheaterWindowStore store{};
+    const std::uint64_t generation{ store.Reset() };
+    store.Want(generation, 0, {}, std::vector<RunBlock>{ Wanted(1) });
+    store.Want(generation, 1, std::vector<RunBlock>{ Wanted(2) }, std::vector<RunBlock>{ Wanted(1) });
+    store.Want(generation, 2, {}, std::vector<RunBlock>{ Wanted(1) });
+    EXPECT_EQ(store.GetStats().QueuedRequired, 1u);
+    EXPECT_EQ(store.GetStats().QueuedPrefetch, 1u);
+
+    std::stop_source stop{};
+    const std::optional<WindowJob> first{ store.Take(stop.get_token()) };
+    ASSERT_TRUE(first.has_value());
+    EXPECT_EQ(first->Block, Wanted(2));
+    EXPECT_EQ(first->Runs, (std::vector<std::size_t>{ 1 }));
+
+    const std::optional<WindowJob> second{ store.Take(stop.get_token()) };
+    ASSERT_TRUE(second.has_value());
+    EXPECT_EQ(second->Block, Wanted(1));
+    EXPECT_EQ(second->Runs, (std::vector<std::size_t>{ 0, 1, 2 }));
+    EXPECT_EQ(store.GetStats().InFlight, 2u);
+
+    std::vector<RunShare> shares(3);
+    store.Complete(*second, std::move(shares));
+    store.Complete(*first, std::vector<RunShare>(1));
+    EXPECT_EQ(store.GetStats().InFlight, 0u);
+    EXPECT_EQ(store.GetStats().Decoded, 2u);
+
+    std::vector<WindowArrival> arrivals{};
+    store.Drain(generation, arrivals, 2);
+    ASSERT_EQ(arrivals.size(), 2u);
+    EXPECT_EQ(arrivals[0].Run, 0u);
+    store.Drain(generation, arrivals, 100);
+    EXPECT_EQ(arrivals.size(), 4u);
+    store.Drain(generation, arrivals, 100);
+    EXPECT_EQ(arrivals.size(), 4u);
+}
+
+TEST(TheaterWindowStoreTests, WhatARunWaitsForIsReplacedAndABlockAskedWhileDecodedIsTakenAgain)
+{
+    TheaterWindowStore store{};
+    const std::uint64_t generation{ store.Reset() };
+    store.Want(generation, 0, {}, std::vector<RunBlock>{ Wanted(1) });
+    store.Want(generation, 0, {}, std::vector<RunBlock>{ Wanted(2) });
+    EXPECT_EQ(store.GetStats().QueuedPrefetch, 1u);
+
+    std::stop_source stop{};
+    std::optional<WindowJob> job{ store.Take(stop.get_token()) };
+    ASSERT_TRUE(job.has_value());
+    EXPECT_EQ(job->Block, Wanted(2));
+
+    // Another run asks for the block while a worker has it, and the run that has it keeps it as it is.
+    store.Want(generation, 1, std::vector<RunBlock>{ Wanted(2) }, {});
+    store.Want(generation, 0, {}, std::vector<RunBlock>{ Wanted(2) });
+    store.Complete(*job, std::vector<RunShare>(1));
+    EXPECT_EQ(store.GetStats().QueuedRequired, 1u);
+
+    std::optional<WindowJob> again{ store.Take(stop.get_token()) };
+    ASSERT_TRUE(again.has_value());
+    EXPECT_EQ(again->Block, Wanted(2));
+    EXPECT_EQ(again->Runs, (std::vector<std::size_t>{ 1 }));
+
+    // A run that waits for nothing now leaves the queue.
+    store.Complete(*again, std::vector<RunShare>(1));
+    store.Want(generation, 3, {}, std::vector<RunBlock>{ Wanted(5) });
+    store.Want(generation, 3, {}, {});
+    EXPECT_EQ(store.GetStats().QueuedPrefetch, 0u);
+}
+
+TEST(TheaterWindowStoreTests, ANewLoadForgetsTheWorkAndWhatAWorkerGivesBackForTheOldOneIsDropped)
+{
+    TheaterWindowStore store{};
+    const std::uint64_t old{ store.Reset() };
+    store.Want(old, 0, std::vector<RunBlock>{ Wanted(1) }, {});
+    store.Want(old, 1, {}, std::vector<RunBlock>{ Wanted(2) });
+    std::stop_source stop{};
+    const std::optional<WindowJob> job{ store.Take(stop.get_token()) };
+    ASSERT_TRUE(job.has_value());
+
+    const std::uint64_t current{ store.Reset() };
+    EXPECT_NE(current, old);
+    EXPECT_EQ(store.GetStats().QueuedRequired + store.GetStats().QueuedPrefetch + store.GetStats().InFlight, 0u);
+
+    store.Complete(*job, std::vector<RunShare>(1));
+    store.Want(old, 5, std::vector<RunBlock>{ Wanted(3) }, {});
+    std::vector<WindowArrival> arrivals{};
+    store.Drain(current, arrivals, 10);
+    EXPECT_TRUE(arrivals.empty());
+    EXPECT_EQ(store.GetStats().Decoded, 0u);
+    EXPECT_EQ(store.GetStats().QueuedRequired, 0u);
+
+    // A worker that is waiting is let go by the stop, and by nothing else.
+    stop.request_stop();
+    EXPECT_FALSE(store.Take(stop.get_token()).has_value());
+}
+
+TEST(TheaterWindowStoreTests, TheJobsAreFinishedByWhoeverTakesThem)
+{
+    TheaterWindowStore store{};
+    const std::uint64_t generation{ store.Reset() };
+    for (std::size_t run{ 0 }; run < 10; ++run) store.Want(generation, run, std::vector<RunBlock>{ Wanted(static_cast<std::uint32_t>(run % 3)) }, {});
+
+    std::stop_source stop{};
+    const std::vector<WindowJob> jobs{ Finish(store, stop.get_token()) };
+    EXPECT_EQ(jobs.size(), 3u);
+    std::size_t runs{ 0 };
+    for (const WindowJob& job : jobs) runs += job.Runs.size();
+    EXPECT_EQ(runs, 10u);
+}
+
+TEST(TheaterLibraryTests, TheBudgetSaysHowManyRunsFit)
+{
+    const std::vector<std::uint64_t> bytes{ 4, 4, 4, 4 };
+    EXPECT_EQ(FitRuns(bytes, 100), 4u);
+    EXPECT_EQ(FitRuns(bytes, 16), 4u);
+    EXPECT_EQ(FitRuns(bytes, 15), 3u);
+    EXPECT_EQ(FitRuns(bytes, 3), 0u);
+    EXPECT_EQ(FitRuns({}, 3), 0u);
+}
+
+TEST(TheaterLibraryTests, ALoadReadsNoPosesAndIsRefusedWhenItsEstimateDoesNotFit)
+{
+    const TemporaryFolder folder{ "Budget" };
+    const std::filesystem::path index{ WriteTraining(folder) };
+    const TheaterLoadRequest request{ .IndexPath = index.string() };
+
+    const TheaterLibrary library{ LoadLibrary(request, folder.Path) };
+    EXPECT_EQ(library.Reason, "");
+    ASSERT_EQ(library.Runs.size(), 2u);
+    ASSERT_EQ(library.Summary.Runs.size(), 2u);
+    ASSERT_EQ(library.Files.size(), 1u);
+    EXPECT_TRUE(library.Files[0].IsOpen);
+    EXPECT_EQ(library.Paths.size(), 1u);
+    EXPECT_GT(library.EstimatedBytes, 0u);
+    EXPECT_EQ(library.Summary.Runs[0].Episode, 1u);
+
+    // The same load with a budget that holds one run and not two.
+    const TheaterLibrary refused{ LoadLibrary(request, folder.Path, library.EstimatedBytes - 1) };
+    EXPECT_TRUE(refused.Runs.empty());
+    EXPECT_NE(refused.Reason.find("the poses of 2 runs need"), std::string::npos) << refused.Reason;
+    EXPECT_NE(refused.Reason.find("at most"), std::string::npos) << refused.Reason;
+    EXPECT_EQ(refused.EstimatedBytes, library.EstimatedBytes);
+
+    const TheaterLibrary allowed{ LoadLibrary(request, folder.Path, library.EstimatedBytes) };
+    EXPECT_EQ(allowed.Runs.size(), 2u);
+}
+
+TEST(TheaterWindowsTests, ARunWaitsForItsBlockThenPlaysAndDropsTheBlocksItLeavesBehind)
+{
+    const TemporaryFolder folder{ "Windows" };
+    const std::filesystem::path index{ WriteTraining(folder) };
+    auto library{ std::make_shared<const TheaterLibrary>(LoadLibrary(TheaterLoadRequest{ .IndexPath = index.string(), .Best = 1 }, folder.Path)) };
+    ASSERT_EQ(library->Runs.size(), 1u);
+
+    TheaterWindowStore store{};
+    TheaterWindows windows{ store, 2 };
+    windows.Begin(library);
+
+    // Nothing is in memory yet: the run is inside its time and Pending, which is what makes the clock wait.
+    const auto at{ [&](double tick) { return Blam::Runtime::Theater::System::PoseAt(windows.Window(0), (tick - 10.0) / 60.0).Phase; } };
+    EXPECT_EQ(at(20.0), RunPhase::Pending);
+    EXPECT_EQ(windows.Bytes(), 0u);
+
+    // Its first block comes, and then it plays. At the start there is nothing to read ahead.
+    std::vector<std::optional<double>> seconds{ 0.0 };
+    ASSERT_TRUE(WaitForBlocks(windows, seconds, 0, 1));
+    EXPECT_EQ(windows.Window(0).Blocks, (std::vector<RunBlock>{ Wanted(0) }));
+    EXPECT_EQ(at(20.0), RunPhase::Playing);
+    EXPECT_EQ(at(150.0), RunPhase::Pending);
+    const std::uint64_t first{ windows.Bytes() };
+    EXPECT_GT(first, 0u);
+
+    // Past the middle of the block the next one is read ahead (tick 70 is past 49).
+    seconds[0] = 60.0 / 60.0;
+    ASSERT_TRUE(WaitForBlocks(windows, seconds, 0, 2));
+    EXPECT_GT(windows.Bytes(), first);
+    EXPECT_EQ(at(150.0), RunPhase::Playing);
+
+    // At tick 150 the first block is not needed any more: it is dropped, and the one after the middle of the second is read ahead.
+    seconds[0] = 140.0 / 60.0;
+    ASSERT_TRUE(WaitForBlocks(windows, seconds, 0, 2));
+    EXPECT_EQ(windows.Window(0).Blocks, (std::vector<RunBlock>{ Wanted(1), Wanted(2) }));
+    EXPECT_EQ(at(50.0), RunPhase::Pending);
+    EXPECT_EQ(at(250.0), RunPhase::Playing);
+
+    // A run that is over or has not started needs nothing: its blocks go and the memory with them.
+    seconds[0].reset();
+    windows.Plan(seconds, PlayDirection::Forward);
+    EXPECT_TRUE(windows.Window(0).Blocks.empty());
+    EXPECT_EQ(windows.Bytes(), 0u);
+    EXPECT_TRUE(windows.TakeErrors().empty());
+
+    // Letting the load go stops the workers and forgets the windows.
+    windows.End();
+    EXPECT_EQ(windows.Bytes(), 0u);
+}
+
+TEST(TheaterWindowsTests, ABlockThatCannotBeReadIsAHoleAndNotAWait)
+{
+    const TemporaryFolder folder{ "Broken" };
+    const std::filesystem::path index{ WriteTraining(folder) };
+    auto library{ std::make_shared<const TheaterLibrary>(LoadLibrary(TheaterLoadRequest{ .IndexPath = index.string(), .Best = 1 }, folder.Path)) };
+    ASSERT_EQ(library->Runs.size(), 1u);
+
+    // The file goes away after the load opened it: the worker cannot open it.
+    std::filesystem::remove(folder.Path / "a.gpose");
+    TheaterWindowStore store{};
+    TheaterWindows windows{ store, 2 };
+    windows.Begin(library);
+    std::vector<std::optional<double>> seconds{ 0.0 };
+    ASSERT_TRUE(WaitForBlocks(windows, seconds, 0, 1));
+    EXPECT_NE(Blam::Runtime::Theater::System::PoseAt(windows.Window(0), 0.1).Phase, RunPhase::Pending);
+    EXPECT_FALSE(windows.TakeErrors().empty());
+    EXPECT_TRUE(windows.TakeErrors().empty());
+}
+
+TEST(TheaterWindowsTests, TheCountOfAFrameSaysHowManyRunsWaitForTheirPoses)
+{
+    const std::vector<RunPose> poses{ Pose(RunPhase::Playing, { 1 }), Pose(RunPhase::Pending, {}), Pose(RunPhase::Pending, {}), Pose(RunPhase::Missing, {}),
+        Pose(RunPhase::Ended, {}) };
+    const auto playback{ CountPlayback(poses) };
+    EXPECT_EQ(playback.Playing, 1u);
+    EXPECT_EQ(playback.Pending, 2u);
+    EXPECT_EQ(playback.Missing, 1u);
+    EXPECT_EQ(playback.Ended, 1u);
 }

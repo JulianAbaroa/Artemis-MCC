@@ -1,12 +1,16 @@
 export module DevTools.Viewer.Theater.Type;
 
+import Blam.Layout.Pose.Type;
 import Blam.Runtime.Theater.Type;
 import std;
 
 namespace
 {
+    using Blam::Layout::Pose::Type::PoseReaderState;
+    using Blam::Runtime::Theater::Type::Run::RunBlock;
+    using Blam::Runtime::Theater::Type::Run::RunLocation;
     using Blam::Runtime::Theater::Type::Run::RunOutcome;
-    using Blam::Runtime::Theater::Type::Run::RunRecording;
+    using Blam::Runtime::Theater::Type::Run::RunShare;
 }
 
 export namespace DevTools::Viewer::Theater::Type
@@ -15,7 +19,19 @@ export namespace DevTools::Viewer::Theater::Type
     inline constexpr std::uint32_t k_DefaultBest{ 8 };
 
     // The most runs the panel offers to load at once: as many ghosts as the engine path draws (k_MaxGhosts of Engine.Render.DrawCapture.Type).
-    inline constexpr std::uint32_t k_MaxGhostRuns{ 256 };
+    inline constexpr std::uint32_t k_MaxGhostRuns{ 4096 };
+
+    // The part of the physical memory the decoded poses of the runs may take. A load whose estimate (EstimateWindowBytes of every run) is over it is refused.
+    inline constexpr double k_PoseBudgetFraction{ 0.5 };
+
+    // The clock moves this many seconds (or this many real seconds pass while a run waits for its poses) before the blocks each run needs are worked out again.
+    inline constexpr double k_PlanStepSeconds{ 0.25 };
+
+    // A run that has not started yet on the clock of the training reads its first block when it is this close to starting, so it does not start waiting.
+    inline constexpr double k_LookaheadSeconds{ 10.0 };
+
+    // The longest time of a frame the player spends putting what the workers decoded into the windows of the runs (the rest waits for the next frame).
+    inline constexpr std::chrono::microseconds k_AdoptBudget{ 2000 };
 
     // The test of performance: the runs drawn this many times, each copy moved on a grid around the runs as recorded (CopyOffsets). The ghosts past k_MaxGhosts of
     // Engine.Render.DrawCapture.Type are left out. With the 32 runs of a training, 16 copies are 512 ghosts, 64 are 2048 and 128 are 4096.
@@ -100,12 +116,9 @@ export namespace DevTools::Viewer::Theater::Type
         // When the run started on the clock of the training (StartRuns), in seconds.
         double StartSeconds{ 0.0 };
         std::string MapVariantName{};
-        std::size_t Samples{ 0 };
         // The poses cover the whole run, and no other file had its ticks.
         bool IsComplete{ false };
         bool IsAmbiguous{ false };
-        // Blocks of the run that could not be read.
-        std::size_t Errors{ 0 };
     };
 
     // What a load found: the counts of the index, the files and the filter, and the runs.
@@ -132,12 +145,17 @@ export namespace DevTools::Viewer::Theater::Type
         double RealSeconds{ 0.0 };
     };
 
-    // A load: the summary and the poses of its runs, in the order of the summary. Reason says why nothing was loaded.
+    // A load: the summary and where the poses of its runs are (no pose is read at load), in the order of the summary. Reason says why nothing was loaded.
     struct TheaterLibrary
     {
         std::string Reason{};
         TheaterSummary Summary{};
-        std::vector<RunRecording> Recordings{};
+        std::vector<RunLocation> Runs{};
+        // The .gpose files of the folder and what OpenReader said of each (the blocks of RunLocation index into them). A file that could not be opened is not IsOpen.
+        std::vector<std::filesystem::path> Paths{};
+        std::vector<PoseReaderState> Files{};
+        // What the windows of all the runs can take at most, from the raw bytes of their blocks (EstimateWindowBytes).
+        std::uint64_t EstimatedBytes{ 0 };
     };
 
     // The switches of the panel.
@@ -165,6 +183,8 @@ export namespace DevTools::Viewer::Theater::Type
         std::uint32_t Playing{ 0 };
         std::uint32_t Missing{ 0 };
         std::uint32_t Ended{ 0 };
+        // Runs inside their time whose poses are not in memory yet: the clock waits for them.
+        std::uint32_t Pending{ 0 };
         std::uint32_t Objects{ 0 };
         // Runs that have not started yet on the clock of the training.
         std::uint32_t Waiting{ 0 };
@@ -176,9 +196,64 @@ export namespace DevTools::Viewer::Theater::Type
         std::size_t MeasurementSteps{ 0 };
         MeasurementPhase StepPhase{ MeasurementPhase::Settling };
 
+        // The poses in memory (the windows of the runs), the blocks waiting to be decoded or being decoded, and the blocks decoded each second lately.
+        std::uint64_t PoseBytes{ 0 };
+        std::uint32_t BlocksWanted{ 0 };
+        float BlocksPerSecond{ 0.0f };
 
         // The clock waits because the game advances no ticks (IsGameTicking): the map loads, the menus of MCC or a pause.
         bool IsWaitingForGame{ false };
+    };
+
+    // A block a worker has to decode and the runs that wait for it.
+    struct WindowJob
+    {
+        // The load the job is of: what a worker gives back for another one is dropped.
+        std::uint64_t Generation{ 0 };
+        RunBlock Block{};
+        std::vector<std::size_t> Runs{};
+    };
+
+    // What a worker decoded for one run of a job.
+    struct WindowArrival
+    {
+        std::uint64_t Generation{ 0 };
+        std::size_t Run{ 0 };
+        RunShare Share{};
+    };
+
+    // Which queue of the store of the windows a block waits in.
+    enum class WindowQueue : std::uint8_t
+    {
+        None,
+        // Some run reads the block ahead only.
+        Prefetch,
+        // Some run cannot play without it.
+        Required
+    };
+
+    // What the store of the windows knows of a block some run wants.
+    struct WindowEntry
+    {
+        // The runs that wait for the block and no worker took it for yet.
+        std::vector<std::size_t> Runs{};
+        // The runs a worker is decoding the block for.
+        std::vector<std::size_t> InFlightRuns{};
+        WindowQueue Queue{ WindowQueue::None };
+        // A run that waits needs it now (Queue says so when queued, this survives while a worker holds it).
+        bool IsRequired{ false };
+        bool IsInFlight{ false };
+    };
+
+    // What the store of the windows holds, for the panel.
+    struct WindowStats
+    {
+        // Blocks waiting for a worker that a run needs now, and blocks waiting that a run only reads ahead.
+        std::uint32_t QueuedRequired{ 0 };
+        std::uint32_t QueuedPrefetch{ 0 };
+        std::uint32_t InFlight{ 0 };
+        // Decoded blocks since the load began.
+        std::uint64_t Decoded{ 0 };
     };
 
     struct TheaterStatus

@@ -1,0 +1,65 @@
+export module DevTools.Viewer.Theater.State:Window;
+
+import Blam.Runtime.Theater.Type;
+import DevTools.Viewer.Theater.Type;
+import std;
+
+export namespace DevTools::Viewer::Theater::State
+{
+    // The work of the windows of the theater (TL1): which blocks of the .gpose each run waits for, the queue the workers take them from (the blocks a run cannot play
+    // without first), and what they decoded, until the player puts it into the window of its run. A block is decoded once for all the runs that wait for it at that
+    // moment.
+    // note: Thread-safe. The player (render thread) asks and drains, the workers take and give back. One short mutex. Nothing here reads a file.
+    class TheaterWindowStore
+    {
+    private:
+        using RunBlock = Blam::Runtime::Theater::Type::Run::RunBlock;
+        using RunShare = Blam::Runtime::Theater::Type::Run::RunShare;
+        using WindowArrival = DevTools::Viewer::Theater::Type::WindowArrival;
+        using WindowEntry = DevTools::Viewer::Theater::Type::WindowEntry;
+        using WindowJob = DevTools::Viewer::Theater::Type::WindowJob;
+        using WindowStats = DevTools::Viewer::Theater::Type::WindowStats;
+
+    public:
+        TheaterWindowStore() = default;
+        ~TheaterWindowStore() = default;
+
+        TheaterWindowStore(const TheaterWindowStore&) = delete;
+        auto operator=(const TheaterWindowStore&) -> TheaterWindowStore& = delete;
+
+        // Forgets every wait, job and arrival (a new load, an unload). Workers wake up, and what they give back for the old load is dropped.
+        // return: The generation of the new load.
+        auto Reset() -> std::uint64_t;
+
+        // Says what a run waits for now, instead of what it waited for before: the blocks it cannot play without, and those it reads ahead. A block a worker is
+        // already decoding for the run is kept as it is. A call of another generation is ignored.
+        auto Want(std::uint64_t generation, std::size_t run, std::span<const RunBlock> required, std::span<const RunBlock> prefetch) -> void;
+
+        // Waits for a block to decode, the ones some run cannot play without first, and hands it with the runs that wait for it.
+        // return: None when the stop was asked.
+        auto Take(std::stop_token stop) -> std::optional<WindowJob>;
+
+        // Gives back what a worker decoded: one share per run of the job, in its order (a block that failed is a share with its Error). Of another generation: dropped.
+        auto Complete(const WindowJob& job, std::vector<RunShare> shares) -> void;
+
+        // Moves up to limit arrivals of the generation to out.
+        auto Drain(std::uint64_t generation, std::vector<WindowArrival>& out, std::size_t limit) -> void;
+
+        auto GetStats() const -> WindowStats;
+
+    private:
+        mutable std::mutex m_Mutex{};
+        std::condition_variable_any m_Wake{};
+        std::uint64_t m_Generation{ 0 };
+        std::map<std::uint64_t, WindowEntry> m_Entries{};
+        std::deque<std::uint64_t> m_Required{};
+        std::deque<std::uint64_t> m_Prefetch{};
+        // The keys of the blocks each run waits for (queued or in a worker), by run.
+        std::vector<std::vector<std::uint64_t>> m_Outstanding{};
+        std::deque<WindowArrival> m_Inbox{};
+        std::uint64_t m_Decoded{ 0 };
+
+        // Drops from the queues the blocks that are not waiting there any more, so the front of a queue is a block to take.
+        auto CleanQueues() -> void;
+    };
+}

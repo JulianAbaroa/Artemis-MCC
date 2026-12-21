@@ -33,7 +33,6 @@ namespace
     using Blam::Runtime::Theater::Type::Run::RunLocation;
     using Blam::Runtime::Theater::Type::Run::RunPhase;
     using Blam::Runtime::Theater::Type::Run::RunPose;
-    using Blam::Runtime::Theater::Type::Run::RunRecording;
     using Blam::Runtime::Theater::Type::Run::RunSelection;
     using Engine::Render::DrawCapture::Type::GhostFrame;
     using Engine::Render::DrawCapture::Type::GhostObject;
@@ -77,14 +76,14 @@ namespace
             [](char left, char right) { return std::tolower(static_cast<unsigned char>(left)) == std::tolower(static_cast<unsigned char>(right)); });
     }
 
-    auto ToRunInfo(const RunRecording& recording) -> TheaterRunInfo
+    auto ToRunInfo(const RunLocation& location) -> TheaterRunInfo
     {
-        const RunLocation& location{ recording.Location };
         return TheaterRunInfo{ .Episode = location.Entry.Episode, .Update = location.Entry.Update, .Player = location.Entry.Player, .Return = location.Entry.Return,
             .Took = location.Entry.Took, .Captured = location.Entry.Captured, .Seconds = Blam::Runtime::Theater::System::RunSeconds(location),
-            .MapVariantName = location.MapVariantName, .Samples = recording.Samples.size(), .IsComplete = location.IsComplete, .IsAmbiguous = location.IsAmbiguous,
-            .Errors = recording.Errors.size() };
+            .MapVariantName = location.MapVariantName, .IsComplete = location.IsComplete, .IsAmbiguous = location.IsAmbiguous };
     }
+
+    constexpr double k_BytesPerGigabyte{ 1024.0 * 1024.0 * 1024.0 };
 }
 
 namespace DevTools::Viewer::Theater::System
@@ -133,7 +132,20 @@ namespace DevTools::Viewer::Theater::System
         return files;
     }
 
-    auto LoadLibrary(const TheaterLoadRequest& request, const std::filesystem::path& defaultPoses) -> TheaterLibrary
+    auto FitRuns(std::span<const std::uint64_t> windowBytes, std::uint64_t budgetBytes) -> std::size_t
+    {
+        std::uint64_t total{ 0 };
+        for (std::size_t index{ 0 }; index < windowBytes.size(); ++index)
+        {
+            if (windowBytes[index] > budgetBytes - total) return index;
+
+            total += windowBytes[index];
+        }
+
+        return windowBytes.size();
+    }
+
+    auto LoadLibrary(const TheaterLoadRequest& request, const std::filesystem::path& defaultPoses, std::uint64_t budgetBytes) -> TheaterLibrary
     {
         TheaterLibrary library{};
         try
@@ -171,27 +183,21 @@ namespace DevTools::Viewer::Theater::System
                 return library;
             }
 
-            // Each stream stays open until the poses of the runs are read: ReadRuns reads the blocks from them.
-            std::vector<std::unique_ptr<std::ifstream>> streams{};
-            std::vector<std::istream*> pointers{};
+            // Only the index of the blocks of each file is read here (the footer, or the headers of a cut file): the poses are read when the player needs them.
             std::vector<PoseReaderState> states{};
             states.resize(paths.size());
             for (std::size_t i{ 0 }; i < paths.size(); ++i)
             {
-                streams.push_back(std::make_unique<std::ifstream>(paths[i], std::ios::binary));
-                std::istream* stream{ streams.back()->is_open() ? streams.back().get() : nullptr };
-                if (stream == nullptr || !Blam::Layout::Pose::System::OpenReader(*stream, states[i]).empty() || !states[i].IsOpen)
+                std::ifstream stream{ paths[i], std::ios::binary };
+                if (!stream.is_open() || !Blam::Layout::Pose::System::OpenReader(stream, states[i]).empty() || !states[i].IsOpen)
                 {
                     ++library.Summary.UnreadFiles;
                     states[i] = PoseReaderState{};
-                    stream = nullptr;
                 }
                 else if (states[i].IsCut)
                 {
                     ++library.Summary.CutFiles;
                 }
-
-                pointers.push_back(stream);
             }
 
             RunSelection selection{ Blam::Runtime::Theater::System::SelectRuns(index.Entries, states, ToRunFilter(request)) };
@@ -208,25 +214,47 @@ namespace DevTools::Viewer::Theater::System
             library.Summary.OtherMapVariant = selection.OtherMapVariant;
             library.Summary.Invalid = selection.Invalid;
 
-            library.Recordings = Blam::Runtime::Theater::System::ReadRuns(selection.Runs, pointers, states);
             std::vector<IndexEntry> entries{};
-            for (const RunRecording& recording : library.Recordings) entries.push_back(recording.Location.Entry);
-            const std::vector<double> starts{ StartRuns(index.Entries, entries) };
-
-            for (std::size_t i{ 0 }; i < library.Recordings.size(); ++i)
+            std::vector<std::uint64_t> windowBytes{};
+            for (const RunLocation& run : selection.Runs)
             {
-                TheaterRunInfo info{ ToRunInfo(library.Recordings[i]) };
+                entries.push_back(run.Entry);
+                windowBytes.push_back(Blam::Runtime::Theater::System::EstimateWindowBytes(run, states));
+                library.EstimatedBytes += windowBytes.back();
+            }
+
+            if (selection.Runs.empty())
+            {
+                library.Reason = "no run of the index matches the filter and has poses in the folder.";
+                return library;
+            }
+
+            // Nothing is swapped to disk: a load whose poses would not fit in the budget is refused, and says how many runs would.
+            if (budgetBytes != 0 && library.EstimatedBytes > budgetBytes)
+            {
+                library.Reason = std::format("the poses of {} runs need ~{:.1f} GB, the budget is {:.1f} GB: at most {} runs.", selection.Runs.size(),
+                    static_cast<double>(library.EstimatedBytes) / k_BytesPerGigabyte, static_cast<double>(budgetBytes) / k_BytesPerGigabyte,
+                    FitRuns(windowBytes, budgetBytes));
+                return library;
+            }
+
+            const std::vector<double> starts{ StartRuns(index.Entries, entries) };
+            for (std::size_t i{ 0 }; i < selection.Runs.size(); ++i)
+            {
+                TheaterRunInfo info{ ToRunInfo(selection.Runs[i]) };
                 info.StartSeconds = i < starts.size() ? starts[i] : 0.0;
                 library.Summary.Seconds = (std::max)(library.Summary.Seconds, info.Seconds);
                 library.Summary.RealSeconds = (std::max)(library.Summary.RealSeconds, info.StartSeconds + info.Seconds);
                 library.Summary.Runs.push_back(std::move(info));
             }
 
-            if (library.Recordings.empty()) library.Reason = "no run of the index matches the filter and has poses in the folder.";
+            library.Runs = std::move(selection.Runs);
+            library.Paths = paths;
+            library.Files = std::move(states);
         }
         catch (const std::exception& exception)
         {
-            library.Recordings.clear();
+            library.Runs.clear();
             library.Reason = std::format("the load failed: {}", exception.what());
         }
 
@@ -622,6 +650,7 @@ namespace DevTools::Viewer::Theater::System
                 ++playback.Ended;
                 break;
             case RunPhase::Pending:
+                ++playback.Pending;
                 break;
             }
         }

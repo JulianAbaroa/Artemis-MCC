@@ -154,6 +154,8 @@ export namespace Blam::Runtime::Theater::Type::Run
         // The recording is a window: only the blocks given to MakeWindow, and PoseAt answers Pending outside Covered. Not a window: the samples are
         // the whole run.
         bool IsWindow{};
+        // The blocks of the run a window holds, in the order of RunLocation::Blocks (a block that failed is here too: its ticks are a hole, not a wait).
+        std::vector<RunBlock> Blocks{};
         // The ticks a window can answer: those of the blocks it holds, joined when the blocks follow each other in the run. The first block of the run
         // reaches back to tick 0 and its last one on without end.
         std::vector<RunSpan> Covered{};

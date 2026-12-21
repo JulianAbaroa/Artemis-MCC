@@ -637,6 +637,12 @@
     <ClCompile Include="Theater\State\TheaterStore.ixx">
       <Filter>Theater\State</Filter>
     </ClCompile>
+    <ClCompile Include="Theater\State\TheaterWindowStore.cpp">
+      <Filter>Theater\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\State\TheaterWindowStore.ixx">
+      <Filter>Theater\State</Filter>
+    </ClCompile>
     <ClCompile Include="Theater\System\TheaterLibrary.cpp">
       <Filter>Theater\System</Filter>
     </ClCompile>
@@ -647,6 +653,12 @@
       <Filter>Theater\System</Filter>
     </ClCompile>
     <ClCompile Include="Theater\System\TheaterService.ixx">
+      <Filter>Theater\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\System\TheaterWindows.cpp">
+      <Filter>Theater\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\System\TheaterWindows.ixx">
       <Filter>Theater\System</Filter>
     </ClCompile>
     <ClCompile Include="Theater\Type\DevTools.Viewer.Theater.Type.ixx">
