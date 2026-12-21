@@ -8,6 +8,8 @@ the Reach custom games lobby with the config of the scenario (MCC in the green t
     Tools\start_training.bat                                    the night run: hitoa_noche, 2500 updates, from scratch
     Tools\start_training.bat --name prueba_2300 --scenario Ignore\Temporal\vw14_prueba.json --updates 60
     (--steps 1024 --max-seconds 150 --snapshot-every 50 by default; --init RUN\policy.pt to start from a policy)
+    Tools\start_training.bat --name e0b_noche --scenario Ignore\Temporal\e0b_noche.json --updates 3000 --max-seconds 300 ^
+        --plateau-updates 0 --init Agent\runs\hitoa_noche\snapshots\policy_u02300.pt
 
 A run name that already has a folder in Agent\runs is refused (the log would mix two runs). Closing the train window stops the
 training; the scenario keeps the bots in the game (quiet) until its matches end. Afterwards:
@@ -42,6 +44,7 @@ def Main():
     parser.add_argument("--max-seconds", type=float, default=150.0)
     parser.add_argument("--snapshot-every", type=int, default=50)
     parser.add_argument("--init", help="policy.pt to start from (the night run starts from scratch: leave it out)")
+    parser.add_argument("--plateau-updates", type=int, help="passed to train_stage0 (0 = off: runs that rotate maps, D391)")
     parser.add_argument("--start-timeout", type=float, default=300.0, help="seconds to wait for the first match to be Running")
     args = parser.parse_args()
     python = sys.executable
@@ -77,6 +80,8 @@ def Main():
              "--max-seconds", str(args.max_seconds), "--snapshot-every", str(args.snapshot_every), "--name", args.name]
     if args.init:
         train += ["--init", args.init]
+    if args.plateau_updates is not None:
+        train += ["--plateau-updates", str(args.plateau_updates)]
     Window("Artemis hw " + args.name, hw)
     Window("Artemis train " + args.name, train)
     print(f"started: training '{args.name}' ({args.updates} updates, ~{args.updates * 10 / 3600:.1f} h at ~10 s per update)")
