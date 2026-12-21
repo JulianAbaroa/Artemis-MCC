@@ -6,6 +6,7 @@ import Blam.Layout.Pose.Type;
 import Blam.Layout.Pose.System;
 import Blam.Runtime.Theater.Type;
 import Blam.Runtime.Theater.System;
+import Tests.Support.Bench;
 import Tests.Support.Pose;
 import std;
 
@@ -19,6 +20,7 @@ namespace
 
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Layout::Pose::Type::PoseAppearance;
+    using Blam::Layout::Pose::Type::PoseBlockInfo;
     using Blam::Layout::Pose::Type::PoseFileInfo;
     using Blam::Layout::Pose::Type::PoseFrame;
     using Blam::Layout::Pose::Type::PoseObject;
@@ -31,7 +33,9 @@ namespace
     using Blam::Runtime::Theater::Type::Index::IndexEntry;
     using Blam::Runtime::Theater::Type::Index::IndexFile;
     using Blam::Runtime::Theater::Type::Run::PlayOptions;
+    using Blam::Runtime::Theater::Type::Run::PlayDirection;
     using Blam::Runtime::Theater::Type::Run::RunBlock;
+    using Blam::Runtime::Theater::Type::Run::RunBlocksNeeded;
     using Blam::Runtime::Theater::Type::Run::RunFilter;
     using Blam::Runtime::Theater::Type::Run::RunLocation;
     using Blam::Runtime::Theater::Type::Run::RunOutcome;
@@ -40,6 +44,8 @@ namespace
     using Blam::Runtime::Theater::Type::Run::RunRecording;
     using Blam::Runtime::Theater::Type::Run::RunSample;
     using Blam::Runtime::Theater::Type::Run::RunSelection;
+    using Blam::Runtime::Theater::Type::Run::RunShare;
+    using Tests::Support::Bench::Micros;
     using Tests::Support::Pose::AngleBetween;
     using Tests::Support::Pose::NodeOf;
     using Tests::Support::Pose::RotationOf;
@@ -184,6 +190,34 @@ namespace
     }
 
     constexpr double k_Seconds{ 1.0 / 60.0 };
+
+    // return: What the runs take from one block of the file, as DistributeBlock shares it out.
+    auto ShareOf(File& file, const RunBlock& where, std::span<const RunLocation* const> runs) -> std::vector<RunShare>
+    {
+        std::istringstream stream{ file.Bytes };
+        return Theater::DistributeBlock(Codec::ReadBlock(stream, file.State, where.Block), where, runs);
+    }
+
+    // return: The entry of the other player (k_Other), whose only object is its biped.
+    auto OtherEntry(std::uint64_t episode, std::uint32_t tickStart, std::uint32_t tickEnd) -> IndexEntry
+    {
+        IndexEntry entry{ Entry(episode, tickStart, tickEnd) };
+        entry.Player = k_Other;
+        return entry;
+    }
+
+    // return: The window of the run with the blocks at these positions of the run.
+    auto WindowOf(File& file, const RunLocation& run, std::initializer_list<std::size_t> positions) -> RunRecording
+    {
+        std::vector<RunShare> shares{};
+        const std::array<const RunLocation*, 1> alone{ &run };
+        for (const std::size_t position : positions)
+        {
+            std::vector<RunShare> given{ ShareOf(file, run.Blocks[position], alone) };
+            shares.push_back(std::move(given.front()));
+        }
+        return Theater::MakeWindow(run, std::vector<PoseReaderState>{ file.State }, std::move(shares));
+    }
 }
 
 TEST(TheaterIndexTests, AnIndexAsThePythonWritesItIsRead)
@@ -552,6 +586,191 @@ TEST(TheaterPlayTests, BeforeTheFirstSampleItIsHeldWhenNearAndARunWithoutSamples
     EXPECT_EQ(Theater::PoseAt(empty, 1.0).Phase, RunPhase::Ended);
 }
 
+TEST(TheaterWindowTests, ABlockIsSharedOutToEachRunWithOnlyItsObjectsItsTicksAndItsAppearances)
+{
+    std::vector<File> files{};
+    files.push_back(WriteFile(k_Pid, { WalkFrames(0, 98), WalkFrames(100, 198) }));
+    const std::vector<PoseReaderState> states{ files[0].State };
+    const RunLocation agent{ Theater::LocateRun(states, Entry(1, 10, 60)) };
+    const RunLocation other{ Theater::LocateRun(states, OtherEntry(2, 30, 80)) };
+    IndexEntry foreign{ Entry(3, 10, 60) };
+    foreign.MatchId = k_Match + 1;
+    const RunLocation elsewhere{ Theater::LocateRun(states, foreign) };
+
+    const std::array<const RunLocation*, 3> runs{ &agent, &other, &elsewhere };
+    const std::vector<RunShare> shares{ ShareOf(files[0], { 0, 0 }, runs) };
+    ASSERT_EQ(shares.size(), 3u);
+    for (const RunShare& share : shares) EXPECT_EQ(share.Block, (RunBlock{ 0, 0 }));
+
+    ASSERT_FALSE(shares[0].Samples.empty());
+    EXPECT_EQ(shares[0].Samples.front().GameTick, 8u);
+    EXPECT_EQ(shares[0].Samples.back().GameTick, 62u);
+    std::vector<std::uint32_t> handles{};
+    for (const auto& object : shares[0].Samples.front().Objects) handles.push_back(object.Handle);
+    EXPECT_EQ(handles, (std::vector<std::uint32_t>{ k_Biped, k_Rifle, k_Flag }));
+    EXPECT_TRUE(shares[0].Appearances.contains(k_Biped));
+    EXPECT_FALSE(shares[0].Appearances.contains(k_OtherBiped));
+    EXPECT_FALSE(shares[0].Samples.front().Objects.front().Appearance.has_value());
+
+    ASSERT_FALSE(shares[1].Samples.empty());
+    EXPECT_EQ(shares[1].Samples.front().GameTick, 28u);
+    EXPECT_EQ(shares[1].Samples.back().GameTick, 82u);
+    ASSERT_EQ(shares[1].Samples.front().Objects.size(), 1u);
+    EXPECT_EQ(shares[1].Samples.front().Objects.front().Handle, k_OtherBiped);
+    EXPECT_TRUE(shares[1].Appearances.contains(k_OtherBiped));
+    EXPECT_FALSE(shares[1].Appearances.contains(k_Biped));
+
+    EXPECT_TRUE(shares[2].Samples.empty());
+    EXPECT_TRUE(shares[2].Error.empty());
+}
+
+TEST(TheaterWindowTests, ABlockThatCannotBeReadIsAnErrorInEveryShare)
+{
+    std::vector<File> files{};
+    files.push_back(WriteFile(k_Pid, { WalkFrames(0, 98) }));
+    const RunLocation run{ Theater::LocateRun(std::vector<PoseReaderState>{ files[0].State }, Entry(1, 10, 60)) };
+    const auto& block{ files[0].State.Blocks[0] };
+    files[0].Bytes[block.Offset + 140] ^= 0x5A;
+    files[0].Bytes[block.Offset + 141] ^= 0x5A;
+
+    const std::array<const RunLocation*, 2> runs{ &run, &run };
+    const std::vector<RunShare> shares{ ShareOf(files[0], { 0, 0 }, runs) };
+    ASSERT_EQ(shares.size(), 2u);
+    for (const RunShare& share : shares)
+    {
+        EXPECT_FALSE(share.Error.empty());
+        EXPECT_TRUE(share.Samples.empty());
+    }
+
+    const RunRecording window{ Theater::MakeWindow(run, std::vector<PoseReaderState>{ files[0].State }, shares) };
+    EXPECT_EQ(window.Errors.size(), 2u);
+    EXPECT_NE(Theater::PoseAt(window, 0.5).Phase, RunPhase::Pending);
+}
+
+TEST(TheaterWindowTests, TheBlocksNeededAreTheOneWithTheTickAndTheNextOnlyPastItsMiddleOrInTheGap)
+{
+    std::vector<File> files{};
+    files.push_back(WriteFile(k_Pid, { WalkFrames(0, 98), WalkFrames(100, 198), WalkFrames(300, 398) }));
+    const std::vector<PoseReaderState> states{ files[0].State };
+    const RunLocation run{ Theater::LocateRun(states, Entry(1, 10, 390)) };
+    ASSERT_EQ(run.Blocks.size(), 3u);
+
+    const auto needed{ [&](double tick, PlayDirection direction)
+        {
+            return Theater::NeededBlocks(run, states, (tick - 10.0) * k_Seconds, direction);
+        } };
+    const std::vector<RunBlock> none{};
+
+    // Inside the first block: forward reads ahead past the middle (tick 49), backward only reads the previous one before the middle.
+    EXPECT_EQ(needed(20.0, PlayDirection::Forward).Required, (std::vector<RunBlock>{ { 0, 0 } }));
+    EXPECT_EQ(needed(20.0, PlayDirection::Forward).Prefetch, none);
+    EXPECT_EQ(needed(60.0, PlayDirection::Forward).Prefetch, (std::vector<RunBlock>{ { 0, 1 } }));
+    EXPECT_EQ(needed(60.0, PlayDirection::Backward).Prefetch, none);
+    EXPECT_EQ(needed(120.0, PlayDirection::Backward).Required, (std::vector<RunBlock>{ { 0, 1 } }));
+    EXPECT_EQ(needed(120.0, PlayDirection::Backward).Prefetch, (std::vector<RunBlock>{ { 0, 0 } }));
+    EXPECT_EQ(needed(120.0, PlayDirection::Forward).Prefetch, none);
+
+    // At the edge of a block and in the gap between two: both are needed to blend.
+    EXPECT_EQ(needed(98.0, PlayDirection::Forward).Required, (std::vector<RunBlock>{ { 0, 0 }, { 0, 1 } }));
+    EXPECT_EQ(needed(99.0, PlayDirection::Forward).Required, (std::vector<RunBlock>{ { 0, 0 }, { 0, 1 } }));
+    EXPECT_EQ(needed(100.0, PlayDirection::Forward).Required, (std::vector<RunBlock>{ { 0, 1 } }));
+
+    // A hole of the recording between the second and the third block is a gap too.
+    EXPECT_EQ(needed(250.0, PlayDirection::Forward).Required, (std::vector<RunBlock>{ { 0, 1 }, { 0, 2 } }));
+
+    // At the end there is no next block, and past the end still the last.
+    EXPECT_EQ(needed(380.0, PlayDirection::Forward).Required, (std::vector<RunBlock>{ { 0, 2 } }));
+    EXPECT_EQ(needed(380.0, PlayDirection::Forward).Prefetch, none);
+    EXPECT_EQ(needed(500.0, PlayDirection::Forward).Required, (std::vector<RunBlock>{ { 0, 2 } }));
+    EXPECT_EQ(needed(-5.0, PlayDirection::Backward).Required, (std::vector<RunBlock>{ { 0, 0 } }));
+
+    EXPECT_TRUE(Theater::NeededBlocks(RunLocation{}, states, 1.0, PlayDirection::Forward).Required.empty());
+}
+
+TEST(TheaterWindowTests, AWindowPlaysAsTheWholeRunWhereItHoldsTheBlocksAndIsPendingWhereItDoesNot)
+{
+    std::vector<File> files{};
+    files.push_back(WriteFile(k_Pid, { WalkFrames(0, 98), WalkFrames(100, 198), WalkFrames(200, 298) }));
+    const std::vector<PoseReaderState> states{ files[0].State };
+    const RunLocation run{ Theater::LocateRun(states, Entry(1, 10, 290)) };
+    ASSERT_EQ(run.Blocks.size(), 3u);
+    const RunRecording whole{ RecordingOf(Entry(1, 10, 290), files) };
+
+    const RunRecording first{ WindowOf(files[0], run, { 0 }) };
+    EXPECT_TRUE(first.IsWindow);
+    ASSERT_EQ(first.Covered.size(), 1u);
+    EXPECT_EQ(first.Covered[0].First, 0u);
+    EXPECT_EQ(first.Covered[0].Last, 98u);
+    const auto at{ [](const RunRecording& recording, double tick) { return Theater::PoseAt(recording, (tick - 10.0) * k_Seconds); } };
+
+    for (const double tick : { 10.0, 21.0, 50.0, 97.0 })
+    {
+        const RunPose window{ at(first, tick) };
+        const RunPose reference{ at(whole, tick) };
+        ASSERT_EQ(window.Phase, RunPhase::Playing) << tick;
+        ASSERT_EQ(window.Objects.size(), reference.Objects.size()) << tick;
+        EXPECT_NEAR(Find(window, k_Biped)->Nodes[0].Translation[0], Find(reference, k_Biped)->Nodes[0].Translation[0], 1e-6) << tick;
+    }
+
+    // The last frame of the block and the gap before the next one need the next block, and so does everything after.
+    for (const double tick : { 98.0, 99.0, 100.0, 150.0, 289.0 }) EXPECT_EQ(at(first, tick).Phase, RunPhase::Pending) << tick;
+    EXPECT_EQ(at(first, 291.0).Phase, RunPhase::Ended);
+
+    // With the second block the gap blends the two, and the third is still pending.
+    const RunRecording both{ WindowOf(files[0], run, { 1, 0 }) };
+    ASSERT_EQ(both.Covered.size(), 1u);
+    EXPECT_EQ(both.Covered[0].Last, 198u);
+    for (const double tick : { 98.0, 99.0, 100.0, 150.0, 197.0 })
+    {
+        const RunPose window{ at(both, tick) };
+        const RunPose reference{ at(whole, tick) };
+        ASSERT_EQ(window.Phase, RunPhase::Playing) << tick;
+        EXPECT_EQ(window.Blended, reference.Blended) << tick;
+        EXPECT_NEAR(Find(window, k_Biped)->Nodes[0].Translation[0], Find(reference, k_Biped)->Nodes[0].Translation[0], 1e-6) << tick;
+    }
+    EXPECT_EQ(at(both, 199.0).Phase, RunPhase::Pending);
+    EXPECT_TRUE(both.Appearances.contains(k_Biped));
+
+    // Blocks that do not follow each other make two spans, and the last block of the run reaches the end without limit.
+    const RunRecording apart{ WindowOf(files[0], run, { 0, 2 }) };
+    ASSERT_EQ(apart.Covered.size(), 2u);
+    EXPECT_EQ(apart.Covered[1].First, 200u);
+    EXPECT_EQ(at(apart, 150.0).Phase, RunPhase::Pending);
+    EXPECT_EQ(at(apart, 250.0).Phase, RunPhase::Playing);
+    EXPECT_EQ(at(apart, 290.0).Phase, RunPhase::Playing);
+
+    // Nothing loaded: everything inside the run is pending, a run read whole never is.
+    const RunRecording empty{ Theater::MakeWindow(run, states, {}) };
+    EXPECT_EQ(at(empty, 20.0).Phase, RunPhase::Pending);
+    EXPECT_FALSE(whole.IsWindow);
+    EXPECT_NE(at(whole, 150.0).Phase, RunPhase::Pending);
+}
+
+TEST(TheaterWindowTests, TheMemoryOfAWindowIsEstimatedFromTheRawBytesOfItsBlocks)
+{
+    std::vector<File> files{};
+    files.push_back(WriteFile(k_Pid, { WalkFrames(0, 98), WalkFrames(100, 198), WalkFrames(200, 298) }));
+    const std::vector<PoseReaderState> states{ files[0].State };
+    const RunLocation run{ Theater::LocateRun(states, Entry(1, 0, 298)) };
+    ASSERT_EQ(run.Blocks.size(), 3u);
+
+    const auto& blocks{ files[0].State.Blocks };
+    const double pair{ static_cast<double>((std::max)(blocks[0].RawBytes + blocks[1].RawBytes, blocks[1].RawBytes + blocks[2].RawBytes)) };
+    const std::uint64_t estimate{ Theater::EstimateWindowBytes(run, states) };
+    EXPECT_NEAR(static_cast<double>(estimate), pair * Blam::Runtime::Theater::Type::Run::k_DecodedBytesPerRawByte, 2.0);
+
+    // A run that covers a fifth of a block takes a fifth of it.
+    const RunLocation short_{ Theater::LocateRun(states, Entry(2, 0, 18)) };
+    EXPECT_LT(Theater::EstimateWindowBytes(short_, states), estimate / 3);
+
+    // Runs of nothing the files hold cost nothing, and what a window really holds is counted from its samples.
+    EXPECT_EQ(Theater::EstimateWindowBytes(RunLocation{}, states), 0u);
+    const RunRecording window{ WindowOf(files[0], run, { 0, 1 }) };
+    const std::uint64_t held{ Theater::WindowBytes(window) };
+    EXPECT_GT(held, window.Samples.size() * 3 * sizeof(Blam::Layout::Pose::Type::QuantizedPoseObject));
+    EXPECT_EQ(Theater::WindowBytes(RunRecording{}), 0u);
+}
+
 TEST(TheaterClockTests, TheClockMovesAtItsSpeedStopsWhenPausedAndNeverGoesBeforeTheStart)
 {
     const TheaterClock clock{ .Seconds = 2.0, .Speed = 0.5 };
@@ -568,4 +787,191 @@ TEST(TheaterClockTests, TheClockMovesAtItsSpeedStopsWhenPausedAndNeverGoesBefore
 
     EXPECT_DOUBLE_EQ(Theater::RunSeconds(RunLocation{ .Entry = Entry(1, 100, 460) }), 6.0);
     EXPECT_DOUBLE_EQ(Theater::RunSeconds(RunLocation{ .Entry = Entry(1, 460, 100) }), 0.0);
+}
+
+// What the player costs on the real recordings of a night of training (TL1): by hand, with Tools/test.py --disabled
+// --filter "DISABLED_TheaterMeasure.*". It needs the .gpose of the night in %LOCALAPPDATA%\\Artemis\\Poses and Agent/runs/e0c_noches/e0c_noches.gidx
+// (it skips when they are not there) and writes build/bench/theater_measure.txt.
+namespace
+{
+    // return: The folder of the .gpose files of the recorder, empty when LOCALAPPDATA is not set.
+    auto PoseFolder() -> std::filesystem::path
+    {
+        char* value{ nullptr };
+        std::size_t size{ 0 };
+        if (_dupenv_s(&value, &size, "LOCALAPPDATA") != 0 || value == nullptr) return {};
+
+        const std::filesystem::path folder{ std::filesystem::path{ value } / "Artemis" / "Poses" };
+        std::free(value);
+        return folder;
+    }
+
+    // return: The repository, from this file (Artemis/7_Tests/Tests/Blam/TheaterTests.cpp).
+    auto RepoFolder() -> std::filesystem::path
+    {
+        const std::filesystem::path source{ std::source_location::current().file_name() };
+        return source.parent_path().parent_path().parent_path().parent_path().parent_path();
+    }
+
+    struct Ratios
+    {
+        std::vector<double> Values{};
+
+        auto Add(double value) -> void { Values.push_back(value); }
+
+        auto Line(std::string_view name) const -> std::string
+        {
+            if (Values.empty()) return std::format("{}: no data.", name);
+
+            std::vector<double> sorted{ Values };
+            std::ranges::sort(sorted);
+            const double mean{ std::accumulate(sorted.begin(), sorted.end(), 0.0) / static_cast<double>(sorted.size()) };
+            return std::format("{}: n {}, min {:.3f}, p50 {:.3f}, mean {:.3f}, max {:.3f}.", name, sorted.size(), sorted.front(),
+                sorted[sorted.size() / 2], mean, sorted.back());
+        }
+    };
+}
+
+TEST(DISABLED_TheaterMeasure, TheNightOfTraining)
+{
+    namespace Pose = Blam::Layout::Pose::System;
+
+    const std::filesystem::path folder{ PoseFolder() };
+    const std::filesystem::path gidx{ RepoFolder() / "Agent" / "runs" / "e0c_noches" / "e0c_noches.gidx" };
+    if (folder.empty() || !std::filesystem::exists(folder) || !std::filesystem::exists(gidx)) GTEST_SKIP() << "No poses or no e0c_noches.gidx.";
+
+    // Every .gpose of the process of the night, opened (footer only, or the scan of the blocks of a cut file).
+    std::ifstream indexStream{ gidx, std::ios::binary };
+    const std::string text{ std::istreambuf_iterator<char>{ indexStream }, std::istreambuf_iterator<char>{} };
+    const auto index{ Theater::ParseIndex(text) };
+    ASSERT_EQ(index.Reason, "");
+    ASSERT_FALSE(index.Entries.empty());
+    const std::uint32_t pid{ index.Entries.front().Pid };
+
+    std::vector<std::filesystem::path> paths{};
+    for (const auto& item : std::filesystem::directory_iterator{ folder })
+    {
+        if (item.path().extension() == ".gpose" && item.path().stem().string().ends_with(std::format("_{}", pid))) paths.push_back(item.path());
+    }
+    std::ranges::sort(paths);
+    ASSERT_FALSE(paths.empty());
+
+    std::vector<std::string> report{};
+    std::vector<PoseReaderState> states{};
+    std::vector<std::unique_ptr<std::ifstream>> streams{};
+    const auto openStart{ std::chrono::steady_clock::now() };
+    for (const auto& path : paths)
+    {
+        streams.push_back(std::make_unique<std::ifstream>(path, std::ios::binary));
+        PoseReaderState state{};
+        const std::string reason{ Pose::OpenReader(*streams.back(), state) };
+        report.push_back(std::format("File {}: {} blocks{}{}.", path.filename().string(), state.Blocks.size(), state.IsCut ? ", cut: " : "",
+            state.CutReason));
+        if (!reason.empty()) report.push_back(std::format("  not opened: {}", reason));
+        states.push_back(std::move(state));
+    }
+    report.push_back(std::format("Opened {} files in {:.0f} ms.", paths.size(), Micros(openStart, std::chrono::steady_clock::now()) / 1000.0));
+
+    const auto selectStart{ std::chrono::steady_clock::now() };
+    const RunSelection selection{ Theater::SelectRuns(index.Entries, states, {}) };
+    report.push_back(std::format("SelectRuns: {} runs of {} entries ({} without poses) in {:.0f} ms.", selection.Runs.size(), index.Entries.size(),
+        selection.WithoutPoses, Micros(selectStart, std::chrono::steady_clock::now()) / 1000.0));
+    ASSERT_FALSE(selection.Runs.empty());
+
+    // Blocks per run, and the estimate of the windows of the whole night with the constant in the code and with a factor of 1.
+    Ratios blocksPerRun{};
+    std::uint64_t estimated{ 0 };
+    for (const RunLocation& run : selection.Runs)
+    {
+        blocksPerRun.Add(static_cast<double>(run.Blocks.size()));
+        estimated += Theater::EstimateWindowBytes(run, states);
+    }
+    const double perRun{ static_cast<double>(estimated) / static_cast<double>(selection.Runs.size()) };
+    report.push_back(blocksPerRun.Line("Blocks per run"));
+    report.push_back(std::format("Estimate with k_DecodedBytesPerRawByte {}: windows of {} runs {:.1f} MB, {:.1f} KB per run, 4096 runs {:.1f} MB.",
+        Blam::Runtime::Theater::Type::Run::k_DecodedBytesPerRawByte, selection.Runs.size(), static_cast<double>(estimated) / 1048576.0, perRun / 1024.0,
+        perRun * 4096.0 / 1048576.0));
+
+    // Real blocks: spread over the files that are open and used by runs. Time of reading and decoding, bytes decoded and the appearances.
+    Ratios decodeMs{};
+    Ratios wholeFactor{};
+    Ratios shareMs{};
+    Ratios runFactor{};
+    Ratios framesPerBlock{};
+    Ratios runsPerBlock{};
+    Ratios appearanceCoverage{};
+    Ratios rawKb{};
+    std::map<std::pair<std::size_t, std::size_t>, std::vector<const RunLocation*>> users{};
+    for (const RunLocation& run : selection.Runs)
+    {
+        for (const RunBlock& block : run.Blocks) users[{ block.File, block.Block }].push_back(&run);
+    }
+
+    const std::size_t step{ (std::max)(users.size() / 24, std::size_t{ 1 }) };
+    std::size_t counter{ 0 };
+    for (const auto& [key, runs] : users)
+    {
+        if ((counter++ % step) != 0) continue;
+
+        const RunBlock where{ .File = key.first, .Block = key.second };
+        const PoseBlockInfo& info{ states[where.File].Blocks[where.Block] };
+        const auto readStart{ std::chrono::steady_clock::now() };
+        const auto block{ Pose::ReadBlock(*streams[where.File], states[where.File], where.Block) };
+        decodeMs.Add(Micros(readStart, std::chrono::steady_clock::now()) / 1000.0);
+        ASSERT_EQ(block.Reason, "");
+
+        // The whole block as decoded.
+        RunRecording whole{};
+        std::set<std::uint32_t> handles{};
+        std::set<std::uint32_t> withAppearance{};
+        for (const auto& frame : block.Frames)
+        {
+            whole.Samples.push_back(RunSample{ .GameTick = frame.GameTick, .Objects = frame.Objects });
+            for (const auto& object : frame.Objects)
+            {
+                handles.insert(object.Handle);
+                if (object.Appearance) withAppearance.insert(object.Handle);
+            }
+        }
+        wholeFactor.Add(static_cast<double>(Theater::WindowBytes(whole)) / static_cast<double>(info.RawBytes));
+        framesPerBlock.Add(static_cast<double>(block.Frames.size()));
+        rawKb.Add(static_cast<double>(info.RawBytes) / 1024.0);
+        appearanceCoverage.Add(static_cast<double>(withAppearance.size()) / static_cast<double>((std::max)(handles.size(), std::size_t{ 1 })));
+
+        // Shared out to the runs that use it (at most 8 of them, as the two agents of an episode and their neighbours do).
+        std::vector<const RunLocation*> sharing{ runs.begin(), runs.begin() + (std::min)(runs.size(), std::size_t{ 8 }) };
+        runsPerBlock.Add(static_cast<double>(runs.size()));
+        const auto shareStart{ std::chrono::steady_clock::now() };
+        std::vector<RunShare> shares{ Theater::DistributeBlock(block, where, sharing) };
+        shareMs.Add(Micros(shareStart, std::chrono::steady_clock::now()) / 1000.0);
+
+        // What each run keeps against what the estimate says for that run and that block alone (factor 1).
+        for (std::size_t index{ 0 }; index < sharing.size(); ++index)
+        {
+            RunLocation single{ *sharing[index] };
+            single.Blocks = { where };
+            const double estimate{ static_cast<double>(Theater::EstimateWindowBytes(single, states)) /
+                Blam::Runtime::Theater::Type::Run::k_DecodedBytesPerRawByte };
+            if (estimate < 1024.0) continue;
+
+            std::vector<RunShare> mine{};
+            mine.push_back(std::move(shares[index]));
+            const RunRecording window{ Theater::MakeWindow(single, states, std::move(mine)) };
+            runFactor.Add(static_cast<double>(Theater::WindowBytes(window)) / estimate);
+        }
+    }
+
+    report.push_back(std::format("Blocks measured: {} of {} used.", decodeMs.Values.size(), users.size()));
+    report.push_back(decodeMs.Line("ReadBlock (read + zstd + decode), ms"));
+    report.push_back(shareMs.Line("DistributeBlock for up to 8 runs, ms"));
+    report.push_back(runsPerBlock.Line("Runs that use a block"));
+    report.push_back(rawKb.Line("Raw bytes of a block, KB"));
+    report.push_back(framesPerBlock.Line("Frames per block"));
+    report.push_back(wholeFactor.Line("Decoded bytes of the whole block / raw bytes"));
+    report.push_back(runFactor.Line("Decoded bytes of what a run keeps / (raw bytes of the block by the part of it the run covers)"));
+    report.push_back(appearanceCoverage.Line("Objects of a block that carry their appearance in it / objects of the block"));
+
+    const std::filesystem::path file{ Tests::Support::Bench::WriteReport("theater_measure.txt", report) };
+    ASSERT_FALSE(file.empty());
+    for (const std::string& line : report) ::testing::Test::RecordProperty(std::format("L{:03}", &line - report.data()), line);
 }

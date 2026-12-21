@@ -21,6 +21,12 @@ export namespace Blam::Runtime::Theater::Type::Run
     // SampleEveryTicks from its own start, not from the start of the episode.
     inline constexpr std::uint32_t k_CoverSlackSamples{ 2 };
 
+    // Bytes in memory of the decoded samples of a run for each raw byte of the blocks that hold it, for EstimateWindowBytes. Measured on the
+    // night e0c (25 blocks of 6 files, 50 runs of 2 agents): what a run keeps of a block is 1.61 to 1.97 (median 1.65) times the raw bytes of the
+    // block by the part of its ticks the run covers, and the whole block decoded is 3.3 to 4.7 (median 3.4) times its raw bytes. The upper end is
+    // taken so the estimate does not fall short. More players in the frames than the two agents make the real factor smaller.
+    inline constexpr double k_DecodedBytesPerRawByte{ 2.0 };
+
     // Which runs count by how they ended for the agent.
     enum class RunOutcome : std::uint8_t
     {
@@ -92,12 +98,46 @@ export namespace Blam::Runtime::Theater::Type::Run
         std::size_t Invalid{};
     };
 
+    // Which way the clock of the theater moves, to know which blocks to read ahead.
+    enum class PlayDirection : std::uint8_t
+    {
+        Forward,
+        Backward
+    };
+
+    // The blocks a run needs at one instant of its clock.
+    struct RunBlocksNeeded
+    {
+        // Without them PoseAt cannot answer: the block with the tick and, in the gap between two blocks, the one after.
+        std::vector<RunBlock> Required{};
+        // The one the clock is about to reach: the next past the middle of the block when moving forward, the previous before it when backward.
+        std::vector<RunBlock> Prefetch{};
+    };
+
     // The poses of a run at one sampled tick.
     struct RunSample
     {
         std::uint32_t GameTick{};
         // The objects of the run as the format keeps them, without appearance (it is in RunRecording::Appearances).
         std::vector<Blam::Layout::Pose::Type::QuantizedPoseObject> Objects{};
+    };
+
+    // What one block gave to one run: its samples and the appearances it carries (each block says the appearance of every object in it).
+    struct RunShare
+    {
+        RunBlock Block{};
+        // In tick order.
+        std::vector<RunSample> Samples{};
+        std::unordered_map<std::uint32_t, Blam::Layout::Pose::Type::PoseAppearance> Appearances{};
+        // Why the block could not be read, empty when it was.
+        std::string Error{};
+    };
+
+    // Ticks from First up to Last, not included.
+    struct RunSpan
+    {
+        std::uint64_t First{};
+        std::uint64_t Last{};
     };
 
     // The poses of one run, read from its blocks.
@@ -111,6 +151,12 @@ export namespace Blam::Runtime::Theater::Type::Run
         std::unordered_map<std::uint32_t, Blam::Layout::Pose::Type::PoseAppearance> Appearances{};
         // Why a block of the run could not be read. The samples of the other blocks are kept.
         std::vector<std::string> Errors{};
+        // The recording is a window: only the blocks given to MakeWindow, and PoseAt answers Pending outside Covered. Not a window: the samples are
+        // the whole run.
+        bool IsWindow{};
+        // The ticks a window can answer: those of the blocks it holds, joined when the blocks follow each other in the run. The first block of the run
+        // reaches back to tick 0 and its last one on without end.
+        std::vector<RunSpan> Covered{};
     };
 
     // How the player blends between samples.
@@ -128,7 +174,9 @@ export namespace Blam::Runtime::Theater::Type::Run
         // Inside the run with no sample near enough (a hole in the recording): nothing to draw.
         Missing,
         // After the last tick of the run: nothing to draw.
-        Ended
+        Ended,
+        // Inside the run but the window does not hold the blocks of this instant yet: nothing to draw, and not a hole of the recording.
+        Pending
     };
 
     // The poses of a run at one instant of its clock.

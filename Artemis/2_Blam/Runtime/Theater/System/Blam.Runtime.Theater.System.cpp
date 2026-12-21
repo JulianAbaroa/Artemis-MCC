@@ -29,6 +29,12 @@ namespace
     using Blam::Runtime::Theater::Type::Run::RunSample;
     using Blam::Runtime::Theater::Type::Run::RunSelection;
 
+    using Blam::Layout::Pose::Type::PoseAppearance;
+    using Blam::Runtime::Theater::Type::Run::PlayDirection;
+    using Blam::Runtime::Theater::Type::Run::RunBlocksNeeded;
+    using Blam::Runtime::Theater::Type::Run::RunShare;
+    using Blam::Runtime::Theater::Type::Run::RunSpan;
+
     using Common::Engine::Type::k_NoHandle;
     using Common::Engine::Type::k_TicksPerSecond;
     using Blam::Layout::Pose::Type::k_PositionStepsPerUnit;
@@ -36,6 +42,7 @@ namespace
     using Blam::Runtime::Theater::Type::Index::k_IndexMagic;
     using Blam::Runtime::Theater::Type::Index::k_IndexVersion;
     using Blam::Runtime::Theater::Type::Run::k_CoverSlackSamples;
+    using Blam::Runtime::Theater::Type::Run::k_DecodedBytesPerRawByte;
 
     // Columns of the fields of a line of the .gidx (k_IndexColumns).
     constexpr std::size_t k_EpisodeColumn{ 0 };
@@ -49,6 +56,9 @@ namespace
     constexpr std::size_t k_TookColumn{ 8 };
     constexpr std::size_t k_CapturedColumn{ 9 };
     constexpr std::size_t k_TerminatedColumn{ 10 };
+
+    // Bytes the heap adds to each allocation (header and rounding to 16), for WindowBytes.
+    constexpr std::uint64_t k_HeapBytesPerAllocation{ 16 };
 
     // Fields of the first line: the magic, the version and the name of the training.
     constexpr std::size_t k_HeaderFields{ 3 };
@@ -304,6 +314,42 @@ namespace
         return std::sqrt(sum);
     }
 
+    // return: The block of the run in the index of its file, null when the file is not among those given or has no such block.
+    auto InfoOf(std::span<const PoseReaderState> files, const RunBlock& block) -> const PoseBlockInfo*
+    {
+        if (block.File >= files.size() || block.Block >= files[block.File].Blocks.size()) return nullptr;
+
+        return &files[block.File].Blocks[block.Block];
+    }
+
+    // return: The position of a block in the blocks of the run, or the size when it is not there.
+    auto PositionIn(const RunLocation& run, const RunBlock& block) -> std::size_t
+    {
+        return static_cast<std::size_t>(std::ranges::find(run.Blocks, block) - run.Blocks.begin());
+    }
+
+    // return: The bytes of a vector's allocation: its capacity and the heap overhead, nothing when it holds none.
+    template <typename Element>
+    auto AllocationBytes(const std::vector<Element>& vector) -> std::uint64_t
+    {
+        if (vector.capacity() == 0) return 0;
+
+        return (static_cast<std::uint64_t>(vector.capacity()) * sizeof(Element)) + k_HeapBytesPerAllocation;
+    }
+
+    auto AppearanceBytes(const PoseAppearance& appearance) -> std::uint64_t
+    {
+        return AllocationBytes(appearance.Colors) + AllocationBytes(appearance.Regions);
+    }
+
+    auto IsCovered(const std::vector<RunSpan>& spans, double tick) -> bool
+    {
+        return std::ranges::any_of(spans, [tick](const RunSpan& span)
+            {
+                return static_cast<double>(span.First) <= tick && tick < static_cast<double>(span.Last);
+            });
+    }
+
     auto HoldSample(RunPose& pose, const RunSample& sample) -> void
     {
         pose.Phase = RunPhase::Playing;
@@ -470,71 +516,226 @@ namespace Blam::Runtime::Theater::System
         return selection;
     }
 
-    auto ReadRuns(std::span<const Type::Run::RunLocation> runs, std::span<std::istream* const> streams,
-        std::span<const Blam::Layout::Pose::Type::PoseReaderState> files) -> std::vector<Type::Run::RunRecording>
+    auto DistributeBlock(const Blam::Layout::Pose::Type::PoseBlockResult& block, const Type::Run::RunBlock& where,
+        std::span<const Type::Run::RunLocation* const> runs) -> std::vector<Type::Run::RunShare>
     {
-        // Each block once, by file and block.
-        std::map<std::pair<std::size_t, std::size_t>, PoseBlockResult> blocks{};
-        const auto read{ [&](const RunBlock& block) -> const PoseBlockResult&
-            {
-                const std::pair<std::size_t, std::size_t> key{ block.File, block.Block };
-                if (const auto found{ blocks.find(key) }; found != blocks.end()) return found->second;
+        std::vector<RunShare> shares(runs.size());
+        for (RunShare& share : shares) share.Block = where;
 
-                PoseBlockResult result{};
-                if (block.File >= files.size() || block.File >= streams.size() || streams[block.File] == nullptr)
-                {
-                    result.Reason = std::format("file {} has no stream", block.File);
-                }
-                else
-                {
-                    result = Blam::Layout::Pose::System::ReadBlock(*streams[block.File], files[block.File], block.Block);
-                }
-
-                return blocks.emplace(key, std::move(result)).first->second;
-            } };
-
-        std::vector<RunRecording> recordings{};
-        recordings.reserve(runs.size());
-        for (const RunLocation& run : runs)
+        if (!block.Reason.empty())
         {
-            RunRecording recording{ .Location = run };
+            for (RunShare& share : shares) share.Error = std::format("block {} of file {}: {}", where.Block, where.File, block.Reason);
+            return shares;
+        }
+
+        for (std::size_t index{ 0 }; index < runs.size(); ++index)
+        {
+            const RunLocation& run{ *runs[index] };
+            RunShare& share{ shares[index] };
             const std::uint64_t margin{ (std::max)(run.SampleEveryTicks, 1u) };
             const std::uint64_t first{ run.Entry.TickStart >= margin ? run.Entry.TickStart - margin : 0 };
             const std::uint64_t last{ run.Entry.TickEnd + margin };
 
-            for (const RunBlock& block : run.Blocks)
+            for (const auto& frame : block.Frames)
             {
-                const PoseBlockResult& result{ read(block) };
-                if (!result.Reason.empty())
-                {
-                    recording.Errors.push_back(std::format("block {} of file {}: {}", block.Block, block.File, result.Reason));
-                    continue;
-                }
+                if (frame.MatchId != run.Entry.MatchId || frame.GameTick < first || frame.GameTick > last) continue;
 
-                for (const auto& frame : result.Frames)
+                RunSample sample{ .GameTick = frame.GameTick };
+                for (const QuantizedPoseObject* object : RunObjects(frame.Objects, run.Entry.Player))
                 {
-                    if (frame.MatchId != run.Entry.MatchId || frame.GameTick < first || frame.GameTick > last) continue;
-
-                    RunSample sample{ .GameTick = frame.GameTick };
-                    for (const QuantizedPoseObject* object : RunObjects(frame.Objects, run.Entry.Player))
+                    QuantizedPoseObject kept{ *object };
+                    if (kept.Appearance && !share.Appearances.contains(kept.Handle))
                     {
-                        QuantizedPoseObject kept{ *object };
-                        if (kept.Appearance && !recording.Appearances.contains(kept.Handle))
-                        {
-                            recording.Appearances.emplace(kept.Handle, *kept.Appearance);
-                        }
-                        kept.Appearance.reset();
-                        sample.Objects.push_back(std::move(kept));
+                        share.Appearances.emplace(kept.Handle, *kept.Appearance);
                     }
-                    recording.Samples.push_back(std::move(sample));
+                    kept.Appearance.reset();
+                    sample.Objects.push_back(std::move(kept));
                 }
+                share.Samples.push_back(std::move(sample));
+            }
+        }
+
+        return shares;
+    }
+
+    auto MakeWindow(const Type::Run::RunLocation& run, std::span<const Blam::Layout::Pose::Type::PoseReaderState> files,
+        std::vector<Type::Run::RunShare> shares) -> Type::Run::RunRecording
+    {
+        RunRecording recording{ .Location = run, .IsWindow = true };
+
+        // Shares in the order of the blocks of the run, the ones that are not of it left out.
+        std::vector<std::pair<std::size_t, RunShare*>> ordered{};
+        for (RunShare& share : shares)
+        {
+            const std::size_t position{ PositionIn(run, share.Block) };
+            if (position < run.Blocks.size()) ordered.emplace_back(position, &share);
+        }
+        std::ranges::stable_sort(ordered, {}, &std::pair<std::size_t, RunShare*>::first);
+
+        for (const auto& [position, share] : ordered)
+        {
+            if (!share->Error.empty())
+            {
+                recording.Errors.push_back(share->Error);
+                continue;
             }
 
-            // Blocks are in tick order, but two of them (or a clock that went back) can repeat a tick: the first one read stays.
-            std::ranges::stable_sort(recording.Samples, {}, &RunSample::GameTick);
-            const auto repeated{ std::ranges::unique(recording.Samples, {}, &RunSample::GameTick) };
-            recording.Samples.erase(repeated.begin(), repeated.end());
+            for (RunSample& sample : share->Samples) recording.Samples.push_back(std::move(sample));
+            for (auto& [handle, appearance] : share->Appearances) recording.Appearances.emplace(handle, std::move(appearance));
+        }
 
+        // Blocks are in tick order, but two of them (or a clock that went back) can repeat a tick: the first one read stays.
+        std::ranges::stable_sort(recording.Samples, {}, &RunSample::GameTick);
+        const auto repeated{ std::ranges::unique(recording.Samples, {}, &RunSample::GameTick) };
+        recording.Samples.erase(repeated.begin(), repeated.end());
+
+        // The ticks the blocks answer: the first block of the run reaches back to 0 and the last one on without end, and blocks that follow each
+        // other join (a pose between the last frame of one and the first of the next blends the two).
+        std::optional<std::size_t> previous{};
+        for (const auto& [position, share] : ordered)
+        {
+            const PoseBlockInfo* info{ InfoOf(files, run.Blocks[position]) };
+            if (info == nullptr) continue;
+
+            const std::uint64_t first{ position == 0 ? 0 : info->FirstTick };
+            const std::uint64_t last{ position + 1 == run.Blocks.size() ? (std::uint64_t{ 1 } << 32) : info->LastTick };
+            if (previous && *previous + 1 == position && !recording.Covered.empty())
+            {
+                recording.Covered.back().Last = last;
+            }
+            else
+            {
+                recording.Covered.push_back(RunSpan{ .First = first, .Last = last });
+            }
+            previous = position;
+        }
+
+        return recording;
+    }
+
+    auto NeededBlocks(const Type::Run::RunLocation& run, std::span<const Blam::Layout::Pose::Type::PoseReaderState> files, double seconds,
+        Type::Run::PlayDirection direction) -> Type::Run::RunBlocksNeeded
+    {
+        RunBlocksNeeded needed{};
+        std::vector<std::pair<const RunBlock*, const PoseBlockInfo*>> known{};
+        for (const RunBlock& block : run.Blocks)
+        {
+            if (const PoseBlockInfo * info{ InfoOf(files, block) }; info != nullptr) known.emplace_back(&block, info);
+        }
+        if (known.empty()) return needed;
+
+        const double elapsed{ std::isfinite(seconds) ? (std::max)(seconds, 0.0) : 0.0 };
+        const double tick{ static_cast<double>(run.Entry.TickStart) + (elapsed * static_cast<double>(k_TicksPerSecond)) };
+
+        std::size_t current{ 0 };
+        for (std::size_t index{ 0 }; index < known.size(); ++index)
+        {
+            if (static_cast<double>(known[index].second->FirstTick) <= tick) current = index;
+        }
+
+        const PoseBlockInfo& info{ *known[current].second };
+        needed.Required.push_back(*known[current].first);
+        if (tick >= static_cast<double>(info.LastTick))
+        {
+            if (current + 1 < known.size()) needed.Required.push_back(*known[current + 1].first);
+            return needed;
+        }
+
+        const double middle{ (static_cast<double>(info.FirstTick) + static_cast<double>(info.LastTick)) / 2.0 };
+        if (direction == PlayDirection::Forward && tick >= middle && current + 1 < known.size())
+        {
+            needed.Prefetch.push_back(*known[current + 1].first);
+        }
+        if (direction == PlayDirection::Backward && tick < middle && current > 0)
+        {
+            needed.Prefetch.push_back(*known[current - 1].first);
+        }
+
+        return needed;
+    }
+
+    auto WindowBytes(const Type::Run::RunRecording& recording) -> std::uint64_t
+    {
+        std::uint64_t bytes{ AllocationBytes(recording.Samples) };
+        for (const RunSample& sample : recording.Samples)
+        {
+            bytes += AllocationBytes(sample.Objects);
+            for (const QuantizedPoseObject& object : sample.Objects)
+            {
+                bytes += AllocationBytes(object.Positions) + AllocationBytes(object.Rotations) + AllocationBytes(object.Scales);
+            }
+        }
+
+        for (const auto& [handle, appearance] : recording.Appearances) bytes += sizeof(appearance) + AppearanceBytes(appearance);
+
+        return bytes;
+    }
+
+    auto EstimateWindowBytes(const Type::Run::RunLocation& run, std::span<const Blam::Layout::Pose::Type::PoseReaderState> files) -> std::uint64_t
+    {
+        // The bytes of each block that are of this run: its raw bytes by the part of the ticks of the block the run covers.
+        std::vector<double> bytes{};
+        for (const RunBlock& block : run.Blocks)
+        {
+            const PoseBlockInfo* info{ InfoOf(files, block) };
+            if (info == nullptr) continue;
+
+            const double period{ static_cast<double>((std::max)(files[block.File].Info.SampleEveryTicks, 1u)) };
+            const double blockFirst{ static_cast<double>(info->FirstTick) };
+            const double blockLast{ static_cast<double>(info->LastTick) + period };
+            const double overlap{ (std::min)(blockLast, static_cast<double>(run.Entry.TickEnd) + period) -
+                (std::max)(blockFirst, static_cast<double>(run.Entry.TickStart) - period) };
+            const double fraction{ std::clamp(overlap / (blockLast - blockFirst), 0.0, 1.0) };
+            bytes.push_back(static_cast<double>(info->RawBytes) * fraction * k_DecodedBytesPerRawByte);
+        }
+
+        double largest{};
+        for (std::size_t index{ 0 }; index < bytes.size(); ++index)
+        {
+            largest = (std::max)(largest, bytes[index] + (index + 1 < bytes.size() ? bytes[index + 1] : 0.0));
+        }
+
+        return static_cast<std::uint64_t>(std::ceil(largest));
+    }
+
+    auto ReadRuns(std::span<const Type::Run::RunLocation> runs, std::span<std::istream* const> streams,
+        std::span<const Blam::Layout::Pose::Type::PoseReaderState> files) -> std::vector<Type::Run::RunRecording>
+    {
+        // The runs that use each block, by file and block: each block is read once and shared out as soon as it is read.
+        std::map<std::pair<std::size_t, std::size_t>, std::vector<std::size_t>> users{};
+        for (std::size_t index{ 0 }; index < runs.size(); ++index)
+        {
+            for (const RunBlock& block : runs[index].Blocks) users[{ block.File, block.Block }].push_back(index);
+        }
+
+        std::vector<std::vector<RunShare>> shares(runs.size());
+        for (const auto& [key, runIndices] : users)
+        {
+            const RunBlock block{ .File = key.first, .Block = key.second };
+            PoseBlockResult result{};
+            if (block.File >= files.size() || block.File >= streams.size() || streams[block.File] == nullptr)
+            {
+                result.Reason = std::format("file {} has no stream", block.File);
+            }
+            else
+            {
+                result = Blam::Layout::Pose::System::ReadBlock(*streams[block.File], files[block.File], block.Block);
+            }
+
+            std::vector<const RunLocation*> sharing{};
+            for (const std::size_t index : runIndices) sharing.push_back(&runs[index]);
+
+            std::vector<RunShare> given{ Blam::Runtime::Theater::System::DistributeBlock(result, block, sharing) };
+            for (std::size_t index{ 0 }; index < runIndices.size(); ++index) shares[runIndices[index]].push_back(std::move(given[index]));
+        }
+
+        std::vector<RunRecording> recordings{};
+        recordings.reserve(runs.size());
+        for (std::size_t index{ 0 }; index < runs.size(); ++index)
+        {
+            RunRecording recording{ Blam::Runtime::Theater::System::MakeWindow(runs[index], files, std::move(shares[index])) };
+            recording.IsWindow = false;
+            recording.Covered.clear();
             recordings.push_back(std::move(recording));
         }
 
@@ -570,6 +771,12 @@ namespace Blam::Runtime::Theater::System
         if (entry.TickEnd < entry.TickStart || pose.GameTick > static_cast<double>(entry.TickEnd))
         {
             pose.Phase = RunPhase::Ended;
+            return pose;
+        }
+
+        if (recording.IsWindow && !IsCovered(recording.Covered, pose.GameTick))
+        {
+            pose.Phase = RunPhase::Pending;
             return pose;
         }
 

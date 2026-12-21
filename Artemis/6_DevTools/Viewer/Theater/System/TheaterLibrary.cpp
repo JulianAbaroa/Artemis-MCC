@@ -621,6 +621,8 @@ namespace DevTools::Viewer::Theater::System
             case RunPhase::Ended:
                 ++playback.Ended;
                 break;
+            case RunPhase::Pending:
+                break;
             }
         }
 
