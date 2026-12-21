@@ -287,6 +287,63 @@ def test_dropped_flag_is_flagged_as_dropped_and_shaped_through_it(ctf):
     assert phi == pytest.approx(-(45.0 + 50.0) / ctf.METERS)
 
 
+def WallField(ctf, cell=1.0):
+    """A PathField of the map of Frame (stands at x = 0 and x = 100, shifted by MAP_SHIFT) with a wall at x = 50 from y = -40 to 40."""
+    from artemis.training import path_field
+    shift = MAP_SHIFT
+    wall = [(50.0 + shift[0] + dx, shift[1] + dy) for dx, dy in ((-0.5, -40.0), (0.5, -40.0), (0.5, 40.0), (-0.5, 40.0))]
+    stands = [(0.0 + shift[0], shift[1]), (100.0 + shift[0], shift[1])]
+    return path_field.build([wall], (-10.0 + shift[0], -50.0 + shift[1]), (110.0 + shift[0], 50.0 + shift[1]), stands, cell=cell)
+
+
+def test_a_path_field_walks_the_potential_around_the_wall(ctf):
+    env = ctf.CtfEnv(FakeBridge([Frame(ctf)]))
+    env.reset()
+    _, straight = env._observe_all()[P0]
+    env.path_field = WallField(ctf)
+    obs, walked = env._observe_all()[P0]
+    # Straight: 95 to the flag and 100 back. Walked: around the wall end at y = 40 both ways.
+    assert straight == pytest.approx(-(95.0 + 100.0) / ctf.METERS)
+    assert walked < straight - 50.0 / ctf.METERS
+    env.path_field = None
+    obs_straight, _ = env._observe_all()[P0]
+    np.testing.assert_array_equal(obs, obs_straight)
+
+
+def test_a_flag_away_from_its_stand_keeps_the_straight_way_to_it(ctf):
+    env = ctf.CtfEnv(FakeBridge([Frame(ctf, flags=(HOME, DROPPED), flag_at=(50.0, 45.0, 0.0))]))
+    env.reset()
+    _, straight = env._observe_all()[P0]
+    env.path_field = WallField(ctf)
+    _, walked = env._observe_all()[P0]
+    # The flag is not at a stand of the field: the straight sum stays.
+    assert walked == pytest.approx(straight)
+
+
+def test_a_carrier_walks_to_its_stand(ctf):
+    env = ctf.CtfEnv(FakeBridge([Frame(ctf, flags=(HOME, CARRIED), flag_at=(95.0, 0.0, 0.5), carrying=True, agent_at=(95.0, 0.0, 0.0))]))
+    env.reset()
+    _, straight = env._observe_all()[P0]
+    env.path_field = WallField(ctf)
+    _, walked = env._observe_all()[P0]
+    assert straight == pytest.approx(-95.0 / ctf.METERS) and walked < straight - 20.0 / ctf.METERS
+
+
+def test_the_map_of_a_setup_picks_its_path_field_once(ctf, monkeypatch):
+    loads = []
+    monkeypatch.setattr(ctf.path_field, "load", lambda config: loads.append(config) or WallField(ctf))
+    bridge = FakeBridge([Frame(ctf), Frame(ctf, match_id=2), Frame(ctf, match_id=3)])
+    env = ctf.CtfEnv(bridge, setups=FakeSetups({"map": "Map C1"}, {"map": "Map C1"}, {"preset": "p"}))
+    env.reset()
+    assert env.path_field is not None
+    env.reset()
+    env.reset()
+    assert loads == ["Map C1"] and env.path_field is not None
+    off = ctf.CtfEnv(FakeBridge([Frame(ctf)]), ctf.CtfConfig(path_shaping=False))
+    off.reset(map="Map C1")
+    assert off.path_field is None
+
+
 def test_own_flag_that_is_not_home_is_seen(ctf):
     env, obs = Reset(ctf, Frame(ctf, flags=(DROPPED, HOME)))
     assert obs[18] == 0.0

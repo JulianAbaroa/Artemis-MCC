@@ -28,6 +28,7 @@ from ..bridge import CONTROL_STATES, CONTROLS, Action, Bridge, BridgeMode, Bridg
 from ..bridge_layout import NOT_LOCAL, BridgeInteractionKind, BridgePhase, BridgeSetupResult, BridgeView
 from ..ray_pattern import RAY_COUNT, RAY_RANGES
 from ..match_setup import MatchSetup, is_relative_roster, resolve_roster
+from ..training import path_field
 from ..semantic import Event, FlagState
 from ..timeline import need_marks, tick_marks
 
@@ -125,6 +126,8 @@ class CtfConfig:
     sparse: bool = False
     max_seconds: float = 120.0
     shaping: float = 1.0
+    # The potential of the shaping walks around the walls of the map of the round when it has a PathField (Data/Training/PathFields).
+    path_shaping: bool = True
     take_reward: float = 0.2
     capture_reward: float = 1.0
     death_reward: float = -0.2
@@ -181,6 +184,9 @@ class CtfEnv:
         self.setups = setups
         # Weight of the distance shaping in the current round: the one of the list entry of the round, else config.shaping (D389).
         self.shaping = self.config.shaping
+        # PathField of the map variant asked for this round (Data/Training/PathFields), None = straight distances; cache by config name.
+        self.path_field = None
+        self._path_fields = {}
         self.agents = []
         self.states = {}
         self.published = None
@@ -345,6 +351,8 @@ class CtfEnv:
             entry_shaping = getattr(self.setups, "shaping", None)
             self.shaping = self.config.shaping if entry_shaping is None else float(entry_shaping)
         asked = MatchSetup.of(setup)
+        if map is not None or asked.map is not None:
+            self.path_field = self._path_field_of(map if map is not None else asked.map)
         asked = MatchSetup(preset if preset is not None else asked.preset, map if map is not None else asked.map,
                            roster if roster is not None else asked.roster)
         waited = 0.0
@@ -593,11 +601,22 @@ class CtfEnv:
         self._rows = None
         self._late_events += list(self.bridge.new_events(published))
 
+    def _path_field_of(self, config):
+        """The PathField of a match config, loaded once; None when it has none or CtfConfig.path_shaping is off."""
+        if not self.config.path_shaping or not config:
+            return None
+        if config not in self._path_fields:
+            self._path_fields[config] = path_field.load(config)
+            if self._path_fields[config] is None:
+                logging.getLogger(__name__).info("no path field for %r: the shaping uses straight distances", config)
+        return self._path_fields[config]
+
     def _observe_published(self):
         views = self._agent_views()
         count = len(self.agents)
         last = np.array([self.states[handle].last_action for handle in self.agents], dtype=np.int64).reshape(count, len(self.nvec))
-        obs, phi = ObserveBatch(views, self.published.match, last, self.nvec, self.config.max_seconds, self.config.obs_version, self.config.role)
+        obs, phi = ObserveBatch(views, self.published.match, last, self.nvec, self.config.max_seconds, self.config.obs_version, self.config.role,
+                                self.path_field)
         computed = (views["Head"]["IsComputed"] != 0).tolist()
         sides = views["Head"]["Side"].tolist()
         potentials = phi.tolist()
@@ -699,12 +718,14 @@ INTERACTION_COLUMN = np.full(256, -1, dtype=np.int64)
 INTERACTION_COLUMN[list(INTERACTION_KINDS)] = np.arange(INTERACTION_SIZE)
 
 
-def ObserveBatch(views, match, last_actions, nvec, max_seconds, version=OBS_V1, role=ROLE_PUSHER):
+def ObserveBatch(views, match, last_actions, nvec, max_seconds, version=OBS_V1, role=ROLE_PUSHER, path_field=None):
     """(observations, potentials) of N agents from their Views (world frame, rotated to the frame of each agent here) and the Match, in one
     numpy pass with no loop over the agents. Pure: it reads nothing else. views: a structured array with the dtype BridgeView (exactly: not one rebuilt by np.resize or concatenate), one row per agent; a
     row that is all zero is an agent with no View (not computed). last_actions: int64 [N, len(nvec)]. Returns obs float32
     [N, ObsSize(nvec, version)] and phi float64 [N], NaN where the agent has no shaping potential (without body, side or both flags).
-    The potential exists only with the enemy flag and the own stand (in world units over METERS, in both versions).
+    The potential exists only with the enemy flag and the own stand (in world units over METERS, in both versions). path_field: the
+    PathField of the map of the round (artemis.training.path_field) or None; with one the distances of the potential are walked around the
+    walls (WalkedDistances), not straight. The observation does not change.
     version: OBS_V1 (the default, what the callers written before v2 get) or OBS_V2. role: ROLE_* of every agent, or an int array [N].
     The Viewer draws the targets of the observation as arrows (C++ Views.View.System ObsTargetsOf): change both together.
     Entries of v1 (the list lives here): 0-2 velocity, 3 pitch, 4 vitality, 5 shield, 6 carries the flag, 7-9 and 10 vector and distance to the
@@ -810,8 +831,25 @@ def ObserveBatch(views, match, last_actions, nvec, max_seconds, version=OBS_V1, 
         obs[rows, tail_at + RAYS_OFFSET:tail_at + ROLE_OFFSET] = tail[:, :ROLE_OFFSET]
     # Potential: with the enemy flag and the own stand; to the stand when carrying, else to the flag and from it to the stand.
     through_flag = flag_distance + np.linalg.norm(stand - flag, axis=1)
+    if path_field is not None:
+        stand_distance, through_flag = WalkedDistances(path_field, position, flag, stand, stand_distance, through_flag)
     phi[rows] = np.where(has_flag & has_stand, -np.where(is_carrying, stand_distance, through_flag) / METERS, np.nan)
     return obs, phi
+
+
+def WalkedDistances(field, position, flag, stand, to_stand, through_flag):
+    """(to the own stand, to the enemy flag and from it to the own stand) walked on the PathField, per row [N]: the straight values given
+    stay where the field cannot answer (a stand that is none of its stands; for the second, a flag away from its stand: dropped or carried)."""
+    to_stand, through_flag = np.array(to_stand, dtype=np.float64), np.array(through_flag, dtype=np.float64)
+    for i in range(len(position)):
+        own = field.stand_of(stand[i])
+        if own is None:
+            continue
+        to_stand[i] = field.distance(own, position[i:i + 1])[0]
+        home = field.stand_of(flag[i])
+        if home is not None:
+            through_flag[i] = field.distance(home, position[i:i + 1])[0] + field.distance(own, flag[i:i + 1])[0]
+    return to_stand, through_flag
 
 
 def Observe(view, match, last_action, nvec, max_seconds, version=OBS_V1, role=ROLE_PUSHER):
