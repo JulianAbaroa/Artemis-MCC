@@ -43,10 +43,10 @@ def Write(tmp_path, entries, order="sequence", presets=None, name="t"):
     return str(path)
 
 
-def test_the_catalog_has_the_26_maps_with_unique_names_and_valid_sizes():
+def test_the_catalog_has_the_40_maps_with_unique_names_and_valid_sizes():
     maps = load_catalog()
-    assert len(maps) == 26
-    assert len({info.name for info in maps.values()}) == 26
+    assert len(maps) == 40
+    assert len({info.name for info in maps.values()}) == 40
     assert {info.stage for info in maps.values()} == {"First", "Final"}
     assert all(info.size[1] == "v" and info.size[0] == info.size[2] for info in maps.values())
     assert maps["Map Kings Rest 8v8"].name == "King's Rest (8v8)"

@@ -24,5 +24,19 @@
   {"config": "Map Mountain Pass 8v8", "name": "Mountain Pass (8v8)", "size": "8v8", "stage": "Final"},
   {"config": "Map Midway Station 8v8", "name": "Midway Station (8v8)", "size": "8v8", "stage": "Final"},
   {"config": "Map Harlan 8v8", "name": "Harlan (8v8)", "size": "8v8", "stage": "Final"},
-  {"config": "Map Displace 8v8", "name": "Displace (8v8)", "size": "8v8", "stage": "Final"}
+  {"config": "Map Displace 8v8", "name": "Displace (8v8)", "size": "8v8", "stage": "Final"},
+  {"config": "Map M.1", "name": "M.1", "size": "1v1", "stage": "First"},
+  {"config": "Map B1", "name": "B1", "size": "1v1", "stage": "First"},
+  {"config": "Map B2", "name": "B2", "size": "1v1", "stage": "First"},
+  {"config": "Map B3", "name": "B3", "size": "1v1", "stage": "First"},
+  {"config": "Map B4", "name": "B4", "size": "1v1", "stage": "First"},
+  {"config": "Map B5", "name": "B5", "size": "1v1", "stage": "First"},
+  {"config": "Map B6", "name": "B6", "size": "1v1", "stage": "First"},
+  {"config": "Map C1", "name": "C1", "size": "1v1", "stage": "First"},
+  {"config": "Map C2", "name": "C2", "size": "1v1", "stage": "First"},
+  {"config": "Map C3", "name": "C3", "size": "1v1", "stage": "First"},
+  {"config": "Map C4", "name": "C4", "size": "1v1", "stage": "First"},
+  {"config": "Map C5", "name": "C5", "size": "1v1", "stage": "First"},
+  {"config": "Map C6", "name": "C6", "size": "1v1", "stage": "First"},
+  {"config": "Map C7", "name": "C7", "size": "1v1", "stage": "First"}
 ]
