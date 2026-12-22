@@ -4,12 +4,15 @@ Decisions of the game watcher (Tools/game_watcher_lib.ps1, O.1): which MCC is it
 watcher owns the MCC folder. One PowerShell runs all the scripts, with fake folders and fake process objects: no watcher and no
 MCC is started, and the MCC-Win64-Shipping.exe of a fake folder is an empty text file.
 """
+import contextlib
 import json
 import os
 import queue
 import re
 import shutil
+import stat
 import subprocess
+import sys
 import threading
 from datetime import datetime, timedelta, timezone
 
@@ -29,8 +32,10 @@ def Quote(text):
 
 # Reads the path of a script per line and runs it with & (its own scope, so its stubs die with it); "##" marks the answer line.
 SERVER = """$ErrorActionPreference = 'Stop'
+$kept = @{ LOCALAPPDATA = $env:LOCALAPPDATA; ARTEMIS_MCC_PID = $env:ARTEMIS_MCC_PID }
 while ($null -ne ($path = [Console]::In.ReadLine()))
 {
+    foreach ($name in $kept.Keys) { [Environment]::SetEnvironmentVariable($name, $kept[$name]) }
     try { $line = @(& $path)[-1] }
     catch { $line = @{ error = $_.Exception.Message } | ConvertTo-Json -Compress }
     [Console]::Out.WriteLine('##' + $line)
@@ -174,7 +179,7 @@ def Resolve(tmp_path, config, is_worktree, steam_dir=None):
 def test_without_config_a_main_checkout_uses_steam_as_it_is(tmp_path):
     # The default of Steam is not checked for the exe.
     assert Resolve(tmp_path, None, False, "C:\\Steam\\Win64") == {
-        "mccDir": "C:\\Steam\\Win64", "launchMode": "steam", "launchUrl": None}
+        "mccDir": "C:\\Steam\\Win64", "launchMode": "steam", "launchUrl": None, "localAppData": None, "python": None}
 
 
 @pytest.mark.parametrize("config", [None, {"launchMode": "exe"}, "mcc", "mcc steam"])
@@ -190,7 +195,7 @@ def test_a_worktree_needs_its_mcc_dir_and_exe_mode(tmp_path, config):
 def test_the_config_wins_over_steam_in_exe_mode(tmp_path):
     folder = FakeMcc(tmp_path / "two").replace("\\", "/")
     config = {"mccDir": folder, "launchMode": "exe", "launchUrl": "steam://x"}
-    assert Resolve(tmp_path, config, True, "C:\\Steam\\Win64") == config
+    assert Resolve(tmp_path, config, True, "C:\\Steam\\Win64") == dict(config, localAppData=None, python=None)
 
 
 def test_steam_mode_only_goes_with_the_folder_of_steam(tmp_path):
@@ -276,7 +281,7 @@ def Functions(*names):
 
 def test_a_hung_script_fails_and_the_next_one_runs(tmp_path):
     with pytest.raises(pytest.fail.Exception, match="no answer"):
-        Run(tmp_path, "Start-Sleep -Seconds 60", timeout=1)
+        Run(tmp_path, "Start-Sleep -Seconds 60", timeout=0.5)
     assert Run(tmp_path, "$result = 1") == 1
 
 
@@ -432,3 +437,245 @@ def test_watcher_json_names_the_watcher_process():
     with open(WATCHER, encoding="utf-8") as file:
         text = file.read()
     assert "watcherPid = $PID; watcherStarted = $watcherStarted" in text
+
+
+def ResolveLocal(tmp_path, local, mode="exe"):
+    """Resolve-Config of an instance with that localAppData; the folder of the user is tmp_path\\real."""
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"mccDir": FakeMcc(tmp_path / "two"), "launchMode": mode, "localAppData": local,
+                                "python": "no such python"}), encoding="utf-8")
+    return Run(tmp_path, f"$result = Resolve-Config (Read-Config {Quote(path)}) $false $null {Quote(tmp_path / 'real')}")
+
+
+def test_local_app_data_of_an_instance_is_accepted_and_a_bad_python_does_not_block(tmp_path):
+    result = ResolveLocal(tmp_path, str(tmp_path / "local").replace("\\", "/"))
+    assert (result["localAppData"], result["python"]) == (str(tmp_path / "local"), "no such python")
+
+
+@pytest.mark.parametrize("local, mode, error", [
+    ("local", "exe", "not an absolute path"), ("\\local", "exe", "not an absolute path"), ("C:local", "exe", "not an absolute path"),
+    ("{real}", "exe", "folder of the user"), ("{REAL}\\", "exe", "folder of the user"), ("{real}\\x\\..", "exe", "folder of the user"),
+    ("{real}/Artemis", "exe", "folder of the user"), ("{real}\\Artemis\\sub", "exe", "folder of the user"),
+    ("{real}2", "steam", "needs launchMode exe")])
+def test_a_bad_local_app_data_is_an_error(tmp_path, local, mode, error):
+    real = str(tmp_path / "real")
+    assert error in ResolveLocal(tmp_path, local.replace("{real}", real).replace("{REAL}", real.upper()), mode)["error"]
+
+
+@pytest.mark.parametrize("path", ["python.exe", "{tmp}\\missing\\python.exe", "{tmp}\\other.exe", "{tmp}"])
+def test_python_of_the_config_must_be_an_existing_python_exe(tmp_path, path):
+    (tmp_path / "other.exe").write_text("", encoding="ascii")
+    body = (Functions("Start-Python") + "function Get-Venv { throw 'the venv was used' }\n"
+            f"Start-Python $null ([pscustomobject]@{{ python = {Quote(path.replace('{tmp}', str(tmp_path)))} }})")
+    assert "not the absolute path of an existing python.exe" in Run(tmp_path, body)["error"]
+
+
+def test_the_environment_is_put_back_also_when_the_action_throws(tmp_path):
+    body = ("$env:ARTEMIS_T_SET = 'before'\n$env:ARTEMIS_T_REMOVED = 'kept'\n"
+            "$variables = @{ ARTEMIS_T_SET = 'inside'; ARTEMIS_T_REMOVED = $null; ARTEMIS_T_NEW = 'new' }\n"
+            "$seen = Invoke-WithEnvironment $variables { \"$env:ARTEMIS_T_SET $env:ARTEMIS_T_NEW $(Test-Path env:ARTEMIS_T_REMOVED)\" }\n"
+            "try { Invoke-WithEnvironment $variables { throw 'boom' } } catch { $thrown = $_.Exception.Message }\n"
+            "$result = @($seen, $thrown, $env:ARTEMIS_T_SET, $env:ARTEMIS_T_REMOVED, (Test-Path env:ARTEMIS_T_NEW))")
+    assert Run(tmp_path, body) == ["inside new False", "boom", "before", "kept", False]
+
+
+def test_a_child_started_like_mcc_sees_the_variables(tmp_path):
+    # The form of Start-Mcc (ShellExecute, no redirection) with cmd in place of the game; hidden so that no window flashes.
+    out = tmp_path / "seen.txt"
+    body = ("Invoke-WithEnvironment @{ LOCALAPPDATA = 'X:\\instance' } { Start-Process -FilePath 'cmd.exe' "
+            f"-ArgumentList '/c echo %LOCALAPPDATA%>\"{out}\"' -WorkingDirectory {Quote(tmp_path)} -WindowStyle Hidden -Wait }}\n"
+            "$result = $env:LOCALAPPDATA")
+    assert Run(tmp_path, body) != "X:\\instance"
+    assert out.read_text().strip() == "X:\\instance"
+
+
+def Instance(tmp_path, local=True):
+    """PowerShell with the environment of a user whose LOCALAPPDATA is tmp_path\\real and the $config of an instance."""
+    local_app_data = Quote(tmp_path / "local") if local else "$null"
+    return (f"$env:LOCALAPPDATA = {Quote(tmp_path / 'real')}\n"
+            f"$config = [pscustomobject]@{{ localAppData = {local_app_data}; python = {Quote(sys.executable)}; launchMode = 'exe' }}\n")
+
+
+def StartingPython(tmp_path, mcc, local=True):
+    """PowerShell that can call Start-Python on tmp_path\\root, with an MCC of that pid ($null: not running)."""
+    root = tmp_path / "root"
+    root.mkdir()
+    (tmp_path / "game").mkdir()
+    (root / "probe.py").write_text("import os\nprint(os.environ.get('LOCALAPPDATA'))\nprint(os.environ.get('ARTEMIS_MCC_PID'))\n",
+                                   encoding="ascii")
+    process = "$null" if mcc is None else f"[pscustomobject]@{{ Id = {mcc} }}"
+    return (Instance(tmp_path, local) + Functions("Start-Python", "Write-Json") +
+            f"function Get-Mcc {{ [pscustomobject]@{{ Process = {process} }} }}\n"
+            f"$root = {Quote(root)}\n$game = {Quote(tmp_path / 'game')}\n$script:pythonRuns = @{{}}\n"
+            "$env:ARTEMIS_MCC_PID = '999'\n$req = [pscustomobject]@{ id = 'r'; script = 'probe.py'; args = @() }\n")
+
+
+@pytest.mark.parametrize("mcc, local", [(4321, True), (None, False)])
+def test_a_script_gets_the_instance_and_the_pid_of_its_mcc(tmp_path, mcc, local):
+    body = (StartingPython(tmp_path, mcc, local) + "$null = Start-Python $req $config\n$script:pythonRuns['r'].WaitForExit()\n"
+            "$result = @($env:LOCALAPPDATA, $env:ARTEMIS_MCC_PID)")
+    assert Run(tmp_path, body) == [str(tmp_path / "real"), "999"]
+    seen = (tmp_path / "game" / "python" / "r.out").read_text().split("\n")
+    assert seen[:2] == [str(tmp_path / ("local" if local else "real")), str(mcc)]
+
+
+def test_the_environment_is_put_back_when_a_script_does_not_start(tmp_path):
+    body = (StartingPython(tmp_path, 4321) + "function Start-Process { throw \"no start $env:ARTEMIS_MCC_PID\" }\n"
+            "try { Start-Python $req $config } catch { $thrown = $_.Exception.Message }\n"
+            "$result = @($thrown, $env:LOCALAPPDATA, $env:ARTEMIS_MCC_PID)")
+    assert Run(tmp_path, body) == ["no start 4321", str(tmp_path / "real"), "999"]
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_only_the_start_of_mcc_sees_the_instance_folder(tmp_path, fails):
+    folder = tmp_path / "mcc"
+    folder.mkdir()
+    (folder / "wtsapi32.dll").write_text("", encoding="ascii")
+    body = (Instance(tmp_path) + Functions("Start-Mcc", "Write-BenchFile") + "function Get-Mcc { [pscustomobject]@{} }\n"
+            "$seen = New-Object System.Collections.ArrayList\n"
+            "function Start-Process { param($FilePath, $WorkingDirectory) $null = $seen.Add($env:LOCALAPPDATA)\n"
+            + ("throw 'no start' }\n" if fails else "}\n") +
+            f"$mccDir = {Quote(folder)}\n$game = 'g'\n$processName = 'fake'\n$appId = '1'\n"
+            "try { $answer = Start-Mcc $config } catch { $answer = $_.Exception.Message }\n"
+            "$result = @($answer, $seen[0], $env:LOCALAPPDATA)")
+    assert Run(tmp_path, body) == ["no start" if fails else "started exe", str(tmp_path / "local"), str(tmp_path / "real")]
+
+
+def Tree(folder):
+    return {str(p.relative_to(folder)): p.read_bytes() if p.is_file() else None for p in folder.rglob("*")}
+
+
+def Files(folder, *names):
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        (folder / name).write_text("user " + name, encoding="ascii")
+    return folder
+
+
+def Deploying(tmp_path):
+    """The user's Artemis with configs and presets, a compiled preset, and PowerShell that does what deploy does to the storage."""
+    Files(tmp_path / "real" / "Artemis" / "MatchConfigs", "a.json", "b.json")
+    Files(tmp_path / "real" / "Artemis" / "MatchConfigs" / "sub", "c.json")
+    Files(tmp_path / "real" / "Artemis" / "Presets", "stale.txt")
+    Files(tmp_path / "game" / "presets", "new.txt")
+    return (Instance(tmp_path) + Functions("Sync-Presets") + f"$game = {Quote(tmp_path / 'game')}\n"
+            "Initialize-ArtemisFolder $config $env:LOCALAPPDATA\n$result = Sync-Presets $config")
+
+
+def test_an_instance_writes_and_deletes_only_in_its_own_folder(tmp_path):
+    body = Deploying(tmp_path)
+    own = tmp_path / "local" / "Artemis"
+    Files(own / "Presets", "old.txt")
+    before = Tree(tmp_path / "real")
+    assert Run(tmp_path, body) == "1 preset files copied"
+    assert Tree(tmp_path / "real") == before
+    assert sorted(Tree(own)) == ["MatchConfigs", "MatchConfigs\\a.json", "MatchConfigs\\b.json", "Presets", "Presets\\new.txt"]
+
+
+def test_match_configs_are_copied_once_and_never_overwritten(tmp_path):
+    body = Deploying(tmp_path)
+    own = tmp_path / "local" / "Artemis"
+    # What an interrupted copy left is replaced.
+    Files(own / "MatchConfigs.copying", "half.json")
+    Run(tmp_path, body)
+    assert sorted(os.listdir(own)) == ["MatchConfigs", "Presets"]
+    assert sorted(os.listdir(own / "MatchConfigs")) == ["a.json", "b.json"]
+    (own / "MatchConfigs" / "a.json").write_text("instance", encoding="ascii")
+    (own / "MatchConfigs" / "b.json").unlink()
+    Run(tmp_path, body)
+    assert Tree(own / "MatchConfigs") == {"a.json": b"instance"}
+
+
+@contextlib.contextmanager
+def Junction(tmp_path, link, target):
+    """A junction inside tmp_path, removed as a link (never through it)."""
+    assert str(link).startswith(str(tmp_path)) and str(target).startswith(str(tmp_path))
+    link.parent.mkdir(parents=True, exist_ok=True)
+    Run(tmp_path, f"$null = New-Item -ItemType Junction -Path {Quote(link)} -Target {Quote(target)}")
+    try:
+        yield link
+    finally:
+        os.rmdir(link)
+
+
+@pytest.mark.parametrize("link, target", [
+    ("Artemis", "."), ("Artemis\\Presets", "Presets"), ("Artemis\\MatchConfigs", "MatchConfigs"), ("Artemis\\Poses", "."),
+    ("Artemis\\MatchConfigs.copying", ".")])
+def test_a_junction_to_the_folder_of_the_user_is_refused(tmp_path, link, target):
+    body = Deploying(tmp_path)
+    before = Tree(tmp_path / "real")
+    with Junction(tmp_path, tmp_path / "local" / link, tmp_path / "real" / "Artemis" / target):
+        assert "junction" in Run(tmp_path, body)["error"]
+        assert Tree(tmp_path / "real") == before
+
+
+@pytest.mark.parametrize("local", ["link", "link\\inner", "link\\not\\yet"])
+def test_a_junction_on_the_way_to_local_app_data_is_an_error(tmp_path, local):
+    (tmp_path / "real" / "inner").mkdir(parents=True)
+    with Junction(tmp_path, tmp_path / "link", tmp_path / "real"):
+        assert "is a junction" in ResolveLocal(tmp_path, str(tmp_path / local))["error"]
+
+
+@pytest.mark.parametrize("local", ["\\\\?\\{real}", "\\\\.\\{real}", "\\\\localhost\\c$\\instance", "//localhost/c$/instance"])
+def test_local_app_data_starts_with_a_drive_letter(tmp_path, local):
+    assert "drive letter" in ResolveLocal(tmp_path, local.replace("{real}", str(tmp_path / "real")))["error"]
+
+
+@pytest.mark.parametrize("key", ["mccDir", "localAppData"])
+@pytest.mark.parametrize("value", ["", "  ", None, 5])
+def test_a_path_key_that_holds_no_text_is_an_error(tmp_path, key, value):
+    error = Resolve(tmp_path, {"launchMode": "exe", key: value}, False, FakeMcc(tmp_path / "steam"))["error"]
+    assert f"{key} of build\\game\\config.json is empty or not a text" in error
+
+
+@pytest.mark.parametrize("call", ["Sync-Presets $null", "Get-ArtemisFolder $null $env:LOCALAPPDATA"])
+def test_without_settings_nothing_falls_back_to_the_folder_of_the_user(tmp_path, call):
+    body = Deploying(tmp_path).split("Initialize-ArtemisFolder")[0] + call
+    before = Tree(tmp_path / "real")
+    assert "no settings" in Run(tmp_path, body)["error"]
+    assert Tree(tmp_path / "real") == before
+
+
+def test_read_only_files_do_not_block_the_copy_of_the_match_configs(tmp_path):
+    body = Deploying(tmp_path)
+    own = tmp_path / "local" / "Artemis"
+    Files(own / "MatchConfigs.copying", "a.json")
+    os.chmod(own / "MatchConfigs.copying" / "a.json", stat.S_IREAD)
+    source = tmp_path / "real" / "Artemis" / "MatchConfigs" / "a.json"
+    os.chmod(source, stat.S_IREAD)
+    try:
+        assert Run(tmp_path, body) == "1 preset files copied"
+        assert os.access(own / "MatchConfigs" / "a.json", os.W_OK)
+    finally:
+        os.chmod(source, stat.S_IWRITE)
+
+
+@pytest.mark.parametrize("before, now", [("{tmp}\\a", "{tmp}\\b"), (None, "{tmp}\\b"), ("{tmp}\\a", None)])
+def test_a_request_is_refused_when_local_app_data_changed(tmp_path, before, now):
+    body, game = Checkout(tmp_path, True)
+    two = FakeMcc(tmp_path / "two")
+    config = {"mccDir": two, "launchMode": "exe"}
+    if now:
+        config["localAppData"] = now.replace("{tmp}", str(tmp_path))
+    (game / "config.json").write_text(json.dumps(config), encoding="utf-8")
+    started = "$null" if before is None else Quote(before.replace("{tmp}", str(tmp_path)))
+    body = f"$mccDir = {Quote(two)}\n$localAppData = {started}\n" + body + "$result = (Get-RequestConfig).mccDir"
+    assert "localAppData of build\\game\\config.json changed" in Run(tmp_path, body)["error"]
+
+
+def test_the_loop_passes_the_settings_of_the_request_to_what_uses_them():
+    with open(WATCHER, encoding="utf-8") as file:
+        text = file.read()
+    loop = text[text.index("while ($true)"):]
+    calls = re.findall(r"\b(Sync-Presets|Start-Python|Start-Mcc)\b([^)\n}]*)", loop)
+    assert {name for name, _ in calls} == {"Sync-Presets", "Start-Python", "Start-Mcc"}
+    assert all("$config" in arguments for _, arguments in calls), calls
+    assert "$localAppData = $config.localAppData" in text[:text.index("while ($true)")]
+
+
+def test_the_instance_folder_is_prepared_before_a_request_uses_it():
+    with open(WATCHER, encoding="utf-8") as file:
+        text = file.read()
+    step = "if ($req.kind -in 'deploy', 'launch', 'python') { Initialize-ArtemisFolder $config $env:LOCALAPPDATA }"
+    assert 0 < text.index("Assert-Free }") < text.index(step) < text.index("switch ($req.kind)")
+    assert "Join-Path $env:LOCALAPPDATA 'Artemis" not in text

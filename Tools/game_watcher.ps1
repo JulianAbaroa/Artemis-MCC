@@ -3,17 +3,24 @@
 # Start it with Tools\game_watcher.bat and leave the window open while working with Claude. It does nothing to MCC on its own.
 # Exchange folder build\game\ (gitignored):
 #   request.json  {id, kind: deploy|launch|kill|status|info|presets|python, launch: bool, script, args}   written by game.py
-#   python\<id>.json/.out/.err  run of a script of Agent\ with the venv Agent\.venv (kind python, DA0137): state, stdout, stderr
+#   python\<id>.json/.out/.err  run of a script of Agent\ with the venv Agent\.venv, or config 'python' (kind python, DA0137): state,
+#                 stdout, stderr. The script gets ARTEMIS_MCC_PID, the MCC of this watcher, when it runs
 #   result.json   {id, ok, message}                                     answer to the last request
 #   watcher.json  {heartbeat, mccRunning, pid, launchedAt, artemisLoaded, crashes, mccDir,   refreshed every second
 #                 watcherPid, watcherStarted}
 #   Artemis.txt   copy of the Artemis log (next to the DLL in Binaries\Win64), refreshed when it changes
 #   crashes\<time>\   Artemis log, MCC crash files and state.json of a run that ended without a kill request and without the
 #                     clean stop of Artemis at the end of its log (a close by hand is not saved)
-#   config.json   optional overrides: {mccDir, launchMode: steam|exe, launchUrl}. A file that does not parse is an error. A git
-#                 worktree needs mccDir (its own MCC instance) and launchMode exe. mccDir is the real path: no junction or subst.
+#   config.json   optional overrides: {mccDir, launchMode: steam|exe, launchUrl, localAppData, python}. A file that does not parse is
+#                 an error. A git worktree needs mccDir (its own MCC instance) and launchMode exe. mccDir is the real path: no junction
+#                 or subst.
+#     localAppData  absolute folder that replaces LOCALAPPDATA for the MCC and the scripts started here (exe mode only), so the instance
+#                 has its own <localAppData>\Artemis. The match configs of the user are copied there once, before the first run. It starts
+#                 with a drive letter and goes through no junction, link or subst. A change needs a restart of the watcher.
+#     python      absolute path of a python.exe used instead of Agent\.venv; nothing is installed in it.
 # Only the MCC whose exe is in mccDir is seen, closed or watched; an mccDir used by another running watcher is left alone (O.1).
-# Files are only overwritten, never deleted (except a venv whose numpy install failed, so the next Python version can be tried).
+# Files are only overwritten, except: a venv whose numpy install failed is deleted (the next Python version is tried), Sync-Presets
+# deletes the .txt of its target that are no longer compiled, and an interrupted copy of the match configs (MatchConfigs.copying) is redone.
 $ErrorActionPreference = 'Stop'
 $lib = Join-Path $PSScriptRoot 'game_watcher_lib.ps1'
 . $lib
@@ -63,20 +70,24 @@ function Get-Config
     return Resolve-Config $config $isWorktree $steamDir
 }
 
-# Settings of a request: mccDir is fixed for the life of the watcher.
+# Settings of a request: mccDir and localAppData are fixed for the life of the watcher.
 function Get-RequestConfig
 {
     $config = Get-Config
     if (-not (Test-SameFolder $config.mccDir $mccDir)) { throw "mccDir of build\game\config.json is now $($config.mccDir): restart the game watcher" }
+    $same = if ($config.localAppData -and $localAppData) { Test-SameFolder $config.localAppData $localAppData }
+        else { -not $config.localAppData -and -not $localAppData }
+    if (-not $same) { throw 'localAppData of build\game\config.json changed: restart the game watcher' }
     return $config
 }
 
 # Copies the compiled presets (build\game\presets, written by Tools\presets.py) to the storage folder of Artemis, where the DLL reads them (Q97).
-function Sync-Presets
+function Sync-Presets($config)
 {
+    if ($null -eq $config) { throw 'no settings: the presets have no target folder' }
     $source = Join-Path $game 'presets'
     if (-not (Test-Path $source)) { return 'no compiled presets' }
-    $target = Join-Path $env:LOCALAPPDATA 'Artemis\Presets'
+    $target = Join-Path (Get-ArtemisFolder $config $env:LOCALAPPDATA) 'Presets'
     New-Item -ItemType Directory -Force -Path $target | Out-Null
     Get-ChildItem $target -Filter '*.txt' -File | Where-Object { -not (Test-Path (Join-Path $source $_.Name)) } | Remove-Item -Force
     $files = @(Get-ChildItem $source -Filter '*.txt' -File)
@@ -109,16 +120,21 @@ function Get-Venv
 }
 
 # Starts a script of Agent\ with the venv. The loop writes python\<id>.json when it ends.
-function Start-Python($req)
+function Start-Python($req, $config)
 {
-    $python = Get-Venv
+    $python = if ($config.python) { Resolve-Python $config.python } else { Get-Venv }
     $dir = Join-Path $game 'python'
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $script = Join-Path $root $req.script
     if (-not (Test-Path $script)) { throw "script not found: $($req.script)" }
     $arguments = @('-u', "`"$script`"") + @($req.args | Where-Object { $_ -ne $null } | ForEach-Object { "`"$_`"" })
-    $process = Start-Process -FilePath $python -ArgumentList $arguments -WorkingDirectory $root -NoNewWindow -PassThru `
-        -RedirectStandardOutput (Join-Path $dir "$($req.id).out") -RedirectStandardError (Join-Path $dir "$($req.id).err")
+    $mcc = (Get-Mcc).Process
+    $variables = @{ ARTEMIS_MCC_PID = $(if ($mcc) { "$($mcc.Id)" } else { $null }) }
+    if ($config.localAppData) { $variables.LOCALAPPDATA = $config.localAppData }
+    $process = Invoke-WithEnvironment $variables {
+        Start-Process -FilePath $python -ArgumentList $arguments -WorkingDirectory $root -NoNewWindow -PassThru `
+            -RedirectStandardOutput (Join-Path $dir "$($req.id).out") -RedirectStandardError (Join-Path $dir "$($req.id).err")
+    }
     # note: Reading Handle now keeps ExitCode readable after the process ends (Start-Process -PassThru).
     $null = $process.Handle
     $script:pythonRuns[$req.id] = $process
@@ -206,7 +222,9 @@ function Start-Mcc($config)
     {
         # Direct start: steam_appid.txt keeps the exe from restarting itself through Steam (Steam must be running).
         Set-Content -Path (Join-Path $mccDir 'steam_appid.txt') -Value $appId -NoNewline
-        Start-Process -FilePath (Join-Path $mccDir "$processName.exe") -WorkingDirectory $mccDir
+        $variables = @{}
+        if ($config.localAppData) { $variables.LOCALAPPDATA = $config.localAppData }
+        Invoke-WithEnvironment $variables { Start-Process -FilePath (Join-Path $mccDir "$processName.exe") -WorkingDirectory $mccDir }
         return 'started exe'
     }
     $url = if ($config.launchUrl) { $config.launchUrl } else { "steam://launch/$appId/dialog" }
@@ -257,6 +275,7 @@ function Save-Crash
 try { $config = Get-Config }
 catch { Write-Host "[game_watcher] ERROR: $($_.Exception.Message)"; Read-Host 'Enter to close'; exit 1 }
 $mccDir = $config.mccDir
+$localAppData = $config.localAppData
 $killRequested = $true
 $launchedAt = $null
 $crashes = 0
@@ -324,6 +343,7 @@ while ($true)
         $config = Get-RequestConfig
         # Before anything that touches the MCC folder or closes MCC.
         if ($req.kind -in 'deploy', 'launch', 'kill') { Assert-Free }
+        if ($req.kind -in 'deploy', 'launch', 'python') { Initialize-ArtemisFolder $config $env:LOCALAPPDATA }
         switch ($req.kind)
         {
             'deploy'
@@ -337,20 +357,20 @@ while ($true)
                 # only when missing, in the format of SettingsService::SaveAppDataEnabled, so a choice made in Settings is kept.
                 $ini = Join-Path $mccDir 'config.ini'
                 if (-not (Test-Path $ini)) { Set-Content -Path $ini -Value "useAppData=1`n" -NoNewline; $message += '; config.ini restored' }
-                $message += '; dll copied; ' + (Sync-Presets)
+                $message += '; dll copied; ' + (Sync-Presets $config)
                 if ($req.launch) { $message += '; ' + (Start-Mcc $config) }
             }
             'launch' { $message = Start-Mcc $config }
             'kill' { $message = 'MCC ' + (Stop-Mcc) }
             'status' { $message = 'ok' }
-            'presets' { $message = Sync-Presets }
-            'python' { $message = Start-Python $req }
+            'presets' { $message = Sync-Presets $config }
+            'python' { $message = Start-Python $req $config }
             'info'
             {
-                # Settings of Artemis next to the DLL and the recorded match configs of the storage folder (%LOCALAPPDATA%\Artemis).
+                # Settings of Artemis next to the DLL and the recorded match configs of the storage folder of this instance.
                 $ini = Join-Path $mccDir 'config.ini'
                 $iniText = if (Test-Path $ini) { (Get-Content $ini -Raw).Trim() } else { 'missing' }
-                $library = Join-Path $env:LOCALAPPDATA 'Artemis\MatchConfigs'
+                $library = Join-Path (Get-ArtemisFolder $config $env:LOCALAPPDATA) 'MatchConfigs'
                 $configs = if (Test-Path $library) { (Get-ChildItem $library -File | ForEach-Object { $_.Name }) -join ', ' } else { 'folder missing' }
                 $benchFile = Join-Path $mccDir 'artemis_bench.txt'
                 $benchText = if (Test-Path $benchFile) { (Get-Content $benchFile -Raw).Trim() } else { 'missing' }
