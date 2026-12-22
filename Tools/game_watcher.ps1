@@ -5,37 +5,36 @@
 #   request.json  {id, kind: deploy|launch|kill|status|info|presets|python, launch: bool, script, args}   written by game.py
 #   python\<id>.json/.out/.err  run of a script of Agent\ with the venv Agent\.venv (kind python, DA0137): state, stdout, stderr
 #   result.json   {id, ok, message}                                     answer to the last request
-#   watcher.json  {heartbeat, mccRunning, pid, launchedAt, artemisLoaded, crashes, mccDir}   refreshed every second
+#   watcher.json  {heartbeat, mccRunning, pid, launchedAt, artemisLoaded, crashes, mccDir,   refreshed every second
+#                 watcherPid, watcherStarted}
 #   Artemis.txt   copy of the Artemis log (next to the DLL in Binaries\Win64), refreshed when it changes
 #   crashes\<time>\   Artemis log, MCC crash files and state.json of a run that ended without a kill request and without the
 #                     clean stop of Artemis at the end of its log (a close by hand is not saved)
-#   config.json   optional overrides: {mccDir, launchMode: steam|exe, launchUrl}
+#   config.json   optional overrides: {mccDir, launchMode: steam|exe, launchUrl}. A file that does not parse is an error. A git
+#                 worktree needs mccDir (its own MCC instance) and launchMode exe. mccDir is the real path: no junction or subst.
+# Only the MCC whose exe is in mccDir is seen, closed or watched; an mccDir used by another running watcher is left alone (O.1).
 # Files are only overwritten, never deleted (except a venv whose numpy install failed, so the next Python version can be tried).
 $ErrorActionPreference = 'Stop'
+$lib = Join-Path $PSScriptRoot 'game_watcher_lib.ps1'
+. $lib
 $root = Split-Path -Parent $PSScriptRoot
 $game = Join-Path $root 'build\game'
 New-Item -ItemType Directory -Force -Path $game | Out-Null
 $request = Join-Path $game 'request.json'
 $scriptTime = (Get-Item $PSCommandPath).LastWriteTime
+$libTime = (Get-Item $lib).LastWriteTime
 $processName = 'MCC-Win64-Shipping'
 $appId = '976730'
+$watcherStarted = [System.Diagnostics.Process]::GetCurrentProcess().StartTime.ToString('o')
 
 function Write-Json($name, $object)
 {
     $object | ConvertTo-Json -Compress -Depth 4 | Set-Content -Path (Join-Path $game $name) -Encoding UTF8
 }
 
-function Read-Config
+# Binaries\Win64 of the MCC of Steam, from the libraries listed in libraryfolders.vdf.
+function Find-SteamMccDir
 {
-    $path = Join-Path $game 'config.json'
-    if (Test-Path $path) { try { return Get-Content $path -Raw | ConvertFrom-Json } catch { } }
-    return [pscustomobject]@{}
-}
-
-# Binaries\Win64 of MCC: config.json, or the Steam libraries listed in libraryfolders.vdf.
-function Find-MccDir($config)
-{
-    if ($config.mccDir) { return $config.mccDir }
     $steam = (Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath
     if (-not $steam) { return $null }
     $libraries = @($steam)
@@ -46,10 +45,30 @@ function Find-MccDir($config)
     }
     foreach ($library in $libraries)
     {
-        $dir = Join-Path $library 'steamapps\common\Halo The Master Chief Collection\MCC\Binaries\Win64'
-        if (Test-Path $dir) { return $dir }
+        # Combine and not Join-Path, which throws for a library on a drive that is not connected. The exe tells the game from the leftovers of a
+        # library it was moved out of.
+        $dir = [IO.Path]::Combine($library, 'steamapps\common\Halo The Master Chief Collection\MCC\Binaries\Win64')
+        if (Test-Path -LiteralPath ([IO.Path]::Combine($dir, "$processName.exe"))) { return $dir }
     }
     return $null
+}
+
+# Settings of build\game\config.json, read again on every call.
+function Get-Config
+{
+    $config = Read-Config (Join-Path $game 'config.json')
+    # In a git worktree .git is a file, in the main checkout a folder.
+    $isWorktree = Test-Path (Join-Path $root '.git') -PathType Leaf
+    $steamDir = if ($config.mccDir -and $config.launchMode -eq 'exe') { $null } else { Find-SteamMccDir }
+    return Resolve-Config $config $isWorktree $steamDir
+}
+
+# Settings of a request: mccDir is fixed for the life of the watcher.
+function Get-RequestConfig
+{
+    $config = Get-Config
+    if (-not (Test-SameFolder $config.mccDir $mccDir)) { throw "mccDir of build\game\config.json is now $($config.mccDir): restart the game watcher" }
+    return $config
 }
 
 # Copies the compiled presets (build\game\presets, written by Tools\presets.py) to the storage folder of Artemis, where the DLL reads them (Q97).
@@ -120,11 +139,46 @@ function Update-Python
     }
 }
 
-function Get-Mcc { return Get-Process -Name $processName -ErrorAction SilentlyContinue | Select-Object -First 1 }
+# The MCC of this watcher (Process, or $null) and the ids of the others (Select-Mcc). The only search by process name.
+function Get-Mcc
+{
+    $processes = @(Get-Process -Name $processName -ErrorAction SilentlyContinue | ForEach-Object {
+        $path = $_.Path
+        # .Path is null for a process Windows does not let us open: WMI may still give it.
+        if (-not $path) { $path = (Get-CimInstance Win32_Process -Filter "ProcessId=$($_.Id)" -ErrorAction SilentlyContinue).ExecutablePath }
+        [pscustomobject]@{ Id = $_.Id; Path = $path; StartTime = $_.StartTime; Source = $_ }
+    })
+    $found = Select-Mcc $processes $mccDir $script:mccIdentity
+    $script:mccIdentity = $found.Identity
+    if ($found.Process) { $found.Process = $found.Process.Source }
+    return $found
+}
+
+# Said by deploy, launch and kill: an MCC without a readable path may be in the way, and nothing is done to it. Never throws: it is
+# also said from the catch of the loop.
+function Get-UnknownNote
+{
+    try
+    {
+        $unknown = (Get-Mcc).Unknown
+        if ($unknown) { return "; MCC with an unreadable path left alone (pid $($unknown -join ', '))" }
+    }
+    catch { Write-Host "[game_watcher] ERROR: $($_.Exception.Message)" }
+    return ''
+}
+
+# Throws when another running watcher owns this MCC folder.
+function Assert-Free
+{
+    $benchFile = Join-Path $mccDir 'artemis_bench.txt'
+    $benchText = if (Test-Path $benchFile) { Get-Content $benchFile -Raw } else { '' }
+    $owner = Test-Owner $benchText $game
+    if ($owner) { throw "$mccDir is in use by the game watcher of $owner (running): close it or set another mccDir in build\game\config.json" }
+}
 
 function Stop-Mcc
 {
-    $process = Get-Mcc
+    $process = (Get-Mcc).Process
     if (-not $process) { return 'not running' }
     $script:killRequested = $true
     $process.CloseMainWindow() | Out-Null
@@ -141,15 +195,14 @@ function Write-BenchFile { Set-Content -Path (Join-Path $mccDir 'artemis_bench.t
 
 function Start-Mcc($config)
 {
-    if (Get-Mcc) { return 'already running' }
+    if ((Get-Mcc).Process) { return 'already running' }
     # The files of Artemis are removed from Binaries\Win64 by hand to play online with EAC on (user, 2026-12-04): MCC would start
     # without Artemis and the bench would stay STALE, so launch refuses.
     if (-not (Test-Path (Join-Path $mccDir 'wtsapi32.dll'))) { throw 'wtsapi32.dll is not next to MCC (removed to play with EAC?): use deploy --launch' }
     Write-BenchFile
     $script:killRequested = $false
     $script:launchedAt = Get-Date
-    $mode = if ($config.launchMode) { $config.launchMode } else { 'steam' }
-    if ($mode -eq 'exe')
+    if ($config.launchMode -eq 'exe')
     {
         # Direct start: steam_appid.txt keeps the exe from restarting itself through Steam (Steam must be running).
         Set-Content -Path (Join-Path $mccDir 'steam_appid.txt') -Value $appId -NoNewline
@@ -201,17 +254,19 @@ function Save-Crash
     Write-Host "[game_watcher] $(Get-Date -Format HH:mm:ss) MCC ended without a kill request: saved crashes\$stamp ($($copied.Count) files)"
 }
 
-$config = Read-Config
-$mccDir = Find-MccDir $config
-if (-not $mccDir) { Write-Host '[game_watcher] ERROR: MCC Binaries\Win64 not found. Put {"mccDir": "..."} in build\game\config.json.'; Read-Host 'Enter to close'; exit 1 }
+try { $config = Get-Config }
+catch { Write-Host "[game_watcher] ERROR: $($_.Exception.Message)"; Read-Host 'Enter to close'; exit 1 }
+$mccDir = $config.mccDir
 $killRequested = $true
 $launchedAt = $null
 $crashes = 0
 $lastCrash = $null
-$wasRunning = [bool](Get-Mcc)
+$mccIdentity = $null
+$wasRunning = [bool](Get-Mcc).Process
 $logTime = $null
 $beat = 0
 $pythonRuns = @{}
+$libMissing = 0
 $last = $null
 if (Test-Path $request) { try { $last = (Get-Content $request -Raw | ConvertFrom-Json).id } catch { } }
 Write-Host "[game_watcher] MCC: $mccDir"
@@ -220,16 +275,24 @@ Write-Host "[game_watcher] Watching $game. Leave this window open. Ctrl+C to sto
 while ($true)
 {
     Start-Sleep -Milliseconds 500
-    if ((Get-Item $PSCommandPath).LastWriteTime -ne $scriptTime)
+    # A merge or an editor may remove a script for a moment while it writes it.
+    $scriptNow = Get-Item $PSCommandPath -ErrorAction SilentlyContinue
+    $libNow = Get-Item $lib -ErrorAction SilentlyContinue
+    # A lib that stays away (a checkout from before it) is a change of the script: the reload decides.
+    $libMissing = if ($libNow) { 0 } else { $libMissing + 1 }
+    if (-not $scriptNow -or ($libMissing -gt 0 -and $libMissing -lt 20)) { continue }
+    if ($scriptNow.LastWriteTime -ne $scriptTime -or $libNow.LastWriteTime -ne $libTime)
     {
         Write-Host '[game_watcher] Script changed: reloading.'
         & powershell -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath
         exit
     }
+    # The catch answers the request of this iteration only, never a finished one.
+    $req = $null
     try
     {
-        $process = Get-Mcc
-        if ($wasRunning -and -not $process -and -not $killRequested)
+        $process = (Get-Mcc).Process
+        if (Test-Crash $wasRunning $process $killRequested)
         {
             if (Test-CleanExit) { Write-Host "[game_watcher] $(Get-Date -Format HH:mm:ss) MCC closed cleanly (not by the watcher)" }
             else { Save-Crash }
@@ -248,16 +311,19 @@ while ($true)
         {
             $loaded = [bool]($process -and $launchedAt -and $logTime -and $logTime -ge $launchedAt)
             Write-Json 'watcher.json' @{ heartbeat = (Get-Date).ToString('o'); mccRunning = [bool]$process; pid = $(if ($process) { $process.Id } else { 0 });
-                launchedAt = "$launchedAt"; artemisLoaded = $loaded; crashes = $crashes; lastCrash = $lastCrash; mccDir = $mccDir }
+                launchedAt = "$launchedAt"; artemisLoaded = $loaded; crashes = $crashes; lastCrash = $lastCrash; mccDir = $mccDir;
+                watcherPid = $PID; watcherStarted = $watcherStarted }
         }
 
         if (-not (Test-Path $request)) { continue }
         $req = Get-Content $request -Raw | ConvertFrom-Json
         if (-not $req.id -or $req.id -eq $last) { continue }
         $last = $req.id
-        $config = Read-Config
         Write-Host "[game_watcher] $(Get-Date -Format HH:mm:ss) $($req.kind) ($($req.id))"
         $message = ''
+        $config = Get-RequestConfig
+        # Before anything that touches the MCC folder or closes MCC.
+        if ($req.kind -in 'deploy', 'launch', 'kill') { Assert-Free }
         switch ($req.kind)
         {
             'deploy'
@@ -294,12 +360,18 @@ while ($true)
             }
             default { throw "unknown request kind '$($req.kind)'" }
         }
+        if ($req.kind -in 'deploy', 'launch', 'kill') { $message += Get-UnknownNote }
         Write-Json 'result.json' @{ id = $req.id; ok = $true; message = $message }
         Write-Host "[game_watcher] $message"
     }
     catch
     {
         Write-Host "[game_watcher] ERROR: $($_.Exception.Message)"
-        if ($req -and $req.id) { Write-Json 'result.json' @{ id = $req.id; ok = $false; message = $_.Exception.Message } }
+        if ($req -and $req.id)
+        {
+            $message = $_.Exception.Message
+            if ($req.kind -in 'deploy', 'launch', 'kill') { $message += Get-UnknownNote }
+            Write-Json 'result.json' @{ id = $req.id; ok = $false; message = $message }
+        }
     }
 }
