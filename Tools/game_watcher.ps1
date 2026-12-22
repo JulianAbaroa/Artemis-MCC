@@ -4,7 +4,7 @@
 # Exchange folder build\game\ (gitignored):
 #   request.json  {id, kind: deploy|launch|kill|status|info|presets|python, launch: bool, script, args}   written by game.py
 #   python\<id>.json/.out/.err  run of a script of Agent\ with the venv Agent\.venv, or config 'python' (kind python, DA0137): state,
-#                 stdout, stderr. The script gets ARTEMIS_MCC_PID, the MCC of this watcher, when it runs
+#                 stdout, stderr. The script gets ARTEMIS_MCC_PID, the MCC of this watcher (0: not running)
 #   result.json   {id, ok, message}                                     answer to the last request
 #   watcher.json  {heartbeat, mccRunning, pid, launchedAt, artemisLoaded, crashes, mccDir,   refreshed every second
 #                 watcherPid, watcherStarted}
@@ -130,7 +130,8 @@ function Start-Python($req, $config)
     if (-not (Test-Path $script)) { throw "script not found: $($req.script)" }
     $arguments = @('-u', "`"$script`"") + @($req.args | Where-Object { $_ -ne $null } | ForEach-Object { "`"$_`"" })
     $mcc = (Get-Mcc).Process
-    $variables = @{ ARTEMIS_MCC_PID = $(if ($mcc) { "$($mcc.Id)" } else { $null }) }
+    # 0 and not removed when it is closed: without a pid the script would take the only MCC open, which is the one of another checkout.
+    $variables = @{ ARTEMIS_MCC_PID = $(if ($mcc) { "$($mcc.Id)" } else { '0' }) }
     if ($config.localAppData) { $variables.LOCALAPPDATA = $config.localAppData }
     $process = Invoke-WithEnvironment $variables {
         Start-Process -FilePath $python -ArgumentList $arguments -WorkingDirectory $root -NoNewWindow -PassThru `

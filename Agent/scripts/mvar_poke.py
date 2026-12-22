@@ -9,9 +9,11 @@ O = *(tls+0x48) + 0x110F0; a recorded config (<LOCALAPPDATA>/Artemis/MatchConfig
     mvar_poke.py diff CONFIG [NAME]      fields that differ between the config and R (or the snap NAME)
     mvar_poke.py load CONFIG [--r-only]  writes the map variant of CONFIG into R (and O unless --r-only); refuses another map id
     mvar_poke.py loadatend CONFIG [SECONDS]  waits (default 160 s) until the round state gee+0xD8 leaves the in-round value, then load
+
+--pid N (or ARTEMIS_MCC_PID) chooses the MCC when several are open.
 """
 import glob, os, struct, sys, time
-from variant_poke import Proc, find_pid, tls_index, thread_contexts
+from variant_poke import Proc, find_pid, take_pid, tls_index, thread_contexts
 
 MV_SIZE = 0xD9BC
 CFG_SIZE = 0x2BF30
@@ -56,9 +58,7 @@ def fields(a, b):
     print(f"  placements in use {len(pa)} vs {len(pb)}")
 
 def resolve():
-    pid = find_pid()
-    if not pid: raise SystemExit("MCC not running")
-    p = Proc(pid); idx = tls_index(p)
+    p = Proc(find_pid()); idx = tls_index(p)
     for tid, tls in thread_contexts(p, idx):
         try:
             gg = p.u64(tls + 0x48); mode = p.read(gg + 0x10, 1)[0]; blk = p.u64(tls + 0x290)
@@ -107,4 +107,4 @@ def main(a):
     else: print(__doc__)
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    main(take_pid(sys.argv[1:]))

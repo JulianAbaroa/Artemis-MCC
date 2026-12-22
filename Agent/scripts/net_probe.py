@@ -7,6 +7,8 @@ Standalone (ctypes, no Artemis code, nothing written): copy it with variant_poke
 
     net_probe.py SECONDS [MAXWORDS]   samples every player's unit for SECONDS; prints per player the travel, the distinct aim
                                       vectors and the unit words (4 bytes, offset hex) that changed, up to MAXWORDS (default 60)
+
+--pid N (or ARTEMIS_MCC_PID) chooses the MCC when several are open.
 """
 import math
 import os
@@ -15,16 +17,13 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from variant_poke import Proc, find_pid, thread_contexts, tls_index  # noqa: E402
+from variant_poke import Proc, find_pid, take_pid, thread_contexts, tls_index  # noqa: E402
 
 UNIT_BYTES = 0x700
 
 
 def resolve():
-    pid = find_pid()
-    if not pid:
-        raise SystemExit("MCC not running")
-    p = Proc(pid)
+    p = Proc(find_pid())
     idx = tls_index(p)
     for _, tls in thread_contexts(p, idx):
         try:
@@ -135,6 +134,7 @@ def main(seconds, maxwords):
 
 
 if __name__ == "__main__":
+    sys.argv[1:] = take_pid(sys.argv[1:])
     if len(sys.argv) < 2:
         raise SystemExit(__doc__)
     main(float(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 60)

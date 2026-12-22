@@ -290,7 +290,7 @@ def Main(argv=None):
                 return 1
             state = None
             if args.traits:
-                p, V, pl, tid, mode = vp.resolve()
+                p, V, pl, tid, mode = vp.resolve(bridge.pid)
                 state = (p, V, pl, driver.handle & 0xFFFF)
                 original = (p.read(V + TRAITS_BASE + TRAIT_GRAVITY, 1)[0], struct.unpack("<i", p.read(V + TRAITS_BASE + TRAIT_JUMP, 4))[0])
                 Say(f"base traits of the variant before: gravity {original[0]} jump {original[1]}")

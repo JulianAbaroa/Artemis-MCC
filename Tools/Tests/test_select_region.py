@@ -71,6 +71,9 @@ def test_a_bad_variable_is_an_error(monkeypatch, bridge):
     monkeypatch.setenv("ARTEMIS_MCC_PID", "30")
     with pytest.raises(bridge.BridgeError, match=r"pid 30 \(from ARTEMIS_MCC_PID\)"):
         bridge.select_region()
+    monkeypatch.setenv("ARTEMIS_MCC_PID", "0")
+    with pytest.raises(bridge.BridgeError, match="MCC of the game watcher is not running"):
+        bridge.select_region()
     monkeypatch.setenv("ARTEMIS_MCC_PID", "mcc")
     with pytest.raises(bridge.BridgeError, match="ARTEMIS_MCC_PID is not a number"):
         bridge.select_region()

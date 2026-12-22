@@ -121,6 +121,8 @@ def select_region(pid: int = None) -> int:
                 pid = int(text)
             except ValueError:
                 raise BridgeError(f"{source} is not a number: {text!r}") from None
+    if pid == 0:
+        raise BridgeError("no open region: the MCC of the game watcher is not running (ARTEMIS_MCC_PID is 0)")
     if pid is not None:
         if not region_exists(pid):
             raise BridgeError(f"no open region of pid {pid} (from {source})")

@@ -516,7 +516,7 @@ def test_a_script_gets_the_instance_and_the_pid_of_its_mcc(tmp_path, mcc, local)
             "$result = @($env:LOCALAPPDATA, $env:ARTEMIS_MCC_PID)")
     assert Run(tmp_path, body) == [str(tmp_path / "real"), "999"]
     seen = (tmp_path / "game" / "python" / "r.out").read_text().split("\n")
-    assert seen[:2] == [str(tmp_path / ("local" if local else "real")), str(mcc)]
+    assert seen[:2] == [str(tmp_path / ("local" if local else "real")), str(mcc or 0)]
 
 
 def test_the_environment_is_put_back_when_a_script_does_not_start(tmp_path):
