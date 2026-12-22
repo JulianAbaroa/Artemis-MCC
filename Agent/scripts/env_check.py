@@ -33,6 +33,9 @@ when the sides swap between rounds); without --policy2 everybody plays --policy.
 A .pt whose observation or action sizes differ from the environment's (other profile or observation) is FAIL, exit 1, with both sizes.
 The observation version (RT1b, ctf.OBS_V1 / OBS_V2) is chosen from the input size of the .pt (v1 or v2 for the profile; FAIL if it is neither, or if the
 two policies disagree) and can be forced with --obs-version; seek and random play v2 unless forced. u2300 (hitoa_noche) is a v1 policy.
+--cover-rays (v2 only) hides the rays from the policies, to see whether they are used: "open" says that nothing is around (the rays parallel to the floor and
+the two probes at 1.0, what an open field gives; the down and up rays stay real), "shuffled" gives the 16 rays of a random earlier decision (real values,
+that say nothing of now). Only what the policy reads changes, not the game or the summary.
 Defaults match train_stage0 (CtfConfig defaults): period 5, latency 5, turn limit 0.1, profile stage0; they differ in --max-seconds (90 here, 60 there),
 scale (0 here, 10 there) and --sparse (off here, on there unless --no-sparse).
 Example, the video at x1 of the policy of hour 0 against the one of update 2300, greedy, until stopped:
@@ -55,8 +58,8 @@ import numpy as np  # noqa: E402
 
 from artemis.bridge import CONTROL_STATES, Bridge, discover  # noqa: E402
 from artemis.env import PROFILES, ActionNvec, CtfConfig, CtfEnv  # noqa: E402
-from artemis.env.ctf import (ACTION_AT, CARRIES_AT, ENEMY_FLAG_AT, GRAB_OBJECTIVE_AT, MOVE_NVEC, OBS_VERSIONS, OWN_STAND_AT,  # noqa: E402
-                             YAW_STEPS, ObsSize)
+from artemis.env.ctf import (ACTION_AT, CARRIES_AT, ENEMY_FLAG_AT, GRAB_OBJECTIVE_AT, MOVE_NVEC, OBS_V2, OBS_VERSIONS, OWN_STAND_AT,  # noqa: E402
+                             RAYS_OFFSET, RAYS_SIZE, YAW_STEPS, ObsSize)
 from artemis.timeline import join_decisions, timeline_lines  # noqa: E402
 from artemis.training import load_list  # noqa: E402
 
@@ -143,6 +146,36 @@ def Learned(policy, greedy):
             actions = policy.greedy(tensor) if greedy else policy.act(tensor)[0]
         return actions[0].numpy()
     return Act
+
+
+LEVEL_RAYS = (0, 1, 2, 3, 4, 5, 6, 7, 14, 15)  # The rows of Rays.xml parallel to the floor: 8 horizontal rays and the 2 probes.
+COVER_MODES = ("none", "open", "shuffled")
+
+
+class RayCover:
+    """--cover-rays: gives the policy an observation whose rays say nothing of where it is. Keeps up to size earlier rows for "shuffled"."""
+    def __init__(self, mode, nvec, seed=0, size=4096):
+        self.mode, self.size, self.rows = mode, size, []
+        self.start = ACTION_AT + int(sum(nvec)) + RAYS_OFFSET
+        self.rng = np.random.default_rng(seed)
+
+    def __call__(self, obs):
+        """The observation to play: the same array with "none", else a copy (the environment owns the original)."""
+        if self.mode == "none":
+            return obs
+        covered = np.array(obs, copy=True)
+        rays = covered[self.start:self.start + RAYS_SIZE]
+        if self.mode == "open":
+            rays[list(LEVEL_RAYS)] = 1.0
+            return covered
+        real = rays.copy()
+        if self.rows:
+            rays[:] = self.rows[self.rng.integers(len(self.rows))]
+        if len(self.rows) < self.size:
+            self.rows.append(real)
+        else:
+            self.rows[self.rng.integers(self.size)] = real
+        return covered
 
 
 def MakePolicy(name, config, hidden, greedy):
@@ -266,7 +299,8 @@ def SummaryJson(summary, args, result, interrupted, failures):
         return value
     return Safe({"summary": summary, "result": result, "interrupted": interrupted, "failures": failures[:5],
                  "args": {"policy": args.policy, "policy2": args.policy2, "episodes": args.episodes, "scale": args.scale,
-                          "max_seconds": args.max_seconds, "greedy": args.greedy, "sparse": args.sparse}})
+                          "max_seconds": args.max_seconds, "greedy": args.greedy, "sparse": args.sparse,
+                          "cover_rays": getattr(args, "cover_rays", "none")}})
 
 
 def Percentile(values, p):
@@ -316,6 +350,7 @@ def Main():
     parser.add_argument("--turn-limit", type=float, default=0.1)
     parser.add_argument("--profile", choices=sorted(PROFILES), default="stage0", help="input profile of the policy (Diseno/22 5.3)")
     parser.add_argument("--obs-version", type=int, choices=OBS_VERSIONS, help="observation version (default: the one of the .pt, else the newest)")
+    parser.add_argument("--cover-rays", choices=COVER_MODES, default="none", help="hide the rays from the policies (v2): open field or shuffled in time")
     parser.add_argument("--sparse", action="store_true", help="ask Artemis for its pipeline only on decisions (default: every tick)")
     parser.add_argument("--list", help="training list (Data/Training/<name>.json): every episode starts with its next setup")
     parser.add_argument("--period", type=int, default=5, help="ticks between decisions (N)")
@@ -354,6 +389,10 @@ def Main():
     except (ValueError, OSError, ImportError) as error:
         print(f"FAIL {error}")
         return 1
+    if args.cover_rays != "none" and config.obs_version != OBS_V2:
+        print("FAIL --cover-rays needs the observation v2: v1 has no rays")
+        return 1
+    cover = RayCover(args.cover_rays, ActionNvec(args.profile))
     rng = np.random.default_rng(0)
     is_interrupted = False
     failures = []
@@ -391,7 +430,7 @@ def Main():
                 grabbing = {h: 0 for h in env.agents}
                 while ending is None:
                     decided = time.perf_counter_ns()
-                    actions = {h: policy_set[names[h]][0](o, config, rng) for h, o in observations.items()}
+                    actions = {h: policy_set[names[h]][0](cover(o), config, rng) for h, o in observations.items()}
                     if args.timing:
                         policy_ns.append(time.perf_counter_ns() - decided)
                     observations, rewards, terminated, truncated, infos = env.step(actions)

@@ -1928,6 +1928,32 @@ def test_init_from_v1_gives_the_same_output_whatever_the_new_columns_say_when_th
         assert torch.equal(old.body(first), new.body(torch.cat((first, tail), dim=1)))
 
 
+def test_env_check_covers_the_rays_without_touching_the_observation(ctf):
+    module = EnvCheck(ctf)
+    nvec = module.ActionNvec("stage0")
+    start = module.ACTION_AT + sum(nvec) + module.RAYS_OFFSET
+    obs = np.linspace(0.1, 0.9, module.ObsSize(nvec, module.OBS_V2), dtype=np.float32)
+    original = obs.copy()
+    outside = np.r_[0:start, start + module.RAYS_SIZE:len(obs)]
+
+    assert module.RayCover("none", nvec)(obs) is obs
+
+    opened = module.RayCover("open", nvec)(obs)
+    level = [start + ray for ray in module.LEVEL_RAYS]
+    kept = [start + ray for ray in range(module.RAYS_SIZE) if ray not in module.LEVEL_RAYS]
+    assert (opened[level] == 1.0).all()
+    assert (opened[kept] == original[kept]).all() and (opened[outside] == original[outside]).all()
+
+    cover = module.RayCover("shuffled", nvec)
+    cover(obs)
+    other = obs.copy()
+    other[start:start + module.RAYS_SIZE] = 0.5
+    shuffled = cover(other)
+    assert (shuffled[start:start + module.RAYS_SIZE] == original[start:start + module.RAYS_SIZE]).all()
+    assert (shuffled[outside] == original[outside]).all()
+    assert (obs == original).all()
+
+
 def test_env_check_picks_the_obs_version_from_the_size_of_the_policy(ctf, tmp_path):
     torch = pytest.importorskip("torch")
     ppo_module = importlib.import_module("artemis.train.ppo")
