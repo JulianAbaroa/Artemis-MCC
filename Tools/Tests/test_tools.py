@@ -11,6 +11,8 @@ import re
 import subprocess
 import sys
 
+import pytest
+
 TOOLS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROOT = os.path.dirname(TOOLS)
 BASELINE = os.path.join(TOOLS, "check_rules_baseline.txt")
@@ -95,6 +97,26 @@ def test_evaluate_nonzero_exit_with_failures_is_1():
     assert code == 1
     code, _ = TestTool.Evaluate(Data(Case("A", failed=True)), 0)
     assert code == 1
+
+
+MAIN_CHECKOUT = "C:\\repos\\Artemis-MCC"
+WORKTREE = MAIN_CHECKOUT + "\\Artemis-MCC\\line-m"
+
+
+@pytest.mark.parametrize("root, checkout", [(MAIN_CHECKOUT, MAIN_CHECKOUT), (WORKTREE, WORKTREE), ("D:\\clone", "D:\\clone"),
+                                            ("/home/user/mnt/Artemis-MCC", MAIN_CHECKOUT), ("/home/user/mnt/Artemis-MCC", WORKTREE)])
+def test_relative_drops_the_checkout(monkeypatch, root, checkout):
+    monkeypatch.setattr(TestTool.build, "ROOT", root)
+    for origin in (checkout, checkout.lower(), checkout.replace("\\", "/")):
+        assert TestTool.build.Relative(origin + "\\Artemis\\8_Mod\\Mod\\a.cpp") == "8_Mod/Mod/a.cpp"
+        assert TestTool.build.Relative(origin + "\\Tools\\build.py") == "Tools/build.py"
+
+
+def test_relative_keeps_the_paths_of_git_and_of_other_folders():
+    assert TestTool.build.Relative("Artemis/8_Mod/Mod/a.cpp") == "8_Mod/Mod/a.cpp"
+    assert TestTool.build.Relative("Tools/build.py") == "Tools/build.py"
+    assert TestTool.build.Relative("C:\\VC\\include\\vector") == "C:/VC/include/vector"
+    assert TestTool.build.Relative("LINK") == "LINK"
 
 
 def test_update_baseline_with_files_is_rejected():
