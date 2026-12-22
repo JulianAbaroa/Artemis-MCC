@@ -85,6 +85,7 @@
     <Compile Include="Agent\artemis\web\server.py" />
     <Compile Include="Agent\artemis\env\__init__.py" />
     <Compile Include="Agent\artemis\env\ctf.py" />
+    <Compile Include="Agent\artemis\env\stuck.py" />
     <Compile Include="Agent\artemis\theater\__init__.py" />
     <Compile Include="Agent\artemis\theater\index.py" />
     <Compile Include="Agent\artemis\train\__init__.py" />
@@ -143,6 +144,7 @@
     <Compile Include="Tools\Tests\test_tools.py" />
     <Compile Include="Tools\Tests\test_training.py" />
     <Compile Include="Tools\Tests\test_path_field.py" />
+    <Compile Include="Tools\Tests\test_stuck.py" />
     <Compile Include="Tools\Tests\test_web.py" />
   </ItemGroup>
   <ItemGroup>

@@ -29,6 +29,7 @@ from ..bridge_layout import NOT_LOCAL, BridgeInteractionKind, BridgePhase, Bridg
 from ..ray_pattern import RAY_COUNT, RAY_RANGES
 from ..match_setup import MatchSetup, is_relative_roster, resolve_roster
 from ..training import path_field
+from .stuck import StuckWatch
 from ..semantic import Event, FlagState
 from ..timeline import need_marks, tick_marks
 
@@ -125,6 +126,10 @@ class CtfConfig:
     # scenario), so take_control checks IsSparse and raises RuntimeError when it was not granted (P.3 B): measuring without noticing is out.
     sparse: bool = False
     max_seconds: float = 120.0
+    # Cuts the round (truncated, like max_seconds) when every agent stayed stuck_seconds of game time inside a box of diagonal stuck_radius wu
+    # (StuckWatch, D492). 0 = off.
+    stuck_seconds: float = 0.0
+    stuck_radius: float = 3.0
     shaping: float = 1.0
     # The potential of the shaping walks around the walls of the map of the round when it has a PathField (Data/Training/PathFields).
     path_shaping: bool = True
@@ -168,7 +173,8 @@ class CtfEnv:
     """Stage 0 environment over one Artemis instance. reset() waits for the agents to spawn in a round; step() answers the current
     tick with the actions and returns what the next one says. Episode = one round: it ends with RoundEnd or GameOver
     (terminated, also when the time limit of the round runs out: the time left is in the observation) or is cut with
-    Bridge.end_round when the round clock of the Match reaches max_seconds (truncated), the cap of the environment. It is also truncated when
+    Bridge.end_round when the round clock of the Match reaches max_seconds (truncated), the cap of the environment, or when every agent is
+    stuck (config.stuck_seconds). It is also truncated when
     the match changes under it (match_id or a lower GameTick with no RoundEnd / GameOver in the step)."""
 
     def __init__(self, bridge: Bridge, config: CtfConfig = None, setups=None):
@@ -187,6 +193,13 @@ class CtfEnv:
         # PathField of the map variant asked for this round (Data/Training/PathFields), None = straight distances; cache by config name.
         self.path_field = None
         self._path_fields = {}
+        # Match config whose map variant the round plays, None until a setup names one. For the metrics.
+        self.map_name = None
+        # Why the last step truncated the episode: "time", "stuck" or "match"; None while it runs and when it terminated.
+        self.cut_reason = None
+        self.stuck = StuckWatch(self.config.stuck_seconds, self.config.stuck_radius)
+        # Feet of each agent (world x, y, z) in the last observation, None without a body.
+        self._feet = {}
         self.agents = []
         self.states = {}
         self.published = None
@@ -352,7 +365,8 @@ class CtfEnv:
             self.shaping = self.config.shaping if entry_shaping is None else float(entry_shaping)
         asked = MatchSetup.of(setup)
         if map is not None or asked.map is not None:
-            self.path_field = self._path_field_of(map if map is not None else asked.map)
+            self.map_name = (map if map is not None else asked.map) or None
+            self.path_field = self._path_field_of(self.map_name)
         asked = MatchSetup(preset if preset is not None else asked.preset, map if map is not None else asked.map,
                            roster if roster is not None else asked.roster)
         waited = 0.0
@@ -420,6 +434,8 @@ class CtfEnv:
             mask |= 1 << (handle & 0xFFFF)
         self.bridge.set_control(agents=mask)
         self.is_cut = False
+        self.cut_reason = None
+        self.stuck.reset()
         self._wait_views()
         self._reference = self._clock()
         observations = {}
@@ -548,8 +564,16 @@ class CtfEnv:
             state.phi = phi
         if c.timing:
             self.timings["observe"].append(time.perf_counter_ns() - started)
+        is_stuck = (self.stuck.update(self._reference[1], self._feet) and not is_round_over and not is_new_match and not is_timeout
+                    and not self.is_cut)
+        if is_stuck:
+            # As with the time cut, reset() waits for the next round past the RoundEnd.
+            self.bridge.end_round(wait=False)
+            self.is_cut = True
+            self.is_waiting_round = True
+        self.cut_reason = "match" if is_new_match else "time" if is_timeout else "stuck" if is_stuck else None
         terminated = {handle: is_round_over for handle in self.agents}
-        truncated = {handle: is_timeout or is_new_match for handle in self.agents}
+        truncated = {handle: is_timeout or is_new_match or is_stuck for handle in self.agents}
         self._observations = observations
         return observations, rewards, terminated, truncated, infos
 
@@ -561,6 +585,7 @@ class CtfEnv:
         self._late_events = self.events
         self.events = []
         self.is_waiting_round = True
+        self.cut_reason = "match"
         infos = {handle: {"events": [], "new_match": True} for handle in self.agents}
         return (dict(self._observations), {handle: 0.0 for handle in self.agents}, {handle: False for handle in self.agents},
                 {handle: True for handle in self.agents}, infos)
@@ -619,6 +644,9 @@ class CtfEnv:
                                 self.path_field)
         computed = (views["Head"]["IsComputed"] != 0).tolist()
         sides = views["Head"]["Side"].tolist()
+        bodies = (views["Head"]["HasBody"] != 0).tolist()
+        feet = views["Self"]["Feet"].tolist()
+        self._feet = {handle: tuple(feet[i]) if computed[i] and bodies[i] else None for i, handle in enumerate(self.agents)}
         potentials = phi.tolist()
         result = {}
         for i, handle in enumerate(self.agents):

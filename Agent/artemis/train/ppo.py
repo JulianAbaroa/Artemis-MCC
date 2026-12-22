@@ -181,6 +181,8 @@ class Ppo:
                                      "step": self.global_step, "episode": len(self.finished),
                                      "seconds": round(time.time() - self.episode_started, 2),
                                      "terminated": any(terminated.values()),
+                                     "map": getattr(self.env, "map_name", None),
+                                     "cut": getattr(self.env, "cut_reason", None),
                                      "agents": {str(h): {"return": round(r, 4), "events": self.episode_events.get(h, {}),
                                                          "took": Event.FlagTaken.name in self.episode_events.get(h, {}),
                                                          "captured": Event.FlagCaptured.name in self.episode_events.get(h, {})}

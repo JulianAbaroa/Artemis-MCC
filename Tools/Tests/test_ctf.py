@@ -344,6 +344,31 @@ def test_the_map_of_a_setup_picks_its_path_field_once(ctf, monkeypatch):
     assert off.path_field is None
 
 
+def test_a_round_whose_agents_are_stuck_is_cut_once_and_says_why(ctf):
+    frames = [Frame(ctf, game_tick=100 + 20 * i, action_tick=i + 1) for i in range(9)]
+    env = ctf.CtfEnv(FakeBridge(frames), ctf.CtfConfig(stuck_seconds=2.0, stuck_radius=3.0), FakeSetups({"map": "Map C1"}))
+    env.reset()
+    assert env.map_name == "Map C1" and env.cut_reason is None
+    for step in range(1, 9):
+        _, _, terminated, truncated, _ = env.step({P0: Nothing(ctf)})
+        if truncated[P0]:
+            break
+    # The first position is kept in the first step, so 2 s (6 more samples) end in step 7.
+    assert step == 7 and not terminated[P0]
+    assert env.cut_reason == "stuck" and env.is_waiting_round and env.bridge.round_ends == 2  # the setup and the cut
+
+
+def test_the_stuck_cut_is_off_by_default_and_an_agent_that_walks_is_not_cut(ctf):
+    still = [Frame(ctf, game_tick=100 + 20 * i, action_tick=i + 1) for i in range(12)]
+    walking = [Frame(ctf, game_tick=100 + 20 * i, action_tick=i + 1, agent_at=(5.0 + i, 0.0, 0.0)) for i in range(12)]
+    for frames, config in ((still, ctf.CtfConfig()), (walking, ctf.CtfConfig(stuck_seconds=2.0))):
+        env = ctf.CtfEnv(FakeBridge(frames), config)
+        env.reset()
+        for _ in range(11):
+            assert not env.step({P0: Nothing(ctf)})[3][P0]
+        assert env.cut_reason is None and env.bridge.round_ends == 0
+
+
 def test_own_flag_that_is_not_home_is_seen(ctf):
     env, obs = Reset(ctf, Frame(ctf, flags=(DROPPED, HOME)))
     assert obs[18] == 0.0

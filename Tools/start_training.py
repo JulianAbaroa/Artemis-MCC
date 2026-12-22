@@ -46,6 +46,7 @@ def Main():
     parser.add_argument("--init", help="policy.pt to start from (the night run starts from scratch: leave it out)")
     parser.add_argument("--list", help="training list passed to train_stage0 (Data/Training/<name>.json): map variants change between rounds")
     parser.add_argument("--plateau-updates", type=int, help="passed to train_stage0 (0 = off: runs that rotate maps, D391)")
+    parser.add_argument("--stuck-seconds", type=float, help="passed to train_stage0: cuts a round whose agents are all stuck this long (D492)")
     parser.add_argument("--start-timeout", type=float, default=300.0, help="seconds to wait for the first match to be Running")
     args = parser.parse_args()
     python = sys.executable
@@ -85,6 +86,8 @@ def Main():
         train += ["--list", args.list]
     if args.plateau_updates is not None:
         train += ["--plateau-updates", str(args.plateau_updates)]
+    if args.stuck_seconds is not None:
+        train += ["--stuck-seconds", str(args.stuck_seconds)]
     Window("Artemis hw " + args.name, hw)
     Window("Artemis train " + args.name, train)
     print(f"started: training '{args.name}' ({args.updates} updates, ~{args.updates * 10 / 3600:.1f} h at ~10 s per update)")

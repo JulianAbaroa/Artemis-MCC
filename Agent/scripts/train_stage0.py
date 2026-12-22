@@ -35,6 +35,9 @@ def Main():
     parser.add_argument("--steps", type=int, default=1024, help="decisions per agent per update")
     parser.add_argument("--scale", type=float, default=10.0)
     parser.add_argument("--max-seconds", type=float, default=60.0, help="game seconds before an episode is cut")
+    parser.add_argument("--stuck-seconds", type=float, default=0.0, help="game seconds every agent has to stay in the same place for the round to be "
+                        "cut (0 = off, D492)")
+    parser.add_argument("--stuck-radius", type=float, default=3.0, help="diagonal in wu of that place")
     parser.add_argument("--turn-limit", type=float, default=0.1)
     parser.add_argument("--profile", choices=sorted(PROFILES), default="stage0", help="input profile of the policy (Diseno/22 5.3)")
     parser.add_argument("--no-sparse", action="store_true", help="ask Artemis for its pipeline on every tick (default: only on decisions)")
@@ -67,7 +70,8 @@ def Main():
     Log(f"run {args.name}: {vars(args)}")
     setups = load_list(args.list, seed=args.seed) if args.list else None
     with Bridge(int(regions[0]["pid"])) as bridge:
-        env = CtfEnv(bridge, CtfConfig(scale=args.scale, max_seconds=args.max_seconds, turn_limit=args.turn_limit,
+        env = CtfEnv(bridge, CtfConfig(scale=args.scale, max_seconds=args.max_seconds, stuck_seconds=args.stuck_seconds,
+                                          stuck_radius=args.stuck_radius, turn_limit=args.turn_limit,
                                           sparse=not args.no_sparse, profile=args.profile, obs_version=OBS_V2,
                                           match_gap_timeout=args.idle_exit_seconds), setups)
         reset = env.reset
