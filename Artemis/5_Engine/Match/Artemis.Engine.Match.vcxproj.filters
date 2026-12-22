@@ -28,6 +28,12 @@
     <ClCompile Include="Hook\LifecycleUpdateDetour.ixx">
       <Filter>Hook</Filter>
     </ClCompile>
+    <ClCompile Include="Hook\LobbyProbeDetour.cpp">
+      <Filter>Hook</Filter>
+    </ClCompile>
+    <ClCompile Include="Hook\LobbyProbeDetour.ixx">
+      <Filter>Hook</Filter>
+    </ClCompile>
     <ClCompile Include="Engine.Match.Hook.ixx" />
     <ClCompile Include="Engine.Match.State.ixx" />
     <ClCompile Include="Engine.Match.System.ixx" />
@@ -49,6 +55,12 @@
     <ClCompile Include="State\MapVariantDecodeStore.ixx">
       <Filter>State</Filter>
     </ClCompile>
+    <ClCompile Include="System\LobbyProbeService.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="System\LobbyProbeService.ixx">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="System\MatchConfigService.cpp">
       <Filter>System</Filter>
     </ClCompile>
@@ -62,6 +74,9 @@
       <Filter>System</Filter>
     </ClCompile>
     <ClCompile Include="Type\Engine.Match.Type.ixx">
+      <Filter>Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Type\MatchLobbyProbe.ixx">
       <Filter>Type</Filter>
     </ClCompile>
   </ItemGroup>

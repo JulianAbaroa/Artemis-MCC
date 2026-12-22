@@ -59,6 +59,8 @@ namespace Engine::Match::Hook
 
         if (self != nullptr && manager != nullptr)
         {
+            if (self->m_LobbyProbeDetour.IsInstalled()) self->m_LobbyProbeDetour.Observe();
+
             if (self->m_MapVariantDecodeStore.HasRequest()) self->ServeMapVariantDecode();
 
             if (self->m_MatchConfigStore.IsLaunchRequested())

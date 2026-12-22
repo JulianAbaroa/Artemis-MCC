@@ -15,20 +15,24 @@ export namespace Engine::Match
     private:
         using MatchConfigStore = Engine::Match::State::MatchConfigStore;
         using MatchCycleStore = Engine::Match::State::MatchCycleStore;
+        using LobbyProbeService = Engine::Match::System::LobbyProbeService;
         using MapVariantCatalogService = Engine::Match::System::MapVariantCatalogService;
         using MapVariantDecodeStore = Engine::Match::State::MapVariantDecodeStore;
         using MatchConfigService = Engine::Match::System::MatchConfigService;
         using EngineInterfaceDetour = Engine::Match::Hook::EngineInterfaceDetour;
         using LifecycleUpdateDetour = Engine::Match::Hook::LifecycleUpdateDetour;
+        using LobbyProbeDetour = Engine::Match::Hook::LobbyProbeDetour;
 
     public:
         Layer(Services::Layer& service, Engine::Base::Layer& base) :
+            m_LobbyProbeService(service.m_SettingsStore, base.m_MemoryReaderService),
             m_MapVariantCatalogService(service.m_Log),
             m_MatchConfigService(service.m_Log, service.m_SettingsStore, m_MatchConfigStore),
             m_EngineInterfaceDetour(service.m_Log, base.m_AOBService, base.m_MemoryReaderService, m_MatchCycleStore, m_MatchConfigService,
                 base.m_MatchSetupService),
+            m_LobbyProbeDetour(service.m_Log, base.m_AOBService, m_LobbyProbeService),
             m_LifecycleUpdateDetour(service.m_Log, base.m_AOBService, base.m_MapVariantDecodeService, m_MapVariantDecodeStore,
-                m_MatchConfigStore, m_MatchCycleStore) {}
+                m_MatchConfigStore, m_MatchCycleStore, m_LobbyProbeDetour) {}
         ~Layer() = default;
 
         // Not copyable. Members hold references to each other.
@@ -41,11 +45,13 @@ export namespace Engine::Match
         MatchCycleStore m_MatchCycleStore{};
 
         // --- System ---
+        LobbyProbeService m_LobbyProbeService;
         MapVariantCatalogService m_MapVariantCatalogService;
         MatchConfigService m_MatchConfigService;
 
         // --- Hook ---
         EngineInterfaceDetour m_EngineInterfaceDetour;
+        LobbyProbeDetour m_LobbyProbeDetour;
         LifecycleUpdateDetour m_LifecycleUpdateDetour;
     };
 }

@@ -1,5 +1,7 @@
 export module Engine.Match.Hook:LifecycleUpdate;
 
+import :LobbyProbe;
+
 import Common.Log.System;
 import Engine.Base.Memory.System;
 import Engine.Base.MapVariant.System;
@@ -39,10 +41,11 @@ export namespace Engine::Match::Hook
 
     public:
         LifecycleUpdateDetour(Log& log, AOBService& aobService, MapVariantDecodeService& mapVariantDecodeService,
-            MapVariantDecodeStore& mapVariantDecodeStore, MatchConfigStore& matchConfigStore, MatchCycleStore& matchCycleStore) :
+            MapVariantDecodeStore& mapVariantDecodeStore, MatchConfigStore& matchConfigStore, MatchCycleStore& matchCycleStore,
+            LobbyProbeDetour& lobbyProbeDetour) :
             m_Log(log), m_AOBService(aobService), m_MapVariantDecodeService(mapVariantDecodeService),
             m_MapVariantDecodeStore(mapVariantDecodeStore), m_MatchConfigStore(matchConfigStore),
-            m_MatchCycleStore(matchCycleStore) {}
+            m_MatchCycleStore(matchCycleStore), m_LobbyProbeDetour(lobbyProbeDetour) {}
         ~LifecycleUpdateDetour() = default;
 
         LifecycleUpdateDetour(const LifecycleUpdateDetour&) = delete;
@@ -64,6 +67,7 @@ export namespace Engine::Match::Hook
         MapVariantDecodeStore& m_MapVariantDecodeStore;
         MatchConfigStore& m_MatchConfigStore;
         MatchCycleStore& m_MatchCycleStore;
+        LobbyProbeDetour& m_LobbyProbeDetour;
 
         static inline LifecycleUpdateDetour* s_Instance{ nullptr };
         static inline LifecycleUpdateFunction s_OriginalFunction{ nullptr };
