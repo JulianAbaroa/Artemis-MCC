@@ -129,6 +129,8 @@ def Status():
         print(f"watcher: ok | MCC {'running pid ' + str(watcher.get('pid')) if watcher.get('mccRunning') else 'not running'}"
               f" | artemis loaded since launch: {watcher.get('artemisLoaded')} | crashes: {watcher.get('crashes')}"
               f" (last {watcher.get('lastCrash')})")
+        if watcher.get("mccDir"):
+            print(f"  mccDir: {watcher['mccDir']}")
     bench = Bench()
     if not bench:
         print("bench: no state.json (Artemis with BenchService not loaded yet)")

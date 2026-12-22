@@ -148,10 +148,12 @@ function Initialize-ArtemisFolder($config, $realLocalAppData)
 }
 
 # Contract: the settings used, from config.json. steam mode starts the copy of Steam whatever mccDir says, so it only goes with $steamDir
-# (not compared when it is $null or launchUrl says what to start), and a worktree, which has its own copy, needs mccDir and exe mode. An mccDir of the config holds the exe.
+# (not compared when it is $null or launchUrl says what to start), and a worktree, which has its own copy, needs mccDir and exe mode. An
+# mccDir of the config holds the exe.
 # localAppData, only with exe mode (Steam does not pass the environment), starts with a drive letter (no UNC, \\?\ or \\.\), goes through
 # no junction or link, and is not the folder of the user nor inside its Artemis. A subst drive is not detected: as mccDir, give the real
-# path. An mccDir or localAppData key that is there holds a non-empty text.
+# path. The links of the user's own Artemis folder are not followed either. An mccDir or localAppData key that is there holds a non-empty
+# text.
 function Resolve-Config($config, $isWorktree, $steamDir, $realLocalAppData = $env:LOCALAPPDATA)
 {
     foreach ($key in 'mccDir', 'localAppData')

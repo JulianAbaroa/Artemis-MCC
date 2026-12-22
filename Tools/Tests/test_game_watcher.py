@@ -32,7 +32,7 @@ def Quote(text):
 
 # Reads the path of a script per line and runs it with & (its own scope, so its stubs die with it); "##" marks the answer line.
 SERVER = """$ErrorActionPreference = 'Stop'
-$kept = @{ LOCALAPPDATA = $env:LOCALAPPDATA; ARTEMIS_MCC_PID = $env:ARTEMIS_MCC_PID }
+$kept = @{ LOCALAPPDATA = $env:LOCALAPPDATA; ARTEMIS_MCC_PID = $env:ARTEMIS_MCC_PID; USERPROFILE = $env:USERPROFILE }
 while ($null -ne ($path = [Console]::In.ReadLine()))
 {
     foreach ($name in $kept.Keys) { [Environment]::SetEnvironmentVariable($name, $kept[$name]) }
@@ -679,3 +679,45 @@ def test_the_instance_folder_is_prepared_before_a_request_uses_it():
     step = "if ($req.kind -in 'deploy', 'launch', 'python') { Initialize-ArtemisFolder $config $env:LOCALAPPDATA }"
     assert 0 < text.index("Assert-Free }") < text.index(step) < text.index("switch ($req.kind)")
     assert "Join-Path $env:LOCALAPPDATA 'Artemis" not in text
+
+
+def Crashing(tmp_path, local, *others):
+    """Save-Crash of a watcher whose user folders are under tmp_path, with a crash log in the user's and in the instance's."""
+    for folder, owner in ((tmp_path / "real", "user"), (tmp_path / "local", "instance")):
+        logs = folder / "MCC" / "Saved" / "Logs"
+        logs.mkdir(parents=True)
+        (logs / "MCC.log").write_text(owner, encoding="ascii")
+        (logs / f"{owner}.log").write_text(owner, encoding="ascii")
+    (tmp_path / "game").mkdir()
+    (tmp_path / "one").mkdir()
+    # C:\CrashDumps is the one place that is not under a variable.
+    return (FakeProcesses(*others) + Functions("Get-Mcc", "Save-Crash", "Write-Json") +
+            "function Test-Path { param($Path) $Path -ne 'C:\\CrashDumps' -and (Microsoft.PowerShell.Management\\Test-Path $Path) }\n"
+            f"$env:LOCALAPPDATA = {Quote(tmp_path / 'real')}\n$env:USERPROFILE = {Quote(tmp_path / 'user')}\n"
+            f"$game = {Quote(tmp_path / 'game')}\n$mccDir = {Quote(tmp_path / 'one')}\n"
+            f"$localAppData = {Quote(tmp_path / 'local') if local else '$null'}\n"
+            "$script:launchedAt = (Get-Date).AddMinutes(-5)\n$script:crashes = 0\nSave-Crash\n$result = $script:crashes")
+
+
+def Saved(tmp_path):
+    """The folder Save-Crash wrote and its files.json, with the copied paths relative to tmp_path."""
+    folder, = (tmp_path / "game" / "crashes").iterdir()
+    files = json.loads((folder / "files.json").read_text(encoding="utf-8-sig"))
+    return folder, files["shared"], sorted(os.path.relpath(p, tmp_path) for p in files["copied"])
+
+
+@pytest.mark.parametrize("others, shared", [((), False), (((7, "{tmp}\\two"),), True), (((8, None),), True)])
+def test_a_crash_says_whether_another_mcc_was_running(tmp_path, others, shared):
+    others = [(pid, None if path is None else Exe(path.replace("{tmp}", str(tmp_path)))) for pid, path in others]
+    assert Run(tmp_path, Crashing(tmp_path, False, *others)) == 1
+    _, said, copied = Saved(tmp_path)
+    assert said is shared
+    assert copied == ["real\\MCC\\Saved\\Logs\\MCC.log", "real\\MCC\\Saved\\Logs\\user.log"]
+
+
+def test_a_crash_of_an_instance_also_copies_its_own_folders(tmp_path):
+    assert Run(tmp_path, Crashing(tmp_path, True)) == 1
+    folder, _, copied = Saved(tmp_path)
+    assert copied == ["local\\MCC\\Saved\\Logs\\MCC.log", "local\\MCC\\Saved\\Logs\\instance.log",
+                      "real\\MCC\\Saved\\Logs\\MCC.log", "real\\MCC\\Saved\\Logs\\user.log"]
+    assert (folder / "MCC.log").read_text() == "instance"

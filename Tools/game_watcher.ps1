@@ -10,7 +10,8 @@
 #                 watcherPid, watcherStarted}
 #   Artemis.txt   copy of the Artemis log (next to the DLL in Binaries\Win64), refreshed when it changes
 #   crashes\<time>\   Artemis log, MCC crash files and state.json of a run that ended without a kill request and without the
-#                     clean stop of Artemis at the end of its log (a close by hand is not saved)
+#                     clean stop of Artemis at the end of its log (a close by hand is not saved). files.json: shared is true when
+#                     another MCC was running, so the crash files may be of either
 #   config.json   optional overrides: {mccDir, launchMode: steam|exe, launchUrl, localAppData, python}. A file that does not parse is
 #                 an error. A git worktree needs mccDir (its own MCC instance) and launchMode exe. mccDir is the real path: no junction
 #                 or subst.
@@ -256,6 +257,8 @@ function Save-Crash
     $since = if ($script:launchedAt) { $script:launchedAt } else { (Get-Date).AddHours(-1) }
     $places = @((Join-Path $env:LOCALAPPDATA 'MCC\Saved\Crashes'), (Join-Path $env:LOCALAPPDATA 'CrashDumps'), 'C:\CrashDumps',
         (Join-Path $env:LOCALAPPDATA 'MCC\Saved\Logs'), (Join-Path ($env:USERPROFILE) 'AppData\LocalLow\MCC\Temporary'))
+    # After the folders of the user: of two files with one name, the one of this instance stays.
+    if ($localAppData) { $places += 'MCC\Saved\Crashes', 'CrashDumps', 'MCC\Saved\Logs' | ForEach-Object { Join-Path $localAppData $_ } }
     $copied = @()
     foreach ($place in $places)
     {
@@ -266,7 +269,9 @@ function Save-Crash
             $copied += $file.FullName
         }
     }
-    Write-Json "crashes\$stamp\files.json" @{ copied = $copied; launchedAt = "$since" }
+    $mcc = Get-Mcc
+    $shared = [bool](@($mcc.Others).Count + @($mcc.Unknown).Count)
+    Write-Json "crashes\$stamp\files.json" @{ copied = $copied; launchedAt = "$since"; shared = $shared }
     $script:crashes += 1
     $script:lastCrash = $stamp
     Write-Host "[game_watcher] $(Get-Date -Format HH:mm:ss) MCC ended without a kill request: saved crashes\$stamp ($($copied.Count) files)"
