@@ -33,6 +33,7 @@ namespace
     using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Runtime::Theater::Type::Index::IndexEntry;
     using Blam::Runtime::Theater::Type::Run::RunBlock;
+    using Blam::Runtime::Theater::Type::Run::RunInstant;
     using Blam::Runtime::Theater::Type::Run::RunLocation;
     using Blam::Runtime::Theater::Type::Run::RunPhase;
     using Blam::Runtime::Theater::Type::Run::RunPose;
@@ -107,12 +108,13 @@ namespace
         seen.Held += pose.Held;
     }
 
-    // The ghosts of the product for the runs at these seconds.
-    auto MakeGhosts(std::span<const RunRecording> windows, double seconds, std::uint32_t copies, float spacing, GhostFrame& frame) -> void
+    // The ghosts of the product for the runs at these seconds, made by that many threads.
+    auto MakeGhosts(std::span<const RunRecording> windows, double seconds, std::uint32_t copies, float spacing, std::size_t threads, GhostFrame& frame) -> void
     {
-        std::vector<RunPose> poses{};
-        for (const RunRecording& window : windows) poses.push_back(Theater::PoseAt(window, seconds));
-        Player::FillGhostFrame(poses, copies, spacing, frame);
+        std::vector<RunInstant> instants{};
+        for (const RunRecording& window : windows) instants.push_back(Theater::InstantAt(window, seconds));
+        Player::TheaterPool pool{ threads };
+        Player::FillGhosts(instants, copies, spacing, pool, frame);
     }
 
     // The same runs of a file, put into windows by the product and by the oracle.
@@ -154,8 +156,15 @@ namespace
             for (std::size_t block{ 0 }; block < m_File.State.Blocks.size(); ++block) this->Load(block);
         }
 
-        // Compares the poses of every run and the ghosts of all of them, alone and with copies, at these seconds.
+        // Compares at these seconds with the ghosts made by one thread and by four.
         auto Compare(double seconds) -> void
+        {
+            for (const std::size_t threads : { 1uz, 4uz }) this->Compare(seconds, threads);
+        }
+
+        // Compares the poses of every run and the ghosts of all of them, alone and with copies, at these seconds.
+        // param threads: The threads that make the ghosts of the product.
+        auto Compare(double seconds, std::size_t threads) -> void
         {
             std::vector<RunPose> poses{};
             for (std::size_t run{ 0 }; run < m_Expected.size(); ++run)
@@ -170,7 +179,7 @@ namespace
                 GhostFrame expected{};
                 Oracle::FillGhostFrame(poses, copies, 0.7f, expected);
                 // The frame is filled over the ghosts of the last instant, as the spares of the store are.
-                MakeGhosts(m_Made, seconds, copies, 0.7f, m_Frame);
+                MakeGhosts(m_Made, seconds, copies, 0.7f, threads, m_Frame);
                 ASSERT_EQ(Difference(m_Frame, expected), "") << copies << " copies at " << seconds;
             }
         }
@@ -388,6 +397,29 @@ TEST(TheaterEqualTests, TheFlagAndTheVehicleOfTheRun)
     EXPECT_GT(pair.m_Seen.Pending, 0u);
     EXPECT_GT(pair.m_Seen.Missing, 0u);
     EXPECT_GT(pair.m_Seen.Blended, 0u);
+}
+
+TEST(TheaterEqualTests, AnyNumberOfThreadsGivesTheSame)
+{
+    std::mt19937 random{ k_Seed };
+    constexpr std::array<std::size_t, 3> nodes{ 9, 2, 5 };
+    std::vector<SceneRun> runs{};
+    std::vector<std::array<std::uint32_t, 2>> ticks{};
+    for (std::uint32_t run{ 0 }; run < 300; ++run)
+    {
+        runs.emplace_back(run, nodes, random);
+        // Some runs are over before the others, so the ghosts are not in the places of their runs.
+        ticks.push_back({ 0, 20 + (run % 60) });
+    }
+
+    Pair pair{ WalkScene(runs, 1, 40, SceneMotion{}), ticks };
+    pair.LoadAll();
+    for (const std::size_t threads : { 1uz, 2uz, 4uz, 8uz })
+    {
+        for (const double seconds : { 0.0, 0.21, 0.55, 1.0, 1.3 }) pair.Compare(seconds, threads);
+    }
+    EXPECT_GT(pair.m_Seen.Blended, 0u);
+    EXPECT_GT(pair.m_Seen.Ended, 0u);
 }
 
 TEST(TheaterEqualTests, NothingCopiesAShare)

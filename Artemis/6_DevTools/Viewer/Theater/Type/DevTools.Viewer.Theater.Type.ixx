@@ -33,6 +33,13 @@ export namespace DevTools::Viewer::Theater::Type
     // The longest time of a frame the player spends putting what the workers decoded into the windows of the runs (the rest waits for the next frame).
     inline constexpr std::chrono::microseconds k_AdoptBudget{ 2000 };
 
+    // The threads that pose the runs and make the ghosts, the thread of the player counted (TheaterPool). Measured in TL2 with the runs of a night: 4 threads take
+    // 9.7 to 10.7 ms where one takes 37 to 39.
+    inline constexpr std::size_t k_PoseThreads{ 4 };
+
+    // The runs a thread of the pool takes at a time.
+    inline constexpr std::size_t k_RunsPerChunk{ 32 };
+
     // The test of performance: the runs drawn this many times, each copy moved on a grid around the runs as recorded (CopyOffsets). The ghosts past k_MaxGhosts of
     // Engine.Render.DrawCapture.Type are left out. With the 32 runs of a training, 16 copies are 512 ghosts, 64 are 2048 and 128 are 4096.
     inline constexpr std::uint32_t k_MaxCopies{ 128 };
@@ -212,6 +219,15 @@ export namespace DevTools::Viewer::Theater::Type
 
         // The clock waits because the game advances no ticks (IsGameTicking): the map loads, the menus of MCC or a pause.
         bool IsWaitingForGame{ false };
+    };
+
+    // What the render thread leaves to the thread of the player: the last frame of the game and how many came since the player took one.
+    struct PlayerFrame
+    {
+        std::chrono::steady_clock::time_point Now{};
+        bool IsGameTicking{ false };
+        std::uint64_t Frames{ 0 };
+        bool IsWaiting{ false };
     };
 
     // A block a worker has to decode and the runs that wait for it.

@@ -170,6 +170,12 @@ namespace
         TheaterService m_Service{ m_Log, m_Settings, m_Telemetry, m_Store, m_WindowStore, m_Ghosts };
         bool m_IsTicking{ true };
 
+        // Puts every switch as given.
+        auto Set(const TheaterControls& controls) -> void
+        {
+            m_Store.ChangeControls([&controls](TheaterControls& each) { each = controls; });
+        }
+
         auto Load() -> void
         {
             m_Store.RequestLoad(TheaterLoadRequest{ .IndexPath = SharedTraining().Index, .Best = 0 });
@@ -232,7 +238,7 @@ TEST(TheaterServiceTests, TheGhostsArePublishedAsTheirSecondsSay)
     const Expected expected{};
     ASSERT_EQ(expected.m_Library.Runs.size(), k_Runs);
     Stage stage{};
-    stage.m_Store.SetControls(TheaterControls{ .IsRealTime = false });
+    stage.Set(TheaterControls{ .IsRealTime = false });
     stage.Load();
     ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() == k_Runs; }));
     EXPECT_EQ(stage.CompareFrames(expected, 60), 60u);
@@ -256,18 +262,18 @@ TEST(TheaterServiceTests, TheCopiesAreMadeAgainWhileTheClockIsPaused)
 {
     const Expected expected{};
     Stage stage{};
-    stage.m_Store.SetControls(TheaterControls{ .IsRealTime = false });
+    stage.Set(TheaterControls{ .IsRealTime = false });
     stage.Load();
     ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() == k_Runs; }));
 
-    stage.m_Store.SetControls(TheaterControls{ .IsPaused = true, .IsRealTime = false });
+    stage.Set(TheaterControls{ .IsPaused = true, .IsRealTime = false });
     for (int frame{ 0 }; frame < 30; ++frame) stage.Frame();
     const auto paused{ stage.m_Ghosts.ShareIfNewer(0) };
     for (int frame{ 0 }; frame < 30; ++frame) stage.Frame();
     EXPECT_EQ(stage.m_Ghosts.ShareIfNewer(paused->Version), nullptr);
 
     const TheaterControls copies{ .IsPaused = true, .IsRealTime = false, .Copies = 3, .CopySpacing = 1.5f };
-    stage.m_Store.SetControls(copies);
+    stage.Set(copies);
     ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() == 3 * k_Runs; }));
     const auto made{ stage.m_Ghosts.ShareIfNewer(0) };
     EXPECT_EQ(made->Seconds, paused->Seconds);
@@ -277,7 +283,7 @@ TEST(TheaterServiceTests, TheCopiesAreMadeAgainWhileTheClockIsPaused)
 TEST(TheaterServiceTests, TheClockWaitsForTheGame)
 {
     Stage stage{};
-    stage.m_Store.SetControls(TheaterControls{ .IsRealTime = false });
+    stage.Set(TheaterControls{ .IsRealTime = false });
     stage.Load();
     ASSERT_TRUE(stage.Until([&]() { return stage.m_Store.GetPlayback().Seconds > 0.1; }));
 
@@ -294,14 +300,14 @@ TEST(TheaterServiceTests, TheClockWaitsForTheGame)
 TEST(TheaterServiceTests, HiddenGhostsStayHiddenAndComeBack)
 {
     Stage stage{};
-    stage.m_Store.SetControls(TheaterControls{ .IsRealTime = false });
+    stage.Set(TheaterControls{ .IsRealTime = false });
     stage.Load();
     for (int round{ 0 }; round < 10; ++round)
     {
-        stage.m_Store.SetControls(TheaterControls{ .IsRealTime = false });
+        stage.Set(TheaterControls{ .IsRealTime = false });
         ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() != 0; })) << round;
 
-        stage.m_Store.SetControls(TheaterControls{ .IsShowGhosts = false, .IsRealTime = false });
+        stage.Set(TheaterControls{ .IsShowGhosts = false, .IsRealTime = false });
         ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() == 0; })) << round;
         for (int frame{ 0 }; frame < 15; ++frame)
         {
@@ -314,7 +320,7 @@ TEST(TheaterServiceTests, HiddenGhostsStayHiddenAndComeBack)
 TEST(TheaterServiceTests, AnUnloadForgetsTheRunsAndANewLoadPlays)
 {
     Stage stage{};
-    stage.m_Store.SetControls(TheaterControls{ .IsRealTime = false });
+    stage.Set(TheaterControls{ .IsRealTime = false });
     for (int round{ 0 }; round < 5; ++round)
     {
         stage.Load();
@@ -340,7 +346,7 @@ TEST(TheaterServiceTests, AnUnloadForgetsTheRunsAndANewLoadPlays)
 TEST(TheaterServiceTests, AMeasurementRunsItsStepsAndPutsTheCopiesBack)
 {
     Stage stage{};
-    stage.m_Store.SetControls(TheaterControls{ .IsRealTime = false, .Copies = 2 });
+    stage.Set(TheaterControls{ .IsRealTime = false, .Copies = 2 });
     stage.Load();
     ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() == 2 * k_Runs; }));
 
@@ -353,12 +359,47 @@ TEST(TheaterServiceTests, AMeasurementRunsItsStepsAndPutsTheCopiesBack)
     EXPECT_EQ(stage.m_Sink.CountOf("made the ghosts 0 times"), 0u);
 }
 
+TEST(TheaterServiceTests, AMeasurementAndThePanelDoNotUndoEachOther)
+{
+    Stage stage{};
+    stage.Set(TheaterControls{ .IsRealTime = false, .Copies = 2 });
+    stage.Load();
+    ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() == 2 * k_Runs; }));
+
+    TheaterMeasurement measurement{ .SettleSeconds = 0.02, .HoldSeconds = 0.03, .Label = "panel" };
+    for (std::size_t step{ 0 }; step < 40; ++step) measurement.Ghosts.push_back(static_cast<std::uint32_t>(step % 2 == 0 ? k_Runs : 2 * k_Runs));
+
+    std::atomic<std::size_t> undone{ 0 };
+    {
+        // The panel edits its switches while the measurement changes the copies.
+        const std::jthread panel{ [&](std::stop_token stop) {
+            for (std::uint32_t edit{ 0 }; !stop.stop_requested(); ++edit)
+            {
+                const bool isPaused{ edit % 2 == 0 };
+                const float speed{ edit % 4 < 2 ? 0.5f : 2.0f };
+                stage.m_Store.ChangeControls([=](TheaterControls& controls) {
+                    controls.IsPaused = isPaused;
+                    controls.Speed = speed;
+                });
+                const TheaterControls now{ stage.m_Store.GetControls() };
+                if (now.IsPaused != isPaused || now.Speed != speed) ++undone;
+                std::this_thread::yield();
+            }
+        } };
+        stage.m_Store.RequestMeasurement(measurement);
+        EXPECT_TRUE(stage.Until([&]() { return stage.m_Sink.CountOf("Measurement finished") == 1; }));
+    }
+
+    EXPECT_EQ(undone.load(), 0u);
+    EXPECT_EQ(stage.m_Store.GetControls().Copies, 2u);
+}
+
 TEST(TheaterServiceTests, ItCanGoAwayAtAnyMoment)
 {
     for (int round{ 0 }; round < 25; ++round)
     {
         Stage stage{};
-        stage.m_Store.SetControls(TheaterControls{ .IsRealTime = false });
+        stage.Set(TheaterControls{ .IsRealTime = false });
         if (round % 5 != 0) stage.Load();
         for (int frame{ 0 }; frame < round * 2; ++frame) stage.Frame();
         if (round % 3 == 0) stage.m_Store.RequestSeek(6.0);

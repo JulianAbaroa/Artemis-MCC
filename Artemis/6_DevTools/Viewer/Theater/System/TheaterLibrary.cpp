@@ -1,5 +1,6 @@
 module DevTools.Viewer.Theater.System;
 import :Library;
+import :Pool;
 
 import Common.Engine.Type;
 import Common.Math.Type;
@@ -20,19 +21,19 @@ namespace
     using Common::Math::Type::Vec3;
     using Common::Semantic::Type::FlagState;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
-    using Blam::Layout::Pose::Type::PoseObject;
     using Blam::Layout::Pose::Type::PosePart;
     using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Layout::Pose::Type::PoseBlockInfo;
     using Blam::Layout::Pose::Type::PoseReaderState;
+    using Blam::Layout::Pose::Type::QuantizedPoseObject;
     using Common::Engine::Type::k_TicksPerSecond;
     using Blam::Runtime::Theater::Type::Index::IndexEntry;
     using Blam::Runtime::Theater::Type::Index::IndexFile;
     using Blam::Runtime::Theater::Type::Clock::TheaterClock;
     using Blam::Runtime::Theater::Type::Run::RunFilter;
+    using Blam::Runtime::Theater::Type::Run::RunInstant;
     using Blam::Runtime::Theater::Type::Run::RunLocation;
     using Blam::Runtime::Theater::Type::Run::RunPhase;
-    using Blam::Runtime::Theater::Type::Run::RunPose;
     using Blam::Runtime::Theater::Type::Run::RunSelection;
     using Engine::Render::DrawCapture::Type::GhostFrame;
     using Engine::Render::DrawCapture::Type::GhostObject;
@@ -41,6 +42,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_NoTeam;
     using DevTools::Viewer::Theater::Type::k_MaxCopies;
     using DevTools::Viewer::Theater::Type::k_MaxGhostRuns;
+    using DevTools::Viewer::Theater::Type::k_RunsPerChunk;
     using DevTools::Viewer::Theater::Type::MeasurementPhase;
     using DevTools::Viewer::Theater::Type::MeasurementPoint;
     using DevTools::Viewer::Theater::Type::TheaterMeasurement;
@@ -446,9 +448,9 @@ namespace DevTools::Viewer::Theater::System
         return home != k_NoHandle ? home : choose(FlagState::Dropped);
     }
 
-    auto ChooseGhostTeam(std::span<const PoseObject> objects) -> std::uint8_t
+    auto ChooseGhostTeam(std::span<const QuantizedPoseObject> objects) -> std::uint8_t
     {
-        for (const PoseObject& object : objects)
+        for (const QuantizedPoseObject& object : objects)
         {
             if (object.Role == PoseRole::Biped) return object.Team;
         }
@@ -457,34 +459,11 @@ namespace DevTools::Viewer::Theater::System
     }
 
     // return: The part the ghost drops by. Only a Child can be dropped, and one with no part (a recording before version 3) is a weapon in hand.
-    auto GhostPartOf(const PoseObject& object) -> PosePart
+    auto GhostPartOf(const QuantizedPoseObject& object) -> PosePart
     {
         if (object.Role != PoseRole::Child) return PosePart::Unknown;
 
         return object.Part == PosePart::Unknown ? PosePart::EquippedWeapon : object.Part;
-    }
-
-    auto ToGhostFrame(std::span<const RunPose> poses) -> GhostFrame
-    {
-        GhostFrame frame{};
-        for (const RunPose& pose : poses)
-        {
-            if (pose.Phase != RunPhase::Playing || pose.Objects.empty()) continue;
-
-            GhostPose ghost{};
-            ghost.Objects.reserve(pose.Objects.size());
-            for (const PoseObject& object : pose.Objects)
-            {
-                ghost.Objects.push_back(GhostObject{ .DefinitionTag = object.DefinitionIndex, .Nodes = object.Nodes, .Team = object.Team,
-                    .IsBiped = object.Role == PoseRole::Biped, .Part = GhostPartOf(object) });
-            }
-
-            ghost.Team = ChooseGhostTeam(pose.Objects);
-
-            frame.Ghosts.push_back(std::move(ghost));
-        }
-
-        return frame;
     }
 
     auto CopyOffsets(std::uint32_t copies, float spacing) -> std::vector<Vec3>
@@ -513,68 +492,63 @@ namespace DevTools::Viewer::Theater::System
         return offsets;
     }
 
-    auto RepeatGhosts(GhostFrame frame, std::uint32_t copies, float spacing) -> GhostFrame
+    auto FillGhosts(std::span<const RunInstant> instants, std::uint32_t copies, float spacing, TheaterPool& pool, GhostFrame& frame) -> void
     {
-        if (copies <= 1 || frame.Ghosts.empty()) return frame;
-
-        const std::vector<Vec3> offsets{ CopyOffsets(copies, spacing) };
-        const std::size_t runs{ frame.Ghosts.size() };
-        frame.Ghosts.reserve((std::min)(runs * offsets.size(), k_MaxGhosts));
-        for (std::size_t copy{ 1 }; copy < offsets.size(); ++copy)
+        // Serial: the place of each ghost is the one of its run among the runs that are ghosts.
+        std::vector<const RunInstant*> ghosts{};
+        ghosts.reserve(instants.size());
+        for (const RunInstant& instant : instants)
         {
-            const Vec3& offset{ offsets[copy] };
-            for (std::size_t run{ 0 }; run < runs && frame.Ghosts.size() < k_MaxGhosts; ++run)
-            {
-                GhostPose ghost{ frame.Ghosts[run] };
-                for (GhostObject& object : ghost.Objects)
-                {
-                    for (BoneMatrix& node : object.Nodes)
-                    {
-                        node.Translation[0] += offset.X;
-                        node.Translation[1] += offset.Y;
-                        node.Translation[2] += offset.Z;
-                    }
-                }
-
-                frame.Ghosts.push_back(std::move(ghost));
-            }
+            if (instant.Phase == RunPhase::Playing && instant.Sample != nullptr && !instant.Sample->Objects.empty()) ghosts.push_back(&instant);
         }
 
-        return frame;
-    }
-
-    auto FillGhostFrame(std::span<const RunPose> poses, std::uint32_t copies, float spacing, GhostFrame& frame) -> void
-    {
-        const auto isGhost{ [](const RunPose& pose) { return pose.Phase == RunPhase::Playing && !pose.Objects.empty(); } };
-        const auto runs{ static_cast<std::size_t>(std::ranges::count_if(poses, isGhost)) };
+        const std::size_t runs{ ghosts.size() };
         const std::vector<Vec3> offsets{ copies <= 1 || runs == 0 ? std::vector<Vec3>{ Vec3{} } : CopyOffsets(copies, spacing) };
         const std::size_t total{ copies <= 1 ? runs : (std::min)(runs * offsets.size(), k_MaxGhosts) };
-
         frame.Ghosts.resize(total);
-        std::size_t index{ 0 };
-        for (std::size_t copy{ 0 }; copy < offsets.size() && index < total; ++copy)
-        {
-            const Vec3& offset{ offsets[copy] };
-            for (const RunPose& pose : poses)
-            {
-                if (!isGhost(pose)) continue;
-                if (index >= total) break;
 
-                GhostPose& ghost{ frame.Ghosts[index++] };
-                ghost.Objects.resize(pose.Objects.size());
-                for (std::size_t objectIndex{ 0 }; objectIndex < pose.Objects.size(); ++objectIndex)
+        // The first copy is the runs as recorded: posed straight into the ghosts.
+        const std::size_t posed{ (std::min)(runs, total) };
+        pool.Run(posed, k_RunsPerChunk, [&](std::size_t first, std::size_t last) {
+            for (std::size_t index{ first }; index < last; ++index)
+            {
+                const RunInstant& instant{ *ghosts[index] };
+                const std::vector<QuantizedPoseObject>& objects{ instant.Sample->Objects };
+                GhostPose& ghost{ frame.Ghosts[index] };
+                ghost.Objects.resize(objects.size());
+                for (std::size_t place{ 0 }; place < objects.size(); ++place)
                 {
-                    const PoseObject& object{ pose.Objects[objectIndex] };
-                    GhostObject& made{ ghost.Objects[objectIndex] };
+                    const QuantizedPoseObject& object{ objects[place] };
+                    GhostObject& made{ ghost.Objects[place] };
                     made.DefinitionTag = object.DefinitionIndex;
-                    // note: The assignment keeps the memory the nodes already have.
-                    made.Nodes = object.Nodes;
+                    Blam::Runtime::Theater::System::PoseNodes(instant, place, made.Nodes);
                     made.Team = object.Team;
                     made.IsBiped = object.Role == PoseRole::Biped;
                     made.Part = GhostPartOf(object);
+                }
 
-                    // The first copy is the runs as recorded: its nodes are not touched, as RepeatGhosts leaves them.
-                    if (copy == 0) continue;
+                ghost.Team = ChooseGhostTeam(objects);
+            }
+        });
+
+        // The other copies are made of the first one, which is whole now.
+        pool.Run(total - posed, k_RunsPerChunk, [&](std::size_t first, std::size_t last) {
+            for (std::size_t index{ posed + first }; index < posed + last; ++index)
+            {
+                const GhostPose& original{ frame.Ghosts[index % runs] };
+                const Vec3& offset{ offsets[index / runs] };
+                GhostPose& ghost{ frame.Ghosts[index] };
+                ghost.Objects.resize(original.Objects.size());
+                for (std::size_t place{ 0 }; place < original.Objects.size(); ++place)
+                {
+                    const GhostObject& source{ original.Objects[place] };
+                    GhostObject& made{ ghost.Objects[place] };
+                    made.DefinitionTag = source.DefinitionTag;
+                    // note: The assignment keeps the memory the nodes already have.
+                    made.Nodes = source.Nodes;
+                    made.Team = source.Team;
+                    made.IsBiped = source.IsBiped;
+                    made.Part = source.Part;
                     for (BoneMatrix& node : made.Nodes)
                     {
                         node.Translation[0] += offset.X;
@@ -583,9 +557,9 @@ namespace DevTools::Viewer::Theater::System
                     }
                 }
 
-                ghost.Team = ChooseGhostTeam(pose.Objects);
+                ghost.Team = original.Team;
             }
-        }
+        });
     }
 
     auto CopiesForGhosts(std::uint32_t ghosts, std::uint32_t runs) -> std::uint32_t
@@ -624,17 +598,17 @@ namespace DevTools::Viewer::Theater::System
         return MeasurementPoint{ .Step = step, .Phase = inStep < measurement.SettleSeconds ? MeasurementPhase::Settling : MeasurementPhase::Measuring };
     }
 
-    auto CountPlayback(std::span<const RunPose> poses) -> TheaterPlayback
+    auto CountPlayback(std::span<const RunInstant> instants) -> TheaterPlayback
 
     {
         TheaterPlayback playback{};
-        for (const RunPose& pose : poses)
+        for (const RunInstant& instant : instants)
         {
-            switch (pose.Phase)
+            switch (instant.Phase)
             {
             case RunPhase::Playing:
                 ++playback.Playing;
-                playback.Objects += static_cast<std::uint32_t>(pose.Objects.size());
+                if (instant.Sample != nullptr) playback.Objects += static_cast<std::uint32_t>(instant.Sample->Objects.size());
                 break;
             case RunPhase::Missing:
                 ++playback.Missing;

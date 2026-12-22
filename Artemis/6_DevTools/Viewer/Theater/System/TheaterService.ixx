@@ -1,6 +1,7 @@
 export module DevTools.Viewer.Theater.System;
 
 export import :Library;
+export import :Pool;
 export import :Windows;
 
 import Common.Log.System;
@@ -12,13 +13,20 @@ import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Theater.State;
 import std;
 
+namespace
+{
+    using DevTools::Viewer::Theater::Type::k_PoseThreads;
+}
+
 export namespace DevTools::Viewer::Theater::System
 {
     // The player of the theater (P6, Diseno/27): loads the runs of a training (its .gidx and the .gpose of the recorder) on a thread of its own, moves a clock
     // with the real time, takes the poses of every run at that clock and gives them to the engine path as ghosts (GhostFrameStore). Every run starts at 0, so
     // the runs play side by side, each where it was played. The clock moves only while the game advances its ticks (DA0434): not on the loading screen, in the
     // menus of MCC or with the game paused.
-    // note: OnFrame is for the render thread at Present. The load runs on its own thread and hands its result over behind a mutex. Never throws.
+    // note: OnFrame is for the render thread at Present. It only notes the instant and leaves it to the thread of the player, which does everything else (the
+    // requests, the clock, the windows, the poses, the ghosts and the measurement) with a pool of threads to pose (TL2). That thread starts with the first
+    // load asked. The load runs on its own thread and hands its result over behind a mutex. Never throws.
     class TheaterService
     {
     private:
@@ -27,13 +35,15 @@ export namespace DevTools::Viewer::Theater::System
         using TelemetryStore = Services::Telemetry::State::TelemetryStore;
 
         using TheaterClock = Blam::Runtime::Theater::Type::Clock::TheaterClock;
-        using RunPose = Blam::Runtime::Theater::Type::Run::RunPose;
+        using RunInstant = Blam::Runtime::Theater::Type::Run::RunInstant;
         using GhostFrameStore = Engine::Render::DrawCapture::State::GhostFrameStore;
         using TheaterLibrary = DevTools::Viewer::Theater::Type::TheaterLibrary;
         using TheaterLoadRequest = DevTools::Viewer::Theater::Type::TheaterLoadRequest;
         using TheaterControls = DevTools::Viewer::Theater::Type::TheaterControls;
         using TheaterMeasurement = DevTools::Viewer::Theater::Type::TheaterMeasurement;
         using MeasurementPoint = DevTools::Viewer::Theater::Type::MeasurementPoint;
+        using TheaterPlayback = DevTools::Viewer::Theater::Type::TheaterPlayback;
+        using PlayerFrame = DevTools::Viewer::Theater::Type::PlayerFrame;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
         using TheaterWindowStore = DevTools::Viewer::Theater::State::TheaterWindowStore;
         using PlayDirection = Blam::Runtime::Theater::Type::Run::PlayDirection;
@@ -51,7 +61,7 @@ export namespace DevTools::Viewer::Theater::System
         TheaterService(const TheaterService&) = delete;
         auto operator=(const TheaterService&) -> TheaterService& = delete;
 
-        // Takes the requests of the panel, adopts a load that finished, moves the clock and publishes the ghosts and the playback.
+        // Notes whether the game ticks and leaves the frame to the thread of the player, which it starts once a load is asked. Never waits for its work.
         auto OnFrame() noexcept -> void;
 
     private:
@@ -64,16 +74,27 @@ export namespace DevTools::Viewer::Theater::System
         // The poses of the runs in memory, a window of blocks for each (TL1).
         TheaterWindows m_Windows;
 
-        // Render thread only from here, but the hand-over of a load.
+        // Render thread only: the count of the ticks of the game at the last frame, and when it last changed. None until it changed once while the theater
+        // looked, so the ticks of a match that ended before do not count.
+        std::optional<std::uint64_t> m_SeenTicks{};
+        std::optional<std::chrono::steady_clock::time_point> m_LastTickAt{};
+        // Render thread only: a failure to start the thread of the player was logged.
+        bool m_IsStartFailed{ false };
+
+        // The frame left to the thread of the player, under its mutex, which the player holds only to take it.
+        std::mutex m_FrameMutex{};
+        std::condition_variable_any m_FrameWake{};
+        PlayerFrame m_Frame{};
+
+        // Thread of the player only from here, but the hand-over of a load.
         std::shared_ptr<const TheaterLibrary> m_Library{};
         TheaterClock m_Clock{};
         std::optional<std::chrono::steady_clock::time_point> m_LastFrame{};
 
-        // The count of the ticks of the game at the last frame, and when it last changed. None until it changed once while the theater looked, so the ticks
-        // of a match that ended before do not count.
-        std::optional<std::uint64_t> m_SeenTicks{};
-        std::optional<std::chrono::steady_clock::time_point> m_LastTickAt{};
-        std::vector<RunPose> m_Poses{};
+        // The instant of each run that started, of the last frame that took the poses. It points into the windows, which Plan and Adopt change: only the frame
+        // that built it reads it. What it counted is kept for the playback.
+        std::vector<RunInstant> m_Instants{};
+        TheaterPlayback m_Counts{};
 
         // The seconds of the clock the last ghosts were made at: a paused clock does not make them again.
         std::optional<double> m_PosedSeconds{};
@@ -81,7 +102,7 @@ export namespace DevTools::Viewer::Theater::System
         bool m_IsPosedRealTime{ true };
         std::uint32_t m_Waiting{ 0 };
 
-        // The copies of the test of performance the last ghosts were asked with.
+        // The copies of the test of performance the last ghosts were made with.
         std::uint32_t m_MadeCopies{ 0 };
         float m_MadeSpacing{ 0.0f };
         bool m_IsGhostsShown{ false };
@@ -111,8 +132,8 @@ export namespace DevTools::Viewer::Theater::System
         std::chrono::steady_clock::time_point m_MeasurementStart{};
         std::optional<MeasurementPoint> m_MeasurementPoint{};
         std::uint32_t m_CopiesBeforeMeasurement{ 1 };
-        // While a step is measured: its frames, and the makes and their time counted by the maker when the step started.
-        std::uint32_t m_MeasuredFrames{ 0 };
+        // While a step is measured: its frames of the game, and the makes and their time counted when the step started.
+        std::uint64_t m_MeasuredFrames{ 0 };
         std::uint64_t m_MeasuredMakesStart{ 0 };
         std::uint64_t m_MeasuredNanosecondsStart{ 0 };
 
@@ -120,31 +141,29 @@ export namespace DevTools::Viewer::Theater::System
         std::mutex m_LoadedMutex{};
         std::optional<TheaterLibrary> m_Loaded{};
 
-        // GR0 R3: the maker of the ghosts, a thread of its own, so the frame of Present does not wait for the 4096 ghosts to be filled (2.5 ms in Artemis_5).
-        // Each frame with new poses leaves a job (the poses, the copies, their spacing and the generation of the shown ghosts) and the maker takes the
-        // last one: a job it did not reach is replaced. Hiding the ghosts moves the generation, so a job of before is not published after the clear.
-        std::mutex m_MakeMutex{};
-        std::condition_variable_any m_MakeWake{};
-        std::vector<RunPose> m_JobPoses{};
-        std::uint32_t m_JobCopies{ 1 };
-        float m_JobSpacing{ 0.0f };
-        // POSE.1: the clock of the theater at the poses of the job, given to the frame so an animated custom pose follows the clock.
-        double m_JobSeconds{ 0.0 };
-        std::uint64_t m_JobGeneration{ 0 };
-        bool m_IsJobWaiting{ false };
-        std::uint64_t m_ShownGeneration{ 0 };
-        // What the maker made last (for the panel and the marks of the measurement) and how many makes and nanoseconds it counted since it started.
-        std::atomic<std::uint32_t> m_MadeGhosts{ 0 };
-        std::atomic<float> m_MakeMicroseconds{ 0.0f };
-        std::atomic<std::uint64_t> m_Makes{ 0 };
-        std::atomic<std::uint64_t> m_MakeNanoseconds{ 0 };
-        std::jthread m_Maker{};
+        // The ghosts made last (for the panel and the marks of the measurement) and how many makes and nanoseconds were counted since the start.
+        std::uint32_t m_MadeGhosts{ 0 };
+        float m_MakeMicroseconds{ 0.0f };
+        std::uint64_t m_Makes{ 0 };
+        std::uint64_t m_MakeNanoseconds{ 0 };
 
-        // Last member: it is joined before the others go.
+        // Poses the runs and makes the ghosts with the thread of the player.
+        TheaterPool m_Pool{ k_PoseThreads };
+
+        // Joined after the thread of the player and before what they use goes.
         std::jthread m_Loader{};
+        // Last member: the thread of the player is joined before anything it uses goes.
+        std::jthread m_Player{};
 
-        // The body of OnFrame, which may throw.
-        auto Step() -> void;
+        // The loop of the thread of the player: waits for a frame, takes the last one and does it (Step), until it is asked to stop.
+        auto Play(std::stop_token stop) -> void;
+
+        // The work of the player for a frame, which may throw.
+        auto Step(const PlayerFrame& frame) -> void;
+
+        // Makes the ghosts of m_Instants with their copies and publishes them.
+        // note: Only in the Step that built m_Instants.
+        auto MakeGhosts(std::uint32_t copies, float spacing) -> void;
 
         // Notes whether the count of the ticks of the game changed since the last frame.
         // return: Whether the game advances its ticks (IsGameTicking).
@@ -159,14 +178,8 @@ export namespace DevTools::Viewer::Theater::System
         // Forgets the runs and turns the ghosts off.
         auto Unload() -> void;
 
-        // Turns the ghosts on or off, and forgets the last frame when off.
+        // Turns the ghosts on or off, and forgets the last frame when off. The thread of the player publishes and clears, so nothing comes after a clear.
         auto ShowGhosts(bool isShown) -> void;
-
-        // Leaves the poses of the frame to the maker of the ghosts, which it starts the first time.
-        auto AskGhosts(std::uint32_t copies, float spacing) -> void;
-
-        // The loop of the maker: waits for a job, fills a spare of the store with its ghosts (FillGhostFrame) and publishes it, until it is asked to stop.
-        auto MakeGhosts(std::stop_token stop) -> void;
 
         // Starts, advances and ends the measurement: sets the copies of each step (CopiesForGhosts) before the ghosts of the frame are made, and writes its marks
         // to the log (start, each step with its copies, the start and the end of the measured part of each step, the end), which Tools/read_timings.py reads
@@ -175,6 +188,5 @@ export namespace DevTools::Viewer::Theater::System
 
         // Ends the measurement in progress, logs why and puts the copies back.
         auto EndMeasurement(std::string_view why, TheaterControls& controls) -> void;
-
     };
 }

@@ -1,5 +1,7 @@
 module DevTools.Viewer.Theater.System;
 import :Library;
+import :Pool;
+import :Windows;
 
 import Common.Log.System;
 import Services.Settings.State;
@@ -20,9 +22,11 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterMeasurement;
     using DevTools::Viewer::Theater::Type::MeasurementPhase;
     using DevTools::Viewer::Theater::Type::MeasurementPoint;
+    using DevTools::Viewer::Theater::Type::PlayerFrame;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
     using DevTools::Viewer::Theater::Type::TheaterStatus;
     using DevTools::Viewer::Theater::Type::WindowStats;
+    using Blam::Runtime::Theater::Type::Run::RunInstant;
     using Blam::Runtime::Theater::Type::Run::RunPhase;
 
     using Engine::Render::DrawCapture::Type::k_MaxGhosts;
@@ -50,15 +54,30 @@ namespace DevTools::Viewer::Theater::System
     {
         try
         {
-            this->Step();
+            // The ticks are watched every frame, with runs loaded or not, so a match that starts is known to be on its loading screen until its first tick.
+            const auto now{ std::chrono::steady_clock::now() };
+            const bool isGameTicking{ this->ObserveTicks(now) };
+
+            // A game that never loads a theater never pays for a thread.
+            if (!m_Player.joinable() && !m_TheaterStore.HasLoadRequest()) return;
+
+            {
+                const std::lock_guard<std::mutex> lock{ m_FrameMutex };
+                m_Frame.Now = now;
+                m_Frame.IsGameTicking = isGameTicking;
+                ++m_Frame.Frames;
+                m_Frame.IsWaiting = true;
+            }
+            m_FrameWake.notify_one();
+
+            if (!m_Player.joinable()) m_Player = std::jthread{ [this](std::stop_token stop) { this->Play(stop); } };
         }
         catch (...)
         {
             try
             {
-                this->ShowGhosts(false);
-                if (!m_IsFailed) m_Log.Message("[TheaterService] ERROR: The frame of the theater failed. The ghosts are turned off.");
-                m_IsFailed = true;
+                if (!m_IsStartFailed) m_Log.Message("[TheaterService] ERROR: The thread of the theater could not be started.");
+                m_IsStartFailed = true;
             }
             catch (...)
             {
@@ -66,25 +85,65 @@ namespace DevTools::Viewer::Theater::System
         }
     }
 
-    auto TheaterService::Step() -> void
+    auto TheaterService::Play(std::stop_token stop) -> void
     {
-        const auto now{ std::chrono::steady_clock::now() };
+        while (!stop.stop_requested())
+        {
+            PlayerFrame frame{};
+            {
+                std::unique_lock<std::mutex> lock{ m_FrameMutex };
+                if (!m_FrameWake.wait(lock, stop, [this]() { return m_Frame.IsWaiting; }) || stop.stop_requested()) return;
+
+                // The last frame is taken: the ones it replaced are only counted.
+                frame = m_Frame;
+                m_Frame.Frames = 0;
+                m_Frame.IsWaiting = false;
+            }
+
+            try
+            {
+                this->Step(frame);
+            }
+            catch (...)
+            {
+                try
+                {
+                    this->ShowGhosts(false);
+                    if (!m_IsFailed) m_Log.Message("[TheaterService] ERROR: The frame of the theater failed. The ghosts are turned off.");
+                    m_IsFailed = true;
+                }
+                catch (...)
+                {
+                }
+            }
+        }
+    }
+
+    auto TheaterService::Step(const PlayerFrame& frame) -> void
+    {
+        const auto now{ frame.Now };
         double realSeconds{ 0.0 };
         if (m_LastFrame) realSeconds = std::clamp(std::chrono::duration<double>(now - *m_LastFrame).count(), 0.0, k_MaxFrameSeconds);
         m_LastFrame = now;
-
-        // The ticks are watched every frame, with runs loaded or not, so a match that starts is known to be on its loading screen until its first tick.
-        const bool isGameTicking{ this->ObserveTicks(now) };
+        const bool isGameTicking{ frame.IsGameTicking };
 
         if (m_TheaterStore.TakeUnloadRequest())
         {
-            m_IsDiscardPending = m_IsLoading.load(std::memory_order_acquire);
+            {
+                // A load that finished and was not adopted yet goes with the unload. One still running is dropped when it arrives.
+                const std::lock_guard<std::mutex> lock{ m_LoadedMutex };
+                m_IsDiscardPending = !m_Loaded && m_IsLoading.load(std::memory_order_acquire);
+                m_Loaded.reset();
+            }
             this->Unload();
+            m_TheaterStore.PublishStatus(TheaterStatus{});
         }
 
-        // The result of a load is taken before the next load starts. A load that finishes in between is taken at the next frame.
+        // The result of a load is taken before the next load starts. The flag is read first: one that finishes in between is taken at the next frame, and no load
+        // starts over a result that nobody took.
+        const bool isLoading{ m_IsLoading.load(std::memory_order_acquire) };
         this->AdoptLoaded();
-        if (!m_IsLoading.load(std::memory_order_acquire))
+        if (!isLoading)
         {
             if (std::optional<TheaterLoadRequest> request{ m_TheaterStore.TakeLoadRequest() }) this->StartLoad(std::move(*request));
         }
@@ -145,14 +204,16 @@ namespace DevTools::Viewer::Theater::System
         }
 
         // The poses are taken again only when the clock moved (or the ghosts were off, or a window was waiting): a paused run keeps the frame the engine path already has.
-        // note: Switching real time on or off moves every run, so it takes the poses again too.
+        // note: Switching real time on or off moves every run, so it takes the poses again too. So do other copies of the test of performance, because the
+        // instants of an earlier frame cannot be read any more.
+        const bool isCopiesChanged{ controls.Copies != m_MadeCopies || controls.CopySpacing != m_MadeSpacing };
         const bool isNew{ !m_PosedSeconds || *m_PosedSeconds != candidate.Seconds || !m_IsGhostsShown || m_IsPosedRealTime != controls.IsRealTime ||
-            m_IsWaitingForPoses };
+            m_IsWaitingForPoses || (isCopiesChanged && controls.IsShowGhosts) };
         bool isMade{ false };
         if (isNew)
         {
             // In real time a run that has not started yet has no pose and no ghost.
-            m_Poses.clear();
+            m_Instants.clear();
             m_Waiting = 0;
             for (std::size_t i{ 0 }; i < runCount; ++i)
             {
@@ -164,10 +225,11 @@ namespace DevTools::Viewer::Theater::System
                     continue;
                 }
 
-                m_Poses.push_back(Blam::Runtime::Theater::System::PoseAt(m_Windows.Window(i), *seconds));
+                m_Instants.push_back(Blam::Runtime::Theater::System::InstantAt(m_Windows.Window(i), *seconds));
             }
+            m_Counts = CountPlayback(m_Instants);
 
-            const bool isPending{ std::ranges::any_of(m_Poses, [](const RunPose& pose) { return pose.Phase == RunPhase::Pending; }) };
+            const bool isPending{ std::ranges::any_of(m_Instants, [](const RunInstant& instant) { return instant.Phase == RunPhase::Pending; }) };
             m_IsWaitingForPoses = isPending;
             if (isPending)
             {
@@ -188,15 +250,14 @@ namespace DevTools::Viewer::Theater::System
             }
         }
 
-        // The ghosts are made again with new poses or when the copies of the test of performance change.
-        const bool isCopiesChanged{ controls.Copies != m_MadeCopies || controls.CopySpacing != m_MadeSpacing };
-        if (controls.IsShowGhosts && (isMade || (isCopiesChanged && !m_IsWaitingForPoses)))
+        // The ghosts are made right here, while the instants of this frame are good.
+        if (controls.IsShowGhosts && isMade)
         {
-            this->AskGhosts(std::clamp(controls.Copies, std::uint32_t{ 1 }, k_MaxCopies), controls.CopySpacing);
+            this->MakeGhosts(std::clamp(controls.Copies, std::uint32_t{ 1 }, k_MaxCopies), controls.CopySpacing);
             m_MadeCopies = controls.Copies;
             m_MadeSpacing = controls.CopySpacing;
         }
-        if (m_MeasurementPoint && m_MeasurementPoint->Phase == MeasurementPhase::Measuring) ++m_MeasuredFrames;
+        if (m_MeasurementPoint && m_MeasurementPoint->Phase == MeasurementPhase::Measuring) m_MeasuredFrames += frame.Frames;
 
         const WindowStats stats{ m_Windows.GetStats() };
         if (std::chrono::duration<double>(now - m_RateAt).count() >= k_RateSeconds)
@@ -207,7 +268,7 @@ namespace DevTools::Viewer::Theater::System
             m_RateAt = now;
         }
 
-        TheaterPlayback playback{ CountPlayback(m_Poses) };
+        TheaterPlayback playback{ m_Counts };
         playback.Waiting = m_Waiting;
         playback.Seconds = m_Clock.Seconds;
         playback.Length = length;
@@ -215,8 +276,8 @@ namespace DevTools::Viewer::Theater::System
         playback.PoseBytes = m_Windows.Bytes();
         playback.BlocksWanted = stats.QueuedRequired + stats.QueuedPrefetch + stats.InFlight;
         playback.BlocksPerSecond = m_BlocksPerSecond;
-        playback.Ghosts = controls.IsShowGhosts ? m_MadeGhosts.load(std::memory_order_relaxed) : 0;
-        playback.MakeMicroseconds = m_MakeMicroseconds.load(std::memory_order_relaxed);
+        playback.Ghosts = controls.IsShowGhosts ? m_MadeGhosts : 0;
+        playback.MakeMicroseconds = m_MakeMicroseconds;
         if (m_Measurement && m_MeasurementPoint)
         {
             playback.MeasurementStep = m_MeasurementPoint->Step + 1;
@@ -261,9 +322,9 @@ namespace DevTools::Viewer::Theater::System
         const bool isNewStep{ !m_MeasurementPoint || m_MeasurementPoint->Step != point.Step };
         if (isNewStep && m_MeasurementPoint && m_MeasurementPoint->Phase == MeasurementPhase::Measuring)
         {
-            // The time the maker took to make the ghosts in the step, on its own thread (not in Artemis at Present).
-            const std::uint64_t makes{ m_Makes.load(std::memory_order_acquire) - m_MeasuredMakesStart };
-            const std::uint64_t nanoseconds{ m_MakeNanoseconds.load(std::memory_order_acquire) - m_MeasuredNanosecondsStart };
+            // The time the ghosts took to make in the step, on the thread of the player (not in Artemis at Present).
+            const std::uint64_t makes{ m_Makes - m_MeasuredMakesStart };
+            const std::uint64_t nanoseconds{ m_MakeNanoseconds - m_MeasuredNanosecondsStart };
             const double makeMilliseconds{ makes == 0 ? 0.0 : static_cast<double>(nanoseconds) / 1'000'000.0 / static_cast<double>(makes) };
             m_Log.Message("[TheaterService] INFO: Measurement step {} of {}: the theater made the ghosts {} times in {} frames, {:.2f} ms each, on a thread of its own.",
                 m_MeasurementPoint->Step + 1, steps, makes, m_MeasuredFrames, makeMilliseconds);
@@ -281,7 +342,7 @@ namespace DevTools::Viewer::Theater::System
             const auto runs{ static_cast<std::uint32_t>(m_Library->Runs.size()) };
             const std::uint32_t asked{ m_Measurement->Ghosts[point.Step] };
             controls.Copies = CopiesForGhosts(asked, runs);
-            m_TheaterStore.SetControls(controls);
+            m_TheaterStore.ChangeControls([copies = controls.Copies](TheaterControls& each) { each.Copies = copies; });
             m_Log.Message("[TheaterService] INFO: Measurement step {} of {}: {} copies of {} runs for {} ghosts asked.", point.Step + 1, steps, controls.Copies, runs,
                 asked);
         }
@@ -290,10 +351,10 @@ namespace DevTools::Viewer::Theater::System
         if (isMeasuringNow)
         {
             m_Log.Message("[TheaterService] INFO: Measurement step {} of {} measured from here: {} ghosts made, label '{}'.", point.Step + 1, steps,
-                m_MadeGhosts.load(std::memory_order_relaxed), m_Measurement->Label);
+                m_MadeGhosts, m_Measurement->Label);
             m_MeasuredFrames = 0;
-            m_MeasuredMakesStart = m_Makes.load(std::memory_order_acquire);
-            m_MeasuredNanosecondsStart = m_MakeNanoseconds.load(std::memory_order_acquire);
+            m_MeasuredMakesStart = m_Makes;
+            m_MeasuredNanosecondsStart = m_MakeNanoseconds;
         }
 
         m_MeasurementPoint = point;
@@ -301,16 +362,16 @@ namespace DevTools::Viewer::Theater::System
 
     auto TheaterService::EndMeasurement(std::string_view why, TheaterControls& controls) -> void
     {
+        // The copies are back before the log says the measurement ended.
+        controls.Copies = m_CopiesBeforeMeasurement;
+        m_TheaterStore.ChangeControls([copies = controls.Copies](TheaterControls& each) { each.Copies = copies; });
         m_Log.Message("[TheaterService] INFO: Measurement {} (label '{}'), copies back to {}.", why, m_Measurement ? m_Measurement->Label : std::string{},
             m_CopiesBeforeMeasurement);
-        controls.Copies = m_CopiesBeforeMeasurement;
-        m_TheaterStore.SetControls(controls);
         m_Measurement.reset();
         m_MeasurementPoint.reset();
     }
 
     auto TheaterService::ObserveTicks(std::chrono::steady_clock::time_point now) -> bool
-
     {
         const std::uint64_t ticks{ m_TelemetryStore.m_TotalTicks.load(std::memory_order_relaxed) };
         if (m_SeenTicks && *m_SeenTicks != ticks) m_LastTickAt = now;
@@ -329,11 +390,9 @@ namespace DevTools::Viewer::Theater::System
         const std::filesystem::path poses{ std::filesystem::path{ m_SettingsStore.GetAppDataDirectory() } / k_PosesFolderName };
         m_Loader = std::jthread{ [this, request = std::move(request), poses]() {
             TheaterLibrary library{ LoadLibrary(request, poses, PoseBudgetBytes()) };
-            {
-                const std::lock_guard<std::mutex> lock{ m_LoadedMutex };
-                m_Loaded = std::move(library);
-            }
-
+            // Both change together, so an unload sees the load as running or as arrived, never as neither.
+            const std::lock_guard<std::mutex> lock{ m_LoadedMutex };
+            m_Loaded = std::move(library);
             m_IsLoading.store(false, std::memory_order_release);
         } };
     }
@@ -385,17 +444,17 @@ namespace DevTools::Viewer::Theater::System
 
     auto TheaterService::Unload() -> void
     {
+        m_Instants.clear();
+        m_Counts = {};
         m_Windows.End();
         m_Library.reset();
         m_IsWaitingForPoses = false;
         m_IsHoldingClock = false;
         m_PlannedSeconds.reset();
-        m_Poses.clear();
         m_PosedSeconds.reset();
         m_Clock = {};
-        this->ShowGhosts(false);
         m_TheaterStore.PublishPlayback(TheaterPlayback{});
-        m_TheaterStore.PublishStatus(TheaterStatus{});
+        this->ShowGhosts(false);
     }
 
     auto TheaterService::ShowGhosts(bool isShown) -> void
@@ -405,77 +464,31 @@ namespace DevTools::Viewer::Theater::System
         m_IsGhostsShown = isShown;
         if (isShown) return;
 
-        // A job of the shown ghosts is dropped, and one the maker holds is not published, before the frame is forgotten.
-        {
-            const std::lock_guard<std::mutex> lock{ m_MakeMutex };
-            ++m_ShownGeneration;
-            m_IsJobWaiting = false;
-        }
         m_GhostFrameStore.Clear();
     }
 
-    auto TheaterService::AskGhosts(std::uint32_t copies, float spacing) -> void
+    auto TheaterService::MakeGhosts(std::uint32_t copies, float spacing) -> void
     {
+        try
         {
-            const std::lock_guard<std::mutex> lock{ m_MakeMutex };
-            // note: The assignment keeps the memory of the poses of the last job.
-            m_JobPoses = m_Poses;
-            m_JobCopies = copies;
-            m_JobSpacing = spacing;
-            m_JobSeconds = m_Clock.Seconds;
-            m_JobGeneration = m_ShownGeneration;
-            m_IsJobWaiting = true;
+            const auto start{ std::chrono::steady_clock::now() };
+            GhostFrame frame{ m_GhostFrameStore.TakeSpare() };
+            FillGhosts(m_Instants, copies, spacing, m_Pool, frame);
+            // POSE.1: the clock of the theater at these poses, so an animated custom pose follows the clock.
+            frame.Seconds = m_Clock.Seconds;
+            const auto made{ static_cast<std::uint32_t>((std::min)(frame.Ghosts.size(), k_MaxGhosts)) };
+            m_GhostFrameStore.Publish(std::move(frame));
+            m_IsGhostsShown = true;
+
+            const auto nanoseconds{ std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count() };
+            m_MadeGhosts = made;
+            m_MakeMicroseconds = static_cast<float>(nanoseconds) / 1000.0f;
+            m_MakeNanoseconds += static_cast<std::uint64_t>(nanoseconds);
+            ++m_Makes;
         }
-        m_MakeWake.notify_one();
-
-        if (!m_Maker.joinable()) m_Maker = std::jthread{ [this](std::stop_token stop) { this->MakeGhosts(stop); } };
-    }
-
-    auto TheaterService::MakeGhosts(std::stop_token stop) -> void
-    {
-        std::vector<RunPose> poses{};
-        while (!stop.stop_requested())
+        catch (const std::exception& exception)
         {
-            std::uint32_t copies{ 1 };
-            float spacing{ 0.0f };
-            double seconds{ 0.0 };
-            std::uint64_t generation{ 0 };
-            {
-                std::unique_lock<std::mutex> lock{ m_MakeMutex };
-                if (!m_MakeWake.wait(lock, stop, [this]() { return m_IsJobWaiting; })) return;
-
-                std::swap(poses, m_JobPoses);
-                copies = m_JobCopies;
-                spacing = m_JobSpacing;
-                seconds = m_JobSeconds;
-                generation = m_JobGeneration;
-                m_IsJobWaiting = false;
-            }
-
-            try
-            {
-                const auto start{ std::chrono::steady_clock::now() };
-                GhostFrame frame{ m_GhostFrameStore.TakeSpare() };
-                FillGhostFrame(poses, copies, spacing, frame);
-                frame.Seconds = seconds;
-                const auto made{ static_cast<std::uint32_t>((std::min)(frame.Ghosts.size(), k_MaxGhosts)) };
-                {
-                    // Under the lock of the jobs, so the ghosts hidden in between are not shown again.
-                    const std::lock_guard<std::mutex> lock{ m_MakeMutex };
-                    if (generation != m_ShownGeneration) continue;
-                    m_GhostFrameStore.Publish(std::move(frame));
-                }
-
-                const auto nanoseconds{ std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count() };
-                m_MadeGhosts.store(made, std::memory_order_relaxed);
-                m_MakeMicroseconds.store(static_cast<float>(nanoseconds) / 1000.0f, std::memory_order_relaxed);
-                m_MakeNanoseconds.fetch_add(static_cast<std::uint64_t>(nanoseconds), std::memory_order_release);
-                m_Makes.fetch_add(1, std::memory_order_release);
-            }
-            catch (const std::exception& exception)
-            {
-                m_Log.Message("[TheaterService] ERROR: The ghosts could not be made: {}.", exception.what());
-            }
+            m_Log.Message("[TheaterService] ERROR: The ghosts could not be made: {}.", exception.what());
         }
     }
 }

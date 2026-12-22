@@ -280,6 +280,7 @@
     <ClCompile Include="Viewer\TheaterBenchTests.cpp" />
     <ClCompile Include="Viewer\TheaterEqualTests.cpp" />
     <ClCompile Include="Viewer\TheaterServiceTests.cpp" />
+    <ClCompile Include="Viewer\TheaterPoolTests.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\Type\DevTools.Viewer.Theater.Type.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\State\TheaterStore.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\State\TheaterStore.cpp" />
@@ -287,6 +288,8 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\State\TheaterWindowStore.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterLibrary.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterLibrary.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterPool.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterPool.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterService.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterService.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterWindows.ixx" />

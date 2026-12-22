@@ -30,8 +30,8 @@ import Tests.Support.TheaterOracle;
 import std;
 
 // What the theater costs with the runs of a whole night (TL2), without the game: reading a block, sharing it out, planning, adopting, posing and filling the ghosts,
-// each on its own and then together as TheaterService::Step does it. By hand, one at a time on a quiet machine, with
-//   Artemis.Tests.exe --gtest_also_run_disabled_tests --gtest_filter=DISABLED_TheaterBench.Blocks   (then .Frames, .Play and .Service)
+// each on its own (.Blocks and .Frames) and then in the real player (.Service). By hand, one at a time on a quiet machine, with
+//   Artemis.Tests.exe --gtest_also_run_disabled_tests --gtest_filter=DISABLED_TheaterBench.Blocks   (then .Frames and .Service)
 // They read the .gpose of %LOCALAPPDATA%\\Artemis\\Poses (never written) and the .gidx of ARTEMIS_THEATER_INDEX, and skip when either is missing. Each writes its report
 // to build/bench/theater_<name>.txt. The load of the other processes is measured with every part, because it is what makes two runs differ.
 
@@ -52,6 +52,7 @@ namespace
     using Blam::Layout::Pose::Type::QuantizedPoseObject;
     using Blam::Runtime::Theater::Type::Run::PlayDirection;
     using Blam::Runtime::Theater::Type::Run::RunBlock;
+    using Blam::Runtime::Theater::Type::Run::RunInstant;
     using Blam::Runtime::Theater::Type::Run::RunLocation;
     using Blam::Runtime::Theater::Type::Run::RunPhase;
     using Blam::Runtime::Theater::Type::Run::RunPose;
@@ -63,6 +64,7 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::WindowArrival;
     using DevTools::Viewer::Theater::State::TheaterWindowStore;
+    using DevTools::Viewer::Theater::System::TheaterPool;
     using DevTools::Viewer::Theater::System::TheaterWindows;
     using Tests::Support::Bench::Micros;
     using Tests::Support::Bench::Series;
@@ -75,7 +77,7 @@ namespace
     using DevTools::Viewer::Theater::Type::k_AdoptBudget;
     using DevTools::Viewer::Theater::Type::k_DefaultCopySpacing;
     using DevTools::Viewer::Theater::Type::k_MaxGhostRuns;
-    using DevTools::Viewer::Theater::Type::k_PlanStepSeconds;
+    using DevTools::Viewer::Theater::Type::k_PoseThreads;
     using Engine::Render::DrawCapture::Type::k_MaxGhosts;
 
     using Clock = std::chrono::steady_clock;
@@ -84,7 +86,7 @@ namespace
     constexpr double k_BytesPerMegabyte{ 1048576.0 };
     constexpr double k_FrameSeconds{ 1.0 / 60.0 };
 
-    // The windows of the night take about 0.6 of their estimate. A bench does not start without 0.7 of it and this much more free, and Play stops when less than
+    // The windows of the night take about 0.6 of their estimate. A bench does not start without 0.7 of it and this much more free, and Service stops when less than
     // half of this is left: the bench never makes the machine swap.
     constexpr double k_WindowsOfEstimate{ 0.7 };
     constexpr std::uint64_t k_SpareBytes{ 3ull << 30 };
@@ -321,210 +323,28 @@ namespace
     }
 
     // Fills the frame with the ghosts the product makes for every run at an instant.
-    auto ProductGhosts(const TheaterWindows& windows, std::size_t runs, double seconds, std::uint32_t copies, GhostFrame& frame) -> void
+    auto ProductGhosts(const TheaterWindows& windows, std::size_t runs, double seconds, std::uint32_t copies, TheaterPool& pool, GhostFrame& frame) -> void
     {
-        std::vector<RunPose> poses{};
-        for (std::size_t run{ 0 }; run < runs; ++run) poses.push_back(Theater::PoseAt(windows.Window(run), seconds));
-        Player::FillGhostFrame(poses, copies, k_DefaultCopySpacing, frame);
+        std::vector<RunInstant> instants{};
+        for (std::size_t run{ 0 }; run < runs; ++run) instants.push_back(Theater::InstantAt(windows.Window(run), seconds));
+        Player::FillGhosts(instants, copies, k_DefaultCopySpacing, pool, frame);
     }
 
-    // What TheaterService does with the clock and the poses each frame (Step, AskGhosts and MakeGhosts), without the panel and the game. Every run starts at 0, as
-    // when the user looks at all the runs at once.
-    struct StepCost
+    // Plans the windows for these seconds and adopts until no block is waited for, for at most two minutes.
+    auto FillWindows(TheaterWindows& windows, std::span<const std::optional<double>> seconds) -> void
     {
-        double Plan{ 0.0 };
-        double Adopt{ 0.0 };
-        double Free{ 0.0 };
-        double Pose{ 0.0 };
-        double Hand{ 0.0 };
-        double Count{ 0.0 };
-        double Total{ 0.0 };
-        bool IsPlanned{ false };
-        bool IsPending{ false };
-    };
-
-    class BenchPlayer
-    {
-    public:
-        BenchPlayer(std::shared_ptr<const TheaterLibrary> library, std::size_t workers) : m_Library(std::move(library)), m_Windows(m_Store, workers)
-        {
-            m_Windows.Begin(m_Library);
-            m_Maker = std::jthread{ [this](std::stop_token stop) { this->MakeGhosts(stop); } };
-        }
-
-        double m_Seconds{ 0.0 };
-        std::vector<RunPose> m_Poses{};
-        std::vector<double> m_Fills{};
-
-        auto Windows() -> TheaterWindows& { return m_Windows; }
-
-        // return: The fills of the maker since the last call, in milliseconds.
-        auto TakeFills() -> std::vector<double>
-        {
-            const std::lock_guard<std::mutex> lock{ m_Mutex };
-            return std::exchange(m_Fills, {});
-        }
-
-        auto Step(double advance, std::optional<double> seek, std::uint32_t copies) -> StepCost
-        {
-            StepCost cost{};
-            const auto start{ Clock::now() };
-            const double candidate{ seek ? *seek : m_Seconds + (m_IsHolding ? 0.0 : advance) };
-            const std::size_t runs{ m_Library->Runs.size() };
-
-            const bool isFar{ !m_Planned || std::abs(candidate - *m_Planned) >= k_PlanStepSeconds || seek };
-            const bool isWaitDue{ m_IsWaiting && std::chrono::duration<double>(start - m_PlannedAt).count() >= k_PlanStepSeconds };
-            if (isFar || isWaitDue)
-            {
-                m_PlanSeconds.assign(runs, std::nullopt);
-                for (std::size_t run{ 0 }; run < runs; ++run)
-                {
-                    if (candidate <= m_Library->Summary.Runs[run].Seconds) m_PlanSeconds[run] = candidate;
-                }
-                m_Windows.Plan(m_PlanSeconds, candidate < m_Seconds ? PlayDirection::Backward : PlayDirection::Forward);
-                m_Planned = candidate;
-                m_PlannedAt = start;
-                cost.IsPlanned = true;
-                cost.Plan = Millis(start);
-            }
-
-            const auto adopt{ Clock::now() };
-            m_Windows.Adopt(k_AdoptBudget);
-            cost.Adopt = Millis(adopt);
-
-            const auto free{ Clock::now() };
-            m_Poses.clear();
-            cost.Free = Millis(free);
-
-            const auto pose{ Clock::now() };
-            for (std::size_t run{ 0 }; run < runs; ++run) m_Poses.push_back(Theater::PoseAt(m_Windows.Window(run), candidate, {}));
-            cost.Pose = Millis(pose);
-
-            cost.IsPending = std::ranges::any_of(m_Poses, [](const RunPose& each) { return each.Phase == RunPhase::Pending; });
-            m_IsWaiting = cost.IsPending;
-            if (!cost.IsPending)
-            {
-                m_Seconds = candidate;
-                m_IsHolding = false;
-
-                const auto hand{ Clock::now() };
-                {
-                    const std::lock_guard<std::mutex> lock{ m_Mutex };
-                    m_JobPoses = m_Poses;
-                    m_JobCopies = copies;
-                    m_IsJobWaiting = true;
-                }
-                m_Wake.notify_one();
-                cost.Hand = Millis(hand);
-            }
-            else if (seek || !m_IsPosed)
-            {
-                m_Seconds = candidate;
-                m_IsHolding = true;
-            }
-            if (!cost.IsPending) m_IsPosed = true;
-
-            const auto count{ Clock::now() };
-            m_Stats = m_Windows.GetStats();
-            m_Playback = Player::CountPlayback(m_Poses);
-            cost.Count = Millis(count);
-            cost.Total = Millis(start);
-            return cost;
-        }
-
-        auto Playing() const -> std::uint32_t { return m_Playback.Playing; }
-        auto Decoded() const -> std::uint64_t { return m_Stats.Decoded; }
-
-    private:
-        std::shared_ptr<const TheaterLibrary> m_Library{};
-        TheaterWindowStore m_Store{};
-        TheaterWindows m_Windows;
-        std::vector<std::optional<double>> m_PlanSeconds{};
-        std::optional<double> m_Planned{};
-        Clock::time_point m_PlannedAt{};
-        bool m_IsWaiting{ false };
-        bool m_IsHolding{ false };
-        bool m_IsPosed{ false };
-        DevTools::Viewer::Theater::Type::WindowStats m_Stats{};
-        DevTools::Viewer::Theater::Type::TheaterPlayback m_Playback{};
-
-        std::mutex m_Mutex{};
-        std::condition_variable_any m_Wake{};
-        std::vector<RunPose> m_JobPoses{};
-        std::uint32_t m_JobCopies{ 1 };
-        bool m_IsJobWaiting{ false };
-        std::jthread m_Maker{};
-
-        auto MakeGhosts(std::stop_token stop) -> void
-        {
-            std::vector<RunPose> poses{};
-            GhostFrame frame{};
-            while (true)
-            {
-                std::uint32_t copies{ 1 };
-                {
-                    std::unique_lock<std::mutex> lock{ m_Mutex };
-                    if (!m_Wake.wait(lock, stop, [this]() { return m_IsJobWaiting; })) return;
-
-                    std::swap(poses, m_JobPoses);
-                    copies = m_JobCopies;
-                    m_IsJobWaiting = false;
-                }
-
-                const auto start{ Clock::now() };
-                Player::FillGhostFrame(poses, copies, k_DefaultCopySpacing, frame);
-                const double millis{ Millis(start) };
-                const std::lock_guard<std::mutex> lock{ m_Mutex };
-                m_Fills.push_back(millis);
-            }
-        }
-    };
-
-    // Seeks and waits, at the pace of a game at 60 fps, until every run has its poses.
-    // return: The seconds it took.
-    auto SeekAndWait(BenchPlayer& player, double seconds, std::vector<StepCost>& costs) -> double
-    {
+        windows.Plan(seconds, PlayDirection::Forward);
+        const auto isReady{ [&]() {
+            const auto stats{ windows.GetStats() };
+            return stats.QueuedRequired + stats.QueuedPrefetch + stats.InFlight == 0;
+        } };
         const auto start{ Clock::now() };
-        std::optional<double> seek{ seconds };
-        while (Clock::now() - start < std::chrono::seconds{ 120 } && FreeBytes() > k_SpareBytes / 2)
+        while (!isReady() && Millis(start) < 120'000.0)
         {
-            const auto frame{ Clock::now() };
-            costs.push_back(player.Step(0.0, seek, 1));
-            seek.reset();
-            if (!costs.back().IsPending) break;
-
-            while (Clock::now() - frame < std::chrono::duration<double>(k_FrameSeconds)) std::this_thread::yield();
+            windows.Adopt(std::chrono::milliseconds{ 50 });
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 2 });
         }
-
-        return Millis(start) / 1000.0;
-    }
-
-    auto AddCosts(std::vector<std::string>& report, std::span<const StepCost> costs) -> void
-    {
-        Series plan{};
-        Series adopt{};
-        Series free{};
-        Series pose{};
-        Series hand{};
-        Series count{};
-        Series total{};
-        for (const StepCost& cost : costs)
-        {
-            if (cost.IsPlanned) plan.Add(cost.Plan);
-            adopt.Add(cost.Adopt);
-            free.Add(cost.Free);
-            pose.Add(cost.Pose);
-            if (!cost.IsPending) hand.Add(cost.Hand);
-            count.Add(cost.Count);
-            total.Add(cost.Total);
-        }
-        report.push_back(Line("  Plan (frames that plan), ms", plan));
-        report.push_back(Line("  Adopt, ms", adopt));
-        report.push_back(Line("  m_Poses.clear, ms", free));
-        report.push_back(Line("  PoseAt of every run, ms", pose));
-        report.push_back(Line("  m_JobPoses = m_Poses, ms", hand));
-        report.push_back(Line("  GetStats + CountPlayback, ms", count));
-        report.push_back(Line("  whole step (render thread), ms", total));
+        windows.Adopt(std::chrono::seconds{ 10 });
     }
 
     // Four nodes of a sample, a value per lane.
@@ -1061,18 +881,21 @@ TEST(DISABLED_TheaterBench, Frames)
     constexpr double at{ 60.0 };
     constexpr std::size_t rounds{ 8 };
     constexpr std::size_t steps{ 12 };
-    BenchPlayer player{ library, 8 };
-    std::vector<StepCost> costs{};
-    const double waited{ SeekAndWait(player, at, costs) };
-    ASSERT_FALSE(costs.back().IsPending);
-    // What was read ahead arrives too, so nothing runs behind the measures.
-    std::this_thread::sleep_for(std::chrono::seconds{ 6 });
-    for (std::size_t index{ 0 }; index < 400; ++index) player.Windows().Adopt(k_AdoptBudget);
-    report.push_back(std::format("Windows at {} s ready in {:.1f} s with 8 workers, {:.0f} MB. {} runs play.", at, waited,
-        static_cast<double>(player.Windows().Bytes()) / k_BytesPerMegabyte, player.Playing()));
+    const std::size_t runs{ library->Runs.size() };
+    TheaterWindowStore store{};
+    TheaterWindows windows{ store, 8 };
+    windows.Begin(library);
+    std::vector<std::optional<double>> seconds(runs);
+    for (std::size_t run{ 0 }; run < runs; ++run)
+    {
+        if (at <= library->Summary.Runs[run].Seconds) seconds[run] = at;
+    }
+    const auto filling{ Clock::now() };
+    FillWindows(windows, seconds);
+    report.push_back(std::format("Windows at {} s ready in {:.1f} s with 8 workers, {:.0f} MB.", at, Millis(filling) / 1000.0,
+        static_cast<double>(windows.Bytes()) / k_BytesPerMegabyte));
     report.push_back(std::format("Other processes before: {:.1f} % of the machine.", WaitForQuiet()));
 
-    const std::size_t runs{ library->Runs.size() };
     const DWORD_PTR before{ SetThreadAffinityMask(GetCurrentThread(), k_PerformanceCore) };
     const LoadMeter meter{};
 
@@ -1080,11 +903,9 @@ TEST(DISABLED_TheaterBench, Frames)
     Series plan{};
     Series adopt{};
     Series pose{};
-    Series hand{};
     Series count{};
     Series fill{};
     Series fillMost{};
-    Series release{};
     Series flat{};
     Series four{};
     TurnCount turns{};
@@ -1092,11 +913,10 @@ TEST(DISABLED_TheaterBench, Frames)
     Series objects{};
     Series nodes{};
     std::vector<RunPose> poses{};
-    std::vector<RunPose> job{};
+    std::vector<RunInstant> instants{};
     GhostFrame frame{};
     GhostFrame most{};
     std::vector<BoneMatrix> arena(std::size_t{ 4096 } * 400);
-    std::vector<std::optional<double>> seconds(runs);
     std::size_t different{ 0 };
     std::size_t compared{ 0 };
     std::size_t notFlat{ 0 };
@@ -1106,36 +926,31 @@ TEST(DISABLED_TheaterBench, Frames)
         {
             // Half of the instants fall on a tick, as at x1 and 60 fps, and half between two.
             const double now{ at + (static_cast<double>(step) * k_FrameSeconds) + (step % 4 < 2 ? 0.0 : 0.0037) };
-            auto start{ Clock::now() };
             poses.clear();
-            release.Add(Millis(start));
-
-            start = Clock::now();
-            for (std::size_t run{ 0 }; run < runs; ++run) poses.push_back(Theater::PoseAt(player.Windows().Window(run), now, {}));
+            auto start{ Clock::now() };
+            for (std::size_t run{ 0 }; run < runs; ++run) poses.push_back(Theater::PoseAt(windows.Window(run), now, {}));
             pose.Add(Millis(start));
 
+            instants.clear();
+            for (std::size_t run{ 0 }; run < runs; ++run) instants.push_back(Theater::InstantAt(windows.Window(run), now, {}));
             start = Clock::now();
-            job = poses;
-            hand.Add(Millis(start));
-
-            start = Clock::now();
-            const auto playback{ Player::CountPlayback(poses) };
+            const auto playback{ Player::CountPlayback(instants) };
             count.Add(Millis(start));
             objects.Add(playback.Objects);
 
             start = Clock::now();
-            Player::FillGhostFrame(poses, 1, k_DefaultCopySpacing, frame);
+            Tests::Support::TheaterOracle::FillGhostFrame(poses, 1, k_DefaultCopySpacing, frame);
             fill.Add(Millis(start));
 
             start = Clock::now();
-            Player::FillGhostFrame(poses, Player::CopiesForGhosts(static_cast<std::uint32_t>(k_MaxGhosts), playback.Playing), k_DefaultCopySpacing, most);
+            Tests::Support::TheaterOracle::FillGhostFrame(poses, Player::CopiesForGhosts(static_cast<std::uint32_t>(k_MaxGhosts), playback.Playing), k_DefaultCopySpacing, most);
             fillMost.Add(Millis(start));
 
             start = Clock::now();
             std::size_t written{ 0 };
             for (std::size_t run{ 0 }; run < runs; ++run)
             {
-                written += PoseFlat(player.Windows().Window(run), now, std::span{ arena }.subspan(written)).value_or(0);
+                written += PoseFlat(windows.Window(run), now, std::span{ arena }.subspan(written)).value_or(0);
             }
             flat.Add(Millis(start));
             nodes.Add(static_cast<double>(written));
@@ -1144,7 +959,7 @@ TEST(DISABLED_TheaterBench, Frames)
             written = 0;
             for (std::size_t run{ 0 }; run < runs; ++run)
             {
-                written += PoseFlat(player.Windows().Window(run), now, std::span{ arena }.subspan(written), &turns).value_or(0);
+                written += PoseFlat(windows.Window(run), now, std::span{ arena }.subspan(written), &turns).value_or(0);
             }
             four.Add(Millis(start));
 
@@ -1156,7 +971,7 @@ TEST(DISABLED_TheaterBench, Frames)
             {
                 if (poses[run].Phase != RunPhase::Playing) continue;
 
-                const std::optional<std::size_t> size{ PoseFlat(player.Windows().Window(run), now, one) };
+                const std::optional<std::size_t> size{ PoseFlat(windows.Window(run), now, one) };
                 if (!size)
                 {
                     ++notFlat;
@@ -1174,25 +989,21 @@ TEST(DISABLED_TheaterBench, Frames)
                 ++compared;
                 if (!isSame || place != *size) ++different;
 
-                const std::optional<std::size_t> sizeFour{ PoseFlat(player.Windows().Window(run), now, other, &turns) };
+                const std::optional<std::size_t> sizeFour{ PoseFlat(windows.Window(run), now, other, &turns) };
                 if (sizeFour != size || std::memcmp(one.data(), other.data(), *size * sizeof(BoneMatrix)) != 0) ++differentFour;
             }
         }
     }
 
     // A plan where nothing changes: what the plan costs for looking at every run.
-    for (std::size_t run{ 0 }; run < runs; ++run)
-    {
-        if (at <= library->Summary.Runs[run].Seconds) seconds[run] = at;
-    }
     for (std::size_t round{ 0 }; round < 40; ++round)
     {
         auto start{ Clock::now() };
-        player.Windows().Plan(seconds, PlayDirection::Forward);
+        windows.Plan(seconds, PlayDirection::Forward);
         plan.Add(Millis(start));
 
         start = Clock::now();
-        player.Windows().Adopt(k_AdoptBudget);
+        windows.Adopt(k_AdoptBudget);
         adopt.Add(Millis(start));
     }
     report.push_back(std::format("One thread. Other processes: {:.1f} %.", meter.Others()));
@@ -1200,12 +1011,10 @@ TEST(DISABLED_TheaterBench, Frames)
     report.push_back(Line("Nodes posed per frame", nodes));
     report.push_back(Line("Plan where nothing changes, ms", plan));
     report.push_back(Line("Adopt with nothing to adopt, ms", adopt));
-    report.push_back(Line("m_Poses.clear, ms", release));
     report.push_back(Line("PoseAt of every run, ms", pose));
-    report.push_back(Line("m_JobPoses = m_Poses, ms", hand));
     report.push_back(Line("CountPlayback, ms", count));
-    report.push_back(Line("FillGhostFrame, a ghost per run, ms", fill));
-    report.push_back(Line("FillGhostFrame, 4096 ghosts, ms", fillMost));
+    report.push_back(Line("Oracle FillGhostFrame, a ghost per run, ms", fill));
+    report.push_back(Line("Oracle FillGhostFrame, 4096 ghosts, ms", fillMost));
     report.push_back(Line("PoseFlat of every run, ms", flat));
     report.push_back(Line("PoseFlat four nodes at a time (AVX2), ms", four));
     report.push_back(std::format("Nodes that need the sines of Slerp: {:.1f} %.", 100.0 * static_cast<double>(turns.Wide) / static_cast<double>(turns.Nodes)));
@@ -1231,7 +1040,7 @@ TEST(DISABLED_TheaterBench, Frames)
             wall.Add(OnThreads(threads, [&](std::size_t) {
                 for (std::size_t first{ taken.fetch_add(piece) }; first < runs; first = taken.fetch_add(piece))
                 {
-                    for (std::size_t run{ first }; run < (std::min)(first + piece, runs); ++run) parallel[run] = Theater::PoseAt(player.Windows().Window(run), now, {});
+                    for (std::size_t run{ first }; run < (std::min)(first + piece, runs); ++run) parallel[run] = Theater::PoseAt(windows.Window(run), now, {});
                 }
             }));
 
@@ -1242,7 +1051,7 @@ TEST(DISABLED_TheaterBench, Frames)
                 {
                     for (std::size_t run{ first }; run < (std::min)(first + piece, runs); ++run)
                     {
-                        const auto written{ PoseFlat(player.Windows().Window(run), now, std::span{ flats }.subspan(run * 400, 400), &own) };
+                        const auto written{ PoseFlat(windows.Window(run), now, std::span{ flats }.subspan(run * 400, 400), &own) };
                         if (!written) flats[run * 400].Scale = 0.0f;
                     }
                 }
@@ -1253,6 +1062,22 @@ TEST(DISABLED_TheaterBench, Frames)
         report.push_back(Line("  PoseFlat AVX2 of every run, wall ms", flatWall));
     }
 
+    // The product: the instants and the ghosts of them, a ghost per run, by the threads of the pool.
+    for (const std::size_t threads : { 1uz, 2uz, 4uz, 6uz })
+    {
+        TheaterPool pool{ threads };
+        Series wall{};
+        const LoadMeter load{};
+        for (std::size_t round{ 0 }; round < 60; ++round)
+        {
+            const double now{ at + (static_cast<double>(round % steps) * k_FrameSeconds) };
+            const auto start{ Clock::now() };
+            ProductGhosts(windows, runs, now, 1, pool, frame);
+            wall.Add(Millis(start));
+        }
+        report.push_back(Line(std::format("InstantAt + FillGhosts, {} threads (others {:.0f} %), ms", threads, load.Others()), wall));
+    }
+
     // The windows as the player finds them: gigabytes that no cache holds. Counting their bytes, dropping them all (what the plan of a seek does) and adopting what the
     // workers left, 64 arrivals at a time, with the workers idle.
     SetThreadAffinityMask(GetCurrentThread(), k_PerformanceCore);
@@ -1260,7 +1085,7 @@ TEST(DISABLED_TheaterBench, Frames)
     Series warm{};
     for (std::size_t run{ 0 }; run < runs; ++run)
     {
-        const RunRecording& window{ player.Windows().Window(run) };
+        const RunRecording& window{ windows.Window(run) };
         if (window.Samples.empty()) continue;
 
         auto start{ Clock::now() };
@@ -1276,14 +1101,14 @@ TEST(DISABLED_TheaterBench, Frames)
 
     for (std::size_t round{ 0 }; round < 2; ++round)
     {
-        const double held{ static_cast<double>(player.Windows().Bytes()) / k_BytesPerMegabyte };
+        const double held{ static_cast<double>(windows.Bytes()) / k_BytesPerMegabyte };
         const std::vector<std::optional<double>> none(runs);
         auto start{ Clock::now() };
-        player.Windows().Plan(none, PlayDirection::Forward);
+        windows.Plan(none, PlayDirection::Forward);
         report.push_back(std::format("Plan that drops every window ({:.0f} MB): {:.0f} ms.", held, Millis(start)));
 
-        player.Windows().Plan(seconds, PlayDirection::Forward);
-        while (player.Windows().GetStats().QueuedRequired + player.Windows().GetStats().QueuedPrefetch + player.Windows().GetStats().InFlight > 0)
+        windows.Plan(seconds, PlayDirection::Forward);
+        while (windows.GetStats().QueuedRequired + windows.GetStats().QueuedPrefetch + windows.GetStats().InFlight > 0)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds{ 100 });
         }
@@ -1291,11 +1116,11 @@ TEST(DISABLED_TheaterBench, Frames)
         Series batch{};
         for (std::size_t index{ 0 }; index < 20; ++index)
         {
-            const std::uint64_t last{ player.Windows().Bytes() };
+            const std::uint64_t last{ windows.Bytes() };
             start = Clock::now();
-            player.Windows().Adopt(std::chrono::microseconds{ 0 });
+            windows.Adopt(std::chrono::microseconds{ 0 });
             const double millis{ Millis(start) };
-            if (player.Windows().Bytes() == last) break;
+            if (windows.Bytes() == last) break;
 
             batch.Add(millis);
         }
@@ -1304,68 +1129,6 @@ TEST(DISABLED_TheaterBench, Frames)
     SetThreadAffinityMask(GetCurrentThread(), before);
 
     Finish("theater_frames.txt", report);
-}
-
-TEST(DISABLED_TheaterBench, Play)
-{
-    std::vector<std::string> report{};
-    const std::shared_ptr<const TheaterLibrary> library{ LoadNight(report) };
-    if (library == nullptr) GTEST_SKIP() << "No ARTEMIS_THEATER_INDEX or no poses.";
-    if (!IsRoomFor(*library)) GTEST_SKIP() << "Not enough free memory for the windows of the night.";
-
-    report.push_back(std::format("Other processes before: {:.1f} % of the machine.", WaitForQuiet()));
-    BenchPlayer player{ library, Player::WorkerCount() };
-
-    const auto wait{ [&](double seconds, std::string_view name) {
-        std::vector<StepCost> costs{};
-        const LoadMeter load{};
-        const double waited{ SeekAndWait(player, seconds, costs) };
-        report.push_back(std::format("{}: ready in {:.1f} s ({} runs play, {:.0f} MB, others {:.0f} %).", name, waited, player.Playing(),
-            static_cast<double>(player.Windows().Bytes()) / k_BytesPerMegabyte, load.Others()));
-        AddCosts(report, costs);
-    } };
-
-    // The frames come at 60 fps at most, as with the vertical sync, and the clock moves by the time each one really took, at most 0.25 s (k_MaxFrameSeconds).
-    const auto play{ [&](double speed, double length) {
-        std::vector<StepCost> costs{};
-        player.TakeFills();
-        const LoadMeter load{};
-        const double clock{ player.m_Seconds };
-        const std::uint64_t decoded{ player.Decoded() };
-        const auto start{ Clock::now() };
-        auto last{ start };
-        std::size_t pending{ 0 };
-        while (Millis(start) < length * 1000.0 && FreeBytes() > k_SpareBytes / 2)
-        {
-            const auto frame{ Clock::now() };
-            const double real{ (std::min)(std::chrono::duration<double>(frame - last).count(), 0.25) };
-            last = frame;
-            costs.push_back(player.Step(real * speed, std::nullopt, 1));
-            if (costs.back().IsPending) ++pending;
-            while (Clock::now() - frame < std::chrono::duration<double>(k_FrameSeconds)) std::this_thread::yield();
-        }
-
-        const double elapsed{ Millis(start) / 1000.0 };
-        report.push_back(std::format("Play x{} for {:.0f} s from {:.1f}: {:.1f} fps, the clock went {:.0f} % of its pace, {} of {} frames waited for poses, {:.1f} blocks/s, "
-            "{} runs play, {:.0f} MB, others {:.0f} %.", speed, elapsed, clock, static_cast<double>(costs.size()) / elapsed,
-            100.0 * (player.m_Seconds - clock) / (elapsed * speed), pending, costs.size(), static_cast<double>(player.Decoded() - decoded) / elapsed, player.Playing(),
-            static_cast<double>(player.Windows().Bytes()) / k_BytesPerMegabyte, load.Others()));
-        AddCosts(report, costs);
-        Series fills{};
-        for (const double fill : player.TakeFills()) fills.Add(fill);
-        report.push_back(Line("  FillGhostFrame (its own thread), ms", fills));
-    } };
-
-    wait(0.0, "Start at 0");
-    play(1.0, 20.0);
-    play(1.0, 20.0);
-    play(1.0, 20.0);
-    wait(120.0, "Seek to 120");
-    play(1.0, 20.0);
-    play(2.0, 12.0);
-    play(0.1, 8.0);
-
-    Finish("theater_play.txt", report);
 }
 
 // The real player, from the thread of Present: what OnFrame takes there at 60 fps, how often new ghosts come and how long a seek waits. The frame of the game draws the
@@ -1390,7 +1153,7 @@ TEST(DISABLED_TheaterBench, Service)
     // Gives frames at 60 fps at most for this long, or until new ghosts at this instant or after it come.
     // return: The seconds it took.
     const auto play{ [&](std::string_view name, float speed, double length, std::optional<double> until) {
-        store.SetControls({ .Speed = speed, .IsRealTime = false });
+        store.ChangeControls([speed](DevTools::Viewer::Theater::Type::TheaterControls& controls) { controls = { .Speed = speed, .IsRealTime = false }; });
         Series frames{};
         Series makes{};
         const LoadMeter load{};
@@ -1429,7 +1192,7 @@ TEST(DISABLED_TheaterBench, Service)
             100.0 * (playback.Seconds - clock) / (elapsed * speed), pending, count, playback.Playing, static_cast<double>(playback.PoseBytes) / k_BytesPerMegabyte,
             (load.OwnSeconds() - own) / elapsed, load.Others()));
         report.push_back(Line("  OnFrame (render thread), ms", frames));
-        report.push_back(Line("  making the ghosts (its thread), ms", makes));
+        report.push_back(Line("  making the ghosts (thread of the player), ms", makes));
     } };
 
     report.push_back(std::format("Other processes before: {:.1f} % of the machine.", WaitForQuiet()));
@@ -1461,6 +1224,7 @@ TEST(DISABLED_TheaterEqual, TheNight)
     std::uniform_real_distribution<double> after{ 0.0, 0.2 };
     const std::size_t runs{ library->Runs.size() };
     std::size_t compared{ 0 };
+    TheaterPool pool{ k_PoseThreads };
     GhostFrame made{};
     GhostFrame expected{};
     for (int stop{ 0 }; stop < 10; ++stop)
@@ -1472,18 +1236,7 @@ TEST(DISABLED_TheaterEqual, TheNight)
             if (at + 0.2 <= library->Summary.Runs[run].Seconds) seconds[run] = at;
         }
 
-        windows.Plan(seconds, PlayDirection::Forward);
-        const auto isReady{ [&]() {
-            const auto stats{ windows.GetStats() };
-            return stats.QueuedRequired + stats.QueuedPrefetch + stats.InFlight == 0;
-        } };
-        const auto start{ Clock::now() };
-        while (!isReady() && Millis(start) < 60'000.0)
-        {
-            windows.Adopt(std::chrono::milliseconds{ 50 });
-            std::this_thread::sleep_for(std::chrono::milliseconds{ 2 });
-        }
-        windows.Adopt(std::chrono::seconds{ 10 });
+        FillWindows(windows, seconds);
 
         for (int instant{ 0 }; instant < 16; ++instant)
         {
@@ -1495,7 +1248,7 @@ TEST(DISABLED_TheaterEqual, TheNight)
             for (const std::uint32_t copies : { 1u, most })
             {
                 Tests::Support::TheaterOracle::FillGhostFrame(poses, copies, k_DefaultCopySpacing, expected);
-                ProductGhosts(windows, runs, clock, copies, made);
+                ProductGhosts(windows, runs, clock, copies, pool, made);
                 ASSERT_EQ(Tests::Support::Theater::Difference(made, expected), "") << copies << " copies at " << clock;
                 compared += expected.Ghosts.size();
             }

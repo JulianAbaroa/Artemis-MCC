@@ -9,7 +9,7 @@ export namespace DevTools::Viewer::Theater::State
     // The work of the windows of the theater (TL1): which blocks of the .gpose each run waits for, the queue the workers take them from (the blocks a run cannot play
     // without first), and what they decoded, until the player puts it into the window of its run. A block is decoded once for all the runs that wait for it at that
     // moment.
-    // note: Thread-safe. The player (render thread) asks and drains, the workers take and give back. One short mutex. Nothing here reads a file.
+    // note: Thread-safe. The thread of the player asks and drains, the workers take and give back. One short mutex. Nothing here reads a file.
     class TheaterWindowStore
     {
     private:

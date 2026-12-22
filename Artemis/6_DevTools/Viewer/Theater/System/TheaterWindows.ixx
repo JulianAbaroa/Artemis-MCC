@@ -13,10 +13,10 @@ export namespace DevTools::Viewer::Theater::System
     // return: How many workers decode blocks: a quarter of the cores of the machine, at least 2 (the game keeps running).
     auto WorkerCount() -> std::size_t;
 
-    // The poses of the runs in memory (TL1): a window for each run, the blocks around its clock, decoded once by a few workers and put in by the player. The blocks a
+    // The poses of the runs in memory (TL1): a window for each run, the blocks around its clock, decoded once by a few workers and put in by the thread of the player. The blocks a
     // run does not need any more are dropped and what it will need is read ahead (NeededBlocks). Nothing here ever waits for a read: a window that does not hold the
-    // block of a clock position makes PoseAt answer Pending, and the player waits.
-    // note: Everything but the workers is for the thread of the player (the render thread). The workers only talk to the store of the windows.
+    // block of a clock position makes InstantAt answer Pending, and the player waits.
+    // note: Everything but the workers is for the thread of the player (TheaterService). The workers only talk to the store of the windows.
     class TheaterWindows
     {
     private:
@@ -50,7 +50,7 @@ export namespace DevTools::Viewer::Theater::System
         // Puts into the windows what the workers decoded, for at most the budget of time (the rest waits for the next call). What no run needs any more is dropped.
         auto Adopt(std::chrono::microseconds budget) -> void;
 
-        // return: The window of a run, to give PoseAt.
+        // return: The window of a run, to give InstantAt. Its instants are good until the next Plan, Adopt or End.
         auto Window(std::size_t run) const -> const RunRecording&;
 
         // return: The bytes the windows take (WindowBytes of each).

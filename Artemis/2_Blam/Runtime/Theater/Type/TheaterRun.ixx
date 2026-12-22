@@ -194,4 +194,20 @@ export namespace Blam::Runtime::Theater::Type::Run
         std::size_t Blended{};
         std::size_t Held{};
     };
+
+    // One instant of a run without its poses: which samples they are made of (InstantAt), for PoseNodes to write them.
+    // note: Points into the recording, valid until it changes.
+    struct RunInstant
+    {
+        RunPhase Phase{ RunPhase::Missing };
+        // The game tick of the instant, with its fraction.
+        double GameTick{};
+        // The sample drawn, null when there is nothing to draw.
+        const RunSample* Sample{};
+        // The sample it is blended with, null when it is held.
+        const RunSample* Next{};
+        double Fraction{};
+        // The largest step of the root of an object between the two samples that is still blended.
+        double MaxStep{};
+    };
 }

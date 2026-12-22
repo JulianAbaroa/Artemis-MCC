@@ -21,6 +21,7 @@ namespace
     using Blam::Runtime::Theater::Type::Run::PlayOptions;
     using Blam::Runtime::Theater::Type::Run::RunBlock;
     using Blam::Runtime::Theater::Type::Run::RunFilter;
+    using Blam::Runtime::Theater::Type::Run::RunInstant;
     using Blam::Runtime::Theater::Type::Run::RunLocation;
     using Blam::Runtime::Theater::Type::Run::RunOutcome;
     using Blam::Runtime::Theater::Type::Run::RunPhase;
@@ -258,19 +259,13 @@ namespace
         return static_cast<double>(object.Positions[node][axis]) / k_PositionStepsPerUnit;
     }
 
-    auto Header(const QuantizedPoseObject& object) -> PoseObject
+    // Writes into nodes the matrices of the object as its sample has them.
+    auto Held(const QuantizedPoseObject& object, std::vector<BoneMatrix>& nodes) -> void
     {
-        return PoseObject{ .Handle = object.Handle, .OwnerPlayer = object.OwnerPlayer, .ParentHandle = object.ParentHandle, .Role = object.Role,
-            .Part = object.Part, .Team = object.Team, .DefinitionIndex = object.DefinitionIndex };
-    }
-
-    auto Held(const QuantizedPoseObject& object) -> PoseObject
-    {
-        PoseObject held{ Header(object) };
-        held.Nodes.resize(object.Positions.size());
-        for (std::size_t node{ 0 }; node < held.Nodes.size(); ++node)
+        nodes.resize(object.Positions.size());
+        for (std::size_t node{ 0 }; node < nodes.size(); ++node)
         {
-            BoneMatrix& matrix{ held.Nodes[node] };
+            BoneMatrix& matrix{ nodes[node] };
             matrix.Scale = ScaleOf(object, node);
             matrix.Rotation = Blam::Layout::Pose::System::DequantizeRotation(object.Rotations[node]);
             for (std::size_t axis{ 0 }; axis < 3; ++axis)
@@ -278,17 +273,15 @@ namespace
                 matrix.Translation[axis] = Blam::Layout::Pose::System::DequantizePosition(object.Positions[node][axis]);
             }
         }
-
-        return held;
     }
 
-    auto Blended(const QuantizedPoseObject& a, const QuantizedPoseObject& b, double fraction) -> PoseObject
+    // Writes into nodes the matrices of the object between two samples.
+    auto Blended(const QuantizedPoseObject& a, const QuantizedPoseObject& b, double fraction, std::vector<BoneMatrix>& nodes) -> void
     {
-        PoseObject blended{ Header(a) };
-        blended.Nodes.resize(a.Positions.size());
-        for (std::size_t node{ 0 }; node < blended.Nodes.size(); ++node)
+        nodes.resize(a.Positions.size());
+        for (std::size_t node{ 0 }; node < nodes.size(); ++node)
         {
-            BoneMatrix& matrix{ blended.Nodes[node] };
+            BoneMatrix& matrix{ nodes[node] };
             matrix.Scale = static_cast<float>(std::lerp(static_cast<double>(ScaleOf(a, node)), static_cast<double>(ScaleOf(b, node)), fraction));
             const std::array<double, 4> from{ Blam::Layout::Pose::System::DequantizeQuaternion(a.Rotations[node]) };
             const std::array<double, 4> to{ Blam::Layout::Pose::System::DequantizeQuaternion(b.Rotations[node]) };
@@ -298,8 +291,6 @@ namespace
                 matrix.Translation[axis] = static_cast<float>(std::lerp(PositionOf(a, node, axis), PositionOf(b, node, axis), fraction));
             }
         }
-
-        return blended;
     }
 
     // return: The distance the root of an object moved between two samples, in world units.
@@ -378,11 +369,10 @@ namespace
             });
     }
 
-    auto HoldSample(RunPose& pose, const RunSample& sample) -> void
+    auto HoldSample(RunInstant& instant, const RunSample& sample) -> void
     {
-        pose.Phase = RunPhase::Playing;
-        for (const QuantizedPoseObject& object : sample.Objects) pose.Objects.push_back(Held(object));
-        pose.Held = pose.Objects.size();
+        instant.Phase = RunPhase::Playing;
+        instant.Sample = &sample;
     }
 }
 
@@ -748,25 +738,25 @@ namespace Blam::Runtime::Theater::System
         return moved;
     }
 
-    auto PoseAt(const Type::Run::RunRecording& recording, double seconds, const Type::Run::PlayOptions& options) -> Type::Run::RunPose
+    auto InstantAt(const Type::Run::RunRecording& recording, double seconds, const Type::Run::PlayOptions& options) -> Type::Run::RunInstant
     {
         const IndexEntry& entry{ recording.Location.Entry };
         const double elapsed{ std::isfinite(seconds) ? (std::max)(seconds, 0.0) : 0.0 };
-        RunPose pose{ .GameTick = static_cast<double>(entry.TickStart) + (elapsed * static_cast<double>(k_TicksPerSecond)) };
-        if (entry.TickEnd < entry.TickStart || pose.GameTick > static_cast<double>(entry.TickEnd))
+        RunInstant instant{ .GameTick = static_cast<double>(entry.TickStart) + (elapsed * static_cast<double>(k_TicksPerSecond)) };
+        if (entry.TickEnd < entry.TickStart || instant.GameTick > static_cast<double>(entry.TickEnd))
         {
-            pose.Phase = RunPhase::Ended;
-            return pose;
+            instant.Phase = RunPhase::Ended;
+            return instant;
         }
 
-        if (recording.IsWindow && !IsCovered(recording.Covered, pose.GameTick))
+        if (recording.IsWindow && !IsCovered(recording.Covered, instant.GameTick))
         {
-            pose.Phase = RunPhase::Pending;
-            return pose;
+            instant.Phase = RunPhase::Pending;
+            return instant;
         }
 
         const std::vector<RunSample>& samples{ recording.Samples };
-        const auto later{ std::ranges::upper_bound(samples, pose.GameTick, {}, [](const RunSample& sample)
+        const auto later{ std::ranges::upper_bound(samples, instant.GameTick, {}, [](const RunSample& sample)
             {
                 return static_cast<double>(sample.GameTick);
             }) };
@@ -775,17 +765,17 @@ namespace Blam::Runtime::Theater::System
         // Before the first sample (the recorder starts within a sample of the run): the first one is held.
         if (later == samples.begin())
         {
-            if (later != samples.end() && static_cast<double>(later->GameTick) - pose.GameTick <= maxGap) HoldSample(pose, *later);
-            return pose;
+            if (later != samples.end() && static_cast<double>(later->GameTick) - instant.GameTick <= maxGap) HoldSample(instant, *later);
+            return instant;
         }
 
         const RunSample& a{ *std::prev(later) };
-        const double sinceA{ pose.GameTick - static_cast<double>(a.GameTick) };
+        const double sinceA{ instant.GameTick - static_cast<double>(a.GameTick) };
         const bool isHole{ later == samples.end() || static_cast<double>(later->GameTick - a.GameTick) > maxGap };
         if (isHole)
         {
-            if (sinceA <= maxGap) HoldSample(pose, a);
-            return pose;
+            if (sinceA <= maxGap) HoldSample(instant, a);
+            return instant;
         }
 
         const RunSample& b{ *later };
@@ -793,25 +783,50 @@ namespace Blam::Runtime::Theater::System
         const double fraction{ sinceA / gap };
         const double maxStep{ static_cast<double>(options.TeleportStepPerTick) * gap };
 
-        std::unordered_map<std::uint32_t, const QuantizedPoseObject*> next{};
-        for (const QuantizedPoseObject& object : b.Objects) next.emplace(object.Handle, &object);
+        instant.Phase = RunPhase::Playing;
+        instant.Sample = &a;
+        instant.Next = &b;
+        instant.Fraction = fraction;
+        instant.MaxStep = maxStep;
+        return instant;
+    }
 
-        pose.Phase = RunPhase::Playing;
-        for (const QuantizedPoseObject& object : a.Objects)
+    auto PoseNodes(const Type::Run::RunInstant& instant, std::size_t object, std::vector<BoneMatrix>& nodes) -> bool
+    {
+        const QuantizedPoseObject& from{ instant.Sample->Objects[object] };
+        if (instant.Next != nullptr)
         {
-            const auto found{ next.find(object.Handle) };
-            const bool isBlended{ found != next.end() && found->second->Positions.size() == object.Positions.size() && !object.Positions.empty() &&
-                found->second->Rotations.size() == object.Rotations.size() && RootStep(object, *found->second) <= maxStep };
+            // The first object of the later sample with the same handle counts.
+            const std::vector<QuantizedPoseObject>& next{ instant.Next->Objects };
+            const auto found{ std::ranges::find(next, from.Handle, &QuantizedPoseObject::Handle) };
+            const bool isBlended{ found != next.end() && found->Positions.size() == from.Positions.size() && !from.Positions.empty() &&
+                found->Rotations.size() == from.Rotations.size() && RootStep(from, *found) <= instant.MaxStep };
             if (isBlended)
             {
-                pose.Objects.push_back(Blended(object, *found->second, fraction));
-                ++pose.Blended;
+                Blended(from, *found, instant.Fraction, nodes);
+                return true;
             }
-            else
-            {
-                pose.Objects.push_back(Held(object));
-                ++pose.Held;
-            }
+        }
+
+        Held(from, nodes);
+        return false;
+    }
+
+    auto PoseAt(const Type::Run::RunRecording& recording, double seconds, const Type::Run::PlayOptions& options) -> Type::Run::RunPose
+    {
+        const RunInstant instant{ InstantAt(recording, seconds, options) };
+        RunPose pose{ .Phase = instant.Phase, .GameTick = instant.GameTick };
+        if (instant.Sample == nullptr) return pose;
+
+        pose.Objects.reserve(instant.Sample->Objects.size());
+        for (std::size_t index{ 0 }; index < instant.Sample->Objects.size(); ++index)
+        {
+            const QuantizedPoseObject& object{ instant.Sample->Objects[index] };
+            PoseObject made{ .Handle = object.Handle, .OwnerPlayer = object.OwnerPlayer, .ParentHandle = object.ParentHandle, .Role = object.Role,
+                .Part = object.Part, .Team = object.Team, .DefinitionIndex = object.DefinitionIndex };
+            if (PoseNodes(instant, index, made.Nodes)) ++pose.Blended;
+            else ++pose.Held;
+            pose.Objects.push_back(std::move(made));
         }
 
         return pose;

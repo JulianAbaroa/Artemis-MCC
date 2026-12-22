@@ -1,5 +1,6 @@
 export module Blam.Runtime.Theater.System;
 
+import Blam.Layout.Object.Type;
 import Blam.Layout.Pose.Type;
 import Blam.Runtime.Theater.Type;
 import std;
@@ -68,11 +69,20 @@ export namespace Blam::Runtime::Theater::System
     // return: The clock at these seconds of the episode (scrub), its speed and pause kept. Not below 0. A time that is not finite is 0.
     auto Seek(const Type::Clock::TheaterClock& clock, double seconds) -> Type::Clock::TheaterClock;
 
-    // return: The poses of a run at these seconds of its clock (t = 0 at its first tick). Between two samples each object is blended: its node
-    // positions in a line, its rotations by slerp, its scale in a line. An object is held at the earlier sample when it is not in the later one,
-    // has another node count there or its root moved more than TeleportStepPerTick per tick (a jump: it shows at its new place from the later
-    // sample on). A gap of more than MaxGapTicks between samples is a hole: the earlier sample is held for MaxGapTicks, then the run is Missing.
-    // After the last tick of the run it is Ended.
-    // note: On a window, an instant that needs a block the window does not hold is Pending (nothing to draw, wait for it), not Missing.
+    // return: The instant of a run at these seconds of its clock (t = 0 at its first tick): the sample to draw and the one to blend it with. Between two
+    // samples each object is blended. A gap of more than MaxGapTicks between samples is a hole: the earlier sample is held for MaxGapTicks, then the run
+    // is Missing. After the last tick of the run it is Ended.
+    // note: On a window, an instant that needs a block the window does not hold is Pending (nothing to draw, wait for it), not Missing. Allocates nothing.
+    // The result points into the recording and is valid until it changes. Any thread while nobody changes the recording.
+    auto InstantAt(const Type::Run::RunRecording& recording, double seconds, const Type::Run::PlayOptions& options = {}) -> Type::Run::RunInstant;
+
+    // Writes into nodes the node matrices in world space of the object of instant.Sample, reusing the memory of nodes. Blended: its node positions in a
+    // line, its rotations by slerp, its scale in a line. An object is held at the earlier sample when it is not in the later one, has another node count
+    // there or its root moved more than TeleportStepPerTick per tick (a jump: it shows at its new place from the later sample on).
+    // param object: Its place in instant.Sample->Objects. instant.Sample must not be null.
+    // return: Whether the nodes were blended.
+    auto PoseNodes(const Type::Run::RunInstant& instant, std::size_t object, std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix>& nodes) -> bool;
+
+    // return: The poses of a run at these seconds of its clock: every object of InstantAt posed by PoseNodes, in an object of its own.
     auto PoseAt(const Type::Run::RunRecording& recording, double seconds, const Type::Run::PlayOptions& options = {}) -> Type::Run::RunPose;
 }
