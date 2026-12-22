@@ -180,6 +180,12 @@ namespace Blam::Runtime::Pose::System
         return {};
     }
 
+    auto ChooseMapVariantHash(std::uint64_t hash, std::uint64_t replacedHash, std::uint32_t samples) -> std::uint64_t
+    {
+        if (replacedHash != 0 && hash == replacedHash && samples < k_MaxReplacedSamples) return 0;
+        return hash;
+    }
+
     auto HashMapVariant(const Snapshot& snapshot) -> std::optional<std::uint64_t>
     {
         if (!snapshot.IsCaptured(RegionId::GameGlobals)) return std::nullopt;

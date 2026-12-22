@@ -106,8 +106,12 @@ export namespace Mod::Thread::System
         // The map variant the pose frames of the match say (D426): its name, chosen when the match changes and again once the hash is known, and the hash of
         // its block, taken from the first full tick of the match that has the game globals (0 until then).
         std::optional<std::uint32_t> m_PoseVariantMatch{};
+        std::string m_PoseVariantSetup{};
         std::string m_PoseVariantName{};
         std::uint64_t m_PoseVariantHash{ 0 };
+        // The hash a hot reload replaced and the full samples hashed since then (ChooseMapVariantHash).
+        std::uint64_t m_PoseVariantReplaced{ 0 };
+        std::uint32_t m_PoseVariantSamples{ 0 };
         // The name and the hash of the last match that had both: a match the training starts again with no configuration takes its name.
         std::string m_LastVariantName{};
         std::uint64_t m_LastVariantHash{ 0 };

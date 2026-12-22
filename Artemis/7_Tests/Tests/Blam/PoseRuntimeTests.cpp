@@ -389,6 +389,25 @@ TEST(PoseRuntimeTests, TheMapVariantHashFollowsTheBlockOfTheGameGlobalsAndIsNoth
     globals.resize(k_GameGlobalsMapVariant + 10);
     EXPECT_FALSE(Blam::Runtime::Pose::System::HashMapVariant(snapshot).has_value());
 }
+TEST(PoseRuntimeTests, TheMapVariantHashAfterAHotReloadWaitsForTheSnapshotsCapturedBeforeIt)
+{
+    using Blam::Runtime::Pose::System::ChooseMapVariantHash;
+    using Blam::Runtime::Pose::System::k_MaxReplacedSamples;
+
+    constexpr std::uint64_t k_Old{ 0x1234 };
+    constexpr std::uint64_t k_New{ 0x5678 };
+
+    // A new match has nothing to wait for.
+    EXPECT_EQ(ChooseMapVariantHash(k_Old, 0, 0), k_Old);
+
+    EXPECT_EQ(ChooseMapVariantHash(k_Old, k_Old, 0), 0u);
+    EXPECT_EQ(ChooseMapVariantHash(k_Old, k_Old, k_MaxReplacedSamples - 1), 0u);
+    EXPECT_EQ(ChooseMapVariantHash(k_New, k_Old, 0), k_New);
+
+    // Two names over the same map variant: the hash is not left at 0.
+    EXPECT_EQ(ChooseMapVariantHash(k_Old, k_Old, k_MaxReplacedSamples), k_Old);
+}
+
 TEST(PoseRuntimeTests, TheMapVariantNameIsTheSetupThenTheConfigurationThenTheLastMatchOnTheSameMapVariant)
 {
     using Blam::Runtime::Pose::System::ChooseMapVariantName;

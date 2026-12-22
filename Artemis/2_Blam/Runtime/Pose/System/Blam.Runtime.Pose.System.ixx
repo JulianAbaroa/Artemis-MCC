@@ -36,6 +36,16 @@ export namespace Blam::Runtime::Pose::System
     // variant of a block of the .gpose). Nothing when the Snapshot has not the region GameGlobals (a light one) or it is shorter than the block.
     auto HashMapVariant(const Blam::Layout::Snapshot::Type::Snapshot& snapshot) -> std::optional<std::uint64_t>;
 
+    // The full samples ChooseMapVariantHash waits for another hash after a hot reload.
+    inline constexpr std::uint32_t k_MaxReplacedSamples{ 16 };
+
+    // return: The hash the poses say after a map variant was written between rounds (D486), or 0 while the Snapshot may still be one captured before the
+    // write: it has the replaced hash and less than k_MaxReplacedSamples full samples passed. After those the two map variants are taken as equal.
+    // param hash: The HashMapVariant of the Snapshot.
+    // param replacedHash: The hash the poses said before the write, 0 when the match is new.
+    // param samples: The full samples hashed since the write, before this one.
+    auto ChooseMapVariantHash(std::uint64_t hash, std::uint64_t replacedHash, std::uint32_t samples) -> std::uint64_t;
+
     // return: The name of the map variant the poses of a match say (D426): the one the setup asked for, else the recorded configuration the start
     // transplanted, else the name of the last named match when its map variant is this one (a match the training starts again with no configuration).
     // Empty when none applies.
