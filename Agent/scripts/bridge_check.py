@@ -3,7 +3,7 @@ bridge_check.py
 Tests of the bridge against a running MCC (DA0135, Diseno/12 sec. 8: T1-T5). Runs on Windows with the venv of Agent:
 python Tools/game.py py Agent/scripts/bridge_check.py <command> [options]
 
-    info                                   The open regions and the control block of the newest one.
+    info                                   The open regions and the control block of one (--pid if several).
     ticks [--count 60] [--scale S]        T1/T2: consecutive ticks, layout, copies that hit a write, clock of the ticks.
     run [--mode lockstep|free] [--seconds 60] [--agents bots|all] [--scale S] [--period N] [--latency D] [--crash-after K]
                                            T3-T5: trivial policy (walk forward, YawDelta --yaw-step rad per decision), the decision
@@ -68,7 +68,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np  # noqa: E402
 
 from artemis import bridge_layout as L  # noqa: E402
-from artemis.bridge import Action, Bridge, BridgeError, BridgeMode, BridgeOwner, BridgePhase, discover, qpc  # noqa: E402
+from artemis.bridge import Action, Bridge, BridgeError, BridgeMode, BridgeOwner, BridgePhase, discover, qpc, select_region  # noqa: E402
 from artemis.control_check import (CONTEXTS, COUNTERS, NO_HANDLE, DRAIN_SECONDS, FormatLine, GrewCounters, Grenades, PhaseInput,  # noqa: E402
                                    PhasesOf, PreInput, Result, SampleOf, Summarize, WindowOf, AngleGap, CheckImitation, CheckPhase)
 from artemis.semantic import Event, MatchPhase  # noqa: E402
@@ -78,12 +78,7 @@ AIM_TOLERANCE = 0.02
 
 
 def Open(args) -> Bridge:
-    regions = discover()
-    if args.pid:
-        return Bridge(args.pid)
-    if not regions:
-        raise BridgeError("no open region (is MCC running with Artemis?)")
-    return Bridge(int(regions[0]["pid"]))
+    return Bridge(select_region(args.pid))
 
 
 # ticks: seconds without a published tick, with the match still running, before the check stops waiting.

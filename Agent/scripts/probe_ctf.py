@@ -12,7 +12,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from artemis.bridge import Bridge, discover  # noqa: E402
+from artemis.bridge import Bridge, BridgeError, select_region  # noqa: E402
 from artemis.semantic import Function  # noqa: E402
 
 OBJECTIVE = (Function.ObjectiveItem, Function.ObjectiveSpawn, Function.ObjectiveZone)
@@ -26,12 +26,14 @@ def Main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--samples", type=int, default=3)
     parser.add_argument("--every", type=float, default=5.0)
+    parser.add_argument("--pid", type=int, help="pid of the MCC to use (default: ARTEMIS_MCC_PID, else the only open region)")
     args = parser.parse_args()
-    regions = discover()
-    if not regions:
-        print("FAIL no region")
+    try:
+        pid = select_region(args.pid)
+    except BridgeError as error:
+        print(f"FAIL {error}")
         return 1
-    with Bridge(int(regions[0]["pid"])) as bridge:
+    with Bridge(pid) as bridge:
         for sample in range(args.samples):
             published = bridge.read_tick()
             if published is None:

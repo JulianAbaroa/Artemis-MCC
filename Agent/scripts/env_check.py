@@ -56,7 +56,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np  # noqa: E402
 
-from artemis.bridge import CONTROL_STATES, Bridge, discover  # noqa: E402
+from artemis.bridge import CONTROL_STATES, Bridge, BridgeError, select_region  # noqa: E402
 from artemis.env import PROFILES, ActionNvec, CtfConfig, CtfEnv  # noqa: E402
 from artemis.env.ctf import (ACTION_AT, CARRIES_AT, ENEMY_FLAG_AT, GRAB_OBJECTIVE_AT, MOVE_NVEC, OBS_V2, OBS_VERSIONS, OWN_STAND_AT,  # noqa: E402
                              RAYS_OFFSET, RAYS_SIZE, YAW_STEPS, ObsSize)
@@ -359,14 +359,16 @@ def Main():
     parser.add_argument("--seed", type=int, default=0, help="seed of a weighted list")
     parser.add_argument("--events-jsonl", help="write one JSON line per grab / capture / round end here as it happens (REC.3)")
     parser.add_argument("--summary-json", help="write the summary and the basic arguments as JSON here at the end (also after Ctrl+C)")
+    parser.add_argument("--pid", type=int, help="pid of the MCC to use (default: ARTEMIS_MCC_PID, else the only open region)")
     args = parser.parse_args()
     if hasattr(signal, "SIGBREAK"):
         # Tools/record.py ends a take with CTRL_BREAK (its own process group): same clean end as Ctrl+C, summary included.
         signal.signal(signal.SIGBREAK, signal.default_int_handler)
     setups = load_list(args.list, seed=args.seed) if args.list else None
-    regions = discover()
-    if not regions:
-        print("FAIL no open region (is MCC running with Artemis?)")
+    try:
+        pid = select_region(args.pid)
+    except BridgeError as error:
+        print(f"FAIL {error}")
         return 2
     try:
         version = ResolveObsVersion((args.policy, args.policy2), args.obs_version, args.profile)
@@ -399,7 +401,7 @@ def Main():
     policy_ns = []
     rows = []
     events_file = open(args.events_jsonl, "w", encoding="utf-8") if args.events_jsonl else None
-    with Bridge(int(regions[0]["pid"])) as bridge:
+    with Bridge(pid) as bridge:
         env = CtfEnv(bridge, config)
         try:
             is_taken = env.take_control()

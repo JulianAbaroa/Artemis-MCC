@@ -264,8 +264,10 @@ def scan(p, sig_v, V):
 def tick():
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
     import numpy as np
-    from artemis.bridge import Bridge, discover
-    b = Bridge(int(discover()[0]["pid"])); t = b.wait_tick(3.0)
+    from artemis.bridge import Bridge, BridgeError, select_region
+    try: b = Bridge(select_region())
+    except BridgeError as error: sys.exit(f"FAIL {error}")
+    t = b.wait_tick(3.0)
     if t is None: raise SystemExit("no tick")
     m = t.match
     print("match " + " ".join(f"{k}={m[k] if k != 'PowerupDurationTicks' else list(m[k])}" for k in m.dtype.names
