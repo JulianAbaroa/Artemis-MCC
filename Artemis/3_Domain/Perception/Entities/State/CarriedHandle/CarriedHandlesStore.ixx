@@ -5,7 +5,7 @@ import std;
 export namespace Perception::Entities::State
 {
     // Handles of the objects a biped carried since the map loaded.
-    // note: A Fixed or Phased item that was dropped cannot be picked up again (D80), so IsPickable needs this history.
+    // note: A Fixed or Phased item that was dropped cannot be picked up again (DA0080), so IsPickable needs this history.
     // Contains and Add run on the update thread. Cleanup runs on the lifecycle thread, so it only marks the store, and the next call empties it.
     class CarriedHandlesStore
     {

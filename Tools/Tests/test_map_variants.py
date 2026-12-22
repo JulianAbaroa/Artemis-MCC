@@ -1,6 +1,6 @@
 """
 test_map_variants.py
-Tests of the map variant key of the bench scenarios (Q98, D266): how Tools/game.py compiles "map" into the line format of BenchUIService.
+Tests of the map variant key of the bench scenarios (Q98, DA0266): how Tools/game.py compiles "map" into the line format of BenchUIService.
 """
 import pytest
 

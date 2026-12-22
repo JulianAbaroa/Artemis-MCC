@@ -15,7 +15,7 @@ import std;
 
 export namespace Engine::Render::DrawCapture::System
 {
-    // TEMPORAL RE-G2a (D422): captures the draw calls the engine emits for one object by drawing three frames of the same scene, one with the object, one
+    // TEMPORAL RE-G2a (DA0422): captures the draw calls the engine emits for one object by drawing three frames of the same scene, one with the object, one
     // with it hidden and one with it again, and keeping what the first has and the second does not. Read only: it changes no state of the pipeline, and the
     // only thing it writes into the game is the hide request of the object, which the game thread applies and which is always asked to be undone.
     // Frame A (normal) and frame B (hidden) only sign the draws. Frame C (normal again) reads all the state of each draw and, for the draws that frame B

@@ -15,7 +15,7 @@ import Tests.Support.Blam;
 import Tests.Support.Pose;
 import std;
 
-// The pose frame of a tick of Blam.Runtime (GRAB.1 A, D429): the players, their children, their parents and the flags, from tables built by hand.
+// The pose frame of a tick of Blam.Runtime (GRAB.1 A, DA0429): the players, their children, their parents and the flags, from tables built by hand.
 
 namespace
 {

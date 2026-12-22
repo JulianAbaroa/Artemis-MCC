@@ -94,7 +94,7 @@ namespace
     }
 
     // Acknowledges the loadout of a player of the table: writes the byte the UI reads (k_LoadoutAcknowledged) equal to the chosen one, when
-    // ShouldAckLoadout says so (VW.9a.x, D345). The handle is resolved here, at every call: no pointer is kept between ticks.
+    // ShouldAckLoadout says so (VW.9a.x, DA0345). The handle is resolved here, at every call: no pointer is kept between ticks.
     // return: Whether the byte was written. Guarded (access violations only): the only access to engine memory that writes, one byte, the same
     // mark the game makes for the player of a controller.
     auto AckLoadout(std::uintptr_t threadContext, std::uint32_t handle) -> bool
@@ -281,7 +281,7 @@ namespace Engine::Base::Pov::System
         m_StatusStore.SetHandles(requested.value_or(k_NoHandle), mapping.EngineHandle, mapping.LocalHandle, assigned);
 
         // The engine view already shows a requested player that is not the local one (not on the tick that assigned it): the UI never
-        // acknowledges his loadout (D345), so this does.
+        // acknowledges his loadout (DA0345), so this does.
         if (isRequestedValid && mapping.EngineHandle == *requested && mapping.EngineHandle != mapping.LocalHandle && AckLoadout(threadContext, mapping.EngineHandle))
         {
             m_StatusStore.CountLoadoutAck();

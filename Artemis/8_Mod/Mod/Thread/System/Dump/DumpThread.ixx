@@ -7,7 +7,7 @@ import std;
 
 export namespace Mod::Thread::System
 {
-    // Thread of the TickDump (D151): writes the Ticks the AI thread queues while a recording runs, and ends the recording when the
+    // Thread of the TickDump (DA0151): writes the Ticks the AI thread queues while a recording runs, and ends the recording when the
     // lifecycle stops.
     // note: Without a recording each update only waits on the empty queue.
     class DumpThread

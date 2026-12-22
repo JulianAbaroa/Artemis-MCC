@@ -13,7 +13,7 @@ import Tests.Support.Log;
 import Tests.Support.Pose;
 import std;
 
-// The pose recorder (GRAB.2, D426): the queue bounded in bytes, the file the writer makes, a file cut by a crash, the rotation, the cycling of old files
+// The pose recorder (GRAB.2, DA0426): the queue bounded in bytes, the file the writer makes, a file cut by a crash, the rotation, the cycling of old files
 // and the options that turn it off. Everything runs without a thread: the test calls Pump where the writer thread would.
 
 namespace

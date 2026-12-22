@@ -6,7 +6,7 @@ import Blam.Runtime.Object.Type;
 import Blam.Runtime.Object.State;
 import std;
 
-// The stores of Blam.Runtime.Object that reuse memory between ticks (S2.O, D276): the pool of published tables of ObjectTableStore and
+// The stores of Blam.Runtime.Object that reuse memory between ticks (S2.O, DA0276): the pool of published tables of ObjectTableStore and
 // the kept buffers of the bone and damage stores. What readers see must be the same as with a fresh allocation every tick.
 
 namespace
@@ -102,7 +102,7 @@ TEST(ObjectTableStoreTests, CleanupLeavesNothingToAcquire)
     EXPECT_FLOAT_EQ(OriginOf(store.Acquire()), 2.0f);
 }
 
-// The teardown does not wait for a publish that is slow (D297): its Cleanup can come while the AI thread has the table armed. What the
+// The teardown does not wait for a publish that is slow (DA0297): its Cleanup can come while the AI thread has the table armed. What the
 // publish was about to put out belongs to the map that is gone, so nothing may stay published after the Cleanup (RV.1, S9).
 TEST(ObjectTableStoreTests, CleanupDuringPublishLeavesNothingPublished)
 {

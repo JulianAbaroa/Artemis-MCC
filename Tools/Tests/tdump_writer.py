@@ -1,6 +1,6 @@
 """
 tdump_writer.py
-Test support of M2 (D170-D174): writes .tdump files (format version 7, 6 without the views, 5 without the possession of the header, 4 without lifts, 3 without explosives, 2 without weapons and projectiles, 1 without flags and stands; Ignore Referencia/Diseno/15 sec. 4) the
+Test support of M2 (DA0170-DA0174): writes .tdump files (format version 7, 6 without the views, 5 without the possession of the header, 4 without lifts, 3 without explosives, 2 without weapons and projectiles, 1 without flags and stands; Ignore Referencia/Diseno/15 sec. 4) the
 way the dump thread of Artemis does (Artemis/4_Bridge/Codec/Dump/System/Bridge.Codec.Dump.System.cpp: keyframe first and every
 keyframe_interval records, otherwise the rows that are new or differ byte for byte plus the handles that are gone). The layout is the
 real one of Data/Bridge/Bridge.xml (GenerateBridge.LayoutJson, the same text the C++ embeds), optionally changed to test layout

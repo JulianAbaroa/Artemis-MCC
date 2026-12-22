@@ -17,14 +17,14 @@ export namespace DevTools::Viewer::Roster::System
     // first and a negative one the last. Nothing for an empty list or a zero delta without a current position.
     auto StepFrom(std::size_t count, std::optional<std::size_t> current, int delta) -> std::optional<std::size_t>;
 
-    // return: The player the game must let the user possess, or nothing (VW.9c.2 B, D352). Only a bot, only with the option on and the Game camera:
+    // return: The player the game must let the user possess, or nothing (VW.9c.2 B, DA0352). Only a bot, only with the option on and the Game camera:
     // the Free camera, a human selected, no player selected or the option off give nothing, which releases the bot. The caller runs it only while the
     // Viewer is active (an inactive Viewer withdraws the request in SceneService::Deactivate).
     // param observed: The player observed (the selected one), k_NoHandle when none.
     // param isObservedBot: The observed player is an Artemis bot of the roster. It stays true while the bot is dead: the selection follows the player.
     auto DecidePossession(bool isOptionOn, bool isGameMode, std::uint32_t observed, bool isObservedBot) -> std::optional<std::uint32_t>;
 
-    // return: What the right (next) and left (previous) arrows act on (VW.24 B2, D343). Nothing while the Viewer is inactive or the menu is open, the shots
+    // return: What the right (next) and left (previous) arrows act on (VW.24 B2, DA0343). Nothing while the Viewer is inactive or the menu is open, the shots
     // while the director playlist plays, else the watched player. The up and down arrows are not the Viewer's: the spectator of the game uses them.
     auto DecideArrowTarget(bool isViewerActive, bool isMenuVisible, bool isDirectorPlaying) -> Roster::Type::ArrowTarget;
 
@@ -35,7 +35,7 @@ export namespace DevTools::Viewer::Roster::System
     // the ViewTable of the tick. The human has no observation, so it is never in the list even when its View is computed (VW.17).
     auto AgentRowsOf(const std::vector<Roster::Type::RosterEntry>& roster, const Perception::Players::Type::Players& players) -> std::vector<std::size_t>;
 
-    // return: The rows of Players (and of the ViewTable) the per player layers draw, by the focus rule (VW.17a, D385). With a focus, only its row, even
+    // return: The rows of Players (and of the ViewTable) the per player layers draw, by the focus rule (VW.17a, DA0385). With a focus, only its row, even
     // when it is not an agent (the selected local player shows its View). Without one, every agent row. Without agents either, the fallback row (the
     // local player of a match with no bots), else none.
     // param agentRows: The rows of the Artemis agents (AgentRowsOf).
@@ -43,7 +43,7 @@ export namespace DevTools::Viewer::Roster::System
     // param fallbackRow: The row drawn when there is no focus and no agents, nothing when there is none.
     auto ShownRowsOf(const std::vector<std::size_t>& agentRows, std::optional<std::size_t> focusRow, std::optional<std::size_t> fallbackRow) -> std::vector<std::size_t>;
 
-    // return: Whether the marks drawn over a player (the shield and health icons, the grenades) are drawn over this one (VW.26b, D411): never over the player the
+    // return: Whether the marks drawn over a player (the shield and health icons, the grenades) are drawn over this one (VW.26b, DA0411): never over the player the
     // POV watches (the game draws its own HUD, and the camera is in its head), and with selectedOnly only over the selected one. Every agent otherwise, with or
     // without a focus.
     // param bipedHandle: The biped of the agent.

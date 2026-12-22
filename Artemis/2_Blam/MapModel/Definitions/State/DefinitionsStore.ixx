@@ -42,7 +42,7 @@ export namespace Blam::MapModel::Definitions::State
         TagStore<Type::Weap::Weap> m_Weap{};
 
         // return: The MapId of the scnr of the loaded map, engine id. 0 while the scnr is not frozen or there is none.
-        // note: A map has one scnr. With more, the first one gives the id (D56).
+        // note: A map has one scnr. With more, the first one gives the id (DA0056).
         auto GetMapId() const -> std::int32_t
         {
             if (!m_Scnr.IsFrozen() || m_Scnr.All().empty()) return 0;

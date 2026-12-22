@@ -1,10 +1,10 @@
 """
 api.py
-The endpoints of the lists builder (LS.3, D291) as a table of routes: ROUTES holds (method, pattern, handler) and dispatch() runs the first one
+The endpoints of the lists builder (LS.3, DA0291) as a table of routes: ROUTES holds (method, pattern, handler) and dispatch() runs the first one
 that matches. A handler takes (context, match, body) and returns (status, payload) or raises ApiError. The orchestrator (O.4) adds its own
 with route(). Errors are {"error": "..."} with the status of the ApiError.
 
-What it reads and writes is Data/Training (Maps.json and the lists) and Data/Presets only (D291 S5), through artemis.training.
+What it reads and writes is Data/Training (Maps.json and the lists) and Data/Presets only (DA0291 S5), through artemis.training.
 """
 import importlib.util
 import json
@@ -70,7 +70,7 @@ def valid_name(name) -> str:
 
 
 def safe_path(folder, name, extension) -> str:
-    """folder/name+extension for a valid name, checked to stay inside the folder (D291 S4): every path of a preset or a list is built here."""
+    """folder/name+extension for a valid name, checked to stay inside the folder (DA0291 S4): every path of a preset or a list is built here."""
     path = os.path.join(folder, valid_name(name) + extension)
     inside = os.path.realpath(folder) + os.sep
     if not os.path.realpath(path).startswith(inside):
@@ -79,7 +79,7 @@ def safe_path(folder, name, extension) -> str:
 
 
 def move_to_deleted(folder, path) -> str:
-    """Deleting is moving the file to <folder>/_deleted/ (with the date in its name when that name is taken); nothing is ever removed (D291 S5).
+    """Deleting is moving the file to <folder>/_deleted/ (with the date in its name when that name is taken); nothing is ever removed (DA0291 S5).
     Returns the new path."""
     target = os.path.join(folder, DELETED)
     os.makedirs(target, exist_ok=True)
@@ -152,7 +152,7 @@ def env_launch(argv, on_line):
 
 @dataclass
 class Context:
-    """The folders the API reads and writes, where it asks for the state of the bench and the two things it can launch (D291 S6): the scenario
+    """The folders the API reads and writes, where it asks for the state of the bench and the two things it can launch (DA0291 S6): the scenario
     of the bench (queue_fn, report_fn, bench_fn) and env_check (launch_fn). Tests give temporary copies of Data/ and fakes for the launchers."""
     presets_dir: str
     training_dir: str
@@ -496,10 +496,10 @@ def delete_list(context, found, body):
     return 200, {"deleted": name, "moved_to": f"{DELETED}/{os.path.basename(moved)}"}
 
 
-# Tests (D291 S6): one entry through the bench, a whole list through env_check
+# Tests (DA0291 S6): one entry through the bench, a whole list through env_check
 
 def bench_roster(roster):
-    """The roster of a list entry (relative to the local player, D287) as the bench writes it: the local player is on team 0, so the bots of its
+    """The roster of a list entry (relative to the local player, DA0287) as the bench writes it: the local player is on team 0, so the bots of its
     team are "auto" and the rival ones are team 1 (as the ls2 scenarios)."""
     return {"auto": roster.get("auto", 0), "1": roster["rival"]}
 

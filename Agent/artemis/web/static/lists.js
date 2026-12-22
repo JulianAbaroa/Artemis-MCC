@@ -1,4 +1,4 @@
-// Lists tab (LS.3, D291): builds a training list (Data/Training/<name>.json), shows its composition and tests one entry or the whole list.
+// Lists tab (LS.3, DA0291): builds a training list (Data/Training/<name>.json), shows its composition and tests one entry or the whole list.
 import { api, bench, h, notify, registerTab, run } from "/static/core.js";
 
 const NAME = /^[a-z0-9_]{1,31}$/;

@@ -16,7 +16,7 @@ import std;
 
 export namespace DevTools::Viewer::Map::System
 {
-    // Draws, for each Artemis agent, the four targets its policy receives in its observation (VW.17, D409), in the color of the team that owns each one. The
+    // Draws, for each Artemis agent, the four targets its policy receives in its observation (VW.17, DA0409), in the color of the team that owns each one. The
     // same View row and the same conditions as ObserveBatch (ObsTargetsOf). A flag is a solid arrow from the chest of the agent that ends in a pennant (filled
     // when the flag is home, only its outline otherwise). A stand is a dashed line on the floor from its feet that ends in a flat ring.
     // note: The arrows start at the biped as the overlay draws it (the interpolation offset, VW.5e). They end where the View sees the target or, shortened by

@@ -89,7 +89,7 @@ export namespace Engine::Control::Input::System
         return settings;
     }
 
-    // return: The settings the client of Artemis uses for an agent (VW.9c.3 C, D359), or nothing when the tag or the clock are missing. What belongs to
+    // return: The settings the client of Artemis uses for an agent (VW.9c.3 C, DA0359), or nothing when the tag or the clock are missing. What belongs to
     // the game (hold threshold, zoom cancel, jump timer, ticks per second) is read like for a user. Every preference of a user is fixed here and is never
     // copied from the user: the aim scales are 1 (no extra scale with zoom or in a seat), crouch is a hold, the jump is not a flag, melee does not hold
     // use. The game system, the session and the input are ready, and the context is not a menu.

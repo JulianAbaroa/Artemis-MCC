@@ -83,7 +83,7 @@ export namespace DevTools::Viewer::Map::System
         using OptionsStore = DevTools::Viewer::Options::State::OptionsStore;
 
     public:
-        // param collidableStore: The scene drawn, with the Tick it belongs to (D294).
+        // param collidableStore: The scene drawn, with the Tick it belongs to (DA0294).
         // param latencyService: Told, once per frame, what the overlay draws against the clock of the game (VW.5c).
         // param lifecycleStore: Read to not wait for a scene while the pipeline is being torn down.
         MapService(Log& log, CollidableStore& collidableStore,
@@ -141,7 +141,7 @@ export namespace DevTools::Viewer::Map::System
         bool m_IsSuspended{ false };
         bool m_IsMapResetPending{ false };
 
-        // Whether the Opaque stage drew in the frame in progress and the depth it drew in, for the Translucent stage that follows it (D414).
+        // Whether the Opaque stage drew in the frame in progress and the depth it drew in, for the Translucent stage that follows it (DA0414).
         bool m_IsOpaqueStageDrawn{ false };
         bool m_IsOpaqueStageGameDepth{ false };
 
@@ -155,14 +155,14 @@ export namespace DevTools::Viewer::Map::System
         // Device the resources were created on. Compared only, never used.
         const ID3D11Device* m_Device{ nullptr };
 
-        // Chooses the scene of the frame (D294, VW.5d): the one of the tick the game drew (T - 1 of the clock), else the newest.
+        // Chooses the scene of the frame (DA0294, VW.5d): the one of the tick the game drew (T - 1 of the clock), else the newest.
         // The game draws the state of the tick before the one its clock says (measured in VW.5c at 60 fps). If that scene is not published yet and
         // the scenes arrive one tick at a time, it waits up to k_FrameSceneWaitLimit for it, then takes the nearest one not newer than the target.
         // note: Without a clock the newest scene is taken and nothing waits.
         // note: The caller holds the mutex of this service, which the AI thread never takes, and the wait holds no lock of the store.
         auto AcquireFrameScene(const FrameClock& clock) -> FrameScenePick;
 
-        // Finds the poses of the frame (VW.5e, D330): over the game frame, with the game interpolating and the scene of T - 1 drawn, each dynamic
+        // Finds the poses of the frame (VW.5e, DA0330): over the game frame, with the game interpolating and the scene of T - 1 drawn, each dynamic
         // object goes between its pose in T - 1 and in T by the tick fraction of the clock, or on from T - 2 when T is not in the history. Otherwise
         // the poses are empty and everything is drawn as the scene shows it. Gives them to the SceneService. The caller holds the mutex.
         // note: Reads the history of the store (a short mutex to copy a pointer each). Waits for nothing: T is used only if it is already there.
@@ -172,10 +172,10 @@ export namespace DevTools::Viewer::Map::System
         auto RecordLatency(const CollidableScene& scene, const FrameClock& clock, const FrameScenePick& pick) -> void;
 
         // Draws the passes of the frame over the game frame, under one GPU state guard that puts back what the game had bound.
-        // note: Runs only with the master switch on (D387). The map always draws its depth (invisible without the wireframe), so the walls hide the arrows.
+        // note: Runs only with the master switch on (DA0387). The map always draws its depth (invisible without the wireframe), so the walls hide the arrows.
         auto Draw(const FrameContext& frame) -> void;
 
-        // The second point of the frame (D414): draws the passes again, now only the surfaces of the Translucent stage, over what the game drew in its transparent pass.
+        // The second point of the frame (DA0414): draws the passes again, now only the surfaces of the Translucent stage, over what the game drew in its transparent pass.
         // Nothing is uploaded or chosen again: it rebinds the target, viewport, camera, mask and pull and calls the draws.
         // return: True if it drew. False when the Opaque stage did not draw in the frame or drew in another depth.
         // note: The caller holds the mutex.

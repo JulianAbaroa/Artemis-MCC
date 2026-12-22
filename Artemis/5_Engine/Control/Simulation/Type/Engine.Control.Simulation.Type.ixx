@@ -67,7 +67,7 @@ export namespace Engine::Control::Simulation::Type
     // and +0x04 equal to this byte. The engine builds that for local players. A bot needs it written (A9 sec. 13.10).
     inline constexpr std::uintptr_t k_UnitActionSlot{ 0x288 };
 
-    // Client state of a unit, the fields a client reads to ask for a weapon, a grenade or a zoom level (A17 sec. 2 and 6, D120):
+    // Client state of a unit, the fields a client reads to ask for a weapon, a grenade or a zoom level (A17 sec. 2 and 6, DA0120):
     // weapon slot in the hands (int8, -1 none), version of the inventory (uint16, (+1) % 7 on every change: a weapon request is
     // only taken if the action carries this value), grenade type (int8) and zoom level (int8, -1 not zoomed).
     inline constexpr std::uintptr_t k_UnitWeaponSlot{ 0x34A };
@@ -257,7 +257,7 @@ export namespace Engine::Control::Simulation::Type
         std::uint32_t UnitFlags{ 0 };
         std::array<wchar_t, k_GamerTagLength> GamerTag{};
 
-        // Client state of the unit (D120). Empty without a live unit.
+        // Client state of the unit (DA0120). Empty without a live unit.
         std::optional<UnitClientState> Client{};
     };
 
@@ -439,7 +439,7 @@ export namespace Engine::Control::Simulation::Type
         return std::nullopt;
     }
 
-    // Plans the fewest operations that turn the bots of the match into the roster (D284). Per team it keeps the bots it has up to the
+    // Plans the fewest operations that turn the bots of the match into the roster (DA0284). Per team it keeps the bots it has up to the
     // count it wants. The extra bots of a team move to the teams that miss some, in team order, and the ones left are removed. The
     // teams that still miss bots get new ones. Inside a team the bot with the highest number goes first, so the last added one leaves.
     // param bots: The bots of the match. A bot on a team that is not 0 to k_MaxTeams - 1 (one that is gone from the engine) is never moved:

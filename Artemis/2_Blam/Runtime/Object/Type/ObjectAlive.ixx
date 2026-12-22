@@ -51,7 +51,7 @@ export namespace Blam::Runtime::Object::Type::Alive
         std::uint32_t ChildHandle{};
         std::uint32_t ParentHandle{};
 
-        // note: Center of the bounding sphere, world space (offset 0x20). Not the origin of the object (D27).
+        // note: Center of the bounding sphere, world space (offset 0x20). Not the origin of the object (DA0027).
         Vec3 BoundingCenter{};
         // note: object origin (offset 0x44), local to the parent if parented.
         Vec3 Origin{};
@@ -67,7 +67,7 @@ export namespace Blam::Runtime::Object::Type::Alive
         float BoundingRadius{};
         float DamageReceived{};
 
-        // note: The object is inside a phantom volume that pushes it: a lift or a man cannon (obje 0xDC bit 16, D261).
+        // note: The object is inside a phantom volume that pushes it: a lift or a man cannon (obje 0xDC bit 16, DA0261).
         // Set the tick it enters and cleared the tick it leaves. Never set by walking on the solid of the lift.
         bool IsInPhantom{ false };
 

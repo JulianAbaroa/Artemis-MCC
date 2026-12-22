@@ -119,7 +119,7 @@ namespace DevTools::Viewer::Scene::System
         m_AgentRows = AgentRowsOf(m_Roster, *tick->Players);
         const std::vector<std::size_t>& agentRows{ m_AgentRows };
 
-        // The row of a Player is the row of its View. The focus is the selected player, and that is also the player the POV watches on purpose (D385, D387):
+        // The row of a Player is the row of its View. The focus is the selected player, and that is also the player the POV watches on purpose (DA0385, DA0387):
         // Watch POV and the POV shots of the director follow the selection, so the one seen in POV is the focus and only its layers are drawn.
         std::optional<std::size_t> focusRow{};
         if (focusHandle != k_NoHandle)
@@ -330,7 +330,7 @@ namespace DevTools::Viewer::Scene::System
         m_ObservedStore.Set(focus);
         this->ResolveShownRows(tick, focus);
 
-        // note: With no focus the layers draw every agent (D385), so the AI thread computes the Views of all the players while the Viewer is active (it only
+        // note: With no focus the layers draw every agent (DA0385), so the AI thread computes the Views of all the players while the Viewer is active (it only
         // does so without a Python client, which keeps the instance).
         m_ObservedStore.SetAllViewsWanted(DecideAllViewsWanted(true, focus != k_NoHandle, m_OptionsStore.GetLevel(Layer::Perception)));
 

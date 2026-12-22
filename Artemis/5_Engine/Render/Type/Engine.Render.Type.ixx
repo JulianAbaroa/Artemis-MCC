@@ -134,7 +134,7 @@ export namespace Engine::Render::Type
         Wireframe       // depth test without depth write, wireframe lines (the depth pull of the vertex shaders applies, as to every surface)
     };
 
-    // Depth pull (D414): the constant buffer b0 of the vertex shaders, 80 bytes as the shader declares it. The shader gives each vertex
+    // Depth pull (DA0414): the constant buffer b0 of the vertex shaders, 80 bytes as the shader declares it. The shader gives each vertex
     // the depth it would have if it were Pull world units closer to the eye, with the same x, y and w.
     struct CameraConstants
     {
@@ -147,7 +147,7 @@ export namespace Engine::Render::Type
     static_assert(sizeof(CameraConstants) == 80);
 
     // The depth pull in world units of the models of the objects (bipeds, vehicles, weapons, they stand for the real object, so they must win its depth)
-    // and of everything else (lines and the rest, small so they do not show through near walls). Measured in game (D414).
+    // and of everything else (lines and the rest, small so they do not show through near walls). Measured in game (DA0414).
     inline constexpr float k_DepthPullObjects{ 0.15f };
     inline constexpr float k_DepthPullLines{ 0.02f };
 
@@ -181,7 +181,7 @@ export namespace Engine::Render::Type
         return { point[0] + dx * scale, point[1] + dy * scale, point[2] + dz * scale };
     }
 
-    // The two points of the frame where the overlay draws (D414): the exit of the opaque color pass 0x26E500 and the exit of the transparent pass 0x26ED8C.
+    // The two points of the frame where the overlay draws (DA0414): the exit of the opaque color pass 0x26E500 and the exit of the transparent pass 0x26ED8C.
     enum class SceneStage : std::uint8_t
     {
         Opaque,         // the world is drawn, the sky and the transparents are not: the surfaces that write depth
@@ -252,7 +252,7 @@ export namespace Engine::Render::Type
     inline constexpr UINT k_MaskSlotCount{ static_cast<UINT>(k_MaskPairCount) * 2 };
     inline constexpr UINT k_MaskBufferSlot{ 1 };
 
-    // Slot of the constant buffer of the line geometry shader (VW.18, D385): the size of the target and the half width of the line in pixels.
+    // Slot of the constant buffer of the line geometry shader (VW.18, DA0385): the size of the target and the half width of the line in pixels.
     inline constexpr UINT k_LineBufferSlot{ 2 };
 
     // The height of the target the width of a line is chosen for: the width scales with the real height, so a video at another resolution looks the same.

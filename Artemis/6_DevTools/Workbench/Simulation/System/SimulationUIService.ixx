@@ -31,14 +31,14 @@ namespace
 
 export namespace DevTools::Workbench::Simulation::System
 {
-    // Builds the override that plays a test mode for one player, keeping the facing of its last action (D109, D119). Used by the
-    // simulation tab and by the test bench (D129).
+    // Builds the override that plays a test mode for one player, keeping the facing of its last action (DA0109, DA0119). Used by the
+    // simulation tab and by the test bench (DA0129).
     // param localPlayer: Local index for a local player, empty for a bot.
     // return: Empty for LocalPlayerAction::Engine: the action the engine built plays.
     auto BuildActionOverride(LocalPlayerAction mode, const PlayerAction& action, std::optional<std::size_t> localPlayer)
         -> std::optional<ActionOverride>;
 
-    // Draws the simulation tab (D107, D289): a fixed strip with the game speed and the state of the bridge, the dump, the bench and the
+    // Draws the simulation tab (DA0107, DA0289): a fixed strip with the game speed and the state of the bridge, the dump, the bench and the
     // bots, then the collapsible sections MATCH, BOTS, TICK DUMP, LOCAL PLAYERS and DEVELOPMENT. A closed section copies and walks
     // nothing. Every control carries a tooltip, and one that cannot act is disabled with the reason.
     class SimulationUIService
@@ -126,7 +126,7 @@ export namespace DevTools::Workbench::Simulation::System
         TickDumpUIStore& m_TickDumpUIStore;
         BenchUIStore& m_BenchUIStore;
 
-        // Draws the state of the match, the library of recorded configurations with its actions, the pending one and the record (D123).
+        // Draws the state of the match, the library of recorded configurations with its actions, the pending one and the record (DA0123).
         auto DrawMatchConfig() -> void;
 
         // Draws the chip with the state of the match: lobby, loading, or in match with its configuration and round.
@@ -216,7 +216,7 @@ export namespace DevTools::Workbench::Simulation::System
         // Draws the detail of one bot: its ids, the team, the action mode, the one-tick requests and Remove.
         auto DrawBotDetail(const Bot& bot, const SessionPlayer& player) -> void;
 
-        // Draws the shadow check (D122): its switch and the comparisons of every field.
+        // Draws the shadow check (DA0122): its switch and the comparisons of every field.
         auto DrawShadow() -> void;
 
         // Writes the latest action of a bot to the log (bytes and whether it is in the mask).

@@ -302,7 +302,7 @@ namespace DevTools::Viewer::Hud::System
             ImGui::TextColored(k_Red, "scene failures %u", failures);
         }
 
-        // The second point (D414): the translucent surfaces after the transparent pass of the game. Without its hook the first point draws them all.
+        // The second point (DA0414): the translucent surfaces after the transparent pass of the game. Without its hook the first point draws them all.
         ImGui::Text("draw, translucent point:");
         ImGui::SameLine();
 

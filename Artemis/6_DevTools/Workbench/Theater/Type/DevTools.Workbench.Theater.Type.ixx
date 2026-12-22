@@ -60,7 +60,7 @@ export namespace DevTools::Workbench::Theater::Type
         LoadRuns,
         // Draw the ghosts of the theater as objects of the engine (EntryInjectionStore::SetDrawingGhosts).
         DrawGhosts,
-        // End the Play: the match its runs were loaded on ended (D435).
+        // End the Play: the match its runs were loaded on ended (DA0435).
         Stop
     };
 
@@ -113,7 +113,7 @@ export namespace DevTools::Workbench::Theater::Type
         bool IsRunsAsked{ false };
         // The engine start the runs were asked on (MatchCycleStore::GetEngineStarts), 0 before. The Play ends when that match is destroyed.
         std::uint64_t MatchStart{ 0 };
-        // The Play launched its match with the bot the templates are taken from (D436): only that bot is hidden.
+        // The Play launched its match with the bot the templates are taken from (DA0436): only that bot is hidden.
         bool IsBotLaunched{ false };
         // The recorded configuration the match is launched with, chosen at Play (ChooseMapConfig). Empty: the match the user started.
         std::string Config{};
@@ -121,7 +121,7 @@ export namespace DevTools::Workbench::Theater::Type
         TheaterDecision Decision{};
     };
 
-    // What decides whether a Play starts by itself when a match starts (Start when game engine starts, D435).
+    // What decides whether a Play starts by itself when a match starts (Start when game engine starts, DA0435).
     struct TheaterAutoStartFacts
     {
         // The option Start when game engine starts is on.
@@ -141,7 +141,7 @@ export namespace DevTools::Workbench::Theater::Type
         std::string GameMapVariant{};
     };
 
-    // What decides the hide of the bot of a launch (D436): it gives the engine the template of the spartan, then the ghosts are seen without it.
+    // What decides the hide of the bot of a launch (DA0436): it gives the engine the template of the spartan, then the ghosts are seen without it.
     struct TheaterBotFacts
     {
         // The Play launched its match with the bot, and the ghosts are drawn as objects of the engine.

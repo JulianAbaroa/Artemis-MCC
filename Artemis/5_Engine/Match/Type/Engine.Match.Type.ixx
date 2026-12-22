@@ -36,7 +36,7 @@ export namespace Engine::Match::Type
         std::size_t Size{};
     };
 
-    // Blocks a recorded configuration gives to the configuration of MCC at the engine start (D123, A15 sec. 5.2): the id of the base
+    // Blocks a recorded configuration gives to the configuration of MCC at the engine start (DA0123, A15 sec. 5.2): the id of the base
     // map (+0x10 and +0x14), +0x40 (changes with the base map, not identified), the game variant with its content header and its
     // metadata, and the map variant. The rest (flags, match id, lobby players, pointer to the game module) stays the one of MCC.
     inline constexpr std::array<ConfigurationBlock, 4> k_TransplantBlocks{ {
@@ -46,7 +46,7 @@ export namespace Engine::Match::Type
         { .Offset = 0x1CF00, .Size = k_EngineConfigurationSize - 0x1CF00 },
     } };
 
-    // A .mvar file of Forge found in the folders of MCC (Q106, D291).
+    // A .mvar file of Forge found in the folders of MCC (Q106, DA0291).
     struct MapVariantEntry
     {
         std::filesystem::path Path{};
@@ -75,7 +75,7 @@ export namespace Engine::Match::Type
     // Longest name of a recorded match configuration, in characters.
     inline constexpr std::size_t k_MaxMatchConfigNameLength{ 64 };
 
-    // Match configuration recorded at an engine start, with the name it was saved under (D123).
+    // Match configuration recorded at an engine start, with the name it was saved under (DA0123).
     struct MatchConfig
     {
         std::string Name{};
@@ -119,7 +119,7 @@ export namespace Engine::Match::Type
     using EngineCommandFunction = auto(__fastcall*)(void* engine, const char* command) -> void;
 
     // Signature of the MCC function that updates the lifecycle manager of the online layer (UFG::eLifeCycleState), once per frame on
-    // the MCC thread (D124, A15 sec. 2.14).
+    // the MCC thread (DA0124, A15 sec. 2.14).
     using LifecycleUpdateFunction = auto(__fastcall*)(void* manager) -> void;
 
     // Offset of the current state in the lifecycle manager, and the PreGame state (the lobby and also the main menu).

@@ -24,8 +24,8 @@ namespace
 
 export namespace Perception::Entities::Type
 {
-    // One live object with its meaning: classification, state, team, pose and capabilities (D19).
-    // note: FirstSeenTick waits for a global game tick (A8, D82) and OwnerPlayer for the owners of projectiles and bubbles (A3, Q48).
+    // One live object with its meaning: classification, state, team, pose and capabilities (DA0019).
+    // note: FirstSeenTick waits for a global game tick (A8, DA0082) and OwnerPlayer for the owners of projectiles and bubbles (A3, Q48).
     struct Entity
     {
         std::uint32_t Handle{};
@@ -37,7 +37,7 @@ export namespace Perception::Entities::Type
         std::uint8_t Subtype{};
         ::Group Group{ ::Group::Unknown };
 
-        // Dead when the first damage section has no vitality left (D85). Objects without vitality are always Active.
+        // Dead when the first damage section has no vitality left (DA0085). Objects without vitality are always Active.
         ::Lifecycle Lifecycle{ ::Lifecycle::Active };
 
         // Link to the parent and the parent handle, or 0xFFFFFFFF when Free.
@@ -45,11 +45,11 @@ export namespace Perception::Entities::Type
         std::uint32_t BoundTo{ k_NoHandle };
         std::uint32_t ParentHandle{ k_NoHandle };
 
-        // From the multiplayer block of the object only (D54). Neutral without it.
-        // note: A biped takes the team of its player from the player table, or Neutral without a player (D94).
+        // From the multiplayer block of the object only (DA0054). Neutral without it.
+        // note: A biped takes the team of its player from the player table, or Neutral without a player (DA0094).
         ::Team Team{ ::Team::Neutral };
 
-        // Forge physics of the placement (D79). None without placement.
+        // Forge physics of the placement (DA0079). None without placement.
         ::Physics Physics{ ::Physics::None };
 
         Capability Capabilities{ Capability::None };
@@ -62,7 +62,7 @@ export namespace Perception::Entities::Type
         Vec3 LinearVelocity{};
         Vec3 AngularVelocity{};
 
-        // Vitality of the first damage section, from 0 to 1 (VitalityDetails, D85).
+        // Vitality of the first damage section, from 0 to 1 (VitalityDetails, DA0085).
         // note: Only objects with HasVitality and damage sections in the datum.
         std::optional<float> Vitality{};
     };

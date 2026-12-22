@@ -22,7 +22,7 @@ namespace
 
 export namespace Control::Action::System
 {
-    // Questions about a unit that only the engine can answer (D213): the next weapon, grenade and zoom level a client would ask for.
+    // Questions about a unit that only the engine can answer (DA0213): the next weapon, grenade and zoom level a client would ask for.
     // note: The bot service implements it with the engine functions. Game thread only.
     class UnitRules
     {
@@ -41,7 +41,7 @@ export namespace Control::Action::System
         // return: Whether the unit can zoom now (0x4852a0). The zoom steps ask for nothing when it cannot.
         virtual auto CanZoom(const UnitClientState& state) const -> bool = 0;
 
-        // return: What the client asks of the unit in the state (D356, VW.9c.2): the engine facts the pure client needs, asked of that
+        // return: What the client asks of the unit in the state (DA0356, VW.9c.2): the engine facts the pure client needs, asked of that
         // unit and not of the unit of a local player. UnitContext::Known has the facts it resolved.
         // param source: The user-level ids and the client zoom (see ClientContextSource).
         // param settings: The settings of the client (the ticks per second set the jump assist limit).
@@ -56,7 +56,7 @@ export namespace Control::Action::System
     // return: Ticks to hold a lane, or nullopt if the value is not a threshold (outside 0 to a sanity limit, or not a number).
     auto GetHoldThresholdTicks(float seconds) -> std::optional<std::uint32_t>;
 
-    // Turns the output of the pure client into the override and the requests of a possessed bot (VW.9c.2 B, D354): the same override the
+    // Turns the output of the pure client into the override and the requests of a possessed bot (VW.9c.2 B, DA0354): the same override the
     // agents of Python use, so BuildAction writes the action (buttons, lanes with their held bits, weapon, grenade and zoom requests).
     // param output: What StepClient left. Its look is already in yaw and pitch.
     // param yaw: Absolute facing the bot must have (the look deltas already added to the aim of the bot), radians.
@@ -70,7 +70,7 @@ export namespace Control::Action::System
     // state, or zero without a unit).
     auto MakeNeutralOverride(const std::optional<UnitClientState>& unit) -> ActionOverride;
 
-    // Writes the fields of an agent into its action: facing, buttons, throttle, hold lanes and client requests (D109, D119-D121).
+    // Writes the fields of an agent into its action: facing, buttons, throttle, hold lanes and client requests (DA0109, DA0119-DA0121).
     // param action: Action of the player, already cleared by the engine and with the slot of its unit.
     // param unit: Client state of its unit, or nullopt without a live unit (then no request is sent).
     // param holdTicks: Hold threshold in ticks, or nullopt if unknown (then no held bit is set).

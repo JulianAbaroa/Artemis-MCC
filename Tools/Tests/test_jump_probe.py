@@ -1,7 +1,7 @@
 """
 test_jump_probe.py
 Tests of the pure part of Agent/scripts/jump_probe.py (JMP.1): the jumps of a series of readings (several jumps, a floor with noise, a jump cut
-by the end of the series, a landing on another surface), the statistics, the eye heights, the g estimate, the table and the line of D395.
+by the end of the series, a landing on another surface), the statistics, the eye heights, the g estimate, the table and the line of DA0395.
 """
 import os
 import sys
@@ -111,10 +111,10 @@ def test_table_has_a_row_per_traits_and_a_column_per_type():
 
 
 def test_compare_with_the_d395_probes():
-    above = jp.CompareD395(0.78, 0.7, 0.62, 0.42)
+    above = jp.CompareDA0395(0.78, 0.7, 0.62, 0.42)
     assert "0.120 ABOVE" in above and "crouch probe 0.50" in above and "max jump crouching 0.700" in above
-    assert "below the jump" in jp.CompareD395(1.2, None)
-    assert "no valid jumps" in jp.CompareD395(None, None)
+    assert "below the jump" in jp.CompareDA0395(1.2, None)
+    assert "no valid jumps" in jp.CompareDA0395(None, None)
 
 
 def test_traits_parsing_and_label():

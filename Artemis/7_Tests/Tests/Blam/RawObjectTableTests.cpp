@@ -3,7 +3,7 @@
 import Blam.Layout.Snapshot.Type;
 import std;
 
-// RawObjectTable of Blam.Layout (S2.C, D276): the objects of a Snapshot in one arena with an index by slot.
+// RawObjectTable of Blam.Layout (S2.C, DA0276): the objects of a Snapshot in one arena with an index by slot.
 
 namespace
 {

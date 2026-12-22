@@ -43,8 +43,8 @@ namespace DevTools::Viewer::Palette::System
             for (const auto& entry : *tick->VitalityDetails) add(entry.first, k_Health);
         }
 
-        // note: Zones, objective spawns, spawn points and objective items take the team of their entity (D88, D92).
-        // Teleporters, lifts, barriers and props keep the fixture color (D90, D91, D92).
+        // note: Zones, objective spawns, spawn points and objective items take the team of their entity (DA0088, DA0092).
+        // Teleporters, lifts, barriers and props keep the fixture color (DA0090, DA0091, DA0092).
         if (tick->Entities)
         {
             for (const auto& entity : tick->Entities->Rows)

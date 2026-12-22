@@ -620,7 +620,7 @@ TEST_F(CaptureServiceTests, CaptureLightWithoutThreadContextHoldsNothing)
     EXPECT_FALSE(light->IsCaptured(RegionId::TimeGlobals));
 }
 
-// D305: the game thread fills the pool (Capture) and the AI thread releases the Snapshots. Every queued Snapshot keeps the contents of its
+// DA0305: the game thread fills the pool (Capture) and the AI thread releases the Snapshots. Every queued Snapshot keeps the contents of its
 // own capture while the producer goes on, and no Snapshot is in flight twice.
 TEST_F(CaptureServiceTests, SnapshotsCapturedOnOneThreadAndReleasedOnAnotherAreNeitherOverwrittenNorHandedOutTwice)
 {
@@ -687,7 +687,7 @@ TEST_F(CaptureServiceTests, SnapshotsCapturedOnOneThreadAndReleasedOnAnotherAreN
 }
 
 
-// F5.1 A (D371): the region PlayerActions is not game memory, the owner of the applied actions gives it through a port.
+// F5.1 A (DA0371): the region PlayerActions is not game memory, the owner of the applied actions gives it through a port.
 namespace
 {
     // The actions of one tick as the hook of the engine publishes them: tick number in the mask and a pattern in each action.
@@ -799,7 +799,7 @@ TEST_F(CaptureServiceTests, ALightCaptureHasNoPlayerActions)
 }
 
 
-// D432: the extended light capture of a pose sample tick.
+// DA0432: the extended light capture of a pose sample tick.
 namespace
 {
     constexpr std::uint32_t k_SampleEvery{ 2 };

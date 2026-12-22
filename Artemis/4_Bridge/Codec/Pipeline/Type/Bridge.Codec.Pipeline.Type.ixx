@@ -8,7 +8,7 @@ import std;
 
 export namespace Bridge::Codec::Pipeline::Type
 {
-    // One tick the game thread copied and queued for the AI thread (D305): the Snapshot (full or light), the clock of the bridge read with it
+    // One tick the game thread copied and queued for the AI thread (DA0305): the Snapshot (full or light), the clock of the bridge read with it
     // and what the AI thread needs to process it in order.
     // note: Produced on the game thread and consumed on the AI thread, in the order of the game.
     struct CapturedTick
@@ -26,7 +26,7 @@ export namespace Bridge::Codec::Pipeline::Type
         bool IsFirstAfterLoad{ false };
     };
 
-    // The queue that carries the ticks from the game thread (producer) to the AI thread (consumer), in order (D305).
+    // The queue that carries the ticks from the game thread (producer) to the AI thread (consumer), in order (DA0305).
     struct TickQueue : Common::State::Type::BoundedQueue<CapturedTick>
     {
         using BoundedQueue::BoundedQueue;

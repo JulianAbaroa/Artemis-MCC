@@ -8,7 +8,7 @@ import std;
 export namespace Engine::Base::MapVariant::System
 {
     // Reads a map variant block and writes it into the configuration the engine starts with, or into the live map variant at a round
-    // break (Q98, D266). When and in which order it happens is decided by MatchSetupService (D286), which also keeps the requests and the
+    // break (Q98, DA0266). When and in which order it happens is decided by MatchSetupService (DA0286), which also keeps the requests and the
     // results.
     // note: The block of a map variant is read from a recorded configuration by the caller (MatchConfigService::ReadMapVariant) when the
     // request arrives, so the game thread never reads a disk. Nothing here touches the game memory: the writing methods work on buffers

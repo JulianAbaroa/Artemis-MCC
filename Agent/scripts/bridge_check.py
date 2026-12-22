@@ -1,6 +1,6 @@
 """
 bridge_check.py
-Tests of the bridge against a running MCC (D135, Diseno/12 sec. 8: T1-T5). Runs on Windows with the venv of Agent:
+Tests of the bridge against a running MCC (DA0135, Diseno/12 sec. 8: T1-T5). Runs on Windows with the venv of Agent:
 python Tools/game.py py Agent/scripts/bridge_check.py <command> [options]
 
     info                                   The open regions and the control block of the newest one.
@@ -9,13 +9,13 @@ python Tools/game.py py Agent/scripts/bridge_check.py <command> [options]
                                            T3-T5: trivial policy (walk forward, YawDelta --yaw-step rad per decision), the decision
                                            each player had applied (known answer) and how far its aim turned between two decisions
                                            against the delta sent (the AgentInput applied), the imitation block when the user possesses
-                                           a player (D364), latencies, ticks per second. --crash-after K exits without closing after K decisions (the client dies).
-        [--pause-every K --pause-seconds S]  P.5 (D143): every K decisions holds a pause of S s, alternating after answering the
+                                           a player (DA0364), latencies, ticks per second. --crash-after K exits without closing after K decisions (the client dies).
+        [--pause-every K --pause-seconds S]  P.5 (DA0143): every K decisions holds a pause of S s, alternating after answering the
                                            decision and before answering it (the game waits inside the tick). No tick may run
                                            during a pause and the known answer must hold across it.
                                            --seconds counts the time played, not the seconds held in a pause.
     endround [--round-seconds 10] [--seconds 300] [--scale S] [--stale]
-                                           D144: asks for the end of each round after --round-seconds of play (from the start, or
+                                           DA0144: asks for the end of each round after --round-seconds of play (from the start, or
                                            the first Spawn after a RoundEnd) and checks that RoundEnd follows, or GameOver in the
                                            last round. Python owns the instance without agents (Free mode); the events from before it
                                            attached are skipped. --stale first asks
@@ -43,7 +43,7 @@ python Tools/game.py py Agent/scripts/bridge_check.py <command> [options]
                                            --reject the result must be Rejected with a reason and the active setup must not change.
                                            "preset" and "map" are the same request with one field.
     controls [--context foot|nogren|flag|vehicle] [--imitation] [--phase-seconds 6] [--scale 1] [--player N] [--only a,b] [--wait 120]
-                                           E1 (D355, D364): one phase per control of the AgentInput, each checked by what the Tick shows
+                                           E1 (DA0355, DA0364): one phase per control of the AgentInput, each checked by what the Tick shows
                                            (PASS / FAIL / SKIP / SEE). Lockstep N = d = 5, ONE agent (the first live bot with a body, or the
                                            player of table index N), the others stay with the engine. Follow it with Watch POV: each phase
                                            prints its name (and beeps). flag / vehicle wait for the user to possess the bot, take the flag /
@@ -51,7 +51,7 @@ python Tools/game.py py Agent/scripts/bridge_check.py <command> [options]
                                            each control by hand; the PossessedInput of each phase is checked. Also written to
                                            Ignore/Temporal/vw9c/controls_<context>_<time>.txt. Exit 0 without FAIL, 1 with FAIL, 2 usage.
     turn [--turn-limit 0.1] [--turn-step 2.5] [--hold 15] [--seconds 60] [--scale S]
-                                           D114: Lockstep, every bot gets a new target every --hold decisions (yaw +--turn-step,
+                                           DA0114: Lockstep, every bot gets a new target every --hold decisions (yaw +--turn-step,
                                            pitch +-0.4), asked as YawDelta / PitchDelta in steps under the turn limit. The aim seen between two ticks never turns faster than --turn-limit rad
                                            per tick and reaches each target before the next one.
 Exit code 0 when every check of the command passes.
@@ -264,7 +264,7 @@ def Run(args):
             for p in agents:
                 new_mask |= 1 << (int(p["Handle"]) & 0xFFFF)
             entities = {int(e["Handle"]): e for e in published.entities}
-            # note: the imitation block (D364): PossessedPlayer is a handle, PossessedInput what that player did in the last closed window.
+            # note: the imitation block (DA0364): PossessedPlayer is a handle, PossessedInput what that player did in the last closed window.
             if published.possessed_player != L.NO_HANDLE:
                 possessed_ticks += 1
                 pi = published.possessed_input
@@ -436,7 +436,7 @@ def EndRound(args):
         return 0 if not failed else 1
 
 
-# controls: the lockstep of the test (D304), the quiet between two phases, the most the runner waits for a tick.
+# controls: the lockstep of the test (DA0304), the quiet between two phases, the most the runner waits for a tick.
 CONTROLS_PERIOD = 4
 QUIET_SECONDS = 1.0
 LEAD_IN_SECONDS = 3.0
@@ -653,7 +653,7 @@ def Drain(driver, Say, Record):
 def Prepare(driver, context, args, Say):
     if context == "flag":
         return WaitFor(driver, lambda s, p: s.carrying and p.possessed_player == NO_HANDLE, args.wait,
-                       f"POSSESS the bot (table index {driver.handle & 0xFFFF}), take the flag, then RELEASE it (D367: it repeats until the first delivery)", Say)
+                       f"POSSESS the bot (table index {driver.handle & 0xFFFF}), take the flag, then RELEASE it (DA0367: it repeats until the first delivery)", Say)
     Say("in vehicle = the Entity of the biped has Binding = Seated and BoundTo = the vehicle handle")
     return WaitFor(driver, lambda s, p: s.vehicle != NO_HANDLE and p.possessed_player == NO_HANDLE, args.wait,
                    f"POSSESS the bot (table index {driver.handle & 0xFFFF}), board the Warthog as the driver, then RELEASE it", Say)

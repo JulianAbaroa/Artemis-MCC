@@ -12,7 +12,7 @@ namespace
 
 export namespace Bridge::Transport::State
 {
-    // Shared memory of the bridge (D135, D136) and what the threads of Artemis share about it: the control in effect, the clock of
+    // Shared memory of the bridge (DA0135, DA0136) and what the threads of Artemis share about it: the control in effect, the clock of
     // the action ticks, the players of the last tick and the counters.
     // note: The region and its handles are set by BridgeService on the bridge thread, and the region pointer is cleared when it
     // closes (the view stays mapped: a hook in flight may still read it). The control and the slots are behind a mutex (a copy per tick). The clock is atomic: the game thread writes

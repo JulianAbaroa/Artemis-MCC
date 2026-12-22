@@ -10,7 +10,7 @@ export namespace Blam::Layout::Snapshot::System
 {
     // return: The light snapshot (Snapshot::IsLight) of a full one: the same flags, the objects of kind k_LightKindId in their order and the regions
     // IsLightRegion says, with the same content CaptureService::CaptureLight copies from the game. The other regions are empty.
-    // param sampleEveryTicks: The period of the pose samples in game ticks (D431), 0 for none. See IsPoseSample.
+    // param sampleEveryTicks: The period of the pose samples in game ticks (DA0431), 0 for none. See IsPoseSample.
     // note: On a pose sample tick the light snapshot also holds the pose objects (SelectPoseObjects) and the region PlayerArray (IsPoseSample).
     auto MakeLight(const Type::Snapshot& full, std::uint32_t sampleEveryTicks = 0) -> Type::Snapshot;
 
@@ -18,7 +18,7 @@ export namespace Blam::Layout::Snapshot::System
     // note: The capture and MakeLight decide with this one function.
     auto IsPoseSample(const Type::Snapshot& snapshot, std::uint32_t sampleEveryTicks) -> bool;
 
-    // Walks the objects the pose frame of a tick needs besides the weapons (D432): for each player slot in use with a live biped, the biped, the
+    // Walks the objects the pose frame of a tick needs besides the weapons (DA0432): for each player slot in use with a live biped, the biped, the
     // object it is attached to and the chain of its children (ChildHandle, NextSiblingHandle, recursively), as BuildPoseFrame walks them.
     // param players: The bytes of the region PlayerArray.
     // param copy: Called with each handle to visit. It returns the bytes of the datum of the object, and the same bytes again when it is called for a
@@ -114,7 +114,7 @@ export namespace Blam::Layout::Snapshot::System
         return dropped;
     }
 
-    // Writes the header of a .sdump file (D202).
+    // Writes the header of a .sdump file (DA0202).
     // param bridgeLayoutHash: The hash of the layout of the .tdump written beside this file.
     // return: Bytes written.
     auto WriteFileHeader(std::ostream& stream, std::uint64_t bridgeLayoutHash, std::string_view startTime,

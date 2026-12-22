@@ -104,7 +104,7 @@ namespace
         }
     }
 
-    // Draws an entity with a teleporter detail (D90).
+    // Draws an entity with a teleporter detail (DA0090).
     // param shape: Empty when the entity has no zone detail.
     auto DrawTeleporter(const Entity& entity, const TeleporterDetail& teleporter, const ZoneShape& shape,
         const std::string& tagName) -> void
@@ -140,7 +140,7 @@ namespace
         return title;
     }
 
-    // Draws an entity with a lift detail (D91, D261): the direction of its last stage and the measured exit.
+    // Draws an entity with a lift detail (DA0091, DA0261): the direction of its last stage and the measured exit.
     auto DrawLift(const Entity& entity, const LiftDetail& lift, const std::string& tagName) -> void
     {
         PanelGuiService::DrawHeader(ImVec4(0.6f, 1.0f, 1.0f, 1.0f), TitleOf(entity).c_str(), tagName, entity.Handle);
@@ -155,7 +155,7 @@ namespace
         PanelGuiService::DrawVec3("Exit Velocity:", lift.ExitVelocity);
     }
 
-    // Draws an entity with a barrier detail (D91).
+    // Draws an entity with a barrier detail (DA0091).
     auto DrawBarrier(const Entity& entity, const BarrierDetail& barrier, const std::string& tagName) -> void
     {
         PanelGuiService::DrawHeader(ImVec4(0.85f, 0.4f, 1.0f, 1.0f), TitleOf(entity).c_str(), tagName, entity.Handle);
@@ -163,7 +163,7 @@ namespace
         PanelGuiService::DrawVec3("Pass Direction:", barrier.PassDirection);
     }
 
-    // Draws an entity with a zone detail: objective spawn, objective zone, boundary or any other zone (D88).
+    // Draws an entity with a zone detail: objective spawn, objective zone, boundary or any other zone (DA0088).
     // param shape: Empty when the entity has no zone detail.
     auto DrawZoneEntity(const Entity& entity, const ZoneShape& shape, const std::string& tagName) -> void
     {
@@ -175,7 +175,7 @@ namespace
         DrawZoneShape(shape);
     }
 
-    // Draws a prop entity: a physical object without a game role (D92).
+    // Draws a prop entity: a physical object without a game role (DA0092).
     auto DrawProp(const Entity& entity, const std::string& tagName) -> void
     {
         PanelGuiService::DrawHeader(ImVec4(1.0f, 0.55f, 0.0f, 1.0f), TitleOf(entity).c_str(), tagName, entity.Handle);
@@ -184,7 +184,7 @@ namespace
         ImGui::Text("Radius: %.2f", entity.BoundingRadius);
     }
 
-    // Draws a spawn point entity (D92). The kind is the subtype.
+    // Draws a spawn point entity (DA0092). The kind is the subtype.
     auto DrawSpawnPoint(const Entity& entity, const std::string& tagName) -> void
     {
         PanelGuiService::DrawHeader(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), TitleOf(entity).c_str(), tagName, entity.Handle);
@@ -193,7 +193,7 @@ namespace
         ImGui::Text("Team: %s", TeamFormater::TeamToString(entity.Team));
     }
 
-    // Draws an objective item entity: flag, bomb or ball (D92).
+    // Draws an objective item entity: flag, bomb or ball (DA0092).
     // note: Carried is the binding of the entity and the carrier is its BoundTo.
     auto DrawObjectiveItem(const Entity& entity, const std::string& tagName) -> void
     {
@@ -241,7 +241,7 @@ namespace DevTools::Viewer::Inspector::System
 
     auto FixtureSection::Draw(const Tick& tick, std::uint32_t handle) -> void
     {
-        // note: Every fixture is an entity, with its details when it has them (D88, D90, D91, D92).
+        // note: Every fixture is an entity, with its details when it has them (DA0088, DA0090, DA0091, DA0092).
         const Entity* entity{ tick.Entities ? tick.Entities->Find(handle) : nullptr };
         if (entity == nullptr)
         {

@@ -12,7 +12,7 @@ import Blam.Layout.Game.Type;
 import Tests.Support.Log;
 import std;
 
-// PresetStore and PresetService (Q97, D264, D265): the compiled presets are read from the storage folder and the active one is written into
+// PresetStore and PresetService (Q97, DA0264, DA0265): the compiled presets are read from the storage folder and the active one is written into
 // the copy of the start configuration. The service works on a temporary storage folder with the shared fixture of Blam.Layout, and the
 // configuration is built by the test. Nothing here needs MCC.
 

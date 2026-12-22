@@ -1,6 +1,6 @@
 """
 test_bridge_view.py
-P.3 B (D374): the read of a tick without copying the Views (Bridge.read_tick_view) and its validation with the seqlock (is_unchanged), over
+P.3 B (DA0374): the read of a tick without copying the Views (Bridge.read_tick_view) and its validation with the seqlock (is_unchanged), over
 plain numpy records of the generated layout (the real Bridge opens Windows shared memory, so it is built without opening it, as in
 test_bridge_setup.py). The Views are a numpy view on the buffer, the small blocks are copies, the omniscient blocks come back empty.
 """

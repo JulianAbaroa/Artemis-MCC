@@ -1,6 +1,6 @@
 """
 tickchecks.py
-The invariants of a recorded match that do not depend on which match it is, and the pass over a .tdump that finds them (F1 sub-commit 2, F2.A D270).
+The invariants of a recorded match that do not depend on which match it is, and the pass over a .tdump that finds them (F1 sub-commit 2, F2.A DA0270).
 One implementation for two users: Tools/Tests/test_golden_tick.py asserts them on the golden of each film, and `tickdump.py assert FILE` runs the
 general ones (GENERAL_RULES) on any .tdump, so game.py can check a bench match as soon as it ends.
 
@@ -27,7 +27,7 @@ NO_HANDLE = bl.NO_HANDLE
 NOT_LOCAL = bl.NOT_LOCAL
 MAX_PLAYERS = bl.MAX_PLAYERS
 TICK_RATE = 60.0
-# BridgeTickHeader fields of the timeline of a decision (P.3 C, D373): 0 in every .tdump.
+# BridgeTickHeader fields of the timeline of a decision (P.3 C, DA0373): 0 in every .tdump.
 TIMELINE_FIELDS = ("CaptureQpc", "AiStartQpc", "AiEndQpc", "FlattenStartQpc", "NeedDecision", "NeedQpc", "NeedEndQpc", "NeedFlags")
 
 # Enums of the engine that Semantic.xml and Bridge.xml do not generate for Python (Common and Blam in C++).
@@ -192,7 +192,7 @@ def Collect(film, dump):
             s.Add("header_possessed_player", tick, 0, f"0x{int(header['PossessedPlayer']):X}")
         if any(float(x) != 0.0 for x in header["PossessedInput"]):
             s.Add("header_possessed_input", tick, 0, str(header["PossessedInput"]))
-        # The timeline marks come from the clock of the bridge: a dump has none (P.3 C, D373).
+        # The timeline marks come from the clock of the bridge: a dump has none (P.3 C, DA0373).
         if any(int(header[name]) != 0 for name in TIMELINE_FIELDS if name in header.dtype.names):
             s.Add("header_timeline", tick, 0, str({name: int(header[name]) for name in TIMELINE_FIELDS if name in header.dtype.names}))
         # Entities: the rows that changed, with the kind of their parent in the table of the tick.
@@ -733,7 +733,7 @@ def AnalyzeLifts(s):
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
-# The Views block (F4.7, D369): I1, I2, I3, I5, I6 and I7 of Diseno/19 sec. 3.3, the copies and shapes of every other field, and what is zero until
+# The Views block (F4.7, DA0369): I1, I2, I3, I5, I6 and I7 of Diseno/19 sec. 3.3, the copies and shapes of every other field, and what is zero until
 # F4.5, F4.6 and F4.8. The pass is CollectViews: a Findings with the rules named view_*, i1_* ... i7_*, aim_*, ray_* and reserved_*.
 # ---------------------------------------------------------------------------------------------------------------------------------
 
@@ -843,7 +843,7 @@ def CollectViews(film, dump):
         owns = (stands["OwnerTeam"][None, :] == P["Team"][:, None]) & (np.arange(S)[None, :] < k)
         lowest = np.where(owns, stands["Handle"][None, :].astype(np.int64), 1 << 40).argmin(axis=1)
         d["side"] = np.where(owns.any(axis=1), stands["BaseTeam"][lowest], int(Team.Neutral))
-        # The stand of each side (D370): [0] the one the team owns, [1] a rival one (owner not the team and not Neutral), the lowest handle.
+        # The stand of each side (DA0370): [0] the one the team owns, [1] a rival one (owner not the team and not Neutral), the lowest handle.
         live_stand, owner = np.arange(S)[None, :] < k, stands["OwnerTeam"][None, :]
         has_team = (P["Team"] != int(Team.Neutral))[:, None]
         side_masks = np.stack([owns & has_team, (owner != P["Team"][:, None]) & (owner != int(Team.Neutral)) & live_stand & has_team], axis=1)
@@ -908,7 +908,7 @@ def CheckViewBatch(s, batch):
     Row("view_eye_is_not_above_the_feet", body & has_eye & ((np.abs(eyes[..., 0] - feet[..., 0]) > 0.15) | (np.abs(eyes[..., 1] - feet[..., 1]) > 0.15) | (lift < 0.4) | (lift > 0.65)))
     Row("view_eye_without_body_is_not_zero", comp & ~body & has_eye)
 
-    # The interaction (F5.1 A, D371): None exactly when there is no target, the detail 0xFF without kind, and the function and subtype of the entity
+    # The interaction (F5.1 A, DA0371): None exactly when there is no target, the detail 0xFF without kind, and the function and subtype of the entity
     # of the target (Unknown and 0 when it is not in Entities). A row that is not computed is zero (view_not_computed_not_zero).
     inter = V["Interaction"]
     no_kind, no_target = inter["Kind"] == 0, inter["TargetHandle"] == NO_HANDLE
@@ -1019,7 +1019,7 @@ def CheckViewBatch(s, batch):
 
     # I6: Flags[0] is the flag of the team of the agent in this round, Flags[1] a rival one: State, ResetTicks, IsResetRunning, AlliesInZone, Position (the
     # biped of the carrier when carried, the flag otherwise), CarrierRow and StandPosition as the Objectives row and its entities have them. No
-    # candidate: the row is zero bytes but for StandPosition, which is always the stand of its side (D370); HasFlag is the existence of a candidate.
+    # candidate: the row is zero bytes but for StandPosition, which is always the stand of its side (DA0370); HasFlag is the existence of a candidate.
     OB = A["OB"]
     live = np.arange(OB.shape[1])[None, :] < A["m"][:, None]
     team = head["Team"].astype(np.int16)
@@ -1082,7 +1082,7 @@ def CheckViewBatch(s, batch):
     Row("ray_origin_is_not_the_biped_center", body & ~seated & Bf & (origin != VecBits(B["BoundingCenter"])).any(axis=-1))
     Row("ray_not_cast_is_not_zero", comp & ~has_origin & AnyNonZero(rays).any(axis=2))
 
-    # The yaw of the probes: zero without body, a finite angle of the circle with a body, the yaw of the aim frame while the biped rides a vehicle (D404).
+    # The yaw of the probes: zero without body, a finite angle of the circle with a body, the yaw of the aim frame while the biped rides a vehicle (DA0404).
     probe = V["ProbeYaw"]
     Row("probe_yaw_without_body", comp & ~body & (Bits32(probe) != 0))
     Row("probe_yaw_not_an_angle", body & (~np.isfinite(probe) | (np.abs(probe) > np.float32(np.pi) + 1.0e-6)))

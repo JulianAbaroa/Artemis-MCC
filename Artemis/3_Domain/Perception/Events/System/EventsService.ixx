@@ -11,7 +11,7 @@ import std;
 export namespace Perception::Events::System
 {
     // Turns the entries of the event ring read this tick into events, adds the flag events Artemis generates from the transitions of the
-    // flags, and keeps the last ones of the match (D104, D251).
+    // flags, and keeps the last ones of the match (DA0104, DA0251).
     class EventsService
     {
     private:

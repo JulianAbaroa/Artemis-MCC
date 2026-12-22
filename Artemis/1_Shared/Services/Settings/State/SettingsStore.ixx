@@ -100,7 +100,7 @@ export namespace Services::Settings::State
         auto IsLogsAutoScrollEnabled() const -> bool;
         auto SetLogsAutoScrollEnabled(bool value) -> void;
 
-        // Whether the pose recorder writes the .gpose of every match of the training (D426). On by default.
+        // Whether the pose recorder writes the .gpose of every match of the training (DA0426). On by default.
         auto IsPoseRecordingEnabled() const -> bool;
         auto SetPoseRecordingEnabled(bool value) -> void;
 
@@ -111,7 +111,7 @@ export namespace Services::Settings::State
         // Turns the recording off for the match in progress without touching the option. The bench sets it when a match begins and clears it when it ends.
         auto SetPoseRecordingBenchOff(bool value) -> void;
 
-        // Gigabytes of .gpose files kept in the poses folder: the oldest are deleted when a new file opens. 0 = no limit (D426). A value under the size of one file (2 GB) counts as one file.
+        // Gigabytes of .gpose files kept in the poses folder: the oldest are deleted when a new file opens. 0 = no limit (DA0426). A value under the size of one file (2 GB) counts as one file.
         auto GetPoseKeepGB() const -> std::uint32_t;
         auto SetPoseKeepGB(std::uint32_t value) -> void;
 

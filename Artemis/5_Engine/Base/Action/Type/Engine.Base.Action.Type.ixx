@@ -25,7 +25,7 @@ export namespace Engine::Base::Action::Type
 
     // What the capture asks of the owner of the actions the simulation applies (Engine.Control implements it, Mod connects it with
     // CaptureService::SetAppliedActionsPort): the latest tick it published, which Capture lays out as the region PlayerActions of the
-    // Snapshot (D371). Declared here because Engine.Capture and Engine.Control do not see each other.
+    // Snapshot (DA0371). Declared here because Engine.Capture and Engine.Control do not see each other.
     // note: Game thread only, between two ticks. The owner publishes the actions of a tick inside it, so the copy is that tick's. A tick
     // that publishes nothing leaves the latest one and its Sequence as they were: the capture tells it by the Sequence.
     class AppliedActionsPort

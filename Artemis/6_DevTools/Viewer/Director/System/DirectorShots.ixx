@@ -47,7 +47,7 @@ export namespace DevTools::Viewer::Director::System
     // the Motion frame when the speed in the plane is not above k_FollowMotionMinSpeed (or is not usable). The World frame is always +X.
     auto FollowForwardOf(Director::Type::FollowFrame frame, const Director::Type::FollowSubject& subject) -> std::optional<Common::Math::Type::Vec3>;
 
-    // return: The heading of the frame Motion with hysteresis (D419). The agent counts as moving from a speed in the plane above k_FollowMotionEnterSpeed until it is
+    // return: The heading of the frame Motion with hysteresis (DA0419). The agent counts as moving from a speed in the plane above k_FollowMotionEnterSpeed until it is
     // under k_FollowMotionMinSpeed. While it moves the heading is the direction of the velocity, except a direction more than 120 degrees from the one held, which has
     // to last k_FollowMotionFlipSeconds to take its place. While it does not move, the last heading. Nothing before there was ever one.
     // param state: Updated. param dtSeconds: Real time since the last call, not usable counts as zero.
@@ -58,16 +58,16 @@ export namespace DevTools::Viewer::Director::System
     auto SmoothAngle(std::optional<float> previous, float target, double dtSeconds, float halfLifeSeconds) -> float;
 
     // return: The subject of a role for the agent: the agent itself for Agent, else the pivot of the objective (its position and k_FollowObjectLift over it) with the aim
-    // of the agent and the velocity of the objective (the carrier's while a flag is carried). Nothing when the objective is not there this frame (D419).
+    // of the agent and the velocity of the objective (the carrier's while a flag is carried). Nothing when the objective is not there this frame (DA0419).
     auto FollowRoleSubject(const Director::Type::FollowSubject& agent, Director::Type::FollowRole role) -> std::optional<Director::Type::FollowSubject>;
 
-    // return: Where a follow shot wants the camera and what it looks at, without smoothing or walls (D419). The pivot is the eye of the subject. The azimuth
+    // return: Where a follow shot wants the camera and what it looks at, without smoothing or walls (DA0419). The pivot is the eye of the subject. The azimuth
     // FollowAzimuth + FollowSpin * elapsedSeconds (degrees, positive to the left) turns the forward of the frame around Z, and the camera is FollowDistance
     // from the pivot in that direction raised to FollowElevation (held to k_FollowMaxElevation), moved FollowSide to the right of its own view. It looks at
     // the pivot moved FollowLookAhead ahead (along the aim of the agent with the Aim frame, along the forward of the frame with the others), moved Side too.
     // With azimuth 180, elevation atan2(0.8, 3.5), distance hypot(3.5, 0.8) and look ahead 2 it is the chase of the first version.
     // param forward: The horizontal unit forward of the frame (the last one that was valid when FollowForwardOf gives none).
-    // param second: The pivot of a second subject (D419). The pivot is the middle point of the two, the distance grows by k_FollowLineSpread per wu between them up to
+    // param second: The pivot of a second subject (DA0419). The pivot is the middle point of the two, the distance grows by k_FollowLineSpread per wu between them up to
     // k_FollowMaxDistance (never below FollowDistance) and the camera looks at the middle point. The caller gives the line from the first to the second as forward.
     auto FollowPose(const Director::Type::Shot& shot, const Director::Type::FollowSubject& subject, const Common::Math::Type::Vec3& forward, double elapsedSeconds,
         const std::optional<Common::Math::Type::Vec3>& second = std::nullopt) -> Director::Type::FollowAim;
@@ -88,13 +88,13 @@ export namespace DevTools::Viewer::Director::System
 
     // return: The eye pulled in front of a wall. Without a hit it is the eye as it is. With a hit at that distance from the pivot along the way to the eye, it
     // is that far minus k_FollowWallMargin, and never farther than the eye was. A wall closer than the margin leaves the eye at the pivot: the eye never ends
-    // behind the wall (D418).
+    // behind the wall (DA0418).
     // param pivot: The eye of the agent, where the ray started.
     // param hitDistance: The distance the ray of the pivot to the eye found a wall at.
     auto ClampToWall(const Common::Math::Type::Vec3& pivot, const Common::Math::Type::Vec3& eye, std::optional<float> hitDistance) -> Common::Math::Type::Vec3;
 
     // return: The eye kept at most maxDistance from the pivot along the way to it, as it is when it is already that close. It is what the camera does with no
-    // answer of the AI thread: it may not go farther from the head than it was kept the frame before, so it never pops out of a wall it was cut by (D418 A3).
+    // answer of the AI thread: it may not go farther from the head than it was kept the frame before, so it never pops out of a wall it was cut by (DA0418 A3).
     auto LimitEyeDistance(const Common::Math::Type::Vec3& pivot, const Common::Math::Type::Vec3& eye, float maxDistance) -> Common::Math::Type::Vec3;
 
     // return: How high the eye rises over the clamped eye when the free distance is short (the crane, A4): zero from k_FollowMinDistance on, k_FollowCraneHeight

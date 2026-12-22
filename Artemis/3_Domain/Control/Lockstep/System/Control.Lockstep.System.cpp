@@ -108,7 +108,7 @@ namespace Control::Lockstep::System
         if (control.Mode != BridgeMode::Lockstep || hook.IsLockstepSuspended || actionTick < control.Latency) return 0;
 
         // note: The game thread marks decision t as pushed when it queues the tick for the AI thread, so at tick t + d a decision that will
-        // be published is always marked, however far behind the AI thread is (D305). The wait is then for the answer of the client.
+        // be published is always marked, however far behind the AI thread is (DA0305). The wait is then for the answer of the client.
         const std::uint64_t due{ (actionTick - control.Latency) / control.DecisionPeriod * control.DecisionPeriod };
         if (due > 0 && due <= pushedDecision && sequence < due) return due;
 
@@ -176,7 +176,7 @@ namespace Control::Lockstep::System
     auto ReadClock(std::uint64_t actionTick, std::uint64_t lastReadTick, std::uint64_t lastReadMatch, std::uint64_t match,
         bool isConsecutive) -> ClockReading
     {
-        // note: Every engine starts its clock again (D139): the first read of a new match is not a skip. Neither is a tick where the
+        // note: Every engine starts its clock again (DA0139): the first read of a new match is not a skip. Neither is a tick where the
         // engine applied no actions (the action tick repeats, seen when a match ends).
         const bool isNewMatch{ match != lastReadMatch };
         const bool isRepeated{ !isNewMatch && lastReadTick != 0 && actionTick == lastReadTick };

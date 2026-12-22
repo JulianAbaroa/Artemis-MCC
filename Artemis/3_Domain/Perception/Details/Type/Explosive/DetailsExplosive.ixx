@@ -4,7 +4,7 @@ import std;
 
 export namespace Perception::Details::Type
 {
-    // Explosion of one entity with Function Explosive (fusion coil, land mine, plasma battery, propane tank), from its tags (D259).
+    // Explosion of one entity with Function Explosive (fusion coil, land mine, plasma battery, propane tank), from its tags (DA0259).
     // note: The life is the Vitality of the entity and the pose is in Entities. The explosion is the damage effect of the instant
     // response with the lowest threshold of the model that has one (the one that fires when the object is destroyed).
     // Every field is 0 when the tags have no explosion.

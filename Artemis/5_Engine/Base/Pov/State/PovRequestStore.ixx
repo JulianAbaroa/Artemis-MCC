@@ -31,7 +31,7 @@ export namespace Engine::Base::Pov::State
         // Marks the request inactive.
         auto Clear() -> void;
 
-        // param maxAge: A request published longer ago than this is taken as none. The stalls of the readers do not count (D379).
+        // param maxAge: A request published longer ago than this is taken as none. The stalls of the readers do not count (DA0379).
         // return: The request, or nothing when it is inactive or older than maxAge.
         // note: Wait free and without allocations, for the game thread.
         auto Read(std::chrono::nanoseconds maxAge) const -> std::optional<PovRequest>;

@@ -11,7 +11,7 @@ import std;
 
 export namespace Perception::Classifier::System
 {
-    // Classifies every live object: Kind, Function, Subtype, Group, Binding and the static capabilities (D19).
+    // Classifies every live object: Kind, Function, Subtype, Group, Binding and the static capabilities (DA0019).
     // note: The function of a tag comes from the catalog, then the multiplayer object kind of the tag, then the default of the kind.
     // It depends on the tag only, so it is cached per tag for the whole map.
     class ClassifierService
@@ -37,7 +37,7 @@ export namespace Perception::Classifier::System
             m_ObjectStore(objectStore), m_ClassifierStore(classifierStore), m_TagClassificationsStore(tagClassificationsStore) {}
         ~ClassifierService() = default;
 
-        // Publishes the classification of every live object, Unknown ones included (D28).
+        // Publishes the classification of every live object, Unknown ones included (DA0028).
         auto UpdateClassification() -> void;
 
         // Drops the published classification and the classifications of the tags.

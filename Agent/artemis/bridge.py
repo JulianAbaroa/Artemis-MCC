@@ -1,5 +1,5 @@
 """
-Client of the Artemis bridge (D135-D138): opens the shared memory of one MCC instance, reads the tick of each decision tick and
+Client of the Artemis bridge (DA0135-DA0138): opens the shared memory of one MCC instance, reads the tick of each decision tick and
 writes the action of each player Python controls. Windows only (named shared memory and events of the same session).
 
     from artemis.bridge import Bridge, discover
@@ -48,8 +48,8 @@ HEARTBEAT_INTERVAL = 0.2
 
 # Copies of a tick tried before giving up on it (each failed copy means Artemis was writing that buffer).
 READ_RETRIES = 8
-# read_tick_view (P.3 B, D374): the blocks it copies, with the Count field of the header that cuts each one (Match has none), and the blocks of
-# the omniscient world (D370) it leaves in the shared buffer: published.entities and the like come back empty, never torn.
+# read_tick_view (P.3 B, DA0374): the blocks it copies, with the Count field of the header that cuts each one (Match has none), and the blocks of
+# the omniscient world (DA0370) it leaves in the shared buffer: published.entities and the like come back empty, never torn.
 COPIED_BLOCKS = (("Players", "PlayerCount"), ("Objectives", "ObjectiveCount"), ("Stands", "StandCount"), ("Events", "EventCount"))
 OMNISCIENT_BLOCKS = ("Entities", "Weapons", "Projectiles", "Explosives", "Lifts")
 
@@ -77,7 +77,7 @@ def _is_alive(pid: int) -> bool:
 
 
 def discover() -> list:
-    """Open regions (D136): the discovery files of %LOCALAPPDATA%\\Artemis\\Bridge whose MCC process is alive, newest first."""
+    """Open regions (DA0136): the discovery files of %LOCALAPPDATA%\\Artemis\\Bridge whose MCC process is alive, newest first."""
     folder = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Artemis", L.DISCOVERY_FOLDER)
     found = []
     for path in sorted(glob.glob(os.path.join(folder, "*.json")), key=os.path.getmtime, reverse=True):
@@ -100,7 +100,7 @@ CONTROL_STATES = ((0, 0), (0, 1), (1, 1), (1, 0))
 
 @dataclass
 class Action:
-    """AgentInput of one player for one decision (D362, D365): what it does during the d ticks of the window. The axes go from -1 to 1;
+    """AgentInput of one player for one decision (DA0362, DA0365): what it does during the d ticks of the window. The axes go from -1 to 1;
     yaw_delta and pitch_delta are radians for the whole window. level and edge have one bit per control (CONTROLS)."""
     handle: int
     forward: float = 0.0
@@ -139,19 +139,19 @@ class PublishedTick:
         # entity of the same Handle. ChargeFraction and Energy are NaN when the weapon has no charge or no energy.
         self.weapons = data["Weapons"][: int(self.header["WeaponCount"])]
         self.projectiles = data["Projectiles"][: int(self.header["ProjectileCount"])]
-        # Live explosives (fusion coils, land mines...) with the radius and damage of their explosion, sorted by Handle (D259).
+        # Live explosives (fusion coils, land mines...) with the radius and damage of their explosion, sorted by Handle (DA0259).
         self.explosives = data["Explosives"][: int(self.header["ExplosiveCount"])]
-        # Live lifts with the stages of their tag and the measured exit of the last biped they pushed, sorted by Handle (D261).
+        # Live lifts with the stages of their tag and the measured exit of the last biped they pushed, sorted by Handle (DA0261).
         self.lifts = data["Lifts"][: int(self.header["LiftCount"])]
-        # The View of each row of Players (same order, D369). Views are computed only for the AgentSet (a bit of ViewMask, Head.IsComputed):
+        # The View of each row of Players (same order, DA0369). Views are computed only for the AgentSet (a bit of ViewMask, Head.IsComputed):
         # a row that is not computed is all zero.
         self.views = data["Views"][: int(self.header["ViewCount"])]
         self.view_mask = int(self.header["ViewMask"])
-        # The newest events of the match up to this tick, oldest first. Bridge.new_events keeps only the unseen ones (D141).
+        # The newest events of the match up to this tick, oldest first. Bridge.new_events keeps only the unseen ones (DA0141).
         self.events = data["Events"][: int(self.header["EventCount"])]
         self.last_event_sequence = int(self.header["LastEventSequence"])
         self.action_tick = int(self.header["ActionTick"])
-        # The player the user possesses (NO_HANDLE when none) and what it did in the last closed window of d ticks (D364): imitation data.
+        # The player the user possesses (NO_HANDLE when none) and what it did in the last closed window of d ticks (DA0364): imitation data.
         self.possessed_player = int(self.header["PossessedPlayer"])
         self.possessed_input = self.header["PossessedInput"]
         self.match_id = int(self.header["MatchId"])
@@ -163,7 +163,7 @@ class PublishedTick:
         self.publish_qpc = int(self.header["PublishQpc"])
         # The QPC marks of the tick on its way (game thread capture, AI thread in and out, bridge thread flatten start, all 0 when not set) and
         # the last decision the game thread needed in Lockstep with when it arrived at its tick plus d and when the decision was available
-        # (NeedFlags: bit 0 waited, 1 timed out, 2 pause seen, 3 cut). Same clock as publish_qpc and qpc() (P.3 C, D373).
+        # (NeedFlags: bit 0 waited, 1 timed out, 2 pause seen, 3 cut). Same clock as publish_qpc and qpc() (P.3 C, DA0373).
         self.capture_qpc = int(self.header["CaptureQpc"])
         self.ai_start_qpc = int(self.header["AiStartQpc"])
         self.ai_end_qpc = int(self.header["AiEndQpc"])
@@ -279,7 +279,7 @@ class Bridge:
                     sparse=None):
         """Asks for the owner, the mode, N, d, the time scale and the players (mask of player table indices) Python controls.
         Artemis applies them in its next control update (50 ms) and reports what is in effect in the Artemis part of the control.
-        turn_limit: most radians per tick and per axis the look of each agent may ask (D363), 0 = no limit. What it cuts is lost, so a
+        turn_limit: most radians per tick and per axis the look of each agent may ask (DA0363), 0 = no limit. What it cuts is lost, so a
         YawDelta above turn_limit * d does not arrive whole. Artemis reads it when it applies each decision.
         sparse: True asks Artemis to run its pipeline only on decision ticks (Q101), False on every tick. It is only a request: the
         effective one is is_sparse. Artemis keeps every tick while a recorder or a tool needs them, and while no client is connected."""
@@ -306,7 +306,7 @@ class Bridge:
         return int(self.artemis["IsSparse"]) != 0
 
     def pause(self, wait=True, timeout=2.0) -> bool:
-        """Holds the logic ticks of the instance while Python owns it (D143): frames run without ticks and, in Lockstep, the wait
+        """Holds the logic ticks of the instance while Python owns it (DA0143): frames run without ticks and, in Lockstep, the wait
         for a decision has no cap, so a long step (a PPO update) never times out and no action is ever applied stale. Safe at any
         point, answered or not. The heartbeat keeps running on its own thread. With wait, returns once Artemis reports IsPaused."""
         self.client["RequestPause"] = 1
@@ -318,7 +318,7 @@ class Bridge:
         return self.wait_control(timeout, IsPaused=0) if wait else True
 
     def end_round(self, wait=True, timeout=2.0) -> bool:
-        """Ends the round once while Python owns the instance (D144), as the end_round action of Megalo: the team or player with the
+        """Ends the round once while Python owns the instance (DA0144), as the end_round action of Megalo: the team or player with the
         highest score wins, and the last round ends the match. With wait, returns once Artemis saw the request, which is not proof:
         it is dropped without ownership or outside a match. The proof, and the end of the episode, is the RoundEnd or GameOver event
         of a later tick (after the pause, inside bridge.paused(): the engine posts it in a tick)."""
@@ -452,7 +452,7 @@ class Bridge:
         return None
 
     def read_tick_view(self):
-        """The last published tick WITHOUT copying the Views (P.3 B, D374), or None if Artemis was writing it every time.
+        """The last published tick WITHOUT copying the Views (P.3 B, DA0374), or None if Artemis was writing it every time.
         Header, Players, Match, Objectives, Stands and Events are copies (small: they are kept and used after deciding); views is a numpy view
         on the shared buffer, so it can change under the reader: whoever reads it calls is_unchanged(published) afterwards and, if it is False,
         reread_tick(). The omniscient blocks (entities, weapons, projectiles, explosives, lifts) are not copied and not read: they come back
@@ -534,7 +534,7 @@ class Bridge:
 
     def write_actions(self, decision_tick: int, actions: dict):
         """Writes the actions of one decision ({player table index: Action}) and publishes it. Players left out keep what Artemis has:
-        it repeats the held controls without look or taps (D363). Must be called for every tick in Lockstep, even with no actions, or the game waits for it."""
+        it repeats the held controls without look or taps (DA0363). Must be called for every tick in Lockstep, even with no actions, or the game waits for it."""
         for index, action in actions.items():
             # The slot is marked as being written (DecisionTick 0) until its fields are complete, so Artemis never copies it half done.
             self.actions["DecisionTick"][index] = 0

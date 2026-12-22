@@ -25,7 +25,7 @@ namespace
 
 export namespace Mod::Thread::System
 {
-    // Thread that loads the map resources and runs the simulation tick pipeline over the ticks the game thread queued (D305).
+    // Thread that loads the map resources and runs the simulation tick pipeline over the ticks the game thread queued (DA0305).
     // note: Runs until the lifecycle stops and blocks on the lifecycle events while idle. It never touches game memory: the game thread
     // copies each tick into a Snapshot and queues it, and this thread takes the items in order.
     class AIThread
@@ -81,7 +81,7 @@ export namespace Mod::Thread::System
         static constexpr std::chrono::milliseconds k_PopTimeout{ 10 };
 
         // Stages of a sweep, in the order they run. Timed to find the one behind a slow sweep. The capture is not one of them: the game thread
-        // does it (D305) and the telemetry times it apart.
+        // does it (DA0305) and the telemetry times it apart.
         static constexpr std::array<std::string_view, k_PipelineStageNames.size() + 3> k_StageNames{ [] {
             std::array<std::string_view, k_PipelineStageNames.size() + 3> names{};
             std::ranges::copy(k_PipelineStageNames, names.begin());
@@ -103,7 +103,7 @@ export namespace Mod::Thread::System
         // Teardown epoch of the tick being processed.
         std::uint64_t m_TickEpoch{ 0 };
 
-        // The map variant the pose frames of the match say (D426): its name, chosen when the match changes and again once the hash is known, and the hash of
+        // The map variant the pose frames of the match say (DA0426): its name, chosen when the match changes and again once the hash is known, and the hash of
         // its block, taken from the first full tick of the match that has the game globals (0 until then).
         std::optional<std::uint32_t> m_PoseVariantMatch{};
         std::string m_PoseVariantSetup{};
@@ -132,8 +132,8 @@ export namespace Mod::Thread::System
         // Opens or closes the queue: the game thread queues ticks only while it is open.
         auto SetConsuming(bool value) -> void;
 
-        // return: The players that get a View in this tick (D307). With a client that owns the instance, the players of its AgentMask and the
-        // local player 0. Without one, the local player 0, and every player when the Viewer asks for them (D385). In both, the player the Viewer watches, the one of the
+        // return: The players that get a View in this tick (DA0307). With a client that owns the instance, the players of its AgentMask and the
+        // local player 0. Without one, the local player 0, and every player when the Viewer asks for them (DA0385). In both, the player the Viewer watches, the one of the
         // selected biped (ObservedPlayerStore of Services, which the Viewer writes: the AI thread imports no tool).
         // note: The local player is the one of the last published player table, so it is missing in the first tick after a load.
         auto BuildAgentSet() const -> AgentSet;
@@ -147,8 +147,8 @@ export namespace Mod::Thread::System
         // return: False if the engine started tearing down before or while it ran (the pass did not complete).
         auto ExecuteLightTick(const CapturedTick& tick) -> bool;
 
-        // Builds the pose frame of a pose sample tick and hands it to the recorder (D426). Does nothing when recording is off, the recorder has no folder,
-        // or the tick is not a sample: a light one the capture did not extend, or a full one with an odd game tick (D431).
+        // Builds the pose frame of a pose sample tick and hands it to the recorder (DA0426). Does nothing when recording is off, the recorder has no folder,
+        // or the tick is not a sample: a light one the capture did not extend, or a full one with an odd game tick (DA0431).
         // note: The frame comes from the light stores on a light sample and from the stores of the full tick on a full one. Never waits for the writer.
         auto RecordPose(const CapturedTick& tick) -> void;
 

@@ -6,7 +6,7 @@ import Engine.Base.Pov.State;
 import Engine.Base.Pov.System;
 import std;
 
-// The POV of the view of user 0 (VW.9a, D340): the decision of the call, the request store (fresh, old, cleared, double buffer) and the status store. No game needed.
+// The POV of the view of user 0 (VW.9a, DA0340): the decision of the call, the request store (fresh, old, cleared, double buffer) and the status store. No game needed.
 
 namespace
 {
@@ -167,7 +167,7 @@ TEST(PovTests, AnOldRequestIsTakenAsNone)
 
 TEST(PovTests, AStallOfTheReaderDoesNotAgeTheRequest)
 {
-    // The game thread stood still (D379): the request is still the current one, so the view does not go back to the local player.
+    // The game thread stood still (DA0379): the request is still the current one, so the view does not go back to the local player.
     PovRequestStore store{};
     store.Publish(k_Bot);
     EXPECT_TRUE(store.Read(k_PovRequestMaxAge).has_value());

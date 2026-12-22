@@ -8,7 +8,7 @@ import Common.Semantic.Type;
 
 export namespace DevTools::Gui::Color::System
 {
-    // Picks the display color of a group (D53: one pastel per group).
+    // Picks the display color of a group (DA0053: one pastel per group).
     class GroupToColor
     {
     private:

@@ -1,9 +1,9 @@
 """
 server.py
-The HTTP server of the lists builder (LS.3, D291). Only the transport and the security live here; what each endpoint does is in api.py (a table
+The HTTP server of the lists builder (LS.3, DA0291). Only the transport and the security live here; what each endpoint does is in api.py (a table
 of routes the orchestrator can add to).
 
-Security (D291 S1-S3, S7, S8): it listens on 127.0.0.1 only, answers 403 to a Host that is not 127.0.0.1:<port> or localhost:<port>, needs the
+Security (DA0291 S1-S3, S7, S8): it listens on 127.0.0.1 only, answers 403 to a Host that is not 127.0.0.1:<port> or localhost:<port>, needs the
 token of this run (header X-Artemis-Token, embedded in index.html) in every method that is not GET, sends no CORS header, serves the files
 of static/ by exact name and nothing else of the disk, and limits the body to 1 MB (400, as an invalid JSON).
 """

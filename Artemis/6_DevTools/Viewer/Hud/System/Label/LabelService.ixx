@@ -37,7 +37,7 @@ export namespace DevTools::Viewer::Hud::System
         using SelectionStore = DevTools::Viewer::Selection::State::SelectionStore;
 
     public:
-        // param collidableStore: Source of the Tick drawn, the one of the collidable scene (D294).
+        // param collidableStore: Source of the Tick drawn, the one of the collidable scene (DA0294).
         LabelService(CollidableStore& collidableStore, CameraService& cameraService,
             SceneService& sceneService, OptionsStore& optionsStore,
             SelectionStore& selectionStore) :

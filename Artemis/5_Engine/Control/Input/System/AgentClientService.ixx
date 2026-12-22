@@ -24,9 +24,9 @@ namespace
 
 export namespace Engine::Control::Input::System
 {
-    // Runs the client of Artemis for the agents that play an AgentInput (VW.9c.3 C, D363): once per TICK, for each such player, it builds the synthetic
+    // Runs the client of Artemis for the agents that play an AgentInput (VW.9c.3 C, DA0363): once per TICK, for each such player, it builds the synthetic
     // frame of the tick, steps the same pure client the possession steps (StepClient) against the unit of the player and takes the result at once.
-    // It also decides who plays (VW.9c.3 D): it begins, suspends (possession, D367) or ends the client of each player and counts every tick, so the hook
+    // It also decides who plays (VW.9c.3 D): it begins, suspends (possession, DA0367) or ends the client of each player and counts every tick, so the hook
     // only wires it.
     // note: Game thread only (the PlayerAction hook calls it once per tick). It never writes game memory: the caller writes the action.
     class AgentClientService
@@ -45,14 +45,14 @@ export namespace Engine::Control::Input::System
         // Plays one tick of a player, with or without an AgentInput.
         // return: What the tick delivers for the player: the override and the one-tick requests, the same as the possession gives. A player without a unit,
         // without settings or a step that did not run gets the neutral action (the aim of the unit when it has one). Nothing when the player is no agent
-        // this tick: it has no AgentInput, it is possessed (Possession wins, D351, its client is suspended and its AgentInput waits) or the AgentInput is
+        // this tick: it has no AgentInput, it is possessed (Possession wins, DA0351, its client is suspended and its AgentInput waits) or the AgentInput is
         // of another player (Stale: the handle in the index changed, the delivery is dropped).
         // param threadContext: Thread context of the engine.
         // param playerIndex: The player.
         // param possessed: The possessed player, nothing when none.
         // param delivery: What the PlayerActionStore holds for the player, nothing when it has none.
         // param settings: The settings of Artemis for agents (ReadAgentClientSettings), read once per tick by the caller, nothing when they are not known.
-        // Its tick seconds are the dt of the step: the seconds of one tick of the engine, never the real time (D105).
+        // Its tick seconds are the dt of the step: the seconds of one tick of the engine, never the real time (DA0105).
         // note: The window of the agent advances on every tick it plays, with or without settings or unit. The context has no input user (agents have
         // none): the controls are free, the look rates and the alternate control are the ones of the player of the agent, the dual wield restrictions are 0
         // and the boost values are the ones of the frame. One WARNING per agent when a step leaves a branch it does not port (Unsupported) or reads a unit

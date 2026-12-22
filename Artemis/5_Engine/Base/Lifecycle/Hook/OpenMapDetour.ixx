@@ -9,7 +9,7 @@ import std;
 export namespace Engine::Base::Lifecycle::Hook
 {
     // Hooks the engine map opening. Once the original returns, reports the full path of the file the engine opened.
-    // note: Only reports it. What the file is and what to do with it is decided by the owner of the callback (D179).
+    // note: Only reports it. What the file is and what to do with it is decided by the owner of the callback (DA0179).
     class OpenMapDetour
     {
     private:

@@ -12,7 +12,7 @@ export namespace Blam::Map
     // Root of the Map layer. Owns the stores and services that read the '.map' file and fill the tag catalog.
     // The map is loaded when the owner reports the file the engine opened (MapLoaderService::OpenFile) and cleaned up with Cleanup.
     // note: Members are built in declaration order, so stores come first, then services. Pure: it knows nothing of the game
-    // process, and the owner connects the lifecycle (D178).
+    // process, and the owner connects the lifecycle (DA0178).
     class Layer
     {
     private:

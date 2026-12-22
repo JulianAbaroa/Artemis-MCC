@@ -6,7 +6,7 @@ import std;
 
 export namespace DevTools::Viewer::Interpolation::System
 {
-    // Finds the pose each dynamic object is drawn with between two ticks, as the game draws it (VW.5e, D330). The one place where it is done.
+    // Finds the pose each dynamic object is drawn with between two ticks, as the game draws it (VW.5e, DA0330). The one place where it is done.
     // note: Pure and stateless. It runs on the thread that draws, after the scene is chosen, and calls no engine function.
     class InterpolationService
     {

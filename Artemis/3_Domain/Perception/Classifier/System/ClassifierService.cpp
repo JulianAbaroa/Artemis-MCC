@@ -160,7 +160,7 @@ namespace
     }
 
     // Checks whether the catalog and the multiplayer kind of the tag give different functions.
-    // note: A turret the engine calls a vehicle is a refinement, not a conflict (D83): the engine gives the seat objects of a vehicle,
+    // note: A turret the engine calls a vehicle is a refinement, not a conflict (DA0083): the engine gives the seat objects of a vehicle,
     // and the fixed turrets, a vehicle kind, while the model splits them as Turret (05, section 4).
     auto IsCatalogConflict(const TagClassification& classification) -> bool
     {
@@ -216,7 +216,7 @@ namespace Perception::Classifier::System
                 classified.Binding = BindingOf(object.Profile.ObjectKind, parentKind);
                 classified.BoundTo = object.ParentHandle;
 
-                // A zone attached to a flag is the zone where allies return that flag (D251), whatever the zone says about itself (A14,
+                // A zone attached to a flag is the zone where allies return that flag (DA0251), whatever the zone says about itself (A14,
                 // section 3): the tag of the zone reads as a hill because the engine only knows the zone kind, and the flag gives it its
                 // meaning. It is not a capture zone: the capture happens at the stand.
                 if (tag.Function == Function::ObjectiveZone && parentIt != objectTable.end()
@@ -227,7 +227,7 @@ namespace Perception::Classifier::System
             }
             classified.Capabilities = tag.Capabilities;
 
-            // note: Only cylinders and boxes are zones (05, section 6, D88). Other shape kinds, like the 0x01 on the bomb, are not drawable.
+            // note: Only cylinders and boxes are zones (05, section 6, DA0088). Other shape kinds, like the 0x01 on the bomb, are not drawable.
             const bool hasZoneShape{ object.Multiplayer
                 && (object.Multiplayer->Shape.Kind == ZoneShapeKind::Cylinder || object.Multiplayer->Shape.Kind == ZoneShapeKind::Box) };
             if (hasZoneShape)

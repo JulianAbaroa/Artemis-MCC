@@ -70,9 +70,9 @@ export namespace DevTools::Viewer::Theater::Type
     inline constexpr float k_MinSpeed{ 0.1f };
     inline constexpr float k_MaxSpeed{ 8.0f };
 
-    // The folder of the poses inside the Artemis folder of LOCALAPPDATA, where the recorder writes (D426).
+    // The folder of the poses inside the Artemis folder of LOCALAPPDATA, where the recorder writes (DA0426).
 
-    // The longest time since the last tick of the game for which the game still counts as running (D434). While the map loads, in the menus of MCC or with the
+    // The longest time since the last tick of the game for which the game still counts as running (DA0434). While the map loads, in the menus of MCC or with the
     // game paused no tick comes, so the clock of the theater waits. Longer than a hitch of the game, shorter than a loading screen.
     inline constexpr double k_TickGapSeconds{ 0.5 };
     inline constexpr std::string_view k_PosesFolderName{ "Poses" };

@@ -220,7 +220,7 @@ namespace Blam::Runtime::Object::System
             }
 
             // The pose frame of a sample tick needs the matrices of the weapons (the flags), which the light ticks before it did not read: a weapon that
-            // did not change since then has no table and is read now (D432). One that has none in its datum is looked at again on every sample, which is cheap.
+            // did not change since then has no table and is read now (DA0432). One that has none in its datum is looked at again on every sample, which is cheap.
             if (snapshot.IsLight && snapshot.IsPoseSample && m_BoneMatricesStore.Get(handle) == nullptr) this->ReadBoneMatrixTable(datum, *object);
 
             const std::optional<Placement> placement{ this->ReadPlacement(snapshot, datum) };

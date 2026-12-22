@@ -21,7 +21,7 @@ namespace
     using Blam::Layout::Object::Type::Constant::k_TimeGlobalsScaleOffset;
     constexpr float k_DefaultTimeScale{ 1.0f };
 
-    // Arguments of the end_round action of Megalo: no fixed winner, reason 0 (D144).
+    // Arguments of the end_round action of Megalo: no fixed winner, reason 0 (DA0144).
     constexpr std::int32_t k_EndRoundNoWinner{ -1 };
     constexpr std::int32_t k_EndRoundScriptReason{ 0 };
 }
@@ -45,7 +45,7 @@ namespace Engine::Capture::Hook
         self->ApplyAnnouncer();
         self->ApplyObjectHide();
 
-        // A pause runs the frame without ticks (D143): the engine returns at once when asked for none, and the time left is dropped
+        // A pause runs the frame without ticks (DA0143): the engine returns at once when asked for none, and the time left is dropped
         // as its own pause check does, so nothing piles up for the frames after it.
         const bool isPaused{ self->m_LifecycleStore.IsPauseRequested() };
         const int requestedTicks{ isPaused ? 0 : ticksToAdvance };

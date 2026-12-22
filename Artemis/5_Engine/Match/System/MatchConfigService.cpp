@@ -33,7 +33,7 @@ namespace
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
     };
 
-    // Folder of the library where Delete moves the files, outside the listing (the listing does not enter subfolders, D283).
+    // Folder of the library where Delete moves the files, outside the listing (the listing does not enter subfolders, DA0283).
     constexpr std::string_view k_DeletedFolder{ "_deleted" };
 
     // Copies of a name that Delete keeps before it stops numbering them.

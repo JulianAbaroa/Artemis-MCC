@@ -1,6 +1,6 @@
 """
 lists.py
-Training lists (LS.2, D282, D286): a file Data/Training/<name>.json with entries (map, preset, roster, rounds, weight), the order they are
+Training lists (LS.2, DA0282, DA0286): a file Data/Training/<name>.json with entries (map, preset, roster, rounds, weight), the order they are
 played in ("sequence" or "weighted") and the compiled text of every preset they use. next_setup() gives the MatchSetup of the next round, for
 CtfEnv.reset(setup=...).
 
@@ -8,7 +8,7 @@ CtfEnv.reset(setup=...).
         { "map": "Map CTF 1v1 First", "preset": "artemis_ctf_rounds", "roster": {"auto": 0, "rival": 1}, "rounds": 3, "weight": 1.0 } ],
       "presets": { "artemis_ctf_rounds": { "source": "<hash>", "lines": [ ... ] } } }
 
-map is a config of Maps.json. preset is null (no change), "" (the base values) or the name of a preset of Data/Presets. roster is relative to the local player 0 (D287), a passive rival that
+map is a config of Maps.json. preset is null (no change), "" (the base values) or the name of a preset of Data/Presets. roster is relative to the local player 0 (DA0287), a passive rival that
 does not count in NvM: {"auto": bots on the team of the local player, "rival": bots on the other team}, or null (no change). The compiled presets are the ones of Tools/presets.py when the
 list was saved: a list whose preset changed since says so when it is loaded (StaleListError) and has to be saved again.
 """
@@ -72,7 +72,7 @@ class TrainingEntry:
     roster: dict | None = None
     rounds: int = 1
     weight: float = 1.0
-    # Weight of the distance shaping in the rounds of this entry; None = the one of CtfConfig. 0 on maps with obstacles (D389: the straight
+    # Weight of the distance shaping in the rounds of this entry; None = the one of CtfConfig. 0 on maps with obstacles (DA0389: the straight
     # distance pushes the agent into the wall).
     shaping: float | None = None
 

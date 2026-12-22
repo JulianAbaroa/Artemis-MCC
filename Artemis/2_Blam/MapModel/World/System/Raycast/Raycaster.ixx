@@ -33,7 +33,7 @@ export namespace Blam::MapModel::World::System
 
         // Finds the closest collision surface a ray hits.
         // note: The ray stops at the first surface it crosses, whatever its type (invisible and two sided included), and either face
-        // counts. The hit carries the flags and the global material of the surface (D272).
+        // counts. The hit carries the flags and the global material of the surface (DA0272).
         // param direction: Unit vector.
         // param maxDistance: Rays that would travel further miss.
         // note: A ray whose origin, direction or range is not a number (NaN or infinite) misses, and costs nothing.
@@ -50,12 +50,12 @@ export namespace Blam::MapModel::World::System
         auto BuildBvh(const std::vector<const Sbsp*>& sbsps) -> void;
     };
 
-    // Builds a hierarchy over boxes, with the same surface area heuristic the Raycaster uses for its triangles (D298).
+    // Builds a hierarchy over boxes, with the same surface area heuristic the Raycaster uses for its triangles (DA0298).
     // param order: Receives, for each slot the leaves count from, the index in bounds of the box that sits there. Empty if there are no boxes.
     auto BuildBoundsBvh(const std::vector<Blam::MapModel::World::Type::Raycast::BvhBounds>& bounds,
         std::vector<Blam::MapModel::World::Type::Raycast::BvhNode>& nodes, std::vector<std::uint32_t>& order) -> void;
 
-    // Fits the boxes of a hierarchy built by BuildBoundsBvh to new boxes of the same primitives, keeping its topology (D302).
+    // Fits the boxes of a hierarchy built by BuildBoundsBvh to new boxes of the same primitives, keeping its topology (DA0302).
     // param bounds: The new box of each primitive, in the order BuildBoundsBvh was given them. Its size is the one of order.
     // param order: What BuildBoundsBvh returned for the hierarchy.
     // return: BoundsBvhArea of the refitted hierarchy.

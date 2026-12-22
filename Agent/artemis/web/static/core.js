@@ -1,4 +1,4 @@
-// Helpers of the page (LS.3, D291): the call to the API with the token, element builder, status bar, state of the bench and the tabs registry.
+// Helpers of the page (LS.3, DA0291): the call to the API with the token, element builder, status bar, state of the bench and the tabs registry.
 const token = document.querySelector('meta[name="artemis-token"]').content;
 
 export async function api(method, path, body) {

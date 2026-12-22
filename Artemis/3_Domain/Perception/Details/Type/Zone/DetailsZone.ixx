@@ -10,7 +10,7 @@ namespace
 
 export namespace Perception::Details::Type
 {
-    // Zone of one entity with HasZone: boundaries, spawn zones, objective spawns and zones, teleporters and any other (D88).
+    // Zone of one entity with HasZone: boundaries, spawn zones, objective spawns and zones, teleporters and any other (DA0088).
     // note: The function, the team and the pose come from the row of the entity in Entities.
     struct ZoneDetail
     {

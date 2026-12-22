@@ -15,11 +15,11 @@ import std;
 
 export namespace Perception::Entities::System
 {
-    // Builds the Entities table: one uniform row per live object (D19).
+    // Builds the Entities table: one uniform row per live object (DA0019).
     // note: Adds to the classification the state and the capabilities that change with the object: Lifecycle, IsDynamic, IsPickable
-    // and IsDestructible. The lifecycle comes from the VitalityDetails of the same tick (D87).
-    // note: The team of a biped comes from its player in the player table, not from its multiplayer block (D94). So does the team of a
-    // projectile, from the player that fired it (D254). A projectile without a player keeps the team of its multiplayer block.
+    // and IsDestructible. The lifecycle comes from the VitalityDetails of the same tick (DA0087).
+    // note: The team of a biped comes from its player in the player table, not from its multiplayer block (DA0094). So does the team of a
+    // projectile, from the player that fired it (DA0254). A projectile without a player keeps the team of its multiplayer block.
     class EntitiesService
     {
     private:

@@ -148,7 +148,7 @@ export namespace Engine::Render::DrawCapture::System
         // return: The times of a window per frame: each sum over its count of frames (Frames is kept). All 0 for a window with no frame.
         static auto AverageTimings(const EntryInjectionTimings& sum) -> EntryInjectionTimings;
 
-        // return: The distance of an object to the camera as the size it has on the screen sees it (GL1, D437): the distance times referenceFocal over m11,
+        // return: The distance of an object to the camera as the size it has on the screen sees it (GL1, DA0437): the distance times referenceFocal over m11,
         // so a zoom that doubles M11 halves it. 0 when m11 is not positive (no camera read), so nothing is far.
         static auto EffectiveDistance(float distance, float m11, float referenceFocal) -> float;
 
@@ -156,7 +156,7 @@ export namespace Engine::Render::DrawCapture::System
         // distance does not pass the limit of its part.
         static auto IsPartDrawn(PosePart part, float effectiveDistance, const FarPartLimits& limits) -> bool;
 
-        // return: Whether a ghost is far (GL2, D438): its root (the one of its biped) is at an effective distance from the camera past the threshold. Never when the
+        // return: Whether a ghost is far (GL2, DA0438): its root (the one of its biped) is at an effective distance from the camera past the threshold. Never when the
         // M11 of the camera is not positive.
         static auto IsGhostFar(const std::array<float, 3>& root, const GameCamera& camera, float threshold) -> bool;
 
@@ -164,7 +164,7 @@ export namespace Engine::Render::DrawCapture::System
         // in the same frame.
         static auto IsGhostTurn(std::size_t ghostIndex, std::uint32_t frame) -> bool;
 
-        // return: Whether the slot of an object may be drawn with the entry and the palette of the frame before (GL2, D438): halving is on, the ghost is far and it is not its turn, the slot was prepared in the frame right before (never two frames in a row without preparing) and for the same
+        // return: Whether the slot of an object may be drawn with the entry and the palette of the frame before (GL2, DA0438): halving is on, the ghost is far and it is not its turn, the slot was prepared in the frame right before (never two frames in a row without preparing) and for the same
         // definition and team, with its root less than k_ReuseMaxMove from the root of that preparation.
         // param key: The key of the object that is now in the slot.
         // param kept: What the slot was last prepared for.

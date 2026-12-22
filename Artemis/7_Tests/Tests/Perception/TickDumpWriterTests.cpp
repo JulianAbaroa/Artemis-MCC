@@ -5,7 +5,7 @@ import Bridge.Codec.Dump.Type;
 import Bridge.Codec.Dump.System;
 import std;
 
-// The writer of the .tdump (M5c, D203): the delta of the entities and of the events between two records, and the sizes of the
+// The writer of the .tdump (M5c, DA0203): the delta of the entities and of the events between two records, and the sizes of the
 // blocks, read back with a reader written here from the sizes of the layout (version 7: the Views block closes the record).
 
 namespace

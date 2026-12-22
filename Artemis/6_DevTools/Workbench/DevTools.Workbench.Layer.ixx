@@ -101,7 +101,7 @@ export namespace DevTools::Workbench
                 engine.m_LocalSpawnStore, engine.m_AnnouncerStore),
             m_OracleUIService(service.m_Log, service.m_SettingsStore, service.m_ObservedPlayerStore, engine.m_OracleStore, resolved.m_Raycaster, m_OracleUIStore)
         {
-            // The raycast oracle saves its rays and period (D272), never whether it runs.
+            // The raycast oracle saves its rays and period (DA0272), never whether it runs.
             preferences.RegisterSection(std::string{ OracleUIStore::k_OraclePreferencePrefix },
                 [this](std::ostream& stream) { m_OracleUIStore.Save(stream); },
                 [this](std::string_view key, std::string_view value) { m_OracleUIStore.Load(key, value); });

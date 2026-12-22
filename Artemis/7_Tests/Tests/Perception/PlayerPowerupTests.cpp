@@ -10,7 +10,7 @@ import Perception.Players.Type;
 import Tests.Support.Pipeline;
 import std;
 
-// A18 (D263): the custom powerup of each player in the Players table, from the pickups of the player table and the game time and
+// A18 (DA0263): the custom powerup of each player in the Players table, from the pickups of the player table and the game time and
 // powerup durations of the game store. The real values are checked by ReplayTests.PowerupsFilm*.
 
 namespace

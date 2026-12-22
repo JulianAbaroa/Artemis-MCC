@@ -40,7 +40,7 @@ return data, so they are tested without MCC.
 minhook by `Engine.Base`, imgui by `DevTools.Gui`, stb by `DevTools.Workbench`.
 
 ## One tick
-1. Game thread: when a tick completes, the tick hooks of `Engine.Capture` call the `TickProducer` (`Mod`, D305): it reads the bridge clock
+1. Game thread: when a tick completes, the tick hooks of `Engine.Capture` call the `TickProducer` (`Mod`, DA0305): it reads the bridge clock
    and `Engine.Capture` copies the live objects and memory regions into a Snapshot (a light one in sparse mode), right there between two
    ticks, and queues it. The game goes on at once and waits only when the queue (4 ticks) is full.
 2. AI thread (`Mod`): takes the queued ticks in order.

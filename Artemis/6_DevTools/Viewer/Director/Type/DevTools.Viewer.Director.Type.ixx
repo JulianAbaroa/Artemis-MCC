@@ -15,7 +15,7 @@ namespace
 export namespace DevTools::Viewer::Director::Type
 {
     // What a shot of the director does with the camera (VW.14). Fixed holds a saved pose, Orbit turns around a point, Pov shows the next Artemis bot in first
-    // person and Follow chases the next Artemis bot from behind (VW.14c, D417).
+    // person and Follow chases the next Artemis bot from behind (VW.14c, DA0417).
     // note: New kinds go at the end, the number is not stored (the file has words) but the order of the panel follows it.
     enum class ShotKind : std::uint8_t
     {
@@ -25,7 +25,7 @@ export namespace DevTools::Viewer::Director::Type
         Follow
     };
 
-    // The frame a Follow shot measures its azimuth in (D419): the horizontal "forward" the azimuth turns from. Aim is the horizontal of the aim of the agent,
+    // The frame a Follow shot measures its azimuth in (DA0419): the horizontal "forward" the azimuth turns from. Aim is the horizontal of the aim of the agent,
     // Motion the horizontal of its velocity (the last one when it is slower than k_FollowMotionMinSpeed) and World a fixed +X, so the shot does not turn with
     // anybody. New values go at the end.
     enum class FollowFrame : std::uint8_t
@@ -35,7 +35,7 @@ export namespace DevTools::Viewer::Director::Type
         World
     };
 
-    // What a Follow shot frames (D419): the agent of the rotation, or an objective as the team of that agent sees it. A role is resolved every frame, never kept as
+    // What a Follow shot frames (DA0419): the agent of the rotation, or an objective as the team of that agent sees it. A role is resolved every frame, never kept as
     // the handle of an object, so it survives the engine recreating a flag. New values go at the end.
     enum class FollowRole : std::uint8_t
     {
@@ -76,7 +76,7 @@ export namespace DevTools::Viewer::Director::Type
     inline constexpr float k_NoHitDistance{ 10.0f };
     inline constexpr float k_MaxCenterDistance{ 100.0f };
 
-    // Follow shot defaults (D417, D419): the chase of the first version, 3.6 wu behind and 13 degrees up. Azimuth and elevation are degrees, distance, side and
+    // Follow shot defaults (DA0417, DA0419): the chase of the first version, 3.6 wu behind and 13 degrees up. Azimuth and elevation are degrees, distance, side and
     // look ahead world units, the spin degrees per second and the lag the half life of the spring in real seconds.
     inline constexpr float k_DefaultFollowAzimuth{ 180.0f };
     inline constexpr float k_DefaultFollowElevation{ 13.0f };
@@ -87,18 +87,18 @@ export namespace DevTools::Viewer::Director::Type
     inline constexpr float k_DefaultFollowLagSeconds{ 0.3f };
 
     // The elevation of a follow shot is held to this (the camera never looks exactly along Z), and above k_FollowTopDownElevation the yaw of the camera is the
-    // one of the frame instead of the one of the look vector, which is nothing when the camera is over its subject (D419).
+    // one of the frame instead of the one of the look vector, which is nothing when the camera is over its subject (DA0419).
     inline constexpr float k_FollowMaxElevation{ 89.5f };
     inline constexpr float k_FollowTopDownElevation{ 80.0f };
 
     // The pivot of an objective role sits this high over it (wu), so the camera frames the flag and not the floor.
     inline constexpr float k_FollowObjectLift{ 0.5f };
 
-    // With a second subject the camera frames both (D419): the distance grows by this much per wu between them, up to k_FollowMaxDistance.
+    // With a second subject the camera frames both (DA0419): the distance grows by this much per wu between them, up to k_FollowMaxDistance.
     inline constexpr float k_FollowLineSpread{ 0.6f };
     inline constexpr float k_FollowMaxDistance{ 40.0f };
 
-    // The frame Motion (D419): it takes the velocity in the plane as its heading only above k_FollowMotionEnterSpeed and lets it go under k_FollowMotionMinSpeed
+    // The frame Motion (DA0419): it takes the velocity in the plane as its heading only above k_FollowMotionEnterSpeed and lets it go under k_FollowMotionMinSpeed
     // (wu per second), and a new heading more than 120 degrees from the one it has (cosine under k_FollowMotionFlipCosine) has to last k_FollowMotionFlipSeconds
     // to count, so an agent stuck against a corner, whose velocity flips sign, does not turn the camera.
     inline constexpr float k_FollowMotionEnterSpeed{ 1.0f };
@@ -118,7 +118,7 @@ export namespace DevTools::Viewer::Director::Type
         double FlipSeconds{ 0.0 };
     };
 
-    // How far the camera stays in front of a wall. A wall closer than this to the head leaves the camera at the head, never behind the wall (D418).
+    // How far the camera stays in front of a wall. A wall closer than this to the head leaves the camera at the head, never behind the wall (DA0418).
     inline constexpr float k_FollowWallMargin{ 0.3f };
 
     // The crane of the follow camera (A4): when the free distance behind the agent is below k_FollowMinDistance the eye rises instead of going into the body,
@@ -130,7 +130,7 @@ export namespace DevTools::Viewer::Director::Type
     // Fraction of the lag of the shot the crane rises with (it goes down with the whole lag).
     inline constexpr float k_FollowCraneRiseFactor{ 0.25f };
 
-    // The wall ray of the follow camera (D418): the AI thread casts it one tick after the render asked for it. The ray asked for is this much longer than
+    // The wall ray of the follow camera (DA0418): the AI thread casts it one tick after the render asked for it. The ray asked for is this much longer than
     // the distance to the camera, so a camera that moves a little still lies inside the answer. An answer is used only for the same agent, when the
     // direction it was cast along and the one the camera has now are this close (cosine), and when it is not older than the seconds below. A request that is
     // older than its seconds is not answered, so nothing is armed or spent while no Follow shot plays.
@@ -152,7 +152,7 @@ export namespace DevTools::Viewer::Director::Type
         float Value{ k_DefaultShotSeconds };
     };
 
-    // A named set of the fields of a Follow shot that the panel applies at once (D419). The lag is the default one.
+    // A named set of the fields of a Follow shot that the panel applies at once (DA0419). The lag is the default one.
     struct FollowPreset
     {
         std::string_view Name{};
@@ -217,7 +217,7 @@ export namespace DevTools::Viewer::Director::Type
         float StartDegrees{ 0.0f };
         float DegreesPerSecond{ k_DefaultDegreesPerSecond };
 
-        // Follow (D419): the camera is on a sphere around the eye of the agent. FollowAzimuth turns around Z from the forward of FollowFrame (degrees, positive
+        // Follow (DA0419): the camera is on a sphere around the eye of the agent. FollowAzimuth turns around Z from the forward of FollowFrame (degrees, positive
         // to the left like the yaw of the engine, 0 is in front of the subject looking back at it, 180 behind), FollowElevation goes up from the horizon
         // (degrees, 90 over the subject, held to k_FollowMaxElevation) and FollowDistance is the radius. FollowSide moves the camera to the right of its own
         // view (negative to the left), FollowLookAhead is how far along the forward of the frame from the subject the camera looks, FollowSpin adds degrees per
@@ -298,7 +298,7 @@ export namespace DevTools::Viewer::Director::Type
         float Pitch{ 0.0f };
     };
 
-    // Where an objective is for the team of an agent and how fast it moves (the carrier's velocity while a flag is carried), from the Views of the Tick (D419).
+    // Where an objective is for the team of an agent and how fast it moves (the carrier's velocity while a flag is carried), from the Views of the Tick (DA0419).
     struct FollowObject
     {
         Vec3 Position{};
@@ -321,7 +321,7 @@ export namespace DevTools::Viewer::Director::Type
         Vec3 Velocity{};
 
         // The objectives of the team of this agent, by role: own flag, enemy flag, own stand and enemy stand (FollowRole minus one). Nothing when the game has none
-        // or the engine is recreating it (D419).
+        // or the engine is recreating it (DA0419).
         std::array<std::optional<FollowObject>, 4> Objects{};
     };
 
@@ -338,7 +338,7 @@ export namespace DevTools::Viewer::Director::Type
         Vec3 Look{};
     };
 
-    // The ray the follow camera asks the AI thread to cast against the walls of the map and the objects of the scene (D418): from the head of the agent
+    // The ray the follow camera asks the AI thread to cast against the walls of the map and the objects of the scene (DA0418): from the head of the agent
     // (without the render offset) along Direction for Length, and a second one straight up from the same point for UpLength (A4, the ceiling of the crane).
     // It is valid for k_FollowWallRequestSeconds after Stamp.
     struct WallRequest

@@ -12,8 +12,8 @@ namespace
 export namespace DevTools::Viewer::Collidable::Type
 {
     // What the viewer draws in one frame: the collidables and the Tick they were built after, published together.
-    // note: The scene is built after the Tick is published (D223). Read apart, the Tick store can be one tick ahead of the meshes and
-    // the camera, the labels and the meshes disagree for the frames in between (D294).
+    // note: The scene is built after the Tick is published (DA0223). Read apart, the Tick store can be one tick ahead of the meshes and
+    // the camera, the labels and the meshes disagree for the frames in between (DA0294).
     struct CollidableScene
     {
         std::shared_ptr<const Bridge::Codec::Tick::Type::Tick> Tick{};

@@ -9,7 +9,7 @@ import Blam.Layout.Game.Type;
 import Blam.Layout.Snapshot.Type;
 import std;
 
-// The Snapshot of Blam.Layout (M4a, D184-D186): reads relative to a region, the size of every region and the raw object, without MCC.
+// The Snapshot of Blam.Layout (M4a, DA0184-DA0186): reads relative to a region, the size of every region and the raw object, without MCC.
 
 namespace
 {
@@ -163,7 +163,7 @@ TEST(SnapshotTest, ReadPlacementKeepsTheRulesOfBefore)
     EXPECT_FALSE(snapshot.ReadPlacement<std::uint8_t>(k_MaxPlacements, 0).has_value());
 }
 
-// Characterization (D249): each region copies the whole block the engine registers for it, or the whole array.
+// Characterization (DA0249): each region copies the whole block the engine registers for it, or the whole array.
 TEST(SnapshotTest, RegionSizesAreTheEngineAllocations)
 {
     EXPECT_EQ(RegionSize(RegionId::PlayerArray), 0x4900u);
@@ -242,7 +242,7 @@ TEST(RawObjectTest, FindBlockFollowsTheDescriptor)
     EXPECT_EQ(object.ReadBlock<std::uint32_t>(0x04, 0), 0u);
 }
 
-// --- Player traits (A19, D262) ---
+// --- Player traits (A19, DA0262) ---
 
 namespace
 {

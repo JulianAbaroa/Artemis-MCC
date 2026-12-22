@@ -10,7 +10,7 @@ import std;
 
 export namespace Perception::Details::System
 {
-    // Builds the WeaponDetails: ammo, energy, heat, overheat, reload, charge and tracking of every live weapon (D254).
+    // Builds the WeaponDetails: ammo, energy, heat, overheat, reload, charge and tracking of every live weapon (DA0254).
     class WeaponDetailsService
     {
     private:

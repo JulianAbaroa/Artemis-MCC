@@ -109,7 +109,7 @@ namespace Engine::Capture::Hook
         this->ProduceTick();
 
         // The copy of the tick is complete and the game thread is between two ticks: the oracle runs after the read, as it did when the
-        // AI thread read the tick (D272, D305).
+        // AI thread read the tick (DA0272, DA0305).
         m_OracleService.Run();
     }
 

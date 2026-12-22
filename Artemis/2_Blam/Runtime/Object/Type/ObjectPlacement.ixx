@@ -26,7 +26,7 @@ export namespace Blam::Runtime::Object::Type::Placement
         // Index of the placement in the map variant.
         std::uint16_t Index{};
 
-        // note: Normal is the only dynamic one. Fixed and Phased do not move and keep it after a pick up (D80).
+        // note: Normal is the only dynamic one. Fixed and Phased do not move and keep it after a pick up (DA0080).
         Physics Physics{};
         Symmetry Symmetry{};
         bool IsPlacedAtStart{};

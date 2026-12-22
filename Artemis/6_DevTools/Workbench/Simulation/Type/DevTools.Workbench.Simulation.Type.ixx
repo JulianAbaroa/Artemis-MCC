@@ -13,7 +13,7 @@ export namespace DevTools::Workbench::Simulation::Type
     // Characters of the name field of the match config section, with the final null.
     inline constexpr std::size_t k_RecordNameSize{ k_MaxMatchConfigNameLength + 1 };
 
-    // Default template of "New from .mvar": a Forge World configuration whose map variant is replaced (Q106, D290).
+    // Default template of "New from .mvar": a Forge World configuration whose map variant is replaced (Q106, DA0290).
     inline constexpr std::string_view k_DefaultTemplate{ "Map CTF 1v1 First" };
 
     // Where the creation of a configuration from a .mvar is.
@@ -98,7 +98,7 @@ export namespace DevTools::Workbench::Simulation::Type
         "Test gamepad",
     };
 
-    // Action the simulation tab writes for a local player or a bot every tick (A9 M4b and M5b, D109).
+    // Action the simulation tab writes for a local player or a bot every tick (A9 M4b and M5b, DA0109).
     enum class LocalPlayerAction : std::uint8_t
     {
         // The action the engine built from the input.
@@ -107,9 +107,9 @@ export namespace DevTools::Workbench::Simulation::Type
         HoldStill,
         // Full throttle forward and the yaw turning one degree per tick.
         TestAction,
-        // Hold still and keep pressing use. The interaction comes from the engine functions, for bots too (A9 M5d, D118).
+        // Hold still and keep pressing use. The interaction comes from the engine functions, for bots too (A9 M5d, DA0118).
         TestUse,
-        // Hold still and hold use without releasing it (D121: the held bit appears at the hold threshold of the engine).
+        // Hold still and hold use without releasing it (DA0121: the held bit appears at the hold threshold of the engine).
         HoldUse,
 
         Count

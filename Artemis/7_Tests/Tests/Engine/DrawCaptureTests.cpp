@@ -11,7 +11,7 @@ import std;
 
 #pragma comment(lib, "d3d11.lib")
 
-// The draw capture of the probe RE-G2a (D422): the pure decisions (signature, difference of frames, pass marks, the states of the capture and the guaranteed
+// The draw capture of the probe RE-G2a (DA0422): the pure decisions (signature, difference of frames, pass marks, the states of the capture and the guaranteed
 // show), the store, the text of the file and the reader of the pipeline state on a software device. The hooks and the hide of the object have no test without MCC.
 
 namespace

@@ -1,6 +1,6 @@
 """
 test_theater_index.py
-The index of a run for the theater (Agent/artemis/theater/index.py, D430): "episode" rows of metrics.jsonl -> .gidx lines and back, the
+The index of a run for the theater (Agent/artemis/theater/index.py, DA0430): "episode" rows of metrics.jsonl -> .gidx lines and back, the
 CLI, and the fields that ppo.py writes in those rows (pid, match_id, ticks, took / captured), over a fake environment with no game.
 """
 import importlib

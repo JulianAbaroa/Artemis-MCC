@@ -31,14 +31,14 @@ export namespace Engine::Base::Memory::Type::Signature
         "48 89 5C 24 10 57 48 83 EC 30 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 28 48 8B D9 48 63 FA 48 8B 0D ?? ?? ?? ?? 48 85 C9 74 ?? 39 BB EC BF 02 00"
     };
 
-    // MCC-Win64-Shipping.exe: updates the lifecycle manager of the online layer, once per frame on the MCC thread (D124).
+    // MCC-Win64-Shipping.exe: updates the lifecycle manager of the online layer, once per frame on the MCC thread (DA0124).
     inline constexpr Signature k_LifecycleUpdate
     {
         "LifecycleUpdate",
         "48 8B C4 57 48 83 EC 70 48 C7 40 B8 FE FF FF FF 48 89 58 10 48 89 70 18 48 8B F9 48 8D B1 C8 01 00 00 48 8B CE E8 ?? ?? ?? ?? 8A 87 98 00 00 00 84 C0 74 ?? C6 87 98 00 00 00 00"
     };
 
-    // MCC-Win64-Shipping.exe: StartCountdown, called by the START of the lobby (D124). Artemis only reads two calls from it: the
+    // MCC-Win64-Shipping.exe: StartCountdown, called by the START of the lobby (DA0124). Artemis only reads two calls from it: the
     // session getter and the check of a running countdown.
     inline constexpr Signature k_StartCountdown
     {
@@ -54,7 +54,7 @@ export namespace Engine::Base::Memory::Type::Signature
         "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 45 8B D9 8B EA 33 FF E8 ?? ?? ?? ?? 8B D5 45 8B C3 48 8B F0 E8"
     };
 
-    // MCC-Win64-Shipping.exe: inside the StartGame state, finds the custom games lobby screen by name in the UI manager (D124).
+    // MCC-Win64-Shipping.exe: inside the StartGame state, finds the custom games lobby screen by name in the UI manager (DA0124).
     // note: Not a function start. The UI manager global, the screen name and the FindScreen function are read from its operands.
     inline constexpr Signature k_FindLobbyScreen
     {
@@ -84,7 +84,7 @@ export namespace Engine::Base::Memory::Type::Signature
     };
 
     // Offset of the call to the pause predicate of the engine inside SimulationTicks (haloreach.dll MD5 012f4079af9a8bb0f624c178af8e0753,
-    // 2026-11-25): at the start of every tick of its loop, bytes E8 rel32, so the return address is the offset + 5 (0x6B) (TG.1, D380).
+    // 2026-11-25): at the start of every tick of its loop, bytes E8 rel32, so the return address is the offset + 5 (0x6B) (TG.1, DA0380).
     // note: Five other places call the same predicate, so the hook tells this call by the return address.
     inline constexpr std::uintptr_t k_SimulationTicksPauseCallOffset{ 0x66 };
 
@@ -95,13 +95,13 @@ export namespace Engine::Base::Memory::Type::Signature
     inline constexpr std::uintptr_t k_SimulationTicksPauseCallSize{ 5 };
 
     // First 18 bytes of the pause predicate of the engine (FUN_1800356ac, rva 0x356ac, 279 bytes, same haloreach.dll). Exact, without
-    // wildcards, and without RIP-relative operands: TickGateDetour installs only if the call target starts with them (TG.1, D380).
+    // wildcards, and without RIP-relative operands: TickGateDetour installs only if the call target starts with them (TG.1, DA0380).
     inline constexpr std::array<std::uint8_t, 18> k_PauseCheckPrologue
     {
         0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x40, 0x32, 0xFF
     };
 
-    // Ends the round of the game engine (0x7b3ec), the call of the end_round action of Megalo (opcode 21, D144).
+    // Ends the round of the game engine (0x7b3ec), the call of the end_round action of Megalo (opcode 21, DA0144).
     inline constexpr Signature k_EndRound
     {
         "EndRound",
@@ -122,7 +122,7 @@ export namespace Engine::Base::Memory::Type::Signature
     };
 
     // Clears a player action to the empty action of the engine: void(action). Every action the engine builds starts with it (0x628b0)
-    // (A17 sec. 2, D119).
+    // (A17 sec. 2, DA0119).
     inline constexpr Signature k_ClearPlayerAction
     {
         "ClearPlayerAction",
@@ -131,7 +131,7 @@ export namespace Engine::Base::Memory::Type::Signature
 
     // Copies the action of a player into the input of a view: void(view, action) (haloreach.dll rva 0x62fcc, A21 sec. 9.2).
     // ApplyPlayerActions calls it for the view of the player it shows, but only in the theater (game globals +0x1DA). The four bytes of the
-    // index of the thread local storage (rip-relative) are wildcards (VW.9a.y, D349). Unique in the live haloreach.dll of 2026-11-20 (1 hit).
+    // index of the thread local storage (rip-relative) are wildcards (VW.9a.y, DA0349). Unique in the live haloreach.dll of 2026-11-20 (1 hit).
     // note: Artemis calls it after the original 0x47050: the update is not written by it, so the action is the validated one (0x46ac8).
     inline constexpr Signature k_CopyActionToView
     {
@@ -141,7 +141,7 @@ export namespace Engine::Base::Memory::Type::Signature
 
     // Place in 0x5df80 (player control of a local player) that loads the player control tag of the globals: mov rcx, [table]
     // (rel32 at +3), add rcx, 0x418, then call the tag address resolver (0x15918, rel32 at +0x30). Its field +0x48 is the hold
-    // threshold of buttons in seconds (A17 sec. 8, D121).
+    // threshold of buttons in seconds (A17 sec. 8, DA0121).
     inline constexpr Signature k_PlayerControlTagLoad
     {
         "PlayerControlTagLoad",
@@ -218,28 +218,28 @@ export namespace Engine::Base::Memory::Type::Signature
     };
 
     // Next weapon slot of a unit (0x48b618): int16(unit, from slot, direction). What a local client asks for when its player
-    // switches weapon (A17 sec. 6, D120).
+    // switches weapon (A17 sec. 6, DA0120).
     inline constexpr Signature k_NextWeaponSlot
     {
         "NextWeaponSlot",
         "40 53 48 83 EC 20 44 8B 0D ?? ?? ?? ?? 65 48 8B 04 25 58 00 00 00 41 BB 10 00 00 00 4A 8B 04 C8 44 0F B7 C9 4E 8B 1C 18 4F 8D 14 49 49 8B 43 50 4E 8B 4C D0 10 49 0F BF 99 8E 01 00 00"
     };
 
-    // Next grenade type of a unit with grenades left (0x48b58c): int16(unit, from type, cycle) (A17 sec. 6, D120).
+    // Next grenade type of a unit with grenades left (0x48b58c): int16(unit, from type, cycle) (A17 sec. 6, DA0120).
     inline constexpr Signature k_NextGrenadeType
     {
         "NextGrenadeType",
         "48 89 5C 24 08 44 8B 0D ?? ?? ?? ?? 33 DB 65 48 8B 04 25 58 00 00 00 45 0F B7 D8 41 BA 10 00 00 00 41 83 C8 FF 66 44 3B C2 0F B7 C9"
     };
 
-    // Next zoom level of the weapon of a unit (0x485838): int16(unit, current level), -1 at the end of the cycle (A17 sec. 6, D120).
+    // Next zoom level of the weapon of a unit (0x485838): int16(unit, current level), -1 at the end of the cycle (A17 sec. 6, DA0120).
     inline constexpr Signature k_NextZoomLevel
     {
         "NextZoomLevel",
         "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 54 41 56 41 57 48 83 EC 20 41 BF 01 00 00 00 0F B7 FA 41 8A F7 48 83 CB FF E8 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 44 8B C0"
     };
 
-    // Whether a unit can zoom now (0x4852a0): bool(unit) (A17 sec. 6, D120).
+    // Whether a unit can zoom now (0x4852a0): bool(unit) (A17 sec. 6, DA0120).
     inline constexpr Signature k_CanUnitZoom
     {
         "CanUnitZoom",
@@ -374,7 +374,7 @@ export namespace Engine::Base::Memory::Type::Signature
 
     inline constexpr std::uint32_t k_CollisionTestVectorRva{ 0x12969C };
 
-    // The game's HUD (chud) passes inside the render of a view (A21 sec. 5, D325). Each one is void(uint32 user). They are found by their RVA and
+    // The game's HUD (chud) passes inside the render of a view (A21 sec. 5, DA0325). Each one is void(uint32 user). They are found by their RVA and
     // checked like collision_test_vector: the unwind table must say a function begins there and the bytes must be the start of its prologue.
     // Read from haloreach.dll MD5 012f4079...
     // The draw of the list of widgets (0x2c29f8).
@@ -431,7 +431,7 @@ export namespace Engine::Base::Memory::Type::Signature
 
     inline constexpr std::uint32_t k_PlayerSpawnBipedRva{ 0x4A9C8 };
 
-    // The function that makes an output user (view) show a player (A21 sec. 9, VW.9a, D340): void(uint32 outputUser, uint32 playerHandle). The
+    // The function that makes an output user (view) show a player (A21 sec. 9, VW.9a, DA0340): void(uint32 outputUser, uint32 playerHandle). The
     // theater uses it to change who a view watches. It is called, not hooked. Found by RVA like the HUD passes.
     // Read from haloreach.dll MD5 012f4079...
     inline constexpr Signature k_AssignOutputUserPrologue
@@ -454,7 +454,7 @@ export namespace Engine::Base::Memory::Type::Signature
 
     inline constexpr std::uint32_t k_SetEventAudioVolumeRva{ 0xB2884 };
 
-    // The two functions of the own camera (D399), read from haloreach.dll MD5 012f4079af9a8bb0f624c178af8e0753 on 2026-12-04 (A21 sec. 10).
+    // The two functions of the own camera (DA0399), read from haloreach.dll MD5 012f4079af9a8bb0f624c178af8e0753 on 2026-12-04 (A21 sec. 10).
     // The type of the director of a user: void(uint32 user, int32 type), called.
     inline constexpr Signature k_DirectorSetModePrologue
     {
@@ -473,7 +473,7 @@ export namespace Engine::Base::Memory::Type::Signature
 
     inline constexpr std::uint32_t k_DebugSetFlyingRva{ 0x1DAD1C };
 
-    // The first person model pass (A21 sec. 8, D331): void(void* camera, uint32 user, uint8 pass). It draws the arms and the weapon of the
+    // The first person model pass (A21 sec. 8, DA0331): void(void* camera, uint32 user, uint8 pass). It draws the arms and the weapon of the
     // local player in first person. Hooked to skip it (option Hide first person, or while Drive moves the camera).
     // Read from haloreach.dll MD5 012f4079...
     inline constexpr Signature k_FirstPersonModelPrologue
@@ -482,7 +482,7 @@ export namespace Engine::Base::Memory::Type::Signature
         "48 89 5C 24 08 57 48 83 EC 20 4C 63 CA 45 8A D0"
     };
 
-    // The test the game asks to know if an object is the first person unit of a user (A21 sec. 8, D331): bool(uint32 user, uint32 objectHandle),
+    // The test the game asks to know if an object is the first person unit of a user (A21 sec. 8, DA0331): bool(uint32 user, uint32 objectHandle),
     // returned in AL. The render of the biped and some effects call it. Hooked to answer false while Drive moves the camera, so the game draws
     // the player's own biped and the third person effects.
     inline constexpr Signature k_IsFirstPersonUnitPrologue
@@ -491,7 +491,7 @@ export namespace Engine::Base::Memory::Type::Signature
         "48 83 EC 28 44 8B CA 45 33 D2 48 63 D1 41 83 F9 FF"
     };
 
-    // The pass between the entry and the exit of the first person draw (A21 sec. 8, D331): void(void* view, int32 pass). It queues the model,
+    // The pass between the entry and the exit of the first person draw (A21 sec. 8, DA0331): void(void* view, int32 pass). It queues the model,
     // sets the first person camera, draws the list, restores the normal camera and pops (it is called with 0xB by 0x26C6DC and with 0
     // twice by 0x26D740). Measured in VW.6.y.2 A5: the call with 0xB is the one that writes the depth of the arms and weapon, so the
     // overlay mask (VW.6.y.2 B) is made around it.
@@ -501,7 +501,7 @@ export namespace Engine::Base::Memory::Type::Signature
         "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20"
     };
 
-    // The opaque color pass of the view (A21 sec. 8 CORRECTION, D334): void(void* view), called once per view by 0x26C6DC after the first person
+    // The opaque color pass of the view (A21 sec. 8 CORRECTION, DA0334): void(void* view), called once per view by 0x26C6DC after the first person
     // lists of the view and before the effects and the post. It draws the color of the opaque world (0x2989e4 with list 0), so the overlay
     // is drawn at its exit, over the world. Read from haloreach.dll MD5 012f4079... on 2026-11-19.
     inline constexpr Signature k_OpaqueColorPassPrologue
@@ -540,7 +540,7 @@ export namespace Engine::Base::Memory::Type::Signature
     inline constexpr std::uint32_t k_OwnCameraWindow{ 0 };
 
     // The game pass that draws the transparent geometry (ocean, sky, glass, particles) after the opaque color pass 0x26E500: void(void* view). The
-    // overlay draws its translucent surfaces at the exit of this pass (D414). Prologue read from haloreach.dll MD5 012f4079... up to the first
+    // overlay draws its translucent surfaces at the exit of this pass (DA0414). Prologue read from haloreach.dll MD5 012f4079... up to the first
     // instruction with a relative displacement.
     inline constexpr Signature k_TransparentPassPrologue
     {

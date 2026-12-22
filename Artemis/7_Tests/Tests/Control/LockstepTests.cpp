@@ -6,7 +6,7 @@ import Control.Lockstep.System;
 import Contract.Bridge.Type;
 import std;
 
-// Control.Lockstep (M6a, D210-D215): the decisions of the bridge that need no engine and no clock: the control in effect, when the game
+// Control.Lockstep (M6a, DA0210-DA0215): the decisions of the bridge that need no engine and no clock: the control in effect, when the game
 // waits for a decision, when a decision is applied, and what the clock of a read tick says. The tests fix what the code does today.
 
 namespace
@@ -91,7 +91,7 @@ TEST(LockstepTests, DecideControlClampsPeriodAndLatency)
 {
     const BridgeControlState previous{};
 
-    // D304, D375: d = 5 until the client asks for another one; k_MinLatency stays the floor.
+    // DA0304, DA0375: d = 5 until the client asks for another one; k_MinLatency stays the floor.
     EXPECT_EQ(previous.Latency, 5);
     EXPECT_EQ(k_DefaultLatency, 5);
     EXPECT_EQ(k_MinLatency, 2);
@@ -344,7 +344,7 @@ TEST(LockstepTests, GetApplyTiming)
     EXPECT_EQ(GetApplyTiming(4, 4, 2, 6), ApplyTiming::None);
 }
 
-// TG.1 (D380): the order of the checks of the tick gate, over every combination of its six inputs.
+// TG.1 (DA0380): the order of the checks of the tick gate, over every combination of its six inputs.
 TEST(LockstepTests, DecideHold)
 {
     for (int bits{ 0 }; bits < 64; ++bits)

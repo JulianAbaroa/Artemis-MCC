@@ -5,7 +5,7 @@ import Common.Log.System;
 import std;
 
 // Characterization of the "[Tag] LEVEL: text" syntax: the expected values are what the log parser produced before M1,
-// except ErrorWithNothingAfter (D166).
+// except ErrorWithNothingAfter (DA0166).
 
 namespace
 {
@@ -92,7 +92,7 @@ TEST(LogParseTests, LevelWithoutSpaceLosesTheFirstCharacter)
     EXPECT_EQ(ParseMessage("[Map] ERROR:xyz"), Parsed(LogLevel::Error, "[Map]", "yz"));
 }
 
-// Changed in M1 (D166): before, substr past the end threw std::out_of_range inside the logger.
+// Changed in M1 (DA0166): before, substr past the end threw std::out_of_range inside the logger.
 TEST(LogParseTests, ErrorWithNothingAfter)
 {
     EXPECT_EQ(ParseMessage("[Map] ERROR:"), Parsed(LogLevel::Error, "[Map]", ""));

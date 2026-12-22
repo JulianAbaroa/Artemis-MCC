@@ -7,7 +7,7 @@ namespace
     // Start of the key of the Custom value of a flag of a layer (after the preference prefix).
     constexpr std::string_view k_CustomPrefix{ "Custom_" };
 
-    // Key (after the preference prefix) of the layer Obs that the Objectives block of Perception replaced (D410). It is only read, never written.
+    // Key (after the preference prefix) of the layer Obs that the Objectives block of Perception replaced (DA0410). It is only read, never written.
     constexpr std::string_view k_LegacyObsLayerKey{ "LayerObs" };
 
     using DevTools::Viewer::Options::Type::Flag;

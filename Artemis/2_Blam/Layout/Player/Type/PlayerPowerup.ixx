@@ -9,7 +9,7 @@ namespace
     using Blam::Layout::Game::Type::Offset::k_PowerupCount;
 }
 
-// Custom powerup the engine applies to a player, from the game times of its pickups (D263). One place for the rule of the engine.
+// Custom powerup the engine applies to a player, from the game times of its pickups (DA0263). One place for the rule of the engine.
 export namespace Blam::Layout::Player::Type::Powerup
 {
     // Powerup active in a tick and the ticks it has left.

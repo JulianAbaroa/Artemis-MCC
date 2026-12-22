@@ -11,10 +11,10 @@ namespace
 
 export namespace Mod::Pose::Type
 {
-    // Bytes of quantized frames the writer queue holds before the recorder starts to drop them (D426). A frame is a few KB.
+    // Bytes of quantized frames the writer queue holds before the recorder starts to drop them (DA0426). A frame is a few KB.
     inline constexpr std::size_t k_DefaultQueueBytes{ 32u * 1024u * 1024u };
 
-    // Size of a .gpose file at which the writer starts another one (D426).
+    // Size of a .gpose file at which the writer starts another one (DA0426).
     inline constexpr std::uint64_t k_DefaultMaxFileBytes{ 2ull * 1024ull * 1024ull * 1024ull };
 
     inline constexpr std::uint64_t k_BytesPerGB{ 1024ull * 1024ull * 1024ull };

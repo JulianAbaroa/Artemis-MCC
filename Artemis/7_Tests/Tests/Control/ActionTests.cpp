@@ -8,7 +8,7 @@ import Control.Client.Type;
 import Blam.Layout.Action.Type;
 import std;
 
-// Control.Action (M6a, D210-D213): the action an agent gets each tick, written over the empty action of the engine. The tests fix what
+// Control.Action (M6a, DA0210-DA0213): the action an agent gets each tick, written over the empty action of the engine. The tests fix what
 // the code does today: the facing, the buttons, the hold lanes and the weapon, grenade and zoom requests.
 
 namespace

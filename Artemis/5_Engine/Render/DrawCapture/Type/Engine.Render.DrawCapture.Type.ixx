@@ -23,7 +23,7 @@ namespace
 
 export namespace Engine::Render::DrawCapture::Type
 {
-    // TEMPORAL RE-G2a (D422): the draw calls the engine emits for one object in a frame, read from the immediate context of the device. Everything here is
+    // TEMPORAL RE-G2a (DA0422): the draw calls the engine emits for one object in a frame, read from the immediate context of the device. Everything here is
     // read only: nothing the capture does changes what is drawn. It all goes when RE-G2 closes.
 
     // The four draw methods of ID3D11DeviceContext that are hooked, by name of the method.
@@ -659,7 +659,7 @@ export namespace Engine::Render::DrawCapture::Type
         SegmentAnalysis Analysis{};
     };
 
-    // ---- RE-G2b (D423): what is left of the draw clone (removed on 2026-12-12, A23 sec. 12) that the capture uses ----
+    // ---- RE-G2b (DA0423): what is left of the draw clone (removed on 2026-12-12, A23 sec. 12) that the capture uses ----
 
     // The methods of ID3D11DeviceContext that the capture also hooks: the writes of a constant buffer.
     using MapFunction = auto(__stdcall*)(ID3D11DeviceContext* context, ID3D11Resource* resource, UINT subresource, D3D11_MAP mapType, UINT mapFlags,
@@ -877,7 +877,7 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Nodes{};
         std::uint8_t Team{ k_NoTeam };
         // The biped of the run (not a weapon, an ability, a flag or a ride): the theater keeps the bot of its launch visible until the bipeds have a
-        // template (D436).
+        // template (DA0436).
         bool IsBiped{ false };
         // What the object is for dropping far parts (GL1): the part of a child of the biped. Unknown means it is never dropped (the biped, the
         // object it rides, the flags), so a child of a recording that has no part (before .gpose version 3) is given EquippedWeapon by whoever fills it.
@@ -1110,13 +1110,13 @@ export namespace Engine::Render::DrawCapture::Type
     // The radius in world units of the sphere around the root of a ghost object it is culled with.
     inline constexpr float k_GhostCullRadius{ 2.0f };
 
-    // M11 of the camera of the game at normal zoom, the focal value the distances of the far parts are measured at (GL1, D437): the effective distance of an
+    // M11 of the camera of the game at normal zoom, the focal value the distances of the far parts are measured at (GL1, DA0437): the effective distance of an
     // object is its distance times this over the current M11.
     // note: Measured in game by the user (2026-12-15, panel line of the M11): 2.189 at normal zoom, 9.654 with the zoom of a scope.
     inline constexpr float k_FarPartReferenceFocal{ 2.189f };
 
     // The distance in wu, at normal zoom, past which a ghost object of each part is not drawn (the biped, the object it rides and the flags have none: they
-    // are never dropped). The defaults are the ones of D437 (tuned in game by the user, 2026-12-15).
+    // are never dropped). The defaults are the ones of DA0437 (tuned in game by the user, 2026-12-15).
     struct FarPartLimits
     {
         // The knife and the children of the children.
@@ -1126,13 +1126,13 @@ export namespace Engine::Render::DrawCapture::Type
         float EquippedWeapon{ 60.0f };
     };
 
-    // The distance in wu, at normal zoom, past which the biped of a ghost makes it far: a far ghost is prepared in one frame of every two (GL2, D438).
+    // The distance in wu, at normal zoom, past which the biped of a ghost makes it far: a far ghost is prepared in one frame of every two (GL2, DA0438).
     inline constexpr float k_HalfRateDistance{ 30.0f };
 
     // The most the root of a ghost object may move, in wu, between the frame its slot was prepared in and the frame that reuses that preparation (GL2).
     inline constexpr float k_ReuseMaxMove{ 0.5f };
 
-    // What a slot of the fake objects was prepared for (GL2, D438): the definition, the team and the root of the object. A far ghost reuses the preparation of its
+    // What a slot of the fake objects was prepared for (GL2, DA0438): the definition, the team and the root of the object. A far ghost reuses the preparation of its
     // slot only when the object now in the slot has the same key, so a slot that passed to another object does not inherit its entry.
     struct PreparedSlotKey
     {
@@ -1413,7 +1413,7 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t TheaterObjectsDrawn{ 0 };
         std::uint32_t UnresolvedObjects{ 0 };
         std::uint32_t ObjectsWithoutTemplate{ 0 };
-        // The ones of them that are bipeds (GhostObject::IsBiped): the bot of a launch stays visible while there is one (D436).
+        // The ones of them that are bipeds (GhostObject::IsBiped): the bot of a launch stays visible while there is one (DA0436).
         std::uint32_t BipedsWithoutTemplate{ 0 };
         std::vector<std::uint16_t> MissingModels{};
 
@@ -1424,7 +1424,7 @@ export namespace Engine::Render::DrawCapture::Type
         std::string FakeObjectNote{};
     };
 
-    // The GPU meter of the ghosts (GR0 R0, D440): the frames whose queries wait for their answer, and the most draws of the ghosts timed in one frame (a pass
+    // The GPU meter of the ghosts (GR0 R0, DA0440): the frames whose queries wait for their answer, and the most draws of the ghosts timed in one frame (a pass
     // can be drawn more than once in a frame).
     inline constexpr std::size_t k_GhostGpuRingFrames{ 8 };
     inline constexpr std::size_t k_GhostGpuMaxSpans{ 16 };

@@ -1,6 +1,6 @@
 """
 test_web.py
-Tests of the training lists builder (LS.3, D291): the security of the server (S1-S3, S7, S8), the maps endpoints and the state of the bench.
+Tests of the training lists builder (LS.3, DA0291): the security of the server (S1-S3, S7, S8), the maps endpoints and the state of the bench.
 The server runs in a thread on a free port with temporary copies of Data/Presets and Data/Training: nothing here touches the real Data/.
 """
 import http.client
@@ -900,7 +900,7 @@ def test_test_status_of_an_unknown_id_is_404(web):
 
 
 def test_the_real_launchers_are_the_fixed_ones():
-    """The default Context runs only the two commands of D291 S6: the bench queue (files, no subprocess) and env_check as a list of arguments."""
+    """The default Context runs only the two commands of DA0291 S6: the bench queue (files, no subprocess) and env_check as a list of arguments."""
     import inspect
     context = api.default_context()
     assert context.queue_fn is api.bench_queue and context.launch_fn is api.env_launch

@@ -95,7 +95,7 @@ namespace Mod::Thread::System
                     this->LoadResources();
                     lifecycle.EndLoad();
 
-                    // From here the game thread may queue ticks. The first one it queues is the first after the load (D207).
+                    // From here the game thread may queue ticks. The first one it queues is the first after the load (DA0207).
                     lifecycle.MarkLoaded(loadEpoch);
                     m_IsLoaded = true;
                 }
@@ -252,7 +252,7 @@ namespace Mod::Thread::System
         PoseFrame frame{ Blam::Runtime::Pose::System::BuildPoseFrame(snapshot, *objects, bones, *players, *game, matchId,
             static_cast<std::uint32_t>(m_Resolved.m_DefinitionsStore.GetMapId())) };
 
-        // The identity of the map variant: chosen when the match changes and when a setup writes another map variant between rounds (D486), the hash from
+        // The identity of the map variant: chosen when the match changes and when a setup writes another map variant between rounds (DA0486), the hash from
         // the first full snapshot after that. The name is chosen again once the hash is known, so a match the training starts again with no configuration
         // keeps the name of the last one on the same map variant.
         // note: The start config name is set before the start is counted (MatchConfigService::Transplant), so a new match id reads the name of its start.
@@ -305,7 +305,7 @@ namespace Mod::Thread::System
 
     auto AIThread::BuildAgentSet() const -> AgentSet
     {
-        // note: Without a Python client that owns the instance, the Viewer may ask for the Views of every player (D385): its layers draw every agent when
+        // note: Without a Python client that owns the instance, the Viewer may ask for the Views of every player (DA0385): its layers draw every agent when
         // nothing is selected. The bridge does not see rows the client did not ask for, and with a client the flag is ignored. The cost is the one of the
         // Views of 16 players, about 0.3 to 1.9 ms per tick (F4.4).
         const BridgeControlState control{ m_Transport.m_BridgeStore.GetControl() };

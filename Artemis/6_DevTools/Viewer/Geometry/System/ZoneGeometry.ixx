@@ -53,14 +53,14 @@ export namespace DevTools::Viewer::Geometry::System
     // note: Draws nothing for a zero length line.
     auto AppendDashes(std::vector<Vertex>& out, const Vec3& from, const Vec3& to, const Color& color, float dashLength, float gapLength) -> void;
 
-    // Appends the pennant of a flag (D409): a vertical mast of mastHeight over base and, at its top, a triangle that flies to the side. Its outline is lines
+    // Appends the pennant of a flag (DA0409): a vertical mast of mastHeight over base and, at its top, a triangle that flies to the side. Its outline is lines
     // (the mast and the three edges, 8 vertices) and, when isFilled, its fill is triangles (both faces, 6 vertices). The triangle has its vertices at the top of
     // the mast, half a mast below it, and a tip 0.6 mastHeight to the side and a quarter of a mast below the top.
     // param direction: The way the arrow arrives. The pennant flies to its left, horizontally, so it is seen from the front. A vertical or zero direction flies to +Y.
     auto AppendPennant(std::vector<Vertex>& lines, std::vector<Vertex>& fill, const Vec3& base, const Vec3& direction, float mastHeight, bool isFilled,
         const Color& color) -> void;
 
-    // Appends the free space polygon of a ring of rays (D403): its border as lines (tip i to tip i + 1, closed) and its fill as triangles from the origin
+    // Appends the free space polygon of a ring of rays (DA0403): its border as lines (tip i to tip i + 1, closed) and its fill as triangles from the origin
     // to each pair of tips, in the plane of the rays. The tips must be in order around the origin. Fewer than 3 tips add nothing.
     auto AppendFreeSpace(std::vector<Vertex>& border, std::vector<Vertex>& fill, const Vec3& origin, std::span<const Vec3> tips,
         const Color& color) -> void;
@@ -69,7 +69,7 @@ export namespace DevTools::Viewer::Geometry::System
     // vertical has no horizontal side and adds nothing.
     auto AppendProbeBar(std::vector<Vertex>& out, const Vec3& center, const Vec3& direction, float halfWidth, const Color& color) -> void;
 
-    // Appends the tip of a ray (D403), the same for every ray of the View layer but the probes: a cross of halfSize where it hit (hit point = at), or a flat
+    // Appends the tip of a ray (DA0403), the same for every ray of the View layer but the probes: a cross of halfSize where it hit (hit point = at), or a flat
     // empty ring of the radius in the horizontal plane at its end (at) when it hit nothing. Never both.
     auto AppendRayTip(std::vector<Vertex>& out, const Vec3& at, bool isHit, float halfSize, float radius, int segments, const Color& color) -> void;
 
@@ -131,7 +131,7 @@ export namespace DevTools::Viewer::Geometry::System
         return id == IconId::Shield || id == IconId::Health ? cycle : 1.0f;
     }
 
-    // The icons over the head of an agent (VW.26b, D411). The shield goes this many sides to the left of the anchor and the health the same to the right, both
+    // The icons over the head of an agent (VW.26b, DA0411). The shield goes this many sides to the left of the anchor and the health the same to the right, both
     // this many sides above it (so the bottom of an icon, whatever its size on screen, is clear of the head).
     inline constexpr float k_VitalityIconSpacing{ 0.6f };
     inline constexpr float k_VitalityIconRaise{ 1.0f };

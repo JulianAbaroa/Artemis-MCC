@@ -14,7 +14,7 @@ export namespace Engine::Control::Input::State
     // What the client of Artemis keeps for each player whose AgentInput it plays, and the counters of the panel (VW.9c.3 C).
     // note: The state is touched by the game thread only (the PlayerAction hook, once per tick). The counters and the active mask are atomic: the UI
     // reads them. Players are indexed by their player table index. Cleanup is the one call from another thread.
-    // Keeps the last window it saw of a possessed player (Suspend), so the end of the possession goes on in repetition (D367, Q112).
+    // Keeps the last window it saw of a possessed player (Suspend), so the end of the possession goes on in repetition (DA0367, Q112).
     class AgentClientStore
     {
     private:
@@ -39,7 +39,7 @@ export namespace Engine::Control::Input::State
         // for a player with no agent. Game thread only.
         auto End(std::size_t playerIndex) -> void;
 
-        // Ends the agent of a player a possession took (D367): it is inactive, and it only keeps the last delivery it saw with its window over, so the
+        // Ends the agent of a player a possession took (DA0367): it is inactive, and it only keeps the last delivery it saw with its window over, so the
         // next Begin goes on in repetition (the same held controls and axes, no press, no look) until a new delivery comes. Nothing happens for a
         // player with no active agent. Game thread only.
         auto Suspend(std::size_t playerIndex) -> void;

@@ -92,7 +92,7 @@ namespace DevTools::Viewer::Map::System
     {
         std::lock_guard<std::mutex> lock(m_Mutex);
 
-        // note: The Translucent stage only draws what the Opaque stage of the frame prepared, with the same camera and uploads (D414).
+        // note: The Translucent stage only draws what the Opaque stage of the frame prepared, with the same camera and uploads (DA0414).
         if (frame.Stage == SceneStage::Translucent) return this->DrawTranslucentStage(frame);
 
         m_IsOpaqueStageDrawn = false;
@@ -123,7 +123,7 @@ namespace DevTools::Viewer::Map::System
         // The camera takes the depth row of the game when the overlay draws in the depth of the game.
         m_SceneService.SetGameDepth(frame.IsGameDepth);
 
-        // note: One choice for the whole frame. The camera, the passes, the labels, the selection and the meshes all come from the same scene (D294).
+        // note: One choice for the whole frame. The camera, the passes, the labels, the selection and the meshes all come from the same scene (DA0294).
         // The clock is read before it, so the scene is chosen for the very tick that is measured.
         const FrameClock clock{ m_LatencyService.ReadClock() };
         const FrameScenePick pick{ this->AcquireFrameScene(clock) };
@@ -169,7 +169,7 @@ namespace DevTools::Viewer::Map::System
             // note: Without a pose to draw (Game mode with no valid camera of the game) nothing is drawn, and the labels of the frame are not drawn either.
             if (!m_SceneService.HasFrameUpdate()) return false;
 
-            // note: The master switch (VW.14f, D387) skips every upload and the draw, the observation layer included. With it off nothing is drawn and the GPU
+            // note: The master switch (VW.14f, DA0387) skips every upload and the draw, the observation layer included. With it off nothing is drawn and the GPU
             // state is not touched at all: no depth clear, no mask update. The scene update above ran, so the camera, the director, the override and the selection go on.
             // With it on every pass runs by the level of its layer, and the depth of the map is always drawn (it hides the arrows behind walls).
             const ScenePasses passes{ m_SceneService.GetScenePasses() };
@@ -184,7 +184,7 @@ namespace DevTools::Viewer::Map::System
                     CpuTimer timer{ m_Profiler, Cpu::Dynamic };
                     std::unordered_set<std::uint32_t> translucentHandles{};
 
-                    // note: Every Barrier entity, drop shield bubbles and portable shields included (D91).
+                    // note: Every Barrier entity, drop shield bubbles and portable shields included (DA0091).
                     if (tick->Entities && m_OptionsStore.IsEnabled(Flag::FixtureShieldTranslucent))
                     {
                         for (const auto& entity : tick->Entities->Rows)
@@ -194,7 +194,7 @@ namespace DevTools::Viewer::Map::System
                     }
 
                     // note: The debug collidables are not part of the Tick. They come with it in the scene.
-                    // note: The bodies of the players are the layer Players, every other object the layer Objects (D387). The shields are Fixtures.
+                    // note: The bodies of the players are the layer Players, every other object the layer Objects (DA0387). The shields are Fixtures.
                     std::unordered_set<std::uint32_t> bodyHandles{};
                     if (tick->Players)
                     {
@@ -219,10 +219,10 @@ namespace DevTools::Viewer::Map::System
                 {
                     CpuTimer timer{ m_Profiler, Cpu::Raycast };
 
-                    // note: Every shown View is drawn (VW.17a, D385): the player in focus, else every agent. The eye of each one moves with its biped, so its
+                    // note: Every shown View is drawn (VW.17a, DA0385): the player in focus, else every agent. The eye of each one moves with its biped, so its
                     // View and its rays start from where the overlay draws that biped (the poses of the frame).
                     const auto& shownRows{ m_SceneService.GetShownRows() };
-                    // note: One checkbox per block of the View layer (D402): the passes draw only the blocks that are on, and their gate includes them.
+                    // note: One checkbox per block of the View layer (DA0402): the passes draw only the blocks that are on, and their gate includes them.
                     ViewBlocks blocks{};
                     blocks.Navigation = m_OptionsStore.IsEnabled(Flag::ViewNavigation);
                     blocks.Probes = m_OptionsStore.IsEnabled(Flag::ViewProbes);
@@ -233,7 +233,7 @@ namespace DevTools::Viewer::Map::System
                     blocks.Sounds = m_OptionsStore.IsEnabled(Flag::ViewSounds);
                     blocks.Interaction = m_OptionsStore.IsEnabled(Flag::ViewInteraction);
 
-                    // note: The focus (D403) draws its block as usual and dims the others. A block that is off is not drawn, so its factor does not matter.
+                    // note: The focus (DA0403) draws its block as usual and dims the others. A block that is off is not drawn, so its factor does not matter.
                     const ViewFocus focus{ m_OptionsStore.GetViewFocus() };
                     ViewDim dim{};
                     dim.Navigation = ViewBlockFactorOf(focus, ViewFocus::Navigation, k_ViewDimFactor);
@@ -288,14 +288,14 @@ namespace DevTools::Viewer::Map::System
 
             {
                 // note: The arrows of the observation (VW.17) are those of the agents the focus rule shows (every agent, or the one in focus), not of the watched
-                // player, so the pass gets their rows and the poses of the frame. The Objectives block and its focus dimming (D405) are part of the draw.
+                // player, so the pass gets their rows and the poses of the frame. The Objectives block and its focus dimming (DA0405) are part of the draw.
                 const float objectivesDim{ ViewBlockFactorOf(m_OptionsStore.GetViewFocus(), ViewFocus::Objectives, k_ViewDimFactor) };
                 m_ObsPass.Upload(frame.Device, frame.Context, tick.get(), m_SceneService.GetObsRows(), m_OptionsStore.IsEnabled(Flag::ViewObjectives),
                     m_OptionsStore.GetObsArrowStyle(), objectivesDim, m_FramePoses);
             }
 
             {
-                // note: The icons of the viewer (ICN.1, D413) are billboards of the 3D pipeline, placed by the camera of this frame, so they are rebuilt every
+                // note: The icons of the viewer (ICN.1, DA0413) are billboards of the 3D pipeline, placed by the camera of this frame, so they are rebuilt every
                 // frame: the kind of the interaction of each agent (the Agent interaction block), and over the head of the agents the shield and health (the
                 // Shield and health block) and the grenades (layer Agent). Each block has its focus dimming.
                 m_IconInstances.clear();
@@ -441,7 +441,7 @@ namespace DevTools::Viewer::Map::System
         const GpuTimingScope gpuTiming{ m_Profiler, context };
 
         // note: The frame of the game stays under what the Viewer draws, so the color is never cleared. The depth is the Viewer's own and is
-        // cleared to 0, the far value of the reversed depth, unless it is the depth of the game (D414): that one already has
+        // cleared to 0, the far value of the reversed depth, unless it is the depth of the game (DA0414): that one already has
         // the world, the real bipeds and the sky, so it is neither cleared nor filled with the depth only passes. The depth of the overlay is the fallback.
         if (!frame.IsGameDepth)
         {
@@ -507,11 +507,11 @@ namespace DevTools::Viewer::Map::System
     {
         ID3D11DeviceContext* context = frame.Context;
 
-        // The stage the Bind of each pass checks (D414): a pass skips the surfaces that are not of this stage, so every pass is called in both stages.
+        // The stage the Bind of each pass checks (DA0414): a pass skips the surfaces that are not of this stage, so every pass is called in both stages.
         // The GPU profiler measures the Opaque stage only.
         const auto mark = [&](Gpu gpu) { if (isMeasured) m_Profiler.MarkGpu(context, gpu); };
 
-        // The overlay is pulled toward the camera in the depth of the game, so it wins the ties with the real geometry (D414). The pull is in world
+        // The overlay is pulled toward the camera in the depth of the game, so it wins the ties with the real geometry (DA0414). The pull is in world
         // units, a rasterizer bias is not uniform in that depth. The models of the objects get the big one, everything else the small one.
         const float pullObjects{ frame.IsGameDepth ? k_DepthPullObjects : 0.0f };
         const float pullLines{ frame.IsGameDepth ? k_DepthPullLines : 0.0f };

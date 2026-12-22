@@ -52,7 +52,7 @@ export namespace Tests::Support::Maps
     };
 
     // Copies on the PC of the user on 2026-10-23. The expected values of the tests come from the log of the DLL on 2026-10-22
-    // with these same files (M3, D181). After an update of MCC: take the new values from the log and change these.
+    // with these same files (M3, DA0181). After an update of MCC: take the new values from the log and change these.
     inline constexpr ReachFile k_ForgeHalo{ .Name = "forge_halo.map", .Size = 332328960, .Crc32 = 0x82384CE0 };
     inline constexpr ReachFile k_Shared{ .Name = "shared.map", .Size = 363823104, .Crc32 = 0xEA17814D };
 

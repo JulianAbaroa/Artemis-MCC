@@ -10,12 +10,12 @@ namespace
 
 export namespace Perception::Details::Type
 {
-    // Damage section whose vitality kills the object at 0 (D85).
+    // Damage section whose vitality kills the object at 0 (DA0085).
     // note: The sections the layout marks critical are not reliable: the headshot section of a Spartan stays at 1 after a body kill,
     // and the Ghost, the Falcon and the plasma battery have none.
     constexpr std::size_t k_LifeSection{ 0 };
 
-    // Vitality of every damage section of one entity with HasVitality (VitalityDetails, D84, D87).
+    // Vitality of every damage section of one entity with HasVitality (VitalityDetails, DA0084, DA0087).
     // note: Used by Entities for the lifecycle, by the panels of the viewer and later by Players (shield and health).
     struct VitalityDetail
     {

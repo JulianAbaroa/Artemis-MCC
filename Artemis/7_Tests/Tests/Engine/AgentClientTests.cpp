@@ -569,7 +569,7 @@ TEST(AgentInputStoreTests, TheRequestsOfThePlayerAddUpAndMergeWithWhatTheClientA
 
 TEST(AgentClientStoreTests, ASuspensionKeepsOnlyTheLastWindowSoTheReleaseGoesOnInRepetition)
 {
-    // note: Q112, D367: delivery, possession for N ticks, release. The first tick after the release is in repetition: no press and no look, and the
+    // note: Q112, DA0367: delivery, possession for N ticks, release. The first tick after the release is in repetition: no press and no look, and the
     // held controls and the axes as they were. The old window is never played again.
     AgentClientStore store{};
     const AgentDelivery delivery{ MakeDelivery(AgentInput{ .MoveForward = 1.0f, .YawDelta = 0.4f, .Level = Bit(AgentControl::Fire),
@@ -689,7 +689,7 @@ TEST(AgentTickTests, AStepThatDidNotRunLeavesTheSynthesizerAsItWasButKeepsTheSta
 
 TEST(AgentTickTests, AControlHeldBeforeAPossessionIsNotPressedAgainWhenItEnds)
 {
-    // note: D367, M1: Level held, possession for N ticks, release on the same unit: the first frame is in repetition, with no new press for the held
+    // note: DA0367, M1: Level held, possession for N ticks, release on the same unit: the first frame is in repetition, with no new press for the held
     // control (its down count goes on), Edge 0 and no look.
     const std::size_t jump{ static_cast<std::size_t>(AgentControl::Jump) };
     AgentClientStore store{};

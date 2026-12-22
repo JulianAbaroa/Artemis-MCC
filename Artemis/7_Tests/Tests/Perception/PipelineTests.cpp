@@ -14,7 +14,7 @@ import Tests.Support.Blam;
 import Tests.Support.Pipeline;
 import std;
 
-// The pure chain of M5b (D198, D200): Tables, Environment (with Relations), Egocentric and Export built and run without the DLL, from
+// The pure chain of M5b (DA0198, DA0200): Tables, Environment (with Relations), Egocentric and Export built and run without the DLL, from
 // Snapshots made by hand and a tag index written by hand. No .map, no MCC, no Platform and no Service.
 
 namespace
@@ -53,7 +53,7 @@ namespace
         "[WorldBuilder]", "[DefinitionsBuilder]", "[VitalityBuilder]",
     };
 
-    // The seven layers of the pure chain over one Log and a tag index written by hand (D197).
+    // The seven layers of the pure chain over one Log and a tag index written by hand (DA0197).
     class PipelineTests : public ::testing::Test, protected Chain
     {
     protected:
@@ -62,7 +62,7 @@ namespace
             FillSyntheticTags(m_Map);
         }
 
-        // Runs the pipeline as Mod::Thread::System does (D205) and returns the Tick it assembled.
+        // Runs the pipeline as Mod::Thread::System does (DA0205) and returns the Tick it assembled.
         auto RunTick(const Snapshot& snapshot, std::uint64_t generation) -> std::shared_ptr<const Tick>
         {
             m_Export.m_PipelineService.Run(snapshot, generation, {});
@@ -76,7 +76,7 @@ namespace
             return flat;
         }
 
-        // Cleans up the six layers in the order Mod registers them (D200).
+        // Cleans up the six layers in the order Mod registers them (DA0200).
         auto CleanupAll() -> void
         {
             m_Environment.Cleanup();
@@ -233,7 +233,7 @@ TEST_F(PipelineTests, CleanupForgetsTheTick)
     EXPECT_EQ(static_cast<std::size_t>(total), k_CleanupTags.size());
 }
 
-// Environment owns the classification and the object graph since M8 C.1 (D241): its Cleanup() empties them with the rest.
+// Environment owns the classification and the object graph since M8 C.1 (DA0241): its Cleanup() empties them with the rest.
 class EnvironmentLayerTests : public ::testing::Test, protected Chain
 {
 protected:

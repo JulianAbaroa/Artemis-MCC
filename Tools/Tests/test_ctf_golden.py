@@ -1,10 +1,10 @@
 """
 test_ctf_golden.py
-F4.9 (D317): the observation of the policy from the View (Observe of Agent/artemis/env/ctf.py) against the one the environment computed
+F4.9 (DA0317): the observation of the policy from the View (Observe of Agent/artemis/env/ctf.py) against the one the environment computed
 from the omniscient tick before (Players, Entities, Objectives and Stands), over every tick and every computed View with a body of the
 goldens ctf_c and ctf_d (v7). If the View carried the same information, both are the same vector: 1e-4 in what is continuous, equality in
 the flags (obs 6, 11, 12, 13 and 18) and in whether the shaping potential exists; 0.03 in obs 7-10 and in the potential while the enemy flag is
-Carried (F4.9-1 aceptado: la View pone la bandera en el portador, D370). The count of comparisons and the worst error by entry are
+Carried (F4.9-1 aceptado: la View pone la bandera en el portador, DA0370). The count of comparisons and the worst error by entry are
 printed (pytest -s). A film without golden.tdump skips its test.
 """
 import math
@@ -142,7 +142,7 @@ def ReferenceObserve(ctf, players, table, objectives, stands, match, player, las
 def Compare(ctf, film):
     """Observe from the View against the reference over the film. Returns (comparisons, worst error by entry, the cases that differ, the
     count of the carried class). The only class with a looser bound is the enemy flag Carried (F4.9-1 aceptado: la View pone la bandera en
-    el portador, D370): obs 7-10 and, if the agent is not the carrier, the potential, within CARRIED_TOLERANCE."""
+    el portador, DA0370): obs 7-10 and, if the agent is not the carrier, the potential, within CARRIED_TOLERANCE."""
     nvec = ctf.ActionNvec("stage0")
     last = np.array([2, 1, 4, 2, 0, 0, 0])
     worst = np.zeros(ctf.STATE_SIZE)
@@ -163,7 +163,7 @@ def Compare(ctf, film):
             got, phi = ctf.Observe(view, r.match, last, nvec, 120.0)
             count += 1
             flags = view["Flags"]
-            # F4.9-1 aceptado: la View pone la bandera en el portador (D370). A carried flag is at the position of its carrier (Position of
+            # F4.9-1 aceptado: la View pone la bandera en el portador (DA0370). A carried flag is at the position of its carrier (Position of
             # Flags, CONTRACT), the old observation at the flag entity, which hangs from the carrier up to about a metre away.
             is_carried = int(head["Side"]) != ctf.NEUTRAL_TEAM and int(flags[1]["HasFlag"]) and int(flags[1]["State"]) == 1
             classes["carried"] += int(bool(is_carried))
@@ -187,8 +187,8 @@ def Report(film, count, worst, cases, classes):
 @slow
 @pytest.mark.parametrize("film", FILMS)
 def test_the_observation_from_the_view_is_the_one_of_the_omniscient_tick(ctf, film, capsys):
-    """F4.9-2 (the stand while the own flag is recreated) is fixed by the View (D370): stand, potential and flags are the reference's, 0
-    differences. F4.9-1 aceptado: la View pone la bandera en el portador (D370): a carried enemy flag is compared with 0.03 in obs 7-10
+    """F4.9-2 (the stand while the own flag is recreated) is fixed by the View (DA0370): stand, potential and flags are the reference's, 0
+    differences. F4.9-1 aceptado: la View pone la bandera en el portador (DA0370): a carried enemy flag is compared with 0.03 in obs 7-10
     and with 0.05 in the potential."""
     if not os.path.isfile(GoldenPath(film)):
         pytest.skip(f"{film} has no golden.tdump")
@@ -202,7 +202,7 @@ def test_the_observation_from_the_view_is_the_one_of_the_omniscient_tick(ctf, fi
 @slow
 @pytest.mark.parametrize("film", FILMS)
 def test_the_interaction_entries_of_the_goldens_are_the_none_entry_or_zero_without_body(ctf, film):
-    """D371: the old .sdump have no Interaction region (all zero = Kind 0): every computed View with a body has the None entry (22) and no
+    """DA0371: the old .sdump have no Interaction region (all zero = Kind 0): every computed View with a body has the None entry (22) and no
     other, one without body (or not computed) has the 7 entries at zero."""
     if not os.path.isfile(GoldenPath(film)):
         pytest.skip(f"{film} has no golden.tdump")

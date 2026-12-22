@@ -499,7 +499,7 @@ namespace DevTools::Viewer::Director::System
         const auto agent{ std::ranges::find(input.Subjects, m_FollowHandle, &FollowSubject::PlayerHandle) };
         if (agent == input.Subjects.end()) return;
 
-        // note: The subjects are roles resolved every frame (D419), never handles of objects, so they survive the engine recreating a flag. A role that is not
+        // note: The subjects are roles resolved every frame (DA0419), never handles of objects, so they survive the engine recreating a flag. A role that is not
         // there this frame (no objectives, a team with no side, a flag being recreated) leaves the camera still, like an agent that is dead. A second subject that
         // is not there leaves the shot of the first one alone.
         const std::optional<FollowSubject> primary{ FollowRoleSubject(*agent, shot.FollowSubjectRole) };
@@ -508,7 +508,7 @@ namespace DevTools::Viewer::Director::System
         const FollowSubject* const subject{ &*primary };
         const std::optional<FollowSubject> secondSubject{ shot.FollowSecond ? FollowRoleSubject(*agent, *shot.FollowSecond) : std::nullopt };
 
-        // note: The forward of the frame of the shot (D419): the last one that had a heading when this frame has none (a vertical aim, a standing agent), at the
+        // note: The forward of the frame of the shot (DA0419): the last one that had a heading when this frame has none (a vertical aim, a standing agent), at the
         // start the one of the aim and then +X.
         const double dt{ m_FollowTime ? duration<double>(input.Now - *m_FollowTime).count() : 0.0 };
 
@@ -517,7 +517,7 @@ namespace DevTools::Viewer::Director::System
         if (frameForward) m_FollowHorizontal = frameForward;
         Vec3 rawForward{ m_FollowHorizontal.value_or(FollowHorizontalOf(subject->Aim).value_or(Vec3{ 1.0f, 0.0f, 0.0f })) };
 
-        // note: With a second subject the frame is the line from the first to the second (D419), the one of the first when they are on top of each other.
+        // note: With a second subject the frame is the line from the first to the second (DA0419), the one of the first when they are on top of each other.
         if (secondSubject)
         {
             if (const std::optional<Vec3> line{ FollowHorizontalOf(VecMath::Subtract(secondSubject->Eye, subject->Eye)) }) rawForward = *line;
@@ -539,7 +539,7 @@ namespace DevTools::Viewer::Director::System
 
         FollowAim smoothed{ SmoothFollow(m_FollowAim, desired, dt, shot.FollowLagSeconds) };
 
-        // note: The walls come from the AI thread (D418). The ray of this frame goes along the WANTED pose (before the spring and the wall), so it never
+        // note: The walls come from the AI thread (DA0418). The ray of this frame goes along the WANTED pose (before the spring and the wall), so it never
         // depends on what the wall did to the camera (A3: asking from the clamped eye made the ray shorter than the wall and the camera flip). The answer to
         // the ray of an earlier frame, if it is for this agent, a direction close to the one of the camera now and covers its distance, cuts the eye after the
         // spring (the camera comes in at once and goes out with the spring). Without a valid answer the eye may not go farther from the head than it was kept
@@ -579,7 +579,7 @@ namespace DevTools::Viewer::Director::System
                 // ceiling at once. Without a valid answer the lift stays as it is.
                 const Vec3 clamped{ VecMath::Subtract(smoothed.Eye, subject->Eye) };
 
-                // note: The crane only works from a camera above the horizon (D419): from below (elevation under zero) the wall only cuts.
+                // note: The crane only works from a camera above the horizon (DA0419): from below (elevation under zero) the wall only cuts.
                 if (shot.FollowElevation < 0.0f)
                 {
                     m_FollowLift.reset();

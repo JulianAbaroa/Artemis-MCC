@@ -9,7 +9,7 @@ import std;
 
 export namespace Perception::Details::System
 {
-    // Builds the ZoneDetails: the zone shape of every object with HasZone (D88).
+    // Builds the ZoneDetails: the zone shape of every object with HasZone (DA0088).
     class ZoneDetailsService
     {
     private:

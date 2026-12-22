@@ -1,8 +1,8 @@
 """
 test_generators.py
-Tests of the generators of C++ from XML (M3a, D175-D176): GenerateDatum.py and GenerateTags.py write
+Tests of the generators of C++ from XML (M3a, DA0175-DA0176): GenerateDatum.py and GenerateTags.py write
 exactly the files that are in the repo, byte for byte, and --check says so (exit 0) or names the files that differ (exit 1).
-Written by Opus before the code (D161); they are not changed to pass. M3 (D177): the tag output moved to Artemis/2_Blam/Map/Tag.
+Written by Opus before the code (DD0161); they are not changed to pass. M3 (DA0177): the tag output moved to Artemis/2_Blam/Map/Tag.
 The tag XMLs belong to Assembly and stay out of the repo: the GenerateTags tests run when ARTEMIS_ASSEMBLY_TAGS (or the default
 Documents/Tools/Assembly/Tags of the user) is a folder, and are skipped otherwise.
 """
@@ -176,7 +176,7 @@ def test_check_and_out_leave_the_repo_untouched(tmp_path):
     assert RepoStatus() == before
 
 
-# --- GenerateBridge: the traits of the players and the variant settings of the match (A19, D262) ---
+# --- GenerateBridge: the traits of the players and the variant settings of the match (A19, DA0262) ---
 
 def test_bridge_layout_carries_the_player_traits_and_the_variant_settings():
     sys.path.insert(0, os.path.join(REPO, "Agent"))

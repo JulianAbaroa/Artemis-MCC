@@ -17,7 +17,7 @@ import std;
 
 export namespace Perception::Players::System
 {
-    // Builds the Players table: one row per entry of the player table with the body and the loadout of its live biped (D30, D93).
+    // Builds the Players table: one row per entry of the player table with the body and the loadout of its live biped (DA0030, DA0093).
     class PlayersService
     {
     private:
@@ -58,8 +58,8 @@ export namespace Perception::Players::System
         // Publishes one player per entry of the player table, sorted by handle.
         // note: Runs after Entities of the same tick, which decides whether the biped is alive.
         // note: The custom powerup comes from the pickups of each player and the game time and powerup durations of the game store, read in
-        // this same call, so it does not depend on the order of the pipeline. Without game it is None (D263).
-        // note: Resolves the ground of each biped with the memory of the previous tick (D260).
+        // this same call, so it does not depend on the order of the pipeline. Without game it is None (DA0263).
+        // note: Resolves the ground of each biped with the memory of the previous tick (DA0260).
         auto Update() -> void;
 
         // Drops the published players.

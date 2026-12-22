@@ -1,6 +1,6 @@
 """
 probe_ctf.py
-Prints what the tick says about CTF (stage 0 design, D146): players (team, local, objective, aim) and the entities of the
+Prints what the tick says about CTF (stage 0 design, DA0146): players (team, local, objective, aim) and the entities of the
 objective functions (flags, flag stands, capture zones) with team and position, a few times over a match.
 python Tools/game.py py Agent/scripts/probe_ctf.py [--samples 3] [--every 5]
 """

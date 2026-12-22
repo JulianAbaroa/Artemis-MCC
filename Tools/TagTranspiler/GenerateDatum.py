@@ -9,7 +9,7 @@ Blam.Layout.Object.Type from the public XML files in Data/Datum/.
     python Tools/TagTranspiler/GenerateDatum.py --check            # compare with the repo, write nothing there (exit 0 equal, 1 not)
     python Tools/TagTranspiler/GenerateDatum.py --check --out DIR  # compare with DIR
 
-The files are always written with CRLF line endings and no final newline, whatever the OS (D176).
+The files are always written with CRLF line endings and no final newline, whatever the OS (DA0176).
 
 Per XML (obje.xml -> prefix Obje) it writes, under
 Artemis/2_Blam/Layout/Object/Type/:

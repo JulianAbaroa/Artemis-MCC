@@ -35,7 +35,7 @@ export namespace Engine::Render::DrawCapture::State
         auto SetDrawingGhosts(bool isDrawingGhosts) -> void;
         auto IsDrawingGhosts() const -> bool;
 
-        // Leaves out the small parts of a ghost (the knife, the armor ability, the weapons) past a distance, seen at normal zoom (GL1, D437). On by default.
+        // Leaves out the small parts of a ghost (the knife, the armor ability, the weapons) past a distance, seen at normal zoom (GL1, DA0437). On by default.
         auto SetDroppingFarParts(bool isDroppingFarParts) -> void;
         auto IsDroppingFarParts() const -> bool;
 
@@ -44,7 +44,7 @@ export namespace Engine::Render::DrawCapture::State
         auto GetFarPartLimits() const -> FarPartLimits;
 
         // Prepares the objects of a far ghost (see HalfRateDistance) in one frame of every two, and draws them the other frame with what the frame before
-        // built (GL2, D438). On by default.
+        // built (GL2, DA0438). On by default.
         auto SetHalvingFarGhosts(bool isHalvingFarGhosts) -> void;
         auto IsHalvingFarGhosts() const -> bool;
 

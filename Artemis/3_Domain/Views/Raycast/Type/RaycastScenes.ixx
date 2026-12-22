@@ -23,12 +23,12 @@ namespace
 
 export namespace Views::Raycast::Type
 {
-    // Collision parts of one object of the tick, for the shared ray scene (D298).
+    // Collision parts of one object of the tick, for the shared ray scene (DA0298).
     struct SceneObject
     {
         std::uint32_t Handle{ 0 };
 
-        // At rest in this gather (D300): its parts may go to the fixed tree, which is rebuilt rarely.
+        // At rest in this gather (DA0300): its parts may go to the fixed tree, which is rebuilt rarely.
         bool IsFixed{ false };
 
         // The parts the cache of the gather keeps for this object.
@@ -60,7 +60,7 @@ export namespace Views::Raycast::Type
         using vector::vector;
     };
 
-    // Parts of an object with the key they were built from (D299, D300).
+    // Parts of an object with the key they were built from (DA0299, DA0300).
     // note: IsSeen is the mark of the gather in course: what it does not mark is dropped at its end. StillGathers counts the gathers
     // in a row that found the same key: 0 in the gather where the key changes or the object appears.
     struct SceneParts
@@ -139,7 +139,7 @@ export namespace Views::Raycast::Type
         auto operator==(const ScenePose&) const -> bool = default;
     };
 
-    // When the fixed tree is built again (D301): the least gathers between builds, the waiting objects that make a build due at once,
+    // When the fixed tree is built again (DA0301): the least gathers between builds, the waiting objects that make a build due at once,
     // and the gathers after which any waiting object makes it due.
     struct FixedRebuildRule
     {
@@ -148,7 +148,7 @@ export namespace Views::Raycast::Type
         std::size_t MaxGathers{ Constant::k_FixedRebuildMaxGathers };
     };
 
-    // When the MOBILE tree is built again instead of refitted (D302): the largest growth of the area of its inner nodes since its build.
+    // When the MOBILE tree is built again instead of refitted (DA0302): the largest growth of the area of its inner nodes since its build.
     struct MobileRebuildRule
     {
         float MaxArea{ Constant::k_MobileRebuildArea };

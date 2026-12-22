@@ -45,7 +45,7 @@ export namespace Engine::Control::Input::State
         // param out: Out. Actions of the latest tick.
         auto CopyLatest(PlayerActions& out) const -> void;
 
-        // Copies the sequence, the mask and the actions of the latest tick for the capture (D371): data only, the layout is the capture's.
+        // Copies the sequence, the mask and the actions of the latest tick for the capture (DA0371): data only, the layout is the capture's.
         // return: False before the first tick was published (or after Cleanup), and nothing is written.
         // note: The hook publishes the actions of a tick right before the engine applies them, inside the tick. A tick without
         // Publish leaves the previous one, with the same Sequence.
@@ -90,7 +90,7 @@ export namespace Engine::Control::Input::State
         // Adds the radians to the yaw of the override of the player, if it still has one, and keeps it in [0, 2 pi).
         auto AdvanceOverrideYaw(std::size_t playerIndex, float radians) -> void;
 
-        // Adds client requests for the player (D120). They add up with the ones not taken yet.
+        // Adds client requests for the player (DA0120). They add up with the ones not taken yet.
         // note: The ones of a player with an AgentInput add up with what its client asks the same tick (VW.9c.3 D), they are not lost.
         auto RequestClient(std::size_t playerIndex, const ClientRequests& requests) -> void;
 
@@ -98,7 +98,7 @@ export namespace Engine::Control::Input::State
         // param out: Out. Requests of every player, empty for a player without one.
         auto TakeClientRequests(std::array<ClientRequests, k_MaxActionPlayers>& out) -> void;
 
-        // Turns the shadow check on or off (D122). Off by default.
+        // Turns the shadow check on or off (DA0122). Off by default.
         auto SetShadowEnabled(bool isEnabled) -> void;
         auto IsShadowEnabled() const -> bool;
 

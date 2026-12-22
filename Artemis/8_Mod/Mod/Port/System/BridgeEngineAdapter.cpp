@@ -17,7 +17,7 @@ namespace
     using Engine::Base::MatchSetup::Type::MatchSetupOutcome;
     using Engine::Base::MatchSetup::Type::Roster;
 
-    // The bridge has one result for the preset, the map and the roster of a setup request (D286).
+    // The bridge has one result for the preset, the map and the roster of a setup request (DA0286).
     auto ToSetupResult(MatchSetupOutcome outcome) -> BridgeSetupResult
     {
         switch (outcome)

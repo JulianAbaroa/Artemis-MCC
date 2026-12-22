@@ -36,7 +36,7 @@ namespace Bridge::Codec::Tick::System
             {
                 m_Limits = std::shared_ptr<const std::unordered_map<std::string, Blam::MapModel::Definitions::Type::Scnr::Scnr>>(
                     std::shared_ptr<void>{}, &m_DefinitionsStore.m_Scnr.All());
-                // note: A map has one scnr. With more, the first one gives the id (D56).
+                // note: A map has one scnr. With more, the first one gives the id (DA0056).
                 m_MapId = m_DefinitionsStore.GetMapId();
             }
 

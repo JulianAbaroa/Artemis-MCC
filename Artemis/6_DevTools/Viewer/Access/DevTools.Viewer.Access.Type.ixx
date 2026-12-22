@@ -68,7 +68,7 @@ namespace
 
 export namespace DevTools::Viewer::Access::Type
 {
-    // What the development tools use of the engine: one reference per member of the engine Layers they read or call (D226).
+    // What the development tools use of the engine: one reference per member of the engine Layers they read or call (DA0226).
     // note: Mod builds it from the Layers of Engine and of Bridge.Transport, so DevTools imports none of them.
     struct EngineAccess
     {
@@ -91,7 +91,7 @@ export namespace DevTools::Viewer::Access::Type
         FrameClockReader& m_FrameClockReader;
         LocalSpawnStore& m_LocalSpawnStore;
 
-        // The request of the own camera and its status (D399).
+        // The request of the own camera and its status (DA0399).
         OwnCameraStore& m_OwnCameraStore;
 
         AnnouncerStore& m_AnnouncerStore;

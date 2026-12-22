@@ -1,6 +1,6 @@
 """
 test_presets.py
-Tests of the gametype presets (Q97, D264, D265): the catalog of the fields of the game variant, the compiler Tools/presets.py (fields, bits,
+Tests of the gametype presets (Q97, DA0264, DA0265): the catalog of the fields of the game variant, the compiler Tools/presets.py (fields, bits,
 traits, indices, inheritance, errors with file:line, --check) and the fixture shared with the C++ tests of Blam.Layout.
 The fixture (Artemis/7_Tests/Tests/Blam/Fixtures/presets) is what the compiler gives for Tools/Tests/presets/fixture.xml with the real
 catalog. After a change of the catalog or of the format regenerate it:

@@ -41,9 +41,9 @@ export namespace Blam::Layout::Snapshot::Type
         EventGlobals,
         Placements,
         GameGlobals,
-        // Elements of the megalo objects data array: the Megalo state of each object (D250).
+        // Elements of the megalo objects data array: the Megalo state of each object (DA0250).
         MegaloObjects,
-        // The mask and the 16 actions the simulation applied in the tick (D371, D249: the whole block, the interaction at +0x54 of each
+        // The mask and the 16 actions the simulation applied in the tick (DA0371, DA0249: the whole block, the interaction at +0x54 of each
         // action is the first reader). Layout: Blam.Layout.Action.Type k_AppliedMaskOffset and k_AppliedActionsOffset.
         // note: Not memory the capture reads: Engine.Capture copies it from the owner of the applied actions through a port, and leaves
         // it empty without one and in recordings made before it existed. The actions are those of the same tick as the rest of the
@@ -70,7 +70,7 @@ export namespace Blam::Layout::Snapshot::Type
         return id == RegionId::TimeGlobals || id == RegionId::GameEngineGlobals || id == RegionId::MegaloObjects;
     }
 
-    // return: Bytes that Capture copies for the region: the whole block the engine registers, or the whole array (D249).
+    // return: Bytes that Capture copies for the region: the whole block the engine registers, or the whole array (DA0249).
     // note: A field read later is then already in the recordings made before it.
     constexpr auto RegionSize(RegionId id) -> std::size_t
     {

@@ -85,15 +85,15 @@ export namespace DevTools::Viewer::Hud::System
         auto DrawTelemetry() -> void;
 
         // Draws the camera of the game: validity, position, fields of view, aspect against the back buffer and the distance to the View of the
-        // local player. It answers whether the overlay lines up (D323).
+        // local player. It answers whether the overlay lines up (DA0323).
         auto DrawGameCamera(const std::shared_ptr<const Tick>& tick) -> void;
         auto DrawFirstPersonHook() -> void;
 
         // Draws the POV: whether the view assignment of the engine was found, and while a player is requested who it is, the handles of the
-        // request, of the view of the game and of the local player, and the calls, reasserts and faults (VW.9a, D340).
+        // request, of the view of the game and of the local player, and the calls, reasserts and faults (VW.9a, DA0340).
         auto DrawPov(const std::shared_ptr<const Tick>& tick) -> void;
 
-        // Draws the own camera of the engine (D399): on or off, the director type and camera mode of the engine, how many times the game took the
+        // Draws the own camera of the engine (DA0399): on or off, the director type and camera mode of the engine, how many times the game took the
         // director back and the faults of the engine calls.
         auto DrawOwnCamera() -> void;
 

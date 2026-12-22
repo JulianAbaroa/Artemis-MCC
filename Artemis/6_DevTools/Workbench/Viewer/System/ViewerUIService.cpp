@@ -736,7 +736,7 @@ namespace DevTools::Workbench::Viewer::System
         StatusGuiService::ShowTooltip("Frame: what the azimuth turns from. Aim: the heading of the agent. Motion: its direction of travel (the last one when it stands still). "
             "World: a fixed north, so the camera does not turn with anybody.");
 
-        // What it frames (D419): the subject and, optionally, a second one. With two the camera frames both from behind the first looking at the second.
+        // What it frames (DA0419): the subject and, optionally, a second one. With two the camera frames both from behind the first looking at the second.
         const std::array<const char*, 5> roleLabels{ "Agent", "Own flag", "Enemy flag", "Own stand", "Enemy stand" };
         int subjectRole{ static_cast<int>(shot.FollowSubjectRole) };
         ImGui::SameLine();
@@ -869,7 +869,7 @@ namespace DevTools::Workbench::Viewer::System
             hasOptions = true;
             ImGui::PushID(info.Key);
 
-            // note: A block of the observation of the policy is marked [obs] (D405).
+            // note: A block of the observation of the policy is marked [obs] (DA0405).
             const bool isObs{ IsViewBlockInObs(ViewBlockOfFlag(info.Id)) };
             const std::string label{ isObs ? std::string{ info.Label } + " [obs]" : std::string{ info.Label } };
 

@@ -1,6 +1,6 @@
 """
 test_training.py
-Tests of the training lists (LS.2, D285, D286): the catalog of the maps (Data/Training/Maps.json), load_list and its checks (map, roster,
+Tests of the training lists (LS.2, DA0285, DA0286): the catalog of the maps (Data/Training/Maps.json), load_list and its checks (map, roster,
 rounds, weight, order, preset that is not the compiled one any more), the sequence and weighted executors, and save_list.
 """
 import json

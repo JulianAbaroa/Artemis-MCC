@@ -24,12 +24,12 @@ export namespace Bridge::Codec::Flat::Type
         // DecisionTick of the bridge action applied to each player (by player table index), 0 = none.
         std::array<std::uint64_t, k_MaxPlayers> AppliedDecisions{};
 
-        // The player the user possesses and the last closed window of what it did, as an AgentInput (D364), read together on the game thread.
+        // The player the user possesses and the last closed window of what it did, as an AgentInput (DA0364), read together on the game thread.
         // NoHandle and zero when none is possessed.
         std::uint32_t PossessedPlayer{ k_NoHandle };
         BridgeAgentInput PossessedInput{};
 
-        // QueryPerformanceCounter marks of the tick, one per hand-off between threads (P.3 C, D373). 0 = not set.
+        // QueryPerformanceCounter marks of the tick, one per hand-off between threads (P.3 C, DA0373). 0 = not set.
         // CaptureQpc: the game thread started to capture. AiStartQpc: the AI thread took the tick out of the tick queue. AiEndQpc: the AI
         // thread queued it for the bridge thread. FlattenStartQpc: the bridge thread took it out of its queue.
         std::uint64_t CaptureQpc{ 0 };
@@ -51,7 +51,7 @@ export namespace Bridge::Codec::Flat::Type
         bool IsSparse{ false };
     };
 
-    // A Tick of a decision tick waiting to be flattened into a BridgeTick, with the clock read with it (D135).
+    // A Tick of a decision tick waiting to be flattened into a BridgeTick, with the clock read with it (DA0135).
     struct FlatRequest
     {
         std::shared_ptr<const Bridge::Codec::Tick::Type::Tick> Snapshot{};

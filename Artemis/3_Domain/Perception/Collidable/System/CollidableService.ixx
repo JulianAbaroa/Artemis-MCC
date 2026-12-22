@@ -55,7 +55,7 @@ export namespace Perception::Collidable::System
 
         // Builds the collision meshes of every live object.
         // return: The whole scene, or nothing while the classifier or the object table has no data yet.
-        // note: For tools (D224). Same thread as the pipeline, it reads stores that the AI thread writes.
+        // note: For tools (DA0224). Same thread as the pipeline, it reads stores that the AI thread writes.
         auto BuildScene() -> std::optional<Collidables>;
 
         // Builds one object with its parts only.
@@ -73,7 +73,7 @@ export namespace Perception::Collidable::System
         // note: Reads what CollectPartsFor reads, so an object whose key did not change gets the same parts from it.
         auto UpdatePartsKey(const AliveObject& object, CollidablePartsKey& key, bool isKnown) -> bool;
 
-        // Logs the cleanup with the rest of the layer. The scene it builds is owned by its caller (D224), so there is no state to clear.
+        // Logs the cleanup with the rest of the layer. The scene it builds is owned by its caller (DA0224), so there is no state to clear.
         auto Cleanup() -> void;
 
     private:

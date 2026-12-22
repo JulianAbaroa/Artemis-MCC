@@ -10,7 +10,7 @@ import std;
 export namespace Engine::Capture::Hook
 {
     // Hooks the engine function that runs one logic tick, so every tick is copied and queued for the AI thread and not only the last one
-    // of a frame (D305).
+    // of a frame (DA0305).
     // note: SimulationTicks runs ExecuteGameFrame once per tick in a loop. A tick is complete when the next ExecuteGameFrame of the same
     // call starts, so this hook hands the previous one to the tick producer there. SimulationTicksDetour hands the last one when the call
     // returns.
@@ -35,7 +35,7 @@ export namespace Engine::Capture::Hook
             m_Log(log), m_TelemetryStore(telemetryStore), m_AOBService(aobService), m_OracleService(oracleService) {}
         ~ExecuteGameFrameDetour() = default;
 
-        // Connects the tick producer (the AI queue, D305) that copies and queues every completed tick.
+        // Connects the tick producer (the AI queue, DA0305) that copies and queues every completed tick.
         // note: The one that composes the layers calls it before Install. Runs once, on the thread that builds the layers. Without a producer
         // the hook only counts ticks.
         auto SetTickProducer(TickProducer& tickProducer) -> void;

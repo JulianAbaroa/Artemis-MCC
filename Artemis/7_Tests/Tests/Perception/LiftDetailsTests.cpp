@@ -10,7 +10,7 @@ import Perception.Details.Type;
 import Tests.Support.Pipeline;
 import std;
 
-// A12 (D98, D261): the stages of the phantom types of each lift and the measured exit, from definitions filled by hand.
+// A12 (DA0098, DA0261): the stages of the phantom types of each lift and the measured exit, from definitions filled by hand.
 // The values of forge_halo are in ReplayTests.
 
 namespace

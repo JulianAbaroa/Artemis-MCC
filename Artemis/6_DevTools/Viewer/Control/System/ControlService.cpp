@@ -31,7 +31,7 @@ namespace DevTools::Viewer::Control::System
 
         if (m_SettingsStore.IsMenuVisible() || !m_CameraStore.IsActive()) return false;
 
-        // In Game mode the game keeps every key. In Free mode too: the own camera of the engine flies with the input of the game (D399).
+        // In Game mode the game keeps every key. In Free mode too: the own camera of the engine flies with the input of the game (DA0399).
         if (m_CameraStore.GetMode() == Mode::Game) return false;
 
         // Only the press is consumed. The release always goes on, so the Gui and the game never miss it.

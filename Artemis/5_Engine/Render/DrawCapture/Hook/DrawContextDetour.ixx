@@ -14,8 +14,8 @@ import std;
 
 export namespace Engine::Render::DrawCapture::Hook
 {
-    // TEMPORAL RE-G2a (D422): hooks the four draw methods of the immediate context of the device (DrawIndexed, Draw, DrawIndexedInstanced and DrawInstanced, by
-    // the vtable of the context) so the draw capture sees every draw call the game issues. RE-G2b (D423): also hooks Map, Unmap, UpdateSubresource and, when the
+    // TEMPORAL RE-G2a (DA0422): hooks the four draw methods of the immediate context of the device (DrawIndexed, Draw, DrawIndexedInstanced and DrawInstanced, by
+    // the vtable of the context) so the draw capture sees every draw call the game issues. RE-G2b (DA0423): also hooks Map, Unmap, UpdateSubresource and, when the
     // context gives ID3D11DeviceContext1, UpdateSubresource1 (the clone they were made for was removed on 2026-12-12, the capture still reads them). Outside a
     // capture frame a draw detour reads the atomic of the capture mode and calls the original. Inside a capture frame it hands the draw to DrawCaptureService
     // before the original runs, which only reads state. The hooks of the draw recipe (render targets, viewports, CreateVertexShader) were removed on 2026-12-14.

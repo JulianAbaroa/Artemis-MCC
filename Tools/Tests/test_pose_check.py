@@ -1,6 +1,6 @@
 """
 test_pose_check.py
-Agent/scripts/pose_check.py (GRAB.2, D426): the minimal reader of the .gpose (versions 1 to 3, with and without footer) and the count of the
+Agent/scripts/pose_check.py (GRAB.2, DA0426): the minimal reader of the .gpose (versions 1 to 3, with and without footer) and the count of the
 episodes of a run with and without poses. The files are written here with the layout of Blam.Layout.Pose; the blocks carry no real frames
 because the reader never decodes them.
 """

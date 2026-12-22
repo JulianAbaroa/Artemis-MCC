@@ -23,7 +23,7 @@ export namespace Control::Lockstep::System
 {
     // return: The control in effect for the requests the client wrote, from the one in effect before.
     // note: Python owns the instance only if it asks for it, and Lockstep needs Python. N is kept between k_MinLatency and its maximum
-    // and d between k_MinLatency and N. A request of 0 keeps the previous N or d (D106, D114).
+    // and d between k_MinLatency and N. A request of 0 keeps the previous N or d (DA0106, DA0114).
     auto DecideControl(const BridgeClientControl& client, const BridgeControlState& previous) -> BridgeControlState;
 
     // return: The control with the connection of the client. Without it the UI owns the instance, Free, with no agents.
@@ -39,7 +39,7 @@ export namespace Control::Lockstep::System
     // the whole pipeline, so the tick of a decision always has the state it needs.
     auto IsLightTick(bool isSparse, bool isDecision, bool wasSparse, bool isFirstAfterLoad) -> bool;
 
-    // return: The AgentInput the client wrote for a player, sane: the one place that makes the values of the bridge acceptable (D365).
+    // return: The AgentInput the client wrote for a player, sane: the one place that makes the values of the bridge acceptable (DA0365).
     // param isRejected: Set to true when a value had to be changed. Never set to false.
     // note: The move axes are cut to [-1, 1], a value that is not finite is 0 (also in the look) and the bits of Level and Edge that are no control
     // are dropped (SanitizeAgentInput). The turn limit is not here: it travels in the control block and the store keeps it sane.
@@ -48,14 +48,14 @@ export namespace Control::Lockstep::System
     // return: The AgentInput as the bridge writes it (the imitation block of the tick). Copies the values.
     auto ToBridgeAgentInput(const AgentInput& input) -> BridgeAgentInput;
 
-    // return: Whether the window of the possessed player closes at this action tick (D364): windows of d ticks counted from the last decision tick
+    // return: Whether the window of the possessed player closes at this action tick (DA0364): windows of d ticks counted from the last decision tick
     // (a multiple of N), so the last one of each period ends where the next decision begins.
     // param period: N, the decision period. 0 never closes.
     // param latency: d, the ticks of a window. 0 never closes.
     auto IsImitationWindowEnd(std::uint64_t actionTick, std::uint8_t period, std::uint8_t latency) -> bool;
 
     // return: The decision the game thread has to wait for before this action tick, or 0 if it does not wait.
-    // param pushedDecision: Last decision tick handed to the AI thread, so its frame will reach the client (D305).
+    // param pushedDecision: Last decision tick handed to the AI thread, so its frame will reach the client (DA0305).
     // param sequence: Last decision the client answered.
     // note: Only in Lockstep, not suspended. The tick of a decision plus the latency waits for it, if it was published.
     auto GetDueDecision(std::uint64_t actionTick, const BridgeControlState& control, const BridgeHookState& hook,
@@ -69,7 +69,7 @@ export namespace Control::Lockstep::System
     auto GetNeedDecision(std::uint64_t actionTick, const BridgeControlState& control, const BridgeHookState& hook,
         std::uint64_t pushedDecision) -> std::uint64_t;
 
-    // return: What the tick gate does before a tick that would wait for a decision (TG.1, D380). The order of the checks is the rule:
+    // return: What the tick gate does before a tick that would wait for a decision (TG.1, DA0380). The order of the checks is the rule:
     // answered runs, a stopped bridge or a client that is gone runs (the PlayerAction hook cuts its wait at once), a pause holds, a cap that
     // passed runs (the PlayerAction hook counts the timeout without waiting again), a budget that passed holds, otherwise it waits.
     // param isCapPassed: The time cap of the wait (k_LockstepTimeout) passed.

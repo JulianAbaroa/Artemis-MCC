@@ -83,7 +83,7 @@ export namespace DevTools::Workbench::Simulation::State
         // Applies one saved key. Ignores unknown keys and values that cannot be read.
         auto Load(std::string_view key, std::string_view value) -> void;
 
-        // Name typed for the next record of the match config section (D123).
+        // Name typed for the next record of the match config section (DA0123).
         auto GetRecordNameField() -> std::array<char, k_RecordNameSize>&;
 
         // New name typed in the rename popup of the match config section.

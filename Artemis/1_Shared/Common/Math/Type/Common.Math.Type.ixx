@@ -88,7 +88,7 @@ export namespace Common::Math::Type
         Vec3 Up{};
     };
 
-    // How the pose an object is drawn with was found (VW.5e, D330).
+    // How the pose an object is drawn with was found (VW.5e, DA0330).
     // Exact: between two ticks the engine has. Extrapolated: from the last two ticks at constant velocity. None: the pose of the tick as is.
     enum class PoseSource : std::uint8_t
     {

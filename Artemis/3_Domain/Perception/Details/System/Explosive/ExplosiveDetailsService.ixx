@@ -10,7 +10,7 @@ import std;
 
 export namespace Perception::Details::System
 {
-    // Builds the ExplosiveDetails: the radius and damage of the explosion of every explosive, from its tags (D259).
+    // Builds the ExplosiveDetails: the radius and damage of the explosion of every explosive, from its tags (DA0259).
     class ExplosiveDetailsService
     {
     private:

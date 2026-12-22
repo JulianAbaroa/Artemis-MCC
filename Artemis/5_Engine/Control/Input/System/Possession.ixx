@@ -48,7 +48,7 @@ export namespace Engine::Control::Input::System
         return std::nullopt;
     }
 
-    // return: Whether the human local player of the user must get a neutral action this tick (D350): a bot is possessed, the local is another player, it
+    // return: Whether the human local player of the user must get a neutral action this tick (DA0350): a bot is possessed, the local is another player, it
     // has an action from the engine and no override of an agent (a local that is an agent is never touched, the input of the user is not for it). It
     // does not depend on the unit: a dead local with a live bot possessed must not play with the keys of the user either.
     // param possessed: The possessed bot, nothing when none.
@@ -83,7 +83,7 @@ export namespace Engine::Control::Input::System
         return state;
     }
 
-    // Adds one frame of the client to the bot (D360): the look goes into the absolute aim, the output becomes the held state, and what only lasts a
+    // Adds one frame of the client to the bot (DA0360): the look goes into the absolute aim, the output becomes the held state, and what only lasts a
     // frame (buttons, lanes, pulse events, triggers) is kept in Pending until a tick delivers it.
     inline auto AccumulateFrame(ClientDriven& bot, const ClientStep& step, const UnitContext& context) -> void
     {

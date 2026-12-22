@@ -26,7 +26,7 @@ export namespace Perception::Details::Type
         return (static_cast<std::uint8_t>(set) & static_cast<std::uint8_t>(pass)) != 0;
     }
 
-    // Teleporter data of one entity with Function Teleporter (D90).
+    // Teleporter data of one entity with Function Teleporter (DA0090).
     // note: The kind (Sender, Receiver, TwoWay) is the subtype of the entity, the zone is in ZoneDetails and the pose in Entities.
     struct TeleporterDetail
     {

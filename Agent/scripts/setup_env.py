@@ -1,6 +1,6 @@
 """
 setup_env.py
-Installs Agent/requirements.txt into the venv that runs this script (Agent/.venv, D137). The game watcher installs the requirements
+Installs Agent/requirements.txt into the venv that runs this script (Agent/.venv, DA0137). The game watcher installs the requirements
 only when it creates the venv; run this after they change.
 python Tools/game.py py Agent/scripts/setup_env.py
 """

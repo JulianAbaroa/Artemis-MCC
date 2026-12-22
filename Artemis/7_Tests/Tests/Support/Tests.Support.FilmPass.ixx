@@ -21,7 +21,7 @@ import Tests.Support.Pipeline;
 import Tests.Support.Replay;
 import std;
 
-// One pass over a golden .sdump (D269): the film goes through the pipeline once, and after each record the observers of the caller
+// One pass over a golden .sdump (DA0269): the film goes through the pipeline once, and after each record the observers of the caller
 // and the comparison with golden.tdump (if asked) see the result. The tests gather what they need in the observers and assert on it
 // afterwards, so a film is never replayed twice by one process.
 
@@ -220,7 +220,7 @@ export namespace Tests::Support::FilmPass
 
     // Replays the recording of a film once, from its start to the next map load, and calls the observer after each record.
     // param film: Folder of Ignore/Regresion.
-    // param isCompared: Compare each record with golden.tdump in the same pass (D204). replay.tdump is written when they differ and
+    // param isCompared: Compare each record with golden.tdump in the same pass (DA0204). replay.tdump is written when they differ and
     // deleted when they are equal.
     // param before: Called before each record is run. Empty to skip it.
     // param sampleEvery: Only the records 1, 1 + sampleEvery, 1 + 2 * sampleEvery... go through the pipeline, the observer and the comparison.

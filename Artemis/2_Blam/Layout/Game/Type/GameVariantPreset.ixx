@@ -4,7 +4,7 @@ import :Offset;
 
 import std;
 
-// Pure logic of the gametype presets (D264, D265): parse the compiled files, compose the final value of every field of the catalog from the
+// Pure logic of the gametype presets (DA0264, DA0265): parse the compiled files, compose the final value of every field of the catalog from the
 // saved base and a preset, apply it to a game variant with masks and decide whether a request is rejected. It reads and writes the bytes of a
 // variant it is given and never touches the game.
 export namespace Blam::Layout::Game::Type::VariantPreset

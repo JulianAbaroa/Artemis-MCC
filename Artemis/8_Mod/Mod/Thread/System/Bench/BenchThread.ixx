@@ -7,7 +7,7 @@ import std;
 
 export namespace Mod::Thread::System
 {
-    // Thread of the in-game test bench (D129): turns it on and advances it five times per second while the lifecycle runs.
+    // Thread of the in-game test bench (DA0129): turns it on and advances it five times per second while the lifecycle runs.
     // note: When the bench is off, each update returns at once, so the thread only waits for the shutdown.
     class BenchThread
     {

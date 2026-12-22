@@ -6,7 +6,7 @@ import std;
 
 export namespace Engine::Match::System
 {
-    // Lists the .mvar files of Forge that MCC keeps on disk under their GUID names, by the name inside them (Q106, D291).
+    // Lists the .mvar files of Forge that MCC keeps on disk under their GUID names, by the name inside them (Q106, DA0291).
     // note: Files live in <LocalAppDataLow>/MCC/LocalFiles/<xuid>/HaloReach/Map/, one folder per account. Only the first bytes of each file are
     // read. It touches the disk: a user action or the open of a combo, never every frame, never the game thread.
     class MapVariantCatalogService

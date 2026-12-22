@@ -27,10 +27,10 @@ export namespace Blam::Layout::Object::Type::Constant
     constexpr std::uintptr_t k_ThreadContextGameModeOffset{ 0x48 };
     constexpr std::uintptr_t k_GameModeTypeOffset{ 0x10 };
 
-    // Byte of the game globals that is not zero in the theater (+0x1DA, IsGameSessionReady in the Ghidra names, A8, VW.9a.y, D349).
+    // Byte of the game globals that is not zero in the theater (+0x1DA, IsGameSessionReady in the Ghidra names, A8, VW.9a.y, DA0349).
     constexpr std::uintptr_t k_GameGlobalsTheaterOffset{ 0x1DA };
 
-    // Bytes the engine registers for the game globals (FUN_180056a88), copied whole into the snapshot (D249).
+    // Bytes the engine registers for the game globals (FUN_180056a88), copied whole into the snapshot (DA0249).
     constexpr std::size_t k_GameGlobalsSize{ 0x1F0E0 };
 
     // Game mode with a map variant (multiplayer, Forge included).
@@ -42,14 +42,14 @@ export namespace Blam::Layout::Object::Type::Constant
     constexpr std::uintptr_t k_MapVariantAdjust{ 0x30B };
     constexpr std::uintptr_t k_MapVariantAlignMask{ 0x3 };
 
-    // Bytes of the map variant (unpacked), and the places it is copied from or to (Q98, D266, A15 sec. 5, MapVariant sec. 7.1).
+    // Bytes of the map variant (unpacked), and the places it is copied from or to (Q98, DA0266, A15 sec. 5, MapVariant sec. 7.1).
     // note: The match configuration of MCC holds it at k_ConfigurationMapVariantOffset (it ends at the end of the configuration data),
     // the game globals hold the copy the engine loads from at k_GameGlobalsMapVariant (game options + 0x110E0, unaligned).
     constexpr std::size_t k_MapVariantSize{ 0xD9BC };
     constexpr std::size_t k_ConfigurationMapVariantOffset{ 0x1D308 };
     constexpr std::size_t k_GameGlobalsMapVariant{ 0x110F0 };
 
-    // Map id of Forge World, the only map whose map variants Artemis builds configurations from (Q106, D290).
+    // Map id of Forge World, the only map whose map variants Artemis builds configurations from (Q106, DA0290).
     constexpr std::uint32_t k_ForgeWorldMapId{ 3006 };
 
     // Version the engine accepts in the map variant header (Validate).
@@ -92,33 +92,33 @@ export namespace Blam::Layout::Object::Type::Constant
     // Pointer of the thread context to the player mapping globals (A9 sec. 11.1).
     constexpr std::uintptr_t k_ThreadContextMappingOffset{ 0x158 };
 
-    // Bytes the engine registers for the player mapping globals (FUN_180043440), copied whole into the snapshot (D249).
+    // Bytes the engine registers for the player mapping globals (FUN_180043440), copied whole into the snapshot (DA0249).
     constexpr std::size_t k_MappingGlobalsSize{ 0xE8 };
 
     // Pointer of the thread context to the player control globals, and the output user (view) entries inside them (A9 sec. 11.2).
     constexpr std::uintptr_t k_ThreadContextControlGlobalsOffset{ 0xD8 };
     constexpr std::uintptr_t k_ControlGlobalsOutputUserTableOffset{ 0x680 };
 
-    // Pointer of the thread context to the game engine globals: phase and scores of the match (D103).
+    // Pointer of the thread context to the game engine globals: phase and scores of the match (DA0103).
     constexpr std::uintptr_t k_ThreadContextGameEngineOffset{ 0x20 };
 
-    // Bytes the engine registers for the game engine globals (FUN_18007853c), copied whole into the snapshot (D249).
+    // Bytes the engine registers for the game engine globals (FUN_18007853c), copied whole into the snapshot (DA0249).
     constexpr std::size_t k_GameEngineGlobalsSize{ 0x8430 };
 
-    // Pointer of the thread context to the time globals, and their fields: engine tick, speed of the engine (D105), tick fraction.
+    // Pointer of the thread context to the time globals, and their fields: engine tick, speed of the engine (DA0105), tick fraction.
     constexpr std::uintptr_t k_ThreadContextTimeGlobalsOffset{ 0xA0 };
     constexpr std::uintptr_t k_TimeGlobalsEngineTickOffset{ 0x0C };
     constexpr std::uintptr_t k_TimeGlobalsScaleOffset{ 0x10 };
     constexpr std::uintptr_t k_TimeGlobalsTickFractionOffset{ 0x14 };
 
-    // Bytes the engine registers for the time globals (FUN_18005c218), copied whole into the snapshot (D249).
+    // Bytes the engine registers for the time globals (FUN_18005c218), copied whole into the snapshot (DA0249).
     constexpr std::size_t k_TimeGlobalsSize{ 0x3C };
 
-    // Pointer of the thread context to the event globals, and the last sequence of the event ring inside them (D104).
+    // Pointer of the thread context to the event globals, and the last sequence of the event ring inside them (DA0104).
     constexpr std::uintptr_t k_ThreadContextEventGlobalsOffset{ 0x98 };
     constexpr std::uintptr_t k_EventGlobalsSequenceOffset{ 0x10B30 };
 
-    // Bytes the engine registers for the event globals ("incident globals", FUN_1801092b0), copied whole into the snapshot (D249).
+    // Bytes the engine registers for the event globals ("incident globals", FUN_1801092b0), copied whole into the snapshot (DA0249).
     constexpr std::size_t k_EventGlobalsSize{ 0x10B68 };
 
     // Data array of the engine (ResourceBuffer_Allocate): maximum count (int32), element size (int32) and first element (pointer).
@@ -131,10 +131,10 @@ export namespace Blam::Layout::Object::Type::Constant
     constexpr std::uintptr_t k_DataArrayData{ 0x50 };
 
     // Pointer of the thread context to the "megalo_objects" data array (FUN_18007853c): the state the gametype script keeps per
-    // object (timers and variables of Megalo), its element index in the object datum +0x158 (D250).
+    // object (timers and variables of Megalo), its element index in the object datum +0x158 (DA0250).
     constexpr std::uintptr_t k_ThreadContextMegaloObjectsOffset{ 0x4F0 };
 
-    // Elements of the megalo objects data array and bytes of each, all copied into the snapshot (D250).
+    // Elements of the megalo objects data array and bytes of each, all copied into the snapshot (DA0250).
     constexpr std::size_t k_MaxMegaloObjects{ 0x200 };
     constexpr std::size_t k_MegaloObjectSize{ 0x94 };
 }

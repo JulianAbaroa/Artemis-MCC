@@ -1,6 +1,6 @@
 """
 index.py
-The index of a run for the theater (D430): which episodes of metrics.jsonl ("episode" rows) lie in which ticks of which match of which
+The index of a run for the theater (DA0430): which episodes of metrics.jsonl ("episode" rows) lie in which ticks of which match of which
 Artemis process, and how each agent fared in them. The player of the poses (.gpose) reads it to find the episode of a tick. Pure: text in,
 text out, no numpy, no game.
 

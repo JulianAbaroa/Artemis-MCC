@@ -10,7 +10,7 @@ import Perception.Players.Type;
 import Tests.Support.Pipeline;
 import std;
 
-// A3c (D260): the ground and the crouch of the body of a player, from sequences of ticks made by hand. The real values are checked by
+// A3c (DA0260): the ground and the crouch of the body of a player, from sequences of ticks made by hand. The real values are checked by
 // ReplayTests.SueloGroundAndCrouchFollowTheRecordedFilm.
 
 namespace

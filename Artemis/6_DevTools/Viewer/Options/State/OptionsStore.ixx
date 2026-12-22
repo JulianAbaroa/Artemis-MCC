@@ -82,7 +82,7 @@ export namespace DevTools::Viewer::Options::State
         auto Save(std::ostream& stream) const -> void;
 
         // Applies one saved option. Ignores unknown keys, which include the keys the flags of a layer were saved with before the layers (not Custom_<key>).
-        // note: The key LayerObs of the layer that Perception absorbed (D410) sets the Custom value of Objectives (on unless it was Off), when Custom_ViewObjectives
+        // note: The key LayerObs of the layer that Perception absorbed (DA0410) sets the Custom value of Objectives (on unless it was Off), when Custom_ViewObjectives
         // is not saved. It is never written again.
         // note: A scalar that cannot be parsed falls back to its default, and so does a level that is not 0, 1 or 2 (a focus out of range is None).
         auto Load(std::string_view key, std::string_view value) -> void;

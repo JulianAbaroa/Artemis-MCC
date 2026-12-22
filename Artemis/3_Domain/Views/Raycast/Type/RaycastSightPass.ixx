@@ -11,7 +11,7 @@ namespace
     using Common::Engine::Type::k_MaxPlayers;
 }
 
-// What the sight pass reads of each player and what it answers (D310, F4.3).
+// What the sight pass reads of each player and what it answers (DA0310, F4.3).
 
 export namespace Views::Raycast::Type
 {

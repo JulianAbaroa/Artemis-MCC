@@ -8,7 +8,7 @@ import Tests.Support.Log;
 import Tests.Support.Maps;
 import std;
 
-// Blam.Map (M3, D177-D181): the reader of the .map file, out of the DLL. The values of forge_halo are the ones the DLL logged
+// Blam.Map (M3, DA0177-DA0181): the reader of the .map file, out of the DLL. The values of forge_halo are the ones the DLL logged
 // on 2026-10-22 with the code before M3 (characterization): the move must not change them.
 
 namespace
@@ -93,7 +93,7 @@ TEST(MapLoaderTests, OnlyTheFileNameDecidesWhatWasOpened)
     Log log{ sink };
     Blam::Map::Layer map{ log };
 
-    // Folders named like the cache files do not count (D179): this is a map, and it does not exist.
+    // Folders named like the cache files do not count (DA0179): this is a map, and it does not exist.
     const std::string path{ "Z:\\shared\\campaign\\haloreach\\maps\\forge_halo.map" };
     map.m_MapLoaderService.OpenFile(path);
 

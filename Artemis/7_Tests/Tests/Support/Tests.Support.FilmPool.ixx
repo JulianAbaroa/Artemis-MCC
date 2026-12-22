@@ -9,7 +9,7 @@ export module Tests.Support.FilmPool;
 import Tests.Support.FilmPass;
 import std;
 
-// The passes of the process (D269): each pass over a film runs once, on a small pool of threads that takes the biggest first, and the tests
+// The passes of the process (DA0269): each pass over a film runs once, on a small pool of threads that takes the biggest first, and the tests
 // wait for the result they need. The passes of every suite share the pool, so the cap of simultaneous passes holds for all of them.
 
 namespace

@@ -9,7 +9,7 @@ import std;
 
 export namespace Perception::Details::System
 {
-    // Builds the BarrierDetails: the pass direction of every barrier (D91).
+    // Builds the BarrierDetails: the pass direction of every barrier (DA0091).
     class BarrierDetailsService
     {
     private:

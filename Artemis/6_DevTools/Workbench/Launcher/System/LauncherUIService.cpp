@@ -55,7 +55,7 @@ namespace
         }
     }
 
-    // Fills the triangles of an icon in a square of the draw list (ICN.2, D412: the same table as the Viewer, no texture).
+    // Fills the triangles of an icon in a square of the draw list (ICN.2, DA0412: the same table as the Viewer, no texture).
     // param center: The center of the square in screen pixels.
     // param side: The side of the square in pixels.
     auto DrawIcon(ImDrawList& drawList, const Icon& icon, ImVec2 center, float side, ImU32 color) -> void

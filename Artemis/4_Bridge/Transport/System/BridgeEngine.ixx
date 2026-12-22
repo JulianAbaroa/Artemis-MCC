@@ -6,7 +6,7 @@ import std;
 
 export namespace Bridge::Transport::System
 {
-    // What the bridge reads and writes in the engine (D215). Implemented by the owner (Mod), the bridge never imports the engine.
+    // What the bridge reads and writes in the engine (DA0215). Implemented by the owner (Mod), the bridge never imports the engine.
     // note: The bridge calls it from its own thread (Update, EndTick), and from the game thread (CaptureClock, Apply, and BeginMatch
     // when the engine initializes).
     class BridgeEngine
@@ -53,7 +53,7 @@ export namespace Bridge::Transport::System
         // return: The setup the engine holds.
         virtual auto GetActiveSetup() const -> BridgeActiveSetup = 0;
 
-        // Gives a player a window of AgentInput: the client of Artemis plays it every tick (D363) and repeats the last one until the next.
+        // Gives a player a window of AgentInput: the client of Artemis plays it every tick (DA0363) and repeats the last one until the next.
         // param playerHandle: Handle of the player in the slot, so the engine drops the input when the slot has another player.
         // param input: Already sane (ToAgentInput).
         // param windowTicks: Ticks of the window (d).
@@ -64,7 +64,7 @@ export namespace Bridge::Transport::System
         // Stops the AgentInput of a player: the engine action is its own again.
         virtual auto ClearAgentInput(std::size_t playerIndex) -> void = 0;
 
-        // Closes the window of the possessed player, if any: what it did since the previous close becomes the last window (D364).
+        // Closes the window of the possessed player, if any: what it did since the previous close becomes the last window (DA0364).
         // note: Game thread, once per action tick, where the window ends (IsImitationWindowEnd).
         virtual auto CloseImitationWindow() -> void = 0;
 

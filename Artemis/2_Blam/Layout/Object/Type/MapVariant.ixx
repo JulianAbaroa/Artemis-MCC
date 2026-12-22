@@ -44,7 +44,7 @@ namespace
     }
 }
 
-// Pure logic of the map variants (Q98, D266): read the header of a map variant block, decide whether it can replace the one the engine runs
+// Pure logic of the map variants (Q98, DA0266): read the header of a map variant block, decide whether it can replace the one the engine runs
 // and compose the block written into the runtime variant. It works on bytes it is given and never touches the game.
 export namespace Blam::Layout::Object::Type::MapVariant
 {
@@ -138,7 +138,7 @@ export namespace Blam::Layout::Object::Type::MapVariant
         return labels;
     }
 
-    // return: The incoming map variant written so that the labels the match already has keep their index (D266, LS.2). The Megalo lists of
+    // return: The incoming map variant written so that the labels the match already has keep their index (DA0266, LS.2). The Megalo lists of
     // objects by label are indexed by the label index the load built, and a different order mixes the chains of two labels up. The labels of
     // the current block keep their index and their string, the labels of the incoming one that are not in it (exact string compare) go after
     // them, the string area, the offsets and the count are rebuilt and every placement in use is pointed to its label through the old to

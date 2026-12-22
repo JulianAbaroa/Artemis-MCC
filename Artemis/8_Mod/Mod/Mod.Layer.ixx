@@ -109,7 +109,7 @@ export namespace Mod
         Bridge::Transport::Layer m_Transport{ m_Service, m_BridgeEngineAdapter };
         BridgeActionSource m_BridgeActionSource{ m_Transport.m_BridgeService };
 
-        // The ticks the game thread copies for the AI thread (D305), and the producer that fills the queue from the tick hooks.
+        // The ticks the game thread copies for the AI thread (DA0305), and the producer that fills the queue from the tick hooks.
         TickQueue m_TickQueue{ k_TickQueueDepth };
         TickProducerAdapter m_TickProducer{ m_Base.m_LifecycleStore, m_Capture.m_CaptureService, m_Transport.m_BridgeService, m_TickQueue,
             m_Service.m_SettingsStore };
@@ -198,7 +198,7 @@ export namespace Mod
         auto WireEngine() -> bool;
 
         // Gives each tool the tick that just went to the bridge.
-        // note: Runs on the AI thread after the push to the bridge (D223). The camera state is read once, so the scene and the recording agree.
+        // note: Runs on the AI thread after the push to the bridge (DA0223). The camera state is read once, so the scene and the recording agree.
         auto OnTick(const ObservedTick& tick) -> void;
 
         // Removes the input hooks, then asks the render to shut down on its next Present and waits for it.

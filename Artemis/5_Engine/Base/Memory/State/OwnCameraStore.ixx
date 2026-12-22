@@ -31,7 +31,7 @@ export namespace Engine::Base::Memory::State
         // note: Called at every Present while the Viewer runs, active or not: a request that is not repeated ages out (Read).
         auto Publish(bool isActive, OwnCameraMode mode) -> void;
 
-        // param maxAge: A request published longer ago than this is taken as none. The stalls of the readers do not count (D379).
+        // param maxAge: A request published longer ago than this is taken as none. The stalls of the readers do not count (DA0379).
         // return: The mode asked for, or nothing when there is no request, it is withdrawn or it is older than maxAge.
         // note: Wait free and without allocations, for the game thread.
         auto Read(std::chrono::nanoseconds maxAge) const -> std::optional<OwnCameraMode>;

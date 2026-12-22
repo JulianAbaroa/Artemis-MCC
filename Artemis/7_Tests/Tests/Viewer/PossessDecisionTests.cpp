@@ -3,7 +3,7 @@
 import DevTools.Viewer.Roster.System;
 import std;
 
-// When the Viewer asks the game to let the user possess a bot (VW.9c.2 B, D352).
+// When the Viewer asks the game to let the user possess a bot (VW.9c.2 B, DA0352).
 
 namespace
 {

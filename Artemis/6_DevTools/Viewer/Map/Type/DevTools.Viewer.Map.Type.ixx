@@ -30,7 +30,7 @@ namespace
 export namespace DevTools::Viewer::Map::Type
 {
     // Longest the thread that draws waits for the scene of the tick the game drew to be published.
-    // The cap is a choice (D329), not a measured latency: it is short because the thread that waits is the one that draws the game frame.
+    // The cap is a choice (DA0329), not a measured latency: it is short because the thread that waits is the one that draws the game frame.
     // Past the cap the nearest older scene is drawn.
     inline constexpr std::chrono::microseconds k_FrameSceneWaitLimit{ 2000 };
 
@@ -38,7 +38,7 @@ export namespace DevTools::Viewer::Map::Type
     // this is about its middle).
     inline constexpr float k_MarkerLift{ 0.35f };
 
-    // Height above the feet of the agent where its flag arrows start (about its chest, D409). The stand lines start at the floor (k_MarkerLift).
+    // Height above the feet of the agent where its flag arrows start (about its chest, DA0409). The stand lines start at the floor (k_MarkerLift).
     inline constexpr float k_ChestHeight{ 0.5f };
 
     // The scene a frame draws and how it was chosen (VW.5d).
@@ -70,7 +70,7 @@ export namespace DevTools::Viewer::Map::Type
         return key ^ static_cast<std::uint32_t>(rows.size());
     }
 
-    // Which blocks of the View layer the passes of the View draw (D402): RaycastPass takes Navigation, Probes and AimHit, ViewPass the others.
+    // Which blocks of the View layer the passes of the View draw (DA0402): RaycastPass takes Navigation, Probes and AimHit, ViewPass the others.
     struct ViewBlocks
     {
         bool Navigation{ true };

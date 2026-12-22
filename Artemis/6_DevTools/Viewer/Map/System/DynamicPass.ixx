@@ -48,10 +48,10 @@ export namespace DevTools::Viewer::Map::System
         // param translucentHandles: Objects drawn by DrawTranslucent instead of Draw.
         // param hiddenHandles: Objects not drawn at all, translucent pass included.
         // param playerBodyHandles: The bipeds of the players. A body is drawn if showBodies (layer Players), any other object if showObjects (layer Objects),
-        // and the translucent ones (shields, layer Fixtures) always (D387). Both are part of the gate.
+        // and the translucent ones (shields, layer Fixtures) always (DA0387). Both are part of the gate.
         // param isLineLayerOn: An object that is not drawn is uploaded for DrawDepthOnly, so it still hides the lines behind it (DecideCollidableDraw).
-        // note: The scene is published after the Tick (D223), so it is compared by snapshot and not by the Tick generation. A gate on
-        // the generation drew the previous scene for a whole tick whenever the frame saw the Tick first (D294).
+        // note: The scene is published after the Tick (DA0223), so it is compared by snapshot and not by the Tick generation. A gate on
+        // the generation drew the previous scene for a whole tick whenever the frame saw the Tick first (DA0294).
         // param poses: The poses the objects are drawn with in this frame (VW.5e). Each part of a listed object is moved by the delta of its object,
         // and a frame with other poses is uploaded again. Inactive poses draw the scene as it is.
         auto Upload(ID3D11Device* device, ID3D11DeviceContext* context,

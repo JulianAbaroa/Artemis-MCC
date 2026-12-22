@@ -4,7 +4,7 @@ import std;
 
 export namespace Services::Observed::State
 {
-    // What the Viewer asks of the AI thread (D307, D385): the player whose view the user is watching, the one of the object selected in the Viewer, which
+    // What the Viewer asks of the AI thread (DA0307, DA0385): the player whose view the user is watching, the one of the object selected in the Viewer, which
     // the AI thread adds to the agents that get a View, and whether the Viewer wants the View of every player.
     // note: Atomic: the render thread writes it and the AI thread reads it. No player is 0xFFFFFFFF.
     class ObservedPlayerStore

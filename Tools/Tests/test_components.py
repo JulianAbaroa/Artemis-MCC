@@ -1,8 +1,8 @@
 """
 test_components.py
-Boundaries of the components that already are projects (redesign D153, D165; contracts D248): each one imports
+Boundaries of the components that already are projects (redesign DD0153, DA0165; contracts DA0248): each one imports
 only the modules of the components it may depend on, references only those projects, and lists every source it owns.
-Written by Opus before the code (D161) in M3 (D177-D181) and extended in M4a, M4b (D182-D188), M5a (D189-D197), M5b (D198-D201) and M6a (D210-D215); each later step
+Written by Opus before the code (DD0161) in M3 (DA0177-DA0181) and extended in M4a, M4b (DA0182-DA0188), M5a (DA0189-DA0197), M5b (DA0198-DD0201) and M6a (DA0210-DA0215); each later step
 that creates a component adds it to COMPONENTS.
 They read the files of the repo (git ls-files), they do not build.
 """
@@ -28,7 +28,7 @@ DEVTOOLS_REFERENCES = {"Common", "Contract", "Services", "Blam.Layout", "Blam.Ma
                        "Engine.Render"}
 
 # Folder of the component -> (project, components whose modules it may import, components it may reference). std is always allowed.
-# Every module name starts with the name of its component (D233), so ImportRoots gives components.
+# Every module name starts with the name of its component (DA0233), so ImportRoots gives components.
 COMPONENTS = {
     "Artemis/1_Shared/Common": ("Artemis.Common.vcxproj", {"Common"}, set()),
     "Artemis/1_Shared/Services": ("Artemis.Services.vcxproj", {"Common", "Services"}, {"Common"}),
@@ -52,7 +52,7 @@ COMPONENTS = {
                                                                       "Bridge.Transport"},
                                  {"Common", "Services", "Contract", "Control", "Blam.Layout", "Bridge.Codec", "Blam.Map", "Blam.MapModel",
                                   "Blam.Runtime", "Perception", "Views"}),
-    # The engine in five projects (M6c.2, D216). Engine folders each may import: ENGINE_PLATFORM.
+    # The engine in five projects (M6c.2, DA0216). Engine folders each may import: ENGINE_PLATFORM.
     "Artemis/5_Engine/Base": ("Artemis.Engine.Base.vcxproj", {"Common", "Services", "Blam.Layout", "Engine.Base"}, {"Common", "Services", "Blam.Layout"}),
     "Artemis/5_Engine/Capture": ("Artemis.Engine.Capture.vcxproj", {"Common", "Services", "Blam.Layout", "Engine.Base", "Engine.Capture"},
                                {"Common", "Services", "Engine.Base", "Blam.Layout"}),
@@ -61,7 +61,7 @@ COMPONENTS = {
     "Artemis/5_Engine/Match": ("Artemis.Engine.Match.vcxproj", {"Common", "Services", "Blam.Layout", "Engine.Base", "Engine.Match"}, {"Common", "Services", "Blam.Layout", "Engine.Base"}),
     "Artemis/5_Engine/Render": ("Artemis.Engine.Render.vcxproj", {"Common", "Services", "Blam.Layout", "Engine.Base", "Engine.Render"},
                               {"Common", "Services", "Blam.Layout", "Engine.Base"}),
-    # The development tools (M7.2 D228, M8 A2 D238): Gui (ImGui backend and widgets), Viewer and Workbench (ex UI); the tools
+    # The development tools (M7.2 DA0228, M8 A2 DA0238): Gui (ImGui backend and widgets), Viewer and Workbench (ex UI); the tools
     # are composed by Mod.Layer. They use the engine only through DevTools.EngineAccess (in Viewer).
     "Artemis/6_DevTools/Gui": ("Artemis.DevTools.Gui.vcxproj", {"Common", "Services", "Engine.Render", "DevTools.Gui"},
                                {"Common", "Services", "Engine.Base", "Engine.Render"}),
@@ -70,7 +70,7 @@ COMPONENTS = {
                                      DEVTOOLS_REFERENCES | {"DevTools.Gui", "DevTools.Viewer"}),
 }
 
-# The pure projects of M5b (D198): what was the Domain after Blam.Runtime. None of them touches the process, the wiring or a layer above.
+# The pure projects of M5b (DA0198): what was the Domain after Blam.Runtime. None of them touches the process, the wiring or a layer above.
 PURE_PROJECTS = ("Artemis/1_Shared/Contract", "Artemis/3_Domain/Perception", "Artemis/3_Domain/Views", "Artemis/4_Bridge/Codec", "Artemis/3_Domain/Control")
 NOT_PURE_ROOTS = {"Services", "Bridge.Transport", "Mod", "DevTools.Gui", "DevTools.Viewer", "DevTools.Workbench"} | ENGINE
 NOT_PURE_WORDS = ("windows.h", "MinHook", "reinterpret_cast", "OnCleanup(", "OnEngineInitialized(", "OnUnhook(")
@@ -83,7 +83,7 @@ LAYERS = (("Perception", "Artemis/3_Domain/Perception/Perception.Layer.ixx",
             "Views::Layer& egocentric")))
 TICK_DETOURS = ("ExecuteGameFrameDetour", "SimulationTicksDetour")
 
-# The interpretation of the live objects (02 sec. 3.2): a project since M5a (D189), it reads only the Snapshot (D184).
+# The interpretation of the live objects (02 sec. 3.2): a project since M5a (DA0189), it reads only the Snapshot (DA0184).
 RUNTIME = "Artemis/2_Blam/Runtime"
 
 # The three locators of the engine tables (Engine.Capture).
@@ -94,7 +94,7 @@ CAPTURE_HOOK = "Artemis/5_Engine/Capture/Hook/"
 # the development tools (future DevTools) and the tests (02 sec. 3.5, contract of Blam.Map).
 MAP_IMPORTERS = ("Artemis/8_Mod/Mod/Mod.Layer.ixx", "Artemis/8_Mod/Mod/Mod.Layer.cpp", "Artemis/8_Mod/Mod/Thread/", "Artemis/6_DevTools/", "Artemis/7_Tests/Tests/")
 
-# Group queries of the old TagResolverService that nobody called (removed in M3, D180).
+# Group queries of the old TagResolverService that nobody called (removed in M3, DA0180).
 REMOVED_NAMES = ("HasBipd", "HasBloc", "HasCtrl", "HasEqip", "HasMach", "HasProj", "HasScen", "HasVehi", "HasWeap")
 
 IMPORT = re.compile(r"^\s*(?:export\s+)?import\s+([A-Za-z_][\w.]*)\s*;", re.MULTILINE)
@@ -256,7 +256,7 @@ def test_tables_hold_no_process_address():
 
 
 def test_dev_screens_do_not_read_the_tables_of_the_process():
-    # The object and player table screens (they took the address from the snapshot) were removed in U.4 (D295): none comes back.
+    # The object and player table screens (they took the address from the snapshot) were removed in U.4 (DA0295): none comes back.
     for folder in ("ObjectTable", "PlayerTable"):
         assert not Tracked(f"Artemis/6_DevTools/Workbench/{folder}"), folder
 
@@ -309,14 +309,14 @@ def test_the_domain_does_not_read_the_game():
 def test_the_tick_is_copied_on_the_game_thread_before_the_oracle_and_the_ai_thread_never_reads_memory():
     ai = Read("Artemis/8_Mod/Mod/Thread/System/AI/AIThread.cpp")
     assert "m_CaptureService" not in ai and "MemoryReaderService" not in ai
-    # D305: the producer reads the clock, copies, and only then queues; the hook runs the oracle after the producer.
+    # DA0305: the producer reads the clock, copies, and only then queues; the hook runs the oracle after the producer.
     producer = Read("Artemis/8_Mod/Mod/Port/System/TickProducerAdapter.cpp")
     assert producer.index("CaptureClock(") < producer.index("m_CaptureService.Capture()") < producer.index("m_TickQueue.Push(")
     frame = Read("Artemis/5_Engine/Capture/Hook/ExecuteGameFrameDetour.cpp")
     assert frame.index("this->ProduceTick()") < frame.index("m_OracleService.Run()")
 
 
-# ---- M5b: Perception, Views, Bridge.Codec and Contract (D198-D201)
+# ---- M5b: Perception, Views, Bridge.Codec and Contract (DA0198-DD0201)
 
 def test_old_domain_folder_is_gone():
     assert Tracked("Artemis/Core/Domain") == []
@@ -415,9 +415,9 @@ def test_the_bridge_layout_has_the_flags_the_stands_and_the_round_of_b4h():
     assert "k_BridgeMaxObjectives{ 8 }" in contract and "k_MaxTeams == 8" in contract
 
 
-# --- M5c (D202-D207) ------------------------------------------------------------------------------------------------------------
+# --- M5c (DA0202-DA0207) ------------------------------------------------------------------------------------------------------------
 
-# Calls that run one step of the tick: only PipelineService.Run does it (D205).
+# Calls that run one step of the tick: only PipelineService.Run does it (DA0205).
 PIPELINE_STEP = re.compile(r"\.m_\w+Service\.(?:Update\w*|Assemble)\(")
 SNAPSHOT_CODEC = "Artemis/2_Blam/Layout/Snapshot/System/Blam.Layout.Snapshot.System"
 DUMP_CODEC = "Artemis/4_Bridge/Codec/Dump/"
@@ -467,7 +467,7 @@ def test_the_order_of_the_tick_lives_in_the_pipeline_service():
     tests = Read("Artemis/7_Tests/Tests/Perception/PipelineTests.cpp")
     assert not PIPELINE_STEP.search(tests), PIPELINE_STEP.search(tests).group(0)
     assert "m_PipelineService.Run(" in tests
-    # Every service call of Run and RunLight (26 before F4.1, 27 with the Views of the agents, 25 once F4.2 part B removed the Self and Raycast calls, 26 with the light path: LightObjectService, LightGameService and FlagPassService, 27 with the LightPlayerService of the pose sample, D432).
+    # Every service call of Run and RunLight (26 before F4.1, 27 with the Views of the agents, 25 once F4.2 part B removed the Self and Raycast calls, 26 with the light path: LightObjectService, LightGameService and FlagPassService, 27 with the LightPlayerService of the pose sample, DA0432).
     assert len(PIPELINE_STEP.findall(Read(PIPELINE_SERVICE + ".cpp"))) == 27
 
 
@@ -480,7 +480,7 @@ def test_the_tdump_format_lives_in_bridge_codec_not_in_the_ui():
         assert "DevTools::Workbench::TickDump::Type::TickRecordHeader" not in Read(path), path
 
 
-# ---- M6a: Control as a project (D210-D215)
+# ---- M6a: Control as a project (DA0210-DA0215)
 
 INPUT_TYPE = "Artemis/5_Engine/Control/Input/Type/Engine.Control.Input.Type.ixx"
 SIMULATION_TYPE = "Artemis/5_Engine/Control/Simulation/Type/Engine.Control.Simulation.Type.ixx"
@@ -549,7 +549,7 @@ def test_control_does_not_touch_the_process_the_wiring_or_the_clock():
             assert word not in text, f"{path}: {word}"
 
 
-# ---- M6b: Bridge.Transport as a project and the ports between the engine and the bridge (D215, D217)
+# ---- M6b: Bridge.Transport as a project and the ports between the engine and the bridge (DA0215, DA0217)
 
 TRANSPORT = "Artemis/4_Bridge/Transport"
 PLATFORM = "Artemis/8_Mod/Mod/Port"
@@ -606,7 +606,7 @@ def test_the_ports_declare_exactly_their_methods():
     assert set(VIRTUAL_METHOD.findall(source)) == {"Prepare"}
 
 
-# ---- M6c.1: the old input is retired (L.1, D220) and the match and window modules leave Lifecycle and Input (D219)
+# ---- M6c.1: the old input is retired (L.1, DA0220) and the match and window modules leave Lifecycle and Input (DA0219)
 
 REMOVED_INPUT_NAMES = ("GetButtonState", "InputStore", "MouseDeltaStore", "InputAction", "SetAIControlActive", "InjectMouseDelta",
                        "SetActionRequested", "AdvanceInputTick", "InputThread", "IsAIControlActive", "ConsumePendingDelta",
@@ -675,7 +675,7 @@ def test_the_match_window_and_input_modules_import_in_one_direction():
         assert not [n for n in Imports(path) if n.startswith("Engine.Control.Input.")], path
 
 
-# ---- M6c.2: the engine in five projects (D216, D217, D221)
+# ---- M6c.2: the engine in five projects (DA0216, DA0217, DA0221)
 
 ENGINE_PLATFORM = {
     "Artemis/5_Engine/Base": {"Action", "Hook", "Memory", "Host", "Lifecycle", "Preset", "MapVariant", "MatchSetup", "Pov", "Audio", "Puppet"},
@@ -736,15 +736,15 @@ def test_the_dll_does_not_list_the_sources_of_the_engine_projects():
     assert not [p for p in listed if "/" in p and p.split("/")[0] not in ("Port", "Pose", "Thread", "Proxy")]
 
 
-# ---- M7.1: tick observers, the scene apart from the pipeline, the Gui without Domain, EngineAccess (D222-D227)
+# ---- M7.1: tick observers, the scene apart from the pipeline, the Gui without Domain, EngineAccess (DA0222-DA0227)
 
 DEVTOOLS = "Artemis/6_DevTools"
 DEVTOOLS_ROOTS = {"DevTools.Gui", "DevTools.Viewer", "DevTools.Workbench"}
 PURE_ROOTS = {"Blam.Map", "Blam.MapModel", "Blam.Layout", "Blam.Runtime", "Perception", "Views", "Bridge.Codec", "Contract", "Control"}
 # Systems of the pure components that the tools read because they are pure functions over published data. Views.View.System: the Viewer
 # finds the View it watches and draws from it (FindObservedView, RaycastsOf, ViewPositionOf, AimDirectionOf), so it computes nothing itself.
-# Blam.MapModel.World.System: the oracle casts our rays with the pure raycaster to compare them with the engine (R3, D272).
-# Views.Oracle.System: the oracle screen shows the pure comparison of the rays and its report (R3, D272, documented in the Views contract).
+# Blam.MapModel.World.System: the oracle casts our rays with the pure raycaster to compare them with the engine (R3, DA0272).
+# Views.Oracle.System: the oracle screen shows the pure comparison of the rays and its report (R3, DA0272, documented in the Views contract).
 # Control.Client.System: the Bench reads the AgentInput files of a scenario (ParseAgentInputLine, AreTickRangesOverlapping), pure functions over text.
 DEVTOOLS_PURE_SYSTEMS = {"Bridge.Codec.Dump.System", "Bridge.Codec.Flat.System", "Blam.Layout.Snapshot.System", "Perception.Collidable.System",
                          "Blam.MapModel.Definitions.Reflect", "Views.View.System", "Control.Client.System", "Views.Oracle.System", "Blam.MapModel.World.System",
@@ -828,7 +828,7 @@ def test_only_the_wiring_and_the_devtools_import_the_development_tools():
         assert not ImportRoots(path) & DEVTOOLS_ROOTS, path
 
 
-# ---- M7.2: the development tools in a project (D228)
+# ---- M7.2: the development tools in a project (DA0228)
 
 
 def test_the_dll_keeps_only_the_wiring_the_runtime_and_the_platform_port():
@@ -851,7 +851,7 @@ def test_the_dll_references_the_devtools_project_and_the_tests_do_not():
     assert not [p for p in listed if p.startswith(("Gui/", "UI/", "Viewer/", "DevTools/"))]
 
 
-# ---- M8 A: the solution folders mirrored on disk, in the order of the dependencies (D229-D231)
+# ---- M8 A: the solution folders mirrored on disk, in the order of the dependencies (DA0229-DA0231)
 
 
 SLNX_PROJECT = re.compile(r'<Project\s+Path="([^"]+)"')
@@ -884,7 +884,7 @@ def test_the_order_of_the_solution_is_an_order_of_the_dependencies():
             assert position[target] < position[name], f"{name} references {target}, shown below it"
 
 
-# ---- M8 C: one Layer per project (D234, D239-D246)
+# ---- M8 C: one Layer per project (DA0234, DA0239-DA0246)
 
 def test_perception_has_one_layer():
     layers = [p for p in Sources("Artemis/3_Domain/Perception") if p.endswith(".Layer.ixx")]
@@ -1003,7 +1003,7 @@ def test_the_lifecycle_wiring_keeps_its_order():
         "PresentDetour.Uninstall", "ResizeBuffersDetour.Uninstall", "Shutdown"]
 
 
-# ---- M8 C.3: one root Layer for the DLL (D244)
+# ---- M8 C.3: one root Layer for the DLL (DA0244)
 
 MOD = "Artemis/8_Mod/Mod"
 MOD_MEMBER = re.compile(r"^\s+[\w:<>]+\s+(m_\w+)\s*\{", re.MULTILINE)
@@ -1047,7 +1047,7 @@ def test_every_stateful_project_has_one_layer(project):
     else:
         assert not layers, layers
 
-# Public contracts (M8 D, D235, D248): every project has a CONTRACT.md next to its .vcxproj. Its "Public interface" section names, in
+# Public contracts (M8 D, DA0235, DA0248): every project has a CONTRACT.md next to its .vcxproj. Its "Public interface" section names, in
 # backticks, the modules other projects may import. A listed module must exist, and no project imports a module of another one that is
 # not listed. The tests (Artemis.Tests) may import internal modules.
 CONTRACT_SECTIONS = ("Responsibility", "Does not", "Input and output", "Public interface", "Depends on", "State between ticks", "Threads",

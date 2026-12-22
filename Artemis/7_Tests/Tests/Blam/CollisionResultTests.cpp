@@ -4,7 +4,7 @@ import Common.Engine.Type;
 import Blam.Layout.Collision.Type;
 import std;
 
-// What the raycast oracle (R3, D272) reads from the engine: the flags it passes to collision_test_vector and the 0x70 bytes it gets back.
+// What the raycast oracle (R3, DA0272) reads from the engine: the flags it passes to collision_test_vector and the 0x70 bytes it gets back.
 
 namespace
 {

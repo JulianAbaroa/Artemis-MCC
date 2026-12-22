@@ -30,7 +30,7 @@ export namespace Engine::Base::MatchSetup::Type
     // (k_MaxPlayers) is the limit that binds first. Here and not in Engine.Control because the setup checks it before any match runs.
     inline constexpr std::size_t k_MaxBots{ (k_MaxMachines - 1) * k_MaxPlayersPerMachine };
 
-    // The bots a match should have (D284): how many on each team, and how many more on the team of the local player 0, which is
+    // The bots a match should have (DA0284): how many on each team, and how many more on the team of the local player 0, which is
     // resolved when the roster is applied. The local players are not part of it.
     struct Roster
     {
@@ -48,7 +48,7 @@ export namespace Engine::Base::MatchSetup::Type
         Ui,
     };
 
-    // What a match gets in one step (D286): the gametype preset, the map variant and the bots, with their values already resolved from
+    // What a match gets in one step (DA0286): the gametype preset, the map variant and the bots, with their values already resolved from
     // names by the thread that asks. A field that is not set means no change.
     struct MatchSetup
     {
@@ -57,12 +57,12 @@ export namespace Engine::Base::MatchSetup::Type
         // A null map variant asks for the one the match loaded with.
         std::optional<std::shared_ptr<const ActiveMapVariant>> Map{};
         std::optional<Roster> Bots{};
-        // Apply the roster on the next frame of a running match instead of at the next round break (U.1, D289). It carries only the roster:
+        // Apply the roster on the next frame of a running match instead of at the next round break (U.1, DA0289). It carries only the roster:
         // a request with a preset or a map variant is rejected whole, because those are only written at a start or a break.
         bool IsImmediate{ false };
     };
 
-    // What became of the last setup request (D286).
+    // What became of the last setup request (DA0286).
     enum class MatchSetupOutcome : std::uint8_t
     {
         // No request yet.

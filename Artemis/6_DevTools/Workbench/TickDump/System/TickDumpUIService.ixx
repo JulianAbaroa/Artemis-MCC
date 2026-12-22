@@ -12,10 +12,10 @@ import std;
 
 export namespace DevTools::Workbench::TickDump::System
 {
-    // Records every tick to a .tdump file (D151) and a .sdump file with the same name (D202): the BridgeTick that Bridge.Codec.Flat builds,
+    // Records every tick to a .tdump file (DA0151) and a .sdump file with the same name (DA0202): the BridgeTick that Bridge.Codec.Flat builds,
     // written by the dump thread with the layout of Bridge.xml embedded and the entities as a delta, and the Snapshot the tick was
     // built from, as a delta of bytes. Tools/tickdump.py reads the .tdump and the tests replay the .sdump.
-    // note: Development tool (D72) outside the Domain pipeline. The AI thread only pushes a pointer to the immutable Tick, the dump
+    // note: Development tool (DA0072) outside the Domain pipeline. The AI thread only pushes a pointer to the immutable Tick, the dump
     // thread flattens and writes, and the render thread draws the panel.
     class TickDumpUIService
     {
@@ -50,7 +50,7 @@ export namespace DevTools::Workbench::TickDump::System
         // param isFirstAfterLoad: The tick is the first one that ran after the map loaded.
         // param isViewerActive: The viewer camera was active in the tick.
         // note: Waits while the queue is full. The game waits for the read up to its read timeout, after which the ticks it runs
-        // count as dropped in the next record and in the footer (D151).
+        // count as dropped in the next record and in the footer (DA0151).
         auto Push(std::shared_ptr<const Tick> tick, std::shared_ptr<const Snapshot> snapshot, std::uint64_t generation,
             std::uint64_t droppedBefore, bool isFirstAfterLoad, bool isViewerActive) -> void;
 

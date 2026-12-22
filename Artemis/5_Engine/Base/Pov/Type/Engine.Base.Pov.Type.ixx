@@ -10,7 +10,7 @@ namespace
 
 export namespace Engine::Base::Pov::Type
 {
-    // The first local player (VW.9a, D340): the output user (view) whose player the POV changes and the input user whose player is the local one.
+    // The first local player (VW.9a, DA0340): the output user (view) whose player the POV changes and the input user whose player is the local one.
     inline constexpr std::uint32_t k_PovUser{ 0 };
 
     // A request older than this is no request. The Viewer asks for it at every Present, so an older one means nobody asks any more (the Viewer
@@ -60,7 +60,7 @@ export namespace Engine::Base::Pov::Type
         // Calls made to show the requested player again after the engine changed the view on its own, since the request began.
         std::uint32_t Reasserts{};
 
-        // Loadout acknowledgements written for the watched player since the request began (VW.9a.x, D345).
+        // Loadout acknowledgements written for the watched player since the request began (VW.9a.x, DA0345).
         std::uint32_t LoadoutAcks{};
 
         // Faults caught around the engine function since it was found (Install starts the count over).

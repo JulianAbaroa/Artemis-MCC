@@ -1,6 +1,6 @@
 """
 timeline.py
-The timeline of each decision in the lockstep (P.3 C, D373): the QPC marks of the tick t (header of the bridge), the marks Python takes while it
+The timeline of each decision in the lockstep (P.3 C, DA0373): the QPC marks of the tick t (header of the bridge), the marks Python takes while it
 reads and answers it, and the Need block of the later tick that says when the game reached t + d and whether it waited. Pure functions, no
 Windows and no bridge: CtfEnv with timing keeps the raw marks and env_check --timing prints the table.
 """

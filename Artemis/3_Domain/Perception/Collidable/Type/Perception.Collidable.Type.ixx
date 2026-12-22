@@ -39,7 +39,7 @@ export namespace Perception::Collidable::Type
         std::array<float, 12> Transform{};
     };
 
-    // Everything the parts of one object are built from (D299): the fields of its row that place it, its valid bone matrices, the bytes
+    // Everything the parts of one object are built from (DA0299): the fields of its row that place it, its valid bone matrices, the bytes
     // of its region block and the collision model and region states its tag resolves to.
     // note: Equal keys give equal parts, so whoever keeps parts keeps the key next to them. Equality is by bytes, a float that changes
     // its sign or becomes a NaN is a different key. The row fields are the position (BoundingCenter), forward and up that CollectRigid

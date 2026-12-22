@@ -18,7 +18,7 @@ export namespace Blam::Layout::Snapshot::Type
     // note: It is the value of Blam::MapModel::Definitions::Type::Object::ObjectKind::Weapon, which this project cannot import (a test checks it).
     inline constexpr std::uint8_t k_LightKindId{ 0x02 };
 
-    // Levels of nesting of the chain of children the pose of a tick follows below a biped (D432). The capture keeps the siblings still to visit of each level,
+    // Levels of nesting of the chain of children the pose of a tick follows below a biped (DA0432). The capture keeps the siblings still to visit of each level,
     // and BuildPoseFrame stops at the same depth, so a chain deeper than this (the engine has none) is cut in both.
     inline constexpr std::size_t k_PoseChainDepth{ 64 };
 
@@ -35,7 +35,7 @@ export namespace Blam::Layout::Snapshot::Type
         // ticks the pipeline does not run. The full pipeline never runs on one.
         bool IsLight{};
 
-        // A light snapshot of a pose sample tick (D432): besides the light content it holds the region PlayerArray and the objects of the live player
+        // A light snapshot of a pose sample tick (DA0432): besides the light content it holds the region PlayerArray and the objects of the live player
         // bipeds, their parent and the chain of their children, so the pose frame of the tick can be built from it.
         bool IsPoseSample{};
 

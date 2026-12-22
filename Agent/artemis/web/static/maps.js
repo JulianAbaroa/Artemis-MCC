@@ -1,4 +1,4 @@
-// Maps tab (LS.3, D291): the catalog of the training maps (Data/Training/Maps.json) and the recorded configs that are not in it yet.
+// Maps tab (LS.3, DA0291): the catalog of the training maps (Data/Training/Maps.json) and the recorded configs that are not in it yet.
 import { api, bench, h, notify, registerTab, run } from "/static/core.js";
 
 const STAGES = ["First", "Final"];

@@ -6,7 +6,7 @@ import std;
 
 export namespace Blam::Runtime::Theater::System
 {
-    // Reads a .gidx (D430) as Agent/artemis/theater/index.py writes it.
+    // Reads a .gidx (DA0430) as Agent/artemis/theater/index.py writes it.
     // return: The entries, or in Reason why the text is not one (the line and what is wrong) and no entries: a first line that is not #gidx of
     // k_IndexVersion, a second line that is not k_IndexColumns, a line with fewer fields or a field that is not its number (decimal, the player
     // hexadecimal with or without 0x, the flags 0 or 1). Fields after the last column are ignored, and lines may end in CR LF.

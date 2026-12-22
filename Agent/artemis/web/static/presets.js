@@ -1,4 +1,4 @@
-// Presets tab (LS.3, D291): edits the XML presets of Data/Presets: own values against the ones inherited from the chain of bases.
+// Presets tab (LS.3, DA0291): edits the XML presets of Data/Presets: own values against the ones inherited from the chain of bases.
 import { api, h, notify, registerTab, run } from "/static/core.js";
 
 const NAME = /^[a-z0-9_]{1,31}$/;

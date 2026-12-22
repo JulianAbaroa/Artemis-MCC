@@ -12,7 +12,7 @@ import std;
 export namespace Engine::Capture::Oracle::System
 {
     // Traces the rays of the raycast oracle with the engine function the bullets use, so the dev tools can compare them with the rays of
-    // Artemis and measure what a ray costs the engine (R3, D272).
+    // Artemis and measure what a ray costs the engine (R3, DA0272).
     // note: Game thread only, at a tick boundary: ExecuteGameFrameDetour calls Run right after the AI thread finished reading the tick, when
     // the game thread is between two ticks and runs nothing of the engine. The engine function reads the game state and writes the
     // scratch of the thread context of the caller, which is the one of the game thread, so no pool slot is shared with another thread.

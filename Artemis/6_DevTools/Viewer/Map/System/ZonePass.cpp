@@ -55,7 +55,7 @@ namespace DevTools::Viewer::Map::System
                 zone, palette.ColorOf(handle));
         };
 
-        // note: Every zone, teleporters included, comes from the ZoneDetails. The pose is the WorldOrigin of its entity (D88).
+        // note: Every zone, teleporters included, comes from the ZoneDetails. The pose is the WorldOrigin of its entity (DA0088).
         for (const auto& [handle, zone] : *tick->ZoneDetails)
         {
             const auto* entity = tick->Entities->Find(handle);

@@ -1,8 +1,8 @@
 """
 ctf.py
-Environment of stage 0 of the curriculum (D115, D146, Diseno/14): every agent alone against the enemy flag, take it and bring it to
+Environment of stage 0 of the curriculum (DA0115, DA0146, Diseno/14): every agent alone against the enemy flag, take it and bring it to
 its own flag stand. Parallel multi-agent API in the style of PettingZoo without the package: dicts keyed by agent (the full player
-handle, D40). One step = one decision of the bridge (N ticks, Lockstep). The policy sees only its View and the Match (F4.9, D317):
+handle, DA0040). One step = one decision of the bridge (N ticks, Lockstep). The policy sees only its View and the Match (F4.9, DA0317):
 ObserveBatch is a pure function of the Views of all the agents (the rows of published.views, in world coordinates), the Match and the last
 actions, one numpy pass for the N agents of a tick (P.3); Observe is its one-row wrapper; the critic (Q68), when it is separated, reads Players, Objectives and Entities.
 
@@ -11,11 +11,11 @@ no deduction here), Flags[0], the flag of the own team (State and the origin of 
 Position, the carrier's when carried). A flag row that is all zero is a side without flag. What is not observation (who the agents are,
 whether the round started, the end of the match, the events and the rewards) is read from the omniscient tick: it is the management of
 the environment, not information of the agent. The rewards read the FlagTaken and FlagCaptured events Artemis generates, whose cause is
-the carrier. The clock and the score of the round come from the Match of the tick (P.6, D255): the environment measures no time of its own.
-The observation v1 is [22 of state | 7 of View.Interaction.Kind (one-hot, D372) | one-hot of the last action] (the entries are listed in ObserveBatch).
-The v2 (RT1b, D396, D392, D386, D394) keeps those columns, changes the meaning of the ones that hold the vector and the distance to the enemy flag and to the own
+the carrier. The clock and the score of the round come from the Match of the tick (P.6, DA0255): the environment measures no time of its own.
+The observation v1 is [22 of state | 7 of View.Interaction.Kind (one-hot, DA0372) | one-hot of the last action] (the entries are listed in ObserveBatch).
+The v2 (RT1b, DA0396, DA0392, DA0386, DA0394) keeps those columns, changes the meaning of the ones that hold the vector and the distance to the enemy flag and to the own
 stand (unit direction and tanh of the distance), and adds at the end the 16 rays, the own flag, the enemy stand and the role. CtfConfig.obs_version chooses (default 2). An episode that crosses to
-another match (a new match_id or a lower GameTick with no RoundEnd / GameOver) ends truncated (D372, P.3).
+another match (a new match_id or a lower GameTick with no RoundEnd / GameOver) ends truncated (DA0372, P.3).
 """
 import logging
 import math
@@ -34,11 +34,11 @@ from ..semantic import Event, FlagState
 from ..timeline import need_marks, tick_marks
 
 METERS = 50.0
-# Observation v2 (D396): the distances to the targets are tanh(d / DISTANCE_SCALE), in world units. M.1 at ~10 wu gives 0.58, B6 at 34 wu 0.98.
+# Observation v2 (DA0396): the distances to the targets are tanh(d / DISTANCE_SCALE), in world units. M.1 at ~10 wu gives 0.58, B6 at 34 wu 0.98.
 # METERS stays for v1 and for the potential phi.
 DISTANCE_SCALE = 15.0
 
-# Input profiles (D365, Diseno/22 5.3): the controls the policy may use. The others stay on "nothing" and are not in the action space.
+# Input profiles (DA0365, Diseno/22 5.3): the controls the policy may use. The others stay on "nothing" and are not in the action space.
 PROFILES = {"keyboard": CONTROLS, "stage0": ("Jump", "Crouch", "Use")}
 # MultiDiscrete branches: forward, left, yaw delta, pitch delta, then one of the four states of CONTROL_STATES per control of the profile.
 MOVE_NVEC = (3, 3, 9, 5)
@@ -51,7 +51,7 @@ STATE_SIZE = 22
 CARRIES_AT = 6
 ENEMY_FLAG_AT = slice(7, 9)
 OWN_STAND_AT = slice(14, 16)
-# D372: after the state, one entry per BridgeInteractionKind (in the order of the generated enum: None, GrabWeapon, GrabArmorAbility,
+# DA0372: after the state, one entry per BridgeInteractionKind (in the order of the generated enum: None, GrabWeapon, GrabArmorAbility,
 # TakeHealthStation, EnterVehicle, Hijack, GrabObjective) = the one-hot of View.Interaction.Kind. Detail is not read.
 INTERACTION_KINDS = tuple(int(kind) for kind in BridgeInteractionKind)
 INTERACTION_SIZE = len(INTERACTION_KINDS)
@@ -73,7 +73,7 @@ OBS_V1, OBS_V2 = 1, 2
 OBS_VERSIONS = (OBS_V1, OBS_V2)
 # Tail of v2, after the one-hot of the last action, in this order: the rays (distance over range, 1.0 without hit, order of Rays.xml), the own flag
 # (unit direction 3, tanh of the distance, one-hot Home / Dropped / Carried by a rival), the enemy stand (unit direction 3, tanh of the distance)
-# and the role (D394, one-hot).
+# and the role (DA0394, one-hot).
 RAYS_SIZE, OWN_FLAG_SIZE, ENEMY_STAND_SIZE, ROLE_SIZE = RAY_COUNT, 7, 4, 3
 RAYS_OFFSET = 0
 OWN_FLAG_OFFSET = RAYS_OFFSET + RAYS_SIZE
@@ -82,9 +82,9 @@ ROLE_OFFSET = ENEMY_STAND_OFFSET + ENEMY_STAND_SIZE
 TAIL_SIZE = ROLE_OFFSET + ROLE_SIZE
 # The blocks of the Viewer perception layer (the View blocks of DevTools.Viewer.Options.Type k_ViewBlocks) that the v2 observation carries: Navigation (the
 # 14 rays of the body), Probes (the 2 probes), Objectives (the four arrows: 7-10, 14-17, the own flag and the enemy stand of the tail) and Interaction
-# (22-28), Vitality (the vitality and the shield, 4-5) and Velocity (the velocity of the body, 0-2). Names are the keys of the flags without the View prefix. A test compares this tuple with the C++ table: change both together (D405).
+# (22-28), Vitality (the vitality and the shield, 4-5) and Velocity (the velocity of the body, 0-2). Names are the keys of the flags without the View prefix. A test compares this tuple with the C++ table: change both together (DA0405).
 OBS_V2_VIEWER_BLOCKS = ("Navigation", "Probes", "Objectives", "Interaction", "Vitality", "Velocity")
-# Roles (D394): the one-hot of v2. The environment gives all its agents the same one (config), pusher in E0-E0c.
+# Roles (DA0394): the one-hot of v2. The environment gives all its agents the same one (config), pusher in E0-E0c.
 ROLE_PUSHER, ROLE_DEFENDER, ROLE_FREE = 0, 1, 2
 # Distances below this (world units) give a zero direction.
 MIN_DIRECTION_DISTANCE = 1e-3
@@ -127,7 +127,7 @@ class CtfConfig:
     sparse: bool = False
     max_seconds: float = 120.0
     # Cuts the round (truncated, like max_seconds) when every agent stayed stuck_seconds of game time inside a box of diagonal stuck_radius wu
-    # (StuckWatch, D497). 0 = off.
+    # (StuckWatch, DA0497). 0 = off.
     stuck_seconds: float = 0.0
     stuck_radius: float = 3.0
     shaping: float = 1.0
@@ -163,7 +163,7 @@ class AgentState:
         self.index = handle & 0xFFFF
         self.last_action = np.zeros(len(nvec), dtype=np.int64)
         self.phi = None
-        # BaseTeam of the flags whose take of this cycle is already paid (D393); a capture, return or reset of a flag removes it.
+        # BaseTeam of the flags whose take of this cycle is already paid (DA0393); a capture, return or reset of a flag removes it.
         self.paid_flags = set()
         # Head.Side (BaseTeam of the base the agent plays from) of the View of the last observation, None before the first.
         self.side = None
@@ -188,7 +188,7 @@ class CtfEnv:
             raise ValueError(f"unknown role {self.config.role!r}")
         self.obs_size = ObsSize(self.nvec, self.config.obs_version)
         self.setups = setups
-        # Weight of the distance shaping in the current round: the one of the list entry of the round, else config.shaping (D389).
+        # Weight of the distance shaping in the current round: the one of the list entry of the round, else config.shaping (DA0389).
         self.shaping = self.config.shaping
         # PathField of the map variant asked for this round (Data/Training/PathFields), None = straight distances; cache by config name.
         self.path_field = None
@@ -203,7 +203,7 @@ class CtfEnv:
         self.agents = []
         self.states = {}
         self.published = None
-        # P.3 B (D374): the Views of self.published stay in the shared buffer (read_tick_view). reread counts the ticks read again because
+        # P.3 B (DA0374): the Views of self.published stay in the shared buffer (read_tick_view). reread counts the ticks read again because
         # the buffer changed while the observation was built; its events wait here for the next step.
         self.reread = 0
         self._late_events = []
@@ -219,7 +219,7 @@ class CtfEnv:
         self._reference = None
         self.events = []
         # Handle of a flag -> its BaseTeam, from the Objectives of every tick the episode read (the engine recreates a flag, so its handle
-        # changes) and from the takes: the events of a flag name only its handle (D393).
+        # changes) and from the takes: the events of a flag name only its handle (DA0393).
         self._flag_base = {}
         self._rows = None
         # With config.timing: the ns of each phase of every decision (PHASES) and the ms from the publication of a tick to its answer.
@@ -317,7 +317,7 @@ class CtfEnv:
         return what
 
     def _local_team(self):
-        """Team of the local player 0 in the next tick (the passive rival, D287), to resolve the roster of a training list with."""
+        """Team of the local player 0 in the next tick (the passive rival, DA0287), to resolve the roster of a training list with."""
         published = self._next_tick()
         for player in published.players:
             if int(player["LocalIndex"]) == 0:
@@ -451,7 +451,7 @@ class CtfEnv:
         return others.pop() if len(others) == 1 else -1
 
     def _end_flag_cycle(self, handle):
-        """A flag was captured, returned or reset (D393): the next take of it pays again, for every agent. A handle the Objectives
+        """A flag was captured, returned or reset (DA0393): the next take of it pays again, for every agent. A handle the Objectives
         never showed (the engine recreated the flag inside one step) is not known: every flag rearms, which can pay one take more."""
         base = self._flag_base.get(handle)
         for state in self.states.values():
@@ -463,7 +463,7 @@ class CtfEnv:
     @property
     def clock(self):
         """(match_id, GameTick) of the last tick the episode saw, None before the first reset. After a reset it is the first tick of the
-        episode; when a match cuts the episode (D372) it stays at the last tick of the old match."""
+        episode; when a match cuts the episode (DA0372) it stays at the last tick of the old match."""
         return self._reference
 
     def _clock(self):
@@ -525,7 +525,7 @@ class CtfEnv:
                 if kind == Event.FlagCaptured and cause == handle:
                     rewards[handle] += c.capture_reward
                 elif kind == Event.FlagTaken and cause == handle:
-                    # Every take of the agent is reported in infos (PL.1); only the first of each cycle of that flag is paid (D393):
+                    # Every take of the agent is reported in infos (PL.1); only the first of each cycle of that flag is paid (DA0393):
                     # dropping and taking it again before it is captured, returned or reset neither pays nor costs.
                     flag = self._flag_base.setdefault(int(event["EffectObject"]), self._enemy_base(state))
                     if flag not in state.paid_flags:
@@ -538,7 +538,7 @@ class CtfEnv:
                 infos[handle]["events"].append(Event(kind).name)
         if is_round_over:
             self.is_waiting_round = True
-        # D372 (P.3): a match that ended under the episode without RoundEnd / GameOver (another match_id, or the clock went back) cuts it
+        # DA0372 (P.3): a match that ended under the episode without RoundEnd / GameOver (another match_id, or the clock went back) cuts it
         # truncated; reset() then waits for the round of the new match as after any end.
         self._reference = self._clock()
         is_new_match = (not is_round_over and reference is not None
@@ -607,7 +607,7 @@ class CtfEnv:
         no body, side or both flags). Also records Head.Side in state.side of the agents whose View is computed. The observations are rows
         of a single float32 array [N, obs_size] (views, not copies): the consumers read them and never write on them (ppo.py stacks them
         into a new array, env_check copies what it keeps); whoever must modify one copies it.
-        The Views are read in place from the shared buffer (D374): when the buffer changed under the read (Sequence / SequenceEnd), the tick is
+        The Views are read in place from the shared buffer (DA0374): when the buffer changed under the read (Sequence / SequenceEnd), the tick is
         read again and the observation redone with it (counted in reread). Nothing reads the Views of self.published after this returns."""
         for _ in range(MAX_REREADS):
             result = self._observe_published()
@@ -758,7 +758,7 @@ def ObserveBatch(views, match, last_actions, nvec, max_seconds, version=OBS_V1, 
     The Viewer draws the targets of the observation as arrows (C++ Views.View.System ObsTargetsOf): change both together.
     Entries of v1 (the list lives here): 0-2 velocity, 3 pitch, 4 vitality, 5 shield, 6 carries the flag, 7-9 and 10 vector and distance to the
     enemy flag, 11 / 12 it is home / dropped, 13 carries, 14-16 and 17 vector and distance to the own stand, 18 the own flag is home,
-    19 time left, 20 and 21 score left of the own and the enemy team, 22-28 the one-hot of View.Interaction.Kind (D372; order of
+    19 time left, 20 and 21 score left of the own and the enemy team, 22-28 the one-hot of View.Interaction.Kind (DA0372; order of
     BridgeInteractionKind: None, GrabWeapon, GrabArmorAbility, TakeHealthStation, EnterVehicle, Hijack, GrabObjective; all zero without
     View or body, none for a Kind outside the enum; Detail is not read), then the one-hot of the last action of each branch of nvec.
     Not computed View: only 19 and the last action. Computed without body: also 20-21. No side (Head.Side is NEUTRAL_TEAM): no flags
@@ -812,7 +812,7 @@ def ObserveBatch(views, match, last_actions, nvec, max_seconds, version=OBS_V1, 
     block[:, 6] = is_carrying
     # A team with no side (it owns no stand) sees no flags: 7-18 stay zero. HasFlag says whether the flag exists in this tick (State 0 is
     # Home, a row without flag looks Home): the flag entries stay zero without it. The stand is there whenever the side has one, even
-    # while the engine recreates the flag (D370). Without both the enemy flag and the own stand there is no potential.
+    # while the engine recreates the flag (DA0370). Without both the enemy flag and the own stand there is no potential.
     is_sided = body[:, SIDE_BYTE] != NEUTRAL_TEAM
     stand, flag = floats[:, OWN_STAND_FLOATS:OWN_STAND_FLOATS + 3], floats[:, ENEMY_FLAG_FLOATS:ENEMY_FLAG_FLOATS + 3]
     to_flag, to_stand = flag - position, stand - position
@@ -821,7 +821,7 @@ def ObserveBatch(views, match, last_actions, nvec, max_seconds, version=OBS_V1, 
     has_stand = is_sided & (stand != 0.0).any(axis=1)
     state = body[:, ENEMY_STATE_BYTE]
     if is_v2:
-        # D396: unit direction and tanh of the distance, same entries.
+        # DA0396: unit direction and tanh of the distance, same entries.
         flag_vector, flag_scaled = Unit(Rotate(to_flag, cos, sin), flag_distance), np.tanh(flag_distance / DISTANCE_SCALE)
         stand_vector, stand_scaled = Unit(Rotate(to_stand, cos, sin), stand_distance), np.tanh(stand_distance / DISTANCE_SCALE)
     else:

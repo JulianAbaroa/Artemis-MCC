@@ -323,7 +323,7 @@ namespace DevTools::Viewer::Director::System
         // note: Z is up and yaw zero goes along +X with +Y to the left, so turning the forward by a positive azimuth takes it to the left.
         const Vec3 toCamera{ forward.X * std::cos(azimuth) - forward.Y * std::sin(azimuth), forward.X * std::sin(azimuth) + forward.Y * std::cos(azimuth), 0.0f };
 
-        // With a second subject the pivot is the middle point and the camera backs off as they spread apart (D419).
+        // With a second subject the pivot is the middle point and the camera backs off as they spread apart (DA0419).
         const Vec3 pivot{ second ? VecMath::Scale(VecMath::Add(subject.Eye, *second), 0.5f) : subject.Eye };
         const float distance{ second ? (std::max)(shot.FollowDistance, (std::min)(shot.FollowDistance + VecMath::Distance(subject.Eye, *second) * k_FollowLineSpread, k_FollowMaxDistance))
             : shot.FollowDistance };

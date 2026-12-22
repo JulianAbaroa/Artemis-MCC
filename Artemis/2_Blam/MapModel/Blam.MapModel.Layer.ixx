@@ -14,7 +14,7 @@ export namespace Blam::MapModel
 {
     // Resolves the static data of the map: the definitions of its tags, the world built from them
     // (links, region states and the raycast hierarchy), and the vitality layouts of its models. Also resolves tag handles.
-    // note: Pure: the owner connects the lifecycle (D178).
+    // note: Pure: the owner connects the lifecycle (DA0178).
     class Layer
     {
     private:

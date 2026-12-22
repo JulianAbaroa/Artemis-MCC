@@ -10,7 +10,7 @@ namespace
 
 export namespace Perception::Details::Type
 {
-    // Who fired a projectile and what it is stuck to, of one live object of Kind Projectile (D254).
+    // Who fired a projectile and what it is stuck to, of one live object of Kind Projectile (DA0254).
     // note: The pose and the team are in Entities. Every id is a handle, k_NoHandle when there is none.
     struct ProjectileDetail
     {

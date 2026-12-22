@@ -25,8 +25,8 @@ export namespace Engine::Control::Simulation::System
     // Adds bots to the match: each one is a player of a machine that only Artemis knows, created like a player that joins in progress
     // (A9 M5b). Also publishes the machines and players of the engine every tick (A9 M5a).
     // note: The simulation sees a bot as a remote player: no view, no local input. Its action of each tick comes from the overrides of
-    // the PlayerAction hook (D109). The bots skip the session and the simulation queue, so the film does not have them (A9 sec. 13.4).
-    // It is also the bots port of MatchSetupService (D286): the setup service decides when a roster is applied, this one how.
+    // the PlayerAction hook (DA0109). The bots skip the session and the simulation queue, so the film does not have them (A9 sec. 13.4).
+    // It is also the bots port of MatchSetupService (DA0286): the setup service decides when a roster is applied, this one how.
     class BotService : public ::Control::Action::System::UnitRules, public Engine::Base::MatchSetup::System::RosterPort
     {
     private:
@@ -75,7 +75,7 @@ export namespace Engine::Control::Simulation::System
         auto GetUnitActionSlot(std::uintptr_t threadContext, std::size_t playerIndex) const -> std::optional<std::uint8_t>;
 
         // Writes the interaction of the player with the engine functions that build it for a local player (0x4f280), so every agent,
-        // local or bot, gets the interaction of the engine at every tick (A9 M5d, D118).
+        // local or bot, gets the interaction of the engine at every tick (A9 M5d, DA0118).
         // param interaction: k_InteractionRecordCount records (the interaction of the action of the player).
         // return: False if the functions were not found or the player is gone. The interaction is then left as it was.
         // note: Game thread only. The interaction comes from the unit (its position and its weapon), not from a view. Without a unit
@@ -89,7 +89,7 @@ export namespace Engine::Control::Simulation::System
         auto GetPlayerHandle(std::uintptr_t threadContext, std::size_t playerIndex) const -> std::optional<std::uint32_t>;
 
         // return: The handle (with salt) of the Artemis bot in each player slot, 0xFFFFFFFF where the slot has none (a human or a free slot).
-        // note: Game thread only. The possession only takes a bot of this list (VW.9c.2 B, D352: never a human).
+        // note: Game thread only. The possession only takes a bot of this list (VW.9c.2 B, DA0352: never a human).
         auto GetBotPlayerHandles(std::uintptr_t threadContext) const -> std::array<std::uint32_t, k_MaxActionPlayers>;
 
         // return: The client state of the unit of the player, or nullopt if the player is gone or has no live unit.
@@ -97,22 +97,22 @@ export namespace Engine::Control::Simulation::System
         auto GetUnitClientState(std::uintptr_t threadContext, std::size_t playerIndex) const -> std::optional<UnitClientState>;
 
         // return: The slot the engine picks when the player switches weapon (0x48b618 from the slot in the state, as a local client
-        // asks for it), or nullopt if it has no other weapon, sits in a seat or the functions were not found (D120).
+        // asks for it), or nullopt if it has no other weapon, sits in a seat or the functions were not found (DA0120).
         // note: Game thread only. A local client only switches in a seat whose tag allows it (seat flag bit 5, 0x61a38). That flag is
-        // not read yet, so a seated unit never asks (v1 has no vehicles, D115).
+        // not read yet, so a seated unit never asks (v1 has no vehicles, DA0115).
         auto GetNextWeaponSlot(const UnitClientState& state) const -> std::optional<std::int8_t> override;
 
-        // return: The next grenade type with grenades left (0x48b58c), or nullopt if there is no other one (D120).
+        // return: The next grenade type with grenades left (0x48b58c), or nullopt if there is no other one (DA0120).
         // note: Game thread only.
         auto GetNextGrenadeType(const UnitClientState& state) const -> std::optional<std::int8_t> override;
 
         // return: The next zoom level of the weapon in the hands (0x485838, -1 = not zoomed), or nullopt if the unit cannot zoom
-        // now (0x4852a0) (D120).
+        // now (0x4852a0) (DA0120).
         // note: Game thread only.
         auto GetNextZoomLevel(const UnitClientState& state) const -> std::optional<std::int8_t> override;
         auto CanZoom(const UnitClientState& state) const -> bool override;
 
-        // return: What the client asks of the unit in the state (D356, VW.9c.2): every fact of UnitFact, resolved with the memory of the
+        // return: What the client asks of the unit in the state (DA0356, VW.9c.2): every fact of UnitFact, resolved with the memory of the
         // unit, its weapon, its parent and their tags and with the engine functions the decompiled 0x5df80 calls (see BuildUnitContext).
         // A fact whose function was not found or whose memory is not there stays outside UnitContext::Known.
         // note: Game thread only. The source carries the thread context.

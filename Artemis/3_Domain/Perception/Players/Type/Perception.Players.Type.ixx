@@ -23,7 +23,7 @@ namespace
 
 export namespace Perception::Players::Type
 {
-    // What a biped touches with its feet (D260).
+    // What a biped touches with its feet (DA0260).
     enum class GroundKind : std::uint8_t
     {
         Air = 0,
@@ -35,7 +35,7 @@ export namespace Perception::Players::Type
         Attached,
     };
 
-    // Weapons, armor ability, grenades and objective of a live player (D93).
+    // Weapons, armor ability, grenades and objective of a live player (DA0093).
     // note: Read from the unit of the biped (A2), except the objective, which only the player table has.
     struct Loadout
     {
@@ -65,7 +65,7 @@ export namespace Perception::Players::Type
         std::uint32_t Objective{ k_NoHandle };
     };
 
-    // State of the live biped of a player that its Entity does not have (D93).
+    // State of the live biped of a player that its Entity does not have (DA0093).
     // note: The pose, the velocities, the health (Entity.Vitality) and the vehicle (Binding Seated and BoundTo) are in the Entity of BipedHandle.
     struct Body
     {
@@ -90,7 +90,7 @@ export namespace Perception::Players::Type
         // Ticks since the last damage, or empty if the biped was never damaged.
         std::optional<std::uint32_t> TicksSinceDamage{};
 
-        // What the feet touch. A contact that cuts for 1 or 2 ticks between blocks keeps the last Ground (hysteresis, D260).
+        // What the feet touch. A contact that cuts for 1 or 2 ticks between blocks keeps the last Ground (hysteresis, DA0260).
         GroundKind Ground{ GroundKind::Air };
 
         // Whether the biped can jump or walk now: true with contact, false when attached, and false in the air after 3 ticks or after a jump.
@@ -113,7 +113,7 @@ export namespace Perception::Players::Type
         bool IsCrouching{};
     };
 
-    // What the players service remembers of one biped between ticks to resolve its ground (D260).
+    // What the players service remembers of one biped between ticks to resolve its ground (DA0260).
     struct GroundMemoryEntry
     {
         std::uint32_t AirborneTicks{};
@@ -137,8 +137,8 @@ export namespace Perception::Players::Type
         using unordered_map::unordered_map;
     };
 
-    // One player of the player table with its body and loadout (D19, D30, D93).
-    // note: IsAgent waits for the multi-view (B5 Views) and the seat for A11. The life of the biped is Entity.Vitality, there is no Body.Health (D257).
+    // One player of the player table with its body and loadout (DA0019, DA0030, DA0093).
+    // note: IsAgent waits for the multi-view (B5 Views) and the seat for A11. The life of the biped is Entity.Vitality, there is no Body.Health (DA0257).
     struct Player
     {
         std::uint32_t Handle{};
@@ -151,20 +151,20 @@ export namespace Perception::Players::Type
         // Local player (split-screen input user, 0 to 3), or empty when the player is not local (A9 M3).
         std::optional<std::uint8_t> LocalIndex{};
 
-        // From the player table only (D54).
+        // From the player table only (DA0054).
         ::Team Team{ ::Team::Neutral };
 
         // Current biped, alive or a corpse, or 0xFFFFFFFF without one.
         std::uint32_t BipedHandle{ k_NoHandle };
 
-        // Ticks left until the player respawns, 0 while alive or without wait. Valid without a Body (D258).
+        // Ticks left until the player respawns, 0 while alive or without wait. Valid without a Body (DA0258).
         std::uint32_t RespawnTicks{};
 
         // Traits the engine applies to the player in this tick, already composed with the carried objective, the powerups and the respawn
-        // traits (D262). Valid without a Body: the block exists for a dead player too.
+        // traits (DA0262). Valid without a Body: the block exists for a dead player too.
         PlayerTraits Traits{};
 
-        // Custom powerup the engine applies to the player in this tick and the ticks it has left counting this one (D263). None and 0
+        // Custom powerup the engine applies to the player in this tick and the ticks it has left counting this one (DA0263). None and 0
         // without a powerup. Valid without a Body: the engine clears the pickups when the unit is released.
         Common::Semantic::Type::Subtype::Powerup Powerup{};
         std::uint32_t PowerupTicks{};

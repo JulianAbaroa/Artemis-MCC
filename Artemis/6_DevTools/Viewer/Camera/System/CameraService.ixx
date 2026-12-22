@@ -9,11 +9,11 @@ import std;
 
 export namespace DevTools::Viewer::Camera::System
 {
-    // return: Whether the own camera of the engine must be on: the Viewer is active and its mode is Free (D399). Game mode or an inactive Viewer give
+    // return: Whether the own camera of the engine must be on: the Viewer is active and its mode is Free (DA0399). Game mode or an inactive Viewer give
     // the camera back to the game.
     auto DecideOwnCamera(bool isViewerActive, bool isFreeMode) -> bool;
 
-    // Camera of the viewer: the camera of the game (Game mode) or the own camera of the engine (Free mode, the debug director with its own input, D399).
+    // Camera of the viewer: the camera of the game (Game mode) or the own camera of the engine (Free mode, the debug director with its own input, DA0399).
     // The viewer only asks the game for a pose while the director plays a Fixed or Orbit shot. It builds the view and projection matrices on every update
     // and projects between the world and the screen.
     class CameraService
@@ -38,7 +38,7 @@ export namespace DevTools::Viewer::Camera::System
         CameraService(const CameraService&) = delete;
         auto operator=(const CameraService&) -> CameraService& = delete;
 
-        // Rebuilds the matrices from the camera the game rendered the frame with (D323), read at the render thread. Without a valid one the camera
+        // Rebuilds the matrices from the camera the game rendered the frame with (DA0323), read at the render thread. Without a valid one the camera
         // has no render pose (HasRenderPose) and nothing is drawn, unless the director gives a pose.
         // note: In Free mode with a pose of the director (SetScriptedPose) it asks the game for that pose (the override of the game camera). Without it
         // the override is cleared and the own camera of the engine moves by itself. In Game mode the override is always cleared.
@@ -53,7 +53,7 @@ export namespace DevTools::Viewer::Camera::System
 
         // The render pose: the one the overlay is drawn with. It is the camera of the game read this frame, or the pose asked of the game when there
         // is no valid game camera. With a pose asked it is NOT that pose: the game draws one frame behind the request, so the overlay must use what the
-        // game drew (D323). Everything that draws or measures against the frame (view-projection, labels, rays, picking) reads these.
+        // game drew (DA0323). Everything that draws or measures against the frame (view-projection, labels, rays, picking) reads these.
         auto GetEye() const -> Vec3;
         auto GetForward() const -> Vec3;
         auto GetRight() const -> Vec3;

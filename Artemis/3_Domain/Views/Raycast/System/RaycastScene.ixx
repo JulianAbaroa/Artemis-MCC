@@ -7,7 +7,7 @@ import Perception.Collidable.System;
 import Views.Raycast.Type;
 import std;
 
-// The two level ray scene that all agents share (D298): one hierarchy per collision mesh and two hierarchies of instances, one for
+// The two level ray scene that all agents share (DA0298): one hierarchy per collision mesh and two hierarchies of instances, one for
 // the fixed objects and one for the rest. Free functions over data of the Type module, so whoever owns the RaycastScene decides when
 // it lives (RaycastSceneStore). Internal to Views: not in the public interface.
 
@@ -42,7 +42,7 @@ export namespace Views::Raycast::System
 
     // Collects the parts of every object of the tick that has collision, sorted by handle, and marks the ones at rest.
     // param reuse: The parts of the objects of the last gather. An object whose key is the same keeps its parts without collecting them
-    // again, and an object that is gone leaves it (D299, D300).
+    // again, and an object that is gone leaves it (DA0299, DA0300).
     // param counters: Receives what the gather did. Null for none.
     // note: No radius: it is the whole tick. An object is at rest (IsFixed) if its placement is Fixed or Phased and its key did not change
     // since the last gather or it is new, or if its key was the same in the last k_RestGathers gathers. A change of key takes it out of
@@ -62,18 +62,18 @@ export namespace Views::Raycast::System
     // return: How many it built.
     auto PrepareMeshBvhs(RaycastScene& scene, const SceneObjects& objects, bool covered) -> std::size_t;
 
-    // Keeps the fixed tree up to date with the objects at rest and marks which objects it covers (D300).
+    // Keeps the fixed tree up to date with the objects at rest and marks which objects it covers (DA0300).
     // param objects: Sorted by handle, as GatherSceneObjects gives them. Their IsCovered is set.
     // return: Whether it built the fixed tree.
     // note: An object in the tree that is not at rest with the same poses any more goes to the filter of the scene: its old parts stop
     // hitting at once and its current ones go to the mobile tree. An object at rest that is not in the tree waits in the mobile tree.
     // The tree is built again, with every object at rest and an empty filter, when something waits (objects at rest not in it plus
     // filtered handles) and either it was never built, or rule.Spacing gathers passed since the last build and there are rule.Pending
-    // waiting or the oldest wait lasted rule.MaxGathers gathers (D301). What waits lives in the mobile tree and the filter, so the hits
+    // waiting or the oldest wait lasted rule.MaxGathers gathers (DA0301). What waits lives in the mobile tree and the filter, so the hits
     // do not depend on when the tree is built.
     auto ArmFixedScene(RaycastScene& scene, SceneObjects& objects, const FixedRebuildRule& rule = {}) -> bool;
 
-    // Keeps the tree of the objects that the fixed tree does not cover up to date. Runs every decision tick, after ArmFixedScene (D302).
+    // Keeps the tree of the objects that the fixed tree does not cover up to date. Runs every decision tick, after ArmFixedScene (DA0302).
     // note: Its pieces are the parts of those objects in their pose of the tick. When they are the same pieces as in the last arming
     // (same handles, meshes and part indices, in the same order) only their poses changed: the hierarchy keeps its topology and its boxes
     // are refitted from the leaves up, which holds exactly what a build would. The tree is built again when the pieces change (an object

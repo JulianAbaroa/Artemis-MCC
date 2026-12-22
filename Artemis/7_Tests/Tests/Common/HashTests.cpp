@@ -3,7 +3,7 @@
 import Common.Hash.System;
 import std;
 
-// Crc32 and FileCrc32 of Common (M5c, D203): the same CRC-32 as zlib, to identify the map a recording was made with.
+// Crc32 and FileCrc32 of Common (M5c, DA0203): the same CRC-32 as zlib, to identify the map a recording was made with.
 
 namespace
 {

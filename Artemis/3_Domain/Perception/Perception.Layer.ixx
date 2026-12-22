@@ -26,7 +26,7 @@ export namespace Perception
 {
     // Classifies the live objects and relates them in the object graph, then builds the entities, players, details, aim, events and
     // match status of the world from the tables.
-    // note: Pure: the owner connects the lifecycle (D178).
+    // note: Pure: the owner connects the lifecycle (DA0178).
     class Layer
     {
     private:

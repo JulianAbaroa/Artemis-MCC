@@ -3,7 +3,7 @@ test_ctf.py
 The environment of stage 0 (Agent/artemis/env/ctf.py) over synthetic frames, with no game: the bridge is a fake that hands out the
 ticks of a list. The real Bridge needs Windows shared memory, so a stand-in module takes its place for the import. B4h H.5: the side
 of an agent is Head.Side of its View, and the flags come from the View too (F4.9: the observation reads only the View and the Match, and
-the frames write Self, Flags and Head of the Views, no Entities, Objectives or Stands, for the observation). P.6 (D255): the clock and
+the frames write Self, Flags and Head of the Views, no Entities, Objectives or Stands, for the observation). P.6 (DA0255): the clock and
 the score of the round come from the Match.
 """
 import ctypes
@@ -176,7 +176,7 @@ def Frame(ctf, owners=(RED, BLUE), flags=(HOME, HOME), flag_at=None, carrying=Fa
     players = [{"Handle": P0, "BipedHandle": B0, "Team": RED, "LocalIndex": 0xFF, "IsAlive": 1, "HasBody": 1, "Aim": (1.0, 0.0, 0.0),
                 "Shield": 1.0, "Objective": FLAG_BLUE if carrying else NONE}]
     if local_team is not None:
-        # The local player 0, the passive rival of the lists (D287), on the team the engine gave it.
+        # The local player 0, the passive rival of the lists (DA0287), on the team the engine gave it.
         players.append({"Handle": 0xEC700001, "BipedHandle": NONE, "Team": local_team, "LocalIndex": 0, "IsAlive": 1, "HasBody": 1})
     objectives = [{"Handle": FLAG_RED, "BaseTeam": RED, "OwnerTeam": owners[0], "State": flags[0], "CarrierPlayer": NONE, "CarrierBiped": NONE},
                   {"Handle": FLAG_BLUE, "BaseTeam": BLUE, "OwnerTeam": owners[1], "State": flags[1],
@@ -408,7 +408,7 @@ def test_a_step_writes_the_agent_input_of_the_profile(ctf):
     action = actions[P0 & 0xFFFF]
     assert tick == 1 and action.handle == P0
     assert (action.forward, action.left) == (1.0, 0.0)
-    assert action.yaw_delta == pytest.approx(5 * 0.1) and action.pitch_delta == 0.0  # N = d = 5 ticks of the turn limit (D375)
+    assert action.yaw_delta == pytest.approx(5 * 0.1) and action.pitch_delta == 0.0  # N = d = 5 ticks of the turn limit (DA0375)
     assert (action.level, action.edge) == (1, 1)
 
 
@@ -456,7 +456,7 @@ def test_the_environment_no_longer_deduces_the_side_or_searches_the_entities(ctf
     assert "FLAG_SUBTYPE" not in source and "STAND_SUBTYPE" not in source and "AT_STAND" not in source
 
 
-# --- Clock and score of the round (P.6, D255) ------------------------------------------------------------------------------------
+# --- Clock and score of the round (P.6, DA0255) ------------------------------------------------------------------------------------
 
 def Clock(clock, remaining=-1, limit=0):
     return {"RoundClockTicks": clock, "RoundTicksRemaining": remaining, "RoundTimeLimitTicks": limit}
@@ -517,7 +517,7 @@ def test_the_cap_of_the_environment_truncates_and_the_end_of_the_round_terminate
 
 def test_the_environment_measures_no_time_of_its_own(ctf):
     source = open(ctf.__file__, encoding="utf-8").read()
-    # GameTick is read once, to tell a new match from the same one (D372), never as a clock of the episode.
+    # GameTick is read once, to tell a new match from the same one (DA0372), never as a clock of the episode.
     assert source.count('["GameTick"]') == 1 and "start_tick" not in source
 
 
@@ -654,7 +654,7 @@ def test_the_layout_has_the_sparse_fields(ctf):
     assert layout.OFFSETS["Control.Client.RequestSparse"] == layout.OFFSETS["Control.Client"] + 13
 
 
-# --- map variants (Q98, D266) -----------------------------------------------------------------------------------------------------
+# --- map variants (Q98, DA0266) -----------------------------------------------------------------------------------------------------
 
 
 def test_reset_with_a_map_requests_it_and_ends_the_round(ctf):
@@ -733,7 +733,7 @@ def test_the_stands_are_only_checked_when_a_map_is_asked(ctf):
     ctf.CtfEnv(FakeBridge([Frame(ctf, stand_count=0)])).reset()
 
 
-# --- roster relative to the local player (D287) and a match that ends -------------------------------------------------------------------
+# --- roster relative to the local player (DA0287) and a match that ends -------------------------------------------------------------------
 
 
 def test_a_relative_roster_is_resolved_from_the_team_of_the_local_player_before_the_request(ctf):
@@ -1311,7 +1311,7 @@ def test_the_environment_observes_all_agents_in_one_batch(ctf):
     assert env.states[handles[0]].side == RED and env.states[handles[2]].side == RED
 
 
-# --- P.3 B (D374): the Views are read in place and validated; the guard of the sparse mode ---------------------------------------------
+# --- P.3 B (DA0374): the Views are read in place and validated; the guard of the sparse mode ---------------------------------------------
 
 
 def test_the_environment_reads_without_copy_and_validates_every_observation(ctf):
@@ -1528,7 +1528,7 @@ def FlagCycle(ctf, steps):
 def test_the_take_is_paid_once_per_flag_cycle_and_a_capture_return_or_reset_of_that_flag_rearms_it(ctf):
     Taken, Captured, Returned, Reset, Dropped = (ctf.Event.FlagTaken, ctf.Event.FlagCaptured, ctf.Event.FlagReturned, ctf.Event.FlagReset,
                                                  ctf.Event.FlagDropped)
-    # 2nd and 3rd take of a round, each after a capture, are paid (D393).
+    # 2nd and 3rd take of a round, each after a capture, are paid (DA0393).
     assert FlagCycle(ctf, [(Taken, FLAG_BLUE), (Captured, FLAG_BLUE), (Taken, FLAG_BLUE), (Captured, FLAG_BLUE), (Taken, FLAG_BLUE)]) == \
         [True, False, True, False, True]
     # Drop and take again inside the cycle (the engine recreates the flag: another handle) neither pays nor costs.
@@ -1771,7 +1771,7 @@ def test_env_check_write_lines_one_json_line_each_and_flushes(ctf, tmp_path):
     assert check.TeamName(None, 0) is None and check.TeamName(0, 0) == "RED" and check.TeamName(3, 0) == "BLUE"
 
 
-# --- Observation v2 (RT1b, D396, D392, D386, D394) --------------------------------------------------------------------------------------
+# --- Observation v2 (RT1b, DA0396, DA0392, DA0386, DA0394) --------------------------------------------------------------------------------------
 
 def RaysOf(ctf, row, distances):
     """The row with the distances of its 16 rays (a miss reports its range)."""
@@ -1998,7 +1998,7 @@ def test_seek_gives_the_same_action_with_v1_and_v2(ctf):
 
 
 
-# --- Viewer perception layer: the blocks that the observation v2 carries (D405) ---------------------------------------------------------
+# --- Viewer perception layer: the blocks that the observation v2 carries (DA0405) ---------------------------------------------------------
 
 VIEWER_OPTIONS_TYPE = os.path.join(Repo(), "Artemis", "6_DevTools", "Viewer", "Options", "Type", "DevTools.Viewer.Options.Type.ixx")
 # One row of k_ViewBlocks: { ViewFocus::<Block>, "<Name>", <true if it is part of the observation v2> }.
@@ -2047,7 +2047,7 @@ VIEWS_VIEW_TYPE = os.path.join(Repo(), "Artemis", "3_Domain", "Views", "View", "
 
 
 def test_the_distance_scale_of_the_viewer_arrows_is_the_one_of_the_observation(ctf):
-    """k_ObsDistanceScale of Views.View.Type (the Policy length of the Objectives arrows, D409) is DISTANCE_SCALE: change both together."""
+    """k_ObsDistanceScale of Views.View.Type (the Policy length of the Objectives arrows, DA0409) is DISTANCE_SCALE: change both together."""
     with open(VIEWS_VIEW_TYPE, encoding="utf-8-sig") as source:
         match = re.search(r"k_ObsDistanceScale\{\s*([0-9.]+)f\s*\}", source.read())
     assert match, "k_ObsDistanceScale not found in Views.View.Type.ixx"

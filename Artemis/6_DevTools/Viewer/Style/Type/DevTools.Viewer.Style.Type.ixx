@@ -39,7 +39,7 @@ export namespace DevTools::Viewer::Style::Type
     inline constexpr Color k_AimCollRegion{ 0.2f, 0.6f, 1.0f };
     inline constexpr Color k_AimObjectCenter{ 0.6f, 0.6f, 0.6f };
 
-    // The blocks of the View layer (D403): the color says WHICH block it is and the shape says whether a ray hit. None is near the red and blue of the
+    // The blocks of the View layer (DA0403): the color says WHICH block it is and the shape says whether a ray hit. None is near the red and blue of the
     // teams (k_ViewEnemy, k_ViewAlly, ColorOfTeam). Initial values, to tune in game. Linear RGB before the scene color scale.
     inline constexpr Color k_ViewNavigation{ 0.10f, 0.85f, 0.65f };
     inline constexpr Color k_ViewSight{ 1.00f, 0.65f, 0.15f };
@@ -70,10 +70,10 @@ export namespace DevTools::Viewer::Style::Type
     inline constexpr Color k_ViewHidden{ 0.45f, 0.45f, 0.45f };
     inline constexpr Color k_ViewRadar{ 0.30f, 0.90f, 0.90f };
     inline constexpr Color k_ViewSound{ 1.00f, 0.60f, 0.15f };
-    // The Agent interaction block of the Perception layer (D410): a warm white, far from the red and blue of the teams and from the other blocks.
+    // The Agent interaction block of the Perception layer (DA0410): a warm white, far from the red and blue of the teams and from the other blocks.
     inline constexpr Color k_ViewInteraction{ 0.95f, 0.92f, 0.80f };
 
-    // The icons of the Viewer (ICN.1, D412). The colors are the ones of the style of the videos.
+    // The icons of the Viewer (ICN.1, DA0412). The colors are the ones of the style of the videos.
     // The color of the AI of the episode (ESTILO). It changes with each episode, so it is one constant to edit.
     inline constexpr Color k_IconAi{ 0.608f, 0.906f, 1.000f };
     inline constexpr Color k_IconHealth{ 0.435f, 0.816f, 0.541f };

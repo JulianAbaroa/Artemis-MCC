@@ -35,7 +35,7 @@ namespace
         return static_cast<Capability>(static_cast<std::uint16_t>(set) & ~static_cast<std::uint16_t>(capability));
     }
 
-    // Checks whether an object moves with physics on its own (05, section 6, D79, D80).
+    // Checks whether an object moves with physics on its own (05, section 6, DA0079, DA0080).
     // note: The Forge physics of its placement decides, and only Normal moves. Without placement, the kinds that always move.
     auto IsOwnDynamic(ObjectKind kind, const std::optional<Placement>& placement) -> bool
     {
@@ -67,7 +67,7 @@ namespace
         }
     }
 
-    // Returns the vitality of the section that kills the object, from 0 to 1 (D85).
+    // Returns the vitality of the section that kills the object, from 0 to 1 (DA0085).
     // return: Empty when the object has no vitality detail.
     auto FindLife(const VitalityDetails& vitalities, std::uint32_t handle) -> std::optional<float>
     {
@@ -77,7 +77,7 @@ namespace
         return it->second.Sections[k_LifeSection];
     }
 
-    // Maps every biped of a player, alive or a corpse, to the team of the player (D94).
+    // Maps every biped of a player, alive or a corpse, to the team of the player (DA0094).
     auto CollectBipedTeams(const PlayerTable& playerTable) -> std::unordered_map<std::uint32_t, Team>
     {
         std::unordered_map<std::uint32_t, Team> teams{};
@@ -105,7 +105,7 @@ namespace
         return teams;
     }
 
-    // Checks whether a weapon belongs to a vehicle: mounted guns and horns are never picked up (D74).
+    // Checks whether a weapon belongs to a vehicle: mounted guns and horns are never picked up (DA0074).
     auto IsVehicleWeapon(Function function, std::uint8_t subtype) -> bool
     {
         if (function != Function::Weapon) return false;
@@ -169,7 +169,7 @@ namespace Perception::Entities::System
         entity.ParentHandle = object.ParentHandle;
         entity.Team = object.Multiplayer ? object.Multiplayer->Team : Team::Neutral;
 
-        // note: The multiplayer block of a biped reads Red for every player (D94). A biped without a player is Neutral.
+        // note: The multiplayer block of a biped reads Red for every player (DA0094). A biped without a player is Neutral.
         if (entity.Kind == ObjectKind::Biped)
         {
             const auto teamIt{ bipedTeams.find(entity.Handle) };
@@ -214,7 +214,7 @@ namespace Perception::Entities::System
             if (entity.Lifecycle == Lifecycle::Dead || isRootDead) capabilities = Without(capabilities, Capability::IsEnterable);
         }
 
-        // note: A Fixed or Phased item stays where it was dropped and cannot be picked up again (D80).
+        // note: A Fixed or Phased item stays where it was dropped and cannot be picked up again (DA0080).
         const bool isStatic{ entity.Physics == Physics::Fixed || entity.Physics == Physics::Phased };
         const bool isDropped{ isStatic && m_CarriedHandlesStore.Contains(entity.Handle) };
 

@@ -9,7 +9,7 @@ import Tests.Support.Blam;
 import Tests.Support.Log;
 import std;
 
-// The tag resolver of Blam.MapModel (M3, D180) on a tag index written by hand: no .map needed.
+// The tag resolver of Blam.MapModel (M3, DA0180) on a tag index written by hand: no .map needed.
 
 namespace
 {

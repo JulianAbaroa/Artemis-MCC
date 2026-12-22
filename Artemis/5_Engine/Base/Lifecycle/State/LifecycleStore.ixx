@@ -35,7 +35,7 @@ export namespace Engine::Base::Lifecycle::State
         auto GetShutdownMutex() const -> std::mutex&;
         auto GetShutdownCV() const -> std::condition_variable&;
 
-        // Marks that the AI thread started to process a queued tick, so WaitForTickEnd can wait for it (D305).
+        // Marks that the AI thread started to process a queued tick, so WaitForTickEnd can wait for it (DA0305).
         // note: Called right after the tick left the queue, and the AI thread checks the epoch and CanPublish after it: the game thread
         // sets TearingDown and then looks at the flag, so one of the two always sees the other (both sides put a full fence between).
         auto BeginTick() -> void;
@@ -47,7 +47,7 @@ export namespace Engine::Base::Lifecycle::State
 
         // Whether the Artemis tick in progress may still publish its result (the Tick, the bridge frame and the observers).
         // return: False once the engine is tearing down or destroyed, because the Cleanup empties the stores the tick keeps writing.
-        // note: Read by the AI thread before it publishes, not only when the tick starts (D271, F1 C.7).
+        // note: Read by the AI thread before it publishes, not only when the tick starts (DA0271, F1 C.7).
         auto CanPublish() const -> bool;
 
         // Teardowns that began since Artemis loaded: SetStatus(TearingDown) raises it. A thread that keeps per-load state compares it with the
@@ -65,7 +65,7 @@ export namespace Engine::Base::Lifecycle::State
         auto GetDiscardedTicks() const -> std::uint64_t;
 
         // Publishes that the AI thread loaded the resources of the map for this teardown epoch, so the game thread may start to queue ticks
-        // (D305). The first tick queued after it is the first one after the load.
+        // (DA0305). The first tick queued after it is the first one after the load.
         // param epoch: The teardown epoch the load ran under (GetTeardownEpoch when it began).
         auto MarkLoaded(std::uint64_t epoch) -> void;
 
@@ -85,17 +85,17 @@ export namespace Engine::Base::Lifecycle::State
         // return: False if the timeout expired first.
         auto WaitForLoadEnd(milliseconds timeout) -> bool;
 
-        // Engine speed Artemis keeps in the time globals (+0x10, D105). 0 means Artemis does not write it and the engine decides.
-        // note: Not saved in the settings: Artemis always starts without changing the speed. Written by the UI (later the bridge, D106).
+        // Engine speed Artemis keeps in the time globals (+0x10, DA0105). 0 means Artemis does not write it and the engine decides.
+        // note: Not saved in the settings: Artemis always starts without changing the speed. Written by the UI (later the bridge, DA0106).
         auto SetRequestedTimeScale(float scale) -> void;
         auto GetRequestedTimeScale() const -> float;
 
-        // Whether the logic ticks are held (D143): frames run without ticks and the Lockstep wait has no cap. Written by the owner of
-        // the instance (the UI, or the bridge for the client, D106). Not saved in the settings.
+        // Whether the logic ticks are held (DA0143): frames run without ticks and the Lockstep wait has no cap. Written by the owner of
+        // the instance (the UI, or the bridge for the client, DA0106). Not saved in the settings.
         auto SetPauseRequested(bool value) -> void;
         auto IsPauseRequested() const -> bool;
 
-        // Whether the game thread ends the round on its next frame (D144). Requests not taken yet count as one. Cleared when a match
+        // Whether the game thread ends the round on its next frame (DA0144). Requests not taken yet count as one. Cleared when a match
         // starts or the client stops owning the instance, so a request never reaches another match or owner.
         auto SetEndRoundRequested(bool value) -> void;
 

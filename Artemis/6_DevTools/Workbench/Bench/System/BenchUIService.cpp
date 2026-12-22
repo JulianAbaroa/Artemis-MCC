@@ -1084,9 +1084,9 @@ namespace DevTools::Workbench::Bench::System
         m_Log.Message("[BenchUIService] INFO: Match {} of {} ({}, config {}).", report.Index, run.Reports.size(), match.Name,
             match.Config);
 
-        // One request carries the preset, the map variant and the bots of the match (D286). The names are resolved first, so a name
+        // One request carries the preset, the map variant and the bots of the match (DA0286). The names are resolved first, so a name
         // that cannot be resolved ends the match before anything is pending, and the request is only made once the configuration is
-        // pending, so a failed load leaves no setup behind. A match with no roster has no bots, as before the setups (D284): the empty
+        // pending, so a failed load leaves no setup behind. A match with no roster has no bots, as before the setups (DA0284): the empty
         // roster takes away the one of the previous match.
         MatchSetup setupAtLoad{};
         if (const std::string failure{ this->ResolveSetup(match.SetupAtLoad, Roster{}, setupAtLoad) }; !failure.empty())
@@ -1134,7 +1134,7 @@ namespace DevTools::Workbench::Bench::System
         // The local player stays out of this match only (Q128): EndMatch gives the store back to the option of the Viewer.
         m_LocalSpawnStore.SetBenchOn(match.IsLocalStayingOut);
 
-        // The pose recorder is off for this match only when the scenario says so (D426): ReleaseMatchRequests gives it back to the option.
+        // The pose recorder is off for this match only when the scenario says so (DA0426): ReleaseMatchRequests gives it back to the option.
         m_SettingsStore.SetPoseRecordingBenchOff(match.IsPosesOff);
 
         // The announcer volume of this match only (RE.1): ReleaseMatchRequests gives it back to the option of the Viewer.
@@ -1221,7 +1221,7 @@ namespace DevTools::Workbench::Bench::System
                 run.Phase = BenchPhase::Running;
                 run.PhaseStart = steady_clock::now();
 
-                // The bots come from the roster the service applies at the first tick (D284). The speed is set when the match runs, so
+                // The bots come from the roster the service applies at the first tick (DA0284). The speed is set when the match runs, so
                 // loading is not scaled.
                 if (match.TimeScale.has_value()) m_LifecycleStore.SetRequestedTimeScale(*match.TimeScale);
 

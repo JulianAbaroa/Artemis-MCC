@@ -86,7 +86,7 @@ export namespace DevTools::Viewer::Director::State
         // return: The player the director shows in first person, or k_NoHandle.
         auto GetPovPlayer() const -> std::uint32_t;
 
-        // The wall ray of the follow camera (D418). The render thread publishes the request every frame a Follow shot plays, the AI thread takes it in its
+        // The wall ray of the follow camera (DA0418). The render thread publishes the request every frame a Follow shot plays, the AI thread takes it in its
         // observer after the tick and publishes the answer, and the render thread reads the last answer. Each has its own short lock, apart from the one
         // of the file, so the AI thread never waits for an edit of the panel.
         auto SetWallRequest(const WallRequest& request) -> void;

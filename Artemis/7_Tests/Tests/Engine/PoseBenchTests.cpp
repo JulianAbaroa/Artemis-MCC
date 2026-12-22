@@ -12,7 +12,7 @@ import Tests.Support.Pipeline;
 import Tests.Support.Pose;
 import std;
 
-// Offline bench of the .gpose format over the golden recordings (GRAB.1 A, D429): the pose of every tick through the pipeline up to Blam.Runtime,
+// Offline bench of the .gpose format over the golden recordings (GRAB.1 A, DA0429): the pose of every tick through the pipeline up to Blam.Runtime,
 // written at 60 Hz and at 15 Hz with zstd levels 1, 3 and 9. It measures the sizes, the error of the quantization, the error of drawing the three
 // ticks between two 15 Hz samples by interpolation, and what writing and reading cost per object. The tests are DISABLED_: run them with
 // tools/test.py --disabled --filter "DISABLED_PoseBench.CtfC" (one film per call).

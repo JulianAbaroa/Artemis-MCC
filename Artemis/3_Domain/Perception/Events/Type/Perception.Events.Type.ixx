@@ -22,7 +22,7 @@ export namespace Perception::Events::Type
     // Events the log keeps: enough for every reader that samples less often than each tick (the bridge, the bench).
     constexpr std::size_t k_EventLogCapacity{ 256 };
 
-    // One event of the tick: an entry of the engine ring or a flag event Artemis generates (D104, D251).
+    // One event of the tick: an entry of the engine ring or a flag event Artemis generates (DA0104, DA0251).
     struct GameEvent
     {
         // Sequence of Artemis: from 1 in each match, without gaps, in the order the events are added (the engine events of the tick
@@ -63,7 +63,7 @@ export namespace Perception::Events::Type
         std::uint32_t ScoreBefore{};
     };
 
-    // What the events service remembers from the ticks before, to generate the flag events on the transitions (D251).
+    // What the events service remembers from the ticks before, to generate the flag events on the transitions (DA0251).
     struct EventsMemory
     {
         // Round of the last tick. No flag events are generated when it changes: the engine recreates the whole map.

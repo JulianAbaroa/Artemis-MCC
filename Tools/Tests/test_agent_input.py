@@ -1,6 +1,6 @@
 """
 test_agent_input.py
-Tests of the Python side of the bridge v2 (VW.9c.3 D3, D365): the layout of the action and the header, write_actions as the bytes of the
+Tests of the Python side of the bridge v2 (VW.9c.3 D3, DA0365): the layout of the action and the header, write_actions as the bytes of the
 BridgeAction, the imitation block of a read tick, the four states of a control, and the input profiles of CtfEnv (MultiDiscrete ->
 Action). Like the other bridge tests, the Bridge is built without opening Windows shared memory and kernel32 is stood in for the import.
 """

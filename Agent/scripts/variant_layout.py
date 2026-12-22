@@ -1,4 +1,4 @@
-"""variant_layout.py MV.1 (D390, Diseno/26): the real layout of the Forge variants M.1, B1-B6 and C1-C7, read offline from the map variant of
+"""variant_layout.py MV.1 (DA0390, Diseno/26): the real layout of the Forge variants M.1, B1-B6 and C1-C7, read offline from the map variant of
 each recorded match config (<LOCALAPPDATA>/Artemis/MatchConfigs/Map <code>.bin, +0x1D308, MapVariant.txt sec. 3). No MCC needed. Run it on Windows:
 
     python Tools/game.py py Agent/scripts/variant_layout.py [CODE ...] [options]

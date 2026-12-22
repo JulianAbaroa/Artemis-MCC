@@ -11,7 +11,7 @@ import std;
 
 export namespace Perception::Details::System
 {
-    // Builds the LiftDetails: the stages of the phantom types of every lift and the measured exit of the last biped it pushed (D98, D261).
+    // Builds the LiftDetails: the stages of the phantom types of every lift and the measured exit of the last biped it pushed (DA0098, DA0261).
     class LiftDetailsService
     {
     private:

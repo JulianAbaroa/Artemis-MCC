@@ -14,7 +14,7 @@ namespace
 
 export namespace Blam::Runtime::Game::Type::Alive
 {
-    // One entry of the event ring of the engine, as read (D104).
+    // One entry of the event ring of the engine, as read (DA0104).
     struct AliveEvent
     {
         std::uint32_t Sequence{};
@@ -48,7 +48,7 @@ export namespace Blam::Runtime::Game::Type::Alive
         std::int16_t Total{};
     };
 
-    // One element of the megalo objects array that holds an object: the state the gametype script keeps for it (D250).
+    // One element of the megalo objects array that holds an object: the state the gametype script keeps for it (DA0250).
     struct AliveMegaloObject
     {
         std::uint32_t ObjectHandle{};
@@ -92,7 +92,7 @@ export namespace Blam::Runtime::Game::Type::Alive
         std::uint8_t RoundLimit{};
         // Score to win of the game variant as stored, 0 for none or when the variant is not available or not Megalo.
         std::uint16_t ScoreToWin{};
-        // Respawn, round and powerup settings of the game variant (D262). All 0 when the game variant is not available.
+        // Respawn, round and powerup settings of the game variant (DA0262). All 0 when the game variant is not available.
         // Seconds of the variant in ticks. -1 stays -1 (sudden death indefinite).
         std::uint32_t RespawnTimeTicks{};
         std::uint8_t LivesPerRound{};

@@ -30,7 +30,7 @@ namespace
 export namespace Engine::Control::Input::System
 {
     // return: What the tick does with the AgentInput the store holds for the player. A delivery for another player than the one in the index (its handle
-    // is not the current one, or the slot is empty) is Stale. Possession wins (D351): the possessed player is Suspend, and its AgentInput waits in the
+    // is not the current one, or the slot is empty) is Stale. Possession wins (DA0351): the possessed player is Suspend, and its AgentInput waits in the
     // store until the possession ends. Any other is Run.
     // param currentHandle: Handle of the player in the index now, nothing when the slot is empty.
     inline auto PlanAgent(const AgentDelivery& delivery, std::size_t playerIndex, std::optional<std::size_t> possessed,
@@ -90,7 +90,7 @@ export namespace Engine::Control::Input::System
     // return: The state to step.
     inline auto PrepareAgentFrame(AgentClient& agent, const UnitClientState& unit) -> ClientState
     {
-        // note: The unit a possession suspended the agent with (ResumedUnit) is the same life: the held controls stay and are not pressed again (D367).
+        // note: The unit a possession suspended the agent with (ResumedUnit) is the same life: the held controls stay and are not pressed again (DA0367).
         const std::uint32_t resumedUnit{ std::exchange(agent.ResumedUnit, k_NoHandle) };
         if (agent.Client.Unit != unit.Unit && resumedUnit != unit.Unit) agent.Input = AgentInputState{};
 

@@ -7,7 +7,7 @@ import std;
 
 export namespace DevTools::Viewer::Hud::System
 {
-    // Collects the labels of the Agent interaction block of the Perception layer (D410): the kind of what each Artemis agent would use.
+    // Collects the labels of the Agent interaction block of the Perception layer (DA0410): the kind of what each Artemis agent would use.
     class AgentInteractionLabels
     {
     private:

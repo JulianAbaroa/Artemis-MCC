@@ -65,7 +65,7 @@ export namespace Blam::Layout::Game::Type::Offset
     constexpr std::uintptr_t k_VariantRoundTimeLimit{ 0x2BE };
     constexpr std::uintptr_t k_VariantRoundLimit{ 0x2BF };
 
-    // Round and respawn settings of the game variant (D262). Seconds are stored, except the lives and the rounds to win.
+    // Round and respawn settings of the game variant (DA0262). Seconds are stored, except the lives and the rounds to win.
     // note: Rounds to win uint8, sudden death int16 (-1 indefinite), grace period uint16, lives per round and team lives per round
     // uint8 (0 unlimited), respawn time uint8.
     constexpr std::uintptr_t k_VariantRoundsToWin{ 0x2BD };
@@ -75,7 +75,7 @@ export namespace Blam::Layout::Game::Type::Offset
     constexpr std::uintptr_t k_VariantTeamLivesPerRound{ 0x2C6 };
     constexpr std::uintptr_t k_VariantRespawnTime{ 0x2C7 };
 
-    // Duration in seconds (uint8) of the red, blue and yellow powerups of the game variant, one byte each (D262).
+    // Duration in seconds (uint8) of the red, blue and yellow powerups of the game variant, one byte each (DA0262).
     constexpr std::uintptr_t k_VariantPowerupDuration{ 0x3B8 };
     constexpr std::size_t k_PowerupCount{ 3 };
 
@@ -86,19 +86,19 @@ export namespace Blam::Layout::Game::Type::Offset
     // Score to win of a Megalo variant, uint16 (0 none): the getter of its virtual +0x48 reads 'movzx [this+0xF83C]' with this = variant + 0x4 (A14 5.8).
     constexpr std::uintptr_t k_VariantScoreToWin{ 0xF840 };
 
-    // Trait sets of a Megalo variant (D264): the number of sets of the script (uint32, at the Megalo object + 0x5DC4 with the object at
+    // Trait sets of a Megalo variant (DA0264): the number of sets of the script (uint32, at the Megalo object + 0x5DC4 with the object at
     // variant + 0x4) and the first set. Each set is a block of player traits (0x2C bytes) every k_VariantMegaloTraitSetStride bytes.
     constexpr std::uintptr_t k_VariantMegaloTraitSetCount{ 0x5DC8 };
     constexpr std::uintptr_t k_VariantMegaloTraitSets{ 0x5DD0 };
     constexpr std::uintptr_t k_VariantMegaloTraitSetStride{ 0x30 };
 
-    // Fields of an element of the megalo objects region (D250). The state and the timer are raw engine values.
+    // Fields of an element of the megalo objects region (DA0250). The state and the timer are raw engine values.
     // note: The timer has 5 + the allies in the zone in its high byte while it runs (0 paused) and the time in 1/1200 s in the low 24 bits (A14).
     constexpr std::uintptr_t k_MegaloObjectHandle{ 0x38 };
     constexpr std::uintptr_t k_MegaloObjectState{ 0x50 };
     constexpr std::uintptr_t k_MegaloObjectResetTimer{ 0x70 };
 
-    // Event ring in the event globals (*(thread context + k_ThreadContextEventGlobalsOffset)) (D104).
+    // Event ring in the event globals (*(thread context + k_ThreadContextEventGlobalsOffset)) (DA0104).
     // note: The entry of a sequence is at k_EventRing + (sequence % k_EventRingSlots) * k_EventEntrySize.
     constexpr std::uintptr_t k_EventRing{ 0xDB28 };
     constexpr std::uint32_t k_EventRingSlots{ 0x100 };
@@ -107,7 +107,7 @@ export namespace Blam::Layout::Game::Type::Offset
     // Fields of an entry of the event ring.
     constexpr std::uintptr_t k_EntryKey{ 0x00 };
     constexpr std::uintptr_t k_EntryData{ 0x08 };
-    // note: The engine stores only the low byte of the sequence here (sequence % k_EventRingSlots, D268).
+    // note: The engine stores only the low byte of the sequence here (sequence % k_EventRingSlots, DA0268).
     constexpr std::uintptr_t k_EntrySequence{ 0x24 };
     constexpr std::uintptr_t k_EntryGameTick{ 0x28 };
 

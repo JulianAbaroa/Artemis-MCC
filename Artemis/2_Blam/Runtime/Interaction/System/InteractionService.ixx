@@ -32,7 +32,7 @@ export namespace Blam::Runtime::Interaction::System
         auto UpdateInteractionTable(const Snapshot& snapshot) -> void;
 
         // Decodes the first interaction record (+0x54) of the action the simulation applied to each player with a bit in the mask of the
-        // region PlayerActions, and publishes the selections by player table index (D371).
+        // region PlayerActions, and publishes the selections by player table index (DA0371).
         // note: Publishes all None while the region is not captured (no port, a tick without published actions, a recording made before
         // it existed). A player without an action keeps None.
         auto UpdateObjectSelections(const Snapshot& snapshot) -> void;

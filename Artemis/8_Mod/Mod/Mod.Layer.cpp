@@ -19,12 +19,12 @@ namespace Mod
 {
     Layer::Layer(HMODULE handleModule) : m_Module(handleModule)
     {
-        // The lifecycle wiring of the pure components lives here, not in them (D178). The one of the engine is WireEngine, a member.
+        // The lifecycle wiring of the pure components lives here, not in them (DA0178). The one of the engine is WireEngine, a member.
         // Every layer is cleaned up in the order of its dependencies, the ones that read first: Environment (which includes Relations),
-        // Egocentric and Export, then Tables, Map and Resolved. The tables read the resolved data, which is built from the map (D195, D200).
+        // Egocentric and Export, then Tables, Map and Resolved. The tables read the resolved data, which is built from the map (DA0195, DA0200).
         auto& lifecycle = m_Base.m_LifecycleService;
 
-        // The tick marks the bot the user possesses (VW.9c.2 B, D351). The status is atomic, so the AI thread reads it without a lock.
+        // The tick marks the bot the user possesses (VW.9c.2 B, DA0351). The status is atomic, so the AI thread reads it without a lock.
         m_Export.m_TickService.SetPossessedSource([this] { return m_Control.m_PossessionStore.GetStatus().Player; });
 
         lifecycle.OnMapFileOpened([this](const std::string& filePath) {
@@ -111,7 +111,7 @@ namespace Mod
 
     auto Layer::WireEngine() -> bool
     {
-        // The action source is connected before any hook goes in (D243).
+        // The action source is connected before any hook goes in (DA0243).
         m_Control.m_PlayerActionDetour.SetActionSource(m_BridgeActionSource);
         m_Control.m_PlayerActionDetour.SetPossession(m_Control.m_PossessRequestStore, m_Control.m_PossessionStore);
         m_Control.m_ClientOracleDetour.SetPossession(m_Control.m_PossessionService);
@@ -120,10 +120,10 @@ namespace Mod
         m_Capture.m_ExecuteGameFrameDetour.SetTickProducer(m_TickProducer);
         m_Capture.m_TickGateDetour.SetTickGate(m_TickGate);
 
-        // The capture copies the applied actions of the tick from the store of Engine.Control (D371): neither project sees the other.
+        // The capture copies the applied actions of the tick from the store of Engine.Control (DA0371): neither project sees the other.
         m_Capture.m_CaptureService.SetAppliedActionsPort(&m_Control.m_PlayerActionStore);
 
-        // The setup service applies the bots through the bots service (D286): Engine.Base cannot see Engine.Control.
+        // The setup service applies the bots through the bots service (DA0286): Engine.Base cannot see Engine.Control.
         m_Base.m_MatchSetupService.SetRosterPort(&m_Control.m_BotService);
 
         // The host hooks also go in here, before the network session forms, so the Artemis users can join it.
@@ -165,7 +165,7 @@ namespace Mod
             // The view assignment is called, not hooked, and it is code of the game module too.
             m_Base.m_PovService.Install();
 
-            // The own camera of the Viewer finds the director functions of the engine, which are code of the game module too (D399).
+            // The own camera of the Viewer finds the director functions of the engine, which are code of the game module too (DA0399).
             m_Base.m_OwnCameraService.Install();
 
             // object_hide of the draw capture is code of the game module too (TEMPORAL RE-G2a).
@@ -182,7 +182,7 @@ namespace Mod
             m_Base.m_PovService.Release(k_PovReleaseTimeout);
             m_Base.m_PovService.Uninstall();
 
-            // The director type goes back too, in the same frames (D399).
+            // The director type goes back too, in the same frames (DA0399).
             m_Base.m_OwnCameraService.Release(k_PovReleaseTimeout);
             m_Base.m_OwnCameraService.Uninstall();
 

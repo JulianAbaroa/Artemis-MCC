@@ -28,7 +28,7 @@ namespace
     using Common::Engine::Type::k_MaxPlayers;
 }
 
-// What one agent can know (F4, D307-D321). Every field is in world space and world units. A View that is not computed is all zero.
+// What one agent can know (F4, DA0307-DA0321). Every field is in world space and world units. A View that is not computed is all zero.
 
 export namespace Views::View::Type
 {
@@ -45,21 +45,21 @@ export namespace Views::View::Type
     // Slots of the weapons of a Self: the primary and the secondary one.
     inline constexpr std::size_t k_ViewWeaponSlots{ 2 };
 
-    // How much of the world the agent sees (D321). Effective value, written in every View.
-    // note: Full sees every living player without cone or rays. HumanLike sees through the cone and the line of sight (D310).
+    // How much of the world the agent sees (DA0321). Effective value, written in every View.
+    // note: Full sees every living player without cone or rays. HumanLike sees through the cone and the line of sight (DA0310).
     enum class ViewMode : std::uint8_t
     {
         Full = 0,
         HumanLike = 1,
     };
 
-    // Players that get a View, by player table index (the low 16 bits of the handle). It enters the pipeline as data (D307): the same
+    // Players that get a View, by player table index (the low 16 bits of the handle). It enters the pipeline as data (DA0307): the same
     // Snapshot with the same AgentSet gives the same Views.
     struct AgentSet
     {
         std::uint32_t Mask{ 0 };
 
-        // Mode of every View of the set (D321). The pipeline passes HumanLike until the bridge carries the choice (F4.8).
+        // Mode of every View of the set (DA0321). The pipeline passes HumanLike until the bridge carries the choice (F4.8).
         ViewMode Mode{ ViewMode::HumanLike };
 
         // return: The set with every player.
@@ -157,7 +157,7 @@ export namespace Views::View::Type
     // The agent itself: a copy of Players, Entities and WeaponDetails, with the eye and the angles of the aim.
     struct ViewSelf
     {
-        // Eye of the agent (D309), zero when the biped has no tag.
+        // Eye of the agent (DA0309), zero when the biped has no tag.
         Vec3 Eye{};
         Vec3 Feet{};
 
@@ -197,7 +197,7 @@ export namespace Views::View::Type
     };
 
     // The one object the engine would have the agent use if it pressed Use: the selection of the engine (a single one at a time, the limit of
-    // Blam) that a human sees as the HUD prompt (D113, not an advantage), read from the action the simulation applied to the agent (D371).
+    // Blam) that a human sees as the HUD prompt (DA0113, not an advantage), read from the action the simulation applied to the agent (DA0371).
     // note: A computed View without selection (a dead agent, a tick without published actions) says None / None / 0xFFFFFFFF, a View that
     // is not computed is all zero like the rest of it. The engine arms it from the
     // world before the tick, so it describes the objects of the previous tick. TargetFunction and TargetSubtype are those of the entity
@@ -211,7 +211,7 @@ export namespace Views::View::Type
         std::uint8_t TargetSubtype{};
     };
 
-    // What the Viewer draws of the interaction of an agent (D410): nothing without a Kind. With one, its label, and the line and the ring only when the entity
+    // What the Viewer draws of the interaction of an agent (DA0410): nothing without a Kind. With one, its label, and the line and the ring only when the entity
     // of the target is placed in the tick (a target that is not in Entities has none, only the label).
     struct InteractionMark
     {
@@ -330,7 +330,7 @@ export namespace Views::View::Type
         // Where the rays of the pattern start from (bounding center of the vehicle or of the biped), zero when they were not cast.
         Vec3 RayOrigin{};
 
-        // Yaw in radians, in the world frame, of the rows of the pattern from k_FirstProbeRay on (the probes): the way the agent moves or asks to move (D404).
+        // Yaw in radians, in the world frame, of the rows of the pattern from k_FirstProbeRay on (the probes): the way the agent moves or asks to move (DA0404).
         // The body rays use Self.FrameYaw. FrameYaw too when the agent is in a vehicle, has no biped or neither moves nor asks to.
         float ProbeYaw{};
         std::array<ViewRayHit, k_ViewRayCount> Rays{};
@@ -342,11 +342,11 @@ export namespace Views::View::Type
         std::array<ViewNotice, k_ViewNotices> Notices{};
     };
 
-    // Scale of the distances of the observation v2 (D396): the entries hold tanh(d / k_ObsDistanceScale) with d in world units. DISTANCE_SCALE in ctf.py is the
+    // Scale of the distances of the observation v2 (DA0396): the entries hold tanh(d / k_ObsDistanceScale) with d in world units. DISTANCE_SCALE in ctf.py is the
     // same value, and a test compares both.
     inline constexpr float k_ObsDistanceScale{ 15.0f };
 
-    // How the Viewer draws the length of the four arrows (D409). Normalized: the flags are FlagLength long (0 reaches the flag) and the stands always reach the
+    // How the Viewer draws the length of the four arrows (DA0409). Normalized: the flags are FlagLength long (0 reaches the flag) and the stands always reach the
     // stand. Policy: the four are PolicyLength * tanh(d / k_ObsDistanceScale) long, what the policy receives.
     struct ObsArrowStyle
     {
@@ -355,7 +355,7 @@ export namespace Views::View::Type
         float PolicyLength{ 30.0f };
     };
 
-    // Where the flag and the stand of one side are, as the Views fill them (D419, the roles of a follow shot): the flag where it is (where its carrier is while it is
+    // Where the flag and the stand of one side are, as the Views fill them (DA0419, the roles of a follow shot): the flag where it is (where its carrier is while it is
     // carried) with the velocity of the carrier, and the stand of that flag, or the stand of the side when the engine is recreating the flag. Each is nothing when it
     // does not exist.
     struct SideObjectives
@@ -365,7 +365,7 @@ export namespace Views::View::Type
         std::optional<Vec3> Stand{};
     };
 
-    // The four targets of the observation v2 of an agent (D396, D386): from its feet to the enemy flag, its own stand, its own flag and the enemy stand.
+    // The four targets of the observation v2 of an agent (DA0396, DA0386): from its feet to the enemy flag, its own stand, its own flag and the enemy stand.
     // note: A target that does not apply is false and zero, like the entries of the observation. The state of a flag is Home when it does not apply.
     struct ObsTargets
     {

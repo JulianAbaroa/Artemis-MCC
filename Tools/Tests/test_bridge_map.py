@@ -1,6 +1,6 @@
 """
 test_bridge_map.py
-Tests of request_map, the shortcut of request_setup(map=...) of the Python bridge client (Q98, D266, LS.2): the name is written before the counter is raised, the call
+Tests of request_map, the shortcut of request_setup(map=...) of the Python bridge client (Q98, DA0266, LS.2): the name is written before the counter is raised, the call
 returns the result after Artemis echoed the counter, a name of the full 64 bytes fits without an end zero, and the control block carries
 the one setup block.
 The real Bridge opens Windows shared memory, so the object is built without opening it, on plain numpy records of the generated layout,

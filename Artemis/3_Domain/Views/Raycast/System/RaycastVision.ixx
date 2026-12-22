@@ -4,7 +4,7 @@ import Blam.MapModel.World.System;
 import Views.Raycast.Type;
 import std;
 
-// Who sees whom in one tick: a cone and one head to head ray per pair, shared by all the agents (D310, F4.3). Internal to Views: not in the
+// Who sees whom in one tick: a cone and one head to head ray per pair, shared by all the agents (DA0310, F4.3). Internal to Views: not in the
 // public interface.
 
 namespace

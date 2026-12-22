@@ -5,11 +5,11 @@ import std;
 
 export namespace Bridge::Codec::Dump::Type
 {
-    // Version of the .tdump format (D151). Raised when the file header, the record header or the order of the blocks changes.
+    // Version of the .tdump format (DA0151). Raised when the file header, the record header or the order of the blocks changes.
     // note: 2 adds the Objectives and Stands blocks at the end of each record. 3 adds the Weapons and Projectiles blocks after them.
-    // 4 adds the Explosives block and 5 the Lifts block (D261). A reader of an older version reads those files without the blocks they do not have.
-    // 6 adds the possession of the user to BridgeTickHeader (PossessedPlayer and PossessedInput, D365): a schema change only, the blocks and their order
-    // are those of 5. 7 adds the Views block after the Lifts (ViewCount rows, D369) and the rest of the layout of F4: the position and the amount of the events and
+    // 4 adds the Explosives block and 5 the Lifts block (DA0261). A reader of an older version reads those files without the blocks they do not have.
+    // 6 adds the possession of the user to BridgeTickHeader (PossessedPlayer and PossessedInput, DA0365): a schema change only, the blocks and their order
+    // are those of 5. 7 adds the Views block after the Lifts (ViewCount rows, DA0369) and the rest of the layout of F4: the position and the amount of the events and
     // RequestViewMode of the client control. A reader of version 6 or older reads those files without Views.
     inline constexpr std::uint32_t k_TickDumpVersion{ 7 };
 
@@ -48,7 +48,7 @@ export namespace Bridge::Codec::Dump::Type
         std::uint32_t Reserved{};
         std::array<char, 64> MapName{};
         std::array<char, 32> StartTime{};
-        // What was recorded: "manual", a film or a scenario (D151 sec. 5).
+        // What was recorded: "manual", a film or a scenario (DA0151 sec. 5).
         std::array<char, 64> Source{};
     };
 

@@ -25,7 +25,7 @@ import Tests.Support.Blam;
 import Tests.Support.Log;
 import std;
 
-// Blam.Runtime (M5a, D189, D190, D197): the tables of the live objects, players, interactions and game, built from Snapshots made by
+// Blam.Runtime (M5a, DA0189, DA0190, DA0197): the tables of the live objects, players, interactions and game, built from Snapshots made by
 // hand and a tag index written by hand. No .map and no MCC. The expected values are what the code did on 2026-10-25 (M4b).
 
 namespace
@@ -230,7 +230,7 @@ namespace
         return snapshot;
     }
 
-    // Blam::Runtime::Layer over a real Blam::Map::Layer and Blam::MapModel::Layer whose tag index is written by hand (D197).
+    // Blam::Runtime::Layer over a real Blam::Map::Layer and Blam::MapModel::Layer whose tag index is written by hand (DA0197).
     class RuntimeTests : public ::testing::Test
     {
     protected:
@@ -272,7 +272,7 @@ namespace
     };
 }
 
-// --- D190: no address of the process in the tables ---
+// --- DA0190: no address of the process in the tables ---
 
 TEST(RuntimeTypesTest, TablesHoldNoProcessAddress)
 {
@@ -1108,7 +1108,7 @@ TEST_F(RuntimeTests, OverwrittenEventsAreCountedAndWarnedOnce)
 
 TEST_F(RuntimeTests, SequencesPastTheFirstTurnOfTheRingAreRead)
 {
-    // The engine keeps only the low byte of the sequence in the entry (D268): 251..270 cross 255 without a loss.
+    // The engine keeps only the low byte of the sequence in the entry (DA0268): 251..270 cross 255 without a loss.
     this->UpdateGame(WithEvents(1, 250));
 
     const auto game{ this->UpdateGame(WithEvents(1, 270)) };
@@ -1431,7 +1431,7 @@ TEST_F(RuntimeTests, MissingGameGlobalsLeaveTheScoreToWinAtZero)
     EXPECT_EQ(game->ScoreToWin, 0);
 }
 
-// --- Layer (D178: pure, the owner calls Cleanup) ---
+// --- Layer (DA0178: pure, the owner calls Cleanup) ---
 
 TEST_F(RuntimeTests, CleanupForgetsEveryTable)
 {
@@ -1464,7 +1464,7 @@ TEST_F(RuntimeTests, CleanupForgetsEveryTable)
     EXPECT_EQ(this->UpdateGame(snapshot)->Events.size(), 3u);
 }
 
-// --- Object selections of the applied actions (F5.1 A, D371) ---
+// --- Object selections of the applied actions (F5.1 A, DA0371) ---
 
 namespace
 {

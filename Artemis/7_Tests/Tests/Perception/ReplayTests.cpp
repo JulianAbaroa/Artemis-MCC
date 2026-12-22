@@ -34,7 +34,7 @@ import Tests.Support.Pipeline;
 import Tests.Support.Replay;
 import std;
 
-// The first offline test of the core (M5c, D204): a .sdump replayed through the pipeline must give the records of the .tdump
+// The first offline test of the core (M5c, DA0204): a .sdump replayed through the pipeline must give the records of the .tdump
 // recorded in the same session, byte by byte. The synthetic recordings are written the way the DLL writes them. The real ones
 // are the golden recordings of Ignore/Regresion.
 
@@ -361,7 +361,7 @@ namespace
         std::vector<std::string> First{};
     };
 
-    // Everything the tests gather from one film. A film is replayed once (D269): its observers fill this on the thread of the pass and
+    // Everything the tests gather from one film. A film is replayed once (DA0269): its observers fill this on the thread of the pass and
     // the tests assert on it afterwards.
     struct FilmResult
     {
@@ -598,7 +598,7 @@ namespace
     {
         constexpr float k_OwnerRadius{ 3.0f };
 
-        // A18 (D263): only the powerups film has custom powerups. Checked here to replay each film once.
+        // A18 (DA0263): only the powerups film has custom powerups. Checked here to replay each film once.
         if (const auto players{ chain.m_Environment.m_PlayersStore.Acquire() })
         {
             for (const auto& player : players->Rows)
@@ -697,8 +697,8 @@ namespace
     // Decodes the light snapshot of a record the way the sparse mode does and builds its flags, before the full pipeline runs the record.
     // return: The flags, or nothing while the full pipeline never published objectives (the first record).
     // note: Touches only the light stores of the chain, which the full pipeline does not read.
-    // param samples: Counts the records whose light snapshot was a pose sample (the period of the recorder, D431, so the light tables go through both kinds
-    // of tick as in the game and the flags of a sample tick are checked against the full tick too, D432).
+    // param samples: Counts the records whose light snapshot was a pose sample (the period of the recorder, DA0431, so the light tables go through both kinds
+    // of tick as in the game and the flags of a sample tick are checked against the full tick too, DA0432).
     auto BuildLightFlags(Chain& chain, const Snapshot& snapshot, std::size_t& samples) -> std::optional<Perception::Details::Type::ObjectiveDetails>
     {
         const Snapshot light{ SnapshotCodec::MakeLight(snapshot, k_SampleEveryTicks) };
@@ -1615,7 +1615,7 @@ TEST_F(ReplayTests, ArmasBMagazinesReservesAndBatteryFollowTheRecordedFilm)
     EXPECT_FALSE(weapon(7700, k_PlasmaRifle).CanFireNow);
 }
 
-// --- B4x (D259): the explosives of the explosivos recording ---
+// --- B4x (DA0259): the explosives of the explosivos recording ---
 
 TEST_F(ReplayTests, ExplosivesCarryTheBlastOfTheirTags)
 {
@@ -1650,7 +1650,7 @@ TEST_F(ReplayTests, ExplosivesCarryTheBlastOfTheirTags)
     EXPECT_EQ(*blasts[static_cast<std::uint8_t>(Explosive::PropaneTank)].begin(), std::make_tuple(0.666f, 3.0f, 300.0f));
 }
 
-// --- A3c (D260): the ground and the crouch of the suelo recording ---
+// --- A3c (DA0260): the ground and the crouch of the suelo recording ---
 
 namespace
 {
@@ -1809,7 +1809,7 @@ TEST_F(ReplayTests, DatumIndexIdentifiesTheTagInEveryFilm)
     if (replayed == 0) GTEST_SKIP() << skipped;
 }
 
-// --- A12 (D98, D261): the lifts of the lifts recording ---
+// --- A12 (DA0098, DA0261): the lifts of the lifts recording ---
 
 namespace
 {
@@ -2008,7 +2008,7 @@ TEST_F(ReplayTests, VariantSettingsOfCtfCAndCgbMatchTheirGametypes)
     }
 }
 
-// --- A18 (D263): the custom powerup of the player in the powerups recording ---
+// --- A18 (DA0263): the custom powerup of the player in the powerups recording ---
 
 TEST_F(ReplayTests, PowerupsFilmGivesTheMeasuredPowerupAtEachMoment)
 {
@@ -2120,7 +2120,7 @@ TEST_F(ReplayTests, ASparseSampledPassRunsWithoutFailure)
 
 // Q101.B: the flags the light pass builds from the light snapshot of a record (what the sparse mode has in the ticks without pipeline) are
 // the ObjectiveDetails of the full tick of the same record: the same function builds both. AlliesInZone is left out (it comes from the last
-// full tick, D278).
+// full tick, DA0278).
 TEST_F(ReplayTests, LightFlagPassGivesTheObjectiveDetailsOfTheFullTick)
 {
     std::size_t replayed{ 0 };

@@ -14,7 +14,7 @@ import Views.View.System;
 export namespace Views
 {
     // Builds the affordances of the local player and the Views of the agents.
-    // note: Pure: the owner connects the lifecycle (D178).
+    // note: Pure: the owner connects the lifecycle (DA0178).
     class Layer
     {
     private:

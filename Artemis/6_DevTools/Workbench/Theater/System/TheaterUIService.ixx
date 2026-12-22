@@ -22,8 +22,8 @@ export namespace DevTools::Workbench::Theater::System
     // were recorded on), then Play leaves the match that runs, launches the one of the training with a bot, loads the runs and draws one ghost per run as
     // objects of the engine (EntryInjectionStore). The bot is a live object of each model a spartan ghost needs, so the engine can take its datum the first
     // time (later matches take the datums saved on disk). The controls of the player (pause, loop, real time, speed, time) and the runs follow. The Play
-    // ends by itself when its match ends, and with Start when game engine starts every match on the map of the runs plays them by itself (D435). The bot of a
-    // launch is hidden once the ghost bipeds have a template (D436).
+    // ends by itself when its match ends, and with Start when game engine starts every match on the map of the runs plays them by itself (DA0435). The bot of a
+    // launch is hidden once the ghost bipeds have a template (DA0436).
     // note: Render thread. It only writes requests to the stores of the engine and the Viewer, as the panels of the Simulation and Viewer tabs do.
     class TheaterUIService
     {
@@ -104,7 +104,7 @@ export namespace DevTools::Workbench::Theater::System
         // param handledStart: The engine start Start when game engine starts leaves alone from now on: the match of the Play, or the one that runs.
         auto Stop(std::uint64_t handledStart) -> void;
 
-        // Hides the bot of the launch of a Play once the ghost bipeds have a template, and shows it again when one lacks it or the Play ends (D436).
+        // Hides the bot of the launch of a Play once the ghost bipeds have a template, and shows it again when one lacks it or the Play ends (DA0436).
         auto UpdateBotHide(const TheaterPlay& play) -> void;
 
         // Leaves a failure: the launches are counted again from 0.

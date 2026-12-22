@@ -136,7 +136,7 @@ namespace Engine::Match::Hook
             }
 
             // The setup of this start (the request waiting, or the one the engine holds) goes into the copy the engine starts with, after the
-            // transplant (D286). Without a transplant the copy is made here, so the configuration of MCC is never written. A setup that
+            // transplant (DA0286). Without a transplant the copy is made here, so the configuration of MCC is never written. A setup that
             // does not fit leaves the copy as it was: the start keeps the preset and the map variant of its configuration.
             try
             {

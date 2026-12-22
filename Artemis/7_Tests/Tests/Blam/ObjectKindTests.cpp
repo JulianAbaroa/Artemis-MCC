@@ -3,7 +3,7 @@
 import Blam.MapModel.Definitions.Type;
 import std;
 
-// The raw kind id of an entry of the object table to ObjectKind (M4a, D186): the conversion DatumService did before.
+// The raw kind id of an entry of the object table to ObjectKind (M4a, DA0186): the conversion DatumService did before.
 
 namespace
 {

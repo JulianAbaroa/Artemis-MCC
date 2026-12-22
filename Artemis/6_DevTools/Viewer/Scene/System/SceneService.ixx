@@ -87,7 +87,7 @@ export namespace DevTools::Viewer::Scene::System
         // note: Builds the roster of the frame, runs the director (VW.14: the pose it gives goes to the camera before the camera updates, and the player of
         // a POV shot becomes the selection), applies the arrow steps asked since the last frame (VW.9b) and then follows the selected player.
         // note: The observed player of the Services (the one the AI thread gives a View) is the player of the selected biped, else the local player.
-        // param scene: The scene acquired once for the frame (D294). It is kept as the scene of the last update.
+        // param scene: The scene acquired once for the frame (DA0294). It is kept as the scene of the last update.
         auto Update(const std::shared_ptr<const CollidableScene>& scene, const Viewport& viewport) -> void;
 
         // return: Whether a scene update with a pose to draw ran since the last EndFrame, so the labels of the Present frame can be drawn. The
@@ -109,7 +109,7 @@ export namespace DevTools::Viewer::Scene::System
         // note: Valid as long as the tick is.
         auto GetObservedView(const Tick& tick) const -> const View*;
 
-        // return: The rows of Players (and of the ViewTable) that the View layer draws in this frame (VW.17a, D385): the player in focus, else every agent, else the
+        // return: The rows of Players (and of the ViewTable) that the View layer draws in this frame (VW.17a, DA0385): the player in focus, else every agent, else the
         // local player. The focus is the selected player, which is also the one the POV watches (Watch POV and the POV shots follow the selection).
         // note: Computed once per update. Empty without a tick.
         auto GetShownRows() const -> const std::vector<std::size_t>&;
@@ -134,7 +134,7 @@ export namespace DevTools::Viewer::Scene::System
         auto GetEyeDistance(const Tick& tick) const -> std::optional<float>;
 
         // return: Whether the game view shows the requested player (status) and that player has no live body in the scene of the frame: the game
-        // shows its death screen for that player then (VW.9a B7). Only the telemetry reads it, the HUD is not hidden (D346).
+        // shows its death screen for that player then (VW.9a B7). Only the telemetry reads it, the HUD is not hidden (DA0346).
         auto IsPovPlayerDead(const Engine::Base::Pov::Type::PovStatus& status) const -> bool;
 
         // return: The eye of the View of the local player in the tick, or nothing without a View body.
@@ -153,7 +153,7 @@ export namespace DevTools::Viewer::Scene::System
         // return: The position of the vehicle of the local player with the pose the overlay draws it in (VW.5e).
         auto GetLocalVehicleRender(const Tick& tick) const -> std::optional<Vec3>;
 
-        // Keeps the poses the objects are drawn with in this frame (VW.5e, D330), for what is drawn apart from the passes: the labels.
+        // Keeps the poses the objects are drawn with in this frame (VW.5e, DA0330), for what is drawn apart from the passes: the labels.
         // note: Set once per frame by MapService after Update, empty when nothing is blended. Read on the thread that draws.
         auto SetFramePoses(const FramePoses& poses) -> void;
 
@@ -259,7 +259,7 @@ export namespace DevTools::Viewer::Scene::System
         // Runs the director for this frame and applies what it asks to the camera: the free camera with the pose of a fixed, orbit or follow shot, the game
         // camera for a POV shot.
         // note: A follow shot gets the agents with a body in the frame (the eye as it is drawn, from the render poses of the last frame update) and the last
-        // answer of the AI thread to its wall ray (D418), and the wall ray it wants answered next goes to the DirectorStore for the observer of the AI thread.
+        // answer of the AI thread to its wall ray (DA0418), and the wall ray it wants answered next goes to the DirectorStore for the observer of the AI thread.
         // return: The frame of the director.
         auto RunDirector(const std::shared_ptr<const Tick>& tick) -> DirectorFrame;
 

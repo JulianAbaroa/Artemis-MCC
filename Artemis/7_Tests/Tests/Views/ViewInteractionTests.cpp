@@ -10,7 +10,7 @@ import Views.View.Type;
 import Tests.Support.Pipeline;
 import std;
 
-// The object the engine would have each agent use (F5.1 A, D371): the selection of the action applied to the agent, copied into its View
+// The object the engine would have each agent use (F5.1 A, DA0371): the selection of the action applied to the agent, copied into its View
 // with the function and subtype of the entity it points at.
 
 namespace

@@ -11,9 +11,9 @@ namespace
 
 export namespace Control::Action::Type
 {
-    // Fields Artemis writes into the action of a player, every tick (A9 M4b, D109).
-    // note: The action of a player with an override starts from the empty action of the engine (D119): the unit slot, the interaction
-    // (D118) and these fields go on top. The rest (weapon, grenade and zoom requests, aim assist) stays empty for locals and bots.
+    // Fields Artemis writes into the action of a player, every tick (A9 M4b, DA0109).
+    // note: The action of a player with an override starts from the empty action of the engine (DA0119): the unit slot, the interaction
+    // (DA0118) and these fields go on top. The rest (weapon, grenade and zoom requests, aim assist) stays empty for locals and bots.
     struct ActionOverride
     {
         std::uint64_t Buttons{ 0 };
@@ -28,7 +28,7 @@ export namespace Control::Action::Type
         // Radians added to Yaw after every tick. Test only (the AI will write the yaw of each tick).
         float YawPerTick{ 0.0f };
 
-        // Down bits of the hold lanes the agent holds this tick (k_HoldLanes). The held bits are added by the hook (D121).
+        // Down bits of the hold lanes the agent holds this tick (k_HoldLanes). The held bits are added by the hook (DA0121).
         std::uint32_t Lanes{ 0 };
 
         // Fields of the client of a possessed bot (VW.9c.2 B): the events word of the action (+0x34: 1 reload, 2 throw grenade), the fire
@@ -46,7 +46,7 @@ export namespace Control::Action::Type
         std::optional<std::size_t> LocalIndex{};
     };
 
-    // One-tick presses of an agent that the client turns into requests (D120): the hook consumes them on its next tick.
+    // One-tick presses of an agent that the client turns into requests (DA0120): the hook consumes them on its next tick.
     struct ClientRequests
     {
         // Switch to the next weapon (a tap of switch weapon).
@@ -113,17 +113,17 @@ export namespace Control::Action::Type
         std::array<float, 2> Facing{};
     };
 
-    // What the action of an agent remembers between ticks (D213). Its owner is the detour, one per player.
+    // What the action of an agent remembers between ticks (DA0213). Its owner is the detour, one per player.
     // note: Forgotten when the agent has no override, so a new override starts from the unit again.
     struct PlayerActionHistory
     {
-        // Ticks each hold lane has been down (D121).
+        // Ticks each hold lane has been down (DA0121).
         std::array<std::uint32_t, k_HoldLanes.size()> LaneTicks{};
 
-        // Weapon slot the agent asked for and the unit does not hold yet (D120).
+        // Weapon slot the agent asked for and the unit does not hold yet (DA0120).
         std::optional<WeaponRequest> PendingWeapon{};
 
-        // Grenade type the agent asks for and the unit has not selected yet (the +0xC4 of the client block, D355). Empty is no request.
+        // Grenade type the agent asks for and the unit has not selected yet (the +0xC4 of the client block, DA0355). Empty is no request.
         std::optional<std::int8_t> PendingGrenade{};
     };
 }

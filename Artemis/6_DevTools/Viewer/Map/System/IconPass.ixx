@@ -14,7 +14,7 @@ import std;
 
 export namespace DevTools::Viewer::Map::System
 {
-    // Appends one icon for each agent whose View has an interaction (ICN.1, D412): the icon of its kind (InteractionKindIcon), in bone and filled, next to the entity
+    // Appends one icon for each agent whose View has an interaction (ICN.1, DA0412): the icon of its kind (InteractionKindIcon), in bone and filled, next to the entity
     // of its target or over the head of the agent when the target is not in the tick. The same rows and conditions as the label of the Agent interaction block.
     // param rows: The rows of Players (and of the ViewTable) drawn, only agents (VW.17a).
     // param sizePx: The side of the icon in pixels at 1080 of frame height (the scalar Icon size).
@@ -23,7 +23,7 @@ export namespace DevTools::Viewer::Map::System
     auto AppendInteractionIcons(std::vector<DevTools::Viewer::Map::Type::IconInstance>& out, const Bridge::Codec::Tick::Type::Tick& tick,
         const std::vector<std::size_t>& rows, const DevTools::Viewer::Interpolation::Type::FramePoses& poses, float sizePx, float alpha) -> void;
 
-    // Appends the icons over the agents (VW.26b, D411): for each agent row the Roster says (agentRows, every agent whatever the focus), the shield (the color of the
+    // Appends the icons over the agents (VW.26b, DA0411): for each agent row the Roster says (agentRows, every agent whatever the focus), the shield (the color of the
     // AI) on the left and the health (green) on the right, each filled from the bottom by what the agent has left (View.Self.Shield and Vitality, cut to 0..1, a NaN
     // is 0), over its head, and under them the grenades it carries: a row of frag diamonds (bone) and a row of plasma ones (muted).
     // The agents are the ones Roster.System::IsAgentMarkShown says: none of the biped the game hid in first person, and only the selected one with IsSelectedOnly.
@@ -39,7 +39,7 @@ export namespace DevTools::Viewer::Map::System
     auto AppendIconTestRow(std::vector<DevTools::Viewer::Map::Type::IconInstance>& out, const DevTools::Viewer::Camera::Type::CameraFrame& camera, double seconds,
         float sizePx) -> void;
 
-    // Draws the icons of the Viewer as billboards through the 3D pipeline (D413): flat planes that face the camera, with a fixed size on screen, tested against
+    // Draws the icons of the Viewer as billboards through the 3D pipeline (DA0413): flat planes that face the camera, with a fixed size on screen, tested against
     // the depth so a wall hides them. Each icon is a dark outline (translucent lines), its unfilled part (muted, translucent) and its filled part, in that order,
     // so the fill covers the inner half of the outline.
     // note: The pipeline has no alpha per vertex, so the icons are grouped by their opacity factor and each group draws with one alpha per call. The camera

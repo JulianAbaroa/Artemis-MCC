@@ -9,7 +9,7 @@ import std;
 
 export namespace DevTools::Workbench::TickDump::State
 {
-    // State of the TickDump recording (D151): the queue from the AI thread to the dump thread, the requests of the UI, the two files
+    // State of the TickDump recording (DA0151): the queue from the AI thread to the dump thread, the requests of the UI, the two files
     // (.tdump and .sdump) and the counters.
     // note: Three threads use it. The AI thread pushes, the dump thread pops and owns the file and the flat buffer, the render
     // thread sends requests and reads the counters, the path and the status.
@@ -56,12 +56,12 @@ export namespace DevTools::Workbench::TickDump::State
         auto SetLastRecordAt(time_point value) -> void;
         auto GetLastRecordAt() const -> time_point;
 
-        // A recording waiting for the next map load drops every Tick until the first one after the load (D208).
+        // A recording waiting for the next map load drops every Tick until the first one after the load (DA0208).
         // note: Set by the render thread before the start request, cleared by the dump thread when that Tick arrives.
         auto SetWaitingForLoad(bool value) -> void;
         auto IsWaitingForLoad() const -> bool;
 
-        // Queues a Tick. Waits while its bytes do not fit under the cap and the recording goes on, so no Tick is lost (D151).
+        // Queues a Tick. Waits while its bytes do not fit under the cap and the recording goes on, so no Tick is lost (DA0151).
         // An entry alone above the cap still goes in.
         auto Push(TickDumpEntry entry) -> void;
         // return: The oldest queued Tick, or none after the timeout.

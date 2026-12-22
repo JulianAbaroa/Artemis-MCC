@@ -7,7 +7,7 @@ import std;
 
 export namespace Mod::Thread::System
 {
-    // Thread that writes the pose recording (GRAB.2, D426). It has its own thread and does not share the one of the TickDump: that one serves a
+    // Thread that writes the pose recording (GRAB.2, DA0426). It has its own thread and does not share the one of the TickDump: that one serves a
     // development tool that the user starts and stops from the UI, and it blocks on its own requests, while the recording runs through a whole training
     // and must drain its queue at its own pace without waiting for anybody.
     // note: Runs until the lifecycle stops, then writes what is queued and the footer of the file.

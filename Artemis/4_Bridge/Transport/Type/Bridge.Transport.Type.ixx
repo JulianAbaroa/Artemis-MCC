@@ -19,14 +19,14 @@ namespace
 export namespace Bridge::Transport::Type
 {
     // Time without a new client heartbeat after which Python counts as gone: its players go back to the engine and the UI owns
-    // the instance again (D106).
+    // the instance again (DA0106).
     inline constexpr std::chrono::milliseconds k_ClientTimeout{ 2000 };
 
-    // Longest wait of the game thread for the actions of one decision in Lockstep. After it the previous actions are kept (D105).
+    // Longest wait of the game thread for the actions of one decision in Lockstep. After it the previous actions are kept (DA0105).
     // note: Below the read timeout of the tick, so a stalled client never looks like a stalled AI thread.
     inline constexpr std::chrono::milliseconds k_LockstepTimeout{ 1000 };
 
-    // Longest the game thread holds the start of a tick waiting for a decision before it ends the frame so the engine draws (TG.1, D380).
+    // Longest the game thread holds the start of a tick waiting for a decision before it ends the frame so the engine draws (TG.1, DA0380).
     // note: The normal waits average about 5 ms (stage 0 at x10, 2026-11-25: 4 ms cut nearly every decision and halved the speed), so
     // more than 20 ms is an update, a reset or a stall of Python, and drawing is better than waiting.
     inline constexpr std::chrono::milliseconds k_LockstepHoldBudget{ 20 };
@@ -37,7 +37,7 @@ export namespace Bridge::Transport::Type
     // Time between two updates of the control block (heartbeat, owner, mode, counters).
     inline constexpr std::chrono::milliseconds k_ControlInterval{ 50 };
 
-    // Player of each slot in the last published tick: the actions of a slot must carry its handle (D40).
+    // Player of each slot in the last published tick: the actions of a slot must carry its handle (DA0040).
     struct BridgeSlot
     {
         std::uint32_t Handle{ k_NoHandle };
@@ -46,7 +46,7 @@ export namespace Bridge::Transport::Type
         std::optional<std::size_t> LocalIndex{};
     };
 
-    // The possessed player and what the user did with it in the last closed window, read together on the game thread (D364).
+    // The possessed player and what the user did with it in the last closed window, read together on the game thread (DA0364).
     struct BridgeImitation
     {
         // Handle of the possessed player, NoHandle when none.
@@ -95,7 +95,7 @@ export namespace Bridge::Transport::Type
         float SavedTimeScale{ 0.0f };
         bool IsSavedPauseRequested{ false };
 
-        // Last RequestEndRound of the client seen. A change while Python owns the instance is a request (D144).
+        // Last RequestEndRound of the client seen. A change while Python owns the instance is a request (DA0144).
         std::uint32_t LastClientEndRound{ 0 };
 
         // Last RequestSetup of the client seen. A change while Python owns the instance is a request for the fields of RequestSetupFields

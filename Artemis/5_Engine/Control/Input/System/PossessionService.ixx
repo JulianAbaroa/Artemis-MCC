@@ -34,7 +34,7 @@ namespace
 
 export namespace Engine::Control::Input::System
 {
-    // Runs the client of the user for the bot it possesses, once per FRAME (D360). The hook of the player control (0x5df80) calls it for input user 0 with the
+    // Runs the client of the user for the bot it possesses, once per FRAME (DA0360). The hook of the player control (0x5df80) calls it for input user 0 with the
     // table of that frame, so every frame counts once whatever the ticks do (zero or several per frame): the aim accumulates and the one-frame
     // requests wait in the possessed bot until a tick delivers them (pure AccumulateFrame and TakeTickAction).
     // note: Game thread only. It never writes game memory.
@@ -54,7 +54,7 @@ export namespace Engine::Control::Input::System
         // return: Whether a bot is possessed (the hook only calls StepFrame then).
         auto IsActive() const -> bool;
 
-        // Closes the window of the possessed bot: the frames added since the last close become its last window (D364). Does nothing without a possessed bot, or
+        // Closes the window of the possessed bot: the frames added since the last close become its last window (DA0364). Does nothing without a possessed bot, or
         // when the possession is off because the frames ran on another thread.
         // note: Game thread, where a decision window ends (the bridge calls it through its engine port).
         auto CloseWindow() -> void;

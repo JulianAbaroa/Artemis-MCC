@@ -138,7 +138,7 @@ namespace
     constexpr float k_Absent{ std::numeric_limits<float>::quiet_NaN() };
 
     // return: A row with every byte zero, its padding included.
-    // note: The rows are compared and written byte by byte (TickDump delta, the offline test, D208), so the padding cannot carry
+    // note: The rows are compared and written byte by byte (TickDump delta, the offline test, DA0208), so the padding cannot carry
     // what was on the stack. Copies of these trivially copyable rows keep the zeros.
     template<typename T>
         requires std::is_trivially_copyable_v<T>
@@ -766,7 +766,7 @@ namespace Bridge::Codec::Flat::System
         flat.Header.PossessedPlayer = k_NoHandle;
         flat.Header.PossessedInput = BridgeAgentInput{};
 
-        // The QPC marks and the Need block come from the clock of the bridge (EndTick): a dump has no clock (P.3 C, D373).
+        // The QPC marks and the Need block come from the clock of the bridge (EndTick): a dump has no clock (P.3 C, DA0373).
         flat.Header.CaptureQpc = 0;
         flat.Header.AiStartQpc = 0;
         flat.Header.AiEndQpc = 0;

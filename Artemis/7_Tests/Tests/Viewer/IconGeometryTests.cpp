@@ -7,7 +7,7 @@ import DevTools.Viewer.Geometry.System;
 import DevTools.Viewer.Style.Type;
 import std;
 
-// The pure geometry of the billboard icons of the Viewer (ICN.1, D412, D413): the size on screen, the fill by clipping and the placement in the world.
+// The pure geometry of the billboard icons of the Viewer (ICN.1, DA0412, DA0413): the size on screen, the fill by clipping and the placement in the world.
 
 namespace
 {

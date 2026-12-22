@@ -1,13 +1,13 @@
 """
 train_stage0.py
-Trains the stage 0 agent (D115, D146, D147): PPO on CtfEnv over the running MCC, in Lockstep at a high time scale, with the ticks
+Trains the stage 0 agent (DA0115, DA0146, DA0147): PPO on CtfEnv over the running MCC, in Lockstep at a high time scale, with the ticks
 paused during each update. Writes Agent/runs/<run>/log.txt, policy.pt (the last policy), snapshots/policy_uNNNNN.pt (before the
 first update and every --snapshot-every updates, to replay them later) and metrics.jsonl (one row per update and per episode).
 python Tools/game.py py Agent/scripts/train_stage0.py [--updates 20] [--steps 1024] [--scale 10] [--max-seconds 60] [--list Data/Training/ctf_curriculo_inicial.json [--seed 0]]
     [--init Agent/runs/<run>/policy.pt] [--plateau-updates 200] [--plateau-pct 5] [--idle-exit-seconds 300] --no-wait
 It ends cleanly (exit 0, policy.pt and a snapshot saved, the reason in log.txt and as a "stop" row of metrics.jsonl) when the moving mean of
-the time per round stops improving (D391, artemis.train.plateau) or when the bench has no running match any more (the scenario ended, RT.1).
---init also starts from a policy trained on a shorter observation (D388): the new entries, added at the end, enter with weight 0.
+the time per round stops improving (DA0391, artemis.train.plateau) or when the bench has no running match any more (the scenario ended, RT.1).
+--init also starts from a policy trained on a shorter observation (DA0388): the new entries, added at the end, enter with weight 0.
 """
 import argparse
 import os
@@ -36,7 +36,7 @@ def Main():
     parser.add_argument("--scale", type=float, default=10.0)
     parser.add_argument("--max-seconds", type=float, default=60.0, help="game seconds before an episode is cut")
     parser.add_argument("--stuck-seconds", type=float, default=0.0, help="game seconds every agent has to stay in the same place for the round to be "
-                        "cut (0 = off, D497)")
+                        "cut (0 = off, DA0497)")
     parser.add_argument("--stuck-radius", type=float, default=3.0, help="diagonal in wu of that place")
     parser.add_argument("--turn-limit", type=float, default=0.1)
     parser.add_argument("--profile", choices=sorted(PROFILES), default="stage0", help="input profile of the policy (Diseno/22 5.3)")
@@ -48,7 +48,7 @@ def Main():
     parser.add_argument("--init", help="policy.pt of an earlier run to start from (same action space; the obs may be longer, with the new "
                         "entries at the end; the optimizer starts fresh)")
     parser.add_argument("--plateau-updates", type=int, default=200, help="stop when the moving mean of the time per round did not improve "
-                        "more than --plateau-pct in this many updates (0 = off, D391)")
+                        "more than --plateau-pct in this many updates (0 = off, DA0391)")
     parser.add_argument("--plateau-pct", type=float, default=5.0)
     parser.add_argument("--idle-exit-seconds", type=float, default=CtfConfig.match_gap_timeout,
                         help="seconds without a running match (the bench scenario is over) before the training saves and ends")

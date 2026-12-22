@@ -117,10 +117,10 @@ export namespace DevTools::Workbench::Viewer::System
         // length mode of the objective arrows, and below them come its own scalars.
         auto DrawLayerContent(const LayerInfo& layer) -> void;
 
-        // Draws the combo that picks the focus of the View layer (the block shown at full strength, D402).
+        // Draws the combo that picks the focus of the View layer (the block shown at full strength, DA0402).
         auto DrawViewFocus() -> void;
 
-        // Draws the combo that picks how long the arrows of the Objectives block are (Normalized or Policy, D409).
+        // Draws the combo that picks how long the arrows of the Objectives block are (Normalized or Policy, DA0409).
         auto DrawObjectiveArrows() -> void;
 
         // Draws the three buttons Off, Custom and Full of a layer in the given width, or a combo of that width when isCombo.

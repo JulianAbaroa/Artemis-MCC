@@ -31,7 +31,7 @@ export namespace Perception::Match::Type
         std::int16_t Total{};
     };
 
-    // State of the match in one tick (D103).
+    // State of the match in one tick (DA0103).
     struct MatchStatus
     {
         // Ticks since the start of the match (60 per second).
@@ -57,7 +57,7 @@ export namespace Perception::Match::Type
         // Score a team (a player in free for all) needs to win, as stored. 0 for none or not known.
         std::int32_t ScoreToWin{};
 
-        // Respawn, round and powerup settings of the game variant, in ticks (D262). 0 when the game variant is not available.
+        // Respawn, round and powerup settings of the game variant, in ticks (DA0262). 0 when the game variant is not available.
         std::uint32_t RespawnTimeTicks{};
         // Lives per round and per team, 0 for unlimited.
         std::uint8_t LivesPerRound{};

@@ -9,7 +9,7 @@ import Tests.Support.Pipeline;
 import Tests.Support.Pose;
 import std;
 
-// The pose frame of a sample tick built from the extended light snapshot equals the one built from the full snapshot of the same record (GRAB.2, D432).
+// The pose frame of a sample tick built from the extended light snapshot equals the one built from the full snapshot of the same record (GRAB.2, DA0432).
 
 namespace
 {

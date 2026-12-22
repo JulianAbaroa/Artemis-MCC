@@ -14,7 +14,7 @@ export namespace Common::Log::System
 {
     // Splits a formatted body into tag, level and text.
     // note: Body syntax is "[Tag] LEVEL: text". Tag and LEVEL (ERROR, WARNING, INFO) are optional. The first "[...]" pair anywhere
-    // is the tag (the text before it is dropped), and one space after the tag and one after the level are dropped (D166).
+    // is the tag (the text before it is dropped), and one space after the tag and one after the level are dropped (DA0166).
     auto ParseMessage(std::string_view body) -> LogMessage;
 
     // return: The text a level adds before the message: "", "INFO: ", "WARNING: " or "ERROR: ".

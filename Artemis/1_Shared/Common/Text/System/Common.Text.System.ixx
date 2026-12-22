@@ -11,7 +11,7 @@ export namespace Common::Text::System
     auto JsonEscape(std::string_view text) -> std::string;
 
     // Converts UTF-16 code units to UTF-8, up to the first 0 or the end of the span.
-    // note: A lone surrogate becomes U+FFFD, the same bytes the Windows UTF-8 conversion wrote before (D191).
+    // note: A lone surrogate becomes U+FFFD, the same bytes the Windows UTF-8 conversion wrote before (DA0191).
     auto WideToUtf8(std::span<const char16_t> source) -> std::string;
 
     // Copies text into a zero padded buffer, cut to leave the last byte as terminator.

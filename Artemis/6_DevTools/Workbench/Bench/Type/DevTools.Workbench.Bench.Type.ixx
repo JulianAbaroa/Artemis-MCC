@@ -29,10 +29,10 @@ namespace
 
 export namespace DevTools::Workbench::Bench::Type
 {
-    // File next to the DLL that turns the bench on. Its text is the exchange folder of the game watcher (D129).
+    // File next to the DLL that turns the bench on. Its text is the exchange folder of the game watcher (DA0129).
     inline constexpr std::string_view k_BenchFileName{ "artemis_bench.txt" };
 
-    // Check of a match, from the closed catalog of the bench (D130): a name and its arguments.
+    // Check of a match, from the closed catalog of the bench (DA0130): a name and its arguments.
     struct BenchCheck
     {
         std::string Name{};
@@ -49,7 +49,7 @@ export namespace DevTools::Workbench::Bench::Type
         Locals,
     };
 
-    // Test mode of the simulation tab played by some players during a window of ticks (D109, D119).
+    // Test mode of the simulation tab played by some players during a window of ticks (DA0109, DA0119).
     struct BenchAction
     {
         BenchPlayers Players{ BenchPlayers::All };
@@ -59,7 +59,7 @@ export namespace DevTools::Workbench::Bench::Type
         std::uint64_t ToTick{ 0 };
     };
 
-    // AgentInput the bench gives some players during a window of ticks (VW.9c.3 C, D362): the same input every WindowTicks ticks, each delivery a new
+    // AgentInput the bench gives some players during a window of ticks (VW.9c.3 C, DA0362): the same input every WindowTicks ticks, each delivery a new
     // window for the client of Artemis. The bench samples the ticks, so a delivery waits for the next sample after it is due and the ticks between
     // samples repeat the held controls and the move axes without a press or a look.
     struct BenchInput
@@ -74,7 +74,7 @@ export namespace DevTools::Workbench::Bench::Type
         float TurnLimit{ 0.0f };
     };
 
-    // Client request (next weapon, grenade or zoom level, D120) sent once to some players at a tick of the match.
+    // Client request (next weapon, grenade or zoom level, DA0120) sent once to some players at a tick of the match.
     struct BenchRequest
     {
         BenchPlayers Players{ BenchPlayers::All };
@@ -82,7 +82,7 @@ export namespace DevTools::Workbench::Bench::Type
         std::uint64_t AtTick{ 0 };
     };
 
-    // Bytes of game memory written to a CSV whenever they change. Development tool for hypotheses of the reverse (D72).
+    // Bytes of game memory written to a CSV whenever they change. Development tool for hypotheses of the reverse (DA0072).
     struct BenchProbe
     {
         std::string Name{};
@@ -93,12 +93,12 @@ export namespace DevTools::Workbench::Bench::Type
         std::size_t Size{ 4 };
     };
 
-    // A match setup a scenario asks for (D286), by names: what a field leaves out stays as the engine holds it.
+    // A match setup a scenario asks for (DA0286), by names: what a field leaves out stays as the engine holds it.
     struct BenchSetup
     {
-        // Gametype preset. Empty text asks for the base values of the gametype (D264).
+        // Gametype preset. Empty text asks for the base values of the gametype (DA0264).
         std::optional<std::string> Preset{};
-        // Map variant (name of a recorded config whose map variant is used, Q98, D266). Empty text asks for the one of the load.
+        // Map variant (name of a recorded config whose map variant is used, Q98, DA0266). Empty text asks for the one of the load.
         std::optional<std::string> MapVariant{};
         std::optional<Roster> Bots{};
     };
@@ -121,19 +121,19 @@ export namespace DevTools::Workbench::Bench::Type
     struct BenchMatch
     {
         std::string Name{};
-        // Recorded match config transplanted at the start (D123).
+        // Recorded match config transplanted at the start (DA0123).
         std::string Config{};
         // Local users of the split-screen, the primary one included. Empty leaves the count as it is.
         std::optional<std::size_t> Locals{};
-        // The setup of the load (D286): preset and map variant written into the start and the bots added at the first tick, one request
-        // made before the launch. A match with no roster has no bots: the one of the previous match is cleared (D284).
+        // The setup of the load (DA0286): preset and map variant written into the start and the bots added at the first tick, one request
+        // made before the launch. A match with no roster has no bots: the one of the previous match is cleared (DA0284).
         BenchSetup SetupAtLoad{};
         // A setup per next round, each one requested while the round before it runs and applied at the end of that round.
         std::vector<BenchSetup> RoundSetups{};
         std::vector<BenchDecode> Decodes{};
         // Engine speed during the match. Empty leaves it as it is, 0 = the engine speed.
         std::optional<float> TimeScale{};
-        // Limits after which the bench sends Leave (D131). 0 = none: the gametype ends the match.
+        // Limits after which the bench sends Leave (DA0131). 0 = none: the gametype ends the match.
         std::uint64_t MaxTicks{ 0 };
         double MaxSeconds{ 0.0 };
         std::vector<BenchCheck> Checks{};
@@ -144,7 +144,7 @@ export namespace DevTools::Workbench::Bench::Type
         // Records the .tdump of the match with the TickDump, and the .sdump too when IsTickDumpFull (the storage folder of the TickDump tool).
         bool IsTickDump{ false };
         bool IsTickDumpFull{ false };
-        // Writes every event of the match to a CSV in the events folder of the bench (D104, A14).
+        // Writes every event of the match to a CSV in the events folder of the bench (DA0104, A14).
         bool IsEvents{ false };
         // Raises the every-tick demand for the whole match (Q101). Off lets a client run the sparse mode during it: the bench then
         // sees only the ticks of the decisions, which its 5 Hz checks and probes do not notice. Off cannot go with tickdump or events.
@@ -153,13 +153,13 @@ export namespace DevTools::Workbench::Bench::Type
         std::string Director{};
         // Keeps the first local player out of the match (Q128): the spawn hook refuses his biped for this match only. The Viewer option is not touched.
         bool IsLocalStayingOut{ false };
-        // Turns the pose recorder off for this match only (D426, the speed measurements): the Workbench option is not touched.
+        // Turns the pose recorder off for this match only (DA0426, the speed measurements): the Workbench option is not touched.
         bool IsPosesOff{ false };
         // Announcer volume of this match in whole percent, 0 to 100 (RE.1). Nothing leaves the volume of the Viewer option.
         std::optional<std::uint32_t> AnnouncerPercent{};
     };
 
-    // List of matches the bench plays in order (H3). The same list is a rotation or a list of tests (D130).
+    // List of matches the bench plays in order (H3). The same list is a rotation or a list of tests (DA0130).
     struct BenchScenario
     {
         std::string Id{};

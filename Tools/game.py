@@ -1,6 +1,6 @@
 """
 game.py
-Drives the in-game test bench (Diseno/11, D129) from the device shell: deploys the DLL and launches MCC through the game watcher
+Drives the in-game test bench (Diseno/11, DA0129) from the device shell: deploys the DLL and launches MCC through the game watcher
 (Tools/game_watcher.bat, open on the Windows side), queues scenarios for Artemis (BenchService) and prints their reports in a few
 lines. Every wait is capped at --timeout seconds (default 170, below the shell limit); when it runs out the command says how to
 keep waiting.
@@ -23,7 +23,7 @@ keep waiting.
     python Tools/game.py crashes                 Crashes saved by the watcher.
     python Tools/game.py export                  Compile Tools/scenarios/*.json for the bench panel of the Simulation tab.
     (deploy and run also compile Data/Presets with Tools/presets.py and have the watcher copy them to the storage folder.)
-    python Tools/game.py py SCRIPT [ARGS...] [--no-wait]   Run a script of Agent/ with the Windows venv (D137) and print its output.
+    python Tools/game.py py SCRIPT [ARGS...] [--no-wait]   Run a script of Agent/ with the Windows venv (DA0137) and print its output.
     python Tools/game.py py --id ID [--wait]     Print (or keep waiting for) the output of an earlier run.
 
 A match of a scenario may record the TickDump (Diseno/15): "tickdump": true writes the .tdump of the match, "tickdump": "full" the .tdump
@@ -326,7 +326,7 @@ MAX_TEAMS = 8
 
 
 def RosterLine(match_number, roster, what):
-    """Words of a roster for BenchUIService (D284): the bots per team 0..7, then auto. roster = {"0": 7, "1": 8, "auto": 0}."""
+    """Words of a roster for BenchUIService (DA0284): the bots per team 0..7, then auto. roster = {"0": 7, "1": 8, "auto": 0}."""
     if not isinstance(roster, dict):
         raise ValueError(f"match {match_number}: {what} must be an object like " + '{"0": 7, "1": 8, "auto": 0}' + f", not {roster!r}")
     counts = [0] * MAX_TEAMS
@@ -363,7 +363,7 @@ def PresetWord(match_number, value):
 
 
 def MapWord(match_number, value, configs):
-    """The map of a setup: the name of a recorded config whose map variant it is (Q98, D266), or none."""
+    """The map of a setup: the name of a recorded config whose map variant it is (Q98, DA0266), or none."""
     variant = "none" if value is None else value
     if not isinstance(variant, str) or not re.fullmatch(r"[A-Za-z0-9 _.-]{1,64}", variant) or variant != variant.strip():
         raise ValueError(f"match {match_number}: map '{variant}' is not the name of a recorded config (letters, digits, spaces, _ - ., up to 64) or none")
@@ -376,7 +376,7 @@ SETUP_KEYS = {"preset", "map", "roster"}
 
 
 def SetupFields(match_number, setup, configs, what):
-    """The fields of one setup (D286) as BenchUIService reads them, "preset=x; map=y; roster=7 8 0 0 0 0 0 0 auto 0". A field left out
+    """The fields of one setup (DA0286) as BenchUIService reads them, "preset=x; map=y; roster=7 8 0 0 0 0 0 0 auto 0". A field left out
     is not written: the setup does not change it."""
     if not isinstance(setup, dict):
         raise ValueError(f"match {match_number}: {what} must be an object with preset, map and roster, not {setup!r}")
@@ -402,7 +402,7 @@ def Compile(scenario, configs):
     count = 0
     for index, raw in enumerate(scenario.get("matches", [])):
         match = dict(defaults, **raw)
-        # One way to say the bots at load per match: the one of the match itself replaces the one of the defaults (D284).
+        # One way to say the bots at load per match: the one of the match itself replaces the one of the defaults (DA0284).
         if "roster" in raw and "bots" in raw:
             raise ValueError(f"match {index + 1}: roster and bots cannot go together (bots is a shortcut of roster)")
         if "roster" in raw:
@@ -453,7 +453,7 @@ def Compile(scenario, configs):
                 at_load = RosterFromBots(index + 1, match["bots"])
             if at_load is not None:
                 lines.append("roster " + RosterLine(index + 1, at_load, "roster"))
-            # One setup per next round (D286): the rosters shortcut is the setups that only change the roster.
+            # One setup per next round (DA0286): the rosters shortcut is the setups that only change the roster.
             setups = match.get("setups")
             if setups is not None and not isinstance(setups, list):
                 raise ValueError(f"match {index + 1}: setups must be a list of objects with preset, map and roster")
@@ -524,7 +524,7 @@ def Compile(scenario, configs):
             # Q128: the local player never spawns in this match (the spawn hook refuses his biped).
             if match.get("local_spawn") is False:
                 lines.append("local_spawn off")
-            # D426: the pose recorder is off in this match only (the speed measurements with and without it).
+            # DA0426: the pose recorder is off in this match only (the speed measurements with and without it).
             if match.get("poses") is False:
                 lines.append("poses off")
             # RE.1: the volume of the announcer in this match, in percent.

@@ -11,7 +11,7 @@ import Blam.Layout.Object.Type;
 import Tests.Support.Log;
 import std;
 
-// MatchConfigService and MatchConfigStore (M6c.2, D221): the recorded match configurations of the lobby (D123). The service works on a
+// MatchConfigService and MatchConfigStore (M6c.2, DA0221): the recorded match configurations of the lobby (DA0123). The service works on a
 // temporary storage folder, and the buffer of MCC is built by the test. The tests fix what the code does today.
 
 namespace
@@ -395,7 +395,7 @@ namespace
     }
 }
 
-// CreateFromMvar (Q106, D290): a configuration made from a template and the map variant of a .mvar.
+// CreateFromMvar (Q106, DA0290): a configuration made from a template and the map variant of a .mvar.
 TEST_F(MatchConfigTests, CreateFromMvarReplacesOnlyTheMapVariantOfTheTemplate)
 {
     std::vector<std::byte> templateBytes{ MakeBuffer(0x11) };

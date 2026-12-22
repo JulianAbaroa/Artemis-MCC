@@ -9,7 +9,7 @@ import Perception.Details.Type;
 import Tests.Support.Pipeline;
 import std;
 
-// W.3 (D254): the weapon details, from an object table and a tag filled by hand. The real values are checked by
+// W.3 (DA0254): the weapon details, from an object table and a tag filled by hand. The real values are checked by
 // ReplayTests.ArmasAWeaponsAndProjectilesFollowTheRecordedFilm.
 
 namespace

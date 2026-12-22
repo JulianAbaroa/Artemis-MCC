@@ -13,7 +13,7 @@ namespace
 
 export namespace Perception::Details::Type
 {
-    // State of one live weapon, in a hand, on the floor or mounted (D254).
+    // State of one live weapon, in a hand, on the floor or mounted (DA0254).
     // note: The pose and the holder are in Entities. The fields that come from the tag keep their neutral value when the weapon has no
     // definition: MagazineCount 0, IsEnergyWeapon false, ChargeFraction NaN.
     struct WeaponDetail

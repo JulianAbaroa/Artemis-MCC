@@ -12,7 +12,7 @@ namespace
 
 export namespace Perception::Details::Type
 {
-    // Who a stage of a lift pushes (bits of LiftStage::Affects), from the flags of its phantom type (D98).
+    // Who a stage of a lift pushes (bits of LiftStage::Affects), from the flags of its phantom type (DA0098).
     enum class LiftAffects : std::uint8_t
     {
         Players = 1,
@@ -23,7 +23,7 @@ export namespace Perception::Details::Type
         Items = 8,
     };
 
-    // One phantom type of the physics model of a lift: the push it applies inside its volume (D98).
+    // One phantom type of the physics model of a lift: the push it applies inside its volume (DA0098).
     struct LiftStage
     {
         // Marker of the stage, world space. The origin of the lift when the type has no marker.
@@ -44,7 +44,7 @@ export namespace Perception::Details::Type
         std::uint8_t Affects{};
     };
 
-    // Stages and measured exit of one entity with Function Lift (D98, D261).
+    // Stages and measured exit of one entity with Function Lift (DA0098, DA0261).
     // note: The kind (Vertical, Curved, Redirected) is the subtype of the entity and the pose is in Entities.
     struct LiftDetail
     {
@@ -97,7 +97,7 @@ export namespace Perception::Details::Type
         using unordered_map::unordered_map;
     };
 
-    // The memory of the lift service between ticks (D261).
+    // The memory of the lift service between ticks (DA0261).
     struct LiftMemory
     {
         LiftBipeds Bipeds{};

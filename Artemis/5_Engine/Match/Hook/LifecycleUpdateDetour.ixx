@@ -9,11 +9,11 @@ import std;
 
 export namespace Engine::Match::Hook
 {
-    // Launches the match of the custom games lobby when Artemis requests it (D124): before the lifecycle update of MCC runs, calls
+    // Launches the match of the custom games lobby when Artemis requests it (DA0124): before the lifecycle update of MCC runs, calls
     // the START of the lobby screen, as pressing it does. MCC then counts down and launches the match by its normal path (A15 sec.
-    // 2.14 and 2.16). Also publishes whether the lobby is open and sends the Leave a tool asks for (D129, D131).
+    // 2.14 and 2.16). Also publishes whether the lobby is open and sends the Leave a tool asks for (DA0129, DA0131).
     // After a match the lobby keeps the game variant of the match with its own map, and START refuses the pair as incompatible. The
-    // engine start replaces both anyway (D123), so while Artemis presses START a second hook reports the variants as compatible.
+    // engine start replaces both anyway (DA0123), so while Artemis presses START a second hook reports the variants as compatible.
     // note: Hooks an MCC function that runs once per frame on the MCC thread and stays loaded for the whole process. Without a request
     // the hook only looks for the lobby screen every few frames and calls the original.
     class LifecycleUpdateDetour

@@ -31,14 +31,14 @@ export namespace Views::View::System
     // not a player biped or there is none. It is the observed player of the Viewer: selecting the biped of a bot shows its View without moving the camera.
     auto ObservedPlayerOf(const Perception::Players::Type::Players& players, std::uint32_t selected) -> std::uint32_t;
 
-    // return: The players that get a View in a tick, from who owns the instance (D307, D385). A Python client that owns it chooses with its mask. Without one,
+    // return: The players that get a View in a tick, from who owns the instance (DA0307, DA0385). A Python client that owns it chooses with its mask. Without one,
     // every player when the Viewer wants all the Views (it has no focus and its layers draw each agent), else none. The caller adds the players it always needs.
     auto AgentSetOf(bool isClientOwner, std::uint32_t clientMask, bool isAllViewsWanted) -> Views::View::Type::AgentSet;
 
     // return: The unit direction the agent aims along, from the heading and pitch of its aim.
     auto AimDirectionOf(const Views::View::Type::View& view) -> Common::Math::Type::Vec3;
 
-    // return: The yaw in radians, in the world frame, of the probes (the rows of the pattern from k_FirstProbeRay on), D404. Without state between ticks.
+    // return: The yaw in radians, in the world frame, of the probes (the rows of the pattern from k_FirstProbeRay on), DA0404. Without state between ticks.
     // Fast on the ground (speed from k_ProbeHighSpeed): the direction of the velocity. Slow (up to k_ProbeLowSpeed): the direction of the movement input
     // when its length reaches k_ProbeMinInput, else frameYaw. In between the unit directions blend with a smoothstep of the speed, and when they cancel out
     // the one with more weight wins. A velocity or input that is not finite counts as none.
@@ -56,7 +56,7 @@ export namespace Views::View::System
     // note: Mirror of ObserveBatch in Agent/artemis/env/ctf.py (entries 7-10 and 14-17): change both together.
     auto ObsTargetsOf(const Views::View::Type::View& view) -> Views::View::Type::ObsTargets;
 
-    // return: The end of an observation arrow as the Viewer draws it (VW.17, D387). With a length of zero or less, or a target that is not farther than the
+    // return: The end of an observation arrow as the Viewer draws it (VW.17, DA0387). With a length of zero or less, or a target that is not farther than the
     // length, the target. Else the point at that length from the start along the direction of the target.
     auto ObsArrowEnd(const Common::Math::Type::Vec3& from, const Common::Math::Type::Vec3& target, float length) -> Common::Math::Type::Vec3;
 
@@ -69,7 +69,7 @@ export namespace Views::View::System
     // param distance: World units from the feet of the agent to the target (the distance of ObserveBatch).
     auto ObsPolicyLength(float distance, float maxLength) -> float;
 
-    // return: The end of the arrow to an objective as the Viewer draws it (D409). Normalized: a flag as ObsArrowEnd with the length of the style, a stand
+    // return: The end of the arrow to an objective as the Viewer draws it (DA0409). Normalized: a flag as ObsArrowEnd with the length of the style, a stand
     // always the stand. Policy: both as ObsArrowEnd with ObsPolicyLength(distance, ...). The pennant of a flag and the ring of a stand go at this point.
     // param distance: World units from the feet of the agent to the target, not from where the arrow starts.
     auto ObsObjectiveEnd(const Common::Math::Type::Vec3& from, const Common::Math::Type::Vec3& target, float distance, bool isStand,
@@ -79,7 +79,7 @@ export namespace Views::View::System
     // Flags[1] is chosen). Neutral for a team without a side or a game without a rival stand.
     auto RivalTeamOf(const Perception::Details::Type::ObjectiveDetails& objectives, Common::Team::Type::Team team) -> Common::Team::Type::Team;
 
-    // return: The flag and the stand of the side of a team, the ones the View of an agent of that team has as Flags[0] (isOwn) or Flags[1] (D419). The flag is where it
+    // return: The flag and the stand of the side of a team, the ones the View of an agent of that team has as Flags[0] (isOwn) or Flags[1] (DA0419). The flag is where it
     // is or where its carrier is, and the stand is the home stand of the flag, or the stand of the side while the flag does not exist. Nothing for a team without a side.
     // note: ViewsService fills Flags from the same functions, so the roles of a follow shot and the observation of the agent never disagree.
     auto SideObjectivesOf(const Perception::Details::Type::ObjectiveDetails& objectives, const Perception::Entities::Type::Entities& entities,
@@ -89,8 +89,8 @@ export namespace Views::View::System
     // pattern from the ray origin in the frame of the aim. Empty perception hits when the rays were not cast (dead agent, no body).
     auto RaycastsOf(const Views::View::Type::View& view) -> Views::Raycast::Type::Raycasts;
 
-    // Builds the View of every agent of the set, one per row of Players (F4, D307).
-    // note: F5.1 A also fills Interaction from the selections of the interaction store (the action applied to the agent, D371).
+    // Builds the View of every agent of the set, one per row of Players (F4, DA0307).
+    // note: F5.1 A also fills Interaction from the selections of the interaction store (the action applied to the agent, DA0371).
     // F4.1 fills the head and Self, F4.2 the aim hit and the rays. The other sections are zero until F4.3 to F4.6.
     class ViewsService
     {

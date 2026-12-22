@@ -6,7 +6,7 @@ import std;
 export namespace Engine::Match::State
 {
     // Match configuration the next engine start transplants, the name the next start is recorded under, what the last starts did
-    // (D123), and the request to launch the match of the lobby (D124).
+    // (DA0123), and the request to launch the match of the lobby (DA0124).
     // note: Thread-safe. Written by the UI thread, taken by the start hook on the MCC thread.
     class MatchConfigStore
     {
@@ -51,7 +51,7 @@ export namespace Engine::Match::State
         auto GetLastRecorded() const -> std::string;
         auto SetLastRecorded(std::string file) -> void;
 
-        // Whether a launch from the lobby is requested and the lifecycle hook did not take it yet (D124).
+        // Whether a launch from the lobby is requested and the lifecycle hook did not take it yet (DA0124).
         // note: Setting it to true also stamps the request time, from which the hook waits for the lobby.
         auto IsLaunchRequested() const -> bool;
         auto SetLaunchRequested(bool value) -> void;

@@ -8,7 +8,7 @@ import std;
 
 export namespace Engine::Match::System
 {
-    // Library of recorded match configurations and their transplant into the engine start (D123, A15 sec. 5).
+    // Library of recorded match configurations and their transplant into the engine start (DA0123, A15 sec. 5).
     // note: Each configuration is a file <Storage Folder>/MatchConfigs/<name>.bin. It holds the XUID of the user, so it never goes
     // to the repo.
     class MatchConfigService
@@ -50,7 +50,7 @@ export namespace Engine::Match::System
         auto RenameConfig(std::string_view from, std::string_view to) -> std::string;
 
         // Moves a recorded configuration to the _deleted folder of the library instead of erasing it (the listing does not enter
-        // subfolders, D283). A file already there under the same name is kept: the new one gets " (2)", " (3)"...
+        // subfolders, DA0283). A file already there under the same name is kept: the new one gets " (2)", " (3)"...
         // return: Empty on success, otherwise the reason it was not deleted. The pending configuration is refused as in RenameConfig.
         // note: Touches the folder: a user action, never the game thread.
         auto DeleteConfig(std::string_view name) -> std::string;
@@ -59,7 +59,7 @@ export namespace Engine::Match::System
         // return: False if the name is not valid, or the file cannot be read or has the wrong size.
         auto LoadPending(std::string_view name) -> bool;
 
-        // Reads the map variant of a recorded configuration (Q98, D266), without making the configuration pending.
+        // Reads the map variant of a recorded configuration (Q98, DA0266), without making the configuration pending.
         // return: The k_MapVariantSize bytes of the map variant, empty if the name is not valid or the file cannot be read.
         // note: Reads the file: never from the game thread.
         auto ReadMapVariant(std::string_view name) const -> std::vector<std::byte>;
@@ -69,7 +69,7 @@ export namespace Engine::Match::System
         auto ReadConfigBytes(std::string_view name) const -> std::vector<std::byte>;
 
         // Creates a recorded configuration from a template and the map variant of a decoded .mvar, without opening the map in the lobby
-        // (Q106, D290). The new configuration is the template with the map variant block replaced, saved as <name>.bin.
+        // (Q106, DA0290). The new configuration is the template with the map variant block replaced, saved as <name>.bin.
         // param templateName: Recorded configuration to copy. Its map variant must be one of Forge World.
         // param mapVariant: The k_MapVariantSize bytes of the decoded map variant, also of Forge World.
         // param name: Name of the new configuration, checked by the same rule as Record and Rename. It never overwrites a configuration.
@@ -86,7 +86,7 @@ export namespace Engine::Match::System
         // letters, digits, spaces, '_', '-' and '.'.
         auto ArmRecord(std::string_view name) -> bool;
 
-        // Asks the lifecycle hook to launch the match of the custom games lobby on the next frame of MCC (D124).
+        // Asks the lifecycle hook to launch the match of the custom games lobby on the next frame of MCC (DA0124).
         // note: Without a pending configuration, the match of the lobby starts unchanged.
         auto RequestLaunch() -> void;
 

@@ -12,7 +12,7 @@ namespace
 export namespace Blam::Runtime::Object::Type::RawCopy
 {
     // The bytes of the datum of one object as the last tick that read it saw them. The object is clean when the next tick has the same
-    // handle and the same bytes (OT.1, D303).
+    // handle and the same bytes (OT.1, DA0303).
     struct RawCopy
     {
         // Handle the bytes belong to, or none while the slot has no copy.

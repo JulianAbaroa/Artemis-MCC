@@ -213,7 +213,7 @@ namespace Bridge::Transport::System
         for (std::size_t player{ 0 }; player < k_MaxPlayers; ++player) m_BridgeStore.SetAppliedDecision(player, 0);
         m_BridgeStore.SetSlots({});
         m_BridgeStore.SetStopped(false);
-        // A request left from the previous match must not end the first round of this one (D144).
+        // A request left from the previous match must not end the first round of this one (DA0144).
         m_Engine.SetEndRoundRequested(false);
     }
 
@@ -238,8 +238,8 @@ namespace Bridge::Transport::System
         const bool isConnected{ !isClientLeft && (now - link.LastClientBeatTime) < k_ClientTimeout };
         const BridgeControlState control{ ApplyConnection(DecideControl(region->Control.Client, previous), isConnected) };
 
-        // The client owns the scale while it owns the instance (D106). The UI gets its own back when the client leaves.
-        // The pause follows the same owner (D143).
+        // The client owns the scale while it owns the instance (DA0106). The UI gets its own back when the client leaves.
+        // The pause follows the same owner (DA0143).
         if (control.Owner == BridgeOwner::Python && previous.Owner != BridgeOwner::Python)
         {
             link.SavedTimeScale = m_Engine.GetRequestedTimeScale();
@@ -264,7 +264,7 @@ namespace Bridge::Transport::System
             m_Engine.CancelSetupRequest();
         }
 
-        // A raise of the counter is a request (D144). Raises seen between two updates, or before the game thread takes them, count as
+        // A raise of the counter is a request (DA0144). Raises seen between two updates, or before the game thread takes them, count as
         // one. Seen also without ownership, so it is dropped and not queued.
         const std::uint32_t endRound{ region->Control.Client.RequestEndRound };
         if (endRound != link.LastClientEndRound && control.Owner == BridgeOwner::Python)
@@ -424,7 +424,7 @@ namespace Bridge::Transport::System
         flat.Header.NeedFlags = clock.NeedFlags;
         flat.Header.PublishQpc = this->ReadQpc();
 
-        // The actions of a slot must carry the handle of its player in this tick (D40).
+        // The actions of a slot must carry the handle of its player in this tick (DA0040).
         std::array<BridgeSlot, k_MaxPlayers> slots{};
         for (std::size_t row{ 0 }; row < flat.Header.PlayerCount; ++row)
         {
@@ -467,10 +467,10 @@ namespace Bridge::Transport::System
         {
             std::uint64_t sequence{ LoadShared(region->Control.Client.ActionSequence) };
 
-            // In Lockstep the tick of a decision plus the latency waits for the actions of that decision (D105), if it was published.
+            // In Lockstep the tick of a decision plus the latency waits for the actions of that decision (DA0105), if it was published.
             // The arrival at the tick t + d of a decision is marked for the timeline of the tick (P.3 C): QPC on arrival, and at the end of
             // the wait, or the same instant when the answer was there. Only the marks are measured here, the rule is GetNeedDecision.
-            // When the tick gate started the wait for this decision between ticks (TG.1, D380), the arrival and the cost are counted from there.
+            // When the tick gate started the wait for this decision between ticks (TG.1, DA0380), the arrival and the cost are counted from there.
             const std::uint64_t need{ GetNeedDecision(actionTick, control, hook, m_BridgeStore.GetPushedDecision()) };
             const std::uint64_t due{ GetDueDecision(actionTick, control, hook, m_BridgeStore.GetPushedDecision(), sequence) };
             // Only the tick the gate predicted continues its wait: a hold of another prediction is left as it is.
@@ -762,7 +762,7 @@ namespace Bridge::Transport::System
             isClientGone = control.Owner != BridgeOwner::Python || !control.IsClientConnected;
             if (isClientGone) break;
 
-            // A pause of the client holds the wait without a cap (D143). The cap starts again when the pause ends.
+            // A pause of the client holds the wait without a cap (DA0143). The cap starts again when the pause ends.
             const auto now{ steady_clock::now() };
             if (m_Engine.IsPauseRequested())
             {
@@ -808,7 +808,7 @@ namespace Bridge::Transport::System
         std::array<BridgeSlot, k_MaxPlayers> slots{};
         m_BridgeStore.CopySlots(slots);
 
-        // The turn limit of the client goes with each decision, so all its agents turn alike from the tick it is applied (D363).
+        // The turn limit of the client goes with each decision, so all its agents turn alike from the tick it is applied (DA0363).
         const float turnLimit{ region.Control.Client.RequestTurnLimit };
 
         for (std::size_t player{ 0 }; player < k_MaxPlayers; ++player)
@@ -861,7 +861,7 @@ namespace Bridge::Transport::System
     auto BridgeService::ReleasePlayer(BridgeHookState& hook, std::size_t player, const BridgeSlot& slot) -> void
     {
         // A local player goes back to its own input. A bot has none: the engine would repeat its last action forever, so it gets an AgentInput
-        // that asks for nothing, which leaves it standing with the facing it had (repetition without look, D363).
+        // that asks for nothing, which leaves it standing with the facing it had (repetition without look, DA0363).
         if (slot.LocalIndex || slot.Handle == k_NoHandle) m_Engine.ClearAgentInput(player);
         else m_Engine.SetAgentInput(player, slot.Handle, AgentInput{}, 1, 0.0f);
 

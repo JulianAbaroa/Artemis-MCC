@@ -2,7 +2,7 @@ export module Engine.Base.Memory.Type:OwnCamera;
 
 import std;
 
-// The own camera of the Viewer (D399, A21 sec. 10): the debug director of the engine for user 0, with its own input, no effects of the player and the
+// The own camera of the Viewer (DA0399, A21 sec. 10): the debug director of the engine for user 0, with its own input, no effects of the player and the
 // biped of the agent visible.
 export namespace Engine::Base::Memory::Type::OwnCamera
 {
@@ -31,7 +31,7 @@ export namespace Engine::Base::Memory::Type::OwnCamera
     inline constexpr std::uint32_t k_CameraVtableStatic{ 0xA2E188 };
 
     // A request older than this is taken as none: the Viewer asks for it at every Present, so an older one means nobody asks any more (the Viewer
-    // stopped, a map load, the next engine) and the director goes back to the game (D379). The stalls of the game thread do not count.
+    // stopped, a map load, the next engine) and the director goes back to the game (DA0379). The stalls of the game thread do not count.
     inline constexpr std::chrono::milliseconds k_OwnCameraMaxAge{ 100 };
 
     // Time between two looks of Release at the director type while it waits for the game thread.

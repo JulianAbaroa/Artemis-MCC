@@ -1,6 +1,6 @@
 """
 control_check.py
-The pure part of `bridge_check.py controls` (VW.9c.3 E1, D355, D364): the table of phases of the AgentInput test, the AgentInput of
+The pure part of `bridge_check.py controls` (VW.9c.3 E1, DA0355, DA0364): the table of phases of the AgentInput test, the AgentInput of
 each phase, the reading of the samples of one player from a published tick, and the checks (PASS / FAIL / SKIP / SEE) of what each
 control did, from the samples of the phase and the one before it. It imports nothing from Windows or from the bridge client, so
 Tools/Tests runs it without MCC: the runner (bridge_check.py) only talks to the bridge.
@@ -26,7 +26,7 @@ YAW_TOLERANCE = 0.02      # yaw / pitch: rad each decision may differ from the d
 PITCH_TOLERANCE = 0.02
 TURN_FRACTION = 0.95      # yaw / pitch: share of the measured decisions inside the tolerance
 TURN_WARMUP = 3           # decisions of the phase not measured (the window of the previous decision plays first)
-PITCH_STOP = 1.40         # |pitch| from which the engine clamps the look (D358): not a FAIL
+PITCH_STOP = 1.40         # |pitch| from which the engine clamps the look (DA0358): not a FAIL
 CROUCH_FRACTION = 0.9     # CrouchFraction above this counts as crouched
 CROUCH_SHARE = 0.5        # crouch: share of the samples that must be crouched
 DRAIN_SECONDS = 30.0      # nogren: most time to throw every grenade

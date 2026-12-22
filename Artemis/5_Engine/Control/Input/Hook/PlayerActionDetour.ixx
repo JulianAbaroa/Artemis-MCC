@@ -18,11 +18,11 @@ namespace
 
 export namespace Engine::Control::Input::Hook
 {
-    // Hooks the engine function that applies the player actions of each tick: writes the overrides into them, then publishes them (D109).
+    // Hooks the engine function that applies the player actions of each tick: writes the overrides into them, then publishes them (DA0109).
     // note: Players without an override keep the action the engine built. Called by ExecuteGameFrame once per tick on the game thread.
-    // Before the actions, the match setup service applies the setup asked for (D286: preset, map variant and bots, at the first tick and
+    // Before the actions, the match setup service applies the setup asked for (DA0286: preset, map variant and bots, at the first tick and
     // at the break between rounds), the bot service adds the bots asked for and publishes the session snapshot (A9 M5), and the action source
-    // (the bridge, D215) sets the overrides of the players of the Python client (waiting for them in Lockstep, D105).
+    // (the bridge, DA0215) sets the overrides of the players of the Python client (waiting for them in Lockstep, DA0105).
     // note: The action tick of the bridge is the number this hook publishes (m_Sequence): one per tick it sees.
     class PlayerActionDetour
     {
@@ -61,8 +61,8 @@ export namespace Engine::Control::Input::Hook
             m_BotService(botService), m_AgentClientService(agentClientService) {}
         ~PlayerActionDetour() = default;
 
-        // Connects the action source (the bridge, D215) that sets the overrides of the Python players.
-        // note: The one that composes the layers calls it before Install. Runs once, on the thread that builds the layers (D243).
+        // Connects the action source (the bridge, DA0215) that sets the overrides of the Python players.
+        // note: The one that composes the layers calls it before Install. Runs once, on the thread that builds the layers (DA0243).
         auto SetActionSource(ActionSource& actionSource) -> void;
 
         // Connects the request of the bot to possess and the state of the possession (VW.9c.2 B).
@@ -104,12 +104,12 @@ export namespace Engine::Control::Input::Hook
         // Ticks seen since the hook was installed. Game thread only.
         std::uint64_t m_Sequence{ 0 };
 
-        // What the action of each agent remembers between ticks (D213): the weapon it asked for and does not hold yet (D120), the ticks
-        // each hold lane has been down (D121) and the facing it got on its last tick, where its turn goes on from while its unit is the
-        // same (D114). Forgotten without an override. Game thread only.
+        // What the action of each agent remembers between ticks (DA0213): the weapon it asked for and does not hold yet (DA0120), the ticks
+        // each hold lane has been down (DA0121) and the facing it got on its last tick, where its turn goes on from while its unit is the
+        // same (DA0114). Forgotten without an override. Game thread only.
         std::array<PlayerActionHistory, k_MaxActionPlayers> m_Histories{};
 
-        // What the shadow check remembers of each local player (D122). Reset while the check is off. Game thread only.
+        // What the shadow check remembers of each local player (DA0122). Reset while the check is off. Game thread only.
         std::array<ShadowPlayer, k_MaxActionPlayers> m_ShadowPlayers{};
 
         // Where the player control tag is (the shared locator). Invalid if not found (then no lane is ever held).
@@ -128,20 +128,20 @@ export namespace Engine::Control::Input::Hook
         static auto __fastcall HookedApplyPlayerActions(void* update) -> void;
 
         // Writes the action of every player that has an override into the update, and marks those players as having an action.
-        // note: The action starts from the empty action of the engine, then the unit slot, the override and the interaction (D119).
+        // note: The action starts from the empty action of the engine, then the unit slot, the override and the interaction (DA0119).
         // param threadContext: Thread context of the engine, or 0 if unknown (then no override is applied).
         auto ApplyOverrides(std::uint8_t* update, std::uintptr_t threadContext) -> void;
 
         // Resolves the possession request of the Viewer to a bot.
-        // return: The bot to possess this tick, or nothing: without a request, when the bot is gone or is not an Artemis bot (never a human, D352) or when the
+        // return: The bot to possess this tick, or nothing: without a request, when the bot is gone or is not an Artemis bot (never a human, DA0352) or when the
         // possession is turned off, the possession is released and nothing changes.
         // note: Game thread only, once per tick, before ApplyAgents and ApplyPossession.
         auto ResolvePossession(std::uintptr_t threadContext) -> std::optional<PossessTarget>;
 
-        // Wires the AgentInput of every agent to the client of Artemis, one step per tick (VW.9c.3 C, D363): AgentClientService decides and steps each
-        // player, and the override of an agent is replaced by what the step gives. The action goes on through BuildAction like any other (D118-D121).
-        // param possessed: The possessed player, nothing when none. Possession wins (D351): that player gets no step and its AgentInput stays in the
-        // store for when the possession ends (D367).
+        // Wires the AgentInput of every agent to the client of Artemis, one step per tick (VW.9c.3 C, DA0363): AgentClientService decides and steps each
+        // player, and the override of an agent is replaced by what the step gives. The action goes on through BuildAction like any other (DA0118-DA0121).
+        // param possessed: The possessed player, nothing when none. Possession wins (DA0351): that player gets no step and its AgentInput stays in the
+        // store for when the possession ends (DA0367).
         // param deliveries: The AgentInput of every player, empty for a player without one.
         // param overrides: The overrides of the tick. The one of an agent is replaced (an AgentInput and an override exclude each other in the store).
         // param requests: The client requests of the tick. What the client of an agent asks adds up to them (VW.9c.3 D).
@@ -151,13 +151,13 @@ export namespace Engine::Control::Input::Hook
             const std::array<std::optional<AgentDelivery>, k_MaxActionPlayers>& deliveries,
             std::array<std::optional<ActionOverride>, k_MaxActionPlayers>& overrides, std::array<ClientRequests, k_MaxActionPlayers>& requests) -> void;
 
-        // Possession of a bot (VW.9c.2 B, D350, D360): while the Viewer asks for one, the tick copies what the client of the user accumulated in the
+        // Possession of a bot (VW.9c.2 B, DA0350, DA0360): while the Viewer asks for one, the tick copies what the client of the user accumulated in the
         // frames (the 0x5df80 hook runs it, see PossessionService) into the action of the bot through the same override path as an agent, and the
         // human local gets a neutral action.
         // param engineMask: Players with an action from the engine this tick.
         // param target: The bot ResolvePossession gave, nothing when none.
-        // param overrides: The overrides of the tick. The one of the possessed bot is replaced (the override of Python is dropped, D351) and the
-        // human local gets a neutral one, unless it is an agent (D350).
+        // param overrides: The overrides of the tick. The one of the possessed bot is replaced (the override of Python is dropped, DA0351) and the
+        // human local gets a neutral one, unless it is an agent (DA0350).
         // param requests: The client requests of the tick, replaced the same way.
         // note: Game thread only, once per tick, after the overrides were copied and the agents stepped. Without a target nothing changes.
         auto ApplyPossession(std::uintptr_t threadContext, std::uint32_t engineMask, const std::optional<PossessTarget>& target,
@@ -165,12 +165,12 @@ export namespace Engine::Control::Input::Hook
             -> void;
 
         // Does what the engine does in the theater for the views that show a non local player: copies the action of that player into the
-        // input of the view, so the camera, zoom and weapon follow a bot tick by tick (VW.9a.y, D349).
+        // input of the view, so the camera, zoom and weapon follow a bot tick by tick (VW.9a.y, DA0349).
         // note: Game thread only, after the engine applied the actions. Resolves every pointer from the thread context each tick. Does
         // nothing in the theater, without the function, or without the thread context, the mapping or the game globals.
         auto CopyActionsToViews(const std::uint8_t* update, std::uintptr_t threadContext) -> void;
 
-        // Shadow check (D122): for every local player without an override, compares the client fields Artemis would send for its
+        // Shadow check (DA0122): for every local player without an override, compares the client fields Artemis would send for its
         // unit with the ones the engine built this tick, and counts the results in the store.
         // note: Game thread only. Development tool, off by default. Mismatches near the hold threshold within one tick count as
         // matches: the engine counts milliseconds of real frames.

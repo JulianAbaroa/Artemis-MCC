@@ -49,13 +49,13 @@ export namespace Blam::Runtime::Player::Type::Alive
         std::uint32_t DeadBipedHandle{};
         std::uint32_t CurrentBipedHandle{};
 
-        // Ticks left until the player respawns, 0 while alive or without wait (player +0x1BC, D258).
+        // Ticks left until the player respawns, 0 while alive or without wait (player +0x1BC, DA0258).
         std::uint32_t RespawnTicks{};
 
-        // Traits the engine applies to the player now, decoded from player +0x328 (D262). Valid dead or alive.
+        // Traits the engine applies to the player now, decoded from player +0x328 (DA0262). Valid dead or alive.
         PlayerTraits Traits{};
 
-        // Game time of the last pickup of the red, blue and yellow powerup as stored in player +0x300, 0 for never or deleted (D263).
+        // Game time of the last pickup of the red, blue and yellow powerup as stored in player +0x300, 0 for never or deleted (DA0263).
         // note: Raw: the active powerup needs the game time and the durations of the variant, which this table does not have.
         std::array<std::int32_t, k_PowerupCount> PowerupPickupTicks{};
 

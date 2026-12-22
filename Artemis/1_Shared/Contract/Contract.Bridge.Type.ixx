@@ -24,7 +24,7 @@ export namespace Contract::Bridge::Type
     // FNV-1a 64 of the computed layout. Python compares it with the hash of its generated module.
     inline constexpr std::uint64_t k_BridgeLayoutHash{ 0xC6D59D8CDEC73963 };
 
-    // Layout of every struct as JSON (GenerateBridge.py LayoutJson). Each TickDump embeds it (D151).
+    // Layout of every struct as JSON (GenerateBridge.py LayoutJson). Each TickDump embeds it (DA0151).
     inline constexpr std::string_view k_BridgeLayoutJson{
         R"json({"version":2,"hash":"0xC6D59D8CDEC73963","primitives":{"u8":"u1","u16":"<u2","u32":"<u4","u64":"<u8","i8":"i1","i16":"<i2","i32":"<i4","f32":"<f4"},"structs":[{"name":"BridgeVec3","size":12,"align":4,"fields":[["X","f32",0,1,""],["Y","f32",4,1,""],["Z","f32",8,1,""]]},{"name":"BridgeRoster","size":9,"align":1,"fields":[["Teams","u8",0,8,""],["Auto","u8",8,1,""]]},{"name":"BridgeArtemisControl","size":384,"align":64,"fields":[["Magic","u32",0,1,""],["LayoutVersion","u32",4,1,""],["LayoutHash","u64",8,1,""],["RegionSize","u32",16,1,""],["Pid","u32",20,1,""],["Heartbeat","u64",24,1,""],["QpcFrequency","u64",32,1,""],["Phase","u8",40,1,"BridgePhase"],["Owner","u8",41,1,"BridgeOwner"],["Mode","u8",42,1,"BridgeMode"],["DecisionPeriod","u8",43,1,""],["Latency","u8",44,1,""],["IsClientConnected","u8",45,1,""],["IsSparse","u8",46,1,""],["IsPaused","u8",47,1,""],["MatchId","u32",48,1,""],["ActionTick","u64",56,1,""],["Scale","f32",64,1,""],["ActiveBuffer","u32",68,1,""],["PublishedTicks","u64",72,1,""],["LateActions","u64",80,1,""],["LockstepWaits","u64",88,1,""],["LockstepWaitNs","u64",96,1,""],["LockstepTimeouts","u64",104,1,""],["HandleMismatches","u64",112,1,""],["RejectedActions","u64",120,1,""],["ClockSkips","u64",128,1,""],["LockstepWaitMaxNs","u64",136,1,""],["FlattenNs","u64",144,1,""],["FlattenMaxNs","u64",152,1,""],["PausedFrames","u64",160,1,""],["EndRoundSequence","u32",168,1,""],["ActivePreset","u8",172,32,""],["ActiveMap","u8",204,64,""],["ActiveRoster","BridgeRoster",268,1,""],["ActiveHasRoster","u8",277,1,""],["SetupResult","u8",278,1,"BridgeSetupResult"],["SetupRound","i16",280,1,""],["SetupReason","u8",282,64,""],["SetupSequence","u32",348,1,""]]},{"name":"BridgeClientControl","size":192,"align":64,"fields":[["ClientPid","u32",0,1,""],["RequestOwner","u8",4,1,"BridgeOwner"],["RequestMode","u8",5,1,"BridgeMode"],["RequestPeriod","u8",6,1,""],["RequestLatency","u8",7,1,""],["RequestScale","f32",8,1,""],["RequestPause","u8",12,1,""],["RequestSparse","u8",13,1,)json"
         R"json(""],["AgentMask","u32",16,1,""],["RequestEndRound","u32",20,1,""],["RequestSetupFields","u8",24,1,""],["RequestSetupPreset","u8",25,32,""],["RequestSetupMap","u8",57,64,""],["RequestSetupRoster","BridgeRoster",121,1,""],["RequestSetup","u32",132,1,""],["RequestViewMode","u8",136,1,""],["RequestTurnLimit","f32",140,1,""],["ClientHeartbeat","u64",144,1,""],["ActionSequence","u64",152,1,""]]},{"name":"BridgeControl","size":576,"align":64,"fields":[["Artemis","BridgeArtemisControl",0,1,""],["Client","BridgeClientControl",384,1,""]]},{"name":"BridgeAgentInput","size":24,"align":4,"fields":[["MoveForward","f32",0,1,""],["MoveLeft","f32",4,1,""],["YawDelta","f32",8,1,""],["PitchDelta","f32",12,1,""],["Level","u32",16,1,""],["Edge","u32",20,1,""]]},{"name":"BridgeTickHeader","size":160,"align":8,"fields":[["MatchId","u32",0,1,""],["PlayerCount","u16",4,1,""],["EntityCount","u16",6,1,""],["ActionTick","u64",8,1,""],["Generation","u64",16,1,""],["PublishQpc","u64",24,1,""],["CaptureQpc","u64",32,1,""],["AiStartQpc","u64",40,1,""],["AiEndQpc","u64",48,1,""],["FlattenStartQpc","u64",56,1,""],["NeedDecision","u64",64,1,""],["NeedQpc","u64",72,1,""],["NeedEndQpc","u64",80,1,""],["NeedFlags","u32",88,1,"BridgeNeedFlag"],["Flags","u32",92,1,"BridgeTickFlag"],["EventCount","u16",96,1,""],["LastEventSequence","u32",100,1,""],["ObjectiveCount","u16",104,1,""],["StandCount","u16",106,1,""],["WeaponCount","u16",108,1,""],["ProjectileCount","u16",110,1,""],["MapId","i32",112,1,""],["ExplosiveCount","u16",116,1,""],["LiftCount","u16",118,1,""],["ViewCount","u16",120,1,""],["ViewMask","u32",124,1,""],["PossessedPlayer","u32",128,1,""],["PossessedInput","BridgeAgentInput",132,1,""]]},{"name":"BridgeMatch","size":120,"align":4,"fields":[["GameTick","u32",0,1,""],["Phase","u8",4,1,""],["RoundState","u8",5,1,""],["PlayerScores","i16",6,16,""],["RoundIndex","i16",38,1,""],["TeamRoundScores","i16",40,8,""],["TeamTotalScores","i16",56,8,""],["RoundClockTicks","u32",72,1,""],["RoundTicksRemaining")json"
@@ -49,19 +49,19 @@ export namespace Contract::Bridge::Type
     // Flags, and stands, a tick carries (a capture game has one of each per team: Common.Engine k_MaxTeams).
     inline constexpr std::uint32_t k_BridgeMaxObjectives{ 8 };
 
-    // Live weapons a tick carries: in hand, on the floor or mounted (D254).
+    // Live weapons a tick carries: in hand, on the floor or mounted (DA0254).
     inline constexpr std::uint32_t k_BridgeMaxWeapons{ 0x100 };
 
-    // Live projectiles a tick carries (D254).
+    // Live projectiles a tick carries (DA0254).
     inline constexpr std::uint32_t k_BridgeMaxProjectiles{ 0x100 };
 
-    // Live explosives a tick carries: fusion coils, land mines, plasma batteries, propane tanks (D259).
+    // Live explosives a tick carries: fusion coils, land mines, plasma batteries, propane tanks (DA0259).
     inline constexpr std::uint32_t k_BridgeMaxExplosives{ 64 };
 
-    // Live lifts a tick carries: man cannons and gravity lifts (D261).
+    // Live lifts a tick carries: man cannons and gravity lifts (DA0261).
     inline constexpr std::uint32_t k_BridgeMaxLifts{ 64 };
 
-    // Stages (phantom types that push players or bipeds) a lift carries. The tags have 3 at most (D261).
+    // Stages (phantom types that push players or bipeds) a lift carries. The tags have 3 at most (DA0261).
     inline constexpr std::uint32_t k_BridgeMaxLiftStages{ 3 };
 
     static_assert(k_MaxTeams == 8, "Bridge.xml MaxTeams must match k_MaxTeams.");
@@ -102,7 +102,7 @@ export namespace Contract::Bridge::Type
     // Bit of RequestSetupFields: the request carries a bot roster.
     inline constexpr std::uint8_t k_BridgeSetupRoster{ 4 };
 
-    // Newest events of the match a tick carries (D141). Python keeps its cursor by Sequence.
+    // Newest events of the match a tick carries (DA0141). Python keeps its cursor by Sequence.
     inline constexpr std::uint32_t k_BridgeMaxTickEvents{ 64 };
 
     static_assert(k_NoHandle == 0xFFFFFFFF, "Bridge.xml NoHandle must match k_NoHandle.");
@@ -110,7 +110,7 @@ export namespace Contract::Bridge::Type
     // LocalIndex of a player that is not local.
     inline constexpr std::uint8_t k_BridgeNotLocal{ 255 };
 
-    // Name of the region: prefix + pid of MCC (D136).
+    // Name of the region: prefix + pid of MCC (DA0136).
     inline constexpr std::string_view k_BridgeRegionPrefix{ "Local\\Artemis.Bridge." };
 
     // Auto-reset event Artemis sets after it publishes a tick.
@@ -122,14 +122,14 @@ export namespace Contract::Bridge::Type
     // Folder inside %LOCALAPPDATA%\Artemis with one pid.json per open region.
     inline constexpr std::string_view k_BridgeDiscoveryFolder{ "Bridge" };
 
-    // Who controls the scale and the players of the AgentMask (D106).
+    // Who controls the scale and the players of the AgentMask (DA0106).
     enum class BridgeOwner : std::uint8_t
     {
         UI = 0,
         Python = 1,
     };
 
-    // Whether the game waits for the actions (D105).
+    // Whether the game waits for the actions (DA0105).
     enum class BridgeMode : std::uint8_t
     {
         // Never waits. A late decision is applied when it arrives and counted.
@@ -165,7 +165,7 @@ export namespace Contract::Bridge::Type
         Unknown = 5,
     };
 
-    // What the feet of a biped touch (Perception GroundKind, D260).
+    // What the feet of a biped touch (Perception GroundKind, DA0260).
     enum class BridgeGround : std::uint8_t
     {
         Air = 0,
@@ -177,7 +177,7 @@ export namespace Contract::Bridge::Type
         Attached = 3,
     };
 
-    // Infinite ammo trait (Blam.Layout InfiniteAmmoMode, D262). 0 is a value outside the table.
+    // Infinite ammo trait (Blam.Layout InfiniteAmmoMode, DA0262). 0 is a value outside the table.
     enum class BridgeInfiniteAmmo : std::uint8_t
     {
         Unknown = 0,
@@ -187,7 +187,7 @@ export namespace Contract::Bridge::Type
         Bottomless = 3,
     };
 
-    // Armor ability usage trait (Blam.Layout AbilityUsageMode, D262).
+    // Armor ability usage trait (Blam.Layout AbilityUsageMode, DA0262).
     enum class BridgeAbilityUsage : std::uint8_t
     {
         Unknown = 0,
@@ -196,7 +196,7 @@ export namespace Contract::Bridge::Type
         Enabled = 3,
     };
 
-    // Vehicle use trait (Blam.Layout VehicleUseMode, D262).
+    // Vehicle use trait (Blam.Layout VehicleUseMode, DA0262).
     enum class BridgeVehicleUse : std::uint8_t
     {
         Unknown = 0,
@@ -210,7 +210,7 @@ export namespace Contract::Bridge::Type
         Full = 8,
     };
 
-    // Who sees the waypoint or the name of a player (Blam.Layout IdentityVisibility, D262).
+    // Who sees the waypoint or the name of a player (Blam.Layout IdentityVisibility, DA0262).
     enum class BridgeIdentityVisibility : std::uint8_t
     {
         Unknown = 0,
@@ -219,7 +219,7 @@ export namespace Contract::Bridge::Type
         Everyone = 3,
     };
 
-    // Motion tracker mode trait (Blam.Layout RadarDisplayMode, D262).
+    // Motion tracker mode trait (Blam.Layout RadarDisplayMode, DA0262).
     enum class BridgeRadarMode : std::uint8_t
     {
         Unknown = 0,
@@ -229,7 +229,7 @@ export namespace Contract::Bridge::Type
         Enhanced = 4,
     };
 
-    // Custom powerup the engine applies to a player (Common Semantic Subtype Powerup, D263).
+    // Custom powerup the engine applies to a player (Common Semantic Subtype Powerup, DA0263).
     enum class BridgePowerup : std::uint8_t
     {
         NoPowerup = 0,
@@ -238,12 +238,12 @@ export namespace Contract::Bridge::Type
         Yellow = 3,
     };
 
-    // How much of the world the agent sees (Views ViewMode, D321). Note that Full is 0.
+    // How much of the world the agent sees (Views ViewMode, DA0321). Note that Full is 0.
     enum class BridgeViewMode : std::uint8_t
     {
         // Every living player, without cone or rays.
         Full = 0,
-        // Through the cone and the line of sight (D310).
+        // Through the cone and the line of sight (DA0310).
         HumanLike = 1,
     };
 
@@ -312,7 +312,7 @@ export namespace Contract::Bridge::Type
         LiftsTruncated = 0x20,
     };
 
-    // Flags of BridgeTickHeader.NeedFlags: how the game thread got the decision NeedDecision at tick NeedDecision + d (P.3 C, D373).
+    // Flags of BridgeTickHeader.NeedFlags: how the game thread got the decision NeedDecision at tick NeedDecision + d (P.3 C, DA0373).
     enum class BridgeNeedFlag : std::uint32_t
     {
         // The game thread had to wait for the answer (it was not there when it arrived).
@@ -369,14 +369,14 @@ export namespace Contract::Bridge::Type
         BridgeOwner Owner{};
         // Effective mode.
         BridgeMode Mode{};
-        // Effective N: a published tick every N action ticks (D114).
+        // Effective N: a published tick every N action ticks (DA0114).
         std::uint8_t DecisionPeriod{};
         // Effective d: a decision is applied d action ticks after its decision tick.
         std::uint8_t Latency{};
         std::uint8_t IsClientConnected{};
         // Effective sparse mode (Q101): the pipeline runs only on decision ticks. 0 when no client is connected or a tool needs every tick.
         std::uint8_t IsSparse{};
-        // Whether the logic ticks are held (D143): frames run without ticks, the Lockstep wait has no cap.
+        // Whether the logic ticks are held (DA0143): frames run without ticks, the Lockstep wait has no cap.
         std::uint8_t IsPaused{};
         // Engine starts since Artemis loaded. Changes with every match.
         std::uint32_t MatchId{};
@@ -410,7 +410,7 @@ export namespace Contract::Bridge::Type
         std::uint64_t FlattenMaxNs{};
         // Game frames that ran without ticks because of a pause.
         std::uint64_t PausedFrames{};
-        // Last RequestEndRound seen (D144). Seen is not done: dropped without Python owning the instance or a match running. The proof is the RoundEnd or GameOver event.
+        // Last RequestEndRound seen (DA0144). Seen is not done: dropped without Python owning the instance or a match running. The proof is the RoundEnd or GameOver event.
         std::uint32_t EndRoundSequence{};
         // Name of the active gametype preset, zero filled. Empty when none.
         std::array<std::uint8_t, k_BridgePresetNameSize> ActivePreset{};
@@ -442,13 +442,13 @@ export namespace Contract::Bridge::Type
         std::uint8_t RequestLatency{};
         // Time scale wanted while Python owns the instance (0 = the engine default).
         float RequestScale{};
-        // 1 holds the logic ticks while Python owns the instance (D143). Set it before a long step.
+        // 1 holds the logic ticks while Python owns the instance (DA0143). Set it before a long step.
         std::uint8_t RequestPause{};
         // 1 asks for the pipeline only on decision ticks (Q101). 0 = every tick. IsSparse is the effective one.
         std::uint8_t RequestSparse{};
         // Player table indices Python controls, one bit each.
         std::uint32_t AgentMask{};
-        // Counter: a raise ends the round, as the end_round action of Megalo (D144). Raises before Artemis takes one count as one. Starts from EndRoundSequence.
+        // Counter: a raise ends the round, as the end_round action of Megalo (DA0144). Raises before Artemis takes one count as one. Starts from EndRoundSequence.
         std::uint32_t RequestEndRound{};
         // Bits of the request: SetupPreset, SetupMap, SetupRoster. Written before the counter is raised.
         std::uint8_t RequestSetupFields{};
@@ -460,9 +460,9 @@ export namespace Contract::Bridge::Type
         BridgeRoster RequestSetupRoster{};
         // Counter: a raise asks for one match setup with the fields of RequestSetupFields (LS.2). Taken only while Python owns the instance and dropped when it loses it. Starts from SetupSequence.
         std::uint32_t RequestSetup{};
-        // How much of the world the agents see: 0 = HumanLike, 1 = Full (the zero is HumanLike). Ignored until F4.8 (D321).
+        // How much of the world the agents see: 0 = HumanLike, 1 = Full (the zero is HumanLike). Ignored until F4.8 (DA0321).
         std::uint8_t RequestViewMode{};
-        // Most radians per tick and per axis the look of each agent may ask (D363). What it cuts is lost. 0 = no limit.
+        // Most radians per tick and per axis the look of each agent may ask (DA0363). What it cuts is lost. 0 = no limit.
         float RequestTurnLimit{};
         // Counter Python raises at least every 500 ms.
         std::uint64_t ClientHeartbeat{};
@@ -477,7 +477,7 @@ export namespace Contract::Bridge::Type
         BridgeClientControl Client{};
     };
 
-    // What an agent decides for a window of d ticks, or what a possessed player did in one (D362, D365). Level and Edge have one bit per control, in the order Jump, Crouch, Fire, Zoom, ZoomIn, ZoomOut, Melee, Ability, ThrowGrenade, Use, SwitchWeapon, SwitchGrenade, Reload (bits 13 to 31 are 0: Artemis drops them). Artemis makes the values sane (Control Client SanitizeAgentInput) and counts the changed ones in RejectedActions.
+    // What an agent decides for a window of d ticks, or what a possessed player did in one (DA0362, DA0365). Level and Edge have one bit per control, in the order Jump, Crouch, Fire, Zoom, ZoomIn, ZoomOut, Melee, Ability, ThrowGrenade, Use, SwitchWeapon, SwitchGrenade, Reload (bits 13 to 31 are 0: Artemis drops them). Artemis makes the values sane (Control Client SanitizeAgentInput) and counts the changed ones in RejectedActions.
     struct BridgeAgentInput
     {
         // -1 to 1, forward is positive. Outside the range it is cut, NaN is 0.
@@ -506,19 +506,19 @@ export namespace Contract::Bridge::Type
         std::uint64_t Generation{};
         // QueryPerformanceCounter when the tick was published.
         std::uint64_t PublishQpc{};
-        // The game thread started to capture this tick (before the clock read and the capture). All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, D373).
+        // The game thread started to capture this tick (before the clock read and the capture). All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, DA0373).
         std::uint64_t CaptureQpc{};
-        // The AI thread took this tick out of the tick queue. 0 in a tick that did not go through it. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, D373).
+        // The AI thread took this tick out of the tick queue. 0 in a tick that did not go through it. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, DA0373).
         std::uint64_t AiStartQpc{};
-        // The AI thread queued this tick for the bridge thread. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, D373).
+        // The AI thread queued this tick for the bridge thread. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, DA0373).
         std::uint64_t AiEndQpc{};
-        // The bridge thread took this tick out of its queue, before BeginTick and Flatten. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, D373).
+        // The bridge thread took this tick out of its queue, before BeginTick and Flatten. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, DA0373).
         std::uint64_t FlattenStartQpc{};
         // ActionTick of the last decision the game thread needed in Lockstep up to the capture of this tick, 0 = none yet. Sticky: it repeats in the ticks after it. The game thread needs decision t at the action tick t + d (game thread, Apply).
         std::uint64_t NeedDecision{};
-        // When the game thread arrived, in Apply, at the tick NeedDecision + d. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, D373).
+        // When the game thread arrived, in Apply, at the tick NeedDecision + d. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, DA0373).
         std::uint64_t NeedQpc{};
-        // When the decision NeedDecision was available to the game thread: NeedQpc if the answer was already there (no wait), the end of the wait if it waited, also when the wait was cut. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, D373).
+        // When the decision NeedDecision was available to the game thread: NeedQpc if the answer was already there (no wait), the end of the wait if it waited, also when the wait was cut. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, DA0373).
         std::uint64_t NeedEndQpc{};
         // How the wait for NeedDecision went. 0 in every .tdump.
         std::uint32_t NeedFlags{};
@@ -545,13 +545,13 @@ export namespace Contract::Bridge::Type
         std::uint16_t ViewCount{};
         // Bit i is 1 when Views[i].Head.IsComputed. i is the row of Players, not the index of the player table, so Python does not translate.
         std::uint32_t ViewMask{};
-        // Handle of the bot the user possesses, NoHandle when none (D364). Written by the bridge with the clock fields, read on the game thread together with PossessedInput: a pair of the same moment. NoHandle in every .tdump (the dump has no clock).
+        // Handle of the bot the user possesses, NoHandle when none (DA0364). Written by the bridge with the clock fields, read on the game thread together with PossessedInput: a pair of the same moment. NoHandle in every .tdump (the dump has no clock).
         std::uint32_t PossessedPlayer{};
-        // What the possessed player did in the last closed window, reduced to an AgentInput (D364). The window closed at the last multiple of d counted from the decision tick: it covers the d action ticks that end just before ActionTick (the last window of a period is shorter when d does not divide N). With N greater than d a client in sparse mode sees only the last window of each period. Zero without a possessed player and in every .tdump. Python reads it and does not use it yet.
+        // What the possessed player did in the last closed window, reduced to an AgentInput (DA0364). The window closed at the last multiple of d counted from the decision tick: it covers the d action ticks that end just before ActionTick (the last window of a period is shorter when d does not divide N). With N greater than d a client in sparse mode sees only the last window of each period. Zero without a possessed player and in every .tdump. Python reads it and does not use it yet.
         BridgeAgentInput PossessedInput{};
     };
 
-    // State of the match (Environment Match, D103).
+    // State of the match (Environment Match, DA0103).
     struct BridgeMatch
     {
         // Ticks since the start of the match (60 per second). Does not restart between rounds.
@@ -593,7 +593,7 @@ export namespace Contract::Bridge::Type
         std::uint8_t RoundsToWin{};
     };
 
-    // One event of the engine (Environment Events, D104). Kind and Key: Semantic.xml (Event, eventkeys).
+    // One event of the engine (Environment Events, DA0104). Kind and Key: Semantic.xml (Event, eventkeys).
     struct BridgeEvent
     {
         // From 1 in each match, without gaps. Artemis numbers the events of the log, the ones it generates included.
@@ -610,13 +610,13 @@ export namespace Contract::Bridge::Type
         std::uint8_t DamageReportingType{};
         std::uint8_t IsHeadshot{};
         std::uint8_t IsStuck{};
-        // World position of the event. Zero until F4.5 (D314-D316).
+        // World position of the event. Zero until F4.5 (DA0314-DA0316).
         BridgeVec3 Position{};
-        // Amount of the event (damage and the like). Zero until F4.5 (D314-D316).
+        // Amount of the event (damage and the like). Zero until F4.5 (DA0314-DA0316).
         float Amount{};
     };
 
-    // Traits the engine applies to a player in this tick (Blam.Layout PlayerTraits, D262): already composed with the carried objective, the powerups and the respawn traits. Multipliers are 1.0 for 100%. A raw index outside its table reads NaN (floats), 0 (bools) or Unknown (enums).
+    // Traits the engine applies to a player in this tick (Blam.Layout PlayerTraits, DA0262): already composed with the carried objective, the powerups and the respawn traits. Multipliers are 1.0 for 100%. A raw index outside its table reads NaN (floats), 0 (bools) or Unknown (enums).
     struct BridgePlayerTraits
     {
         // Infinity when invulnerable.
@@ -679,7 +679,7 @@ export namespace Contract::Bridge::Type
         std::uint32_t BipedHandle{};
         // Ticks left until the player respawns, 0 while alive (player +0x1BC).
         std::uint32_t RespawnTicks{};
-        // Ticks left of the active custom powerup counting this one, 0 when Powerup is None (D263).
+        // Ticks left of the active custom powerup counting this one, 0 when Powerup is None (DA0263).
         std::uint32_t PowerupTicks{};
         std::uint8_t Team{};
         // Split-screen index, 0xFF when not local.
@@ -914,7 +914,7 @@ export namespace Contract::Bridge::Type
         std::uint8_t LocalIndex{};
         // Handle of the biped of the player, NoHandle without one.
         std::uint32_t BipedHandle{};
-        // Effective mode of the View (D321).
+        // Effective mode of the View (DA0321).
         BridgeViewMode Mode{};
         // 1 when the player is in the AgentSet and the View was computed. A View that is not computed is all zero.
         std::uint8_t IsComputed{};
@@ -944,7 +944,7 @@ export namespace Contract::Bridge::Type
     // The agent itself: a copy of Players, Entities and Weapons, with the eye and the angles of the aim (Views ViewSelf). World space and world units.
     struct BridgeViewSelf
     {
-        // Eye of the agent (D309), zero when the biped has no tag.
+        // Eye of the agent (DA0309), zero when the biped has no tag.
         BridgeVec3 Eye{};
         BridgeVec3 Feet{};
         // Heading of Body.Aim, radians.
@@ -981,7 +981,7 @@ export namespace Contract::Bridge::Type
         std::array<BridgeViewWeapon, k_BridgeViewWeaponSlots> Weapons{};
     };
 
-    // The object the engine would have the agent use, from the action the simulation applied to it (Views ViewInteraction, D371). None / 0xFF / 0xFFFFFFFF without selection.
+    // The object the engine would have the agent use, from the action the simulation applied to it (Views ViewInteraction, DA0371). None / 0xFF / 0xFFFFFFFF without selection.
     struct BridgeViewInteraction
     {
         BridgeInteractionKind Kind{};
@@ -1087,7 +1087,7 @@ export namespace Contract::Bridge::Type
         std::uint32_t AgeTicks{};
     };
 
-    // Everything one agent can know in one tick (Views View, F4 D307-D321): a copy, never a computation. World space and world units.
+    // Everything one agent can know in one tick (Views View, F4 DA0307-DA0321): a copy, never a computation. World space and world units.
     struct BridgeView
     {
         BridgeViewHead Head{};
@@ -1133,15 +1133,15 @@ export namespace Contract::Bridge::Type
         std::array<BridgeExplosive, k_BridgeMaxExplosives> Explosives{};
         // Live lifts, sorted by Handle.
         std::array<BridgeLift, k_BridgeMaxLifts> Lifts{};
-        // One per row of Players, same order (F4, D307). Rows from PlayerCount on are zero.
+        // One per row of Players, same order (F4, DA0307). Rows from PlayerCount on are zero.
         std::array<BridgeView, k_MaxPlayers> Views{};
         std::uint64_t SequenceEnd{};
     };
 
-    // Action of one player for one decision, written by Python (D109, D365). Artemis plays the input through its own client during the d ticks of the window.
+    // Action of one player for one decision, written by Python (DA0109, DA0365). Artemis plays the input through its own client during the d ticks of the window.
     struct BridgeAction
     {
-        // Full handle of the player of the slot (D40). Another handle drops the action.
+        // Full handle of the player of the slot (DA0040). Another handle drops the action.
         std::uint32_t PlayerHandle{};
         // ActionTick of the tick this action answers. Written 0 first, then the fields, then the tick.
         std::uint64_t DecisionTick{};

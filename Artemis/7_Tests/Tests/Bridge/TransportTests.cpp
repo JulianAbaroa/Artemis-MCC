@@ -13,7 +13,7 @@ import Tests.Support.FakeBridge;
 import Tests.Support.Log;
 import std;
 
-// Bridge.Transport (M6b, D215): the real BridgeService over its shared memory and events, with a fake engine behind the BridgeEngine port.
+// Bridge.Transport (M6b, DA0215): the real BridgeService over its shared memory and events, with a fake engine behind the BridgeEngine port.
 // The test acts as the Python client: it writes the control block and the actions of the region and calls Update, Apply, BeginTick and
 // EndTick the way the threads of the game do. The tests fix what the code does today.
 
@@ -502,7 +502,7 @@ TEST_F(TransportTests, LockstepAnsweredByTheClient)
     EXPECT_EQ(m_Service.TakeLockstepWaitMax(), 0u);
 }
 
-// P.3 C (D373): the arrival of the game thread at the tick t + d of a decision, with the answer already there.
+// P.3 C (DA0373): the arrival of the game thread at the tick t + d of a decision, with the answer already there.
 TEST_F(TransportTests, ApplyMarksTheNeedWithoutAWait)
 {
     this->PublishPlayer(k_Handle, k_BridgeNotLocal);
@@ -581,7 +581,7 @@ TEST_F(TransportTests, ApplyMarksTheNeedOfACutWait)
     EXPECT_EQ(clock.NeedFlags, static_cast<std::uint32_t>(BridgeNeedFlag::Waited) | static_cast<std::uint32_t>(BridgeNeedFlag::Cut));
 }
 
-// TG.1 (D380): the Lockstep wait between ticks. Period 4, latency 2: decision 4 is needed at the action tick 6, and the tick gate asks
+// TG.1 (DA0380): the Lockstep wait between ticks. Period 4, latency 2: decision 4 is needed at the action tick 6, and the tick gate asks
 // before it with the action tick 5 applied.
 TEST_F(TransportTests, HoldTickRunsWithoutAPendingDecision)
 {
@@ -959,7 +959,7 @@ TEST_F(TransportTests, AnInputWithValuesOutOfRangeIsMadeSaneAndCounted)
     EXPECT_EQ(this->GetStatus().Counters.RejectedActions, 1u);
 }
 
-// The imitation block (D364): the clock carries the possessed player and the last closed window together, and EndTick writes both into the header. The window
+// The imitation block (DA0364): the clock carries the possessed player and the last closed window together, and EndTick writes both into the header. The window
 // closes where one ends: every d ticks counted from the decision tick.
 TEST_F(TransportTests, TheClockCarriesTheLastWindowAndTheWindowsCloseEveryLatencyTicks)
 {

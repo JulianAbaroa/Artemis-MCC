@@ -206,7 +206,7 @@ namespace
 
     // Reads the pose fields of a follow shot into it. The current form has three fields (<frame> <azimuth> <elevation> <distance> <side> <look ahead> <spin>
     // <lag>, the subject, the second) and the one of VW.14c A two (<distance> <height> <side> <lag>, the second), which is migrated: the frame Aim, azimuth 180,
-    // the elevation and distance of the height and the old distance, look ahead 2 and no spin. The subject is a role (D419) and the second a role or none.
+    // the elevation and distance of the height and the old distance, look ahead 2 and no spin. The subject is a role (DA0419) and the second a role or none.
     // return: False when the fields do not fit.
     auto ParseFollowPose(std::span<const std::string_view> poseFields, Shot& shot) -> bool
     {

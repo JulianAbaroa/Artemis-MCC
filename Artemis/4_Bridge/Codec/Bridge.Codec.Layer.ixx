@@ -13,7 +13,7 @@ import Bridge.Codec.Pipeline.System;
 export namespace Bridge::Codec
 {
     // Packs what the other layers built into the Tick, and flattens it into the BridgeTick for the client.
-    // note: Pure: the owner connects the lifecycle (D178).
+    // note: Pure: the owner connects the lifecycle (DA0178).
     class Layer
     {
     private:

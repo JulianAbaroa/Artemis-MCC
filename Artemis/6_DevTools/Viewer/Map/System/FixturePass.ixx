@@ -36,7 +36,7 @@ export namespace DevTools::Viewer::Map::System
         auto operator=(const FixturePass&) -> FixturePass& = delete;
 
         // Rebuilds the arrows from the tick. Draws nothing if the tick is missing.
-        // note: Every arrow comes from the Details and the Entities: teleporter links (D90), lift launches and barrier pass directions (D91).
+        // note: Every arrow comes from the Details and the Entities: teleporter links (DA0090), lift launches and barrier pass directions (DA0091).
         auto Upload(ID3D11Device* device, ID3D11DeviceContext* context,
             const std::shared_ptr<const Tick>& tick, const FixturePassOptions& options) -> void;
 

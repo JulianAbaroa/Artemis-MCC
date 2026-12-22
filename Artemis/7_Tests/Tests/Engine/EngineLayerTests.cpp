@@ -34,7 +34,7 @@ import Engine.Control.Simulation.System;
 import Tests.Support.Log;
 import std;
 
-// The Layers of the engine projects and of Bridge.Transport (M8 C.2, D242, D243): owners with no callbacks, built over a Services::Layer
+// The Layers of the engine projects and of Bridge.Transport (M8 C.2, DA0242, DA0243): owners with no callbacks, built over a Services::Layer
 // and the Base, and the action source of PlayerActionDetour set by the one that composes them. No MCC in the process of the tests.
 
 extern "C" auto MH_Initialize() -> int;
@@ -686,7 +686,7 @@ TEST(EngineLayerTests, OwnCameraRequestOlderThanTheMaxAgeIsNone)
     // note: No read before the wait: a gap of more than 50 ms between two reads is a stall of the reader, which does not age the request.
     store.Publish(true, OwnCameraMode::Fly);
 
-    // A Viewer that stops asking: the request ages out and the own camera turns itself off (D379).
+    // A Viewer that stops asking: the request ages out and the own camera turns itself off (DA0379).
     std::this_thread::sleep_for(std::chrono::milliseconds{ 40 });
     EXPECT_FALSE(store.Read(maxAge).has_value());
 

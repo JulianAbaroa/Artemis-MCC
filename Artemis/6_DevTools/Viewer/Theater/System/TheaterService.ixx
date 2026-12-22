@@ -16,7 +16,7 @@ export namespace DevTools::Viewer::Theater::System
 {
     // The player of the theater (P6, Diseno/27): loads the runs of a training (its .gidx and the .gpose of the recorder) on a thread of its own, moves a clock
     // with the real time, takes the poses of every run at that clock and gives them to the engine path as ghosts (GhostFrameStore). Every run starts at 0, so
-    // the runs play side by side, each where it was played. The clock moves only while the game advances its ticks (D434): not on the loading screen, in the
+    // the runs play side by side, each where it was played. The clock moves only while the game advances its ticks (DA0434): not on the loading screen, in the
     // menus of MCC or with the game paused.
     // note: OnFrame is for the render thread at Present. The load runs on its own thread and hands its result over behind a mutex. Never throws.
     class TheaterService

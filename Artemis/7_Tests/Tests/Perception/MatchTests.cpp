@@ -6,7 +6,7 @@ import Perception.Match.Type;
 import Tests.Support.Pipeline;
 import std;
 
-// The phase of the match (D103) is derived from the GameOver event of the engine ring, not from the raw phase of the game engine globals, which also
+// The phase of the match (DA0103) is derived from the GameOver event of the engine ring, not from the raw phase of the game engine globals, which also
 // reads Ended between the end of a round and the next one and for one tick at the death of the local player (ctf_c 4281).
 
 namespace

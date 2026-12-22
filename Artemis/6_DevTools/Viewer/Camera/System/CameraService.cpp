@@ -128,17 +128,17 @@ namespace DevTools::Viewer::Camera::System
         const float aspect = m_Viewport.Size.Y > 0.0f ?
             m_Viewport.Size.X / m_Viewport.Size.Y : 1.0f;
 
-        // note: With the game camera x and y are the projection of the game as it is. The depth is the Viewer's own (D325).
+        // note: With the game camera x and y are the projection of the game as it is. The depth is the Viewer's own (DA0325).
         const float focal = 1.0f / std::tan(m_Lens.FovY * 0.5f);
         m_FocalX = m_GameCamera ? m_GameCamera->M00 : focal / aspect;
         m_FocalY = m_GameCamera ? m_GameCamera->M11 : focal;
         m_CenterX = m_GameCamera ? m_GameCamera->M20 : 0.0f;
         m_CenterY = m_GameCamera ? m_GameCamera->M21 : 0.0f;
 
-        // note: Reversed depth (D325): a point at Near gives z/w = 1 and one at Far gives 0, so the float depth buffer keeps its precision.
+        // note: Reversed depth (DA0325): a point at Near gives z/w = 1 and one at Far gives 0, so the float depth buffer keeps its precision.
         const float range = m_Lens.Far - m_Lens.Near;
 
-        // note: Drawing in the depth of the game (D414), the z row is the one of the game projection.
+        // note: Drawing in the depth of the game (DA0414), the z row is the one of the game projection.
         m_IsGameZ = m_IsGameDepth && m_GameCamera.has_value();
         const float depthScale{ m_IsGameZ ? m_GameCamera->M22 : m_Lens.Near / range };
         const float depthOffset{ m_IsGameZ ? m_GameCamera->M32 : m_Lens.Near * m_Lens.Far / range };

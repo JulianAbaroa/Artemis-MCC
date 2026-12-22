@@ -5,7 +5,7 @@ import Engine.Control.Input.System;
 import Engine.Control.Input.Type;
 import std;
 
-// The bytes of the event table and of the client block as the client oracle reads them (VW.9c.1, D356). No game needed.
+// The bytes of the event table and of the client block as the client oracle reads them (VW.9c.1, DA0356). No game needed.
 
 namespace
 {

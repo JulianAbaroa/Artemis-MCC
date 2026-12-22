@@ -1,8 +1,8 @@
 """
 test_tickdump.py
-Tests of Tools/tickdump.py diff and approve (M2, D170-D174; Ignore Referencia/Diseno/15 sec. 6 and 7). Written
-by Opus before the code (D161): they fix the interface and the behaviour. They are not changed to pass; if one looks wrong, stop and
-report. The input files are written by tdump_writer.py, never by tickdump.py. Updated for D174 (repeated GameTicks).
+Tests of Tools/tickdump.py diff and approve (M2, DA0170-DA0174; Ignore Referencia/Diseno/15 sec. 6 and 7). Written
+by Opus before the code (DD0161): they fix the interface and the behaviour. They are not changed to pass; if one looks wrong, stop and
+report. The input files are written by tdump_writer.py, never by tickdump.py. Updated for DA0174 (repeated GameTicks).
 """
 import datetime
 
@@ -336,7 +336,7 @@ def test_a_game_tick_going_back_is_an_error(tmp_path):
         DiffOf(tmp_path, Film(), Film([0, 1, 2, 1, 3, 4, 5, 6, 7, 8, 9]))
 
 
-# --- repeated game ticks (D174: the theater runs 22 records on GameTick 0 while it loads, and repeats the last one) ------------
+# --- repeated game ticks (DA0174: the theater runs 22 records on GameTick 0 while it loads, and repeats the last one) ------------
 
 PREROLL = [0, 0, 0, 0, 1, 2, 3, 4, 5, 5, 5]
 
@@ -464,7 +464,7 @@ def test_approve_copies_the_run_and_appends_to_the_manifest(tmp_path):
     assert again.endswith("| ticks 0-11 | run2.tdump | B4h: test")
 
     third = Save(tmp_path, "run3.tdump", Film(PREROLL))
-    assert tickdump.Approve(third, str(folder), "D174: preroll", now=NOW, commit="abc1234").endswith("| ticks 0-5 | run3.tdump | D174: preroll")
+    assert tickdump.Approve(third, str(folder), "DA0174: preroll", now=NOW, commit="abc1234").endswith("| ticks 0-5 | run3.tdump | DA0174: preroll")
 
 
 @pytest.mark.parametrize("case", ["no film.txt", "no footer", "dropped", "event losses", "tick going back", "empty reason",

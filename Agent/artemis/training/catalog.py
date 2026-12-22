@@ -1,6 +1,6 @@
 """
 catalog.py
-The catalog of the training maps (D285): Data/Training/Maps.json, one match config per map, recorded by the user in the lobby with the
+The catalog of the training maps (DA0285): Data/Training/Maps.json, one match config per map, recorded by the user in the lobby with the
 gametype Artemis CTF and that map. The name of the config is exact (capitals included): it is what Artemis looks up to read the map variant.
 """
 import json

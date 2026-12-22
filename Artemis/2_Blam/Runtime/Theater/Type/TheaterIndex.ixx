@@ -4,7 +4,7 @@ import std;
 
 export namespace Blam::Runtime::Theater::Type::Index
 {
-    // Version of the .gidx this reads (D430, Agent/artemis/theater/index.py). Another version is refused.
+    // Version of the .gidx this reads (DA0430, Agent/artemis/theater/index.py). Another version is refused.
     inline constexpr std::uint32_t k_IndexVersion{ 1 };
 
     // First field of the first line of a .gidx.

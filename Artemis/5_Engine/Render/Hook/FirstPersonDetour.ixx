@@ -12,15 +12,15 @@ import std;
 
 export namespace Engine::Render::Hook
 {
-    // Hooks the first person model pass, the game's first person unit test, the first person depth pass (D331) and the opaque color pass of the view. The model pass is skipped for user 0 with the render
+    // Hooks the first person model pass, the game's first person unit test, the first person depth pass (DA0331) and the opaque color pass of the view. The model pass is skipped for user 0 with the render
     // flag HideFirstPerson or while Drive moves the camera. While Drive moves the camera the unit test answers false for user 0, so the
     // game draws the player's own biped and the third person effects. Render only: the pose of the director is never written.
     // The pass 0x26DA08 (void(void* view, int32 pass): first person camera, queue the model, draw the list, normal camera, pop) never changes
     // what is drawn. Its calls with pass 0xB and 0 write the depth of the arms and weapon: at their entry and exit the render service
     // copies the depth for the overlay mask (VW.6.y.2 B, E).
-    // The opaque color pass 0x26E500 (void(void* view), once per view) is hooked to draw the overlay in the scene (D334): the detour calls the original and
+    // The opaque color pass 0x26E500 (void(void* view), once per view) is hooked to draw the overlay in the scene (DA0334): the detour calls the original and
     // then RenderService::OnSceneDraw(Opaque), so the overlay is over the opaque world and under the effects, the blade and the HUD of the game. The
-    // transparent pass 0x26ED8C (void(void* view), once per view, after it) is the second point (D414): the detour calls the original and then
+    // transparent pass 0x26ED8C (void(void* view), once per view, after it) is the second point (DA0414): the detour calls the original and then
     // OnSceneDraw(Translucent), so the translucent surfaces of the overlay are over the ocean, the sky and the glass of the game. Without that hook (its
     // prologue does not match, logged as an ERROR) the first point draws every surface.
     // The three passes mark the draws made inside them for the draw capture (RE-G2a): the mark is a thread local of the thread that draws, set at the entry

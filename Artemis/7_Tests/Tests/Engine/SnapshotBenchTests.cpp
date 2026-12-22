@@ -28,7 +28,7 @@ import Tests.Support.Pipeline;
 import Tests.Support.Pose;
 import std;
 
-// Offline bench of Capture and of the ObjectTable stage (S2.B, D183): what each costs today and in which parts, over the golden
+// Offline bench of Capture and of the ObjectTable stage (S2.B, DA0183): what each costs today and in which parts, over the golden
 // recordings of Ignore/Regresion, to decide S2.C and S2.O with numbers and to measure before and after with the same bench. Capture
 // reads fake memory built from each record, outside the measured time. Nothing here changes the pipeline. The tests are DISABLED_: run
 // them with tools/test.py --disabled --filter "DISABLED_SnapshotBench.CtfD".
@@ -405,7 +405,7 @@ namespace
             add(CounterRow("L0 objects in the light snapshot", m_LObjects));
             add(CounterRow("L2 flags built", m_LFlags));
             add("");
-            add("Extended light tick (D432), production CaptureLight of a pose sample (every measured tick taken as one: L0 plus PlayerArray, live player bipeds, children chain and parent, whole datums) and the AI side:");
+            add("Extended light tick (DA0432), production CaptureLight of a pose sample (every measured tick taken as one: L0 plus PlayerArray, live player bipeds, children chain and parent, whole datums) and the AI side:");
             add(TimeRow("X0 CaptureLight of a sample (production, whole)", m_X0));
             add(TimeRow("X1 decode of the sample: light objects, players and game (AI)", m_X1));
             add(TimeRow("X2 BuildPoseFrame on the light tables (AI)", m_XPose));
@@ -537,7 +537,7 @@ namespace
         Series m_O2Assign{}, m_O2Pointer{}, m_O2Destroy{};
         std::vector<std::string> m_Notes{};
 
-        // Extended light tick (D432): the extra copy of the light tick of a sample, written as CaptureLight would, and the PoseFrame of the AI side.
+        // Extended light tick (DA0432): the extra copy of the light tick of a sample, written as CaptureLight would, and the PoseFrame of the AI side.
         PoseFrame m_LightFrame{};
         std::size_t m_XDiffs{};
         bool m_IsExtraPending{};
@@ -636,7 +636,7 @@ namespace
             m_LFlags.Add(static_cast<double>(flags.Flags.size()));
         }
 
-        // Times the production extended light capture of a pose sample (D432) over the memory MeasureCapture just loaded, the decode of that
+        // Times the production extended light capture of a pose sample (DA0432) over the memory MeasureCapture just loaded, the decode of that
         // snapshot on the light stores and the PoseFrame built from them. The frame is kept to be compared with the one of the full tables.
         // note: Every measured tick is taken as a sample (period 1). X0 is the whole capture, of which L0 is the part that is not extra.
         auto MeasureExtendedLight(const Chain& chain) -> void
@@ -1187,7 +1187,7 @@ TEST(DISABLED_SnapshotBench, CtfC)
     RunBench("ctf_c", "ctf_c");
 }
 
-// Forge World with about 650 pieces (D300). The film is in BenchFilms so the replay tests do not walk it.
+// Forge World with about 650 pieces (DA0300). The film is in BenchFilms so the replay tests do not walk it.
 TEST(DISABLED_SnapshotBench, Forge650)
 {
     RunBench("BenchFilms/forge650", "forge650");

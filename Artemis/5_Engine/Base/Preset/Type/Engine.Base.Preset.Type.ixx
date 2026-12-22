@@ -14,7 +14,7 @@ namespace
 export namespace Engine::Base::Preset::Type
 {
     // Folder of the storage folder that holds the compiled presets (Tools/presets.py), the extension of their files and the file that
-    // lists every writable field of the game variant (D265).
+    // lists every writable field of the game variant (DA0265).
     inline constexpr std::string_view k_PresetsFolder{ "Presets" };
     inline constexpr std::string_view k_PresetExtension{ ".txt" };
     inline constexpr std::string_view k_CatalogFileName{ "_catalog.txt" };
@@ -26,7 +26,7 @@ export namespace Engine::Base::Preset::Type
     // the game globals (A19 sec. 5.2). It is 0x300, written in decimal because other unrelated offsets share that hex value.
     inline constexpr std::size_t k_ConfigurationVariantOffset{ 768 };
 
-    // A preset read from the compiled files, ready to be part of a match setup (D286). A null preset asks for the base values of the
+    // A preset read from the compiled files, ready to be part of a match setup (DA0286). A null preset asks for the base values of the
     // gametype (the name is then empty).
     struct PresetPick
     {

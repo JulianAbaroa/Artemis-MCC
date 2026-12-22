@@ -4,7 +4,7 @@ import Blam.Layout.Player.Type;
 import Blam.Layout.Game.Type;
 import std;
 
-// The pure logic of the gametype presets (Q97, D264, D265): parse of the compiled files, compose, apply with masks, restore and the rejection rule.
+// The pure logic of the gametype presets (Q97, DA0264, DA0265): parse of the compiled files, compose, apply with masks, restore and the rejection rule.
 // The fixture is what Tools/presets.py gives for Tools/Tests/presets/fixture.xml (test_presets.py checks it byte for byte).
 
 namespace

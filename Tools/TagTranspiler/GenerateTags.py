@@ -8,7 +8,7 @@ Usage, a single XML:
 Usage, full directory of plugins (the tag XMLs belong to Assembly and are not in the repo):
     python Tools/TagTranspiler/GenerateTags.py ".../Assembly/Tags"
 
-Options (D176):
+Options (DA0176):
     --out DIR    write under DIR (the root of Tag/) instead of the repo
     --check      generate in a temporary folder and compare byte by byte with the output root, writing nothing there.
                  Exit 0 when equal, 1 when something differs or is missing.

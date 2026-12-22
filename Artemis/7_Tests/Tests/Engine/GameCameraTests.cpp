@@ -6,7 +6,7 @@ import Engine.Base.Memory.State;
 import Engine.Base.Memory.System;
 import std;
 
-// The validation of the game camera read from s_render_projection (VW.5a, D323): a buffer of 0x30 floats, no game needed.
+// The validation of the game camera read from s_render_projection (VW.5a, DA0323): a buffer of 0x30 floats, no game needed.
 
 namespace
 {
@@ -204,7 +204,7 @@ TEST(GameCameraTests, AStalePoseIsTakenAsNone)
 
 TEST(GameCameraTests, AStallOfTheReaderDoesNotAgeThePose)
 {
-    // The game thread stood still (D379): the Viewer could not publish, so the last pose is still the current one.
+    // The game thread stood still (DA0379): the Viewer could not publish, so the last pose is still the current one.
     CameraOverrideStore store{};
     store.Publish(MakePose());
     EXPECT_TRUE(store.Read(std::chrono::milliseconds{ 100 }).has_value());

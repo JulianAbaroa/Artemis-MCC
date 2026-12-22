@@ -97,7 +97,7 @@ export namespace Engine::Render::State
         auto IsGameHudHidden() const -> bool;
         auto SetGameHudHidden(bool isHidden) -> void;
 
-        // return: Whether the game's first person arms and weapon are skipped (D331). Read from any thread by the first person detour.
+        // return: Whether the game's first person arms and weapon are skipped (DA0331). Read from any thread by the first person detour.
         auto IsFirstPersonHidden() const -> bool;
         auto SetFirstPersonHidden(bool isHidden) -> void;
 

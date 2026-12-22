@@ -5,7 +5,7 @@ import std;
 export namespace Engine::Match::State
 {
     // What Artemis sees of the match cycle of MCC: whether the custom games lobby is open, how many engines started and were
-    // destroyed, and the Leave a tool asks for (A15 H3, D129).
+    // destroyed, and the Leave a tool asks for (A15 H3, DA0129).
     // note: Thread-safe. Written by the lifecycle hooks on the MCC thread, read by the test bench.
     class MatchCycleStore
     {
@@ -30,7 +30,7 @@ export namespace Engine::Match::State
         auto SetEngineGlobal(void** global) -> void;
         auto GetEngineGlobal() const -> void**;
 
-        // Leave of the match, sent to the live engine on the next frame of MCC (D131).
+        // Leave of the match, sent to the live engine on the next frame of MCC (DA0131).
         auto RequestLeave() -> void;
         auto TakeLeaveRequest() -> bool;
 

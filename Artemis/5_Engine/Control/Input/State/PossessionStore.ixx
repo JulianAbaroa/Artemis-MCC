@@ -59,7 +59,7 @@ export namespace Engine::Control::Input::State
         // return: What the frames of the window in course add up. Game thread only, for the possessed bot (the state of the reducer starts with each possession).
         auto GetReducer() -> AgentInputReducer&;
 
-        // Keeps the window that just closed as the last one (D364). Game thread only.
+        // Keeps the window that just closed as the last one (DA0364). Game thread only.
         auto SetWindow(const AgentInput& window) -> void;
 
         // return: The last closed window of what the user did with the bot, zero before the first and after the possession ends. Game thread only.

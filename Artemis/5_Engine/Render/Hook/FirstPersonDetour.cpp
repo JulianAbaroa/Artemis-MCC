@@ -97,7 +97,7 @@ namespace Engine::Render::Hook
         if (maskPair) self->m_RenderService.EndMaskCopy(*maskPair);
     }
 
-    // note: The overlay draws here (D334): at the exit of the opaque color pass of the view, so it is over the opaque world and under the
+    // note: The overlay draws here (DA0334): at the exit of the opaque color pass of the view, so it is over the opaque world and under the
     // effects, blade, shields and HUD of the game. The original runs first. OnSceneDraw is catch-all and takes the one scene point of the frame.
     auto __fastcall FirstPersonDetour::HookedOpaque(void* view) -> void
     {
@@ -119,7 +119,7 @@ namespace Engine::Render::Hook
         self->m_RenderService.OnSceneDraw(SceneStage::Opaque);
     }
 
-    // note: The second point of the overlay (D414): at the exit of the transparent pass of the view, so the translucent surfaces are over what the game drew
+    // note: The second point of the overlay (DA0414): at the exit of the transparent pass of the view, so the translucent surfaces are over what the game drew
     // there (ocean, sky, glass). The original runs first. It only draws if the opaque stage drew in the frame.
     auto __fastcall FirstPersonDetour::HookedTransparent(void* view) -> void
     {

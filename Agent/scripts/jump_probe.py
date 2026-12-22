@@ -1,4 +1,4 @@
-"""jump_probe.py JMP.1 (D395): maximum height of the jump of the Spartan, standing and crouching, per gravity / jump traits. Runs on Windows against
+"""jump_probe.py JMP.1 (DA0395): maximum height of the jump of the Spartan, standing and crouching, per gravity / jump traits. Runs on Windows against
 a running MCC (bridge, Lockstep, ONE agent: the first live bot, like `bridge_check.py controls`):
 
     start the match (Map M.1, flat floor, one bot):  python Tools/game.py run Ignore/Regresion/Banco/mv1_salto.json --no-wait
@@ -20,9 +20,9 @@ a running MCC (bridge, Lockstep, ONE agent: the first live bot, like `bridge_che
     --player N          table index of the agent (default: the first live bot)
     --match-wait S      seconds to wait for a running match (default 120; not --wait: game.py py takes that one itself)
     --pid PID           MCC process
-Prints a table (feet = origin of the biped, eye = view Eye of the Tick when the agent has a view; height over the floor in wu), the D395
+Prints a table (feet = origin of the biped, eye = view Eye of the Tick when the agent has a view; height over the floor in wu), the DA0395
 comparison and writes it to Ignore/Temporal/mv1/jump_probe_<time>.txt. Exit 0 when every jump type of every traits has valid jumps.
-Offline part (pure, tested in Tools/Tests/test_jump_probe.py): JumpsOf, Stats, Table, CompareD395.
+Offline part (pure, tested in Tools/Tests/test_jump_probe.py): JumpsOf, Stats, Table, CompareDA0395.
 """
 import argparse
 import os
@@ -37,8 +37,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FLOOR_FRAMES = 3         # grounded frames before the take-off that give the floor (median)
 LAND_TOL = 0.15          # a landing this far from the floor is another surface (head against a ceiling, a ledge): not a valid jump
 TICKS_PER_SECOND = 60.0
-PROBE_JUMP = 0.9         # D395: Rays.xml, jump probe (height over the feet)
-PROBE_CROUCH = 0.5       # D395: Rays.xml, crouch probe
+PROBE_JUMP = 0.9         # DA0395: Rays.xml, jump probe (height over the feet)
+PROBE_CROUCH = 0.5       # DA0395: Rays.xml, crouch probe
 TYPES = ("stand", "crouch_air", "crouch_first")
 GRAVITY_PERCENT = {0: None, 1: 50, 2: 75, 3: 100, 4: 150, 5: 200}
 TRAITS_BASE = 0x304
@@ -144,8 +144,8 @@ def Table(results):
     return out
 
 
-def CompareD395(stand_max, crouch_max, eye_stand=None, eye_crouch=None):
-    """One line against the provisional probes of D395 (jump 0.9, crouch 0.5 wu over the feet)."""
+def CompareDA0395(stand_max, crouch_max, eye_stand=None, eye_crouch=None):
+    """One line against the provisional probes of DA0395 (jump 0.9, crouch 0.5 wu over the feet)."""
     parts = []
     if stand_max is not None:
         parts.append(f"jump probe {PROBE_JUMP:.2f} wu vs measured max standing {stand_max:.3f}: " + (
@@ -155,7 +155,7 @@ def CompareD395(stand_max, crouch_max, eye_stand=None, eye_crouch=None):
         parts.append(f"max jump crouching {crouch_max:.3f}")
     if eye_stand is not None and eye_crouch is not None:
         parts.append(f"eye over the feet {eye_stand:.3f} standing, {eye_crouch:.3f} crouched; crouch probe {PROBE_CROUCH:.2f}")
-    return "D395: " + ("; ".join(parts) if parts else "no valid jumps to compare")
+    return "DA0395: " + ("; ".join(parts) if parts else "no valid jumps to compare")
 
 
 def ParseTraits(text):
@@ -335,7 +335,7 @@ def Main(argv=None):
         Say(row)
     stand = Stats(j.height for _, r in results for j in r.get("stand", []) if j.valid)
     crouch = Stats(j.height for _, r in results for k in ("crouch_air", "crouch_first") for j in r.get(k, []) if j.valid)
-    Say(CompareD395(stand[3] if stand else None, crouch[3] if crouch else None, *eyes))
+    Say(CompareDA0395(stand[3] if stand else None, crouch[3] if crouch else None, *eyes))
     folder = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "Ignore", "Temporal", "mv1")
     try:
         os.makedirs(folder, exist_ok=True)

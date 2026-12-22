@@ -1821,7 +1821,7 @@ namespace
         shot.Name = "follow";
         shot.End = end;
 
-        // The chase of the first version as a sphere (D419): behind (azimuth 180), the elevation and the distance of that height and distance. A negative
+        // The chase of the first version as a sphere (DA0419): behind (azimuth 180), the elevation and the distance of that height and distance. A negative
         // distance stays negative, so a test can ask for an invalid shot.
         shot.FollowFrameKind = FollowFrame::Aim;
         shot.FollowAzimuth = 180.0f;

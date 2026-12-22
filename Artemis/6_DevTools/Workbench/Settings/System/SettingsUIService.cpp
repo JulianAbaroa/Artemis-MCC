@@ -281,7 +281,7 @@ namespace DevTools::Workbench::Settings::System
         {
             SectionBox box{};
 
-            // The poses go to the Poses folder of the local storage (D426).
+            // The poses go to the Poses folder of the local storage (DA0426).
             const DisabledScope noStorage{ !m_SettingsStore.IsAppDataEnabled(), "Needs local storage, turn it on above." };
 
             bool isRecordingPoses{ m_SettingsStore.IsPoseRecordingEnabled() };

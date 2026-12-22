@@ -111,7 +111,7 @@ export namespace Tests::Support::Replay
         std::vector<char> Replayed{};
     };
 
-    // Compares the records the pipeline gives with the .tdump recorded in the same session, one record at a time (D204).
+    // Compares the records the pipeline gives with the .tdump recorded in the same session, one record at a time (DA0204).
     // Use: Begin, Start with the flags of the first record of the .sdump, OnRecord after the pipeline ran each record, End.
     // note: The comparer never runs the pipeline. Once IsFinal is true, the result does not change and the other calls do nothing.
     class ReplayComparer
@@ -252,7 +252,7 @@ export namespace Tests::Support::Replay
         bool m_IsFinal{ false };
     };
 
-    // Replays a .sdump through the pipeline and compares each record with the .tdump recorded in the same session (D204).
+    // Replays a .sdump through the pipeline and compares each record with the .tdump recorded in the same session (DA0204).
     // param exportLayer: The Export layer of layers that are built and have their map loaded. The other layers are the ones it
     // was built with.
     // note: Stops at the end of the file or at the next record that has k_SnapshotFirstAfterLoad, where the game loaded another map.

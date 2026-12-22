@@ -21,7 +21,7 @@ namespace
 
     // How long the teardown waits for the load of the Artemis resources.
     constexpr milliseconds k_LoadEndTimeout{ 1000 };
-    // How long the teardown waits for the Artemis tick in flight (C.9, D297). The tick stops at the next stage boundary once it sees
+    // How long the teardown waits for the Artemis tick in flight (C.9, DA0297). The tick stops at the next stage boundary once it sees
     // TearingDown, so it ends within a few milliseconds. The cap only matters if the AI thread hangs. The Cleanup then runs with no stage
     // still reading the stores it empties.
     constexpr milliseconds k_TickEndTimeout{ 1000 };

@@ -1,7 +1,7 @@
 """
 GenerateIcons.py
 Generates the table of the icons of the Viewer as the C++23 module DevTools.Viewer.Geometry.Type from the SVG files of
-Data/Icons/ (the single source of the icons, ICN.1, D412, D176).
+Data/Icons/ (the single source of the icons, ICN.1, DA0412, DA0176).
 
     python Tools/TagTranspiler/GenerateIcons.py
     python Tools/TagTranspiler/GenerateIcons.py --check        # compare with the repo, write nothing (exit 0 equal, 1 not)

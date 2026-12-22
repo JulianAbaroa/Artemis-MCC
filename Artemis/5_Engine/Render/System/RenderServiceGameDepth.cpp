@@ -7,7 +7,7 @@ module Engine.Render.System;
 import :RenderService;
 import std;
 
-// The depth stencil of the game for the scene point (D414): the overlay draws in the depth of the game, so the world, the real bipeds and the sky
+// The depth stencil of the game for the scene point (DA0414): the overlay draws in the depth of the game, so the world, the real bipeds and the sky
 // order it. The depth of the overlay itself is only the fallback.
 
 namespace

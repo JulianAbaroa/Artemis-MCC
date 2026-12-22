@@ -64,13 +64,13 @@ export namespace Services::Telemetry::State
         std::atomic<std::uint64_t> m_TotalLightTicks{ 0 };
         std::atomic<std::uint64_t> m_TotalLightNs{ 0 };
         std::atomic<std::uint64_t> m_LightMaxNs{ 0 };
-        // Pose recorder (D426).
+        // Pose recorder (DA0426).
         std::atomic<std::uint64_t> m_PoseSamples{ 0 };
         std::atomic<std::uint64_t> m_PoseDropped{ 0 };
         std::atomic<std::uint64_t> m_PoseSubmitNs{ 0 };
         std::atomic<std::uint64_t> m_PoseWrittenBytes{ 0 };
         std::atomic<std::uint64_t> m_PoseChainOverflows{ 0 };
-        // Time the game thread spent copying the game into a Snapshot and waiting for room in the tick queue, summed over all ticks (D305).
+        // Time the game thread spent copying the game into a Snapshot and waiting for room in the tick queue, summed over all ticks (DA0305).
         // Both are part of the read wait.
         std::atomic<std::uint64_t> m_TotalCaptureNs{ 0 };
         std::atomic<std::uint64_t> m_TotalQueueWaitNs{ 0 };
@@ -113,7 +113,7 @@ export namespace Services::Telemetry::State
         // param isTimedOut: Whether the wait ended by timeout.
         auto RecordReadWait(std::uint64_t waitNs, bool isTimedOut) -> void;
 
-        // Records what the game thread spent on one tick it queued for the AI thread (D305). The sum of the two is also what RecordReadWait gets.
+        // Records what the game thread spent on one tick it queued for the AI thread (DA0305). The sum of the two is also what RecordReadWait gets.
         // param depth: Entries in the queue right after the push, 0 if the tick was not queued (nothing is counted for the depth then).
         // note: The game thread is the only writer of the totals and the maximum. CopyPerf restarts the maximum, so a push that races it can
         // lose one sample of the maximum: acceptable for a statistic.
@@ -144,7 +144,7 @@ export namespace Services::Telemetry::State
         auto SetStageNames(std::span<const std::string_view> names) -> void;
 
         // Keeps the highest first-unused slot and live count of the object table seen since the last CopyPerf.
-        // note: The game thread is the only writer (Capture, D305).
+        // note: The game thread is the only writer (Capture, DA0305).
         auto RecordObjectTable(std::uint64_t slots, std::uint64_t live) -> void;
 
         // Names registered with SetStageNames.

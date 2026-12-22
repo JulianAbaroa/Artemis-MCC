@@ -18,7 +18,7 @@ namespace
 
 export namespace Perception::Classifier::Type
 {
-    // Rule that decided the function of a tag (D19).
+    // Rule that decided the function of a tag (DA0019).
     enum class Source : std::uint8_t
     {
         // No rule matched. The function is Unknown.

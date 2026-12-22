@@ -8,19 +8,19 @@ export namespace Engine::Capture::Type
     // note: remainingTime is the frame time left after the ticks. The engine lowers it if it stops before ticksToAdvance.
     using SimulationTicksFunction = auto(__fastcall*)(int ticksToAdvance, float* remainingTime) -> void;
 
-    // Pause predicate of the engine (FUN_1800356ac): true when the logic ticks must stop. SimulationTicks asks it before every tick (TG.1, D380).
+    // Pause predicate of the engine (FUN_1800356ac): true when the logic ticks must stop. SimulationTicks asks it before every tick (TG.1, DA0380).
     using PauseCheckFunction = auto(__fastcall*)() -> bool;
 
     // Engine function that runs one logic tick (FUN_1800575AC). SimulationTicks calls it once per tick.
     using ExecuteGameFrameFunction = auto(__fastcall*)() -> void;
 
-    // Engine function that ends the round (FUN_18007b3ec, D144).
+    // Engine function that ends the round (FUN_18007b3ec, DA0144).
     // param winner: Team or player index, or k_EndRoundNoWinner to let the scores decide.
     // param isGameEnd: Ends the match too. The engine also ends it when the round limit is reached.
     // param reason: Why the round ends, read by the engine for the winner and the end of the match.
     using EndRoundFunction = auto(__fastcall*)(std::int32_t winner, bool isGameEnd, std::int32_t reason) -> void;
 
-    // Ticks the queue between the game thread and the AI thread holds (D305). One decision cycle is N = 4 ticks (D114), so the AI thread
+    // Ticks the queue between the game thread and the AI thread holds (DA0305). One decision cycle is N = 4 ticks (DA0114), so the AI thread
     // can be one whole cycle behind (a decision tick of 3.5 ms next to ticks of 1.25 ms) before the game thread has to wait for room.
     inline constexpr std::size_t k_TickQueueDepth{ 4 };
 
@@ -41,7 +41,7 @@ export namespace Engine::Capture::Type
         bool IsLost{ false };
     };
 
-    // Asked before every tick of SimulationTicks whether the frame has to end there (TG.1, D380). Implemented by the owner (Mod): it waits in
+    // Asked before every tick of SimulationTicks whether the frame has to end there (TG.1, DA0380). Implemented by the owner (Mod): it waits in
     // the Lockstep for the decision the tick needs, but not for long, so the engine can draw while Python thinks.
     class TickGate
     {
@@ -53,7 +53,7 @@ export namespace Engine::Capture::Type
         virtual auto IsTickHeld() -> bool = 0;
     };
 
-    // The tick hooks hand every completed tick to it (D305). Implemented by the owner (Mod): it reads the bridge clock, copies the game with
+    // The tick hooks hand every completed tick to it (DA0305). Implemented by the owner (Mod): it reads the bridge clock, copies the game with
     // CaptureService and queues the result for the AI thread.
     class TickProducer
     {

@@ -13,8 +13,8 @@ import Blam.Runtime.Game.System;
 
 export namespace Blam::Runtime
 {
-    // Interprets the live objects, players, interaction and game state from the published Snapshot (D190: no process addresses).
-    // note: Pure: the owner connects the lifecycle (D178).
+    // Interprets the live objects, players, interaction and game state from the published Snapshot (DA0190: no process addresses).
+    // note: Pure: the owner connects the lifecycle (DA0178).
     class Layer
     {
     private:
@@ -55,7 +55,7 @@ export namespace Blam::Runtime
         GameStore m_GameStore{};
 
         // What the light snapshot of a tick without pipeline decodes into (Q101): the weapons and the game globals, apart from the stores of the
-        // full tick, which a light tick never touches. On a pose sample tick (D432) also the players and the objects around their bipeds, which
+        // full tick, which a light tick never touches. On a pose sample tick (DA0432) also the players and the objects around their bipeds, which
         // BuildPoseFrame reads from these stores.
         ObjectTableStore m_LightObjectStore{};
         BoneMatricesStore m_LightBoneMatricesStore{};

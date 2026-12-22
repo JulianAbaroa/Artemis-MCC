@@ -2,6 +2,6 @@
     "name": "bridge_ctf",
     "defaults": { "config": "Map CTF 2v2 Final", "checks": ["no_errors"] },
     "matches": [
-        { "name": "bridge events in CTF (D141)", "bots": [1], "events": true, "max_seconds": 240 }
+        { "name": "bridge events in CTF (DA0141)", "bots": [1], "events": true, "max_seconds": 240 }
     ]
 }

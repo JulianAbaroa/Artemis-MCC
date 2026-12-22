@@ -7,7 +7,7 @@ import Tests.Support.ViewProbe;
 import std;
 
 // The eye of the local player derived from its biped tag (A) and from the bone of its head (B), against the camera the engine gives it
-// (F4.B, D309 proposal). The table goes to stdout and to build/bench/view_eye.txt. It only fails when a standing player is more than
+// (F4.B, DA0309 proposal). The table goes to stdout and to build/bench/view_eye.txt. It only fails when a standing player is more than
 // k_MaxStandingError from either eye at the 99th percentile: that means the measure is wrong.
 
 namespace
@@ -23,7 +23,7 @@ namespace
     constexpr std::array<std::string_view, 11> k_Films{ "armas_a", "armas_b", "cgb_displace_1min", "ctf_c", "ctf_d", "explosivos", "lifts",
         "powerups", "suelo", "BenchFilms/alien8v8", "BenchFilms/forge650" };
 
-    // Only one record in this many goes through the pipeline (eight decisions of D273), to keep the test short: the eye does not depend on history.
+    // Only one record in this many goes through the pipeline (eight decisions of DA0273), to keep the test short: the eye does not depend on history.
     constexpr std::size_t k_DecisionEvery{ 32 };
 
     // World units at the 99th percentile that a standing player may be away from either eye.

@@ -14,7 +14,7 @@ import Tests.Support.Log;
 import Tests.Support.Maps;
 import std;
 
-// Collision of the structure bsps (R1.A, D272): the surfaces of the collision resource of each sbsp and of its instanced geometry,
+// Collision of the structure bsps (R1.A, DA0272): the surfaces of the collision resource of each sbsp and of its instanced geometry,
 // read from forge_halo.map as the AIThread does on load. The sweep over every map of the folder is DISABLED_: run it with
 // Tools/test.py --disabled --filter "DISABLED_CollisionSweep.*". It writes build/bench/coll/sweep.txt.
 

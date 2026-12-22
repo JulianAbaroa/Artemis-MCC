@@ -1,7 +1,7 @@
 """
 test_rosters.py
-Tests of the roster keys of the bench scenarios (LS.1, D284): how Tools/game.py compiles "roster", "bots" and "rosters" (a shortcut of
-"setups", D286) into the line format of BenchUIService.
+Tests of the roster keys of the bench scenarios (LS.1, DA0284): how Tools/game.py compiles "roster", "bots" and "rosters" (a shortcut of
+"setups", DA0286) into the line format of BenchUIService.
 """
 import pytest
 

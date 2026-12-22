@@ -1,6 +1,6 @@
 """
 test_generate_icons.py
-Tests of GenerateIcons.py (ICN.1, D176, D412): the path parser (M L H V Z, relative forms, separators), the triangulation of
+Tests of GenerateIcons.py (ICN.1, DA0176, DA0412): the path parser (M L H V Z, relative forms, separators), the triangulation of
 every SVG of Data/Icons (the triangles cover exactly the even-odd area, none is degenerate, a hole stays empty), the rejection
 of what is not supported (exit 2 with the file and the command) and --check / --out.
 """

@@ -14,7 +14,7 @@ import Blam.Layout.Object.Type;
 import Tests.Support.Log;
 import std;
 
-// MapVariantService and MapVariantStore (Q98, D266): the map variant of a recorded configuration, active for the next start and written
+// MapVariantService and MapVariantStore (Q98, DA0266): the map variant of a recorded configuration, active for the next start and written
 // into the configuration the engine starts with. The service works on a temporary storage folder and the configuration of MCC is a buffer
 // built by the test.
 
@@ -247,7 +247,7 @@ TEST_F(MapVariantServiceTests, WriteToStartRefusesABufferTooSmall)
 
 TEST_F(MapVariantServiceTests, TheMapVariantGoesOverTheTransplantedOneAndTheRestOfTheTransplantStays)
 {
-    // The order of the start: transplant, then the map variant of the setup (D266).
+    // The order of the start: transplant, then the map variant of the setup (DA0266).
     this->WriteConfig("recorded", MakeConfig(0x22, 145, 3006, 0x33));
     this->WriteConfig("reach bus", MakeConfig(0x11, 145, 3006, 0x5C));
     ASSERT_TRUE(m_ConfigService.LoadPending("recorded"));

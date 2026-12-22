@@ -4,7 +4,7 @@ import Engine.Capture.Oracle.Type;
 import Engine.Capture.Oracle.State;
 import std;
 
-// OracleStore (R3, D272): the hand-over of rays and answers between the AI thread and the game thread. The game thread never blocks on it.
+// OracleStore (R3, DA0272): the hand-over of rays and answers between the AI thread and the game thread. The game thread never blocks on it.
 
 namespace
 {

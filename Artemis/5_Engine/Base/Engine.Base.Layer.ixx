@@ -26,7 +26,7 @@ import Engine.Base.Puppet.System;
 export namespace Engine::Base
 {
     // The base of the engine: lifecycle of the game, host (MCC) local users and session checks, signature search and memory reads, and the
-    // gametype presets (D264), map variants and the match setup that applies them with the bots (D286), the POV of the view of user 0 (D340) and the volume of the announcer (RE.1).
+    // gametype presets (DA0264), map variants and the match setup that applies them with the bots (DA0286), the POV of the view of user 0 (DA0340) and the volume of the announcer (RE.1).
     // note: Owner only: it has no callbacks and installs nothing. The one that composes it connects the lifecycle and installs the hooks.
     class Layer
     {

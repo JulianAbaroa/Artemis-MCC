@@ -10,7 +10,7 @@ import std;
 
 export namespace Blam::Runtime::Pose::System
 {
-    // Builds the PoseFrame of a tick (D429) from the Snapshot and the tables the pipeline already decoded.
+    // Builds the PoseFrame of a tick (DA0429) from the Snapshot and the tables the pipeline already decoded.
     // param matchId: The id of the match of the bridge, which is not in the Snapshot.
     // param mapId: The MapId of the scnr tag of the loaded map, which Blam.Runtime does not keep.
     // return: The GameTick is the engine tick of the game globals. The objects are, in this order: for each player by table index with a live biped, the
@@ -32,21 +32,21 @@ export namespace Blam::Runtime::Pose::System
     // weapons are unequipped.
     auto ChoosePart(std::uint32_t handle, const Blam::Runtime::Object::Type::Biped::Biped& holder) -> Blam::Layout::Pose::Type::PosePart;
 
-    // return: A hash (FNV-1a, 64 bits) of the map variant block the game globals of a full Snapshot hold, which the engine runs (D426, the identity of the map
+    // return: A hash (FNV-1a, 64 bits) of the map variant block the game globals of a full Snapshot hold, which the engine runs (DA0426, the identity of the map
     // variant of a block of the .gpose). Nothing when the Snapshot has not the region GameGlobals (a light one) or it is shorter than the block.
     auto HashMapVariant(const Blam::Layout::Snapshot::Type::Snapshot& snapshot) -> std::optional<std::uint64_t>;
 
     // The full samples ChooseMapVariantHash waits for another hash after a hot reload.
     inline constexpr std::uint32_t k_MaxReplacedSamples{ 16 };
 
-    // return: The hash the poses say after a map variant was written between rounds (D486), or 0 while the Snapshot may still be one captured before the
+    // return: The hash the poses say after a map variant was written between rounds (DA0486), or 0 while the Snapshot may still be one captured before the
     // write: it has the replaced hash and less than k_MaxReplacedSamples full samples passed. After those the two map variants are taken as equal.
     // param hash: The HashMapVariant of the Snapshot.
     // param replacedHash: The hash the poses said before the write, 0 when the match is new.
     // param samples: The full samples hashed since the write, before this one.
     auto ChooseMapVariantHash(std::uint64_t hash, std::uint64_t replacedHash, std::uint32_t samples) -> std::uint64_t;
 
-    // return: The name of the map variant the poses of a match say (D426): the one the setup asked for, else the recorded configuration the start
+    // return: The name of the map variant the poses of a match say (DA0426): the one the setup asked for, else the recorded configuration the start
     // transplanted, else the name of the last named match when its map variant is this one (a match the training starts again with no configuration).
     // Empty when none applies.
     // param hash: The HashMapVariant of the match, 0 while it is not known.

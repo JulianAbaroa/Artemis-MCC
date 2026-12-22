@@ -10,7 +10,7 @@ import std;
 
 #pragma comment(lib, "d3d11.lib")
 
-// What is left of the draw clone (RE-G2b, D423, removed on 2026-12-12, A23 sec. 12) and of the draw recipe (removed on 2026-12-14, A24 sec. 13) that the
+// What is left of the draw clone (RE-G2b, DA0423, removed on 2026-12-12, A23 sec. 12) and of the draw recipe (removed on 2026-12-14, A24 sec. 13) that the
 // capture and the engine path use: the vtable indices of the hooked methods and the model layout of RE-G2c (lists and model). The hooks of the real game have
 // no test without MCC.
 
@@ -77,7 +77,7 @@ TEST(DrawCloneTests, TheSlotsOfTheHookedMethodsAreTheOnesOfTheInterfaces)
               << *update1 << "\n";
 }
 
-// RE-G2c (D424): the palette lists of a model and the model read from memory, which the engine path checks a template against.
+// RE-G2c (DA0424): the palette lists of a model and the model read from memory, which the engine path checks a template against.
 namespace
 {
     auto IdentityMatrix(float x, float y, float z) -> BoneMatrix

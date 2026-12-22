@@ -36,7 +36,7 @@ namespace Mod::Thread::System
         // MCC creates the engine right after loading the game module, before the lifecycle hooks can go in. This hook lives in MCC.
         m_Match.m_EngineInterfaceDetour.Install();
 
-        // The lobby launch (D124) also hooks MCC, which stays loaded for the whole process.
+        // The lobby launch (DA0124) also hooks MCC, which stays loaded for the whole process.
         m_Match.m_LifecycleUpdateDetour.Install();
 
         if (!this->InstallLifecycleHooks()) this->Shutdown();

@@ -27,7 +27,7 @@ export namespace DevTools::Viewer::Wall::System
     auto CastUpRequest(const Blam::MapModel::World::System::Raycaster& raycaster, const Views::Raycast::Type::RaycastScene& scene,
         const Views::Raycast::Type::SelfExclusion& exclusion, const Director::Type::WallRequest& request) -> std::optional<float>;
 
-    // Answers the wall ray of the follow camera on the AI thread (D418, A7), with its own ray scene: the same system the rays of the agents use (the static
+    // Answers the wall ray of the follow camera on the AI thread (DA0418, A7), with its own ray scene: the same system the rays of the agents use (the static
     // map and the pieces of Forge that stay where they are: only Fixed or Phased objects are in its scene), armed apart from the one of the pipeline.
     // note: Update runs in the observer of the AI thread after the tick, like the collidable scene. It does nothing, and spends nothing, unless the render
     // thread asked for a ray in the last k_FollowWallRequestSeconds. Cleanup runs on the lifecycle thread: it only marks the scene, and the next Update

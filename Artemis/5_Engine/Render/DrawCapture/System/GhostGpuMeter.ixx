@@ -16,7 +16,7 @@ namespace
 
 export namespace Engine::Render::DrawCapture::System
 {
-    // What the GPU does for the ghosts (GR0 R0, D440), with D3D11 queries: per frame a disjoint query and a timestamp at each frame start of the engine (the
+    // What the GPU does for the ghosts (GR0 R0, DA0440), with D3D11 queries: per frame a disjoint query and a timestamp at each frame start of the engine (the
     // frame is the distance between two starts), and around each draw of the ghosts in a pass a pair of timestamps and a pipeline statistics query (vertices,
     // triangles, shader runs). A ring of k_GhostGpuRingFrames frames waits for the answers: GetData never flushes and never waits, a frame still unanswered when
     // its slot is needed again is discarded and counted, and so is a disjoint one. The answered frames are added up until TakeTimings.

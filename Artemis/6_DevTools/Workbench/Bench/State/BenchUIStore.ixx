@@ -5,7 +5,7 @@ import std;
 
 export namespace DevTools::Workbench::Bench::State
 {
-    // State of the in-game test bench (D129): the exchange folder of the game watcher and the progress of the running scenario.
+    // State of the in-game test bench (DA0129): the exchange folder of the game watcher and the progress of the running scenario.
     // note: The folder is set once, before the first update, and other threads read it only after IsEnabled is true. The run is
     // bench thread only. The status is read by any thread.
     class BenchUIStore

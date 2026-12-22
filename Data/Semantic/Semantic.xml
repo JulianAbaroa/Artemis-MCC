@@ -150,7 +150,7 @@
 			<subtype name="Hill" id="1" />
 			<subtype name="Territory" id="2" />
 			<subtype name="FlagCapture" id="3" />
-			<subtype name="FlagZone" id="4" doc="Zone bound to a flag (BoundTo = the flag): allies inside return it (D251)." />
+			<subtype name="FlagZone" id="4" doc="Zone bound to a flag (BoundTo = the flag): allies inside return it (DA0251)." />
 		</value>
 		<value name="Teleporter" id="19" group="MapLogic" doc="Teleporter.">
 			<subtype name="Sender" id="1" />
@@ -227,7 +227,7 @@
 		<value name="RoundEnd" id="19" doc="A round ended and another one follows. The last round ends with GameOver instead." />
 		<value name="RoundStart" id="20" doc="One per player, about 11 s after RoundEnd." />
 	</enum>
-	<enum name="MatchPhase" type="uint8" doc="Phase of the match (D103): InGame from the start of the match until the GameOver event of the engine, Ended from the tick it is read. A round that ends does not end the match.">
+	<enum name="MatchPhase" type="uint8" doc="Phase of the match (DA0103): InGame from the start of the match until the GameOver event of the engine, Ended from the tick it is read. A round that ends does not end the match.">
 		<value name="Unknown" id="0" />
 		<value name="InGame" id="1" />
 		<value name="Ended" id="2" doc="From the tick of the GameOver event of the engine until the engine starts another match." />
@@ -263,7 +263,7 @@
 		<bit name="CanDamage" index="10" />
 		<bit name="IsObjective" index="11" />
 	</flags>
-	<!-- Keys of the event ring of the engine (D104, Q85) and the kind of event each one is. A key that is not listed is Stat when
+	<!-- Keys of the event ring of the engine (DA0104, Q85) and the kind of event each one is. A key that is not listed is Stat when
 	     its category (key >> 16) is statcategory and Medal otherwise. Names by evidence until the incident tag names them all. -->
 	<eventkeys statcategory="0x78">
 		<key value="0x780000" name="Kill" kind="Kill" />

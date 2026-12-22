@@ -3,7 +3,7 @@
 import Blam.Layout.Object.Type;
 import std;
 
-// The pure logic of the map variants (Q98, D266): header read, compatibility check and runtime composition, on synthetic blocks.
+// The pure logic of the map variants (Q98, DA0266): header read, compatibility check and runtime composition, on synthetic blocks.
 
 namespace
 {
@@ -161,7 +161,7 @@ TEST(MapVariantTests, ComposeRuntimeRejectsAShortBlock)
 }
 
 
-// --- Label remap (LS.2, D266): the labels of the match keep their index when a map variant is written between rounds ---------------
+// --- Label remap (LS.2, DA0266): the labels of the match keep their index when a map variant is written between rounds ---------------
 
 namespace
 {

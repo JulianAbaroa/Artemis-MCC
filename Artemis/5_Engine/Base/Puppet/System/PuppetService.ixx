@@ -19,8 +19,8 @@ export namespace Engine::Base::Puppet::System
     auto DecideObjectHide(const Engine::Base::Puppet::Type::ObjectHide& request, const Engine::Base::Puppet::Type::ObjectHide& applied, bool isAlive)
         -> Engine::Base::Puppet::Type::ObjectHideAction;
 
-    // TEMPORAL RE-G2a (D422): hides and shows the object the draw capture asks for, with object_hide of the engine. The puppets of
-    // RE-G1 (D416, A22) that gave this service its name were removed on 2026-12-12. The name stays until the draw capture closes.
+    // TEMPORAL RE-G2a (DA0422): hides and shows the object the draw capture asks for, with object_hide of the engine. The puppets of
+    // RE-G1 (DA0416, A22) that gave this service its name were removed on 2026-12-12. The name stays until the draw capture closes.
     // note: Game thread only: Update calls the engine. Only handles are kept, never addresses: the datums move. object_hide not found is one ERROR and
     // the capture refuses. A fault in the call drops the hide until the next Install.
     class PuppetService

@@ -147,7 +147,7 @@ namespace
             static_cast<float>(forward.Z * a + left.Z * b + up.Z * c) };
     }
 
-    // return: The direction of a ray of the pattern in the frame of the aim (D311): forward is the heading on the ground plane, up the world up.
+    // return: The direction of a ray of the pattern in the frame of the aim (DA0311): forward is the heading on the ground plane, up the world up.
     auto PatternDirectionAt(const PatternRay& ray, float heading) -> Vec3
     {
         const Vec3 forward{ std::cos(heading), std::sin(heading), 0.0f };
@@ -162,7 +162,7 @@ namespace
         return Vec3{ feet.X + k_WorldUp.X * ray.Height, feet.Y + k_WorldUp.Y * ray.Height, feet.Z + k_WorldUp.Z * ray.Height };
     }
 
-    // return: The yaw of a row of the pattern: the heading of the aim for the rays of the body, the yaw of the probes from k_FirstProbeRay on (D404).
+    // return: The yaw of a row of the pattern: the heading of the aim for the rays of the body, the yaw of the probes from k_FirstProbeRay on (DA0404).
     auto PatternYawOf(const View& view, std::size_t index) -> float
     {
         return index < k_FirstProbeRay ? view.Self.FrameYaw : view.ProbeYaw;
@@ -235,7 +235,7 @@ namespace
     // Casts the aim ray and the rays of the pattern of one agent through the shared scene, with the exclusion of its row.
     // note: The aim ray starts at the eye (Eye is zero when the biped has no tag: then it does not fire). The perception rays start at the
     // bounding center of the vehicle the biped rides, or of the biped, unless the row has a height (then Self.Feet plus the height), and
-    // their frame is the heading of the aim (D311).
+    // their frame is the heading of the aim (DA0311).
     auto CastViewRays(View& view, const Player& player, const Vec3& aim, bool hasEye, std::size_t row, const RayContext& context) -> void
     {
         const SelfExclusion& exclusion{ context.Exclusions[row] };
@@ -352,7 +352,7 @@ namespace
         return std::ranges::any_of(locked, [&biped, vehicle](std::uint32_t target) { return target == biped.Handle || target == vehicle; });
     }
 
-    // return: The derived eye (D309) of the biped of a living player, empty without a body, an object or the definition of its biped.
+    // return: The derived eye (DA0309) of the biped of a living player, empty without a body, an object or the definition of its biped.
     auto EyeOf(const Player& player, const ObjectTable& objects, const DefinitionsStore& definitions) -> std::optional<Vec3>
     {
         if (!player.Body) return std::nullopt;
@@ -373,7 +373,7 @@ namespace
         return agent == other ? ViewRelation::Ally : ViewRelation::Enemy;
     }
 
-    // Fills what the agent knows of each row of Players (D308): the allies by the Hud, the living players it sees, and nothing else.
+    // Fills what the agent knows of each row of Players (DA0308): the allies by the Hud, the living players it sees, and nothing else.
     // note: A row without channel stays zero but for its Relation. The Radar bit and Elevation are left for F4.6.
     auto FillOthers(View& view, const Players& players, const Entities& entities, const SightSeen& seen) -> void
     {
@@ -494,8 +494,8 @@ namespace
         if (const std::optional<Vec3> stand{ FlagStandPositionOf(flag, objectives) }) out.StandPosition = *stand;
     }
 
-    // Fills the two flags of the View: [0] the one that the team of the agent plays in this round, [1] the rival one (D113, always).
-    // While the engine recreates a flag (reset, return, capture) the row has no flag but keeps the stand of its side (D370).
+    // Fills the two flags of the View: [0] the one that the team of the agent plays in this round, [1] the rival one (DA0113, always).
+    // While the engine recreates a flag (reset, return, capture) the row has no flag but keeps the stand of its side (DA0370).
     auto FillFlags(View& view, const ObjectiveDetails& objectives, const Players& players, const Entities& entities) -> void
     {
         for (std::size_t index{ 0 }; index < view.Flags.size(); ++index)
@@ -652,7 +652,7 @@ namespace Views::View::System
                 self.Vitality = ValueOrNaN(biped->Vitality);
                 self.IsTracked = IsTrackedBy(locked, *biped);
 
-                // The probes follow the movement of a biped on foot. In a vehicle they keep the frame (D404).
+                // The probes follow the movement of a biped on foot. In a vehicle they keep the frame (DA0404).
                 const Biped* unit{ nullptr };
                 if (objects)
                 {
@@ -675,7 +675,7 @@ namespace Views::View::System
             CastViewRays(view, player, body.Aim, eye.has_value(), row, context);
         }
 
-        // The sight pass: one for the whole Update, after the rays of every agent, over the scene they prepared (D310).
+        // The sight pass: one for the whole Update, after the rays of every agent, over the scene they prepared (DA0310).
         SightSeen seen{};
         m_SceneStore.Scene().SightCandidates = 0;
         m_SceneStore.Scene().SightRays = 0;

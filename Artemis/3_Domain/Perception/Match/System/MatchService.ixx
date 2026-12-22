@@ -8,7 +8,7 @@ import std;
 
 export namespace Perception::Match::System
 {
-    // Builds the state of the match from the game globals and the player table (D103).
+    // Builds the state of the match from the game globals and the player table (DA0103).
     class MatchService
     {
     private:

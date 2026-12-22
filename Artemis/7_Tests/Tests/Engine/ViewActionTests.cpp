@@ -5,7 +5,7 @@ import Common.Engine.Type;
 import Engine.Control.Input.System;
 import std;
 
-// The decision of which action goes into the input of a view that shows a non local player (VW.9a.y, D349). No game needed.
+// The decision of which action goes into the input of a view that shows a non local player (VW.9a.y, DA0349). No game needed.
 
 namespace
 {

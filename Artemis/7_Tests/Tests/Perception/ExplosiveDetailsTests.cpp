@@ -8,7 +8,7 @@ import Perception.Details.Type;
 import Tests.Support.Pipeline;
 import std;
 
-// B4x (D259): the explosion of each explosive, from definitions filled by hand. The values of forge_halo are in MapModelTests.
+// B4x (DA0259): the explosion of each explosive, from definitions filled by hand. The values of forge_halo are in MapModelTests.
 
 namespace
 {

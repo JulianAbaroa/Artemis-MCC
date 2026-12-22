@@ -9,7 +9,7 @@ import std;
 
 export namespace Mod::Pose::System
 {
-    // Records the poses of the players to .gpose files (GRAB.2, D426): the AI thread quantizes each sample and queues it, the writer thread writes it.
+    // Records the poses of the players to .gpose files (GRAB.2, DA0426): the AI thread quantizes each sample and queues it, the writer thread writes it.
     // note: Never lets the game or the AI thread wait. A sample that does not fit in the queue is dropped and counted (telemetry, one log per match).
     // One file per session of MCC, a new one when it passes MaxFileBytes. The block being built is closed at the end of every match so a crash loses at
     // most the match in progress, and the footer is written when the writer finishes.
@@ -42,7 +42,7 @@ export namespace Mod::Pose::System
         // return: Whether Configure gave it a folder.
         auto IsConfigured() const -> bool;
 
-        // Bytes of .gpose files to keep in the folder, 0 = no limit (D426). Read when a file opens: the oldest files are deleted until the ones left
+        // Bytes of .gpose files to keep in the folder, 0 = no limit (DA0426). Read when a file opens: the oldest files are deleted until the ones left
         // weigh at most this, never the file just opened, and only files of the folder that end in .gpose. A value under PoseRecorderOptions::MaxFileBytes
         // counts as MaxFileBytes, so a session never deletes the file it just rotated. Any thread.
         auto SetKeepBytes(std::uint64_t bytes) -> void;

@@ -71,7 +71,7 @@ namespace
     }
 
     // Writes the hold lanes of the agent into its action: the down bits it holds, plus the held bit of every lane down for the
-    // hold threshold of the engine (D121).
+    // hold threshold of the engine (DA0121).
     // param holdTicks: Hold threshold in ticks, or nullopt if unknown (then no held bit is set).
     // note: Counted in ticks of game time, so the speed of the engine does not change it.
     auto WriteLanes(std::span<std::uint8_t, k_PlayerActionSize> action, std::array<std::uint32_t, k_HoldLanes.size()>& ticks,
@@ -98,7 +98,7 @@ namespace
         return type >= 0 && static_cast<std::size_t>(type) < state.GrenadeCounts.size() && state.GrenadeCounts[type] > 0;
     }
 
-    // Steps the grenade request of the client of a local player (0x61a38) and returns the type to write, or -1 for none (D355).
+    // Steps the grenade request of the client of a local player (0x61a38) and returns the type to write, or -1 for none (DA0355).
     // note: The request lives until the unit selects that type. With the applied type empty the next one is asked without a press.
     // The dual wield test of the engine is not ported: Reach multiplayer has no dual wield.
     auto StepGrenadeRequest(const UnitClientState& state, bool isSwitch, const UnitRules& rules, std::optional<std::int8_t>& pending) -> std::int8_t
@@ -121,7 +121,7 @@ namespace
         return type;
     }
 
-    // Writes the client requests of the agent (weapon, grenade, zoom) into its action, with the engine selectors (D120).
+    // Writes the client requests of the agent (weapon, grenade, zoom) into its action, with the engine selectors (DA0120).
     // note: Without a request the action asks for nothing and keeps the zoom of the unit. For a local player with an override the
     // zoom its own input asks for is ignored. A weapon request is sent again every tick until the unit holds that slot,
     // k_WeaponRequestTicks pass or the inventory changes. A grenade request is sent again every tick until the unit selects the type.
@@ -273,11 +273,11 @@ namespace Control::Action::System
         const std::optional<UnitClientState>& unit, std::optional<std::uint32_t> holdTicks, const ClientRequests& requests,
         std::uint64_t sequence, const UnitRules& rules, PlayerActionHistory& history) -> std::array<float, 2>
     {
-        // note: The facing is the one of the override, straight: the turn limit of D145 is gone (the client of Artemis limits the look per tick, D363).
+        // note: The facing is the one of the override, straight: the turn limit of DA0145 is gone (the client of Artemis limits the look per tick, DA0363).
         const std::array<float, 2> facing{ actionOverride.Yaw, actionOverride.Pitch };
         const std::array<float, 2> throttle{ actionOverride.ThrottleForward, actionOverride.ThrottleLeft };
 
-        // note: The zoom level of the action is marked absent unless the agent asks for one, so the unit keeps its zoom (D120).
+        // note: The zoom level of the action is marked absent unless the agent asks for one, so the unit keeps its zoom (DA0120).
         const std::uint64_t buttons{ actionOverride.Buttons | k_ActionKeepZoomButton };
 
         std::memcpy(action.data() + k_ActionButtonsOffset, &buttons, sizeof(buttons));

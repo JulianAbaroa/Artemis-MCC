@@ -12,11 +12,11 @@ import std;
 
 export namespace Bridge::Transport::System
 {
-    // Bridge between Artemis and a Python client on the same PC (D135-D138): the shared memory, the control the client asks for, the
+    // Bridge between Artemis and a Python client on the same PC (DA0135-DA0138): the shared memory, the control the client asks for, the
     // decision ticks and the actions of the players the client controls.
     // note: Three threads use it. The bridge thread opens and closes the region, runs Update and publishes the ticks. The AI thread
     // captures the clock while the game thread waits for the read of a tick. The game thread applies the actions in the PlayerAction
-    // hook and, in Lockstep, waits there for them (D105).
+    // hook and, in Lockstep, waits there for them (DA0105).
     class BridgeService
     {
     private:
@@ -46,7 +46,7 @@ export namespace Bridge::Transport::System
         BridgeService(const BridgeService&) = delete;
         auto operator=(const BridgeService&) -> BridgeService& = delete;
 
-        // Creates the region "Local\Artemis.Bridge.<pid>", its two events and the discovery file (D136).
+        // Creates the region "Local\Artemis.Bridge.<pid>", its two events and the discovery file (DA0136).
         // return: False if the region could not be created (the bridge stays off, the game is not affected).
         // note: Bridge thread.
         auto Open() -> bool;
@@ -71,10 +71,10 @@ export namespace Bridge::Transport::System
         // return: QueryPerformanceCounter, the clock of PublishQpc and of every mark of BridgeClock. Any thread.
         static auto ReadQpc() -> std::uint64_t;
 
-        // Reads the clock of the tick about to be copied, with the possessed player and the last window of what it did, read together (D364). Game thread,
-        // between two ticks, right before the capture (D305).
+        // Reads the clock of the tick about to be copied, with the possessed player and the last window of what it did, read together (DA0364). Game thread,
+        // between two ticks, right before the capture (DA0305).
         // param isConsecutive: False after dropped ticks or a reset, so a jump is not counted as a clock skip.
-        // note: Sets CaptureQpc and copies the Need marks Apply left (P.3 C). The first read of a new match is not a skip either: every engine starts the clock again (D139).
+        // note: Sets CaptureQpc and copies the Need marks Apply left (P.3 C). The first read of a new match is not a skip either: every engine starts the clock again (DA0139).
         auto CaptureClock(bool isConsecutive, BridgeClock& out) -> void;
 
         // return: The id of the current match, the one the flat tick header and the control block carry (the engine starts of the match cycle). Any thread.
@@ -86,7 +86,7 @@ export namespace Bridge::Transport::System
         // Forgets the last read tick. Game thread, when the first tick of a new teardown epoch is produced.
         auto ResetClock() -> void;
 
-        // Records that this decision tick was handed to the AI thread (queued, D305): its frame goes to the client, so the game thread
+        // Records that this decision tick was handed to the AI thread (queued, DA0305): its frame goes to the client, so the game thread
         // waits for the answer at the tick of the decision plus the latency. Game thread, right after the tick was queued.
         auto MarkPushed(std::uint64_t tick) -> void;
 
@@ -102,7 +102,7 @@ export namespace Bridge::Transport::System
         // param actionTick: Number of the action tick about to be applied (1 + the ticks applied before).
         auto Apply(std::uint64_t actionTick) -> void;
 
-        // Waits between ticks, before the tick that needs a decision nobody answered yet, so the engine can draw while it waits (TG.1, D380).
+        // Waits between ticks, before the tick that needs a decision nobody answered yet, so the engine can draw while it waits (TG.1, DA0380).
         // Game thread, from the tick gate before each tick of SimulationTicks.
         // return: True when the frame has to end here (a pause is requested, or the budget k_LockstepHoldBudget passed without the answer):
         // the engine draws and the next frame asks again. False when the tick can run: it needs nothing, the answer is there, the cap

@@ -58,7 +58,7 @@ export namespace Blam::Layout::MapVariantFile::Type::Parse
     inline constexpr std::size_t k_HeaderChunkMinSize{ k_DescriptionOffset + k_TextCharacters * 2 };
 
     // Size of the content header chunk, and the bytes from the start of a file that hold its first two chunks: all the catalogue of the
-    // files needs to read (D291).
+    // files needs to read (DA0291).
     inline constexpr std::size_t k_HeaderChunkSize{ k_HeaderChunkMinSize + 0x30 };
     inline constexpr std::size_t k_CatalogBytes{ k_FileChunkMinSize + k_HeaderChunkSize };
 

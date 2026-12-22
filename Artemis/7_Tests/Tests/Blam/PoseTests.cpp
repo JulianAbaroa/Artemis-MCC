@@ -6,7 +6,7 @@ import Blam.Layout.Pose.System;
 import Tests.Support.Pose;
 import std;
 
-// The .gpose format of Blam.Layout (GRAB.1 A, D429): the quantization of a pose and the file written and read back, in memory.
+// The .gpose format of Blam.Layout (GRAB.1 A, DA0429): the quantization of a pose and the file written and read back, in memory.
 
 namespace
 {

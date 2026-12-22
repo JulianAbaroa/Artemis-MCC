@@ -16,7 +16,7 @@ import Tests.Support.FilmPass;
 import Tests.Support.Pipeline;
 import std;
 
-// The Views of the agents (F4.1, D307): one per row of Players, the head and Self copied from Players, Entities and WeaponDetails.
+// The Views of the agents (F4.1, DA0307): one per row of Players, the head and Self copied from Players, Entities and WeaponDetails.
 
 namespace
 {
@@ -484,7 +484,7 @@ TEST(DISABLED_ViewsBench, Update16Agents)
     EXPECT_GT(cost.N, 0u);
 }
 
-// D385: who gets a View without and with a Python client that owns the instance.
+// DA0385: who gets a View without and with a Python client that owns the instance.
 TEST(AgentSetOfTests, TheMaskComesFromTheOwnerAndTheWishOfTheViewer)
 {
     using Views::View::System::AgentSetOf;

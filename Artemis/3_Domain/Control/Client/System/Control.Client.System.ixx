@@ -20,11 +20,11 @@ namespace
 export namespace Control::Client::System
 {
     // Builds what the engine client (0x5df80) leaves in its output and in its client block for one call, from the event table of the
-    // input user, the state the block had, the unit it controls and the user settings (D356).
+    // input user, the state the block had, the unit it controls and the user settings (DA0356).
     // param frame: The table of the input user, already resolved.
     // param state: Client block state before the call.
     // param unit: What the engine says about the unit the client controls.
-    // param settings: Settings of the user. Passed in, never read here (D359).
+    // param settings: Settings of the user. Passed in, never read here (DA0359).
     // param dt: Seconds of the tick.
     // return: The output and the state after. Without the keyboard and mouse mode (or the mouse state) nothing runs, the state comes back
     // unchanged and the status says why. Branches that need engine state not in the context set a bit of Output.Unsupported.
@@ -41,7 +41,7 @@ export namespace Control::Client::System
     // Makes an AgentInput sane: move axes clamped to [-1, 1], NaN and infinity as 0 (also in the look), bits outside the controls dropped.
     auto SanitizeAgentInput(const AgentInput& input) -> AgentInput;
 
-    // Builds the keyboard and mouse frame of tick tickInWindow of a window of windowTicks ticks for an agent (D363).
+    // Builds the keyboard and mouse frame of tick tickInWindow of a window of windowTicks ticks for an agent (DA0363).
     // param input: What the agent decided, sanitized here.
     // param settings: Client settings, for the seconds of a tick.
     // param turnLimit: Radians per tick and per axis the look may ask. Zero or less means no limit. What it cuts is lost.
@@ -49,7 +49,7 @@ export namespace Control::Client::System
     // return: The frame of that tick: the events of the controls that are down (primary and secondary), the move axes and the look in the
     // raw units the client reads, so StepClient without zoom turns what was asked.
     // note: Pure and without allocation. Synthesis, StepClient and reduction give back the same AgentInput with windowTicks of 3 or more.
-    // With 2 a tap of a control that was down comes back as a hold, and with 1 a press again and that tap are lost (the bridge uses 4, D304).
+    // With 2 a tap of a control that was down comes back as a hold, and with 1 a press again and that tap are lost (the bridge uses 4, DA0304).
     auto MakeAgentFrame(const AgentInput& input, std::int32_t tickInWindow, std::int32_t windowTicks, const ClientSettings& settings,
         float turnLimit, AgentInputState& state) -> InputFrame;
 
@@ -76,7 +76,7 @@ export namespace Control::Client::System
     // return: Whether two ranges of ticks share a tick. A last tick of 0 is the end of the match.
     auto AreTickRangesOverlapping(std::uint64_t firstFrom, std::uint64_t firstTo, std::uint64_t secondFrom, std::uint64_t secondTo) -> bool;
 
-    // Adds the frame of one client step to the window of the reducer (D364).
+    // Adds the frame of one client step to the window of the reducer (DA0364).
     // param lookYaw: Look the table asked in that step, before zoom and damp (ClientOutput::LookYawRequested).
     auto AddAgentFrame(AgentInputReducer& reducer, const InputFrame& frame, float lookYaw, float lookPitch) -> void;
 

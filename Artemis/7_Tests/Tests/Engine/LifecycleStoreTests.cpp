@@ -5,8 +5,8 @@ import Engine.Base.Lifecycle.State;
 import Engine.Base.Lifecycle.Type;
 import std;
 
-// LifecycleStore (M6c.2, D221): the lifecycle, the tick and load windows of the teardown and the flags the bridge and the UI write. The
-// tick handshake is the queue of D305 (BoundedQueue), tested here only as far as the teardown depends on it.
+// LifecycleStore (M6c.2, DA0221): the lifecycle, the tick and load windows of the teardown and the flags the bridge and the UI write. The
+// tick handshake is the queue of DA0305 (BoundedQueue), tested here only as far as the teardown depends on it.
 // The tests fix what the code does today. Times use steady_clock with wide margins, and threads are std::jthread.
 
 namespace
@@ -211,7 +211,7 @@ TEST_F(LifecycleStoreTests, NothingIsLoadedUntilTheAIThreadSaysSoAndAnEpochOnlyM
     EXPECT_EQ(m_Store.GetLoadedEpoch(), m_Store.GetTeardownEpoch());
 }
 
-// D305: the game thread produces, the AI thread consumes, and the teardown runs on the game thread while ticks are still queued. The
+// DA0305: the game thread produces, the AI thread consumes, and the teardown runs on the game thread while ticks are still queued. The
 // consumer follows the order of AIThread::ProcessTick: pop, BeginTick, check the epoch, work or discard, EndTick.
 TEST_F(LifecycleStoreTests, TeardownWithQueuedTicksDoesNotWaitForThemAndWaitsForTheOneInProgress)
 {

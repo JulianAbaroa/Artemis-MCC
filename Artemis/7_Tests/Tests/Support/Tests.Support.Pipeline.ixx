@@ -21,7 +21,7 @@ import Tests.Support.Blam;
 import Tests.Support.Log;
 import std;
 
-// The pure chain of M5b (D198, D200) over a tag index and Snapshots made by hand, shared by the tests that run the pipeline.
+// The pure chain of M5b (DA0198, DA0200) over a tag index and Snapshots made by hand, shared by the tests that run the pipeline.
 
 namespace
 {
@@ -142,7 +142,7 @@ export namespace Tests::Support::Pipeline
         map.m_FileStore.SetLoaded(true);
     }
 
-    // The seven layers of the pure chain over one Log (D197).
+    // The seven layers of the pure chain over one Log (DA0197).
     class Chain
     {
     private:

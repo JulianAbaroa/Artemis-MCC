@@ -53,7 +53,7 @@ export namespace Blam::Runtime::Object::System
         // Builds the alive objects from the snapshot of the tick.
         // note: Does not read the game memory. Does nothing while the snapshot has no object table. An object whose datum has the same
         // handle and the same bytes as in the last tick that read it is clean: it is not decoded again and keeps its bone and damage
-        // tables. Placement and WorldOrigin are always recomputed (D303).
+        // tables. Placement and WorldOrigin are always recomputed (DA0303).
         auto UpdateObjectTable(const Snapshot& snapshot) -> void;
 
         // return: What the object links of the last tick resolved to (stale salt, free slot, salt 0). Zero before the first tick.

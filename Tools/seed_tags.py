@@ -207,7 +207,7 @@ def main():
                 kind = kinds.get(int(e.get("kind")), e.get("kind"))
                 mp = ",".join(mps.get(int(v), v) for v in e.get("mp", "").split(",") if v)
                 if "," in mp:
-                    warnings.append("several multiplayer blocks (first one rules, D56): %s [%s] in %s" % (name, mp, map_name))
+                    warnings.append("several multiplayer blocks (first one rules, DA0056): %s [%s] in %s" % (name, mp, map_name))
                 if t["kind"] and (t["kind"], t["mp"]) != (kind, mp):
                     warnings.append("engine data changed: %s %s %s/%s -> %s/%s (%s)" % (group, name, t["kind"], t["mp"], kind, mp, map_name))
                 t["kind"], t["mp"] = kind, mp

@@ -6,7 +6,7 @@ import std;
 
 export namespace Bridge::Codec::Flat::System
 {
-    // Flattens a Tick into a BridgeTick: Players, Entities, Objectives, Stands, Weapons, Projectiles, Explosives, Lifts, Views, Match and the newest events as POD rows (D135, D141, D369). Copies only, computes nothing (D37).
+    // Flattens a Tick into a BridgeTick: Players, Entities, Objectives, Stands, Weapons, Projectiles, Explosives, Lifts, Views, Match and the newest events as POD rows (DA0135, DA0141, DA0369). Copies only, computes nothing (DA0037).
     // The one thing it does is to order the flags and the stands, which Perception keeps by handle, by BaseTeam and handle. The weapons and the projectiles are ordered by handle.
     class FlatService
     {

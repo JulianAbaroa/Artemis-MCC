@@ -1,8 +1,8 @@
 """
 ppo.py
-PPO in one file, in the style of CleanRL (D147): an MLP actor-critic with one categorical head per MultiDiscrete branch, GAE,
+PPO in one file, in the style of CleanRL (DA0147): an MLP actor-critic with one categorical head per MultiDiscrete branch, GAE,
 clipped objective. Agents of an environment step together and their transitions are pooled (shared parameters). The logic ticks
-are paused while the network trains (Bridge.paused, D143), so the game never waits on an update.
+are paused while the network trains (Bridge.paused, DA0143), so the game never waits on an update.
 """
 import json
 import os
@@ -61,7 +61,7 @@ class Policy(nn.Module):
         return actions, log_prob, entropy, self.critic(hidden).squeeze(-1)
 
     def load_compatible(self, state):
-        """Loads the weights of an earlier policy (D388). A bigger observation than the checkpoint's (the new columns are added at the END
+        """Loads the weights of an earlier policy (DA0388). A bigger observation than the checkpoint's (the new columns are added at the END
         of the obs) copies the old columns of the first layer and leaves the new ones at 0, so the network answers the old obs the same
         whatever the new entries say. Everything else must match in shape: another hidden size, action space (branches) or a smaller
         observation raise ValueError. return: (obs size of the checkpoint, obs size now)."""
@@ -113,7 +113,7 @@ class Ppo:
         self.update_index = 0
         self.episode_events = {}
         self.episode_started = time.time()
-        # (match_id, GameTick) of the first tick of the episode (D430), None when the environment has no clock.
+        # (match_id, GameTick) of the first tick of the episode (DA0430), None when the environment has no clock.
         self.episode_start = None
         self.metrics = None
         self.completed = 0
@@ -170,7 +170,7 @@ class Ppo:
             self.global_step += 1
             if any(terminated.values()) or any(truncated.values()):
                 self.finished += list(self.episode_returns.values())
-                # D430: where the episode lies in the match, for the index of the theater. A cut by another match (D372) keeps the
+                # DA0430: where the episode lies in the match, for the index of the theater. A cut by another match (DA0372) keeps the
                 # match_id of its start and the tick of its last tick: the clock of the env stays in the old match.
                 start, end = self.episode_start, getattr(self.env, "clock", None)
                 self._write_metrics({"kind": "episode", "time": time.time(), "update": self.update_index,
@@ -242,7 +242,7 @@ class Ppo:
         """checkpoint: path of the last policy, written after every update. snapshots: folder where policy_uNNNNN.pt is kept
         before the first update and every snapshot_every updates (the policies replayed later at x1). metrics: path of a JSON
         lines file with one row per update and one per finished episode.
-        stop: function (update) -> reason or None, asked after every update (D391); a reason ends the training. graceful: exception
+        stop: function (update) -> reason or None, asked after every update (DA0391); a reason ends the training. graceful: exception
         types (the scenario ended, RT.1) that end it the same way. Either way the last policy and a snapshot are saved, a "stop" row goes
         to the metrics and the log, and the reason is returned; None when all the updates ran."""
         if snapshots:

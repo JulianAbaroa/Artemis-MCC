@@ -1,6 +1,6 @@
 """
 presets.py
-Compiler of the gametype presets (Q97, D264, D265): reads the catalog of the writable fields of the game variant
+Compiler of the gametype presets (Q97, DA0264, DA0265): reads the catalog of the writable fields of the game variant
 (Data/Presets/Catalog.xml) and the presets (Data/Presets/<name>.xml), resolves the inheritance and the names of the enums, and writes
 the text files that the DLL reads, so editing a preset needs no rebuild.
 

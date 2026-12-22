@@ -9,7 +9,7 @@ import std;
 
 export namespace Perception::Details::System
 {
-    // Builds the TeleporterDetails: channel, passes and destinations of every teleporter (D90).
+    // Builds the TeleporterDetails: channel, passes and destinations of every teleporter (DA0090).
     class TeleporterDetailsService
     {
     private:

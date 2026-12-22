@@ -17,7 +17,7 @@ namespace
 export namespace Blam::Layout::Snapshot::Type
 {
     // The live objects of a Snapshot: the datums one after the other in one arena, the RawObject views of them in the order they were
-    // added (the capture and the .sdump reader add them by slot), and an index by slot of the engine object table (D276).
+    // added (the capture and the .sdump reader add them by slot), and an index by slot of the engine object table (DA0276).
     // note: The views point into the arena. Adding may grow it: the views are then rebased, so a RawObject taken from the table is
     // only valid until the next Add, Emplace, PopLast or Clear. A published Snapshot is never changed. Copying a table copies the arena
     // and rebases the views, moving it keeps them. Clear keeps the capacity, so a table that is reused allocates nothing.

@@ -12,7 +12,7 @@ namespace
 
 export namespace Blam::Layout::Pose::Type
 {
-    // Version of the .gpose format (D429). Raised when a header, a block or the order of the streams of a block changes.
+    // Version of the .gpose format (DA0429). Raised when a header, a block or the order of the streams of a block changes.
     // Version 2 added the identity of the map variant to every block (name and hash). A reader still reads version 1, whose blocks have none.
     // Version 3 added the part of a child (PosePart), packed in the bits above the role in the role byte of the meta stream. A reader still reads
     // versions 1 and 2, whose objects have no part.
@@ -31,7 +31,7 @@ export namespace Blam::Layout::Pose::Type
     // Nodes of an object a pose keeps. The engine reads fewer than 1024 per object, so a pose never loses a node of a real one.
     inline constexpr std::size_t k_MaxPoseNodes{ 1024 };
 
-    // Game ticks between two samples of a recording: 30 Hz, the game runs at 60 (D431).
+    // Game ticks between two samples of a recording: 30 Hz, the game runs at 60 (DA0431).
     inline constexpr std::uint32_t k_SampleEveryTicks{ 2 };
 
     // What an object of a pose is for the theater.
@@ -99,7 +99,7 @@ export namespace Blam::Layout::Pose::Type
         std::uint32_t GameTick{};
         // MapId of the scnr tag of the loaded map.
         std::uint32_t MapId{};
-        // The map variant of the match (D426): its name, UTF-8 (the writer keeps k_PoseMapVariantNameBytes of it), and a hash of its block.
+        // The map variant of the match (DA0426): its name, UTF-8 (the writer keeps k_PoseMapVariantNameBytes of it), and a hash of its block.
         // Empty and 0 when the caller does not know it.
         std::string MapVariantName{};
         std::uint64_t MapVariantHash{};

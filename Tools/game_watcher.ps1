@@ -1,9 +1,9 @@
 # game_watcher.ps1
-# Deploys the Artemis DLL, launches and closes MCC and watches it for crashes, when Tools/game.py asks for it (Diseno/11, D129).
+# Deploys the Artemis DLL, launches and closes MCC and watches it for crashes, when Tools/game.py asks for it (Diseno/11, DA0129).
 # Start it with Tools\game_watcher.bat and leave the window open while working with Claude. It does nothing to MCC on its own.
 # Exchange folder build\game\ (gitignored):
 #   request.json  {id, kind: deploy|launch|kill|status|info|presets|python, launch: bool, script, args}   written by game.py
-#   python\<id>.json/.out/.err  run of a script of Agent\ with the venv Agent\.venv (kind python, D137): state, stdout, stderr
+#   python\<id>.json/.out/.err  run of a script of Agent\ with the venv Agent\.venv (kind python, DA0137): state, stdout, stderr
 #   result.json   {id, ok, message}                                     answer to the last request
 #   watcher.json  {heartbeat, mccRunning, pid, launchedAt, artemisLoaded, crashes, mccDir}   refreshed every second
 #   Artemis.txt   copy of the Artemis log (next to the DLL in Binaries\Win64), refreshed when it changes
@@ -65,7 +65,7 @@ function Sync-Presets
     return "$($files.Count) preset files copied"
 }
 
-# Python of Agent\.venv (D137). Created on first use with the newest Python of the py launcher that installs Agent\requirements.txt.
+# Python of Agent\.venv (DA0137). Created on first use with the newest Python of the py launcher that installs Agent\requirements.txt.
 function Get-Venv
 {
     $venv = Join-Path $root 'Agent\.venv'

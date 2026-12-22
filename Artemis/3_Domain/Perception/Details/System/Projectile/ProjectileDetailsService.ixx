@@ -8,7 +8,7 @@ import std;
 
 export namespace Perception::Details::System
 {
-    // Builds the ProjectileDetails: owner, shooter root and what it is stuck to, of every live projectile (D254).
+    // Builds the ProjectileDetails: owner, shooter root and what it is stuck to, of every live projectile (DA0254).
     class ProjectileDetailsService
     {
     private:

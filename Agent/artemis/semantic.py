@@ -104,7 +104,7 @@ class Event(enum.IntEnum):
 
 
 class MatchPhase(enum.IntEnum):
-    """Phase of the match (D103): InGame from the start of the match until the GameOver event of the engine, Ended from the tick it is read. A round that ends does not end the match."""
+    """Phase of the match (DA0103): InGame from the start of the match until the GameOver event of the engine, Ended from the tick it is read. A round that ends does not end the match."""
     Unknown = 0
     InGame = 1
     Ended = 2
@@ -175,7 +175,7 @@ SUBTYPES = {
 }
 
 
-# Keys of the event ring of the engine (D104): key -> (name, kind).
+# Keys of the event ring of the engine (DA0104): key -> (name, kind).
 EVENT_KEYS = {
     0x0079E0: ('FlagTaken', Event.FlagTaken),
     0x0079EF: ('FlagDropped', Event.FlagDropped),

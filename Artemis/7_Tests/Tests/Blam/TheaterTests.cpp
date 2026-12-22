@@ -10,7 +10,7 @@ import Tests.Support.Bench;
 import Tests.Support.Pose;
 import std;
 
-// The player of the theater (P5 of Diseno/27, D430): the .gidx read, the runs chosen and found in .gpose files written in memory, their poses read
+// The player of the theater (P5 of Diseno/27, DA0430): the .gidx read, the runs chosen and found in .gpose files written in memory, their poses read
 // (versions 1 and 2), the clock and the poses between two samples.
 
 namespace

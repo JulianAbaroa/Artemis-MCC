@@ -7,7 +7,7 @@
 import Common.Text.System;
 import std;
 
-// WideToUtf8 of Common (M5a, D191, D194): portable, and the same bytes the DLL got from WideCharToMultiByte(CP_UTF8) before.
+// WideToUtf8 of Common (M5a, DA0191, DA0194): portable, and the same bytes the DLL got from WideCharToMultiByte(CP_UTF8) before.
 // windows.h is here only as the reference to compare against; the code under test does not use it.
 
 namespace

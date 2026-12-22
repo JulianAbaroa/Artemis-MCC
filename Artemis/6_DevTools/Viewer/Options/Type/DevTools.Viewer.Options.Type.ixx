@@ -195,7 +195,7 @@ export namespace DevTools::Viewer::Options::Type
         Count
     };
 
-    // How long the four arrows of the Objectives block are drawn (D409). Normalized: the flags as ObsArrowLength says and the stands always to the stand.
+    // How long the four arrows of the Objectives block are drawn (DA0409). Normalized: the flags as ObsArrowLength says and the stands always to the stand.
     // Policy: the four as long as the policy sees them, PolicyArrowLength * tanh(d / 15). Saved as its number by k_ObjectiveArrowsKey, so a value never changes.
     enum class ObjectiveArrows : std::uint8_t
     {
@@ -266,7 +266,7 @@ export namespace DevTools::Viewer::Options::Type
     };
 
     // The one table that says which blocks of the Perception layer are part of the observation of the policy (v2): the panel marks them [obs] and the focus
-    // ObsOnly dims the others (D405). One row per block, in the order of ViewFocus. A test compares it with OBS_V2_VIEWER_BLOCKS of ctf.py by parsing these
+    // ObsOnly dims the others (DA0405). One row per block, in the order of ViewFocus. A test compares it with OBS_V2_VIEWER_BLOCKS of ctf.py by parsing these
     // rows: keep the layout of a row, and change both together.
     inline constexpr std::size_t k_ViewBlockCount{ static_cast<std::size_t>(ViewFocus::Interaction) + 2 };
 
@@ -492,10 +492,10 @@ export namespace DevTools::Viewer::Options::Type
             "The local player never gets a body: he waits as a dead spectator, so he takes no spawn and leaves no shadow, and the Viewer and the director work as usual. Holds from his next spawn: it does not kill a live player. Multiplayer only: in the campaign or firefight he spawns as usual.", false },
 
         { Flag::WatchPov, Group::Camera, Layer::Count, Level::Full, "WatchPov", "Watch POV",
-            "The game shows the selected player in first person, with its HUD (engine player mapping, D340).", false },
+            "The game shows the selected player in first person, with its HUD (engine player mapping, DA0340).", false },
 
         { Flag::FreeCameraStatic, Group::Camera, Layer::Count, Level::Full, "FreeCameraStatic", "Free camera static",
-            "The Free camera stays still where it is, instead of flying with the input of the game (the debug camera of the engine, D399).", false },
+            "The Free camera stays still where it is, instead of flying with the input of the game (the debug camera of the engine, DA0399).", false },
 
         { Flag::PossessBot, Group::Camera, Layer::Count, Level::Full, "PossessBot", "Auto-possess bot",
             "With the Game camera, the Artemis bot you select plays with your mouse and keyboard (your settings). Your own player stands still. TAB to the Free camera, selecting a human or turning this off gives the bot back. Pair it with Watch POV to see through the bot.", false },
@@ -600,7 +600,7 @@ export namespace DevTools::Viewer::Options::Type
             "Opacity of the kill and safe zone volumes and the soft ceilings. Lower values are more see-through.", 0.20f, 0.02f, 1.0f, "%.2f" },
 
         { Scalar::SceneColorScale, Group::Development, Layer::Count, "SceneColorScale", "Scene color scale",
-            "Multiplies the overlay colors, from 2^-12 to 2^4 (logarithmic). The default 2^-5 matches the HDR target of the game (D335). Double click to go back to the default.", 0.03125f, 0.000244140625f, 16.0f, "%.4g", true },
+            "Multiplies the overlay colors, from 2^-12 to 2^4 (logarithmic). The default 2^-5 matches the HDR target of the game (DA0335). Double click to go back to the default.", 0.03125f, 0.000244140625f, 16.0f, "%.4g", true },
 
         { Scalar::DirectorDegreesPerSecond, Group::Director, Layer::Count, "DirectorDegreesPerSecond", "Orbit speed (deg/s)",
             "Turn speed of the orbit shots added from now on. 6 is one turn per minute, negative turns the other way.", 6.0f, -60.0f, 60.0f, "%.1f" },
@@ -722,14 +722,14 @@ export namespace DevTools::Viewer::Options::Type
         bool NeedMask{};
     };
 
-    // return: The passes of a frame from the master switch (D387). Off, nothing runs: no pass, no label, no GPU state touched, no mask. On, everything runs
+    // return: The passes of a frame from the master switch (DA0387). Off, nothing runs: no pass, no label, no GPU state touched, no mask. On, everything runs
     // by its layer. The depth of the map is always drawn then (invisible without the wireframe), so the walls hide the arrows even with the World layer Off.
     constexpr auto DecideScenePasses(bool isMasterOn) -> ScenePasses
     {
         return ScenePasses{ .DrawScene = isMasterOn, .NeedMask = isMasterOn };
     }
 
-    // How DynamicPass treats the collision mesh of an object (D387).
+    // How DynamicPass treats the collision mesh of an object (DA0387).
     enum class CollidableDraw : std::uint8_t
     {
         None,
@@ -756,7 +756,7 @@ export namespace DevTools::Viewer::Options::Type
         return perception != Level::Off || engineInteraction != Level::Off || fixtures != Level::Off || world != Level::Off || players != Level::Off;
     }
 
-    // return: Whether the Viewer asks the AI thread for the Views of every player (VW.17a, D385): it is active, nothing is in focus (no selected player) and
+    // return: Whether the Viewer asks the AI thread for the Views of every player (VW.17a, DA0385): it is active, nothing is in focus (no selected player) and
     // the Perception layer is not Off, so it draws every agent.
     constexpr auto DecideAllViewsWanted(bool isViewerActive, bool hasFocus, Level perceptionLevel) -> bool
     {
@@ -773,7 +773,7 @@ export namespace DevTools::Viewer::Options::Type
             if (IsFlagOn(info, Level::Custom, DefaultCustomOf(info)) != info.Default) return false;
         }
 
-        // note: Only the engine interaction layer may start off (D410): it is the old interaction of the local player, which an agent view does not need.
+        // note: Only the engine interaction layer may start off (DA0410): it is the old interaction of the local player, which an agent view does not need.
         for (const LayerInfo& info : k_Layers)
         {
             if (info.Default != Level::Custom && !(info.Id == Layer::EngineInteraction && info.Default == Level::Off)) return false;

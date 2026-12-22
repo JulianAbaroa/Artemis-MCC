@@ -3,7 +3,7 @@ export module Blam.Layout.Player.Type:Traits;
 import std;
 
 // Block of player traits (0x2C bytes) of the player table entry, the one the engine composes each tick from the base traits, the
-// powerups, the carried objective and the respawn traits. The game variant has blocks of the same format (D262).
+// powerups, the carried objective and the respawn traits. The game variant has blocks of the same format (DA0262).
 // note: Every field of the player block is resolved: the raw value 0 (Unchanged) should not appear in it.
 export namespace Blam::Layout::Player::Type::Traits
 {

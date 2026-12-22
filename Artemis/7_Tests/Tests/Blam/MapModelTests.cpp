@@ -11,7 +11,7 @@ import Tests.Support.Log;
 import Tests.Support.Maps;
 import std;
 
-// Blam.MapModel (M3, D177-D181): Definitions, World, Vitality and the tag resolver, built from forge_halo.map and shared.map
+// Blam.MapModel (M3, DA0177-DA0181): Definitions, World, Vitality and the tag resolver, built from forge_halo.map and shared.map
 // as the AIThread does on load. The log lines are the ones the DLL wrote on 2026-10-22 with the code before M3.
 
 namespace

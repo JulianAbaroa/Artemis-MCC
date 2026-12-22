@@ -1,6 +1,6 @@
 """
 test_timeline.py
-P.3 C (D373): the timeline of each decision. A read tick carries the QPC marks and the Need block of the header, and artemis.timeline joins the
+P.3 C (DA0373): the timeline of each decision. A read tick carries the QPC marks and the Need block of the header, and artemis.timeline joins the
 marks of a decision with the Need of a later tick into rows and a table, without MCC.
 """
 import importlib

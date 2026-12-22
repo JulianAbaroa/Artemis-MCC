@@ -1,6 +1,6 @@
 """
 plateau.py
-When to stop a training (D391, Diseno/24 sec. 3): the moving average of the time per round no longer improves. Pure functions over the
+When to stop a training (DA0391, Diseno/24 sec. 3): the moving average of the time per round no longer improves. Pure functions over the
 "episode" rows of metrics.jsonl (kind, update, seconds), so the rule is tested on a series and on a finished run, with no game.
 """
 import json

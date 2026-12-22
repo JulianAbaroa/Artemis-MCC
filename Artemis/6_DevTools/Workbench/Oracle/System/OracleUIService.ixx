@@ -15,10 +15,10 @@ import std;
 
 export namespace DevTools::Workbench::Oracle::System
 {
-    // The raycast oracle (R3, D272): checks in game that the rays of Artemis give what the engine gives, and measures what a ray costs the
+    // The raycast oracle (R3, DA0272): checks in game that the rays of Artemis give what the engine gives, and measures what a ray costs the
     // engine. Every few ticks it hands the game thread a batch of rays (the rays of the last tick and random ones from the eye of the
     // player), reads what the engine answered, compares it with Artemis and writes a summary to the log and a report file.
-    // note: Development tool (D72), off by default, outside the pipeline. OnTick runs on the AI thread as a tick observer and never waits
+    // note: Development tool (DA0072), off by default, outside the pipeline. OnTick runs on the AI thread as a tick observer and never waits
     // for the game thread: the engine function is called by Engine.Capture on the game thread. Draw runs on the render thread.
     class OracleUIService
     {

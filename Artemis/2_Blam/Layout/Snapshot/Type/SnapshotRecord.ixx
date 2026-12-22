@@ -8,8 +8,8 @@ import std;
 
 export namespace Blam::Layout::Snapshot::Type
 {
-    // Version of the .sdump format (D202). Raised when a header, a block or the order of the blocks changes.
-    // note: 4 added the region PlayerActions (D371): the header has ten region sizes. Version 3 files (nine regions) are still read, with
+    // Version of the .sdump format (DA0202). Raised when a header, a block or the order of the blocks changes.
+    // note: 4 added the region PlayerActions (DA0371): the header has ten region sizes. Version 3 files (nine regions) are still read, with
     // that region empty.
     inline constexpr std::uint32_t k_SnapshotDumpVersion{ 4 };
 

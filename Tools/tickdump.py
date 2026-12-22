@@ -1,6 +1,6 @@
 """
 tickdump.py
-Reads the .tdump files of the TickDump (D151, Ignore Diseno/15): the BridgeTick of every tick, with the layout of Bridge.xml embedded
+Reads the .tdump files of the TickDump (DA0151, Ignore Diseno/15): the BridgeTick of every tick, with the layout of Bridge.xml embedded
 in the file, so an old dump stays readable after Bridge.xml changes. Output is short on purpose (it is read by Claude).
 
     python Tools/tickdump.py show [FILE]                  Summary: source, ticks, GameTick range and gaps, drops, events by kind, real
@@ -8,14 +8,14 @@ in the file, so an old dump stays readable after Bridge.xml changes. Output is s
     python Tools/tickdump.py show [FILE] --tick T         One record: header, match, players and the entity count.
     python Tools/tickdump.py show [FILE] --handle H [--field F]   One entity or player over the dump (first, last and changes).
     python Tools/tickdump.py diff GOLDEN RUN [--overlap] [--max N]
-        Exact comparison by bits, field by field, tick by tick (D170, D171). Exit 0 equal, 1 differs, 2 error.
+        Exact comparison by bits, field by field, tick by tick (DA0170, DA0171). Exit 0 equal, 1 differs, 2 error.
     python Tools/tickdump.py assert FILE [--json]
         Runs on FILE the general rules of Tools/tickchecks.py (the invariants of Tools/Tests/test_golden_tick.py that need no film) and the rules of
         the file (no dropped ticks, not cut). Prints PASS, or the failing rules with their first 10 cases (GameTick, handle). --json prints one
         line of JSON instead: {"result", "records", "rules": [{"name", "count", "cases": [{"tick", "handle", "detail"}]}]}.
         Exit 0 passes, 1 fails (only when rules fail), 2 cannot read the file or any error inside the tool (the message and the traceback go to stderr). FILE is resolved like in show (the file name alone is enough).
     python Tools/tickdump.py approve RUN GOLDEN_DIR --reason "..."
-        Saves RUN as GOLDEN_DIR/golden.tdump (the previous one becomes golden_prev.tdump) and adds a line to manifest.txt (D172).
+        Saves RUN as GOLDEN_DIR/golden.tdump (the previous one becomes golden_prev.tdump) and adds a line to manifest.txt (DA0172).
         The .sdump of the same session (RUN with the extension .sdump) is saved as golden.sdump and named in the line. A run
         without .sdump deletes an old golden.sdump, so the two files never belong to different recordings (M5c).
 
@@ -32,7 +32,7 @@ difference, the common fields keep being compared. Floats compare by bits (NaN e
 the fields of the local view of the theater and of the bridge clock. Ticks that are only in one file count as differences unless
 --overlap (a recording armed by hand starts late); events are compared when their GameTick falls inside the compared range.
 A GameTick that goes back (a seek of the theater), a repeated key in a record or a repeated Sequence is an error, not a difference.
-D174: a GameTick repeated in sequence is valid (the theater runs records on GameTick 0 while it loads and repeats the last one); the
+DA0174: a GameTick repeated in sequence is valid (the theater runs records on GameTick 0 while it loads and repeats the last one); the
 records align by (GameTick, occurrence) and the output writes "0#5" for the sixth record of tick 0.
 """
 import argparse
@@ -71,7 +71,7 @@ TABLES = {"Header": "BridgeTickHeader", "Match": "BridgeMatch", "Players": "Brid
           "Projectiles": "BridgeProjectile", "Explosives": "BridgeExplosive", "Lifts": "BridgeLift", "Views": "BridgeView"}
 # Tables of the Diff that are compared tick by tick (the events are compared apart, by Sequence).
 TICK_TABLES = ("Header", "Match", "Players", "Entities", "Objectives", "Stands", "Weapons", "Projectiles", "Explosives", "Lifts", "Views")
-# Fields that are not compared: the local view of the theater and the clock of the bridge (D170). Listed in every diff.
+# Fields that are not compared: the local view of the theater and the clock of the bridge (DA0170). Listed in every diff.
 IGNORED = {"Header": ("MatchId", "ActionTick", "Generation", "PublishQpc", "CaptureQpc", "AiStartQpc", "AiEndQpc", "FlattenStartQpc", "NeedDecision", "NeedQpc", "NeedEndQpc", "NeedFlags"),
            "Players": ("LocalIndex", "Connection", "CameraPosition", "CameraForward")}
 
@@ -342,7 +342,7 @@ def ShowHandle(d, handle, field):
     print(f"{seen} distinct values" if seen else f"handle {handle:08X} not found")
 
 
-# --- diff (D170, D171) ---------------------------------------------------------------------------------------------------------
+# --- diff (DA0170, DA0171) ---------------------------------------------------------------------------------------------------------
 
 @dataclass
 class FieldDiff:
@@ -455,7 +455,7 @@ def Schema(golden, run):
 
 
 def MatchTicks(dump):
-    """GameTick of the records with Match, never going back (D174: equal ones in sequence are valid; a smaller one is a seek)."""
+    """GameTick of the records with Match, never going back (DA0174: equal ones in sequence are valid; a smaller one is a seek)."""
     ticks = [r.game_tick for r in dump.records if r.flags & HAS_MATCH]
     for a, b in zip(ticks, ticks[1:]):
         if b < a:
@@ -717,7 +717,7 @@ def FormatDiff(result, max_fields=20):
     return lines
 
 
-# --- approve (D172) --------------------------------------------------------------------------------------------------------------
+# --- approve (DA0172) --------------------------------------------------------------------------------------------------------------
 
 def GitCommit():
     """Short HEAD of the project, plus "+dirty" when tracked files changed; "unknown" if git fails."""
@@ -759,7 +759,7 @@ def Approve(run_path, golden_dir, reason, now=None, commit=None):
         raise TickDumpError(f"{name} is already the golden.")
     now = now or datetime.datetime.now()
     commit = commit or GitCommit()
-    # The .sdump of the same session (M5c, D202) has the name of the run with another extension: it is the input of the replay test.
+    # The .sdump of the same session (M5c, DA0202) has the name of the run with another extension: it is the input of the replay test.
     run_sdump = os.path.splitext(run_path)[0] + ".sdump"
     has_sdump = os.path.isfile(run_sdump)
     golden_sdump = os.path.join(golden_dir, "golden.sdump")

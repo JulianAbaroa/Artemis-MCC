@@ -1,6 +1,6 @@
 """
 test_golden_tick.py
-F2.A (D270): assertions on the golden.tdump of the nine films, field by field. ReplayTests.Recordings already proves that the
+F2.A (DA0270): assertions on the golden.tdump of the nine films, field by field. ReplayTests.Recordings already proves that the
 pipeline gives each golden byte for byte, so asserting the golden asserts the pipeline, and Python reads it without a compile.
 The fields that ReplayTests asserts already (weapons, projectiles, explosives, lifts, five traits, powerups, ground, respawn, MapId, clock) are
 listed in COVERED with the name of that test. test_every_tick_field_is_asserted keeps the F2 condition from now on: a field added to
@@ -159,7 +159,7 @@ ZOOM1_ROWS = {"cgb_displace_1min": 1556, "ctf_c": 136}
 # Steps of TicksAlive that are not +1 in a tick: (tick, step). suelo 8248 is the tick the biped leaves the Warthog seat (8032-8248). It is a counter of
 # the engine, not a bug: +2 at leaving a seat (cgb 2146, 2821 too).
 TICKS_ALIVE_STEPS = {"suelo": [(8248, 2)], "cgb_displace_1min": [(2146, 2), (2821, 2)]}
-# First TicksAlive of a body that is not 1: the player that appears in the last records of cgb (GameTick 3579 three times, D174).
+# First TicksAlive of a body that is not 1: the player that appears in the last records of cgb (GameTick 3579 three times, DA0174).
 FIRST_TICKS_ALIVE_ODD = {"cgb_displace_1min": [(3579, 0)]}
 # Hits (TicksSinceDamage 0) after which neither the shield nor the health dropped in the next HIT_WINDOW_TICKS ticks.
 HITS_WITHOUT_A_DROP = {"cgb_displace_1min": 6}
@@ -331,8 +331,8 @@ def test_header_counts_match_the_rows(film):
     TickHeader.ProjectileCount, TickHeader.ExplosiveCount, TickHeader.LiftCount, TickHeader.Flags, TickHeader.LastEventSequence,
     TickHeader.PossessedPlayer, TickHeader.PossessedInput, TickHeader.CaptureQpc, TickHeader.AiStartQpc, TickHeader.AiEndQpc, TickHeader.FlattenStartQpc,
     TickHeader.NeedDecision, TickHeader.NeedQpc, TickHeader.NeedEndQpc, TickHeader.NeedFlags.
-    The timeline marks and the Need block are zero in every tick of a .tdump (the dump has no clock, P.3 C, D373).
-    PossessedPlayer is NoHandle and PossessedInput is zero in every tick of a .tdump (a replay has no possession and no window clock, D365). Every count is the number of rows of its block, no tick is truncated and LastEventSequence is the Sequence of the newest event so far."""
+    The timeline marks and the Need block are zero in every tick of a .tdump (the dump has no clock, P.3 C, DA0373).
+    PossessedPlayer is NoHandle and PossessedInput is zero in every tick of a .tdump (a replay has no possession and no window clock, DA0365). Every count is the number of rows of its block, no tick is truncated and LastEventSequence is the Sequence of the newest event so far."""
     s = Film(film)
     for name in ("PlayerCount", "EntityCount", "ObjectiveCount", "StandCount", "WeaponCount", "ProjectileCount", "ExplosiveCount", "LiftCount"):
         s.Clean("header_count_" + name)
@@ -472,7 +472,7 @@ def test_player_body_and_biped_agree(film):
 def test_player_handles_are_never_zero(film):
     """Covers: Player.Objective.
     No handle of a player row is 0: a handle of salt 0 is never a datum (NoHandle is 0xFFFFFFFF). The engine writes 0 in the objective (cgb 3579, the first tick of
-    a body) and the loadout handles when there is none: the core reads it as NoHandle (D270)."""
+    a body) and the loadout handles when there is none: the core reads it as NoHandle (DA0270)."""
     s = Film(film)
     for name in ("BipedHandle",) + BODY_HANDLES:
         s.Clean("player_handle_zero_" + name)
@@ -1002,7 +1002,7 @@ def test_views_invariants(film):
     as RaycastVision). I2: two eyes well inside each other's cone and range see each other or neither. I3: an ally is on the HUD, alive as its player and at the
     origin of its biped. I5: a row with no channel is zero but for its Relation. I7: Self is Players, Entities and Weapons of the same handle bit by bit (Eye is above
     the feet). The Others rows follow the teams (Relation) and the channels (HUD and Seen copies); Flags[0] is the flag of the own team, Flags[1] a rival, no
-    candidate is zero bytes but for the stand of its side (I6, D370), Interaction is None exactly when it has no target (None, detail 0xFF, no handle) and its function and subtype are those of the entity of the target (F5.1 A, D371), HasFlag is the existence of the candidate, with CarrierRow and StandPosition of the Objectives row and its entities. The cases are counted in s.values."""
+    candidate is zero bytes but for the stand of its side (I6, DA0370), Interaction is None exactly when it has no target (None, detail 0xFF, no handle) and its function and subtype are those of the entity of the target (F5.1 A, DA0371), HasFlag is the existence of the candidate, with CarrierRow and StandPosition of the Objectives row and its entities. The cases are counted in s.values."""
     s = Views(film)
     for rule in RulesOf("view_", "i1_", "i2_", "i3_", "i5_", "i6_", "i7_"):
         s.Clean(rule)
@@ -1037,7 +1037,7 @@ def test_views_aim_and_rays(film):
     a Miss has Distance MaxDistance, Point zero and Material -1, a hit is on the line of the eye along the aim, a non-dynamic hit has no object, PlayerRow 0xFF, Function,
     Subtype and Relation None, RegionIndex -1 and SurfaceFlags only for Static, IsHead is 0 (F4.8), a Dynamic one is an entity of the tick whose Function, Subtype
     and Relation are the entity ones, PlayerRow the last row of the biped. RayOrigin is the bounding center of the biped (not zero for a seated one) and zero without
-    body, ProbeYaw is zero without body, an angle of the circle with one and the FrameYaw of a seated one (D404); the rays past the pattern are zero bytes and each cast one has the same shape (range 150). The Mode of every computed View is HumanLike (F4.8)."""
+    body, ProbeYaw is zero without body, an angle of the circle with one and the FrameYaw of a seated one (DA0404); the rays past the pattern are zero bytes and each cast one has the same shape (range 150). The Mode of every computed View is HumanLike (F4.8)."""
     s = Views(film)
     for rule in RulesOf("aim_", "ray_", "probe_", "view_mode"):
         s.Clean(rule)

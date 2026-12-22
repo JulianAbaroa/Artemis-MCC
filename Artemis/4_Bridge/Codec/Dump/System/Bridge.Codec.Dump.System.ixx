@@ -6,7 +6,7 @@ import std;
 
 export namespace Bridge::Codec::Dump::System
 {
-    // Writes the header of a .tdump file (D151): the file header and the JSON of the layout of the BridgeTick.
+    // Writes the header of a .tdump file (DA0151): the file header and the JSON of the layout of the BridgeTick.
     // return: Bytes written.
     auto WriteFileHeader(std::ostream& stream, std::string_view mapName, std::string_view startTime, std::string_view source) -> std::uint64_t;
 

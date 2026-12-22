@@ -8,10 +8,10 @@ export namespace Engine::Base::Memory::Type::Store
     inline constexpr int k_SlotReadAttempts{ 4 };
 
     // A gap between two reads of a store longer than this is a stall of its readers (the game thread stood still, as while Lockstep waits
-    // for the PPO update of the client), not a frame (D379).
+    // for the PPO update of the client), not a frame (DA0379).
     inline constexpr std::int64_t k_ReaderStallNanoseconds{ 50'000'000 };
 
-    // The time the readers of a double buffered store stood still since its last write (D379). The age of a value is measured without it:
+    // The time the readers of a double buffered store stood still since its last write (DA0379). The age of a value is measured without it:
     // the writer (the Viewer at Present) cannot publish while the game thread is stopped, so after a stall the last value is still the
     // current one. Only a writer that stops while the readers keep running lets its value age out.
     // note: Lock free and without allocations. Reset by the writer, advanced by the readers (any thread).

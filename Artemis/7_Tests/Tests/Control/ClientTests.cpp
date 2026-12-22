@@ -4,7 +4,7 @@ import Control.Client.Type;
 import Control.Client.System;
 import std;
 
-// Control.Client (VW.9c.1, D356): the client of the engine as a pure function. One test per block of 0x5df80, with the inputs of A17 sec. 9.
+// Control.Client (VW.9c.1, DA0356): the client of the engine as a pure function. One test per block of 0x5df80, with the inputs of A17 sec. 9.
 
 namespace
 {

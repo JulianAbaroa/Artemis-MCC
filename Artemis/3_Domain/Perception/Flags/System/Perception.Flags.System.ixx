@@ -11,7 +11,7 @@ import std;
 
 export namespace Perception::Flags::System
 {
-    // Generates the flag events of the ticks that do not run the pipeline (sparse mode, Q101) from the light snapshot of the tick (D274, D278).
+    // Generates the flag events of the ticks that do not run the pipeline (sparse mode, Q101) from the light snapshot of the tick (DA0274, DA0278).
     class FlagPassService
     {
     private:
@@ -37,7 +37,7 @@ export namespace Perception::Flags::System
         // return: The detail of each flag in the light tick, built with the same function as ObjectiveDetailsService from the weapons of the
         // light snapshot and what the last full tick published (stands, players and the tag classification). Without a full tick yet, none.
         // note: A weapon whose tag the full ticks never classified is not a flag. AlliesInZone is the one the last full tick gave the flag of
-        // the same base team (D278). The carrier player is the owner of the carrier biped in the last full tick.
+        // the same base team (DA0278). The carrier player is the owner of the carrier biped in the last full tick.
         auto BuildFlags() -> ObjectiveDetails;
 
         // Builds the flags of the light tick and hands them to the events service, which generates the transitions with its memory.

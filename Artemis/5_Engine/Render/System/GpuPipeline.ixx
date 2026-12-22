@@ -67,7 +67,7 @@ export namespace Engine::Render::System
         // Unbinds the depth copies of the pixel stage, so the next CopyResource into them finds them free. Does nothing if not ready.
         auto ClearMask(ID3D11DeviceContext* context) -> void;
 
-        // Sets the stage of the frame the next Bind and BindLines belong to (D414). The surfaces that write depth are drawn in the Opaque stage and the rest in
+        // Sets the stage of the frame the next Bind and BindLines belong to (DA0414). The surfaces that write depth are drawn in the Opaque stage and the rest in
         // the Translucent one (DrawsInStage), and without a Translucent stage the Opaque one draws all. Without a call the stage is Opaque with no Translucent
         // stage, so everything is drawn.
         // param hasTranslucentStage: Whether the Translucent stage exists in this session (FrameContext::HasTranslucentStage).
@@ -81,7 +81,7 @@ export namespace Engine::Render::System
         [[nodiscard]] auto Bind(ID3D11DeviceContext* context, VertexLayout layout,
             SurfaceMode surface = SurfaceMode::Opaque, float alpha = 1.0f) -> bool;
 
-        // Depth pull (D414): the vertex shaders give each vertex the depth it would have if it were wu world units closer to the eye (never past 0.9 of
+        // Depth pull (DA0414): the vertex shaders give each vertex the depth it would have if it were wu world units closer to the eye (never past 0.9 of
         // its distance), with the same x, y and w. The depth of the game is about near over distance, so a rasterizer bias is not uniform in it and a pull in
         // world units is. 0 leaves the depth as it is. Negative values count as 0.
         // note: The value reaches the shader at the next Bind, or at the next UpdateCamera. It allocates nothing. MapService sets it before each pass.
@@ -91,10 +91,10 @@ export namespace Engine::Render::System
         auto SetLineWidth(float widthAtReference) -> void;
 
         // Like Bind, for the passes that draw a LINELIST: the geometry shader expands each segment to a rectangle of the line width in screen pixels
-        // (VW.18, D385). The segment is clipped to the near plane before the divide, and each end keeps its own depth, so the depth test is the one of Bind.
+        // (VW.18, DA0385). The segment is clipped to the near plane before the divide, and each end keeps its own depth, so the depth test is the one of Bind.
         // The next Bind unbinds the geometry shader.
-        // param alpha: Opacity of the Translucent surface (D403: a pass draws each block of its lines with its own opacity). Ignored by the others.
-        // param widthScale: Factor of the line width of this call (D403: thin rays, thick bars). 1 is the width of SetLineWidth.
+        // param alpha: Opacity of the Translucent surface (DA0403: a pass draws each block of its lines with its own opacity). Ignored by the others.
+        // param widthScale: Factor of the line width of this call (DA0403: thin rays, thick bars). 1 is the width of SetLineWidth.
         // note: If the line shaders did not compile or were not created (logged once at Initialize), it is a plain Bind and the lines are one pixel wide.
         // return: Like Bind, False when the surface is not drawn in the current stage or the pipeline is not ready.
         [[nodiscard]] auto BindLines(ID3D11DeviceContext* context, VertexLayout layout, SurfaceMode surface = SurfaceMode::Opaque, float alpha = 1.0f,

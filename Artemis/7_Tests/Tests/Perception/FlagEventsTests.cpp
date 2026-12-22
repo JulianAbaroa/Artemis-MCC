@@ -13,7 +13,7 @@ import Perception.Players.Type;
 import Tests.Support.Pipeline;
 import std;
 
-// B4h H.3: the flag events Artemis generates from the transitions of the ObjectiveDetails, keyed by base team (D251), with ObjectiveDetails
+// B4h H.3: the flag events Artemis generates from the transitions of the ObjectiveDetails, keyed by base team (DA0251), with ObjectiveDetails
 // published by hand. The real sequence of events is checked by ReplayTests.CtfFlagEventsMatchTheExpectedList.
 
 namespace

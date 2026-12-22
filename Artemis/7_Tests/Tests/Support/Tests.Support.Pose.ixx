@@ -4,7 +4,7 @@ import Blam.Layout.Object.Type;
 import Blam.Layout.Pose.Type;
 import std;
 
-// What the tests of the pose format, its bench and the theater share (D429): rotations built from a quaternion, the angle between two of them,
+// What the tests of the pose format, its bench and the theater share (DA0429): rotations built from a quaternion, the angle between two of them,
 // objects that move from frame to frame, and a file turned into the first version of the format.
 
 namespace

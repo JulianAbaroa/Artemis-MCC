@@ -6,7 +6,7 @@ import std;
 export namespace Engine::Base::MatchSetup::State
 {
     // The match setup waiting to be applied, the result of the last request, the bots the engine holds and what the start hands to the
-    // first tick (D286).
+    // first tick (DA0286).
     // note: Thread-safe, and data only. Requests come from the bench, the bridge and the Workbench (their threads), the start hook runs on
     // the MCC thread and the tick hooks on the game thread. A request replaces the one waiting, and the result of an older request never
     // replaces the one of a newer request. The preset and the map variant the engine holds live in their own stores.

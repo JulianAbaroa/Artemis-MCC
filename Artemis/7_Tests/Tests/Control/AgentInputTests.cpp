@@ -4,7 +4,7 @@ import Control.Client.Type;
 import Control.Client.System;
 import std;
 
-// Control.Client agent input (VW.9c.3 B, D362-D364): the synthesis of one frame per tick from an AgentInput and the reduction of the
+// Control.Client agent input (VW.9c.3 B, DA0362-DA0364): the synthesis of one frame per tick from an AgentInput and the reduction of the
 // frames of a window back into an AgentInput. Expected events are written here from A17 sec. 9, not read from the map under test.
 
 namespace
@@ -95,7 +95,7 @@ namespace
         return CloseAgentInput(reducer);
     }
 
-    // The four states of D362 and the repress, as (level, edge, was down at the window start) and the expected down counts of 4 ticks.
+    // The four states of DA0362 and the repress, as (level, edge, was down at the window start) and the expected down counts of 4 ticks.
     struct Case
     {
         const char* Name{ "" };

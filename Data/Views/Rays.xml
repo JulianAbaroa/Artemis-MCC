@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<!-- Pattern of the perception rays of a View (D311, D395). One row per ray, in the frame of the agent: yaw in degrees from its forward, positive to
+<!-- Pattern of the perception rays of a View (DA0311, DA0395). One row per ray, in the frame of the agent: yaw in degrees from its forward, positive to
      the left, pitch in degrees from the horizontal, positive up, and the range in world units. The optional height is in world units above the
      feet of the agent (Self.Feet) and the ray starts there along the world up. A row without height starts at the bounding center of the biped or
      of its vehicle (View.RayOrigin). Tools/TagTranspiler/GenerateViews.py generates Views.Raycast.Type:Pattern from it. The 16 rows are 8

@@ -5,7 +5,7 @@ import std;
 
 export namespace Engine::Base::MapVariant::State
 {
-    // The active map variant and the one the start carried (Q98, D266).
+    // The active map variant and the one the start carried (Q98, DA0266).
     // note: Thread-safe, and data only. Written by the match setup service (MCC and game threads), read by the Workbench. The snapshot it
     // hands out is immutable, and the game thread never reads a disk: the block is read before the request is made.
     class MapVariantStore

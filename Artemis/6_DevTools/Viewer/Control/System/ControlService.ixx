@@ -15,7 +15,7 @@ export namespace DevTools::Viewer::Control::System
     // next and previous player of the roster (VW.9b), in both modes, or for the next and previous shot while the director playlist plays
     // (Roster.System::DecideArrowTarget). Up and down are the game's. The director (VW.14) has F7 (play or stop) and Insert (adds a fixed shot from the free
     // camera).
-    // In Free mode the viewer takes only the left click (pick): the own camera of the engine flies with the keys and the mouse of the game (D399).
+    // In Free mode the viewer takes only the left click (pick): the own camera of the engine flies with the keys and the mouse of the game (DA0399).
     // In Game mode it takes nothing but its own hotkeys, so the game keeps its controls.
     class ControlService
     {

@@ -253,7 +253,7 @@ TEST(ViewRayPatternTests, TheProbesAreTheRowsFromTheFirstProbeRayOn)
 {
     using Views::Raycast::Type::Pattern::k_PatternRays;
 
-    // The 14 rays of the body start at the center of the biped, the two probes at a height (jump 0.9, crouch 0.5), and the viewer splits them there (D402).
+    // The 14 rays of the body start at the center of the biped, the two probes at a height (jump 0.9, crouch 0.5), and the viewer splits them there (DA0402).
     ASSERT_EQ(k_PatternRays.size(), k_FirstProbeRay + 2);
 
     for (std::size_t index{ 0 }; index < k_PatternRays.size(); ++index)
@@ -429,7 +429,7 @@ TEST_F(ViewRaysTests, RaycastsOfRebuildsTheRaysOfTheView)
 }
 
 
-// The yaw of the probes (D404): a pure function of the frame, the horizontal velocity and the movement input, with no state between ticks.
+// The yaw of the probes (DA0404): a pure function of the frame, the horizontal velocity and the movement input, with no state between ticks.
 TEST(ViewProbeYawTests, AtRestWithoutInputItIsTheFrame)
 {
     EXPECT_EQ(ProbeYawOf(0.7f, Vec3{}, Vec2{}), 0.7f);

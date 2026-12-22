@@ -10,7 +10,7 @@ import std;
 
 export namespace Mod::Port::System
 {
-    // Gives the tick hooks the copy of every completed tick (D305): reads the clock of the bridge, copies the game with CaptureService (full
+    // Gives the tick hooks the copy of every completed tick (DA0305): reads the clock of the bridge, copies the game with CaptureService (full
     // or light, with the same rules the AI thread had in sparse mode, Q101) and queues the result for the AI thread.
     // note: Game thread only, so it keeps its state without a lock. It queues only while the AI thread consumes (the queue is open) and has
     // loaded the resources of the current teardown epoch (LifecycleStore). Otherwise the tick goes by as it did with no reader.
@@ -38,8 +38,8 @@ export namespace Mod::Port::System
         // The queue wait is capped by k_ReadTimeout: past it the tick is lost, counted in
         // the next queued one (DroppedBefore) and the clock does not count the jump as a skip. Neither does it count the ticks that went by
         // while the queue was shut or the map was not loaded.
-        // note: A light capture is asked to be a pose sample every k_SampleEveryTicks (D431) while the PoseRecording setting is on, and never when it is off,
-        // so the extension of the light capture costs nothing then (D432). The first tick of a teardown epoch starts the numbering and the sparse state over. A decision tick that was queued is marked
+        // note: A light capture is asked to be a pose sample every k_SampleEveryTicks (DA0431) while the PoseRecording setting is on, and never when it is off,
+        // so the extension of the light capture costs nothing then (DA0432). The first tick of a teardown epoch starts the numbering and the sparse state over. A decision tick that was queued is marked
         // for the bridge, so Lockstep waits for its answer however far behind the AI thread is. Marked means queued for the AI thread, not
         // delivered to the client.
         auto Produce() -> ProducedTick override;

@@ -17,7 +17,7 @@ import Tests.Support.Pipeline;
 import Tests.Support.ViewScene;
 import std;
 
-// Who sees whom, what each agent knows of the other players and where the flags are (F4.3, D308, D310, D113), over made-up planes the
+// Who sees whom, what each agent knows of the other players and where the flags are (F4.3, DA0308, DA0310, DA0113), over made-up planes the
 // lines of sight cross, and over two recorded matches for the invariants of the design (I1, I2, I3, I5 and I6).
 
 namespace
@@ -602,7 +602,7 @@ TEST_F(ViewFlagsTests, OwnAndEnemyBySideOfTheRound)
     EXPECT_TRUE(IsZeroFlag(views[0].Flags[1]));
 }
 
-// While the engine recreates a flag (reset, return, capture) the row keeps the stand of its side and says that there is no flag (D370).
+// While the engine recreates a flag (reset, return, capture) the row keeps the stand of its side and says that there is no flag (DA0370).
 TEST_F(ViewFlagsTests, StandIsKeptWhileTheFlagIsRecreated)
 {
     this->Put(0, Team::Blue, { 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f });
@@ -878,7 +878,7 @@ namespace
                 const ViewFlag& row{ viewer.Flags[index] };
                 if (candidates.empty())
                 {
-                    // No flag in this tick: the row is zero but for the stand of the side (D370).
+                    // No flag in this tick: the row is zero but for the stand of the side (DA0370).
                     const StandDetail* stand{ nullptr };
                     for (const auto& [handle, candidate] : objectives->Stands)
                     {

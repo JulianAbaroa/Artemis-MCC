@@ -6,7 +6,7 @@ import std;
 
 export namespace Engine::Capture::Hook
 {
-    // Hooks the pause predicate of the engine, but only the call SimulationTicks makes at the start of every tick (TG.1, D380). There it
+    // Hooks the pause predicate of the engine, but only the call SimulationTicks makes at the start of every tick (TG.1, DA0380). There it
     // asks the TickGate whether the frame ends before this tick: the engine then cuts its loop as it does for its own pauses and draws.
     // The other callers of the predicate always get the engine answer.
     // note: Without it (signature or bytes not as expected) nothing changes: the game thread waits for Python inside the tick.

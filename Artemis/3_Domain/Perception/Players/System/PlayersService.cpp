@@ -61,7 +61,7 @@ namespace
         return velocity;
     }
 
-    // Resolves the ground of a biped from its contact and the memory of the previous update (D260).
+    // Resolves the ground of a biped from its contact and the memory of the previous update (DA0260).
     // param ticks: Engine ticks since the previous update, 1 when every tick is processed.
     // param next: Receives the memory for the next update.
     // note: When updates skip ticks the contact may have ended at any tick of the interval: the latest one is taken, so the first sample

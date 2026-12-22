@@ -7,7 +7,7 @@ import Engine.Control.Simulation.Type;
 import Engine.Control.Simulation.State;
 import std;
 
-// The bot roster (LS.1, D284): the plan from the bots of the match to a roster, the lowest free bot number, the player update buffer
+// The bot roster (LS.1, DA0284): the plan from the bots of the match to a roster, the lowest free bot number, the player update buffer
 // the engine function takes and the removal requests of the bot store. All of it without MCC.
 
 namespace

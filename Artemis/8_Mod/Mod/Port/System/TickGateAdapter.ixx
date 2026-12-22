@@ -6,7 +6,7 @@ import std;
 
 export namespace Mod::Port::System
 {
-    // Gives the tick gate the wait of the bridge between ticks (TG.1, D380): before each tick it asks BridgeService::HoldTick whether the
+    // Gives the tick gate the wait of the bridge between ticks (TG.1, DA0380): before each tick it asks BridgeService::HoldTick whether the
     // frame has to end there so the engine draws while Python answers.
     class TickGateAdapter : public Engine::Capture::Type::TickGate
     {

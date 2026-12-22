@@ -14,7 +14,7 @@ export namespace Control::Lockstep::Type
     // Lockstep timeouts in a row after which Lockstep is suspended until the client answers again.
     inline constexpr std::uint32_t k_MaxLockstepTimeouts{ 2 };
 
-    // Decision period N and latency d until the client asks for others (D114). Since D304 d = N, and since D375 N = d = 5: the decision tick and the client get the whole cycle.
+    // Decision period N and latency d until the client asks for others (DA0114). Since DA0304 d = N, and since DA0375 N = d = 5: the decision tick and the client get the whole cycle.
     inline constexpr std::uint8_t k_DefaultDecisionPeriod{ 5 };
     inline constexpr std::uint8_t k_DefaultLatency{ 5 };
 
@@ -26,7 +26,7 @@ export namespace Control::Lockstep::Type
     // while the game can still read decision t.
     inline constexpr std::uint8_t k_MinLatency{ 2 };
 
-    // Owner, mode and agents in effect, decided by the bridge thread from the requests of the client (D106).
+    // Owner, mode and agents in effect, decided by the bridge thread from the requests of the client (DA0106).
     struct BridgeControlState
     {
         bool IsClientConnected{ false };
@@ -42,7 +42,7 @@ export namespace Control::Lockstep::Type
         std::uint32_t AgentMask{ 0 };
     };
 
-    // The wait of the game thread for a decision that starts between ticks, before the tick that needs it (TG.1, D380). Game thread only.
+    // The wait of the game thread for a decision that starts between ticks, before the tick that needs it (TG.1, DA0380). Game thread only.
     struct BridgeHold
     {
         // Decision the game waits for, 0 = no wait started.
@@ -101,7 +101,7 @@ export namespace Control::Lockstep::Type
         TimedOut,
     };
 
-    // What the tick gate does before a tick (TG.1, D380).
+    // What the tick gate does before a tick (TG.1, DA0380).
     enum class HoldAction : std::uint8_t
     {
         // The tick runs: the decision is there, or the tick has to go on and the PlayerAction hook settles it.
@@ -125,7 +125,7 @@ export namespace Control::Lockstep::Type
     // What the clock of a read tick says about the one before.
     struct ClockReading
     {
-        // First read of a match: every engine starts the clock again (D139).
+        // First read of a match: every engine starts the clock again (DA0139).
         bool IsNewMatch{ false };
 
         // The action tick repeats: the engine applied no actions in the tick.

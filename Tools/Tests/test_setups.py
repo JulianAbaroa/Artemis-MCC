@@ -1,6 +1,6 @@
 """
 test_setups.py
-Tests of the match setup keys of the bench scenarios (LS.2, D286): how Tools/game.py compiles the preset, the map and the roster of a
+Tests of the match setup keys of the bench scenarios (LS.2, DA0286): how Tools/game.py compiles the preset, the map and the roster of a
 match into one setup at load, and "setups" into one setup per next round.
 """
 import pytest

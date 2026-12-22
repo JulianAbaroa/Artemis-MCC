@@ -194,7 +194,7 @@ namespace Engine::Control::Input::Hook
         const std::array<std::optional<AgentDelivery>, k_MaxActionPlayers>& deliveries,
         std::array<std::optional<ActionOverride>, k_MaxActionPlayers>& overrides, std::array<ClientRequests, k_MaxActionPlayers>& requests) -> void
     {
-        // note: Read once per tick, and only when some player has an AgentInput: the settings of Artemis for agents are not the ones of any user (D359).
+        // note: Read once per tick, and only when some player has an AgentInput: the settings of Artemis for agents are not the ones of any user (DA0359).
         const bool isAnyAgent{ std::ranges::any_of(deliveries, [](const std::optional<AgentDelivery>& delivery) {
             return delivery.has_value();
         }) };
@@ -237,7 +237,7 @@ namespace Engine::Control::Input::Hook
         ClientDriven* possessed{ m_PossessionStore->Find() };
         if (possessed == nullptr) return;
 
-        // note: The Python action of the possessed bot is discarded (D351). The bot gets the neutral action unless the frames of the client left one.
+        // note: The Python action of the possessed bot is discarded (DA0351). The bot gets the neutral action unless the frames of the client left one.
         const std::optional<UnitClientState> unitState{ m_BotService.GetUnitClientState(threadContext, bot) };
         overrides[bot] = MakeNeutralOverride(unitState);
         requests[bot] = ClientRequests{};
@@ -253,7 +253,7 @@ namespace Engine::Control::Input::Hook
             return;
         }
 
-        // note: The client runs per frame in the 0x5df80 hook (D360). No frame since the unit began, or a unit the frames did not see, is a neutral tick.
+        // note: The client runs per frame in the 0x5df80 hook (DA0360). No frame since the unit began, or a unit the frames did not see, is a neutral tick.
         // note: A frame that did not run for more than k_PossessMaxStaleTicks ticks is a neutral tick too, and the held state is forgotten.
         if (possessed->Unit != unitState->Unit || TickFrameAge(*possessed))
         {
@@ -297,8 +297,8 @@ namespace Engine::Control::Input::Hook
         // note: Players with an action from the engine this tick, before the overrides are added.
         const std::uint32_t engineMask{ mask };
 
-        // note: The agents step before the possession, so a local that is an agent counts as one for the neutral action of the human local (D350), and the
-        // possession then replaces what the possessed bot got (D351).
+        // note: The agents step before the possession, so a local that is an agent counts as one for the neutral action of the human local (DA0350), and the
+        // possession then replaces what the possessed bot got (DA0351).
         const std::optional<PossessTarget> possession{ this->ResolvePossession(threadContext) };
         this->ApplyAgents(threadContext, possession ? std::optional<std::size_t>{ possession->Player } : std::nullopt, deliveries, overrides, requests);
         this->ApplyPossession(threadContext, engineMask, possession, overrides, requests);
@@ -335,7 +335,7 @@ namespace Engine::Control::Input::Hook
             std::uint8_t* action{ update + k_UpdateActionsOffset + (player * k_PlayerActionSize) };
 
             // note: The engine only builds actions for local players. Every agent, local or bot, starts from the empty action of the
-            // engine instead, so they all send the same fields (D119). A zeroed action would fail the validation.
+            // engine instead, so they all send the same fields (DA0119). A zeroed action would fail the validation.
             m_ClearPlayerAction(action);
 
             const std::optional<std::uint8_t> unitSlot{ m_BotService.GetUnitActionSlot(threadContext, player) };
@@ -346,13 +346,13 @@ namespace Engine::Control::Input::Hook
 
             const std::optional<UnitClientState> unitState{ m_BotService.GetUnitClientState(threadContext, player) };
 
-            // note: Writes the buttons, facing, throttle, lanes and client requests of the agent, in that order (D109, D114, D120, D121).
+            // note: Writes the buttons, facing, throttle, lanes and client requests of the agent, in that order (DA0109, DA0114, DA0120, DA0121).
             // The sequence is the action tick of the use test, before PublishActions counts this tick.
             const std::array<float, 2> facing{ BuildAction(std::span<std::uint8_t, k_PlayerActionSize>{ action, k_PlayerActionSize },
                 *actionOverride, unitState, holdTicks, requests[player], m_Sequence, m_BotService, m_Histories[player]) };
 
             // note: The engine builds the interaction once per frame and only for local players. Every agent gets it here from the
-            // same engine functions, once per tick, so locals and bots are treated alike (A9 M5d, D118).
+            // same engine functions, once per tick, so locals and bots are treated alike (A9 M5d, DA0118).
             m_BotService.WriteInteraction(threadContext, player,
                 std::span<std::uint8_t>{ action + k_ActionInteractionOffset, k_ActionInteractionSize });
 

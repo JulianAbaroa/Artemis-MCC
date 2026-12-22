@@ -10,7 +10,7 @@ namespace
 
 export namespace Perception::Details::Type
 {
-    // Barrier data of one entity with Function Barrier (D91).
+    // Barrier data of one entity with Function Barrier (DA0091).
     // note: The kind is the subtype of the entity and the pose is in Entities. Every barrier blocks every projectile.
     // OneWay (from its passable side) and TwoWay let everything else through: bipeds, vehicles and objects.
     struct BarrierDetail

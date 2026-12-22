@@ -163,7 +163,7 @@ namespace
             k_ViewSound, false);
     }
 
-    // The interaction of an agent (D410): a thin line from its chest to the entity of its target and a small ring around that entity. Nothing without a target
+    // The interaction of an agent (DA0410): a thin line from its chest to the entity of its target and a small ring around that entity. Nothing without a target
     // placed in the tick (the label is the Hud's). The target is moved by the interpolation offset of its own handle, like the objects the overlay draws.
     auto AppendInteraction(std::vector<Vertex>& vertices, const View& view, const Tick& tick, const FramePoses& poses, const Vec3& bodyOffset) -> void
     {

@@ -12,7 +12,7 @@ import Perception.Details.Type;
 import Tests.Support.Pipeline;
 import std;
 
-// W.2 (D254): the projectile details, from an object table filled by hand. The real values come from the same fields W.1 reads.
+// W.2 (DA0254): the projectile details, from an object table filled by hand. The real values come from the same fields W.1 reads.
 
 namespace
 {

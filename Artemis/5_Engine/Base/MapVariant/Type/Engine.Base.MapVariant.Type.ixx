@@ -40,7 +40,7 @@ export namespace Engine::Base::MapVariant::Type
         }
     };
 
-    // A map variant read from a recorded match configuration (Q98, D266): the name of the configuration and the bytes of its block.
+    // A map variant read from a recorded match configuration (Q98, DA0266): the name of the configuration and the bytes of its block.
     struct ActiveMapVariant
     {
         std::string Name{};

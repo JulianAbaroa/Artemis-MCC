@@ -17,8 +17,8 @@ import Views.View.Type;
 import Tests.Support.Pipeline;
 import std;
 
-// The shared two level ray scene (D298, RS.0) with made-up meshes: poses, exclusion, ties, the fixed tree and the exactness against
-// a linear reference written here. RS.1 (D299): the reuse of the parts, the store between ticks and the Views update. RS.1b (D300): the
+// The shared two level ray scene (DA0298, RS.0) with made-up meshes: poses, exclusion, ties, the fixed tree and the exactness against
+// a linear reference written here. RS.1 (DA0299): the reuse of the parts, the store between ticks and the Views update. RS.1b (DA0300): the
 // objects at rest, the filter of the fixed tree and its rebuilds.
 
 namespace
@@ -81,7 +81,7 @@ namespace
 
     constexpr float k_Range{ 50.0f };
 
-    // The rule of D300: a build is due as soon as one object waits and the spacing passed. The tests of the trees use it to keep their
+    // The rule of DA0300: a build is due as soon as one object waits and the spacing passed. The tests of the trees use it to keep their
     // sequences short. The rule of the constants has its own tests.
     constexpr FixedRebuildRule k_EveryWaiting{ k_FixedRebuildGathers, 1, k_FixedRebuildMaxGathers };
 

@@ -23,7 +23,7 @@ import Tests.Support.FakeBridge;
 import Tests.Support.Log;
 import std;
 
-// TickProducerAdapter (D305, RV.1): the rules of the game thread that copies a tick and queues it for the AI thread. The real CaptureService
+// TickProducerAdapter (DA0305, RV.1): the rules of the game thread that copies a tick and queues it for the AI thread. The real CaptureService
 // over fake game memory, the real BridgeService over a store with a fake region, the real queue and the real LifecycleStore: no thread, no
 // game. A tick that is lost waits k_ReadTimeout (100 ms) for room in the queue, so the tests that lose ticks cost that each.
 
@@ -403,7 +403,7 @@ TEST_F(TickProducerTests, AClosedQueueDoesNotCountAClockSkip)
     EXPECT_TRUE(this->HasSkipWarning());
 }
 
-// D432: the light capture is a pose sample on the even ticks while PoseRecording is on, and an ordinary light capture when it is off.
+// DA0432: the light capture is a pose sample on the even ticks while PoseRecording is on, and an ordinary light capture when it is off.
 TEST_F(TickProducerTests, LightTicksAreSamplesOfTheSampleTickOnlyWhilePoseRecordingIsOn)
 {
     Snapshot source{};

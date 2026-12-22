@@ -1,6 +1,6 @@
 """
 GenerateBridge.py
-Generates both sides of the shared memory of the bridge between Artemis and Python (D65, D135) from Data/Bridge/Bridge.xml,
+Generates both sides of the shared memory of the bridge between Artemis and Python (DA0065, DA0135) from Data/Bridge/Bridge.xml,
 the single source of its layout.
 
     python Tools/TagTranspiler/GenerateBridge.py
@@ -141,7 +141,7 @@ def Hash(model, structs):
 
 def LayoutJson(model, structs, hash):
     """The layout of every struct as compact JSON: a TickDump embeds it so an old dump stays readable after Bridge.xml changes
-    (D151). Field: [name, type, offset, count, enum]; type is a key of "primitives" (numpy format) or the name of a struct listed
+    (DA0151). Field: [name, type, offset, count, enum]; type is a key of "primitives" (numpy format) or the name of a struct listed
     earlier (the structs come in dependency order)."""
     data = {"version": model["version"], "hash": f"0x{hash:016X}", "primitives": {k: v[2] for k, v in PRIMITIVES.items()},
             "structs": [{"name": s["name"], "size": s["size"], "align": s["align"],
@@ -176,7 +176,7 @@ def Cpp(model, structs, hash, layout_json):
           f"    inline constexpr std::uint64_t k_BridgeLayoutHash{{ 0x{hash:016X} }};", ""]
     # note: Raw string pieces of 2000 characters: MSVC caps one string literal at 16380 bytes.
     pieces = [layout_json[i:i + 2000] for i in range(0, len(layout_json), 2000)]
-    L += ["    // Layout of every struct as JSON (GenerateBridge.py LayoutJson). Each TickDump embeds it (D151).",
+    L += ["    // Layout of every struct as JSON (GenerateBridge.py LayoutJson). Each TickDump embeds it (DA0151).",
           "    inline constexpr std::string_view k_BridgeLayoutJson{"] + [f'        R"json({p})json"' for p in pieces] + ["    };", ""]
     for c in model["consts"]:
         if not c["cpp"]: continue
@@ -246,7 +246,7 @@ def Offsets(structs, name, base, prefix, out):
 
 
 def Python(model, structs, hash):
-    L = ['"""' + HEADER, "", "Layout of the shared memory of the bridge (D135): constants, enums, numpy dtypes with the offsets of the C++",
+    L = ['"""' + HEADER, "", "Layout of the shared memory of the bridge (DA0135): constants, enums, numpy dtypes with the offsets of the C++",
          "structs, and OFFSETS of the region fields (dotted paths, arrays at their first element).", '"""',
          "import enum", "", "import numpy as np", "",
          f"LAYOUT_VERSION = {model['version']}", f"LAYOUT_HASH = 0x{hash:016X}"]

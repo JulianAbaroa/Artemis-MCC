@@ -6,7 +6,7 @@ import std;
 export namespace Engine::Base::Preset::State
 {
     // The active gametype preset, the catalog it was loaded with, and the base values saved for the match with the catalog they were
-    // saved with (D264, D265).
+    // saved with (DA0264, DA0265).
     // note: Thread-safe, and data only. Written by the match setup service (MCC and game threads) and read by the Workbench. The
     // snapshots it hands out are immutable, so a reader keeps a consistent preset while another one is set.
     class PresetStore

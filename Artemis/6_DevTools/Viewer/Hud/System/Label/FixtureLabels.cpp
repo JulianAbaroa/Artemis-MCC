@@ -87,7 +87,7 @@ namespace DevTools::Viewer::Hud::System
             return ToImColor(ColorOfTeam(item.Team));
         };
 
-        // note: Objective spawns, objective zones and boundaries are entities with a zone detail (D88). The tag name is for debugging.
+        // note: Objective spawns, objective zones and boundaries are entities with a zone detail (DA0088). The tag name is for debugging.
         auto addZoneEntities = [&](Function function, const char* title, bool isSubtypeShown)
         {
             if (!tick.Entities) return;
@@ -124,7 +124,7 @@ namespace DevTools::Viewer::Hud::System
             }
         };
 
-        // note: Teleporters are entities with a teleporter detail and a zone detail (D90).
+        // note: Teleporters are entities with a teleporter detail and a zone detail (DA0090).
         if (options.IsEnabled(Flag::FixtureTeleportLabels) && tick.TeleporterDetails && tick.Entities)
         {
             for (const auto& [handle, teleporter] : *tick.TeleporterDetails)
@@ -149,7 +149,7 @@ namespace DevTools::Viewer::Hud::System
             }
         }
 
-        // note: Lifts and barriers are entities with their detail (D91). The kind is the subtype. The stages of a lift are in its detail (D261).
+        // note: Lifts and barriers are entities with their detail (DA0091). The kind is the subtype. The stages of a lift are in its detail (DA0261).
         auto tagNameOf = [&tick](std::uint32_t handle) -> std::string
         {
             if (!tick.ObjectTable) return {};
@@ -190,7 +190,7 @@ namespace DevTools::Viewer::Hud::System
 
         if (options.IsEnabled(Flag::FixtureObjectives))
         {
-            // note: Objective items are entities (D92). Carried is the binding and the carrier is BoundTo.
+            // note: Objective items are entities (DA0092). Carried is the binding and the carrier is BoundTo.
             if (tick.Entities)
             {
                 for (const auto& entity : tick.Entities->Rows)
@@ -215,7 +215,7 @@ namespace DevTools::Viewer::Hud::System
 
         if (options.IsEnabled(Flag::FixtureSpawns))
         {
-            // note: Spawn points are entities (D92). The kind (Initial, Respawn, Invisible) is the subtype.
+            // note: Spawn points are entities (DA0092). The kind (Initial, Respawn, Invisible) is the subtype.
             if (tick.Entities)
             {
                 for (const auto& entity : tick.Entities->Rows)

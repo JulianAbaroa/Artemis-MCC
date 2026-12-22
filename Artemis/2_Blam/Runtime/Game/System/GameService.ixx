@@ -8,7 +8,7 @@ import std;
 
 export namespace Blam::Runtime::Game::System
 {
-    // Reads the game globals of the engine (clock, phase, scores and the event ring) into the store, once per tick (D103, D104).
+    // Reads the game globals of the engine (clock, phase, scores and the event ring) into the store, once per tick (DA0103, DA0104).
     // note: Runs on the AI thread while the game waits for the read.
     class GameService
     {

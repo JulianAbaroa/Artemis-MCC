@@ -10,7 +10,7 @@ export namespace DevTools::Viewer::Selection::System
 {
     // Selects the object under a ray, using the bounding boxes of the debug collidables.
     // The world boxes are rebuilt when the collidables are published again. The mesh boxes are kept until Reset.
-    // note: The collidables are not part of the Tick (07, D84). The AI thread builds them only while the free camera is active.
+    // note: The collidables are not part of the Tick (07, DA0084). The AI thread builds them only while the free camera is active.
     class SelectionService
     {
     private:

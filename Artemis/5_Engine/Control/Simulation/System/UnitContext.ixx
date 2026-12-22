@@ -72,7 +72,7 @@ export namespace Engine::Control::Simulation::System
         virtual auto EvaluateTriggerCurve(std::uint32_t tag, float value) const -> std::optional<float> = 0;
     };
 
-    // Resolves every fact of the unit the client asks (D356, VW.9c.2) with the port. The facts of the unit come from its memory, its
+    // Resolves every fact of the unit the client asks (DA0356, VW.9c.2) with the port. The facts of the unit come from its memory, its
     // weapon, its parent and their tags, or from the engine function the decompiled 0x5df80 calls. The user-level facts (controls lock,
     // look offset, alternate control, look rates, dual wield restrictions) come from the source.
     // param state: Client state of the unit (the unit handle, whether it sits).

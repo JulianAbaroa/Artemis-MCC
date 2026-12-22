@@ -26,10 +26,10 @@ import std;
 
 export namespace DevTools::Workbench::Bench::System
 {
-    // Runs the scenarios of the in-game test bench (D129, D130): takes them from the inbox of the exchange folder, plays their matches
+    // Runs the scenarios of the in-game test bench (DA0129, DA0130): takes them from the inbox of the exchange folder, plays their matches
     // one after the other through the match cycle of MCC (A15 H3), checks each match and writes state.json and the report that
-    // Tools/game.py reads. A match that fails or passes its limit is left with Leave and the next one starts (D131).
-    // note: Development tool (D72). Update runs on the bench thread and Draw on the render thread, which only touches the store and
+    // Tools/game.py reads. A match that fails or passes its limit is left with Leave and the next one starts (DA0131).
+    // note: Development tool (DA0072). Update runs on the bench thread and Draw on the render thread, which only touches the store and
     // the files of the exchange folder. It never calls engine or MCC functions: the launch, the Leave, the
     // bots, the local users and the speed are requests the hooks apply on their own threads.
     class BenchUIService

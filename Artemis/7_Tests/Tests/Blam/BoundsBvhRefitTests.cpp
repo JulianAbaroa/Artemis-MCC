@@ -4,7 +4,7 @@ import Blam.MapModel.World.System;
 import Blam.MapModel.World.Type;
 import std;
 
-// Refit of the hierarchy over boxes (D302): the boxes a refit gives and what it leaves alone.
+// Refit of the hierarchy over boxes (DA0302): the boxes a refit gives and what it leaves alone.
 
 namespace
 {

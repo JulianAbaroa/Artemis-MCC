@@ -92,7 +92,7 @@ export namespace DevTools::Viewer
 
     public:
         // param environment: Source of the debug collidables, which are not part of the Tick.
-        // note: Draws the Tick that comes with the collidable scene, not the Tick store (D294).
+        // note: Draws the Tick that comes with the collidable scene, not the Tick store (DA0294).
         Layer(Services::Layer& service, DevTools::Viewer::Access::Type::EngineAccess& engine, Perception::Layer& environment,
             DevTools::Gui::Layer& gui,
             PreferencesService& preferences, const Blam::MapModel::World::System::Raycaster& raycaster, const Blam::Runtime::Object::State::ObjectTableStore& objectStore) :
@@ -147,7 +147,7 @@ export namespace DevTools::Viewer
                 // that sees the new engine start, so the scene point of the next frame already has the director on the camera (VW.16).
                 if (m_DirectorService.Observe(engineStarts, m_OptionsStore.IsEnabled(Flag::DirectorAutoPlay))) m_CameraStore.SetActive(true);
 
-                // note: The HUD of a dead watched player is not hidden (D346): hiding it showed the first frames of the death text animation.
+                // note: The HUD of a dead watched player is not hidden (DA0346): hiding it showed the first frames of the death text animation.
                 engine.m_RenderStore.SetGameHudHidden(m_OptionsStore.IsEnabled(Flag::HideGameHud));
                 engine.m_RenderStore.SetFirstPersonHidden(m_OptionsStore.IsEnabled(Flag::HideFirstPerson));
                 engine.m_LocalSpawnStore.SetOptionOn(m_OptionsStore.IsEnabled(Flag::LocalStaysOut));
@@ -184,7 +184,7 @@ export namespace DevTools::Viewer
 
                     m_SceneService.SetPovAnchored(povRequest.IsAnchor);
 
-                    // note: The possession follows the selected player, not its body, so it survives the death of the bot (D352). A human, the Free
+                    // note: The possession follows the selected player, not its body, so it survives the death of the bot (DA0352). A human, the Free
                     // camera or the option off withdraw it and the next tick of the game gives the bot back.
                     const std::optional<std::uint32_t> possessed{ DecidePossession(m_OptionsStore.IsEnabled(Flag::PossessBot), m_SceneService.IsGameMode(), observed, m_SceneService.IsBot(observed)) };
                     if (possessed) engine.m_PossessRequestStore.Publish(*possessed);
@@ -192,7 +192,7 @@ export namespace DevTools::Viewer
                 }
 
                 // The own camera of the engine is asked for while the Viewer is active in Free mode. It is asked every Present, active or not: a request that
-                // is not repeated ages out, so a Viewer that stops turns it off by itself (D399).
+                // is not repeated ages out, so a Viewer that stops turns it off by itself (DA0399).
                 engine.m_OwnCameraStore.Publish(DecideOwnCamera(isActive, !m_SceneService.IsGameMode()),
                     m_OptionsStore.IsEnabled(Flag::FreeCameraStatic) ? OwnCameraMode::Static : OwnCameraMode::Fly);
 

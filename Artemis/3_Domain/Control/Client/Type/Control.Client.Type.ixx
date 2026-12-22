@@ -5,7 +5,7 @@ import std;
 export namespace Control::Client::Type
 {
     // Events of the input event table the client reads (A17 sec. 9). The value is the index of the event in the table.
-    // note: Some indices come from calls whose argument the decompiler dropped (D356). They are named here once, so a difference the
+    // note: Some indices come from calls whose argument the decompiler dropped (DA0356). They are named here once, so a difference the
     // oracle finds is fixed in one place.
     enum class InputEvent : std::uint8_t
     {
@@ -357,7 +357,7 @@ export namespace Control::Client::Type
         float BoostAltValue{ 0.0f };
     };
 
-    // Settings of the user the client uses. Passed in, never read inside (D359).
+    // Settings of the user the client uses. Passed in, never read inside (DA0359).
     struct ClientSettings
     {
         // Aim scale of the user: with zoom (+0x18) and in a seat without zoom (+0x19).
@@ -418,7 +418,7 @@ export namespace Control::Client::Type
         float PitchDelta{ 0.0f };
 
         // The look the table asked for this call, before the zoom (or seat) factor and the aim damp of the unit, which the client applies.
-        // An agent reducer adds it up to say how much the player asked to turn in a window (D364). Not part of the engine output.
+        // An agent reducer adds it up to say how much the player asked to turn in a window (DA0364). Not part of the engine output.
         float LookYawRequested{ 0.0f };
         float LookPitchRequested{ 0.0f };
 
@@ -476,10 +476,10 @@ export namespace Control::Client::Type
     inline constexpr std::uint32_t k_EventChordB{ 1u << 11 };
 
     // Events of one frame only (a press, a step): switch weapon, switch grenade, zoom press, zoom steps in and out, reload and throw. A consumer that
-    // runs less often than the client (the ticks of a possessed bot, D360) latches them until it delivers them once. The held ones (3, 6, 7) are not.
+    // runs less often than the client (the ticks of a possessed bot, DA0360) latches them until it delivers them once. The held ones (3, 6, 7) are not.
     inline constexpr std::uint32_t k_EventPulses{ 0x337u };
 
-    // Controls of an agent, in the order of the bits of AgentInput::Level and Edge (D362). The value is the bit number.
+    // Controls of an agent, in the order of the bits of AgentInput::Level and Edge (DA0362). The value is the bit number.
     enum class AgentControl : std::uint8_t
     {
         Jump = 0,
@@ -506,14 +506,14 @@ export namespace Control::Client::Type
     // The bits of Level and Edge an agent can use. A bit outside it is dropped.
     inline constexpr std::uint32_t k_AgentControlMask{ (1u << k_AgentControlCount) - 1u };
 
-    // What an agent decides for a window of ticks (D362). Build it sane with SanitizeAgentInput.
+    // What an agent decides for a window of ticks (DA0362). Build it sane with SanitizeAgentInput.
     struct AgentInput
     {
         // Move axes in [-1, 1]: forward is positive and left is positive (the client's MoveSide, +1 is the A key).
         float MoveForward{ 0.0f };
         float MoveLeft{ 0.0f };
 
-        // Look in radians for the whole window, before the zoom factor and the aim damp, which the client applies (D358). Pitch is what
+        // Look in radians for the whole window, before the zoom factor and the aim damp, which the client applies (DA0358). Pitch is what
         // was asked: the pitch limit of the engine is applied by the client when the look is played, not here.
         float YawDelta{ 0.0f };
         float PitchDelta{ 0.0f };
@@ -573,7 +573,7 @@ export namespace Control::Client::Type
         std::uint32_t StartMask{ 0 };
     };
 
-    // An AgentInput held for a range of ticks, as a scenario of the bench writes it (VW.9c.3 C, D362).
+    // An AgentInput held for a range of ticks, as a scenario of the bench writes it (VW.9c.3 C, DA0362).
     struct AgentInputLine
     {
         // First and last tick of the range. A last tick of 0 is the end of the match.
@@ -589,7 +589,7 @@ export namespace Control::Client::Type
         float TurnLimit{ 0.0f };
     };
 
-    // Adds up the frames of one window of a possessed client into one AgentInput (D364). The caller keeps it and passes it in.
+    // Adds up the frames of one window of a possessed client into one AgentInput (DA0364). The caller keeps it and passes it in.
     struct AgentInputReducer
     {
         // Controls down in the last frame added. It stays after Close, so a window without frames repeats it.

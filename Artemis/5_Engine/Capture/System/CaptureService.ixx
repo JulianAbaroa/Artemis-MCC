@@ -48,20 +48,20 @@ export namespace Engine::Capture::System
         // Copies everything the tick pipeline reads from the game (objects, placements and the regions of RegionId) into a new
         // Snapshot and publishes it.
         // return: The published snapshot. It is also returned without the thread context, with the flags off and nothing copied.
-        // note: Game thread only, between two ticks (D305): the engine writes nothing then, so the copy is stable. The AI thread works on
+        // note: Game thread only, between two ticks (DA0305): the engine writes nothing then, so the copy is stable. The AI thread works on
         // the returned Snapshot and drops it when it is done.
         auto Capture() -> std::shared_ptr<const Snapshot>;
 
         // Copies only what the flag pass needs into a light Snapshot (IsLight): the objects of kind k_LightKindId (the flags are weapons,
         // and this project cannot filter by tag) and the regions IsLightRegion says (game clock, game engine globals and megalo objects).
         // return: The snapshot, not published: the store keeps the last full one. Without the thread context it holds nothing.
-        // param sampleEveryTicks: The period of the pose samples in game ticks (D431), 0 for none. On a tick that is a multiple of it (the engine tick of
+        // param sampleEveryTicks: The period of the pose samples in game ticks (DA0431), 0 for none. On a tick that is a multiple of it (the engine tick of
         // the TimeGlobals just copied) the snapshot is a pose sample (IsPoseSample): it also holds the region PlayerArray and the objects of the live player
-        // bipeds, their parent and the chain of their children (D432), the same MakeLight gives. Any other tick costs what a light capture always cost.
+        // bipeds, their parent and the chain of their children (DA0432), the same MakeLight gives. Any other tick costs what a light capture always cost.
         // note: Game thread only, like Capture. It takes no telemetry and never checks the capacities.
         auto CaptureLight(std::uint32_t sampleEveryTicks = 0) -> std::shared_ptr<const Snapshot>;
 
-        // Connects the owner of the applied actions, which Capture copies into the region PlayerActions (D371). Null disconnects it.
+        // Connects the owner of the applied actions, which Capture copies into the region PlayerActions (DA0371). Null disconnects it.
         // note: Without one the region stays empty (no error, no log). Connect it before the tick hooks go in, disconnect it after they are out.
         auto SetAppliedActionsPort(AppliedActionsPort* port) -> void;
 
@@ -78,7 +78,7 @@ export namespace Engine::Capture::System
         // Sequence of the actions the last full capture copied, 0 when none. Game thread only.
         std::uint64_t m_LastAppliedSequence{ 0 };
 
-        // Snapshots Capture reuses (D276). The pool is filled and changed only by Capture, on the game thread (D305), and the AI thread
+        // Snapshots Capture reuses (DA0276). The pool is filled and changed only by Capture, on the game thread (DA0305), and the AI thread
         // releases a Snapshot by dropping its reference: the pool takes one again when only it holds it. A new teardown epoch starts a new
         // pool.
         // note: Capacity = the queue (k_TickQueueDepth) + the one the AI thread processes + the one being filled + the published one of the
@@ -115,7 +115,7 @@ export namespace Engine::Capture::System
         // return: Whether the object was added.
         auto CopyEntry(Snapshot& snapshot, std::uintptr_t tableBase, std::uint32_t index, bool isLightOnly) -> bool;
 
-        // Adds to a light snapshot what the pose of a sample tick needs (D432): the region PlayerArray and the objects SelectPoseObjects chooses.
+        // Adds to a light snapshot what the pose of a sample tick needs (DA0432): the region PlayerArray and the objects SelectPoseObjects chooses.
         auto CopyPoseObjects(Snapshot& snapshot, std::uintptr_t tableBase, std::uint32_t slotLimit) -> void;
 
         // Copies RegionSize(id) bytes from the address into the region.

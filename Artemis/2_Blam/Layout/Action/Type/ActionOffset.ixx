@@ -39,10 +39,10 @@ export namespace Blam::Layout::Action::Type::Offset
     inline constexpr std::uintptr_t k_ActionZoomTriggerOffset{ 0x3C };
 
     // Hold lanes of the action (uint32): a "down" bit per button and a "held" bit once it was down for the hold threshold of the
-    // engine (A17 sec. 8, D121). The host takes the presses, holds and releases from them (0x4b534).
+    // engine (A17 sec. 8, DA0121). The host takes the presses, holds and releases from them (0x4b534).
     inline constexpr std::uintptr_t k_ActionLanesOffset{ 0x40 };
 
-    // Client requests of the action (A17 sec. 3, D120): echo of the inventory version of the unit (uint16), weapon slot (uint8),
+    // Client requests of the action (A17 sec. 3, DA0120): echo of the inventory version of the unit (uint16), weapon slot (uint8),
     // grenade type (uint16) and zoom level (uint16). The empty action asks for nothing: 0xFFFF, 0xFF, 0xFFFF and 0xFFFF.
     // note: A weapon request only counts if the echo matches unit +0x34C.
     inline constexpr std::uintptr_t k_ActionInventoryVersionOffset{ 0x44 };
@@ -52,6 +52,6 @@ export namespace Blam::Layout::Action::Type::Offset
 
     // Interaction of the action: the objects the engine picked for the player, best first (A9 sec. 12.2, M5d).
     // note: The engine fills it every frame for local players only, from their unit (0x4f280). The PlayerAction hook fills it every
-    // tick for every player with an override, with the same engine functions (D118).
+    // tick for every player with an override, with the same engine functions (DA0118).
     inline constexpr std::uintptr_t k_ActionInteractionOffset{ 0x54 };
 }

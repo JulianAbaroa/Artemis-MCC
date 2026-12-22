@@ -6,7 +6,7 @@ import std;
 
 export namespace Common::Semantic::Type::EventKey
 {
-    // One key of the event ring of the engine (D104) and the kind of event it is.
+    // One key of the event ring of the engine (DA0104) and the kind of event it is.
     struct EventKeyLabel
     {
         std::uint32_t Key{};

@@ -33,7 +33,7 @@ export namespace Engine::Base::MatchSetup::System
         virtual auto ApplyRoster(std::uintptr_t threadContext, const Roster& roster) -> RosterApplication = 0;
     };
 
-    // Applies a match setup (gametype preset, map variant and bots) whole or not at all (D286): at the start of the match or at a round
+    // Applies a match setup (gametype preset, map variant and bots) whole or not at all (DA0286): at the start of the match or at a round
     // break. One request replaces the one waiting. Everything that can be checked is checked before anything is written, and the three
     // are written in the same call, in the order preset, map variant, bots.
     // note: The request thread resolves the names (files, blocks) and hands over values. The game thread never reads a disk. The round

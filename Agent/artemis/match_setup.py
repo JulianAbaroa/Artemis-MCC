@@ -70,7 +70,7 @@ def roster_to_dict(teams, auto) -> dict:
     return result
 
 
-# Keys of a roster written relative to the local player 0 (D287): "auto" bots go to the team of the local player, "rival" bots to the other
+# Keys of a roster written relative to the local player 0 (DA0287): "auto" bots go to the team of the local player, "rival" bots to the other
 # CTF team. The local player counts for neither: it is a passive rival that does not count in NvM.
 RELATIVE_ROSTER_KEYS = ("auto", "rival")
 

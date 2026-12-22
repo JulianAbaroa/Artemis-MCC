@@ -40,7 +40,7 @@ export namespace Common::Math::System
     // Returns the unit quaternion (x, y, z, w) of a rotation given by its three basis vectors one after the other (the layout of the Rotation of a
     // BoneMatrix).
     // note: Each basis vector is made unit first, so a scale in them does not matter. One that is not finite or has no length is taken as its axis,
-    // and a quaternion that cannot be normalized gives the identity. In double, so the .gpose (D429) loses nothing to it before it rounds.
+    // and a quaternion that cannot be normalized gives the identity. In double, so the .gpose (DA0429) loses nothing to it before it rounds.
     auto QuaternionOfRotation(const std::array<float, 9>& rotation) -> std::array<double, 4>;
 
     // Returns the rotation of a unit quaternion (x, y, z, w), laid out as in QuaternionOfRotation.
@@ -71,7 +71,7 @@ export namespace Common::Math::System
     // param t: 0 gives a, 1 gives b, past 1 goes on at the same pace (extrapolation). A blend that collapses (opposite axes) keeps the axes of a.
     auto BlendPose(const Pose& a, const Pose& b, float t) -> Pose;
 
-    // Returns the pose to draw an object with between ticks, as the game draws it (VW.5e, D330).
+    // Returns the pose to draw an object with between ticks, as the game draws it (VW.5e, DA0330).
     // param previous: Pose in the tick the frame shows (T - 1).
     // param newer: Pose in the next tick (T), if that tick is known.
     // param older: Pose in the tick before the shown one (T - 2), if known.

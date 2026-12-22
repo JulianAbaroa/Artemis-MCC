@@ -40,7 +40,7 @@ namespace Perception::Details::System
 
             if (classified.Subtype == static_cast<std::uint8_t>(Barrier::OneWay))
             {
-                // note: Some models face the blocked side (D91). The catalog marks them, so the rule needs no tag names.
+                // note: Some models face the blocked side (DA0091). The catalog marks them, so the rule needs no tag names.
                 const TagLabel* label{ FindTagLabel(object.FourCC, object.TagName) };
                 const bool isReversed{ label != nullptr && label->IsFacingReversed };
 

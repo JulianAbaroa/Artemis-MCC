@@ -81,7 +81,7 @@ namespace
     constexpr const char* k_NoConfigLabel{ "(the match that runs now)" };
 
     // return: The biped of the bot of a launch (alive or a corpse): the first player that is not local, or k_NoHandle. A launch of the theater has one bot and
-    // the local players (D436).
+    // the local players (DA0436).
     auto FindBotBiped(const Players* players) -> std::uint32_t
     {
         if (!players) return k_NoHandle;

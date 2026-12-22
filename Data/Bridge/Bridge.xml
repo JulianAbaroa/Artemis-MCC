@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<!-- Single source of the shared memory of the bridge between Artemis and Python (D65, D135-D138). Tools/TagTranspiler/GenerateBridge.py
+<!-- Single source of the shared memory of the bridge between Artemis and Python (DA0065, DA0135-DA0138). Tools/TagTranspiler/GenerateBridge.py
      generates the C++ (Contract.Bridge.Type, with static_asserts of every offset) and Agent/artemis/bridge_layout.py (numpy
      dtypes with the same offsets) plus a LayoutHash both sides compare. Layout: natural alignment, align= raises it.
      Field types: u8 u16 u32 u64 i8 i16 f32 or a struct of this file. count= makes an array (a number or a const). enum= names an enum
@@ -12,11 +12,11 @@
 	<const name="MaxEntities" value="2048" owner="Common.Engine.Type:k_MaxObjects" doc="Live objects of a tick (Common.Engine k_MaxObjects)." />
 	<const name="TickBuffers" value="2" doc="Tick buffers: Artemis writes the one Python is not reading." />
 	<const name="MaxObjectives" value="8" doc="Flags, and stands, a tick carries (a capture game has one of each per team: Common.Engine k_MaxTeams)." />
-	<const name="MaxWeapons" value="256" doc="Live weapons a tick carries: in hand, on the floor or mounted (D254)." />
-	<const name="MaxProjectiles" value="256" doc="Live projectiles a tick carries (D254)." />
-	<const name="MaxExplosives" value="64" doc="Live explosives a tick carries: fusion coils, land mines, plasma batteries, propane tanks (D259)." />
-	<const name="MaxLifts" value="64" doc="Live lifts a tick carries: man cannons and gravity lifts (D261)." />
-	<const name="MaxLiftStages" value="3" doc="Stages (phantom types that push players or bipeds) a lift carries. The tags have 3 at most (D261)." />
+	<const name="MaxWeapons" value="256" doc="Live weapons a tick carries: in hand, on the floor or mounted (DA0254)." />
+	<const name="MaxProjectiles" value="256" doc="Live projectiles a tick carries (DA0254)." />
+	<const name="MaxExplosives" value="64" doc="Live explosives a tick carries: fusion coils, land mines, plasma batteries, propane tanks (DA0259)." />
+	<const name="MaxLifts" value="64" doc="Live lifts a tick carries: man cannons and gravity lifts (DA0261)." />
+	<const name="MaxLiftStages" value="3" doc="Stages (phantom types that push players or bipeds) a lift carries. The tags have 3 at most (DA0261)." />
 	<const name="MaxTeams" value="8" owner="Common.Engine.Type:k_MaxTeams" doc="Teams of a match (Common.Engine k_MaxTeams): the length of the team score arrays." />
 	<const name="ViewRayCount" value="16" doc="Rays of the perception pattern of a View (Views k_ViewRayCount)." />
 	<const name="ViewFlags" value="2" doc="Flags of a View: [0] is the one of the team of the agent in this round, [1] the rival one (Views k_ViewFlags)." />
@@ -30,19 +30,19 @@
 	<const name="SetupPreset" value="1" type="u8" doc="Bit of RequestSetupFields: the request carries a preset (empty = the base values)." />
 	<const name="SetupMap" value="2" type="u8" doc="Bit of RequestSetupFields: the request carries a map variant (empty = the one the match loaded with)." />
 	<const name="SetupRoster" value="4" type="u8" doc="Bit of RequestSetupFields: the request carries a bot roster." />
-	<const name="MaxTickEvents" value="64" doc="Newest events of the match a tick carries (D141). Python keeps its cursor by Sequence." />
+	<const name="MaxTickEvents" value="64" doc="Newest events of the match a tick carries (DA0141). Python keeps its cursor by Sequence." />
 	<const name="NoHandle" value="0xFFFFFFFF" owner="Common.Engine.Type:k_NoHandle" doc="No datum." />
 	<const name="NotLocal" value="0xFF" type="u8" doc="LocalIndex of a player that is not local." />
-	<string name="RegionPrefix" value="Local\Artemis.Bridge." doc="Name of the region: prefix + pid of MCC (D136)." />
+	<string name="RegionPrefix" value="Local\Artemis.Bridge." doc="Name of the region: prefix + pid of MCC (DA0136)." />
 	<string name="TickEventSuffix" value=".Tick" doc="Auto-reset event Artemis sets after it publishes a tick." />
 	<string name="ActionEventSuffix" value=".Action" doc="Auto-reset event Python sets after it publishes the actions of a decision." />
 	<string name="DiscoveryFolder" value="Bridge" doc="Folder inside %LOCALAPPDATA%\Artemis with one pid.json per open region." />
 
-	<enum name="BridgeOwner" type="u8" doc="Who controls the scale and the players of the AgentMask (D106).">
+	<enum name="BridgeOwner" type="u8" doc="Who controls the scale and the players of the AgentMask (DA0106).">
 		<value name="UI" id="0" />
 		<value name="Python" id="1" />
 	</enum>
-	<enum name="BridgeMode" type="u8" doc="Whether the game waits for the actions (D105).">
+	<enum name="BridgeMode" type="u8" doc="Whether the game waits for the actions (DA0105).">
 		<value name="Free" id="0" doc="Never waits. A late decision is applied when it arrives and counted." />
 		<value name="Lockstep" id="1" doc="The tick of a decision plus the latency waits for its actions, with a cap." />
 	</enum>
@@ -59,25 +59,25 @@
 		<value name="Rejected" id="4" doc="Not applied: the preset changes what only a load can change, a trait set the script lacks, its files are wrong, or a name is unknown. Nothing of the request was applied. SetupReason says why." />
 		<value name="Unknown" id="5" doc="A result this layout does not name." />
 	</enum>
-	<enum name="BridgeGround" type="u8" doc="What the feet of a biped touch (Perception GroundKind, D260).">
+	<enum name="BridgeGround" type="u8" doc="What the feet of a biped touch (Perception GroundKind, DA0260).">
 		<value name="Air" id="0" />
 		<value name="Static" id="1" doc="The BSP." />
 		<value name="Object" id="2" doc="A living object, such as a forge block or a vehicle." />
 		<value name="Attached" id="3" doc="Parented to another object, such as a seat." />
 	</enum>
-	<enum name="BridgeInfiniteAmmo" type="u8" doc="Infinite ammo trait (Blam.Layout InfiniteAmmoMode, D262). 0 is a value outside the table.">
+	<enum name="BridgeInfiniteAmmo" type="u8" doc="Infinite ammo trait (Blam.Layout InfiniteAmmoMode, DA0262). 0 is a value outside the table.">
 		<value name="Unknown" id="0" />
 		<value name="Off" id="1" />
 		<value name="On" id="2" />
 		<value name="Bottomless" id="3" doc="Infinite ammo without reloading." />
 	</enum>
-	<enum name="BridgeAbilityUsage" type="u8" doc="Armor ability usage trait (Blam.Layout AbilityUsageMode, D262).">
+	<enum name="BridgeAbilityUsage" type="u8" doc="Armor ability usage trait (Blam.Layout AbilityUsageMode, DA0262).">
 		<value name="Unknown" id="0" />
 		<value name="Disabled" id="1" />
 		<value name="NotWithObjectives" id="2" />
 		<value name="Enabled" id="3" />
 	</enum>
-	<enum name="BridgeVehicleUse" type="u8" doc="Vehicle use trait (Blam.Layout VehicleUseMode, D262).">
+	<enum name="BridgeVehicleUse" type="u8" doc="Vehicle use trait (Blam.Layout VehicleUseMode, DA0262).">
 		<value name="Unknown" id="0" />
 		<value name="Blocked" id="1" />
 		<value name="PassengerOnly" id="2" />
@@ -88,28 +88,28 @@
 		<value name="NoGunner" id="7" />
 		<value name="Full" id="8" />
 	</enum>
-	<enum name="BridgeIdentityVisibility" type="u8" doc="Who sees the waypoint or the name of a player (Blam.Layout IdentityVisibility, D262).">
+	<enum name="BridgeIdentityVisibility" type="u8" doc="Who sees the waypoint or the name of a player (Blam.Layout IdentityVisibility, DA0262).">
 		<value name="Unknown" id="0" />
 		<value name="Hidden" id="1" />
 		<value name="Allies" id="2" />
 		<value name="Everyone" id="3" />
 	</enum>
-	<enum name="BridgeRadarMode" type="u8" doc="Motion tracker mode trait (Blam.Layout RadarDisplayMode, D262).">
+	<enum name="BridgeRadarMode" type="u8" doc="Motion tracker mode trait (Blam.Layout RadarDisplayMode, DA0262).">
 		<value name="Unknown" id="0" />
 		<value name="Off" id="1" />
 		<value name="Allies" id="2" />
 		<value name="Normal" id="3" />
 		<value name="Enhanced" id="4" />
 	</enum>
-	<enum name="BridgePowerup" type="u8" doc="Custom powerup the engine applies to a player (Common Semantic Subtype Powerup, D263).">
+	<enum name="BridgePowerup" type="u8" doc="Custom powerup the engine applies to a player (Common Semantic Subtype Powerup, DA0263).">
 		<value name="NoPowerup" id="0" />
 		<value name="Red" id="1" />
 		<value name="Blue" id="2" />
 		<value name="Yellow" id="3" />
 	</enum>
-	<enum name="BridgeViewMode" type="u8" doc="How much of the world the agent sees (Views ViewMode, D321). Note that Full is 0.">
+	<enum name="BridgeViewMode" type="u8" doc="How much of the world the agent sees (Views ViewMode, DA0321). Note that Full is 0.">
 		<value name="Full" id="0" doc="Every living player, without cone or rays." />
-		<value name="HumanLike" id="1" doc="Through the cone and the line of sight (D310)." />
+		<value name="HumanLike" id="1" doc="Through the cone and the line of sight (DA0310)." />
 	</enum>
 	<enum name="BridgeViewRelation" type="u8" doc="Relation of the agent to what it looks at or to another player, by the team of the player involved (Views ViewRelation).">
 		<value name="NoRelation" id="0" />
@@ -149,7 +149,7 @@
 		<bit name="ExplosivesTruncated" index="4" doc="The tick had more live explosives than MaxExplosives." />
 		<bit name="LiftsTruncated" index="5" doc="The tick had more live lifts than MaxLifts." />
 	</flags>
-	<flags name="BridgeNeedFlag" type="u32" doc="Flags of BridgeTickHeader.NeedFlags: how the game thread got the decision NeedDecision at tick NeedDecision + d (P.3 C, D373).">
+	<flags name="BridgeNeedFlag" type="u32" doc="Flags of BridgeTickHeader.NeedFlags: how the game thread got the decision NeedDecision at tick NeedDecision + d (P.3 C, DA0373).">
 		<bit name="Waited" index="0" doc="The game thread had to wait for the answer (it was not there when it arrived)." />
 		<bit name="TimedOut" index="1" doc="The wait ended at the time cap without the answer." />
 		<bit name="PauseSeen" index="2" doc="The wait held a pause of the client." />
@@ -184,11 +184,11 @@
 		<field name="Phase" type="u8" enum="BridgePhase" />
 		<field name="Owner" type="u8" enum="BridgeOwner" doc="Effective owner." />
 		<field name="Mode" type="u8" enum="BridgeMode" doc="Effective mode." />
-		<field name="DecisionPeriod" type="u8" doc="Effective N: a published tick every N action ticks (D114)." />
+		<field name="DecisionPeriod" type="u8" doc="Effective N: a published tick every N action ticks (DA0114)." />
 		<field name="Latency" type="u8" doc="Effective d: a decision is applied d action ticks after its decision tick." />
 		<field name="IsClientConnected" type="u8" />
 		<field name="IsSparse" type="u8" doc="Effective sparse mode (Q101): the pipeline runs only on decision ticks. 0 when no client is connected or a tool needs every tick." />
-		<field name="IsPaused" type="u8" doc="Whether the logic ticks are held (D143): frames run without ticks, the Lockstep wait has no cap." />
+		<field name="IsPaused" type="u8" doc="Whether the logic ticks are held (DA0143): frames run without ticks, the Lockstep wait has no cap." />
 		<field name="MatchId" type="u32" doc="Engine starts since Artemis loaded. Changes with every match." />
 		<field name="ActionTick" type="u64" doc="Last action tick applied by the engine (the clock of the bridge)." />
 		<field name="Scale" type="f32" doc="Requested time scale in effect (0 = the engine default)." />
@@ -205,7 +205,7 @@
 		<field name="FlattenNs" type="u64" doc="Total time spent flattening and publishing ticks (PublishedTicks of them)." />
 		<field name="FlattenMaxNs" type="u64" doc="Longest flatten and publish of one tick." />
 		<field name="PausedFrames" type="u64" doc="Game frames that ran without ticks because of a pause." />
-		<field name="EndRoundSequence" type="u32" doc="Last RequestEndRound seen (D144). Seen is not done: dropped without Python owning the instance or a match running. The proof is the RoundEnd or GameOver event." />
+		<field name="EndRoundSequence" type="u32" doc="Last RequestEndRound seen (DA0144). Seen is not done: dropped without Python owning the instance or a match running. The proof is the RoundEnd or GameOver event." />
 		<field name="ActivePreset" type="u8" count="PresetNameSize" doc="Name of the active gametype preset, zero filled. Empty when none." />
 		<field name="ActiveMap" type="u8" count="MapNameSize" doc="Name of the active map variant (a recorded match configuration), zero filled. Empty when none." />
 		<field name="ActiveRoster" type="BridgeRoster" doc="Bot roster of the active setup. Valid when ActiveHasRoster is 1." />
@@ -223,17 +223,17 @@
 		<field name="RequestPeriod" type="u8" doc="N wanted, 1 to 60 (0 = keep)." />
 		<field name="RequestLatency" type="u8" doc="d wanted, 1 to N (0 = keep)." />
 		<field name="RequestScale" type="f32" doc="Time scale wanted while Python owns the instance (0 = the engine default)." />
-		<field name="RequestPause" type="u8" doc="1 holds the logic ticks while Python owns the instance (D143). Set it before a long step." />
+		<field name="RequestPause" type="u8" doc="1 holds the logic ticks while Python owns the instance (DA0143). Set it before a long step." />
 		<field name="RequestSparse" type="u8" doc="1 asks for the pipeline only on decision ticks (Q101). 0 = every tick. IsSparse is the effective one." />
 		<field name="AgentMask" type="u32" doc="Player table indices Python controls, one bit each." />
-		<field name="RequestEndRound" type="u32" doc="Counter: a raise ends the round, as the end_round action of Megalo (D144). Raises before Artemis takes one count as one. Starts from EndRoundSequence." />
+		<field name="RequestEndRound" type="u32" doc="Counter: a raise ends the round, as the end_round action of Megalo (DA0144). Raises before Artemis takes one count as one. Starts from EndRoundSequence." />
 		<field name="RequestSetupFields" type="u8" doc="Bits of the request: SetupPreset, SetupMap, SetupRoster. Written before the counter is raised." />
 		<field name="RequestSetupPreset" type="u8" count="PresetNameSize" doc="Preset wanted, zero filled. Empty with its bit set means the base values." />
 		<field name="RequestSetupMap" type="u8" count="MapNameSize" doc="Map variant wanted (a recorded match configuration), zero filled. Empty with its bit set means the map the match loaded with." />
 		<field name="RequestSetupRoster" type="BridgeRoster" doc="Bot roster wanted." />
 		<field name="RequestSetup" type="u32" doc="Counter: a raise asks for one match setup with the fields of RequestSetupFields (LS.2). Taken only while Python owns the instance and dropped when it loses it. Starts from SetupSequence." />
-		<field name="RequestViewMode" type="u8" doc="How much of the world the agents see: 0 = HumanLike, 1 = Full (the zero is HumanLike). Ignored until F4.8 (D321)." />
-		<field name="RequestTurnLimit" type="f32" doc="Most radians per tick and per axis the look of each agent may ask (D363). What it cuts is lost. 0 = no limit." />
+		<field name="RequestViewMode" type="u8" doc="How much of the world the agents see: 0 = HumanLike, 1 = Full (the zero is HumanLike). Ignored until F4.8 (DA0321)." />
+		<field name="RequestTurnLimit" type="f32" doc="Most radians per tick and per axis the look of each agent may ask (DA0363). What it cuts is lost. 0 = no limit." />
 		<field name="ClientHeartbeat" type="u64" doc="Counter Python raises at least every 500 ms." />
 		<field name="ActionSequence" type="u64" doc="Action tick of the last decision whose actions are complete. Written last." />
 	</struct>
@@ -243,7 +243,7 @@
 		<field name="Client" type="BridgeClientControl" />
 	</struct>
 
-	<struct name="BridgeAgentInput" doc="What an agent decides for a window of d ticks, or what a possessed player did in one (D362, D365). Level and Edge have one bit per control, in the order Jump, Crouch, Fire, Zoom, ZoomIn, ZoomOut, Melee, Ability, ThrowGrenade, Use, SwitchWeapon, SwitchGrenade, Reload (bits 13 to 31 are 0: Artemis drops them). Artemis makes the values sane (Control Client SanitizeAgentInput) and counts the changed ones in RejectedActions.">
+	<struct name="BridgeAgentInput" doc="What an agent decides for a window of d ticks, or what a possessed player did in one (DA0362, DA0365). Level and Edge have one bit per control, in the order Jump, Crouch, Fire, Zoom, ZoomIn, ZoomOut, Melee, Ability, ThrowGrenade, Use, SwitchWeapon, SwitchGrenade, Reload (bits 13 to 31 are 0: Artemis drops them). Artemis makes the values sane (Control Client SanitizeAgentInput) and counts the changed ones in RejectedActions.">
 		<field name="MoveForward" type="f32" doc="-1 to 1, forward is positive. Outside the range it is cut, NaN is 0." />
 		<field name="MoveLeft" type="f32" doc="-1 to 1, left is positive. Outside the range it is cut, NaN is 0." />
 		<field name="YawDelta" type="f32" doc="Radians for the whole window, before the zoom factor and the aim damp of the client. A value that is not finite is 0." />
@@ -259,13 +259,13 @@
 		<field name="ActionTick" type="u64" doc="Action tick of the state of the tick. Answers carry it as DecisionTick." />
 		<field name="Generation" type="u64" doc="Id of the Tick snapshot (not game time)." />
 		<field name="PublishQpc" type="u64" doc="QueryPerformanceCounter when the tick was published." />
-		<field name="CaptureQpc" type="u64" doc="The game thread started to capture this tick (before the clock read and the capture). All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, D373)." />
-		<field name="AiStartQpc" type="u64" doc="The AI thread took this tick out of the tick queue. 0 in a tick that did not go through it. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, D373)." />
-		<field name="AiEndQpc" type="u64" doc="The AI thread queued this tick for the bridge thread. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, D373)." />
-		<field name="FlattenStartQpc" type="u64" doc="The bridge thread took this tick out of its queue, before BeginTick and Flatten. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, D373)." />
+		<field name="CaptureQpc" type="u64" doc="The game thread started to capture this tick (before the clock read and the capture). All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, DA0373)." />
+		<field name="AiStartQpc" type="u64" doc="The AI thread took this tick out of the tick queue. 0 in a tick that did not go through it. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, DA0373)." />
+		<field name="AiEndQpc" type="u64" doc="The AI thread queued this tick for the bridge thread. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, DA0373)." />
+		<field name="FlattenStartQpc" type="u64" doc="The bridge thread took this tick out of its queue, before BeginTick and Flatten. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, DA0373)." />
 		<field name="NeedDecision" type="u64" doc="ActionTick of the last decision the game thread needed in Lockstep up to the capture of this tick, 0 = none yet. Sticky: it repeats in the ticks after it. The game thread needs decision t at the action tick t + d (game thread, Apply)." />
-		<field name="NeedQpc" type="u64" doc="When the game thread arrived, in Apply, at the tick NeedDecision + d. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, D373)." />
-		<field name="NeedEndQpc" type="u64" doc="When the decision NeedDecision was available to the game thread: NeedQpc if the answer was already there (no wait), the end of the wait if it waited, also when the wait was cut. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, D373)." />
+		<field name="NeedQpc" type="u64" doc="When the game thread arrived, in Apply, at the tick NeedDecision + d. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, DA0373)." />
+		<field name="NeedEndQpc" type="u64" doc="When the decision NeedDecision was available to the game thread: NeedQpc if the answer was already there (no wait), the end of the wait if it waited, also when the wait was cut. All the QPC marks of this block are QueryPerformanceCounter, the clock of PublishQpc, and 0 in every .tdump (the dump has no clock) and when they do not apply (P.3 C, DA0373)." />
 		<field name="NeedFlags" type="u32" enum="BridgeNeedFlag" doc="How the wait for NeedDecision went. 0 in every .tdump." />
 		<field name="Flags" type="u32" enum="BridgeTickFlag" />
 		<field name="EventCount" type="u16" doc="Rows of Events in use, oldest first." />
@@ -279,11 +279,11 @@
 		<field name="LiftCount" type="u16" doc="Rows of Lifts in use." />
 		<field name="ViewCount" type="u16" doc="Rows of Views in use: equal to PlayerCount. Row i is the View of Players[i]." />
 		<field name="ViewMask" type="u32" doc="Bit i is 1 when Views[i].Head.IsComputed. i is the row of Players, not the index of the player table, so Python does not translate." />
-		<field name="PossessedPlayer" type="u32" doc="Handle of the bot the user possesses, NoHandle when none (D364). Written by the bridge with the clock fields, read on the game thread together with PossessedInput: a pair of the same moment. NoHandle in every .tdump (the dump has no clock)." />
-		<field name="PossessedInput" type="BridgeAgentInput" doc="What the possessed player did in the last closed window, reduced to an AgentInput (D364). The window closed at the last multiple of d counted from the decision tick: it covers the d action ticks that end just before ActionTick (the last window of a period is shorter when d does not divide N). With N greater than d a client in sparse mode sees only the last window of each period. Zero without a possessed player and in every .tdump. Python reads it and does not use it yet." />
+		<field name="PossessedPlayer" type="u32" doc="Handle of the bot the user possesses, NoHandle when none (DA0364). Written by the bridge with the clock fields, read on the game thread together with PossessedInput: a pair of the same moment. NoHandle in every .tdump (the dump has no clock)." />
+		<field name="PossessedInput" type="BridgeAgentInput" doc="What the possessed player did in the last closed window, reduced to an AgentInput (DA0364). The window closed at the last multiple of d counted from the decision tick: it covers the d action ticks that end just before ActionTick (the last window of a period is shorter when d does not divide N). With N greater than d a client in sparse mode sees only the last window of each period. Zero without a possessed player and in every .tdump. Python reads it and does not use it yet." />
 	</struct>
 
-	<struct name="BridgeMatch" doc="State of the match (Environment Match, D103).">
+	<struct name="BridgeMatch" doc="State of the match (Environment Match, DA0103).">
 		<field name="GameTick" type="u32" doc="Ticks since the start of the match (60 per second). Does not restart between rounds." />
 		<field name="Phase" type="u8" semantic="MatchPhase" doc="InGame from the start of the match until the GameOver event of the engine, Ended from that tick on (not from each round end: see RoundState). Unknown only without the game engine globals." />
 		<field name="RoundState" type="u8" semantic="RoundState" />
@@ -305,7 +305,7 @@
 		<field name="RoundsToWin" type="u8" doc="Rounds a team needs to win the match, as stored." />
 	</struct>
 
-	<struct name="BridgeEvent" doc="One event of the engine (Environment Events, D104). Kind and Key: Semantic.xml (Event, eventkeys).">
+	<struct name="BridgeEvent" doc="One event of the engine (Environment Events, DA0104). Kind and Key: Semantic.xml (Event, eventkeys).">
 		<field name="Sequence" type="u32" doc="From 1 in each match, without gaps. Artemis numbers the events of the log, the ones it generates included." />
 		<field name="EngineSequence" type="u32" doc="Sequence the engine gave the event in its own ring, 0 in the events Artemis generates (flags)." />
 		<field name="GameTick" type="u32" />
@@ -318,11 +318,11 @@
 		<field name="DamageReportingType" type="u8" />
 		<field name="IsHeadshot" type="u8" />
 		<field name="IsStuck" type="u8" />
-		<field name="Position" type="BridgeVec3" doc="World position of the event. Zero until F4.5 (D314-D316)." />
-		<field name="Amount" type="f32" doc="Amount of the event (damage and the like). Zero until F4.5 (D314-D316)." />
+		<field name="Position" type="BridgeVec3" doc="World position of the event. Zero until F4.5 (DA0314-DA0316)." />
+		<field name="Amount" type="f32" doc="Amount of the event (damage and the like). Zero until F4.5 (DA0314-DA0316)." />
 	</struct>
 
-	<struct name="BridgePlayerTraits" doc="Traits the engine applies to a player in this tick (Blam.Layout PlayerTraits, D262): already composed with the carried objective, the powerups and the respawn traits. Multipliers are 1.0 for 100%. A raw index outside its table reads NaN (floats), 0 (bools) or Unknown (enums).">
+	<struct name="BridgePlayerTraits" doc="Traits the engine applies to a player in this tick (Blam.Layout PlayerTraits, DA0262): already composed with the carried objective, the powerups and the respawn traits. Multipliers are 1.0 for 100%. A raw index outside its table reads NaN (floats), 0 (bools) or Unknown (enums).">
 		<field name="DamageResistance" type="f32" doc="Infinity when invulnerable." />
 		<field name="HealthMultiplier" type="f32" />
 		<field name="HealthRegenRate" type="f32" />
@@ -361,7 +361,7 @@
 		<field name="Handle" type="u32" />
 		<field name="BipedHandle" type="u32" doc="Biped of the player, NoHandle before the first spawn (the engine stores 0 there) and while there is none." />
 		<field name="RespawnTicks" type="u32" doc="Ticks left until the player respawns, 0 while alive (player +0x1BC)." />
-		<field name="PowerupTicks" type="u32" doc="Ticks left of the active custom powerup counting this one, 0 when Powerup is None (D263)." />
+		<field name="PowerupTicks" type="u32" doc="Ticks left of the active custom powerup counting this one, 0 when Powerup is None (DA0263)." />
 		<field name="Team" type="u8" semantic="Team" />
 		<field name="LocalIndex" type="u8" doc="Split-screen index, 0xFF when not local." />
 		<field name="Connection" type="u8" semantic="ConnectionState" />
@@ -502,7 +502,7 @@
 		<field name="PlayerRow" type="u8" doc="Row of the player in Players." />
 		<field name="LocalIndex" type="u8" doc="Split-screen user of the player, 0xFF (NotLocal) when it is not a local one." />
 		<field name="BipedHandle" type="u32" doc="Handle of the biped of the player, NoHandle without one." />
-		<field name="Mode" type="u8" enum="BridgeViewMode" doc="Effective mode of the View (D321)." />
+		<field name="Mode" type="u8" enum="BridgeViewMode" doc="Effective mode of the View (DA0321)." />
 		<field name="IsComputed" type="u8" doc="1 when the player is in the AgentSet and the View was computed. A View that is not computed is all zero." />
 		<field name="HasBody" type="u8" />
 		<field name="Team" type="u8" semantic="Team" />
@@ -524,7 +524,7 @@
 	</struct>
 
 	<struct name="BridgeViewSelf" doc="The agent itself: a copy of Players, Entities and Weapons, with the eye and the angles of the aim (Views ViewSelf). World space and world units.">
-		<field name="Eye" type="BridgeVec3" doc="Eye of the agent (D309), zero when the biped has no tag." />
+		<field name="Eye" type="BridgeVec3" doc="Eye of the agent (DA0309), zero when the biped has no tag." />
 		<field name="Feet" type="BridgeVec3" />
 		<field name="FrameYaw" type="f32" doc="Heading of Body.Aim, radians." />
 		<field name="AimPitch" type="f32" doc="Pitch of Body.Aim, radians." />
@@ -553,7 +553,7 @@
 		<field name="Weapons" type="BridgeViewWeapon" count="ViewWeaponSlots" doc="The primary and the secondary weapon." />
 	</struct>
 
-	<struct name="BridgeViewInteraction" doc="The object the engine would have the agent use, from the action the simulation applied to it (Views ViewInteraction, D371). None / 0xFF / 0xFFFFFFFF without selection.">
+	<struct name="BridgeViewInteraction" doc="The object the engine would have the agent use, from the action the simulation applied to it (Views ViewInteraction, DA0371). None / 0xFF / 0xFFFFFFFF without selection.">
 		<field name="Kind" type="u8" enum="BridgeInteractionKind" />
 		<field name="Detail" type="u8" doc="Depends on the kind: a seat for EnterVehicle and Hijack, 1 grab or 2 change for GrabWeapon, 0xFF none (InteractionDetail)." />
 		<field name="TargetHandle" type="u32" doc="NoHandle (0xFFFFFFFF) without selection." />
@@ -632,7 +632,7 @@
 		<field name="AgeTicks" type="u32" />
 	</struct>
 
-	<struct name="BridgeView" doc="Everything one agent can know in one tick (Views View, F4 D307-D321): a copy, never a computation. World space and world units.">
+	<struct name="BridgeView" doc="Everything one agent can know in one tick (Views View, F4 DA0307-DA0321): a copy, never a computation. World space and world units.">
 		<field name="Head" type="BridgeViewHead" />
 		<field name="Self" type="BridgeViewSelf" />
 		<field name="Interaction" type="BridgeViewInteraction" />
@@ -661,12 +661,12 @@
 		<field name="Projectiles" type="BridgeProjectile" count="MaxProjectiles" doc="Live projectiles, sorted by Handle." />
 		<field name="Explosives" type="BridgeExplosive" count="MaxExplosives" doc="Live explosives, sorted by Handle." />
 		<field name="Lifts" type="BridgeLift" count="MaxLifts" doc="Live lifts, sorted by Handle." />
-		<field name="Views" type="BridgeView" count="MaxPlayers" doc="One per row of Players, same order (F4, D307). Rows from PlayerCount on are zero." />
+		<field name="Views" type="BridgeView" count="MaxPlayers" doc="One per row of Players, same order (F4, DA0307). Rows from PlayerCount on are zero." />
 		<field name="SequenceEnd" type="u64" />
 	</struct>
 
-	<struct name="BridgeAction" doc="Action of one player for one decision, written by Python (D109, D365). Artemis plays the input through its own client during the d ticks of the window.">
-		<field name="PlayerHandle" type="u32" doc="Full handle of the player of the slot (D40). Another handle drops the action." />
+	<struct name="BridgeAction" doc="Action of one player for one decision, written by Python (DA0109, DA0365). Artemis plays the input through its own client during the d ticks of the window.">
+		<field name="PlayerHandle" type="u32" doc="Full handle of the player of the slot (DA0040). Another handle drops the action." />
 		<field name="DecisionTick" type="u64" doc="ActionTick of the tick this action answers. Written 0 first, then the fields, then the tick." />
 		<field name="Input" type="BridgeAgentInput" />
 	</struct>

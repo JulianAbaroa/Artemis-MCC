@@ -15,7 +15,7 @@ namespace
 
 export namespace DevTools::Viewer::Collidable::State
 {
-    // Holds the last scenes the viewer draws and selects from: the collidables with the Tick they belong to, keyed by the game tick (D294).
+    // Holds the last scenes the viewer draws and selects from: the collidables with the Tick they belong to, keyed by the game tick (DA0294).
     // note: Published by the CollidableSceneService on the AI thread and emptied on map cleanup (game thread). Read by the render thread, which
     // draws the scene of the tick the game drew (the history) and may wait a few ms for it (WaitForKey, never while the AI thread needs a lock
     // to publish: the store mutex is only held to copy a pointer).

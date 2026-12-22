@@ -12,7 +12,7 @@ import std;
 
 export namespace Perception::Details::System
 {
-    // Builds the VitalityDetails: the vitality of every damage section of the objects with HasVitality (D84, D87).
+    // Builds the VitalityDetails: the vitality of every damage section of the objects with HasVitality (DA0084, DA0087).
     // note: Runs before Entities, which takes the lifecycle from it.
     class VitalityDetailsService
     {

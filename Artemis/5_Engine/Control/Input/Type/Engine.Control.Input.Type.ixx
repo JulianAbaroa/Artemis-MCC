@@ -175,7 +175,7 @@ export namespace Engine::Control::Input::Type
     // Desired yaw and pitch of a control block (2 floats, radians), as the frame input left them.
     inline constexpr std::uintptr_t k_ControlFacingOffset{ 0x94 };
 
-    // Fields the shadow check compares (D122): what Artemis would send as the client of a local player against what the engine built.
+    // Fields the shadow check compares (DA0122): what Artemis would send as the client of a local player against what the engine built.
     enum class ShadowField : std::uint8_t
     {
         // Interaction records (+0x54), byte for byte.
@@ -191,7 +191,7 @@ export namespace Engine::Control::Input::Type
         // Zoom level asked for (+0x4A) when it differs from the current one and is not "no zoom".
         Zoom,
 
-        // Client oracle (VW.9c.1, D356): calls of the engine client compared with the pure client, by output field. Checked counts the
+        // Client oracle (VW.9c.1, DA0356): calls of the engine client compared with the pure client, by output field. Checked counts the
         // calls compared, Mismatched the calls where the field differs. The bits and values go to the log and the oracle file.
         ClientMove,
         ClientLook,
@@ -267,7 +267,7 @@ export namespace Engine::Control::Input::Type
     // Mismatches of each field the shadow check logs. The rest are only counted.
     inline constexpr std::uint64_t k_ShadowLogLimit{ 20 };
 
-    // What the shadow check remembers of one local player between ticks (D122).
+    // What the shadow check remembers of one local player between ticks (DA0122).
     struct ShadowPlayer
     {
         // Ticks each hold lane has been down, and whether it was seen up since the check started (else its count is unknown).
@@ -306,7 +306,7 @@ export namespace Engine::Control::Input::Type
     };
 
     // Player control of a local player (haloreach.dll rva 0x5df80): reads the event table of the input user and fills the output (0x60
-    // bytes the caller clears) and the client block. The client oracle hooks it (VW.9c.1, D356).
+    // bytes the caller clears) and the client block. The client oracle hooks it (VW.9c.1, DA0356).
     // note: The two floats are the seconds of the tick (xmm2) and a value the caller passes along (xmm3). The table pointer is written
     // through the fifth argument.
     using PlayerControlFunction = auto(__fastcall*)(std::int32_t inputUser, std::uint32_t localIndex, float deltaTime, float unused,
@@ -475,7 +475,7 @@ export namespace Engine::Control::Input::Type
         }
     };
 
-    // What the Viewer panel shows of the possession of a bot (VW.9c.2 B, D352): a counter, nothing is compared (the oracle compares the
+    // What the Viewer panel shows of the possession of a bot (VW.9c.2 B, DA0352): a counter, nothing is compared (the oracle compares the
     // local player). Written by the game thread, read by the UI.
     struct PossessStatus
     {
@@ -494,25 +494,25 @@ export namespace Engine::Control::Input::Type
         bool IsUnitMissing{ false };
     };
 
-    // The input user whose table and settings drive the possessed bot, and the local player the possession leaves still (VW.9c.2 B, D353, D359).
+    // The input user whose table and settings drive the possessed bot, and the local player the possession leaves still (VW.9c.2 B, DA0353, DA0359).
     inline constexpr std::int32_t k_PossessInputUser{ 0 };
 
     // A possess request older than this is no request. The Viewer asks at every Present, so an older one means nobody asks any more (the Viewer was
     // turned off, a stalled Present, a map load) and the bot must be given back.
     inline constexpr std::chrono::milliseconds k_PossessRequestMaxAge{ 100 };
 
-    // Ticks a possessed bot may go without a new frame of the client before it gets a neutral action and forgets its held state (D360). Two ticks at
+    // Ticks a possessed bot may go without a new frame of the client before it gets a neutral action and forgets its held state (DA0360). Two ticks at
     // x1.0 are about 66 ms: a frame that did not run (table not in the mouse state, no settings, input user 0 unmapped) must not repeat its last output.
     inline constexpr std::uint32_t k_PossessMaxStaleTicks{ 2 };
 
-    // The bot a possession request resolved to (VW.9c.2 B, D352): its player index and the handle the Viewer asked for.
+    // The bot a possession request resolved to (VW.9c.2 B, DA0352): its player index and the handle the Viewer asked for.
     struct PossessTarget
     {
         std::size_t Player{ 0 };
         std::uint32_t Handle{ 0xFFFFFFFF };
     };
 
-    // What the client keeps for a player it drives between steps (VW.9c.2 B, VW.9c.3 C, D350, D360): its own client state, never the control block of
+    // What the client keeps for a player it drives between steps (VW.9c.2 B, VW.9c.3 C, DA0350, DA0360): its own client state, never the control block of
     // a local player. The possessed bot gets a step per FRAME (the 0x5df80 hook) and the ticks only copy what it accumulated, like 0x628b0 copies the
     // block. An agent (AgentClient) gets one step per TICK and takes it at once.
     struct ClientDriven
@@ -542,7 +542,7 @@ export namespace Engine::Control::Input::Type
         ::Control::Client::Type::ClientOutput Pending{};
     };
 
-    // What an agent decided for a window of ticks, as the PlayerActionStore holds it until the tick takes it (VW.9c.3 C, D362, D363).
+    // What an agent decided for a window of ticks, as the PlayerActionStore holds it until the tick takes it (VW.9c.3 C, DA0362, DA0363).
     struct AgentDelivery
     {
         // Handle of the player it was given to (with the salt). The tick drops the delivery when the player in that index has another handle.
@@ -578,7 +578,7 @@ export namespace Engine::Control::Input::Type
         // Whether the WARNING for Unsupported or UnknownRead was logged for this agent.
         bool IsWarned{ false };
 
-        // Unit the agent had when a possession suspended it (D367). The first frame after it keeps the held controls of the synthesizer when the unit is the
+        // Unit the agent had when a possession suspended it (DA0367). The first frame after it keeps the held controls of the synthesizer when the unit is the
         // same one, so a control held through the possession is not pressed again.
         std::uint32_t ResumedUnit{ k_NoHandle };
     };
@@ -589,7 +589,7 @@ export namespace Engine::Control::Input::Type
         // The player plays it through the client.
         Run = 0,
 
-        // The player is possessed: it plays nothing and keeps the last window it saw, so the end of the possession goes on in repetition (D367).
+        // The player is possessed: it plays nothing and keeps the last window it saw, so the end of the possession goes on in repetition (DA0367).
         Suspend,
 
         // The player in that index is another one: the delivery is dropped.

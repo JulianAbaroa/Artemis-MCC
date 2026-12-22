@@ -543,7 +543,7 @@ namespace
     }
 }
 
-// The imitation of the possessed bot (VW.9c.3 D, D364): the frames of each window are reduced to one AgentInput, kept as the last window.
+// The imitation of the possessed bot (VW.9c.3 D, DA0364): the frames of each window are reduced to one AgentInput, kept as the last window.
 TEST(PossessionWindowTests, EachControlInEachOfTheFourStatesComesOutAsTheStatesOfTheAgentInput)
 {
     for (std::uint32_t control{ 0 }; control < k_AgentControlCount; ++control)

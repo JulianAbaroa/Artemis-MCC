@@ -6,7 +6,7 @@ import std;
 
 export namespace Engine::Render::DrawCapture::System
 {
-    // TEMPORAL RE-G2c (D424, A23 sec. 6): the model layout the engine path checks a template against (its node and mesh counts). Everything here is pure except
+    // TEMPORAL RE-G2c (DA0424, A23 sec. 6): the model layout the engine path checks a template against (its node and mesh counts). Everything here is pure except
     // ReadModeLayout, which only reads memory through the functions it is given.
 
     // return: The palette lists of a model: the list of node 0 alone first, then, with node maps, the map of each mesh that has one, and without them, for each

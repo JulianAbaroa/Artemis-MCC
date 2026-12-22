@@ -35,7 +35,7 @@ export namespace Common::Engine::Type
     // Local players (split-screen) the engine supports.
     inline constexpr std::size_t k_MaxLocalUsers{ 4 };
 
-    // The local player the Viewer shows when it follows nobody, the one whose interaction the Tick carries and who always gets a View (D307).
+    // The local player the Viewer shows when it follows nobody, the one whose interaction the Tick carries and who always gets a View (DA0307).
     // note: One agent of the process until every local player gets its own.
     inline constexpr std::uint8_t k_PrimaryLocalUser{ 0 };
 
@@ -46,6 +46,6 @@ export namespace Common::Engine::Type
     // Characters of a gamertag, terminator included.
     inline constexpr std::size_t k_GamerTagLength{ 16 };
 
-    // Logic ticks per second of the engine at x1 (fixed step of 1/60 s, D105).
+    // Logic ticks per second of the engine at x1 (fixed step of 1/60 s, DA0105).
     inline constexpr float k_TicksPerSecond{ 60.0f };
 }

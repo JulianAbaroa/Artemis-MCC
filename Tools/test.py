@@ -9,7 +9,7 @@ JSON output and prints a compact summary: how many passed, failed (file:line and
     python Tools/test.py --filter "Suite.*"           Passed to the exe as --gtest_filter.
     python Tools/test.py --disabled --filter "DISABLED_Suite.*"   Also runs the DISABLED_ tests (--gtest_also_run_disabled_tests).
     python Tools/test.py --wait ID                    Keep waiting for a build that outlived --timeout (the id is printed).
-    python Tools/test.py --python                     pytest of Tools/Tests (D173) in the shell where this runs, no watcher. Not
+    python Tools/test.py --python                     pytest of Tools/Tests (DA0173) in the shell where this runs, no watcher. Not
                                                       combined with --project/--exe/--config. Needs pytest: pip install --user pytest.
 
     -n N   cap on lines printed (default 40; 0 = no cap)

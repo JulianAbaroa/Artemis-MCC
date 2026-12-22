@@ -324,7 +324,7 @@ namespace DevTools::Workbench::TickDump::System
         const bool isSnapshotWritten{ m_TickDumpUIStore.IsSnapshotWritten() };
         if (!file.is_open() || (isSnapshotWritten && !snapshotFile.is_open()) || entry.Tick == nullptr || entry.Snapshot == nullptr) return;
 
-        // The offline test replays from an empty History, so a recording armed for the next load starts exactly there (D208).
+        // The offline test replays from an empty History, so a recording armed for the next load starts exactly there (DA0208).
         if (m_TickDumpUIStore.IsWaitingForLoad())
         {
             if (!entry.IsFirstAfterLoad) return;

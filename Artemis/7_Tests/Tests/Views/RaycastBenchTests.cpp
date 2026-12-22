@@ -19,7 +19,7 @@ import Tests.Support.Pipeline;
 import Tests.Support.ViewProbe;
 import std;
 
-// Offline bench of the rays of Views (D273, F3.B): what each part of the rays of the Self of before cost for one agent, and what it would cost
+// Offline bench of the rays of Views (DA0273, F3.B): what each part of the rays of the Self of before cost for one agent, and what it would cost
 // for 16 agents with a cache of their own, with one cache shared by all and with the static world only. The films are the golden
 // recordings of Ignore/Regresion, replayed once through the pipeline. Nothing here changes the Tick. The tests are DISABLED_: run them
 // with tools/test.py --disabled --filter "DISABLED_RaycastBench.CtfD".
@@ -87,7 +87,7 @@ namespace
     constexpr std::size_t k_Agents{ 16 };
     // Rays of one agent: the aim ray and the perception rays.
     constexpr std::size_t k_RaysPerAgent{ 1 + k_PerceptionRayCount };
-    // A tick of decision costs this many ticks of the pipeline (D273): the report divides the ms per tick by it.
+    // A tick of decision costs this many ticks of the pipeline (DA0273): the report divides the ms per tick by it.
     constexpr double k_DecisionEvery{ 4.0 };
     // A sample of the past positions of Self is kept every this many records.
     constexpr std::size_t k_HistoryEvery{ 60 };
@@ -95,7 +95,7 @@ namespace
     // The 16 agent metrics (M4, M5) run every K records, M0 and M1 run at every record. K = 30 on ctf_d, to stay under 150 s.
     constexpr std::size_t k_EveryRecords{ 30 };
 
-    // The shared scene is armed every this many records: a decision every 4 ticks (D273).
+    // The shared scene is armed every this many records: a decision every 4 ticks (DA0273).
     constexpr std::size_t k_SceneEvery{ 4 };
 
     // Where and where to one agent looks from.
@@ -901,7 +901,7 @@ namespace
             return std::format("M6 rule of the design (2.4): mean TOTAL per decision {:.3f} ms against {:.1f} ms: {}.", mean, limit, mean <= limit ? "wire RS.2" : "RK.2 first");
         }
 
-        // return: The rule of the design (2.4) applied to the mean of the real ViewsService::Update of 16 agents (the limit D322 puts on the TOTAL).
+        // return: The rule of the design (2.4) applied to the mean of the real ViewsService::Update of 16 agents (the limit DA0322 puts on the TOTAL).
         auto RealVerdictLine(std::string_view name) const -> std::string
         {
             const double limit{ name == "alien8v8" ? 2.9 : 2.2 };
@@ -1636,14 +1636,14 @@ namespace
         double m_Sink{};
     };
 
-    // One rule of the sweep: when the fixed tree (D301) and the mobile tree (D302) are built again.
+    // One rule of the sweep: when the fixed tree (DA0301) and the mobile tree (DA0302) are built again.
     struct SweepRule
     {
         FixedRebuildRule Fixed{};
         MobileRebuildRule Mobile{};
     };
 
-    // Several rules for the rebuild of the fixed tree (D301) run side by side over the same film, each with its own scene and cache, the
+    // Several rules for the rebuild of the fixed tree (DA0301) run side by side over the same film, each with its own scene and cache, the
     // way Self runs them: a gather at every record, the arming, and the 15 rays of Self. Only the scene part of Update is timed.
     class RuleSweep
     {
@@ -1851,7 +1851,7 @@ TEST(DISABLED_RaycastBench, CtfC)
     RunBench("ctf_c", "ctf_c");
 }
 
-// Forge World with about 650 pieces (D300). The film is in BenchFilms so the replay tests do not walk it.
+// Forge World with about 650 pieces (DA0300). The film is in BenchFilms so the replay tests do not walk it.
 TEST(DISABLED_RaycastBench, Forge650)
 {
     RunBench("BenchFilms/forge650", "forge650");
@@ -1863,7 +1863,7 @@ TEST(DISABLED_RaycastBench, Alien8v8)
     RunBench("BenchFilms/alien8v8", "alien8v8");
 }
 
-// The rules of the rebuild of the fixed tree side by side (D301). The rules are in build/bench/rs1c_sweep.txt, one "N T" per line.
+// The rules of the rebuild of the fixed tree side by side (DA0301). The rules are in build/bench/rs1c_sweep.txt, one "N T" per line.
 TEST(DISABLED_RaycastBench, SweepForge650)
 {
     RunSweep("BenchFilms/forge650", "forge650");

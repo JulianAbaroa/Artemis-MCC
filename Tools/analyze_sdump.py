@@ -1,6 +1,6 @@
 """
 analyze_sdump.py
-Reverse engineering over a .sdump (Snapshot recording, D202, D249): which bytes of a region change, when, and how, lined up with the
+Reverse engineering over a .sdump (Snapshot recording, DA0202, DA0249): which bytes of a region change, when, and how, lined up with the
 events of the engine ring. The first run parses the file once into a cache next to it (<file>.cache.npz); later runs read the cache.
 Ticks are the engine clock (time globals +0xC).
 
@@ -22,7 +22,7 @@ Ticks are the engine clock (time globals +0xC).
 
 REGION is a name or index: PlayerArray PlayerMapping Interaction TimeGlobals GameEngineGlobals EventGlobals Placements GameGlobals
 (short: gee = GameEngineGlobals, gg = GameGlobals, ev = EventGlobals, time = TimeGlobals, players = PlayerArray,
-megalo = MegaloObjects: 0x200 elements of 0x94, D250).
+megalo = MegaloObjects: 0x200 elements of 0x94, DA0250).
 """
 import argparse, os, struct, sys
 try:

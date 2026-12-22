@@ -35,7 +35,7 @@ export namespace Engine::Base::Puppet::Type
         Drop
     };
 
-    // From an object to the tag of its render model (RE-G2c, D424): the datum starts with the tag of its definition, the definition of
+    // From an object to the tag of its render model (RE-G2c, DA0424): the datum starts with the tag of its definition, the definition of
     // every object type has its model (hlmt) reference at 0x64 and the model its render model (mode) reference at 0. A tag reference keeps
     // the tag at 0xC.
     inline constexpr std::uintptr_t k_DefinitionModelOffset{ 0x64 };

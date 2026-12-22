@@ -6,7 +6,7 @@ import Blam.Layout.Snapshot.Type;
 import Blam.Layout.Snapshot.System;
 import std;
 
-// The .sdump codec of Blam.Layout (M5c, D202, D203): a Snapshot written as a delta of bytes and read back identical, in memory.
+// The .sdump codec of Blam.Layout (M5c, DA0202, DA0203): a Snapshot written as a delta of bytes and read back identical, in memory.
 
 namespace
 {
@@ -211,7 +211,7 @@ TEST_F(SnapshotRecordTests, RoundTripFull)
     EXPECT_EQ(record.Record.LoadInfo->MapFileName, info.MapFileName);
 }
 
-// D371: the region PlayerActions is written and read like any other, and a delta of it between two records is exact.
+// DA0371: the region PlayerActions is written and read like any other, and a delta of it between two records is exact.
 TEST_F(SnapshotRecordTests, WritesPlayerActions)
 {
     Snapshot first{};
@@ -241,7 +241,7 @@ TEST_F(SnapshotRecordTests, WritesPlayerActions)
     EXPECT_TRUE(SameSnapshot(second, *b.Record.Snapshot));
 }
 
-// D371: the nine golden films were recorded with version 3 (nine regions, a header of 160 bytes): they are still read, and the
+// DA0371: the nine golden films were recorded with version 3 (nine regions, a header of 160 bytes): they are still read, and the
 // region PlayerActions is empty in every record.
 TEST_F(SnapshotRecordTests, ReadsNineRegionFiles)
 {

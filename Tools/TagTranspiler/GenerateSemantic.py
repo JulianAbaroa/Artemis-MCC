@@ -12,13 +12,13 @@ Writes the primary module in Artemis/1_Shared/Common/Semantic/ and the partition
     SemanticEnum.ixx           :Enum     Group, Function, Lifecycle, Binding, Physics, Relation, Event, Capability
     SemanticSubtype.ixx        :Subtype  one enum per function with subtypes (Subtype::<Function>)
     SemanticCatalog.ixx        :Catalog  labels of the catalog (confidence high, medium or low), sorted by group and name
-    SemanticEventKey.ixx       :EventKey keys of the event ring of the engine and their kind (D104, Q85)
+    SemanticEventKey.ixx       :EventKey keys of the event ring of the engine and their kind (DA0104, Q85)
 
 Fails (nothing written) when the catalog uses a function or a subtype that Semantic.xml
 does not declare, or when Semantic.xml repeats an id. Ids are stable: only append.
 Also writes Agent/artemis/semantic.py: the same ids for Python (IntEnum per enum, IntFlag Capability, SUBTYPES per function,
 EVENT_KEYS and event_kind for the event keys),
-so the fields of the bridge that hold ids (Agent/artemis/bridge_layout.py SEMANTIC_FIELDS) can be named (D135).
+so the fields of the bridge that hold ids (Agent/artemis/bridge_layout.py SEMANTIC_FIELDS) can be named (DA0135).
 """
 import argparse, os, sys
 import xml.etree.ElementTree as ET
@@ -227,7 +227,7 @@ def GenerateCatalog(labels) -> list:
 def GenerateEventKey(statCategory, keys) -> list:
     L = [HEADER, "export module Common.Semantic.Type:EventKey;", "", "import :Enum;", "import std;", "",
          "export namespace Common::Semantic::Type::EventKey", "{",
-         "    // One key of the event ring of the engine (D104) and the kind of event it is.",
+         "    // One key of the event ring of the engine (DA0104) and the kind of event it is.",
          "    struct EventKeyLabel", "    {", "        std::uint32_t Key{};", "        std::string_view Name{};", "        Event Kind{};", "    };", "",
          "    // Category (key >> 16) of the statistics keys. Unlisted keys of it are Stat, the rest Medal.",
          f"    inline constexpr std::uint32_t k_StatCategory{{ 0x{statCategory:02X} }};", "",
@@ -265,7 +265,7 @@ def GeneratePython(enums, functions, flags, statCategory, keys) -> list:
         if f["subtypes"]:
             L.append(f"    Function.{f['name']}: {{" + ", ".join(f"{i}: {n!r}" for n, i in f["subtypes"]) + "},")
     L.append("}")
-    L += ["", "", "# Keys of the event ring of the engine (D104): key -> (name, kind).", "EVENT_KEYS = {"]
+    L += ["", "", "# Keys of the event ring of the engine (DA0104): key -> (name, kind).", "EVENT_KEYS = {"]
     L += [f"    0x{v:06X}: ({n!r}, Event.{k})," for v, n, k in keys]
     L += ["}", f"STAT_CATEGORY = 0x{statCategory:02X}", "", "",
           "def event_kind(key: int) -> Event:",

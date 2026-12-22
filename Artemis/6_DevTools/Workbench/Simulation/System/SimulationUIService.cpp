@@ -488,7 +488,7 @@ namespace DevTools::Workbench::Simulation::System
     {
         // Record: type a name, arm it and start a custom game from the MCC lobby, and its configuration is saved to the MatchConfigs
         // folder of the storage folder. Use: pick a recorded one, then start any custom game from the lobby or press Launch now. That
-        // start plays the base map, map variant and game variant of the picked one, for one start only (D123).
+        // start plays the base map, map variant and game variant of the picked one, for one start only (DA0123).
         this->DrawMatchState();
         ImGui::SeparatorText("Recorded configurations");
 
@@ -1130,7 +1130,7 @@ namespace DevTools::Workbench::Simulation::System
     auto SimulationUIService::DrawPlayerActions() -> void
     {
         // Command of a local player for the latest tick, as the simulation applies it. Press Clear, then a control in the game: yellow
-        // bits and red bytes changed at some tick since the clear, so presses of a single tick are not missed (A9 M4, D109).
+        // bits and red bytes changed at some tick since the clear, so presses of a single tick are not missed (A9 M4, DA0109).
         int localPlayer{ static_cast<int>(m_SimulationUIStore.GetActionLocalPlayer()) + 1 };
         ImGui::SetNextItemWidth(120.0f);
         if (ImGui::SliderInt("Local player", &localPlayer, 1, static_cast<int>(k_MaxLocalUsers)))
@@ -1443,7 +1443,7 @@ namespace DevTools::Workbench::Simulation::System
 
     auto SimulationUIService::DrawShadow() -> void
     {
-        // For every local player without an override, compares what Artemis would send as its client with what the engine built (D122).
+        // For every local player without an override, compares what Artemis would send as its client with what the engine built (DA0122).
         // Play normally: switch weapons and grenades, zoom, hold buttons, walk over objects.
         bool isEnabled{ m_PlayerActionStore.IsShadowEnabled() };
         if (ImGui::Checkbox("Enabled", &isEnabled)) m_PlayerActionStore.SetShadowEnabled(isEnabled);

@@ -14,7 +14,7 @@ namespace
 
 export namespace Engine::Base::Pov::System
 {
-    // Decides what to pass to the engine function that assigns the view of user 0 (VW.9a, D340).
+    // Decides what to pass to the engine function that assigns the view of user 0 (VW.9a, DA0340).
     // param requested: The player asked for, none when there is no request.
     // param engineCurrent: The player the view of user 0 shows now.
     // param local: The player of input user 0, 0xFFFFFFFF when there is none.
@@ -36,7 +36,7 @@ export namespace Engine::Base::Pov::System
     // is the local player). A call that set another player makes it the service's. Otherwise it is unchanged.
     auto NextAssigned(std::uint32_t previous, std::optional<std::uint32_t> assignedNow, std::uint32_t engineCurrent, std::uint32_t local) -> std::uint32_t;
 
-    // Decides whether the loadout of a watched player must be acknowledged (VW.9a.x, D345).
+    // Decides whether the loadout of a watched player must be acknowledged (VW.9a.x, DA0345).
     // param playerHandle: The player the view of user 0 shows, 0xFFFFFFFF when there is none.
     // param controllerPlayers: The player of each controller (0xFFFFFFFF for an empty one).
     // param chosen: The loadout the player chose (byte +0x3E0 of his datum).
@@ -50,7 +50,7 @@ export namespace Engine::Base::Pov::System
     // return: Whether the status says the view of user 0 shows a requested player that is not the local one.
     auto IsPovOnOtherPlayer(const Engine::Base::Pov::Type::PovStatus& status) -> bool;
 
-    // Makes the view of user 0 show the player the Viewer asks for (VW.9a, D340), with the function of the engine the theater uses, and puts it back
+    // Makes the view of user 0 show the player the Viewer asks for (VW.9a, DA0340), with the function of the engine the theater uses, and puts it back
     // on the local player when the request ends.
     // note: Game thread only: it calls an engine function. The engine reassigns the view by itself (map load, players that join or leave), so
     // Update compares at every call and assigns only when the view differs.

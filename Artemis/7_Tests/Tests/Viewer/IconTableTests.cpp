@@ -5,7 +5,7 @@ import DevTools.Viewer.Format.System;
 import DevTools.Viewer.Geometry.Type;
 import std;
 
-// The generated table of the icons of the Viewer (ICN.1, D412): what GenerateIcons.py writes from Data/Icons.
+// The generated table of the icons of the Viewer (ICN.1, DA0412): what GenerateIcons.py writes from Data/Icons.
 
 namespace
 {
@@ -105,7 +105,7 @@ TEST(IconTableTests, TheStationIconHasAHoleContourAndTheShieldHasTwoSolidOnes)
     EXPECT_EQ(IconOf(IconId::Health).Contours.size(), 1u);
 }
 
-// The one table of kind to icon (ICN.1, D412).
+// The one table of kind to icon (ICN.1, DA0412).
 
 TEST(IconTableTests, EveryInteractionKindButNoneHasAnIcon)
 {

@@ -154,7 +154,7 @@ namespace
         return k_ViewAimHit;
     }
 
-    // Appends the rays of the body (D403): thin faint lines for the 8 horizontal ones with a point or a ring at their tip, the polygon of free space that
+    // Appends the rays of the body (DA0403): thin faint lines for the 8 horizontal ones with a point or a ring at their tip, the polygon of free space that
     // joins the tips, the tip of the 4 diagonals down, and for the ray down and the ray up only a cross where they hit (nothing when they miss).
     auto AppendNavigation(std::array<VertexBatch, BatchCount>& batches, const std::vector<RaycastHit>& hits, const Vec3& originOffset) -> void
     {

@@ -30,7 +30,7 @@ export namespace Engine::Base::Memory::State
         // Marks the pose inactive.
         auto Clear() -> void;
 
-        // param maxAge: A pose published longer ago than this is taken as none. The stalls of the readers do not count (D379).
+        // param maxAge: A pose published longer ago than this is taken as none. The stalls of the readers do not count (DA0379).
         // return: The pose, or nothing when it is inactive or older than maxAge.
         // note: Wait free and without allocations, for the game thread.
         auto Read(std::chrono::nanoseconds maxAge) const -> std::optional<CameraOverride>;

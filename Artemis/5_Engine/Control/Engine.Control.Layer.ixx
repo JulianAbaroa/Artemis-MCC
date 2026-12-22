@@ -13,7 +13,7 @@ export namespace Engine::Control
 {
     // The control of the engine: the virtual input, the actions of the players and the bots.
     // note: Owner only: it has no callbacks and installs nothing. The one that composes it connects the action source of
-    // PlayerActionDetour (D243), the lifecycle, and installs the hooks.
+    // PlayerActionDetour (DA0243), the lifecycle, and installs the hooks.
     class Layer
     {
     private:

@@ -23,7 +23,7 @@ export namespace Blam::Layout::Object::Type::Proj::Structure
         std::uint8_t  _gap_0x10[0x4];
         std::uint32_t Unknown1bc;  // 0x14  uint32. | R5 W0 SHARED R:FUN_180781484,FUN_180781920
         std::uint32_t Unknown1c0;  // 0x18  uint32. | R2 W2 src=INDIRECT, [param_2+0x34] W:proj_init,FUN_1804f2d00
-        std::uint32_t ShooterRootHandle;  // 0x1C  uint32. | Root of the parent chain of the object that created the projectile (proj_init: FUN_180473dc0 of placement +0x60). The shooter biped on foot, the root vehicle when seated (Wraith mortar: the Wraith). Ignored by the projectile ray (A13, D99). NOT the owner: use obje 0xF0/0xF4 (A3, 2026-10-16). Old name: Projectile.OwnerBipedHandle.
+        std::uint32_t ShooterRootHandle;  // 0x1C  uint32. | Root of the parent chain of the object that created the projectile (proj_init: FUN_180473dc0 of placement +0x60). The shooter biped on foot, the root vehicle when seated (Wraith mortar: the Wraith). Ignored by the projectile ray (A13, DA0099). NOT the owner: use obje 0xF0/0xF4 (A3, 2026-10-16). Old name: Projectile.OwnerBipedHandle.
         std::uint32_t LastHitObjectHandle;  // 0x20  uint32. | Object the projectile last hit and went through or bounced off (FUN_1804f2d00, collision type 4), ignored by the next ray (A13). Init -1 in proj_init. -1 in every capture of A3 (frag, stuck plasma, mortar, stuck needles).
         std::uint16_t Unknown1cc;  // 0x24  uint16. | R4 W1 init=0x0 W:proj_init
         std::uint16_t Unknown1ce;  // 0x26  uint16. | R0 W1 init=0x0 W:proj_init

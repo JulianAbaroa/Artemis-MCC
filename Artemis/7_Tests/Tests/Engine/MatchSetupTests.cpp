@@ -21,7 +21,7 @@ import Blam.Layout.Object.Type;
 import Tests.Support.Log;
 import std;
 
-// MatchSetupStore and MatchSetupService (LS.2, D286): the preset, the map variant and the bots of a match in one request. The store is
+// MatchSetupStore and MatchSetupService (LS.2, DA0286): the preset, the map variant and the bots of a match in one request. The store is
 // data and the service writes the start configuration whole or not at all. The part of the service that writes the live memory of a
 // match (the round break) runs in the game thread and is checked in the game; here the request, the start and the store.
 

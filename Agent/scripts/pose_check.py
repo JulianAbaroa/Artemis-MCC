@@ -1,6 +1,6 @@
 """
 pose_check.py
-Checks that the episodes of a training run have poses (GRAB.2, D426, D430): the episodes of its metrics.jsonl (or its .gidx) give
+Checks that the episodes of a training run have poses (GRAB.2, DA0426, DA0430): the episodes of its metrics.jsonl (or its .gidx) give
 (pid, match_id, tick_start, tick_end), and the .gpose files of the poses folder give, for each pid, the blocks (match_id, first and last tick)
 that its index of the footer lists. An episode "has poses" when blocks of its pid and match cover its ticks. No game, no numpy:
 

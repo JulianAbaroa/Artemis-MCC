@@ -1,6 +1,6 @@
 """
 path_field.py
-Distance along the walkable floor of a training map (D389 second try, 2026-12-21): the potential of the shaping on maps with obstacles. The
+Distance along the walkable floor of a training map (DA0389 second try, 2026-12-21): the potential of the shaping on maps with obstacles. The
 straight distance pushes the agent into a wall (C1, C2, C6 never got a capture without shaping, e0c_noche); the distance around the walls
 gives a reward at every step that leads around them, and as a potential it keeps the best policy the same (only the speed of learning
 changes).

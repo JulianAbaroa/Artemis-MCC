@@ -6,7 +6,7 @@ import Blam.Runtime.Object.Type;
 import Views.Raycast.Type;
 import std;
 
-// Where an agent looks from, valid for players with and without a camera (F4.B, D309 proposal).
+// Where an agent looks from, valid for players with and without a camera (F4.B, DA0309 proposal).
 
 namespace
 {

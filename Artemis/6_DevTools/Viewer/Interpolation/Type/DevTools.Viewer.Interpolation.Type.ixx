@@ -11,7 +11,7 @@ namespace
 
 export namespace DevTools::Viewer::Interpolation::Type
 {
-    // A step of an object between two ticks longer than this (wu) is a teleport, a respawn or a change of seat, and is not blended (VW.5e, D330).
+    // A step of an object between two ticks longer than this (wu) is a teleport, a respawn or a change of seat, and is not blended (VW.5e, DA0330).
     // The choice is 2 wu per tick, far above what anything the game moves covers in 1/60 s.
     inline constexpr float k_InterpolationSnapDistance{ 2.0f };
 
@@ -25,7 +25,7 @@ export namespace DevTools::Viewer::Interpolation::Type
         std::array<float, 12> Transform{};
     };
 
-    // The poses the objects are drawn with in one frame, against the scene shown (VW.5e, D330).
+    // The poses the objects are drawn with in one frame, against the scene shown (VW.5e, DA0330).
     // note: Only objects that moved are listed. An object that is not listed is drawn as the scene shows it.
     struct FramePoses
     {

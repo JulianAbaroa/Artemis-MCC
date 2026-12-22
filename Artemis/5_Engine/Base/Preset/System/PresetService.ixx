@@ -9,8 +9,8 @@ import std;
 export namespace Engine::Base::Preset::System
 {
     // Reads the compiled gametype presets from the storage folder and writes one into a game variant: the one of the configuration the
-    // engine starts with, or the live one at a round break (D264, D265). When and in which order it happens is decided by
-    // MatchSetupService (D286), which also keeps the requests and the results.
+    // engine starts with, or the live one at a round break (DA0264, DA0265). When and in which order it happens is decided by
+    // MatchSetupService (DA0286), which also keeps the requests and the results.
     // note: The files are <Storage Folder>/Presets/<name>.txt and _catalog.txt, written by Tools/presets.py. Nothing here touches the game
     // memory: the writing methods work on buffers they are given.
     class PresetService

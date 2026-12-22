@@ -15,7 +15,7 @@ export namespace Blam::Map::Reader::System
 {
     // Reads the collision of the structure BSPs: the static surfaces and the instanced geometry definitions with their placements.
     // note: The collision of a BSP lives in a tag resource (type 5) whose definition holds the tag blocks and whose raw page holds
-    // their elements. The structure uses the normal or the large element layout, the instanced geometry always the normal one (D272).
+    // their elements. The structure uses the normal or the large element layout, the instanced geometry always the normal one (DA0272).
     class GeometryCollisionService
     {
     private:

@@ -17,9 +17,9 @@ namespace
 export namespace Engine::Match::Hook
 {
     // Logs every call of MCC to the engine interface (creation, start, state commands, text commands and destruction, A15) and is the
-    // point where Artemis changes which match starts (D123): at the start it records the configuration of MCC if a record is armed,
-    // and transplants the pending recorded configuration into a copy of it. The match setup of the start (D286) goes into the copy after
-    // it: the gametype preset (D264) and the map variant (Q98, D266), both or none.
+    // point where Artemis changes which match starts (DA0123): at the start it records the configuration of MCC if a record is armed,
+    // and transplants the pending recorded configuration into a copy of it. The match setup of the start (DA0286) goes into the copy after
+    // it: the gametype preset (DA0264) and the map variant (Q98, DA0266), both or none.
     // note: Hooks the MCC function that creates the engine, which stays loaded for the whole process. Each new engine gets a copy of its
     // vtable with the logged entries replaced, so nothing is patched inside the game module. Without a record armed or a configuration
     // pending, the start is only logged and gets the configuration of MCC unchanged.

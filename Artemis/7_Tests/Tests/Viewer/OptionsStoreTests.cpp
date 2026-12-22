@@ -644,7 +644,7 @@ TEST(OptionsStoreTests, TheFreeCameraStaticOptionIsSavedAndTheKeysOfTheOldFlight
 {
     OptionsStore store{};
 
-    // The own camera flies unless asked to stay still (D399).
+    // The own camera flies unless asked to stay still (DA0399).
     EXPECT_FALSE(store.IsEnabled(Flag::FreeCameraStatic));
     store.Load("FreeCameraStatic", "1");
     EXPECT_TRUE(store.IsEnabled(Flag::FreeCameraStatic));
@@ -848,7 +848,7 @@ TEST(OptionsStoreTests, TheIconSizeHasItsKeyDefaultAndRange)
 {
     OptionsStore store{};
 
-    // 48 pixels at 1080 of height, from 10 to 64, saved as Viewer_IconSize and owned by Perception (ICN.1, D412).
+    // 48 pixels at 1080 of height, from 10 to 64, saved as Viewer_IconSize and owned by Perception (ICN.1, DA0412).
     EXPECT_FLOAT_EQ(store.GetScalar(Scalar::IconSize), 48.0f);
 
     const auto& info{ k_Scalars[static_cast<std::size_t>(Scalar::IconSize)] };

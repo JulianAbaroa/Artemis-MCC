@@ -266,7 +266,7 @@ TEST(ObsTargetsTests, OnlyTheEngineInteractionLayerStartsOff)
 
 TEST(ObsTargetsTests, TheMasterSwitchAloneDecidesTheScenePasses)
 {
-    // D387: on, every pass and label runs by its layer and the game keeps the mask copies. Off, nothing runs, the observation layer included.
+    // DA0387: on, every pass and label runs by its layer and the game keeps the mask copies. Off, nothing runs, the observation layer included.
     const ScenePasses on{ DecideScenePasses(true) };
     EXPECT_TRUE(on.DrawScene);
     EXPECT_TRUE(on.NeedMask);

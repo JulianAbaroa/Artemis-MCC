@@ -221,7 +221,7 @@ namespace
         return turnLimit > 0.0f ? std::clamp(perTick, -turnLimit, turnLimit) : perTick;
     }
 
-    // Whether a control is down at tick tick of a window (D362). startDown: it was down at the end of the previous window.
+    // Whether a control is down at tick tick of a window (DA0362). startDown: it was down at the end of the previous window.
     // note: A press of a control that was down is up at tick 0 and down from tick 1 (a tap, only at tick 1).
     auto IsAgentControlDown(bool isLevel, bool isEdge, bool startDown, std::int32_t tick) -> bool
     {

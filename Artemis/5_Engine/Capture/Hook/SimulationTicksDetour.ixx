@@ -17,7 +17,7 @@ import std;
 export namespace Engine::Capture::Hook
 {
     // Hooks the engine function that runs the logic ticks of one frame. Marks the engine as running, keeps the engine speed requested by
-    // Artemis, holds the ticks while a pause is requested (D143), ends the round when asked (D144), applies the match setup requested between rounds (D286), gives the POV its turn (D340), sets the volume of the announcer (RE.1), records the telemetry of the call
+    // Artemis, holds the ticks while a pause is requested (DA0143), ends the round when asked (DA0144), applies the match setup requested between rounds (DA0286), gives the POV its turn (DA0340), sets the volume of the announcer (RE.1), records the telemetry of the call
     // and closes its last tick (ExecuteGameFrameDetour closes the others).
     // note: Without the ExecuteGameFrame hook it produces once per call that advanced ticks, so only the last tick of a frame is seen.
     // note: Game main thread only.
@@ -94,21 +94,21 @@ export namespace Engine::Capture::Hook
         // note: In theater the engine writes its own scale (g_GameTimeScale). A request fights it, so leave it at 0 there.
         auto ApplyTimeScale() -> void;
 
-        // Ends the round as the end_round action of Megalo does, if a request is pending (D144).
+        // Ends the round as the end_round action of Megalo does, if a request is pending (DA0144).
         // note: Runs before the ticks of the frame, also in a pause. The engine ignores it when no round is running.
         auto ApplyEndRound() -> void;
 
-        // Applies the match setup (preset, map variant and bots) requested during the match, at a round break only (D286). The service
+        // Applies the match setup (preset, map variant and bots) requested during the match, at a round break only (DA0286). The service
         // does the checks and the writing, this only gives it the thread context.
         // note: Runs after ApplyEndRound, so a request made with an end of round is served in the frame the round ends. Also in a pause.
         auto ApplyMatchSetup() -> void;
 
-        // Makes the view of user 0 show the player the Viewer asks for, or the local player when nobody asks (VW.9a, D340). The service compares
+        // Makes the view of user 0 show the player the Viewer asks for, or the local player when nobody asks (VW.9a, DA0340). The service compares
         // the view with the wanted player and calls the engine only when they differ.
         // note: Runs after ApplyMatchSetup, before the ticks of the frame. Also in a pause.
         auto ApplyPov() -> void;
 
-        // Gives the own camera of the Viewer its turn (D399): puts user 0 on the debug director while the Viewer asks for it and gives the type back when it
+        // Gives the own camera of the Viewer its turn (DA0399): puts user 0 on the debug director while the Viewer asks for it and gives the type back when it
         // stops. The service does nothing without a request.
         // note: Runs after ApplyPov, before the ticks of the frame. Also in a pause.
         auto ApplyOwnCamera() -> void;

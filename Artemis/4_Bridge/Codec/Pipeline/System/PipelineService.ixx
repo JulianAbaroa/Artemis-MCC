@@ -16,7 +16,7 @@ export namespace Bridge::Codec::Pipeline::System
         "VitalityDetails", "ZoneDetails", "TeleporterDetails", "LiftDetails", "BarrierDetails", "ExplosiveDetails", "ProjectileDetails", "WeaponDetails", "Entities", "Players",
         "ObjectiveDetails", "Aim", "Events", "Match", "Affordance", "Views", "Assemble" };
 
-    // Runs the pure chain of one tick over a Snapshot: Tables, Environment (with Relations), Egocentric and the assembly of the Tick (D205).
+    // Runs the pure chain of one tick over a Snapshot: Tables, Environment (with Relations), Egocentric and the assembly of the Tick (DA0205).
     // note: The one place where the order of the tick lives. The AI thread and the tests call it.
     class PipelineService
     {
@@ -40,7 +40,7 @@ export namespace Bridge::Codec::Pipeline::System
         // param canPublish: Asked after every stage. When it says false the run stops there: the later stages do not run, the Tick is not
         // assembled and the last one stays as it was (the engine started tearing down while the tick ran, F1 C.7). A stage already
         // running when the teardown starts still finishes. Empty to always go on.
-        // param agents: Players that get a View (D307). The default is every player, which the tests and the replay use.
+        // param agents: Players that get a View (DA0307). The default is every player, which the tests and the replay use.
         auto Run(const Snapshot& snapshot, std::uint64_t generation,
             const std::function<void()>& endStage, const std::function<bool()>& canPublish = {},
             const AgentSet& agents = AgentSet::All()) -> void;
