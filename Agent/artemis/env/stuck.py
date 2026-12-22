@@ -1,6 +1,6 @@
 """
 stuck.py
-When a round is worth nothing more to learn from: every agent has stayed inside a small box for a while (D492). In the night e0c2_noche the
+When a round is worth nothing more to learn from: every agent has stayed inside a small box for a while (D497). In the night e0c2_noche the
 agents that failed C1, C2, C6 and C7 spent 73-91 % of the round pressed against a wall, and those rounds, played to the 300 s cap, were 73 % of
 the night. Pure: the environment gives it the tick and the positions and cuts the round when it says so.
 """

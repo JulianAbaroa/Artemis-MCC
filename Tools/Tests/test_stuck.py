@@ -1,6 +1,6 @@
 """
 test_stuck.py
-The rule that cuts a round whose agents are all stuck (Agent/artemis/env/stuck.py, D492).
+The rule that cuts a round whose agents are all stuck (Agent/artemis/env/stuck.py, D497).
 """
 import os
 import sys

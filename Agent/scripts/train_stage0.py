@@ -36,7 +36,7 @@ def Main():
     parser.add_argument("--scale", type=float, default=10.0)
     parser.add_argument("--max-seconds", type=float, default=60.0, help="game seconds before an episode is cut")
     parser.add_argument("--stuck-seconds", type=float, default=0.0, help="game seconds every agent has to stay in the same place for the round to be "
-                        "cut (0 = off, D492)")
+                        "cut (0 = off, D497)")
     parser.add_argument("--stuck-radius", type=float, default=3.0, help="diagonal in wu of that place")
     parser.add_argument("--turn-limit", type=float, default=0.1)
     parser.add_argument("--profile", choices=sorted(PROFILES), default="stage0", help="input profile of the policy (Diseno/22 5.3)")

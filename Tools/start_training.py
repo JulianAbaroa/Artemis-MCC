@@ -46,7 +46,7 @@ def Main():
     parser.add_argument("--init", help="policy.pt to start from (the night run starts from scratch: leave it out)")
     parser.add_argument("--list", help="training list passed to train_stage0 (Data/Training/<name>.json): map variants change between rounds")
     parser.add_argument("--plateau-updates", type=int, help="passed to train_stage0 (0 = off: runs that rotate maps, D391)")
-    parser.add_argument("--stuck-seconds", type=float, help="passed to train_stage0: cuts a round whose agents are all stuck this long (D492)")
+    parser.add_argument("--stuck-seconds", type=float, help="passed to train_stage0: cuts a round whose agents are all stuck this long (D497)")
     parser.add_argument("--start-timeout", type=float, default=300.0, help="seconds to wait for the first match to be Running")
     args = parser.parse_args()
     python = sys.executable

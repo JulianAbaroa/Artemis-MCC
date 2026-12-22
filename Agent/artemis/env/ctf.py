@@ -127,7 +127,7 @@ class CtfConfig:
     sparse: bool = False
     max_seconds: float = 120.0
     # Cuts the round (truncated, like max_seconds) when every agent stayed stuck_seconds of game time inside a box of diagonal stuck_radius wu
-    # (StuckWatch, D492). 0 = off.
+    # (StuckWatch, D497). 0 = off.
     stuck_seconds: float = 0.0
     stuck_radius: float = 3.0
     shaping: float = 1.0
