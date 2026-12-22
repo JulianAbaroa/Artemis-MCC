@@ -71,7 +71,8 @@ export namespace Blam::Runtime::Theater::Type::Run
         Index::IndexEntry Entry{};
         // The blocks that hold ticks of the run, in tick order. Empty when the files given have none.
         std::vector<RunBlock> Blocks{};
-        // What the first block says: the scnr of the map, the map variant (0 and empty when unknown) and the ticks between two samples.
+        // What the first block says: the scnr of the map, the map variant (0 and empty when unknown) and the ticks between two samples. The name is the one
+        // of the index when it has it.
         std::uint32_t MapId{};
         std::uint64_t MapVariantHash{};
         std::string MapVariantName{};

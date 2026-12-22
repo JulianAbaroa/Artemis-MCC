@@ -40,6 +40,7 @@ export namespace DevTools::Workbench::Theater::System
         using PuppetRequestStore = Engine::Base::Puppet::State::PuppetRequestStore;
         using TickStore = Bridge::Codec::Tick::State::TickStore;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
+        using RunsMap = DevTools::Viewer::Theater::Type::RunsMap;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
         using TheaterPlay = DevTools::Workbench::Theater::Type::TheaterPlay;
         using TheaterTraining = DevTools::Workbench::Theater::Type::TheaterTraining;
@@ -113,10 +114,12 @@ export namespace DevTools::Workbench::Theater::System
         // return: False when the configuration cannot be read.
         auto Launch(TheaterPlay& play, const std::string& config) -> bool;
 
-        // return: The map variant the runs of a training were recorded on, read from its index and the .gpose files the first time and kept until the trainings
-        // are listed again. Empty for runs recorded without the name.
-        // note: Reads the table of every .gpose file of the poses folder on the first call for a training: once when it is chosen, never every frame.
+        // return: The map of the runs to play: the one chosen for the training, else the one with the most runs. Empty for runs recorded without the name.
         auto FindRunsMapVariant(const TheaterTraining& training) -> std::string;
+
+        // return: The map variants the runs of a training were recorded on, read from its index the first time and kept until the trainings are listed again.
+        // note: Reads the table of every .gpose file of the poses folder too when the index has runs without map: once for a training, never every frame.
+        auto FindRunsMaps(const TheaterTraining& training) -> const std::vector<RunsMap>&;
 
         // Asks for the runs of the training, filtered by the map variant of the game.
         auto LoadRuns() -> void;

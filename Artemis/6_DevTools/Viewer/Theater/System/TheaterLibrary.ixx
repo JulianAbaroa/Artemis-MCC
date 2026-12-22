@@ -31,14 +31,17 @@ export namespace DevTools::Viewer::Theater::System
     // return: How many of the first runs fit in the budget when each takes its windowBytes (all of them when the budget is enough for every one).
     auto FitRuns(std::span<const std::uint64_t> windowBytes, std::uint64_t budgetBytes) -> std::size_t;
 
-    // return: The map variant the runs of an index were recorded on: the name the most blocks of their matches say (a block of a process and a match of the
-    // index), ties by name. Empty when no such block has a name (runs recorded before the recorder saved it).
-    auto ChooseRunsMapVariant(std::span<const Blam::Runtime::Theater::Type::Index::IndexEntry> index,
-        std::span<const Blam::Layout::Pose::Type::PoseReaderState> files) -> std::string;
+    // return: The map variants the runs of an index were played on, the one with the most runs first, ties by name. A run says the map of its line of the index
+    // or, without it, the one of its blocks. A run that says none (recorded before the recorder saved it) is not counted.
+    auto ListRunsMaps(std::span<const Blam::Runtime::Theater::Type::Index::IndexEntry> index,
+        std::span<const Blam::Layout::Pose::Type::PoseReaderState> files) -> std::vector<Type::RunsMap>;
 
-    // Reads the index and the blocks of every .gpose of the folder (their table, not their poses) for ChooseRunsMapVariant.
-    // return: Its name, empty when the index or the files cannot be read. Never throws.
-    auto ReadRunsMapVariant(const std::filesystem::path& indexPath, const std::filesystem::path& posesFolder) -> std::string;
+    // Reads the index for ListRunsMaps and, only when some line of it has no map, the blocks of every .gpose of the folder (their table, not their poses).
+    // return: Its list, empty when the index cannot be read. Never throws.
+    auto ReadRunsMaps(const std::filesystem::path& indexPath, const std::filesystem::path& posesFolder) -> std::vector<Type::RunsMap>;
+
+    // return: The map of the runs to play: the one asked for when some run was played on it, else the first of the list, empty without any.
+    auto ChooseRunsMap(std::span<const Type::RunsMap> maps, std::string_view asked) -> std::string;
 
     // return: The clock kept inside the runs: past the length it goes back to 0 with the loop on, else it stays at the length (and before 0, at the length with the
     // loop on, else at 0). A length of 0 or less gives 0.

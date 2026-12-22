@@ -17,6 +17,7 @@ export namespace DevTools::Workbench::Theater::State
     class TheaterUIStore
     {
     private:
+        using RunsMap = DevTools::Viewer::Theater::Type::RunsMap;
         using TheaterLoadRequest = DevTools::Viewer::Theater::Type::TheaterLoadRequest;
         using TheaterMeasureInput = DevTools::Workbench::Theater::Type::TheaterMeasureInput;
         using TheaterPlay = DevTools::Workbench::Theater::Type::TheaterPlay;
@@ -46,13 +47,14 @@ export namespace DevTools::Workbench::Theater::State
         auto GetTraining() const -> const std::string&;
         auto SetTraining(std::string name) -> void;
 
-        // The map chosen for a training: a recorded configuration, k_RunningMatchConfig for the match the user started, empty for the one of its runs.
+        // The map chosen for a training: one of the maps of its runs or a recorded configuration, k_RunningMatchConfig for the match the user started, empty
+        // for the map with the most runs.
         auto GetMapConfig(std::string_view training) const -> std::string;
         auto SetMapConfig(std::string_view training, std::string config) -> void;
 
-        // The map variant the runs of a training were recorded on (ReadRunsMapVariant), none while it was not read. Not saved.
-        auto GetRunsMapVariant(std::string_view training) const -> std::optional<std::string>;
-        auto SetRunsMapVariant(std::string_view training, std::string name) -> void;
+        // The map variants the runs of a training were recorded on (ReadRunsMaps), null while they were not read. Not saved.
+        auto GetRunsMaps(std::string_view training) const -> const std::vector<RunsMap>*;
+        auto SetRunsMaps(std::string_view training, std::vector<RunsMap> maps) -> void;
 
         // The recorded configurations of the map combo, read when it opens.
         auto GetConfigNames() const -> const std::vector<std::string>&;
@@ -92,7 +94,7 @@ export namespace DevTools::Workbench::Theater::State
         bool m_IsTrainingsListed{ false };
         std::string m_Training{};
         std::map<std::string, std::string, std::less<>> m_MapConfigs{};
-        std::map<std::string, std::string, std::less<>> m_RunsMapVariants{};
+        std::map<std::string, std::vector<RunsMap>, std::less<>> m_RunsMaps{};
         std::vector<std::string> m_ConfigNames{};
         bool m_IsConfigComboOpen{ false };
         TheaterLoadRequest m_Request{};

@@ -38,12 +38,14 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
     using DevTools::Viewer::Theater::Type::TheaterMeasurement;
     using DevTools::Viewer::Theater::Type::MeasurementPhase;
+    using DevTools::Viewer::Theater::Type::RunsMap;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
     using DevTools::Viewer::Theater::Type::TheaterRunInfo;
     using DevTools::Viewer::Theater::Type::TheaterStatus;
     using DevTools::Viewer::Theater::System::ChooseMapVariant;
+    using DevTools::Viewer::Theater::System::ChooseRunsMap;
     using DevTools::Viewer::Theater::System::ParseGhostCounts;
-    using DevTools::Viewer::Theater::System::ReadRunsMapVariant;
+    using DevTools::Viewer::Theater::System::ReadRunsMaps;
     using DevTools::Workbench::Theater::Type::TheaterAction;
     using DevTools::Workbench::Theater::Type::TheaterAutoStartFacts;
     using DevTools::Workbench::Theater::Type::TheaterBotFacts;
@@ -236,7 +238,25 @@ namespace DevTools::Workbench::Theater::System
             const std::string runsMapVariant{ chosen ? this->FindRunsMapVariant(*chosen) : std::string{} };
             const std::vector<std::string>& configNames{ m_TheaterUIStore.GetConfigNames() };
             const bool isRunsConfig{ !runsMapVariant.empty() && std::ranges::find(configNames, runsMapVariant) != configNames.end() };
-            if (isRunsConfig)
+            const std::vector<RunsMap> runsMaps{ chosen ? this->FindRunsMaps(*chosen) : std::vector<RunsMap>{} };
+            if (runsMaps.size() > 1)
+            {
+                if (ImGui::BeginCombo("Runs map", runsMapVariant.c_str()))
+                {
+                    for (const RunsMap& map : runsMaps)
+                    {
+                        const std::string label{ std::format("{} ({} runs)", map.Name, map.Runs) };
+                        if (ImGui::Selectable(label.c_str(), map.Name == runsMapVariant)) m_TheaterUIStore.SetMapConfig(training, map.Name);
+                    }
+
+                    ImGui::EndCombo();
+                }
+                playing.Tooltip("The training changed the map between rounds. Play launches the recorded configuration of this map and shows only the runs "
+                    "played on it. Saved for each training.");
+
+                if (!isRunsConfig) ImGui::TextDisabled("No recorded configuration is named %s: start a match on it, then Play.", runsMapVariant.c_str());
+            }
+            else if (isRunsConfig)
             {
                 ImGui::Text("Map: %s", runsMapVariant.c_str());
                 playing.Tooltip("The map the runs were recorded on. Play leaves another match and launches the recorded configuration of that name from the "
@@ -593,7 +613,12 @@ namespace DevTools::Workbench::Theater::System
         const std::string runsMapVariant{ chosen ? this->FindRunsMapVariant(*chosen) : std::string{} };
         const std::vector<std::string> configs{ m_MatchConfigService.ListConfigs() };
 
-        this->BeginPlay(ChooseMapConfig(m_TheaterUIStore.GetMapConfig(training), runsMapVariant, configs));
+        std::string config{ ChooseMapConfig(m_TheaterUIStore.GetMapConfig(training), runsMapVariant, configs) };
+
+        // note: The map chosen among the runs may have no recorded configuration: then the match the user starts on it is played.
+        if (config == runsMapVariant && std::ranges::find(configs, config) == configs.end()) config.clear();
+
+        this->BeginPlay(std::move(config));
     }
 
     auto TheaterUIService::BeginPlay(std::string config) -> void
@@ -605,9 +630,10 @@ namespace DevTools::Workbench::Theater::System
         m_TheaterStore.SetControls(controls);
 
         const std::string training{ m_TheaterUIStore.GetTraining() };
-        const std::optional<std::string> runsMapVariant{ m_TheaterUIStore.GetRunsMapVariant(training) };
+        const TheaterTraining* chosen{ FindTraining(m_TheaterUIStore.GetTrainings(), training) };
+        const std::string runsMapVariant{ chosen ? this->FindRunsMapVariant(*chosen) : std::string{} };
         m_Log.Message("[TheaterUIService] INFO: Play {} on {} (runs recorded on {}).", training, config.empty() ? std::string{ "the match that runs now" } : config,
-            runsMapVariant && !runsMapVariant->empty() ? *runsMapVariant : std::string{ "an unknown map" });
+            runsMapVariant.empty() ? std::string{ "an unknown map" } : runsMapVariant);
 
         m_TheaterUIStore.SetPlay(TheaterPlay{ .IsRequested = true, .Config = std::move(config) });
     }
@@ -625,7 +651,8 @@ namespace DevTools::Workbench::Theater::System
             .EngineStarts = engineStarts,
             .HandledStart = m_TheaterUIStore.GetHandledStart(),
             .IsGameMapKnown = m_DirectorStore.GetMatchId() == engineStarts,
-            .RunsMapVariant = chosen ? this->FindRunsMapVariant(*chosen) : std::string{},
+            // note: A match on any map of the runs starts them: the load keeps the runs of the map of the game.
+            .RunsMapVariant = chosen ? ChooseRunsMap(this->FindRunsMaps(*chosen), m_DirectorStore.GetMapName()) : std::string{},
             .GameMapVariant = m_DirectorStore.GetMapName(),
         };
 
@@ -711,16 +738,22 @@ namespace DevTools::Workbench::Theater::System
 
     auto TheaterUIService::FindRunsMapVariant(const TheaterTraining& training) -> std::string
     {
-        if (const std::optional<std::string> known{ m_TheaterUIStore.GetRunsMapVariant(training.Name) }) return *known;
+        return ChooseRunsMap(this->FindRunsMaps(training), m_TheaterUIStore.GetMapConfig(training.Name));
+    }
+
+    auto TheaterUIService::FindRunsMaps(const TheaterTraining& training) -> const std::vector<RunsMap>&
+    {
+        if (const std::vector<RunsMap>* known{ m_TheaterUIStore.GetRunsMaps(training.Name) }) return *known;
 
         const std::filesystem::path poses{ std::filesystem::path{ m_SettingsStore.GetAppDataDirectory() } / k_PosesFolderName };
-        std::string name{ ReadRunsMapVariant(training.IndexPath, poses) };
-        m_TheaterUIStore.SetRunsMapVariant(training.Name, name);
+        m_TheaterUIStore.SetRunsMaps(training.Name, ReadRunsMaps(training.IndexPath, poses));
+        const std::vector<RunsMap>& maps{ *m_TheaterUIStore.GetRunsMaps(training.Name) };
 
         // The combo shows whether a configuration has the name before it is opened.
         m_TheaterUIStore.SetConfigNames(m_MatchConfigService.ListConfigs());
-        m_Log.Message("[TheaterUIService] INFO: The runs of {} were recorded on {}.", training.Name, name.empty() ? std::string{ "a map without name" } : name);
-        return name;
+        m_Log.Message("[TheaterUIService] INFO: The runs of {} were recorded on {} maps, most of them on {}.", training.Name, maps.size(),
+            maps.empty() ? std::string{ "a map without name" } : maps.front().Name);
+        return maps;
     }
 
     auto TheaterUIService::LoadRuns() -> void

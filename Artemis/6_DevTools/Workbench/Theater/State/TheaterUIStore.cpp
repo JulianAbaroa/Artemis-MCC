@@ -6,6 +6,7 @@ import std;
 
 namespace
 {
+    using DevTools::Viewer::Theater::Type::RunsMap;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Workbench::Theater::Type::TheaterMeasureInput;
     using DevTools::Workbench::Theater::Type::TheaterPlay;
@@ -44,7 +45,7 @@ namespace DevTools::Workbench::Theater::State
     auto TheaterUIStore::SetTrainings(std::vector<TheaterTraining> trainings) -> void
     {
         m_Trainings = std::move(trainings);
-        m_RunsMapVariants.clear();
+        m_RunsMaps.clear();
     }
 
     auto TheaterUIStore::IsTrainingsListed() const -> bool
@@ -85,16 +86,15 @@ namespace DevTools::Workbench::Theater::State
         m_MapConfigs.insert_or_assign(std::string{ training }, std::move(config));
     }
 
-    auto TheaterUIStore::GetRunsMapVariant(std::string_view training) const -> std::optional<std::string>
+    auto TheaterUIStore::GetRunsMaps(std::string_view training) const -> const std::vector<RunsMap>*
     {
-        const auto it{ m_RunsMapVariants.find(training) };
-        if (it == m_RunsMapVariants.end()) return std::nullopt;
-        return it->second;
+        const auto it{ m_RunsMaps.find(training) };
+        return it == m_RunsMaps.end() ? nullptr : &it->second;
     }
 
-    auto TheaterUIStore::SetRunsMapVariant(std::string_view training, std::string name) -> void
+    auto TheaterUIStore::SetRunsMaps(std::string_view training, std::vector<RunsMap> maps) -> void
     {
-        m_RunsMapVariants.insert_or_assign(std::string{ training }, std::move(name));
+        m_RunsMaps.insert_or_assign(std::string{ training }, std::move(maps));
     }
 
     auto TheaterUIStore::GetConfigNames() const -> const std::vector<std::string>&

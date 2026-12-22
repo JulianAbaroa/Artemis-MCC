@@ -103,6 +103,15 @@ export namespace DevTools::Viewer::Theater::Type
         Failed
     };
 
+    // A map variant some runs of a training were played on, and how many.
+    struct RunsMap
+    {
+        std::string Name{};
+        std::size_t Runs{ 0 };
+
+        friend auto operator==(const RunsMap&, const RunsMap&) -> bool = default;
+    };
+
     // One run that was loaded, as the panel shows it.
     struct TheaterRunInfo
     {

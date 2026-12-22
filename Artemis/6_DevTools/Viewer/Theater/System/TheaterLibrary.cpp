@@ -48,6 +48,7 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
+    using DevTools::Viewer::Theater::Type::RunsMap;
     using DevTools::Viewer::Theater::Type::TheaterRunInfo;
     using DevTools::Viewer::Theater::Type::TheaterSummary;
     using Perception::Details::Type::ObjectiveDetail;
@@ -261,41 +262,24 @@ namespace DevTools::Viewer::Theater::System
         return library;
     }
 
-    auto ChooseRunsMapVariant(std::span<const IndexEntry> index, std::span<const PoseReaderState> files) -> std::string
+    auto ListRunsMaps(std::span<const IndexEntry> index, std::span<const PoseReaderState> files) -> std::vector<RunsMap>
     {
-        std::set<std::pair<std::uint32_t, std::uint32_t>> matches{};
-        for (const IndexEntry& entry : index) matches.insert({ entry.Pid, entry.MatchId });
-
         std::map<std::string, std::size_t, std::less<>> counts{};
-        for (const PoseReaderState& file : files)
+        for (const IndexEntry& entry : index)
         {
-            if (!file.IsOpen) continue;
-
-            for (const PoseBlockInfo& block : file.Blocks)
-            {
-                if (!matches.contains({ file.Info.Pid, block.MatchId })) continue;
-
-                const auto end{ std::ranges::find(block.MapVariantName, '\0') };
-                const std::string name{ block.MapVariantName.begin(), end };
-                if (!name.empty()) ++counts[name];
-            }
+            const std::string name{ entry.MapVariantName.empty() ? Blam::Runtime::Theater::System::LocateRun(files, entry).MapVariantName : entry.MapVariantName };
+            if (!name.empty()) ++counts[name];
         }
 
-        // note: The map is ordered by name, so a tie goes to the first name and the choice does not change between reads.
-        std::string chosen{};
-        std::size_t most{ 0 };
-        for (const auto& [name, count] : counts)
-        {
-            if (count <= most) continue;
+        std::vector<RunsMap> maps{};
+        for (const auto& [name, runs] : counts) maps.push_back(RunsMap{ .Name = name, .Runs = runs });
 
-            chosen = name;
-            most = count;
-        }
-
-        return chosen;
+        // note: The map is ordered by name and the sort is stable, so a tie goes to the first name and the list does not change between reads.
+        std::ranges::stable_sort(maps, std::ranges::greater{}, &RunsMap::Runs);
+        return maps;
     }
 
-    auto ReadRunsMapVariant(const std::filesystem::path& indexPath, const std::filesystem::path& posesFolder) -> std::string
+    auto ReadRunsMaps(const std::filesystem::path& indexPath, const std::filesystem::path& posesFolder) -> std::vector<RunsMap>
     {
         try
         {
@@ -306,20 +290,29 @@ namespace DevTools::Viewer::Theater::System
             if (!index.Reason.empty()) return {};
 
             std::vector<PoseReaderState> states{};
-            for (const std::filesystem::path& path : ListPoseFiles(posesFolder))
+            if (std::ranges::any_of(index.Entries, [](const IndexEntry& entry) { return entry.MapVariantName.empty(); }))
             {
-                std::ifstream stream{ path, std::ios::binary };
-                PoseReaderState state{};
-                if (stream && Blam::Layout::Pose::System::OpenReader(stream, state).empty()) states.push_back(std::move(state));
+                for (const std::filesystem::path& path : ListPoseFiles(posesFolder))
+                {
+                    std::ifstream stream{ path, std::ios::binary };
+                    PoseReaderState state{};
+                    if (stream && Blam::Layout::Pose::System::OpenReader(stream, state).empty()) states.push_back(std::move(state));
+                }
             }
 
-            return ChooseRunsMapVariant(index.Entries, states);
+            return ListRunsMaps(index.Entries, states);
         }
         catch (...)
         {
-            // note: A path or a name that cannot be converted gives no name, as a file that cannot be read does.
+            // note: A path or a name that cannot be converted gives no map, as a file that cannot be read does.
             return {};
         }
+    }
+
+    auto ChooseRunsMap(std::span<const RunsMap> maps, std::string_view asked) -> std::string
+    {
+        if (std::ranges::find(maps, asked, &RunsMap::Name) != maps.end()) return std::string{ asked };
+        return maps.empty() ? std::string{} : maps.front().Name;
     }
 
     auto WrapClock(const TheaterClock& clock, double length, bool isLoop) -> TheaterClock

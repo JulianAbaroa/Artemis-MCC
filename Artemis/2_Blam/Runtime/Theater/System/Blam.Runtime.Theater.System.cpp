@@ -40,6 +40,7 @@ namespace
     using Blam::Layout::Pose::Type::k_PositionStepsPerUnit;
     using Blam::Runtime::Theater::Type::Index::k_IndexColumns;
     using Blam::Runtime::Theater::Type::Index::k_IndexMagic;
+    using Blam::Runtime::Theater::Type::Index::k_IndexMapColumn;
     using Blam::Runtime::Theater::Type::Index::k_IndexVersion;
     using Blam::Runtime::Theater::Type::Run::k_CoverSlackSamples;
     using Blam::Runtime::Theater::Type::Run::k_DecodedBytesPerRawByte;
@@ -409,7 +410,9 @@ namespace Blam::Runtime::Theater::System
         }
         file.TrainingName = std::string{ first[2] };
 
-        if (lines.size() < 2 || !std::ranges::equal(Split(lines[1], '\t'), k_IndexColumns))
+        const std::vector<std::string_view> columns{ lines.size() < 2 ? std::vector<std::string_view>{} : Split(lines[1], '\t') };
+        const bool hasMap{ columns.size() == k_IndexColumns.size() + 1 && columns.back() == k_IndexMapColumn };
+        if ((columns.size() != k_IndexColumns.size() && !hasMap) || !std::ranges::equal(k_IndexColumns, columns | std::views::take(k_IndexColumns.size())))
         {
             return refuse("line 2: not the columns of a .gidx");
         }
@@ -424,7 +427,8 @@ namespace Blam::Runtime::Theater::System
 
             auto entry{ ParseEntry(fields) };
             if (!entry) return refuse(std::format("line {}: {}", line + 1, entry.error()));
-            file.Entries.push_back(*entry);
+            if (hasMap && fields.size() > k_IndexColumns.size()) entry->MapVariantName = std::string{ fields[k_IndexColumns.size()] };
+            file.Entries.push_back(std::move(*entry));
         }
 
         return file;
@@ -433,7 +437,8 @@ namespace Blam::Runtime::Theater::System
     auto LocateRun(std::span<const Blam::Layout::Pose::Type::PoseReaderState> files, const Type::Index::IndexEntry& entry)
         -> Type::Run::RunLocation
     {
-        RunLocation run{ .Entry = entry };
+        // note: The map of the index goes before the one of the blocks: the first block may end in the round before, played on another map variant.
+        RunLocation run{ .Entry = entry, .MapVariantName = entry.MapVariantName };
 
         // The blocks taken so far, with their file, to find the same ticks in another file.
         std::vector<std::pair<std::size_t, const PoseBlockInfo*>> taken{};

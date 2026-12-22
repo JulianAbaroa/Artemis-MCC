@@ -32,13 +32,32 @@ def Row(episode=1, update=1, agents=None, terminated=True, **kwargs):
 def test_a_full_row_becomes_lines_and_parses_back_to_the_same_data():
     text, episodes, skipped = index.BuildIndex([{"kind": "update"}, Row()], "run_a")
     lines = text.split("\n")
-    assert lines[0] == "#gidx\t1\trun_a" and lines[1].split("\t") == index.COLUMNS and text.endswith("\n") and text.isascii()
-    assert lines[2] == "1\t1\t4242\t7\t100\t460\t0xEC700000\t1.2346\t1\t0\t1"
+    assert lines[0] == "#gidx\t1\trun_a" and lines[1].split("\t") == index.COLUMNS + ["map"] and text.endswith("\n") and text.isascii()
+    assert lines[2] == "1\t1\t4242\t7\t100\t460\t0xEC700000\t1.2346\t1\t0\t1\t"
     assert (episodes, skipped) == (1, 0)
     name, entries = index.ParseIndex(text)
     assert name == "run_a"
     assert entries == [{"episode": 1, "update": 1, "pid": 4242, "match_id": 7, "tick_start": 100, "tick_end": 460, "player": 0xEC700000,
-                        "return": 1.2346, "took": True, "captured": False, "terminated": True}]
+                        "return": 1.2346, "took": True, "captured": False, "terminated": True, "map": ""}]
+
+
+def test_the_map_of_the_row_is_the_last_column_and_an_older_index_has_none():
+    text, _, _ = index.BuildIndex([Row(map="Map C1"), Row(episode=2, map=None)], "r")
+    assert [e["map"] for e in index.ParseIndex(text)[1]] == ["Map C1", ""]
+    old = "#gidx\t1\tr\n" + "\t".join(index.COLUMNS) + "\n1\t1\t4242\t7\t100\t460\t0xEC700000\t1.0\t1\t0\t1\n"
+    assert index.ParseIndex(old)[1][0]["map"] == ""
+
+
+def test_the_artemis_log_gives_the_map_of_the_rows_that_do_not_say_it():
+    log = ('2026-12-22 00:59:32 [MapVariantService] INFO: Map variant "Map B3" written into the live map variant (placements in use: 28).\n'
+           "2026-12-22 00:59:40 [Other] INFO: nothing\n"
+           '2026-12-22 00:59:43 [MapVariantService] INFO: Map variant "Map B1" written into the live map variant (placements in use: 19).\n')
+    written = index.WrittenMaps(log)
+    assert [name for _, name in written] == ["Map B3", "Map B1"] and written[1][0] - written[0][0] == 11
+    start = written[0][0]
+    rows = [Row(episode=n, time=start + end, seconds=seconds) for n, end, seconds in ((1, 1, 5), (2, 10, 10), (3, 20, 9))] + [Row(episode=4, time=start + 20, map="Map C1")]
+    assert index.FillMaps(rows, written) == 2
+    assert [row.get("map") for row in rows] == [None, "Map B3", "Map B1", "Map C1"]
 
 
 def test_old_rows_without_pid_or_match_id_are_skipped_and_counted():

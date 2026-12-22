@@ -27,7 +27,7 @@ export namespace DevTools::Workbench::TheaterPlan::System
 
     // return: The recorded configuration a training is launched with, empty for the match the user started: the map variant its runs were recorded on when a
     // configuration has that name, else the one saved for it (none when the saved one is k_RunningMatchConfig).
-    // param runsMapVariant: ReadRunsMapVariant of the training, empty for runs recorded without the name.
+    // param runsMapVariant: The map of the runs to play (ChooseRunsMap), empty for runs recorded without the name.
     auto ChooseMapConfig(std::string_view saved, std::string_view runsMapVariant, std::span<const std::string> configs) -> std::string;
 
     // return: The words of a step for the panel.

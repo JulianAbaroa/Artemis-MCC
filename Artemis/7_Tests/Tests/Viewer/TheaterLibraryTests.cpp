@@ -44,7 +44,8 @@ namespace
     using DevTools::Viewer::Theater::System::ChooseGhostTeam;
     using DevTools::Viewer::Theater::System::ChooseMapVariant;
     using DevTools::Viewer::Theater::System::ChooseNearestFlag;
-    using DevTools::Viewer::Theater::System::ChooseRunsMapVariant;
+    using DevTools::Viewer::Theater::System::ChooseRunsMap;
+    using DevTools::Viewer::Theater::System::ListRunsMaps;
     using DevTools::Viewer::Theater::System::CleanPath;
     using DevTools::Viewer::Theater::System::CopiesForGhosts;
     using DevTools::Viewer::Theater::System::CopyOffsets;
@@ -57,7 +58,7 @@ namespace
     using DevTools::Viewer::Theater::System::MeasurementAt;
     using DevTools::Viewer::Theater::System::ParseGhostCounts;
     using DevTools::Viewer::Theater::System::PlaybackLength;
-    using DevTools::Viewer::Theater::System::ReadRunsMapVariant;
+    using DevTools::Viewer::Theater::System::ReadRunsMaps;
     using DevTools::Viewer::Theater::System::RepeatGhosts;
     using DevTools::Viewer::Theater::System::RunSecondsAt;
     using DevTools::Viewer::Theater::System::ShouldDropGameVariant;
@@ -68,6 +69,7 @@ namespace
     using DevTools::Viewer::Theater::System::WrapClock;
     using DevTools::Viewer::Theater::Type::MeasurementPhase;
     using DevTools::Viewer::Theater::Type::MeasurementPoint;
+    using DevTools::Viewer::Theater::Type::RunsMap;
     using DevTools::Viewer::Theater::Type::TheaterControls;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
@@ -445,38 +447,37 @@ TEST(TheaterLibraryTests, TheGameVariantIsDroppedOnlyWhenItLeavesOutEveryRun)
     EXPECT_FALSE(ShouldDropGameVariant(request, 0, 3));
 }
 
-TEST(TheaterLibraryTests, TheRunsSayTheMapVariantMostOfTheirBlocksWereRecordedOn)
+TEST(TheaterLibraryTests, TheMapsOfTheRunsAreListedWithTheMostPlayedFirst)
 {
-    const std::vector<IndexEntry> index{ IndexEntry{ .Pid = 10, .MatchId = 1 }, IndexEntry{ .Pid = 10, .MatchId = 2 }, IndexEntry{ .Pid = 20, .MatchId = 1 } };
+    // The index says the map of the first four, the blocks the one of the fifth, and nothing the one of the last.
+    const std::vector<IndexEntry> index{ IndexEntry{ .Pid = 10, .MatchId = 1, .TickEnd = 9, .MapVariantName = "Map C1" },
+        IndexEntry{ .Pid = 10, .MatchId = 1, .TickEnd = 9, .MapVariantName = "Map M.1" }, IndexEntry{ .Pid = 10, .MatchId = 1, .TickEnd = 9, .MapVariantName = "Map M.1" },
+        IndexEntry{ .Pid = 10, .MatchId = 1, .TickEnd = 9, .MapVariantName = "Map B6" }, IndexEntry{ .Pid = 10, .MatchId = 2, .TickEnd = 9 },
+        IndexEntry{ .Pid = 10, .MatchId = 3, .TickEnd = 9 } };
 
-    PoseReaderState first{ .IsOpen = true };
-    first.Info.Pid = 10;
-    first.Blocks = { Block(1, "Map B6"), Block(2, "Map B6"), Block(3, "Map C") };
+    PoseReaderState file{ .IsOpen = true };
+    file.Info.Pid = 10;
+    file.Blocks = { Block(1, "Map A"), Block(2, "Map C1"), Block(3, "") };
+    for (PoseBlockInfo& block : file.Blocks) block.FrameCount = 1;
 
-    // Blocks of another process or another match are not runs of the index, and an unnamed block counts for nothing.
-    PoseReaderState second{ .IsOpen = true };
-    second.Info.Pid = 20;
-    second.Blocks = { Block(1, ""), Block(1, "Map M.1"), Block(5, "Map M.1"), Block(6, "Map M.1") };
+    const std::vector<PoseReaderState> files{ file };
+    const std::vector<RunsMap> expected{ { "Map C1", 2 }, { "Map M.1", 2 }, { "Map B6", 1 } };
+    EXPECT_EQ(ListRunsMaps(index, files), expected);
+    EXPECT_TRUE(ListRunsMaps({}, files).empty());
 
-    PoseReaderState other{ .IsOpen = true };
-    other.Info.Pid = 30;
-    other.Blocks = { Block(1, "Map M.1"), Block(1, "Map M.1") };
+    EXPECT_EQ(ChooseRunsMap(expected, "Map B6"), "Map B6");
+    EXPECT_EQ(ChooseRunsMap(expected, "Map C7"), "Map C1");
+    EXPECT_EQ(ChooseRunsMap(expected, ""), "Map C1");
+    EXPECT_EQ(ChooseRunsMap({}, "Map C7"), "");
+}
 
-    PoseReaderState closed{};
-    closed.Info.Pid = 10;
-    closed.Blocks = { Block(1, "Map M.1"), Block(1, "Map M.1") };
+TEST(TheaterLibraryTests, TheMapsAreReadFromAnIndexThatSaysThemWithoutPoseFiles)
+{
+    const TemporaryFolder folder{ "RunsMaps" };
+    const auto index{ folder.Touch("run.gidx", "#gidx\t1\trun\nepisode\tupdate\tpid\tmatch_id\ttick_start\ttick_end\tplayer\treturn\ttook\tcaptured\tterminated\tmap\n"
+        "1\t1\t1\t1\t1\t2\t0x1\t0.5\t0\t0\t0\tMap C1\n") };
 
-    const std::vector<PoseReaderState> files{ first, second, other, closed };
-    EXPECT_EQ(ChooseRunsMapVariant(index, files), "Map B6");
-
-    // A tie goes to the first name.
-    const std::vector<PoseReaderState> tie{ second, PoseReaderState{ .Info = first.Info, .Blocks = { Block(1, "Map B6") }, .IsOpen = true } };
-    EXPECT_EQ(ChooseRunsMapVariant(index, tie), "Map B6");
-
-    // Runs recorded before the recorder saved the name have none.
-    const std::vector<PoseReaderState> unnamed{ PoseReaderState{ .Info = first.Info, .Blocks = { Block(1, "") }, .IsOpen = true } };
-    EXPECT_EQ(ChooseRunsMapVariant(index, unnamed), "");
-    EXPECT_EQ(ChooseRunsMapVariant({}, files), "");
+    EXPECT_EQ(ReadRunsMaps(index, folder.Path), (std::vector<RunsMap>{ { "Map C1", 1 } }));
 }
 
 TEST(TheaterLibraryTests, NoMapVariantIsReadFromAMissingIndex)
@@ -484,8 +485,8 @@ TEST(TheaterLibraryTests, NoMapVariantIsReadFromAMissingIndex)
     const TemporaryFolder folder{ "RunsMap" };
     folder.Touch("run.gpose", "not a pose file");
 
-    EXPECT_EQ(ReadRunsMapVariant(folder.Path / "none.gidx", folder.Path), "");
-    EXPECT_EQ(ReadRunsMapVariant(folder.Touch("broken.gidx", "this is not an index\n"), folder.Path), "");
+    EXPECT_TRUE(ReadRunsMaps(folder.Path / "none.gidx", folder.Path).empty());
+    EXPECT_TRUE(ReadRunsMaps(folder.Touch("broken.gidx", "this is not an index\n"), folder.Path).empty());
 }
 
 TEST(TheaterLibraryTests, TheCopiesSpreadOnAGridAroundTheRuns)

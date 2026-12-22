@@ -10,9 +10,12 @@ export namespace Blam::Runtime::Theater::Type::Index
     // First field of the first line of a .gidx.
     inline constexpr std::string_view k_IndexMagic{ "#gidx" };
 
-    // The second line of a .gidx, column by column. A line may have more fields after them, which are ignored.
+    // The second line of a .gidx, column by column. k_IndexMapColumn may follow them. A line may have more fields after them, which are ignored.
     inline constexpr std::array<std::string_view, 11> k_IndexColumns{ "episode", "update", "pid", "match_id", "tick_start", "tick_end", "player",
         "return", "took", "captured", "terminated" };
+
+    // The optional column after k_IndexColumns (TL3): the map variant of the episode, empty when the training did not know it.
+    inline constexpr std::string_view k_IndexMapColumn{ "map" };
 
     // One line of a .gidx: one agent in one episode of a training.
     struct IndexEntry
@@ -36,6 +39,8 @@ export namespace Blam::Runtime::Theater::Type::Index
         bool Took{};
         bool Captured{};
         bool Terminated{};
+        // Name of the map variant the episode was played on. Empty in an index without the column, or when the training did not know it.
+        std::string MapVariantName{};
     };
 
     // A .gidx read.

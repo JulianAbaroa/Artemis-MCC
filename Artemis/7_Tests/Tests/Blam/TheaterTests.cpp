@@ -283,6 +283,25 @@ TEST(TheaterIndexTests, LinesEndedByCrLfAndAnIndexWithoutEntriesAreRead)
     EXPECT_EQ(file.Entries[0].Player, 0xABCu);
 }
 
+TEST(TheaterIndexTests, TheMapOfTheEpisodeIsAnOptionalLastColumn)
+{
+    const std::string columns{ "episode\tupdate\tpid\tmatch_id\ttick_start\ttick_end\tplayer\treturn\ttook\tcaptured\tterminated" };
+    const std::string line{ "1\t1\t1\t1\t1\t2\t0x1\t0.5\t0\t0\t0" };
+
+    const IndexFile named{ Theater::ParseIndex("#gidx\t1\trun\n" + columns + "\tmap\n" + line + "\tMap C1\n" + line + "\t\n" + line + "\n") };
+    EXPECT_EQ(named.Reason, "");
+    ASSERT_EQ(named.Entries.size(), 3u);
+    EXPECT_EQ(named.Entries[0].MapVariantName, "Map C1");
+    EXPECT_EQ(named.Entries[1].MapVariantName, "");
+    EXPECT_EQ(named.Entries[2].MapVariantName, "");
+
+    // Without the column an extra field says nothing, and no other column may follow.
+    const IndexFile unnamed{ Theater::ParseIndex("#gidx\t1\trun\n" + columns + "\n" + line + "\tMap C1\n") };
+    ASSERT_EQ(unnamed.Entries.size(), 1u);
+    EXPECT_EQ(unnamed.Entries[0].MapVariantName, "");
+    EXPECT_TRUE(Theater::ParseIndex("#gidx\t1\trun\n" + columns + "\tother\n").Reason.starts_with("line 2"));
+}
+
 TEST(TheaterIndexTests, WhatIsNotTheFormatIsRefusedWithItsLine)
 {
     const std::string columns{ "episode\tupdate\tpid\tmatch_id\ttick_start\ttick_end\tplayer\treturn\ttook\tcaptured\tterminated\n" };
@@ -327,6 +346,11 @@ TEST(TheaterRunTests, ARunIsFoundInTheBlocksOfItsProcessAndMatch)
 
     // A run that starts one sample after a block ends still takes that block for the sample before its first tick.
     EXPECT_EQ(Theater::LocateRun(states, Entry(2, 100, 150)).Blocks, (std::vector<RunBlock>{ { 0, 0 }, { 0, 1 } }));
+
+    // The map of the index goes before the one of the blocks.
+    IndexEntry named{ Entry(5, 120, 210) };
+    named.MapVariantName = "Map C1";
+    EXPECT_EQ(Theater::LocateRun(states, named).MapVariantName, "Map C1");
 
     // Past the poses: the blocks it has are taken but the run is not complete.
     const RunLocation late{ Theater::LocateRun(states, Entry(3, 250, 400)) };

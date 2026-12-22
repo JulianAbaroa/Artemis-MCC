@@ -19,17 +19,25 @@ Format .gidx, version 1. ASCII, one line per (episode, agent), fields separated 
     took        0 or 1, the agent took a flag in the episode
     captured    0 or 1, the agent captured a flag in the episode
     terminated  0 or 1, the episode ended by RoundEnd / GameOver (0: cut by the time limit or by another match)
+    map         the map variant the episode was played on (the "map" field of the row, or --artemis-log). Empty when nobody knows it. Optional: the
+                files written before it have neither the field nor its name in line 2
 Episodes of old runs, without pid or match_id, have no line; they are counted as skipped. A reader must refuse a first line that is not
 #gidx with version 1 and a second line that is not the columns above, and may ignore anything after the last column of a line.
-CLI: python -m artemis.theater.index <run dir> [--out <file>]  (default <run dir>/<name of the dir>.gidx)
+CLI: python -m artemis.theater.index <run dir> [--out <file>] [--artemis-log <Artemis.txt>]  (default <run dir>/<name of the dir>.gidx)
+--artemis-log: for a run whose rows have no "map": the map of an episode is the last map variant the log says was written before it began.
 """
 import argparse
+import bisect
 import json
 import os
+import re
 import sys
+import time
 
 VERSION = 1
 COLUMNS = ["episode", "update", "pid", "match_id", "tick_start", "tick_end", "player", "return", "took", "captured", "terminated"]
+MAP_COLUMN = "map"
+_WRITTEN = re.compile(r'^\ufeff?(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) .*Map variant "([^"]+)" written')
 _KEYS = ("pid", "match_id", "tick_start", "tick_end")
 
 
@@ -38,17 +46,18 @@ def EpisodeLines(row):
     if any(row.get(key) is None for key in _KEYS):
         return None
     lines = []
+    name = " ".join(str(row.get("map") or "").split())
     for handle, agent in row.get("agents", {}).items():
         lines.append("\t".join([str(int(row["episode"])), str(int(row["update"])), str(int(row["pid"])), str(int(row["match_id"])),
                                 str(int(row["tick_start"])), str(int(row["tick_end"])), "0x%08X" % int(handle),
                                 "%.4f" % float(agent["return"]), str(int(bool(agent.get("took")))),
-                                str(int(bool(agent.get("captured")))), str(int(bool(row.get("terminated"))))]))
+                                str(int(bool(agent.get("captured")))), str(int(bool(row.get("terminated")))), name]))
     return lines
 
 
 def BuildIndex(rows, name):
     """rows: the rows of a metrics.jsonl (any kind). return: (text of the .gidx, episodes written, episodes skipped)."""
-    lines = ["#gidx\t%d\t%s" % (VERSION, name), "\t".join(COLUMNS)]
+    lines = ["#gidx\t%d\t%s" % (VERSION, name), "\t".join(COLUMNS + [MAP_COLUMN])]
     episodes = skipped = 0
     for row in rows:
         if row.get("kind") != "episode":
@@ -71,7 +80,9 @@ def ParseIndex(text):
     first = lines[0].split("\t") if lines else []
     if len(first) != 3 or first[0] != "#gidx" or first[1] != str(VERSION):
         raise ValueError("not a .gidx of version %d: %r" % (VERSION, lines[0] if lines else ""))
-    if len(lines) < 2 or lines[1].split("\t") != COLUMNS:
+    columns = lines[1].split("\t") if len(lines) > 1 else []
+    has_map = columns == COLUMNS + [MAP_COLUMN]
+    if columns != COLUMNS and not has_map:
         raise ValueError("the second line of a .gidx must be the columns: " + "\t".join(COLUMNS))
     entries = []
     for number, line in enumerate(lines[2:], start=3):
@@ -83,6 +94,7 @@ def ParseIndex(text):
         entry["return"] = float(fields[7])
         for i in (8, 9, 10):
             entry[COLUMNS[i]] = fields[i] == "1"
+        entry[MAP_COLUMN] = fields[len(COLUMNS)] if has_map and len(fields) > len(COLUMNS) else ""
         entries.append(entry)
     return first[2], entries
 
@@ -99,11 +111,35 @@ def ReadRows(path):
     return rows
 
 
-def WriteIndex(run_dir, out=None):
+def WrittenMaps(text):
+    """text: an Artemis.txt. return: [(unix time, map variant)] of the ones written, in order. The log has the local time of the PC, so this runs on it."""
+    found = (_WRITTEN.match(line) for line in text.splitlines())
+    return [(time.mktime(time.strptime(match[1], "%Y-%m-%d %H:%M:%S")), match[2]) for match in found if match]
+
+
+def FillMaps(rows, written):
+    """Gives each episode row without "map" the last map variant written before it began. The log has whole seconds and a round begins after its write, so
+    half a second of margin is enough. return: the rows filled."""
+    times, filled = [when for when, _ in written], 0
+    for row in rows:
+        if row.get("kind") != "episode" or row.get("map"):
+            continue
+        last = bisect.bisect_right(times, row["time"] - row["seconds"] + 0.5) - 1
+        if last >= 0:
+            row["map"] = written[last][1]
+            filled += 1
+    return filled
+
+
+def WriteIndex(run_dir, out=None, artemis_log=None):
     """Indexes <run_dir>/metrics.jsonl into out (default <run_dir>/<name of the dir>.gidx). return: (path, episodes, lines, skipped)."""
     run_dir = os.path.abspath(run_dir)
     name = os.path.basename(run_dir)
-    text, episodes, skipped = BuildIndex(ReadRows(os.path.join(run_dir, "metrics.jsonl")), name)
+    rows = ReadRows(os.path.join(run_dir, "metrics.jsonl"))
+    if artemis_log:
+        with open(artemis_log, encoding="utf-8", errors="replace") as stream:
+            FillMaps(rows, WrittenMaps(stream.read()))
+    text, episodes, skipped = BuildIndex(rows, name)
     path = out or os.path.join(run_dir, name + ".gidx")
     with open(path, "w", encoding="ascii", newline="\n") as stream:
         stream.write(text)
@@ -126,11 +162,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m artemis.theater.index", description="Index of the episodes of a run (.gidx).")
     parser.add_argument("run", help="run directory (holds metrics.jsonl)")
     parser.add_argument("--out", help="output file (default <run>/<name>.gidx)")
+    parser.add_argument("--artemis-log", help="Artemis.txt of the run, for the maps of rows that do not say them")
     args = parser.parse_args(argv)
     if not os.path.exists(os.path.join(args.run, "metrics.jsonl")):
         print("no metrics.jsonl in " + args.run, file=sys.stderr)
         return 1
-    path, episodes, lines, skipped = WriteIndex(args.run, args.out)
+    path, episodes, lines, skipped = WriteIndex(args.run, args.out, args.artemis_log)
     print("%s: %d episodes, %d lines, %d skipped (no pid or match_id)" % (path, episodes, lines, skipped))
     return 0
 
