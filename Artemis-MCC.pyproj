@@ -136,6 +136,7 @@
     <Compile Include="Tools\Tests\test_rosters.py" />
     <Compile Include="Tools\Tests\test_setups.py" />
     <Compile Include="Tools\Tests\test_presets.py" />
+    <Compile Include="Tools\Tests\test_game_lobby.py" />
     <Compile Include="Tools\Tests\test_game_skip.py" />
     <Compile Include="Tools\Tests\test_record.py" />
     <Compile Include="Tools\Tests\test_tickchecks.py" />

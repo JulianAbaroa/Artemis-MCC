@@ -63,10 +63,14 @@
     <ClCompile Include="Engine.Match.System.ixx" />
     <ClCompile Include="State\MatchConfigStore.cpp" />
     <ClCompile Include="State\MatchConfigStore.ixx" />
+    <ClCompile Include="State\LobbyOpenStore.cpp" />
+    <ClCompile Include="State\LobbyOpenStore.ixx" />
     <ClCompile Include="State\MatchCycleStore.cpp" />
     <ClCompile Include="State\MatchCycleStore.ixx" />
     <ClCompile Include="State\MapVariantDecodeStore.cpp" />
     <ClCompile Include="State\MapVariantDecodeStore.ixx" />
+    <ClCompile Include="System\LobbyOpenService.cpp" />
+    <ClCompile Include="System\LobbyOpenService.ixx" />
     <ClCompile Include="System\LobbyProbeService.cpp" />
     <ClCompile Include="System\LobbyProbeService.ixx" />
     <ClCompile Include="System\MatchConfigService.cpp" />
@@ -74,6 +78,7 @@
     <ClCompile Include="System\MapVariantCatalogService.cpp" />
     <ClCompile Include="System\MapVariantCatalogService.ixx" />
     <ClCompile Include="Type\Engine.Match.Type.ixx" />
+    <ClCompile Include="Type\MatchLobbyOpen.ixx" />
     <ClCompile Include="Type\MatchLobbyProbe.ixx" />
   </ItemGroup>
   <ItemGroup>

@@ -43,6 +43,12 @@
     <ClCompile Include="State\MatchConfigStore.ixx">
       <Filter>State</Filter>
     </ClCompile>
+    <ClCompile Include="State\LobbyOpenStore.cpp">
+      <Filter>State</Filter>
+    </ClCompile>
+    <ClCompile Include="State\LobbyOpenStore.ixx">
+      <Filter>State</Filter>
+    </ClCompile>
     <ClCompile Include="State\MatchCycleStore.cpp">
       <Filter>State</Filter>
     </ClCompile>
@@ -54,6 +60,12 @@
     </ClCompile>
     <ClCompile Include="State\MapVariantDecodeStore.ixx">
       <Filter>State</Filter>
+    </ClCompile>
+    <ClCompile Include="System\LobbyOpenService.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="System\LobbyOpenService.ixx">
+      <Filter>System</Filter>
     </ClCompile>
     <ClCompile Include="System\LobbyProbeService.cpp">
       <Filter>System</Filter>
@@ -74,6 +86,9 @@
       <Filter>System</Filter>
     </ClCompile>
     <ClCompile Include="Type\Engine.Match.Type.ixx">
+      <Filter>Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Type\MatchLobbyOpen.ixx">
       <Filter>Type</Filter>
     </ClCompile>
     <ClCompile Include="Type\MatchLobbyProbe.ixx">

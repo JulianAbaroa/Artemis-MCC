@@ -1,6 +1,7 @@
 export module Engine.Match.Type;
 
 export import :LobbyProbe;
+export import :LobbyOpen;
 
 import Engine.Base.MapVariant.Type;
 import std;
