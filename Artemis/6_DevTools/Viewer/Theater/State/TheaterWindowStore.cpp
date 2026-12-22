@@ -45,6 +45,7 @@ namespace DevTools::Viewer::Theater::State
             m_Required.clear();
             m_Prefetch.clear();
             m_Outstanding.clear();
+            m_Arrived.clear();
             m_Inbox.clear();
             m_Decoded = 0;
         }
@@ -59,7 +60,11 @@ namespace DevTools::Viewer::Theater::State
             const std::lock_guard<std::mutex> lock{ m_Mutex };
             if (generation != m_Generation) return;
 
-            if (run >= m_Outstanding.size()) m_Outstanding.resize(run + 1);
+            if (run >= m_Outstanding.size())
+            {
+                m_Outstanding.resize(run + 1);
+                m_Arrived.resize(run + 1);
+            }
 
             // What the run waited for and no worker took is forgotten: the new lists say what it waits for now.
             std::vector<std::uint64_t> kept{};
@@ -78,6 +83,9 @@ namespace DevTools::Viewer::Theater::State
             const auto add{ [&](const RunBlock& block, bool isRequired)
                 {
                     const std::uint64_t key{ KeyOf(block) };
+                    // Looked at before the entry is made: a block that waits in the inbox leaves none behind.
+                    if (std::ranges::find(m_Arrived[run], key) != m_Arrived[run].end()) return;
+
                     WindowEntry& entry{ m_Entries[key] };
                     if (std::ranges::find(entry.InFlightRuns, run) != entry.InFlightRuns.end()) return;
 
@@ -156,6 +164,7 @@ namespace DevTools::Viewer::Theater::State
                 const std::size_t run{ job.Runs[index] };
                 m_Inbox.push_back(WindowArrival{ .Generation = job.Generation, .Run = run, .Share = std::move(shares[index]) });
                 if (run < m_Outstanding.size()) std::erase(m_Outstanding[run], key);
+                if (run < m_Arrived.size()) m_Arrived[run].push_back(key);
             }
             ++m_Decoded;
 
@@ -181,6 +190,10 @@ namespace DevTools::Viewer::Theater::State
 
     auto TheaterWindowStore::Drain(std::uint64_t generation, std::vector<WindowArrival>& out, std::size_t limit) -> void
     {
+        // WindowArrival cannot move without throwing, so a vector that grows copies every share it holds (DA0491).
+        // The room is made before the lock, so those copies never happen with the store locked.
+        out.reserve(limit);
+
         const std::lock_guard<std::mutex> lock{ m_Mutex };
         if (generation != m_Generation) return;
 
@@ -188,6 +201,13 @@ namespace DevTools::Viewer::Theater::State
         {
             out.push_back(std::move(m_Inbox.front()));
             m_Inbox.pop_front();
+
+            const WindowArrival& arrival{ out.back() };
+            if (arrival.Run >= m_Arrived.size()) continue;
+
+            std::vector<std::uint64_t>& arrived{ m_Arrived[arrival.Run] };
+            const auto found{ std::ranges::find(arrived, KeyOf(arrival.Share.Block)) };
+            if (found != arrived.end()) arrived.erase(found);
         }
     }
 

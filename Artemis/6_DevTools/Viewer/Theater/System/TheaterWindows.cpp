@@ -28,9 +28,6 @@ namespace
 
     using DevTools::Viewer::Theater::Type::k_PoseBudgetFraction;
 
-    // How many arrivals are taken from the store at once.
-    constexpr std::size_t k_ArrivalsPerDrain{ 64 };
-
     auto Contains(std::span<const RunBlock> blocks, const RunBlock& block) -> bool
     {
         return std::ranges::find(blocks, block) != blocks.end();
@@ -153,19 +150,20 @@ namespace DevTools::Viewer::Theater::System
         std::vector<WindowArrival> arrivals{};
         while (true)
         {
-            arrivals.clear();
-            m_Store.Drain(m_Generation, arrivals, k_ArrivalsPerDrain);
+            // One at a time: the budget is looked at after each arrival, and the rest stay in the store.
+            m_Store.Drain(m_Generation, arrivals, 1);
             if (arrivals.empty()) return;
 
-            for (WindowArrival& arrival : arrivals)
+            WindowArrival& arrival{ arrivals.front() };
+            if (arrival.Run < m_Windows.size() && Contains(m_Keep[arrival.Run], arrival.Share.Block))
             {
-                if (arrival.Run >= m_Windows.size() || !Contains(m_Keep[arrival.Run], arrival.Share.Block)) continue;
-
                 if (!arrival.Share.Error.empty() && std::ranges::find(m_Errors, arrival.Share.Error) == m_Errors.end()) m_Errors.push_back(arrival.Share.Error);
                 Blam::Runtime::Theater::System::ExtendWindow(m_Windows[arrival.Run], m_Library->Files, std::move(arrival.Share));
                 this->Recount(arrival.Run);
             }
 
+            // What the arrival still holds is freed here, inside the time that is measured.
+            arrivals.clear();
             if (std::chrono::steady_clock::now() - start >= budget) return;
         }
     }

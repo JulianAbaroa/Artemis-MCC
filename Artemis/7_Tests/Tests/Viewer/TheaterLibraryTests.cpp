@@ -14,6 +14,7 @@ import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Theater.State;
 import DevTools.Viewer.Theater.System;
 import Tests.Support.Pose;
+import Tests.Support.Theater;
 import std;
 
 // The theater of the Viewer (P6, Diseno/27): what a request filters, the clock kept inside the runs, the ghosts and the counts of a frame, the .gpose files of a
@@ -88,6 +89,7 @@ namespace
     using Perception::Details::Type::ObjectiveDetail;
     using Perception::Details::Type::ObjectiveDetails;
     using Perception::Details::Type::StandDetail;
+    using Tests::Support::Theater::TemporaryFolder;
 
     // return: A block of a match that says this map variant name.
     auto Block(std::uint32_t matchId, std::string_view name) -> PoseBlockInfo
@@ -127,31 +129,6 @@ namespace
             }
         }
     }
-
-    // A folder of its own under the temporary folder, removed at the end of the test.
-    struct TemporaryFolder
-    {
-        std::filesystem::path Path{};
-
-        explicit TemporaryFolder(std::string_view name)
-            : Path{ std::filesystem::temp_directory_path() / std::format("ArtemisTheater_{}_{}", name, std::chrono::steady_clock::now().time_since_epoch().count()) }
-        {
-            std::filesystem::create_directories(this->Path);
-        }
-
-        ~TemporaryFolder()
-        {
-            std::error_code error{};
-            std::filesystem::remove_all(this->Path, error);
-        }
-
-        auto Touch(std::string_view name, std::string_view text = {}) const -> std::filesystem::path
-        {
-            const std::filesystem::path file{ this->Path / name };
-            std::ofstream{ file, std::ios::binary } << text;
-            return file;
-        }
-    };
 }
 
 TEST(TheaterLibraryTests, TheRequestBecomesTheFilterOfTheRuns)
@@ -806,6 +783,39 @@ TEST(TheaterWindowStoreTests, ANewLoadForgetsTheWorkAndWhatAWorkerGivesBackForTh
     // A worker that is waiting is let go by the stop, and by nothing else.
     stop.request_stop();
     EXPECT_FALSE(store.Take(stop.get_token()).has_value());
+}
+
+TEST(TheaterWindowStoreTests, ABlockThatArrivedIsNotAskedAgainUntilItIsDrained)
+{
+    TheaterWindowStore store{};
+    const std::uint64_t generation{ store.Reset() };
+    std::stop_source stop{};
+    store.Want(generation, 0, std::vector<RunBlock>{ Wanted(1) }, std::vector<RunBlock>{ Wanted(2) });
+    EXPECT_EQ(Finish(store, stop.get_token()).size(), 2u);
+
+    // The player plans again before it drained them: nothing is decoded twice, whichever list they are in now.
+    store.Want(generation, 0, std::vector<RunBlock>{ Wanted(2), Wanted(1) }, {});
+    EXPECT_EQ(store.GetStats().QueuedRequired + store.GetStats().QueuedPrefetch, 0u);
+    // Another run did not get them, and a block that did not arrive is asked.
+    store.Want(generation, 1, std::vector<RunBlock>{ Wanted(1) }, {});
+    store.Want(generation, 0, std::vector<RunBlock>{ Wanted(1) }, std::vector<RunBlock>{ Wanted(3) });
+    EXPECT_EQ(store.GetStats().QueuedRequired, 1u);
+    EXPECT_EQ(store.GetStats().QueuedPrefetch, 1u);
+    store.Want(generation, 1, {}, {});
+    store.Want(generation, 0, {}, {});
+
+    // Once drained the player has it, and may drop it and ask for it later.
+    std::vector<WindowArrival> arrivals{};
+    store.Drain(generation, arrivals, 1);
+    ASSERT_EQ(arrivals.size(), 1u);
+    EXPECT_EQ(arrivals[0].Share.Block, Wanted(1));
+    store.Want(generation, 0, std::vector<RunBlock>{ Wanted(1), Wanted(2) }, {});
+    EXPECT_EQ(store.GetStats().QueuedRequired, 1u);
+
+    // A new load remembers nothing of it.
+    const std::uint64_t next{ store.Reset() };
+    store.Want(next, 0, std::vector<RunBlock>{ Wanted(2) }, {});
+    EXPECT_EQ(store.GetStats().QueuedRequired, 1u);
 }
 
 TEST(TheaterWindowStoreTests, TheJobsAreFinishedByWhoeverTakesThem)

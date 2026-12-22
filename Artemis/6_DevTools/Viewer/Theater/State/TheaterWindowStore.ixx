@@ -32,7 +32,7 @@ export namespace DevTools::Viewer::Theater::State
         auto Reset() -> std::uint64_t;
 
         // Says what a run waits for now, instead of what it waited for before: the blocks it cannot play without, and those it reads ahead. A block a worker is
-        // already decoding for the run is kept as it is. A call of another generation is ignored.
+        // already decoding for the run is kept as it is, and one that already arrived for it and was not drained yet is not asked again. A call of another generation is ignored.
         auto Want(std::uint64_t generation, std::size_t run, std::span<const RunBlock> required, std::span<const RunBlock> prefetch) -> void;
 
         // Waits for a block to decode, the ones some run cannot play without first, and hands it with the runs that wait for it.
@@ -42,7 +42,7 @@ export namespace DevTools::Viewer::Theater::State
         // Gives back what a worker decoded: one share per run of the job, in its order (a block that failed is a share with its Error). Of another generation: dropped.
         auto Complete(const WindowJob& job, std::vector<RunShare> shares) -> void;
 
-        // Moves up to limit arrivals of the generation to out.
+        // Moves arrivals of the generation to out until it holds limit of them. Makes room in out for limit, moved or not.
         auto Drain(std::uint64_t generation, std::vector<WindowArrival>& out, std::size_t limit) -> void;
 
         auto GetStats() const -> WindowStats;
@@ -56,6 +56,8 @@ export namespace DevTools::Viewer::Theater::State
         std::deque<std::uint64_t> m_Prefetch{};
         // The keys of the blocks each run waits for (queued or in a worker), by run.
         std::vector<std::vector<std::uint64_t>> m_Outstanding{};
+        // The keys of the blocks that wait in the inbox for each run, by run: one per arrival.
+        std::vector<std::vector<std::uint64_t>> m_Arrived{};
         std::deque<WindowArrival> m_Inbox{};
         std::uint64_t m_Decoded{ 0 };
 

@@ -7,23 +7,31 @@
 // The macro would rename the LoadLibrary of the theater.
 #undef LoadLibrary
 
+import Common.Log.Type;
+import Common.Log.System;
 import Common.Engine.Type;
 import Common.Math.System;
+import Services.Settings.State;
+import Services.Telemetry.State;
 import Blam.Layout.Object.Type;
 import Blam.Layout.Pose.Type;
 import Blam.Layout.Pose.System;
 import Blam.Runtime.Theater.Type;
 import Blam.Runtime.Theater.System;
 import Engine.Render.DrawCapture.Type;
+import Engine.Render.DrawCapture.State;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Theater.State;
 import DevTools.Viewer.Theater.System;
 import Tests.Support.Bench;
+import Tests.Support.Log;
+import Tests.Support.Theater;
+import Tests.Support.TheaterOracle;
 import std;
 
 // What the theater costs with the runs of a whole night (TL2), without the game: reading a block, sharing it out, planning, adopting, posing and filling the ghosts,
 // each on its own and then together as TheaterService::Step does it. By hand, one at a time on a quiet machine, with
-//   Artemis.Tests.exe --gtest_also_run_disabled_tests --gtest_filter=DISABLED_TheaterBench.Blocks   (then .Frames and .Play)
+//   Artemis.Tests.exe --gtest_also_run_disabled_tests --gtest_filter=DISABLED_TheaterBench.Blocks   (then .Frames, .Play and .Service)
 // They read the .gpose of %LOCALAPPDATA%\\Artemis\\Poses (never written) and the .gidx of ARTEMIS_THEATER_INDEX, and skip when either is missing. Each writes its report
 // to build/bench/theater_<name>.txt. The load of the other processes is measured with every part, because it is what makes two runs differ.
 
@@ -312,6 +320,14 @@ namespace
         return Millis(start);
     }
 
+    // Fills the frame with the ghosts the product makes for every run at an instant.
+    auto ProductGhosts(const TheaterWindows& windows, std::size_t runs, double seconds, std::uint32_t copies, GhostFrame& frame) -> void
+    {
+        std::vector<RunPose> poses{};
+        for (std::size_t run{ 0 }; run < runs; ++run) poses.push_back(Theater::PoseAt(windows.Window(run), seconds));
+        Player::FillGhostFrame(poses, copies, k_DefaultCopySpacing, frame);
+    }
+
     // What TheaterService does with the clock and the poses each frame (Step, AskGhosts and MakeGhosts), without the panel and the game. Every run starts at 0, as
     // when the user looks at all the runs at once.
     struct StepCost
@@ -470,7 +486,7 @@ namespace
     {
         const auto start{ Clock::now() };
         std::optional<double> seek{ seconds };
-        while (Clock::now() - start < std::chrono::seconds{ 120 })
+        while (Clock::now() - start < std::chrono::seconds{ 120 } && FreeBytes() > k_SpareBytes / 2)
         {
             const auto frame{ Clock::now() };
             costs.push_back(player.Step(0.0, seek, 1));
@@ -1350,4 +1366,143 @@ TEST(DISABLED_TheaterBench, Play)
     play(0.1, 8.0);
 
     Finish("theater_play.txt", report);
+}
+
+// The real player, from the thread of Present: what OnFrame takes there at 60 fps, how often new ghosts come and how long a seek waits. The frame of the game draws the
+// ghosts too, which is not here.
+TEST(DISABLED_TheaterBench, Service)
+{
+    std::vector<std::string> report{};
+    const std::shared_ptr<const TheaterLibrary> library{ LoadNight(report) };
+    if (library == nullptr) GTEST_SKIP() << "No ARTEMIS_THEATER_INDEX or no poses.";
+    if (!IsRoomFor(*library)) GTEST_SKIP() << "Not enough free memory for the windows of the night.";
+
+    Tests::Support::Log::CollectingSink sink{};
+    Common::Log::System::Log log{ sink };
+    Services::Settings::State::SettingsStore settings{};
+    settings.SetAppDataDirectory((std::filesystem::path{ Variable("LOCALAPPDATA") } / "Artemis").string());
+    Services::Telemetry::State::TelemetryStore telemetry{};
+    DevTools::Viewer::Theater::State::TheaterStore store{};
+    TheaterWindowStore windowStore{};
+    Engine::Render::DrawCapture::State::GhostFrameStore ghosts{};
+    Player::TheaterService service{ log, settings, telemetry, store, windowStore, ghosts };
+
+    // Gives frames at 60 fps at most for this long, or until new ghosts at this instant or after it come.
+    // return: The seconds it took.
+    const auto play{ [&](std::string_view name, float speed, double length, std::optional<double> until) {
+        store.SetControls({ .Speed = speed, .IsRealTime = false });
+        Series frames{};
+        Series makes{};
+        const LoadMeter load{};
+        const double own{ load.OwnSeconds() };
+        const double clock{ store.GetPlayback().Seconds };
+        std::uint64_t seen{ 0 };
+        if (const auto last{ ghosts.ShareIfNewer(0) }) seen = last->Version;
+        std::size_t made{ 0 };
+        std::size_t pending{ 0 };
+        std::size_t count{ 0 };
+        const auto start{ Clock::now() };
+        while (Millis(start) < length * 1000.0 && FreeBytes() > k_SpareBytes / 2)
+        {
+            const auto frame{ Clock::now() };
+            telemetry.m_TotalTicks.fetch_add(1, std::memory_order_relaxed);
+            service.OnFrame();
+            frames.Add(Millis(frame));
+            ++count;
+
+            const auto playback{ store.GetPlayback() };
+            if (playback.Pending != 0) ++pending;
+            if (const auto newer{ ghosts.ShareIfNewer(seen) })
+            {
+                seen = newer->Version;
+                if (!newer->Ghosts.empty()) ++made;
+                makes.Add(static_cast<double>(playback.MakeMicroseconds) / k_MicrosPerMilli);
+                if (until && !newer->Ghosts.empty() && newer->Seconds >= *until) break;
+            }
+            while (Clock::now() - frame < std::chrono::duration<double>(k_FrameSeconds)) std::this_thread::yield();
+        }
+
+        const double elapsed{ Millis(start) / 1000.0 };
+        const auto playback{ store.GetPlayback() };
+        report.push_back(std::format("{} x{}: {:.1f} s, Present {:.1f} fps, new ghosts {:.1f} a second, the clock went {:.0f} % of its pace, {} of {} frames waited, {} runs play, "
+            "{:.0f} MB, this process {:.1f} processors, others {:.0f} %.", name, speed, elapsed, static_cast<double>(count) / elapsed, static_cast<double>(made) / elapsed,
+            100.0 * (playback.Seconds - clock) / (elapsed * speed), pending, count, playback.Playing, static_cast<double>(playback.PoseBytes) / k_BytesPerMegabyte,
+            (load.OwnSeconds() - own) / elapsed, load.Others()));
+        report.push_back(Line("  OnFrame (render thread), ms", frames));
+        report.push_back(Line("  making the ghosts (its thread), ms", makes));
+    } };
+
+    report.push_back(std::format("Other processes before: {:.1f} % of the machine.", WaitForQuiet()));
+    store.RequestLoad({ .IndexPath = Variable("ARTEMIS_THEATER_INDEX"), .Best = k_MaxGhostRuns });
+    play("Load and start", 1.0f, 60.0, 0.0);
+    play("Play", 1.0f, 15.0, std::nullopt);
+    play("Play", 1.0f, 15.0, std::nullopt);
+    store.RequestSeek(120.0);
+    play("Seek to 120", 1.0f, 60.0, 120.0);
+    play("Play", 1.0f, 8.0, std::nullopt);
+    play("Play", 0.1f, 6.0, std::nullopt);
+
+    Finish("theater_service.txt", report);
+}
+
+// The ghosts of the whole night against Tests.Support.TheaterOracle, bit by bit: ten places of the clock and 16 instants from each, alone and with the copies of 4096 ghosts.
+TEST(DISABLED_TheaterEqual, TheNight)
+{
+    std::vector<std::string> report{};
+    const std::shared_ptr<const TheaterLibrary> library{ LoadNight(report) };
+    if (library == nullptr) GTEST_SKIP() << "No ARTEMIS_THEATER_INDEX or no poses.";
+    if (!IsRoomFor(*library)) GTEST_SKIP() << "Not enough free memory for the windows of the night.";
+
+    TheaterWindowStore store{};
+    TheaterWindows windows{ store, 8 };
+    windows.Begin(library);
+    std::mt19937 random{ 20261222 };
+    std::uniform_real_distribution<double> place{ 0.0, library->Summary.Seconds * 0.8 };
+    std::uniform_real_distribution<double> after{ 0.0, 0.2 };
+    const std::size_t runs{ library->Runs.size() };
+    std::size_t compared{ 0 };
+    GhostFrame made{};
+    GhostFrame expected{};
+    for (int stop{ 0 }; stop < 10; ++stop)
+    {
+        const double at{ place(random) };
+        std::vector<std::optional<double>> seconds(runs);
+        for (std::size_t run{ 0 }; run < runs; ++run)
+        {
+            if (at + 0.2 <= library->Summary.Runs[run].Seconds) seconds[run] = at;
+        }
+
+        windows.Plan(seconds, PlayDirection::Forward);
+        const auto isReady{ [&]() {
+            const auto stats{ windows.GetStats() };
+            return stats.QueuedRequired + stats.QueuedPrefetch + stats.InFlight == 0;
+        } };
+        const auto start{ Clock::now() };
+        while (!isReady() && Millis(start) < 60'000.0)
+        {
+            windows.Adopt(std::chrono::milliseconds{ 50 });
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 2 });
+        }
+        windows.Adopt(std::chrono::seconds{ 10 });
+
+        for (int instant{ 0 }; instant < 16; ++instant)
+        {
+            const double clock{ instant == 0 ? at : at + after(random) };
+            std::vector<RunPose> poses{};
+            for (std::size_t run{ 0 }; run < runs; ++run) poses.push_back(Tests::Support::TheaterOracle::PoseAt(windows.Window(run), clock));
+            const auto playing{ static_cast<std::size_t>(std::ranges::count(poses, RunPhase::Playing, &RunPose::Phase)) };
+            const std::uint32_t most{ Player::CopiesForGhosts(static_cast<std::uint32_t>(k_MaxGhosts), static_cast<std::uint32_t>(playing)) };
+            for (const std::uint32_t copies : { 1u, most })
+            {
+                Tests::Support::TheaterOracle::FillGhostFrame(poses, copies, k_DefaultCopySpacing, expected);
+                ProductGhosts(windows, runs, clock, copies, made);
+                ASSERT_EQ(Tests::Support::Theater::Difference(made, expected), "") << copies << " copies at " << clock;
+                compared += expected.Ghosts.size();
+            }
+        }
+    }
+
+    report.push_back(std::format("{} ghosts compared, no byte differs.", compared));
+    EXPECT_GT(compared, 100'000u);
+    Finish("theater_night.txt", report);
 }
