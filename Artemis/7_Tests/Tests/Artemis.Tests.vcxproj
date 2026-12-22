@@ -275,6 +275,7 @@
     <ClCompile Include="Engine\GhostPoseTests.cpp" />
     <ClCompile Include="Engine\GhostVertexDumpTests.cpp" />
     <ClCompile Include="Viewer\TheaterLibraryTests.cpp" />
+    <ClCompile Include="Viewer\TheaterBenchTests.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\Type\DevTools.Viewer.Theater.Type.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\State\TheaterStore.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\State\TheaterStore.cpp" />
