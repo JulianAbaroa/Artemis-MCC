@@ -34,6 +34,12 @@
     <ClCompile Include="Hook\LobbyProbeDetour.ixx">
       <Filter>Hook</Filter>
     </ClCompile>
+    <ClCompile Include="Hook\FilmProbeDetour.cpp">
+      <Filter>Hook</Filter>
+    </ClCompile>
+    <ClCompile Include="Hook\FilmProbeDetour.ixx">
+      <Filter>Hook</Filter>
+    </ClCompile>
     <ClCompile Include="Engine.Match.Hook.ixx" />
     <ClCompile Include="Engine.Match.State.ixx" />
     <ClCompile Include="Engine.Match.System.ixx" />
@@ -73,6 +79,12 @@
     <ClCompile Include="System\LobbyProbeService.ixx">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="System\FilmProbeService.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="System\FilmProbeService.ixx">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="System\MatchConfigService.cpp">
       <Filter>System</Filter>
     </ClCompile>
@@ -92,6 +104,9 @@
       <Filter>Type</Filter>
     </ClCompile>
     <ClCompile Include="Type\MatchLobbyProbe.ixx">
+      <Filter>Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Type\MatchFilmProbe.ixx">
       <Filter>Type</Filter>
     </ClCompile>
   </ItemGroup>

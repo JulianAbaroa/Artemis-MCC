@@ -58,6 +58,8 @@
     <ClCompile Include="Hook\LifecycleUpdateDetour.ixx" />
     <ClCompile Include="Hook\LobbyProbeDetour.cpp" />
     <ClCompile Include="Hook\LobbyProbeDetour.ixx" />
+    <ClCompile Include="Hook\FilmProbeDetour.cpp" />
+    <ClCompile Include="Hook\FilmProbeDetour.ixx" />
     <ClCompile Include="Engine.Match.Hook.ixx" />
     <ClCompile Include="Engine.Match.State.ixx" />
     <ClCompile Include="Engine.Match.System.ixx" />
@@ -73,6 +75,8 @@
     <ClCompile Include="System\LobbyOpenService.ixx" />
     <ClCompile Include="System\LobbyProbeService.cpp" />
     <ClCompile Include="System\LobbyProbeService.ixx" />
+    <ClCompile Include="System\FilmProbeService.cpp" />
+    <ClCompile Include="System\FilmProbeService.ixx" />
     <ClCompile Include="System\MatchConfigService.cpp" />
     <ClCompile Include="System\MatchConfigService.ixx" />
     <ClCompile Include="System\MapVariantCatalogService.cpp" />
@@ -80,6 +84,7 @@
     <ClCompile Include="Type\Engine.Match.Type.ixx" />
     <ClCompile Include="Type\MatchLobbyOpen.ixx" />
     <ClCompile Include="Type\MatchLobbyProbe.ixx" />
+    <ClCompile Include="Type\MatchFilmProbe.ixx" />
   </ItemGroup>
   <ItemGroup>
     <None Include="CONTRACT.md" />

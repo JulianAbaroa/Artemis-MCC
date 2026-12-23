@@ -1,6 +1,7 @@
 export module Engine.Match.Type;
 
 export import :LobbyProbe;
+export import :FilmProbe;
 export import :LobbyOpen;
 
 import Engine.Base.MapVariant.Type;

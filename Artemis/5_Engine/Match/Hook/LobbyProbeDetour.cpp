@@ -166,9 +166,7 @@ namespace Engine::Match::Hook
         std::vector<std::string> screens{ m_LobbyProbeService.ReadScreens(m_ModuleBase) };
         if (screens != m_Screens)
         {
-            std::string text{ "open:" };
-            for (const std::string& screen : screens) text += " " + screen;
-            this->WriteChange(text);
+            this->WriteChange("open:" + LobbyProbeService::JoinScreens(screens));
             m_Screens = std::move(screens);
         }
     }

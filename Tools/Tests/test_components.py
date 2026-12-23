@@ -620,7 +620,7 @@ MATCH = "Artemis/5_Engine/Match"
 WINDOW = "Artemis/5_Engine/Render/Window"
 MATCH_CLASSES = {"EngineInterfaceDetour", "LifecycleUpdateDetour", "MatchConfigStore", "MatchCycleStore", "MatchConfigService",
                  "MapVariantDecodeStore", "MapVariantCatalogService", "LobbyProbeDetour", "LobbyProbeService", "LobbyOpenStore",
-                 "LobbyOpenService"}
+                 "LobbyOpenService", "FilmProbeDetour", "FilmProbeService"}
 WINDOW_CLASSES = {"WndProcDetour", "GetRawInputDataDetour", "InputService"}
 CLASS_DECLARATION = re.compile(r"^\s*class\s+(\w+)", re.MULTILINE)
 
