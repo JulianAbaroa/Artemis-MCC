@@ -277,6 +277,12 @@
     <ClCompile Include="Director\System\DirectorShots.ixx">
       <Filter>Director\System</Filter>
     </ClCompile>
+    <ClCompile Include="Director\System\DirectorTracks.cpp">
+      <Filter>Director\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Director\System\DirectorTracks.ixx">
+      <Filter>Director\System</Filter>
+    </ClCompile>
     <ClCompile Include="Director\Type\DevTools.Viewer.Director.Type.ixx">
       <Filter>Director\Type</Filter>
     </ClCompile>

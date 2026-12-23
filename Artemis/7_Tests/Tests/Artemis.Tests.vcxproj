@@ -115,6 +115,7 @@
     <ClCompile Include="Viewer\IconGeometryTests.cpp" />
     <ClCompile Include="Viewer\RosterOrderTests.cpp" />
     <ClCompile Include="Viewer\DirectorTests.cpp" />
+    <ClCompile Include="Viewer\SubjectTrackTests.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\Type\DevTools.Viewer.Director.Type.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\State\DirectorStore.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\State\DirectorStore.cpp" />
@@ -122,6 +123,8 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorLibrary.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorShots.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorShots.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorTracks.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorTracks.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorService.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorService.cpp" />
     <ClCompile Include="Viewer\PossessDecisionTests.cpp" />
@@ -250,6 +253,7 @@
     <ClCompile Include="Services\SettingsStoreTests.cpp" />
     <ClCompile Include="Services\TelemetryTests.cpp" />
     <ClCompile Include="Views\RaycastBenchTests.cpp" />
+    <ClCompile Include="Viewer\HeadLookTests.cpp" />
     <ClCompile Include="Views\ViewEyeTests.cpp" />
     <ClCompile Include="Views\ViewInteractionTests.cpp" />
     <ClCompile Include="Views\ViewRaysTests.cpp" />

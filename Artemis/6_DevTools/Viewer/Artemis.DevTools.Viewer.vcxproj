@@ -121,6 +121,8 @@
     <ClCompile Include="Director\System\DirectorService.ixx" />
     <ClCompile Include="Director\System\DirectorShots.cpp" />
     <ClCompile Include="Director\System\DirectorShots.ixx" />
+    <ClCompile Include="Director\System\DirectorTracks.cpp" />
+    <ClCompile Include="Director\System\DirectorTracks.ixx" />
     <ClCompile Include="Director\Type\DevTools.Viewer.Director.Type.ixx" />
     <ClCompile Include="Geometry\System\ZoneGeometry.cpp" />
     <ClCompile Include="Geometry\System\ZoneGeometry.ixx" />

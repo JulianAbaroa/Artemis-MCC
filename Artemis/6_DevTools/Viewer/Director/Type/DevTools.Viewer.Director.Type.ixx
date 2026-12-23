@@ -406,6 +406,64 @@ export namespace DevTools::Viewer::Director::Type
         using vector::vector;
     };
 
+    // The teams whose flag a track has. The runs are of games with two, and in them the enemy is the other one.
+    inline constexpr std::size_t k_TrackTeams{ 2 };
+
+    // Where the head node of a spartan looks, in its own axes (forward, left, up): against its left, some 16 degrees to its forward and its down. It is the mean of
+    // the aim of the engine seen from the node in the golden films (HeadLookTests): 3 degrees off in the median and 10 at the 90th percentile, where the plain axis
+    // is 18 and 23 off.
+    // note: The spine and the neck share a steep aim, so over 45 degrees up or down the head shows less of it (18 degrees off in the median, 9 of them in heading).
+    inline constexpr Vec3 k_HeadLook{ 0.215f, -0.961f, -0.177f };
+
+    // The head of a biped, for the eye and the look of a ghost: the node and the direction it looks, in the axes of the node.
+    struct HeadNode
+    {
+        std::size_t Node{ 0 };
+        Vec3 Look{ k_HeadLook };
+    };
+
+    // The heads by the definition of the biped, as the recording names it.
+    struct HeadNodeMap : std::unordered_map<std::uint32_t, HeadNode>
+    {
+        using unordered_map::unordered_map;
+    };
+
+    // The flag of a team in a sample. Handle tells a flag from the one the engine makes after a capture.
+    struct TrackFlag
+    {
+        Vec3 Position{};
+        Vec3 Velocity{};
+        std::uint32_t Handle{ k_NoHandle };
+        bool IsThere{ false };
+        bool IsCarried{ false };
+    };
+
+    // A ghost in one sample of the recording. Biped is k_NoHandle while it has no body, and then only the flags count.
+    struct TrackSample
+    {
+        std::uint32_t GameTick{ 0 };
+        std::uint32_t Biped{ k_NoHandle };
+        Vec3 Root{};
+        Vec3 Eye{};
+        Vec3 Look{};
+        // World units per second.
+        Vec3 Velocity{};
+        std::array<TrackFlag, k_TrackTeams> Flags{};
+    };
+
+    // What the follow camera needs of a whole run (TV4 D2), read once from its blocks: under 1 MB for the longest runs, so all the loaded ones fit.
+    struct SubjectTrack
+    {
+        // The run, whose first tick is Key.TickStart.
+        SubjectKey Key{};
+        std::uint32_t TickEnd{ 0 };
+        std::uint8_t Team{ 0 };
+
+        // In tick order, one per frame of the recording in the ticks of the run.
+        std::vector<TrackSample> Samples{};
+        std::array<std::optional<Vec3>, k_TrackTeams> Stands{};
+    };
+
     // Where the follow camera is and what it looks at.
     struct FollowAim
     {

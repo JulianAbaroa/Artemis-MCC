@@ -195,6 +195,9 @@
     <ClCompile Include="Views\ViewInteractionTests.cpp">
       <Filter>Views</Filter>
     </ClCompile>
+    <ClCompile Include="Viewer\HeadLookTests.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="Views\ViewEyeTests.cpp">
       <Filter>Views</Filter>
     </ClCompile>
@@ -303,6 +306,9 @@
     <ClCompile Include="Viewer\DirectorTests.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="Viewer\SubjectTrackTests.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\Type\DevTools.Viewer.Director.Type.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>
@@ -322,6 +328,12 @@
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorShots.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorTracks.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorTracks.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorService.ixx">

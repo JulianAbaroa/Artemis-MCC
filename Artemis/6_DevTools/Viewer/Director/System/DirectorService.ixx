@@ -2,6 +2,7 @@ export module DevTools.Viewer.Director.System;
 
 export import :Shots;
 export import :Library;
+export import :Tracks;
 
 import Common.Engine.Type;
 import Common.Math.Type;
