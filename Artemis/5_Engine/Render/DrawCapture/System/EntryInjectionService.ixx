@@ -58,6 +58,11 @@ export namespace Engine::Render::DrawCapture::System
         using FarPartLimits = Engine::Render::DrawCapture::Type::FarPartLimits;
         using PreparedSlot = Engine::Render::DrawCapture::Type::PreparedSlot;
         using PreparedSlotKey = Engine::Render::DrawCapture::Type::PreparedSlotKey;
+        using BlockColors = Engine::Render::DrawCapture::Type::BlockColors;
+        using BlockColorFormat = Engine::Render::DrawCapture::Type::BlockColorFormat;
+        using BlockColorReport = Engine::Render::DrawCapture::Type::BlockColorReport;
+        using BlockOwner = Engine::Render::DrawCapture::Type::BlockOwner;
+        using PreparedBlock = Engine::Render::DrawCapture::Type::PreparedBlock;
         using PosePart = Blam::Layout::Pose::Type::PosePart;
         using FakePalette = Engine::Render::DrawCapture::Type::FakePalette;
         using GhostFramePlan = Engine::Render::DrawCapture::Type::GhostFramePlan;
@@ -118,6 +123,16 @@ export namespace Engine::Render::DrawCapture::System
 
         // return: The change colors of the datum copy of a fake object as hex bytes, for the log (empty when it has none).
         static auto FormatChangeColors(const std::vector<std::uint8_t>& copy) -> std::string;
+
+        // return: The change colors the engine copies from the datum of an object to its block of render state: the second half of its change colors, packed. None for a datum
+        // without them or with a block of them that does not fit.
+        static auto PackChangeColors(std::span<const std::uint8_t> datum) -> BlockColors;
+
+        // return: The measured team whose color this is, each channel within k_ChangeColorTolerance, or nullopt.
+        static auto TeamOfColor(const std::array<float, 3>& color) -> std::optional<std::uint8_t>;
+
+        // return: Whether an object is of another definition or team than the one the change colors of its block were taken from.
+        static auto IsOtherOwner(const BlockOwner& owner, const BlockOwner& current) -> bool;
 
         // return: The pass among the passes of the ghosts, or nullopt for a pass they are never drawn in.
         static auto ToInjectionPass(std::uint32_t pass) -> std::optional<InjectionPass>;
@@ -281,6 +296,9 @@ export namespace Engine::Render::DrawCapture::System
         // Writes, per definition, what became of its objects in the preparation of the frames of the window, and clears it.
         auto LogGhostPrepare() -> void;
 
+        // Writes what the blocks of render state of the ghosts held in the window (BlockColorReport), and clears it.
+        auto LogBlockColors() -> void;
+
         // Writes what the list of the frame decided before the engine preparation would change with the camera read after it, once per window.
         auto LogPlanDifference() -> void;
 
@@ -362,6 +380,17 @@ export namespace Engine::Render::DrawCapture::System
         // Takes what became of each object (entry, palette, built from nodes) to the list of the frame and compares the decision with the camera read now (once per
         // window with the timings logged).
         auto SettleFrame(std::span<const std::uint8_t> isEligible) -> void;
+
+        // Counts, with the timings logged, the slots with a block that pass to an object of another definition or team in this frame. Called before the tags and the teams
+        // of the slots are replaced.
+        auto CountSlotChanges(std::span<const GhostObject* const> objects) -> void;
+
+        // Compares the change colors of the block of each object the engine built in this frame with the ones of its datum. Called after SettleFrame, before anything is drawn.
+        // note: The new blocks say whether the format is the expected one. The rest is only done with the timings logged.
+        auto SettleBlockColors(std::span<const PreparedBlock> prepared) -> void;
+
+        // return: The render state of the entry of the slot when it is inside the pool of the ghosts, or nullptr.
+        auto FindRenderState(std::uint32_t slot) -> std::uint8_t*;
         auto DrawFakeObjects(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags) -> void;
         auto ResetFakeObject() -> void;
 
@@ -387,6 +416,11 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<std::uint8_t> m_FakePool{};
         std::vector<std::uint32_t> m_FakePoolBits{};
         std::vector<std::uint32_t> m_FakePoolMap{};
+        // By slot, the object the change colors of its block were taken from, and whether its block had the colors of another one when it was last prepared.
+        std::vector<BlockOwner> m_BlockOwners{};
+        std::vector<std::uint8_t> m_IsWrongColor{};
+        BlockColorFormat m_BlockColorFormat{ BlockColorFormat::Unknown };
+        BlockColorReport m_ColorReport{};
         std::vector<std::vector<std::uint8_t>> m_FakeDatums{};
         std::vector<FakePalette> m_FakePalettes{};
         // The index of the slot of the palette cache the ghosts of the frame share.

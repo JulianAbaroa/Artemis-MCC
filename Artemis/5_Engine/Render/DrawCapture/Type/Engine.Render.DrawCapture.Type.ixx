@@ -992,7 +992,8 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint32_t k_PrepareEntryRva{ 0x24A588 };
     inline constexpr std::uintptr_t k_ThreadContextRenderPoolOffset{ 0x218 };
     inline constexpr std::uintptr_t k_ThreadContextPoolMapOffset{ 0x678 };
-    inline constexpr std::uintptr_t k_ThreadContextQueueFlagOffset{ 0x6F0 + 0x8 };
+    // The base of the region of memory 3 of the engine that the thread holds (a pointer of 8 bytes, 0 while it holds none). It is aligned, so its low byte says nothing.
+    inline constexpr std::uintptr_t k_ThreadContextRegionOffset{ 0x6E0 + 3 * 0x8 };
     inline constexpr std::uint32_t k_FakeObjectIndex{ 1u << 11 };
     inline constexpr std::uint32_t k_FakeObjectSalt{ 0x7A11 };
     // One fake object for each object of each ghost, at indices 0x800 and up. The lookups read the index of a handle as an unsigned u16, the fake objects stay
@@ -1003,8 +1004,8 @@ export namespace Engine::Render::DrawCapture::Type
     static_assert(k_FakeObjectCount <= 0x8000);
 
     // The object messaging queue of the thread context (+0x590, allocated with 0x410C bytes): an int32 count at +8, then 2048 bits, then 2048 entries of 8 bytes.
-    // On the render thread (the u8 at +0x6F8 is 0) 0x264A50 adds an entry each time 0x264BFC takes a new block of the pool of render states for an object, with no
-    // check of the count, and the count goes back to 0 only when the game thread empties the queue (0x47C370). A fake object whose block is not taken yet is
+    // On a thread that does not hold the region of k_ThreadContextRegionOffset, 0x264A50 adds an entry each time 0x264BFC takes a new block of the pool of render states for an
+    // object (with the region it copies the change colors to the block at once, see BlockColors), with no check of the count, and the count goes back to 0 only when the game thread empties the queue (0x47C370). A fake object whose block is not taken yet is
     // prepared only while the count is under k_ObjectMessageBudget, the rest waits for a next frame. A slot of the map from an object to its render
     // state with no block holds -1 (k_NoHandle).
     inline constexpr std::uintptr_t k_ThreadContextObjectMessagesOffset{ 0x590 };
@@ -1054,6 +1055,74 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::size_t k_EntryObjectHandleOffset{ 0xA0 };
     using PrepareEntryFunction = auto(__fastcall*)(std::uint32_t handle, float distance, std::uint8_t flag, void* entry, std::uint8_t* extra) -> std::uint8_t;
     inline constexpr std::uint32_t k_RenderStateScaleOffset{ 0xE8 };
+
+    // The change colors in a block of render state, from the pointer of the entry (which is +0x120 of the block): k_MaxBlockColors colors of 4 bytes (0xFFRRGGBB) and how many
+    // of them the object has (u8). 0x299AB4 sends them to the pixel shader at each draw. 0x264A50 copies them from the second half of the change colors of the datum when a block
+    // is taken, and again each frame only for a definition whose tag allows it (bit 0 of +0x8, Runtime Change Colors Allowed, off in the objects of the ghosts), so a slot
+    // that passes to another ghost keeps the colors of the one before.
+    inline constexpr std::uint32_t k_RenderStateChangeColorsOffset{ 0x108 };
+    inline constexpr std::size_t k_MaxBlockColors{ 4 };
+    inline constexpr std::uint32_t k_RenderStateChangeColorCountOffset{ k_RenderStateChangeColorsOffset + k_MaxBlockColors * sizeof(std::uint32_t) };
+
+    // The change colors of a block, or the ones a datum gives to its block. The colors past the count are 0.
+    struct BlockColors
+    {
+        std::array<std::uint32_t, k_MaxBlockColors> Colors{};
+        std::uint8_t Count{ 0 };
+
+        auto operator==(const BlockColors&) const -> bool = default;
+    };
+
+    // The kind of ghost object the change colors of a block were taken from.
+    struct BlockOwner
+    {
+        std::uint32_t DefinitionTag{ 0 };
+        std::uint8_t Team{ k_NoTeam };
+    };
+
+    // An object the engine built in a frame, and whether it took its block of render state then.
+    struct PreparedBlock
+    {
+        std::uint32_t Slot{ 0 };
+        bool IsNew{ false };
+    };
+
+    // Whether the change colors of the new blocks are where and how BlockColors says, seen in the blocks the engine fills.
+    enum class BlockColorFormat : std::uint8_t
+    {
+        Unknown,
+        Confirmed,
+        Wrong
+    };
+
+    // A block found with change colors that are not the ones of its object: whose they were and whose block it is now, and the team they look like.
+    struct BlockColorExample
+    {
+        std::uint32_t Slot{ 0 };
+        BlockOwner Before{};
+        BlockOwner Now{};
+        std::optional<std::uint8_t> ColorTeam{};
+    };
+    inline constexpr std::size_t k_MaxBlockColorExamples{ 3 };
+
+    // What the blocks of render state of the ghosts held in a window with the timings logged. SlotsChanged counts each time a slot with a block passed to an object of another
+    // definition or team, OldBlocks the objects prepared with a block taken before, and Wrong the ones of them whose block had colors of another object.
+    struct BlockColorReport
+    {
+        std::uint32_t SlotsChanged{ 0 };
+        std::uint32_t DefinitionsChanged{ 0 };
+        std::uint32_t TeamsChanged{ 0 };
+        std::uint32_t OldBlocks{ 0 };
+        std::uint32_t OtherOwners{ 0 };
+        std::uint32_t Wrong{ 0 };
+        std::uint32_t WrongTeam{ 0 };
+        std::uint32_t Groups{ 0 };
+        std::uint32_t WrongGroups{ 0 };
+        std::uint32_t WrongGroupObjects{ 0 };
+        std::vector<std::uint32_t> WrongPerFrame{};
+        std::vector<float> MicrosecondsPerFrame{};
+        std::vector<BlockColorExample> Examples{};
+    };
 
     // The passes of objects (the first argument of the pass list 0x29A600): depth only, albedo, opaque color and shadow.
     inline constexpr std::uint32_t k_DepthPass{ 0xB };

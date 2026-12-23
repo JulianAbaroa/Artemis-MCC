@@ -5,6 +5,7 @@ import Engine.Base.Memory.Type;
 import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.State;
 import Engine.Render.DrawCapture.System;
+import Blam.Layout.Object.Type;
 import Blam.Layout.Pose.Type;
 import std;
 
@@ -36,11 +37,27 @@ namespace
     using Engine::Render::DrawCapture::Type::InjectionPass;
     using Engine::Render::DrawCapture::Type::PreparedSlot;
     using Engine::Render::DrawCapture::Type::PreparedSlotKey;
+    using Engine::Render::DrawCapture::Type::BlockColors;
+    using Engine::Render::DrawCapture::Type::BlockOwner;
     using Engine::Base::Memory::Type::GameCamera::GameCamera;
     using Engine::Render::DrawCapture::Type::k_FarPartReferenceFocal;
     using Engine::Render::DrawCapture::Type::SavedDatum;
     using Engine::Render::DrawCapture::Type::k_ObjectHeaderBytes;
     using Engine::Render::DrawCapture::Type::k_MaxGhosts;
+
+    namespace ObjeOffset = Blam::Layout::Object::Type::Obje::Offset;
+
+    // return: A datum whose block of change colors, at the offset 0x200, holds the colors.
+    auto DatumWithColors(std::span<const std::array<float, 3>> colors) -> std::vector<std::uint8_t>
+    {
+        constexpr std::int16_t k_Offset{ 0x200 };
+        const auto size{ static_cast<std::int16_t>(colors.size_bytes()) };
+        std::vector<std::uint8_t> datum(static_cast<std::size_t>(k_Offset) + colors.size_bytes());
+        std::memcpy(datum.data() + ObjeOffset::k_Block188Size, &size, sizeof(size));
+        std::memcpy(datum.data() + ObjeOffset::k_Block188Offset, &k_Offset, sizeof(k_Offset));
+        std::memcpy(datum.data() + k_Offset, colors.data(), colors.size_bytes());
+        return datum;
+    }
 }
 
 TEST(EntryInjectionTheater, GhostFramesAreSharedAndComeBackAsSpares)
@@ -356,6 +373,46 @@ TEST(EntryInjectionTheater, AFarGhostIsNeverLeftTwoFramesInARowWithoutPreparing)
 
     // Even when the first frame is not its turn, a slot that was never prepared is prepared first and reused after.
     EXPECT_FALSE(EntryInjectionService::CanReuseSlot(key, PreparedSlot{}, 21, true, true, false));
+}
+
+TEST(EntryInjectionTheater, TheColorsOfABlockAreTheSecondHalfOfTheOnesOfTheDatumPacked)
+{
+    const std::array<std::array<float, 3>, 4> colors{ { { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, { 1.0f, 0.5f, 0.0f }, { 0.0f, 0.0f, 1.0f } } };
+    // 0.5 is 127.5 of 255, cut to 127.
+    EXPECT_EQ(EntryInjectionService::PackChangeColors(DatumWithColors(colors)), (BlockColors{ .Colors = { 0xFFFF7F00, 0xFF0000FF }, .Count = 2 }));
+
+    // A block holds four colors at most, the first ones of the second half.
+    std::array<std::array<float, 3>, 10> many{};
+    many[5] = { 1.0f, 0.0f, 0.0f };
+    many[9] = { 0.0f, 1.0f, 0.0f };
+    EXPECT_EQ(EntryInjectionService::PackChangeColors(DatumWithColors(many)), (BlockColors{ .Colors = { 0xFFFF0000, 0xFF000000, 0xFF000000, 0xFF000000 }, .Count = 4 }));
+}
+
+TEST(EntryInjectionTheater, ADatumWithoutChangeColorsOrWithThemPastItsEndGivesNone)
+{
+    EXPECT_EQ(EntryInjectionService::PackChangeColors({}), BlockColors{});
+    EXPECT_EQ(EntryInjectionService::PackChangeColors(DatumWithColors({})), BlockColors{});
+
+    const std::array<std::array<float, 3>, 2> colors{ { { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f } } };
+    std::vector<std::uint8_t> cut{ DatumWithColors(colors) };
+    cut.pop_back();
+    EXPECT_EQ(EntryInjectionService::PackChangeColors(cut), BlockColors{});
+}
+
+TEST(EntryInjectionTheater, AColorIsOfAMeasuredTeamWithinTheTolerance)
+{
+    EXPECT_EQ(EntryInjectionService::TeamOfColor({ 172.0f / 255.0f, 6.0f / 255.0f, 6.0f / 255.0f }), std::uint8_t{ 0 });
+    EXPECT_EQ(EntryInjectionService::TeamOfColor({ 9.0f / 255.0f, 45.0f / 255.0f, 152.0f / 255.0f }), std::uint8_t{ 1 });
+    EXPECT_EQ(EntryInjectionService::TeamOfColor({ 172.0f / 255.0f, 10.0f / 255.0f, 6.0f / 255.0f }), std::nullopt);
+    EXPECT_EQ(EntryInjectionService::TeamOfColor({}), std::nullopt);
+}
+
+TEST(EntryInjectionTheater, ABlockIsOfAnotherOwnerWhenItsDefinitionOrItsTeamChanges)
+{
+    const BlockOwner owner{ .DefinitionTag = 0x9A4F3083, .Team = 0 };
+    EXPECT_FALSE(EntryInjectionService::IsOtherOwner(owner, owner));
+    EXPECT_TRUE(EntryInjectionService::IsOtherOwner(owner, BlockOwner{ .DefinitionTag = 0x9A4F3083, .Team = 1 }));
+    EXPECT_TRUE(EntryInjectionService::IsOtherOwner(owner, BlockOwner{ .DefinitionTag = 0x83671BD9, .Team = 0 }));
 }
 
 TEST(EntryInjectionTheater, TheFarGhostsAreHalvedBeyond30WuByDefaultAndTheStoreKeepsWhatIsSet)

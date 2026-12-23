@@ -63,6 +63,12 @@ namespace
     using Engine::Render::DrawCapture::Type::PassKind;
     using Engine::Render::DrawCapture::Type::PreparedSlot;
     using Engine::Render::DrawCapture::Type::PreparedSlotKey;
+    using Engine::Render::DrawCapture::Type::BlockColorExample;
+    using Engine::Render::DrawCapture::Type::BlockColorFormat;
+    using Engine::Render::DrawCapture::Type::BlockColorReport;
+    using Engine::Render::DrawCapture::Type::BlockColors;
+    using Engine::Render::DrawCapture::Type::BlockOwner;
+    using Engine::Render::DrawCapture::Type::PreparedBlock;
     using Engine::Render::DrawCapture::Type::RenderModelFunction;
     using Engine::Render::Type::PresentTimes;
     using std::chrono::duration;
@@ -108,7 +114,11 @@ namespace
     using Engine::Render::DrawCapture::Type::k_ChangeColorTolerance;
     using Engine::Render::DrawCapture::Type::k_PrepareEntryRva;
     using Engine::Render::DrawCapture::Type::k_ThreadContextPoolMapOffset;
-    using Engine::Render::DrawCapture::Type::k_ThreadContextQueueFlagOffset;
+    using Engine::Render::DrawCapture::Type::k_ThreadContextRegionOffset;
+    using Engine::Render::DrawCapture::Type::k_MaxBlockColorExamples;
+    using Engine::Render::DrawCapture::Type::k_MaxBlockColors;
+    using Engine::Render::DrawCapture::Type::k_RenderStateChangeColorCountOffset;
+    using Engine::Render::DrawCapture::Type::k_RenderStateChangeColorsOffset;
     using Engine::Render::DrawCapture::Type::k_ThreadContextObjectMessagesOffset;
     using Engine::Render::DrawCapture::Type::k_ObjectMessageCountOffset;
     using Engine::Render::DrawCapture::Type::k_ObjectMessageBudget;
@@ -302,6 +312,40 @@ namespace
         write(k_DataArrayLiveCount, used > 0 ? std::int32_t{ 1 } : std::int32_t{ 0 });
         write(k_DataArrayData, reinterpret_cast<std::uintptr_t>(data));
         write(k_DataArrayUsedBitsOffset, reinterpret_cast<std::uintptr_t>(bits));
+    }
+
+    // return: The change colors of a block of render state.
+    // param renderState: The pointer of an entry, inside the pool of the ghosts.
+    auto ReadBlockColors(const std::uint8_t* renderState) -> BlockColors
+    {
+        BlockColors colors{ .Count = renderState[k_RenderStateChangeColorCountOffset] };
+        const std::size_t count{ (std::min)(static_cast<std::size_t>(colors.Count), k_MaxBlockColors) };
+        std::memcpy(colors.Colors.data(), renderState + k_RenderStateChangeColorsOffset, count * sizeof(std::uint32_t));
+        return colors;
+    }
+
+    // return: The channels of a color of a block, 0 to 1.
+    auto UnpackColor(std::uint32_t color) -> std::array<float, 3>
+    {
+        return { static_cast<float>(color >> 16 & 0xFF) / 255.0f, static_cast<float>(color >> 8 & 0xFF) / 255.0f, static_cast<float>(color & 0xFF) / 255.0f };
+    }
+
+    auto FormatBlockColors(const BlockColors& colors) -> std::string
+    {
+        std::string text{ std::format("{} colors", colors.Count) };
+        for (std::size_t index{ 0 }; index < (std::min)(static_cast<std::size_t>(colors.Count), k_MaxBlockColors); ++index) text += std::format(" {:08X}", colors.Colors[index]);
+        return text;
+    }
+
+    // return: The median (the upper one of an even count) and the largest of the values, both 0 when empty.
+    template <typename T>
+    auto MedianAndWorst(std::vector<T> values) -> std::pair<T, T>
+    {
+        if (values.empty()) return {};
+
+        const auto middle{ values.begin() + static_cast<std::ptrdiff_t>(values.size() / 2) };
+        std::ranges::nth_element(values, middle);
+        return { *middle, (std::ranges::max)(values) };
     }
 
     // return: The counts of the levels from first on as "<level> <count>" joined by commas, with prefix before each level (for the lines of the own LOD).
@@ -544,6 +588,7 @@ namespace Engine::Render::DrawCapture::System
         this->LogGhostInstancing();
         this->LogGhostSkins();
         this->LogGhostPrepare();
+        this->LogBlockColors();
 
         const GhostGpuTimings gpu{ m_GpuMeter.TakeTimings() };
         if (gpu.Frames == 0)
@@ -646,6 +691,31 @@ namespace Engine::Render::DrawCapture::System
                 report.SecondPalette, report.NoFit, report.DemotedObjects, report.LeadsChanged, report.HiddenGroups, report.HiddenObjects);
         }
         m_PrepareReports.clear();
+    }
+
+    auto EntryInjectionService::LogBlockColors() -> void
+    {
+        const BlockColorReport report{ std::exchange(m_ColorReport, BlockColorReport{}) };
+        if (report.WrongPerFrame.empty()) return;
+
+        std::string examples{};
+        for (const BlockColorExample& example : report.Examples)
+        {
+            examples += std::format("{}[slot {}, colors taken from definition {:08X} team {}, now definition {:08X} team {}, colors of {}]", examples.empty() ? "" : " ", example.Slot,
+                example.Before.DefinitionTag, example.Before.Team, example.Now.DefinitionTag, example.Now.Team,
+                example.ColorTeam ? std::format("team {}", *example.ColorTeam) : std::string{ "no measured team" });
+        }
+
+        const auto [wrongMedian, wrongWorst]{ MedianAndWorst(report.WrongPerFrame) };
+        const auto [timeMedian, timeWorst]{ MedianAndWorst(report.MicrosecondsPerFrame) };
+        const std::string colors{ m_BlockColorFormat == BlockColorFormat::Confirmed
+            ? std::format("{} of them with change colors of another object ({} the color of another team), {} groups drawn as one, {} of them from an object with the colors of another ({} objects)",
+                report.Wrong, report.WrongTeam, report.Groups, report.WrongGroups, report.WrongGroupObjects)
+            : std::string{ "colors not read (format not confirmed)" } };
+        m_Log.Message("[EntryInjectionService] INFO: Render state of the ghosts in this window over {} frames: {} times a slot with a block passed to another kind of object ({} another "
+            "definition, {} another team); {} objects prepared with a block taken before, {} of them taken by another kind; {}; blocks with colors of another object per frame: median {}, "
+            "worst {}, time of the check per frame: median {:.1f} us, worst {:.1f} us; first examples: {}.", report.WrongPerFrame.size(), report.SlotsChanged, report.DefinitionsChanged,
+            report.TeamsChanged, report.OldBlocks, report.OtherOwners, colors, wrongMedian, wrongWorst, timeMedian, timeWorst, examples.empty() ? "none" : examples);
     }
 
     auto EntryInjectionService::LogGhostSkins() -> void
@@ -1091,6 +1161,10 @@ namespace Engine::Render::DrawCapture::System
         m_FakePool.clear();
         m_FakePoolBits.clear();
         m_FakePoolMap.clear();
+        m_BlockOwners.clear();
+        m_IsWrongColor.clear();
+        m_BlockColorFormat = BlockColorFormat::Unknown;
+        m_ColorReport = BlockColorReport{};
         m_FakeDatums.clear();
         m_FakeObjects.clear();
         m_FakeObjectFrame.reset();
@@ -1267,6 +1341,8 @@ namespace Engine::Render::DrawCapture::System
             m_FakePool.assign(static_cast<std::size_t>(k_FakePoolCapacity) * poolElementSize, 0);
             m_FakePoolBits.assign((k_FakePoolCapacity + 31) / 32, 0);
             m_FakePoolMap.assign(k_FakeObjectCount, 0xFFFFFFFF);
+            m_BlockOwners.assign(k_MaxFakeObjects, BlockOwner{});
+            m_IsWrongColor.assign(k_MaxFakeObjects, 0);
             m_FakeDatums.resize(k_MaxFakeObjects);
             m_FakePalettes.resize(k_MaxFakeObjects);
             m_PreparedSlots.resize(k_MaxFakeObjects);
@@ -1335,10 +1411,7 @@ namespace Engine::Render::DrawCapture::System
             {
                 std::array<float, 3> color{};
                 std::memcpy(color.data(), datum + colorOffset + offset, sizeof(color));
-                const bool isTeamColor{ std::ranges::any_of(k_TeamColors, [&color](const TeamColor& known) {
-                    return std::abs(known.Rgb[0] - color[0]) <= k_ChangeColorTolerance && std::abs(known.Rgb[1] - color[1]) <= k_ChangeColorTolerance &&
-                        std::abs(known.Rgb[2] - color[2]) <= k_ChangeColorTolerance; }) };
-                if (isTeamColor) std::memcpy(datum + colorOffset + offset, teamColor->Rgb.data(), sizeof(color));
+                if (EntryInjectionService::TeamOfColor(color)) std::memcpy(datum + colorOffset + offset, teamColor->Rgb.data(), sizeof(color));
             }
         }
 
@@ -1438,6 +1511,7 @@ namespace Engine::Render::DrawCapture::System
         m_FakeObjects = objects;
         m_FakeObjectFrame = m_GhostFrame;
         m_FakeRoots.resize(objects.size());
+        this->CountSlotChanges(objects);
         m_FakeTags.resize(objects.size());
         m_FakeTeams.resize(objects.size());
         for (std::size_t slot{ 0 }; slot < objects.size(); ++slot)
@@ -1566,6 +1640,7 @@ namespace Engine::Render::DrawCapture::System
         std::uint32_t hidden{ 0 };
         std::uint32_t waiting{ 0 };
         std::uint32_t engineCalls{ 0 };
+        std::vector<PreparedBlock> prepared{};
         // return: False when the engine faulted, which stops the preparation.
         const auto prepareSlot = [&](std::uint32_t slot) -> bool
         {
@@ -1586,6 +1661,7 @@ namespace Engine::Render::DrawCapture::System
             const auto paletteOffset{ ReadValue<std::int32_t>(module + k_PaletteOffsetRva) };
             const std::int32_t result{ CallPrepareEntry(prepare, context, tables, handle, entry, fault) };
             ++engineCalls;
+            if (isNewBlock) m_BlockOwners[slot] = BlockOwner{ .DefinitionTag = m_FakeTags[slot], .Team = m_FakeTeams[slot] };
             GhostPrepareReport& outcome{ m_PrepareReports[m_FakeTags[slot]] };
             ++outcome.Prepared;
 
@@ -1606,6 +1682,7 @@ namespace Engine::Render::DrawCapture::System
             {
                 ++outcome.Built;
                 m_IsKept[slot] = 1;
+                prepared.push_back(PreparedBlock{ .Slot = slot, .IsNew = isNewBlock });
                 const std::uint32_t none{ 0xFFFFFFFF };
                 std::memcpy(entry + k_EntryObjectHandleOffset, &none, sizeof(none));
                 sharedBytes = (std::max)(sharedBytes, static_cast<std::uint32_t>(m_FakePalettes[slot].Bytes.size()));
@@ -1685,6 +1762,7 @@ namespace Engine::Render::DrawCapture::System
 
         this->ArmSkins();
         this->SettleFrame(isEligible);
+        this->SettleBlockColors(prepared);
 
         const steady_clock::time_point end{ steady_clock::now() };
         m_Status.EngineMicroseconds = (std::max)(0.0f, duration<float, micro>(end - engineStart).count() - m_Status.NodeMicroseconds);
@@ -1713,8 +1791,133 @@ namespace Engine::Render::DrawCapture::System
                 objects[slot]->Team, colors);
             break;
         }
-        m_Log.Message("[EntryInjectionService] INFO: ghosts as objects: thread {}, queue flag {}, {}", GetCurrentThreadId(),
-            ReadValue<std::uint8_t>(context + k_ThreadContextQueueFlagOffset), m_Status.FakeObjectNote);
+        m_Log.Message("[EntryInjectionService] INFO: ghosts as objects: thread {}, region 3 of the engine {}, {}", GetCurrentThreadId(),
+            ReadValue<std::uintptr_t>(context + k_ThreadContextRegionOffset) != 0 ? "held" : "not held", m_Status.FakeObjectNote);
+    }
+
+    auto EntryInjectionService::PackChangeColors(std::span<const std::uint8_t> datum) -> BlockColors
+    {
+        std::int16_t colorSize{ 0 };
+        std::int16_t colorOffset{ 0 };
+        if (datum.size() < ObjeOffset::k_Block188Size + sizeof(colorSize) || datum.size() < ObjeOffset::k_Block188Offset + sizeof(colorOffset)) return BlockColors{};
+
+        std::memcpy(&colorSize, datum.data() + ObjeOffset::k_Block188Size, sizeof(colorSize));
+        std::memcpy(&colorOffset, datum.data() + ObjeOffset::k_Block188Offset, sizeof(colorOffset));
+        if (colorSize <= 0 || colorOffset <= 0 || static_cast<std::size_t>(colorOffset) + colorSize > datum.size()) return BlockColors{};
+
+        // The channels are cut to a byte, not rounded, as the engine does.
+        const std::size_t half{ static_cast<std::size_t>(colorSize) / k_ChangeColorBytes / 2 };
+        BlockColors colors{ .Count = static_cast<std::uint8_t>((std::min)(half, k_MaxBlockColors)) };
+        for (std::size_t index{ 0 }; index < colors.Count; ++index)
+        {
+            std::array<float, 3> color{};
+            std::memcpy(color.data(), datum.data() + colorOffset + (half + index) * k_ChangeColorBytes, sizeof(color));
+            const auto channel{ [](float value) { return static_cast<std::uint32_t>(static_cast<std::int32_t>(value * 255.0f)); } };
+            colors.Colors[index] = (channel(color[0]) << 8 | channel(color[1])) << 8 | channel(color[2]) | 0xFF000000;
+        }
+        return colors;
+    }
+
+    auto EntryInjectionService::TeamOfColor(const std::array<float, 3>& color) -> std::optional<std::uint8_t>
+    {
+        const auto found{ std::ranges::find_if(k_TeamColors, [&color](const TeamColor& known) {
+            return std::abs(known.Rgb[0] - color[0]) <= k_ChangeColorTolerance && std::abs(known.Rgb[1] - color[1]) <= k_ChangeColorTolerance &&
+                std::abs(known.Rgb[2] - color[2]) <= k_ChangeColorTolerance;
+        }) };
+        return found != k_TeamColors.end() ? std::optional{ found->Team } : std::nullopt;
+    }
+
+    auto EntryInjectionService::IsOtherOwner(const BlockOwner& owner, const BlockOwner& current) -> bool
+    {
+        return owner.DefinitionTag != current.DefinitionTag || owner.Team != current.Team;
+    }
+
+    auto EntryInjectionService::FindRenderState(std::uint32_t slot) -> std::uint8_t*
+    {
+        std::uintptr_t renderState{ 0 };
+        std::memcpy(&renderState, m_FakeEntries.data() + static_cast<std::size_t>(slot) * k_RenderEntryStride + k_EntryRenderStateOffset, sizeof(renderState));
+        const auto pool{ reinterpret_cast<std::uintptr_t>(m_FakePool.data()) };
+        if (renderState < pool || renderState + k_RenderStateChangeColorCountOffset >= pool + m_FakePool.size()) return nullptr;
+
+        return m_FakePool.data() + (renderState - pool);
+    }
+
+    auto EntryInjectionService::CountSlotChanges(std::span<const GhostObject* const> objects) -> void
+    {
+        if (!m_Store.IsLoggingTimings()) return;
+
+        for (std::size_t slot{ 0 }; slot < (std::min)(objects.size(), m_FakeTags.size()); ++slot)
+        {
+            const bool isOtherDefinition{ m_FakeTags[slot] != objects[slot]->DefinitionTag };
+            const bool isOtherTeam{ m_FakeTeams[slot] != objects[slot]->Team };
+            if ((!isOtherDefinition && !isOtherTeam) || m_FakePoolMap[k_FakeObjectIndex + slot] == k_NoHandle) continue;
+
+            ++m_ColorReport.SlotsChanged;
+            if (isOtherDefinition) ++m_ColorReport.DefinitionsChanged;
+            if (isOtherTeam) ++m_ColorReport.TeamsChanged;
+        }
+    }
+
+    auto EntryInjectionService::SettleBlockColors(std::span<const PreparedBlock> prepared) -> void
+    {
+        const bool isLogging{ m_Store.IsLoggingTimings() };
+        const steady_clock::time_point start{ steady_clock::now() };
+        std::uint32_t wrong{ 0 };
+        for (const PreparedBlock& block : prepared)
+        {
+            if (!block.IsNew && !isLogging) continue;
+
+            const std::uint8_t* renderState{ this->FindRenderState(block.Slot) };
+            if (renderState == nullptr) continue;
+
+            const BlockColors own{ EntryInjectionService::PackChangeColors(m_FakeDatums[block.Slot]) };
+            const BlockColors held{ ReadBlockColors(renderState) };
+            const bool isWrong{ held != own };
+            m_IsWrongColor[block.Slot] = isWrong ? 1 : 0;
+            if (block.IsNew)
+            {
+                // The engine has just filled this block from this datum: they are equal, or the format is not the one of BlockColors.
+                const BlockColorFormat format{ isWrong ? BlockColorFormat::Wrong : own.Count > 0 ? BlockColorFormat::Confirmed : m_BlockColorFormat };
+                if (format == m_BlockColorFormat || m_BlockColorFormat == BlockColorFormat::Wrong) continue;
+
+                m_BlockColorFormat = format;
+                const std::string found{ std::format("slot {}, definition {:08X}, the block has {}, the datum gives {}", block.Slot, m_FakeTags[block.Slot], FormatBlockColors(held),
+                    FormatBlockColors(own)) };
+                if (isWrong) m_Log.Message("[EntryInjectionService] WARNING: The change colors of a new block of render state are not the ones of its datum, they are not read: {}.", found);
+                else m_Log.Message("[EntryInjectionService] INFO: The change colors of a new block of render state are the ones of its datum: {}.", found);
+                continue;
+            }
+
+            const BlockOwner current{ .DefinitionTag = m_FakeTags[block.Slot], .Team = m_FakeTeams[block.Slot] };
+            ++m_ColorReport.OldBlocks;
+            if (EntryInjectionService::IsOtherOwner(m_BlockOwners[block.Slot], current)) ++m_ColorReport.OtherOwners;
+            if (!isWrong || m_BlockColorFormat != BlockColorFormat::Confirmed) continue;
+
+            ++wrong;
+            const std::optional<std::uint8_t> team{ held.Count > 0 ? EntryInjectionService::TeamOfColor(UnpackColor(held.Colors.front())) : std::nullopt };
+            if (team && *team != current.Team) ++m_ColorReport.WrongTeam;
+            if (m_ColorReport.Examples.size() < k_MaxBlockColorExamples)
+            {
+                m_ColorReport.Examples.push_back(BlockColorExample{ .Slot = block.Slot, .Before = m_BlockOwners[block.Slot], .Now = current, .ColorTeam = team });
+            }
+        }
+        if (!isLogging) return;
+
+        m_ColorReport.Wrong += wrong;
+        m_ColorReport.WrongPerFrame.push_back(wrong);
+        m_ColorReport.MicrosecondsPerFrame.push_back(duration<float, micro>(steady_clock::now() - start).count());
+        if (m_BlockColorFormat != BlockColorFormat::Confirmed) return;
+
+        for (const GhostPlanGroup& group : m_FramePlan.Groups)
+        {
+            if (group.Action != GhostGroupAction::Instance || group.Slots.empty()) continue;
+
+            ++m_ColorReport.Groups;
+            if (m_IsWrongColor[group.Slots.front()] == 0) continue;
+
+            ++m_ColorReport.WrongGroups;
+            m_ColorReport.WrongGroupObjects += static_cast<std::uint32_t>(group.Slots.size());
+        }
     }
 
     auto EntryInjectionService::FormatChangeColors(const std::vector<std::uint8_t>& copy) -> std::string
