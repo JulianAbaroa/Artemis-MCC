@@ -66,9 +66,10 @@ namespace Engine::Base::Memory::State
         this->Write(false, CameraOverride{});
     }
 
-    auto CameraOverrideStore::Read(std::chrono::nanoseconds maxAge) const -> std::optional<CameraOverride>
+    auto CameraOverrideStore::Read() const -> std::optional<CameraOverride>
     {
         const std::int64_t now{ NowNanoseconds() };
+        const std::int64_t stalled{ m_Life.BeginRead(now) };
 
         for (int attempt{ 0 }; attempt < k_SlotReadAttempts; ++attempt)
         {
@@ -86,7 +87,7 @@ namespace Engine::Base::Memory::State
             std::atomic_thread_fence(std::memory_order_acquire);
             if (slot.Sequence.load(std::memory_order_relaxed) != before) continue;
 
-            if (!m_Life.IsAlive(isActive, stamp, now, maxAge)) return std::nullopt;
+            if (!m_Life.IsAlive(isActive, stamp, now, stalled)) return std::nullopt;
 
             CameraOverride pose{};
             pose.Eye = { values[0], values[1], values[2] };

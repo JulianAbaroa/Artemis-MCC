@@ -7,9 +7,9 @@ import std;
 
 export namespace Engine::Base::Memory::System
 {
-    // Writes in the log how late the requests of the Viewer are (own camera, POV, camera override) and which threads run Present and the game, so a camera
+    // Writes in the log how late the requests of the Viewer are (own camera, POV, camera override), which ones ended without being withdrawn and which threads run Present and the game, so a camera
     // that goes back to the player can be told from the log.
-    // note: At most one line per request every k_RequestLogPeriod, plus one of the whole match at its end, with zeros too.
+    // note: At most one line per request and kind every k_RequestLogPeriod, plus one of the whole match at its end, with zeros too.
     class RequestWatchService
     {
     private:
@@ -57,6 +57,10 @@ export namespace Engine::Base::Memory::System
 
         auto CheckThreads(std::uint32_t gameThread, steady_clock::time_point now) -> void;
 
+        // The late requests, which still held.
         auto CheckRequest(std::size_t request, steady_clock::time_point now) -> void;
+
+        // The requests that ended: the camera or the view went back to the game.
+        auto CheckEnded(std::size_t request, steady_clock::time_point now) -> void;
     };
 }

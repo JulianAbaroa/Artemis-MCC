@@ -31,13 +31,12 @@ export namespace Engine::Base::Memory::State
         auto operator=(const OwnCameraStore&) -> OwnCameraStore& = delete;
 
         // Asks for the own camera in a mode, or withdraws the request, and stamps it with the steady clock.
-        // note: Called at every Present while the Viewer runs, active or not: a request that is not repeated ages out (Read).
+        // note: Called at every Present while the Viewer runs, active or not: a request that is not repeated ends by itself (Read).
         auto Publish(bool isActive, OwnCameraMode mode) -> void;
 
-        // param maxAge: A request published longer ago than this is taken as none. The stalls of the readers do not count (DA0379).
-        // return: The mode asked for, or nothing when there is no request, it is withdrawn or it is older than maxAge.
+        // return: The mode asked for, or nothing when there is none, it is withdrawn or it does not hold any more (DecideRequestLife).
         // note: Wait free and without allocations, for the game thread.
-        auto Read(std::chrono::nanoseconds maxAge) const -> std::optional<OwnCameraMode>;
+        auto Read() const -> std::optional<OwnCameraMode>;
 
         // return: The life of the request: how late it has been, for the log.
         auto GetLife() -> RequestLifeStore&;

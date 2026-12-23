@@ -35,10 +35,6 @@ export namespace Engine::Base::Memory::Type::ObserverCamera
     // Largest error of the length of an axis, and of the dot of the two axes, for a requested pose to count as orthonormal.
     inline constexpr float k_OverrideTolerance{ 1e-3f };
 
-    // A pose older than this is ignored by the hook. The Viewer asks for it every frame, so an older one means nobody is driving it any more (a
-    // map load, a stalled Present, the next engine) and the camera must go back to the player instead of staying where it was left.
-    inline constexpr std::chrono::milliseconds k_OverrideMaxAge{ 100 };
-
     // The pose the game camera is asked to take.
     struct CameraOverride
     {

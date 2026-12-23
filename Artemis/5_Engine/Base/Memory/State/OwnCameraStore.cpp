@@ -34,16 +34,17 @@ namespace Engine::Base::Memory::State
         m_Life.Renew(stamp);
     }
 
-    auto OwnCameraStore::Read(std::chrono::nanoseconds maxAge) const -> std::optional<OwnCameraMode>
+    auto OwnCameraStore::Read() const -> std::optional<OwnCameraMode>
     {
         const std::int64_t now{ NowNanoseconds() };
+        const std::int64_t stalled{ m_Life.BeginRead(now) };
 
         // The time first: the request and the frame are at least as new as it.
         const std::int64_t nanoseconds{ m_StampNanoseconds.load(std::memory_order_acquire) };
         const RequestStamp stamp{ .Nanoseconds = nanoseconds, .Frame = m_StampFrame.load(std::memory_order_relaxed) };
         const std::uint8_t request{ m_Request.load(std::memory_order_relaxed) };
 
-        if (!m_Life.IsAlive(request != k_RequestNone, stamp, now, maxAge)) return std::nullopt;
+        if (!m_Life.IsAlive(request != k_RequestNone, stamp, now, stalled)) return std::nullopt;
 
         return request == k_RequestFly ? OwnCameraMode::Fly : OwnCameraMode::Static;
     }

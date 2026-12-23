@@ -33,10 +33,9 @@ export namespace Engine::Base::Pov::State
         // Marks the request inactive.
         auto Clear() -> void;
 
-        // param maxAge: A request published longer ago than this is taken as none. The stalls of the readers do not count (DA0379).
-        // return: The request, or nothing when it is inactive or older than maxAge.
+        // return: The request, or nothing when there is none, it is withdrawn or it does not hold any more (DecideRequestLife).
         // note: Wait free and without allocations, for the game thread.
-        auto Read(std::chrono::nanoseconds maxAge) const -> std::optional<PovRequest>;
+        auto Read() const -> std::optional<PovRequest>;
 
         // return: The life of the request: how late it has been, for the log.
         auto GetLife() -> RequestLifeStore&;

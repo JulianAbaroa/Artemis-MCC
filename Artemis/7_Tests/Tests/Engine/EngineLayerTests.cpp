@@ -661,40 +661,45 @@ TEST(EngineLayerTests, OwnCameraRequestCarriesTheModeAndWithdrawsIt)
 
     Engine::Base::Memory::State::PresentBeatStore beats{};
     Engine::Base::Memory::State::OwnCameraStore store{ beats };
-    const std::chrono::nanoseconds longAge{ std::chrono::seconds{ 10 } };
 
     // Nothing was asked yet.
-    EXPECT_FALSE(store.Read(longAge).has_value());
+    EXPECT_FALSE(store.Read().has_value());
 
     store.Publish(true, OwnCameraMode::Fly);
-    EXPECT_EQ(store.Read(longAge), std::optional<OwnCameraMode>{ OwnCameraMode::Fly });
+    EXPECT_EQ(store.Read(), std::optional<OwnCameraMode>{ OwnCameraMode::Fly });
 
     store.Publish(true, OwnCameraMode::Static);
-    EXPECT_EQ(store.Read(longAge), std::optional<OwnCameraMode>{ OwnCameraMode::Static });
+    EXPECT_EQ(store.Read(), std::optional<OwnCameraMode>{ OwnCameraMode::Static });
 
     // A request that is not active is none, whatever its mode.
     store.Publish(false, OwnCameraMode::Static);
-    EXPECT_FALSE(store.Read(longAge).has_value());
+    EXPECT_FALSE(store.Read().has_value());
 }
 
-TEST(EngineLayerTests, OwnCameraRequestOlderThanTheMaxAgeIsNone)
+TEST(EngineLayerTests, OwnCameraRequestHoldsWithASlowPresentAndEndsWithASilentViewer)
 {
     using Engine::Base::Memory::Type::OwnCamera::OwnCameraMode;
 
     Engine::Base::Memory::State::PresentBeatStore beats{};
     Engine::Base::Memory::State::OwnCameraStore store{ beats };
-    const std::chrono::milliseconds maxAge{ 10 };
 
     // note: No read before the wait: a gap of more than 50 ms between two reads is a stall of the reader, which does not age the request.
+    beats.Beat(1);
     store.Publish(true, OwnCameraMode::Fly);
+    std::this_thread::sleep_for(std::chrono::milliseconds{ 120 });
 
-    // A Viewer that stops asking: the request ages out and the own camera turns itself off (DA0379).
-    std::this_thread::sleep_for(std::chrono::milliseconds{ 40 });
-    EXPECT_FALSE(store.Read(maxAge).has_value());
+    // The next frame of Present has not finished: the camera stays (DA0379).
+    beats.Beat(1);
+    EXPECT_TRUE(store.Read().has_value());
+
+    // The frames go on and nobody asks: the own camera turns itself off.
+    beats.Beat(1);
+    beats.Beat(1);
+    EXPECT_FALSE(store.Read().has_value());
 
     // Asking again brings it back.
     store.Publish(true, OwnCameraMode::Fly);
-    EXPECT_TRUE(store.Read(maxAge).has_value());
+    EXPECT_TRUE(store.Read().has_value());
 }
 
 TEST(EngineLayerTests, SceneBlockerTakesTheHdrTargetOfTheGame)

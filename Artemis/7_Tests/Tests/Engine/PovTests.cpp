@@ -21,7 +21,6 @@ namespace
     using Engine::Base::Pov::System::ShouldAckLoadout;
     using Engine::Base::Pov::Type::PovRequest;
     using Engine::Base::Pov::Type::PovStatus;
-    using Engine::Base::Pov::Type::k_PovRequestMaxAge;
 
     constexpr std::uint32_t k_Bot{ 0x00030001 };
     constexpr std::uint32_t k_Other{ 0x00040002 };
@@ -138,53 +137,54 @@ TEST(PovTests, TheRequestStoreGivesWhatWasPublishedUntilItIsCleared)
 {
     PresentBeatStore beats{};
     PovRequestStore store{ beats };
-    EXPECT_FALSE(store.Read(std::chrono::seconds{ 1 }).has_value());
+    EXPECT_FALSE(store.Read().has_value());
 
     store.Publish(k_Bot);
 
-    const std::optional<PovRequest> request{ store.Read(std::chrono::seconds{ 1 }) };
+    const std::optional<PovRequest> request{ store.Read() };
     ASSERT_TRUE(request.has_value());
     EXPECT_EQ(request->PlayerHandle, k_Bot);
 
     store.Publish(k_Other);
-    EXPECT_EQ(store.Read(std::chrono::seconds{ 1 })->PlayerHandle, k_Other);
+    EXPECT_EQ(store.Read()->PlayerHandle, k_Other);
 
     store.Clear();
-    EXPECT_FALSE(store.Read(std::chrono::seconds{ 1 }).has_value());
+    EXPECT_FALSE(store.Read().has_value());
 }
 
-TEST(PovTests, AnOldRequestIsTakenAsNone)
+TEST(PovTests, ARequestHoldsWithASlowPresentAndEndsWithASilentViewer)
 {
     PresentBeatStore beats{};
     PovRequestStore store{ beats };
+    beats.Beat(1);
     store.Publish(k_Bot);
 
-    std::this_thread::sleep_for(std::chrono::milliseconds{ 20 });
+    std::this_thread::sleep_for(std::chrono::milliseconds{ 120 });
 
-    EXPECT_FALSE(store.Read(std::chrono::milliseconds{ 5 }).has_value());
-    EXPECT_TRUE(store.Read(std::chrono::seconds{ 5 }).has_value());
+    beats.Beat(1);
+    EXPECT_TRUE(store.Read().has_value());
 
-    // A new request is fresh again.
+    beats.Beat(1);
+    beats.Beat(1);
+    EXPECT_FALSE(store.Read().has_value());
+
+    // A new request holds again.
     store.Publish(k_Bot);
-    EXPECT_TRUE(store.Read(std::chrono::milliseconds{ 5 }).has_value());
+    EXPECT_TRUE(store.Read().has_value());
 }
 
-TEST(PovTests, AStallOfTheReaderDoesNotAgeTheRequest)
+TEST(PovTests, AStallOfTheReaderDoesNotEndTheRequest)
 {
     // The game thread stood still (DA0379): the request is still the current one, so the view does not go back to the local player.
     PresentBeatStore beats{};
     PovRequestStore store{ beats };
     store.Publish(k_Bot);
-    EXPECT_TRUE(store.Read(k_PovRequestMaxAge).has_value());
+    EXPECT_TRUE(store.Read().has_value());
 
     std::this_thread::sleep_for(std::chrono::milliseconds{ 250 });
+    for (int frame{ 0 }; frame < 5; ++frame) beats.Beat(1);
 
-    EXPECT_TRUE(store.Read(k_PovRequestMaxAge).has_value());
-}
-
-TEST(PovTests, TheMaxAgeOfARequestIsOneHundredMilliseconds)
-{
-    EXPECT_EQ(k_PovRequestMaxAge, std::chrono::milliseconds{ 100 });
+    EXPECT_TRUE(store.Read().has_value());
 }
 
 TEST(PovTests, TheRequestStoreNeverGivesATornRequest)
@@ -202,7 +202,7 @@ TEST(PovTests, TheRequestStoreNeverGivesATornRequest)
     int torn{ 0 };
     while (!isDone.load())
     {
-        const std::optional<PovRequest> request{ store.Read(std::chrono::seconds{ 5 }) };
+        const std::optional<PovRequest> request{ store.Read() };
         if (request && request->PlayerHandle != k_Bot && request->PlayerHandle != k_Other) ++torn;
     }
 

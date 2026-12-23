@@ -26,7 +26,6 @@ namespace
     using Engine::Base::Memory::Type::OwnCamera::k_DirectorTypeDebug;
     using Engine::Base::Memory::Type::OwnCamera::k_NoDirectorType;
     using Engine::Base::Memory::Type::OwnCamera::k_NotRead;
-    using Engine::Base::Memory::Type::OwnCamera::k_OwnCameraMaxAge;
     using Engine::Base::Memory::Type::OwnCamera::k_OwnCameraReleasePoll;
     using Engine::Base::Memory::Type::OwnCamera::k_ThreadContextDirectorOffset;
     using Engine::Base::Memory::Type::ObserverCamera::k_OverrideUser;
@@ -220,8 +219,8 @@ namespace Engine::Base::Memory::System
     {
         if (m_IsResetPending.exchange(false)) this->ResetLocal();
 
-        // The request ages out (DA0379): a Viewer that stops asking turns the own camera off by itself.
-        const std::optional<OwnCameraMode> request{ m_IsReleased.load() ? std::nullopt : m_Store.Read(k_OwnCameraMaxAge) };
+        // The request ends by itself (DA0379): a Viewer that stops asking turns the own camera off, one that is slow does not.
+        const std::optional<OwnCameraMode> request{ m_IsReleased.load() ? std::nullopt : m_Store.Read() };
 
         // Nothing asked and nothing to give back: no engine memory is read.
         if (!request && m_Original.load() == k_NoDirectorType)

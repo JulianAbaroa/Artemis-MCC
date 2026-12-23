@@ -39,7 +39,6 @@ namespace
     using Engine::Base::Pov::Type::PovRequest;
     using Engine::Base::Pov::Type::PovStatus;
     using Engine::Base::Pov::Type::k_PovReleasePoll;
-    using Engine::Base::Pov::Type::k_PovRequestMaxAge;
     using Engine::Base::Pov::Type::k_PovUser;
 
     // The handles of the player mapping that the POV needs.
@@ -69,8 +68,8 @@ namespace
 
     // return: Whether the handle is a player of the table with the same salt as the one in the table. Guarded.
     // note: A handle that outlived a map load is the case this guards. The Viewer sets the observed player at every scene update (none without players
-    // in the tick) and the request ages out in k_PovRequestMaxAge, so an old handle lives a few frames at most, and the salt of the entry must match
-    // the handle: a new table does not reuse the pair by design, only by chance, and a wrong player in the view is then one frame long.
+    // in the tick) and Present repeats the last one until then, so an old handle can live through a load screen. The salt of the entry must match the
+    // handle: a new table does not reuse the pair by design, only by chance, and a wrong player in the view then lasts until the next scene update.
     auto IsPlayerHandleValid(std::uintptr_t threadContext, std::uint32_t handle) -> bool
     {
         const std::uint32_t index{ handle & k_HandleIndexMask };
@@ -242,7 +241,7 @@ namespace Engine::Base::Pov::System
         MappingHandles mapping{};
         if (!ReadMapping(threadContext, mapping)) return;
 
-        const std::optional<PovRequest> request{ m_IsReleased.load() ? std::nullopt : m_RequestStore.Read(k_PovRequestMaxAge) };
+        const std::optional<PovRequest> request{ m_IsReleased.load() ? std::nullopt : m_RequestStore.Read() };
         std::optional<std::uint32_t> requested{};
         if (request && request->PlayerHandle != k_NoHandle) requested = request->PlayerHandle;
 

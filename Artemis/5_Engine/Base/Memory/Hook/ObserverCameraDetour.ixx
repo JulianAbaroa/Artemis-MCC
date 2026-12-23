@@ -10,7 +10,7 @@ export namespace Engine::Base::Memory::Hook
 {
     // Hooks the function that builds the camera result of a user (VW.5b). With an override published and for user 0, it writes the pose into
     // the WORK of the observer before the call, so the engine computes the position, the location (culling) and the vertical field of view
-    // the normal way, and puts back what it wrote after the call. A pose older than k_OverrideMaxAge is ignored. Faults caught while touching the
+    // the normal way, and puts back what it wrote after the call. A pose that does not hold any more is ignored. Faults caught while touching the
     // engine are counted in the store.
     class ObserverCameraDetour
     {

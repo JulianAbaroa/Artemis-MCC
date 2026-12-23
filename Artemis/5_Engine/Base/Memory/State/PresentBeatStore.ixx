@@ -4,7 +4,7 @@ import std;
 
 export namespace Engine::Base::Memory::State
 {
-    // Counts the frames in which the Viewer gets its turn at Present, so a request that is not repeated can be told apart: a slow Present (no new frame)
+    // Counts the frames of Present that are not of a resize or a shutdown, so a request that is not repeated can be told apart: a slow Present (no new frame)
     // or a Viewer that stopped asking (frames without a request).
     // note: Written by the thread of Present, read by any thread. Lock free and without allocations.
     class PresentBeatStore
@@ -18,7 +18,7 @@ export namespace Engine::Base::Memory::State
 
         // Begins a frame.
         // param threadId: The thread of Present.
-        // note: Called right before the frame handlers, and not for a Present that skips them (a resize), so that one is not a silent Viewer.
+        // note: Called before the frame handlers, and not for a Present of a resize or a shutdown, so that one is not a silent Viewer.
         auto Beat(std::uint32_t threadId) -> void;
 
         // return: The number of the frame in progress, 0 before the first one.

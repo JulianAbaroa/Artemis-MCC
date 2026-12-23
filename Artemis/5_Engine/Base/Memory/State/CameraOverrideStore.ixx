@@ -33,10 +33,9 @@ export namespace Engine::Base::Memory::State
         // Marks the pose inactive.
         auto Clear() -> void;
 
-        // param maxAge: A pose published longer ago than this is taken as none. The stalls of the readers do not count (DA0379).
-        // return: The pose, or nothing when it is inactive or older than maxAge.
+        // return: The pose, or nothing when there is none, it is withdrawn or it does not hold any more (DecideRequestLife).
         // note: Wait free and without allocations, for the game thread.
-        auto Read(std::chrono::nanoseconds maxAge) const -> std::optional<CameraOverride>;
+        auto Read() const -> std::optional<CameraOverride>;
 
         // return: The life of the request: how late it has been, for the log.
         auto GetLife() -> RequestLifeStore&;

@@ -66,9 +66,10 @@ namespace Engine::Base::Pov::State
         this->Write(false, k_NoHandle);
     }
 
-    auto PovRequestStore::Read(std::chrono::nanoseconds maxAge) const -> std::optional<PovRequest>
+    auto PovRequestStore::Read() const -> std::optional<PovRequest>
     {
         const std::int64_t now{ NowNanoseconds() };
+        const std::int64_t stalled{ m_Life.BeginRead(now) };
 
         for (int attempt{ 0 }; attempt < k_SlotReadAttempts; ++attempt)
         {
@@ -85,7 +86,7 @@ namespace Engine::Base::Pov::State
             std::atomic_thread_fence(std::memory_order_acquire);
             if (slot.Sequence.load(std::memory_order_relaxed) != before) continue;
 
-            if (!m_Life.IsAlive(isActive, stamp, now, maxAge)) return std::nullopt;
+            if (!m_Life.IsAlive(isActive, stamp, now, stalled)) return std::nullopt;
 
             return PovRequest{ .PlayerHandle = playerHandle };
         }
