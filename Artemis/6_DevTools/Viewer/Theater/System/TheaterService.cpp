@@ -39,6 +39,8 @@ namespace
     using DevTools::Viewer::Theater::Type::k_PlanStepSeconds;
     using DevTools::Viewer::Theater::Type::k_ReadAheadSeconds;
     using DevTools::Viewer::Theater::Type::k_SmoothFrames;
+    using DevTools::Viewer::Theater::Type::k_StartMarginSeconds;
+    using DevTools::Viewer::Theater::Type::k_StartMarginWait;
     using DevTools::Viewer::Theater::Type::k_MaxSpeed;
     using DevTools::Viewer::Theater::Type::k_MinSpeed;
     using DevTools::Viewer::Theater::Type::k_PosesFolderName;
@@ -232,6 +234,12 @@ namespace DevTools::Viewer::Theater::System
         const double step{ isGameTicking && !m_IsHoldingClock ? realSeconds : 0.0 };
         candidate = WrapClock(Blam::Runtime::Theater::System::Advance(candidate, step), length, controls.IsLoop);
 
+        // The clock goes to a place of its own instead of moving on: it is held there until what it needs to play from there is in memory.
+        const bool isRealTimeChanged{ m_PosedSeconds && m_IsPosedRealTime != controls.IsRealTime };
+        const bool isJump{ seek || !m_PosedSeconds || candidate.Seconds < m_Clock.Seconds || isRealTimeChanged };
+        if (isJump && (seek || !m_IsHoldingClock)) m_MarginSince.reset();
+        if (isJump) m_IsHoldingClock = true;
+
         const auto& runs{ m_Library->Summary.Runs };
         const std::size_t runCount{ m_Library->Runs.size() };
 
@@ -239,7 +247,7 @@ namespace DevTools::Viewer::Theater::System
         // read ahead is asked for as one it cannot play without).
         const bool isFar{ !m_PlannedSeconds || std::abs(candidate.Seconds - *m_PlannedSeconds) >= k_PlanStepSeconds || seek.has_value() };
         const bool isWaitDue{ m_IsWaitingForPoses && now - m_PlannedAt >= std::chrono::duration<double>(k_PlanStepSeconds) };
-        if (m_IsPlanDue || isFar || isWaitDue || m_IsPosedRealTime != controls.IsRealTime)
+        if (m_IsPlanDue || isFar || isWaitDue || m_IsPlannedRealTime != controls.IsRealTime)
         {
             m_PlanSeconds.assign(runCount, std::nullopt);
             for (std::size_t i{ 0 }; i < runCount; ++i)
@@ -255,6 +263,7 @@ namespace DevTools::Viewer::Theater::System
             m_Windows.Plan(m_PlanSeconds, PlayDirection::Forward, k_ReadAheadSeconds * m_Clock.Speed);
             m_PlannedSeconds = candidate.Seconds;
             m_PlannedAt = now;
+            m_IsPlannedRealTime = controls.IsRealTime;
             m_IsPlanDue = false;
         }
         m_Windows.Adopt(k_AdoptBudget);
@@ -292,15 +301,20 @@ namespace DevTools::Viewer::Theater::System
             const bool isPending{ std::ranges::any_of(m_Instants, [](const RunInstant& instant) { return instant.Phase == RunPhase::Pending; }) };
             // What a run waits for from now on is asked first at the next frame, not at the next plan.
             if (isPending && !m_IsWaitingForPoses) m_IsPlanDue = true;
-            m_IsWaitingForPoses = isPending;
-            if (isPending)
+
+            // A clock that is about to run after a jump waits a little more for the blocks right after. One that stays still shows the place at once.
+            bool isMarginDue{ false };
+            if (!isPending && m_IsHoldingClock && isGameTicking && !controls.IsPaused)
             {
-                // The poses are not whole: nothing new is shown and the clock waits. After a seek, or with no poses yet, it waits where it was put.
-                if (seek || !m_PosedSeconds)
-                {
-                    m_Clock = candidate;
-                    m_IsHoldingClock = true;
-                }
+                if (!m_MarginSince) m_MarginSince = now;
+                isMarginDue = now - *m_MarginSince < k_StartMarginWait && !m_Windows.HasAhead(k_StartMarginSeconds * m_Clock.Speed);
+            }
+
+            m_IsWaitingForPoses = isPending || isMarginDue;
+            if (m_IsWaitingForPoses)
+            {
+                // Nothing new is shown and the clock waits: where a jump put it, or where the last whole poses were.
+                if (m_IsHoldingClock) m_Clock = candidate;
             }
             else
             {

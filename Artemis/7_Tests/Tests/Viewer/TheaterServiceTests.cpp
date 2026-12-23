@@ -9,6 +9,7 @@ import Engine.Render.DrawCapture.State;
 import Blam.Layout.Pose.Type;
 import Blam.Layout.Pose.System;
 import Blam.Runtime.Theater.Type;
+import Blam.Runtime.Theater.System;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Theater.State;
 import DevTools.Viewer.Theater.System;
@@ -156,7 +157,9 @@ namespace
     class Stage
     {
     public:
-        Stage()
+        // param workers: How many the service has. None: a HandWorker does their work.
+        explicit Stage(std::size_t workers = Player::WorkerCount()) :
+            m_Service(m_Log, m_Settings, m_Telemetry, m_Store, m_WindowStore, m_Ghosts, workers)
         {
             m_Settings.SetAppDataDirectory(SharedTraining().Folder.Path.string());
         }
@@ -168,7 +171,7 @@ namespace
         TheaterStore m_Store{};
         TheaterWindowStore m_WindowStore{};
         GhostFrameStore m_Ghosts{};
-        TheaterService m_Service{ m_Log, m_Settings, m_Telemetry, m_Store, m_WindowStore, m_Ghosts };
+        TheaterService m_Service;
         bool m_IsTicking{ true };
 
         // Puts every switch as given.
@@ -232,6 +235,156 @@ namespace
             return isDone ? compared : 0;
         }
     };
+}
+
+namespace
+{
+    // The work of the workers of a stage without them, with one block that does not come: held back, or given as one that cannot be read.
+    class HandWorker
+    {
+    public:
+        HandWorker(TheaterWindowStore& store, const TheaterLibrary& library, std::size_t heldBlock) : m_Store(store), m_Library(library), m_Held(heldBlock),
+            m_Thread([this](std::stop_token stop) { this->Work(stop); })
+        {
+        }
+
+        std::atomic<bool> m_IsHolding{ true };
+        std::atomic<bool> m_IsBroken{ false };
+        std::atomic<std::size_t> m_HeldJobs{ 0 };
+
+    private:
+        TheaterWindowStore& m_Store;
+        const TheaterLibrary& m_Library;
+        std::size_t m_Held{ 0 };
+        std::jthread m_Thread{};
+
+        auto Give(const DevTools::Viewer::Theater::Type::WindowJob& job, bool isBroken) -> void
+        {
+            std::vector<const RunLocation*> runs{};
+            for (const std::size_t run : job.Runs) runs.push_back(&m_Library.Runs[run]);
+            Blam::Layout::Pose::Type::PoseBlock poses{};
+            poses.Reason = "broken by the test";
+            if (!isBroken)
+            {
+                std::ifstream stream{ m_Library.Paths.at(0), std::ios::binary };
+                poses = Codec::ReadPoses(stream, m_Library.Files.at(0), job.Block.Block);
+            }
+            m_Store.Complete(job, Blam::Runtime::Theater::System::DistributeBlock(std::make_shared<const Blam::Layout::Pose::Type::PoseBlock>(std::move(poses)), job.Block, runs));
+        }
+
+        auto Work(std::stop_token stop) -> void
+        {
+            while (const auto job{ m_Store.Take(stop) })
+            {
+                if (job->Block.Block != m_Held)
+                {
+                    this->Give(*job, false);
+                    continue;
+                }
+
+                // The block of the test is the last one asked in each place, so nothing else waits behind it.
+                ++m_HeldJobs;
+                while (m_IsHolding.load() && !stop.stop_requested()) std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+                this->Give(*job, m_IsBroken.load());
+            }
+        }
+    };
+
+    // The clock of the last ghosts shown, or -1.
+    auto ShownSeconds(const Stage& stage) -> double
+    {
+        const auto frame{ stage.m_Ghosts.ShareIfNewer(0) };
+        return frame ? frame->Seconds : -1.0;
+    }
+}
+
+TEST(TheaterServiceTests, AClockThatStartsWaitsOnceForTheBlocksRightAfter)
+{
+    const Expected expected{};
+    Stage stage{ 0 };
+    HandWorker worker{ stage.m_WindowStore, expected.m_Library, 1 };
+    stage.Set(TheaterControls{ .IsRealTime = false });
+    stage.Load();
+    // 1.6 s is in the first block of every run, less than 0.4 s from the next one at x2.
+    stage.Set(TheaterControls{ .Speed = 2.0f, .IsRealTime = false });
+    stage.m_Store.RequestSeek(1.6);
+    ASSERT_TRUE(stage.Until([&]() { return worker.m_HeldJobs.load() != 0; }));
+    for (int frame{ 0 }; frame < 25; ++frame) stage.Frame();
+    EXPECT_LT(ShownSeconds(stage), 1.5);
+
+    // It comes: the clock starts and does not stop at the end of the block.
+    worker.m_IsHolding = false;
+    ASSERT_TRUE(stage.Until([&]() { return ShownSeconds(stage) >= 1.6; }));
+    EXPECT_EQ(stage.CompareFrames(expected, 60), 60u);
+    EXPECT_TRUE(stage.Until([&]() { return ShownSeconds(stage) > 2.5; }));
+}
+
+TEST(TheaterServiceTests, AClockThatStartsDoesNotWaitForeverForTheBlocksRightAfter)
+{
+    const Expected expected{};
+    Stage stage{ 0 };
+    HandWorker worker{ stage.m_WindowStore, expected.m_Library, 1 };
+    stage.Set(TheaterControls{ .Speed = 2.0f, .IsRealTime = false });
+    stage.Load();
+    stage.m_Store.RequestSeek(1.6);
+    ASSERT_TRUE(stage.Until([&]() { return worker.m_HeldJobs.load() != 0; }));
+
+    // It never comes: the ghosts of the place play all the same, up to where the block is needed.
+    const auto start{ std::chrono::steady_clock::now() };
+    ASSERT_TRUE(stage.Until([&]() { return ShownSeconds(stage) >= 1.6; }));
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds{ 3 });
+    EXPECT_LT(ShownSeconds(stage), 2.1);
+}
+
+TEST(TheaterServiceTests, ABlockRightAfterThatCannotBeReadDoesNotHoldTheClock)
+{
+    const Expected expected{};
+    Stage stage{ 0 };
+    HandWorker worker{ stage.m_WindowStore, expected.m_Library, 1 };
+    worker.m_IsHolding = false;
+    worker.m_IsBroken = true;
+    stage.Set(TheaterControls{ .Speed = 2.0f, .IsRealTime = false });
+    stage.Load();
+    stage.m_Store.RequestSeek(1.6);
+    EXPECT_TRUE(stage.Until([&]() { return stage.m_Store.GetPlayback().Seconds > 4.5 && stage.m_Store.GetPlayback().Playing != 0; }));
+    EXPECT_NE(stage.m_Sink.CountOf("broken by the test"), 0u);
+}
+
+TEST(TheaterServiceTests, APausedClockShowsThePlaceWithoutTheBlocksRightAfter)
+{
+    const Expected expected{};
+    Stage stage{ 0 };
+    HandWorker worker{ stage.m_WindowStore, expected.m_Library, 1 };
+    const TheaterControls controls{ .IsPaused = true, .Speed = 2.0f, .IsRealTime = false };
+    stage.Set(controls);
+    stage.Load();
+    stage.m_Store.RequestSeek(1.6);
+    ASSERT_TRUE(stage.Until([&]() { return ShownSeconds(stage) == 1.6; }));
+    EXPECT_TRUE(expected.IsSame(*stage.m_Ghosts.ShareIfNewer(0), controls));
+    EXPECT_NE(worker.m_HeldJobs.load(), 0u);
+}
+
+TEST(TheaterServiceTests, ADamagedFileDoesNotStopTheClock)
+{
+    // The second block of a copy of the training is overwritten: its header stays, its poses do not.
+    const TemporaryFolder folder{ "Damaged" };
+    std::filesystem::copy(SharedTraining().Folder.Path / "Poses", folder.Path / "Poses");
+    const Expected expected{};
+    {
+        const auto& block{ expected.m_Library.Files.at(0).Blocks.at(1) };
+        std::fstream file{ folder.Path / "Poses" / "a.gpose", std::ios::binary | std::ios::in | std::ios::out };
+        file.seekp(static_cast<std::streamoff>(block.Offset + (block.CompressedBytes / 2)));
+        const std::string noise(block.CompressedBytes / 2, '\x5A');
+        file.write(noise.data(), static_cast<std::streamsize>(noise.size()));
+    }
+
+    Stage stage{};
+    stage.m_Settings.SetAppDataDirectory(folder.Path.string());
+    stage.Set(TheaterControls{ .Speed = 4.0f, .IsRealTime = false });
+    stage.Load();
+    stage.m_Store.RequestSeek(1.6);
+    EXPECT_TRUE(stage.Until([&]() { return stage.m_Store.GetPlayback().Seconds > 4.5 && stage.m_Store.GetPlayback().Playing != 0; }));
+    EXPECT_NE(stage.m_Sink.CountOf("could not be read"), 0u);
 }
 
 TEST(TheaterServiceTests, TheGhostsArePublishedAsTheirSecondsSay)

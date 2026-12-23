@@ -80,6 +80,7 @@ namespace DevTools::Viewer::Theater::System
         m_Generation = m_Store.Reset();
         for (const RunLocation& run : m_Library->Runs) m_Windows.push_back(RunRecording{ .Location = run, .IsWindow = true });
         m_Keep.resize(m_Windows.size());
+        m_Ahead.resize(m_Windows.size());
         m_RunBytes.assign(m_Windows.size(), 0);
         m_RunBlocks.assign(m_Windows.size(), {});
         m_Bytes = 0;
@@ -109,6 +110,7 @@ namespace DevTools::Viewer::Theater::System
         m_Windows.clear();
         m_Library.reset();
         m_Keep.clear();
+        m_Ahead.clear();
         m_RunBytes.clear();
         m_RunBlocks.clear();
         m_Shared.clear();
@@ -230,10 +232,12 @@ namespace DevTools::Viewer::Theater::System
             ask(needed.Required, required);
             ask(needed.Prefetch, prefetch);
             dues.clear();
+            m_Ahead[run].clear();
             for (const RunBlock& block : prefetch)
             {
                 const bool isStart{ std::ranges::find(needed.Prefetch, block) - needed.Prefetch.begin() < static_cast<std::ptrdiff_t>(starting) };
                 dues.push_back(isStart ? startsIn : due);
+                m_Ahead[run].emplace_back(block, dues.back());
             }
             if (isShared) this->Recount(run);
 
@@ -268,6 +272,18 @@ namespace DevTools::Viewer::Theater::System
             arrivals.clear();
             if (std::chrono::steady_clock::now() - start >= budget) return;
         }
+    }
+
+    auto TheaterWindows::HasAhead(double seconds) const -> bool
+    {
+        for (std::size_t run{ 0 }; run < m_Ahead.size(); ++run)
+        {
+            for (const auto& [block, due] : m_Ahead[run])
+            {
+                if (due <= seconds && !Contains(m_Windows[run].Blocks, block)) return false;
+            }
+        }
+        return true;
     }
 
     auto TheaterWindows::Window(std::size_t run) const -> const RunRecording&

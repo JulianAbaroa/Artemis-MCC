@@ -1103,6 +1103,38 @@ TEST(TheaterWindowsTests, ABlockThatCannotBeReadIsAHoleAndNotAWait)
     EXPECT_TRUE(windows.TakeErrors().empty());
 }
 
+TEST(TheaterWindowsTests, WhatIsReadAheadIsThereWhenItArrivesAlsoWhenItCannotBeRead)
+{
+    const TemporaryFolder folder{ "Ahead" };
+    const std::filesystem::path index{ WriteTraining(folder) };
+    auto library{ std::make_shared<const TheaterLibrary>(LoadLibrary(TheaterLoadRequest{ .IndexPath = index.string(), .Best = 1 }, folder.Path)) };
+    ASSERT_EQ(library->Runs.size(), 1u);
+
+    // Tick 70 of a block that ends at 98: the next one is needed in 28 ticks.
+    const std::vector<std::optional<double>> seconds{ 1.0 };
+    for (const bool isRead : { true, false })
+    {
+        TheaterWindowStore store{};
+        TheaterWindows windows{ store, 0 };
+        windows.Begin(library);
+        EXPECT_TRUE(windows.HasAhead(10.0));
+        windows.Plan(seconds, PlayDirection::Forward);
+        EXPECT_TRUE(windows.HasAhead(0.4));
+        EXPECT_FALSE(windows.HasAhead(0.5));
+
+        std::stop_source stop{};
+        for (int block{ 0 }; block < 2; ++block)
+        {
+            const std::optional<WindowJob> job{ store.Take(stop.get_token()) };
+            ASSERT_TRUE(job.has_value());
+            store.Complete(*job, std::vector<RunShare>{ RunShare{ .Block = job->Block, .Error = isRead ? "" : "damaged" } });
+            windows.Adopt(std::chrono::milliseconds{ 5 });
+            EXPECT_EQ(windows.HasAhead(0.5), block == 1);
+        }
+        EXPECT_EQ(windows.TakeErrors().empty(), isRead);
+    }
+}
+
 TEST(TheaterWindowsTests, TheCountOfAFrameSaysHowManyRunsWaitForTheirPoses)
 {
     Scene scene{};

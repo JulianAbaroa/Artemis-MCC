@@ -55,6 +55,10 @@ export namespace DevTools::Viewer::Theater::System
         // Puts into the windows what the workers decoded, for at most the budget of time (the rest waits for the next call). What no run needs any more is dropped.
         auto Adopt(std::chrono::microseconds budget) -> void;
 
+        // return: Whether every block the last Plan asked to be read ahead, and that some run needs within these seconds of the clock, arrived. One that could not be read
+        // arrived too: it is a hole.
+        auto HasAhead(double seconds) const -> bool;
+
         // return: The window of a run, to give InstantAt. Its instants are good until the next Plan, Adopt or End.
         auto Window(std::size_t run) const -> const RunRecording&;
 
@@ -84,6 +88,8 @@ export namespace DevTools::Viewer::Theater::System
         std::vector<RunRecording> m_Windows{};
         // The blocks each run needs now, the bytes of the lists of its window and the shared blocks it holds.
         std::vector<std::vector<RunBlock>> m_Keep{};
+        // The blocks each run asked to read ahead in the last Plan, and in how many seconds of the clock it needs them.
+        std::vector<std::vector<std::pair<RunBlock, double>>> m_Ahead{};
         std::vector<std::uint64_t> m_RunBytes{};
         std::vector<std::vector<const PoseBlock*>> m_RunBlocks{};
         // The blocks the windows hold, and by file and block the last one decoded of each, to share it with a run that lacks it.

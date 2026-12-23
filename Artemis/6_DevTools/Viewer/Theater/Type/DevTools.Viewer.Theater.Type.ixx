@@ -42,6 +42,11 @@ export namespace DevTools::Viewer::Theater::Type
     // How long before the clock reaches the end of its block, in seconds of real time, a run reads the next one (at x1 the middle of the block is earlier).
     inline constexpr double k_ReadAheadSeconds{ 3.0 };
 
+    // After a jump of the clock (the first poses, a seek, the loop, real time on or off) it starts when the blocks of this much real time from there are in memory
+    // too, so it waits once and does not stop again right away. Those blocks are waited for at most k_StartMarginWait once the ones of the place are there.
+    inline constexpr double k_StartMarginSeconds{ 0.25 };
+    inline constexpr std::chrono::milliseconds k_StartMarginWait{ 500 };
+
     // The threads that pose the runs and make the ghosts, the thread of the player counted (TheaterPool). Measured in TL2 with the runs of a night: 4 threads take
     // 9.7 to 10.7 ms where one takes 37 to 39.
     inline constexpr std::size_t k_PoseThreads{ 4 };
