@@ -101,7 +101,7 @@ export namespace DevTools::Viewer::Theater::System
         TheaterWindowStore& m_Store;
         std::size_t m_Workers{ 2 };
         std::uint64_t m_Budget{ 0 };
-        std::shared_ptr<TheaterBin> m_Bin{ std::make_shared<TheaterBin>() };
+        TheaterBin m_Bin{};
 
         std::shared_ptr<const TheaterLibrary> m_Library{};
         std::uint64_t m_Generation{ 0 };

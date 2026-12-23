@@ -26,6 +26,7 @@ namespace
     using Blam::Runtime::Theater::Type::Run::RunBlocksNeeded;
     using Blam::Runtime::Theater::Type::Run::RunLocation;
     using Blam::Runtime::Theater::Type::Run::RunRecording;
+    using Blam::Runtime::Theater::Type::Run::RunSample;
     using Blam::Runtime::Theater::Type::Run::RunShare;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::WindowArrival;
@@ -193,6 +194,8 @@ namespace DevTools::Viewer::Theater::System
         std::vector<RunBlock> now{};
         std::vector<std::pair<RunBlock, double>> ahead{};
         std::vector<Wish> wishes{};
+        // What the windows let go, freed by the bin.
+        std::vector<std::shared_ptr<const void>> dropped{};
         std::size_t shares{ 0 };
         for (std::size_t run{ 0 }; run < m_Windows.size() && run < seconds.size(); ++run)
         {
@@ -227,6 +230,13 @@ namespace DevTools::Viewer::Theater::System
             const bool isTrimmed{ std::ranges::any_of(window.Blocks, [&](const RunBlock& block) { return !Contains(keep, block); }) };
             if (isTrimmed)
             {
+                bool isAnyKept{ false };
+                for (std::size_t index{ 0 }; index < window.Blocks.size(); ++index)
+                {
+                    if (Contains(keep, window.Blocks[index])) isAnyKept = true;
+                    else if (window.Parts[index] != nullptr) dropped.push_back(window.Parts[index]);
+                }
+                if (!isAnyKept) dropped.push_back(std::make_shared<const std::vector<RunSample>>(std::exchange(window.Samples, {})));
                 Blam::Runtime::Theater::System::TrimWindow(window, m_Library->Files, keep);
                 this->Recount(run);
             }
@@ -268,6 +278,8 @@ namespace DevTools::Viewer::Theater::System
             m_Keep[run] = keep;
         }
 
+        m_Bin.Leave(std::move(dropped));
+
         this->FitBudget(wishes);
         for (const Wish& wish : wishes)
         {
@@ -282,7 +294,7 @@ namespace DevTools::Viewer::Theater::System
 
         // Each block counts once, however many runs want it. The ones already decoded and on their way count twice, which only leaves more room.
         std::set<std::pair<std::size_t, std::size_t>> counted{};
-        std::uint64_t bytes{ m_Bin->Bytes() };
+        std::uint64_t bytes{ m_Bin.Bytes() };
         const auto count{ [&](const RunBlock& block)
             {
                 if (counted.emplace(block.File, block.Block).second) bytes += EstimateBlockBytes(*m_Library, block);
@@ -371,7 +383,7 @@ namespace DevTools::Viewer::Theater::System
 
     auto TheaterWindows::HeldBytes() const -> std::uint64_t
     {
-        return std::accumulate(m_RunBytes.begin(), m_RunBytes.end(), m_Bin->Bytes());
+        return std::accumulate(m_RunBytes.begin(), m_RunBytes.end(), m_Bin.Bytes());
     }
 
     auto TheaterWindows::GetStats() const -> DevTools::Viewer::Theater::Type::WindowStats
@@ -408,13 +420,13 @@ namespace DevTools::Viewer::Theater::System
                 {
                     if (streams[file] == nullptr) streams[file] = std::make_unique<std::ifstream>(library->Paths[file], std::ios::binary);
 
-                    m_Bin->WaitForRoom(stop, EstimateBlockBytes(*library, job->Block), m_Budget);
+                    m_Bin.WaitForRoom(stop, EstimateBlockBytes(*library, job->Block), m_Budget);
                     streams[file]->clear();
                     if (!streams[file]->is_open()) poses.Reason = std::format("file {} cannot be opened", file);
                     else poses = Blam::Layout::Pose::System::ReadPoses(*streams[file], library->Files[file], job->Block.Block);
                 }
 
-                shares = Blam::Runtime::Theater::System::DistributeBlock(TheaterBin::Hold(m_Bin, std::move(poses)), job->Block, runs);
+                shares = Blam::Runtime::Theater::System::DistributeBlock(m_Bin.Hold(std::move(poses)), job->Block, runs);
             }
             catch (const std::exception& exception)
             {

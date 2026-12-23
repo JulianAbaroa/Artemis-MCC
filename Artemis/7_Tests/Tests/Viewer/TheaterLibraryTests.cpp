@@ -1256,9 +1256,8 @@ TEST(TheaterBinTests, TheBlocksAreCountedUntilTheyAreFreedAndMayOutliveWhoMadeTh
         return poses;
     } };
 
-    auto bin{ std::make_shared<TheaterBin>() };
-    const std::weak_ptr<TheaterBin> alive{ bin };
-    std::shared_ptr<const PoseBlock> last{ TheaterBin::Hold(bin, make()) };
+    auto bin{ std::make_unique<TheaterBin>() };
+    std::shared_ptr<const PoseBlock> last{ bin->Hold(make()) };
     EXPECT_EQ(last->Objects.size(), 100u);
     const std::uint64_t one{ bin->Bytes() };
     EXPECT_GT(one, 0u);
@@ -1276,8 +1275,13 @@ TEST(TheaterBinTests, TheBlocksAreCountedUntilTheyAreFreedAndMayOutliveWhoMadeTh
                 for (int block{ 0 }; block < 2000; ++block)
                 {
                     bin->WaitForRoom(stop.get_token(), one, 20 * one);
-                    held.push_back(TheaterBin::Hold(bin, make()));
-                    if (held.size() == 7) held.clear();
+                    held.push_back(bin->Hold(make()));
+                    if (held.size() < 7) continue;
+
+                    // Half are let go here and half on the thread of the bin.
+                    if (block % 2 == 0) held.clear();
+                    else bin->Leave({ std::make_move_iterator(held.begin()), std::make_move_iterator(held.end()) });
+                    held.clear();
                 }
             });
         }
@@ -1286,11 +1290,13 @@ TEST(TheaterBinTests, TheBlocksAreCountedUntilTheyAreFreedAndMayOutliveWhoMadeTh
     while (bin->Bytes() != one && std::chrono::steady_clock::now() - start < std::chrono::seconds{ 5 }) std::this_thread::yield();
     EXPECT_EQ(bin->Bytes(), one);
 
+    // The bin goes with blocks left in it and one held: that one is freed by whoever lets it go.
+    std::vector<std::shared_ptr<const void>> left{};
+    for (int block{ 0 }; block < 50; ++block) left.push_back(bin->Hold(make()));
+    bin->Leave(std::move(left));
     bin.reset();
-    EXPECT_FALSE(alive.expired());
     EXPECT_EQ(last->Objects.size(), 100u);
     last.reset();
-    EXPECT_TRUE(alive.expired());
 }
 
 TEST(TheaterWindowsTests, TheCountOfAFrameSaysHowManyRunsWaitForTheirPoses)
