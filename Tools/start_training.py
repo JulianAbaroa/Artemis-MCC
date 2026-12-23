@@ -35,7 +35,22 @@ def Window(title, command):
     return subprocess.Popen(["cmd", "/k", "title", title.replace(" ", "_"), "&"] + command, cwd=ROOT, creationflags=flags)
 
 
-def Main():
+def TrainCommand(args, python):
+    """The command of train_stage0.py with the arguments given here; one that was left out is left to its default there."""
+    command = [python, os.path.join("Agent", "scripts", "train_stage0.py"), "--updates", str(args.updates), "--steps", str(args.steps),
+               "--max-seconds", str(args.max_seconds), "--snapshot-every", str(args.snapshot_every), "--name", args.name]
+    if args.init:
+        command += ["--init", args.init]
+    if args.list:
+        command += ["--list", args.list]
+    for option in ("plateau_updates", "stuck_seconds", "memory", "adv_norm", "gamma"):
+        value = getattr(args, option)
+        if value is not None:
+            command += ["--" + option.replace("_", "-"), str(value)]
+    return command
+
+
+def Parser():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--name", default="hitoa_noche")
     parser.add_argument("--scenario", default=os.path.join("Ignore", "Temporal", "hitoa_noche.json"))
@@ -47,8 +62,15 @@ def Main():
     parser.add_argument("--list", help="training list passed to train_stage0 (Data/Training/<name>.json): map variants change between rounds")
     parser.add_argument("--plateau-updates", type=int, help="passed to train_stage0 (0 = off: runs that rotate maps, DA0391)")
     parser.add_argument("--stuck-seconds", type=float, help="passed to train_stage0: cuts a round whose agents are all stuck this long (DA0497)")
+    parser.add_argument("--memory", type=int, help="passed to train_stage0: size of the memory of the policy (0 = without)")
+    parser.add_argument("--adv-norm", choices=("minibatch", "batch"), help="passed to train_stage0: what the advantages are normalized over")
+    parser.add_argument("--gamma", type=float, help="passed to train_stage0: discount per decision")
     parser.add_argument("--start-timeout", type=float, default=300.0, help="seconds to wait for the first match to be Running")
-    args = parser.parse_args()
+    return parser
+
+
+def Main():
+    args = Parser().parse_args()
     python = sys.executable
     if os.path.exists(os.path.join(ROOT, "Agent", "runs", args.name)):
         print(f"FAIL Agent\\runs\\{args.name} already exists: use another --name.")
@@ -78,19 +100,10 @@ def Main():
         time.sleep(2)
     print(f"{time.strftime('%H:%M:%S')} Running: {state.get('message', '')}")
     hw = [python, os.path.join("Agent", "scripts", "hw_monitor.py"), "--name", args.name]
-    train = [python, os.path.join("Agent", "scripts", "train_stage0.py"), "--updates", str(args.updates), "--steps", str(args.steps),
-             "--max-seconds", str(args.max_seconds), "--snapshot-every", str(args.snapshot_every), "--name", args.name]
-    if args.init:
-        train += ["--init", args.init]
-    if args.list:
-        train += ["--list", args.list]
-    if args.plateau_updates is not None:
-        train += ["--plateau-updates", str(args.plateau_updates)]
-    if args.stuck_seconds is not None:
-        train += ["--stuck-seconds", str(args.stuck_seconds)]
     Window("Artemis hw " + args.name, hw)
-    Window("Artemis train " + args.name, train)
-    print(f"started: training '{args.name}' ({args.updates} updates, ~{args.updates * 10 / 3600:.1f} h at ~10 s per update)")
+    Window("Artemis train " + args.name, TrainCommand(args, python))
+    seconds = args.steps * 10 / 1024
+    print(f"started: training '{args.name}' ({args.updates} updates, ~{args.updates * seconds / 3600:.1f} h at ~{seconds:.0f} s per update)")
     print(f"  log: Agent\\runs\\{args.name}\\log.txt | heat: Agent\\runs\\hw\\{args.name}.csv")
     return 0
 

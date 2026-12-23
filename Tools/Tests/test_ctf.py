@@ -1684,6 +1684,104 @@ def test_env_check_loads_a_saved_policy_and_a_size_mismatch_says_both_sizes(ctf,
     assert "actions 9" in str(error.value) and "actions 11" in str(error.value)
 
 
+def test_env_check_plays_a_policy_with_memory_one_memory_per_agent_new_in_every_round(ctf, tmp_path):
+    torch = pytest.importorskip("torch")
+    ppo_module = importlib.import_module("artemis.train.ppo")
+    check = EnvCheck(ctf)
+    config = ctf.CtfConfig()
+    nvec = ctf.ActionNvec(config.profile)
+    size = ctf.ObsSize(nvec, config.obs_version)
+    torch.manual_seed(0)
+    paths = {memory: str(tmp_path / f"policy_{memory}.pt") for memory in (0, 8)}
+    for memory, path in paths.items():
+        policy = ppo_module.Policy(size, nvec, 16, memory)
+        torch.nn.init.normal_(policy.actor.weight)
+        if memory:
+            torch.nn.init.normal_(policy.recall.weight)
+        torch.save(policy.state_dict(), path)
+    # The file says it has memory: no argument tells it.
+    policy_set = {path: check.MakePolicy(path, config, 16, True) for path in paths.values()}
+    policy_set["seek"] = check.MakePolicy("seek", config, 16, True)
+    assert policy_set[paths[8]][0].policy.memory_size == 8 and policy_set[paths[0]][0].policy.memory_size == 0
+    names = {P0: paths[8], P1: paths[8], 7: paths[0], 8: "seek"}
+    seen = {P0: torch.randn(30, size), P1: torch.randn(30, size)}
+
+    def Alone(rows):
+        with torch.no_grad():
+            features, _ = policy_set[paths[8]][0].policy.features(rows[None], torch.zeros(1, 8))
+            return policy_set[paths[8]][0].policy.best(features[0]).numpy()
+    for _ in range(2):
+        # A new round: both agents play the same file by turns and each one answers as if it were alone, from a memory at zero.
+        players = check.PlayersOf(names, policy_set)
+        assert players[8] is check.Seek
+        played = {h: [] for h in seen}
+        for i in range(30):
+            for h in seen:
+                played[h].append(players[h](seen[h][i].numpy(), config, None))
+        for h in seen:
+            assert np.array_equal(np.stack(played[h]), Alone(seen[h]))
+    # The memory is used: the same observation gets other answers later in the round. Without memory it never does.
+    same = seen[P0][0].numpy()
+    players = check.PlayersOf(names, policy_set)
+    assert len({tuple(players[P0](same, config, None)) for _ in range(30)}) > 1 and len({tuple(players[7](same, config, None)) for _ in range(30)}) == 1
+
+
+def test_start_training_hands_memory_adv_norm_and_gamma_to_the_ppo_of_train_stage0(ctf, monkeypatch, tmp_path):
+    pytest.importorskip("torch")
+    import contextlib
+    import importlib.util
+
+    def Load(*parts):
+        spec = importlib.util.spec_from_file_location("under_test_" + parts[-1][:-3], os.path.join(Repo(), *parts))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    start, train = Load("Tools", "start_training.py"), Load("Agent", "scripts", "train_stage0.py")
+
+    class Reached(Exception):
+        pass
+
+    class Env:
+        obs_size, nvec, match_id, reset = 4, [2], None, None
+
+        def __init__(self, *arguments):
+            pass
+
+        def take_control(self):
+            return True
+
+        def release(self):
+            pass
+    configs = []
+
+    def FakePpo(env, bridge, obs_size, nvec, config, log):
+        configs.append(config)
+        raise Reached
+    monkeypatch.setattr(train, "RUNS", str(tmp_path))
+    monkeypatch.setattr(train, "select_region", lambda pid: 1)
+    monkeypatch.setattr(train, "Bridge", lambda pid: contextlib.nullcontext(mock.MagicMock()))
+    monkeypatch.setattr(train, "CtfEnv", Env)
+    monkeypatch.setattr(train, "Ppo", FakePpo)
+
+    def Trained(*arguments):
+        command = start.TrainCommand(start.Parser().parse_args(["--name", "x", *arguments]), "python")
+        assert command[0] == "python" and command[1].endswith("train_stage0.py")
+        monkeypatch.setattr(sys, "argv", command[1:])
+        with pytest.raises(Reached):
+            train.Main()
+        return configs.pop()
+    default = Trained()
+    assert (default.steps, default.memory, default.adv_norm, default.gamma) == (1024, 0, "minibatch", 0.99)
+    given = Trained("--steps", "8192", "--memory", "128", "--adv-norm", "batch", "--gamma", "0.995")
+    assert (given.steps, given.memory, given.adv_norm, given.gamma) == (8192, 128, "batch", 0.995) and given.sequence == 128
+    # Memory 0 is said, not left out; what is not offered stops before the training starts.
+    assert "--memory" in start.TrainCommand(start.Parser().parse_args(["--memory", "0"]), "python")
+    for wrong in (["--memory", "-1"], ["--gamma", "1.5"], ["--adv-norm", "floor"]):
+        monkeypatch.setattr(sys, "argv", ["train_stage0.py", *wrong])
+        with pytest.raises(SystemExit):
+            train.Main()
+
+
 def test_env_check_assigns_policy_and_policy2_by_team_not_by_order(ctf):
     check = EnvCheck(ctf)
     teams = {30: 1, 10: 0, 20: 1}

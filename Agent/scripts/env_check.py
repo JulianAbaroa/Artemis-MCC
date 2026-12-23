@@ -30,6 +30,7 @@ Play mode (PL.1): --policy (and --policy2 for the second team) also accept the p
 train_stage0); nothing is learned. The team with the lowest Team id of the round plays --policy and the other --policy2 (the Team is stable
 when the sides swap between rounds); without --policy2 everybody plays --policy. --greedy takes the argmax of each branch instead of sampling (only for
 .pt). --episodes 0 plays until Ctrl+C, then prints the summary and releases the control (exit 0). --hidden is the width of the network (PpoConfig.hidden).
+A .pt with memory (train_stage0 --memory) says so by itself and needs no argument: each agent plays with its own memory, new in every round.
 A .pt whose observation or action sizes differ from the environment's (other profile or observation) is FAIL, exit 1, with both sizes.
 The observation version (RT1b, ctf.OBS_V1 / OBS_V2) is chosen from the input size of the .pt (v1 or v2 for the profile; FAIL if it is neither, or if the
 two policies disagree) and can be forced with --obs-version; seek and random play v2 unless forced. u2300 (hitoa_noche) is a v1 policy.
@@ -118,12 +119,12 @@ def Random(obs, config, rng):
 
 
 def LoadPolicy(path, obs_size, nvec, hidden):
-    """Policy(obs_size, nvec, hidden) with the state_dict of path (policy.pt format). A file made for other sizes raises ValueError that
-    says both: the sizes of the file (from its tensors) and those of the environment."""
+    """Policy(obs_size, nvec, hidden) with the state_dict of path (policy.pt format), and the memory the file says it has. A file made for other
+    sizes raises ValueError that says both: the sizes of the file (from its tensors) and those of the environment."""
     import torch
-    from artemis.train.ppo import Policy
+    from artemis.train.ppo import MemoryOf, Policy
     state = torch.load(path, map_location="cpu")
-    policy = Policy(obs_size, nvec, hidden)
+    policy = Policy(obs_size, nvec, hidden, MemoryOf(state) if isinstance(state, dict) else 0)
     try:
         policy.load_state_dict(state)
     except RuntimeError as error:
@@ -136,16 +137,30 @@ def LoadPolicy(path, obs_size, nvec, hidden):
     return policy
 
 
-def Learned(policy, greedy):
-    """A policy of the (obs, config, rng) form from a Policy: sampled with act() or argmax with greedy()."""
-    import torch
+class Learned:
+    """A policy of the (obs, config, rng) form from a Policy: sampled, or the argmax with greedy. It plays one agent for one round: with memory each
+    call moves it, so PlayersOf makes another one per agent and round."""
 
-    def Act(obs, config, rng):
+    def __init__(self, policy, greedy):
+        self.policy, self.greedy = policy, greedy
+        self.state = policy.initial_state(1)
+
+    def __call__(self, obs, config, rng):
+        import torch
         with torch.no_grad():
-            tensor = torch.as_tensor(obs, dtype=torch.float32)[None]
-            actions = policy.greedy(tensor) if greedy else policy.act(tensor)[0]
+            features, self.state = self.policy.features(torch.as_tensor(obs, dtype=torch.float32)[None], self.state)
+            actions = self.policy.best(features) if self.greedy else self.policy.choose(features)[0]
         return actions[0].numpy()
-    return Act
+
+
+def PlayersOf(names, policy_set):
+    """{handle: policy of the (obs, config, rng) form} for one round from {handle: name} and {name: (policy, label)}: every agent with a learned
+    policy gets its own memory, at zero, also when two play the same file."""
+    players = {}
+    for h, name in names.items():
+        policy = policy_set[name][0]
+        players[h] = Learned(policy.policy, policy.greedy) if isinstance(policy, Learned) else policy
+    return players
 
 
 LEVEL_RAYS = (0, 1, 2, 3, 4, 5, 6, 7, 14, 15)  # The rows of Rays.xml parallel to the floor: 8 horizontal rays and the 2 probes.
@@ -418,6 +433,7 @@ def Main():
                 observations, _ = env.reset(setup=setups.next_setup() if setups else None)
                 teams = {int(p["Handle"]): int(p["Team"]) for p in env.published.players if int(p["Handle"]) in env.agents}
                 names = AssignPolicies(teams, args.policy, args.policy2)
+                players = PlayersOf(names, policy_set)
                 low = min(teams.values()) if teams else None
                 everyone = {int(p["Handle"]): int(p["Team"]) for p in env.published.players}
                 scores, seen = [0, 0], set()
@@ -432,7 +448,7 @@ def Main():
                 grabbing = {h: 0 for h in env.agents}
                 while ending is None:
                     decided = time.perf_counter_ns()
-                    actions = {h: policy_set[names[h]][0](cover(o), config, rng) for h, o in observations.items()}
+                    actions = {h: players[h](cover(o), config, rng) for h, o in observations.items()}
                     if args.timing:
                         policy_ns.append(time.perf_counter_ns() - decided)
                     observations, rewards, terminated, truncated, infos = env.step(actions)
