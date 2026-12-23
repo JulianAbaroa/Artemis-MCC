@@ -324,6 +324,14 @@ namespace
         return colors;
     }
 
+    // Writes the change colors of a block of render state.
+    // param renderState: The pointer of an entry, inside the pool of the ghosts.
+    auto WriteBlockColors(std::uint8_t* renderState, const BlockColors& colors) -> void
+    {
+        std::memcpy(renderState + k_RenderStateChangeColorsOffset, colors.Colors.data(), sizeof(colors.Colors));
+        renderState[k_RenderStateChangeColorCountOffset] = colors.Count;
+    }
+
     // return: The channels of a color of a block, 0 to 1.
     auto UnpackColor(std::uint32_t color) -> std::array<float, 3>
     {
@@ -709,13 +717,14 @@ namespace Engine::Render::DrawCapture::System
         const auto [wrongMedian, wrongWorst]{ MedianAndWorst(report.WrongPerFrame) };
         const auto [timeMedian, timeWorst]{ MedianAndWorst(report.MicrosecondsPerFrame) };
         const std::string colors{ m_BlockColorFormat == BlockColorFormat::Confirmed
-            ? std::format("{} of them with change colors of another object ({} the color of another team), {} groups drawn as one, {} of them from an object with the colors of another ({} objects)",
-                report.Wrong, report.WrongTeam, report.Groups, report.WrongGroups, report.WrongGroupObjects)
+            ? std::format("{} of them with change colors of another object ({} the color of another team, {} corrected), {} groups drawn as one, {} of them from an object with the colors of another ({} objects)",
+                report.Wrong, report.WrongTeam, report.Corrected, report.Groups, report.WrongGroups, report.WrongGroupObjects)
             : std::string{ "colors not read (format not confirmed)" } };
         m_Log.Message("[EntryInjectionService] INFO: Render state of the ghosts in this window over {} frames: {} times a slot with a block passed to another kind of object ({} another "
             "definition, {} another team); {} objects prepared with a block taken before, {} of them taken by another kind; {}; blocks with colors of another object per frame: median {}, "
-            "worst {}, time of the check per frame: median {:.1f} us, worst {:.1f} us; first examples: {}.", report.WrongPerFrame.size(), report.SlotsChanged, report.DefinitionsChanged,
-            report.TeamsChanged, report.OldBlocks, report.OtherOwners, colors, wrongMedian, wrongWorst, timeMedian, timeWorst, examples.empty() ? "none" : examples);
+            "worst {}, time of the check with the correction {} per frame: median {:.1f} us, worst {:.1f} us; first examples: {}.", report.WrongPerFrame.size(), report.SlotsChanged, report.DefinitionsChanged,
+            report.TeamsChanged, report.OldBlocks, report.OtherOwners, colors, wrongMedian, wrongWorst,
+            m_Store.IsCorrectingBlockColors() ? "on" : "off", timeMedian, timeWorst, examples.empty() ? "none" : examples);
     }
 
     auto EntryInjectionService::LogGhostSkins() -> void
@@ -834,11 +843,11 @@ namespace Engine::Render::DrawCapture::System
         }
 
         return std::format("far parts {} (other {:.0f}, ability {:.0f}, unequipped {:.0f}, equipped {:.0f} wu), half rate {} beyond {:.0f} wu, own LOD {} "
-            "(at most {:.1f} px, levels from {} wu), instancing {} (cells of {:.0f} wu), one bone {}, out of view unbuilt {}, palette copy {}, palettes from nodes on the gpu {}", onOff(m_Store.IsDroppingFarParts()), limits.OtherChild,
+            "(at most {:.1f} px, levels from {} wu), instancing {} (cells of {:.0f} wu), one bone {}, out of view unbuilt {}, palette copy {}, palettes from nodes on the gpu {}, block colors corrected {}", onOff(m_Store.IsDroppingFarParts()), limits.OtherChild,
             limits.ArmorAbility, limits.UnequippedWeapon, limits.EquippedWeapon, onOff(m_Store.IsHalvingFarGhosts()), m_Store.GetHalfRateDistance(),
             onOff(m_Store.IsUsingGhostLod()), lod.MaxPixels, lodLevels, onOff(m_Store.IsInstancing()), m_Store.GetInstanceCellSize(),
             onOff(m_Store.IsOneBoneSkinning()), onOff(m_Store.IsSkippingUnseenGhosts()), onOff(m_Store.IsCopyingGhostPalettes()),
-            onOff(m_Store.IsSkinningGhostPalettes()));
+            onOff(m_Store.IsSkinningGhostPalettes()), onOff(m_Store.IsCorrectingBlockColors()));
     }
 
     auto EntryInjectionService::IsRenderThread() const -> bool
@@ -1861,13 +1870,14 @@ namespace Engine::Render::DrawCapture::System
     auto EntryInjectionService::SettleBlockColors(std::span<const PreparedBlock> prepared) -> void
     {
         const bool isLogging{ m_Store.IsLoggingTimings() };
+        const bool isCorrecting{ m_Store.IsCorrectingBlockColors() };
         const steady_clock::time_point start{ steady_clock::now() };
         std::uint32_t wrong{ 0 };
         for (const PreparedBlock& block : prepared)
         {
-            if (!block.IsNew && !isLogging) continue;
+            if (!block.IsNew && !isLogging && !isCorrecting) continue;
 
-            const std::uint8_t* renderState{ this->FindRenderState(block.Slot) };
+            std::uint8_t* renderState{ this->FindRenderState(block.Slot) };
             if (renderState == nullptr) continue;
 
             const BlockColors own{ EntryInjectionService::PackChangeColors(m_FakeDatums[block.Slot]) };
@@ -1889,16 +1899,27 @@ namespace Engine::Render::DrawCapture::System
             }
 
             const BlockOwner current{ .DefinitionTag = m_FakeTags[block.Slot], .Team = m_FakeTeams[block.Slot] };
+            const BlockOwner before{ m_BlockOwners[block.Slot] };
+            const bool isCorrected{ isCorrecting && isWrong && m_BlockColorFormat == BlockColorFormat::Confirmed };
+            if (isCorrected)
+            {
+                WriteBlockColors(renderState, own);
+                m_BlockOwners[block.Slot] = current;
+                m_IsWrongColor[block.Slot] = 0;
+            }
+            if (!isLogging) continue;
+
             ++m_ColorReport.OldBlocks;
-            if (EntryInjectionService::IsOtherOwner(m_BlockOwners[block.Slot], current)) ++m_ColorReport.OtherOwners;
+            if (EntryInjectionService::IsOtherOwner(before, current)) ++m_ColorReport.OtherOwners;
             if (!isWrong || m_BlockColorFormat != BlockColorFormat::Confirmed) continue;
 
             ++wrong;
+            if (isCorrected) ++m_ColorReport.Corrected;
             const std::optional<std::uint8_t> team{ held.Count > 0 ? EntryInjectionService::TeamOfColor(UnpackColor(held.Colors.front())) : std::nullopt };
             if (team && *team != current.Team) ++m_ColorReport.WrongTeam;
             if (m_ColorReport.Examples.size() < k_MaxBlockColorExamples)
             {
-                m_ColorReport.Examples.push_back(BlockColorExample{ .Slot = block.Slot, .Before = m_BlockOwners[block.Slot], .Now = current, .ColorTeam = team });
+                m_ColorReport.Examples.push_back(BlockColorExample{ .Slot = block.Slot, .Before = before, .Now = current, .ColorTeam = team });
             }
         }
         if (!isLogging) return;

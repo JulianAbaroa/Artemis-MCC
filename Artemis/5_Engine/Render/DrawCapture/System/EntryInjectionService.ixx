@@ -385,8 +385,10 @@ export namespace Engine::Render::DrawCapture::System
         // of the slots are replaced.
         auto CountSlotChanges(std::span<const GhostObject* const> objects) -> void;
 
-        // Compares the change colors of the block of each object the engine built in this frame with the ones of its datum. Called after SettleFrame, before anything is drawn.
-        // note: The new blocks say whether the format is the expected one. The rest is only done with the timings logged.
+        // Compares the change colors of the block of each object the engine built in this frame with the ones of its datum, and writes them to the block when they differ and the
+        // correction is on. Called after SettleFrame, before anything is drawn.
+        // note: The new blocks say whether the format is the expected one, and nothing is written until they do. The old ones are only read with the correction on or the
+        // timings logged. The blocks are memory of the ghosts, which the engine reads only inside the calls made on this thread (the preparation and the model render).
         auto SettleBlockColors(std::span<const PreparedBlock> prepared) -> void;
 
         // return: The render state of the entry of the slot when it is inside the pool of the ghosts, or nullptr.

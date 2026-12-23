@@ -1152,6 +1152,12 @@ namespace DevTools::Workbench::Viewer::System
             "CPU. Off prepares it as before. On by default. Not saved.");
         ImGui::TextDisabled("out of view left unbuilt last frame: %u", status.UnseenObjects);
 
+        bool isCorrectingBlockColors{ m_EntryInjectionStore.IsCorrectingBlockColors() };
+        if (ImGui::Checkbox("Give each ghost its own team color", &isCorrectingBlockColors)) m_EntryInjectionStore.SetCorrectingBlockColors(isCorrectingBlockColors);
+        StatusGuiService::ShowTooltip("The engine keeps the colors of a ghost object in a place that passes to another ghost when one takes or drops something, and the new one keeps "
+            "the colors of the old, red or blue. With this on the colors are written again when they are not the ones of the ghost. Off draws them as before, to compare. "
+            "Off by default. Not saved.");
+
         bool isCopyingGhostPalettes{ m_EntryInjectionStore.IsCopyingGhostPalettes() };
         if (ImGui::Checkbox("Copy the ghost palettes to video memory before the rows", &isCopyingGhostPalettes)) m_EntryInjectionStore.SetCopyingGhostPalettes(isCopyingGhostPalettes);
         StatusGuiService::ShowTooltip("The bones of every instanced ghost are written by the CPU each frame. With this on they are copied in one block to video memory before the "

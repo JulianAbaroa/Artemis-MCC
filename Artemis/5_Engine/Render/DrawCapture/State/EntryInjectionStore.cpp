@@ -118,6 +118,16 @@ namespace Engine::Render::DrawCapture::State
         return m_IsSkippingUnseenGhosts.load(std::memory_order_relaxed);
     }
 
+    auto EntryInjectionStore::SetCorrectingBlockColors(bool isCorrectingBlockColors) -> void
+    {
+        m_IsCorrectingBlockColors.store(isCorrectingBlockColors, std::memory_order_relaxed);
+    }
+
+    auto EntryInjectionStore::IsCorrectingBlockColors() const -> bool
+    {
+        return m_IsCorrectingBlockColors.load(std::memory_order_relaxed);
+    }
+
     auto EntryInjectionStore::SetCopyingGhostPalettes(bool isCopyingGhostPalettes) -> void
     {
         m_IsCopyingGhostPalettes.store(isCopyingGhostPalettes, std::memory_order_relaxed);

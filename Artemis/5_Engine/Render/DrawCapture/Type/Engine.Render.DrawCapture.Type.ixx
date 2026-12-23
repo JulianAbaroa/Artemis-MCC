@@ -1106,7 +1106,8 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::size_t k_MaxBlockColorExamples{ 3 };
 
     // What the blocks of render state of the ghosts held in a window with the timings logged. SlotsChanged counts each time a slot with a block passed to an object of another
-    // definition or team, OldBlocks the objects prepared with a block taken before, and Wrong the ones of them whose block had colors of another object.
+    // definition or team, OldBlocks the objects prepared with a block taken before, and Wrong the ones of them whose block had colors of another object
+    // (Corrected: the ones written again). The groups are counted as they are drawn, after the correction.
     struct BlockColorReport
     {
         std::uint32_t SlotsChanged{ 0 };
@@ -1116,6 +1117,7 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t OtherOwners{ 0 };
         std::uint32_t Wrong{ 0 };
         std::uint32_t WrongTeam{ 0 };
+        std::uint32_t Corrected{ 0 };
         std::uint32_t Groups{ 0 };
         std::uint32_t WrongGroups{ 0 };
         std::uint32_t WrongGroupObjects{ 0 };
