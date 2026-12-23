@@ -13,7 +13,6 @@ export namespace DevTools::Viewer::Theater::System
     {
     private:
         using PoseBlock = Blam::Layout::Pose::Type::PoseBlock;
-        using HeldPoses = DevTools::Viewer::Theater::Type::HeldPoses;
         using BinState = DevTools::Viewer::Theater::Type::BinState;
 
     public:
@@ -51,16 +50,5 @@ export namespace DevTools::Viewer::Theater::System
         std::shared_ptr<BinState> m_State{ std::make_shared<BinState>() };
         // Last member: it is joined before anything it uses goes.
         std::jthread m_Thread{};
-
-        // Leaves a block to be freed. It never fails.
-        static auto Drop(BinState& state, HeldPoses* held) noexcept -> void;
-
-        static auto Free(BinState& state, HeldPoses* held) -> void;
-
-        // Takes from what waits, and wakes up who waits for room.
-        static auto Count(BinState& state, std::size_t freed) -> void;
-
-        // The loop of the thread: frees what is left in the bin. Asked to stop, it frees what waits first.
-        static auto Empty(BinState& state, std::stop_token stop) -> void;
     };
 }

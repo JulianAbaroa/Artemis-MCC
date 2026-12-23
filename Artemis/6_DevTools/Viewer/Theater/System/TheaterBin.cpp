@@ -7,6 +7,88 @@ import Blam.Runtime.Theater.System;
 import DevTools.Viewer.Theater.Type;
 import std;
 
+namespace
+{
+    using Blam::Layout::Pose::Type::PoseBlock;
+    using DevTools::Viewer::Theater::System::PrepareThread;
+    using DevTools::Viewer::Theater::Type::BinState;
+    using DevTools::Viewer::Theater::Type::HeldPoses;
+
+    // Frees a block and takes its bytes from the count.
+    auto Free(BinState& state, HeldPoses* held) -> void
+    {
+        const std::uint64_t bytes{ held->Bytes };
+        delete held;
+        state.Bytes.fetch_sub(bytes, std::memory_order_relaxed);
+    }
+
+    // Takes from what waits, and wakes up who waits for room.
+    auto Count(BinState& state, std::size_t freed) -> void
+    {
+        {
+            const std::lock_guard<std::mutex> lock{ state.Mutex };
+            state.Waiting -= freed;
+        }
+        state.Freed.notify_all();
+    }
+
+    // Leaves a block to be freed. It never fails.
+    auto Drop(BinState& state, HeldPoses* held) noexcept -> void
+    {
+        bool isOpen{ false };
+        {
+            const std::lock_guard<std::mutex> lock{ state.Mutex };
+            isOpen = state.IsOpen;
+            if (isOpen)
+            {
+                held->Next = state.First;
+                state.First = held;
+                ++state.Waiting;
+            }
+        }
+
+        if (isOpen) state.Wake.notify_one();
+        else Free(state, held);
+    }
+
+    // The loop of the thread: frees what is left in the bin. Asked to stop, it frees what waits first.
+    auto Empty(BinState& state, std::stop_token stop) -> void
+    {
+        PrepareThread(false);
+        while (true)
+        {
+            HeldPoses* next{ nullptr };
+            std::vector<std::shared_ptr<const void>> shares{};
+            std::uint64_t shareBytes{ 0 };
+            {
+                std::unique_lock<std::mutex> lock{ state.Mutex };
+                state.Wake.wait(lock, stop, [&state]() { return state.First != nullptr || !state.Shares.empty(); });
+                if (state.First == nullptr && state.Shares.empty())
+                {
+                    state.IsOpen = false;
+                    return;
+                }
+
+                next = std::exchange(state.First, nullptr);
+                shares.swap(state.Shares);
+                shareBytes = std::exchange(state.ShareBytes, 0);
+            }
+
+            while (next != nullptr)
+            {
+                Free(state, std::exchange(next, next->Next));
+                Count(state, 1);
+            }
+
+            // A block whose last share goes here comes back to the list, before these stop counting as waiting.
+            const std::size_t left{ shares.size() };
+            shares.clear();
+            state.Bytes.fetch_sub(shareBytes, std::memory_order_relaxed);
+            if (left != 0) Count(state, left);
+        }
+    }
+}
+
 namespace DevTools::Viewer::Theater::System
 {
     auto TheaterBin::Start() -> void
@@ -76,75 +158,5 @@ namespace DevTools::Viewer::Theater::System
 
         std::unique_lock<std::mutex> lock{ m_State->Mutex };
         m_State->Freed.wait(lock, stop, [&]() { return m_State->Waiting == 0 || this->Bytes() + bytes <= budget; });
-    }
-
-    auto TheaterBin::Drop(BinState& state, HeldPoses* held) noexcept -> void
-    {
-        bool isOpen{ false };
-        {
-            const std::lock_guard<std::mutex> lock{ state.Mutex };
-            isOpen = state.IsOpen;
-            if (isOpen)
-            {
-                held->Next = state.First;
-                state.First = held;
-                ++state.Waiting;
-            }
-        }
-
-        if (isOpen) state.Wake.notify_one();
-        else Free(state, held);
-    }
-
-    auto TheaterBin::Free(BinState& state, HeldPoses* held) -> void
-    {
-        const std::uint64_t bytes{ held->Bytes };
-        delete held;
-        state.Bytes.fetch_sub(bytes, std::memory_order_relaxed);
-    }
-
-    auto TheaterBin::Count(BinState& state, std::size_t freed) -> void
-    {
-        {
-            const std::lock_guard<std::mutex> lock{ state.Mutex };
-            state.Waiting -= freed;
-        }
-        state.Freed.notify_all();
-    }
-
-    auto TheaterBin::Empty(BinState& state, std::stop_token stop) -> void
-    {
-        PrepareThread(false);
-        while (true)
-        {
-            HeldPoses* next{ nullptr };
-            std::vector<std::shared_ptr<const void>> shares{};
-            std::uint64_t shareBytes{ 0 };
-            {
-                std::unique_lock<std::mutex> lock{ state.Mutex };
-                state.Wake.wait(lock, stop, [&state]() { return state.First != nullptr || !state.Shares.empty(); });
-                if (state.First == nullptr && state.Shares.empty())
-                {
-                    state.IsOpen = false;
-                    return;
-                }
-
-                next = std::exchange(state.First, nullptr);
-                shares.swap(state.Shares);
-                shareBytes = std::exchange(state.ShareBytes, 0);
-            }
-
-            while (next != nullptr)
-            {
-                Free(state, std::exchange(next, next->Next));
-                Count(state, 1);
-            }
-
-            // A block whose last share goes here comes back to the list, before these stop counting as waiting.
-            const std::size_t left{ shares.size() };
-            shares.clear();
-            state.Bytes.fetch_sub(shareBytes, std::memory_order_relaxed);
-            if (left != 0) Count(state, left);
-        }
     }
 }
