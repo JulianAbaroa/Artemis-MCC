@@ -16,6 +16,7 @@ import std;
 namespace
 {
     using Engine::Render::DrawCapture::Type::GhostFrame;
+    using DevTools::Viewer::Theater::Type::LoadedRuns;
     using DevTools::Viewer::Theater::Type::TheaterControls;
     using DevTools::Viewer::Theater::Type::TheaterHold;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
@@ -605,6 +606,7 @@ namespace DevTools::Viewer::Theater::System
         m_Windows.Begin(library);
         m_Library = std::move(library);
         ++m_Loads;
+        m_TheaterStore.PublishRuns(LoadedRuns{ .Load = m_Loads, .Runs = m_Library });
         m_Clock = {};
         m_PosedSeconds.reset();
         m_PlannedSeconds.reset();
@@ -623,6 +625,7 @@ namespace DevTools::Viewer::Theater::System
         m_Instants.clear();
         m_Counts = {};
         m_Windows.End();
+        m_TheaterStore.PublishRuns(LoadedRuns{});
         m_Library.reset();
         m_IsWaitingForPoses = false;
         m_IsHoldingClock = false;

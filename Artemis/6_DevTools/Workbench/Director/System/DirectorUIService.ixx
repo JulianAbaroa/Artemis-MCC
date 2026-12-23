@@ -27,10 +27,12 @@ export namespace DevTools::Workbench::Director::System
         using Shot = DevTools::Viewer::Director::Type::Shot;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
         using ShotMark = DevTools::Viewer::Director::Type::ShotMark;
+        using TrackStore = DevTools::Viewer::Director::State::TrackStore;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
 
     public:
-        DirectorUIService(OptionsStore& optionsStore, CameraStore& cameraStore, DirectorStore& directorStore, const TheaterStore& theaterStore);
+        DirectorUIService(OptionsStore& optionsStore, CameraStore& cameraStore, DirectorStore& directorStore, const TheaterStore& theaterStore,
+            const TrackStore& trackStore);
         ~DirectorUIService() = default;
 
         DirectorUIService(const DirectorUIService&) = delete;
@@ -44,6 +46,7 @@ export namespace DevTools::Workbench::Director::System
         CameraStore& m_CameraStore;
         DirectorStore& m_DirectorStore;
         const TheaterStore& m_TheaterStore;
+        const TrackStore& m_TrackStore;
 
         // The name typed for the next New or Rename of a sequence.
         std::array<char, k_SequenceNameSize> m_SequenceName{};

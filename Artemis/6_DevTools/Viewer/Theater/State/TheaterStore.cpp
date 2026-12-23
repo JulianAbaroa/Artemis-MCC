@@ -5,6 +5,7 @@ import std;
 
 namespace
 {
+    using DevTools::Viewer::Theater::Type::LoadedRuns;
     using DevTools::Viewer::Theater::Type::TheaterControls;
     using DevTools::Viewer::Theater::Type::TheaterHold;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
@@ -121,6 +122,19 @@ namespace DevTools::Viewer::Theater::State
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
         return m_Status;
+    }
+
+    auto TheaterStore::PublishRuns(LoadedRuns runs) -> void
+    {
+        // The runs of before are freed with the lock let go.
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        std::swap(m_Runs, runs);
+    }
+
+    auto TheaterStore::GetRuns() const -> LoadedRuns
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        return m_Runs;
     }
 
     auto TheaterStore::PublishPlayback(const TheaterPlayback& playback) -> void

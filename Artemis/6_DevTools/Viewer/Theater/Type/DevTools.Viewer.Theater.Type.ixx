@@ -189,6 +189,13 @@ export namespace DevTools::Viewer::Theater::Type
         std::uint64_t EstimatedBytes{ 0 };
     };
 
+    // The runs the player plays and the number of their load (TheaterShownClock::Load), 0 and null without them.
+    struct LoadedRuns
+    {
+        std::uint64_t Load{ 0 };
+        std::shared_ptr<const TheaterLibrary> Runs{};
+    };
+
     // The updates of the training whose runs are shown, both ends included. 0 does not limit that end.
     struct UpdateRange
     {

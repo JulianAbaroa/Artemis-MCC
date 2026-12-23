@@ -12,6 +12,7 @@ namespace
     using Common::Math::Type::Vec3;
     using DevTools::Viewer::Roster::Type::RosterEntry;
     using DevTools::Viewer::Theater::Type::TheaterHold;
+    using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterShownClock;
     using DevTools::Viewer::Theater::Type::UpdateRange;
 }
@@ -415,17 +416,39 @@ export namespace DevTools::Viewer::Director::Type
     // note: The spine and the neck share a steep aim, so over 45 degrees up or down the head shows less of it (18 degrees off in the median, 9 of them in heading).
     inline constexpr Vec3 k_HeadLook{ 0.215f, -0.961f, -0.177f };
 
-    // The head of a biped, for the eye and the look of a ghost: the node and the direction it looks, in the axes of the node.
+    // The skeleton of the spartan: the parent of each node, the same in every map (the names of the nodes are not, they are ids of the strings of the map).
+    inline constexpr std::array<std::int16_t, 82> k_SpartanParents{
+        -1, 0, 0, 0, 1, 1, 1, 1, 7, 6, 4, 6, 4, 6, 4, 10, 9, 10, 8, 10, 9, 9, 18, 20, 19, 18, 18, 18,
+        22, 27, 27, 26, 25, 31, 31, 28, 31, 28, 30, 28, 31, 28, 38, 38, 41, 41, 40, 40, 47, 44, 47, 44, 44, 44, 47, 44,
+        44, 47, 47, 47, 44, 47, 61, 51, 59, 58, 48, 53, 54, 55, 52, 60, 70, 64, 65, 62, 63, 67, 69, 71, 66, 68 };
+
+    // The node of that skeleton that turns with the aim around the vertical and never leans: its forward is the heading of the aim to 0.6 degrees in the median,
+    // also when it aims at the floor (DA0545).
+    inline constexpr std::size_t k_SpartanHeadingNode{ 3 };
+
+    // The least the up of the heading node points up for its heading to count. In the recordings it is 1.
+    inline constexpr float k_MinUpright{ 0.999f };
+
+    // The head of a biped, for the eye and the look of a ghost: the node and the direction it looks, in the axes of the node, and the node of its heading, none
+    // for a skeleton that is not known.
     struct HeadNode
     {
         std::size_t Node{ 0 };
         Vec3 Look{ k_HeadLook };
+        std::optional<std::size_t> Heading{};
     };
 
     // The heads by the definition of the biped, as the recording names it.
     struct HeadNodeMap : std::unordered_map<std::uint32_t, HeadNode>
     {
         using unordered_map::unordered_map;
+    };
+
+    // The heads of the bipeds of a map. A definition is another number in each map, so they only serve the runs of theirs.
+    struct MapHeads
+    {
+        std::uint32_t MapId{ 0 };
+        HeadNodeMap Nodes{};
     };
 
     // The flag of a team in a sample. Handle tells a flag from the one the engine makes after a capture.
@@ -451,7 +474,7 @@ export namespace DevTools::Viewer::Director::Type
         std::array<TrackFlag, k_TrackTeams> Flags{};
     };
 
-    // What the follow camera needs of a whole run (TV4 D2), read once from its blocks: under 1 MB for the longest runs, so all the loaded ones fit.
+    // What the follow camera needs of a whole run (TV4 D2), read once from its blocks: half a MB for most runs and one for the longest.
     struct SubjectTrack
     {
         // The run, whose first tick is Key.TickStart.
@@ -459,9 +482,59 @@ export namespace DevTools::Viewer::Director::Type
         std::uint32_t TickEnd{ 0 };
         std::uint8_t Team{ 0 };
 
+        // Which of the two flags and stands is its own, none when the recording does not say. It is not Team: a flag keeps the number of its stand, and the teams
+        // change sides between rounds.
+        std::optional<std::size_t> OwnFlag{};
+
         // In tick order, one per frame of the recording in the ticks of the run.
         std::vector<TrackSample> Samples{};
         std::array<std::optional<Vec3>, k_TrackTeams> Stands{};
+    };
+
+    // Where a wanted track is. Failed has its Reason, and it is not tried again until the runs are loaded again.
+    enum class TrackPhase : std::uint8_t
+    {
+        Queued,
+        Reading,
+        Ready,
+        Failed
+    };
+
+    // A track the director wants. Run is its place in the runs that are loaded, none when it is not there.
+    struct TrackEntry
+    {
+        SubjectKey Key{};
+        std::optional<std::size_t> Run{};
+        TrackPhase Phase{ TrackPhase::Queued };
+        std::shared_ptr<const SubjectTrack> Track{};
+        std::string Reason{};
+    };
+
+    // What the reader reads at once: some runs that are in the same blocks, by their place in Runs, and the heads of their map.
+    struct TrackJob
+    {
+        std::shared_ptr<const TheaterLibrary> Runs{};
+        std::shared_ptr<const MapHeads> Heads{};
+        std::vector<std::size_t> Indices{};
+    };
+
+    // A track that was read, or null. Reason says why there is none, or what is missing in it.
+    struct TrackResult
+    {
+        std::shared_ptr<const SubjectTrack> Track{};
+        std::string Reason{};
+    };
+
+    // The wanted tracks, for the panel: how many there are, are read, wait for the map of their run to be loaded and cannot be read (the first Reason), and what
+    // the last read took. The rest are being read.
+    struct TrackStatus
+    {
+        std::size_t Wanted{ 0 };
+        std::size_t Ready{ 0 };
+        std::size_t WaitingForMap{ 0 };
+        std::size_t Failed{ 0 };
+        std::string Reason{};
+        float Milliseconds{ 0.0f };
     };
 
     // Where the follow camera is and what it looks at.

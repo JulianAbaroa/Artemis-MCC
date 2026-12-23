@@ -34,7 +34,9 @@ namespace
     using DevTools::Viewer::Director::Type::ShotEndKind;
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotMark;
+    using DevTools::Viewer::Director::Type::TrackStatus;
     using DevTools::Viewer::Director::State::DirectorStore;
+    using DevTools::Viewer::Director::State::TrackStore;
     using DevTools::Viewer::Director::System::AddShot;
     using DevTools::Viewer::Director::System::AddToSequence;
     using DevTools::Viewer::Director::System::ApplyFollowPreset;
@@ -110,6 +112,17 @@ namespace
         return "";
     }
 
+    // return: What the reader of the tracks of the ghosts is at, empty with every track read or none wanted.
+    auto TrackText(const TrackStatus& status) -> std::string
+    {
+        const std::size_t done{ status.Ready + status.Failed + status.WaitingForMap };
+        if (status.Wanted > done) return std::format("reading the ghosts to follow: {} of {}", status.Ready, status.Wanted);
+        if (status.WaitingForMap > 0) return std::format("{} ghosts to follow wait for the map they were recorded on", status.WaitingForMap);
+        if (status.Failed > 0) return std::format("{} ghosts cannot be followed: {}", status.Failed, status.Reason);
+
+        return {};
+    }
+
     // Applies the change to the shot with the id, when it still exists.
     auto EditShot(DirectorStore& store, std::uint32_t id, const std::function<void(Shot&)>& change) -> void
     {
@@ -125,8 +138,9 @@ namespace
 
 namespace DevTools::Workbench::Director::System
 {
-    DirectorUIService::DirectorUIService(OptionsStore& optionsStore, CameraStore& cameraStore, DirectorStore& directorStore, const TheaterStore& theaterStore) :
-        m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_DirectorStore(directorStore), m_TheaterStore(theaterStore)
+    DirectorUIService::DirectorUIService(OptionsStore& optionsStore, CameraStore& cameraStore, DirectorStore& directorStore, const TheaterStore& theaterStore,
+        const TrackStore& trackStore) :
+        m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_DirectorStore(directorStore), m_TheaterStore(theaterStore), m_TrackStore(trackStore)
     {
     }
 
@@ -180,6 +194,7 @@ namespace DevTools::Workbench::Director::System
         {
             ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.0f, 1.0f), "rounds do not end a shot with ghosts loaded, use the arrows");
         }
+        if (const std::string tracks{ TrackText(m_TrackStore.GetStatus()) }; !tracks.empty()) ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.0f, 1.0f), "%s", tracks.c_str());
         if (const std::string_view cue{ CueText(status) }; !cue.empty()) ImGui::TextUnformatted(cue.data(), cue.data() + cue.size());
 
         StatusGuiService::ShowTooltip("Plays the sequence of this map (or all its enabled shots when none is active) one shot after the other, in real time, or by the clock "

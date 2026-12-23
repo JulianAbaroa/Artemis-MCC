@@ -1,5 +1,6 @@
 export module DevTools.Viewer.Director.System:Tracks;
 
+import Common.Math.Type;
 import Blam.Layout.Pose.Type;
 import Blam.Runtime.Theater.Type;
 import DevTools.Viewer.Director.Type;
@@ -12,6 +13,11 @@ export namespace DevTools::Viewer::Director::System
 
     // return: An empty track of a run. Its blocks go in with AddBlock, in tick order, and FinishTrack ends it.
     auto MakeTrack(const Blam::Runtime::Theater::Type::Index::IndexEntry& entry) -> Director::Type::SubjectTrack;
+
+    // return: Where a ghost looks: as far up or down as its head, with the heading of the forward of its heading node. The look of the head alone when that node
+    // leans (k_MinUpright) or has no heading (DA0545).
+    auto LookFrom(const Common::Math::Type::Vec3& head, const Common::Math::Type::Vec3& headingForward, const Common::Math::Type::Vec3& headingUp)
+        -> Common::Math::Type::Vec3;
 
     // Takes from a block what the camera needs of the run: the biped of its player and both flags, whoever carries them, also at their stand (the objects of a
     // run in the theater only have the flag its agent carries).

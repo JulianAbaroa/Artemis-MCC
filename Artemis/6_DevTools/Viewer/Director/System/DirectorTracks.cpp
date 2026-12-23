@@ -31,11 +31,15 @@ namespace
     using DevTools::Viewer::Director::Type::TrackFlag;
     using DevTools::Viewer::Director::Type::TrackSample;
 
+    using DevTools::Viewer::Director::System::LookFrom;
+
     using Common::Engine::Type::k_NoHandle;
     using Common::Engine::Type::k_TicksPerSecond;
+    using Common::Math::Type::k_WorldUp;
     using Blam::Runtime::Theater::Type::Run::k_MaxGapTicks;
     using Blam::Runtime::Theater::Type::Run::k_TeleportStepPerTick;
     using DevTools::Viewer::Director::Type::k_FollowMotionMinSpeed;
+    using DevTools::Viewer::Director::Type::k_MinUpright;
     using DevTools::Viewer::Director::Type::k_TrackTeams;
 
     // The most a flag at rest moves between two samples, in world units: it settles by thousandths for half a second, and the first step of its fall is 0.015.
@@ -79,6 +83,8 @@ namespace
     auto SampleOf(const PoseBlockFrame& frame, SubjectTrack& track, const HeadNodeMap& heads) -> TrackSample
     {
         TrackSample sample{ .GameTick = frame.GameTick };
+        std::array<std::uint32_t, k_TrackTeams> carriers{};
+        carriers.fill(k_NoHandle);
 
         for (const PoseBlockObject& object : frame.Objects)
         {
@@ -96,6 +102,11 @@ namespace
 
                 sample.Eye = PositionOf(object, head->second.Node);
                 sample.Look = VecMath::Normalize(DirectionOf(object, head->second.Node, head->second.Look), Vec3{});
+
+                const std::optional<std::size_t>& heading{ head->second.Heading };
+                if (!heading || *heading >= object.Rotations.size()) continue;
+
+                sample.Look = LookFrom(sample.Look, DirectionOf(object, *heading, Vec3{ 1.0f, 0.0f, 0.0f }), DirectionOf(object, *heading, k_WorldUp));
             }
             else if (object.Role == PoseRole::World && object.Team < k_TrackTeams)
             {
@@ -105,7 +116,14 @@ namespace
                 if (flag.IsThere && !isCarried) continue;
 
                 flag = TrackFlag{ .Position = PositionOf(object, 0), .Handle = object.Handle, .IsThere = true, .IsCarried = isCarried };
+                carriers[object.Team] = object.ParentHandle;
             }
+        }
+
+        // Nobody carries the own flag, so the one it carries is of the others.
+        for (std::size_t team{ 0 }; team < k_TrackTeams && !track.OwnFlag && sample.Biped != k_NoHandle; ++team)
+        {
+            if (carriers[team] == sample.Biped) track.OwnFlag = k_TrackTeams - 1 - team;
         }
 
         return sample;
@@ -167,6 +185,18 @@ namespace
         return stand;
     }
 
+    // return: The flag of a ghost that never carried one: the one whose stand is the nearest to where it is first seen, because a team is born on its side.
+    // note: In 382 matches of 8 trainings where somebody carried a flag, both ways said the same in all of them.
+    auto FindOwnFlag(const SubjectTrack& track) -> std::optional<std::size_t>
+    {
+        const auto first{ std::ranges::find_if(track.Samples, [](const TrackSample& sample) { return sample.Biped != k_NoHandle; }) };
+        if (first == track.Samples.end() || !track.Stands[0] || !track.Stands[1]) return std::nullopt;
+
+        const std::array<float, k_TrackTeams> far{ VecMath::Distance(first->Root, *track.Stands[0]), VecMath::Distance(first->Root, *track.Stands[1]) };
+        if (far[0] == far[1]) return std::nullopt;
+        return far[0] < far[1] ? std::size_t{ 0 } : std::size_t{ 1 };
+    }
+
     // The flag of a team: its velocity while it is carried and its last place while it is missing.
     auto FinishFlag(SubjectTrack& track, std::size_t team) -> void
     {
@@ -213,6 +243,16 @@ namespace DevTools::Viewer::Director::System
         return SubjectTrack{ .Key = GhostSubject(entry), .TickEnd = entry.TickEnd };
     }
 
+    auto LookFrom(const Vec3& head, const Vec3& headingForward, const Vec3& headingUp) -> Vec3
+    {
+        const Vec3 flat{ headingForward.X, headingForward.Y, 0.0f };
+        if (headingUp.Z < k_MinUpright || !(VecMath::Length(flat) > k_MinLength)) return head;
+
+        const float up{ std::clamp(head.Z, -1.0f, 1.0f) };
+        const Vec3 level{ VecMath::Scale(VecMath::Normalize(flat, Vec3{}), std::sqrt(1.0f - (up * up))) };
+        return Vec3{ level.X, level.Y, up };
+    }
+
     auto AddBlock(SubjectTrack& track, const PoseBlock& block, const HeadNodeMap& heads) -> void
     {
         for (const PoseBlockFrame& frame : block.Frames)
@@ -233,6 +273,7 @@ namespace DevTools::Viewer::Director::System
             track.Stands[team] = FindStand(track, team);
             FinishFlag(track, team);
         }
+        if (!track.OwnFlag) track.OwnFlag = FindOwnFlag(track);
     }
 
     auto SubjectAt(const SubjectTrack& track, double seconds) -> std::optional<FollowSubject>
@@ -260,8 +301,8 @@ namespace DevTools::Viewer::Director::System
             subject.Velocity = Blend(from.Velocity, to->Velocity, fraction);
         }
 
-        // note: With two teams the enemy is the other one. A run of any other team has no objectives.
-        if (track.Team >= k_TrackTeams) return subject;
+        // note: With two teams the enemy is the other one. Without knowing its side a ghost has no objectives.
+        if (!track.OwnFlag) return subject;
 
         const auto flagOf{ [&](std::size_t team) -> std::optional<FollowObject>
         {
@@ -287,7 +328,7 @@ namespace DevTools::Viewer::Director::System
         } };
         const auto place{ [&subject](FollowRole role) -> std::optional<FollowObject>& { return subject.Objects[static_cast<std::size_t>(role) - 1]; } };
 
-        const std::size_t own{ track.Team };
+        const std::size_t own{ *track.OwnFlag };
         const std::size_t enemy{ k_TrackTeams - 1 - own };
         place(FollowRole::OwnFlag) = flagOf(own);
         place(FollowRole::EnemyFlag) = flagOf(enemy);

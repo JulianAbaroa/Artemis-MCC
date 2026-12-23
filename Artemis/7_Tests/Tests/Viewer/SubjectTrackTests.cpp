@@ -52,7 +52,8 @@ namespace
     constexpr std::uint32_t k_BipedTag{ 0x9A4F0123 };
     constexpr std::uint32_t k_Start{ 1000 };
 
-    constexpr Vec3 k_RedStand{ 10.0f, 0.0f, 5.0f };
+    // A ghost that is born at the origin is on the red side.
+    constexpr Vec3 k_RedStand{ 8.0f, 0.0f, 5.0f };
     constexpr Vec3 k_BlueStand{ -10.0f, 0.0f, 5.0f };
 
     // The positions of a recording are steps of 1 / 2048.
@@ -263,7 +264,7 @@ TEST(SubjectTrackTests, TheStandIsWhereTheFlagRestsAfterItsFall)
 
     // Somebody takes it and drops it far away, with the handle it had: that is where the flag is, never its stand.
     const Vec3 dropped{ 3.0f, 3.0f, 0.0f };
-    scene.At(tick, { Body(Vec3{}), Flag(0, VecMath::Add(k_RedStand, Vec3{ 0.0f, 0.0f, 1.0f }), 0x100, k_Biped), Flag(1, k_BlueStand, 0x200) });
+    scene.At(tick, { Body(Vec3{}), Flag(0, VecMath::Add(k_RedStand, Vec3{ 0.0f, 0.0f, 1.0f }), 0x100, k_Biped + 1), Flag(1, k_BlueStand, 0x200) });
     tick += 2;
     for (int rest{ 0 }; rest < 10; ++rest, tick += 2) scene.At(tick, { Body(Vec3{}), Flag(0, dropped, 0x100), Flag(1, k_BlueStand, 0x200) });
 
@@ -277,30 +278,52 @@ TEST(SubjectTrackTests, TheStandIsWhereTheFlagRestsAfterItsFall)
     ExpectNear(ObjectOf(last, FollowRole::OwnStand)->Position, k_RedStand);
 }
 
-TEST(SubjectTrackTests, TheObjectivesAreTheOnesOfTheTeamOfTheGhost)
+TEST(SubjectTrackTests, TheOwnFlagIsTheOneOfTheSideItIsBornOnWhateverItsTeam)
 {
-    const auto trackOf{ [](std::uint8_t team)
+    // The teams change sides between rounds, and the flags keep the number of their stand.
+    const auto trackOf{ [](std::uint8_t team, Vec3 born)
     {
         Scene scene{};
         for (std::uint32_t tick{ k_Start }; tick <= k_Start + 4; tick += 2)
         {
-            scene.At(tick, { Body(Vec3{}, 0.0, k_Biped, k_Player, team), Flag(1, k_BlueStand, 0x200), Flag(0, k_RedStand, 0x100) });
+            scene.At(tick, { Body(born, 0.0, k_Biped, k_Player, team), Flag(1, k_BlueStand, 0x200), Flag(0, k_RedStand, 0x100) });
         }
         return TrackOf(scene);
     } };
 
-    const std::optional<FollowSubject> red{ SubjectAt(trackOf(0), 0.0) };
-    ExpectNear(ObjectOf(red, FollowRole::OwnFlag)->Position, k_RedStand);
-    ExpectNear(ObjectOf(red, FollowRole::EnemyStand)->Position, k_BlueStand);
+    for (const std::uint8_t team : { std::uint8_t{ 0 }, std::uint8_t{ 1 } })
+    {
+        const std::optional<FollowSubject> red{ SubjectAt(trackOf(team, Vec3{ 7.0f, 1.0f, 5.0f }), 0.0) };
+        ExpectNear(ObjectOf(red, FollowRole::OwnFlag)->Position, k_RedStand);
+        ExpectNear(ObjectOf(red, FollowRole::EnemyStand)->Position, k_BlueStand);
 
-    const std::optional<FollowSubject> blue{ SubjectAt(trackOf(1), 0.0) };
-    ExpectNear(ObjectOf(blue, FollowRole::OwnFlag)->Position, k_BlueStand);
-    ExpectNear(ObjectOf(blue, FollowRole::EnemyFlag)->Position, k_RedStand);
-    ExpectNear(ObjectOf(blue, FollowRole::OwnStand)->Position, k_BlueStand);
+        const std::optional<FollowSubject> blue{ SubjectAt(trackOf(team, Vec3{ -9.0f, 1.0f, 5.0f }), 0.0) };
+        ExpectNear(ObjectOf(blue, FollowRole::OwnFlag)->Position, k_BlueStand);
+        ExpectNear(ObjectOf(blue, FollowRole::EnemyFlag)->Position, k_RedStand);
+        ExpectNear(ObjectOf(blue, FollowRole::OwnStand)->Position, k_BlueStand);
+    }
+}
 
-    const std::optional<FollowSubject> none{ SubjectAt(trackOf(8), 0.0) };
+TEST(SubjectTrackTests, TheFlagItCarriesIsOfTheOthersWhereverItWasSeenFirst)
+{
+    // It is first seen next to the red stand and carries the red flag, and the blue one is carried by somebody else.
+    Scene scene{};
+    scene.At(k_Start, { Flag(0, k_RedStand, 0x100), Body(k_RedStand), Flag(1, k_BlueStand, 0x200) });
+    scene.At(k_Start + 2, { Flag(1, k_BlueStand, 0x200, k_Biped + 1), Flag(0, k_RedStand, 0x100, k_Biped), Body(k_RedStand) });
+    const SubjectTrack track{ TrackOf(scene) };
+
+    ASSERT_TRUE(track.OwnFlag.has_value());
+    EXPECT_EQ(*track.OwnFlag, 1u);
+    ExpectNear(ObjectOf(SubjectAt(track, 0.0), FollowRole::EnemyFlag)->Position, k_RedStand);
+}
+
+TEST(SubjectTrackTests, WithoutKnowingItsSideAGhostHasNoObjectives)
+{
+    Scene scene{};
+    scene.At(k_Start, { Body(Vec3{}), Flag(0, k_RedStand, 0x100) }).At(k_Start + 2, { Body(Vec3{}), Flag(0, k_RedStand, 0x100) });
+    const std::optional<FollowSubject> none{ SubjectAt(TrackOf(scene), 0.0) };
     ASSERT_TRUE(none.has_value());
-    EXPECT_FALSE(ObjectOf(none, FollowRole::OwnFlag) || ObjectOf(none, FollowRole::EnemyStand));
+    EXPECT_FALSE(ObjectOf(none, FollowRole::OwnFlag) || ObjectOf(none, FollowRole::EnemyFlag) || ObjectOf(none, FollowRole::OwnStand));
 }
 
 TEST(SubjectTrackTests, ACapturedFlagIsHeldForItsGapAndComesBackWithoutAJourney)
@@ -334,7 +357,7 @@ TEST(SubjectTrackTests, ACapturedFlagIsHeldForItsGapAndComesBackWithoutAJourney)
 TEST(SubjectTrackTests, AFlagThatIsGoneForLongIsNotThere)
 {
     Scene scene{};
-    scene.At(k_Start, { Body(Vec3{}), Flag(0, k_RedStand, 0x100) });
+    scene.At(k_Start, { Body(Vec3{}), Flag(0, k_RedStand, 0x100), Flag(1, k_BlueStand, 0x200) });
     for (std::uint32_t tick{ k_Start + 2 }; tick <= k_Start + 12; tick += 2) scene.At(tick, { Body(Vec3{}) });
     const SubjectTrack track{ TrackOf(scene) };
 

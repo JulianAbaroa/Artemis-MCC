@@ -259,6 +259,12 @@
     <ClCompile Include="Director\State\DirectorStore.ixx">
       <Filter>Director\State</Filter>
     </ClCompile>
+    <ClCompile Include="Director\State\TrackStore.cpp">
+      <Filter>Director\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Director\State\TrackStore.ixx">
+      <Filter>Director\State</Filter>
+    </ClCompile>
     <ClCompile Include="Director\System\DirectorService.cpp">
       <Filter>Director\System</Filter>
     </ClCompile>
@@ -281,6 +287,18 @@
       <Filter>Director\System</Filter>
     </ClCompile>
     <ClCompile Include="Director\System\DirectorTracks.ixx">
+      <Filter>Director\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Director\System\DirectorHeads.cpp">
+      <Filter>Director\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Director\System\DirectorHeads.ixx">
+      <Filter>Director\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Director\System\TrackService.cpp">
+      <Filter>Director\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Director\System\TrackService.ixx">
       <Filter>Director\System</Filter>
     </ClCompile>
     <ClCompile Include="Director\Type\DevTools.Viewer.Director.Type.ixx">

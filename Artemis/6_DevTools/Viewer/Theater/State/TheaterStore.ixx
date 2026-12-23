@@ -13,6 +13,7 @@ export namespace DevTools::Viewer::Theater::State
     class TheaterStore
     {
     private:
+        using LoadedRuns = DevTools::Viewer::Theater::Type::LoadedRuns;
         using TheaterControls = DevTools::Viewer::Theater::Type::TheaterControls;
         using TheaterHold = DevTools::Viewer::Theater::Type::TheaterHold;
         using TheaterLoadRequest = DevTools::Viewer::Theater::Type::TheaterLoadRequest;
@@ -62,6 +63,10 @@ export namespace DevTools::Viewer::Theater::State
         auto PublishStatus(TheaterStatus status) -> void;
         auto GetStatus() const -> TheaterStatus;
 
+        // The runs of the load that plays, which never change, for whoever reads their poses apart from the player (the tracks of the director).
+        auto PublishRuns(LoadedRuns runs) -> void;
+        auto GetRuns() const -> LoadedRuns;
+
         auto PublishPlayback(const TheaterPlayback& playback) -> void;
         auto GetPlayback() const -> TheaterPlayback;
 
@@ -76,6 +81,7 @@ export namespace DevTools::Viewer::Theater::State
         TheaterControls m_Controls{};
         std::optional<TheaterHold> m_Hold{};
         TheaterStatus m_Status{};
+        LoadedRuns m_Runs{};
         TheaterPlayback m_Playback{};
     };
 }

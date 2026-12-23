@@ -10,6 +10,7 @@ import Blam.Runtime.Object.Type;
 import Perception.Details.Type;
 import Perception.Players.Type;
 import DevTools.Viewer.Director.Type;
+import DevTools.Viewer.Director.System;
 import Tests.Support.Bench;
 import Tests.Support.FilmPass;
 import Tests.Support.Pipeline;
@@ -26,12 +27,15 @@ namespace
     using Common::Math::Type::Vec3;
     using Blam::MapModel::Definitions::Type::Bipd::Bipd;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using DevTools::Viewer::Director::System::LookFrom;
     using Tests::Support::FilmPass::FilmOutcome;
     using Tests::Support::FilmPass::RunFilmPass;
     using Tests::Support::Pipeline::Chain;
 
     using Common::Engine::Type::k_NoHandle;
     using DevTools::Viewer::Director::Type::k_HeadLook;
+    using DevTools::Viewer::Director::Type::k_SpartanHeadingNode;
+    using DevTools::Viewer::Director::Type::k_SpartanParents;
 
     constexpr std::array<std::string_view, 11> k_Films{ "armas_a", "armas_b", "cgb_displace_1min", "ctf_c", "ctf_d", "explosivos", "lifts",
         "powerups", "suelo", "BenchFilms/alien8v8", "BenchFilms/forge650" };
@@ -220,6 +224,16 @@ namespace
         return VecMath::Scale(sample.Head[axis], sign);
     }
 
+    // return: The look the track of a ghost has: the inclination of the head and the heading of the node of the spartan that is always level (DA0545).
+    auto TrackLook(const LookSample& sample) -> Vec3
+    {
+        const Vec3 head{ ToWorld(sample.Head, k_HeadLook) };
+        if (sample.NodeCount != k_SpartanParents.size()) return head;
+
+        const Axes& heading{ sample.Nodes[k_SpartanHeadingNode] };
+        return LookFrom(head, heading[0], heading[2]);
+    }
+
     // return: The heading of the motion, nothing under k_HeadingSpeed.
     auto HeadingOf(const LookSample& sample) -> Vec3
     {
@@ -255,6 +269,8 @@ namespace
 
         report.push_back(ErrorLine("head, k_HeadLook", samples, [](const LookSample& sample) { return ToWorld(sample.Head, k_HeadLook); }));
 
+        report.push_back(ErrorLine("the track, node 3 and head", samples, TrackLook));
+
         const Vec3 all{ MeanInNode(samples, head, [](const LookSample&) { return true; }) };
         report.push_back(std::format("  the mean aim in the head node is ({:.3f}, {:.3f}, {:.3f}), length {:.3f}", all.X, all.Y, all.Z, VecMath::Length(all)));
 
@@ -288,6 +304,7 @@ namespace
             }
             const std::string bin{ std::format("  aim pitch {:.0f} to {:.0f}", edges[edge - 1], edges[edge]) };
             report.push_back(ErrorLine(bin, taken, [](const LookSample& sample) { return ToWorld(sample.Head, k_HeadLook); }));
+            report.push_back(ErrorLine("    the track", taken, TrackLook));
             report.push_back(ErrorLine("    head -left", taken, [](const LookSample& sample) { return HeadLook(sample, 1, -1.0f); }));
             report.push_back(ErrorLine("    motion", taken, HeadingOf));
 
@@ -345,8 +362,26 @@ TEST(DISABLED_HeadLookTests, WhichAxisOfTheHeadFollowsTheAim)
     for (const auto& [name, samples] : bipeds)
     {
         std::vector<double> errors{};
-        for (const LookSample* sample : samples) errors.push_back(AngleOf(ToWorld(sample->Head, k_HeadLook), sample->Aim));
+        std::vector<double> tracks{};
+        std::vector<double> headHeadings{};
+        std::vector<double> trackHeadings{};
+        for (const LookSample* sample : samples)
+        {
+            const Vec3 head{ ToWorld(sample->Head, k_HeadLook) };
+            const Vec3 track{ TrackLook(*sample) };
+            errors.push_back(AngleOf(head, sample->Aim));
+            tracks.push_back(AngleOf(track, sample->Aim));
+            headHeadings.push_back(HeadingAngle(head, sample->Aim));
+            trackHeadings.push_back(HeadingAngle(track, sample->Aim));
+        }
         EXPECT_LE(PercentilesOf(std::move(errors)).P90, k_MaxError) << name;
+        EXPECT_LE(PercentilesOf(std::move(tracks)).P90, k_MaxError) << name;
+
+        // The heading is what the level node is for. How far the look is up or down still is the one of the head, and so most of the whole angle.
+        const Percentiles head{ PercentilesOf(std::move(headHeadings)) };
+        const Percentiles track{ PercentilesOf(std::move(trackHeadings)) };
+        EXPECT_LE(track.P50, head.P50) << name;
+        EXPECT_LE(track.P90, head.P90) << name;
 
         measured += samples.size();
         Report(name, samples, report);

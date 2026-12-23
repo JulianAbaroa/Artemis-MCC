@@ -7,6 +7,8 @@ import Services.Preferences.System;
 import Engine.Base.Memory.Type;
 import Engine.Render.Type;
 import Engine.Render.Window.Type;
+import Blam.Map.Reader.State;
+import Blam.MapModel.Definitions.State;
 import Blam.MapModel.World.System;
 import Blam.Runtime.Object.State;
 import Perception.Layer;
@@ -67,6 +69,7 @@ export namespace DevTools::Viewer
         using CollidableStore = DevTools::Viewer::Collidable::State::CollidableStore;
         using SelectionStore = DevTools::Viewer::Selection::State::SelectionStore;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
+        using TrackStore = DevTools::Viewer::Director::State::TrackStore;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
         using TheaterWindowStore = DevTools::Viewer::Theater::State::TheaterWindowStore;
         using LatencyStore = DevTools::Viewer::Latency::State::LatencyStore;
@@ -77,6 +80,8 @@ export namespace DevTools::Viewer
 
         using CameraService = DevTools::Viewer::Camera::System::CameraService;
         using DirectorService = DevTools::Viewer::Director::System::DirectorService;
+        using HeadNodeService = DevTools::Viewer::Director::System::HeadNodeService;
+        using TrackService = DevTools::Viewer::Director::System::TrackService;
         using TheaterService = DevTools::Viewer::Theater::System::TheaterService;
         using CollidableSceneService = DevTools::Viewer::Collidable::System::CollidableSceneService;
         using WallCastService = DevTools::Viewer::Wall::System::WallCastService;
@@ -95,9 +100,13 @@ export namespace DevTools::Viewer
         // note: Draws the Tick that comes with the collidable scene, not the Tick store (DA0294).
         Layer(Services::Layer& service, DevTools::Viewer::Access::Type::EngineAccess& engine, Perception::Layer& environment,
             DevTools::Gui::Layer& gui,
-            PreferencesService& preferences, const Blam::MapModel::World::System::Raycaster& raycaster, const Blam::Runtime::Object::State::ObjectTableStore& objectStore) :
+            PreferencesService& preferences, const Blam::Map::Reader::State::TagIndexStore& tagIndexStore,
+            const Blam::MapModel::Definitions::State::DefinitionsStore& definitionsStore, const Blam::MapModel::World::System::Raycaster& raycaster,
+            const Blam::Runtime::Object::State::ObjectTableStore& objectStore) :
             m_DirectorService(m_DirectorStore, service.m_Log),
             m_TheaterService(service.m_Log, service.m_SettingsStore, service.m_TelemetryStore, m_TheaterStore, m_TheaterWindowStore, engine.m_GhostFrameStore),
+            m_HeadNodeService(tagIndexStore, definitionsStore, m_TrackStore),
+            m_TrackService(service.m_Log, m_TheaterStore, m_TrackStore),
             m_CameraService(m_CameraStore, engine.m_GameCameraService),
             m_CollidableSceneService(environment.m_CollidableService, m_CollidableStore),
             m_WallCastService(raycaster, objectStore, environment.m_CollidableService, m_DirectorStore),
@@ -134,6 +143,7 @@ export namespace DevTools::Viewer
 
                 // The theater (P6) moves its clock and gives the engine path the ghosts of the frame that starts, with the Viewer active or not.
                 m_TheaterService.OnFrame(engine.m_EntryInjectionStore.IsLoggingTimings());
+                m_TrackService.OnFrame();
 
                 // The director plays for the map that is loaded. Its file is loaded when the map changes and saved after every edit, here, so the panel
                 // works with the Viewer inactive too (VW.14).
@@ -240,6 +250,7 @@ export namespace DevTools::Viewer
             lifecycle.OnCleanup([this] {
                 m_CollidableSceneService.Cleanup();
                 m_WallCastService.Cleanup();
+                m_HeadNodeService.Cleanup();
             });
 
             lifecycle.OnUnhook([this] {
@@ -264,12 +275,15 @@ export namespace DevTools::Viewer
         OptionsStore m_OptionsStore{};
         LatencyStore m_LatencyStore{};
         DirectorStore m_DirectorStore{};
+        TrackStore m_TrackStore{};
         TheaterStore m_TheaterStore{};
         TheaterWindowStore m_TheaterWindowStore{};
 
         // --- System ---
         DirectorService m_DirectorService;
         TheaterService m_TheaterService;
+        HeadNodeService m_HeadNodeService;
+        TrackService m_TrackService;
         CameraService m_CameraService;
         CollidableSceneService m_CollidableSceneService;
         WallCastService m_WallCastService;

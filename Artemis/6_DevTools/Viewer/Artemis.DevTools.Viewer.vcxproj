@@ -115,6 +115,8 @@
     <ClCompile Include="Control\System\ControlService.ixx" />
     <ClCompile Include="Director\State\DirectorStore.cpp" />
     <ClCompile Include="Director\State\DirectorStore.ixx" />
+    <ClCompile Include="Director\State\TrackStore.cpp" />
+    <ClCompile Include="Director\State\TrackStore.ixx" />
     <ClCompile Include="Director\System\DirectorLibrary.cpp" />
     <ClCompile Include="Director\System\DirectorLibrary.ixx" />
     <ClCompile Include="Director\System\DirectorService.cpp" />
@@ -123,6 +125,10 @@
     <ClCompile Include="Director\System\DirectorShots.ixx" />
     <ClCompile Include="Director\System\DirectorTracks.cpp" />
     <ClCompile Include="Director\System\DirectorTracks.ixx" />
+    <ClCompile Include="Director\System\DirectorHeads.cpp" />
+    <ClCompile Include="Director\System\DirectorHeads.ixx" />
+    <ClCompile Include="Director\System\TrackService.cpp" />
+    <ClCompile Include="Director\System\TrackService.ixx" />
     <ClCompile Include="Director\Type\DevTools.Viewer.Director.Type.ixx" />
     <ClCompile Include="Geometry\System\ZoneGeometry.cpp" />
     <ClCompile Include="Geometry\System\ZoneGeometry.ixx" />
