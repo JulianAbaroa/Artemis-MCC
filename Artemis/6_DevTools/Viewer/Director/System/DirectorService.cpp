@@ -50,7 +50,11 @@ namespace
 
     constexpr std::string_view k_DirectorFolder{ "Director" };
     constexpr std::string_view k_FileExtension{ ".txt" };
-    constexpr std::string_view k_BackupExtension{ ".v1.bak" };
+    constexpr std::string_view k_FirstBackupExtension{ ".v1.bak" };
+    constexpr std::string_view k_SecondBackupExtension{ ".v2.bak" };
+
+    // What the header of a file says since it may have the marks of the shots. A file without it is of an Artemis that had none.
+    constexpr std::string_view k_MarksHeader{ "#   ghost|" };
 
     // return: The file of the map inside the Artemis folder.
     auto FileOf(const std::string& directory, const std::string& key) -> std::filesystem::path
@@ -98,6 +102,7 @@ namespace DevTools::Viewer::Director::System
     {
         DirectorFileInfo info{ .MapKey = key };
         m_IsFirstVersionOnDisk = false;
+        m_IsBeforeMarksOnDisk = false;
 
         if (directory.empty())
         {
@@ -122,6 +127,7 @@ namespace DevTools::Viewer::Director::System
 
                 info.Message = LoadedMessage(parsed);
                 m_IsFirstVersionOnDisk = parsed.IsMigrated;
+                m_IsBeforeMarksOnDisk = !parsed.IsMigrated && !text.contains(k_MarksHeader);
                 m_Store.SetFile(std::move(parsed.File));
             }
         }
@@ -150,17 +156,17 @@ namespace DevTools::Viewer::Director::System
         std::error_code error{};
         std::filesystem::create_directories(path.parent_path(), error);
 
-        // note: The first save over a file of the first version keeps that text aside once, so the migration can be undone by hand.
-        if (m_IsFirstVersionOnDisk && !error)
+        // note: The first save over a file of the first version, or of an Artemis that had no marks, keeps that text aside once, so it can be undone by hand.
+        if ((m_IsFirstVersionOnDisk || m_IsBeforeMarksOnDisk) && !error)
         {
             std::filesystem::path backup{ path };
-            backup += k_BackupExtension;
+            backup += m_IsFirstVersionOnDisk ? k_FirstBackupExtension : k_SecondBackupExtension;
 
             std::error_code backupError{};
             if (!std::filesystem::exists(backup, backupError) && !backupError) std::filesystem::copy_file(path, backup, backupError);
 
             // note: The save goes on (the migration is not worth losing the edit), but the user is told once, because it is the only copy of the old text.
-            if (backupError) m_Log.Message("[DirectorService] WARNING: Failed to keep the first version of the file as {} ({}), it is saved as the second one anyway.", backup.string(), backupError.message());
+            if (backupError) m_Log.Message("[DirectorService] WARNING: Failed to keep the file as it was as {} ({}), it is saved anyway.", backup.string(), backupError.message());
         }
 
         // note: Written aside and renamed over the file, so a crash never leaves half a file.
@@ -180,7 +186,11 @@ namespace DevTools::Viewer::Director::System
 
         const bool isSaved{ isWritten && !error };
         const bool isMigration{ isSaved && m_IsFirstVersionOnDisk };
-        if (isSaved) m_IsFirstVersionOnDisk = false;
+        if (isSaved)
+        {
+            m_IsFirstVersionOnDisk = false;
+            m_IsBeforeMarksOnDisk = false;
+        }
 
         // note: The save that writes the migration says so, because it replaces the "migrated" message of the load, which is the one place the user reads it.
         info.Message = !isSaved ? "save failed" : std::format("saved {} shot(s), {} sequence(s){}", file.Shots.size(), file.Sequences.size(),

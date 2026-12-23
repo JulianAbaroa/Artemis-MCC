@@ -57,7 +57,7 @@ export namespace DevTools::Viewer::Director::System
         // key made from the map name of the store (SanitizeMapKey).
         // note: Called at Present, so an edit made with the Viewer inactive is saved too. A file that is missing is an empty one, a file that cannot be
         // read or written leaves its message in the file info of the store. A file of the first version is migrated when it is read, and the first save
-        // keeps the old text next to it as <key>.txt.v1.bak.
+        // keeps the old text next to it as <key>.txt.v1.bak. The first save over a file of an Artemis without the marks of the shots keeps it as <key>.txt.v2.bak.
         auto Persist(const std::string& directory) -> void;
 
         // Watches the match key (the engine start count) and, when a match starts that the director must play from the load, asks the store to play from
@@ -90,6 +90,7 @@ export namespace DevTools::Viewer::Director::System
         std::string m_LoadedDirectory{};
         bool m_IsLoaded{ false };
         bool m_IsFirstVersionOnDisk{ false };
+        bool m_IsBeforeMarksOnDisk{ false };
         std::uint64_t m_SavedRevision{ 0 };
 
         // Match start.

@@ -4,12 +4,14 @@ import :Shots;
 
 import Common.Math.Type;
 import DevTools.Viewer.Director.Type;
+import DevTools.Viewer.Theater.Type;
 import std;
 
 namespace
 {
     using DevTools::Viewer::Director::System::FollowFrameName;
     using DevTools::Viewer::Director::System::FollowRoleName;
+    using DevTools::Viewer::Director::System::IsMarkValid;
     using DevTools::Viewer::Director::System::IsShotEndValid;
     using DevTools::Viewer::Director::System::IsShotValid;
     using DevTools::Viewer::Director::System::SanitizeName;
@@ -25,6 +27,7 @@ namespace
     using DevTools::Viewer::Director::Type::ShotIndexList;
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotList;
+    using DevTools::Viewer::Director::Type::ShotMark;
 
     using Common::Math::Type::k_DegreesPerRadian;
     using DevTools::Viewer::Director::Type::k_DefaultFollowFrameLagSeconds;
@@ -41,6 +44,7 @@ namespace
         "#   shot|<id>|orbit|<name>|<on|off>|<end>|<cx> <cy> <cz>|<radius> <height> <start degrees> <degrees per second>\n"
         "#   shot|<id>|pov|<name>|<on|off>|<end>\n"
         "#   shot|<id>|follow|<name>|<on|off>|<end>|<distance> <height> <side> <lag seconds>|<none|enemy_flag|own_flag|own_stand|enemy_stand>\n"
+        "#   ghost|<id>|turn|<start in the clock of the theater, seconds or ->|<speed>|<together|realtime>|<theater|real>\n"
         "#   sequence|<name>|<id> <id> ...\n"
         "#   active|<name>\n" };
 
@@ -327,6 +331,49 @@ namespace
         return IsShotValid(shot) ? std::optional<Shot>{ shot } : std::nullopt;
     }
 
+    // A mark read before every shot is known.
+    struct RawMark
+    {
+        std::uint32_t Id{ 0 };
+        ShotMark Mark{};
+    };
+
+    // return: The mark of a line, or nothing when it does not parse. The third field is who a Follow shot takes: only the next agent in turn is known.
+    auto ParseMarkLine(std::span<const std::string_view> fields) -> std::optional<RawMark>
+    {
+        // ghost|<id>|turn|<start|->|<speed>|<together|realtime>|<theater|real>
+        if (fields.size() != 7 || Lower(Trim(fields[2])) != "turn") return std::nullopt;
+
+        const std::optional<std::uint32_t> id{ ParseUnsigned(fields[1]) };
+        const std::string_view start{ Trim(fields[3]) };
+        const std::string runs{ Lower(Trim(fields[5])) };
+        const std::string clock{ Lower(Trim(fields[6])) };
+        std::array<float, 1> speed{};
+        if (!id || !ParseNumbers(fields[4], speed) || (runs != "together" && runs != "realtime") || (clock != "theater" && clock != "real")) return std::nullopt;
+
+        RawMark raw{ .Id = *id, .Mark = ShotMark{ .Speed = speed[0], .IsRealTime = runs == "realtime", .IsRealClock = clock == "real" } };
+        if (start == "-") return raw;
+
+        double seconds{ 0.0 };
+        const char* last{ start.data() + start.size() };
+        const std::from_chars_result result{ std::from_chars(start.data(), last, seconds) };
+        if (start.empty() || result.ec != std::errc{} || result.ptr != last) return std::nullopt;
+
+        raw.Mark.StartSeconds = seconds;
+        return raw;
+    }
+
+    // return: The line of the mark of a shot as ParseMarkLine reads it, empty for the one every shot has.
+    auto FormatMark(const Shot& shot) -> std::string
+    {
+        const ShotMark& mark{ shot.Mark };
+        if (mark == ShotMark{}) return {};
+
+        // note: The start and the speed are written with every digit they need, so the shot starts at the same instant after a load.
+        return std::format("ghost|{}|turn|{}|{}|{}|{}\n", shot.Id, mark.StartSeconds ? std::format("{}", *mark.StartSeconds) : "-", mark.Speed,
+            mark.IsRealTime ? "realtime" : "together", mark.IsRealClock ? "real" : "theater");
+    }
+
     // return: The shot of a line of the first version (kind|name|seconds|...), without an id.
     auto ParseFirstVersionLine(std::span<const std::string_view> fields) -> std::optional<Shot>
     {
@@ -421,6 +468,7 @@ namespace DevTools::Viewer::Director::System
         bool isCurrentVersion{ false };
         bool isAnyLine{ false };
         std::vector<RawSequence> rawSequences{};
+        std::vector<RawMark> rawMarks{};
         std::string active{};
 
         for (const std::string_view rawLine : lines)
@@ -474,6 +522,12 @@ namespace DevTools::Viewer::Director::System
                 if (shot && !isDuplicate) parsed.File.Shots.push_back(std::move(*shot));
                 else ++parsed.Skipped;
             }
+            else if (kind == "ghost")
+            {
+                const std::optional<RawMark> mark{ ParseMarkLine(fields) };
+                if (mark) rawMarks.push_back(*mark);
+                else ++parsed.Skipped;
+            }
             else if (kind == "sequence" && fields.size() == 3)
             {
                 std::string name{ SanitizeName(fields[1]) };
@@ -494,6 +548,14 @@ namespace DevTools::Viewer::Director::System
         }
 
         parsed.IsMigrated = isAnyLine && !isCurrentVersion;
+
+        std::unordered_set<std::uint32_t> marked{};
+        for (const RawMark& raw : rawMarks)
+        {
+            const std::optional<std::size_t> index{ FindShotIndex(parsed.File, raw.Id) };
+            if (index && IsMarkValid(parsed.File.Shots[*index].Kind, raw.Mark) && marked.insert(raw.Id).second) parsed.File.Shots[*index].Mark = raw.Mark;
+            else ++parsed.Skipped;
+        }
 
         for (RawSequence& raw : rawSequences)
         {
@@ -545,6 +607,8 @@ namespace DevTools::Viewer::Director::System
                     shot.FollowSpin, shot.FollowLagSeconds, shot.FollowFrameLagSeconds, FollowRoleName(shot.FollowSubjectRole), shot.FollowSecond ? FollowRoleName(*shot.FollowSecond) : "none");
                 break;
             }
+
+            text += FormatMark(shot);
         }
 
         for (const Sequence& sequence : file.Sequences)

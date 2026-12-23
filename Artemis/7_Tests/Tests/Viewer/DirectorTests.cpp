@@ -1342,6 +1342,159 @@ TEST(DirectorTests, AShotGoesOnFromItsSecondsWhenTheRunsAreLoadedReplacedOrUnloa
     EXPECT_NEAR(rig.Store.GetStatus().ElapsedSeconds, 6.0f, 1e-4f);
 }
 
+TEST(DirectorTests, TheFilesTheUserHasLoadAndAreWrittenAsTheyWere)
+{
+    // The files of the user before the marks, without their comments.
+    constexpr std::array<std::string_view, 6> k_Files{ {
+        // Map_Alien_Landing_8v8.txt
+        R"(version 2
+shot|39|follow|Follow 1|on|hold|motion 180.000 13.000 3.600 0.000 2.000 0.000 0.300 0.300|agent|none
+sequence|temp|39
+active|temp
+)",
+        // Map_B1.txt
+        R"(version 2
+shot|41|fixed|Top down|on|s 5|46.568 139.567 34.480|-630.023 -88.668
+shot|39|fixed|Two flags 1|on|s 5|41.706 144.721 20.451|-405.665 7.735
+shot|40|fixed|Two flags 2|on|s 5|51.438 135.007 20.476|-585.860 8.451
+shot|43|fixed|Two flags 3|on|s 5|41.697 144.640 25.500|-764.893 -38.767
+shot|42|fixed|Two flags 4|on|s 5|51.335 135.099 25.683|-585.203 -34.548
+shot|44|fixed|Two flags 5|on|s 5|41.780 135.167 20.445|-675.979 1.880
+shot|45|fixed|Two flags 6|on|s 5|51.475 144.795 20.393|-855.851 5.464
+shot|46|orbit|Orbit|on|s 5|46.547 139.930 20.289|4.676 11.255 0.056 10
+shot|47|pov|POV|on|s 3
+sequence|Test|41 39 40 47 43 42 47 44 45 46
+active|Test
+)",
+        // Map_B4.txt
+        R"(version 2
+shot|42|fixed|Fixed 3|on|s 5|41.504 99.316 7.141|178.616 2.788
+shot|43|orbit|Orbit 2|on|s 5|35.944 111.340 2.141|13.247 5.000 -65.184 6
+shot|39|fixed|Fixed 1|on|s 5|62.657 129.065 26.576|-224.657 -30.744
+shot|40|fixed|Fixed 2|on|s 5|41.471 149.846 24.108|-43.334 -21.625
+shot|41|orbit|Orbit 1|on|s 5|51.696 139.618 20.295|14.926 11.343 90.893 6
+)",
+        // Map_B6.txt
+        R"(version 2
+shot|39|follow|Follow 1|on|hold|world 0.000 89.500 40.000 0.000 0.000 0.000 0.300 0.300|agent|none
+)",
+        // Map_M.1.txt
+        R"(version 2
+shot|41|follow|Follow 1|on|s 60|world 0.000 89.500 8.000 0.000 0.000 0.000 0.300 0.300|own_stand|enemy_stand
+)",
+        // default.txt
+        R"(version 2
+shot|14|fixed|Top-Down|on|s 5|46.562 139.685 33.035|89.769 -89.000
+shot|17|fixed|Two flags, one side 1|on|s 5|51.458 144.777 20.414|-134.687 8.689
+shot|38|fixed|Two flags, one side 2|on|s 5|42.005 135.297 20.480|-314.452 8.116
+shot|32|fixed|Two flags, both sides 1|on|s 5|51.510 135.737 20.482|-220.804 6.321
+shot|33|fixed|Two flags, both sides 2|on|s 5|41.569 144.127 20.450|-41.039 5.748
+shot|22|orbit|Orbit|on|s 5|46.575 139.860 20.288|3.481 10.595 -0.089 10
+shot|29|pov|POV|on|s 3
+sequence|Test|14 17 38 32 33 22 29
+sequence|asd|
+)",
+    } };
+
+    for (const std::string_view text : k_Files)
+    {
+        const auto parsed{ ParseDirectorFile(text) };
+        EXPECT_EQ(parsed.Skipped, 0u) << text;
+        EXPECT_EQ(parsed.DroppedIds, 0u) << text;
+        for (const Shot& shot : parsed.File.Shots) EXPECT_TRUE(shot.Mark == ShotMark{});
+
+        std::string written{};
+        for (const auto line : std::views::split(FormatDirectorFile(parsed.File), '\n'))
+        {
+            const std::string_view view{ line.begin(), line.end() };
+            if (!view.empty() && !view.starts_with('#')) written += std::format("{}\n", view);
+        }
+        EXPECT_EQ(written, text);
+    }
+}
+
+TEST(DirectorTests, TheMarksGoAroundTheFileAndInvalidOnesAreCounted)
+{
+    DirectorFile file{ FileOf({ FixedShot("a", Seconds(5.0f), Vec3{}), OrbitShot(Vec3{}, 5.0f, 2.0f, 0.0f, 90.0f), PovShot("c"), OrbitShot(Vec3{}, 1.0f, 2.0f, 0.0f, 9.0f) }) };
+    file.Shots[0].Mark = ShotMark{ .StartSeconds = 270691.0 / 3.0, .Speed = 0.3f, .IsRealTime = false };
+    file.Shots[1].Mark = ShotMark{ .StartSeconds = 0.0, .Speed = 0.0f, .IsRealClock = true };
+    file.Shots[3].Mark = ShotMark{ .IsRealClock = true };
+
+    const std::string text{ FormatDirectorFile(file) };
+    EXPECT_TRUE(text.contains("\nghost|2|turn|0|0|realtime|real\n"));
+    EXPECT_TRUE(text.contains("\nghost|4|turn|-|1|realtime|real\n"));
+    EXPECT_FALSE(text.contains("\nghost|3|"));
+
+    const auto back{ ParseDirectorFile(text) };
+    EXPECT_EQ(back.Skipped, 0u);
+    ASSERT_EQ(back.File.Shots.size(), 4u);
+    for (std::size_t i{ 0 }; i < 4; ++i) EXPECT_TRUE(back.File.Shots[i].Mark == file.Shots[i].Mark) << i;
+
+    // A mark may come before its shot. The bad ones leave their shot with none.
+    const auto parsed{ ParseDirectorFile("version 2\nghost|1|turn|2.5|1|together|theater\nshot|1|fixed|a|on|s 5|1 2 3|0 0\nshot|2|fixed|b|on|s 5|1 2 3|0 0\n"
+        "ghost|1|turn|9|1|together|theater\nghost|7|turn|2|1|together|theater\nghost|2|turn|2|0|together|theater\nghost|2|turn|2|1|together|real\n"
+        "ghost|2|turn|-2|1|together|theater\nghost|2|turn|nan|1|together|theater\nghost|2|turn|x|1|together|theater\nghost|2|turn||1|together|theater\n"
+        "ghost|2|turn|2|99|together|theater\nghost|2|cast Bob|2|1|together|theater\nghost|2|turn|2|1|later|theater\nghost|2|turn|2|1|together\nghost") };
+    EXPECT_EQ(parsed.Skipped, 13u);
+    ASSERT_EQ(parsed.File.Shots.size(), 2u);
+    EXPECT_TRUE(parsed.File.Shots[0].Mark == (ShotMark{ .StartSeconds = 2.5, .IsRealTime = false }));
+    EXPECT_TRUE(parsed.File.Shots[1].Mark == ShotMark{});
+}
+
+TEST(DirectorTests, TheFirstSaveOverAFileWithoutMarksKeepsItAsItWasOnce)
+{
+    TempFolder folder{};
+    const std::string directory{ folder.Path.string() };
+    const std::filesystem::path path{ folder.Path / "Director" / "Old.txt" };
+    const std::filesystem::path backup{ folder.Path / "Director" / "Old.txt.v2.bak" };
+    const std::string old{ "version 2\r\n# by hand\r\nshot|3|fixed|a|on|s 5|1 2 3|0 0\r\n" };
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream{ path, std::ios::binary } << old;
+
+    const auto rename{ [](DirectorStore& store, std::string name)
+    {
+        store.Edit([&name](DirectorFile& file) {
+            file.Shots.at(0).Name = name;
+            return true;
+        });
+    } };
+
+    // A load writes nothing.
+    Rig rig{};
+    rig.Store.SetMapName("Old");
+    rig.Service.Persist(directory);
+    rig.Service.Persist(directory);
+    EXPECT_FALSE(std::filesystem::exists(backup));
+    EXPECT_EQ(ReadAll(path), old);
+
+    // The first edit does, any of them, and the next ones leave the copy alone, also in another session.
+    rename(rig.Store, "b");
+    rig.Service.Persist(directory);
+    EXPECT_EQ(ReadAll(backup), old);
+    EXPECT_TRUE(ReadAll(path).contains("|b|"));
+    rename(rig.Store, "c");
+    rig.Service.Persist(directory);
+
+    Rig next{};
+    next.Store.SetMapName("Old");
+    next.Service.Persist(directory);
+    rename(next.Store, "d");
+    next.Service.Persist(directory);
+    EXPECT_EQ(ReadAll(backup), old);
+    EXPECT_TRUE(ReadAll(path).contains("|d|"));
+
+    // A file of this Artemis from the start has nothing to keep.
+    next.Store.SetMapName("New");
+    next.Service.Persist(directory);
+    next.Store.Edit([](DirectorFile& file) {
+        AddShot(file, FixedShot("a", Seconds(5.0f), Vec3{}));
+        return true;
+    });
+    next.Service.Persist(directory);
+    EXPECT_TRUE(std::filesystem::exists(folder.Path / "Director" / "New.txt"));
+    EXPECT_FALSE(std::filesystem::exists(folder.Path / "Director" / "New.txt.v2.bak"));
+}
+
 TEST(DirectorTests, TheMarkTakesOnlyWhatTheTheaterAndTheKindOfShotCanDo)
 {
     EXPECT_TRUE(IsMarkValid(ShotKind::Fixed, ShotMark{}));
