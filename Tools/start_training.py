@@ -63,6 +63,7 @@ def Parser():
     parser.add_argument("--plateau-updates", type=int, help="passed to train_stage0 (0 = off: runs that rotate maps, DA0391)")
     parser.add_argument("--stuck-seconds", type=float, help="passed to train_stage0: cuts a round whose agents are all stuck this long (DA0497)")
     parser.add_argument("--memory", type=int, help="passed to train_stage0: size of the memory of the policy (0 = without)")
+    # The values of ADV_NORMS (artemis.train.ppo), repeated here so that starting a run does not load torch.
     parser.add_argument("--adv-norm", choices=("minibatch", "batch"), help="passed to train_stage0: what the advantages are normalized over")
     parser.add_argument("--gamma", type=float, help="passed to train_stage0: discount per decision")
     parser.add_argument("--start-timeout", type=float, default=300.0, help="seconds to wait for the first match to be Running")

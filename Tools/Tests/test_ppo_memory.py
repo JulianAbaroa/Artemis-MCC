@@ -100,8 +100,8 @@ def test_a_policy_with_memory_started_from_one_without_answers_exactly_the_same(
     obs = torch.randn(50, OBS)
     # The new entries of the obs and the memory say anything: neither is heard yet.
     features, state = new.features(torch.cat([obs, torch.randn(50, 2)], dim=1), torch.randn(50, 8))
-    assert torch.equal(new.actor(features), old.actor(old.body(obs))) and torch.equal(new.critic(features).squeeze(-1), old.value(obs))
-    assert torch.equal(new.best(features), old.greedy(obs)) and state.shape == (50, 8)
+    assert torch.equal(new.actor(features), old.actor(old.body(obs))) and torch.equal(new.critic(features), old.critic(old.body(obs)))
+    assert torch.equal(new.best(features), old.best(old.body(obs))) and state.shape == (50, 8)
 
 
 def test_the_silent_memory_starts_to_learn_from_the_first_update():
@@ -131,6 +131,43 @@ def UpdateBeforeTheMemory(ppo, batch):
             loss.backward()
             torch.nn.utils.clip_grad_norm_(ppo.policy.parameters(), c.max_grad_norm)
             ppo.optimizer.step()
+
+
+def test_without_memory_the_actions_and_values_are_the_ones_of_the_two_layers_and_the_heads():
+    ppo = Make()
+    torch.manual_seed(5)
+    batch = ppo.collect()
+    torch.manual_seed(5)
+    for i in range(0, 80, 2):
+        # As it was sampled before the memory existed: one draw per branch, in order, for the two agents of the decision.
+        with torch.no_grad():
+            hidden = ppo.policy.body(torch.as_tensor(batch["obs"][i:i + 2]))
+            dists = [torch.distributions.Categorical(logits=l) for l in torch.split(ppo.policy.actor(hidden), NVEC, dim=-1)]
+            actions = torch.stack([d.sample() for d in dists], dim=-1)
+            log_prob = torch.stack([d.log_prob(a) for d, a in zip(dists, actions.unbind(-1))], dim=-1).sum(-1)
+            values = ppo.policy.critic(hidden).squeeze(-1)
+        assert np.array_equal(batch["actions"][i:i + 2], actions.numpy()) and batch["log_prob"][i:i + 2].tolist() == log_prob.tolist()
+        assert batch["values"][i:i + 2].tolist() == values.tolist()
+
+
+def test_a_cut_by_another_match_is_worth_the_state_just_played_which_the_memory_does_not_see_twice():
+    class MatchCutEnv(RoundsEnv):
+        def step(self, actions):
+            last = self.last
+            obs, rewards, terminated, truncated, infos = super().step(actions)
+            if truncated[1]:
+                # CtfEnv._cut_by_new_match: no reward and the observations that were already played.
+                return last, {h: 0.0 for h in last}, terminated, truncated, {h: {"events": [], "new_match": True} for h in last}
+            return obs, rewards, terminated, truncated, infos
+
+        def _observe(self):
+            self.last = super()._observe()
+            return self.last
+    ppo = Make(memory=8)
+    ppo.env = MatchCutEnv()
+    batch = ppo.collect()
+    cut = RowsOfRounds(batch)[1][-1]
+    assert batch["rewards"][cut] == pytest.approx(ppo.config.gamma * batch["values"][cut], abs=1e-6) and abs(batch["values"][cut]) > 1e-3
 
 
 def test_without_the_options_the_network_and_the_update_are_the_ones_from_before():

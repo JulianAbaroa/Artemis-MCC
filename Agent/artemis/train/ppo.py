@@ -55,7 +55,7 @@ def MemoryOf(state):
 
 class Policy(nn.Module):
     """body -> (GRU, added to the body) -> actor and critic. features() goes through the body and the memory; choose(), critic and best() answer from
-    the features. act(), value() and greedy() do both in one call, for a policy without memory."""
+    the features. act() does both in one call, for a policy without memory."""
 
     def __init__(self, obs_size, nvec, hidden, memory=0):
         super().__init__()
@@ -106,14 +106,8 @@ class Policy(nn.Module):
         logits = torch.split(self.actor(features), self.nvec, dim=-1)
         return torch.stack([l.argmax(dim=-1) for l in logits], dim=-1)
 
-    def value(self, obs):
-        return self.critic(self.features(obs)[0]).squeeze(-1)
-
     def act(self, obs, actions=None):
         return self.choose(self.features(obs)[0], actions)
-
-    def greedy(self, obs):
-        return self.best(self.features(obs)[0])
 
     def load_compatible(self, state):
         """Loads the weights of an earlier policy (DA0388). A bigger observation than the checkpoint's (the new columns are added at the END
@@ -237,7 +231,9 @@ class Ppo:
                 reward = rewards[h]
                 if truncated[h] and not terminated[h]:
                     # Time cut: bootstrap with the value of the state the episode was cut in.
-                    reward += c.gamma * self._value_after(h, next_obs[h])
+                    # At a cut by another match that state is the one just played (CtfEnv._cut_by_new_match): the memory has already seen it.
+                    is_played = c.memory and infos[h].get("new_match")
+                    reward += c.gamma * (float(values[i]) if is_played else self._value_after(h, next_obs[h]))
                 per_agent.setdefault(h, []).append(len(rows["obs"]))
                 rows["obs"].append(obs[i].numpy())
                 rows["actions"].append(actions[i].numpy())
@@ -319,8 +315,8 @@ class Ppo:
 
     def _minibatches(self, size, sequences):
         """One epoch: yields (rows, sequences of those rows). Without memory the rows are loose steps in random order and there are no sequences.
-        With it, whole sequences in random order, config.minibatch steps when they are full; the ones left over are shared out, so that
-        no minibatch ends up with a few steps."""
+        With it, whole sequences in random order: as many as make config.minibatch steps when they are full, and the ones left over are shared
+        out. Rounds shorter than a sequence give more minibatches with fewer steps."""
         c = self.config
         if not c.memory:
             order = torch.randperm(size)

@@ -1490,7 +1490,7 @@ def test_ppo_closes_the_rows_of_the_old_handles_at_a_change_of_match_and_gae_doe
     # The advantage of the cut row is its own delta (nothing after it is mixed in) and the first rows of the new match do not see the old ones.
     values, rewards = batch["values"], batch["rewards"]
     assert batch["advantages"][2] == pytest.approx(rewards[2] - values[2])
-    last = float(ppo.policy.value(torch.as_tensor(ppo.observations[P1])[None])[0].detach())
+    last = float(ppo.policy.act(torch.as_tensor(ppo.observations[P1])[None])[3][0].detach())
     delta = rewards[4] + config.gamma * last - values[4]
     assert batch["advantages"][4] == pytest.approx(delta, abs=1e-5)
 
@@ -1547,7 +1547,7 @@ def test_policy_greedy_is_the_argmax_of_each_branch_and_act_is_unchanged(ctf):
         policy.body = torch.nn.Identity()
         policy.actor = torch.nn.Identity()
     logits = torch.tensor([[0.1, 2.0, -1.0, 5.0, 1.0], [9.0, 0.0, 0.0, 0.0, 0.5]])
-    assert policy.greedy(logits).tolist() == [[1, 0], [0, 1]]
+    assert policy.best(policy.features(logits)[0]).tolist() == [[1, 0], [0, 1]]
     actions, log_prob, entropy, _ = ppo_module.Policy(4, [3, 2], 8).act(torch.zeros(5, 4))
     assert actions.shape == (5, 2) and log_prob.shape == (5,) and entropy.shape == (5,)
 
@@ -1563,8 +1563,8 @@ def test_a_policy_started_from_a_shorter_observation_answers_the_old_obs_the_sam
     obs = torch.randn(6, 5)
     for extra in (torch.zeros(6, 3), torch.randn(6, 3) * 100.0):
         longer = torch.cat([obs, extra], dim=1)
-        assert torch.equal(new.value(longer), old.value(obs))
-        assert torch.equal(new.greedy(longer), old.greedy(obs))
+        assert torch.equal(new.act(longer)[3], old.act(obs)[3])
+        assert torch.equal(new.best(new.features(longer)[0]), old.best(old.features(obs)[0]))
         assert torch.equal(new.actor(new.body(longer)), old.actor(old.body(obs)))
     # The same size is a plain load.
     same = ppo_module.Policy(5, nvec, 16)
@@ -2022,7 +2022,7 @@ def test_init_from_v1_gives_the_same_output_whatever_the_new_columns_say_when_th
     first = torch.rand(4, 61)
     tail = torch.rand(4, ctf.TAIL_SIZE) * 5.0
     with torch.no_grad():
-        assert torch.equal(old.value(first), new.value(torch.cat((first, tail), dim=1)))
+        assert torch.equal(old.act(first)[3], new.act(torch.cat((first, tail), dim=1))[3])
         assert torch.equal(old.body(first), new.body(torch.cat((first, tail), dim=1)))
 
 
