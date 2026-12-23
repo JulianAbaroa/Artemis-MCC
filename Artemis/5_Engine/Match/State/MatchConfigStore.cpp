@@ -83,14 +83,14 @@ namespace Engine::Match::State
         return m_IsLaunchRequested.load();
     }
 
-    auto MatchConfigStore::SetLaunchRequested(bool value) -> void
+    auto MatchConfigStore::SetLaunchRequested(bool value) -> steady_clock::time_point
     {
-        if (value)
-        {
-            std::lock_guard<std::mutex> lock{ m_Mutex };
-            m_LaunchRequestTime = steady_clock::now();
-        }
+        std::lock_guard<std::mutex> lock{ m_Mutex };
+
+        // note: Two requests never share a time, so the time of one names it.
+        if (value) m_LaunchRequestTime = (std::max)(steady_clock::now(), m_LaunchRequestTime + steady_clock::duration{ 1 });
         m_IsLaunchRequested.store(value);
+        return m_LaunchRequestTime;
     }
 
     auto MatchConfigStore::GetLaunchRequestTime() const -> steady_clock::time_point
@@ -102,6 +102,12 @@ namespace Engine::Match::State
     auto MatchConfigStore::TakeLaunchRequest() -> bool
     {
         return m_IsLaunchRequested.exchange(false);
+    }
+
+    auto MatchConfigStore::TakeLaunchRequest(steady_clock::time_point requestTime) -> bool
+    {
+        std::lock_guard<std::mutex> lock{ m_Mutex };
+        return m_LaunchRequestTime == requestTime && m_IsLaunchRequested.exchange(false);
     }
 
     auto MatchConfigStore::GetLastLaunch() const -> std::string

@@ -100,9 +100,12 @@ export namespace DevTools::Workbench::Theater::System
         // Starts a Play on the match that started, when Start when game engine starts asks for it (ShouldStartWithEngine).
         auto StartWithEngine(std::uint64_t engineStarts, bool isMatchRunning) -> void;
 
-        // Ends a Play: unloads the runs and stops drawing the ghosts. The templates and the saved datums stay for the next Play.
+        // Ends a Play: unloads the runs, stops drawing the ghosts and withdraws its launch if MCC did not take it yet. The templates and the saved datums stay for the next Play.
         // param handledStart: The engine start Start when game engine starts leaves alone from now on: the match of the Play, or the one that runs.
         auto Stop(std::uint64_t handledStart) -> void;
+
+        // Withdraws the launch of a Play if MCC did not take it yet. The launches of the bench and of the Simulation tab are left alone.
+        auto WithdrawLaunch(const TheaterPlay& play) -> void;
 
         // Hides the bot of the launch of a Play once the ghost bipeds have a template, and shows it again when one lacks it or the Play ends (DA0436).
         auto UpdateBotHide(const TheaterPlay& play) -> void;

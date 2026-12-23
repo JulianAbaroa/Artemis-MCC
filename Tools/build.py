@@ -26,6 +26,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WATCH = os.path.join(ROOT, "build", "watch")
 DIAGNOSTIC = re.compile(r"^(?P<origin>.+?)(?:\((?P<line>\d+)(?:,(?P<col>\d+))?\))?\s*:\s*(?P<kind>fatal error|error|warning)\s+"
                         r"(?P<code>[A-Z]+\d+)\s*:\s*(?P<message>.*?)(?:\s*\[[^\]]*\])?\s*$")
+CHECKOUT = re.compile(r"^.*?/artemis-mcc/(?:artemis-mcc/[^/]+/)?", re.I)
 
 
 def ReadJson(name):
@@ -37,13 +38,14 @@ def ReadJson(name):
 
 
 def Relative(origin):
+    """Path inside this checkout. Outside ROOT (the device shell mounts the repo elsewhere) the root is the Artemis-MCC folder, or the
+    worktree when the path goes through Artemis-MCC/Artemis-MCC/<worktree>/."""
     path = origin.strip().replace("\\", "/")
     root = ROOT.replace("\\", "/")
-    index = path.lower().find("/artemis-mcc/")
-    if index >= 0:
-        path = path[index + len("/artemis-mcc/"):]
-    elif path.lower().startswith(root.lower() + "/"):
+    if path.lower().startswith(root.lower() + "/"):
         path = path[len(root) + 1:]
+    else:
+        path = CHECKOUT.sub("", path, count=1)
     return path[len("Artemis/"):] if path.startswith("Artemis/") else path
 
 

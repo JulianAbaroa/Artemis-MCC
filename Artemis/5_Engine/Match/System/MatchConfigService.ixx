@@ -87,11 +87,15 @@ export namespace Engine::Match::System
         auto ArmRecord(std::string_view name) -> bool;
 
         // Asks the lifecycle hook to launch the match of the custom games lobby on the next frame of MCC (DA0124).
+        // return: The time of the request, which names it for CancelLaunch.
         // note: Without a pending configuration, the match of the lobby starts unchanged.
-        auto RequestLaunch() -> void;
+        auto RequestLaunch() -> std::chrono::steady_clock::time_point;
 
         // Withdraws the launch request if the lifecycle hook did not take it yet.
         auto CancelLaunch() -> void;
+
+        // Withdraws the launch request only if it is the one RequestLaunch gave that time, so nobody withdraws the launch of another (the bench, the user).
+        auto CancelLaunch(std::chrono::steady_clock::time_point requestTime) -> void;
 
         // Disarms the record of the next engine start.
         auto CancelRecord() -> void;

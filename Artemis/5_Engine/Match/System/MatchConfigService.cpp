@@ -366,11 +366,12 @@ namespace Engine::Match::System
         return true;
     }
 
-    auto MatchConfigService::RequestLaunch() -> void
+    auto MatchConfigService::RequestLaunch() -> std::chrono::steady_clock::time_point
     {
-        m_MatchConfigStore.SetLaunchRequested(true);
+        const auto requestTime{ m_MatchConfigStore.SetLaunchRequested(true) };
 
         m_Log.Message("[MatchConfigService] INFO: Launch of the lobby requested.");
+        return requestTime;
     }
 
     auto MatchConfigService::CancelLaunch() -> void
@@ -378,6 +379,13 @@ namespace Engine::Match::System
         if (!m_MatchConfigStore.TakeLaunchRequest()) return;
 
         m_Log.Message("[MatchConfigService] INFO: Launch of the lobby withdrawn.");
+    }
+
+    auto MatchConfigService::CancelLaunch(std::chrono::steady_clock::time_point requestTime) -> void
+    {
+        if (!m_MatchConfigStore.TakeLaunchRequest(requestTime)) return;
+
+        m_Log.Message("[MatchConfigService] INFO: Launch of the lobby withdrawn by the one that asked for it.");
     }
 
     auto MatchConfigService::CancelRecord() -> void

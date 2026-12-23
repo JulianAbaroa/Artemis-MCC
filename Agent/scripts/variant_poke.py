@@ -13,6 +13,8 @@ then V = *(tls+0x48) + 0x14E8 (A19_Traits.txt sec. 3) and the players at *(*(tls
                                              anywhere in the writable memory of MCC (finds the lobby copy, Q97 b)
     variant_poke.py tick                     Match and the traits of the players from the Tick of Artemis (bridge), Q97 f
     variant_poke.py peek ADDR [N] | poke ADDR B0 [B1 ...]   raw bytes at an absolute address (hex)
+
+Every command, here and in mvar_poke, net_probe and pov_probe, takes --pid N (or the variable ARTEMIS_MCC_PID): with several MCC open it is needed.
 """
 import ctypes
 import os
@@ -52,15 +54,45 @@ k32.OpenProcess.restype = wt.HANDLE
 k32.OpenThread.restype = wt.HANDLE
 k32.CreateToolhelp32Snapshot.restype = wt.HANDLE
 
-def find_pid():
+def mcc_pids():
     snap = k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
     e = PROCESSENTRY32W(); e.dwSize = ctypes.sizeof(e)
-    ok = k32.Process32FirstW(snap, ctypes.byref(e)); pid = None
+    ok = k32.Process32FirstW(snap, ctypes.byref(e)); pids = []
     while ok:
-        if e.szExeFile.lower().startswith("mcc-win64"): pid = e.th32ProcessID
+        if e.szExeFile.lower().startswith("mcc-win64"): pids.append(e.th32ProcessID)
         ok = k32.Process32NextW(snap, ctypes.byref(e))
     k32.CloseHandle(snap)
-    return pid
+    return sorted(pids)
+
+def take_pid(argv):
+    """argv without its --pid N (or --pid=N), which goes to ARTEMIS_MCC_PID: find_pid and the bridge (select_region) both follow it."""
+    rest, given = [], None
+    items = iter(argv)
+    for item in items:
+        if item == "--pid": given = next(items, "")
+        elif item.startswith("--pid="): given = item[len("--pid="):]
+        else: rest.append(item); continue
+        if not (given.isascii() and given.isdigit()): raise SystemExit(f"--pid needs a number, not {given!r}")
+    if given is not None: os.environ["ARTEMIS_MCC_PID"] = given
+    return rest
+
+def find_pid(pid=None):
+    """Pid of the MCC to read and write: the argument, else ARTEMIS_MCC_PID (--pid), else the only one running. Exits instead of guessing: these
+    scripts write the memory of the game. The rule of artemis.bridge.select_region, repeated because these scripts are copied without Artemis."""
+    pids = mcc_pids()
+    if pid is None:
+        text = os.environ.get("ARTEMIS_MCC_PID", "")
+        if text:
+            try: pid = int(text)
+            except ValueError: raise SystemExit(f"ARTEMIS_MCC_PID is not a number: {text!r}") from None
+    if pid == 0: raise SystemExit("the MCC of the game watcher is not running (ARTEMIS_MCC_PID is 0)")
+    if pid is not None:
+        running = ", ".join(map(str, pids)) or "none"
+        if pid not in pids: raise SystemExit(f"pid {pid} (--pid or ARTEMIS_MCC_PID) is not a running MCC (running: {running})")
+        return pid
+    if not pids: raise SystemExit("MCC not running")
+    if len(pids) > 1: raise SystemExit(f"several MCC running (pids {', '.join(map(str, pids))}): use --pid")
+    return pids[0]
 
 class Proc:
     def __init__(self, pid):
@@ -128,10 +160,8 @@ def thread_contexts(p, idx):
     k32.CloseHandle(snap)
     return out
 
-def resolve():
-    pid = find_pid()
-    if not pid: raise SystemExit("MCC not running")
-    p = Proc(pid); idx = tls_index(p)
+def resolve(pid=None):
+    p = Proc(find_pid(pid)); idx = tls_index(p)
     for tid, tls in thread_contexts(p, idx):
         try:
             gg = p.u64(tls + 0x48)
@@ -264,8 +294,10 @@ def scan(p, sig_v, V):
 def tick():
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
     import numpy as np
-    from artemis.bridge import Bridge, discover
-    b = Bridge(int(discover()[0]["pid"])); t = b.wait_tick(3.0)
+    from artemis.bridge import Bridge, BridgeError, select_region
+    try: b = Bridge(select_region())
+    except BridgeError as error: sys.exit(f"FAIL {error}")
+    t = b.wait_tick(3.0)
     if t is None: raise SystemExit("no tick")
     m = t.match
     print("match " + " ".join(f"{k}={m[k] if k != 'PowerupDurationTicks' else list(m[k])}" for k in m.dtype.names
@@ -280,7 +312,7 @@ def main(a):
     if cmd == "tick": return tick()
     if cmd in ("scan", "peek", "poke", "diff") and (cmd != "scan" or len(a) > 1):
         if cmd == "diff": return diff(a[1], a[2])
-        p = Proc(find_pid() or sys.exit("MCC not running"))
+        p = Proc(find_pid())
         if cmd == "scan": return scan(p, load(a[1], "v"), None)
         addr = int(a[1], 16)
         if cmd == "peek": print(f"{addr:#x}: {p.read(addr, int(a[2]) if len(a) > 2 else 16).hex(' ')}"); return
@@ -307,4 +339,4 @@ def main(a):
     else: print(__doc__)
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    main(take_pid(sys.argv[1:]))

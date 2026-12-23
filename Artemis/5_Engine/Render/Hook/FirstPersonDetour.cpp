@@ -16,7 +16,6 @@ namespace
     using Engine::Render::Type::k_DisableGrace;
     using Engine::Render::Type::k_IdleTimeout;
 
-    using Engine::Base::Memory::Type::ObserverCamera::k_OverrideMaxAge;
     using Engine::Base::Memory::Type::Signature::k_FirstPersonDepthPassPrologue;
     using Engine::Base::Memory::Type::Signature::k_FirstPersonDepthPassRva;
     using Engine::Base::Memory::Type::Signature::k_FirstPersonModelPrologue;
@@ -53,7 +52,7 @@ namespace Engine::Render::Hook
 
     auto FirstPersonDetour::IsDriveActive() const -> bool
     {
-        return m_OverrideStore.Read(k_OverrideMaxAge).has_value();
+        return m_OverrideStore.Read().has_value();
     }
 
     // note: The scope spans the call of the original, so WaitForIdle also covers the threads inside the trampoline.

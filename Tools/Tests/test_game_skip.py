@@ -1,10 +1,14 @@
 """
 test_game_skip.py
 Tests of "game.py skip" (REC.2) and "game.py cancel" (BC.1): the file it writes for the bench (skip.txt, "<scenario id> <match number>") from a fake state.json, the
-default match (the Running one), the FAIL cases, and the wait for the bench to move on.
+default match (the Running one), the FAIL cases, and the wait for the bench to move on. Also that the game.py of two checkouts (two
+build\\game folders) do not mix, and that status names the MCC of its watcher (O.1).
 """
 import importlib.util
+import json
 import os
+import sys
+from datetime import datetime, timezone
 
 import pytest
 
@@ -151,3 +155,46 @@ def test_print_report_of_a_cancelled_scenario_is_one_line_and_not_a_failure(caps
     assert game.PrintReport(report) == 0
     out = capsys.readouterr().out
     assert out.count("cancelled:") == 1 and "FAIL" not in out
+
+
+def Checkout(folder, name, mcc_dir):
+    """A build\\game with a live watcher and bench and one report, all named after the checkout."""
+    now = datetime.now(timezone.utc).isoformat()
+    watcher = {"heartbeat": now, "mccRunning": False}
+    if mcc_dir:
+        watcher["mccDir"] = mcc_dir
+    (folder / "report").mkdir(parents=True)
+    (folder / "watcher.json").write_text(json.dumps(watcher), encoding="utf-8-sig")
+    (folder / "state.json").write_text(json.dumps({"heartbeat": now, "scenario": "running-" + name}), encoding="utf-8")
+    (folder / "report" / f"report-{name}.json").write_text(json.dumps({"of": name}), encoding="utf-8")
+    return folder
+
+
+def test_two_checkouts_do_not_mix(monkeypatch, tmp_path, capsys):
+    folders = {name: Checkout(tmp_path / name, name, f"C:\\{name}\\Win64") for name in ("one", "two")}
+    scenario = tmp_path / "scenario.json"
+    scenario.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(game, "Compile", lambda *_: ("text", 1))
+    printed = []
+    monkeypatch.setattr(game, "PrintReport", lambda report: printed.append(report["of"]) or 0)
+    monkeypatch.setattr(sys, "argv", ["game.py", "report"])
+    queued = {}
+    for name, other in (("one", "two"), ("two", "one")):
+        monkeypatch.setattr(game, "GAME", str(folders[name]))
+        assert game.Status() == 0
+        out = capsys.readouterr().out
+        assert f"mccDir: C:\\{name}\\Win64" in out and "running-" + name in out
+        assert "running-" + other not in out and f"C:\\{other}" not in out
+        assert game.Run(str(scenario), False, 0) == 0
+        queued[name] = capsys.readouterr().out.split()[1]
+        assert game.Main() == 0
+    assert printed == ["one", "two"]
+    for name, folder in folders.items():
+        assert os.listdir(folder / "inbox") == [queued[name] + ".txt"]
+
+
+def test_status_of_a_watcher_without_mcc_dir(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(game, "GAME", str(Checkout(tmp_path / "old", "old", None)))
+    assert game.Status() == 0
+    out = capsys.readouterr().out
+    assert "watcher: ok" in out and "mccDir" not in out

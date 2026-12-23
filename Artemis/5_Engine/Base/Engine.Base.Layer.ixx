@@ -48,9 +48,11 @@ export namespace Engine::Base
         using AOBService = Engine::Base::Memory::System::AOBService;
         using MemoryReaderService = Engine::Base::Memory::System::MemoryReaderService;
         using GameCameraService = Engine::Base::Memory::System::GameCameraService;
+        using PresentBeatStore = Engine::Base::Memory::State::PresentBeatStore;
         using CameraOverrideStore = Engine::Base::Memory::State::CameraOverrideStore;
         using OwnCameraStore = Engine::Base::Memory::State::OwnCameraStore;
         using OwnCameraService = Engine::Base::Memory::System::OwnCameraService;
+        using RequestWatchService = Engine::Base::Memory::System::RequestWatchService;
         using LocalSpawnStore = Engine::Base::Memory::State::LocalSpawnStore;
         using ObserverCameraDetour = Engine::Base::Memory::Hook::ObserverCameraDetour;
         using PlayerSpawnDetour = Engine::Base::Memory::Hook::PlayerSpawnDetour;
@@ -87,6 +89,7 @@ export namespace Engine::Base
             m_MatchSetupService(service.m_Log, m_LifecycleStore, m_MatchSetupStore, m_PresetService, m_MapVariantService),
             m_PovService(service.m_Log, m_AOBService, m_PovRequestStore, m_PovStatusStore),
             m_OwnCameraService(service.m_Log, m_AOBService, m_MemoryReaderService, m_OwnCameraStore),
+            m_RequestWatchService(service.m_Log, m_PresentBeatStore, m_OwnCameraStore.GetLife(), m_PovRequestStore.GetLife(), m_CameraOverrideStore.GetLife()),
             m_AnnouncerService(service.m_Log, m_AOBService, m_LifecycleStore, m_AnnouncerStore),
             m_PuppetService(service.m_Log, m_AOBService, m_LifecycleStore, m_PuppetRequestStore),
             m_EngineInitializeDetour(service.m_Log, m_AOBService, m_LifecycleStore, m_LifecycleService),
@@ -113,10 +116,11 @@ export namespace Engine::Base
         PresetStore m_PresetStore{};
         MapVariantStore m_MapVariantStore{};
         MatchSetupStore m_MatchSetupStore{};
-        CameraOverrideStore m_CameraOverrideStore{};
+        PresentBeatStore m_PresentBeatStore{};
+        CameraOverrideStore m_CameraOverrideStore{ m_PresentBeatStore };
         LocalSpawnStore m_LocalSpawnStore{};
-        OwnCameraStore m_OwnCameraStore{};
-        PovRequestStore m_PovRequestStore{};
+        OwnCameraStore m_OwnCameraStore{ m_PresentBeatStore };
+        PovRequestStore m_PovRequestStore{ m_PresentBeatStore };
         PovStatusStore m_PovStatusStore{};
         AnnouncerStore m_AnnouncerStore{};
         PuppetRequestStore m_PuppetRequestStore{};
@@ -133,6 +137,7 @@ export namespace Engine::Base
         MatchSetupService m_MatchSetupService;
         PovService m_PovService;
         OwnCameraService m_OwnCameraService;
+        RequestWatchService m_RequestWatchService;
         AnnouncerService m_AnnouncerService;
         PuppetService m_PuppetService;
 

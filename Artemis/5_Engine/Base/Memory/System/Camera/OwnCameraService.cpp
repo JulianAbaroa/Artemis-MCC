@@ -9,6 +9,8 @@ import std;
 
 namespace
 {
+    using std::chrono::steady_clock;
+
     using Engine::Base::Memory::System::MemoryReaderService;
     using Engine::Base::Memory::Type::OwnCamera::DebugSetFlyingFunction;
     using Engine::Base::Memory::Type::OwnCamera::DirectorSetModeFunction;
@@ -24,7 +26,6 @@ namespace
     using Engine::Base::Memory::Type::OwnCamera::k_DirectorTypeDebug;
     using Engine::Base::Memory::Type::OwnCamera::k_NoDirectorType;
     using Engine::Base::Memory::Type::OwnCamera::k_NotRead;
-    using Engine::Base::Memory::Type::OwnCamera::k_OwnCameraMaxAge;
     using Engine::Base::Memory::Type::OwnCamera::k_OwnCameraReleasePoll;
     using Engine::Base::Memory::Type::OwnCamera::k_ThreadContextDirectorOffset;
     using Engine::Base::Memory::Type::ObserverCamera::k_OverrideUser;
@@ -33,6 +34,7 @@ namespace
     using Engine::Base::Memory::Type::Signature::k_DirectorSetModePrologue;
     using Engine::Base::Memory::Type::Signature::k_DirectorSetModeRva;
     using Engine::Base::Memory::Type::Signature::k_OwnCameraWindow;
+    using Engine::Base::Memory::Type::Store::k_RequestLogPeriod;
 
     // return: The value at the address, or nothing when it cannot be read.
     template<typename T>
@@ -135,7 +137,7 @@ namespace Engine::Base::Memory::System
     auto OwnCameraService::ResetLocal() -> void
     {
         m_IsSetDone = false;
-        m_IsReclaimWarned = false;
+        m_NextReclaimLine = steady_clock::time_point{};
     }
 
     auto OwnCameraService::RestoreOriginal() -> void
@@ -174,10 +176,12 @@ namespace Engine::Base::Memory::System
             {
                 m_Store.CountReclaim();
 
-                if (!m_IsReclaimWarned)
+                const steady_clock::time_point now{ steady_clock::now() };
+                if (now >= m_NextReclaimLine)
                 {
-                    m_IsReclaimWarned = true;
-                    m_Log.Message("[OwnCameraService] WARNING: The game took the director back (type {}), the own camera sets it again.", *type);
+                    m_NextReclaimLine = now + k_RequestLogPeriod;
+                    m_Log.Message("[OwnCameraService] WARNING: The game took the director back (type {}), the own camera sets it again ({} times in the match).",
+                        *type, m_Store.GetStatus().Reclaims);
                 }
             }
 
@@ -215,8 +219,8 @@ namespace Engine::Base::Memory::System
     {
         if (m_IsResetPending.exchange(false)) this->ResetLocal();
 
-        // The request ages out (DA0379): a Viewer that stops asking turns the own camera off by itself.
-        const std::optional<OwnCameraMode> request{ m_IsReleased.load() ? std::nullopt : m_Store.Read(k_OwnCameraMaxAge) };
+        // The request ends by itself (DA0379): a Viewer that stops asking turns the own camera off, one that is slow does not.
+        const std::optional<OwnCameraMode> request{ m_IsReleased.load() ? std::nullopt : m_Store.Read() };
 
         // Nothing asked and nothing to give back: no engine memory is read.
         if (!request && m_Original.load() == k_NoDirectorType)

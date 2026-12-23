@@ -7,6 +7,7 @@ module;
 export module Engine.Render.System:RenderService;
 
 import Common.Log.System;
+import Engine.Base.Memory.State;
 import Engine.Render.Type;
 import Engine.Render.DrawCapture.State;
 import Engine.Render.State;
@@ -40,13 +41,14 @@ export namespace Engine::Render::System
         using SceneTargetSample = Engine::Render::Type::SceneTargetSample;
         using ShutdownCallback = Engine::Render::Type::ShutdownCallback;
 
+        using PresentBeatStore = Engine::Base::Memory::State::PresentBeatStore;
         using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
         using RenderStore = Engine::Render::State::RenderStore;
 
     public:
         // note: The frame and scene handlers run inside a DrawCaptureStore::OverlayScope (a thread local mark), so the draw capture does not take their draws (RE-G2a).
-        RenderService(Log& log, RenderStore& renderStore) :
-            m_Log(log), m_RenderStore(renderStore) {}
+        RenderService(Log& log, RenderStore& renderStore, PresentBeatStore& presentBeatStore) :
+            m_Log(log), m_RenderStore(renderStore), m_PresentBeatStore(presentBeatStore) {}
         ~RenderService() = default;
 
         RenderService(const RenderService&) = delete;
@@ -146,6 +148,7 @@ export namespace Engine::Render::System
     private:
         Log& m_Log;
         RenderStore& m_RenderStore;
+        PresentBeatStore& m_PresentBeatStore;
 
         std::vector<FrameHandler> m_OnInitialized{};
         std::vector<FrameHandler> m_OnFrame{};

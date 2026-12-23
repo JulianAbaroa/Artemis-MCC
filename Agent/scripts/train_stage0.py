@@ -18,7 +18,7 @@ import torch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from artemis.bridge import Bridge, discover  # noqa: E402
+from artemis.bridge import Bridge, BridgeError, select_region  # noqa: E402
 from artemis.env import PROFILES, CtfConfig, CtfEnv, MatchEnded  # noqa: E402
 from artemis.env.ctf import OBS_V2  # noqa: E402
 from artemis.train.plateau import PlateauReason  # noqa: E402
@@ -52,10 +52,12 @@ def Main():
     parser.add_argument("--plateau-pct", type=float, default=5.0)
     parser.add_argument("--idle-exit-seconds", type=float, default=CtfConfig.match_gap_timeout,
                         help="seconds without a running match (the bench scenario is over) before the training saves and ends")
+    parser.add_argument("--pid", type=int, help="pid of the MCC to use (default: ARTEMIS_MCC_PID, else the only open region)")
     args = parser.parse_args()
-    regions = discover()
-    if not regions:
-        print("FAIL no open region (is MCC running with Artemis?)")
+    try:
+        pid = select_region(args.pid)
+    except BridgeError as error:
+        print(f"FAIL {error}")
         return 2
     folder = os.path.join(RUNS, args.name)
     os.makedirs(folder, exist_ok=True)
@@ -69,7 +71,7 @@ def Main():
 
     Log(f"run {args.name}: {vars(args)}")
     setups = load_list(args.list, seed=args.seed) if args.list else None
-    with Bridge(int(regions[0]["pid"])) as bridge:
+    with Bridge(pid) as bridge:
         env = CtfEnv(bridge, CtfConfig(scale=args.scale, max_seconds=args.max_seconds, stuck_seconds=args.stuck_seconds,
                                           stuck_radius=args.stuck_radius, turn_limit=args.turn_limit,
                                           sparse=not args.no_sparse, profile=args.profile, obs_version=OBS_V2,

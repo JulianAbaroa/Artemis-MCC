@@ -8,6 +8,7 @@ namespace
     using Engine::Base::Memory::Type::OwnCamera::k_NotRead;
     using Engine::Base::Memory::Type::OwnCamera::OwnCameraMode;
     using Engine::Base::Memory::Type::OwnCamera::OwnCameraStatus;
+    using Engine::Base::Memory::Type::Store::RequestStamp;
 
     constexpr std::uint8_t k_RequestNone{ 0 };
     constexpr std::uint8_t k_RequestFly{ 1 };
@@ -25,23 +26,32 @@ namespace Engine::Base::Memory::State
     {
         const std::uint8_t request{ !isActive ? k_RequestNone : mode == OwnCameraMode::Fly ? k_RequestFly : k_RequestStatic };
 
+        const RequestStamp stamp{ m_Life.MakeStamp(NowNanoseconds()) };
+
         m_Request.store(request, std::memory_order_relaxed);
-        m_StampNanoseconds.store(NowNanoseconds(), std::memory_order_release);
-        m_ReaderStall.Reset();
+        m_StampFrame.store(stamp.Frame, std::memory_order_relaxed);
+        m_StampNanoseconds.store(stamp.Nanoseconds, std::memory_order_release);
+        m_Life.Renew(stamp);
     }
 
-    auto OwnCameraStore::Read(std::chrono::nanoseconds maxAge) const -> std::optional<OwnCameraMode>
+    auto OwnCameraStore::Read() const -> std::optional<OwnCameraMode>
     {
         const std::int64_t now{ NowNanoseconds() };
-        const std::int64_t stalled{ m_ReaderStall.Read(now) };
+        const std::int64_t stalled{ m_Life.BeginRead(now) };
 
-        const std::int64_t stamp{ m_StampNanoseconds.load(std::memory_order_acquire) };
+        // The time first: the request and the frame are at least as new as it.
+        const std::int64_t nanoseconds{ m_StampNanoseconds.load(std::memory_order_acquire) };
+        const RequestStamp stamp{ .Nanoseconds = nanoseconds, .Frame = m_StampFrame.load(std::memory_order_relaxed) };
         const std::uint8_t request{ m_Request.load(std::memory_order_relaxed) };
 
-        if (request == k_RequestNone) return std::nullopt;
-        if (now - stamp - stalled > maxAge.count()) return std::nullopt;
+        if (!m_Life.IsAlive(request != k_RequestNone, stamp, now, stalled)) return std::nullopt;
 
         return request == k_RequestFly ? OwnCameraMode::Fly : OwnCameraMode::Static;
+    }
+
+    auto OwnCameraStore::GetLife() -> RequestLifeStore&
+    {
+        return m_Life;
     }
 
     auto OwnCameraStore::SetApplied(bool isOn, std::uint32_t type, std::uint32_t mode) -> void

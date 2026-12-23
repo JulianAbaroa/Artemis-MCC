@@ -8,7 +8,8 @@ import std;
 export namespace DevTools::Viewer::Theater::State
 {
     // The theater of the Viewer (P6, Diseno/27): the requests of the panel (load, unload, seek), its switches, and the status and playback the player publishes.
-    // note: Thread-safe. The window thread asks, the render thread (Present) answers. One short mutex. Nothing is saved in the settings.
+    // note: Thread-safe. The panel asks (render thread, at Present), the thread of the player answers (OnFrame only asks HasLoadRequest). One short mutex. Nothing is
+    // saved in the settings.
     class TheaterStore
     {
     private:
@@ -28,6 +29,8 @@ export namespace DevTools::Viewer::Theater::State
         // Asks to load the runs of an index. A newer request replaces one that was not taken yet.
         auto RequestLoad(TheaterLoadRequest request) -> void;
         auto TakeLoadRequest() -> std::optional<TheaterLoadRequest>;
+        // return: Whether a load was asked and not taken yet.
+        auto HasLoadRequest() const -> bool;
 
         // Asks to forget what was loaded.
         auto RequestUnload() -> void;
@@ -45,7 +48,9 @@ export namespace DevTools::Viewer::Theater::State
         auto RequestMeasurementStop() -> void;
         auto TakeMeasurementStopRequest() -> bool;
 
-        auto SetControls(const TheaterControls& controls) -> void;
+        // Changes the switches in place under the mutex of the store. Change only the fields that were edited, so two threads never undo each other's.
+        // note: change must be short and may not call the store.
+        auto ChangeControls(const std::function<void(TheaterControls&)>& change) -> void;
 
         auto GetControls() const -> TheaterControls;
 

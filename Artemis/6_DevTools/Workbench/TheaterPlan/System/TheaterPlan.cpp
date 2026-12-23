@@ -22,6 +22,7 @@ namespace
     using Common::Engine::Type::k_NoHandle;
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
     using DevTools::Workbench::Theater::Type::k_RunningMatchConfig;
+    using DevTools::Workbench::Theater::Type::k_StartWaitSeconds;
 
     constexpr std::string_view k_IndexExtension{ ".gidx" };
 
@@ -92,6 +93,9 @@ namespace DevTools::Workbench::TheaterPlan::System
 
             if (facts.IsMatchRunning) return { .Action = facts.IsLeaveAsked ? TheaterAction::None : TheaterAction::Leave, .Step = TheaterStep::Leaving };
             if (facts.IsLaunchPending) return { .Step = TheaterStep::Launching };
+
+            // The lobby stays open while it counts down: another launch now would wait there and start a match by itself when this one ends.
+            if (facts.SecondsSinceStart && *facts.SecondsSinceStart < k_StartWaitSeconds) return { .Step = TheaterStep::Launching };
             if (!facts.IsLobbyOpen) return { .Step = TheaterStep::WaitingForLobby };
             if (facts.LaunchTries >= k_MaxLaunchTries) return { .Step = TheaterStep::Failed, .Failure = TheaterFailure::Launch };
 

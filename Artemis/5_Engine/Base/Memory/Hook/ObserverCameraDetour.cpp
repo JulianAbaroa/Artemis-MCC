@@ -31,7 +31,6 @@ namespace
     using Engine::Base::Memory::Type::ObserverCamera::k_ObserverWorkDistanceSize;
     using Engine::Base::Memory::Type::ObserverCamera::k_ObserverWorkFocus;
     using Engine::Base::Memory::Type::ObserverCamera::k_ObserverWorkFocusSize;
-    using Engine::Base::Memory::Type::ObserverCamera::k_OverrideMaxAge;
     using Engine::Base::Memory::Type::ObserverCamera::k_OverrideUser;
     using Engine::Base::Memory::Type::ObserverCamera::k_ThreadContextObserverGlobalsOffset;
 
@@ -162,8 +161,8 @@ namespace Engine::Base::Memory::Hook
             return;
         }
 
-        // A pose that is not valid, or older than k_OverrideMaxAge, is not written this frame.
-        const std::optional<CameraOverride> pose{ self->m_OverrideStore.Read(k_OverrideMaxAge) };
+        // A pose that is not valid, or that does not hold any more, is not written this frame.
+        const std::optional<CameraOverride> pose{ self->m_OverrideStore.Read() };
         const std::uint32_t* const tlsIndex{ self->m_EngineTlsIndex.load() };
         std::uint8_t* observer{ nullptr };
         WorkBackup backup{};

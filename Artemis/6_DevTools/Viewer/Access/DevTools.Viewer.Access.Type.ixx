@@ -32,6 +32,7 @@ namespace
     using Engine::Base::Lifecycle::System::LifecycleService;
     using Engine::Base::MatchSetup::System::MatchSetupService;
     using Engine::Base::Preset::System::PresetService;
+    using Engine::Match::State::LobbyOpenStore;
     using Engine::Match::State::MapVariantDecodeStore;
     using Engine::Match::State::MatchConfigStore;
     using Engine::Match::State::MatchCycleStore;
@@ -105,6 +106,7 @@ export namespace DevTools::Viewer::Access::Type
         LifecycleStore& m_LifecycleStore;
         MatchConfigStore& m_MatchConfigStore;
         MatchConfigService& m_MatchConfigService;
+        LobbyOpenStore& m_LobbyOpenStore;
         MapVariantDecodeStore& m_MapVariantDecodeStore;
         MapVariantCatalogService& m_MapVariantCatalogService;
         MatchCycleStore& m_MatchCycleStore;

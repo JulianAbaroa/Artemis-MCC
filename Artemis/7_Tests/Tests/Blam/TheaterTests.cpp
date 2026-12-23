@@ -21,7 +21,8 @@ namespace
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Layout::Pose::Type::PoseAppearance;
     using Blam::Layout::Pose::Type::PoseBlockInfo;
-    using Blam::Layout::Pose::Type::PoseBlockResult;
+    using Blam::Layout::Pose::Type::PoseBlock;
+    using Blam::Layout::Pose::Type::PoseBlockObject;
     using Blam::Layout::Pose::Type::PoseFileInfo;
     using Blam::Layout::Pose::Type::PoseFrame;
     using Blam::Layout::Pose::Type::PoseObject;
@@ -176,7 +177,7 @@ namespace
             for (const RunBlock& block : run.Blocks)
             {
                 std::istringstream stream{ files[block.File].Bytes };
-                std::vector<RunShare> given{ Theater::DistributeBlock(Codec::ReadBlock(stream, states[block.File], block.Block), block, alone) };
+                std::vector<RunShare> given{ Theater::DistributeBlock(std::make_shared<const PoseBlock>(Codec::ReadPoses(stream, states[block.File], block.Block)), block, alone) };
                 shares.push_back(std::move(given.front()));
             }
 
@@ -186,6 +187,27 @@ namespace
             recordings.push_back(std::move(recording));
         }
         return recordings;
+    }
+
+    // Expects the objects of the two samples to have the same values.
+    auto ExpectSameObjects(const RunSample& made, const RunSample& expected) -> void
+    {
+        ASSERT_EQ(made.Objects.size(), expected.Objects.size());
+        for (std::size_t index{ 0 }; index < made.Objects.size(); ++index)
+        {
+            const PoseBlockObject& a{ *made.Objects[index] };
+            const PoseBlockObject& b{ *expected.Objects[index] };
+            EXPECT_EQ(a.Handle, b.Handle);
+            EXPECT_EQ(a.OwnerPlayer, b.OwnerPlayer);
+            EXPECT_EQ(a.ParentHandle, b.ParentHandle);
+            EXPECT_EQ(a.Role, b.Role);
+            EXPECT_EQ(a.Part, b.Part);
+            EXPECT_EQ(a.Team, b.Team);
+            EXPECT_EQ(a.DefinitionIndex, b.DefinitionIndex);
+            EXPECT_TRUE(std::ranges::equal(a.Positions, b.Positions));
+            EXPECT_TRUE(std::ranges::equal(a.Rotations, b.Rotations));
+            EXPECT_TRUE(std::ranges::equal(a.Scales, b.Scales));
+        }
     }
 
     auto Find(const RunPose& pose, std::uint32_t handle) -> const PoseObject*
@@ -215,7 +237,7 @@ namespace
     auto ShareOf(File& file, const RunBlock& where, std::span<const RunLocation* const> runs) -> std::vector<RunShare>
     {
         std::istringstream stream{ file.Bytes };
-        return Theater::DistributeBlock(Codec::ReadBlock(stream, file.State, where.Block), where, runs);
+        return Theater::DistributeBlock(std::make_shared<const PoseBlock>(Codec::ReadPoses(stream, file.State, where.Block)), where, runs);
     }
 
     // return: The entry of the other player (k_Other), whose only object is its biped.
@@ -458,18 +480,13 @@ TEST(TheaterRunTests, TheObjectsOfTheAgentAreReadWithTheFlagItCarriesAndItsVehic
     std::vector<std::uint32_t> walking{};
     for (const auto& object : recording.Samples.front().Objects)
     {
-        walking.push_back(object.Handle);
-        EXPECT_FALSE(object.Appearance.has_value());
+        walking.push_back(object->Handle);
     }
     EXPECT_EQ(walking, (std::vector<std::uint32_t>{ k_Biped, k_Rifle, k_Flag }));
 
     std::vector<std::uint32_t> inVehicle{};
-    for (const auto& object : recording.Samples.back().Objects) inVehicle.push_back(object.Handle);
+    for (const auto& object : recording.Samples.back().Objects) inVehicle.push_back(object->Handle);
     EXPECT_EQ(inVehicle, (std::vector<std::uint32_t>{ k_Biped, k_Hog }));
-
-    ASSERT_TRUE(recording.Appearances.contains(k_Hog));
-    EXPECT_EQ(recording.Appearances.at(k_Biped).Colors, (std::vector<std::uint8_t>{ static_cast<std::uint8_t>(k_Biped) }));
-    EXPECT_FALSE(recording.Appearances.contains(k_OtherBiped));
 }
 
 TEST(TheaterRunTests, AVersion1FileIsReadAsTheSameRunWithoutItsMapVariant)
@@ -499,7 +516,7 @@ TEST(TheaterRunTests, AVersion1FileIsReadAsTheSameRunWithoutItsMapVariant)
     for (std::size_t index{ 0 }; index < legacy.Samples.size(); ++index)
     {
         EXPECT_EQ(legacy.Samples[index].GameTick, modern.Samples[index].GameTick);
-        EXPECT_EQ(legacy.Samples[index].Objects, modern.Samples[index].Objects);
+        ExpectSameObjects(legacy.Samples[index], modern.Samples[index]);
     }
 }
 
@@ -525,7 +542,9 @@ TEST(TheaterRunTests, ABlockThatCannotBeReadIsAnErrorAndTheOthersAreKept)
     const std::array<const RunLocation*, 1> alone{ &run };
     for (const RunBlock& block : run.Blocks)
     {
-        failed.push_back(std::move(Theater::DistributeBlock(PoseBlockResult{ .Reason = "no stream" }, block, alone).front()));
+        PoseBlock unread{};
+        unread.Reason = "no stream";
+        failed.push_back(std::move(Theater::DistributeBlock(std::make_shared<const PoseBlock>(std::move(unread)), block, alone).front()));
     }
     const RunRecording withoutStream{ MakeWindow(run, std::vector<PoseReaderState>{ files[0].State }, std::move(failed)) };
     EXPECT_EQ(withoutStream.Errors.size(), 2u);
@@ -638,7 +657,7 @@ TEST(TheaterPlayTests, BeforeTheFirstSampleItIsHeldWhenNearAndARunWithoutSamples
     EXPECT_EQ(Theater::PoseAt(empty, 1.0).Phase, RunPhase::Ended);
 }
 
-TEST(TheaterWindowTests, ABlockIsSharedOutToEachRunWithOnlyItsObjectsItsTicksAndItsAppearances)
+TEST(TheaterWindowTests, ABlockIsSharedOutToEachRunWithOnlyItsObjectsAndItsTicks)
 {
     std::vector<File> files{};
     files.push_back(WriteFile(k_Pid, { WalkFrames(0, 98), WalkFrames(100, 198) }));
@@ -658,19 +677,16 @@ TEST(TheaterWindowTests, ABlockIsSharedOutToEachRunWithOnlyItsObjectsItsTicksAnd
     EXPECT_EQ(shares[0].Samples.front().GameTick, 8u);
     EXPECT_EQ(shares[0].Samples.back().GameTick, 62u);
     std::vector<std::uint32_t> handles{};
-    for (const auto& object : shares[0].Samples.front().Objects) handles.push_back(object.Handle);
+    for (const auto& object : shares[0].Samples.front().Objects) handles.push_back(object->Handle);
     EXPECT_EQ(handles, (std::vector<std::uint32_t>{ k_Biped, k_Rifle, k_Flag }));
-    EXPECT_TRUE(shares[0].Appearances.contains(k_Biped));
-    EXPECT_FALSE(shares[0].Appearances.contains(k_OtherBiped));
-    EXPECT_FALSE(shares[0].Samples.front().Objects.front().Appearance.has_value());
+    // Every share of the block keeps the same one, nothing of it copied.
+    EXPECT_EQ(shares[0].Part->Poses.get(), shares[1].Part->Poses.get());
 
     ASSERT_FALSE(shares[1].Samples.empty());
     EXPECT_EQ(shares[1].Samples.front().GameTick, 28u);
     EXPECT_EQ(shares[1].Samples.back().GameTick, 82u);
     ASSERT_EQ(shares[1].Samples.front().Objects.size(), 1u);
-    EXPECT_EQ(shares[1].Samples.front().Objects.front().Handle, k_OtherBiped);
-    EXPECT_TRUE(shares[1].Appearances.contains(k_OtherBiped));
-    EXPECT_FALSE(shares[1].Appearances.contains(k_Biped));
+    EXPECT_EQ(shares[1].Samples.front().Objects.front()->Handle, k_OtherBiped);
 
     EXPECT_TRUE(shares[2].Samples.empty());
     EXPECT_TRUE(shares[2].Error.empty());
@@ -781,7 +797,6 @@ TEST(TheaterWindowTests, AWindowPlaysAsTheWholeRunWhereItHoldsTheBlocksAndIsPend
         EXPECT_NEAR(Find(window, k_Biped)->Nodes[0].Translation[0], Find(reference, k_Biped)->Nodes[0].Translation[0], 1e-6) << tick;
     }
     EXPECT_EQ(at(both, 199.0).Phase, RunPhase::Pending);
-    EXPECT_TRUE(both.Appearances.contains(k_Biped));
 
     // Blocks that do not follow each other make two spans, and the last block of the run reaches the end without limit.
     const RunRecording apart{ WindowOf(files[0], run, { 0, 2 }) };
@@ -844,7 +859,6 @@ TEST(TheaterWindowTests, ABlockIsAddedToAWindowAndDroppedFromItWithItsSamples)
     EXPECT_EQ(at(50.0), RunPhase::Pending);
     EXPECT_EQ(at(150.0), RunPhase::Playing);
     EXPECT_EQ(window.Covered[0].First, 100u);
-    EXPECT_TRUE(window.Appearances.contains(k_Biped));
 
     // Nothing to drop: nothing changes. Everything dropped: everything pending.
     Theater::TrimWindow(window, states, std::vector<RunBlock>{ { 0, 1 } });
@@ -868,15 +882,16 @@ TEST(TheaterWindowTests, TheMemoryOfAWindowIsEstimatedFromTheRawBytesOfItsBlocks
     const std::uint64_t estimate{ Theater::EstimateWindowBytes(run, states) };
     EXPECT_NEAR(static_cast<double>(estimate), pair * Blam::Runtime::Theater::Type::Run::k_DecodedBytesPerRawByte, 2.0);
 
-    // A run that covers a fifth of a block takes a fifth of it.
+    // A run that covers a fifth of a block still holds it whole.
     const RunLocation short_{ Theater::LocateRun(states, Entry(2, 0, 18)) };
-    EXPECT_LT(Theater::EstimateWindowBytes(short_, states), estimate / 3);
+    EXPECT_NEAR(static_cast<double>(Theater::EstimateWindowBytes(short_, states)),
+        static_cast<double>(blocks[0].RawBytes) * Blam::Runtime::Theater::Type::Run::k_DecodedBytesPerRawByte, 2.0);
 
     // Runs of nothing the files hold cost nothing, and what a window really holds is counted from its samples.
     EXPECT_EQ(Theater::EstimateWindowBytes(RunLocation{}, states), 0u);
     const RunRecording window{ WindowOf(files[0], run, { 0, 1 }) };
     const std::uint64_t held{ Theater::WindowBytes(window) };
-    EXPECT_GT(held, window.Samples.size() * 3 * sizeof(Blam::Layout::Pose::Type::QuantizedPoseObject));
+    EXPECT_GT(held, window.Samples.size() * (sizeof(RunSample) + (3 * sizeof(const PoseBlockObject*))));
     EXPECT_EQ(Theater::WindowBytes(RunRecording{}), 0u);
 }
 
@@ -1030,19 +1045,18 @@ TEST(DISABLED_TheaterMeasure, TheNightOfTraining)
         ASSERT_EQ(block.Reason, "");
 
         // The whole block as decoded.
-        RunRecording whole{};
+        const auto poses{ std::make_shared<const PoseBlock>(Pose::ReadPoses(*streams[where.File], states[where.File], where.Block)) };
         std::set<std::uint32_t> handles{};
         std::set<std::uint32_t> withAppearance{};
         for (const auto& frame : block.Frames)
         {
-            whole.Samples.push_back(RunSample{ .GameTick = frame.GameTick, .Objects = frame.Objects });
             for (const auto& object : frame.Objects)
             {
                 handles.insert(object.Handle);
                 if (object.Appearance) withAppearance.insert(object.Handle);
             }
         }
-        wholeFactor.Add(static_cast<double>(Theater::WindowBytes(whole)) / static_cast<double>(info.RawBytes));
+        wholeFactor.Add(static_cast<double>(Theater::BlockBytes(*poses)) / static_cast<double>(info.RawBytes));
         framesPerBlock.Add(static_cast<double>(block.Frames.size()));
         rawKb.Add(static_cast<double>(info.RawBytes) / 1024.0);
         appearanceCoverage.Add(static_cast<double>(withAppearance.size()) / static_cast<double>((std::max)(handles.size(), std::size_t{ 1 })));
@@ -1051,7 +1065,7 @@ TEST(DISABLED_TheaterMeasure, TheNightOfTraining)
         std::vector<const RunLocation*> sharing{ runs.begin(), runs.begin() + (std::min)(runs.size(), std::size_t{ 8 }) };
         runsPerBlock.Add(static_cast<double>(runs.size()));
         const auto shareStart{ std::chrono::steady_clock::now() };
-        std::vector<RunShare> shares{ Theater::DistributeBlock(block, where, sharing) };
+        std::vector<RunShare> shares{ Theater::DistributeBlock(poses, where, sharing) };
         shareMs.Add(Micros(shareStart, std::chrono::steady_clock::now()) / 1000.0);
 
         // What each run keeps against what the estimate says for that run and that block alone (factor 1).
@@ -1083,4 +1097,69 @@ TEST(DISABLED_TheaterMeasure, TheNightOfTraining)
     const std::filesystem::path file{ Tests::Support::Bench::WriteReport("theater_measure.txt", report) };
     ASSERT_FALSE(file.empty());
     for (const std::string& line : report) ::testing::Test::RecordProperty(std::format("L{:03}", &line - report.data()), line);
+}
+
+TEST(TheaterWindowTests, ABlockLivesUntilTheLastRunLeavesIt)
+{
+    std::vector<File> files{};
+    files.push_back(WriteFile(k_Pid, { WalkFrames(0, 98) }));
+    const std::vector<PoseReaderState> states{ files[0].State };
+    const RunLocation agent{ Theater::LocateRun(states, Entry(1, 10, 60)) };
+    const RunLocation other{ Theater::LocateRun(states, OtherEntry(2, 10, 60)) };
+    const std::array<const RunLocation*, 2> runs{ &agent, &other };
+
+    RunRecording first{ .Location = agent, .IsWindow = true };
+    RunRecording second{ .Location = other, .IsWindow = true };
+    std::weak_ptr<const PoseBlock> block{};
+    {
+        std::vector<RunShare> shares{ ShareOf(files[0], { 0, 0 }, runs) };
+        block = shares[0].Part->Poses;
+        Theater::ExtendWindow(first, states, std::move(shares[0]));
+        Theater::ExtendWindow(second, states, std::move(shares[1]));
+    }
+
+    const RunPose before{ Theater::PoseAt(second, 0.3) };
+    Theater::TrimWindow(first, states, {});
+    ASSERT_FALSE(block.expired());
+    const RunPose after{ Theater::PoseAt(second, 0.3) };
+    ASSERT_EQ(after.Objects.size(), before.Objects.size());
+    EXPECT_EQ(after.Objects.front().Nodes.front().Translation[0], before.Objects.front().Nodes.front().Translation[0]);
+    Theater::TrimWindow(second, states, {});
+    EXPECT_TRUE(block.expired());
+}
+
+TEST(TheaterWindowTests, TrimLeavesNoSampleOfTheDroppedBlock)
+{
+    std::vector<File> files{};
+    files.push_back(WriteFile(k_Pid, { WalkFrames(0, 98), WalkFrames(100, 198) }));
+    const std::vector<PoseReaderState> states{ files[0].State };
+    const RunLocation run{ Theater::LocateRun(states, Entry(1, 10, 190)) };
+    RunRecording window{ WindowOf(files[0], run, { 0, 1 }) };
+
+    // The index says fewer ticks of the first block than it holds: its samples out of them go too.
+    std::vector<PoseReaderState> shorter{ states };
+    shorter[0].Blocks[0].LastTick = 50;
+    Theater::TrimWindow(window, shorter, std::vector<RunBlock>{ { 0, 1 } });
+    ASSERT_EQ(window.Parts.size(), 1u);
+    ASSERT_FALSE(window.Samples.empty());
+    EXPECT_EQ(window.Samples.front().GameTick, 100u);
+}
+
+TEST(TheaterWindowTests, TheNextBlockIsReadAheadByTheLead)
+{
+    std::vector<File> files{};
+    files.push_back(WriteFile(k_Pid, { WalkFrames(0, 98), WalkFrames(100, 198) }));
+    const std::vector<PoseReaderState> states{ files[0].State };
+    const RunLocation run{ Theater::LocateRun(states, Entry(1, 10, 190)) };
+
+    // Tick 40 is before the middle of the first block and 58 ticks from its end.
+    const double early{ 30.0 * k_Seconds };
+    EXPECT_TRUE(Theater::NeededBlocks(run, states, early, PlayDirection::Forward).Prefetch.empty());
+    EXPECT_TRUE(Theater::NeededBlocks(run, states, early, PlayDirection::Forward, 0.5).Prefetch.empty());
+    EXPECT_EQ(Theater::NeededBlocks(run, states, early, PlayDirection::Forward, 1.0).Prefetch, (std::vector<RunBlock>{ { 0, 1 } }));
+
+    // Going back, tick 180 of the second block is past its middle and 80 ticks from its start.
+    const double late{ 170.0 * k_Seconds };
+    EXPECT_TRUE(Theater::NeededBlocks(run, states, late, PlayDirection::Backward).Prefetch.empty());
+    EXPECT_EQ(Theater::NeededBlocks(run, states, late, PlayDirection::Backward, 2.0).Prefetch, (std::vector<RunBlock>{ { 0, 0 } }));
 }

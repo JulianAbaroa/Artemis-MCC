@@ -8,6 +8,9 @@ keep waiting.
     python Tools/game.py status                  Watcher, MCC and Artemis state in one line each.
     python Tools/game.py deploy [--launch]       Close MCC, copy build/x64/Release/wtsapi32.dll (+pdb) and optionally launch.
     python Tools/game.py launch | kill           Start MCC (Steam, no EAC) / close it.
+                                                 deploy --launch and launch go on to the lobby (next command); --no-lobby leaves MCC at its first screen.
+    python Tools/game.py lobby                   Take MCC from its first screen to the Reach custom games lobby, without hands (RE.LOBBY), and wait for it.
+                                                 Artemis only does it for this request (build/game/lobby.txt): MCC opened by hand is never navigated.
     python Tools/game.py info                    config.ini of Artemis, artemis_bench.txt next to the DLL and the recorded match configs on disk.
     python Tools/game.py wait loaded|lobby|exit  Wait until Artemis is loaded, the Reach custom games lobby is open, or MCC is gone.
     python Tools/game.py run FILE [--no-wait]    Queue a scenario (JSON, Diseno/11 sec. 9) and wait for its report.
@@ -129,6 +132,8 @@ def Status():
         print(f"watcher: ok | MCC {'running pid ' + str(watcher.get('pid')) if watcher.get('mccRunning') else 'not running'}"
               f" | artemis loaded since launch: {watcher.get('artemisLoaded')} | crashes: {watcher.get('crashes')}"
               f" (last {watcher.get('lastCrash')})")
+        if watcher.get("mccDir"):
+            print(f"  mccDir: {watcher['mccDir']}")
     bench = Bench()
     if not bench:
         print("bench: no state.json (Artemis with BenchService not loaded yet)")
@@ -164,6 +169,72 @@ def Wait(what, timeout):
         livechat.Interrupt(f"python Tools/game.py wait {what}")
         time.sleep(2)
     print(f"wait {what}: still waiting after {timeout} s (run the same command again)")
+    return 2
+
+
+def Lobby(timeout=170.0, is_launched=False, sleep=time.sleep, now=time.time):
+    """Asks Artemis to open the custom games lobby of Reach by writing lobby.txt ("<request id>") and waits up to `timeout` s for lobbyReady. A request
+    already being served is followed instead of making another. The state.json of a process that ended still looks alive for a few seconds, so nothing
+    is read from it until its heartbeat moves. The request is written ONCE: if Artemis stops showing it, MCC was restarted, maybe by hand, and that one
+    must not be navigated. For the same reason it is only for the MCC that runs now (its pid in watcher.json), or the one that was just launched
+    (is_launched). A wait that ends early (timeout, Ctrl+C, LiveChat) does not cancel a request Artemis took: it ends alone in 150 s at most.
+    return: 0 the lobby is open, 1 FAIL (with the reason of Artemis), 2 still working on it, 3 the watcher stopped."""
+    id = time.strftime("%Y%m%d-%H%M%S-", time.gmtime()) + uuid.uuid4().hex[:4]
+    target = os.path.join(GAME, "lobby.txt")
+    first, first_watcher = (Bench() or {}).get("heartbeat"), (Watcher() or {}).get("heartbeat")
+    start, last, seen, pid = now(), "Artemis is not loaded yet", None, None
+    watched = start
+    try:
+        while now() - start < timeout:
+            watcher = Watcher()
+            if watcher:
+                watched = now()
+            elif now() - watched > 15:
+                print("lobby FAIL: the game watcher stopped, so nothing says which MCC is running. Ask the user to open Tools\\game_watcher.bat.")
+                return 3
+            if watcher and watcher.get("heartbeat") != first_watcher:
+                current = watcher.get("pid") if watcher.get("mccRunning") else None
+                if pid and current != pid:
+                    print("lobby FAIL: MCC was closed or restarted. Run this again if you want the lobby")
+                    return 1
+                pid = current
+                if not pid and (not is_launched or now() - start > 60):
+                    print("lobby FAIL: MCC is not running")
+                    return 1
+            state = Bench()
+            if pid and state and state["_alive"] and state.get("heartbeat") != first:
+                request = state.get("lobbyOpen")
+                if state.get("lobbyReady"):
+                    print(f"lobby ok after {round(now() - start)} s")
+                    return 0
+                if request is None:
+                    print("lobby FAIL: this wtsapi32.dll does not know how to open the lobby (deploy the current build)")
+                    return 1
+                if state.get("scenario"):
+                    print(f"lobby FAIL: the scenario {state['scenario']} is running")
+                    return 1
+                if request.get("state") == "Working":
+                    id, last, seen = request.get("id"), request.get("message"), now()
+                elif request.get("id") == id:
+                    print(f"lobby FAIL: {request.get('message')} MCC stays as it is: open the lobby by hand, or run this again.")
+                    return 1
+                elif seen is None:
+                    seen = now()
+                    with open(target + ".tmp", "w", encoding="utf-8", newline="\n") as handle:
+                        handle.write(id + "\n")
+                    os.replace(target + ".tmp", target)
+                elif now() - seen > 10:
+                    print("lobby FAIL: Artemis does not show the request (was MCC restarted?). Run this again if you want the lobby")
+                    return 1
+            livechat.Interrupt("python Tools/game.py lobby")
+            sleep(1)
+    finally:
+        # A request nobody took must not wait for the next MCC, which the user may open by hand.
+        try:
+            os.remove(target)
+        except OSError:
+            pass
+    print(f"lobby: still working after {timeout:g} s ({last}). Run: python Tools/game.py lobby")
     return 2
 
 
@@ -724,10 +795,11 @@ def Py(script, rest, wait, timeout, n):
 
 def Main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["status", "info", "deploy", "launch", "kill", "wait", "run", "report", "skip", "cancel", "log", "crashes", "export", "py"])
+    parser.add_argument("command", choices=["status", "info", "deploy", "launch", "kill", "lobby", "wait", "run", "report", "skip", "cancel", "log", "crashes", "export", "py"])
     parser.add_argument("arg", nargs="?")
     parser.add_argument("--launch", action="store_true")
     parser.add_argument("--no-wait", action="store_true")
+    parser.add_argument("--no-lobby", action="store_true", help="deploy --launch, launch: do not open the Reach custom games lobby")
     parser.add_argument("--wait", action="store_true", help="report: wait for it to finish")
     parser.add_argument("--timeout", type=int, default=170)
     parser.add_argument("-n", type=int, default=30)
@@ -744,7 +816,13 @@ def Main():
     if args.command in ("deploy", "launch", "kill", "info"):
         if args.command == "deploy" and presets.Export():
             return 1
-        return Request(args.command, launch=args.launch)
+        start = time.time()
+        code = Request(args.command, launch=args.launch)
+        is_launched = args.command == "launch" or (args.command == "deploy" and args.launch)
+        return code if code or not is_launched or args.no_lobby else Lobby(max(10, args.timeout - (time.time() - start)), True)
+    if args.command == "lobby":
+        NeedWatcher()
+        return Lobby(args.timeout)
     if args.command == "wait":
         return Wait(args.arg or "loaded", args.timeout)
     if args.command == "run":

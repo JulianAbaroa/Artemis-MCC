@@ -13,10 +13,6 @@ export namespace Engine::Base::Pov::Type
     // The first local player (VW.9a, DA0340): the output user (view) whose player the POV changes and the input user whose player is the local one.
     inline constexpr std::uint32_t k_PovUser{ 0 };
 
-    // A request older than this is no request. The Viewer asks for it at every Present, so an older one means nobody asks any more (the Viewer
-    // was turned off, a stalled Present, a map load) and the view must go back to the local player.
-    inline constexpr std::chrono::milliseconds k_PovRequestMaxAge{ 100 };
-
     // Time between two looks of Release at the status while it waits for the game thread.
     inline constexpr std::chrono::milliseconds k_PovReleasePoll{ 5 };
 
@@ -35,6 +31,7 @@ export namespace Engine::Base::Pov::Type
         std::atomic<std::uint32_t> Sequence{ 0 };
         std::atomic<bool> IsActive{ false };
         std::atomic<std::int64_t> StampNanoseconds{ 0 };
+        std::atomic<std::uint64_t> StampFrame{ 0 };
         std::atomic<std::uint32_t> PlayerHandle{ k_NoHandle };
     };
 

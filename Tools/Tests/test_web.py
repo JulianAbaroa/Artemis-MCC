@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import sys
 import time
 from urllib.parse import quote
@@ -28,6 +29,7 @@ sys.path.insert(0, os.path.join(Repo(), "Tools"))
 import presets  # noqa: E402
 
 DATA = os.path.join(Repo(), "Data")
+ERROR_PRIVILEGE_NOT_HELD = 1314
 BENCH = {"state": "ready", "watcher": True, "mcc": True, "bench": True, "configs": ["Map CTF 1v1 First", "Map Unknown 3v3"]}
 
 
@@ -148,6 +150,30 @@ def test_change_without_a_good_token_is_403(web, method, token):
     status, body, _ = web.call(method, "/api/maps", {"maps": []}, token=token)
     assert status == 403 and "error" in body
     assert maps_bytes(web) == before
+
+
+def refused(web, method, headers, body):
+    """The first line of the answer to a refused request whose body arrives after its headers."""
+    lines = [f"{method} /api/maps HTTP/1.1", *(f"{key}: {value}" for key, value in headers.items()), "", ""]
+    with socket.create_connection(("127.0.0.1", web.port), timeout=10) as connection:
+        connection.sendall("\r\n".join(lines).encode())
+        time.sleep(0.2)
+        if body:
+            connection.sendall(body)
+            time.sleep(0.2)
+        return connection.recv(65536).split(b"\r\n")[0].decode()
+
+
+def test_the_answer_of_a_refused_request_is_read_although_its_body_comes_late(web):
+    own, size = f"127.0.0.1:{web.port}", {"Content-Length": "12"}
+    assert " 403 " in refused(web, "PUT", {"Host": own, **size}, b'{"maps": []}')
+    assert " 403 " in refused(web, "PUT", {"Host": "evil.example.com", **size}, b'{"maps": []}')
+    assert " 405 " in refused(web, "PATCH", {"Host": own, "X-Artemis-Token": web.server.token, **size}, b'{"maps": []}')
+
+
+def test_a_refused_request_does_not_wait_for_a_body_that_never_comes(web, monkeypatch):
+    monkeypatch.setattr(server, "REFUSED_BODY_SECONDS", 0.2)
+    assert " 403 " in refused(web, "PUT", {"Host": f"127.0.0.1:{web.port}", "Content-Length": "12"}, b"")
 
 
 def test_get_needs_no_token_and_changes_nothing(web):
@@ -400,10 +426,18 @@ def test_safe_path_builds_the_path_inside_the_folder(tmp_path):
     for bad in (None, 3, ["a"], {"a": 1}):
         with pytest.raises(api.ApiError):
             api.valid_name(bad)
+
+
+def test_safe_path_does_not_leave_a_folder_that_is_a_link(tmp_path):
     link = tmp_path / "out"
     link.mkdir()
     inner = tmp_path / "inner"
-    os.symlink(str(link), str(inner))
+    try:
+        os.symlink(str(link), str(inner))
+    except OSError as error:
+        if getattr(error, "winerror", None) != ERROR_PRIVILEGE_NOT_HELD:
+            raise
+        pytest.skip("Windows only lets an administrator, or the developer mode, make symbolic links")
     with pytest.raises(api.ApiError):
         api.safe_path(str(inner), "..", "")
 

@@ -1,5 +1,8 @@
 export module Engine.Base.Memory.State:CameraOverride;
 
+import :PresentBeat;
+import :RequestLife;
+
 import Engine.Base.Memory.Type;
 import std;
 
@@ -14,10 +17,10 @@ export namespace Engine::Base::Memory::State
     private:
         using CameraOverride = Engine::Base::Memory::Type::ObserverCamera::CameraOverride;
         using CameraOverrideSlot = Engine::Base::Memory::Type::ObserverCamera::CameraOverrideSlot;
-        using ReaderStallClock = Engine::Base::Memory::Type::Store::ReaderStallClock;
 
     public:
-        CameraOverrideStore() = default;
+        explicit CameraOverrideStore(const PresentBeatStore& presentBeatStore) :
+            m_Life(presentBeatStore) {}
         ~CameraOverrideStore() = default;
 
         CameraOverrideStore(const CameraOverrideStore&) = delete;
@@ -30,10 +33,12 @@ export namespace Engine::Base::Memory::State
         // Marks the pose inactive.
         auto Clear() -> void;
 
-        // param maxAge: A pose published longer ago than this is taken as none. The stalls of the readers do not count (DA0379).
-        // return: The pose, or nothing when it is inactive or older than maxAge.
+        // return: The pose, or nothing when there is none, it is withdrawn or it does not hold any more (DecideRequestLife).
         // note: Wait free and without allocations, for the game thread.
-        auto Read(std::chrono::nanoseconds maxAge) const -> std::optional<CameraOverride>;
+        auto Read() const -> std::optional<CameraOverride>;
+
+        // return: The life of the request: how late it has been, for the log.
+        auto GetLife() -> RequestLifeStore&;
 
         // return: Whether a pose is published (not cleared), however old.
         auto IsActive() const -> bool;
@@ -48,7 +53,7 @@ export namespace Engine::Base::Memory::State
         std::array<CameraOverrideSlot, 2> m_Slots{};
         std::atomic<std::uint32_t> m_Current{ 0 };
         std::atomic<std::uint32_t> m_FaultCount{ 0 };
-        mutable ReaderStallClock m_ReaderStall{};
+        mutable RequestLifeStore m_Life;
 
         auto Write(bool isActive, const CameraOverride& pose) -> void;
 

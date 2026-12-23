@@ -53,7 +53,7 @@ export namespace Engine::Control
         BotStore m_BotStore{};
 
         // The bot the Viewer asks to possess (the render thread writes it, the game thread reads it) and the client state of the possessed bot
-        // (VW.9c.2 B). The request ages out like the one of Watch POV (100 ms), but it is a store of this project: Engine.Control does not import Pov.
+        // (VW.9c.2 B). The request ages out in 100 ms, a slow Viewer too, and it is a store of this project: Engine.Control does not import Pov.
         Engine::Control::Input::State::PossessRequestStore m_PossessRequestStore{};
         PossessionStore m_PossessionStore{};
 

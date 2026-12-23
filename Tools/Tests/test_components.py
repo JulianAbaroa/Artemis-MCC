@@ -619,7 +619,8 @@ CORE_LIFECYCLE = "Artemis/5_Engine/Base/Lifecycle"
 MATCH = "Artemis/5_Engine/Match"
 WINDOW = "Artemis/5_Engine/Render/Window"
 MATCH_CLASSES = {"EngineInterfaceDetour", "LifecycleUpdateDetour", "MatchConfigStore", "MatchCycleStore", "MatchConfigService",
-                 "MapVariantDecodeStore", "MapVariantCatalogService"}
+                 "MapVariantDecodeStore", "MapVariantCatalogService", "LobbyProbeDetour", "LobbyProbeService", "LobbyOpenStore",
+                 "LobbyOpenService"}
 WINDOW_CLASSES = {"WndProcDetour", "GetRawInputDataDetour", "InputService"}
 CLASS_DECLARATION = re.compile(r"^\s*class\s+(\w+)", re.MULTILINE)
 
@@ -745,9 +746,11 @@ PURE_ROOTS = {"Blam.Map", "Blam.MapModel", "Blam.Layout", "Blam.Runtime", "Perce
 # finds the View it watches and draws from it (FindObservedView, RaycastsOf, ViewPositionOf, AimDirectionOf), so it computes nothing itself.
 # Blam.MapModel.World.System: the oracle casts our rays with the pure raycaster to compare them with the engine (R3, DA0272).
 # Views.Oracle.System: the oracle screen shows the pure comparison of the rays and its report (R3, DA0272, documented in the Views contract).
+# Views.Raycast.System: the follow camera of the Viewer casts against its own scene with the pure functions of the rays, never the scene of the pipeline
+# (VW.14c A2, DA0418, public for it in the Views contract).
 # Control.Client.System: the Bench reads the AgentInput files of a scenario (ParseAgentInputLine, AreTickRangesOverlapping), pure functions over text.
 DEVTOOLS_PURE_SYSTEMS = {"Bridge.Codec.Dump.System", "Bridge.Codec.Flat.System", "Blam.Layout.Snapshot.System", "Perception.Collidable.System",
-                         "Blam.MapModel.Definitions.Reflect", "Views.View.System", "Control.Client.System", "Views.Oracle.System", "Blam.MapModel.World.System",
+                         "Blam.MapModel.Definitions.Reflect", "Views.View.System", "Views.Raycast.System", "Control.Client.System", "Views.Oracle.System", "Blam.MapModel.World.System",
                          "Blam.Layout.Pose.System", "Blam.Runtime.Theater.System"}
 
 
@@ -984,14 +987,22 @@ def test_the_lifecycle_wiring_keeps_its_order():
         "ExecuteGameFrameDetour.Install", "SimulationTicksDetour.Install",
         # TickGateDetour.Install reads the address of the tick hook and whether the frame hook is in (the two names that follow).
         "TickGateDetour.Install", "SimulationTicksDetour", "ExecuteGameFrameDetour",
-        "ChudDetour.Install", "FirstPersonDetour.Install", "ObserverCameraDetour.Install", "PlayerSpawnDetour.Install", "PovService.Install",
-        "OwnCameraService.Install"]
+        "ChudDetour.Install", "FirstPersonDetour.Install",
+        # TEMPORAL RE-H1: the functions the entry test calls are found before the pass list it draws in is hooked. Then the draw capture, stopped by the unhook
+        # of the previous engine, goes on.
+        "ResolveFunctions", "PassListDetour.Install", "DrawCaptureService",
+        "ObserverCameraDetour.Install", "PlayerSpawnDetour.Install", "PovService.Install", "OwnCameraService.Install",
+        # TEMPORAL RE-G2a: the object_hide of the draw capture.
+        "PuppetService.Install"]
     assert Calls(Body(wiring, "OnUnhook(")) == [
-        "Stop", "UninstallHostHooks", "PovService", "PovService.Uninstall", "OwnCameraService", "OwnCameraService.Uninstall", "PlayerSpawnDetour.Uninstall", "ObserverCameraDetour.Uninstall",
-        "FirstPersonDetour.Uninstall", "ChudDetour.Uninstall", "SetMachinesDetour.Uninstall", "ClientOracleDetour.Uninstall",
-        "PlayerActionDetour.Uninstall", "OpenMapDetour.Uninstall", "TickGateDetour.Uninstall", "SimulationTicksDetour.Uninstall",
+        "Stop", "UninstallHostHooks", "PovService", "PovService.Uninstall", "OwnCameraService", "OwnCameraService.Uninstall",
+        # TEMPORAL RE-G2a: the capture stops and the object it hid is shown again before the hide goes.
+        "Stop", "PuppetService", "PuppetService.Uninstall", "PlayerSpawnDetour.Uninstall", "ObserverCameraDetour.Uninstall",
+        # TEMPORAL RE-H1: the entry test stops once nothing calls it from the pass list.
+        "PassListDetour.Uninstall", "Stop", "FirstPersonDetour.Uninstall", "ChudDetour.Uninstall", "SetMachinesDetour.Uninstall", "ClientOracleDetour.Uninstall",
+        "PlayerActionDetour.Uninstall", "OpenMapDetour.Uninstall", "TickGateDetour.Uninstall", "SimulationTicksDetour.Uninstall", "RequestWatchService",
         "ExecuteGameFrameDetour.Uninstall"]
-    assert Calls(Body(wiring, "OnCleanup(")) == ["LocalUserStore", "LocalSpawnStore", "PlayerActionStore", "AgentClientStore", "BotStore", "MatchSetupStore",
+    assert Calls(Body(wiring, "OnCleanup(")) == ["LocalUserStore", "LocalSpawnStore", "PuppetRequestStore", "PlayerActionStore", "AgentClientStore", "BotStore", "MatchSetupStore",
                                                           "CaptureService"]
     hosts = ["LocalUserGetPlayerDetour", "LocalUserGetProfileDetour", "LocalUserGetGamepadMappingDetour", "CanAcceptAnyJoinRequestDetour",
              "SessionJoinCheckPatch", "InputUpdateDetour"]
@@ -999,8 +1010,8 @@ def test_the_lifecycle_wiring_keeps_its_order():
     assert Calls(Body(text, "auto UninstallHostHooks()")) == [f"{name}.Uninstall" for name in reversed(hosts)]
     assert Calls(Body(text, "auto ShutdownRenderAndInput()")) == [
         "WndProcDetour.Uninstall", "GetRawInputDataDetour.Uninstall", "PlayerSpawnDetour.Uninstall", "ObserverCameraDetour.Uninstall",
-        "RequestShutdown", "WaitForShutdown", "FirstPersonDetour.Uninstall", "ChudDetour.Uninstall",
-        "PresentDetour.Uninstall", "ResizeBuffersDetour.Uninstall", "Shutdown"]
+        "RequestShutdown", "WaitForShutdown", "PassListDetour.Uninstall", "FirstPersonDetour.Uninstall", "ChudDetour.Uninstall",
+        "DrawContextDetour.Uninstall", "PresentDetour.Uninstall", "ResizeBuffersDetour.Uninstall", "Shutdown"]
 
 
 # ---- M8 C.3: one root Layer for the DLL (DA0244)

@@ -13,22 +13,30 @@ export namespace Engine::Match
     class Layer
     {
     private:
+        using LobbyOpenStore = Engine::Match::State::LobbyOpenStore;
         using MatchConfigStore = Engine::Match::State::MatchConfigStore;
         using MatchCycleStore = Engine::Match::State::MatchCycleStore;
+        using LobbyOpenService = Engine::Match::System::LobbyOpenService;
+        using LobbyProbeService = Engine::Match::System::LobbyProbeService;
         using MapVariantCatalogService = Engine::Match::System::MapVariantCatalogService;
         using MapVariantDecodeStore = Engine::Match::State::MapVariantDecodeStore;
         using MatchConfigService = Engine::Match::System::MatchConfigService;
         using EngineInterfaceDetour = Engine::Match::Hook::EngineInterfaceDetour;
         using LifecycleUpdateDetour = Engine::Match::Hook::LifecycleUpdateDetour;
+        using LobbyProbeDetour = Engine::Match::Hook::LobbyProbeDetour;
 
     public:
         Layer(Services::Layer& service, Engine::Base::Layer& base) :
+            m_LobbyProbeService(service.m_SettingsStore, base.m_MemoryReaderService),
+            m_LobbyOpenService(service.m_Log, base.m_AOBService, base.m_MemoryReaderService, m_LobbyProbeService, m_LobbyOpenStore,
+                m_MatchCycleStore),
             m_MapVariantCatalogService(service.m_Log),
             m_MatchConfigService(service.m_Log, service.m_SettingsStore, m_MatchConfigStore),
             m_EngineInterfaceDetour(service.m_Log, base.m_AOBService, base.m_MemoryReaderService, m_MatchCycleStore, m_MatchConfigService,
                 base.m_MatchSetupService),
+            m_LobbyProbeDetour(service.m_Log, base.m_AOBService, m_LobbyProbeService),
             m_LifecycleUpdateDetour(service.m_Log, base.m_AOBService, base.m_MapVariantDecodeService, m_MapVariantDecodeStore,
-                m_MatchConfigStore, m_MatchCycleStore) {}
+                m_MatchConfigStore, m_MatchCycleStore, m_LobbyOpenService, m_LobbyProbeDetour) {}
         ~Layer() = default;
 
         // Not copyable. Members hold references to each other.
@@ -36,16 +44,20 @@ export namespace Engine::Match
         auto operator=(const Layer&) -> Layer& = delete;
 
         // --- State ---
+        LobbyOpenStore m_LobbyOpenStore{};
         MapVariantDecodeStore m_MapVariantDecodeStore{};
         MatchConfigStore m_MatchConfigStore{};
         MatchCycleStore m_MatchCycleStore{};
 
         // --- System ---
+        LobbyProbeService m_LobbyProbeService;
+        LobbyOpenService m_LobbyOpenService;
         MapVariantCatalogService m_MapVariantCatalogService;
         MatchConfigService m_MatchConfigService;
 
         // --- Hook ---
         EngineInterfaceDetour m_EngineInterfaceDetour;
+        LobbyProbeDetour m_LobbyProbeDetour;
         LifecycleUpdateDetour m_LifecycleUpdateDetour;
     };
 }

@@ -245,6 +245,8 @@
     <ClCompile Include="Theater\State\TheaterWindowStore.ixx" />
     <ClCompile Include="Theater\System\TheaterLibrary.cpp" />
     <ClCompile Include="Theater\System\TheaterLibrary.ixx" />
+    <ClCompile Include="Theater\System\TheaterPool.cpp" />
+    <ClCompile Include="Theater\System\TheaterPool.ixx" />
     <ClCompile Include="Theater\System\TheaterService.cpp" />
     <ClCompile Include="Theater\System\TheaterService.ixx" />
     <ClCompile Include="Theater\System\TheaterWindows.cpp" />

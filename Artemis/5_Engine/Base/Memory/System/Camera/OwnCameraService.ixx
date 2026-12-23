@@ -17,7 +17,7 @@ export namespace Engine::Base::Memory::System
 {
     // The own camera of the Viewer (DA0399, A21 sec. 10): puts user 0 on the debug director of the engine, whose camera has its own input, no effects of
     // the player and the biped of the agent visible, and in the mode the Viewer asks for (fly or static). It gives the type back when the request goes
-    // off or ages out (DA0379), and counts, with a WARNING the first time in a match, every time the game takes the director back. The request comes from
+    // off or ends by itself (DA0379), and counts, with a WARNING at most every k_RequestLogPeriod, every time the game takes the director back. The request comes from
     // the OwnCameraStore.
     // note: Game thread only: it calls engine functions. They run inside __try, and the first fault turns the calls off until the next Install.
     class OwnCameraService
@@ -85,7 +85,7 @@ export namespace Engine::Base::Memory::System
 
         // From here, the state of Update (game thread only).
         bool m_IsSetDone{ false };
-        bool m_IsReclaimWarned{ false };
+        std::chrono::steady_clock::time_point m_NextReclaimLine{};
 
         // One pass of Update: reads the request and drives the director.
         auto Apply(std::uintptr_t threadContext) -> void;

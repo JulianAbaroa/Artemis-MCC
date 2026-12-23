@@ -15,6 +15,7 @@ namespace
 
     using Common::Math::Type::Vec3;
     using Engine::Base::Memory::State::CameraOverrideStore;
+    using Engine::Base::Memory::State::PresentBeatStore;
     using Engine::Base::Memory::Type::ObserverCamera::CameraOverride;
     using Engine::Base::Memory::Type::Store::ReaderStallClock;
     using Engine::Base::Memory::Type::Store::k_ReaderStallNanoseconds;
@@ -168,14 +169,15 @@ TEST(GameCameraTests, AnEyeFarFromTheOriginIsNotValid)
 
 TEST(GameCameraTests, TheOverrideStoreGivesWhatWasPublishedUntilItIsCleared)
 {
-    CameraOverrideStore store{};
+    PresentBeatStore beats{};
+    CameraOverrideStore store{ beats };
     EXPECT_FALSE(store.IsActive());
-    EXPECT_FALSE(store.Read(std::chrono::seconds{ 1 }).has_value());
+    EXPECT_FALSE(store.Read().has_value());
 
     store.Publish(MakePose());
     EXPECT_TRUE(store.IsActive());
 
-    const std::optional<CameraOverride> pose{ store.Read(std::chrono::seconds{ 1 }) };
+    const std::optional<CameraOverride> pose{ store.Read() };
     ASSERT_TRUE(pose.has_value());
     EXPECT_EQ(pose->Eye.X, 10.0f);
     EXPECT_EQ(pose->Eye.Z, 30.0f);
@@ -184,50 +186,42 @@ TEST(GameCameraTests, TheOverrideStoreGivesWhatWasPublishedUntilItIsCleared)
 
     store.Clear();
     EXPECT_FALSE(store.IsActive());
-    EXPECT_FALSE(store.Read(std::chrono::seconds{ 1 }).has_value());
+    EXPECT_FALSE(store.Read().has_value());
 }
 
-TEST(GameCameraTests, AStalePoseIsTakenAsNone)
+TEST(GameCameraTests, APoseHoldsWithASlowPresentAndEndsWithASilentViewer)
 {
-    CameraOverrideStore store{};
+    PresentBeatStore beats{};
+    CameraOverrideStore store{ beats };
+    beats.Beat(1);
     store.Publish(MakePose());
 
-    std::this_thread::sleep_for(std::chrono::milliseconds{ 20 });
+    std::this_thread::sleep_for(std::chrono::milliseconds{ 120 });
 
-    EXPECT_FALSE(store.Read(std::chrono::milliseconds{ 5 }).has_value());
-    EXPECT_TRUE(store.Read(std::chrono::seconds{ 5 }).has_value());
+    beats.Beat(1);
+    EXPECT_TRUE(store.Read().has_value());
 
-    // A new pose is fresh again.
+    beats.Beat(1);
+    beats.Beat(1);
+    EXPECT_FALSE(store.Read().has_value());
+
+    // A new pose holds again.
     store.Publish(MakePose());
-    EXPECT_TRUE(store.Read(std::chrono::milliseconds{ 5 }).has_value());
+    EXPECT_TRUE(store.Read().has_value());
 }
 
-TEST(GameCameraTests, AStallOfTheReaderDoesNotAgeThePose)
+TEST(GameCameraTests, AStallOfTheReaderDoesNotEndThePose)
 {
-    // The game thread stood still (DA0379): the Viewer could not publish, so the last pose is still the current one.
-    CameraOverrideStore store{};
+    // The game thread stood still (DA0379): the pose is not older for it, even with frames of Present in between.
+    PresentBeatStore beats{};
+    CameraOverrideStore store{ beats };
     store.Publish(MakePose());
-    EXPECT_TRUE(store.Read(std::chrono::milliseconds{ 100 }).has_value());
+    EXPECT_TRUE(store.Read().has_value());
 
     std::this_thread::sleep_for(std::chrono::milliseconds{ 250 });
+    for (int frame{ 0 }; frame < 5; ++frame) beats.Beat(1);
 
-    EXPECT_TRUE(store.Read(std::chrono::milliseconds{ 100 }).has_value());
-}
-
-TEST(GameCameraTests, APoseAgesOutWhileTheReaderKeepsRunning)
-{
-    // The writer stopped and the game thread keeps reading every frame: the pose is none after the max age.
-    CameraOverrideStore store{};
-    store.Publish(MakePose());
-
-    bool isFresh{ true };
-    for (int frame{ 0 }; frame < 15 && isFresh; ++frame)
-    {
-        std::this_thread::sleep_for(std::chrono::milliseconds{ 20 });
-        isFresh = store.Read(std::chrono::milliseconds{ 100 }).has_value();
-    }
-
-    EXPECT_FALSE(isFresh);
+    EXPECT_TRUE(store.Read().has_value());
 }
 
 TEST(GameCameraTests, TheReaderStallClockCountsOnlyGapsLongerThanAFrame)
@@ -249,7 +243,8 @@ TEST(GameCameraTests, TheReaderStallClockCountsOnlyGapsLongerThanAFrame)
 
 TEST(GameCameraTests, TheOverrideStoreCountsFaults)
 {
-    CameraOverrideStore store{};
+    PresentBeatStore beats{};
+    CameraOverrideStore store{ beats };
     EXPECT_EQ(store.GetFaultCount(), 0u);
 
     store.CountFault();
@@ -259,7 +254,8 @@ TEST(GameCameraTests, TheOverrideStoreCountsFaults)
 
 TEST(GameCameraTests, SettingAnInvalidOverrideClearsTheOneThatWasSet)
 {
-    CameraOverrideStore store{};
+    PresentBeatStore beats{};
+    CameraOverrideStore store{ beats };
     Engine::Base::Memory::System::MemoryReaderService reader{};
     GameCameraService service{ reader, store };
 
@@ -276,7 +272,8 @@ TEST(GameCameraTests, SettingAnInvalidOverrideClearsTheOneThatWasSet)
 
 TEST(GameCameraTests, TheOverrideStoreNeverGivesATornPose)
 {
-    CameraOverrideStore store{};
+    PresentBeatStore beats{};
+    CameraOverrideStore store{ beats };
     std::atomic<bool> isDone{ false };
 
     // The writer alternates two poses whose nine floats are all the same value each, so a mix of two writes shows as different floats.
@@ -292,7 +289,7 @@ TEST(GameCameraTests, TheOverrideStoreNeverGivesATornPose)
     int torn{ 0 };
     while (!isDone.load())
     {
-        const std::optional<CameraOverride> pose{ store.Read(std::chrono::seconds{ 5 }) };
+        const std::optional<CameraOverride> pose{ store.Read() };
         if (!pose) continue;
 
         const float value{ pose->Eye.X };

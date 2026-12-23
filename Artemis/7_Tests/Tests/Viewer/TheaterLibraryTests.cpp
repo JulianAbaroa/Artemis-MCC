@@ -14,6 +14,7 @@ import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Theater.State;
 import DevTools.Viewer.Theater.System;
 import Tests.Support.Pose;
+import Tests.Support.Theater;
 import std;
 
 // The theater of the Viewer (P6, Diseno/27): what a request filters, the clock kept inside the runs, the ghosts and the counts of a frame, the .gpose files of a
@@ -25,19 +26,24 @@ namespace
     using Common::Math::Type::Vec3;
     using Common::Semantic::Type::FlagState;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Pose::Type::PoseBlock;
     using Blam::Layout::Pose::Type::PoseBlockInfo;
+    using Blam::Layout::Pose::Type::PoseBlockObject;
     using Blam::Layout::Pose::Type::PoseObject;
     using Blam::Layout::Pose::Type::PosePart;
     using Blam::Layout::Pose::Type::PoseReaderState;
+    using Blam::Layout::Pose::Type::QuantizedPoseFrame;
+    using Blam::Layout::Pose::Type::QuantizedPoseObject;
     using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Runtime::Theater::Type::Clock::TheaterClock;
     using Blam::Runtime::Theater::Type::Index::IndexEntry;
     using Blam::Runtime::Theater::Type::Run::PlayDirection;
     using Blam::Runtime::Theater::Type::Run::RunBlock;
     using Blam::Runtime::Theater::Type::Run::RunFilter;
+    using Blam::Runtime::Theater::Type::Run::RunInstant;
     using Blam::Runtime::Theater::Type::Run::RunOutcome;
     using Blam::Runtime::Theater::Type::Run::RunPhase;
-    using Blam::Runtime::Theater::Type::Run::RunPose;
+    using Blam::Runtime::Theater::Type::Run::RunSample;
     using Blam::Runtime::Theater::Type::Run::RunShare;
     using DevTools::Viewer::Theater::State::TheaterStore;
     using DevTools::Viewer::Theater::State::TheaterWindowStore;
@@ -50,7 +56,7 @@ namespace
     using DevTools::Viewer::Theater::System::CopiesForGhosts;
     using DevTools::Viewer::Theater::System::CopyOffsets;
     using DevTools::Viewer::Theater::System::CountPlayback;
-    using DevTools::Viewer::Theater::System::FillGhostFrame;
+    using DevTools::Viewer::Theater::System::FillGhosts;
     using DevTools::Viewer::Theater::System::FitRuns;
     using DevTools::Viewer::Theater::System::IsGameTicking;
     using DevTools::Viewer::Theater::System::ListPoseFiles;
@@ -59,12 +65,11 @@ namespace
     using DevTools::Viewer::Theater::System::ParseGhostCounts;
     using DevTools::Viewer::Theater::System::PlaybackLength;
     using DevTools::Viewer::Theater::System::ReadRunsMaps;
-    using DevTools::Viewer::Theater::System::RepeatGhosts;
     using DevTools::Viewer::Theater::System::RunSecondsAt;
     using DevTools::Viewer::Theater::System::ShouldDropGameVariant;
     using DevTools::Viewer::Theater::System::StartRuns;
     using DevTools::Viewer::Theater::System::TheaterWindows;
-    using DevTools::Viewer::Theater::System::ToGhostFrame;
+    using DevTools::Viewer::Theater::System::TheaterPool;
     using DevTools::Viewer::Theater::System::ToRunFilter;
     using DevTools::Viewer::Theater::System::WrapClock;
     using DevTools::Viewer::Theater::Type::MeasurementPhase;
@@ -88,6 +93,8 @@ namespace
     using Perception::Details::Type::ObjectiveDetail;
     using Perception::Details::Type::ObjectiveDetails;
     using Perception::Details::Type::StandDetail;
+    using Tests::Support::Theater::MakePoseBlock;
+    using Tests::Support::Theater::TemporaryFolder;
 
     // return: A block of a match that says this map variant name.
     auto Block(std::uint32_t matchId, std::string_view name) -> PoseBlockInfo
@@ -97,11 +104,60 @@ namespace
         return block;
     }
 
-    auto Pose(RunPhase phase, std::vector<std::uint32_t> tags) -> RunPose
+    // A sample built by hand: the objects a test changes, and the block and the sample made of them (Scene::Build).
+    struct SceneSample
     {
-        RunPose pose{ .Phase = phase };
-        for (const std::uint32_t tag : tags) pose.Objects.push_back(PoseObject{ .DefinitionIndex = tag, .Nodes = std::vector<BoneMatrix>(2) });
-        return pose;
+        std::vector<QuantizedPoseObject> Objects{};
+        std::shared_ptr<const PoseBlock> Poses{};
+        std::vector<const PoseBlockObject*> Pointers{};
+        RunSample Sample{};
+    };
+
+    // Instants of runs built by hand, with the samples they point to.
+    struct Scene
+    {
+        std::deque<SceneSample> Samples{};
+        std::vector<RunInstant> Instants{};
+
+        // Adds a run in the phase with an object of two nodes for each tag. A run that plays points at its sample.
+        // return: Its sample, to change its objects.
+        auto Add(RunPhase phase, std::vector<std::uint32_t> tags) -> SceneSample&
+        {
+            SceneSample& sample{ this->Samples.emplace_back() };
+            for (const std::uint32_t tag : tags)
+            {
+                QuantizedPoseObject object{ .DefinitionIndex = tag };
+                object.Positions.resize(2);
+                object.Rotations.resize(2);
+                sample.Objects.push_back(std::move(object));
+            }
+
+            this->Instants.push_back(RunInstant{ .Phase = phase, .Sample = phase == RunPhase::Playing ? &sample.Sample : nullptr });
+            return sample;
+        }
+
+        // return: The instants, with their samples made of the objects as they are now.
+        auto Build() -> std::span<const RunInstant>
+        {
+            for (SceneSample& sample : this->Samples)
+            {
+                const std::array<QuantizedPoseFrame, 1> frames{ QuantizedPoseFrame{ .Objects = sample.Objects } };
+                sample.Poses = MakePoseBlock(frames);
+                sample.Pointers.clear();
+                for (const PoseBlockObject& object : sample.Poses->Objects) sample.Pointers.push_back(&object);
+                sample.Sample.Objects = sample.Pointers;
+            }
+            return this->Instants;
+        }
+    };
+
+    // The ghosts of the instants, made by two threads.
+    auto GhostsOf(std::span<const RunInstant> instants, std::uint32_t copies = 1, float spacing = 1.0f) -> GhostFrame
+    {
+        TheaterPool pool{ 2 };
+        GhostFrame frame{};
+        FillGhosts(instants, copies, spacing, pool, frame);
+        return frame;
     }
 
     // Expects the two frames to hold the same ghosts, every field and every byte of every node.
@@ -127,31 +183,6 @@ namespace
             }
         }
     }
-
-    // A folder of its own under the temporary folder, removed at the end of the test.
-    struct TemporaryFolder
-    {
-        std::filesystem::path Path{};
-
-        explicit TemporaryFolder(std::string_view name)
-            : Path{ std::filesystem::temp_directory_path() / std::format("ArtemisTheater_{}_{}", name, std::chrono::steady_clock::now().time_since_epoch().count()) }
-        {
-            std::filesystem::create_directories(this->Path);
-        }
-
-        ~TemporaryFolder()
-        {
-            std::error_code error{};
-            std::filesystem::remove_all(this->Path, error);
-        }
-
-        auto Touch(std::string_view name, std::string_view text = {}) const -> std::filesystem::path
-        {
-            const std::filesystem::path file{ this->Path / name };
-            std::ofstream{ file, std::ios::binary } << text;
-            return file;
-        }
-    };
 }
 
 TEST(TheaterLibraryTests, TheRequestBecomesTheFilterOfTheRuns)
@@ -190,17 +221,21 @@ TEST(TheaterLibraryTests, TheClockStaysInsideTheRuns)
 
 TEST(TheaterLibraryTests, OnlyTheRunsThatPlayBecomeGhosts)
 {
-    const std::vector<RunPose> poses{ Pose(RunPhase::Playing, { 0xE1000010, 0xE1000020 }), Pose(RunPhase::Missing, {}), Pose(RunPhase::Playing, {}),
-        Pose(RunPhase::Ended, {}), Pose(RunPhase::Playing, { 0xE1000010 }) };
+    Scene scene{};
+    scene.Add(RunPhase::Playing, { 0xE1000010, 0xE1000020 });
+    scene.Add(RunPhase::Missing, {});
+    scene.Add(RunPhase::Playing, {});
+    scene.Add(RunPhase::Ended, {});
+    scene.Add(RunPhase::Playing, { 0xE1000010 });
 
-    const GhostFrame frame{ ToGhostFrame(poses) };
+    const GhostFrame frame{ GhostsOf(scene.Build()) };
     ASSERT_EQ(frame.Ghosts.size(), 2u);
     ASSERT_EQ(frame.Ghosts[0].Objects.size(), 2u);
     EXPECT_EQ(frame.Ghosts[0].Objects[1].DefinitionTag, 0xE1000020u);
     EXPECT_EQ(frame.Ghosts[0].Objects[1].Nodes.size(), 2u);
     EXPECT_EQ(frame.Ghosts[1].Objects[0].DefinitionTag, 0xE1000010u);
 
-    const auto playback{ CountPlayback(poses) };
+    const auto playback{ CountPlayback(scene.Instants) };
     EXPECT_EQ(playback.Playing, 3u);
     EXPECT_EQ(playback.Missing, 1u);
     EXPECT_EQ(playback.Ended, 1u);
@@ -210,18 +245,22 @@ TEST(TheaterLibraryTests, OnlyTheRunsThatPlayBecomeGhosts)
 TEST(TheaterLibraryTests, AGhostTakesTheTeamOfItsBiped)
 {
     // The weapon comes first in the run, but the team is the one of the biped.
-    const std::vector<PoseObject> objects{ PoseObject{ .Role = PoseRole::Child, .Team = 3 }, PoseObject{ .Role = PoseRole::Biped, .Team = 1 } };
-    EXPECT_EQ(ChooseGhostTeam(objects), 1u);
+    const std::array<PoseBlockObject, 2> objects{ PoseBlockObject{ .Role = PoseRole::Child, .Team = 3 },
+        PoseBlockObject{ .Role = PoseRole::Biped, .Team = 1 } };
+    const std::array<const PoseBlockObject*, 2> both{ &objects[0], &objects[1] };
+    EXPECT_EQ(ChooseGhostTeam(both), 1u);
 
     // Without a biped the first object says it, and without objects the team is not known.
-    const std::vector<PoseObject> flag{ PoseObject{ .Role = PoseRole::World, .Team = 0 } };
+    const PoseBlockObject loose{ .Role = PoseRole::World, .Team = 0 };
+    const std::array<const PoseBlockObject*, 1> flag{ &loose };
     EXPECT_EQ(ChooseGhostTeam(flag), 0u);
-    EXPECT_EQ(ChooseGhostTeam(std::span<const PoseObject>{}), k_NoTeam);
+    EXPECT_EQ(ChooseGhostTeam(std::span<const PoseBlockObject* const>{}), k_NoTeam);
 
-    RunPose blue{ Pose(RunPhase::Playing, { 0xE1000010 }) };
+    Scene scene{};
+    SceneSample& blue{ scene.Add(RunPhase::Playing, { 0xE1000010 }) };
     blue.Objects[0].Role = PoseRole::Biped;
     blue.Objects[0].Team = 1;
-    const GhostFrame frame{ ToGhostFrame(std::vector<RunPose>{ blue }) };
+    const GhostFrame frame{ GhostsOf(scene.Build()) };
     ASSERT_EQ(frame.Ghosts.size(), 1u);
     EXPECT_EQ(frame.Ghosts[0].Team, 1u);
 }
@@ -229,12 +268,13 @@ TEST(TheaterLibraryTests, AGhostTakesTheTeamOfItsBiped)
 TEST(TheaterLibraryTests, EachGhostObjectKeepsItsOwnTeam)
 {
     // A red biped that carries a blue flag: the ghost is red, its flag stays blue.
-    RunPose carrier{ Pose(RunPhase::Playing, { 0xE1000010, 0xE1000030 }) };
+    Scene scene{};
+    SceneSample& carrier{ scene.Add(RunPhase::Playing, { 0xE1000010, 0xE1000030 }) };
     carrier.Objects[0].Role = PoseRole::Biped;
     carrier.Objects[0].Team = 0;
     carrier.Objects[1].Role = PoseRole::World;
     carrier.Objects[1].Team = 1;
-    const GhostFrame frame{ ToGhostFrame(std::vector<RunPose>{ carrier }) };
+    const GhostFrame frame{ GhostsOf(scene.Build()) };
     ASSERT_EQ(frame.Ghosts.size(), 1u);
     ASSERT_EQ(frame.Ghosts[0].Objects.size(), 2u);
     EXPECT_EQ(frame.Ghosts[0].Team, 0u);
@@ -248,7 +288,8 @@ TEST(TheaterLibraryTests, EachGhostObjectKeepsItsOwnTeam)
 
 TEST(TheaterLibraryTests, AGhostObjectCarriesThePartItIsDroppedBy)
 {
-    RunPose run{ Pose(RunPhase::Playing, { 0xE1000010, 0xE1000011, 0xE1000012, 0xE1000013, 0xE1000014, 0xE1000015, 0xE1000016 }) };
+    Scene scene{};
+    SceneSample& run{ scene.Add(RunPhase::Playing, { 0xE1000010, 0xE1000011, 0xE1000012, 0xE1000013, 0xE1000014, 0xE1000015, 0xE1000016 }) };
     const std::array<PoseRole, 7> roles{ PoseRole::Biped, PoseRole::Parent, PoseRole::World, PoseRole::Child, PoseRole::Child, PoseRole::Child,
         PoseRole::Child };
     const std::array<PosePart, 7> parts{ PosePart::Unknown, PosePart::Unknown, PosePart::Unknown, PosePart::ArmorAbility, PosePart::UnequippedWeapon,
@@ -262,7 +303,7 @@ TEST(TheaterLibraryTests, AGhostObjectCarriesThePartItIsDroppedBy)
     run.Objects[0].Part = PosePart::EquippedWeapon;
     run.Objects[2].Part = PosePart::OtherChild;
 
-    const GhostFrame frame{ ToGhostFrame(std::vector<RunPose>{ run }) };
+    const GhostFrame frame{ GhostsOf(scene.Build()) };
     ASSERT_EQ(frame.Ghosts.size(), 1u);
     const auto& objects{ frame.Ghosts[0].Objects };
     ASSERT_EQ(objects.size(), 7u);
@@ -368,7 +409,10 @@ TEST(TheaterLibraryTests, TheStoreHandsEachRequestOnce)
     EXPECT_TRUE(store.TakeUnloadRequest());
     EXPECT_FALSE(store.TakeUnloadRequest());
 
-    store.SetControls(TheaterControls{ .IsPaused = true, .Speed = 2.0f });
+    store.ChangeControls([](TheaterControls& controls) {
+        controls.IsPaused = true;
+        controls.Speed = 2.0f;
+    });
     EXPECT_TRUE(store.GetControls().IsPaused);
     EXPECT_FLOAT_EQ(store.GetControls().Speed, 2.0f);
 
@@ -382,6 +426,26 @@ TEST(TheaterLibraryTests, TheStoreHandsEachRequestOnce)
     EXPECT_TRUE(store.TakeMeasurementStopRequest());
     EXPECT_FALSE(store.TakeMeasurementStopRequest());
 
+}
+
+TEST(TheaterLibraryTests, TwoThreadsNeverUndoEachOthersSwitches)
+{
+    TheaterStore store{};
+    store.ChangeControls([](TheaterControls& controls) {
+        controls.Copies = 0;
+        controls.Speed = 0.0f;
+    });
+    {
+        const std::jthread copies{ [&]() {
+            for (int change{ 0 }; change < 10'000; ++change) store.ChangeControls([](TheaterControls& controls) { ++controls.Copies; });
+        } };
+        const std::jthread speed{ [&]() {
+            for (int change{ 0 }; change < 10'000; ++change) store.ChangeControls([](TheaterControls& controls) { controls.Speed += 1.0f; });
+        } };
+    }
+
+    EXPECT_EQ(store.GetControls().Copies, 10'000u);
+    EXPECT_EQ(store.GetControls().Speed, 10'000.0f);
 }
 
 TEST(TheaterLibraryTests, EachRunStartsWhenItStartedInTheTraining)
@@ -513,18 +577,18 @@ TEST(TheaterLibraryTests, TheCopiesSpreadOnAGridAroundTheRuns)
 
 TEST(TheaterLibraryTests, RepeatedGhostsAreMovedCopiesOfTheRuns)
 {
-    GhostFrame frame{};
+    Scene scene{};
     for (std::uint8_t run{ 0 }; run < 2; ++run)
     {
-        GhostObject object{ .DefinitionTag = 0xE1000010u + run, .Nodes = std::vector<BoneMatrix>(2), .Team = run };
-        object.Nodes[1].Translation = { 1.0f, 2.0f, 3.0f };
-        frame.Ghosts.push_back(GhostPose{ .Objects = { object }, .Team = run });
+        SceneSample& sample{ scene.Add(RunPhase::Playing, { 0xE1000010u + run }) };
+        sample.Objects[0].Team = run;
+        sample.Objects[0].Positions[1] = { 1000, 2000, 3000 };
     }
 
-    const GhostFrame same{ RepeatGhosts(frame, 1, 3.0f) };
-    EXPECT_EQ(same.Ghosts.size(), 2u);
+    const GhostFrame same{ GhostsOf(scene.Build(), 1, 3.0f) };
+    ASSERT_EQ(same.Ghosts.size(), 2u);
 
-    const GhostFrame repeated{ RepeatGhosts(frame, 4, 3.0f) };
+    const GhostFrame repeated{ GhostsOf(scene.Build(), 4, 3.0f) };
     ASSERT_EQ(repeated.Ghosts.size(), 8u);
     const std::vector<Vec3> offsets{ CopyOffsets(4, 3.0f) };
     for (std::size_t copy{ 0 }; copy < 4; ++copy)
@@ -532,68 +596,71 @@ TEST(TheaterLibraryTests, RepeatedGhostsAreMovedCopiesOfTheRuns)
         for (std::size_t run{ 0 }; run < 2; ++run)
         {
             const GhostPose& ghost{ repeated.Ghosts[copy * 2 + run] };
+            const auto& translation{ same.Ghosts[run].Objects[0].Nodes[1].Translation };
             EXPECT_EQ(ghost.Team, static_cast<std::uint8_t>(run));
             EXPECT_EQ(ghost.Objects[0].DefinitionTag, 0xE1000010u + static_cast<std::uint32_t>(run));
-            EXPECT_EQ(ghost.Objects[0].Nodes[1].Translation[0], 1.0f + offsets[copy].X);
-            EXPECT_EQ(ghost.Objects[0].Nodes[1].Translation[1], 2.0f + offsets[copy].Y);
-            EXPECT_EQ(ghost.Objects[0].Nodes[1].Translation[2], 3.0f);
+            EXPECT_EQ(ghost.Objects[0].Nodes[1].Translation[0], translation[0] + offsets[copy].X);
+            EXPECT_EQ(ghost.Objects[0].Nodes[1].Translation[1], translation[1] + offsets[copy].Y);
+            EXPECT_EQ(ghost.Objects[0].Nodes[1].Translation[2], translation[2]);
         }
     }
 
     // The copies stop at the most ghosts a frame holds.
-    EXPECT_EQ(RepeatGhosts(frame, 128, 1.0f).Ghosts.size(), 256u);
-    GhostFrame many{};
-    many.Ghosts.assign(64, frame.Ghosts[0]);
-    EXPECT_EQ(RepeatGhosts(many, 128, 1.0f).Ghosts.size(), k_MaxGhosts);
+    EXPECT_EQ(GhostsOf(scene.Build(), 128).Ghosts.size(), 256u);
+    const std::vector<RunInstant> many(64, scene.Build()[0]);
+    EXPECT_EQ(GhostsOf(many, 128).Ghosts.size(), k_MaxGhosts);
 }
 
 TEST(TheaterLibraryTests, AFilledFrameHoldsTheRepeatedGhostsAndKeepsItsMemory)
 {
     // Runs that play, with a biped, a weapon of a team of its own and nodes that differ, among runs that do not play.
-    std::vector<RunPose> poses{};
+    Scene scene{};
     for (std::uint32_t run{ 0 }; run < 3; ++run)
     {
-        RunPose pose{ Pose(RunPhase::Playing, { 0xE1000010 + run, 0xE1000020 + run }) };
-        pose.Objects[0].Role = PoseRole::Biped;
-        pose.Objects[0].Team = static_cast<std::uint8_t>(run);
-        pose.Objects[1].Role = PoseRole::Child;
-        pose.Objects[1].Team = 5;
-        pose.Objects[0].Nodes[1].Translation = { 1.0f + static_cast<float>(run), -2.0f, 0.5f };
-        pose.Objects[1].Nodes.resize(3);
-        poses.push_back(std::move(pose));
-        poses.push_back(Pose(RunPhase::Ended, {}));
+        SceneSample& sample{ scene.Add(RunPhase::Playing, { 0xE1000010 + run, 0xE1000020 + run }) };
+        sample.Objects[0].Role = PoseRole::Biped;
+        sample.Objects[0].Team = static_cast<std::uint8_t>(run);
+        sample.Objects[1].Role = PoseRole::Child;
+        sample.Objects[1].Team = 5;
+        sample.Objects[0].Positions[1] = { 1000 + static_cast<std::int32_t>(run), -2000, 500 };
+        sample.Objects[1].Positions.resize(3);
+        sample.Objects[1].Rotations.resize(3);
+        scene.Add(RunPhase::Ended, {});
     }
 
+    TheaterPool pool{ 4 };
     for (const std::uint32_t copies : { 1u, 4u, 9u })
     {
         // A frame that held more ghosts, objects and nodes before: everything of it is written again.
-        GhostFrame frame{ RepeatGhosts(ToGhostFrame(poses), 16, 7.0f) };
+        GhostFrame frame{ GhostsOf(scene.Build(), 16, 7.0f) };
         for (GhostPose& ghost : frame.Ghosts)
         {
             ghost.Objects.push_back(GhostObject{ .DefinitionTag = 0xDEAD, .Nodes = std::vector<BoneMatrix>(9), .IsBiped = true });
             ghost.Team = 9;
         }
 
-        FillGhostFrame(poses, copies, 3.0f, frame);
-        ExpectSameGhosts(frame, RepeatGhosts(ToGhostFrame(poses), copies, 3.0f));
+        FillGhosts(scene.Build(), copies, 3.0f, pool, frame);
+        ExpectSameGhosts(frame, GhostsOf(scene.Build(), copies, 3.0f));
     }
 
     // Filled again with the same runs, the frame keeps the memory of its ghosts, objects and nodes.
     GhostFrame frame{};
-    FillGhostFrame(poses, 4, 3.0f, frame);
+    FillGhosts(scene.Build(), 4, 3.0f, pool, frame);
     const GhostPose* ghosts{ frame.Ghosts.data() };
     const GhostObject* objects{ frame.Ghosts[5].Objects.data() };
     const BoneMatrix* nodes{ frame.Ghosts[5].Objects[1].Nodes.data() };
-    FillGhostFrame(poses, 4, 3.0f, frame);
+    FillGhosts(scene.Build(), 4, 3.0f, pool, frame);
     EXPECT_EQ(frame.Ghosts.data(), ghosts);
     EXPECT_EQ(frame.Ghosts[5].Objects.data(), objects);
     EXPECT_EQ(frame.Ghosts[5].Objects[1].Nodes.data(), nodes);
 
     // The copies stop at the most ghosts a frame holds, and no run that plays gives no ghost.
-    std::vector<RunPose> many(64, poses[0]);
-    FillGhostFrame(many, 128, 1.0f, frame);
+    const std::vector<RunInstant> many(64, scene.Build()[0]);
+    FillGhosts(many, 128, 1.0f, pool, frame);
     EXPECT_EQ(frame.Ghosts.size(), k_MaxGhosts);
-    FillGhostFrame(std::vector<RunPose>{ Pose(RunPhase::Missing, {}) }, 4, 1.0f, frame);
+    Scene none{};
+    none.Add(RunPhase::Missing, {});
+    FillGhosts(none.Instants, 4, 1.0f, pool, frame);
     EXPECT_TRUE(frame.Ghosts.empty());
 }
 
@@ -808,6 +875,39 @@ TEST(TheaterWindowStoreTests, ANewLoadForgetsTheWorkAndWhatAWorkerGivesBackForTh
     EXPECT_FALSE(store.Take(stop.get_token()).has_value());
 }
 
+TEST(TheaterWindowStoreTests, ABlockThatArrivedIsNotAskedAgainUntilItIsDrained)
+{
+    TheaterWindowStore store{};
+    const std::uint64_t generation{ store.Reset() };
+    std::stop_source stop{};
+    store.Want(generation, 0, std::vector<RunBlock>{ Wanted(1) }, std::vector<RunBlock>{ Wanted(2) });
+    EXPECT_EQ(Finish(store, stop.get_token()).size(), 2u);
+
+    // The player plans again before it drained them: nothing is decoded twice, whichever list they are in now.
+    store.Want(generation, 0, std::vector<RunBlock>{ Wanted(2), Wanted(1) }, {});
+    EXPECT_EQ(store.GetStats().QueuedRequired + store.GetStats().QueuedPrefetch, 0u);
+    // Another run did not get them, and a block that did not arrive is asked.
+    store.Want(generation, 1, std::vector<RunBlock>{ Wanted(1) }, {});
+    store.Want(generation, 0, std::vector<RunBlock>{ Wanted(1) }, std::vector<RunBlock>{ Wanted(3) });
+    EXPECT_EQ(store.GetStats().QueuedRequired, 1u);
+    EXPECT_EQ(store.GetStats().QueuedPrefetch, 1u);
+    store.Want(generation, 1, {}, {});
+    store.Want(generation, 0, {}, {});
+
+    // Once drained the player has it, and may drop it and ask for it later.
+    std::vector<WindowArrival> arrivals{};
+    store.Drain(generation, arrivals, 1);
+    ASSERT_EQ(arrivals.size(), 1u);
+    EXPECT_EQ(arrivals[0].Share.Block, Wanted(1));
+    store.Want(generation, 0, std::vector<RunBlock>{ Wanted(1), Wanted(2) }, {});
+    EXPECT_EQ(store.GetStats().QueuedRequired, 1u);
+
+    // A new load remembers nothing of it.
+    const std::uint64_t next{ store.Reset() };
+    store.Want(next, 0, std::vector<RunBlock>{ Wanted(2) }, {});
+    EXPECT_EQ(store.GetStats().QueuedRequired, 1u);
+}
+
 TEST(TheaterWindowStoreTests, TheJobsAreFinishedByWhoeverTakesThem)
 {
     TheaterWindowStore store{};
@@ -848,7 +948,11 @@ TEST(TheaterLibraryTests, ALoadReadsNoPosesAndIsRefusedWhenItsEstimateDoesNotFit
     EXPECT_GT(library.EstimatedBytes, 0u);
     EXPECT_EQ(library.Summary.Runs[0].Episode, 1u);
 
-    // The same load with a budget that holds one run and not two.
+    // Both runs begin in the same block, so it is counted once.
+    EXPECT_EQ(library.EstimatedBytes, (std::max)(Blam::Runtime::Theater::System::EstimateWindowBytes(library.Runs[0], library.Files),
+        Blam::Runtime::Theater::System::EstimateWindowBytes(library.Runs[1], library.Files)));
+
+    // The same load with a budget a byte short.
     const TheaterLibrary refused{ LoadLibrary(request, folder.Path, library.EstimatedBytes - 1) };
     EXPECT_TRUE(refused.Runs.empty());
     EXPECT_NE(refused.Reason.find("the poses of 2 runs need"), std::string::npos) << refused.Reason;
@@ -909,6 +1013,33 @@ TEST(TheaterWindowsTests, ARunWaitsForItsBlockThenPlaysAndDropsTheBlocksItLeaves
     EXPECT_EQ(windows.Bytes(), 0u);
 }
 
+TEST(TheaterWindowsTests, ABlockHeldByAnotherRunIsNotDecodedAgain)
+{
+    const TemporaryFolder folder{ "Shared" };
+    const std::filesystem::path index{ WriteTraining(folder) };
+    auto library{ std::make_shared<const TheaterLibrary>(LoadLibrary(TheaterLoadRequest{ .IndexPath = index.string(), .Best = 0 }, folder.Path)) };
+    ASSERT_EQ(library->Runs.size(), 2u);
+
+    TheaterWindowStore store{};
+    TheaterWindows windows{ store, 2 };
+    windows.Begin(library);
+    std::vector<std::optional<double>> seconds{ 0.0, std::nullopt };
+    ASSERT_TRUE(WaitForBlocks(windows, seconds, 0, 1));
+    const std::uint64_t decoded{ windows.GetStats().Decoded };
+    const std::uint64_t alone{ windows.Bytes() };
+
+    // The second run takes the block at once, in the Plan: nothing is asked and nothing is decoded.
+    seconds[1] = 0.0;
+    windows.Plan(seconds, PlayDirection::Forward);
+    ASSERT_EQ(windows.Window(1).Blocks.size(), 1u);
+    EXPECT_EQ(windows.Window(1).Parts[0]->Poses.get(), windows.Window(0).Parts[0]->Poses.get());
+    EXPECT_EQ(windows.GetStats().Decoded, decoded);
+
+    // The block is counted once: the second run adds less than the first cost.
+    EXPECT_GT(windows.Bytes(), alone);
+    EXPECT_LT(windows.Bytes(), 2 * alone);
+}
+
 TEST(TheaterWindowsTests, ABlockThatCannotBeReadIsAHoleAndNotAWait)
 {
     const TemporaryFolder folder{ "Broken" };
@@ -930,11 +1061,61 @@ TEST(TheaterWindowsTests, ABlockThatCannotBeReadIsAHoleAndNotAWait)
 
 TEST(TheaterWindowsTests, TheCountOfAFrameSaysHowManyRunsWaitForTheirPoses)
 {
-    const std::vector<RunPose> poses{ Pose(RunPhase::Playing, { 1 }), Pose(RunPhase::Pending, {}), Pose(RunPhase::Pending, {}), Pose(RunPhase::Missing, {}),
-        Pose(RunPhase::Ended, {}) };
-    const auto playback{ CountPlayback(poses) };
+    Scene scene{};
+    scene.Add(RunPhase::Playing, { 1 });
+    scene.Add(RunPhase::Pending, {});
+    scene.Add(RunPhase::Pending, {});
+    scene.Add(RunPhase::Missing, {});
+    scene.Add(RunPhase::Ended, {});
+    const auto playback{ CountPlayback(scene.Build()) };
     EXPECT_EQ(playback.Playing, 1u);
     EXPECT_EQ(playback.Pending, 2u);
     EXPECT_EQ(playback.Missing, 1u);
     EXPECT_EQ(playback.Ended, 1u);
+}
+
+TEST(TheaterPaceTests, AnEvenClockIsAtOneAndAJumpIsCounted)
+{
+    using DevTools::Viewer::Theater::Type::PaceSample;
+    using DevTools::Viewer::Theater::Type::TheaterPace;
+
+    // Sixty frames of 16 ms at x8: every one moves the clock by 8 times its time.
+    std::vector<PaceSample> samples{ PaceSample{} };
+    for (int frame{ 1 }; frame <= 60; ++frame) samples.push_back({ .Milliseconds = 16.0, .Seconds = 0.128 * frame, .IsNew = true });
+    const TheaterPace even{ DevTools::Viewer::Theater::System::MeasurePace(samples, 8.0) };
+    EXPECT_EQ(even.Frames, 60u);
+    EXPECT_NEAR(even.GhostFramesPerSecond, 62.5, 0.001);
+    EXPECT_NEAR(even.Step.Median, 1.0, 1e-9);
+    EXPECT_NEAR(even.Step.Worst, 1.0, 1e-9);
+    EXPECT_NEAR(even.Interval.Worst, 16.0, 1e-9);
+    EXPECT_EQ(even.Still + even.Uneven + even.Pending, 0u);
+
+    // One frame shows nothing new and waited, and the next moves twice.
+    samples[30].Seconds = samples[29].Seconds;
+    samples[30].IsNew = false;
+    samples[30].IsPending = true;
+    const TheaterPace jump{ DevTools::Viewer::Theater::System::MeasurePace(samples, 8.0) };
+    EXPECT_EQ(jump.Still, 1u);
+    EXPECT_EQ(jump.Uneven, 1u);
+    EXPECT_EQ(jump.Pending, 1u);
+    EXPECT_NEAR(jump.Step.Worst, 2.0, 1e-9);
+    EXPECT_NEAR(jump.Interval.Worst, 32.0, 1e-9);
+
+    EXPECT_EQ(DevTools::Viewer::Theater::System::MeasurePace(std::vector<PaceSample>{ PaceSample{} }, 1.0).Frames, 0u);
+}
+
+TEST(TheaterPaceTests, TheTimeOfAFrameDoesNotFollowAHitch)
+{
+    using DevTools::Viewer::Theater::System::SmoothSeconds;
+
+    EXPECT_EQ(SmoothSeconds({}), 0.0);
+    EXPECT_NEAR(SmoothSeconds(std::vector<double>{ 0.02 }), 0.02, 1e-12);
+
+    // A second at 60 frames a second whose Present comes a little early and late in turn, with a hitch.
+    std::vector<double> times{};
+    for (int frame{ 0 }; frame < 32; ++frame) times.push_back((1.0 / 60.0) + (frame % 2 == 0 ? 0.001 : -0.001));
+    const double steady{ SmoothSeconds(times) };
+    EXPECT_NEAR(steady, 1.0 / 60.0, 1e-9);
+    times[10] = 0.25;
+    EXPECT_NEAR(SmoothSeconds(times), steady, 0.0002);
 }

@@ -20,6 +20,7 @@ from . import api
 HOST = "127.0.0.1"
 MAX_BODY = 1024 * 1024
 MAX_DRAIN = 8 * MAX_BODY
+REFUSED_BODY_SECONDS = 2.0
 STATIC_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 STATIC_FILES = ("app.js", "core.js", "lists.js", "maps.js", "presets.js", "style.css")
 CONTENT_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".html": "text/html; charset=utf-8"}
@@ -94,6 +95,21 @@ class Handler(BaseHTTPRequestHandler):
                 break
             length -= len(chunk)
 
+    def _refuse(self, status, message):
+        """Answers a request that is refused by its headers and closes the connection. Its body is read and dropped first: Windows resets a connection
+        closed with bytes nobody read, and the client loses the answer (WinError 10053). A body that does not arrive in time is not waited for."""
+        self.close_connection = True
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        try:
+            self.connection.settimeout(REFUSED_BODY_SECONDS)
+            self._drain(length)
+        except OSError:
+            pass
+        return self._error(status, message)
+
     def _static(self, name):
         if name not in STATIC_FILES:
             return self._error(404, "not found")
@@ -107,12 +123,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle(self):
         if not self._host_allowed():
-            self.close_connection = True
-            return self._error(403, "host not allowed")
+            return self._refuse(403, "host not allowed")
         method = self.command
         if method != "GET" and not self._token_valid():
-            self.close_connection = True
-            return self._error(403, "missing or wrong X-Artemis-Token")
+            return self._refuse(403, "missing or wrong X-Artemis-Token")
         path = urlsplit(self.path).path
         try:
             if method == "GET" and path == "/":
@@ -121,8 +135,7 @@ class Handler(BaseHTTPRequestHandler):
                 found = STATIC_URL.match(path)
                 return self._static(found.group(1)) if found else self._error(404, "not found")
             if method not in ("GET", "POST", "PUT", "DELETE"):
-                self.close_connection = True
-                return self._error(405, f"method {method} is not supported")
+                return self._refuse(405, f"method {method} is not supported")
             body = self._read_body() if method != "GET" else None
             status, payload = api.dispatch(self.server.context, method, path, body)
         except api.ApiError as error:

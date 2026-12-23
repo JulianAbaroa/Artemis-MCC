@@ -20,6 +20,7 @@ import Engine.Base.Host.Type;
 import Engine.Base.MapVariant.Type;
 import Engine.Base.MatchSetup.Type;
 import Engine.Control.Input.Type;
+import Engine.Match.Type;
 import Blam.Layout.Object.Type;
 import Blam.Layout.MapVariantFile.Type;
 import Perception.Players.Type;
@@ -54,6 +55,7 @@ namespace
     using Engine::Control::Input::Type::InputState;
     using Engine::Control::Input::Type::LocalInputSource;
     using Engine::Control::Input::Type::PlayerActions;
+    using Engine::Match::Type::LobbyOpen::LobbyOpenState;
     using DevTools::Gui::Style::Type::StatusKind;
     using DevTools::Gui::Widget::System::StatusGuiService;
     using DevTools::Viewer::Director::System::ParseSequenceRequest;
@@ -135,6 +137,7 @@ namespace
     // The skip request of Tools/game.py (in the exchange folder, outside inbox/) and the time between two looks at it while a match runs.
     constexpr const char* k_SkipFileName{ "skip.txt" };
     constexpr const char* k_CancelFileName{ "cancel.txt" };
+    constexpr const char* k_LobbyFileName{ "lobby.txt" };
     constexpr milliseconds k_SkipInterval{ 500 };
 
     // Tries to replace a file of the exchange that Tools/game.py may hold open, and the wait between them.
@@ -359,6 +362,18 @@ namespace
         return "Unknown";
     }
 
+    auto ToText(LobbyOpenState state) -> std::string_view
+    {
+        switch (state)
+        {
+        case LobbyOpenState::Idle: return "Idle";
+        case LobbyOpenState::Working: return "Working";
+        case LobbyOpenState::Ready: return "Ready";
+        case LobbyOpenState::Failed: return "Failed";
+        }
+        return "Unknown";
+    }
+
     // return: The list as a JSON array of strings.
     auto ToJson(const std::vector<std::string>& values) -> std::string
     {
@@ -470,6 +485,11 @@ namespace DevTools::Workbench::Bench::System
             return;
         }
 
+        // A request left by a process that ended does not reach this one, which the user may have opened by hand. If the file cannot be deleted
+        // now, TakeLobby drops it for its time.
+        m_StartTime = std::filesystem::file_time_type::clock::now();
+        std::filesystem::remove(folder / k_LobbyFileName, error);
+
         m_BenchUIStore.SetFolder(folder);
         m_BenchUIStore.SetStatus("Waiting for a scenario.");
         m_Log.Message("[BenchUIService] INFO: Bench on, exchange folder {}.", folder.string());
@@ -484,6 +504,7 @@ namespace DevTools::Workbench::Bench::System
         // A failure of one step must not stop the heartbeat of state.json, or Tools/game.py takes the bench for dead.
         try
         {
+            this->TakeLobby(run);
             if (!run.Scenario.has_value()) this->TakeScenario(run);
             if (run.Scenario.has_value()) this->Step(run);
         }
@@ -1694,6 +1715,42 @@ namespace DevTools::Workbench::Bench::System
             decision == SkipDecision::Stale ? "not this scenario" : "unreadable", Trim(text), run.Scenario->Id);
     }
 
+    auto BenchUIService::TakeLobby(BenchRun& run) -> void
+    {
+        if (steady_clock::now() - run.LastLobbyCheck < k_SkipInterval) return;
+
+        run.LastLobbyCheck = steady_clock::now();
+
+        const path file{ m_BenchUIStore.GetFolder() / k_LobbyFileName };
+        std::error_code error{};
+
+        if (!std::filesystem::exists(file, error)) return;
+
+        std::string text{};
+        {
+            std::ifstream input{ file };
+            text.assign(std::istreambuf_iterator<char>{ input }, std::istreambuf_iterator<char>{});
+        }
+
+        const std::filesystem::file_time_type writeTime{ std::filesystem::last_write_time(file, error) };
+        const bool isOld{ error || writeTime < m_StartTime };
+
+        // A file that cannot be deleted would be taken again and again: it is not a request until it is gone.
+        if (!std::filesystem::remove(file, error)) return;
+
+        const std::string id{ Trim(text) };
+
+        if (id.empty() || id.contains(' ') || isOld || run.Scenario.has_value())
+        {
+            m_Log.Message("[BenchUIService] WARNING: Lobby request dropped ({}), read \"{}\".",
+                isOld ? "left by another run" : run.Scenario.has_value() ? "a scenario is running" : "unreadable", id);
+            return;
+        }
+
+        if (m_LobbyOpenStore.Request(id)) m_Log.Message("[BenchUIService] INFO: Lobby requested ({}).", id);
+        else m_Log.Message("[BenchUIService] WARNING: Lobby request {} dropped, another one is being served.", id);
+    }
+
     auto BenchUIService::CancelRemaining(BenchRun& run) -> void
     {
         for (; run.MatchIndex < run.Reports.size(); ++run.MatchIndex)
@@ -1959,14 +2016,17 @@ namespace DevTools::Workbench::Bench::System
         m_BenchUIStore.SetStatus(hasScenario ? std::format("{} - match {}/{} {} ({})", run.Scenario->Name.empty() ? run.Scenario->Id
             : run.Scenario->Name, index + 1, run.Reports.size(), report->Name, ToText(run.Phase)) : status);
 
+        const auto lobbyOpen{ m_LobbyOpenStore.GetStatus() };
         const std::string text{ std::format("{{\"heartbeat\":\"{}\",\"lobbyReady\":{},\"phase\":\"{}\",\"scenario\":\"{}\","
             "\"match\":\"{}\",\"matchIndex\":{},\"matchCount\":{},\"tick\":{},\"engineStarts\":{},\"engineDestroys\":{},"
-            "\"lastLaunch\":\"{}\",\"lastLeave\":\"{}\",\"message\":\"{}\",\"configs\":{}}}",
+            "\"lastLaunch\":\"{}\",\"lastLeave\":\"{}\",\"lobbyOpen\":{{\"id\":\"{}\",\"state\":\"{}\",\"message\":\"{}\"}},"
+            "\"message\":\"{}\",\"configs\":{}}}",
             UtcNow(), m_MatchCycleStore.IsLobbyOpen(), hasScenario ? ToText(run.Phase) : "Waiting",
             hasScenario ? JsonEscape(run.Scenario->Id) : "", report != nullptr ? JsonEscape(report->Name) : "",
             hasScenario ? index + 1 : 0, run.Reports.size(), report != nullptr ? report->Ticks : 0,
             m_MatchCycleStore.GetEngineStarts(), m_MatchCycleStore.GetEngineDestroys(),
-            JsonEscape(m_MatchConfigStore.GetLastLaunch()), JsonEscape(m_MatchCycleStore.GetLastLeave()), JsonEscape(status),
+            JsonEscape(m_MatchConfigStore.GetLastLaunch()), JsonEscape(m_MatchCycleStore.GetLastLeave()),
+            JsonEscape(lobbyOpen.Id), ToText(lobbyOpen.State), JsonEscape(lobbyOpen.Message), JsonEscape(status),
             ToJson(m_MatchConfigService.ListConfigs())) };
 
         this->WriteFile(m_BenchUIStore.GetFolder() / "state.json", text);
