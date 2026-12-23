@@ -491,7 +491,7 @@ export namespace DevTools::Viewer::Director::Type
         std::array<std::optional<Vec3>, k_TrackTeams> Stands{};
     };
 
-    // Where a wanted track is. Failed has its Reason, and it is not tried again until the runs are loaded again.
+    // Where a wanted track is. Failed has its Reason, and it is not tried again while it stays wanted.
     enum class TrackPhase : std::uint8_t
     {
         Queued,

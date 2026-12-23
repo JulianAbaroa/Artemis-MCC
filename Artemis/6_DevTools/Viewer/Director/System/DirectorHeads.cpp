@@ -59,8 +59,9 @@ namespace DevTools::Viewer::Director::System
         return heads;
     }
 
-    auto HeadNodeService::Update() -> void
+    auto HeadNodeService::Update(bool isFirstAfterLoad) -> void
     {
+        if (isFirstAfterLoad) m_IsFound.store(false, std::memory_order_release);
         if (m_IsFound.load(std::memory_order_acquire) || !m_DefinitionsStore.m_Bipd.IsFrozen()) return;
 
         m_IsFound.store(true, std::memory_order_release);

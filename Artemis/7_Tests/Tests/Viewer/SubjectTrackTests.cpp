@@ -53,8 +53,8 @@ namespace
     constexpr std::uint32_t k_Start{ 1000 };
 
     // A ghost that is born at the origin is on the red side.
-    constexpr Vec3 k_RedStand{ 8.0f, 0.0f, 5.0f };
-    constexpr Vec3 k_BlueStand{ -10.0f, 0.0f, 5.0f };
+    constexpr Vec3 k_RedStand{ 2.0f, 0.0f, 1.0f };
+    constexpr Vec3 k_BlueStand{ -10.0f, 0.0f, 1.0f };
 
     // The positions of a recording are steps of 1 / 2048.
     constexpr float k_Step{ 1.0f / 2048.0f };
@@ -293,11 +293,11 @@ TEST(SubjectTrackTests, TheOwnFlagIsTheOneOfTheSideItIsBornOnWhateverItsTeam)
 
     for (const std::uint8_t team : { std::uint8_t{ 0 }, std::uint8_t{ 1 } })
     {
-        const std::optional<FollowSubject> red{ SubjectAt(trackOf(team, Vec3{ 7.0f, 1.0f, 5.0f }), 0.0) };
+        const std::optional<FollowSubject> red{ SubjectAt(trackOf(team, Vec3{ 3.0f, 1.0f, 1.0f }), 0.0) };
         ExpectNear(ObjectOf(red, FollowRole::OwnFlag)->Position, k_RedStand);
         ExpectNear(ObjectOf(red, FollowRole::EnemyStand)->Position, k_BlueStand);
 
-        const std::optional<FollowSubject> blue{ SubjectAt(trackOf(team, Vec3{ -9.0f, 1.0f, 5.0f }), 0.0) };
+        const std::optional<FollowSubject> blue{ SubjectAt(trackOf(team, Vec3{ -9.0f, 1.0f, 1.0f }), 0.0) };
         ExpectNear(ObjectOf(blue, FollowRole::OwnFlag)->Position, k_BlueStand);
         ExpectNear(ObjectOf(blue, FollowRole::EnemyFlag)->Position, k_RedStand);
         ExpectNear(ObjectOf(blue, FollowRole::OwnStand)->Position, k_BlueStand);
@@ -315,6 +315,41 @@ TEST(SubjectTrackTests, TheFlagItCarriesIsOfTheOthersWhereverItWasSeenFirst)
     ASSERT_TRUE(track.OwnFlag.has_value());
     EXPECT_EQ(*track.OwnFlag, 1u);
     ExpectNear(ObjectOf(SubjectAt(track, 0.0), FollowRole::EnemyFlag)->Position, k_RedStand);
+}
+
+TEST(SubjectTrackTests, AnyCarrierSaysWhoseTheFlagsAre)
+{
+    // The ghost is born next to the red stand, which the carriers say is of the others.
+    for (const bool isMate : { true, false })
+    {
+        const std::uint8_t team{ isMate ? std::uint8_t{ 0 } : std::uint8_t{ 1 } };
+        const PoseObject other{ Body(Vec3{}, 0.0, k_Biped + 1, k_OtherPlayer, team) };
+        Scene scene{};
+        scene.At(k_Start, { Flag(0, k_RedStand, 0x100), Flag(1, k_BlueStand, 0x200), Body(k_RedStand), other });
+        scene.At(k_Start + 2, { Flag(0, k_RedStand, 0x100, isMate ? k_Biped + 1 : k_NoHandle), Flag(1, k_BlueStand, 0x200, isMate ? k_NoHandle : k_Biped + 1), Body(k_RedStand), other });
+        const SubjectTrack track{ TrackOf(scene) };
+        ASSERT_TRUE(track.OwnFlag.has_value());
+        EXPECT_EQ(*track.OwnFlag, 1u) << isMate;
+    }
+}
+
+TEST(SubjectTrackTests, ARunThatBeginsInTheMiddleOfARoundDoesNotGuessItsSide)
+{
+    const auto sideOf{ [](std::uint32_t firstBody, Vec3 place)
+    {
+        Scene scene{};
+        for (std::uint32_t tick{ k_Start }; tick <= k_Start + 40; tick += 2)
+        {
+            std::vector<PoseObject> objects{ Flag(0, k_RedStand, 0x100), Flag(1, k_BlueStand, 0x200) };
+            if (tick >= firstBody) objects.push_back(Body(place));
+            scene.At(tick, std::move(objects));
+        }
+        return TrackOf(scene).OwnFlag;
+    } };
+
+    EXPECT_EQ(sideOf(k_Start + 2, k_BlueStand), std::optional<std::size_t>{ 1 });
+    EXPECT_FALSE(sideOf(k_Start + 20, k_BlueStand).has_value());
+    EXPECT_FALSE(sideOf(k_Start, Vec3{ -5.0f, 0.0f, 1.0f }).has_value());
 }
 
 TEST(SubjectTrackTests, WithoutKnowingItsSideAGhostHasNoObjectives)

@@ -50,7 +50,8 @@ export namespace DevTools::Viewer::Director::State
         // return: Whether some track of the job is still wanted, of the same load. The reader asks before each block.
         auto IsWanted(const TrackJob& job) const -> bool;
 
-        // Gives back what the reader made: one result per run of the job, in its order. The ones that are not wanted any more are dropped.
+        // Gives back what the reader made: one result per run of the job, in its order. The ones that are not wanted any more are dropped, and a run with no
+        // result failed.
         // param milliseconds: What reading the job took, for the panel.
         auto Complete(const TrackJob& job, std::vector<TrackResult> results, float milliseconds) -> void;
 
@@ -62,8 +63,8 @@ export namespace DevTools::Viewer::Director::State
         std::vector<TrackEntry> m_Entries{};
         float m_Milliseconds{ 0.0f };
 
-        // The runs of the loads before, until the reader lets go of them: freeing thousands of runs is not for the render thread.
-        std::vector<std::shared_ptr<const TheaterLibrary>> m_Retired{};
+        // The runs of the loads before and the tracks that are not wanted, until the reader lets go of them: freeing megabytes is not for the render thread.
+        std::vector<std::shared_ptr<const void>> m_Retired{};
 
         // return: Whether the entry waits for the reader and the heads of its map are here.
         auto IsReadable(const TrackEntry& entry) const -> bool;

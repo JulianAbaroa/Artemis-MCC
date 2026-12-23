@@ -25,6 +25,9 @@ namespace
 
     using DevTools::Viewer::Theater::System::PrepareThread;
 
+    // What the reader rests after a failure out of a job, which is no memory left: trying at once again would be a loop with no pause.
+    constexpr std::chrono::milliseconds k_FailurePause{ 100 };
+
     // return: The block decoded, or in its Reason why not.
     auto ReadBlockOf(const TheaterLibrary& runs, const RunBlock& block, std::ifstream& stream, std::optional<std::size_t>& open) -> PoseBlock
     {
@@ -106,8 +109,10 @@ namespace DevTools::Viewer::Director::System
             if (loaded.Load == m_Load) return;
 
             m_TrackStore.SetRuns(loaded.Runs);
-            m_Load = loaded.Load;
             if (loaded.Runs && !m_Reader.joinable()) m_Reader = std::jthread{ [this](std::stop_token stop) { this->Read(stop); } };
+
+            // Last, so a thread that did not start is tried again in the next frame.
+            m_Load = loaded.Load;
         }
         catch (...)
         {
@@ -122,21 +127,47 @@ namespace DevTools::Viewer::Director::System
         }
     }
 
-    auto TrackService::Read(std::stop_token stop) -> void
+    auto TrackService::Read(std::stop_token stop) noexcept -> void
     {
         PrepareThread(false);
 
-        while (std::optional<TrackJob> job{ m_TrackStore.Take(stop) })
+        while (!stop.stop_requested())
         {
-            const auto start{ std::chrono::steady_clock::now() };
-            std::optional<std::vector<TrackResult>> results{ ReadTracks(*job, [this, &stop, &job]() { return !stop.stop_requested() && m_TrackStore.IsWanted(*job); }) };
-            if (!results) continue;
+            try
+            {
+                if (!this->ReadNext(stop)) return;
+            }
+            catch (...)
+            {
+                std::this_thread::sleep_for(k_FailurePause);
+            }
+        }
+    }
+
+    auto TrackService::ReadNext(std::stop_token stop) -> bool
+    {
+        const std::optional<TrackJob> job{ m_TrackStore.Take(stop) };
+        if (!job) return false;
+
+        const auto start{ std::chrono::steady_clock::now() };
+        std::optional<std::vector<TrackResult>> results{};
+        try
+        {
+            results = ReadTracks(*job, [this, &stop, &job]() { return !stop.stop_requested() && m_TrackStore.IsWanted(*job); });
+            if (!results) return true;
 
             for (const TrackResult& result : *results)
             {
                 if (!result.Reason.empty()) m_Log.Message("[TrackService] WARNING: The track of a ghost {}: {}.", result.Track ? "has a hole" : "could not be read", result.Reason);
             }
-            m_TrackStore.Complete(*job, std::move(*results), std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count());
         }
+        catch (...)
+        {
+            // note: Without results every run of the job is given back as failed, so none stays as being read.
+            if (!results) results.emplace();
+        }
+
+        m_TrackStore.Complete(*job, std::move(*results), std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count());
+        return true;
     }
 }

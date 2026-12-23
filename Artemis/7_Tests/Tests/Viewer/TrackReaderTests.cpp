@@ -1,11 +1,13 @@
 #include <gtest/gtest.h>
 
 import Common.Log.System;
+import Common.Engine.Type;
 import Common.Math.Type;
 import Common.Math.System;
 import Blam.Map.Reader.State;
 import Blam.MapModel.Definitions.State;
 import Blam.MapModel.Definitions.Type;
+import Blam.Layout.Pose.Type;
 import Blam.Runtime.Theater.Type;
 import DevTools.Viewer.Director.Type;
 import DevTools.Viewer.Director.State;
@@ -15,6 +17,7 @@ import DevTools.Viewer.Theater.State;
 import DevTools.Viewer.Theater.System;
 import Tests.Support.Blam;
 import Tests.Support.Log;
+import Tests.Support.Pose;
 import Tests.Support.Theater;
 import std;
 
@@ -29,6 +32,8 @@ namespace
     using Common::Math::Type::Vec3;
     using Blam::Map::Reader::State::TagIndexStore;
     using Blam::MapModel::Definitions::State::DefinitionsStore;
+    using Blam::Layout::Pose::Type::PoseObject;
+    using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Runtime::Theater::Type::Run::RunBlock;
     using Blam::Runtime::Theater::Type::Run::RunLocation;
     using DevTools::Viewer::Director::State::TrackStore;
@@ -46,6 +51,7 @@ namespace
     using DevTools::Viewer::Director::Type::MapHeads;
     using DevTools::Viewer::Director::Type::SubjectKey;
     using DevTools::Viewer::Director::Type::SubjectTrack;
+    using DevTools::Viewer::Director::Type::TrackFlag;
     using DevTools::Viewer::Director::Type::TrackJob;
     using DevTools::Viewer::Director::Type::TrackResult;
     using DevTools::Viewer::Director::Type::TrackSample;
@@ -65,6 +71,7 @@ namespace
     using Tests::Support::Theater::WalkScene;
     using Tests::Support::Theater::WriteScene;
 
+    using Common::Engine::Type::k_NoHandle;
     using DevTools::Viewer::Director::Type::k_SpartanHeadingNode;
     using DevTools::Viewer::Director::Type::k_SpartanParents;
 
@@ -98,12 +105,22 @@ namespace
         return keys;
     }
 
-    // return: The next job, none when there is nothing to read now.
-    auto TakeNow(TrackStore& store) -> std::optional<TrackJob>
+    // return: The next job, none after waiting this long for one.
+    auto TakeNow(TrackStore& store, std::chrono::milliseconds longest = std::chrono::seconds{ 10 }) -> std::optional<TrackJob>
     {
         std::stop_source stop{};
-        std::jthread timer{ [&stop]() { std::this_thread::sleep_for(std::chrono::milliseconds{ 30 }); stop.request_stop(); } };
+        const std::jthread timer{ [&stop, longest](std::stop_token isTaken)
+        {
+            const auto start{ std::chrono::steady_clock::now() };
+            while (!isTaken.stop_requested() && std::chrono::steady_clock::now() - start < longest) std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+            stop.request_stop();
+        } };
         return store.Take(stop.get_token());
+    }
+
+    auto IsIdle(TrackStore& store) -> bool
+    {
+        return !TakeNow(store, std::chrono::milliseconds{ 30 }).has_value();
     }
 
     auto EmptyTracks(std::size_t count) -> std::vector<TrackResult>
@@ -116,11 +133,17 @@ namespace
         return a.X == b.X && a.Y == b.Y && a.Z == b.Z;
     }
 
+    auto IsSameFlag(const TrackFlag& a, const TrackFlag& b) -> bool
+    {
+        return a.Handle == b.Handle && a.IsThere == b.IsThere && a.IsCarried == b.IsCarried && IsSameVector(a.Position, b.Position) && IsSameVector(a.Velocity, b.Velocity);
+    }
+
     auto IsSameTrack(const SubjectTrack& a, const SubjectTrack& b) -> bool
     {
-        return a.Key == b.Key && a.TickEnd == b.TickEnd && a.Team == b.Team && std::ranges::equal(a.Samples, b.Samples, [](const TrackSample& x, const TrackSample& y) {
+        const bool areStandsSame{ std::ranges::equal(a.Stands, b.Stands, [](const auto& x, const auto& y) { return x.has_value() == y.has_value() && (!x || IsSameVector(*x, *y)); }) };
+        return a.Key == b.Key && a.TickEnd == b.TickEnd && a.Team == b.Team && a.OwnFlag == b.OwnFlag && areStandsSame && std::ranges::equal(a.Samples, b.Samples, [](const TrackSample& x, const TrackSample& y) {
             return x.GameTick == y.GameTick && x.Biped == y.Biped && IsSameVector(x.Root, y.Root) && IsSameVector(x.Eye, y.Eye) && IsSameVector(x.Look, y.Look) &&
-                IsSameVector(x.Velocity, y.Velocity);
+                IsSameVector(x.Velocity, y.Velocity) && std::ranges::equal(x.Flags, y.Flags, IsSameFlag);
         });
     }
 
@@ -141,6 +164,17 @@ namespace
             MapHeads heads{ .MapId = k_SceneMap };
             for (const SceneRun& run : runs) heads.Nodes[run.m_Objects.front().DefinitionIndex] = { .Node = 5 };
             Heads = std::make_shared<const MapHeads>(std::move(heads));
+
+            // Both flags, far from each other: the runs are born next to the first one.
+            for (std::uint8_t team{ 0 }; team < 2; ++team)
+            {
+                PoseObject flag{ Tests::Support::Pose::MakeObject(0xF0000000u + team, 1, random, 40.0f * static_cast<float>(team), 0.0f, 0.0f) };
+                flag.OwnerPlayer = k_NoHandle;
+                flag.ParentHandle = k_NoHandle;
+                flag.Role = PoseRole::World;
+                flag.Team = team;
+                runs.front().m_Objects.push_back(std::move(flag));
+            }
 
             Blocks = WalkScene(runs, 4, 30, {});
             Folder.Touch("a.gpose", WriteScene(Blocks).Bytes);
@@ -191,7 +225,7 @@ TEST(TrackStoreTests, TheRunsOfTheSameBlocksAreOneJobAndTheFirstWantedGoesFirst)
     const auto third{ TakeNow(store) };
     ASSERT_TRUE(third.has_value());
     EXPECT_EQ(third->Indices, (std::vector<std::size_t>{ 3 }));
-    EXPECT_FALSE(TakeNow(store).has_value());
+    EXPECT_TRUE(IsIdle(store));
 
     store.Complete(*second, EmptyTracks(2), 4.0f);
     EXPECT_NE(store.Find(KeysOf(*library, { 0 }).front()), nullptr);
@@ -209,11 +243,11 @@ TEST(TrackStoreTests, ARunWaitsForTheHeadsOfItsMap)
     store.SetRuns(library);
     store.Want(KeysOf(*library, { 0 }));
     EXPECT_EQ(store.GetStatus().WaitingForMap, 1u);
-    EXPECT_FALSE(TakeNow(store).has_value());
+    EXPECT_TRUE(IsIdle(store));
 
     store.SetHeads(HeadsOf(k_SceneMap + 1));
     EXPECT_EQ(store.GetStatus().WaitingForMap, 1u);
-    EXPECT_FALSE(TakeNow(store).has_value());
+    EXPECT_TRUE(IsIdle(store));
 
     store.SetHeads(HeadsOf());
     EXPECT_EQ(store.GetStatus().WaitingForMap, 0u);
@@ -251,6 +285,41 @@ TEST(TrackStoreTests, OnlyWhatIsWantedIsKeptAndAskingTheSameChangesNothing)
     EXPECT_EQ(store.Find(KeysOf(*library, { 0 }).front()), track);
 }
 
+TEST(TrackStoreTests, AJobWithoutResultsFailsAndDoesNotStayAsBeingRead)
+{
+    const auto library{ LibraryOf({ { { 0, 1 } }, { { 0, 1 } } }) };
+    TrackStore store{};
+    store.SetHeads(HeadsOf());
+    store.SetRuns(library);
+    store.Want(KeysOf(*library, { 0, 1 }));
+    const auto job{ TakeNow(store) };
+    ASSERT_TRUE(job.has_value());
+    store.Complete(*job, {}, 1.0f);
+
+    const TrackStatus status{ store.GetStatus() };
+    EXPECT_EQ(status.Failed, 2u);
+    EXPECT_EQ(status.Reason, "reading failed");
+    EXPECT_TRUE(IsIdle(store));
+}
+
+TEST(TrackStoreTests, ATrackNobodyWantsIsLetGoByTheReader)
+{
+    const auto library{ LibraryOf({ { { 0, 1 } } }) };
+    TrackStore store{};
+    store.SetHeads(HeadsOf());
+    store.SetRuns(library);
+    store.Want(KeysOf(*library, { 0 }));
+    const auto job{ TakeNow(store) };
+    ASSERT_TRUE(job.has_value());
+    store.Complete(*job, EmptyTracks(1), 1.0f);
+
+    const std::weak_ptr<const SubjectTrack> track{ store.Find(KeysOf(*library, { 0 }).front()) };
+    store.Want({});
+    EXPECT_FALSE(track.expired());
+    EXPECT_TRUE(IsIdle(store));
+    EXPECT_TRUE(track.expired());
+}
+
 TEST(TrackStoreTests, AnotherLoadForgetsEverythingAlsoWhatIsBeingRead)
 {
     const auto library{ LibraryOf({ { { 0, 1 } } }) };
@@ -278,7 +347,7 @@ TEST(TrackStoreTests, AnotherLoadForgetsEverythingAlsoWhatIsBeingRead)
         return std::weak_ptr<const TheaterLibrary>{ brief };
     }() };
     EXPECT_FALSE(gone.expired());
-    EXPECT_FALSE(TakeNow(store).has_value());
+    EXPECT_TRUE(IsIdle(store));
     EXPECT_TRUE(gone.expired());
 }
 
@@ -295,7 +364,7 @@ TEST(TrackStoreTests, AGhostThatIsNotLoadedSaysSo)
     const TrackStatus status{ store.GetStatus() };
     EXPECT_EQ(status.Failed, 2u);
     EXPECT_EQ(status.Reason, "the run is not loaded");
-    EXPECT_FALSE(TakeNow(store).has_value());
+    EXPECT_TRUE(IsIdle(store));
 }
 
 TEST(TrackReaderTests, TheFileGivesTheTracksOfItsFrames)
@@ -312,6 +381,8 @@ TEST(TrackReaderTests, TheFileGivesTheTracksOfItsFrames)
         ASSERT_NE((*results)[run].Track, nullptr) << (*results)[run].Reason;
         EXPECT_EQ((*results)[run].Reason, "");
         EXPECT_GT((*results)[run].Track->Samples.size(), 90u);
+        EXPECT_EQ((*results)[run].Track->OwnFlag, std::optional<std::size_t>{ 0 });
+        EXPECT_TRUE((*results)[run].Track->Samples.front().Flags[1].IsThere);
         EXPECT_TRUE(IsSameTrack(*(*results)[run].Track, recording.Expected(run))) << run;
     }
 }
@@ -450,7 +521,7 @@ TEST(HeadNodeTests, TheHeadsAreFoundByTheHandleOfTheTagOncePerMap)
     store.SetRuns(library);
     store.Want(KeysOf(*library, { 0 }));
     HeadNodeService service{ index, definitions, store };
-    service.Update();
+    service.Update(false);
     EXPECT_EQ(store.GetStatus().WaitingForMap, 1u) << "the definitions are not built yet";
 
     definitions.Freeze();
@@ -461,7 +532,7 @@ TEST(HeadNodeTests, TheHeadsAreFoundByTheHandleOfTheTagOncePerMap)
     EXPECT_EQ(heads.Nodes.at(MakeHandle(0xE400, 3)).Node, 31u);
     EXPECT_FALSE(heads.Nodes.at(MakeHandle(0xE400, 3)).Heading.has_value());
 
-    service.Update();
+    service.Update(false);
     const auto job{ TakeNow(store) };
     ASSERT_TRUE(job.has_value());
     EXPECT_EQ(job->Heads->Nodes.size(), 2u);
@@ -471,11 +542,17 @@ TEST(HeadNodeTests, TheHeadsAreFoundByTheHandleOfTheTagOncePerMap)
     {
         store.Want({});
         store.Want(KeysOf(*library, { 0 }));
-        return TakeNow(store)->Heads;
+        const auto next{ TakeNow(store) };
+        return next ? next->Heads : nullptr;
     } };
-    service.Update();
+    service.Update(false);
     EXPECT_EQ(headsNow(), job->Heads);
     service.Cleanup();
-    service.Update();
-    EXPECT_NE(headsNow(), job->Heads);
+    service.Update(false);
+    const auto cleaned{ headsNow() };
+    EXPECT_NE(cleaned, job->Heads);
+
+    // Nor does it miss a map whose cleanup came before a late tick of the one before.
+    service.Update(true);
+    EXPECT_NE(headsNow(), cleaned);
 }

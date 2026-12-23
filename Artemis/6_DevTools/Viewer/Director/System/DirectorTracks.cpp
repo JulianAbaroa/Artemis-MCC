@@ -47,6 +47,9 @@ namespace
 
     constexpr float k_MinLength{ 1e-4f };
 
+    // The most of the distance to the stand of the others that a ghost may be from its own when it is born.
+    constexpr float k_BornNearness{ 0.5f };
+
     auto PositionOf(const PoseBlockObject& object, std::size_t node) -> Vec3
     {
         using Blam::Layout::Pose::System::DequantizePosition;
@@ -120,10 +123,18 @@ namespace
             }
         }
 
-        // Nobody carries the own flag, so the one it carries is of the others.
-        for (std::size_t team{ 0 }; team < k_TrackTeams && !track.OwnFlag && sample.Biped != k_NoHandle; ++team)
+        // Nobody carries the flag of its own team, so whoever carries one says whose both are.
+        if (track.OwnFlag || sample.Biped == k_NoHandle || track.Team >= k_TrackTeams) return sample;
+
+        for (const PoseBlockObject& object : frame.Objects)
         {
-            if (carriers[team] == sample.Biped) track.OwnFlag = k_TrackTeams - 1 - team;
+            if (object.Role != PoseRole::Biped || object.Team >= k_TrackTeams) continue;
+
+            const auto carried{ std::ranges::find(carriers, object.Handle) };
+            if (carried == carriers.end()) continue;
+
+            const std::size_t flag{ static_cast<std::size_t>(carried - carriers.begin()) };
+            track.OwnFlag = object.Team == track.Team ? k_TrackTeams - 1 - flag : flag;
         }
 
         return sample;
@@ -185,16 +196,19 @@ namespace
         return stand;
     }
 
-    // return: The flag of a ghost that never carried one: the one whose stand is the nearest to where it is first seen, because a team is born on its side.
-    // note: In 382 matches of 8 trainings where somebody carried a flag, both ways said the same in all of them.
+    // return: The flag of a ghost in a run where nobody carried any: the one whose stand it is born next to, nothing when it is not seen at its start or it is not
+    // clearly nearer to one of them (a run that begins in the middle of a round).
+    // note: In 1146 matches of 9 trainings the own stand was at less than 0.3 of the distance to the other one, and this said the same as the carriers in all but one
+    // of the 895 with a carrier, a run whose round began again with the sides changed. There the carriers are right.
     auto FindOwnFlag(const SubjectTrack& track) -> std::optional<std::size_t>
     {
         const auto first{ std::ranges::find_if(track.Samples, [](const TrackSample& sample) { return sample.Biped != k_NoHandle; }) };
-        if (first == track.Samples.end() || !track.Stands[0] || !track.Stands[1]) return std::nullopt;
+        if (first == track.Samples.end() || first->GameTick - track.Key.TickStart > k_MaxGapTicks || !track.Stands[0] || !track.Stands[1]) return std::nullopt;
 
         const std::array<float, k_TrackTeams> far{ VecMath::Distance(first->Root, *track.Stands[0]), VecMath::Distance(first->Root, *track.Stands[1]) };
-        if (far[0] == far[1]) return std::nullopt;
-        return far[0] < far[1] ? std::size_t{ 0 } : std::size_t{ 1 };
+        const std::size_t near{ far[0] < far[1] ? std::size_t{ 0 } : std::size_t{ 1 } };
+        if (!(far[near] < far[k_TrackTeams - 1 - near] * k_BornNearness)) return std::nullopt;
+        return near;
     }
 
     // The flag of a team: its velocity while it is carried and its last place while it is missing.

@@ -36,7 +36,8 @@ export namespace DevTools::Viewer::Director::System
         auto operator=(const HeadNodeService&) -> HeadNodeService& = delete;
 
         // Finds the heads of the map if it has not yet.
-        auto Update() -> void;
+        // param isFirstAfterLoad: The tick is the first one of a map, whatever was found before.
+        auto Update(bool isFirstAfterLoad) -> void;
 
         // The next Update finds them again.
         auto Cleanup() -> void;

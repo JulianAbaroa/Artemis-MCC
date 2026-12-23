@@ -44,6 +44,10 @@ namespace DevTools::Viewer::Director::State
             if (m_Runs == runs) return;
 
             if (m_Runs) m_Retired.push_back(std::move(m_Runs));
+            for (TrackEntry& entry : m_Entries)
+            {
+                if (entry.Track) m_Retired.push_back(std::move(entry.Track));
+            }
             m_Runs = std::move(runs);
             m_Entries.clear();
         }
@@ -61,17 +65,25 @@ namespace DevTools::Viewer::Director::State
 
     auto TrackStore::Want(std::span<const SubjectKey> keys) -> void
     {
+        std::vector<SubjectKey> wanted{};
+        for (const SubjectKey& key : keys)
+        {
+            if (!std::ranges::contains(wanted, key)) wanted.push_back(key);
+        }
+
         {
             const std::lock_guard<std::mutex> lock{ m_Mutex };
-            if (!m_Runs || std::ranges::equal(keys, m_Entries, {}, {}, &TrackEntry::Key)) return;
+            if (!m_Runs || std::ranges::equal(wanted, m_Entries, {}, {}, &TrackEntry::Key)) return;
 
             std::vector<TrackEntry> entries{};
-            for (const SubjectKey& key : keys)
+            for (const SubjectKey& key : wanted)
             {
-                if (std::ranges::contains(entries, key, &TrackEntry::Key)) continue;
-
                 const auto known{ std::ranges::find(m_Entries, key, &TrackEntry::Key) };
-                entries.push_back(known != m_Entries.end() ? std::move(*known) : MakeEntry(key, *m_Runs));
+                entries.push_back(known != m_Entries.end() ? *known : MakeEntry(key, *m_Runs));
+            }
+            for (TrackEntry& entry : m_Entries)
+            {
+                if (entry.Track && !std::ranges::contains(wanted, entry.Key)) m_Retired.push_back(std::move(entry.Track));
             }
             m_Entries = std::move(entries);
         }
@@ -107,7 +119,7 @@ namespace DevTools::Viewer::Director::State
         while (true)
         {
             // Freed last, with the lock let go.
-            std::vector<std::shared_ptr<const TheaterLibrary>> retired{};
+            std::vector<std::shared_ptr<const void>> retired{};
 
             std::unique_lock<std::mutex> lock{ m_Mutex };
             const auto first{ [this]() { return std::ranges::find_if(m_Entries, [this](const TrackEntry& entry) { return this->IsReadable(entry); }); } };
@@ -150,14 +162,16 @@ namespace DevTools::Viewer::Director::State
         if (m_Runs != job.Runs) return;
 
         m_Milliseconds = milliseconds;
-        for (std::size_t index{ 0 }; index < job.Indices.size() && index < results.size(); ++index)
+        for (std::size_t index{ 0 }; index < job.Indices.size(); ++index)
         {
             const auto entry{ std::ranges::find_if(m_Entries, [&job, index](const TrackEntry& each) { return each.Run == job.Indices[index]; }) };
             if (entry == m_Entries.end() || entry->Phase == TrackPhase::Ready) continue;
 
-            entry->Phase = results[index].Track ? TrackPhase::Ready : TrackPhase::Failed;
-            entry->Track = std::move(results[index].Track);
-            entry->Reason = std::move(results[index].Reason);
+            TrackResult result{ .Reason = "reading failed" };
+            if (index < results.size()) result = std::move(results[index]);
+            entry->Phase = result.Track ? TrackPhase::Ready : TrackPhase::Failed;
+            entry->Track = std::move(result.Track);
+            entry->Reason = std::move(result.Reason);
         }
     }
 
