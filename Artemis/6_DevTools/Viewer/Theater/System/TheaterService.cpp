@@ -341,7 +341,7 @@ namespace DevTools::Viewer::Theater::System
         }
 
         // Only a wait the user sees is worth more of the machine.
-        m_Windows.SetRush(m_IsHoldingClock && m_IsWaitingForPoses);
+        m_Windows.SetRush(m_IsHoldingClock && m_IsWaitingForPoses && controls.IsShowGhosts);
 
         // The ghosts are made right here, while the instants of this frame are good.
         if (controls.IsShowGhosts && isMade)
@@ -556,8 +556,10 @@ namespace DevTools::Viewer::Theater::System
             summary.TrainingName, summary.IndexLines, summary.PoseFiles, summary.WithoutPoses, summary.OtherMapVariant);
 
         m_TheaterStore.PublishStatus(TheaterStatus{ .State = TheaterLoadState::Loaded, .Summary = summary });
-        m_Library = std::make_shared<const TheaterLibrary>(std::move(*loaded));
-        m_Windows.Begin(m_Library);
+        // The runs are there only once their windows are.
+        auto library{ std::make_shared<const TheaterLibrary>(std::move(*loaded)) };
+        m_Windows.Begin(library);
+        m_Library = std::move(library);
         m_Clock = {};
         m_PosedSeconds.reset();
         m_PlannedSeconds.reset();

@@ -137,7 +137,7 @@ namespace DevTools::Viewer::Theater::System
         m_Shared.clear();
         m_Latest.clear();
         m_Bytes = 0;
-        m_IsCut = false;
+        m_CutDue.reset();
         m_Errors.clear();
     }
 
@@ -310,7 +310,8 @@ namespace DevTools::Viewer::Theater::System
         if (m_Budget == 0) return true;
 
         std::set<std::pair<std::size_t, std::size_t>> counted{};
-        std::uint64_t bytes{ std::accumulate(m_RunBytes.begin(), m_RunBytes.end(), std::uint64_t{ 0 }) };
+        // The lists of the runs are left out: they grow with the blocks of the start, which would then come and go.
+        std::uint64_t bytes{ 0 };
         const auto count{ [&](std::size_t run, double at, PlayDirection way)
             {
                 const RunBlocksNeeded needed{ Blam::Runtime::Theater::System::NeededBlocks(m_Windows[run].Location, m_Library->Files, at, way, leadSeconds) };
@@ -332,11 +333,13 @@ namespace DevTools::Viewer::Theater::System
 
     auto TheaterWindows::FitBudget(std::vector<WindowWish>& wishes) -> void
     {
-        m_IsCut = false;
+        m_CutDue.reset();
         if (m_Budget == 0) return;
 
         // Each block counts once, however many runs want it. The ones already decoded and on their way count twice, which only leaves more room.
         std::set<std::pair<std::size_t, std::size_t>> counted{};
+        // Asked before the bytes: what is freed in between is seen as room to come.
+        const bool isBusy{ m_Bin.IsBusy() };
         std::uint64_t bytes{ this->HeldBytes() };
         const auto count{ [&](const RunBlock& block)
             {
@@ -359,8 +362,8 @@ namespace DevTools::Viewer::Theater::System
         }
         if (fitting == ahead.size()) return;
 
-        m_IsCut = m_Bin.IsBusy();
         const double last{ ahead[fitting].first };
+        if (isBusy) m_CutDue = last;
         for (WindowWish& wish : wishes)
         {
             std::size_t kept{ 0 };
@@ -405,7 +408,7 @@ namespace DevTools::Viewer::Theater::System
 
     auto TheaterWindows::IsPlanStale() const -> bool
     {
-        return m_IsCut && !m_Bin.IsBusy();
+        return m_CutDue && !m_Bin.IsBusy();
     }
 
     auto TheaterWindows::SetRush(bool isRush) -> void
@@ -415,7 +418,7 @@ namespace DevTools::Viewer::Theater::System
 
     auto TheaterWindows::HasAhead(double seconds) const -> bool
     {
-        if (m_IsCut) return false;
+        if (m_CutDue && *m_CutDue <= seconds) return false;
 
         for (std::size_t run{ 0 }; run < m_Ahead.size(); ++run)
         {

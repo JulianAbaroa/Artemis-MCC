@@ -108,8 +108,8 @@ export namespace DevTools::Viewer::Theater::System
         std::size_t m_Helpers{ 0 };
         std::uint64_t m_Budget{ 0 };
         TheaterBin m_Bin{};
-        // The last Plan left something out while the bin still had blocks to free.
-        bool m_IsCut{ false };
+        // The last Plan left something out while the bin still had blocks to free: in how many seconds of the clock the first of it is needed.
+        std::optional<double> m_CutDue{};
 
         std::shared_ptr<const TheaterLibrary> m_Library{};
         std::uint64_t m_Generation{ 0 };
