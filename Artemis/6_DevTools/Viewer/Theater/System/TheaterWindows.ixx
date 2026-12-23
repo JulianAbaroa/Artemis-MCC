@@ -1,5 +1,6 @@
 export module DevTools.Viewer.Theater.System:Windows;
 
+import Blam.Layout.Pose.Type;
 import Blam.Runtime.Theater.Type;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Theater.State;
@@ -23,6 +24,7 @@ export namespace DevTools::Viewer::Theater::System
         using PlayDirection = Blam::Runtime::Theater::Type::Run::PlayDirection;
         using RunBlock = Blam::Runtime::Theater::Type::Run::RunBlock;
         using RunRecording = Blam::Runtime::Theater::Type::Run::RunRecording;
+        using PoseBlock = Blam::Layout::Pose::Type::PoseBlock;
         using TheaterLibrary = DevTools::Viewer::Theater::Type::TheaterLibrary;
         using WindowStats = DevTools::Viewer::Theater::Type::WindowStats;
         using TheaterWindowStore = DevTools::Viewer::Theater::State::TheaterWindowStore;
@@ -44,8 +46,10 @@ export namespace DevTools::Viewer::Theater::System
 
         // Works out the blocks each run needs at its seconds (none for a run with no time: not started, or ended) and what it holds: drops the blocks it does not need,
         // asks the store for the ones it lacks. Required ones go first, so a block a run reads ahead comes after what another run cannot play without.
+        // A block another run holds is not decoded again: the run takes its share of it here, up to k_SharesPerPlan times in a call (the rest is asked).
         // param seconds: By run, the seconds of its clock. None: not started or over.
-        auto Plan(std::span<const std::optional<double>> seconds, PlayDirection direction) -> void;
+        // param leadSeconds: How far ahead of the end of its block a run reads the next, so a fast clock does not reach it first (NeededBlocks).
+        auto Plan(std::span<const std::optional<double>> seconds, PlayDirection direction, double leadSeconds = 0.0) -> void;
 
         // Puts into the windows what the workers decoded, for at most the budget of time (the rest waits for the next call). What no run needs any more is dropped.
         auto Adopt(std::chrono::microseconds budget) -> void;
@@ -53,7 +57,7 @@ export namespace DevTools::Viewer::Theater::System
         // return: The window of a run, to give InstantAt. Its instants are good until the next Plan, Adopt or End.
         auto Window(std::size_t run) const -> const RunRecording&;
 
-        // return: The bytes the windows take (WindowBytes of each).
+        // return: The bytes the windows take: the lists of each (WindowBytes) and each block they share once (BlockBytes).
         auto Bytes() const -> std::uint64_t;
 
         auto GetStats() const -> WindowStats;
@@ -62,15 +66,28 @@ export namespace DevTools::Viewer::Theater::System
         auto TakeErrors() -> std::vector<std::string>;
 
     private:
+        // A block some window holds: where it is from, how many windows hold it and its bytes.
+        struct SharedBlock
+        {
+            RunBlock Where{};
+            std::shared_ptr<const PoseBlock> Poses{};
+            std::size_t Holders{ 0 };
+            std::uint64_t Bytes{ 0 };
+        };
+
         TheaterWindowStore& m_Store;
         std::size_t m_Workers{ 2 };
 
         std::shared_ptr<const TheaterLibrary> m_Library{};
         std::uint64_t m_Generation{ 0 };
         std::vector<RunRecording> m_Windows{};
-        // The blocks each run needs now, and the bytes of its window.
+        // The blocks each run needs now, the bytes of the lists of its window and the shared blocks it holds.
         std::vector<std::vector<RunBlock>> m_Keep{};
         std::vector<std::uint64_t> m_RunBytes{};
+        std::vector<std::vector<const PoseBlock*>> m_RunBlocks{};
+        // The blocks the windows hold, and by file and block the last one decoded of each, to share it with a run that lacks it.
+        std::map<const PoseBlock*, SharedBlock> m_Shared{};
+        std::map<std::pair<std::size_t, std::size_t>, const PoseBlock*> m_Latest{};
         std::uint64_t m_Bytes{ 0 };
         std::vector<std::string> m_Errors{};
         std::vector<std::jthread> m_Threads{};
@@ -80,7 +97,11 @@ export namespace DevTools::Viewer::Theater::System
         // The loop of a worker: takes a block, reads and decodes it, shares it out to the runs that wait for it and gives it back, until it is asked to stop.
         auto Work(std::stop_token stop, std::shared_ptr<const TheaterLibrary> library) -> void;
 
-        // Sets the bytes of a window in the total.
+        // Sets the bytes of a window and of the blocks it takes or drops in the total.
         auto Recount(std::size_t run) -> void;
+
+        // Puts into the window of a run its share of a block another window holds.
+        // return: Whether some window held it.
+        auto Share(std::size_t run, const RunBlock& block) -> bool;
     };
 }

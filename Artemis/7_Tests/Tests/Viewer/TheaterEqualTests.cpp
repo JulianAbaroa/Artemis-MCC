@@ -27,6 +27,7 @@ namespace
 
     using Engine::Render::DrawCapture::Type::GhostFrame;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Pose::Type::PoseBlock;
     using Blam::Layout::Pose::Type::PoseBlockResult;
     using Blam::Layout::Pose::Type::PoseObject;
     using Blam::Layout::Pose::Type::PoseReaderState;
@@ -40,6 +41,7 @@ namespace
     using Blam::Runtime::Theater::Type::Run::RunRecording;
     using Blam::Runtime::Theater::Type::Run::RunSample;
     using Blam::Runtime::Theater::Type::Run::RunShare;
+    using Blam::Runtime::Theater::Type::Run::RunPart;
     using DevTools::Viewer::Theater::State::TheaterWindowStore;
     using DevTools::Viewer::Theater::Type::WindowArrival;
     using DevTools::Viewer::Theater::Type::WindowJob;
@@ -129,7 +131,7 @@ namespace
                 const RunLocation location{ Theater::LocateRun(m_Files, IndexEntry{ .Episode = run, .Pid = k_ScenePid, .MatchId = k_SceneMatch, .TickStart = ticks[run][0],
                     .TickEnd = ticks[run][1], .Player = PlayerOf(run) }) };
                 m_Made.push_back(RunRecording{ .Location = location, .IsWindow = true });
-                m_Expected.push_back(m_Made.back());
+                m_Expected.push_back(Oracle::RunRecording{ .Location = location, .IsWindow = true });
             }
         }
 
@@ -137,13 +139,18 @@ namespace
         auto Load(std::size_t block, std::string_view reason = {}) -> void
         {
             std::istringstream stream{ m_File.Bytes };
+            // Each side reads the block its own way: they share nothing.
             const PoseBlockResult result{ reason.empty() ? Codec::ReadBlock(stream, m_File.State, block) : PoseBlockResult{ .Reason = std::string{ reason } } };
+            std::istringstream again{ m_File.Bytes };
+            PoseBlock poses{};
+            if (reason.empty()) poses = Codec::ReadPoses(again, m_File.State, block);
+            else poses.Reason = std::string{ reason };
             const RunBlock where{ .File = 0, .Block = block };
             std::vector<const RunLocation*> runs{};
-            for (const RunRecording& window : m_Expected) runs.push_back(&window.Location);
+            for (const Oracle::RunRecording& window : m_Expected) runs.push_back(&window.Location);
 
-            std::vector<RunShare> made{ Theater::DistributeBlock(result, where, runs) };
-            std::vector<RunShare> expected{ Oracle::DistributeBlock(result, where, runs) };
+            std::vector<RunShare> made{ Theater::DistributeBlock(std::make_shared<const PoseBlock>(std::move(poses)), where, runs) };
+            std::vector<Oracle::RunShare> expected{ Oracle::DistributeBlock(result, where, runs) };
             for (std::size_t run{ 0 }; run < runs.size(); ++run)
             {
                 Theater::ExtendWindow(m_Made[run], m_Files, std::move(made[run]));
@@ -206,7 +213,7 @@ namespace
         SceneFile m_File{};
         std::vector<PoseReaderState> m_Files{};
         std::vector<RunRecording> m_Made{};
-        std::vector<RunRecording> m_Expected{};
+        std::vector<Oracle::RunRecording> m_Expected{};
         GhostFrame m_Frame{};
     };
 
@@ -439,10 +446,15 @@ TEST(TheaterEqualTests, NothingCopiesAShare)
 
     std::vector<RunShare> shares(count);
     std::vector<const RunSample*> samples{};
+    std::vector<const RunPart*> parts{};
+    const std::shared_ptr<const PoseBlock> block{ std::make_shared<const PoseBlock>() };
     for (RunShare& share : shares)
     {
         share.Samples.resize(3);
-        share.Appearances[1] = {};
+        const std::shared_ptr<RunPart> part{ std::make_shared<RunPart>() };
+        part->Poses = block;
+        share.Part = part;
+        parts.push_back(part.get());
         samples.push_back(share.Samples.data());
     }
     store.Complete(*job, std::move(shares));
@@ -450,5 +462,10 @@ TEST(TheaterEqualTests, NothingCopiesAShare)
     std::vector<WindowArrival> arrivals{};
     store.Drain(generation, arrivals, count);
     ASSERT_EQ(arrivals.size(), count);
-    for (std::size_t index{ 0 }; index < count; ++index) EXPECT_EQ(arrivals[index].Share.Samples.data(), samples[index]) << "arrival " << index;
+    for (std::size_t index{ 0 }; index < count; ++index)
+    {
+        EXPECT_EQ(arrivals[index].Share.Samples.data(), samples[index]) << "arrival " << index;
+        EXPECT_EQ(arrivals[index].Share.Part.get(), parts[index]) << "arrival " << index;
+        EXPECT_EQ(arrivals[index].Share.Part->Poses.get(), block.get()) << "arrival " << index;
+    }
 }

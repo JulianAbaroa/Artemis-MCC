@@ -9,12 +9,12 @@ import std;
 namespace
 {
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Pose::Type::PoseBlock;
     using Blam::Layout::Pose::Type::PoseBlockInfo;
-    using Blam::Layout::Pose::Type::PoseBlockResult;
+    using Blam::Layout::Pose::Type::PoseBlockObject;
     using Blam::Layout::Pose::Type::PoseObject;
     using Blam::Layout::Pose::Type::PoseReaderState;
     using Blam::Layout::Pose::Type::PoseRole;
-    using Blam::Layout::Pose::Type::QuantizedPoseObject;
     using Blam::Runtime::Theater::Type::Clock::TheaterClock;
     using Blam::Runtime::Theater::Type::Index::IndexEntry;
     using Blam::Runtime::Theater::Type::Index::IndexFile;
@@ -30,9 +30,9 @@ namespace
     using Blam::Runtime::Theater::Type::Run::RunSample;
     using Blam::Runtime::Theater::Type::Run::RunSelection;
 
-    using Blam::Layout::Pose::Type::PoseAppearance;
     using Blam::Runtime::Theater::Type::Run::PlayDirection;
     using Blam::Runtime::Theater::Type::Run::RunBlocksNeeded;
+    using Blam::Runtime::Theater::Type::Run::RunPart;
     using Blam::Runtime::Theater::Type::Run::RunShare;
     using Blam::Runtime::Theater::Type::Run::RunSpan;
 
@@ -59,7 +59,7 @@ namespace
     constexpr std::size_t k_CapturedColumn{ 9 };
     constexpr std::size_t k_TerminatedColumn{ 10 };
 
-    // Bytes the heap adds to each allocation (header and rounding to 16), for WindowBytes.
+    // Bytes the heap adds to each allocation (header and rounding to 16), for WindowBytes and BlockBytes.
     constexpr std::uint64_t k_HeapBytesPerAllocation{ 16 };
 
     // Fields of the first line: the magic, the version and the name of the training.
@@ -218,49 +218,49 @@ namespace
         return false;
     }
 
-    // return: The objects of the agent in a frame: those its player owns (not World), the object its biped is attached to (a vehicle whose owner
+    // Appends to kept the objects of the agent in a frame: those its player owns (not World), the object its biped is attached to (a vehicle whose owner
     // is another player in it), and the World objects attached to one of them (the flag it carries).
-    auto RunObjects(const std::vector<QuantizedPoseObject>& objects, std::uint32_t player) -> std::vector<const QuantizedPoseObject*>
+    // param handles, parents: Scratch, cleared here: a frame has few objects, so they are searched in a line and nothing is allocated by frame.
+    auto RunObjects(std::span<const PoseBlockObject> objects, std::uint32_t player, std::vector<std::uint32_t>& handles,
+        std::vector<std::uint32_t>& parents, std::vector<const PoseBlockObject*>& kept) -> void
     {
-        std::vector<const QuantizedPoseObject*> kept{};
-        std::unordered_set<std::uint32_t> handles{};
-        std::unordered_set<std::uint32_t> parents{};
-        for (const QuantizedPoseObject& object : objects)
+        handles.clear();
+        parents.clear();
+        for (const PoseBlockObject& object : objects)
         {
             if (object.Role == PoseRole::World || object.OwnerPlayer != player) continue;
 
             kept.push_back(&object);
-            handles.insert(object.Handle);
-            if (object.Role == PoseRole::Biped && object.ParentHandle != k_NoHandle) parents.insert(object.ParentHandle);
+            handles.push_back(object.Handle);
+            if (object.Role == PoseRole::Biped && object.ParentHandle != k_NoHandle) parents.push_back(object.ParentHandle);
         }
 
-        for (const QuantizedPoseObject& object : objects)
+        for (const PoseBlockObject& object : objects)
         {
-            if (handles.contains(object.Handle)) continue;
+            if (std::ranges::find(handles, object.Handle) != handles.end()) continue;
 
-            const bool isParent{ object.Role == PoseRole::Parent && parents.contains(object.Handle) };
-            const bool isCarried{ object.Role == PoseRole::World && object.ParentHandle != k_NoHandle && handles.contains(object.ParentHandle) };
+            const bool isParent{ object.Role == PoseRole::Parent && std::ranges::find(parents, object.Handle) != parents.end() };
+            const bool isCarried{ object.Role == PoseRole::World && object.ParentHandle != k_NoHandle &&
+                std::ranges::find(handles, object.ParentHandle) != handles.end() };
             if (isParent || isCarried) kept.push_back(&object);
         }
-
-        return kept;
     }
 
     // ------------------------------------------------------------------------------------------------------------------------------------------
     // Play
 
-    auto ScaleOf(const QuantizedPoseObject& object, std::size_t node) -> float
+    auto ScaleOf(const PoseBlockObject& object, std::size_t node) -> float
     {
         return object.Scales.empty() ? 1.0f : object.Scales[node];
     }
 
-    auto PositionOf(const QuantizedPoseObject& object, std::size_t node, std::size_t axis) -> double
+    auto PositionOf(const PoseBlockObject& object, std::size_t node, std::size_t axis) -> double
     {
         return static_cast<double>(object.Positions[node][axis]) / k_PositionStepsPerUnit;
     }
 
     // Writes into nodes the matrices of the object as its sample has them.
-    auto Held(const QuantizedPoseObject& object, std::vector<BoneMatrix>& nodes) -> void
+    auto Held(const PoseBlockObject& object, std::vector<BoneMatrix>& nodes) -> void
     {
         nodes.resize(object.Positions.size());
         for (std::size_t node{ 0 }; node < nodes.size(); ++node)
@@ -276,7 +276,7 @@ namespace
     }
 
     // Writes into nodes the matrices of the object between two samples.
-    auto Blended(const QuantizedPoseObject& a, const QuantizedPoseObject& b, double fraction, std::vector<BoneMatrix>& nodes) -> void
+    auto Blended(const PoseBlockObject& a, const PoseBlockObject& b, double fraction, std::vector<BoneMatrix>& nodes) -> void
     {
         nodes.resize(a.Positions.size());
         for (std::size_t node{ 0 }; node < nodes.size(); ++node)
@@ -294,7 +294,7 @@ namespace
     }
 
     // return: The distance the root of an object moved between two samples, in world units.
-    auto RootStep(const QuantizedPoseObject& a, const QuantizedPoseObject& b) -> double
+    auto RootStep(const PoseBlockObject& a, const PoseBlockObject& b) -> double
     {
         double sum{ 0.0 };
         for (std::size_t axis{ 0 }; axis < 3; ++axis)
@@ -329,9 +329,14 @@ namespace
         return (static_cast<std::uint64_t>(vector.capacity()) * sizeof(Element)) + k_HeapBytesPerAllocation;
     }
 
-    auto AppearanceBytes(const PoseAppearance& appearance) -> std::uint64_t
+    // return: Whether a sample points into the objects of a part. A sample with no objects points nowhere.
+    auto PointsInto(const RunSample& sample, const RunPart& part) -> bool
     {
-        return AllocationBytes(appearance.Colors) + AllocationBytes(appearance.Regions);
+        if (sample.Objects.empty()) return false;
+
+        const std::less<const PoseBlockObject* const*> isBefore{};
+        const PoseBlockObject* const* const first{ part.Objects.data() };
+        return !isBefore(sample.Objects.data(), first) && isBefore(sample.Objects.data(), first + part.Objects.size());
     }
 
     // Sets the ticks a window answers: those of its blocks, the first block of the run reaching back to 0 and the last one on without end, and blocks
@@ -538,18 +543,23 @@ namespace Blam::Runtime::Theater::System
         return selection;
     }
 
-    auto DistributeBlock(const Blam::Layout::Pose::Type::PoseBlockResult& block, const Type::Run::RunBlock& where,
+    auto DistributeBlock(std::shared_ptr<const Blam::Layout::Pose::Type::PoseBlock> block, const Type::Run::RunBlock& where,
         std::span<const Type::Run::RunLocation* const> runs) -> std::vector<Type::Run::RunShare>
     {
         std::vector<RunShare> shares(runs.size());
         for (RunShare& share : shares) share.Block = where;
 
-        if (!block.Reason.empty())
+        if (!block->Reason.empty())
         {
-            for (RunShare& share : shares) share.Error = std::format("block {} of file {}: {}", where.Block, where.File, block.Reason);
+            for (RunShare& share : shares) share.Error = std::format("block {} of file {}: {}", where.Block, where.File, block->Reason);
             return shares;
         }
 
+        // Scratch of the runs, one after another: the objects of a run, the tick and the count of each of its frames, and those of RunObjects.
+        std::vector<const PoseBlockObject*> objects{};
+        std::vector<std::pair<std::uint32_t, std::size_t>> frames{};
+        std::vector<std::uint32_t> handles{};
+        std::vector<std::uint32_t> parents{};
         for (std::size_t index{ 0 }; index < runs.size(); ++index)
         {
             const RunLocation& run{ *runs[index] };
@@ -558,23 +568,31 @@ namespace Blam::Runtime::Theater::System
             const std::uint64_t first{ run.Entry.TickStart >= margin ? run.Entry.TickStart - margin : 0 };
             const std::uint64_t last{ run.Entry.TickEnd + margin };
 
-            for (const auto& frame : block.Frames)
+            objects.clear();
+            frames.clear();
+            for (const auto& frame : block->Frames)
             {
                 if (frame.MatchId != run.Entry.MatchId || frame.GameTick < first || frame.GameTick > last) continue;
 
-                RunSample sample{ .GameTick = frame.GameTick };
-                for (const QuantizedPoseObject* object : RunObjects(frame.Objects, run.Entry.Player))
-                {
-                    QuantizedPoseObject kept{ *object };
-                    if (kept.Appearance && !share.Appearances.contains(kept.Handle))
-                    {
-                        share.Appearances.emplace(kept.Handle, *kept.Appearance);
-                    }
-                    kept.Appearance.reset();
-                    sample.Objects.push_back(std::move(kept));
-                }
-                share.Samples.push_back(std::move(sample));
+                const std::size_t before{ objects.size() };
+                RunObjects(frame.Objects, run.Entry.Player, handles, parents, objects);
+                frames.emplace_back(frame.GameTick, objects.size() - before);
             }
+
+            // The samples point into the list of the part, so it is whole before the first one is made.
+            const std::shared_ptr<RunPart> part{ std::make_shared<RunPart>() };
+            part->Poses = block;
+            part->Objects.assign(objects.begin(), objects.end());
+
+            share.Samples.reserve(frames.size());
+            const std::span<const PoseBlockObject* const> all{ part->Objects };
+            std::size_t offset{ 0 };
+            for (const auto& [tick, count] : frames)
+            {
+                share.Samples.push_back(RunSample{ .GameTick = tick, .Objects = all.subspan(offset, count) });
+                offset += count;
+            }
+            share.Part = part;
         }
 
         return shares;
@@ -587,7 +605,9 @@ namespace Blam::Runtime::Theater::System
         if (position >= run.Blocks.size() || std::ranges::find(window.Blocks, share.Block) != window.Blocks.end()) return;
 
         const auto next{ std::ranges::find_if(window.Blocks, [&](const RunBlock& block) { return PositionIn(run, block) > position; }) };
+        const std::ptrdiff_t place{ next - window.Blocks.begin() };
         window.Blocks.insert(next, share.Block);
+        window.Parts.insert(window.Parts.begin() + place, std::move(share.Part));
 
         if (!share.Error.empty())
         {
@@ -598,12 +618,10 @@ namespace Blam::Runtime::Theater::System
             // Blocks are in tick order, but two of them (or a clock that went back) can repeat a tick: the first one read stays.
             std::ranges::stable_sort(share.Samples, {}, &RunSample::GameTick);
             const std::ptrdiff_t middle{ static_cast<std::ptrdiff_t>(window.Samples.size()) };
-            window.Samples.insert(window.Samples.end(), std::make_move_iterator(share.Samples.begin()), std::make_move_iterator(share.Samples.end()));
+            window.Samples.insert(window.Samples.end(), share.Samples.begin(), share.Samples.end());
             std::ranges::inplace_merge(window.Samples.begin(), window.Samples.begin() + middle, window.Samples.end(), {}, &RunSample::GameTick);
             const auto repeated{ std::ranges::unique(window.Samples, {}, &RunSample::GameTick) };
             window.Samples.erase(repeated.begin(), repeated.end());
-
-            for (auto& [handle, appearance] : share.Appearances) window.Appearances.emplace(handle, std::move(appearance));
         }
 
         Cover(window, files);
@@ -618,22 +636,29 @@ namespace Blam::Runtime::Theater::System
         {
             if (std::ranges::find(keep, block) != keep.end()) continue;
 
-            if (const PoseBlockInfo * info{ InfoOf(files, block) }; info != nullptr)
-            {
-                std::erase_if(window.Samples, [info](const RunSample& sample) { return sample.GameTick >= info->FirstTick && sample.GameTick <= info->LastTick; });
-            }
-            std::erase(window.Blocks, block);
+            const std::ptrdiff_t place{ std::ranges::find(window.Blocks, block) - window.Blocks.begin() };
+            const RunPart* part{ window.Parts[place].get() };
+            const PoseBlockInfo* info{ InfoOf(files, block) };
+            // A sample of the dropped part out of the ticks of its block goes too: it would be left pointing at freed memory.
+            std::erase_if(window.Samples, [info, part](const RunSample& sample)
+                {
+                    const bool isOfTheTicks{ info != nullptr && sample.GameTick >= info->FirstTick && sample.GameTick <= info->LastTick };
+                    return isOfTheTicks || (part != nullptr && PointsInto(sample, *part));
+                });
+            window.Parts.erase(window.Parts.begin() + place);
+            window.Blocks.erase(window.Blocks.begin() + place);
             isDropped = true;
         }
 
         if (!isDropped) return;
 
-        window.Samples.shrink_to_fit();
+        // A run that is over lets its list go. One that plays keeps the room, which the next block fills again.
+        if (window.Samples.empty()) window.Samples = std::vector<RunSample>{};
         Cover(window, files);
     }
 
     auto NeededBlocks(const Type::Run::RunLocation& run, std::span<const Blam::Layout::Pose::Type::PoseReaderState> files, double seconds,
-        Type::Run::PlayDirection direction) -> Type::Run::RunBlocksNeeded
+        Type::Run::PlayDirection direction, double leadSeconds) -> Type::Run::RunBlocksNeeded
     {
         RunBlocksNeeded needed{};
         std::vector<std::pair<const RunBlock*, const PoseBlockInfo*>> known{};
@@ -661,11 +686,14 @@ namespace Blam::Runtime::Theater::System
         }
 
         const double middle{ (static_cast<double>(info.FirstTick) + static_cast<double>(info.LastTick)) / 2.0 };
-        if (direction == PlayDirection::Forward && tick >= middle && current + 1 < known.size())
+        const double lead{ std::isfinite(leadSeconds) ? (std::max)(leadSeconds, 0.0) * static_cast<double>(k_TicksPerSecond) : 0.0 };
+        const bool isNearEnd{ tick >= middle || tick + lead >= static_cast<double>(info.LastTick) };
+        const bool isNearStart{ tick < middle || tick - lead <= static_cast<double>(info.FirstTick) };
+        if (direction == PlayDirection::Forward && isNearEnd && current + 1 < known.size())
         {
             needed.Prefetch.push_back(*known[current + 1].first);
         }
-        if (direction == PlayDirection::Backward && tick < middle && current > 0)
+        if (direction == PlayDirection::Backward && isNearStart && current > 0)
         {
             needed.Prefetch.push_back(*known[current - 1].first);
         }
@@ -676,36 +704,30 @@ namespace Blam::Runtime::Theater::System
     auto WindowBytes(const Type::Run::RunRecording& recording) -> std::uint64_t
     {
         std::uint64_t bytes{ AllocationBytes(recording.Samples) };
-        for (const RunSample& sample : recording.Samples)
+        for (const auto& part : recording.Parts)
         {
-            bytes += AllocationBytes(sample.Objects);
-            for (const QuantizedPoseObject& object : sample.Objects)
-            {
-                bytes += AllocationBytes(object.Positions) + AllocationBytes(object.Rotations) + AllocationBytes(object.Scales);
-            }
+            if (part != nullptr) bytes += AllocationBytes(part->Objects);
         }
-
-        for (const auto& [handle, appearance] : recording.Appearances) bytes += sizeof(appearance) + AppearanceBytes(appearance);
 
         return bytes;
     }
 
+    auto BlockBytes(const Blam::Layout::Pose::Type::PoseBlock& block) -> std::uint64_t
+    {
+        return AllocationBytes(block.Frames) + AllocationBytes(block.Objects) + AllocationBytes(block.Positions) +
+            AllocationBytes(block.Rotations) + AllocationBytes(block.Scales);
+    }
+
     auto EstimateWindowBytes(const Type::Run::RunLocation& run, std::span<const Blam::Layout::Pose::Type::PoseReaderState> files) -> std::uint64_t
     {
-        // The bytes of each block that are of this run: its raw bytes by the part of the ticks of the block the run covers.
         std::vector<double> bytes{};
         for (const RunBlock& block : run.Blocks)
         {
             const PoseBlockInfo* info{ InfoOf(files, block) };
             if (info == nullptr) continue;
 
-            const double period{ static_cast<double>((std::max)(files[block.File].Info.SampleEveryTicks, 1u)) };
-            const double blockFirst{ static_cast<double>(info->FirstTick) };
-            const double blockLast{ static_cast<double>(info->LastTick) + period };
-            const double overlap{ (std::min)(blockLast, static_cast<double>(run.Entry.TickEnd) + period) -
-                (std::max)(blockFirst, static_cast<double>(run.Entry.TickStart) - period) };
-            const double fraction{ std::clamp(overlap / (blockLast - blockFirst), 0.0, 1.0) };
-            bytes.push_back(static_cast<double>(info->RawBytes) * fraction * k_DecodedBytesPerRawByte);
+            // The whole block, however little of it is of the run: the run keeps it alive.
+            bytes.push_back(static_cast<double>(info->RawBytes) * k_DecodedBytesPerRawByte);
         }
 
         double largest{};
@@ -793,17 +815,17 @@ namespace Blam::Runtime::Theater::System
 
     auto PoseNodes(const Type::Run::RunInstant& instant, std::size_t object, std::vector<BoneMatrix>& nodes) -> bool
     {
-        const QuantizedPoseObject& from{ instant.Sample->Objects[object] };
+        const PoseBlockObject& from{ *instant.Sample->Objects[object] };
         if (instant.Next != nullptr)
         {
             // The first object of the later sample with the same handle counts.
-            const std::vector<QuantizedPoseObject>& next{ instant.Next->Objects };
-            const auto found{ std::ranges::find(next, from.Handle, &QuantizedPoseObject::Handle) };
-            const bool isBlended{ found != next.end() && found->Positions.size() == from.Positions.size() && !from.Positions.empty() &&
-                found->Rotations.size() == from.Rotations.size() && RootStep(from, *found) <= instant.MaxStep };
+            const std::span<const PoseBlockObject* const> next{ instant.Next->Objects };
+            const auto found{ std::ranges::find_if(next, [&](const PoseBlockObject* other) { return other->Handle == from.Handle; }) };
+            const bool isBlended{ found != next.end() && (*found)->Positions.size() == from.Positions.size() && !from.Positions.empty() &&
+                (*found)->Rotations.size() == from.Rotations.size() && RootStep(from, **found) <= instant.MaxStep };
             if (isBlended)
             {
-                Blended(from, *found, instant.Fraction, nodes);
+                Blended(from, **found, instant.Fraction, nodes);
                 return true;
             }
         }
@@ -821,7 +843,7 @@ namespace Blam::Runtime::Theater::System
         pose.Objects.reserve(instant.Sample->Objects.size());
         for (std::size_t index{ 0 }; index < instant.Sample->Objects.size(); ++index)
         {
-            const QuantizedPoseObject& object{ instant.Sample->Objects[index] };
+            const PoseBlockObject& object{ *instant.Sample->Objects[index] };
             PoseObject made{ .Handle = object.Handle, .OwnerPlayer = object.OwnerPlayer, .ParentHandle = object.ParentHandle, .Role = object.Role,
                 .Part = object.Part, .Team = object.Team, .DefinitionIndex = object.DefinitionIndex };
             if (PoseNodes(instant, index, made.Nodes)) ++pose.Blended;

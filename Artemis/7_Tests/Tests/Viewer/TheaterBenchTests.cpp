@@ -41,15 +41,16 @@ extern "C" std::size_t ZSTD_decompress(void* destination, std::size_t capacity, 
 namespace
 {
     namespace Codec = Blam::Layout::Pose::System;
+    namespace Oracle = Tests::Support::TheaterOracle;
     namespace Player = DevTools::Viewer::Theater::System;
     namespace Theater = Blam::Runtime::Theater::System;
 
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Pose::Type::PoseBlock;
     using Blam::Layout::Pose::Type::PoseBlockHeader;
+    using Blam::Layout::Pose::Type::PoseBlockObject;
     using Blam::Layout::Pose::Type::PoseBlockInfo;
-    using Blam::Layout::Pose::Type::PoseBlockResult;
     using Blam::Layout::Pose::Type::PoseStream;
-    using Blam::Layout::Pose::Type::QuantizedPoseObject;
     using Blam::Runtime::Theater::Type::Run::PlayDirection;
     using Blam::Runtime::Theater::Type::Run::RunBlock;
     using Blam::Runtime::Theater::Type::Run::RunInstant;
@@ -362,7 +363,7 @@ namespace
         std::uint64_t Wide{ 0 };
     };
 
-    auto TakeFour(const QuantizedPoseObject& object, std::size_t first, FourNodes& four) -> void
+    auto TakeFour(const PoseBlockObject& object, std::size_t first, FourNodes& four) -> void
     {
         for (std::size_t lane{ 0 }; lane < 4; ++lane)
         {
@@ -411,7 +412,7 @@ namespace
 
     // The nodes of an object blended between two samples, four at a time with AVX2: the operations of Blended in the same order (each is exact to the last bit in
     // both), and the arc cosine and the sines, which are not, one node at a time with the functions of today.
-    auto BlendFour(const QuantizedPoseObject& from, const QuantizedPoseObject& to, double fraction, std::span<BoneMatrix> out, TurnCount& turns) -> void
+    auto BlendFour(const PoseBlockObject& from, const PoseBlockObject& to, double fraction, std::span<BoneMatrix> out, TurnCount& turns) -> void
     {
         const __m256d zero{ _mm256_setzero_pd() };
         const __m256d one{ _mm256_set1_pd(1.0) };
@@ -537,13 +538,13 @@ namespace
         std::size_t written{ 0 };
         for (std::size_t index{ 0 }; index < a.Objects.size(); ++index)
         {
-            const QuantizedPoseObject& from{ a.Objects[index] };
+            const PoseBlockObject& from{ *a.Objects[index] };
             // The objects keep their order between samples almost always: the same place is looked at first.
-            const QuantizedPoseObject* to{ index < b.Objects.size() && b.Objects[index].Handle == from.Handle ? &b.Objects[index] : nullptr };
+            const PoseBlockObject* to{ index < b.Objects.size() && b.Objects[index]->Handle == from.Handle ? b.Objects[index] : nullptr };
             if (to == nullptr)
             {
-                const auto found{ std::ranges::find(b.Objects, from.Handle, &QuantizedPoseObject::Handle) };
-                if (found != b.Objects.end()) to = &*found;
+                const auto found{ std::ranges::find_if(b.Objects, [&](const PoseBlockObject* other) { return other->Handle == from.Handle; }) };
+                if (found != b.Objects.end()) to = *found;
             }
 
             const std::size_t nodes{ from.Positions.size() };
@@ -628,7 +629,6 @@ TEST(DISABLED_TheaterBench, Blocks)
     Series read{};
     Series zstd{};
     Series whole{};
-    Series copy{};
     Series share{};
     Series freeBlock{};
     Series extend{};
@@ -678,19 +678,14 @@ TEST(DISABLED_TheaterBench, Blocks)
             times[9].push_back(Millis(start));
             EXPECT_GT(read, 0u);
 
+            const auto decode{ [&]() { return std::make_shared<const PoseBlock>(Codec::ReadPoses(stream, file, where.Block)); } };
             start = Clock::now();
-            std::optional<PoseBlockResult> block{ Codec::ReadBlock(stream, file, where.Block) };
+            std::shared_ptr<const PoseBlock> block{ decode() };
             times[2].push_back(Millis(start));
             ASSERT_EQ(block->Reason, "");
 
-            {
-                start = Clock::now();
-                const auto copied{ block->Frames };
-                times[3].push_back(Millis(start));
-            }
-
             start = Clock::now();
-            std::vector<RunShare> shares{ Theater::DistributeBlock(*block, where, runs) };
+            std::vector<RunShare> shares{ Theater::DistributeBlock(block, where, runs) };
             times[4].push_back(Millis(start));
 
             if (pass == 0)
@@ -705,8 +700,7 @@ TEST(DISABLED_TheaterBench, Blocks)
                 frames.Add(static_cast<double>(block->Frames.size()));
                 objects.Add(static_cast<double>(objectCount) / static_cast<double>(block->Frames.size()));
                 nodes.Add(static_cast<double>(nodeCount) / static_cast<double>(block->Frames.size()));
-                // One array of nodes per block (12 bytes of position and 8 of rotation) and 32 bytes per object.
-                flatFactor.Add(static_cast<double>((nodeCount * 20) + (objectCount * 32)) / static_cast<double>(info.RawBytes));
+                flatFactor.Add(static_cast<double>(Theater::BlockBytes(*block)) / static_cast<double>(info.RawBytes));
             }
 
             // The first run that has a block after this one: it arrives, the bytes are counted, and this one is dropped.
@@ -716,7 +710,7 @@ TEST(DISABLED_TheaterBench, Blocks)
                 if (place == runs[run]->Blocks.end() || std::next(place) == runs[run]->Blocks.end()) continue;
 
                 const RunBlock after{ *std::next(place) };
-                const PoseBlockResult next{ Codec::ReadBlock(*streams[after.File], library->Files[after.File], after.Block) };
+                const auto next{ std::make_shared<const PoseBlock>(Codec::ReadPoses(*streams[after.File], library->Files[after.File], after.Block)) };
                 const RunLocation* const one{ runs[run] };
                 RunShare nextShare{ std::move(Theater::DistributeBlock(next, after, std::span{ &one, 1 }).front()) };
 
@@ -737,16 +731,17 @@ TEST(DISABLED_TheaterBench, Blocks)
                 break;
             }
 
+            shares.clear();
             start = Clock::now();
             block.reset();
             times[5].push_back(Millis(start));
 
             SetThreadAffinityMask(GetCurrentThread(), k_EfficientCore);
             start = Clock::now();
-            block = Codec::ReadBlock(stream, file, where.Block);
+            block = decode();
             times[10].push_back(Millis(start));
             start = Clock::now();
-            shares = Theater::DistributeBlock(*block, where, runs);
+            shares = Theater::DistributeBlock(block, where, runs);
             times[11].push_back(Millis(start));
             SetThreadAffinityMask(GetCurrentThread(), k_PerformanceCore);
         }
@@ -754,7 +749,6 @@ TEST(DISABLED_TheaterBench, Blocks)
         read.Add(Median(times[0]));
         zstd.Add(Median(times[1]));
         whole.Add(Median(times[2]));
-        copy.Add(Median(times[3]));
         share.Add(Median(times[4]));
         freeBlock.Add(Median(times[5]));
         least.Add(Median(times[9]));
@@ -771,19 +765,18 @@ TEST(DISABLED_TheaterBench, Blocks)
     report.push_back(Line("Frames per block", frames));
     report.push_back(Line("Objects per frame", objects));
     report.push_back(Line("Nodes per frame", nodes));
-    report.push_back(Line("Flat bytes / raw bytes", flatFactor));
+    report.push_back(Line("Decoded block bytes / raw bytes", flatFactor));
     report.push_back(Line("Read of the bytes, first time, ms", firstRead));
     report.push_back(Line("Read of the bytes, again, ms", read));
     report.push_back(Line("ZSTD_decompress, ms", zstd));
     report.push_back(Line("Varints into flat arrays (least decode), ms", least));
-    report.push_back(Line("ReadBlock (all of it), ms", whole));
-    report.push_back(Line("Copy of the decoded frames, ms", copy));
+    report.push_back(Line("ReadPoses (all of it), ms", whole));
     report.push_back(Line("DistributeBlock to its runs, ms", share));
     report.push_back(Line("Free of the decoded block, ms", freeBlock));
     report.push_back(Line("ExtendWindow (second block, one run), ms", extend));
     report.push_back(Line("WindowBytes (two blocks, one run), ms", recount));
     report.push_back(Line("TrimWindow (first block, one run), ms", trim));
-    report.push_back(Line("ReadBlock in an efficient core, ms", efficientBlock));
+    report.push_back(Line("ReadPoses in an efficient core, ms", efficientBlock));
     report.push_back(Line("DistributeBlock in an efficient core, ms", efficientShare));
 
     // What Drain does with 64 arrivals: moved one by one into a vector that grows, and into one with their room already taken. Then the rest of Adopt, each arrival
@@ -797,7 +790,7 @@ TEST(DISABLED_TheaterBench, Blocks)
         ASSERT_NE(middle, users.end());
         const auto& [key, runs]{ *middle };
         const RunBlock where{ .File = key.first, .Block = key.second };
-        const PoseBlockResult block{ Codec::ReadBlock(*streams[where.File], library->Files[where.File], where.Block) };
+        const auto block{ std::make_shared<const PoseBlock>(Codec::ReadPoses(*streams[where.File], library->Files[where.File], where.Block)) };
         const std::vector<RunShare> shares{ Theater::DistributeBlock(block, where, runs) };
         Series grows{};
         Series reserved{};
@@ -858,7 +851,7 @@ TEST(DISABLED_TheaterBench, Blocks)
                 {
                     const RunBlock& where{ jobs[job].first };
                     if (own[where.File] == nullptr) own[where.File] = std::make_unique<std::ifstream>(library->Paths[where.File], std::ios::binary);
-                    const PoseBlockResult block{ Codec::ReadBlock(*own[where.File], library->Files[where.File], where.Block) };
+                    const auto block{ std::make_shared<const PoseBlock>(Codec::ReadPoses(*own[where.File], library->Files[where.File], where.Block)) };
                     kept[job] = Theater::DistributeBlock(block, where, jobs[job].second);
                 }
             }) };
@@ -1312,7 +1305,8 @@ TEST(DISABLED_TheaterBench, Smooth)
     report.push_back(std::format("Other processes before: {:.1f} % of the machine.", WaitForQuiet()));
     store.ChangeControls([](DevTools::Viewer::Theater::Type::TheaterControls& controls) { controls = { .IsRealTime = false }; });
     store.RequestLoad({ .IndexPath = Variable("ARTEMIS_THEATER_INDEX"), .Best = k_MaxGhostRuns, .MapVariantName = Variable("ARTEMIS_THEATER_MAP") });
-    report.push_back(std::format("Load and first ghosts: {:.2f} s, {} runs.", waitFor(0.0), store.GetStatus().Summary.Runs.size()));
+    const double loading{ waitFor(0.0) };
+    report.push_back(std::format("Load and first ghosts: {:.2f} s, {} runs.", loading, store.GetStatus().Summary.Runs.size()));
     play(1.0f, 12.0);
     play(0.1f, 5.0);
     play(8.0f, 10.0);
@@ -1339,7 +1333,9 @@ TEST(DISABLED_TheaterBench, Smooth)
     Finish("theater_smooth.txt", report);
 }
 
-// The ghosts of the whole night against Tests.Support.TheaterOracle, bit by bit: ten places of the clock and 16 instants from each, alone and with the copies of 4096 ghosts.
+// The ghosts of the whole night against Tests.Support.TheaterOracle, bit by bit: ten places of the clock and 4 instants from each, alone and with the copies of 4096 ghosts.
+// The oracle has windows of its own, made with ReadBlock a group of runs at a time and dropped: 4 instants and not more, because the poses of every run of the
+// night at each of them are too much memory.
 TEST(DISABLED_TheaterEqual, TheNight)
 {
     std::vector<std::string> report{};
@@ -1369,16 +1365,61 @@ TEST(DISABLED_TheaterEqual, TheNight)
 
         FillWindows(windows, seconds);
 
-        for (int instant{ 0 }; instant < 16; ++instant)
+        std::array<double, 4> clocks{ at };
+        for (std::size_t instant{ 1 }; instant < clocks.size(); ++instant) clocks[instant] = at + after(random);
+
+        std::array<std::vector<RunPose>, 4> old{};
+        for (std::size_t first{ 0 }; first < runs; first += 256)
         {
-            const double clock{ instant == 0 ? at : at + after(random) };
-            std::vector<RunPose> poses{};
-            for (std::size_t run{ 0 }; run < runs; ++run) poses.push_back(Tests::Support::TheaterOracle::PoseAt(windows.Window(run), clock));
+            const std::size_t last{ (std::min)(first + 256, runs) };
+            std::vector<Oracle::RunRecording> oldWindows{};
+            // By block, the runs of the group that need it (their place in the group).
+            std::map<std::pair<std::size_t, std::size_t>, std::vector<std::size_t>> needed{};
+            for (std::size_t run{ first }; run < last; ++run)
+            {
+                oldWindows.push_back(Oracle::RunRecording{ .Location = library->Runs[run], .IsWindow = true });
+                if (!seconds[run]) continue;
+
+                for (const double end : { at, at + 0.2 })
+                {
+                    for (const RunBlock& block : Theater::NeededBlocks(library->Runs[run], library->Files, end, PlayDirection::Forward).Required)
+                    {
+                        std::vector<std::size_t>& users{ needed[{ block.File, block.Block }] };
+                        if (users.empty() || users.back() != run - first) users.push_back(run - first);
+                    }
+                }
+            }
+
+            for (const auto& [key, users] : needed)
+            {
+                const RunBlock where{ .File = key.first, .Block = key.second };
+                std::ifstream stream{ library->Paths[where.File], std::ios::binary };
+                std::vector<const RunLocation*> sharing{};
+                for (const std::size_t user : users) sharing.push_back(&oldWindows[user].Location);
+                std::vector<Oracle::RunShare> shares{ Oracle::DistributeBlock(Codec::ReadBlock(stream, library->Files[where.File], where.Block), where, sharing) };
+                for (std::size_t index{ 0 }; index < users.size(); ++index) Oracle::ExtendWindow(oldWindows[users[index]], library->Files, std::move(shares[index]));
+            }
+
+            for (std::size_t instant{ 0 }; instant < clocks.size(); ++instant)
+            {
+                for (const Oracle::RunRecording& window : oldWindows) old[instant].push_back(Oracle::PoseAt(window, clocks[instant]));
+            }
+        }
+
+        for (std::size_t instant{ 0 }; instant < clocks.size(); ++instant)
+        {
+            const double clock{ clocks[instant] };
+            const std::vector<RunPose>& poses{ old[instant] };
+            // A block chosen wrong would leave the run waiting on both sides, and its ghost out of both frames.
+            for (std::size_t run{ 0 }; run < runs; ++run)
+            {
+                if (seconds[run]) ASSERT_NE(poses[run].Phase, RunPhase::Pending) << "run " << run << " at " << clock;
+            }
             const auto playing{ static_cast<std::size_t>(std::ranges::count(poses, RunPhase::Playing, &RunPose::Phase)) };
             const std::uint32_t most{ Player::CopiesForGhosts(static_cast<std::uint32_t>(k_MaxGhosts), static_cast<std::uint32_t>(playing)) };
             for (const std::uint32_t copies : { 1u, most })
             {
-                Tests::Support::TheaterOracle::FillGhostFrame(poses, copies, k_DefaultCopySpacing, expected);
+                Oracle::FillGhostFrame(poses, copies, k_DefaultCopySpacing, expected);
                 ProductGhosts(windows, runs, clock, copies, pool, made);
                 ASSERT_EQ(Tests::Support::Theater::Difference(made, expected), "") << copies << " copies at " << clock;
                 compared += expected.Ghosts.size();

@@ -33,6 +33,15 @@ export namespace DevTools::Viewer::Theater::Type
     // The longest time of a frame the player spends putting what the workers decoded into the windows of the runs (the rest waits for the next frame).
     inline constexpr std::chrono::microseconds k_AdoptBudget{ 2000 };
 
+    // The frames of ghosts made ahead of the one shown (TL2 P3): a frame of the player that takes longer than one of the game does not show as a jump.
+    inline constexpr std::size_t k_FramesAhead{ 2 };
+
+    // The frames the time of a frame is averaged over (SmoothSeconds), so the clock moves the same in each.
+    inline constexpr std::size_t k_SmoothFrames{ 32 };
+
+    // How long before the clock reaches the end of its block, in seconds of real time, a run reads the next one (at x1 the middle of the block is earlier).
+    inline constexpr double k_ReadAheadSeconds{ 3.0 };
+
     // The threads that pose the runs and make the ghosts, the thread of the player counted (TheaterPool). Measured in TL2 with the runs of a night: 4 threads take
     // 9.7 to 10.7 ms where one takes 37 to 39.
     inline constexpr std::size_t k_PoseThreads{ 4 };
@@ -225,6 +234,8 @@ export namespace DevTools::Viewer::Theater::Type
     struct PlayerFrame
     {
         std::chrono::steady_clock::time_point Now{};
+        // The time of a frame of the game lately (SmoothSeconds): what the clock moves in this one at x1.
+        double Seconds{ 0.0 };
         bool IsGameTicking{ false };
         std::uint64_t Frames{ 0 };
         bool IsWaiting{ false };

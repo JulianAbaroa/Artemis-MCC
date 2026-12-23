@@ -31,6 +31,9 @@ namespace
     {
         return entry.Queue == queue && !entry.IsInFlight && !entry.Runs.empty();
     }
+
+    // A vector of arrivals that grows moves them, never copies them.
+    static_assert(std::is_nothrow_move_constructible_v<WindowArrival>);
 }
 
 namespace DevTools::Viewer::Theater::State
@@ -190,8 +193,7 @@ namespace DevTools::Viewer::Theater::State
 
     auto TheaterWindowStore::Drain(std::uint64_t generation, std::vector<WindowArrival>& out, std::size_t limit) -> void
     {
-        // WindowArrival cannot move without throwing, so a vector that grows copies every share it holds (DA0491).
-        // The room is made before the lock, so those copies never happen with the store locked.
+        // The room is made before the lock, so out never grows with the store locked (DA0491).
         out.reserve(limit);
 
         const std::lock_guard<std::mutex> lock{ m_Mutex };

@@ -69,4 +69,51 @@ export namespace Blam::Layout::Pose::Type
 
         friend auto operator==(const QuantizedPoseFrame&, const QuantizedPoseFrame&) -> bool = default;
     };
+
+    // An object of a PoseBlock: the values of a QuantizedPoseObject, without its appearance, with its nodes in the arrays of the block.
+    // note: Its spans point into the block and are good while the block lives.
+    struct PoseBlockObject
+    {
+        std::uint32_t Handle{};
+        std::uint32_t OwnerPlayer{ k_NoHandle };
+        std::uint32_t ParentHandle{ k_NoHandle };
+        PoseRole Role{};
+        PosePart Part{};
+        std::uint8_t Team{};
+        std::uint32_t DefinitionIndex{};
+        // As in QuantizedPoseObject: the root is node 0, Rotations has the size of Positions, and Scales is empty when every node has scale 1.
+        std::span<const std::array<std::int32_t, 3>> Positions{};
+        std::span<const QuantizedRotation> Rotations{};
+        std::span<const float> Scales{};
+    };
+
+    // A frame of a PoseBlock. Its map is the one of the PoseBlockInfo.
+    struct PoseBlockFrame
+    {
+        std::uint32_t MatchId{};
+        std::uint32_t GameTick{};
+        std::span<const PoseBlockObject> Objects{};
+    };
+
+    // A whole block decoded into a few arrays (TL2 P3), to be shared by every run that plays from it: nothing of it is copied by run, and it is freed at once.
+    // note: Immutable once ReadPoses gave it. It moves (the arrays stay where they are) and does not copy, because its spans point into itself.
+    struct PoseBlock
+    {
+        PoseBlock() = default;
+        ~PoseBlock() = default;
+        PoseBlock(PoseBlock&&) noexcept = default;
+        auto operator=(PoseBlock&&) noexcept -> PoseBlock& = default;
+        PoseBlock(const PoseBlock&) = delete;
+        auto operator=(const PoseBlock&) -> PoseBlock& = delete;
+
+        // Why the block cannot be read, empty when it was. Then it has no frames.
+        std::string Reason{};
+        std::vector<PoseBlockFrame> Frames{};
+
+        // What the spans point into: the objects of every frame in order, and the nodes of every object in order.
+        std::vector<PoseBlockObject> Objects{};
+        std::vector<std::array<std::int32_t, 3>> Positions{};
+        std::vector<QuantizedRotation> Rotations{};
+        std::vector<float> Scales{};
+    };
 }

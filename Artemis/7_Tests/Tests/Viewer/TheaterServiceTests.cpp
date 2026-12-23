@@ -34,8 +34,8 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostFrame;
     using Blam::Runtime::Theater::Type::Run::RunLocation;
     using Blam::Runtime::Theater::Type::Run::RunPose;
-    using Blam::Runtime::Theater::Type::Run::RunRecording;
-    using Blam::Runtime::Theater::Type::Run::RunShare;
+    using Tests::Support::TheaterOracle::RunRecording;
+    using Tests::Support::TheaterOracle::RunShare;
     using DevTools::Viewer::Theater::State::TheaterStore;
     using DevTools::Viewer::Theater::State::TheaterWindowStore;
     using DevTools::Viewer::Theater::System::TheaterService;

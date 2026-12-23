@@ -25,7 +25,7 @@ namespace
     using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Layout::Pose::Type::PoseBlockInfo;
     using Blam::Layout::Pose::Type::PoseReaderState;
-    using Blam::Layout::Pose::Type::QuantizedPoseObject;
+    using Blam::Layout::Pose::Type::PoseBlockObject;
     using Common::Engine::Type::k_TicksPerSecond;
     using Blam::Runtime::Theater::Type::Index::IndexEntry;
     using Blam::Runtime::Theater::Type::Index::IndexFile;
@@ -237,10 +237,15 @@ namespace DevTools::Viewer::Theater::System
 
             std::vector<IndexEntry> entries{};
             std::vector<std::uint64_t> windowBytes{};
+            // By the first block of the runs, what they were charged: the runs that begin in the same block play it, and the next ones, together.
+            std::map<std::pair<std::size_t, std::size_t>, std::uint64_t> charged{};
             for (const RunLocation& run : selection.Runs)
             {
                 entries.push_back(run.Entry);
-                windowBytes.push_back(Blam::Runtime::Theater::System::EstimateWindowBytes(run, states));
+                const std::uint64_t bytes{ Blam::Runtime::Theater::System::EstimateWindowBytes(run, states) };
+                std::uint64_t& group{ charged[{ run.Blocks.front().File, run.Blocks.front().Block }] };
+                windowBytes.push_back(bytes > group ? bytes - group : 0);
+                group += windowBytes.back();
                 library.EstimatedBytes += windowBytes.back();
             }
 
@@ -466,18 +471,18 @@ namespace DevTools::Viewer::Theater::System
         return home != k_NoHandle ? home : choose(FlagState::Dropped);
     }
 
-    auto ChooseGhostTeam(std::span<const QuantizedPoseObject> objects) -> std::uint8_t
+    auto ChooseGhostTeam(std::span<const PoseBlockObject* const> objects) -> std::uint8_t
     {
-        for (const QuantizedPoseObject& object : objects)
+        for (const PoseBlockObject* object : objects)
         {
-            if (object.Role == PoseRole::Biped) return object.Team;
+            if (object->Role == PoseRole::Biped) return object->Team;
         }
 
-        return objects.empty() ? k_NoTeam : objects.front().Team;
+        return objects.empty() ? k_NoTeam : objects.front()->Team;
     }
 
     // return: The part the ghost drops by. Only a Child can be dropped, and one with no part (a recording before version 3) is a weapon in hand.
-    auto GhostPartOf(const QuantizedPoseObject& object) -> PosePart
+    auto GhostPartOf(const PoseBlockObject& object) -> PosePart
     {
         if (object.Role != PoseRole::Child) return PosePart::Unknown;
 
@@ -508,6 +513,17 @@ namespace DevTools::Viewer::Theater::System
         }
 
         return offsets;
+    }
+
+    auto SmoothSeconds(std::span<const double> values) -> double
+    {
+        if (values.empty()) return 0.0;
+
+        std::vector<double> sorted{ values.begin(), values.end() };
+        std::ranges::sort(sorted);
+        const std::size_t quarter{ sorted.size() / 4 };
+        const std::span<const double> middle{ std::span<const double>{ sorted }.subspan(quarter, sorted.size() - (2 * quarter)) };
+        return std::accumulate(middle.begin(), middle.end(), 0.0) / static_cast<double>(middle.size());
     }
 
     auto MeasurePace(std::span<const PaceSample> samples, double speed) -> TheaterPace
@@ -571,12 +587,12 @@ namespace DevTools::Viewer::Theater::System
             for (std::size_t index{ first }; index < last; ++index)
             {
                 const RunInstant& instant{ *ghosts[index] };
-                const std::vector<QuantizedPoseObject>& objects{ instant.Sample->Objects };
+                const std::span<const PoseBlockObject* const> objects{ instant.Sample->Objects };
                 GhostPose& ghost{ frame.Ghosts[index] };
                 ghost.Objects.resize(objects.size());
                 for (std::size_t place{ 0 }; place < objects.size(); ++place)
                 {
-                    const QuantizedPoseObject& object{ objects[place] };
+                    const PoseBlockObject& object{ *objects[place] };
                     GhostObject& made{ ghost.Objects[place] };
                     made.DefinitionTag = object.DefinitionIndex;
                     Blam::Runtime::Theater::System::PoseNodes(instant, place, made.Nodes);

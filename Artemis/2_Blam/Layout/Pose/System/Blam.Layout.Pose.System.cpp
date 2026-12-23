@@ -20,6 +20,9 @@ namespace
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Layout::Object::Type::Constant::k_RegionBlockMaxSize;
     using Blam::Layout::Pose::Type::PoseAppearance;
+    using Blam::Layout::Pose::Type::PoseBlock;
+    using Blam::Layout::Pose::Type::PoseBlockFrame;
+    using Blam::Layout::Pose::Type::PoseBlockObject;
     using Blam::Layout::Pose::Type::PoseBlockHeader;
     using Blam::Layout::Pose::Type::PoseBlockHeaderV1;
     using Blam::Layout::Pose::Type::PoseBlockInfo;
@@ -128,6 +131,9 @@ namespace
 
         auto Varint() -> std::uint64_t
         {
+            // Most values take one byte.
+            if (m_Position < m_Bytes.size() && (m_Bytes[m_Position] & k_VarintMore) == 0) return m_Bytes[m_Position++];
+
             std::uint64_t value{ 0 };
             for (std::uint32_t shift{ 0 }; shift < 64; shift += 7)
             {
@@ -296,7 +302,8 @@ namespace
     {
         std::uint64_t packed{ 0 };
         const std::span<const std::uint8_t> bytes{ cursor.Take(k_PackedRotationBytes) };
-        for (std::size_t byte{ 0 }; byte < bytes.size(); ++byte) packed |= static_cast<std::uint64_t>(bytes[byte]) << (8 * byte);
+        // The bytes are in little endian order, as the machine reads them.
+        if (bytes.size() == k_PackedRotationBytes) std::memcpy(&packed, bytes.data(), k_PackedRotationBytes);
 
         return QuantizedRotation{
             .Largest = static_cast<std::uint8_t>(packed & k_LargestMask),
@@ -576,9 +583,21 @@ namespace
         }
     };
 
+    auto CorruptFrame(std::size_t frame, std::string_view what) -> std::string
+    {
+        return std::format("frame {} is corrupt: {}.", frame, what);
+    }
+
     auto Fail(std::size_t frame, std::string_view what) -> PoseBlockResult
     {
-        return PoseBlockResult{ .Reason = std::format("frame {} is corrupt: {}.", frame, what) };
+        return PoseBlockResult{ .Reason = CorruptFrame(frame, what) };
+    }
+
+    auto FailPoses(std::string reason) -> PoseBlock
+    {
+        PoseBlock block{};
+        block.Reason = std::move(reason);
+        return block;
     }
 
     // return: Whether the value is a position that fits.
@@ -600,6 +619,26 @@ namespace
         return true;
     }
 
+    // Reads the meta data of an object, its handle only when it is new.
+    // return: Empty, or what is wrong.
+    template <typename TObject>
+    auto TakeMeta(Cursor& meta, std::uint32_t version, bool isNew, TObject& object) -> std::string_view
+    {
+        if (isNew) object.Handle = meta.Value<std::uint32_t>();
+        object.OwnerPlayer = meta.Value<std::uint32_t>();
+        object.ParentHandle = meta.Value<std::uint32_t>();
+        const std::uint8_t packed{ meta.Value<std::uint8_t>() };
+        const std::uint8_t role{ version >= k_PartFirstVersion ? static_cast<std::uint8_t>(packed & k_RoleMask) : packed };
+        const std::uint8_t part{ version >= k_PartFirstVersion ? static_cast<std::uint8_t>(packed >> k_RoleBits) : std::uint8_t{ 0 } };
+        if (role > k_MaxRole) return "a role that does not exist";
+        if (part > k_MaxPart) return "a part that does not exist";
+        object.Role = static_cast<PoseRole>(role);
+        object.Part = static_cast<PosePart>(part);
+        object.Team = meta.Value<std::uint8_t>();
+        object.DefinitionIndex = meta.Value<std::uint32_t>();
+        return {};
+    }
+
     // Reads one object. previous is the same object in the previous frame, null when it is new.
     // return: Empty, or what is wrong.
     auto DecodeObject(BlockCursors& cursors, std::uint32_t version, std::uint8_t flags, const QuantizedPoseObject* previous, QuantizedPoseObject& object) -> std::string_view
@@ -611,19 +650,8 @@ namespace
 
         if ((flags & PoseFlag::k_Meta) != 0)
         {
-            Cursor& meta{ cursors.Of(PoseStream::Meta) };
-            if (previous == nullptr) object.Handle = meta.Value<std::uint32_t>();
-            object.OwnerPlayer = meta.Value<std::uint32_t>();
-            object.ParentHandle = meta.Value<std::uint32_t>();
-            const std::uint8_t packed{ meta.Value<std::uint8_t>() };
-            const std::uint8_t role{ version >= k_PartFirstVersion ? static_cast<std::uint8_t>(packed & k_RoleMask) : packed };
-            const std::uint8_t part{ version >= k_PartFirstVersion ? static_cast<std::uint8_t>(packed >> k_RoleBits) : std::uint8_t{ 0 } };
-            if (role > k_MaxRole) return "a role that does not exist";
-            if (part > k_MaxPart) return "a part that does not exist";
-            object.Role = static_cast<PoseRole>(role);
-            object.Part = static_cast<PosePart>(part);
-            object.Team = meta.Value<std::uint8_t>();
-            object.DefinitionIndex = meta.Value<std::uint32_t>();
+            const std::string_view problem{ TakeMeta(cursors.Of(PoseStream::Meta), version, previous == nullptr, object) };
+            if (!problem.empty()) return problem;
         }
 
         std::size_t nodeCount{ previous != nullptr ? previous->Positions.size() : 0 };
@@ -707,24 +735,34 @@ namespace
         return {};
     }
 
-    auto DecodeBlock(std::span<const std::uint8_t> raw, std::uint32_t version, const PoseBlockInfo& info) -> PoseBlockResult
+    // Gives each cursor its stream of a decompressed block and checks the sizes and the frame count.
+    // return: Empty, or why the block cannot be read.
+    auto SplitStreams(std::span<const std::uint8_t> raw, const PoseBlockInfo& info, BlockCursors& cursors) -> std::string_view
     {
         constexpr std::size_t tableBytes{ k_PoseStreamCount * sizeof(std::uint32_t) };
-        if (raw.size() < tableBytes) return PoseBlockResult{ .Reason = "the block is shorter than its table of streams." };
+        if (raw.size() < tableBytes) return "the block is shorter than its table of streams.";
 
-        BlockCursors cursors{};
         std::size_t position{ tableBytes };
         for (std::size_t stream{ 0 }; stream < k_PoseStreamCount; ++stream)
         {
             std::uint32_t size{};
             std::memcpy(&size, raw.data() + (stream * sizeof(size)), sizeof(size));
-            if (size > raw.size() - position) return PoseBlockResult{ .Reason = "the sizes of the streams do not fit in the block." };
+            if (size > raw.size() - position) return "the sizes of the streams do not fit in the block.";
 
             cursors.Streams[stream] = Cursor{ raw.subspan(position, size) };
             position += size;
         }
-        if (position != raw.size()) return PoseBlockResult{ .Reason = "the sizes of the streams do not add up to the block." };
-        if (info.FrameCount > raw.size()) return PoseBlockResult{ .Reason = "more frames than bytes in the block." };
+        if (position != raw.size()) return "the sizes of the streams do not add up to the block.";
+        if (info.FrameCount > raw.size()) return "more frames than bytes in the block.";
+
+        return {};
+    }
+
+    auto DecodeBlock(std::span<const std::uint8_t> raw, std::uint32_t version, const PoseBlockInfo& info) -> PoseBlockResult
+    {
+        BlockCursors cursors{};
+        const std::string_view refused{ SplitStreams(raw, info, cursors) };
+        if (!refused.empty()) return PoseBlockResult{ .Reason = std::string{ refused } };
 
         PoseBlockResult result{};
         result.Frames.reserve(info.FrameCount);
@@ -769,6 +807,240 @@ namespace
         }
 
         return result;
+    }
+
+    // Where the nodes of an object of a PoseBlock are in its arrays. Its spans are set once the arrays stop growing.
+    struct ObjectExtent
+    {
+        std::size_t FirstNode{};
+        std::size_t NodeCount{};
+        std::size_t FirstScale{};
+        std::size_t ScaleCount{};
+    };
+
+    // As DecodeBlock and DecodeObject, with the same order of reads and checks, straight into the arrays of the block. The difference with the
+    // previous frame reads the previous object from those same arrays.
+    auto DecodePoses(std::span<const std::uint8_t> raw, std::uint32_t version, const PoseBlockInfo& info) -> PoseBlock
+    {
+        BlockCursors cursors{};
+        const std::string_view refused{ SplitStreams(raw, info, cursors) };
+        if (!refused.empty()) return FailPoses(std::string{ refused });
+
+        Cursor& frames{ cursors.Of(PoseStream::Frame) };
+        Cursor& links{ cursors.Of(PoseStream::Link) };
+        Cursor& flagBytes{ cursors.Of(PoseStream::Flags) };
+        Cursor& meta{ cursors.Of(PoseStream::Meta) };
+        Cursor& nodeCounts{ cursors.Of(PoseStream::NodeCount) };
+        Cursor& root{ cursors.Of(PoseStream::Root) };
+        Cursor& relative{ cursors.Of(PoseStream::Relative) };
+        Cursor& modes{ cursors.Of(PoseStream::RotationMode) };
+        Cursor& deltas{ cursors.Of(PoseStream::RotationDelta) };
+        Cursor& absolutes{ cursors.Of(PoseStream::RotationAbsolute) };
+        Cursor& scales{ cursors.Of(PoseStream::Scale) };
+        Cursor& appearances{ cursors.Of(PoseStream::Appearance) };
+
+        // One byte of flags per object, and at least one byte per axis of each node that is not a root.
+        const std::size_t objectEstimate{ flagBytes.Remaining() };
+        const std::size_t nodeEstimate{ (relative.Remaining() / k_Axes) + objectEstimate };
+
+        PoseBlock block{};
+        block.Frames.reserve(info.FrameCount);
+        block.Objects.reserve(objectEstimate);
+        block.Positions.reserve(nodeEstimate);
+        block.Rotations.reserve(nodeEstimate);
+        block.Scales.reserve(scales.Remaining() / sizeof(float));
+        std::vector<ObjectExtent> extents{};
+        extents.reserve(objectEstimate);
+        std::vector<std::size_t> objectCounts{};
+        objectCounts.reserve(info.FrameCount);
+
+        std::size_t previousFirst{ 0 };
+        std::size_t previousCount{ 0 };
+        std::int64_t tick{ info.FirstTick };
+
+        for (std::size_t frameIndex{ 0 }; frameIndex < info.FrameCount; ++frameIndex)
+        {
+            tick += frames.ZigZagValue();
+            const std::uint64_t count{ frames.Varint() };
+            if (tick < 0 || tick > (std::numeric_limits<std::uint32_t>::max)()) return FailPoses(CorruptFrame(frameIndex, "a tick out of range"));
+            if (count > links.Remaining()) return FailPoses(CorruptFrame(frameIndex, "more objects than links"));
+
+            const std::size_t first{ block.Objects.size() };
+            const std::size_t frameFirstNode{ block.Positions.size() };
+            const std::size_t frameFirstScale{ block.Scales.size() };
+            std::int64_t expected{ 0 };
+
+            for (std::uint64_t objectIndex{ 0 }; objectIndex < count; ++objectIndex)
+            {
+                const std::uint64_t link{ links.Varint() };
+                const std::uint8_t flags{ flagBytes.Value<std::uint8_t>() };
+
+                PoseBlockObject object{};
+                ObjectExtent before{};
+                bool isNew{ true };
+                if (link != 0)
+                {
+                    const std::int64_t index{ expected + UnZigZag(link - 1) };
+                    if (index < 0 || index >= static_cast<std::int64_t>(previousCount)) return FailPoses(CorruptFrame(frameIndex, "a link out of range"));
+
+                    const std::size_t at{ previousFirst + static_cast<std::size_t>(index) };
+                    object = block.Objects[at];
+                    before = extents[at];
+                    isNew = false;
+                    expected = index + 1;
+                }
+
+                const bool isFull{ (flags & PoseFlag::k_Full) != 0 };
+                if (isNew && (!isFull || (flags & PoseFlag::k_Meta) == 0)) return FailPoses(CorruptFrame(frameIndex, "a new object without its full data"));
+
+                if ((flags & PoseFlag::k_Meta) != 0)
+                {
+                    const std::string_view problem{ TakeMeta(meta, version, isNew, object) };
+                    if (!problem.empty()) return FailPoses(CorruptFrame(frameIndex, problem));
+                }
+
+                std::size_t nodeCount{ before.NodeCount };
+                if (isFull)
+                {
+                    const std::uint64_t nodes{ nodeCounts.Varint() };
+                    if (nodes > k_MaxPoseNodes) return FailPoses(CorruptFrame(frameIndex, "too many nodes"));
+                    nodeCount = static_cast<std::size_t>(nodes);
+                }
+
+                // Once a stream ended the block is refused after this frame, but its other objects are still checked for the same reason as ReadBlock.
+                // They share the room of one, so a hostile count of objects cannot grow the arrays without bytes behind them.
+                if (cursors.IsFailed())
+                {
+                    block.Positions.resize(frameFirstNode);
+                    block.Rotations.resize(frameFirstNode);
+                    block.Scales.resize(frameFirstScale);
+                }
+
+                const ObjectExtent extent{ .FirstNode = block.Positions.size(), .NodeCount = nodeCount, .FirstScale = block.Scales.size(),
+                    .ScaleCount = (flags & PoseFlag::k_Scale) != 0 ? nodeCount : 0 };
+                block.Positions.resize(extent.FirstNode + nodeCount);
+                block.Rotations.resize(extent.FirstNode + nodeCount);
+
+                // Taken after the arrays grew. The previous ones are only read when the object is not full.
+                std::array<std::int32_t, 3>* const positions{ block.Positions.data() + extent.FirstNode };
+                QuantizedRotation* const rotations{ block.Rotations.data() + extent.FirstNode };
+                const std::array<std::int32_t, 3>* const positionsBefore{ block.Positions.data() + before.FirstNode };
+                const QuantizedRotation* const rotationsBefore{ block.Rotations.data() + before.FirstNode };
+
+                if (nodeCount > 0)
+                {
+                    std::array<std::int32_t, 3> rootNow{};
+                    for (std::size_t axis{ 0 }; axis < k_Axes; ++axis)
+                    {
+                        const std::int64_t base{ isFull ? 0 : std::int64_t{ positionsBefore[0][axis] } };
+                        if (!ToPosition(base + root.ZigZagValue(), rootNow[axis])) return FailPoses(CorruptFrame(frameIndex, "a position out of range"));
+                        positions[0][axis] = rootNow[axis];
+                    }
+
+                    for (std::size_t node{ 1 }; node < nodeCount; ++node)
+                    {
+                        for (std::size_t axis{ 0 }; axis < k_Axes; ++axis)
+                        {
+                            const std::int64_t offsetBefore{ isFull ? 0 : std::int64_t{ positionsBefore[node][axis] } - positionsBefore[0][axis] };
+                            if (!ToPosition(rootNow[axis] + offsetBefore + relative.ZigZagValue(), positions[node][axis]))
+                            {
+                                return FailPoses(CorruptFrame(frameIndex, "a position out of range"));
+                            }
+                        }
+                    }
+                }
+
+                for (std::size_t node{ 0 }; node < nodeCount; ++node)
+                {
+                    if (isFull || modes.Value<std::uint8_t>() != 0)
+                    {
+                        rotations[node] = TakeRotation(absolutes);
+                        continue;
+                    }
+
+                    const QuantizedRotation& old{ rotationsBefore[node] };
+                    QuantizedRotation& rotation{ rotations[node] };
+                    rotation.Largest = old.Largest;
+                    for (std::size_t code{ 0 }; code < rotation.Codes.size(); ++code)
+                    {
+                        const std::int64_t value{ std::int64_t{ old.Codes[code] } + deltas.ZigZagValue() };
+                        if (value < 0 || value > k_RotationCodeMax) return FailPoses(CorruptFrame(frameIndex, "a rotation code out of range"));
+                        rotation.Codes[code] = static_cast<std::uint16_t>(value);
+                    }
+                }
+
+                for (std::size_t scale{ 0 }; scale < extent.ScaleCount; ++scale) block.Scales.push_back(scales.Value<float>());
+
+                if ((flags & PoseFlag::k_Appearance) != 0)
+                {
+                    // Colors and regions: checked and skipped.
+                    for (int part{ 0 }; part < 2; ++part)
+                    {
+                        const std::uint16_t size{ appearances.Value<std::uint16_t>() };
+                        if (size > k_RegionBlockMaxSize) return FailPoses(CorruptFrame(frameIndex, "an appearance too large"));
+                        appearances.Take(size);
+                    }
+                }
+
+                block.Objects.push_back(object);
+                extents.push_back(extent);
+            }
+
+            if (cursors.IsFailed()) return FailPoses(CorruptFrame(frameIndex, "a stream ends too soon"));
+
+            previousFirst = first;
+            previousCount = static_cast<std::size_t>(count);
+            objectCounts.push_back(previousCount);
+            block.Frames.push_back(PoseBlockFrame{ .MatchId = info.MatchId, .GameTick = static_cast<std::uint32_t>(tick) });
+        }
+
+        for (std::size_t index{ 0 }; index < block.Objects.size(); ++index)
+        {
+            const ObjectExtent& extent{ extents[index] };
+            PoseBlockObject& object{ block.Objects[index] };
+            object.Positions = std::span{ block.Positions }.subspan(extent.FirstNode, extent.NodeCount);
+            object.Rotations = std::span{ block.Rotations }.subspan(extent.FirstNode, extent.NodeCount);
+            object.Scales = std::span{ block.Scales }.subspan(extent.FirstScale, extent.ScaleCount);
+        }
+
+        std::size_t firstObject{ 0 };
+        for (std::size_t index{ 0 }; index < block.Frames.size(); ++index)
+        {
+            block.Frames[index].Objects = std::span{ block.Objects }.subspan(firstObject, objectCounts[index]);
+            firstObject += objectCounts[index];
+        }
+
+        return block;
+    }
+
+    // Reads and decompresses a block, after checking its header against the index.
+    // return: Its raw bytes, or why they cannot be had.
+    auto LoadBlock(std::istream& stream, const PoseReaderState& state, std::size_t blockIndex) -> std::expected<std::vector<std::uint8_t>, std::string>
+    {
+        if (!state.IsOpen || blockIndex >= state.Blocks.size()) return std::unexpected{ "the block is not in the file." };
+
+        const PoseBlockInfo& info{ state.Blocks[blockIndex] };
+        PoseBlockHeader header{};
+        stream.clear();
+        stream.seekg(static_cast<std::streamoff>(info.Offset));
+        if (!ReadBlockHeader(stream, state.Info.Version, header)) return std::unexpected{ "the file is cut inside the block header." };
+        if (header.Marker != k_PoseBlockMarker || header.Info.CompressedBytes != info.CompressedBytes || header.Info.RawBytes != info.RawBytes)
+        {
+            return std::unexpected{ "the block header does not match the index." };
+        }
+
+        std::vector<std::uint8_t> compressed(info.CompressedBytes);
+        if (ReadRaw(stream, std::as_writable_bytes(std::span<std::uint8_t>{ compressed })) != compressed.size())
+        {
+            return std::unexpected{ "the file is cut inside the block." };
+        }
+
+        std::vector<std::uint8_t> raw(info.RawBytes);
+        const std::size_t size{ ZSTD_decompress(raw.data(), raw.size(), compressed.data(), compressed.size()) };
+        if (ZSTD_isError(size) != 0) return std::unexpected{ std::format("zstd refuses the block: {}.", ZSTD_getErrorName(size)) };
+        if (size != raw.size()) return std::unexpected{ "the block does not decompress to the size of its header." };
+
+        return raw;
     }
 
     // return: Whether the index of the footer was read and every block in it is inside the file.
@@ -1041,29 +1313,17 @@ namespace Blam::Layout::Pose::System
 
     auto ReadBlock(std::istream& stream, const Type::PoseReaderState& state, std::size_t blockIndex) -> Type::PoseBlockResult
     {
-        if (!state.IsOpen || blockIndex >= state.Blocks.size()) return PoseBlockResult{ .Reason = "the block is not in the file." };
+        const std::expected<std::vector<std::uint8_t>, std::string> raw{ LoadBlock(stream, state, blockIndex) };
+        if (!raw) return PoseBlockResult{ .Reason = raw.error() };
 
-        const PoseBlockInfo& info{ state.Blocks[blockIndex] };
-        PoseBlockHeader header{};
-        stream.clear();
-        stream.seekg(static_cast<std::streamoff>(info.Offset));
-        if (!ReadBlockHeader(stream, state.Info.Version, header)) return PoseBlockResult{ .Reason = "the file is cut inside the block header." };
-        if (header.Marker != k_PoseBlockMarker || header.Info.CompressedBytes != info.CompressedBytes || header.Info.RawBytes != info.RawBytes)
-        {
-            return PoseBlockResult{ .Reason = "the block header does not match the index." };
-        }
+        return DecodeBlock(*raw, state.Info.Version, state.Blocks[blockIndex]);
+    }
 
-        std::vector<std::uint8_t> compressed(info.CompressedBytes);
-        if (ReadRaw(stream, std::as_writable_bytes(std::span<std::uint8_t>{ compressed })) != compressed.size())
-        {
-            return PoseBlockResult{ .Reason = "the file is cut inside the block." };
-        }
+    auto ReadPoses(std::istream& stream, const Type::PoseReaderState& state, std::size_t blockIndex) -> Type::PoseBlock
+    {
+        const std::expected<std::vector<std::uint8_t>, std::string> raw{ LoadBlock(stream, state, blockIndex) };
+        if (!raw) return FailPoses(raw.error());
 
-        std::vector<std::uint8_t> raw(info.RawBytes);
-        const std::size_t size{ ZSTD_decompress(raw.data(), raw.size(), compressed.data(), compressed.size()) };
-        if (ZSTD_isError(size) != 0) return PoseBlockResult{ .Reason = std::format("zstd refuses the block: {}.", ZSTD_getErrorName(size)) };
-        if (size != raw.size()) return PoseBlockResult{ .Reason = "the block does not decompress to the size of its header." };
-
-        return DecodeBlock(raw, state.Info.Version, info);
+        return DecodePoses(*raw, state.Info.Version, state.Blocks[blockIndex]);
     }
 }

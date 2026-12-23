@@ -1,4 +1,6 @@
 #include <gtest/gtest.h>
+// The zstd of Blam.Layout, to tamper with the content of a block.
+#include "../../../External/zstd/lib/zstd.h"
 
 import Blam.Layout.Object.Type;
 import Blam.Layout.Pose.Type;
@@ -14,6 +16,7 @@ namespace
 
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Layout::Pose::Type::PoseAppearance;
+    using Blam::Layout::Pose::Type::PoseBlock;
     using Blam::Layout::Pose::Type::PoseBlockHeader;
     using Blam::Layout::Pose::Type::PoseFileInfo;
     using Blam::Layout::Pose::Type::PoseFrame;
@@ -28,6 +31,7 @@ namespace
     using Blam::Layout::Pose::Type::QuantizedRotation;
     using Blam::Layout::Object::Type::Constant::k_RegionBlockMaxSize;
     using Blam::Layout::Pose::Type::k_PoseMapVariantNameBytes;
+    using Blam::Layout::Pose::Type::k_PoseStreamCount;
     using Blam::Layout::Pose::Type::k_PoseVersion;
     using Tests::Support::Pose::AngleBetween;
     using Tests::Support::Pose::MakeObject;
@@ -118,6 +122,73 @@ namespace
             for (QuantizedPoseFrame& frame : result.Frames) back.Frames.push_back(std::move(frame));
         }
         return back;
+    }
+
+    // Compares every field a PoseBlock keeps with what ReadBlock gave.
+    auto ExpectSameBlock(const PoseBlock& block, const Blam::Layout::Pose::Type::PoseBlockResult& result) -> void
+    {
+        EXPECT_EQ(block.Reason, result.Reason);
+        ASSERT_EQ(block.Frames.size(), result.Frames.size());
+        for (std::size_t frame{ 0 }; frame < block.Frames.size(); ++frame)
+        {
+            EXPECT_EQ(block.Frames[frame].MatchId, result.Frames[frame].MatchId);
+            EXPECT_EQ(block.Frames[frame].GameTick, result.Frames[frame].GameTick);
+            ASSERT_EQ(block.Frames[frame].Objects.size(), result.Frames[frame].Objects.size());
+            for (std::size_t index{ 0 }; index < block.Frames[frame].Objects.size(); ++index)
+            {
+                const auto& got{ block.Frames[frame].Objects[index] };
+                const auto& expected{ result.Frames[frame].Objects[index] };
+                EXPECT_EQ(got.Handle, expected.Handle);
+                EXPECT_EQ(got.OwnerPlayer, expected.OwnerPlayer);
+                EXPECT_EQ(got.ParentHandle, expected.ParentHandle);
+                EXPECT_EQ(got.Role, expected.Role);
+                EXPECT_EQ(got.Part, expected.Part);
+                EXPECT_EQ(got.Team, expected.Team);
+                EXPECT_EQ(got.DefinitionIndex, expected.DefinitionIndex);
+                EXPECT_TRUE(std::ranges::equal(got.Positions, expected.Positions));
+                EXPECT_TRUE(std::ranges::equal(got.Rotations, expected.Rotations));
+                EXPECT_TRUE(std::ranges::equal(got.Scales, expected.Scales));
+            }
+        }
+    }
+
+    // Compares both readers over every block of a file.
+    auto ExpectSameReaders(const std::string& bytes) -> void
+    {
+        std::istringstream stream{ bytes };
+        PoseReaderState state{};
+        ASSERT_TRUE(Codec::OpenReader(stream, state).empty());
+        for (std::size_t block{ 0 }; block <= state.Blocks.size(); ++block)
+        {
+            const auto result{ Codec::ReadBlock(stream, state, block) };
+            ExpectSameBlock(Codec::ReadPoses(stream, state, block), result);
+        }
+    }
+
+    // return: Frames where objects are new, lost, reordered, change their node count (also to zero) and have scales and appearances.
+    auto MakeRichFrames() -> std::vector<QuantizedPoseFrame>
+    {
+        std::mt19937 random{ 31 };
+        PoseObject a{ MakeObject(0xD000'0001, 8, random, 1, 2, 3) };
+        PoseObject b{ MakeObject(0xD000'0002, 5, random, 4, 5, 6) };
+        PoseObject c{ MakeObject(0xD000'0003, 0, random, 7, 8, 9) };
+        std::vector<QuantizedPoseFrame> frames{};
+        const auto add{ [&](std::vector<PoseObject> objects) { frames.push_back(QuantizedOf(1, 1, static_cast<std::uint32_t>(4 * frames.size()), std::move(objects))); } };
+
+        add({ a, b });
+        add({ b, c, a });
+        Step(a, 0.05f, 0.02f, 0.001f, 0.01);
+        add({ a, c });
+        b = MakeObject(0xD000'0002, 11, random, 4, 5, 6);
+        add({ a, b, c });
+        frames.back().Objects[0].Scales.assign(frames.back().Objects[0].Positions.size(), 2.0f);
+        frames.back().Objects[1].Appearance = PoseAppearance{ .Colors = { 1, 2, 3 }, .Regions = { 4 } };
+        add({ a, b });
+        frames.back().Objects[1].Positions.resize(3);
+        frames.back().Objects[1].Rotations.resize(3);
+        add({});
+        add({ b, a });
+        return frames;
     }
 
     // return: How much the position of a number may differ after the round trip.
@@ -772,4 +843,126 @@ TEST(PoseFileTests, ADifferenceFrameIsMuchSmallerThanAKeyFrameAndAPoseFileCompre
     // A key sample of 100 nodes is over 1 KB (6 bytes of rotation and about 6 of position per node), the differences are far under that.
     EXPECT_LT(raw / objectSamples, 1000u);
     EXPECT_EQ(ReadAll(bytes).Frames, frames);
+}
+
+TEST(PoseFileTests, ReadPosesGivesTheSameAsReadBlock)
+{
+    PoseWriterState written{};
+    const std::string rich{ WriteAll(MakeRichFrames(), {}, true, &written) };
+    ExpectSameReaders(rich);
+    ExpectSameReaders(ToVersion1(rich, written, true));
+    ExpectSameReaders(WriteAll(MakeRichFrames(), PoseWriterOptions{ .BlockBytes = 300 }));
+    ExpectSameReaders(WriteAll(MakeFrames(5, 5, 400, 80, 4, 10, 2), PoseWriterOptions{ .BlockBytes = 2000 }));
+}
+
+TEST(PoseFileTests, ReadPosesFailsWithTheSameReason)
+{
+    PoseWriterState written{};
+    const std::string bytes{ WriteAll(MakeFrames(1, 1, 0, 60, 4, 10, 6), PoseWriterOptions{ .BlockBytes = 2000 }, true, &written) };
+    ASSERT_GE(written.Blocks.size(), 3u);
+    const auto& second{ written.Blocks[1] };
+
+    // A byte of the header (its raw size), and bytes along the compressed block.
+    for (const std::uint64_t offset : { std::uint64_t{ 0 }, std::uint64_t{ 20 }, std::uint64_t{ sizeof(PoseBlockHeader) },
+             std::uint64_t{ sizeof(PoseBlockHeader) + (second.CompressedBytes / 2) }, std::uint64_t{ sizeof(PoseBlockHeader) + second.CompressedBytes - 1 } })
+    {
+        std::string corrupt{ bytes };
+        corrupt[second.Offset + offset] ^= 0x5A;
+        ExpectSameReaders(corrupt);
+    }
+
+    // The file cut after it was opened.
+    std::istringstream stream{ bytes };
+    PoseReaderState state{};
+    ASSERT_TRUE(Codec::OpenReader(stream, state).empty());
+    for (const std::uint64_t size : { second.Offset + 10, second.Offset + sizeof(PoseBlockHeader) + 5 })
+    {
+        std::istringstream cut{ bytes.substr(0, size) };
+        const PoseBlock block{ Codec::ReadPoses(cut, state, 1) };
+        EXPECT_FALSE(block.Reason.empty());
+        ExpectSameBlock(block, Codec::ReadBlock(cut, state, 1));
+    }
+}
+
+TEST(PoseFileTests, AMovedBlockKeepsItsFrames)
+{
+    const std::string bytes{ WriteAll(MakeRichFrames()) };
+    std::istringstream stream{ bytes };
+    PoseReaderState state{};
+    ASSERT_TRUE(Codec::OpenReader(stream, state).empty());
+
+    PoseBlock block{ Codec::ReadPoses(stream, state, 0) };
+    const PoseBlock moved{ std::move(block) };
+    ExpectSameBlock(moved, Codec::ReadBlock(stream, state, 0));
+}
+
+TEST(PoseFileTests, ReadPosesFailsAsReadBlockOnTamperedContent)
+{
+    PoseWriterState written{};
+    const std::string bytes{ WriteAll(MakeRichFrames(), PoseWriterOptions{ .Level = 1 }, true, &written) };
+    ASSERT_EQ(written.Blocks.size(), 1u);
+    PoseReaderState state{};
+    {
+        std::istringstream stream{ bytes };
+        ASSERT_TRUE(Codec::OpenReader(stream, state).empty());
+    }
+
+    const auto offset{ static_cast<std::size_t>(written.Blocks[0].Offset) };
+    PoseBlockHeader header{};
+    std::memcpy(&header, bytes.data() + offset, sizeof(header));
+    std::vector<std::uint8_t> raw(header.Info.RawBytes);
+    ASSERT_EQ(ZSTD_decompress(raw.data(), raw.size(), bytes.data() + offset + sizeof(header), header.Info.CompressedBytes), raw.size());
+
+    const std::unique_ptr<ZSTD_CCtx, decltype(&ZSTD_freeCCtx)> context{ ZSTD_createCCtx(), &ZSTD_freeCCtx };
+    ZSTD_CCtx_setParameter(context.get(), ZSTD_c_compressionLevel, 1);
+    ZSTD_CCtx_setParameter(context.get(), ZSTD_c_checksumFlag, 1);
+
+    // Reads the block with the content given by both readers.
+    const auto check{ [&](const std::vector<std::uint8_t>& content)
+    {
+        std::vector<char> compressed(ZSTD_compressBound(content.size()));
+        const std::size_t size{ ZSTD_compress2(context.get(), compressed.data(), compressed.size(), content.data(), content.size()) };
+        ASSERT_EQ(ZSTD_isError(size), 0u);
+
+        PoseBlockHeader changed{ header };
+        changed.Info.CompressedBytes = static_cast<std::uint32_t>(size);
+        changed.Info.RawBytes = static_cast<std::uint32_t>(content.size());
+        std::string file{ bytes.substr(0, offset) };
+        file.append(reinterpret_cast<const char*>(&changed), sizeof(changed));
+        file.append(compressed.data(), size);
+        state.Blocks[0].CompressedBytes = changed.Info.CompressedBytes;
+        state.Blocks[0].RawBytes = changed.Info.RawBytes;
+
+        std::istringstream stream{ file };
+        const auto result{ Codec::ReadBlock(stream, state, 0) };
+        ExpectSameBlock(Codec::ReadPoses(stream, state, 0), result);
+    } };
+
+    std::mt19937 random{ 20261222 };
+    for (int edit{ 0 }; edit < 3000 && !::testing::Test::HasFailure(); ++edit)
+    {
+        SCOPED_TRACE(edit);
+        std::vector<std::uint8_t> content{ raw };
+        const std::size_t count{ 1 + (random() % 3) };
+        for (std::size_t change{ 0 }; change < count; ++change) content[random() % content.size()] = static_cast<std::uint8_t>(random());
+        check(content);
+    }
+
+    // A stream one byte shorter in the table: with its last byte gone (the stream ends too soon), and with the byte left (the sizes do not add up).
+    std::size_t end{ k_PoseStreamCount * sizeof(std::uint32_t) };
+    for (std::size_t index{ 0 }; index < k_PoseStreamCount && !::testing::Test::HasFailure(); ++index)
+    {
+        SCOPED_TRACE(index);
+        std::uint32_t size{};
+        std::memcpy(&size, raw.data() + (index * sizeof(size)), sizeof(size));
+        end += size;
+        if (size == 0) continue;
+
+        std::vector<std::uint8_t> content{ raw };
+        const std::uint32_t shorter{ size - 1 };
+        std::memcpy(content.data() + (index * sizeof(shorter)), &shorter, sizeof(shorter));
+        check(content);
+        content.erase(content.begin() + static_cast<std::ptrdiff_t>(end - 1));
+        check(content);
+    }
 }

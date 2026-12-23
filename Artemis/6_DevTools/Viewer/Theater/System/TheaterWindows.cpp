@@ -16,7 +16,7 @@ import std;
 
 namespace
 {
-    using Blam::Layout::Pose::Type::PoseBlockResult;
+    using Blam::Layout::Pose::Type::PoseBlock;
     using Blam::Runtime::Theater::Type::Run::RunBlock;
     using Blam::Runtime::Theater::Type::Run::RunBlocksNeeded;
     using Blam::Runtime::Theater::Type::Run::RunLocation;
@@ -27,6 +27,9 @@ namespace
     using DevTools::Viewer::Theater::Type::WindowJob;
 
     using DevTools::Viewer::Theater::Type::k_PoseBudgetFraction;
+
+    // The most windows a Plan fills from blocks already decoded: the rest are asked of the store, so a Plan stays short.
+    constexpr std::size_t k_SharesPerPlan{ 16 };
 
     auto Contains(std::span<const RunBlock> blocks, const RunBlock& block) -> bool
     {
@@ -64,6 +67,7 @@ namespace DevTools::Viewer::Theater::System
         for (const RunLocation& run : m_Library->Runs) m_Windows.push_back(RunRecording{ .Location = run, .IsWindow = true });
         m_Keep.resize(m_Windows.size());
         m_RunBytes.assign(m_Windows.size(), 0);
+        m_RunBlocks.assign(m_Windows.size(), {});
         m_Bytes = 0;
 
         for (std::size_t index{ 0 }; index < m_Workers; ++index)
@@ -80,39 +84,93 @@ namespace DevTools::Viewer::Theater::System
         m_Store.Reset();
 
         // The workers are joined and the windows freed away from the thread of the player.
-        m_Retired.push_back(std::async(std::launch::async, [threads = std::move(m_Threads), windows = std::move(m_Windows), library = std::move(m_Library)]() mutable
+        m_Retired.push_back(std::async(std::launch::async,
+            [threads = std::move(m_Threads), windows = std::move(m_Windows), shared = std::move(m_Shared), library = std::move(m_Library)]() mutable
             {
                 threads.clear();
                 windows.clear();
+                shared.clear();
             }));
         m_Threads.clear();
         m_Windows.clear();
         m_Library.reset();
         m_Keep.clear();
         m_RunBytes.clear();
+        m_RunBlocks.clear();
+        m_Shared.clear();
+        m_Latest.clear();
         m_Bytes = 0;
         m_Errors.clear();
     }
 
     auto TheaterWindows::Recount(std::size_t run) -> void
     {
-        const std::uint64_t bytes{ Blam::Runtime::Theater::System::WindowBytes(m_Windows[run]) };
+        const RunRecording& window{ m_Windows[run] };
+        const std::uint64_t bytes{ Blam::Runtime::Theater::System::WindowBytes(window) };
         m_Bytes = m_Bytes - m_RunBytes[run] + bytes;
         m_RunBytes[run] = bytes;
+
+        // The blocks the window holds now, counted before those it held are let go, so one it keeps is never dropped in between.
+        std::vector<const PoseBlock*> now{};
+        for (std::size_t index{ 0 }; index < window.Parts.size(); ++index)
+        {
+            if (window.Parts[index] == nullptr) continue;
+
+            const std::shared_ptr<const PoseBlock>& poses{ window.Parts[index]->Poses };
+            now.push_back(poses.get());
+            const auto [found, isNew]{ m_Shared.try_emplace(poses.get()) };
+            SharedBlock& shared{ found->second };
+            if (isNew)
+            {
+                shared = SharedBlock{ .Where = window.Blocks[index], .Poses = poses, .Bytes = Blam::Runtime::Theater::System::BlockBytes(*poses) };
+                m_Bytes += shared.Bytes;
+                m_Latest[{ shared.Where.File, shared.Where.Block }] = poses.get();
+            }
+            ++shared.Holders;
+        }
+
+        for (const PoseBlock* poses : m_RunBlocks[run])
+        {
+            const auto found{ m_Shared.find(poses) };
+            if (found == m_Shared.end() || --found->second.Holders != 0) continue;
+
+            const auto latest{ m_Latest.find({ found->second.Where.File, found->second.Where.Block }) };
+            if (latest != m_Latest.end() && latest->second == poses) m_Latest.erase(latest);
+            m_Bytes -= found->second.Bytes;
+            m_Shared.erase(found);
+        }
+        m_RunBlocks[run] = std::move(now);
     }
 
-    auto TheaterWindows::Plan(std::span<const std::optional<double>> seconds, Blam::Runtime::Theater::Type::Run::PlayDirection direction) -> void
+    auto TheaterWindows::Share(std::size_t run, const RunBlock& block) -> bool
+    {
+        const auto latest{ m_Latest.find({ block.File, block.Block }) };
+        if (latest == m_Latest.end()) return false;
+
+        RunRecording& window{ m_Windows[run] };
+        const std::array<const RunLocation*, 1> runs{ &window.Location };
+        std::vector<RunShare> shares{ Blam::Runtime::Theater::System::DistributeBlock(m_Shared.at(latest->second).Poses, block, runs) };
+        Blam::Runtime::Theater::System::ExtendWindow(window, m_Library->Files, std::move(shares.front()));
+        return true;
+    }
+
+    auto TheaterWindows::Plan(std::span<const std::optional<double>> seconds, Blam::Runtime::Theater::Type::Run::PlayDirection direction,
+        double leadSeconds) -> void
     {
         if (m_Library == nullptr) return;
 
         std::vector<RunBlock> keep{};
         std::vector<RunBlock> required{};
         std::vector<RunBlock> prefetch{};
+        std::size_t shares{ 0 };
         for (std::size_t run{ 0 }; run < m_Windows.size() && run < seconds.size(); ++run)
         {
             RunRecording& window{ m_Windows[run] };
             RunBlocksNeeded needed{};
-            if (seconds[run]) needed = Blam::Runtime::Theater::System::NeededBlocks(window.Location, m_Library->Files, *seconds[run], direction);
+            if (seconds[run])
+            {
+                needed = Blam::Runtime::Theater::System::NeededBlocks(window.Location, m_Library->Files, *seconds[run], direction, leadSeconds);
+            }
 
             keep = needed.Required;
             keep.insert(keep.end(), needed.Prefetch.begin(), needed.Prefetch.end());
@@ -124,20 +182,31 @@ namespace DevTools::Viewer::Theater::System
                 this->Recount(run);
             }
 
-            required.clear();
-            prefetch.clear();
-            for (const RunBlock& block : needed.Required)
-            {
-                if (!Contains(window.Blocks, block)) required.push_back(block);
-            }
-            for (const RunBlock& block : needed.Prefetch)
-            {
-                if (!Contains(window.Blocks, block)) prefetch.push_back(block);
-            }
+            // A block another run holds is shared at once. One it lacks and is not shared is asked of the store.
+            bool isShared{ false };
+            const auto ask{ [&](const std::vector<RunBlock>& blocks, std::vector<RunBlock>& missing)
+                {
+                    missing.clear();
+                    for (const RunBlock& block : blocks)
+                    {
+                        if (Contains(window.Blocks, block)) continue;
 
-            // A run that lacks nothing and asked for nothing before has nothing to tell the store.
+                        if (shares < k_SharesPerPlan && this->Share(run, block))
+                        {
+                            ++shares;
+                            isShared = true;
+                            continue;
+                        }
+                        missing.push_back(block);
+                    }
+                } };
+            ask(needed.Required, required);
+            ask(needed.Prefetch, prefetch);
+            if (isShared) this->Recount(run);
+
+            // A run that lacks nothing and asked for nothing before has nothing to tell the store. One that was given a block may have been waiting for it.
             const bool isAsking{ !required.empty() || !prefetch.empty() };
-            if (isAsking || keep != m_Keep[run]) m_Store.Want(m_Generation, run, required, prefetch);
+            if (isAsking || isShared || keep != m_Keep[run]) m_Store.Want(m_Generation, run, required, prefetch);
             m_Keep[run] = keep;
         }
     }
@@ -200,22 +269,22 @@ namespace DevTools::Viewer::Theater::System
                 std::vector<const RunLocation*> runs{};
                 for (const std::size_t run : job->Runs) runs.push_back(&library->Runs[run]);
 
-                PoseBlockResult result{};
+                PoseBlock poses{};
                 const std::size_t file{ job->Block.File };
                 if (file >= streams.size() || !library->Files[file].IsOpen)
                 {
-                    result.Reason = std::format("file {} is not open", file);
+                    poses.Reason = std::format("file {} is not open", file);
                 }
                 else
                 {
                     if (streams[file] == nullptr) streams[file] = std::make_unique<std::ifstream>(library->Paths[file], std::ios::binary);
 
                     streams[file]->clear();
-                    if (!streams[file]->is_open()) result.Reason = std::format("file {} cannot be opened", file);
-                    else result = Blam::Layout::Pose::System::ReadBlock(*streams[file], library->Files[file], job->Block.Block);
+                    if (!streams[file]->is_open()) poses.Reason = std::format("file {} cannot be opened", file);
+                    else poses = Blam::Layout::Pose::System::ReadPoses(*streams[file], library->Files[file], job->Block.Block);
                 }
 
-                shares = Blam::Runtime::Theater::System::DistributeBlock(result, job->Block, runs);
+                shares = Blam::Runtime::Theater::System::DistributeBlock(std::make_shared<const PoseBlock>(std::move(poses)), job->Block, runs);
             }
             catch (const std::exception& exception)
             {

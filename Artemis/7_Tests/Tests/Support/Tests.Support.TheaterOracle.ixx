@@ -13,6 +13,38 @@ import std;
 // The poses of the theater as commit 57ad8053 made them (TL2, DA0457): one run after the other, each pose copied into the ghosts. The tests of equality compare the
 // product with it bit by bit, so its bodies are a copy that is never improved nor fixed.
 
+// The types of the product of then, where they have changed since.
+export namespace Tests::Support::TheaterOracle
+{
+    struct RunSample
+    {
+        std::uint32_t GameTick{};
+        // The objects of the run as the format keeps them, without appearance (it is in RunRecording::Appearances).
+        std::vector<::Blam::Layout::Pose::Type::QuantizedPoseObject> Objects{};
+    };
+
+    struct RunShare
+    {
+        ::Blam::Runtime::Theater::Type::Run::RunBlock Block{};
+        // In tick order.
+        std::vector<RunSample> Samples{};
+        std::unordered_map<std::uint32_t, ::Blam::Layout::Pose::Type::PoseAppearance> Appearances{};
+        // Why the block could not be read, empty when it was.
+        std::string Error{};
+    };
+
+    struct RunRecording
+    {
+        ::Blam::Runtime::Theater::Type::Run::RunLocation Location{};
+        std::vector<RunSample> Samples{};
+        std::unordered_map<std::uint32_t, ::Blam::Layout::Pose::Type::PoseAppearance> Appearances{};
+        std::vector<std::string> Errors{};
+        bool IsWindow{};
+        std::vector<::Blam::Runtime::Theater::Type::Run::RunBlock> Blocks{};
+        std::vector<::Blam::Runtime::Theater::Type::Run::RunSpan> Covered{};
+    };
+}
+
 namespace
 {
     using Common::Math::Type::Vec3;
@@ -33,9 +65,9 @@ namespace
     using ::Blam::Runtime::Theater::Type::Run::RunLocation;
     using ::Blam::Runtime::Theater::Type::Run::RunPhase;
     using ::Blam::Runtime::Theater::Type::Run::RunPose;
-    using ::Blam::Runtime::Theater::Type::Run::RunRecording;
-    using ::Blam::Runtime::Theater::Type::Run::RunSample;
-    using ::Blam::Runtime::Theater::Type::Run::RunShare;
+    using ::Tests::Support::TheaterOracle::RunRecording;
+    using ::Tests::Support::TheaterOracle::RunSample;
+    using ::Tests::Support::TheaterOracle::RunShare;
     using ::Blam::Runtime::Theater::Type::Run::RunSpan;
 
     using Common::Engine::Type::k_NoHandle;

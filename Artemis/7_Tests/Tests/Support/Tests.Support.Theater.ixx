@@ -18,6 +18,7 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
     using ::Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using ::Blam::Layout::Pose::Type::PoseBlock;
     using ::Blam::Layout::Pose::Type::PoseFileInfo;
     using ::Blam::Layout::Pose::Type::PoseFrame;
     using ::Blam::Layout::Pose::Type::PoseObject;
@@ -91,6 +92,50 @@ export namespace Tests::Support::Theater
         std::istringstream reader{ file.Bytes };
         Codec::OpenReader(reader, file.State);
         return file;
+    }
+
+    // return: A flat block with these frames, as ReadPoses gives one.
+    auto MakePoseBlock(std::span<const QuantizedPoseFrame> frames) -> std::shared_ptr<const PoseBlock>
+    {
+        const std::shared_ptr<PoseBlock> block{ std::make_shared<PoseBlock>() };
+        std::size_t objects{ 0 };
+        std::size_t nodes{ 0 };
+        std::size_t scales{ 0 };
+        for (const auto& frame : frames)
+        {
+            objects += frame.Objects.size();
+            for (const auto& object : frame.Objects)
+            {
+                nodes += object.Positions.size();
+                scales += object.Scales.size();
+            }
+        }
+
+        // Reserved whole first: the spans point into the arrays.
+        block->Objects.reserve(objects);
+        block->Positions.reserve(nodes);
+        block->Rotations.reserve(nodes);
+        block->Scales.reserve(scales);
+        for (const auto& frame : frames)
+        {
+            const std::size_t firstObject{ block->Objects.size() };
+            for (const auto& object : frame.Objects)
+            {
+                const std::size_t firstNode{ block->Positions.size() };
+                const std::size_t firstScale{ block->Scales.size() };
+                block->Positions.insert(block->Positions.end(), object.Positions.begin(), object.Positions.end());
+                block->Rotations.insert(block->Rotations.end(), object.Rotations.begin(), object.Rotations.end());
+                block->Scales.insert(block->Scales.end(), object.Scales.begin(), object.Scales.end());
+                block->Objects.push_back({ .Handle = object.Handle, .OwnerPlayer = object.OwnerPlayer, .ParentHandle = object.ParentHandle, .Role = object.Role,
+                    .Part = object.Part, .Team = object.Team, .DefinitionIndex = object.DefinitionIndex,
+                    .Positions = { block->Positions.data() + firstNode, object.Positions.size() },
+                    .Rotations = { block->Rotations.data() + firstNode, object.Rotations.size() },
+                    .Scales = { block->Scales.data() + firstScale, object.Scales.size() } });
+            }
+            block->Frames.push_back({ .MatchId = frame.MatchId, .GameTick = frame.GameTick,
+                .Objects = { block->Objects.data() + firstObject, frame.Objects.size() } });
+        }
+        return block;
     }
 
     // The player of a run and its biped. Each run has its own.
