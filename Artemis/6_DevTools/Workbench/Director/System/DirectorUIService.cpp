@@ -136,7 +136,18 @@ namespace DevTools::Workbench::Director::System
         else ImGui::Text("%s: shot %zu/%zu, %s", playing.c_str(), status.Index + 1, status.Count,
             DescribeShotProgress(status.End, static_cast<double>(status.ElapsedSeconds), status.RoundChanges).c_str());
 
-        StatusGuiService::ShowTooltip("Plays the sequence of this map (or all its enabled shots when none is active) one shot after the other, in real time. "
+        if (status.IsTheaterClock)
+        {
+            ImGui::TextDisabled("clock: the theater");
+            if (status.End.Kind == ShotEndKind::Rounds)
+            {
+                ImGui::SameLine();
+                ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.0f, 1.0f), "rounds do not end a shot with ghosts loaded, use the arrows");
+            }
+        }
+
+        StatusGuiService::ShowTooltip("Plays the sequence of this map (or all its enabled shots when none is active) one shot after the other, in real time, or by the clock "
+            "of the theater while it has runs loaded: its speed, pause, time slider and loop move the shots too. "
             "Each shot is a pose of the free camera, an orbit or the first person view of the next Artemis bot, and ends by seconds, by rounds or never (hold). "
             "Stopping leaves the free camera where it was, or the game camera after a POV shot. Left and right arrows go to the previous and next shot while "
             "it plays (otherwise they change the player). Deactivating the Viewer (F4) stops it.");
@@ -451,8 +462,8 @@ namespace DevTools::Workbench::Director::System
             EditShot(m_DirectorStore, id, [newKind, value](Shot& edited) { edited.End = ShotEnd{ .Kind = newKind, .Value = value }; });
         }
 
-        StatusGuiService::ShowTooltip("Seconds: ends after that much real time (rounds do not cut it). Rounds: ends at the N-th round change since it started "
-            "(a change in its first 3 seconds does not count). Hold: never ends by itself, use the arrow keys.");
+        StatusGuiService::ShowTooltip("Seconds: ends after that much time, real or of the theater with runs loaded (rounds do not cut it). Rounds: ends at the N-th round change since it started "
+            "(a change in its first 3 seconds does not count, and with runs loaded in the theater none does). Hold: never ends by itself, use the arrow keys.");
 
         if (shot.End.Kind == ShotEndKind::Seconds)
         {

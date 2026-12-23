@@ -236,6 +236,17 @@ export namespace DevTools::Viewer::Theater::Type
         bool IsWaitingForGame{ false };
     };
 
+    // The clock of the ghosts on screen, for whoever moves with them (the director).
+    // note: TheaterPlayback::Seconds is the clock of the player, up to k_FramesAhead frames ahead of what is seen.
+    struct TheaterShownClock
+    {
+        // Which load the runs are of, counted from 1. 0: no runs, so there is no clock.
+        std::uint64_t Load{ 0 };
+        // The seconds of the ghosts the next frame of the game shows: the next ones made, else the ones shown now. With the ghosts hidden, the clock of the player.
+        double Seconds{ 0.0 };
+        double Length{ 0.0 };
+    };
+
     // What the render thread leaves to the thread of the player: the last frame of the game and how many came since the player took one.
     struct PlayerFrame
     {

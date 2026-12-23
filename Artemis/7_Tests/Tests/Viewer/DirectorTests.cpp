@@ -16,6 +16,7 @@ import Views.Raycast.Type;
 import Views.Raycast.System;
 import DevTools.Viewer.Interpolation.Type;
 import DevTools.Viewer.Roster.Type;
+import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Wall.System;
 import DevTools.Viewer.Director.Type;
 import DevTools.Viewer.Director.State;
@@ -118,6 +119,7 @@ namespace
     using DevTools::Viewer::Interpolation::Type::FramePoses;
     using DevTools::Viewer::Interpolation::Type::ObjectDelta;
     using DevTools::Viewer::Roster::Type::RosterEntry;
+    using DevTools::Viewer::Theater::Type::TheaterShownClock;
     using DevTools::Viewer::Wall::System::CastUpRequest;
     using DevTools::Viewer::Wall::System::CastWallRequest;
     using DevTools::Viewer::Wall::System::GatherWallObjects;
@@ -235,6 +237,14 @@ namespace
     auto Input(double seconds, const std::vector<RosterEntry>& roster, std::int16_t round = 0) -> DirectorInput
     {
         return DirectorInput{ .Now = At(seconds), .HasRoster = true, .Roster = roster, .Round = round };
+    }
+
+    // A frame with runs loaded in the theater: real seconds and the seconds of its clock.
+    auto Ghosts(double seconds, double clock, const std::vector<RosterEntry>& roster, std::uint64_t load = 1, std::int16_t round = 0) -> DirectorInput
+    {
+        DirectorInput input{ Input(seconds, roster, round) };
+        input.Theater = TheaterShownClock{ .Load = load, .Seconds = clock, .Length = 1000.0 };
+        return input;
     }
 
     // The frame of a game that has no Tick yet (the match just loaded).
@@ -1133,6 +1143,122 @@ TEST(DirectorTests, AnOrbitIsPlayedByRealTime)
     frame = rig.Service.Update(Input(1.0, roster));
     ExpectNear(frame.Eye, Vec3{ 0.0f, 5.0f, 2.0f });
     EXPECT_NEAR(frame.Yaw, std::atan2(-5.0f, 0.0f), 1e-4f);
+}
+
+TEST(DirectorTests, WithRunsLoadedAnOrbitGoesByTheClockOfTheTheater)
+{
+    Rig rig{};
+    const std::vector<RosterEntry> roster{ Human(1) };
+    rig.Store.SetFile(FileOf({ OrbitShot(Vec3{}, 5.0f, 2.0f, 0.0f, 90.0f, Seconds(4.0f)) }));
+    Play(rig.Store);
+
+    ExpectNear(rig.Service.Update(Ghosts(0.0, 100.0, roster)).Eye, Vec3{ 5.0f, 0.0f, 2.0f });
+    EXPECT_TRUE(rig.Store.GetStatus().IsTheaterClock);
+
+    // Half the speed: two real seconds are one of the theater, and a pause of a minute moves nothing and ends nothing.
+    ExpectNear(rig.Service.Update(Ghosts(2.0, 101.0, roster)).Eye, Vec3{ 0.0f, 5.0f, 2.0f });
+    ExpectNear(rig.Service.Update(Ghosts(62.0, 101.0, roster)).Eye, Vec3{ 0.0f, 5.0f, 2.0f });
+
+    // A scrub inside the shot, forward and back, puts the camera where it belongs.
+    ExpectNear(rig.Service.Update(Ghosts(62.1, 103.0, roster)).Eye, Vec3{ 0.0f, -5.0f, 2.0f });
+    ExpectNear(rig.Service.Update(Ghosts(62.2, 102.0, roster)).Eye, Vec3{ -5.0f, 0.0f, 2.0f });
+
+    // Before its start (a scrub, or the loop) the shot starts again from there.
+    ExpectNear(rig.Service.Update(Ghosts(62.3, 10.0, roster)).Eye, Vec3{ 5.0f, 0.0f, 2.0f });
+    ExpectNear(rig.Service.Update(Ghosts(62.4, 11.0, roster)).Eye, Vec3{ 0.0f, 5.0f, 2.0f });
+    EXPECT_NEAR(rig.Store.GetStatus().ElapsedSeconds, 1.0f, 1e-4f);
+}
+
+TEST(DirectorTests, WithRunsLoadedTheRoundsEndNothingAndTheSecondsAreTheOnesOfTheTheater)
+{
+    Rig rig{};
+    const std::vector<RosterEntry> roster{ Human(1) };
+    rig.Store.SetFile(FileOf({ FixedShot("rounds", Rounds(1.0f), Vec3{ 1.0f, 0.0f, 0.0f }), FixedShot("seconds", Seconds(5.0f), Vec3{ 2.0f, 0.0f, 0.0f }) }));
+    Play(rig.Store);
+
+    rig.Service.Update(Ghosts(0.0, 0.0, roster, 1, 0));
+    rig.Service.Update(Ghosts(10.0, 10.0, roster, 1, 1));
+    rig.Service.Update(Ghosts(20.0, 20.0, roster, 1, 2));
+    EXPECT_EQ(rig.Store.GetStatus().Index, 0u);
+    EXPECT_EQ(rig.Store.GetStatus().RoundChanges, 0u);
+
+    rig.Store.RequestStep(1);
+    EXPECT_FLOAT_EQ(rig.Service.Update(Ghosts(21.0, 21.0, roster, 1, 2)).Eye.X, 2.0f);
+    EXPECT_FLOAT_EQ(rig.Service.Update(Ghosts(60.0, 25.9, roster, 1, 2)).Eye.X, 2.0f);
+    EXPECT_FLOAT_EQ(rig.Service.Update(Ghosts(60.1, 26.1, roster, 1, 2)).Eye.X, 1.0f);
+}
+
+TEST(DirectorTests, ASequenceOfOrbitsIsTheSameAtAnyFrameRateOfTheTheater)
+{
+    // The camera at each second of the clock, whatever the frames that came before.
+    const auto eyesAt{ [](double step, const std::vector<double>& places)
+    {
+        Rig rig{};
+        const std::vector<RosterEntry> roster{ Human(1) };
+        rig.Store.SetFile(FileOf({ OrbitShot(Vec3{}, 5.0f, 2.0f, 0.0f, 90.0f, Seconds(1.0f)), OrbitShot(Vec3{ 100.0f, 0.0f, 0.0f }, 5.0f, 2.0f, 0.0f, 90.0f, Seconds(1.0f)) }));
+        Play(rig.Store);
+
+        std::vector<Vec3> eyes{};
+        double clock{ 50.0 };
+        rig.Service.Update(Ghosts(0.0, clock, roster));
+        for (const double place : places)
+        {
+            while (clock + step < place)
+            {
+                clock += step;
+                rig.Service.Update(Ghosts(clock, clock, roster));
+            }
+            clock = place;
+            eyes.push_back(rig.Service.Update(Ghosts(clock, clock, roster)).Eye);
+        }
+        return eyes;
+    } };
+
+    const std::vector<double> places{ 50.4, 51.2, 52.9, 54.5, 59.75 };
+    const std::vector<Vec3> slow{ eyesAt(1.0 / 31.0, places) };
+    const std::vector<Vec3> fast{ eyesAt(1.0 / 144.0, places) };
+    for (std::size_t i{ 0 }; i < places.size(); ++i) ExpectNear(slow[i], fast[i], 1e-4f);
+
+    // It did go through both shots.
+    EXPECT_GT(slow[1].X, 50.0f);
+    EXPECT_LT(slow[2].X, 50.0f);
+}
+
+TEST(DirectorTests, AScrubFarPastTheEndStartsTheNextShotWhereTheClockIs)
+{
+    Rig rig{};
+    const std::vector<RosterEntry> roster{ Human(1) };
+    rig.Store.SetFile(FileOf({ FixedShot("a", Seconds(5.0f), Vec3{ 1.0f, 0.0f, 0.0f }), FixedShot("b", Seconds(5.0f), Vec3{ 2.0f, 0.0f, 0.0f }) }));
+    Play(rig.Store);
+
+    rig.Service.Update(Ghosts(0.0, 0.0, roster));
+    EXPECT_FLOAT_EQ(rig.Service.Update(Ghosts(1.0, 300.0, roster)).Eye.X, 2.0f);
+    EXPECT_NEAR(rig.Store.GetStatus().ElapsedSeconds, 0.0f, 1e-4f);
+    EXPECT_FLOAT_EQ(rig.Service.Update(Ghosts(2.0, 304.0, roster)).Eye.X, 2.0f);
+}
+
+TEST(DirectorTests, AShotGoesOnFromItsSecondsWhenTheRunsAreLoadedReplacedOrUnloaded)
+{
+    Rig rig{};
+    const std::vector<RosterEntry> roster{ Human(1) };
+    rig.Store.SetFile(FileOf({ OrbitShot(Vec3{}, 5.0f, 2.0f, 0.0f, 10.0f, Seconds(100.0f)) }));
+    Play(rig.Store);
+
+    rig.Service.Update(Input(0.0, roster));
+    rig.Service.Update(Input(3.0, roster));
+    EXPECT_FALSE(rig.Store.GetStatus().IsTheaterClock);
+
+    // Each time the frame that sees the new clock shows what the last one did.
+    rig.Service.Update(Ghosts(3.1, 0.0, roster, 1));
+    EXPECT_NEAR(rig.Store.GetStatus().ElapsedSeconds, 3.0f, 1e-4f);
+    rig.Service.Update(Ghosts(4.1, 2.0, roster, 1));
+    EXPECT_NEAR(rig.Store.GetStatus().ElapsedSeconds, 5.0f, 1e-4f);
+    rig.Service.Update(Ghosts(4.2, 700.0, roster, 2));
+    EXPECT_NEAR(rig.Store.GetStatus().ElapsedSeconds, 5.0f, 1e-4f);
+    rig.Service.Update(Input(5.0, roster));
+    EXPECT_NEAR(rig.Store.GetStatus().ElapsedSeconds, 5.0f, 1e-4f);
+    rig.Service.Update(Input(6.0, roster));
+    EXPECT_NEAR(rig.Store.GetStatus().ElapsedSeconds, 6.0f, 1e-4f);
 }
 
 TEST(DirectorTests, ASecondsShotIgnoresTheRoundsAndARoundsShotCountsThem)

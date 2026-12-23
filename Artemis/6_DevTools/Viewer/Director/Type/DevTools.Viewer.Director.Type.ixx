@@ -3,6 +3,7 @@ export module DevTools.Viewer.Director.Type;
 import Common.Engine.Type;
 import Common.Math.Type;
 import DevTools.Viewer.Roster.Type;
+import DevTools.Viewer.Theater.Type;
 import std;
 
 namespace
@@ -10,6 +11,7 @@ namespace
     using Common::Engine::Type::k_NoHandle;
     using Common::Math::Type::Vec3;
     using DevTools::Viewer::Roster::Type::RosterEntry;
+    using DevTools::Viewer::Theater::Type::TheaterShownClock;
 }
 
 export namespace DevTools::Viewer::Director::Type
@@ -46,7 +48,7 @@ export namespace DevTools::Viewer::Director::Type
         EnemyStand
     };
 
-    // When a shot ends by itself (VW.16). Seconds cuts only by real time, Rounds at the N-th round change since the shot started and Hold never.
+    // When a shot ends by itself (VW.16). Seconds cuts only by the clock of the director (the theater with runs loaded, else real time), Rounds at the N-th round change since the shot started and Hold never.
     enum class ShotEndKind : std::uint8_t
     {
         Seconds,
@@ -69,6 +71,10 @@ export namespace DevTools::Viewer::Director::Type
 
     // Real seconds between two tries to find a playable shot when none is (a list of POV shots without bots).
     inline constexpr double k_RetrySeconds{ 1.0 };
+
+    // With the clock of the theater the next shot of a playlist starts at the second the last one ended, when the clock is no farther past it than this (a frame of
+    // the game at the fastest speed is less). Farther it was a scrub, and the next shot starts where the clock is.
+    inline constexpr double k_MaxCarrySeconds{ 0.5 };
 
     // Orbit made from a camera that looks at nothing: the center is where the view line meets the plane this far below the eye, or this far ahead of the eye
     // when the camera does not look down. The center is never farther than the maximum distance.
@@ -381,7 +387,7 @@ export namespace DevTools::Viewer::Director::Type
         std::size_t Count{ 0 };
         std::size_t Index{ 0 };
 
-        // Real seconds since the shot started.
+        // Seconds of the clock of the director since the shot started.
         double ElapsedSeconds{ 0.0 };
         ShotEnd End{};
 
@@ -393,6 +399,9 @@ export namespace DevTools::Viewer::Director::Type
     struct DirectorInput
     {
         std::chrono::steady_clock::time_point Now{};
+
+        // The clock of the theater (TV4 D4a). With runs loaded it is the clock of the director, without them (Load 0) Now is.
+        TheaterShownClock Theater{};
 
         // Whether there is a Tick, so the roster is known. Without it no POV shot starts and none ends.
         bool HasRoster{ false };
@@ -448,6 +457,9 @@ export namespace DevTools::Viewer::Director::Type
         std::size_t Index{ 0 };
         std::size_t Count{ 0 };
         float ElapsedSeconds{ 0.0f };
+
+        // The seconds are the ones of the theater, and the rounds of the match do not end a shot.
+        bool IsTheaterClock{ false };
         std::uint32_t RoundChanges{ 0 };
         std::uint32_t ShotId{ 0 };
         ShotKind Kind{ ShotKind::Fixed };

@@ -165,7 +165,7 @@ namespace DevTools::Viewer::Hud::System
         }
 
         const std::string sequence{ status.SequenceName.empty() ? std::string{ "all shots" } : status.SequenceName };
-        const std::string progress{ DescribeShotProgress(status.End, static_cast<double>(status.ElapsedSeconds), status.RoundChanges) };
+        const std::string progress{ DescribeShotProgress(status.End, static_cast<double>(status.ElapsedSeconds), status.RoundChanges) + (status.IsTheaterClock ? " of the theater" : "") };
 
         ImGui::TextColored(k_Info, "%s %zu/%zu %s %s %s%s, map %s", sequence.c_str(), status.Index + 1, status.Count,
             std::string{ ShotKindName(status.Kind) }.c_str(), status.ShotName.c_str(), progress.c_str(), pov.c_str(), file.MapKey.c_str());

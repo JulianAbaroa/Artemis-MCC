@@ -27,6 +27,7 @@ namespace
     using DevTools::Viewer::Theater::Type::PlayerFrame;
     using DevTools::Viewer::Theater::Type::TheaterPace;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
+    using DevTools::Viewer::Theater::Type::TheaterShownClock;
     using DevTools::Viewer::Theater::Type::TheaterStatus;
     using DevTools::Viewer::Theater::Type::WindowStats;
     using Blam::Runtime::Theater::Type::Run::RunInstant;
@@ -88,10 +89,12 @@ namespace DevTools::Viewer::Theater::System
             {
                 const std::lock_guard<std::mutex> lock{ m_FrameMutex };
                 isClearDue = std::exchange(m_IsClearDue, false);
+                if (isClearDue) m_ShownSeconds.reset();
                 if (!m_Ready.empty())
                 {
                     next = std::move(m_Ready.front());
                     m_Ready.pop_front();
+                    m_ShownSeconds = next->Seconds;
                 }
 
                 m_Frame.Now = now;
@@ -121,6 +124,17 @@ namespace DevTools::Viewer::Theater::System
             {
             }
         }
+    }
+
+    auto TheaterService::GetShownClock() const -> TheaterShownClock
+    {
+        const std::lock_guard<std::mutex> lock{ m_FrameMutex };
+        TheaterShownClock clock{ m_PlayerClock };
+        if (clock.Load == 0 || !m_IsGhostClock) return clock;
+
+        if (!m_Ready.empty()) clock.Seconds = m_Ready.front().Seconds;
+        else if (m_ShownSeconds && !m_IsClearDue) clock.Seconds = *m_ShownSeconds;
+        return clock;
     }
 
     auto TheaterService::Play(std::stop_token stop) -> void
@@ -382,6 +396,8 @@ namespace DevTools::Viewer::Theater::System
         this->ShowGhosts(controls.IsShowGhosts);
 
         const std::lock_guard<std::mutex> lock{ m_FrameMutex };
+        m_PlayerClock = TheaterShownClock{ .Load = m_Loads, .Seconds = m_Clock.Seconds, .Length = length };
+        m_IsGhostClock = controls.IsShowGhosts;
         // A frame of the game that came meanwhile goes first: it says whether the game still ticks.
         return m_IsMade && m_Ready.size() < k_FramesAhead && !m_Frame.IsWaiting;
     }
@@ -560,6 +576,7 @@ namespace DevTools::Viewer::Theater::System
         auto library{ std::make_shared<const TheaterLibrary>(std::move(*loaded)) };
         m_Windows.Begin(library);
         m_Library = std::move(library);
+        ++m_Loads;
         m_Clock = {};
         m_PosedSeconds.reset();
         m_PlannedSeconds.reset();
@@ -586,6 +603,10 @@ namespace DevTools::Viewer::Theater::System
         m_Clock = {};
         m_StepTimes.clear();
         m_TheaterStore.PublishPlayback(TheaterPlayback{});
+        {
+            const std::lock_guard<std::mutex> lock{ m_FrameMutex };
+            m_PlayerClock = {};
+        }
         this->ShowGhosts(false);
     }
 

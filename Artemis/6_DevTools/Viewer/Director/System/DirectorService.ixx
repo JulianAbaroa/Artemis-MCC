@@ -17,10 +17,11 @@ namespace
 
 export namespace DevTools::Viewer::Director::System
 {
-    // Plays the playlist of the map (the active sequence, or the library) in real time, one shot after the other, and keeps the file of the map (VW.14,
-    // VW.16).
-    // note: The pose of a shot only depends on the real clock (steady_clock), never on the game time, so the camera is smooth while the training runs at
-    // x9. Update is for the render thread at the scene point, Persist and Observe for the one at Present: they share only the store. The camera, the
+    // Plays the playlist of the map (the active sequence, or the library), one shot after the other, and keeps the file of the map (VW.14, VW.16).
+    // One clock for the whole director (TV4 D4a): the one of the theater while it has runs, so the length of a shot, the turn of an Orbit and the spin of a
+    // Follow go with the ghosts (half speed, pause, scrub, loop), else real time. A clock that goes back before the start of the shot starts it again.
+    // note: Without runs the pose of a shot only depends on the real clock (steady_clock), never on the game time, so the camera is smooth while the training
+    // runs at x9. The springs of a Follow shot are always real time, because the agent it chases is the one of the match and not a ghost. Update is for the render thread at the scene point, Persist and Observe for the one at Present: they share only the store. The camera, the
     // selection and the POV request are applied by the caller from the DirectorFrame.
     class DirectorService
     {
@@ -105,7 +106,13 @@ export namespace DevTools::Viewer::Director::System
         std::uint32_t m_FollowHandle{ k_NoHandle };
         std::uint32_t m_LastPovAgent{ k_NoHandle };
         std::optional<RoundKey> m_LastRound{};
+
+        // The start of the shot, in real time and, with runs loaded, in seconds of the theater. The load that clock is of (0 without runs) and the seconds of the
+        // shot at the last frame, so a load or an unload in the middle of a shot goes on from there.
         std::chrono::steady_clock::time_point m_ShotStart{};
+        double m_ShotStartSeconds{ 0.0 };
+        std::uint64_t m_ClockLoad{ 0 };
+        double m_Elapsed{ 0.0 };
         std::chrono::steady_clock::time_point m_RetryAt{};
 
         // Follow: the last pose of the camera (after the spring and the walls), the last forward of the frame that had a heading and when the pose was last
@@ -144,6 +151,12 @@ export namespace DevTools::Viewer::Director::System
 
         // return: The playlist position of the shot that plays, which an edit may have moved, or nothing when the edit took it out of the playlist.
         auto LocateCurrent() -> std::optional<std::size_t>;
+
+        // Takes the clock of the frame: with another load, or none now, the shot that plays goes on in the new clock from the seconds it had.
+        auto TakeClock(const DirectorInput& input) -> void;
+
+        // return: The seconds since the shot started, in the clock of the director. Negative when the clock of the theater went back before its start.
+        auto ElapsedOf(const DirectorInput& input) const -> double;
 
         // Starts the first shot that can be played, looking at the playlist position first and then going by direction. Without one it holds and tries
         // again later.

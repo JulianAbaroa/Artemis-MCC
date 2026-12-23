@@ -471,6 +471,44 @@ TEST(TheaterServiceTests, TheGhostsArePublishedAsTheirSecondsSay)
     EXPECT_EQ(stage.m_Sink.CountOf("ERROR"), 0u);
 }
 
+TEST(TheaterServiceTests, TheShownClockIsTheOneOfTheGhostsOfTheNextFrame)
+{
+    Stage stage{};
+    EXPECT_EQ(stage.m_Service.GetShownClock().Load, 0u);
+    stage.Set(TheaterControls{ .IsRealTime = false });
+    stage.Load();
+    ASSERT_TRUE(stage.Until([&]() { return ShownSeconds(stage) > 0.2; }));
+
+    std::size_t compared{ 0 };
+    for (int frame{ 0 }; frame < 200; ++frame)
+    {
+        // note: The player keeps its frames made before the next one of the game, but a busy machine may be late: the clock is then the one of the ghosts shown.
+        const double before{ ShownSeconds(stage) };
+        const double next{ stage.m_Service.GetShownClock().Seconds };
+        stage.Frame();
+        const double shown{ ShownSeconds(stage) };
+        if (shown < before) continue;
+
+        EXPECT_TRUE(shown == next || next == before) << before << " " << next << " " << shown;
+        if (shown == next && shown != before) ++compared;
+    }
+    EXPECT_GT(compared, 100u);
+
+    // Hidden, the clock of the player goes on.
+    stage.Set(TheaterControls{ .IsLoop = false, .IsShowGhosts = false, .IsRealTime = false });
+    ASSERT_TRUE(stage.Until([&]() { return ShownSeconds(stage) < 0.0 || stage.CountGhosts() == 0; }));
+    const double hidden{ stage.m_Service.GetShownClock().Seconds };
+    EXPECT_TRUE(stage.Until([&]() { return stage.m_Service.GetShownClock().Seconds > hidden + 0.05; }));
+
+    // Another load is another clock, and none without runs.
+    const std::uint64_t load{ stage.m_Service.GetShownClock().Load };
+    EXPECT_GT(stage.m_Service.GetShownClock().Length, 0.0);
+    stage.Load();
+    EXPECT_TRUE(stage.Until([&]() { return stage.m_Service.GetShownClock().Load == load + 1; }));
+    stage.m_Store.RequestUnload();
+    EXPECT_TRUE(stage.Until([&]() { return stage.m_Service.GetShownClock().Load == 0; }));
+}
+
 TEST(TheaterServiceTests, TheCopiesAreMadeAgainWhileTheClockIsPaused)
 {
     const Expected expected{};

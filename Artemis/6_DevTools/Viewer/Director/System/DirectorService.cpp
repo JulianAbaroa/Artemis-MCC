@@ -28,6 +28,7 @@ namespace
     using DevTools::Viewer::Director::Type::ParsedDirector;
     using DevTools::Viewer::Director::Type::RoundKey;
     using DevTools::Viewer::Director::Type::Shot;
+    using DevTools::Viewer::Director::Type::ShotEndKind;
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotPose;
     using DevTools::Viewer::Director::Type::ShotYawPitch;
@@ -40,6 +41,7 @@ namespace
     using DevTools::Viewer::Director::Type::k_FollowSnapDistance;
     using DevTools::Viewer::Director::Type::k_FollowCraneRiseFactor;
     using DevTools::Viewer::Director::Type::k_FollowWallLengthSlack;
+    using DevTools::Viewer::Director::Type::k_MaxCarrySeconds;
     using DevTools::Viewer::Director::Type::k_RetrySeconds;
 
     constexpr std::string_view k_DirectorFolder{ "Director" };
@@ -263,6 +265,21 @@ namespace DevTools::Viewer::Director::System
         return std::nullopt;
     }
 
+    auto DirectorService::TakeClock(const DirectorInput& input) -> void
+    {
+        if (input.Theater.Load == m_ClockLoad) return;
+
+        m_ClockLoad = input.Theater.Load;
+        m_ShotStart = After(input.Now, -m_Elapsed);
+        m_ShotStartSeconds = input.Theater.Seconds - m_Elapsed;
+    }
+
+    auto DirectorService::ElapsedOf(const DirectorInput& input) const -> double
+    {
+        if (m_ClockLoad != 0) return input.Theater.Seconds - m_ShotStartSeconds;
+        return (std::max)(0.0, duration<double>(input.Now - m_ShotStart).count());
+    }
+
     auto DirectorService::Begin(std::size_t first, int direction, const DirectorInput& input) -> void
     {
         const std::optional<std::uint32_t> agent{ input.HasRoster ? PickPovAgent(input.Roster, m_LastPovAgent) : std::nullopt };
@@ -300,6 +317,8 @@ namespace DevTools::Viewer::Director::System
         m_ShotId = shot.Id;
         m_RoundChanges = 0;
         m_ShotStart = input.Now;
+        m_ShotStartSeconds = input.Theater.Seconds;
+        m_Elapsed = 0.0;
 
         if (DoesShotNeedAgent(shot.Kind))
         {
@@ -354,6 +373,7 @@ namespace DevTools::Viewer::Director::System
         }
 
         const bool isLoaded{ this->Refresh() };
+        this->TakeClock(input);
 
         const std::optional<RoundKey> round{ input.Round ? std::optional<RoundKey>{ RoundKey{ .MatchId = m_Store.GetMatchId(), .Round = *input.Round } } : std::nullopt };
 
@@ -403,13 +423,30 @@ namespace DevTools::Viewer::Director::System
             const bool isAgentGone{ DoesShotNeedAgent(shot.Kind) && input.HasRoster &&
                 !std::ranges::any_of(input.Roster, [agentHandle](const RosterEntry& entry) { return entry.Handle == agentHandle; }) };
 
-            const double elapsed{ (std::max)(0.0, duration<double>(input.Now - m_ShotStart).count()) };
-            m_RoundChanges = AddRoundChange(m_RoundChanges, isRoundChanged, elapsed);
+            double elapsed{ this->ElapsedOf(input) };
+            if (elapsed < 0.0)
+            {
+                // A scrub or the loop took the clock of the theater before the start of the shot: it starts again there, with the same agent.
+                m_ShotStartSeconds = input.Theater.Seconds;
+                elapsed = 0.0;
+            }
+
+            // note: With ghosts on screen the rounds are the ones of the match behind them, so they end nothing.
+            m_RoundChanges = m_ClockLoad != 0 ? 0 : AddRoundChange(m_RoundChanges, isRoundChanged, elapsed);
 
             const std::optional<std::size_t> next{ Advance(AdvanceInput{ .Count = count, .Index = *position, .ElapsedSeconds = elapsed, .End = shot.End,
                 .RoundChanges = m_RoundChanges }) };
 
-            if (next || isAgentGone) this->Begin(next.value_or((*position + 1) % count), 1, input);
+            if (next || isAgentGone)
+            {
+                // note: In the theater the next shot starts where this one ended and not at the first frame after it, so the cameras of a sequence are the same
+                // at any frame rate. A scrub past the end is not that.
+                const double end{ m_ShotStartSeconds + static_cast<double>(shot.End.Value) };
+                const bool isCarried{ m_ClockLoad != 0 && next && shot.End.Kind == ShotEndKind::Seconds && input.Theater.Seconds - end <= k_MaxCarrySeconds };
+
+                this->Begin(next.value_or((*position + 1) % count), 1, input);
+                if (isCarried && !m_IsHolding) m_ShotStartSeconds = end;
+            }
         }
 
         return this->Publish(input);
@@ -443,7 +480,8 @@ namespace DevTools::Viewer::Director::System
             }
         }
 
-        const double elapsed{ (std::max)(0.0, duration<double>(input.Now - m_ShotStart).count()) };
+        const double elapsed{ (std::max)(0.0, this->ElapsedOf(input)) };
+        m_Elapsed = elapsed;
 
         DirectorFrame frame{ .IsPlaying = true, .HasShot = true, .Kind = shot->Kind };
 
@@ -481,6 +519,7 @@ namespace DevTools::Viewer::Director::System
 
         status.IsHolding = false;
         status.ElapsedSeconds = static_cast<float>(elapsed);
+        status.IsTheaterClock = m_ClockLoad != 0;
         status.RoundChanges = m_RoundChanges;
         status.ShotId = shot->Id;
         status.Kind = shot->Kind;
@@ -533,7 +572,7 @@ namespace DevTools::Viewer::Director::System
         m_FrameYaw = yaw;
         m_FollowForward = Vec3{ std::cos(yaw), std::sin(yaw), 0.0f };
 
-        const double elapsed{ (std::max)(0.0, duration<double>(input.Now - m_ShotStart).count()) };
+        const double elapsed{ (std::max)(0.0, this->ElapsedOf(input)) };
         const FollowAim desired{ FollowPose(shot, *subject, m_FollowForward, elapsed,
             secondSubject ? std::optional<Vec3>{ secondSubject->Eye } : std::nullopt) };
 
