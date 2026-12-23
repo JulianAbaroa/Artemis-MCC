@@ -49,6 +49,11 @@ export namespace DevTools::Viewer::Director::State
         auto RequestTogglePlay() -> void;
         auto ConsumeTogglePlay() -> bool;
 
+        // Plays one shot from its mark and stays at its last frame (TV4 D4a). An id of 0 asks for the shot that plays, or the last one that did. It starts the
+        // playback, so the Viewer must be active.
+        auto RequestRetake(std::uint32_t shotId) -> void;
+        auto ConsumeRetake() -> std::optional<std::uint32_t>;
+
         // Steps add up. A positive one goes to the next shot and a negative one to the previous.
         auto RequestStep(int delta) -> void;
         auto ConsumeStep() -> int;
@@ -103,6 +108,7 @@ export namespace DevTools::Viewer::Director::State
         DirectorFileInfo m_FileInfo{};
         DirectorStatus m_Status{};
         std::optional<std::string> m_PlayFromStart{};
+        std::optional<std::uint32_t> m_Retake{};
         std::optional<std::string> m_LoadRequest{};
         std::uint64_t m_LoadRequestAfterStarts{ 0 };
         std::uint32_t m_NextShotId{ 1 };

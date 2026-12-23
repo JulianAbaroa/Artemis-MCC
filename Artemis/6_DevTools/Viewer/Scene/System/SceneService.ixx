@@ -25,6 +25,8 @@ import DevTools.Viewer.Options.State;
 import DevTools.Viewer.Palette.System;
 import DevTools.Viewer.Roster.Type;
 import DevTools.Viewer.Selection.System;
+import DevTools.Viewer.Theater.State;
+import DevTools.Viewer.Theater.System;
 import std;
 
 export namespace DevTools::Viewer::Scene::System
@@ -61,16 +63,18 @@ export namespace DevTools::Viewer::Scene::System
         using RosterEntry = DevTools::Viewer::Roster::Type::RosterEntry;
         using SelectionService = DevTools::Viewer::Selection::System::SelectionService;
         using PaletteService = DevTools::Viewer::Palette::System::PaletteService;
+        using TheaterService = DevTools::Viewer::Theater::System::TheaterService;
+        using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
 
     public:
         SceneService(ObservedPlayerStore& observedStore, CameraStore& cameraStore,
             CameraService& cameraService, SelectionService& selectionService, const RenderStore& renderStore, PovRequestStore& povRequestStore,
             PossessRequestStore& possessRequestStore, const BotStore& botStore, const OptionsStore& optionsStore, DirectorStore& directorStore,
-            DirectorService& directorService) :
+            DirectorService& directorService, const TheaterService& theaterService, TheaterStore& theaterStore) :
             m_ObservedStore(observedStore), m_CameraStore(cameraStore),
             m_CameraService(cameraService), m_SelectionService(selectionService), m_RenderStore(renderStore), m_PovRequestStore(povRequestStore),
             m_PossessRequestStore(possessRequestStore), m_BotStore(botStore), m_OptionsStore(optionsStore), m_DirectorStore(directorStore),
-            m_DirectorService(directorService) {}
+            m_DirectorService(directorService), m_TheaterService(theaterService), m_TheaterStore(theaterStore) {}
         ~SceneService() = default;
 
         SceneService(const SceneService&) = delete;
@@ -283,6 +287,8 @@ export namespace DevTools::Viewer::Scene::System
         const OptionsStore& m_OptionsStore;
         DirectorStore& m_DirectorStore;
         DirectorService& m_DirectorService;
+        const TheaterService& m_TheaterService;
+        TheaterStore& m_TheaterStore;
 
         PaletteService m_PaletteService{};
     };

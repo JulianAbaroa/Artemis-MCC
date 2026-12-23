@@ -75,6 +75,19 @@ namespace DevTools::Viewer::Control::System
             return true;
         }
 
+        case VK_F8:
+        {
+            // The retake of the shot that plays, or of the last one. It turns the viewer on. Not a viewer key while the menu is open.
+            if (m_SettingsStore.IsMenuVisible()) return false;
+
+            if (!IsKeyRepeat(message))
+            {
+                m_CameraStore.SetActive(true);
+                m_DirectorStore.RequestRetake(0);
+            }
+            return true;
+        }
+
         case VK_INSERT:
         {
             // Saves the pose of the free camera as a fixed shot. In Game mode there is no pose of the viewer, so the key is the game's.

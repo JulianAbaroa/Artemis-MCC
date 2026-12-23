@@ -4,18 +4,21 @@ import :Shots;
 
 import Common.Math.Type;
 import DevTools.Viewer.Director.Type;
+import DevTools.Viewer.Theater.Type;
 import std;
 
 namespace
 {
     using DevTools::Viewer::Director::System::FollowFrameName;
     using DevTools::Viewer::Director::System::FollowRoleName;
+    using DevTools::Viewer::Director::System::IsMarkValid;
     using DevTools::Viewer::Director::System::IsShotEndValid;
     using DevTools::Viewer::Director::System::IsShotValid;
     using DevTools::Viewer::Director::System::SanitizeName;
     using DevTools::Viewer::Director::Type::DirectorFile;
     using DevTools::Viewer::Director::Type::FollowFrame;
     using DevTools::Viewer::Director::Type::FollowRole;
+    using DevTools::Viewer::Director::Type::ImportCount;
     using DevTools::Viewer::Director::Type::ParsedDirector;
     using DevTools::Viewer::Director::Type::Sequence;
     using DevTools::Viewer::Director::Type::Shot;
@@ -25,11 +28,14 @@ namespace
     using DevTools::Viewer::Director::Type::ShotIndexList;
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotList;
+    using DevTools::Viewer::Director::Type::ShotMark;
+    using DevTools::Viewer::Theater::Type::UpdateRange;
 
     using Common::Math::Type::k_DegreesPerRadian;
     using DevTools::Viewer::Director::Type::k_DefaultFollowFrameLagSeconds;
     using Common::Math::Type::k_RadiansPerDegree;
 
+    constexpr std::string_view k_MapExtension{ ".txt" };
     constexpr std::string_view k_VersionLine{ "version 2" };
     constexpr std::string_view k_DefaultSequenceName{ "Sequence" };
 
@@ -41,6 +47,7 @@ namespace
         "#   shot|<id>|orbit|<name>|<on|off>|<end>|<cx> <cy> <cz>|<radius> <height> <start degrees> <degrees per second>\n"
         "#   shot|<id>|pov|<name>|<on|off>|<end>\n"
         "#   shot|<id>|follow|<name>|<on|off>|<end>|<distance> <height> <side> <lag seconds>|<none|enemy_flag|own_flag|own_stand|enemy_stand>\n"
+        "#   ghost|<id>|turn|<start in the clock of the theater, seconds or ->|<speed>|<together|realtime>|<theater|real>[|<first update>-<last update>, 0 for no limit]\n"
         "#   sequence|<name>|<id> <id> ...\n"
         "#   active|<name>\n" };
 
@@ -327,6 +334,62 @@ namespace
         return IsShotValid(shot) ? std::optional<Shot>{ shot } : std::nullopt;
     }
 
+    // A mark read before every shot is known.
+    struct RawMark
+    {
+        std::uint32_t Id{ 0 };
+        ShotMark Mark{};
+    };
+
+    // return: The mark of a line, or nothing when it does not parse. The third field is who a Follow shot takes: only the next agent in turn is known.
+    auto ParseMarkLine(std::span<const std::string_view> fields) -> std::optional<RawMark>
+    {
+        // ghost|<id>|turn|<start|->|<speed>|<together|realtime>|<theater|real>[|<first>-<last>]
+        if ((fields.size() != 7 && fields.size() != 8) || Lower(Trim(fields[2])) != "turn") return std::nullopt;
+
+        const std::optional<std::uint32_t> id{ ParseUnsigned(fields[1]) };
+        const std::string_view start{ Trim(fields[3]) };
+        const std::string runs{ Lower(Trim(fields[5])) };
+        const std::string clock{ Lower(Trim(fields[6])) };
+        std::array<float, 1> speed{};
+        if (!id || !ParseNumbers(fields[4], speed) || (runs != "together" && runs != "realtime") || (clock != "theater" && clock != "real")) return std::nullopt;
+
+        RawMark raw{ .Id = *id, .Mark = ShotMark{ .Speed = speed[0], .IsRealTime = runs == "realtime", .IsRealClock = clock == "real" } };
+        if (fields.size() == 8)
+        {
+            const std::string_view range{ Trim(fields[7]) };
+            const std::size_t dash{ range.find('-') };
+            if (dash == std::string_view::npos) return std::nullopt;
+
+            const std::optional<std::uint32_t> first{ ParseUnsigned(range.substr(0, dash)) };
+            const std::optional<std::uint32_t> last{ ParseUnsigned(range.substr(dash + 1)) };
+            if (!first || !last) return std::nullopt;
+
+            raw.Mark.Updates = UpdateRange{ .First = *first, .Last = *last };
+        }
+        if (start == "-") return raw;
+
+        double seconds{ 0.0 };
+        const char* last{ start.data() + start.size() };
+        const std::from_chars_result result{ std::from_chars(start.data(), last, seconds) };
+        if (start.empty() || result.ec != std::errc{} || result.ptr != last) return std::nullopt;
+
+        raw.Mark.StartSeconds = seconds;
+        return raw;
+    }
+
+    // return: The line of the mark of a shot as ParseMarkLine reads it, empty for the one every shot has.
+    auto FormatMark(const Shot& shot) -> std::string
+    {
+        const ShotMark& mark{ shot.Mark };
+        if (mark == ShotMark{}) return {};
+
+        // note: The start and the speed are written with every digit they need, so the shot starts at the same instant after a load.
+        return std::format("ghost|{}|turn|{}|{}|{}|{}{}\n", shot.Id, mark.StartSeconds ? std::format("{}", *mark.StartSeconds) : "-", mark.Speed,
+            mark.IsRealTime ? "realtime" : "together", mark.IsRealClock ? "real" : "theater",
+            mark.Updates ? std::format("|{}-{}", mark.Updates->First, mark.Updates->Last) : "");
+    }
+
     // return: The shot of a line of the first version (kind|name|seconds|...), without an id.
     auto ParseFirstVersionLine(std::span<const std::string_view> fields) -> std::optional<Shot>
     {
@@ -387,6 +450,84 @@ namespace
         return name;
     }
 
+    // return: What the file says of the camera and the end of a shot, for two shots of different files.
+    auto CameraText(Shot shot) -> std::string
+    {
+        shot.Id = 1;
+        shot.IsEnabled = true;
+        shot.Mark = ShotMark{};
+        DirectorFile file{};
+        file.Shots.push_back(std::move(shot));
+        return DevTools::Viewer::Director::System::FormatDirectorFile(file);
+    }
+
+    // Finds the shots of a file that are the ones of source: the ones chosen and the rest, so a chosen one does not take the place of another of its name.
+    // return: By the id in source, the position in the file.
+    auto MatchShots(const DirectorFile& file, const DirectorFile& source, std::span<const std::uint32_t> ids) -> std::map<std::uint32_t, std::size_t>
+    {
+        std::map<std::uint32_t, std::size_t> matches{};
+        std::vector<bool> isTaken(file.Shots.size(), false);
+        const auto match{ [&](const Shot& shot, bool isExact)
+        {
+            if (matches.contains(shot.Id)) return;
+
+            for (std::size_t i{ 0 }; i < file.Shots.size(); ++i)
+            {
+                const Shot& own{ file.Shots[i] };
+                if (isTaken[i] || own.Kind != shot.Kind || own.Name != shot.Name || (isExact && CameraText(own) != CameraText(shot))) continue;
+
+                isTaken[i] = true;
+                matches.emplace(shot.Id, i);
+                return;
+            }
+        } };
+
+        // The ones that did not change first, then the chosen ones, each in the order of the library.
+        for (const Shot& shot : source.Shots) match(shot, true);
+        for (const Shot& shot : source.Shots)
+        {
+            if (std::ranges::contains(ids, shot.Id)) match(shot, false);
+        }
+
+        return matches;
+    }
+
+    // Copies the shots as ImportShots does.
+    // param places: Gets, by the id in source, the id in the file.
+    auto CopyShots(DirectorFile& file, const DirectorFile& source, std::span<const std::uint32_t> ids, std::span<const std::uint32_t> newIds,
+        std::map<std::uint32_t, std::uint32_t>& places) -> ImportCount
+    {
+        // note: Matched before anything is added, so a shot just copied is never taken for another one of its name.
+        const std::map<std::uint32_t, std::size_t> matches{ MatchShots(file, source, ids) };
+
+        ImportCount count{};
+        for (const Shot& shot : source.Shots)
+        {
+            if (!std::ranges::contains(ids, shot.Id)) continue;
+
+            Shot copy{ shot };
+            if (const auto match{ matches.find(shot.Id) }; match != matches.end())
+            {
+                Shot& own{ file.Shots[match->second] };
+                copy.Id = own.Id;
+                copy.IsEnabled = own.IsEnabled;
+                if (!copy.Mark.StartSeconds) copy.Mark = own.Mark;
+                own = std::move(copy);
+                places.emplace(shot.Id, own.Id);
+                ++count.Updated;
+                continue;
+            }
+
+            if (count.Added >= newIds.size()) continue;
+
+            copy.Id = newIds[count.Added++];
+            places.emplace(shot.Id, copy.Id);
+            file.Shots.push_back(std::move(copy));
+        }
+
+        return count;
+    }
+
     // Reads the lines of the current version into the file. The sequences are resolved by the caller once every shot is known.
     struct RawSequence
     {
@@ -421,6 +562,7 @@ namespace DevTools::Viewer::Director::System
         bool isCurrentVersion{ false };
         bool isAnyLine{ false };
         std::vector<RawSequence> rawSequences{};
+        std::vector<RawMark> rawMarks{};
         std::string active{};
 
         for (const std::string_view rawLine : lines)
@@ -474,6 +616,12 @@ namespace DevTools::Viewer::Director::System
                 if (shot && !isDuplicate) parsed.File.Shots.push_back(std::move(*shot));
                 else ++parsed.Skipped;
             }
+            else if (kind == "ghost")
+            {
+                const std::optional<RawMark> mark{ ParseMarkLine(fields) };
+                if (mark) rawMarks.push_back(*mark);
+                else ++parsed.Skipped;
+            }
             else if (kind == "sequence" && fields.size() == 3)
             {
                 std::string name{ SanitizeName(fields[1]) };
@@ -494,6 +642,14 @@ namespace DevTools::Viewer::Director::System
         }
 
         parsed.IsMigrated = isAnyLine && !isCurrentVersion;
+
+        std::unordered_set<std::uint32_t> marked{};
+        for (const RawMark& raw : rawMarks)
+        {
+            const std::optional<std::size_t> index{ FindShotIndex(parsed.File, raw.Id) };
+            if (index && IsMarkValid(parsed.File.Shots[*index].Kind, raw.Mark) && marked.insert(raw.Id).second) parsed.File.Shots[*index].Mark = raw.Mark;
+            else ++parsed.Skipped;
+        }
 
         for (RawSequence& raw : rawSequences)
         {
@@ -545,6 +701,8 @@ namespace DevTools::Viewer::Director::System
                     shot.FollowSpin, shot.FollowLagSeconds, shot.FollowFrameLagSeconds, FollowRoleName(shot.FollowSubjectRole), shot.FollowSecond ? FollowRoleName(*shot.FollowSecond) : "none");
                 break;
             }
+
+            text += FormatMark(shot);
         }
 
         for (const Sequence& sequence : file.Sequences)
@@ -685,5 +843,72 @@ namespace DevTools::Viewer::Director::System
         if (file.ActiveSequence == sequence->Name) file.ActiveSequence.clear();
         file.Sequences.erase(file.Sequences.begin() + (sequence - file.Sequences.data()));
         return true;
+    }
+
+    auto ImportShots(DirectorFile& file, const DirectorFile& source, std::span<const std::uint32_t> ids, std::span<const std::uint32_t> newIds) -> ImportCount
+    {
+        std::map<std::uint32_t, std::uint32_t> places{};
+        return CopyShots(file, source, ids, newIds, places);
+    }
+
+    auto ImportSequence(DirectorFile& file, const DirectorFile& source, std::string_view name, std::span<const std::uint32_t> newIds) -> ImportCount
+    {
+        const Sequence* sequence{ FindSequence(source, name) };
+        if (!sequence) return ImportCount{};
+
+        std::map<std::uint32_t, std::uint32_t> places{};
+        const ImportCount count{ CopyShots(file, source, sequence->ShotIds, newIds, places) };
+
+        ShotIdList ids{};
+        for (const std::uint32_t id : sequence->ShotIds)
+        {
+            if (const auto place{ places.find(id) }; place != places.end()) ids.push_back(place->second);
+        }
+
+        if (Sequence* own{ FindSequence(file, name) }) own->ShotIds = std::move(ids);
+        else file.Sequences.push_back(Sequence{ .Name = std::string{ name }, .ShotIds = std::move(ids) });
+
+        return count;
+    }
+
+    auto ListDirectorMaps(const std::filesystem::path& folder, std::string_view exceptKey) -> std::vector<std::string>
+    {
+        try
+        {
+            std::vector<std::string> keys{};
+            std::error_code error{};
+            for (std::filesystem::directory_iterator entry{ folder, error }; !error && entry != std::filesystem::directory_iterator{}; entry.increment(error))
+            {
+                std::error_code entryError{};
+                if (!entry->is_regular_file(entryError) || entry->path().extension() != k_MapExtension) continue;
+
+                std::string key{ entry->path().stem().string() };
+                if (key != exceptKey) keys.push_back(std::move(key));
+            }
+
+            std::ranges::sort(keys);
+            return keys;
+        }
+        catch (...)
+        {
+            // note: A name that cannot be converted, or no memory, gives no maps.
+            return {};
+        }
+    }
+
+    auto ReadDirectorMap(const std::filesystem::path& folder, std::string_view key) -> std::optional<DirectorFile>
+    {
+        try
+        {
+            std::ifstream file{ folder / std::format("{}{}", key, k_MapExtension), std::ios::binary };
+            if (!file) return std::nullopt;
+
+            const std::string text{ std::istreambuf_iterator<char>{ file }, std::istreambuf_iterator<char>{} };
+            return ParseDirectorFile(text).File;
+        }
+        catch (...)
+        {
+            return std::nullopt;
+        }
     }
 }

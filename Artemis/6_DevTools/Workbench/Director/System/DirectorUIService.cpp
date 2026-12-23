@@ -1,0 +1,890 @@
+module;
+
+#include "External/imgui/imgui.h"
+
+module DevTools.Workbench.Director.System;
+
+import DevTools.Gui.Widget.System;
+import DevTools.Viewer.Options.Type;
+import DevTools.Viewer.Camera.Type;
+import DevTools.Viewer.Director.System;
+import DevTools.Viewer.Theater.Type;
+import DevTools.Viewer.Theater.System;
+import DevTools.Workbench.Options.System;
+import std;
+
+namespace
+{
+    using DevTools::Gui::Widget::System::StatusGuiService;
+    using DevTools::Viewer::Options::Type::Flag;
+    using DevTools::Viewer::Options::Type::Group;
+    using DevTools::Viewer::Options::Type::Layer;
+    using DevTools::Viewer::Camera::Type::Mode;
+    using DevTools::Viewer::Director::Type::CuePhase;
+    using DevTools::Viewer::Director::Type::DirectorFile;
+    using DevTools::Viewer::Director::Type::DirectorFileInfo;
+    using DevTools::Viewer::Director::Type::DirectorStatus;
+    using DevTools::Viewer::Director::Type::FollowFrame;
+    using DevTools::Viewer::Director::Type::ImportCount;
+    using DevTools::Viewer::Director::Type::FollowPreset;
+    using DevTools::Viewer::Director::Type::FollowRole;
+    using DevTools::Viewer::Director::Type::Sequence;
+    using DevTools::Viewer::Director::Type::Shot;
+    using DevTools::Viewer::Director::Type::ShotEnd;
+    using DevTools::Viewer::Director::Type::ShotEndKind;
+    using DevTools::Viewer::Director::Type::ShotKind;
+    using DevTools::Viewer::Director::Type::ShotMark;
+    using DevTools::Viewer::Director::State::DirectorStore;
+    using DevTools::Viewer::Director::System::AddShot;
+    using DevTools::Viewer::Director::System::AddToSequence;
+    using DevTools::Viewer::Director::System::ApplyFollowPreset;
+    using DevTools::Viewer::Director::System::DefaultShotName;
+    using DevTools::Viewer::Director::System::DeleteSequence;
+    using DevTools::Viewer::Director::System::DescribeShotProgress;
+    using DevTools::Viewer::Director::System::DoesShotNeedAgent;
+    using DevTools::Viewer::Director::System::FindSequence;
+    using DevTools::Viewer::Director::System::FitMark;
+    using DevTools::Viewer::Director::System::ImportSequence;
+    using DevTools::Viewer::Director::System::ImportShots;
+    using DevTools::Viewer::Director::System::ListDirectorMaps;
+    using DevTools::Viewer::Director::System::ReadDirectorMap;
+    using DevTools::Viewer::Theater::System::ApplyHold;
+    using DevTools::Viewer::Theater::Type::k_MaxSpeed;
+    using DevTools::Viewer::Theater::Type::k_MinSpeed;
+    using DevTools::Viewer::Theater::Type::TheaterControls;
+    using DevTools::Viewer::Theater::Type::TheaterHold;
+    using DevTools::Viewer::Theater::Type::TheaterPlayback;
+    using DevTools::Viewer::Theater::Type::UpdateRange;
+    using DevTools::Viewer::Director::System::FindShotIndex;
+    using DevTools::Viewer::Director::System::MoveInSequence;
+    using DevTools::Viewer::Director::System::MoveShot;
+    using DevTools::Viewer::Director::System::NewSequence;
+    using DevTools::Viewer::Director::System::RemoveFromSequence;
+    using DevTools::Viewer::Director::System::RemoveShot;
+    using DevTools::Viewer::Director::System::RenameSequence;
+    using DevTools::Viewer::Director::System::SanitizeName;
+    using DevTools::Viewer::Director::System::ShotKindName;
+    using DevTools::Workbench::Options::System::OptionsUIService;
+
+    using DevTools::Viewer::Director::Type::k_DefaultShotRounds;
+    using DevTools::Viewer::Director::Type::k_DefaultShotSeconds;
+    using DevTools::Viewer::Director::Type::k_FollowMaxElevation;
+    using DevTools::Viewer::Director::Type::k_FollowPresets;
+
+    constexpr std::size_t k_NameBufferSize{ 64 };
+    constexpr float k_MaxShotSeconds{ 600.0f };
+    constexpr int k_MaxShotRounds{ 20 };
+
+    // Names of the drag and drop payloads: a shot of the library (its id and place) and a slot of the sequence list (its place).
+    constexpr const char* k_ShotPayload{ "DIRECTOR_SHOT" };
+    constexpr const char* k_SlotPayload{ "DIRECTOR_SLOT" };
+    constexpr float k_MaxDegreesPerSecond{ 60.0f };
+
+    // Ranges of the numbers of a Follow shot (world units and seconds).
+    constexpr float k_MinFollowDistance{ 0.5f };
+    constexpr float k_MaxFollowDistance{ 40.0f };
+    constexpr float k_MaxFollowSide{ 3.0f };
+    constexpr float k_MaxFollowLookAhead{ 10.0f };
+    constexpr float k_MaxFollowSpin{ 90.0f };
+    constexpr float k_MaxFollowLagSeconds{ 2.0f };
+
+    // What a row of the library carries while it is dragged.
+    struct DragShot
+    {
+        std::uint32_t Id{ 0 };
+        std::size_t Index{ 0 };
+    };
+
+    // return: What the panel says of the cue of the shot that plays, empty without one.
+    auto CueText(const DirectorStatus& status) -> std::string_view
+    {
+        switch (status.Cue)
+        {
+        case CuePhase::None: return "";
+        case CuePhase::Jumping: return "going to its start, waiting for the poses";
+        case CuePhase::Still: return "still, about to run";
+        case CuePhase::Running: return "running from its start";
+        case CuePhase::Done: return "retake done: F8 repeats it, F7 lets the camera and the clock go";
+        }
+
+        return "";
+    }
+
+    // Applies the change to the shot with the id, when it still exists.
+    auto EditShot(DirectorStore& store, std::uint32_t id, const std::function<void(Shot&)>& change) -> void
+    {
+        store.Edit([id, &change](DirectorFile& file) {
+            const std::optional<std::size_t> index{ FindShotIndex(file, id) };
+            if (!index) return false;
+
+            change(file.Shots[*index]);
+            return true;
+        });
+    }
+}
+
+namespace DevTools::Workbench::Director::System
+{
+    DirectorUIService::DirectorUIService(OptionsStore& optionsStore, CameraStore& cameraStore, DirectorStore& directorStore, const TheaterStore& theaterStore) :
+        m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_DirectorStore(directorStore), m_TheaterStore(theaterStore)
+    {
+    }
+
+    auto DirectorUIService::Draw() -> void
+    {
+        if (ImGui::BeginChild("DirectorScroll", ImVec2(0, 0), false))
+        {
+            const DirectorStatus status{ m_DirectorStore.GetStatus() };
+            this->DrawPlayback(status);
+
+            OptionsUIService::DrawFlag(m_OptionsStore, Flag::DirectorAutoPlay);
+            OptionsUIService::DrawScalars(m_OptionsStore, Group::Director, Layer::Count);
+
+            const DirectorFile file{ m_DirectorStore.CopyFile() };
+            this->DrawAddButtons(file);
+            this->DrawSequences(file, status);
+            this->DrawLibrary(file, status);
+            this->DrawImport(file);
+        }
+
+        ImGui::EndChild();
+    }
+
+    auto DirectorUIService::DrawPlayback(const DirectorStatus& status) -> void
+    {
+        const bool isActive{ m_CameraStore.IsActive() };
+        const DirectorFileInfo info{ m_DirectorStore.GetFileInfo() };
+
+        // Playing needs the Viewer: a stop is always possible.
+        ImGui::BeginDisabled(!isActive && !status.IsPlaying);
+        if (ImGui::Button(status.IsPlaying ? "Stop (F7)" : "Play (F7)")) m_DirectorStore.RequestTogglePlay();
+        ImGui::EndDisabled();
+
+        ImGui::SameLine();
+        if (ImGui::Button("Retake (F8)")) this->Retake(0);
+        StatusGuiService::ShowTooltip("Plays the shot that plays, or the last one, again: the camera in its place, the clock of the theater at the start of the shot "
+            "(its mark, else where it started if it is playing, else where the clock is), the poses there, one second still, and it runs. It stays at the last frame until F8 again, an arrow (goes on with "
+            "the sequence) or F7. Meanwhile the pause, the speed, the loop and the real time of the theater are the director's, and then yours again. With no "
+            "runs loaded it does the same in real time. Turns the Viewer on.");
+        ImGui::SameLine();
+
+        const std::string playing{ status.SequenceName.empty() ? std::string{ "all shots" } : status.SequenceName };
+
+        if (!status.IsPlaying) ImGui::TextDisabled(isActive ? "stopped" : "activate the Viewer (F4) to play");
+        else if (status.IsHolding) ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.0f, 1.0f), "%s: waiting for a shot it can play", playing.c_str());
+        else ImGui::Text("%s: shot %zu/%zu, %s", playing.c_str(), status.Index + 1, status.Count,
+            DescribeShotProgress(status.End, static_cast<double>(status.ElapsedSeconds), status.RoundChanges).c_str());
+
+        if (status.IsTheaterClock) ImGui::TextDisabled("clock: the theater");
+        if (status.IsPlaying && status.End.Kind == ShotEndKind::Rounds && m_TheaterStore.GetPlayback().Length > 0.0)
+        {
+            ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.0f, 1.0f), "rounds do not end a shot with ghosts loaded, use the arrows");
+        }
+        if (const std::string_view cue{ CueText(status) }; !cue.empty()) ImGui::TextUnformatted(cue.data(), cue.data() + cue.size());
+
+        StatusGuiService::ShowTooltip("Plays the sequence of this map (or all its enabled shots when none is active) one shot after the other, in real time, or by the clock "
+            "of the theater while it has runs loaded: its speed, pause, time slider and loop move the shots too. "
+            "Each shot is a pose of the free camera, an orbit or the first person view of the next Artemis bot, and ends by seconds, by rounds or never (hold). "
+            "Stopping leaves the free camera where it was, or the game camera after a POV shot. Left and right arrows go to the previous and next shot while "
+            "it plays (otherwise they change the player). Deactivating the Viewer (F4) stops it.");
+
+        ImGui::Text("Map: %s", info.MapKey.empty() ? "?" : info.MapKey.c_str());
+        ImGui::TextDisabled("%s", info.Path.empty() ? "(no file)" : info.Path.c_str());
+        ImGui::TextDisabled("%s", info.Message.c_str());
+    }
+
+    auto DirectorUIService::DrawAddButtons(const DirectorFile& file) -> void
+    {
+        const bool isFree{ m_CameraStore.GetMode() == Mode::Free };
+
+        ImGui::BeginDisabled(!isFree);
+        if (ImGui::Button("Add Fixed")) m_DirectorStore.RequestAddFixed();
+        StatusGuiService::ShowTooltip("Saves the pose of the free camera as a shot. Same as the Insert key. Only in Free mode.");
+
+        ImGui::SameLine();
+        if (ImGui::Button("Add Orbit")) m_DirectorStore.RequestAddOrbit();
+        StatusGuiService::ShowTooltip("Saves an orbit that starts where the free camera is and turns around the point it looks at, at the speed above. Only in Free mode.");
+        ImGui::EndDisabled();
+
+        ImGui::SameLine();
+        if (ImGui::Button("Add POV"))
+        {
+            Shot shot{ .Kind = ShotKind::Pov, .Name = DefaultShotName(file.Shots, ShotKind::Pov) };
+            shot.Id = m_DirectorStore.AllocateShotId();
+
+            m_DirectorStore.Edit([&shot](DirectorFile& edited) {
+                AddShot(edited, std::move(shot));
+                return true;
+            });
+        }
+
+        StatusGuiService::ShowTooltip("Adds a shot that shows the next Artemis bot in first person. Watches the next living bot in turn; the selected agent is not stored. "
+            "It is skipped while there is no live bot.");
+
+        ImGui::SameLine();
+        if (ImGui::Button("Add Follow"))
+        {
+            Shot shot{ .Kind = ShotKind::Follow, .Name = DefaultShotName(file.Shots, ShotKind::Follow) };
+            shot.Id = m_DirectorStore.AllocateShotId();
+
+            m_DirectorStore.Edit([&shot](DirectorFile& edited) {
+                AddShot(edited, std::move(shot));
+                return true;
+            });
+        }
+
+        StatusGuiService::ShowTooltip("Adds a shot that follows the next Artemis bot with the free camera from a point on a sphere around it (a preset, the frame and the numbers are in its row). "
+            "It is skipped while there is no live bot, and the camera does not go through the walls of the map.");
+    }
+
+    auto DirectorUIService::DrawSequences(const DirectorFile& file, const DirectorStatus& status) -> void
+    {
+        ImGui::SeparatorText("Sequences");
+
+        constexpr const char* k_NoSequence{ "(none: the whole library)" };
+        const Sequence* active{ FindSequence(file, file.ActiveSequence) };
+
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.0f);
+        if (ImGui::BeginCombo("##sequence", active ? active->Name.c_str() : k_NoSequence))
+        {
+            if (ImGui::Selectable(k_NoSequence, active == nullptr))
+            {
+                m_DirectorStore.Edit([](DirectorFile& edited) {
+                    edited.ActiveSequence.clear();
+                    return true;
+                });
+            }
+
+            for (const Sequence& sequence : file.Sequences)
+            {
+                if (!ImGui::Selectable(sequence.Name.c_str(), &sequence == active)) continue;
+
+                m_DirectorStore.Edit([&sequence](DirectorFile& edited) {
+                    edited.ActiveSequence = sequence.Name;
+                    return true;
+                });
+            }
+
+            ImGui::EndCombo();
+        }
+
+        StatusGuiService::ShowTooltip("The sequence that plays. With none, every enabled shot of the library plays in library order.");
+
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
+        ImGui::InputText("##sequenceName", m_SequenceName.data(), m_SequenceName.size());
+
+        const std::string typed{ m_SequenceName.data() };
+
+        ImGui::SameLine();
+        if (ImGui::Button("New"))
+        {
+            m_DirectorStore.Edit([&typed](DirectorFile& edited) {
+                edited.ActiveSequence = NewSequence(edited, typed);
+                return true;
+            });
+        }
+
+        StatusGuiService::ShowTooltip("Adds an empty sequence with the name typed and makes it the active one.");
+
+        ImGui::BeginDisabled(!active);
+        ImGui::SameLine();
+        if (ImGui::Button("Rename") && active)
+        {
+            m_DirectorStore.Edit([&](DirectorFile& edited) { return RenameSequence(edited, active->Name, typed).has_value(); });
+        }
+
+        ImGui::SameLine();
+        if (ImGui::Button("Delete") && active)
+        {
+            m_DirectorStore.Edit([&](DirectorFile& edited) { return DeleteSequence(edited, active->Name); });
+        }
+
+        ImGui::EndDisabled();
+
+        if (!active) return;
+
+        // The shots the director plays are the enabled ones, so the shot that plays is found counting without the ones that are off.
+        std::size_t playPosition{ 0 };
+        const bool isThisPlaying{ status.IsPlaying && !status.IsHolding && status.SequenceName == active->Name };
+
+        for (std::size_t slot{ 0 }; slot < active->ShotIds.size(); ++slot)
+        {
+            const std::uint32_t id{ active->ShotIds[slot] };
+            const std::optional<std::size_t> index{ FindShotIndex(file, id) };
+            const Shot* shot{ index ? &file.Shots[*index] : nullptr };
+
+            const bool isCurrent{ isThisPlaying && shot && shot->IsEnabled && playPosition == status.Index };
+            if (shot && shot->IsEnabled) ++playPosition;
+
+            ImGui::PushID(static_cast<int>(slot));
+
+            const std::string label{ shot ? std::format("{} {} {}{}", isCurrent ? ">" : "-", ShotKindName(shot->Kind), shot->Name, shot->IsEnabled ? "" : " (off)")
+                : std::string{ "- (missing shot)" } };
+
+            // note: The button goes FIRST and the row after it. The row is a Selectable as wide as the window, so a button placed after it (SameLine)
+            // started at the right edge, outside the visible area, and the click never reached it. The name of the sequence is copied before the edit:
+            // `active` points into the copy of the file of this frame.
+            if (ImGui::SmallButton("x"))
+            {
+                const std::string sequenceName{ active->Name };
+
+                m_DirectorStore.Edit([&sequenceName, slot](DirectorFile& edited) {
+                    Sequence* sequence{ FindSequence(edited, sequenceName) };
+                    return sequence && RemoveFromSequence(*sequence, slot);
+                });
+            }
+
+            StatusGuiService::ShowTooltip("Takes the shot out of the sequence. It stays in the library.");
+
+            ImGui::SameLine();
+            ImGui::Selectable(label.c_str(), isCurrent);
+
+            if (ImGui::BeginDragDropSource())
+            {
+                ImGui::SetDragDropPayload(k_SlotPayload, &slot, sizeof(slot));
+                ImGui::TextUnformatted(label.c_str());
+                ImGui::EndDragDropSource();
+            }
+
+            this->AcceptIntoSequence(active->Name, slot);
+
+            ImGui::PopID();
+        }
+
+        ImGui::Selectable(active->ShotIds.empty() ? "(drag shots from the library here)" : "(drop here to put it last)", false, ImGuiSelectableFlags_Disabled);
+        this->AcceptIntoSequence(active->Name, active->ShotIds.size());
+    }
+
+    auto DirectorUIService::AcceptIntoSequence(const std::string& sequenceName, std::size_t slot) -> void
+    {
+        if (!ImGui::BeginDragDropTarget()) return;
+
+        if (const ImGuiPayload* payload{ ImGui::AcceptDragDropPayload(k_SlotPayload) })
+        {
+            const std::size_t from{ *static_cast<const std::size_t*>(payload->Data) };
+
+            // note: A drop on the slot after the last one means "last", and the move is to the place the shot ends in.
+            m_DirectorStore.Edit([&](DirectorFile& edited) {
+                Sequence* sequence{ FindSequence(edited, sequenceName) };
+                return sequence && MoveInSequence(*sequence, from, (std::min)(slot, sequence->ShotIds.size() - 1));
+            });
+        }
+        else if (const ImGuiPayload* shotPayload{ ImGui::AcceptDragDropPayload(k_ShotPayload) })
+        {
+            const DragShot dragged{ *static_cast<const DragShot*>(shotPayload->Data) };
+
+            m_DirectorStore.Edit([&](DirectorFile& edited) {
+                Sequence* sequence{ FindSequence(edited, sequenceName) };
+                return sequence && AddToSequence(*sequence, dragged.Id, slot);
+            });
+        }
+
+        ImGui::EndDragDropTarget();
+    }
+
+    auto DirectorUIService::DrawLibrary(const DirectorFile& file, const DirectorStatus& status) -> void
+    {
+        ImGui::SeparatorText("Library");
+
+        if (file.Shots.empty())
+        {
+            ImGui::TextDisabled("No shots for this map.");
+            return;
+        }
+
+        const Sequence* active{ FindSequence(file, file.ActiveSequence) };
+
+        // The shot that plays is marked here only when the whole library plays: a sequence marks its own list.
+        const bool isLibraryPlaying{ status.IsPlaying && !status.IsHolding && active == nullptr };
+        std::size_t playPosition{ 0 };
+
+        constexpr ImGuiTableFlags k_Flags{ ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV };
+        if (!ImGui::BeginTable("DirectorLibrary", 6, k_Flags)) return;
+
+        ImGui::TableSetupColumn("##drag");
+        ImGui::TableSetupColumn("On");
+        ImGui::TableSetupColumn("Name");
+        ImGui::TableSetupColumn("Type");
+        ImGui::TableSetupColumn("End");
+        ImGui::TableSetupColumn("##actions");
+        ImGui::TableHeadersRow();
+
+        for (std::size_t i{ 0 }; i < file.Shots.size(); ++i)
+        {
+            const Shot& shot{ file.Shots[i] };
+            const std::uint32_t id{ shot.Id };
+
+            const bool isCurrent{ isLibraryPlaying && shot.IsEnabled && playPosition == status.Index };
+            if (shot.IsEnabled) ++playPosition;
+
+            ImGui::PushID(static_cast<int>(id));
+            ImGui::TableNextRow();
+
+            ImGui::TableNextColumn();
+            ImGui::Selectable(isCurrent ? ">>##drag" : "::##drag", isCurrent, ImGuiSelectableFlags_None, ImVec2(ImGui::GetFontSize() * 1.5f, 0.0f));
+
+            if (ImGui::BeginDragDropSource())
+            {
+                const DragShot dragged{ .Id = id, .Index = i };
+                ImGui::SetDragDropPayload(k_ShotPayload, &dragged, sizeof(dragged));
+                ImGui::TextUnformatted(shot.Name.c_str());
+                ImGui::EndDragDropSource();
+            }
+
+            if (ImGui::BeginDragDropTarget())
+            {
+                if (const ImGuiPayload* payload{ ImGui::AcceptDragDropPayload(k_ShotPayload) })
+                {
+                    const DragShot dragged{ *static_cast<const DragShot*>(payload->Data) };
+                    m_DirectorStore.Edit([&](DirectorFile& edited) { return MoveShot(edited.Shots, dragged.Index, i); });
+                }
+
+                ImGui::EndDragDropTarget();
+            }
+
+            StatusGuiService::ShowTooltip("Drag to reorder the library, or drop it on a sequence below to put it there.");
+
+            ImGui::TableNextColumn();
+            bool isEnabled{ shot.IsEnabled };
+            if (ImGui::Checkbox("##on", &isEnabled)) EditShot(m_DirectorStore, id, [isEnabled](Shot& edited) { edited.IsEnabled = isEnabled; });
+            StatusGuiService::ShowTooltip("A shot that is off stays in the library and in the sequences but is not played.");
+
+            ImGui::TableNextColumn();
+            std::array<char, k_NameBufferSize> name{};
+            std::copy_n(shot.Name.begin(), (std::min)(shot.Name.size(), name.size() - 1), name.begin());
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
+            if (ImGui::InputText("##name", name.data(), name.size())) EditShot(m_DirectorStore, id, [&name](Shot& edited) { edited.Name = SanitizeName(name.data()); });
+
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(std::string{ ShotKindName(shot.Kind) }.c_str());
+            if (DoesShotNeedAgent(shot.Kind)) StatusGuiService::ShowTooltip("Follows the next living bot in turn; the selected agent is not stored.");
+
+            ImGui::TableNextColumn();
+            this->DrawShotEnd(shot);
+
+            ImGui::TableNextColumn();
+            if (ImGui::SmallButton("+"))
+            {
+                m_DirectorStore.Edit([&](DirectorFile& edited) {
+                    Sequence* sequence{ FindSequence(edited, edited.ActiveSequence) };
+                    return sequence && AddToSequence(*sequence, id, sequence->ShotIds.size());
+                });
+            }
+
+            StatusGuiService::ShowTooltip("Adds the shot at the end of the active sequence.");
+
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Retake")) this->Retake(id);
+            StatusGuiService::ShowTooltip("Plays only this shot from its start and stays at its last frame, also when it is off or not in the sequence.");
+
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Del")) m_DirectorStore.Edit([id](DirectorFile& edited) { return RemoveShot(edited, id); });
+            StatusGuiService::ShowTooltip("Deletes the shot from the library and from every sequence.");
+
+            ImGui::PopID();
+        }
+
+        ImGui::EndTable();
+    }
+
+    auto DirectorUIService::DrawShotEnd(const Shot& shot) -> void
+    {
+        constexpr std::array<const char*, 3> k_EndLabels{ "Seconds", "Rounds", "Hold" };
+        const std::uint32_t id{ shot.Id };
+
+        int kind{ static_cast<int>(shot.End.Kind) };
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+        if (ImGui::Combo("##endKind", &kind, k_EndLabels.data(), static_cast<int>(k_EndLabels.size())))
+        {
+            const ShotEndKind newKind{ static_cast<ShotEndKind>(kind) };
+            const float value{ newKind == ShotEndKind::Seconds ? k_DefaultShotSeconds : newKind == ShotEndKind::Rounds ? k_DefaultShotRounds : 0.0f };
+            EditShot(m_DirectorStore, id, [newKind, value](Shot& edited) { edited.End = ShotEnd{ .Kind = newKind, .Value = value }; });
+        }
+
+        StatusGuiService::ShowTooltip("Seconds: ends after that much time, real or of the theater with runs loaded (rounds do not cut it). Rounds: ends at the N-th round change since it started "
+            "(a change in its first 3 seconds does not count, and with runs loaded in the theater none does). Hold: never ends by itself, use the arrow keys.");
+
+        if (shot.End.Kind == ShotEndKind::Seconds)
+        {
+            float seconds{ shot.End.Value };
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4.5f);
+            if (ImGui::DragFloat("##seconds", &seconds, 0.5f, 1.0f, k_MaxShotSeconds, "%.0f s", ImGuiSliderFlags_AlwaysClamp))
+            {
+                EditShot(m_DirectorStore, id, [seconds](Shot& edited) { edited.End.Value = seconds; });
+            }
+        }
+        else if (shot.End.Kind == ShotEndKind::Rounds)
+        {
+            int rounds{ static_cast<int>(shot.End.Value) };
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4.5f);
+            if (ImGui::DragInt("##rounds", &rounds, 0.1f, 1, k_MaxShotRounds, "%d r", ImGuiSliderFlags_AlwaysClamp))
+            {
+                EditShot(m_DirectorStore, id, [rounds](Shot& edited) { edited.End.Value = static_cast<float>(rounds); });
+            }
+        }
+
+        if (shot.Kind == ShotKind::Orbit)
+        {
+            float degreesPerSecond{ shot.DegreesPerSecond };
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.5f);
+            if (ImGui::DragFloat("##turn", &degreesPerSecond, 0.1f, -k_MaxDegreesPerSecond, k_MaxDegreesPerSecond, "%.1f deg/s", ImGuiSliderFlags_AlwaysClamp))
+            {
+                EditShot(m_DirectorStore, id, [degreesPerSecond](Shot& edited) { edited.DegreesPerSecond = degreesPerSecond; });
+            }
+        }
+
+        if (shot.Kind == ShotKind::Follow) this->DrawFollowFields(id, shot);
+        this->DrawMark(shot);
+    }
+
+    auto DirectorUIService::DrawImport(const DirectorFile& file) -> void
+    {
+        if (!ImGui::TreeNode("Import from map")) return;
+
+        const DirectorFileInfo info{ m_DirectorStore.GetFileInfo() };
+        if (info.Path.empty())
+        {
+            ImGui::TextDisabled("No Artemis folder, so there are no files of other maps.");
+            ImGui::TreePop();
+            return;
+        }
+
+        // The file that is open is not one to import from: after a change of map the choice is made again.
+        const std::filesystem::path folder{ std::filesystem::path{ info.Path }.parent_path() };
+        if (m_ImportKey == info.MapKey) m_ImportKey.clear();
+
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.0f);
+        if (ImGui::BeginCombo("##importMap", m_ImportKey.empty() ? "(choose a map)" : m_ImportKey.c_str()))
+        {
+            if (ImGui::IsWindowAppearing()) m_ImportMaps = ListDirectorMaps(folder, info.MapKey);
+            for (const std::string& key : m_ImportMaps)
+            {
+                if (!ImGui::Selectable(key.c_str(), key == m_ImportKey)) continue;
+
+                m_ImportKey = key;
+                m_ImportFile = ReadDirectorMap(folder, key).value_or(DirectorFile{});
+                m_ImportMessage.clear();
+            }
+
+            ImGui::EndCombo();
+        }
+
+        StatusGuiService::ShowTooltip("Copies shots of another map into this one. A shot with the same name and type is updated, so importing again after a change does not "
+            "repeat it. Only the file of this map is written. For a split screen the field of view and the resolution must be the same in both recordings.");
+
+        if (!m_ImportKey.empty())
+        {
+            // note: The import reads the file again, so what is copied is what the other map has now. It may change the lists, so it goes after them.
+            std::vector<std::uint32_t> ids{};
+            std::string chosen{};
+
+            // What is here with the same name is replaced, so it is said before the click.
+            const ImVec4 replaceColor{ 1.0f, 0.6f, 0.0f, 1.0f };
+            const auto isHere{ [&file](const Shot& shot)
+            {
+                return std::ranges::any_of(file.Shots, [&shot](const Shot& own) { return own.Kind == shot.Kind && own.Name == shot.Name; });
+            } };
+
+            if (ImGui::SmallButton("All shots"))
+            {
+                for (const Shot& shot : m_ImportFile.Shots) ids.push_back(shot.Id);
+            }
+            if (const auto replaced{ std::ranges::count_if(m_ImportFile.Shots, isHere) }; replaced != 0)
+            {
+                ImGui::SameLine();
+                ImGui::TextColored(replaceColor, "%d of %zu replace the ones of this map with the same name", static_cast<int>(replaced), m_ImportFile.Shots.size());
+            }
+
+            for (std::size_t i{ 0 }; i < m_ImportFile.Sequences.size(); ++i)
+            {
+                const Sequence& sequence{ m_ImportFile.Sequences[i] };
+                ImGui::PushID(static_cast<int>(i));
+                if (ImGui::SmallButton("Import##sequence")) chosen = sequence.Name;
+                ImGui::SameLine();
+                ImGui::Text("sequence %s (%zu shots)", sequence.Name.c_str(), sequence.ShotIds.size());
+                const auto replaced{ std::ranges::count_if(m_ImportFile.Shots, [&](const Shot& shot) { return std::ranges::contains(sequence.ShotIds, shot.Id) && isHere(shot); }) };
+                const bool isSequenceHere{ FindSequence(file, sequence.Name) != nullptr };
+                if (isSequenceHere || replaced != 0)
+                {
+                    ImGui::SameLine();
+                    ImGui::TextColored(replaceColor, "replaces %s%d shots here", isSequenceHere ? "the sequence and " : "", static_cast<int>(replaced));
+                }
+                ImGui::PopID();
+            }
+
+            for (const Shot& shot : m_ImportFile.Shots)
+            {
+                ImGui::PushID(static_cast<int>(shot.Id));
+                if (ImGui::SmallButton("Import##shot")) ids.push_back(shot.Id);
+                ImGui::SameLine();
+                ImGui::Text("%s %s", std::string{ ShotKindName(shot.Kind) }.c_str(), shot.Name.c_str());
+                if (isHere(shot))
+                {
+                    ImGui::SameLine();
+                    ImGui::TextColored(replaceColor, "replaces the one here");
+                }
+                ImGui::PopID();
+            }
+
+            if (!ids.empty() || !chosen.empty()) this->Import(folder, ids, chosen);
+        }
+
+        if (!m_ImportMessage.empty()) ImGui::TextDisabled("%s", m_ImportMessage.c_str());
+        if (m_BeforeImport && m_DirectorStore.GetRevision() == m_ImportRevision && m_DirectorStore.GetLoadSerial() == m_ImportLoadSerial)
+        {
+            if (ImGui::SmallButton("Undo import"))
+            {
+                m_DirectorStore.Edit([this](DirectorFile& edited) {
+                    edited = std::move(*m_BeforeImport);
+                    return true;
+                });
+                m_BeforeImport.reset();
+                m_ImportMessage = "import undone";
+            }
+            StatusGuiService::ShowTooltip("Puts the shots and the sequences of this map as they were before the last import. Until the next change of them.");
+        }
+        ImGui::TreePop();
+    }
+
+    auto DirectorUIService::Import(const std::filesystem::path& folder, const std::vector<std::uint32_t>& ids, const std::string& sequence) -> void
+    {
+        std::optional<DirectorFile> source{ ReadDirectorMap(folder, m_ImportKey) };
+        if (!source)
+        {
+            m_ImportMessage = std::format("the file of {} cannot be read", m_ImportKey);
+            return;
+        }
+
+        m_ImportFile = std::move(*source);
+
+        // note: The ids are asked before the edit: the store holds its lock while it runs.
+        std::vector<std::uint32_t> newIds{};
+        for (std::size_t i{ 0 }; i < m_ImportFile.Shots.size(); ++i) newIds.push_back(m_DirectorStore.AllocateShotId());
+
+        ImportCount count{};
+        const bool isChanged{ m_DirectorStore.Edit([&](DirectorFile& edited) {
+            DirectorFile before{ edited };
+            count = sequence.empty() ? ImportShots(edited, m_ImportFile, ids, newIds) : ImportSequence(edited, m_ImportFile, sequence, newIds);
+            // A sequence with no shots changes the file too.
+            if (count.Added + count.Updated == 0 && (sequence.empty() || !FindSequence(m_ImportFile, sequence))) return false;
+
+            m_BeforeImport = std::move(before);
+            return true;
+        }) };
+        if (isChanged)
+        {
+            m_ImportRevision = m_DirectorStore.GetRevision();
+            m_ImportLoadSerial = m_DirectorStore.GetLoadSerial();
+        }
+        m_ImportMessage = std::format("from {}: {} added, {} updated", m_ImportKey, count.Added, count.Updated);
+    }
+
+    auto DirectorUIService::Retake(std::uint32_t id) -> void
+    {
+        m_CameraStore.SetActive(true);
+        m_DirectorStore.RequestRetake(id);
+    }
+
+    auto DirectorUIService::DrawMark(const Shot& shot) -> void
+    {
+        const std::uint32_t id{ shot.Id };
+        const ShotMark& mark{ shot.Mark };
+        const auto change{ [this, id](const std::function<void(ShotMark&)>& edit)
+        {
+            EditShot(m_DirectorStore, id, [&edit](Shot& edited) {
+                edit(edited.Mark);
+                edited.Mark = FitMark(edited.Kind, edited.Mark);
+            });
+        } };
+
+        const std::string label{ !mark.StartSeconds ? std::format("Theater: no start{}###mark", mark.IsRealClock ? ", real clock" : "")
+            : std::format("Theater: {:.2f} s, {}, {}{}###mark", *mark.StartSeconds, mark.Speed > 0.0f ? std::format("x{:.2f}", mark.Speed) : "frozen",
+                mark.IsRealTime ? "real time" : "runs together", mark.IsRealClock ? ", real clock" : "") };
+        if (!ImGui::TreeNode(label.c_str())) return;
+
+        const TheaterPlayback playback{ m_TheaterStore.GetPlayback() };
+        ImGui::BeginDisabled(!(playback.Length > 0.0));
+        if (ImGui::SmallButton("Set start here"))
+        {
+            const std::optional<TheaterHold> hold{ m_TheaterStore.GetHold() };
+            const TheaterControls panel{ m_TheaterStore.GetControls() };
+            const TheaterControls now{ hold ? ApplyHold(*hold, panel) : panel };
+            change([&](ShotMark& edited) {
+                // A shot that had a start keeps its speed.
+                if (!edited.StartSeconds && edited.Speed > 0.0f) edited.Speed = now.Speed;
+                edited.IsRealTime = now.IsRealTime;
+                // The range of the panel comes too, but a shot with its own keeps it.
+                if (!edited.Updates && now.Updates != UpdateRange{}) edited.Updates = now.Updates;
+                edited.StartSeconds = playback.Seconds;
+            });
+        }
+        ImGui::EndDisabled();
+        StatusGuiService::ShowTooltip("The shot starts at the second the clock of the theater has now, with its speed and its Real time. When it plays, the clock jumps there.");
+
+        if (mark.StartSeconds)
+        {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Clear")) change([](ShotMark& edited) { edited.StartSeconds.reset(); });
+            StatusGuiService::ShowTooltip("Without a start the shot goes on from where the clock is.");
+
+            float start{ static_cast<float>(*mark.StartSeconds) };
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
+            if (ImGui::DragFloat("##markStart", &start, 0.05f, 0.0f, (std::numeric_limits<float>::max)(), "%.2f s", ImGuiSliderFlags_AlwaysClamp))
+            {
+                change([start](ShotMark& edited) { edited.StartSeconds = static_cast<double>(start); });
+            }
+
+            float speed{ mark.Speed };
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+            if (ImGui::DragFloat("##markSpeed", &speed, 0.02f, mark.IsRealClock ? 0.0f : k_MinSpeed, k_MaxSpeed, "x%.2f", ImGuiSliderFlags_AlwaysClamp))
+            {
+                change([speed](ShotMark& edited) { edited.Speed = speed; });
+            }
+            StatusGuiService::ShowTooltip("The speed of the ghosts in this shot. With Real clock it may be 0: the ghosts stay frozen and the camera turns.");
+
+            bool isRealTime{ mark.IsRealTime };
+            ImGui::SameLine();
+            if (ImGui::Checkbox("Real time##mark", &isRealTime)) change([isRealTime](ShotMark& edited) { edited.IsRealTime = isRealTime; });
+            StatusGuiService::ShowTooltip("Each run when it started in the training. Off: all together from 0. The start is a second of that clock.");
+
+            bool isOwnUpdates{ mark.Updates.has_value() };
+            if (ImGui::Checkbox("Own updates", &isOwnUpdates))
+            {
+                change([isOwnUpdates, range = m_TheaterStore.GetControls().Updates](ShotMark& edited) {
+                    edited.Updates = isOwnUpdates ? std::optional<UpdateRange>{ range } : std::nullopt;
+                });
+            }
+            StatusGuiService::ShowTooltip("While the shot plays only the runs of these updates are shown, of the ones loaded. Off: the updates of the Theater tab.");
+            if (mark.Updates)
+            {
+                std::array<int, 2> updates{ static_cast<int>(mark.Updates->First), static_cast<int>(mark.Updates->Last) };
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
+                if (ImGui::InputInt2("0 = no limit##markUpdates", updates.data()))
+                {
+                    change([updates](ShotMark& edited) {
+                        edited.Updates = UpdateRange{ .First = static_cast<std::uint64_t>((std::max)(updates[0], 0)), .Last = static_cast<std::uint64_t>((std::max)(updates[1], 0)) };
+                    });
+                }
+            }
+        }
+
+        if (shot.Kind == ShotKind::Orbit)
+        {
+            bool isRealClock{ mark.IsRealClock };
+            if (ImGui::Checkbox("Real clock", &isRealClock)) change([isRealClock](ShotMark& edited) { edited.IsRealClock = isRealClock; });
+            StatusGuiService::ShowTooltip("The turn and the length go in real seconds since the start of the shot, also with the theater paused.");
+        }
+
+        ImGui::TreePop();
+    }
+
+    auto DirectorUIService::DrawFollowFields(std::uint32_t id, const Shot& shot) -> void
+    {
+        // The preset fills every field at once (a combo that always shows its label), then each field is edited apart.
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+        if (ImGui::BeginCombo("##followPreset", "Preset"))
+        {
+            for (const FollowPreset& preset : k_FollowPresets)
+            {
+                if (ImGui::Selectable(std::string{ preset.Name }.c_str())) EditShot(m_DirectorStore, id, [&preset](Shot& edited) { edited = ApplyFollowPreset(std::move(edited), preset); });
+            }
+
+            ImGui::EndCombo();
+        }
+
+        StatusGuiService::ShowTooltip("Preset: fills the frame, azimuth, elevation, distance, side, look ahead, spin and lag of this shot; every field can be edited after.");
+
+        const std::array<const char*, 3> frameLabels{ "Aim", "Motion", "World" };
+        int frame{ static_cast<int>(shot.FollowFrameKind) };
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+        if (ImGui::Combo("##followFrame", &frame, frameLabels.data(), static_cast<int>(frameLabels.size())))
+        {
+            EditShot(m_DirectorStore, id, [frame](Shot& edited) { edited.FollowFrameKind = static_cast<FollowFrame>(frame); });
+        }
+
+        StatusGuiService::ShowTooltip("Frame: what the azimuth turns from. Aim: the heading of the agent. Motion: its direction of travel (the last one when it stands still). "
+            "World: a fixed north, so the camera does not turn with anybody.");
+
+        // What it frames (DA0419): the subject and, optionally, a second one. With two the camera frames both from behind the first looking at the second.
+        const std::array<const char*, 5> roleLabels{ "Agent", "Own flag", "Enemy flag", "Own stand", "Enemy stand" };
+        int subjectRole{ static_cast<int>(shot.FollowSubjectRole) };
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
+        if (ImGui::Combo("##followSubject", &subjectRole, roleLabels.data(), static_cast<int>(roleLabels.size())))
+        {
+            EditShot(m_DirectorStore, id, [subjectRole](Shot& edited) { edited.FollowSubjectRole = static_cast<FollowRole>(subjectRole); });
+        }
+
+        StatusGuiService::ShowTooltip("Subject: what the camera follows. The agent of the rotation, or its own flag, the enemy flag (where its carrier is while it is carried), "
+            "its own stand or the enemy stand. If the objective is not there (no flags, the engine recreating it) the camera stays where it is.");
+
+        const std::array<const char*, 6> secondLabels{ "No second", "Agent", "Own flag", "Enemy flag", "Own stand", "Enemy stand" };
+        int second{ shot.FollowSecond ? static_cast<int>(*shot.FollowSecond) + 1 : 0 };
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
+        if (ImGui::Combo("##followSecond", &second, secondLabels.data(), static_cast<int>(secondLabels.size())))
+        {
+            EditShot(m_DirectorStore, id, [second](Shot& edited) { edited.FollowSecond = second == 0 ? std::nullopt : std::optional<FollowRole>{ static_cast<FollowRole>(second - 1) }; });
+        }
+
+        StatusGuiService::ShowTooltip("Second: another subject to frame with the first. The camera looks at the point between them from behind the first (azimuth 180), "
+            "and backs off as they get apart. If it is not there the shot is the one of the first alone.");
+
+        // The numbers go folded under the row, one per line (the cell of the table is narrow), in the same order as the file.
+        struct Field
+        {
+            const char* Id;
+            const char* Format;
+            float Value;
+            float Speed;
+            float Min;
+            float Max;
+            const char* Tip;
+            void (*Set)(Shot&, float);
+        };
+
+        const std::array<Field, 8> fields{ {
+            { "##followAzimuth", "%.0f az", shot.FollowAzimuth, 1.0f, -180.0f, 180.0f, "Azimuth: degrees around the subject from the forward of the frame, positive to the left. 0 in front of the subject, 180 behind.",
+                [](Shot& edited, float value) { edited.FollowAzimuth = value; } },
+            { "##followElevation", "%.0f el", shot.FollowElevation, 0.5f, -k_FollowMaxElevation, k_FollowMaxElevation, "Elevation: degrees above the horizon (negative below). 89.5 is straight over the subject, -89.5 straight under.",
+                [](Shot& edited, float value) { edited.FollowElevation = value; } },
+            { "##followDistance", "%.2f away", shot.FollowDistance, 0.05f, k_MinFollowDistance, k_MaxFollowDistance, "Distance: world units from the eye of the subject.",
+                [](Shot& edited, float value) { edited.FollowDistance = value; } },
+            { "##followSide", "%.2f right", shot.FollowSide, 0.05f, -k_MaxFollowSide, k_MaxFollowSide, "Side: world units to the right of the camera, negative to the left. About 0.7 is over the shoulder.",
+                [](Shot& edited, float value) { edited.FollowSide = value; } },
+            { "##followLookAhead", "%.1f ahead", shot.FollowLookAhead, 0.05f, 0.0f, k_MaxFollowLookAhead, "Look ahead: world units ahead of the subject the camera looks at. 0 looks at the subject.",
+                [](Shot& edited, float value) { edited.FollowLookAhead = value; } },
+            { "##followSpin", "%.0f deg/s", shot.FollowSpin, 0.5f, -k_MaxFollowSpin, k_MaxFollowSpin, "Spin: degrees per second added to the azimuth in real time, an orbit around the subject. 0 stays.",
+                [](Shot& edited, float value) { edited.FollowSpin = value; } },
+            { "##followFrameLag", "%.2f s frame lag", shot.FollowFrameLagSeconds, 0.01f, 0.0f, k_MaxFollowLagSeconds, "Frame lag: real seconds the heading the azimuth turns from takes to cover half of a change. Lower follows the agent faster, 0 follows it at once.",
+                [](Shot& edited, float value) { edited.FollowFrameLagSeconds = value; } },
+            { "##followLag", "%.2f s lag", shot.FollowLagSeconds, 0.01f, 0.0f, k_MaxFollowLagSeconds, "Lag: real seconds the camera takes to cover half of a change. 0 follows with no smoothing.",
+                [](Shot& edited, float value) { edited.FollowLagSeconds = value; } },
+        } };
+
+        if (!ImGui::TreeNodeEx("Pose##followPose", ImGuiTreeNodeFlags_None)) return;
+
+        for (const Field& field : fields)
+        {
+            float value{ field.Value };
+
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
+            if (ImGui::DragFloat(field.Id, &value, field.Speed, field.Min, field.Max, field.Format, ImGuiSliderFlags_AlwaysClamp))
+            {
+                EditShot(m_DirectorStore, id, [value, set = field.Set](Shot& edited) { set(edited, value); });
+            }
+
+            StatusGuiService::ShowTooltip(field.Tip);
+        }
+
+        ImGui::TreePop();
+    }
+}

@@ -1,6 +1,18 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="Director">
+      <UniqueIdentifier>{7c3e0d0d-8d48-48b4-b987-fd797cb21a67}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Director\System">
+      <UniqueIdentifier>{4a44877e-697b-42ab-bc63-81becf0d331f}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Options">
+      <UniqueIdentifier>{b75119df-f9d1-4aba-bafd-bd591b9872fc}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Options\System">
+      <UniqueIdentifier>{3571e202-0838-4729-8713-a27eb42781df}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Theater">
       <UniqueIdentifier>{76053632-9981-48f5-9f48-e096d9016c12}</UniqueIdentifier>
     </Filter>
@@ -283,6 +295,18 @@
     </ClCompile>
     <ClCompile Include="Oracle\Type\DevTools.Workbench.Oracle.Type.ixx">
       <Filter>Oracle\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Director\System\DirectorUIService.cpp">
+      <Filter>Director\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Director\System\DirectorUIService.ixx">
+      <Filter>Director\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Options\System\OptionsUIService.cpp">
+      <Filter>Options\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Options\System\OptionsUIService.ixx">
+      <Filter>Options\System</Filter>
     </ClCompile>
     <ClCompile Include="Theater\State\TheaterUIStore.cpp">
       <Filter>Theater\State</Filter>

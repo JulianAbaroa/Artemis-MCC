@@ -36,7 +36,7 @@ export namespace DevTools::Workbench::Hotkey::State
         static constexpr std::uint32_t k_VkF4{ 0x73 };
         static constexpr std::uint32_t k_VkF6{ 0x75 };
 
-        const std::array<Binding, 15> m_Bindings
+        const std::array<Binding, 16> m_Bindings
         { {
             { Action::ToggleLauncher, Scope::UI, k_VkF2, false,
                 "Toggle Launcher", "F2", "Show or hide the launcher." },
@@ -61,6 +61,9 @@ export namespace DevTools::Workbench::Hotkey::State
 
             { Action::None, Scope::Viewer, 0, false,
                 "Director Play / Stop", "F7", "Plays the saved shots of the map in real time, or stops. Needs the Viewer active." },
+
+            { Action::None, Scope::Viewer, 0, false,
+                "Director Retake", "F8", "Plays the shot that plays, or the last one, again from its start and stays at its last frame. Turns the Viewer on." },
 
             { Action::None, Scope::Viewer, 0, false,
                 "Director Add Fixed Shot", "INSERT", "Free camera. Saves the pose that is seen as a fixed shot of the director." },

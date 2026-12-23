@@ -25,6 +25,7 @@ import DevTools.Workbench.Simulation.System;
 import DevTools.Workbench.Viewer.System;
 import DevTools.Workbench.Theater.State;
 import DevTools.Workbench.Theater.System;
+import DevTools.Workbench.Director.System;
 import DevTools.Workbench.TickDump.State;
 import DevTools.Workbench.TickDump.System;
 import DevTools.Workbench.Bench.State;
@@ -66,6 +67,7 @@ export namespace DevTools::Workbench
         using SimulationUIService = DevTools::Workbench::Simulation::System::SimulationUIService;
         using ViewerUIService = DevTools::Workbench::Viewer::System::ViewerUIService;
         using TheaterUIService = DevTools::Workbench::Theater::System::TheaterUIService;
+        using DirectorUIService = DevTools::Workbench::Director::System::DirectorUIService;
         using TickDumpUIService = DevTools::Workbench::TickDump::System::TickDumpUIService;
         using BenchUIService = DevTools::Workbench::Bench::System::BenchUIService;
         using LogsUIService = DevTools::Workbench::Logs::System::LogsUIService;
@@ -81,11 +83,12 @@ export namespace DevTools::Workbench
             m_DefinitionsInspectorUIService(exportLayer.m_TickStore, resolved.m_DefinitionsStore, viewer.m_SelectionStore, service.m_SettingsStore),
             m_SettingsUIService(service.m_SettingsStore, service.m_SettingsService, service.m_Log, m_HotkeyUIStore, preferences, m_SettingsUIStore),
             m_ViewerUIService(viewer.m_OptionsStore, viewer.m_CameraStore, service.m_ObservedPlayerStore, exportLayer.m_TickStore,
-                viewer.m_InspectorService, viewer.m_DirectorStore, engine.m_PuppetRequestStore,
+                viewer.m_InspectorService, engine.m_PuppetRequestStore,
                 engine.m_DrawCaptureStore, engine.m_EntryInjectionStore),
             m_TheaterUIService(service.m_Log, service.m_SettingsStore, engine.m_MatchConfigStore, engine.m_MatchConfigService, engine.m_MatchCycleStore,
                 engine.m_MatchSetupService, engine.m_EntryInjectionStore, viewer.m_DirectorStore, viewer.m_TheaterStore, m_TheaterUIStore, exportLayer.m_TickStore,
                 engine.m_PuppetRequestStore, engine.m_DrawCaptureStore),
+            m_DirectorUIService(viewer.m_OptionsStore, viewer.m_CameraStore, viewer.m_DirectorStore, viewer.m_TheaterStore),
             m_SimulationUIService(service.m_Log, service.m_TelemetryStore, engine.m_LifecycleStore, engine.m_MatchConfigStore,
                 engine.m_MatchConfigService, engine.m_MapVariantCatalogService, engine.m_MapVariantDecodeStore, engine.m_LocalUserStore,
                 engine.m_VirtualInputStore, engine.m_PlayerActionStore,
@@ -168,6 +171,7 @@ export namespace DevTools::Workbench
         SettingsUIService m_SettingsUIService;
         ViewerUIService m_ViewerUIService;
         TheaterUIService m_TheaterUIService;
+        DirectorUIService m_DirectorUIService;
         SimulationUIService m_SimulationUIService;
         TickDumpUIService m_TickDumpUIService;
         LogsUIService m_LogsUIService;

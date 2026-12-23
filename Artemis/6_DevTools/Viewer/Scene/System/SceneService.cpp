@@ -286,6 +286,7 @@ namespace DevTools::Viewer::Scene::System
         m_LastDirectedPlayer = k_NoHandle;
         m_IsPovAnchored = false;
         m_DirectorService.Stop();
+        m_TheaterStore.SetHold(std::nullopt);
         this->ReleaseDirectedSelection();
         m_CameraService.Deactivate();
     }
@@ -349,11 +350,14 @@ namespace DevTools::Viewer::Scene::System
     {
         m_FollowSubjects = tick && tick->Players ? BuildFollowSubjects(m_Roster, *tick->Players, m_FramePoses, tick->ObjectiveDetails.get(), tick->Entities.get()) : FollowSubjectList{};
 
-        const DirectorInput input{ .Now = std::chrono::steady_clock::now(), .HasRoster = tick != nullptr, .Roster = m_Roster,
+        // note: The pose given here is seen in the next frame of the game, so the clock is the one of the ghosts of that frame.
+        const DirectorInput input{ .Now = std::chrono::steady_clock::now(), .Theater = m_TheaterService.GetShownClock(), .HasRoster = tick != nullptr, .Roster = m_Roster,
             .Round = tick && tick->Match ? std::optional<std::int16_t>{ tick->Match->RoundIndex } : std::nullopt, .Subjects = m_FollowSubjects,
             .Wall = m_DirectorStore.GetWallResult() };
 
         const DirectorFrame frame{ m_DirectorService.Update(input) };
+        m_TheaterStore.SetHold(frame.Hold);
+
         // note: The wall ray goes out every frame a follow shot plays, also the one that has no pose yet (its answer starts the shot), and the AI thread
         // answers it in its next tick.
         if (frame.IsPlaying && frame.Wall) m_DirectorStore.SetWallRequest(*frame.Wall);

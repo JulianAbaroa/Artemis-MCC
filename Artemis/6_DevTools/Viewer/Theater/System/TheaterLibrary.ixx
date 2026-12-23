@@ -49,6 +49,12 @@ export namespace DevTools::Viewer::Theater::System
     // loop on, else at 0). A length of 0 or less gives 0.
     auto WrapClock(const Blam::Runtime::Theater::Type::Clock::TheaterClock& clock, double length, bool isLoop) -> Blam::Runtime::Theater::Type::Clock::TheaterClock;
 
+    // return: The switches the player goes by while the director holds the clock: those of the panel with the ones of the hold over them.
+    auto ApplyHold(const Type::TheaterHold& hold, const Type::TheaterControls& controls) -> Type::TheaterControls;
+
+    // return: Whether a run of the update is shown with the range.
+    auto IsUpdateShown(const Type::UpdateRange& range, std::uint64_t update) -> bool;
+
     // return: The flag the capture of the flag of the Viewer tab takes (P8): one at home, the one whose stand is nearest to the point (the camera of the followed player), else the lowest
     // handle. A dropped one only when none is at home, k_NoHandle when every flag is carried or there is none.
     auto ChooseNearestFlag(const Perception::Details::Type::ObjectiveDetails& objectives, const std::optional<Common::Math::Type::Vec3>& near) -> std::uint32_t;

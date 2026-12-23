@@ -17,6 +17,7 @@ namespace
 {
     using Engine::Render::DrawCapture::Type::GhostFrame;
     using DevTools::Viewer::Theater::Type::TheaterControls;
+    using DevTools::Viewer::Theater::Type::TheaterHold;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
@@ -27,7 +28,9 @@ namespace
     using DevTools::Viewer::Theater::Type::PlayerFrame;
     using DevTools::Viewer::Theater::Type::TheaterPace;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
+    using DevTools::Viewer::Theater::Type::TheaterShownClock;
     using DevTools::Viewer::Theater::Type::TheaterStatus;
+    using DevTools::Viewer::Theater::Type::UpdateRange;
     using DevTools::Viewer::Theater::Type::WindowStats;
     using Blam::Runtime::Theater::Type::Run::RunInstant;
     using Blam::Runtime::Theater::Type::Run::RunPhase;
@@ -88,10 +91,12 @@ namespace DevTools::Viewer::Theater::System
             {
                 const std::lock_guard<std::mutex> lock{ m_FrameMutex };
                 isClearDue = std::exchange(m_IsClearDue, false);
+                if (isClearDue) m_ShownSeconds.reset();
                 if (!m_Ready.empty())
                 {
                     next = std::move(m_Ready.front());
                     m_Ready.pop_front();
+                    m_ShownSeconds = next->Seconds;
                 }
 
                 m_Frame.Now = now;
@@ -121,6 +126,17 @@ namespace DevTools::Viewer::Theater::System
             {
             }
         }
+    }
+
+    auto TheaterService::GetShownClock() const -> TheaterShownClock
+    {
+        const std::lock_guard<std::mutex> lock{ m_FrameMutex };
+        TheaterShownClock clock{ m_PlayerClock };
+        if (clock.Load == 0 || !m_IsGhostClock) return clock;
+
+        if (!m_Ready.empty()) clock.Seconds = m_Ready.front().Seconds;
+        else if (m_ShownSeconds && !m_IsClearDue) clock.Seconds = *m_ShownSeconds;
+        return clock;
     }
 
     auto TheaterService::Play(std::stop_token stop) -> void
@@ -219,8 +235,17 @@ namespace DevTools::Viewer::Theater::System
 
         TheaterControls controls{ m_TheaterStore.GetControls() };
         this->StepMeasurement(now, controls);
+        const std::optional<TheaterHold> hold{ m_TheaterStore.GetHold() };
+        if (hold) controls = ApplyHold(*hold, controls);
+
         const double length{ PlaybackLength(m_Library->Summary, controls.IsRealTime) };
-        const std::optional<double> seek{ m_TheaterStore.TakeSeekRequest() };
+        std::optional<double> seek{ m_TheaterStore.TakeSeekRequest() };
+        if (hold && hold->Serial != m_HoldSerial)
+        {
+            // The jump of the director wins over the time slider in the same frame.
+            m_HoldSerial = hold->Serial;
+            seek = hold->StartSeconds;
+        }
         if (seek)
         {
             // The ghosts made ahead are of before the seek.
@@ -235,10 +260,12 @@ namespace DevTools::Viewer::Theater::System
         TheaterClock candidate{ seek ? Blam::Runtime::Theater::System::Seek(m_Clock, *seek) : m_Clock };
         const double step{ isGameTicking && !m_IsHoldingClock ? realSeconds : 0.0 };
         candidate = WrapClock(Blam::Runtime::Theater::System::Advance(candidate, step), length, controls.IsLoop);
+        if (hold && hold->StopSeconds) candidate.Seconds = (std::min)(candidate.Seconds, *hold->StopSeconds);
 
         // The clock goes to a place of its own instead of moving on: it is held there until what it needs to play from there is in memory.
-        const bool isRealTimeChanged{ m_PosedSeconds && m_IsPosedRealTime != controls.IsRealTime };
-        const bool isJump{ seek || !m_PosedSeconds || candidate.Seconds < m_Clock.Seconds || isRealTimeChanged };
+        // note: Other updates are other runs, whose blocks are not in memory yet, so it is one more jump.
+        const bool isRunsChanged{ m_PosedSeconds && (m_IsPosedRealTime != controls.IsRealTime || m_PosedUpdates != controls.Updates) };
+        const bool isJump{ seek || !m_PosedSeconds || candidate.Seconds < m_Clock.Seconds || isRunsChanged };
         if (isJump && (seek || !m_IsHoldingClock)) m_MarginSince.reset();
         if (isJump) m_IsHoldingClock = true;
 
@@ -249,7 +276,8 @@ namespace DevTools::Viewer::Theater::System
         // read ahead is asked for as one it cannot play without).
         const bool isFar{ !m_PlannedSeconds || std::abs(candidate.Seconds - *m_PlannedSeconds) >= k_PlanStepSeconds || seek.has_value() };
         const bool isWaitDue{ m_IsWaitingForPoses && now - m_PlannedAt >= std::chrono::duration<double>(k_PlanStepSeconds) };
-        if (m_IsPlanDue || isFar || m_Windows.IsPlanStale() || isWaitDue || m_IsPlannedRealTime != controls.IsRealTime || m_IsPlannedLoop != controls.IsLoop)
+        if (m_IsPlanDue || isFar || m_Windows.IsPlanStale() || isWaitDue || m_IsPlannedRealTime != controls.IsRealTime || m_IsPlannedLoop != controls.IsLoop ||
+            m_PlannedUpdates != controls.Updates)
         {
             const double lead{ k_ReadAheadSeconds * m_Clock.Speed };
             const auto place{ [&](double clock, std::vector<std::optional<double>>& places)
@@ -257,6 +285,9 @@ namespace DevTools::Viewer::Theater::System
                     places.assign(runCount, std::nullopt);
                     for (std::size_t i{ 0 }; i < runCount; ++i)
                     {
+                        // A run that is not shown needs no poses.
+                        if (i < runs.size() && !IsUpdateShown(controls.Updates, runs[i].Update)) continue;
+
                         const double start{ i < runs.size() ? runs[i].StartSeconds : 0.0 };
                         const double runLength{ i < runs.size() ? runs[i].Seconds : 0.0 };
                         const std::optional<double> seconds{ RunSecondsAt(clock, start, controls.IsRealTime) };
@@ -278,6 +309,7 @@ namespace DevTools::Viewer::Theater::System
             m_PlannedAt = now;
             m_IsPlannedRealTime = controls.IsRealTime;
             m_IsPlannedLoop = controls.IsLoop;
+            m_PlannedUpdates = controls.Updates;
             m_IsPlanDue = false;
         }
         m_Windows.Adopt(k_AdoptBudget);
@@ -290,7 +322,7 @@ namespace DevTools::Viewer::Theater::System
         // note: Switching real time on or off moves every run, so it takes the poses again too. So do other copies of the test of performance, because the
         // instants of an earlier frame cannot be read any more.
         const bool isCopiesChanged{ controls.Copies != m_MadeCopies || controls.CopySpacing != m_MadeSpacing };
-        const bool isNew{ seek.has_value() || !m_PosedSeconds || *m_PosedSeconds != candidate.Seconds || !m_IsGhostsShown || m_IsPosedRealTime != controls.IsRealTime ||
+        const bool isNew{ seek.has_value() || !m_PosedSeconds || *m_PosedSeconds != candidate.Seconds || !m_IsGhostsShown || isRunsChanged ||
             m_IsWaitingForPoses || (isCopiesChanged && controls.IsShowGhosts) };
         bool isMade{ false };
         if (isNew)
@@ -298,8 +330,15 @@ namespace DevTools::Viewer::Theater::System
             // In real time a run that has not started yet has no pose and no ghost.
             m_Instants.clear();
             m_Waiting = 0;
+            m_Hidden = 0;
             for (std::size_t i{ 0 }; i < runCount; ++i)
             {
+                if (i < runs.size() && !IsUpdateShown(controls.Updates, runs[i].Update))
+                {
+                    ++m_Hidden;
+                    continue;
+                }
+
                 const double start{ i < runs.size() ? runs[i].StartSeconds : 0.0 };
                 const std::optional<double> seconds{ RunSecondsAt(candidate.Seconds, start, controls.IsRealTime) };
                 if (!seconds)
@@ -336,6 +375,7 @@ namespace DevTools::Viewer::Theater::System
                 m_IsHoldingClock = false;
                 m_PosedSeconds = m_Clock.Seconds;
                 m_IsPosedRealTime = controls.IsRealTime;
+                m_PosedUpdates = controls.Updates;
                 isMade = true;
             }
         }
@@ -363,6 +403,7 @@ namespace DevTools::Viewer::Theater::System
 
         TheaterPlayback playback{ m_Counts };
         playback.Waiting = m_Waiting;
+        playback.Hidden = m_Hidden;
         playback.Seconds = m_Clock.Seconds;
         playback.Length = length;
         playback.IsWaitingForGame = !isGameTicking;
@@ -382,6 +423,9 @@ namespace DevTools::Viewer::Theater::System
         this->ShowGhosts(controls.IsShowGhosts);
 
         const std::lock_guard<std::mutex> lock{ m_FrameMutex };
+        m_PlayerClock = TheaterShownClock{ .Load = m_Loads, .Seconds = m_Clock.Seconds, .Length = length, .IsLoop = controls.IsLoop, .HoldSerial = m_HoldSerial,
+            .IsWaitingForPoses = m_IsWaitingForPoses };
+        m_IsGhostClock = controls.IsShowGhosts;
         // A frame of the game that came meanwhile goes first: it says whether the game still ticks.
         return m_IsMade && m_Ready.size() < k_FramesAhead && !m_Frame.IsWaiting;
     }
@@ -560,6 +604,7 @@ namespace DevTools::Viewer::Theater::System
         auto library{ std::make_shared<const TheaterLibrary>(std::move(*loaded)) };
         m_Windows.Begin(library);
         m_Library = std::move(library);
+        ++m_Loads;
         m_Clock = {};
         m_PosedSeconds.reset();
         m_PlannedSeconds.reset();
@@ -586,6 +631,10 @@ namespace DevTools::Viewer::Theater::System
         m_Clock = {};
         m_StepTimes.clear();
         m_TheaterStore.PublishPlayback(TheaterPlayback{});
+        {
+            const std::lock_guard<std::mutex> lock{ m_FrameMutex };
+            m_PlayerClock = {};
+        }
         this->ShowGhosts(false);
     }
 

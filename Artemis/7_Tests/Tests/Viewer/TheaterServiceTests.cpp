@@ -10,6 +10,9 @@ import Blam.Layout.Pose.Type;
 import Blam.Layout.Pose.System;
 import Blam.Runtime.Theater.Type;
 import Blam.Runtime.Theater.System;
+import DevTools.Viewer.Director.Type;
+import DevTools.Viewer.Director.State;
+import DevTools.Viewer.Director.System;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Theater.State;
 import DevTools.Viewer.Theater.System;
@@ -37,15 +40,27 @@ namespace
     using Blam::Runtime::Theater::Type::Run::RunPose;
     using Tests::Support::TheaterOracle::RunRecording;
     using Tests::Support::TheaterOracle::RunShare;
+    using DevTools::Viewer::Director::State::DirectorStore;
+    using DevTools::Viewer::Director::System::DirectorService;
+    using DevTools::Viewer::Director::System::OrbitPose;
+    using DevTools::Viewer::Director::Type::CuePhase;
+    using DevTools::Viewer::Director::Type::DirectorFile;
+    using DevTools::Viewer::Director::Type::DirectorFrame;
+    using DevTools::Viewer::Director::Type::DirectorInput;
+    using DevTools::Viewer::Director::Type::Shot;
+    using DevTools::Viewer::Director::Type::ShotEndKind;
+    using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Theater::State::TheaterStore;
     using DevTools::Viewer::Theater::State::TheaterWindowStore;
     using DevTools::Viewer::Theater::System::TheaterService;
     using DevTools::Viewer::Theater::Type::k_MaxCopies;
     using DevTools::Viewer::Theater::Type::TheaterControls;
+    using DevTools::Viewer::Theater::Type::TheaterHold;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
     using DevTools::Viewer::Theater::Type::TheaterMeasurement;
+    using DevTools::Viewer::Theater::Type::UpdateRange;
     using Tests::Support::Theater::SceneBlocks;
     using Tests::Support::Theater::SceneIndex;
     using Tests::Support::Theater::SceneMotion;
@@ -138,6 +153,9 @@ namespace
             std::vector<RunPose> poses{};
             for (std::size_t run{ 0 }; run < m_Windows.size(); ++run)
             {
+                const std::uint64_t update{ m_Library.Summary.Runs[run].Update };
+                if (update < controls.Updates.First || (controls.Updates.Last != 0 && update > controls.Updates.Last)) continue;
+
                 const std::optional<double> seconds{ Player::RunSecondsAt(frame.Seconds, m_Library.Summary.Runs[run].StartSeconds, controls.IsRealTime) };
                 if (seconds) poses.push_back(Oracle::PoseAt(m_Windows[run], *seconds));
             }
@@ -469,6 +487,198 @@ TEST(TheaterServiceTests, TheGhostsArePublishedAsTheirSecondsSay)
     }
 
     EXPECT_EQ(stage.m_Sink.CountOf("ERROR"), 0u);
+}
+
+TEST(TheaterServiceTests, TheShownClockIsTheOneOfTheGhostsOfTheNextFrame)
+{
+    Stage stage{};
+    EXPECT_EQ(stage.m_Service.GetShownClock().Load, 0u);
+    stage.Set(TheaterControls{ .IsRealTime = false });
+    stage.Load();
+    ASSERT_TRUE(stage.Until([&]() { return ShownSeconds(stage) > 0.2; }));
+
+    std::size_t compared{ 0 };
+    for (int frame{ 0 }; frame < 200; ++frame)
+    {
+        // note: The player keeps its frames made before the next one of the game, but a busy machine may be late: the clock is then the one of the ghosts shown.
+        const double before{ ShownSeconds(stage) };
+        const double next{ stage.m_Service.GetShownClock().Seconds };
+        stage.Frame();
+        const double shown{ ShownSeconds(stage) };
+        if (shown < before) continue;
+
+        EXPECT_TRUE(shown == next || next == before) << before << " " << next << " " << shown;
+        if (shown == next && shown != before) ++compared;
+    }
+    EXPECT_GT(compared, 100u);
+
+    // Hidden, the clock of the player goes on.
+    stage.Set(TheaterControls{ .IsLoop = false, .IsShowGhosts = false, .IsRealTime = false });
+    ASSERT_TRUE(stage.Until([&]() { return ShownSeconds(stage) < 0.0 || stage.CountGhosts() == 0; }));
+    const double hidden{ stage.m_Service.GetShownClock().Seconds };
+    EXPECT_TRUE(stage.Until([&]() { return stage.m_Service.GetShownClock().Seconds > hidden + 0.05; }));
+
+    // Another load is another clock, and none without runs.
+    const std::uint64_t load{ stage.m_Service.GetShownClock().Load };
+    EXPECT_GT(stage.m_Service.GetShownClock().Length, 0.0);
+    stage.Load();
+    EXPECT_TRUE(stage.Until([&]() { return stage.m_Service.GetShownClock().Load == load + 1; }));
+    stage.m_Store.RequestUnload();
+    EXPECT_TRUE(stage.Until([&]() { return stage.m_Service.GetShownClock().Load == 0; }));
+}
+
+TEST(TheaterServiceTests, TheDirectorHoldsTheClockAndTheSwitchesOfThePanelStayAsTheyWere)
+{
+    const Expected expected{};
+    Stage stage{};
+    const TheaterControls panel{ .IsPaused = true, .Speed = 3.0f, .IsRealTime = true };
+    stage.Set(panel);
+    stage.Load();
+    ASSERT_TRUE(stage.Until([&]() { return ShownSeconds(stage) >= 0.0; }));
+
+    // It goes there with the pause of the panel on, and says so when the poses of the place are there.
+    TheaterHold hold{ .Serial = 5, .StartSeconds = 4.0, .Speed = 1.0f, .IsRealTime = false, .IsStill = true };
+    stage.m_Store.SetHold(hold);
+    ASSERT_TRUE(stage.Until([&]()
+        {
+            const auto clock{ stage.m_Service.GetShownClock() };
+            return clock.HoldSerial == 5 && !clock.IsWaitingForPoses;
+        }));
+    EXPECT_EQ(stage.m_Service.GetShownClock().Seconds, 4.0);
+    for (int frame{ 0 }; frame < 20; ++frame) stage.Frame();
+    EXPECT_EQ(ShownSeconds(stage), 4.0);
+
+    // The same serial does not jump again: it runs to the stop and not a frame further.
+    hold.IsStill = false;
+    hold.StopSeconds = 4.2;
+    stage.m_Store.SetHold(hold);
+    double last{ 4.0 };
+    ASSERT_TRUE(stage.Until([&]()
+        {
+            EXPECT_GE(ShownSeconds(stage), last);
+            last = ShownSeconds(stage);
+            return last >= 4.2;
+        }));
+    for (int frame{ 0 }; frame < 20; ++frame) stage.Frame();
+    EXPECT_EQ(ShownSeconds(stage), 4.2);
+    const auto frame{ stage.m_Ghosts.ShareIfNewer(0) };
+    ASSERT_TRUE(frame);
+    EXPECT_TRUE(expected.IsSame(*frame, TheaterControls{ .IsRealTime = false }));
+
+    // Let go, the panel rules again: paused.
+    const TheaterControls after{ stage.m_Store.GetControls() };
+    EXPECT_TRUE(after.IsPaused && after.IsLoop && after.IsRealTime && after.Speed == 3.0f);
+    stage.m_Store.SetHold(std::nullopt);
+    for (int each{ 0 }; each < 20; ++each) stage.Frame();
+    EXPECT_EQ(stage.m_Service.GetShownClock().Seconds, 4.2);
+}
+
+TEST(TheaterServiceTests, TheCameraOfARetakeIsTheOneOfTheGhostsOnScreenInEveryTake)
+{
+    Stage stage{};
+    stage.Set(TheaterControls{ .IsPaused = true, .IsRealTime = false });
+    stage.Load();
+    ASSERT_TRUE(stage.Until([&]() { return ShownSeconds(stage) >= 0.0; }));
+
+    // A shot with a mark, at half speed: a second of the theater. The scene point goes before Present, and what it sets is seen with the ghosts of that Present.
+    Shot shot{};
+    shot.Id = 1;
+    shot.Kind = ShotKind::Orbit;
+    shot.Name = "orbit";
+    shot.Radius = 5.0f;
+    shot.DegreesPerSecond = 90.0f;
+    shot.End = { .Kind = ShotEndKind::Seconds, .Value = 1.0f };
+    shot.Mark.StartSeconds = 3.0;
+    shot.Mark.Speed = 0.5f;
+    shot.Mark.IsRealTime = false;
+    DirectorFile file{};
+    file.Shots.push_back(shot);
+    DirectorStore store{};
+    DirectorService director{ store, stage.m_Log };
+    store.SetFile(file);
+
+    for (int take{ 0 }; take < 2; ++take)
+    {
+        store.RequestRetake(0);
+        std::size_t compared{ 0 };
+        const bool isDone{ stage.Until([&]()
+            {
+                const auto clock{ stage.m_Service.GetShownClock() };
+                const DirectorFrame frame{ director.Update(DirectorInput{ .Now = std::chrono::steady_clock::now(), .Theater = clock }) };
+                stage.m_Store.SetHold(frame.Hold);
+                const CuePhase cue{ store.GetStatus().Cue };
+                stage.Frame();
+                if (cue != CuePhase::Running && cue != CuePhase::Done) return false;
+
+                // note: A player that was late may finish a frame between the clock and Present. There is no telling which ghosts that Present shows, so it is left out.
+                if (cue == CuePhase::Running && ShownSeconds(stage) != clock.Seconds) return false;
+
+                const auto expected{ OrbitPose(shot, ShownSeconds(stage) - 3.0) };
+                EXPECT_EQ(frame.Eye.X, expected.Eye.X) << ShownSeconds(stage);
+                EXPECT_EQ(frame.Eye.Y, expected.Eye.Y) << ShownSeconds(stage);
+                ++compared;
+                return cue == CuePhase::Done;
+            }) };
+        ASSERT_TRUE(isDone);
+        EXPECT_GT(compared, 50u);
+        EXPECT_EQ(ShownSeconds(stage), 4.0);
+    }
+}
+
+TEST(TheaterServiceTests, OnlyTheRunsOfTheUpdatesAskedAreShownWithNoNewLoad)
+{
+    // Run i of the training is of the update i + 1.
+    const Expected expected{};
+    Stage stage{};
+    stage.Set(TheaterControls{ .IsRealTime = false, .Updates = { .First = 5, .Last = 9 } });
+    stage.Load();
+    EXPECT_EQ(stage.CompareFrames(expected, 30), 30u);
+    EXPECT_EQ(stage.CountGhosts(), 5u);
+    EXPECT_EQ(stage.m_Store.GetPlayback().Hidden, static_cast<std::uint32_t>(k_Runs - 5));
+    const double length{ stage.m_Store.GetPlayback().Length };
+    const std::uint64_t load{ stage.m_Service.GetShownClock().Load };
+
+    // Another range with the clock paused: the same second, other ghosts, whole.
+    stage.Set(TheaterControls{ .IsPaused = true, .IsRealTime = false, .Updates = { .First = 5, .Last = 9 } });
+    for (int frame{ 0 }; frame < 20; ++frame) stage.Frame();
+    const double paused{ ShownSeconds(stage) };
+    const TheaterControls late{ .IsPaused = true, .IsRealTime = false, .Updates = { .First = 30 } };
+    stage.Set(late);
+    ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() == k_Runs - 29; }));
+    EXPECT_EQ(ShownSeconds(stage), paused);
+    EXPECT_TRUE(expected.IsSame(*stage.m_Ghosts.ShareIfNewer(0), late));
+
+    // A shot of the director has its own, and the ones of the panel come back after it.
+    stage.m_Store.SetHold(TheaterHold{ .Serial = 1, .StartSeconds = 3.0, .Updates = UpdateRange{ .First = 1, .Last = 2 }, .IsStill = true });
+    ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() == 2; }));
+    EXPECT_EQ(ShownSeconds(stage), 3.0);
+    stage.m_Store.SetHold(std::nullopt);
+    ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() == k_Runs - 29; }));
+
+    // None of the runs, then all of them again.
+    stage.Set(TheaterControls{ .IsRealTime = false, .Updates = { .First = 500 } });
+    ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() == 0; }));
+    EXPECT_EQ(stage.m_Store.GetPlayback().Hidden, static_cast<std::uint32_t>(k_Runs));
+    stage.Set(TheaterControls{ .IsRealTime = false });
+    ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() == k_Runs; }));
+    EXPECT_EQ(stage.CompareFrames(expected, 30), 30u);
+    EXPECT_EQ(stage.m_Store.GetPlayback().Length, length);
+    EXPECT_EQ(stage.m_Service.GetShownClock().Load, load);
+}
+
+TEST(TheaterServiceTests, AHoldGoesOverTheSwitchesItSays)
+{
+    const TheaterControls panel{ .IsPaused = true, .Speed = 3.0f, .IsRealTime = true };
+    const TheaterControls none{ Player::ApplyHold(TheaterHold{}, panel) };
+    EXPECT_TRUE(none.IsPaused && !none.IsLoop && none.IsRealTime && none.Speed == 3.0f);
+
+    const TheaterControls running{ Player::ApplyHold(TheaterHold{ .Speed = 0.5f, .IsRealTime = false }, panel) };
+    EXPECT_TRUE(!running.IsPaused && !running.IsRealTime && running.Speed == 0.5f);
+
+    EXPECT_TRUE(Player::ApplyHold(TheaterHold{ .Speed = 0.5f, .IsStill = true }, panel).IsPaused);
+    EXPECT_TRUE(Player::ApplyHold(TheaterHold{ .Speed = 0.0f }, TheaterControls{}).IsPaused);
+    EXPECT_FALSE(Player::ApplyHold(TheaterHold{ .IsUnpaused = true }, panel).IsPaused);
+    EXPECT_TRUE(Player::ApplyHold(TheaterHold{ .IsUnpaused = true, .IsStill = true }, panel).IsPaused);
 }
 
 TEST(TheaterServiceTests, TheCopiesAreMadeAgainWhileTheClockIsPaused)

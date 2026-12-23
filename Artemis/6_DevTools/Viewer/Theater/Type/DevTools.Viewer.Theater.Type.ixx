@@ -189,6 +189,15 @@ export namespace DevTools::Viewer::Theater::Type
         std::uint64_t EstimatedBytes{ 0 };
     };
 
+    // The updates of the training whose runs are shown, both ends included. 0 does not limit that end.
+    struct UpdateRange
+    {
+        std::uint64_t First{ 0 };
+        std::uint64_t Last{ 0 };
+
+        friend auto operator==(const UpdateRange&, const UpdateRange&) -> bool = default;
+    };
+
     // The switches of the panel.
     struct TheaterControls
     {
@@ -200,6 +209,8 @@ export namespace DevTools::Viewer::Theater::Type
         bool IsShowGhosts{ true };
         // Each run starts when it started in the training (StartSeconds). Off, every run starts at 0.
         bool IsRealTime{ true };
+        // Only the runs of these updates play and are drawn, of the ones loaded (TV4 D4a). The length of the clock is still the one of all of them.
+        UpdateRange Updates{};
         // The test of performance: how many times the runs are drawn, and the world units between two copies.
         std::uint32_t Copies{ 1 };
         float CopySpacing{ k_DefaultCopySpacing };
@@ -219,6 +230,8 @@ export namespace DevTools::Viewer::Theater::Type
         std::uint32_t Objects{ 0 };
         // Runs that have not started yet on the clock of the training.
         std::uint32_t Waiting{ 0 };
+        // Runs left out by TheaterControls::Updates. They are in none of the counts above.
+        std::uint32_t Hidden{ 0 };
         // The ghosts given to the engine path with their copies, and the time the last frame of ghosts took to make (the ghosts, their copies and the hand-over).
         std::uint32_t Ghosts{ 0 };
         float MakeMicroseconds{ 0.0f };
@@ -234,6 +247,44 @@ export namespace DevTools::Viewer::Theater::Type
 
         // The clock waits because the game advances no ticks (IsGameTicking): the map loads, the menus of MCC or a pause.
         bool IsWaitingForGame{ false };
+    };
+
+    // What the director asks of the player while it holds the clock for a shot with a mark or a retake (TV4 D4a). It goes over the switches of the panel without
+    // changing them, so they are as the user left them when the director lets go. The loop is always off.
+    struct TheaterHold
+    {
+        // A new one moves the clock to StartSeconds, once.
+        std::uint64_t Serial{ 0 };
+        double StartSeconds{ 0.0 };
+        // The clock never goes past it.
+        std::optional<double> StopSeconds{};
+        // The speed (0 keeps the ghosts frozen) and whether the runs are in real time. None leaves the switches of the panel, the pause too.
+        std::optional<float> Speed{};
+        std::optional<bool> IsRealTime{};
+        // The updates shown. None leaves the ones of the panel.
+        std::optional<UpdateRange> Updates{};
+        // The runs play even when the panel has them paused. Speed says so by itself.
+        bool IsUnpaused{ false };
+        // The clock stays where it is, whatever the speed.
+        bool IsStill{ false };
+
+        friend auto operator==(const TheaterHold&, const TheaterHold&) -> bool = default;
+    };
+
+    // The clock of the ghosts on screen, for whoever moves with them (the director).
+    // note: TheaterPlayback::Seconds is the clock of the player, up to k_FramesAhead frames ahead of what is seen.
+    struct TheaterShownClock
+    {
+        // Which load the runs are of, counted from 1. 0: no runs, so there is no clock.
+        std::uint64_t Load{ 0 };
+        // The seconds of the ghosts the next frame of the game shows: the next ones made, else the ones shown now. With the ghosts hidden, the clock of the player.
+        double Seconds{ 0.0 };
+        double Length{ 0.0 };
+        // At the end the clock goes back to 0.
+        bool IsLoop{ false };
+        // The last TheaterHold::Serial the clock was moved for, and whether the poses of the place it went to are not all in memory yet.
+        std::uint64_t HoldSerial{ 0 };
+        bool IsWaitingForPoses{ false };
     };
 
     // What the render thread leaves to the thread of the player: the last frame of the game and how many came since the player took one.

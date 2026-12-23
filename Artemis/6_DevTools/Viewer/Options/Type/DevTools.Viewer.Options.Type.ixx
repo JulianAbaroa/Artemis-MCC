@@ -4,7 +4,7 @@ import std;
 
 export namespace DevTools::Viewer::Options::Type
 {
-    // Section of the Viewer tab an option is drawn in. The layers are drawn apart, one row each (Layer).
+    // Section of the Viewer tab an option is drawn in (Director is the Director tab). The layers are drawn apart, one row each (Layer).
     enum class Group : std::uint8_t
     {
         Camera,

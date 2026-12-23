@@ -42,6 +42,7 @@ namespace
     using DevTools::Viewer::Theater::Type::MeasurementPhase;
     using DevTools::Viewer::Theater::Type::RunsMap;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
+    using DevTools::Viewer::Theater::Type::UpdateRange;
     using DevTools::Viewer::Theater::Type::TheaterRunInfo;
     using DevTools::Viewer::Theater::Type::TheaterStatus;
     using DevTools::Viewer::Theater::System::ChooseMapVariant;
@@ -413,6 +414,7 @@ namespace DevTools::Workbench::Theater::System
         if (status.State != TheaterLoadState::Loaded) return;
 
         ImGui::SeparatorText("Playback");
+        if (m_TheaterStore.GetHold()) ImGui::TextDisabled("the director has the clock: these switches rule again when it stops (F7)");
 
         TheaterControls controls{ m_TheaterStore.GetControls() };
         if (ImGui::Checkbox("Pause", &controls.IsPaused)) m_TheaterStore.ChangeControls([&controls](TheaterControls& each) { each.IsPaused = controls.IsPaused; });
@@ -430,8 +432,24 @@ namespace DevTools::Workbench::Theater::System
             m_TheaterStore.ChangeControls([&controls](TheaterControls& each) { each.Speed = controls.Speed; });
         }
 
-        // The length goes in the format of the slider, so the slider reads "12.3 of 95.0 s".
         const TheaterPlayback playback{ m_TheaterStore.GetPlayback() };
+        std::array<int, 2> updates{ static_cast<int>(controls.Updates.First), static_cast<int>(controls.Updates.Last) };
+        if (ImGui::InputInt2("Updates shown (0 = no limit)", updates.data()))
+        {
+            m_TheaterStore.ChangeControls([&updates](TheaterControls& each) {
+                each.Updates = UpdateRange{ .First = static_cast<std::uint64_t>((std::max)(updates[0], 0)), .Last = static_cast<std::uint64_t>((std::max)(updates[1], 0)) };
+            });
+        }
+        StatusGuiService::ShowTooltip("Of the runs loaded, only the ones of these updates play and are drawn, with no new load. The clock keeps the length of all of them. "
+            "Play sets it to every update.");
+        const std::size_t loadedRuns{ status.Summary.Runs.size() };
+        if (playback.Hidden != 0 && playback.Hidden >= loadedRuns)
+        {
+            const auto [first, last]{ std::ranges::minmax(status.Summary.Runs | std::views::transform(&TheaterRunInfo::Update)) };
+            ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.0f, 1.0f), "no run loaded is of those updates (they go from %llu to %llu)", first, last);
+        }
+
+        // The length goes in the format of the slider, so the slider reads "12.3 of 95.0 s".
         const std::string timeFormat{ std::format("%.1f of {:.1f} s", playback.Length) };
         float seconds{ static_cast<float>(playback.Seconds) };
         if (ImGui::SliderFloat("Time", &seconds, 0.0f, static_cast<float>(playback.Length), timeFormat.c_str())) m_TheaterStore.RequestSeek(seconds);
@@ -447,8 +465,8 @@ namespace DevTools::Workbench::Theater::System
             StatusGuiService::ShowTooltip("The poses of a run are read from the .gpose in blocks while it plays. The clock waits until every run that plays has the "
                 "block of the clock in memory, so a video never shows a ghost missing.");
         }
-        ImGui::TextDisabled("%zu runs of %s: %u playing, %u not started yet, %u ended", summary.Runs.size(), summary.TrainingName.c_str(), playback.Playing,
-            playback.Waiting, playback.Ended);
+        ImGui::TextDisabled("%zu runs of %s: %u playing, %u not started yet, %u ended, %u of other updates", summary.Runs.size(), summary.TrainingName.c_str(),
+            playback.Playing, playback.Waiting, playback.Ended, playback.Hidden);
         if (!summary.DroppedMapVariant.empty())
         {
             ImGui::TextDisabled("no run has the map variant of the game (%s), so every run is shown", summary.DroppedMapVariant.c_str());
@@ -634,7 +652,10 @@ namespace DevTools::Workbench::Theater::System
     {
         m_TheaterStore.RequestUnload();
 
-        m_TheaterStore.ChangeControls([](TheaterControls& controls) { controls.IsShowGhosts = true; });
+        m_TheaterStore.ChangeControls([](TheaterControls& controls) {
+            controls.IsShowGhosts = true;
+            controls.Updates = {};
+        });
 
         const std::string training{ m_TheaterUIStore.GetTraining() };
         const TheaterTraining* chosen{ FindTraining(m_TheaterUIStore.GetTrainings(), training) };

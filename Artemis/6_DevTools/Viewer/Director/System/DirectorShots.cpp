@@ -12,6 +12,7 @@ import Views.View.System;
 import DevTools.Viewer.Interpolation.Type;
 import DevTools.Viewer.Roster.Type;
 import DevTools.Viewer.Director.Type;
+import DevTools.Viewer.Theater.Type;
 import std;
 
 namespace
@@ -40,6 +41,7 @@ namespace
     using DevTools::Viewer::Director::Type::RoundKey;
     using DevTools::Viewer::Director::Type::Shot;
     using DevTools::Viewer::Director::Type::ShotKind;
+    using DevTools::Viewer::Director::Type::ShotMark;
     using DevTools::Viewer::Director::Type::ShotList;
     using DevTools::Viewer::Director::Type::ShotEnd;
     using DevTools::Viewer::Director::Type::ShotEndKind;
@@ -76,6 +78,8 @@ namespace
     using DevTools::Viewer::Director::Type::k_NoDoubleCutSeconds;
     using DevTools::Viewer::Director::Type::k_NoHitDistance;
     using DevTools::Viewer::Director::Type::k_NoHitDrop;
+    using DevTools::Viewer::Theater::Type::k_MaxSpeed;
+    using DevTools::Viewer::Theater::Type::k_MinSpeed;
 
     constexpr std::size_t k_MaxKeyLength{ 64 };
 
@@ -183,6 +187,31 @@ namespace DevTools::Viewer::Director::System
         }
 
         return false;
+    }
+
+    auto IsMarkValid(ShotKind kind, const ShotMark& mark) -> bool
+    {
+        if (mark.StartSeconds && !(std::isfinite(*mark.StartSeconds) && *mark.StartSeconds >= 0.0)) return false;
+        if (mark.IsRealClock && kind != ShotKind::Orbit) return false;
+        if (mark.Updates && mark.Updates->Last != 0 && mark.Updates->First > mark.Updates->Last) return false;
+        if (mark.Speed == 0.0f) return mark.IsRealClock;
+
+        return mark.Speed >= k_MinSpeed && mark.Speed <= k_MaxSpeed;
+    }
+
+    auto FitMark(ShotKind kind, const ShotMark& mark) -> ShotMark
+    {
+        ShotMark fitted{ mark };
+        if (fitted.StartSeconds && !std::isfinite(*fitted.StartSeconds)) fitted.StartSeconds.reset();
+        if (fitted.StartSeconds) fitted.StartSeconds = (std::max)(*fitted.StartSeconds, 0.0);
+        if (kind != ShotKind::Orbit) fitted.IsRealClock = false;
+        if (fitted.Updates && fitted.Updates->Last != 0) fitted.Updates->Last = (std::max)(fitted.Updates->First, fitted.Updates->Last);
+
+        if (!std::isfinite(fitted.Speed)) fitted.Speed = 1.0f;
+        if (fitted.IsRealClock && fitted.Speed < k_MinSpeed / 2.0f) fitted.Speed = 0.0f;
+        else if (!fitted.IsRealClock && mark.Speed == 0.0f) fitted.Speed = 1.0f;
+        else fitted.Speed = std::clamp(fitted.Speed, k_MinSpeed, k_MaxSpeed);
+        return fitted;
     }
 
     auto MakeFixedShot(std::string name, const Vec3& eye, float yaw, float pitch) -> Shot
