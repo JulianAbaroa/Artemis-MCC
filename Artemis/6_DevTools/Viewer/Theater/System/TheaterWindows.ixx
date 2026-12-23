@@ -15,6 +15,9 @@ export namespace DevTools::Viewer::Theater::System
     // return: How many workers decode blocks: a quarter of the cores of the machine, at least 2 (the game keeps running).
     auto WorkerCount() -> std::size_t;
 
+    // return: How many more help them while the clock waits after a jump: as many again, on a machine with processors to spare.
+    auto HelperCount() -> std::size_t;
+
     // The poses of the runs in memory (TL1): a window for each run, the blocks around its clock, decoded once by a few workers and put in by the thread of the player. The blocks a
     // run does not need any more are dropped and what it will need is read ahead (NeededBlocks). Nothing here ever waits for a read: a window that does not hold the
     // block of a clock position makes InstantAt answer Pending, and the player waits.
@@ -36,7 +39,11 @@ export namespace DevTools::Viewer::Theater::System
         // param workers: How many threads decode blocks (WorkerCount).
         // param budget: The bytes the decoded blocks may take, those that wait to be freed too (PoseBudgetBytes). Over it nothing is read ahead, and a block a run cannot
         // play without is decoded once the blocks waiting are freed. 0: no limit.
-        TheaterWindows(TheaterWindowStore& store, std::size_t workers, std::uint64_t budget = 0) : m_Store(store), m_Workers(workers), m_Budget(budget) {}
+        // param helpers: How many threads more decode in a rush (HelperCount).
+        TheaterWindows(TheaterWindowStore& store, std::size_t workers, std::uint64_t budget = 0, std::size_t helpers = 0) : m_Store(store), m_Workers(workers),
+            m_Helpers(helpers), m_Budget(budget)
+        {
+        }
         ~TheaterWindows();
 
         TheaterWindows(const TheaterWindows&) = delete;
@@ -64,6 +71,9 @@ export namespace DevTools::Viewer::Theater::System
 
         // return: Whether the last Plan left something out for room that is free now: another one would ask for it.
         auto IsPlanStale() const -> bool;
+
+        // Says whether the clock waits after a jump: then the helpers decode too.
+        auto SetRush(bool isRush) -> void;
 
         // return: Whether every block the last Plan asked to be read ahead, and that some run needs within these seconds of the clock, arrived. One that could not be read
         // arrived too: it is a hole. False while what the last Plan left out may still get its room.
@@ -95,6 +105,7 @@ export namespace DevTools::Viewer::Theater::System
 
         TheaterWindowStore& m_Store;
         std::size_t m_Workers{ 2 };
+        std::size_t m_Helpers{ 0 };
         std::uint64_t m_Budget{ 0 };
         TheaterBin m_Bin{};
         // The last Plan left something out while the bin still had blocks to free.
@@ -119,7 +130,7 @@ export namespace DevTools::Viewer::Theater::System
         std::vector<std::future<void>> m_Retired{};
 
         // The loop of a worker: takes a block, reads and decodes it, shares it out to the runs that wait for it and gives it back, until it is asked to stop.
-        auto Work(std::stop_token stop, std::shared_ptr<const TheaterLibrary> library) -> void;
+        auto Work(std::stop_token stop, std::shared_ptr<const TheaterLibrary> library, bool isHelper) -> void;
 
         // Leaves out of the wishes the blocks read ahead that do not fit in the budget with what is in memory and what the runs cannot play without. The ones needed
         // soonest stay.

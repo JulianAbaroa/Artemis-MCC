@@ -40,6 +40,7 @@ namespace DevTools::Viewer::Theater::State
         {
             const std::lock_guard<std::mutex> lock{ m_Mutex };
             generation = ++m_Generation;
+            m_IsRush = false;
             m_Entries.clear();
             m_Required.clear();
             m_Prefetch.clear();
@@ -133,11 +134,24 @@ namespace DevTools::Viewer::Theater::State
         m_Prefetch.emplace(entry.Due, key);
     }
 
-    auto TheaterWindowStore::Take(std::stop_token stop) -> std::optional<WindowJob>
+    auto TheaterWindowStore::SetRush(bool isRush) -> void
+    {
+        {
+            const std::lock_guard<std::mutex> lock{ m_Mutex };
+            if (m_IsRush == isRush) return;
+
+            m_IsRush = isRush;
+        }
+        m_Wake.notify_all();
+    }
+
+    auto TheaterWindowStore::Take(std::stop_token stop, bool isHelper) -> std::optional<WindowJob>
     {
         std::unique_lock<std::mutex> lock{ m_Mutex };
-        const bool isWork{ m_Wake.wait(lock, stop, [this]()
+        const bool isWork{ m_Wake.wait(lock, stop, [this, isHelper]()
             {
+                if (isHelper && !m_IsRush) return false;
+
                 this->CleanRequired();
                 return !m_Required.empty() || !m_Prefetch.empty();
             }) };

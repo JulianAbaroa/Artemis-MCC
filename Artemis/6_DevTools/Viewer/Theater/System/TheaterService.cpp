@@ -340,6 +340,9 @@ namespace DevTools::Viewer::Theater::System
             }
         }
 
+        // Only a wait the user sees is worth more of the machine.
+        m_Windows.SetRush(m_IsHoldingClock && m_IsWaitingForPoses);
+
         // The ghosts are made right here, while the instants of this frame are good.
         if (controls.IsShowGhosts && isMade)
         {

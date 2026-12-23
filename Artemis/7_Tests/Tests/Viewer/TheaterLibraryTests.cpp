@@ -854,6 +854,34 @@ TEST(TheaterWindowStoreTests, ABlockIsRequiredOnlyWhileARunCannotPlayWithoutIt)
     EXPECT_EQ(jobs[0].Block, Wanted(2));
 }
 
+TEST(TheaterWindowStoreTests, AHelperTakesWorkOnlyInARush)
+{
+    TheaterWindowStore store{};
+    const std::uint64_t generation{ store.Reset() };
+    store.Want(generation, 0, std::vector<RunBlock>{ Wanted(1), Wanted(2) }, {});
+    std::atomic<int> taken{ 0 };
+    {
+        const std::jthread helper{ [&](std::stop_token stop) {
+            while (store.Take(stop, true)) ++taken;
+        } };
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 50 });
+        EXPECT_EQ(taken.load(), 0);
+
+        store.SetRush(true);
+        const auto start{ std::chrono::steady_clock::now() };
+        while (taken.load() != 2 && std::chrono::steady_clock::now() - start < std::chrono::seconds{ 5 }) std::this_thread::yield();
+        EXPECT_EQ(taken.load(), 2);
+
+        store.SetRush(false);
+        store.Want(generation, 1, std::vector<RunBlock>{ Wanted(3) }, {});
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 50 });
+        EXPECT_EQ(taken.load(), 2);
+    }
+    // The stop lets it go, and the work it left is for a worker.
+    std::stop_source stop{};
+    EXPECT_TRUE(store.Take(stop.get_token()).has_value());
+}
+
 TEST(TheaterWindowStoreTests, WhatARunWaitsForIsReplacedAndABlockAskedWhileDecodedIsTakenAgain)
 {
     TheaterWindowStore store{};

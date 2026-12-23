@@ -62,7 +62,7 @@ export namespace DevTools::Viewer::Theater::System
         TheaterService(Log& log, const SettingsStore& settingsStore, const TelemetryStore& telemetryStore, TheaterStore& theaterStore,
             TheaterWindowStore& windowStore, GhostFrameStore& ghostFrameStore, std::size_t workers = WorkerCount()) :
             m_Log(log), m_SettingsStore(settingsStore), m_TelemetryStore(telemetryStore), m_TheaterStore(theaterStore), m_GhostFrameStore(ghostFrameStore),
-            m_Windows(windowStore, workers, PoseBudgetBytes()) {}
+            m_Windows(windowStore, workers, PoseBudgetBytes(), workers == 0 ? 0 : HelperCount()) {}
         ~TheaterService() = default;
 
         TheaterService(const TheaterService&) = delete;

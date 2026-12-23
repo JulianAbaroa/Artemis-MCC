@@ -40,8 +40,12 @@ export namespace DevTools::Viewer::Theater::State
 
         // Waits for a block to decode, the ones some run cannot play without first and then the one read ahead that is needed soonest, and hands it with the runs that
         // wait for it.
+        // param isHelper: A worker that only works in a rush (SetRush).
         // return: None when the stop was asked.
-        auto Take(std::stop_token stop) -> std::optional<WindowJob>;
+        auto Take(std::stop_token stop, bool isHelper = false) -> std::optional<WindowJob>;
+
+        // Says whether the clock waits after a jump: then the helpers work too. One that has a block finishes it.
+        auto SetRush(bool isRush) -> void;
 
         // Gives back what a worker decoded: one share per run of the job, in its order (a block that failed is a share with its Error). Of another generation: dropped.
         auto Complete(const WindowJob& job, std::vector<RunShare> shares) -> void;
@@ -55,6 +59,7 @@ export namespace DevTools::Viewer::Theater::State
         mutable std::mutex m_Mutex{};
         std::condition_variable_any m_Wake{};
         std::uint64_t m_Generation{ 0 };
+        bool m_IsRush{ false };
         std::map<std::uint64_t, WindowEntry> m_Entries{};
         std::deque<std::uint64_t> m_Required{};
         // The blocks read ahead, by when they are needed (WindowEntry::Due) and key.

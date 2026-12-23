@@ -39,6 +39,8 @@ namespace
 
     // The most windows a Plan fills from blocks already decoded: the rest are asked of the store, so a Plan stays short.
     constexpr std::size_t k_SharesPerPlan{ 16 };
+    // With fewer processors than this the workers have no helpers: the game needs them.
+    constexpr unsigned k_ProcessorsForHelpers{ 12 };
 
     // return: The seconds of its clock a run takes to leave a block it is in: past its last tick, or before its first when it plays backward.
     auto SecondsToLeave(const RunLocation& run, const TheaterLibrary& library, const RunBlock& block, double seconds, PlayDirection direction) -> double
@@ -78,6 +80,11 @@ namespace DevTools::Viewer::Theater::System
         return (std::max)(std::size_t{ 2 }, static_cast<std::size_t>(std::thread::hardware_concurrency() / 4));
     }
 
+    auto HelperCount() -> std::size_t
+    {
+        return std::thread::hardware_concurrency() >= k_ProcessorsForHelpers ? WorkerCount() : 0;
+    }
+
     TheaterWindows::~TheaterWindows()
     {
         this->End();
@@ -98,9 +105,9 @@ namespace DevTools::Viewer::Theater::System
         m_RunBlocks.assign(m_Windows.size(), {});
         m_Bytes = 0;
 
-        for (std::size_t index{ 0 }; index < m_Workers; ++index)
+        for (std::size_t index{ 0 }; index < m_Workers + m_Helpers; ++index)
         {
-            m_Threads.emplace_back([this, library = m_Library](std::stop_token stop) { this->Work(stop, library); });
+            m_Threads.emplace_back([this, library = m_Library, isHelper = index >= m_Workers](std::stop_token stop) { this->Work(stop, library, isHelper); });
         }
     }
 
@@ -401,6 +408,11 @@ namespace DevTools::Viewer::Theater::System
         return m_IsCut && !m_Bin.IsBusy();
     }
 
+    auto TheaterWindows::SetRush(bool isRush) -> void
+    {
+        m_Store.SetRush(isRush);
+    }
+
     auto TheaterWindows::HasAhead(double seconds) const -> bool
     {
         if (m_IsCut) return false;
@@ -440,13 +452,13 @@ namespace DevTools::Viewer::Theater::System
         return std::exchange(m_Errors, {});
     }
 
-    auto TheaterWindows::Work(std::stop_token stop, std::shared_ptr<const TheaterLibrary> library) -> void
+    auto TheaterWindows::Work(std::stop_token stop, std::shared_ptr<const TheaterLibrary> library, bool isHelper) -> void
     {
         PrepareThread(false);
 
         // A stream is never shared between threads: each worker opens the files it needs.
         std::vector<std::unique_ptr<std::ifstream>> streams(library->Paths.size());
-        while (std::optional<WindowJob> job{ m_Store.Take(stop) })
+        while (std::optional<WindowJob> job{ m_Store.Take(stop, isHelper) })
         {
             std::vector<RunShare> shares{};
             try
