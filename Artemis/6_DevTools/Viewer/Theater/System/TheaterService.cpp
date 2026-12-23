@@ -349,7 +349,7 @@ namespace DevTools::Viewer::Theater::System
         playback.Seconds = m_Clock.Seconds;
         playback.Length = length;
         playback.IsWaitingForGame = !isGameTicking;
-        playback.PoseBytes = m_Windows.Bytes();
+        playback.PoseBytes = m_Windows.HeldBytes();
         playback.BlocksWanted = stats.QueuedRequired + stats.QueuedPrefetch + stats.InFlight;
         playback.BlocksPerSecond = m_BlocksPerSecond;
         playback.Ghosts = controls.IsShowGhosts ? m_MadeGhosts : 0;

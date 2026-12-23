@@ -226,7 +226,7 @@ export namespace DevTools::Viewer::Theater::Type
         std::size_t MeasurementSteps{ 0 };
         MeasurementPhase StepPhase{ MeasurementPhase::Settling };
 
-        // The poses in memory (the windows of the runs), the blocks waiting to be decoded or being decoded, and the blocks decoded each second lately.
+        // The poses in memory (the windows of the runs, what is on its way to them and what waits to be freed), the blocks waiting to be decoded or being decoded, and the blocks decoded each second lately.
         std::uint64_t PoseBytes{ 0 };
         std::uint32_t BlocksWanted{ 0 };
         float BlocksPerSecond{ 0.0f };

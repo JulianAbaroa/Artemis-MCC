@@ -6,6 +6,7 @@ module;
 
 module DevTools.Viewer.Theater.System;
 import :Windows;
+import :Bin;
 import :Pool;
 
 import Common.Engine.Type;
@@ -30,6 +31,7 @@ namespace
     using DevTools::Viewer::Theater::Type::WindowArrival;
     using DevTools::Viewer::Theater::Type::WindowJob;
 
+    using Blam::Runtime::Theater::Type::Run::k_DecodedBytesPerRawByte;
     using Common::Engine::Type::k_TicksPerSecond;
     using DevTools::Viewer::Theater::Type::k_PoseBudgetFraction;
 
@@ -43,6 +45,14 @@ namespace
         const double tick{ static_cast<double>(run.Entry.TickStart) + ((std::max)(seconds, 0.0) * static_cast<double>(k_TicksPerSecond)) };
         const double ticks{ direction == PlayDirection::Forward ? static_cast<double>(info.LastTick) - tick : tick - static_cast<double>(info.FirstTick) };
         return (std::max)(ticks, 0.0) / static_cast<double>(k_TicksPerSecond);
+    }
+
+    // return: About what a block takes decoded, from the index of its file.
+    auto EstimateBlockBytes(const TheaterLibrary& library, const RunBlock& block) -> std::uint64_t
+    {
+        if (block.File >= library.Files.size() || block.Block >= library.Files[block.File].Blocks.size()) return 0;
+
+        return static_cast<std::uint64_t>(static_cast<double>(library.Files[block.File].Blocks[block.Block].RawBytes) * k_DecodedBytesPerRawByte);
     }
 
     auto Contains(std::span<const RunBlock> blocks, const RunBlock& block) -> bool
@@ -179,6 +189,7 @@ namespace DevTools::Viewer::Theater::System
         std::vector<RunBlock> required{};
         std::vector<RunBlock> prefetch{};
         std::vector<double> dues{};
+        std::vector<Wish> wishes{};
         std::size_t shares{ 0 };
         for (std::size_t run{ 0 }; run < m_Windows.size() && run < seconds.size(); ++run)
         {
@@ -237,14 +248,68 @@ namespace DevTools::Viewer::Theater::System
             {
                 const bool isStart{ std::ranges::find(needed.Prefetch, block) - needed.Prefetch.begin() < static_cast<std::ptrdiff_t>(starting) };
                 dues.push_back(isStart ? startsIn : due);
-                m_Ahead[run].emplace_back(block, dues.back());
             }
             if (isShared) this->Recount(run);
 
             // A run that lacks nothing and asked for nothing before has nothing to tell the store. One that was given a block may have been waiting for it.
             const bool isAsking{ !required.empty() || !prefetch.empty() };
-            if (isAsking || isShared || keep != m_Keep[run]) m_Store.Want(m_Generation, run, required, prefetch, dues);
+            if (isAsking || isShared || keep != m_Keep[run])
+            {
+                wishes.push_back(Wish{ .Run = run, .Required = required, .Prefetch = prefetch, .Dues = dues });
+            }
             m_Keep[run] = keep;
+        }
+
+        this->FitBudget(wishes);
+        for (const Wish& wish : wishes)
+        {
+            m_Store.Want(m_Generation, wish.Run, wish.Required, wish.Prefetch, wish.Dues);
+            for (std::size_t index{ 0 }; index < wish.Prefetch.size(); ++index) m_Ahead[wish.Run].emplace_back(wish.Prefetch[index], wish.Dues[index]);
+        }
+    }
+
+    auto TheaterWindows::FitBudget(std::vector<Wish>& wishes) const -> void
+    {
+        if (m_Budget == 0) return;
+
+        // Each block counts once, however many runs want it. The ones already decoded and on their way count twice, which only leaves more room.
+        std::set<std::pair<std::size_t, std::size_t>> counted{};
+        std::uint64_t bytes{ m_Bin->Bytes() };
+        const auto count{ [&](const RunBlock& block)
+            {
+                if (counted.emplace(block.File, block.Block).second) bytes += EstimateBlockBytes(*m_Library, block);
+            } };
+
+        std::vector<std::pair<double, RunBlock>> ahead{};
+        for (const Wish& wish : wishes)
+        {
+            for (const RunBlock& block : wish.Required) count(block);
+            for (std::size_t index{ 0 }; index < wish.Prefetch.size(); ++index) ahead.emplace_back(wish.Dues[index], wish.Prefetch[index]);
+        }
+        std::ranges::stable_sort(ahead, {}, &std::pair<double, RunBlock>::first);
+
+        std::size_t fitting{ 0 };
+        for (; fitting < ahead.size(); ++fitting)
+        {
+            count(ahead[fitting].second);
+            if (bytes > m_Budget) break;
+        }
+        if (fitting == ahead.size()) return;
+
+        const double last{ ahead[fitting].first };
+        for (Wish& wish : wishes)
+        {
+            std::size_t kept{ 0 };
+            for (std::size_t index{ 0 }; index < wish.Prefetch.size(); ++index)
+            {
+                if (wish.Dues[index] >= last) continue;
+
+                wish.Prefetch[kept] = wish.Prefetch[index];
+                wish.Dues[kept] = wish.Dues[index];
+                ++kept;
+            }
+            wish.Prefetch.resize(kept);
+            wish.Dues.resize(kept);
         }
     }
 
@@ -296,6 +361,11 @@ namespace DevTools::Viewer::Theater::System
         return m_Bytes;
     }
 
+    auto TheaterWindows::HeldBytes() const -> std::uint64_t
+    {
+        return std::accumulate(m_RunBytes.begin(), m_RunBytes.end(), m_Bin->Bytes());
+    }
+
     auto TheaterWindows::GetStats() const -> DevTools::Viewer::Theater::Type::WindowStats
     {
         return m_Store.GetStats();
@@ -330,12 +400,13 @@ namespace DevTools::Viewer::Theater::System
                 {
                     if (streams[file] == nullptr) streams[file] = std::make_unique<std::ifstream>(library->Paths[file], std::ios::binary);
 
+                    m_Bin->WaitForRoom(stop, EstimateBlockBytes(*library, job->Block), m_Budget);
                     streams[file]->clear();
                     if (!streams[file]->is_open()) poses.Reason = std::format("file {} cannot be opened", file);
                     else poses = Blam::Layout::Pose::System::ReadPoses(*streams[file], library->Files[file], job->Block.Block);
                 }
 
-                shares = Blam::Runtime::Theater::System::DistributeBlock(std::make_shared<const PoseBlock>(std::move(poses)), job->Block, runs);
+                shares = Blam::Runtime::Theater::System::DistributeBlock(TheaterBin::Hold(m_Bin, std::move(poses)), job->Block, runs);
             }
             catch (const std::exception& exception)
             {

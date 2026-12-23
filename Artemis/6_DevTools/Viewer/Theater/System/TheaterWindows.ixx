@@ -1,4 +1,5 @@
 export module DevTools.Viewer.Theater.System:Windows;
+import :Bin;
 
 import Blam.Layout.Pose.Type;
 import Blam.Runtime.Theater.Type;
@@ -32,7 +33,9 @@ export namespace DevTools::Viewer::Theater::System
     public:
         // param store: The work of the workers. Others may not use it while the windows do.
         // param workers: How many threads decode blocks (WorkerCount).
-        TheaterWindows(TheaterWindowStore& store, std::size_t workers) : m_Store(store), m_Workers(workers) {}
+        // param budget: The bytes the decoded blocks may take, those that wait to be freed too (PoseBudgetBytes). Over it nothing is read ahead, and a block a run cannot
+        // play without is decoded once the blocks waiting are freed. 0: no limit.
+        TheaterWindows(TheaterWindowStore& store, std::size_t workers, std::uint64_t budget = 0) : m_Store(store), m_Workers(workers), m_Budget(budget) {}
         ~TheaterWindows();
 
         TheaterWindows(const TheaterWindows&) = delete;
@@ -65,6 +68,9 @@ export namespace DevTools::Viewer::Theater::System
         // return: The bytes the windows take: the lists of each (WindowBytes) and each block they share once (BlockBytes).
         auto Bytes() const -> std::uint64_t;
 
+        // return: The bytes in memory: the lists of the windows and every decoded block alive, the ones on their way to a window or waiting to be freed too.
+        auto HeldBytes() const -> std::uint64_t;
+
         auto GetStats() const -> WindowStats;
 
         // return: Why blocks could not be read since the last call, each message once.
@@ -80,8 +86,19 @@ export namespace DevTools::Viewer::Theater::System
             std::uint64_t Bytes{ 0 };
         };
 
+        // What a run asks of the store after a Plan.
+        struct Wish
+        {
+            std::size_t Run{ 0 };
+            std::vector<RunBlock> Required{};
+            std::vector<RunBlock> Prefetch{};
+            std::vector<double> Dues{};
+        };
+
         TheaterWindowStore& m_Store;
         std::size_t m_Workers{ 2 };
+        std::uint64_t m_Budget{ 0 };
+        std::shared_ptr<TheaterBin> m_Bin{ std::make_shared<TheaterBin>() };
 
         std::shared_ptr<const TheaterLibrary> m_Library{};
         std::uint64_t m_Generation{ 0 };
@@ -103,6 +120,10 @@ export namespace DevTools::Viewer::Theater::System
 
         // The loop of a worker: takes a block, reads and decodes it, shares it out to the runs that wait for it and gives it back, until it is asked to stop.
         auto Work(std::stop_token stop, std::shared_ptr<const TheaterLibrary> library) -> void;
+
+        // Leaves out of the wishes the blocks read ahead that do not fit in the budget with what is in memory and what the runs cannot play without. The ones needed
+        // soonest stay.
+        auto FitBudget(std::vector<Wish>& wishes) const -> void;
 
         // Sets the bytes of a window and of the blocks it takes or drops in the total.
         auto Recount(std::size_t run) -> void;

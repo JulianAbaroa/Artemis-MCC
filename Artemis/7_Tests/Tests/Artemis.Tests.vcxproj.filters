@@ -612,6 +612,12 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterLibrary.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterBin.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterBin.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterPool.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>
