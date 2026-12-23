@@ -25,6 +25,7 @@ namespace
     using DevTools::Viewer::Director::Type::DirectorFileInfo;
     using DevTools::Viewer::Director::Type::DirectorStatus;
     using DevTools::Viewer::Director::Type::FollowFrame;
+    using DevTools::Viewer::Director::Type::ImportCount;
     using DevTools::Viewer::Director::Type::FollowPreset;
     using DevTools::Viewer::Director::Type::FollowRole;
     using DevTools::Viewer::Director::Type::Sequence;
@@ -43,6 +44,10 @@ namespace
     using DevTools::Viewer::Director::System::DoesShotNeedAgent;
     using DevTools::Viewer::Director::System::FindSequence;
     using DevTools::Viewer::Director::System::FitMark;
+    using DevTools::Viewer::Director::System::ImportSequence;
+    using DevTools::Viewer::Director::System::ImportShots;
+    using DevTools::Viewer::Director::System::ListDirectorMaps;
+    using DevTools::Viewer::Director::System::ReadDirectorMap;
     using DevTools::Viewer::Theater::System::ApplyHold;
     using DevTools::Viewer::Theater::Type::k_MaxSpeed;
     using DevTools::Viewer::Theater::Type::k_MinSpeed;
@@ -138,6 +143,7 @@ namespace DevTools::Workbench::Director::System
             this->DrawAddButtons(file);
             this->DrawSequences(file, status);
             this->DrawLibrary(file, status);
+            this->DrawImport();
         }
 
         ImGui::EndChild();
@@ -532,6 +538,101 @@ namespace DevTools::Workbench::Director::System
 
         if (shot.Kind == ShotKind::Follow) this->DrawFollowFields(id, shot);
         this->DrawMark(shot);
+    }
+
+    auto DirectorUIService::DrawImport() -> void
+    {
+        if (!ImGui::TreeNode("Import from map")) return;
+
+        const DirectorFileInfo info{ m_DirectorStore.GetFileInfo() };
+        if (info.Path.empty())
+        {
+            ImGui::TextDisabled("No Artemis folder, so there are no files of other maps.");
+            ImGui::TreePop();
+            return;
+        }
+
+        // The file that is open is not one to import from: after a change of map the choice is made again.
+        const std::filesystem::path folder{ std::filesystem::path{ info.Path }.parent_path() };
+        if (m_ImportKey == info.MapKey) m_ImportKey.clear();
+
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.0f);
+        if (ImGui::BeginCombo("##importMap", m_ImportKey.empty() ? "(choose a map)" : m_ImportKey.c_str()))
+        {
+            if (ImGui::IsWindowAppearing()) m_ImportMaps = ListDirectorMaps(folder, info.MapKey);
+            for (const std::string& key : m_ImportMaps)
+            {
+                if (!ImGui::Selectable(key.c_str(), key == m_ImportKey)) continue;
+
+                m_ImportKey = key;
+                m_ImportFile = ReadDirectorMap(folder, key).value_or(DirectorFile{});
+                m_ImportMessage.clear();
+            }
+
+            ImGui::EndCombo();
+        }
+
+        StatusGuiService::ShowTooltip("Copies shots of another map into this one. A shot with the same name and type is updated, so importing again after a change does not "
+            "repeat it. Only the file of this map is written. For a split screen the field of view and the resolution must be the same in both recordings.");
+
+        if (!m_ImportKey.empty())
+        {
+            // note: The import reads the file again, so what is copied is what the other map has now. It may change the lists, so it goes after them.
+            std::vector<std::uint32_t> ids{};
+            std::string chosen{};
+
+            if (ImGui::SmallButton("All shots"))
+            {
+                for (const Shot& shot : m_ImportFile.Shots) ids.push_back(shot.Id);
+            }
+
+            for (std::size_t i{ 0 }; i < m_ImportFile.Sequences.size(); ++i)
+            {
+                const Sequence& sequence{ m_ImportFile.Sequences[i] };
+                ImGui::PushID(static_cast<int>(i));
+                if (ImGui::SmallButton("Import##sequence")) chosen = sequence.Name;
+                ImGui::SameLine();
+                ImGui::Text("sequence %s (%zu shots)", sequence.Name.c_str(), sequence.ShotIds.size());
+                ImGui::PopID();
+            }
+
+            for (const Shot& shot : m_ImportFile.Shots)
+            {
+                ImGui::PushID(static_cast<int>(shot.Id));
+                if (ImGui::SmallButton("Import##shot")) ids.push_back(shot.Id);
+                ImGui::SameLine();
+                ImGui::Text("%s %s", std::string{ ShotKindName(shot.Kind) }.c_str(), shot.Name.c_str());
+                ImGui::PopID();
+            }
+
+            if (!ids.empty() || !chosen.empty()) this->Import(folder, ids, chosen);
+        }
+
+        if (!m_ImportMessage.empty()) ImGui::TextDisabled("%s", m_ImportMessage.c_str());
+        ImGui::TreePop();
+    }
+
+    auto DirectorUIService::Import(const std::filesystem::path& folder, const std::vector<std::uint32_t>& ids, const std::string& sequence) -> void
+    {
+        std::optional<DirectorFile> source{ ReadDirectorMap(folder, m_ImportKey) };
+        if (!source)
+        {
+            m_ImportMessage = std::format("the file of {} cannot be read", m_ImportKey);
+            return;
+        }
+
+        m_ImportFile = std::move(*source);
+
+        // note: The ids are asked before the edit: the store holds its lock while it runs.
+        std::vector<std::uint32_t> newIds{};
+        for (std::size_t i{ 0 }; i < m_ImportFile.Shots.size(); ++i) newIds.push_back(m_DirectorStore.AllocateShotId());
+
+        ImportCount count{};
+        m_DirectorStore.Edit([&](DirectorFile& edited) {
+            count = sequence.empty() ? ImportShots(edited, m_ImportFile, ids, newIds) : ImportSequence(edited, m_ImportFile, sequence, newIds);
+            return count.Added + count.Updated > 0;
+        });
+        m_ImportMessage = std::format("from {}: {} added, {} updated", m_ImportKey, count.Added, count.Updated);
     }
 
     auto DirectorUIService::Retake(std::uint32_t id) -> void

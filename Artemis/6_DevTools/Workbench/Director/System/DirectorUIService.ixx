@@ -48,6 +48,12 @@ export namespace DevTools::Workbench::Director::System
         // The name typed for the next New or Rename of a sequence.
         std::array<char, k_SequenceNameSize> m_SequenceName{};
 
+        // The import: the maps with a file, the one chosen with its file as last read, and what the last import did.
+        std::vector<std::string> m_ImportMaps{};
+        std::string m_ImportKey{};
+        DirectorFile m_ImportFile{};
+        std::string m_ImportMessage{};
+
         // Draws play and stop with the progress of the shot, then the map and the file of its shots.
         auto DrawPlayback(const DirectorStatus& status) -> void;
 
@@ -66,6 +72,12 @@ export namespace DevTools::Workbench::Director::System
 
         // Draws the end of a shot (kind and value) and, for an orbit, its turn speed.
         auto DrawShotEnd(const Shot& shot) -> void;
+
+        // Draws, folded, the import of shots or of a sequence of the file of another map into the one that is open.
+        auto DrawImport() -> void;
+
+        // Reads the file of the map chosen again and copies the shots, or the sequence when it has a name, into the open one.
+        auto Import(const std::filesystem::path& folder, const std::vector<std::uint32_t>& ids, const std::string& sequence) -> void;
 
         // Asks for the retake of a shot (0 the one that plays, or the last one) and turns the Viewer on.
         auto Retake(std::uint32_t id) -> void;

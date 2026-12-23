@@ -94,6 +94,11 @@ namespace
     using DevTools::Viewer::Director::System::YawPitchOf;
     using DevTools::Viewer::Director::Type::AdvanceInput;
     using DevTools::Viewer::Director::System::FitMark;
+    using DevTools::Viewer::Director::System::ImportSequence;
+    using DevTools::Viewer::Director::System::ImportShots;
+    using DevTools::Viewer::Director::System::ListDirectorMaps;
+    using DevTools::Viewer::Director::System::ReadDirectorMap;
+    using DevTools::Viewer::Director::Type::ImportCount;
     using DevTools::Viewer::Director::System::IsMarkValid;
     using DevTools::Viewer::Director::Type::CuePhase;
     using DevTools::Viewer::Director::Type::ShotMark;
@@ -1493,6 +1498,94 @@ TEST(DirectorTests, TheFirstSaveOverAFileWithoutMarksKeepsItAsItWasOnce)
     next.Service.Persist(directory);
     EXPECT_TRUE(std::filesystem::exists(folder.Path / "Director" / "New.txt"));
     EXPECT_FALSE(std::filesystem::exists(folder.Path / "Director" / "New.txt.v2.bak"));
+}
+
+TEST(DirectorTests, AnImportCopiesTheShotsExactlyAndTwiceAddsNothing)
+{
+    DirectorFile source{ FileOf({ Marked(FixedShot("wide", Seconds(5.0f), Vec3{ 1.25f, 2.0f, 3.0f }, 0.3f, -0.2f), 40.0, 0.5f), OrbitShot(Vec3{ 4.0f, 5.0f, 6.0f }, 5.0f, 2.0f, 10.0f, 20.0f),
+        FixedShot("twin", Seconds(5.0f), Vec3{ 7.0f, 0.0f, 0.0f }), FixedShot("twin", Seconds(5.0f), Vec3{ 8.0f, 0.0f, 0.0f }) }) };
+    source.Sequences.push_back(SequenceOf("Hook", { 1, 4, 3, 1, 2 }));
+
+    // The open map has a shot of the same name and another kind, which is not the same shot.
+    DirectorFile file{ FileOf({ PovShot("wide") }) };
+    file.Sequences.push_back(SequenceOf("Mine", { 1 }));
+    file.ActiveSequence = "Mine";
+
+    const std::vector<std::uint32_t> newIds{ 50, 51, 52, 53, 54 };
+    ImportCount count{ ImportSequence(file, source, "Hook", newIds) };
+    EXPECT_EQ(count.Added, 4u);
+    EXPECT_EQ(count.Updated, 0u);
+    EXPECT_EQ(file.ActiveSequence, "Mine");
+    EXPECT_EQ(FindSequence(file, "Mine")->ShotIds, Ids({ 1 }));
+    ASSERT_EQ(file.Shots.size(), 5u);
+
+    // The same shots in the same order, the numbers and the mark to the bit.
+    const Sequence* hook{ FindSequence(file, "Hook") };
+    ASSERT_TRUE(hook);
+    ASSERT_EQ(hook->ShotIds.size(), 5u);
+    const auto shotOf{ [&file](std::uint32_t id) -> Shot& { return *std::ranges::find(file.Shots, id, &Shot::Id); } };
+    const auto textOf{ [](const Shot& shot)
+    {
+        DirectorFile one{};
+        one.Shots.push_back(shot);
+        return FormatDirectorFile(one);
+    } };
+    const std::vector<std::uint32_t> order{ 1, 4, 3, 1, 2 };
+    for (std::size_t i{ 0 }; i < order.size(); ++i)
+    {
+        Shot copy{ shotOf(hook->ShotIds[i]) };
+        copy.Id = order[i];
+        EXPECT_EQ(textOf(copy), textOf(source.Shots[order[i] - 1]));
+        EXPECT_EQ(copy.Eye.X, source.Shots[order[i] - 1].Eye.X);
+    }
+
+    // Twice: updated in place, with the ids it had.
+    const std::string before{ FormatDirectorFile(file) };
+    count = ImportSequence(file, source, "Hook", std::vector<std::uint32_t>{ 60, 61, 62, 63, 64 });
+    EXPECT_EQ(count.Added, 0u);
+    EXPECT_EQ(count.Updated, 4u);
+    EXPECT_EQ(FormatDirectorFile(file), before);
+
+    // A change of the other map comes, the shot that is off here stays off, and a mark of here is only replaced by a mark.
+    const std::uint32_t twin{ hook->ShotIds[1] };
+    shotOf(twin).IsEnabled = false;
+    shotOf(twin).Mark.StartSeconds = 9.0;
+    source.Shots[3].Eye.X = 80.0f;
+    count = ImportShots(file, source, std::vector<std::uint32_t>{ 4, 4, 99 }, newIds);
+    EXPECT_EQ(count.Updated, 1u);
+    EXPECT_EQ(shotOf(twin).Eye.X, 80.0f);
+    EXPECT_FALSE(shotOf(twin).IsEnabled);
+    EXPECT_EQ(shotOf(twin).Mark.StartSeconds, std::optional<double>{ 9.0 });
+
+    EXPECT_EQ(ImportSequence(file, source, "None", newIds).Added, 0u);
+
+    // Only the second of two of a name is here: the first one is added and does not take its place.
+    DirectorFile partial{};
+    ImportShots(partial, source, std::vector<std::uint32_t>{ 4 }, std::vector<std::uint32_t>{ 70 });
+    count = ImportShots(partial, source, std::vector<std::uint32_t>{ 3, 4 }, std::vector<std::uint32_t>{ 71, 72 });
+    EXPECT_EQ(count.Added, 1u);
+    EXPECT_EQ(count.Updated, 1u);
+    ASSERT_EQ(partial.Shots.size(), 2u);
+    EXPECT_EQ(partial.Shots[0].Id, 70u);
+    EXPECT_EQ(partial.Shots[0].Eye.X, 80.0f);
+    EXPECT_EQ(partial.Shots[1].Eye.X, 7.0f);
+}
+
+TEST(DirectorTests, TheMapsToImportFromAreTheOtherFilesAndReadingThemWritesNothing)
+{
+    TempFolder folder{};
+    const std::string text{ "version 2\nshot|1|fixed|a|on|s 5|1 2 3|0 0\n" };
+    for (const std::string_view name : { "Map_M.1.txt", "Map_C1.txt", "Map_C1.txt.v2.bak", "Map_B1.txt.tmp" }) std::ofstream{ folder.Path / name, std::ios::binary } << text;
+
+    EXPECT_EQ(ListDirectorMaps(folder.Path, "Map_C1"), (std::vector<std::string>{ "Map_M.1" }));
+    EXPECT_TRUE(ListDirectorMaps(folder.Path / "nothing", "").empty());
+
+    const std::optional<DirectorFile> file{ ReadDirectorMap(folder.Path, "Map_M.1") };
+    ASSERT_TRUE(file);
+    EXPECT_EQ(file->Shots.size(), 1u);
+    EXPECT_FALSE(ReadDirectorMap(folder.Path, "Map_X"));
+    EXPECT_EQ(ReadAll(folder.Path / "Map_M.1.txt"), text);
+    EXPECT_FALSE(std::filesystem::exists(folder.Path / "Map_M.1.txt.v2.bak"));
 }
 
 TEST(DirectorTests, TheMarkTakesOnlyWhatTheTheaterAndTheKindOfShotCanDo)

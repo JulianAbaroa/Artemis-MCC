@@ -70,4 +70,24 @@ export namespace DevTools::Viewer::Director::System
 
     // return: Whether it existed. Deleting the active sequence leaves none active. The shots stay in the library.
     auto DeleteSequence(Director::Type::DirectorFile& file, std::string_view name) -> bool;
+
+    // Copies shots of the file of another map (TV4 D4a). One the file already has, by its name and kind, is updated in its place: it keeps its id, whether it is on
+    // and, when the other one has no start, its mark. The others go at the end of the library with a new id. So an import made twice adds nothing the second time.
+    // With several shots of the same name and kind, the ones that are the same shot are matched first and the rest in the order of the library.
+    // param ids: The shots of source to copy. One it does not have is left out.
+    // param newIds: Ids no shot of the file has (AllocateShotId), as many as ids.
+    auto ImportShots(Director::Type::DirectorFile& file, const Director::Type::DirectorFile& source, std::span<const std::uint32_t> ids,
+        std::span<const std::uint32_t> newIds) -> Director::Type::ImportCount;
+
+    // Copies a sequence of the file of another map with its shots (ImportShots). The sequence of the same name gets its list, or a new one is added. The active one
+    // does not change.
+    // param newIds: As many as shots the sequence has.
+    auto ImportSequence(Director::Type::DirectorFile& file, const Director::Type::DirectorFile& source, std::string_view name, std::span<const std::uint32_t> newIds)
+        -> Director::Type::ImportCount;
+
+    // return: The keys of the maps that have a director file in the folder, by name, without the one given. Never throws.
+    auto ListDirectorMaps(const std::filesystem::path& folder, std::string_view exceptKey) -> std::vector<std::string>;
+
+    // return: The file of the map of the key in the folder, or nothing when it cannot be read. It is only read. Never throws.
+    auto ReadDirectorMap(const std::filesystem::path& folder, std::string_view key) -> std::optional<Director::Type::DirectorFile>;
 }

@@ -18,6 +18,7 @@ namespace
     using DevTools::Viewer::Director::Type::DirectorFile;
     using DevTools::Viewer::Director::Type::FollowFrame;
     using DevTools::Viewer::Director::Type::FollowRole;
+    using DevTools::Viewer::Director::Type::ImportCount;
     using DevTools::Viewer::Director::Type::ParsedDirector;
     using DevTools::Viewer::Director::Type::Sequence;
     using DevTools::Viewer::Director::Type::Shot;
@@ -33,6 +34,7 @@ namespace
     using DevTools::Viewer::Director::Type::k_DefaultFollowFrameLagSeconds;
     using Common::Math::Type::k_RadiansPerDegree;
 
+    constexpr std::string_view k_MapExtension{ ".txt" };
     constexpr std::string_view k_VersionLine{ "version 2" };
     constexpr std::string_view k_DefaultSequenceName{ "Sequence" };
 
@@ -434,6 +436,84 @@ namespace
         return name;
     }
 
+    // return: What the file says of the camera and the end of a shot, for two shots of different files.
+    auto CameraText(Shot shot) -> std::string
+    {
+        shot.Id = 1;
+        shot.IsEnabled = true;
+        shot.Mark = ShotMark{};
+        DirectorFile file{};
+        file.Shots.push_back(std::move(shot));
+        return DevTools::Viewer::Director::System::FormatDirectorFile(file);
+    }
+
+    // Finds the shots of a file that are the ones of source: the ones chosen and the rest, so a chosen one does not take the place of another of its name.
+    // return: By the id in source, the position in the file.
+    auto MatchShots(const DirectorFile& file, const DirectorFile& source, std::span<const std::uint32_t> ids) -> std::map<std::uint32_t, std::size_t>
+    {
+        std::map<std::uint32_t, std::size_t> matches{};
+        std::vector<bool> isTaken(file.Shots.size(), false);
+        const auto match{ [&](const Shot& shot, bool isExact)
+        {
+            if (matches.contains(shot.Id)) return;
+
+            for (std::size_t i{ 0 }; i < file.Shots.size(); ++i)
+            {
+                const Shot& own{ file.Shots[i] };
+                if (isTaken[i] || own.Kind != shot.Kind || own.Name != shot.Name || (isExact && CameraText(own) != CameraText(shot))) continue;
+
+                isTaken[i] = true;
+                matches.emplace(shot.Id, i);
+                return;
+            }
+        } };
+
+        // The ones that did not change first, then the chosen ones, each in the order of the library.
+        for (const Shot& shot : source.Shots) match(shot, true);
+        for (const Shot& shot : source.Shots)
+        {
+            if (std::ranges::contains(ids, shot.Id)) match(shot, false);
+        }
+
+        return matches;
+    }
+
+    // Copies the shots as ImportShots does.
+    // param places: Gets, by the id in source, the id in the file.
+    auto CopyShots(DirectorFile& file, const DirectorFile& source, std::span<const std::uint32_t> ids, std::span<const std::uint32_t> newIds,
+        std::map<std::uint32_t, std::uint32_t>& places) -> ImportCount
+    {
+        // note: Matched before anything is added, so a shot just copied is never taken for another one of its name.
+        const std::map<std::uint32_t, std::size_t> matches{ MatchShots(file, source, ids) };
+
+        ImportCount count{};
+        for (const Shot& shot : source.Shots)
+        {
+            if (!std::ranges::contains(ids, shot.Id)) continue;
+
+            Shot copy{ shot };
+            if (const auto match{ matches.find(shot.Id) }; match != matches.end())
+            {
+                Shot& own{ file.Shots[match->second] };
+                copy.Id = own.Id;
+                copy.IsEnabled = own.IsEnabled;
+                if (!copy.Mark.StartSeconds) copy.Mark = own.Mark;
+                own = std::move(copy);
+                places.emplace(shot.Id, own.Id);
+                ++count.Updated;
+                continue;
+            }
+
+            if (count.Added >= newIds.size()) continue;
+
+            copy.Id = newIds[count.Added++];
+            places.emplace(shot.Id, copy.Id);
+            file.Shots.push_back(std::move(copy));
+        }
+
+        return count;
+    }
+
     // Reads the lines of the current version into the file. The sequences are resolved by the caller once every shot is known.
     struct RawSequence
     {
@@ -749,5 +829,72 @@ namespace DevTools::Viewer::Director::System
         if (file.ActiveSequence == sequence->Name) file.ActiveSequence.clear();
         file.Sequences.erase(file.Sequences.begin() + (sequence - file.Sequences.data()));
         return true;
+    }
+
+    auto ImportShots(DirectorFile& file, const DirectorFile& source, std::span<const std::uint32_t> ids, std::span<const std::uint32_t> newIds) -> ImportCount
+    {
+        std::map<std::uint32_t, std::uint32_t> places{};
+        return CopyShots(file, source, ids, newIds, places);
+    }
+
+    auto ImportSequence(DirectorFile& file, const DirectorFile& source, std::string_view name, std::span<const std::uint32_t> newIds) -> ImportCount
+    {
+        const Sequence* sequence{ FindSequence(source, name) };
+        if (!sequence) return ImportCount{};
+
+        std::map<std::uint32_t, std::uint32_t> places{};
+        const ImportCount count{ CopyShots(file, source, sequence->ShotIds, newIds, places) };
+
+        ShotIdList ids{};
+        for (const std::uint32_t id : sequence->ShotIds)
+        {
+            if (const auto place{ places.find(id) }; place != places.end()) ids.push_back(place->second);
+        }
+
+        if (Sequence* own{ FindSequence(file, name) }) own->ShotIds = std::move(ids);
+        else file.Sequences.push_back(Sequence{ .Name = std::string{ name }, .ShotIds = std::move(ids) });
+
+        return count;
+    }
+
+    auto ListDirectorMaps(const std::filesystem::path& folder, std::string_view exceptKey) -> std::vector<std::string>
+    {
+        try
+        {
+            std::vector<std::string> keys{};
+            std::error_code error{};
+            for (std::filesystem::directory_iterator entry{ folder, error }; !error && entry != std::filesystem::directory_iterator{}; entry.increment(error))
+            {
+                std::error_code entryError{};
+                if (!entry->is_regular_file(entryError) || entry->path().extension() != k_MapExtension) continue;
+
+                std::string key{ entry->path().stem().string() };
+                if (key != exceptKey) keys.push_back(std::move(key));
+            }
+
+            std::ranges::sort(keys);
+            return keys;
+        }
+        catch (...)
+        {
+            // note: A name that cannot be converted, or no memory, gives no maps.
+            return {};
+        }
+    }
+
+    auto ReadDirectorMap(const std::filesystem::path& folder, std::string_view key) -> std::optional<DirectorFile>
+    {
+        try
+        {
+            std::ifstream file{ folder / std::format("{}{}", key, k_MapExtension), std::ios::binary };
+            if (!file) return std::nullopt;
+
+            const std::string text{ std::istreambuf_iterator<char>{ file }, std::istreambuf_iterator<char>{} };
+            return ParseDirectorFile(text).File;
+        }
+        catch (...)
+        {
+            return std::nullopt;
+        }
     }
 }

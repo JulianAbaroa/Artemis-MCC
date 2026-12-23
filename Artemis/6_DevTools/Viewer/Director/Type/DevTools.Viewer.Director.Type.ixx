@@ -324,6 +324,13 @@ export namespace DevTools::Viewer::Director::Type
         bool IsMigrated{ false };
     };
 
+    // What an import of shots of another map did to the file.
+    struct ImportCount
+    {
+        std::size_t Added{ 0 };
+        std::size_t Updated{ 0 };
+    };
+
     // Eye and view direction of a shot at one moment.
     struct ShotPose
     {
