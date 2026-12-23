@@ -371,6 +371,7 @@ namespace DevTools::Viewer::Director::System
         {
             hold.Speed = shot.Mark.Speed;
             hold.IsRealTime = shot.Mark.IsRealTime;
+            hold.Updates = shot.Mark.Updates;
         }
 
         // note: The player is some frames ahead of what is seen, so it is told where to stop and does not go past the last frame of the retake.

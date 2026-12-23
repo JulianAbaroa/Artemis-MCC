@@ -13,6 +13,7 @@ namespace
     using DevTools::Viewer::Roster::Type::RosterEntry;
     using DevTools::Viewer::Theater::Type::TheaterHold;
     using DevTools::Viewer::Theater::Type::TheaterShownClock;
+    using DevTools::Viewer::Theater::Type::UpdateRange;
 }
 
 export namespace DevTools::Viewer::Director::Type
@@ -213,6 +214,8 @@ export namespace DevTools::Viewer::Director::Type
         bool IsRealTime{ true };
         // Orbit only: the turn and the length go in real seconds since the start of the shot, also with the theater paused.
         bool IsRealClock{ false };
+        // Only the runs of these updates are shown while the shot plays. None: the ones of the panel.
+        std::optional<UpdateRange> Updates{};
 
         friend auto operator==(const ShotMark&, const ShotMark&) -> bool = default;
     };

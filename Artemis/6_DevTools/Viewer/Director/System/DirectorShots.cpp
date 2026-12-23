@@ -193,6 +193,7 @@ namespace DevTools::Viewer::Director::System
     {
         if (mark.StartSeconds && !(std::isfinite(*mark.StartSeconds) && *mark.StartSeconds >= 0.0)) return false;
         if (mark.IsRealClock && kind != ShotKind::Orbit) return false;
+        if (mark.Updates && mark.Updates->Last != 0 && mark.Updates->First > mark.Updates->Last) return false;
         if (mark.Speed == 0.0f) return mark.IsRealClock;
 
         return mark.Speed >= k_MinSpeed && mark.Speed <= k_MaxSpeed;
@@ -204,6 +205,7 @@ namespace DevTools::Viewer::Director::System
         if (fitted.StartSeconds && !std::isfinite(*fitted.StartSeconds)) fitted.StartSeconds.reset();
         if (fitted.StartSeconds) fitted.StartSeconds = (std::max)(*fitted.StartSeconds, 0.0);
         if (kind != ShotKind::Orbit) fitted.IsRealClock = false;
+        if (fitted.Updates && fitted.Updates->Last != 0) fitted.Updates->Last = (std::max)(fitted.Updates->First, fitted.Updates->Last);
 
         if (!std::isfinite(fitted.Speed)) fitted.Speed = 1.0f;
         if (fitted.IsRealClock && fitted.Speed < k_MinSpeed / 2.0f) fitted.Speed = 0.0f;

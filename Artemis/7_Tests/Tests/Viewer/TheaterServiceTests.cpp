@@ -47,6 +47,7 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
     using DevTools::Viewer::Theater::Type::TheaterMeasurement;
+    using DevTools::Viewer::Theater::Type::UpdateRange;
     using Tests::Support::Theater::SceneBlocks;
     using Tests::Support::Theater::SceneIndex;
     using Tests::Support::Theater::SceneMotion;
@@ -139,6 +140,9 @@ namespace
             std::vector<RunPose> poses{};
             for (std::size_t run{ 0 }; run < m_Windows.size(); ++run)
             {
+                const std::uint64_t update{ m_Library.Summary.Runs[run].Update };
+                if (update < controls.Updates.First || (controls.Updates.Last != 0 && update > controls.Updates.Last)) continue;
+
                 const std::optional<double> seconds{ Player::RunSecondsAt(frame.Seconds, m_Library.Summary.Runs[run].StartSeconds, controls.IsRealTime) };
                 if (seconds) poses.push_back(Oracle::PoseAt(m_Windows[run], *seconds));
             }
@@ -554,6 +558,47 @@ TEST(TheaterServiceTests, TheDirectorHoldsTheClockAndTheSwitchesOfThePanelStayAs
     stage.m_Store.SetHold(std::nullopt);
     for (int each{ 0 }; each < 20; ++each) stage.Frame();
     EXPECT_EQ(stage.m_Service.GetShownClock().Seconds, 4.2);
+}
+
+TEST(TheaterServiceTests, OnlyTheRunsOfTheUpdatesAskedAreShownWithNoNewLoad)
+{
+    // Run i of the training is of the update i + 1.
+    const Expected expected{};
+    Stage stage{};
+    stage.Set(TheaterControls{ .IsRealTime = false, .Updates = { .First = 5, .Last = 9 } });
+    stage.Load();
+    EXPECT_EQ(stage.CompareFrames(expected, 30), 30u);
+    EXPECT_EQ(stage.CountGhosts(), 5u);
+    EXPECT_EQ(stage.m_Store.GetPlayback().Hidden, static_cast<std::uint32_t>(k_Runs - 5));
+    const double length{ stage.m_Store.GetPlayback().Length };
+    const std::uint64_t load{ stage.m_Service.GetShownClock().Load };
+
+    // Another range with the clock paused: the same second, other ghosts, whole.
+    stage.Set(TheaterControls{ .IsPaused = true, .IsRealTime = false, .Updates = { .First = 5, .Last = 9 } });
+    for (int frame{ 0 }; frame < 20; ++frame) stage.Frame();
+    const double paused{ ShownSeconds(stage) };
+    const TheaterControls late{ .IsPaused = true, .IsRealTime = false, .Updates = { .First = 30 } };
+    stage.Set(late);
+    ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() == k_Runs - 29; }));
+    EXPECT_EQ(ShownSeconds(stage), paused);
+    EXPECT_TRUE(expected.IsSame(*stage.m_Ghosts.ShareIfNewer(0), late));
+
+    // A shot of the director has its own, and the ones of the panel come back after it.
+    stage.m_Store.SetHold(TheaterHold{ .Serial = 1, .StartSeconds = 3.0, .Updates = UpdateRange{ .First = 1, .Last = 2 }, .IsStill = true });
+    ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() == 2; }));
+    EXPECT_EQ(ShownSeconds(stage), 3.0);
+    stage.m_Store.SetHold(std::nullopt);
+    ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() == k_Runs - 29; }));
+
+    // None of the runs, then all of them again.
+    stage.Set(TheaterControls{ .IsRealTime = false, .Updates = { .First = 500 } });
+    ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() == 0; }));
+    EXPECT_EQ(stage.m_Store.GetPlayback().Hidden, static_cast<std::uint32_t>(k_Runs));
+    stage.Set(TheaterControls{ .IsRealTime = false });
+    ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() == k_Runs; }));
+    EXPECT_EQ(stage.CompareFrames(expected, 30), 30u);
+    EXPECT_EQ(stage.m_Store.GetPlayback().Length, length);
+    EXPECT_EQ(stage.m_Service.GetShownClock().Load, load);
 }
 
 TEST(TheaterServiceTests, AHoldGoesOverTheSwitchesItSays)

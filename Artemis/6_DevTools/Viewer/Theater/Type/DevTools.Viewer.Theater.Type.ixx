@@ -189,6 +189,15 @@ export namespace DevTools::Viewer::Theater::Type
         std::uint64_t EstimatedBytes{ 0 };
     };
 
+    // The updates of the training whose runs are shown, both ends included. 0 does not limit that end.
+    struct UpdateRange
+    {
+        std::uint64_t First{ 0 };
+        std::uint64_t Last{ 0 };
+
+        friend auto operator==(const UpdateRange&, const UpdateRange&) -> bool = default;
+    };
+
     // The switches of the panel.
     struct TheaterControls
     {
@@ -200,6 +209,8 @@ export namespace DevTools::Viewer::Theater::Type
         bool IsShowGhosts{ true };
         // Each run starts when it started in the training (StartSeconds). Off, every run starts at 0.
         bool IsRealTime{ true };
+        // Only the runs of these updates play and are drawn, of the ones loaded (TV4 D4a). The length of the clock is still the one of all of them.
+        UpdateRange Updates{};
         // The test of performance: how many times the runs are drawn, and the world units between two copies.
         std::uint32_t Copies{ 1 };
         float CopySpacing{ k_DefaultCopySpacing };
@@ -219,6 +230,8 @@ export namespace DevTools::Viewer::Theater::Type
         std::uint32_t Objects{ 0 };
         // Runs that have not started yet on the clock of the training.
         std::uint32_t Waiting{ 0 };
+        // Runs left out by TheaterControls::Updates. They are in none of the counts above.
+        std::uint32_t Hidden{ 0 };
         // The ghosts given to the engine path with their copies, and the time the last frame of ghosts took to make (the ghosts, their copies and the hand-over).
         std::uint32_t Ghosts{ 0 };
         float MakeMicroseconds{ 0.0f };
@@ -248,6 +261,8 @@ export namespace DevTools::Viewer::Theater::Type
         // The speed (0 keeps the ghosts frozen) and whether the runs are in real time. None leaves the switches of the panel, the pause too.
         std::optional<float> Speed{};
         std::optional<bool> IsRealTime{};
+        // The updates shown. None leaves the ones of the panel.
+        std::optional<UpdateRange> Updates{};
         // The clock stays where it is, whatever the speed.
         bool IsStill{ false };
 

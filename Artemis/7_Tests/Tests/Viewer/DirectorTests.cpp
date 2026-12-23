@@ -130,6 +130,7 @@ namespace
     using DevTools::Viewer::Roster::Type::RosterEntry;
     using DevTools::Viewer::Theater::Type::TheaterHold;
     using DevTools::Viewer::Theater::Type::TheaterShownClock;
+    using DevTools::Viewer::Theater::Type::UpdateRange;
     using DevTools::Viewer::Wall::System::CastUpRequest;
     using DevTools::Viewer::Wall::System::CastWallRequest;
     using DevTools::Viewer::Wall::System::GatherWallObjects;
@@ -1423,12 +1424,13 @@ TEST(DirectorTests, TheMarksGoAroundTheFileAndInvalidOnesAreCounted)
     DirectorFile file{ FileOf({ FixedShot("a", Seconds(5.0f), Vec3{}), OrbitShot(Vec3{}, 5.0f, 2.0f, 0.0f, 90.0f), PovShot("c"), OrbitShot(Vec3{}, 1.0f, 2.0f, 0.0f, 9.0f) }) };
     file.Shots[0].Mark = ShotMark{ .StartSeconds = 270691.0 / 3.0, .Speed = 0.3f, .IsRealTime = false };
     file.Shots[1].Mark = ShotMark{ .StartSeconds = 0.0, .Speed = 0.0f, .IsRealClock = true };
+    file.Shots[2].Mark = ShotMark{ .StartSeconds = 1.0, .Updates = UpdateRange{ .First = 50, .Last = 0 } };
     file.Shots[3].Mark = ShotMark{ .IsRealClock = true };
 
     const std::string text{ FormatDirectorFile(file) };
     EXPECT_TRUE(text.contains("\nghost|2|turn|0|0|realtime|real\n"));
     EXPECT_TRUE(text.contains("\nghost|4|turn|-|1|realtime|real\n"));
-    EXPECT_FALSE(text.contains("\nghost|3|"));
+    EXPECT_TRUE(text.contains("\nghost|3|turn|1|1|realtime|theater|50-0\n"));
 
     const auto back{ ParseDirectorFile(text) };
     EXPECT_EQ(back.Skipped, 0u);
@@ -1439,8 +1441,9 @@ TEST(DirectorTests, TheMarksGoAroundTheFileAndInvalidOnesAreCounted)
     const auto parsed{ ParseDirectorFile("version 2\nghost|1|turn|2.5|1|together|theater\nshot|1|fixed|a|on|s 5|1 2 3|0 0\nshot|2|fixed|b|on|s 5|1 2 3|0 0\n"
         "ghost|1|turn|9|1|together|theater\nghost|7|turn|2|1|together|theater\nghost|2|turn|2|0|together|theater\nghost|2|turn|2|1|together|real\n"
         "ghost|2|turn|-2|1|together|theater\nghost|2|turn|nan|1|together|theater\nghost|2|turn|x|1|together|theater\nghost|2|turn||1|together|theater\n"
-        "ghost|2|turn|2|99|together|theater\nghost|2|cast Bob|2|1|together|theater\nghost|2|turn|2|1|later|theater\nghost|2|turn|2|1|together\nghost") };
-    EXPECT_EQ(parsed.Skipped, 13u);
+        "ghost|2|turn|2|99|together|theater\nghost|2|cast Bob|2|1|together|theater\nghost|2|turn|2|1|later|theater\nghost|2|turn|2|1|together\nghost\n"
+        "ghost|2|turn|2|1|together|theater|9-8\nghost|2|turn|2|1|together|theater|9\nghost|2|turn|2|1|together|theater|a-9\nghost|2|turn|2|1|together|theater|1-2|3") };
+    EXPECT_EQ(parsed.Skipped, 17u);
     ASSERT_EQ(parsed.File.Shots.size(), 2u);
     EXPECT_TRUE(parsed.File.Shots[0].Mark == (ShotMark{ .StartSeconds = 2.5, .IsRealTime = false }));
     EXPECT_TRUE(parsed.File.Shots[1].Mark == ShotMark{});
@@ -1596,6 +1599,9 @@ TEST(DirectorTests, TheMarkTakesOnlyWhatTheTheaterAndTheKindOfShotCanDo)
     EXPECT_FALSE(IsMarkValid(ShotKind::Fixed, ShotMark{ .IsRealClock = true }));
     EXPECT_FALSE(IsMarkValid(ShotKind::Fixed, ShotMark{ .StartSeconds = -1.0 }));
     EXPECT_FALSE(IsMarkValid(ShotKind::Fixed, ShotMark{ .Speed = 9.0f }));
+    EXPECT_TRUE(IsMarkValid(ShotKind::Fixed, ShotMark{ .Updates = UpdateRange{ .First = 9 } }));
+    EXPECT_FALSE(IsMarkValid(ShotKind::Fixed, ShotMark{ .Updates = UpdateRange{ .First = 9, .Last = 8 } }));
+    EXPECT_TRUE(FitMark(ShotKind::Fixed, ShotMark{ .Updates = UpdateRange{ .First = 9, .Last = 8 } }).Updates == (UpdateRange{ .First = 9, .Last = 9 }));
     EXPECT_FALSE(IsMarkValid(ShotKind::Fixed, ShotMark{ .Speed = std::numeric_limits<float>::quiet_NaN() }));
 
     // Without the real clock a frozen shot runs again, and with it a speed near 0 is 0.
@@ -1740,6 +1746,25 @@ TEST(DirectorTests, ASequenceOfMarkedShotsJumpsToEachStartAndAnUnmarkedOneGivesT
     EXPECT_FLOAT_EQ(stand.Until(CuePhase::None).Eye.X, 3.0f);
     EXPECT_FALSE(stand.Hold);
     EXPECT_NEAR(stand.Clock, 12.0, 0.05);
+}
+
+TEST(DirectorTests, AShotWithItsOwnUpdatesAsksForThemWhileItPlays)
+{
+    Stand stand{};
+    Shot early{ Marked(FixedShot("a", Seconds(2.0f), Vec3{ 1.0f, 0.0f, 0.0f }), 40.0) };
+    early.Mark.Updates = UpdateRange{ .First = 1, .Last = 50 };
+    stand.Director.Store.SetFile(FileOf({ early, Marked(FixedShot("b", Seconds(2.0f), Vec3{ 2.0f, 0.0f, 0.0f }), 10.0) }));
+    Play(stand.Director.Store);
+
+    // From the jump, so the poses it waits for are the ones of those runs.
+    stand.Frame(0.01);
+    ASSERT_TRUE(stand.Hold);
+    EXPECT_TRUE(stand.Hold->Updates == early.Mark.Updates);
+    stand.Until(CuePhase::Running);
+    EXPECT_TRUE(stand.Hold->Updates == early.Mark.Updates);
+    stand.Until(CuePhase::Jumping);
+    ASSERT_TRUE(stand.Hold);
+    EXPECT_FALSE(stand.Hold->Updates);
 }
 
 TEST(DirectorTests, AShotWithAMarkEndsWithTheRunsAndAScrubBeforeItsStartCuesItAgain)

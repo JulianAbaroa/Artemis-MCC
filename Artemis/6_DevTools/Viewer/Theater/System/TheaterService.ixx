@@ -52,6 +52,7 @@ export namespace DevTools::Viewer::Theater::System
         using PaceSample = DevTools::Viewer::Theater::Type::PaceSample;
         using PlayerFrame = DevTools::Viewer::Theater::Type::PlayerFrame;
         using TheaterShownClock = DevTools::Viewer::Theater::Type::TheaterShownClock;
+        using UpdateRange = DevTools::Viewer::Theater::Type::UpdateRange;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
         using TheaterWindowStore = DevTools::Viewer::Theater::State::TheaterWindowStore;
         using PlayDirection = Blam::Runtime::Theater::Type::Run::PlayDirection;
@@ -135,6 +136,9 @@ export namespace DevTools::Viewer::Theater::System
         std::optional<double> m_PosedSeconds{};
         // Whether those ghosts were made in real time, and how many runs had not started then.
         bool m_IsPosedRealTime{ true };
+        // The updates those ghosts were made with, and how many runs they left out.
+        UpdateRange m_PosedUpdates{};
+        std::uint32_t m_Hidden{ 0 };
         std::uint32_t m_Waiting{ 0 };
 
         // The copies of the test of performance the last ghosts were made with.
@@ -159,6 +163,7 @@ export namespace DevTools::Viewer::Theater::System
         std::optional<double> m_PlannedSeconds{};
         std::chrono::steady_clock::time_point m_PlannedAt{};
         bool m_IsPlannedRealTime{ true };
+        UpdateRange m_PlannedUpdates{};
         bool m_IsPlannedLoop{ true };
         bool m_IsPlanDue{ true };
         std::vector<std::optional<double>> m_PlanSeconds{};

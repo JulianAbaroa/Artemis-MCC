@@ -29,6 +29,7 @@ namespace
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotList;
     using DevTools::Viewer::Director::Type::ShotMark;
+    using DevTools::Viewer::Theater::Type::UpdateRange;
 
     using Common::Math::Type::k_DegreesPerRadian;
     using DevTools::Viewer::Director::Type::k_DefaultFollowFrameLagSeconds;
@@ -46,7 +47,7 @@ namespace
         "#   shot|<id>|orbit|<name>|<on|off>|<end>|<cx> <cy> <cz>|<radius> <height> <start degrees> <degrees per second>\n"
         "#   shot|<id>|pov|<name>|<on|off>|<end>\n"
         "#   shot|<id>|follow|<name>|<on|off>|<end>|<distance> <height> <side> <lag seconds>|<none|enemy_flag|own_flag|own_stand|enemy_stand>\n"
-        "#   ghost|<id>|turn|<start in the clock of the theater, seconds or ->|<speed>|<together|realtime>|<theater|real>\n"
+        "#   ghost|<id>|turn|<start in the clock of the theater, seconds or ->|<speed>|<together|realtime>|<theater|real>[|<first update>-<last update>, 0 for no limit]\n"
         "#   sequence|<name>|<id> <id> ...\n"
         "#   active|<name>\n" };
 
@@ -343,8 +344,8 @@ namespace
     // return: The mark of a line, or nothing when it does not parse. The third field is who a Follow shot takes: only the next agent in turn is known.
     auto ParseMarkLine(std::span<const std::string_view> fields) -> std::optional<RawMark>
     {
-        // ghost|<id>|turn|<start|->|<speed>|<together|realtime>|<theater|real>
-        if (fields.size() != 7 || Lower(Trim(fields[2])) != "turn") return std::nullopt;
+        // ghost|<id>|turn|<start|->|<speed>|<together|realtime>|<theater|real>[|<first>-<last>]
+        if ((fields.size() != 7 && fields.size() != 8) || Lower(Trim(fields[2])) != "turn") return std::nullopt;
 
         const std::optional<std::uint32_t> id{ ParseUnsigned(fields[1]) };
         const std::string_view start{ Trim(fields[3]) };
@@ -354,6 +355,18 @@ namespace
         if (!id || !ParseNumbers(fields[4], speed) || (runs != "together" && runs != "realtime") || (clock != "theater" && clock != "real")) return std::nullopt;
 
         RawMark raw{ .Id = *id, .Mark = ShotMark{ .Speed = speed[0], .IsRealTime = runs == "realtime", .IsRealClock = clock == "real" } };
+        if (fields.size() == 8)
+        {
+            const std::string_view range{ Trim(fields[7]) };
+            const std::size_t dash{ range.find('-') };
+            if (dash == std::string_view::npos) return std::nullopt;
+
+            const std::optional<std::uint32_t> first{ ParseUnsigned(range.substr(0, dash)) };
+            const std::optional<std::uint32_t> last{ ParseUnsigned(range.substr(dash + 1)) };
+            if (!first || !last) return std::nullopt;
+
+            raw.Mark.Updates = UpdateRange{ .First = *first, .Last = *last };
+        }
         if (start == "-") return raw;
 
         double seconds{ 0.0 };
@@ -372,8 +385,9 @@ namespace
         if (mark == ShotMark{}) return {};
 
         // note: The start and the speed are written with every digit they need, so the shot starts at the same instant after a load.
-        return std::format("ghost|{}|turn|{}|{}|{}|{}\n", shot.Id, mark.StartSeconds ? std::format("{}", *mark.StartSeconds) : "-", mark.Speed,
-            mark.IsRealTime ? "realtime" : "together", mark.IsRealClock ? "real" : "theater");
+        return std::format("ghost|{}|turn|{}|{}|{}|{}{}\n", shot.Id, mark.StartSeconds ? std::format("{}", *mark.StartSeconds) : "-", mark.Speed,
+            mark.IsRealTime ? "realtime" : "together", mark.IsRealClock ? "real" : "theater",
+            mark.Updates ? std::format("|{}-{}", mark.Updates->First, mark.Updates->Last) : "");
     }
 
     // return: The shot of a line of the first version (kind|name|seconds|...), without an id.

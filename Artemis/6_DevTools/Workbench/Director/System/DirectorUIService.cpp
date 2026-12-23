@@ -54,6 +54,7 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterControls;
     using DevTools::Viewer::Theater::Type::TheaterHold;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
+    using DevTools::Viewer::Theater::Type::UpdateRange;
     using DevTools::Viewer::Director::System::FindShotIndex;
     using DevTools::Viewer::Director::System::MoveInSequence;
     using DevTools::Viewer::Director::System::MoveShot;
@@ -669,6 +670,8 @@ namespace DevTools::Workbench::Director::System
                 // A shot that had a start keeps its speed.
                 if (!edited.StartSeconds && edited.Speed > 0.0f) edited.Speed = now.Speed;
                 edited.IsRealTime = now.IsRealTime;
+                // The range of the panel comes too, but a shot with its own keeps it.
+                if (!edited.Updates && now.Updates != UpdateRange{}) edited.Updates = now.Updates;
                 edited.StartSeconds = playback.Seconds;
             });
         }
@@ -701,6 +704,27 @@ namespace DevTools::Workbench::Director::System
             ImGui::SameLine();
             if (ImGui::Checkbox("Real time##mark", &isRealTime)) change([isRealTime](ShotMark& edited) { edited.IsRealTime = isRealTime; });
             StatusGuiService::ShowTooltip("Each run when it started in the training. Off: all together from 0. The start is a second of that clock.");
+
+            bool isOwnUpdates{ mark.Updates.has_value() };
+            if (ImGui::Checkbox("Own updates", &isOwnUpdates))
+            {
+                change([isOwnUpdates, range = m_TheaterStore.GetControls().Updates](ShotMark& edited) {
+                    edited.Updates = isOwnUpdates ? std::optional<UpdateRange>{ range } : std::nullopt;
+                });
+            }
+            StatusGuiService::ShowTooltip("While the shot plays only the runs of these updates are shown, of the ones loaded. Off: the updates of the Theater tab.");
+            if (mark.Updates)
+            {
+                std::array<int, 2> updates{ static_cast<int>(mark.Updates->First), static_cast<int>(mark.Updates->Last) };
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
+                if (ImGui::InputInt2("0 = no limit##markUpdates", updates.data()))
+                {
+                    change([updates](ShotMark& edited) {
+                        edited.Updates = UpdateRange{ .First = static_cast<std::uint64_t>((std::max)(updates[0], 0)), .Last = static_cast<std::uint64_t>((std::max)(updates[1], 0)) };
+                    });
+                }
+            }
         }
 
         if (shot.Kind == ShotKind::Orbit)

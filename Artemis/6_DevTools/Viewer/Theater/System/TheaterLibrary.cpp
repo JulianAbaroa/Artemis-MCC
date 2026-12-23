@@ -52,6 +52,7 @@ namespace
     using DevTools::Viewer::Theater::Type::k_TickGapSeconds;
     using DevTools::Viewer::Theater::Type::TheaterControls;
     using DevTools::Viewer::Theater::Type::TheaterHold;
+    using DevTools::Viewer::Theater::Type::UpdateRange;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
@@ -362,6 +363,7 @@ namespace DevTools::Viewer::Theater::System
         TheaterControls held{ controls };
         held.IsLoop = false;
         if (hold.IsRealTime) held.IsRealTime = *hold.IsRealTime;
+        if (hold.Updates) held.Updates = *hold.Updates;
         if (hold.Speed)
         {
             held.IsPaused = !(*hold.Speed > 0.0f);
@@ -369,6 +371,11 @@ namespace DevTools::Viewer::Theater::System
         }
         if (hold.IsStill) held.IsPaused = true;
         return held;
+    }
+
+    auto IsUpdateShown(const UpdateRange& range, std::uint64_t update) -> bool
+    {
+        return update >= range.First && (range.Last == 0 || update <= range.Last);
     }
 
     auto StartRuns(std::span<const IndexEntry> index, std::span<const IndexEntry> runs) -> std::vector<double>
