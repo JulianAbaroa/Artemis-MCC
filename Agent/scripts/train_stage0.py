@@ -4,10 +4,12 @@ Trains the stage 0 agent (DA0115, DA0146, DA0147): PPO on CtfEnv over the runnin
 paused during each update. Writes Agent/runs/<run>/log.txt, policy.pt (the last policy), snapshots/policy_uNNNNN.pt (before the
 first update and every --snapshot-every updates, to replay them later) and metrics.jsonl (one row per update and per episode).
 python Tools/game.py py Agent/scripts/train_stage0.py [--updates 20] [--steps 1024] [--scale 10] [--max-seconds 60] [--list Data/Training/ctf_curriculo_inicial.json [--seed 0]]
-    [--init Agent/runs/<run>/policy.pt] [--plateau-updates 200] [--plateau-pct 5] [--idle-exit-seconds 300] --no-wait
+    [--init Agent/runs/<run>/policy.pt] [--plateau-updates 200] [--plateau-pct 5] [--idle-exit-seconds 300]
+    [--memory 128 --adv-norm batch] [--gamma 0.99] --no-wait
 It ends cleanly (exit 0, policy.pt and a snapshot saved, the reason in log.txt and as a "stop" row of metrics.jsonl) when the moving mean of
 the time per round stops improving (DA0391, artemis.train.plateau) or when the bench has no running match any more (the scenario ended, RT.1).
 --init also starts from a policy trained on a shorter observation (DA0388): the new entries, added at the end, enter with weight 0.
+With --memory it also starts from a policy without memory: the memory is new and silent, so the first update plays exactly like that policy.
 """
 import argparse
 import os
@@ -22,7 +24,7 @@ from artemis.bridge import Bridge, BridgeError, select_region  # noqa: E402
 from artemis.env import PROFILES, CtfConfig, CtfEnv, MatchEnded  # noqa: E402
 from artemis.env.ctf import OBS_V2  # noqa: E402
 from artemis.train.plateau import PlateauReason  # noqa: E402
-from artemis.train.ppo import Ppo, PpoConfig  # noqa: E402
+from artemis.train.ppo import ADV_NORMS, Ppo, PpoConfig  # noqa: E402
 from artemis.theater import index  # noqa: E402
 from artemis.training import load_list  # noqa: E402
 
@@ -52,8 +54,14 @@ def Main():
     parser.add_argument("--plateau-pct", type=float, default=5.0)
     parser.add_argument("--idle-exit-seconds", type=float, default=CtfConfig.match_gap_timeout,
                         help="seconds without a running match (the bench scenario is over) before the training saves and ends")
+    parser.add_argument("--memory", type=int, default=PpoConfig.memory, help="size of the memory of the policy (a GRU; 0 = without memory)")
+    parser.add_argument("--adv-norm", choices=ADV_NORMS, default=PpoConfig.adv_norm, help="normalize the advantages in each minibatch or once "
+                        "over the whole batch of the update (with --memory a minibatch is a few sequences: batch is the steady one)")
+    parser.add_argument("--gamma", type=float, default=PpoConfig.gamma, help="discount per decision (0.99 = ~8 s of game at period 5)")
     parser.add_argument("--pid", type=int, help="pid of the MCC to use (default: ARTEMIS_MCC_PID, else the only open region)")
     args = parser.parse_args()
+    if args.memory < 0 or not 0.0 <= args.gamma <= 1.0:
+        parser.error("--memory is 0 or more and --gamma goes from 0 to 1")
     try:
         pid = select_region(args.pid)
     except BridgeError as error:
@@ -96,7 +104,8 @@ def Main():
             Log("FAIL Artemis did not hand the instance over")
             return 1
         try:
-            ppo = Ppo(env, bridge, env.obs_size, env.nvec, PpoConfig(steps=args.steps), log=Log)
+            ppo = Ppo(env, bridge, env.obs_size, env.nvec, PpoConfig(steps=args.steps, gamma=args.gamma, memory=args.memory,
+                                                                    adv_norm=args.adv_norm), log=Log)
             if args.init:
                 try:
                     old, new = ppo.policy.load_compatible(torch.load(args.init, map_location="cpu"))

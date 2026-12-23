@@ -149,6 +149,7 @@
     <Compile Include="Tools\Tests\test_training.py" />
     <Compile Include="Tools\Tests\test_path_field.py" />
     <Compile Include="Tools\Tests\test_stuck.py" />
+    <Compile Include="Tools\Tests\test_ppo_memory.py" />
     <Compile Include="Tools\Tests\test_web.py" />
   </ItemGroup>
   <ItemGroup>
