@@ -2,8 +2,8 @@
 Client of the Artemis bridge (DA0135-DA0138): opens the shared memory of one MCC instance, reads the tick of each decision tick and
 writes the action of each player Python controls. Windows only (named shared memory and events of the same session).
 
-    from artemis.bridge import Bridge, discover
-    bridge = Bridge(discover()[0]["pid"])
+    from artemis.bridge import Bridge, select_region
+    bridge = Bridge(select_region())
     bridge.set_control(owner=BridgeOwner.Python, mode=BridgeMode.Lockstep, agents=mask)
     tick = bridge.wait_tick()
     bridge.write_actions(tick.action_tick, {index: Action(handle=..., forward=1.0, yaw_delta=0.1)})
@@ -34,10 +34,13 @@ _kernel32.OpenEventW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR
 _kernel32.SetEvent.argtypes = [wintypes.HANDLE]
 _kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+_kernel32.OpenFileMappingW.restype = wintypes.HANDLE
+_kernel32.OpenFileMappingW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
 _kernel32.OpenProcess.restype = wintypes.HANDLE
 _kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 _kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
 
+_FILE_MAP_READ = 0x0004
 _SYNCHRONIZE = 0x00100000
 _EVENT_MODIFY_STATE = 0x0002
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -76,8 +79,20 @@ def _is_alive(pid: int) -> bool:
         _kernel32.CloseHandle(handle)
 
 
+def region_exists(pid: int) -> bool:
+    """Whether the shared memory of that pid exists. It only opens it: mmap with a tagname would create an empty one."""
+    handle = _kernel32.OpenFileMappingW(_FILE_MAP_READ, False, L.REGION_PREFIX + str(pid))
+    if not handle:
+        return False
+    _kernel32.CloseHandle(handle)
+    return True
+
+
 def discover() -> list:
-    """Open regions (DA0136): the discovery files of %LOCALAPPDATA%\\Artemis\\Bridge whose MCC process is alive, newest first."""
+    """
+    Open regions (DA0136): the discovery files of %LOCALAPPDATA%\\Artemis\\Bridge whose MCC process is alive and whose mapping exists
+    (a dead MCC leaves its file and Windows reuses pids), newest first.
+    """
     folder = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Artemis", L.DISCOVERY_FOLDER)
     found = []
     for path in sorted(glob.glob(os.path.join(folder, "*.json")), key=os.path.getmtime, reverse=True):
@@ -86,9 +101,38 @@ def discover() -> list:
                 entry = json.load(handle)
         except (OSError, ValueError):
             continue
-        if _is_alive(int(entry.get("pid", 0))):
+        pid = int(entry.get("pid", 0))
+        if _is_alive(pid) and region_exists(pid):
             found.append(entry)
     return found
+
+
+def select_region(pid: int = None) -> int:
+    """
+    Pid of the region to open: the argument, else ARTEMIS_MCC_PID, else the only open one. Raises BridgeError instead of guessing between
+    several MCC. A given pid needs no discovery file (the game may run without AppData), only its mapping.
+    """
+    source = "--pid"
+    if pid is None:
+        source = "ARTEMIS_MCC_PID"
+        text = os.environ.get(source, "")
+        if text:
+            try:
+                pid = int(text)
+            except ValueError:
+                raise BridgeError(f"{source} is not a number: {text!r}") from None
+    if pid == 0:
+        raise BridgeError("no open region: the MCC of the game watcher is not running (ARTEMIS_MCC_PID is 0)")
+    if pid is not None:
+        if not region_exists(pid):
+            raise BridgeError(f"no open region of pid {pid} (from {source})")
+        return pid
+    pids = [int(entry["pid"]) for entry in discover()]
+    if not pids:
+        raise BridgeError("no open region (is MCC running with Artemis?)")
+    if len(pids) > 1:
+        raise BridgeError(f"several open regions (pids {', '.join(map(str, pids))}): use --pid")
+    return pids[0]
 
 
 # The controls of an AgentInput, bit 0 to 12 of Level and Edge (Diseno/22 sec. 2). Bits 13 to 31 are 0.

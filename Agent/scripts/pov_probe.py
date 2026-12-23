@@ -10,6 +10,8 @@ game globals +0x1DA (theater) is set. Prediction: live play + POV on a bot = nob
     pov_probe.py watch SECONDS    polls view 0, input user 0 and the unit of view 0; prints changes and a summary
     pov_probe.py follow SECONDS   writes the aim of the unit of view 0 into the yaw / pitch of view entry 0 (does the camera follow?)
     pov_probe.py bytes RVA [N]    N bytes (default 48) of haloreach.dll at RVA (hex) and how many times the first 24 appear
+
+--pid N (or ARTEMIS_MCC_PID) chooses the MCC when several are open.
 """
 import math
 import os
@@ -18,14 +20,11 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from variant_poke import Proc, find_pid, thread_contexts, tls_index  # noqa: E402
+from variant_poke import Proc, find_pid, take_pid, thread_contexts, tls_index  # noqa: E402
 
 
 def resolve():
-    pid = find_pid()
-    if not pid:
-        raise SystemExit("MCC not running")
-    p = Proc(pid)
+    p = Proc(find_pid())
     idx = tls_index(p)
     for _, tls in thread_contexts(p, idx):
         try:
@@ -156,6 +155,7 @@ def dump_bytes(rva_hex, n=48):
 
 
 if __name__ == "__main__":
+    sys.argv[1:] = take_pid(sys.argv[1:])
     if len(sys.argv) < 3 or sys.argv[1] not in ("watch", "follow", "bytes"):
         raise SystemExit(__doc__)
     if sys.argv[1] == "bytes":
