@@ -5,14 +5,20 @@ module;
 module DevTools.Workbench.Theater.System;
 
 import Common.Engine.Type;
+import Common.Semantic.Type;
 import Services.Settings.State;
+import Engine.Base.MapVariant.Type;
 import Engine.Base.MatchSetup.Type;
 import Engine.Base.Puppet.Type;
 import Engine.Render.DrawCapture.Type;
+import Bridge.Transport.Type;
+import Contract.Bridge.Type;
 import Blam.Runtime.Theater.Type;
+import Perception.Match.Type;
 import Perception.Players.Type;
 import Bridge.Codec.Tick.Type;
 import DevTools.Gui.Widget.System;
+import DevTools.Viewer.Director.System;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Theater.System;
 import DevTools.Workbench.TheaterPlan.System;
@@ -22,19 +28,28 @@ namespace
 {
     using std::chrono::duration;
     using std::chrono::steady_clock;
+    using Common::Semantic::Type::MatchPhase;
+    using Common::Semantic::Type::RoundState;
+    using Engine::Base::MapVariant::Type::ActiveMapVariant;
     using Engine::Base::MatchSetup::Type::MatchSetup;
     using Engine::Base::MatchSetup::Type::MatchSetupOrigin;
+    using Engine::Base::MatchSetup::Type::MatchSetupOutcome;
+    using Engine::Base::MatchSetup::Type::MatchSetupResult;
     using Engine::Base::MatchSetup::Type::Roster;
     using Engine::Base::Puppet::Type::ObjectHide;
     using Engine::Render::DrawCapture::Type::DrawCaptureState;
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
     using Engine::Render::DrawCapture::Type::GhostPoseOptions;
     using Engine::Render::DrawCapture::Type::PoseKind;
+    using Bridge::Transport::Type::BridgeStatus;
+    using Contract::Bridge::Type::BridgeOwner;
+    using Perception::Match::Type::MatchStatus;
     using Perception::Players::Type::Player;
     using Perception::Players::Type::Players;
     using Blam::Runtime::Theater::Type::Run::RunOutcome;
     using DevTools::Gui::Widget::System::DisabledScope;
     using DevTools::Gui::Widget::System::StatusGuiService;
+    using DevTools::Viewer::Director::System::ResolveMapName;
     using DevTools::Viewer::Theater::Type::TheaterControls;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
@@ -55,18 +70,30 @@ namespace
     using DevTools::Workbench::Theater::Type::TheaterDecision;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
+    using DevTools::Workbench::Theater::Type::TheaterMapChange;
+    using DevTools::Workbench::Theater::Type::TheaterMapCleanup;
+    using DevTools::Workbench::Theater::Type::TheaterMapFacts;
+    using DevTools::Workbench::Theater::Type::TheaterMapNote;
+    using DevTools::Workbench::Theater::Type::TheaterMapNoteFacts;
+    using DevTools::Workbench::Theater::Type::TheaterMapRequest;
     using DevTools::Workbench::Theater::Type::TheaterMeasureInput;
     using DevTools::Workbench::Theater::Type::TheaterPlay;
+    using DevTools::Workbench::Theater::Type::TheaterRound;
     using DevTools::Workbench::Theater::Type::TheaterStep;
     using DevTools::Workbench::Theater::Type::TheaterTraining;
     using DevTools::Workbench::TheaterPlan::System::ChooseMapConfig;
     using DevTools::Workbench::TheaterPlan::System::DecideBotHide;
+    using DevTools::Workbench::TheaterPlan::System::DecideMapChange;
+    using DevTools::Workbench::TheaterPlan::System::DecideMapCleanup;
     using DevTools::Workbench::TheaterPlan::System::DecideTheater;
+    using DevTools::Workbench::TheaterPlan::System::DescribeMapFailure;
     using DevTools::Workbench::TheaterPlan::System::DescribeTheaterStep;
+    using DevTools::Workbench::TheaterPlan::System::IsRoundOfMap;
     using DevTools::Workbench::TheaterPlan::System::ListTrainings;
     using DevTools::Workbench::TheaterPlan::System::ShouldStartWithEngine;
 
     using Common::Engine::Type::k_NoHandle;
+    using Common::Engine::Type::k_TicksPerSecond;
     using DevTools::Viewer::Theater::Type::k_MaxCopies;
     using DevTools::Viewer::Theater::Type::k_MaxCopySpacing;
     using DevTools::Viewer::Theater::Type::k_MaxGhostRuns;
@@ -82,6 +109,12 @@ namespace
 
     // The map combo entry that launches nothing: the match the user started.
     constexpr const char* k_NoConfigLabel{ "(the match that runs now)" };
+
+    // Why the training and the maps that need a launch cannot change while a Play runs.
+    constexpr const char* k_PlayingReason{ "Stop first to change the training." };
+
+    // With no new tick for this long the panel says the game is paused.
+    constexpr double k_PausedSeconds{ 1.0 };
 
     // return: The biped of the bot of a launch (alive or a corpse): the first player that is not local, or k_NoHandle. A launch of the theater has one bot and
     // the local players (DA0436).
@@ -103,6 +136,24 @@ namespace
         return state != DrawCaptureState::Idle && state != DrawCaptureState::Done && state != DrawCaptureState::Failed;
     }
 
+    // return: What the result of the setup service says of a request, 0 for none.
+    auto ReadMapRequest(const MatchSetupResult& result, std::uint64_t sequence) -> TheaterMapRequest
+    {
+        // note: A request taken back leaves an empty result.
+        if (sequence == 0 || result.Sequence == 0) return TheaterMapRequest::None;
+        if (result.Sequence != sequence) return TheaterMapRequest::Replaced;
+
+        switch (result.Outcome)
+        {
+        case MatchSetupOutcome::Pending: return TheaterMapRequest::Pending;
+        case MatchSetupOutcome::AtLoad:
+        case MatchSetupOutcome::Applied: return TheaterMapRequest::Applied;
+        case MatchSetupOutcome::Rejected: return TheaterMapRequest::Rejected;
+        case MatchSetupOutcome::None:
+        default: return TheaterMapRequest::None;
+        }
+    }
+
     // return: The training of that name, or null.
     auto FindTraining(const std::vector<TheaterTraining>& trainings, std::string_view name) -> const TheaterTraining*
     {
@@ -116,11 +167,13 @@ namespace DevTools::Workbench::Theater::System
     TheaterUIService::TheaterUIService(Log& log, const SettingsStore& settingsStore, MatchConfigStore& matchConfigStore, MatchConfigService& matchConfigService,
         MatchCycleStore& matchCycleStore, MatchSetupService& matchSetupService, EntryInjectionStore& entryInjectionStore, const DirectorStore& directorStore,
         TheaterStore& theaterStore, TheaterUIStore& theaterUIStore, const TickStore& tickStore, PuppetRequestStore& puppetRequestStore,
-        const DrawCaptureStore& drawCaptureStore) :
+        const DrawCaptureStore& drawCaptureStore, LifecycleStore& lifecycleStore, MapVariantService& mapVariantService, const BridgeService& bridgeService,
+        const BenchUIStore& benchUIStore) :
         m_Log(log), m_SettingsStore(settingsStore), m_MatchConfigStore(matchConfigStore), m_MatchConfigService(matchConfigService),
         m_MatchCycleStore(matchCycleStore), m_MatchSetupService(matchSetupService), m_EntryInjectionStore(entryInjectionStore), m_DirectorStore(directorStore),
         m_TheaterStore(theaterStore), m_TheaterUIStore(theaterUIStore), m_TickStore(tickStore), m_PuppetRequestStore(puppetRequestStore),
-        m_DrawCaptureStore(drawCaptureStore)
+        m_DrawCaptureStore(drawCaptureStore), m_LifecycleStore(lifecycleStore), m_MapVariantService(mapVariantService), m_BridgeService(bridgeService),
+        m_BenchUIStore(benchUIStore)
     {
     }
 
@@ -130,6 +183,9 @@ namespace DevTools::Workbench::Theater::System
         const std::uint64_t engineDestroys{ m_MatchCycleStore.GetEngineDestroys() };
         const bool isMatchRunning{ engineStarts > engineDestroys };
 
+        // note: First and without a Play too: the map of the theater never reaches the next match (DA0544).
+        this->UpdateMapNote(engineDestroys);
+
         // note: Before the step of this frame, so a Play that ended in the last one shows the bot again.
         this->UpdateBotHide(m_TheaterUIStore.GetPlay());
 
@@ -138,16 +194,31 @@ namespace DevTools::Workbench::Theater::System
         TheaterPlay play{ m_TheaterUIStore.GetPlay() };
         if (!play.IsRequested) return;
 
+        // note: Match N (the Nth start) is destroyed once the destroys reach N.
+        const bool isMatchEnded{ play.MatchStart != 0 && engineDestroys >= play.MatchStart };
+
+        if (play.Change && !isMatchEnded)
+        {
+            this->StepMapChange(play);
+            m_TheaterUIStore.SetPlay(play);
+            return;
+        }
+
         const std::string config{ play.Config };
         const auto now{ steady_clock::now() };
         const bool isLaunchPending{ m_MatchConfigStore.IsLaunchRequested() };
         if (isLaunchPending) play.LastLaunchPending = now;
 
+        // note: The match the runs were loaded on stays the one of the Play when its map changes.
+        const bool isPlayMatch{ play.MatchStart != 0 && play.MatchStart == engineStarts };
+        const bool isOnMap{ isPlayMatch || config.empty() || this->GetMapName() == config };
+        const bool isMapNoted{ m_MapNote.MatchStart != 0 && m_MapNote.MatchStart == engineStarts };
+
         const TheaterFacts facts{
             .IsPlayRequested = true,
             .HasMapConfig = !config.empty(),
             .IsMatchRunning = isMatchRunning,
-            .IsMatchOnMap = isMatchRunning && (config.empty() || m_MatchConfigStore.GetStartConfigName() == config),
+            .IsMatchOnMap = isMatchRunning && engineStarts > play.LeftStart && isOnMap,
             .IsLobbyOpen = m_MatchCycleStore.IsLobbyOpen(),
             .IsLaunchPending = isLaunchPending,
             .IsLeaveAsked = play.IsLeaveAsked,
@@ -156,8 +227,8 @@ namespace DevTools::Workbench::Theater::System
             .Runs = m_TheaterStore.GetStatus().State,
             .IsRunsAsked = play.IsRunsAsked,
             .IsDrawingGhosts = m_EntryInjectionStore.IsDrawingGhosts(),
-            // note: Match N (the Nth start) is destroyed once the destroys reach N.
-            .IsMatchEnded = play.MatchStart != 0 && engineDestroys >= play.MatchStart,
+            .IsMatchEnded = isMatchEnded,
+            .IsMapReady = !isMapNoted || IsRoundOfMap(m_MapNote.Round, this->ReadRound()),
         };
 
         const TheaterDecision decision{ DecideTheater(facts) };
@@ -175,7 +246,7 @@ namespace DevTools::Workbench::Theater::System
         case TheaterAction::LoadRuns:
             // note: The match of the Play runs, so a second launch still waiting would start another one when it ends.
             this->WithdrawLaunch(play);
-            this->LoadRuns();
+            this->LoadRuns(play.Map);
             play.IsRunsAsked = true;
             play.MatchStart = engineStarts;
             break;
@@ -222,7 +293,7 @@ namespace DevTools::Workbench::Theater::System
         const bool isPlaying{ m_TheaterUIStore.GetPlay().IsRequested };
 
         {
-            DisabledScope playing{ isPlaying, "Stop first to change the training." };
+            DisabledScope playing{ isPlaying, k_PlayingReason };
 
             const std::string preview{ training.empty() ? std::string{ "(none)" } : training };
             if (ImGui::BeginCombo("Training", preview.c_str()))
@@ -242,7 +313,9 @@ namespace DevTools::Workbench::Theater::System
 
             if (!training.empty() && !FindTraining(trainings, training)) ImGui::TextDisabled("%s has no .gidx in the runs folder.", training.c_str());
             if (trainings.empty()) ImGui::TextDisabled("No training in the runs folder.");
+        }
 
+        {
             const TheaterTraining* chosen{ FindTraining(trainings, training) };
             const std::string runsMapVariant{ chosen ? this->FindRunsMapVariant(*chosen) : std::string{} };
             const std::vector<std::string>& configNames{ m_TheaterUIStore.GetConfigNames() };
@@ -250,23 +323,13 @@ namespace DevTools::Workbench::Theater::System
             const std::vector<RunsMap> runsMaps{ chosen ? this->FindRunsMaps(*chosen) : std::vector<RunsMap>{} };
             if (runsMaps.size() > 1)
             {
-                if (ImGui::BeginCombo("Runs map", runsMapVariant.c_str()))
-                {
-                    for (const RunsMap& map : runsMaps)
-                    {
-                        const std::string label{ std::format("{} ({} runs)", map.Name, map.Runs) };
-                        if (ImGui::Selectable(label.c_str(), map.Name == runsMapVariant)) m_TheaterUIStore.SetMapConfig(training, map.Name);
-                    }
-
-                    ImGui::EndCombo();
-                }
-                playing.Tooltip("The training changed the map between rounds. Play launches the recorded configuration of this map and shows only the runs "
-                    "played on it. Saved for each training.");
+                this->DrawRunsMap(training, runsMaps, runsMapVariant);
 
                 if (!isRunsConfig) ImGui::TextDisabled("No recorded configuration is named %s: start a match on it, then Play.", runsMapVariant.c_str());
             }
             else if (isRunsConfig)
             {
+                DisabledScope playing{ isPlaying, k_PlayingReason };
                 ImGui::Text("Map: %s", runsMapVariant.c_str());
                 playing.Tooltip("The map the runs were recorded on. Play leaves another match and launches the recorded configuration of that name from the "
                     "custom games lobby.");
@@ -275,6 +338,7 @@ namespace DevTools::Workbench::Theater::System
             {
                 if (!runsMapVariant.empty()) ImGui::TextDisabled("The runs were recorded on %s, and no recorded configuration has that name.", runsMapVariant.c_str());
 
+                DisabledScope playing{ isPlaying, k_PlayingReason };
                 const std::string config{ m_TheaterUIStore.GetMapConfig(training) };
                 const bool isRunning{ config.empty() || config == k_RunningMatchConfig };
                 const bool isComboOpen{ ImGui::BeginCombo("Map", isRunning ? k_NoConfigLabel : config.c_str()) };
@@ -343,6 +407,43 @@ namespace DevTools::Workbench::Theater::System
         ImGui::TreePop();
     }
 
+    auto TheaterUIService::DrawRunsMap(const std::string& training, const std::vector<RunsMap>& runsMaps, const std::string& chosen) -> void
+    {
+        const TheaterPlay& play{ m_TheaterUIStore.GetPlay() };
+        const bool isPlaying{ play.IsRequested };
+        const bool isRuled{ isPlaying && this->IsMatchRuled() };
+        const bool isWaiting{ isPlaying && play.MatchStart == 0 };
+
+        // note: The choice is taken after the combo is drawn.
+        std::string picked{};
+        {
+            DisabledScope busy{ isRuled || isWaiting, isRuled ? "A Python client or a bench scenario rules the match: the theater does not change its map."
+                                                              : "Wait for the match of the Play, or stop first." };
+
+            if (ImGui::BeginCombo("Runs map", chosen.c_str()))
+            {
+                const std::vector<std::string>& configs{ m_TheaterUIStore.GetConfigNames() };
+
+                for (const RunsMap& map : runsMaps)
+                {
+                    // The change reads the map from its recorded configuration.
+                    const bool isMissing{ isPlaying && std::ranges::find(configs, map.Name) == configs.end() };
+                    const std::string label{ std::format("{} ({} runs){}", map.Name, map.Runs, isMissing ? ", no recorded configuration" : "") };
+                    if (ImGui::Selectable(label.c_str(), map.Name == chosen, isMissing ? ImGuiSelectableFlags_Disabled : ImGuiSelectableFlags_None)) picked = map.Name;
+                }
+
+                ImGui::EndCombo();
+            }
+            busy.Tooltip("The training changed the map between rounds. Play launches the recorded configuration of this map and shows only the runs played on it. "
+                "While it plays, another map ends the round and the match goes on with it, without the lobby. Saved for each training.");
+        }
+
+        if (picked.empty()) return;
+
+        m_TheaterUIStore.SetMapConfig(training, picked);
+        if (isPlaying) this->ChangeMap(picked);
+    }
+
     auto TheaterUIService::DrawPlay() -> void
     {
         ImGui::SeparatorText("Play");
@@ -382,6 +483,12 @@ namespace DevTools::Workbench::Theater::System
         ImGui::SameLine();
         ImGui::TextDisabled("%.*s", static_cast<int>(step.size()), step.data());
 
+        if (play.Change && decision.Step != TheaterStep::Failed)
+        {
+            const bool isPaused{ duration<double>(steady_clock::now() - play.Change->LastAdvance).count() > k_PausedSeconds };
+            ImGui::TextDisabled("to %s%s", play.Change->Map.c_str(), isPaused ? " (the game is paused: this waits for it)" : "");
+        }
+
         switch (decision.Failure)
         {
         case TheaterFailure::Launch:
@@ -397,14 +504,34 @@ namespace DevTools::Workbench::Theater::System
             break;
         }
         case TheaterFailure::None:
-        default:
             break;
+        default:
+        {
+            const std::string_view reason{ DescribeMapFailure(decision.Failure) };
+            const std::string detail{ play.Change && !play.Change->Reason.empty() ? std::format(": {}", play.Change->Reason) : std::string{} };
+            ImGui::TextWrapped("The map did not change to %s: %.*s%s.", play.Change ? play.Change->Map.c_str() : "", static_cast<int>(reason.size()), reason.data(), detail.c_str());
+            break;
+        }
         }
 
         if (decision.Step == TheaterStep::Failed)
         {
-            if (ImGui::Button("Try again")) this->Retry();
+            const bool isMapFailure{ play.Change.has_value() };
+            const bool isTryAgain{ ImGui::Button("Try again") };
             StatusGuiService::ShowTooltip("Counts the launches again from 0 and goes on from where it stopped.");
+
+            bool isLeave{ false };
+            if (isMapFailure)
+            {
+                ImGui::SameLine();
+                DisabledScope ruled{ this->IsMatchRuled(), "A Python client or a bench scenario rules the match." };
+                isLeave = ImGui::Button("Leave and launch");
+                ruled.Tooltip("Leaves the match that runs and launches the recorded configuration of the map from the custom games lobby.");
+            }
+
+            // note: Last, because both replace the Play drawn here.
+            if (isTryAgain) this->Retry();
+            else if (isLeave) this->LeaveAndLaunch();
         }
     }
 
@@ -707,9 +834,228 @@ namespace DevTools::Workbench::Theater::System
         if (play.LaunchRequest) m_MatchConfigService.CancelLaunch(*play.LaunchRequest);
     }
 
+    auto TheaterUIService::ChangeMap(const std::string& map) -> void
+    {
+        TheaterPlay play{ m_TheaterUIStore.GetPlay() };
+        if (!play.IsRequested) return;
+
+        const bool isSame{ play.Change ? play.Change->Map == map && play.Change->Failure == TheaterFailure::None
+                                       : this->GetMapName() == map && (play.Map.empty() || play.Map == map) };
+        if (isSame) return;
+
+        const bool isNew{ !play.Change || play.Change->Failure != TheaterFailure::None };
+        if (isNew) play.Change = TheaterMapChange{ .LastAdvance = steady_clock::now() };
+
+        play.Change->Map = map;
+        play.Change->WaitSeconds = 0.0;
+        play.Decision = TheaterDecision{ .Step = TheaterStep::ReleasingRuns };
+        m_TheaterUIStore.SetPlay(play);
+        m_Log.Message("[TheaterUIService] INFO: Changing the map of the match from {} to {}.", this->GetMapName(), map);
+    }
+
+    auto TheaterUIService::StepMapChange(TheaterPlay& play) -> void
+    {
+        TheaterMapChange& change{ *play.Change };
+        const std::optional<TheaterRound> round{ this->ReadRound() };
+
+        // The time is the one of the ticks, so a paused game does not run out of it.
+        if (const auto tick{ m_TickStore.Acquire() }; tick && tick->Match)
+        {
+            const std::uint32_t gameTick{ tick->Match->GameTick };
+            if (change.LastTick && gameTick > *change.LastTick) change.WaitSeconds += static_cast<double>(gameTick - *change.LastTick) / k_TicksPerSecond;
+            if (change.LastTick != gameTick) change.LastAdvance = steady_clock::now();
+            change.LastTick = gameTick;
+        }
+
+        // note: In this order: the engine makes the map active before it gives the result, so an applied one is always seen as active below.
+        const bool isPending{ change.Sequence != 0 && change.Sequence == m_MapNote.Sequence && this->IsMapPending() };
+        const MatchSetupResult result{ m_MatchSetupService.GetResult() };
+        const std::shared_ptr<const ActiveMapVariant> active{ m_MapVariantService.GetActive() };
+        const bool isUnnoted{ !isPending && active && active == m_MapNote.Last && !m_MapNote.IsLastApplied };
+
+        const TheaterMapFacts facts{
+            .Failure = change.Failure,
+            .IsReleaseAsked = change.IsReleaseAsked,
+            .Runs = m_TheaterStore.GetStatus().State,
+            .Request = isPending ? TheaterMapRequest::Pending : ReadMapRequest(result, change.Sequence),
+            .IsRequestOfMap = change.AskedMap == change.Map,
+            .IsMapActive = this->GetMapName() == change.Map,
+            .MapRound = m_MapNote.Round,
+            .IsMapNoted = !isUnnoted,
+            .Round = round,
+            .EndedRound = change.EndedRound,
+            .IsRuled = this->IsMatchRuled(),
+            .IsOthersPending = m_MatchSetupService.GetPendingOrigin().has_value() && !this->IsMapPending(),
+            .WaitSeconds = change.WaitSeconds,
+        };
+
+        const TheaterDecision decision{ DecideMapChange(facts) };
+        play.Decision = decision;
+
+        if (decision.Failure != TheaterFailure::None && change.Failure == TheaterFailure::None)
+        {
+            if (decision.Failure == TheaterFailure::MapRejected) change.Reason = result.Reason;
+            change.Failure = decision.Failure;
+            this->WithdrawMap();
+            m_Log.Message("[TheaterUIService] WARNING: The map did not change to {}: {}{}{}.", change.Map, DescribeMapFailure(change.Failure),
+                change.Reason.empty() ? "" : ": ", change.Reason);
+            return;
+        }
+
+        switch (decision.Action)
+        {
+        case TheaterAction::ReleaseRuns:
+            m_TheaterStore.RequestUnload();
+            change.IsReleaseAsked = true;
+            break;
+        case TheaterAction::WithdrawMap:
+            this->WithdrawMap();
+            change.EndedRound.reset();
+            break;
+        case TheaterAction::RequestMap:
+            this->RequestMap(play);
+            break;
+        case TheaterAction::EndRound:
+            m_LifecycleStore.SetEndRoundRequested(true);
+            change.EndedRound = round->Index;
+            break;
+        case TheaterAction::FinishMap:
+            m_Log.Message("[TheaterUIService] INFO: The match goes on with {}: loading its runs.", change.Map);
+            play.Map = change.Map;
+            play.Change.reset();
+            play.IsRunsAsked = true;
+            this->LoadRuns(play.Map);
+            break;
+        default:
+            break;
+        }
+    }
+
+    auto TheaterUIService::RequestMap(TheaterPlay& play) -> void
+    {
+        TheaterMapChange& change{ *play.Change };
+        change.AskedMap = change.Map;
+        change.EndedRound.reset();
+        change.WaitSeconds = 0.0;
+
+        auto mapVariant{ m_MapVariantService.Resolve(change.Map, m_MatchConfigService.ReadMapVariant(change.Map)) };
+        if (!mapVariant)
+        {
+            change.Sequence = m_MatchSetupService.Reject(mapVariant.error());
+            return;
+        }
+
+        // note: The map asked before may be the active one, and it is let go with the match too.
+        const std::shared_ptr<const ActiveMapVariant> active{ m_MapVariantService.GetActive() };
+        if (m_MapNote.Last && m_MapNote.Last == active) m_MapNote.Previous = m_MapNote.Last;
+
+        m_MapNote.MatchStart = play.MatchStart;
+        m_MapNote.Last = *mapVariant;
+        m_MapNote.IsLastApplied = false;
+        change.Sequence = m_MatchSetupService.Request(MatchSetup{ .Map = std::move(*mapVariant) }, MatchSetupOrigin::Ui);
+        m_MapNote.Sequence = change.Sequence;
+    }
+
+    auto TheaterUIService::WithdrawMap() -> void
+    {
+        if (!this->IsMapPending()) return;
+
+        m_MatchSetupService.Withdraw(m_MapNote.Sequence);
+
+        // note: A client that owns the instance now may have asked for an end of round of its own.
+        if (!this->IsMatchRuled()) m_LifecycleStore.SetEndRoundRequested(false);
+    }
+
+    auto TheaterUIService::UpdateMapNote(std::uint64_t engineDestroys) -> void
+    {
+        if (m_MapNote.MatchStart == 0) return;
+
+        const std::shared_ptr<const ActiveMapVariant> active{ m_MapVariantService.GetActive() };
+        const bool isPending{ this->IsMapPending() };
+
+        // note: The engine makes the map the active one just before it gives the result, so a pending one is read in a later frame.
+        if (!m_MapNote.IsLastApplied && !isPending && active && active == m_MapNote.Last)
+        {
+            const MatchSetupResult result{ m_MatchSetupService.GetResult() };
+            const std::optional<TheaterRound> round{ this->ReadRound() };
+            const bool isResultKnown{ result.Sequence == m_MapNote.Sequence && result.Round >= 0 };
+
+            if (isResultKnown) m_MapNote.Round = result.Round;
+            else if (round)    m_MapNote.Round = round->Index;
+            m_MapNote.IsLastApplied = true;
+        }
+
+        const std::optional<TheaterMapChange>& change{ m_TheaterUIStore.GetPlay().Change };
+        const TheaterMapCleanup cleanup{ DecideMapCleanup(TheaterMapNoteFacts{
+            .HasNote = true,
+            .IsMatchEnded = engineDestroys >= m_MapNote.MatchStart,
+            .IsOwnActive = active && (active == m_MapNote.Last || active == m_MapNote.Previous),
+            .IsOwnPending = isPending,
+            .IsChanging = change && change->Failure == TheaterFailure::None,
+        }) };
+
+        if (cleanup.IsWithdraw) this->WithdrawMap();
+
+        if (cleanup.IsRelease && m_MapVariantService.Release(active))
+        {
+            m_Log.Message("[TheaterUIService] INFO: The match ended: {} is let go, the next match has its own map.", active->Name);
+        }
+
+        if (cleanup.IsForget) m_MapNote = TheaterMapNote{};
+    }
+
+    auto TheaterUIService::LeaveAndLaunch() -> void
+    {
+        TheaterPlay play{ m_TheaterUIStore.GetPlay() };
+        if (!play.Change) return;
+
+        m_TheaterStore.RequestUnload();
+        m_Log.Message("[TheaterUIService] INFO: Leaving the match to launch {}.", play.Change->Map);
+
+        m_TheaterUIStore.SetPlay(TheaterPlay{ .IsRequested = true, .IsBotLaunched = play.IsBotLaunched, .Config = play.Change->Map,
+            .LeftStart = m_MatchCycleStore.GetEngineStarts() });
+    }
+
+    auto TheaterUIService::IsMapPending() const -> bool
+    {
+        if (m_MapNote.Sequence == 0) return false;
+
+        // note: Another setup refused meanwhile holds the result while this one still waits. One the engine is applying no longer waits and has no result yet.
+        if (m_MatchSetupService.GetPendingSequence() == m_MapNote.Sequence) return true;
+
+        const MatchSetupResult result{ m_MatchSetupService.GetResult() };
+        return result.Sequence == m_MapNote.Sequence && result.Outcome == MatchSetupOutcome::Pending;
+    }
+
+    auto TheaterUIService::IsMatchRuled() const -> bool
+    {
+        BridgeStatus bridge{};
+        m_BridgeService.CopyStatus(bridge);
+        return bridge.Control.Owner == BridgeOwner::Python || m_BenchUIStore.IsScenarioRunning();
+    }
+
+    auto TheaterUIService::GetMapName() const -> std::string
+    {
+        return ResolveMapName(m_MapVariantService.GetActiveName(), m_MatchConfigStore.GetStartConfigName());
+    }
+
+    auto TheaterUIService::ReadRound() const -> std::optional<TheaterRound>
+    {
+        const auto tick{ m_TickStore.Acquire() };
+        if (!tick || !tick->Match) return std::nullopt;
+
+        const MatchStatus& match{ *tick->Match };
+        return TheaterRound{ .Index = match.RoundIndex, .IsInPlay = match.RoundState == RoundState::InPlay, .IsMatchInGame = match.Phase == MatchPhase::InGame,
+            .RoundLimit = match.RoundLimit, .RoundsToWin = match.RoundsToWin };
+    }
+
     auto TheaterUIService::UpdateBotHide(const TheaterPlay& play) -> void
     {
         if (!play.IsBotLaunched && !m_BotHide.IsHidden) return;
+
+        // note: The hides end with the match (the hook goes and the request is cleared), and the next bot is not hidden for the one of before.
+        const ObjectHide request{ m_PuppetRequestStore.GetHideRequest() };
+        if (!m_PuppetRequestStore.IsHideAvailable() || request.Handle == k_NoHandle) m_BotHide = ObjectHide{};
         if (!m_PuppetRequestStore.IsHideAvailable()) return;
 
         const EntryInjectionStatus ghosts{ m_EntryInjectionStore.GetStatus() };
@@ -722,7 +1068,7 @@ namespace DevTools::Workbench::Theater::System
             .BipedsWithoutTemplate = ghosts.BipedsWithoutTemplate,
             .BotBiped = FindBotBiped(tick ? tick->Players.get() : nullptr),
             .IsCaptureBusy = IsCaptureBusy(m_DrawCaptureStore.GetStatus().State),
-            .Request = m_PuppetRequestStore.GetHideRequest(),
+            .Request = request,
             .Own = m_BotHide,
         };
 
@@ -737,6 +1083,15 @@ namespace DevTools::Workbench::Theater::System
     auto TheaterUIService::Retry() -> void
     {
         TheaterPlay play{ m_TheaterUIStore.GetPlay() };
+
+        // note: A change of map begins again: the runs are already let go and the map may be the active one by now.
+        if (play.Change)
+        {
+            play.Change = TheaterMapChange{ .Map = play.Change->Map, .LastAdvance = steady_clock::now() };
+            play.Decision = TheaterDecision{ .Step = TheaterStep::ReleasingRuns };
+            m_TheaterUIStore.SetPlay(play);
+            return;
+        }
 
         if (play.Decision.Failure == TheaterFailure::Runs)
         {
@@ -764,7 +1119,8 @@ namespace DevTools::Workbench::Theater::System
         }
 
         // note: The setup stays active for the next starts, as one asked from the Simulation tab does.
-        m_MatchSetupService.Request(MatchSetup{ .Bots = Roster{ .Auto = k_TheaterBots } }, MatchSetupOrigin::Ui);
+        // note: No map variant: the match has the map of its configuration, not the one another setup left active.
+        m_MatchSetupService.Request(MatchSetup{ .Map = std::shared_ptr<const ActiveMapVariant>{}, .Bots = Roster{ .Auto = k_TheaterBots } }, MatchSetupOrigin::Ui);
         play.LaunchRequest = m_MatchConfigService.RequestLaunch();
         play.LastLaunchPending = *play.LaunchRequest;
         play.IsBotLaunched = true;
@@ -792,7 +1148,7 @@ namespace DevTools::Workbench::Theater::System
         return maps;
     }
 
-    auto TheaterUIService::LoadRuns() -> void
+    auto TheaterUIService::LoadRuns(const std::string& map) -> void
     {
         const TheaterTraining* training{ FindTraining(m_TheaterUIStore.GetTrainings(), m_TheaterUIStore.GetTraining()) };
         if (!training) return;
@@ -800,8 +1156,8 @@ namespace DevTools::Workbench::Theater::System
         TheaterLoadRequest request{ m_TheaterUIStore.GetRequest() };
         request.IndexPath = training->IndexPath.string();
         request.PosesFolder = {};
-        request.MapVariantName = ChooseMapVariant(true, m_DirectorStore.GetMapName(), {});
-        request.IsMapVariantFromGame = true;
+        request.MapVariantName = ChooseMapVariant(map.empty(), m_DirectorStore.GetMapName(), map);
+        request.IsMapVariantFromGame = map.empty();
         m_TheaterStore.RequestLoad(std::move(request));
     }
 }

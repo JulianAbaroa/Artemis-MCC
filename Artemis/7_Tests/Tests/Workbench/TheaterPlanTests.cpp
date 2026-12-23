@@ -19,15 +19,27 @@ namespace
     using DevTools::Workbench::Theater::Type::TheaterDecision;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
+    using DevTools::Workbench::Theater::Type::TheaterMapCleanup;
+    using DevTools::Workbench::Theater::Type::TheaterMapFacts;
+    using DevTools::Workbench::Theater::Type::TheaterMapNoteFacts;
+    using DevTools::Workbench::Theater::Type::TheaterMapRequest;
+    using DevTools::Workbench::Theater::Type::TheaterRound;
     using DevTools::Workbench::Theater::Type::TheaterStep;
     using DevTools::Workbench::Theater::Type::TheaterTraining;
+    using DevTools::Workbench::TheaterPlan::System::CanEndRound;
     using DevTools::Workbench::TheaterPlan::System::ChooseMapConfig;
     using DevTools::Workbench::TheaterPlan::System::DecideBotHide;
+    using DevTools::Workbench::TheaterPlan::System::DecideMapChange;
+    using DevTools::Workbench::TheaterPlan::System::DecideMapCleanup;
     using DevTools::Workbench::TheaterPlan::System::DecideTheater;
+    using DevTools::Workbench::TheaterPlan::System::DescribeMapFailure;
+    using DevTools::Workbench::TheaterPlan::System::IsRoundOfMap;
     using DevTools::Workbench::TheaterPlan::System::ListTrainings;
     using DevTools::Workbench::TheaterPlan::System::ShouldStartWithEngine;
 
     using Common::Engine::Type::k_NoHandle;
+    using DevTools::Workbench::Theater::Type::k_MapSettleSeconds;
+    using DevTools::Workbench::Theater::Type::k_MapWaitSeconds;
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
     using DevTools::Workbench::Theater::Type::k_RunningMatchConfig;
     using DevTools::Workbench::Theater::Type::k_StartWaitSeconds;
@@ -43,6 +55,18 @@ namespace
     auto BotReady() -> TheaterBotFacts
     {
         return TheaterBotFacts{ .IsBotLaunched = true, .IsDrawingGhosts = true, .GhostObjects = 6, .BipedsWithoutTemplate = 0, .BotBiped = 0xE2000040 };
+    }
+
+    // return: A round in play of a match with no limit of rounds.
+    auto InPlay(std::int16_t index) -> TheaterRound
+    {
+        return TheaterRound{ .Index = index, .IsInPlay = true, .IsMatchInGame = true };
+    }
+
+    // return: The facts of a change whose map was asked for in the round 3, which was not ended yet.
+    auto MapPending() -> TheaterMapFacts
+    {
+        return TheaterMapFacts{ .IsReleaseAsked = true, .Request = TheaterMapRequest::Pending, .IsRequestOfMap = true, .Round = InPlay(3) };
     }
 
     // return: The facts of a Play while another match runs.
@@ -357,6 +381,337 @@ TEST(TheaterPlanTests, TheBotIsShownAgainWhenAGhostBipedLacksItsTemplateOrThePla
     ended.Request = shown;
     ended.Own = shown;
     EXPECT_FALSE(DecideBotHide(ended).has_value());
+}
+
+TEST(TheaterPlanTests, ARoundIsEndedOnlyWhenTheMatchGoesOn)
+{
+    // No limit of rounds, up to the ceiling of the engine.
+    EXPECT_TRUE(CanEndRound(InPlay(0)));
+    EXPECT_TRUE(CanEndRound(InPlay(1021)));
+    EXPECT_FALSE(CanEndRound(InPlay(1022)));
+
+    // The engine halves the limit (rounded up) when a team is empty: 6 and 5 leave 3 rounds, 2 and 1 leave one.
+    const auto limited = [](std::int16_t index, std::uint8_t limit)
+    {
+        TheaterRound round{ InPlay(index) };
+        round.RoundLimit = limit;
+        return CanEndRound(round);
+    };
+    EXPECT_TRUE(limited(1, 6));
+    EXPECT_FALSE(limited(2, 6));
+    EXPECT_TRUE(limited(1, 5));
+    EXPECT_FALSE(limited(2, 5));
+    EXPECT_FALSE(limited(0, 2));
+    EXPECT_FALSE(limited(0, 1));
+
+    TheaterRound round{ InPlay(0) };
+    round.RoundsToWin = 1;
+    EXPECT_FALSE(CanEndRound(round));
+    round = InPlay(0);
+    round.IsInPlay = false;
+    EXPECT_FALSE(CanEndRound(round));
+    round = InPlay(0);
+    round.IsMatchInGame = false;
+    EXPECT_FALSE(CanEndRound(round));
+}
+
+TEST(TheaterPlanTests, TheRoundOfTheMapIsALaterOneInPlay)
+{
+    EXPECT_TRUE(IsRoundOfMap(std::nullopt, std::nullopt));
+    EXPECT_FALSE(IsRoundOfMap(std::int16_t{ 3 }, std::nullopt));
+    // The last tick may still show the old round in play.
+    EXPECT_FALSE(IsRoundOfMap(std::int16_t{ 3 }, InPlay(3)));
+    TheaterRound between{ InPlay(4) };
+    between.IsInPlay = false;
+    EXPECT_FALSE(IsRoundOfMap(std::int16_t{ 3 }, between));
+    EXPECT_TRUE(IsRoundOfMap(std::int16_t{ 3 }, InPlay(4)));
+}
+
+TEST(TheaterPlanTests, AMapChangesStepByStep)
+{
+    TheaterMapFacts facts{ .Runs = TheaterLoadState::Loaded, .Round = InPlay(3) };
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Action = TheaterAction::ReleaseRuns, .Step = TheaterStep::ReleasingRuns }));
+
+    // The map is not asked for before the runs are gone.
+    facts.IsReleaseAsked = true;
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Step = TheaterStep::ReleasingRuns }));
+
+    facts.Runs = TheaterLoadState::Empty;
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Action = TheaterAction::RequestMap, .Step = TheaterStep::RequestingMap }));
+
+    // The round is ended once.
+    facts.Request = TheaterMapRequest::Pending;
+    facts.IsRequestOfMap = true;
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Action = TheaterAction::EndRound, .Step = TheaterStep::EndingRound }));
+    facts.EndedRound = 3;
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Step = TheaterStep::EndingRound }));
+
+    // Applied, but the old round still shows as in play, then the break: nothing is loaded.
+    facts.Request = TheaterMapRequest::Applied;
+    facts.IsMapActive = true;
+    facts.MapRound = 3;
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Step = TheaterStep::WaitingForMap }));
+    facts.Round = TheaterRound{ .Index = 4, .IsMatchInGame = true };
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Step = TheaterStep::WaitingForMap }));
+
+    facts.Round = InPlay(4);
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Action = TheaterAction::FinishMap, .Step = TheaterStep::LoadingRuns }));
+}
+
+TEST(TheaterPlanTests, ARoundThatEndedByItselfIsNotEndedAgain)
+{
+    TheaterMapFacts facts{ MapPending() };
+    facts.Round->IsInPlay = false;
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Step = TheaterStep::EndingRound }));
+
+    // In a break the map is not asked for: it could be too late for the next round.
+    facts.Request = TheaterMapRequest::None;
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Step = TheaterStep::RequestingMap }));
+    facts.Round.reset();
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Step = TheaterStep::RequestingMap }));
+}
+
+TEST(TheaterPlanTests, TheLastRoundIsNotEnded)
+{
+    const TheaterDecision failed{ .Step = TheaterStep::Failed, .Failure = TheaterFailure::MapRound };
+
+    TheaterMapFacts facts{ MapPending() };
+    facts.Round->RoundLimit = 8;
+    EXPECT_EQ(DecideMapChange(facts), failed);
+    facts.Request = TheaterMapRequest::None;
+    EXPECT_EQ(DecideMapChange(facts), failed);
+}
+
+TEST(TheaterPlanTests, AMapThatDoesNotArriveFails)
+{
+    const TheaterDecision late{ .Step = TheaterStep::Failed, .Failure = TheaterFailure::MapTimeout };
+
+    // Every step that waits, just before and at the limit.
+    TheaterMapFacts releasing{ .IsReleaseAsked = true, .Runs = TheaterLoadState::Loading, .Round = InPlay(3) };
+    TheaterMapFacts ending{ MapPending() };
+    ending.EndedRound = 3;
+    TheaterMapFacts waiting{ MapPending() };
+    waiting.Request = TheaterMapRequest::Applied;
+    waiting.IsMapActive = true;
+    waiting.MapRound = 3;
+    TheaterMapFacts withdrawing{ MapPending() };
+    withdrawing.IsRequestOfMap = false;
+
+    for (TheaterMapFacts facts : { releasing, ending, waiting, withdrawing })
+    {
+        facts.WaitSeconds = k_MapWaitSeconds - 0.1;
+        EXPECT_EQ(DecideMapChange(facts).Failure, TheaterFailure::None);
+        facts.WaitSeconds = k_MapWaitSeconds;
+        EXPECT_EQ(DecideMapChange(facts), late);
+    }
+
+    // A map that arrived is taken, however late, and a failure stays until it is asked again.
+    waiting.WaitSeconds = k_MapWaitSeconds;
+    waiting.Round = InPlay(4);
+    EXPECT_EQ(DecideMapChange(waiting).Action, TheaterAction::FinishMap);
+    waiting.Failure = TheaterFailure::MapTimeout;
+    EXPECT_EQ(DecideMapChange(waiting), late);
+}
+
+TEST(TheaterPlanTests, AMapTheEngineRefusesOrAnotherSetupReplacesFails)
+{
+    TheaterMapFacts facts{ MapPending() };
+    facts.Request = TheaterMapRequest::Rejected;
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Step = TheaterStep::Failed, .Failure = TheaterFailure::MapRejected }));
+
+    facts.Request = TheaterMapRequest::Replaced;
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Step = TheaterStep::Failed, .Failure = TheaterFailure::MapReplaced }));
+    // Applied, and another one changed the map right after.
+    facts.Request = TheaterMapRequest::Applied;
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Step = TheaterStep::Failed, .Failure = TheaterFailure::MapReplaced }));
+}
+
+TEST(TheaterPlanTests, TheLastMapChosenWins)
+{
+    // Still waiting: the request of the first map is taken back, then the new one is asked for.
+    TheaterMapFacts facts{ MapPending() };
+    facts.IsRequestOfMap = false;
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Action = TheaterAction::WithdrawMap, .Step = TheaterStep::RequestingMap }));
+    facts.Request = TheaterMapRequest::None;
+    EXPECT_EQ(DecideMapChange(facts).Action, TheaterAction::RequestMap);
+
+    // Already applied: the new one waits for the round of the first map, and that round is ended too.
+    facts.Request = TheaterMapRequest::Applied;
+    facts.MapRound = 3;
+    facts.EndedRound = 3;
+    facts.Round->IsInPlay = false;
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Step = TheaterStep::RequestingMap }));
+    facts.Round = InPlay(4);
+    EXPECT_EQ(DecideMapChange(facts).Action, TheaterAction::RequestMap);
+    facts.Request = TheaterMapRequest::Pending;
+    facts.IsRequestOfMap = true;
+    EXPECT_EQ(DecideMapChange(facts).Action, TheaterAction::EndRound);
+
+    // A refusal of the first map says nothing of the new one.
+    facts.Request = TheaterMapRequest::Rejected;
+    facts.IsRequestOfMap = false;
+    EXPECT_EQ(DecideMapChange(facts).Action, TheaterAction::RequestMap);
+}
+
+TEST(TheaterPlanTests, AMapAppliedInThisFrameWaitsForItsRound)
+{
+    // The engine applied it after the note was read: the round of an earlier change, or none, says nothing.
+    TheaterMapFacts facts{ MapPending() };
+    facts.Request = TheaterMapRequest::Applied;
+    facts.IsMapActive = true;
+    facts.IsMapNoted = false;
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Step = TheaterStep::WaitingForMap }));
+    facts.MapRound = 1;
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Step = TheaterStep::WaitingForMap }));
+
+    // Noted: the old round that still shows is not ended again, and another map is not asked for over it.
+    facts.IsMapNoted = true;
+    facts.MapRound = 3;
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Step = TheaterStep::WaitingForMap }));
+    facts.IsMapActive = false;
+    facts.IsRequestOfMap = false;
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Step = TheaterStep::RequestingMap }));
+}
+
+TEST(TheaterPlanTests, ARoundThatGoesOnAfterTheMapChangedIsEnded)
+{
+    // Try again with the map active and the round it was noted in still in play: it is ended once, when it cannot be a late tick any more.
+    TheaterMapFacts facts{ .IsReleaseAsked = true, .IsMapActive = true, .MapRound = 3, .Round = InPlay(3), .WaitSeconds = k_MapSettleSeconds };
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Action = TheaterAction::EndRound, .Step = TheaterStep::WaitingForMap }));
+    facts.EndedRound = 3;
+    EXPECT_EQ(DecideMapChange(facts), (TheaterDecision{ .Step = TheaterStep::WaitingForMap }));
+
+    // Never the last round, nor one another one rules.
+    facts.EndedRound.reset();
+    facts.IsRuled = true;
+    EXPECT_EQ(DecideMapChange(facts).Action, TheaterAction::None);
+    facts.IsRuled = false;
+    facts.Round->RoundLimit = 8;
+    EXPECT_EQ(DecideMapChange(facts).Action, TheaterAction::None);
+}
+
+TEST(TheaterPlanTests, GoingBackToTheMapOfTheMatchCancelsTheChange)
+{
+    // The request is taken back before the runs of the map load again, with no round ended.
+    TheaterMapFacts facts{ MapPending() };
+    facts.IsRequestOfMap = false;
+    facts.IsMapActive = true;
+    EXPECT_EQ(DecideMapChange(facts).Action, TheaterAction::WithdrawMap);
+    facts.Request = TheaterMapRequest::None;
+    EXPECT_EQ(DecideMapChange(facts).Action, TheaterAction::FinishMap);
+}
+
+TEST(TheaterPlanTests, AMatchAnotherOneRulesIsLeftAlone)
+{
+    const TheaterDecision ruled{ .Step = TheaterStep::Failed, .Failure = TheaterFailure::MapRuled };
+
+    TheaterMapFacts facts{ MapPending() };
+    facts.IsRuled = true;
+    EXPECT_EQ(DecideMapChange(facts), ruled);
+    facts.Request = TheaterMapRequest::None;
+    EXPECT_EQ(DecideMapChange(facts), ruled);
+
+    // Once the map is in, nothing more is asked of the match and its runs load.
+    facts.Request = TheaterMapRequest::Applied;
+    facts.IsMapActive = true;
+    facts.MapRound = 2;
+    EXPECT_EQ(DecideMapChange(facts).Action, TheaterAction::FinishMap);
+
+    // The setup of another one that waits is not replaced.
+    TheaterMapFacts busy{ .IsReleaseAsked = true, .Round = InPlay(3), .IsOthersPending = true };
+    EXPECT_EQ(DecideMapChange(busy), (TheaterDecision{ .Step = TheaterStep::Failed, .Failure = TheaterFailure::MapBusy }));
+}
+
+TEST(TheaterPlanTests, EveryFailureOfTheMapHasItsReason)
+{
+    for (const TheaterFailure failure : { TheaterFailure::MapRound, TheaterFailure::MapRuled, TheaterFailure::MapBusy, TheaterFailure::MapRejected,
+        TheaterFailure::MapReplaced, TheaterFailure::MapTimeout })
+    {
+        EXPECT_FALSE(DescribeMapFailure(failure).empty());
+    }
+
+    EXPECT_TRUE(DescribeMapFailure(TheaterFailure::Runs).empty());
+}
+
+TEST(TheaterPlanTests, APlayThatStartsInTheBreakOfAChangeWaitsForTheMap)
+{
+    TheaterFacts facts{ OnMap() };
+    facts.IsRunsAsked = false;
+    facts.Runs = TheaterLoadState::Empty;
+    facts.IsMapReady = false;
+    EXPECT_EQ(DecideTheater(facts), (TheaterDecision{ .Step = TheaterStep::WaitingForMap }));
+    facts.IsMapReady = true;
+    EXPECT_EQ(DecideTheater(facts).Action, TheaterAction::LoadRuns);
+}
+
+TEST(TheaterPlanTests, TheMapOfTheTheaterIsLetGoWithItsMatch)
+{
+    EXPECT_EQ(DecideMapCleanup(TheaterMapNoteFacts{}), TheaterMapCleanup{});
+    EXPECT_EQ(DecideMapCleanup(TheaterMapNoteFacts{ .IsMatchEnded = true, .IsOwnActive = true }), TheaterMapCleanup{});
+
+    // The match runs, with the Play, after Stop or with a client that took the match: the map stays.
+    TheaterMapNoteFacts facts{ .HasNote = true, .IsOwnActive = true };
+    EXPECT_EQ(DecideMapCleanup(facts), TheaterMapCleanup{});
+    facts.IsChanging = true;
+    EXPECT_EQ(DecideMapCleanup(facts), TheaterMapCleanup{});
+
+    // The match ended, whoever ended it and with a change under way or not.
+    facts.IsMatchEnded = true;
+    EXPECT_EQ(DecideMapCleanup(facts), (TheaterMapCleanup{ .IsRelease = true, .IsForget = true }));
+    facts.IsChanging = false;
+    EXPECT_EQ(DecideMapCleanup(facts), (TheaterMapCleanup{ .IsRelease = true, .IsForget = true }));
+
+    // Another one put its own map.
+    facts.IsOwnActive = false;
+    EXPECT_EQ(DecideMapCleanup(facts), (TheaterMapCleanup{ .IsForget = true }));
+}
+
+TEST(TheaterPlanTests, AMapRequestNobodyWantsIsTakenBack)
+{
+    TheaterMapNoteFacts facts{ .HasNote = true, .IsOwnPending = true, .IsChanging = true };
+    EXPECT_EQ(DecideMapCleanup(facts), TheaterMapCleanup{});
+
+    // Stop, or a change that failed.
+    facts.IsChanging = false;
+    EXPECT_EQ(DecideMapCleanup(facts), (TheaterMapCleanup{ .IsWithdraw = true }));
+
+    // The match ended with the request waiting: the next start would take it. The map of an earlier change goes too.
+    facts.IsChanging = true;
+    facts.IsMatchEnded = true;
+    facts.IsOwnActive = true;
+    EXPECT_EQ(DecideMapCleanup(facts), (TheaterMapCleanup{ .IsWithdraw = true, .IsRelease = true, .IsForget = true }));
+}
+
+TEST(TheaterPlanTests, TheBotStaysHiddenBetweenTwoRounds)
+{
+    const ObjectHide hidden{ .Handle = 0xE2000040, .IsHidden = true };
+    TheaterBotFacts facts{ BotReady() };
+    facts.Request = hidden;
+    facts.Own = hidden;
+
+    // The runs were let go and the bot has no biped: the hide stays, and the biped of the new round is hidden at once.
+    facts.GhostObjects = 0;
+    facts.BotBiped = k_NoHandle;
+    EXPECT_FALSE(DecideBotHide(facts).has_value());
+    facts.BotBiped = 0xE3000050;
+    EXPECT_EQ(DecideBotHide(facts), (ObjectHide{ .Handle = 0xE3000050, .IsHidden = true }));
+
+    // The Play ends in the break: it is shown.
+    facts.BotBiped = k_NoHandle;
+    facts.IsBotLaunched = false;
+    EXPECT_EQ(DecideBotHide(facts), (ObjectHide{ .Handle = 0xE2000040, .IsHidden = false }));
+}
+
+TEST(TheaterPlanTests, TheHideOfAMatchThatEndedDoesNotHideTheNextBot)
+{
+    // The engine cleared the request with the match: the bot of the next launch waits for the templates of its own ghosts.
+    TheaterBotFacts facts{ BotReady() };
+    facts.Own = ObjectHide{ .Handle = 0xE2000040, .IsHidden = true };
+    facts.BotBiped = 0xE3000050;
+    facts.GhostObjects = 0;
+    EXPECT_FALSE(DecideBotHide(facts).has_value());
+    facts.GhostObjects = 6;
+    EXPECT_EQ(DecideBotHide(facts), (ObjectHide{ .Handle = 0xE3000050, .IsHidden = true }));
 }
 
 TEST(TheaterPlanTests, TheHideOfADrawCaptureIsLeftAlone)

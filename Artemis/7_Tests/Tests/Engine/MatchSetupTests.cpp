@@ -426,6 +426,33 @@ TEST(MatchSetupStoreTest, DroppingThePendingRequestSendsItsResultBackToNeutral)
     EXPECT_EQ(store.GetResult(), MatchSetupResult{});
 }
 
+TEST(MatchSetupStoreTest, ARequestIsDroppedByItsNumberEvenWhenANewerOneWasRefused)
+{
+    MatchSetupStore store{};
+    EXPECT_EQ(store.GetPendingSequence(), 0u);
+
+    const std::uint64_t own{ store.Request(MatchSetup{ .Bots = MakeRoster(1, 1) }, MatchSetupOrigin::Ui) };
+    const std::uint64_t refused{ store.Reject("no map") };
+    EXPECT_EQ(store.GetPendingSequence(), own);
+
+    store.DropRequest(refused);
+    EXPECT_TRUE(store.HasPending());
+
+    // The result of the refused one stays.
+    store.DropRequest(own);
+    EXPECT_FALSE(store.HasPending());
+    EXPECT_EQ(store.GetPendingSequence(), 0u);
+    EXPECT_EQ(store.GetResult().Sequence, refused);
+
+    // One that replaced it stays too, although the origin is the same.
+    const std::uint64_t first{ store.Request(MatchSetup{ .Bots = MakeRoster(1, 1) }, MatchSetupOrigin::Ui) };
+    const std::uint64_t second{ store.Request(MatchSetup{ .Bots = MakeRoster(1, 1) }, MatchSetupOrigin::Ui) };
+    store.DropRequest(first);
+    EXPECT_EQ(store.GetPendingSequence(), second);
+    store.DropRequest(second);
+    EXPECT_EQ(store.GetResult(), MatchSetupResult{});
+}
+
 TEST(MatchSetupStoreTest, TheLoadIsTakenOnce)
 {
     MatchSetupStore store{};

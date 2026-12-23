@@ -56,6 +56,12 @@ export namespace Engine::Base::MatchSetup::State
         // Drops the request waiting if the given origin made it, when that client is gone. Its Pending result goes back to neutral.
         auto DropPending(MatchSetupOrigin origin) -> void;
 
+        // Drops the request waiting if it is the one of that number, also when a newer one was refused meanwhile and holds the result.
+        auto DropRequest(std::uint64_t sequence) -> void;
+
+        // return: The number of the request waiting, 0 for none.
+        auto GetPendingSequence() const -> std::uint64_t;
+
         // return: The number of the latest request.
         auto GetSequence() const -> std::uint64_t;
 

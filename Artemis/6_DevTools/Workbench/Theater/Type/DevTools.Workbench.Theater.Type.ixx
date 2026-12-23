@@ -1,6 +1,7 @@
 export module DevTools.Workbench.Theater.Type;
 
 import Common.Engine.Type;
+import Engine.Base.MapVariant.Type;
 import Engine.Base.Puppet.Type;
 import DevTools.Viewer.Theater.Type;
 import std;
@@ -46,6 +47,12 @@ export namespace DevTools::Workbench::Theater::Type
         Launching,
         // No configuration is chosen and no match runs: the user starts one.
         WaitingForMatch,
+        // Change of map in the match that runs (DA0544): the runs of the old map are let go, the map is asked of the engine, the round ends, and the round
+        // of the new map is waited for.
+        ReleasingRuns,
+        RequestingMap,
+        EndingRound,
+        WaitingForMap,
         LoadingRuns,
         Playing,
         Failed
@@ -61,7 +68,14 @@ export namespace DevTools::Workbench::Theater::Type
         // Draw the ghosts of the theater as objects of the engine (EntryInjectionStore::SetDrawingGhosts).
         DrawGhosts,
         // End the Play: the match its runs were loaded on ended (DA0435).
-        Stop
+        Stop,
+        // Change of map (DA0544): let the runs go, take back a request of the theater that is still waiting, ask for the map, end the round once, and go on
+        // with the runs of the map.
+        ReleaseRuns,
+        WithdrawMap,
+        RequestMap,
+        EndRound,
+        FinishMap
     };
 
     // Why the Theater tab stopped.
@@ -69,7 +83,15 @@ export namespace DevTools::Workbench::Theater::Type
     {
         None,
         Launch,
-        Runs
+        Runs,
+        // Change of map (DA0544): ending the round would end the match, a client or the bench rules the match, the setup of another one waits, the engine refused
+        // the map, another setup took the place of the request, or the round of the map did not come in time.
+        MapRound,
+        MapRuled,
+        MapBusy,
+        MapRejected,
+        MapReplaced,
+        MapTimeout
     };
 
     // What the Theater tab knows in a frame, read from the stores of the engine, the Viewer and its own.
@@ -95,6 +117,8 @@ export namespace DevTools::Workbench::Theater::Type
         bool IsDrawingGhosts{ false };
         // The match the runs of this Play were asked on was destroyed: the game left it for the menus of MCC.
         bool IsMatchEnded{ false };
+        // The round that runs is of the active map (IsRoundOfMap). False from the frame the theater changed the map to the round built with it.
+        bool IsMapReady{ true };
     };
 
     struct TheaterDecision
@@ -104,6 +128,110 @@ export namespace DevTools::Workbench::Theater::Type
         TheaterFailure Failure{ TheaterFailure::None };
 
         friend auto operator==(const TheaterDecision&, const TheaterDecision&) -> bool = default;
+    };
+
+    // The round of the running match, as the last tick gives it (DA0544).
+    struct TheaterRound
+    {
+        std::int16_t Index{ 0 };
+        bool IsInPlay{ false };
+        bool IsMatchInGame{ false };
+        // As stored in the game variant, 0 for none.
+        std::uint8_t RoundLimit{ 0 };
+        std::uint8_t RoundsToWin{ 0 };
+    };
+
+    // What became of the last map the theater asked of the engine. Replaced: the engine only has the result of a newer request, or none.
+    enum class TheaterMapRequest : std::uint8_t
+    {
+        None,
+        Pending,
+        Applied,
+        Rejected,
+        Replaced
+    };
+
+    // What decides the next step of a change of map (DA0544).
+    struct TheaterMapFacts
+    {
+        // Why the change stopped before. It stays stopped until the user asks again.
+        TheaterFailure Failure{ TheaterFailure::None };
+        // The runs were asked to be let go since the change began, and how the load is.
+        bool IsReleaseAsked{ false };
+        DevTools::Viewer::Theater::Type::TheaterLoadState Runs{ DevTools::Viewer::Theater::Type::TheaterLoadState::Empty };
+        // The last request of the theater, and whether it was for the map wanted now (the user may choose another one meanwhile).
+        TheaterMapRequest Request{ TheaterMapRequest::None };
+        bool IsRequestOfMap{ false };
+        // The active map of the engine is the wanted one.
+        bool IsMapActive{ false };
+        // The round the theater last changed the map in (MatchSetupResult::Round). Empty when it changed none in this match.
+        std::optional<std::int16_t> MapRound{};
+        // MapRound already counts the active map. False for the frame between the engine applying it and the theater noting it.
+        bool IsMapNoted{ true };
+        // Empty while no tick has a match.
+        std::optional<TheaterRound> Round{};
+        // The round the theater asked to end, so each one is asked once.
+        std::optional<std::int16_t> EndedRound{};
+        // A client owns the instance or a bench scenario runs: the theater asks nothing of the match.
+        bool IsRuled{ false };
+        // A setup another one asked for waits for the end of the round.
+        bool IsOthersPending{ false };
+        // The time of the game since the last step of the change that counts (the ticks that advanced, so a pause does not count).
+        double WaitSeconds{ 0.0 };
+    };
+
+    // A change of map under way (DA0544).
+    struct TheaterMapChange
+    {
+        // The map wanted now, and the one of the last request with its number (0 for none).
+        std::string Map{};
+        std::string AskedMap{};
+        std::uint64_t Sequence{ 0 };
+        bool IsReleaseAsked{ false };
+        std::optional<std::int16_t> EndedRound{};
+        // The last game tick seen, when it advanced, and the time of the game waited.
+        std::optional<std::uint32_t> LastTick{};
+        std::chrono::steady_clock::time_point LastAdvance{};
+        double WaitSeconds{ 0.0 };
+        TheaterFailure Failure{ TheaterFailure::None };
+        // The reason of the engine for a map it refused.
+        std::string Reason{};
+    };
+
+    // The maps the theater put in the engine in a match (DA0544). It outlives the Play, which Stop forgets.
+    struct TheaterMapNote
+    {
+        // The engine start of the match, 0 for no note. It is destroyed once the destroys reach it.
+        std::uint64_t MatchStart{ 0 };
+        // The last map asked for, with the number of its request, and the one before while it is still the active one.
+        std::shared_ptr<const Engine::Base::MapVariant::Type::ActiveMapVariant> Last{};
+        std::shared_ptr<const Engine::Base::MapVariant::Type::ActiveMapVariant> Previous{};
+        std::uint64_t Sequence{ 0 };
+        // The round the active map was put in, and whether the last request already gave it.
+        std::optional<std::int16_t> Round{};
+        bool IsLastApplied{ false };
+    };
+
+    // What decides the clean-up of the map the theater put in the engine (DA0544), which every later start would write again.
+    struct TheaterMapNoteFacts
+    {
+        // The theater asked for a map in a match, and that match was destroyed.
+        bool HasNote{ false };
+        bool IsMatchEnded{ false };
+        // The active map is the very one the theater asked for, and its request still waits.
+        bool IsOwnActive{ false };
+        bool IsOwnPending{ false };
+        // A change of the theater still wants the request.
+        bool IsChanging{ false };
+    };
+
+    struct TheaterMapCleanup
+    {
+        bool IsWithdraw{ false };
+        bool IsRelease{ false };
+        bool IsForget{ false };
+
+        friend auto operator==(const TheaterMapCleanup&, const TheaterMapCleanup&) -> bool = default;
     };
 
     // What the Theater tab remembers between frames while it plays. Never saved.
@@ -123,6 +251,12 @@ export namespace DevTools::Workbench::Theater::Type
         bool IsBotLaunched{ false };
         // The recorded configuration the match is launched with, chosen at Play (ChooseMapConfig). Empty: the match the user started.
         std::string Config{};
+        // The map the runs are loaded for after a change of map. Empty: the one of the game.
+        std::string Map{};
+        // The change of map under way, or the one that failed.
+        std::optional<TheaterMapChange> Change{};
+        // The match left to launch the one of another map (the engine starts then): it is never taken for the new one.
+        std::uint64_t LeftStart{ 0 };
         // The decision of the last frame, for the panel.
         TheaterDecision Decision{};
     };
@@ -175,4 +309,10 @@ export namespace DevTools::Workbench::Theater::Type
     // How long a launch has to start its match once START is pressed before it counts as refused (START may refuse with a dialog of its own). The lobby
     // stays open while it counts down, and the match started 9 s after START in the logs.
     inline constexpr double k_StartWaitSeconds{ 20.0 };
+
+    // How long the game may run in a step of a change of map before it counts as failed (DA0544). A round starts about 16 s after the last one ended.
+    inline constexpr double k_MapWaitSeconds{ 40.0 };
+
+    // How long the game runs before a round still in play since the map changed is taken for a round of its own, not for a tick of before the break.
+    inline constexpr double k_MapSettleSeconds{ 5.0 };
 }

@@ -56,6 +56,11 @@ namespace Engine::Base::MapVariant::System
         m_MapVariantStore.SetActive(std::move(mapVariant));
     }
 
+    auto MapVariantService::Release(const std::shared_ptr<const ActiveMapVariant>& mapVariant) -> bool
+    {
+        return m_MapVariantStore.Release(mapVariant);
+    }
+
     auto MapVariantService::Check(const ActiveMapVariant& mapVariant) const -> std::optional<std::string>
     {
         const auto base{ m_MapVariantStore.GetBase() };
