@@ -1002,7 +1002,7 @@ def test_the_lifecycle_wiring_keeps_its_order():
         "PassListDetour.Uninstall", "Stop", "FirstPersonDetour.Uninstall", "ChudDetour.Uninstall", "SetMachinesDetour.Uninstall", "ClientOracleDetour.Uninstall",
         "PlayerActionDetour.Uninstall", "OpenMapDetour.Uninstall", "TickGateDetour.Uninstall", "SimulationTicksDetour.Uninstall", "RequestWatchService",
         "ExecuteGameFrameDetour.Uninstall"]
-    assert Calls(Body(wiring, "OnCleanup(")) == ["LocalUserStore", "LocalSpawnStore", "PlayerActionStore", "AgentClientStore", "BotStore", "MatchSetupStore",
+    assert Calls(Body(wiring, "OnCleanup(")) == ["LocalUserStore", "LocalSpawnStore", "PuppetRequestStore", "PlayerActionStore", "AgentClientStore", "BotStore", "MatchSetupStore",
                                                           "CaptureService"]
     hosts = ["LocalUserGetPlayerDetour", "LocalUserGetProfileDetour", "LocalUserGetGamepadMappingDetour", "CanAcceptAnyJoinRequestDetour",
              "SessionJoinCheckPatch", "InputUpdateDetour"]
@@ -1010,8 +1010,8 @@ def test_the_lifecycle_wiring_keeps_its_order():
     assert Calls(Body(text, "auto UninstallHostHooks()")) == [f"{name}.Uninstall" for name in reversed(hosts)]
     assert Calls(Body(text, "auto ShutdownRenderAndInput()")) == [
         "WndProcDetour.Uninstall", "GetRawInputDataDetour.Uninstall", "PlayerSpawnDetour.Uninstall", "ObserverCameraDetour.Uninstall",
-        "RequestShutdown", "WaitForShutdown", "FirstPersonDetour.Uninstall", "ChudDetour.Uninstall",
-        "PresentDetour.Uninstall", "ResizeBuffersDetour.Uninstall", "Shutdown"]
+        "RequestShutdown", "WaitForShutdown", "PassListDetour.Uninstall", "FirstPersonDetour.Uninstall", "ChudDetour.Uninstall",
+        "DrawContextDetour.Uninstall", "PresentDetour.Uninstall", "ResizeBuffersDetour.Uninstall", "Shutdown"]
 
 
 # ---- M8 C.3: one root Layer for the DLL (DA0244)
