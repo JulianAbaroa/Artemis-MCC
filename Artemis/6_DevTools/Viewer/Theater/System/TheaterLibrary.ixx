@@ -96,6 +96,9 @@ export namespace DevTools::Viewer::Theater::System
     // param secondsSinceTick: The seconds since the count of ticks of the game last changed, none while it did not change since the theater began to look.
     auto IsGameTicking(std::optional<double> secondsSinceTick) -> bool;
 
+    // return: How even the ghosts moved in these frames of the game, in order. The first one only says where the clock was.
+    auto MeasurePace(std::span<const DevTools::Viewer::Theater::Type::PaceSample> samples, double speed) -> DevTools::Viewer::Theater::Type::TheaterPace;
+
     // return: How long the clock runs: until the last run ends in real time, until the longest run ends otherwise.
     auto PlaybackLength(const Type::TheaterSummary& summary, bool isRealTime) -> double;
 

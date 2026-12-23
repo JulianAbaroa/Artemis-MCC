@@ -1013,3 +1013,33 @@ TEST(TheaterWindowsTests, TheCountOfAFrameSaysHowManyRunsWaitForTheirPoses)
     EXPECT_EQ(playback.Missing, 1u);
     EXPECT_EQ(playback.Ended, 1u);
 }
+
+TEST(TheaterPaceTests, AnEvenClockIsAtOneAndAJumpIsCounted)
+{
+    using DevTools::Viewer::Theater::Type::PaceSample;
+    using DevTools::Viewer::Theater::Type::TheaterPace;
+
+    // Sixty frames of 16 ms at x8: every one moves the clock by 8 times its time.
+    std::vector<PaceSample> samples{ PaceSample{} };
+    for (int frame{ 1 }; frame <= 60; ++frame) samples.push_back({ .Milliseconds = 16.0, .Seconds = 0.128 * frame, .IsNew = true });
+    const TheaterPace even{ Player::MeasurePace(samples, 8.0) };
+    EXPECT_EQ(even.Frames, 60u);
+    EXPECT_NEAR(even.GhostFramesPerSecond, 62.5, 0.001);
+    EXPECT_NEAR(even.Step.Median, 1.0, 1e-9);
+    EXPECT_NEAR(even.Step.Worst, 1.0, 1e-9);
+    EXPECT_NEAR(even.Interval.Worst, 16.0, 1e-9);
+    EXPECT_EQ(even.Still + even.Uneven + even.Pending, 0u);
+
+    // One frame shows nothing new and waited, and the next moves twice.
+    samples[30].Seconds = samples[29].Seconds;
+    samples[30].IsNew = false;
+    samples[30].IsPending = true;
+    const TheaterPace jump{ Player::MeasurePace(samples, 8.0) };
+    EXPECT_EQ(jump.Still, 1u);
+    EXPECT_EQ(jump.Uneven, 1u);
+    EXPECT_EQ(jump.Pending, 1u);
+    EXPECT_NEAR(jump.Step.Worst, 2.0, 1e-9);
+    EXPECT_NEAR(jump.Interval.Worst, 32.0, 1e-9);
+
+    EXPECT_EQ(Player::MeasurePace(std::vector<PaceSample>{ PaceSample{} }, 1.0).Frames, 0u);
+}

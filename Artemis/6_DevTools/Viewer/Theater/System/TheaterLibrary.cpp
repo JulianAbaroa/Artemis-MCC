@@ -40,6 +40,9 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostPose;
     using Engine::Render::DrawCapture::Type::k_MaxGhosts;
     using Engine::Render::DrawCapture::Type::k_NoTeam;
+    using DevTools::Viewer::Theater::Type::PaceSample;
+    using DevTools::Viewer::Theater::Type::PaceSpread;
+    using DevTools::Viewer::Theater::Type::TheaterPace;
     using DevTools::Viewer::Theater::Type::k_MaxCopies;
     using DevTools::Viewer::Theater::Type::k_MaxGhostRuns;
     using DevTools::Viewer::Theater::Type::k_RunsPerChunk;
@@ -87,6 +90,21 @@ namespace
     }
 
     constexpr double k_BytesPerGigabyte{ 1024.0 * 1024.0 * 1024.0 };
+
+    constexpr double k_MillisecondsPerSecond{ 1000.0 };
+    // A step of the clock under this part of an even one did not move the ghosts, and one this much off an even one is seen as a jump (MeasurePace).
+    constexpr double k_StillStep{ 0.05 };
+    constexpr double k_UnevenStep{ 0.25 };
+    constexpr double k_HighPercentile{ 0.99 };
+
+    auto SpreadOf(std::vector<double> values) -> PaceSpread
+    {
+        if (values.empty()) return {};
+
+        std::ranges::sort(values);
+        const auto high{ static_cast<std::size_t>(std::ceil(k_HighPercentile * static_cast<double>(values.size()))) };
+        return PaceSpread{ .Median = values[values.size() / 2], .High = values[(std::max)(high, std::size_t{ 1 }) - 1], .Worst = values.back() };
+    }
 }
 
 namespace DevTools::Viewer::Theater::System
@@ -490,6 +508,46 @@ namespace DevTools::Viewer::Theater::System
         }
 
         return offsets;
+    }
+
+    auto MeasurePace(std::span<const PaceSample> samples, double speed) -> TheaterPace
+    {
+        TheaterPace pace{};
+        if (samples.size() < 2) return pace;
+
+        pace.Frames = samples.size() - 1;
+        double total{ 0.0 };
+        for (const PaceSample& sample : samples.subspan(1)) total += sample.Milliseconds;
+        const double even{ speed * total / k_MillisecondsPerSecond / static_cast<double>(pace.Frames) };
+
+        std::vector<double> frames{};
+        std::vector<double> intervals{};
+        std::vector<double> steps{};
+        double sinceNew{ 0.0 };
+        std::size_t made{ 0 };
+        for (std::size_t index{ 1 }; index < samples.size(); ++index)
+        {
+            const PaceSample& sample{ samples[index] };
+            const double step{ even > 0.0 ? (sample.Seconds - samples[index - 1].Seconds) / even : 0.0 };
+            frames.push_back(sample.Milliseconds);
+            steps.push_back(step);
+            if (std::abs(step) < k_StillStep) ++pace.Still;
+            else if (std::abs(step - 1.0) > k_UnevenStep) ++pace.Uneven;
+            if (sample.IsPending) ++pace.Pending;
+
+            sinceNew += sample.Milliseconds;
+            if (!sample.IsNew) continue;
+
+            // The first one does not say how long it was awaited.
+            if (made++ > 0) intervals.push_back(sinceNew);
+            sinceNew = 0.0;
+        }
+
+        if (total > 0.0) pace.GhostFramesPerSecond = static_cast<double>(made) * k_MillisecondsPerSecond / total;
+        pace.Frame = SpreadOf(std::move(frames));
+        pace.Interval = SpreadOf(std::move(intervals));
+        pace.Step = SpreadOf(std::move(steps));
+        return pace;
     }
 
     auto FillGhosts(std::span<const RunInstant> instants, std::uint32_t copies, float spacing, TheaterPool& pool, GhostFrame& frame) -> void

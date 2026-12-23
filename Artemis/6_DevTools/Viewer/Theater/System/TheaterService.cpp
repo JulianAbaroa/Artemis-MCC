@@ -22,7 +22,9 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterMeasurement;
     using DevTools::Viewer::Theater::Type::MeasurementPhase;
     using DevTools::Viewer::Theater::Type::MeasurementPoint;
+    using DevTools::Viewer::Theater::Type::PaceSample;
     using DevTools::Viewer::Theater::Type::PlayerFrame;
+    using DevTools::Viewer::Theater::Type::TheaterPace;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
     using DevTools::Viewer::Theater::Type::TheaterStatus;
     using DevTools::Viewer::Theater::Type::WindowStats;
@@ -44,13 +46,17 @@ namespace
     // The most errors of unreadable blocks a load writes to the log.
     constexpr std::size_t k_MaxLoggedErrors{ 5 };
 
+    // The time of the frames in a line of the pace.
+    constexpr double k_PaceMilliseconds{ 1000.0 };
+    constexpr double k_MicrosecondsPerMillisecond{ 1000.0 };
+
     // The seconds between two takes of the rate of decoded blocks.
     constexpr double k_RateSeconds{ 1.0 };
 }
 
 namespace DevTools::Viewer::Theater::System
 {
-    auto TheaterService::OnFrame() noexcept -> void
+    auto TheaterService::OnFrame(bool isLoggingTimings) noexcept -> void
     {
         try
         {
@@ -60,6 +66,9 @@ namespace DevTools::Viewer::Theater::System
 
             // A game that never loads a theater never pays for a thread.
             if (!m_Player.joinable() && !m_TheaterStore.HasLoadRequest()) return;
+
+            if (isLoggingTimings) this->LogPace(now);
+            else m_PaceAt.reset();
 
             {
                 const std::lock_guard<std::mutex> lock{ m_FrameMutex };
@@ -102,7 +111,10 @@ namespace DevTools::Viewer::Theater::System
 
             try
             {
+                const auto start{ std::chrono::steady_clock::now() };
                 this->Step(frame);
+                const auto took{ std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count() };
+                m_LongestStep.store((std::max)(m_LongestStep.load(std::memory_order_relaxed), static_cast<std::uint32_t>(took)), std::memory_order_relaxed);
             }
             catch (...)
             {
@@ -369,6 +381,38 @@ namespace DevTools::Viewer::Theater::System
             m_CopiesBeforeMeasurement);
         m_Measurement.reset();
         m_MeasurementPoint.reset();
+    }
+
+    auto TheaterService::LogPace(std::chrono::steady_clock::time_point now) -> void
+    {
+        const std::shared_ptr<const GhostFrame> newer{ m_GhostFrameStore.ShareIfNewer(m_PaceVersion) };
+        const bool isFirst{ !m_PaceAt };
+        if (isFirst) m_Pace.clear();
+
+        PaceSample sample{ .Milliseconds = isFirst ? 0.0 : std::chrono::duration<double, std::milli>(now - *m_PaceAt).count() };
+        sample.Seconds = newer ? newer->Seconds : (m_Pace.empty() ? 0.0 : m_Pace.back().Seconds);
+        sample.IsNew = newer != nullptr;
+        const TheaterPlayback playback{ m_TheaterStore.GetPlayback() };
+        sample.IsPending = playback.Pending != 0;
+        if (newer) m_PaceVersion = newer->Version;
+        m_PaceAt = now;
+        m_Pace.push_back(sample);
+
+        double milliseconds{ 0.0 };
+        for (std::size_t index{ 1 }; index < m_Pace.size(); ++index) milliseconds += m_Pace[index].Milliseconds;
+        if (milliseconds < k_PaceMilliseconds) return;
+
+        const TheaterControls controls{ m_TheaterStore.GetControls() };
+        const TheaterPace pace{ MeasurePace(m_Pace, static_cast<double>(controls.Speed)) };
+        m_Pace.assign(1, sample);
+        const std::uint32_t longest{ m_LongestStep.exchange(0, std::memory_order_relaxed) };
+        if (playback.Ghosts == 0 || controls.IsPaused) return;
+
+        m_Log.Message("[TheaterService] INFO: Pace of the theater at x{:.2f} over {} frames: {:.1f} ghost frames per second, between them median {:.1f} ms, p99 {:.1f}, worst {:.1f}; "
+            "clock step per frame (even = 1) median {:.2f}, p99 {:.2f}, worst {:.2f}, {} still and {} uneven; {} frames waited for poses; frame of the game median {:.1f} ms, "
+            "p99 {:.1f}, worst {:.1f}; longest step of the player {:.1f} ms, {} blocks wanted, {:.0f} read per second.", controls.Speed, pace.Frames, pace.GhostFramesPerSecond,
+            pace.Interval.Median, pace.Interval.High, pace.Interval.Worst, pace.Step.Median, pace.Step.High, pace.Step.Worst, pace.Still, pace.Uneven, pace.Pending,
+            pace.Frame.Median, pace.Frame.High, pace.Frame.Worst, static_cast<double>(longest) / k_MicrosecondsPerMillisecond, playback.BlocksWanted, playback.BlocksPerSecond);
     }
 
     auto TheaterService::ObserveTicks(std::chrono::steady_clock::time_point now) -> bool

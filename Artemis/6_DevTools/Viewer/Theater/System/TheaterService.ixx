@@ -43,6 +43,7 @@ export namespace DevTools::Viewer::Theater::System
         using TheaterMeasurement = DevTools::Viewer::Theater::Type::TheaterMeasurement;
         using MeasurementPoint = DevTools::Viewer::Theater::Type::MeasurementPoint;
         using TheaterPlayback = DevTools::Viewer::Theater::Type::TheaterPlayback;
+        using PaceSample = DevTools::Viewer::Theater::Type::PaceSample;
         using PlayerFrame = DevTools::Viewer::Theater::Type::PlayerFrame;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
         using TheaterWindowStore = DevTools::Viewer::Theater::State::TheaterWindowStore;
@@ -62,7 +63,8 @@ export namespace DevTools::Viewer::Theater::System
         auto operator=(const TheaterService&) -> TheaterService& = delete;
 
         // Notes whether the game ticks and leaves the frame to the thread of the player, which it starts once a load is asked. Never waits for its work.
-        auto OnFrame() noexcept -> void;
+        // param isLoggingTimings: Write to the log once a second how even the ghosts move (TheaterPace), with 'Log timings' of the Viewer.
+        auto OnFrame(bool isLoggingTimings = false) noexcept -> void;
 
     private:
         Log& m_Log;
@@ -80,6 +82,12 @@ export namespace DevTools::Viewer::Theater::System
         std::optional<std::chrono::steady_clock::time_point> m_LastTickAt{};
         // Render thread only: a failure to start the thread of the player was logged.
         bool m_IsStartFailed{ false };
+        // Render thread only: the frames of the game since the last line of the pace, and the ghosts of the last one.
+        std::vector<PaceSample> m_Pace{};
+        std::optional<std::chrono::steady_clock::time_point> m_PaceAt{};
+        std::uint64_t m_PaceVersion{ 0 };
+        // The longest Step of the player since the last line of the pace, in microseconds.
+        std::atomic<std::uint32_t> m_LongestStep{ 0 };
 
         // The frame left to the thread of the player, under its mutex, which the player holds only to take it.
         std::mutex m_FrameMutex{};
@@ -164,6 +172,9 @@ export namespace DevTools::Viewer::Theater::System
         // Makes the ghosts of m_Instants with their copies and publishes them.
         // note: Only in the Step that built m_Instants.
         auto MakeGhosts(std::uint32_t copies, float spacing) -> void;
+
+        // Notes the ghosts this frame of the game shows and writes the line of the pace once a second.
+        auto LogPace(std::chrono::steady_clock::time_point now) -> void;
 
         // Notes whether the count of the ticks of the game changed since the last frame.
         // return: Whether the game advances its ticks (IsGameTicking).

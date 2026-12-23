@@ -1208,6 +1208,137 @@ TEST(DISABLED_TheaterBench, Service)
     Finish("theater_service.txt", report);
 }
 
+// How even the ghosts move (TL2 P3): the real player at 60 frames a second, with each frame drawn a few milliseconds after Present as the engine does (2 to 8, from a
+// fixed seed), at x0.1, x1 and x8, and then a seek. An even step is the speed by the time of a frame.
+//   ARTEMIS_THEATER_MAP: only the runs of this map variant.
+TEST(DISABLED_TheaterBench, Smooth)
+{
+    std::vector<std::string> report{};
+    if (Variable("ARTEMIS_THEATER_INDEX").empty()) GTEST_SKIP() << "No ARTEMIS_THEATER_INDEX.";
+
+    Tests::Support::Log::CollectingSink sink{};
+    Common::Log::System::Log log{ sink };
+    Services::Settings::State::SettingsStore settings{};
+    settings.SetAppDataDirectory((std::filesystem::path{ Variable("LOCALAPPDATA") } / "Artemis").string());
+    Services::Telemetry::State::TelemetryStore telemetry{};
+    DevTools::Viewer::Theater::State::TheaterStore store{};
+    TheaterWindowStore windowStore{};
+    Engine::Render::DrawCapture::State::GhostFrameStore ghosts{};
+    Player::TheaterService service{ log, settings, telemetry, store, windowStore, ghosts };
+
+    std::mt19937 random{ 20261222 };
+    std::uniform_real_distribution<double> draw{ 0.002, 0.008 };
+    std::uint64_t seen{ 0 };
+    double shown{ 0.0 };
+    auto next{ Clock::now() };
+    const auto until{ [](Clock::time_point when) {
+        while (Clock::now() < when) std::this_thread::yield();
+    } };
+
+    // One frame of the game: Present, and the ghosts taken when it draws.
+    // return: Whether the frame drawn is a new one with ghosts.
+    const auto step{ [&]() -> bool {
+        until(next);
+        next = (std::max)(next + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(k_FrameSeconds)), Clock::now());
+        const auto present{ Clock::now() };
+        telemetry.m_TotalTicks.fetch_add(1, std::memory_order_relaxed);
+        service.OnFrame();
+        until(present + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(draw(random))));
+        const auto newer{ ghosts.ShareIfNewer(seen) };
+        if (newer == nullptr) return false;
+
+        seen = newer->Version;
+        shown = newer->Seconds;
+        return !newer->Ghosts.empty();
+    } };
+
+    // return: The seconds until ghosts of this instant or after it are drawn.
+    const auto waitFor{ [&](double seconds) -> double {
+        const auto start{ Clock::now() };
+        while (Millis(start) < 40'000.0 && FreeBytes() > k_SpareBytes / 2)
+        {
+            if (step() && shown >= seconds) break;
+        }
+        return Millis(start) / 1000.0;
+    } };
+
+    const auto play{ [&](float speed, double length) {
+        store.ChangeControls([speed](DevTools::Viewer::Theater::Type::TheaterControls& controls) { controls = { .Speed = speed, .IsRealTime = false }; });
+        for (int frame{ 0 }; frame < 30; ++frame) step();
+
+        Series intervals{};
+        Series steps{};
+        Series makes{};
+        const double even{ static_cast<double>(speed) * k_FrameSeconds };
+        std::size_t none{ 0 };
+        std::size_t uneven{ 0 };
+        std::size_t waits{ 0 };
+        std::size_t made{ 0 };
+        double before{ shown };
+        const double first{ shown };
+        const LoadMeter load{};
+        const double own{ load.OwnSeconds() };
+        const auto start{ Clock::now() };
+        auto last{ start };
+        while (Millis(start) < length * 1000.0 && FreeBytes() > k_SpareBytes / 2)
+        {
+            const bool isNew{ step() };
+            const auto playback{ store.GetPlayback() };
+            if (playback.Pending != 0) ++waits;
+            const double moved{ (shown - before) / even };
+            before = shown;
+            steps.Add(moved);
+            if (moved < 0.05) ++none;
+            else if (moved < 0.75 || moved > 1.25) ++uneven;
+            if (!isNew) continue;
+
+            ++made;
+            intervals.Add(Millis(last));
+            last = Clock::now();
+            makes.Add(static_cast<double>(playback.MakeMicroseconds) / k_MicrosPerMilli);
+        }
+
+        const double elapsed{ Millis(start) / 1000.0 };
+        const auto playback{ store.GetPlayback() };
+        report.push_back(std::format("x{}: {:.1f} s, {:.1f} ghost frames a second, clock at {:.0f} % of its pace, {} frames: {} did not move and {} moved more than a quarter off an even step, "
+            "{} waited for poses. {} runs play, {:.0f} MB, {:.0f} blocks a second, this process {:.1f} processors, others {:.0f} %.", speed, elapsed,
+            static_cast<double>(made) / elapsed, 100.0 * (shown - first) / (elapsed * speed), steps.Summary().N, none, uneven, waits, playback.Playing,
+            static_cast<double>(playback.PoseBytes) / k_BytesPerMegabyte, playback.BlocksPerSecond, (load.OwnSeconds() - own) / elapsed, load.Others()));
+        report.push_back(Line("  between ghost frames, ms", intervals));
+        report.push_back(Line("  step of the clock by frame, even = 1", steps));
+        report.push_back(Line("  making the ghosts, ms", makes));
+    } };
+
+    report.push_back(std::format("Other processes before: {:.1f} % of the machine.", WaitForQuiet()));
+    store.ChangeControls([](DevTools::Viewer::Theater::Type::TheaterControls& controls) { controls = { .IsRealTime = false }; });
+    store.RequestLoad({ .IndexPath = Variable("ARTEMIS_THEATER_INDEX"), .Best = k_MaxGhostRuns, .MapVariantName = Variable("ARTEMIS_THEATER_MAP") });
+    report.push_back(std::format("Load and first ghosts: {:.2f} s, {} runs.", waitFor(0.0), store.GetStatus().Summary.Runs.size()));
+    play(1.0f, 12.0);
+    play(0.1f, 5.0);
+    play(8.0f, 10.0);
+    store.ChangeControls([](DevTools::Viewer::Theater::Type::TheaterControls& controls) { controls.Speed = 1.0f; });
+    for (const double place : { 200.0, 60.0, 140.0 })
+    {
+        for (int frame{ 0 }; frame < 30; ++frame) step();
+        seen = 0;
+        shown = -1.0;
+        store.RequestSeek(place);
+        const auto start{ Clock::now() };
+        double worst{ 0.0 };
+        while (Millis(start) < 40'000.0 && FreeBytes() > k_SpareBytes / 2)
+        {
+            const auto frame{ Clock::now() };
+            const bool isNew{ step() };
+            worst = (std::max)(worst, Millis(frame));
+            if (isNew && std::abs(shown - place) < 1.0) break;
+        }
+        report.push_back(std::format("Seek to {} s: {:.2f} s, worst frame {:.1f} ms, {:.0f} MB.", place, Millis(start) / 1000.0, worst,
+            static_cast<double>(store.GetPlayback().PoseBytes) / k_BytesPerMegabyte));
+    }
+
+    Finish("theater_smooth.txt", report);
+}
+
 // The ghosts of the whole night against Tests.Support.TheaterOracle, bit by bit: ten places of the clock and 16 instants from each, alone and with the copies of 4096 ghosts.
 TEST(DISABLED_TheaterEqual, TheNight)
 {

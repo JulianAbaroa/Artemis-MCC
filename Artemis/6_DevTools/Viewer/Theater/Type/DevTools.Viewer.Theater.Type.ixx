@@ -230,6 +230,40 @@ export namespace DevTools::Viewer::Theater::Type
         bool IsWaiting{ false };
     };
 
+    // One frame of the game, for the pace of the theater: the time since the one before, the clock of the ghosts it shows, whether they are new, and whether some
+    // run waited for its poses.
+    struct PaceSample
+    {
+        double Milliseconds{ 0.0 };
+        double Seconds{ 0.0 };
+        bool IsNew{ false };
+        bool IsPending{ false };
+    };
+
+    // The middle, the 99th percentile and the largest of some values.
+    struct PaceSpread
+    {
+        double Median{ 0.0 };
+        double High{ 0.0 };
+        double Worst{ 0.0 };
+    };
+
+    // How even the ghosts moved in some frames of the game (TL2 P3). A step is what the clock moved in a frame, as parts of an even one: the speed by the time of
+    // a frame. Even movement is every step at 1.
+    struct TheaterPace
+    {
+        std::size_t Frames{ 0 };
+        double GhostFramesPerSecond{ 0.0 };
+        // The time of a frame of the game, and the time between two frames of ghosts, in milliseconds.
+        PaceSpread Frame{};
+        PaceSpread Interval{};
+        PaceSpread Step{};
+        // The frames where the clock did not move, those where it moved more than a quarter off an even step, and those where a run waited for its poses.
+        std::size_t Still{ 0 };
+        std::size_t Uneven{ 0 };
+        std::size_t Pending{ 0 };
+    };
+
     // A block a worker has to decode and the runs that wait for it.
     struct WindowJob
     {

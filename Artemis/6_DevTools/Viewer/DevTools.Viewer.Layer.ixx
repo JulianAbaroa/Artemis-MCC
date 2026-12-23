@@ -132,7 +132,7 @@ export namespace DevTools::Viewer
                 engine.m_RenderProbeService.Sample(engine.m_FrameClockReader.ReadOwnContext());
 
                 // The theater (P6) moves its clock and gives the engine path the ghosts of the frame that starts, with the Viewer active or not.
-                m_TheaterService.OnFrame();
+                m_TheaterService.OnFrame(engine.m_EntryInjectionStore.IsLoggingTimings());
 
                 // The director plays for the map that is loaded. Its file is loaded when the map changes and saved after every edit, here, so the panel
                 // works with the Viewer inactive too (VW.14).
