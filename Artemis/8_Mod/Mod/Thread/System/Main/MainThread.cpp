@@ -37,7 +37,17 @@ namespace Mod::Thread::System
         m_Match.m_EngineInterfaceDetour.Install();
 
         // The lobby launch (DA0124) also hooks MCC, which stays loaded for the whole process.
-        m_Match.m_LifecycleUpdateDetour.Install();
+        // It also drives the opening of the lobby a tool asks for and the development probe of the way there. The probe goes last, because its
+        // hooks change the functions the opening checks. Without its switch file it installs nothing.
+        if (m_Match.m_LifecycleUpdateDetour.Install())
+        {
+            m_Match.m_LobbyOpenService.Resolve();
+            m_Match.m_LobbyProbeDetour.Install();
+        }
+        else
+        {
+            m_Match.m_LobbyOpenStore.SetUnavailable("The lifecycle hook of MCC is not installed.");
+        }
 
         if (!this->InstallLifecycleHooks()) this->Shutdown();
 
@@ -85,6 +95,7 @@ namespace Mod::Thread::System
         m_Base.m_EngineInitializeDetour.Uninstall();
         m_Base.m_DestroySubsystemsDetour.Uninstall();
         m_Match.m_LifecycleUpdateDetour.Uninstall();
+        m_Match.m_LobbyProbeDetour.Uninstall();
         m_Match.m_EngineInterfaceDetour.Uninstall();
 
         logs.Message("[MainThread] INFO: Stopped.");

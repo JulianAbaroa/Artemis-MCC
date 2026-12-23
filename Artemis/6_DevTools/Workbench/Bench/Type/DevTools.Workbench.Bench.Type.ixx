@@ -338,6 +338,8 @@ export namespace DevTools::Workbench::Bench::Type
         std::chrono::steady_clock::time_point LastSkipCheck{};
         // Last look at the cancel request, in any phase.
         std::chrono::steady_clock::time_point LastCancelCheck{};
+        // Last look at the request to open the lobby, with a scenario or without one.
+        std::chrono::steady_clock::time_point LastLobbyCheck{};
         // The scenario was cancelled: the running match ends as "cancelled" and the ones left are not played.
         bool IsCancelled{ false };
         std::string Message{};

@@ -1,10 +1,13 @@
 export module Engine.Match.Hook:LifecycleUpdate;
 
+import :LobbyProbe;
+
 import Common.Log.System;
 import Engine.Base.Memory.System;
 import Engine.Base.MapVariant.System;
 import Engine.Match.Type;
 import Engine.Match.State;
+import Engine.Match.System;
 import std;
 
 export namespace Engine::Match::Hook
@@ -14,6 +17,7 @@ export namespace Engine::Match::Hook
     // 2.14 and 2.16). Also publishes whether the lobby is open and sends the Leave a tool asks for (DA0129, DA0131).
     // After a match the lobby keeps the game variant of the match with its own map, and START refuses the pair as incompatible. The
     // engine start replaces both anyway (DA0123), so while Artemis presses START a second hook reports the variants as compatible.
+    // A tool may also ask for the lobby itself: LobbyOpenService does it from this hook (RE.LOBBY).
     // note: Hooks an MCC function that runs once per frame on the MCC thread and stays loaded for the whole process. Without a request
     // the hook only looks for the lobby screen every few frames and calls the original.
     class LifecycleUpdateDetour
@@ -36,13 +40,15 @@ export namespace Engine::Match::Hook
         using MapVariantDecodeStore = Engine::Match::State::MapVariantDecodeStore;
         using MatchConfigStore = Engine::Match::State::MatchConfigStore;
         using MatchCycleStore = Engine::Match::State::MatchCycleStore;
+        using LobbyOpenService = Engine::Match::System::LobbyOpenService;
 
     public:
         LifecycleUpdateDetour(Log& log, AOBService& aobService, MapVariantDecodeService& mapVariantDecodeService,
-            MapVariantDecodeStore& mapVariantDecodeStore, MatchConfigStore& matchConfigStore, MatchCycleStore& matchCycleStore) :
+            MapVariantDecodeStore& mapVariantDecodeStore, MatchConfigStore& matchConfigStore, MatchCycleStore& matchCycleStore,
+            LobbyOpenService& lobbyOpenService, LobbyProbeDetour& lobbyProbeDetour) :
             m_Log(log), m_AOBService(aobService), m_MapVariantDecodeService(mapVariantDecodeService),
             m_MapVariantDecodeStore(mapVariantDecodeStore), m_MatchConfigStore(matchConfigStore),
-            m_MatchCycleStore(matchCycleStore) {}
+            m_MatchCycleStore(matchCycleStore), m_LobbyOpenService(lobbyOpenService), m_LobbyProbeDetour(lobbyProbeDetour) {}
         ~LifecycleUpdateDetour() = default;
 
         LifecycleUpdateDetour(const LifecycleUpdateDetour&) = delete;
@@ -64,6 +70,8 @@ export namespace Engine::Match::Hook
         MapVariantDecodeStore& m_MapVariantDecodeStore;
         MatchConfigStore& m_MatchConfigStore;
         MatchCycleStore& m_MatchCycleStore;
+        LobbyOpenService& m_LobbyOpenService;
+        LobbyProbeDetour& m_LobbyProbeDetour;
 
         static inline LifecycleUpdateDetour* s_Instance{ nullptr };
         static inline LifecycleUpdateFunction s_OriginalFunction{ nullptr };

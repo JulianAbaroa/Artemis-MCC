@@ -47,6 +47,7 @@ export namespace DevTools::Workbench::Bench::System
         using PlayerActionStore = Engine::Control::Input::State::PlayerActionStore;
         using VirtualInputStore = Engine::Control::Input::State::VirtualInputStore;
         using LifecycleStore = Engine::Base::Lifecycle::State::LifecycleStore;
+        using LobbyOpenStore = Engine::Match::State::LobbyOpenStore;
         using MapVariantDecodeStore = Engine::Match::State::MapVariantDecodeStore;
         using MatchConfigStore = Engine::Match::State::MatchConfigStore;
         using MatchCycleStore = Engine::Match::State::MatchCycleStore;
@@ -84,7 +85,7 @@ export namespace DevTools::Workbench::Bench::System
             MatchConfigService& matchConfigService, MapVariantDecodeStore& mapVariantDecodeStore, MatchSetupService& matchSetupService,
             PresetService& presetService, MapVariantService& mapVariantService, TickStore& tickStore, TickDumpUIStore& tickDumpUIStore,
             TelemetryStore& telemetryStore, BridgeService& bridgeService, BenchUIStore& benchUIStore, DirectorStore& directorStore,
-            LocalSpawnStore& localSpawnStore, AnnouncerStore& announcerStore) :
+            LocalSpawnStore& localSpawnStore, AnnouncerStore& announcerStore, LobbyOpenStore& lobbyOpenStore) :
             m_LogsStore(logsStore), m_Log(log), m_SettingsStore(settingsStore), m_TelemetryStore(telemetryStore),
             m_BridgeService(bridgeService),
             m_MemoryReaderService(memoryReaderService), m_LocalUserStore(localUserStore), m_PlayerActionStore(playerActionStore),
@@ -94,7 +95,7 @@ export namespace DevTools::Workbench::Bench::System
             m_PresetService(presetService),
             m_MapVariantService(mapVariantService), m_TickStore(tickStore), m_TickDumpUIStore(tickDumpUIStore),
             m_BenchUIStore(benchUIStore), m_DirectorStore(directorStore), m_LocalSpawnStore(localSpawnStore),
-            m_AnnouncerStore(announcerStore) {}
+            m_AnnouncerStore(announcerStore), m_LobbyOpenStore(lobbyOpenStore) {}
         ~BenchUIService() = default;
 
         BenchUIService(const BenchUIService&) = delete;
@@ -135,6 +136,9 @@ export namespace DevTools::Workbench::Bench::System
         DirectorStore& m_DirectorStore;
         LocalSpawnStore& m_LocalSpawnStore;
         AnnouncerStore& m_AnnouncerStore;
+        LobbyOpenStore& m_LobbyOpenStore;
+        // When the bench started. A lobby request older than it was for another MCC.
+        std::filesystem::file_time_type m_StartTime{};
         // Held from the start of a match to the end of its tools, so the pipeline runs every tick during the match (Q101).
         EveryTickDemandToken m_EveryTickDemand{};
 
@@ -202,6 +206,11 @@ export namespace DevTools::Workbench::Bench::System
         // Looks for the cancel request of Tools/game.py in the exchange folder, at most twice a second and in any phase, and deletes the file it
         // finds. A request for another scenario, or one that does not read, is dropped with a WARNING. A request that applies sets IsCancelled.
         auto TakeCancel(BenchRun& run) -> void;
+
+        // Looks for the request of Tools/game.py to open the custom games lobby, at most twice a second, and deletes the file it finds. It is the
+        // only thing that asks for it: MCC opened by hand is never navigated. Dropped with a WARNING while a scenario runs, or if
+        // it was written before the bench started.
+        auto TakeLobby(BenchRun& run) -> void;
 
         // Marks the matches not played yet with the end "cancelled" (result ok, no checks) and moves past the last one.
         auto CancelRemaining(BenchRun& run) -> void;

@@ -619,7 +619,8 @@ CORE_LIFECYCLE = "Artemis/5_Engine/Base/Lifecycle"
 MATCH = "Artemis/5_Engine/Match"
 WINDOW = "Artemis/5_Engine/Render/Window"
 MATCH_CLASSES = {"EngineInterfaceDetour", "LifecycleUpdateDetour", "MatchConfigStore", "MatchCycleStore", "MatchConfigService",
-                 "MapVariantDecodeStore", "MapVariantCatalogService"}
+                 "MapVariantDecodeStore", "MapVariantCatalogService", "LobbyProbeDetour", "LobbyProbeService", "LobbyOpenStore",
+                 "LobbyOpenService"}
 WINDOW_CLASSES = {"WndProcDetour", "GetRawInputDataDetour", "InputService"}
 CLASS_DECLARATION = re.compile(r"^\s*class\s+(\w+)", re.MULTILINE)
 
