@@ -297,6 +297,7 @@ namespace DevTools::Viewer::Director::System
         m_ClockLoad = input.Theater.Load;
         m_ShotStart = After(input.Now, -m_Elapsed);
         m_ShotStartSeconds = input.Theater.Seconds - m_Elapsed;
+        m_LoopedSeconds = 0.0;
         return true;
     }
 
@@ -332,15 +333,12 @@ namespace DevTools::Viewer::Director::System
         this->JumpToStart();
     }
 
-    auto DirectorService::StartOfShot(const DirectorInput& input) const -> double
+    auto DirectorService::StartOfShot() const -> double
     {
         if (m_Cue != CuePhase::None) return m_CueStart;
 
-        // note: A shot that went on past the loop, once or more, has its start before 0, which is that much before the end.
-        const double length{ input.Theater.Length };
-        if (m_ShotStartSeconds >= 0.0 || !(length > 0.0)) return (std::max)(m_ShotStartSeconds, 0.0);
-
-        return m_ShotStartSeconds + (std::ceil(-m_ShotStartSeconds / length) * length);
+        // note: Before 0 only in a shot that had played before its runs were loaded.
+        return (std::max)(m_ShotStartSeconds + m_LoopedSeconds, 0.0);
     }
 
     auto DirectorService::JumpToStart() -> void
@@ -465,6 +463,7 @@ namespace DevTools::Viewer::Director::System
         m_RoundChanges = 0;
         m_ShotStart = input.Now;
         m_ShotStartSeconds = input.Theater.Seconds;
+        m_LoopedSeconds = 0.0;
         m_Elapsed = 0.0;
 
         if (DoesShotNeedAgent(shot.Kind))
@@ -537,7 +536,7 @@ namespace DevTools::Viewer::Director::System
 
             // The shot that plays, or a retake that ended, is repeated from its own start and not from where the clock got to.
             const bool isRepeated{ m_IsRunning && !m_IsHolding && isSameFile && m_RetakeId == m_ShotId && m_ClockLoad != 0 && m_ClockLoad == input.Theater.Load };
-            m_RetakeStart = isRepeated ? std::optional<double>{ this->StartOfShot(input) } : std::nullopt;
+            m_RetakeStart = isRepeated ? std::optional<double>{ this->StartOfShot() } : std::nullopt;
             m_IsCacheDirty = true;
         }
 
@@ -621,7 +620,11 @@ namespace DevTools::Viewer::Director::System
             // note: Not seen by the seconds since the start, which are not negative after it for a shot that started at 0.
             const bool isLooped{ input.Theater.IsLoop && !isClockChanged && m_TheaterSeconds < m_LastTheaterSeconds && m_TheaterSeconds < k_LoopMarginSeconds &&
                 m_LastTheaterSeconds > input.Theater.Length - k_LoopMarginSeconds };
-            if (isLooped && m_Cue == CuePhase::None) m_ShotStartSeconds -= input.Theater.Length;
+            if (isLooped && m_Cue == CuePhase::None)
+            {
+                m_ShotStartSeconds -= input.Theater.Length;
+                m_LoopedSeconds += input.Theater.Length;
+            }
 
             double elapsed{ this->ElapsedOf(shot, input) };
             if (elapsed < 0.0 && m_Cue == CuePhase::Running)
@@ -634,6 +637,7 @@ namespace DevTools::Viewer::Director::System
             {
                 // A scrub or the loop took the clock of the theater before the start of the shot: it starts again there, with the same agent.
                 m_ShotStartSeconds = input.Theater.Seconds;
+                m_LoopedSeconds = 0.0;
                 elapsed = 0.0;
             }
 

@@ -603,11 +603,15 @@ TEST(TheaterServiceTests, TheCameraOfARetakeIsTheOneOfTheGhostsOnScreenInEveryTa
         std::size_t compared{ 0 };
         const bool isDone{ stage.Until([&]()
             {
-                const DirectorFrame frame{ director.Update(DirectorInput{ .Now = std::chrono::steady_clock::now(), .Theater = stage.m_Service.GetShownClock() }) };
+                const auto clock{ stage.m_Service.GetShownClock() };
+                const DirectorFrame frame{ director.Update(DirectorInput{ .Now = std::chrono::steady_clock::now(), .Theater = clock }) };
                 stage.m_Store.SetHold(frame.Hold);
                 const CuePhase cue{ store.GetStatus().Cue };
                 stage.Frame();
                 if (cue != CuePhase::Running && cue != CuePhase::Done) return false;
+
+                // note: A player that was late may finish a frame between the clock and Present. There is no telling which ghosts that Present shows, so it is left out.
+                if (cue == CuePhase::Running && ShownSeconds(stage) != clock.Seconds) return false;
 
                 const auto expected{ OrbitPose(shot, ShownSeconds(stage) - 3.0) };
                 EXPECT_EQ(frame.Eye.X, expected.Eye.X) << ShownSeconds(stage);

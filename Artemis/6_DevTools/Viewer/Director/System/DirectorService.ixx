@@ -119,6 +119,8 @@ export namespace DevTools::Viewer::Director::System
         // shot at the last frame, so a load or an unload in the middle of a shot goes on from there.
         std::chrono::steady_clock::time_point m_ShotStart{};
         double m_ShotStartSeconds{ 0.0 };
+        // What the loops of the theater took from that start since the shot began.
+        double m_LoopedSeconds{ 0.0 };
         std::uint64_t m_ClockLoad{ 0 };
         double m_Elapsed{ 0.0 };
 
@@ -191,7 +193,7 @@ export namespace DevTools::Viewer::Director::System
         auto StartCue(const Shot& shot, const DirectorInput& input) -> void;
 
         // return: Where the shot that plays started, in seconds of the theater.
-        auto StartOfShot(const DirectorInput& input) const -> double;
+        auto StartOfShot() const -> double;
 
         // Moves the clock to the start of the cue again.
         auto JumpToStart() -> void;

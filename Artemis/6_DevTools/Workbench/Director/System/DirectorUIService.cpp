@@ -606,10 +606,12 @@ namespace DevTools::Workbench::Director::System
                 if (ImGui::SmallButton("Import##sequence")) chosen = sequence.Name;
                 ImGui::SameLine();
                 ImGui::Text("sequence %s (%zu shots)", sequence.Name.c_str(), sequence.ShotIds.size());
-                if (FindSequence(file, sequence.Name))
+                const auto replaced{ std::ranges::count_if(m_ImportFile.Shots, [&](const Shot& shot) { return std::ranges::contains(sequence.ShotIds, shot.Id) && isHere(shot); }) };
+                const bool isSequenceHere{ FindSequence(file, sequence.Name) != nullptr };
+                if (isSequenceHere || replaced != 0)
                 {
                     ImGui::SameLine();
-                    ImGui::TextColored(replaceColor, "replaces the one here");
+                    ImGui::TextColored(replaceColor, "replaces %s%d shots here", isSequenceHere ? "the sequence and " : "", static_cast<int>(replaced));
                 }
                 ImGui::PopID();
             }

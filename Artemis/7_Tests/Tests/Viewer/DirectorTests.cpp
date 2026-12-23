@@ -1841,6 +1841,22 @@ TEST(DirectorTests, ARetakeWithoutAMarkRepeatsFromWhereTheShotStartedAndOverTheP
     EXPECT_NEAR(stand.Clock, 70.0, 1e-9);
 }
 
+TEST(DirectorTests, ARetakeOfAShotThatPlayedBeforeItsRunsWereLoadedStartsWithThem)
+{
+    Stand stand{};
+    stand.Load = 0;
+    stand.Director.Store.SetFile(FileOf({ FixedShot("a", Seconds(10.0f), Vec3{ 1.0f, 0.0f, 0.0f }) }));
+    Play(stand.Director.Store);
+    for (int i{ 0 }; i < 30; ++i) stand.Frame(0.1);
+
+    stand.Load = 1;
+    stand.Clock = 0.0;
+    stand.Frame(0.1);
+    stand.Director.Store.RequestRetake(0);
+    stand.Until(CuePhase::Running);
+    EXPECT_NEAR(stand.Clock, 0.0, 1e-9);
+}
+
 TEST(DirectorTests, ASequenceWithoutMarksGoesOnAtTheEndOfTheRunsAndOverTheirLoop)
 {
     const DirectorFile file{ FileOf({ FixedShot("a", Seconds(10.0f), Vec3{ 1.0f, 0.0f, 0.0f }), FixedShot("b", Seconds(10.0f), Vec3{ 2.0f, 0.0f, 0.0f }),
