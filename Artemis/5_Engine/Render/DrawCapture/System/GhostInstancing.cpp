@@ -50,6 +50,12 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostSkinLayout;
     using Engine::Render::DrawCapture::Type::GhostSkinLayoutPlace;
     using Engine::Render::DrawCapture::Type::GhostSkinSource;
+    using Engine::Render::DrawCapture::Type::GhostMixedKind;
+    using Engine::Render::DrawCapture::Type::GhostMixedPiece;
+    using Engine::Render::DrawCapture::Type::GhostSourceFrame;
+    using Engine::Render::DrawCapture::Type::GhostSourceKey;
+    using Engine::Render::DrawCapture::Type::GhostSourceReport;
+    using Engine::Render::DrawCapture::Type::GhostSourceUse;
     using Engine::Render::DrawCapture::Type::GhostPlanGroup;
     using Engine::Render::DrawCapture::Type::GhostPlanSlot;
     using Engine::Render::DrawCapture::Type::GhostSlotState;
@@ -71,6 +77,11 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxGhostMaterials;
     using Engine::Render::DrawCapture::Type::k_MaxGhostParts;
     using Engine::Render::DrawCapture::Type::k_TopGhostParts;
+    using Engine::Render::DrawCapture::Type::k_MaxMixedPieces;
+    using Engine::Render::DrawCapture::Type::k_SourceCpu;
+    using Engine::Render::DrawCapture::Type::k_SourceGpu;
+    using Engine::Render::DrawCapture::Type::k_SourcePasses;
+    using Engine::Render::DrawCapture::Type::k_TopMixedPieces;
     using Engine::Render::DrawCapture::Type::k_InstancePaletteFloat4s;
     using Engine::Render::DrawCapture::Type::k_InstanceRingBytes;
     using Engine::Render::DrawCapture::Type::k_MaxFrameChunks;
@@ -107,6 +118,13 @@ namespace
         if (pass == static_cast<std::uint8_t>(InjectionPass::Albedo)) return "albedo";
         if (pass == static_cast<std::uint8_t>(InjectionPass::Color)) return "color";
         return "other";
+    }
+
+    auto DescribeSource(std::uint8_t source) -> std::string_view
+    {
+        if (source == k_SourceGpu) return "gpu";
+        if (source == k_SourceCpu) return "cpu";
+        return "gpu and cpu";
     }
 
     // return: The order of appearance of the material among the ones of its definition and pass (it is added when new, the last place holds the rest past the limit).
@@ -497,7 +515,12 @@ namespace Engine::Render::DrawCapture::System
 
     auto GhostInstancing::SetCountingParts(bool isCounting) -> void
     {
-        if (!isCounting) m_Parts = GhostPartTable{};
+        if (!isCounting && m_IsCountingParts)
+        {
+            m_Parts = GhostPartTable{};
+            m_SourceFrame = GhostSourceFrame{};
+            m_SourceReport = GhostSourceReport{};
+        }
         m_IsCountingParts = isCounting;
     }
 
@@ -661,6 +684,117 @@ namespace Engine::Render::DrawCapture::System
         return lines;
     }
 
+    auto GhostInstancing::TakeSources() -> GhostSourceReport
+    {
+        return std::exchange(m_SourceReport, GhostSourceReport{});
+    }
+
+    auto GhostInstancing::ListSkinned(const GhostPaletteUpload& upload) -> std::vector<std::uint32_t>
+    {
+        std::vector<std::uint32_t> places{};
+        for (std::size_t index{ 0 }; index < upload.Entries.size(); ++index)
+        {
+            if (upload.Entries[index].Bytes != 0 && upload.Entries[index].Offset >= upload.RawBytes) places.push_back(static_cast<std::uint32_t>(index));
+        }
+        return places;
+    }
+
+    auto GhostInstancing::NoteSource(GhostSourceFrame& frame, const GhostSourceKey& key, std::uint8_t pass, bool isGpu, std::size_t members, std::uint32_t rows) -> void
+    {
+        const auto first{ std::ranges::lower_bound(frame.Skinned, key.FirstTable) };
+        const auto last{ std::ranges::lower_bound(frame.Skinned, static_cast<std::uint64_t>(key.FirstTable) + members) };
+        if (first == last) return;
+
+        GhostSourceUse& use{ frame.Pieces[key] };
+        use.Passes[(std::min)(static_cast<std::size_t>(pass), k_SourcePasses - 1)] |= isGpu ? k_SourceGpu : k_SourceCpu;
+        use.Objects = static_cast<std::uint32_t>(last - first);
+        use.Rows = rows;
+    }
+
+    auto GhostInstancing::SettleSources(GhostSourceFrame& frame, GhostSourceReport& report) -> void
+    {
+        std::uint64_t mixed{ 0 };
+        for (const auto& [key, use] : frame.Pieces)
+        {
+            std::uint8_t sources{ 0 };
+            for (const std::uint8_t pass : use.Passes) sources |= pass;
+            if (sources != (k_SourceGpu | k_SourceCpu)) continue;
+
+            ++mixed;
+            report.MixedObjects += use.Objects;
+            GhostMixedKind kind{ .Geometry = key, .Passes = use.Passes };
+            kind.Geometry.FirstTable = 0;
+            if (report.Mixed.size() >= k_MaxMixedPieces && !report.Mixed.contains(kind))
+            {
+                ++report.Dropped;
+                continue;
+            }
+
+            GhostMixedPiece& piece{ report.Mixed[kind] };
+            ++piece.Times;
+            piece.Objects += use.Objects;
+            piece.Rows = use.Rows;
+        }
+
+        if (!frame.Pieces.empty()) ++report.Frames;
+        if (mixed > 0) ++report.MixedFrames;
+        report.Pieces += frame.Pieces.size();
+        report.MixedPieces += mixed;
+        frame.Skinned.clear();
+        frame.Pieces.clear();
+    }
+
+    auto GhostInstancing::SettleFrameSources() -> void
+    {
+        try
+        {
+            GhostInstancing::SettleSources(m_SourceFrame, m_SourceReport);
+        }
+        catch (...)
+        {
+            m_SourceFrame.Skinned.clear();
+            m_SourceFrame.Pieces.clear();
+        }
+    }
+
+    auto GhostInstancing::OpenFrameSources(const GhostPaletteUpload& upload) -> void
+    {
+        try
+        {
+            m_SourceFrame.Skinned = GhostInstancing::ListSkinned(upload);
+        }
+        catch (...)
+        {
+            m_SourceFrame.Skinned.clear();
+        }
+    }
+
+    auto GhostInstancing::DescribeSources(const GhostSourceReport& report) -> std::vector<std::string>
+    {
+        std::vector<std::string> lines{};
+        lines.push_back(std::format("Palette sources of the instanced ghosts in this window: {} pieces with palettes built on the gpu from the nodes in {} frames, {} of them mixed (gpu and cpu in "
+            "one frame) with {} objects in {} frames (a piece counts once per frame, an object once per mixed piece and frame){}", report.Pieces, report.Frames, report.MixedPieces, report.MixedObjects, report.MixedFrames,
+            report.Dropped == 0 ? std::string{} : std::format(", {} beyond the {} kinds kept are not listed", report.Dropped, k_MaxMixedPieces)));
+
+        std::vector<std::pair<const GhostMixedKind*, const GhostMixedPiece*>> sorted{};
+        for (const auto& [kind, piece] : report.Mixed) sorted.emplace_back(&kind, &piece);
+        std::ranges::stable_sort(sorted, [](const auto& left, const auto& right) { return left.second->Times > right.second->Times; });
+        sorted.resize((std::min)(sorted.size(), k_TopMixedPieces));
+        for (const auto& [kind, piece] : sorted)
+        {
+            const auto& [key, passes]{ *kind };
+            std::string sources{};
+            for (std::size_t pass{ 0 }; pass < passes.size(); ++pass)
+            {
+                if (passes[pass] == 0) continue;
+                sources += std::format("{}{} from {}", sources.empty() ? "" : ", ", DescribePass(static_cast<std::uint8_t>(pass)), DescribeSource(passes[pass]));
+            }
+            lines.push_back(std::format("Mixed piece: definition {:08X} draw {}/{}/{} rows {}: {}, {} times with {} objects", key.DefinitionTag, key.StartIndex, key.IndexCount, key.BaseVertex,
+                piece->Rows, sources, piece->Times, piece->Objects));
+        }
+        return lines;
+    }
+
     auto GhostInstancing::CountPart(ID3D11DeviceContext* context, ID3D11VertexShader* vertexShader, UINT indexCount, UINT startIndex, INT baseVertex,
         const std::optional<GhostLodDraw>& lodDraw, std::uint64_t objects, std::uint32_t rows) -> void
     {
@@ -741,6 +875,8 @@ namespace Engine::Render::DrawCapture::System
         m_Variants.clear();
         m_Tags.clear();
         m_Parts = GhostPartTable{};
+        m_SourceFrame = GhostSourceFrame{};
+        m_SourceReport = GhostSourceReport{};
         m_IsDumpingVertices = false;
         m_VertexParts.clear();
         m_Device = nullptr;
@@ -1451,6 +1587,7 @@ namespace Engine::Render::DrawCapture::System
         m_FrameList.ChunkFloat4s.clear();
         m_FrameList.Threads = 0;
         m_FrameList.Dropped = 0;
+        if (m_IsCountingParts) this->SettleFrameSources();
         if (!plan.IsInstancing || context == nullptr) return;
 
         const auto start{ std::chrono::steady_clock::now() };
@@ -1520,6 +1657,7 @@ namespace Engine::Render::DrawCapture::System
 
         const auto end{ std::chrono::steady_clock::now() };
         m_IsFrameReady = true;
+        if (m_IsCountingParts) this->OpenFrameSources(upload);
         ++m_Counts.UploadFrames;
         m_Counts.UploadedBytes += upload.SourceBytes + upload.Entries.size() * sizeof(GhostPaletteEntry);
         m_Counts.UploadedObjects += upload.Objects;
@@ -2237,7 +2375,19 @@ namespace Engine::Render::DrawCapture::System
         context->VSSetShader(shader.Get(), nullptr, 0);
         ID3D11Buffer* engineBuffer{ bound.Get() };
         context->VSSetConstantBuffers(k_PaletteSlot, 1, &engineBuffer);
-        if (m_IsCountingParts && drawn > 0) this->CountPart(context, shader.Get(), indexCount, startIndex, baseVertex, lodDraw, drawn, match.Rows);
+        if (m_IsCountingParts && drawn > 0)
+        {
+            // The draw is already made: a count that fails must not reach TryDraw, which would let the engine draw the first object again.
+            try
+            {
+                this->CountPart(context, shader.Get(), indexCount, startIndex, baseVertex, lodDraw, drawn, match.Rows);
+                GhostInstancing::NoteSource(m_SourceFrame, GhostSourceKey{ .DefinitionTag = m_Tag, .FirstTable = m_Members.front().TableIndex, .StartIndex = startIndex,
+                    .IndexCount = indexCount, .BaseVertex = baseVertex }, m_Pass, isServed, m_Members.size(), match.Rows);
+            }
+            catch (...)
+            {
+            }
+        }
         if (m_IsDumpingVertices && drawn > 0) this->DumpPart(context, shader.Get(), indexCount, startIndex, baseVertex, drawn);
         ++m_Counts.InstancedDraws;
         return true;

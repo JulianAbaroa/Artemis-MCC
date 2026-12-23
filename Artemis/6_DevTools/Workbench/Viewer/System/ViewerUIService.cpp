@@ -1167,7 +1167,8 @@ namespace DevTools::Workbench::Viewer::System
         bool isSkinningGhostPalettes{ m_EntryInjectionStore.IsSkinningGhostPalettes() };
         if (ImGui::Checkbox("Build the ghost palettes from the nodes on the GPU", &isSkinningGhostPalettes)) m_EntryInjectionStore.SetSkinningGhostPalettes(isSkinningGhostPalettes);
         StatusGuiService::ShowTooltip("The ghosts of a group take their bones from their nodes. With this on the CPU uploads only the nodes of each ghost and the GPU builds its "
-            "bones from them, so the CPU neither builds nor uploads them. It works only with the copy of the palettes to video memory on. On by default. Not saved.");
+            "bones from them, so the CPU neither builds nor uploads them. It works only with the copy of the palettes to video memory on. On, parts of the ghosts can flicker from close. "
+            "Off by default. Not saved.");
 
         bool isUsingGhostLod{ m_EntryInjectionStore.IsUsingGhostLod() };
         if (ImGui::Checkbox("Simplified meshes for far ghosts (own LOD)", &isUsingGhostLod)) m_EntryInjectionStore.SetUsingGhostLod(isUsingGhostLod);

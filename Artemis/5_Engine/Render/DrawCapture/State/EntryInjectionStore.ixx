@@ -85,7 +85,8 @@ export namespace Engine::Render::DrawCapture::State
         auto IsCopyingGhostPalettes() const -> bool;
 
         // Builds the palettes of the instanced ghosts that come from their nodes on the GPU, so only the nodes are uploaded (GR9b G). It works only with the copy of the
-        // palettes to video memory on. On by default, not saved.
+        // palettes to video memory on. Off by default (TV.8: a draw whose rows are built on the CPU has bones a little different from the ones of the GPU, so a piece
+        // whose passes took one of each has two poses, the probable cause of the triangles that flicker), not saved.
         auto SetSkinningGhostPalettes(bool isSkinningGhostPalettes) -> void;
         auto IsSkinningGhostPalettes() const -> bool;
 
@@ -145,7 +146,7 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<bool> m_IsSkippingUnseenGhosts{ true };
         std::atomic<bool> m_IsCorrectingBlockColors{ true };
         std::atomic<bool> m_IsCopyingGhostPalettes{ true };
-        std::atomic<bool> m_IsSkinningGhostPalettes{ true };
+        std::atomic<bool> m_IsSkinningGhostPalettes{ false };
         std::atomic<float> m_InstanceCellSize{ k_InstanceCellSize };
         std::atomic<float> m_LodMaxPixels{ GhostLodLimits{}.MaxPixels };
 

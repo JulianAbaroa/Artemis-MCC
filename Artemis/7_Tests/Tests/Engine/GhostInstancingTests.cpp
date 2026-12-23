@@ -31,6 +31,10 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostPlanGroup;
     using Engine::Render::DrawCapture::Type::GhostPlanSlot;
     using Engine::Render::DrawCapture::Type::GhostRowJob;
+    using Engine::Render::DrawCapture::Type::GhostMixedKind;
+    using Engine::Render::DrawCapture::Type::GhostSourceFrame;
+    using Engine::Render::DrawCapture::Type::GhostSourceKey;
+    using Engine::Render::DrawCapture::Type::GhostSourceReport;
     using Engine::Render::DrawCapture::Type::GhostSlotState;
     using Engine::Render::DrawCapture::Type::InstanceCell;
     using Engine::Render::DrawCapture::Type::InstanceTagState;
@@ -39,8 +43,13 @@ namespace
     using Engine::Render::DrawCapture::Type::PaletteRowMatch;
 
     using Engine::Render::DrawCapture::Type::k_InstanceCellSize;
+    using Engine::Render::DrawCapture::Type::k_MaxMixedPieces;
     using Engine::Render::DrawCapture::Type::k_NoPaletteRow;
     using Engine::Render::DrawCapture::Type::k_PaletteRowBytes;
+    using Engine::Render::DrawCapture::Type::k_SourceCpu;
+    using Engine::Render::DrawCapture::Type::k_SourceGpu;
+    using Engine::Render::DrawCapture::Type::k_TopMixedPieces;
+    using Engine::Render::DrawCapture::Type::k_GhostPartOtherPass;
 
     // An object of the list of a frame: its slot, whether it is seen, whether it has a palette, its definition, team and level (one cell).
     auto MakePlanSlot(std::uint32_t slot, bool isVisible, bool hasPalette, std::uint32_t tag, std::uint8_t team, std::uint8_t level) -> GhostPlanSlot
@@ -89,6 +98,12 @@ namespace
         entry.Constants = constants;
         entry.Samples = GhostInstancing::PickSampleRows(entry.Match);
         return entry;
+    }
+
+    // The piece 100/200 of the definition of a spartan, in the group whose first object is at the place first of the table.
+    auto MakePiece(std::uint32_t first) -> GhostSourceKey
+    {
+        return GhostSourceKey{ .DefinitionTag = 0x9A4F3083, .FirstTable = first, .StartIndex = 100, .IndexCount = 200 };
     }
 
     auto ReadRow(std::span<const std::uint8_t> bytes, std::size_t row) -> std::array<float, k_RowFloats>
@@ -280,6 +295,156 @@ TEST(GhostInstancingTests, ThePartsAreListedByObjectsPerFrameAndOnlyTheTopOnes)
     EXPECT_NE(lines[1].find("Ghost part: definition 00000007 color draw 49/9/0 material 0 scale 0.250 rows 3: 14.9 objects per frame, 12 triangles per object, levels L1 14.9"), std::string::npos) << lines[1];
     EXPECT_NE(lines[2].find("draw 48/9/0"), std::string::npos) << lines[2];
     EXPECT_NE(lines.back().find("draw 10/9/0"), std::string::npos) << lines.back();
+}
+
+TEST(GhostInstancingTests, ThePalettesAreNotBuiltOnTheGpuByDefault)
+{
+    EntryInjectionStore store{};
+    EXPECT_FALSE(store.IsSkinningGhostPalettes());
+    store.SetSkinningGhostPalettes(true);
+    EXPECT_TRUE(store.IsSkinningGhostPalettes());
+}
+
+TEST(GhostInstancingTests, APieceIsMixedWhenAPassTookItsPalettesFromTheGpuAndAnotherFromTheCpu)
+{
+    // The group from 4 has two objects built on the GPU, the one from 8 one.
+    GhostSourceFrame frame{ .Skinned = { 5, 6, 9 } };
+    GhostSourceReport report{};
+    GhostInstancing::NoteSource(frame, MakePiece(4), 0, true, 4, 3);
+    GhostInstancing::NoteSource(frame, MakePiece(4), 1, false, 4, 3);
+    GhostInstancing::NoteSource(frame, MakePiece(8), 0, true, 4, 3);
+    GhostInstancing::NoteSource(frame, MakePiece(8), 1, true, 4, 3);
+    GhostInstancing::SettleSources(frame, report);
+
+    EXPECT_EQ(report.Frames, 1u);
+    EXPECT_EQ(report.Pieces, 2u);
+    EXPECT_EQ(report.MixedPieces, 1u);
+    EXPECT_EQ(report.MixedObjects, 2u);
+    EXPECT_EQ(report.MixedFrames, 1u);
+    ASSERT_EQ(report.Mixed.size(), 1u);
+    EXPECT_EQ(report.Mixed.begin()->first, (GhostMixedKind{ .Geometry = MakePiece(0), .Passes = { k_SourceGpu, k_SourceCpu, 0 } }));
+    EXPECT_TRUE(frame.Skinned.empty());
+    EXPECT_TRUE(frame.Pieces.empty());
+}
+
+TEST(GhostInstancingTests, APieceDrawnTwiceInAPassFromBothSourcesIsMixed)
+{
+    GhostSourceFrame frame{ .Skinned = { 1 } };
+    GhostSourceReport report{};
+    GhostInstancing::NoteSource(frame, MakePiece(0), 1, true, 2, 1);
+    GhostInstancing::NoteSource(frame, MakePiece(0), 1, false, 2, 1);
+    GhostInstancing::SettleSources(frame, report);
+    EXPECT_EQ(report.MixedPieces, 1u);
+    ASSERT_EQ(report.Mixed.size(), 1u);
+    EXPECT_EQ(report.Mixed.begin()->first, (GhostMixedKind{ .Geometry = MakePiece(0), .Passes = { 0, k_SourceGpu | k_SourceCpu, 0 } }));
+}
+
+TEST(GhostInstancingTests, WhatIsNotTheSamePieceInTheSameFrameIsNotMixed)
+{
+    GhostSourceReport report{};
+    // Another geometry and another group.
+    GhostSourceFrame frame{ .Skinned = { 1, 5 } };
+    GhostSourceKey other{ MakePiece(0) };
+    other.StartIndex = 300;
+    GhostInstancing::NoteSource(frame, MakePiece(0), 0, true, 4, 1);
+    GhostInstancing::NoteSource(frame, other, 1, false, 4, 1);
+    GhostInstancing::NoteSource(frame, MakePiece(4), 1, false, 4, 1);
+    GhostInstancing::SettleSources(frame, report);
+
+    // The same piece in the next frame.
+    frame.Skinned = { 1 };
+    GhostInstancing::NoteSource(frame, MakePiece(0), 1, false, 4, 1);
+    GhostInstancing::SettleSources(frame, report);
+    EXPECT_EQ(report.Pieces, 4u);
+    EXPECT_EQ(report.Frames, 2u);
+    EXPECT_EQ(report.MixedPieces, 0u);
+    EXPECT_EQ(report.MixedFrames, 0u);
+}
+
+TEST(GhostInstancingTests, AGroupWithNoPaletteBuiltOnTheGpuHasNoSourceToMix)
+{
+    // The places on the GPU are right before and right after the group of 4 to 7.
+    GhostSourceFrame frame{ .Skinned = { 3, 8 } };
+    GhostSourceReport report{};
+    GhostInstancing::NoteSource(frame, MakePiece(4), 0, true, 4, 1);
+    GhostInstancing::NoteSource(frame, MakePiece(4), 1, false, 4, 1);
+    EXPECT_TRUE(frame.Pieces.empty());
+    GhostInstancing::SettleSources(frame, report);
+    EXPECT_EQ(report.Frames, 0u);
+    EXPECT_EQ(report.Pieces, 0u);
+}
+
+TEST(GhostInstancingTests, ThePlacesBuiltOnTheGpuAreTheOnesPastThePalettesCopiedAsTheyAre)
+{
+    GhostPaletteUpload upload{};
+    upload.RawBytes = 64;
+    upload.Entries = { GhostPaletteEntry{ .Offset = 0, .Bytes = 48 }, GhostPaletteEntry{ .Offset = 64, .Bytes = 48 }, GhostPaletteEntry{}, GhostPaletteEntry{ .Offset = 48, .Bytes = 16 },
+        GhostPaletteEntry{ .Offset = 112, .Bytes = 48 } };
+    EXPECT_EQ(GhostInstancing::ListSkinned(upload), (std::vector<std::uint32_t>{ 1, 4 }));
+
+    // With no palette built on the GPU there is nothing past them.
+    upload.RawBytes = 160;
+    EXPECT_TRUE(GhostInstancing::ListSkinned(upload).empty());
+}
+
+TEST(GhostInstancingTests, TheLinesOfTheSourcesSayThePieceAndTheSourceOfEachPass)
+{
+    GhostSourceReport report{};
+    EXPECT_EQ(GhostInstancing::DescribeSources(report), (std::vector<std::string>{ "Palette sources of the instanced ghosts in this window: 0 pieces with palettes built on the gpu from the nodes "
+        "in 0 frames, 0 of them mixed (gpu and cpu in one frame) with 0 objects in 0 frames (a piece counts once per frame, an object once per mixed piece and frame)" }));
+
+    for (std::uint32_t time{ 0 }; time < 2; ++time)
+    {
+        GhostSourceFrame frame{ .Skinned = { 1, 2 } };
+        GhostInstancing::NoteSource(frame, MakePiece(0), 0, true, 3, 1);
+        GhostInstancing::NoteSource(frame, MakePiece(0), 1, false, 3, 1);
+        GhostInstancing::SettleSources(frame, report);
+    }
+    const std::vector<std::string> lines{ GhostInstancing::DescribeSources(report) };
+    ASSERT_EQ(lines.size(), 2u);
+    EXPECT_NE(lines[0].find("2 pieces"), std::string::npos);
+    EXPECT_NE(lines[0].find("2 of them mixed (gpu and cpu in one frame) with 4 objects in 2 frames"), std::string::npos);
+    EXPECT_EQ(lines[1], "Mixed piece: definition 9A4F3083 draw 100/200/0 rows 1: albedo from gpu, color from cpu, 2 times with 4 objects");
+}
+
+TEST(GhostInstancingTests, TheKindsOfMixedPiecesAreLimitedAndTheRestIsCounted)
+{
+    GhostSourceFrame frame{ .Skinned = { 0 } };
+    GhostSourceReport report{};
+    for (std::uint32_t index{ 0 }; index < k_MaxMixedPieces + 3; ++index)
+    {
+        GhostSourceKey key{ MakePiece(0) };
+        key.StartIndex = index;
+        GhostInstancing::NoteSource(frame, key, 0, true, 1, 1);
+        GhostInstancing::NoteSource(frame, key, 1, false, 1, 1);
+    }
+    GhostInstancing::SettleSources(frame, report);
+    EXPECT_EQ(report.Mixed.size(), k_MaxMixedPieces);
+    EXPECT_EQ(report.Dropped, 3u);
+    EXPECT_EQ(report.MixedPieces, k_MaxMixedPieces + 3);
+    EXPECT_NE(GhostInstancing::DescribeSources(report)[0].find(std::format("3 beyond the {} kinds kept are not listed", k_MaxMixedPieces)), std::string::npos);
+}
+
+TEST(GhostInstancingTests, TheMixedPiecesSeenMostGoFirstAndTheLinesAreLimited)
+{
+    // The piece 20 is seen in three frames, the others in one. It is drawn from both sources in the pass that is neither albedo nor color.
+    GhostSourceReport report{};
+    for (std::uint32_t time{ 0 }; time < 3; ++time)
+    {
+        GhostSourceFrame frame{ .Skinned = { 0 } };
+        for (std::uint32_t index{ time == 0 ? 0u : 20u }; index < 21; ++index)
+        {
+            GhostSourceKey key{ MakePiece(0) };
+            key.StartIndex = index;
+            GhostInstancing::NoteSource(frame, key, k_GhostPartOtherPass, true, 1, 1);
+            GhostInstancing::NoteSource(frame, key, k_GhostPartOtherPass, false, 1, 1);
+        }
+        GhostInstancing::SettleSources(frame, report);
+    }
+    const std::vector<std::string> lines{ GhostInstancing::DescribeSources(report) };
+    ASSERT_EQ(lines.size(), k_TopMixedPieces + 1);
+    EXPECT_EQ(lines[1], "Mixed piece: definition 9A4F3083 draw 20/200/0 rows 1: other from gpu and cpu, 3 times with 3 objects");
+    EXPECT_NE(lines[2].find("draw 0/200/0"), std::string::npos);
 }
 
 TEST(GhostInstancingTests, InstancingIsOnByDefaultAndTheCellSizeIsClamped)

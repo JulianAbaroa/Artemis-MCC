@@ -96,6 +96,9 @@ export namespace Engine::Render::DrawCapture::System
         using GhostFramePlan = Engine::Render::DrawCapture::Type::GhostFramePlan;
         using GhostPlanSlot = Engine::Render::DrawCapture::Type::GhostPlanSlot;
         using GhostSlotState = Engine::Render::DrawCapture::Type::GhostSlotState;
+        using GhostSourceFrame = Engine::Render::DrawCapture::Type::GhostSourceFrame;
+        using GhostSourceKey = Engine::Render::DrawCapture::Type::GhostSourceKey;
+        using GhostSourceReport = Engine::Render::DrawCapture::Type::GhostSourceReport;
         using InstanceFallback = Engine::Render::DrawCapture::Type::InstanceFallback;
         using InstanceMember = Engine::Render::DrawCapture::Type::InstanceMember;
         using InstanceMode = Engine::Render::DrawCapture::Type::InstanceMode;
@@ -145,12 +148,31 @@ export namespace Engine::Render::DrawCapture::System
         auto SetOneBone(bool isOneBone) -> void;
 
         // GR8: which pass the groups that follow are drawn in (nothing for a pass that is not albedo or color), and whether the parts they draw are counted (they
-        // are while 'Log timings' is on: it costs a lookup and some reads of the engine's bindings per instanced draw).
+        // are while 'Log timings' is on: it costs two lookups and some reads of the engine's bindings per instanced draw). The sources of the palettes (TakeSources) are
+        // counted with them.
         auto SetPass(std::optional<InjectionPass> pass) -> void;
         auto SetCountingParts(bool isCounting) -> void;
 
         // return: The parts counted since the last call. Forgets them.
         auto TakeParts() -> GhostPartTable;
+
+        // TV.8: the pieces that took their palettes from the GPU in a draw and from the CPU in another of the same frame, counted while the parts are (SetCountingParts).
+        // return: What the frames closed since the last call had. Forgets it.
+        auto TakeSources() -> GhostSourceReport;
+
+        // return: The places in the table of the palettes that the GPU builds from the nodes, in order.
+        static auto ListSkinned(const GhostPaletteUpload& upload) -> std::vector<std::uint32_t>;
+
+        // Notes where a draw of a piece took its palettes from. Nothing for a group with no palette built on the GPU.
+        // param members: The objects of the group, one after the other in the table from key.FirstTable.
+        static auto NoteSource(GhostSourceFrame& frame, const GhostSourceKey& key, std::uint8_t pass, bool isGpu, std::size_t members, std::uint32_t rows) -> void;
+
+        // Adds the pieces of a frame to the report and empties the frame.
+        static auto SettleSources(GhostSourceFrame& frame, GhostSourceReport& report) -> void;
+
+        // return: The lines the log says of the sources of a window: the counts, then the k_TopMixedPieces mixed pieces seen most, with the source of each pass. Without
+        // the prefix and the final period.
+        static auto DescribeSources(const GhostSourceReport& report) -> std::vector<std::string>;
 
         // Where the GPU time of the copy of the palettes, of their build and of the rows is measured (not owned, may be none). Given every frame.
         auto SetGpuMeter(GhostGpuMeter* meter) -> void;
@@ -325,6 +347,9 @@ export namespace Engine::Render::DrawCapture::System
         bool m_IsDumpingVertices{ false };
         std::vector<GhostVertexPart> m_VertexParts{};
         GhostPartTable m_Parts{};
+        // TV.8: the sources of the palettes of the open frame and of the window. Empty while the parts are not counted.
+        GhostSourceFrame m_SourceFrame{};
+        GhostSourceReport m_SourceReport{};
 
         // The check of the open Probe: its draws, whether they all passed, the first reason one did not, and the rows seen.
         std::uint32_t m_ProbeDraws{ 0 };
@@ -442,6 +467,10 @@ export namespace Engine::Render::DrawCapture::System
         // Counts the instanced draw just made as part of the window's parts (the engine's bindings are back in place).
         auto CountPart(ID3D11DeviceContext* context, ID3D11VertexShader* vertexShader, UINT indexCount, UINT startIndex, INT baseVertex,
             const std::optional<GhostLodDraw>& lodDraw, std::uint64_t objects, std::uint32_t rows) -> void;
+
+        // TV.8: closes the sources of the frame before, and keeps which palettes of this one the GPU built. A count that fails is dropped, it never stops the frame.
+        auto SettleFrameSources() -> void;
+        auto OpenFrameSources(const GhostPaletteUpload& upload) -> void;
 
         auto Draw(ID3D11DeviceContext* context, UINT indexCount, UINT startIndex, INT baseVertex) -> bool;
         auto Fail(InstanceFallback reason, std::string detail) -> bool;

@@ -668,6 +668,7 @@ namespace Engine::Render::DrawCapture::System
 
         for (const std::string& note : m_GhostInstancing.TakeNotes()) m_Log.Message("[EntryInjectionService] INFO: Instanced ghosts, {}.", note);
         for (const std::string& warning : m_GhostInstancing.TakeWarnings()) m_Log.Message("[EntryInjectionService] WARNING: Instanced ghosts, {}.", warning);
+        for (const std::string& line : GhostInstancing::DescribeSources(m_GhostInstancing.TakeSources())) m_Log.Message("[EntryInjectionService] INFO: {}.", line);
         for (const std::string& line : GhostInstancing::DescribeParts(m_GhostInstancing.TakeParts(), counts.UploadFrames)) m_Log.Message("[EntryInjectionService] INFO: {}.", line);
     }
 

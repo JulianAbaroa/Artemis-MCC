@@ -676,6 +676,7 @@ TEST(GhostSkinTests, ThePalettesBuiltFromTheNodesOfTheUploadAreTheOnesTheCpuBuil
     EXPECT_EQ(upload.ExtraLeads[0].Slot, 4u);
     EXPECT_EQ(upload.Entries[5].Bytes, 0u);
     EXPECT_EQ(upload.RawBytes % 16u, 0u);
+    EXPECT_EQ(GhostInstancing::ListSkinned(upload), (std::vector<std::uint32_t>{ 1, 2, 4 }));
     EXPECT_EQ(upload.SkinJobsOffset, upload.RawBytes);
     EXPECT_EQ(upload.TotalBytes % 16u, 0u);
     std::uint32_t threads{ 0 };

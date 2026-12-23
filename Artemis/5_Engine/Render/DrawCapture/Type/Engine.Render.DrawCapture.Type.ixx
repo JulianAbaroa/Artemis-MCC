@@ -2303,6 +2303,71 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint64_t DroppedObjects{ 0 };
     };
 
+    // TV.8: a piece (the geometry of a draw) of an instanced group in a frame, by the place of its first object in the table of the palettes.
+    struct GhostSourceKey
+    {
+        std::uint32_t DefinitionTag{ 0 };
+        std::uint32_t FirstTable{ 0 };
+        std::uint32_t StartIndex{ 0 };
+        std::uint32_t IndexCount{ 0 };
+        std::int32_t BaseVertex{ 0 };
+
+        auto operator<=>(const GhostSourceKey&) const = default;
+    };
+
+    // Where the palettes of a piece came from in each pass (albedo, color, any other): k_SourceGpu when its rows were built on the GPU from the palettes of the frame,
+    // k_SourceCpu when they were built on the CPU, both when its draws in the pass did not all take the same one.
+    inline constexpr std::uint8_t k_SourceGpu{ 1 };
+    inline constexpr std::uint8_t k_SourceCpu{ 2 };
+    inline constexpr std::size_t k_SourcePasses{ k_GhostPartOtherPass + 1 };
+
+    struct GhostSourceUse
+    {
+        std::array<std::uint8_t, k_SourcePasses> Passes{};
+        std::uint32_t Objects{ 0 };
+        std::uint32_t Rows{ 0 };
+    };
+
+    // The pieces drawn in the open frame whose group has palettes built on the GPU from the nodes (Skinned: their places in the table, in order). Only those can differ
+    // from the ones the CPU builds, the rest are the same bytes in both.
+    struct GhostSourceFrame
+    {
+        std::vector<std::uint32_t> Skinned{};
+        std::map<GhostSourceKey, GhostSourceUse> Pieces{};
+    };
+
+    // A geometry (FirstTable is 0) that took its palettes from both places in a frame, and the places of each pass.
+    struct GhostMixedKind
+    {
+        GhostSourceKey Geometry{};
+        std::array<std::uint8_t, k_SourcePasses> Passes{};
+
+        auto operator<=>(const GhostMixedKind&) const = default;
+    };
+
+    // How many times a kind was seen in a window, with how many objects, and the rows of palette its draws read.
+    struct GhostMixedPiece
+    {
+        std::uint64_t Times{ 0 };
+        std::uint64_t Objects{ 0 };
+        std::uint32_t Rows{ 0 };
+    };
+
+    // The sources of a window: the frames with pieces to check, the pieces (one per group and geometry in each frame), the ones of both sources with their objects and the
+    // frames that had one. Mixed keeps at most k_MaxMixedPieces kinds, the rest only counted.
+    inline constexpr std::size_t k_MaxMixedPieces{ 256 };
+    inline constexpr std::size_t k_TopMixedPieces{ 12 };
+    struct GhostSourceReport
+    {
+        std::uint64_t Frames{ 0 };
+        std::uint64_t Pieces{ 0 };
+        std::uint64_t MixedPieces{ 0 };
+        std::uint64_t MixedObjects{ 0 };
+        std::uint64_t MixedFrames{ 0 };
+        std::uint64_t Dropped{ 0 };
+        std::map<GhostMixedKind, GhostMixedPiece> Mixed{};
+    };
+
     // The instanced ghosts since the last read: the groups opened, their objects, the draws of the first objects made instanced and alone (by reason), the
     // instanced draws and the objects they drew, the rows of palette copied from the first object, the palettes uploaded and the rows built on the GPU, the
     // definitions checked and the shaders kept.
