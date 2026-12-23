@@ -11,6 +11,7 @@ namespace
     using Common::Engine::Type::k_NoHandle;
     using Common::Math::Type::Vec3;
     using DevTools::Viewer::Roster::Type::RosterEntry;
+    using DevTools::Viewer::Theater::Type::TheaterHold;
     using DevTools::Viewer::Theater::Type::TheaterShownClock;
 }
 
@@ -75,6 +76,9 @@ export namespace DevTools::Viewer::Director::Type
     // With the clock of the theater the next shot of a playlist starts at the second the last one ended, when the clock is no farther past it than this (a frame of
     // the game at the fastest speed is less). Farther it was a scrub, and the next shot starts where the clock is.
     inline constexpr double k_MaxCarrySeconds{ 0.5 };
+
+    // Real seconds a shot with a mark, or a retake, stays still at its start before it runs, so the video has where to be cut.
+    inline constexpr double k_CueStillSeconds{ 1.0 };
 
     // Orbit made from a camera that looks at nothing: the center is where the view line meets the plane this far below the eye, or this far ahead of the eye
     // when the camera does not look down. The center is never farther than the maximum distance.
@@ -198,6 +202,35 @@ export namespace DevTools::Viewer::Director::Type
         { "Flag carrier chase", FollowFrame::Motion, 180.0f, 13.0f, 3.6f, 0.0f, 2.0f, 0.0f, FollowRole::EnemyFlag, std::nullopt },
     } };
 
+    // Where a shot starts in the clock of the theater and how the runs play in it (TV4 D4a). Only used with runs loaded, but for IsRealClock.
+    struct ShotMark
+    {
+        // The second of the clock the shot starts at. None: it goes on from where the clock is, and the speed and the real time are the ones of the panel.
+        std::optional<double> StartSeconds{};
+        // The speed of the theater while the shot plays. 0 keeps the ghosts frozen, only with IsRealClock (the shot would never end).
+        float Speed{ 1.0f };
+        // Each run when it started in the training (the Real time of the theater), else all together from 0.
+        bool IsRealTime{ true };
+        // Orbit only: the turn and the length go in real seconds since the start of the shot, also with the theater paused.
+        bool IsRealClock{ false };
+
+        friend auto operator==(const ShotMark&, const ShotMark&) -> bool = default;
+    };
+
+    // Where a shot with a mark, or a retake, is. The camera is in place from the first one.
+    enum class CuePhase : std::uint8_t
+    {
+        // The shot plays with no cue.
+        None,
+        // The clock of the theater goes to the start and waits for the poses there.
+        Jumping,
+        // Still for k_CueStillSeconds.
+        Still,
+        Running,
+        // A retake that ended: the clock and the camera stay at the last frame until the user does something.
+        Done
+    };
+
     // One shot of the library. Fields of the other kinds are ignored.
     struct Shot
     {
@@ -209,6 +242,7 @@ export namespace DevTools::Viewer::Director::Type
         // A shot that is not enabled stays in the library and in the sequences, but is not played.
         bool IsEnabled{ true };
         ShotEnd End{};
+        ShotMark Mark{};
 
         // Fixed: the pose of the free camera. Yaw and pitch are in radians, as CameraService has them.
         Vec3 Eye{};
@@ -434,6 +468,9 @@ export namespace DevTools::Viewer::Director::Type
         bool HasShot{ false };
         ShotKind Kind{ ShotKind::Fixed };
 
+        // What the director asks of the clock of the theater, none to leave it to the panel. The caller gives it to the theater every frame.
+        std::optional<TheaterHold> Hold{};
+
         // Fixed, Orbit and Follow: the pose the free camera takes.
         Vec3 Eye{};
         float Yaw{ 0.0f };
@@ -460,6 +497,10 @@ export namespace DevTools::Viewer::Director::Type
 
         // The seconds are the ones of the theater, and the rounds of the match do not end a shot.
         bool IsTheaterClock{ false };
+
+        // A retake plays the one shot, and where it or a shot with a mark is.
+        bool IsRetake{ false };
+        CuePhase Cue{ CuePhase::None };
         std::uint32_t RoundChanges{ 0 };
         std::uint32_t ShotId{ 0 };
         ShotKind Kind{ ShotKind::Fixed };

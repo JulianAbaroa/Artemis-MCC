@@ -42,6 +42,7 @@ namespace
     using DevTools::Viewer::Theater::System::TheaterService;
     using DevTools::Viewer::Theater::Type::k_MaxCopies;
     using DevTools::Viewer::Theater::Type::TheaterControls;
+    using DevTools::Viewer::Theater::Type::TheaterHold;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
@@ -507,6 +508,65 @@ TEST(TheaterServiceTests, TheShownClockIsTheOneOfTheGhostsOfTheNextFrame)
     EXPECT_TRUE(stage.Until([&]() { return stage.m_Service.GetShownClock().Load == load + 1; }));
     stage.m_Store.RequestUnload();
     EXPECT_TRUE(stage.Until([&]() { return stage.m_Service.GetShownClock().Load == 0; }));
+}
+
+TEST(TheaterServiceTests, TheDirectorHoldsTheClockAndTheSwitchesOfThePanelStayAsTheyWere)
+{
+    const Expected expected{};
+    Stage stage{};
+    const TheaterControls panel{ .IsPaused = true, .Speed = 3.0f, .IsRealTime = true };
+    stage.Set(panel);
+    stage.Load();
+    ASSERT_TRUE(stage.Until([&]() { return ShownSeconds(stage) >= 0.0; }));
+
+    // It goes there with the pause of the panel on, and says so when the poses of the place are there.
+    TheaterHold hold{ .Serial = 5, .StartSeconds = 4.0, .Speed = 1.0f, .IsRealTime = false, .IsStill = true };
+    stage.m_Store.SetHold(hold);
+    ASSERT_TRUE(stage.Until([&]()
+        {
+            const auto clock{ stage.m_Service.GetShownClock() };
+            return clock.HoldSerial == 5 && !clock.IsWaitingForPoses;
+        }));
+    EXPECT_EQ(stage.m_Service.GetShownClock().Seconds, 4.0);
+    for (int frame{ 0 }; frame < 20; ++frame) stage.Frame();
+    EXPECT_EQ(ShownSeconds(stage), 4.0);
+
+    // The same serial does not jump again: it runs to the stop and not a frame further.
+    hold.IsStill = false;
+    hold.StopSeconds = 4.2;
+    stage.m_Store.SetHold(hold);
+    double last{ 4.0 };
+    ASSERT_TRUE(stage.Until([&]()
+        {
+            EXPECT_GE(ShownSeconds(stage), last);
+            last = ShownSeconds(stage);
+            return last >= 4.2;
+        }));
+    for (int frame{ 0 }; frame < 20; ++frame) stage.Frame();
+    EXPECT_EQ(ShownSeconds(stage), 4.2);
+    const auto frame{ stage.m_Ghosts.ShareIfNewer(0) };
+    ASSERT_TRUE(frame);
+    EXPECT_TRUE(expected.IsSame(*frame, TheaterControls{ .IsRealTime = false }));
+
+    // Let go, the panel rules again: paused.
+    const TheaterControls after{ stage.m_Store.GetControls() };
+    EXPECT_TRUE(after.IsPaused && after.IsLoop && after.IsRealTime && after.Speed == 3.0f);
+    stage.m_Store.SetHold(std::nullopt);
+    for (int each{ 0 }; each < 20; ++each) stage.Frame();
+    EXPECT_EQ(stage.m_Service.GetShownClock().Seconds, 4.2);
+}
+
+TEST(TheaterServiceTests, AHoldGoesOverTheSwitchesItSays)
+{
+    const TheaterControls panel{ .IsPaused = true, .Speed = 3.0f, .IsRealTime = true };
+    const TheaterControls none{ Player::ApplyHold(TheaterHold{}, panel) };
+    EXPECT_TRUE(none.IsPaused && !none.IsLoop && none.IsRealTime && none.Speed == 3.0f);
+
+    const TheaterControls running{ Player::ApplyHold(TheaterHold{ .Speed = 0.5f, .IsRealTime = false }, panel) };
+    EXPECT_TRUE(!running.IsPaused && !running.IsRealTime && running.Speed == 0.5f);
+
+    EXPECT_TRUE(Player::ApplyHold(TheaterHold{ .Speed = 0.5f, .IsStill = true }, panel).IsPaused);
+    EXPECT_TRUE(Player::ApplyHold(TheaterHold{ .Speed = 0.0f }, TheaterControls{}).IsPaused);
 }
 
 TEST(TheaterServiceTests, TheCopiesAreMadeAgainWhileTheClockIsPaused)

@@ -68,6 +68,18 @@ namespace DevTools::Viewer::Director::State
         return m_IsTogglePending.exchange(false);
     }
 
+    auto DirectorStore::RequestRetake(std::uint32_t shotId) -> void
+    {
+        std::lock_guard<std::mutex> lock{ m_Mutex };
+        m_Retake = shotId;
+    }
+
+    auto DirectorStore::ConsumeRetake() -> std::optional<std::uint32_t>
+    {
+        std::lock_guard<std::mutex> lock{ m_Mutex };
+        return std::exchange(m_Retake, std::nullopt);
+    }
+
     auto DirectorStore::RequestStep(int delta) -> void
     {
         m_PendingSteps.fetch_add(delta);
@@ -144,6 +156,7 @@ namespace DevTools::Viewer::Director::State
 
         std::lock_guard<std::mutex> lock{ m_Mutex };
         m_PlayFromStart.reset();
+        m_Retake.reset();
     }
 
     auto DirectorStore::SetMapName(std::string name) -> void

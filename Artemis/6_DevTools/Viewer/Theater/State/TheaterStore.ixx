@@ -14,6 +14,7 @@ export namespace DevTools::Viewer::Theater::State
     {
     private:
         using TheaterControls = DevTools::Viewer::Theater::Type::TheaterControls;
+        using TheaterHold = DevTools::Viewer::Theater::Type::TheaterHold;
         using TheaterLoadRequest = DevTools::Viewer::Theater::Type::TheaterLoadRequest;
         using TheaterMeasurement = DevTools::Viewer::Theater::Type::TheaterMeasurement;
         using TheaterPlayback = DevTools::Viewer::Theater::Type::TheaterPlayback;
@@ -54,6 +55,10 @@ export namespace DevTools::Viewer::Theater::State
 
         auto GetControls() const -> TheaterControls;
 
+        // The hold of the director on the clock, none while it lets the switches of the panel rule. It stays until it is changed.
+        auto SetHold(const std::optional<TheaterHold>& hold) -> void;
+        auto GetHold() const -> std::optional<TheaterHold>;
+
         auto PublishStatus(TheaterStatus status) -> void;
         auto GetStatus() const -> TheaterStatus;
 
@@ -69,6 +74,7 @@ export namespace DevTools::Viewer::Theater::State
         bool m_IsMeasurementStopPending{ false };
 
         TheaterControls m_Controls{};
+        std::optional<TheaterHold> m_Hold{};
         TheaterStatus m_Status{};
         TheaterPlayback m_Playback{};
     };

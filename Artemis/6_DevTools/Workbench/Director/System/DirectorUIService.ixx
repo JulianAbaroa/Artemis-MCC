@@ -4,6 +4,7 @@ import DevTools.Viewer.Options.State;
 import DevTools.Viewer.Camera.State;
 import DevTools.Viewer.Director.Type;
 import DevTools.Viewer.Director.State;
+import DevTools.Viewer.Theater.State;
 import std;
 
 namespace
@@ -25,9 +26,11 @@ export namespace DevTools::Workbench::Director::System
         using DirectorStatus = DevTools::Viewer::Director::Type::DirectorStatus;
         using Shot = DevTools::Viewer::Director::Type::Shot;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
+        using ShotMark = DevTools::Viewer::Director::Type::ShotMark;
+        using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
 
     public:
-        DirectorUIService(OptionsStore& optionsStore, const CameraStore& cameraStore, DirectorStore& directorStore);
+        DirectorUIService(OptionsStore& optionsStore, CameraStore& cameraStore, DirectorStore& directorStore, const TheaterStore& theaterStore);
         ~DirectorUIService() = default;
 
         DirectorUIService(const DirectorUIService&) = delete;
@@ -38,8 +41,9 @@ export namespace DevTools::Workbench::Director::System
 
     private:
         OptionsStore& m_OptionsStore;
-        const CameraStore& m_CameraStore;
+        CameraStore& m_CameraStore;
         DirectorStore& m_DirectorStore;
+        const TheaterStore& m_TheaterStore;
 
         // The name typed for the next New or Rename of a sequence.
         std::array<char, k_SequenceNameSize> m_SequenceName{};
@@ -62,6 +66,13 @@ export namespace DevTools::Workbench::Director::System
 
         // Draws the end of a shot (kind and value) and, for an orbit, its turn speed.
         auto DrawShotEnd(const Shot& shot) -> void;
+
+        // Asks for the retake of a shot (0 the one that plays, or the last one) and turns the Viewer on.
+        auto Retake(std::uint32_t id) -> void;
+
+        // Draws, folded, the mark of a shot: its start in the clock of the theater with the button that takes the one of now, the speed, the real time of the runs
+        // and, for an orbit, its real clock.
+        auto DrawMark(const Shot& shot) -> void;
 
         // Draws the fields of a Follow shot after its end: the preset and the frame, and folded the azimuth, elevation, distance, side, look ahead, spin and lag.
         auto DrawFollowFields(std::uint32_t id, const Shot& shot) -> void;

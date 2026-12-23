@@ -7,6 +7,7 @@ import Common.Math.Type;
 import Common.Math.System;
 import DevTools.Viewer.Roster.Type;
 import DevTools.Viewer.Director.Type;
+import DevTools.Viewer.Theater.Type;
 import std;
 
 namespace
@@ -17,6 +18,7 @@ namespace
     using std::chrono::steady_clock;
 
     using DevTools::Viewer::Director::Type::AdvanceInput;
+    using DevTools::Viewer::Director::Type::CuePhase;
     using DevTools::Viewer::Director::Type::DirectorFileInfo;
     using DevTools::Viewer::Director::Type::DirectorStatus;
     using DevTools::Viewer::Director::Type::FollowAim;
@@ -33,6 +35,7 @@ namespace
     using DevTools::Viewer::Director::Type::ShotPose;
     using DevTools::Viewer::Director::Type::ShotYawPitch;
     using DevTools::Viewer::Roster::Type::RosterEntry;
+    using DevTools::Viewer::Theater::Type::TheaterHold;
 
     using Common::Engine::Type::k_NoHandle;
     using Common::Math::Type::Vec3;
@@ -41,6 +44,7 @@ namespace
     using DevTools::Viewer::Director::Type::k_FollowSnapDistance;
     using DevTools::Viewer::Director::Type::k_FollowCraneRiseFactor;
     using DevTools::Viewer::Director::Type::k_FollowWallLengthSlack;
+    using DevTools::Viewer::Director::Type::k_CueStillSeconds;
     using DevTools::Viewer::Director::Type::k_MaxCarrySeconds;
     using DevTools::Viewer::Director::Type::k_RetrySeconds;
 
@@ -205,6 +209,7 @@ namespace DevTools::Viewer::Director::System
         m_Store.SetStatus(DirectorStatus{});
         m_IsRunning = false;
         m_IsHolding = false;
+        this->ClearCue();
         this->ClearRequestedSequence();
     }
 
@@ -245,6 +250,13 @@ namespace DevTools::Viewer::Director::System
         }
 
         m_Playlist = Playlist(m_File);
+
+        // note: A retake plays any shot of the library. One the playlist does not have (it is off, or not in the sequence) is a playlist of its own.
+        if (m_IsRetake && m_RetakeId != 0)
+        {
+            const std::optional<std::size_t> index{ FindShotIndex(m_File, m_RetakeId) };
+            if (index && std::ranges::find(m_Playlist, *index) == m_Playlist.end()) m_Playlist.assign(1, *index);
+        }
         return isLoaded;
     }
 
@@ -265,19 +277,110 @@ namespace DevTools::Viewer::Director::System
         return std::nullopt;
     }
 
-    auto DirectorService::TakeClock(const DirectorInput& input) -> void
+    auto DirectorService::TakeClock(const DirectorInput& input) -> bool
     {
-        if (input.Theater.Load == m_ClockLoad) return;
+        if (input.Theater.Load == m_ClockLoad) return false;
 
         m_ClockLoad = input.Theater.Load;
         m_ShotStart = After(input.Now, -m_Elapsed);
         m_ShotStartSeconds = input.Theater.Seconds - m_Elapsed;
+        return true;
     }
 
-    auto DirectorService::ElapsedOf(const DirectorInput& input) const -> double
+    auto DirectorService::IsOnRealClock(const Shot& shot) const -> bool
     {
-        if (m_ClockLoad != 0) return input.Theater.Seconds - m_ShotStartSeconds;
+        return m_ClockLoad == 0 || (shot.Kind == ShotKind::Orbit && shot.Mark.IsRealClock);
+    }
+
+    auto DirectorService::ElapsedOf(const Shot& shot, const DirectorInput& input) const -> double
+    {
+        if (m_Cue == CuePhase::Jumping || m_Cue == CuePhase::Still) return 0.0;
+        if (m_Cue == CuePhase::Done) return m_Elapsed;
+        if (!this->IsOnRealClock(shot)) return input.Theater.Seconds - m_ShotStartSeconds;
+
         return (std::max)(0.0, duration<double>(input.Now - m_ShotStart).count());
+    }
+
+    auto DirectorService::StartCue(const Shot& shot, const DirectorInput& input) -> void
+    {
+        const bool isMarked{ m_ClockLoad != 0 && shot.Mark.StartSeconds.has_value() };
+        m_Cue = CuePhase::None;
+        m_Elapsed = 0.0;
+        if (!isMarked && !m_IsRetake) return;
+
+        if (m_ClockLoad == 0)
+        {
+            m_Cue = CuePhase::Still;
+            m_StillUntil = After(input.Now, k_CueStillSeconds);
+            return;
+        }
+
+        m_CueStart = isMarked ? *shot.Mark.StartSeconds : input.Theater.Seconds;
+        this->JumpToStart();
+    }
+
+    auto DirectorService::JumpToStart() -> void
+    {
+        ++m_HoldSerial;
+        m_Cue = CuePhase::Jumping;
+    }
+
+    auto DirectorService::StepCue(const DirectorInput& input) -> void
+    {
+        if (m_Cue == CuePhase::Jumping)
+        {
+            if (input.Theater.HoldSerial != m_HoldSerial || input.Theater.IsWaitingForPoses) return;
+
+            // note: The clock says where it is: a start past the end of the runs is the end.
+            m_ShotStartSeconds = input.Theater.Seconds;
+            m_StillUntil = After(input.Now, k_CueStillSeconds);
+            m_Cue = CuePhase::Still;
+        }
+        else if (m_Cue == CuePhase::Still && input.Now >= m_StillUntil)
+        {
+            m_ShotStart = input.Now;
+            m_Cue = CuePhase::Running;
+        }
+    }
+
+    auto DirectorService::IsClockOver(const Shot& shot, const DirectorInput& input) const -> bool
+    {
+        if (m_Cue != CuePhase::Running || shot.End.Kind != ShotEndKind::Seconds || this->IsOnRealClock(shot)) return false;
+        if (input.Theater.Seconds >= input.Theater.Length) return true;
+
+        // note: The same sum the hold has, because the seconds since the start may round to a little less than the end.
+        return m_IsRetake && input.Theater.Seconds >= m_ShotStartSeconds + static_cast<double>(shot.End.Value);
+    }
+
+    auto DirectorService::MakeHold(const Shot& shot) const -> std::optional<TheaterHold>
+    {
+        if (m_ClockLoad == 0 || m_Cue == CuePhase::None) return std::nullopt;
+
+        TheaterHold hold{ .Serial = m_HoldSerial, .StartSeconds = m_CueStart, .IsStill = m_Cue != CuePhase::Running };
+        if (shot.Mark.StartSeconds)
+        {
+            hold.Speed = shot.Mark.Speed;
+            hold.IsRealTime = shot.Mark.IsRealTime;
+        }
+
+        // note: The player is some frames ahead of what is seen, so it is told where to stop and does not go past the last frame of the retake.
+        const bool isStarted{ m_Cue == CuePhase::Still || m_Cue == CuePhase::Running };
+        if (m_IsRetake && isStarted && shot.End.Kind == ShotEndKind::Seconds && !this->IsOnRealClock(shot))
+        {
+            hold.StopSeconds = m_ShotStartSeconds + static_cast<double>(shot.End.Value);
+        }
+
+        return hold;
+    }
+
+    auto DirectorService::ClearCue() -> void
+    {
+        m_Cue = CuePhase::None;
+        if (!m_IsRetake) return;
+
+        m_IsRetake = false;
+        m_RetakeId = 0;
+        m_IsCacheDirty = true;
     }
 
     auto DirectorService::Begin(std::size_t first, int direction, const DirectorInput& input) -> void
@@ -289,7 +392,11 @@ namespace DevTools::Viewer::Director::System
         const bool isWaitingForRoster{ !input.HasRoster && first < m_Playlist.size() && m_Playlist[first] < m_File.Shots.size() &&
             DoesShotNeedAgent(m_File.Shots[m_Playlist[first]].Kind) && IsShotValid(m_File.Shots[m_Playlist[first]]) };
 
-        const std::optional<std::size_t> position{ isWaitingForRoster ? std::nullopt : NextPlayableShot(m_File.Shots, m_Playlist, first, direction, agent.has_value()) };
+        std::optional<std::size_t> position{ isWaitingForRoster ? std::nullopt : NextPlayableShot(m_File.Shots, m_Playlist, first, direction, agent.has_value()) };
+
+        // note: A retake waits for its shot and never takes another one instead.
+        if (m_IsRetake && m_RetakeId != 0 && position != first) position.reset();
+        m_Cue = CuePhase::None;
 
         m_PovHandle = k_NoHandle;
         m_FollowHandle = k_NoHandle;
@@ -325,6 +432,8 @@ namespace DevTools::Viewer::Director::System
             (shot.Kind == ShotKind::Pov ? m_PovHandle : m_FollowHandle) = *agent;
             m_LastPovAgent = *agent;
         }
+
+        this->StartCue(shot, input);
     }
 
     auto DirectorService::Start(const DirectorInput& input, const std::optional<RoundKey>& round, bool isForNewMatch) -> bool
@@ -346,6 +455,7 @@ namespace DevTools::Viewer::Director::System
 
         const int steps{ m_Store.ConsumeStep() };
         const std::optional<std::string> fromStart{ m_Store.ConsumePlayFromStart() };
+        const std::optional<std::uint32_t> retake{ m_Store.ConsumeRetake() };
 
         // note: A new match forgets what the last one asked for: the warning of an unknown sequence is said once per match, and the sequence of the bench
         // does not stay for a match that did not ask for it (the request of this match, if any, comes with fromStart and sets it again).
@@ -356,10 +466,13 @@ namespace DevTools::Viewer::Director::System
             if (!fromStart) this->ClearRequestedSequence();
         }
 
+        if (retake) m_Store.SetPlaying(true);
+
         if (!m_Store.IsPlaying())
         {
             m_IsRunning = false;
             m_IsHolding = false;
+            this->ClearCue();
             this->ClearRequestedSequence();
             m_Store.SetStatus(DirectorStatus{});
             return DirectorFrame{};
@@ -372,18 +485,42 @@ namespace DevTools::Viewer::Director::System
             m_IsRunning = false;
         }
 
+        // A step and a match that starts leave the retake, and the playlist goes on.
+        if (fromStart || steps != 0) this->ClearCue();
+        if (retake)
+        {
+            // The last shot that played is of another file after a load.
+            const bool isSameFile{ m_Store.GetLoadSerial() == m_CacheLoadSerial };
+            m_IsRetake = true;
+            m_RetakeId = *retake != 0 ? *retake : isSameFile ? m_ShotId : 0;
+            m_IsCacheDirty = true;
+        }
+
         const bool isLoaded{ this->Refresh() };
-        this->TakeClock(input);
+        const bool isClockChanged{ this->TakeClock(input) };
 
         const std::optional<RoundKey> round{ input.Round ? std::optional<RoundKey>{ RoundKey{ .MatchId = m_Store.GetMatchId(), .Round = *input.Round } } : std::nullopt };
+
+        if (retake)
+        {
+            if (!FindShotIndex(m_File, m_RetakeId)) m_RetakeId = 0;
+            if (m_RetakeId != 0) m_ShotId = m_RetakeId;
+
+            const std::optional<std::size_t> position{ m_RetakeId != 0 ? this->LocateCurrent() : m_Playlist.empty() ? std::nullopt : std::optional<std::size_t>{ 0 } };
+            if (!position) return this->EndPlayback();
+
+            m_IsRunning = true;
+            m_LastRound = round;
+            this->Begin(*position, 1, input);
+            if (!m_IsHolding) m_RetakeId = m_ShotId;
+            return this->Publish(input);
+        }
 
         if (!m_IsRunning)
         {
             if (!this->Start(input, round, fromStart.has_value()))
             {
-                m_Store.SetPlaying(false);
-                m_Store.SetStatus(DirectorStatus{});
-                return DirectorFrame{};
+                return this->EndPlayback();
             }
 
             return this->Publish(input);
@@ -397,33 +534,50 @@ namespace DevTools::Viewer::Director::System
         if (isLoaded)
         {
             // Another map: its own file, from the first shot.
+            if (m_IsRetake) return this->EndPlayback();
             this->Begin(0, 1, input);
         }
         else if (steps != 0)
         {
+            // note: The place of the shot is looked for again: a retake may have had a playlist of its own.
+            static_cast<void>(this->LocateCurrent());
             const std::ptrdiff_t size{ static_cast<std::ptrdiff_t>(count) };
             const std::ptrdiff_t target{ size == 0 ? 0 : ((static_cast<std::ptrdiff_t>(m_Index) + steps) % size + size) % size };
             this->Begin(static_cast<std::size_t>(target), steps > 0 ? 1 : -1, input);
         }
         else if (m_IsHolding)
         {
-            if (input.Now >= m_RetryAt) this->Begin(0, 1, input);
+            if (input.Now >= m_RetryAt) this->Begin(m_IsRetake && m_RetakeId != 0 ? this->LocateCurrent().value_or(0) : 0, 1, input);
         }
         else if (const std::optional<std::size_t> position{ this->LocateCurrent() }; !position)
         {
-            // An edit took the shot that was playing out of the playlist: the one that took its place goes on.
+            // An edit took the shot that was playing out of the playlist: the one that took its place goes on. A retake has no other.
+            if (m_IsRetake) return this->EndPlayback();
             this->Begin(m_Index < count ? m_Index : 0, 1, input);
         }
         else
         {
             const Shot& shot{ m_File.Shots[m_Playlist[*position]] };
 
+            // Runs that are loaded, replaced or unloaded under a shot with a cue start it again. A retake that ended stays as it is.
+            if (isClockChanged && m_Cue != CuePhase::Done && (m_IsRetake || (m_ClockLoad != 0 && shot.Mark.StartSeconds))) this->StartCue(shot, input);
+            else if (isClockChanged && m_ClockLoad == 0 && m_Cue != CuePhase::Done) m_Cue = CuePhase::None;
+
+            this->StepCue(input);
+            if (m_Cue != CuePhase::None && m_Cue != CuePhase::Running) return this->Publish(input);
+
             // A POV or Follow agent that left the table ends its shot. Without a Tick nothing is known, so nothing ends.
             const std::uint32_t agentHandle{ shot.Kind == ShotKind::Follow ? m_FollowHandle : m_PovHandle };
             const bool isAgentGone{ DoesShotNeedAgent(shot.Kind) && input.HasRoster &&
                 !std::ranges::any_of(input.Roster, [agentHandle](const RosterEntry& entry) { return entry.Handle == agentHandle; }) };
 
-            double elapsed{ this->ElapsedOf(input) };
+            double elapsed{ this->ElapsedOf(shot, input) };
+            if (elapsed < 0.0 && m_Cue == CuePhase::Running)
+            {
+                // With a cue it starts again with it.
+                this->JumpToStart();
+                return this->Publish(input);
+            }
             if (elapsed < 0.0)
             {
                 // A scrub or the loop took the clock of the theater before the start of the shot: it starts again there, with the same agent.
@@ -437,12 +591,19 @@ namespace DevTools::Viewer::Director::System
             const std::optional<std::size_t> next{ Advance(AdvanceInput{ .Count = count, .Index = *position, .ElapsedSeconds = elapsed, .End = shot.End,
                 .RoundChanges = m_RoundChanges }) };
 
-            if (next || isAgentGone)
+            const bool isOver{ next.has_value() || isAgentGone || this->IsClockOver(shot, input) };
+            if (isOver && m_IsRetake)
+            {
+                // The last frame of a retake is its end, whatever the frame that saw it.
+                m_Elapsed = shot.End.Kind == ShotEndKind::Seconds ? (std::min)(elapsed, static_cast<double>(shot.End.Value)) : elapsed;
+                m_Cue = CuePhase::Done;
+            }
+            else if (isOver)
             {
                 // note: In the theater the next shot starts where this one ended and not at the first frame after it, so the cameras of a sequence are the same
                 // at any frame rate. A scrub past the end is not that.
                 const double end{ m_ShotStartSeconds + static_cast<double>(shot.End.Value) };
-                const bool isCarried{ m_ClockLoad != 0 && next && shot.End.Kind == ShotEndKind::Seconds && input.Theater.Seconds - end <= k_MaxCarrySeconds };
+                const bool isCarried{ !this->IsOnRealClock(shot) && next && shot.End.Kind == ShotEndKind::Seconds && input.Theater.Seconds - end <= k_MaxCarrySeconds };
 
                 this->Begin(next.value_or((*position + 1) % count), 1, input);
                 if (isCarried && !m_IsHolding) m_ShotStartSeconds = end;
@@ -452,13 +613,23 @@ namespace DevTools::Viewer::Director::System
         return this->Publish(input);
     }
 
+    auto DirectorService::EndPlayback() -> DirectorFrame
+    {
+        m_Store.SetPlaying(false);
+        m_Store.SetStatus(DirectorStatus{});
+        m_IsRunning = false;
+        m_IsHolding = false;
+        this->ClearCue();
+        return DirectorFrame{};
+    }
+
     auto DirectorService::Publish(const DirectorInput& input) -> DirectorFrame
     {
         const std::size_t count{ m_Playlist.size() };
         const bool isShotThere{ !m_IsHolding && m_Index < count && m_Playlist[m_Index] < m_File.Shots.size() };
         const Shot* shot{ isShotThere ? &m_File.Shots[m_Playlist[m_Index]] : nullptr };
 
-        DirectorStatus status{ .IsPlaying = true, .IsHolding = true, .Index = m_Index, .Count = count, .SequenceName = m_File.ActiveSequence };
+        DirectorStatus status{ .IsPlaying = true, .IsHolding = true, .Index = m_Index, .Count = count, .IsRetake = m_IsRetake, .SequenceName = m_File.ActiveSequence };
 
         if (!shot || !IsShotValid(*shot))
         {
@@ -466,9 +637,13 @@ namespace DevTools::Viewer::Director::System
             return DirectorFrame{ .IsPlaying = true };
         }
 
+        const std::optional<TheaterHold> hold{ this->MakeHold(*shot) };
+        status.Cue = m_Cue;
+
         if (shot->Kind == ShotKind::Follow)
         {
-            this->UpdateFollow(*shot, input);
+            // note: The camera of a retake that ended stays, whatever its agent does.
+            if (m_Cue != CuePhase::Done || !m_FollowAim) this->UpdateFollow(*shot, input);
 
             // note: Without a pose yet (no body seen since the shot started) the camera stays where it is, like a POV shot that waits for its roster.
             if (!m_FollowAim)
@@ -476,14 +651,14 @@ namespace DevTools::Viewer::Director::System
                 m_Store.SetStatus(std::move(status));
 
                 // note: The ray goes out even without a pose: the answer is what starts the shot (A3).
-                return DirectorFrame{ .IsPlaying = true, .Wall = m_WallRequest };
+                return DirectorFrame{ .IsPlaying = true, .Hold = hold, .Wall = m_WallRequest };
             }
         }
 
-        const double elapsed{ (std::max)(0.0, this->ElapsedOf(input)) };
+        const double elapsed{ (std::max)(0.0, this->ElapsedOf(*shot, input)) };
         m_Elapsed = elapsed;
 
-        DirectorFrame frame{ .IsPlaying = true, .HasShot = true, .Kind = shot->Kind };
+        DirectorFrame frame{ .IsPlaying = true, .HasShot = true, .Kind = shot->Kind, .Hold = hold };
 
         if (shot->Kind == ShotKind::Fixed)
         {
@@ -519,7 +694,7 @@ namespace DevTools::Viewer::Director::System
 
         status.IsHolding = false;
         status.ElapsedSeconds = static_cast<float>(elapsed);
-        status.IsTheaterClock = m_ClockLoad != 0;
+        status.IsTheaterClock = !this->IsOnRealClock(*shot);
         status.RoundChanges = m_RoundChanges;
         status.ShotId = shot->Id;
         status.Kind = shot->Kind;
@@ -572,7 +747,7 @@ namespace DevTools::Viewer::Director::System
         m_FrameYaw = yaw;
         m_FollowForward = Vec3{ std::cos(yaw), std::sin(yaw), 0.0f };
 
-        const double elapsed{ (std::max)(0.0, this->ElapsedOf(input)) };
+        const double elapsed{ (std::max)(0.0, this->ElapsedOf(shot, input)) };
         const FollowAim desired{ FollowPose(shot, *subject, m_FollowForward, elapsed,
             secondSubject ? std::optional<Vec3>{ secondSubject->Eye } : std::nullopt) };
 

@@ -286,6 +286,7 @@ namespace DevTools::Viewer::Scene::System
         m_LastDirectedPlayer = k_NoHandle;
         m_IsPovAnchored = false;
         m_DirectorService.Stop();
+        m_TheaterStore.SetHold(std::nullopt);
         this->ReleaseDirectedSelection();
         m_CameraService.Deactivate();
     }
@@ -355,6 +356,8 @@ namespace DevTools::Viewer::Scene::System
             .Wall = m_DirectorStore.GetWallResult() };
 
         const DirectorFrame frame{ m_DirectorService.Update(input) };
+        m_TheaterStore.SetHold(frame.Hold);
+
         // note: The wall ray goes out every frame a follow shot plays, also the one that has no pose yet (its answer starts the shot), and the AI thread
         // answers it in its next tick.
         if (frame.IsPlaying && frame.Wall) m_DirectorStore.SetWallRequest(*frame.Wall);

@@ -28,6 +28,7 @@ export namespace DevTools::Viewer::Theater::System
     // menus of MCC or with the game paused.
     // The ghosts move one even step in each frame of the game (TL2 P3): the clock moves by the time of a frame lately, not by the time between two calls, the
     // player keeps k_FramesAhead frames of ghosts made, and each OnFrame shows the next one. So what is seen changes at Present only, never while a frame draws.
+    // While the director holds the clock (TheaterStore::SetHold, TV4 D4a) its switches go over the ones of the panel, which are not changed.
     // note: OnFrame is for the render thread at Present. It shows the ghosts made, notes the instant and leaves it to the thread of the player, which does
     // everything else (the requests, the clock, the windows, the poses, the ghosts and the measurement) with a pool of threads to pose (TL2). That thread
     // starts with the first load asked. The load runs on its own thread and hands its result over behind a mutex. Never throws.
@@ -119,6 +120,8 @@ export namespace DevTools::Viewer::Theater::System
         // Thread of the player only from here, but the hand-over of a load.
         std::shared_ptr<const TheaterLibrary> m_Library{};
         std::uint64_t m_Loads{ 0 };
+        // The last TheaterHold::Serial the clock was moved for.
+        std::uint64_t m_HoldSerial{ 0 };
         TheaterClock m_Clock{};
         // How long the last steps that made ghosts took. When it is longer than a frame of the game the clock moves by it, so it keeps its speed.
         std::deque<double> m_StepTimes{};

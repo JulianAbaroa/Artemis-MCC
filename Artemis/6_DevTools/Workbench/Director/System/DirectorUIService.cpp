@@ -8,6 +8,8 @@ import DevTools.Gui.Widget.System;
 import DevTools.Viewer.Options.Type;
 import DevTools.Viewer.Camera.Type;
 import DevTools.Viewer.Director.System;
+import DevTools.Viewer.Theater.Type;
+import DevTools.Viewer.Theater.System;
 import DevTools.Workbench.Options.System;
 import std;
 
@@ -18,6 +20,7 @@ namespace
     using DevTools::Viewer::Options::Type::Group;
     using DevTools::Viewer::Options::Type::Layer;
     using DevTools::Viewer::Camera::Type::Mode;
+    using DevTools::Viewer::Director::Type::CuePhase;
     using DevTools::Viewer::Director::Type::DirectorFile;
     using DevTools::Viewer::Director::Type::DirectorFileInfo;
     using DevTools::Viewer::Director::Type::DirectorStatus;
@@ -29,6 +32,7 @@ namespace
     using DevTools::Viewer::Director::Type::ShotEnd;
     using DevTools::Viewer::Director::Type::ShotEndKind;
     using DevTools::Viewer::Director::Type::ShotKind;
+    using DevTools::Viewer::Director::Type::ShotMark;
     using DevTools::Viewer::Director::State::DirectorStore;
     using DevTools::Viewer::Director::System::AddShot;
     using DevTools::Viewer::Director::System::AddToSequence;
@@ -38,6 +42,13 @@ namespace
     using DevTools::Viewer::Director::System::DescribeShotProgress;
     using DevTools::Viewer::Director::System::DoesShotNeedAgent;
     using DevTools::Viewer::Director::System::FindSequence;
+    using DevTools::Viewer::Director::System::FitMark;
+    using DevTools::Viewer::Theater::System::ApplyHold;
+    using DevTools::Viewer::Theater::Type::k_MaxSpeed;
+    using DevTools::Viewer::Theater::Type::k_MinSpeed;
+    using DevTools::Viewer::Theater::Type::TheaterControls;
+    using DevTools::Viewer::Theater::Type::TheaterHold;
+    using DevTools::Viewer::Theater::Type::TheaterPlayback;
     using DevTools::Viewer::Director::System::FindShotIndex;
     using DevTools::Viewer::Director::System::MoveInSequence;
     using DevTools::Viewer::Director::System::MoveShot;
@@ -78,6 +89,21 @@ namespace
         std::size_t Index{ 0 };
     };
 
+    // return: What the panel says of the cue of the shot that plays, empty without one.
+    auto CueText(const DirectorStatus& status) -> std::string_view
+    {
+        switch (status.Cue)
+        {
+        case CuePhase::None: return "";
+        case CuePhase::Jumping: return "going to its start, waiting for the poses";
+        case CuePhase::Still: return "still, about to run";
+        case CuePhase::Running: return "running from its start";
+        case CuePhase::Done: return "retake done: F8 repeats it, F7 lets the camera and the clock go";
+        }
+
+        return "";
+    }
+
     // Applies the change to the shot with the id, when it still exists.
     auto EditShot(DirectorStore& store, std::uint32_t id, const std::function<void(Shot&)>& change) -> void
     {
@@ -93,8 +119,8 @@ namespace
 
 namespace DevTools::Workbench::Director::System
 {
-    DirectorUIService::DirectorUIService(OptionsStore& optionsStore, const CameraStore& cameraStore, DirectorStore& directorStore) :
-        m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_DirectorStore(directorStore)
+    DirectorUIService::DirectorUIService(OptionsStore& optionsStore, CameraStore& cameraStore, DirectorStore& directorStore, const TheaterStore& theaterStore) :
+        m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_DirectorStore(directorStore), m_TheaterStore(theaterStore)
     {
     }
 
@@ -128,6 +154,12 @@ namespace DevTools::Workbench::Director::System
         ImGui::EndDisabled();
 
         ImGui::SameLine();
+        if (ImGui::Button("Retake (F8)")) this->Retake(0);
+        StatusGuiService::ShowTooltip("Plays the shot that plays, or the last one, again: the camera in its place, the clock of the theater at the start of the shot "
+            "(its mark, else where the clock is), the poses there, one second still, and it runs. It stays at the last frame until F8 again, an arrow (goes on with "
+            "the sequence) or F7. Meanwhile the pause, the speed, the loop and the real time of the theater are the director's, and then yours again. With no "
+            "runs loaded it does the same in real time. Turns the Viewer on.");
+        ImGui::SameLine();
 
         const std::string playing{ status.SequenceName.empty() ? std::string{ "all shots" } : status.SequenceName };
 
@@ -136,15 +168,12 @@ namespace DevTools::Workbench::Director::System
         else ImGui::Text("%s: shot %zu/%zu, %s", playing.c_str(), status.Index + 1, status.Count,
             DescribeShotProgress(status.End, static_cast<double>(status.ElapsedSeconds), status.RoundChanges).c_str());
 
-        if (status.IsTheaterClock)
+        if (status.IsTheaterClock) ImGui::TextDisabled("clock: the theater");
+        if (status.IsPlaying && status.End.Kind == ShotEndKind::Rounds && m_TheaterStore.GetPlayback().Length > 0.0)
         {
-            ImGui::TextDisabled("clock: the theater");
-            if (status.End.Kind == ShotEndKind::Rounds)
-            {
-                ImGui::SameLine();
-                ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.0f, 1.0f), "rounds do not end a shot with ghosts loaded, use the arrows");
-            }
+            ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.0f, 1.0f), "rounds do not end a shot with ghosts loaded, use the arrows");
         }
+        if (const std::string_view cue{ CueText(status) }; !cue.empty()) ImGui::TextUnformatted(cue.data(), cue.data() + cue.size());
 
         StatusGuiService::ShowTooltip("Plays the sequence of this map (or all its enabled shots when none is active) one shot after the other, in real time, or by the clock "
             "of the theater while it has runs loaded: its speed, pause, time slider and loop move the shots too. "
@@ -439,6 +468,10 @@ namespace DevTools::Workbench::Director::System
             StatusGuiService::ShowTooltip("Adds the shot at the end of the active sequence.");
 
             ImGui::SameLine();
+            if (ImGui::SmallButton("Retake")) this->Retake(id);
+            StatusGuiService::ShowTooltip("Plays only this shot from its start and stays at its last frame, also when it is off or not in the sequence.");
+
+            ImGui::SameLine();
             if (ImGui::SmallButton("Del")) m_DirectorStore.Edit([id](DirectorFile& edited) { return RemoveShot(edited, id); });
             StatusGuiService::ShowTooltip("Deletes the shot from the library and from every sequence.");
 
@@ -498,6 +531,85 @@ namespace DevTools::Workbench::Director::System
         }
 
         if (shot.Kind == ShotKind::Follow) this->DrawFollowFields(id, shot);
+        this->DrawMark(shot);
+    }
+
+    auto DirectorUIService::Retake(std::uint32_t id) -> void
+    {
+        m_CameraStore.SetActive(true);
+        m_DirectorStore.RequestRetake(id);
+    }
+
+    auto DirectorUIService::DrawMark(const Shot& shot) -> void
+    {
+        const std::uint32_t id{ shot.Id };
+        const ShotMark& mark{ shot.Mark };
+        const auto change{ [this, id](const std::function<void(ShotMark&)>& edit)
+        {
+            EditShot(m_DirectorStore, id, [&edit](Shot& edited) {
+                edit(edited.Mark);
+                edited.Mark = FitMark(edited.Kind, edited.Mark);
+            });
+        } };
+
+        const std::string label{ !mark.StartSeconds ? std::format("Theater: no start{}###mark", mark.IsRealClock ? ", real clock" : "")
+            : std::format("Theater: {:.2f} s, {}, {}{}###mark", *mark.StartSeconds, mark.Speed > 0.0f ? std::format("x{:.2f}", mark.Speed) : "frozen",
+                mark.IsRealTime ? "real time" : "runs together", mark.IsRealClock ? ", real clock" : "") };
+        if (!ImGui::TreeNode(label.c_str())) return;
+
+        const TheaterPlayback playback{ m_TheaterStore.GetPlayback() };
+        ImGui::BeginDisabled(!(playback.Length > 0.0));
+        if (ImGui::SmallButton("Set start here"))
+        {
+            const std::optional<TheaterHold> hold{ m_TheaterStore.GetHold() };
+            const TheaterControls panel{ m_TheaterStore.GetControls() };
+            const TheaterControls now{ hold ? ApplyHold(*hold, panel) : panel };
+            change([&](ShotMark& edited) {
+                // A shot that had a start keeps its speed.
+                if (!edited.StartSeconds && edited.Speed > 0.0f) edited.Speed = now.Speed;
+                edited.IsRealTime = now.IsRealTime;
+                edited.StartSeconds = playback.Seconds;
+            });
+        }
+        ImGui::EndDisabled();
+        StatusGuiService::ShowTooltip("The shot starts at the second the clock of the theater has now, with its speed and its Real time. When it plays, the clock jumps there.");
+
+        if (mark.StartSeconds)
+        {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Clear")) change([](ShotMark& edited) { edited.StartSeconds.reset(); });
+            StatusGuiService::ShowTooltip("Without a start the shot goes on from where the clock is.");
+
+            float start{ static_cast<float>(*mark.StartSeconds) };
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
+            if (ImGui::DragFloat("##markStart", &start, 0.05f, 0.0f, (std::numeric_limits<float>::max)(), "%.2f s", ImGuiSliderFlags_AlwaysClamp))
+            {
+                change([start](ShotMark& edited) { edited.StartSeconds = static_cast<double>(start); });
+            }
+
+            float speed{ mark.Speed };
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+            if (ImGui::DragFloat("##markSpeed", &speed, 0.02f, mark.IsRealClock ? 0.0f : k_MinSpeed, k_MaxSpeed, "x%.2f", ImGuiSliderFlags_AlwaysClamp))
+            {
+                change([speed](ShotMark& edited) { edited.Speed = speed; });
+            }
+            StatusGuiService::ShowTooltip("The speed of the ghosts in this shot. With Real clock it may be 0: the ghosts stay frozen and the camera turns.");
+
+            bool isRealTime{ mark.IsRealTime };
+            ImGui::SameLine();
+            if (ImGui::Checkbox("Real time##mark", &isRealTime)) change([isRealTime](ShotMark& edited) { edited.IsRealTime = isRealTime; });
+            StatusGuiService::ShowTooltip("Each run when it started in the training. Off: all together from 0. The start is a second of that clock.");
+        }
+
+        if (shot.Kind == ShotKind::Orbit)
+        {
+            bool isRealClock{ mark.IsRealClock };
+            if (ImGui::Checkbox("Real clock", &isRealClock)) change([isRealClock](ShotMark& edited) { edited.IsRealClock = isRealClock; });
+            StatusGuiService::ShowTooltip("The turn and the length go in real seconds since the start of the shot, also with the theater paused.");
+        }
+
+        ImGui::TreePop();
     }
 
     auto DirectorUIService::DrawFollowFields(std::uint32_t id, const Shot& shot) -> void

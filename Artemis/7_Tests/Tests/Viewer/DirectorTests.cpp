@@ -93,6 +93,10 @@ namespace
     using DevTools::Viewer::Director::System::SmoothFollow;
     using DevTools::Viewer::Director::System::YawPitchOf;
     using DevTools::Viewer::Director::Type::AdvanceInput;
+    using DevTools::Viewer::Director::System::FitMark;
+    using DevTools::Viewer::Director::System::IsMarkValid;
+    using DevTools::Viewer::Director::Type::CuePhase;
+    using DevTools::Viewer::Director::Type::ShotMark;
     using DevTools::Viewer::Director::Type::DirectorFile;
     using DevTools::Viewer::Director::Type::DirectorFrame;
     using DevTools::Viewer::Director::Type::DirectorInput;
@@ -119,6 +123,7 @@ namespace
     using DevTools::Viewer::Interpolation::Type::FramePoses;
     using DevTools::Viewer::Interpolation::Type::ObjectDelta;
     using DevTools::Viewer::Roster::Type::RosterEntry;
+    using DevTools::Viewer::Theater::Type::TheaterHold;
     using DevTools::Viewer::Theater::Type::TheaterShownClock;
     using DevTools::Viewer::Wall::System::CastUpRequest;
     using DevTools::Viewer::Wall::System::CastWallRequest;
@@ -273,6 +278,82 @@ namespace
         DirectorStore Store{};
         DirectorService Service{ Store, Logger };
     };
+
+    // A theater of the tests as the player is: it takes the hold of the last frame, goes over the switches of the user, and shows its seconds in the next.
+    struct Stand
+    {
+        Rig Director{};
+        std::vector<RosterEntry> Roster{ Human(1) };
+        double Now{ 0.0 };
+        double Clock{ 0.0 };
+        double Speed{ 1.0 };
+        bool IsPaused{ false };
+        double Length{ 1000.0 };
+        std::uint64_t Load{ 1 };
+        std::uint64_t Serial{ 0 };
+        // The frames the poses of a jump take to come.
+        int PoseFrames{ 3 };
+        int Waiting{ 0 };
+        std::optional<TheaterHold> Hold{};
+
+        auto Frame(double seconds) -> DirectorFrame
+        {
+            Now += seconds;
+            if (Waiting > 0) --Waiting;
+
+            bool isPaused{ IsPaused };
+            double speed{ Speed };
+            if (Hold && Load != 0)
+            {
+                if (Hold->Serial != Serial)
+                {
+                    Serial = Hold->Serial;
+                    Clock = (std::min)(Hold->StartSeconds, Length);
+                    Waiting = PoseFrames;
+                }
+                if (Hold->Speed)
+                {
+                    isPaused = *Hold->Speed == 0.0f;
+                    speed = *Hold->Speed;
+                }
+                isPaused = isPaused || Hold->IsStill;
+            }
+            if (!isPaused && Waiting == 0) Clock = (std::min)(Clock + seconds * speed, Length);
+            if (Hold && Hold->StopSeconds) Clock = (std::min)(Clock, *Hold->StopSeconds);
+
+            DirectorInput input{ Input(Now, Roster) };
+            if (Load != 0) input.Theater = TheaterShownClock{ .Load = Load, .Seconds = Clock, .Length = Length, .HoldSerial = Serial, .IsWaitingForPoses = Waiting > 0 };
+
+            const DirectorFrame frame{ Director.Service.Update(input) };
+            Hold = frame.Hold;
+            return frame;
+        }
+
+        auto Cue() const -> CuePhase
+        {
+            return Director.Store.GetStatus().Cue;
+        }
+
+        // Gives frames until the cue is there. return: The last frame, or an empty one after a minute.
+        auto Until(CuePhase phase, double step = 1.0 / 60.0) -> DirectorFrame
+        {
+            const double limit{ Now + 60.0 };
+            while (Now < limit)
+            {
+                const DirectorFrame frame{ this->Frame(step) };
+                if (this->Cue() == phase) return frame;
+            }
+            ADD_FAILURE() << "the cue never came";
+            return DirectorFrame{};
+        }
+    };
+
+    // return: The shot with a mark at the second.
+    auto Marked(Shot shot, double start, float speed = 1.0f, bool isRealClock = false) -> Shot
+    {
+        shot.Mark = ShotMark{ .StartSeconds = start, .Speed = speed, .IsRealTime = false, .IsRealClock = isRealClock };
+        return shot;
+    }
 
     // A folder of the tests that is removed when the test ends.
     struct TempFolder
@@ -1259,6 +1340,267 @@ TEST(DirectorTests, AShotGoesOnFromItsSecondsWhenTheRunsAreLoadedReplacedOrUnloa
     EXPECT_NEAR(rig.Store.GetStatus().ElapsedSeconds, 5.0f, 1e-4f);
     rig.Service.Update(Input(6.0, roster));
     EXPECT_NEAR(rig.Store.GetStatus().ElapsedSeconds, 6.0f, 1e-4f);
+}
+
+TEST(DirectorTests, TheMarkTakesOnlyWhatTheTheaterAndTheKindOfShotCanDo)
+{
+    EXPECT_TRUE(IsMarkValid(ShotKind::Fixed, ShotMark{}));
+    EXPECT_TRUE(IsMarkValid(ShotKind::Orbit, ShotMark{ .StartSeconds = 3.0, .Speed = 0.0f, .IsRealClock = true }));
+    EXPECT_FALSE(IsMarkValid(ShotKind::Orbit, ShotMark{ .StartSeconds = 3.0, .Speed = 0.0f }));
+    EXPECT_FALSE(IsMarkValid(ShotKind::Fixed, ShotMark{ .IsRealClock = true }));
+    EXPECT_FALSE(IsMarkValid(ShotKind::Fixed, ShotMark{ .StartSeconds = -1.0 }));
+    EXPECT_FALSE(IsMarkValid(ShotKind::Fixed, ShotMark{ .Speed = 9.0f }));
+    EXPECT_FALSE(IsMarkValid(ShotKind::Fixed, ShotMark{ .Speed = std::numeric_limits<float>::quiet_NaN() }));
+
+    // Without the real clock a frozen shot runs again, and with it a speed near 0 is 0.
+    EXPECT_FLOAT_EQ(FitMark(ShotKind::Orbit, ShotMark{ .Speed = 0.0f }).Speed, 1.0f);
+    EXPECT_FLOAT_EQ(FitMark(ShotKind::Orbit, ShotMark{ .Speed = 0.02f, .IsRealClock = true }).Speed, 0.0f);
+    EXPECT_FLOAT_EQ(FitMark(ShotKind::Orbit, ShotMark{ .Speed = 0.07f, .IsRealClock = true }).Speed, 0.1f);
+    for (const ShotKind kind : { ShotKind::Fixed, ShotKind::Orbit, ShotKind::Pov, ShotKind::Follow })
+    {
+        for (const float speed : { -3.0f, 0.0f, 0.04f, 1.0f, 99.0f, std::numeric_limits<float>::infinity() })
+        {
+            for (const bool isRealClock : { false, true })
+            {
+                EXPECT_TRUE(IsMarkValid(kind, FitMark(kind, ShotMark{ .StartSeconds = -2.0, .Speed = speed, .IsRealClock = isRealClock })));
+            }
+        }
+    }
+}
+
+TEST(DirectorTests, ARetakeJumpsWaitsForThePosesStaysStillRunsAndStopsAtItsLastFrame)
+{
+    Stand stand{};
+    stand.Clock = 500.0;
+    stand.IsPaused = true;
+    stand.Director.Store.SetFile(FileOf({ Marked(OrbitShot(Vec3{}, 5.0f, 2.0f, 0.0f, 90.0f, Seconds(2.0f)), 40.0, 0.5f) }));
+
+    // It starts the playback, and the camera is in place from the first frame.
+    stand.Director.Store.RequestRetake(0);
+    ExpectNear(stand.Frame(0.01).Eye, Vec3{ 5.0f, 0.0f, 2.0f });
+    EXPECT_EQ(stand.Cue(), CuePhase::Jumping);
+    ASSERT_TRUE(stand.Hold);
+    EXPECT_TRUE(stand.Hold->IsStill);
+    EXPECT_EQ(stand.Hold->StartSeconds, 40.0);
+    EXPECT_EQ(stand.Hold->IsRealTime, std::optional<bool>{ false });
+
+    // The poses take three frames, then one real second still.
+    ExpectNear(stand.Until(CuePhase::Still).Eye, Vec3{ 5.0f, 0.0f, 2.0f });
+    EXPECT_EQ(stand.Clock, 40.0);
+    const double still{ stand.Now };
+    ExpectNear(stand.Until(CuePhase::Running).Eye, Vec3{ 5.0f, 0.0f, 2.0f });
+    EXPECT_NEAR(stand.Now - still, 1.0, 0.03);
+    EXPECT_EQ(stand.Clock, 40.0);
+
+    // Two seconds of the theater at half speed are four, over the pause of the user. The last frame is the end exactly.
+    const double running{ stand.Now };
+    const DirectorFrame last{ stand.Until(CuePhase::Done) };
+    EXPECT_NEAR(stand.Now - running, 4.0, 0.05);
+    EXPECT_EQ(stand.Clock, 42.0);
+    ExpectNear(last.Eye, Vec3{ -5.0f, 0.0f, 2.0f });
+
+    // The clock and the camera stay until F7, which gives the clock back.
+    for (int i{ 0 }; i < 100; ++i) ExpectNear(stand.Frame(0.1).Eye, last.Eye, 0.0f);
+    EXPECT_EQ(stand.Clock, 42.0);
+    Play(stand.Director.Store);
+    EXPECT_FALSE(stand.Frame(0.01).IsPlaying);
+    EXPECT_FALSE(stand.Hold);
+}
+
+TEST(DirectorTests, TwoRetakesAtDifferentFrameRatesAreTheSameCameraAtEachSecondOfTheTheater)
+{
+    // The camera by the second of the clock, at the frames that fall on whole hundredths.
+    const auto record{ [](double step)
+    {
+        Stand stand{};
+        stand.PoseFrames = step < 0.01 ? 7 : 2;
+        stand.Director.Store.SetFile(FileOf({ Marked(OrbitShot(Vec3{}, 5.0f, 2.0f, 30.0f, 70.0f, Seconds(3.0f)), 40.0) }));
+        stand.Director.Store.RequestRetake(1);
+        stand.Until(CuePhase::Running, step);
+
+        std::vector<std::pair<double, Vec3>> path{};
+        while (stand.Cue() == CuePhase::Running && path.size() < 10000)
+        {
+            const DirectorFrame frame{ stand.Frame(step) };
+            path.emplace_back(stand.Clock, frame.Eye);
+        }
+        return path;
+    } };
+
+    const auto slow{ record(1.0 / 32.0) };
+    const auto fast{ record(1.0 / 128.0) };
+    std::size_t compared{ 0 };
+    for (const auto& [clock, eye] : slow)
+    {
+        const auto same{ std::ranges::find_if(fast, [clock](const auto& each) { return each.first == clock; }) };
+        if (same == fast.end()) continue;
+
+        ExpectNear(eye, same->second, 0.0f);
+        ++compared;
+    }
+    EXPECT_GT(compared, 80u);
+    ExpectNear(slow.back().second, fast.back().second, 0.0f);
+}
+
+TEST(DirectorTests, AnOrbitWithTheRealClockTurnsOverFrozenGhostsAndItsRetakeRepeatsIt)
+{
+    Stand stand{};
+    stand.Clock = 7.0;
+    stand.Director.Store.SetFile(FileOf({ Marked(OrbitShot(Vec3{}, 5.0f, 2.0f, 0.0f, 90.0f, Seconds(3.0f)), 40.0, 0.0f, true) }));
+
+    for (int take{ 0 }; take < 2; ++take)
+    {
+        stand.Director.Store.RequestRetake(0);
+        stand.Until(CuePhase::Running);
+        ExpectNear(stand.Frame(1.0).Eye, Vec3{ 0.0f, 5.0f, 2.0f });
+        ExpectNear(stand.Frame(1.0).Eye, Vec3{ -5.0f, 0.0f, 2.0f });
+        EXPECT_EQ(stand.Clock, 40.0);
+
+        // The end is three real seconds, and the last frame is the end whatever the frame that saw it.
+        ExpectNear(stand.Frame(1.3).Eye, Vec3{ 0.0f, -5.0f, 2.0f });
+        EXPECT_EQ(stand.Cue(), CuePhase::Done);
+        ExpectNear(stand.Frame(5.0).Eye, Vec3{ 0.0f, -5.0f, 2.0f });
+    }
+
+    // Without a mark it turns with the theater paused by the user too, and holds nothing.
+    Stand plain{};
+    plain.IsPaused = true;
+    Shot shot{ OrbitShot(Vec3{}, 5.0f, 2.0f, 0.0f, 90.0f, Seconds(3.0f)) };
+    shot.Mark.IsRealClock = true;
+    plain.Director.Store.SetFile(FileOf({ shot }));
+    Play(plain.Director.Store);
+    plain.Frame(0.0);
+    ExpectNear(plain.Frame(1.0).Eye, Vec3{ 0.0f, 5.0f, 2.0f });
+    EXPECT_FALSE(plain.Hold);
+}
+
+TEST(DirectorTests, ASequenceOfMarkedShotsJumpsToEachStartAndAnUnmarkedOneGivesTheClockBack)
+{
+    Stand stand{};
+    stand.Clock = 500.0;
+    stand.Director.Store.SetFile(FileOf({ Marked(FixedShot("a", Seconds(2.0f), Vec3{ 1.0f, 0.0f, 0.0f }), 40.0), Marked(FixedShot("b", Seconds(2.0f), Vec3{ 2.0f, 0.0f, 0.0f }), 10.0),
+        FixedShot("c", Seconds(2.0f), Vec3{ 3.0f, 0.0f, 0.0f }) }));
+    Play(stand.Director.Store);
+
+    EXPECT_FLOAT_EQ(stand.Until(CuePhase::Running).Eye.X, 1.0f);
+    EXPECT_NEAR(stand.Clock, 40.0, 1e-9);
+
+    // The cut is to the second camera in its place, before its clock is there.
+    EXPECT_FLOAT_EQ(stand.Until(CuePhase::Jumping).Eye.X, 2.0f);
+    stand.Until(CuePhase::Running);
+    EXPECT_NEAR(stand.Clock, 10.0, 1e-9);
+
+    // The third one goes on from the end of the second, with the clock of the panel.
+    EXPECT_FLOAT_EQ(stand.Until(CuePhase::None).Eye.X, 3.0f);
+    EXPECT_FALSE(stand.Hold);
+    EXPECT_NEAR(stand.Clock, 12.0, 0.05);
+}
+
+TEST(DirectorTests, AShotWithAMarkEndsWithTheRunsAndAScrubBeforeItsStartCuesItAgain)
+{
+    Stand stand{};
+    stand.Length = 41.0;
+    stand.Director.Store.SetFile(FileOf({ Marked(FixedShot("a", Seconds(20.0f), Vec3{ 1.0f, 0.0f, 0.0f }), 40.0) }));
+    stand.Director.Store.RequestRetake(0);
+    stand.Until(CuePhase::Running);
+
+    stand.Clock = 5.0;
+    stand.Frame(0.01);
+    EXPECT_EQ(stand.Cue(), CuePhase::Jumping);
+    stand.Until(CuePhase::Running);
+    EXPECT_EQ(stand.Clock, 40.0);
+
+    const double running{ stand.Now };
+    stand.Until(CuePhase::Done);
+    EXPECT_NEAR(stand.Now - running, 1.0, 0.05);
+}
+
+TEST(DirectorTests, ARetakeWithoutRunsIsInRealTimeAndWithoutAMarkStartsWhereTheClockIs)
+{
+    Stand live{};
+    live.Load = 0;
+    live.Director.Store.SetFile(FileOf({ Marked(OrbitShot(Vec3{}, 5.0f, 2.0f, 0.0f, 90.0f, Seconds(2.0f)), 40.0) }));
+    live.Director.Store.RequestRetake(0);
+    live.Until(CuePhase::Running);
+    EXPECT_FALSE(live.Hold);
+    ExpectNear(live.Frame(1.0).Eye, Vec3{ 0.0f, 5.0f, 2.0f });
+    ExpectNear(live.Frame(1.5).Eye, Vec3{ -5.0f, 0.0f, 2.0f });
+    EXPECT_EQ(live.Cue(), CuePhase::Done);
+
+    Stand stand{};
+    stand.Clock = 77.0;
+    stand.IsPaused = true;
+    stand.Director.Store.SetFile(FileOf({ FixedShot("a", Seconds(2.0f), Vec3{ 1.0f, 0.0f, 0.0f }) }));
+    stand.Director.Store.RequestRetake(0);
+    stand.Until(CuePhase::Running);
+    ASSERT_TRUE(stand.Hold);
+    EXPECT_FALSE(stand.Hold->Speed);
+    EXPECT_EQ(stand.Clock, 77.0);
+}
+
+TEST(DirectorTests, ARetakePlaysAnyShotOfTheLibraryAndAStepGoesBackToTheSequence)
+{
+    Stand stand{};
+    DirectorFile file{ FileOf({ FixedShot("a", Seconds(2.0f), Vec3{ 1.0f, 0.0f, 0.0f }), FixedShot("b", Seconds(2.0f), Vec3{ 2.0f, 0.0f, 0.0f }),
+        FixedShot("off", Seconds(2.0f), Vec3{ 3.0f, 0.0f, 0.0f }) }) };
+    file.Shots[2].IsEnabled = false;
+    stand.Director.Store.SetFile(file);
+
+    stand.Director.Store.RequestRetake(3);
+    EXPECT_FLOAT_EQ(stand.Frame(0.01).Eye.X, 3.0f);
+    EXPECT_TRUE(stand.Director.Store.GetStatus().IsRetake);
+    EXPECT_FLOAT_EQ(stand.Until(CuePhase::Done).Eye.X, 3.0f);
+
+    // An arrow leaves it.
+    stand.Director.Store.RequestStep(1);
+    EXPECT_FLOAT_EQ(stand.Frame(0.01).Eye.X, 2.0f);
+    EXPECT_FALSE(stand.Director.Store.GetStatus().IsRetake);
+    EXPECT_EQ(stand.Director.Store.GetStatus().Count, 2u);
+    EXPECT_FALSE(stand.Hold);
+
+    // F8 takes the shot that plays, and deleting it stops the playback.
+    stand.Director.Store.RequestRetake(0);
+    EXPECT_FLOAT_EQ(stand.Until(CuePhase::Done).Eye.X, 2.0f);
+    stand.Director.Store.Edit([](DirectorFile& edited) { return RemoveShot(edited, 2); });
+    EXPECT_FALSE(stand.Frame(0.01).IsPlaying);
+    EXPECT_FALSE(stand.Director.Store.IsPlaying());
+
+    // Nothing to retake.
+    stand.Director.Store.SetFile(DirectorFile{});
+    stand.Director.Store.RequestRetake(0);
+    EXPECT_FALSE(stand.Frame(0.01).IsPlaying);
+}
+
+TEST(DirectorTests, ARetakeOfAPovShotWithoutBotsWaitsForOneAndTakesNoOtherShot)
+{
+    Stand stand{};
+    stand.Director.Store.SetFile(FileOf({ FixedShot("a", Seconds(2.0f), Vec3{ 1.0f, 0.0f, 0.0f }), PovShot("pov", Seconds(2.0f)) }));
+    stand.Director.Store.RequestRetake(2);
+    for (int i{ 0 }; i < 200; ++i) EXPECT_FALSE(stand.Frame(0.02).HasShot);
+    EXPECT_FALSE(stand.Hold);
+
+    stand.Roster = { Human(1), Bot(9, 1) };
+    EXPECT_EQ(stand.Until(CuePhase::Running).PovPlayer, 9u);
+}
+
+TEST(DirectorTests, RunsLoadedOrUnloadedInARetakeStartItAgainAndOneThatEndedStays)
+{
+    Stand stand{};
+    stand.Load = 0;
+    stand.Director.Store.SetFile(FileOf({ Marked(FixedShot("a", Seconds(2.0f), Vec3{ 1.0f, 0.0f, 0.0f }), 40.0) }));
+    stand.Director.Store.RequestRetake(0);
+    stand.Until(CuePhase::Running);
+
+    stand.Load = 1;
+    stand.Frame(0.01);
+    EXPECT_EQ(stand.Cue(), CuePhase::Jumping);
+    stand.Until(CuePhase::Done);
+    EXPECT_EQ(stand.Clock, 42.0);
+
+    stand.Load = 0;
+    stand.Frame(0.01);
+    EXPECT_EQ(stand.Cue(), CuePhase::Done);
+    EXPECT_FALSE(stand.Hold);
 }
 
 TEST(DirectorTests, ASecondsShotIgnoresTheRoundsAndARoundsShotCountsThem)

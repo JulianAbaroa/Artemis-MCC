@@ -17,6 +17,7 @@ namespace
 {
     using Engine::Render::DrawCapture::Type::GhostFrame;
     using DevTools::Viewer::Theater::Type::TheaterControls;
+    using DevTools::Viewer::Theater::Type::TheaterHold;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
@@ -233,8 +234,17 @@ namespace DevTools::Viewer::Theater::System
 
         TheaterControls controls{ m_TheaterStore.GetControls() };
         this->StepMeasurement(now, controls);
+        const std::optional<TheaterHold> hold{ m_TheaterStore.GetHold() };
+        if (hold) controls = ApplyHold(*hold, controls);
+
         const double length{ PlaybackLength(m_Library->Summary, controls.IsRealTime) };
-        const std::optional<double> seek{ m_TheaterStore.TakeSeekRequest() };
+        std::optional<double> seek{ m_TheaterStore.TakeSeekRequest() };
+        if (hold && hold->Serial != m_HoldSerial)
+        {
+            // The jump of the director wins over the time slider in the same frame.
+            m_HoldSerial = hold->Serial;
+            seek = hold->StartSeconds;
+        }
         if (seek)
         {
             // The ghosts made ahead are of before the seek.
@@ -249,6 +259,7 @@ namespace DevTools::Viewer::Theater::System
         TheaterClock candidate{ seek ? Blam::Runtime::Theater::System::Seek(m_Clock, *seek) : m_Clock };
         const double step{ isGameTicking && !m_IsHoldingClock ? realSeconds : 0.0 };
         candidate = WrapClock(Blam::Runtime::Theater::System::Advance(candidate, step), length, controls.IsLoop);
+        if (hold && hold->StopSeconds) candidate.Seconds = (std::min)(candidate.Seconds, *hold->StopSeconds);
 
         // The clock goes to a place of its own instead of moving on: it is held there until what it needs to play from there is in memory.
         const bool isRealTimeChanged{ m_PosedSeconds && m_IsPosedRealTime != controls.IsRealTime };
@@ -396,7 +407,8 @@ namespace DevTools::Viewer::Theater::System
         this->ShowGhosts(controls.IsShowGhosts);
 
         const std::lock_guard<std::mutex> lock{ m_FrameMutex };
-        m_PlayerClock = TheaterShownClock{ .Load = m_Loads, .Seconds = m_Clock.Seconds, .Length = length };
+        m_PlayerClock = TheaterShownClock{ .Load = m_Loads, .Seconds = m_Clock.Seconds, .Length = length, .HoldSerial = m_HoldSerial,
+            .IsWaitingForPoses = m_IsWaitingForPoses };
         m_IsGhostClock = controls.IsShowGhosts;
         // A frame of the game that came meanwhile goes first: it says whether the game still ticks.
         return m_IsMade && m_Ready.size() < k_FramesAhead && !m_Frame.IsWaiting;

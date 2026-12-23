@@ -33,6 +33,14 @@ export namespace DevTools::Viewer::Director::System
     // lag that are not negative and a known second target.
     auto IsShotValid(const Director::Type::Shot& shot) -> bool;
 
+    // return: Whether the mark can be used by a shot of the kind: a start that is not negative, a speed the theater has (0 only with the real clock) and the real
+    // clock only in an Orbit.
+    auto IsMarkValid(Director::Type::ShotKind kind, const Director::Type::ShotMark& mark) -> bool;
+
+    // return: The mark with what a shot of the kind cannot have put right: the speed inside the ones of the theater (0 stays only with the real clock, and with it
+    // a speed under the slowest goes to the nearest of the two), no negative start and no real clock out of an Orbit.
+    auto FitMark(Director::Type::ShotKind kind, const Director::Type::ShotMark& mark) -> Director::Type::ShotMark;
+
     // return: A fixed shot with the pose of the free camera (yaw and pitch in radians). The id is left for the store.
     auto MakeFixedShot(std::string name, const Common::Math::Type::Vec3& eye, float yaw, float pitch) -> Director::Type::Shot;
 

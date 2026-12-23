@@ -413,6 +413,7 @@ namespace DevTools::Workbench::Theater::System
         if (status.State != TheaterLoadState::Loaded) return;
 
         ImGui::SeparatorText("Playback");
+        if (m_TheaterStore.GetHold()) ImGui::TextDisabled("the director has the clock: these switches rule again when it stops (F7)");
 
         TheaterControls controls{ m_TheaterStore.GetControls() };
         if (ImGui::Checkbox("Pause", &controls.IsPaused)) m_TheaterStore.ChangeControls([&controls](TheaterControls& each) { each.IsPaused = controls.IsPaused; });

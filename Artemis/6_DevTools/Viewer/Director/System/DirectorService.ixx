@@ -8,6 +8,7 @@ import Common.Math.Type;
 import Common.Log.System;
 import DevTools.Viewer.Director.Type;
 import DevTools.Viewer.Director.State;
+import DevTools.Viewer.Theater.Type;
 import std;
 
 namespace
@@ -20,6 +21,9 @@ export namespace DevTools::Viewer::Director::System
     // Plays the playlist of the map (the active sequence, or the library), one shot after the other, and keeps the file of the map (VW.14, VW.16).
     // One clock for the whole director (TV4 D4a): the one of the theater while it has runs, so the length of a shot, the turn of an Orbit and the spin of a
     // Follow go with the ghosts (half speed, pause, scrub, loop), else real time. A clock that goes back before the start of the shot starts it again.
+    // A shot with a mark (ShotMark) and runs loaded has a cue: the camera in its place, the clock at the start, the poses there, k_CueStillSeconds still, and it
+    // runs with the speed and the real time of the mark. The director holds the clock for it (DirectorFrame::Hold) and never touches the switches of the panel. A
+    // retake (RequestRetake) does that with one shot, marked or not, and stays at its last frame, until another retake, a step, or a stop.
     // note: Without runs the pose of a shot only depends on the real clock (steady_clock), never on the game time, so the camera is smooth while the training
     // runs at x9. The springs of a Follow shot are always real time, because the agent it chases is the one of the match and not a ghost. Update is for the render thread at the scene point, Persist and Observe for the one at Present: they share only the store. The camera, the
     // selection and the POV request are applied by the caller from the DirectorFrame.
@@ -35,6 +39,9 @@ export namespace DevTools::Viewer::Director::System
         using DirectorInput = DevTools::Viewer::Director::Type::DirectorInput;
         using FollowAim = DevTools::Viewer::Director::Type::FollowAim;
         using RoundKey = DevTools::Viewer::Director::Type::RoundKey;
+        using CuePhase = DevTools::Viewer::Director::Type::CuePhase;
+        using Shot = DevTools::Viewer::Director::Type::Shot;
+        using TheaterHold = DevTools::Viewer::Theater::Type::TheaterHold;
         using ShotIndexList = DevTools::Viewer::Director::Type::ShotIndexList;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
 
@@ -113,6 +120,15 @@ export namespace DevTools::Viewer::Director::System
         double m_ShotStartSeconds{ 0.0 };
         std::uint64_t m_ClockLoad{ 0 };
         double m_Elapsed{ 0.0 };
+
+        // The cue of the shot that plays (CuePhase): the hold it asks for (a new serial for each jump), its start and when it stops being still. A retake has the
+        // id of its shot, 0 before one was found.
+        CuePhase m_Cue{ CuePhase::None };
+        std::uint64_t m_HoldSerial{ 0 };
+        double m_CueStart{ 0.0 };
+        std::chrono::steady_clock::time_point m_StillUntil{};
+        bool m_IsRetake{ false };
+        std::uint32_t m_RetakeId{ 0 };
         std::chrono::steady_clock::time_point m_RetryAt{};
 
         // Follow: the last pose of the camera (after the spring and the walls), the last forward of the frame that had a heading and when the pose was last
@@ -153,10 +169,33 @@ export namespace DevTools::Viewer::Director::System
         auto LocateCurrent() -> std::optional<std::size_t>;
 
         // Takes the clock of the frame: with another load, or none now, the shot that plays goes on in the new clock from the seconds it had.
-        auto TakeClock(const DirectorInput& input) -> void;
+        // return: Whether the clock is another one.
+        auto TakeClock(const DirectorInput& input) -> bool;
 
-        // return: The seconds since the shot started, in the clock of the director. Negative when the clock of the theater went back before its start.
-        auto ElapsedOf(const DirectorInput& input) const -> double;
+        // return: Whether the shot goes by real seconds: there are no runs, or it is an Orbit that asks for it.
+        auto IsOnRealClock(const Shot& shot) const -> bool;
+
+        // return: The seconds since the shot started, in its clock. 0 until its cue lets it run, the last ones in a retake that ended, and negative when the clock
+        // of the theater went back before its start.
+        auto ElapsedOf(const Shot& shot, const DirectorInput& input) const -> double;
+
+        // Starts the cue of the shot that begins, or none when it needs none.
+        auto StartCue(const Shot& shot, const DirectorInput& input) -> void;
+
+        // Moves the clock to the start of the cue again.
+        auto JumpToStart() -> void;
+
+        // Moves the cue on: the clock arrived, the still second passed.
+        auto StepCue(const DirectorInput& input) -> void;
+
+        // return: Whether the clock of the theater has no more for a shot that ends by seconds: its end is the end of the runs, or of the retake.
+        auto IsClockOver(const Shot& shot, const DirectorInput& input) const -> bool;
+
+        // return: What the cue asks of the clock of the theater, none without a cue or without runs.
+        auto MakeHold(const Shot& shot) const -> std::optional<TheaterHold>;
+
+        // Leaves the retake and the cue.
+        auto ClearCue() -> void;
 
         // Starts the first shot that can be played, looking at the playlist position first and then going by direction. Without one it holds and tries
         // again later.
@@ -164,6 +203,10 @@ export namespace DevTools::Viewer::Director::System
 
         // Starts playing from the first shot. return: False when the playlist is empty and the start is not for a new match.
         auto Start(const DirectorInput& input, const std::optional<RoundKey>& round, bool isForNewMatch) -> bool;
+
+        // Stops the playback by itself: there is nothing to play.
+        // return: The empty frame.
+        auto EndPlayback() -> DirectorFrame;
 
         // return: The frame of a shot that is playing, or the frame of a wait when there is none.
         auto Publish(const DirectorInput& input) -> DirectorFrame;

@@ -236,6 +236,24 @@ export namespace DevTools::Viewer::Theater::Type
         bool IsWaitingForGame{ false };
     };
 
+    // What the director asks of the player while it holds the clock for a shot with a mark or a retake (TV4 D4a). It goes over the switches of the panel without
+    // changing them, so they are as the user left them when the director lets go. The loop is always off.
+    struct TheaterHold
+    {
+        // A new one moves the clock to StartSeconds, once.
+        std::uint64_t Serial{ 0 };
+        double StartSeconds{ 0.0 };
+        // The clock never goes past it.
+        std::optional<double> StopSeconds{};
+        // The speed (0 keeps the ghosts frozen) and whether the runs are in real time. None leaves the switches of the panel, the pause too.
+        std::optional<float> Speed{};
+        std::optional<bool> IsRealTime{};
+        // The clock stays where it is, whatever the speed.
+        bool IsStill{ false };
+
+        friend auto operator==(const TheaterHold&, const TheaterHold&) -> bool = default;
+    };
+
     // The clock of the ghosts on screen, for whoever moves with them (the director).
     // note: TheaterPlayback::Seconds is the clock of the player, up to k_FramesAhead frames ahead of what is seen.
     struct TheaterShownClock
@@ -245,6 +263,9 @@ export namespace DevTools::Viewer::Theater::Type
         // The seconds of the ghosts the next frame of the game shows: the next ones made, else the ones shown now. With the ghosts hidden, the clock of the player.
         double Seconds{ 0.0 };
         double Length{ 0.0 };
+        // The last TheaterHold::Serial the clock was moved for, and whether the poses of the place it went to are not all in memory yet.
+        std::uint64_t HoldSerial{ 0 };
+        bool IsWaitingForPoses{ false };
     };
 
     // What the render thread leaves to the thread of the player: the last frame of the game and how many came since the player took one.

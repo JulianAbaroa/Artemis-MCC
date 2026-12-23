@@ -6,6 +6,7 @@ import std;
 namespace
 {
     using DevTools::Viewer::Theater::Type::TheaterControls;
+    using DevTools::Viewer::Theater::Type::TheaterHold;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterMeasurement;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
@@ -96,6 +97,18 @@ namespace DevTools::Viewer::Theater::State
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
         return m_Controls;
+    }
+
+    auto TheaterStore::SetHold(const std::optional<TheaterHold>& hold) -> void
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        m_Hold = hold;
+    }
+
+    auto TheaterStore::GetHold() const -> std::optional<TheaterHold>
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        return m_Hold;
     }
 
     auto TheaterStore::PublishStatus(TheaterStatus status) -> void
