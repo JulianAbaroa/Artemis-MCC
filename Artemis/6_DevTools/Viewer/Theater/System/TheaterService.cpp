@@ -3,6 +3,7 @@ import :Library;
 import :Pool;
 import :Windows;
 
+import Common.Engine.Type;
 import Common.Log.System;
 import Services.Settings.State;
 import Services.Telemetry.State;
@@ -31,6 +32,7 @@ namespace
     using Blam::Runtime::Theater::Type::Run::RunInstant;
     using Blam::Runtime::Theater::Type::Run::RunPhase;
 
+    using Common::Engine::Type::k_TicksPerSecond;
     using Engine::Render::DrawCapture::Type::k_MaxGhosts;
     using DevTools::Viewer::Theater::Type::k_AdoptBudget;
     using DevTools::Viewer::Theater::Type::k_FramesAhead;
@@ -39,6 +41,8 @@ namespace
     using DevTools::Viewer::Theater::Type::k_PlanStepSeconds;
     using DevTools::Viewer::Theater::Type::k_ReadAheadSeconds;
     using DevTools::Viewer::Theater::Type::k_SmoothFrames;
+    using DevTools::Viewer::Theater::Type::k_StartMarginSeconds;
+    using DevTools::Viewer::Theater::Type::k_StartMarginWait;
     using DevTools::Viewer::Theater::Type::k_MaxSpeed;
     using DevTools::Viewer::Theater::Type::k_MinSpeed;
     using DevTools::Viewer::Theater::Type::k_PosesFolderName;
@@ -232,6 +236,12 @@ namespace DevTools::Viewer::Theater::System
         const double step{ isGameTicking && !m_IsHoldingClock ? realSeconds : 0.0 };
         candidate = WrapClock(Blam::Runtime::Theater::System::Advance(candidate, step), length, controls.IsLoop);
 
+        // The clock goes to a place of its own instead of moving on: it is held there until what it needs to play from there is in memory.
+        const bool isRealTimeChanged{ m_PosedSeconds && m_IsPosedRealTime != controls.IsRealTime };
+        const bool isJump{ seek || !m_PosedSeconds || candidate.Seconds < m_Clock.Seconds || isRealTimeChanged };
+        if (isJump && (seek || !m_IsHoldingClock)) m_MarginSince.reset();
+        if (isJump) m_IsHoldingClock = true;
+
         const auto& runs{ m_Library->Summary.Runs };
         const std::size_t runCount{ m_Library->Runs.size() };
 
@@ -239,22 +249,35 @@ namespace DevTools::Viewer::Theater::System
         // read ahead is asked for as one it cannot play without).
         const bool isFar{ !m_PlannedSeconds || std::abs(candidate.Seconds - *m_PlannedSeconds) >= k_PlanStepSeconds || seek.has_value() };
         const bool isWaitDue{ m_IsWaitingForPoses && now - m_PlannedAt >= std::chrono::duration<double>(k_PlanStepSeconds) };
-        if (m_IsPlanDue || isFar || isWaitDue || m_IsPosedRealTime != controls.IsRealTime)
+        if (m_IsPlanDue || isFar || m_Windows.IsPlanStale() || isWaitDue || m_IsPlannedRealTime != controls.IsRealTime || m_IsPlannedLoop != controls.IsLoop)
         {
-            m_PlanSeconds.assign(runCount, std::nullopt);
-            for (std::size_t i{ 0 }; i < runCount; ++i)
-            {
-                const double start{ i < runs.size() ? runs[i].StartSeconds : 0.0 };
-                const double runLength{ i < runs.size() ? runs[i].Seconds : 0.0 };
-                const std::optional<double> seconds{ RunSecondsAt(candidate.Seconds, start, controls.IsRealTime) };
-                if (seconds) m_PlanSeconds[i] = *seconds <= runLength ? seconds : std::nullopt;
-                else if (start - candidate.Seconds < (std::max)(k_LookaheadSeconds, k_ReadAheadSeconds * m_Clock.Speed)) m_PlanSeconds[i] = 0.0;
-            }
+            const double lead{ k_ReadAheadSeconds * m_Clock.Speed };
+            const auto place{ [&](double clock, std::vector<std::optional<double>>& places)
+                {
+                    places.assign(runCount, std::nullopt);
+                    for (std::size_t i{ 0 }; i < runCount; ++i)
+                    {
+                        const double start{ i < runs.size() ? runs[i].StartSeconds : 0.0 };
+                        const double runLength{ i < runs.size() ? runs[i].Seconds : 0.0 };
+                        const std::optional<double> seconds{ RunSecondsAt(clock, start, controls.IsRealTime) };
+                        // A tick more than its time: at the very end the clock may round past it while InstantAt still asks for its last pose.
+                        if (seconds) places[i] = *seconds <= runLength + (1.0 / static_cast<double>(k_TicksPerSecond)) ? seconds : std::nullopt;
+                        else if (start - clock < (std::max)(k_LookaheadSeconds, lead)) places[i] = clock - start;
+                    }
+                } };
+            place(candidate.Seconds, m_PlanSeconds);
 
-            const PlayDirection direction{ candidate.Seconds < m_Clock.Seconds ? PlayDirection::Backward : PlayDirection::Forward };
-            m_Windows.Plan(m_PlanSeconds, direction, k_ReadAheadSeconds * m_Clock.Speed);
+            // Near the end of the loop the start is read ahead, so the clock does not wait there.
+            const double left{ (std::max)(length - candidate.Seconds, 0.0) };
+            m_LoopSeconds.clear();
+            if (controls.IsLoop && left <= lead) place(0.0, m_LoopSeconds);
+
+            // Wherever a seek or the end of the loop put the clock, from there it plays forward.
+            m_Windows.Plan(m_PlanSeconds, PlayDirection::Forward, lead, m_LoopSeconds, left);
             m_PlannedSeconds = candidate.Seconds;
             m_PlannedAt = now;
+            m_IsPlannedRealTime = controls.IsRealTime;
+            m_IsPlannedLoop = controls.IsLoop;
             m_IsPlanDue = false;
         }
         m_Windows.Adopt(k_AdoptBudget);
@@ -292,15 +315,20 @@ namespace DevTools::Viewer::Theater::System
             const bool isPending{ std::ranges::any_of(m_Instants, [](const RunInstant& instant) { return instant.Phase == RunPhase::Pending; }) };
             // What a run waits for from now on is asked first at the next frame, not at the next plan.
             if (isPending && !m_IsWaitingForPoses) m_IsPlanDue = true;
-            m_IsWaitingForPoses = isPending;
-            if (isPending)
+
+            // A clock that is about to run after a jump waits a little more for the blocks right after. One that stays still shows the place at once.
+            bool isMarginDue{ false };
+            if (!isPending && m_IsHoldingClock && isGameTicking && !controls.IsPaused)
             {
-                // The poses are not whole: nothing new is shown and the clock waits. After a seek, or with no poses yet, it waits where it was put.
-                if (seek || !m_PosedSeconds)
-                {
-                    m_Clock = candidate;
-                    m_IsHoldingClock = true;
-                }
+                if (!m_MarginSince) m_MarginSince = now;
+                isMarginDue = now - *m_MarginSince < k_StartMarginWait && !m_Windows.HasAhead(k_StartMarginSeconds * m_Clock.Speed);
+            }
+
+            m_IsWaitingForPoses = isPending || isMarginDue;
+            if (m_IsWaitingForPoses)
+            {
+                // Nothing new is shown and the clock waits: where a jump put it, or where the last whole poses were.
+                if (m_IsHoldingClock) m_Clock = candidate;
             }
             else
             {
@@ -311,6 +339,9 @@ namespace DevTools::Viewer::Theater::System
                 isMade = true;
             }
         }
+
+        // Only a wait the user sees is worth more of the machine.
+        m_Windows.SetRush(m_IsHoldingClock && m_IsWaitingForPoses && controls.IsShowGhosts);
 
         // The ghosts are made right here, while the instants of this frame are good.
         if (controls.IsShowGhosts && isMade)
@@ -335,7 +366,7 @@ namespace DevTools::Viewer::Theater::System
         playback.Seconds = m_Clock.Seconds;
         playback.Length = length;
         playback.IsWaitingForGame = !isGameTicking;
-        playback.PoseBytes = m_Windows.Bytes();
+        playback.PoseBytes = m_Windows.HeldBytes();
         playback.BlocksWanted = stats.QueuedRequired + stats.QueuedPrefetch + stats.InFlight;
         playback.BlocksPerSecond = m_BlocksPerSecond;
         playback.Ghosts = controls.IsShowGhosts ? m_MadeGhosts : 0;
@@ -525,8 +556,10 @@ namespace DevTools::Viewer::Theater::System
             summary.TrainingName, summary.IndexLines, summary.PoseFiles, summary.WithoutPoses, summary.OtherMapVariant);
 
         m_TheaterStore.PublishStatus(TheaterStatus{ .State = TheaterLoadState::Loaded, .Summary = summary });
-        m_Library = std::make_shared<const TheaterLibrary>(std::move(*loaded));
-        m_Windows.Begin(m_Library);
+        // The runs are there only once their windows are.
+        auto library{ std::make_shared<const TheaterLibrary>(std::move(*loaded)) };
+        m_Windows.Begin(library);
+        m_Library = std::move(library);
         m_Clock = {};
         m_PosedSeconds.reset();
         m_PlannedSeconds.reset();

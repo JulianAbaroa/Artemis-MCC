@@ -649,6 +649,12 @@
     <ClCompile Include="Theater\System\TheaterLibrary.ixx">
       <Filter>Theater\System</Filter>
     </ClCompile>
+    <ClCompile Include="Theater\System\TheaterBin.cpp">
+      <Filter>Theater\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\System\TheaterBin.ixx">
+      <Filter>Theater\System</Filter>
+    </ClCompile>
     <ClCompile Include="Theater\System\TheaterPool.cpp">
       <Filter>Theater\System</Filter>
     </ClCompile>

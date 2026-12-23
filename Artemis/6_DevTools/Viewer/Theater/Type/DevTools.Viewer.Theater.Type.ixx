@@ -6,6 +6,7 @@ import std;
 
 namespace
 {
+    using Blam::Layout::Pose::Type::PoseBlock;
     using Blam::Layout::Pose::Type::PoseReaderState;
     using Blam::Runtime::Theater::Type::Run::RunBlock;
     using Blam::Runtime::Theater::Type::Run::RunLocation;
@@ -41,6 +42,11 @@ export namespace DevTools::Viewer::Theater::Type
 
     // How long before the clock reaches the end of its block, in seconds of real time, a run reads the next one (at x1 the middle of the block is earlier).
     inline constexpr double k_ReadAheadSeconds{ 3.0 };
+
+    // After a jump of the clock (the first poses, a seek, the loop, real time on or off) it starts when the blocks of this much real time from there are in memory
+    // too, so it waits once and does not stop again right away. Those blocks are waited for at most k_StartMarginWait once the ones of the place are there.
+    inline constexpr double k_StartMarginSeconds{ 0.25 };
+    inline constexpr std::chrono::milliseconds k_StartMarginWait{ 500 };
 
     // The threads that pose the runs and make the ghosts, the thread of the player counted (TheaterPool). Measured in TL2 with the runs of a night: 4 threads take
     // 9.7 to 10.7 ms where one takes 37 to 39.
@@ -221,7 +227,7 @@ export namespace DevTools::Viewer::Theater::Type
         std::size_t MeasurementSteps{ 0 };
         MeasurementPhase StepPhase{ MeasurementPhase::Settling };
 
-        // The poses in memory (the windows of the runs), the blocks waiting to be decoded or being decoded, and the blocks decoded each second lately.
+        // The poses in memory (the windows of the runs, what is on its way to them and what waits to be freed), the blocks waiting to be decoded or being decoded, and the blocks decoded each second lately.
         std::uint64_t PoseBytes{ 0 };
         std::uint32_t BlocksWanted{ 0 };
         float BlocksPerSecond{ 0.0f };
@@ -302,17 +308,61 @@ export namespace DevTools::Viewer::Theater::Type
         Required
     };
 
+    // A run that waits for a block, and in how many seconds of the clock it cannot play without it.
+    struct WindowWait
+    {
+        std::size_t Run{ 0 };
+        double Due{ 0.0 };
+        // It cannot play without it now.
+        bool IsRequired{ false };
+    };
+
     // What the store of the windows knows of a block some run wants.
     struct WindowEntry
     {
         // The runs that wait for the block and no worker took it for yet.
-        std::vector<std::size_t> Runs{};
+        std::vector<WindowWait> Runs{};
+        // Its place in the queue of the blocks read ahead: the soonest any of those runs needs it.
+        double Due{ 0.0 };
         // The runs a worker is decoding the block for.
         std::vector<std::size_t> InFlightRuns{};
         WindowQueue Queue{ WindowQueue::None };
-        // A run that waits needs it now (Queue says so when queued, this survives while a worker holds it).
+        // Some of the runs that wait cannot play without it.
         bool IsRequired{ false };
         bool IsInFlight{ false };
+    };
+
+    // What a run asks of the store after a Plan.
+    struct WindowWish
+    {
+        std::size_t Run{ 0 };
+        std::vector<RunBlock> Required{};
+        std::vector<RunBlock> Prefetch{};
+        std::vector<double> Dues{};
+    };
+
+    // A block with its place in the list of the bin, so letting it go asks for no memory.
+    struct HeldPoses
+    {
+        PoseBlock Poses{};
+        std::uint64_t Bytes{ 0 };
+        HeldPoses* Next{ nullptr };
+    };
+
+    // What the bin, its thread and every block share, so the thread may let the last share of a block go.
+    struct BinState
+    {
+        std::atomic<std::uint64_t> Bytes{ 0 };
+        std::mutex Mutex{};
+        std::condition_variable_any Wake{};
+        std::condition_variable_any Freed{};
+        // The blocks and the shares to free, and how many are not freed yet (the ones being freed count).
+        HeldPoses* First{ nullptr };
+        std::vector<std::shared_ptr<const void>> Shares{};
+        std::uint64_t ShareBytes{ 0 };
+        std::size_t Waiting{ 0 };
+        // The thread takes what is left. Without it, whoever lets a block go frees it.
+        bool IsOpen{ false };
     };
 
     // What the store of the windows holds, for the panel.

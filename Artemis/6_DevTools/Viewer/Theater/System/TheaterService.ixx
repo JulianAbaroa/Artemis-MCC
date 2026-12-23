@@ -1,6 +1,7 @@
 export module DevTools.Viewer.Theater.System;
 
 export import :Library;
+export import :Bin;
 export import :Pool;
 export import :Windows;
 
@@ -57,10 +58,11 @@ export namespace DevTools::Viewer::Theater::System
         // param settingsStore: Gives the Artemis folder of LOCALAPPDATA, whose Poses folder is the one of the recorder.
         // param telemetryStore: Gives the count of the ticks of the game, which tells whether the game runs.
         // param windowStore: The work of the workers that decode the blocks of poses of the runs (TL1).
+        // param workers: How many of them there are. With none, whoever has the store does the work (the tests).
         TheaterService(Log& log, const SettingsStore& settingsStore, const TelemetryStore& telemetryStore, TheaterStore& theaterStore,
-            TheaterWindowStore& windowStore, GhostFrameStore& ghostFrameStore) :
+            TheaterWindowStore& windowStore, GhostFrameStore& ghostFrameStore, std::size_t workers = WorkerCount()) :
             m_Log(log), m_SettingsStore(settingsStore), m_TelemetryStore(telemetryStore), m_TheaterStore(theaterStore), m_GhostFrameStore(ghostFrameStore),
-            m_Windows(windowStore, WorkerCount()) {}
+            m_Windows(windowStore, workers, PoseBudgetBytes(), workers == 0 ? 0 : HelperCount()) {}
         ~TheaterService() = default;
 
         TheaterService(const TheaterService&) = delete;
@@ -134,14 +136,21 @@ export namespace DevTools::Viewer::Theater::System
         bool m_IsDiscardPending{ false };
 
         // The clock waits for poses (TL1): some run inside its time has not got the blocks of the clock in memory yet. The clock then stays where the last poses that
-        // were whole were made, or, at a seek or the first poses of a load, where it was put (IsHoldingClock) until every window holds its blocks.
+        // were whole were made, or, after a jump (the first poses of a load, a seek, the loop, real time on or off), where it was put (IsHoldingClock) until every
+        // window holds its blocks and those right after.
         bool m_IsWaitingForPoses{ false };
         bool m_IsHoldingClock{ false };
+        // Since when a held clock has the poses of its place and waits only for the blocks right after (k_StartMarginWait).
+        std::optional<std::chrono::steady_clock::time_point> m_MarginSince{};
         // Where the blocks each run needs were last worked out, and when. The first poses of a load and a seek work them out at once.
         std::optional<double> m_PlannedSeconds{};
         std::chrono::steady_clock::time_point m_PlannedAt{};
+        bool m_IsPlannedRealTime{ true };
+        bool m_IsPlannedLoop{ true };
         bool m_IsPlanDue{ true };
         std::vector<std::optional<double>> m_PlanSeconds{};
+        // By run, its seconds at the start of the loop. Empty: the clock is not near the end, or it does not loop.
+        std::vector<std::optional<double>> m_LoopSeconds{};
         // The blocks decoded when the rate was last taken, and the rate (blocks per second) the panel shows.
         std::uint64_t m_RateDecoded{ 0 };
         std::chrono::steady_clock::time_point m_RateAt{};
