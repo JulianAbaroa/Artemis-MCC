@@ -315,6 +315,9 @@
     <ClCompile Include="Viewer\TrackReaderTests.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="Viewer\GhostFollowTests.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\Type\DevTools.Viewer.Director.Type.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>
@@ -342,7 +345,13 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorShots.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorGhosts.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorTracks.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorGhosts.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorTracks.cpp">

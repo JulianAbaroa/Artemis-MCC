@@ -11,6 +11,7 @@ namespace
     using Common::Engine::Type::k_NoHandle;
     using Common::Math::Type::Vec3;
     using DevTools::Viewer::Roster::Type::RosterEntry;
+    using DevTools::Viewer::Theater::Type::TheaterControls;
     using DevTools::Viewer::Theater::Type::TheaterHold;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterShownClock;
@@ -224,6 +225,40 @@ export namespace DevTools::Viewer::Director::Type
         friend auto operator==(const ShotMark&, const ShotMark&) -> bool = default;
     };
 
+    // Which run a Follow shot takes with runs loaded (TV4 D2). New values go at the end.
+    enum class GhostPick : std::uint8_t
+    {
+        // The next one after the last that a shot in turn followed, of the ones that play when the shot starts.
+        Turn,
+        // The highest return.
+        Best,
+        // The first one of the training that captured.
+        First,
+        // Always the same one for a seed.
+        Random
+    };
+
+    // Who a Follow shot follows with runs loaded, apart from what it frames of it (FollowRole). It is chosen when the shot starts and does not change in it. Without
+    // runs it is not used: the shot follows the next bot.
+    struct GhostChoice
+    {
+        GhostPick Pick{ GhostPick::Turn };
+        // Only of Random.
+        std::uint32_t Seed{ 0 };
+        // Only the runs of these updates are looked at, of the ones that are loaded and shown.
+        UpdateRange Updates{};
+
+        friend auto operator==(const GhostChoice&, const GhostChoice&) -> bool = default;
+    };
+
+    // What the theater shows when a shot starts: the runs a GhostChoice may take.
+    struct GhostScope
+    {
+        double Seconds{ 0.0 };
+        bool IsRealTime{ true };
+        UpdateRange Updates{};
+    };
+
     // Where a shot with a mark, or a retake, is. The camera is in place from the first one.
     enum class CuePhase : std::uint8_t
     {
@@ -281,6 +316,9 @@ export namespace DevTools::Viewer::Director::Type
         float FollowFrameLagSeconds{ k_DefaultFollowFrameLagSeconds };
         FollowRole FollowSubjectRole{ FollowRole::Agent };
         std::optional<FollowRole> FollowSecond{};
+
+        // Follow: the run it takes with runs loaded.
+        GhostChoice Ghost{};
     };
 
     // The shots of one map, in library order.
@@ -500,7 +538,20 @@ export namespace DevTools::Viewer::Director::Type
         Failed
     };
 
-    // A track the director wants. Run is its place in the runs that are loaded, none when it is not there.
+    // Who asks for tracks. Each one has its own list, and a track is kept while it is in any of them.
+    enum class TrackUser : std::uint8_t
+    {
+        Director,
+        // For whoever draws the path of the ghosts. Nobody asks as it yet.
+        Paths
+    };
+
+    inline constexpr std::size_t k_TrackUsers{ 2 };
+
+    // The tracks the director asks for: the ghost it follows and the ones of the next shots, so they are read before their cut.
+    inline constexpr std::size_t k_TracksAhead{ 4 };
+
+    // A track somebody wants. Run is its place in the runs that are loaded, none when it is not there.
     struct TrackEntry
     {
         SubjectKey Key{};
@@ -525,7 +576,7 @@ export namespace DevTools::Viewer::Director::Type
         std::string Reason{};
     };
 
-    // The wanted tracks, for the panel: how many there are, are read, wait for the map of their run to be loaded and cannot be read (the first Reason), and what
+    // The tracks somebody wants, for the panel: how many there are, are read, wait for the map of their run to be loaded and cannot be read (the first Reason), and what
     // the last read took. The rest are being read.
     struct TrackStatus
     {
@@ -603,6 +654,10 @@ export namespace DevTools::Viewer::Director::Type
         // The clock of the theater (TV4 D4a). With runs loaded it is the clock of the director, without them (Load 0) Now is.
         TheaterShownClock Theater{};
 
+        // The runs of that clock, null when there are none or they are not here yet, and the switches of the panel, without the hold of the director.
+        std::shared_ptr<const TheaterLibrary> Runs{};
+        TheaterControls Panel{};
+
         // Whether there is a Tick, so the roster is known. Without it no POV shot starts and none ends.
         bool HasRoster{ false };
         std::span<const RosterEntry> Roster{};
@@ -652,6 +707,30 @@ export namespace DevTools::Viewer::Director::Type
         SubjectKey Followed{};
     };
 
+    // What the camera has of the ghost it follows.
+    enum class GhostPhase : std::uint8_t
+    {
+        // Its track is being read, or waits for its map.
+        Reading,
+        Unreadable,
+        NotStarted,
+        Ended,
+        // Dead, or in a hole of the recording.
+        NoBody,
+        Playing
+    };
+
+    // The ghost a Follow shot follows, for the panel and the telemetry.
+    struct GhostStatus
+    {
+        std::uint64_t Episode{ 0 };
+        std::uint64_t Update{ 0 };
+        float Return{ 0.0f };
+        GhostPhase Phase{ GhostPhase::Reading };
+        // The shot frames a flag or a stand and the recording does not say which ones are of this ghost, so the camera does not go to any (DA0546).
+        bool IsFlagUnknown{ false };
+    };
+
     // Where playback is, for the panel and the telemetry. Index and Count are positions in the playlist (the sequence without the shots that are off).
     struct DirectorStatus
     {
@@ -677,6 +756,9 @@ export namespace DevTools::Viewer::Director::Type
         std::string SequenceName{};
         std::uint32_t PovPlayer{ k_NoHandle };
         SubjectKey Followed{};
+
+        // The ghost of the Follow shot that plays, also while the camera waits for it.
+        std::optional<GhostStatus> Ghost{};
     };
 
     // The file of the map: the key, the path (empty without the Artemis folder) and what the last load or save said.

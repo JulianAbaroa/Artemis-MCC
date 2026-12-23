@@ -1,6 +1,7 @@
 module DevTools.Viewer.Director.System;
 import :Library;
 import :Shots;
+import :Ghosts;
 
 import Common.Math.Type;
 import DevTools.Viewer.Director.Type;
@@ -11,6 +12,8 @@ namespace
 {
     using DevTools::Viewer::Director::System::FollowFrameName;
     using DevTools::Viewer::Director::System::FollowRoleName;
+    using DevTools::Viewer::Director::System::GhostPickName;
+    using DevTools::Viewer::Director::System::IsGhostChoiceValid;
     using DevTools::Viewer::Director::System::IsMarkValid;
     using DevTools::Viewer::Director::System::IsShotEndValid;
     using DevTools::Viewer::Director::System::IsShotValid;
@@ -18,6 +21,8 @@ namespace
     using DevTools::Viewer::Director::Type::DirectorFile;
     using DevTools::Viewer::Director::Type::FollowFrame;
     using DevTools::Viewer::Director::Type::FollowRole;
+    using DevTools::Viewer::Director::Type::GhostChoice;
+    using DevTools::Viewer::Director::Type::GhostPick;
     using DevTools::Viewer::Director::Type::ImportCount;
     using DevTools::Viewer::Director::Type::ParsedDirector;
     using DevTools::Viewer::Director::Type::Sequence;
@@ -47,7 +52,7 @@ namespace
         "#   shot|<id>|orbit|<name>|<on|off>|<end>|<cx> <cy> <cz>|<radius> <height> <start degrees> <degrees per second>\n"
         "#   shot|<id>|pov|<name>|<on|off>|<end>\n"
         "#   shot|<id>|follow|<name>|<on|off>|<end>|<distance> <height> <side> <lag seconds>|<none|enemy_flag|own_flag|own_stand|enemy_stand>\n"
-        "#   ghost|<id>|turn|<start in the clock of the theater, seconds or ->|<speed>|<together|realtime>|<theater|real>[|<first update>-<last update>, 0 for no limit]\n"
+        "#   ghost|<id>|<turn|best|first|random <seed>>[ <first update>-<last update>]|<start in the clock of the theater, seconds or ->|<speed>|<together|realtime>|<theater|real>[|<first update>-<last update>, 0 for no limit]\n"
         "#   sequence|<name>|<id> <id> ...\n"
         "#   active|<name>\n" };
 
@@ -334,38 +339,88 @@ namespace
         return IsShotValid(shot) ? std::optional<Shot>{ shot } : std::nullopt;
     }
 
-    // A mark read before every shot is known.
+    // return: The range of the text ("0-300"), or nothing when it is not one.
+    auto ParseUpdates(std::string_view text) -> std::optional<UpdateRange>
+    {
+        const std::string_view range{ Trim(text) };
+        const std::size_t dash{ range.find('-') };
+        if (dash == std::string_view::npos) return std::nullopt;
+
+        const std::optional<std::uint32_t> first{ ParseUnsigned(range.substr(0, dash)) };
+        const std::optional<std::uint32_t> last{ ParseUnsigned(range.substr(dash + 1)) };
+        if (!first || !last) return std::nullopt;
+
+        return UpdateRange{ .First = *first, .Last = *last };
+    }
+
+    // return: The run a Follow shot takes ("turn", "best 0-300", "random 7 0-300"), or nothing when it does not parse.
+    auto ParseGhostChoice(std::string_view text) -> std::optional<GhostChoice>
+    {
+        const std::vector<std::string_view> words{ Words(text) };
+        if (words.empty()) return std::nullopt;
+
+        constexpr std::array k_Picks{ GhostPick::Turn, GhostPick::Best, GhostPick::First, GhostPick::Random };
+        const auto pick{ std::ranges::find(k_Picks, Lower(words[0]), [](GhostPick each) { return GhostPickName(each); }) };
+        if (pick == k_Picks.end()) return std::nullopt;
+
+        GhostChoice choice{ .Pick = *pick };
+        std::size_t next{ 1 };
+        if (choice.Pick == GhostPick::Random)
+        {
+            const std::optional<std::uint32_t> seed{ next < words.size() ? ParseUnsigned(words[next]) : std::nullopt };
+            if (!seed) return std::nullopt;
+
+            choice.Seed = *seed;
+            ++next;
+        }
+        if (next < words.size())
+        {
+            const std::optional<UpdateRange> updates{ ParseUpdates(words[next]) };
+            if (!updates) return std::nullopt;
+
+            choice.Updates = *updates;
+            ++next;
+        }
+
+        return next == words.size() ? std::optional<GhostChoice>{ choice } : std::nullopt;
+    }
+
+    // return: The text of a choice as ParseGhostChoice reads it.
+    auto FormatGhostChoice(const GhostChoice& choice) -> std::string
+    {
+        std::string text{ GhostPickName(choice.Pick) };
+        if (choice.Pick == GhostPick::Random) text += std::format(" {}", choice.Seed);
+        if (choice.Updates != UpdateRange{}) text += std::format(" {}-{}", choice.Updates.First, choice.Updates.Last);
+        return text;
+    }
+
+    // What a line of the theater says of its shot, read before every shot is known.
     struct RawMark
     {
         std::uint32_t Id{ 0 };
         ShotMark Mark{};
+        GhostChoice Ghost{};
     };
 
-    // return: The mark of a line, or nothing when it does not parse. The third field is who a Follow shot takes: only the next agent in turn is known.
+    // return: The mark of a line and who its shot follows, or nothing when it does not parse.
     auto ParseMarkLine(std::span<const std::string_view> fields) -> std::optional<RawMark>
     {
-        // ghost|<id>|turn|<start|->|<speed>|<together|realtime>|<theater|real>[|<first>-<last>]
-        if ((fields.size() != 7 && fields.size() != 8) || Lower(Trim(fields[2])) != "turn") return std::nullopt;
+        // ghost|<id>|<who>|<start|->|<speed>|<together|realtime>|<theater|real>[|<first>-<last>]
+        if (fields.size() != 7 && fields.size() != 8) return std::nullopt;
 
         const std::optional<std::uint32_t> id{ ParseUnsigned(fields[1]) };
+        const std::optional<GhostChoice> ghost{ ParseGhostChoice(fields[2]) };
         const std::string_view start{ Trim(fields[3]) };
         const std::string runs{ Lower(Trim(fields[5])) };
         const std::string clock{ Lower(Trim(fields[6])) };
         std::array<float, 1> speed{};
-        if (!id || !ParseNumbers(fields[4], speed) || (runs != "together" && runs != "realtime") || (clock != "theater" && clock != "real")) return std::nullopt;
+        if (!id || !ghost || !ParseNumbers(fields[4], speed) || (runs != "together" && runs != "realtime") || (clock != "theater" && clock != "real")) return std::nullopt;
 
-        RawMark raw{ .Id = *id, .Mark = ShotMark{ .Speed = speed[0], .IsRealTime = runs == "realtime", .IsRealClock = clock == "real" } };
+        RawMark raw{ .Id = *id, .Mark = ShotMark{ .Speed = speed[0], .IsRealTime = runs == "realtime", .IsRealClock = clock == "real" }, .Ghost = *ghost };
         if (fields.size() == 8)
         {
-            const std::string_view range{ Trim(fields[7]) };
-            const std::size_t dash{ range.find('-') };
-            if (dash == std::string_view::npos) return std::nullopt;
-
-            const std::optional<std::uint32_t> first{ ParseUnsigned(range.substr(0, dash)) };
-            const std::optional<std::uint32_t> last{ ParseUnsigned(range.substr(dash + 1)) };
-            if (!first || !last) return std::nullopt;
-
-            raw.Mark.Updates = UpdateRange{ .First = *first, .Last = *last };
+            raw.Mark.Updates = ParseUpdates(fields[7]);
+            if (!raw.Mark.Updates) return std::nullopt;
         }
         if (start == "-") return raw;
 
@@ -378,14 +433,14 @@ namespace
         return raw;
     }
 
-    // return: The line of the mark of a shot as ParseMarkLine reads it, empty for the one every shot has.
+    // return: The line of the mark of a shot and who it follows as ParseMarkLine reads it, empty for the ones every shot has.
     auto FormatMark(const Shot& shot) -> std::string
     {
         const ShotMark& mark{ shot.Mark };
-        if (mark == ShotMark{}) return {};
+        if (mark == ShotMark{} && shot.Ghost == GhostChoice{}) return {};
 
         // note: The start and the speed are written with every digit they need, so the shot starts at the same instant after a load.
-        return std::format("ghost|{}|turn|{}|{}|{}|{}{}\n", shot.Id, mark.StartSeconds ? std::format("{}", *mark.StartSeconds) : "-", mark.Speed,
+        return std::format("ghost|{}|{}|{}|{}|{}|{}{}\n", shot.Id, FormatGhostChoice(shot.Ghost), mark.StartSeconds ? std::format("{}", *mark.StartSeconds) : "-", mark.Speed,
             mark.IsRealTime ? "realtime" : "together", mark.IsRealClock ? "real" : "theater",
             mark.Updates ? std::format("|{}-{}", mark.Updates->First, mark.Updates->Last) : "");
     }
@@ -456,6 +511,7 @@ namespace
         shot.Id = 1;
         shot.IsEnabled = true;
         shot.Mark = ShotMark{};
+        shot.Ghost = GhostChoice{};
         DirectorFile file{};
         file.Shots.push_back(std::move(shot));
         return DevTools::Viewer::Director::System::FormatDirectorFile(file);
@@ -512,6 +568,7 @@ namespace
                 copy.Id = own.Id;
                 copy.IsEnabled = own.IsEnabled;
                 if (!copy.Mark.StartSeconds) copy.Mark = own.Mark;
+                if (copy.Ghost == GhostChoice{}) copy.Ghost = own.Ghost;
                 own = std::move(copy);
                 places.emplace(shot.Id, own.Id);
                 ++count.Updated;
@@ -647,8 +704,15 @@ namespace DevTools::Viewer::Director::System
         for (const RawMark& raw : rawMarks)
         {
             const std::optional<std::size_t> index{ FindShotIndex(parsed.File, raw.Id) };
-            if (index && IsMarkValid(parsed.File.Shots[*index].Kind, raw.Mark) && marked.insert(raw.Id).second) parsed.File.Shots[*index].Mark = raw.Mark;
-            else ++parsed.Skipped;
+            Shot* const shot{ index ? &parsed.File.Shots[*index] : nullptr };
+            if (!shot || !IsMarkValid(shot->Kind, raw.Mark) || !IsGhostChoiceValid(shot->Kind, raw.Ghost) || !marked.insert(raw.Id).second)
+            {
+                ++parsed.Skipped;
+                continue;
+            }
+
+            shot->Mark = raw.Mark;
+            shot->Ghost = raw.Ghost;
         }
 
         for (RawSequence& raw : rawSequences)

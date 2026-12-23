@@ -94,6 +94,9 @@ export namespace DevTools::Workbench::Director::System
         // and, for an orbit, its real clock.
         auto DrawMark(const Shot& shot) -> void;
 
+        // Draws, folded, the ghost a Follow shot takes with runs loaded: the pick, its seed and its updates, and which run that is now.
+        auto DrawGhost(const Shot& shot) -> void;
+
         // Draws the fields of a Follow shot after its end: the preset and the frame, and folded the azimuth, elevation, distance, side, look ahead, spin and lag.
         auto DrawFollowFields(std::uint32_t id, const Shot& shot) -> void;
     };

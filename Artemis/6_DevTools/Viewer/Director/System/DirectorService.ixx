@@ -3,6 +3,7 @@ export module DevTools.Viewer.Director.System;
 export import :Shots;
 export import :Library;
 export import :Tracks;
+export import :Ghosts;
 export import :Heads;
 export import :Reader;
 
@@ -27,8 +28,11 @@ export namespace DevTools::Viewer::Director::System
     // A shot with a mark (ShotMark) and runs loaded has a cue: the camera in its place, the clock at the start, the poses there, k_CueStillSeconds still, and it
     // runs with the speed and the real time of the mark. The director holds the clock for it (DirectorFrame::Hold) and never touches the switches of the panel. A
     // retake (RequestRetake) does that with one shot, marked or not, and stays at its last frame, until another retake, a step, or a stop.
+    // With runs loaded a Follow shot follows a ghost and never a bot of the match (TV4 D2): the one its GhostChoice takes when it starts, the same one in a retake. It
+    // is seen through its track, which the director asks the TrackStore for, with the ones of the next shots. A cue waits for it. A POV shot is skipped then, because
+    // the bot of the match is hidden behind the ghosts.
     // note: Without runs the pose of a shot only depends on the real clock (steady_clock), never on the game time, so the camera is smooth while the training
-    // runs at x9. The springs of a Follow shot are always real time, because the agent it chases is the one of the match and not a ghost. Update is for the render thread at the scene point, Persist and Observe for the one at Present: they share only the store. The camera, the
+    // runs at x9. The springs of a Follow shot are real time. Update is for the render thread at the scene point, Persist and Observe for the one at Present: they share only the store. The camera, the
     // selection and the POV request are applied by the caller from the DirectorFrame.
     class DirectorService
     {
@@ -41,15 +45,19 @@ export namespace DevTools::Viewer::Director::System
         using DirectorFrame = DevTools::Viewer::Director::Type::DirectorFrame;
         using DirectorInput = DevTools::Viewer::Director::Type::DirectorInput;
         using FollowAim = DevTools::Viewer::Director::Type::FollowAim;
+        using FollowSubject = DevTools::Viewer::Director::Type::FollowSubject;
+        using GhostStatus = DevTools::Viewer::Director::Type::GhostStatus;
         using RoundKey = DevTools::Viewer::Director::Type::RoundKey;
+        using SubjectKey = DevTools::Viewer::Director::Type::SubjectKey;
         using CuePhase = DevTools::Viewer::Director::Type::CuePhase;
         using Shot = DevTools::Viewer::Director::Type::Shot;
         using TheaterHold = DevTools::Viewer::Theater::Type::TheaterHold;
         using ShotIndexList = DevTools::Viewer::Director::Type::ShotIndexList;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
+        using TrackStore = DevTools::Viewer::Director::State::TrackStore;
 
     public:
-        DirectorService(DirectorStore& store, Log& log) : m_Store(store), m_Log(log) {}
+        DirectorService(DirectorStore& store, TrackStore& trackStore, Log& log) : m_Store(store), m_TrackStore(trackStore), m_Log(log) {}
         ~DirectorService() = default;
 
         DirectorService(const DirectorService&) = delete;
@@ -72,7 +80,7 @@ export namespace DevTools::Viewer::Director::System
 
         // Answers the requests of the store (play or stop, next or previous shot, play from the start), moves to the next shot when the current one is
         // over and gives the pose of the camera for this frame. Without playing it gives an empty frame.
-        // note: The POV or Follow agent is chosen when the shot starts (PickPovAgent, the same turn for both).
+        // note: The POV or Follow agent is chosen when the shot starts (PickPovAgent, the same turn for both, or PickGhost with runs loaded).
         // note: A Follow shot gives the pose of the spring (VW.14c): the pose the shot wants from the agent of the frame, smoothed in real time and pulled in
         // front of the walls with the answer of the AI thread in input.Wall (the frame carries the next request). While the agent has no body (dead) the camera stays at its last pose, and without any pose yet the frame has
         // no shot, like a POV shot that waits. The spring starts again with every shot.
@@ -86,6 +94,7 @@ export namespace DevTools::Viewer::Director::System
 
     private:
         DirectorStore& m_Store;
+        TrackStore& m_TrackStore;
         Log& m_Log;
 
         // Persistence.
@@ -114,9 +123,19 @@ export namespace DevTools::Viewer::Director::System
         std::string m_WarnedSequence{};
         std::uint64_t m_UpdateMatchId{ 0 };
         std::uint32_t m_PovHandle{ k_NoHandle };
-        Director::Type::SubjectKey m_FollowKey{};
+        SubjectKey m_FollowKey{};
         std::uint32_t m_LastPovAgent{ k_NoHandle };
         std::optional<RoundKey> m_LastRound{};
+
+        // The ghost of the Follow shot that plays: its place in the runs and what the panel says of it.
+        std::optional<std::size_t> m_FollowRun{};
+        std::optional<GhostStatus> m_GhostStatus{};
+        // The last ghost a shot in turn took, and the one each shot of the file took, which its retake repeats.
+        SubjectKey m_LastGhost{};
+        std::unordered_map<std::uint32_t, SubjectKey> m_TakenGhosts{};
+        // The tracks asked for: the one of the shot that plays and the ones of the next. Due when something they come from changed.
+        std::vector<SubjectKey> m_WantedGhosts{};
+        bool m_IsWantDue{ true };
 
         // The start of the shot, in real time and, with runs loaded, in seconds of the theater. The load that clock is of (0 without runs) and the seconds of the
         // shot at the last frame, so a load or an unload in the middle of a shot goes on from there.
@@ -213,6 +232,32 @@ export namespace DevTools::Viewer::Director::System
 
         // Leaves the retake and the cue.
         auto ClearCue() -> void;
+
+        // return: The run the shot takes with the runs loaded, none when no one fits.
+        // param kept: The ghost a shot in turn takes again if it still can, instead of the next one.
+        // param last: The ghost the turn goes on from.
+        auto PickRun(const Shot& shot, const DirectorInput& input, const SubjectKey& kept, const SubjectKey& last) const -> std::optional<std::size_t>;
+
+        // Gives a Follow shot who it follows: a ghost with runs loaded, else the next bot. Nobody when there is none. The camera starts again with somebody else.
+        auto TakeSubject(const Shot& shot, const DirectorInput& input) -> void;
+
+        // return: Whether nobody is left for the shot that plays. What is not known yet ends nothing.
+        auto IsAgentGone(const Shot& shot, const DirectorInput& input) const -> bool;
+
+        // return: Whether the track of the ghost that is followed is still on its way.
+        auto IsTrackDue() const -> bool;
+
+        // Asks for the tracks of the ghost that is followed and of the next shots.
+        auto WantTracks(const DirectorInput& input) -> void;
+
+        // Forgets every track.
+        auto DropTracks() -> void;
+
+        // return: Who the shot follows as it is in this frame, none when it cannot be seen.
+        auto FindSubject(const Shot& shot, const DirectorInput& input) -> std::optional<FollowSubject>;
+
+        // Forgets the pose of the follow camera and its springs.
+        auto ResetFollow() -> void;
 
         // Starts the first shot that can be played, looking at the playlist position first and then going by direction. Without one it holds and tries
         // again later.

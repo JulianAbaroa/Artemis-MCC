@@ -30,7 +30,7 @@ export namespace DevTools::Viewer::Director::System
     auto IsShotEndValid(const Director::Type::ShotEnd& end) -> bool;
 
     // return: Whether the shot can be played: a valid end, finite numbers, for an orbit a radius that is not negative and for a follow shot a distance and a
-    // lag that are not negative and a known second target.
+    // lag that are not negative, a known second target and a ghost choice that can be used (only a follow shot has one).
     auto IsShotValid(const Director::Type::Shot& shot) -> bool;
 
     // return: Whether the mark can be used by a shot of the kind: a start that is not negative, a speed the theater has (0 only with the real clock) and the real
@@ -172,10 +172,10 @@ export namespace DevTools::Viewer::Director::System
     auto PickPovAgent(std::span<const Roster::Type::RosterEntry> roster, std::uint32_t lastHandle) -> std::optional<std::uint32_t>;
 
     // return: The first playlist position that can be played, looking at first and then going by direction (+1 or -1) once around the playlist. A POV or Follow
-    // shot can be played only when canPov (there is a live bot). Nothing when no shot qualifies, so the caller never loops.
+    // shot can be played only when hasAgent says there is somebody for it. Nothing when no shot qualifies, so the caller never loops.
     // param playlist: Library positions of the shots to play, from Playlist. A position out of the library is skipped.
-    auto NextPlayableShot(const Director::Type::ShotList& shots, const Director::Type::ShotIndexList& playlist, std::size_t first, int direction, bool canPov)
-        -> std::optional<std::size_t>;
+    auto NextPlayableShot(const Director::Type::ShotList& shots, const Director::Type::ShotIndexList& playlist, std::size_t first, int direction,
+        const std::function<bool(const Director::Type::Shot&)>& hasAgent) -> std::optional<std::size_t>;
 
     // return: The POV request of this frame. While the director plays the request is its own: the player of a POV shot, and nothing for any other shot,
     // whatever Watch POV and the selection say. Otherwise Watch POV with an observed player. When that gives no request and the local player is kept out of

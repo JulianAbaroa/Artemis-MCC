@@ -29,7 +29,7 @@ import std;
 
 // The tracks of the ghosts with the recordings of a training (TV4 D2), without the game: what is in them, how long they take to be read and whether reading them
 // disturbs the theater. By hand, one at a time on a quiet machine, with
-//   Artemis.Tests.exe --gtest_also_run_disabled_tests --gtest_filter=DISABLED_GhostTrackBench.Read   (then .Playback)
+//   Artemis.Tests.exe --gtest_also_run_disabled_tests --gtest_filter=DISABLED_GhostTrackBench.Read   (then .Playback, .Pick)
 // They read the .gpose of %LOCALAPPDATA%\\Artemis\\Poses (never written), the .gidx of ARTEMIS_THEATER_INDEX and the maps of the game, and skip without them. Each
 // writes its report to build/bench/track_<name>.txt, and Read also some samples to build/bench/track_samples.tsv, to compare them with another reader.
 
@@ -43,8 +43,13 @@ namespace
     using DevTools::Viewer::Director::State::TrackStore;
     using DevTools::Viewer::Director::System::FindHeads;
     using DevTools::Viewer::Director::System::GhostSubject;
+    using DevTools::Viewer::Director::System::PickGhost;
     using DevTools::Viewer::Director::System::ReadTracks;
     using DevTools::Viewer::Director::System::TrackService;
+    using DevTools::Viewer::Director::Type::TrackUser;
+    using DevTools::Viewer::Director::Type::GhostChoice;
+    using DevTools::Viewer::Director::Type::GhostPick;
+    using DevTools::Viewer::Director::Type::GhostScope;
     using DevTools::Viewer::Director::Type::MapHeads;
     using DevTools::Viewer::Director::Type::SubjectKey;
     using DevTools::Viewer::Director::Type::SubjectTrack;
@@ -320,12 +325,12 @@ TEST(DISABLED_GhostTrackBench, Read)
     {
         const std::vector<SubjectKey> keys{ KeysOf(*library, PickRuns(*library, heads->MapId, k_Cast, random)) };
         const auto start{ Clock::now() };
-        tracks.Want(keys);
+        tracks.Want(TrackUser::Director, keys);
         while (!tracks.Find(keys.front()) && Millis(start) < 30'000.0) std::this_thread::sleep_for(std::chrono::microseconds{ 200 });
         first.Add(Millis(start));
-        while (tracks.GetStatus().Ready < keys.size() && Millis(start) < 30'000.0) std::this_thread::sleep_for(std::chrono::microseconds{ 200 });
+        while (tracks.GetStatus(TrackUser::Director).Ready < keys.size() && Millis(start) < 30'000.0) std::this_thread::sleep_for(std::chrono::microseconds{ 200 });
         whole.Add(Millis(start));
-        EXPECT_EQ(tracks.GetStatus().Ready, keys.size()) << tracks.GetStatus().Reason;
+        EXPECT_EQ(tracks.GetStatus(TrackUser::Director).Ready, keys.size()) << tracks.GetStatus(TrackUser::Director).Reason;
     }
     report.push_back(Line("A cast of 12, ms, until the first is there", first));
     report.push_back(Line("A cast of 12, ms, whole", whole));
@@ -406,10 +411,10 @@ TEST(DISABLED_GhostTrackBench, Playback)
         const auto start{ Clock::now() };
         while (Millis(start) < 7'000.0 && FreeBytes() > k_SpareBytes / 2)
         {
-            const auto status{ tracks.GetStatus() };
+            const auto status{ tracks.GetStatus(TrackUser::Director) };
             if (isReading && status.Ready + status.Failed == status.Wanted)
             {
-                tracks.Want(KeysOf(*loaded.Runs, PickRuns(*loaded.Runs, heads->MapId, k_Cast, random)));
+                tracks.Want(TrackUser::Director, KeysOf(*loaded.Runs, PickRuns(*loaded.Runs, heads->MapId, k_Cast, random)));
                 ++casts;
             }
 
@@ -430,8 +435,52 @@ TEST(DISABLED_GhostTrackBench, Playback)
         report.push_back(Line("  Present (theater and reader), ms", presents));
         report.push_back(Line("  making the ghosts, ms", makes));
         if (isReading) EXPECT_GT(casts, 1u);
-        tracks.Want({});
+        tracks.Want(TrackUser::Director, {});
     }
 
     Finish("track_playback.txt", report);
+}
+
+// Which run each pick takes of a whole training and how long the choice takes, which is on the thread of the game at the start of a shot. The runs it takes go to the
+// report with their numbers, to compare them with the index read by something else.
+TEST(DISABLED_GhostTrackBench, Pick)
+{
+    const std::string index{ Variable("ARTEMIS_THEATER_INDEX") };
+    if (index.empty() || !std::filesystem::exists(index)) GTEST_SKIP() << "No ARTEMIS_THEATER_INDEX.";
+
+    AskFullSpeed();
+    const TheaterLibrary library{ Player::LoadLibrary(TheaterLoadRequest{ .IndexPath = index, .Best = 0 }, ArtemisFolder() / "Poses", 0) };
+    ASSERT_EQ(library.Reason, "");
+    ASSERT_FALSE(library.Runs.empty());
+
+    std::vector<std::string> report{ std::format("{}: {} runs.", library.Summary.TrainingName, library.Runs.size()) };
+    const auto [low, high]{ std::ranges::minmax(library.Runs | std::views::transform([](const RunLocation& run) { return run.Entry.Update; })) };
+    const std::uint64_t middle{ low + (high - low) / 2 };
+    constexpr std::array k_Picks{ GhostPick::Turn, GhostPick::Best, GhostPick::First, GhostPick::Random };
+    for (const GhostPick pick : k_Picks)
+    {
+        for (const auto& [first, last] : { std::pair<std::uint64_t, std::uint64_t>{ 0, 0 }, { low, middle }, { middle + 1, 0 } })
+        {
+            const GhostChoice choice{ .Pick = pick, .Seed = pick == GhostPick::Random ? 7u : 0u, .Updates = { .First = first, .Last = last } };
+            Series series{};
+            std::optional<std::size_t> run{};
+            for (int pass{ 0 }; pass < 50; ++pass)
+            {
+                const auto start{ Clock::now() };
+                run = PickGhost(library, choice, GhostScope{ .IsRealTime = false }, SubjectKey{});
+                series.Add(Millis(start));
+            }
+
+            const std::string name{ std::format("{} {}-{}", DevTools::Viewer::Director::System::GhostPickName(pick), first, last) };
+            report.push_back(Line(name, series));
+            if (!run)
+            {
+                report.push_back("  none");
+                continue;
+            }
+            const auto& entry{ library.Runs[*run].Entry };
+            report.push_back(std::format("  episode {} update {} return {:.6f} captured {}", entry.Episode, entry.Update, entry.Return, entry.Captured ? 1 : 0));
+        }
+    }
+    Finish("track_pick.txt", report);
 }

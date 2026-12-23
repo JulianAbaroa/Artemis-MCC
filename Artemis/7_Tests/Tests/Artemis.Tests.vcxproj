@@ -117,6 +117,7 @@
     <ClCompile Include="Viewer\DirectorTests.cpp" />
     <ClCompile Include="Viewer\SubjectTrackTests.cpp" />
     <ClCompile Include="Viewer\TrackReaderTests.cpp" />
+    <ClCompile Include="Viewer\GhostFollowTests.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\Type\DevTools.Viewer.Director.Type.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\State\DirectorStore.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\State\DirectorStore.cpp" />
@@ -126,7 +127,9 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorLibrary.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorShots.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorShots.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorGhosts.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorTracks.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorGhosts.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorTracks.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorHeads.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorHeads.cpp" />

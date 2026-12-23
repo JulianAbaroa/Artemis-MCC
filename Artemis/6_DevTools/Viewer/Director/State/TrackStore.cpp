@@ -19,6 +19,7 @@ namespace
     using DevTools::Viewer::Director::Type::TrackPhase;
     using DevTools::Viewer::Director::Type::TrackResult;
     using DevTools::Viewer::Director::Type::TrackStatus;
+    using DevTools::Viewer::Director::Type::TrackUser;
 
     auto IsRunOf(const SubjectKey& key, const RunLocation& run) -> bool
     {
@@ -50,6 +51,7 @@ namespace DevTools::Viewer::Director::State
             }
             m_Runs = std::move(runs);
             m_Entries.clear();
+            for (std::vector<SubjectKey>& wanted : m_Wanted) wanted.clear();
         }
         m_Wake.notify_all();
     }
@@ -63,7 +65,7 @@ namespace DevTools::Viewer::Director::State
         m_Wake.notify_all();
     }
 
-    auto TrackStore::Want(std::span<const SubjectKey> keys) -> void
+    auto TrackStore::Want(TrackUser user, std::span<const SubjectKey> keys) -> void
     {
         std::vector<SubjectKey> wanted{};
         for (const SubjectKey& key : keys)
@@ -73,17 +75,21 @@ namespace DevTools::Viewer::Director::State
 
         {
             const std::lock_guard<std::mutex> lock{ m_Mutex };
-            if (!m_Runs || std::ranges::equal(wanted, m_Entries, {}, {}, &TrackEntry::Key)) return;
+            std::vector<SubjectKey>& mine{ m_Wanted[static_cast<std::size_t>(user)] };
+            if (!m_Runs || wanted == mine) return;
 
+            mine = std::move(wanted);
             std::vector<TrackEntry> entries{};
-            for (const SubjectKey& key : wanted)
+            for (const SubjectKey& key : m_Wanted | std::views::join)
             {
+                if (std::ranges::contains(entries, key, &TrackEntry::Key)) continue;
+
                 const auto known{ std::ranges::find(m_Entries, key, &TrackEntry::Key) };
                 entries.push_back(known != m_Entries.end() ? *known : MakeEntry(key, *m_Runs));
             }
             for (TrackEntry& entry : m_Entries)
             {
-                if (entry.Track && !std::ranges::contains(wanted, entry.Key)) m_Retired.push_back(std::move(entry.Track));
+                if (entry.Track && !std::ranges::contains(entries, entry.Key, &TrackEntry::Key)) m_Retired.push_back(std::move(entry.Track));
             }
             m_Entries = std::move(entries);
         }
@@ -97,12 +103,22 @@ namespace DevTools::Viewer::Director::State
         return entry != m_Entries.end() ? entry->Track : nullptr;
     }
 
-    auto TrackStore::GetStatus() const -> TrackStatus
+    auto TrackStore::GetPhase(const SubjectKey& key) const -> std::optional<TrackPhase>
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
-        TrackStatus status{ .Wanted = m_Entries.size(), .Milliseconds = m_Milliseconds };
+        const auto entry{ std::ranges::find(m_Entries, key, &TrackEntry::Key) };
+        return entry != m_Entries.end() ? std::optional<TrackPhase>{ entry->Phase } : std::nullopt;
+    }
+
+    auto TrackStore::GetStatus(TrackUser user) const -> TrackStatus
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        const std::vector<SubjectKey>& wanted{ m_Wanted[static_cast<std::size_t>(user)] };
+        TrackStatus status{ .Wanted = wanted.size(), .Milliseconds = m_Milliseconds };
         for (const TrackEntry& entry : m_Entries)
         {
+            if (!std::ranges::contains(wanted, entry.Key)) continue;
+
             if (entry.Phase == TrackPhase::Ready) ++status.Ready;
             else if (entry.Phase == TrackPhase::Queued && !this->IsReadable(entry)) ++status.WaitingForMap;
             else if (entry.Phase == TrackPhase::Failed)

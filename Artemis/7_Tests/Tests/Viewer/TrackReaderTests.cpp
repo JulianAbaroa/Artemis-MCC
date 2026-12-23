@@ -56,6 +56,7 @@ namespace
     using DevTools::Viewer::Director::Type::TrackResult;
     using DevTools::Viewer::Director::Type::TrackSample;
     using DevTools::Viewer::Director::Type::TrackStatus;
+    using DevTools::Viewer::Director::Type::TrackUser;
     using DevTools::Viewer::Theater::State::TheaterStore;
     using DevTools::Viewer::Theater::System::LoadLibrary;
     using DevTools::Viewer::Theater::Type::LoadedRuns;
@@ -210,11 +211,11 @@ TEST(TrackStoreTests, TheRunsOfTheSameBlocksAreOneJobAndTheFirstWantedGoesFirst)
     const auto library{ LibraryOf({ { { 0, 1 }, { 0, 2 } }, { { 0, 5 } }, { { 0, 1 }, { 0, 2 } }, { { 0, 1 } } }) };
     TrackStore store{};
     store.SetHeads(HeadsOf());
-    store.Want(KeysOf(*library, { 0 }));
-    EXPECT_EQ(store.GetStatus().Wanted, 0u) << "nothing is wanted without runs";
+    store.Want(TrackUser::Director, KeysOf(*library, { 0 }));
+    EXPECT_EQ(store.GetStatus(TrackUser::Director).Wanted, 0u) << "nothing is wanted without runs";
 
     store.SetRuns(library);
-    store.Want(KeysOf(*library, { 1, 2, 3, 0 }));
+    store.Want(TrackUser::Director, KeysOf(*library, { 1, 2, 3, 0 }));
 
     const auto first{ TakeNow(store) };
     ASSERT_TRUE(first.has_value());
@@ -230,7 +231,7 @@ TEST(TrackStoreTests, TheRunsOfTheSameBlocksAreOneJobAndTheFirstWantedGoesFirst)
     store.Complete(*second, EmptyTracks(2), 4.0f);
     EXPECT_NE(store.Find(KeysOf(*library, { 0 }).front()), nullptr);
     EXPECT_EQ(store.Find(KeysOf(*library, { 1 }).front()), nullptr);
-    const TrackStatus status{ store.GetStatus() };
+    const TrackStatus status{ store.GetStatus(TrackUser::Director) };
     EXPECT_EQ(status.Wanted, 4u);
     EXPECT_EQ(status.Ready, 2u);
     EXPECT_EQ(status.Milliseconds, 4.0f);
@@ -241,16 +242,16 @@ TEST(TrackStoreTests, ARunWaitsForTheHeadsOfItsMap)
     const auto library{ LibraryOf({ { { 0, 1 } } }) };
     TrackStore store{};
     store.SetRuns(library);
-    store.Want(KeysOf(*library, { 0 }));
-    EXPECT_EQ(store.GetStatus().WaitingForMap, 1u);
+    store.Want(TrackUser::Director, KeysOf(*library, { 0 }));
+    EXPECT_EQ(store.GetStatus(TrackUser::Director).WaitingForMap, 1u);
     EXPECT_TRUE(IsIdle(store));
 
     store.SetHeads(HeadsOf(k_SceneMap + 1));
-    EXPECT_EQ(store.GetStatus().WaitingForMap, 1u);
+    EXPECT_EQ(store.GetStatus(TrackUser::Director).WaitingForMap, 1u);
     EXPECT_TRUE(IsIdle(store));
 
     store.SetHeads(HeadsOf());
-    EXPECT_EQ(store.GetStatus().WaitingForMap, 0u);
+    EXPECT_EQ(store.GetStatus(TrackUser::Director).WaitingForMap, 0u);
     EXPECT_TRUE(TakeNow(store).has_value());
 }
 
@@ -260,28 +261,28 @@ TEST(TrackStoreTests, OnlyWhatIsWantedIsKeptAndAskingTheSameChangesNothing)
     TrackStore store{};
     store.SetHeads(HeadsOf());
     store.SetRuns(library);
-    store.Want(KeysOf(*library, { 0, 1 }));
+    store.Want(TrackUser::Director, KeysOf(*library, { 0, 1 }));
     const auto job{ TakeNow(store) };
     ASSERT_TRUE(job.has_value());
     EXPECT_TRUE(store.IsWanted(*job));
 
     // It stays the same job while the list has it, in any order, and it is no job of anybody without it.
-    store.Want(KeysOf(*library, { 1, 0 }));
+    store.Want(TrackUser::Director, KeysOf(*library, { 1, 0 }));
     EXPECT_TRUE(store.IsWanted(*job));
-    store.Want(KeysOf(*library, { 1 }));
+    store.Want(TrackUser::Director, KeysOf(*library, { 1 }));
     EXPECT_FALSE(store.IsWanted(*job));
     store.Complete(*job, EmptyTracks(1), 1.0f);
     EXPECT_EQ(store.Find(KeysOf(*library, { 0 }).front()), nullptr);
 
     // Wanted again it is read again, and once it is there it stays while it is wanted.
-    store.Want(KeysOf(*library, { 0 }));
+    store.Want(TrackUser::Director, KeysOf(*library, { 0 }));
     const auto again{ TakeNow(store) };
     ASSERT_TRUE(again.has_value());
     store.Complete(*again, EmptyTracks(1), 1.0f);
     const auto track{ store.Find(KeysOf(*library, { 0 }).front()) };
     ASSERT_NE(track, nullptr);
-    store.Want(KeysOf(*library, { 0, 1, 0 }));
-    EXPECT_EQ(store.GetStatus().Wanted, 2u);
+    store.Want(TrackUser::Director, KeysOf(*library, { 0, 1, 0 }));
+    EXPECT_EQ(store.GetStatus(TrackUser::Director).Wanted, 2u);
     EXPECT_EQ(store.Find(KeysOf(*library, { 0 }).front()), track);
 }
 
@@ -291,12 +292,12 @@ TEST(TrackStoreTests, AJobWithoutResultsFailsAndDoesNotStayAsBeingRead)
     TrackStore store{};
     store.SetHeads(HeadsOf());
     store.SetRuns(library);
-    store.Want(KeysOf(*library, { 0, 1 }));
+    store.Want(TrackUser::Director, KeysOf(*library, { 0, 1 }));
     const auto job{ TakeNow(store) };
     ASSERT_TRUE(job.has_value());
     store.Complete(*job, {}, 1.0f);
 
-    const TrackStatus status{ store.GetStatus() };
+    const TrackStatus status{ store.GetStatus(TrackUser::Director) };
     EXPECT_EQ(status.Failed, 2u);
     EXPECT_EQ(status.Reason, "reading failed");
     EXPECT_TRUE(IsIdle(store));
@@ -308,13 +309,13 @@ TEST(TrackStoreTests, ATrackNobodyWantsIsLetGoByTheReader)
     TrackStore store{};
     store.SetHeads(HeadsOf());
     store.SetRuns(library);
-    store.Want(KeysOf(*library, { 0 }));
+    store.Want(TrackUser::Director, KeysOf(*library, { 0 }));
     const auto job{ TakeNow(store) };
     ASSERT_TRUE(job.has_value());
     store.Complete(*job, EmptyTracks(1), 1.0f);
 
     const std::weak_ptr<const SubjectTrack> track{ store.Find(KeysOf(*library, { 0 }).front()) };
-    store.Want({});
+    store.Want(TrackUser::Director, {});
     EXPECT_FALSE(track.expired());
     EXPECT_TRUE(IsIdle(store));
     EXPECT_TRUE(track.expired());
@@ -326,13 +327,13 @@ TEST(TrackStoreTests, AnotherLoadForgetsEverythingAlsoWhatIsBeingRead)
     TrackStore store{};
     store.SetHeads(HeadsOf());
     store.SetRuns(library);
-    store.Want(KeysOf(*library, { 0 }));
+    store.Want(TrackUser::Director, KeysOf(*library, { 0 }));
     const auto job{ TakeNow(store) };
     ASSERT_TRUE(job.has_value());
 
     const auto other{ LibraryOf({ { { 0, 1 } } }) };
     store.SetRuns(other);
-    store.Want(KeysOf(*other, { 0 }));
+    store.Want(TrackUser::Director, KeysOf(*other, { 0 }));
     EXPECT_FALSE(store.IsWanted(*job));
     store.Complete(*job, EmptyTracks(1), 1.0f);
     EXPECT_EQ(store.Find(KeysOf(*other, { 0 }).front()), nullptr);
@@ -359,9 +360,9 @@ TEST(TrackStoreTests, AGhostThatIsNotLoadedSaysSo)
     store.SetRuns(library);
     SubjectKey other{ KeysOf(*library, { 0 }).front() };
     ++other.TickStart;
-    store.Want(std::vector<SubjectKey>{ other, LiveSubject(1) });
+    store.Want(TrackUser::Director, std::vector<SubjectKey>{ other, LiveSubject(1) });
 
-    const TrackStatus status{ store.GetStatus() };
+    const TrackStatus status{ store.GetStatus(TrackUser::Director) };
     EXPECT_EQ(status.Failed, 2u);
     EXPECT_EQ(status.Reason, "the run is not loaded");
     EXPECT_TRUE(IsIdle(store));
@@ -440,8 +441,8 @@ TEST(TrackReaderTests, TheThreadReadsWhatIsWantedAndEndsWithTheService)
         service.OnFrame();
         theater.PublishRuns(LoadedRuns{ .Load = 1, .Runs = recording.Library });
         service.OnFrame();
-        tracks.Want(keys);
-        ASSERT_TRUE(until([&tracks]() { return tracks.GetStatus().Ready == 3; }));
+        tracks.Want(TrackUser::Director, keys);
+        ASSERT_TRUE(until([&tracks]() { return tracks.GetStatus(TrackUser::Director).Ready == 3; }));
         EXPECT_TRUE(IsSameTrack(*tracks.Find(keys[0]), recording.Expected(2)));
 
         // An unload takes them away, and a load brings them back when they are asked for.
@@ -452,11 +453,11 @@ TEST(TrackReaderTests, TheThreadReadsWhatIsWantedAndEndsWithTheService)
         service.OnFrame();
 
         // Changes of mind while it reads: the last one counts.
-        for (std::size_t turn{ 0 }; turn < 200; ++turn) tracks.Want(std::span{ keys }.subspan(turn % 3, 1));
-        tracks.Want(std::span{ keys }.first(1));
-        ASSERT_TRUE(until([&tracks]() { return tracks.GetStatus().Ready == 1; }));
+        for (std::size_t turn{ 0 }; turn < 200; ++turn) tracks.Want(TrackUser::Director, std::span{ keys }.subspan(turn % 3, 1));
+        tracks.Want(TrackUser::Director, std::span{ keys }.first(1));
+        ASSERT_TRUE(until([&tracks]() { return tracks.GetStatus(TrackUser::Director).Ready == 1; }));
         EXPECT_NE(tracks.Find(keys[0]), nullptr);
-        tracks.Want(keys);
+        tracks.Want(TrackUser::Director, keys);
     }
     EXPECT_TRUE(sink.m_Messages.empty());
 }
@@ -519,10 +520,10 @@ TEST(HeadNodeTests, TheHeadsAreFoundByTheHandleOfTheTagOncePerMap)
     TrackStore store{};
     const auto library{ LibraryOf({ { { 0, 1 } } }) };
     store.SetRuns(library);
-    store.Want(KeysOf(*library, { 0 }));
+    store.Want(TrackUser::Director, KeysOf(*library, { 0 }));
     HeadNodeService service{ index, definitions, store };
     service.Update(false);
-    EXPECT_EQ(store.GetStatus().WaitingForMap, 1u) << "the definitions are not built yet";
+    EXPECT_EQ(store.GetStatus(TrackUser::Director).WaitingForMap, 1u) << "the definitions are not built yet";
 
     definitions.Freeze();
     const MapHeads heads{ FindHeads(index, definitions) };
@@ -540,8 +541,8 @@ TEST(HeadNodeTests, TheHeadsAreFoundByTheHandleOfTheTagOncePerMap)
     // The same map again gives nothing new until it is cleaned up.
     const auto headsNow{ [&]()
     {
-        store.Want({});
-        store.Want(KeysOf(*library, { 0 }));
+        store.Want(TrackUser::Director, {});
+        store.Want(TrackUser::Director, KeysOf(*library, { 0 }));
         const auto next{ TakeNow(store) };
         return next ? next->Heads : nullptr;
     } };

@@ -1,5 +1,6 @@
 module DevTools.Viewer.Director.System;
 import :Shots;
+import :Ghosts;
 
 import Common.Engine.Type;
 import Common.Math.Type;
@@ -167,7 +168,7 @@ namespace DevTools::Viewer::Director::System
 
     auto IsShotValid(const Shot& shot) -> bool
     {
-        if (!IsShotEndValid(shot.End)) return false;
+        if (!IsShotEndValid(shot.End) || !IsGhostChoiceValid(shot.Kind, shot.Ghost)) return false;
 
         switch (shot.Kind)
         {
@@ -630,7 +631,8 @@ namespace DevTools::Viewer::Director::System
         return std::nullopt;
     }
 
-    auto NextPlayableShot(const ShotList& shots, const ShotIndexList& playlist, std::size_t first, int direction, bool canPov) -> std::optional<std::size_t>
+    auto NextPlayableShot(const ShotList& shots, const ShotIndexList& playlist, std::size_t first, int direction, const std::function<bool(const Shot&)>& hasAgent)
+        -> std::optional<std::size_t>
     {
         if (playlist.empty()) return std::nullopt;
 
@@ -645,7 +647,7 @@ namespace DevTools::Viewer::Director::System
             if (libraryIndex < shots.size())
             {
                 const Shot& shot{ shots[libraryIndex] };
-                if (IsShotValid(shot) && (!DoesShotNeedAgent(shot.Kind) || canPov)) return static_cast<std::size_t>(position);
+                if (IsShotValid(shot) && (!DoesShotNeedAgent(shot.Kind) || hasAgent(shot))) return static_cast<std::size_t>(position);
             }
 
             position = (position + step + count) % count;

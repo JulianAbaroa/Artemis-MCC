@@ -17,6 +17,7 @@ import DevTools.Viewer.Options.Type;
 import DevTools.Viewer.Roster.Type;
 import DevTools.Viewer.Roster.System;
 import DevTools.Viewer.Selection.State;
+import DevTools.Viewer.Theater.Type;
 import std;
 
 namespace
@@ -26,6 +27,8 @@ namespace
     using DevTools::Viewer::Director::Type::DirectorInput;
     using DevTools::Viewer::Director::Type::Shot;
     using DevTools::Viewer::Director::Type::ShotKind;
+    using DevTools::Viewer::Theater::Type::LoadedRuns;
+    using DevTools::Viewer::Theater::Type::TheaterShownClock;
     using DevTools::Viewer::Options::Type::DecideAllViewsWanted;
     using DevTools::Viewer::Options::Type::DecideScenePasses;
     using DevTools::Viewer::Options::Type::Flag;
@@ -352,7 +355,11 @@ namespace DevTools::Viewer::Scene::System
         m_FollowSubjects = tick && tick->Players ? BuildFollowSubjects(m_Roster, *tick->Players, m_FramePoses, tick->ObjectiveDetails.get(), tick->Entities.get()) : FollowSubjectList{};
 
         // note: The pose given here is seen in the next frame of the game, so the clock is the one of the ghosts of that frame.
-        const DirectorInput input{ .Now = std::chrono::steady_clock::now(), .Theater = m_TheaterService.GetShownClock(), .HasRoster = tick != nullptr, .Roster = m_Roster,
+        // The runs of another load than the one of the clock are not the ones on screen.
+        const TheaterShownClock clock{ m_TheaterService.GetShownClock() };
+        const LoadedRuns loaded{ m_TheaterStore.GetRuns() };
+        const DirectorInput input{ .Now = std::chrono::steady_clock::now(), .Theater = clock, .Runs = loaded.Load == clock.Load ? loaded.Runs : nullptr,
+            .Panel = m_TheaterStore.GetControls(), .HasRoster = tick != nullptr, .Roster = m_Roster,
             .Round = tick && tick->Match ? std::optional<std::int16_t>{ tick->Match->RoundIndex } : std::nullopt, .Subjects = m_FollowSubjects,
             .Wall = m_DirectorStore.GetWallResult() };
 

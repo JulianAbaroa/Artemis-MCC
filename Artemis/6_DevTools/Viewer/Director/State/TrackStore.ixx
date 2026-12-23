@@ -4,10 +4,15 @@ import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Director.Type;
 import std;
 
+namespace
+{
+    using DevTools::Viewer::Director::Type::k_TrackUsers;
+}
+
 export namespace DevTools::Viewer::Director::State
 {
-    // The tracks of the ghosts the director wants (TV4 D2): the runs that are loaded, the heads of the map, the tracks asked for in order, and the ones the reader
-    // read. Only the tracks that are wanted are kept.
+    // The tracks of the ghosts (TV4 D2): the runs that are loaded, the heads of the map, the tracks each user asked for in order, and the ones the reader read. Only
+    // the tracks that somebody wants are kept.
     // note: Thread-safe. The render thread asks and looks, the AI thread gives the heads, the reader takes the jobs. One short mutex. Nothing here reads a file.
     class TrackStore
     {
@@ -20,6 +25,8 @@ export namespace DevTools::Viewer::Director::State
         using TrackJob = DevTools::Viewer::Director::Type::TrackJob;
         using TrackResult = DevTools::Viewer::Director::Type::TrackResult;
         using TrackStatus = DevTools::Viewer::Director::Type::TrackStatus;
+        using TrackPhase = DevTools::Viewer::Director::Type::TrackPhase;
+        using TrackUser = DevTools::Viewer::Director::Type::TrackUser;
 
     public:
         TrackStore() = default;
@@ -34,14 +41,19 @@ export namespace DevTools::Viewer::Director::State
         // Sets the heads of the map that is loaded. A run waits for the ones of its own map, because its bipeds have another definition in each one.
         auto SetHeads(std::shared_ptr<const MapHeads> heads) -> void;
 
-        // Says which tracks are wanted now, the first one first. The others are forgotten, also the one that is being read. The same keys again change nothing, so
-        // it may be called every frame.
-        auto Want(std::span<const SubjectKey> keys) -> void;
+        // Says which tracks the user wants now, the first one first. The ones it wanted before and nobody else does are forgotten, also the one that is being read.
+        // The same keys again change nothing, so it may be called every frame.
+        // note: The ones of the first user of TrackUser are read before the ones of the next. A track takes from half a MB to one, whoever asks for many counts them.
+        auto Want(TrackUser user, std::span<const SubjectKey> keys) -> void;
 
         // return: The track of a ghost, null while it is not read (or never will be).
         auto Find(const SubjectKey& key) const -> std::shared_ptr<const SubjectTrack>;
 
-        auto GetStatus() const -> TrackStatus;
+        // return: Where the track is, none when nobody wants it.
+        auto GetPhase(const SubjectKey& key) const -> std::optional<TrackPhase>;
+
+        // return: The tracks the user wants.
+        auto GetStatus(TrackUser user) const -> TrackStatus;
 
         // Waits for a track to read and hands it with every other wanted one that is in the same blocks (the other agents of its match).
         // return: None when the stop was asked.
@@ -60,6 +72,8 @@ export namespace DevTools::Viewer::Director::State
         std::condition_variable_any m_Wake{};
         std::shared_ptr<const TheaterLibrary> m_Runs{};
         std::shared_ptr<const MapHeads> m_Heads{};
+        // What each user wants, and the tracks of all of them with no repeats.
+        std::array<std::vector<SubjectKey>, k_TrackUsers> m_Wanted{};
         std::vector<TrackEntry> m_Entries{};
         float m_Milliseconds{ 0.0f };
 

@@ -40,6 +40,7 @@ namespace
     using Common::Math::Type::k_DegreesPerRadian;
 
     using DevTools::Viewer::Director::System::DescribeShotProgress;
+    using DevTools::Viewer::Director::System::DescribeGhost;
     using DevTools::Viewer::Director::System::LivePlayerOf;
     using DevTools::Viewer::Director::System::ShotKindName;
     using DevTools::Viewer::Director::Type::DirectorFileInfo;
@@ -145,6 +146,12 @@ namespace DevTools::Viewer::Hud::System
 
         const DirectorFileInfo file{ m_DirectorStore.GetFileInfo() };
 
+        if (status.IsHolding && status.Ghost)
+        {
+            ImGui::TextColored(k_Orange, "waiting for the %s", DescribeGhost(*status.Ghost).c_str());
+            return;
+        }
+
         if (status.IsHolding)
         {
             ImGui::TextColored(k_Orange, "waiting for a shot it can play (%zu in the list), map %s", status.Count, file.MapKey.c_str());
@@ -159,6 +166,8 @@ namespace DevTools::Viewer::Hud::System
             const auto player{ std::ranges::find(roster, shown, &RosterEntry::Handle) };
             pov = std::format(", {} {}", status.PovPlayer != k_NoHandle ? "POV" : "follow", player != roster.end() ? player->Name : std::string{ "?" });
         }
+
+        if (status.Ghost) pov += std::format(", follow {}", DescribeGhost(*status.Ghost));
 
         if (status.Followed != SubjectKey{})
         {

@@ -1,12 +1,16 @@
 module DevTools.Viewer.Director.System;
 import :Shots;
 import :Library;
+import :Tracks;
+import :Ghosts;
 
 import Common.Engine.Type;
 import Common.Math.Type;
 import Common.Math.System;
+import Blam.Runtime.Theater.Type;
 import DevTools.Viewer.Roster.Type;
 import DevTools.Viewer.Director.Type;
+import DevTools.Viewer.Director.State;
 import DevTools.Viewer.Theater.Type;
 import std;
 
@@ -25,6 +29,13 @@ namespace
     using DevTools::Viewer::Director::Type::FollowSubject;
     using DevTools::Viewer::Director::Type::FollowFrame;
     using DevTools::Viewer::Director::Type::FollowMotionState;
+    using DevTools::Viewer::Director::Type::GhostPhase;
+    using DevTools::Viewer::Director::Type::GhostPick;
+    using DevTools::Viewer::Director::Type::GhostStatus;
+    using DevTools::Viewer::Director::Type::SubjectSource;
+    using DevTools::Viewer::Director::Type::SubjectTrack;
+    using DevTools::Viewer::Director::Type::TrackPhase;
+    using DevTools::Viewer::Director::Type::TrackUser;
     using DevTools::Viewer::Director::Type::WallRequest;
     using DevTools::Viewer::Director::Type::WallResult;
     using DevTools::Viewer::Director::Type::ParsedDirector;
@@ -39,6 +50,7 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterHold;
 
     using Common::Engine::Type::k_NoHandle;
+    using Common::Engine::Type::k_TicksPerSecond;
     using Common::Math::Type::Vec3;
     using Common::Math::Type::k_WorldUp;
     using DevTools::Viewer::Director::Type::k_FollowCraneHeight;
@@ -49,6 +61,7 @@ namespace
     using DevTools::Viewer::Director::Type::k_LoopMarginSeconds;
     using DevTools::Viewer::Director::Type::k_MaxCarrySeconds;
     using DevTools::Viewer::Director::Type::k_RetrySeconds;
+    using DevTools::Viewer::Director::Type::k_TracksAhead;
 
     constexpr std::string_view k_DirectorFolder{ "Director" };
     constexpr std::string_view k_FileExtension{ ".txt" };
@@ -221,6 +234,7 @@ namespace DevTools::Viewer::Director::System
         m_Store.SetStatus(DirectorStatus{});
         m_IsRunning = false;
         m_IsHolding = false;
+        this->DropTracks();
         this->ClearCue();
         this->ClearRequestedSequence();
     }
@@ -244,6 +258,9 @@ namespace DevTools::Viewer::Director::System
         m_CacheLoadSerial = serial;
         m_CacheRevision = revision;
         m_IsCacheDirty = false;
+        m_IsWantDue = true;
+        // The ids are of another file.
+        if (isLoaded) m_TakenGhosts.clear();
         m_File = m_Store.CopyFile();
 
         // note: The sequence the bench asked for replaces the active one while it plays, without touching the file of the user. One that does not exist
@@ -294,6 +311,7 @@ namespace DevTools::Viewer::Director::System
         m_LastTheaterSeconds = std::exchange(m_TheaterSeconds, input.Theater.Seconds);
         if (input.Theater.Load == m_ClockLoad) return false;
 
+        m_IsWantDue = true;
         m_RetakeStart.reset();
         m_ClockLoad = input.Theater.Load;
         m_ShotStart = After(input.Now, -m_Elapsed);
@@ -352,7 +370,7 @@ namespace DevTools::Viewer::Director::System
     {
         if (m_Cue == CuePhase::Jumping)
         {
-            if (input.Theater.HoldSerial != m_HoldSerial || input.Theater.IsWaitingForPoses) return;
+            if (input.Theater.HoldSerial != m_HoldSerial || input.Theater.IsWaitingForPoses || this->IsTrackDue()) return;
 
             // note: The clock says where it is: a start past the end of the runs is the end.
             m_ShotStartSeconds = input.Theater.Seconds;
@@ -422,23 +440,136 @@ namespace DevTools::Viewer::Director::System
         m_IsCacheDirty = true;
     }
 
-    auto DirectorService::Begin(std::size_t first, int direction, const DirectorInput& input) -> void
+    auto DirectorService::PickRun(const Shot& shot, const DirectorInput& input, const SubjectKey& kept, const SubjectKey& last) const -> std::optional<std::size_t>
     {
-        const std::optional<std::uint32_t> agent{ input.HasRoster ? PickPovAgent(input.Roster, m_LastPovAgent) : std::nullopt };
+        if (!input.Runs) return std::nullopt;
 
-        // note: Without a Tick the roster is not known yet. A POV shot that comes first waits for it instead of being skipped, so the playlist starts in
-        // its order.
-        const bool isWaitingForRoster{ !input.HasRoster && first < m_Playlist.size() && m_Playlist[first] < m_File.Shots.size() &&
-            DoesShotNeedAgent(m_File.Shots[m_Playlist[first]].Kind) && IsShotValid(m_File.Shots[m_Playlist[first]]) };
+        const double clock{ m_IsRetake ? m_RetakeStart.value_or(input.Theater.Seconds) : input.Theater.Seconds };
+        const auto scope{ GhostScopeOf(shot, input.Panel, clock) };
+        if (shot.Ghost.Pick == GhostPick::Turn)
+        {
+            const std::optional<std::size_t> run{ FindGhost(*input.Runs, kept) };
+            if (run && CanPickGhost(*input.Runs, *run, shot.Ghost, scope)) return run;
+        }
 
-        std::optional<std::size_t> position{ isWaitingForRoster ? std::nullopt : NextPlayableShot(m_File.Shots, m_Playlist, first, direction, agent.has_value()) };
+        return PickGhost(*input.Runs, shot.Ghost, scope, last);
+    }
 
-        // note: A retake waits for its shot and never takes another one instead.
-        if (m_IsRetake && m_RetakeId != 0 && position != first) position.reset();
-        m_Cue = CuePhase::None;
+    auto DirectorService::TakeSubject(const Shot& shot, const DirectorInput& input) -> void
+    {
+        const SubjectKey before{ std::exchange(m_FollowKey, SubjectKey{}) };
+        m_FollowRun.reset();
+        m_GhostStatus.reset();
+        m_IsWantDue = true;
 
-        m_PovHandle = k_NoHandle;
-        m_FollowKey = SubjectKey{};
+        if (m_ClockLoad != 0)
+        {
+            const auto taken{ m_TakenGhosts.find(shot.Id) };
+            const bool isRepeated{ before.Source != SubjectSource::Ghost && m_IsRetake && taken != m_TakenGhosts.end() };
+            m_FollowRun = this->PickRun(shot, input, isRepeated ? taken->second : before, m_LastGhost);
+            if (m_FollowRun)
+            {
+                const auto& run{ input.Runs->Runs[*m_FollowRun].Entry };
+                m_FollowKey = GhostSubject(run);
+                m_GhostStatus = GhostStatus{ .Episode = run.Episode, .Update = run.Update, .Return = run.Return };
+                m_TakenGhosts[shot.Id] = m_FollowKey;
+                if (shot.Ghost.Pick == GhostPick::Turn) m_LastGhost = m_FollowKey;
+            }
+        }
+        else if (const std::optional<std::uint32_t> agent{ input.HasRoster ? PickPovAgent(input.Roster, m_LastPovAgent) : std::nullopt })
+        {
+            m_FollowKey = LiveSubject(*agent);
+            m_LastPovAgent = *agent;
+        }
+
+        if (m_FollowKey != before) this->ResetFollow();
+    }
+
+    auto DirectorService::IsAgentGone(const Shot& shot, const DirectorInput& input) const -> bool
+    {
+        if (!DoesShotNeedAgent(shot.Kind)) return false;
+        if (m_ClockLoad != 0) return shot.Kind == ShotKind::Pov || (input.Runs && m_FollowKey == SubjectKey{});
+
+        const std::uint32_t agent{ shot.Kind == ShotKind::Follow ? LivePlayerOf(m_FollowKey) : m_PovHandle };
+        return input.HasRoster && !std::ranges::contains(input.Roster, agent, &RosterEntry::Handle);
+    }
+
+    auto DirectorService::IsTrackDue() const -> bool
+    {
+        if (m_FollowKey.Source != SubjectSource::Ghost) return false;
+
+        const std::optional<TrackPhase> phase{ m_TrackStore.GetPhase(m_FollowKey) };
+        return phase != TrackPhase::Ready && phase != TrackPhase::Failed;
+    }
+
+    auto DirectorService::WantTracks(const DirectorInput& input) -> void
+    {
+        // note: Without the runs of the clock nothing can be chosen yet, so it stays due.
+        if (m_IsWantDue && (m_ClockLoad == 0 || input.Runs))
+        {
+            m_IsWantDue = false;
+            m_WantedGhosts.clear();
+            if (m_FollowKey.Source == SubjectSource::Ghost) m_WantedGhosts.push_back(m_FollowKey);
+
+            SubjectKey last{ m_LastGhost };
+            const std::size_t count{ m_ClockLoad == 0 || m_IsRetake ? 0 : m_Playlist.size() };
+            for (std::size_t offset{ m_IsHolding ? std::size_t{ 0 } : std::size_t{ 1 } }; offset < count && m_WantedGhosts.size() < k_TracksAhead; ++offset)
+            {
+                const Shot& shot{ m_File.Shots[m_Playlist[(m_Index + offset) % count]] };
+                if (shot.Kind != ShotKind::Follow) continue;
+
+                const std::optional<std::size_t> run{ this->PickRun(shot, input, SubjectKey{}, last) };
+                if (!run) continue;
+
+                const SubjectKey key{ GhostSubject(input.Runs->Runs[*run].Entry) };
+                if (shot.Ghost.Pick == GhostPick::Turn) last = key;
+                if (!std::ranges::contains(m_WantedGhosts, key)) m_WantedGhosts.push_back(key);
+            }
+        }
+
+        // note: Asked every frame: the store forgets who wants what with each load, which may reach it after this.
+        m_TrackStore.Want(TrackUser::Director, m_WantedGhosts);
+    }
+
+    auto DirectorService::DropTracks() -> void
+    {
+        m_WantedGhosts.clear();
+        m_IsWantDue = true;
+        m_TrackStore.Want(TrackUser::Director, m_WantedGhosts);
+    }
+
+    auto DirectorService::FindSubject(const Shot& shot, const DirectorInput& input) -> std::optional<FollowSubject>
+    {
+        if (m_FollowKey.Source == SubjectSource::Live)
+        {
+            const auto agent{ std::ranges::find(input.Subjects, m_FollowKey, &FollowSubject::Key) };
+            return agent != input.Subjects.end() ? std::optional<FollowSubject>{ *agent } : std::nullopt;
+        }
+        if (!input.Runs || !m_FollowRun || !m_GhostStatus) return std::nullopt;
+
+        const std::shared_ptr<const SubjectTrack> track{ m_TrackStore.Find(m_FollowKey) };
+        m_GhostStatus->IsFlagUnknown = track && !track->OwnFlag && DoesShotNeedFlags(shot);
+        if (!track)
+        {
+            m_GhostStatus->Phase = this->IsTrackDue() ? GhostPhase::Reading : GhostPhase::Unreadable;
+            return std::nullopt;
+        }
+
+        const std::optional<double> seconds{ GhostSecondsAt(*input.Runs, *m_FollowRun, input.Theater.Seconds, input.Theater.IsRealTime) };
+        if (!seconds)
+        {
+            m_GhostStatus->Phase = GhostPhase::NotStarted;
+            return std::nullopt;
+        }
+
+        const std::optional<FollowSubject> subject{ SubjectAt(*track, *seconds) };
+        const bool isOver{ *seconds * static_cast<double>(k_TicksPerSecond) > static_cast<double>(track->TickEnd - track->Key.TickStart) };
+        m_GhostStatus->Phase = subject ? GhostPhase::Playing : isOver ? GhostPhase::Ended : GhostPhase::NoBody;
+        return subject;
+    }
+
+    auto DirectorService::ResetFollow() -> void
+    {
         m_FollowAim.reset();
         m_FollowHorizontal.reset();
         m_FrameYaw.reset();
@@ -448,11 +579,40 @@ namespace DevTools::Viewer::Director::System
         m_WallRequest.reset();
         m_FollowKeptDistance.reset();
         m_FollowLift.reset();
+    }
+
+    auto DirectorService::Begin(std::size_t first, int direction, const DirectorInput& input) -> void
+    {
+        const bool hasRuns{ m_ClockLoad != 0 };
+        const bool isAgentKnown{ hasRuns ? input.Runs != nullptr : input.HasRoster };
+        const std::optional<std::uint32_t> agent{ !hasRuns && input.HasRoster ? PickPovAgent(input.Roster, m_LastPovAgent) : std::nullopt };
+        const auto hasAgent{ [&](const Shot& shot)
+        {
+            return hasRuns ? shot.Kind == ShotKind::Follow && this->PickRun(shot, input, SubjectKey{}, m_LastGhost).has_value() : agent.has_value();
+        } };
+
+        // note: Without a Tick the roster is not known yet. A POV shot that comes first waits for it instead of being skipped, so the playlist starts in
+        // its order. The same with the runs of the theater.
+        const bool isWaitingForAgent{ !isAgentKnown && first < m_Playlist.size() && m_Playlist[first] < m_File.Shots.size() &&
+            DoesShotNeedAgent(m_File.Shots[m_Playlist[first]].Kind) && IsShotValid(m_File.Shots[m_Playlist[first]]) };
+
+        std::optional<std::size_t> position{ isWaitingForAgent ? std::nullopt : NextPlayableShot(m_File.Shots, m_Playlist, first, direction, hasAgent) };
+
+        // note: A retake waits for its shot and never takes another one instead.
+        if (m_IsRetake && m_RetakeId != 0 && position != first) position.reset();
+        m_Cue = CuePhase::None;
+
+        m_PovHandle = k_NoHandle;
+        m_FollowKey = SubjectKey{};
+        m_FollowRun.reset();
+        m_GhostStatus.reset();
+        m_IsWantDue = true;
+        this->ResetFollow();
 
         if (!position)
         {
             m_IsHolding = true;
-            m_RetryAt = After(input.Now, input.HasRoster ? k_RetrySeconds : 0.0);
+            m_RetryAt = After(input.Now, isAgentKnown ? k_RetrySeconds : 0.0);
             return;
         }
 
@@ -467,11 +627,14 @@ namespace DevTools::Viewer::Director::System
         m_LoopedSeconds = 0.0;
         m_Elapsed = 0.0;
 
-        if (DoesShotNeedAgent(shot.Kind))
+        if (shot.Kind == ShotKind::Pov)
         {
-            if (shot.Kind == ShotKind::Pov) m_PovHandle = *agent;
-            else m_FollowKey = LiveSubject(*agent);
+            m_PovHandle = *agent;
             m_LastPovAgent = *agent;
+        }
+        else if (shot.Kind == ShotKind::Follow)
+        {
+            this->TakeSubject(shot, input);
         }
 
         this->StartCue(shot, input);
@@ -513,6 +676,7 @@ namespace DevTools::Viewer::Director::System
         {
             m_IsRunning = false;
             m_IsHolding = false;
+            this->DropTracks();
             this->ClearCue();
             this->ClearRequestedSequence();
             m_Store.SetStatus(DirectorStatus{});
@@ -606,6 +770,10 @@ namespace DevTools::Viewer::Director::System
         {
             const Shot& shot{ m_File.Shots[m_Playlist[*position]] };
 
+            // Runs that are loaded, replaced or unloaded change who a Follow shot follows: a ghost with them, a bot without them.
+            const bool isSubjectDue{ isClockChanged || m_FollowKey == SubjectKey{} };
+            if (shot.Kind == ShotKind::Follow && m_Cue != CuePhase::Done && isSubjectDue) this->TakeSubject(shot, input);
+
             // Runs that are loaded, replaced or unloaded under a shot with a cue start it again. A retake that ended stays as it is.
             if (isClockChanged && m_Cue != CuePhase::Done && (m_IsRetake || (m_ClockLoad != 0 && shot.Mark.StartSeconds))) this->StartCue(shot, input);
             else if (isClockChanged && m_ClockLoad == 0 && m_Cue != CuePhase::Done) m_Cue = CuePhase::None;
@@ -614,9 +782,7 @@ namespace DevTools::Viewer::Director::System
             if (m_Cue != CuePhase::None && m_Cue != CuePhase::Running) return this->Publish(input);
 
             // A POV or Follow agent that left the table ends its shot. Without a Tick nothing is known, so nothing ends.
-            const std::uint32_t agentHandle{ shot.Kind == ShotKind::Follow ? LivePlayerOf(m_FollowKey) : m_PovHandle };
-            const bool isAgentGone{ DoesShotNeedAgent(shot.Kind) && input.HasRoster &&
-                !std::ranges::any_of(input.Roster, [agentHandle](const RosterEntry& entry) { return entry.Handle == agentHandle; }) };
+            const bool isAgentGone{ this->IsAgentGone(shot, input) };
 
             // The loop of the theater: a shot with no cue goes on over it, so one longer than what was left, or than all the runs, still ends.
             // note: Not seen by the seconds since the start, which are not negative after it for a shot that started at 0.
@@ -677,12 +843,15 @@ namespace DevTools::Viewer::Director::System
         m_Store.SetStatus(DirectorStatus{});
         m_IsRunning = false;
         m_IsHolding = false;
+        this->DropTracks();
         this->ClearCue();
         return DirectorFrame{};
     }
 
     auto DirectorService::Publish(const DirectorInput& input) -> DirectorFrame
     {
+        this->WantTracks(input);
+
         const std::size_t count{ m_Playlist.size() };
         const bool isShotThere{ !m_IsHolding && m_Index < count && m_Playlist[m_Index] < m_File.Shots.size() };
         const Shot* shot{ isShotThere ? &m_File.Shots[m_Playlist[m_Index]] : nullptr };
@@ -702,6 +871,7 @@ namespace DevTools::Viewer::Director::System
         {
             // note: The camera of a retake that ended stays, whatever its agent does.
             if (m_Cue != CuePhase::Done || !m_FollowAim) this->UpdateFollow(*shot, input);
+            status.Ghost = m_GhostStatus;
 
             // note: Without a pose yet (no body seen since the shot started) the camera stays where it is, like a POV shot that waits for its roster.
             if (!m_FollowAim)
@@ -768,8 +938,8 @@ namespace DevTools::Viewer::Director::System
     {
         m_WallRequest.reset();
 
-        const auto agent{ std::ranges::find(input.Subjects, m_FollowKey, &FollowSubject::Key) };
-        if (agent == input.Subjects.end()) return;
+        const std::optional<FollowSubject> agent{ this->FindSubject(shot, input) };
+        if (!agent) return;
 
         // note: The subjects are roles resolved every frame (DA0419), never handles of objects, so they survive the engine recreating a flag. A role that is not
         // there this frame (no objectives, a team with no side, a flag being recreated) leaves the camera still, like an agent that is dead. A second subject that

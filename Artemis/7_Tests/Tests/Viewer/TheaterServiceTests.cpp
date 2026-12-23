@@ -41,6 +41,7 @@ namespace
     using Tests::Support::TheaterOracle::RunRecording;
     using Tests::Support::TheaterOracle::RunShare;
     using DevTools::Viewer::Director::State::DirectorStore;
+    using DevTools::Viewer::Director::State::TrackStore;
     using DevTools::Viewer::Director::System::DirectorService;
     using DevTools::Viewer::Director::System::OrbitPose;
     using DevTools::Viewer::Director::Type::CuePhase;
@@ -594,7 +595,8 @@ TEST(TheaterServiceTests, TheCameraOfARetakeIsTheOneOfTheGhostsOnScreenInEveryTa
     DirectorFile file{};
     file.Shots.push_back(shot);
     DirectorStore store{};
-    DirectorService director{ store, stage.m_Log };
+    TrackStore tracks{};
+    DirectorService director{ store, tracks, stage.m_Log };
     store.SetFile(file);
 
     for (int take{ 0 }; take < 2; ++take)

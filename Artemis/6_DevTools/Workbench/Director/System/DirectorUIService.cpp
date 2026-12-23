@@ -25,6 +25,9 @@ namespace
     using DevTools::Viewer::Director::Type::DirectorFileInfo;
     using DevTools::Viewer::Director::Type::DirectorStatus;
     using DevTools::Viewer::Director::Type::FollowFrame;
+    using DevTools::Viewer::Director::Type::GhostChoice;
+    using DevTools::Viewer::Director::Type::GhostPhase;
+    using DevTools::Viewer::Director::Type::GhostPick;
     using DevTools::Viewer::Director::Type::ImportCount;
     using DevTools::Viewer::Director::Type::FollowPreset;
     using DevTools::Viewer::Director::Type::FollowRole;
@@ -34,7 +37,10 @@ namespace
     using DevTools::Viewer::Director::Type::ShotEndKind;
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotMark;
+    using DevTools::Viewer::Director::Type::SubjectKey;
+    using DevTools::Viewer::Director::Type::SubjectTrack;
     using DevTools::Viewer::Director::Type::TrackStatus;
+    using DevTools::Viewer::Director::Type::TrackUser;
     using DevTools::Viewer::Director::State::DirectorStore;
     using DevTools::Viewer::Director::State::TrackStore;
     using DevTools::Viewer::Director::System::AddShot;
@@ -42,17 +48,25 @@ namespace
     using DevTools::Viewer::Director::System::ApplyFollowPreset;
     using DevTools::Viewer::Director::System::DefaultShotName;
     using DevTools::Viewer::Director::System::DeleteSequence;
+    using DevTools::Viewer::Director::System::DescribeGhost;
     using DevTools::Viewer::Director::System::DescribeShotProgress;
     using DevTools::Viewer::Director::System::DoesShotNeedAgent;
+    using DevTools::Viewer::Director::System::DoesShotNeedFlags;
     using DevTools::Viewer::Director::System::FindSequence;
+    using DevTools::Viewer::Director::System::FitGhostChoice;
     using DevTools::Viewer::Director::System::FitMark;
+    using DevTools::Viewer::Director::System::GhostPickName;
+    using DevTools::Viewer::Director::System::GhostScopeOf;
+    using DevTools::Viewer::Director::System::GhostSubject;
     using DevTools::Viewer::Director::System::ImportSequence;
     using DevTools::Viewer::Director::System::ImportShots;
     using DevTools::Viewer::Director::System::ListDirectorMaps;
+    using DevTools::Viewer::Director::System::PickGhost;
     using DevTools::Viewer::Director::System::ReadDirectorMap;
     using DevTools::Viewer::Theater::System::ApplyHold;
     using DevTools::Viewer::Theater::Type::k_MaxSpeed;
     using DevTools::Viewer::Theater::Type::k_MinSpeed;
+    using DevTools::Viewer::Theater::Type::LoadedRuns;
     using DevTools::Viewer::Theater::Type::TheaterControls;
     using DevTools::Viewer::Theater::Type::TheaterHold;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
@@ -184,17 +198,26 @@ namespace DevTools::Workbench::Director::System
 
         const std::string playing{ status.SequenceName.empty() ? std::string{ "all shots" } : status.SequenceName };
 
+        const ImVec4 warningColor{ 1.0f, 0.6f, 0.0f, 1.0f };
         if (!status.IsPlaying) ImGui::TextDisabled(isActive ? "stopped" : "activate the Viewer (F4) to play");
-        else if (status.IsHolding) ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.0f, 1.0f), "%s: waiting for a shot it can play", playing.c_str());
+        else if (status.IsHolding && status.Ghost) ImGui::TextColored(warningColor, "%s: waiting for its ghost", playing.c_str());
+        else if (status.IsHolding) ImGui::TextColored(warningColor, "%s: waiting for a shot it can play", playing.c_str());
         else ImGui::Text("%s: shot %zu/%zu, %s", playing.c_str(), status.Index + 1, status.Count,
             DescribeShotProgress(status.End, static_cast<double>(status.ElapsedSeconds), status.RoundChanges).c_str());
 
         if (status.IsTheaterClock) ImGui::TextDisabled("clock: the theater");
+        if (status.Ghost)
+        {
+            const bool isSeen{ status.Ghost->Phase == GhostPhase::Playing && !status.Ghost->IsFlagUnknown };
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextColored(isSeen ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : warningColor, "%s", DescribeGhost(*status.Ghost).c_str());
+            ImGui::PopTextWrapPos();
+        }
         if (status.IsPlaying && status.End.Kind == ShotEndKind::Rounds && m_TheaterStore.GetPlayback().Length > 0.0)
         {
-            ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.0f, 1.0f), "rounds do not end a shot with ghosts loaded, use the arrows");
+            ImGui::TextColored(warningColor, "rounds do not end a shot with ghosts loaded, use the arrows");
         }
-        if (const std::string tracks{ TrackText(m_TrackStore.GetStatus()) }; !tracks.empty()) ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.0f, 1.0f), "%s", tracks.c_str());
+        if (const std::string tracks{ TrackText(m_TrackStore.GetStatus(TrackUser::Director)) }; !tracks.empty()) ImGui::TextColored(warningColor, "%s", tracks.c_str());
         if (const std::string_view cue{ CueText(status) }; !cue.empty()) ImGui::TextUnformatted(cue.data(), cue.data() + cue.size());
 
         StatusGuiService::ShowTooltip("Plays the sequence of this map (or all its enabled shots when none is active) one shot after the other, in real time, or by the clock "
@@ -234,7 +257,7 @@ namespace DevTools::Workbench::Director::System
         }
 
         StatusGuiService::ShowTooltip("Adds a shot that shows the next Artemis bot in first person. Watches the next living bot in turn; the selected agent is not stored. "
-            "It is skipped while there is no live bot.");
+            "It is skipped while there is no live bot, and while the theater has runs loaded.");
 
         ImGui::SameLine();
         if (ImGui::Button("Add Follow"))
@@ -249,7 +272,8 @@ namespace DevTools::Workbench::Director::System
         }
 
         StatusGuiService::ShowTooltip("Adds a shot that follows the next Artemis bot with the free camera from a point on a sphere around it (a preset, the frame and the numbers are in its row). "
-            "It is skipped while there is no live bot, and the camera does not go through the walls of the map.");
+            "With runs loaded in the theater it follows a ghost, the one its row says, and never a bot. It is skipped while there is nobody to follow, and the camera "
+            "does not go through the walls of the map.");
     }
 
     auto DirectorUIService::DrawSequences(const DirectorFile& file, const DirectorStatus& status) -> void
@@ -473,7 +497,11 @@ namespace DevTools::Workbench::Director::System
 
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(std::string{ ShotKindName(shot.Kind) }.c_str());
-            if (DoesShotNeedAgent(shot.Kind)) StatusGuiService::ShowTooltip("Follows the next living bot in turn; the selected agent is not stored.");
+            if (DoesShotNeedAgent(shot.Kind))
+            {
+                StatusGuiService::ShowTooltip(shot.Kind == ShotKind::Follow ? "Follows the next living bot in turn, or a ghost with runs loaded; the selected agent is not stored."
+                    : "Shows the next living bot in turn; the selected agent is not stored. Skipped with runs loaded.");
+            }
 
             ImGui::TableNextColumn();
             this->DrawShotEnd(shot);
@@ -552,7 +580,11 @@ namespace DevTools::Workbench::Director::System
             }
         }
 
-        if (shot.Kind == ShotKind::Follow) this->DrawFollowFields(id, shot);
+        if (shot.Kind == ShotKind::Follow)
+        {
+            this->DrawFollowFields(id, shot);
+            this->DrawGhost(shot);
+        }
         this->DrawMark(shot);
     }
 
@@ -795,6 +827,83 @@ namespace DevTools::Workbench::Director::System
             if (ImGui::Checkbox("Real clock", &isRealClock)) change([isRealClock](ShotMark& edited) { edited.IsRealClock = isRealClock; });
             StatusGuiService::ShowTooltip("The turn and the length go in real seconds since the start of the shot, also with the theater paused.");
         }
+
+        ImGui::TreePop();
+    }
+
+    auto DirectorUIService::DrawGhost(const Shot& shot) -> void
+    {
+        const std::uint32_t id{ shot.Id };
+        const GhostChoice& choice{ shot.Ghost };
+        const auto change{ [this, id](const std::function<void(GhostChoice&)>& edit)
+        {
+            EditShot(m_DirectorStore, id, [&edit](Shot& edited) {
+                edit(edited.Ghost);
+                edited.Ghost = FitGhostChoice(edited.Ghost);
+            });
+        } };
+
+        // note: The ghost in turn is only known when the shot starts, so the row does not say it.
+        const LoadedRuns loaded{ m_TheaterStore.GetRuns() };
+        const auto scope{ GhostScopeOf(shot, m_TheaterStore.GetControls(), m_TheaterStore.GetPlayback().Seconds) };
+        const std::optional<std::size_t> run{ loaded.Runs ? PickGhost(*loaded.Runs, choice, scope, SubjectKey{}) : std::nullopt };
+
+        std::string label{ std::format("Ghost: {}", GhostPickName(choice.Pick)) };
+        if (choice.Pick == GhostPick::Random) label += std::format(" {}", choice.Seed);
+        if (choice.Updates != UpdateRange{})
+        {
+            label += choice.Updates.Last != 0 ? std::format(", updates {} to {}", choice.Updates.First, choice.Updates.Last) : std::format(", updates from {}", choice.Updates.First);
+        }
+        if (run && choice.Pick != GhostPick::Turn)
+        {
+            const auto& entry{ loaded.Runs->Runs[*run].Entry };
+            label += std::format(" (episode {}, update {}, return {:.2f})", entry.Episode, entry.Update, entry.Return);
+        }
+        const bool isOpen{ ImGui::TreeNode(std::format("{}###ghost", label).c_str()) };
+        StatusGuiService::ShowTooltip("Who the shot follows with runs loaded in the theater, chosen when it starts and the same until its end. Without runs it follows the next bot.");
+
+        const ImVec4 warningColor{ 1.0f, 0.6f, 0.0f, 1.0f };
+        if (loaded.Runs && !run)
+        {
+            ImGui::TextColored(warningColor, choice.Pick == GhostPick::Turn ? "no run of these plays at this second" : choice.Pick == GhostPick::First ? "no loaded run of these captured"
+                : "no loaded run is of these updates");
+        }
+        else if (run && choice.Pick != GhostPick::Turn && DoesShotNeedFlags(shot))
+        {
+            // The recording says it once the run is read, which is when the shot is about to play.
+            const std::shared_ptr<const SubjectTrack> track{ m_TrackStore.Find(GhostSubject(loaded.Runs->Runs[*run].Entry)) };
+            if (track && !track->OwnFlag) ImGui::TextColored(warningColor, "it is not known which flag is its own: the shot does not go to any");
+        }
+        if (!isOpen) return;
+
+        constexpr std::array<const char*, 4> k_PickLabels{ "Next in turn", "Best return", "First capture", "Random" };
+        int pick{ static_cast<int>(choice.Pick) };
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+        if (ImGui::Combo("##ghostPick", &pick, k_PickLabels.data(), static_cast<int>(k_PickLabels.size())))
+        {
+            change([pick](GhostChoice& edited) { edited.Pick = static_cast<GhostPick>(pick); });
+        }
+        StatusGuiService::ShowTooltip("Of the runs that are loaded and shown. Next in turn: the one after the last, of the ones that play when the shot starts. Best return: the highest one. "
+            "First capture: the first run of the training that captured. Random: one drawn by the number, the same every time.");
+
+        if (choice.Pick == GhostPick::Random)
+        {
+            int seed{ static_cast<int>(choice.Seed) };
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
+            if (ImGui::InputInt("##ghostSeed", &seed)) change([seed](GhostChoice& edited) { edited.Seed = static_cast<std::uint32_t>((std::max)(seed, 0)); });
+            StatusGuiService::ShowTooltip("The number of the draw. Another number is another run.");
+        }
+
+        std::array<int, 2> updates{ static_cast<int>(choice.Updates.First), static_cast<int>(choice.Updates.Last) };
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
+        if (ImGui::InputInt2("updates, 0 = no limit##ghostUpdates", updates.data(), ImGuiInputTextFlags_EnterReturnsTrue))
+        {
+            change([updates](GhostChoice& edited) {
+                edited.Updates = UpdateRange{ .First = static_cast<std::uint64_t>((std::max)(updates[0], 0)), .Last = static_cast<std::uint64_t>((std::max)(updates[1], 0)) };
+            });
+        }
+        StatusGuiService::ShowTooltip("Only the runs of these updates of the training, both included. Press Enter to apply. The same camera with the best of 0 to 300, of 300 to 900 and so on shows how they changed.");
 
         ImGui::TreePop();
     }

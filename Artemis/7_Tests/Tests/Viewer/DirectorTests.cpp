@@ -43,6 +43,7 @@ namespace
     using Perception::Players::Type::Player;
     using Perception::Players::Type::Players;
     using DevTools::Viewer::Director::State::DirectorStore;
+    using DevTools::Viewer::Director::State::TrackStore;
     using DevTools::Viewer::Director::System::AddRoundChange;
     using DevTools::Viewer::Director::System::AddShot;
     using DevTools::Viewer::Director::System::AddToSequence;
@@ -103,6 +104,7 @@ namespace
     using DevTools::Viewer::Director::Type::ImportCount;
     using DevTools::Viewer::Director::System::IsMarkValid;
     using DevTools::Viewer::Director::Type::CuePhase;
+    using DevTools::Viewer::Director::Type::GhostChoice;
     using DevTools::Viewer::Director::Type::ShotMark;
     using DevTools::Viewer::Director::Type::DirectorFile;
     using DevTools::Viewer::Director::Type::DirectorFrame;
@@ -151,6 +153,10 @@ namespace
     namespace VecMath = Common::Math::System;
 
     constexpr float k_Pi{ std::numbers::pi_v<float> };
+
+    // Whether there is a bot for a shot that needs one.
+    constexpr auto k_Somebody{ [](const Shot&) { return true; } };
+    constexpr auto k_Nobody{ [](const Shot&) { return false; } };
 
     auto Seconds(float value) -> ShotEnd
     {
@@ -286,7 +292,8 @@ namespace
         CollectingSink Sink{};
         Log Logger{ Sink };
         DirectorStore Store{};
-        DirectorService Service{ Store, Logger };
+        TrackStore Tracks{};
+        DirectorService Service{ Store, Tracks, Logger };
     };
 
     // A theater of the tests as the player is: it takes the hold of the last frame, goes over the switches of the user, and shows its seconds in the next.
@@ -649,26 +656,26 @@ TEST(DirectorTests, ThePlayableShotSkipsPovWithoutBotsAndNeverLoops)
     shots.push_back(PovShot("c"));
     const ShotIndexList playlist{ Indices({ 0, 1, 2 }) };
 
-    EXPECT_EQ(NextPlayableShot(shots, playlist, 0, 1, true), std::optional<std::size_t>{ 0 });
-    EXPECT_EQ(NextPlayableShot(shots, playlist, 0, 1, false), std::optional<std::size_t>{ 1 });
-    EXPECT_EQ(NextPlayableShot(shots, playlist, 2, 1, false), std::optional<std::size_t>{ 1 });
-    EXPECT_EQ(NextPlayableShot(shots, playlist, 2, -1, false), std::optional<std::size_t>{ 1 });
-    EXPECT_EQ(NextPlayableShot(shots, playlist, 7, 1, true), std::optional<std::size_t>{ 0 });
+    EXPECT_EQ(NextPlayableShot(shots, playlist, 0, 1, k_Somebody), std::optional<std::size_t>{ 0 });
+    EXPECT_EQ(NextPlayableShot(shots, playlist, 0, 1, k_Nobody), std::optional<std::size_t>{ 1 });
+    EXPECT_EQ(NextPlayableShot(shots, playlist, 2, 1, k_Nobody), std::optional<std::size_t>{ 1 });
+    EXPECT_EQ(NextPlayableShot(shots, playlist, 2, -1, k_Nobody), std::optional<std::size_t>{ 1 });
+    EXPECT_EQ(NextPlayableShot(shots, playlist, 7, 1, k_Somebody), std::optional<std::size_t>{ 0 });
 
     // The answer is a playlist position, not a library one.
     const ShotIndexList reordered{ Indices({ 2, 1, 0 }) };
-    EXPECT_EQ(NextPlayableShot(shots, reordered, 0, 1, false), std::optional<std::size_t>{ 1 });
+    EXPECT_EQ(NextPlayableShot(shots, reordered, 0, 1, k_Nobody), std::optional<std::size_t>{ 1 });
 
     ShotList onlyPov{};
     onlyPov.push_back(PovShot("a"));
     onlyPov.push_back(PovShot("b"));
-    EXPECT_EQ(NextPlayableShot(onlyPov, Indices({ 0, 1 }), 0, 1, false), std::nullopt);
-    EXPECT_EQ(NextPlayableShot(shots, ShotIndexList{}, 0, 1, true), std::nullopt);
+    EXPECT_EQ(NextPlayableShot(onlyPov, Indices({ 0, 1 }), 0, 1, k_Nobody), std::nullopt);
+    EXPECT_EQ(NextPlayableShot(shots, ShotIndexList{}, 0, 1, k_Somebody), std::nullopt);
 
     // A shot that is not valid is not played either, and a position out of the library is skipped.
     ShotList broken{};
     broken.push_back(FixedShot("zero", Seconds(0.0f), Vec3{}));
-    EXPECT_EQ(NextPlayableShot(broken, Indices({ 0, 5 }), 0, 1, true), std::nullopt);
+    EXPECT_EQ(NextPlayableShot(broken, Indices({ 0, 5 }), 0, 1, k_Somebody), std::nullopt);
 }
 
 // --- Advance: the end of each shot ---
@@ -1357,8 +1364,8 @@ TEST(DirectorTests, AShotGoesOnFromItsSecondsWhenTheRunsAreLoadedReplacedOrUnloa
 
 TEST(DirectorTests, TheFilesTheUserHasLoadAndAreWrittenAsTheyWere)
 {
-    // The files of the user before the marks, without their comments.
-    constexpr std::array<std::string_view, 6> k_Files{ {
+    // The files of the user, without their comments. Only the last one is of after the marks.
+    constexpr std::array<std::string_view, 7> k_Files{ {
         // Map_Alien_Landing_8v8.txt
         R"(version 2
 shot|39|follow|Follow 1|on|hold|motion 180.000 13.000 3.600 0.000 2.000 0.000 0.300 0.300|agent|none
@@ -1407,6 +1414,22 @@ shot|29|pov|POV|on|s 3
 sequence|Test|14 17 38 32 33 22 29
 sequence|asd|
 )",
+        // Map_C1.txt
+        R"(version 2
+shot|41|orbit|Orbit 1|on|s 20|46.549 140.826 22.823|4.471 11.536 90.811 10
+ghost|41|turn|0|1|together|real
+shot|39|fixed|Fixed 1|on|s 5|51.112 144.414 28.872|-135.756 -49.800
+ghost|39|turn|0|1|together|theater
+shot|50|fixed|Top-Down|on|s 5|46.562 139.685 33.035|89.769 -89.000
+shot|51|fixed|Two flags, one side 1|on|s 5|51.458 144.777 20.414|-134.687 8.689
+shot|52|fixed|Two flags, one side 2|on|s 5|42.005 135.297 20.480|-314.452 8.116
+shot|53|fixed|Two flags, both sides 1|on|s 5|51.510 135.737 20.482|-220.804 6.321
+shot|54|fixed|Two flags, both sides 2|on|s 5|41.569 144.127 20.450|-41.039 5.748
+shot|55|orbit|Orbit|on|s 5|46.575 139.860 20.288|3.481 10.595 -0.089 10
+shot|56|pov|POV|on|s 3
+sequence|Test|50 51 52 53 54 55 56
+active|Test
+)",
     } };
 
     for (const std::string_view text : k_Files)
@@ -1414,7 +1437,11 @@ sequence|asd|
         const auto parsed{ ParseDirectorFile(text) };
         EXPECT_EQ(parsed.Skipped, 0u) << text;
         EXPECT_EQ(parsed.DroppedIds, 0u) << text;
-        for (const Shot& shot : parsed.File.Shots) EXPECT_TRUE(shot.Mark == ShotMark{});
+        for (const Shot& shot : parsed.File.Shots)
+        {
+            EXPECT_EQ(shot.Mark == ShotMark{}, !text.contains(std::format("\nghost|{}|", shot.Id)));
+            EXPECT_TRUE(shot.Ghost == GhostChoice{});
+        }
 
         std::string written{};
         for (const auto line : std::views::split(FormatDirectorFile(parsed.File), '\n'))
@@ -1969,7 +1996,11 @@ TEST(DirectorTests, ARetakeOfAPovShotWithoutBotsWaitsForOneAndTakesNoOtherShot)
     for (int i{ 0 }; i < 200; ++i) EXPECT_FALSE(stand.Frame(0.02).HasShot);
     EXPECT_FALSE(stand.Hold);
 
+    // With runs loaded the bot is hidden behind the ghosts, so it still waits.
     stand.Roster = { Human(1), Bot(9, 1) };
+    for (int i{ 0 }; i < 200; ++i) EXPECT_FALSE(stand.Frame(0.02).HasShot);
+
+    stand.Load = 0;
     EXPECT_EQ(stand.Until(CuePhase::Running).PovPlayer, 9u);
 }
 
@@ -3674,12 +3705,12 @@ TEST(DirectorTests, AFollowShotIsSkippedWithoutLiveBotsLikeAPovShot)
     shots.push_back(FixedShot("b", Seconds(5.0f), Vec3{}));
     const ShotIndexList playlist{ Indices({ 0, 1 }) };
 
-    EXPECT_EQ(NextPlayableShot(shots, playlist, 0, 1, true), std::optional<std::size_t>{ 0 });
-    EXPECT_EQ(NextPlayableShot(shots, playlist, 0, 1, false), std::optional<std::size_t>{ 1 });
+    EXPECT_EQ(NextPlayableShot(shots, playlist, 0, 1, k_Somebody), std::optional<std::size_t>{ 0 });
+    EXPECT_EQ(NextPlayableShot(shots, playlist, 0, 1, k_Nobody), std::optional<std::size_t>{ 1 });
 
     ShotList only{};
     only.push_back(FollowShot());
-    EXPECT_EQ(NextPlayableShot(only, Indices({ 0 }), 0, 1, false), std::nullopt);
+    EXPECT_EQ(NextPlayableShot(only, Indices({ 0 }), 0, 1, k_Nobody), std::nullopt);
 }
 
 TEST(DirectorTests, AFollowShotAsksTheGameForNoPov)

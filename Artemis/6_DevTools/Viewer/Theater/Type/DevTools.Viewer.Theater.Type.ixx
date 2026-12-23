@@ -289,6 +289,8 @@ export namespace DevTools::Viewer::Theater::Type
         double Length{ 0.0 };
         // At the end the clock goes back to 0.
         bool IsLoop{ false };
+        // Each run starts when it started in the training, else all at 0.
+        bool IsRealTime{ true };
         // The last TheaterHold::Serial the clock was moved for, and whether the poses of the place it went to are not all in memory yet.
         std::uint64_t HoldSerial{ 0 };
         bool IsWaitingForPoses{ false };
