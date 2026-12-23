@@ -1,5 +1,6 @@
 module;
 
+#include <windows.h>
 #include "External/minhook/include/MinHook.h"
 
 module Engine.Capture.Hook;
@@ -42,6 +43,7 @@ namespace Engine::Capture::Hook
         self->ApplyMatchSetup();
         self->ApplyPov();
         self->ApplyOwnCamera();
+        self->WatchRequests();
         self->ApplyAnnouncer();
         self->ApplyObjectHide();
 
@@ -132,6 +134,11 @@ namespace Engine::Capture::Hook
     auto SimulationTicksDetour::ApplyOwnCamera() -> void
     {
         m_OwnCameraService.Update(m_CaptureStore.GetThreadContext());
+    }
+
+    auto SimulationTicksDetour::WatchRequests() -> void
+    {
+        m_RequestWatchService.Update(GetCurrentThreadId(), steady_clock::now());
     }
 
     auto SimulationTicksDetour::ApplyAnnouncer() -> void

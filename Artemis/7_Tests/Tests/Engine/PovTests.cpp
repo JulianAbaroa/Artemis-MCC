@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 import Common.Engine.Type;
+import Engine.Base.Memory.State;
 import Engine.Base.Pov.Type;
 import Engine.Base.Pov.State;
 import Engine.Base.Pov.System;
@@ -11,6 +12,7 @@ import std;
 namespace
 {
     using Common::Engine::Type::k_NoHandle;
+    using Engine::Base::Memory::State::PresentBeatStore;
     using Engine::Base::Pov::State::PovRequestStore;
     using Engine::Base::Pov::State::PovStatusStore;
     using Engine::Base::Pov::System::DecidePovCall;
@@ -134,7 +136,8 @@ TEST(PovTests, TheViewIsOnOtherPlayerWhenTheEngineShowsTheRequestedPlayerThatIsN
 
 TEST(PovTests, TheRequestStoreGivesWhatWasPublishedUntilItIsCleared)
 {
-    PovRequestStore store{};
+    PresentBeatStore beats{};
+    PovRequestStore store{ beats };
     EXPECT_FALSE(store.Read(std::chrono::seconds{ 1 }).has_value());
 
     store.Publish(k_Bot);
@@ -152,7 +155,8 @@ TEST(PovTests, TheRequestStoreGivesWhatWasPublishedUntilItIsCleared)
 
 TEST(PovTests, AnOldRequestIsTakenAsNone)
 {
-    PovRequestStore store{};
+    PresentBeatStore beats{};
+    PovRequestStore store{ beats };
     store.Publish(k_Bot);
 
     std::this_thread::sleep_for(std::chrono::milliseconds{ 20 });
@@ -168,7 +172,8 @@ TEST(PovTests, AnOldRequestIsTakenAsNone)
 TEST(PovTests, AStallOfTheReaderDoesNotAgeTheRequest)
 {
     // The game thread stood still (DA0379): the request is still the current one, so the view does not go back to the local player.
-    PovRequestStore store{};
+    PresentBeatStore beats{};
+    PovRequestStore store{ beats };
     store.Publish(k_Bot);
     EXPECT_TRUE(store.Read(k_PovRequestMaxAge).has_value());
 
@@ -184,7 +189,8 @@ TEST(PovTests, TheMaxAgeOfARequestIsOneHundredMilliseconds)
 
 TEST(PovTests, TheRequestStoreNeverGivesATornRequest)
 {
-    PovRequestStore store{};
+    PresentBeatStore beats{};
+    PovRequestStore store{ beats };
     std::atomic<bool> isDone{ false };
 
     // The writer alternates two handles, and a reader only ever sees one of them.

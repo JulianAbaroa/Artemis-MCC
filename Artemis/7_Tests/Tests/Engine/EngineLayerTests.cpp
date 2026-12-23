@@ -659,7 +659,8 @@ TEST(EngineLayerTests, OwnCameraRequestCarriesTheModeAndWithdrawsIt)
 {
     using Engine::Base::Memory::Type::OwnCamera::OwnCameraMode;
 
-    Engine::Base::Memory::State::OwnCameraStore store{};
+    Engine::Base::Memory::State::PresentBeatStore beats{};
+    Engine::Base::Memory::State::OwnCameraStore store{ beats };
     const std::chrono::nanoseconds longAge{ std::chrono::seconds{ 10 } };
 
     // Nothing was asked yet.
@@ -680,7 +681,8 @@ TEST(EngineLayerTests, OwnCameraRequestOlderThanTheMaxAgeIsNone)
 {
     using Engine::Base::Memory::Type::OwnCamera::OwnCameraMode;
 
-    Engine::Base::Memory::State::OwnCameraStore store{};
+    Engine::Base::Memory::State::PresentBeatStore beats{};
+    Engine::Base::Memory::State::OwnCameraStore store{ beats };
     const std::chrono::milliseconds maxAge{ 10 };
 
     // note: No read before the wait: a gap of more than 50 ms between two reads is a stall of the reader, which does not age the request.

@@ -206,6 +206,9 @@ namespace Engine::Render::System
             if (!m_RenderStore.IsReady()) return;
         }
 
+        // The requests of the Viewer are published by the handlers of this frame (DA0379).
+        m_PresentBeatStore.Beat(GetCurrentThreadId());
+
         this->Raise(m_OnFrame, "OnFrame");
         this->Raise(m_OnPostFrame, "OnPostFrame");
     }

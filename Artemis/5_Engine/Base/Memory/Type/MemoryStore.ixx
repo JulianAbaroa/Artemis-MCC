@@ -11,6 +11,46 @@ export namespace Engine::Base::Memory::Type::Store
     // for the PPO update of the client), not a frame (DA0379).
     inline constexpr std::int64_t k_ReaderStallNanoseconds{ 50'000'000 };
 
+    // Shortest time between two lines of the log about the same request of the Viewer (DA0379), so a bad stretch does not flood it.
+    inline constexpr std::chrono::seconds k_RequestLogPeriod{ 5 };
+
+    // When a request of the Viewer was published: the steady clock and the Present frame it belongs to (PresentBeatStore).
+    struct RequestStamp
+    {
+        std::int64_t Nanoseconds{};
+        std::uint64_t Frame{};
+    };
+
+    // How late the requests of a store have been, for the log. A request is late when it is not repeated within its max age, the stalls of its readers
+    // apart (DA0379).
+    // note: The fields are read one by one, so a read can mix two updates.
+    struct RequestLateness
+    {
+        // Requests that were late since the store was made.
+        std::uint32_t LateCount{};
+
+        // Whether the current request is late: the numbers of the last one are not of this one yet.
+        bool IsLate{};
+
+        // The last late request that was published again: the time between the two, the Present frames that began in it and the times it was read.
+        std::int64_t LastNanoseconds{};
+        std::uint64_t LastFrames{};
+        std::uint32_t LastReads{};
+    };
+
+    // What the log already said about a request (RequestWatchService). Game thread only.
+    struct RequestLogState
+    {
+        // Late requests before this match, and at the last line of the log.
+        std::uint32_t BaseCount{};
+        std::uint32_t LoggedCount{};
+
+        // The longest time between two requests of the match, only of late ones.
+        std::int64_t LongestNanoseconds{};
+
+        std::chrono::steady_clock::time_point NextLine{};
+    };
+
     // The time the readers of a double buffered store stood still since its last write (DA0379). The age of a value is measured without it:
     // the writer (the Viewer at Present) cannot publish while the game thread is stopped, so after a stall the last value is still the
     // current one. Only a writer that stops while the readers keep running lets its value age out.

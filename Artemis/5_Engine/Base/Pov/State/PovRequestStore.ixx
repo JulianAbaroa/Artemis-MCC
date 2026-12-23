@@ -1,6 +1,6 @@
 export module Engine.Base.Pov.State:Request;
 
-import Engine.Base.Memory.Type;
+import Engine.Base.Memory.State;
 import Engine.Base.Pov.Type;
 import std;
 
@@ -13,12 +13,14 @@ export namespace Engine::Base::Pov::State
     class PovRequestStore
     {
     private:
+        using PresentBeatStore = Engine::Base::Memory::State::PresentBeatStore;
+        using RequestLifeStore = Engine::Base::Memory::State::RequestLifeStore;
         using PovRequest = Engine::Base::Pov::Type::PovRequest;
         using PovRequestSlot = Engine::Base::Pov::Type::PovRequestSlot;
-        using ReaderStallClock = Engine::Base::Memory::Type::Store::ReaderStallClock;
 
     public:
-        PovRequestStore() = default;
+        explicit PovRequestStore(const PresentBeatStore& presentBeatStore) :
+            m_Life(presentBeatStore) {}
         ~PovRequestStore() = default;
 
         PovRequestStore(const PovRequestStore&) = delete;
@@ -36,10 +38,13 @@ export namespace Engine::Base::Pov::State
         // note: Wait free and without allocations, for the game thread.
         auto Read(std::chrono::nanoseconds maxAge) const -> std::optional<PovRequest>;
 
+        // return: The life of the request: how late it has been, for the log.
+        auto GetLife() -> RequestLifeStore&;
+
     private:
         std::array<PovRequestSlot, 2> m_Slots{};
         std::atomic<std::uint32_t> m_Current{ 0 };
-        mutable ReaderStallClock m_ReaderStall{};
+        mutable RequestLifeStore m_Life;
 
         auto Write(bool isActive, std::uint32_t playerHandle) -> void;
 

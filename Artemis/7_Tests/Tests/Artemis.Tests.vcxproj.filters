@@ -87,6 +87,9 @@
     <ClCompile Include="Engine\PovTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Engine\RequestLifeTests.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Engine\ClientFrameTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>

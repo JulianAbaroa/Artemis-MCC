@@ -9,6 +9,8 @@ import std;
 
 namespace
 {
+    using Engine::Base::Memory::Type::Store::RequestStamp;
+
     using Engine::Base::Memory::Type::Store::k_SlotReadAttempts;
 
     auto NowNanoseconds() -> std::int64_t
@@ -28,6 +30,7 @@ namespace Engine::Base::Memory::State
         assert(m_Writer.load() == std::this_thread::get_id());
 #endif
 
+        const RequestStamp stamp{ m_Life.MakeStamp(NowNanoseconds()) };
         const std::uint32_t next{ m_Current.load(std::memory_order_relaxed) ^ 1u };
         CameraOverrideSlot& slot{ m_Slots[next] };
 
@@ -45,11 +48,12 @@ namespace Engine::Base::Memory::State
         for (std::size_t i{ 0 }; i < values.size(); ++i) slot.Values[i].store(values[i], std::memory_order_relaxed);
 
         slot.IsActive.store(isActive, std::memory_order_relaxed);
-        slot.StampNanoseconds.store(NowNanoseconds(), std::memory_order_relaxed);
+        slot.StampNanoseconds.store(stamp.Nanoseconds, std::memory_order_relaxed);
+        slot.StampFrame.store(stamp.Frame, std::memory_order_relaxed);
         slot.Sequence.store(sequence + 2, std::memory_order_release);
 
         m_Current.store(next, std::memory_order_release);
-        m_ReaderStall.Reset();
+        m_Life.Renew(stamp);
     }
 
     auto CameraOverrideStore::Publish(const CameraOverride& pose) -> void
@@ -65,7 +69,6 @@ namespace Engine::Base::Memory::State
     auto CameraOverrideStore::Read(std::chrono::nanoseconds maxAge) const -> std::optional<CameraOverride>
     {
         const std::int64_t now{ NowNanoseconds() };
-        const std::int64_t stalled{ m_ReaderStall.Read(now) };
 
         for (int attempt{ 0 }; attempt < k_SlotReadAttempts; ++attempt)
         {
@@ -77,13 +80,13 @@ namespace Engine::Base::Memory::State
             std::array<float, 9> values{};
             for (std::size_t i{ 0 }; i < values.size(); ++i) values[i] = slot.Values[i].load(std::memory_order_relaxed);
             const bool isActive{ slot.IsActive.load(std::memory_order_relaxed) };
-            const std::int64_t stamp{ slot.StampNanoseconds.load(std::memory_order_relaxed) };
+            const RequestStamp stamp{ .Nanoseconds = slot.StampNanoseconds.load(std::memory_order_relaxed),
+                .Frame = slot.StampFrame.load(std::memory_order_relaxed) };
 
             std::atomic_thread_fence(std::memory_order_acquire);
             if (slot.Sequence.load(std::memory_order_relaxed) != before) continue;
 
-            if (!isActive) return std::nullopt;
-            if (now - stamp - stalled > maxAge.count()) return std::nullopt;
+            if (!m_Life.IsAlive(isActive, stamp, now, maxAge)) return std::nullopt;
 
             CameraOverride pose{};
             pose.Eye = { values[0], values[1], values[2] };
@@ -93,6 +96,11 @@ namespace Engine::Base::Memory::State
         }
 
         return std::nullopt;
+    }
+
+    auto CameraOverrideStore::GetLife() -> RequestLifeStore&
+    {
+        return m_Life;
     }
 
     auto CameraOverrideStore::IsActive() const -> bool

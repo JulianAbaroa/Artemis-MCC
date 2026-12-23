@@ -9,6 +9,8 @@ import std;
 
 namespace
 {
+    using std::chrono::steady_clock;
+
     using Engine::Base::Memory::System::MemoryReaderService;
     using Engine::Base::Memory::Type::OwnCamera::DebugSetFlyingFunction;
     using Engine::Base::Memory::Type::OwnCamera::DirectorSetModeFunction;
@@ -33,6 +35,7 @@ namespace
     using Engine::Base::Memory::Type::Signature::k_DirectorSetModePrologue;
     using Engine::Base::Memory::Type::Signature::k_DirectorSetModeRva;
     using Engine::Base::Memory::Type::Signature::k_OwnCameraWindow;
+    using Engine::Base::Memory::Type::Store::k_RequestLogPeriod;
 
     // return: The value at the address, or nothing when it cannot be read.
     template<typename T>
@@ -135,7 +138,7 @@ namespace Engine::Base::Memory::System
     auto OwnCameraService::ResetLocal() -> void
     {
         m_IsSetDone = false;
-        m_IsReclaimWarned = false;
+        m_NextReclaimLine = steady_clock::time_point{};
     }
 
     auto OwnCameraService::RestoreOriginal() -> void
@@ -174,10 +177,12 @@ namespace Engine::Base::Memory::System
             {
                 m_Store.CountReclaim();
 
-                if (!m_IsReclaimWarned)
+                const steady_clock::time_point now{ steady_clock::now() };
+                if (now >= m_NextReclaimLine)
                 {
-                    m_IsReclaimWarned = true;
-                    m_Log.Message("[OwnCameraService] WARNING: The game took the director back (type {}), the own camera sets it again.", *type);
+                    m_NextReclaimLine = now + k_RequestLogPeriod;
+                    m_Log.Message("[OwnCameraService] WARNING: The game took the director back (type {}), the own camera sets it again ({} times in the match).",
+                        *type, m_Store.GetStatus().Reclaims);
                 }
             }
 

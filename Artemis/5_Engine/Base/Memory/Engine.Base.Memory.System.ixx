@@ -4,3 +4,4 @@ export import :Reader;
 export import :AOB;
 export import :Camera;
 export import :OwnCamera;
+export import :RequestWatch;

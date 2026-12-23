@@ -43,7 +43,7 @@ export namespace Engine::Render
     public:
         Layer(Services::Layer& service, Engine::Base::Layer& base) :
             m_InputService(service.m_Log),
-            m_RenderService(service.m_Log, m_RenderStore),
+            m_RenderService(service.m_Log, m_RenderStore, base.m_PresentBeatStore),
             m_SwapChainLocator(service.m_Log),
             m_DrawCaptureService(service.m_Log, m_RenderStore, m_DrawCaptureStore, base.m_PuppetRequestStore, base.m_RenderProbeService, service.m_SettingsStore),
             m_EntryInjectionService(service.m_Log, base.m_AOBService, base.m_GameCameraService, m_EntryInjectionStore, m_GhostFrameStore,

@@ -1,5 +1,8 @@
 export module Engine.Base.Memory.State:OwnCamera;
 
+import :PresentBeat;
+import :RequestLife;
+
 import Engine.Base.Memory.Type;
 import std;
 
@@ -18,10 +21,10 @@ export namespace Engine::Base::Memory::State
     private:
         using OwnCameraMode = Engine::Base::Memory::Type::OwnCamera::OwnCameraMode;
         using OwnCameraStatus = Engine::Base::Memory::Type::OwnCamera::OwnCameraStatus;
-        using ReaderStallClock = Engine::Base::Memory::Type::Store::ReaderStallClock;
 
     public:
-        OwnCameraStore() = default;
+        explicit OwnCameraStore(const PresentBeatStore& presentBeatStore) :
+            m_Life(presentBeatStore) {}
         ~OwnCameraStore() = default;
 
         OwnCameraStore(const OwnCameraStore&) = delete;
@@ -35,6 +38,9 @@ export namespace Engine::Base::Memory::State
         // return: The mode asked for, or nothing when there is no request, it is withdrawn or it is older than maxAge.
         // note: Wait free and without allocations, for the game thread.
         auto Read(std::chrono::nanoseconds maxAge) const -> std::optional<OwnCameraMode>;
+
+        // return: The life of the request: how late it has been, for the log.
+        auto GetLife() -> RequestLifeStore&;
 
         // Writes what the game thread did in its last update: whether the own camera is on, and the director type and camera mode it read.
         auto SetApplied(bool isOn, std::uint32_t type, std::uint32_t mode) -> void;
@@ -54,7 +60,8 @@ export namespace Engine::Base::Memory::State
         // The request: 0 none, 1 fly, 2 static.
         std::atomic<std::uint8_t> m_Request{ 0 };
         std::atomic<std::int64_t> m_StampNanoseconds{ 0 };
-        mutable ReaderStallClock m_ReaderStall{};
+        std::atomic<std::uint64_t> m_StampFrame{ 0 };
+        mutable RequestLifeStore m_Life;
 
         std::atomic<bool> m_IsOn{ false };
         std::atomic<std::uint32_t> m_Type{ k_NotRead };

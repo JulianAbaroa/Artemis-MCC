@@ -35,6 +35,7 @@ export namespace Engine::Base::Pov::Type
         std::atomic<std::uint32_t> Sequence{ 0 };
         std::atomic<bool> IsActive{ false };
         std::atomic<std::int64_t> StampNanoseconds{ 0 };
+        std::atomic<std::uint64_t> StampFrame{ 0 };
         std::atomic<std::uint32_t> PlayerHandle{ k_NoHandle };
     };
 
