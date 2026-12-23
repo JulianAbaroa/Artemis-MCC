@@ -118,11 +118,11 @@ namespace DevTools::Viewer::Director::System
         return shot.Kind == ShotKind::Follow && (shot.FollowSubjectRole != FollowRole::Agent || (shot.FollowSecond && *shot.FollowSecond != FollowRole::Agent));
     }
 
-    auto GhostScopeOf(const Shot& shot, const TheaterControls& panel, double clockSeconds) -> GhostScope
+    auto GhostScopeOf(const Shot& shot, const TheaterControls& panel, double clockSeconds, std::uint32_t mapId) -> GhostScope
     {
-        if (!shot.Mark.StartSeconds) return GhostScope{ .Seconds = clockSeconds, .IsRealTime = panel.IsRealTime, .Updates = panel.Updates };
+        if (!shot.Mark.StartSeconds) return GhostScope{ .Seconds = clockSeconds, .IsRealTime = panel.IsRealTime, .Updates = panel.Updates, .MapId = mapId };
 
-        return GhostScope{ .Seconds = *shot.Mark.StartSeconds, .IsRealTime = shot.Mark.IsRealTime, .Updates = shot.Mark.Updates.value_or(panel.Updates) };
+        return GhostScope{ .Seconds = *shot.Mark.StartSeconds, .IsRealTime = shot.Mark.IsRealTime, .Updates = shot.Mark.Updates.value_or(panel.Updates), .MapId = mapId };
     }
 
     auto FindGhost(const TheaterLibrary& runs, const SubjectKey& key) -> std::optional<std::size_t>
@@ -141,6 +141,9 @@ namespace DevTools::Viewer::Director::System
     auto CanPickGhost(const TheaterLibrary& runs, std::size_t run, const GhostChoice& choice, const GhostScope& scope) -> bool
     {
         if (run >= runs.Runs.size()) return false;
+
+        const std::uint32_t mapId{ runs.Runs[run].MapId };
+        if (scope.MapId != 0 && mapId != 0 && mapId != scope.MapId) return false;
 
         const IndexEntry& entry{ runs.Runs[run].Entry };
         if (!IsUpdateShown(scope.Updates, entry.Update) || !IsUpdateShown(choice.Updates, entry.Update)) return false;
@@ -170,12 +173,26 @@ namespace DevTools::Viewer::Director::System
         const auto isBefore{ [&choice](const IndexEntry& a, const IndexEntry& b)
         {
             if (choice.Pick == GhostPick::Best) return IsBetter(a, b);
-            if (choice.Pick == GhostPick::First) return IsEarlier(a, b);
-
-            return LotOf(choice.Seed, a) < LotOf(choice.Seed, b);
+            return IsEarlier(a, b);
         } };
 
         std::optional<std::size_t> picked{};
+        if (choice.Pick == GhostPick::Random)
+        {
+            std::uint64_t lowest{ 0 };
+            for (std::size_t run{ 0 }; run < count; ++run)
+            {
+                if (!CanPickGhost(runs, run, choice, scope)) continue;
+
+                const std::uint64_t lot{ LotOf(choice.Seed, runs.Runs[run].Entry) };
+                if (picked && lot >= lowest) continue;
+
+                lowest = lot;
+                picked = run;
+            }
+            return picked;
+        }
+
         for (std::size_t run{ 0 }; run < count; ++run)
         {
             if (CanPickGhost(runs, run, choice, scope) && (!picked || isBefore(runs.Runs[run].Entry, runs.Runs[*picked].Entry))) picked = run;

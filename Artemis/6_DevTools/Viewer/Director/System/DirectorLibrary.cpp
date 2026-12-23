@@ -14,6 +14,7 @@ namespace
     using DevTools::Viewer::Director::System::FollowRoleName;
     using DevTools::Viewer::Director::System::GhostPickName;
     using DevTools::Viewer::Director::System::IsGhostChoiceValid;
+    using DevTools::Viewer::Director::System::IsGhostChosen;
     using DevTools::Viewer::Director::System::IsMarkValid;
     using DevTools::Viewer::Director::System::IsShotEndValid;
     using DevTools::Viewer::Director::System::IsShotValid;
@@ -568,8 +569,12 @@ namespace
                 Shot& own{ file.Shots[match->second] };
                 copy.Id = own.Id;
                 copy.IsEnabled = own.IsEnabled;
+
+                // note: Whose ghost it was says whether a start is a second of the clock or of a run. One that is of the other kind now goes to 0.
+                const bool isOfRun{ IsGhostChosen(shot.Mark.StartSeconds ? shot : own) };
                 if (!copy.Mark.StartSeconds) copy.Mark = own.Mark;
                 if (copy.Ghost == GhostChoice{}) copy.Ghost = own.Ghost;
+                if (copy.Mark.StartSeconds && IsGhostChosen(copy) != isOfRun) copy.Mark.StartSeconds = 0.0;
                 own = std::move(copy);
                 places.emplace(shot.Id, own.Id);
                 ++count.Updated;

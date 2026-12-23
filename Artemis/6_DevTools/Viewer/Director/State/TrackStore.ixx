@@ -49,7 +49,10 @@ export namespace DevTools::Viewer::Director::State
         // return: The track of a ghost, null while it is not read (or never will be).
         auto Find(const SubjectKey& key) const -> std::shared_ptr<const SubjectTrack>;
 
-        // return: Where the track is, none when nobody wants it.
+        // return: The map the heads are of, 0 before they are known. The runs of another map cannot be read.
+        auto GetMapId() const -> std::uint32_t;
+
+        // return: Where the track is, none when nobody wants it. One of a run of another map is Failed: it does not come while the map is this one.
         auto GetPhase(const SubjectKey& key) const -> std::optional<TrackPhase>;
 
         // return: The tracks the user wants.

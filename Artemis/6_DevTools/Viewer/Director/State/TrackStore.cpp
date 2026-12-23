@@ -103,11 +103,19 @@ namespace DevTools::Viewer::Director::State
         return entry != m_Entries.end() ? entry->Track : nullptr;
     }
 
+    auto TrackStore::GetMapId() const -> std::uint32_t
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        return m_Heads ? m_Heads->MapId : 0;
+    }
+
     auto TrackStore::GetPhase(const SubjectKey& key) const -> std::optional<TrackPhase>
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
         const auto entry{ std::ranges::find(m_Entries, key, &TrackEntry::Key) };
-        return entry != m_Entries.end() ? std::optional<TrackPhase>{ entry->Phase } : std::nullopt;
+        if (entry == m_Entries.end()) return std::nullopt;
+
+        return entry->Phase == TrackPhase::Queued && m_Heads && !this->IsReadable(*entry) ? TrackPhase::Failed : entry->Phase;
     }
 
     auto TrackStore::GetStatus(TrackUser user) const -> TrackStatus

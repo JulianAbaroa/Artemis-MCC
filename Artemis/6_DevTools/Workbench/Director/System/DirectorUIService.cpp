@@ -767,7 +767,7 @@ namespace DevTools::Workbench::Director::System
             const TheaterControls panel{ m_TheaterStore.GetControls() };
             const bool isRealTime{ hold ? ApplyHold(*hold, panel).IsRealTime : panel.IsRealTime };
             const LoadedRuns loaded{ m_TheaterStore.GetRuns() };
-            const auto run{ loaded.Runs ? PickGhost(*loaded.Runs, shot.Ghost, GhostScopeOf(shot, panel, here), SubjectKey{}) : std::nullopt };
+            const auto run{ loaded.Runs ? PickGhost(*loaded.Runs, shot.Ghost, GhostScopeOf(shot, panel, here, m_TrackStore.GetMapId()), SubjectKey{}) : std::nullopt };
             isHere = run && here >= GhostStartSeconds(*loaded.Runs, *run, isRealTime) && here <= GhostEndSeconds(*loaded.Runs, *run, isRealTime);
             if (isHere) here -= GhostStartSeconds(*loaded.Runs, *run, isRealTime);
         }
@@ -864,7 +864,7 @@ namespace DevTools::Workbench::Director::System
 
         // note: The ghost in turn is only known when the shot starts, so the row does not say it.
         const LoadedRuns loaded{ m_TheaterStore.GetRuns() };
-        const auto scope{ GhostScopeOf(shot, m_TheaterStore.GetControls(), m_TheaterStore.GetPlayback().Seconds) };
+        const auto scope{ GhostScopeOf(shot, m_TheaterStore.GetControls(), m_TheaterStore.GetPlayback().Seconds, m_TrackStore.GetMapId()) };
         const std::optional<std::size_t> run{ loaded.Runs ? PickGhost(*loaded.Runs, choice, scope, SubjectKey{}) : std::nullopt };
 
         std::string label{ std::format("Ghost: {}", GhostPickName(choice.Pick)) };
@@ -884,8 +884,8 @@ namespace DevTools::Workbench::Director::System
         const ImVec4 warningColor{ 1.0f, 0.6f, 0.0f, 1.0f };
         if (loaded.Runs && !run)
         {
-            ImGui::TextColored(warningColor, choice.Pick == GhostPick::Turn ? "no run of these plays at this second" : choice.Pick == GhostPick::First ? "no loaded run of these captured"
-                : "no loaded run is of these updates");
+            ImGui::TextColored(warningColor, choice.Pick == GhostPick::Turn ? "no run of these and of this map plays at this second" : choice.Pick == GhostPick::First ? "no loaded run of these and of this map captured"
+                : "no loaded run is of these updates and of this map");
         }
         else if (run && choice.Pick != GhostPick::Turn && DoesShotNeedFlags(shot))
         {

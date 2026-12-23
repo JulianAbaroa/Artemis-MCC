@@ -31,8 +31,10 @@ export namespace DevTools::Viewer::Director::System
     // return: Whether the shot frames a flag or a stand, so it needs to know which ones are of its ghost.
     auto DoesShotNeedFlags(const Director::Type::Shot& shot) -> bool;
 
+    // param mapId: The map of the match, 0 for any.
     // return: What the theater shows when the shot starts: its mark says it, and what the mark does not say is the clock and the panel.
-    auto GhostScopeOf(const Director::Type::Shot& shot, const Theater::Type::TheaterControls& panel, double clockSeconds) -> Director::Type::GhostScope;
+    auto GhostScopeOf(const Director::Type::Shot& shot, const Theater::Type::TheaterControls& panel, double clockSeconds, std::uint32_t mapId = 0)
+        -> Director::Type::GhostScope;
 
     // return: The place in the loaded runs of the ghost with the key, none when it is not there.
     auto FindGhost(const Theater::Type::TheaterLibrary& runs, const Director::Type::SubjectKey& key) -> std::optional<std::size_t>;
@@ -40,7 +42,7 @@ export namespace DevTools::Viewer::Director::System
     // return: The seconds the run has at a second of the clock, none before it starts. After its end they go on.
     auto GhostSecondsAt(const Theater::Type::TheaterLibrary& runs, std::size_t run, double clockSeconds, bool isRealTime) -> std::optional<double>;
 
-    // return: Whether the choice may take the run: it is shown and of the updates of the choice, it captured for First, and it plays in that second for Turn. The
+    // return: Whether the choice may take the run: it is of the map, shown and of the updates of the choice, it captured for First, and it plays in that second for Turn. The
     // others are taken whenever they play, because their shot takes the clock to them.
     auto CanPickGhost(const Theater::Type::TheaterLibrary& runs, std::size_t run, const Director::Type::GhostChoice& choice, const Director::Type::GhostScope& scope) -> bool;
 

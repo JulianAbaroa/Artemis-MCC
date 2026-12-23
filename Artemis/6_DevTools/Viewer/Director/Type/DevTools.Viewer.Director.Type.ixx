@@ -269,6 +269,8 @@ export namespace DevTools::Viewer::Director::Type
         double Seconds{ 0.0 };
         bool IsRealTime{ true };
         UpdateRange Updates{};
+        // The map the match is on. The ghosts of another one have no track. 0: any.
+        std::uint32_t MapId{ 0 };
     };
 
     // Where a shot with a mark, or a retake, is. The camera is in place from the first one.

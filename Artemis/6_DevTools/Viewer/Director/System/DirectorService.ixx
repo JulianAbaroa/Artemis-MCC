@@ -258,9 +258,10 @@ export namespace DevTools::Viewer::Director::System
         auto ClearCue() -> void;
 
         // return: The run the shot takes with the runs loaded, none when no one fits.
+        // param clock: The second of the theater it starts at, without a mark.
         // param kept: The ghost a shot in turn takes again if it still can, instead of the next one.
         // param last: The ghost the turn goes on from.
-        auto PickRun(const Shot& shot, const DirectorInput& input, const SubjectKey& kept, const SubjectKey& last) const -> std::optional<std::size_t>;
+        auto PickRun(const Shot& shot, const DirectorInput& input, double clock, const SubjectKey& kept, const SubjectKey& last) const -> std::optional<std::size_t>;
 
         // Gives a Follow shot who it follows: a ghost with runs loaded, else the next bot. Nobody when there is none. The camera starts again with somebody else.
         auto TakeSubject(const Shot& shot, const DirectorInput& input) -> void;

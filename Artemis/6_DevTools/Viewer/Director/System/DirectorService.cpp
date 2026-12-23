@@ -359,13 +359,15 @@ namespace DevTools::Viewer::Director::System
             if (!input.Runs || !m_FollowRun) return;
 
             const double clock{ m_IsRetake ? m_RetakeStart.value_or(input.Theater.Seconds) : input.Theater.Seconds };
-            const auto start{ StartOfGhost(*input.Runs, *m_FollowRun, shot, GhostScopeOf(shot, input.Panel, clock)) };
+            const auto scope{ GhostScopeOf(shot, input.Panel, clock) };
+            const auto start{ StartOfGhost(*input.Runs, *m_FollowRun, shot, scope) };
             if (m_GhostStatus) m_GhostStatus->IsStartMoved = isMarked && start.IsMoved;
 
-            // note: A run with holes goes through the cue too, which looks for a second with a body.
-            const auto& runs{ input.Runs->Summary.Runs };
-            const bool isWhole{ *m_FollowRun < runs.size() && runs[*m_FollowRun].IsComplete };
-            if (!isMarked && !m_IsRetake && !start.IsMoved && isWhole) return;
+            // note: Only a ghost that is seen there right now needs no cue. The cue waits for its track and looks for a second with a body.
+            const std::shared_ptr<const SubjectTrack> track{ m_TrackStore.Find(m_FollowKey) };
+            const bool isSeen{ track && SubjectAt(*track, start.Seconds - GhostStartSeconds(*input.Runs, *m_FollowRun, scope.IsRealTime)) };
+            const bool isUnreadable{ m_TrackStore.GetPhase(m_FollowKey) == TrackPhase::Failed };
+            if (!isMarked && !m_IsRetake && !start.IsMoved && (isSeen || isUnreadable)) return;
 
             m_CueStart = start.Seconds;
             this->JumpToStart();
@@ -468,7 +470,9 @@ namespace DevTools::Viewer::Director::System
             return false;
         }
 
-        if (!m_RunEndedAt) m_RunEndedAt = input.Now;
+        // note: The pause of the user stops this second too. A mark and a retake play over it.
+        const bool isPaused{ input.Panel.IsPaused && !m_IsRetake && !shot.Mark.StartSeconds };
+        if (!m_RunEndedAt || isPaused) m_RunEndedAt = input.Now;
         if (input.Theater.Seconds >= *over) return true;
 
         return input.Theater.Seconds >= input.Theater.Length && duration<double>(input.Now - *m_RunEndedAt).count() >= k_GhostEndSeconds;
@@ -520,12 +524,11 @@ namespace DevTools::Viewer::Director::System
         m_IsCacheDirty = true;
     }
 
-    auto DirectorService::PickRun(const Shot& shot, const DirectorInput& input, const SubjectKey& kept, const SubjectKey& last) const -> std::optional<std::size_t>
+    auto DirectorService::PickRun(const Shot& shot, const DirectorInput& input, double clock, const SubjectKey& kept, const SubjectKey& last) const -> std::optional<std::size_t>
     {
         if (!input.Runs) return std::nullopt;
 
-        const double clock{ m_IsRetake ? m_RetakeStart.value_or(input.Theater.Seconds) : input.Theater.Seconds };
-        auto scope{ GhostScopeOf(shot, input.Panel, clock) };
+        auto scope{ GhostScopeOf(shot, input.Panel, clock, m_TrackStore.GetMapId()) };
         // The clock is about to go back to 0, and the runs that play there are the ones to choose from.
         if (IsLoopDue(shot, input, clock)) scope.Seconds = 0.0;
         if (shot.Ghost.Pick == GhostPick::Turn)
@@ -550,7 +553,8 @@ namespace DevTools::Viewer::Director::System
         {
             const auto taken{ m_TakenGhosts.find(shot.Id) };
             const bool isRepeated{ before.Source != SubjectSource::Ghost && m_IsRetake && taken != m_TakenGhosts.end() };
-            m_FollowRun = this->PickRun(shot, input, isRepeated ? taken->second : before, m_LastGhost);
+            const double clock{ m_IsRetake ? m_RetakeStart.value_or(input.Theater.Seconds) : input.Theater.Seconds };
+            m_FollowRun = this->PickRun(shot, input, clock, isRepeated ? taken->second : before, m_LastGhost);
             if (m_FollowRun)
             {
                 const auto& run{ input.Runs->Runs[*m_FollowRun].Entry };
@@ -573,7 +577,16 @@ namespace DevTools::Viewer::Director::System
     auto DirectorService::IsAgentGone(const Shot& shot, const DirectorInput& input) const -> bool
     {
         if (!DoesShotNeedAgent(shot.Kind)) return false;
-        if (m_ClockLoad != 0) return shot.Kind == ShotKind::Pov || (input.Runs && m_FollowKey == SubjectKey{});
+        if (m_ClockLoad != 0)
+        {
+            if (shot.Kind == ShotKind::Pov) return true;
+            if (!input.Runs) return false;
+
+            // note: The map may be known after the ghost was chosen, and one of another map is never seen.
+            const std::uint32_t mapId{ m_TrackStore.GetMapId() };
+            const std::uint32_t own{ m_FollowRun && *m_FollowRun < input.Runs->Runs.size() ? input.Runs->Runs[*m_FollowRun].MapId : 0 };
+            return m_FollowKey == SubjectKey{} || (mapId != 0 && own != 0 && own != mapId);
+        }
 
         const std::uint32_t agent{ shot.Kind == ShotKind::Follow ? LivePlayerOf(m_FollowKey) : m_PovHandle };
         return input.HasRoster && !std::ranges::contains(input.Roster, agent, &RosterEntry::Handle);
@@ -598,12 +611,22 @@ namespace DevTools::Viewer::Director::System
 
             SubjectKey last{ m_LastGhost };
             const std::size_t count{ m_ClockLoad == 0 || m_IsRetake ? 0 : m_Playlist.size() };
+
+            // The clock the next shots will find, as far as the ends of the ones before say it.
+            const auto endOf{ [this, &input](const Shot& shot, double start)
+            {
+                const double end{ shot.End.Kind == ShotEndKind::Seconds && !this->IsOnRealClock(shot) ? start + static_cast<double>(shot.End.Value) : start };
+                return input.Panel.IsLoop && input.Theater.Length > 0.0 ? std::fmod(end, input.Theater.Length) : end;
+            } };
+            double clock{ input.Theater.Seconds };
+            if (!m_IsHolding && m_Index < count) clock = endOf(m_File.Shots[m_Playlist[m_Index]], m_Cue == CuePhase::Jumping ? m_CueStart : m_ShotStartSeconds);
             for (std::size_t offset{ m_IsHolding ? std::size_t{ 0 } : std::size_t{ 1 } }; offset < count && m_WantedGhosts.size() < k_TracksAhead; ++offset)
             {
                 const Shot& shot{ m_File.Shots[m_Playlist[(m_Index + offset) % count]] };
-                if (shot.Kind != ShotKind::Follow) continue;
-
-                const std::optional<std::size_t> run{ this->PickRun(shot, input, SubjectKey{}, last) };
+                const std::optional<std::size_t> run{ shot.Kind == ShotKind::Follow ? this->PickRun(shot, input, clock, SubjectKey{}, last) : std::nullopt };
+                const double start{ run && IsGhostChosen(shot) ? StartOfGhost(*input.Runs, *run, shot, GhostScopeOf(shot, input.Panel, clock)).Seconds
+                    : shot.Mark.StartSeconds.value_or(clock) };
+                if (run || !DoesShotNeedAgent(shot.Kind)) clock = endOf(shot, start);
                 if (!run) continue;
 
                 const SubjectKey key{ GhostSubject(input.Runs->Runs[*run].Entry) };
@@ -664,9 +687,10 @@ namespace DevTools::Viewer::Director::System
         const bool hasRuns{ m_ClockLoad != 0 };
         const bool isAgentKnown{ hasRuns ? input.Runs != nullptr : input.HasRoster };
         const std::optional<std::uint32_t> agent{ !hasRuns && input.HasRoster ? PickPovAgent(input.Roster, m_LastPovAgent) : std::nullopt };
+        const double clock{ m_IsRetake ? m_RetakeStart.value_or(input.Theater.Seconds) : input.Theater.Seconds };
         const auto hasAgent{ [&](const Shot& shot)
         {
-            return hasRuns ? shot.Kind == ShotKind::Follow && this->PickRun(shot, input, SubjectKey{}, m_LastGhost).has_value() : agent.has_value();
+            return hasRuns ? shot.Kind == ShotKind::Follow && this->PickRun(shot, input, clock, SubjectKey{}, m_LastGhost).has_value() : agent.has_value();
         } };
 
         // note: Without a Tick the roster is not known yet. A POV shot that comes first waits for it instead of being skipped, so the playlist starts in
@@ -896,6 +920,10 @@ namespace DevTools::Viewer::Director::System
                 m_IsLoopDue = false;
                 m_GhostStep.reset();
                 elapsed = 0.0;
+
+                // A chosen ghost may not play there, and then the clock goes to its run.
+                if (IsGhostChosen(shot)) this->StartCue(shot, input);
+                if (m_Cue != CuePhase::None) return this->Publish(input);
             }
 
             // note: With ghosts on screen the rounds are the ones of the match behind them, so they end nothing.

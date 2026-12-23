@@ -91,7 +91,7 @@ namespace
         bool Captured{ false };
         double StartSeconds{ 0.0 };
         double Seconds{ 10.0 };
-        bool IsComplete{ true };
+        std::uint32_t MapId{ 0 };
     };
 
     // return: A load of the runs. The match of each one is its episode, so a run is the same in any load.
@@ -103,8 +103,8 @@ namespace
             const auto match{ static_cast<std::uint32_t>(spec.Episode) };
             library->Runs.push_back(RunLocation{ .Entry = { .Episode = spec.Episode, .Update = spec.Update, .Pid = 1, .MatchId = match, .TickStart = k_FirstTick,
                 .TickEnd = k_FirstTick + static_cast<std::uint32_t>(spec.Seconds * 60.0), .Player = k_Player, .Return = spec.Return, .Captured = spec.Captured },
-                .Blocks = { { 0, match } } });
-            library->Summary.Runs.push_back(TheaterRunInfo{ .Episode = spec.Episode, .Update = spec.Update, .Seconds = spec.Seconds, .StartSeconds = spec.StartSeconds, .IsComplete = spec.IsComplete });
+                .Blocks = { { 0, match } }, .MapId = spec.MapId });
+            library->Summary.Runs.push_back(TheaterRunInfo{ .Episode = spec.Episode, .Update = spec.Update, .Seconds = spec.Seconds, .StartSeconds = spec.StartSeconds, .IsComplete = true });
             library->Summary.Seconds = (std::max)(library->Summary.Seconds, spec.Seconds);
             library->Summary.RealSeconds = (std::max)(library->Summary.RealSeconds, spec.StartSeconds + spec.Seconds);
         }
@@ -198,8 +198,12 @@ namespace
         FollowSubjectList Subjects{};
         std::optional<std::size_t> OwnFlag{ 0 };
         bool IsCurved{ false };
-        // Until this second of every run its ghost has no body.
-        double HoleSeconds{ 0.0 };
+        // Between these seconds of every run its ghost is dead.
+        double DeadFrom{ 0.0 };
+        double DeadSeconds{ 0.0 };
+        // How far every wall is, none for an open field.
+        std::optional<float> WallHit{};
+        bool IsMapKnown{ true };
         double Now{ 0.0 };
         std::uint64_t Serial{ 0 };
         std::optional<TheaterHold> Hold{};
@@ -240,14 +244,18 @@ namespace
             const DirectorFrame frame{ Service.Update(input) };
             if (frame.Hold) Serial = frame.Hold->Serial;
             Hold = frame.Hold;
-            if (frame.Wall) Wall = WallResult{ .Subject = frame.Wall->Subject, .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = now };
+            if (frame.Wall) Wall = WallResult{ .Subject = frame.Wall->Subject, .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Hit = WallHit, .Stamp = now };
             return frame;
         }
 
-        auto TrackWithHole(std::size_t run) const -> SubjectTrack
+        auto TrackWithDeath(std::size_t run) const -> SubjectTrack
         {
             SubjectTrack track{ TrackOf(Runs->Runs[run], OwnFlag, IsCurved) };
-            std::erase_if(track.Samples, [this](const TrackSample& sample) { return sample.GameTick < k_FirstTick + static_cast<std::uint32_t>(HoleSeconds * 60.0); });
+            for (TrackSample& sample : track.Samples)
+            {
+                const double seconds{ static_cast<double>(sample.GameTick - k_FirstTick) / 60.0 };
+                if (seconds >= DeadFrom && seconds < DeadSeconds) sample.Biped = k_NoHandle;
+            }
             return track;
         }
 
@@ -255,11 +263,12 @@ namespace
         auto Read() -> void
         {
             const auto isQueued{ [this](const RunLocation& run) { return Tracks.GetPhase(GhostSubject(run.Entry)) == TrackPhase::Queued; } };
-            while (Runs && std::ranges::any_of(Runs->Runs, isQueued))
+            // note: Without the heads of a map the reader waits.
+            while (IsMapKnown && Runs && std::ranges::any_of(Runs->Runs, isQueued))
             {
                 const std::optional<TrackJob> job{ Tracks.Take(std::stop_token{}) };
                 std::vector<TrackResult> results{};
-                for (const std::size_t run : job->Indices) results.push_back(TrackResult{ .Track = std::make_shared<const SubjectTrack>(TrackWithHole(run)) });
+                for (const std::size_t run : job->Indices) results.push_back(TrackResult{ .Track = std::make_shared<const SubjectTrack>(TrackWithDeath(run)) });
                 Tracks.Complete(*job, std::move(results), 1.0f);
             }
         }
@@ -515,6 +524,9 @@ TEST(GhostFollowTests, WithRunsLoadedTheCameraIsBehindAGhostAndNeverBehindTheBot
     ExpectBehind(rig.Settle(1.0), EyeOf(2, 1.0));
     EXPECT_EQ(rig.Ghost()->Phase, GhostPhase::Playing);
 
+    // The clock waited for the track, so the shot has the still second of a cue.
+    for (int frame{ 0 }; frame < 70; ++frame) rig.Frame(1.0);
+
     // The same one for the whole shot, at the second of the clock, also when it goes back.
     for (const double clock : { 1.5, 4.0, 2.0 })
     {
@@ -732,7 +744,8 @@ TEST(GhostFollowTests, AShotOfAChosenGhostAlwaysStartsWithItOnScreen)
     {
         for (const std::optional<double> mark : { std::optional<double>{}, std::optional<double>{ 0.0 }, std::optional<double>{ 3.0 }, std::optional<double>{ 700.0 } })
         {
-            for (const double clock : { 0.0, 5.0, 304.0, 1507.9 })
+            for (const auto& [clock, deadFrom, deadUntil] : { std::tuple{ 0.0, 0.0, 0.0 }, { 5.0, 0.0, 0.0 }, { 304.0, 0.0, 0.0 }, { 1507.9, 0.0, 0.0 }, { 0.0, 0.0, 1.0 }, { 5.0, 4.0, 5.5 },
+                { 304.0, 3.0, 4.6 } })
             {
                 std::vector<Shot> shots{};
                 for (const GhostPick pick : k_Picks)
@@ -744,6 +757,8 @@ TEST(GhostFollowTests, AShotOfAChosenGhostAlwaysStartsWithItOnScreen)
 
                 Stage stage{ shots };
                 stage.Panel.IsRealTime = isRealTime;
+                stage.DeadFrom = deadFrom;
+                stage.DeadSeconds = deadUntil;
                 stage.Put(specs);
                 stage.Clock = clock;
                 stage.Store.RequestTogglePlay();
@@ -751,10 +766,16 @@ TEST(GhostFollowTests, AShotOfAChosenGhostAlwaysStartsWithItOnScreen)
                 // Twice around the three of them: the first picture of each one has its ghost.
                 std::uint32_t last{ 0 };
                 int starts{ 0 };
+                int blind{ 0 };
                 for (int frame{ 0 }; frame < 3000 && starts < 6; ++frame)
                 {
                     const DirectorFrame shown{ stage.Step() };
+                    if (!shown.HasShot) ++blind;
                     if (!shown.HasShot || stage.Shot() == last) continue;
+
+                    // It comes in a moment, and at the start of the shot.
+                    EXPECT_LE(std::exchange(blind, 0), 6) << "shot " << stage.Shot() << " clock " << clock;
+                    EXPECT_LT(stage.Store.GetStatus().ElapsedSeconds, 0.06f);
 
                     last = stage.Shot();
                     ++starts;
@@ -857,13 +878,13 @@ TEST(GhostFollowTests, AShotInTurnAtTheEndOfTheClockGoesOnAfterTheLoop)
     ExpectBehind(frame, EyeOf(2, stage.Clock));
 }
 
-TEST(GhostFollowTests, AStartInAHoleOfTheRecordingGoesToTheFirstSecondWithABody)
+TEST(GhostFollowTests, AStartWhileItsGhostIsDeadGoesToTheFirstSecondWithABody)
 {
     Stage stage{ { FollowShot(1, { .Pick = GhostPick::Best }, 2.0f) } };
-    stage.HoleSeconds = 3.0;
+    stage.DeadSeconds = 3.0;
     stage.Panel.IsRealTime = true;
-    stage.Put({ { 1, 1, 0.0f, false, 40.0, 9.0, false } });
-    const SubjectTrack track{ stage.TrackWithHole(0) };
+    stage.Put({ { 1, 1, 0.0f, false, 40.0, 9.0 } });
+    const SubjectTrack track{ stage.TrackWithDeath(0) };
     EXPECT_NEAR(FirstBodySeconds(track, 0.0).value_or(-1.0), 3.0, 1e-3);
     EXPECT_EQ(FirstBodySeconds(track, 5.0), 5.0);
     EXPECT_NEAR(FirstBodySeconds(track, 20.0).value_or(-1.0), 3.0, 1e-3);
@@ -941,6 +962,7 @@ TEST(GhostFollowTests, AScrubInsideTheShotGoesToTheCameraOfThatSecond)
     rig.Put({ { 1, 1, 0.0f, false, 0.0, 9.0 } });
     rig.Store.RequestTogglePlay();
     rig.Settle(0.0);
+    for (int frame{ 0 }; frame < 70; ++frame) rig.Frame(0.0);
     std::map<int, Vec3> seen{};
     for (int step{ 0 }; step <= 480; ++step) seen[step] = rig.Frame(step / 60.0).Eye;
 
@@ -1017,4 +1039,148 @@ TEST(GhostFollowTests, TwoUsersOfTheTracksDoNotTakeThemFromEachOther)
     store.SetRuns(LibraryOf({ { 1, 1 } }));
     EXPECT_EQ(store.GetStatus(TrackUser::Paths).Wanted, 0u);
     EXPECT_FALSE(store.GetPhase(key(0)).has_value());
+}
+
+TEST(GhostFollowTests, AGhostOfAnotherMapIsNeverTakenAndNothingWaitsForIt)
+{
+    const auto headsOf{ [](std::uint32_t map) { return std::make_shared<const MapHeads>(MapHeads{ .MapId = map }); } };
+    Shot marked{ FollowShot(1, { .Pick = GhostPick::Best }, 2.0f) };
+    marked.Mark = ShotMark{ .StartSeconds = 1.0 };
+
+    // The best one is of another map.
+    Stage stage{ { marked, FixedShot(2, 2.0f) } };
+    stage.Tracks.SetHeads(headsOf(5));
+    stage.Put({ { 1, 1, 9.0f, false, 0.0, 10.0, 7 }, { 2, 2, 5.0f, false, 0.0, 10.0, 5 } });
+    stage.Store.RequestTogglePlay();
+    stage.Until(IsShown);
+    EXPECT_EQ(stage.Episode(), 2u);
+
+    // All of them are: the shot is skipped.
+    stage.Put({ { 1, 1, 9.0f, false, 0.0, 10.0, 7 } });
+    stage.Until([&](const DirectorFrame&) { return stage.Shot() == 2; });
+    for (int frame{ 0 }; frame < 300; ++frame) EXPECT_EQ(stage.Step().Kind, ShotKind::Fixed);
+
+    // The map is known after the ghost was taken: its cue does not wait for ever.
+    Stage late{ { marked, FixedShot(2, 2.0f) } };
+    late.Tracks.SetHeads(nullptr);
+    late.IsMapKnown = false;
+    late.Put({ { 1, 1, 9.0f, false, 0.0, 10.0, 7 } });
+    late.Store.RequestTogglePlay();
+    for (int frame{ 0 }; frame < 30; ++frame) late.Step();
+    EXPECT_EQ(late.Store.GetStatus().Cue, CuePhase::Jumping);
+    late.Tracks.SetHeads(headsOf(5));
+    late.IsMapKnown = true;
+    late.Until([&](const DirectorFrame&) { return late.Shot() == 2; });
+}
+
+TEST(GhostFollowTests, TheWallsCutTheCameraOfAGhostFromItsFirstPicture)
+{
+    Shot shot{ FollowShot(1, { .Pick = GhostPick::Best }, 8.0f) };
+    shot.FollowLagSeconds = 0.2f;
+    Stage stage{ { shot } };
+    stage.Put({ { 1, 1 } });
+    stage.WallHit = 1.8f;
+    stage.Store.RequestTogglePlay();
+    const auto distance{ [&](const DirectorFrame& frame)
+    {
+        const Vec3 eye{ EyeOf(1, stage.Clock) };
+        return std::hypot(frame.Eye.X - eye.X, frame.Eye.Y - eye.Y, frame.Eye.Z - eye.Z);
+    } };
+    EXPECT_LE(distance(stage.Until(IsShown)), 1.8f);
+    for (int frame{ 0 }; frame < 120; ++frame) EXPECT_LE(distance(stage.Step()), 1.8f + 0.05f);
+
+    // The wall is gone: it goes out with the spring, not in a jump.
+    stage.WallHit.reset();
+    float last{ distance(stage.Step()) };
+    for (int frame{ 0 }; frame < 120; ++frame)
+    {
+        const float now{ distance(stage.Step()) };
+        EXPECT_LT(now - last, 0.2f);
+        last = now;
+    }
+    EXPECT_GT(last, 2.8f);
+}
+
+TEST(GhostFollowTests, ThePauseOfTheUserAtTheEndOfTheClockKeepsTheShot)
+{
+    Stage stage{ { FollowShot(1, { .Pick = GhostPick::Best }, 60.0f), FixedShot(2) } };
+    stage.Put({ { 1, 1, 9.0f, false, 0.0, 6.0 } });
+    stage.Store.RequestTogglePlay();
+    stage.Until([&](const DirectorFrame&) { return stage.Clock >= 6.0; });
+    stage.Panel.IsPaused = true;
+    for (int frame{ 0 }; frame < 300; ++frame) stage.Step();
+    EXPECT_EQ(stage.Shot(), 1u);
+    stage.Panel.IsPaused = false;
+    stage.Until([&](const DirectorFrame&) { return stage.Shot() == 2; });
+}
+
+TEST(GhostFollowTests, AScrubBeforeItsRunGoesBackToIt)
+{
+    Stage stage{ { FollowShot(1, { .Pick = GhostPick::Best }, 60.0f) } };
+    stage.Panel.IsRealTime = true;
+    stage.Put({ { 1, 1, 9.0f, false, 100.0, 50.0 }, { 2, 2, 1.0f, false, 0.0, 10.0 } });
+    stage.Tracks.Want(TrackUser::Paths, std::array{ GhostSubject(stage.Runs->Runs[0].Entry) });
+    stage.Read();
+    stage.Clock = 110.0;
+    stage.Store.RequestTogglePlay();
+    stage.Until(IsShown);
+    EXPECT_EQ(stage.Store.GetStatus().Cue, CuePhase::None) << "it was already on screen";
+    stage.Clock = 20.0;
+    stage.Step();
+    stage.Until([&](const DirectorFrame&) { return stage.Store.GetStatus().Cue == CuePhase::Running; });
+    EXPECT_NEAR(stage.Clock, 100.0, 0.1);
+    EXPECT_EQ(stage.Phase(), GhostPhase::Playing);
+}
+
+TEST(GhostChoiceFileTests, AnImportNeverReadsASecondOfTheClockAsOneOfARun)
+{
+    const auto shotOf{ [](GhostPick pick, std::optional<double> start)
+    {
+        Shot shot{ FollowShot(1, { .Pick = pick }) };
+        if (start) shot.Mark = ShotMark{ .StartSeconds = start, .Speed = 0.5f };
+        return shot;
+    } };
+    const auto import{ [](const Shot& own, const Shot& source)
+    {
+        DirectorFile here{ FileOf({ own }) };
+        EXPECT_EQ(ImportShots(here, FileOf({ source }), std::array{ 1u }, std::array{ 8u }).Updated, 1u);
+        return here.Shots.at(0);
+    } };
+
+    Shot got{ import(shotOf(GhostPick::Best, 3.0), shotOf(GhostPick::Turn, 40.0)) };
+    EXPECT_TRUE(got.Ghost.Pick == GhostPick::Best && got.Mark.StartSeconds == 0.0);
+    got = import(shotOf(GhostPick::Turn, 700.0), shotOf(GhostPick::Best, std::nullopt));
+    EXPECT_TRUE(got.Ghost.Pick == GhostPick::Best && got.Mark.StartSeconds == 0.0 && got.Mark.Speed == 0.5f);
+
+    // The same kind on both sides keeps the second.
+    got = import(shotOf(GhostPick::Best, 3.0), shotOf(GhostPick::First, std::nullopt));
+    EXPECT_TRUE(got.Ghost.Pick == GhostPick::First && got.Mark.StartSeconds == 3.0);
+    got = import(shotOf(GhostPick::Turn, 3.0), shotOf(GhostPick::Turn, 40.0));
+    EXPECT_TRUE(got.Mark.StartSeconds == 40.0);
+}
+
+// What the longest scrub back costs, which is on the render thread: a minute of the camera worked out again. By hand, as the benches of the tracks.
+TEST(DISABLED_GhostFollowBench, Scrub)
+{
+    Shot shot{ FollowShot(1, { .Pick = GhostPick::Best }, 100.0f) };
+    shot.FollowFrameKind = FollowFrame::Motion;
+    shot.FollowLagSeconds = 0.3f;
+    Rig rig{ { shot } };
+    rig.IsCurved = true;
+    rig.Put({ { 1, 1, 0.0f, false, 0.0, 70.0 } });
+    rig.Store.RequestTogglePlay();
+    rig.Settle(0.0);
+    for (int frame{ 0 }; frame < 70; ++frame) rig.Frame(0.0);
+    rig.Frame(59.9);
+
+    std::vector<double> millis{};
+    for (int pass{ 0 }; pass < 200; ++pass)
+    {
+        const auto start{ steady_clock::now() };
+        rig.Frame(pass % 2 == 0 ? 58.0 : 59.0);
+        if (pass % 2 == 0) millis.push_back(std::chrono::duration<double, std::milli>(steady_clock::now() - start).count());
+    }
+    std::ranges::sort(millis);
+    std::cout << std::format("scrub back to 58 s: median {:.3f} ms, max {:.3f} ms\n", millis[millis.size() / 2], millis.back());
+    EXPECT_LT(millis[millis.size() / 2], 20.0);
 }
