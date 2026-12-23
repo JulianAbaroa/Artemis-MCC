@@ -8,6 +8,7 @@ module DevTools.Viewer.Theater.System;
 import :Windows;
 import :Pool;
 
+import Common.Engine.Type;
 import Blam.Layout.Pose.Type;
 import Blam.Layout.Pose.System;
 import Blam.Runtime.Theater.Type;
@@ -18,6 +19,8 @@ import std;
 namespace
 {
     using Blam::Layout::Pose::Type::PoseBlock;
+    using Blam::Layout::Pose::Type::PoseBlockInfo;
+    using Blam::Runtime::Theater::Type::Run::PlayDirection;
     using Blam::Runtime::Theater::Type::Run::RunBlock;
     using Blam::Runtime::Theater::Type::Run::RunBlocksNeeded;
     using Blam::Runtime::Theater::Type::Run::RunLocation;
@@ -27,10 +30,20 @@ namespace
     using DevTools::Viewer::Theater::Type::WindowArrival;
     using DevTools::Viewer::Theater::Type::WindowJob;
 
+    using Common::Engine::Type::k_TicksPerSecond;
     using DevTools::Viewer::Theater::Type::k_PoseBudgetFraction;
 
     // The most windows a Plan fills from blocks already decoded: the rest are asked of the store, so a Plan stays short.
     constexpr std::size_t k_SharesPerPlan{ 16 };
+
+    // return: The seconds of its clock a run takes to leave a block it is in: past its last tick, or before its first when it plays backward.
+    auto SecondsToLeave(const RunLocation& run, const TheaterLibrary& library, const RunBlock& block, double seconds, PlayDirection direction) -> double
+    {
+        const PoseBlockInfo& info{ library.Files[block.File].Blocks[block.Block] };
+        const double tick{ static_cast<double>(run.Entry.TickStart) + ((std::max)(seconds, 0.0) * static_cast<double>(k_TicksPerSecond)) };
+        const double ticks{ direction == PlayDirection::Forward ? static_cast<double>(info.LastTick) - tick : tick - static_cast<double>(info.FirstTick) };
+        return (std::max)(ticks, 0.0) / static_cast<double>(k_TicksPerSecond);
+    }
 
     auto Contains(std::span<const RunBlock> blocks, const RunBlock& block) -> bool
     {
@@ -163,18 +176,31 @@ namespace DevTools::Viewer::Theater::System
         std::vector<RunBlock> keep{};
         std::vector<RunBlock> required{};
         std::vector<RunBlock> prefetch{};
+        std::vector<double> dues{};
         std::size_t shares{ 0 };
         for (std::size_t run{ 0 }; run < m_Windows.size() && run < seconds.size(); ++run)
         {
             RunRecording& window{ m_Windows[run] };
             RunBlocksNeeded needed{};
+            double startsIn{ 0.0 };
+            double due{ 0.0 };
             if (seconds[run])
             {
                 needed = Blam::Runtime::Theater::System::NeededBlocks(window.Location, m_Library->Files, *seconds[run], direction, leadSeconds);
+                startsIn = (std::max)(-*seconds[run], 0.0);
+                if (!needed.Prefetch.empty()) due = startsIn + SecondsToLeave(window.Location, *m_Library, needed.Required.front(), *seconds[run], direction);
             }
 
             keep = needed.Required;
             keep.insert(keep.end(), needed.Prefetch.begin(), needed.Prefetch.end());
+
+            // A run that has not started plays without its blocks yet.
+            const std::size_t starting{ startsIn > 0.0 ? needed.Required.size() : 0 };
+            if (starting != 0)
+            {
+                needed.Prefetch.insert(needed.Prefetch.begin(), needed.Required.begin(), needed.Required.end());
+                needed.Required.clear();
+            }
 
             const bool isTrimmed{ std::ranges::any_of(window.Blocks, [&](const RunBlock& block) { return !Contains(keep, block); }) };
             if (isTrimmed)
@@ -203,11 +229,17 @@ namespace DevTools::Viewer::Theater::System
                 } };
             ask(needed.Required, required);
             ask(needed.Prefetch, prefetch);
+            dues.clear();
+            for (const RunBlock& block : prefetch)
+            {
+                const bool isStart{ std::ranges::find(needed.Prefetch, block) - needed.Prefetch.begin() < static_cast<std::ptrdiff_t>(starting) };
+                dues.push_back(isStart ? startsIn : due);
+            }
             if (isShared) this->Recount(run);
 
             // A run that lacks nothing and asked for nothing before has nothing to tell the store. One that was given a block may have been waiting for it.
             const bool isAsking{ !required.empty() || !prefetch.empty() };
-            if (isAsking || isShared || keep != m_Keep[run]) m_Store.Want(m_Generation, run, required, prefetch);
+            if (isAsking || isShared || keep != m_Keep[run]) m_Store.Want(m_Generation, run, required, prefetch, dues);
             m_Keep[run] = keep;
         }
     }

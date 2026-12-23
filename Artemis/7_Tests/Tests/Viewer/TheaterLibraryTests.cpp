@@ -817,6 +817,26 @@ TEST(TheaterWindowStoreTests, TheBlocksARunCannotPlayWithoutComeFirstAndEachBloc
     EXPECT_EQ(arrivals.size(), 4u);
 }
 
+TEST(TheaterWindowStoreTests, TheBlocksReadAheadGoByWhenTheyAreNeeded)
+{
+    TheaterWindowStore store{};
+    const std::uint64_t generation{ store.Reset() };
+    const std::vector<RunBlock> two{ Wanted(1), Wanted(2) };
+    store.Want(generation, 0, {}, two, std::vector<double>{ 5.0, 3.0 });
+    store.Want(generation, 1, {}, std::vector<RunBlock>{ Wanted(3) }, std::vector<double>{ 4.0 });
+    // The soonest of its runs counts, and only while that run waits for it.
+    store.Want(generation, 2, {}, std::vector<RunBlock>{ Wanted(1) }, std::vector<double>{ 0.5 });
+    store.Want(generation, 3, {}, std::vector<RunBlock>{ Wanted(4) }, std::vector<double>{ 6.0 });
+    store.Want(generation, 4, {}, std::vector<RunBlock>{ Wanted(4) }, std::vector<double>{ 0.1 });
+    store.Want(generation, 4, {}, {});
+    store.Want(generation, 5, std::vector<RunBlock>{ Wanted(9) }, {});
+
+    std::stop_source stop{};
+    std::vector<RunBlock> order{};
+    for (const WindowJob& job : Finish(store, stop.get_token())) order.push_back(job.Block);
+    EXPECT_EQ(order, (std::vector<RunBlock>{ Wanted(9), Wanted(1), Wanted(2), Wanted(3), Wanted(4) }));
+}
+
 TEST(TheaterWindowStoreTests, WhatARunWaitsForIsReplacedAndABlockAskedWhileDecodedIsTakenAgain)
 {
     TheaterWindowStore store{};
@@ -1011,6 +1031,30 @@ TEST(TheaterWindowsTests, ARunWaitsForItsBlockThenPlaysAndDropsTheBlocksItLeaves
     // Letting the load go stops the workers and forgets the windows.
     windows.End();
     EXPECT_EQ(windows.Bytes(), 0u);
+}
+
+TEST(TheaterWindowsTests, ARunAboutToStartDoesNotGoBeforeOnesThatPlayAndIsReadByWhenItStarts)
+{
+    const TemporaryFolder folder{ "Starting" };
+    const std::filesystem::path index{ WriteTraining(folder) };
+    auto library{ std::make_shared<const TheaterLibrary>(LoadLibrary(TheaterLoadRequest{ .IndexPath = index.string(), .Best = 0 }, folder.Path)) };
+    ASSERT_EQ(library->Runs.size(), 2u);
+
+    // No workers: the test takes the jobs. The first run is at tick 150 of the block that ends at 198, the second starts in this time with the first block.
+    const auto order{ [&](double startsIn) {
+        TheaterWindowStore store{};
+        TheaterWindows windows{ store, 0 };
+        windows.Begin(library);
+        const std::vector<std::optional<double>> seconds{ 140.0 / 60.0, -startsIn };
+        windows.Plan(seconds, PlayDirection::Forward);
+
+        std::stop_source stop{};
+        std::vector<RunBlock> blocks{};
+        for (const WindowJob& job : Finish(store, stop.get_token())) blocks.push_back(job.Block);
+        return blocks;
+    } };
+    EXPECT_EQ(order(0.1), (std::vector<RunBlock>{ Wanted(1), Wanted(0), Wanted(2) }));
+    EXPECT_EQ(order(2.0), (std::vector<RunBlock>{ Wanted(1), Wanted(2), Wanted(0) }));
 }
 
 TEST(TheaterWindowsTests, ABlockHeldByAnotherRunIsNotDecodedAgain)

@@ -45,9 +45,10 @@ export namespace DevTools::Viewer::Theater::System
         auto End() -> void;
 
         // Works out the blocks each run needs at its seconds (none for a run with no time: not started, or ended) and what it holds: drops the blocks it does not need,
-        // asks the store for the ones it lacks. Required ones go first, so a block a run reads ahead comes after what another run cannot play without.
+        // asks the store for the ones it lacks. Required ones go first, so a block a run reads ahead comes after what another run cannot play without, and
+        // those read ahead go by when their run needs them.
         // A block another run holds is not decoded again: the run takes its share of it here, up to k_SharesPerPlan times in a call (the rest is asked).
-        // param seconds: By run, the seconds of its clock. None: not started or over.
+        // param seconds: By run, the seconds of its clock. Negative: it starts in that time, so what it begins with is read ahead. None: it starts later, or it is over.
         // param leadSeconds: How far ahead of the end of its block a run reads the next, so a fast clock does not reach it first (NeededBlocks).
         auto Plan(std::span<const std::optional<double>> seconds, PlayDirection direction, double leadSeconds = 0.0) -> void;
 

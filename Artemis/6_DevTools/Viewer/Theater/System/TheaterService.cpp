@@ -248,11 +248,11 @@ namespace DevTools::Viewer::Theater::System
                 const double runLength{ i < runs.size() ? runs[i].Seconds : 0.0 };
                 const std::optional<double> seconds{ RunSecondsAt(candidate.Seconds, start, controls.IsRealTime) };
                 if (seconds) m_PlanSeconds[i] = *seconds <= runLength ? seconds : std::nullopt;
-                else if (start - candidate.Seconds < (std::max)(k_LookaheadSeconds, k_ReadAheadSeconds * m_Clock.Speed)) m_PlanSeconds[i] = 0.0;
+                else if (start - candidate.Seconds < (std::max)(k_LookaheadSeconds, k_ReadAheadSeconds * m_Clock.Speed)) m_PlanSeconds[i] = candidate.Seconds - start;
             }
 
-            const PlayDirection direction{ candidate.Seconds < m_Clock.Seconds ? PlayDirection::Backward : PlayDirection::Forward };
-            m_Windows.Plan(m_PlanSeconds, direction, k_ReadAheadSeconds * m_Clock.Speed);
+            // Wherever a seek or the end of the loop put the clock, from there it plays forward.
+            m_Windows.Plan(m_PlanSeconds, PlayDirection::Forward, k_ReadAheadSeconds * m_Clock.Speed);
             m_PlannedSeconds = candidate.Seconds;
             m_PlannedAt = now;
             m_IsPlanDue = false;

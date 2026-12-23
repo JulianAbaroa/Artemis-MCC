@@ -302,11 +302,20 @@ export namespace DevTools::Viewer::Theater::Type
         Required
     };
 
+    // A run that waits for a block, and in how many seconds of the clock it cannot play without it.
+    struct WindowWait
+    {
+        std::size_t Run{ 0 };
+        double Due{ 0.0 };
+    };
+
     // What the store of the windows knows of a block some run wants.
     struct WindowEntry
     {
         // The runs that wait for the block and no worker took it for yet.
-        std::vector<std::size_t> Runs{};
+        std::vector<WindowWait> Runs{};
+        // Its place in the queue of the blocks read ahead: the soonest any of those runs needs it.
+        double Due{ 0.0 };
         // The runs a worker is decoding the block for.
         std::vector<std::size_t> InFlightRuns{};
         WindowQueue Queue{ WindowQueue::None };
