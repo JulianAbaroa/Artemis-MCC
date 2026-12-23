@@ -3,6 +3,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <psapi.h>
 #include <immintrin.h>
 // The macro would rename the LoadLibrary of the theater.
 #undef LoadLibrary
@@ -1331,6 +1332,139 @@ TEST(DISABLED_TheaterBench, Smooth)
     }
 
     Finish("theater_smooth.txt", report);
+}
+
+// The first seconds of a play and those after a jump of the clock (TL2 start): how long until the ghosts of the place are drawn, and how many times they stop
+// after that. Black box as Smooth. ARTEMIS_THEATER_INDEX and ARTEMIS_THEATER_MAP choose the runs. Writes theater_start.txt.
+TEST(DISABLED_TheaterBench, Start)
+{
+    std::vector<std::string> report{};
+    if (Variable("ARTEMIS_THEATER_INDEX").empty()) GTEST_SKIP() << "No ARTEMIS_THEATER_INDEX.";
+
+    Tests::Support::Log::CollectingSink sink{};
+    Common::Log::System::Log log{ sink };
+    Services::Settings::State::SettingsStore settings{};
+    settings.SetAppDataDirectory((std::filesystem::path{ Variable("LOCALAPPDATA") } / "Artemis").string());
+    Services::Telemetry::State::TelemetryStore telemetry{};
+    DevTools::Viewer::Theater::State::TheaterStore store{};
+    TheaterWindowStore windowStore{};
+    Engine::Render::DrawCapture::State::GhostFrameStore ghosts{};
+    Player::TheaterService service{ log, settings, telemetry, store, windowStore, ghosts };
+
+    std::uint64_t seen{ 0 };
+    double shown{ -1.0 };
+    double peakPoses{ 0.0 };
+    double peakProcess{ 0.0 };
+    auto next{ Clock::now() };
+    // One frame of the game at 60 a second, whose draw comes 5 ms after Present.
+    // return: Whether it draws new ghosts.
+    const auto step{ [&]() -> bool {
+        while (Clock::now() < next) std::this_thread::yield();
+        next = (std::max)(next + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(k_FrameSeconds)), Clock::now());
+        telemetry.m_TotalTicks.fetch_add(1, std::memory_order_relaxed);
+        service.OnFrame();
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 5 });
+
+        PROCESS_MEMORY_COUNTERS memory{ .cb = sizeof(PROCESS_MEMORY_COUNTERS) };
+        if (K32GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory)) != FALSE)
+        {
+            peakProcess = (std::max)(peakProcess, static_cast<double>(memory.PagefileUsage) / k_BytesPerMegabyte);
+        }
+        peakPoses = (std::max)(peakPoses, static_cast<double>(store.GetPlayback().PoseBytes) / k_BytesPerMegabyte);
+
+        const auto newer{ ghosts.ShareIfNewer(seen) };
+        if (newer == nullptr) return false;
+
+        seen = newer->Version;
+        shown = newer->Seconds;
+        return !newer->Ghosts.empty();
+    } };
+
+    // Watches the five seconds after a jump of the clock to a place. A stop is a frame with nothing new after one that moved.
+    const auto watch{ [&](std::string_view name, double place, float speed) {
+        const auto start{ Clock::now() };
+        const LoadMeter load{};
+        peakPoses = 0.0;
+        peakProcess = 0.0;
+        double arrived{ -1.0 };
+        double lastStill{ 0.0 };
+        std::size_t stops{ 0 };
+        std::size_t still{ 0 };
+        bool isMoving{ false };
+        while (Millis(start) < 5000.0 && FreeBytes() > k_SpareBytes / 2)
+        {
+            const bool isNew{ step() };
+            const double seconds{ Millis(start) / 1000.0 };
+            if (arrived < 0.0)
+            {
+                if (!isNew || std::abs(shown - place) > 1.0) continue;
+
+                arrived = seconds;
+                isMoving = true;
+                continue;
+            }
+            if (!isNew)
+            {
+                ++still;
+                lastStill = seconds;
+                if (isMoving) ++stops;
+            }
+            isMoving = isNew;
+        }
+        report.push_back(std::format("{:<22} x{:<3} first ghosts {:5.2f} s, then {:3} stops, {:3} frames still, even from {:4.2f} s | poses {:5.0f} MB, process {:5.0f} MB at most, others {:2.0f} %",
+            name, speed, arrived, stops, still, (std::max)(arrived, lastStill), peakPoses, peakProcess, load.Others()));
+    } };
+    const auto jump{ [&](std::string_view name, double place, float speed) {
+        store.ChangeControls([speed](DevTools::Viewer::Theater::Type::TheaterControls& controls) { controls = { .Speed = speed, .IsRealTime = false }; });
+        store.RequestSeek(place);
+        watch(name, place, speed);
+    } };
+
+    report.push_back(std::format("Other processes before: {:.1f} % of the machine.", WaitForQuiet()));
+    next = Clock::now();
+    store.ChangeControls([](DevTools::Viewer::Theater::Type::TheaterControls& controls) { controls = { .IsRealTime = false }; });
+    store.RequestLoad({ .IndexPath = Variable("ARTEMIS_THEATER_INDEX"), .Best = k_MaxGhostRuns, .MapVariantName = Variable("ARTEMIS_THEATER_MAP") });
+    watch("load and start", 0.0, 1.0f);
+    jump("seek to 200 s", 200.0, 8.0f);
+    jump("seek to the start", 0.0, 8.0f);
+    jump("seek to 60 s", 60.0, 8.0f);
+    jump("seek to the start", 0.0, 1.0f);
+    jump("seek to 60 s", 60.0, 1.0f);
+
+    // The end of the loop: the last seconds play and the clock goes to the start by itself.
+    const double length{ store.GetPlayback().Length };
+    store.ChangeControls([](DevTools::Viewer::Theater::Type::TheaterControls& controls) { controls = { .Speed = 8.0f, .IsRealTime = false }; });
+    store.RequestSeek(length - 32.0);
+    const auto last{ Clock::now() };
+    double lastEnd{ 0.0 };
+    double firstStart{ -1.0 };
+    bool isAtEnd{ false };
+    while (Millis(last) < 15'000.0 && firstStart < 0.0)
+    {
+        if (!step()) continue;
+
+        if (std::abs(shown - length) < 33.0)
+        {
+            isAtEnd = true;
+            lastEnd = Millis(last);
+        }
+        else if (isAtEnd) firstStart = Millis(last);
+    }
+    report.push_back(std::format("The loop: {:.2f} s between the last ghosts of the end and the first of the start (at {:.2f} s).", (firstStart - lastEnd) / 1000.0, shown));
+    watch("after the loop", shown, 8.0f);
+
+    // Seeks one after another, before the blocks of the one before come: the memory must not grow with them.
+    peakPoses = 0.0;
+    peakProcess = 0.0;
+    for (int seek{ 0 }; seek < 24; ++seek)
+    {
+        constexpr std::array<double, 4> places{ 0.0, 25.0, 60.0, 45.0 };
+        store.RequestSeek(places[static_cast<std::size_t>(seek) % places.size()]);
+        for (int frame{ 0 }; frame < 12; ++frame) step();
+        if (seek % 8 == 7) report.push_back(std::format("After {} seeks in a row: poses {:.0f} MB, process {:.0f} MB at most.", seek + 1, peakPoses, peakProcess));
+    }
+
+    Finish("theater_start.txt", report);
 }
 
 // The ghosts of the whole night against Tests.Support.TheaterOracle, bit by bit: ten places of the clock and 4 instants from each, alone and with the copies of 4096 ghosts.
