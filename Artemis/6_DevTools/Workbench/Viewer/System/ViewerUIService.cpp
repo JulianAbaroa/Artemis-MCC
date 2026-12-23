@@ -1155,7 +1155,8 @@ namespace DevTools::Workbench::Viewer::System
         bool isCorrectingBlockColors{ m_EntryInjectionStore.IsCorrectingBlockColors() };
         if (ImGui::Checkbox("Give each ghost its own team color", &isCorrectingBlockColors)) m_EntryInjectionStore.SetCorrectingBlockColors(isCorrectingBlockColors);
         StatusGuiService::ShowTooltip("The engine keeps the colors of a ghost object in a place that passes to another ghost when one takes or drops something, and the new one keeps "
-            "the colors of the old, red or blue. With this on the colors are written again when they are not the ones of the ghost. Off draws them as before, to compare. "
+            "the colors of the old, red or blue. With this on the colors are written again when they are not the ones of the ghost. "
+            "Turned off, what was written stays until its place passes to another ghost: to compare, look first with this off, or turn 'Draw theater ghosts' off and on. "
             "Off by default. Not saved.");
 
         bool isCopyingGhostPalettes{ m_EntryInjectionStore.IsCopyingGhostPalettes() };

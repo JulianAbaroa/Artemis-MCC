@@ -37,6 +37,7 @@ namespace
     using Engine::Render::DrawCapture::Type::InjectionPass;
     using Engine::Render::DrawCapture::Type::PreparedSlot;
     using Engine::Render::DrawCapture::Type::PreparedSlotKey;
+    using Engine::Render::DrawCapture::Type::BlockColorFormat;
     using Engine::Render::DrawCapture::Type::BlockColors;
     using Engine::Render::DrawCapture::Type::BlockOwner;
     using Engine::Base::Memory::Type::GameCamera::GameCamera;
@@ -397,6 +398,52 @@ TEST(EntryInjectionTheater, ADatumWithoutChangeColorsOrWithThemPastItsEndGivesNo
     std::vector<std::uint8_t> cut{ DatumWithColors(colors) };
     cut.pop_back();
     EXPECT_EQ(EntryInjectionService::PackChangeColors(cut), BlockColors{});
+}
+
+TEST(EntryInjectionTheater, TheColorsWrittenToABlockAreAt0x108WithTheirCountAt0x118AndTouchNothingElse)
+{
+    // The bytes of a pool with a block of 0x270 bytes, whose entry points to +0x120.
+    std::vector<std::uint8_t> pool(0x270 * 2, 0xCC);
+    const auto entry{ reinterpret_cast<std::uintptr_t>(pool.data()) + 0x270 + 0x120 };
+    const std::span<std::uint8_t> renderState{ EntryInjectionService::BoundRenderState(pool, entry) };
+    ASSERT_EQ(renderState.data(), pool.data() + 0x270 + 0x120);
+
+    const BlockColors colors{ .Colors = { 0xFFAC0606, 0xFF010203 }, .Count = 2 };
+    EntryInjectionService::WriteBlockColors(renderState, colors);
+
+    std::vector<std::uint8_t> expected(0x270 * 2, 0xCC);
+    const std::array<std::uint8_t, 17> written{ 0x06, 0x06, 0xAC, 0xFF, 0x03, 0x02, 0x01, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 2 };
+    std::ranges::copy(written, expected.begin() + 0x270 + 0x120 + 0x108);
+    EXPECT_EQ(pool, expected);
+    EXPECT_EQ(EntryInjectionService::ReadBlockColors(renderState), colors);
+
+    // The model render reads the four colors whatever the count, so one left past the count is a difference.
+    pool[0x270 + 0x120 + 0x108 + 12] = 1;
+    EXPECT_NE(EntryInjectionService::ReadBlockColors(renderState), colors);
+}
+
+TEST(EntryInjectionTheater, ARenderStateThatIsNotWholeInsideThePoolIsNotTouched)
+{
+    std::vector<std::uint8_t> pool(0x270);
+    const auto first{ reinterpret_cast<std::uintptr_t>(pool.data()) };
+    // The colors and the count end at +0x119.
+    EXPECT_FALSE(EntryInjectionService::BoundRenderState(pool, first + 0x270 - 0x119).empty());
+    EXPECT_TRUE(EntryInjectionService::BoundRenderState(pool, first + 0x270 - 0x118).empty());
+    EXPECT_TRUE(EntryInjectionService::BoundRenderState(pool, first - 1).empty());
+    EXPECT_TRUE(EntryInjectionService::BoundRenderState(pool, 0).empty());
+    EXPECT_TRUE(EntryInjectionService::BoundRenderState({}, 0).empty());
+}
+
+TEST(EntryInjectionTheater, ABlockIsCorrectedOnlyWithTheOptionTheFormatSeenAndOtherColorsInABlockTakenBefore)
+{
+    const BlockColors red{ .Colors = { 0xFFAC0606 }, .Count = 1 };
+    const BlockColors blue{ .Colors = { 0xFF092D98 }, .Count = 1 };
+    EXPECT_TRUE(EntryInjectionService::IsBlockCorrected(true, BlockColorFormat::Confirmed, false, red, blue));
+    EXPECT_FALSE(EntryInjectionService::IsBlockCorrected(false, BlockColorFormat::Confirmed, false, red, blue));
+    EXPECT_FALSE(EntryInjectionService::IsBlockCorrected(true, BlockColorFormat::Unknown, false, red, blue));
+    EXPECT_FALSE(EntryInjectionService::IsBlockCorrected(true, BlockColorFormat::Wrong, false, red, blue));
+    EXPECT_FALSE(EntryInjectionService::IsBlockCorrected(true, BlockColorFormat::Confirmed, true, red, blue));
+    EXPECT_FALSE(EntryInjectionService::IsBlockCorrected(true, BlockColorFormat::Confirmed, false, blue, blue));
 }
 
 TEST(EntryInjectionTheater, AColorIsOfAMeasuredTeamWithinTheTolerance)

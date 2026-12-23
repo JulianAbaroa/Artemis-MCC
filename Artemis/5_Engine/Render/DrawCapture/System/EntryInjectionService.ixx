@@ -128,6 +128,22 @@ export namespace Engine::Render::DrawCapture::System
         // without them or with a block of them that does not fit.
         static auto PackChangeColors(std::span<const std::uint8_t> datum) -> BlockColors;
 
+        // return: The bytes of a render state up to the end of its change colors, or an empty span when they are not all inside the pool.
+        // param renderState: The pointer of an entry.
+        static auto BoundRenderState(std::span<std::uint8_t> pool, std::uintptr_t renderState) -> std::span<std::uint8_t>;
+
+        // return: The change colors of a render state, the four of them whatever the count, as the model render reads them.
+        // param renderState: What BoundRenderState gives, not empty.
+        static auto ReadBlockColors(std::span<const std::uint8_t> renderState) -> BlockColors;
+
+        // Writes the change colors of a render state and their count, and nothing else of it.
+        // param renderState: What BoundRenderState gives, not empty.
+        static auto WriteBlockColors(std::span<std::uint8_t> renderState, const BlockColors& colors) -> void;
+
+        // return: Whether the colors of an object are written to its block: only with the correction on, the format seen in a block the engine filled, and a block taken before
+        // whose colors differ.
+        static auto IsBlockCorrected(bool isCorrecting, BlockColorFormat format, bool isNew, const BlockColors& held, const BlockColors& own) -> bool;
+
         // return: The measured team whose color this is, each channel within k_ChangeColorTolerance, or nullopt.
         static auto TeamOfColor(const std::array<float, 3>& color) -> std::optional<std::uint8_t>;
 
@@ -381,8 +397,8 @@ export namespace Engine::Render::DrawCapture::System
         // window with the timings logged).
         auto SettleFrame(std::span<const std::uint8_t> isEligible) -> void;
 
-        // Counts, with the timings logged, the slots with a block that pass to an object of another definition or team in this frame. Called before the tags and the teams
-        // of the slots are replaced.
+        // Keeps the kind of object of each slot of the frame, and counts, with the timings logged, the slots with a block that pass to another kind. Without the timings logged
+        // the report of the window is emptied, so the next one starts clean.
         auto CountSlotChanges(std::span<const GhostObject* const> objects) -> void;
 
         // Compares the change colors of the block of each object the engine built in this frame with the ones of its datum, and writes them to the block when they differ and the
@@ -391,8 +407,6 @@ export namespace Engine::Render::DrawCapture::System
         // timings logged. The blocks are memory of the ghosts, which the engine reads only inside the calls made on this thread (the preparation and the model render).
         auto SettleBlockColors(std::span<const PreparedBlock> prepared) -> void;
 
-        // return: The render state of the entry of the slot when it is inside the pool of the ghosts, or nullptr.
-        auto FindRenderState(std::uint32_t slot) -> std::uint8_t*;
         auto DrawFakeObjects(std::uintptr_t module, std::uint32_t pass, std::uint32_t flags) -> void;
         auto ResetFakeObject() -> void;
 
@@ -418,8 +432,9 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<std::uint8_t> m_FakePool{};
         std::vector<std::uint32_t> m_FakePoolBits{};
         std::vector<std::uint32_t> m_FakePoolMap{};
-        // By slot, the object the change colors of its block were taken from, and whether its block had the colors of another one when it was last prepared.
+        // By slot, the object the change colors of its block were taken from, the last object that was in it, and whether its block had the colors of another one when it was last prepared.
         std::vector<BlockOwner> m_BlockOwners{};
+        std::vector<BlockOwner> m_SlotKinds{};
         std::vector<std::uint8_t> m_IsWrongColor{};
         BlockColorFormat m_BlockColorFormat{ BlockColorFormat::Unknown };
         BlockColorReport m_ColorReport{};
