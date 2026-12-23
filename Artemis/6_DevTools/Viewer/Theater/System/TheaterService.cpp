@@ -247,23 +247,34 @@ namespace DevTools::Viewer::Theater::System
         // read ahead is asked for as one it cannot play without).
         const bool isFar{ !m_PlannedSeconds || std::abs(candidate.Seconds - *m_PlannedSeconds) >= k_PlanStepSeconds || seek.has_value() };
         const bool isWaitDue{ m_IsWaitingForPoses && now - m_PlannedAt >= std::chrono::duration<double>(k_PlanStepSeconds) };
-        if (m_IsPlanDue || isFar || isWaitDue || m_IsPlannedRealTime != controls.IsRealTime)
+        if (m_IsPlanDue || isFar || isWaitDue || m_IsPlannedRealTime != controls.IsRealTime || m_IsPlannedLoop != controls.IsLoop)
         {
-            m_PlanSeconds.assign(runCount, std::nullopt);
-            for (std::size_t i{ 0 }; i < runCount; ++i)
-            {
-                const double start{ i < runs.size() ? runs[i].StartSeconds : 0.0 };
-                const double runLength{ i < runs.size() ? runs[i].Seconds : 0.0 };
-                const std::optional<double> seconds{ RunSecondsAt(candidate.Seconds, start, controls.IsRealTime) };
-                if (seconds) m_PlanSeconds[i] = *seconds <= runLength ? seconds : std::nullopt;
-                else if (start - candidate.Seconds < (std::max)(k_LookaheadSeconds, k_ReadAheadSeconds * m_Clock.Speed)) m_PlanSeconds[i] = candidate.Seconds - start;
-            }
+            const double lead{ k_ReadAheadSeconds * m_Clock.Speed };
+            const auto place{ [&](double clock, std::vector<std::optional<double>>& places)
+                {
+                    places.assign(runCount, std::nullopt);
+                    for (std::size_t i{ 0 }; i < runCount; ++i)
+                    {
+                        const double start{ i < runs.size() ? runs[i].StartSeconds : 0.0 };
+                        const double runLength{ i < runs.size() ? runs[i].Seconds : 0.0 };
+                        const std::optional<double> seconds{ RunSecondsAt(clock, start, controls.IsRealTime) };
+                        if (seconds) places[i] = *seconds <= runLength ? seconds : std::nullopt;
+                        else if (start - clock < (std::max)(k_LookaheadSeconds, lead)) places[i] = clock - start;
+                    }
+                } };
+            place(candidate.Seconds, m_PlanSeconds);
+
+            // Near the end of the loop the start is read ahead, so the clock does not wait there.
+            const double left{ (std::max)(length - candidate.Seconds, 0.0) };
+            m_LoopSeconds.clear();
+            if (controls.IsLoop && left <= lead) place(0.0, m_LoopSeconds);
 
             // Wherever a seek or the end of the loop put the clock, from there it plays forward.
-            m_Windows.Plan(m_PlanSeconds, PlayDirection::Forward, k_ReadAheadSeconds * m_Clock.Speed);
+            m_Windows.Plan(m_PlanSeconds, PlayDirection::Forward, lead, m_LoopSeconds, left);
             m_PlannedSeconds = candidate.Seconds;
             m_PlannedAt = now;
             m_IsPlannedRealTime = controls.IsRealTime;
+            m_IsPlannedLoop = controls.IsLoop;
             m_IsPlanDue = false;
         }
         m_Windows.Adopt(k_AdoptBudget);

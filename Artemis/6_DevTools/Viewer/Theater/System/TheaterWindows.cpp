@@ -181,7 +181,7 @@ namespace DevTools::Viewer::Theater::System
     }
 
     auto TheaterWindows::Plan(std::span<const std::optional<double>> seconds, Blam::Runtime::Theater::Type::Run::PlayDirection direction,
-        double leadSeconds) -> void
+        double leadSeconds, std::span<const std::optional<double>> next, double nextIn) -> void
     {
         if (m_Library == nullptr) return;
 
@@ -189,31 +189,40 @@ namespace DevTools::Viewer::Theater::System
         std::vector<RunBlock> required{};
         std::vector<RunBlock> prefetch{};
         std::vector<double> dues{};
+        // What a run cannot play without, and what it reads ahead with how soon it needs it.
+        std::vector<RunBlock> now{};
+        std::vector<std::pair<RunBlock, double>> ahead{};
         std::vector<Wish> wishes{};
         std::size_t shares{ 0 };
         for (std::size_t run{ 0 }; run < m_Windows.size() && run < seconds.size(); ++run)
         {
             RunRecording& window{ m_Windows[run] };
-            RunBlocksNeeded needed{};
-            double startsIn{ 0.0 };
-            double due{ 0.0 };
-            if (seconds[run])
-            {
-                needed = Blam::Runtime::Theater::System::NeededBlocks(window.Location, m_Library->Files, *seconds[run], direction, leadSeconds);
-                startsIn = (std::max)(-*seconds[run], 0.0);
-                if (!needed.Prefetch.empty()) due = startsIn + SecondsToLeave(window.Location, *m_Library, needed.Required.front(), *seconds[run], direction);
-            }
+            now.clear();
+            ahead.clear();
+            keep.clear();
+            const auto add{ [&](const RunBlock& block, std::optional<double> due)
+                {
+                    if (Contains(keep, block)) return;
 
-            keep = needed.Required;
-            keep.insert(keep.end(), needed.Prefetch.begin(), needed.Prefetch.end());
+                    keep.push_back(block);
+                    if (due) ahead.emplace_back(block, *due);
+                    else now.push_back(block);
+                } };
+            // param jumpIn: In how long the clock is at that place. None: it is there.
+            const auto need{ [&](double at, PlayDirection way, std::optional<double> jumpIn)
+                {
+                    const RunBlocksNeeded needed{ Blam::Runtime::Theater::System::NeededBlocks(window.Location, m_Library->Files, at, way, leadSeconds) };
+                    // A run that has not started plays without its blocks yet.
+                    const double wait{ jumpIn.value_or(0.0) + (std::max)(-at, 0.0) };
+                    const bool isNow{ !jumpIn && at >= 0.0 };
+                    for (const RunBlock& block : needed.Required) add(block, isNow ? std::nullopt : std::optional<double>{ wait });
+                    if (needed.Prefetch.empty()) return;
 
-            // A run that has not started plays without its blocks yet.
-            const std::size_t starting{ startsIn > 0.0 ? needed.Required.size() : 0 };
-            if (starting != 0)
-            {
-                needed.Prefetch.insert(needed.Prefetch.begin(), needed.Required.begin(), needed.Required.end());
-                needed.Required.clear();
-            }
+                    const double leave{ SecondsToLeave(window.Location, *m_Library, needed.Required.front(), at, way) };
+                    for (const RunBlock& block : needed.Prefetch) add(block, wait + leave);
+                } };
+            if (seconds[run]) need(*seconds[run], direction, std::nullopt);
+            if (run < next.size() && next[run]) need(*next[run], PlayDirection::Forward, nextIn);
 
             const bool isTrimmed{ std::ranges::any_of(window.Blocks, [&](const RunBlock& block) { return !Contains(keep, block); }) };
             if (isTrimmed)
@@ -224,30 +233,29 @@ namespace DevTools::Viewer::Theater::System
 
             // A block another run holds is shared at once. One it lacks and is not shared is asked of the store.
             bool isShared{ false };
-            const auto ask{ [&](const std::vector<RunBlock>& blocks, std::vector<RunBlock>& missing)
+            const auto isMissing{ [&](const RunBlock& block)
                 {
-                    missing.clear();
-                    for (const RunBlock& block : blocks)
-                    {
-                        if (Contains(window.Blocks, block)) continue;
+                    if (Contains(window.Blocks, block)) return false;
+                    if (shares >= k_SharesPerPlan || !this->Share(run, block)) return true;
 
-                        if (shares < k_SharesPerPlan && this->Share(run, block))
-                        {
-                            ++shares;
-                            isShared = true;
-                            continue;
-                        }
-                        missing.push_back(block);
-                    }
+                    ++shares;
+                    isShared = true;
+                    return false;
                 } };
-            ask(needed.Required, required);
-            ask(needed.Prefetch, prefetch);
+            required.clear();
+            prefetch.clear();
             dues.clear();
             m_Ahead[run].clear();
-            for (const RunBlock& block : prefetch)
+            for (const RunBlock& block : now)
             {
-                const bool isStart{ std::ranges::find(needed.Prefetch, block) - needed.Prefetch.begin() < static_cast<std::ptrdiff_t>(starting) };
-                dues.push_back(isStart ? startsIn : due);
+                if (isMissing(block)) required.push_back(block);
+            }
+            for (const auto& [block, due] : ahead)
+            {
+                if (!isMissing(block)) continue;
+
+                prefetch.push_back(block);
+                dues.push_back(due);
             }
             if (isShared) this->Recount(run);
 

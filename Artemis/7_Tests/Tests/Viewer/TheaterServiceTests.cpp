@@ -364,6 +364,28 @@ TEST(TheaterServiceTests, APausedClockShowsThePlaceWithoutTheBlocksRightAfter)
     EXPECT_NE(worker.m_HeldJobs.load(), 0u);
 }
 
+TEST(TheaterServiceTests, TheStartIsReadBeforeTheEndOfTheLoopAndNotWithoutLoop)
+{
+    const Expected expected{};
+    for (const bool isLoop : { false, true })
+    {
+        // The first block does not come: it is only asked for the start.
+        Stage stage{ 0 };
+        HandWorker worker{ stage.m_WindowStore, expected.m_Library, 0 };
+        stage.Set(TheaterControls{ .IsLoop = isLoop, .IsRealTime = false });
+        stage.m_Store.RequestSeek(8.6);
+        stage.Load();
+        ASSERT_TRUE(stage.Until([&]() { return ShownSeconds(stage) > 9.2; })) << isLoop;
+        EXPECT_EQ(worker.m_HeldJobs.load() != 0, isLoop);
+        if (!isLoop) continue;
+
+        // Then it comes, and the clock goes through the end: what it shows is what it should all along.
+        worker.m_IsHolding = false;
+        ASSERT_TRUE(stage.Until([&]() { return ShownSeconds(stage) < 1.0; }));
+        EXPECT_EQ(stage.CompareFrames(expected, 60), 60u);
+    }
+}
+
 TEST(TheaterServiceTests, ADamagedFileDoesNotStopTheClock)
 {
     // The second block of a copy of the training is overwritten: its header stays, its poses do not.

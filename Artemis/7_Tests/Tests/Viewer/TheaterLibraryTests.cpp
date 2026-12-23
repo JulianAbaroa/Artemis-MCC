@@ -1167,6 +1167,34 @@ TEST(TheaterWindowsTests, OverTheBudgetNothingIsReadAheadAndAStartDoesNotWaitFor
     EXPECT_EQ(taken(estimate(0) + estimate(1)), (std::vector<RunBlock>{ Wanted(1), Wanted(0) }));
 }
 
+TEST(TheaterWindowsTests, TheStartIsReadAheadBeforeTheLoopOnlyWhenItFits)
+{
+    const TemporaryFolder folder{ "Loop" };
+    const std::filesystem::path index{ WriteTraining(folder) };
+    auto library{ std::make_shared<const TheaterLibrary>(LoadLibrary(TheaterLoadRequest{ .IndexPath = index.string(), .Best = 0 }, folder.Path)) };
+    ASSERT_EQ(library->Runs.size(), 2u);
+
+    // The first run is in the last block and the second is over. In half a second both start again in the first block.
+    const std::vector<std::optional<double>> seconds{ 250.0 / 60.0, std::nullopt };
+    const std::vector<std::optional<double>> start{ 0.0, 0.0 };
+    const auto taken{ [&](std::span<const std::optional<double>> next, std::uint64_t budget) {
+        TheaterWindowStore store{};
+        TheaterWindows windows{ store, 0, budget };
+        windows.Begin(library);
+        windows.Plan(seconds, PlayDirection::Forward, 0.0, next, 0.5);
+        std::stop_source stop{};
+        return Finish(store, stop.get_token());
+    } };
+
+    const std::vector<WindowJob> jobs{ taken(start, 0) };
+    ASSERT_EQ(jobs.size(), 2u);
+    EXPECT_EQ(jobs[0].Block, Wanted(2));
+    EXPECT_EQ(jobs[1].Block, Wanted(0));
+    EXPECT_EQ(jobs[1].Runs, (std::vector<std::size_t>{ 0, 1 }));
+    EXPECT_EQ(taken({}, 0).size(), 1u);
+    EXPECT_EQ(taken(start, 1).size(), 1u);
+}
+
 TEST(TheaterWindowsTests, ManySeeksDoNotPassTheBudgetAndAlwaysGetTheirBlock)
 {
     const TemporaryFolder folder{ "Seeks" };

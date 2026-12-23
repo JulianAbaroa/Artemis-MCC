@@ -53,7 +53,10 @@ export namespace DevTools::Viewer::Theater::System
         // A block another run holds is not decoded again: the run takes its share of it here, up to k_SharesPerPlan times in a call (the rest is asked).
         // param seconds: By run, the seconds of its clock. Negative: it starts in that time, so what it begins with is read ahead. None: it starts later, or it is over.
         // param leadSeconds: How far ahead of the end of its block a run reads the next, so a fast clock does not reach it first (NeededBlocks).
-        auto Plan(std::span<const std::optional<double>> seconds, PlayDirection direction, double leadSeconds = 0.0) -> void;
+        // param next: By run, its seconds (as in seconds) at the place the clock jumps to in nextIn seconds of its time: the start, near the end of the loop. What it needs there
+        // is read ahead. Empty: it does not jump.
+        auto Plan(std::span<const std::optional<double>> seconds, PlayDirection direction, double leadSeconds = 0.0, std::span<const std::optional<double>> next = {},
+            double nextIn = 0.0) -> void;
 
         // Puts into the windows what the workers decoded, for at most the budget of time (the rest waits for the next call). What no run needs any more is dropped.
         auto Adopt(std::chrono::microseconds budget) -> void;

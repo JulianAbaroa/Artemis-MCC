@@ -146,8 +146,11 @@ export namespace DevTools::Viewer::Theater::System
         std::optional<double> m_PlannedSeconds{};
         std::chrono::steady_clock::time_point m_PlannedAt{};
         bool m_IsPlannedRealTime{ true };
+        bool m_IsPlannedLoop{ true };
         bool m_IsPlanDue{ true };
         std::vector<std::optional<double>> m_PlanSeconds{};
+        // By run, its seconds at the start of the loop. Empty: the clock is not near the end, or it does not loop.
+        std::vector<std::optional<double>> m_LoopSeconds{};
         // The blocks decoded when the rate was last taken, and the rate (blocks per second) the panel shows.
         std::uint64_t m_RateDecoded{ 0 };
         std::chrono::steady_clock::time_point m_RateAt{};
