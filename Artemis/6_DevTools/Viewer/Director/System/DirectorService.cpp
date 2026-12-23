@@ -685,7 +685,7 @@ namespace DevTools::Viewer::Director::System
     auto DirectorService::Begin(std::size_t first, int direction, const DirectorInput& input) -> void
     {
         const bool hasRuns{ m_ClockLoad != 0 };
-        const bool isAgentKnown{ hasRuns ? input.Runs != nullptr : input.HasRoster };
+        const bool isAgentKnown{ hasRuns ? input.Runs && m_TrackStore.HasHeads() : input.HasRoster };
         const std::optional<std::uint32_t> agent{ !hasRuns && input.HasRoster ? PickPovAgent(input.Roster, m_LastPovAgent) : std::nullopt };
         const double clock{ m_IsRetake ? m_RetakeStart.value_or(input.Theater.Seconds) : input.Theater.Seconds };
         const auto hasAgent{ [&](const Shot& shot)
@@ -694,7 +694,7 @@ namespace DevTools::Viewer::Director::System
         } };
 
         // note: Without a Tick the roster is not known yet. A POV shot that comes first waits for it instead of being skipped, so the playlist starts in
-        // its order. The same with the runs of the theater.
+        // its order. The same with the runs of the theater and with the map of the match, which says which of them can be followed.
         const bool isWaitingForAgent{ !isAgentKnown && first < m_Playlist.size() && m_Playlist[first] < m_File.Shots.size() &&
             DoesShotNeedAgent(m_File.Shots[m_Playlist[first]].Kind) && IsShotValid(m_File.Shots[m_Playlist[first]]) };
 

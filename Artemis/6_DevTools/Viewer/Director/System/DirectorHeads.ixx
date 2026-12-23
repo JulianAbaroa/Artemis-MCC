@@ -19,7 +19,7 @@ export namespace DevTools::Viewer::Director::System
 
     // Gives the reader of the tracks the heads of the map that is loaded.
     // note: Update runs in the observer of the AI thread, the thread that builds the definitions, so it never reads them half built. It works once per map.
-    // Cleanup runs on the lifecycle thread and only marks it. The heads given are a copy and stay good for the runs of their map.
+    // Cleanup runs on the lifecycle thread. The heads given are a copy, so a track that is being read with them ends well.
     class HeadNodeService
     {
     private:
@@ -39,7 +39,7 @@ export namespace DevTools::Viewer::Director::System
         // param isFirstAfterLoad: The tick is the first one of a map, whatever was found before.
         auto Update(bool isFirstAfterLoad) -> void;
 
-        // The next Update finds them again.
+        // Forgets the heads, which are of the map that goes away. The next Update finds them again.
         auto Cleanup() -> void;
 
     private:

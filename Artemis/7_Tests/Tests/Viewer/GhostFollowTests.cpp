@@ -203,7 +203,8 @@ namespace
         double DeadSeconds{ 0.0 };
         // How far every wall is, none for an open field.
         std::optional<float> WallHit{};
-        bool IsMapKnown{ true };
+        // Whether the reader of the tracks works.
+        bool IsReading{ true };
         double Now{ 0.0 };
         std::uint64_t Serial{ 0 };
         std::optional<TheaterHold> Hold{};
@@ -263,8 +264,7 @@ namespace
         auto Read() -> void
         {
             const auto isQueued{ [this](const RunLocation& run) { return Tracks.GetPhase(GhostSubject(run.Entry)) == TrackPhase::Queued; } };
-            // note: Without the heads of a map the reader waits.
-            while (IsMapKnown && Runs && std::ranges::any_of(Runs->Runs, isQueued))
+            while (IsReading && Runs && std::ranges::any_of(Runs->Runs, isQueued))
             {
                 const std::optional<TrackJob> job{ Tracks.Take(std::stop_token{}) };
                 std::vector<TrackResult> results{};
@@ -1060,17 +1060,67 @@ TEST(GhostFollowTests, AGhostOfAnotherMapIsNeverTakenAndNothingWaitsForIt)
     stage.Until([&](const DirectorFrame&) { return stage.Shot() == 2; });
     for (int frame{ 0 }; frame < 300; ++frame) EXPECT_EQ(stage.Step().Kind, ShotKind::Fixed);
 
-    // The map is known after the ghost was taken: its cue does not wait for ever.
+    // The map changes during the cue of a ghost: it does not wait for ever.
     Stage late{ { marked, FixedShot(2, 2.0f) } };
-    late.Tracks.SetHeads(nullptr);
-    late.IsMapKnown = false;
+    late.Tracks.SetHeads(headsOf(7));
+    late.IsReading = false;
     late.Put({ { 1, 1, 9.0f, false, 0.0, 10.0, 7 } });
     late.Store.RequestTogglePlay();
     for (int frame{ 0 }; frame < 30; ++frame) late.Step();
     EXPECT_EQ(late.Store.GetStatus().Cue, CuePhase::Jumping);
+    late.Tracks.SetHeads(nullptr);
+    for (int frame{ 0 }; frame < 30; ++frame) late.Step();
+    EXPECT_EQ(late.Store.GetStatus().Cue, CuePhase::Jumping);
     late.Tracks.SetHeads(headsOf(5));
-    late.IsMapKnown = true;
+    late.IsReading = true;
     late.Until([&](const DirectorFrame&) { return late.Shot() == 2; });
+}
+
+TEST(GhostFollowTests, AFirstShotOfAGhostWaitsForTheMapOfTheMatch)
+{
+    // As after a map change: the runs are loaded and the first tick, which says the map, has not come.
+    Stage stage{ { FollowShot(1, { .Pick = GhostPick::Best }, 2.0f), FixedShot(2, 2.0f) } };
+    stage.Tracks.SetHeads(nullptr);
+    stage.IsReading = false;
+    stage.Put({ { 1, 1, 9.0f, false, 0.0, 10.0, 7 }, { 2, 2, 5.0f, false, 0.0, 10.0, 5 } });
+    stage.Store.RequestTogglePlay();
+    for (int frame{ 0 }; frame < 200; ++frame) EXPECT_FALSE(stage.Step().HasShot);
+
+    stage.Tracks.SetHeads(std::make_shared<const MapHeads>(MapHeads{ .MapId = 5 }));
+    stage.IsReading = true;
+    stage.Until(IsShown);
+    EXPECT_EQ(stage.Shot(), 1u);
+    EXPECT_EQ(stage.Episode(), 2u) << "the best one is of another map";
+    EXPECT_LT(stage.Store.GetStatus().ElapsedSeconds, 0.06f);
+}
+
+TEST(GhostFollowTests, AShotWaitsForATrackThatIsSlowToRead)
+{
+    Stage stage{ { FollowShot(1, { .Pick = GhostPick::Best }, 5.0f) } };
+    stage.Put({ { 1, 1, 9.0f, false, 0.0, 30.0 } });
+    stage.Clock = 5.0;
+    stage.IsReading = false;
+    stage.Store.RequestTogglePlay();
+    for (int frame{ 0 }; frame < 60; ++frame) EXPECT_FALSE(stage.Step().HasShot);
+
+    stage.IsReading = true;
+    stage.Until(IsShown);
+    EXPECT_LT(stage.Store.GetStatus().ElapsedSeconds, 0.06f) << "the seconds of the shot count from its first picture";
+    EXPECT_NEAR(stage.Clock, 5.0, 0.1) << "the clock waited too";
+}
+
+TEST(GhostFollowTests, TheTrackOfTheNextTurnIsTheOneOfTheClockOfItsCut)
+{
+    Stage stage{ { FixedShot(1, 3.0f), FollowShot(2, {}, 2.0f) } };
+    stage.Panel.IsRealTime = true;
+    stage.Put({ { 1, 1, 0.0f, false, 0.0, 2.0 }, { 2, 2, 0.0f, false, 2.5, 20.0 } });
+    stage.Store.RequestTogglePlay();
+    for (int frame{ 0 }; frame < 5; ++frame) stage.Step();
+    EXPECT_FALSE(stage.Tracks.GetPhase(GhostSubject(stage.Runs->Runs[0].Entry)).has_value()) << "it is over by then";
+    EXPECT_EQ(stage.Tracks.GetPhase(GhostSubject(stage.Runs->Runs[1].Entry)), TrackPhase::Ready);
+
+    stage.Until([&](const DirectorFrame&) { return stage.Shot() == 2; });
+    EXPECT_EQ(stage.Episode(), 2u);
 }
 
 TEST(GhostFollowTests, TheWallsCutTheCameraOfAGhostFromItsFirstPicture)

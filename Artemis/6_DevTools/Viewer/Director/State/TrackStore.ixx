@@ -38,7 +38,7 @@ export namespace DevTools::Viewer::Director::State
         // Sets the runs that are loaded, null for none, and forgets every track and what was wanted.
         auto SetRuns(std::shared_ptr<const TheaterLibrary> runs) -> void;
 
-        // Sets the heads of the map that is loaded. A run waits for the ones of its own map, because its bipeds have another definition in each one.
+        // Sets the heads of the map that is loaded, null while they are not known. A run waits for the ones of its own map, because its bipeds have another definition in each one.
         auto SetHeads(std::shared_ptr<const MapHeads> heads) -> void;
 
         // Says which tracks the user wants now, the first one first. The ones it wanted before and nobody else does are forgotten, also the one that is being read.
@@ -48,6 +48,9 @@ export namespace DevTools::Viewer::Director::State
 
         // return: The track of a ghost, null while it is not read (or never will be).
         auto Find(const SubjectKey& key) const -> std::shared_ptr<const SubjectTrack>;
+
+        // return: Whether the heads of the map are known.
+        auto HasHeads() const -> bool;
 
         // return: The map the heads are of, 0 before they are known. The runs of another map cannot be read.
         auto GetMapId() const -> std::uint32_t;

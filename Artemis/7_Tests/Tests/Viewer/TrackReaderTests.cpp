@@ -549,6 +549,7 @@ TEST(HeadNodeTests, TheHeadsAreFoundByTheHandleOfTheTagOncePerMap)
     service.Update(false);
     EXPECT_EQ(headsNow(), job->Heads);
     service.Cleanup();
+    EXPECT_FALSE(store.HasHeads()) << "the ones of the map that goes away say nothing of the next";
     service.Update(false);
     const auto cleaned{ headsNow() };
     EXPECT_NE(cleaned, job->Heads);

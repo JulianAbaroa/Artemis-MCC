@@ -103,6 +103,12 @@ namespace DevTools::Viewer::Director::State
         return entry != m_Entries.end() ? entry->Track : nullptr;
     }
 
+    auto TrackStore::HasHeads() const -> bool
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        return m_Heads != nullptr;
+    }
+
     auto TrackStore::GetMapId() const -> std::uint32_t
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
