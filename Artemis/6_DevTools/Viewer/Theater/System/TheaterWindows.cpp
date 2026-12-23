@@ -6,6 +6,7 @@ module;
 
 module DevTools.Viewer.Theater.System;
 import :Windows;
+import :Pool;
 
 import Blam.Layout.Pose.Type;
 import Blam.Layout.Pose.System;
@@ -259,6 +260,8 @@ namespace DevTools::Viewer::Theater::System
 
     auto TheaterWindows::Work(std::stop_token stop, std::shared_ptr<const TheaterLibrary> library) -> void
     {
+        PrepareThread(false);
+
         // A stream is never shared between threads: each worker opens the files it needs.
         std::vector<std::unique_ptr<std::ifstream>> streams(library->Paths.size());
         while (std::optional<WindowJob> job{ m_Store.Take(stop) })

@@ -1,10 +1,29 @@
+module;
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
 module DevTools.Viewer.Theater.System;
 import :Pool;
 
 import std;
 
+namespace
+{
+    // With fewer processors than these the threads of the theater, which may work without a rest with many ghosts, would take the game too many of them.
+    constexpr unsigned k_ProcessorsForUrgent{ 12 };
+}
+
 namespace DevTools::Viewer::Theater::System
 {
+    auto PrepareThread(bool isUrgent) -> void
+    {
+        THREAD_POWER_THROTTLING_STATE state{ .Version = THREAD_POWER_THROTTLING_CURRENT_VERSION, .ControlMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED };
+        SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &state, sizeof(state));
+        if (isUrgent && std::thread::hardware_concurrency() >= k_ProcessorsForUrgent) SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    }
+
     auto TheaterPool::Run(std::size_t count, std::size_t chunk, const std::function<void(std::size_t first, std::size_t last)>& work) -> void
     {
         if (count == 0) return;
@@ -64,6 +83,7 @@ namespace DevTools::Viewer::Theater::System
 
     auto TheaterPool::Help(std::stop_token stop) -> void
     {
+        PrepareThread(true);
         std::uint64_t done{ 0 };
         std::unique_lock<std::mutex> lock{ m_Mutex };
         while (m_Wake.wait(lock, stop, [this, &done]() { return m_IsOpen && m_Job != done; }))

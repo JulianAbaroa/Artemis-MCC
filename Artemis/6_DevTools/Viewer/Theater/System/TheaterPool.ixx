@@ -4,6 +4,11 @@ import std;
 
 export namespace DevTools::Viewer::Theater::System
 {
+    // Asks Windows not to slow this thread down to save power and, when it is urgent, to run it before the ordinary ones (in a machine with processors to spare).
+    // note: The threads that make a frame of ghosts are urgent: one of them left waiting for a processor holds the whole frame, longer than one of the game,
+    // and together they work a few milliseconds in each. A failure is ignored: the thread works the same, only later.
+    auto PrepareThread(bool isUrgent) -> void;
+
     // A parallel for over a fixed set of threads, to pose the runs of the theater (TL2). The thread that calls Run is one of them.
     // note: Not reentrant, one caller at a time.
     class TheaterPool

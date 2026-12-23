@@ -96,13 +96,15 @@ namespace DevTools::Viewer::Theater::System
                 ++m_Frame.Frames;
                 m_Frame.IsWaiting = true;
             }
-            m_FrameWake.notify_one();
 
             if (!m_Player.joinable()) m_Player = std::jthread{ [this](std::stop_token stop) { this->Play(stop); } };
 
             this->ShowNext(std::move(next), isClearDue);
             if (isLoggingTimings) this->LogPace(now);
             else m_PaceAt.reset();
+
+            // Last: the player runs before the ordinary threads, and must not take the processor from this one with the frame half done.
+            m_FrameWake.notify_one();
         }
         catch (...)
         {
@@ -119,6 +121,7 @@ namespace DevTools::Viewer::Theater::System
 
     auto TheaterService::Play(std::stop_token stop) -> void
     {
+        PrepareThread(true);
         while (!stop.stop_requested())
         {
             PlayerFrame frame{};
