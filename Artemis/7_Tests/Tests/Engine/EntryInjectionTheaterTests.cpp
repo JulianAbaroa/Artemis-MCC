@@ -83,10 +83,9 @@ TEST(EntryInjectionTheater, GhostFramesAreSharedAndComeBackAsSpares)
     EXPECT_EQ(copy.Version, 4u);
     EXPECT_EQ(copy.Ghosts.size(), 2u);
 
-    // The spares stop at two, and a frame past the most ghosts is cut.
-    store.Publish(frameOf(1));
-    store.Publish(frameOf(1));
-    EXPECT_EQ(store.CountSpares(), 2u);
+    // The spares stop at four, and a frame past the most ghosts is cut.
+    for (int frame{ 0 }; frame < 4; ++frame) store.Publish(frameOf(1));
+    EXPECT_EQ(store.CountSpares(), 4u);
     store.Publish(frameOf(k_MaxGhosts + 3));
     EXPECT_EQ(store.ShareIfNewer(0)->Ghosts.size(), k_MaxGhosts);
 

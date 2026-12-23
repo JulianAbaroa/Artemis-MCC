@@ -39,6 +39,7 @@ namespace
     using DevTools::Viewer::Theater::State::TheaterStore;
     using DevTools::Viewer::Theater::State::TheaterWindowStore;
     using DevTools::Viewer::Theater::System::TheaterService;
+    using DevTools::Viewer::Theater::Type::k_MaxCopies;
     using DevTools::Viewer::Theater::Type::TheaterControls;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
@@ -406,4 +407,76 @@ TEST(TheaterServiceTests, ItCanGoAwayAtAnyMoment)
         if (round % 4 == 0) stage.m_Store.RequestUnload();
         stage.m_Service.OnFrame();
     }
+}
+
+TEST(TheaterServiceTests, EachFrameOfTheGameShowsOneEvenStep)
+{
+    Stage stage{};
+    TheaterControls controls{};
+    controls.IsRealTime = false;
+    stage.Set(controls);
+    stage.Load();
+    ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() > 0; }));
+
+    // Frames of about 20 ms: the player has time to spare, so every one shows the next ghosts, and the clock moves the same in each however late a frame comes.
+    std::vector<double> seconds{};
+    std::uint64_t seen{ 0 };
+    std::size_t still{ 0 };
+    for (int frame{ 0 }; frame < 100; ++frame)
+    {
+        stage.m_Telemetry.m_TotalTicks.fetch_add(1, std::memory_order_relaxed);
+        stage.m_Service.OnFrame();
+        std::this_thread::sleep_for(std::chrono::milliseconds{ frame % 2 == 0 ? 15 : 25 });
+        const auto shown{ stage.m_Ghosts.ShareIfNewer(seen) };
+        // The first ones are of the time the frames of the load took.
+        if (frame < 40) continue;
+        if (!shown)
+        {
+            ++still;
+            continue;
+        }
+        seen = shown->Version;
+        seconds.push_back(shown->Seconds);
+    }
+
+    EXPECT_LE(still, 2u);
+    ASSERT_GT(seconds.size(), 50u);
+    std::size_t uneven{ 0 };
+    const double even{ (seconds.back() - seconds.front()) / static_cast<double>(seconds.size() - 1) };
+    EXPECT_GT(even, 0.015);
+    for (std::size_t index{ 1 }; index < seconds.size(); ++index)
+    {
+        if (std::abs((seconds[index] - seconds[index - 1]) / even - 1.0) > 0.25) ++uneven;
+    }
+    EXPECT_LE(uneven, 2u);
+}
+
+TEST(TheaterServiceTests, APlayerSlowerThanTheGameStillStopsWithIt)
+{
+    Stage stage{};
+    TheaterControls controls{};
+    controls.IsRealTime = false;
+    // The most copies and no wait between frames: the ghosts made are taken as fast as they come.
+    controls.Copies = k_MaxCopies;
+    stage.Set(controls);
+    stage.Load();
+    ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() > 0; }));
+
+    const auto play{ [&](std::chrono::milliseconds time, bool isTicking)
+        {
+            const auto end{ std::chrono::steady_clock::now() + time };
+            while (std::chrono::steady_clock::now() < end)
+            {
+                if (isTicking) stage.m_Telemetry.m_TotalTicks.fetch_add(1, std::memory_order_relaxed);
+                stage.m_Service.OnFrame();
+                std::this_thread::yield();
+            }
+        } };
+    play(std::chrono::milliseconds{ 200 }, true);
+
+    // The game stops and its frames go on: past the time the ticks may take to change, the clock stands still.
+    play(std::chrono::milliseconds{ 800 }, false);
+    const double stopped{ stage.m_Store.GetPlayback().Seconds };
+    play(std::chrono::milliseconds{ 200 }, false);
+    EXPECT_EQ(stage.m_Store.GetPlayback().Seconds, stopped);
 }

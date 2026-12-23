@@ -7,6 +7,7 @@ export import :Windows;
 import Common.Log.System;
 import Services.Settings.State;
 import Services.Telemetry.State;
+import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.State;
 import Blam.Runtime.Theater.Type;
 import DevTools.Viewer.Theater.Type;
@@ -24,9 +25,11 @@ export namespace DevTools::Viewer::Theater::System
     // with the real time, takes the poses of every run at that clock and gives them to the engine path as ghosts (GhostFrameStore). Every run starts at 0, so
     // the runs play side by side, each where it was played. The clock moves only while the game advances its ticks (DA0434): not on the loading screen, in the
     // menus of MCC or with the game paused.
-    // note: OnFrame is for the render thread at Present. It only notes the instant and leaves it to the thread of the player, which does everything else (the
-    // requests, the clock, the windows, the poses, the ghosts and the measurement) with a pool of threads to pose (TL2). That thread starts with the first
-    // load asked. The load runs on its own thread and hands its result over behind a mutex. Never throws.
+    // The ghosts move one even step in each frame of the game (TL2 P3): the clock moves by the time of a frame lately, not by the time between two calls, the
+    // player keeps k_FramesAhead frames of ghosts made, and each OnFrame shows the next one. So what is seen changes at Present only, never while a frame draws.
+    // note: OnFrame is for the render thread at Present. It shows the ghosts made, notes the instant and leaves it to the thread of the player, which does
+    // everything else (the requests, the clock, the windows, the poses, the ghosts and the measurement) with a pool of threads to pose (TL2). That thread
+    // starts with the first load asked. The load runs on its own thread and hands its result over behind a mutex. Never throws.
     class TheaterService
     {
     private:
@@ -36,6 +39,7 @@ export namespace DevTools::Viewer::Theater::System
 
         using TheaterClock = Blam::Runtime::Theater::Type::Clock::TheaterClock;
         using RunInstant = Blam::Runtime::Theater::Type::Run::RunInstant;
+        using GhostFrame = Engine::Render::DrawCapture::Type::GhostFrame;
         using GhostFrameStore = Engine::Render::DrawCapture::State::GhostFrameStore;
         using TheaterLibrary = DevTools::Viewer::Theater::Type::TheaterLibrary;
         using TheaterLoadRequest = DevTools::Viewer::Theater::Type::TheaterLoadRequest;
@@ -80,7 +84,7 @@ export namespace DevTools::Viewer::Theater::System
         // looked, so the ticks of a match that ended before do not count.
         std::optional<std::uint64_t> m_SeenTicks{};
         std::optional<std::chrono::steady_clock::time_point> m_LastTickAt{};
-        // Render thread only: a failure to start the thread of the player was logged.
+        // Render thread only: a failure of OnFrame (the thread of the player did not start, no memory) was logged.
         bool m_IsStartFailed{ false };
         // Render thread only: the frames of the game since the last line of the pace, and the ghosts of the last one.
         std::vector<PaceSample> m_Pace{};
@@ -89,15 +93,23 @@ export namespace DevTools::Viewer::Theater::System
         // The longest Step of the player since the last line of the pace, in microseconds.
         std::atomic<std::uint32_t> m_LongestStep{ 0 };
 
-        // The frame left to the thread of the player, under its mutex, which the player holds only to take it.
+        // Render thread only: when the last frame came, and the times of the last k_SmoothFrames.
+        std::optional<std::chrono::steady_clock::time_point> m_LastFrame{};
+        std::deque<double> m_FrameTimes{};
+
+        // What the render thread and the thread of the player leave each other, under a mutex held only to give or take: the frame of the game, the ghosts made
+        // and not shown yet, and whether the ghosts shown go first (hidden, or an unload).
         std::mutex m_FrameMutex{};
         std::condition_variable_any m_FrameWake{};
         PlayerFrame m_Frame{};
+        std::deque<GhostFrame> m_Ready{};
+        bool m_IsClearDue{ false };
 
         // Thread of the player only from here, but the hand-over of a load.
         std::shared_ptr<const TheaterLibrary> m_Library{};
         TheaterClock m_Clock{};
-        std::optional<std::chrono::steady_clock::time_point> m_LastFrame{};
+        // How long the last steps that made ghosts took. When it is longer than a frame of the game the clock moves by it, so it keeps its speed.
+        std::deque<double> m_StepTimes{};
 
         // The instant of each run that started, of the last frame that took the poses. It points into the windows, which Plan and Adopt change: only the frame
         // that built it reads it. What it counted is kept for the playback.
@@ -114,6 +126,8 @@ export namespace DevTools::Viewer::Theater::System
         std::uint32_t m_MadeCopies{ 0 };
         float m_MadeSpacing{ 0.0f };
         bool m_IsGhostsShown{ false };
+        // The Step in progress made ghosts.
+        bool m_IsMade{ false };
         bool m_IsFailed{ false };
 
         // An unload asked while a load ran: its result is dropped when it arrives.
@@ -167,14 +181,21 @@ export namespace DevTools::Viewer::Theater::System
         auto Play(std::stop_token stop) -> void;
 
         // The work of the player for a frame, which may throw.
-        auto Step(const PlayerFrame& frame) -> void;
+        // return: Whether it made ghosts and there is room for more ahead: then it is to be called again for the same frame.
+        auto Step(const PlayerFrame& frame) -> bool;
 
-        // Makes the ghosts of m_Instants with their copies and publishes them.
+        // Makes the ghosts of m_Instants with their copies and leaves them for the render thread to show.
         // note: Only in the Step that built m_Instants.
         auto MakeGhosts(std::uint32_t copies, float spacing) -> void;
 
+        // Shows the next ghosts made, if any, after taking away the ones shown when that was asked. Render thread.
+        auto ShowNext(std::optional<GhostFrame> next, bool isClearDue) -> void;
+
         // Notes the ghosts this frame of the game shows and writes the line of the pace once a second.
         auto LogPace(std::chrono::steady_clock::time_point now) -> void;
+
+        // Forgets the ghosts made and not shown yet, and asks the render thread to take away the ones shown.
+        auto ForgetReady(bool isClearDue) -> void;
 
         // Notes whether the count of the ticks of the game changed since the last frame.
         // return: Whether the game advances its ticks (IsGameTicking).
@@ -189,7 +210,7 @@ export namespace DevTools::Viewer::Theater::System
         // Forgets the runs and turns the ghosts off.
         auto Unload() -> void;
 
-        // Turns the ghosts on or off, and forgets the last frame when off. The thread of the player publishes and clears, so nothing comes after a clear.
+        // Turns the ghosts on or off. Off, the ones made and not shown are forgotten, and the ones shown go at the next frame of the game.
         auto ShowGhosts(bool isShown) -> void;
 
         // Starts, advances and ends the measurement: sets the copies of each step (CopiesForGhosts) before the ghosts of the frame are made, and writes its marks
