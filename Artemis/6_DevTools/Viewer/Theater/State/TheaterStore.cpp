@@ -29,6 +29,12 @@ namespace DevTools::Viewer::Theater::State
         return request;
     }
 
+    auto TheaterStore::HasLoadRequest() const -> bool
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        return m_LoadRequest.has_value();
+    }
+
     auto TheaterStore::RequestUnload() -> void
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
@@ -80,11 +86,10 @@ namespace DevTools::Viewer::Theater::State
         return std::exchange(m_IsMeasurementStopPending, false);
     }
 
-    auto TheaterStore::SetControls(const TheaterControls& controls) -> void
-
+    auto TheaterStore::ChangeControls(const std::function<void(TheaterControls&)>& change) -> void
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
-        m_Controls = controls;
+        change(m_Controls);
     }
 
     auto TheaterStore::GetControls() const -> TheaterControls

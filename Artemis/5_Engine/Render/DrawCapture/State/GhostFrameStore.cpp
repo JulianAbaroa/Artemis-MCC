@@ -10,8 +10,9 @@ namespace
 
     using Engine::Render::DrawCapture::Type::k_MaxGhosts;
 
-    // The most spares kept. A frame is held by the store, by the reader and by the objects it drew, and one is filled: two spares are enough.
-    constexpr std::size_t k_MaxSpares{ 2 };
+    // The most spares kept. A frame is held by the store, by the reader and by the objects it drew, one is filled and two wait to be shown (the theater makes them
+    // ahead): when those are let go together, four spares keep their memory.
+    constexpr std::size_t k_MaxSpares{ 4 };
 }
 
 namespace Engine::Render::DrawCapture::State

@@ -64,4 +64,7 @@ export namespace Blam::Layout::Pose::System
     // return: The frames as the writer was given them (with the last appearance each object had), or in Reason why not: the stream cannot be read,
     // the block does not match its index, zstd refuses it (also the checksum), or its content is out of range. Never throws on bad data.
     auto ReadBlock(std::istream& stream, const Type::PoseReaderState& state, std::size_t blockIndex) -> Type::PoseBlockResult;
+
+    // Reads a block as ReadBlock into the arrays of a PoseBlock, without the appearances: the same frames, objects and values, and the same Reason when it cannot.
+    auto ReadPoses(std::istream& stream, const Type::PoseReaderState& state, std::size_t blockIndex) -> Type::PoseBlock;
 }

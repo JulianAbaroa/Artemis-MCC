@@ -1,5 +1,7 @@
 export module DevTools.Viewer.Theater.System:Library;
 
+import :Pool;
+
 import Common.Math.Type;
 import Engine.Render.DrawCapture.Type;
 import Blam.Layout.Pose.Type;
@@ -23,7 +25,7 @@ export namespace DevTools::Viewer::Theater::System
 
     // Reads the index of the request, opens every .gpose of the folder (its table of blocks, not its poses) and chooses the runs and where their poses are.
     // param defaultPoses: The folder of the poses when the request names none.
-    // param budgetBytes: The most the windows of the runs may take together (EstimateWindowBytes of each). 0 does not limit.
+    // param budgetBytes: The most the windows of the runs may take together (EstimateWindowBytes, once for the runs that begin in the same block). 0 does not limit.
     // return: The runs and their summary, or in Reason why none: the index cannot be read or parsed, the folder has no .gpose, no run matches, or the poses of the
     // runs do not fit in the budget (the reason says how many runs would). Never throws.
     auto LoadLibrary(const Type::TheaterLoadRequest& request, const std::filesystem::path& defaultPoses, std::uint64_t budgetBytes = 0) -> Type::TheaterLibrary;
@@ -52,23 +54,19 @@ export namespace DevTools::Viewer::Theater::System
     auto ChooseNearestFlag(const Perception::Details::Type::ObjectiveDetails& objectives, const std::optional<Common::Math::Type::Vec3>& near) -> std::uint32_t;
 
     // return: The team of a ghost: the one of its first biped, else of its first object, k_NoTeam when it has no objects.
-    auto ChooseGhostTeam(std::span<const Blam::Layout::Pose::Type::PoseObject> objects) -> std::uint8_t;
-
-    // return: The ghosts of a frame: one per run with poses now (Playing, with objects), each object with its definition tag and its node matrices, and the team
-    // of the run (ChooseGhostTeam) for its color.
-    auto ToGhostFrame(std::span<const Blam::Runtime::Theater::Type::Run::RunPose> poses) -> Engine::Render::DrawCapture::Type::GhostFrame;
+    auto ChooseGhostTeam(std::span<const Blam::Layout::Pose::Type::PoseBlockObject* const> objects) -> std::uint8_t;
 
     // return: The offsets of the copies of the test of performance, the first one 0: the cells of a square grid of the spacing around the runs as recorded,
     // nearest first (by rings, then by row and column), on the ground plane. None for 0 copies.
     auto CopyOffsets(std::uint32_t copies, float spacing) -> std::vector<Common::Math::Type::Vec3>;
 
-    // return: The ghosts of the frame drawn that many times: the ghosts as given, then each further copy of all of them with every node moved by its offset
-    // (CopyOffsets). Ghosts past k_MaxGhosts are not made.
-    auto RepeatGhosts(Engine::Render::DrawCapture::Type::GhostFrame frame, std::uint32_t copies, float spacing) -> Engine::Render::DrawCapture::Type::GhostFrame;
-
-    // Writes into frame the ghosts RepeatGhosts(ToGhostFrame(poses), copies, spacing) gives, reusing the memory frame already has (GR0 R3: a frame of the
-    // GhostFrameStore spares), so the player makes 4096 ghosts each frame without allocating. Its Version is left as it was.
-    auto FillGhostFrame(std::span<const Blam::Runtime::Theater::Type::Run::RunPose> poses, std::uint32_t copies, float spacing,
+    // Writes into frame the ghosts of the instants: one per run with poses now (Playing, with objects), in the order of the runs, each object with its
+    // definition tag and its node matrices (PoseNodes), and the team of the run (ChooseGhostTeam) for its color. With copies, those ghosts come first
+    // and then each further copy of all of them with every node moved by its offset (CopyOffsets). Ghosts past k_MaxGhosts are not made with copies.
+    // The memory frame already has is reused (GR0 R3: a frame of the GhostFrameStore spares). Its Version is left as it was.
+    // param pool: Poses the runs and makes the copies on its threads.
+    // note: The recordings of the instants must not change until it returns.
+    auto FillGhosts(std::span<const Blam::Runtime::Theater::Type::Run::RunInstant> instants, std::uint32_t copies, float spacing, TheaterPool& pool,
         Engine::Render::DrawCapture::Type::GhostFrame& frame) -> void;
 
     // return: The copies of the runs that make the ghost count with that many runs (the count over the runs, rounded up), between 1 and k_MaxCopies.
@@ -82,8 +80,7 @@ export namespace DevTools::Viewer::Theater::System
     auto MeasurementAt(const Type::TheaterMeasurement& measurement, double seconds) -> Type::MeasurementPoint;
 
     // return: How many runs play, are in a hole, ended and wait for their poses, and the objects of the ones that play. Seconds, Length and Waiting are left at 0.
-
-    auto CountPlayback(std::span<const Blam::Runtime::Theater::Type::Run::RunPose> poses) -> Type::TheaterPlayback;
+    auto CountPlayback(std::span<const Blam::Runtime::Theater::Type::Run::RunInstant> instants) -> Type::TheaterPlayback;
 
     // Real time: the runs placed on the clock of the training, from the index alone (it has no wall clock). The game processes of a training (Pid) play side by
     // side from 0. Inside one, its matches play one after the other in the order of MatchId, each as long as from its first TickStart to its last TickEnd among
@@ -98,6 +95,12 @@ export namespace DevTools::Viewer::Theater::System
     // return: Whether the game advances its ticks (DA0434): a tick came no longer ago than k_TickGapSeconds. False before the first tick seen.
     // param secondsSinceTick: The seconds since the count of ticks of the game last changed, none while it did not change since the theater began to look.
     auto IsGameTicking(std::optional<double> secondsSinceTick) -> bool;
+
+    // return: The mean of the middle half of the values, or 0 with none: a steady time of a frame that a hitch does not move.
+    auto SmoothSeconds(std::span<const double> values) -> double;
+
+    // return: How even the ghosts moved in these frames of the game, in order. The first one only says where the clock was.
+    auto MeasurePace(std::span<const DevTools::Viewer::Theater::Type::PaceSample> samples, double speed) -> DevTools::Viewer::Theater::Type::TheaterPace;
 
     // return: How long the clock runs: until the last run ends in real time, until the longest run ends otherwise.
     auto PlaybackLength(const Type::TheaterSummary& summary, bool isRealTime) -> double;

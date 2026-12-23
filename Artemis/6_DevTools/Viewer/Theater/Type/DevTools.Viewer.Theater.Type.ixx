@@ -33,6 +33,22 @@ export namespace DevTools::Viewer::Theater::Type
     // The longest time of a frame the player spends putting what the workers decoded into the windows of the runs (the rest waits for the next frame).
     inline constexpr std::chrono::microseconds k_AdoptBudget{ 2000 };
 
+    // The frames of ghosts made ahead of the one shown (TL2 P3): a frame of the player that takes longer than one of the game does not show as a jump.
+    inline constexpr std::size_t k_FramesAhead{ 2 };
+
+    // The frames the time of a frame is averaged over (SmoothSeconds), so the clock moves the same in each.
+    inline constexpr std::size_t k_SmoothFrames{ 32 };
+
+    // How long before the clock reaches the end of its block, in seconds of real time, a run reads the next one (at x1 the middle of the block is earlier).
+    inline constexpr double k_ReadAheadSeconds{ 3.0 };
+
+    // The threads that pose the runs and make the ghosts, the thread of the player counted (TheaterPool). Measured in TL2 with the runs of a night: 4 threads take
+    // 9.7 to 10.7 ms where one takes 37 to 39.
+    inline constexpr std::size_t k_PoseThreads{ 4 };
+
+    // The runs a thread of the pool takes at a time.
+    inline constexpr std::size_t k_RunsPerChunk{ 32 };
+
     // The test of performance: the runs drawn this many times, each copy moved on a grid around the runs as recorded (CopyOffsets). The ghosts past k_MaxGhosts of
     // Engine.Render.DrawCapture.Type are left out. With the 32 runs of a training, 16 copies are 512 ghosts, 64 are 2048 and 128 are 4096.
     inline constexpr std::uint32_t k_MaxCopies{ 128 };
@@ -212,6 +228,51 @@ export namespace DevTools::Viewer::Theater::Type
 
         // The clock waits because the game advances no ticks (IsGameTicking): the map loads, the menus of MCC or a pause.
         bool IsWaitingForGame{ false };
+    };
+
+    // What the render thread leaves to the thread of the player: the last frame of the game and how many came since the player took one.
+    struct PlayerFrame
+    {
+        std::chrono::steady_clock::time_point Now{};
+        // The time of a frame of the game lately (SmoothSeconds): what the clock moves in this one at x1.
+        double Seconds{ 0.0 };
+        bool IsGameTicking{ false };
+        std::uint64_t Frames{ 0 };
+        bool IsWaiting{ false };
+    };
+
+    // One frame of the game, for the pace of the theater: the time since the one before, the clock of the ghosts it shows, whether they are new, and whether some
+    // run waited for its poses.
+    struct PaceSample
+    {
+        double Milliseconds{ 0.0 };
+        double Seconds{ 0.0 };
+        bool IsNew{ false };
+        bool IsPending{ false };
+    };
+
+    // The middle, the 99th percentile and the largest of some values.
+    struct PaceSpread
+    {
+        double Median{ 0.0 };
+        double High{ 0.0 };
+        double Worst{ 0.0 };
+    };
+
+    // How even the ghosts moved in some frames of the game (TL2 P3). A step is what the clock moved in a frame, as parts of an even one: the speed by the time of
+    // a frame. Even movement is every step at 1.
+    struct TheaterPace
+    {
+        std::size_t Frames{ 0 };
+        double GhostFramesPerSecond{ 0.0 };
+        // The time of a frame of the game, and the time between two frames of ghosts, in milliseconds.
+        PaceSpread Frame{};
+        PaceSpread Interval{};
+        PaceSpread Step{};
+        // The frames where the clock did not move, those where it moved more than a quarter off an even step, and those where a run waited for its poses.
+        std::size_t Still{ 0 };
+        std::size_t Uneven{ 0 };
+        std::size_t Pending{ 0 };
     };
 
     // A block a worker has to decode and the runs that wait for it.

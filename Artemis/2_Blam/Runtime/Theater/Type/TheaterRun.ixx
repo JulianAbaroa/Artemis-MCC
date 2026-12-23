@@ -21,11 +21,9 @@ export namespace Blam::Runtime::Theater::Type::Run
     // SampleEveryTicks from its own start, not from the start of the episode.
     inline constexpr std::uint32_t k_CoverSlackSamples{ 2 };
 
-    // Bytes in memory of the decoded samples of a run for each raw byte of the blocks that hold it, for EstimateWindowBytes. Measured on the
-    // night e0c (25 blocks of 6 files, 50 runs of 2 agents): what a run keeps of a block is 1.61 to 1.97 (median 1.65) times the raw bytes of the
-    // block by the part of its ticks the run covers, and the whole block decoded is 3.3 to 4.7 (median 3.4) times its raw bytes. The upper end is
-    // taken so the estimate does not fall short. More players in the frames than the two agents make the real factor smaller.
-    inline constexpr double k_DecodedBytesPerRawByte{ 2.0 };
+    // Bytes in memory of a decoded block (PoseBlock) for each of its raw bytes, for EstimateWindowBytes. Measured on 41 blocks of e0d_prueba: 2.6 in the median
+    // and 3.16 at most. The upper end is taken so the estimate does not fall short.
+    inline constexpr double k_DecodedBytesPerRawByte{ 3.2 };
 
     // Which runs count by how they ended for the agent.
     enum class RunOutcome : std::uint8_t
@@ -119,17 +117,26 @@ export namespace Blam::Runtime::Theater::Type::Run
     struct RunSample
     {
         std::uint32_t GameTick{};
-        // The objects of the run as the format keeps them, without appearance (it is in RunRecording::Appearances).
-        std::vector<Blam::Layout::Pose::Type::QuantizedPoseObject> Objects{};
+        // The objects of the run in the frame, in the block they were decoded into. It points into the Objects of a RunPart.
+        std::span<const Blam::Layout::Pose::Type::PoseBlockObject* const> Objects{};
     };
 
-    // What one block gave to one run: its samples and the appearances it carries (each block says the appearance of every object in it).
+    // What a run plays from a block: the block, shared with the other runs of it, and which of its objects are of the run, frame after frame.
+    // note: Immutable once made and always behind a shared pointer: the samples of a run point into it.
+    struct RunPart
+    {
+        std::shared_ptr<const Blam::Layout::Pose::Type::PoseBlock> Poses{};
+        std::vector<const Blam::Layout::Pose::Type::PoseBlockObject*> Objects{};
+    };
+
+    // What one block gave to one run: its samples and what keeps them alive.
     struct RunShare
     {
         RunBlock Block{};
         // In tick order.
         std::vector<RunSample> Samples{};
-        std::unordered_map<std::uint32_t, Blam::Layout::Pose::Type::PoseAppearance> Appearances{};
+        // Null when the block could not be read.
+        std::shared_ptr<const RunPart> Part{};
         // Why the block could not be read, empty when it was.
         std::string Error{};
     };
@@ -148,15 +155,15 @@ export namespace Blam::Runtime::Theater::Type::Run
         // In tick order, one per tick, from one sample before the first tick of the run to one after its last one. A sample where the agent had no
         // live biped is kept with no objects.
         std::vector<RunSample> Samples{};
-        // The first appearance known of each object of the run, by handle.
-        std::unordered_map<std::uint32_t, Blam::Layout::Pose::Type::PoseAppearance> Appearances{};
         // Why a block of the run could not be read. The samples of the other blocks are kept.
         std::vector<std::string> Errors{};
-        // The recording is a window: only the blocks given to MakeWindow, and PoseAt answers Pending outside Covered. Not a window: the samples are
+        // The recording is a window: only the blocks given to ExtendWindow, and PoseAt answers Pending outside Covered. Not a window: the samples are
         // the whole run.
         bool IsWindow{};
         // The blocks of the run a window holds, in the order of RunLocation::Blocks (a block that failed is here too: its ticks are a hole, not a wait).
         std::vector<RunBlock> Blocks{};
+        // What the samples of each of Blocks point into, at the same place (null for a block that failed).
+        std::vector<std::shared_ptr<const RunPart>> Parts{};
         // The ticks a window can answer: those of the blocks it holds, joined when the blocks follow each other in the run. The first block of the run
         // reaches back to tick 0 and its last one on without end.
         std::vector<RunSpan> Covered{};
@@ -188,10 +195,26 @@ export namespace Blam::Runtime::Theater::Type::Run
         RunPhase Phase{ RunPhase::Missing };
         // The game tick of the instant, with its fraction.
         double GameTick{};
-        // The objects with their node matrices in world space, without appearance (it is in RunRecording::Appearances).
+        // The objects with their node matrices in world space, without appearance.
         std::vector<Blam::Layout::Pose::Type::PoseObject> Objects{};
         // Objects blended between two samples, and objects held at the last sample (a jump, a gap, the end of the samples, or not in the next one).
         std::size_t Blended{};
         std::size_t Held{};
+    };
+
+    // One instant of a run without its poses: which samples they are made of (InstantAt), for PoseNodes to write them.
+    // note: Points into the recording, valid until it changes.
+    struct RunInstant
+    {
+        RunPhase Phase{ RunPhase::Missing };
+        // The game tick of the instant, with its fraction.
+        double GameTick{};
+        // The sample drawn, null when there is nothing to draw.
+        const RunSample* Sample{};
+        // The sample it is blended with, null when it is held.
+        const RunSample* Next{};
+        double Fraction{};
+        // The largest step of the root of an object between the two samples that is still blended.
+        double MaxStep{};
     };
 }

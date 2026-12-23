@@ -213,6 +213,12 @@
     <ClCompile Include="Support\Tests.Support.Pose.ixx">
       <Filter>Support</Filter>
     </ClCompile>
+    <ClCompile Include="Support\Tests.Support.Theater.ixx">
+      <Filter>Support</Filter>
+    </ClCompile>
+    <ClCompile Include="Support\Tests.Support.TheaterOracle.ixx">
+      <Filter>Support</Filter>
+    </ClCompile>
     <ClCompile Include="Support\Tests.Support.Bench.ixx">
       <Filter>Support</Filter>
     </ClCompile>
@@ -570,6 +576,18 @@
     <ClCompile Include="Viewer\TheaterLibraryTests.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="Viewer\TheaterBenchTests.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="Viewer\TheaterEqualTests.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="Viewer\TheaterServiceTests.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="Viewer\TheaterPoolTests.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\Type\DevTools.Viewer.Theater.Type.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>
@@ -589,6 +607,12 @@
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterLibrary.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterPool.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterPool.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterService.ixx">
