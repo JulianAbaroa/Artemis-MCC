@@ -111,7 +111,7 @@ export namespace DevTools::Viewer::Director::System
         std::string m_WarnedSequence{};
         std::uint64_t m_UpdateMatchId{ 0 };
         std::uint32_t m_PovHandle{ k_NoHandle };
-        std::uint32_t m_FollowHandle{ k_NoHandle };
+        Director::Type::SubjectKey m_FollowKey{};
         std::uint32_t m_LastPovAgent{ k_NoHandle };
         std::optional<RoundKey> m_LastRound{};
 

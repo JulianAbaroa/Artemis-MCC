@@ -73,6 +73,8 @@ namespace
     using DevTools::Viewer::Director::System::IsShotValid;
     using DevTools::Viewer::Director::System::MoveInSequence;
     using DevTools::Viewer::Director::System::MoveShot;
+    using DevTools::Viewer::Director::System::LivePlayerOf;
+    using DevTools::Viewer::Director::System::LiveSubject;
     using DevTools::Viewer::Director::System::NewSequence;
     using DevTools::Viewer::Director::System::NextPlayableShot;
     using DevTools::Viewer::Director::System::NextShotIdOf;
@@ -115,6 +117,8 @@ namespace
     using DevTools::Viewer::Director::Type::FollowObject;
     using DevTools::Viewer::Director::Type::FollowRole;
     using DevTools::Viewer::Director::Type::RoundKey;
+    using DevTools::Viewer::Director::Type::SubjectKey;
+    using DevTools::Viewer::Director::Type::SubjectSource;
     using DevTools::Viewer::Director::Type::WallRequest;
     using DevTools::Viewer::Director::Type::WallResult;
     using DevTools::Viewer::Director::Type::Sequence;
@@ -2697,7 +2701,7 @@ namespace
 
     auto Subject(std::uint32_t handle, Vec3 eye, Vec3 aim) -> FollowSubject
     {
-        return FollowSubject{ .PlayerHandle = handle, .Eye = eye, .Aim = aim };
+        return FollowSubject{ .Key = LiveSubject(handle), .Eye = eye, .Aim = aim };
     }
 
     auto Subjects(std::vector<FollowSubject> subjects) -> FollowSubjectList
@@ -2821,29 +2825,51 @@ TEST(DirectorTests, AWallPullsTheEyeInFrontOfItAndNeverBehindIt)
     ExpectNear(ClampToWall(pivot, Vec3{ -0.5f, 0.0f, 0.0f }, 2.0f), Vec3{ -0.5f, 0.0f, 0.0f });
 }
 
+TEST(DirectorTests, AGhostIsNeverTheAgentOfTheMatchWithItsHandle)
+{
+    const SubjectKey live{ LiveSubject(10) };
+    const SubjectKey ghost{ .Source = SubjectSource::Ghost, .Player = 10, .Pid = 7, .MatchId = 3, .TickStart = 600 };
+    SubjectKey later{ ghost };
+    later.TickStart = 1200;
+
+    EXPECT_NE(live, ghost);
+    EXPECT_NE(ghost, later);
+    EXPECT_NE(live, SubjectKey{});
+    EXPECT_EQ(LivePlayerOf(live), 10u);
+    EXPECT_EQ(LivePlayerOf(ghost), k_NoHandle);
+    EXPECT_EQ(LivePlayerOf(SubjectKey{}), k_NoHandle);
+
+    // The answer to the ray of one is not of the other, though they have the same handle.
+    const Vec3 along{ 1.0f, 0.0f, 0.0f };
+    const WallResult result{ .Subject = ghost, .Direction = along, .Length = 5.0f, .Hit = 3.0f, .Stamp = At(10.0) };
+    EXPECT_TRUE(PickWallResult(result, ghost, along, 4.0f, At(10.2)).has_value());
+    EXPECT_FALSE(PickWallResult(result, live, along, 4.0f, At(10.2)).has_value());
+    EXPECT_FALSE(PickWallResult(result, later, along, 4.0f, At(10.2)).has_value());
+}
+
 TEST(DirectorTests, TheAnswerOfTheAiThreadIsUsedOnlyForTheSameAgentAClosedDirectionAndFreshly)
 {
     const Vec3 along{ 1.0f, 0.0f, 0.0f };
-    WallResult result{ .Player = 10, .Direction = along, .Length = 5.0f, .Hit = 3.0f, .Stamp = At(10.0) };
+    WallResult result{ .Subject = LiveSubject(10), .Direction = along, .Length = 5.0f, .Hit = 3.0f, .Stamp = At(10.0) };
 
     // The same agent, the same direction, inside the length and fresh: used, with its hit.
-    const std::optional<WallResult> picked{ PickWallResult(result, 10, along, 4.0f, At(10.2)) };
+    const std::optional<WallResult> picked{ PickWallResult(result, LiveSubject(10), along, 4.0f, At(10.2)) };
     ASSERT_TRUE(picked.has_value());
     EXPECT_EQ(picked->Hit, std::optional<float>{ 3.0f });
 
     // A free answer (no hit) is an answer too.
     result.Hit = std::nullopt;
-    ASSERT_TRUE(PickWallResult(result, 10, along, 4.0f, At(10.2)).has_value());
-    EXPECT_FALSE(PickWallResult(result, 10, along, 4.0f, At(10.2))->Hit.has_value());
+    ASSERT_TRUE(PickWallResult(result, LiveSubject(10), along, 4.0f, At(10.2)).has_value());
+    EXPECT_FALSE(PickWallResult(result, LiveSubject(10), along, 4.0f, At(10.2))->Hit.has_value());
     result.Hit = 3.0f;
 
     // Another agent, nothing, an old answer, a direction that turned too much (cosine 0.8) and a camera farther than the ray went: ignored.
-    EXPECT_FALSE(PickWallResult(result, 11, along, 4.0f, At(10.2)).has_value());
-    EXPECT_FALSE(PickWallResult(std::nullopt, 10, along, 4.0f, At(10.2)).has_value());
-    EXPECT_FALSE(PickWallResult(result, 10, along, 4.0f, At(10.6)).has_value());
-    EXPECT_FALSE(PickWallResult(result, 10, Vec3{ 0.8f, 0.6f, 0.0f }, 4.0f, At(10.2)).has_value());
-    EXPECT_TRUE(PickWallResult(result, 10, Vec3{ 0.95f, 0.312f, 0.0f }, 4.0f, At(10.2)).has_value());
-    EXPECT_FALSE(PickWallResult(result, 10, along, 5.5f, At(10.2)).has_value());
+    EXPECT_FALSE(PickWallResult(result, LiveSubject(11), along, 4.0f, At(10.2)).has_value());
+    EXPECT_FALSE(PickWallResult(std::nullopt, LiveSubject(10), along, 4.0f, At(10.2)).has_value());
+    EXPECT_FALSE(PickWallResult(result, LiveSubject(10), along, 4.0f, At(10.6)).has_value());
+    EXPECT_FALSE(PickWallResult(result, LiveSubject(10), Vec3{ 0.8f, 0.6f, 0.0f }, 4.0f, At(10.2)).has_value());
+    EXPECT_TRUE(PickWallResult(result, LiveSubject(10), Vec3{ 0.95f, 0.312f, 0.0f }, 4.0f, At(10.2)).has_value());
+    EXPECT_FALSE(PickWallResult(result, LiveSubject(10), along, 5.5f, At(10.2)).has_value());
 }
 
 TEST(DirectorTests, TheFollowShotGoesAroundTheFileAndInvalidLinesAreCounted)
@@ -3165,7 +3191,7 @@ TEST(DirectorTests, AFollowShotMeasuredInTheMotionFrameKeepsItsHeadingWhenTheAge
     Play(rig.Store);
 
     const std::vector<RosterEntry> roster{ Bot(10, 0) };
-    const auto subjectMoving = [](Vec3 velocity) { return FollowSubject{ .PlayerHandle = 10, .Eye = Vec3{}, .Aim = Vec3{ 1.0f, 0.0f, 0.0f }, .Velocity = velocity }; };
+    const auto subjectMoving = [](Vec3 velocity) { return FollowSubject{ .Key = LiveSubject(10), .Eye = Vec3{}, .Aim = Vec3{ 1.0f, 0.0f, 0.0f }, .Velocity = velocity }; };
     std::optional<WallResult> answer{};
     const auto runWith = [&](double time, Vec3 velocity)
     {
@@ -3175,7 +3201,7 @@ TEST(DirectorTests, AFollowShotMeasuredInTheMotionFrameKeepsItsHeadingWhenTheAge
         const DirectorFrame frame{ rig.Service.Update(input) };
 
         // The free ray the AI thread would answer to the one of this frame.
-        answer = frame.Wall ? std::optional<WallResult>{ WallResult{ .Player = 10, .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = At(time) } } : std::nullopt;
+        answer = frame.Wall ? std::optional<WallResult>{ WallResult{ .Subject = LiveSubject(10), .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = At(time) } } : std::nullopt;
         return frame;
     };
 
@@ -3277,7 +3303,7 @@ TEST(DirectorTests, AnAimThatSwaysHalfATurnEveryFrameDoesNotThrowTheCameraAround
         input.Wall = answer;
         const DirectorFrame frame{ rig.Service.Update(input) };
 
-        answer = frame.Wall ? std::optional<WallResult>{ WallResult{ .Player = 10, .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = At(time) } } : std::nullopt;
+        answer = frame.Wall ? std::optional<WallResult>{ WallResult{ .Subject = LiveSubject(10), .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = At(time) } } : std::nullopt;
         if (!frame.HasShot) continue;
 
         const float angle{ std::atan2(frame.Eye.Y, frame.Eye.X) };
@@ -3318,7 +3344,7 @@ TEST(DirectorTests, ARealQuarterTurnOfTheAimIsFollowedByTheCameraThroughTheSprin
         DirectorInput input{ FollowInput(time, roster, subjects) };
         input.Wall = answer;
         frame = rig.Service.Update(input);
-        answer = frame.Wall ? std::optional<WallResult>{ WallResult{ .Player = 10, .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = At(time) } } : std::nullopt;
+        answer = frame.Wall ? std::optional<WallResult>{ WallResult{ .Subject = LiveSubject(10), .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = At(time) } } : std::nullopt;
 
         if (index == 59) ExpectNear(frame.Eye, Vec3{ -3.5f, 0.0f, 0.0f });
     }
@@ -3344,7 +3370,7 @@ TEST(DirectorTests, ARoleGivesTheAgentOrThePivotOfTheObjectiveWithItsVelocityAnd
     // The enemy flag (index 1): its position and 0.5 over it, the aim of the agent, the velocity of the flag, no render offset.
     const auto flag{ FollowRoleSubject(agent, FollowRole::EnemyFlag) };
     ASSERT_TRUE(flag.has_value());
-    EXPECT_EQ(flag->PlayerHandle, 10u);
+    EXPECT_EQ(flag->Key, LiveSubject(10));
     ExpectNear(flag->Eye, Vec3{ 10.0f, 20.0f, 30.5f });
     ExpectNear(flag->Aim, Vec3{ 0.0f, 1.0f, 0.0f });
     ExpectNear(flag->Velocity, Vec3{ 0.0f, 3.0f, 0.0f });
@@ -3475,7 +3501,7 @@ TEST(DirectorTests, ARoleSubjectAndASecondOneAreFollowedAndAnAbsentRoleLeavesThe
         DirectorInput input{ FollowInput(time, roster, subjects) };
         input.Wall = answer;
         const DirectorFrame frame{ rig.Service.Update(input) };
-        answer = frame.Wall ? std::optional<WallResult>{ WallResult{ .Player = 10, .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = At(time) } } : std::nullopt;
+        answer = frame.Wall ? std::optional<WallResult>{ WallResult{ .Subject = LiveSubject(10), .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = At(time) } } : std::nullopt;
         return frame;
     };
 
@@ -3522,7 +3548,7 @@ TEST(DirectorTests, WithASecondSubjectTheCameraFramesBothFromBehindTheFirstAndAn
         DirectorInput input{ FollowInput(time, roster, subjects) };
         input.Wall = answer;
         const DirectorFrame frame{ rig.Service.Update(input) };
-        answer = frame.Wall ? std::optional<WallResult>{ WallResult{ .Player = 10, .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = At(time) } } : std::nullopt;
+        answer = frame.Wall ? std::optional<WallResult>{ WallResult{ .Subject = LiveSubject(10), .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = At(time) } } : std::nullopt;
         return frame;
     };
 
@@ -3572,7 +3598,7 @@ TEST(DirectorTests, TheLagOfTheFrameIsOfTheShotAndZeroFollowsTheHeadingAtOnce)
             DirectorInput input{ FollowInput(time, roster, subjects) };
             input.Wall = answer;
             frame = rig.Service.Update(input);
-            answer = frame.Wall ? std::optional<WallResult>{ WallResult{ .Player = 10, .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = At(time) } } : std::nullopt;
+            answer = frame.Wall ? std::optional<WallResult>{ WallResult{ .Subject = LiveSubject(10), .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = At(time) } } : std::nullopt;
         }
 
         return frame.Eye;
@@ -3632,7 +3658,7 @@ TEST(DirectorTests, ASpringThatLagsFarBehindTheWantedPoseStillUsesTheWallAnswerA
             std::optional<float> hit{};
             if (request.Direction.X < -1e-3f && 2.0f / -request.Direction.X <= request.Length) hit = 2.0f / -request.Direction.X;
 
-            answer = WallResult{ .Player = request.Player, .Direction = request.Direction, .Length = request.Length, .Hit = hit, .Stamp = At(time) };
+            answer = WallResult{ .Subject = request.Subject, .Direction = request.Direction, .Length = request.Length, .Hit = hit, .Stamp = At(time) };
         }
     }
 
@@ -3669,15 +3695,15 @@ TEST(DirectorTests, AFollowShotAsksTheGameForNoPov)
     EXPECT_FALSE(rig.Service.Update(FollowInput(0.0, roster, subjects)).HasShot);
 
     DirectorInput input{ FollowInput(0.05, roster, subjects) };
-    input.Wall = WallResult{ .Player = 10, .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 9.0f, .Hit = std::nullopt, .Stamp = At(0.0) };
+    input.Wall = WallResult{ .Subject = LiveSubject(10), .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 9.0f, .Hit = std::nullopt, .Stamp = At(0.0) };
     const DirectorFrame frame{ rig.Service.Update(input) };
 
     EXPECT_TRUE(frame.HasShot);
     EXPECT_EQ(frame.Kind, ShotKind::Follow);
     EXPECT_EQ(frame.PovPlayer, k_NoHandle);
-    EXPECT_EQ(frame.FollowPlayer, 10u);
+    EXPECT_EQ(frame.Followed, LiveSubject(10u));
     EXPECT_EQ(rig.Store.GetPovPlayer(), k_NoHandle);
-    EXPECT_EQ(rig.Store.GetStatus().FollowPlayer, 10u);
+    EXPECT_EQ(rig.Store.GetStatus().Followed, LiveSubject(10u));
 
     // What the Layer asks of the game with what the store says: no POV request, and the anchor of VW.22 still holds the view while the local player is out.
     const auto request = [](std::optional<std::uint32_t> player, bool isAnchor = false) { return PovDecision{ .Player = player, .IsAnchor = isAnchor }; };
@@ -3708,7 +3734,7 @@ TEST(DirectorTests, TheFollowCameraWaitsForABodyHoldsItsPoseWhenItDiesAndEndsWhe
     frame = rig.Service.Update(FollowInput(1.0, roster, body));
     EXPECT_FALSE(frame.HasShot);
     DirectorInput started{ FollowInput(1.05, roster, body) };
-    started.Wall = WallResult{ .Player = 10, .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 9.0f, .Hit = std::nullopt, .Stamp = At(1.0) };
+    started.Wall = WallResult{ .Subject = LiveSubject(10), .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 9.0f, .Hit = std::nullopt, .Stamp = At(1.0) };
     frame = rig.Service.Update(started);
     ASSERT_TRUE(frame.HasShot);
     EXPECT_EQ(frame.Kind, ShotKind::Follow);
@@ -3719,7 +3745,7 @@ TEST(DirectorTests, TheFollowCameraWaitsForABodyHoldsItsPoseWhenItDiesAndEndsWhe
     frame = rig.Service.Update(FollowInput(2.0, roster, FollowSubjectList{}));
     ASSERT_TRUE(frame.HasShot);
     ExpectNear(frame.Eye, Vec3{ 7.0f, 0.0f, 1.0f });
-    EXPECT_EQ(frame.FollowPlayer, 10u);
+    EXPECT_EQ(frame.Followed, LiveSubject(10u));
 
     // It respawns far away: the camera jumps there.
     frame = rig.Service.Update(FollowInput(3.0, roster, Subjects({ Subject(10, Vec3{ 100.0f, 50.0f, 0.0f }, Vec3{ 0.0f, 1.0f, 0.0f }) })));
@@ -3728,8 +3754,8 @@ TEST(DirectorTests, TheFollowCameraWaitsForABodyHoldsItsPoseWhenItDiesAndEndsWhe
     // The agent leaves the table: the shot ends at once and the fixed one plays.
     frame = rig.Service.Update(FollowInput(4.0, std::vector<RosterEntry>{ Human(1) }, FollowSubjectList{}));
     EXPECT_EQ(frame.Kind, ShotKind::Fixed);
-    EXPECT_EQ(frame.FollowPlayer, k_NoHandle);
-    EXPECT_EQ(rig.Store.GetStatus().FollowPlayer, k_NoHandle);
+    EXPECT_EQ(frame.Followed, SubjectKey{});
+    EXPECT_EQ(rig.Store.GetStatus().Followed, SubjectKey{});
 }
 
 TEST(DirectorTests, TheFollowCameraSmoothsInRealTimeAsksForItsWallRayAndComesInAtOnceWithTheAnswer)
@@ -3750,7 +3776,7 @@ TEST(DirectorTests, TheFollowCameraSmoothsInRealTimeAsksForItsWallRayAndComesInA
     DirectorFrame frame{ rig.Service.Update(FollowInput(0.0, roster, subjects)) };
     EXPECT_FALSE(frame.HasShot);
     ASSERT_TRUE(frame.Wall.has_value());
-    EXPECT_EQ(frame.Wall->Player, 10u);
+    EXPECT_EQ(frame.Wall->Subject, LiveSubject(10));
     ExpectNear(frame.Wall->Origin, Vec3{ 0.0f, 0.0f, 0.0f });
     ExpectNear(frame.Wall->Direction, Vec3{ -1.0f, 0.0f, 0.0f });
     EXPECT_NEAR(frame.Wall->Length, 5.0f, 1e-3f);
@@ -3758,7 +3784,7 @@ TEST(DirectorTests, TheFollowCameraSmoothsInRealTimeAsksForItsWallRayAndComesInA
 
     // The answer comes: a wall 3 wu behind. The shot starts from the wanted pose (4 behind) already cut at 3 - 0.3.
     DirectorInput input{ FollowInput(0.1, roster, subjects) };
-    input.Wall = WallResult{ .Player = 10, .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f, .Hit = 3.0f, .Stamp = At(0.05) };
+    input.Wall = WallResult{ .Subject = LiveSubject(10), .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f, .Hit = 3.0f, .Stamp = At(0.05) };
     frame = rig.Service.Update(input);
     ExpectNear(frame.Eye, Vec3{ -2.7f, 0.5f, 0.0f });
 
@@ -3778,7 +3804,7 @@ namespace
     {
         if (!frame.Wall) return std::nullopt;
 
-        return WallResult{ .Player = frame.Wall->Player, .Direction = frame.Wall->Direction, .Length = frame.Wall->Length,
+        return WallResult{ .Subject = frame.Wall->Subject, .Direction = frame.Wall->Direction, .Length = frame.Wall->Length,
             .Hit = (hitDistance && *hitDistance <= frame.Wall->Length) ? hitDistance : std::nullopt, .Stamp = At(stampSeconds) };
     }
 }
@@ -3845,13 +3871,13 @@ TEST(DirectorTests, TheFirstFrameOfAFollowShotWithAWallAnswerStartsAlreadyCut)
 
     // An answer that is for another agent does not start it either.
     DirectorInput other{ FollowInput(0.0, roster, subjects) };
-    other.Wall = WallResult{ .Player = 11, .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f, .Hit = 1.0f, .Stamp = At(0.0) };
+    other.Wall = WallResult{ .Subject = LiveSubject(11), .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f, .Hit = 1.0f, .Stamp = At(0.0) };
     DirectorFrame frame{ rig.Service.Update(other) };
     EXPECT_FALSE(frame.HasShot);
     EXPECT_TRUE(frame.Wall.has_value());
 
     DirectorInput input{ FollowInput(0.05, roster, subjects) };
-    input.Wall = WallResult{ .Player = 10, .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f, .Hit = 1.0f, .Stamp = At(0.05) };
+    input.Wall = WallResult{ .Subject = LiveSubject(10), .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f, .Hit = 1.0f, .Stamp = At(0.05) };
     frame = rig.Service.Update(input);
     ASSERT_TRUE(frame.HasShot);
     EXPECT_NEAR(-frame.Eye.X, 0.7f, 1e-3f);
@@ -3875,11 +3901,11 @@ TEST(DirectorTests, WithoutAValidAnswerTheFollowCameraNeverGoesFartherFromTheHea
 
     // No answer at all, an answer for another agent, an old one and one for a direction far from the camera: none cuts, none lets the eye out.
     std::vector<std::optional<WallResult>> answers{ std::nullopt };
-    WallResult other{ .Player = 11, .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f, .Hit = std::nullopt, .Stamp = At(0.1) };
+    WallResult other{ .Subject = LiveSubject(11), .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f, .Hit = std::nullopt, .Stamp = At(0.1) };
     answers.push_back(other);
-    WallResult sideways{ .Player = 10, .Direction = Vec3{ 0.0f, 1.0f, 0.0f }, .Length = 5.0f, .Hit = std::nullopt, .Stamp = At(0.1) };
+    WallResult sideways{ .Subject = LiveSubject(10), .Direction = Vec3{ 0.0f, 1.0f, 0.0f }, .Length = 5.0f, .Hit = std::nullopt, .Stamp = At(0.1) };
     answers.push_back(sideways);
-    WallResult old{ .Player = 10, .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f, .Hit = std::nullopt, .Stamp = At(-5.0) };
+    WallResult old{ .Subject = LiveSubject(10), .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f, .Hit = std::nullopt, .Stamp = At(-5.0) };
     answers.push_back(old);
 
     double time{ 0.1 };
@@ -3898,7 +3924,7 @@ TEST(DirectorTests, WithoutAValidAnswerTheFollowCameraNeverGoesFartherFromTheHea
 
     // A valid answer without a hit lets the eye out again with the spring.
     DirectorInput free{ FollowInput(time, roster, subjects) };
-    free.Wall = WallResult{ .Player = 10, .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f, .Hit = std::nullopt, .Stamp = At(time) };
+    free.Wall = WallResult{ .Subject = LiveSubject(10), .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f, .Hit = std::nullopt, .Stamp = At(time) };
     frame = rig.Service.Update(free);
     EXPECT_GT(-frame.Eye.X, kept + 0.1f);
 }
@@ -3942,7 +3968,7 @@ TEST(DirectorTests, TheFollowCameraRisesOverTheHeadWhenAWallIsOnTheBackAndStopsA
 
     const auto answer = [](double time, std::optional<float> hit, std::optional<float> upHit)
     {
-        return WallResult{ .Player = 10, .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 9.0f, .Hit = hit, .UpHit = upHit, .Stamp = At(time) };
+        return WallResult{ .Subject = LiveSubject(10), .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 9.0f, .Hit = hit, .UpHit = upHit, .Stamp = At(time) };
     };
 
     // The request carries the ray up too: 1.5 times the slack.
@@ -4031,7 +4057,7 @@ TEST(DirectorTests, OnlyWhatStaysWhereItIsStopsTheCameraAMobileObjectBetweenTheH
     const auto partsOf = [&part](std::uint32_t) -> std::optional<std::vector<CollidablePart>> { return std::vector<CollidablePart>{ part }; };
 
     const Raycaster raycaster{};
-    const WallRequest request{ .Player = 10, .Origin = Vec3{ 0.0f, 0.0f, 0.0f }, .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f, .UpLength = 1.875f };
+    const WallRequest request{ .Subject = LiveSubject(10), .Origin = Vec3{ 0.0f, 0.0f, 0.0f }, .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f, .UpLength = 1.875f };
 
     const auto refsOf = [](std::initializer_list<std::pair<std::uint32_t, bool>> items)
     {
@@ -4088,7 +4114,7 @@ TEST(DirectorTests, ARayAgainstAnArmedSceneIsCutByAFixedObjectAndNotByOneThatMov
     // The same part as the object 7 (at rest, Fixed) and as the object 8 (moving), in two scenes, to see who cuts the ray.
     const std::vector<CollidablePart> parts{ part };
     const Raycaster raycaster{};
-    const WallRequest request{ .Player = 10, .Origin = Vec3{ 0.0f, 0.0f, 0.0f }, .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f };
+    const WallRequest request{ .Subject = LiveSubject(10), .Origin = Vec3{ 0.0f, 0.0f, 0.0f }, .Direction = Vec3{ -1.0f, 0.0f, 0.0f }, .Length = 5.0f };
 
     RaycastScene fixedScene{};
     SceneObjects fixedObjects{};
@@ -4150,13 +4176,13 @@ TEST(DirectorTests, TheFollowSubjectsAreTheLiveBotsWithABodyAtTheEyeAsItIsDrawn)
 
     ASSERT_EQ(subjects.size(), 2u);
 
-    EXPECT_EQ(subjects[0].PlayerHandle, 10u);
+    EXPECT_EQ(subjects[0].Key, LiveSubject(10));
     ExpectNear(subjects[0].Eye, Vec3{ 1.5f, 1.0f, 0.75f });
     ExpectNear(subjects[0].RenderOffset, Vec3{ 0.5f, 0.0f, -0.25f });
     ExpectNear(subjects[0].Aim, Vec3{ 1.0f, 0.0f, 0.0f });
     ExpectNear(subjects[0].Velocity, Vec3{ 1.0f, 2.0f, 3.0f });
 
-    EXPECT_EQ(subjects[1].PlayerHandle, 13u);
+    EXPECT_EQ(subjects[1].Key, LiveSubject(13));
     ExpectNear(subjects[1].Eye, Vec3{ 4.0f, 4.0f, 4.0f });
     ExpectNear(subjects[1].Aim, Vec3{ 0.0f, 1.0f, 0.0f });
 }

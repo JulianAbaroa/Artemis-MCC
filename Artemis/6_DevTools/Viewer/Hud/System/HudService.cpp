@@ -40,9 +40,11 @@ namespace
     using Common::Math::Type::k_DegreesPerRadian;
 
     using DevTools::Viewer::Director::System::DescribeShotProgress;
+    using DevTools::Viewer::Director::System::LivePlayerOf;
     using DevTools::Viewer::Director::System::ShotKindName;
     using DevTools::Viewer::Director::Type::DirectorFileInfo;
     using DevTools::Viewer::Director::Type::DirectorStatus;
+    using DevTools::Viewer::Director::Type::SubjectKey;
     using DevTools::Viewer::Director::Type::WallResult;
     using DevTools::Viewer::Latency::Type::LatencyReport;
     using DevTools::Viewer::Roster::Type::RosterEntry;
@@ -150,7 +152,7 @@ namespace DevTools::Viewer::Hud::System
         }
 
         std::string pov{};
-        const std::uint32_t shown{ status.PovPlayer != k_NoHandle ? status.PovPlayer : status.FollowPlayer };
+        const std::uint32_t shown{ status.PovPlayer != k_NoHandle ? status.PovPlayer : LivePlayerOf(status.Followed) };
         if (shown != k_NoHandle)
         {
             const auto& roster{ m_SceneService.GetRoster() };
@@ -158,7 +160,7 @@ namespace DevTools::Viewer::Hud::System
             pov = std::format(", {} {}", status.PovPlayer != k_NoHandle ? "POV" : "follow", player != roster.end() ? player->Name : std::string{ "?" });
         }
 
-        if (status.FollowPlayer != k_NoHandle)
+        if (status.Followed != SubjectKey{})
         {
             const std::optional<WallResult> wall{ m_DirectorStore.GetWallResult() };
             pov += wall ? std::format(" (wall {:.0f} us)", wall->Microseconds) : std::string{ " (wall -)" };

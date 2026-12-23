@@ -102,7 +102,7 @@ namespace DevTools::Viewer::Wall::System
         const std::optional<float> upHit{ CastUpRequest(m_Raycaster, scene, none, *request) };
 
         const auto end{ std::chrono::steady_clock::now() };
-        m_DirectorStore.SetWallResult(WallResult{ .Player = request->Player, .Direction = request->Direction, .Length = request->Length, .Hit = hit,
+        m_DirectorStore.SetWallResult(WallResult{ .Subject = request->Subject, .Direction = request->Direction, .Length = request->Length, .Hit = hit,
             .UpHit = upHit, .Stamp = end, .Microseconds = std::chrono::duration<float, std::micro>(end - start).count() });
     }
 

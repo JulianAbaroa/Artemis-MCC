@@ -358,10 +358,32 @@ export namespace DevTools::Viewer::Director::Type
         Vec3 Velocity{};
     };
 
+    // Where a subject of the follow camera comes from: the match that is played, or a run the theater has loaded.
+    enum class SubjectSource : std::uint8_t
+    {
+        Live,
+        Ghost
+    };
+
+    // Who the follow camera chases (TV4 D2). The handle of a player is not enough: a ghost has the one its agent had when it was recorded, which may be the one
+    // of an agent of the match, or of the same agent in another run. The default key is nobody.
+    struct SubjectKey
+    {
+        SubjectSource Source{ SubjectSource::Live };
+        std::uint32_t Player{ k_NoHandle };
+
+        // Only of a Ghost: its run, by the process that recorded it, the match and the first tick, as the index of the training has them. 0 for a Live one.
+        std::uint32_t Pid{ 0 };
+        std::uint32_t MatchId{ 0 };
+        std::uint32_t TickStart{ 0 };
+
+        friend auto operator==(const SubjectKey&, const SubjectKey&) -> bool = default;
+    };
+
     // One agent the follow camera can chase in a frame, from the Tick and the poses of the render (VW.14c).
     struct FollowSubject
     {
-        std::uint32_t PlayerHandle{ k_NoHandle };
+        SubjectKey Key{};
 
         // The eye of the body as it is drawn: the camera position of the player moved by the render offset of its biped.
         Vec3 Eye{};
@@ -396,7 +418,7 @@ export namespace DevTools::Viewer::Director::Type
     // It is valid for k_FollowWallRequestSeconds after Stamp.
     struct WallRequest
     {
-        std::uint32_t Player{ k_NoHandle };
+        SubjectKey Subject{};
         Vec3 Origin{};
         Vec3 Direction{ 1.0f, 0.0f, 0.0f };
         float Length{ 0.0f };
@@ -408,7 +430,7 @@ export namespace DevTools::Viewer::Director::Type
     // what arming the scene and casting cost in that tick, for the telemetry.
     struct WallResult
     {
-        std::uint32_t Player{ k_NoHandle };
+        SubjectKey Subject{};
         Vec3 Direction{ 1.0f, 0.0f, 0.0f };
         float Length{ 0.0f };
         std::optional<float> Hit{};
@@ -495,8 +517,8 @@ export namespace DevTools::Viewer::Director::Type
         // Follow: the wall ray the camera wants answered for the next frames. The caller publishes it for the AI thread.
         std::optional<WallRequest> Wall{};
 
-        // Follow: the agent the camera chases, k_NoHandle for the other kinds. It is not a POV request: the game keeps the free camera.
-        std::uint32_t FollowPlayer{ k_NoHandle };
+        // Follow: who the camera chases, nobody for the other kinds. It is not a POV request: the game keeps the free camera.
+        SubjectKey Followed{};
     };
 
     // Where playback is, for the panel and the telemetry. Index and Count are positions in the playlist (the sequence without the shots that are off).
@@ -523,7 +545,7 @@ export namespace DevTools::Viewer::Director::Type
         // The sequence that plays, empty when the whole library does.
         std::string SequenceName{};
         std::uint32_t PovPlayer{ k_NoHandle };
-        std::uint32_t FollowPlayer{ k_NoHandle };
+        SubjectKey Followed{};
     };
 
     // The file of the map: the key, the path (empty without the Artemis folder) and what the last load or save said.

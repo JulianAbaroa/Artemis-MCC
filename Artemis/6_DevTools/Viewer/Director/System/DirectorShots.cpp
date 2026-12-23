@@ -35,6 +35,8 @@ namespace
     using DevTools::Viewer::Director::Type::FollowSubjectList;
     using DevTools::Viewer::Director::Type::FollowObject;
     using DevTools::Viewer::Director::Type::FollowRole;
+    using DevTools::Viewer::Director::Type::SubjectKey;
+    using DevTools::Viewer::Director::Type::SubjectSource;
     using DevTools::Viewer::Director::Type::WallResult;
     using DevTools::Viewer::Interpolation::Type::FramePoses;
     using DevTools::Viewer::Director::Type::PovDecision;
@@ -456,10 +458,20 @@ namespace DevTools::Viewer::Director::System
         return VecMath::Add(pivot, VecMath::Scale(offset, (std::max)(maxDistance, 0.0f) / length));
     }
 
-    auto PickWallResult(const std::optional<WallResult>& last, std::uint32_t player, const Vec3& direction, float length,
+    auto LiveSubject(std::uint32_t playerHandle) -> SubjectKey
+    {
+        return SubjectKey{ .Source = SubjectSource::Live, .Player = playerHandle };
+    }
+
+    auto LivePlayerOf(const SubjectKey& subject) -> std::uint32_t
+    {
+        return subject.Source == SubjectSource::Live ? subject.Player : k_NoHandle;
+    }
+
+    auto PickWallResult(const std::optional<WallResult>& last, const SubjectKey& subject, const Vec3& direction, float length,
         std::chrono::steady_clock::time_point now) -> std::optional<WallResult>
     {
-        if (!last || last->Player != player) return std::nullopt;
+        if (!last || last->Subject != subject) return std::nullopt;
         if (!(length <= last->Length)) return std::nullopt;
         if (!(VecMath::Dot(direction, last->Direction) > k_FollowWallMinCosine)) return std::nullopt;
 
@@ -488,7 +500,7 @@ namespace DevTools::Viewer::Director::System
             if (!(VecMath::Length(aim) > k_MinDirectionLength)) continue;
 
             const Vec3 offset{ poses.OffsetOf(player->BipedHandle) };
-            FollowSubject subject{ .PlayerHandle = entry.Handle, .Eye = VecMath::Add(camera, offset), .RenderOffset = offset, .Aim = aim,
+            FollowSubject subject{ .Key = LiveSubject(entry.Handle), .Eye = VecMath::Add(camera, offset), .RenderOffset = offset, .Aim = aim,
                 .Velocity = player->Body->OwnVelocity };
 
             // The objectives as the team of this agent sees them, from the same function the Views fill their flags with.

@@ -120,12 +120,19 @@ export namespace DevTools::Viewer::Director::System
     // k_FollowMaxDeltaSeconds), the target as it is without a previous value or with no lag. Used for the lift of the crane, so it moves like the eye.
     auto SmoothScalar(std::optional<float> previous, float target, double dtSeconds, float lagSeconds) -> float;
 
-    // return: The answer of the AI thread the follow camera may use: the last one when it is for the same player, was cast along a direction whose cosine with
+    // return: The key of an agent of the match.
+    auto LiveSubject(std::uint32_t playerHandle) -> Director::Type::SubjectKey;
+
+    // return: The handle of the player in the match, k_NoHandle for a ghost: its handle is the one of the recording, so nothing of the match (the roster, the
+    // selection, the POV) may be looked up with it.
+    auto LivePlayerOf(const Director::Type::SubjectKey& subject) -> std::uint32_t;
+
+    // return: The answer of the AI thread the follow camera may use: the last one when it is for the same subject, was cast along a direction whose cosine with
     // the direction now is above k_FollowWallMinCosine, covers the length now and is not older than k_FollowWallResultSeconds. Nothing otherwise, and then
     // the camera is not cut by walls in that frame.
     // param direction: Unit vector from the head of the agent to the camera now.
-    auto PickWallResult(const std::optional<Director::Type::WallResult>& last, std::uint32_t player, const Common::Math::Type::Vec3& direction, float length,
-        std::chrono::steady_clock::time_point now) -> std::optional<Director::Type::WallResult>;
+    auto PickWallResult(const std::optional<Director::Type::WallResult>& last, const Director::Type::SubjectKey& subject,
+        const Common::Math::Type::Vec3& direction, float length, std::chrono::steady_clock::time_point now) -> std::optional<Director::Type::WallResult>;
 
     // return: The agents of the roster a follow shot can chase in this frame: the live bots that have a body in the players of the Tick. The eye is the camera
     // position of the player plus the render offset of its biped (the body as it is drawn), the aim comes from the body (the camera forward when that is empty).

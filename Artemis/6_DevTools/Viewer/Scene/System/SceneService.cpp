@@ -45,6 +45,7 @@ namespace
     using DevTools::Viewer::Director::System::AddShot;
     using DevTools::Viewer::Director::System::BuildFollowSubjects;
     using DevTools::Viewer::Director::System::DefaultShotName;
+    using DevTools::Viewer::Director::System::LivePlayerOf;
     using DevTools::Viewer::Director::System::MakeFixedShot;
     using DevTools::Viewer::Director::System::OrbitFromPose;
     using DevTools::Viewer::Roster::System::AgentRowsOf;
@@ -307,7 +308,7 @@ namespace DevTools::Viewer::Scene::System
 
         // A frame without a tick keeps the anchor.
         const std::uint32_t previousObserved{ m_ObservedStore.Get() };
-        const std::uint32_t directedPlayer{ directed.PovPlayer != k_NoHandle ? directed.PovPlayer : directed.FollowPlayer };
+        const std::uint32_t directedPlayer{ directed.PovPlayer != k_NoHandle ? directed.PovPlayer : LivePlayerOf(directed.Followed) };
         if (directedPlayer != k_NoHandle) m_LastDirectedPlayer = directedPlayer;
         if (!m_IsLocalOut) m_AnchorPlayer = k_NoHandle;
         else if (tick) m_AnchorPlayer = PickPovAnchor(m_Roster, m_AnchorPlayer, m_LastDirectedPlayer, previousObserved);

@@ -34,6 +34,7 @@ namespace
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotPose;
     using DevTools::Viewer::Director::Type::ShotYawPitch;
+    using DevTools::Viewer::Director::Type::SubjectKey;
     using DevTools::Viewer::Roster::Type::RosterEntry;
     using DevTools::Viewer::Theater::Type::TheaterHold;
 
@@ -437,7 +438,7 @@ namespace DevTools::Viewer::Director::System
         m_Cue = CuePhase::None;
 
         m_PovHandle = k_NoHandle;
-        m_FollowHandle = k_NoHandle;
+        m_FollowKey = SubjectKey{};
         m_FollowAim.reset();
         m_FollowHorizontal.reset();
         m_FrameYaw.reset();
@@ -468,7 +469,8 @@ namespace DevTools::Viewer::Director::System
 
         if (DoesShotNeedAgent(shot.Kind))
         {
-            (shot.Kind == ShotKind::Pov ? m_PovHandle : m_FollowHandle) = *agent;
+            if (shot.Kind == ShotKind::Pov) m_PovHandle = *agent;
+            else m_FollowKey = LiveSubject(*agent);
             m_LastPovAgent = *agent;
         }
 
@@ -612,7 +614,7 @@ namespace DevTools::Viewer::Director::System
             if (m_Cue != CuePhase::None && m_Cue != CuePhase::Running) return this->Publish(input);
 
             // A POV or Follow agent that left the table ends its shot. Without a Tick nothing is known, so nothing ends.
-            const std::uint32_t agentHandle{ shot.Kind == ShotKind::Follow ? m_FollowHandle : m_PovHandle };
+            const std::uint32_t agentHandle{ shot.Kind == ShotKind::Follow ? LivePlayerOf(m_FollowKey) : m_PovHandle };
             const bool isAgentGone{ DoesShotNeedAgent(shot.Kind) && input.HasRoster &&
                 !std::ranges::any_of(input.Roster, [agentHandle](const RosterEntry& entry) { return entry.Handle == agentHandle; }) };
 
@@ -740,7 +742,7 @@ namespace DevTools::Viewer::Director::System
             frame.Eye = eye;
             frame.Yaw = angles.Yaw;
             frame.Pitch = angles.Pitch;
-            frame.FollowPlayer = m_FollowHandle;
+            frame.Followed = m_FollowKey;
             frame.Wall = m_WallRequest;
         }
         else
@@ -757,7 +759,7 @@ namespace DevTools::Viewer::Director::System
         status.End = shot->End;
         status.ShotName = shot->Name;
         status.PovPlayer = frame.PovPlayer;
-        status.FollowPlayer = frame.FollowPlayer;
+        status.Followed = frame.Followed;
 
         m_Store.SetStatus(std::move(status));
         return frame;
@@ -766,7 +768,7 @@ namespace DevTools::Viewer::Director::System
     {
         m_WallRequest.reset();
 
-        const auto agent{ std::ranges::find(input.Subjects, m_FollowHandle, &FollowSubject::PlayerHandle) };
+        const auto agent{ std::ranges::find(input.Subjects, m_FollowKey, &FollowSubject::Key) };
         if (agent == input.Subjects.end()) return;
 
         // note: The subjects are roles resolved every frame (DA0419), never handles of objects, so they survive the engine recreating a flag. A role that is not
@@ -825,13 +827,13 @@ namespace DevTools::Viewer::Director::System
 
         if (wantedLength > 1e-3f)
         {
-            m_WallRequest = WallRequest{ .Player = m_FollowHandle, .Origin = VecMath::Subtract(subject->Eye, subject->RenderOffset),
+            m_WallRequest = WallRequest{ .Subject = m_FollowKey, .Origin = VecMath::Subtract(subject->Eye, subject->RenderOffset),
                 .Direction = rayDirection, .Length = (std::max)(wantedLength, sprungLength) * k_FollowWallLengthSlack,
                 .UpLength = k_FollowCraneHeight * k_FollowWallLengthSlack, .Stamp = input.Now };
 
             // note: The first frame of a shot does not show the wanted pose without an answer for the wall (it would be a frame behind it, the cut between
             // shots): the camera stays where it was, the ray goes out, and the shot starts with the answer, already cut.
-            if (!m_FollowAim && !PickWallResult(input.Wall, m_FollowHandle, m_WallRequest->Direction, wantedLength, input.Now)) return;
+            if (!m_FollowAim && !PickWallResult(input.Wall, m_FollowKey, m_WallRequest->Direction, wantedLength, input.Now)) return;
         }
 
         const Vec3 offset{ VecMath::Subtract(smoothed.Eye, subject->Eye) };
@@ -841,7 +843,7 @@ namespace DevTools::Viewer::Director::System
         {
             const Vec3 direction{ VecMath::Scale(offset, 1.0f / length) };
 
-            if (const std::optional<WallResult> wall{ PickWallResult(input.Wall, m_FollowHandle, direction, length, input.Now) })
+            if (const std::optional<WallResult> wall{ PickWallResult(input.Wall, m_FollowKey, direction, length, input.Now) })
             {
                 smoothed.Eye = ClampToWall(subject->Eye, smoothed.Eye, wall->Hit);
 
