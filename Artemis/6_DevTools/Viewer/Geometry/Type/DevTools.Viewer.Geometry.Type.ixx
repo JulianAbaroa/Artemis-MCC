@@ -15,6 +15,7 @@ export namespace DevTools::Viewer::Geometry::Type
     enum class IconId : std::uint8_t
     {
         Definitions,
+        Director,
         EnterVehicle,
         GrabArmorAbility,
         GrabObjective,
@@ -31,7 +32,7 @@ export namespace DevTools::Viewer::Geometry::Type
         Viewer,
     };
 
-    inline constexpr std::size_t k_IconCount{ 15 };
+    inline constexpr std::size_t k_IconCount{ 16 };
 
     // A closed polygon of the vertices of an icon: Count vertices from First.
     struct IconContour
@@ -67,6 +68,28 @@ export namespace DevTools::Viewer::Geometry::Type
     inline constexpr std::array<IconContour, 2> k_DefinitionsContours
     {{
         { .First = 0, .Count = 5 }, { .First = 5, .Count = 6 },
+    }};
+
+    inline constexpr std::array<Vec2, 18> k_DirectorVertices
+    {{
+        { .X = -0.416666667f, .Y = 0.166666667f }, { .X = -0.25f, .Y = 0.333333333f }, { .X = -0.416666667f, .Y = 0.333333333f },
+        { .X = -0.291666667f, .Y = 0.166666667f }, { .X = -0.125f, .Y = 0.166666667f }, { .X = 0.0416666667f, .Y = 0.333333333f },
+        { .X = -0.125f, .Y = 0.333333333f }, { .X = 0.0f, .Y = 0.166666667f }, { .X = 0.166666667f, .Y = 0.166666667f },
+        { .X = 0.333333333f, .Y = 0.333333333f }, { .X = 0.166666667f, .Y = 0.333333333f }, { .X = 0.291666667f, .Y = 0.166666667f },
+        { .X = 0.416666667f, .Y = 0.166666667f }, { .X = 0.416666667f, .Y = 0.291666667f }, { .X = -0.416666667f, .Y = -0.333333333f },
+        { .X = 0.416666667f, .Y = -0.333333333f }, { .X = 0.416666667f, .Y = 0.0833333333f }, { .X = -0.416666667f, .Y = 0.0833333333f },
+    }};
+
+    inline constexpr std::array<std::uint16_t, 24> k_DirectorIndices
+    {{
+        0, 1, 2, 6, 3, 4, 4, 5, 6, 10, 7, 8, 8, 9, 10, 11, 12, 13,
+        17, 14, 15, 15, 16, 17,
+    }};
+
+    inline constexpr std::array<IconContour, 5> k_DirectorContours
+    {{
+        { .First = 0, .Count = 3 }, { .First = 3, .Count = 4 }, { .First = 7, .Count = 4 }, { .First = 11, .Count = 3 },
+        { .First = 14, .Count = 4 },
     }};
 
     inline constexpr std::array<Vec2, 41> k_EnterVehicleVertices
@@ -403,6 +426,7 @@ export namespace DevTools::Viewer::Geometry::Type
     inline constexpr std::array<Icon, k_IconCount> k_Icons
     {{
         { .Vertices = k_DefinitionsVertices, .Indices = k_DefinitionsIndices, .Contours = k_DefinitionsContours },
+        { .Vertices = k_DirectorVertices, .Indices = k_DirectorIndices, .Contours = k_DirectorContours },
         { .Vertices = k_EnterVehicleVertices, .Indices = k_EnterVehicleIndices, .Contours = k_EnterVehicleContours },
         { .Vertices = k_GrabArmorAbilityVertices, .Indices = k_GrabArmorAbilityIndices, .Contours = k_GrabArmorAbilityContours },
         { .Vertices = k_GrabObjectiveVertices, .Indices = k_GrabObjectiveIndices, .Contours = k_GrabObjectiveContours },

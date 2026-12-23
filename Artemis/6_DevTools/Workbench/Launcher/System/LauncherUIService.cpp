@@ -26,6 +26,7 @@ namespace
         Tab::Simulation,
         Tab::Viewer,
         Tab::Theater,
+        Tab::Director,
         Tab::DefinitionsInspector,
         Tab::Settings,
         Tab::Logs,
@@ -50,6 +51,7 @@ namespace
         case Tab::Simulation: return { "Simulation", "Simulation", &IconOf(IconId::Simulation) };
         case Tab::Viewer: return { "Viewer", "Viewer", &IconOf(IconId::Viewer) };
         case Tab::Theater: return { "Theater", "Theater", &IconOf(IconId::Theater) };
+        case Tab::Director: return { "Director", "Director", &IconOf(IconId::Director) };
         case Tab::Logs: return { "Logs", "Logs", &IconOf(IconId::Logs) };
         default: return { "?", "?", nullptr };
         }

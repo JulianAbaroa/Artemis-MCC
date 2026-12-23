@@ -8,16 +8,12 @@ import Bridge.Codec.Tick.State;
 import DevTools.Viewer.Options.Type;
 import DevTools.Viewer.Options.State;
 import DevTools.Viewer.Camera.State;
-import DevTools.Viewer.Director.Type;
-import DevTools.Viewer.Director.State;
 import DevTools.Viewer.Inspector.System;
 import std;
 
 namespace
 {
     using DevTools::Viewer::Options::Type::k_LayerCount;
-
-    constexpr std::size_t k_SequenceNameSize{ 64 };
 }
 
 export namespace DevTools::Workbench::Viewer::System
@@ -32,24 +28,16 @@ export namespace DevTools::Workbench::Viewer::System
         using EntryInjectionStore = Engine::Render::DrawCapture::State::EntryInjectionStore;
         using TickStore = Bridge::Codec::Tick::State::TickStore;
 
-        using DirectorFile = DevTools::Viewer::Director::Type::DirectorFile;
-        using DirectorStatus = DevTools::Viewer::Director::Type::DirectorStatus;
-        using Shot = DevTools::Viewer::Director::Type::Shot;
-
-        using Flag = DevTools::Viewer::Options::Type::Flag;
-        using Group = DevTools::Viewer::Options::Type::Group;
         using Layer = DevTools::Viewer::Options::Type::Layer;
         using LayerInfo = DevTools::Viewer::Options::Type::LayerInfo;
-        using ScalarInfo = DevTools::Viewer::Options::Type::ScalarInfo;
         using OptionsStore = DevTools::Viewer::Options::State::OptionsStore;
         using CameraStore = DevTools::Viewer::Camera::State::CameraStore;
-        using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
         using InspectorService = DevTools::Viewer::Inspector::System::InspectorService;
 
     public:
         // Builds the tooltip of each layer from the flag table.
         ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
-            InspectorService& inspectorService, DirectorStore& directorStore, PuppetRequestStore& puppetRequestStore,
+            InspectorService& inspectorService, PuppetRequestStore& puppetRequestStore,
             DrawCaptureStore& drawCaptureStore, EntryInjectionStore& entryInjectionStore);
         ~ViewerUIService() = default;
 
@@ -65,13 +53,9 @@ export namespace DevTools::Workbench::Viewer::System
         const ObservedPlayerStore& m_ObservedStore;
         TickStore& m_TickStore;
         InspectorService& m_InspectorService;
-        DirectorStore& m_DirectorStore;
         PuppetRequestStore& m_PuppetRequestStore;
         DrawCaptureStore& m_DrawCaptureStore;
         EntryInjectionStore& m_EntryInjectionStore;
-
-        // The name typed for the next New or Rename of a sequence.
-        std::array<char, k_SequenceNameSize> m_SequenceName{};
 
         // What each level of each layer shows, in the order of Layer.
         std::array<std::string, k_LayerCount> m_LayerTooltips{};
@@ -85,26 +69,6 @@ export namespace DevTools::Workbench::Viewer::System
         // Draws the Viewer switches (active, mode), the Free camera static switch, the game HUD and first person switches and the camera scalars.
         // note: Active and mode are runtime states and are not saved with the preferences.
         auto DrawCamera() -> void;
-
-        // Draws the director (VW.14, VW.16): play and stop, the file of the map, the options, the buttons that add shots, the sequences and the library. The
-        // shot that plays is marked.
-        auto DrawDirector() -> void;
-
-        // Draws the combo of the active sequence with New, Rename and Delete, and its list of shots, which is reordered by dragging. A shot dragged from the
-        // library is inserted where it is dropped.
-        auto DrawDirectorSequences(const DirectorFile& file, const DirectorStatus& status) -> void;
-
-        // Makes the item just drawn a drop target of the list of the sequence: a slot of the list moves there and a shot of the library is inserted there.
-        auto AcceptIntoSequence(const std::string& sequenceName, std::size_t slot) -> void;
-
-        // Draws the library as a table: drag handle (reorders), on, name, type, end, add to the active sequence and delete.
-        auto DrawDirectorLibrary(const DirectorFile& file, const DirectorStatus& status) -> void;
-
-        // Draws the end of a shot (kind and value) and, for an orbit, its turn speed.
-        auto DrawShotEnd(const Shot& shot) -> void;
-
-        // Draws the fields of a Follow shot after its end: the preset and the frame, and folded the azimuth, elevation, distance, side, look ahead, spin and lag.
-        auto DrawFollowFields(std::uint32_t id, const Shot& shot) -> void;
 
         // Draws the labels switch and their scalars, then one row per layer.
         auto DrawLayers() -> void;
@@ -145,14 +109,5 @@ export namespace DevTools::Workbench::Viewer::System
 
         // The test of the render entry table (TEMPORAL RE-H1): the counters of the tables of the engine and the copies drawn by its model render.
         auto DrawEntryInjection() -> void;
-
-        // Draws the checkbox of a flag that belongs to no layer.
-        auto DrawFlag(Flag flag) -> void;
-
-        // Draws the slider of every scalar of the group that belongs to the layer (Layer::Count for none).
-        auto DrawScalars(Group group, Layer owner) -> void;
-
-        // Draws the slider of a scalar. A logarithmic one also shows its log2 and goes back to its default with a double click.
-        auto DrawScalar(const ScalarInfo& info) -> void;
     };
 }

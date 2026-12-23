@@ -1,0 +1,69 @@
+export module DevTools.Workbench.Director.System;
+
+import DevTools.Viewer.Options.State;
+import DevTools.Viewer.Camera.State;
+import DevTools.Viewer.Director.Type;
+import DevTools.Viewer.Director.State;
+import std;
+
+namespace
+{
+    constexpr std::size_t k_SequenceNameSize{ 64 };
+}
+
+export namespace DevTools::Workbench::Director::System
+{
+    // Draws the Director tab (VW.14, VW.16, DA0461): play and stop, the file of the map, the options, the buttons that add shots, the sequences and the
+    // library. The shot that plays is marked.
+    // note: Render thread. It only writes requests and edits to the store of the director.
+    class DirectorUIService
+    {
+    private:
+        using OptionsStore = DevTools::Viewer::Options::State::OptionsStore;
+        using CameraStore = DevTools::Viewer::Camera::State::CameraStore;
+        using DirectorFile = DevTools::Viewer::Director::Type::DirectorFile;
+        using DirectorStatus = DevTools::Viewer::Director::Type::DirectorStatus;
+        using Shot = DevTools::Viewer::Director::Type::Shot;
+        using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
+
+    public:
+        DirectorUIService(OptionsStore& optionsStore, const CameraStore& cameraStore, DirectorStore& directorStore);
+        ~DirectorUIService() = default;
+
+        DirectorUIService(const DirectorUIService&) = delete;
+        auto operator=(const DirectorUIService&) -> DirectorUIService& = delete;
+
+        // Draws the content of the Director tab.
+        auto Draw() -> void;
+
+    private:
+        OptionsStore& m_OptionsStore;
+        const CameraStore& m_CameraStore;
+        DirectorStore& m_DirectorStore;
+
+        // The name typed for the next New or Rename of a sequence.
+        std::array<char, k_SequenceNameSize> m_SequenceName{};
+
+        // Draws play and stop with the progress of the shot, then the map and the file of its shots.
+        auto DrawPlayback(const DirectorStatus& status) -> void;
+
+        // Draws the buttons that add a shot of each kind.
+        auto DrawAddButtons(const DirectorFile& file) -> void;
+
+        // Draws the combo of the active sequence with New, Rename and Delete, and its list of shots, which is reordered by dragging. A shot dragged from the
+        // library is inserted where it is dropped.
+        auto DrawSequences(const DirectorFile& file, const DirectorStatus& status) -> void;
+
+        // Makes the item just drawn a drop target of the list of the sequence: a slot of the list moves there and a shot of the library is inserted there.
+        auto AcceptIntoSequence(const std::string& sequenceName, std::size_t slot) -> void;
+
+        // Draws the library as a table: drag handle (reorders), on, name, type, end, add to the active sequence and delete.
+        auto DrawLibrary(const DirectorFile& file, const DirectorStatus& status) -> void;
+
+        // Draws the end of a shot (kind and value) and, for an orbit, its turn speed.
+        auto DrawShotEnd(const Shot& shot) -> void;
+
+        // Draws the fields of a Follow shot after its end: the preset and the frame, and folded the azimuth, elevation, distance, side, look ahead, spin and lag.
+        auto DrawFollowFields(std::uint32_t id, const Shot& shot) -> void;
+    };
+}
