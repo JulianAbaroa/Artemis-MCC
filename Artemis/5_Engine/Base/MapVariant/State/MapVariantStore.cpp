@@ -24,6 +24,15 @@ namespace Engine::Base::MapVariant::State
         m_Active = std::move(mapVariant);
     }
 
+    auto MapVariantStore::Release(const std::shared_ptr<const ActiveMapVariant>& mapVariant) -> bool
+    {
+        std::lock_guard<std::mutex> lock{ m_Mutex };
+        if (mapVariant == nullptr || m_Active != mapVariant) return false;
+
+        m_Active.reset();
+        return true;
+    }
+
     auto MapVariantStore::GetBase() const -> std::shared_ptr<const std::vector<std::byte>>
     {
         std::lock_guard<std::mutex> lock{ m_Mutex };

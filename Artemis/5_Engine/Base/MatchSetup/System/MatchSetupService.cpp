@@ -154,6 +154,16 @@ namespace Engine::Base::MatchSetup::System
         m_MatchSetupStore.DropPending(origin);
     }
 
+    auto MatchSetupService::Withdraw(std::uint64_t sequence) -> void
+    {
+        m_MatchSetupStore.DropRequest(sequence);
+    }
+
+    auto MatchSetupService::GetPendingSequence() const -> std::uint64_t
+    {
+        return m_MatchSetupStore.GetPendingSequence();
+    }
+
     auto MatchSetupService::SetRosterPort(RosterPort* port) -> void
     {
         m_RosterPort.store(port);

@@ -2,18 +2,22 @@ export module DevTools.Workbench.Theater.System;
 
 import Common.Log.System;
 import Services.Settings.State;
+import Engine.Base.Lifecycle.State;
+import Engine.Base.MapVariant.System;
 import Engine.Base.MatchSetup.System;
 import Engine.Base.Puppet.Type;
 import Engine.Base.Puppet.State;
 import Engine.Match.State;
 import Engine.Match.System;
 import Engine.Render.DrawCapture.State;
+import Bridge.Transport.System;
 import Bridge.Codec.Tick.State;
 import DevTools.Viewer.Director.State;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Theater.State;
 import DevTools.Workbench.Theater.Type;
 import DevTools.Workbench.Theater.State;
+import DevTools.Workbench.Bench.State;
 import std;
 
 export namespace DevTools::Workbench::Theater::System
@@ -23,13 +27,16 @@ export namespace DevTools::Workbench::Theater::System
     // objects of the engine (EntryInjectionStore). The bot is a live object of each model a spartan ghost needs, so the engine can take its datum the first
     // time (later matches take the datums saved on disk). The controls of the player (pause, loop, real time, speed, time) and the runs follow. The Play
     // ends by itself when its match ends, and with Start when game engine starts every match on the map of the runs plays them by itself (DA0435). The bot of a
-    // launch is hidden once the ghost bipeds have a template (DA0436).
+    // launch is hidden once the ghost bipeds have a template (DA0436). Another map of the runs chosen while it plays changes the map of the match that runs,
+    // between two rounds and without the lobby (DA0544).
     // note: Render thread. It only writes requests to the stores of the engine and the Viewer, as the panels of the Simulation and Viewer tabs do.
     class TheaterUIService
     {
     private:
         using Log = Common::Log::System::Log;
         using SettingsStore = Services::Settings::State::SettingsStore;
+        using LifecycleStore = Engine::Base::Lifecycle::State::LifecycleStore;
+        using MapVariantService = Engine::Base::MapVariant::System::MapVariantService;
         using MatchSetupService = Engine::Base::MatchSetup::System::MatchSetupService;
         using MatchConfigStore = Engine::Match::State::MatchConfigStore;
         using MatchCycleStore = Engine::Match::State::MatchCycleStore;
@@ -38,19 +45,24 @@ export namespace DevTools::Workbench::Theater::System
         using DrawCaptureStore = Engine::Render::DrawCapture::State::DrawCaptureStore;
         using ObjectHide = Engine::Base::Puppet::Type::ObjectHide;
         using PuppetRequestStore = Engine::Base::Puppet::State::PuppetRequestStore;
+        using BridgeService = Bridge::Transport::System::BridgeService;
         using TickStore = Bridge::Codec::Tick::State::TickStore;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
         using RunsMap = DevTools::Viewer::Theater::Type::RunsMap;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
+        using TheaterMapNote = DevTools::Workbench::Theater::Type::TheaterMapNote;
         using TheaterPlay = DevTools::Workbench::Theater::Type::TheaterPlay;
+        using TheaterRound = DevTools::Workbench::Theater::Type::TheaterRound;
         using TheaterTraining = DevTools::Workbench::Theater::Type::TheaterTraining;
         using TheaterUIStore = DevTools::Workbench::Theater::State::TheaterUIStore;
+        using BenchUIStore = DevTools::Workbench::Bench::State::BenchUIStore;
 
     public:
         TheaterUIService(Log& log, const SettingsStore& settingsStore, MatchConfigStore& matchConfigStore, MatchConfigService& matchConfigService,
             MatchCycleStore& matchCycleStore, MatchSetupService& matchSetupService, EntryInjectionStore& entryInjectionStore, const DirectorStore& directorStore,
             TheaterStore& theaterStore, TheaterUIStore& theaterUIStore, const TickStore& tickStore, PuppetRequestStore& puppetRequestStore,
-            const DrawCaptureStore& drawCaptureStore);
+            const DrawCaptureStore& drawCaptureStore, LifecycleStore& lifecycleStore, MapVariantService& mapVariantService, const BridgeService& bridgeService,
+            const BenchUIStore& benchUIStore);
         ~TheaterUIService() = default;
 
         TheaterUIService(const TheaterUIService&) = delete;
@@ -77,12 +89,22 @@ export namespace DevTools::Workbench::Theater::System
         const TickStore& m_TickStore;
         PuppetRequestStore& m_PuppetRequestStore;
         const DrawCaptureStore& m_DrawCaptureStore;
+        LifecycleStore& m_LifecycleStore;
+        MapVariantService& m_MapVariantService;
+        const BridgeService& m_BridgeService;
+        const BenchUIStore& m_BenchUIStore;
 
         // The last hide the theater asked for the bot of its launch (DecideBotHide), so it only replaces its own.
         ObjectHide m_BotHide{};
 
+        // The maps the theater put in the engine in the match that runs, let go once it is destroyed (DecideMapCleanup).
+        TheaterMapNote m_MapNote{};
+
         // Draws the runs folder, the training, the configuration of its map and the filter of the runs.
         auto DrawTraining() -> void;
+
+        // Draws the combo with the maps of the runs of a training. While a Play runs a choice changes the map of the match (ChangeMap).
+        auto DrawRunsMap(const std::string& training, const std::vector<RunsMap>& runsMaps, const std::string& chosen) -> void;
 
         // Draws Play or Stop, where the Play is and why it stopped.
         auto DrawPlay() -> void;
@@ -107,6 +129,37 @@ export namespace DevTools::Workbench::Theater::System
         // Withdraws the launch of a Play if MCC did not take it yet. The launches of the bench and of the Simulation tab are left alone.
         auto WithdrawLaunch(const TheaterPlay& play) -> void;
 
+        // Changes the map of the match that runs to another one of the runs, or the wanted one of a change under way: the last choice wins (DA0544).
+        // param map: The name of the map, which is the one of its recorded configuration.
+        auto ChangeMap(const std::string& map) -> void;
+
+        // Takes the next step of the change of map of a Play (DecideMapChange).
+        auto StepMapChange(TheaterPlay& play) -> void;
+
+        // Asks the engine for the map of the change at the next end of a round, and notes it for the clean-up.
+        auto RequestMap(TheaterPlay& play) -> void;
+
+        // Takes back the last map asked for if it still waits, and the end of the round asked with it. The request of another one is left alone.
+        auto WithdrawMap() -> void;
+
+        // Notes the round the last map was put in, and lets the map go once its match is destroyed, with or without a Play (DecideMapCleanup).
+        auto UpdateMapNote(std::uint64_t engineDestroys) -> void;
+
+        // Leaves the match and launches the one of the map of a change that failed. Only from its button.
+        auto LeaveAndLaunch() -> void;
+
+        // return: Whether the last map the theater asked for still waits for the end of a round.
+        auto IsMapPending() const -> bool;
+
+        // return: Whether a client owns the instance or a bench scenario runs.
+        auto IsMatchRuled() const -> bool;
+
+        // return: The name of the active map variant, else the one of the configuration of the match.
+        auto GetMapName() const -> std::string;
+
+        // return: The round of the last tick. Empty when it has no match.
+        auto ReadRound() const -> std::optional<TheaterRound>;
+
         // Hides the bot of the launch of a Play once the ghost bipeds have a template, and shows it again when one lacks it or the Play ends (DA0436).
         auto UpdateBotHide(const TheaterPlay& play) -> void;
 
@@ -125,6 +178,7 @@ export namespace DevTools::Workbench::Theater::System
         auto FindRunsMaps(const TheaterTraining& training) -> const std::vector<RunsMap>&;
 
         // Asks for the runs of the training, filtered by the map variant of the game.
-        auto LoadRuns() -> void;
+        // param map: The map of a change of map: only its runs are loaded, never the ones of another. Empty for the one of the game.
+        auto LoadRuns(const std::string& map) -> void;
     };
 }

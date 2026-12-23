@@ -91,6 +91,12 @@ export namespace Engine::Base::MatchSetup::System
         // Drops the request that still waits if the given origin made it, when that client is gone.
         auto Cancel(MatchSetupOrigin origin) -> void;
 
+        // Drops the request of that number if it still waits. The request of another one is left alone, whatever its origin.
+        auto Withdraw(std::uint64_t sequence) -> void;
+
+        // return: The number of the request that waits, 0 for none.
+        auto GetPendingSequence() const -> std::uint64_t;
+
         // return: The setup the engine holds, which every start applies again.
         auto GetActive() const -> ActiveMatchSetup;
 

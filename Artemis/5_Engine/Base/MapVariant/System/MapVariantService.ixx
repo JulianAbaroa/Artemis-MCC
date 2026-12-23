@@ -45,6 +45,10 @@ export namespace Engine::Base::MapVariant::System
         // Makes the map variant the active one, which every start writes. Null clears the active one.
         auto Adopt(std::shared_ptr<const ActiveMapVariant> mapVariant) -> void;
 
+        // Clears the active map variant if it is still this very one, so the next start keeps the map it carries (DA0544). The running match does not change.
+        // return: Whether it was. A map variant another one made active meanwhile stays.
+        auto Release(const std::shared_ptr<const ActiveMapVariant>& mapVariant) -> bool;
+
         // return: Why the map variant can never be written into the match that is running, or nothing: it has to be compatible with the one
         // the start carried (same map id, version, quotas). Nothing is checked before a start. Without memory access, so the thread that asks
         // can check it.

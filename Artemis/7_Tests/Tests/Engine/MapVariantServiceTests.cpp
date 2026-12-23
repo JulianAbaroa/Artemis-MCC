@@ -184,6 +184,26 @@ TEST_F(MapVariantServiceTests, AdoptMakesThePickTheActiveOneAndNullClearsIt)
     EXPECT_TRUE(m_Service.GetActiveName().empty());
 }
 
+TEST_F(MapVariantServiceTests, ReleaseClearsOnlyTheVeryMapVariantGiven)
+{
+    this->WriteConfig("reach bus", MakeConfig(0x11, 145, 3006, 0x5C));
+    const auto own{ this->Pick("reach bus") };
+    const auto other{ this->Pick("reach bus") };
+
+    EXPECT_FALSE(m_Service.Release(nullptr));
+    EXPECT_FALSE(m_Service.Release(own));
+
+    // Another one with the same name stays.
+    m_Service.Adopt(other);
+    EXPECT_FALSE(m_Service.Release(own));
+    EXPECT_EQ(m_Service.GetActive(), other);
+
+    m_Service.Adopt(own);
+    EXPECT_TRUE(m_Service.Release(own));
+    EXPECT_EQ(m_Service.GetActive(), nullptr);
+    EXPECT_FALSE(m_Service.Release(own));
+}
+
 TEST_F(MapVariantServiceTests, WriteToStartWritesTheBlockAndNothingOutsideIt)
 {
     this->WriteConfig("reach bus", MakeConfig(0x11, 145, 3006, 0x5C));

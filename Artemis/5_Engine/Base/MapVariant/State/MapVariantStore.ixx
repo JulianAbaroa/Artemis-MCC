@@ -29,6 +29,10 @@ export namespace Engine::Base::MapVariant::State
         // Makes a map variant the active one, or none with null. The next load writes it.
         auto SetActive(std::shared_ptr<const ActiveMapVariant> mapVariant) -> void;
 
+        // Leaves no active map variant if the active one is still this very one (the same object, not only the same name).
+        // return: Whether it was. False for null.
+        auto Release(const std::shared_ptr<const ActiveMapVariant>& mapVariant) -> bool;
+
         // return: The map variant the start carried before the active one was written over it, or null before the first start. It is what
         // a request for none brings back.
         auto GetBase() const -> std::shared_ptr<const std::vector<std::byte>>;

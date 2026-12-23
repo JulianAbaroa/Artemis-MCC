@@ -73,6 +73,23 @@ namespace Engine::Base::MatchSetup::State
         m_HasImmediate.store(false, std::memory_order_release);
     }
 
+    auto MatchSetupStore::DropRequest(std::uint64_t sequence) -> void
+    {
+        std::scoped_lock lock(m_Mutex);
+        if (!m_Pending || m_Pending->Sequence != sequence) return;
+
+        if (m_Result.Sequence == sequence) m_Result = MatchSetupResult{};
+        m_Pending.reset();
+        m_HasPending.store(false, std::memory_order_release);
+        m_HasImmediate.store(false, std::memory_order_release);
+    }
+
+    auto MatchSetupStore::GetPendingSequence() const -> std::uint64_t
+    {
+        std::scoped_lock lock(m_Mutex);
+        return m_Pending ? m_Pending->Sequence : 0;
+    }
+
     auto MatchSetupStore::GetSequence() const -> std::uint64_t
     {
         std::scoped_lock lock(m_Mutex);
