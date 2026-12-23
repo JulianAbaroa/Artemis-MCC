@@ -75,7 +75,7 @@ export namespace Engine::Render::DrawCapture::State
         auto IsSkippingUnseenGhosts() const -> bool;
 
         // Writes the change colors of each ghost object to its block of render state when the block holds the ones of another object (the slot passed to another ghost).
-        // Off by default, not saved.
+        // On by default, not saved.
         auto SetCorrectingBlockColors(bool isCorrectingBlockColors) -> void;
         auto IsCorrectingBlockColors() const -> bool;
 
@@ -143,7 +143,7 @@ export namespace Engine::Render::DrawCapture::State
         std::atomic<bool> m_IsInstancing{ true };
         std::atomic<bool> m_IsOneBoneSkinning{ false };
         std::atomic<bool> m_IsSkippingUnseenGhosts{ true };
-        std::atomic<bool> m_IsCorrectingBlockColors{ false };
+        std::atomic<bool> m_IsCorrectingBlockColors{ true };
         std::atomic<bool> m_IsCopyingGhostPalettes{ true };
         std::atomic<bool> m_IsSkinningGhostPalettes{ true };
         std::atomic<float> m_InstanceCellSize{ k_InstanceCellSize };

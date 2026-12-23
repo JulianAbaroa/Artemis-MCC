@@ -462,12 +462,12 @@ TEST(EntryInjectionTheater, ABlockIsOfAnotherOwnerWhenItsDefinitionOrItsTeamChan
     EXPECT_TRUE(EntryInjectionService::IsOtherOwner(owner, BlockOwner{ .DefinitionTag = 0x83671BD9, .Team = 0 }));
 }
 
-TEST(EntryInjectionTheater, TheColorsOfTheBlocksAreNotCorrectedByDefault)
+TEST(EntryInjectionTheater, TheColorsOfTheBlocksAreCorrectedByDefault)
 {
     EntryInjectionStore store{};
-    EXPECT_FALSE(store.IsCorrectingBlockColors());
-    store.SetCorrectingBlockColors(true);
     EXPECT_TRUE(store.IsCorrectingBlockColors());
+    store.SetCorrectingBlockColors(false);
+    EXPECT_FALSE(store.IsCorrectingBlockColors());
 }
 
 TEST(EntryInjectionTheater, TheFarGhostsAreHalvedBeyond30WuByDefaultAndTheStoreKeepsWhatIsSet)
