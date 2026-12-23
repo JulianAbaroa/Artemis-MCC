@@ -33,7 +33,7 @@ Group `5_Engine` - static library inside the game process - applies the actions 
   state and what lasts one frame (buttons, lanes, pulse events `k_EventPulses`, triggers) waits in `Pending`. Every frame counts once whatever the
   ticks do, so 0, 1 or several ticks per frame lose and repeat nothing. `PlayerActionDetour::ApplyPossession` runs once per tick, after the overrides
   are copied: it resolves the request (`PossessRequestStore`, one atomic word of this project because `Engine.Control` does not import Pov, written by the
-  Viewer render thread, read with `k_PossessRequestMaxAge`, 100 ms like Watch POV, signed age) against `BotService::GetBotPlayerHandles` (only an Artemis
+  Viewer render thread, read with `k_PossessRequestMaxAge`, 100 ms, signed age, stricter than Watch POV on purpose: a slow Viewer gives the bot back) against `BotService::GetBotPlayerHandles` (only an Artemis
   bot, never a human, the salt must match: pure `FindPossessedBot`) and the pure `TakeTickAction` copies the accumulated aim, the held state and the
   pending pulses to the action, clearing them (delivered once), as 0x628b0 copies the block. The result goes through the SAME path as an agent
   (`MakeClientAction`: `ActionOverride` plus `ClientRequests`; `BuildAction`, `UnitRules`, hold lanes DA0121, interaction DA0118 and the unit slot are the

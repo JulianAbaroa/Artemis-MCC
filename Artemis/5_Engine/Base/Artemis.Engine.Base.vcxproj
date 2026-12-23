@@ -153,6 +153,12 @@
     <ClCompile Include="Memory\State\OwnCameraStore.ixx" />
     <ClCompile Include="Memory\System\Camera\OwnCameraService.cpp" />
     <ClCompile Include="Memory\System\Camera\OwnCameraService.ixx" />
+    <ClCompile Include="Memory\State\PresentBeatStore.cpp" />
+    <ClCompile Include="Memory\State\PresentBeatStore.ixx" />
+    <ClCompile Include="Memory\State\RequestLifeStore.cpp" />
+    <ClCompile Include="Memory\State\RequestLifeStore.ixx" />
+    <ClCompile Include="Memory\System\Camera\RequestWatchService.cpp" />
+    <ClCompile Include="Memory\System\Camera\RequestWatchService.ixx" />
     <ClCompile Include="Memory\State\CameraOverrideStore.cpp" />
     <ClCompile Include="Memory\State\CameraOverrideStore.ixx" />
     <ClCompile Include="Memory\System\Camera\GameCameraService.cpp" />

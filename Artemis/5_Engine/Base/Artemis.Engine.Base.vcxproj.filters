@@ -436,6 +436,24 @@
     <ClCompile Include="Memory\Type\PlayerSpawn.ixx">
       <Filter>Memory\Type</Filter>
     </ClCompile>
+    <ClCompile Include="Memory\State\PresentBeatStore.cpp">
+      <Filter>Memory\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Memory\State\PresentBeatStore.ixx">
+      <Filter>Memory\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Memory\State\RequestLifeStore.cpp">
+      <Filter>Memory\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Memory\State\RequestLifeStore.ixx">
+      <Filter>Memory\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Memory\System\Camera\RequestWatchService.cpp">
+      <Filter>Memory\System\Camera</Filter>
+    </ClCompile>
+    <ClCompile Include="Memory\System\Camera\RequestWatchService.ixx">
+      <Filter>Memory\System\Camera</Filter>
+    </ClCompile>
     <ClCompile Include="Memory\Type\OwnCamera.ixx">
       <Filter>Memory\Type</Filter>
     </ClCompile>

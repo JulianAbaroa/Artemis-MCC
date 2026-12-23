@@ -213,6 +213,7 @@
     <ClCompile Include="Engine\DrawSegmentTests.cpp" />
     <ClCompile Include="Engine\PuppetProbeTests.cpp" />
     <ClCompile Include="Engine\PovTests.cpp" />
+    <ClCompile Include="Engine\RequestLifeTests.cpp" />
     <ClCompile Include="Engine\ClientFrameTests.cpp" />
     <ClCompile Include="Engine\ClientReplayTests.cpp" />
     <ClCompile Include="Engine\AgentClientTests.cpp" />

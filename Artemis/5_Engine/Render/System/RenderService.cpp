@@ -196,6 +196,10 @@ namespace Engine::Render::System
             return;
         }
 
+        // The requests of the Viewer are published by the handlers of this frame (DA0379). A frame that cannot be bound counts too: nobody can withdraw
+        // them in it.
+        m_PresentBeatStore.Beat(GetCurrentThreadId());
+
         this->PrepareMask();
 
         // A different swap chain than the bound one means the game created a new one.

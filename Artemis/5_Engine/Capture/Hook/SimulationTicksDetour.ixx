@@ -31,6 +31,7 @@ export namespace Engine::Capture::Hook
         using TelemetryStore = Services::Telemetry::State::TelemetryStore;
         using AOBService = Engine::Base::Memory::System::AOBService;
         using OwnCameraService = Engine::Base::Memory::System::OwnCameraService;
+        using RequestWatchService = Engine::Base::Memory::System::RequestWatchService;
         using LifecycleStore = Engine::Base::Lifecycle::State::LifecycleStore;
         using MatchSetupService = Engine::Base::MatchSetup::System::MatchSetupService;
         using PovService = Engine::Base::Pov::System::PovService;
@@ -43,10 +44,10 @@ export namespace Engine::Capture::Hook
     public:
         SimulationTicksDetour(Log& log, TelemetryStore& telemetryStore, AOBService& aobService,
             LifecycleStore& lifecycleStore, CaptureStore& captureStore, MatchSetupService& matchSetupService,
-            PovService& povService, OwnCameraService& ownCameraService, AnnouncerService& announcerService, PuppetService& puppetService, ExecuteGameFrameDetour& executeGameFrameDetour) :
+            PovService& povService, OwnCameraService& ownCameraService, RequestWatchService& requestWatchService, AnnouncerService& announcerService, PuppetService& puppetService, ExecuteGameFrameDetour& executeGameFrameDetour) :
             m_Log(log), m_TelemetryStore(telemetryStore), m_AOBService(aobService),
             m_LifecycleStore(lifecycleStore), m_CaptureStore(captureStore),
-            m_MatchSetupService(matchSetupService), m_PovService(povService), m_OwnCameraService(ownCameraService),
+            m_MatchSetupService(matchSetupService), m_PovService(povService), m_OwnCameraService(ownCameraService), m_RequestWatchService(requestWatchService),
             m_AnnouncerService(announcerService), m_PuppetService(puppetService),
             m_ExecuteGameFrameDetour(executeGameFrameDetour) {}
         ~SimulationTicksDetour() = default;
@@ -70,6 +71,7 @@ export namespace Engine::Capture::Hook
         MatchSetupService& m_MatchSetupService;
         PovService& m_PovService;
         OwnCameraService& m_OwnCameraService;
+        RequestWatchService& m_RequestWatchService;
         AnnouncerService& m_AnnouncerService;
         PuppetService& m_PuppetService;
         ExecuteGameFrameDetour& m_ExecuteGameFrameDetour;
@@ -112,6 +114,10 @@ export namespace Engine::Capture::Hook
         // stops. The service does nothing without a request.
         // note: Runs after ApplyPov, before the ticks of the frame. Also in a pause.
         auto ApplyOwnCamera() -> void;
+
+        // Logs how late the requests of the Viewer were (DA0379).
+        // note: Runs after ApplyOwnCamera, so the requests of the frame were read. Also in a pause.
+        auto WatchRequests() -> void;
 
         // Sets the gain of the announcer sound class when the requested volume asks for it (RE.1). The service does nothing at the default gain.
         // note: Runs after ApplyPov, before the ticks of the frame. Also in a pause. The engine command runs on the game thread, as the others.

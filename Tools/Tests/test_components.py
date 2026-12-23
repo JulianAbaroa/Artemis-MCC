@@ -990,7 +990,7 @@ def test_the_lifecycle_wiring_keeps_its_order():
     assert Calls(Body(wiring, "OnUnhook(")) == [
         "Stop", "UninstallHostHooks", "PovService", "PovService.Uninstall", "OwnCameraService", "OwnCameraService.Uninstall", "PlayerSpawnDetour.Uninstall", "ObserverCameraDetour.Uninstall",
         "FirstPersonDetour.Uninstall", "ChudDetour.Uninstall", "SetMachinesDetour.Uninstall", "ClientOracleDetour.Uninstall",
-        "PlayerActionDetour.Uninstall", "OpenMapDetour.Uninstall", "TickGateDetour.Uninstall", "SimulationTicksDetour.Uninstall",
+        "PlayerActionDetour.Uninstall", "OpenMapDetour.Uninstall", "TickGateDetour.Uninstall", "SimulationTicksDetour.Uninstall", "RequestWatchService",
         "ExecuteGameFrameDetour.Uninstall"]
     assert Calls(Body(wiring, "OnCleanup(")) == ["LocalUserStore", "LocalSpawnStore", "PlayerActionStore", "AgentClientStore", "BotStore", "MatchSetupStore",
                                                           "CaptureService"]

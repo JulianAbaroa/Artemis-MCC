@@ -202,6 +202,9 @@ namespace Mod
             m_Base.m_OpenMapDetour.Uninstall();
             m_Capture.m_TickGateDetour.Uninstall();
             m_Capture.m_SimulationTicksDetour.Uninstall();
+
+            // The tick hook ran it: with the hook out, the match can be closed in the log.
+            m_Base.m_RequestWatchService.Finish();
             m_Capture.m_ExecuteGameFrameDetour.Uninstall();
         });
 

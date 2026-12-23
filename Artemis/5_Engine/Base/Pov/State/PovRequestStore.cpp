@@ -7,10 +7,14 @@ import :Request;
 
 import Common.Engine.Type;
 import Engine.Base.Memory.Type;
+import Engine.Base.Memory.State;
 import std;
 
 namespace
 {
+    using Engine::Base::Memory::State::RequestLifeStore;
+    using Engine::Base::Memory::Type::Store::RequestStamp;
+
     using Engine::Base::Memory::Type::Store::k_SlotReadAttempts;
 
     using Common::Engine::Type::k_NoHandle;
@@ -32,6 +36,7 @@ namespace Engine::Base::Pov::State
         assert(m_Writer.load() == std::this_thread::get_id());
 #endif
 
+        const RequestStamp stamp{ m_Life.MakeStamp(NowNanoseconds()) };
         const std::uint32_t next{ m_Current.load(std::memory_order_relaxed) ^ 1u };
         PovRequestSlot& slot{ m_Slots[next] };
 
@@ -43,11 +48,12 @@ namespace Engine::Base::Pov::State
 
         slot.PlayerHandle.store(playerHandle, std::memory_order_relaxed);
         slot.IsActive.store(isActive, std::memory_order_relaxed);
-        slot.StampNanoseconds.store(NowNanoseconds(), std::memory_order_relaxed);
+        slot.StampNanoseconds.store(stamp.Nanoseconds, std::memory_order_relaxed);
+        slot.StampFrame.store(stamp.Frame, std::memory_order_relaxed);
         slot.Sequence.store(sequence + 2, std::memory_order_release);
 
         m_Current.store(next, std::memory_order_release);
-        m_ReaderStall.Reset();
+        m_Life.Renew(stamp);
     }
 
     auto PovRequestStore::Publish(std::uint32_t playerHandle) -> void
@@ -60,10 +66,10 @@ namespace Engine::Base::Pov::State
         this->Write(false, k_NoHandle);
     }
 
-    auto PovRequestStore::Read(std::chrono::nanoseconds maxAge) const -> std::optional<PovRequest>
+    auto PovRequestStore::Read() const -> std::optional<PovRequest>
     {
         const std::int64_t now{ NowNanoseconds() };
-        const std::int64_t stalled{ m_ReaderStall.Read(now) };
+        const std::int64_t stalled{ m_Life.BeginRead(now) };
 
         for (int attempt{ 0 }; attempt < k_SlotReadAttempts; ++attempt)
         {
@@ -74,17 +80,22 @@ namespace Engine::Base::Pov::State
 
             const std::uint32_t playerHandle{ slot.PlayerHandle.load(std::memory_order_relaxed) };
             const bool isActive{ slot.IsActive.load(std::memory_order_relaxed) };
-            const std::int64_t stamp{ slot.StampNanoseconds.load(std::memory_order_relaxed) };
+            const RequestStamp stamp{ .Nanoseconds = slot.StampNanoseconds.load(std::memory_order_relaxed),
+                .Frame = slot.StampFrame.load(std::memory_order_relaxed) };
 
             std::atomic_thread_fence(std::memory_order_acquire);
             if (slot.Sequence.load(std::memory_order_relaxed) != before) continue;
 
-            if (!isActive) return std::nullopt;
-            if (now - stamp - stalled > maxAge.count()) return std::nullopt;
+            if (!m_Life.IsAlive(isActive, stamp, now, stalled)) return std::nullopt;
 
             return PovRequest{ .PlayerHandle = playerHandle };
         }
 
         return std::nullopt;
+    }
+
+    auto PovRequestStore::GetLife() -> RequestLifeStore&
+    {
+        return m_Life;
     }
 }
