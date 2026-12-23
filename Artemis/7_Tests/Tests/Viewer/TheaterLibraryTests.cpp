@@ -837,6 +837,23 @@ TEST(TheaterWindowStoreTests, TheBlocksReadAheadGoByWhenTheyAreNeeded)
     EXPECT_EQ(order, (std::vector<RunBlock>{ Wanted(9), Wanted(1), Wanted(2), Wanted(3), Wanted(4) }));
 }
 
+TEST(TheaterWindowStoreTests, ABlockIsRequiredOnlyWhileARunCannotPlayWithoutIt)
+{
+    TheaterWindowStore store{};
+    const std::uint64_t generation{ store.Reset() };
+    store.Want(generation, 0, std::vector<RunBlock>{ Wanted(1) }, {});
+    store.Want(generation, 1, {}, std::vector<RunBlock>{ Wanted(1), Wanted(2) }, std::vector<double>{ 9.0, 1.0 });
+    EXPECT_EQ(store.GetStats().QueuedRequired, 1u);
+
+    // The run that needed it goes elsewhere: the other one only reads it ahead, after a sooner one.
+    store.Want(generation, 0, {}, {});
+    EXPECT_EQ(store.GetStats().QueuedRequired, 0u);
+    std::stop_source stop{};
+    const std::vector<WindowJob> jobs{ Finish(store, stop.get_token()) };
+    ASSERT_EQ(jobs.size(), 2u);
+    EXPECT_EQ(jobs[0].Block, Wanted(2));
+}
+
 TEST(TheaterWindowStoreTests, WhatARunWaitsForIsReplacedAndABlockAskedWhileDecodedIsTakenAgain)
 {
     TheaterWindowStore store{};
@@ -1195,6 +1212,35 @@ TEST(TheaterWindowsTests, TheStartIsReadAheadBeforeTheLoopOnlyWhenItFits)
     EXPECT_EQ(taken(start, 1).size(), 1u);
 }
 
+TEST(TheaterWindowsTests, TheStartOfTheLoopGoesWhenTheRunsThatPlayNeedTheRoom)
+{
+    const TemporaryFolder folder{ "LoopRoom" };
+    const std::filesystem::path index{ WriteTraining(folder) };
+    auto library{ std::make_shared<const TheaterLibrary>(LoadLibrary(TheaterLoadRequest{ .IndexPath = index.string(), .Best = 1 }, folder.Path)) };
+    ASSERT_EQ(library->Runs.size(), 1u);
+    const double block{ library->Files[0].Blocks[0].RawBytes * Blam::Runtime::Theater::Type::Run::k_DecodedBytesPerRawByte };
+
+    TheaterWindowStore store{};
+    TheaterWindows windows{ store, 1, static_cast<std::uint64_t>(2.7 * block) };
+    windows.Begin(library);
+    const std::vector<std::optional<double>> start{ 0.0 };
+    const auto playUntil{ [&](double tick, const std::vector<RunBlock>& blocks) {
+        const std::vector<std::optional<double>> seconds{ (tick - 10.0) / 60.0 };
+        const auto from{ std::chrono::steady_clock::now() };
+        while (std::chrono::steady_clock::now() - from < std::chrono::seconds{ 5 })
+        {
+            windows.Plan(seconds, PlayDirection::Forward, 0.0, start, 1.0);
+            windows.Adopt(std::chrono::milliseconds{ 1 });
+            if (windows.Window(0).Blocks == blocks) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+        }
+        return false;
+    } };
+    // In the first half of the second block the first one fits too. Past its end the third is needed, and it does not.
+    EXPECT_TRUE(playUntil(110.0, { Wanted(0), Wanted(1) }));
+    EXPECT_TRUE(playUntil(199.0, { Wanted(1), Wanted(2) }));
+}
+
 TEST(TheaterWindowsTests, ManySeeksDoNotPassTheBudgetAndAlwaysGetTheirBlock)
 {
     const TemporaryFolder folder{ "Seeks" };
@@ -1257,6 +1303,16 @@ TEST(TheaterBinTests, TheBlocksAreCountedUntilTheyAreFreedAndMayOutliveWhoMadeTh
     } };
 
     auto bin{ std::make_unique<TheaterBin>() };
+    // Without its thread a block is freed at once.
+    bin->Hold(make());
+    EXPECT_EQ(bin->Bytes(), 0u);
+    bin->Start();
+    EXPECT_FALSE(bin->IsBusy());
+    {
+        const auto expected{ bin->Expect() };
+        EXPECT_TRUE(bin->IsBusy());
+    }
+    EXPECT_FALSE(bin->IsBusy());
     std::shared_ptr<const PoseBlock> last{ bin->Hold(make()) };
     EXPECT_EQ(last->Objects.size(), 100u);
     const std::uint64_t one{ bin->Bytes() };

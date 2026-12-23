@@ -3,6 +3,7 @@ import :Library;
 import :Pool;
 import :Windows;
 
+import Common.Engine.Type;
 import Common.Log.System;
 import Services.Settings.State;
 import Services.Telemetry.State;
@@ -31,6 +32,7 @@ namespace
     using Blam::Runtime::Theater::Type::Run::RunInstant;
     using Blam::Runtime::Theater::Type::Run::RunPhase;
 
+    using Common::Engine::Type::k_TicksPerSecond;
     using Engine::Render::DrawCapture::Type::k_MaxGhosts;
     using DevTools::Viewer::Theater::Type::k_AdoptBudget;
     using DevTools::Viewer::Theater::Type::k_FramesAhead;
@@ -247,7 +249,7 @@ namespace DevTools::Viewer::Theater::System
         // read ahead is asked for as one it cannot play without).
         const bool isFar{ !m_PlannedSeconds || std::abs(candidate.Seconds - *m_PlannedSeconds) >= k_PlanStepSeconds || seek.has_value() };
         const bool isWaitDue{ m_IsWaitingForPoses && now - m_PlannedAt >= std::chrono::duration<double>(k_PlanStepSeconds) };
-        if (m_IsPlanDue || isFar || isWaitDue || m_IsPlannedRealTime != controls.IsRealTime || m_IsPlannedLoop != controls.IsLoop)
+        if (m_IsPlanDue || isFar || m_Windows.IsPlanStale() || isWaitDue || m_IsPlannedRealTime != controls.IsRealTime || m_IsPlannedLoop != controls.IsLoop)
         {
             const double lead{ k_ReadAheadSeconds * m_Clock.Speed };
             const auto place{ [&](double clock, std::vector<std::optional<double>>& places)
@@ -258,7 +260,8 @@ namespace DevTools::Viewer::Theater::System
                         const double start{ i < runs.size() ? runs[i].StartSeconds : 0.0 };
                         const double runLength{ i < runs.size() ? runs[i].Seconds : 0.0 };
                         const std::optional<double> seconds{ RunSecondsAt(clock, start, controls.IsRealTime) };
-                        if (seconds) places[i] = *seconds <= runLength ? seconds : std::nullopt;
+                        // A tick more than its time: at the very end the clock may round past it while InstantAt still asks for its last pose.
+                        if (seconds) places[i] = *seconds <= runLength + (1.0 / static_cast<double>(k_TicksPerSecond)) ? seconds : std::nullopt;
                         else if (start - clock < (std::max)(k_LookaheadSeconds, lead)) places[i] = clock - start;
                     }
                 } };

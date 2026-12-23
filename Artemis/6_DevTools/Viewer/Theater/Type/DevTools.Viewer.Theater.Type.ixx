@@ -6,6 +6,7 @@ import std;
 
 namespace
 {
+    using Blam::Layout::Pose::Type::PoseBlock;
     using Blam::Layout::Pose::Type::PoseReaderState;
     using Blam::Runtime::Theater::Type::Run::RunBlock;
     using Blam::Runtime::Theater::Type::Run::RunLocation;
@@ -312,6 +313,8 @@ export namespace DevTools::Viewer::Theater::Type
     {
         std::size_t Run{ 0 };
         double Due{ 0.0 };
+        // It cannot play without it now.
+        bool IsRequired{ false };
     };
 
     // What the store of the windows knows of a block some run wants.
@@ -324,9 +327,42 @@ export namespace DevTools::Viewer::Theater::Type
         // The runs a worker is decoding the block for.
         std::vector<std::size_t> InFlightRuns{};
         WindowQueue Queue{ WindowQueue::None };
-        // A run that waits needs it now (Queue says so when queued, this survives while a worker holds it).
+        // Some of the runs that wait cannot play without it.
         bool IsRequired{ false };
         bool IsInFlight{ false };
+    };
+
+    // What a run asks of the store after a Plan.
+    struct WindowWish
+    {
+        std::size_t Run{ 0 };
+        std::vector<RunBlock> Required{};
+        std::vector<RunBlock> Prefetch{};
+        std::vector<double> Dues{};
+    };
+
+    // A block with its place in the list of the bin, so letting it go asks for no memory.
+    struct HeldPoses
+    {
+        PoseBlock Poses{};
+        std::uint64_t Bytes{ 0 };
+        HeldPoses* Next{ nullptr };
+    };
+
+    // What the bin, its thread and every block share, so the thread may let the last share of a block go.
+    struct BinState
+    {
+        std::atomic<std::uint64_t> Bytes{ 0 };
+        std::mutex Mutex{};
+        std::condition_variable_any Wake{};
+        std::condition_variable_any Freed{};
+        // The blocks and the shares to free, and how many are not freed yet (the ones being freed count).
+        HeldPoses* First{ nullptr };
+        std::vector<std::shared_ptr<const void>> Shares{};
+        std::uint64_t ShareBytes{ 0 };
+        std::size_t Waiting{ 0 };
+        // The thread takes what is left. Without it, whoever lets a block go frees it.
+        bool IsOpen{ false };
     };
 
     // What the store of the windows holds, for the panel.

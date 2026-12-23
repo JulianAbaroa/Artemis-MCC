@@ -28,6 +28,7 @@ export namespace DevTools::Viewer::Theater::System
         using PoseBlock = Blam::Layout::Pose::Type::PoseBlock;
         using TheaterLibrary = DevTools::Viewer::Theater::Type::TheaterLibrary;
         using WindowStats = DevTools::Viewer::Theater::Type::WindowStats;
+        using WindowWish = DevTools::Viewer::Theater::Type::WindowWish;
         using TheaterWindowStore = DevTools::Viewer::Theater::State::TheaterWindowStore;
 
     public:
@@ -61,8 +62,11 @@ export namespace DevTools::Viewer::Theater::System
         // Puts into the windows what the workers decoded, for at most the budget of time (the rest waits for the next call). What no run needs any more is dropped.
         auto Adopt(std::chrono::microseconds budget) -> void;
 
+        // return: Whether the last Plan left something out for room that is free now: another one would ask for it.
+        auto IsPlanStale() const -> bool;
+
         // return: Whether every block the last Plan asked to be read ahead, and that some run needs within these seconds of the clock, arrived. One that could not be read
-        // arrived too: it is a hole.
+        // arrived too: it is a hole. False while what the last Plan left out may still get its room.
         auto HasAhead(double seconds) const -> bool;
 
         // return: The window of a run, to give InstantAt. Its instants are good until the next Plan, Adopt or End.
@@ -89,19 +93,12 @@ export namespace DevTools::Viewer::Theater::System
             std::uint64_t Bytes{ 0 };
         };
 
-        // What a run asks of the store after a Plan.
-        struct Wish
-        {
-            std::size_t Run{ 0 };
-            std::vector<RunBlock> Required{};
-            std::vector<RunBlock> Prefetch{};
-            std::vector<double> Dues{};
-        };
-
         TheaterWindowStore& m_Store;
         std::size_t m_Workers{ 2 };
         std::uint64_t m_Budget{ 0 };
         TheaterBin m_Bin{};
+        // The last Plan left something out while the bin still had blocks to free.
+        bool m_IsCut{ false };
 
         std::shared_ptr<const TheaterLibrary> m_Library{};
         std::uint64_t m_Generation{ 0 };
@@ -126,7 +123,11 @@ export namespace DevTools::Viewer::Theater::System
 
         // Leaves out of the wishes the blocks read ahead that do not fit in the budget with what is in memory and what the runs cannot play without. The ones needed
         // soonest stay.
-        auto FitBudget(std::vector<Wish>& wishes) const -> void;
+        auto FitBudget(std::vector<WindowWish>& wishes) -> void;
+
+        // return: Whether what the runs need now and at the start of the loop (Plan) fits in the budget, all of it together.
+        auto IsLoopFitting(std::span<const std::optional<double>> seconds, PlayDirection direction, double leadSeconds,
+            std::span<const std::optional<double>> next) const -> bool;
 
         // Sets the bytes of a window and of the blocks it takes or drops in the total.
         auto Recount(std::size_t run) -> void;

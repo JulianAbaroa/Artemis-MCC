@@ -31,6 +31,7 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::WindowArrival;
     using DevTools::Viewer::Theater::Type::WindowJob;
+    using DevTools::Viewer::Theater::Type::WindowWish;
 
     using Blam::Runtime::Theater::Type::Run::k_DecodedBytesPerRawByte;
     using Common::Engine::Type::k_TicksPerSecond;
@@ -87,6 +88,7 @@ namespace DevTools::Viewer::Theater::System
         this->End();
         std::erase_if(m_Retired, [](std::future<void>& done) { return done.wait_for(std::chrono::seconds{ 0 }) == std::future_status::ready; });
 
+        m_Bin.Start();
         m_Library = std::move(library);
         m_Generation = m_Store.Reset();
         for (const RunLocation& run : m_Library->Runs) m_Windows.push_back(RunRecording{ .Location = run, .IsWindow = true });
@@ -111,11 +113,12 @@ namespace DevTools::Viewer::Theater::System
 
         // The workers are joined and the windows freed away from the thread of the player.
         m_Retired.push_back(std::async(std::launch::async,
-            [threads = std::move(m_Threads), windows = std::move(m_Windows), shared = std::move(m_Shared), library = std::move(m_Library)]() mutable
+            [threads = std::move(m_Threads), windows = std::move(m_Windows), shared = std::move(m_Shared), library = std::move(m_Library), expected = m_Bin.Expect()]() mutable
             {
                 threads.clear();
                 windows.clear();
                 shared.clear();
+                expected.reset();
             }));
         m_Threads.clear();
         m_Windows.clear();
@@ -127,6 +130,7 @@ namespace DevTools::Viewer::Theater::System
         m_Shared.clear();
         m_Latest.clear();
         m_Bytes = 0;
+        m_IsCut = false;
         m_Errors.clear();
     }
 
@@ -193,9 +197,12 @@ namespace DevTools::Viewer::Theater::System
         // What a run cannot play without, and what it reads ahead with how soon it needs it.
         std::vector<RunBlock> now{};
         std::vector<std::pair<RunBlock, double>> ahead{};
-        std::vector<Wish> wishes{};
+        std::vector<WindowWish> wishes{};
         // What the windows let go, freed by the bin.
         std::vector<std::shared_ptr<const void>> dropped{};
+        std::uint64_t droppedBytes{ 0 };
+        // The start of the loop is kept only while it fits with all the rest: it goes when the runs that play need the room.
+        if (!next.empty() && !this->IsLoopFitting(seconds, direction, leadSeconds, next)) next = {};
         std::size_t shares{ 0 };
         for (std::size_t run{ 0 }; run < m_Windows.size() && run < seconds.size(); ++run)
         {
@@ -237,8 +244,10 @@ namespace DevTools::Viewer::Theater::System
                     else if (window.Parts[index] != nullptr) dropped.push_back(window.Parts[index]);
                 }
                 if (!isAnyKept) dropped.push_back(std::make_shared<const std::vector<RunSample>>(std::exchange(window.Samples, {})));
+                const std::uint64_t before{ m_RunBytes[run] };
                 Blam::Runtime::Theater::System::TrimWindow(window, m_Library->Files, keep);
                 this->Recount(run);
+                droppedBytes += before - (std::min)(before, m_RunBytes[run]);
             }
 
             // A block another run holds is shared at once. One it lacks and is not shared is asked of the store.
@@ -273,35 +282,62 @@ namespace DevTools::Viewer::Theater::System
             const bool isAsking{ !required.empty() || !prefetch.empty() };
             if (isAsking || isShared || keep != m_Keep[run])
             {
-                wishes.push_back(Wish{ .Run = run, .Required = required, .Prefetch = prefetch, .Dues = dues });
+                wishes.push_back(WindowWish{ .Run = run, .Required = required, .Prefetch = prefetch, .Dues = dues });
             }
             m_Keep[run] = keep;
         }
 
-        m_Bin.Leave(std::move(dropped));
+        m_Bin.Leave(std::move(dropped), droppedBytes);
 
         this->FitBudget(wishes);
-        for (const Wish& wish : wishes)
+        for (const WindowWish& wish : wishes)
         {
             m_Store.Want(m_Generation, wish.Run, wish.Required, wish.Prefetch, wish.Dues);
             for (std::size_t index{ 0 }; index < wish.Prefetch.size(); ++index) m_Ahead[wish.Run].emplace_back(wish.Prefetch[index], wish.Dues[index]);
         }
     }
 
-    auto TheaterWindows::FitBudget(std::vector<Wish>& wishes) const -> void
+    auto TheaterWindows::IsLoopFitting(std::span<const std::optional<double>> seconds, PlayDirection direction, double leadSeconds,
+        std::span<const std::optional<double>> next) const -> bool
     {
+        if (m_Budget == 0) return true;
+
+        std::set<std::pair<std::size_t, std::size_t>> counted{};
+        std::uint64_t bytes{ std::accumulate(m_RunBytes.begin(), m_RunBytes.end(), std::uint64_t{ 0 }) };
+        const auto count{ [&](std::size_t run, double at, PlayDirection way)
+            {
+                const RunBlocksNeeded needed{ Blam::Runtime::Theater::System::NeededBlocks(m_Windows[run].Location, m_Library->Files, at, way, leadSeconds) };
+                for (const auto* blocks : { &needed.Required, &needed.Prefetch })
+                {
+                    for (const RunBlock& block : *blocks)
+                    {
+                        if (counted.emplace(block.File, block.Block).second) bytes += EstimateBlockBytes(*m_Library, block);
+                    }
+                }
+            } };
+        for (std::size_t run{ 0 }; run < m_Windows.size(); ++run)
+        {
+            if (run < seconds.size() && seconds[run]) count(run, *seconds[run], direction);
+            if (run < next.size() && next[run]) count(run, *next[run], PlayDirection::Forward);
+        }
+        return bytes <= m_Budget;
+    }
+
+    auto TheaterWindows::FitBudget(std::vector<WindowWish>& wishes) -> void
+    {
+        m_IsCut = false;
         if (m_Budget == 0) return;
 
         // Each block counts once, however many runs want it. The ones already decoded and on their way count twice, which only leaves more room.
         std::set<std::pair<std::size_t, std::size_t>> counted{};
-        std::uint64_t bytes{ m_Bin.Bytes() };
+        std::uint64_t bytes{ this->HeldBytes() };
         const auto count{ [&](const RunBlock& block)
             {
                 if (counted.emplace(block.File, block.Block).second) bytes += EstimateBlockBytes(*m_Library, block);
             } };
 
         std::vector<std::pair<double, RunBlock>> ahead{};
-        for (const Wish& wish : wishes)
+        for (const WindowWish& wish : wishes)
         {
             for (const RunBlock& block : wish.Required) count(block);
             for (std::size_t index{ 0 }; index < wish.Prefetch.size(); ++index) ahead.emplace_back(wish.Dues[index], wish.Prefetch[index]);
@@ -316,8 +352,9 @@ namespace DevTools::Viewer::Theater::System
         }
         if (fitting == ahead.size()) return;
 
+        m_IsCut = m_Bin.IsBusy();
         const double last{ ahead[fitting].first };
-        for (Wish& wish : wishes)
+        for (WindowWish& wish : wishes)
         {
             std::size_t kept{ 0 };
             for (std::size_t index{ 0 }; index < wish.Prefetch.size(); ++index)
@@ -359,8 +396,15 @@ namespace DevTools::Viewer::Theater::System
         }
     }
 
+    auto TheaterWindows::IsPlanStale() const -> bool
+    {
+        return m_IsCut && !m_Bin.IsBusy();
+    }
+
     auto TheaterWindows::HasAhead(double seconds) const -> bool
     {
+        if (m_IsCut) return false;
+
         for (std::size_t run{ 0 }; run < m_Ahead.size(); ++run)
         {
             for (const auto& [block, due] : m_Ahead[run])

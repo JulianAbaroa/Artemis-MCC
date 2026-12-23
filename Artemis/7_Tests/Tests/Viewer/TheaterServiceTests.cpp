@@ -315,8 +315,14 @@ TEST(TheaterServiceTests, AClockThatStartsWaitsOnceForTheBlocksRightAfter)
     // It comes: the clock starts and does not stop at the end of the block.
     worker.m_IsHolding = false;
     ASSERT_TRUE(stage.Until([&]() { return ShownSeconds(stage) >= 1.6; }));
+    std::size_t stops{ 0 };
+    EXPECT_TRUE(stage.Until([&]()
+        {
+            if (stage.m_Store.GetPlayback().Pending != 0) ++stops;
+            return ShownSeconds(stage) > 2.5;
+        }));
+    EXPECT_EQ(stops, 0u);
     EXPECT_EQ(stage.CompareFrames(expected, 60), 60u);
-    EXPECT_TRUE(stage.Until([&]() { return ShownSeconds(stage) > 2.5; }));
 }
 
 TEST(TheaterServiceTests, AClockThatStartsDoesNotWaitForeverForTheBlocksRightAfter)
@@ -383,6 +389,37 @@ TEST(TheaterServiceTests, TheStartIsReadBeforeTheEndOfTheLoopAndNotWithoutLoop)
         worker.m_IsHolding = false;
         ASSERT_TRUE(stage.Until([&]() { return ShownSeconds(stage) < 1.0; }));
         EXPECT_EQ(stage.CompareFrames(expected, 60), 60u);
+    }
+}
+
+TEST(TheaterServiceTests, TheVeryEndWithoutLoopIsNotAWait)
+{
+    // Starts whose seconds round so that the clock at the end is past the time of the run and not past its last tick.
+    constexpr std::uint32_t last{ 590 };
+    std::vector<std::uint32_t> starts{};
+    for (std::uint32_t tick{ 1 }; tick < 500 && starts.size() < 3; ++tick)
+    {
+        const double start{ tick / 60.0 };
+        const double seconds{ (last - tick) / 60.0 };
+        const double played{ (start + seconds) - start };
+        if (played > seconds && tick + (played * 60.0) <= last) starts.push_back(tick);
+    }
+    ASSERT_FALSE(starts.empty());
+
+    for (const std::uint32_t start : starts)
+    {
+        const TemporaryFolder folder{ "End" };
+        Stage stage{};
+        stage.Set(TheaterControls{ .IsLoop = false, .IsRealTime = true });
+        const std::vector<std::array<std::uint32_t, 2>> ticks{ { 0, 100 }, { start, last } };
+        stage.m_Store.RequestLoad(TheaterLoadRequest{ .IndexPath = folder.Touch("end.gidx", SceneIndex(ticks)).string(), .Best = 0 });
+        ASSERT_TRUE(stage.Until([&]() { return stage.m_Store.GetPlayback().Playing != 0; })) << start;
+
+        stage.m_Store.RequestSeek(100.0);
+        const double length{ stage.m_Store.GetPlayback().Length };
+        ASSERT_TRUE(stage.Until([&]() { return stage.m_Store.GetPlayback().Seconds == length; })) << start;
+        for (int frame{ 0 }; frame < 30; ++frame) stage.Frame();
+        EXPECT_TRUE(stage.Until([&]() { return stage.m_Store.GetPlayback().Pending == 0; })) << start;
     }
 }
 

@@ -1,6 +1,7 @@
 export module DevTools.Viewer.Theater.System:Bin;
 
 import Blam.Layout.Pose.Type;
+import DevTools.Viewer.Theater.Type;
 import std;
 
 export namespace DevTools::Viewer::Theater::System
@@ -12,22 +13,34 @@ export namespace DevTools::Viewer::Theater::System
     {
     private:
         using PoseBlock = Blam::Layout::Pose::Type::PoseBlock;
+        using HeldPoses = DevTools::Viewer::Theater::Type::HeldPoses;
+        using BinState = DevTools::Viewer::Theater::Type::BinState;
 
     public:
-        TheaterBin();
+        TheaterBin() = default;
         // Frees what waits and joins the thread.
         ~TheaterBin() = default;
 
         TheaterBin(const TheaterBin&) = delete;
         auto operator=(const TheaterBin&) -> TheaterBin& = delete;
 
+        // Starts the thread, once. Before, whoever lets a block go frees it.
+        auto Start() -> void;
+
         // return: The block, to share. The last share to go leaves it in the bin.
         auto Hold(PoseBlock&& poses) -> std::shared_ptr<const PoseBlock>;
 
         // Lets these shares go on the thread of the bin.
-        auto Leave(std::vector<std::shared_ptr<const void>> shares) -> void;
+        // param bytes: What they take themselves, without the blocks they hold.
+        auto Leave(std::vector<std::shared_ptr<const void>> shares, std::uint64_t bytes = 0) -> void;
 
-        // return: The bytes of the blocks alive: held by someone or waiting to be freed.
+        // Says that some thread is about to let blocks go: until what it returns goes, they count as waiting to be freed.
+        auto Expect() -> std::shared_ptr<const void>;
+
+        // return: Whether something waits to be freed.
+        auto IsBusy() const -> bool;
+
+        // return: The bytes of the blocks alive, held by someone or waiting to be freed, and of the shares left here.
         auto Bytes() const -> std::uint64_t;
 
         // Waits while the blocks alive and these bytes more are over the budget and something waits to be freed. It ends always: the bin frees without waiting for anyone.
@@ -35,39 +48,19 @@ export namespace DevTools::Viewer::Theater::System
         auto WaitForRoom(std::stop_token stop, std::uint64_t bytes, std::uint64_t budget) -> void;
 
     private:
-        // A block with its place in the list of the bin, so letting it go asks for no memory.
-        struct Held
-        {
-            PoseBlock Poses{};
-            std::uint64_t Bytes{ 0 };
-            Held* Next{ nullptr };
-        };
-
-        // What the bin, its thread and every block share, so the thread may let the last share of a block go.
-        struct State
-        {
-            std::atomic<std::uint64_t> Bytes{ 0 };
-            std::mutex Mutex{};
-            std::condition_variable_any Wake{};
-            std::condition_variable_any Freed{};
-            // The blocks and the shares to free, and how many are not freed yet (the ones being freed count).
-            Held* First{ nullptr };
-            std::vector<std::shared_ptr<const void>> Shares{};
-            std::size_t Waiting{ 0 };
-            // The thread takes what is left. Once it ended, whoever lets a block go frees it.
-            bool IsOpen{ true };
-        };
-
-        std::shared_ptr<State> m_State{ std::make_shared<State>() };
+        std::shared_ptr<BinState> m_State{ std::make_shared<BinState>() };
         // Last member: it is joined before anything it uses goes.
         std::jthread m_Thread{};
 
         // Leaves a block to be freed. It never fails.
-        static auto Drop(State& state, Held* held) noexcept -> void;
+        static auto Drop(BinState& state, HeldPoses* held) noexcept -> void;
 
-        static auto Free(State& state, Held* held) -> void;
+        static auto Free(BinState& state, HeldPoses* held) -> void;
+
+        // Takes from what waits, and wakes up who waits for room.
+        static auto Count(BinState& state, std::size_t freed) -> void;
 
         // The loop of the thread: frees what is left in the bin. Asked to stop, it frees what waits first.
-        static auto Empty(State& state, std::stop_token stop) -> void;
+        static auto Empty(BinState& state, std::stop_token stop) -> void;
     };
 }

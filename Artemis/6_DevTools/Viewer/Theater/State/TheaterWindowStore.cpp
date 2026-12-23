@@ -90,9 +90,8 @@ namespace DevTools::Viewer::Theater::State
                     WindowEntry& entry{ m_Entries[key] };
                     if (std::ranges::find(entry.InFlightRuns, run) != entry.InFlightRuns.end()) return;
 
-                    entry.Runs.push_back(WindowWait{ .Run = run, .Due = due });
+                    entry.Runs.push_back(WindowWait{ .Run = run, .Due = due, .IsRequired = isRequired });
                     m_Outstanding[run].push_back(key);
-                    if (isRequired) entry.IsRequired = true;
                     this->Queue(key, entry);
                 } };
             for (const RunBlock& block : required) add(block, true, 0.0);
@@ -119,6 +118,7 @@ namespace DevTools::Viewer::Theater::State
 
         const bool isQueued{ entry.Queue == WindowQueue::Required };
         entry.Queue = WindowQueue::None;
+        entry.IsRequired = std::ranges::any_of(entry.Runs, &WindowWait::IsRequired);
         if (entry.IsInFlight || entry.Runs.empty()) return;
 
         if (entry.IsRequired)
@@ -152,7 +152,6 @@ namespace DevTools::Viewer::Theater::State
         entry.InFlightRuns = job.Runs;
         entry.Runs.clear();
         entry.IsInFlight = true;
-        entry.IsRequired = false;
         this->Queue(key, entry);
         return job;
     }
