@@ -320,10 +320,11 @@ namespace
         return { static_cast<float>(color >> 16 & 0xFF) / 255.0f, static_cast<float>(color >> 8 & 0xFF) / 255.0f, static_cast<float>(color & 0xFF) / 255.0f };
     }
 
+    // return: The count and the four colors, also the ones past the count: a new block is compared by all of them.
     auto FormatBlockColors(const BlockColors& colors) -> std::string
     {
         std::string text{ std::format("{} colors", colors.Count) };
-        for (std::size_t index{ 0 }; index < (std::min)(static_cast<std::size_t>(colors.Count), k_MaxBlockColors); ++index) text += std::format(" {:08X}", colors.Colors[index]);
+        for (const std::uint32_t color : colors.Colors) text += std::format(" {:08X}", color);
         return text;
     }
 
