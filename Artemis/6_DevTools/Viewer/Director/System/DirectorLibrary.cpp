@@ -53,6 +53,7 @@ namespace
         "#   shot|<id>|pov|<name>|<on|off>|<end>\n"
         "#   shot|<id>|follow|<name>|<on|off>|<end>|<distance> <height> <side> <lag seconds>|<none|enemy_flag|own_flag|own_stand|enemy_stand>\n"
         "#   ghost|<id>|<turn|best|first|random <seed>>[ <first update>-<last update>]|<start in the clock of the theater, seconds or ->|<speed>|<together|realtime>|<theater|real>[|<first update>-<last update>, 0 for no limit]\n"
+        "#     the start of best, first and random is in seconds of the run they take\n"
         "#   sequence|<name>|<id> <id> ...\n"
         "#   active|<name>\n" };
 

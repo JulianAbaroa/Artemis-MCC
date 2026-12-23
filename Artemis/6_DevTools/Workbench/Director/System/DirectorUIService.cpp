@@ -55,9 +55,12 @@ namespace
     using DevTools::Viewer::Director::System::FindSequence;
     using DevTools::Viewer::Director::System::FitGhostChoice;
     using DevTools::Viewer::Director::System::FitMark;
+    using DevTools::Viewer::Director::System::GhostEndSeconds;
     using DevTools::Viewer::Director::System::GhostPickName;
     using DevTools::Viewer::Director::System::GhostScopeOf;
+    using DevTools::Viewer::Director::System::GhostStartSeconds;
     using DevTools::Viewer::Director::System::GhostSubject;
+    using DevTools::Viewer::Director::System::IsGhostChosen;
     using DevTools::Viewer::Director::System::ImportSequence;
     using DevTools::Viewer::Director::System::ImportShots;
     using DevTools::Viewer::Director::System::ListDirectorMaps;
@@ -748,13 +751,27 @@ namespace DevTools::Workbench::Director::System
             });
         } };
 
+        // A shot that chooses its ghost counts its start from the start of the run, so it is the same for whichever run it takes.
+        const bool isOfRun{ IsGhostChosen(shot) };
         const std::string label{ !mark.StartSeconds ? std::format("Theater: no start{}###mark", mark.IsRealClock ? ", real clock" : "")
-            : std::format("Theater: {:.2f} s, {}, {}{}###mark", *mark.StartSeconds, mark.Speed > 0.0f ? std::format("x{:.2f}", mark.Speed) : "frozen",
+            : std::format("Theater: {}{:.2f} s, {}, {}{}###mark", isOfRun ? "run +" : "", *mark.StartSeconds, mark.Speed > 0.0f ? std::format("x{:.2f}", mark.Speed) : "frozen",
                 mark.IsRealTime ? "real time" : "runs together", mark.IsRealClock ? ", real clock" : "") };
         if (!ImGui::TreeNode(label.c_str())) return;
 
         const TheaterPlayback playback{ m_TheaterStore.GetPlayback() };
-        ImGui::BeginDisabled(!(playback.Length > 0.0));
+        double here{ playback.Seconds };
+        bool isHere{ playback.Length > 0.0 };
+        if (isOfRun)
+        {
+            const std::optional<TheaterHold> hold{ m_TheaterStore.GetHold() };
+            const TheaterControls panel{ m_TheaterStore.GetControls() };
+            const bool isRealTime{ hold ? ApplyHold(*hold, panel).IsRealTime : panel.IsRealTime };
+            const LoadedRuns loaded{ m_TheaterStore.GetRuns() };
+            const auto run{ loaded.Runs ? PickGhost(*loaded.Runs, shot.Ghost, GhostScopeOf(shot, panel, here), SubjectKey{}) : std::nullopt };
+            isHere = run && here >= GhostStartSeconds(*loaded.Runs, *run, isRealTime) && here <= GhostEndSeconds(*loaded.Runs, *run, isRealTime);
+            if (isHere) here -= GhostStartSeconds(*loaded.Runs, *run, isRealTime);
+        }
+        ImGui::BeginDisabled(!isHere);
         if (ImGui::SmallButton("Set start here"))
         {
             const std::optional<TheaterHold> hold{ m_TheaterStore.GetHold() };
@@ -766,17 +783,19 @@ namespace DevTools::Workbench::Director::System
                 edited.IsRealTime = now.IsRealTime;
                 // The range of the panel comes too, but a shot with its own keeps it.
                 if (!edited.Updates && now.Updates != UpdateRange{}) edited.Updates = now.Updates;
-                edited.StartSeconds = playback.Seconds;
+                edited.StartSeconds = here;
             });
         }
         ImGui::EndDisabled();
-        StatusGuiService::ShowTooltip("The shot starts at the second the clock of the theater has now, with its speed and its Real time. When it plays, the clock jumps there.");
+        StatusGuiService::ShowTooltip(isOfRun ? "The shot starts at the second of its run the theater shows now, with its speed and its Real time, whichever run it takes when it plays. Only while that run plays."
+            : "The shot starts at the second the clock of the theater has now, with its speed and its Real time. When it plays, the clock jumps there.");
 
         if (mark.StartSeconds)
         {
             ImGui::SameLine();
             if (ImGui::SmallButton("Clear")) change([](ShotMark& edited) { edited.StartSeconds.reset(); });
-            StatusGuiService::ShowTooltip("Without a start the shot goes on from where the clock is.");
+            StatusGuiService::ShowTooltip(isOfRun ? "Without a start the shot goes on from where the clock is if its ghost plays there, else from the start of its run."
+                : "Without a start the shot goes on from where the clock is.");
 
             float start{ static_cast<float>(*mark.StartSeconds) };
             ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
@@ -881,10 +900,16 @@ namespace DevTools::Workbench::Director::System
         ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
         if (ImGui::Combo("##ghostPick", &pick, k_PickLabels.data(), static_cast<int>(k_PickLabels.size())))
         {
-            change([pick](GhostChoice& edited) { edited.Pick = static_cast<GhostPick>(pick); });
+            // note: A start in the clock is not one in a run, so it goes to 0 when it changes from one to the other.
+            EditShot(m_DirectorStore, id, [pick](Shot& edited) {
+                const bool isOfRun{ IsGhostChosen(edited) };
+                edited.Ghost.Pick = static_cast<GhostPick>(pick);
+                edited.Ghost = FitGhostChoice(edited.Ghost);
+                if (edited.Mark.StartSeconds && IsGhostChosen(edited) != isOfRun) edited.Mark.StartSeconds = 0.0;
+            });
         }
         StatusGuiService::ShowTooltip("Of the runs that are loaded and shown. Next in turn: the one after the last, of the ones that play when the shot starts. Best return: the highest one. "
-            "First capture: the first run of the training that captured. Random: one drawn by the number, the same every time.");
+            "First capture: the first run of the training that captured. Random: one drawn by the number, the same every time. The last three take the clock to their run.");
 
         if (choice.Pick == GhostPick::Random)
         {

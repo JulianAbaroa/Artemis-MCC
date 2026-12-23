@@ -29,7 +29,7 @@ import std;
 
 // The tracks of the ghosts with the recordings of a training (TV4 D2), without the game: what is in them, how long they take to be read and whether reading them
 // disturbs the theater. By hand, one at a time on a quiet machine, with
-//   Artemis.Tests.exe --gtest_also_run_disabled_tests --gtest_filter=DISABLED_GhostTrackBench.Read   (then .Playback, .Pick)
+//   Artemis.Tests.exe --gtest_also_run_disabled_tests --gtest_filter=DISABLED_GhostTrackBench.Read   (then .Playback, .Pick, .Start)
 // They read the .gpose of %LOCALAPPDATA%\\Artemis\\Poses (never written), the .gidx of ARTEMIS_THEATER_INDEX and the maps of the game, and skip without them. Each
 // writes its report to build/bench/track_<name>.txt, and Read also some samples to build/bench/track_samples.tsv, to compare them with another reader.
 
@@ -42,15 +42,21 @@ namespace
     using Blam::Runtime::Theater::Type::Run::RunLocation;
     using DevTools::Viewer::Director::State::TrackStore;
     using DevTools::Viewer::Director::System::FindHeads;
+    using DevTools::Viewer::Director::System::FirstBodySeconds;
+    using DevTools::Viewer::Director::System::GhostStartSeconds;
     using DevTools::Viewer::Director::System::GhostSubject;
     using DevTools::Viewer::Director::System::PickGhost;
     using DevTools::Viewer::Director::System::ReadTracks;
+    using DevTools::Viewer::Director::System::StartOfGhost;
+    using DevTools::Viewer::Director::System::SubjectAt;
     using DevTools::Viewer::Director::System::TrackService;
     using DevTools::Viewer::Director::Type::TrackUser;
     using DevTools::Viewer::Director::Type::GhostChoice;
     using DevTools::Viewer::Director::Type::GhostPick;
     using DevTools::Viewer::Director::Type::GhostScope;
     using DevTools::Viewer::Director::Type::MapHeads;
+    using DevTools::Viewer::Director::Type::Shot;
+    using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::SubjectKey;
     using DevTools::Viewer::Director::Type::SubjectTrack;
     using DevTools::Viewer::Director::Type::TrackFlag;
@@ -483,4 +489,59 @@ TEST(DISABLED_GhostTrackBench, Pick)
         }
     }
     Finish("track_pick.txt", report);
+}
+
+// Whether a shot of a chosen ghost starts with it on screen in a training: its run, picked by many choices, has a body at the second the clock goes to.
+TEST(DISABLED_GhostTrackBench, Start)
+{
+    const std::string index{ Variable("ARTEMIS_THEATER_INDEX") };
+    if (index.empty() || !std::filesystem::exists(index)) GTEST_SKIP() << "No ARTEMIS_THEATER_INDEX.";
+    double findMillis{ 0.0 };
+    const std::shared_ptr<const MapHeads> heads{ LoadHeads("forge_halo", findMillis) };
+    if (!heads) GTEST_SKIP() << "No forge_halo.map.";
+
+    const auto library{ std::make_shared<const TheaterLibrary>(Player::LoadLibrary(TheaterLoadRequest{ .IndexPath = index, .Best = 0 }, ArtemisFolder() / "Poses", 0)) };
+    ASSERT_EQ(library->Reason, "");
+    const std::ptrdiff_t whole{ std::ranges::count_if(library->Summary.Runs, [](const auto& run) { return run.IsComplete; }) };
+    std::vector<std::string> report{ std::format("{}: {} runs, {} of them whole.", library->Summary.TrainingName, library->Runs.size(), whole) };
+
+    std::map<std::size_t, std::shared_ptr<const SubjectTrack>> tracks{};
+    std::map<std::string, std::array<int, 4>> counts{};
+    for (std::uint32_t seed{ 0 }; seed < 42; ++seed)
+    {
+        const GhostPick pick{ seed == 0 ? GhostPick::Best : seed == 1 ? GhostPick::First : GhostPick::Random };
+        for (const std::optional<double> mark : { std::optional<double>{}, std::optional<double>{ 5.0 }, std::optional<double>{ 60.0 } })
+        {
+            Shot shot{ .Kind = ShotKind::Follow, .Ghost = { .Pick = pick, .Seed = pick == GhostPick::Random ? seed : 0u } };
+            shot.Mark.StartSeconds = mark;
+            const GhostScope scope{ .Seconds = 12.0, .IsRealTime = true };
+            const std::optional<std::size_t> run{ PickGhost(*library, shot.Ghost, scope, SubjectKey{}) };
+            ASSERT_TRUE(run.has_value());
+            if (library->Runs[*run].MapId != heads->MapId) continue;
+
+            if (!tracks.contains(*run))
+            {
+                const auto results{ ReadTracks(TrackJob{ .Runs = library, .Heads = heads, .Indices = { *run } }, []() { return true; }) };
+                ASSERT_TRUE(results && results->size() == 1);
+                tracks[*run] = results->front().Track;
+            }
+            ASSERT_NE(tracks[*run], nullptr);
+
+            const auto start{ StartOfGhost(*library, *run, shot, scope) };
+            const double seconds{ start.Seconds - GhostStartSeconds(*library, *run, true) };
+            const std::optional<double> seen{ FirstBodySeconds(*tracks[*run], seconds) };
+            ASSERT_TRUE(seen.has_value());
+            auto& count{ counts[mark ? std::format("mark {:.0f} s", *mark) : "no mark"] };
+            ++count[0];
+            if (start.IsMoved) ++count[1];
+            if (*seen == seconds) ++count[2];
+            if (SubjectAt(*tracks[*run], *seen)) ++count[3];
+        }
+    }
+    for (const auto& [name, count] : counts)
+    {
+        report.push_back(std::format("{:<12} {} starts: {} moved to the start of the run, {} with a body there, {} with a body after looking for one", name, count[0], count[1], count[2], count[3]));
+        EXPECT_EQ(count[3], count[0]) << name;
+    }
+    Finish("track_start.txt", report);
 }

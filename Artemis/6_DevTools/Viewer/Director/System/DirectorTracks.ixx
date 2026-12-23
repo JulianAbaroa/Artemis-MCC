@@ -8,6 +8,9 @@ import std;
 
 export namespace DevTools::Viewer::Director::System
 {
+    // return: The first second of the run from the given one on at which the ghost has a body, else the first of all. None when it never has.
+    auto FirstBodySeconds(const Director::Type::SubjectTrack& track, double seconds) -> std::optional<double>;
+
     // return: The key of the ghost of a run.
     auto GhostSubject(const Blam::Runtime::Theater::Type::Index::IndexEntry& entry) -> Director::Type::SubjectKey;
 

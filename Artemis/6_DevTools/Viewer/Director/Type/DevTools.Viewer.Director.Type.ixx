@@ -86,6 +86,17 @@ export namespace DevTools::Viewer::Director::Type
     // Real seconds a shot with a mark, or a retake, stays still at its start before it runs, so the video has where to be cut.
     inline constexpr double k_CueStillSeconds{ 1.0 };
 
+    // The camera that follows a ghost moves in steps of the clock of the theater counted from the start of the shot, so a take is the same at any frame rate. A
+    // scrub works out again up to this many of them (a minute), farther the camera starts from where the ghost is.
+    inline constexpr double k_GhostStepsPerSecond{ 60.0 };
+    inline constexpr std::int64_t k_MaxGhostSteps{ 3600 };
+
+    // More steps than this in a frame are a scrub and not the pace of the theater: the walls answered so far are of another place.
+    inline constexpr std::int64_t k_GhostScrubSteps{ 60 };
+
+    // Seconds the camera stays still when the run of its ghost ends, and then its shot is over. A shot of a chosen ghost does not start in the last ones of its run.
+    inline constexpr double k_GhostEndSeconds{ 1.5 };
+
     // Orbit made from a camera that looks at nothing: the center is where the view line meets the plane this far below the eye, or this far ahead of the eye
     // when the camera does not look down. The center is never farther than the maximum distance.
     inline constexpr float k_NoHitDrop{ 5.0f };
@@ -211,7 +222,8 @@ export namespace DevTools::Viewer::Director::Type
     // Where a shot starts in the clock of the theater and how the runs play in it (TV4 D4a). Only used with runs loaded, but for IsRealClock.
     struct ShotMark
     {
-        // The second of the clock the shot starts at. None: it goes on from where the clock is, and the speed and the real time are the ones of the panel.
+        // The second of the clock the shot starts at, or of the run of its ghost for a Follow that chooses one (IsGhostChosen). None: it goes on from where the clock
+        // is, and the speed and the real time are the ones of the panel.
         std::optional<double> StartSeconds{};
         // The speed of the theater while the shot plays. 0 keeps the ghosts frozen, only with IsRealClock (the shot would never end).
         float Speed{ 1.0f };
@@ -707,6 +719,22 @@ export namespace DevTools::Viewer::Director::Type
         SubjectKey Followed{};
     };
 
+    // Where a Follow shot looks from and at, with the crane, and the forward of its frame.
+    struct FollowView
+    {
+        Vec3 Eye{};
+        Vec3 Look{};
+        Vec3 Forward{ 1.0f, 0.0f, 0.0f };
+    };
+
+    // Where the clock starts a shot of a chosen ghost.
+    struct GhostStart
+    {
+        double Seconds{ 0.0 };
+        // What the shot asked for is out of the run.
+        bool IsMoved{ false };
+    };
+
     // What the camera has of the ghost it follows.
     enum class GhostPhase : std::uint8_t
     {
@@ -729,6 +757,8 @@ export namespace DevTools::Viewer::Director::Type
         GhostPhase Phase{ GhostPhase::Reading };
         // The shot frames a flag or a stand and the recording does not say which ones are of this ghost, so the camera does not go to any (DA0546).
         bool IsFlagUnknown{ false };
+        // The run is over before the start its shot asks for, so the shot goes from the start of the run.
+        bool IsStartMoved{ false };
     };
 
     // Where playback is, for the panel and the telemetry. Index and Count are positions in the playlist (the sequence without the shots that are off).

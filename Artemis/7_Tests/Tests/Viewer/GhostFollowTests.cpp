@@ -6,6 +6,7 @@ import Common.Math.Type;
 import Blam.Runtime.Theater.Type;
 import DevTools.Viewer.Roster.Type;
 import DevTools.Viewer.Theater.Type;
+import DevTools.Viewer.Theater.System;
 import DevTools.Viewer.Director.Type;
 import DevTools.Viewer.Director.State;
 import DevTools.Viewer.Director.System;
@@ -24,6 +25,8 @@ namespace
     using Blam::Runtime::Theater::Type::Run::RunLocation;
     using DevTools::Viewer::Roster::Type::RosterEntry;
     using DevTools::Viewer::Theater::Type::TheaterControls;
+    using DevTools::Viewer::Theater::System::ApplyHold;
+    using DevTools::Viewer::Theater::Type::TheaterHold;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterRunInfo;
     using DevTools::Viewer::Theater::Type::TheaterShownClock;
@@ -34,6 +37,7 @@ namespace
     using DevTools::Viewer::Director::System::DirectorService;
     using DevTools::Viewer::Director::System::DoesShotNeedFlags;
     using DevTools::Viewer::Director::System::FindGhost;
+    using DevTools::Viewer::Director::System::FirstBodySeconds;
     using DevTools::Viewer::Director::System::FitGhostChoice;
     using DevTools::Viewer::Director::System::FormatDirectorFile;
     using DevTools::Viewer::Director::System::GhostScopeOf;
@@ -43,6 +47,7 @@ namespace
     using DevTools::Viewer::Director::System::LiveSubject;
     using DevTools::Viewer::Director::System::ParseDirectorFile;
     using DevTools::Viewer::Director::System::PickGhost;
+    using DevTools::Viewer::Director::System::StartOfGhost;
     using DevTools::Viewer::Director::Type::CuePhase;
     using DevTools::Viewer::Director::Type::DirectorFile;
     using DevTools::Viewer::Director::Type::DirectorFrame;
@@ -55,6 +60,7 @@ namespace
     using DevTools::Viewer::Director::Type::GhostPhase;
     using DevTools::Viewer::Director::Type::GhostPick;
     using DevTools::Viewer::Director::Type::GhostScope;
+    using DevTools::Viewer::Director::Type::GhostStart;
     using DevTools::Viewer::Director::Type::GhostStatus;
     using DevTools::Viewer::Director::Type::MapHeads;
     using DevTools::Viewer::Director::Type::Shot;
@@ -85,6 +91,7 @@ namespace
         bool Captured{ false };
         double StartSeconds{ 0.0 };
         double Seconds{ 10.0 };
+        bool IsComplete{ true };
     };
 
     // return: A load of the runs. The match of each one is its episode, so a run is the same in any load.
@@ -97,7 +104,9 @@ namespace
             library->Runs.push_back(RunLocation{ .Entry = { .Episode = spec.Episode, .Update = spec.Update, .Pid = 1, .MatchId = match, .TickStart = k_FirstTick,
                 .TickEnd = k_FirstTick + static_cast<std::uint32_t>(spec.Seconds * 60.0), .Player = k_Player, .Return = spec.Return, .Captured = spec.Captured },
                 .Blocks = { { 0, match } } });
-            library->Summary.Runs.push_back(TheaterRunInfo{ .Episode = spec.Episode, .Update = spec.Update, .Seconds = spec.Seconds, .StartSeconds = spec.StartSeconds });
+            library->Summary.Runs.push_back(TheaterRunInfo{ .Episode = spec.Episode, .Update = spec.Update, .Seconds = spec.Seconds, .StartSeconds = spec.StartSeconds, .IsComplete = spec.IsComplete });
+            library->Summary.Seconds = (std::max)(library->Summary.Seconds, spec.Seconds);
+            library->Summary.RealSeconds = (std::max)(library->Summary.RealSeconds, spec.StartSeconds + spec.Seconds);
         }
         return library;
     }
@@ -153,12 +162,19 @@ namespace
         return Vec3{ team == 0 ? -20.0f : 40.0f, 100.0f * static_cast<float>(episode), 4.0f };
     }
 
-    auto TrackOf(const RunLocation& run, std::optional<std::size_t> ownFlag) -> SubjectTrack
+    // A ghost that never goes straight, so the springs of the camera always move.
+    auto CurveOf(std::uint64_t episode, double seconds) -> Vec3
+    {
+        return Vec3{ static_cast<float>(4.0 * std::sin(1.7 * seconds)), 100.0f * static_cast<float>(episode) + static_cast<float>(3.0 * std::cos(2.3 * seconds)), 5.0f };
+    }
+
+    auto TrackOf(const RunLocation& run, std::optional<std::size_t> ownFlag, bool isCurved = false) -> SubjectTrack
     {
         SubjectTrack track{ .Key = GhostSubject(run.Entry), .TickEnd = run.Entry.TickEnd, .OwnFlag = ownFlag };
         for (std::uint32_t tick{ run.Entry.TickStart }; tick <= run.Entry.TickEnd; tick += 2)
         {
-            const Vec3 eye{ EyeOf(run.Entry.Episode, static_cast<double>(tick - run.Entry.TickStart) / 60.0) };
+            const double seconds{ static_cast<double>(tick - run.Entry.TickStart) / 60.0 };
+            const Vec3 eye{ isCurved ? CurveOf(run.Entry.Episode, seconds) : EyeOf(run.Entry.Episode, seconds) };
             TrackSample sample{ .GameTick = tick, .Biped = 1, .Root = eye, .Eye = eye, .Look = Vec3{ 1.0f, 0.0f, 0.0f }, .Velocity = Vec3{ 1.0f, 0.0f, 0.0f } };
             for (std::size_t team{ 0 }; team < 2; ++team) sample.Flags[team] = { .Position = FlagOf(run.Entry.Episode, team), .Handle = 50, .IsThere = true };
             track.Samples.push_back(sample);
@@ -181,9 +197,16 @@ namespace
         std::vector<RosterEntry> Roster{ RosterEntry{ .Handle = k_Player, .Name = "bot", .BotNumber = 0, .IsAlive = true } };
         FollowSubjectList Subjects{};
         std::optional<std::size_t> OwnFlag{ 0 };
+        bool IsCurved{ false };
+        // Until this second of every run its ghost has no body.
+        double HoleSeconds{ 0.0 };
         double Now{ 0.0 };
         std::uint64_t Serial{ 0 };
+        std::optional<TheaterHold> Hold{};
         std::optional<WallResult> Wall{};
+        bool IsLoopShown{ false };
+        // The one of the clock when a shot has its own, else the one of the panel.
+        std::optional<bool> RealTimeShown{};
 
         explicit Rig(const std::vector<Shot>& shots)
         {
@@ -205,18 +228,27 @@ namespace
             Tracks.SetRuns(nullptr);
         }
 
-        auto Frame(double clock) -> DirectorFrame
+        auto Frame(double clock, double dt = 1.0 / 60.0) -> DirectorFrame
         {
-            Now += 1.0 / 60.0;
+            Now += dt;
             const steady_clock::time_point now{ steady_clock::time_point{ std::chrono::seconds{ 1000 } } +
                 std::chrono::duration_cast<steady_clock::duration>(std::chrono::duration<double>(Now)) };
             DirectorInput input{ .Now = now, .Runs = Runs, .Panel = Panel, .HasRoster = true, .Roster = Roster, .Subjects = Subjects, .Wall = Wall };
-            if (Runs) input.Theater = TheaterShownClock{ .Load = Load, .Seconds = clock, .Length = 1000.0, .IsRealTime = Panel.IsRealTime, .HoldSerial = Serial };
+            if (Runs) input.Theater = TheaterShownClock{ .Load = Load, .Seconds = clock, .Length = RealTimeShown.value_or(Panel.IsRealTime) ? Runs->Summary.RealSeconds : Runs->Summary.Seconds,
+                .IsLoop = IsLoopShown, .IsRealTime = RealTimeShown.value_or(Panel.IsRealTime), .HoldSerial = Serial };
 
             const DirectorFrame frame{ Service.Update(input) };
             if (frame.Hold) Serial = frame.Hold->Serial;
+            Hold = frame.Hold;
             if (frame.Wall) Wall = WallResult{ .Subject = frame.Wall->Subject, .Direction = frame.Wall->Direction, .Length = frame.Wall->Length, .Stamp = now };
             return frame;
+        }
+
+        auto TrackWithHole(std::size_t run) const -> SubjectTrack
+        {
+            SubjectTrack track{ TrackOf(Runs->Runs[run], OwnFlag, IsCurved) };
+            std::erase_if(track.Samples, [this](const TrackSample& sample) { return sample.GameTick < k_FirstTick + static_cast<std::uint32_t>(HoleSeconds * 60.0); });
+            return track;
         }
 
         // Reads the tracks that are wanted.
@@ -227,7 +259,7 @@ namespace
             {
                 const std::optional<TrackJob> job{ Tracks.Take(std::stop_token{}) };
                 std::vector<TrackResult> results{};
-                for (const std::size_t run : job->Indices) results.push_back(TrackResult{ .Track = std::make_shared<const SubjectTrack>(TrackOf(Runs->Runs[run], OwnFlag)) });
+                for (const std::size_t run : job->Indices) results.push_back(TrackResult{ .Track = std::make_shared<const SubjectTrack>(TrackWithHole(run)) });
                 Tracks.Complete(*job, std::move(results), 1.0f);
             }
         }
@@ -244,6 +276,65 @@ namespace
         auto Ghost() const -> std::optional<GhostStatus> { return Store.GetStatus().Ghost; }
         auto Episode() const -> std::uint64_t { return this->Ghost() ? this->Ghost()->Episode : 0; }
     };
+
+    // The same with a clock that does what the director asks, as the theater does: it moves for a new serial, waits, loops and stops.
+    struct Stage : Rig
+    {
+        double Clock{ 0.0 };
+        std::uint64_t Moved{ 0 };
+        double FrameSeconds{ 1.0 / 60.0 };
+
+        using Rig::Rig;
+
+        auto Step() -> DirectorFrame
+        {
+            TheaterControls controls{ Hold ? ApplyHold(*Hold, Panel) : Panel };
+            if (Hold && Hold->Serial != Moved)
+            {
+                Moved = Hold->Serial;
+                Clock = Hold->StartSeconds;
+            }
+            else if (!controls.IsPaused)
+            {
+                Clock += FrameSeconds * static_cast<double>(controls.Speed);
+            }
+
+            const double length{ controls.IsRealTime ? Runs->Summary.RealSeconds : Runs->Summary.Seconds };
+            if (Clock > length) Clock = controls.IsLoop ? std::fmod(Clock, length) : length;
+            if (Hold && Hold->StopSeconds) Clock = (std::min)(Clock, *Hold->StopSeconds);
+            RealTimeShown = controls.IsRealTime;
+            return this->Shown(controls);
+        }
+
+        auto Shown(const TheaterControls& controls) -> DirectorFrame
+        {
+            IsLoopShown = controls.IsLoop;
+            Serial = Moved;
+            const DirectorFrame frame{ this->Frame(Clock, FrameSeconds) };
+            Serial = Moved;
+            this->Read();
+            return frame;
+        }
+
+        // return: The frame that met the condition, after a minute at most.
+        template<typename Condition>
+        auto Until(const Condition& condition) -> DirectorFrame
+        {
+            for (int frame{ 0 }; frame < static_cast<int>(60.0 / FrameSeconds); ++frame)
+            {
+                const DirectorFrame shown{ this->Step() };
+                if (condition(shown)) return shown;
+            }
+
+            ADD_FAILURE() << "it never came";
+            return {};
+        }
+
+        auto Shot() const -> std::uint32_t { return Store.GetStatus().ShotId; }
+        auto Phase() const -> std::optional<GhostPhase> { return this->Ghost() ? std::optional<GhostPhase>{ this->Ghost()->Phase } : std::nullopt; }
+    };
+
+    auto IsShown(const DirectorFrame& frame) -> bool { return frame.HasShot; }
 
     auto ExpectBehind(const DirectorFrame& frame, const Vec3& subject) -> void
     {
@@ -425,7 +516,11 @@ TEST(GhostFollowTests, WithRunsLoadedTheCameraIsBehindAGhostAndNeverBehindTheBot
     EXPECT_EQ(rig.Ghost()->Phase, GhostPhase::Playing);
 
     // The same one for the whole shot, at the second of the clock, also when it goes back.
-    for (const double clock : { 1.5, 4.0, 2.0 }) ExpectBehind(rig.Frame(clock), EyeOf(2, clock));
+    for (const double clock : { 1.5, 4.0, 2.0 })
+    {
+        rig.Frame(clock);
+        ExpectBehind(rig.Frame(clock), EyeOf(2, clock));
+    }
     const DirectorFrame frame{ rig.Frame(2.0) };
     EXPECT_EQ(frame.Followed, GhostSubject(rig.Runs->Runs[1].Entry));
     EXPECT_EQ(frame.PovPlayer, k_NoHandle);
@@ -597,22 +692,265 @@ TEST(GhostFollowTests, TheCueWaitsForTheTrackAndAnUnreadableOneDoesNotStopIt)
     EXPECT_EQ(broken.Ghost()->Phase, GhostPhase::Unreadable);
 }
 
-TEST(GhostFollowTests, OutOfItsRunTheCameraStaysAndThePanelSaysWhy)
+TEST(GhostPickTests, AChosenGhostStartsWhereItsRunPlaysAndItsMarkCountsFromThere)
 {
-    Rig rig{ { FollowShot(1, { .Pick = GhostPick::Best }, 500.0f) } };
-    rig.Panel.IsRealTime = true;
-    rig.Put({ { 1, 1, 0.0f, false, 20.0, 10.0 } });
+    const auto runs{ LibraryOf({ { 1, 1, 0.0f, false, 200.0, 30.0 } }) };
+    Shot shot{ FollowShot(1, { .Pick = GhostPick::Best }) };
+    const auto start{ [&](double clock, bool isRealTime = true) { return StartOfGhost(*runs, 0, shot, { .Seconds = clock, .IsRealTime = isRealTime }); } };
+    const auto expect{ [](const GhostStart& got, double seconds, bool isMoved)
+    {
+        EXPECT_DOUBLE_EQ(got.Seconds, seconds);
+        EXPECT_EQ(got.IsMoved, isMoved);
+    } };
+
+    // Without a mark: where the clock is, if the run plays there and does not end at once.
+    expect(start(210.0), 210.0, false);
+    expect(start(200.0), 200.0, false);
+    expect(start(5.0), 200.0, true);
+    expect(start(229.0), 200.0, true);
+    expect(start(500.0), 200.0, true);
+    expect(start(5.0, false), 5.0, false);
+    expect(start(40.0, false), 0.0, true);
+
+    shot.Mark.StartSeconds = 12.0;
+    expect(start(0.0), 212.0, false);
+    expect(start(0.0, false), 12.0, false);
+    shot.Mark.StartSeconds = 29.0;
+    expect(start(0.0), 200.0, true);
+
+    // A run shorter than the still end.
+    const auto brief{ LibraryOf({ { 1, 1, 0.0f, false, 200.0, 1.0 } }) };
+    shot.Mark.StartSeconds = 0.0;
+    EXPECT_FALSE(StartOfGhost(*brief, 0, shot, {}).IsMoved);
+}
+
+TEST(GhostFollowTests, AShotOfAChosenGhostAlwaysStartsWithItOnScreen)
+{
+    const std::vector<RunSpec> specs{ { 1, 1, 1.0f, false, 0.0, 8.0 }, { 2, 2, 9.0f, false, 300.0, 9.0 }, { 3, 3, 2.0f, true, 900.0, 7.0 }, { 4, 4, 3.0f, false, 1500.0, 8.0 } };
+    constexpr std::array k_Picks{ GhostPick::Best, GhostPick::First, GhostPick::Random };
+    for (const bool isRealTime : { true, false })
+    {
+        for (const std::optional<double> mark : { std::optional<double>{}, std::optional<double>{ 0.0 }, std::optional<double>{ 3.0 }, std::optional<double>{ 700.0 } })
+        {
+            for (const double clock : { 0.0, 5.0, 304.0, 1507.9 })
+            {
+                std::vector<Shot> shots{};
+                for (const GhostPick pick : k_Picks)
+                {
+                    Shot shot{ FollowShot(static_cast<std::uint32_t>(shots.size() + 1), { .Pick = pick, .Seed = pick == GhostPick::Random ? 5u : 0u }, 2.0f) };
+                    if (mark) shot.Mark = ShotMark{ .StartSeconds = mark, .IsRealTime = isRealTime };
+                    shots.push_back(shot);
+                }
+
+                Stage stage{ shots };
+                stage.Panel.IsRealTime = isRealTime;
+                stage.Put(specs);
+                stage.Clock = clock;
+                stage.Store.RequestTogglePlay();
+
+                // Twice around the three of them: the first picture of each one has its ghost.
+                std::uint32_t last{ 0 };
+                int starts{ 0 };
+                for (int frame{ 0 }; frame < 3000 && starts < 6; ++frame)
+                {
+                    const DirectorFrame shown{ stage.Step() };
+                    if (!shown.HasShot || stage.Shot() == last) continue;
+
+                    last = stage.Shot();
+                    ++starts;
+                    EXPECT_EQ(stage.Phase(), GhostPhase::Playing) << "shot " << last << " clock " << clock << " real " << isRealTime << " mark " << mark.value_or(-1.0);
+                    EXPECT_NEAR(shown.Eye.Y, 100.0f * static_cast<float>(stage.Episode()), 1e-2f);
+                }
+                EXPECT_EQ(starts, 6) << clock;
+            }
+        }
+    }
+}
+
+TEST(GhostFollowTests, TheMarkOfAChosenGhostCountsFromItsRunAndARunThatIsTooShortIsSaid)
+{
+    Shot shot{ FollowShot(1, { .Pick = GhostPick::Best }, 2.0f) };
+    shot.Mark = ShotMark{ .StartSeconds = 4.0 };
+    Stage stage{ { shot } };
+    stage.Panel.IsRealTime = true;
+    stage.Put({ { 1, 1, 1.0f }, { 2, 2, 9.0f, false, 300.0, 9.0 } });
+    stage.Store.RequestRetake(1);
+    ExpectBehind(stage.Until(IsShown), EyeOf(2, 4.0));
+    EXPECT_DOUBLE_EQ(stage.Clock, 304.0);
+    EXPECT_FALSE(stage.Ghost()->IsStartMoved);
+
+    // The retake ends at its last second, where the camera is too.
+    stage.Until([&](const DirectorFrame&) { return stage.Store.GetStatus().Cue == CuePhase::Done; });
+    EXPECT_DOUBLE_EQ(stage.Clock, 306.0);
+    ExpectBehind(stage.Step(), EyeOf(2, 6.0));
+
+    // Another load with a best that is shorter than the mark.
+    stage.Put({ { 7, 7, 20.0f, false, 50.0, 3.0 } });
+    stage.Store.RequestRetake(1);
+    stage.Until([&](const DirectorFrame& frame) { return frame.HasShot && stage.Episode() == 7; });
+    EXPECT_DOUBLE_EQ(stage.Clock, 50.0);
+    EXPECT_TRUE(stage.Ghost()->IsStartMoved);
+    EXPECT_TRUE(DescribeGhost(*stage.Ghost()).contains("start of the run"));
+}
+
+TEST(GhostFollowTests, WhenItsRunEndsTheCameraStaysAWhileAndTheShotIsOver)
+{
+    // Another run goes on after it, so the clock does too.
+    for (const bool isLast : { false, true })
+    {
+        Stage stage{ { FollowShot(1, { .Pick = GhostPick::Best }, 60.0f), FixedShot(2, 60.0f) } };
+        stage.Put({ { 1, 1, 9.0f, false, 0.0, 6.0 }, { 2, 2, 1.0f, false, 0.0, isLast ? 6.0 : 30.0 } });
+        stage.Store.RequestTogglePlay();
+        stage.Until([&](const DirectorFrame&) { return stage.Phase() == GhostPhase::Ended || stage.Clock >= 6.0; });
+        const double ended{ stage.Now };
+        const DirectorFrame still{ stage.Step() };
+        ExpectBehind(still, EyeOf(1, 6.0));
+
+        DirectorFrame frame{ stage.Step() };
+        while (stage.Shot() == 1 && stage.Now < ended + 5.0)
+        {
+            EXPECT_NEAR(frame.Eye.X, still.Eye.X, 1e-3f);
+            frame = stage.Step();
+        }
+        EXPECT_EQ(stage.Shot(), 2u);
+        EXPECT_NEAR(stage.Now - ended, 1.5, 0.06) << isLast;
+        EXPECT_NEAR(stage.Clock, isLast ? 6.0 : 7.5, 0.1) << "at the end of the clock the loop waits for the shot";
+    }
+
+    // One that ends by Hold stays with the theater.
+    Shot hold{ FollowShot(1, { .Pick = GhostPick::Best }) };
+    hold.End.Kind = ShotEndKind::Hold;
+    Stage stage{ { hold, FixedShot(2) } };
+    stage.Put({ { 1, 1, 9.0f, false, 0.0, 6.0 }, { 2, 2, 1.0f, false, 0.0, 30.0 } });
+    stage.Store.RequestTogglePlay();
+    for (int frame{ 0 }; frame < 1200; ++frame) stage.Step();
+    EXPECT_EQ(stage.Shot(), 1u);
+    EXPECT_EQ(stage.Phase(), GhostPhase::Ended);
+}
+
+TEST(GhostFollowTests, ARetakeOfARunThatEndsStopsAtTheSameSecond)
+{
+    for (const double other : { 30.0, 6.0 })
+    {
+        Stage stage{ { FollowShot(1, { .Pick = GhostPick::Best }, 60.0f) } };
+        stage.Put({ { 1, 1, 9.0f, false, 0.0, 6.0 }, { 2, 2, 1.0f, false, 0.0, other } });
+        for (int take{ 0 }; take < 2; ++take)
+        {
+            stage.Store.RequestRetake(1);
+            stage.Step();
+            stage.Until([&](const DirectorFrame&) { return stage.Store.GetStatus().Cue == CuePhase::Done; });
+            EXPECT_DOUBLE_EQ(stage.Clock, (std::min)(other, 7.5));
+            ExpectBehind(stage.Step(), EyeOf(1, 6.0));
+        }
+    }
+}
+
+TEST(GhostFollowTests, AShotInTurnAtTheEndOfTheClockGoesOnAfterTheLoop)
+{
+    Stage stage{ { FollowShot(1, {}, 60.0f), FollowShot(2, {}, 2.0f) } };
+    stage.Put({ { 1, 1, 0.0f, false, 0.0, 6.0 }, { 2, 2, 0.0f, false, 0.0, 6.0 } });
+    stage.Store.RequestTogglePlay();
+    stage.Until([&](const DirectorFrame&) { return stage.Shot() == 2; });
+    const DirectorFrame frame{ stage.Until([&](const DirectorFrame& shown) { return shown.HasShot && stage.Shot() == 2 && stage.Phase() == GhostPhase::Playing; }) };
+    EXPECT_LT(stage.Clock, 0.2);
+    EXPECT_EQ(stage.Episode(), 2u);
+    ExpectBehind(frame, EyeOf(2, stage.Clock));
+}
+
+TEST(GhostFollowTests, AStartInAHoleOfTheRecordingGoesToTheFirstSecondWithABody)
+{
+    Stage stage{ { FollowShot(1, { .Pick = GhostPick::Best }, 2.0f) } };
+    stage.HoleSeconds = 3.0;
+    stage.Panel.IsRealTime = true;
+    stage.Put({ { 1, 1, 0.0f, false, 40.0, 9.0, false } });
+    const SubjectTrack track{ stage.TrackWithHole(0) };
+    EXPECT_NEAR(FirstBodySeconds(track, 0.0).value_or(-1.0), 3.0, 1e-3);
+    EXPECT_EQ(FirstBodySeconds(track, 5.0), 5.0);
+    EXPECT_NEAR(FirstBodySeconds(track, 20.0).value_or(-1.0), 3.0, 1e-3);
+    EXPECT_FALSE(FirstBodySeconds(SubjectTrack{}, 0.0).has_value());
+
+    stage.Store.RequestTogglePlay();
+    const DirectorFrame frame{ stage.Until(IsShown) };
+    EXPECT_NEAR(stage.Clock, 43.0, 1e-3);
+    EXPECT_EQ(stage.Phase(), GhostPhase::Playing);
+    ExpectBehind(frame, EyeOf(1, 3.0));
+}
+
+TEST(GhostFollowTests, ATakeIsTheSameAtAnyFrameRate)
+{
+    // The camera of a take: where it is at each second of the clock.
+    const auto take{ [](double frameSeconds, float speed, bool isMarked)
+    {
+        Shot shot{ FollowShot(1, { .Pick = GhostPick::Best }, 6.0f) };
+        shot.FollowFrameKind = FollowFrame::Motion;
+        shot.FollowLagSeconds = 0.3f;
+        shot.FollowFrameLagSeconds = 0.4f;
+        shot.FollowSpin = 20.0f;
+        if (isMarked) shot.Mark = ShotMark{ .StartSeconds = 1.0, .Speed = speed, .IsRealTime = false };
+        Stage stage{ { shot } };
+        stage.IsCurved = true;
+        stage.FrameSeconds = frameSeconds;
+        stage.Panel.Speed = speed;
+        stage.Put({ { 1, 1, 9.0f, false, 0.0, 9.0 } });
+        // The clock moves a frame before the retake is seen.
+        stage.Clock = isMarked ? 1.0 : 1.0 - frameSeconds;
+        stage.Store.RequestRetake(1);
+
+        std::vector<std::pair<double, Vec3>> path{};
+        while (stage.Store.GetStatus().Cue != CuePhase::Done && path.size() < 20'000)
+        {
+            const DirectorFrame frame{ stage.Step() };
+            if (frame.HasShot && stage.Store.GetStatus().Cue != CuePhase::Jumping) path.emplace_back(stage.Clock, frame.Eye);
+        }
+        return path;
+    } };
+
+    const auto reference{ take(1.0 / 60.0, 1.0f, true) };
+    ASSERT_GT(reference.size(), 350u);
+    EXPECT_NEAR(reference.back().first, 7.0, 1e-9);
+    for (const auto& [frameSeconds, speed, isMarked] : { std::tuple{ 1.0 / 144.0, 1.0f, true }, { 1.0 / 60.0, 1.0f, false }, { 1.0 / 37.0, 1.0f, true }, { 1.0 / 144.0, 0.25f, true },
+        { 1.0 / 60.0, 4.0f, true } })
+    {
+        const auto path{ take(frameSeconds, speed, isMarked) };
+        ASSERT_FALSE(path.empty());
+        EXPECT_NEAR(path.back().first, 7.0, 1e-9);
+        float worst{ 0.0f };
+        for (const auto& [clock, eye] : path)
+        {
+            const auto after{ std::ranges::lower_bound(reference, clock - 1e-9, {}, [](const auto& point) { return point.first; }) };
+            ASSERT_NE(after, reference.end());
+            Vec3 expected{ after->second };
+            if (after != reference.begin() && after->first - std::prev(after)->first > 1e-9)
+            {
+                const auto before{ std::prev(after) };
+                const float part{ static_cast<float>((clock - before->first) / (after->first - before->first)) };
+                expected = Vec3{ std::lerp(before->second.X, expected.X, part), std::lerp(before->second.Y, expected.Y, part), std::lerp(before->second.Z, expected.Z, part) };
+            }
+            worst = (std::max)(worst, std::hypot(eye.X - expected.X, eye.Y - expected.Y, eye.Z - expected.Z));
+        }
+        EXPECT_LT(worst, 1e-3f) << frameSeconds << " x" << speed;
+    }
+}
+
+TEST(GhostFollowTests, AScrubInsideTheShotGoesToTheCameraOfThatSecond)
+{
+    Shot shot{ FollowShot(1, { .Pick = GhostPick::Best }, 60.0f) };
+    shot.FollowLagSeconds = 0.3f;
+    Rig rig{ { shot } };
+    rig.IsCurved = true;
+    rig.Put({ { 1, 1, 0.0f, false, 0.0, 9.0 } });
     rig.Store.RequestTogglePlay();
-    EXPECT_FALSE(rig.Settle(5.0).HasShot);
-    EXPECT_EQ(rig.Ghost()->Phase, GhostPhase::NotStarted);
+    rig.Settle(0.0);
+    std::map<int, Vec3> seen{};
+    for (int step{ 0 }; step <= 480; ++step) seen[step] = rig.Frame(step / 60.0).Eye;
 
-    rig.Frame(24.0);
-    ExpectBehind(rig.Frame(24.0), EyeOf(1, 4.0));
-    EXPECT_EQ(rig.Ghost()->Phase, GhostPhase::Playing);
-
-    // It is over: the last picture stays.
-    ExpectBehind(rig.Frame(40.0), EyeOf(1, 4.0));
-    EXPECT_EQ(rig.Ghost()->Phase, GhostPhase::Ended);
+    for (const int step : { 120, 400, 60, 300 })
+    {
+        rig.Frame(step / 60.0);
+        const Vec3 eye{ rig.Frame(step / 60.0).Eye };
+        EXPECT_NEAR(eye.X, seen[step].X, 1e-3f) << step;
+        EXPECT_NEAR(eye.Y, seen[step].Y, 1e-3f) << step;
+    }
 }
 
 TEST(GhostFollowTests, TheTracksOfTheNextShotsAreAskedForBeforeTheirCutAndDroppedAtTheStop)

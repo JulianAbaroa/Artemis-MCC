@@ -23,10 +23,13 @@ namespace
     using DevTools::Viewer::Director::Type::GhostPhase;
     using DevTools::Viewer::Director::Type::GhostPick;
     using DevTools::Viewer::Director::Type::GhostScope;
+    using DevTools::Viewer::Director::Type::GhostStart;
     using DevTools::Viewer::Director::Type::GhostStatus;
     using DevTools::Viewer::Director::Type::Shot;
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::SubjectKey;
+
+    using DevTools::Viewer::Director::Type::k_GhostEndSeconds;
 
     // return: Whether the run a came before b in the training.
     auto IsEarlier(const IndexEntry& a, const IndexEntry& b) -> bool
@@ -84,6 +87,30 @@ namespace DevTools::Viewer::Director::System
         if (fitted.Pick != GhostPick::Random) fitted.Seed = 0;
         if (fitted.Updates.Last != 0) fitted.Updates.Last = (std::max)(fitted.Updates.First, fitted.Updates.Last);
         return fitted;
+    }
+
+    auto IsGhostChosen(const Shot& shot) -> bool
+    {
+        return shot.Kind == ShotKind::Follow && shot.Ghost.Pick != GhostPick::Turn;
+    }
+
+    auto GhostStartSeconds(const TheaterLibrary& runs, std::size_t run, bool isRealTime) -> double
+    {
+        return isRealTime && run < runs.Summary.Runs.size() ? runs.Summary.Runs[run].StartSeconds : 0.0;
+    }
+
+    auto GhostEndSeconds(const TheaterLibrary& runs, std::size_t run, bool isRealTime) -> double
+    {
+        return GhostStartSeconds(runs, run, isRealTime) + (run < runs.Summary.Runs.size() ? runs.Summary.Runs[run].Seconds : 0.0);
+    }
+
+    auto StartOfGhost(const TheaterLibrary& runs, std::size_t run, const Shot& shot, const GhostScope& scope) -> GhostStart
+    {
+        const double first{ GhostStartSeconds(runs, run, scope.IsRealTime) };
+        const double last{ GhostEndSeconds(runs, run, scope.IsRealTime) - k_GhostEndSeconds };
+        const double wanted{ shot.Mark.StartSeconds ? first + *shot.Mark.StartSeconds : scope.Seconds };
+        const bool isInside{ wanted >= first && (wanted <= last || wanted == first) };
+        return GhostStart{ .Seconds = isInside ? wanted : first, .IsMoved = !isInside };
     }
 
     auto DoesShotNeedFlags(const Shot& shot) -> bool
@@ -169,6 +196,7 @@ namespace DevTools::Viewer::Director::System
         case GhostPhase::Playing: break;
         }
 
+        if (ghost.IsStartMoved) text += ". It is over before the start of the shot, which goes from the start of the run";
         if (ghost.IsFlagUnknown) text += ". The recording does not say which flag is its own, so the shot does not go to any";
         return text;
     }

@@ -290,6 +290,22 @@ namespace DevTools::Viewer::Director::System
         if (!track.OwnFlag) track.OwnFlag = FindOwnFlag(track);
     }
 
+    auto FirstBodySeconds(const SubjectTrack& track, double seconds) -> std::optional<double>
+    {
+        if (SubjectAt(track, seconds)) return seconds;
+
+        // note: A little after the sample, so the sum back to its tick does not fall before it.
+        const auto secondsOf{ [&track](const TrackSample& sample)
+        {
+            return (static_cast<double>(sample.GameTick) - static_cast<double>(track.Key.TickStart)) / static_cast<double>(k_TicksPerSecond) + 1e-6;
+        } };
+        const auto isSeen{ [&](const TrackSample& sample) { return sample.Biped != k_NoHandle && SubjectAt(track, secondsOf(sample)).has_value(); } };
+
+        const auto after{ std::ranges::find_if(track.Samples, [&](const TrackSample& sample) { return secondsOf(sample) > seconds && isSeen(sample); }) };
+        const auto found{ after != track.Samples.end() ? after : std::ranges::find_if(track.Samples, isSeen) };
+        return found != track.Samples.end() ? std::optional<double>{ secondsOf(*found) } : std::nullopt;
+    }
+
     auto SubjectAt(const SubjectTrack& track, double seconds) -> std::optional<FollowSubject>
     {
         if (!(seconds >= 0.0) || track.Samples.empty()) return std::nullopt;

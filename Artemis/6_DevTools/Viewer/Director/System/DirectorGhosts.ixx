@@ -15,6 +15,19 @@ export namespace DevTools::Viewer::Director::System
     // return: The choice with a range of updates that is not backwards and no seed out of Random.
     auto FitGhostChoice(const Director::Type::GhostChoice& choice) -> Director::Type::GhostChoice;
 
+    // return: Whether the shot chooses its ghost whatever the clock says (every pick but Turn): its mark counts from the start of the run, and it takes the clock there.
+    auto IsGhostChosen(const Director::Type::Shot& shot) -> bool;
+
+    // return: The second of the clock the run starts at.
+    auto GhostStartSeconds(const Theater::Type::TheaterLibrary& runs, std::size_t run, bool isRealTime) -> double;
+
+    // return: The second of the clock the run ends at.
+    auto GhostEndSeconds(const Theater::Type::TheaterLibrary& runs, std::size_t run, bool isRealTime) -> double;
+
+    // return: Where the clock has to be for a shot of a chosen ghost to start with it on screen: its mark, or where the clock is, when the run plays there and has
+    // k_GhostEndSeconds left, else the start of the run.
+    auto StartOfGhost(const Theater::Type::TheaterLibrary& runs, std::size_t run, const Director::Type::Shot& shot, const Director::Type::GhostScope& scope) -> Director::Type::GhostStart;
+
     // return: Whether the shot frames a flag or a stand, so it needs to know which ones are of its ghost.
     auto DoesShotNeedFlags(const Director::Type::Shot& shot) -> bool;
 
@@ -28,7 +41,7 @@ export namespace DevTools::Viewer::Director::System
     auto GhostSecondsAt(const Theater::Type::TheaterLibrary& runs, std::size_t run, double clockSeconds, bool isRealTime) -> std::optional<double>;
 
     // return: Whether the choice may take the run: it is shown and of the updates of the choice, it captured for First, and it plays in that second for Turn. The
-    // others are taken whenever they play.
+    // others are taken whenever they play, because their shot takes the clock to them.
     auto CanPickGhost(const Theater::Type::TheaterLibrary& runs, std::size_t run, const Director::Type::GhostChoice& choice, const Director::Type::GhostScope& scope) -> bool;
 
     // return: The place in the loaded runs of the one the choice takes, none when no run fits. Two runs with the best return are the first one of the training

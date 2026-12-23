@@ -31,8 +31,10 @@ export namespace DevTools::Viewer::Director::System
     // With runs loaded a Follow shot follows a ghost and never a bot of the match (TV4 D2): the one its GhostChoice takes when it starts, the same one in a retake. It
     // is seen through its track, which the director asks the TrackStore for, with the ones of the next shots. A cue waits for it. A POV shot is skipped then, because
     // the bot of the match is hidden behind the ghosts.
+    // A shot that chooses its ghost (IsGhostChosen) always starts with it on screen: the clock goes to its run with a cue when it is not there. When the run ends the
+    // camera stays k_GhostEndSeconds and the shot is over, but for one that ends by Hold.
     // note: Without runs the pose of a shot only depends on the real clock (steady_clock), never on the game time, so the camera is smooth while the training
-    // runs at x9. The springs of a Follow shot are real time. Update is for the render thread at the scene point, Persist and Observe for the one at Present: they share only the store. The camera, the
+    // runs at x9. The springs of a Follow shot are real time for a bot and steps of the clock of the theater for a ghost. Update is for the render thread at the scene point, Persist and Observe for the one at Present: they share only the store. The camera, the
     // selection and the POV request are applied by the caller from the DirectorFrame.
     class DirectorService
     {
@@ -46,6 +48,7 @@ export namespace DevTools::Viewer::Director::System
         using DirectorInput = DevTools::Viewer::Director::Type::DirectorInput;
         using FollowAim = DevTools::Viewer::Director::Type::FollowAim;
         using FollowSubject = DevTools::Viewer::Director::Type::FollowSubject;
+        using FollowView = DevTools::Viewer::Director::Type::FollowView;
         using GhostStatus = DevTools::Viewer::Director::Type::GhostStatus;
         using RoundKey = DevTools::Viewer::Director::Type::RoundKey;
         using SubjectKey = DevTools::Viewer::Director::Type::SubjectKey;
@@ -130,6 +133,10 @@ export namespace DevTools::Viewer::Director::System
         // The ghost of the Follow shot that plays: its place in the runs and what the panel says of it.
         std::optional<std::size_t> m_FollowRun{};
         std::optional<GhostStatus> m_GhostStatus{};
+        // When the clock was first seen past the end of the run.
+        std::optional<std::chrono::steady_clock::time_point> m_RunEndedAt{};
+        // The shot in turn began at the end of the clock and its ghost plays after the loop.
+        bool m_IsLoopDue{ false };
         // The last ghost a shot in turn took, and the one each shot of the file took, which its retake repeats.
         SubjectKey m_LastGhost{};
         std::unordered_map<std::uint32_t, SubjectKey> m_TakenGhosts{};
@@ -162,6 +169,17 @@ export namespace DevTools::Viewer::Director::System
         double m_TheaterSeconds{ 0.0 };
         double m_LastTheaterSeconds{ 0.0 };
         std::chrono::steady_clock::time_point m_RetryAt{};
+
+        // Follow: what the camera shows, none until the shot has a pose.
+        std::optional<FollowView> m_FollowView{};
+
+        // Follow, of a ghost: the last step worked out, counted from the start of the shot, in which clock, and the view of the step before. The camera is between both.
+        std::optional<std::int64_t> m_GhostStep{};
+        bool m_IsGhostStepRealTime{ false };
+        FollowView m_GhostViewBefore{};
+        // Whether a wall ray was answered since the steps began, at that time. Until then the camera is worked out but not shown.
+        bool m_IsGhostWalled{ false };
+        std::chrono::steady_clock::time_point m_GhostSince{};
 
         // Follow: the last pose of the camera (after the spring and the walls), the last forward of the frame that had a heading and when the pose was last
         // updated. All of them are forgotten when a shot starts.
@@ -221,14 +239,20 @@ export namespace DevTools::Viewer::Director::System
         auto JumpToStart() -> void;
 
         // Moves the cue on: the clock arrived, the still second passed.
-        auto StepCue(const DirectorInput& input) -> void;
+        auto StepCue(const Shot& shot, const DirectorInput& input) -> void;
 
         // return: Whether the clock of the theater has no more for a shot that ends by seconds: its end is the end of the runs, or of the retake. A shot with no cue
         // that starts at the end of the runs, where the clock stays, lasts its seconds in real time, so a sequence never stops there.
         auto IsClockOver(const Shot& shot, const DirectorInput& input) const -> bool;
 
-        // return: What the cue asks of the clock of the theater, none without a cue or without runs.
-        auto MakeHold(const Shot& shot) const -> std::optional<TheaterHold>;
+        // return: The second of the clock a shot that follows a ghost is over at, because its run ended. None for one that goes on.
+        auto RunOverSeconds(const Shot& shot, const DirectorInput& input) const -> std::optional<double>;
+
+        // return: Whether the run of the ghost ended and the camera was still long enough. At the end of the clock, which stays there, that is real time.
+        auto IsRunOver(const Shot& shot, const DirectorInput& input) -> bool;
+
+        // return: What the shot asks of the clock of the theater: what its cue needs, and that it does not loop under a ghost that ends. None without runs.
+        auto MakeHold(const Shot& shot, const DirectorInput& input) const -> std::optional<TheaterHold>;
 
         // Leaves the retake and the cue.
         auto ClearCue() -> void;
@@ -253,8 +277,9 @@ export namespace DevTools::Viewer::Director::System
         // Forgets every track.
         auto DropTracks() -> void;
 
-        // return: Who the shot follows as it is in this frame, none when it cannot be seen.
-        auto FindSubject(const Shot& shot, const DirectorInput& input) -> std::optional<FollowSubject>;
+        // Says what the camera has of the ghost at the clock of this frame.
+        // param seconds: The ones of its run, none before its start.
+        auto DescribePhase(const Shot& shot, std::optional<double> seconds) -> void;
 
         // Forgets the pose of the follow camera and its springs.
         auto ResetFollow() -> void;
@@ -273,8 +298,17 @@ export namespace DevTools::Viewer::Director::System
         // return: The frame of a shot that is playing, or the frame of a wait when there is none.
         auto Publish(const DirectorInput& input) -> DirectorFrame;
 
-        // Moves the pose of the follow camera to this frame: the wanted pose of the agent, the spring, then the wall. Without the agent in the subjects the
-        // pose stays.
-        auto UpdateFollow(const Director::Type::Shot& shot, const DirectorInput& input) -> void;
+        // Moves the follow camera to this frame. Without the agent in the subjects, or a body of the ghost, it stays.
+        auto UpdateFollow(const Shot& shot, const DirectorInput& input) -> void;
+
+        // Moves the camera of a ghost to the clock of this frame, in steps from the start of the shot.
+        auto UpdateGhost(const Shot& shot, const DirectorInput& input) -> void;
+
+        // Moves the pose of the follow camera: the wanted pose of the agent, the spring, then the wall.
+        // param elapsed: The seconds of the shot. param dt: The ones since the last pose, for the springs.
+        auto StepFollow(const Shot& shot, const FollowSubject& agent, const DirectorInput& input, double elapsed, double dt) -> void;
+
+        // return: What the last pose shows.
+        auto ViewOfPose() const -> FollowView;
     };
 }

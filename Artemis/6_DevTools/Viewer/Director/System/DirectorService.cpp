@@ -29,6 +29,8 @@ namespace
     using DevTools::Viewer::Director::Type::FollowSubject;
     using DevTools::Viewer::Director::Type::FollowFrame;
     using DevTools::Viewer::Director::Type::FollowMotionState;
+    using DevTools::Viewer::Director::Type::DirectorInput;
+    using DevTools::Viewer::Director::Type::FollowView;
     using DevTools::Viewer::Director::Type::GhostPhase;
     using DevTools::Viewer::Director::Type::GhostPick;
     using DevTools::Viewer::Director::Type::GhostStatus;
@@ -60,6 +62,10 @@ namespace
     using DevTools::Viewer::Director::Type::k_CueStillSeconds;
     using DevTools::Viewer::Director::Type::k_LoopMarginSeconds;
     using DevTools::Viewer::Director::Type::k_MaxCarrySeconds;
+    using DevTools::Viewer::Director::Type::k_GhostEndSeconds;
+    using DevTools::Viewer::Director::Type::k_GhostScrubSteps;
+    using DevTools::Viewer::Director::Type::k_GhostStepsPerSecond;
+    using DevTools::Viewer::Director::Type::k_MaxGhostSteps;
     using DevTools::Viewer::Director::Type::k_RetrySeconds;
     using DevTools::Viewer::Director::Type::k_TracksAhead;
 
@@ -91,6 +97,12 @@ namespace
     auto After(steady_clock::time_point start, double seconds) -> steady_clock::time_point
     {
         return start + std::chrono::duration_cast<steady_clock::duration>(duration<double>(seconds));
+    }
+
+    // return: Whether a shot in turn with no mark starts at the very end of a clock that loops.
+    auto IsLoopDue(const Shot& shot, const DirectorInput& input, double clock) -> bool
+    {
+        return !shot.Mark.StartSeconds && input.Panel.IsLoop && input.Theater.Length > 0.0 && clock >= input.Theater.Length;
     }
 }
 
@@ -317,6 +329,7 @@ namespace DevTools::Viewer::Director::System
         m_ShotStart = After(input.Now, -m_Elapsed);
         m_ShotStartSeconds = input.Theater.Seconds - m_Elapsed;
         m_LoopedSeconds = 0.0;
+        m_GhostStep.reset();
         return true;
     }
 
@@ -339,6 +352,25 @@ namespace DevTools::Viewer::Director::System
         const bool isMarked{ m_ClockLoad != 0 && shot.Mark.StartSeconds.has_value() };
         m_Cue = CuePhase::None;
         m_Elapsed = 0.0;
+
+        // A shot that chooses its ghost starts where the run plays, which its mark counts from.
+        if (m_ClockLoad != 0 && IsGhostChosen(shot))
+        {
+            if (!input.Runs || !m_FollowRun) return;
+
+            const double clock{ m_IsRetake ? m_RetakeStart.value_or(input.Theater.Seconds) : input.Theater.Seconds };
+            const auto start{ StartOfGhost(*input.Runs, *m_FollowRun, shot, GhostScopeOf(shot, input.Panel, clock)) };
+            if (m_GhostStatus) m_GhostStatus->IsStartMoved = isMarked && start.IsMoved;
+
+            // note: A run with holes goes through the cue too, which looks for a second with a body.
+            const auto& runs{ input.Runs->Summary.Runs };
+            const bool isWhole{ *m_FollowRun < runs.size() && runs[*m_FollowRun].IsComplete };
+            if (!isMarked && !m_IsRetake && !start.IsMoved && isWhole) return;
+
+            m_CueStart = start.Seconds;
+            this->JumpToStart();
+            return;
+        }
         if (!isMarked && !m_IsRetake) return;
 
         if (m_ClockLoad == 0)
@@ -349,6 +381,7 @@ namespace DevTools::Viewer::Director::System
         }
 
         m_CueStart = isMarked ? *shot.Mark.StartSeconds : m_RetakeStart.value_or(input.Theater.Seconds);
+        if (shot.Kind == ShotKind::Follow && IsLoopDue(shot, input, m_CueStart)) m_CueStart = 0.0;
         this->JumpToStart();
     }
 
@@ -364,13 +397,28 @@ namespace DevTools::Viewer::Director::System
     {
         ++m_HoldSerial;
         m_Cue = CuePhase::Jumping;
+        m_GhostStep.reset();
     }
 
-    auto DirectorService::StepCue(const DirectorInput& input) -> void
+    auto DirectorService::StepCue(const Shot& shot, const DirectorInput& input) -> void
     {
         if (m_Cue == CuePhase::Jumping)
         {
             if (input.Theater.HoldSerial != m_HoldSerial || input.Theater.IsWaitingForPoses || this->IsTrackDue()) return;
+
+            // The ghost has no body at the start (a hole of the recording): the first second after it with one.
+            if (IsGhostChosen(shot) && input.Runs && m_FollowRun)
+            {
+                const std::shared_ptr<const SubjectTrack> track{ m_TrackStore.Find(m_FollowKey) };
+                const double first{ GhostStartSeconds(*input.Runs, *m_FollowRun, input.Theater.IsRealTime) };
+                const std::optional<double> seconds{ track ? FirstBodySeconds(*track, input.Theater.Seconds - first) : std::nullopt };
+                if (seconds && *seconds != input.Theater.Seconds - first)
+                {
+                    m_CueStart = first + *seconds;
+                    this->JumpToStart();
+                    return;
+                }
+            }
 
             // note: The clock says where it is: a start past the end of the runs is the end.
             m_ShotStartSeconds = input.Theater.Seconds;
@@ -388,7 +436,8 @@ namespace DevTools::Viewer::Director::System
     {
         if (shot.End.Kind != ShotEndKind::Seconds || this->IsOnRealClock(shot)) return false;
 
-        const bool isAtEnd{ input.Theater.Seconds >= input.Theater.Length };
+        // note: The end of the clock is the end of the longest run, and a ghost has its own (IsRunOver).
+        const bool isAtEnd{ input.Theater.Seconds >= input.Theater.Length && !m_FollowRun };
         if (m_Cue == CuePhase::None)
         {
             if (!isAtEnd || input.Theater.IsLoop) return false;
@@ -402,9 +451,39 @@ namespace DevTools::Viewer::Director::System
         return m_IsRetake && input.Theater.Seconds >= m_ShotStartSeconds + static_cast<double>(shot.End.Value);
     }
 
-    auto DirectorService::MakeHold(const Shot& shot) const -> std::optional<TheaterHold>
+    auto DirectorService::RunOverSeconds(const Shot& shot, const DirectorInput& input) const -> std::optional<double>
     {
-        if (m_ClockLoad == 0 || m_Cue == CuePhase::None) return std::nullopt;
+        if (m_ClockLoad == 0 || !input.Runs || !m_FollowRun || shot.End.Kind == ShotEndKind::Hold) return std::nullopt;
+        if (m_IsLoopDue && input.Panel.IsLoop) return std::nullopt;
+
+        return GhostEndSeconds(*input.Runs, *m_FollowRun, input.Theater.IsRealTime) + k_GhostEndSeconds;
+    }
+
+    auto DirectorService::IsRunOver(const Shot& shot, const DirectorInput& input) -> bool
+    {
+        const std::optional<double> over{ this->RunOverSeconds(shot, input) };
+        if (!over || input.Theater.Seconds < GhostEndSeconds(*input.Runs, *m_FollowRun, input.Theater.IsRealTime))
+        {
+            m_RunEndedAt.reset();
+            return false;
+        }
+
+        if (!m_RunEndedAt) m_RunEndedAt = input.Now;
+        if (input.Theater.Seconds >= *over) return true;
+
+        return input.Theater.Seconds >= input.Theater.Length && duration<double>(input.Now - *m_RunEndedAt).count() >= k_GhostEndSeconds;
+    }
+
+    auto DirectorService::MakeHold(const Shot& shot, const DirectorInput& input) const -> std::optional<TheaterHold>
+    {
+        if (m_ClockLoad == 0) return std::nullopt;
+
+        const std::optional<double> over{ this->RunOverSeconds(shot, input) };
+        if (m_Cue == CuePhase::None)
+        {
+            // note: Only so the clock stays at its end while the camera is still, instead of going back to 0. A serial the clock did not see would move it.
+            return over && input.Theater.HoldSerial == m_HoldSerial ? std::optional<TheaterHold>{ TheaterHold{ .Serial = m_HoldSerial } } : std::nullopt;
+        }
 
         TheaterHold hold{ .Serial = m_HoldSerial, .StartSeconds = m_CueStart, .IsStill = m_Cue != CuePhase::Running };
         if (shot.Mark.StartSeconds)
@@ -425,6 +504,7 @@ namespace DevTools::Viewer::Director::System
         {
             hold.StopSeconds = m_ShotStartSeconds + static_cast<double>(shot.End.Value);
         }
+        if (m_IsRetake && isStarted && over) hold.StopSeconds = (std::min)(hold.StopSeconds.value_or(*over), *over);
 
         return hold;
     }
@@ -445,7 +525,9 @@ namespace DevTools::Viewer::Director::System
         if (!input.Runs) return std::nullopt;
 
         const double clock{ m_IsRetake ? m_RetakeStart.value_or(input.Theater.Seconds) : input.Theater.Seconds };
-        const auto scope{ GhostScopeOf(shot, input.Panel, clock) };
+        auto scope{ GhostScopeOf(shot, input.Panel, clock) };
+        // The clock is about to go back to 0, and the runs that play there are the ones to choose from.
+        if (IsLoopDue(shot, input, clock)) scope.Seconds = 0.0;
         if (shot.Ghost.Pick == GhostPick::Turn)
         {
             const std::optional<std::size_t> run{ FindGhost(*input.Runs, kept) };
@@ -460,6 +542,8 @@ namespace DevTools::Viewer::Director::System
         const SubjectKey before{ std::exchange(m_FollowKey, SubjectKey{}) };
         m_FollowRun.reset();
         m_GhostStatus.reset();
+        m_RunEndedAt.reset();
+        m_IsLoopDue = false;
         m_IsWantDue = true;
 
         if (m_ClockLoad != 0)
@@ -474,6 +558,7 @@ namespace DevTools::Viewer::Director::System
                 m_GhostStatus = GhostStatus{ .Episode = run.Episode, .Update = run.Update, .Return = run.Return };
                 m_TakenGhosts[shot.Id] = m_FollowKey;
                 if (shot.Ghost.Pick == GhostPick::Turn) m_LastGhost = m_FollowKey;
+                m_IsLoopDue = !IsGhostChosen(shot) && !m_IsRetake && IsLoopDue(shot, input, input.Theater.Seconds);
             }
         }
         else if (const std::optional<std::uint32_t> agent{ input.HasRoster ? PickPovAgent(input.Roster, m_LastPovAgent) : std::nullopt })
@@ -538,38 +623,31 @@ namespace DevTools::Viewer::Director::System
         m_TrackStore.Want(TrackUser::Director, m_WantedGhosts);
     }
 
-    auto DirectorService::FindSubject(const Shot& shot, const DirectorInput& input) -> std::optional<FollowSubject>
+    auto DirectorService::DescribePhase(const Shot& shot, std::optional<double> seconds) -> void
     {
-        if (m_FollowKey.Source == SubjectSource::Live)
-        {
-            const auto agent{ std::ranges::find(input.Subjects, m_FollowKey, &FollowSubject::Key) };
-            return agent != input.Subjects.end() ? std::optional<FollowSubject>{ *agent } : std::nullopt;
-        }
-        if (!input.Runs || !m_FollowRun || !m_GhostStatus) return std::nullopt;
+        if (!m_GhostStatus) return;
 
         const std::shared_ptr<const SubjectTrack> track{ m_TrackStore.Find(m_FollowKey) };
         m_GhostStatus->IsFlagUnknown = track && !track->OwnFlag && DoesShotNeedFlags(shot);
         if (!track)
         {
             m_GhostStatus->Phase = this->IsTrackDue() ? GhostPhase::Reading : GhostPhase::Unreadable;
-            return std::nullopt;
+            return;
         }
-
-        const std::optional<double> seconds{ GhostSecondsAt(*input.Runs, *m_FollowRun, input.Theater.Seconds, input.Theater.IsRealTime) };
         if (!seconds)
         {
             m_GhostStatus->Phase = GhostPhase::NotStarted;
-            return std::nullopt;
+            return;
         }
 
-        const std::optional<FollowSubject> subject{ SubjectAt(*track, *seconds) };
         const bool isOver{ *seconds * static_cast<double>(k_TicksPerSecond) > static_cast<double>(track->TickEnd - track->Key.TickStart) };
-        m_GhostStatus->Phase = subject ? GhostPhase::Playing : isOver ? GhostPhase::Ended : GhostPhase::NoBody;
-        return subject;
+        m_GhostStatus->Phase = SubjectAt(*track, *seconds) ? GhostPhase::Playing : isOver ? GhostPhase::Ended : GhostPhase::NoBody;
     }
 
     auto DirectorService::ResetFollow() -> void
     {
+        m_FollowView.reset();
+        m_GhostStep.reset();
         m_FollowAim.reset();
         m_FollowHorizontal.reset();
         m_FrameYaw.reset();
@@ -606,6 +684,8 @@ namespace DevTools::Viewer::Director::System
         m_FollowKey = SubjectKey{};
         m_FollowRun.reset();
         m_GhostStatus.reset();
+        m_RunEndedAt.reset();
+        m_IsLoopDue = false;
         m_IsWantDue = true;
         this->ResetFollow();
 
@@ -772,13 +852,19 @@ namespace DevTools::Viewer::Director::System
 
             // Runs that are loaded, replaced or unloaded change who a Follow shot follows: a ghost with them, a bot without them.
             const bool isSubjectDue{ isClockChanged || m_FollowKey == SubjectKey{} };
-            if (shot.Kind == ShotKind::Follow && m_Cue != CuePhase::Done && isSubjectDue) this->TakeSubject(shot, input);
+            bool isChosen{ false };
+            if (shot.Kind == ShotKind::Follow && m_Cue != CuePhase::Done && isSubjectDue)
+            {
+                this->TakeSubject(shot, input);
+                isChosen = IsGhostChosen(shot) && m_FollowRun;
+            }
 
             // Runs that are loaded, replaced or unloaded under a shot with a cue start it again. A retake that ended stays as it is.
-            if (isClockChanged && m_Cue != CuePhase::Done && (m_IsRetake || (m_ClockLoad != 0 && shot.Mark.StartSeconds))) this->StartCue(shot, input);
+            const bool isCueDue{ isClockChanged && m_Cue != CuePhase::Done && (m_IsRetake || (m_ClockLoad != 0 && shot.Mark.StartSeconds)) };
+            if (isCueDue || isChosen) this->StartCue(shot, input);
             else if (isClockChanged && m_ClockLoad == 0 && m_Cue != CuePhase::Done) m_Cue = CuePhase::None;
 
-            this->StepCue(input);
+            this->StepCue(shot, input);
             if (m_Cue != CuePhase::None && m_Cue != CuePhase::Running) return this->Publish(input);
 
             // A POV or Follow agent that left the table ends its shot. Without a Tick nothing is known, so nothing ends.
@@ -792,6 +878,7 @@ namespace DevTools::Viewer::Director::System
             {
                 m_ShotStartSeconds -= input.Theater.Length;
                 m_LoopedSeconds += input.Theater.Length;
+                if (std::exchange(m_IsLoopDue, false)) m_GhostStep.reset();
             }
 
             double elapsed{ this->ElapsedOf(shot, input) };
@@ -806,6 +893,8 @@ namespace DevTools::Viewer::Director::System
                 // A scrub or the loop took the clock of the theater before the start of the shot: it starts again there, with the same agent.
                 m_ShotStartSeconds = input.Theater.Seconds;
                 m_LoopedSeconds = 0.0;
+                m_IsLoopDue = false;
+                m_GhostStep.reset();
                 elapsed = 0.0;
             }
 
@@ -815,9 +904,13 @@ namespace DevTools::Viewer::Director::System
             const std::optional<std::size_t> next{ Advance(AdvanceInput{ .Count = count, .Index = *position, .ElapsedSeconds = elapsed, .End = shot.End,
                 .RoundChanges = m_RoundChanges }) };
 
-            const bool isOver{ next.has_value() || isAgentGone || this->IsClockOver(shot, input) };
+            const bool isRunOver{ this->IsRunOver(shot, input) };
+            const bool isOver{ next.has_value() || isAgentGone || isRunOver || this->IsClockOver(shot, input) };
             if (isOver && m_IsRetake)
             {
+                // The camera of a ghost goes to that end too, which the frame before did not see.
+                if (m_FollowRun) this->UpdateFollow(shot, input);
+
                 // The last frame of a retake is its end, whatever the frame that saw it.
                 m_Elapsed = shot.End.Kind == ShotEndKind::Seconds ? (std::min)(elapsed, static_cast<double>(shot.End.Value)) : elapsed;
                 m_Cue = CuePhase::Done;
@@ -826,8 +919,11 @@ namespace DevTools::Viewer::Director::System
             {
                 // note: In the theater the next shot starts where this one ended and not at the first frame after it, so the cameras of a sequence are the same
                 // at any frame rate. A scrub past the end is not that.
-                const double end{ m_ShotStartSeconds + static_cast<double>(shot.End.Value) };
-                const bool isCarried{ !this->IsOnRealClock(shot) && next && shot.End.Kind == ShotEndKind::Seconds && input.Theater.Seconds - end <= k_MaxCarrySeconds };
+                const std::optional<double> over{ isRunOver && !next ? this->RunOverSeconds(shot, input) : std::nullopt };
+                const double end{ over.value_or(m_ShotStartSeconds + static_cast<double>(shot.End.Value)) };
+                const bool isEndKnown{ over || (next && shot.End.Kind == ShotEndKind::Seconds) };
+                const double late{ input.Theater.Seconds - end };
+                const bool isCarried{ !this->IsOnRealClock(shot) && isEndKnown && late >= -1e-6 && late <= k_MaxCarrySeconds };
 
                 this->Begin(next.value_or((*position + 1) % count), 1, input);
                 if (isCarried && !m_IsHolding) m_ShotStartSeconds = end;
@@ -864,17 +960,17 @@ namespace DevTools::Viewer::Director::System
             return DirectorFrame{ .IsPlaying = true };
         }
 
-        const std::optional<TheaterHold> hold{ this->MakeHold(*shot) };
+        const std::optional<TheaterHold> hold{ this->MakeHold(*shot, input) };
         status.Cue = m_Cue;
 
         if (shot->Kind == ShotKind::Follow)
         {
             // note: The camera of a retake that ended stays, whatever its agent does.
-            if (m_Cue != CuePhase::Done || !m_FollowAim) this->UpdateFollow(*shot, input);
+            if (m_Cue != CuePhase::Done || !m_FollowView) this->UpdateFollow(*shot, input);
             status.Ghost = m_GhostStatus;
 
             // note: Without a pose yet (no body seen since the shot started) the camera stays where it is, like a POV shot that waits for its roster.
-            if (!m_FollowAim)
+            if (!m_FollowView)
             {
                 m_Store.SetStatus(std::move(status));
 
@@ -905,11 +1001,9 @@ namespace DevTools::Viewer::Director::System
         }
         else if (shot->Kind == ShotKind::Follow)
         {
-            // note: The crane lifts the eye over the clamped pose and the look point stays, so it looks down over the head (A4).
-            const Vec3 eye{ VecMath::Add(m_FollowAim->Eye, VecMath::Scale(k_WorldUp, m_FollowLift.value_or(0.0f))) };
-            const ShotYawPitch angles{ FollowYawPitch(*shot, FollowAim{ .Eye = eye, .Look = m_FollowAim->Look }, m_FollowForward) };
+            const ShotYawPitch angles{ FollowYawPitch(*shot, FollowAim{ .Eye = m_FollowView->Eye, .Look = m_FollowView->Look }, m_FollowView->Forward) };
 
-            frame.Eye = eye;
+            frame.Eye = m_FollowView->Eye;
             frame.Yaw = angles.Yaw;
             frame.Pitch = angles.Pitch;
             frame.Followed = m_FollowKey;
@@ -934,26 +1028,124 @@ namespace DevTools::Viewer::Director::System
         m_Store.SetStatus(std::move(status));
         return frame;
     }
+
+    auto DirectorService::ViewOfPose() const -> FollowView
+    {
+        if (!m_FollowAim) return FollowView{};
+
+        // note: The crane lifts the eye over the clamped pose and the look point stays, so it looks down over the head (A4).
+        return FollowView{ .Eye = VecMath::Add(m_FollowAim->Eye, VecMath::Scale(k_WorldUp, m_FollowLift.value_or(0.0f))), .Look = m_FollowAim->Look, .Forward = m_FollowForward };
+    }
+
     auto DirectorService::UpdateFollow(const Shot& shot, const DirectorInput& input) -> void
     {
-        m_WallRequest.reset();
+        if (m_FollowKey.Source == SubjectSource::Ghost) return this->UpdateGhost(shot, input);
 
-        const std::optional<FollowSubject> agent{ this->FindSubject(shot, input) };
-        if (!agent) return;
+        m_WallRequest.reset();
+        const auto agent{ std::ranges::find(input.Subjects, m_FollowKey, &FollowSubject::Key) };
+        if (agent == input.Subjects.end()) return;
+
+        const double dt{ m_FollowTime ? duration<double>(input.Now - *m_FollowTime).count() : 0.0 };
+        this->StepFollow(shot, *agent, input, (std::max)(0.0, this->ElapsedOf(shot, input)), dt);
+        if (m_FollowAim) m_FollowView = this->ViewOfPose();
+    }
+
+    auto DirectorService::UpdateGhost(const Shot& shot, const DirectorInput& input) -> void
+    {
+        if (!input.Runs || !m_FollowRun) return;
+
+        // note: While the clock is on its way the camera is already at the start.
+        const bool isJumping{ m_Cue == CuePhase::Jumping };
+        const bool isRealTime{ isJumping ? GhostScopeOf(shot, input.Panel, m_CueStart).IsRealTime : input.Theater.IsRealTime };
+        const double start{ isJumping ? m_CueStart : m_ShotStartSeconds };
+        const double clock{ isJumping ? m_CueStart : input.Theater.Seconds };
+        this->DescribePhase(shot, GhostSecondsAt(*input.Runs, *m_FollowRun, clock, isRealTime));
+
+        const std::shared_ptr<const SubjectTrack> track{ m_TrackStore.Find(m_FollowKey) };
+        if (!track)
+        {
+            m_WallRequest.reset();
+            return;
+        }
+
+        // note: The margin is for a clock that rounds to a little more than a step.
+        const double place{ (std::max)(0.0, clock - start) * k_GhostStepsPerSecond };
+        const std::int64_t needed{ static_cast<std::int64_t>(std::ceil(place - 1e-6)) };
+        const auto step{ [&](std::int64_t index, double dt)
+        {
+            const double at{ static_cast<double>(index) / k_GhostStepsPerSecond };
+            const std::optional<double> seconds{ GhostSecondsAt(*input.Runs, *m_FollowRun, start + at, isRealTime) };
+            const std::optional<FollowSubject> agent{ seconds ? SubjectAt(*track, *seconds) : std::nullopt };
+            m_WallRequest.reset();
+            if (agent) this->StepFollow(shot, *agent, input, at, dt);
+        } };
+
+        const bool isFar{ m_GhostStep && (place < static_cast<double>(*m_GhostStep - 1) - 1e-6 || needed - *m_GhostStep > k_MaxGhostSteps) };
+        const bool isRestart{ !m_GhostStep || isFar || m_IsGhostStepRealTime != isRealTime };
+        if (!isRestart && needed - *m_GhostStep > k_GhostScrubSteps)
+        {
+            m_IsGhostWalled = false;
+            m_GhostSince = input.Now;
+            m_FollowKeptDistance.reset();
+        }
+        const bool wasShown{ !isRestart && m_IsGhostWalled };
+        if (isRestart)
+        {
+            // note: The last view stays on screen until the new one has the answer of its walls.
+            const std::optional<FollowView> shown{ m_FollowView };
+            this->ResetFollow();
+            m_FollowView = shown;
+            m_IsGhostWalled = false;
+            m_GhostSince = input.Now;
+            m_IsGhostStepRealTime = isRealTime;
+            m_GhostStep = needed <= k_MaxGhostSteps ? 0 : needed;
+            step(*m_GhostStep, 0.0);
+            m_GhostViewBefore = this->ViewOfPose();
+        }
+        else if (*m_GhostStep >= needed && !m_IsGhostWalled)
+        {
+            // The clock stands still and the answer of the walls may have come.
+            step(*m_GhostStep, 0.0);
+        }
+
+        while (*m_GhostStep < needed)
+        {
+            m_GhostViewBefore = this->ViewOfPose();
+            ++*m_GhostStep;
+            step(*m_GhostStep, 1.0 / k_GhostStepsPerSecond);
+        }
+        if (m_WallRequest) m_WallRequest->Stamp = input.Now;
+        if (!m_FollowAim || !m_IsGhostWalled) return;
+
+        const FollowView view{ this->ViewOfPose() };
+        if (!wasShown) m_GhostViewBefore = view;
+
+        // note: A jump of the ghost is a cut and not a flight.
+        const float fraction{ static_cast<float>(std::clamp(place - static_cast<double>(*m_GhostStep - 1), 0.0, 1.0)) };
+        const bool isCut{ VecMath::Distance(m_GhostViewBefore.Look, view.Look) > k_FollowSnapDistance };
+        const auto blend{ [fraction, isCut](const Vec3& from, const Vec3& to)
+        {
+            return isCut ? (fraction < 1.0f ? from : to) : VecMath::Add(from, VecMath::Scale(VecMath::Subtract(to, from), fraction));
+        } };
+        m_FollowView = FollowView{ .Eye = blend(m_GhostViewBefore.Eye, view.Eye), .Look = blend(m_GhostViewBefore.Look, view.Look),
+            .Forward = VecMath::Normalize(blend(m_GhostViewBefore.Forward, view.Forward), view.Forward) };
+    }
+
+    auto DirectorService::StepFollow(const Shot& shot, const FollowSubject& agent, const DirectorInput& input, double elapsed, double dt) -> void
+    {
 
         // note: The subjects are roles resolved every frame (DA0419), never handles of objects, so they survive the engine recreating a flag. A role that is not
         // there this frame (no objectives, a team with no side, a flag being recreated) leaves the camera still, like an agent that is dead. A second subject that
         // is not there leaves the shot of the first one alone.
-        const std::optional<FollowSubject> primary{ FollowRoleSubject(*agent, shot.FollowSubjectRole) };
+        const std::optional<FollowSubject> primary{ FollowRoleSubject(agent, shot.FollowSubjectRole) };
         if (!primary) return;
 
+        const bool isGhost{ m_FollowKey.Source == SubjectSource::Ghost };
         const FollowSubject* const subject{ &*primary };
-        const std::optional<FollowSubject> secondSubject{ shot.FollowSecond ? FollowRoleSubject(*agent, *shot.FollowSecond) : std::nullopt };
+        const std::optional<FollowSubject> secondSubject{ shot.FollowSecond ? FollowRoleSubject(agent, *shot.FollowSecond) : std::nullopt };
 
         // note: The forward of the frame of the shot (DA0419): the last one that had a heading when this frame has none (a vertical aim, a standing agent), at the
         // start the one of the aim and then +X.
-        const double dt{ m_FollowTime ? duration<double>(input.Now - *m_FollowTime).count() : 0.0 };
-
         const std::optional<Vec3> frameForward{ shot.FollowFrameKind == FollowFrame::Motion ? MotionHeading(m_MotionState, subject->Velocity, dt)
             : FollowForwardOf(shot.FollowFrameKind, *subject) };
         if (frameForward) m_FollowHorizontal = frameForward;
@@ -975,7 +1167,6 @@ namespace DevTools::Viewer::Director::System
         m_FrameYaw = yaw;
         m_FollowForward = Vec3{ std::cos(yaw), std::sin(yaw), 0.0f };
 
-        const double elapsed{ (std::max)(0.0, this->ElapsedOf(shot, input)) };
         const FollowAim desired{ FollowPose(shot, *subject, m_FollowForward, elapsed,
             secondSubject ? std::optional<Vec3>{ secondSubject->Eye } : std::nullopt) };
 
@@ -1003,7 +1194,20 @@ namespace DevTools::Viewer::Director::System
 
             // note: The first frame of a shot does not show the wanted pose without an answer for the wall (it would be a frame behind it, the cut between
             // shots): the camera stays where it was, the ray goes out, and the shot starts with the answer, already cut.
-            if (!m_FollowAim && !PickWallResult(input.Wall, m_FollowKey, m_WallRequest->Direction, wantedLength, input.Now)) return;
+            const std::optional<WallResult> answer{ PickWallResult(input.Wall, m_FollowKey, m_WallRequest->Direction, wantedLength, input.Now) };
+            if (!isGhost && !m_FollowAim && !answer) return;
+
+            // note: The steps of a ghost go on without it, so the camera does not depend on when the answer comes.
+            if (isGhost && !m_IsGhostWalled && answer && answer->Stamp >= m_GhostSince) m_IsGhostWalled = true;
+        }
+        else if (isGhost)
+        {
+            m_IsGhostWalled = true;
+        }
+        if (isGhost && !m_IsGhostWalled)
+        {
+            m_FollowAim = smoothed;
+            return;
         }
 
         const Vec3 offset{ VecMath::Subtract(smoothed.Eye, subject->Eye) };
