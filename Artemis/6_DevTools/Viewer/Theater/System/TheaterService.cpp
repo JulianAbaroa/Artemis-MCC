@@ -423,7 +423,7 @@ namespace DevTools::Viewer::Theater::System
         this->ShowGhosts(controls.IsShowGhosts);
 
         const std::lock_guard<std::mutex> lock{ m_FrameMutex };
-        m_PlayerClock = TheaterShownClock{ .Load = m_Loads, .Seconds = m_Clock.Seconds, .Length = length, .HoldSerial = m_HoldSerial,
+        m_PlayerClock = TheaterShownClock{ .Load = m_Loads, .Seconds = m_Clock.Seconds, .Length = length, .IsLoop = controls.IsLoop, .HoldSerial = m_HoldSerial,
             .IsWaitingForPoses = m_IsWaitingForPoses };
         m_IsGhostClock = controls.IsShowGhosts;
         // A frame of the game that came meanwhile goes first: it says whether the game still ticks.

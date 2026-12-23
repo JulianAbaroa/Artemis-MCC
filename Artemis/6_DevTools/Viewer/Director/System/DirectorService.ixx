@@ -130,6 +130,13 @@ export namespace DevTools::Viewer::Director::System
         std::chrono::steady_clock::time_point m_StillUntil{};
         bool m_IsRetake{ false };
         std::uint32_t m_RetakeId{ 0 };
+        // Where a retake of a shot without a mark starts: where the shot started, when it is the one that was playing. None: where the clock is.
+        std::optional<double> m_RetakeStart{};
+        // The place in the playlist before the retake, for a shot the playlist does not have.
+        std::optional<std::size_t> m_ReturnIndex{};
+        // The seconds of the theater at this frame and at the one before, which tell when its loop went back to 0.
+        double m_TheaterSeconds{ 0.0 };
+        double m_LastTheaterSeconds{ 0.0 };
         std::chrono::steady_clock::time_point m_RetryAt{};
 
         // Follow: the last pose of the camera (after the spring and the walls), the last forward of the frame that had a heading and when the pose was last
@@ -183,13 +190,17 @@ export namespace DevTools::Viewer::Director::System
         // Starts the cue of the shot that begins, or none when it needs none.
         auto StartCue(const Shot& shot, const DirectorInput& input) -> void;
 
+        // return: Where the shot that plays started, in seconds of the theater.
+        auto StartOfShot(const DirectorInput& input) const -> double;
+
         // Moves the clock to the start of the cue again.
         auto JumpToStart() -> void;
 
         // Moves the cue on: the clock arrived, the still second passed.
         auto StepCue(const DirectorInput& input) -> void;
 
-        // return: Whether the clock of the theater has no more for a shot that ends by seconds: its end is the end of the runs, or of the retake.
+        // return: Whether the clock of the theater has no more for a shot that ends by seconds: its end is the end of the runs, or of the retake. A shot with no cue
+        // that starts at the end of the runs, where the clock stays, lasts its seconds in real time, so a sequence never stops there.
         auto IsClockOver(const Shot& shot, const DirectorInput& input) const -> bool;
 
         // return: What the cue asks of the clock of the theater, none without a cue or without runs.

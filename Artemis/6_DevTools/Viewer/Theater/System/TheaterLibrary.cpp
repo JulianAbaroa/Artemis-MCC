@@ -364,6 +364,7 @@ namespace DevTools::Viewer::Theater::System
         held.IsLoop = false;
         if (hold.IsRealTime) held.IsRealTime = *hold.IsRealTime;
         if (hold.Updates) held.Updates = *hold.Updates;
+        if (hold.IsUnpaused) held.IsPaused = false;
         if (hold.Speed)
         {
             held.IsPaused = !(*hold.Speed > 0.0f);

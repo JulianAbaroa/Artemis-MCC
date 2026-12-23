@@ -199,7 +199,8 @@ export namespace DevTools::Viewer
 
                 // The scene point does not run for an inactive Viewer, so the reset (override, flying state, scene, poses, observed player) is made
                 // here. It is idempotent and on the same thread as the scene point.
-                if (!isActive) m_SceneService.Deactivate();
+                // note: Asked again: a key (F8) may have turned the Viewer on since, and the reset would drop the retake it asked for.
+                if (!isActive && !m_SceneService.IsActive()) m_SceneService.Deactivate();
 
                 // note: No check of the hook of the opaque color pass here: FirstPersonDetour logs its own ERROR when it cannot install it, and
                 // the Viewer can be active before the game module loads (the director, VW.16), when the hook does not exist yet.

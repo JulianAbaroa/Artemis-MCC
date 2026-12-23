@@ -144,7 +144,7 @@ namespace DevTools::Workbench::Director::System
             this->DrawAddButtons(file);
             this->DrawSequences(file, status);
             this->DrawLibrary(file, status);
-            this->DrawImport();
+            this->DrawImport(file);
         }
 
         ImGui::EndChild();
@@ -163,7 +163,7 @@ namespace DevTools::Workbench::Director::System
         ImGui::SameLine();
         if (ImGui::Button("Retake (F8)")) this->Retake(0);
         StatusGuiService::ShowTooltip("Plays the shot that plays, or the last one, again: the camera in its place, the clock of the theater at the start of the shot "
-            "(its mark, else where the clock is), the poses there, one second still, and it runs. It stays at the last frame until F8 again, an arrow (goes on with "
+            "(its mark, else where it started if it is playing, else where the clock is), the poses there, one second still, and it runs. It stays at the last frame until F8 again, an arrow (goes on with "
             "the sequence) or F7. Meanwhile the pause, the speed, the loop and the real time of the theater are the director's, and then yours again. With no "
             "runs loaded it does the same in real time. Turns the Viewer on.");
         ImGui::SameLine();
@@ -541,7 +541,7 @@ namespace DevTools::Workbench::Director::System
         this->DrawMark(shot);
     }
 
-    auto DirectorUIService::DrawImport() -> void
+    auto DirectorUIService::DrawImport(const DirectorFile& file) -> void
     {
         if (!ImGui::TreeNode("Import from map")) return;
 
@@ -582,9 +582,21 @@ namespace DevTools::Workbench::Director::System
             std::vector<std::uint32_t> ids{};
             std::string chosen{};
 
+            // What is here with the same name is replaced, so it is said before the click.
+            const ImVec4 replaceColor{ 1.0f, 0.6f, 0.0f, 1.0f };
+            const auto isHere{ [&file](const Shot& shot)
+            {
+                return std::ranges::any_of(file.Shots, [&shot](const Shot& own) { return own.Kind == shot.Kind && own.Name == shot.Name; });
+            } };
+
             if (ImGui::SmallButton("All shots"))
             {
                 for (const Shot& shot : m_ImportFile.Shots) ids.push_back(shot.Id);
+            }
+            if (const auto replaced{ std::ranges::count_if(m_ImportFile.Shots, isHere) }; replaced != 0)
+            {
+                ImGui::SameLine();
+                ImGui::TextColored(replaceColor, "%d of %zu replace the ones of this map with the same name", static_cast<int>(replaced), m_ImportFile.Shots.size());
             }
 
             for (std::size_t i{ 0 }; i < m_ImportFile.Sequences.size(); ++i)
@@ -594,6 +606,11 @@ namespace DevTools::Workbench::Director::System
                 if (ImGui::SmallButton("Import##sequence")) chosen = sequence.Name;
                 ImGui::SameLine();
                 ImGui::Text("sequence %s (%zu shots)", sequence.Name.c_str(), sequence.ShotIds.size());
+                if (FindSequence(file, sequence.Name))
+                {
+                    ImGui::SameLine();
+                    ImGui::TextColored(replaceColor, "replaces the one here");
+                }
                 ImGui::PopID();
             }
 
@@ -603,6 +620,11 @@ namespace DevTools::Workbench::Director::System
                 if (ImGui::SmallButton("Import##shot")) ids.push_back(shot.Id);
                 ImGui::SameLine();
                 ImGui::Text("%s %s", std::string{ ShotKindName(shot.Kind) }.c_str(), shot.Name.c_str());
+                if (isHere(shot))
+                {
+                    ImGui::SameLine();
+                    ImGui::TextColored(replaceColor, "replaces the one here");
+                }
                 ImGui::PopID();
             }
 
@@ -610,6 +632,19 @@ namespace DevTools::Workbench::Director::System
         }
 
         if (!m_ImportMessage.empty()) ImGui::TextDisabled("%s", m_ImportMessage.c_str());
+        if (m_BeforeImport && m_DirectorStore.GetRevision() == m_ImportRevision && m_DirectorStore.GetLoadSerial() == m_ImportLoadSerial)
+        {
+            if (ImGui::SmallButton("Undo import"))
+            {
+                m_DirectorStore.Edit([this](DirectorFile& edited) {
+                    edited = std::move(*m_BeforeImport);
+                    return true;
+                });
+                m_BeforeImport.reset();
+                m_ImportMessage = "import undone";
+            }
+            StatusGuiService::ShowTooltip("Puts the shots and the sequences of this map as they were before the last import. Until the next change of them.");
+        }
         ImGui::TreePop();
     }
 
@@ -629,10 +664,20 @@ namespace DevTools::Workbench::Director::System
         for (std::size_t i{ 0 }; i < m_ImportFile.Shots.size(); ++i) newIds.push_back(m_DirectorStore.AllocateShotId());
 
         ImportCount count{};
-        m_DirectorStore.Edit([&](DirectorFile& edited) {
+        const bool isChanged{ m_DirectorStore.Edit([&](DirectorFile& edited) {
+            DirectorFile before{ edited };
             count = sequence.empty() ? ImportShots(edited, m_ImportFile, ids, newIds) : ImportSequence(edited, m_ImportFile, sequence, newIds);
-            return count.Added + count.Updated > 0;
-        });
+            // A sequence with no shots changes the file too.
+            if (count.Added + count.Updated == 0 && (sequence.empty() || !FindSequence(m_ImportFile, sequence))) return false;
+
+            m_BeforeImport = std::move(before);
+            return true;
+        }) };
+        if (isChanged)
+        {
+            m_ImportRevision = m_DirectorStore.GetRevision();
+            m_ImportLoadSerial = m_DirectorStore.GetLoadSerial();
+        }
         m_ImportMessage = std::format("from {}: {} added, {} updated", m_ImportKey, count.Added, count.Updated);
     }
 

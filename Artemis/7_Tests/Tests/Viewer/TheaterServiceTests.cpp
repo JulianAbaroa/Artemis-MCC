@@ -10,6 +10,9 @@ import Blam.Layout.Pose.Type;
 import Blam.Layout.Pose.System;
 import Blam.Runtime.Theater.Type;
 import Blam.Runtime.Theater.System;
+import DevTools.Viewer.Director.Type;
+import DevTools.Viewer.Director.State;
+import DevTools.Viewer.Director.System;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Theater.State;
 import DevTools.Viewer.Theater.System;
@@ -37,6 +40,16 @@ namespace
     using Blam::Runtime::Theater::Type::Run::RunPose;
     using Tests::Support::TheaterOracle::RunRecording;
     using Tests::Support::TheaterOracle::RunShare;
+    using DevTools::Viewer::Director::State::DirectorStore;
+    using DevTools::Viewer::Director::System::DirectorService;
+    using DevTools::Viewer::Director::System::OrbitPose;
+    using DevTools::Viewer::Director::Type::CuePhase;
+    using DevTools::Viewer::Director::Type::DirectorFile;
+    using DevTools::Viewer::Director::Type::DirectorFrame;
+    using DevTools::Viewer::Director::Type::DirectorInput;
+    using DevTools::Viewer::Director::Type::Shot;
+    using DevTools::Viewer::Director::Type::ShotEndKind;
+    using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Theater::State::TheaterStore;
     using DevTools::Viewer::Theater::State::TheaterWindowStore;
     using DevTools::Viewer::Theater::System::TheaterService;
@@ -560,6 +573,54 @@ TEST(TheaterServiceTests, TheDirectorHoldsTheClockAndTheSwitchesOfThePanelStayAs
     EXPECT_EQ(stage.m_Service.GetShownClock().Seconds, 4.2);
 }
 
+TEST(TheaterServiceTests, TheCameraOfARetakeIsTheOneOfTheGhostsOnScreenInEveryTake)
+{
+    Stage stage{};
+    stage.Set(TheaterControls{ .IsPaused = true, .IsRealTime = false });
+    stage.Load();
+    ASSERT_TRUE(stage.Until([&]() { return ShownSeconds(stage) >= 0.0; }));
+
+    // A shot with a mark, at half speed: a second of the theater. The scene point goes before Present, and what it sets is seen with the ghosts of that Present.
+    Shot shot{};
+    shot.Id = 1;
+    shot.Kind = ShotKind::Orbit;
+    shot.Name = "orbit";
+    shot.Radius = 5.0f;
+    shot.DegreesPerSecond = 90.0f;
+    shot.End = { .Kind = ShotEndKind::Seconds, .Value = 1.0f };
+    shot.Mark.StartSeconds = 3.0;
+    shot.Mark.Speed = 0.5f;
+    shot.Mark.IsRealTime = false;
+    DirectorFile file{};
+    file.Shots.push_back(shot);
+    DirectorStore store{};
+    DirectorService director{ store, stage.m_Log };
+    store.SetFile(file);
+
+    for (int take{ 0 }; take < 2; ++take)
+    {
+        store.RequestRetake(0);
+        std::size_t compared{ 0 };
+        const bool isDone{ stage.Until([&]()
+            {
+                const DirectorFrame frame{ director.Update(DirectorInput{ .Now = std::chrono::steady_clock::now(), .Theater = stage.m_Service.GetShownClock() }) };
+                stage.m_Store.SetHold(frame.Hold);
+                const CuePhase cue{ store.GetStatus().Cue };
+                stage.Frame();
+                if (cue != CuePhase::Running && cue != CuePhase::Done) return false;
+
+                const auto expected{ OrbitPose(shot, ShownSeconds(stage) - 3.0) };
+                EXPECT_EQ(frame.Eye.X, expected.Eye.X) << ShownSeconds(stage);
+                EXPECT_EQ(frame.Eye.Y, expected.Eye.Y) << ShownSeconds(stage);
+                ++compared;
+                return cue == CuePhase::Done;
+            }) };
+        ASSERT_TRUE(isDone);
+        EXPECT_GT(compared, 50u);
+        EXPECT_EQ(ShownSeconds(stage), 4.0);
+    }
+}
+
 TEST(TheaterServiceTests, OnlyTheRunsOfTheUpdatesAskedAreShownWithNoNewLoad)
 {
     // Run i of the training is of the update i + 1.
@@ -612,6 +673,8 @@ TEST(TheaterServiceTests, AHoldGoesOverTheSwitchesItSays)
 
     EXPECT_TRUE(Player::ApplyHold(TheaterHold{ .Speed = 0.5f, .IsStill = true }, panel).IsPaused);
     EXPECT_TRUE(Player::ApplyHold(TheaterHold{ .Speed = 0.0f }, TheaterControls{}).IsPaused);
+    EXPECT_FALSE(Player::ApplyHold(TheaterHold{ .IsUnpaused = true }, panel).IsPaused);
+    EXPECT_TRUE(Player::ApplyHold(TheaterHold{ .IsUnpaused = true, .IsStill = true }, panel).IsPaused);
 }
 
 TEST(TheaterServiceTests, TheCopiesAreMadeAgainWhileTheClockIsPaused)

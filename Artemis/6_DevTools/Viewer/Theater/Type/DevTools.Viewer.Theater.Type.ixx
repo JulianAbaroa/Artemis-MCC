@@ -263,6 +263,8 @@ export namespace DevTools::Viewer::Theater::Type
         std::optional<bool> IsRealTime{};
         // The updates shown. None leaves the ones of the panel.
         std::optional<UpdateRange> Updates{};
+        // The runs play even when the panel has them paused. Speed says so by itself.
+        bool IsUnpaused{ false };
         // The clock stays where it is, whatever the speed.
         bool IsStill{ false };
 
@@ -278,6 +280,8 @@ export namespace DevTools::Viewer::Theater::Type
         // The seconds of the ghosts the next frame of the game shows: the next ones made, else the ones shown now. With the ghosts hidden, the clock of the player.
         double Seconds{ 0.0 };
         double Length{ 0.0 };
+        // At the end the clock goes back to 0.
+        bool IsLoop{ false };
         // The last TheaterHold::Serial the clock was moved for, and whether the poses of the place it went to are not all in memory yet.
         std::uint64_t HoldSerial{ 0 };
         bool IsWaitingForPoses{ false };

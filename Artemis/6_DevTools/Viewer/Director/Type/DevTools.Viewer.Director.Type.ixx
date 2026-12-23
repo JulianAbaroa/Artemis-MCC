@@ -78,6 +78,9 @@ export namespace DevTools::Viewer::Director::Type
     // the game at the fastest speed is less). Farther it was a scrub, and the next shot starts where the clock is.
     inline constexpr double k_MaxCarrySeconds{ 0.5 };
 
+    // The clock of the theater that goes from this close to its end to this close to 0 in a frame did its loop.
+    inline constexpr double k_LoopMarginSeconds{ 1.0 };
+
     // Real seconds a shot with a mark, or a retake, stays still at its start before it runs, so the video has where to be cut.
     inline constexpr double k_CueStillSeconds{ 1.0 };
 

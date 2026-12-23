@@ -295,6 +295,7 @@ namespace
         double Speed{ 1.0 };
         bool IsPaused{ false };
         double Length{ 1000.0 };
+        bool IsLoop{ false };
         std::uint64_t Load{ 1 };
         std::uint64_t Serial{ 0 };
         // The frames the poses of a jump take to come.
@@ -307,7 +308,7 @@ namespace
             Now += seconds;
             if (Waiting > 0) --Waiting;
 
-            bool isPaused{ IsPaused };
+            bool isPaused{ IsPaused && !(Hold && Hold->IsUnpaused) };
             double speed{ Speed };
             if (Hold && Load != 0)
             {
@@ -324,11 +325,13 @@ namespace
                 }
                 isPaused = isPaused || Hold->IsStill;
             }
-            if (!isPaused && Waiting == 0) Clock = (std::min)(Clock + seconds * speed, Length);
+            const bool isLoop{ IsLoop && !Hold };
+            if (!isPaused && Waiting == 0) Clock += seconds * speed;
+            if (Clock > Length) Clock = isLoop ? 0.0 : Length;
             if (Hold && Hold->StopSeconds) Clock = (std::min)(Clock, *Hold->StopSeconds);
 
             DirectorInput input{ Input(Now, Roster) };
-            if (Load != 0) input.Theater = TheaterShownClock{ .Load = Load, .Seconds = Clock, .Length = Length, .HoldSerial = Serial, .IsWaitingForPoses = Waiting > 0 };
+            if (Load != 0) input.Theater = TheaterShownClock{ .Load = Load, .Seconds = Clock, .Length = Length, .IsLoop = isLoop, .HoldSerial = Serial, .IsWaitingForPoses = Waiting > 0 };
 
             const DirectorFrame frame{ Director.Service.Update(input) };
             Hold = frame.Hold;
@@ -1807,6 +1810,102 @@ TEST(DirectorTests, ARetakeWithoutRunsIsInRealTimeAndWithoutAMarkStartsWhereTheC
     ASSERT_TRUE(stand.Hold);
     EXPECT_FALSE(stand.Hold->Speed);
     EXPECT_EQ(stand.Clock, 77.0);
+}
+
+TEST(DirectorTests, ARetakeWithoutAMarkRepeatsFromWhereTheShotStartedAndOverThePause)
+{
+    Stand stand{};
+    stand.Clock = 20.0;
+    stand.Director.Store.SetFile(FileOf({ FixedShot("a", Seconds(10.0f), Vec3{ 1.0f, 0.0f, 0.0f }) }));
+    Play(stand.Director.Store);
+    for (int i{ 0 }; i < 51; ++i) stand.Frame(0.1);
+    const double start{ stand.Clock - stand.Director.Store.GetStatus().ElapsedSeconds };
+    stand.IsPaused = true;
+
+    // From the middle of the shot, and then from its end, twice.
+    for (int take{ 0 }; take < 3; ++take)
+    {
+        stand.Director.Store.RequestRetake(0);
+        stand.Until(CuePhase::Running);
+        EXPECT_NEAR(stand.Clock, start, 1e-6) << take;
+        stand.Until(CuePhase::Done);
+        EXPECT_NEAR(stand.Clock, start + 10.0, 1e-6) << take;
+    }
+
+    // Stopped, it starts where the user leaves the clock.
+    Play(stand.Director.Store);
+    stand.Frame(0.1);
+    stand.Clock = 70.0;
+    stand.Director.Store.RequestRetake(0);
+    stand.Until(CuePhase::Running);
+    EXPECT_NEAR(stand.Clock, 70.0, 1e-9);
+}
+
+TEST(DirectorTests, ASequenceWithoutMarksGoesOnAtTheEndOfTheRunsAndOverTheirLoop)
+{
+    const DirectorFile file{ FileOf({ FixedShot("a", Seconds(10.0f), Vec3{ 1.0f, 0.0f, 0.0f }), FixedShot("b", Seconds(10.0f), Vec3{ 2.0f, 0.0f, 0.0f }),
+        FixedShot("c", Seconds(10.0f), Vec3{ 3.0f, 0.0f, 0.0f }) }) };
+
+    // No loop, 25 s of runs: the third ends with them, and the next ones last their seconds over the last frame, one after another.
+    Stand stand{};
+    stand.Length = 25.0;
+    stand.Director.Store.SetFile(file);
+    Play(stand.Director.Store);
+    std::vector<std::pair<double, float>> cuts{};
+    float shown{ 0.0f };
+    while (stand.Now < 50.0)
+    {
+        const float eye{ stand.Frame(1.0 / 60.0).Eye.X };
+        if (eye != shown) cuts.emplace_back(stand.Now, eye);
+        shown = eye;
+    }
+    ASSERT_EQ(cuts.size(), 6u);
+    const std::array<double, 6> times{ 0.0, 10.0, 20.0, 25.0, 35.0, 45.0 };
+    for (std::size_t i{ 0 }; i < 6; ++i)
+    {
+        EXPECT_NEAR(cuts[i].first, times[i], 0.1);
+        EXPECT_FLOAT_EQ(cuts[i].second, static_cast<float>(i % 3) + 1.0f);
+    }
+
+    // With the loop each lasts its ten seconds, also longer than the runs.
+    Stand loop{};
+    loop.Length = 7.0;
+    loop.IsLoop = true;
+    loop.Director.Store.SetFile(file);
+    Play(loop.Director.Store);
+    EXPECT_FLOAT_EQ(loop.Frame(0.0).Eye.X, 1.0f);
+    while (loop.Now < 9.8) EXPECT_FLOAT_EQ(loop.Frame(1.0 / 60.0).Eye.X, 1.0f);
+    while (loop.Now < 10.2) loop.Frame(1.0 / 60.0);
+    EXPECT_FLOAT_EQ(loop.Frame(1.0 / 60.0).Eye.X, 2.0f);
+
+    // The second one started at 3 and has gone over the loop: its retake goes back there.
+    while (loop.Now < 16.0) loop.Frame(1.0 / 60.0);
+    EXPECT_FLOAT_EQ(loop.Frame(1.0 / 60.0).Eye.X, 2.0f);
+    loop.Director.Store.RequestRetake(0);
+    loop.Until(CuePhase::Running);
+    EXPECT_NEAR(loop.Clock, 3.0, 0.05);
+}
+
+TEST(DirectorTests, AnArrowAfterARetakeOutOfTheSequenceGoesOnFromWhereItWas)
+{
+    Stand stand{};
+    DirectorFile file{ FileOf({ FixedShot("a", Seconds(9.0f), Vec3{ 1.0f, 0.0f, 0.0f }), FixedShot("b", Seconds(9.0f), Vec3{ 2.0f, 0.0f, 0.0f }),
+        FixedShot("c", Seconds(9.0f), Vec3{ 3.0f, 0.0f, 0.0f }), FixedShot("d", Seconds(9.0f), Vec3{ 4.0f, 0.0f, 0.0f }), FixedShot("off", Seconds(2.0f), Vec3{ 5.0f, 0.0f, 0.0f }) }) };
+    file.Shots[4].IsEnabled = false;
+    stand.Director.Store.SetFile(file);
+    Play(stand.Director.Store);
+    stand.Frame(0.01);
+    stand.Director.Store.RequestStep(2);
+    EXPECT_FLOAT_EQ(stand.Frame(0.01).Eye.X, 3.0f);
+
+    // Twice, so the second one does not take the first for the place.
+    for (int take{ 0 }; take < 2; ++take)
+    {
+        stand.Director.Store.RequestRetake(5);
+        EXPECT_FLOAT_EQ(stand.Until(CuePhase::Done).Eye.X, 5.0f);
+    }
+    stand.Director.Store.RequestStep(1);
+    EXPECT_FLOAT_EQ(stand.Frame(0.01).Eye.X, 4.0f);
 }
 
 TEST(DirectorTests, ARetakePlaysAnyShotOfTheLibraryAndAStepGoesBackToTheSequence)
