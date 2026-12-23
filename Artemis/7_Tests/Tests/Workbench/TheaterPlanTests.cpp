@@ -30,6 +30,7 @@ namespace
     using Common::Engine::Type::k_NoHandle;
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
     using DevTools::Workbench::Theater::Type::k_RunningMatchConfig;
+    using DevTools::Workbench::Theater::Type::k_StartWaitSeconds;
 
     // return: The facts of a Play on the map of the training, with the runs asked for and nothing else done yet.
     auto OnMap() -> TheaterFacts
@@ -121,6 +122,37 @@ TEST(TheaterPlanTests, TheMatchIsLaunchedFromTheLobby)
 
     facts.IsLaunchPending = true;
     EXPECT_EQ(DecideTheater(facts), (TheaterDecision{ .Step = TheaterStep::Launching }));
+}
+
+TEST(TheaterPlanTests, TheLobbyThatCountsDownIsNotLaunchedAgain)
+{
+    // START was pressed: MCC took the launch, and the lobby is still open until the match loads.
+    TheaterFacts facts{ OffMap() };
+    facts.IsMatchRunning = false;
+    facts.IsLobbyOpen = true;
+    facts.LaunchTries = 1;
+    facts.SecondsSinceStart = 0.0;
+    EXPECT_EQ(DecideTheater(facts), (TheaterDecision{ .Step = TheaterStep::Launching }));
+
+    facts.SecondsSinceStart = k_StartWaitSeconds - 0.1;
+    EXPECT_EQ(DecideTheater(facts), (TheaterDecision{ .Step = TheaterStep::Launching }));
+
+    // The last try has the same time before it fails.
+    facts.LaunchTries = k_MaxLaunchTries;
+    EXPECT_EQ(DecideTheater(facts), (TheaterDecision{ .Step = TheaterStep::Launching }));
+}
+
+TEST(TheaterPlanTests, AStartMccRefusedIsTriedAgainAndThenFails)
+{
+    TheaterFacts facts{ OffMap() };
+    facts.IsMatchRunning = false;
+    facts.IsLobbyOpen = true;
+    facts.LaunchTries = 1;
+    facts.SecondsSinceStart = k_StartWaitSeconds;
+    EXPECT_EQ(DecideTheater(facts), (TheaterDecision{ .Action = TheaterAction::Launch, .Step = TheaterStep::Launching }));
+
+    facts.LaunchTries = k_MaxLaunchTries;
+    EXPECT_EQ(DecideTheater(facts), (TheaterDecision{ .Step = TheaterStep::Failed, .Failure = TheaterFailure::Launch }));
 }
 
 TEST(TheaterPlanTests, ALaunchThatNeverStartsFails)

@@ -20,6 +20,8 @@ import std;
 
 namespace
 {
+    using std::chrono::duration;
+    using std::chrono::steady_clock;
     using Engine::Base::MatchSetup::Type::MatchSetup;
     using Engine::Base::MatchSetup::Type::MatchSetupOrigin;
     using Engine::Base::MatchSetup::Type::Roster;
@@ -136,6 +138,9 @@ namespace DevTools::Workbench::Theater::System
         if (!play.IsRequested) return;
 
         const std::string config{ play.Config };
+        const auto now{ steady_clock::now() };
+        const bool isLaunchPending{ m_MatchConfigStore.IsLaunchRequested() };
+        if (isLaunchPending) play.LastLaunchPending = now;
 
         const TheaterFacts facts{
             .IsPlayRequested = true,
@@ -143,9 +148,10 @@ namespace DevTools::Workbench::Theater::System
             .IsMatchRunning = isMatchRunning,
             .IsMatchOnMap = isMatchRunning && (config.empty() || m_MatchConfigStore.GetStartConfigName() == config),
             .IsLobbyOpen = m_MatchCycleStore.IsLobbyOpen(),
-            .IsLaunchPending = m_MatchConfigStore.IsLaunchRequested(),
+            .IsLaunchPending = isLaunchPending,
             .IsLeaveAsked = play.IsLeaveAsked,
             .LaunchTries = play.LaunchTries,
+            .SecondsSinceStart = play.LaunchRequest ? std::optional{ duration<double>(now - play.LastLaunchPending).count() } : std::nullopt,
             .Runs = m_TheaterStore.GetStatus().State,
             .IsRunsAsked = play.IsRunsAsked,
             .IsDrawingGhosts = m_EntryInjectionStore.IsDrawingGhosts(),
@@ -166,6 +172,8 @@ namespace DevTools::Workbench::Theater::System
             if (!this->Launch(play, config)) play.Decision = TheaterDecision{ .Step = TheaterStep::Failed, .Failure = TheaterFailure::Launch };
             break;
         case TheaterAction::LoadRuns:
+            // note: The match of the Play runs, so a second launch still waiting would start another one when it ends.
+            this->WithdrawLaunch(play);
             this->LoadRuns();
             play.IsRunsAsked = true;
             play.MatchStart = engineStarts;
@@ -668,8 +676,14 @@ namespace DevTools::Workbench::Theater::System
     {
         m_TheaterStore.RequestUnload();
         m_EntryInjectionStore.SetDrawingGhosts(false);
+        this->WithdrawLaunch(m_TheaterUIStore.GetPlay());
         m_TheaterUIStore.SetPlay(TheaterPlay{});
         m_TheaterUIStore.SetHandledStart(handledStart);
+    }
+
+    auto TheaterUIService::WithdrawLaunch(const TheaterPlay& play) -> void
+    {
+        if (play.LaunchRequest) m_MatchConfigService.CancelLaunch(*play.LaunchRequest);
     }
 
     auto TheaterUIService::UpdateBotHide(const TheaterPlay& play) -> void
@@ -710,6 +724,7 @@ namespace DevTools::Workbench::Theater::System
         }
 
         play.LaunchTries = 0;
+        play.LaunchRequest.reset();
         play.IsLeaveAsked = false;
         play.Decision = TheaterDecision{};
         m_TheaterUIStore.SetPlay(play);
@@ -729,7 +744,8 @@ namespace DevTools::Workbench::Theater::System
 
         // note: The setup stays active for the next starts, as one asked from the Simulation tab does.
         m_MatchSetupService.Request(MatchSetup{ .Bots = Roster{ .Auto = k_TheaterBots } }, MatchSetupOrigin::Ui);
-        m_MatchConfigService.RequestLaunch();
+        play.LaunchRequest = m_MatchConfigService.RequestLaunch();
+        play.LastLaunchPending = *play.LaunchRequest;
         play.IsBotLaunched = true;
         m_Log.Message("[TheaterUIService] INFO: Launching {} with {} bot.", config, k_TheaterBots);
         return true;

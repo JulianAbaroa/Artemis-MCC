@@ -52,14 +52,20 @@ export namespace Engine::Match::State
         auto SetLastRecorded(std::string file) -> void;
 
         // Whether a launch from the lobby is requested and the lifecycle hook did not take it yet (DA0124).
-        // note: Setting it to true also stamps the request time, from which the hook waits for the lobby.
         auto IsLaunchRequested() const -> bool;
-        auto SetLaunchRequested(bool value) -> void;
+
+        // Requests a launch or drops the request. Requesting one stamps its time, from which the hook waits for the lobby and which names the request.
+        // return: The time of the last request.
+        auto SetLaunchRequested(bool value) -> steady_clock::time_point;
         auto GetLaunchRequestTime() const -> steady_clock::time_point;
 
         // Takes the launch request, so it launches one match only.
         // return: Whether a launch was requested.
         auto TakeLaunchRequest() -> bool;
+
+        // Takes the launch request only if it is the one made at that time (what SetLaunchRequested returned), never a later one of somebody else.
+        // return: Whether it was still there.
+        auto TakeLaunchRequest(steady_clock::time_point requestTime) -> bool;
 
         // What the lifecycle hook did with the last launch request. Empty before the first one.
         auto GetLastLaunch() const -> std::string;

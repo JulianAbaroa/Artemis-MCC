@@ -86,6 +86,8 @@ export namespace DevTools::Workbench::Theater::Type
         bool IsLaunchPending{ false };
         bool IsLeaveAsked{ false };
         std::uint32_t LaunchTries{ 0 };
+        // The seconds since MCC took the last launch of this Play (it pressed START), with no match started since. Empty when it launched nothing.
+        std::optional<double> SecondsSinceStart{};
         DevTools::Viewer::Theater::Type::TheaterLoadState Runs{ DevTools::Viewer::Theater::Type::TheaterLoadState::Empty };
         // The runs of this Play were asked for.
         bool IsRunsAsked{ false };
@@ -110,6 +112,10 @@ export namespace DevTools::Workbench::Theater::Type
         bool IsRequested{ false };
         bool IsLeaveAsked{ false };
         std::uint32_t LaunchTries{ 0 };
+        // The last launch this Play asked for (MatchConfigService::RequestLaunch), so it withdraws only its own. Empty before the first one.
+        std::optional<std::chrono::steady_clock::time_point> LaunchRequest{};
+        // The last frame that launch was still waiting for MCC to take it: START was pressed right after.
+        std::chrono::steady_clock::time_point LastLaunchPending{};
         bool IsRunsAsked{ false };
         // The engine start the runs were asked on (MatchCycleStore::GetEngineStarts), 0 before. The Play ends when that match is destroyed.
         std::uint64_t MatchStart{ 0 };
@@ -165,4 +171,8 @@ export namespace DevTools::Workbench::Theater::Type
 
     // Launches of the match that may fail before the tab gives up.
     inline constexpr std::uint32_t k_MaxLaunchTries{ 2 };
+
+    // How long a launch has to start its match once START is pressed before it counts as refused (START may refuse with a dialog of its own). The lobby
+    // stays open while it counts down, and the match started 9 s after START in the logs.
+    inline constexpr double k_StartWaitSeconds{ 20.0 };
 }

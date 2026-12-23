@@ -260,6 +260,24 @@ TEST_F(MatchConfigTests, ClearAndCancel)
     EXPECT_TRUE(m_Store.GetRecordName().empty());
 }
 
+TEST_F(MatchConfigTests, ALaunchIsWithdrawnOnlyByTheOneThatAskedForIt)
+{
+    const auto own{ m_Service.RequestLaunch() };
+    m_Service.CancelLaunch(own);
+    EXPECT_FALSE(m_Store.IsLaunchRequested());
+
+    // Another one asked after: its launch stays.
+    const auto first{ m_Service.RequestLaunch() };
+    const auto second{ m_Service.RequestLaunch() };
+    EXPECT_NE(first, second);
+    m_Service.CancelLaunch(first);
+    EXPECT_TRUE(m_Store.IsLaunchRequested());
+
+    // MCC took it: there is nothing left to withdraw.
+    EXPECT_TRUE(m_Store.TakeLaunchRequest());
+    EXPECT_FALSE(m_Store.TakeLaunchRequest(second));
+}
+
 TEST_F(MatchConfigTests, ReadMapVariantGivesTheBlockOfTheConfig)
 {
     auto buffer{ MakeBuffer(0x11) };
