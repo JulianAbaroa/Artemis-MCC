@@ -45,12 +45,18 @@
     </ProjectReference>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="Bvh\System\Animation.Bvh.System.cpp" />
+    <ClCompile Include="Bvh\System\Animation.Bvh.System.ixx" />
+    <ClCompile Include="Bvh\Type\Animation.Bvh.Type.ixx" />
     <ClCompile Include="Clip\System\Animation.Clip.System.cpp" />
     <ClCompile Include="Clip\System\Animation.Clip.System.ixx" />
     <ClCompile Include="Clip\Type\Animation.Clip.Type.ixx" />
     <ClCompile Include="Player\System\Animation.Player.System.cpp" />
     <ClCompile Include="Player\System\Animation.Player.System.ixx" />
     <ClCompile Include="Player\Type\Animation.Player.Type.ixx" />
+    <ClCompile Include="Retarget\System\Animation.Retarget.System.cpp" />
+    <ClCompile Include="Retarget\System\Animation.Retarget.System.ixx" />
+    <ClCompile Include="Retarget\Type\Animation.Retarget.Type.ixx" />
     <ClCompile Include="Skeleton\System\Animation.Skeleton.System.cpp" />
     <ClCompile Include="Skeleton\System\Animation.Skeleton.System.ixx" />
     <ClCompile Include="Skeleton\Type\Animation.Skeleton.Type.ixx" />

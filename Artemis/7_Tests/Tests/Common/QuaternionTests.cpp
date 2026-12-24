@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+import Common.Math.Type;
 import Common.Math.System;
 import std;
 
@@ -7,9 +8,16 @@ import std;
 
 namespace
 {
+    using Common::Math::Type::Vec3;
+
+    using Common::Math::System::InverseQuaternion;
+    using Common::Math::System::MultiplyQuaternions;
+    using Common::Math::System::QuaternionAbout;
+    using Common::Math::System::QuaternionBetween;
     using Common::Math::System::QuaternionOfRotation;
     using Common::Math::System::RotationOfQuaternion;
     using Common::Math::System::Slerp;
+    using Common::Math::System::Turn;
 
     using Quaternion = std::array<double, 4>;
 
@@ -112,4 +120,31 @@ TEST(QuaternionTests, SlerpOfTwoCloseRotationsIsUnitAndBetweenThem)
 
     ExpectSameRotation(half, Turn(0.0, 1.0, 0.0, 0.50005));
     EXPECT_NEAR(std::sqrt((half[0] * half[0]) + (half[1] * half[1]) + (half[2] * half[2]) + (half[3] * half[3])), 1.0, k_Near);
+}
+
+TEST(QuaternionTests, AProductTurnsByTheSecondAndThenByTheFirst)
+{
+    const std::array<double, 4> aboutX{ QuaternionAbout(Vec3{ 2, 0, 0 }, std::numbers::pi / 2.0) };
+    const std::array<double, 4> aboutZ{ QuaternionAbout(Vec3{ 0, 0, 1 }, std::numbers::pi / 2.0) };
+    const Vec3 turned{ Turn(MultiplyQuaternions(aboutZ, aboutX), Vec3{ 0, 1, 0 }) };
+    EXPECT_NEAR(turned.X, 0.0f, 1e-6f);
+    EXPECT_NEAR(turned.Y, 0.0f, 1e-6f);
+    EXPECT_NEAR(turned.Z, 1.0f, 1e-6f);
+
+    const Vec3 back{ Turn(MultiplyQuaternions(InverseQuaternion(aboutX), aboutX), Vec3{ 1, 2, 3 }) };
+    EXPECT_NEAR(back.Y, 2.0f, 1e-6f);
+    EXPECT_NEAR(back.Z, 3.0f, 1e-6f);
+}
+
+TEST(QuaternionTests, TheTurnBetweenTwoDirectionsTakesOneToTheOther)
+{
+    for (const auto& [from, to] : { std::pair{ Vec3{ 1, 0, 0 }, Vec3{ 0, 3, 0 } }, std::pair{ Vec3{ 1, 0, 0 }, Vec3{ -1, 0, 0 } }, std::pair{ Vec3{ 0, 0, 1 }, Vec3{ 0, 0, -1 } },
+        std::pair{ Vec3{ 0, 1, 0 }, Vec3{ 0, 1, 0 } } })
+    {
+        const Vec3 turned{ Turn(QuaternionBetween(from, to), from) };
+        EXPECT_NEAR(turned.X, std::clamp(to.X, -1.0f, 1.0f), 1e-6f);
+        EXPECT_NEAR(turned.Y, std::clamp(to.Y, -1.0f, 1.0f), 1e-6f);
+        EXPECT_NEAR(turned.Z, std::clamp(to.Z, -1.0f, 1.0f), 1e-6f);
+    }
+    EXPECT_EQ(QuaternionBetween(Vec3{}, Vec3{ 1, 0, 0 }), (std::array<double, 4>{ 0.0, 0.0, 0.0, 1.0 }));
 }

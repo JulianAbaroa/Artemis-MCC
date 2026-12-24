@@ -179,6 +179,7 @@
     <Content Include="Data\Presets\artemis_ctf_colors.xml" />
     <Content Include="Data\Presets\artemis_ctf_fast.xml" />
     <Content Include="Data\Skeletons\spartan_reach.json" />
+    <Content Include="Data\Skeletons\humanoid_names.json" />
     <Content Include="Data\Training\Maps.json" />
     <Content Include="Data\Training\ctf_curriculo_inicial.json" />
     <Content Include="Tools\Tests\presets\fixture.xml" />

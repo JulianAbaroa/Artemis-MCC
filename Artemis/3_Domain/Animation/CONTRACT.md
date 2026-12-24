@@ -1,10 +1,12 @@
 # Artemis.Animation
 
-Group `3_Domain` - pure static library - animation clips for the actors of the Animator: reads them, plays them on a skeleton and gives node matrices.
+Group `3_Domain` - pure static library - animation clips for the actors of the Animator: reads them, plays them on a skeleton, gives node matrices and imports `.bvh` files.
 
 ## Responsibility
 - Skeleton: reads `Data/Skeletons/*.json` and joins it to a model by the names of its nodes (a `Rig`).
 - Clip: the `.gclip` files (JSON, DA0468), read with the place of every mistake and written back.
+- Bvh: the `.bvh` files other tools write, read whole with the line of every mistake.
+- Retarget: the clip that moves the model as a `.bvh` moves its performer, by the humanoid slots both have.
 - Player: the time of a clip (loop, speed), its pose at a time, the blend of two poses with a mask per node, and the node matrices in world space.
 
 The turn of a bone is relative to its parent and to its rest pose, and it is written in the axes of the model at rest (x forward, y left, z up), not in the axes
@@ -30,6 +32,10 @@ Other projects may import only these modules; everything else in the project is 
 | `Animation.Clip.System` | `ParseClip`, `FormatClip`, `TurnOfDegrees`. |
 | `Animation.Player.Type` | `ClipBinding` (the nodes of the tracks in a rig), `NodePose` (the turn of each node and the offset of the hips), `BodyPart`. |
 | `Animation.Player.System` | `BindClip` (once per clip and model), then per frame `ClipTime`, `SampleClip`, `BlendPoses` with `MakeMask` (whole body or waist up) and `ComposePose`. `MakeRestPose` is the rest. |
+| `Animation.Bvh.Type` | `BvhMotion` (joints, channels in any order, frames), `BvhPose` (places and turns of the joints in a frame). |
+| `Animation.Bvh.System` | `ParseBvh`, `OffsetPose` (the pose of the offsets, usually a T pose), `FramePose`. |
+| `Animation.Retarget.Type` | `NameConvention`, `RetargetOptions` (name, loop, up axis, rest frame, part of the file), `RetargetResult` with what was not mapped. |
+| `Animation.Retarget.System` | `ParseNames` (`Data/Skeletons/humanoid_names.json`) and `Retarget`. Only for tools: the player never needs them. |
 
 ## Depends on
 `Common`, `Blam.Layout` (only the `BoneMatrix` and the limit of nodes of a pose).
@@ -47,7 +53,9 @@ other tracks play. `ComposePose` gives false and writes nothing when the rig is 
 ## Requirements
 - The rest pose of a rig is the one of the render model the actor is drawn with.
 - A new field of the `.gclip` raises `k_ClipVersion`: a field that is not known is refused.
+- A new family of joint names is a new convention in `Data/Skeletons/humanoid_names.json`, not code.
+- Test `.bvh` files are written by the tests: no animation of others is in the repo.
 
 ## Tests
-`AnimationSkeletonTests`, `AnimationClipTests` and `AnimationPlayerTests` in `Artemis.Tests`, on a small body made by hand and on the 82 nodes of the spartan, whose
-rest pose comes from `forge_halo.map` (skipped without it).
+`AnimationSkeletonTests`, `AnimationClipTests`, `AnimationPlayerTests`, `AnimationBvhTests` and `AnimationRetargetTests` in `Artemis.Tests`,
+on a small body made by hand and on the 82 nodes of the spartan, whose rest pose comes from `forge_halo.map` (skipped without it).

@@ -1,6 +1,15 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="Bvh">
+      <UniqueIdentifier>{c9bfcc48-51c7-55ae-a022-4d088671a0d0}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Bvh\System">
+      <UniqueIdentifier>{7df59399-c100-56b6-a298-fb8935962c86}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Bvh\Type">
+      <UniqueIdentifier>{bb92aae9-12c7-51c2-91e1-8eaf3c87856c}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Clip">
       <UniqueIdentifier>{6658c206-0d32-55c6-9d9a-6f772129253a}</UniqueIdentifier>
     </Filter>
@@ -19,6 +28,15 @@
     <Filter Include="Player\Type">
       <UniqueIdentifier>{14bb0af1-a3b8-5d5a-8798-db69e709983e}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Retarget">
+      <UniqueIdentifier>{717a178e-07bd-5391-9196-dd158e63623c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Retarget\System">
+      <UniqueIdentifier>{100b63e3-139c-59eb-822b-f3550938d492}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Retarget\Type">
+      <UniqueIdentifier>{07eed53d-6e3f-593c-a14c-9064c5d15ed7}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Skeleton">
       <UniqueIdentifier>{9223bc98-b64a-57dc-a773-ffd441e4fdfe}</UniqueIdentifier>
     </Filter>
@@ -30,6 +48,15 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="Bvh\System\Animation.Bvh.System.cpp">
+      <Filter>Bvh\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Bvh\System\Animation.Bvh.System.ixx">
+      <Filter>Bvh\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Bvh\Type\Animation.Bvh.Type.ixx">
+      <Filter>Bvh\Type</Filter>
+    </ClCompile>
     <ClCompile Include="Clip\System\Animation.Clip.System.cpp">
       <Filter>Clip\System</Filter>
     </ClCompile>
@@ -47,6 +74,15 @@
     </ClCompile>
     <ClCompile Include="Player\Type\Animation.Player.Type.ixx">
       <Filter>Player\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Retarget\System\Animation.Retarget.System.cpp">
+      <Filter>Retarget\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Retarget\System\Animation.Retarget.System.ixx">
+      <Filter>Retarget\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Retarget\Type\Animation.Retarget.Type.ixx">
+      <Filter>Retarget\Type</Filter>
     </ClCompile>
     <ClCompile Include="Skeleton\System\Animation.Skeleton.System.cpp">
       <Filter>Skeleton\System</Filter>

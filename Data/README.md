@@ -16,6 +16,7 @@ Sources of truth of Artemis: hand-edited XML, committed, with nothing executable
 - `Presets/Catalog.xml` and `Presets/<name>.xml`: the writable fields of the game variant and the gametype presets. See "Presets".
 - `Training/Maps.json` and `Training/<name>.json`: the catalog of the training maps and the training lists. See "Training".
 - `Skeletons/spartan_reach.json`: the 82 nodes of the spartan by name (index, parent, role) and its humanoid map. See "Skeletons".
+- `Skeletons/humanoid_names.json`: the names other tools give to the joints of a body, for importing `.bvh` files. See "Skeletons".
 - `Animations/<name>.gclip`: animation clips of a whole body. See "Animations".
 - `Icons/<name>.svg`: the Viewer's own icons (ICN.1, DA0412): flat, one color, 24x24 grid, only horizontal, vertical and 45 degree edges, polygons filled even-odd (no curves, no strokes) so `GenerateIcons.py` can triangulate them. Hand-edited; the color comes from the Viewer.
 
@@ -158,6 +159,7 @@ A roster (LS.1, DA0284) is how many bots each team has plus how many go to the t
 ## Skeletons
 
 - `Skeletons/spartan_reach.json` (AN.0, DA0551): the skeleton of `objects\characters\spartans\spartans`, read from forge_halo on 2026-12-24 and checked on m10 and ff20_courtyard (same names, order and parents; `fp_body` has the same nodes). `nodes` lists `index`, `name`, `parent` and `role`; `roles` says what each role means (`deform`, `twist` for the `_fixup` helpers, `jiggle`, `armor`, `attachment` for the grips, `engine_control` for the pedestal and the aim nodes). `humanoid` maps the usual humanoid slots (`hips`, `left_upper_arm`, `left_index_proximal`...) to node names, for retargeting clips (AN.2, AN.3).
+- `Skeletons/humanoid_names.json` (AN.3): `conventions`, each one with its `name` (`mixamo`, `cmu`, `biped`, `poser`), the `prefixes` its files may put before a name and `joints`, from the name of a joint to a humanoid slot. Names are compared without capitals, spaces or signs. The importer takes the convention that names the most joints of the file. Hand-edited.
 - Names, never string ids: the string id of a name changes from map to map, so code resolves the name of a node with the string id table of the loaded map (`Blam.Map` `StringIdService`). Hand-edited, nothing generates it yet.
 
 ## Animations
