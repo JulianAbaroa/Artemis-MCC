@@ -60,6 +60,7 @@ namespace
     using DevTools::Viewer::Director::Type::k_FollowCraneRiseFactor;
     using DevTools::Viewer::Director::Type::k_FollowWallLengthSlack;
     using DevTools::Viewer::Director::Type::k_CueStillSeconds;
+    using DevTools::Viewer::Director::Type::k_LongCueSeconds;
     using DevTools::Viewer::Director::Type::k_LoopMarginSeconds;
     using DevTools::Viewer::Director::Type::k_MaxCarrySeconds;
     using DevTools::Viewer::Director::Type::k_GhostEndSeconds;
@@ -399,6 +400,7 @@ namespace DevTools::Viewer::Director::System
     {
         ++m_HoldSerial;
         m_Cue = CuePhase::Jumping;
+        m_JumpSince.reset();
         m_GhostStep.reset();
     }
 
@@ -406,7 +408,24 @@ namespace DevTools::Viewer::Director::System
     {
         if (m_Cue == CuePhase::Jumping)
         {
-            if (input.Theater.HoldSerial != m_HoldSerial || input.Theater.IsWaitingForPoses || this->IsTrackDue()) return;
+            const bool isClockDue{ input.Theater.HoldSerial != m_HoldSerial };
+            const bool isTrackDue{ this->IsTrackDue() };
+            if (isClockDue || input.Theater.IsWaitingForPoses || isTrackDue)
+            {
+                // note: The clock and the camera are still meanwhile, which looks like a game that hangs, so a long wait says once what it is for.
+                if (!m_JumpSince)
+                {
+                    m_JumpSince = input.Now;
+                    m_IsJumpLogged = false;
+                }
+                if (!m_IsJumpLogged && duration<double>(input.Now - *m_JumpSince).count() >= k_LongCueSeconds)
+                {
+                    m_IsJumpLogged = true;
+                    m_Log.Message("[DirectorService] WARNING: The shot \"{}\" has waited {:.0f} s to start, for {}.", shot.Name, k_LongCueSeconds,
+                        isClockDue ? "the clock of the theater" : isTrackDue ? "the run of its ghost" : "the poses of the theater");
+                }
+                return;
+            }
 
             // The ghost has no body at the start (a hole of the recording): the first second after it with one.
             if (IsGhostChosen(shot) && input.Runs && m_FollowRun)
@@ -989,7 +1008,9 @@ namespace DevTools::Viewer::Director::System
         if (!shot || !IsShotValid(*shot))
         {
             m_Store.SetStatus(std::move(status));
-            return m_KeptFrame.value_or(DirectorFrame{ .IsPlaying = true });
+            DirectorFrame waiting{ m_KeptFrame.value_or(DirectorFrame{ .IsPlaying = true }) };
+            waiting.PovPlayer = k_NoHandle;
+            return waiting;
         }
 
         const std::optional<TheaterHold> hold{ this->MakeHold(*shot, input) };
@@ -1004,10 +1025,13 @@ namespace DevTools::Viewer::Director::System
             // note: Without a pose yet (no body seen since the shot started) the camera stays where the shot before left it. The first one leaves it as it is, like a POV shot that waits for its roster.
             if (!m_FollowView)
             {
+                // note: After a POV shot the game keeps showing its bot while this one waits, if it is still there.
+                DirectorFrame waiting{ m_KeptFrame.value_or(DirectorFrame{ .IsPlaying = true }) };
+                if (!std::ranges::contains(input.Roster, waiting.PovPlayer, &RosterEntry::Handle)) waiting.PovPlayer = k_NoHandle;
+                status.PovPlayer = waiting.PovPlayer;
                 m_Store.SetStatus(std::move(status));
 
                 // note: The ray goes out even without a pose: the answer is what starts the shot (A3).
-                DirectorFrame waiting{ m_KeptFrame.value_or(DirectorFrame{ .IsPlaying = true }) };
                 waiting.Hold = hold;
                 waiting.Wall = m_WallRequest;
                 return waiting;
@@ -1049,9 +1073,8 @@ namespace DevTools::Viewer::Director::System
             frame.PovPlayer = m_PovHandle;
         }
 
-        // note: A POV shot has the camera of the game, which stays by itself.
-        m_KeptFrame.reset();
-        if (shot->Kind != ShotKind::Pov) m_KeptFrame = DirectorFrame{ .IsPlaying = true, .IsKept = true, .Eye = frame.Eye, .Yaw = frame.Yaw, .Pitch = frame.Pitch };
+        // note: A POV shot has no pose, only who the game shows.
+        m_KeptFrame = DirectorFrame{ .IsPlaying = true, .IsKept = shot->Kind != ShotKind::Pov, .Eye = frame.Eye, .Yaw = frame.Yaw, .Pitch = frame.Pitch, .PovPlayer = frame.PovPlayer };
 
         status.IsHolding = false;
         status.ElapsedSeconds = static_cast<float>(elapsed);

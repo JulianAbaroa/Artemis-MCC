@@ -85,6 +85,8 @@ export namespace DevTools::Viewer::Director::Type
 
     // Real seconds a shot with a mark, or a retake, stays still at its start before it runs, so the video has where to be cut.
     inline constexpr double k_CueStillSeconds{ 1.0 };
+    // A cue that waits this long for the theater is said in the log.
+    inline constexpr double k_LongCueSeconds{ 3.0 };
 
     // The camera that follows a ghost moves in steps of the clock of the theater counted from the start of the shot, so a take is the same at any frame rate. A
     // scrub works out again up to this many of them (a minute), farther the camera starts from where the ghost is.

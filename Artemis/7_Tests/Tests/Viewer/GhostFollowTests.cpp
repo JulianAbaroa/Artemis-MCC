@@ -1315,3 +1315,30 @@ TEST(DirectorCutTests, TheCameraStaysBetweenTheShotsOfALiveBot)
     EXPECT_EQ(shots.size(), 4u);
     EXPECT_GT(kept, 10);
 }
+
+TEST(DirectorCutTests, AfterAPovShotTheGameGoesOnShowingItsBotUntilTheNextPicture)
+{
+    Shot pov{ FixedShot(1, 1.0f) };
+    pov.Kind = ShotKind::Pov;
+    Rig rig{ { pov, FollowShot(2, {}, 1.0f) } };
+    rig.Store.RequestTogglePlay();
+    int waits{ 0 };
+    std::set<std::uint32_t> shots{};
+    for (int frame{ 0 }; frame < 400; ++frame)
+    {
+        if (frame % 10 != 0) rig.Wall.reset();
+        const DirectorFrame shown{ rig.Frame(0.0) };
+        if (shown.HasShot) shots.insert(rig.Store.GetStatus().ShotId);
+        if (shown.HasShot && shown.Kind == ShotKind::Follow)
+        {
+            EXPECT_EQ(rig.Store.GetPovPlayer(), k_NoHandle);
+        }
+        if (shown.HasShot || shown.IsKept) continue;
+
+        ++waits;
+        EXPECT_EQ(shown.PovPlayer, k_Player) << frame;
+        EXPECT_EQ(rig.Store.GetPovPlayer(), k_Player) << frame;
+    }
+    EXPECT_EQ(shots.size(), 2u);
+    EXPECT_GT(waits, 2);
+}

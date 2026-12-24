@@ -170,9 +170,12 @@ export namespace DevTools::Viewer::Director::System
         double m_LastTheaterSeconds{ 0.0 };
         std::chrono::steady_clock::time_point m_RetryAt{};
 
-        // Follow: what the camera shows, none until the shot has a pose.
-        // What is shown while a shot has no pose yet: the last pose of the shots before it.
+        // What is shown while a shot has no pose yet: the last pose of the shots before it, or the bot of a POV one.
         std::optional<DirectorFrame> m_KeptFrame{};
+        // Since when the cue waits for the theater, and whether the log says it.
+        std::optional<std::chrono::steady_clock::time_point> m_JumpSince{};
+        bool m_IsJumpLogged{ false };
+        // Follow: what the camera shows, none until the shot has a pose.
         std::optional<FollowView> m_FollowView{};
 
         // Follow, of a ghost: the last step worked out, counted from the start of the shot, in which clock, and the view of the step before. The camera is between both.
