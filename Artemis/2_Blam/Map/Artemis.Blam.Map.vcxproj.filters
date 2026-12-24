@@ -22,6 +22,9 @@
     <Filter Include="Reader\State\File">
       <UniqueIdentifier>{dbb3d2db-fc95-4ec9-b1e2-fdcbc86430cb}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Reader\State\StringId">
+      <UniqueIdentifier>{4f613287-27ab-412d-a07f-21eb13498e75}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Reader\State\Tag">
       <UniqueIdentifier>{bc3641d7-9bb7-4d44-a640-fc239a0f690e}</UniqueIdentifier>
     </Filter>
@@ -66,6 +69,9 @@
     </Filter>
     <Filter Include="Reader\System\Loader">
       <UniqueIdentifier>{561c87de-499a-4f2c-980e-bce3c2a531ab}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Reader\System\StringId">
+      <UniqueIdentifier>{c965d60a-27c4-4345-a4c4-3a7794e7750f}</UniqueIdentifier>
     </Filter>
     <Filter Include="Reader\System\TagGroup">
       <UniqueIdentifier>{fa63c43c-9070-49a5-a1c1-3e436e54d02e}</UniqueIdentifier>
@@ -316,6 +322,12 @@
     <ClCompile Include="Reader\State\File\FileStore.ixx">
       <Filter>Reader\State\File</Filter>
     </ClCompile>
+    <ClCompile Include="Reader\State\StringId\StringIdStore.cpp">
+      <Filter>Reader\State\StringId</Filter>
+    </ClCompile>
+    <ClCompile Include="Reader\State\StringId\StringIdStore.ixx">
+      <Filter>Reader\State\StringId</Filter>
+    </ClCompile>
     <ClCompile Include="Reader\State\Tag\TagStore.ixx">
       <Filter>Reader\State\Tag</Filter>
     </ClCompile>
@@ -393,6 +405,12 @@
     </ClCompile>
     <ClCompile Include="Reader\System\Blam.Map.Reader.System.Geometry.ixx">
       <Filter>Reader\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Reader\System\StringId\StringIdService.cpp">
+      <Filter>Reader\System\StringId</Filter>
+    </ClCompile>
+    <ClCompile Include="Reader\System\StringId\StringIdService.ixx">
+      <Filter>Reader\System\StringId</Filter>
     </ClCompile>
     <ClCompile Include="Reader\System\TagGroup\TagGroupService.ixx">
       <Filter>Reader\System\TagGroup</Filter>

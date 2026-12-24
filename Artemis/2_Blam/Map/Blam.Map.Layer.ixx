@@ -21,12 +21,14 @@ export namespace Blam::Map
 
         using FileStore = Blam::Map::Reader::State::FileStore;
         using TagIndexStore = Blam::Map::Reader::State::TagIndexStore;
+        using StringIdStore = Blam::Map::Reader::State::StringIdStore;
         using FormulaService = Blam::Map::Reader::System::FormulaService;
         using DataStreamService = Blam::Map::Reader::System::DataStreamService;
         using FileLocatorService = Blam::Map::Reader::System::FileLocatorService;
         using HeaderService = Blam::Map::Reader::System::HeaderService;
         using TagIndexService = Blam::Map::Reader::System::TagIndexService;
         using FileNamesService = Blam::Map::Reader::System::FileNamesService;
+        using StringIdService = Blam::Map::Reader::System::StringIdService;
         using TagReferenceService = Blam::Map::Reader::System::TagReferenceService;
         using TagStructureService = Blam::Map::Reader::System::TagStructureService;
         using GeometryInfoService = Blam::Map::Reader::System::GeometryInfoService;
@@ -44,6 +46,7 @@ export namespace Blam::Map
             m_HeaderService(m_FormulaService),
             m_TagIndexService(m_TagIndexStore, m_FormulaService),
             m_FileNamesService(m_TagIndexStore, m_FormulaService),
+            m_StringIdService(m_StringIdStore, m_FormulaService),
             m_TagReferenceService(m_TagIndexStore, m_FormulaService),
             m_TagStructureService(m_TagIndexStore),
             m_GeometryInfoService(m_FileStore, m_DataStreamService),
@@ -51,7 +54,8 @@ export namespace Blam::Map
             m_GeometryResourcePageService(log, m_FileStore, m_FileLocatorService, m_DataStreamService, m_FormulaService),
             m_GeometryLoaderService(log, m_TagCatalog, m_GeometryResourcePageService, m_GeometryInfoService, m_GeometryMeshDecoderService),
             m_GeometryCollisionService(log, m_TagCatalog, m_GeometryResourcePageService, m_GeometryInfoService, m_GeometryMeshDecoderService, m_FormulaService),
-            m_MapLoaderService(log, m_FileStore, m_TagIndexStore, m_FileLocatorService, m_FileNamesService, m_HeaderService, m_TagIndexService),
+            m_MapLoaderService(log, m_FileStore, m_TagIndexStore, m_StringIdStore, m_FileLocatorService, m_FileNamesService, m_HeaderService,
+                m_StringIdService, m_TagIndexService),
             m_MapBuilderService(log, m_TagCatalog, m_FileStore, m_TagIndexStore, m_FileLocatorService, m_TagReferenceService) {}
         ~Layer() = default;
 
@@ -64,6 +68,9 @@ export namespace Blam::Map
         FileStore m_FileStore{};
         TagIndexStore m_TagIndexStore{};
 
+        // The string ids of the map: their strings and the counts of the namespaces (AN.0).
+        StringIdStore m_StringIdStore{};
+
         // --- System ---
         FormulaService m_FormulaService{};
         DataStreamService m_DataStreamService{};
@@ -71,6 +78,7 @@ export namespace Blam::Map
         HeaderService m_HeaderService;
         TagIndexService m_TagIndexService;
         FileNamesService m_FileNamesService;
+        StringIdService m_StringIdService;
         TagReferenceService m_TagReferenceService;
         TagStructureService m_TagStructureService;
         GeometryInfoService m_GeometryInfoService;

@@ -128,6 +128,7 @@
     <Compile Include="Tools\Tests\test_theater_index.py" />
     <Compile Include="Tools\Tests\test_pose_check.py" />
     <Compile Include="Tools\Tests\test_read_timings.py" />
+    <Compile Include="Tools\Tests\test_skeletons.py" />
     <Compile Include="Tools\Tests\test_ctf_golden.py" />
     <Compile Include="Tools\Tests\test_generators.py" />
     <Compile Include="Tools\Tests\test_generate_icons.py" />
@@ -177,6 +178,7 @@
     <Content Include="Data\Presets\artemis_ctf_base.xml" />
     <Content Include="Data\Presets\artemis_ctf_colors.xml" />
     <Content Include="Data\Presets\artemis_ctf_fast.xml" />
+    <Content Include="Data\Skeletons\spartan_reach.json" />
     <Content Include="Data\Training\Maps.json" />
     <Content Include="Data\Training\ctf_curriculo_inicial.json" />
     <Content Include="Tools\Tests\presets\fixture.xml" />

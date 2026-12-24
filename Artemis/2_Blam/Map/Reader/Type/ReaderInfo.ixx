@@ -13,6 +13,12 @@ export namespace Blam::Map::Reader::Type::Info
         std::int32_t FileTableOffset{};
         std::int32_t FileTableSize{};
         std::int32_t FileIndexTableOffset{};
+        std::int32_t StringIdCount{};
+        std::int32_t StringIdDataOffset{};
+        std::int32_t StringIdDataSize{};
+        std::int32_t StringIdIndexTableOffset{};
+        std::int32_t StringIdNamespaceCount{};
+        std::int32_t StringIdNamespaceTableOffset{};
         std::uint32_t DebugOffsetMask{};
         std::uint32_t ResourceOffsetMask{};
         std::uint32_t TagOffsetMask{};
