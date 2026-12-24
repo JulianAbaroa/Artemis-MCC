@@ -918,7 +918,7 @@ export namespace Engine::Render::DrawCapture::Type
     {
         std::uint64_t Version{ 0 };
         std::vector<GhostPose> Ghosts{};
-        // POSE.1: the clock of the theater at these poses, in seconds (an animated custom pose is timed by it).
+        // The clock of the theater at these poses, in seconds, for the clock of the ghosts that are shown.
         double Seconds{ 0.0 };
     };
 
@@ -1278,8 +1278,7 @@ export namespace Engine::Render::DrawCapture::Type
         Ready
     };
 
-    // What the theater knows of one definition of a ghost object: the tag of its render model, the layout of that model and its template.
-    // POSE.1 (custom poses, first test, 2026-12-20): the theater writes the node matrices of a ghost in world space and the engine only draws them (a ghost
+    // POSE.1 (the poses of the actors, 2026-12-20): Artemis writes the node matrices of a ghost in world space and the engine only draws them (a ghost
     // has no animation of its own), so a pose is any set of node matrices. The rig finds the joints a pose moves from the skeleton of the render model alone
     // (parents and the rest pose of the inverses), so it needs no names.
     enum class PoseRole : std::uint8_t
@@ -1311,7 +1310,7 @@ export namespace Engine::Render::DrawCapture::Type
 
     enum class PoseKind : std::uint8_t
     {
-        // The ghosts keep their recorded pose.
+        // The rest pose of the model.
         None,
         // Both hands up beside the head pulling the hair up, elbows out, head tilted up (the celebration of Apocalypse Hotel and of football).
         Braids,
@@ -1319,17 +1318,11 @@ export namespace Engine::Render::DrawCapture::Type
         SixSeven
     };
 
-    // The pose the panel asks for every biped of the theater. Each pose has its own place for the hands: the hand values are offsets from it, in units of the
-    // skeleton (height and forward in forearm lengths, width in half shoulder widths, outward positive). Nodes forces the node of a role (k_NoPoseNode leaves it
-    // to the rig).
+    // The pose of an actor of the Animator. Each pose has its own place for the hands: the hand values are offsets from it, in units of the
+    // skeleton (height and forward in forearm lengths, width in half shoulder widths, outward positive).
     struct GhostPoseOptions
     {
         PoseKind Kind{ PoseKind::None };
-        // The pose starts from the rest pose of the model placed at the root of the ghost (legs straight) instead of the recorded pose.
-        bool IsFromRest{ false };
-        bool IsHidingHeldWeapon{ true };
-        // An animated pose is timed by the frames of the game instead of the clock of the theater, so it moves while the theater is paused.
-        bool IsAnimatingWhilePaused{ false };
         float HandHeight{ 0.0f };
         float HandWidth{ 0.0f };
         float HandForward{ 0.0f };
@@ -1337,19 +1330,20 @@ export namespace Engine::Render::DrawCapture::Type
         float HeadTiltDegrees{ 0.0f };
         // Turns each palm about its fingers (outward positive on both hands).
         float HandRollDegrees{ 0.0f };
+        // Then bends the hand at the wrist toward its palm (negative toward its back), and last tilts it toward the thumb (negative toward the little finger).
+        float HandBendDegrees{ 0.0f };
+        float HandSideDegrees{ 0.0f };
         // The share of the turn of each arm the clavicle takes, so the shoulders rise with the arms.
         float ClavicleShare{ 0.25f };
         // The animated poses: seconds of one whole cycle and how far the hands go, in forearm lengths.
         float CycleSeconds{ 0.5f };
         float Amplitude{ 0.35f };
-        std::array<std::int16_t, k_PoseRoleCount> Nodes{ k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode,
-            k_NoPoseNode };
 
         auto operator==(const GhostPoseOptions&) const -> bool = default;
     };
 
     // AN.1: one actor of the Animator on the stage: where its feet are, where it looks (degrees about the up axis, 0 toward +x), its team (k_NoTeam keeps the colors
-    // of its look), its look (an id of GhostLookStore) and its own pose, which has nothing to do with the one of the theater.
+    // of its look), its look (an id of GhostLookStore) and its pose.
     struct ActorPlacement
     {
         Vec3 Position{};
@@ -1380,6 +1374,8 @@ export namespace Engine::Render::DrawCapture::Type
         bool IsTheaterOn{ false };
         // The engine faulted with the ghosts, and nothing is drawn until the drawing is turned off and on.
         bool IsFaulted{ false };
+        // The skeleton of an actor was written to the log since the actors last changed.
+        bool IsSkeletonLogged{ false };
         std::string PoseNote{};
     };
 
@@ -1391,14 +1387,14 @@ export namespace Engine::Render::DrawCapture::Type
         Actors
     };
 
+    // What the engine path knows of one definition of a ghost object: the tag of its render model, the layout of that model and its template.
     struct TheaterModel
     {
         std::uint32_t ModeTag{ 0 };
         ModeLayout Mode{};
-        // POSE.1: the rest pose of the nodes in model space (the inverses inverted), and the rig found with the forced nodes it was found with.
+        // POSE.1: the rest pose of the nodes in model space (the inverses inverted), and the rig once it was looked for.
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Rest{};
-        PoseRig Rig{};
-        std::optional<std::array<std::int16_t, k_PoseRoleCount>> RigForced{};
+        std::optional<PoseRig> Rig{};
         // GR7: one layout per header of the palette (the bytes the engine reads: another mesh for a region, as another permutation would give, is another header,
         // and measured 2026-12-17 every definition has one), at most k_MaxSkinLayouts. A valid layout
         // is never replaced, and a header that comes when the list is full is left to the engine (SkinsRefused, the groups of the window).
@@ -1489,8 +1485,6 @@ export namespace Engine::Render::DrawCapture::Type
     // What the panel shows of the render entries and the ghosts, published once per frame of the engine.
     struct EntryInjectionStatus
     {
-        // POSE.1: what the last custom pose did (empty while none is asked).
-        std::string PoseNote{};
         // Whether the pass list is hooked and the model render is found.
         bool IsHooked{ false };
         bool AreFunctionsFound{ false };

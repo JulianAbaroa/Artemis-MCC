@@ -30,7 +30,7 @@ export namespace DevTools::Workbench::Animator::System
         using AnimatorStore = DevTools::Viewer::Animator::State::AnimatorStore;
 
     public:
-        AnimatorUIService(GhostLookStore& lookStore, const TickStore& tickStore, AnimatorStore& animatorStore, const ActorFrameStore& actorStore,
+        AnimatorUIService(GhostLookStore& lookStore, const TickStore& tickStore, AnimatorStore& animatorStore, ActorFrameStore& actorStore,
             GameCameraService& gameCameraService);
         ~AnimatorUIService() = default;
 
@@ -44,7 +44,7 @@ export namespace DevTools::Workbench::Animator::System
         GhostLookStore& m_LookStore;
         const TickStore& m_TickStore;
         AnimatorStore& m_AnimatorStore;
-        const ActorFrameStore& m_ActorStore;
+        ActorFrameStore& m_ActorStore;
         GameCameraService& m_GameCameraService;
 
         std::array<char, k_MaxLookNameBytes + 1> m_LookName{};
@@ -57,6 +57,9 @@ export namespace DevTools::Workbench::Animator::System
         auto DrawStage(const Scene& scene) -> void;
         auto DrawActors(const Scene& scene) -> void;
         auto DrawActor(Actor actor) -> void;
+
+        // The button that writes the skeleton of an actor to the log, disabled while no actor is drawn.
+        auto DrawSkeletonLog(const Scene& scene) -> void;
 
         // return: Whether something of the pose changed.
         auto DrawPose(Actor& actor) -> bool;

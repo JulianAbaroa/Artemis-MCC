@@ -61,7 +61,7 @@ namespace DevTools::Viewer::Animator::State
         const GhostPoseOptions& pose{ actor.Pose };
         return isWithin(actor.Position.X, k_MaxActorPosition) && isWithin(actor.Position.Y, k_MaxActorPosition) && isWithin(actor.Position.Z, k_MaxActorPosition) &&
             std::ranges::all_of(std::array{ actor.YawDegrees, pose.HandHeight, pose.HandWidth, pose.HandForward, pose.HeadTiltDegrees, pose.HandRollDegrees,
-                pose.ClavicleShare, pose.CycleSeconds, pose.Amplitude }, [&isWithin](float value) { return isWithin(value, k_MaxPoseNumber); });
+                pose.HandBendDegrees, pose.HandSideDegrees, pose.ClavicleShare, pose.CycleSeconds, pose.Amplitude }, [&isWithin](float value) { return isWithin(value, k_MaxPoseNumber); });
     }
 
     auto AnimatorStore::DropOldPlaceRequest(std::chrono::steady_clock::time_point now) -> void

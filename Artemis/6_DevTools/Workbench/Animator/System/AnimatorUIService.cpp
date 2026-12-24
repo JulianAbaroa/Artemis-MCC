@@ -23,6 +23,7 @@ namespace
     using Perception::Players::Type::Player;
     using Perception::Players::Type::Players;
     using DevTools::Gui::Widget::System::DisabledScope;
+    using DevTools::Gui::Widget::System::StatusGuiService;
     using DevTools::Viewer::Animator::Type::Actor;
     using DevTools::Viewer::Animator::Type::PlaceRequest;
     using DevTools::Viewer::Animator::Type::Scene;
@@ -61,7 +62,7 @@ namespace
 namespace DevTools::Workbench::Animator::System
 {
     AnimatorUIService::AnimatorUIService(GhostLookStore& lookStore, const TickStore& tickStore, AnimatorStore& animatorStore,
-        const ActorFrameStore& actorStore, GameCameraService& gameCameraService) :
+        ActorFrameStore& actorStore, GameCameraService& gameCameraService) :
         m_LookStore(lookStore), m_TickStore(tickStore), m_AnimatorStore(animatorStore), m_ActorStore(actorStore), m_GameCameraService(gameCameraService)
     {
     }
@@ -115,6 +116,7 @@ namespace DevTools::Workbench::Animator::System
         bool isOnStage{ m_AnimatorStore.IsOnStage() };
         if (ImGui::Checkbox("Show the actors", &isOnStage)) m_AnimatorStore.SetOnStage(isOnStage);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Turned off when a match ends. The actors stay in the list.");
+        this->DrawSkeletonLog(scene);
         if (!isOnStage || scene.Actors.empty()) return;
 
         const ActorStatus status{ m_ActorStore.GetStatus() };
@@ -124,6 +126,20 @@ namespace DevTools::Workbench::Animator::System
         if (status.WithoutDatum > 0) ImGui::TextWrapped("%u actors wait for a Spartan to copy: give them a look, or see a Spartan in the match once.", status.WithoutDatum);
         if (status.IsFaulted) ImGui::TextWrapped("The engine failed while it drew the actors. Untick and tick Show the actors to try again.");
         if (!status.PoseNote.empty()) ImGui::TextDisabled("%s", status.PoseNote.c_str());
+    }
+
+    auto AnimatorUIService::DrawSkeletonLog(const Scene& scene) -> void
+    {
+        const ActorStatus status{ m_ActorStore.GetStatus() };
+        const bool isDrawn{ m_AnimatorStore.IsOnStage() && !scene.Actors.empty() && !status.IsTheaterOn && !status.IsFaulted && status.Placed > status.WithoutDatum };
+
+        const DisabledScope blocked{ !isDrawn, "No actor is on the screen." };
+        if (ImGui::Button("Log skeleton")) m_ActorStore.RequestSkeletonLog();
+        blocked.Tooltip("Writes the nodes of the first actor to the log, in any pose: parent, children, name, rest position and the joint the rig gave it.");
+        if (!status.IsSkeletonLogged) return;
+
+        ImGui::SameLine();
+        ImGui::TextDisabled("written to the log");
     }
 
     auto AnimatorUIService::DrawActors(const Scene& scene) -> void
@@ -227,22 +243,44 @@ namespace DevTools::Workbench::Animator::System
         isChanged |= ImGui::RadioButton("Rest", &kind, static_cast<int>(PoseKind::None));
         ImGui::SameLine();
         isChanged |= ImGui::RadioButton("Braids", &kind, static_cast<int>(PoseKind::Braids));
+        StatusGuiService::ShowTooltip("Both hands up beside the head pulling the hair up, the elbows out and the head tilted up (Apocalypse Hotel, the football "
+            "celebration).");
         ImGui::SameLine();
         isChanged |= ImGui::RadioButton("67", &kind, static_cast<int>(PoseKind::SixSeven));
+        StatusGuiService::ShowTooltip("The 67 meme: both hands in front at the waist, palms up, going up and down in turns.");
         pose.Kind = static_cast<PoseKind>(kind);
         if (pose.Kind == PoseKind::None) return isChanged;
 
         isChanged |= ImGui::SliderFloat("Hand height", &pose.HandHeight, -1.0f, 1.0f, "%.2f");
+        StatusGuiService::ShowTooltip("Moves the wrists up from the place of the pose, in forearm lengths.");
         isChanged |= ImGui::SliderFloat("Hand width", &pose.HandWidth, -1.0f, 1.0f, "%.2f");
+        StatusGuiService::ShowTooltip("Moves the wrists out from the place of the pose, in half shoulder widths.");
         isChanged |= ImGui::SliderFloat("Hand forward", &pose.HandForward, -1.0f, 1.0f, "%.2f");
+        StatusGuiService::ShowTooltip("Moves the wrists forward from the place of the pose, in forearm lengths.");
         isChanged |= ImGui::SliderFloat("Hand roll", &pose.HandRollDegrees, -180.0f, 180.0f, "%.0f deg");
+        StatusGuiService::ShowTooltip("Turns each palm about its fingers, mirrored on both hands.");
+        isChanged |= ImGui::SliderFloat("Hand bend", &pose.HandBendDegrees, -90.0f, 90.0f, "%.0f deg");
+        StatusGuiService::ShowTooltip("Bends each hand at the wrist, after the roll: positive toward the palm, negative toward the back of the hand.");
+        isChanged |= ImGui::SliderFloat("Hand side", &pose.HandSideDegrees, -60.0f, 60.0f, "%.0f deg");
+        StatusGuiService::ShowTooltip("Tilts each hand at the wrist, after the bend: positive toward the thumb, negative toward the little finger.");
         isChanged |= ImGui::SliderFloat("Head tilt", &pose.HeadTiltDegrees, -45.0f, 45.0f, "%.0f deg");
+        StatusGuiService::ShowTooltip("Added to the head tilt of the pose, up positive.");
         isChanged |= ImGui::SliderFloat("Shoulders", &pose.ClavicleShare, 0.0f, 0.6f, "%.2f");
+        StatusGuiService::ShowTooltip("The share of the turn of each arm the clavicle takes: the shoulders rise with the arms.");
         if (pose.Kind == PoseKind::SixSeven)
         {
             isChanged |= ImGui::SliderFloat("Cycle", &pose.CycleSeconds, 0.2f, 2.0f, "%.2f s");
+            StatusGuiService::ShowTooltip("The seconds of one up and down of both hands.");
             isChanged |= ImGui::SliderFloat("Amplitude", &pose.Amplitude, 0.0f, 1.0f, "%.2f");
+            StatusGuiService::ShowTooltip("How far each hand goes up and down, in forearm lengths.");
         }
+
+        if (ImGui::Button("Reset pose"))
+        {
+            pose = GhostPoseOptions{ .Kind = pose.Kind };
+            isChanged = true;
+        }
+        StatusGuiService::ShowTooltip("Puts every value of this pose back to its start.");
         return isChanged;
     }
 

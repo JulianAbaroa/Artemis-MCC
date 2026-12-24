@@ -1165,7 +1165,6 @@ namespace Engine::Render::DrawCapture::System
         m_ActorPoses.clear();
         m_ActorStatus = ActorStatus{};
         m_BuiltActorVersion = 0;
-        m_AppliedPose = GhostPoseOptions{};
         m_PoseNote.clear();
         m_PoseClockStart.reset();
         m_BuiltGhostVersion = 0;
@@ -2647,32 +2646,23 @@ namespace Engine::Render::DrawCapture::System
         bool isNewFrame{ source != m_SourceGhostFrame };
         if (isNewFrame) m_SourceGhostFrame = source;
 
-        // POSE.1: a custom pose is written into a copy of the frame, again when the frame or the options change (also while the theater is paused). An animated
-        // pose is timed by the clock of the theater (it moves with the frames of the theater), or by the frames of the game when it moves while paused, and
-        // then it is made once per frame of the game, not once per pass.
-        const GhostPoseOptions pose{ m_Store.GetGhostPoseOptions() };
-        const bool isLoggingSkeleton{ m_Store.TakeSkeletonLogRequest() };
-        const bool isPoseChanged{ pose != m_AppliedPose };
-        const std::span<const GhostPoseOptions> poses{ isActors ? std::span<const GhostPoseOptions>{ m_ActorPoses } : std::span<const GhostPoseOptions>{ &pose, 1 } };
-        // note: The actors have no clock of the theater, so they always move with the frames of the game.
-        const bool isPosingByFrames{ std::ranges::any_of(poses, [isActors](const GhostPoseOptions& asked) {
-            return IsAnimatedPose(asked.Kind) && (isActors || asked.IsAnimatingWhilePaused); }) };
-        const bool isNewPoseFrame{ isPosingByFrames && m_Frame != m_PosedFrame };
-        if (isNewFrame || isPoseChanged || isLoggingSkeleton || isNewPoseFrame)
+        // POSE.1: only the actors have a pose, the ghosts of the theater are drawn as they were recorded. The poses are written into a copy of the ghosts, again
+        // when the actors change, and an animated pose once per frame of the game, not once per pass.
+        const bool isSkeletonAsked{ m_ActorStore.TakeSkeletonLogRequest() };
+        const bool isLoggingSkeleton{ isActors && isSkeletonAsked };
+        const bool isAnimated{ isActors && std::ranges::any_of(m_ActorPoses, &IsAnimatedPose, &GhostPoseOptions::Kind) };
+        const bool isNewPoseFrame{ isAnimated && m_Frame != m_PosedFrame };
+        if (isNewFrame || isLoggingSkeleton || isNewPoseFrame)
         {
             const auto now{ std::chrono::steady_clock::now() };
             if (!m_PoseClockStart) m_PoseClockStart = now;
-            const double seconds{ isPosingByFrames ? std::chrono::duration<double>(now - *m_PoseClockStart).count() : m_SourceGhostFrame->Seconds };
 
-            const bool isPosing{ isLoggingSkeleton ||
-                std::ranges::any_of(poses, [](const GhostPoseOptions& asked) { return asked.Kind != PoseKind::None; }) };
+            const bool isPosing{ isActors && NeedsPosing(m_ActorPoses, isLoggingSkeleton) };
             if (!isPosing) m_PoseNote.clear();
-            m_GhostFrame = isPosing ? this->PoseGhosts(*m_SourceGhostFrame, poses, seconds, isLoggingSkeleton) : m_SourceGhostFrame;
-            m_AppliedPose = pose;
+            m_GhostFrame = isPosing ? this->PoseActors(std::chrono::duration<double>(now - *m_PoseClockStart).count(), isLoggingSkeleton) : m_SourceGhostFrame;
             m_PosedFrame = m_Frame;
-            isNewFrame = isNewFrame || isPoseChanged || isNewPoseFrame;
+            isNewFrame = isNewFrame || isNewPoseFrame;
         }
-        m_Status.PoseNote = m_PoseNote;
 
         m_ActorStatus.IsTheaterOn = isTheaterOn;
         m_ActorStatus.IsFaulted = isActors && m_IsFakeObjectFaulted;
@@ -2763,17 +2753,16 @@ namespace Engine::Render::DrawCapture::System
         m_BuiltActorVersion = m_ActorFrame->Version;
     }
 
-    auto EntryInjectionService::PoseGhosts(const GhostFrame& source, std::span<const GhostPoseOptions> poses, double seconds, bool isLoggingSkeleton)
-        -> std::shared_ptr<const GhostFrame>
+    auto EntryInjectionService::PoseActors(double seconds, bool isLoggingSkeleton) -> std::shared_ptr<const GhostFrame>
     {
-        auto posed{ std::make_shared<GhostFrame>(source) };
+        auto posed{ std::make_shared<GhostFrame>(*m_ActorGhosts) };
         std::uint32_t posedBipeds{ 0 };
         std::string problem{};
         bool isSkeletonLogged{ false };
-        for (std::size_t index{ 0 }; index < posed->Ghosts.size() && !poses.empty(); ++index)
+        for (std::size_t index{ 0 }; index < posed->Ghosts.size() && index < m_ActorPoses.size(); ++index)
         {
             GhostPose& ghost{ posed->Ghosts[index] };
-            const GhostPoseOptions& options{ poses[(std::min)(index, poses.size() - 1)] };
+            const GhostPoseOptions& options{ m_ActorPoses[index] };
             const auto biped{ std::ranges::find_if(ghost.Objects, &GhostObject::IsBiped) };
             if (biped == ghost.Objects.end()) continue;
 
@@ -2785,29 +2774,29 @@ namespace Engine::Render::DrawCapture::System
             }
 
             if (model.Rest.size() != model.Mode.Inverses.size()) model.Rest = RestPose(model.Mode.Inverses);
-            if (!model.RigForced || *model.RigForced != options.Nodes)
+            if (!model.Rig)
             {
-                model.Rig = FindPoseRig(model.Mode.Parents, model.Rest, options.Nodes);
-                model.RigForced = options.Nodes;
+                model.Rig = FindPoseRig(model.Mode.Parents, model.Rest);
                 m_Log.Message("[EntryInjectionService] INFO: Pose rig of biped {:08X} (mode {:08X}, {} nodes): {}.", biped->DefinitionTag, model.ModeTag,
-                    model.Mode.NodeCount, model.Rig.IsValid ? "valid" : model.Rig.Reason);
+                    model.Mode.NodeCount, model.Rig->IsValid ? "valid" : model.Rig->Reason);
             }
 
             if (isLoggingSkeleton && !isSkeletonLogged)
             {
                 m_Log.Message("[EntryInjectionService] INFO: Skeleton of biped {:08X} (mode {:08X}), rest pose in model space (x forward, y left, z up):",
                     biped->DefinitionTag, model.ModeTag);
-                for (const std::string& line : DescribeSkeleton(model.Mode.Parents, model.Mode.Names, model.Rest, model.Rig, m_ResolveNodeName))
+                for (const std::string& line : DescribeSkeleton(model.Mode.Parents, model.Mode.Names, model.Rest, *model.Rig, m_ResolveNodeName))
                 {
                     m_Log.Message("[EntryInjectionService] INFO:   {}.", line);
                 }
                 isSkeletonLogged = true;
+                m_ActorStatus.IsSkeletonLogged = true;
             }
 
             if (options.Kind == PoseKind::None) continue;
-            if (!model.Rig.IsValid)
+            if (!model.Rig->IsValid)
             {
-                problem = std::format("no rig for biped {:08X}: {}", biped->DefinitionTag, model.Rig.Reason);
+                problem = std::format("no rig for biped {:08X}: {}", biped->DefinitionTag, model.Rig->Reason);
                 continue;
             }
             if (biped->Nodes.size() != model.Rest.size())
@@ -2816,14 +2805,12 @@ namespace Engine::Render::DrawCapture::System
                 continue;
             }
 
-            ApplyGhostPose(model.Rig, model.Mode.Parents, model.Rest, options, seconds, biped->Nodes);
+            ApplyGhostPose(*model.Rig, model.Mode.Parents, model.Rest, options, seconds, biped->Nodes);
             ++posedBipeds;
-            if (options.IsHidingHeldWeapon) std::erase_if(ghost.Objects, [](const GhostObject& object) { return object.Part == PosePart::EquippedWeapon; });
         }
 
-        const bool isAnyPose{ std::ranges::any_of(poses, [](const GhostPoseOptions& asked) { return asked.Kind != PoseKind::None; }) };
-        if (!isAnyPose) m_PoseNote = isSkeletonLogged ? "skeleton written to the log" : "no biped to log";
-        else m_PoseNote = std::format("{} bipeds posed{}", posedBipeds, problem.empty() ? std::string{} : std::format(", {}", problem));
+        m_PoseNote = NeedsPosing(m_ActorPoses, false) ? std::format("{} actors posed{}", posedBipeds, problem.empty() ? std::string{} : std::format(", {}", problem)) :
+            isSkeletonLogged ? std::string{} : problem;
         return posed;
     }
 

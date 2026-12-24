@@ -71,13 +71,21 @@ namespace
         Vec3 Z{ 0.0f, 0.0f, 1.0f };
     };
 
-    // Where an arm goes, in the frame of the model: the wrist, the direction of the elbow, and the direction of the fingers and of the palm of the hand.
+    // Where a hand looks: the direction of its fingers and of its palm.
+    struct HandGoal
+    {
+        Vec3 Fingers{};
+        Vec3 Palm{};
+    };
+
+    // Where an arm goes, in the frame of the model: the wrist, the direction of the elbow, the hand, and the hand before it bends at the wrist (the one the
+    // forearm twists with).
     struct ArmGoal
     {
         Vec3 Wrist{};
         Vec3 Pole{};
-        Vec3 Fingers{};
-        Vec3 Palm{};
+        HandGoal Hand{};
+        HandGoal Straight{};
     };
 
     struct PoseGoal
@@ -390,6 +398,19 @@ namespace
         return arm;
     }
 
+    // return: The hand bent at the wrist toward its palm and then tilted toward its thumb, each about the axes the hand has by then.
+    // param side: 1 for the left hand and -1 for the right one, whose thumb is on the other side of the same palm and fingers.
+    auto BendHand(const HandGoal& hand, float side, float bend, float tilt) -> HandGoal
+    {
+        if (bend == 0.0f && tilt == 0.0f) return hand;
+
+        const Basis frame{ FrameOf(hand.Fingers, hand.Palm) };
+        const Vec3 fingers{ Add(Scale(frame.X, std::cos(bend)), Scale(frame.Y, std::sin(bend))) };
+        const Vec3 palm{ Subtract(Scale(frame.Y, std::cos(bend)), Scale(frame.X, std::sin(bend))) };
+        const Vec3 thumb{ Scale(Cross(palm, fingers), side) };
+        return HandGoal{ .Fingers = Add(Scale(fingers, std::cos(tilt)), Scale(thumb, std::sin(tilt))), .Palm = palm };
+    }
+
     // return: Where the arms and the head go for the pose at a time, in the frame of the model.
     auto GoalOf(const GhostPoseOptions& options, const Proportions& measures, double seconds) -> PoseGoal
     {
@@ -410,22 +431,23 @@ namespace
                 arm.Wrist = Add(measures.Shoulders[index], Vec3{ k_SixSevenWrist.X * measures.Fore, side * k_SixSevenWrist.Y * measures.ShoulderHalf,
                     (k_SixSevenWrist.Z * measures.Upper) + lift });
                 arm.Pole = mirror(k_SixSevenPole);
-                arm.Fingers = mirror(k_SixSevenFingers);
-                arm.Palm = mirror(k_SixSevenPalm);
+                arm.Straight.Fingers = mirror(k_SixSevenFingers);
+                arm.Straight.Palm = mirror(k_SixSevenPalm);
             }
             else
             {
                 arm.Wrist = Add(measures.HeadJoint, Vec3{ k_BraidsWrist.X * measures.Fore, side * k_BraidsWrist.Y * measures.ShoulderHalf,
                     k_BraidsWrist.Z * measures.Fore });
                 arm.Pole = mirror(k_BraidsPole);
-                arm.Fingers = mirror(k_BraidsFingers);
-                arm.Palm = mirror(k_BraidsPalm);
+                arm.Straight.Fingers = mirror(k_BraidsFingers);
+                arm.Straight.Palm = mirror(k_BraidsPalm);
             }
 
             arm.Wrist = Add(arm.Wrist, Vec3{ options.HandForward * measures.Fore, side * options.HandWidth * measures.ShoulderHalf,
                 options.HandHeight * measures.Fore });
-            arm.Fingers = Normalize(arm.Fingers);
-            arm.Palm = RotateAbout(arm.Palm, arm.Fingers, side * roll);
+            arm.Straight.Fingers = Normalize(arm.Straight.Fingers);
+            arm.Straight.Palm = RotateAbout(arm.Straight.Palm, arm.Straight.Fingers, side * roll);
+            arm.Hand = BendHand(arm.Straight, side, options.HandBendDegrees * k_DegreesToRadians, options.HandSideDegrees * k_DegreesToRadians);
         }
 
         goal.TiltDegrees = options.HeadTiltDegrees + (options.Kind == PoseKind::SixSeven ? k_SixSevenNodDegrees * std::sin(2.0f * phase) : k_BraidsTiltDegrees);
@@ -458,7 +480,7 @@ namespace Engine::Render::DrawCapture::System
         return nodes;
     }
 
-    auto FindPoseRig(std::span<const std::int16_t> parents, std::span<const BoneMatrix> rest, const std::array<std::int16_t, k_PoseRoleCount>& forced) -> PoseRig
+    auto FindPoseRig(std::span<const std::int16_t> parents, std::span<const BoneMatrix> rest) -> PoseRig
     {
         PoseRig rig{};
         const std::size_t count{ parents.size() };
@@ -550,13 +572,6 @@ namespace Engine::Render::DrawCapture::System
             rig.Nodes[RoleIndex(PoseRole::Head)] = top;
         }
 
-        for (std::size_t role{ 0 }; role < k_PoseRoleCount; ++role)
-        {
-            if (forced[role] == k_NoPoseNode) continue;
-            if (!IsNode(forced[role], count)) return Fail(rig, std::format("the forced node {} of the {} is not in the model", forced[role], RoleName(role)));
-            rig.Nodes[role] = forced[role];
-        }
-
         for (const std::size_t first : { RoleIndex(PoseRole::LeftUpperArm), RoleIndex(PoseRole::RightUpperArm) })
         {
             const Vec3 upper{ restAt(rig.Nodes[first]) };
@@ -579,6 +594,11 @@ namespace Engine::Render::DrawCapture::System
         return kind == PoseKind::SixSeven;
     }
 
+    auto NeedsPosing(std::span<const GhostPoseOptions> poses, bool isLoggingSkeleton) -> bool
+    {
+        return isLoggingSkeleton || std::ranges::any_of(poses, [](const GhostPoseOptions& pose) { return pose.Kind != PoseKind::None; });
+    }
+
     auto ApplyGhostPose(const PoseRig& rig, std::span<const std::int16_t> parents, std::span<const BoneMatrix> rest, const GhostPoseOptions& options,
         double seconds, std::span<BoneMatrix> nodes) -> void
     {
@@ -587,12 +607,6 @@ namespace Engine::Render::DrawCapture::System
         for (std::size_t role{ 0 }; role < RoleIndex(PoseRole::Neck); ++role)
         {
             if (!IsNode(rig.Nodes[role], count)) return;
-        }
-
-        if (options.IsFromRest)
-        {
-            const BoneMatrix place{ Compose(nodes[0], Invert(rest[0])) };
-            for (std::size_t index{ 0 }; index < count; ++index) nodes[index] = Compose(place, rest[index]);
         }
 
         const auto restAt = [&](std::int16_t node) -> Vec3 { return PositionOf(rest[static_cast<std::size_t>(node)]); };
@@ -678,20 +692,24 @@ namespace Engine::Render::DrawCapture::System
             const Vec3 foreHinge{ Normalize(Cross(Subtract(elbowNow, shoulder), foreTo), hinge) };
             SetBranch(nodes, parents, fore, wanted(fore, Between(world(armRest.Fore), restHinge, foreTo, foreHinge)));
 
-            // The hand to its fingers and palm. The twist bones of the forearm take half of the twist of the hand about the forearm.
-            const Basis handWanted{ wanted(hand, Between(world(armRest.Fingers), world(armRest.Palm), world(armGoal.Fingers), world(armGoal.Palm))) };
+            // The hand to its fingers and palm. The twist bones of the forearm take half of the twist about the forearm of the hand before it bends, so bending
+            // the wrist never turns them.
+            const auto handOf = [&](const HandGoal& goalOfHand) -> Basis
+            {
+                return wanted(hand, Between(world(armRest.Fingers), world(armRest.Palm), world(goalOfHand.Fingers), world(goalOfHand.Palm)));
+            };
             const Basis foreTurn{ Multiply(BasisOf(nodes[static_cast<std::size_t>(fore)]), Transpose(BasisOf(rest[static_cast<std::size_t>(fore)]))) };
             const Basis handKept{ Multiply(foreTurn, BasisOf(rest[static_cast<std::size_t>(hand)])) };
             const Vec3 foreAxis{ Normalize(Subtract(PositionOf(nodes[static_cast<std::size_t>(hand)]), elbowNow), Normalize(foreTo)) };
-            const float twist{ TwistAbout(Multiply(handWanted, Transpose(handKept)), foreAxis) };
+            const float twist{ TwistAbout(Multiply(handOf(armGoal.Straight), Transpose(handKept)), foreAxis) };
             for (const std::int16_t leaf : armRest.Twists)
             {
                 PlaceAtRest(nodes, rest, fore, leaf);
                 TurnBranch(nodes, parents, leaf, PositionOf(nodes[static_cast<std::size_t>(leaf)]), Rotation(foreAxis, twist * k_TwistShare));
             }
 
-            SetBranch(nodes, parents, hand, handWanted);
-            // The fingers open as in the rest pose (the recording holds a weapon).
+            SetBranch(nodes, parents, hand, handOf(armGoal.Hand));
+            // The fingers open as in the rest pose.
             for (const std::int16_t finger : armRest.HandBranch) PlaceAtRest(nodes, rest, parents[static_cast<std::size_t>(finger)], finger);
         }
     }

@@ -279,9 +279,8 @@ export namespace Engine::Render::DrawCapture::System
         std::unordered_map<std::uint32_t, TheaterModel> m_TheaterModels{};
         // GR0 R3: the frame is shared with the store, not copied (an empty one until the first arrives).
         std::shared_ptr<const GhostFrame> m_GhostFrame{ std::make_shared<const GhostFrame>() };
-        // POSE.1: the frame as the store gave it, the custom pose it was posed with (m_GhostFrame is a posed copy while one is asked) and what the pose did.
+        // The frame of the source that is drawn (m_GhostFrame is a posed copy of it while an actor has a pose).
         std::shared_ptr<const GhostFrame> m_SourceGhostFrame{ std::make_shared<const GhostFrame>() };
-        GhostPoseOptions m_AppliedPose{};
         // AN.1: the last frame of the theater and the last one of the actors, the ghosts made of the actors with the pose of each one, and the version of the
         // frame they were made of. m_SourceGhostFrame is one of the two, or m_HiddenGhosts (none) while the ghosts of the theater are hidden.
         std::shared_ptr<const GhostFrame> m_TheaterFrame{ m_SourceGhostFrame };
@@ -295,8 +294,8 @@ export namespace Engine::Render::DrawCapture::System
         std::uint32_t m_ActorCheckFrame{ 0 };
         bool m_IsTheaterDrawing{ false };
         bool m_IsActorDrawing{ false };
+        // What the poses of the actors did, and the frame of the game an animated pose was last made for with the start of its time.
         std::string m_PoseNote{};
-        // POSE.1: the frame of the game an animated pose was last made for, and the start of the time of an animation that moves while the theater is paused.
         std::uint32_t m_PosedFrame{ 0 };
         std::optional<std::chrono::steady_clock::time_point> m_PoseClockStart{};
         std::uint64_t m_BuiltGhostVersion{ 0 };
@@ -390,12 +389,11 @@ export namespace Engine::Render::DrawCapture::System
         // and the models still without one.
         auto CountGhosts() -> void;
 
-        // POSE.1: a copy of the frame with the custom pose of the options written into the nodes of each biped (and its held weapon left out when asked), and the
-        // skeleton of the first biped written to the log when asked. The rig of each definition is found once per set of forced nodes.
+        // POSE.1: a copy of the ghosts of the actors with the pose of each one (m_ActorPoses) written into its nodes, and the skeleton of the first one written to
+        // the log when asked. The rig of each definition is found once.
         // return: The posed copy, which keeps the version of the source.
-        // param options: The pose of every ghost (one), or the one of each ghost (as many as ghosts).
         // param seconds: The time of an animated pose.
-        auto PoseGhosts(const GhostFrame& source, std::span<const GhostPoseOptions> options, double seconds, bool isLoggingSkeleton) -> std::shared_ptr<const GhostFrame>;
+        auto PoseActors(double seconds, bool isLoggingSkeleton) -> std::shared_ptr<const GhostFrame>;
 
         // Makes the ghosts of the last frame of actors: each one stands in the rest pose of its model, at its place.
         // note: The definition of an actor is the one its look was copied from when that is the same model in this map, else the one of the local player.

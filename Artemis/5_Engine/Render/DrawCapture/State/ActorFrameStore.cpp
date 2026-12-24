@@ -21,7 +21,11 @@ namespace Engine::Render::DrawCapture::State
         const std::lock_guard<std::mutex> lock{ m_Mutex };
         frame.Version = m_NextVersion++;
         m_IsPopulated.store(!frame.Actors.empty());
-        if (frame.Actors.empty()) m_Status = ActorStatus{};
+        if (frame.Actors.empty())
+        {
+            m_Status = ActorStatus{};
+            m_IsSkeletonLogRequested.store(false);
+        }
         m_Frame = std::make_shared<const ActorFrame>(std::move(frame));
     }
 
@@ -36,6 +40,16 @@ namespace Engine::Render::DrawCapture::State
     auto ActorFrameStore::HasActors() const -> bool
     {
         return m_IsPopulated.load();
+    }
+
+    auto ActorFrameStore::RequestSkeletonLog() -> void
+    {
+        m_IsSkeletonLogRequested.store(true);
+    }
+
+    auto ActorFrameStore::TakeSkeletonLogRequest() -> bool
+    {
+        return m_IsSkeletonLogRequested.exchange(false);
     }
 
     auto ActorFrameStore::SetStatus(ActorStatus status) -> void

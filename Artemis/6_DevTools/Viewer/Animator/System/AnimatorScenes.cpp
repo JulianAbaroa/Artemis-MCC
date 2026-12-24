@@ -43,11 +43,12 @@ namespace
         std::pair{ PoseKind::Braids, std::string_view{ "braids" } }, std::pair{ PoseKind::SixSeven, std::string_view{ "sixseven" } } };
 
     // The numbers of a pose in the file, by name.
-    constexpr std::array<std::pair<std::string_view, float GhostPoseOptions::*>, 8> k_PoseNumbers{
+    constexpr std::array<std::pair<std::string_view, float GhostPoseOptions::*>, 10> k_PoseNumbers{
         std::pair{ std::string_view{ "handHeight" }, &GhostPoseOptions::HandHeight }, std::pair{ std::string_view{ "handWidth" }, &GhostPoseOptions::HandWidth },
         std::pair{ std::string_view{ "handForward" }, &GhostPoseOptions::HandForward }, std::pair{ std::string_view{ "headTilt" }, &GhostPoseOptions::HeadTiltDegrees },
         std::pair{ std::string_view{ "handRoll" }, &GhostPoseOptions::HandRollDegrees }, std::pair{ std::string_view{ "shoulders" }, &GhostPoseOptions::ClavicleShare },
-        std::pair{ std::string_view{ "cycle" }, &GhostPoseOptions::CycleSeconds }, std::pair{ std::string_view{ "amplitude" }, &GhostPoseOptions::Amplitude } };
+        std::pair{ std::string_view{ "cycle" }, &GhostPoseOptions::CycleSeconds }, std::pair{ std::string_view{ "amplitude" }, &GhostPoseOptions::Amplitude },
+        std::pair{ std::string_view{ "handBend" }, &GhostPoseOptions::HandBendDegrees }, std::pair{ std::string_view{ "handSide" }, &GhostPoseOptions::HandSideDegrees } };
 
     enum class JsonKind : std::uint8_t
     {

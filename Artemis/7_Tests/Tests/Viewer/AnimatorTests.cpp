@@ -20,6 +20,7 @@ namespace
     using Engine::Render::DrawCapture::System::PlaceRest;
     using Engine::Render::DrawCapture::Type::ActorFrame;
     using Engine::Render::DrawCapture::Type::ActorPlacement;
+    using Engine::Render::DrawCapture::Type::GhostPoseOptions;
     using Engine::Render::DrawCapture::Type::GhostSource;
     using Engine::Render::DrawCapture::Type::PoseKind;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
@@ -71,6 +72,8 @@ TEST(AnimatorTests, ASceneReadsBackAsWritten)
     posed.Pose.Kind = PoseKind::SixSeven;
     posed.Pose.HandHeight = 0.3f;
     posed.Pose.Amplitude = 0.7f;
+    posed.Pose.HandBendDegrees = -35.5f;
+    posed.Pose.HandSideDegrees = 12.25f;
     scene.Actors = { posed, Actor{ .Name = "Dos" } };
 
     const SceneReading reading{ ParseScene(FormatScene(scene)) };
@@ -102,6 +105,17 @@ TEST(AnimatorTests, AnUnknownFieldIsIgnoredAndAMissingOneKeepsItsDefault)
     EXPECT_EQ(reading.Read->Actors[0].Team, k_NoTeam);
     EXPECT_TRUE(reading.Read->Actors[0].IsVisible);
     EXPECT_EQ(reading.Read->Actors[0].Pose.Kind, PoseKind::None);
+}
+
+TEST(AnimatorTests, ASceneFromBeforeTheBendsOfTheWristLoadsWithThemAtZero)
+{
+    // The pose as the first version wrote it.
+    const SceneReading reading{ ParseScene(R"({ "version": 1, "name": "Test", "actors": [ { "name": "Actor 1", "look": "Six", "position": [244.00313, -33.909367, -4.7000003],
+        "yaw": 149.87863, "team": null, "visible": true, "pose": { "kind": "sixseven", "handHeight": 0, "handWidth": 0, "handForward": 0, "headTilt": 0, "handRoll": 5,
+        "shoulders": 0.25, "cycle": 0.5, "amplitude": 0.35 } } ] })") };
+    ASSERT_TRUE(reading.Read.has_value()) << reading.Problem;
+    ASSERT_EQ(reading.Read->Actors.size(), 1u);
+    EXPECT_TRUE(reading.Read->Actors[0].Pose == (GhostPoseOptions{ .Kind = PoseKind::SixSeven, .HandRollDegrees = 5.0f }));
 }
 
 TEST(AnimatorTests, ABrokenSceneGivesNothingButTheProblem)
@@ -252,6 +266,12 @@ TEST(AnimatorTests, AnEditKeepsThePlaceAndRefusesWhatCannotBeDrawn)
     store.MoveActor(id, Vec3{ infinite, 0.0f, 0.0f });
     edited.YawDegrees = infinite;
     store.EditActor(edited);
+    edited.YawDegrees = 90.0f;
+    edited.Pose.HandBendDegrees = infinite;
+    store.EditActor(edited);
+    edited.Pose.HandBendDegrees = 0.0f;
+    edited.Pose.HandSideDegrees = infinite;
+    store.EditActor(edited);
     EXPECT_EQ(store.CopyScene().Actors[0].Position.X, 1.0f);
     EXPECT_EQ(store.CopyScene().Actors[0].YawDegrees, 45.0f);
 }
@@ -267,4 +287,17 @@ TEST(AnimatorTests, APlaceNobodyAnswersIsDroppedAndSaysSo)
     store.DropOldPlaceRequest(start + std::chrono::seconds{ 5 });
     EXPECT_FALSE(store.TakePlaceRequest().has_value());
     EXPECT_FALSE(store.GetNote().empty());
+}
+
+TEST(AnimatorTests, TheSkeletonIsAskedOnceAndForgottenWithoutActors)
+{
+    ActorFrameStore store{};
+    store.Publish(ActorFrame{ .Actors = { ActorPlacement{} } });
+    store.RequestSkeletonLog();
+    EXPECT_TRUE(store.TakeSkeletonLogRequest());
+    EXPECT_FALSE(store.TakeSkeletonLogRequest());
+
+    store.RequestSkeletonLog();
+    store.Publish(ActorFrame{});
+    EXPECT_FALSE(store.TakeSkeletonLogRequest());
 }

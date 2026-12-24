@@ -677,7 +677,7 @@ namespace DevTools::Viewer::Theater::System
             const auto start{ std::chrono::steady_clock::now() };
             GhostFrame frame{ m_GhostFrameStore.TakeSpare() };
             FillGhosts(m_Instants, copies, spacing, m_Pool, frame);
-            // POSE.1: the clock of the theater at these poses, so an animated custom pose follows the clock.
+            // The clock of the theater at these poses, for GetShownClock.
             frame.Seconds = m_Clock.Seconds;
             const auto made{ static_cast<std::uint32_t>((std::min)(frame.Ghosts.size(), k_MaxGhosts)) };
             {
