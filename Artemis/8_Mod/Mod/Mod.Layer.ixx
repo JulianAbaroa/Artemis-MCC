@@ -126,6 +126,7 @@ export namespace Mod
             .m_RenderStore = m_Render.m_RenderStore,
             .m_DrawCaptureStore = m_Render.m_DrawCaptureStore,
             .m_GhostFrameStore = m_Render.m_GhostFrameStore,
+            .m_GhostLookStore = m_Render.m_LookStore,
             .m_EntryInjectionStore = m_Render.m_EntryInjectionStore,
             .m_InputService = m_Render.m_InputService,
             .m_CaptureStore = m_Capture.m_CaptureStore,

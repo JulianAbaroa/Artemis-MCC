@@ -154,6 +154,8 @@
     <ClCompile Include="Oracle\Type\DevTools.Workbench.Oracle.Type.ixx" />
     <ClCompile Include="Director\System\DirectorUIService.cpp" />
     <ClCompile Include="Director\System\DirectorUIService.ixx" />
+    <ClCompile Include="Animator\System\AnimatorUIService.cpp" />
+    <ClCompile Include="Animator\System\AnimatorUIService.ixx" />
     <ClCompile Include="Options\System\OptionsUIService.cpp" />
     <ClCompile Include="Options\System\OptionsUIService.ixx" />
     <ClCompile Include="Theater\State\TheaterUIStore.cpp" />

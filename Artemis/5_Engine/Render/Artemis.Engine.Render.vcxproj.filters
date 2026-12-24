@@ -207,6 +207,12 @@
     <ClCompile Include="DrawCapture\State\GhostFrameStore.ixx">
       <Filter>DrawCapture\State</Filter>
     </ClCompile>
+    <ClCompile Include="DrawCapture\State\GhostLookStore.cpp">
+      <Filter>DrawCapture\State</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\State\GhostLookStore.ixx">
+      <Filter>DrawCapture\State</Filter>
+    </ClCompile>
     <ClCompile Include="DrawCapture\State\EntryInjectionStore.cpp">
       <Filter>DrawCapture\State</Filter>
     </ClCompile>
@@ -232,6 +238,12 @@
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
     <ClCompile Include="DrawCapture\System\GhostPose.ixx">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\GhostLooks.cpp">
+      <Filter>DrawCapture\System</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\System\GhostLooks.ixx">
       <Filter>DrawCapture\System</Filter>
     </ClCompile>
     <ClCompile Include="DrawCapture\System\GhostInstancing.ixx">

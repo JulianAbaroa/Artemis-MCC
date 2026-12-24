@@ -9,6 +9,7 @@ import :GhostGpuMeter;
 import :PaletteMap;
 import :GhostPaletteSkin;
 import :GhostPose;
+import :GhostLooks;
 
 import Common.Engine.Type;
 import Common.Math.Type;
@@ -47,12 +48,15 @@ namespace
     using Engine::Render::DrawCapture::Type::InstanceTagState;
     using Engine::Render::DrawCapture::Type::GhostLodLimits;
     using Engine::Render::DrawCapture::Type::GhostLodMeshNote;
+    using Engine::Render::DrawCapture::Type::GhostLook;
+    using Engine::Render::DrawCapture::Type::GhostLookRequest;
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
     using Engine::Render::DrawCapture::Type::GhostPoseOptions;
     using Engine::Render::DrawCapture::Type::PoseKind;
     using Engine::Render::DrawCapture::Type::k_GhostLodLevels;
 
+    using Engine::Render::DrawCapture::Type::ModeLayout;
     using Engine::Render::DrawCapture::Type::ModeStatus;
     using Engine::Render::DrawCapture::Type::TargetSources;
     using Engine::Render::DrawCapture::Type::TheaterModel;
@@ -103,7 +107,13 @@ namespace
     using Engine::Render::DrawCapture::Type::k_TeamColors;
     using Engine::Render::DrawCapture::Type::TeamColor;
     using Engine::Render::DrawCapture::Type::DatumSource;
+    using Engine::Render::DrawCapture::Type::ObjectHeader;
     using Engine::Render::DrawCapture::Type::SavedDatum;
+    using Engine::Render::DrawCapture::Type::k_LookExtension;
+    using Engine::Render::DrawCapture::Type::k_LookFolder;
+    using Engine::Render::DrawCapture::Type::k_MaxLookBytes;
+    using Engine::Render::DrawCapture::Type::k_MaxLooks;
+    using Engine::Render::DrawCapture::Type::k_NoLook;
     using Engine::Render::DrawCapture::Type::k_SavedDatumFile;
     using Engine::Render::DrawCapture::Type::k_CapturesFolder;
     using Engine::Render::DrawCapture::Type::k_VertexDumpPrefix;
@@ -203,7 +213,8 @@ namespace
     auto MakeSlotKey(const GhostObject& object) -> PreparedSlotKey
     {
         const std::array<float, 3>& root{ object.Nodes.front().Translation };
-        return PreparedSlotKey{ .DefinitionTag = object.DefinitionTag, .Team = object.Team, .Root = Vec3{ .X = root[0], .Y = root[1], .Z = root[2] } };
+        return PreparedSlotKey{ .DefinitionTag = object.DefinitionTag, .Team = object.Team, .Root = Vec3{ .X = root[0], .Y = root[1], .Z = root[2] },
+            .Look = object.Look };
     }
 
     // Reads a value of the game module by its address.
@@ -515,6 +526,8 @@ namespace Engine::Render::DrawCapture::System
         m_Status.Candidates = std::move(candidates);
         m_Status.VisibleEntries = visible;
         m_Frame = frame;
+
+        this->SettleLooks();
     }
 
     auto EntryInjectionService::AddTimings(steady_clock::time_point now) -> void
@@ -923,7 +936,7 @@ namespace Engine::Render::DrawCapture::System
     {
         if (!isHalving || !isFar || isTurn) return false;
         if (!kept.Frame || *kept.Frame + 1 != frame) return false;
-        if (kept.Key.DefinitionTag != key.DefinitionTag || kept.Key.Team != key.Team) return false;
+        if (kept.Key.DefinitionTag != key.DefinitionTag || kept.Key.Team != key.Team || kept.Key.Look != key.Look) return false;
 
         const float dx{ key.Root.X - kept.Key.Root.X };
         const float dy{ key.Root.Y - kept.Key.Root.Y };
@@ -1247,27 +1260,135 @@ namespace Engine::Render::DrawCapture::System
         }
     }
 
-    auto EntryInjectionService::FindDatum(std::uint32_t definition) const -> DatumSource
+    auto EntryInjectionService::FindDatum(std::uint32_t definition, std::uint32_t look, std::shared_ptr<const GhostLook>& held) const -> DatumSource
     {
         const auto model{ m_TheaterModels.find(definition) };
         if (model == m_TheaterModels.end()) return DatumSource{};
 
-        const TheaterModel& resolved{ model->second };
-        if (resolved.Template != nullptr && !resolved.Template->Datum.empty())
-        {
-            return DatumSource{ .Datum = &resolved.Template->Datum, .Header = &resolved.Template->DatumHeader };
-        }
+        const bool hasLook{ look != k_NoLook };
+        if (hasLook) held = m_LookStore.Find(look);
 
-        // A saved datum of another map can have the same mode tag: the counts of the layout must match too.
-        const auto saved{ m_SavedDatums.find(resolved.ModeTag) };
-        if (resolved.Mode.Status != ModeStatus::Ok || saved == m_SavedDatums.end() || saved->second.NodeCount != resolved.Mode.NodeCount ||
-            saved->second.MeshCount != resolved.Mode.MeshCount) return DatumSource{};
-
-        return DatumSource{ .Datum = &saved->second.Datum, .Header = &saved->second.Header, .IsSaved = true };
+        const auto saved{ m_SavedDatums.find(model->second.ModeTag) };
+        return ChooseDatum(model->second, hasLook, held.get(), saved != m_SavedDatums.end() ? &saved->second : nullptr);
     }
 
-    auto EntryInjectionService::CopyDatum(std::uint32_t handle, ObjectHeader& header) const -> std::vector<std::uint8_t>
+    auto EntryInjectionService::LoadLooks() -> void
     {
+        m_IsLooksLoaded = true;
+        const std::string storage{ m_SettingsStore.GetAppDataDirectory() };
+        if (storage.empty()) return;
+
+        const std::filesystem::path folder{ std::filesystem::path(storage) / k_LookFolder };
+        std::error_code error{};
+        std::vector<std::filesystem::path> files{};
+        for (std::filesystem::directory_iterator entry{ folder, error }; !error && entry != std::filesystem::directory_iterator{}; entry.increment(error))
+        {
+            if (entry->path().extension() == k_LookExtension) files.push_back(entry->path());
+        }
+        std::ranges::sort(files);
+        if (files.size() > k_MaxLooks)
+        {
+            m_Log.Message("[EntryInjectionService] WARNING: {} looks in {}, only the first {} are read.", files.size(), PathText(folder), k_MaxLooks);
+            files.resize(k_MaxLooks);
+        }
+
+        for (const std::filesystem::path& file : files)
+        {
+            const std::uintmax_t size{ std::filesystem::file_size(file, error) };
+            if (error || size > k_MaxLookBytes)
+            {
+                m_Log.Message("[EntryInjectionService] WARNING: The look {} is not there or is too big, it is not used.", PathText(file));
+                continue;
+            }
+
+            std::ifstream stream{ file, std::ios::binary };
+            const std::vector<char> text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
+            std::optional<GhostLook> look{ DecodeLook(std::span{ reinterpret_cast<const std::uint8_t*>(text.data()), text.size() }) };
+            if (!look)
+            {
+                m_Log.Message("[EntryInjectionService] WARNING: The look {} does not read (another version or cut), it is not used.", PathText(file));
+                continue;
+            }
+            // note: Of two files with one name the one Artemis wrote is used, so a copy never undoes a later save.
+            if (m_LookStore.FindId(look->Name) != k_NoLook && file.filename() != LookFileName(look->Name))
+            {
+                m_Log.Message("[EntryInjectionService] WARNING: The look {} has the name of another file, it is not used.", PathText(file));
+                continue;
+            }
+            m_LookStore.Set(std::move(*look));
+        }
+
+        if (!files.empty()) m_Log.Message("[EntryInjectionService] INFO: {} looks read from {}.", m_LookStore.ListNames().size(), PathText(folder));
+    }
+
+    auto EntryInjectionService::SettleLooks() -> void
+    {
+        // note: This runs inside the pass list of the engine, which must never see an exception of the files.
+        try
+        {
+            if (!m_IsLooksLoaded) this->LoadLooks();
+
+            const std::optional<GhostLookRequest> request{ m_LookStore.TakeSaveRequest() };
+            if (!request) return;
+
+            const std::string note{ this->SaveLook(*request) };
+            m_LookStore.SetNote(note);
+            m_Log.Message("[EntryInjectionService] INFO: Look '{}' of biped {:08X}: {}.", request->Name, request->Biped, note);
+        }
+        catch (const std::exception& exception)
+        {
+            m_Log.Message("[EntryInjectionService] ERROR: The looks failed: {}.", exception.what());
+            m_LookStore.SetNote("failed, see the log");
+        }
+    }
+
+    auto EntryInjectionService::SaveLook(const GhostLookRequest& request) -> std::string
+    {
+        GhostLook look{ .Name = CleanLookName(request.Name) };
+        if (look.Name.empty()) return "not saved, it needs a name";
+        if (!m_Sources.Read) return "not saved, the memory of the game cannot be read";
+
+        // The game thread can move or write the datum while it is copied: only two equal copies are taken.
+        ObjectHeader second{};
+        bool isCleaned{ false };
+        bool isAgainCleaned{ false };
+        look.Datum.Datum = this->CopyDatum(request.Biped, look.Datum.Header, isCleaned);
+        const std::vector<std::uint8_t> again{ this->CopyDatum(request.Biped, second, isAgainCleaned) };
+        if (look.Datum.Datum.empty() || again.empty()) return "not saved, your Spartan was not found (are you alive?)";
+        if (!isCleaned) return "not saved, the objects of the match could not be read, try again";
+        if (look.Datum.Header.Bytes != second.Bytes || !IsSameLook(look.Datum.Datum, again)) return "not saved, the Spartan changed while it was copied, try again";
+
+        std::uint32_t definition{ 0 };
+        std::memcpy(&definition, look.Datum.Datum.data() + ObjeOffset::k_TagHandle, sizeof(definition));
+        look.Datum.ModeTag = ReadModeTag(m_Sources, definition);
+        const ModeLayout mode{ ReadModeLayout(m_Sources, look.Datum.ModeTag) };
+        if (look.Datum.ModeTag == 0 || mode.Status != ModeStatus::Ok) return "not saved, its render model did not read";
+
+        look.Datum.NodeCount = mode.NodeCount;
+        look.Datum.MeshCount = mode.MeshCount;
+        if (!IsLookDatum(look.Datum)) return "not saved, the object is not a whole Spartan";
+        ClearLookOwners(look.Datum.Datum);
+
+        const std::string storage{ m_SettingsStore.GetAppDataDirectory() };
+        const std::vector<std::uint8_t> bytes{ EncodeLook(look) };
+        const std::string name{ LookFileName(look.Name) };
+        m_LookStore.Set(std::move(look));
+        if (storage.empty()) return "kept for this session only, there is no Artemis folder in LOCALAPPDATA";
+
+        const std::filesystem::path folder{ std::filesystem::path(storage) / k_LookFolder };
+        std::error_code error{};
+        std::filesystem::create_directories(folder, error);
+        std::ofstream stream{ folder / name, std::ios::binary | std::ios::trunc };
+        stream.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        stream.close();
+        if (error || !stream) return "kept for this session only, its file could not be written";
+
+        return std::format("saved ({} bytes)", bytes.size());
+    }
+
+    auto EntryInjectionService::CopyDatum(std::uint32_t handle, ObjectHeader& header, bool& isCleaned) const -> std::vector<std::uint8_t>
+    {
+        isCleaned = false;
         std::vector<std::uint8_t> datum{};
         if (m_TlsIndex == nullptr || handle == 0xFFFFFFFF) return datum;
 
@@ -1303,6 +1424,7 @@ namespace Engine::Render::DrawCapture::System
         if (!m_Sources.Read(data, table.data(), table.size())) return datum;
 
         const std::vector<std::size_t> cleared{ EntryInjectionService::ClearObjectHandles(datum, table) };
+        isCleaned = true;
         std::string offsets{};
         for (const std::size_t offset : cleared) offsets += std::format(" {:X}", offset);
         m_Log.Message("[EntryInjectionService] INFO: Datum of object {:08X} ({} bytes) copied, {} handles of live objects cleared at:{}.", handle, size,
@@ -1372,7 +1494,13 @@ namespace Engine::Render::DrawCapture::System
     {
         // The datum is a copy of the datum of the object the template of this model was taken from (every field the engine expects is valid), with the nodes of
         // the ghost, its sphere moved with it and no parent, child, sibling or player.
-        const DatumSource found{ this->FindDatum(ghost.DefinitionTag) };
+        std::shared_ptr<const GhostLook> look{};
+        const DatumSource found{ this->FindDatum(ghost.DefinitionTag, ghost.Look, look) };
+        if (found.IsLookMissing && m_MissingLooks.insert(ghost.Look).second)
+        {
+            m_Log.Message("[EntryInjectionService] WARNING: Look {} is gone or is of another model than definition {:08X}, the datum of the model is used.", ghost.Look,
+                ghost.DefinitionTag);
+        }
         if (found.Datum == nullptr || ghost.Nodes.empty()) return false;
 
         const std::vector<std::uint8_t>& source{ *found.Datum };
@@ -1391,6 +1519,8 @@ namespace Engine::Render::DrawCapture::System
         write(ObjeOffset::k_NextSiblingHandle, none);
         write(ObjeOffset::k_ChildHandle, none);
         write(ObjeOffset::k_ParentHandle, none);
+        // A look can come from another map, where the same model has another definition.
+        if (look && found.Datum == &look->Datum.Datum) write(ObjeOffset::k_TagHandle, ghost.DefinitionTag);
 
         const std::uint8_t kind{ found.Header->Bytes[k_EntryKindOffset] };
         if (kind < 32 && (k_UnitKindMask >> kind & 1u) != 0)
@@ -1515,10 +1645,12 @@ namespace Engine::Render::DrawCapture::System
         this->CountSlotChanges(objects);
         m_FakeTags.resize(objects.size());
         m_FakeTeams.resize(objects.size());
+        m_FakeLooks.resize(objects.size());
         for (std::size_t slot{ 0 }; slot < objects.size(); ++slot)
         {
             m_FakeTags[slot] = objects[slot]->DefinitionTag;
             m_FakeTeams[slot] = objects[slot]->Team;
+            m_FakeLooks[slot] = objects[slot]->Look;
         }
         m_FakeEntries.assign(objects.size() * k_RenderEntryStride, 0);
 
@@ -1663,7 +1795,7 @@ namespace Engine::Render::DrawCapture::System
             const auto paletteOffset{ ReadValue<std::int32_t>(module + k_PaletteOffsetRva) };
             const std::int32_t result{ CallPrepareEntry(prepare, context, tables, handle, entry, fault) };
             ++engineCalls;
-            if (isNewBlock) m_BlockOwners[slot] = BlockOwner{ .DefinitionTag = m_FakeTags[slot], .Team = m_FakeTeams[slot] };
+            if (isNewBlock) m_BlockOwners[slot] = BlockOwner{ .DefinitionTag = m_FakeTags[slot], .Team = m_FakeTeams[slot], .Look = m_FakeLooks[slot] };
             GhostPrepareReport& outcome{ m_PrepareReports[m_FakeTags[slot]] };
             ++outcome.Prepared;
 
@@ -1831,7 +1963,7 @@ namespace Engine::Render::DrawCapture::System
 
     auto EntryInjectionService::IsOtherOwner(const BlockOwner& owner, const BlockOwner& current) -> bool
     {
-        return owner.DefinitionTag != current.DefinitionTag || owner.Team != current.Team;
+        return owner.DefinitionTag != current.DefinitionTag || owner.Team != current.Team || owner.Look != current.Look;
     }
 
     auto EntryInjectionService::BoundRenderState(std::span<std::uint8_t> pool, std::uintptr_t renderState) -> std::span<std::uint8_t>
@@ -1868,7 +2000,7 @@ namespace Engine::Render::DrawCapture::System
 
         for (std::size_t slot{ 0 }; slot < (std::min)(objects.size(), m_SlotKinds.size()); ++slot)
         {
-            const BlockOwner now{ .DefinitionTag = objects[slot]->DefinitionTag, .Team = objects[slot]->Team };
+            const BlockOwner now{ .DefinitionTag = objects[slot]->DefinitionTag, .Team = objects[slot]->Team, .Look = objects[slot]->Look };
             const BlockOwner before{ std::exchange(m_SlotKinds[slot], now) };
             if (!isLogging || !EntryInjectionService::IsOtherOwner(before, now) || m_FakePoolMap[k_FakeObjectIndex + slot] == k_NoHandle) continue;
 
@@ -1911,7 +2043,7 @@ namespace Engine::Render::DrawCapture::System
                 continue;
             }
 
-            const BlockOwner current{ .DefinitionTag = m_FakeTags[block.Slot], .Team = m_FakeTeams[block.Slot] };
+            const BlockOwner current{ .DefinitionTag = m_FakeTags[block.Slot], .Team = m_FakeTeams[block.Slot], .Look = m_FakeLooks[block.Slot] };
             const BlockOwner before{ m_BlockOwners[block.Slot] };
             const bool isCorrected{ EntryInjectionService::IsBlockCorrected(isCorrecting, m_BlockColorFormat, block.IsNew, held, own) };
             if (isCorrected)
@@ -2120,7 +2252,8 @@ namespace Engine::Render::DrawCapture::System
                 level = GhostLod::ChooseLevel(EntryInjectionService::EffectiveDistance(distance, lodCamera->M11, k_FarPartReferenceFocal), limits);
             }
 
-            entry.Key = InstanceGroupKey{ .DefinitionTag = m_FakeTags[slot], .Team = m_FakeTeams[slot], .Cell = GhostInstancing::MakeCell(m_FakeRoots[slot], cellSize), .Level = level };
+            entry.Key = InstanceGroupKey{ .DefinitionTag = m_FakeTags[slot], .Team = m_FakeTeams[slot], .Cell = GhostInstancing::MakeCell(m_FakeRoots[slot], cellSize), .Level = level,
+                .Look = m_FakeLooks[slot] };
             out.push_back(entry);
         }
         return notSeen;
@@ -2405,6 +2538,9 @@ namespace Engine::Render::DrawCapture::System
         TheaterModel& model{ found->second };
         if (!isNew) return model;
 
+        // The palettes built from nodes point at the layouts, so the list never moves (it has at most this many).
+        model.Skins.reserve(k_MaxSkinLayouts);
+
         // note: Each definition is resolved once, so the tag lookups of the render thread stay few.
         model.ModeTag = ReadModeTag(m_Sources, definition);
         if (model.ModeTag == 0)
@@ -2458,7 +2594,8 @@ namespace Engine::Render::DrawCapture::System
             const std::uintptr_t entry{ module + k_RenderEntryTableRva + static_cast<std::uintptr_t>(candidate.Index) * k_RenderEntryStride };
             auto entryTemplate{ std::make_unique<EntryTemplate>() };
             entryTemplate->Model = candidate.Model;
-            entryTemplate->Datum = this->CopyDatum(ReadValue<std::uint32_t>(entry + k_EntryObjectHandleOffset), entryTemplate->DatumHeader);
+            bool isCleaned{ false };
+            entryTemplate->Datum = this->CopyDatum(ReadValue<std::uint32_t>(entry + k_EntryObjectHandleOffset), entryTemplate->DatumHeader, isCleaned);
             if (entryTemplate->Datum.empty()) continue;
 
             m_Log.Message("[EntryInjectionService] INFO: Template of model {} taken from entry {}: a datum of {} bytes.", candidate.Model, candidate.Index,

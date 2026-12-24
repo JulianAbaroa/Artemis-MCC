@@ -65,6 +65,7 @@ namespace
     using Engine::Render::State::RenderStore;
     using Engine::Render::System::RenderService;
     using Engine::Render::DrawCapture::State::GhostFrameStore;
+    using Engine::Render::DrawCapture::State::GhostLookStore;
 }
 
 export namespace DevTools::Viewer::Access::Type
@@ -81,6 +82,9 @@ export namespace DevTools::Viewer::Access::Type
 
         // The ghosts of the theater (P6): the theater of the Viewer publishes the poses, the engine path draws them (EntryInjectionService).
         GhostFrameStore& m_GhostFrameStore;
+
+        // The looks with a name (AN.1): the Animator tab asks to keep the one of the local player.
+        GhostLookStore& m_GhostLookStore;
 
         // The request and the status of the render entry injection test (TEMPORAL RE-H1).
         EntryInjectionStore& m_EntryInjectionStore;

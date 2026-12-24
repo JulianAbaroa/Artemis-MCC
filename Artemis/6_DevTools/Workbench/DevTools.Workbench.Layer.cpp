@@ -48,6 +48,9 @@ namespace DevTools::Workbench
         m_LauncherUIService.DrawTab(Tab::Director, "Director", [this] {
             m_DirectorUIService.Draw();
         });
+        m_LauncherUIService.DrawTab(Tab::Animator, "Animator", [this] {
+            m_AnimatorUIService.Draw();
+        });
         m_LauncherUIService.DrawTab(Tab::DefinitionsInspector, "Definitions Inspector", [this] {
             m_DefinitionsInspectorUIService.Draw();
         });

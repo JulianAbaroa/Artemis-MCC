@@ -47,6 +47,8 @@ export namespace Engine::Render::DrawCapture::System
         using SavedDatum = Engine::Render::DrawCapture::Type::SavedDatum;
         using DatumSource = Engine::Render::DrawCapture::Type::DatumSource;
         using GhostObject = Engine::Render::DrawCapture::Type::GhostObject;
+        using GhostLook = Engine::Render::DrawCapture::Type::GhostLook;
+        using GhostLookRequest = Engine::Render::DrawCapture::Type::GhostLookRequest;
         using GhostGpuTimings = Engine::Render::DrawCapture::Type::GhostGpuTimings;
         using GameCameraService = Engine::Base::Memory::System::GameCameraService;
         using GameCamera = Engine::Base::Memory::Type::GameCamera::GameCamera;
@@ -88,13 +90,14 @@ export namespace Engine::Render::DrawCapture::System
 
         using EntryInjectionStore = Engine::Render::DrawCapture::State::EntryInjectionStore;
         using GhostFrameStore = Engine::Render::DrawCapture::State::GhostFrameStore;
+        using GhostLookStore = Engine::Render::DrawCapture::State::GhostLookStore;
         using SettingsStore = Services::Settings::State::SettingsStore;
         using RenderStore = Engine::Render::State::RenderStore;
 
     public:
         EntryInjectionService(Log& log, AOBService& aobService, GameCameraService& gameCamera, EntryInjectionStore& store, GhostFrameStore& ghostFrameStore,
-            SettingsStore& settingsStore, const RenderStore& renderStore, TargetSources sources) :
-            m_Log(log), m_AOBService(aobService), m_GameCamera(gameCamera), m_Store(store), m_GhostFrameStore(ghostFrameStore), m_SettingsStore(settingsStore),
+            GhostLookStore& lookStore, SettingsStore& settingsStore, const RenderStore& renderStore, TargetSources sources) :
+            m_Log(log), m_AOBService(aobService), m_GameCamera(gameCamera), m_Store(store), m_GhostFrameStore(ghostFrameStore), m_LookStore(lookStore), m_SettingsStore(settingsStore),
             m_RenderStore(renderStore), m_Sources(std::move(sources)) {}
         ~EntryInjectionService() = default;
 
@@ -153,7 +156,7 @@ export namespace Engine::Render::DrawCapture::System
         // return: The measured team whose color this is, each channel within k_ChangeColorTolerance, or nullopt.
         static auto TeamOfColor(const std::array<float, 3>& color) -> std::optional<std::uint8_t>;
 
-        // return: Whether an object is of another definition or team than the one the change colors of its block were taken from.
+        // return: Whether an object is of another definition, team or look than the one the change colors of its block were taken from.
         static auto IsOtherOwner(const BlockOwner& owner, const BlockOwner& current) -> bool;
 
         // return: The pass among the passes of the ghosts, or nullopt for a pass they are never drawn in.
@@ -217,6 +220,7 @@ export namespace Engine::Render::DrawCapture::System
         GameCameraService& m_GameCamera;
         EntryInjectionStore& m_Store;
         GhostFrameStore& m_GhostFrameStore;
+        GhostLookStore& m_LookStore;
         SettingsStore& m_SettingsStore;
         const RenderStore& m_RenderStore;
         TargetSources m_Sources;
@@ -378,7 +382,7 @@ export namespace Engine::Render::DrawCapture::System
         // The ghosts as objects of the engine (Diseno A24): every object of every ghost put in fake tables of objects so the engine builds its render entry
         // itself (0x24A588) once per frame, then drawn with the model render. Faults of the engine inside the call are caught and stop the ghosts until they
         // are turned off and on again.
-        auto CopyDatum(std::uint32_t handle, ObjectHeader& header) const -> std::vector<std::uint8_t>;
+        auto CopyDatum(std::uint32_t handle, ObjectHeader& header, bool& isCleaned) const -> std::vector<std::uint8_t>;
         auto BuildFakeTables(std::uintptr_t context) -> bool;
         auto BuildFakeObject(std::uint32_t slot, const GhostObject& ghost) -> bool;
         auto PrepareFakeObjects(std::uintptr_t module) -> void;
@@ -428,7 +432,18 @@ export namespace Engine::Render::DrawCapture::System
         // template is added and the file written again. A ghost whose model has no template takes the saved datum of its mode when the counts of the layout match.
         auto LoadSavedDatums() -> void;
         auto SaveDatum(const EntryTemplate& entryTemplate) -> void;
-        auto FindDatum(std::uint32_t definition) const -> DatumSource;
+        // param look: The look the ghost asks for, k_NoLook for none.
+        // param held: Keeps the look while the source is used.
+        auto FindDatum(std::uint32_t definition, std::uint32_t look, std::shared_ptr<const GhostLook>& held) const -> DatumSource;
+
+        // AN.1, the looks with a name (k_LookFolder): read once, at the first frame. The request of the panel is taken at the start of a frame, ghosts or not, and
+        // the biped is found by its handle, so it works in first person too, when the game draws no entry of it.
+        // note: It only reads the memory of the game. A file cut or of another version is left out with a WARNING.
+        auto LoadLooks() -> void;
+        auto SettleLooks() -> void;
+
+        // return: What the panel says of the request.
+        auto SaveLook(const GhostLookRequest& request) -> std::string;
 
         std::atomic<std::uintptr_t> m_PrepareEntry{ 0 };
         const std::uint32_t* m_TlsIndex{ nullptr };
@@ -463,6 +478,7 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<const GhostObject*> m_FakeObjects{};
         std::shared_ptr<const GhostFrame> m_FakeObjectFrame{};
         std::vector<std::uint8_t> m_FakeTeams{};
+        std::vector<std::uint32_t> m_FakeLooks{};
         // GR6 B: the objects whose palette was built from their nodes in this frame (they have no entry), and the work of building them.
         std::vector<std::uint8_t> m_NodeBuilt{};
         // GR9b G: by slot, the objects of the frame whose palette is built from their nodes on the GPU (no layout for the others).
@@ -481,6 +497,9 @@ export namespace Engine::Render::DrawCapture::System
         bool m_IsFakeObjectLogged{ false };
         std::unordered_map<std::uint32_t, SavedDatum> m_SavedDatums{};
         bool m_IsSavedDatumsLoaded{ false };
+        bool m_IsLooksLoaded{ false };
+        // The looks a ghost asked for that were not there, said once each.
+        std::set<std::uint32_t> m_MissingLooks{};
         std::uint32_t m_SavedDatumUses{ 0 };
     };
 }

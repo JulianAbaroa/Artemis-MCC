@@ -295,6 +295,7 @@
     <ClCompile Include="Engine\GhostInstancingTests.cpp" />
     <ClCompile Include="Engine\GhostSkinTests.cpp" />
     <ClCompile Include="Engine\GhostPoseTests.cpp" />
+    <ClCompile Include="Engine\GhostLookTests.cpp" />
     <ClCompile Include="Engine\GhostVertexDumpTests.cpp" />
     <ClCompile Include="Viewer\TheaterLibraryTests.cpp" />
     <ClCompile Include="Viewer\TheaterBenchTests.cpp" />

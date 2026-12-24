@@ -11,6 +11,7 @@ export namespace DevTools::Workbench::Launcher::Type
         Viewer,
         Theater,
         Director,
+        Animator,
         DefinitionsInspector,
         Settings,
         Logs,

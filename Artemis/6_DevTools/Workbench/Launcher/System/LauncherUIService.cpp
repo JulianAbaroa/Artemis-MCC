@@ -27,6 +27,7 @@ namespace
         Tab::Viewer,
         Tab::Theater,
         Tab::Director,
+        Tab::Animator,
         Tab::DefinitionsInspector,
         Tab::Settings,
         Tab::Logs,
@@ -52,6 +53,7 @@ namespace
         case Tab::Viewer: return { "Viewer", "Viewer", &IconOf(IconId::Viewer) };
         case Tab::Theater: return { "Theater", "Theater", &IconOf(IconId::Theater) };
         case Tab::Director: return { "Director", "Director", &IconOf(IconId::Director) };
+        case Tab::Animator: return { "Animator", "Animator", nullptr };
         case Tab::Logs: return { "Logs", "Logs", &IconOf(IconId::Logs) };
         default: return { "?", "?", nullptr };
         }

@@ -872,6 +872,9 @@ export namespace Engine::Render::DrawCapture::Type
     // Most ghosts a frame holds. A frame with more keeps the first ones. The test of performance of the theater repeats its runs up to this many.
     inline constexpr std::size_t k_MaxGhosts{ 4096 };
 
+    // AN.1: no look, the object takes the template or the saved datum of its model.
+    inline constexpr std::uint32_t k_NoLook{ 0 };
+
     // One object of a ghost: the tag of its definition (the first u32 of its datum), its node matrices in world space and
     // its team as recorded (a carried flag has the team of the flag, not the one of the player).
     struct GhostObject
@@ -885,6 +888,8 @@ export namespace Engine::Render::DrawCapture::Type
         // What the object is for dropping far parts (GL1): the part of a child of the biped. Unknown means it is never dropped (the biped, the
         // object it rides, the flags), so a child of a recording that has no part (before .gpose version 3) is given EquippedWeapon by whoever fills it.
         Blam::Layout::Pose::Type::PosePart Part{ Blam::Layout::Pose::Type::PosePart::Unknown };
+        // AN.1: the look the object is drawn with (an id of GhostLookStore), k_NoLook for the datum of its model as every ghost of the theater.
+        std::uint32_t Look{ k_NoLook };
     };
 
     // One ghost: the objects of one run at the instant of the frame (its biped, its weapons and armor ability, the object it rides) and the team of its player
@@ -1048,12 +1053,41 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint32_t k_SavedDatumMagic{ 0x54444741 };
     inline constexpr std::uint32_t k_SavedDatumVersion{ 1 };
 
-    // Where the datum of a ghost object comes from: the template of its model (taken in this match) or the saved datum of its mode, none when neither.
+    // AN.1: the look of a player kept with a name: a copy of the datum of its biped, with its armor (the regions), its visor and its change colors.
+    struct GhostLook
+    {
+        std::string Name{};
+        SavedDatum Datum{};
+    };
+
+    // AN.1: a request of the panel to keep the look of a biped, found by its handle, with a name.
+    struct GhostLookRequest
+    {
+        std::string Name{};
+        std::uint32_t Biped{ 0 };
+    };
+
+    // The folder of the looks in the folder of Artemis, one file each: its extension, its first four bytes ("AGLK") and the version of its layout. After the magic
+    // and the version (u32 each), the CRC-32 of all that follows it (u32), the size of the name (u32), the name in UTF-8 and one saved datum as the file of the saved
+    // datums keeps it.
+    inline constexpr std::string_view k_LookFolder{ "Animator\\Looks" };
+    inline constexpr std::string_view k_LookExtension{ ".look" };
+    inline constexpr std::uint32_t k_LookMagic{ 0x4B4C4741 };
+    inline constexpr std::uint32_t k_LookVersion{ 1 };
+    // The most bytes of the name of a look, and the most looks read.
+    inline constexpr std::size_t k_MaxLookNameBytes{ 63 };
+    inline constexpr std::size_t k_MaxLooks{ 64 };
+    // The most bytes of a file that is read: a datum has at most 64 KB.
+    inline constexpr std::uintmax_t k_MaxLookBytes{ 131072 };
+
+    // Where the datum of a ghost object comes from: the look it asks for, the template of its model (taken in this match) or the saved datum of its mode, none
+    // when there is none. IsLookMissing says that it asked for a look that is not there or is of another model, so it took the datum of its model.
     struct DatumSource
     {
         const std::vector<std::uint8_t>* Datum{ nullptr };
         const ObjectHeader* Header{ nullptr };
         bool IsSaved{ false };
+        bool IsLookMissing{ false };
     };
     inline constexpr std::size_t k_EntryObjectHandleOffset{ 0xA0 };
     using PrepareEntryFunction = auto(__fastcall*)(std::uint32_t handle, float distance, std::uint8_t flag, void* entry, std::uint8_t* extra) -> std::uint8_t;
@@ -1082,6 +1116,7 @@ export namespace Engine::Render::DrawCapture::Type
     {
         std::uint32_t DefinitionTag{ 0 };
         std::uint8_t Team{ k_NoTeam };
+        std::uint32_t Look{ k_NoLook };
     };
 
     // An object the engine built in a frame, and whether it took its block of render state then.
@@ -1214,6 +1249,7 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t DefinitionTag{ 0 };
         std::uint8_t Team{ k_NoTeam };
         Vec3 Root{};
+        std::uint32_t Look{ k_NoLook };
     };
 
     // The key a slot was last prepared with and the frame of that preparation (none until then).
@@ -2116,13 +2152,14 @@ export namespace Engine::Render::DrawCapture::Type
         auto operator==(const InstanceCell&) const -> bool = default;
     };
 
-    // The key of a group: objects of one definition, one team, one cell and one level of the own LOD are drawn as one.
+    // The key of a group: objects of one definition, one team, one cell, one level of the own LOD and one look are drawn as one.
     struct InstanceGroupKey
     {
         std::uint32_t DefinitionTag{ 0 };
         std::uint8_t Team{ k_NoTeam };
         InstanceCell Cell{};
         std::uint8_t Level{ 0 };
+        std::uint32_t Look{ k_NoLook };
 
         auto operator==(const InstanceGroupKey&) const -> bool = default;
     };
@@ -2143,6 +2180,7 @@ export namespace Engine::Render::DrawCapture::Type
             mix(static_cast<std::uint32_t>(key.Cell.Y));
             mix(static_cast<std::uint32_t>(key.Cell.Z));
             mix(key.Level);
+            mix(key.Look);
             return static_cast<std::size_t>(hash);
         }
     };
