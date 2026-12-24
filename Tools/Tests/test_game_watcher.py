@@ -558,7 +558,7 @@ def Deploying(tmp_path):
     Files(tmp_path / "real" / "Artemis" / "MatchConfigs" / "sub", "c.json")
     Files(tmp_path / "real" / "Artemis" / "Presets", "stale.txt")
     Files(tmp_path / "game" / "presets", "new.txt")
-    return (Instance(tmp_path) + Functions("Sync-Presets") + f"$game = {Quote(tmp_path / 'game')}\n"
+    return (Instance(tmp_path) + Functions("Sync-Presets", "Sync-Clips") + f"$game = {Quote(tmp_path / 'game')}\n"
             "Initialize-ArtemisFolder $config $env:LOCALAPPDATA\n$result = Sync-Presets $config")
 
 
@@ -584,6 +584,34 @@ def test_match_configs_are_copied_once_and_never_overwritten(tmp_path):
     (own / "MatchConfigs" / "b.json").unlink()
     Run(tmp_path, body)
     assert Tree(own / "MatchConfigs") == {"a.json": b"instance"}
+
+
+def test_clips_are_copied_again_until_the_user_edits_them(tmp_path):
+    root = tmp_path / "repo"
+    clips = Files(root / "Data" / "Animations", "idle.gclip", "wave.gclip")
+    Files(root / "Data" / "Skeletons", "spartan_reach.json")
+    body = Instance(tmp_path) + Functions("Sync-Clips") + f"$root = {Quote(root)}\n$result = Sync-Clips $config"
+    own = tmp_path / "local" / "Artemis" / "Animator"
+    assert Run(tmp_path, body) == "3 clip files copied"
+    assert (own / "Clips" / "idle.gclip").read_bytes() == (clips / "idle.gclip").read_bytes()
+    assert (own / "Skeletons" / "spartan_reach.json").exists()
+    assert Run(tmp_path, body) == "0 clip files copied"
+
+    # A new version goes over the copy nobody touched, never over the one the user edited, not even the time after.
+    (own / "Clips" / "idle.gclip").write_text("mine", encoding="ascii")
+    (own / "Clips" / "own.gclip").write_text("only here", encoding="ascii")
+    for name in ("idle.gclip", "wave.gclip"):
+        (clips / name).write_text("version 2", encoding="ascii")
+    assert Run(tmp_path, body) == "1 clip files copied, kept as edited: idle.gclip"
+    assert Run(tmp_path, body) == "0 clip files copied, kept as edited: idle.gclip"
+    assert (own / "Clips" / "idle.gclip").read_text(encoding="ascii") == "mine"
+    assert (own / "Clips" / "own.gclip").read_text(encoding="ascii") == "only here"
+    assert (own / "Clips" / "wave.gclip").read_text(encoding="ascii") == "version 2"
+
+    # Without the record nothing is known to be unedited.
+    (own / "deployed.json").write_text("{ broken", encoding="ascii")
+    (clips / "wave.gclip").write_text("version 3", encoding="ascii")
+    assert Run(tmp_path, body) == "0 clip files copied, kept as edited: idle.gclip, wave.gclip"
 
 
 @contextlib.contextmanager
@@ -628,7 +656,7 @@ def test_a_path_key_that_holds_no_text_is_an_error(tmp_path, key, value):
     assert f"{key} of build\\game\\config.json is empty or not a text" in error
 
 
-@pytest.mark.parametrize("call", ["Sync-Presets $null", "Get-ArtemisFolder $null $env:LOCALAPPDATA"])
+@pytest.mark.parametrize("call", ["Sync-Presets $null", "Sync-Clips $null", "Get-ArtemisFolder $null $env:LOCALAPPDATA"])
 def test_without_settings_nothing_falls_back_to_the_folder_of_the_user(tmp_path, call):
     body = Deploying(tmp_path).split("Initialize-ArtemisFolder")[0] + call
     before = Tree(tmp_path / "real")
@@ -667,8 +695,8 @@ def test_the_loop_passes_the_settings_of_the_request_to_what_uses_them():
     with open(WATCHER, encoding="utf-8") as file:
         text = file.read()
     loop = text[text.index("while ($true)"):]
-    calls = re.findall(r"\b(Sync-Presets|Start-Python|Start-Mcc)\b([^)\n}]*)", loop)
-    assert {name for name, _ in calls} == {"Sync-Presets", "Start-Python", "Start-Mcc"}
+    calls = re.findall(r"\b(Sync-Presets|Sync-Clips|Start-Python|Start-Mcc)\b([^)\n}]*)", loop)
+    assert {name for name, _ in calls} == {"Sync-Presets", "Sync-Clips", "Start-Python", "Start-Mcc"}
     assert all("$config" in arguments for _, arguments in calls), calls
     assert "$localAppData = $config.localAppData" in text[:text.index("while ($true)")]
 

@@ -9,6 +9,7 @@ import :GhostGpuMeter;
 import :PaletteMap;
 import :GhostPaletteSkin;
 import :GhostPose;
+import :GhostLooks;
 
 import Common.Engine.Type;
 import Common.Math.Type;
@@ -47,12 +48,21 @@ namespace
     using Engine::Render::DrawCapture::Type::InstanceTagState;
     using Engine::Render::DrawCapture::Type::GhostLodLimits;
     using Engine::Render::DrawCapture::Type::GhostLodMeshNote;
+    using Engine::Render::DrawCapture::Type::ActorFrame;
+    using Engine::Render::DrawCapture::Type::ActorClipRequest;
+    using Engine::Render::DrawCapture::Type::ActorMotion;
+    using Engine::Render::DrawCapture::Type::ActorPlacement;
+    using Engine::Render::DrawCapture::Type::ActorStatus;
+    using Engine::Render::DrawCapture::Type::GhostLook;
+    using Engine::Render::DrawCapture::Type::GhostSource;
+    using Engine::Render::DrawCapture::Type::GhostLookRequest;
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
     using Engine::Render::DrawCapture::Type::GhostPoseOptions;
     using Engine::Render::DrawCapture::Type::PoseKind;
     using Engine::Render::DrawCapture::Type::k_GhostLodLevels;
 
+    using Engine::Render::DrawCapture::Type::ModeLayout;
     using Engine::Render::DrawCapture::Type::ModeStatus;
     using Engine::Render::DrawCapture::Type::TargetSources;
     using Engine::Render::DrawCapture::Type::TheaterModel;
@@ -103,7 +113,13 @@ namespace
     using Engine::Render::DrawCapture::Type::k_TeamColors;
     using Engine::Render::DrawCapture::Type::TeamColor;
     using Engine::Render::DrawCapture::Type::DatumSource;
+    using Engine::Render::DrawCapture::Type::ObjectHeader;
     using Engine::Render::DrawCapture::Type::SavedDatum;
+    using Engine::Render::DrawCapture::Type::k_LookExtension;
+    using Engine::Render::DrawCapture::Type::k_LookFolder;
+    using Engine::Render::DrawCapture::Type::k_MaxLookBytes;
+    using Engine::Render::DrawCapture::Type::k_MaxLooks;
+    using Engine::Render::DrawCapture::Type::k_NoLook;
     using Engine::Render::DrawCapture::Type::k_SavedDatumFile;
     using Engine::Render::DrawCapture::Type::k_CapturesFolder;
     using Engine::Render::DrawCapture::Type::k_VertexDumpPrefix;
@@ -203,7 +219,8 @@ namespace
     auto MakeSlotKey(const GhostObject& object) -> PreparedSlotKey
     {
         const std::array<float, 3>& root{ object.Nodes.front().Translation };
-        return PreparedSlotKey{ .DefinitionTag = object.DefinitionTag, .Team = object.Team, .Root = Vec3{ .X = root[0], .Y = root[1], .Z = root[2] } };
+        return PreparedSlotKey{ .DefinitionTag = object.DefinitionTag, .Team = object.Team, .Root = Vec3{ .X = root[0], .Y = root[1], .Z = root[2] },
+            .Look = object.Look };
     }
 
     // Reads a value of the game module by its address.
@@ -455,6 +472,16 @@ namespace Engine::Render::DrawCapture::System
         m_Store.PublishStatus(m_Status);
     }
 
+    auto EntryInjectionService::SetNodeNameSource(ResolveNameFunction source) -> void
+    {
+        m_ResolveNodeName = std::move(source);
+    }
+
+    auto EntryInjectionService::SetClipPlayer(PlayClipFunction play) -> void
+    {
+        m_PlayClip = std::move(play);
+    }
+
     auto EntryInjectionService::SetHooked(bool isHooked) -> void
     {
         m_IsHooked.store(isHooked);
@@ -510,6 +537,8 @@ namespace Engine::Render::DrawCapture::System
         m_Status.Candidates = std::move(candidates);
         m_Status.VisibleEntries = visible;
         m_Frame = frame;
+
+        this->SettleLooks();
     }
 
     auto EntryInjectionService::AddTimings(steady_clock::time_point now) -> void
@@ -918,7 +947,7 @@ namespace Engine::Render::DrawCapture::System
     {
         if (!isHalving || !isFar || isTurn) return false;
         if (!kept.Frame || *kept.Frame + 1 != frame) return false;
-        if (kept.Key.DefinitionTag != key.DefinitionTag || kept.Key.Team != key.Team) return false;
+        if (kept.Key.DefinitionTag != key.DefinitionTag || kept.Key.Team != key.Team || kept.Key.Look != key.Look) return false;
 
         const float dx{ key.Root.X - kept.Key.Root.X };
         const float dy{ key.Root.Y - kept.Key.Root.Y };
@@ -1042,7 +1071,7 @@ namespace Engine::Render::DrawCapture::System
 
         if (m_GhostFrame->Ghosts.empty())
         {
-            m_Status.Note = "No ghosts: load a theater and show its ghosts.";
+            m_Status.Note = "No ghosts: load a theater and show its ghosts, or add actors in the Animator.";
             return;
         }
 
@@ -1137,7 +1166,14 @@ namespace Engine::Render::DrawCapture::System
         m_Templates.clear();
         m_GhostFrame = std::make_shared<const GhostFrame>();
         m_SourceGhostFrame = m_GhostFrame;
-        m_AppliedPose = GhostPoseOptions{};
+        m_TheaterFrame = m_GhostFrame;
+        m_ActorFrame = std::make_shared<const ActorFrame>();
+        m_ActorGhosts = m_GhostFrame;
+        m_PlacedActors.clear();
+        ++m_ClipMatch;
+        m_LastClipTime.reset();
+        m_ActorStatus = ActorStatus{};
+        m_BuiltActorVersion = 0;
         m_PoseNote.clear();
         m_PoseClockStart.reset();
         m_BuiltGhostVersion = 0;
@@ -1242,27 +1278,135 @@ namespace Engine::Render::DrawCapture::System
         }
     }
 
-    auto EntryInjectionService::FindDatum(std::uint32_t definition) const -> DatumSource
+    auto EntryInjectionService::FindDatum(std::uint32_t definition, std::uint32_t look, std::shared_ptr<const GhostLook>& held) const -> DatumSource
     {
         const auto model{ m_TheaterModels.find(definition) };
         if (model == m_TheaterModels.end()) return DatumSource{};
 
-        const TheaterModel& resolved{ model->second };
-        if (resolved.Template != nullptr && !resolved.Template->Datum.empty())
-        {
-            return DatumSource{ .Datum = &resolved.Template->Datum, .Header = &resolved.Template->DatumHeader };
-        }
+        const bool hasLook{ look != k_NoLook };
+        if (hasLook) held = m_LookStore.Find(look);
 
-        // A saved datum of another map can have the same mode tag: the counts of the layout must match too.
-        const auto saved{ m_SavedDatums.find(resolved.ModeTag) };
-        if (resolved.Mode.Status != ModeStatus::Ok || saved == m_SavedDatums.end() || saved->second.NodeCount != resolved.Mode.NodeCount ||
-            saved->second.MeshCount != resolved.Mode.MeshCount) return DatumSource{};
-
-        return DatumSource{ .Datum = &saved->second.Datum, .Header = &saved->second.Header, .IsSaved = true };
+        const auto saved{ m_SavedDatums.find(model->second.ModeTag) };
+        return ChooseDatum(model->second, hasLook, held.get(), saved != m_SavedDatums.end() ? &saved->second : nullptr);
     }
 
-    auto EntryInjectionService::CopyDatum(std::uint32_t handle, ObjectHeader& header) const -> std::vector<std::uint8_t>
+    auto EntryInjectionService::LoadLooks() -> void
     {
+        m_IsLooksLoaded = true;
+        const std::string storage{ m_SettingsStore.GetAppDataDirectory() };
+        if (storage.empty()) return;
+
+        const std::filesystem::path folder{ std::filesystem::path(storage) / k_LookFolder };
+        std::error_code error{};
+        std::vector<std::filesystem::path> files{};
+        for (std::filesystem::directory_iterator entry{ folder, error }; !error && entry != std::filesystem::directory_iterator{}; entry.increment(error))
+        {
+            if (entry->path().extension() == k_LookExtension) files.push_back(entry->path());
+        }
+        std::ranges::sort(files);
+        if (files.size() > k_MaxLooks)
+        {
+            m_Log.Message("[EntryInjectionService] WARNING: {} looks in {}, only the first {} are read.", files.size(), PathText(folder), k_MaxLooks);
+            files.resize(k_MaxLooks);
+        }
+
+        for (const std::filesystem::path& file : files)
+        {
+            const std::uintmax_t size{ std::filesystem::file_size(file, error) };
+            if (error || size > k_MaxLookBytes)
+            {
+                m_Log.Message("[EntryInjectionService] WARNING: The look {} is not there or is too big, it is not used.", PathText(file));
+                continue;
+            }
+
+            std::ifstream stream{ file, std::ios::binary };
+            const std::vector<char> text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
+            std::optional<GhostLook> look{ DecodeLook(std::span{ reinterpret_cast<const std::uint8_t*>(text.data()), text.size() }) };
+            if (!look)
+            {
+                m_Log.Message("[EntryInjectionService] WARNING: The look {} does not read (another version or cut), it is not used.", PathText(file));
+                continue;
+            }
+            // note: Of two files with one name the one Artemis wrote is used, so a copy never undoes a later save.
+            if (m_LookStore.FindId(look->Name) != k_NoLook && file.filename() != LookFileName(look->Name))
+            {
+                m_Log.Message("[EntryInjectionService] WARNING: The look {} has the name of another file, it is not used.", PathText(file));
+                continue;
+            }
+            m_LookStore.Set(std::move(*look));
+        }
+
+        if (!files.empty()) m_Log.Message("[EntryInjectionService] INFO: {} looks read from {}.", m_LookStore.ListNames().size(), PathText(folder));
+    }
+
+    auto EntryInjectionService::SettleLooks() -> void
+    {
+        // note: This runs inside the pass list of the engine, which must never see an exception of the files.
+        try
+        {
+            if (!m_IsLooksLoaded) this->LoadLooks();
+
+            const std::optional<GhostLookRequest> request{ m_LookStore.TakeSaveRequest() };
+            if (!request) return;
+
+            const std::string note{ this->SaveLook(*request) };
+            m_LookStore.SetNote(note);
+            m_Log.Message("[EntryInjectionService] INFO: Look '{}' of biped {:08X}: {}.", request->Name, request->Biped, note);
+        }
+        catch (const std::exception& exception)
+        {
+            m_Log.Message("[EntryInjectionService] ERROR: The looks failed: {}.", exception.what());
+            m_LookStore.SetNote("failed, see the log");
+        }
+    }
+
+    auto EntryInjectionService::SaveLook(const GhostLookRequest& request) -> std::string
+    {
+        GhostLook look{ .Name = CleanLookName(request.Name) };
+        if (look.Name.empty()) return "not saved, it needs a name";
+        if (!m_Sources.Read) return "not saved, the memory of the game cannot be read";
+
+        // The game thread can move or write the datum while it is copied: only two equal copies are taken.
+        ObjectHeader second{};
+        bool isCleaned{ false };
+        bool isAgainCleaned{ false };
+        look.Datum.Datum = this->CopyDatum(request.Biped, look.Datum.Header, isCleaned);
+        const std::vector<std::uint8_t> again{ this->CopyDatum(request.Biped, second, isAgainCleaned) };
+        if (look.Datum.Datum.empty() || again.empty()) return "not saved, your Spartan was not found (are you alive?)";
+        if (!isCleaned) return "not saved, the objects of the match could not be read, try again";
+        if (look.Datum.Header.Bytes != second.Bytes || !IsSameLook(look.Datum.Datum, again)) return "not saved, the Spartan changed while it was copied, try again";
+
+        std::uint32_t definition{ 0 };
+        std::memcpy(&definition, look.Datum.Datum.data() + ObjeOffset::k_TagHandle, sizeof(definition));
+        look.Datum.ModeTag = ReadModeTag(m_Sources, definition);
+        const ModeLayout mode{ ReadModeLayout(m_Sources, look.Datum.ModeTag) };
+        if (look.Datum.ModeTag == 0 || mode.Status != ModeStatus::Ok) return "not saved, its render model did not read";
+
+        look.Datum.NodeCount = mode.NodeCount;
+        look.Datum.MeshCount = mode.MeshCount;
+        if (!IsLookDatum(look.Datum)) return "not saved, the object is not a whole Spartan";
+        ClearLookOwners(look.Datum.Datum);
+
+        const std::string storage{ m_SettingsStore.GetAppDataDirectory() };
+        const std::vector<std::uint8_t> bytes{ EncodeLook(look) };
+        const std::string name{ LookFileName(look.Name) };
+        m_LookStore.Set(std::move(look));
+        if (storage.empty()) return "kept for this session only, there is no Artemis folder in LOCALAPPDATA";
+
+        const std::filesystem::path folder{ std::filesystem::path(storage) / k_LookFolder };
+        std::error_code error{};
+        std::filesystem::create_directories(folder, error);
+        std::ofstream stream{ folder / name, std::ios::binary | std::ios::trunc };
+        stream.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        stream.close();
+        if (error || !stream) return "kept for this session only, its file could not be written";
+
+        return std::format("saved ({} bytes)", bytes.size());
+    }
+
+    auto EntryInjectionService::CopyDatum(std::uint32_t handle, ObjectHeader& header, bool& isCleaned) const -> std::vector<std::uint8_t>
+    {
+        isCleaned = false;
         std::vector<std::uint8_t> datum{};
         if (m_TlsIndex == nullptr || handle == 0xFFFFFFFF) return datum;
 
@@ -1298,6 +1442,7 @@ namespace Engine::Render::DrawCapture::System
         if (!m_Sources.Read(data, table.data(), table.size())) return datum;
 
         const std::vector<std::size_t> cleared{ EntryInjectionService::ClearObjectHandles(datum, table) };
+        isCleaned = true;
         std::string offsets{};
         for (const std::size_t offset : cleared) offsets += std::format(" {:X}", offset);
         m_Log.Message("[EntryInjectionService] INFO: Datum of object {:08X} ({} bytes) copied, {} handles of live objects cleared at:{}.", handle, size,
@@ -1367,7 +1512,13 @@ namespace Engine::Render::DrawCapture::System
     {
         // The datum is a copy of the datum of the object the template of this model was taken from (every field the engine expects is valid), with the nodes of
         // the ghost, its sphere moved with it and no parent, child, sibling or player.
-        const DatumSource found{ this->FindDatum(ghost.DefinitionTag) };
+        std::shared_ptr<const GhostLook> look{};
+        const DatumSource found{ this->FindDatum(ghost.DefinitionTag, ghost.Look, look) };
+        if (found.IsLookMissing && m_MissingLooks.insert(ghost.Look).second)
+        {
+            m_Log.Message("[EntryInjectionService] WARNING: Look {} is gone or is of another model than definition {:08X}, the datum of the model is used.", ghost.Look,
+                ghost.DefinitionTag);
+        }
         if (found.Datum == nullptr || ghost.Nodes.empty()) return false;
 
         const std::vector<std::uint8_t>& source{ *found.Datum };
@@ -1386,6 +1537,8 @@ namespace Engine::Render::DrawCapture::System
         write(ObjeOffset::k_NextSiblingHandle, none);
         write(ObjeOffset::k_ChildHandle, none);
         write(ObjeOffset::k_ParentHandle, none);
+        // A look can come from another map, where the same model has another definition.
+        if (look && found.Datum == &look->Datum.Datum) write(ObjeOffset::k_TagHandle, ghost.DefinitionTag);
 
         const std::uint8_t kind{ found.Header->Bytes[k_EntryKindOffset] };
         if (kind < 32 && (k_UnitKindMask >> kind & 1u) != 0)
@@ -1510,10 +1663,12 @@ namespace Engine::Render::DrawCapture::System
         this->CountSlotChanges(objects);
         m_FakeTags.resize(objects.size());
         m_FakeTeams.resize(objects.size());
+        m_FakeLooks.resize(objects.size());
         for (std::size_t slot{ 0 }; slot < objects.size(); ++slot)
         {
             m_FakeTags[slot] = objects[slot]->DefinitionTag;
             m_FakeTeams[slot] = objects[slot]->Team;
+            m_FakeLooks[slot] = objects[slot]->Look;
         }
         m_FakeEntries.assign(objects.size() * k_RenderEntryStride, 0);
 
@@ -1658,7 +1813,7 @@ namespace Engine::Render::DrawCapture::System
             const auto paletteOffset{ ReadValue<std::int32_t>(module + k_PaletteOffsetRva) };
             const std::int32_t result{ CallPrepareEntry(prepare, context, tables, handle, entry, fault) };
             ++engineCalls;
-            if (isNewBlock) m_BlockOwners[slot] = BlockOwner{ .DefinitionTag = m_FakeTags[slot], .Team = m_FakeTeams[slot] };
+            if (isNewBlock) m_BlockOwners[slot] = BlockOwner{ .DefinitionTag = m_FakeTags[slot], .Team = m_FakeTeams[slot], .Look = m_FakeLooks[slot] };
             GhostPrepareReport& outcome{ m_PrepareReports[m_FakeTags[slot]] };
             ++outcome.Prepared;
 
@@ -1826,7 +1981,7 @@ namespace Engine::Render::DrawCapture::System
 
     auto EntryInjectionService::IsOtherOwner(const BlockOwner& owner, const BlockOwner& current) -> bool
     {
-        return owner.DefinitionTag != current.DefinitionTag || owner.Team != current.Team;
+        return owner.DefinitionTag != current.DefinitionTag || owner.Team != current.Team || owner.Look != current.Look;
     }
 
     auto EntryInjectionService::BoundRenderState(std::span<std::uint8_t> pool, std::uintptr_t renderState) -> std::span<std::uint8_t>
@@ -1863,7 +2018,7 @@ namespace Engine::Render::DrawCapture::System
 
         for (std::size_t slot{ 0 }; slot < (std::min)(objects.size(), m_SlotKinds.size()); ++slot)
         {
-            const BlockOwner now{ .DefinitionTag = objects[slot]->DefinitionTag, .Team = objects[slot]->Team };
+            const BlockOwner now{ .DefinitionTag = objects[slot]->DefinitionTag, .Team = objects[slot]->Team, .Look = objects[slot]->Look };
             const BlockOwner before{ std::exchange(m_SlotKinds[slot], now) };
             if (!isLogging || !EntryInjectionService::IsOtherOwner(before, now) || m_FakePoolMap[k_FakeObjectIndex + slot] == k_NoHandle) continue;
 
@@ -1906,7 +2061,7 @@ namespace Engine::Render::DrawCapture::System
                 continue;
             }
 
-            const BlockOwner current{ .DefinitionTag = m_FakeTags[block.Slot], .Team = m_FakeTeams[block.Slot] };
+            const BlockOwner current{ .DefinitionTag = m_FakeTags[block.Slot], .Team = m_FakeTeams[block.Slot], .Look = m_FakeLooks[block.Slot] };
             const BlockOwner before{ m_BlockOwners[block.Slot] };
             const bool isCorrected{ EntryInjectionService::IsBlockCorrected(isCorrecting, m_BlockColorFormat, block.IsNew, held, own) };
             if (isCorrected)
@@ -2115,7 +2270,8 @@ namespace Engine::Render::DrawCapture::System
                 level = GhostLod::ChooseLevel(EntryInjectionService::EffectiveDistance(distance, lodCamera->M11, k_FarPartReferenceFocal), limits);
             }
 
-            entry.Key = InstanceGroupKey{ .DefinitionTag = m_FakeTags[slot], .Team = m_FakeTeams[slot], .Cell = GhostInstancing::MakeCell(m_FakeRoots[slot], cellSize), .Level = level };
+            entry.Key = InstanceGroupKey{ .DefinitionTag = m_FakeTags[slot], .Team = m_FakeTeams[slot], .Cell = GhostInstancing::MakeCell(m_FakeRoots[slot], cellSize), .Level = level,
+                .Look = m_FakeLooks[slot] };
             out.push_back(entry);
         }
         return notSeen;
@@ -2400,6 +2556,9 @@ namespace Engine::Render::DrawCapture::System
         TheaterModel& model{ found->second };
         if (!isNew) return model;
 
+        // The palettes built from nodes point at the layouts, so the list never moves (it has at most this many).
+        model.Skins.reserve(k_MaxSkinLayouts);
+
         // note: Each definition is resolved once, so the tag lookups of the render thread stay few.
         model.ModeTag = ReadModeTag(m_Sources, definition);
         if (model.ModeTag == 0)
@@ -2453,7 +2612,8 @@ namespace Engine::Render::DrawCapture::System
             const std::uintptr_t entry{ module + k_RenderEntryTableRva + static_cast<std::uintptr_t>(candidate.Index) * k_RenderEntryStride };
             auto entryTemplate{ std::make_unique<EntryTemplate>() };
             entryTemplate->Model = candidate.Model;
-            entryTemplate->Datum = this->CopyDatum(ReadValue<std::uint32_t>(entry + k_EntryObjectHandleOffset), entryTemplate->DatumHeader);
+            bool isCleaned{ false };
+            entryTemplate->Datum = this->CopyDatum(ReadValue<std::uint32_t>(entry + k_EntryObjectHandleOffset), entryTemplate->DatumHeader, isCleaned);
             if (entryTemplate->Datum.empty()) continue;
 
             m_Log.Message("[EntryInjectionService] INFO: Template of model {} taken from entry {}: a datum of {} bytes.", candidate.Model, candidate.Index,
@@ -2479,37 +2639,71 @@ namespace Engine::Render::DrawCapture::System
 
     auto EntryInjectionService::CountGhosts() -> void
     {
-        std::shared_ptr<const GhostFrame> newer{ m_GhostFrameStore.ShareIfNewer(m_SourceGhostFrame->Version) };
-        bool isNewFrame{ newer != nullptr };
-        if (isNewFrame) m_SourceGhostFrame = std::move(newer);
+        // The two sources of ghosts meet here and nowhere else: the theater and the actors of the Animator (AN.1).
+        if (std::shared_ptr<const GhostFrame> newer{ m_GhostFrameStore.ShareIfNewer(m_TheaterFrame->Version) }) m_TheaterFrame = std::move(newer);
+        if (std::shared_ptr<const ActorFrame> newer{ m_ActorStore.ShareIfNewer(m_ActorFrame->Version) }) m_ActorFrame = std::move(newer);
 
-        // POSE.1: a custom pose is written into a copy of the frame, again when the frame or the options change (also while the theater is paused). An animated
-        // pose is timed by the clock of the theater (it moves with the frames of the theater), or by the frames of the game when it moves while paused, and
-        // then it is made once per frame of the game, not once per pass.
-        const GhostPoseOptions pose{ m_Store.GetGhostPoseOptions() };
-        const bool isLoggingSkeleton{ m_Store.TakeSkeletonLogRequest() };
-        const bool isPoseChanged{ pose != m_AppliedPose };
-        const bool isPosingByFrames{ IsAnimatedPose(pose.Kind) && pose.IsAnimatingWhilePaused };
-        const bool isNewPoseFrame{ isPosingByFrames && m_Frame != m_PosedFrame };
-        if (isNewFrame || isPoseChanged || isLoggingSkeleton || isNewPoseFrame)
+        const bool isTheaterOn{ m_GhostFrameStore.IsTheaterLoaded() || !m_TheaterFrame->Ghosts.empty() };
+        const GhostSource origin{ ChooseGhostSource(isTheaterOn, m_Store.IsDrawingGhosts(), m_ActorFrame->Actors.size()) };
+        const bool isActors{ origin == GhostSource::Actors };
+        if (isActors && m_BuiltActorVersion != m_ActorFrame->Version) this->BuildActorGhosts();
+
+        // note: With the drawing of the theater off its ghosts are hidden, not replaced by the actors.
+        const bool isHidden{ origin == GhostSource::None && !m_TheaterFrame->Ghosts.empty() };
+        if (isHidden && !m_HiddenGhosts) m_HiddenGhosts = std::make_shared<const GhostFrame>();
+        const std::shared_ptr<const GhostFrame>& source{ isActors ? m_ActorGhosts : isHidden ? m_HiddenGhosts : m_TheaterFrame };
+        bool isNewFrame{ source != m_SourceGhostFrame };
+        if (isNewFrame) m_SourceGhostFrame = source;
+
+        // POSE.1: only the actors have a pose, the ghosts of the theater are drawn as they were recorded. The poses are written into a copy of the ghosts, again
+        // when the actors change, and an animated pose or a clip once per frame of the game, not once per pass.
+        const bool isSkeletonAsked{ m_ActorStore.TakeSkeletonLogRequest() };
+        const bool isLoggingSkeleton{ isActors && isSkeletonAsked };
+        const bool isAnimated{ isActors && std::ranges::any_of(m_PlacedActors,
+            [](const ActorPlacement& actor) { return actor.Motion == ActorMotion::Clip || IsAnimatedPose(actor.Pose.Kind); }) };
+        const bool isNewPoseFrame{ isAnimated && m_Frame != m_PosedFrame };
+        // note: A gap in the frames tells the player of the clips that the actors were away.
+        if (!isActors) ++m_ClipFrame;
+        if (isNewFrame || isLoggingSkeleton || isNewPoseFrame)
         {
             const auto now{ std::chrono::steady_clock::now() };
             if (!m_PoseClockStart) m_PoseClockStart = now;
-            const double seconds{ isPosingByFrames ? std::chrono::duration<double>(now - *m_PoseClockStart).count() : m_SourceGhostFrame->Seconds };
 
-            const bool isPosing{ pose.Kind != PoseKind::None || isLoggingSkeleton };
+            const bool isPosing{ isActors && NeedsPosing(m_PlacedActors, isLoggingSkeleton) };
             if (!isPosing) m_PoseNote.clear();
-            m_GhostFrame = isPosing ? this->PoseGhosts(*m_SourceGhostFrame, pose, seconds, isLoggingSkeleton) : m_SourceGhostFrame;
-            m_AppliedPose = pose;
+            const double step{ m_LastClipTime ? std::chrono::duration<double>(now - *m_LastClipTime).count() : 0.0 };
+            m_LastClipTime = now;
+            ++m_ClipFrame;
+            m_GhostFrame = isPosing ? this->PoseActors(std::chrono::duration<double>(now - *m_PoseClockStart).count(), step, isLoggingSkeleton) : m_SourceGhostFrame;
             m_PosedFrame = m_Frame;
-            isNewFrame = isNewFrame || isPoseChanged || isNewPoseFrame;
+            isNewFrame = isNewFrame || isNewPoseFrame;
         }
-        m_Status.PoseNote = m_PoseNote;
+
+        m_ActorStatus.IsTheaterOn = isTheaterOn;
+        m_ActorStatus.IsFaulted = isActors && m_IsFakeObjectFaulted;
+        if (isActors && (isNewFrame || m_ActorCheckFrame != m_Frame))
+        {
+            // note: Once per frame of the game, for a template or the saved datums can come after the actors.
+            m_ActorCheckFrame = m_Frame;
+            m_ActorStatus.WithoutDatum = 0;
+            for (const GhostPose& ghost : m_SourceGhostFrame->Ghosts)
+            {
+                const GhostObject& object{ ghost.Objects.front() };
+                std::shared_ptr<const GhostLook> held{};
+                if (this->FindDatum(object.DefinitionTag, object.Look, held).Datum == nullptr) ++m_ActorStatus.WithoutDatum;
+            }
+        }
+        m_ActorStatus.PoseNote = isActors ? m_PoseNote : std::string{};
+        if (!m_ActorFrame->Actors.empty()) m_ActorStore.SetStatus(m_ActorStatus);
 
         if (!isNewFrame && m_BuiltGhostVersion == m_GhostFrame->Version && m_BuiltTemplates == m_Templates.size()) return;
 
         m_BuiltGhostVersion = m_GhostFrame->Version;
         m_BuiltTemplates = m_Templates.size();
+        // note: The panel of the theater decides with these counts when to hide its bot, so the actors are never in them.
+        m_TheaterCounts = TheaterCounts{};
+        if (isActors) return;
+
         m_TheaterCounts = TheaterCounts{ .Ghosts = static_cast<std::uint32_t>(m_GhostFrame->Ghosts.size()) };
 
         for (const GhostPose& ghost : m_GhostFrame->Ghosts)
@@ -2538,15 +2732,53 @@ namespace Engine::Render::DrawCapture::System
         }
     }
 
-    auto EntryInjectionService::PoseGhosts(const GhostFrame& source, const GhostPoseOptions& options, double seconds, bool isLoggingSkeleton)
-        -> std::shared_ptr<const GhostFrame>
+    auto EntryInjectionService::BuildActorGhosts() -> void
     {
-        auto posed{ std::make_shared<GhostFrame>(source) };
+        auto ghosts{ std::make_shared<GhostFrame>() };
+        ghosts->Version = m_ActorFrame->Version;
+        m_PlacedActors.clear();
+        m_ActorStatus = ActorStatus{};
+
+        for (const ActorPlacement& actor : m_ActorFrame->Actors)
+        {
+            const std::shared_ptr<const GhostLook> look{ actor.Look != k_NoLook ? m_LookStore.Find(actor.Look) : nullptr };
+            std::uint32_t definition{ look ? DefinitionOfDatum(look->Datum.Datum) : 0 };
+            const bool isLookOfMap{ definition != 0 && IsDatumOfModel(look->Datum, this->ResolveTheaterModel(definition)) };
+            if (!isLookOfMap) definition = m_ActorFrame->Definition;
+
+            TheaterModel* const model{ definition != 0 ? &this->ResolveTheaterModel(definition) : nullptr };
+            if (model == nullptr || model->Mode.Status != ModeStatus::Ok || model->Mode.Inverses.empty())
+            {
+                ++m_ActorStatus.WithoutModel;
+                continue;
+            }
+
+            if (actor.Look != k_NoLook && (!look || !IsDatumOfModel(look->Datum, *model))) ++m_ActorStatus.WithoutLook;
+            if (model->Rest.size() != model->Mode.Inverses.size()) model->Rest = RestPose(model->Mode.Inverses);
+
+            GhostObject object{ .DefinitionTag = definition, .Nodes = PlaceRest(model->Rest, actor.Position, actor.YawDegrees), .Team = actor.Team,
+                .IsBiped = true, .Look = actor.Look };
+            GhostPose& ghost{ ghosts->Ghosts.emplace_back(GhostPose{ .Team = actor.Team }) };
+            ghost.Objects.push_back(std::move(object));
+            m_PlacedActors.push_back(actor);
+            ++m_ActorStatus.Placed;
+        }
+
+        m_ActorGhosts = std::move(ghosts);
+        m_BuiltActorVersion = m_ActorFrame->Version;
+    }
+
+    auto EntryInjectionService::PoseActors(double seconds, double step, bool isLoggingSkeleton) -> std::shared_ptr<const GhostFrame>
+    {
+        auto posed{ std::make_shared<GhostFrame>(*m_ActorGhosts) };
         std::uint32_t posedBipeds{ 0 };
         std::string problem{};
         bool isSkeletonLogged{ false };
-        for (GhostPose& ghost : posed->Ghosts)
+        for (std::size_t index{ 0 }; index < posed->Ghosts.size() && index < m_PlacedActors.size(); ++index)
         {
+            GhostPose& ghost{ posed->Ghosts[index] };
+            const ActorPlacement& actor{ m_PlacedActors[index] };
+            const GhostPoseOptions& options{ actor.Pose };
             const auto biped{ std::ranges::find_if(ghost.Objects, &GhostObject::IsBiped) };
             if (biped == ghost.Objects.end()) continue;
 
@@ -2558,26 +2790,43 @@ namespace Engine::Render::DrawCapture::System
             }
 
             if (model.Rest.size() != model.Mode.Inverses.size()) model.Rest = RestPose(model.Mode.Inverses);
-            if (!model.RigForced || *model.RigForced != options.Nodes)
+            if (!model.Rig)
             {
-                model.Rig = FindPoseRig(model.Mode.Parents, model.Rest, options.Nodes);
-                model.RigForced = options.Nodes;
+                model.Rig = FindPoseRig(model.Mode.Parents, model.Rest);
                 m_Log.Message("[EntryInjectionService] INFO: Pose rig of biped {:08X} (mode {:08X}, {} nodes): {}.", biped->DefinitionTag, model.ModeTag,
-                    model.Mode.NodeCount, model.Rig.IsValid ? "valid" : model.Rig.Reason);
+                    model.Mode.NodeCount, model.Rig->IsValid ? "valid" : model.Rig->Reason);
             }
 
             if (isLoggingSkeleton && !isSkeletonLogged)
             {
                 m_Log.Message("[EntryInjectionService] INFO: Skeleton of biped {:08X} (mode {:08X}), rest pose in model space (x forward, y left, z up):",
                     biped->DefinitionTag, model.ModeTag);
-                for (const std::string& line : DescribeSkeleton(model.Mode.Parents, model.Mode.Names, model.Rest, model.Rig)) m_Log.Message("[EntryInjectionService] INFO:   {}.", line);
+                for (const std::string& line : DescribeSkeleton(model.Mode.Parents, model.Mode.Names, model.Rest, *model.Rig, m_ResolveNodeName))
+                {
+                    m_Log.Message("[EntryInjectionService] INFO:   {}.", line);
+                }
                 isSkeletonLogged = true;
+                m_ActorStatus.IsSkeletonLogged = true;
+            }
+
+            if (actor.Motion == ActorMotion::Clip)
+            {
+                std::string reason{ "no player of clips" };
+                if (m_PlayClip)
+                {
+                    reason = m_PlayClip(ActorClipRequest{ .Actor = actor, .Blend = m_ActorFrame->Blend, .Match = m_ClipMatch, .Frame = m_ClipFrame, .Seconds = step,
+                        .Definition = biped->DefinitionTag, .Names = model.Mode.Names, .Parents = model.Mode.Parents, .Rest = model.Rest, .ResolveName = m_ResolveNodeName,
+                        .Root = PlaceOf(actor.Position, actor.YawDegrees) }, biped->Nodes);
+                }
+                if (reason.empty()) ++posedBipeds;
+                else problem = std::move(reason);
+                continue;
             }
 
             if (options.Kind == PoseKind::None) continue;
-            if (!model.Rig.IsValid)
+            if (!model.Rig->IsValid)
             {
-                problem = std::format("no rig for biped {:08X}: {}", biped->DefinitionTag, model.Rig.Reason);
+                problem = std::format("no rig for biped {:08X}: {}", biped->DefinitionTag, model.Rig->Reason);
                 continue;
             }
             if (biped->Nodes.size() != model.Rest.size())
@@ -2586,13 +2835,12 @@ namespace Engine::Render::DrawCapture::System
                 continue;
             }
 
-            ApplyGhostPose(model.Rig, model.Mode.Parents, model.Rest, options, seconds, biped->Nodes);
+            ApplyGhostPose(*model.Rig, model.Mode.Parents, model.Rest, options, seconds, biped->Nodes);
             ++posedBipeds;
-            if (options.IsHidingHeldWeapon) std::erase_if(ghost.Objects, [](const GhostObject& object) { return object.Part == PosePart::EquippedWeapon; });
         }
 
-        if (options.Kind == PoseKind::None) m_PoseNote = isSkeletonLogged ? "skeleton written to the log" : "no biped to log";
-        else m_PoseNote = std::format("{} bipeds posed{}", posedBipeds, problem.empty() ? std::string{} : std::format(", {}", problem));
+        m_PoseNote = NeedsPosing(m_PlacedActors, false) ? std::format("{} actors posed{}", posedBipeds, problem.empty() ? std::string{} : std::format(", {}", problem)) :
+            isSkeletonLogged ? std::string{} : problem;
         return posed;
     }
 
@@ -2623,9 +2871,17 @@ namespace Engine::Render::DrawCapture::System
         m_Status.OuterMarkDepth = *m_OuterMarkDepth;
 
         const std::optional<InjectionPass> injectionPass{ EntryInjectionService::ToInjectionPass(pass) };
-        const bool isDrawingGhosts{ m_Store.IsDrawingGhosts() };
-        // Turning the ghosts off forgets the fake tables, so a fault of the engine is tried again the next time.
-        if (!isDrawingGhosts && (!m_FakeHeaderArray.empty() || m_IsFakeObjectFaulted)) this->ResetFakeObject();
+        const bool isTheaterDrawing{ m_Store.IsDrawingGhosts() };
+        const bool isActorDrawing{ m_ActorStore.HasActors() };
+        const bool isDrawingGhosts{ isTheaterDrawing || isActorDrawing };
+        const bool isTurnedOff{ (m_IsTheaterDrawing && !isTheaterDrawing) || (m_IsActorDrawing && !isActorDrawing) };
+        // note: Without anything to draw the poses are not made, so the gap of the clips is left here.
+        if (m_IsActorDrawing && !isActorDrawing) ++m_ClipFrame;
+        m_IsTheaterDrawing = isTheaterDrawing;
+        m_IsActorDrawing = isActorDrawing;
+        // Turning the ghosts or the actors off forgets the fake tables, so a fault of the engine is tried again the next time.
+        const bool isRetry{ isTurnedOff && m_IsFakeObjectFaulted };
+        if (isRetry || (!isDrawingGhosts && (!m_FakeHeaderArray.empty() || m_IsFakeObjectFaulted))) this->ResetFakeObject();
 
         const bool isWanted{ isDrawingGhosts && injectionPass && EntryInjectionService::IsWorldPass(outer) };
         if (isWanted && !isOuter) ++m_Status.BatchCalls;

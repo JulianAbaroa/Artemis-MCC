@@ -113,6 +113,10 @@
     <ClCompile Include="Window\Type\Engine.Render.Window.Type.ixx" />
     <ClCompile Include="DrawCapture\State\GhostFrameStore.cpp" />
     <ClCompile Include="DrawCapture\State\GhostFrameStore.ixx" />
+    <ClCompile Include="DrawCapture\State\ActorFrameStore.cpp" />
+    <ClCompile Include="DrawCapture\State\ActorFrameStore.ixx" />
+    <ClCompile Include="DrawCapture\State\GhostLookStore.cpp" />
+    <ClCompile Include="DrawCapture\State\GhostLookStore.ixx" />
     <ClCompile Include="DrawCapture\State\EntryInjectionStore.cpp" />
     <ClCompile Include="DrawCapture\State\EntryInjectionStore.ixx" />
     <ClCompile Include="DrawCapture\System\GhostGpuMeter.cpp" />
@@ -125,6 +129,8 @@
     <ClCompile Include="DrawCapture\System\GhostPaletteSkin.ixx" />
     <ClCompile Include="DrawCapture\System\GhostPose.cpp" />
     <ClCompile Include="DrawCapture\System\GhostPose.ixx" />
+    <ClCompile Include="DrawCapture\System\GhostLooks.cpp" />
+    <ClCompile Include="DrawCapture\System\GhostLooks.ixx" />
     <ClCompile Include="DrawCapture\System\GhostVertexDump.cpp" />
     <ClCompile Include="DrawCapture\System\GhostVertexDump.ixx" />
     <ClCompile Include="DrawCapture\System\EntryInjectionService.cpp" />

@@ -1,0 +1,56 @@
+export module DevTools.Viewer.Animator.System:Service;
+
+import Common.Log.System;
+import Services.Settings.State;
+import Engine.Render.DrawCapture.State;
+import DevTools.Viewer.Animator.State;
+import std;
+
+export namespace DevTools::Viewer::Animator::System
+{
+    // Gives the actors of the Animator (AN.1) to the engine path, and reads and writes the scenes. It knows nothing of the theater: the two sources of ghosts
+    // meet in EntryInjectionService.
+    // note: Thread of Present, with the Viewer active or not and the panel open or not.
+    class AnimatorService
+    {
+    private:
+        using Log = Common::Log::System::Log;
+        using SettingsStore = Services::Settings::State::SettingsStore;
+        using ActorFrameStore = Engine::Render::DrawCapture::State::ActorFrameStore;
+        using GhostLookStore = Engine::Render::DrawCapture::State::GhostLookStore;
+        using AnimatorStore = DevTools::Viewer::Animator::State::AnimatorStore;
+
+    public:
+        AnimatorService(Log& log, const SettingsStore& settingsStore, AnimatorStore& store, const GhostLookStore& lookStore, ActorFrameStore& actorStore) :
+            m_Log(log), m_SettingsStore(settingsStore), m_Store(store), m_LookStore(lookStore), m_ActorStore(actorStore) {}
+        ~AnimatorService() = default;
+
+        AnimatorService(const AnimatorService&) = delete;
+        auto operator=(const AnimatorService&) -> AnimatorService& = delete;
+
+        // Does what the panel asked for and publishes the visible actors when something of them changed: the scene, the stage, a look or the local player.
+        auto OnFrame() -> void;
+
+    private:
+        Log& m_Log;
+        const SettingsStore& m_SettingsStore;
+        AnimatorStore& m_Store;
+        const GhostLookStore& m_LookStore;
+        ActorFrameStore& m_ActorStore;
+
+        // What the last frame published was made of.
+        std::uint64_t m_PublishedRevision{ 0 };
+        std::uint32_t m_PublishedDefinition{ 0 };
+        std::vector<std::uint32_t> m_PublishedLooks{};
+
+        auto PublishActors() -> void;
+
+        // return: What became of it, for the panel.
+        auto SaveScene(const std::string& name) -> std::string;
+        auto LoadScene(const std::string& name) -> std::string;
+        auto ListScenes() const -> std::vector<std::string>;
+
+        // return: The folder of the scenes, empty when there is no folder of Artemis.
+        auto FindFolder() const -> std::filesystem::path;
+    };
+}

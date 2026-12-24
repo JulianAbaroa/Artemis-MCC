@@ -1,6 +1,12 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="Animator">
+      <UniqueIdentifier>{079be5d7-fa8f-44c6-a9e3-ec8e10d3bb36}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Animator\System">
+      <UniqueIdentifier>{57009e40-cf9b-4900-8ca7-2bcb2b72e15a}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Director">
       <UniqueIdentifier>{7c3e0d0d-8d48-48b4-b987-fd797cb21a67}</UniqueIdentifier>
     </Filter>
@@ -301,6 +307,12 @@
     </ClCompile>
     <ClCompile Include="Director\System\DirectorUIService.ixx">
       <Filter>Director\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\AnimatorUIService.cpp">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\AnimatorUIService.ixx">
+      <Filter>Animator\System</Filter>
     </ClCompile>
     <ClCompile Include="Options\System\OptionsUIService.cpp">
       <Filter>Options\System</Filter>

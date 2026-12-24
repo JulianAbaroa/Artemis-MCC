@@ -27,6 +27,10 @@ namespace Mod
         // The tick marks the bot the user possesses (VW.9c.2 B, DA0351). The status is atomic, so the AI thread reads it without a lock.
         m_Export.m_TickService.SetPossessedSource([this] { return m_Control.m_PossessionStore.GetStatus().Player; });
 
+        // The log of the skeleton names the nodes with the string ids of the loaded map (AN.1): Engine.Render cannot see Blam.Map.
+        m_Render.m_EntryInjectionService.SetNodeNameSource([this](std::uint32_t stringId) { return m_Map.m_StringIdService.Resolve(stringId); });
+        m_Render.m_EntryInjectionService.SetClipPlayer([this](const auto& request, auto nodes) { return m_Viewer.m_ClipPlayerService.Play(request, nodes); });
+
         lifecycle.OnMapFileOpened([this](const std::string& filePath) {
             m_Map.m_MapLoaderService.OpenFile(filePath);
         });
@@ -241,6 +245,7 @@ namespace Mod
 
         m_Viewer.m_CollidableSceneService.Update(tick.Tick, isViewerActive);
         m_Viewer.m_WallCastService.Update(tick.Tick);
+        m_Viewer.m_StageCastService.Update(tick.Tick);
         m_Viewer.m_HeadNodeService.Update(tick.IsFirstAfterLoad);
 
         m_UI.m_OracleUIService.OnTick(tick);

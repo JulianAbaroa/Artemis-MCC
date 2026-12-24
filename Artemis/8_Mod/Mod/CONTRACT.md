@@ -16,6 +16,8 @@ hooks and runs the threads:
 
 `WireEngine` also connects the `PlayerActionStore` of `Engine.Control` to `CaptureService::SetAppliedActionsPort` (DA0371), and the unhook disconnects it, next to the roster port.
 
+The constructor of the Layer gives `EntryInjectionService` of `Engine.Render` the names of the nodes for `Log skeleton` (`SetNodeNameSource` with `StringIdService::Resolve` of `Blam.Map`, AN.1) and the player of the clips of the actors (`SetClipPlayer` with `ClipPlayerService::Play` of `DevTools.Viewer`, AN.2b).
+
 ## Does not
 - Contain domain logic: it only builds, orders, connects and measures.
 

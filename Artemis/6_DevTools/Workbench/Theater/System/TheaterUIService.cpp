@@ -39,8 +39,6 @@ namespace
     using Engine::Base::Puppet::Type::ObjectHide;
     using Engine::Render::DrawCapture::Type::DrawCaptureState;
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
-    using Engine::Render::DrawCapture::Type::GhostPoseOptions;
-    using Engine::Render::DrawCapture::Type::PoseKind;
     using Bridge::Transport::Type::BridgeStatus;
     using Contract::Bridge::Type::BridgeOwner;
     using Perception::Match::Type::MatchStatus;
@@ -614,64 +612,6 @@ namespace DevTools::Workbench::Theater::System
             StatusGuiService::ShowTooltip("The ghosts as objects of the engine (the Render entries part of the Viewer tab has the details). An object without a "
                 "template is drawn with the datum of its model saved on disk, when there is one. Its template is taken the first time an object of that model is "
                 "in view.");
-
-            ImGui::TreePop();
-        }
-
-        if (ImGui::TreeNode("Custom pose"))
-        {
-            GhostPoseOptions pose{ m_EntryInjectionStore.GetGhostPoseOptions() };
-            bool isPoseChanged{ false };
-            int kind{ static_cast<int>(pose.Kind) };
-            isPoseChanged |= ImGui::RadioButton("Recorded", &kind, static_cast<int>(PoseKind::None));
-            ImGui::SameLine();
-            isPoseChanged |= ImGui::RadioButton("Braids", &kind, static_cast<int>(PoseKind::Braids));
-            StatusGuiService::ShowTooltip("Both hands up beside the head pulling the hair up, the elbows out and the head tilted up (Apocalypse Hotel, the football "
-                "celebration).");
-            ImGui::SameLine();
-            isPoseChanged |= ImGui::RadioButton("67", &kind, static_cast<int>(PoseKind::SixSeven));
-            StatusGuiService::ShowTooltip("The 67 meme: both hands in front at the waist, palms up, going up and down in turns. Timed by the clock of the theater.");
-            pose.Kind = static_cast<PoseKind>(kind);
-
-            isPoseChanged |= ImGui::Checkbox("From rest pose", &pose.IsFromRest);
-            StatusGuiService::ShowTooltip("The pose starts from the rest pose of the model at the place of the ghost (legs straight). Off: from the recorded pose, "
-                "so the arms do the pose while the legs keep running.");
-            ImGui::SameLine();
-            isPoseChanged |= ImGui::Checkbox("Hide held weapon", &pose.IsHidingHeldWeapon);
-            ImGui::SameLine();
-            isPoseChanged |= ImGui::Checkbox("Animate while paused", &pose.IsAnimatingWhilePaused);
-            StatusGuiService::ShowTooltip("The 67 moves with the frames of the game, so it plays with the theater paused. Off: it follows the clock of the theater "
-                "(paused, slowed and sought with it).");
-
-            isPoseChanged |= ImGui::SliderFloat("Hand height", &pose.HandHeight, -1.0f, 1.0f, "%.2f");
-            StatusGuiService::ShowTooltip("Moves the wrists up from the place of the pose, in forearm lengths.");
-            isPoseChanged |= ImGui::SliderFloat("Hand width", &pose.HandWidth, -1.0f, 1.0f, "%.2f");
-            StatusGuiService::ShowTooltip("Moves the wrists out from the place of the pose, in half shoulder widths.");
-            isPoseChanged |= ImGui::SliderFloat("Hand forward", &pose.HandForward, -1.0f, 1.0f, "%.2f");
-            StatusGuiService::ShowTooltip("Moves the wrists forward from the place of the pose, in forearm lengths.");
-            isPoseChanged |= ImGui::SliderFloat("Hand roll", &pose.HandRollDegrees, -180.0f, 180.0f, "%.0f deg");
-            StatusGuiService::ShowTooltip("Turns each palm about its fingers, mirrored on both hands.");
-            isPoseChanged |= ImGui::SliderFloat("Head tilt", &pose.HeadTiltDegrees, -45.0f, 45.0f, "%.0f deg");
-            StatusGuiService::ShowTooltip("Added to the head tilt of the pose, up positive.");
-            isPoseChanged |= ImGui::SliderFloat("Shoulders", &pose.ClavicleShare, 0.0f, 0.6f, "%.2f");
-            StatusGuiService::ShowTooltip("The share of the turn of each arm the clavicle takes: the shoulders rise with the arms.");
-            isPoseChanged |= ImGui::SliderFloat("Cycle", &pose.CycleSeconds, 0.2f, 2.0f, "%.2f s");
-            StatusGuiService::ShowTooltip("The 67: the seconds of one up and down of both hands.");
-            isPoseChanged |= ImGui::SliderFloat("Amplitude", &pose.Amplitude, 0.0f, 1.0f, "%.2f");
-            StatusGuiService::ShowTooltip("The 67: how far each hand goes up and down, in forearm lengths.");
-            isPoseChanged |= ImGui::InputScalarN("Forced nodes", ImGuiDataType_S16, pose.Nodes.data(), static_cast<int>(pose.Nodes.size()));
-            StatusGuiService::ShowTooltip("The node of each joint when the rig finds a wrong one, -1 to let it find it: left upper arm, left forearm, left hand, right "
-                "upper arm, right forearm, right hand, neck, head. Log skeleton lists the nodes.");
-            if (isPoseChanged) m_EntryInjectionStore.SetGhostPoseOptions(pose);
-
-            if (ImGui::Button("Log skeleton")) m_EntryInjectionStore.RequestSkeletonLog();
-            StatusGuiService::ShowTooltip("Writes the nodes of the first biped of the theater to the log: parent, children, name id, rest position and the joint "
-                "the rig gave it. The ghosts must be shown.");
-            ImGui::SameLine();
-            if (ImGui::Button("Reset")) m_EntryInjectionStore.SetGhostPoseOptions(GhostPoseOptions{ .Kind = pose.Kind });
-
-            const EntryInjectionStatus ghosts{ m_EntryInjectionStore.GetStatus() };
-            if (!ghosts.PoseNote.empty()) ImGui::TextDisabled("%s", ghosts.PoseNote.c_str());
 
             ImGui::TreePop();
         }

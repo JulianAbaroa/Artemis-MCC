@@ -605,6 +605,7 @@ namespace DevTools::Viewer::Theater::System
         auto library{ std::make_shared<const TheaterLibrary>(std::move(*loaded)) };
         m_Windows.Begin(library);
         m_Library = std::move(library);
+        m_GhostFrameStore.SetTheaterLoaded(true);
         ++m_Loads;
         m_TheaterStore.PublishRuns(LoadedRuns{ .Load = m_Loads, .Runs = m_Library });
         m_Clock = {};
@@ -622,6 +623,7 @@ namespace DevTools::Viewer::Theater::System
 
     auto TheaterService::Unload() -> void
     {
+        m_GhostFrameStore.SetTheaterLoaded(false);
         m_Instants.clear();
         m_Counts = {};
         m_Windows.End();
@@ -675,7 +677,7 @@ namespace DevTools::Viewer::Theater::System
             const auto start{ std::chrono::steady_clock::now() };
             GhostFrame frame{ m_GhostFrameStore.TakeSpare() };
             FillGhosts(m_Instants, copies, spacing, m_Pool, frame);
-            // POSE.1: the clock of the theater at these poses, so an animated custom pose follows the clock.
+            // The clock of the theater at these poses, for GetShownClock.
             frame.Seconds = m_Clock.Seconds;
             const auto made{ static_cast<std::uint32_t>((std::min)(frame.Ghosts.size(), k_MaxGhosts)) };
             {

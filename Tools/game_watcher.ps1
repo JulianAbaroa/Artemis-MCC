@@ -96,6 +96,40 @@ function Sync-Presets($config)
     return "$($files.Count) preset files copied"
 }
 
+# Copies the clips of the Animator (Data\Animations) and their skeleton to the storage folder of Artemis, where the DLL reads them (AN.2b). A clip the user
+# edited there is never written over: deployed.json keeps the hash of each file as it was last copied, and one that is no longer that is left as it is.
+function Sync-Clips($config)
+{
+    if ($null -eq $config) { throw 'no settings: the clips have no target folder' }
+    $target = Join-Path (Get-ArtemisFolder $config $env:LOCALAPPDATA) 'Animator'
+    $sources = @{ 'Skeletons\spartan_reach.json' = Join-Path $root 'Data\Skeletons\spartan_reach.json' }
+    Get-ChildItem (Join-Path $root 'Data\Animations') -Filter '*.gclip' -File -ErrorAction SilentlyContinue | ForEach-Object { $sources["Clips\$($_.Name)"] = $_.FullName }
+    $record = Join-Path $target 'deployed.json'
+    $hashes = @{}
+    # A record that does not parse only means that nothing is known to be unedited.
+    if (Test-Path $record) { try { (Get-Content $record -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $hashes[$_.Name] = $_.Value } } catch { $hashes = @{} } }
+    $copied = 0
+    $edited = @()
+    foreach ($name in @($sources.Keys | Sort-Object))
+    {
+        if (-not (Test-Path $sources[$name])) { continue }
+        $file = Join-Path $target $name
+        $hash = (Get-FileHash $sources[$name] -Algorithm SHA256).Hash
+        $current = if (Test-Path $file) { (Get-FileHash $file -Algorithm SHA256).Hash } else { $null }
+        if ($current -and $current -ne $hash -and $current -ne $hashes[$name]) { $edited += Split-Path -Leaf $name; continue }
+        if ($current -ne $hash)
+        {
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $file) | Out-Null
+            Copy-Item $sources[$name] $file -Force
+            $copied++
+        }
+        $hashes[$name] = $hash
+    }
+    if (Test-Path $target) { $hashes | ConvertTo-Json | Set-Content -Path $record -Encoding UTF8 }
+    $kept = if ($edited) { ", kept as edited: $($edited -join ', ')" } else { '' }
+    return "$copied clip files copied$kept"
+}
+
 # Python of Agent\.venv (DA0137). Created on first use with the newest Python of the py launcher that installs Agent\requirements.txt.
 function Get-Venv
 {
@@ -363,7 +397,7 @@ while ($true)
                 # only when missing, in the format of SettingsService::SaveAppDataEnabled, so a choice made in Settings is kept.
                 $ini = Join-Path $mccDir 'config.ini'
                 if (-not (Test-Path $ini)) { Set-Content -Path $ini -Value "useAppData=1`n" -NoNewline; $message += '; config.ini restored' }
-                $message += '; dll copied; ' + (Sync-Presets $config)
+                $message += '; dll copied; ' + (Sync-Presets $config) + '; ' + (Sync-Clips $config)
                 if ($req.launch) { $message += '; ' + (Start-Mcc $config) }
             }
             'launch' { $message = Start-Mcc $config }

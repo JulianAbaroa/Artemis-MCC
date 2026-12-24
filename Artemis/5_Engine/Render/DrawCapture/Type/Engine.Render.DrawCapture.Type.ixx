@@ -744,7 +744,7 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t NodeCount{ 0 };
         std::uint32_t MeshCount{ 0 };
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Inverses{};
-        // POSE.1: the parent of each node (-1 for the root) and its name as a string id of the map (not resolved to text).
+        // POSE.1: the parent of each node (-1 for the root) and its name as a string id of the map (its number changes from map to map).
         std::vector<std::int16_t> Parents{};
         std::vector<std::uint32_t> Names{};
 
@@ -853,6 +853,9 @@ export namespace Engine::Render::DrawCapture::Type
     using ResolveDataFunction = std::function<std::uintptr_t(std::uint32_t dir)>;
     using ReadMemoryFunction = std::function<bool(std::uintptr_t address, void* destination, std::size_t bytes)>;
 
+    // The text of a string id of the loaded map, empty when it does not resolve.
+    using ResolveNameFunction = std::function<std::string(std::uint32_t stringId)>;
+
     struct TargetSources
     {
         ResolveTagFunction ResolveTag{};
@@ -869,6 +872,9 @@ export namespace Engine::Render::DrawCapture::Type
     // Most ghosts a frame holds. A frame with more keeps the first ones. The test of performance of the theater repeats its runs up to this many.
     inline constexpr std::size_t k_MaxGhosts{ 4096 };
 
+    // AN.1: no look, the object takes the template or the saved datum of its model.
+    inline constexpr std::uint32_t k_NoLook{ 0 };
+
     // One object of a ghost: the tag of its definition (the first u32 of its datum), its node matrices in world space and
     // its team as recorded (a carried flag has the team of the flag, not the one of the player).
     struct GhostObject
@@ -882,6 +888,8 @@ export namespace Engine::Render::DrawCapture::Type
         // What the object is for dropping far parts (GL1): the part of a child of the biped. Unknown means it is never dropped (the biped, the
         // object it rides, the flags), so a child of a recording that has no part (before .gpose version 3) is given EquippedWeapon by whoever fills it.
         Blam::Layout::Pose::Type::PosePart Part{ Blam::Layout::Pose::Type::PosePart::Unknown };
+        // AN.1: the look the object is drawn with (an id of GhostLookStore), k_NoLook for the datum of its model as every ghost of the theater.
+        std::uint32_t Look{ k_NoLook };
     };
 
     // One ghost: the objects of one run at the instant of the frame (its biped, its weapons and armor ability, the object it rides) and the team of its player
@@ -910,7 +918,7 @@ export namespace Engine::Render::DrawCapture::Type
     {
         std::uint64_t Version{ 0 };
         std::vector<GhostPose> Ghosts{};
-        // POSE.1: the clock of the theater at these poses, in seconds (an animated custom pose is timed by it).
+        // The clock of the theater at these poses, in seconds, for the clock of the ghosts that are shown.
         double Seconds{ 0.0 };
     };
 
@@ -1045,12 +1053,41 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint32_t k_SavedDatumMagic{ 0x54444741 };
     inline constexpr std::uint32_t k_SavedDatumVersion{ 1 };
 
-    // Where the datum of a ghost object comes from: the template of its model (taken in this match) or the saved datum of its mode, none when neither.
+    // AN.1: the look of a player kept with a name: a copy of the datum of its biped, with its armor (the regions), its visor and its change colors.
+    struct GhostLook
+    {
+        std::string Name{};
+        SavedDatum Datum{};
+    };
+
+    // AN.1: a request of the panel to keep the look of a biped, found by its handle, with a name.
+    struct GhostLookRequest
+    {
+        std::string Name{};
+        std::uint32_t Biped{ 0 };
+    };
+
+    // The folder of the looks in the folder of Artemis, one file each: its extension, its first four bytes ("AGLK") and the version of its layout. After the magic
+    // and the version (u32 each), the CRC-32 of all that follows it (u32), the size of the name (u32), the name in UTF-8 and one saved datum as the file of the saved
+    // datums keeps it.
+    inline constexpr std::string_view k_LookFolder{ "Animator\\Looks" };
+    inline constexpr std::string_view k_LookExtension{ ".look" };
+    inline constexpr std::uint32_t k_LookMagic{ 0x4B4C4741 };
+    inline constexpr std::uint32_t k_LookVersion{ 1 };
+    // The most bytes of the name of a look, and the most looks read.
+    inline constexpr std::size_t k_MaxLookNameBytes{ 63 };
+    inline constexpr std::size_t k_MaxLooks{ 64 };
+    // The most bytes of a file that is read: a datum has at most 64 KB.
+    inline constexpr std::uintmax_t k_MaxLookBytes{ 131072 };
+
+    // Where the datum of a ghost object comes from: the look it asks for, the template of its model (taken in this match) or the saved datum of its mode, none
+    // when there is none. IsLookMissing says that it asked for a look that is not there or is of another model, so it took the datum of its model.
     struct DatumSource
     {
         const std::vector<std::uint8_t>* Datum{ nullptr };
         const ObjectHeader* Header{ nullptr };
         bool IsSaved{ false };
+        bool IsLookMissing{ false };
     };
     inline constexpr std::size_t k_EntryObjectHandleOffset{ 0xA0 };
     using PrepareEntryFunction = auto(__fastcall*)(std::uint32_t handle, float distance, std::uint8_t flag, void* entry, std::uint8_t* extra) -> std::uint8_t;
@@ -1079,6 +1116,7 @@ export namespace Engine::Render::DrawCapture::Type
     {
         std::uint32_t DefinitionTag{ 0 };
         std::uint8_t Team{ k_NoTeam };
+        std::uint32_t Look{ k_NoLook };
     };
 
     // An object the engine built in a frame, and whether it took its block of render state then.
@@ -1211,6 +1249,7 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t DefinitionTag{ 0 };
         std::uint8_t Team{ k_NoTeam };
         Vec3 Root{};
+        std::uint32_t Look{ k_NoLook };
     };
 
     // The key a slot was last prepared with and the frame of that preparation (none until then).
@@ -1239,10 +1278,9 @@ export namespace Engine::Render::DrawCapture::Type
         Ready
     };
 
-    // What the theater knows of one definition of a ghost object: the tag of its render model, the layout of that model and its template.
-    // POSE.1 (custom poses, first test, 2026-12-20): the theater writes the node matrices of a ghost in world space and the engine only draws them (a ghost
+    // POSE.1 (the poses of the actors, 2026-12-20): Artemis writes the node matrices of a ghost in world space and the engine only draws them (a ghost
     // has no animation of its own), so a pose is any set of node matrices. The rig finds the joints a pose moves from the skeleton of the render model alone
-    // (parents and the rest pose of the inverses), because the names of the nodes are string ids Artemis does not resolve yet.
+    // (parents and the rest pose of the inverses), so it needs no names.
     enum class PoseRole : std::uint8_t
     {
         LeftUpperArm,
@@ -1272,7 +1310,7 @@ export namespace Engine::Render::DrawCapture::Type
 
     enum class PoseKind : std::uint8_t
     {
-        // The ghosts keep their recorded pose.
+        // The rest pose of the model.
         None,
         // Both hands up beside the head pulling the hair up, elbows out, head tilted up (the celebration of Apocalypse Hotel and of football).
         Braids,
@@ -1280,17 +1318,11 @@ export namespace Engine::Render::DrawCapture::Type
         SixSeven
     };
 
-    // The pose the panel asks for every biped of the theater. Each pose has its own place for the hands: the hand values are offsets from it, in units of the
-    // skeleton (height and forward in forearm lengths, width in half shoulder widths, outward positive). Nodes forces the node of a role (k_NoPoseNode leaves it
-    // to the rig).
+    // The pose of an actor of the Animator. Each pose has its own place for the hands: the hand values are offsets from it, in units of the
+    // skeleton (height and forward in forearm lengths, width in half shoulder widths, outward positive).
     struct GhostPoseOptions
     {
         PoseKind Kind{ PoseKind::None };
-        // The pose starts from the rest pose of the model placed at the root of the ghost (legs straight) instead of the recorded pose.
-        bool IsFromRest{ false };
-        bool IsHidingHeldWeapon{ true };
-        // An animated pose is timed by the frames of the game instead of the clock of the theater, so it moves while the theater is paused.
-        bool IsAnimatingWhilePaused{ false };
         float HandHeight{ 0.0f };
         float HandWidth{ 0.0f };
         float HandForward{ 0.0f };
@@ -1298,25 +1330,121 @@ export namespace Engine::Render::DrawCapture::Type
         float HeadTiltDegrees{ 0.0f };
         // Turns each palm about its fingers (outward positive on both hands).
         float HandRollDegrees{ 0.0f };
+        // Then bends the hand at the wrist toward its palm (negative toward its back), and last tilts it toward the thumb (negative toward the little finger).
+        float HandBendDegrees{ 0.0f };
+        float HandSideDegrees{ 0.0f };
         // The share of the turn of each arm the clavicle takes, so the shoulders rise with the arms.
         float ClavicleShare{ 0.25f };
         // The animated poses: seconds of one whole cycle and how far the hands go, in forearm lengths.
         float CycleSeconds{ 0.5f };
         float Amplitude{ 0.35f };
-        std::array<std::int16_t, k_PoseRoleCount> Nodes{ k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode,
-            k_NoPoseNode };
 
         auto operator==(const GhostPoseOptions&) const -> bool = default;
     };
 
+    // What moves an actor (AN.2b): its pose, or a clip with the gestures over it.
+    enum class ActorMotion : std::uint8_t
+    {
+        Pose,
+        Clip
+    };
+
+    // The last gesture an actor was asked for: the name of its clip. A new Serial is a new request, 0 is none.
+    struct GestureRequest
+    {
+        std::uint64_t Serial{ 0 };
+        std::string Clip{};
+    };
+
+    // How the gestures go over the clip: the seconds in which they come in and go out, and whether they move only the body from the waist up.
+    struct GestureBlend
+    {
+        float EnterSeconds{ 0.25f };
+        float ExitSeconds{ 0.35f };
+        bool IsWaistUp{ true };
+    };
+
+    // AN.1: one actor of the Animator on the stage: where its feet are, where it looks (degrees about the up axis, 0 toward +x), its team (k_NoTeam keeps the colors
+    // of its look), its look (an id of GhostLookStore) and its pose or its clip (a name the player of the clips knows). Id tells it from the others from frame to frame.
+    struct ActorPlacement
+    {
+        std::uint32_t Id{ 0 };
+        Vec3 Position{};
+        float YawDegrees{ 0.0f };
+        std::uint8_t Team{ k_NoTeam };
+        std::uint32_t Look{ k_NoLook };
+        ActorMotion Motion{ ActorMotion::Pose };
+        GhostPoseOptions Pose{};
+        std::string Clip{};
+        float ClipSpeed{ 1.0f };
+        GestureRequest Gesture{};
+    };
+
+    // The actors to draw. Definition is the one of the biped of the local player (0 when it is not known), for an actor with no look or with one of another map.
+    struct ActorFrame
+    {
+        std::uint64_t Version{ 0 };
+        std::uint32_t Definition{ 0 };
+        GestureBlend Blend{};
+        std::vector<ActorPlacement> Actors{};
+    };
+
+    // AN.2b: what the engine path gives to the player of the clips to move an actor on: the match (the definitions and the names are of one), the number of the frame
+    // (one more than the last one in which the actors were posed, more when they were not drawn in between), the seconds since that one, the definition of the biped,
+    // the skeleton of its render model and where it stands.
+    // note: Everything is only good during the call.
+    struct ActorClipRequest
+    {
+        const ActorPlacement& Actor;
+        const GestureBlend& Blend;
+        std::uint32_t Match{ 0 };
+        std::uint64_t Frame{ 0 };
+        double Seconds{ 0.0 };
+        std::uint32_t Definition{ 0 };
+        std::span<const std::uint32_t> Names{};
+        std::span<const std::int16_t> Parents{};
+        std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Rest{};
+        const ResolveNameFunction& ResolveName;
+        Blam::Layout::Object::Type::BoneMatrix::BoneMatrix Root{};
+    };
+
+    // Writes the pose of an actor into the nodes of its biped. It gives why it could not, with nothing written, or an empty text.
+    using PlayClipFunction = std::function<std::string(const ActorClipRequest& request, std::span<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> nodes)>;
+
+    // What the engine path did with the last frame of actors, for the panel. IsTheaterOn says that they are not drawn because the theater is on.
+    struct ActorStatus
+    {
+        std::uint32_t Placed{ 0 };
+        // The actors with no render model to stand with, not drawn.
+        std::uint32_t WithoutModel{ 0 };
+        // The actors whose look is of another model, drawn with the datum of the model.
+        std::uint32_t WithoutLook{ 0 };
+        // The actors with a model and no datum of it yet (no look, no template and no saved datum), not drawn.
+        std::uint32_t WithoutDatum{ 0 };
+        bool IsTheaterOn{ false };
+        // The engine faulted with the ghosts, and nothing is drawn until the drawing is turned off and on.
+        bool IsFaulted{ false };
+        // The skeleton of an actor was written to the log since the actors last changed.
+        bool IsSkeletonLogged{ false };
+        std::string PoseNote{};
+    };
+
+    // Whose ghosts the engine path draws.
+    enum class GhostSource : std::uint8_t
+    {
+        None,
+        Theater,
+        Actors
+    };
+
+    // What the engine path knows of one definition of a ghost object: the tag of its render model, the layout of that model and its template.
     struct TheaterModel
     {
         std::uint32_t ModeTag{ 0 };
         ModeLayout Mode{};
-        // POSE.1: the rest pose of the nodes in model space (the inverses inverted), and the rig found with the forced nodes it was found with.
+        // POSE.1: the rest pose of the nodes in model space (the inverses inverted), and the rig once it was looked for.
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Rest{};
-        PoseRig Rig{};
-        std::optional<std::array<std::int16_t, k_PoseRoleCount>> RigForced{};
+        std::optional<PoseRig> Rig{};
         // GR7: one layout per header of the palette (the bytes the engine reads: another mesh for a region, as another permutation would give, is another header,
         // and measured 2026-12-17 every definition has one), at most k_MaxSkinLayouts. A valid layout
         // is never replaced, and a header that comes when the list is full is left to the engine (SkinsRefused, the groups of the window).
@@ -1407,8 +1535,6 @@ export namespace Engine::Render::DrawCapture::Type
     // What the panel shows of the render entries and the ghosts, published once per frame of the engine.
     struct EntryInjectionStatus
     {
-        // POSE.1: what the last custom pose did (empty while none is asked).
-        std::string PoseNote{};
         // Whether the pass list is hooked and the model render is found.
         bool IsHooked{ false };
         bool AreFunctionsFound{ false };
@@ -2113,13 +2239,14 @@ export namespace Engine::Render::DrawCapture::Type
         auto operator==(const InstanceCell&) const -> bool = default;
     };
 
-    // The key of a group: objects of one definition, one team, one cell and one level of the own LOD are drawn as one.
+    // The key of a group: objects of one definition, one team, one cell, one level of the own LOD and one look are drawn as one.
     struct InstanceGroupKey
     {
         std::uint32_t DefinitionTag{ 0 };
         std::uint8_t Team{ k_NoTeam };
         InstanceCell Cell{};
         std::uint8_t Level{ 0 };
+        std::uint32_t Look{ k_NoLook };
 
         auto operator==(const InstanceGroupKey&) const -> bool = default;
     };
@@ -2140,6 +2267,7 @@ export namespace Engine::Render::DrawCapture::Type
             mix(static_cast<std::uint32_t>(key.Cell.Y));
             mix(static_cast<std::uint32_t>(key.Cell.Z));
             mix(key.Level);
+            mix(key.Look);
             return static_cast<std::size_t>(hash);
         }
     };

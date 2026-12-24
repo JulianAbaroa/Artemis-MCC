@@ -63,6 +63,9 @@
     <ProjectReference Include="..\..\2_Blam\Runtime\Artemis.Blam.Runtime.vcxproj">
       <Project>{E2A098F8-6B58-5B46-9131-61462C9FD8A6}</Project>
     </ProjectReference>
+    <ProjectReference Include="..\..\3_Domain\Animation\Artemis.Animation.vcxproj">
+      <Project>{FC9D83EA-1AC4-553E-80A0-2D73364176D9}</Project>
+    </ProjectReference>
     <ProjectReference Include="..\..\3_Domain\Control\Artemis.Control.vcxproj">
       <Project>{07AA1D03-E395-5AC6-8BB5-39A9B9C2490D}</Project>
     </ProjectReference>
@@ -154,6 +157,8 @@
     <ClCompile Include="Oracle\Type\DevTools.Workbench.Oracle.Type.ixx" />
     <ClCompile Include="Director\System\DirectorUIService.cpp" />
     <ClCompile Include="Director\System\DirectorUIService.ixx" />
+    <ClCompile Include="Animator\System\AnimatorUIService.cpp" />
+    <ClCompile Include="Animator\System\AnimatorUIService.ixx" />
     <ClCompile Include="Options\System\OptionsUIService.cpp" />
     <ClCompile Include="Options\System\OptionsUIService.ixx" />
     <ClCompile Include="Theater\State\TheaterUIStore.cpp" />

@@ -15,6 +15,8 @@ import Perception.Layer;
 import DevTools.Viewer.Access.Type;
 import DevTools.Gui.Layer;
 import DevTools.Gui.Backend.System;
+import DevTools.Viewer.Animator.State;
+import DevTools.Viewer.Animator.System;
 import DevTools.Viewer.Camera.State;
 import DevTools.Viewer.Camera.System;
 import DevTools.Viewer.Collidable.State;
@@ -65,10 +67,12 @@ export namespace DevTools::Viewer
         using FrameContext = Engine::Render::Type::FrameContext;
         using WindowMessage = Engine::Render::Window::Type::WindowMessage;
 
+        using AnimatorStore = DevTools::Viewer::Animator::State::AnimatorStore;
         using CameraStore = DevTools::Viewer::Camera::State::CameraStore;
         using CollidableStore = DevTools::Viewer::Collidable::State::CollidableStore;
         using SelectionStore = DevTools::Viewer::Selection::State::SelectionStore;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
+        using ClipStore = DevTools::Viewer::Animator::State::ClipStore;
         using TrackStore = DevTools::Viewer::Director::State::TrackStore;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
         using TheaterWindowStore = DevTools::Viewer::Theater::State::TheaterWindowStore;
@@ -78,6 +82,10 @@ export namespace DevTools::Viewer
         using Flag = DevTools::Viewer::Options::Type::Flag;
         using Scalar = DevTools::Viewer::Options::Type::Scalar;
 
+        using AnimatorService = DevTools::Viewer::Animator::System::AnimatorService;
+        using StageCastService = DevTools::Viewer::Animator::System::StageCastService;
+        using ClipPlayerService = DevTools::Viewer::Animator::System::ClipPlayerService;
+        using ClipReaderService = DevTools::Viewer::Animator::System::ClipReaderService;
         using CameraService = DevTools::Viewer::Camera::System::CameraService;
         using DirectorService = DevTools::Viewer::Director::System::DirectorService;
         using HeadNodeService = DevTools::Viewer::Director::System::HeadNodeService;
@@ -110,6 +118,10 @@ export namespace DevTools::Viewer
             m_CameraService(m_CameraStore, engine.m_GameCameraService),
             m_CollidableSceneService(environment.m_CollidableService, m_CollidableStore),
             m_WallCastService(raycaster, objectStore, environment.m_CollidableService, m_DirectorStore),
+            m_AnimatorService(service.m_Log, service.m_SettingsStore, m_AnimatorStore, engine.m_GhostLookStore, engine.m_ActorFrameStore),
+            m_ClipReaderService(service.m_Log, service.m_SettingsStore, m_AnimatorStore, m_ClipStore),
+            m_ClipPlayerService(service.m_Log, m_ClipStore),
+            m_StageCastService(raycaster, objectStore, environment.m_CollidableService, m_AnimatorStore),
             m_SelectionService(m_SelectionStore),
             m_ControlService(service.m_SettingsStore, m_CameraStore, m_SelectionStore, m_OptionsStore, m_DirectorStore),
             m_SceneService(service.m_ObservedPlayerStore, m_CameraStore, m_CameraService, m_SelectionService,
@@ -144,6 +156,10 @@ export namespace DevTools::Viewer
                 // The theater (P6) moves its clock and gives the engine path the ghosts of the frame that starts, with the Viewer active or not.
                 m_TheaterService.OnFrame(engine.m_EntryInjectionStore.IsLoggingTimings());
                 m_TrackService.OnFrame();
+
+                // The actors of the Animator (AN.1) go to the engine path on their own way, with the Viewer active or not.
+                m_AnimatorService.OnFrame();
+                m_ClipReaderService.OnFrame();
 
                 // The director plays for the map that is loaded. Its file is loaded when the map changes and saved after every edit, here, so the panel
                 // works with the Viewer inactive too (VW.14).
@@ -250,6 +266,7 @@ export namespace DevTools::Viewer
             lifecycle.OnCleanup([this] {
                 m_CollidableSceneService.Cleanup();
                 m_WallCastService.Cleanup();
+                m_StageCastService.Cleanup();
                 m_HeadNodeService.Cleanup();
             });
 
@@ -276,6 +293,8 @@ export namespace DevTools::Viewer
         LatencyStore m_LatencyStore{};
         DirectorStore m_DirectorStore{};
         TrackStore m_TrackStore{};
+        AnimatorStore m_AnimatorStore{};
+        ClipStore m_ClipStore{};
         TheaterStore m_TheaterStore{};
         TheaterWindowStore m_TheaterWindowStore{};
 
@@ -287,6 +306,10 @@ export namespace DevTools::Viewer
         CameraService m_CameraService;
         CollidableSceneService m_CollidableSceneService;
         WallCastService m_WallCastService;
+        AnimatorService m_AnimatorService;
+        ClipReaderService m_ClipReaderService;
+        ClipPlayerService m_ClipPlayerService;
+        StageCastService m_StageCastService;
         SelectionService m_SelectionService;
         ControlService m_ControlService;
         SceneService m_SceneService;

@@ -18,6 +18,11 @@ export namespace DevTools::Viewer::Wall::System
     auto GatherWallObjects(Views::Raycast::Type::ScenePartsCache& reuse, const Views::Raycast::Type::SceneRefs& refs, const Views::Raycast::Type::SceneKeyFunction& keyOf,
         const Views::Raycast::Type::ScenePartsFunction& partsOf) -> Views::Raycast::Type::SceneObjects;
 
+    // Arms a ray scene with the objects of the table that GatherWallObjects keeps. Without a table it has only what is not of an object.
+    // return: The scene of the store.
+    auto ArmWallScene(Views::Raycast::State::RaycastSceneStore& sceneStore, const Blam::Runtime::Object::State::ObjectTableStore& objectStore,
+        Perception::Collidable::System::CollidableService& collidableService) -> const Views::Raycast::Type::RaycastScene&;
+
     // return: The distance along the ray of the request to the first wall of the map or of the scene, nothing when the ray is free for its length.
     // param exclusion: What the ray ignores.
     auto CastWallRequest(const Blam::MapModel::World::System::Raycaster& raycaster, const Views::Raycast::Type::RaycastScene& scene,

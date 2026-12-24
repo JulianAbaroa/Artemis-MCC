@@ -5,9 +5,10 @@ import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.System;
 import std;
 
-// POSE.1, custom poses of the ghosts: the rest pose from the inverses, the rig found on a hand-made skeleton (a clavicle, a twist bone off the arm, two fingers
+// POSE.1, the poses of the actors: the rest pose from the inverses, the rig found on a hand-made skeleton (a clavicle, a twist bone off the arm, two fingers
 // per hand) and refused on broken ones, the braids pose (bones keep their lengths and their axes stay a rotation, the wrists end beside the head, the elbows out, the
-// fingers up) and the 67 animation (the hands go up and down in turns, fingers forward and palms up).
+// fingers up) and the 67 animation (the hands go up and down in turns, fingers forward and palms up), and the
+// two bends of the wrist, mirrored on both hands.
 
 namespace
 {
@@ -17,17 +18,17 @@ namespace
     using Engine::Render::DrawCapture::System::DescribeSkeleton;
     using Engine::Render::DrawCapture::System::FindPoseRig;
     using Engine::Render::DrawCapture::System::IsAnimatedPose;
+    using Engine::Render::DrawCapture::System::NeedsPosing;
     using Engine::Render::DrawCapture::System::RestPose;
+    using Engine::Render::DrawCapture::Type::ActorMotion;
+    using Engine::Render::DrawCapture::Type::ActorPlacement;
     using Engine::Render::DrawCapture::Type::GhostPoseOptions;
     using Engine::Render::DrawCapture::Type::PoseKind;
     using Engine::Render::DrawCapture::Type::PoseRig;
     using Engine::Render::DrawCapture::Type::PoseRole;
-    using Engine::Render::DrawCapture::Type::k_NoPoseNode;
     using Engine::Render::DrawCapture::Type::k_PoseRoleCount;
 
     constexpr float k_Near{ 1.0e-4f };
-    constexpr std::array<std::int16_t, k_PoseRoleCount> k_NoForced{ k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode, k_NoPoseNode,
-        k_NoPoseNode, k_NoPoseNode };
 
     // A node turned 0.5 rad about up (so the axes of the nodes are not the ones of the model) at a place.
     auto Turned(float x, float y, float z) -> BoneMatrix
@@ -156,6 +157,42 @@ namespace
         return Unit({ (first[0] + second[0]) * 0.5f - wrist[0], (first[1] + second[1]) * 0.5f - wrist[1], (first[2] + second[2]) * 0.5f - wrist[2] });
     }
 
+    auto DotOf(const std::array<float, 3>& a, const std::array<float, 3>& b) -> float
+    {
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    }
+
+    // Where a hand looks, in the frame of the placement: its fingers, its palm and its thumb.
+    struct HandLook
+    {
+        std::array<float, 3> Fingers{};
+        std::array<float, 3> Palm{};
+        std::array<float, 3> Thumb{};
+    };
+
+    // A direction of the rest pose carried by the turn of a node, in the frame of the placement.
+    auto CarriedBy(const std::vector<BoneMatrix>& nodes, const std::vector<BoneMatrix>& rest, std::size_t node, const std::array<float, 3>& direction)
+        -> std::array<float, 3>
+    {
+        std::array<float, 3> world{};
+        for (std::size_t axis{ 0 }; axis < 3; ++axis)
+        {
+            const auto& from{ rest[node].Rotation };
+            const float along{ DotOf({ from[axis * 3], from[(axis * 3) + 1], from[(axis * 3) + 2] }, direction) };
+            for (std::size_t lane{ 0 }; lane < 3; ++lane) world[lane] += nodes[node].Rotation[(axis * 3) + lane] * along;
+        }
+        const BoneMatrix place{ Place() };
+        return IntoPlace(place, { world[0] + place.Translation[0], world[1] + place.Translation[1], world[2] + place.Translation[2] });
+    }
+
+    // The arms of the skeleton are out to the sides with the palms forward, so both thumbs are up.
+    auto LookOf(const std::vector<BoneMatrix>& nodes, const std::vector<BoneMatrix>& rest, std::size_t hand, float side) -> HandLook
+    {
+        const std::array<float, 3> fingers{ Unit({ 0.005f, side * 0.0125f, 0.0f }) };
+        return HandLook{ .Fingers = CarriedBy(nodes, rest, hand, fingers), .Palm = CarriedBy(nodes, rest, hand, { std::abs(fingers[1]), -side * fingers[0], 0.0f }),
+            .Thumb = CarriedBy(nodes, rest, hand, { 0.0f, 0.0f, 1.0f }) };
+    }
+
     auto RestOf(const Skeleton& skeleton) -> std::vector<BoneMatrix>
     {
         std::vector<BoneMatrix> inverses{};
@@ -183,26 +220,12 @@ TEST(GhostPoseTests, RestPoseInvertsTheInverses)
 TEST(GhostPoseTests, RigFindsArmsNeckAndHead)
 {
     const Skeleton skeleton{ MakeSkeleton() };
-    const PoseRig rig{ FindPoseRig(skeleton.Parents, RestOf(skeleton), k_NoForced) };
+    const PoseRig rig{ FindPoseRig(skeleton.Parents, RestOf(skeleton)) };
 
     ASSERT_TRUE(rig.IsValid) << rig.Reason;
     EXPECT_EQ(rig.Chest, 9);
     const std::array<std::int16_t, k_PoseRoleCount> expected{ 13, 15, 16, 20, 22, 23, 10, 11 };
     EXPECT_EQ(rig.Nodes, expected);
-}
-
-TEST(GhostPoseTests, RigTakesForcedNodes)
-{
-    const Skeleton skeleton{ MakeSkeleton() };
-    std::array<std::int16_t, k_PoseRoleCount> forced{ k_NoForced };
-    forced[static_cast<std::size_t>(PoseRole::Head)] = 10;
-    const PoseRig rig{ FindPoseRig(skeleton.Parents, RestOf(skeleton), forced) };
-
-    ASSERT_TRUE(rig.IsValid) << rig.Reason;
-    EXPECT_EQ(rig.Nodes[static_cast<std::size_t>(PoseRole::Head)], 10);
-
-    forced[static_cast<std::size_t>(PoseRole::Head)] = 99;
-    EXPECT_FALSE(FindPoseRig(skeleton.Parents, RestOf(skeleton), forced).IsValid);
 }
 
 TEST(GhostPoseTests, RigRefusesBrokenSkeletons)
@@ -212,21 +235,21 @@ TEST(GhostPoseTests, RigRefusesBrokenSkeletons)
 
     std::vector<std::int16_t> looping{ skeleton.Parents };
     looping[1] = 9;
-    EXPECT_FALSE(FindPoseRig(looping, rest, k_NoForced).IsValid);
+    EXPECT_FALSE(FindPoseRig(looping, rest).IsValid);
 
     std::vector<std::int16_t> outOfRange{ skeleton.Parents };
     outOfRange[4] = 200;
-    EXPECT_FALSE(FindPoseRig(outOfRange, rest, k_NoForced).IsValid);
+    EXPECT_FALSE(FindPoseRig(outOfRange, rest).IsValid);
 
     rest.pop_back();
-    EXPECT_FALSE(FindPoseRig(skeleton.Parents, rest, k_NoForced).IsValid);
+    EXPECT_FALSE(FindPoseRig(skeleton.Parents, rest).IsValid);
 }
 
 TEST(GhostPoseTests, BraidsPutsTheWristsBesideTheHead)
 {
     const Skeleton skeleton{ MakeSkeleton() };
     const std::vector<BoneMatrix> rest{ RestOf(skeleton) };
-    const PoseRig rig{ FindPoseRig(skeleton.Parents, rest, k_NoForced) };
+    const PoseRig rig{ FindPoseRig(skeleton.Parents, rest) };
     ASSERT_TRUE(rig.IsValid) << rig.Reason;
 
     const std::vector<BoneMatrix> before{ PlaceAll(rest) };
@@ -279,7 +302,7 @@ TEST(GhostPoseTests, SixSevenMovesTheHandsInTurns)
 {
     const Skeleton skeleton{ MakeSkeleton() };
     const std::vector<BoneMatrix> rest{ RestOf(skeleton) };
-    const PoseRig rig{ FindPoseRig(skeleton.Parents, rest, k_NoForced) };
+    const PoseRig rig{ FindPoseRig(skeleton.Parents, rest) };
     ASSERT_TRUE(rig.IsValid) << rig.Reason;
     EXPECT_TRUE(IsAnimatedPose(PoseKind::SixSeven));
     EXPECT_FALSE(IsAnimatedPose(PoseKind::Braids));
@@ -331,7 +354,7 @@ TEST(GhostPoseTests, NoneAndInvalidRigLeaveTheNodes)
 {
     const Skeleton skeleton{ MakeSkeleton() };
     const std::vector<BoneMatrix> rest{ RestOf(skeleton) };
-    const PoseRig rig{ FindPoseRig(skeleton.Parents, rest, k_NoForced) };
+    const PoseRig rig{ FindPoseRig(skeleton.Parents, rest) };
     const std::vector<BoneMatrix> before{ PlaceAll(rest) };
 
     std::vector<BoneMatrix> nodes{ before };
@@ -346,7 +369,7 @@ TEST(GhostPoseTests, SkeletonLinesNameTheRig)
 {
     const Skeleton skeleton{ MakeSkeleton() };
     const std::vector<BoneMatrix> rest{ RestOf(skeleton) };
-    const PoseRig rig{ FindPoseRig(skeleton.Parents, rest, k_NoForced) };
+    const PoseRig rig{ FindPoseRig(skeleton.Parents, rest) };
     const std::vector<std::uint32_t> names(skeleton.Parents.size(), 0x12345678u);
 
     const std::vector<std::string> lines{ DescribeSkeleton(skeleton.Parents, names, rest, rig) };
@@ -354,4 +377,91 @@ TEST(GhostPoseTests, SkeletonLinesNameTheRig)
     EXPECT_NE(lines[16].find("left hand"), std::string::npos);
     EXPECT_NE(lines[16].find("12345678"), std::string::npos);
     EXPECT_NE(lines.back().find("valid"), std::string::npos);
+}
+
+TEST(GhostPoseTests, SkeletonLinesHaveTheNamesThatResolve)
+{
+    const Skeleton skeleton{ MakeSkeleton() };
+    const std::vector<BoneMatrix> rest{ RestOf(skeleton) };
+    const PoseRig rig{ FindPoseRig(skeleton.Parents, rest) };
+    const std::vector<std::uint32_t> names{ 0x000014ACu, 0x0000598Eu };
+    const auto resolve{ [](std::uint32_t stringId) { return stringId == 0x000014ACu ? std::string{ "pelvis" } : std::string{}; } };
+
+    const std::vector<std::string> lines{ DescribeSkeleton(skeleton.Parents, names, rest, rig, resolve) };
+    ASSERT_EQ(lines.size(), skeleton.Parents.size() + 1);
+    EXPECT_NE(lines[0].find(" name pelvis rest "), std::string::npos);
+    EXPECT_EQ(lines[0].find("000014AC"), std::string::npos);
+    EXPECT_NE(lines[1].find(" name 0000598E rest "), std::string::npos);
+
+    // A node past the end of the names has none to resolve.
+    EXPECT_NE(lines[2].find(" name 00000000 rest "), std::string::npos);
+}
+
+TEST(GhostPoseTests, TheWristBendsTowardThePalmAndTheThumbOnBothHands)
+{
+    Skeleton skeleton{ MakeSkeleton() };
+    // A twist bone in each forearm, after the other nodes so their numbers stay.
+    const std::array<std::int16_t, 2> twists{ skeleton.Add(15, 0.0f, 0.085f, 0.165f), skeleton.Add(22, 0.0f, -0.085f, 0.165f) };
+    const std::vector<BoneMatrix> rest{ RestOf(skeleton) };
+    const PoseRig rig{ FindPoseRig(skeleton.Parents, rest) };
+    ASSERT_TRUE(rig.IsValid) << rig.Reason;
+
+    constexpr std::array<std::size_t, 2> k_Hands{ 16, 23 };
+    const auto posed{ [&](PoseKind kind, float bend, float tilt) {
+        std::vector<BoneMatrix> nodes{ PlaceAll(rest) };
+        ApplyGhostPose(rig, skeleton.Parents, rest, GhostPoseOptions{ .Kind = kind, .HandRollDegrees = 20.0f, .HandBendDegrees = bend, .HandSideDegrees = tilt }, 0.0, nodes);
+        return nodes; } };
+
+    for (const PoseKind kind : { PoseKind::Braids, PoseKind::SixSeven })
+    {
+        const std::vector<BoneMatrix> straight{ posed(kind, 0.0f, 0.0f) };
+        for (const auto& [bend, tilt] : { std::pair{ 40.0f, 0.0f }, std::pair{ -40.0f, 0.0f }, std::pair{ 0.0f, 30.0f }, std::pair{ 0.0f, -30.0f }, std::pair{ 40.0f, 30.0f },
+            std::pair{ 0.01f, 0.01f } })
+        {
+            const std::vector<BoneMatrix> bent{ posed(kind, bend, tilt) };
+            const float bendAngle{ bend * std::numbers::pi_v<float> / 180.0f };
+            const float tiltAngle{ tilt * std::numbers::pi_v<float> / 180.0f };
+            std::array<HandLook, 2> looks{};
+            for (std::size_t index{ 0 }; index < 2; ++index)
+            {
+                const float side{ index == 0 ? 1.0f : -1.0f };
+                const std::size_t hand{ k_Hands[index] };
+                const HandLook before{ LookOf(straight, rest, hand, side) };
+                const HandLook& after{ looks[index] = LookOf(bent, rest, hand, side) };
+
+                // The bend first, then the tilt about the palm it gives: the fingers have the tilt whole toward the thumb the hand had.
+                EXPECT_NEAR(DotOf(after.Fingers, before.Fingers), std::cos(bendAngle) * std::cos(tiltAngle), k_Near) << bend << " " << tilt << " hand " << hand;
+                EXPECT_NEAR(DotOf(after.Fingers, before.Palm), std::sin(bendAngle) * std::cos(tiltAngle), k_Near) << bend << " " << tilt << " hand " << hand;
+                EXPECT_NEAR(DotOf(after.Fingers, before.Thumb), std::sin(tiltAngle), k_Near) << bend << " " << tilt << " hand " << hand;
+                EXPECT_NEAR(DotOf(after.Palm, before.Fingers), -std::sin(bendAngle), k_Near) << bend << " " << tilt << " hand " << hand;
+                EXPECT_NEAR(DotOf(after.Palm, before.Thumb), 0.0f, k_Near) << bend << " " << tilt << " hand " << hand;
+
+                // The nodes of the fingers go with the hand.
+                EXPECT_NEAR(DotOf(FingersOf(bent, hand), after.Fingers), 1.0f, k_Near);
+            }
+
+            // One hand is the mirror of the other.
+            EXPECT_NEAR(looks[0].Fingers[0], looks[1].Fingers[0], k_Near);
+            EXPECT_NEAR(looks[0].Fingers[1], -looks[1].Fingers[1], k_Near);
+            EXPECT_NEAR(looks[0].Fingers[2], looks[1].Fingers[2], k_Near);
+
+            // Nothing moves but the hands: not the wrists, nor the twist bones of the forearms.
+            for (std::size_t node{ 0 }; node < bent.size(); ++node)
+            {
+                if (node > 16 && node < 19) continue;
+                if (node > 23 && node < 26) continue;
+                EXPECT_NEAR(Distance(PositionOf(bent[node]), PositionOf(straight[node])), 0.0f, k_Near) << node;
+            }
+            for (const std::int16_t twist : twists) EXPECT_EQ(bent[static_cast<std::size_t>(twist)].Rotation, straight[static_cast<std::size_t>(twist)].Rotation);
+        }
+    }
+}
+
+TEST(GhostPoseTests, TheSkeletonIsWrittenWithEveryActorAtRest)
+{
+    const std::array<ActorPlacement, 2> atRest{};
+    EXPECT_FALSE(NeedsPosing(atRest, false));
+    EXPECT_TRUE(NeedsPosing(atRest, true));
+    EXPECT_TRUE(NeedsPosing(std::array{ ActorPlacement{}, ActorPlacement{ .Pose = { .Kind = PoseKind::Braids } } }, false));
+    EXPECT_TRUE(NeedsPosing(std::array{ ActorPlacement{ .Motion = ActorMotion::Clip } }, false));
 }
