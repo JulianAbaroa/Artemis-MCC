@@ -10,6 +10,8 @@ import std;
 namespace
 {
     using Common::Math::Type::Vec3;
+    using Engine::Render::DrawCapture::Type::ActorMotion;
+    using Engine::Render::DrawCapture::Type::ActorPlacement;
     using Engine::Render::DrawCapture::Type::GhostPoseOptions;
     using Engine::Render::DrawCapture::Type::PoseKind;
     using Engine::Render::DrawCapture::Type::PoseRig;
@@ -465,7 +467,7 @@ namespace Engine::Render::DrawCapture::System
         return rest;
     }
 
-    auto PlaceRest(std::span<const BoneMatrix> rest, const Vec3& position, float yawDegrees) -> std::vector<BoneMatrix>
+    auto PlaceOf(const Vec3& position, float yawDegrees) -> BoneMatrix
     {
         const float yaw{ yawDegrees * k_DegreesToRadians };
         BoneMatrix place{ .Scale = 1.0f };
@@ -473,7 +475,12 @@ namespace Engine::Render::DrawCapture::System
         SetAxis(place, 1, Vec3{ -std::sin(yaw), std::cos(yaw), 0.0f });
         SetAxis(place, 2, Vec3{ 0.0f, 0.0f, 1.0f });
         SetPosition(place, position);
+        return place;
+    }
 
+    auto PlaceRest(std::span<const BoneMatrix> rest, const Vec3& position, float yawDegrees) -> std::vector<BoneMatrix>
+    {
+        const BoneMatrix place{ PlaceOf(position, yawDegrees) };
         std::vector<BoneMatrix> nodes{};
         nodes.reserve(rest.size());
         for (const BoneMatrix& node : rest) nodes.push_back(Compose(place, node));
@@ -594,9 +601,10 @@ namespace Engine::Render::DrawCapture::System
         return kind == PoseKind::SixSeven;
     }
 
-    auto NeedsPosing(std::span<const GhostPoseOptions> poses, bool isLoggingSkeleton) -> bool
+    auto NeedsPosing(std::span<const ActorPlacement> actors, bool isLoggingSkeleton) -> bool
     {
-        return isLoggingSkeleton || std::ranges::any_of(poses, [](const GhostPoseOptions& pose) { return pose.Kind != PoseKind::None; });
+        return isLoggingSkeleton ||
+            std::ranges::any_of(actors, [](const ActorPlacement& actor) { return actor.Motion == ActorMotion::Clip || actor.Pose.Kind != PoseKind::None; });
     }
 
     auto ApplyGhostPose(const PoseRig& rig, std::span<const std::int16_t> parents, std::span<const BoneMatrix> rest, const GhostPoseOptions& options,

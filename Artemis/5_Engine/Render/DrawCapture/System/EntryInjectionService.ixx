@@ -49,6 +49,7 @@ export namespace Engine::Render::DrawCapture::System
         using GhostObject = Engine::Render::DrawCapture::Type::GhostObject;
         using ActorFrame = Engine::Render::DrawCapture::Type::ActorFrame;
         using ActorStatus = Engine::Render::DrawCapture::Type::ActorStatus;
+        using ActorPlacement = Engine::Render::DrawCapture::Type::ActorPlacement;
         using GhostLook = Engine::Render::DrawCapture::Type::GhostLook;
         using GhostLookRequest = Engine::Render::DrawCapture::Type::GhostLookRequest;
         using GhostGpuTimings = Engine::Render::DrawCapture::Type::GhostGpuTimings;
@@ -88,6 +89,7 @@ export namespace Engine::Render::DrawCapture::System
         using PassKind = Engine::Render::DrawCapture::Type::PassKind;
         using ModelDrawOptions = Engine::Render::DrawCapture::Type::ModelDrawOptions;
         using ResolveNameFunction = Engine::Render::DrawCapture::Type::ResolveNameFunction;
+        using PlayClipFunction = Engine::Render::DrawCapture::Type::PlayClipFunction;
         using RenderModelFunction = Engine::Render::DrawCapture::Type::RenderModelFunction;
 
         using EntryInjectionStore = Engine::Render::DrawCapture::State::EntryInjectionStore;
@@ -119,6 +121,10 @@ export namespace Engine::Render::DrawCapture::System
         // param source: Called on the render thread. Without it the log has the numbers.
         // note: Set once, before the pass list is hooked.
         auto SetNodeNameSource(ResolveNameFunction source) -> void;
+
+        // The player of the clips of the actors (AN.2b), called on the render thread. Without it an actor with a clip stays at rest.
+        // note: Set once, before the pass list is hooked.
+        auto SetClipPlayer(PlayClipFunction play) -> void;
 
         // Marks the pass list as hooked or not, for the panel.
         auto SetHooked(bool isHooked) -> void;
@@ -281,13 +287,18 @@ export namespace Engine::Render::DrawCapture::System
         std::shared_ptr<const GhostFrame> m_GhostFrame{ std::make_shared<const GhostFrame>() };
         // The frame of the source that is drawn (m_GhostFrame is a posed copy of it while an actor has a pose).
         std::shared_ptr<const GhostFrame> m_SourceGhostFrame{ std::make_shared<const GhostFrame>() };
-        // AN.1: the last frame of the theater and the last one of the actors, the ghosts made of the actors with the pose of each one, and the version of the
+        // AN.1: the last frame of the theater and the last one of the actors, the ghosts made of the actors with the actor of each one, and the version of the
         // frame they were made of. m_SourceGhostFrame is one of the two, or m_HiddenGhosts (none) while the ghosts of the theater are hidden.
         std::shared_ptr<const GhostFrame> m_TheaterFrame{ m_SourceGhostFrame };
         std::shared_ptr<const ActorFrame> m_ActorFrame{ std::make_shared<const ActorFrame>() };
         std::shared_ptr<const GhostFrame> m_ActorGhosts{ m_SourceGhostFrame };
         std::shared_ptr<const GhostFrame> m_HiddenGhosts{};
-        std::vector<GhostPoseOptions> m_ActorPoses{};
+        std::vector<ActorPlacement> m_PlacedActors{};
+        // AN.2b: the player of the clips, and what it is told: the match, the frame of the poses and when the last one was.
+        PlayClipFunction m_PlayClip{};
+        std::uint32_t m_ClipMatch{ 0 };
+        std::uint64_t m_ClipFrame{ 0 };
+        std::optional<std::chrono::steady_clock::time_point> m_LastClipTime{};
         ActorStatus m_ActorStatus{};
         std::uint64_t m_BuiltActorVersion{ 0 };
         // The frame of the game the datums of the actors were last looked for, and which drawings were on at the last pass: turning one off forgets a fault.
@@ -389,11 +400,12 @@ export namespace Engine::Render::DrawCapture::System
         // and the models still without one.
         auto CountGhosts() -> void;
 
-        // POSE.1: a copy of the ghosts of the actors with the pose of each one (m_ActorPoses) written into its nodes, and the skeleton of the first one written to
+        // POSE.1: a copy of the ghosts of the actors with the pose or the clip of each one (m_PlacedActors) written into its nodes, and the skeleton of the first one written to
         // the log when asked. The rig of each definition is found once.
         // return: The posed copy, which keeps the version of the source.
         // param seconds: The time of an animated pose.
-        auto PoseActors(double seconds, bool isLoggingSkeleton) -> std::shared_ptr<const GhostFrame>;
+        // param step: The seconds since the last call, for the clips.
+        auto PoseActors(double seconds, double step, bool isLoggingSkeleton) -> std::shared_ptr<const GhostFrame>;
 
         // Makes the ghosts of the last frame of actors: each one stands in the rest pose of its model, at its place.
         // note: The definition of an actor is the one its look was copied from when that is the same model in this map, else the one of the local player.

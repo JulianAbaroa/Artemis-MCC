@@ -1342,15 +1342,42 @@ export namespace Engine::Render::DrawCapture::Type
         auto operator==(const GhostPoseOptions&) const -> bool = default;
     };
 
+    // What moves an actor (AN.2b): its pose, or a clip with the gestures over it.
+    enum class ActorMotion : std::uint8_t
+    {
+        Pose,
+        Clip
+    };
+
+    // The last gesture an actor was asked for: the name of its clip. A new Serial is a new request, 0 is none.
+    struct GestureRequest
+    {
+        std::uint64_t Serial{ 0 };
+        std::string Clip{};
+    };
+
+    // How the gestures go over the clip: the seconds in which they come in and go out, and whether they move only the body from the waist up.
+    struct GestureBlend
+    {
+        float EnterSeconds{ 0.25f };
+        float ExitSeconds{ 0.35f };
+        bool IsWaistUp{ true };
+    };
+
     // AN.1: one actor of the Animator on the stage: where its feet are, where it looks (degrees about the up axis, 0 toward +x), its team (k_NoTeam keeps the colors
-    // of its look), its look (an id of GhostLookStore) and its pose.
+    // of its look), its look (an id of GhostLookStore) and its pose or its clip (a name the player of the clips knows). Id tells it from the others from frame to frame.
     struct ActorPlacement
     {
+        std::uint32_t Id{ 0 };
         Vec3 Position{};
         float YawDegrees{ 0.0f };
         std::uint8_t Team{ k_NoTeam };
         std::uint32_t Look{ k_NoLook };
+        ActorMotion Motion{ ActorMotion::Pose };
         GhostPoseOptions Pose{};
+        std::string Clip{};
+        float ClipSpeed{ 1.0f };
+        GestureRequest Gesture{};
     };
 
     // The actors to draw. Definition is the one of the biped of the local player (0 when it is not known), for an actor with no look or with one of another map.
@@ -1358,8 +1385,31 @@ export namespace Engine::Render::DrawCapture::Type
     {
         std::uint64_t Version{ 0 };
         std::uint32_t Definition{ 0 };
+        GestureBlend Blend{};
         std::vector<ActorPlacement> Actors{};
     };
+
+    // AN.2b: what the engine path gives to the player of the clips to move an actor on: the match (the definitions and the names are of one), the number of the frame
+    // (one more than the last one in which the actors were posed, more when they were not drawn in between), the seconds since that one, the definition of the biped,
+    // the skeleton of its render model and where it stands.
+    // note: Everything is only good during the call.
+    struct ActorClipRequest
+    {
+        const ActorPlacement& Actor;
+        const GestureBlend& Blend;
+        std::uint32_t Match{ 0 };
+        std::uint64_t Frame{ 0 };
+        double Seconds{ 0.0 };
+        std::uint32_t Definition{ 0 };
+        std::span<const std::uint32_t> Names{};
+        std::span<const std::int16_t> Parents{};
+        std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Rest{};
+        const ResolveNameFunction& ResolveName;
+        Blam::Layout::Object::Type::BoneMatrix::BoneMatrix Root{};
+    };
+
+    // Writes the pose of an actor into the nodes of its biped. It gives why it could not, with nothing written, or an empty text.
+    using PlayClipFunction = std::function<std::string(const ActorClipRequest& request, std::span<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> nodes)>;
 
     // What the engine path did with the last frame of actors, for the panel. IsTheaterOn says that they are not drawn because the theater is on.
     struct ActorStatus

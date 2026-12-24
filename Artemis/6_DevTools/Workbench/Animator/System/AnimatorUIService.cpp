@@ -7,6 +7,7 @@ module DevTools.Workbench.Animator.System;
 import Common.Engine.Type;
 import Engine.Base.Memory.Type;
 import Engine.Render.DrawCapture.System;
+import Animation.Clip.Type;
 import Perception.Players.Type;
 import Bridge.Codec.Tick.Type;
 import DevTools.Gui.Widget.System;
@@ -16,7 +17,9 @@ import std;
 namespace
 {
     using Engine::Base::Memory::Type::GameCamera::GameCamera;
+    using Engine::Render::DrawCapture::Type::ActorMotion;
     using Engine::Render::DrawCapture::Type::ActorStatus;
+    using Engine::Render::DrawCapture::Type::GestureBlend;
     using Engine::Render::DrawCapture::Type::GhostLookRequest;
     using Engine::Render::DrawCapture::Type::GhostPoseOptions;
     using Engine::Render::DrawCapture::Type::PoseKind;
@@ -25,6 +28,8 @@ namespace
     using DevTools::Gui::Widget::System::DisabledScope;
     using DevTools::Gui::Widget::System::StatusGuiService;
     using DevTools::Viewer::Animator::Type::Actor;
+    using DevTools::Viewer::Animator::Type::ClipFile;
+    using DevTools::Viewer::Animator::Type::ClipLibrary;
     using DevTools::Viewer::Animator::Type::PlaceRequest;
     using DevTools::Viewer::Animator::Type::Scene;
 
@@ -40,6 +45,10 @@ namespace
     constexpr std::array<std::pair<std::uint8_t, const char*>, 3> k_Teams{ std::pair{ k_NoTeam, "None (its own colors)" }, std::pair{ std::uint8_t{ 0 }, "Red" },
         std::pair{ std::uint8_t{ 1 }, "Blue" } };
     constexpr const char* k_DefaultLook{ "None (any Spartan)" };
+
+    // The slider of the speed of a clip and the ones of the blend of the gestures, in seconds.
+    constexpr float k_MaxShownSpeed{ 3.0f };
+    constexpr float k_MaxShownBlend{ 2.0f };
 
     // Copies a text to the buffer of an input, cut where it ends.
     template <std::size_t N>
@@ -62,8 +71,9 @@ namespace
 namespace DevTools::Workbench::Animator::System
 {
     AnimatorUIService::AnimatorUIService(GhostLookStore& lookStore, const TickStore& tickStore, AnimatorStore& animatorStore,
-        ActorFrameStore& actorStore, GameCameraService& gameCameraService) :
-        m_LookStore(lookStore), m_TickStore(tickStore), m_AnimatorStore(animatorStore), m_ActorStore(actorStore), m_GameCameraService(gameCameraService)
+        ActorFrameStore& actorStore, const ClipStore& clipStore, GameCameraService& gameCameraService) :
+        m_LookStore(lookStore), m_TickStore(tickStore), m_AnimatorStore(animatorStore), m_ActorStore(actorStore), m_ClipStore(clipStore),
+        m_GameCameraService(gameCameraService)
     {
     }
 
@@ -130,16 +140,19 @@ namespace DevTools::Workbench::Animator::System
 
     auto AnimatorUIService::DrawSkeletonLog(const Scene& scene) -> void
     {
-        const ActorStatus status{ m_ActorStore.GetStatus() };
-        const bool isDrawn{ m_AnimatorStore.IsOnStage() && !scene.Actors.empty() && !status.IsTheaterOn && !status.IsFaulted && status.Placed > status.WithoutDatum };
-
-        const DisabledScope blocked{ !isDrawn, "No actor is on the screen." };
+        const DisabledScope blocked{ !this->IsDrawn(scene), "No actor is on the screen." };
         if (ImGui::Button("Log skeleton")) m_ActorStore.RequestSkeletonLog();
         blocked.Tooltip("Writes the nodes of the first actor to the log, in any pose: parent, children, name, rest position and the joint the rig gave it.");
-        if (!status.IsSkeletonLogged) return;
+        if (!m_ActorStore.GetStatus().IsSkeletonLogged) return;
 
         ImGui::SameLine();
         ImGui::TextDisabled("written to the log");
+    }
+
+    auto AnimatorUIService::IsDrawn(const Scene& scene) const -> bool
+    {
+        const ActorStatus status{ m_ActorStore.GetStatus() };
+        return m_AnimatorStore.IsOnStage() && !scene.Actors.empty() && !status.IsTheaterOn && !status.IsFaulted && status.Placed > status.WithoutDatum;
     }
 
     auto AnimatorUIService::DrawActors(const Scene& scene) -> void
@@ -229,28 +242,114 @@ namespace DevTools::Workbench::Animator::System
         }
 
         isChanged |= ImGui::Checkbox("Visible", &actor.IsVisible);
-        isChanged |= this->DrawPose(actor);
+        isChanged |= this->DrawMotion(actor);
 
         if (isChanged) m_AnimatorStore.EditActor(actor);
         ImGui::PopID();
+    }
+
+    auto AnimatorUIService::DrawMotion(Actor& actor) -> bool
+    {
+        const std::shared_ptr<const ClipLibrary> library{ m_ClipStore.Share() };
+        bool isChanged{ false };
+        const auto drawPoseButton = [&actor, &isChanged](const char* label, PoseKind kind, const char* text)
+        {
+            if (ImGui::RadioButton(label, actor.Motion == ActorMotion::Pose && actor.Pose.Kind == kind))
+            {
+                actor.Motion = ActorMotion::Pose;
+                actor.Pose.Kind = kind;
+                isChanged = true;
+            }
+            StatusGuiService::ShowTooltip(text);
+            ImGui::SameLine();
+        };
+        drawPoseButton("Rest", PoseKind::None, "The rest pose of the model, still.");
+        drawPoseButton("Braids", PoseKind::Braids,
+            "Both hands up beside the head pulling the hair up, the elbows out and the head tilted up (Apocalypse Hotel, the football celebration).");
+        drawPoseButton("67", PoseKind::SixSeven, "The 67 meme: both hands in front at the waist, palms up, going up and down in turns.");
+        if (ImGui::RadioButton("Clip", actor.Motion == ActorMotion::Clip))
+        {
+            actor.Motion = ActorMotion::Clip;
+            isChanged = true;
+        }
+        StatusGuiService::ShowTooltip("An animation in a loop, with gestures over it. The clips are the .gclip files of Animator\\Clips in the folder of Artemis.");
+
+        if (actor.Motion == ActorMotion::Clip) isChanged |= this->DrawClip(actor, *library);
+        else if (actor.Pose.Kind != PoseKind::None) isChanged |= this->DrawPose(actor);
+        return isChanged;
+    }
+
+    auto AnimatorUIService::DrawClip(Actor& actor, const ClipLibrary& library) -> bool
+    {
+        bool isChanged{ false };
+        const auto first{ std::ranges::find_if(library.Files, [](const ClipFile& file) { return file.Clip && file.Clip->IsLooping; }) };
+        if (actor.Clip.empty() && first != library.Files.end())
+        {
+            actor.Clip = first->Name;
+            isChanged = true;
+        }
+        if (ImGui::BeginCombo("Clip##Name", actor.Clip.empty() ? "Pick a clip" : actor.Clip.c_str()))
+        {
+            for (const ClipFile& file : library.Files)
+            {
+                if (!file.Clip || !file.Clip->IsLooping || !ImGui::Selectable(file.Name.c_str(), file.Name == actor.Clip)) continue;
+
+                actor.Clip = file.Name;
+                isChanged = true;
+            }
+            ImGui::EndCombo();
+        }
+        isChanged |= ImGui::SliderFloat("Speed", &actor.ClipSpeed, 0.0f, k_MaxShownSpeed, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        StatusGuiService::ShowTooltip("Of the clip in a loop. The gestures always go at their own speed.");
+
+        this->DrawGestures(actor, library);
+
+        if (library.Version == 0) ImGui::TextWrapped("The clips are read when the actors are shown.");
+        else if (library.Files.empty()) ImGui::TextWrapped("There are no clips in Animator\\Clips of the folder of Artemis.");
+        if (!library.SkeletonProblem.empty()) ImGui::TextWrapped("The skeleton of the clips: %s.", library.SkeletonProblem.c_str());
+        for (const ClipFile& file : library.Files)
+        {
+            if (!file.Problem.empty()) ImGui::TextWrapped("%s.gclip: %s%s", file.Name.c_str(), file.Problem.c_str(), file.Clip ? " (the last good one is still used)" : "");
+        }
+        return isChanged;
+    }
+
+    auto AnimatorUIService::DrawGestures(const Actor& actor, const ClipLibrary& library) -> void
+    {
+        {
+            const bool isReady{ actor.IsVisible && this->IsDrawn(m_AnimatorStore.CopyScene()) };
+            const DisabledScope blocked{ !isReady, "The actor is not on the screen." };
+            // note: A file can have the name of another control.
+            ImGui::PushID("Gestures");
+            const float right{ ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x };
+            bool isFirst{ true };
+            for (const ClipFile& file : library.Files)
+            {
+                if (!file.Clip || file.Clip->IsLooping) continue;
+
+                const ImGuiStyle& style{ ImGui::GetStyle() };
+                const float width{ ImGui::CalcTextSize(file.Name.c_str(), nullptr, true).x + style.FramePadding.x * 2.0f };
+                if (!std::exchange(isFirst, false) && ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <= right) ImGui::SameLine();
+                if (ImGui::Button(file.Name.c_str())) m_AnimatorStore.PlayGesture(actor.Id, file.Name);
+                blocked.Tooltip(file.Clip->Description.empty() ? "Plays this gesture once over the clip." : file.Clip->Description.c_str());
+            }
+            ImGui::PopID();
+        }
+
+        GestureBlend blend{ m_AnimatorStore.GetBlend() };
+        bool isChanged{ ImGui::SliderFloat("Gesture in", &blend.EnterSeconds, 0.0f, k_MaxShownBlend, "%.2f s", ImGuiSliderFlags_AlwaysClamp) };
+        StatusGuiService::ShowTooltip("The seconds a gesture takes to come in. For every actor, and not saved in the scene.");
+        isChanged |= ImGui::SliderFloat("Gesture out", &blend.ExitSeconds, 0.0f, k_MaxShownBlend, "%.2f s", ImGuiSliderFlags_AlwaysClamp);
+        StatusGuiService::ShowTooltip("The seconds before its end in which a gesture goes back to the clip. For every actor, and not saved in the scene.");
+        isChanged |= ImGui::Checkbox("Only from the waist up", &blend.IsWaistUp);
+        StatusGuiService::ShowTooltip("The legs follow the clip while a gesture runs.");
+        if (isChanged) m_AnimatorStore.SetBlend(blend);
     }
 
     auto AnimatorUIService::DrawPose(Actor& actor) -> bool
     {
         GhostPoseOptions& pose{ actor.Pose };
         bool isChanged{ false };
-        int kind{ static_cast<int>(pose.Kind) };
-        isChanged |= ImGui::RadioButton("Rest", &kind, static_cast<int>(PoseKind::None));
-        ImGui::SameLine();
-        isChanged |= ImGui::RadioButton("Braids", &kind, static_cast<int>(PoseKind::Braids));
-        StatusGuiService::ShowTooltip("Both hands up beside the head pulling the hair up, the elbows out and the head tilted up (Apocalypse Hotel, the football "
-            "celebration).");
-        ImGui::SameLine();
-        isChanged |= ImGui::RadioButton("67", &kind, static_cast<int>(PoseKind::SixSeven));
-        StatusGuiService::ShowTooltip("The 67 meme: both hands in front at the waist, palms up, going up and down in turns.");
-        pose.Kind = static_cast<PoseKind>(kind);
-        if (pose.Kind == PoseKind::None) return isChanged;
-
         isChanged |= ImGui::SliderFloat("Hand height", &pose.HandHeight, -1.0f, 1.0f, "%.2f");
         StatusGuiService::ShowTooltip("Moves the wrists up from the place of the pose, in forearm lengths.");
         isChanged |= ImGui::SliderFloat("Hand width", &pose.HandWidth, -1.0f, 1.0f, "%.2f");

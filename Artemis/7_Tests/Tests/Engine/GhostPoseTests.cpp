@@ -20,6 +20,8 @@ namespace
     using Engine::Render::DrawCapture::System::IsAnimatedPose;
     using Engine::Render::DrawCapture::System::NeedsPosing;
     using Engine::Render::DrawCapture::System::RestPose;
+    using Engine::Render::DrawCapture::Type::ActorMotion;
+    using Engine::Render::DrawCapture::Type::ActorPlacement;
     using Engine::Render::DrawCapture::Type::GhostPoseOptions;
     using Engine::Render::DrawCapture::Type::PoseKind;
     using Engine::Render::DrawCapture::Type::PoseRig;
@@ -457,8 +459,9 @@ TEST(GhostPoseTests, TheWristBendsTowardThePalmAndTheThumbOnBothHands)
 
 TEST(GhostPoseTests, TheSkeletonIsWrittenWithEveryActorAtRest)
 {
-    const std::array<GhostPoseOptions, 2> atRest{};
+    const std::array<ActorPlacement, 2> atRest{};
     EXPECT_FALSE(NeedsPosing(atRest, false));
     EXPECT_TRUE(NeedsPosing(atRest, true));
-    EXPECT_TRUE(NeedsPosing(std::array{ GhostPoseOptions{}, GhostPoseOptions{ .Kind = PoseKind::Braids } }, false));
+    EXPECT_TRUE(NeedsPosing(std::array{ ActorPlacement{}, ActorPlacement{ .Pose = { .Kind = PoseKind::Braids } } }, false));
+    EXPECT_TRUE(NeedsPosing(std::array{ ActorPlacement{ .Motion = ActorMotion::Clip } }, false));
 }

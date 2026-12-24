@@ -496,6 +496,15 @@
     <ClCompile Include="Animator\Type\DevTools.Viewer.Animator.Type.ixx">
       <Filter>Animator\Type</Filter>
     </ClCompile>
+    <ClCompile Include="Animator\State\ClipStore.cpp">
+      <Filter>Animator\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\State\ClipStore.ixx">
+      <Filter>Animator\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\State\DevTools.Viewer.Animator.State.ixx">
+      <Filter>Animator\State</Filter>
+    </ClCompile>
     <ClCompile Include="Animator\State\AnimatorStore.cpp">
       <Filter>Animator\State</Filter>
     </ClCompile>
@@ -515,6 +524,30 @@
       <Filter>Animator\System</Filter>
     </ClCompile>
     <ClCompile Include="Animator\System\AnimatorService.ixx">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\ClipFolder.cpp">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\ClipFolder.ixx">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\ClipPlayer.cpp">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\ClipPlayer.ixx">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\ClipPlayerService.cpp">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\ClipPlayerService.ixx">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\ClipReaderService.cpp">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\ClipReaderService.ixx">
       <Filter>Animator\System</Filter>
     </ClCompile>
     <ClCompile Include="Animator\System\StageCastService.cpp">

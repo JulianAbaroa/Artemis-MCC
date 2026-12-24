@@ -49,6 +49,8 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostLodLimits;
     using Engine::Render::DrawCapture::Type::GhostLodMeshNote;
     using Engine::Render::DrawCapture::Type::ActorFrame;
+    using Engine::Render::DrawCapture::Type::ActorClipRequest;
+    using Engine::Render::DrawCapture::Type::ActorMotion;
     using Engine::Render::DrawCapture::Type::ActorPlacement;
     using Engine::Render::DrawCapture::Type::ActorStatus;
     using Engine::Render::DrawCapture::Type::GhostLook;
@@ -473,6 +475,11 @@ namespace Engine::Render::DrawCapture::System
     auto EntryInjectionService::SetNodeNameSource(ResolveNameFunction source) -> void
     {
         m_ResolveNodeName = std::move(source);
+    }
+
+    auto EntryInjectionService::SetClipPlayer(PlayClipFunction play) -> void
+    {
+        m_PlayClip = std::move(play);
     }
 
     auto EntryInjectionService::SetHooked(bool isHooked) -> void
@@ -1162,7 +1169,9 @@ namespace Engine::Render::DrawCapture::System
         m_TheaterFrame = m_GhostFrame;
         m_ActorFrame = std::make_shared<const ActorFrame>();
         m_ActorGhosts = m_GhostFrame;
-        m_ActorPoses.clear();
+        m_PlacedActors.clear();
+        ++m_ClipMatch;
+        m_LastClipTime.reset();
         m_ActorStatus = ActorStatus{};
         m_BuiltActorVersion = 0;
         m_PoseNote.clear();
@@ -2647,19 +2656,25 @@ namespace Engine::Render::DrawCapture::System
         if (isNewFrame) m_SourceGhostFrame = source;
 
         // POSE.1: only the actors have a pose, the ghosts of the theater are drawn as they were recorded. The poses are written into a copy of the ghosts, again
-        // when the actors change, and an animated pose once per frame of the game, not once per pass.
+        // when the actors change, and an animated pose or a clip once per frame of the game, not once per pass.
         const bool isSkeletonAsked{ m_ActorStore.TakeSkeletonLogRequest() };
         const bool isLoggingSkeleton{ isActors && isSkeletonAsked };
-        const bool isAnimated{ isActors && std::ranges::any_of(m_ActorPoses, &IsAnimatedPose, &GhostPoseOptions::Kind) };
+        const bool isAnimated{ isActors && std::ranges::any_of(m_PlacedActors,
+            [](const ActorPlacement& actor) { return actor.Motion == ActorMotion::Clip || IsAnimatedPose(actor.Pose.Kind); }) };
         const bool isNewPoseFrame{ isAnimated && m_Frame != m_PosedFrame };
+        // note: A gap in the frames tells the player of the clips that the actors were away.
+        if (!isActors) ++m_ClipFrame;
         if (isNewFrame || isLoggingSkeleton || isNewPoseFrame)
         {
             const auto now{ std::chrono::steady_clock::now() };
             if (!m_PoseClockStart) m_PoseClockStart = now;
 
-            const bool isPosing{ isActors && NeedsPosing(m_ActorPoses, isLoggingSkeleton) };
+            const bool isPosing{ isActors && NeedsPosing(m_PlacedActors, isLoggingSkeleton) };
             if (!isPosing) m_PoseNote.clear();
-            m_GhostFrame = isPosing ? this->PoseActors(std::chrono::duration<double>(now - *m_PoseClockStart).count(), isLoggingSkeleton) : m_SourceGhostFrame;
+            const double step{ m_LastClipTime ? std::chrono::duration<double>(now - *m_LastClipTime).count() : 0.0 };
+            m_LastClipTime = now;
+            ++m_ClipFrame;
+            m_GhostFrame = isPosing ? this->PoseActors(std::chrono::duration<double>(now - *m_PoseClockStart).count(), step, isLoggingSkeleton) : m_SourceGhostFrame;
             m_PosedFrame = m_Frame;
             isNewFrame = isNewFrame || isNewPoseFrame;
         }
@@ -2721,7 +2736,7 @@ namespace Engine::Render::DrawCapture::System
     {
         auto ghosts{ std::make_shared<GhostFrame>() };
         ghosts->Version = m_ActorFrame->Version;
-        m_ActorPoses.clear();
+        m_PlacedActors.clear();
         m_ActorStatus = ActorStatus{};
 
         for (const ActorPlacement& actor : m_ActorFrame->Actors)
@@ -2745,7 +2760,7 @@ namespace Engine::Render::DrawCapture::System
                 .IsBiped = true, .Look = actor.Look };
             GhostPose& ghost{ ghosts->Ghosts.emplace_back(GhostPose{ .Team = actor.Team }) };
             ghost.Objects.push_back(std::move(object));
-            m_ActorPoses.push_back(actor.Pose);
+            m_PlacedActors.push_back(actor);
             ++m_ActorStatus.Placed;
         }
 
@@ -2753,16 +2768,17 @@ namespace Engine::Render::DrawCapture::System
         m_BuiltActorVersion = m_ActorFrame->Version;
     }
 
-    auto EntryInjectionService::PoseActors(double seconds, bool isLoggingSkeleton) -> std::shared_ptr<const GhostFrame>
+    auto EntryInjectionService::PoseActors(double seconds, double step, bool isLoggingSkeleton) -> std::shared_ptr<const GhostFrame>
     {
         auto posed{ std::make_shared<GhostFrame>(*m_ActorGhosts) };
         std::uint32_t posedBipeds{ 0 };
         std::string problem{};
         bool isSkeletonLogged{ false };
-        for (std::size_t index{ 0 }; index < posed->Ghosts.size() && index < m_ActorPoses.size(); ++index)
+        for (std::size_t index{ 0 }; index < posed->Ghosts.size() && index < m_PlacedActors.size(); ++index)
         {
             GhostPose& ghost{ posed->Ghosts[index] };
-            const GhostPoseOptions& options{ m_ActorPoses[index] };
+            const ActorPlacement& actor{ m_PlacedActors[index] };
+            const GhostPoseOptions& options{ actor.Pose };
             const auto biped{ std::ranges::find_if(ghost.Objects, &GhostObject::IsBiped) };
             if (biped == ghost.Objects.end()) continue;
 
@@ -2793,6 +2809,20 @@ namespace Engine::Render::DrawCapture::System
                 m_ActorStatus.IsSkeletonLogged = true;
             }
 
+            if (actor.Motion == ActorMotion::Clip)
+            {
+                std::string reason{ "no player of clips" };
+                if (m_PlayClip)
+                {
+                    reason = m_PlayClip(ActorClipRequest{ .Actor = actor, .Blend = m_ActorFrame->Blend, .Match = m_ClipMatch, .Frame = m_ClipFrame, .Seconds = step,
+                        .Definition = biped->DefinitionTag, .Names = model.Mode.Names, .Parents = model.Mode.Parents, .Rest = model.Rest, .ResolveName = m_ResolveNodeName,
+                        .Root = PlaceOf(actor.Position, actor.YawDegrees) }, biped->Nodes);
+                }
+                if (reason.empty()) ++posedBipeds;
+                else problem = std::move(reason);
+                continue;
+            }
+
             if (options.Kind == PoseKind::None) continue;
             if (!model.Rig->IsValid)
             {
@@ -2809,7 +2839,7 @@ namespace Engine::Render::DrawCapture::System
             ++posedBipeds;
         }
 
-        m_PoseNote = NeedsPosing(m_ActorPoses, false) ? std::format("{} actors posed{}", posedBipeds, problem.empty() ? std::string{} : std::format(", {}", problem)) :
+        m_PoseNote = NeedsPosing(m_PlacedActors, false) ? std::format("{} actors posed{}", posedBipeds, problem.empty() ? std::string{} : std::format(", {}", problem)) :
             isSkeletonLogged ? std::string{} : problem;
         return posed;
     }
@@ -2845,6 +2875,8 @@ namespace Engine::Render::DrawCapture::System
         const bool isActorDrawing{ m_ActorStore.HasActors() };
         const bool isDrawingGhosts{ isTheaterDrawing || isActorDrawing };
         const bool isTurnedOff{ (m_IsTheaterDrawing && !isTheaterDrawing) || (m_IsActorDrawing && !isActorDrawing) };
+        // note: Without anything to draw the poses are not made, so the gap of the clips is left here.
+        if (m_IsActorDrawing && !isActorDrawing) ++m_ClipFrame;
         m_IsTheaterDrawing = isTheaterDrawing;
         m_IsActorDrawing = isActorDrawing;
         // Turning the ghosts or the actors off forgets the fake tables, so a fault of the engine is tried again the next time.

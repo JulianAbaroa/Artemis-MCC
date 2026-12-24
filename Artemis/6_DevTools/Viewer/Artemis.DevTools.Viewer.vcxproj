@@ -63,6 +63,9 @@
     <ProjectReference Include="..\..\2_Blam\Runtime\Artemis.Blam.Runtime.vcxproj">
       <Project>{E2A098F8-6B58-5B46-9131-61462C9FD8A6}</Project>
     </ProjectReference>
+    <ProjectReference Include="..\..\3_Domain\Animation\Artemis.Animation.vcxproj">
+      <Project>{FC9D83EA-1AC4-553E-80A0-2D73364176D9}</Project>
+    </ProjectReference>
     <ProjectReference Include="..\..\3_Domain\Control\Artemis.Control.vcxproj">
       <Project>{07AA1D03-E395-5AC6-8BB5-39A9B9C2490D}</Project>
     </ProjectReference>
@@ -189,6 +192,9 @@
     <ClCompile Include="Roster\Type\DevTools.Viewer.Roster.Type.ixx" />
     <ClCompile Include="Scene\System\SceneService.cpp" />
     <ClCompile Include="Animator\Type\DevTools.Viewer.Animator.Type.ixx" />
+    <ClCompile Include="Animator\State\ClipStore.cpp" />
+    <ClCompile Include="Animator\State\ClipStore.ixx" />
+    <ClCompile Include="Animator\State\DevTools.Viewer.Animator.State.ixx" />
     <ClCompile Include="Animator\State\AnimatorStore.cpp" />
     <ClCompile Include="Animator\State\AnimatorStore.ixx" />
     <ClCompile Include="Animator\System\DevTools.Viewer.Animator.System.ixx" />
@@ -196,6 +202,14 @@
     <ClCompile Include="Animator\System\AnimatorScenes.ixx" />
     <ClCompile Include="Animator\System\AnimatorService.cpp" />
     <ClCompile Include="Animator\System\AnimatorService.ixx" />
+    <ClCompile Include="Animator\System\ClipFolder.cpp" />
+    <ClCompile Include="Animator\System\ClipFolder.ixx" />
+    <ClCompile Include="Animator\System\ClipPlayer.cpp" />
+    <ClCompile Include="Animator\System\ClipPlayer.ixx" />
+    <ClCompile Include="Animator\System\ClipPlayerService.cpp" />
+    <ClCompile Include="Animator\System\ClipPlayerService.ixx" />
+    <ClCompile Include="Animator\System\ClipReaderService.cpp" />
+    <ClCompile Include="Animator\System\ClipReaderService.ixx" />
     <ClCompile Include="Animator\System\StageCastService.cpp" />
     <ClCompile Include="Animator\System\StageCastService.ixx" />
     <ClCompile Include="Wall\System\WallCastService.cpp" />

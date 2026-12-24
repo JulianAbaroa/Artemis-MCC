@@ -152,6 +152,17 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Wall\System\WallCastService.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Wall\System\WallCastService.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\Type\DevTools.Viewer.Animator.Type.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\ClipStore.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\ClipStore.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\DevTools.Viewer.Animator.State.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipFolder.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipFolder.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipPlayer.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipPlayer.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipPlayerService.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipPlayerService.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipReaderService.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipReaderService.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\AnimatorStore.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\AnimatorStore.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\DevTools.Viewer.Animator.System.ixx" />
@@ -319,6 +330,7 @@
     <ClCompile Include="Engine\GhostSkinTests.cpp" />
     <ClCompile Include="Engine\GhostPoseTests.cpp" />
     <ClCompile Include="Engine\GhostLookTests.cpp" />
+    <ClCompile Include="Viewer\AnimatorClipTests.cpp" />
     <ClCompile Include="Viewer\AnimatorTests.cpp" />
     <ClCompile Include="Engine\GhostVertexDumpTests.cpp" />
     <ClCompile Include="Viewer\TheaterLibraryTests.cpp" />

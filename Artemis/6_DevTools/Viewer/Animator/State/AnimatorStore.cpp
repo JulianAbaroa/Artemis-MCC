@@ -1,4 +1,5 @@
 module DevTools.Viewer.Animator.State;
+import :Scene;
 
 import Common.Math.Type;
 import Engine.Render.DrawCapture.Type;
@@ -9,12 +10,15 @@ namespace
 {
     using Common::Math::Type::Vec3;
     using Engine::Render::DrawCapture::Type::GhostPoseOptions;
+    using Engine::Render::DrawCapture::Type::GestureBlend;
+    using Engine::Render::DrawCapture::Type::GestureRequest;
     using DevTools::Viewer::Animator::Type::Actor;
     using DevTools::Viewer::Animator::Type::PlaceRequest;
     using DevTools::Viewer::Animator::Type::Scene;
 
     using DevTools::Viewer::Animator::Type::k_MaxActorPosition;
     using DevTools::Viewer::Animator::Type::k_MaxActors;
+    using DevTools::Viewer::Animator::Type::k_MaxClipSpeed;
     using DevTools::Viewer::Animator::Type::k_MaxPoseNumber;
     using DevTools::Viewer::Animator::Type::k_PlaceRequestSeconds;
 }
@@ -60,6 +64,7 @@ namespace DevTools::Viewer::Animator::State
         const auto isWithin{ [](float value, float limit) { return std::isfinite(value) && std::abs(value) <= limit; } };
         const GhostPoseOptions& pose{ actor.Pose };
         return isWithin(actor.Position.X, k_MaxActorPosition) && isWithin(actor.Position.Y, k_MaxActorPosition) && isWithin(actor.Position.Z, k_MaxActorPosition) &&
+            isWithin(actor.ClipSpeed, k_MaxClipSpeed) && actor.ClipSpeed >= 0.0f &&
             std::ranges::all_of(std::array{ actor.YawDegrees, pose.HandHeight, pose.HandWidth, pose.HandForward, pose.HeadTiltDegrees, pose.HandRollDegrees,
                 pose.HandBendDegrees, pose.HandSideDegrees, pose.ClavicleShare, pose.CycleSeconds, pose.Amplitude }, [&isWithin](float value) { return isWithin(value, k_MaxPoseNumber); });
     }
@@ -82,8 +87,10 @@ namespace DevTools::Viewer::Animator::State
         if (kept == m_Scene.Actors.end()) return;
 
         const Vec3 position{ kept->Position };
+        GestureRequest gesture{ std::move(kept->Gesture) };
         *kept = actor;
         kept->Position = position;
+        kept->Gesture = std::move(gesture);
         ++m_Revision;
     }
 
@@ -106,6 +113,29 @@ namespace DevTools::Viewer::Animator::State
 
         *kept = std::move(moved);
         ++m_Revision;
+    }
+
+    auto AnimatorStore::PlayGesture(std::uint32_t id, std::string clip) -> void
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        const auto kept{ std::ranges::find(m_Scene.Actors, id, &Actor::Id) };
+        if (kept == m_Scene.Actors.end()) return;
+
+        kept->Gesture = GestureRequest{ .Serial = m_NextGesture++, .Clip = std::move(clip) };
+        ++m_Revision;
+    }
+
+    auto AnimatorStore::SetBlend(const GestureBlend& blend) -> void
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        m_Blend = blend;
+        ++m_Revision;
+    }
+
+    auto AnimatorStore::GetBlend() const -> GestureBlend
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        return m_Blend;
     }
 
     auto AnimatorStore::SetOnStage(bool isOnStage) -> void

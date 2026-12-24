@@ -13,6 +13,9 @@ export namespace Engine::Render::DrawCapture::System
     // return: The rest pose of each node in model space: the inverse matrices of the render model inverted (the skin matrix of the rest pose is the identity).
     auto RestPose(std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> inverses) -> std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix>;
 
+    // return: Where a model stands with its feet at a position, turned some degrees about the up axis: takes model space to the world.
+    auto PlaceOf(const Common::Math::Type::Vec3& position, float yawDegrees) -> Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+
     // Stands a rest pose in the world: the origin of the model (the floor between its feet) at a position, its forward turned about the up axis.
     // param yawDegrees: 0 looks toward +x and 90 toward +y.
     auto PlaceRest(std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> rest, const Common::Math::Type::Vec3& position, float yawDegrees)
@@ -29,8 +32,8 @@ export namespace Engine::Render::DrawCapture::System
     // return: Whether the pose moves with time, so the posed frame is made again at every frame of the game.
     auto IsAnimatedPose(Engine::Render::DrawCapture::Type::PoseKind kind) -> bool;
 
-    // return: Whether the frame of the actors goes through the poses: one of them has a pose, or the skeleton is asked (also with every actor at rest).
-    auto NeedsPosing(std::span<const Engine::Render::DrawCapture::Type::GhostPoseOptions> poses, bool isLoggingSkeleton) -> bool;
+    // return: Whether the frame of the actors goes through the poses: one of them has a pose or a clip, or the skeleton is asked (also with every actor at rest).
+    auto NeedsPosing(std::span<const Engine::Render::DrawCapture::Type::ActorPlacement> actors, bool isLoggingSkeleton) -> bool;
 
     // Puts the nodes of a biped in the pose of the options at a time. Every joint the pose sets gets its whole orientation from the rest pose (not from the
     // recording), measured in the frame of the chest: the neck and the head turned up about the left axis of the chest, the clavicles a share of the turn of their

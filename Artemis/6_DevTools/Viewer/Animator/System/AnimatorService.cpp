@@ -61,14 +61,14 @@ namespace DevTools::Viewer::Animator::System
         for (const Actor& actor : scene.Actors) looks.push_back(m_LookStore.FindId(actor.Look));
         if (revision == m_PublishedRevision && definition == m_PublishedDefinition && looks == m_PublishedLooks) return;
 
-        ActorFrame frame{ .Definition = definition };
+        ActorFrame frame{ .Definition = definition, .Blend = m_Store.GetBlend() };
         for (std::size_t index{ 0 }; index < scene.Actors.size(); ++index)
         {
             const Actor& actor{ scene.Actors[index] };
             if (!actor.IsVisible) continue;
 
-            frame.Actors.push_back(ActorPlacement{ .Position = actor.Position, .YawDegrees = actor.YawDegrees, .Team = actor.Team, .Look = looks[index],
-                .Pose = actor.Pose });
+            frame.Actors.push_back(ActorPlacement{ .Id = actor.Id, .Position = actor.Position, .YawDegrees = actor.YawDegrees, .Team = actor.Team, .Look = looks[index],
+                .Motion = actor.Motion, .Pose = actor.Pose, .Clip = actor.Clip, .ClipSpeed = actor.ClipSpeed, .Gesture = actor.Gesture });
         }
 
         m_ActorStore.Publish(std::move(frame));

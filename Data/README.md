@@ -164,6 +164,8 @@ A roster (LS.1, DA0284) is how many bots each team has plus how many go to the t
 
 ## Animations
 
+`game.py deploy` has the game watcher copy the clips and `Skeletons/spartan_reach.json` to `%LOCALAPPDATA%\Artemis\Animator` (`Clips` and `Skeletons`), where the Animator reads them again whenever one changes, with the game open. A file edited there is never written over: `deployed.json` keeps the hash of each one as it was last copied.
+
 A `.gclip` is a JSON file (AN.2, DA0468) that `Artemis.Animation` reads. It names the nodes of `Skeletons/spartan_reach.json`, and a node without a track stays at rest (an A pose, the arms down at the sides). A clip of three poses by hand:
 
     {

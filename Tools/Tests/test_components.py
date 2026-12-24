@@ -22,9 +22,9 @@ from components import PROJECTS, SOLUTION, Folder as ProjectFolder, Project as P
 ENGINE = {"Engine.Base", "Engine.Capture", "Engine.Control", "Engine.Match", "Engine.Render"}
 # What Viewer and Workbench may import and reference (Workbench adds itself and Viewer; Gui is much narrower, below).
 DEVTOOLS_IMPORTS = {"Common", "Services", "Blam.Map", "Blam.MapModel", "Blam.Layout", "Blam.Runtime", "Perception", "Views", "Bridge.Codec",
-                    "Contract", "Control", "Bridge.Transport", "DevTools.Gui", "DevTools.Viewer"} | ENGINE
-DEVTOOLS_REFERENCES = {"Common", "Contract", "Services", "Blam.Layout", "Blam.Map", "Blam.MapModel", "Blam.Runtime", "Control", "Perception",
-                       "Views", "Bridge.Codec", "Bridge.Transport", "Engine.Base", "Engine.Capture", "Engine.Control", "Engine.Match",
+                    "Contract", "Control", "Animation", "Bridge.Transport", "DevTools.Gui", "DevTools.Viewer"} | ENGINE
+DEVTOOLS_REFERENCES = {"Common", "Contract", "Services", "Blam.Layout", "Blam.Map", "Blam.MapModel", "Blam.Runtime", "Control", "Animation",
+                       "Perception", "Views", "Bridge.Codec", "Bridge.Transport", "Engine.Base", "Engine.Capture", "Engine.Control", "Engine.Match",
                        "Engine.Render"}
 
 # Folder of the component -> (project, components whose modules it may import, components it may reference). std is always allowed.

@@ -19,6 +19,7 @@ namespace
     using Engine::Render::DrawCapture::System::ChooseGhostSource;
     using Engine::Render::DrawCapture::System::PlaceRest;
     using Engine::Render::DrawCapture::Type::ActorFrame;
+    using Engine::Render::DrawCapture::Type::ActorMotion;
     using Engine::Render::DrawCapture::Type::ActorPlacement;
     using Engine::Render::DrawCapture::Type::GhostPoseOptions;
     using Engine::Render::DrawCapture::Type::GhostSource;
@@ -74,6 +75,10 @@ TEST(AnimatorTests, ASceneReadsBackAsWritten)
     posed.Pose.Amplitude = 0.7f;
     posed.Pose.HandBendDegrees = -35.5f;
     posed.Pose.HandSideDegrees = 12.25f;
+    posed.Motion = ActorMotion::Clip;
+    posed.Clip = "calm \"idle\"";
+    posed.ClipSpeed = 0.75f;
+    posed.Gesture = { .Serial = 3, .Clip = "explain" };
     scene.Actors = { posed, Actor{ .Name = "Dos" } };
 
     const SceneReading reading{ ParseScene(FormatScene(scene)) };
@@ -91,6 +96,12 @@ TEST(AnimatorTests, ASceneReadsBackAsWritten)
     EXPECT_EQ(read.Team, posed.Team);
     EXPECT_FALSE(read.IsVisible);
     EXPECT_TRUE(read.Pose == posed.Pose);
+    EXPECT_EQ(read.Motion, ActorMotion::Clip);
+    EXPECT_EQ(read.Clip, posed.Clip);
+    EXPECT_EQ(read.ClipSpeed, posed.ClipSpeed);
+    // A gesture is a moment, not part of the scene.
+    EXPECT_EQ(read.Gesture.Serial, 0u);
+    EXPECT_EQ(reading.Read->Actors[1].Motion, ActorMotion::Pose);
 
     EXPECT_EQ(reading.Read->Actors[1].Team, k_NoTeam);
     EXPECT_TRUE(reading.Read->Actors[1].IsVisible);
@@ -107,7 +118,7 @@ TEST(AnimatorTests, AnUnknownFieldIsIgnoredAndAMissingOneKeepsItsDefault)
     EXPECT_EQ(reading.Read->Actors[0].Pose.Kind, PoseKind::None);
 }
 
-TEST(AnimatorTests, ASceneFromBeforeTheBendsOfTheWristLoadsWithThemAtZero)
+TEST(AnimatorTests, ASceneFromBeforeTheBendsOfTheWristAndTheClipsLoads)
 {
     // The pose as the first version wrote it.
     const SceneReading reading{ ParseScene(R"({ "version": 1, "name": "Test", "actors": [ { "name": "Actor 1", "look": "Six", "position": [244.00313, -33.909367, -4.7000003],
@@ -116,6 +127,9 @@ TEST(AnimatorTests, ASceneFromBeforeTheBendsOfTheWristLoadsWithThemAtZero)
     ASSERT_TRUE(reading.Read.has_value()) << reading.Problem;
     ASSERT_EQ(reading.Read->Actors.size(), 1u);
     EXPECT_TRUE(reading.Read->Actors[0].Pose == (GhostPoseOptions{ .Kind = PoseKind::SixSeven, .HandRollDegrees = 5.0f }));
+    EXPECT_EQ(reading.Read->Actors[0].Motion, ActorMotion::Pose);
+    EXPECT_TRUE(reading.Read->Actors[0].Clip.empty());
+    EXPECT_EQ(reading.Read->Actors[0].ClipSpeed, 1.0f);
 }
 
 TEST(AnimatorTests, ABrokenSceneGivesNothingButTheProblem)
@@ -123,7 +137,10 @@ TEST(AnimatorTests, ABrokenSceneGivesNothingButTheProblem)
     ASSERT_TRUE(ParseScene(k_OneActor).Read.has_value());
     for (std::size_t size{ 0 }; size < k_OneActor.size(); ++size) EXPECT_FALSE(ParseScene(k_OneActor.substr(0, size)).Read.has_value()) << size;
 
-    const std::array<std::string_view, 14> broken{
+    const std::array<std::string_view, 17> broken{
+        R"({ "version": 1, "actors": [ { "motion": "walk" } ] })",
+        R"({ "version": 1, "actors": [ { "motion": "clip", "clip": 3 } ] })",
+        R"({ "version": 1, "actors": [ { "motion": "clip", "speed": -1 } ] })",
         R"([])",
         R"({ "actors": [] })",
         R"({ "version": 2, "actors": [] })",
@@ -272,6 +289,9 @@ TEST(AnimatorTests, AnEditKeepsThePlaceAndRefusesWhatCannotBeDrawn)
     edited.Pose.HandBendDegrees = 0.0f;
     edited.Pose.HandSideDegrees = infinite;
     store.EditActor(edited);
+    edited.Pose.HandSideDegrees = 0.0f;
+    edited.ClipSpeed = -1.0f;
+    store.EditActor(edited);
     EXPECT_EQ(store.CopyScene().Actors[0].Position.X, 1.0f);
     EXPECT_EQ(store.CopyScene().Actors[0].YawDegrees, 45.0f);
 }
@@ -300,4 +320,28 @@ TEST(AnimatorTests, TheSkeletonIsAskedOnceAndForgottenWithoutActors)
     store.RequestSkeletonLog();
     store.Publish(ActorFrame{});
     EXPECT_FALSE(store.TakeSkeletonLogRequest());
+}
+
+TEST(AnimatorTests, AnEditOfTheActorKeepsTheGestureItWasAskedFor)
+{
+    AnimatorStore store{};
+    const std::uint32_t id{ store.AddActor(Actor{ .Name = "a" }) };
+    Actor edited{ store.CopyScene().Actors[0] };
+
+    const std::uint64_t before{ store.GetRevision() };
+    store.PlayGesture(id, "explain");
+    EXPECT_GT(store.GetRevision(), before);
+    const std::uint64_t first{ store.CopyScene().Actors[0].Gesture.Serial };
+    EXPECT_NE(first, 0u);
+
+    // The panel edits the copy it took before the button.
+    edited.YawDegrees = 45.0f;
+    store.EditActor(edited);
+    EXPECT_EQ(store.CopyScene().Actors[0].YawDegrees, 45.0f);
+    EXPECT_EQ(store.CopyScene().Actors[0].Gesture.Serial, first);
+    EXPECT_EQ(store.CopyScene().Actors[0].Gesture.Clip, "explain");
+
+    // The same gesture again is another request.
+    store.PlayGesture(id, "explain");
+    EXPECT_NE(store.CopyScene().Actors[0].Gesture.Serial, first);
 }

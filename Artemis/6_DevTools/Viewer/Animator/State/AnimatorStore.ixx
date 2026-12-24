@@ -1,6 +1,7 @@
-export module DevTools.Viewer.Animator.State;
+export module DevTools.Viewer.Animator.State:Scene;
 
 import Common.Math.Type;
+import Engine.Render.DrawCapture.Type;
 import DevTools.Viewer.Animator.Type;
 import std;
 
@@ -13,6 +14,7 @@ export namespace DevTools::Viewer::Animator::State
     {
     private:
         using Vec3 = Common::Math::Type::Vec3;
+        using GestureBlend = Engine::Render::DrawCapture::Type::GestureBlend;
         using Actor = DevTools::Viewer::Animator::Type::Actor;
         using PlaceRequest = DevTools::Viewer::Animator::Type::PlaceRequest;
         using Scene = DevTools::Viewer::Animator::Type::Scene;
@@ -38,12 +40,19 @@ export namespace DevTools::Viewer::Animator::State
         // return: Whether every number of an actor is finite and inside its limits, so it can be drawn and its file reads back.
         static auto IsValidActor(const Actor& actor) -> bool;
 
-        // Replaces the actor with the same id, but not its place (MoveActor), which the AI thread also writes. Nothing when it is gone or not valid.
+        // Replaces the actor with the same id, but not its place (MoveActor), which the AI thread also writes, nor its gesture (PlayGesture). Nothing when it is gone or not valid.
         auto EditActor(const Actor& actor) -> void;
         auto RemoveActor(std::uint32_t id) -> void;
 
         // Nothing when the actor is gone or the position is not valid.
         auto MoveActor(std::uint32_t id, const Vec3& position) -> void;
+
+        // Asks an actor to play a gesture over its clip, once.
+        auto PlayGesture(std::uint32_t id, std::string clip) -> void;
+
+        // How the gestures of every actor go over its clip. Of this session, not of the scene.
+        auto SetBlend(const GestureBlend& blend) -> void;
+        auto GetBlend() const -> GestureBlend;
 
         // Whether the actors are drawn. A match that ends takes them off the stage, and the scene stays.
         auto SetOnStage(bool isOnStage) -> void;
@@ -81,6 +90,8 @@ export namespace DevTools::Viewer::Animator::State
         Scene m_Scene{};
         std::uint64_t m_Revision{ 1 };
         std::uint32_t m_NextId{ 1 };
+        std::uint64_t m_NextGesture{ 1 };
+        GestureBlend m_Blend{};
         bool m_IsOnStage{ false };
         std::uint32_t m_Definition{ 0 };
         std::optional<PlaceRequest> m_PlaceRequest{};
