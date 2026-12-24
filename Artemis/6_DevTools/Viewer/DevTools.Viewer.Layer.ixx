@@ -184,8 +184,8 @@ export namespace DevTools::Viewer
                 {
                     const std::uint32_t observed{ service.m_ObservedPlayerStore.Get() };
 
-                    // While the director plays the request is its own: a POV shot publishes its player and any other shot withdraws it, even with Watch POV
-                    // on (VW.14f). The options are not changed: when the director stops, they rule again.
+                    // While the director plays the request is its own: a POV shot publishes its player, which stays until the next shot has a picture,
+                    // and any other shot withdraws it, even with Watch POV on (VW.14f). The options are not changed: when the director stops, they rule again.
                     const std::uint32_t directed{ m_DirectorStore.GetPovPlayer() };
 
                     const PovDecision povRequest{ DecidePovRequest(m_DirectorStore.IsPlaying(), directed, m_OptionsStore.IsEnabled(Flag::WatchPov), observed, isLocalOut,

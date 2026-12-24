@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 import Common.Engine.Type;
+import Common.Log.Type;
 import Common.Log.System;
 import Common.Math.Type;
 import Blam.Runtime.Theater.Type;
@@ -20,6 +21,7 @@ namespace
 {
     using std::chrono::steady_clock;
 
+    using Common::Log::Type::LogLevel;
     using Common::Log::System::Log;
     using Common::Math::Type::Vec3;
     using Blam::Runtime::Theater::Type::Run::RunLocation;
@@ -193,6 +195,8 @@ namespace
         DirectorService Service{ Store, Tracks, Logger };
         std::shared_ptr<const TheaterLibrary> Runs{};
         std::uint64_t Load{ 0 };
+        // Whether the frame has a tick of the match, which gives the roster.
+        bool HasTick{ true };
         TheaterControls Panel{ .IsRealTime = false };
         std::vector<RosterEntry> Roster{ RosterEntry{ .Handle = k_Player, .Name = "bot", .BotNumber = 0, .IsAlive = true } };
         FollowSubjectList Subjects{};
@@ -238,7 +242,7 @@ namespace
             Now += dt;
             const steady_clock::time_point now{ steady_clock::time_point{ std::chrono::seconds{ 1000 } } +
                 std::chrono::duration_cast<steady_clock::duration>(std::chrono::duration<double>(Now)) };
-            DirectorInput input{ .Now = now, .Runs = Runs, .Panel = Panel, .HasRoster = true, .Roster = Roster, .Subjects = Subjects, .Wall = Wall };
+            DirectorInput input{ .Now = now, .Runs = Runs, .Panel = Panel, .HasRoster = HasTick, .Roster = HasTick ? Roster : std::vector<RosterEntry>{}, .Subjects = Subjects, .Wall = Wall };
             if (Runs) input.Theater = TheaterShownClock{ .Load = Load, .Seconds = clock, .Length = RealTimeShown.value_or(Panel.IsRealTime) ? Runs->Summary.RealSeconds : Runs->Summary.Seconds,
                 .IsLoop = IsLoopShown, .IsRealTime = RealTimeShown.value_or(Panel.IsRealTime), .HoldSerial = Serial };
 
@@ -1341,4 +1345,115 @@ TEST(DirectorCutTests, AfterAPovShotTheGameGoesOnShowingItsBotUntilTheNextPictur
     }
     EXPECT_EQ(shots.size(), 2u);
     EXPECT_GT(waits, 2);
+}
+
+namespace
+{
+    // A POV shot of a second and a Follow one whose rays are not answered, so it has no picture, in this order or the other.
+    struct PovCut : Rig
+    {
+        explicit PovCut(bool isFollowFirst = false) : Rig{ Shots(isFollowFirst) }
+        {
+            Store.RequestTogglePlay();
+        }
+
+        static auto Shots(bool isFollowFirst) -> std::vector<Shot>
+        {
+            Shot pov{ FixedShot(1, 1.0f) };
+            pov.Kind = ShotKind::Pov;
+            const Shot follow{ FollowShot(2, {}, 1.0f) };
+            return isFollowFirst ? std::vector<Shot>{ follow, pov } : std::vector<Shot>{ pov, follow };
+        }
+
+        // return: The last of these frames.
+        auto Play(int frames) -> DirectorFrame
+        {
+            DirectorFrame shown{};
+            for (int frame{ 0 }; frame < frames; ++frame)
+            {
+                Wall.reset();
+                shown = this->Frame(0.0);
+            }
+            return shown;
+        }
+
+        // Whether nothing has a picture and the game is asked to show this player.
+        auto IsWaitingOn(const DirectorFrame& shown, std::uint32_t player) const -> bool
+        {
+            return shown.IsPlaying && !shown.HasShot && !shown.IsKept && shown.PovPlayer == player && Store.GetPovPlayer() == player;
+        }
+    };
+}
+
+TEST(DirectorCutTests, ABotThatDiesInItsPovShotStaysUntilThereIsSomebodyToFollow)
+{
+    PovCut cut{ true };
+    EXPECT_EQ(cut.Play(90).PovPlayer, k_Player);
+    cut.Roster.front().IsAlive = false;
+
+    // The shot ends with nobody alive, so the director waits, and the bot comes back: the view never goes to another place.
+    int waits{ 0 };
+    int follows{ 0 };
+    for (int frame{ 0 }; frame < 240; ++frame)
+    {
+        if (frame == 150) cut.Roster.front().IsAlive = true;
+        const DirectorFrame shown{ cut.Play(1) };
+        if (shown.HasShot && shown.Kind == ShotKind::Pov) continue;
+
+        ++waits;
+        if (shown.Wall) ++follows;
+        EXPECT_TRUE(cut.IsWaitingOn(shown, k_Player)) << frame;
+    }
+    EXPECT_GT(waits, 150);
+    EXPECT_GT(follows, 10) << "the Follow shot that waits for its picture once the bot is back";
+}
+
+TEST(DirectorCutTests, TheBotOfAPovShotIsKeptWithoutATickAndNotOnceItLeft)
+{
+    PovCut cut{};
+    EXPECT_TRUE(cut.IsWaitingOn(cut.Play(70), k_Player));
+
+    cut.HasTick = false;
+    EXPECT_TRUE(cut.IsWaitingOn(cut.Play(1), k_Player));
+
+    cut.HasTick = true;
+    cut.Roster.front().Handle = k_Player + 1;
+    cut.Roster.front().IsAlive = false;
+    EXPECT_TRUE(cut.IsWaitingOn(cut.Play(1), k_NoHandle));
+}
+
+TEST(DirectorCutTests, AnotherMatchKeepsNothingOfTheOneBefore)
+{
+    PovCut cut{};
+    EXPECT_TRUE(cut.IsWaitingOn(cut.Play(70), k_Player));
+
+    cut.Store.SetMatchId(2);
+    EXPECT_TRUE(cut.IsWaitingOn(cut.Play(1), k_NoHandle));
+}
+
+TEST(DirectorCutTests, RunsLoadedInAPovShotTakeItsBotAway)
+{
+    PovCut cut{};
+    EXPECT_EQ(cut.Play(30).PovPlayer, k_Player);
+
+    // The track of the ghost is not read, so the Follow shot waits, and the bot is hidden behind the ghosts.
+    cut.IsReading = false;
+    cut.Put({ { 1, 1, 1.0f, false, 0.0, 30.0 } });
+    EXPECT_TRUE(cut.IsWaitingOn(cut.Play(2), k_NoHandle));
+    EXPECT_EQ(cut.Store.GetStatus().IsHolding, true);
+}
+
+TEST(DirectorCutTests, AStartThatWaitsLongSaysOnceWhatItWaitsFor)
+{
+    Stage stage{ { FollowShot(1, { .Pick = GhostPick::Best }, 1.0f) } };
+    stage.Put({ { 1, 1, 1.0f, false, 0.0, 30.0 } });
+    stage.IsReading = false;
+    stage.Store.RequestTogglePlay();
+    for (int frame{ 0 }; frame < 170; ++frame) stage.Step();
+    EXPECT_EQ(stage.Sink.CountOf(LogLevel::Warning), 0u);
+
+    for (int frame{ 0 }; frame < 600; ++frame) stage.Step();
+    ASSERT_EQ(stage.Sink.CountOf(LogLevel::Warning), 1u);
+    const auto warning{ std::ranges::find(stage.Sink.m_Messages, LogLevel::Warning, &Common::Log::Type::LogMessage::Level) };
+    EXPECT_NE(warning->Message.find("the run of its ghost"), std::string::npos) << warning->Message;
 }

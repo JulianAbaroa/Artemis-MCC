@@ -277,6 +277,9 @@ export namespace DevTools::Viewer::Director::System
         // return: Whether the track of the ghost that is followed is still on its way.
         auto IsTrackDue() const -> bool;
 
+        // return: What is shown while there is no picture: the last pose, or after a POV shot its bot, while it is in the match and no runs are loaded.
+        auto WaitingFrame(const DirectorInput& input) const -> DirectorFrame;
+
         // Asks for the tracks of the ghost that is followed and of the next shots.
         auto WantTracks(const DirectorInput& input) -> void;
 

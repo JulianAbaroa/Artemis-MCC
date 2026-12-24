@@ -177,12 +177,12 @@ export namespace DevTools::Viewer::Director::System
     auto NextPlayableShot(const Director::Type::ShotList& shots, const Director::Type::ShotIndexList& playlist, std::size_t first, int direction,
         const std::function<bool(const Director::Type::Shot&)>& hasAgent) -> std::optional<std::size_t>;
 
-    // return: The POV request of this frame. While the director plays the request is its own: the player of a POV shot, and nothing for any other shot,
-    // whatever Watch POV and the selection say. Otherwise Watch POV with an observed player. When that gives no request and the local player is kept out of
-    // the match (VW.22), the request is the anchor, so the game view never goes back to a local player that has no camera. A request of the rules above
-    // always wins over the anchor. Nothing when there is none (and no anchor).
+    // return: The POV request of this frame. While the director plays the request is its own: the player of a POV shot, also while the shot after it waits for
+    // its picture, and nothing for any other shot, whatever Watch POV and the selection say. Otherwise Watch POV with an observed player. When
+    // that gives no request and the local player is kept out of the match (VW.22), the request is the anchor, so the game view never goes back to a local
+    // player that has no camera. A request of the rules above always wins over the anchor. Nothing when there is none (and no anchor).
     // note: A Follow shot asks for nothing: it publishes no directed player, because the game keeps the free camera and the director moves it.
-    // param directedPlayer: The player of the POV shot that plays, k_NoHandle for another kind of shot or a wait.
+    // param directedPlayer: The player of the POV shot that plays, or of the one before a shot that waits for its picture, else k_NoHandle.
     // param observed: The player observed (the selected one), k_NoHandle when none.
     // param isLocalOut: Whether the local player is kept out of the match (LocalSpawnStore::IsKeptOut).
     // param anchor: The agent that holds the view while the local player is out, k_NoHandle when there is none.

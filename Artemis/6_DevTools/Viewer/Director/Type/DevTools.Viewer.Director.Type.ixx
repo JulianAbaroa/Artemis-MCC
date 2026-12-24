@@ -718,7 +718,7 @@ export namespace DevTools::Viewer::Director::Type
         float Yaw{ 0.0f };
         float Pitch{ 0.0f };
 
-        // Pov: the player to show, k_NoHandle for the other kinds.
+        // Pov: the player to show, also while the shot after it has no picture yet. k_NoHandle for the other kinds.
         std::uint32_t PovPlayer{ k_NoHandle };
 
         // Follow: the wall ray the camera wants answered for the next frames. The caller publishes it for the AI thread.

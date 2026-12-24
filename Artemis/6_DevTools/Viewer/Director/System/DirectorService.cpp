@@ -785,11 +785,13 @@ namespace DevTools::Viewer::Director::System
         const std::optional<std::uint32_t> retake{ m_Store.ConsumeRetake() };
 
         // note: A new match forgets what the last one asked for: the warning of an unknown sequence is said once per match, and the sequence of the bench
-        // does not stay for a match that did not ask for it (the request of this match, if any, comes with fromStart and sets it again).
+        // does not stay for a match that did not ask for it (the request of this match, if any, comes with fromStart and sets it again). The last pose and the
+        // last bot are of the other match too.
         if (const std::uint64_t matchId{ m_Store.GetMatchId() }; matchId != m_UpdateMatchId)
         {
             m_UpdateMatchId = matchId;
             m_WarnedSequence.clear();
+            m_KeptFrame.reset();
             if (!fromStart) this->ClearRequestedSequence();
         }
 
@@ -995,6 +997,16 @@ namespace DevTools::Viewer::Director::System
         return DirectorFrame{};
     }
 
+    auto DirectorService::WaitingFrame(const DirectorInput& input) const -> DirectorFrame
+    {
+        DirectorFrame waiting{ m_KeptFrame.value_or(DirectorFrame{ .IsPlaying = true }) };
+
+        // note: With runs loaded the bots are hidden. Without a Tick nothing is known, so the bot stays.
+        const bool isBotGone{ input.HasRoster && !std::ranges::contains(input.Roster, waiting.PovPlayer, &RosterEntry::Handle) };
+        if (m_ClockLoad != 0 || isBotGone) waiting.PovPlayer = k_NoHandle;
+        return waiting;
+    }
+
     auto DirectorService::Publish(const DirectorInput& input) -> DirectorFrame
     {
         this->WantTracks(input);
@@ -1007,9 +1019,9 @@ namespace DevTools::Viewer::Director::System
 
         if (!shot || !IsShotValid(*shot))
         {
+            const DirectorFrame waiting{ this->WaitingFrame(input) };
+            status.PovPlayer = waiting.PovPlayer;
             m_Store.SetStatus(std::move(status));
-            DirectorFrame waiting{ m_KeptFrame.value_or(DirectorFrame{ .IsPlaying = true }) };
-            waiting.PovPlayer = k_NoHandle;
             return waiting;
         }
 
@@ -1025,9 +1037,7 @@ namespace DevTools::Viewer::Director::System
             // note: Without a pose yet (no body seen since the shot started) the camera stays where the shot before left it. The first one leaves it as it is, like a POV shot that waits for its roster.
             if (!m_FollowView)
             {
-                // note: After a POV shot the game keeps showing its bot while this one waits, if it is still there.
-                DirectorFrame waiting{ m_KeptFrame.value_or(DirectorFrame{ .IsPlaying = true }) };
-                if (!std::ranges::contains(input.Roster, waiting.PovPlayer, &RosterEntry::Handle)) waiting.PovPlayer = k_NoHandle;
+                DirectorFrame waiting{ this->WaitingFrame(input) };
                 status.PovPlayer = waiting.PovPlayer;
                 m_Store.SetStatus(std::move(status));
 
