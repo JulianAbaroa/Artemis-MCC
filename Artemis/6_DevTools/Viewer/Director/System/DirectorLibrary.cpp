@@ -53,8 +53,8 @@ namespace
         "#   shot|<id>|orbit|<name>|<on|off>|<end>|<cx> <cy> <cz>|<radius> <height> <start degrees> <degrees per second>\n"
         "#   shot|<id>|pov|<name>|<on|off>|<end>\n"
         "#   shot|<id>|follow|<name>|<on|off>|<end>|<distance> <height> <side> <lag seconds>|<none|enemy_flag|own_flag|own_stand|enemy_stand>\n"
-        "#   ghost|<id>|<turn|best|first|random <seed>>[ <first update>-<last update>]|<start in the clock of the theater, seconds or ->|<speed>|<together|realtime>|<theater|real>[|<first update>-<last update>, 0 for no limit]\n"
-        "#     the start of best, first and random is in seconds of the run they take\n"
+        "#   ghost|<id>|<turn|best|first|fastest|random <seed>>[ <first update>-<last update>]|<start in the clock of the theater, seconds or ->|<speed>|<together|realtime>|<theater|real>[|<first update>-<last update>, 0 for no limit]\n"
+        "#     the start of best, first, fastest and random is in seconds of the run they take\n"
         "#   sequence|<name>|<id> <id> ...\n"
         "#   active|<name>\n" };
 
@@ -361,7 +361,7 @@ namespace
         const std::vector<std::string_view> words{ Words(text) };
         if (words.empty()) return std::nullopt;
 
-        constexpr std::array k_Picks{ GhostPick::Turn, GhostPick::Best, GhostPick::First, GhostPick::Random };
+        constexpr std::array k_Picks{ GhostPick::Turn, GhostPick::Best, GhostPick::First, GhostPick::Random, GhostPick::Fastest };
         const auto pick{ std::ranges::find(k_Picks, Lower(words[0]), [](GhostPick each) { return GhostPickName(each); }) };
         if (pick == k_Picks.end()) return std::nullopt;
 

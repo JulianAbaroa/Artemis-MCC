@@ -388,6 +388,19 @@ TEST(GhostPickTests, TheFirstIsTheFirstOfTheTrainingThatCaptured)
     EXPECT_EQ(Picked(*runs, { .Pick = GhostPick::First, .Updates = { .Last = 10 } }), 0u);
 }
 
+TEST(GhostPickTests, TheFastestIsTheCaptureOfTheFewestTicksAndNotTheBest)
+{
+    const auto runs{ LibraryOf({ { 1, 1, 9.0f, true, 0.0, 30.0 }, { 2, 2, 1.0f, false, 0.0, 5.0 }, { 3, 3, 2.0f, true, 0.0, 12.0 }, { 5, 9, 3.0f, true, 0.0, 12.0 }, { 4, 9, 3.0f, true, 0.0, 20.0 } }) };
+    EXPECT_EQ(Picked(*runs, { .Pick = GhostPick::Fastest }), 3u) << "the shortest run did not capture, and a tie is the first of the training";
+    EXPECT_EQ(Picked(*runs, { .Pick = GhostPick::Best }), 1u);
+    EXPECT_EQ(Picked(*runs, { .Pick = GhostPick::Fastest, .Updates = { .First = 4 } }), 5u);
+    EXPECT_EQ(Picked(*runs, { .Pick = GhostPick::Fastest, .Updates = { .First = 2, .Last = 2 } }), 0u);
+
+    const DirectorFile file{ FileOf({ FollowShot(1, { .Pick = GhostPick::Fastest, .Updates = { .First = 2, .Last = 300 } }) }) };
+    EXPECT_NE(FormatDirectorFile(file).find("|fastest 2-300"), std::string::npos);
+    EXPECT_TRUE(ParseDirectorFile(FormatDirectorFile(file)).File.Shots.at(0).Ghost == file.Shots.at(0).Ghost);
+}
+
 TEST(GhostPickTests, ASeedIsTheSameRunInAnyLoadThatHasItAndTheSeedsGoAround)
 {
     std::vector<RunSpec> specs{};
@@ -1233,4 +1246,72 @@ TEST(DISABLED_GhostFollowBench, Scrub)
     std::ranges::sort(millis);
     std::cout << std::format("scrub back to 58 s: median {:.3f} ms, max {:.3f} ms\n", millis[millis.size() / 2], millis.back());
     EXPECT_LT(millis[millis.size() / 2], 20.0);
+}
+
+namespace
+{
+    // Plays and checks that from the first picture on there is always a pose for the camera, the last one while a shot has none.
+    // return: The frames that had no pose of their own.
+    template<typename Step>
+    auto CountKept(int frames, const Step& step, std::set<std::uint32_t>& shots, const DirectorStore& store) -> int
+    {
+        std::optional<DirectorFrame> last{};
+        int kept{ 0 };
+        for (int frame{ 0 }; frame < frames; ++frame)
+        {
+            const DirectorFrame shown{ step() };
+            EXPECT_TRUE(!last || shown.HasShot != shown.IsKept) << frame;
+            if (shown.HasShot) shots.insert(store.GetStatus().ShotId);
+            if (!shown.HasShot && last)
+            {
+                ++kept;
+                EXPECT_TRUE(shown.Eye.X == last->Eye.X && shown.Eye.Y == last->Eye.Y && shown.Eye.Z == last->Eye.Z && shown.Yaw == last->Yaw && shown.Pitch == last->Pitch) << frame;
+            }
+            if (!shown.HasShot && !last)
+            {
+                EXPECT_FALSE(shown.IsKept) << "the first shot moves nothing before its picture";
+            }
+            if (shown.HasShot) last = shown;
+        }
+        return kept;
+    }
+}
+
+TEST(DirectorCutTests, TheCameraStaysBetweenTheShotsOfAGhost)
+{
+    // The reader is slow, so every cut waits.
+    Stage stage{ { FollowShot(1, {}, 1.0f), FollowShot(2, {}, 1.0f), FixedShot(3, 1.0f), FollowShot(4, { .Pick = GhostPick::Best }, 1.0f), FollowShot(5, { .Pick = GhostPick::Fastest }, 1.0f) } };
+    stage.Put({ { 1, 1, 9.0f, false, 0.0, 30.0 }, { 2, 2, 1.0f, true, 0.0, 30.0 }, { 3, 3, 1.0f, false, 0.0, 30.0 }, { 4, 4, 1.0f, false, 0.0, 30.0 } });
+    stage.Store.RequestTogglePlay();
+    int frames{ 0 };
+    std::set<std::uint32_t> shots{};
+    const int kept{ CountKept(1500, [&]() { stage.IsReading = ++frames % 20 == 0; return stage.Step(); }, shots, stage.Store) };
+    EXPECT_EQ(shots.size(), 5u);
+    EXPECT_GT(kept, 10);
+
+    // Stopped, it gives the camera back, and the first shot of the next time keeps nothing.
+    stage.Store.RequestTogglePlay();
+    DirectorFrame shown{ stage.Step() };
+    EXPECT_FALSE(shown.IsPlaying || shown.IsKept);
+    stage.Tracks.Want(TrackUser::Director, {});
+    stage.IsReading = false;
+    stage.Store.RequestTogglePlay();
+    shown = stage.Step();
+    EXPECT_TRUE(shown.IsPlaying && !shown.HasShot && !shown.IsKept);
+}
+
+TEST(DirectorCutTests, TheCameraStaysBetweenTheShotsOfALiveBot)
+{
+    Rig rig{ { FollowShot(1, {}, 1.0f), FollowShot(2, {}, 1.0f), FixedShot(3, 1.0f), FollowShot(4, {}, 1.0f) } };
+    rig.Store.RequestTogglePlay();
+    int frames{ 0 };
+    std::set<std::uint32_t> shots{};
+    // The rays are answered once in ten frames, as with a slow tick.
+    const int kept{ CountKept(900, [&]()
+    {
+        if (++frames % 10 != 0) rig.Wall.reset();
+        return rig.Frame(0.0);
+    }, shots, rig.Store) };
+    EXPECT_EQ(shots.size(), 4u);
+    EXPECT_GT(kept, 10);
 }

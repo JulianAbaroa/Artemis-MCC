@@ -247,7 +247,9 @@ export namespace DevTools::Viewer::Director::Type
         // The first one of the training that captured.
         First,
         // Always the same one for a seed.
-        Random
+        Random,
+        // The capture that took the fewest ticks.
+        Fastest
     };
 
     // Who a Follow shot follows with runs loaded, apart from what it frames of it (FollowRole). It is chosen when the shot starts and does not change in it. Without
@@ -696,17 +698,20 @@ export namespace DevTools::Viewer::Director::Type
         auto operator==(const PovDecision&) const -> bool = default;
     };
 
-    // What the director asks of the camera in one frame. HasShot is false while it plays and waits for a shot it can show: the camera stays as it is.
+    // What the director asks of the camera in one frame. HasShot is false while it plays and waits for a shot it can show: the camera stays where the last
+    // shot left it (IsKept), or as it is when there was none.
     struct DirectorFrame
     {
         bool IsPlaying{ false };
         bool HasShot{ false };
+        // Without a shot to show, the pose is the last one shown. The caller asks for it again, because a frame without one gives the camera back to the engine.
+        bool IsKept{ false };
         ShotKind Kind{ ShotKind::Fixed };
 
         // What the director asks of the clock of the theater, none to leave it to the panel. The caller gives it to the theater every frame.
         std::optional<TheaterHold> Hold{};
 
-        // Fixed, Orbit and Follow: the pose the free camera takes.
+        // Fixed, Orbit, Follow and a kept one: the pose the free camera takes.
         Vec3 Eye{};
         float Yaw{ 0.0f };
         float Pitch{ 0.0f };

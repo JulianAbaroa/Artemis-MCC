@@ -171,6 +171,8 @@ export namespace DevTools::Viewer::Director::System
         std::chrono::steady_clock::time_point m_RetryAt{};
 
         // Follow: what the camera shows, none until the shot has a pose.
+        // What is shown while a shot has no pose yet: the last pose of the shots before it.
+        std::optional<DirectorFrame> m_KeptFrame{};
         std::optional<FollowView> m_FollowView{};
 
         // Follow, of a ghost: the last step worked out, counted from the start of the shot, in which clock, and the view of the step before. The camera is between both.

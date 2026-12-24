@@ -370,7 +370,7 @@ namespace DevTools::Viewer::Scene::System
         // answers it in its next tick.
         if (frame.IsPlaying && frame.Wall) m_DirectorStore.SetWallRequest(*frame.Wall);
 
-        if (!frame.IsPlaying || !frame.HasShot) return frame;
+        if (!frame.IsPlaying || (!frame.HasShot && !frame.IsKept)) return frame;
 
         // note: A POV shot watches from the game camera, the others ask the game for their pose. The saved options (Watch POV, layers) are not touched: the director
         // wins while it plays and the options rule again when it stops.
@@ -397,9 +397,9 @@ namespace DevTools::Viewer::Scene::System
         m_FollowSubjects.clear();
         const DirectorFrame directed{ this->RunDirector(nullptr) };
 
-        // note: Only a shot with a pose of its own (Fixed, Orbit or a Follow that already has one) takes the camera. A shot that is not there yet (a POV or
+        // note: Only a shot with a pose of its own (Fixed, Orbit or a Follow that already has one), or the pose kept from the one before, takes the camera. A shot that is not there yet (a POV or
         // Follow first, an empty or holding playlist) leaves the camera alone.
-        if (directed.IsPlaying && directed.HasShot && directed.Kind != ShotKind::Pov)
+        if (directed.IsPlaying && (directed.HasShot || directed.IsKept) && directed.Kind != ShotKind::Pov)
         {
             m_CameraService.Update(viewport);
         }

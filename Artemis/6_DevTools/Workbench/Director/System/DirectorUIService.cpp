@@ -884,7 +884,7 @@ namespace DevTools::Workbench::Director::System
         const ImVec4 warningColor{ 1.0f, 0.6f, 0.0f, 1.0f };
         if (loaded.Runs && !run)
         {
-            ImGui::TextColored(warningColor, choice.Pick == GhostPick::Turn ? "no run of these and of this map plays at this second" : choice.Pick == GhostPick::First ? "no loaded run of these and of this map captured"
+            ImGui::TextColored(warningColor, choice.Pick == GhostPick::Turn ? "no run of these and of this map plays at this second" : choice.Pick == GhostPick::First || choice.Pick == GhostPick::Fastest ? "no loaded run of these and of this map captured"
                 : "no loaded run is of these updates and of this map");
         }
         else if (run && choice.Pick != GhostPick::Turn && DoesShotNeedFlags(shot))
@@ -895,7 +895,7 @@ namespace DevTools::Workbench::Director::System
         }
         if (!isOpen) return;
 
-        constexpr std::array<const char*, 4> k_PickLabels{ "Next in turn", "Best return", "First capture", "Random" };
+        constexpr std::array<const char*, 5> k_PickLabels{ "Next in turn", "Best return", "First capture", "Random", "Fastest capture" };
         int pick{ static_cast<int>(choice.Pick) };
         ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
         if (ImGui::Combo("##ghostPick", &pick, k_PickLabels.data(), static_cast<int>(k_PickLabels.size())))
@@ -908,8 +908,8 @@ namespace DevTools::Workbench::Director::System
                 if (edited.Mark.StartSeconds && IsGhostChosen(edited) != isOfRun) edited.Mark.StartSeconds = 0.0;
             });
         }
-        StatusGuiService::ShowTooltip("Of the runs that are loaded and shown. Next in turn: the one after the last, of the ones that play when the shot starts. Best return: the highest one. "
-            "First capture: the first run of the training that captured. Random: one drawn by the number, the same every time. The last three take the clock to their run.");
+        StatusGuiService::ShowTooltip("Of the runs that are loaded and shown. Next in turn: the one after the last, of the ones that play when the shot starts. Best return: the highest sum of rewards, which may not be the fastest. "
+            "First capture: the first run of the training that captured. Random: one drawn by the number, the same every time. Fastest capture: the capture that took the fewest ticks. All but the first take the clock to their run.");
 
         if (choice.Pick == GhostPick::Random)
         {

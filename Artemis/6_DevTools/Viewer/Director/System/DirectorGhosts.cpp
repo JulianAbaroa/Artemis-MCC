@@ -69,6 +69,7 @@ namespace DevTools::Viewer::Director::System
         case GhostPick::Best: return "best";
         case GhostPick::First: return "first";
         case GhostPick::Random: return "random";
+        case GhostPick::Fastest: return "fastest";
         }
 
         return "turn";
@@ -78,7 +79,7 @@ namespace DevTools::Viewer::Director::System
     {
         if (choice == GhostChoice{}) return true;
 
-        return kind == ShotKind::Follow && choice.Pick <= GhostPick::Random && (choice.Updates.Last == 0 || choice.Updates.First <= choice.Updates.Last);
+        return kind == ShotKind::Follow && choice.Pick <= GhostPick::Fastest && (choice.Updates.Last == 0 || choice.Updates.First <= choice.Updates.Last);
     }
 
     auto FitGhostChoice(const GhostChoice& choice) -> GhostChoice
@@ -149,6 +150,7 @@ namespace DevTools::Viewer::Director::System
         if (!IsUpdateShown(scope.Updates, entry.Update) || !IsUpdateShown(choice.Updates, entry.Update)) return false;
         if (choice.Pick == GhostPick::Best) return std::isfinite(entry.Return);
         if (choice.Pick == GhostPick::First) return entry.Captured;
+        if (choice.Pick == GhostPick::Fastest) return entry.Captured && entry.TickEnd > entry.TickStart;
         if (choice.Pick == GhostPick::Random) return true;
 
         const std::optional<double> seconds{ GhostSecondsAt(runs, run, scope.Seconds, scope.IsRealTime) };
@@ -173,6 +175,7 @@ namespace DevTools::Viewer::Director::System
         const auto isBefore{ [&choice](const IndexEntry& a, const IndexEntry& b)
         {
             if (choice.Pick == GhostPick::Best) return IsBetter(a, b);
+            if (choice.Pick == GhostPick::Fastest && a.TickEnd - a.TickStart != b.TickEnd - b.TickStart) return a.TickEnd - a.TickStart < b.TickEnd - b.TickStart;
             return IsEarlier(a, b);
         } };
 
