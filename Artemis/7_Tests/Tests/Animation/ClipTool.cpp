@@ -33,7 +33,9 @@ namespace
     using Animation::Skeleton::Type::Rig;
     using Animation::Clip::Type::AnimationClip;
     using Animation::Clip::Type::ClipReading;
+    using Animation::Player::Type::BodyPart;
     using Animation::Player::Type::ClipBinding;
+    using Animation::Player::Type::NodePose;
     using Animation::Bvh::Type::BvhReading;
     using Animation::Retarget::Type::NamesReading;
     using Animation::Retarget::Type::RetargetOptions;
@@ -49,7 +51,10 @@ namespace
     using Animation::Clip::System::FormatClip;
     using Animation::Clip::System::ParseClip;
     using Animation::Player::System::BindClip;
+    using Animation::Player::System::BlendPoses;
+    using Animation::Player::System::ClipTime;
     using Animation::Player::System::ComposePose;
+    using Animation::Player::System::MakeMask;
     using Animation::Player::System::MakeRestPose;
     using Animation::Player::System::SampleClip;
     using Animation::Bvh::System::ParseBvh;
@@ -62,6 +67,10 @@ namespace
     using Tests::Support::Animation::ReadText;
     using Tests::Support::Animation::SpartanRig;
     using Tests::Support::Animation::Variable;
+
+    // Seconds a gesture takes to come in over the clip under it and to go out, as the actors play it.
+    constexpr double k_GestureEnter{ 0.25 };
+    constexpr double k_GestureExit{ 0.35 };
 
     auto TextOf(const JsonNode& request, std::string_view name) -> std::string
     {
@@ -166,6 +175,14 @@ namespace
 
         const AnimationClip& clip{ *reading.Clip };
         const ClipBinding binding{ BindClip(clip, rig) };
+
+        // Another clip that goes on under this one, which then moves only from the waist up.
+        const std::string under{ TextOf(request, "under") };
+        const ClipReading base{ under.empty() ? ClipReading{} : ParseClip(ReadText(under)) };
+        if (!under.empty() && !base.Clip) return ProblemOf(base.Problem);
+        const ClipBinding baseBinding{ base.Clip ? BindClip(*base.Clip, rig) : ClipBinding{} };
+        const std::vector<float> mask{ MakeMask(rig, BodyPart::WaistUp) };
+
         std::string parents{};
         std::string deform{};
         for (std::size_t node{ 0 }; node < rig.Names.size(); ++node)
@@ -184,7 +201,14 @@ namespace
         for (std::size_t frame{ 0 }; frame < count; ++frame)
         {
             const double time{ (std::min)(static_cast<double>(frame) / fps, clip.Duration) };
-            EXPECT_TRUE(ComposePose(rig, SampleClip(clip, binding, rig, time), Origin(), nodes));
+            NodePose pose{ SampleClip(clip, binding, rig, time) };
+            if (base.Clip)
+            {
+                const double share{ std::clamp((std::min)(time / k_GestureEnter, (clip.Duration - time) / k_GestureExit), 0.0, 1.0) };
+                const NodePose below{ SampleClip(*base.Clip, baseBinding, rig, ClipTime(*base.Clip, time, 1.0)) };
+                pose = BlendPoses(rig, below, pose, static_cast<float>(share * share * (3.0 - (2.0 * share))), mask);
+            }
+            EXPECT_TRUE(ComposePose(rig, pose, Origin(), nodes));
             text += (frame > 0 ? "," : "") + FrameText(rig, nodes);
         }
         return text + "]}";

@@ -18,6 +18,9 @@ The animation clips of the Animator (.gclip, Data/README.md "Animations") withou
                                           the left side of the body is blue and the right side red, and the seconds are on top.
         --moments N                       How many moments (default 8).
         --video                           Also build/clips/idle.mp4 (needs ffmpeg). A loop is repeated three times, so a jump is seen.
+        --under CLIP                      Draws a gesture over another clip, as the actors play it: from the waist up, coming in and going out. The image is
+                                          build/clips/gesture_over_clip.png.
+        --hand left|right                 Only that hand, near: to see the fingers. The image is build/clips/idle_right_hand.png.
         -o PATH                           Other image. The video goes next to it.
 
 The skeleton work is done by the C++ of the player (Artemis.Tests.exe, DISABLED_ClipTool), so what is drawn is what the game shows. It needs that exe
@@ -39,6 +42,7 @@ VIEWS = ("front", "side", "top")
 PANEL = (230, 300)              # Width and height in pixels of one view of one moment.
 VIDEO_PANEL = (420, 548)
 SHOWN = 0.9                     # World units from the bottom to the top of a panel. The spartan is 0.7 tall.
+HAND_SHOWN = 0.2                # The same with a hand near.
 MIDDLE_HEIGHT = 0.36            # The height in the middle of the front and side views.
 TRAVEL = 0.2                    # A clip whose hips go farther than this is followed by the camera.
 MARK = 0.25                     # World units between the marks of the floor.
@@ -106,9 +110,9 @@ def Color(name):
     return LEFT if name.startswith("b_l_") else RIGHT if name.startswith("b_r_") else MIDDLE
 
 
-def DrawBody(image, frame, pose, bones, view, color=None):
+def DrawBody(image, frame, pose, bones, view, color=None, shown=SHOWN):
     height, width = image.shape[:2]
-    scale = height / SHOWN
+    scale = height / shown
 
     def Pixel(point):
         right, up = Project(point, view)
@@ -123,6 +127,8 @@ def DrawBody(image, frame, pose, bones, view, color=None):
         isFinger = any(part in name for part in ("thumb", "index", "middle", "ring", "pinky"))
         Capsule(image, Pixel(nodes[parent]), Pixel(nodes[node]), (FINGER_RADIUS if isFinger else BONE_RADIUS) * scale, color or Color(name))
 
+    if shown != SHOWN:
+        return
     head = numpy.array(nodes[pose["names"].index("b_head")]) + (0.0, 0.0, HEAD_LIFT)
     look = head + numpy.array(frame["look"]) * HEAD_RADIUS * 1.7
     Capsule(image, Pixel(head), Pixel(look), 0.011 * scale, color or MIDDLE)
@@ -159,6 +165,27 @@ def Panel(moment, pose, bones, view, size):
     return image
 
 
+def Near(pose, side):
+    """The pose with only a hand and its forearm, the hand always in the middle of the panel. The rest pose is not drawn: its hand is turned in another way."""
+    hand = pose["names"].index(f"b_{side[0]}_hand")
+    frames = [dict(frame, nodes=(numpy.array(frame["nodes"]) - frame["nodes"][hand] + (0.0, 0.0, MIDDLE_HEIGHT)).tolist()) for frame in pose["frames"]]
+    return [(frame, numpy.zeros(3)) for frame in frames], [(node, parent) for node, parent in Bones(pose) if hand in (node, parent) or InHand(pose, node, hand)]
+
+
+def InHand(pose, node, hand):
+    while node >= 0 and node != hand:
+        node = pose["parents"][node]
+    return node == hand
+
+
+def NearPanel(moment, pose, bones, view, size):
+    """The middle of the hand goes to the middle of the panel in the three views."""
+    image = numpy.empty((size[1], size[0], 3), numpy.float32)
+    image[:] = BACKGROUND
+    DrawBody(image, moment[0], pose, bones, view, shown=HAND_SHOWN)
+    return image
+
+
 def Write(image, text, left, top, size):
     for glyph in text:
         for row, bits in enumerate(GLYPHS[glyph]):
@@ -168,15 +195,15 @@ def Write(image, text, left, top, size):
         left += 4 * size
 
 
-def Sheet(pose, moments):
+def Sheet(pose, moments, hand=None):
     """The moments side by side, one row per view."""
-    frames = Follow(pose)
-    bones = Bones(pose)
+    frames, bones = Near(pose, hand) if hand else (Follow(pose), Bones(pose))
+    draw = NearPanel if hand else Panel
     last = len(frames) if pose["loop"] else len(frames) - 1
     picks = sorted({min(round(last * i / (moments if pose["loop"] else max(moments - 1, 1))), len(frames) - 1) for i in range(moments)})
     columns = []
     for pick in picks:
-        column = numpy.concatenate([Panel(frames[pick], pose, bones, view, PANEL) for view in VIEWS])
+        column = numpy.concatenate([draw(frames[pick], pose, bones, view, PANEL) for view in VIEWS])
         Write(column, f"{pick / FPS:.2f}", 8, 8, 3)
         columns.append(column)
     return numpy.concatenate(columns, axis=1)
@@ -195,15 +222,16 @@ def WritePng(path, image):
                      + Chunk(b"IEND", b""))
 
 
-def WriteVideo(path, pose):
+def WriteVideo(path, pose, hand=None):
     """The front and the side at the speed of the clip. False without ffmpeg."""
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
         return False
-    bones = Bones(pose)
+    frames, bones = Near(pose, hand) if hand else (Follow(pose), Bones(pose))
+    draw = NearPanel if hand else Panel
     images = []
-    for index, frame in enumerate(Follow(pose)):
-        image = numpy.concatenate([Panel(frame, pose, bones, view, VIDEO_PANEL) for view in VIEWS[:2]], axis=1)
+    for index, frame in enumerate(frames):
+        image = numpy.concatenate([draw(frame, pose, bones, view, VIDEO_PANEL) for view in VIEWS[:2]], axis=1)
         Write(image, f"{index / FPS:.2f}", 8, 8, 4)
         images.append(image.astype(numpy.uint8).tobytes())
     size = f"{VIDEO_PANEL[0] * 2}x{VIDEO_PANEL[1]}"
@@ -257,16 +285,17 @@ def Convert(args):
 
 
 def Draw(args):
-    pose = Ask({"mode": "pose", "in": os.path.abspath(args.file), "fps": FPS})
-    output = os.path.abspath(args.o or os.path.join(OUTPUT, os.path.splitext(os.path.basename(args.file))[0] + ".png"))
+    pose = Ask({"mode": "pose", "in": os.path.abspath(args.file), "under": os.path.abspath(args.under) if args.under else None, "fps": FPS})
+    name = "_over_".join(os.path.splitext(os.path.basename(path))[0] for path in (args.file, args.under) if path) + (f"_{args.hand}_hand" if args.hand else "")
+    output = os.path.abspath(args.o or os.path.join(OUTPUT, name + ".png"))
     os.makedirs(os.path.dirname(output), exist_ok=True)
-    WritePng(output, Sheet(pose, args.moments))
+    WritePng(output, Sheet(pose, args.moments, args.hand))
     print(f"{output}: {pose['duration']:g} s{', a loop' if pose['loop'] else ''}")
     if pose["missing"]:
         print("  bones the model does not have: " + ", ".join(pose["missing"]))
     if args.video:
         video = os.path.splitext(output)[0] + ".mp4"
-        print(video if WriteVideo(video, pose) else "  no video: ffmpeg is not on the PATH")
+        print(video if WriteVideo(video, pose, args.hand) else "  no video: ffmpeg is not on the PATH")
 
 
 def Main():
@@ -286,11 +315,15 @@ def Main():
     draw = commands.add_parser("draw")
     draw.add_argument("file")
     draw.add_argument("-o")
+    draw.add_argument("--under")
+    draw.add_argument("--hand", choices=["left", "right"])
     draw.add_argument("--moments", type=int, default=8)
     draw.add_argument("--video", action="store_true")
     args = parser.parse_args()
     if not os.path.isfile(args.file):
         parser.error("no file " + args.file)
+    if args.command == "draw" and args.under and not os.path.isfile(args.under):
+        parser.error("no file " + args.under)
     Convert(args) if args.command == "convert" else Draw(args)
     return 0
 

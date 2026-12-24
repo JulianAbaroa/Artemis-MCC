@@ -184,8 +184,12 @@
     <Content Include="Data\Skeletons\humanoid_names.json" />
     <Content Include="Data\Animations\arms_crossed.gclip" />
     <Content Include="Data\Animations\explain.gclip" />
+    <Content Include="Data\Animations\get_a_load.gclip" />
     <Content Include="Data\Animations\idle.gclip" />
     <Content Include="Data\Animations\look_side.gclip" />
+    <Content Include="Data\Animations\point.gclip" />
+    <Content Include="Data\Animations\sit_back.gclip" />
+    <Content Include="Data\Animations\sit_get_a_load.gclip" />
     <Content Include="Data\Training\Maps.json" />
     <Content Include="Data\Training\ctf_curriculo_inicial.json" />
     <Content Include="Tools\Tests\presets\fixture.xml" />

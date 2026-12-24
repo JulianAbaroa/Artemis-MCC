@@ -64,3 +64,15 @@ def test_the_camera_follows_a_clip_that_travels_and_not_one_that_sways():
         moved = clip.Follow(dict(pose, frames=[pose["rest"], dict(pose["rest"], nodes=nodes)]))
         assert abs(moved[1][0]["nodes"][1][0] - seen) < 1e-9
         assert abs(moved[1][1][0] - (travel - seen)) < 1e-9
+
+
+def test_a_hand_near_is_drawn_alone_and_stays_in_the_middle():
+    names = ["b_pelvis", "b_r_forearm", "b_r_hand", "b_r_index1", "b_r_index2", "b_head"]
+    first = {"nodes": [[0, 0, 0.4], [0, -0.1, 0.5], [0.1, -0.1, 0.5], [0.14, -0.1, 0.5], [0.16, -0.1, 0.5], [0, 0, 0.6]], "look": [1, 0, 0]}
+    second = dict(first, nodes=[[x + 0.3, y, z] for x, y, z in first["nodes"]])
+    pose = {"names": names, "parents": [-1, 0, 1, 2, 3, 0], "deform": [0, 1, 2, 3, 4, 5], "rest": first, "frames": [first, second], "loop": True, "duration": 2 / clip.FPS}
+    frames, bones = clip.Near(pose, "right")
+    assert sorted(bones) == [(2, 1), (3, 2), (4, 3)]
+    for frame, gone in frames:
+        numpy.testing.assert_allclose(frame["nodes"][2], (0, 0, clip.MIDDLE_HEIGHT), atol=1e-9)
+        assert not gone.any()
