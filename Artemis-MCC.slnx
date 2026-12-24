@@ -14,6 +14,7 @@
     <Project Path="Artemis/2_Blam/Runtime/Artemis.Blam.Runtime.vcxproj" Id="e2a098f8-6b58-5b46-9131-61462c9fd8a6" />
   </Folder>
   <Folder Name="/3_Domain/">
+    <Project Path="Artemis/3_Domain/Animation/Artemis.Animation.vcxproj" Id="fc9d83ea-1ac4-553e-80a0-2d73364176d9" />
     <Project Path="Artemis/3_Domain/Control/Artemis.Control.vcxproj" Id="07aa1d03-e395-5ac6-8bb5-39a9b9c2490d" />
     <Project Path="Artemis/3_Domain/Perception/Artemis.Perception.vcxproj" Id="17391791-ca10-5f6a-8a15-23ae6a6f6218" />
     <Project Path="Artemis/3_Domain/Views/Artemis.Views.vcxproj" Id="b9ea51af-d05f-5cf0-9215-ef210f49c640" />

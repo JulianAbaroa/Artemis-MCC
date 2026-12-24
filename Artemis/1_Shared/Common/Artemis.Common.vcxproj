@@ -20,6 +20,9 @@
     <ClCompile Include="Geometry\System\Common.Geometry.System.ixx" />
     <ClCompile Include="Hash\System\Common.Hash.System.cpp" />
     <ClCompile Include="Hash\System\Common.Hash.System.ixx" />
+    <ClCompile Include="Json\System\Common.Json.System.cpp" />
+    <ClCompile Include="Json\System\Common.Json.System.ixx" />
+    <ClCompile Include="Json\Type\Common.Json.Type.ixx" />
     <ClCompile Include="Log\System\Common.Log.System.cpp" />
     <ClCompile Include="Log\System\Common.Log.System.ixx" />
     <ClCompile Include="Log\Type\Common.Log.Type.ixx" />

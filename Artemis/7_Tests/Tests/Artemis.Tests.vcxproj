@@ -70,6 +70,9 @@
     <ProjectReference Include="..\..\3_Domain\Perception\Artemis.Perception.vcxproj">
       <Project>{17391791-CA10-5F6A-8A15-23AE6A6F6218}</Project>
     </ProjectReference>
+    <ProjectReference Include="..\..\3_Domain\Animation\Artemis.Animation.vcxproj">
+      <Project>{FC9D83EA-1AC4-553E-80A0-2D73364176D9}</Project>
+    </ProjectReference>
     <ProjectReference Include="..\..\3_Domain\Control\Artemis.Control.vcxproj">
       <Project>{07AA1D03-E395-5AC6-8BB5-39A9B9C2490D}</Project>
     </ProjectReference>
@@ -196,10 +199,14 @@
     <ClCompile Include="Blam\SnapshotRecordTests.cpp" />
     <ClCompile Include="Blam\TagResolverTests.cpp" />
     <ClCompile Include="Blam\TheaterTests.cpp" />
+    <ClCompile Include="Animation\SkeletonTests.cpp" />
+    <ClCompile Include="Animation\ClipTests.cpp" />
+    <ClCompile Include="Animation\PlayerTests.cpp" />
     <ClCompile Include="Bridge\TransportTests.cpp" />
     <ClCompile Include="Bridge\FlatTests.cpp" />
     <ClCompile Include="Common\DxbcTests.cpp" />
     <ClCompile Include="Common\HashTests.cpp" />
+    <ClCompile Include="Common\JsonTests.cpp" />
     <ClCompile Include="Common\LogParseTests.cpp" />
     <ClCompile Include="Common\LogTests.cpp" />
     <ClCompile Include="Common\MathTypeTests.cpp" />
@@ -274,6 +281,7 @@
     <ClCompile Include="Views\ViewsSelfTests.cpp" />
     <ClCompile Include="Views\RaycastOracleTests.cpp" />
     <ClCompile Include="Views\RaycastSceneTests.cpp" />
+    <ClCompile Include="Support\Tests.Support.Animation.ixx" />
     <ClCompile Include="Support\Tests.Support.Pose.ixx" />
     <ClCompile Include="Support\Tests.Support.Theater.ixx" />
     <ClCompile Include="Support\Tests.Support.TheaterOracle.ixx" />

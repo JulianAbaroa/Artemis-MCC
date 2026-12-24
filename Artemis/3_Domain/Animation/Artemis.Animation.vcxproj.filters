@@ -1,0 +1,64 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Clip">
+      <UniqueIdentifier>{6658c206-0d32-55c6-9d9a-6f772129253a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Clip\System">
+      <UniqueIdentifier>{5628d6c3-3692-537f-b2cc-1c3f6ccbbaad}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Clip\Type">
+      <UniqueIdentifier>{6742f9e5-6802-5d0d-bb37-19d5fc9c8441}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Player">
+      <UniqueIdentifier>{40835014-c82c-5aff-aa51-108955e03907}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Player\System">
+      <UniqueIdentifier>{f375060d-857d-5b88-90ff-b5e9597f874d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Player\Type">
+      <UniqueIdentifier>{14bb0af1-a3b8-5d5a-8798-db69e709983e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Skeleton">
+      <UniqueIdentifier>{9223bc98-b64a-57dc-a773-ffd441e4fdfe}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Skeleton\System">
+      <UniqueIdentifier>{496e939c-87d5-52ac-a09e-9133e30724a9}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Skeleton\Type">
+      <UniqueIdentifier>{bd532a59-cf27-5348-b4f6-8574f2846a47}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Clip\System\Animation.Clip.System.cpp">
+      <Filter>Clip\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Clip\System\Animation.Clip.System.ixx">
+      <Filter>Clip\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Clip\Type\Animation.Clip.Type.ixx">
+      <Filter>Clip\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Player\System\Animation.Player.System.cpp">
+      <Filter>Player\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Player\System\Animation.Player.System.ixx">
+      <Filter>Player\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Player\Type\Animation.Player.Type.ixx">
+      <Filter>Player\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Skeleton\System\Animation.Skeleton.System.cpp">
+      <Filter>Skeleton\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Skeleton\System\Animation.Skeleton.System.ixx">
+      <Filter>Skeleton\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Skeleton\Type\Animation.Skeleton.Type.ixx">
+      <Filter>Skeleton\Type</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="CONTRACT.md" />
+  </ItemGroup>
+</Project>

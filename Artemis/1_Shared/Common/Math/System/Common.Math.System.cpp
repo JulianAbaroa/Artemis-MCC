@@ -22,6 +22,9 @@ namespace
     // Cosine of the angle under which slerp blends in a line: the sine of a smaller angle is too small to divide by.
     constexpr double k_SlerpLinearCosine{ 0.9995 };
 
+    // Two directions this close to opposite (radians) have a cross product too small to be an axis.
+    constexpr double k_OppositeAngle{ 1e-3 };
+
     auto IsFinitePose(const Pose& pose) -> bool
     {
         return Common::Math::System::IsFinite(pose.Position) && Common::Math::System::IsFinite(pose.Forward) &&
@@ -175,6 +178,47 @@ namespace Common::Math::System
 
         for (double& component : blended) component /= norm;
         return blended;
+    }
+
+    auto MultiplyQuaternions(const std::array<double, 4>& a, const std::array<double, 4>& b) -> std::array<double, 4>
+    {
+        return { (a[3] * b[0]) + (a[0] * b[3]) + (a[1] * b[2]) - (a[2] * b[1]),
+            (a[3] * b[1]) - (a[0] * b[2]) + (a[1] * b[3]) + (a[2] * b[0]),
+            (a[3] * b[2]) + (a[0] * b[1]) - (a[1] * b[0]) + (a[2] * b[3]),
+            (a[3] * b[3]) - (a[0] * b[0]) - (a[1] * b[1]) - (a[2] * b[2]) };
+    }
+
+    auto InverseQuaternion(const std::array<double, 4>& quaternion) -> std::array<double, 4>
+    {
+        return { -quaternion[0], -quaternion[1], -quaternion[2], quaternion[3] };
+    }
+
+    auto QuaternionAbout(const Vec3& axis, double radians) -> std::array<double, 4>
+    {
+        const double x{ axis.X };
+        const double y{ axis.Y };
+        const double z{ axis.Z };
+        const double length{ std::sqrt((x * x) + (y * y) + (z * z)) };
+        if (!std::isfinite(length) || length < k_DegenerateLength) return { 0.0, 0.0, 0.0, 1.0 };
+
+        const double sine{ std::sin(radians / 2.0) / length };
+        return { x * sine, y * sine, z * sine, std::cos(radians / 2.0) };
+    }
+
+    auto Turn(const std::array<double, 4>& quaternion, const Vec3& v) -> Vec3
+    {
+        const std::array<double, 4> turned{ MultiplyQuaternions(MultiplyQuaternions(quaternion, { v.X, v.Y, v.Z, 0.0 }), InverseQuaternion(quaternion)) };
+        return { static_cast<float>(turned[0]), static_cast<float>(turned[1]), static_cast<float>(turned[2]) };
+    }
+
+    auto QuaternionBetween(const Vec3& a, const Vec3& b) -> std::array<double, 4>
+    {
+        const Vec3 axis{ Cross(a, b) };
+        const double angle{ std::atan2(static_cast<double>(Length(axis)), static_cast<double>(Dot(a, b))) };
+        if (angle < std::numbers::pi - k_OppositeAngle) return QuaternionAbout(axis, angle);
+
+        const Vec3 across{ Cross(a, k_WorldUp) };
+        return QuaternionAbout(Dot(across, across) > k_ParallelEpsilon * Dot(a, a) ? across : Cross(a, k_WorldX), angle);
     }
 
     auto Dot(const Vec3& a, const Vec3& b) -> float

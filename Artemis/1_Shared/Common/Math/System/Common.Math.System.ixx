@@ -50,6 +50,22 @@ export namespace Common::Math::System
     // note: Quaternions this close (cosine above 0.9995) are blended in a line and normalized, where the sine of the angle is too small to divide by.
     auto Slerp(const std::array<double, 4>& a, const std::array<double, 4>& b, double fraction) -> std::array<double, 4>;
 
+    // Returns the unit quaternion of the rotation b followed by the rotation a (a after b, the order of the product of their matrices).
+    auto MultiplyQuaternions(const std::array<double, 4>& a, const std::array<double, 4>& b) -> std::array<double, 4>;
+
+    // Returns the quaternion of the opposite rotation of a unit quaternion.
+    auto InverseQuaternion(const std::array<double, 4>& quaternion) -> std::array<double, 4>;
+
+    // Returns the unit quaternion of a turn about an axis that need not be unit (right hand rule), the identity for an axis with no length.
+    auto QuaternionAbout(const Vec3& axis, double radians) -> std::array<double, 4>;
+
+    // Returns the vector turned by a unit quaternion in double.
+    auto Turn(const std::array<double, 4>& quaternion, const Vec3& v) -> Vec3;
+
+    // Returns the smallest turn that takes the direction of a to the direction of b. Opposite directions turn about an axis across them, and a vector
+    // with no length gives the identity.
+    auto QuaternionBetween(const Vec3& a, const Vec3& b) -> std::array<double, 4>;
+
     // Returns the distance between two points.
     auto Distance(const Vec3& a, const Vec3& b) -> float;
 

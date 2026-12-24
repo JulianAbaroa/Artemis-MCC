@@ -1,7 +1,7 @@
 # Artemis (C++)
 
 The in-process part of Artemis-MCC: a proxy DLL that reads Halo Reach every logic tick, turns what it reads into a Tick, and hands
-it to a Python client over shared memory. The code is split into 23 Visual Studio projects. Each one has a `CONTRACT.md` next to
+it to a Python client over shared memory. The code is split into 24 Visual Studio projects. Each one has a `CONTRACT.md` next to
 its `.vcxproj`: to work on a project, read its contract and the contracts of what it depends on, not the code of the others.
 
 ## Projects
@@ -19,7 +19,8 @@ return data, so they are tested without MCC.
 | | [Blam.Map](2_Blam/Map/CONTRACT.md) | pure | Reads the `.map` file format. |
 | | [Blam.MapModel](2_Blam/MapModel/CONTRACT.md) | pure | What Artemis needs from a map, built once per map. |
 | | [Blam.Runtime](2_Blam/Runtime/CONTRACT.md) | pure | Live objects, players, interaction and game state of a tick, the pose frame of a tick, and the player of the theater (runs of a `.gidx` read from `.gpose`). |
-| `3_Domain` | [Control](3_Domain/Control/CONTRACT.md) | pure | Logic of the player action and of the bridge's lockstep. |
+| `3_Domain` | [Animation](3_Domain/Animation/CONTRACT.md) | pure | Animation clips (`.gclip`): reads them, plays them on a skeleton by the names of its nodes, and imports `.bvh` files. |
+| | [Control](3_Domain/Control/CONTRACT.md) | pure | Logic of the player action and of the bridge's lockstep. |
 | | [Perception](3_Domain/Perception/CONTRACT.md) | pure | The world as the engine knows it (entities, players, details, aim, events, match). |
 | | [Views](3_Domain/Views/CONTRACT.md) | pure | What one agent can know. |
 | `4_Bridge` | [Bridge.Codec](4_Bridge/Codec/CONTRACT.md) | pure | Order of the tick, the Tick, its flat form and the `.tdump` recording. |
