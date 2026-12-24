@@ -19,6 +19,15 @@
     <Filter Include="Clip\Type">
       <UniqueIdentifier>{6742f9e5-6802-5d0d-bb37-19d5fc9c8441}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Feet">
+      <UniqueIdentifier>{048062f0-47e0-57e9-8aee-bda0aa605423}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Feet\System">
+      <UniqueIdentifier>{f549e1b0-aba7-5872-81d8-94de2396b301}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Feet\Type">
+      <UniqueIdentifier>{314a3494-22de-51c2-b753-f309a5069795}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Player">
       <UniqueIdentifier>{40835014-c82c-5aff-aa51-108955e03907}</UniqueIdentifier>
     </Filter>
@@ -65,6 +74,15 @@
     </ClCompile>
     <ClCompile Include="Clip\Type\Animation.Clip.Type.ixx">
       <Filter>Clip\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Feet\System\Animation.Feet.System.cpp">
+      <Filter>Feet\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Feet\System\Animation.Feet.System.ixx">
+      <Filter>Feet\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Feet\Type\Animation.Feet.Type.ixx">
+      <Filter>Feet\Type</Filter>
     </ClCompile>
     <ClCompile Include="Player\System\Animation.Player.System.cpp">
       <Filter>Player\System</Filter>

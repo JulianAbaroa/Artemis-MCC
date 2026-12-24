@@ -14,6 +14,8 @@ import Animation.Bvh.Type;
 import Animation.Bvh.System;
 import Animation.Retarget.Type;
 import Animation.Retarget.System;
+import Animation.Feet.Type;
+import Animation.Feet.System;
 import Tests.Support.Animation;
 import std;
 
@@ -35,6 +37,7 @@ namespace
     using Animation::Retarget::Type::RetargetOptions;
     using Animation::Retarget::Type::RetargetResult;
     using Animation::Retarget::Type::UpAxis;
+    using Animation::Feet::Type::PlantResult;
     using Tests::Support::Animation::LoadedRig;
 
     using Common::Json::System::FindItem;
@@ -50,6 +53,7 @@ namespace
     using Animation::Bvh::System::ParseBvh;
     using Animation::Retarget::System::ParseNames;
     using Animation::Retarget::System::Retarget;
+    using Animation::Feet::System::PlantFeet;
     using Tests::Support::Animation::DataFolder;
     using Tests::Support::Animation::Origin;
     using Tests::Support::Animation::ReadText;
@@ -72,6 +76,12 @@ namespace
     {
         const std::optional<double> number{ NumberOf(request, name) };
         return number ? std::optional{ static_cast<std::size_t>(*number) } : std::nullopt;
+    }
+
+    auto IsAsked(const JsonNode& request, std::string_view name) -> bool
+    {
+        const JsonNode* const item{ FindItem(request, name) };
+        return item != nullptr && item->IsTrue;
     }
 
     auto WriteText(const std::filesystem::path& path, std::string_view text) -> void
@@ -102,19 +112,26 @@ namespace
         if (names.Conventions.empty()) return ProblemOf(names.Problem);
 
         const std::string up{ TextOf(request, "up") };
-        const JsonNode* const loop{ FindItem(request, "loop") };
-        RetargetOptions options{ .Name = TextOf(request, "name"), .Skeleton = "spartan_reach", .IsLooping = loop != nullptr && loop->IsTrue };
+        RetargetOptions options{ .Name = TextOf(request, "name"), .Skeleton = "spartan_reach", .IsLooping = IsAsked(request, "loop") };
         options.MaxFps = NumberOf(request, "fps").value_or(options.MaxFps);
         options.Up = up == "y" ? UpAxis::Y : (up == "z" ? UpAxis::Z : UpAxis::Auto);
         options.RestFrame = FrameOf(request, "rest");
         options.FirstFrame = FrameOf(request, "first").value_or(0);
         options.LastFrame = FrameOf(request, "last");
-        const RetargetResult result{ Retarget(*source.Motion, names.Conventions, rig, options) };
+        RetargetResult result{ Retarget(*source.Motion, names.Conventions, rig, options) };
         if (!result.Clip) return ProblemOf(result.Problem);
 
+        PlantResult planted{};
+        if (IsAsked(request, "feet"))
+        {
+            planted = PlantFeet(*result.Clip, rig, {});
+            if (!planted.Clip) return ProblemOf(planted.Problem);
+            result.Clip = std::move(planted.Clip);
+        }
+
         WriteText(TextOf(request, "out"), FormatClip(*result.Clip));
-        return std::format("{{\"problem\":\"\",\"convention\":\"{}\",\"scale\":{},\"frames\":{},\"fps\":{},\"ignored\":{},\"empty\":{}}}", result.Convention, result.Scale,
-            result.Clip->Hips.Values.size(), result.Clip->Fps, ListOf(result.IgnoredJoints), ListOf(result.EmptySlots));
+        return std::format("{{\"problem\":\"\",\"convention\":\"{}\",\"scale\":{},\"frames\":{},\"fps\":{},\"ignored\":{},\"empty\":{},\"stands\":{},\"lifted\":{}}}", result.Convention, result.Scale,
+            result.Clip->Hips.Values.size(), result.Clip->Fps, ListOf(result.IgnoredJoints), ListOf(result.EmptySlots), planted.Stands, planted.Lifted);
     }
 
     // return: Where the nodes are and where the head looks.
