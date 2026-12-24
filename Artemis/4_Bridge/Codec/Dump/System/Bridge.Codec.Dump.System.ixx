@@ -24,10 +24,11 @@ export namespace Bridge::Codec::Dump::System
     // param droppedBefore: Ticks the AI thread dropped right before this one.
     // param elapsedMicroseconds: Real time since the previous record, or none when the caller does not measure it (an offline replay),
     // which writes 0 with the flag off so the file does not depend on the speed of the machine.
+    // param isEventsPartial: The EventLog of the Tick is partial.
     // return: The bytes written and whether events were lost.
     // note: The state moves to the next record only if the stream is still good afterwards.
     auto WriteRecord(std::ostream& stream, const Contract::Bridge::Type::BridgeTick& flat, bool hasMatch, std::uint32_t droppedBefore,
-        std::optional<std::uint32_t> elapsedMicroseconds, Type::TickDumpWriterState& state) -> Type::TickDumpWriteResult;
+        std::optional<std::uint32_t> elapsedMicroseconds, Type::TickDumpWriterState& state, bool isEventsPartial = false) -> Type::TickDumpWriteResult;
 
     // Writes the footer of a complete .tdump file.
     // return: Bytes written.

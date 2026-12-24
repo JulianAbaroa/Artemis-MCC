@@ -242,6 +242,82 @@ TEST_F(FlagEventsTests, EngineFlagEventsAreLeftOutAndTheSequencesAreSeparate)
     EXPECT_EQ(rows[1].EngineSequence, 0u);
 }
 
+TEST_F(FlagEventsTests, ALateEventOfAClientJoinsTheSameLogAndTheLogIsPartial)
+{
+    m_Game.IsEventsPartial = true;
+    m_Game.LastSequence = 359;
+    m_Game.Events.push_back(AliveEvent{ .Sequence = 359, .GameTick = 100, .Key = k_KillKey });
+    this->Tick(k_FlagA, FlagState::Home);
+
+    // It fills a hole behind the last one: the same match, not a new one.
+    m_Game.Events.push_back(AliveEvent{ .Sequence = 358, .GameTick = 101, .Key = k_KillKey });
+    this->Tick(k_FlagA, FlagState::Home);
+
+    const auto rows{ this->Log() };
+    ASSERT_EQ(rows.size(), 2u);
+    EXPECT_EQ(rows[1].Sequence, 2u);
+    EXPECT_EQ(rows[1].EngineSequence, 358u);
+    EXPECT_TRUE(m_Chain.m_Environment.m_EventsStore.Acquire()->IsPartial);
+
+    // The ring went back: another match, or a jump back in the film.
+    m_Game.LastSequence = 259;
+    m_Game.Events.push_back(AliveEvent{ .Sequence = 259, .GameTick = 5, .Key = k_KillKey });
+    this->Tick(k_FlagA, FlagState::Home);
+    EXPECT_EQ(this->Log().size(), 1u);
+}
+
+TEST_F(FlagEventsTests, AClientThatGoesBackToBeforeItsFirstEventStartsAnotherLog)
+{
+    // A partial match says so before its first event.
+    m_Game.IsEventsPartial = true;
+    this->Tick(k_FlagA, FlagState::Home);
+    ASSERT_NE(m_Chain.m_Environment.m_EventsStore.Acquire(), nullptr);
+    EXPECT_TRUE(m_Chain.m_Environment.m_EventsStore.Acquire()->IsPartial);
+    EXPECT_TRUE(this->Log().empty());
+
+    const auto read{ [&]
+    {
+        m_Game.LastSequence = 259;
+        m_Game.Events.push_back(AliveEvent{ .Sequence = 259, .GameTick = 100, .Key = k_KillKey });
+        this->Tick(k_FlagA, FlagState::Home);
+    } };
+
+    read();
+    ASSERT_EQ(this->Log().size(), 1u);
+    m_Game.LastSequence = 0;
+    this->Tick(k_FlagA, FlagState::Home);
+    read();
+    ASSERT_EQ(this->Log().size(), 1u);
+    EXPECT_EQ(this->Log()[0].Sequence, 1u);
+}
+
+TEST_F(FlagEventsTests, AClientRingThatRestartsWithAnEngineFlagEventStartsAnotherLog)
+{
+    m_Game.IsEventsPartial = true;
+    m_Game.LastSequence = 300;
+    m_Game.Events.push_back(AliveEvent{ .Sequence = 300, .GameTick = 100, .Key = k_KillKey });
+    this->Tick(k_FlagA, FlagState::Home);
+    ASSERT_EQ(this->Log().size(), 1u);
+
+    // The flag events of the engine are left out, so the new log starts empty.
+    m_Game.LastSequence = 259;
+    m_Game.Events.push_back(AliveEvent{ .Sequence = 259, .GameTick = 5, .Key = k_FlagTakenKey });
+    this->Tick(k_FlagA, FlagState::Home);
+    EXPECT_TRUE(this->Log().empty());
+}
+
+TEST_F(FlagEventsTests, TheLogOfAHostIsNotPartial)
+{
+    this->Tick(k_FlagA, FlagState::Home);
+    EXPECT_EQ(m_Chain.m_Environment.m_EventsStore.Acquire(), nullptr);
+
+    m_Game.Events.push_back(AliveEvent{ .Sequence = 7, .GameTick = 100, .Key = k_KillKey });
+    this->Tick(k_FlagA, FlagState::Home);
+
+    ASSERT_EQ(this->Log().size(), 1u);
+    EXPECT_FALSE(m_Chain.m_Environment.m_EventsStore.Acquire()->IsPartial);
+}
+
 TEST_F(FlagEventsTests, FlagRecreatedOnTheGroundIsComparedAsTheSameObject)
 {
     constexpr std::uint32_t k_FlagC{ 0x1003 };

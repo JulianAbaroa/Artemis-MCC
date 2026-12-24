@@ -598,7 +598,7 @@ export namespace Contract::Bridge::Type
     {
         // From 1 in each match, without gaps. Artemis numbers the events of the log, the ones it generates included.
         std::uint32_t Sequence{};
-        // Sequence the engine gave the event in its own ring, 0 in the events Artemis generates (flags).
+        // Sequence the engine gave the event in its own ring, 0 in the events Artemis generates (flags). In a match seen as a client, or a film a client recorded, it has gaps and may go down once in a while: the host replicates only some events, so a gap is not a loss (DA0549).
         std::uint32_t EngineSequence{};
         std::uint32_t GameTick{};
         std::uint32_t Key{};

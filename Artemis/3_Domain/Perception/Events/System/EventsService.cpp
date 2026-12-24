@@ -61,9 +61,17 @@ namespace Perception::Events::System
 
         EventsMemory& memory{ m_MemoryStore.Get() };
 
+        // A client whose ring went back to before its first event: the next one starts another log, even with the same sequence.
+        if (game->IsEventsPartial && game->Events.empty() && game->LastSequence < memory.LastEngineSequence)
+        {
+            memory.LastEngineSequence = (std::numeric_limits<std::uint32_t>::max)();
+        }
+
         // note: Read before the flag events are appended, because the engine events of a match start again at 1 only with a new engine.
-        const bool isSameMatch{ game->Events.empty() || game->Events.front().Sequence > memory.LastEngineSequence };
-        if (!game->Events.empty()) memory.LastEngineSequence = game->Events.back().Sequence;
+        // The events of a client may fill a gap behind the last one, so there the last sequence of the ring says it.
+        const bool isSameMatch{ game->Events.empty() || (game->IsEventsPartial ? game->LastSequence >= memory.LastEngineSequence
+            : game->Events.front().Sequence > memory.LastEngineSequence) };
+        if (!game->Events.empty()) memory.LastEngineSequence = game->IsEventsPartial ? game->LastSequence : game->Events.back().Sequence;
 
         // The clock of a new engine starts again, so a GameOver of the last match is forgotten.
         if (!isSameMatch || (memory.GameOverTick && game->EngineTick < *memory.GameOverTick)) memory.GameOverTick.reset();
@@ -89,11 +97,14 @@ namespace Perception::Events::System
             std::ranges::stable_sort(fresh, {}, [](const GameEvent& event) { return std::pair{ event.GameTick, event.EngineSequence == 0 }; });
         }
 
-        if (fresh.empty()) return;
-
         const auto previous{ m_EventsStore.Acquire() };
 
+        // note: A partial match says so from its first tick: without a log, no events would read as nothing happened.
+        const bool isPartialNew{ game->IsEventsPartial && (!isSameMatch || !(previous && previous->IsPartial)) };
+        if (fresh.empty() && !isPartialNew) return;
+
         EventLog log{ previous && isSameMatch ? *previous : EventLog{} };
+        log.IsPartial = log.IsPartial || game->IsEventsPartial;
         for (GameEvent& event : fresh)
         {
             event.Sequence = ++log.LastSequence;

@@ -123,6 +123,9 @@
     <ClCompile Include="Engine\LobbyProbeTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Engine\FilmProbeTests.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Engine\MatchConfigTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>

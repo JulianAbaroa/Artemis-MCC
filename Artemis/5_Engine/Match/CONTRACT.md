@@ -6,7 +6,7 @@ Group `5_Engine` - static library inside the game process - the cycle of matches
 Sees and drives the match cycle of MCC: copies the vtable of the engine interface (`EngineInterfaceDetour`) to know when an engine
 starts and is destroyed, keeps a library of recorded match configurations (`<storage>/MatchConfigs/<name>.bin`) and transplants
 the pending one into the next start, writes the match setup into that copy (`Engine.Base.MatchSetup`, DA0286: preset and map variant, restored whole if either fails; `BeginStart` runs on every start and the start also consumes a setup request no round break served), and presses START on the custom games lobby from the MCC lifecycle update
-(`LifecycleUpdateDetour`). It also has the lobby probe (`LobbyProbeDetour`, RE.LOBBY), a development tool that is off by default.
+(`LifecycleUpdateDetour`). It also has the lobby probe (`LobbyProbeDetour`, RE.LOBBY) and the film probe (`FilmProbeDetour`, DA0548), two development tools that are off by default.
 
 The lobby probe measures how MCC goes from the main menu to the custom games lobby while the user walks it by hand. It is on only if the file
 `<storage>/lobby_probe.on` exists when Artemis starts (any content; the storage folder is `%LOCALAPPDATA%\Artemis`, and Artemis only has one with `useAppData=1` in its `config.ini`:
@@ -18,6 +18,18 @@ state and phase, lobby mode, game and map of both sessions, lifecycle, squad, si
 has the milliseconds since the install and the thread. Observe stops at 2000 changes; the lines of the two hooks have no limit. The rvas are those of MCC 1.3528.0.0: with another build
 (timestamp of the image, start of the function or prologue) it logs an ERROR and nothing is installed.
 It never writes memory of MCC, and the only function of MCC it calls on its own is a getter without side effects (0x34d3b0).
+
+The film probe measures how MCC opens a film of Reach from the Theater screen, how the film ends and where MCC goes after it, while the user does it by
+hand. It has its own switch, `<storage>/film_probe.on`, with the rules of the lobby probe: read once when Artemis starts, and off it installs nothing and
+logs nothing. The two are independent and may be on together.
+On, it hooks six functions of MCC that only log and pass their arguments on: the Theater button (0x32c42c), the START of a film (0x35b3ec, with the id of
+the film, the path MCC will launch and whether its thread is the one of the lifecycle update), the leave of the game (0x1edbe4), the move of the new films,
+which also deletes the oldest ones (0x47b300), and the two calls Reach makes to tell an event (0x1e65b4) and its end (0x1e6424, code and reason).
+`LifecycleUpdateDetour` calls `Observe`, which logs what changed: UI state, open screens, lifecycle, squad, loader, end code, steps of the Theater screen,
+and in Reach the reader, the speed, the jumps and the error of the film. It logs the list of films when the screen has it, the frame of the film every 2 s,
+and one line that starts with `RETURN from the film` when MCC has been in one screen for 1 s after it. The changes stop at 4000 lines and
+the leaves and the events at 500 each. The `RETURN` line has no limit. `haloreach.dll` is only read while MCC has a game loaded and its timestamp is the known one.
+It never writes memory of MCC or Reach, calls none of their functions and takes none of their locks.
 
 `LobbyOpenService` (RE.LOBBY) takes MCC from its first screen to the custom games lobby of Reach, only for a request in the `LobbyOpenStore`, which the
 bench makes for `Tools/game.py`. Without one it calls nothing of MCC: MCC opened by hand is never navigated. `LifecycleUpdateDetour` drives it on the MCC
@@ -42,8 +54,8 @@ Other projects may import only these modules; everything else in the project is 
 
 | Module | What it gives |
 |---|---|
-| `Engine.Match.Layer` | The facade: config and cycle stores, `MatchConfigService`, the two detours and the lobby probe. Owner only. |
-| `Engine.Match.Type` | Engine interface vtable entries and the `LoadGameEngine` signature. The partition `LobbyProbe` holds the rvas, offsets and snapshot of the lobby probe. |
+| `Engine.Match.Layer` | The facade: config and cycle stores, `MatchConfigService`, the two detours, the lobby probe and the film probe. Owner only. |
+| `Engine.Match.Type` | Engine interface vtable entries and the `LoadGameEngine` signature. The partition `LobbyProbe` holds the rvas, offsets and snapshot of the lobby probe, and `FilmProbe` the ones of the film probe. |
 | `Engine.Match.State` | `MatchConfigStore`, `MatchCycleStore`, `LobbyOpenStore` (the request to open the lobby and how it goes, thread-safe) and `MapVariantDecodeStore` (Q106: one request to decode a `.mvar`, with the bytes of the file read by the one that asks, a ticket, and the result of that ticket given once; a newer request replaces the waiting one and the stale result is dropped; thread-safe). |
 | `Engine.Match.System` | `MatchConfigService`: list, record, load and transplant configurations, `RequestLaunch` (gives the time that names the request) and `CancelLaunch` (any request, or only the one of that time), `GetNameProblem` (why a name is not valid, the rule `ArmRecord` uses), `RenameConfig` and `DeleteConfig` (U.1, DA0289: both validate names with that rule, never overwrite another configuration, refuse the pending one and return the reason, empty on success; Delete moves the file to `MatchConfigs/_deleted/`, numbering a repeated name, so the listing, which does not enter subfolders, no longer shows it), and `ReadMapVariant` (the map variant block of a recorded configuration, without making it pending; Q98, DA0266), `ReadConfigBytes` (the whole file) and `CreateFromMvar` (Q106, DA0290: the template configuration with its map variant block replaced by a decoded one and saved as `<name>.bin`; the name goes through the rule of Record and Rename and nothing is overwritten; it refuses, with the reason, a map variant or a template that is not a Forge World one (map id 3006), a version the engine does not accept, a template that cannot be read or a name that exists), and `SuggestName` (a valid name from free text such as the name of a map variant: the characters the rule rejects are dropped). `MapVariantCatalogService` (Q106, DA0291) lists the `.mvar` files of every `<LocalAppDataLow>/MCC/LocalFiles/<xuid>/HaloReach/Map/` folder as `MapVariantEntry` (path, the name inside the file or the file name when the header has none, description, account folder, date), sorted by name, reading only the first bytes of each file and skipping, with a WARNING, what is not a map variant file; `ListIn` takes the LocalFiles folder (tests). It touches the disk: a user action, never every frame. The start hook calls `Engine.Base` `MatchSetupService` after the transplant: `BeginStart` and, when there is something to apply, `ApplyToStart`, which writes the preset and the map variant (at +0x1D308, only if it fits the one the copy carries). A setup that does not fit is Rejected with a WARNING, the copy is left as it was and the start gets the setup the engine held before. `MatchConfigService::GetStartConfigName` (VW.22) is the name of the recorded configuration the CURRENT engine start transplanted, empty when the start used none: `Transplant` clears it at every start and sets it on success (`MatchConfigStore::GetStartConfigName`), before the start is counted, so it never goes stale like `GetLastApplied` (history, kept). The Viewer uses it as the name of the map for the director file when the map variant service has none. |
 
@@ -64,4 +76,4 @@ An incompatible configuration or the wrong screen does not launch; the reason is
 The format of the recorded configurations stays readable.
 
 ## Tests
-`MatchConfigTests` (configurations on disk), `LobbyProbeTests` (what the probe reads over a fake image, and that off or without MCC it installs nothing), `LobbyOpenTests` (when each call is made, the limits, the store, and the service over a fake image and fake functions of MCC), `MapVariantCatalogTests` (the listing of `.mvar` files over a temporary copy of the layout of MCC) and `MapVariantDecodeStoreTests` in `Artemis.Tests`; the cycle in game with the bench's rotation scenarios.
+`MatchConfigTests` (configurations on disk), `LobbyProbeTests` (what the probe reads over a fake image, and that off or without MCC it installs nothing), `FilmProbeTests` (the same for the film probe, with a fake image of Reach too, and when it says that MCC came back), `LobbyOpenTests` (when each call is made, the limits, the store, and the service over a fake image and fake functions of MCC), `MapVariantCatalogTests` (the listing of `.mvar` files over a temporary copy of the layout of MCC) and `MapVariantDecodeStoreTests` in `Artemis.Tests`; the cycle in game with the bench's rotation scenarios.

@@ -52,6 +52,9 @@ Other projects may import only these modules; everything else in the project is 
   none. `GameEvent.Sequence` is the sequence of Artemis (from 1 per match, no gaps, engine events of the tick first, then flag events)
   and `EngineSequence` the one of the engine ring (0 in the flag events Artemis generates). The engine's own flag events are left out.
   The cursor of the engine's event ring lives in `Blam.Runtime`.
+- `EventLog::IsPartial`: some of the match was read as a client, or from a film a client recorded (DA0549). A gap in `EngineSequence` is then not a loss, and a
+  death may come only as its `Kill` or `Suicide` (who dies is the `EffectPlayer`), as another key or as nothing at all: in the film of a client 2 of 13 bodies are
+  lost without either, and no `Death` nor `Spawn` was seen. The `Body` of the player says that he died. The log is published from the first tick, empty. The flag events Artemis generates are complete.
 - `WeaponChargeMemoryStore`: the first engine tick each weapon was seen in the Charging state, by handle, for `ChargeFraction` (the engine
   gives the stage but not how long it has lasted). Only the weapons that are charging are in it. It is emptied on `Cleanup()` (a load) and a
   weapon seen already charging starts from that tick. With a tick delta greater than 1 (sparse updates) the first tick seen charging is the

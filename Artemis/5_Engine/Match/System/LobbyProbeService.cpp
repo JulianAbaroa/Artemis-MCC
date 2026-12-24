@@ -5,6 +5,8 @@ import std;
 
 namespace
 {
+    using Engine::Match::Type::LobbyProbe::ProbeField;
+    using Engine::Match::Type::LobbyProbe::ProbeScreen;
     using Engine::Match::Type::LobbyProbe::ProbeSession;
     using Engine::Match::Type::LobbyProbe::ProbeSnapshot;
     using Engine::Match::Type::LobbyProbe::ProbeState;
@@ -52,11 +54,6 @@ namespace
     using Engine::Match::Type::LobbyProbe::k_UiStatePhaseOffset;
     using Engine::Match::Type::LobbyProbe::k_UiStates;
 
-    auto FormatState(const ProbeState& state) -> std::string
-    {
-        return std::format("{}/{}", state.Id, state.Phase);
-    }
-
     auto FormatMap(const ProbeSession& session) -> std::string
     {
         std::string text{};
@@ -65,11 +62,11 @@ namespace
     }
 
     // return: Every field of the snapshot with its name, always in the same order.
-    auto ListFields(const ProbeSnapshot& snapshot) -> std::vector<std::pair<std::string_view, std::string>>
+    auto ListFields(const ProbeSnapshot& snapshot) -> std::vector<ProbeField>
     {
         return {
-            { "ui", FormatState(snapshot.Current) },
-            { "ui pending", FormatState(snapshot.Pending) },
+            { "ui", Engine::Match::System::LobbyProbeService::FormatState(snapshot.Current) },
+            { "ui pending", Engine::Match::System::LobbyProbeService::FormatState(snapshot.Pending) },
             { "squad mode", std::to_string(snapshot.Squad.Mode) },
             { "squad title", std::to_string(snapshot.Squad.Title) },
             { "squad map", FormatMap(snapshot.Squad) },
@@ -99,17 +96,27 @@ namespace Engine::Match::System
 {
     auto LobbyProbeService::IsRequested() const -> bool
     {
+        return this->HasSwitchFile(k_ProbeSwitchFile);
+    }
+
+    auto LobbyProbeService::HasSwitchFile(std::string_view name) const -> bool
+    {
         const std::string directory{ m_SettingsStore.GetAppDataDirectory() };
         if (directory.empty()) return false;
 
         std::error_code error{};
-        return std::filesystem::is_regular_file(std::filesystem::path{ directory } / k_ProbeSwitchFile, error);
+        return std::filesystem::is_regular_file(std::filesystem::path{ directory } / name, error);
+    }
+
+    auto LobbyProbeService::ReadBuildTimestamp(std::uintptr_t imageBase) const -> std::uint32_t
+    {
+        const std::uint32_t header{ m_MemoryReaderService.Read<std::uint32_t>(imageBase, k_NtHeaderOffset) };
+        return m_MemoryReaderService.Read<std::uint32_t>(imageBase + header, k_NtTimestampOffset);
     }
 
     auto LobbyProbeService::IsExpectedBuild(std::uintptr_t moduleBase) const -> bool
     {
-        const std::uint32_t header{ m_MemoryReaderService.Read<std::uint32_t>(moduleBase, k_NtHeaderOffset) };
-        return m_MemoryReaderService.Read<std::uint32_t>(moduleBase + header, k_NtTimestampOffset) == k_ProbeBuildTimestamp;
+        return this->ReadBuildTimestamp(moduleBase) == k_ProbeBuildTimestamp;
     }
 
     auto LobbyProbeService::ReadSnapshot(std::uintptr_t moduleBase, GetSessionMapFunction getSessionMap) const -> ProbeSnapshot
@@ -146,16 +153,21 @@ namespace Engine::Match::System
         return snapshot;
     }
 
-    auto LobbyProbeService::ReadScreens(std::uintptr_t moduleBase) const -> std::vector<std::string>
+    auto LobbyProbeService::ListScreens(std::uintptr_t moduleBase) const -> std::vector<ProbeScreen>
     {
-        std::vector<std::string> screens{};
+        std::vector<ProbeScreen> screens{};
 
         const auto manager{ m_MemoryReaderService.Read<std::uintptr_t>(moduleBase, k_ScreenManagerRva) };
         if (manager == 0) return screens;
 
-        this->AddGroup(manager, "screen", screens);
-        this->AddGroup(manager + k_OverlayGroupOffset, "overlay", screens);
+        this->AddGroup(manager, "screen", "screen2", screens);
+        this->AddGroup(manager + k_OverlayGroupOffset, "overlay", "overlay2", screens);
         return screens;
+    }
+
+    auto LobbyProbeService::ReadScreens(std::uintptr_t moduleBase) const -> std::vector<std::string>
+    {
+        return LobbyProbeService::NameScreens(this->ListScreens(moduleBase));
     }
 
     auto LobbyProbeService::ReadControllerTitle(const void* controller) const -> std::int32_t
@@ -171,25 +183,52 @@ namespace Engine::Match::System
         return entry != k_UiStates.end() ? entry->Id : k_ProbeUnknown;
     }
 
+    auto LobbyProbeService::NameScreens(std::span<const ProbeScreen> screens) -> std::vector<std::string>
+    {
+        std::vector<std::string> names{};
+        for (const ProbeScreen& screen : screens) names.push_back(std::format("{}:{}", screen.List, screen.Name));
+        return names;
+    }
+
+    auto LobbyProbeService::JoinScreens(std::span<const std::string> screens) -> std::string
+    {
+        std::string text{};
+        for (const std::string& screen : screens) text += " " + screen;
+        return text;
+    }
+
+    auto LobbyProbeService::FormatState(const ProbeState& state) -> std::string
+    {
+        return std::format("{}/{}", state.Id, state.Phase);
+    }
+
     auto LobbyProbeService::DescribeChanges(const ProbeSnapshot& previous, const ProbeSnapshot& current) -> std::string
     {
-        const auto before{ ListFields(previous) };
-        const auto after{ ListFields(current) };
+        return LobbyProbeService::JoinChanges(ListFields(previous), ListFields(current));
+    }
+
+    auto LobbyProbeService::DescribeSnapshot(const ProbeSnapshot& snapshot) -> std::string
+    {
+        return LobbyProbeService::JoinFields(ListFields(snapshot));
+    }
+
+    auto LobbyProbeService::JoinChanges(const std::vector<ProbeField>& previous, const std::vector<ProbeField>& current) -> std::string
+    {
         std::string text{};
 
-        for (std::size_t i = 0; i < after.size(); ++i)
+        for (std::size_t i = 0; i < current.size() && i < previous.size(); ++i)
         {
-            if (before[i].second == after[i].second) continue;
-            AddSeparated(text, std::format("{} {} -> {}", after[i].first, before[i].second, after[i].second));
+            if (previous[i].Value == current[i].Value) continue;
+            AddSeparated(text, std::format("{} {} -> {}", current[i].Name, previous[i].Value, current[i].Value));
         }
 
         return text;
     }
 
-    auto LobbyProbeService::DescribeSnapshot(const ProbeSnapshot& snapshot) -> std::string
+    auto LobbyProbeService::JoinFields(const std::vector<ProbeField>& fields) -> std::string
     {
         std::string text{};
-        for (const auto& [name, value] : ListFields(snapshot)) AddSeparated(text, std::format("{} {}", name, value));
+        for (const auto& [name, value] : fields) AddSeparated(text, std::format("{} {}", name, value));
         return text;
     }
 
@@ -205,6 +244,8 @@ namespace Engine::Match::System
     auto LobbyProbeService::ReadSession(std::uintptr_t moduleBase, std::uint32_t sessionRva, GetSessionMapFunction getSessionMap) const
         -> ProbeSession
     {
+        if (getSessionMap == nullptr) return {};
+
         const auto session{ m_MemoryReaderService.Read<std::uintptr_t>(moduleBase, sessionRva) };
         if (session == 0) return {};
 
@@ -217,14 +258,15 @@ namespace Engine::Match::System
             .Map = m_MemoryReaderService.ReadArray<std::uint8_t, k_SessionMapSize>(properties, k_SessionMapOffset) };
     }
 
-    auto LobbyProbeService::AddGroup(std::uintptr_t group, std::string_view label, std::vector<std::string>& screens) const -> void
+    auto LobbyProbeService::AddGroup(std::uintptr_t group, std::string_view first, std::string_view second, std::vector<ProbeScreen>& screens) const
+        -> void
     {
         // A read that fails gives 0 and ends the list, and the count ends one that never comes back to its head.
         auto link{ m_MemoryReaderService.Read<std::uintptr_t>(group, k_ScreenNextOffset) };
         for (std::size_t i = 0; i < k_MaxProbeScreens && link != 0 && link != group + k_ScreenLinkOffset; ++i)
         {
             const std::uintptr_t screen{ link - k_ScreenLinkOffset };
-            screens.push_back(std::format("{}:{}", label, this->ReadScreenName(screen)));
+            screens.push_back(ProbeScreen{ .List = first, .Name = this->ReadScreenName(screen), .Address = screen });
             link = m_MemoryReaderService.Read<std::uintptr_t>(screen, k_ScreenNextOffset);
         }
 
@@ -233,7 +275,7 @@ namespace Engine::Match::System
         for (std::size_t i = 0; i < k_MaxProbeScreens && node != 0 && node != head; ++i)
         {
             const auto screen{ m_MemoryReaderService.Read<std::uintptr_t>(node, k_ScreenNodeScreenOffset) };
-            screens.push_back(std::format("{}2:{}", label, this->ReadScreenName(screen)));
+            screens.push_back(ProbeScreen{ .List = second, .Name = this->ReadScreenName(screen), .Address = screen });
             node = m_MemoryReaderService.Read<std::uintptr_t>(node, k_ScreenNodeNextOffset);
         }
     }

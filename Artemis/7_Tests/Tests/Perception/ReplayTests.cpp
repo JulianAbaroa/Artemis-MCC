@@ -149,6 +149,15 @@ namespace
         std::uint32_t EndTick{};
     };
 
+    // A Body that was in a record and not in the next one.
+    struct BodyLost
+    {
+        // The one of the first record without it.
+        std::uint32_t GameTick{};
+        // LastDamagerPlayer of the last record with it: the engine keeps it in the biped, not in the event ring.
+        std::uint32_t LastDamager{};
+    };
+
     // What the Perception gave over the whole ctf_c recording that is not tied to one tick.
     struct CtfRun
     {
@@ -166,6 +175,13 @@ namespace
         std::size_t RespawnViolations{};
         // Death events of the engine ring.
         std::vector<Perception::Events::Type::GameEvent> Deaths{};
+        // Every event of the engine ring, in order, and whether the log said that they are only a part.
+        std::vector<Perception::Events::Type::GameEvent> Engine{};
+        bool IsPartial{ false };
+        // Per player (handle), each time it lost its Body.
+        std::map<std::uint32_t, std::vector<BodyLost>> BodiesLost{};
+        // Per player with a Body in the last record, who damaged it last.
+        std::map<std::uint32_t, std::uint32_t> LastDamagers{};
     };
 
     // The RespawnTicks of a player at the last GameTick it was seen.
@@ -194,6 +210,24 @@ namespace
             if (player.RespawnTicks > 0 && before == 0) waits.push_back(RespawnWait{ .StartTick = gameTick, .StartValue = player.RespawnTicks });
             if (player.RespawnTicks == 0 && before > 0 && !waits.empty()) waits.back().EndTick = gameTick;
             previous[index] = RespawnSample{ .GameTick = gameTick, .Ticks = player.RespawnTicks };
+        }
+    }
+
+    // Adds to the run the players that lost their Body in this Tick.
+    auto NoteBodies(const Perception::Players::Type::Players& players, std::uint32_t gameTick, CtfRun& run) -> void
+    {
+        for (const auto& player : players.Rows)
+        {
+            if (player.Body)
+            {
+                run.LastDamagers[player.Handle] = player.Body->LastDamagerPlayer;
+                continue;
+            }
+
+            const auto it{ run.LastDamagers.find(player.Handle) };
+            if (it == run.LastDamagers.end()) continue;
+            run.BodiesLost[player.Handle].push_back(BodyLost{ .GameTick = gameTick, .LastDamager = it->second });
+            run.LastDamagers.erase(it);
         }
     }
 
@@ -462,6 +496,7 @@ namespace
         {
             if (record <= k_MapIdRecords) run.MapIds.insert(tick->MapId);
             if (match && tick->Players) NoteRespawns(*tick->Players, match->GameTick, data.Previous, run);
+            if (match && tick->Players) NoteBodies(*tick->Players, match->GameTick, run);
         }
         const auto objectives{ chain.m_Environment.m_ObjectiveDetailsStore.Acquire() };
         if (match && objectives)
@@ -474,6 +509,7 @@ namespace
         const auto log{ chain.m_Environment.m_EventsStore.Acquire() };
         if (!log) return;
 
+        run.IsPartial = log->IsPartial;
         for (const auto& event : log->Rows)
         {
             if (event.Sequence <= data.LastSequence) continue;
@@ -484,7 +520,8 @@ namespace
             const bool isFlag{ event.Kind >= Common::Semantic::Type::Event::FlagTaken && event.Kind <= Common::Semantic::Type::Event::FlagCaptured };
             if (event.Kind == Common::Semantic::Type::Event::Death) run.Deaths.push_back(event);
             if (event.EngineSequence == 0) run.Generated.push_back(event);
-            else if (isFlag) ++run.EngineFlagEvents;
+            else run.Engine.push_back(event);
+            if (event.EngineSequence != 0 && isFlag) ++run.EngineFlagEvents;
         }
     }
 
@@ -838,6 +875,8 @@ namespace
         { "CtfObjectivesFollowTheRecordedMatch", { "ctf_c" } },
         { "CtfFlagEventsMatchTheExpectedList", { "ctf_c" } },
         { "CgbFlagsAreTakenAndDroppedSixTimesEachAndNothingElse", { "cgb_displace_1min" } },
+        { "CgbKillsAndTheSuicideAreTheOnesOfTheBodies", { "cgb_displace_1min" } },
+        { "OnlyTheFilmOfAClientIsPartial", { "cgb_displace_1min", "ctf_c", "ctf_d", "armas_a", "armas_b" } },
         { "CtfCRoundClockIsAStopwatchWithoutLimit", { "ctf_c" } },
         { "MapIdIsTheSameNonZeroValueInEachFilm", { "cgb_displace_1min", "ctf_c", "ctf_d", "armas_a", "armas_b" } },
         { "RespawnTicksCountDownOnePerGameTickOnlyWithoutBody", { "cgb_displace_1min", "ctf_c", "ctf_d", "armas_a", "armas_b" } },
@@ -1251,6 +1290,87 @@ TEST_F(ReplayTests, CgbFlagsAreTakenAndDroppedSixTimesEachAndNothingElse)
     // They end lying on the ground: no reset, no return and no capture came.
     ASSERT_EQ(last.Objectives.Flags.size(), 2u);
     for (const auto& [handle, flag] : last.Objectives.Flags) EXPECT_EQ(flag.State, FlagState::Dropped) << handle;
+}
+
+// --- TV5A (DA0549): the film was recorded by a client, whose events are in another counter of the ring. The host replicates the kills and the
+// suicides but no Death, so who dies is the EffectPlayer. Each one is checked with the Body of the victim and with who damaged it last, which come from
+// the player and object tables and not from the ring. ---
+
+TEST_F(ReplayTests, CgbKillsAndTheSuicideAreTheOnesOfTheBodies)
+{
+    const FilmResult& film{ Film("cgb_displace_1min") };
+    if (!film.Pass.Error.empty()) FAIL() << film.Pass.Error;
+    if (!film.Pass.Skip.empty()) GTEST_SKIP() << film.Pass.Skip;
+    const auto& run{ film.Ctf.Run };
+
+    // GameTick, who killed and who died.
+    using Death = std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>;
+    std::vector<Death> kills{};
+    std::vector<Death> suicides{};
+    for (const auto& event : run.Engine)
+    {
+        if (event.Kind == Event::Kill) kills.emplace_back(event.GameTick, event.CausePlayer, event.EffectPlayer);
+        if (event.Kind == Event::Suicide) suicides.emplace_back(event.GameTick, event.CausePlayer, event.EffectPlayer);
+    }
+
+    EXPECT_EQ(kills, (std::vector<Death>{
+        { 1693, 0xEC700000, 0xEC7E000F }, { 2511, 0xEC770007, 0xEC79000A }, { 2546, 0xEC710001, 0xEC7D000E }, { 2617, 0xEC7D000E, 0xEC710001 },
+        { 2852, 0xEC770007, 0xEC7E000F }, { 2979, 0xEC7C000D, 0xEC800003 }, { 3084, 0xEC7D000E, 0xEC7C000D }, { 3107, 0xEC780009, 0xEC770007 },
+        { 3476, 0xEC700000, 0xEC79000A }, { 3572, 0xEC780009, 0xEC700000 } }));
+    EXPECT_EQ(suicides, (std::vector<Death>{ { 2421, 0xEC760006, 0xEC760006 } }));
+
+    // The ring stamps the tick before the one of the Snapshot that shows it.
+    std::vector<Death> deaths{ kills };
+    deaths.insert(deaths.end(), suicides.begin(), suicides.end());
+    std::vector<Death> withoutEvent{};
+    std::vector<Death> withAnotherDamager{};
+    std::size_t matched{ 0 };
+    for (const auto& [player, losses] : run.BodiesLost)
+    {
+        for (const BodyLost& lost : losses)
+        {
+            const auto it{ std::ranges::find_if(deaths,
+                [&](const Death& death) { return std::get<0>(death) + 1 == lost.GameTick && std::get<2>(death) == player; }) };
+            if (it == deaths.end())
+            {
+                withoutEvent.emplace_back(lost.GameTick, lost.LastDamager, player);
+                continue;
+            }
+
+            ++matched;
+            if (lost.LastDamager != std::get<1>(*it)) withAnotherDamager.emplace_back(std::get<0>(*it), lost.LastDamager, player);
+        }
+    }
+
+    // Every kill and the suicide took the Body of its victim in its tick, and 8 of the 10 killers are the last who damaged it. The other two kills
+    // (a grenade, and one with a teammate of the killer as the last damager) and the suicide (nobody) have only the ring to say who did it.
+    EXPECT_EQ(matched, deaths.size());
+    std::ranges::sort(withAnotherDamager);
+    EXPECT_EQ(withAnotherDamager, (std::vector<Death>{ { 2421, k_NoHandle, 0xEC760006 }, { 2617, 0xEC710001, 0xEC710001 }, { 3572, 0xEC7E000F, 0xEC700000 } }));
+
+    // Two players died with no Kill nor Suicide: that is why the log is partial. The first has no event at all, the second the statistic 0x780004 with a
+    // teammate as its cause (a betrayal, by its place in the statistics).
+    std::ranges::sort(withoutEvent);
+    ASSERT_EQ(withoutEvent.size(), 2u);
+    EXPECT_EQ(std::get<0>(withoutEvent[0]), 3004u);
+    EXPECT_EQ(std::get<2>(withoutEvent[0]), 0xEC7A000Bu);
+    EXPECT_EQ(std::get<0>(withoutEvent[1]), 3087u);
+    EXPECT_EQ(std::get<2>(withoutEvent[1]), 0xEC760006u);
+    EXPECT_TRUE(run.IsPartial);
+}
+
+TEST_F(ReplayTests, OnlyTheFilmOfAClientIsPartial)
+{
+    for (const std::string_view name : { "cgb_displace_1min", "ctf_c", "ctf_d", "armas_a", "armas_b" })
+    {
+        const FilmResult& film{ Film(std::string{ name }) };
+        if (!film.Pass.Error.empty()) FAIL() << film.Pass.Error;
+        if (!film.Pass.Skip.empty()) GTEST_SKIP() << film.Pass.Skip;
+
+        EXPECT_FALSE(film.Ctf.Run.Engine.empty()) << name;
+        EXPECT_TRUE(film.Ctf.Run.IsSequenceContinuous) << name;
+        EXPECT_EQ(film.Ctf.Run.IsPartial, name == "cgb_displace_1min") << name;
+    }
 }
 
 // --- R5 Q89: the round time and the round limit of the game variant ---

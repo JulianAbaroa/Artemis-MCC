@@ -177,6 +177,23 @@ export namespace Engine::Match::Type::LobbyProbe
         auto operator==(const ProbeSession&) const -> bool = default;
     };
 
+    // Field of a snapshot of a probe, as the log writes it.
+    struct ProbeField
+    {
+        std::string_view Name{};
+        std::string Value{};
+    };
+
+    // Open screen or overlay of MCC.
+    struct ProbeScreen
+    {
+        // List it is in: screen, screen2, overlay or overlay2 (the second list of each group).
+        std::string_view List{};
+        // "?" if it cannot be read or is not text.
+        std::string Name{};
+        std::uintptr_t Address{ 0 };
+    };
+
     // Everything the probe compares on every frame.
     struct ProbeSnapshot
     {

@@ -36,6 +36,7 @@ namespace
     using Bridge::Codec::Dump::Type::k_TickDumpVersion;
     using Bridge::Codec::Dump::Type::k_TickRecordTimeMeasured;
     using Bridge::Codec::Dump::Type::k_TickRecordEventsLost;
+    using Bridge::Codec::Dump::Type::k_TickRecordEventsPartial;
     using Bridge::Codec::Dump::Type::k_TickRecordHasMatch;
     using Bridge::Codec::Dump::Type::k_TickRecordKeyframe;
     using Bridge::Codec::Dump::Type::k_TickRecordMarker;
@@ -70,7 +71,7 @@ namespace Bridge::Codec::Dump::System
     }
 
     auto WriteRecord(std::ostream& stream, const BridgeTick& flat, bool hasMatch, std::uint32_t droppedBefore,
-        std::optional<std::uint32_t> elapsedMicroseconds, TickDumpWriterState& state) -> Type::TickDumpWriteResult
+        std::optional<std::uint32_t> elapsedMicroseconds, TickDumpWriterState& state, bool isEventsPartial) -> Type::TickDumpWriteResult
     {
         Type::TickDumpWriteResult result{};
 
@@ -85,6 +86,7 @@ namespace Bridge::Codec::Dump::System
             record.ElapsedMicroseconds = *elapsedMicroseconds;
             record.Flags |= k_TickRecordTimeMeasured;
         }
+        if (isEventsPartial) record.Flags |= k_TickRecordEventsPartial;
 
         // The BridgeTick carries the newest events of the match (oldest first, Sequence from 1 in each match), so each record
         // writes only the ones not written yet. A smaller LastEventSequence means a new match.

@@ -28,7 +28,7 @@ export namespace Perception::Events::Type
         // Sequence of Artemis: from 1 in each match, without gaps, in the order the events are added (the engine events of the tick
         // first, then the flag events). Readers keep the last one they handled.
         std::uint32_t Sequence{};
-        // Sequence of the engine ring, 0 in the events Artemis generates.
+        // Sequence of the engine ring, 0 in the events Artemis generates. In a partial log it has gaps, and may go down (EventLog::IsPartial).
         std::uint32_t EngineSequence{};
         // Ticks since the start of the match.
         std::uint32_t GameTick{};
@@ -96,5 +96,10 @@ export namespace Perception::Events::Type
         std::vector<GameEvent> Rows{};
         // Sequence of the newest event, 0 before the first one.
         std::uint32_t LastSequence{};
+        // Whether some of the match was read as a client, or from a film a client recorded (DA0549). The host replicates only some events, so
+        // one that is missing says nothing: a gap in EngineSequence is not a loss, and a death may come only as its Kill or its Suicide, as
+        // another key or as nothing at all. The Body of the player is what says that he died.
+        // note: The flag events Artemis generates are complete in both cases.
+        bool IsPartial{ false };
     };
 }

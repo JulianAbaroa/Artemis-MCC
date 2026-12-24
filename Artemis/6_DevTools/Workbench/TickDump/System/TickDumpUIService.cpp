@@ -341,7 +341,7 @@ namespace DevTools::Workbench::TickDump::System
         const auto elapsedMicroseconds{ static_cast<std::uint32_t>(std::clamp<std::int64_t>(elapsed, 0, (std::numeric_limits<std::uint32_t>::max)())) };
 
         const auto result{ Bridge::Codec::Dump::System::WriteRecord(file, flat, entry.Tick->Match != nullptr, entry.DroppedBefore,
-            elapsedMicroseconds, m_TickDumpUIStore.GetWriterState()) };
+            elapsedMicroseconds, m_TickDumpUIStore.GetWriterState(), entry.Tick->Events && entry.Tick->Events->IsPartial) };
         if (result.IsEventsLost) m_TickDumpUIStore.AddEventLoss();
 
         std::uint64_t snapshotBytes{ 0 };

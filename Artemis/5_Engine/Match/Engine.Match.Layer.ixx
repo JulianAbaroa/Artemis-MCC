@@ -16,18 +16,21 @@ export namespace Engine::Match
         using LobbyOpenStore = Engine::Match::State::LobbyOpenStore;
         using MatchConfigStore = Engine::Match::State::MatchConfigStore;
         using MatchCycleStore = Engine::Match::State::MatchCycleStore;
+        using FilmProbeService = Engine::Match::System::FilmProbeService;
         using LobbyOpenService = Engine::Match::System::LobbyOpenService;
         using LobbyProbeService = Engine::Match::System::LobbyProbeService;
         using MapVariantCatalogService = Engine::Match::System::MapVariantCatalogService;
         using MapVariantDecodeStore = Engine::Match::State::MapVariantDecodeStore;
         using MatchConfigService = Engine::Match::System::MatchConfigService;
         using EngineInterfaceDetour = Engine::Match::Hook::EngineInterfaceDetour;
+        using FilmProbeDetour = Engine::Match::Hook::FilmProbeDetour;
         using LifecycleUpdateDetour = Engine::Match::Hook::LifecycleUpdateDetour;
         using LobbyProbeDetour = Engine::Match::Hook::LobbyProbeDetour;
 
     public:
         Layer(Services::Layer& service, Engine::Base::Layer& base) :
             m_LobbyProbeService(service.m_SettingsStore, base.m_MemoryReaderService),
+            m_FilmProbeService(base.m_MemoryReaderService, m_LobbyProbeService),
             m_LobbyOpenService(service.m_Log, base.m_AOBService, base.m_MemoryReaderService, m_LobbyProbeService, m_LobbyOpenStore,
                 m_MatchCycleStore),
             m_MapVariantCatalogService(service.m_Log),
@@ -35,8 +38,10 @@ export namespace Engine::Match
             m_EngineInterfaceDetour(service.m_Log, base.m_AOBService, base.m_MemoryReaderService, m_MatchCycleStore, m_MatchConfigService,
                 base.m_MatchSetupService),
             m_LobbyProbeDetour(service.m_Log, base.m_AOBService, m_LobbyProbeService),
+            m_FilmProbeDetour(service.m_Log, base.m_AOBService, m_LobbyProbeService, m_FilmProbeService),
             m_LifecycleUpdateDetour(service.m_Log, base.m_AOBService, base.m_MapVariantDecodeService, m_MapVariantDecodeStore,
-                m_MatchConfigStore, m_MatchCycleStore, m_LobbyOpenService, m_LobbyProbeDetour) {}
+                m_MatchConfigStore, m_MatchCycleStore, m_LobbyOpenService, m_LobbyProbeDetour,
+                m_FilmProbeDetour) {}
         ~Layer() = default;
 
         // Not copyable. Members hold references to each other.
@@ -51,6 +56,7 @@ export namespace Engine::Match
 
         // --- System ---
         LobbyProbeService m_LobbyProbeService;
+        FilmProbeService m_FilmProbeService;
         LobbyOpenService m_LobbyOpenService;
         MapVariantCatalogService m_MapVariantCatalogService;
         MatchConfigService m_MatchConfigService;
@@ -58,6 +64,7 @@ export namespace Engine::Match
         // --- Hook ---
         EngineInterfaceDetour m_EngineInterfaceDetour;
         LobbyProbeDetour m_LobbyProbeDetour;
+        FilmProbeDetour m_FilmProbeDetour;
         LifecycleUpdateDetour m_LifecycleUpdateDetour;
     };
 }

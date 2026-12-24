@@ -57,7 +57,7 @@ RECORD_HEADER = np.dtype([("Marker", "S4"), ("GameTick", "<u4"), ("DroppedBefore
                           ("ChangedEntityCount", "<u2"), ("RemovedEntityCount", "<u2"), ("ElapsedMicroseconds", "<u4")])
 FOOTER = np.dtype([("Marker", "S4"), ("Reserved", "<u4"), ("RecordedTicks", "<u8"), ("DroppedTicks", "<u8"), ("QueueWaits", "<u8"),
                    ("EventLosses", "<u8")])
-HAS_MATCH, EVENTS_LOST, KEYFRAME, TIME_MEASURED = 1, 2, 4, 8
+HAS_MATCH, EVENTS_LOST, KEYFRAME, TIME_MEASURED, EVENTS_PARTIAL = 1, 2, 4, 8, 16
 # Tables the layout of a file may not have, in the order of the blocks at the end of a record: Record slot, struct, count in the header.
 # Version 2 added the first two, version 3 the weapons and the projectiles, version 4 the explosives, version 5 the lifts. Version 6 changes no block (the header gains the possession of the user). Version 7 adds the views (one row per row of Players, no Handle: the Diff aligns them by row). A file whose layout lacks a block has none of it.
 EXTRA_BLOCKS = (("objectives", "BridgeObjective", "ObjectiveCount"), ("stands", "BridgeStand", "StandCount"),
@@ -109,6 +109,10 @@ class Record:
 
 class Dump:
     """A .tdump read whole: header fields, the layout and one Record per tick."""
+
+    def IsEventsPartial(self):
+        """Whether the events are the ones of a client (DA0549): the host replicates only some, so a gap in EngineSequence is not a loss."""
+        return any(r.flags & EVENTS_PARTIAL for r in self.records)
 
     def __init__(self, path):
         self.path = path
@@ -253,6 +257,8 @@ def Summary(d):
           f"entities avg {np.mean(entities) if entities else 0:.0f} max {max(entities, default=0)}, "
           f"players max {max((len(x.players) for x in r), default=0)}")
     print(f"events {sum(kinds.values())}: {dict(kinds.most_common(12))}")
+    if d.IsEventsPartial():
+        print("events partial: seen as a client, the host replicates only some. A gap in EngineSequence is not a loss, a death may come only as Kill or Suicide, or not at all")
     timed = [x.elapsed_us for x in r if x.elapsed_us is not None]
     if timed:
         print(f"real time: {sum(timed) / 1e6:.3f} s over {len(timed)} records, {sum(timed) / len(timed) / 1e3:.2f} ms per tick "
