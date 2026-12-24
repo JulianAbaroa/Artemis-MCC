@@ -408,7 +408,8 @@ export namespace Engine::Render::DrawCapture::System
         auto PoseActors(double seconds, double step, bool isLoggingSkeleton) -> std::shared_ptr<const GhostFrame>;
 
         // Makes the ghosts of the last frame of actors: each one stands in the rest pose of its model, at its place.
-        // note: The definition of an actor is the one its look was copied from when that is the same model in this map, else the one of the local player.
+        // note: The definition of an actor is the one its look was copied from when that is the same model in this map, else the last one the local player
+        // had as a Spartan.
         auto BuildActorGhosts() -> void;
 
         // The ghosts as objects of the engine (Diseno A24): every object of every ghost put in fake tables of objects so the engine builds its render entry

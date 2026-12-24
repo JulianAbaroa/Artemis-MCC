@@ -54,14 +54,14 @@ namespace DevTools::Viewer::Animator::System
     {
         // note: The revision is read before the scene, so a change between the two is published again and never lost.
         const std::uint64_t revision{ m_Store.GetRevision() };
-        const std::uint32_t definition{ m_Store.GetDefinition() };
+        std::vector<std::uint32_t> definitions{ m_Store.GetDefinitions() };
         const Scene scene{ m_Store.IsOnStage() ? m_Store.CopyScene() : Scene{} };
 
         std::vector<std::uint32_t> looks{};
         for (const Actor& actor : scene.Actors) looks.push_back(m_LookStore.FindId(actor.Look));
-        if (revision == m_PublishedRevision && definition == m_PublishedDefinition && looks == m_PublishedLooks) return;
+        if (revision == m_PublishedRevision && definitions == m_PublishedDefinitions && looks == m_PublishedLooks) return;
 
-        ActorFrame frame{ .Definition = definition, .Blend = m_Store.GetBlend() };
+        ActorFrame frame{ .Definitions = definitions, .Blend = m_Store.GetBlend() };
         for (std::size_t index{ 0 }; index < scene.Actors.size(); ++index)
         {
             const Actor& actor{ scene.Actors[index] };
@@ -73,7 +73,7 @@ namespace DevTools::Viewer::Animator::System
 
         m_ActorStore.Publish(std::move(frame));
         m_PublishedRevision = revision;
-        m_PublishedDefinition = definition;
+        m_PublishedDefinitions = std::move(definitions);
         m_PublishedLooks = std::move(looks);
     }
 

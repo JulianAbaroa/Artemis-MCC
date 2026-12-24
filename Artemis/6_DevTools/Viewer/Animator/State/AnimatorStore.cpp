@@ -19,6 +19,7 @@ namespace
     using DevTools::Viewer::Animator::Type::k_MaxActorPosition;
     using DevTools::Viewer::Animator::Type::k_MaxActors;
     using DevTools::Viewer::Animator::Type::k_MaxClipSpeed;
+    using DevTools::Viewer::Animator::Type::k_MaxDefinitions;
     using DevTools::Viewer::Animator::Type::k_MaxPoseNumber;
     using DevTools::Viewer::Animator::Type::k_PlaceRequestSeconds;
 }
@@ -154,13 +155,17 @@ namespace DevTools::Viewer::Animator::State
     auto AnimatorStore::SetDefinition(std::uint32_t definition) -> void
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
-        m_Definition = definition;
+        if (definition == 0 || (!m_Definitions.empty() && m_Definitions.front() == definition)) return;
+
+        std::erase(m_Definitions, definition);
+        m_Definitions.insert(m_Definitions.begin(), definition);
+        if (m_Definitions.size() > k_MaxDefinitions) m_Definitions.pop_back();
     }
 
-    auto AnimatorStore::GetDefinition() const -> std::uint32_t
+    auto AnimatorStore::GetDefinitions() const -> std::vector<std::uint32_t>
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
-        return m_Definition;
+        return m_Definitions;
     }
 
     auto AnimatorStore::RequestPlace(const PlaceRequest& request) -> void
@@ -239,7 +244,7 @@ namespace DevTools::Viewer::Animator::State
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
         m_IsOnStage = false;
-        m_Definition = 0;
+        m_Definitions.clear();
         m_PlaceRequest.reset();
         ++m_Revision;
     }

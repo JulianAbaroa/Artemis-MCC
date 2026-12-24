@@ -1384,6 +1384,7 @@ namespace Engine::Render::DrawCapture::System
 
         look.Datum.NodeCount = mode.NodeCount;
         look.Datum.MeshCount = mode.MeshCount;
+        if (!IsActorModel(mode)) return "not saved, you are not a Spartan now";
         if (!IsLookDatum(look.Datum)) return "not saved, the object is not a whole Spartan";
         ClearLookOwners(look.Datum.Datum);
 
@@ -2739,15 +2740,23 @@ namespace Engine::Render::DrawCapture::System
         m_PlacedActors.clear();
         m_ActorStatus = ActorStatus{};
 
+        // note: In the monitor of Forge the actors stay with the Spartan the player was before.
+        const std::uint32_t spartan{ ChooseActorDefinition(m_ActorFrame->Definitions,
+            [this](std::uint32_t definition) -> const ModeLayout& { return this->ResolveTheaterModel(definition).Mode; }) };
+
         for (const ActorPlacement& actor : m_ActorFrame->Actors)
         {
             const std::shared_ptr<const GhostLook> look{ actor.Look != k_NoLook ? m_LookStore.Find(actor.Look) : nullptr };
             std::uint32_t definition{ look ? DefinitionOfDatum(look->Datum.Datum) : 0 };
-            const bool isLookOfMap{ definition != 0 && IsDatumOfModel(look->Datum, this->ResolveTheaterModel(definition)) };
-            if (!isLookOfMap) definition = m_ActorFrame->Definition;
+            if (definition != 0)
+            {
+                const TheaterModel& own{ this->ResolveTheaterModel(definition) };
+                if (!IsActorModel(own.Mode) || !IsDatumOfModel(look->Datum, own)) definition = 0;
+            }
+            if (definition == 0) definition = spartan;
 
             TheaterModel* const model{ definition != 0 ? &this->ResolveTheaterModel(definition) : nullptr };
-            if (model == nullptr || model->Mode.Status != ModeStatus::Ok || model->Mode.Inverses.empty())
+            if (model == nullptr)
             {
                 ++m_ActorStatus.WithoutModel;
                 continue;

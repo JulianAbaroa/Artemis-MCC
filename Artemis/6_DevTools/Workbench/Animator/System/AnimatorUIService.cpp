@@ -131,7 +131,7 @@ namespace DevTools::Workbench::Animator::System
 
         const ActorStatus status{ m_ActorStore.GetStatus() };
         if (status.IsTheaterOn) ImGui::TextWrapped("The actors are not drawn while the theater has runs loaded. Stop the theater to see them.");
-        if (status.WithoutModel > 0) ImGui::TextWrapped("%u actors have no Spartan to stand with: give them a look of this map, or spawn once.", status.WithoutModel);
+        if (status.WithoutModel > 0) ImGui::TextWrapped("%u actors have no Spartan to stand with: give them a look of this map, or spawn once as a Spartan.", status.WithoutModel);
         if (status.WithoutLook > 0) ImGui::TextWrapped("%u actors have a look of another model and are drawn with the one of the game.", status.WithoutLook);
         if (status.WithoutDatum > 0) ImGui::TextWrapped("%u actors wait for a Spartan to copy: give them a look, or see a Spartan in the match once.", status.WithoutDatum);
         if (status.IsFaulted) ImGui::TextWrapped("The engine failed while it drew the actors. Untick and tick Show the actors to try again.");

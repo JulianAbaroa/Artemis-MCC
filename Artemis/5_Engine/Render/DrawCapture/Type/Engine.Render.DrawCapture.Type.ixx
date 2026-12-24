@@ -1380,11 +1380,17 @@ export namespace Engine::Render::DrawCapture::Type
         GestureRequest Gesture{};
     };
 
-    // The actors to draw. Definition is the one of the biped of the local player (0 when it is not known), for an actor with no look or with one of another map.
+    // The nodes of the render model of a Spartan, the only model an actor is drawn with.
+    // note: Other bipeds have materials that look their object up while they are drawn, and an actor is no object of the match: the monitor of Forge (4 nodes)
+    // crashed the game there (2026-12-24, haloreach+0x4D94FE with the handle of the first fake object).
+    inline constexpr std::uint32_t k_SpartanNodes{ 82 };
+
+    // The actors to draw. Definitions are the ones the biped of the local player had in this match, the last one first, for an actor with no look or with one of
+    // another map.
     struct ActorFrame
     {
         std::uint64_t Version{ 0 };
-        std::uint32_t Definition{ 0 };
+        std::vector<std::uint32_t> Definitions{};
         GestureBlend Blend{};
         std::vector<ActorPlacement> Actors{};
     };

@@ -58,9 +58,9 @@ export namespace DevTools::Viewer::Animator::State
         auto SetOnStage(bool isOnStage) -> void;
         auto IsOnStage() const -> bool;
 
-        // The definition of the biped of the local player, 0 when it is not known.
+        // The definitions the biped of the local player had in this match, the last one first: in the monitor of Forge the one of the Spartan is the second.
         auto SetDefinition(std::uint32_t definition) -> void;
-        auto GetDefinition() const -> std::uint32_t;
+        auto GetDefinitions() const -> std::vector<std::uint32_t>;
 
         auto RequestPlace(const PlaceRequest& request) -> void;
         auto TakePlaceRequest() -> std::optional<PlaceRequest>;
@@ -93,7 +93,7 @@ export namespace DevTools::Viewer::Animator::State
         std::uint64_t m_NextGesture{ 1 };
         GestureBlend m_Blend{};
         bool m_IsOnStage{ false };
-        std::uint32_t m_Definition{ 0 };
+        std::vector<std::uint32_t> m_Definitions{};
         std::optional<PlaceRequest> m_PlaceRequest{};
         std::vector<std::string> m_SceneNames{};
         std::optional<std::string> m_SaveRequest{};

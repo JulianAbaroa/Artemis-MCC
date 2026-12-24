@@ -250,14 +250,18 @@ TEST(AnimatorTests, AMatchThatEndsTakesTheActorsOffTheStageAndKeepsThem)
 
     store.MoveActor(second, Vec3{ 1.0f, 2.0f, 3.0f });
     store.RemoveActor(first);
+    // The player goes to the monitor and back: the last one is first and none is twice.
+    for (const std::uint32_t definition : { 7u, 7u, 9u, 0u }) store.SetDefinition(definition);
+    EXPECT_EQ(store.GetDefinitions(), (std::vector<std::uint32_t>{ 9, 7 }));
     store.SetDefinition(7);
+    EXPECT_EQ(store.GetDefinitions(), (std::vector<std::uint32_t>{ 7, 9 }));
     store.RequestPlace(PlaceRequest{ .Actor = second });
 
     const std::uint64_t revision{ store.GetRevision() };
     store.Cleanup();
     EXPECT_FALSE(store.IsOnStage());
     EXPECT_NE(store.GetRevision(), revision);
-    EXPECT_EQ(store.GetDefinition(), 0u);
+    EXPECT_TRUE(store.GetDefinitions().empty());
     EXPECT_FALSE(store.TakePlaceRequest().has_value());
     ASSERT_EQ(store.CopyScene().Actors.size(), 1u);
     EXPECT_EQ(store.CopyScene().Actors[0].Position.Y, 2.0f);

@@ -13,6 +13,7 @@ namespace
     using Engine::Render::DrawCapture::Type::DatumSource;
     using Engine::Render::DrawCapture::Type::GhostLook;
     using Engine::Render::DrawCapture::Type::GhostSource;
+    using Engine::Render::DrawCapture::Type::ModeLayout;
     using Engine::Render::DrawCapture::Type::ModeStatus;
     using Engine::Render::DrawCapture::Type::SavedDatum;
     using Engine::Render::DrawCapture::Type::TheaterModel;
@@ -30,6 +31,7 @@ namespace
     namespace ObjeOffset = Blam::Layout::Object::Type::Obje::Offset;
     namespace BipdOffset = Blam::Layout::Object::Type::Bipd::Offset;
     namespace UnitOffset = Blam::Layout::Object::Type::Unit::Offset;
+    using Engine::Render::DrawCapture::Type::k_SpartanNodes;
 
     // The type of object of a biped in its header.
     constexpr std::uint8_t k_BipedKind{ 0 };
@@ -207,6 +209,17 @@ namespace Engine::Render::DrawCapture::System
     {
         return model.Mode.Status == ModeStatus::Ok && datum.ModeTag == model.ModeTag && datum.NodeCount == model.Mode.NodeCount &&
             datum.MeshCount == model.Mode.MeshCount;
+    }
+
+    auto IsActorModel(const ModeLayout& mode) -> bool
+    {
+        return mode.Status == ModeStatus::Ok && mode.NodeCount == k_SpartanNodes && mode.Inverses.size() == k_SpartanNodes;
+    }
+
+    auto ChooseActorDefinition(std::span<const std::uint32_t> definitions, const std::function<const ModeLayout&(std::uint32_t)>& modeOf) -> std::uint32_t
+    {
+        const auto spartan{ std::ranges::find_if(definitions, [&modeOf](std::uint32_t definition) { return definition != 0 && IsActorModel(modeOf(definition)); }) };
+        return spartan != definitions.end() ? *spartan : 0;
     }
 
     auto DefinitionOfDatum(std::span<const std::uint8_t> datum) -> std::uint32_t

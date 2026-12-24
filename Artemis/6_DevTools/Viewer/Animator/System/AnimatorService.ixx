@@ -40,7 +40,7 @@ export namespace DevTools::Viewer::Animator::System
 
         // What the last frame published was made of.
         std::uint64_t m_PublishedRevision{ 0 };
-        std::uint32_t m_PublishedDefinition{ 0 };
+        std::vector<std::uint32_t> m_PublishedDefinitions{};
         std::vector<std::uint32_t> m_PublishedLooks{};
 
         auto PublishActors() -> void;

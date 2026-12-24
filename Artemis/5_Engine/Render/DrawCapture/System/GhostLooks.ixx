@@ -47,6 +47,15 @@ export namespace Engine::Render::DrawCapture::System
     // return: Whether a saved datum is of the model: its mode tag and the counts of its layout (a datum of another map can have the same tag).
     auto IsDatumOfModel(const Engine::Render::DrawCapture::Type::SavedDatum& datum, const Engine::Render::DrawCapture::Type::TheaterModel& model) -> bool;
 
+    // return: Whether an actor can be drawn with a render model: it read, and it is the one of a Spartan.
+    auto IsActorModel(const Engine::Render::DrawCapture::Type::ModeLayout& mode) -> bool;
+
+    // return: The definition an actor without a look of its own is drawn with: the first one of a Spartan, 0 without one.
+    // param definitions: The ones the local player had in this match, the last one first.
+    // param modeOf: Gives the layout of the render model of a definition.
+    auto ChooseActorDefinition(std::span<const std::uint32_t> definitions,
+        const std::function<const Engine::Render::DrawCapture::Type::ModeLayout&(std::uint32_t)>& modeOf) -> std::uint32_t;
+
     // return: The tag of the object definition a datum was copied from, 0 when it is too short.
     auto DefinitionOfDatum(std::span<const std::uint8_t> datum) -> std::uint32_t;
 

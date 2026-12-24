@@ -11,12 +11,14 @@ import std;
 namespace
 {
     using Engine::Render::DrawCapture::State::GhostLookStore;
+    using Engine::Render::DrawCapture::System::ChooseActorDefinition;
     using Engine::Render::DrawCapture::System::ChooseDatum;
     using Engine::Render::DrawCapture::System::CleanLookName;
     using Engine::Render::DrawCapture::System::ClearLookOwners;
     using Engine::Render::DrawCapture::System::DecodeLook;
     using Engine::Render::DrawCapture::System::EncodeLook;
     using Engine::Render::DrawCapture::System::EntryInjectionService;
+    using Engine::Render::DrawCapture::System::IsActorModel;
     using Engine::Render::DrawCapture::System::IsLookDatum;
     using Engine::Render::DrawCapture::System::IsSameLook;
     using Engine::Render::DrawCapture::System::LookFileName;
@@ -26,6 +28,7 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostLook;
     using Engine::Render::DrawCapture::Type::GhostLookRequest;
     using Engine::Render::DrawCapture::Type::InstanceGroupKey;
+    using Engine::Render::DrawCapture::Type::ModeLayout;
     using Engine::Render::DrawCapture::Type::ModeStatus;
     using Engine::Render::DrawCapture::Type::PreparedSlot;
     using Engine::Render::DrawCapture::Type::PreparedSlotKey;
@@ -35,6 +38,7 @@ namespace
 
     using Engine::Render::DrawCapture::Type::k_MaxLookNameBytes;
     using Engine::Render::DrawCapture::Type::k_NoLook;
+    using Engine::Render::DrawCapture::Type::k_SpartanNodes;
 
     namespace ObjeOffset = Blam::Layout::Object::Type::Obje::Offset;
     namespace UnitOffset = Blam::Layout::Object::Type::Unit::Offset;
@@ -242,4 +246,28 @@ TEST(GhostLookTests, TwoLooksOfOneModelShareNothingPrepared)
     const PreparedSlot kept{ .Key = PreparedSlotKey{ .DefinitionTag = 1, .Look = 1 }, .Frame = 10 };
     EXPECT_TRUE(EntryInjectionService::CanReuseSlot(PreparedSlotKey{ .DefinitionTag = 1, .Look = 1 }, kept, 11, true, true, false));
     EXPECT_FALSE(EntryInjectionService::CanReuseSlot(PreparedSlotKey{ .DefinitionTag = 1, .Look = 2 }, kept, 11, true, true, false));
+}
+
+TEST(GhostLookTests, OnlyTheModelOfASpartanIsDrawnAsAnActor)
+{
+    ModeLayout spartan{ .Status = ModeStatus::Ok, .NodeCount = k_SpartanNodes };
+    spartan.Inverses.resize(k_SpartanNodes);
+    EXPECT_TRUE(IsActorModel(spartan));
+
+    // The monitor of Forge has 4 nodes, and a definition of another map does not read.
+    ModeLayout monitor{ .Status = ModeStatus::Ok, .NodeCount = 4 };
+    monitor.Inverses.resize(4);
+    EXPECT_FALSE(IsActorModel(monitor));
+    EXPECT_FALSE(IsActorModel(ModeLayout{}));
+    spartan.Status = ModeStatus::NotRead;
+    EXPECT_FALSE(IsActorModel(spartan));
+
+    // The local player is the monitor now and was a Spartan before: the actor stays a Spartan.
+    spartan.Status = ModeStatus::Ok;
+    const ModeLayout unread{};
+    const auto modeOf{ [&](std::uint32_t definition) -> const ModeLayout& { return definition == 1 ? spartan : definition == 2 ? monitor : unread; } };
+    EXPECT_EQ(ChooseActorDefinition(std::array{ 1u }, modeOf), 1u);
+    EXPECT_EQ(ChooseActorDefinition(std::array{ 2u, 3u, 1u }, modeOf), 1u);
+    EXPECT_EQ(ChooseActorDefinition(std::array{ 2u, 0u, 3u }, modeOf), 0u);
+    EXPECT_EQ(ChooseActorDefinition({}, modeOf), 0u);
 }

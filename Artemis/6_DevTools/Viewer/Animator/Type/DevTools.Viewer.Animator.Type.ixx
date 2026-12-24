@@ -28,6 +28,9 @@ export namespace DevTools::Viewer::Animator::Type
     inline constexpr std::size_t k_MaxScenes{ 256 };
     inline constexpr std::size_t k_MaxActors{ 64 };
 
+    // The most definitions of the biped of the local player that are kept in a match.
+    inline constexpr std::size_t k_MaxDefinitions{ 8 };
+
     // The ray that places an actor: its length, how far below the point it looks for the floor, how far back from the point it looks down, and how far when the
     // point is on a wall (the floor is lower than that under it), all in world units.
     inline constexpr float k_PlaceLength{ 200.0f };
