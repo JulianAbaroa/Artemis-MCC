@@ -38,6 +38,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxLookNameBytes;
     using Engine::Render::DrawCapture::Type::k_NoLook;
     using Engine::Render::DrawCapture::Type::k_NoTeam;
+    using DevTools::Viewer::Animator::System::FirstLoopOf;
     using DevTools::Viewer::Animator::System::YawToward;
     using DevTools::Viewer::Animator::Type::k_MaxActors;
 
@@ -71,9 +72,9 @@ namespace
 namespace DevTools::Workbench::Animator::System
 {
     AnimatorUIService::AnimatorUIService(GhostLookStore& lookStore, const TickStore& tickStore, AnimatorStore& animatorStore,
-        ActorFrameStore& actorStore, const ClipStore& clipStore, GameCameraService& gameCameraService) :
+        ActorFrameStore& actorStore, const ClipStore& clipStore, PoseEditStore& poseEditStore, GameCameraService& gameCameraService) :
         m_LookStore(lookStore), m_TickStore(tickStore), m_AnimatorStore(animatorStore), m_ActorStore(actorStore), m_ClipStore(clipStore),
-        m_GameCameraService(gameCameraService)
+        m_GameCameraService(gameCameraService), m_PoseEditorUIService(poseEditStore, clipStore, gameCameraService)
     {
     }
 
@@ -242,7 +243,7 @@ namespace DevTools::Workbench::Animator::System
         }
 
         isChanged |= ImGui::Checkbox("Visible", &actor.IsVisible);
-        isChanged |= this->DrawMotion(actor);
+        if (!m_PoseEditorUIService.Draw(actor, actor.IsVisible && this->IsDrawn(m_AnimatorStore.CopyScene()))) isChanged |= this->DrawMotion(actor);
 
         if (isChanged) m_AnimatorStore.EditActor(actor);
         ImGui::PopID();
@@ -272,7 +273,8 @@ namespace DevTools::Workbench::Animator::System
             actor.Motion = ActorMotion::Clip;
             isChanged = true;
         }
-        StatusGuiService::ShowTooltip("An animation in a loop, with gestures over it. The clips are the .gclip files of Animator\\Clips in the folder of Artemis.");
+        StatusGuiService::ShowTooltip("An animation in a loop, with gestures over it. The clips are the .gclip files of Animator\\Clips in the folder of Artemis, and the "
+            "poses you saved the ones of Animator\\Poses.");
 
         if (actor.Motion == ActorMotion::Clip) isChanged |= this->DrawClip(actor, *library);
         else if (actor.Pose.Kind != PoseKind::None) isChanged |= this->DrawPose(actor);
@@ -282,11 +284,10 @@ namespace DevTools::Workbench::Animator::System
     auto AnimatorUIService::DrawClip(Actor& actor, const ClipLibrary& library) -> bool
     {
         bool isChanged{ false };
-        const auto first{ std::ranges::find_if(library.Files, [](const ClipFile& file) { return file.Clip && file.Clip->IsLooping; }) };
-        if (actor.Clip.empty() && first != library.Files.end())
+        if (actor.Clip.empty())
         {
-            actor.Clip = first->Name;
-            isChanged = true;
+            actor.Clip = FirstLoopOf(library);
+            isChanged = !actor.Clip.empty();
         }
         if (ImGui::BeginCombo("Clip##Name", actor.Clip.empty() ? "Pick a clip" : actor.Clip.c_str()))
         {

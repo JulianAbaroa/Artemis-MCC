@@ -1,6 +1,24 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="Edit">
+      <UniqueIdentifier>{389b92a5-40f1-579a-8e48-efeff4bf43fc}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Edit\System">
+      <UniqueIdentifier>{6a0ce9f1-6b04-515f-bcb7-7930882b7764}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Edit\Type">
+      <UniqueIdentifier>{7b670c3b-4dfc-599c-88fd-e2c2eac3660c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Limb">
+      <UniqueIdentifier>{d4bebeeb-28e1-531b-a938-f9153f60fc7d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Limb\System">
+      <UniqueIdentifier>{17960b2f-6231-5127-8c0e-5fe533046cd3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Limb\Type">
+      <UniqueIdentifier>{a4bcae5c-ccb5-52cd-b368-52febe08d849}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Bvh">
       <UniqueIdentifier>{c9bfcc48-51c7-55ae-a022-4d088671a0d0}</UniqueIdentifier>
     </Filter>
@@ -75,6 +93,24 @@
     <ClCompile Include="Clip\Type\Animation.Clip.Type.ixx">
       <Filter>Clip\Type</Filter>
     </ClCompile>
+    <ClCompile Include="Edit\System\Animation.Edit.System.ixx">
+      <Filter>Edit\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Edit\System\Bones.cpp">
+      <Filter>Edit\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Edit\System\Bones.ixx">
+      <Filter>Edit\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Edit\System\Poses.cpp">
+      <Filter>Edit\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Edit\System\Poses.ixx">
+      <Filter>Edit\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Edit\Type\Animation.Edit.Type.ixx">
+      <Filter>Edit\Type</Filter>
+    </ClCompile>
     <ClCompile Include="Feet\System\Animation.Feet.System.cpp">
       <Filter>Feet\System</Filter>
     </ClCompile>
@@ -83,6 +119,15 @@
     </ClCompile>
     <ClCompile Include="Feet\Type\Animation.Feet.Type.ixx">
       <Filter>Feet\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Limb\System\Animation.Limb.System.cpp">
+      <Filter>Limb\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Limb\System\Animation.Limb.System.ixx">
+      <Filter>Limb\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Limb\Type\Animation.Limb.Type.ixx">
+      <Filter>Limb\Type</Filter>
     </ClCompile>
     <ClCompile Include="Player\System\Animation.Player.System.cpp">
       <Filter>Player\System</Filter>

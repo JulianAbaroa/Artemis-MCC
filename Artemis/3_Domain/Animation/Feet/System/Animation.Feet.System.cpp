@@ -8,6 +8,8 @@ import Animation.Skeleton.System;
 import Animation.Clip.Type;
 import Animation.Player.Type;
 import Animation.Player.System;
+import Animation.Limb.Type;
+import Animation.Limb.System;
 import Animation.Feet.Type;
 import std;
 
@@ -19,33 +21,28 @@ namespace
     using Animation::Clip::Type::AnimationClip;
     using Animation::Clip::Type::BoneTrack;
     using Animation::Player::Type::ClipBinding;
-    using Animation::Player::Type::NodePose;
+    using Animation::Limb::Type::LimbFrame;
+    using Animation::Limb::Type::ModelPose;
     using Animation::Feet::Type::PlantOptions;
     using Animation::Feet::Type::PlantResult;
 
     using Common::Math::System::Add;
     using Common::Math::System::Distance;
-    using Common::Math::System::Dot;
-    using Common::Math::System::InverseQuaternion;
-    using Common::Math::System::Length;
-    using Common::Math::System::MultiplyQuaternions;
-    using Common::Math::System::Normalize;
-    using Common::Math::System::QuaternionBetween;
     using Common::Math::System::Scale;
     using Common::Math::System::Subtract;
-    using Common::Math::System::Turn;
     using Animation::Skeleton::System::FindSlot;
     using Animation::Player::System::BindClip;
-    using Animation::Player::System::ComposePose;
     using Animation::Player::System::SampleClip;
+    using Animation::Limb::System::FindLimb;
+    using Animation::Limb::System::LimbOf;
+    using Animation::Limb::System::LocalTurnsOf;
+    using Animation::Limb::System::MeasurePose;
+    using Animation::Limb::System::ReachLimb;
     using Animation::Skeleton::Type::k_NoNode;
-    using Animation::Skeleton::Type::k_NoTurn;
+    using Animation::Limb::Type::k_KneeSide;
 
     // Shorter than this a direction means nothing.
     constexpr float k_Tiny{ 1e-5f };
-
-    // A leg is never quite straight, so its knee has a side to bend to.
-    constexpr float k_MaxStretch{ 0.9999f };
 
     // World units between the ends of a loop that stays in its place, at most.
     constexpr double k_MaxSeam{ 0.05 };
@@ -60,12 +57,10 @@ namespace
         std::size_t Toes{};
     };
 
-    // Where a leg is in a frame, in the space of the model: its joints, their turns from the rest and the turn of the node over it.
+    // Where a leg is in a frame, in the space of the model.
     struct LegFrame
     {
-        std::array<Vec3, 3> Places{};
-        std::array<std::array<double, 4>, 3> Turns{};
-        std::array<double, 4> Above{};
+        LimbFrame Limb{};
 
         // The height of the ankle with the foot on the floor, turned as it is: on its heel, or on its toes when they point down.
         float Floor{};
@@ -90,15 +85,15 @@ namespace
 
     auto FindLeg(const AnimationClip& clip, const Rig& rig, std::string_view side) -> std::optional<Leg>
     {
-        Leg leg{};
-        constexpr std::array<std::string_view, 3> k_Parts{ "upper_leg", "lower_leg", "foot" };
-        for (std::size_t joint{ 0 }; joint < k_Parts.size(); ++joint)
+        const std::array<std::string, 3> slots{ std::format("{}_upper_leg", side), std::format("{}_lower_leg", side), std::format("{}_foot", side) };
+        const std::optional<std::array<std::size_t, 3>> nodes{ FindLimb(rig, { slots[0], slots[1], slots[2] }) };
+        if (!nodes) return std::nullopt;
+
+        Leg leg{ .Nodes = *nodes };
+        for (std::size_t joint{ 0 }; joint < leg.Nodes.size(); ++joint)
         {
-            const std::int16_t node{ FindSlot(rig, std::format("{}_{}", side, k_Parts[joint])) };
-            if (node == k_NoNode) return std::nullopt;
-            leg.Nodes[joint] = static_cast<std::size_t>(node);
             const auto track{ std::ranges::find(clip.Bones, rig.Names[leg.Nodes[joint]], &BoneTrack::Node) };
-            if (track == clip.Bones.end() || (joint > 0 && rig.Parents[leg.Nodes[joint]] != static_cast<std::int16_t>(leg.Nodes[joint - 1]))) return std::nullopt;
+            if (track == clip.Bones.end()) return std::nullopt;
             leg.Tracks[joint] = static_cast<std::size_t>(track - clip.Bones.begin());
         }
         const std::int16_t toes{ FindSlot(rig, std::format("{}_toes", side)) };
@@ -110,30 +105,14 @@ namespace
     auto FollowLeg(const AnimationClip& clip, const Rig& rig, const Leg& leg, std::size_t frames) -> std::vector<LegFrame>
     {
         const ClipBinding binding{ BindClip(clip, rig) };
-        const BoneMatrix origin{ .Scale = 1.0f, .Rotation = { 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f } };
-        std::vector<BoneMatrix> nodes(rig.Names.size());
-        std::vector<std::array<double, 4>> turns(rig.Names.size(), k_NoTurn);
         std::vector<LegFrame> path(frames);
         for (std::size_t frame{ 0 }; frame < frames; ++frame)
         {
-            const NodePose pose{ SampleClip(clip, binding, rig, static_cast<double>(frame) / clip.Fps) };
-            if (!ComposePose(rig, pose, origin, nodes)) return {};
-            for (const std::int16_t index : rig.Order)
-            {
-                const auto node{ static_cast<std::size_t>(index) };
-                const std::int16_t parent{ rig.Parents[node] };
-                turns[node] = parent == k_NoNode ? pose.Turns[node] : MultiplyQuaternions(turns[static_cast<std::size_t>(parent)], pose.Turns[node]);
-            }
+            const ModelPose pose{ MeasurePose(rig, SampleClip(clip, binding, rig, static_cast<double>(frame) / clip.Fps)) };
+            if (pose.Places.empty()) return {};
 
-            const std::int16_t above{ rig.Parents[leg.Nodes[0]] };
-            path[frame].Above = above == k_NoNode ? k_NoTurn : turns[static_cast<std::size_t>(above)];
-            for (std::size_t joint{ 0 }; joint < leg.Nodes.size(); ++joint)
-            {
-                const std::array<float, 3>& place{ nodes[leg.Nodes[joint]].Translation };
-                path[frame].Places[joint] = Vec3{ place[0], place[1], place[2] };
-                path[frame].Turns[joint] = turns[leg.Nodes[joint]];
-            }
-            const float drop{ path[frame].Places[2].Z - nodes[leg.Toes].Translation[2] };
+            path[frame].Limb = LimbOf(rig, pose, leg.Nodes);
+            const float drop{ path[frame].Limb.Places[2].Z - pose.Places[leg.Toes].Z };
             path[frame].Floor = (std::max)(rig.Rest[leg.Nodes[2]].Translation[2], rig.Rest[leg.Toes].Translation[2] + drop);
         }
         return path;
@@ -143,7 +122,7 @@ namespace
     {
         const bool isClosed{ IsClosed(clip) };
         const std::size_t frames{ path.size() };
-        const auto placeOf = [&](std::size_t frame) -> Vec3 { return path[frame].Places[2]; };
+        const auto placeOf = [&](std::size_t frame) -> Vec3 { return path[frame].Limb.Places[2]; };
         const auto stands = [&](std::size_t frame) -> bool
         {
             const std::size_t before{ frame > 0 ? frame - 1 : (isClosed ? frames - 1 : 0) };
@@ -198,31 +177,6 @@ namespace
         const double share{ std::clamp(1.0 - (away / ((ease * clip.Fps) + 1.0)), 0.0, 1.0) };
         return static_cast<float>(share * share * (3.0 - (2.0 * share)));
     }
-
-    // Bends a leg so its ankle gets to a place, or as near as the leg reaches.
-    auto Reach(LegFrame& leg, const Vec3& target) -> void
-    {
-        const auto& [hip, knee, ankle]{ leg.Places };
-        const float upper{ Distance(hip, knee) };
-        const float lower{ Distance(knee, ankle) };
-        const Vec3 before{ Normalize(Subtract(ankle, hip)) };
-        const Vec3 way{ Normalize(Subtract(target, hip), before) };
-        const float reach{ std::clamp(Distance(hip, target), std::abs(upper - lower) + k_Tiny, (upper + lower) * k_MaxStretch) };
-
-        // The side of the knee goes with the leg. A straight leg bends to its front.
-        const auto across = [](const Vec3& v, const Vec3& axis) -> Vec3 { return Subtract(v, Scale(axis, Dot(v, axis))); };
-        Vec3 side{ across(Subtract(knee, hip), before) };
-        if (Length(side) < k_Tiny) side = Turn(leg.Turns[0], Vec3{ 1.0f, 0.0f, 0.0f });
-        side = Normalize(across(Turn(QuaternionBetween(before, way), side), way));
-
-        const float along{ ((upper * upper) - (lower * lower) + (reach * reach)) / (2.0f * reach) };
-        const float out{ std::sqrt((std::max)((upper * upper) - (along * along), 0.0f)) };
-        const Vec3 newKnee{ Add(hip, Add(Scale(way, along), Scale(side, out))) };
-        const Vec3 newAnkle{ Add(hip, Scale(way, reach)) };
-        leg.Turns[0] = MultiplyQuaternions(QuaternionBetween(Normalize(Subtract(knee, hip)), Normalize(Subtract(newKnee, hip))), leg.Turns[0]);
-        leg.Turns[1] = MultiplyQuaternions(QuaternionBetween(Normalize(Subtract(ankle, knee)), Normalize(Subtract(newAnkle, newKnee))), leg.Turns[1]);
-        leg.Places = { hip, newKnee, newAnkle };
-    }
 }
 
 namespace Animation::Feet::System
@@ -250,7 +204,7 @@ namespace Animation::Feet::System
             result.Stands += stands.size();
             for (std::size_t frame{ 0 }; frame < frames; ++frame)
             {
-                const Vec3 ankle{ path[frame].Places[2] };
+                const Vec3 ankle{ path[frame].Limb.Places[2] };
                 const float floor{ path[frame].Floor };
                 Vec3 target{ ankle };
                 float most{ 0.0f };
@@ -268,12 +222,10 @@ namespace Animation::Feet::System
                 }
                 if (Distance(target, ankle) < k_Tiny) continue;
 
-                const std::array<double, 4> foot{ path[frame].Turns[2] };
-                Reach(path[frame], target);
-                std::vector<BoneTrack>& bones{ result.Clip->Bones };
-                bones[leg.Tracks[0]].Turns.Values[frame] = MultiplyQuaternions(InverseQuaternion(path[frame].Above), path[frame].Turns[0]);
-                bones[leg.Tracks[1]].Turns.Values[frame] = MultiplyQuaternions(InverseQuaternion(path[frame].Turns[0]), path[frame].Turns[1]);
-                bones[leg.Tracks[2]].Turns.Values[frame] = MultiplyQuaternions(InverseQuaternion(path[frame].Turns[1]), foot);
+                const std::array<double, 4> foot{ path[frame].Limb.Turns[2] };
+                ReachLimb(path[frame].Limb, target, k_KneeSide);
+                const std::array<std::array<double, 4>, 3> turns{ LocalTurnsOf(path[frame].Limb, foot) };
+                for (std::size_t joint{ 0 }; joint < turns.size(); ++joint) result.Clip->Bones[leg.Tracks[joint]].Turns.Values[frame] = turns[joint];
             }
         }
         return result;

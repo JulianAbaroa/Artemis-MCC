@@ -550,6 +550,18 @@
     <ClCompile Include="Animator\System\ClipReaderService.ixx">
       <Filter>Animator\System</Filter>
     </ClCompile>
+    <ClCompile Include="Animator\State\PoseEditStore.cpp">
+      <Filter>Animator\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\State\PoseEditStore.ixx">
+      <Filter>Animator\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\PoseSource.cpp">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\PoseSource.ixx">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
     <ClCompile Include="Animator\System\StageCastService.cpp">
       <Filter>Animator\System</Filter>
     </ClCompile>

@@ -16,7 +16,7 @@ export namespace DevTools::Viewer::Animator::System
         ClipFolder() = default;
         ~ClipFolder() = default;
 
-        // Looks at the folder of the Animator and reads the files that changed since the last time. A file that is broken keeps the last clip that could be read,
+        // Looks at the clips and the poses of the folder of the Animator and reads the files that changed since the last time. A file that is broken keeps the last clip that could be read,
         // with the problem. One that is gone is dropped the second time it is not there, for some editors take it away for a moment while they save.
         // return: Everything there is, or nothing when it is the same as the last time.
         auto Read(const std::filesystem::path& folder) -> std::optional<ClipLibrary>;

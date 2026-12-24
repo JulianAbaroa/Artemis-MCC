@@ -24,8 +24,10 @@ namespace
     using Animation::Player::Type::NodePose;
 
     using Common::Math::System::Add;
+    using Common::Math::System::AngleAbout;
     using Common::Math::System::MultiplyQuaternions;
     using Common::Math::System::Normalize;
+    using Common::Math::System::QuaternionAbout;
     using Common::Math::System::RotationOfQuaternion;
     using Common::Math::System::Scale;
     using Common::Math::System::Slerp;
@@ -187,15 +189,6 @@ namespace
         }
         return product;
     }
-
-    // return: The part of a turn about an axis.
-    auto TwistAbout(const std::array<double, 4>& turn, const Vec3& axis) -> std::array<double, 4>
-    {
-        const double along{ (turn[0] * axis.X) + (turn[1] * axis.Y) + (turn[2] * axis.Z) };
-        const double norm{ std::sqrt((along * along) + (turn[3] * turn[3])) };
-        if (norm < k_MinNorm) return k_NoTurn;
-        return { axis.X * along / norm, axis.Y * along / norm, axis.Z * along / norm, turn[3] / norm };
-    }
 }
 
 namespace Animation::Player::System
@@ -290,7 +283,7 @@ namespace Animation::Player::System
             const auto limb{ static_cast<std::size_t>(rig.Parents[source]) };
             const Vec3 axis{ Normalize(Subtract(PositionOf(rig.Rest[source]), PositionOf(rig.Rest[limb]))) };
             std::array<double, 4>& turn{ locals[static_cast<std::size_t>(link.Node)] };
-            turn = MultiplyQuaternions(turn, Slerp(k_NoTurn, TwistAbout(pose.Turns[source], axis), k_TwistShare));
+            turn = MultiplyQuaternions(turn, QuaternionAbout(axis, k_TwistShare * AngleAbout(pose.Turns[source], axis)));
         }
 
         // What takes each node from its rest to the pose, both in model space: a turn about the origin and then a move. At rest it is nothing, exactly.

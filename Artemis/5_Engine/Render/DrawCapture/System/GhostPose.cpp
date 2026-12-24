@@ -25,6 +25,7 @@ namespace
     using Common::Math::System::Length;
     using Common::Math::System::Normalize;
     using Common::Math::System::Scale;
+    using Common::Math::System::SolveTwoBones;
     using Common::Math::System::Subtract;
     using Engine::Render::DrawCapture::Type::k_NoPoseNode;
     using Engine::Render::DrawCapture::Type::k_PoseRoleCount;
@@ -674,19 +675,13 @@ namespace Engine::Render::DrawCapture::System
                 SetBranch(nodes, parents, armRest.Clavicle, wanted(armRest.Clavicle, turn));
             }
 
-            // Two bone inverse kinematics: the elbow on the circle where both bones meet, on the side of the pole.
+            // The elbow on the circle where both bones meet, on the side of the pole.
             const float upperLength{ Length(armRest.Upper) * scale };
             const float foreLength{ Length(armRest.Fore) * scale };
             const Vec3 shoulder{ PositionOf(nodes[static_cast<std::size_t>(upper)]) };
             const Vec3 wrist{ MovePoint(chestFrame, armGoal.Wrist) };
             const Vec3 pole{ Normalize(world(armGoal.Pole), chestLeft) };
-            const Vec3 direction{ Normalize(Subtract(wrist, shoulder), pole) };
-            const float shortest{ std::abs(upperLength - foreLength) + k_PoseEpsilon };
-            const float distance{ std::clamp(Length(Subtract(wrist, shoulder)), shortest, (std::max)((upperLength + foreLength) * k_MaxReach, shortest + k_PoseEpsilon)) };
-            const float along{ ((upperLength * upperLength) - (foreLength * foreLength) + (distance * distance)) / (2.0f * distance) };
-            const float out{ std::sqrt((std::max)((upperLength * upperLength) - (along * along), 0.0f)) };
-            const Vec3 bend{ Normalize(Subtract(pole, Scale(direction, Dot(pole, direction))), chestLeft) };
-            const Vec3 elbow{ Add(Add(shoulder, Scale(direction, along)), Scale(bend, out)) };
+            const Vec3 elbow{ SolveTwoBones(shoulder, wrist, pole, upperLength, foreLength, k_MaxReach, chestLeft).Middle };
 
             // The upper arm and the forearm keep the elbow bending about its own hinge: each bone gets the frame of its direction and the hinge.
             const Vec3 restHinge{ world(armRest.Hinge) };

@@ -7,6 +7,7 @@ namespace
 {
     using Common::Math::Type::Pose;
     using Common::Math::Type::RenderPose;
+    using Common::Math::Type::TwoBones;
     using Common::Math::Type::Vec3;
     using Common::Math::Type::Vec4;
 }
@@ -65,6 +66,17 @@ export namespace Common::Math::System
     // Returns the smallest turn that takes the direction of a to the direction of b. Opposite directions turn about an axis across them, and a vector
     // with no length gives the identity.
     auto QuaternionBetween(const Vec3& a, const Vec3& b) -> std::array<double, 4>;
+
+    // Returns the angle in radians, from minus pi to pi, of the part of a unit quaternion that turns about an axis of length 1 (its twist).
+    auto AngleAbout(const std::array<double, 4>& quaternion, const Vec3& axis) -> double;
+
+    // Returns where two bones put the joints after a root so the end gets to a target, or as near as they reach (two bone inverse kinematics).
+    // param pole: The side the middle joint goes to. Only the part of it across the way to the target counts.
+    // param upper, lower: The lengths of the bones. They never change.
+    // param maxStretch: The most of both lengths the end is taken away, under 1 so the middle joint always has a side.
+    // param fallback: The side when the pole has none, across the way to the target.
+    auto SolveTwoBones(const Vec3& root, const Vec3& target, const Vec3& pole, float upper, float lower, float maxStretch,
+        const Vec3& fallback = Vec3{ 0.0f, 0.0f, 1.0f }) -> TwoBones;
 
     // Returns the distance between two points.
     auto Distance(const Vec3& a, const Vec3& b) -> float;

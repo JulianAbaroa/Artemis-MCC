@@ -308,6 +308,12 @@
     <ClCompile Include="Director\System\DirectorUIService.ixx">
       <Filter>Director\System</Filter>
     </ClCompile>
+    <ClCompile Include="Animator\System\PoseEditorUIService.cpp">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\PoseEditorUIService.ixx">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
     <ClCompile Include="Animator\System\AnimatorUIService.cpp">
       <Filter>Animator\System</Filter>
     </ClCompile>

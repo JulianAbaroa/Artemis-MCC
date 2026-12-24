@@ -8,10 +8,14 @@ namespace
     using Common::Math::Type::Pose;
     using Common::Math::Type::PoseSource;
     using Common::Math::Type::RenderPose;
+    using Common::Math::Type::TwoBones;
     using Common::Math::Type::Vec3;
     using Common::Math::Type::Vec4;
 
     using Common::Math::Type::k_WorldUp;
+
+    // Added to the shortest reach of two bones, so the end is never on the root.
+    constexpr float k_ShortestReach{ 1.0e-5f };
 
     constexpr Vec3 k_WorldX{ 1.0f, 0.0f, 0.0f };
     constexpr float k_ParallelEpsilon{ 1e-4f };
@@ -219,6 +223,31 @@ namespace Common::Math::System
 
         const Vec3 across{ Cross(a, k_WorldUp) };
         return QuaternionAbout(Dot(across, across) > k_ParallelEpsilon * Dot(a, a) ? across : Cross(a, k_WorldX), angle);
+    }
+
+    auto AngleAbout(const std::array<double, 4>& quaternion, const Vec3& axis) -> double
+    {
+        const double along{ (quaternion[0] * axis.X) + (quaternion[1] * axis.Y) + (quaternion[2] * axis.Z) };
+        // note: A quaternion and its opposite are the same turn, so the one with a positive last part gives the short way around.
+        return quaternion[3] < 0.0 ? 2.0 * std::atan2(-along, -quaternion[3]) : 2.0 * std::atan2(along, quaternion[3]);
+    }
+
+    auto SolveTwoBones(const Vec3& root, const Vec3& target, const Vec3& pole, float upper, float lower, float maxStretch, const Vec3& fallback) -> TwoBones
+    {
+        const Vec3 way{ Normalize(Subtract(target, root), Normalize(pole)) };
+        const float shortest{ std::abs(upper - lower) + k_ShortestReach };
+        const float distance{ std::clamp(Distance(target, root), shortest, (std::max)((upper + lower) * maxStretch, shortest + k_ShortestReach)) };
+        const float along{ ((upper * upper) - (lower * lower) + (distance * distance)) / (2.0f * distance) };
+        const float out{ std::sqrt((std::max)((upper * upper) - (along * along), 0.0f)) };
+
+        // note: A side along the way would change the length of the bones, so the first one with a part across it is taken.
+        Vec3 side{};
+        for (const Vec3& asked : { pole, fallback, k_WorldUp, k_WorldX })
+        {
+            side = Normalize(Subtract(asked, Scale(way, Dot(asked, way))), Vec3{});
+            if (Length(side) > 0.0f) break;
+        }
+        return TwoBones{ .Middle = Add(Add(root, Scale(way, along)), Scale(side, out)), .End = Add(root, Scale(way, distance)) };
     }
 
     auto Dot(const Vec3& a, const Vec3& b) -> float

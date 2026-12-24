@@ -1,5 +1,7 @@
 export module DevTools.Workbench.Animator.System;
 
+export import :PoseEditor;
+
 import Engine.Base.Memory.System;
 import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.State;
@@ -30,10 +32,11 @@ export namespace DevTools::Workbench::Animator::System
         using ClipLibrary = DevTools::Viewer::Animator::Type::ClipLibrary;
         using ClipStore = DevTools::Viewer::Animator::State::ClipStore;
         using AnimatorStore = DevTools::Viewer::Animator::State::AnimatorStore;
+        using PoseEditStore = DevTools::Viewer::Animator::State::PoseEditStore;
 
     public:
         AnimatorUIService(GhostLookStore& lookStore, const TickStore& tickStore, AnimatorStore& animatorStore, ActorFrameStore& actorStore,
-            const ClipStore& clipStore, GameCameraService& gameCameraService);
+            const ClipStore& clipStore, PoseEditStore& poseEditStore, GameCameraService& gameCameraService);
         ~AnimatorUIService() = default;
 
         AnimatorUIService(const AnimatorUIService&) = delete;
@@ -49,6 +52,7 @@ export namespace DevTools::Workbench::Animator::System
         ActorFrameStore& m_ActorStore;
         const ClipStore& m_ClipStore;
         GameCameraService& m_GameCameraService;
+        PoseEditorUIService m_PoseEditorUIService;
 
         std::array<char, k_MaxLookNameBytes + 1> m_LookName{};
 

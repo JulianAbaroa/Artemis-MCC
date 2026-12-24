@@ -210,6 +210,10 @@
     <ClCompile Include="Animator\System\ClipPlayerService.ixx" />
     <ClCompile Include="Animator\System\ClipReaderService.cpp" />
     <ClCompile Include="Animator\System\ClipReaderService.ixx" />
+    <ClCompile Include="Animator\State\PoseEditStore.cpp" />
+    <ClCompile Include="Animator\State\PoseEditStore.ixx" />
+    <ClCompile Include="Animator\System\PoseSource.cpp" />
+    <ClCompile Include="Animator\System\PoseSource.ixx" />
     <ClCompile Include="Animator\System\StageCastService.cpp" />
     <ClCompile Include="Animator\System\StageCastService.ixx" />
     <ClCompile Include="Wall\System\WallCastService.cpp" />

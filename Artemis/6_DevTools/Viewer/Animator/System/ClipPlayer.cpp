@@ -14,6 +14,7 @@ import std;
 namespace
 {
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Animation::Skeleton::Type::Rig;
     using Animation::Skeleton::Type::SkeletonDefinition;
     using Animation::Clip::Type::AnimationClip;
     using Animation::Player::Type::BodyPart;
@@ -37,8 +38,8 @@ namespace
     auto Sample(ClipRig& rig, const std::shared_ptr<const AnimationClip>& clip, double seconds) -> NodePose
     {
         auto bound{ std::ranges::find(rig.Bound, clip, &BoundClip::Clip) };
-        if (bound == rig.Bound.end()) bound = rig.Bound.insert(rig.Bound.end(), BoundClip{ .Clip = clip, .Binding = BindClip(*clip, rig.Body) });
-        return SampleClip(*clip, bound->Binding, rig.Body, ClipTime(*clip, seconds, 1.0));
+        if (bound == rig.Bound.end()) bound = rig.Bound.insert(rig.Bound.end(), BoundClip{ .Clip = clip, .Binding = BindClip(*clip, *rig.Body) });
+        return SampleClip(*clip, bound->Binding, *rig.Body, ClipTime(*clip, seconds, 1.0));
     }
 
     // return: How far something that takes some seconds is, from 0 to 1, slow at both ends. Something that takes none is done from its start.
@@ -62,8 +63,8 @@ namespace DevTools::Viewer::Animator::System
     auto MakeClipRig(const SkeletonDefinition& definition, std::span<const std::string> names, std::span<const std::int16_t> parents,
         std::span<const BoneMatrix> rest) -> ClipRig
     {
-        ClipRig rig{ .Body = BindSkeleton(definition, names, parents, rest) };
-        if (rig.Body.IsValid) rig.WaistUp = MakeMask(rig.Body, BodyPart::WaistUp);
+        ClipRig rig{ .Body = std::make_shared<const Rig>(BindSkeleton(definition, names, parents, rest)) };
+        if (rig.Body->IsValid) rig.WaistUp = MakeMask(*rig.Body, BodyPart::WaistUp);
         return rig;
     }
 
@@ -93,7 +94,7 @@ namespace DevTools::Viewer::Animator::System
             player.Blend = blend;
         }
         // note: The look of the actor can change to another model in the middle of a gesture.
-        if (player.From && player.From->Turns.size() != rig.Body.Names.size()) player.From.reset();
+        if (player.From && player.From->Turns.size() != rig.Body->Names.size()) player.From.reset();
 
         // note: A gesture shorter than its way in is only over when the pose it started from is gone.
         const double length{ player.Gesture ? player.Gesture->Duration : 0.0 };
@@ -109,8 +110,8 @@ namespace DevTools::Viewer::Animator::System
             const float in{ Ease(player.GestureSeconds, player.Blend.EnterSeconds) };
             const float out{ Ease(length - player.GestureSeconds, player.Blend.ExitSeconds) };
             const std::span<const float> mask{ player.Blend.IsWaistUp ? std::span<const float>{ rig.WaistUp } : std::span<const float>{} };
-            pose = BlendPoses(rig.Body, pose, Sample(rig, player.Gesture, player.GestureSeconds), player.From ? out : (std::min)(in, out), mask);
-            if (player.From) pose = BlendPoses(rig.Body, *player.From, pose, in, {});
+            pose = BlendPoses(*rig.Body, pose, Sample(rig, player.Gesture, player.GestureSeconds), player.From ? out : (std::min)(in, out), mask);
+            if (player.From) pose = BlendPoses(*rig.Body, *player.From, pose, in, {});
             if (in >= 1.0f) player.From.reset();
         }
 

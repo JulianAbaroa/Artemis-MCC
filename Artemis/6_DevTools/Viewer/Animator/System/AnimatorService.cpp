@@ -10,6 +10,7 @@ import std;
 namespace
 {
     using Engine::Render::DrawCapture::Type::ActorFrame;
+    using Engine::Render::DrawCapture::Type::ActorMotion;
     using Engine::Render::DrawCapture::Type::ActorPlacement;
     using DevTools::Viewer::Animator::Type::Actor;
     using DevTools::Viewer::Animator::Type::Scene;
@@ -55,11 +56,18 @@ namespace DevTools::Viewer::Animator::System
         // note: The revision is read before the scene, so a change between the two is published again and never lost.
         const std::uint64_t revision{ m_Store.GetRevision() };
         std::vector<std::uint32_t> definitions{ m_Store.GetDefinitions() };
+        std::uint32_t edited{ m_EditStore.GetActor() };
+        if (edited != 0 && !std::ranges::contains(m_Store.CopyScene().Actors, edited, &Actor::Id))
+        {
+            // note: The actor was deleted or another scene was loaded, so no panel can stop its edit.
+            m_EditStore.End();
+            edited = 0;
+        }
         const Scene scene{ m_Store.IsOnStage() ? m_Store.CopyScene() : Scene{} };
 
         std::vector<std::uint32_t> looks{};
         for (const Actor& actor : scene.Actors) looks.push_back(m_LookStore.FindId(actor.Look));
-        if (revision == m_PublishedRevision && definitions == m_PublishedDefinitions && looks == m_PublishedLooks) return;
+        if (revision == m_PublishedRevision && definitions == m_PublishedDefinitions && looks == m_PublishedLooks && edited == m_PublishedEdit) return;
 
         ActorFrame frame{ .Definitions = definitions, .Blend = m_Store.GetBlend() };
         for (std::size_t index{ 0 }; index < scene.Actors.size(); ++index)
@@ -67,14 +75,16 @@ namespace DevTools::Viewer::Animator::System
             const Actor& actor{ scene.Actors[index] };
             if (!actor.IsVisible) continue;
 
+            // note: The player of the clips also holds the pose that is edited, whatever moves the actor.
             frame.Actors.push_back(ActorPlacement{ .Id = actor.Id, .Position = actor.Position, .YawDegrees = actor.YawDegrees, .Team = actor.Team, .Look = looks[index],
-                .Motion = actor.Motion, .Pose = actor.Pose, .Clip = actor.Clip, .ClipSpeed = actor.ClipSpeed, .Gesture = actor.Gesture });
+                .Motion = actor.Id == edited ? ActorMotion::Clip : actor.Motion, .Pose = actor.Pose, .Clip = actor.Clip, .ClipSpeed = actor.ClipSpeed, .Gesture = actor.Gesture });
         }
 
         m_ActorStore.Publish(std::move(frame));
         m_PublishedRevision = revision;
         m_PublishedDefinitions = std::move(definitions);
         m_PublishedLooks = std::move(looks);
+        m_PublishedEdit = edited;
     }
 
     auto AnimatorService::SaveScene(const std::string& name) -> std::string

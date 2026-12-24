@@ -34,6 +34,7 @@ namespace
     using Animation::Clip::Type::TrackCurve;
     using Animation::Player::Type::NodePose;
     using DevTools::Viewer::Animator::State::ClipStore;
+    using DevTools::Viewer::Animator::State::PoseEditStore;
     using DevTools::Viewer::Animator::System::ClipFolder;
     using DevTools::Viewer::Animator::System::ClipPlayerService;
     using DevTools::Viewer::Animator::Type::ActorPlayer;
@@ -125,13 +126,13 @@ namespace
         // return: How far a node of the actor is from a turn.
         auto Off(std::string_view name, const std::array<double, 4>& turn) const -> double
         {
-            const auto node{ std::ranges::find(m_Rig.Body.Names, name) - m_Rig.Body.Names.begin() };
+            const auto node{ std::ranges::find(m_Rig.Body->Names, name) - m_Rig.Body->Names.begin() };
             return Stage::Between(m_Pose.Turns[static_cast<std::size_t>(node)], turn);
         }
 
         auto BaseOf(std::string_view name) const -> std::array<double, 4>
         {
-            const auto node{ std::ranges::find(m_Rig.Body.Names, name) - m_Rig.Body.Names.begin() };
+            const auto node{ std::ranges::find(m_Rig.Body->Names, name) - m_Rig.Body->Names.begin() };
             return m_Base.Turns[static_cast<std::size_t>(node)];
         }
 
@@ -204,7 +205,7 @@ namespace
 TEST(AnimatorClipTests, AGestureComesInRunsAndGoesBackToTheClip)
 {
     Stage stage{};
-    ASSERT_TRUE(stage.m_Rig.Body.IsValid) << stage.m_Rig.Body.Reason;
+    ASSERT_TRUE(stage.m_Rig.Body->IsValid) << stage.m_Rig.Body->Reason;
     stage.Run(0.5);
     EXPECT_EQ(stage.Far(stage.m_Pose, stage.m_Base), 0.0);
 
@@ -308,7 +309,7 @@ TEST(AnimatorClipTests, APoseOfAnotherModelIsNotBlended)
     stage.m_Players.front().From->Turns.pop_back();
     stage.m_Pose = NodePose{};
     stage.Step();
-    EXPECT_EQ(stage.m_Pose.Turns.size(), stage.m_Rig.Body.Names.size());
+    EXPECT_EQ(stage.m_Pose.Turns.size(), stage.m_Rig.Body->Names.size());
 }
 
 TEST(AnimatorClipTests, TheSpeedMovesTheClipAndAChangeOfItDoesNotJump)
@@ -416,7 +417,8 @@ TEST(AnimatorClipTests, ThePlayerSaysWhyAModelCannotPlay)
     CollectingSink sink{};
     Log log{ sink };
     ClipStore store{};
-    ClipPlayerService service{ log, store };
+    PoseEditStore edits{};
+    ClipPlayerService service{ log, store, edits };
 
     const Rig small{ SmallRig() };
     std::vector<std::uint32_t> ids(small.Names.size());

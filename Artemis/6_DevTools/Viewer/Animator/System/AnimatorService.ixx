@@ -19,10 +19,12 @@ export namespace DevTools::Viewer::Animator::System
         using ActorFrameStore = Engine::Render::DrawCapture::State::ActorFrameStore;
         using GhostLookStore = Engine::Render::DrawCapture::State::GhostLookStore;
         using AnimatorStore = DevTools::Viewer::Animator::State::AnimatorStore;
+        using PoseEditStore = DevTools::Viewer::Animator::State::PoseEditStore;
 
     public:
-        AnimatorService(Log& log, const SettingsStore& settingsStore, AnimatorStore& store, const GhostLookStore& lookStore, ActorFrameStore& actorStore) :
-            m_Log(log), m_SettingsStore(settingsStore), m_Store(store), m_LookStore(lookStore), m_ActorStore(actorStore) {}
+        AnimatorService(Log& log, const SettingsStore& settingsStore, AnimatorStore& store, PoseEditStore& editStore, const GhostLookStore& lookStore,
+            ActorFrameStore& actorStore) :
+            m_Log(log), m_SettingsStore(settingsStore), m_Store(store), m_EditStore(editStore), m_LookStore(lookStore), m_ActorStore(actorStore) {}
         ~AnimatorService() = default;
 
         AnimatorService(const AnimatorService&) = delete;
@@ -35,6 +37,7 @@ export namespace DevTools::Viewer::Animator::System
         Log& m_Log;
         const SettingsStore& m_SettingsStore;
         AnimatorStore& m_Store;
+        PoseEditStore& m_EditStore;
         const GhostLookStore& m_LookStore;
         ActorFrameStore& m_ActorStore;
 
@@ -42,6 +45,7 @@ export namespace DevTools::Viewer::Animator::System
         std::uint64_t m_PublishedRevision{ 0 };
         std::vector<std::uint32_t> m_PublishedDefinitions{};
         std::vector<std::uint32_t> m_PublishedLooks{};
+        std::uint32_t m_PublishedEdit{ 0 };
 
         auto PublishActors() -> void;
 

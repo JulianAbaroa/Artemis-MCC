@@ -155,6 +155,10 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\ClipStore.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\ClipStore.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\DevTools.Viewer.Animator.State.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PoseEditStore.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PoseEditStore.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\PoseSource.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\PoseSource.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipFolder.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipFolder.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipPlayer.ixx" />
@@ -226,6 +230,7 @@
     <ClCompile Include="Animation\RetargetTests.cpp" />
     <ClCompile Include="Animation\ClipTool.cpp" />
     <ClCompile Include="Animation\ClipLibraryTests.cpp" />
+    <ClCompile Include="Animation\EditTests.cpp" />
     <ClCompile Include="Animation\FeetTests.cpp" />
     <ClCompile Include="Animation\PlayerTests.cpp" />
     <ClCompile Include="Bridge\TransportTests.cpp" />
@@ -331,6 +336,7 @@
     <ClCompile Include="Engine\GhostPoseTests.cpp" />
     <ClCompile Include="Engine\GhostLookTests.cpp" />
     <ClCompile Include="Viewer\AnimatorClipTests.cpp" />
+    <ClCompile Include="Viewer\PoseEditTests.cpp" />
     <ClCompile Include="Viewer\AnimatorTests.cpp" />
     <ClCompile Include="Engine\GhostVertexDumpTests.cpp" />
     <ClCompile Include="Viewer\TheaterLibraryTests.cpp" />

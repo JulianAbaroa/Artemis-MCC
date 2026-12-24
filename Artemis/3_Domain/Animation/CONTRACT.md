@@ -8,6 +8,8 @@ Group `3_Domain` - pure static library - animation clips for the actors of the A
 - Bvh: the `.bvh` files other tools write, read whole with the line of every mistake.
 - Retarget: the clip that moves the model as a `.bvh` moves its performer, by the humanoid slots both have.
 - Feet: holds the standing feet of an imported clip in their place, bending the legs.
+- Limb: the two bone inverse kinematics of an arm or a leg in a pose, for Feet and for Edit.
+- Edit: what the editor of poses of the Animator does to a pose.
 - Player: the time of a clip (loop, speed), its pose at a time, the blend of two poses with a mask per node, and the node matrices in world space.
 
 The turn of a bone is relative to its parent and to its rest pose, and it is written in the axes of the model at rest (x forward, y left, z up), not in the axes
@@ -33,6 +35,9 @@ Other projects may import only these modules; everything else in the project is 
 | `Animation.Clip.System` | `ParseClip`, `FormatClip`, `TurnOfDegrees`. |
 | `Animation.Player.Type` | `ClipBinding` (the nodes of the tracks in a rig), `NodePose` (the turn of each node and the offset of the hips), `BodyPart`. |
 | `Animation.Player.System` | `BindClip` (once per clip and model), then per frame `ClipTime`, `SampleClip`, `BlendPoses` with `MakeMask` (whole body or waist up) and `ComposePose`. `MakeRestPose` is the rest. |
+| `Animation.Limb.Type`, `Animation.Limb.System` | A pose in the space of the model (`MeasurePose`) and one limb of it (`FindLimb`, `LimbOf`, `LimbFrame`): `ReachLimb` takes its end to a place, `SwingLimb` turns the elbow or the knee with both ends still, and `LocalTurnsOf` gives the turns of a `NodePose` back. |
+| `Animation.Edit.Type` | `EditBone` and `k_EditBones` (the bones the editor offers, no twist nor armor), `BoneAxes`, `BoneAngles`. |
+| `Animation.Edit.System` | `AxesOf`, `AnglesOf`, `TurnOf`: the turn of a bone as forward, sideways and twist, which read back the same and never jump under half a turn. `MakePoseClip`: a pose as a loop with one key per bone, which any player of clips can hold. `PoseHistory`: undo and redo. |
 | `Animation.Bvh.Type` | `BvhMotion` (joints, channels in any order, frames), `BvhPose` (places and turns of the joints in a frame). |
 | `Animation.Bvh.System` | `ParseBvh`, `OffsetPose` (the pose of the offsets, usually a T pose), `FramePose`. |
 | `Animation.Retarget.Type` | `NameConvention`, `RetargetOptions` (name, loop, up axis, rest frame, part of the file), `RetargetResult` with what was not mapped. |
@@ -60,6 +65,6 @@ other tracks play. `ComposePose` gives false and writes nothing when the rig is 
 - Test `.bvh` files are written by the tests: no animation of others is in the repo.
 
 ## Tests
-`AnimationSkeletonTests`, `AnimationClipTests`, `AnimationPlayerTests`, `AnimationBvhTests`, `AnimationRetargetTests` and `AnimationFeetTests` in
+`AnimationSkeletonTests`, `AnimationClipTests`, `AnimationPlayerTests`, `AnimationBvhTests`, `AnimationRetargetTests`, `AnimationFeetTests` and `AnimationEditTests` in
 `Artemis.Tests`, on a small body made by hand and on the 82 nodes of the spartan, whose rest pose comes from `forge_halo.map` (skipped without it).
 `AnimationClipLibraryTests` plays every clip of `Data/Animations`. `Tools/clip.py` draws clips and imports `.bvh` files with `DISABLED_ClipTool` of the same exe.

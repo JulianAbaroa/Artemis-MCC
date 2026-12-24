@@ -1,12 +1,15 @@
 module DevTools.Viewer.Animator.System;
 import :ClipReader;
 import :ClipFolder;
+import :PoseSource;
 
+import Animation.Clip.Type;
 import DevTools.Viewer.Animator.Type;
 import std;
 
 namespace
 {
+    using Animation::Clip::Type::AnimationClip;
     using DevTools::Viewer::Animator::Type::ClipFile;
     using DevTools::Viewer::Animator::Type::ClipLibrary;
 
@@ -34,6 +37,7 @@ namespace DevTools::Viewer::Animator::System
         {
             try
             {
+                this->SaveAsked();
                 if (m_Store.IsOnStage()) this->ReadFolder();
             }
             catch (...)
@@ -44,6 +48,18 @@ namespace DevTools::Viewer::Animator::System
             std::unique_lock<std::mutex> lock{ m_Mutex };
             m_Wake.wait_for(lock, stop, k_ClipReadPause, [&stop]() { return stop.stop_requested(); });
         }
+    }
+
+    auto ClipReaderService::SaveAsked() -> void
+    {
+        const std::optional<AnimationClip> pose{ m_EditStore.TakeSaveRequest() };
+        if (!pose) return;
+
+        const std::string storage{ m_SettingsStore.GetAppDataDirectory() };
+        const std::string problem{ storage.empty() ? "there is no Artemis folder in LOCALAPPDATA" : SavePose(std::filesystem::path{ storage } / k_AnimatorFolder, *pose) };
+        m_EditStore.SetNote(problem.empty() ? std::format("pose '{}' saved", pose->Name) : std::format("not saved, {}", problem));
+        if (problem.empty()) m_Log.Message("[ClipReaderService] INFO: The pose '{}' is saved.", pose->Name);
+        else m_Log.Message("[ClipReaderService] ERROR: The pose '{}' is not saved: {}.", pose->Name, problem);
     }
 
     auto ClipReaderService::ReadFolder() -> void

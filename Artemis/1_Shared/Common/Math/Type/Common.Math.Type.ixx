@@ -97,6 +97,13 @@ export namespace Common::Math::Type
         Extrapolated = 2,
     };
 
+    // The two joints that a pair of bones put past the one they hang from: the elbow and the wrist, or the knee and the ankle.
+    struct TwoBones
+    {
+        Vec3 Middle{};
+        Vec3 End{};
+    };
+
     // The pose an object is drawn with and how it was found.
     struct RenderPose
     {

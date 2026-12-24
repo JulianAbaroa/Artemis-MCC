@@ -2,6 +2,7 @@ export module DevTools.Viewer.Animator.Type;
 
 import Common.Math.Type;
 import Engine.Render.DrawCapture.Type;
+import Blam.Layout.Object.Type;
 import Animation.Skeleton.Type;
 import Animation.Clip.Type;
 import Animation.Player.Type;
@@ -48,6 +49,9 @@ export namespace DevTools::Viewer::Animator::Type
     // folder is looked at.
     inline constexpr std::string_view k_AnimatorFolder{ "Animator" };
     inline constexpr std::string_view k_ClipFolder{ "Clips" };
+    // The poses of the editor (AN.5a), read with the clips and named after their folder, so one never takes the name of a clip.
+    inline constexpr std::string_view k_PoseFolder{ "Poses" };
+    inline constexpr std::size_t k_MaxPoseName{ 64 };
     inline constexpr std::string_view k_ClipExtension{ ".gclip" };
     inline constexpr std::string_view k_SkeletonFolder{ "Skeletons" };
     inline constexpr std::string_view k_SkeletonName{ "spartan_reach" };
@@ -129,12 +133,27 @@ export namespace DevTools::Viewer::Animator::Type
         Animation::Player::Type::ClipBinding Binding{};
     };
 
-    // A render model joined to the skeleton, with the mask from the waist up and the clips already bound to it.
+    // A render model joined to the skeleton (Body, never null), with the mask from the waist up and the clips already bound to it.
     struct ClipRig
     {
-        Animation::Skeleton::Type::Rig Body{};
+        std::shared_ptr<const Animation::Skeleton::Type::Rig> Body{ std::make_shared<const Animation::Skeleton::Type::Rig>() };
         std::vector<float> WaistUp{};
         std::vector<BoundClip> Bound{};
+    };
+
+    // The pose that is edited (AN.5a). Pose is empty until the actor was drawn once and gave the one it had. Serial is another number for each edit.
+    struct PoseEdit
+    {
+        std::uint32_t Actor{ 0 };
+        std::uint64_t Serial{ 0 };
+        std::optional<Animation::Player::Type::NodePose> Pose{};
+    };
+
+    // The model of the actor that is edited, null before it was drawn, and what takes it to the world.
+    struct EditedModel
+    {
+        std::shared_ptr<const Animation::Skeleton::Type::Rig> Body{};
+        Blam::Layout::Object::Type::BoneMatrix::BoneMatrix Root{};
     };
 
     // Where an actor is in its clip and in its gesture, from one frame to the next.

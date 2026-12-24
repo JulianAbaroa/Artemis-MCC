@@ -25,6 +25,7 @@ namespace
     using DevTools::Viewer::Animator::Type::k_ClipFolder;
     using DevTools::Viewer::Animator::Type::k_MaxClipBytes;
     using DevTools::Viewer::Animator::Type::k_MaxClips;
+    using DevTools::Viewer::Animator::Type::k_PoseFolder;
     using DevTools::Viewer::Animator::Type::k_SkeletonFolder;
     using DevTools::Viewer::Animator::Type::k_SkeletonName;
 
@@ -54,20 +55,26 @@ namespace DevTools::Viewer::Animator::System
         isChanged |= this->ReadSkeleton(folder / k_SkeletonFolder / std::format("{}.json", k_SkeletonName));
 
         std::set<std::string, std::less<>> present{};
-        std::error_code error{};
-        const std::filesystem::path clips{ folder / k_ClipFolder };
-        for (std::filesystem::directory_iterator entry{ clips, error }; !error && entry != std::filesystem::directory_iterator{} && present.size() < k_MaxClips;
-            entry.increment(error))
+        bool isWhole{ true };
+        const auto readFolder = [&](std::string_view name, std::string_view prefix)
         {
-            if (entry->path().extension() != k_ClipExtension) continue;
+            std::error_code error{};
+            for (std::filesystem::directory_iterator entry{ folder / name, error }; !error && entry != std::filesystem::directory_iterator{} && present.size() < k_MaxClips;
+                entry.increment(error))
+            {
+                if (entry->path().extension() != k_ClipExtension) continue;
 
-            const std::string name{ PathText(entry->path().stem()) };
-            present.insert(name);
-            isChanged |= this->ReadClip(name, entry->path());
-        }
+                const std::string clip{ std::format("{}{}", prefix, PathText(entry->path().stem())) };
+                present.insert(clip);
+                isChanged |= this->ReadClip(clip, entry->path());
+            }
+            isWhole &= !error || error == std::errc::no_such_file_or_directory;
+        };
+        readFolder(k_ClipFolder, "");
+        readFolder(k_PoseFolder, std::format("{}\\", k_PoseFolder));
 
         // note: A folder that could not be looked at whole says nothing of the files that are gone.
-        if (!error || error == std::errc::no_such_file_or_directory)
+        if (isWhole)
         {
             for (auto stamp{ m_Stamps.begin() }; stamp != m_Stamps.end();)
             {
