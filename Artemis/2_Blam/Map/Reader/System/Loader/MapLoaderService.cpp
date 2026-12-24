@@ -50,6 +50,12 @@ namespace Blam::Map::Reader::System
                     m_HeaderInfo.FileTableSize);
         }
 
+        if (isValid && !m_StringIdService.Read(file, m_HeaderInfo))
+        {
+            m_StringIdStore.Cleanup();
+            m_Log.Message("[MapLoaderService] WARNING: Failed to read the string ids.");
+        }
+
         if (isValid)
         {
             m_Log.Message("[MapLoaderService] INFO: Map loaded.");
@@ -68,6 +74,7 @@ namespace Blam::Map::Reader::System
 
         m_FileStore.Cleanup();
         m_TagIndexStore.Cleanup();
+        m_StringIdStore.Cleanup();
 
         m_Log.Message("[MapLoaderService] INFO: Cleanup completed.");
     }

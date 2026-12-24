@@ -68,4 +68,9 @@ export namespace Blam::Map::Reader::Type::Constant
     constexpr std::int32_t k_InstanceDefinitionStride{ 324 };
     constexpr std::int32_t k_InstanceDefinitionCollisionOffset{ 8 };
     constexpr std::int32_t k_InstanceDefinitionLargeOffset{ 116 };
+
+    // Bits of a string id (DA-nueva-1, AN.0): the index in the low 19 bits and the namespace right above them. The bits above the
+    // namespace are not read: Reach MCC has 17 namespaces, so 5 bits hold any of them whatever width the engine gives the field.
+    constexpr std::uint32_t k_StringIdIndexBits{ 19 };
+    constexpr std::uint32_t k_StringIdNamespaceMask{ 0x1F };
 }

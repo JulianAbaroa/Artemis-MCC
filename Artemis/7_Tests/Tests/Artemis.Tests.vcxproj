@@ -173,6 +173,7 @@
     <ClCompile Include="Blam\SbspCollisionTests.cpp" />
     <ClCompile Include="Blam\CollisionResultTests.cpp" />
     <ClCompile Include="Blam\MapTests.cpp" />
+    <ClCompile Include="Blam\StringIdTests.cpp" />
     <ClCompile Include="Blam\ObjectKindTests.cpp" />
     <ClCompile Include="Blam\ObjectStoreTests.cpp" />
     <ClCompile Include="Blam\RawObjectTableTests.cpp" />

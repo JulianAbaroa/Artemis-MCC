@@ -61,6 +61,8 @@
     <ClCompile Include="Reader\Blam.Map.Reader.Type.ixx" />
     <ClCompile Include="Reader\State\File\FileStore.cpp" />
     <ClCompile Include="Reader\State\File\FileStore.ixx" />
+    <ClCompile Include="Reader\State\StringId\StringIdStore.cpp" />
+    <ClCompile Include="Reader\State\StringId\StringIdStore.ixx" />
     <ClCompile Include="Reader\State\Tag\TagStore.ixx" />
     <ClCompile Include="Reader\State\TagIndex\TagIndexStore.cpp" />
     <ClCompile Include="Reader\State\TagIndex\TagIndexStore.ixx" />
@@ -87,6 +89,8 @@
     <ClCompile Include="Reader\System\Loader\MapLoaderService.cpp" />
     <ClCompile Include="Reader\System\Loader\MapLoaderService.ixx" />
     <ClCompile Include="Reader\System\Blam.Map.Reader.System.Geometry.ixx" />
+    <ClCompile Include="Reader\System\StringId\StringIdService.cpp" />
+    <ClCompile Include="Reader\System\StringId\StringIdService.ixx" />
     <ClCompile Include="Reader\System\TagGroup\TagGroupService.ixx" />
     <ClCompile Include="Reader\System\TagIndex\TagIndexService.cpp" />
     <ClCompile Include="Reader\System\TagIndex\TagIndexService.ixx" />

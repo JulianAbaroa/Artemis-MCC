@@ -10,6 +10,7 @@ namespace
 
     using Blam::Map::Reader::Type::Offset::Header::k_VirtualBaseAddress;
     using Blam::Map::Reader::Type::Offset::Header::k_FileTableCount;
+    using Blam::Map::Reader::Type::Offset::Header::k_StringTableCount;
 }
 
 namespace Blam::Map::Reader::System
@@ -53,6 +54,38 @@ namespace Blam::Map::Reader::System
         }
 
         if (!readBytes(&headerInfo.FileIndexTableOffset, sizeof(headerInfo.FileIndexTableOffset)))
+        {
+            return std::nullopt;
+        }
+
+        // The string id fields follow each other from k_StringTableCount (DA-nueva-1).
+        file.seekg(k_StringTableCount, std::ios::beg);
+        if (!readBytes(&headerInfo.StringIdCount, sizeof(headerInfo.StringIdCount)))
+        {
+            return std::nullopt;
+        }
+
+        if (!readBytes(&headerInfo.StringIdDataOffset, sizeof(headerInfo.StringIdDataOffset)))
+        {
+            return std::nullopt;
+        }
+
+        if (!readBytes(&headerInfo.StringIdDataSize, sizeof(headerInfo.StringIdDataSize)))
+        {
+            return std::nullopt;
+        }
+
+        if (!readBytes(&headerInfo.StringIdIndexTableOffset, sizeof(headerInfo.StringIdIndexTableOffset)))
+        {
+            return std::nullopt;
+        }
+
+        if (!readBytes(&headerInfo.StringIdNamespaceCount, sizeof(headerInfo.StringIdNamespaceCount)))
+        {
+            return std::nullopt;
+        }
+
+        if (!readBytes(&headerInfo.StringIdNamespaceTableOffset, sizeof(headerInfo.StringIdNamespaceTableOffset)))
         {
             return std::nullopt;
         }

@@ -456,6 +456,9 @@
     <ClCompile Include="Blam\MapTests.cpp">
       <Filter>Blam</Filter>
     </ClCompile>
+    <ClCompile Include="Blam\StringIdTests.cpp">
+      <Filter>Blam</Filter>
+    </ClCompile>
     <ClCompile Include="Blam\ObjectKindTests.cpp">
       <Filter>Blam</Filter>
     </ClCompile>
