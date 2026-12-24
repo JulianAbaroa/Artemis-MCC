@@ -40,6 +40,10 @@ export namespace Engine::Render::DrawCapture::State
         // Forgets the last frame: the next copy gives an empty one.
         auto Clear() -> void;
 
+        // Whether the theater has runs loaded, also while it has no ghost to show (between two loops, or with its ghosts off). The actors of the Animator wait for it.
+        auto SetTheaterLoaded(bool isTheaterLoaded) -> void;
+        auto IsTheaterLoaded() const -> bool;
+
         // The frames waiting to be filled again (for the tests).
         auto CountSpares() const -> std::size_t;
 
@@ -50,5 +54,6 @@ export namespace Engine::Render::DrawCapture::State
         std::shared_ptr<GhostFrameSpares> m_Spares{ std::make_shared<GhostFrameSpares>() };
         std::shared_ptr<const GhostFrame> m_Frame{};
         std::uint64_t m_NextVersion{ 1 };
+        std::atomic<bool> m_IsTheaterLoaded{ false };
     };
 }

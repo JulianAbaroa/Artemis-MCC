@@ -12,6 +12,7 @@ namespace
 {
     using Engine::Render::DrawCapture::Type::DatumSource;
     using Engine::Render::DrawCapture::Type::GhostLook;
+    using Engine::Render::DrawCapture::Type::GhostSource;
     using Engine::Render::DrawCapture::Type::ModeStatus;
     using Engine::Render::DrawCapture::Type::SavedDatum;
     using Engine::Render::DrawCapture::Type::TheaterModel;
@@ -112,12 +113,17 @@ namespace Engine::Render::DrawCapture::System
         return clean.substr(first, clean.find_last_not_of(' ') - first + 1);
     }
 
-    auto LookFileName(std::string_view name) -> std::string
+    auto NamedFile(std::string_view name, std::string_view extension) -> std::string
     {
         std::string file{ name };
         std::ranges::replace_if(file, [](char c) { return !IsPlainCharacter(c); }, '_');
         const std::span<const std::uint8_t> bytes{ reinterpret_cast<const std::uint8_t*>(name.data()), name.size() };
-        return std::format("{}_{:016X}{}", file, Fnv1a64(bytes), k_LookExtension);
+        return std::format("{}_{:016X}{}", file, Fnv1a64(bytes), extension);
+    }
+
+    auto LookFileName(std::string_view name) -> std::string
+    {
+        return NamedFile(name, k_LookExtension);
     }
 
     auto PathText(const std::filesystem::path& path) -> std::string
@@ -190,21 +196,38 @@ namespace Engine::Render::DrawCapture::System
                 BlockOf(second, ObjeOffset::k_Block188Size, ObjeOffset::k_Block188Offset));
     }
 
+    auto ChooseGhostSource(bool isTheaterOn, bool isDrawingTheater, std::size_t actors) -> GhostSource
+    {
+        if (isTheaterOn) return isDrawingTheater ? GhostSource::Theater : GhostSource::None;
+
+        return actors > 0 ? GhostSource::Actors : GhostSource::None;
+    }
+
+    auto IsDatumOfModel(const SavedDatum& datum, const TheaterModel& model) -> bool
+    {
+        return model.Mode.Status == ModeStatus::Ok && datum.ModeTag == model.ModeTag && datum.NodeCount == model.Mode.NodeCount &&
+            datum.MeshCount == model.Mode.MeshCount;
+    }
+
+    auto DefinitionOfDatum(std::span<const std::uint8_t> datum) -> std::uint32_t
+    {
+        std::uint32_t definition{ 0 };
+        if (datum.size() < ObjeOffset::k_TagHandle + sizeof(definition)) return definition;
+
+        std::memcpy(&definition, datum.data() + ObjeOffset::k_TagHandle, sizeof(definition));
+        return definition;
+    }
+
     auto ChooseDatum(const TheaterModel& model, bool hasLook, const GhostLook* look, const SavedDatum* saved) -> DatumSource
     {
-        // A datum of another map can have the same mode tag: the counts of the layout must match too.
-        const auto isOfModel{ [&model](const SavedDatum& datum) {
-            return model.Mode.Status == ModeStatus::Ok && datum.ModeTag == model.ModeTag && datum.NodeCount == model.Mode.NodeCount &&
-                datum.MeshCount == model.Mode.MeshCount; } };
-
-        if (hasLook && look != nullptr && isOfModel(look->Datum)) return DatumSource{ .Datum = &look->Datum.Datum, .Header = &look->Datum.Header };
+        if (hasLook && look != nullptr && IsDatumOfModel(look->Datum, model)) return DatumSource{ .Datum = &look->Datum.Datum, .Header = &look->Datum.Header };
 
         if (model.Template != nullptr && !model.Template->Datum.empty())
         {
             return DatumSource{ .Datum = &model.Template->Datum, .Header = &model.Template->DatumHeader, .IsLookMissing = hasLook };
         }
 
-        if (saved == nullptr || !isOfModel(*saved)) return DatumSource{ .IsLookMissing = hasLook };
+        if (saved == nullptr || !IsDatumOfModel(*saved, model)) return DatumSource{ .IsLookMissing = hasLook };
 
         return DatumSource{ .Datum = &saved->Datum, .Header = &saved->Header, .IsSaved = true, .IsLookMissing = hasLook };
     }

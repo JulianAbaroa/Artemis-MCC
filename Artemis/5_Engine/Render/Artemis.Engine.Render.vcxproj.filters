@@ -207,6 +207,12 @@
     <ClCompile Include="DrawCapture\State\GhostFrameStore.ixx">
       <Filter>DrawCapture\State</Filter>
     </ClCompile>
+    <ClCompile Include="DrawCapture\State\ActorFrameStore.cpp">
+      <Filter>DrawCapture\State</Filter>
+    </ClCompile>
+    <ClCompile Include="DrawCapture\State\ActorFrameStore.ixx">
+      <Filter>DrawCapture\State</Filter>
+    </ClCompile>
     <ClCompile Include="DrawCapture\State\GhostLookStore.cpp">
       <Filter>DrawCapture\State</Filter>
     </ClCompile>

@@ -70,6 +70,16 @@ namespace Engine::Render::DrawCapture::State
         old.reset();
     }
 
+    auto GhostFrameStore::SetTheaterLoaded(bool isTheaterLoaded) -> void
+    {
+        m_IsTheaterLoaded.store(isTheaterLoaded);
+    }
+
+    auto GhostFrameStore::IsTheaterLoaded() const -> bool
+    {
+        return m_IsTheaterLoaded.load();
+    }
+
     auto GhostFrameStore::CountSpares() const -> std::size_t
     {
         const std::lock_guard<std::mutex> lock{ m_Spares->Mutex };

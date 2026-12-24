@@ -48,7 +48,11 @@ namespace
     using Engine::Render::DrawCapture::Type::InstanceTagState;
     using Engine::Render::DrawCapture::Type::GhostLodLimits;
     using Engine::Render::DrawCapture::Type::GhostLodMeshNote;
+    using Engine::Render::DrawCapture::Type::ActorFrame;
+    using Engine::Render::DrawCapture::Type::ActorPlacement;
+    using Engine::Render::DrawCapture::Type::ActorStatus;
     using Engine::Render::DrawCapture::Type::GhostLook;
+    using Engine::Render::DrawCapture::Type::GhostSource;
     using Engine::Render::DrawCapture::Type::GhostLookRequest;
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
@@ -1060,7 +1064,7 @@ namespace Engine::Render::DrawCapture::System
 
         if (m_GhostFrame->Ghosts.empty())
         {
-            m_Status.Note = "No ghosts: load a theater and show its ghosts.";
+            m_Status.Note = "No ghosts: load a theater and show its ghosts, or add actors in the Animator.";
             return;
         }
 
@@ -1155,6 +1159,12 @@ namespace Engine::Render::DrawCapture::System
         m_Templates.clear();
         m_GhostFrame = std::make_shared<const GhostFrame>();
         m_SourceGhostFrame = m_GhostFrame;
+        m_TheaterFrame = m_GhostFrame;
+        m_ActorFrame = std::make_shared<const ActorFrame>();
+        m_ActorGhosts = m_GhostFrame;
+        m_ActorPoses.clear();
+        m_ActorStatus = ActorStatus{};
+        m_BuiltActorVersion = 0;
         m_AppliedPose = GhostPoseOptions{};
         m_PoseNote.clear();
         m_PoseClockStart.reset();
@@ -2621,9 +2631,21 @@ namespace Engine::Render::DrawCapture::System
 
     auto EntryInjectionService::CountGhosts() -> void
     {
-        std::shared_ptr<const GhostFrame> newer{ m_GhostFrameStore.ShareIfNewer(m_SourceGhostFrame->Version) };
-        bool isNewFrame{ newer != nullptr };
-        if (isNewFrame) m_SourceGhostFrame = std::move(newer);
+        // The two sources of ghosts meet here and nowhere else: the theater and the actors of the Animator (AN.1).
+        if (std::shared_ptr<const GhostFrame> newer{ m_GhostFrameStore.ShareIfNewer(m_TheaterFrame->Version) }) m_TheaterFrame = std::move(newer);
+        if (std::shared_ptr<const ActorFrame> newer{ m_ActorStore.ShareIfNewer(m_ActorFrame->Version) }) m_ActorFrame = std::move(newer);
+
+        const bool isTheaterOn{ m_GhostFrameStore.IsTheaterLoaded() || !m_TheaterFrame->Ghosts.empty() };
+        const GhostSource origin{ ChooseGhostSource(isTheaterOn, m_Store.IsDrawingGhosts(), m_ActorFrame->Actors.size()) };
+        const bool isActors{ origin == GhostSource::Actors };
+        if (isActors && m_BuiltActorVersion != m_ActorFrame->Version) this->BuildActorGhosts();
+
+        // note: With the drawing of the theater off its ghosts are hidden, not replaced by the actors.
+        const bool isHidden{ origin == GhostSource::None && !m_TheaterFrame->Ghosts.empty() };
+        if (isHidden && !m_HiddenGhosts) m_HiddenGhosts = std::make_shared<const GhostFrame>();
+        const std::shared_ptr<const GhostFrame>& source{ isActors ? m_ActorGhosts : isHidden ? m_HiddenGhosts : m_TheaterFrame };
+        bool isNewFrame{ source != m_SourceGhostFrame };
+        if (isNewFrame) m_SourceGhostFrame = source;
 
         // POSE.1: a custom pose is written into a copy of the frame, again when the frame or the options change (also while the theater is paused). An animated
         // pose is timed by the clock of the theater (it moves with the frames of the theater), or by the frames of the game when it moves while paused, and
@@ -2631,7 +2653,10 @@ namespace Engine::Render::DrawCapture::System
         const GhostPoseOptions pose{ m_Store.GetGhostPoseOptions() };
         const bool isLoggingSkeleton{ m_Store.TakeSkeletonLogRequest() };
         const bool isPoseChanged{ pose != m_AppliedPose };
-        const bool isPosingByFrames{ IsAnimatedPose(pose.Kind) && pose.IsAnimatingWhilePaused };
+        const std::span<const GhostPoseOptions> poses{ isActors ? std::span<const GhostPoseOptions>{ m_ActorPoses } : std::span<const GhostPoseOptions>{ &pose, 1 } };
+        // note: The actors have no clock of the theater, so they always move with the frames of the game.
+        const bool isPosingByFrames{ std::ranges::any_of(poses, [isActors](const GhostPoseOptions& asked) {
+            return IsAnimatedPose(asked.Kind) && (isActors || asked.IsAnimatingWhilePaused); }) };
         const bool isNewPoseFrame{ isPosingByFrames && m_Frame != m_PosedFrame };
         if (isNewFrame || isPoseChanged || isLoggingSkeleton || isNewPoseFrame)
         {
@@ -2639,19 +2664,41 @@ namespace Engine::Render::DrawCapture::System
             if (!m_PoseClockStart) m_PoseClockStart = now;
             const double seconds{ isPosingByFrames ? std::chrono::duration<double>(now - *m_PoseClockStart).count() : m_SourceGhostFrame->Seconds };
 
-            const bool isPosing{ pose.Kind != PoseKind::None || isLoggingSkeleton };
+            const bool isPosing{ isLoggingSkeleton ||
+                std::ranges::any_of(poses, [](const GhostPoseOptions& asked) { return asked.Kind != PoseKind::None; }) };
             if (!isPosing) m_PoseNote.clear();
-            m_GhostFrame = isPosing ? this->PoseGhosts(*m_SourceGhostFrame, pose, seconds, isLoggingSkeleton) : m_SourceGhostFrame;
+            m_GhostFrame = isPosing ? this->PoseGhosts(*m_SourceGhostFrame, poses, seconds, isLoggingSkeleton) : m_SourceGhostFrame;
             m_AppliedPose = pose;
             m_PosedFrame = m_Frame;
             isNewFrame = isNewFrame || isPoseChanged || isNewPoseFrame;
         }
         m_Status.PoseNote = m_PoseNote;
 
+        m_ActorStatus.IsTheaterOn = isTheaterOn;
+        m_ActorStatus.IsFaulted = isActors && m_IsFakeObjectFaulted;
+        if (isActors && (isNewFrame || m_ActorCheckFrame != m_Frame))
+        {
+            // note: Once per frame of the game, for a template or the saved datums can come after the actors.
+            m_ActorCheckFrame = m_Frame;
+            m_ActorStatus.WithoutDatum = 0;
+            for (const GhostPose& ghost : m_SourceGhostFrame->Ghosts)
+            {
+                const GhostObject& object{ ghost.Objects.front() };
+                std::shared_ptr<const GhostLook> held{};
+                if (this->FindDatum(object.DefinitionTag, object.Look, held).Datum == nullptr) ++m_ActorStatus.WithoutDatum;
+            }
+        }
+        m_ActorStatus.PoseNote = isActors ? m_PoseNote : std::string{};
+        if (!m_ActorFrame->Actors.empty()) m_ActorStore.SetStatus(m_ActorStatus);
+
         if (!isNewFrame && m_BuiltGhostVersion == m_GhostFrame->Version && m_BuiltTemplates == m_Templates.size()) return;
 
         m_BuiltGhostVersion = m_GhostFrame->Version;
         m_BuiltTemplates = m_Templates.size();
+        // note: The panel of the theater decides with these counts when to hide its bot, so the actors are never in them.
+        m_TheaterCounts = TheaterCounts{};
+        if (isActors) return;
+
         m_TheaterCounts = TheaterCounts{ .Ghosts = static_cast<std::uint32_t>(m_GhostFrame->Ghosts.size()) };
 
         for (const GhostPose& ghost : m_GhostFrame->Ghosts)
@@ -2680,15 +2727,53 @@ namespace Engine::Render::DrawCapture::System
         }
     }
 
-    auto EntryInjectionService::PoseGhosts(const GhostFrame& source, const GhostPoseOptions& options, double seconds, bool isLoggingSkeleton)
+    auto EntryInjectionService::BuildActorGhosts() -> void
+    {
+        auto ghosts{ std::make_shared<GhostFrame>() };
+        ghosts->Version = m_ActorFrame->Version;
+        m_ActorPoses.clear();
+        m_ActorStatus = ActorStatus{};
+
+        for (const ActorPlacement& actor : m_ActorFrame->Actors)
+        {
+            const std::shared_ptr<const GhostLook> look{ actor.Look != k_NoLook ? m_LookStore.Find(actor.Look) : nullptr };
+            std::uint32_t definition{ look ? DefinitionOfDatum(look->Datum.Datum) : 0 };
+            const bool isLookOfMap{ definition != 0 && IsDatumOfModel(look->Datum, this->ResolveTheaterModel(definition)) };
+            if (!isLookOfMap) definition = m_ActorFrame->Definition;
+
+            TheaterModel* const model{ definition != 0 ? &this->ResolveTheaterModel(definition) : nullptr };
+            if (model == nullptr || model->Mode.Status != ModeStatus::Ok || model->Mode.Inverses.empty())
+            {
+                ++m_ActorStatus.WithoutModel;
+                continue;
+            }
+
+            if (actor.Look != k_NoLook && (!look || !IsDatumOfModel(look->Datum, *model))) ++m_ActorStatus.WithoutLook;
+            if (model->Rest.size() != model->Mode.Inverses.size()) model->Rest = RestPose(model->Mode.Inverses);
+
+            GhostObject object{ .DefinitionTag = definition, .Nodes = PlaceRest(model->Rest, actor.Position, actor.YawDegrees), .Team = actor.Team,
+                .IsBiped = true, .Look = actor.Look };
+            GhostPose& ghost{ ghosts->Ghosts.emplace_back(GhostPose{ .Team = actor.Team }) };
+            ghost.Objects.push_back(std::move(object));
+            m_ActorPoses.push_back(actor.Pose);
+            ++m_ActorStatus.Placed;
+        }
+
+        m_ActorGhosts = std::move(ghosts);
+        m_BuiltActorVersion = m_ActorFrame->Version;
+    }
+
+    auto EntryInjectionService::PoseGhosts(const GhostFrame& source, std::span<const GhostPoseOptions> poses, double seconds, bool isLoggingSkeleton)
         -> std::shared_ptr<const GhostFrame>
     {
         auto posed{ std::make_shared<GhostFrame>(source) };
         std::uint32_t posedBipeds{ 0 };
         std::string problem{};
         bool isSkeletonLogged{ false };
-        for (GhostPose& ghost : posed->Ghosts)
+        for (std::size_t index{ 0 }; index < posed->Ghosts.size() && !poses.empty(); ++index)
         {
+            GhostPose& ghost{ posed->Ghosts[index] };
+            const GhostPoseOptions& options{ poses[(std::min)(index, poses.size() - 1)] };
             const auto biped{ std::ranges::find_if(ghost.Objects, &GhostObject::IsBiped) };
             if (biped == ghost.Objects.end()) continue;
 
@@ -2736,7 +2821,8 @@ namespace Engine::Render::DrawCapture::System
             if (options.IsHidingHeldWeapon) std::erase_if(ghost.Objects, [](const GhostObject& object) { return object.Part == PosePart::EquippedWeapon; });
         }
 
-        if (options.Kind == PoseKind::None) m_PoseNote = isSkeletonLogged ? "skeleton written to the log" : "no biped to log";
+        const bool isAnyPose{ std::ranges::any_of(poses, [](const GhostPoseOptions& asked) { return asked.Kind != PoseKind::None; }) };
+        if (!isAnyPose) m_PoseNote = isSkeletonLogged ? "skeleton written to the log" : "no biped to log";
         else m_PoseNote = std::format("{} bipeds posed{}", posedBipeds, problem.empty() ? std::string{} : std::format(", {}", problem));
         return posed;
     }
@@ -2768,9 +2854,15 @@ namespace Engine::Render::DrawCapture::System
         m_Status.OuterMarkDepth = *m_OuterMarkDepth;
 
         const std::optional<InjectionPass> injectionPass{ EntryInjectionService::ToInjectionPass(pass) };
-        const bool isDrawingGhosts{ m_Store.IsDrawingGhosts() };
-        // Turning the ghosts off forgets the fake tables, so a fault of the engine is tried again the next time.
-        if (!isDrawingGhosts && (!m_FakeHeaderArray.empty() || m_IsFakeObjectFaulted)) this->ResetFakeObject();
+        const bool isTheaterDrawing{ m_Store.IsDrawingGhosts() };
+        const bool isActorDrawing{ m_ActorStore.HasActors() };
+        const bool isDrawingGhosts{ isTheaterDrawing || isActorDrawing };
+        const bool isTurnedOff{ (m_IsTheaterDrawing && !isTheaterDrawing) || (m_IsActorDrawing && !isActorDrawing) };
+        m_IsTheaterDrawing = isTheaterDrawing;
+        m_IsActorDrawing = isActorDrawing;
+        // Turning the ghosts or the actors off forgets the fake tables, so a fault of the engine is tried again the next time.
+        const bool isRetry{ isTurnedOff && m_IsFakeObjectFaulted };
+        if (isRetry || (!isDrawingGhosts && (!m_FakeHeaderArray.empty() || m_IsFakeObjectFaulted))) this->ResetFakeObject();
 
         const bool isWanted{ isDrawingGhosts && injectionPass && EntryInjectionService::IsWorldPass(outer) };
         if (isWanted && !isOuter) ++m_Status.BatchCalls;

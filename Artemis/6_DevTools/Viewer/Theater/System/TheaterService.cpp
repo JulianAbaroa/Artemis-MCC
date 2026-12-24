@@ -605,6 +605,7 @@ namespace DevTools::Viewer::Theater::System
         auto library{ std::make_shared<const TheaterLibrary>(std::move(*loaded)) };
         m_Windows.Begin(library);
         m_Library = std::move(library);
+        m_GhostFrameStore.SetTheaterLoaded(true);
         ++m_Loads;
         m_TheaterStore.PublishRuns(LoadedRuns{ .Load = m_Loads, .Runs = m_Library });
         m_Clock = {};
@@ -622,6 +623,7 @@ namespace DevTools::Viewer::Theater::System
 
     auto TheaterService::Unload() -> void
     {
+        m_GhostFrameStore.SetTheaterLoaded(false);
         m_Instants.clear();
         m_Counts = {};
         m_Windows.End();

@@ -73,6 +73,18 @@
     <Filter Include="Hud">
       <UniqueIdentifier>{59897248-e655-57ae-93b1-f76699e9f50a}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Animator">
+      <UniqueIdentifier>{7f63feff-7785-41d3-9df0-34123f691c90}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Animator\Type">
+      <UniqueIdentifier>{a8faf475-3f7e-49db-833f-6876815055a4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Animator\State">
+      <UniqueIdentifier>{2934d447-54a4-45c2-8f87-4f7a720550ba}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Animator\System">
+      <UniqueIdentifier>{5fad5252-5f4a-479c-b8a8-98b36322e1c9}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Hud\System">
       <UniqueIdentifier>{d4747710-ee29-57ac-90ee-6867d07e0701}</UniqueIdentifier>
     </Filter>
@@ -480,6 +492,36 @@
     </ClCompile>
     <ClCompile Include="Scene\System\SceneService.ixx">
       <Filter>Scene\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\Type\DevTools.Viewer.Animator.Type.ixx">
+      <Filter>Animator\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\State\AnimatorStore.cpp">
+      <Filter>Animator\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\State\AnimatorStore.ixx">
+      <Filter>Animator\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\DevTools.Viewer.Animator.System.ixx">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\AnimatorScenes.cpp">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\AnimatorScenes.ixx">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\AnimatorService.cpp">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\AnimatorService.ixx">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\StageCastService.cpp">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\StageCastService.ixx">
+      <Filter>Animator\System</Filter>
     </ClCompile>
     <ClCompile Include="Wall\System\WallCastService.cpp">
       <Filter>Wall\System</Filter>

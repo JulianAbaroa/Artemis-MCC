@@ -1,5 +1,6 @@
 export module Engine.Render.DrawCapture.System:GhostPose;
 
+import Common.Math.Type;
 import Engine.Render.DrawCapture.Type;
 import Blam.Layout.Object.Type;
 import std;
@@ -16,6 +17,11 @@ export namespace Engine::Render::DrawCapture::System
 
     // return: The rest pose of each node in model space: the inverse matrices of the render model inverted (the skin matrix of the rest pose is the identity).
     auto RestPose(std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> inverses) -> std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix>;
+
+    // Stands a rest pose in the world: the origin of the model (the floor between its feet) at a position, its forward turned about the up axis.
+    // param yawDegrees: 0 looks toward +x and 90 toward +y.
+    auto PlaceRest(std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> rest, const Common::Math::Type::Vec3& position, float yawDegrees)
+        -> std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix>;
 
     // Finds the joints of the arms, the neck and the head from the skeleton alone, in the axes of the engine (x forward, y left, z up): the tip of each arm is the
     // leaf farthest to its side in the rest pose, the chest is where the paths to both tips meet, the upper arm is the second node after the chest, the hand the

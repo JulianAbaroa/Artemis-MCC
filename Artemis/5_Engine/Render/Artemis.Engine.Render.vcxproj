@@ -113,6 +113,8 @@
     <ClCompile Include="Window\Type\Engine.Render.Window.Type.ixx" />
     <ClCompile Include="DrawCapture\State\GhostFrameStore.cpp" />
     <ClCompile Include="DrawCapture\State\GhostFrameStore.ixx" />
+    <ClCompile Include="DrawCapture\State\ActorFrameStore.cpp" />
+    <ClCompile Include="DrawCapture\State\ActorFrameStore.ixx" />
     <ClCompile Include="DrawCapture\State\GhostLookStore.cpp" />
     <ClCompile Include="DrawCapture\State\GhostLookStore.ixx" />
     <ClCompile Include="DrawCapture\State\EntryInjectionStore.cpp" />

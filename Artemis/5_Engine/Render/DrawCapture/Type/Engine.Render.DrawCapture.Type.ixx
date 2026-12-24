@@ -1348,6 +1348,49 @@ export namespace Engine::Render::DrawCapture::Type
         auto operator==(const GhostPoseOptions&) const -> bool = default;
     };
 
+    // AN.1: one actor of the Animator on the stage: where its feet are, where it looks (degrees about the up axis, 0 toward +x), its team (k_NoTeam keeps the colors
+    // of its look), its look (an id of GhostLookStore) and its own pose, which has nothing to do with the one of the theater.
+    struct ActorPlacement
+    {
+        Vec3 Position{};
+        float YawDegrees{ 0.0f };
+        std::uint8_t Team{ k_NoTeam };
+        std::uint32_t Look{ k_NoLook };
+        GhostPoseOptions Pose{};
+    };
+
+    // The actors to draw. Definition is the one of the biped of the local player (0 when it is not known), for an actor with no look or with one of another map.
+    struct ActorFrame
+    {
+        std::uint64_t Version{ 0 };
+        std::uint32_t Definition{ 0 };
+        std::vector<ActorPlacement> Actors{};
+    };
+
+    // What the engine path did with the last frame of actors, for the panel. IsTheaterOn says that they are not drawn because the theater is on.
+    struct ActorStatus
+    {
+        std::uint32_t Placed{ 0 };
+        // The actors with no render model to stand with, not drawn.
+        std::uint32_t WithoutModel{ 0 };
+        // The actors whose look is of another model, drawn with the datum of the model.
+        std::uint32_t WithoutLook{ 0 };
+        // The actors with a model and no datum of it yet (no look, no template and no saved datum), not drawn.
+        std::uint32_t WithoutDatum{ 0 };
+        bool IsTheaterOn{ false };
+        // The engine faulted with the ghosts, and nothing is drawn until the drawing is turned off and on.
+        bool IsFaulted{ false };
+        std::string PoseNote{};
+    };
+
+    // Whose ghosts the engine path draws.
+    enum class GhostSource : std::uint8_t
+    {
+        None,
+        Theater,
+        Actors
+    };
+
     struct TheaterModel
     {
         std::uint32_t ModeTag{ 0 };

@@ -64,6 +64,7 @@ namespace
     using Engine::Render::DrawCapture::State::EntryInjectionStore;
     using Engine::Render::State::RenderStore;
     using Engine::Render::System::RenderService;
+    using Engine::Render::DrawCapture::State::ActorFrameStore;
     using Engine::Render::DrawCapture::State::GhostFrameStore;
     using Engine::Render::DrawCapture::State::GhostLookStore;
 }
@@ -85,6 +86,9 @@ export namespace DevTools::Viewer::Access::Type
 
         // The looks with a name (AN.1): the Animator tab asks to keep the one of the local player.
         GhostLookStore& m_GhostLookStore;
+
+        // The actors of the Animator (AN.1): its service publishes them, the engine path draws them while the theater has no ghosts.
+        ActorFrameStore& m_ActorFrameStore;
 
         // The request and the status of the render entry injection test (TEMPORAL RE-H1).
         EntryInjectionStore& m_EntryInjectionStore;

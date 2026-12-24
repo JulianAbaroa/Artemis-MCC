@@ -1,0 +1,157 @@
+module DevTools.Viewer.Animator.System;
+import :Service;
+import :Scenes;
+
+import Engine.Render.DrawCapture.Type;
+import Engine.Render.DrawCapture.System;
+import DevTools.Viewer.Animator.Type;
+import std;
+
+namespace
+{
+    using Engine::Render::DrawCapture::Type::ActorFrame;
+    using Engine::Render::DrawCapture::Type::ActorPlacement;
+    using DevTools::Viewer::Animator::Type::Actor;
+    using DevTools::Viewer::Animator::Type::Scene;
+    using DevTools::Viewer::Animator::Type::SceneReading;
+
+    using Engine::Render::DrawCapture::System::CleanLookName;
+    using Engine::Render::DrawCapture::System::NamedFile;
+    using Engine::Render::DrawCapture::System::PathText;
+    using DevTools::Viewer::Animator::Type::k_MaxSceneBytes;
+    using DevTools::Viewer::Animator::Type::k_MaxScenes;
+    using DevTools::Viewer::Animator::Type::k_SceneExtension;
+    using DevTools::Viewer::Animator::Type::k_SceneFolder;
+
+    // return: The scene of a file, or why it did not read.
+    auto ReadScene(const std::filesystem::path& file) -> SceneReading
+    {
+        std::error_code error{};
+        const std::uintmax_t size{ std::filesystem::file_size(file, error) };
+        if (error) return SceneReading{ .Problem = "its file is not there" };
+        if (size > k_MaxSceneBytes) return SceneReading{ .Problem = "its file is too big" };
+
+        std::ifstream stream{ file, std::ios::binary };
+        const std::string text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
+        return DevTools::Viewer::Animator::System::ParseScene(text);
+    }
+}
+
+namespace DevTools::Viewer::Animator::System
+{
+    auto AnimatorService::OnFrame() -> void
+    {
+        if (const std::optional<std::string> name{ m_Store.TakeSaveRequest() }) m_Store.SetNote(this->SaveScene(*name));
+        if (const std::optional<std::string> name{ m_Store.TakeLoadRequest() }) m_Store.SetNote(this->LoadScene(*name));
+        if (m_Store.TakeListRequest()) m_Store.SetSceneNames(this->ListScenes());
+
+        m_Store.DropOldPlaceRequest(std::chrono::steady_clock::now());
+
+        this->PublishActors();
+    }
+
+    auto AnimatorService::PublishActors() -> void
+    {
+        // note: The revision is read before the scene, so a change between the two is published again and never lost.
+        const std::uint64_t revision{ m_Store.GetRevision() };
+        const std::uint32_t definition{ m_Store.GetDefinition() };
+        const Scene scene{ m_Store.IsOnStage() ? m_Store.CopyScene() : Scene{} };
+
+        std::vector<std::uint32_t> looks{};
+        for (const Actor& actor : scene.Actors) looks.push_back(m_LookStore.FindId(actor.Look));
+        if (revision == m_PublishedRevision && definition == m_PublishedDefinition && looks == m_PublishedLooks) return;
+
+        ActorFrame frame{ .Definition = definition };
+        for (std::size_t index{ 0 }; index < scene.Actors.size(); ++index)
+        {
+            const Actor& actor{ scene.Actors[index] };
+            if (!actor.IsVisible) continue;
+
+            frame.Actors.push_back(ActorPlacement{ .Position = actor.Position, .YawDegrees = actor.YawDegrees, .Team = actor.Team, .Look = looks[index],
+                .Pose = actor.Pose });
+        }
+
+        m_ActorStore.Publish(std::move(frame));
+        m_PublishedRevision = revision;
+        m_PublishedDefinition = definition;
+        m_PublishedLooks = std::move(looks);
+    }
+
+    auto AnimatorService::SaveScene(const std::string& name) -> std::string
+    {
+        Scene scene{ m_Store.CopyScene() };
+        scene.Name = CleanLookName(name);
+        if (scene.Name.empty()) return "not saved, the scene needs a name";
+
+        const std::filesystem::path folder{ this->FindFolder() };
+        if (folder.empty()) return "not saved, there is no Artemis folder in LOCALAPPDATA";
+
+        const std::filesystem::path file{ folder / NamedFile(scene.Name, k_SceneExtension) };
+        std::error_code error{};
+        std::filesystem::create_directories(folder, error);
+
+        // note: Written aside and renamed over the file, so a crash never leaves half a file.
+        std::filesystem::path temporary{ file };
+        temporary += ".tmp";
+        std::ofstream stream{ temporary, std::ios::binary | std::ios::trunc };
+        stream << FormatScene(scene);
+        stream.close();
+        if (!error && stream) std::filesystem::rename(temporary, file, error);
+        if (error || !stream)
+        {
+            m_Log.Message("[AnimatorService] ERROR: The scene {} could not be written.", PathText(file));
+            return "not saved, its file could not be written";
+        }
+
+        m_Store.RequestList();
+        m_Log.Message("[AnimatorService] INFO: Scene '{}' saved with {} actors in {}.", scene.Name, scene.Actors.size(), PathText(file));
+        return std::format("scene '{}' saved with {} actors", scene.Name, scene.Actors.size());
+    }
+
+    auto AnimatorService::LoadScene(const std::string& name) -> std::string
+    {
+        const std::filesystem::path folder{ this->FindFolder() };
+        if (folder.empty()) return "not loaded, there is no Artemis folder in LOCALAPPDATA";
+
+        SceneReading reading{ ReadScene(folder / NamedFile(name, k_SceneExtension)) };
+        if (!reading.Read)
+        {
+            m_Log.Message("[AnimatorService] WARNING: Scene '{}' is not loaded: {}.", name, reading.Problem);
+            return std::format("scene '{}' not loaded, {}", name, reading.Problem);
+        }
+
+        const std::size_t count{ reading.Read->Actors.size() };
+        m_Store.SetScene(std::move(*reading.Read));
+        m_Log.Message("[AnimatorService] INFO: Scene '{}' loaded with {} actors.", name, count);
+        return std::format("scene '{}' loaded with {} actors", name, count);
+    }
+
+    auto AnimatorService::ListScenes() const -> std::vector<std::string>
+    {
+        std::vector<std::string> names{};
+        const std::filesystem::path folder{ this->FindFolder() };
+        if (folder.empty()) return names;
+
+        std::error_code error{};
+        for (std::filesystem::directory_iterator entry{ folder, error }; !error && entry != std::filesystem::directory_iterator{} && names.size() < k_MaxScenes;
+            entry.increment(error))
+        {
+            if (entry->path().extension() != k_SceneExtension) continue;
+
+            const SceneReading reading{ ReadScene(entry->path()) };
+            // note: Load finds a file by the name of its scene, so one renamed by hand is not listed.
+            if (reading.Read && entry->path().filename() == NamedFile(reading.Read->Name, k_SceneExtension)) names.push_back(reading.Read->Name);
+            else m_Log.Message("[AnimatorService] WARNING: The scene {} is not listed: {}.", PathText(entry->path()),
+                reading.Read ? std::string{ "its file has not the name of the scene" } : reading.Problem);
+        }
+
+        std::ranges::sort(names);
+        return names;
+    }
+
+    auto AnimatorService::FindFolder() const -> std::filesystem::path
+    {
+        const std::string storage{ m_SettingsStore.GetAppDataDirectory() };
+        return storage.empty() ? std::filesystem::path{} : std::filesystem::path{ storage } / k_SceneFolder;
+    }
+}

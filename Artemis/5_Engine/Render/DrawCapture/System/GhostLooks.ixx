@@ -10,8 +10,11 @@ export namespace Engine::Render::DrawCapture::System
     // return: The name without control characters nor spaces around it, at most k_MaxLookNameBytes and never cut inside a UTF-8 character. Empty when nothing is left.
     auto CleanLookName(std::string_view name) -> std::string;
 
-    // return: The name of the file of a look: the letters, digits, '-' and '_' of its name, any other byte as '_', then a hash of the whole name, so two names never
-    // share a file and none is a reserved name of Windows.
+    // return: The name of the file of something with a name: its letters, digits, '-' and '_', any other byte as '_', then a hash of the whole name, so two names never
+    // share a file and none is a reserved name of Windows, and the extension.
+    auto NamedFile(std::string_view name, std::string_view extension) -> std::string;
+
+    // return: The name of the file of a look.
     auto LookFileName(std::string_view name) -> std::string;
 
     // return: The path in UTF-8, for the log.
@@ -35,6 +38,17 @@ export namespace Engine::Render::DrawCapture::System
 
     // return: Whether two copies of a datum have the same regions and change colors. The game moves and writes the datums while they are copied, so a look is copied twice.
     auto IsSameLook(std::span<const std::uint8_t> first, std::span<const std::uint8_t> second) -> bool;
+
+    // return: Whose ghosts are drawn: the ones of the theater while it is on (nobody's when their drawing is off), also while it has none to show, else the actors.
+    // param isTheaterOn: The theater has runs loaded, or ghosts still in its last frame.
+    // note: The only rule between the two. TEMPORARY (AN.1): for both at once, the engine path draws the union of the two frames instead.
+    auto ChooseGhostSource(bool isTheaterOn, bool isDrawingTheater, std::size_t actors) -> Engine::Render::DrawCapture::Type::GhostSource;
+
+    // return: Whether a saved datum is of the model: its mode tag and the counts of its layout (a datum of another map can have the same tag).
+    auto IsDatumOfModel(const Engine::Render::DrawCapture::Type::SavedDatum& datum, const Engine::Render::DrawCapture::Type::TheaterModel& model) -> bool;
+
+    // return: The tag of the object definition a datum was copied from, 0 when it is too short.
+    auto DefinitionOfDatum(std::span<const std::uint8_t> datum) -> std::uint32_t;
 
     // return: The datum an object of the model is built from: its look when it asks for one of that model, else the template of the model, else the saved datum when
     // its counts match.

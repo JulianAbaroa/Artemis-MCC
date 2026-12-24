@@ -443,6 +443,21 @@ namespace Engine::Render::DrawCapture::System
         return rest;
     }
 
+    auto PlaceRest(std::span<const BoneMatrix> rest, const Vec3& position, float yawDegrees) -> std::vector<BoneMatrix>
+    {
+        const float yaw{ yawDegrees * k_DegreesToRadians };
+        BoneMatrix place{ .Scale = 1.0f };
+        SetAxis(place, 0, Vec3{ std::cos(yaw), std::sin(yaw), 0.0f });
+        SetAxis(place, 1, Vec3{ -std::sin(yaw), std::cos(yaw), 0.0f });
+        SetAxis(place, 2, Vec3{ 0.0f, 0.0f, 1.0f });
+        SetPosition(place, position);
+
+        std::vector<BoneMatrix> nodes{};
+        nodes.reserve(rest.size());
+        for (const BoneMatrix& node : rest) nodes.push_back(Compose(place, node));
+        return nodes;
+    }
+
     auto FindPoseRig(std::span<const std::int16_t> parents, std::span<const BoneMatrix> rest, const std::array<std::int16_t, k_PoseRoleCount>& forced) -> PoseRig
     {
         PoseRig rig{};

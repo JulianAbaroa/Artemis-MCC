@@ -33,6 +33,7 @@ export namespace Engine::Render
         using TargetSources = Engine::Render::DrawCapture::Type::TargetSources;
         using DrawContextDetour = Engine::Render::DrawCapture::Hook::DrawContextDetour;
         using GhostFrameStore = Engine::Render::DrawCapture::State::GhostFrameStore;
+        using ActorFrameStore = Engine::Render::DrawCapture::State::ActorFrameStore;
         using GhostLookStore = Engine::Render::DrawCapture::State::GhostLookStore;
         using EntryInjectionStore = Engine::Render::DrawCapture::State::EntryInjectionStore;
         using EntryInjectionService = Engine::Render::DrawCapture::System::EntryInjectionService;
@@ -48,7 +49,7 @@ export namespace Engine::Render
             m_SwapChainLocator(service.m_Log),
             m_DrawCaptureService(service.m_Log, m_RenderStore, m_DrawCaptureStore, base.m_PuppetRequestStore, base.m_RenderProbeService, service.m_SettingsStore),
             m_EntryInjectionService(service.m_Log, base.m_AOBService, base.m_GameCameraService, m_EntryInjectionStore, m_GhostFrameStore,
-                m_LookStore, service.m_SettingsStore, m_RenderStore, Layer::MakeTargetSources(base)),
+                m_LookStore, m_ActorFrameStore, service.m_SettingsStore, m_RenderStore, Layer::MakeTargetSources(base)),
 
             m_GetRawInputDataDetour(service.m_Log, service.m_SettingsStore),
             m_WndProcDetour(service.m_Log, m_InputService, base.m_LifecycleStore, base.m_LifecycleService),
@@ -84,6 +85,9 @@ export namespace Engine::Render
 
         // The looks with a name the ghosts can ask for (AN.1).
         GhostLookStore m_LookStore{};
+
+        // The actors of the Animator (AN.1), drawn while the theater has no ghosts.
+        ActorFrameStore m_ActorFrameStore{};
 
         // The request and the status of the render entry injection test (TEMPORAL RE-H1).
         EntryInjectionStore m_EntryInjectionStore{};

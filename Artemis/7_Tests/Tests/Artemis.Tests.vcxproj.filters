@@ -426,6 +426,36 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Roster\Type\DevTools.Viewer.Roster.Type.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\Type\DevTools.Viewer.Animator.Type.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\AnimatorStore.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\AnimatorStore.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\DevTools.Viewer.Animator.System.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\AnimatorScenes.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\AnimatorScenes.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\AnimatorService.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\AnimatorService.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\StageCastService.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\StageCastService.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Roster\System\RosterOrder.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>
@@ -626,6 +656,9 @@
     </ClCompile>
     <ClCompile Include="Engine\GhostLookTests.cpp">
       <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="Viewer\AnimatorTests.cpp">
+      <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="Engine\EntryInjectionTheaterTests.cpp">
       <Filter>Engine</Filter>

@@ -244,6 +244,7 @@ namespace Mod
 
         m_Viewer.m_CollidableSceneService.Update(tick.Tick, isViewerActive);
         m_Viewer.m_WallCastService.Update(tick.Tick);
+        m_Viewer.m_StageCastService.Update(tick.Tick);
         m_Viewer.m_HeadNodeService.Update(tick.IsFirstAfterLoad);
 
         m_UI.m_OracleUIService.OnTick(tick);

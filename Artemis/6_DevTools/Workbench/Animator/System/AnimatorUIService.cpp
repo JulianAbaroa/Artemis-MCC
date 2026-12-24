@@ -5,21 +5,48 @@ module;
 module DevTools.Workbench.Animator.System;
 
 import Common.Engine.Type;
+import Engine.Base.Memory.Type;
 import Engine.Render.DrawCapture.System;
 import Perception.Players.Type;
 import Bridge.Codec.Tick.Type;
 import DevTools.Gui.Widget.System;
+import DevTools.Viewer.Animator.System;
 import std;
 
 namespace
 {
+    using Engine::Base::Memory::Type::GameCamera::GameCamera;
+    using Engine::Render::DrawCapture::Type::ActorStatus;
     using Engine::Render::DrawCapture::Type::GhostLookRequest;
+    using Engine::Render::DrawCapture::Type::GhostPoseOptions;
+    using Engine::Render::DrawCapture::Type::PoseKind;
     using Perception::Players::Type::Player;
     using Perception::Players::Type::Players;
     using DevTools::Gui::Widget::System::DisabledScope;
+    using DevTools::Viewer::Animator::Type::Actor;
+    using DevTools::Viewer::Animator::Type::PlaceRequest;
+    using DevTools::Viewer::Animator::Type::Scene;
 
     using Common::Engine::Type::k_NoHandle;
     using Engine::Render::DrawCapture::System::CleanLookName;
+    using Engine::Render::DrawCapture::Type::k_MaxLookNameBytes;
+    using Engine::Render::DrawCapture::Type::k_NoLook;
+    using Engine::Render::DrawCapture::Type::k_NoTeam;
+    using DevTools::Viewer::Animator::System::YawToward;
+    using DevTools::Viewer::Animator::Type::k_MaxActors;
+
+    // The teams whose color is measured (k_TeamColors), after the actor that keeps the colors of its look.
+    constexpr std::array<std::pair<std::uint8_t, const char*>, 3> k_Teams{ std::pair{ k_NoTeam, "None (its own colors)" }, std::pair{ std::uint8_t{ 0 }, "Red" },
+        std::pair{ std::uint8_t{ 1 }, "Blue" } };
+    constexpr const char* k_DefaultLook{ "None (any Spartan)" };
+
+    // Copies a text to the buffer of an input, cut where it ends.
+    template <std::size_t N>
+    auto FillInput(std::array<char, N>& buffer, std::string_view text) -> void
+    {
+        buffer.fill('\0');
+        std::ranges::copy(text.substr(0, N - 1), buffer.begin());
+    }
 
     // return: The biped of the first local player, or k_NoHandle.
     auto FindLocalBiped(const Players* players) -> std::uint32_t
@@ -33,11 +60,203 @@ namespace
 
 namespace DevTools::Workbench::Animator::System
 {
-    AnimatorUIService::AnimatorUIService(GhostLookStore& lookStore, const TickStore& tickStore) : m_LookStore(lookStore), m_TickStore(tickStore) {}
+    AnimatorUIService::AnimatorUIService(GhostLookStore& lookStore, const TickStore& tickStore, AnimatorStore& animatorStore,
+        const ActorFrameStore& actorStore, GameCameraService& gameCameraService) :
+        m_LookStore(lookStore), m_TickStore(tickStore), m_AnimatorStore(animatorStore), m_ActorStore(actorStore), m_GameCameraService(gameCameraService)
+    {
+    }
 
     auto AnimatorUIService::Draw() -> void
     {
+        const Scene scene{ m_AnimatorStore.CopyScene() };
+
         this->DrawLooks();
+        this->DrawScenes();
+        this->DrawStage(scene);
+        this->DrawActors(scene);
+    }
+
+    auto AnimatorUIService::DrawScenes() -> void
+    {
+        ImGui::SeparatorText("Scenes");
+
+        const std::string name{ CleanLookName(m_SceneName.data()) };
+        ImGui::InputTextWithHint("##SceneName", "Name of the scene", m_SceneName.data(), m_SceneName.size());
+        ImGui::SameLine();
+        {
+            const DisabledScope blocked{ name.empty(), "Write a name first." };
+            if (ImGui::Button("Save scene")) m_AnimatorStore.RequestSave(name);
+            blocked.Tooltip("Keeps the actors with this name. A name already used is replaced. A scene does not belong to a map.");
+        }
+
+        const std::vector<std::string> names{ m_AnimatorStore.GetSceneNames() };
+        if (ImGui::BeginCombo("##Scenes", names.empty() ? "No scenes saved yet" : "Load a scene"))
+        {
+            for (const std::string& saved : names)
+            {
+                if (!ImGui::Selectable(saved.c_str())) continue;
+
+                m_AnimatorStore.RequestLoad(saved);
+                FillInput(m_SceneName, saved);
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Refresh")) m_AnimatorStore.RequestList();
+
+        const std::string note{ m_AnimatorStore.GetNote() };
+        if (!note.empty()) ImGui::TextDisabled("%s", note.c_str());
+    }
+
+    auto AnimatorUIService::DrawStage(const Scene& scene) -> void
+    {
+        ImGui::SeparatorText("Actors");
+
+        bool isOnStage{ m_AnimatorStore.IsOnStage() };
+        if (ImGui::Checkbox("Show the actors", &isOnStage)) m_AnimatorStore.SetOnStage(isOnStage);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Turned off when a match ends. The actors stay in the list.");
+        if (!isOnStage || scene.Actors.empty()) return;
+
+        const ActorStatus status{ m_ActorStore.GetStatus() };
+        if (status.IsTheaterOn) ImGui::TextWrapped("The actors are not drawn while the theater has runs loaded. Stop the theater to see them.");
+        if (status.WithoutModel > 0) ImGui::TextWrapped("%u actors have no Spartan to stand with: give them a look of this map, or spawn once.", status.WithoutModel);
+        if (status.WithoutLook > 0) ImGui::TextWrapped("%u actors have a look of another model and are drawn with the one of the game.", status.WithoutLook);
+        if (status.WithoutDatum > 0) ImGui::TextWrapped("%u actors wait for a Spartan to copy: give them a look, or see a Spartan in the match once.", status.WithoutDatum);
+        if (status.IsFaulted) ImGui::TextWrapped("The engine failed while it drew the actors. Untick and tick Show the actors to try again.");
+        if (!status.PoseNote.empty()) ImGui::TextDisabled("%s", status.PoseNote.c_str());
+    }
+
+    auto AnimatorUIService::DrawActors(const Scene& scene) -> void
+    {
+        {
+            const DisabledScope blocked{ scene.Actors.size() >= k_MaxActors, "The scene is full." };
+            if (ImGui::Button("Add actor"))
+            {
+                m_SelectedActor = m_AnimatorStore.AddActor(Actor{ .Name = std::format("Actor {}", scene.Actors.size() + 1) });
+                this->RequestPlace(m_SelectedActor);
+            }
+            blocked.Tooltip("Adds an actor where the camera looks.");
+        }
+
+        const auto selected{ std::ranges::find(scene.Actors, m_SelectedActor, &Actor::Id) };
+        ImGui::SameLine();
+        {
+            const DisabledScope blocked{ selected == scene.Actors.end(), "Pick an actor first." };
+            if (ImGui::Button("Delete actor")) m_AnimatorStore.RemoveActor(m_SelectedActor);
+        }
+
+        for (const Actor& actor : scene.Actors)
+        {
+            const std::string label{ std::format("{}{}##{}", actor.Name.empty() ? "(no name)" : actor.Name, actor.IsVisible ? "" : " (hidden)", actor.Id) };
+            if (ImGui::Selectable(label.c_str(), actor.Id == m_SelectedActor)) m_SelectedActor = actor.Id;
+        }
+
+        if (selected != scene.Actors.end()) this->DrawActor(*selected);
+    }
+
+    auto AnimatorUIService::DrawActor(Actor actor) -> void
+    {
+        ImGui::PushID(static_cast<int>(actor.Id));
+        ImGui::Separator();
+        bool isChanged{ false };
+
+        std::array<char, k_MaxLookNameBytes + 1> name{};
+        FillInput(name, actor.Name);
+        if (ImGui::InputText("Name", name.data(), name.size()))
+        {
+            actor.Name = name.data();
+            isChanged = true;
+        }
+
+        if (ImGui::BeginCombo("Look", actor.Look.empty() ? k_DefaultLook : actor.Look.c_str()))
+        {
+            if (ImGui::Selectable(k_DefaultLook, actor.Look.empty()))
+            {
+                actor.Look.clear();
+                isChanged = true;
+            }
+            for (const std::string& look : m_LookStore.ListNames())
+            {
+                if (!ImGui::Selectable(look.c_str(), look == actor.Look)) continue;
+
+                actor.Look = look;
+                isChanged = true;
+            }
+            ImGui::EndCombo();
+        }
+        if (!actor.Look.empty() && m_LookStore.FindId(actor.Look) == k_NoLook) ImGui::TextWrapped("This look is gone: the actor is drawn with the one of the game.");
+
+        if (ImGui::DragFloat3("Position", &actor.Position.X, 0.01f, 0.0f, 0.0f, "%.3f")) m_AnimatorStore.MoveActor(actor.Id, actor.Position);
+        if (ImGui::Button("Place at the camera ray")) this->RequestPlace(actor.Id);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puts its feet on the floor where the camera looks.");
+
+        isChanged |= ImGui::SliderFloat("Turn", &actor.YawDegrees, -180.0f, 180.0f, "%.0f deg");
+        if (ImGui::Button("Face the camera"))
+        {
+            const std::optional<GameCamera> camera{ m_GameCameraService.Read() };
+            const std::optional<float> yaw{ camera ? YawToward(actor.Position, camera->Position) : std::nullopt };
+            if (yaw) actor.YawDegrees = *yaw;
+            isChanged |= yaw.has_value();
+        }
+
+        const auto team{ std::ranges::find(k_Teams, actor.Team, [](const auto& entry) { return entry.first; }) };
+        if (ImGui::BeginCombo("Team", team != k_Teams.end() ? team->second : "Other"))
+        {
+            for (const auto& [value, label] : k_Teams)
+            {
+                if (!ImGui::Selectable(label, value == actor.Team)) continue;
+
+                actor.Team = value;
+                isChanged = true;
+            }
+            ImGui::EndCombo();
+        }
+
+        isChanged |= ImGui::Checkbox("Visible", &actor.IsVisible);
+        isChanged |= this->DrawPose(actor);
+
+        if (isChanged) m_AnimatorStore.EditActor(actor);
+        ImGui::PopID();
+    }
+
+    auto AnimatorUIService::DrawPose(Actor& actor) -> bool
+    {
+        GhostPoseOptions& pose{ actor.Pose };
+        bool isChanged{ false };
+        int kind{ static_cast<int>(pose.Kind) };
+        isChanged |= ImGui::RadioButton("Rest", &kind, static_cast<int>(PoseKind::None));
+        ImGui::SameLine();
+        isChanged |= ImGui::RadioButton("Braids", &kind, static_cast<int>(PoseKind::Braids));
+        ImGui::SameLine();
+        isChanged |= ImGui::RadioButton("67", &kind, static_cast<int>(PoseKind::SixSeven));
+        pose.Kind = static_cast<PoseKind>(kind);
+        if (pose.Kind == PoseKind::None) return isChanged;
+
+        isChanged |= ImGui::SliderFloat("Hand height", &pose.HandHeight, -1.0f, 1.0f, "%.2f");
+        isChanged |= ImGui::SliderFloat("Hand width", &pose.HandWidth, -1.0f, 1.0f, "%.2f");
+        isChanged |= ImGui::SliderFloat("Hand forward", &pose.HandForward, -1.0f, 1.0f, "%.2f");
+        isChanged |= ImGui::SliderFloat("Hand roll", &pose.HandRollDegrees, -180.0f, 180.0f, "%.0f deg");
+        isChanged |= ImGui::SliderFloat("Head tilt", &pose.HeadTiltDegrees, -45.0f, 45.0f, "%.0f deg");
+        isChanged |= ImGui::SliderFloat("Shoulders", &pose.ClavicleShare, 0.0f, 0.6f, "%.2f");
+        if (pose.Kind == PoseKind::SixSeven)
+        {
+            isChanged |= ImGui::SliderFloat("Cycle", &pose.CycleSeconds, 0.2f, 2.0f, "%.2f s");
+            isChanged |= ImGui::SliderFloat("Amplitude", &pose.Amplitude, 0.0f, 1.0f, "%.2f");
+        }
+        return isChanged;
+    }
+
+    auto AnimatorUIService::RequestPlace(std::uint32_t actor) -> void
+    {
+        const std::optional<GameCamera> camera{ m_GameCameraService.Read() };
+        if (actor == 0) return;
+        if (!camera)
+        {
+            m_AnimatorStore.SetNote("not placed, there is no camera of a match");
+            return;
+        }
+
+        m_AnimatorStore.RequestPlace(PlaceRequest{ .Actor = actor, .Origin = camera->Position, .Direction = camera->Forward, .Stamp = std::chrono::steady_clock::now() });
     }
 
     auto AnimatorUIService::DrawLooks() -> void

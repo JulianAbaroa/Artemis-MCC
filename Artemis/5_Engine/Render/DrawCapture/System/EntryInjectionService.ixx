@@ -47,6 +47,8 @@ export namespace Engine::Render::DrawCapture::System
         using SavedDatum = Engine::Render::DrawCapture::Type::SavedDatum;
         using DatumSource = Engine::Render::DrawCapture::Type::DatumSource;
         using GhostObject = Engine::Render::DrawCapture::Type::GhostObject;
+        using ActorFrame = Engine::Render::DrawCapture::Type::ActorFrame;
+        using ActorStatus = Engine::Render::DrawCapture::Type::ActorStatus;
         using GhostLook = Engine::Render::DrawCapture::Type::GhostLook;
         using GhostLookRequest = Engine::Render::DrawCapture::Type::GhostLookRequest;
         using GhostGpuTimings = Engine::Render::DrawCapture::Type::GhostGpuTimings;
@@ -91,13 +93,14 @@ export namespace Engine::Render::DrawCapture::System
         using EntryInjectionStore = Engine::Render::DrawCapture::State::EntryInjectionStore;
         using GhostFrameStore = Engine::Render::DrawCapture::State::GhostFrameStore;
         using GhostLookStore = Engine::Render::DrawCapture::State::GhostLookStore;
+        using ActorFrameStore = Engine::Render::DrawCapture::State::ActorFrameStore;
         using SettingsStore = Services::Settings::State::SettingsStore;
         using RenderStore = Engine::Render::State::RenderStore;
 
     public:
         EntryInjectionService(Log& log, AOBService& aobService, GameCameraService& gameCamera, EntryInjectionStore& store, GhostFrameStore& ghostFrameStore,
-            GhostLookStore& lookStore, SettingsStore& settingsStore, const RenderStore& renderStore, TargetSources sources) :
-            m_Log(log), m_AOBService(aobService), m_GameCamera(gameCamera), m_Store(store), m_GhostFrameStore(ghostFrameStore), m_LookStore(lookStore), m_SettingsStore(settingsStore),
+            GhostLookStore& lookStore, ActorFrameStore& actorStore, SettingsStore& settingsStore, const RenderStore& renderStore, TargetSources sources) :
+            m_Log(log), m_AOBService(aobService), m_GameCamera(gameCamera), m_Store(store), m_GhostFrameStore(ghostFrameStore), m_LookStore(lookStore), m_ActorStore(actorStore), m_SettingsStore(settingsStore),
             m_RenderStore(renderStore), m_Sources(std::move(sources)) {}
         ~EntryInjectionService() = default;
 
@@ -221,6 +224,7 @@ export namespace Engine::Render::DrawCapture::System
         EntryInjectionStore& m_Store;
         GhostFrameStore& m_GhostFrameStore;
         GhostLookStore& m_LookStore;
+        ActorFrameStore& m_ActorStore;
         SettingsStore& m_SettingsStore;
         const RenderStore& m_RenderStore;
         TargetSources m_Sources;
@@ -278,6 +282,19 @@ export namespace Engine::Render::DrawCapture::System
         // POSE.1: the frame as the store gave it, the custom pose it was posed with (m_GhostFrame is a posed copy while one is asked) and what the pose did.
         std::shared_ptr<const GhostFrame> m_SourceGhostFrame{ std::make_shared<const GhostFrame>() };
         GhostPoseOptions m_AppliedPose{};
+        // AN.1: the last frame of the theater and the last one of the actors, the ghosts made of the actors with the pose of each one, and the version of the
+        // frame they were made of. m_SourceGhostFrame is one of the two, or m_HiddenGhosts (none) while the ghosts of the theater are hidden.
+        std::shared_ptr<const GhostFrame> m_TheaterFrame{ m_SourceGhostFrame };
+        std::shared_ptr<const ActorFrame> m_ActorFrame{ std::make_shared<const ActorFrame>() };
+        std::shared_ptr<const GhostFrame> m_ActorGhosts{ m_SourceGhostFrame };
+        std::shared_ptr<const GhostFrame> m_HiddenGhosts{};
+        std::vector<GhostPoseOptions> m_ActorPoses{};
+        ActorStatus m_ActorStatus{};
+        std::uint64_t m_BuiltActorVersion{ 0 };
+        // The frame of the game the datums of the actors were last looked for, and which drawings were on at the last pass: turning one off forgets a fault.
+        std::uint32_t m_ActorCheckFrame{ 0 };
+        bool m_IsTheaterDrawing{ false };
+        bool m_IsActorDrawing{ false };
         std::string m_PoseNote{};
         // POSE.1: the frame of the game an animated pose was last made for, and the start of the time of an animation that moves while the theater is paused.
         std::uint32_t m_PosedFrame{ 0 };
@@ -376,8 +393,13 @@ export namespace Engine::Render::DrawCapture::System
         // POSE.1: a copy of the frame with the custom pose of the options written into the nodes of each biped (and its held weapon left out when asked), and the
         // skeleton of the first biped written to the log when asked. The rig of each definition is found once per set of forced nodes.
         // return: The posed copy, which keeps the version of the source.
+        // param options: The pose of every ghost (one), or the one of each ghost (as many as ghosts).
         // param seconds: The time of an animated pose.
-        auto PoseGhosts(const GhostFrame& source, const GhostPoseOptions& options, double seconds, bool isLoggingSkeleton) -> std::shared_ptr<const GhostFrame>;
+        auto PoseGhosts(const GhostFrame& source, std::span<const GhostPoseOptions> options, double seconds, bool isLoggingSkeleton) -> std::shared_ptr<const GhostFrame>;
+
+        // Makes the ghosts of the last frame of actors: each one stands in the rest pose of its model, at its place.
+        // note: The definition of an actor is the one its look was copied from when that is the same model in this map, else the one of the local player.
+        auto BuildActorGhosts() -> void;
 
         // The ghosts as objects of the engine (Diseno A24): every object of every ghost put in fake tables of objects so the engine builds its render entry
         // itself (0x24A588) once per frame, then drawn with the model render. Faults of the engine inside the call are caught and stop the ghosts until they
