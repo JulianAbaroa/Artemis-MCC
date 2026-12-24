@@ -19,6 +19,15 @@
     <Filter Include="Clip\Type">
       <UniqueIdentifier>{6742f9e5-6802-5d0d-bb37-19d5fc9c8441}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Contact">
+      <UniqueIdentifier>{c330d0af-4c10-5b2d-8606-c58635734d3d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Contact\System">
+      <UniqueIdentifier>{450422af-9325-5438-a534-53d129e8cef0}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Contact\Type">
+      <UniqueIdentifier>{061fa623-b98b-5ab0-a495-2b2aa1c8ea08}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Feet">
       <UniqueIdentifier>{048062f0-47e0-57e9-8aee-bda0aa605423}</UniqueIdentifier>
     </Filter>
@@ -74,6 +83,15 @@
     </ClCompile>
     <ClCompile Include="Clip\Type\Animation.Clip.Type.ixx">
       <Filter>Clip\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Contact\System\Animation.Contact.System.cpp">
+      <Filter>Contact\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Contact\System\Animation.Contact.System.ixx">
+      <Filter>Contact\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Contact\Type\Animation.Contact.Type.ixx">
+      <Filter>Contact\Type</Filter>
     </ClCompile>
     <ClCompile Include="Feet\System\Animation.Feet.System.cpp">
       <Filter>Feet\System</Filter>

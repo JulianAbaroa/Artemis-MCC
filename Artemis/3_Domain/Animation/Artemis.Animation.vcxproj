@@ -51,6 +51,9 @@
     <ClCompile Include="Clip\System\Animation.Clip.System.cpp" />
     <ClCompile Include="Clip\System\Animation.Clip.System.ixx" />
     <ClCompile Include="Clip\Type\Animation.Clip.Type.ixx" />
+    <ClCompile Include="Contact\System\Animation.Contact.System.cpp" />
+    <ClCompile Include="Contact\System\Animation.Contact.System.ixx" />
+    <ClCompile Include="Contact\Type\Animation.Contact.Type.ixx" />
     <ClCompile Include="Feet\System\Animation.Feet.System.cpp" />
     <ClCompile Include="Feet\System\Animation.Feet.System.ixx" />
     <ClCompile Include="Feet\Type\Animation.Feet.Type.ixx" />

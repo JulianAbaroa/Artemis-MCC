@@ -27,6 +27,14 @@ export namespace Blam::Map::Reader::Type::Constant
     constexpr std::int32_t k_ZOffset{ 8 };
     constexpr std::uint16_t k_MeshFlagUnindexed{ (1u << 4) };
 
+    // The nodes of a vertex of a skinned mesh and their weights, a byte each (A25). A rigid mesh has a shorter vertex, without them.
+    constexpr std::uint32_t k_SkinnedVertexStride{ 44 };
+    constexpr std::uint32_t k_VertexNodesOffset{ 36 };
+    constexpr std::uint32_t k_VertexWeightsOffset{ 40 };
+
+    // Flag of a render model: its vertices name entries of the node map of their mesh, not nodes.
+    constexpr std::uint16_t k_ModelFlagNodeMaps{ (1u << 2) };
+
     // Instanced geometry entries. The transform fixup is counted from the end of the fixup list.
     constexpr std::int32_t k_InstanceStride{ 156 };
     constexpr int k_InstanceFixupFromEnd{ 10 };

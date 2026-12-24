@@ -24,9 +24,11 @@ export namespace Blam::Map::Reader::System
     {
     private:
         using ZoneObject = Blam::Map::Tag::Type::Zone::Object::ZoneObject;
+        using ModeObject = Blam::Map::Tag::Type::Mode::Object::ModeObject;
         using PlayObject = Blam::Map::Tag::Type::Play::Object::PlayObject;
         using SbspObject = Blam::Map::Tag::Type::Sbsp::Object::SbspObject;
         using LbspObject = Blam::Map::Tag::Type::Lbsp::Object::LbspObject;
+        using ModelMesh = Blam::Map::Reader::Type::Geometry::ModelMesh;
         using SbspGeometry = Blam::Map::Reader::Type::Geometry::SbspGeometry;
 
         using Log = Common::Log::System::Log;
@@ -51,6 +53,11 @@ export namespace Blam::Map::Reader::System
         // return: One geometry per decoded BSP. Empty if the zone or play tags are missing.
         auto ReadRenderGeometry(std::vector<std::string>& sbspTagNames) const
             -> std::vector<SbspGeometry>;
+
+        // Decodes the meshes of a render model, one per permutation of each region, with the nodes that carry their vertices.
+        // param tagName: Name of the mode tag.
+        // return: The meshes in the order of the tag. Empty if the model or its page is not there.
+        auto ReadModel(const std::string& tagName) const -> std::vector<ModelMesh>;
 
     private:
         Log& m_Log;

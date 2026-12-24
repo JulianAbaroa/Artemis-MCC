@@ -57,6 +57,9 @@
     <ClCompile Include="Animation\ClipTool.cpp">
       <Filter>Animation</Filter>
     </ClCompile>
+    <ClCompile Include="Animation\ContactTests.cpp">
+      <Filter>Animation</Filter>
+    </ClCompile>
     <ClCompile Include="Animation\ClipLibraryTests.cpp">
       <Filter>Animation</Filter>
     </ClCompile>
@@ -67,6 +70,9 @@
       <Filter>Animation</Filter>
     </ClCompile>
     <ClCompile Include="Support\Tests.Support.Animation.ixx">
+      <Filter>Support</Filter>
+    </ClCompile>
+    <ClCompile Include="Support\Tests.Support.SolidView.ixx">
       <Filter>Support</Filter>
     </ClCompile>
     <ClCompile Include="Bridge\TransportTests.cpp">

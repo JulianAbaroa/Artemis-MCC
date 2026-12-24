@@ -194,7 +194,7 @@ A `.gclip` is a JSON file (AN.2, DA0468) that `Artemis.Animation` reads. It name
 - `sit_back` (6 s loop) sits on the floor, leaning back on the left hand, and `sit_get_a_load` is the gesture over it: a bone without a track goes to its rest, so the standing one would put the arms in the floor. It leans with the pelvis, which a gesture from the waist up does not move.
 - `sit_chair` (6 s loop) and `sit_chair_get_a_load` are the same on a stool whose seat is 0.20 world units (61 cm) over the floor. The origin of the actor is the floor under the seat. For another height, `python Tools/clip.py seat Data/Animations/sit_chair.gclip --raise 0.02`, and the same for the gesture.
 - All of them are made by hand. `AnimationClipLibraryTests` checks every clip of the folder: a seated or a sudden one has to be named there.
-- Shapes of the right hand to copy, `r` of the three nodes of each finger (`b_r_thumb1`, `b_r_thumb2`, `b_r_thumb3`...). For the left hand change the sign of x and z. `python Tools/clip.py draw FILE --hand right` draws it near.
+- Shapes of the right hand to copy, `r` of the three nodes of each finger (`b_r_thumb1`, `b_r_thumb2`, `b_r_thumb3`...). For the left hand change the sign of x and z. `python Tools/clip.py draw FILE --near right_hand` draws it near.
 
   | shape | thumb | index | middle | ring | pinky |
   |---|---|---|---|---|---|
@@ -203,7 +203,8 @@ A `.gclip` is a JSON file (AN.2, DA0468) that `Artemis.Animation` reads. It name
   | thumb up | [27, -55, -16] [5, -13, 3] [0, 0, 0] | [39, -7, 47] [54, -22, 59] [36, -8, 39] | [48, -9, 42] [65, -24, 52] [43, -8, 36] | [56, -10, 34] [75, -22, 43] [50, -7, 31] | [65, -7, 23] [85, -15, 31] [55, -4, 23] |
   | index that points | [27, 41, 58] [-18, -23, -36] [-15, -16, -27] | [-4, -1, -4] [-9, -2, -10] [-7, -1, -7] | [48, -9, 42] [65, -24, 52] [43, -8, 36] | [56, -10, 34] [75, -22, 43] [50, -7, 31] | [65, -7, 23] [85, -15, 31] [55, -4, 23] |
 
-- `python Tools/clip.py draw FILE` draws a clip as a stick figure without the game (`--under` puts it over another clip, as a gesture), and `python Tools/clip.py convert FILE.bvh` makes one from a `.bvh` (`--feet` holds the feet that slide, `--in-place` takes out the travel of a walk so it can loop). No clip made by others goes in the repo without its licence written here.
+- `python Tools/clip.py draw FILE` draws a clip with the armor of the spartan without the game (`--under` puts it over another clip, as a gesture), with what goes more than 1 cm into another part in red. `python Tools/clip.py check FILE` lists it: the seconds, the parts and the centimeters. The mesh is read from the maps of the game each time and is not in the repo.
+- `python Tools/clip.py convert FILE.bvh` makes one from a `.bvh` (`--feet` holds the feet that slide, `--in-place` takes out the travel of a walk so it can loop). No clip made by others goes in the repo without its licence written here.
 
 ## Training
 

@@ -225,6 +225,7 @@
     <ClCompile Include="Animation\BvhTests.cpp" />
     <ClCompile Include="Animation\RetargetTests.cpp" />
     <ClCompile Include="Animation\ClipTool.cpp" />
+    <ClCompile Include="Animation\ContactTests.cpp" />
     <ClCompile Include="Animation\ClipLibraryTests.cpp" />
     <ClCompile Include="Animation\FeetTests.cpp" />
     <ClCompile Include="Animation\PlayerTests.cpp" />
@@ -319,6 +320,7 @@
     <ClCompile Include="Support\Tests.Support.FilmPool.ixx" />
     <ClCompile Include="Support\Tests.Support.Log.ixx" />
     <ClCompile Include="Support\Tests.Support.Shader.ixx" />
+    <ClCompile Include="Support\Tests.Support.SolidView.ixx" />
     <ClCompile Include="Support\Tests.Support.ModPort.ixx" />
     <ClCompile Include="Support\Tests.Support.Maps.ixx" />
     <ClCompile Include="Support\Tests.Support.Pipeline.ixx" />

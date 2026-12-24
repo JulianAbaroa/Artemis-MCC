@@ -3,6 +3,12 @@ import :Geometry.ResourcePage;
 
 namespace
 {
+    namespace Sections = Blam::Map::Reader::Type::Offset::Header::Sections;
+    namespace OffsetMasks = Blam::Map::Reader::Type::Offset::Header::OffsetMasks;
+
+    // The place of the resources in both arrays of the header.
+    constexpr std::size_t k_ResourceSection{ 1 };
+
     using Blam::Map::Tag::Type::Play::Structure::Play_SegmentsEntry;
     using Blam::Map::Tag::Type::Play::Structure::Play_RawPagesEntry;
 }
@@ -12,6 +18,23 @@ namespace Blam::Map::Reader::System
     auto GeometryResourcePageService::FixupDataBase(const ZoneObject* zone) const -> std::int64_t
     {
         return m_FormulaService.ToFileOffset(m_FormulaService.Expand(zone->Data.FixupInformation.Pointer));
+    }
+
+    auto GeometryResourcePageService::ReadPagesOffset(const std::string& filePath) const -> std::optional<std::int64_t>
+    {
+        const auto readField = [&](std::size_t offset) -> std::optional<std::uint32_t>
+        {
+            std::uint32_t field{};
+            const std::vector<std::uint8_t> bytes{ m_DataStreamService.ReadData(filePath, static_cast<std::int64_t>(offset), static_cast<std::int32_t>(sizeof(field))) };
+            if (bytes.size() < sizeof(field)) return std::nullopt;
+            std::memcpy(&field, bytes.data(), sizeof(field));
+            return field;
+        };
+
+        const std::optional<std::uint32_t> mask{ readField(OffsetMasks::k_Base + (k_ResourceSection * OffsetMasks::k_EntrySize)) };
+        const std::optional<std::uint32_t> address{ readField(Sections::k_Base + (k_ResourceSection * Sections::k_EntrySize)) };
+        if (!mask || !address) return std::nullopt;
+        return static_cast<std::int64_t>(*address) + static_cast<std::int32_t>(*mask);
     }
 
     auto GeometryResourcePageService::Read(std::uint32_t datum,
@@ -85,8 +108,9 @@ namespace Blam::Map::Reader::System
                 return {};
             }
 
-            std::int64_t externalFilePosition = m_FormulaService.
-                ToResourceOffset((std::int64_t)page->BlockOffset);
+            const std::optional<std::int64_t> pagesOffset{ this->ReadPagesOffset(externalPath) };
+            if (!pagesOffset) return {};
+            const std::int64_t externalFilePosition{ *pagesOffset + page->BlockOffset };
 
             std::int32_t externalSegmentLength =
                 (std::int32_t)page->UncompressedBlockSize - segmentOffset;
