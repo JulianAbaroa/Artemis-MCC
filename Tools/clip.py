@@ -23,12 +23,17 @@ The animation clips of the Animator (.gclip, Data/README.md "Animations") withou
                                           build/clips/gesture_over_clip.png.
         --hand left|right                 Only that hand, near: to see the fingers. The image is build/clips/idle_right_hand.png.
         -o PATH                           Other image. The video goes next to it.
+    python Tools/clip.py seat Data/Animations/sit_chair.gclip --raise 0.02
+                                          Writes the clip again for a seat that is higher (or lower, --raise=-0.02), in world units (0.01 is 3 cm). The body
+                                          goes up as it is, and the legs turn at the hips so the feet stay at their height on the floor. A gesture over the
+                                          loop has to be raised as much. It is for a few centimeters: the hand on the thigh does not follow the leg.
+        -o PATH                           Other file.
 
 The skeleton work is done by the C++ of the player (Artemis.Tests.exe, DISABLED_ClipTool), so what is drawn is what the game shows. It needs that exe
 (python Tools/test.py builds it) and forge_halo.map, where the rest pose of the spartan is.
 Exit code: 0 done, 1 the file has a problem (printed), 2 the exe is missing or failed.
 """
-import argparse, json, math, os, shutil, struct, subprocess, sys, tempfile, zlib
+import argparse, json, math, os, re, shutil, struct, subprocess, sys, tempfile, zlib
 
 import numpy
 
@@ -303,6 +308,66 @@ def Draw(args):
         print(video if WriteVideo(video, pose, args.hand) else "  no video: ffmpeg is not on the PATH")
 
 
+def Turn(euler):
+    """The turn of a key of a .gclip: x, then y, then z, in degrees."""
+    (a, b, c), (d, e, f) = ([function(math.radians(angle)) for angle in euler] for function in (math.cos, math.sin))
+    return numpy.array([[c, -f, 0], [f, c, 0], [0, 0, 1]]) @ numpy.array([[b, 0, e], [0, 1, 0], [-e, 0, b]]) @ numpy.array([[1, 0, 0], [0, a, -d], [0, d, a]])
+
+
+def Angles(turn):
+    """The key of a .gclip that gives a turn."""
+    return [round(math.degrees(angle), 2) + 0.0 for angle in
+            (math.atan2(turn[2, 1], turn[2, 2]), math.asin(max(-1.0, min(1.0, -turn[2, 0]))), math.atan2(turn[1, 0], turn[0, 0]))]
+
+
+def OnlyKey(clip, bone):
+    """The turn of a bone that stays still all along the clip."""
+    keys = clip["bones"].get(bone, {}).get("keys", [])
+    if len(keys) != 1:
+        raise ValueError(f"{bone} has to have one key: only the legs of somebody who stays seated can be raised")
+    return Turn(keys[0]["r"])
+
+
+def RaiseSeat(text, places, by):
+    """The text of a seated clip with the hips higher by some world units and the feet where they were in height and turn. places: node -> where it is."""
+    clip = json.loads(text)
+    pelvis = OnlyKey(clip, "b_pelvis")
+    keys = {}
+    for side in "lr":
+        thigh, calf, foot = (OnlyKey(clip, f"b_{side}_{part}") for part in ("thigh", "calf", "foot"))
+        x, _, z = numpy.array(places[f"b_{side}_foot"]) - numpy.array(places[f"b_{side}_thigh"])
+        reach = math.hypot(x, z)
+        if abs(z - by) >= reach or x <= 0:
+            raise ValueError("the feet do not reach the floor from that seat")
+        swing = Turn((0, math.degrees(math.acos((z - by) / reach) - math.atan2(x, z)), 0))
+        raised = pelvis.T @ swing @ pelvis @ thigh
+        keys[f"b_{side}_thigh"] = raised
+        keys[f"b_{side}_foot"] = (raised @ calf).T @ thigh @ calf @ foot
+
+    for bone, turn in keys.items():
+        text = re.sub(rf'("{bone}": .*?"r": )\[[^\]]*\]', lambda found: found.group(1) + json.dumps(Angles(turn)), text, count=1, flags=re.S)
+    if len(clip.get("hips", {}).get("keys", [])) != 1:
+        raise ValueError("the hips have to have one key")
+    x, y, z = clip["hips"]["keys"][0]["p"]
+    text = re.sub(r'("hips": .*?"p": )\[[^\]]*\]', lambda found: found.group(1) + json.dumps([x, y, round(z + by, 4)]), text, count=1, flags=re.S)
+    return re.sub(r"(\d+\.\d+)(?= world units high)", lambda found: f"{float(found.group(1)) + by:.2f}", text)
+
+
+def Seat(args):
+    pose = Ask({"mode": "pose", "in": os.path.abspath(args.file), "under": None, "fps": FPS})
+    with open(args.file, encoding="utf-8", newline="") as file:
+        text = file.read()
+    try:
+        text = RaiseSeat(text, dict(zip(pose["names"], pose["frames"][0]["nodes"])), args.by)
+    except ValueError as problem:
+        print(f"{args.file}: {problem}")
+        sys.exit(1)
+    output = os.path.abspath(args.o or args.file)
+    with open(output, "w", encoding="utf-8", newline="") as file:
+        file.write(text)
+    print(f"{output}: the seat is {abs(args.by):g} world units {'higher' if args.by > 0 else 'lower'}")
+
+
 def Main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -324,12 +389,16 @@ def Main():
     draw.add_argument("--hand", choices=["left", "right"])
     draw.add_argument("--moments", type=int, default=8)
     draw.add_argument("--video", action="store_true")
+    seat = commands.add_parser("seat")
+    seat.add_argument("file")
+    seat.add_argument("--raise", dest="by", type=float, required=True)
+    seat.add_argument("-o")
     args = parser.parse_args()
     if not os.path.isfile(args.file):
         parser.error("no file " + args.file)
     if args.command == "draw" and args.under and not os.path.isfile(args.under):
         parser.error("no file " + args.under)
-    Convert(args) if args.command == "convert" else Draw(args)
+    {"convert": Convert, "draw": Draw, "seat": Seat}[args.command](args)
     return 0
 
 

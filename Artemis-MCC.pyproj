@@ -189,6 +189,8 @@
     <Content Include="Data\Animations\look_side.gclip" />
     <Content Include="Data\Animations\point.gclip" />
     <Content Include="Data\Animations\sit_back.gclip" />
+    <Content Include="Data\Animations\sit_chair.gclip" />
+    <Content Include="Data\Animations\sit_chair_get_a_load.gclip" />
     <Content Include="Data\Animations\sit_get_a_load.gclip" />
     <Content Include="Data\Training\Maps.json" />
     <Content Include="Data\Training\ctf_curriculo_inicial.json" />

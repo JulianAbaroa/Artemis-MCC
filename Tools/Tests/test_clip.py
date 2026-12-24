@@ -2,12 +2,14 @@
 test_clip.py
 Tests of Tools/clip.py: the bones it joins, the sides of each view and the image it writes. The poses come from the C++ (AnimationPlayerTests), here one is made by hand.
 """
+import json
 import os
 import struct
 import sys
 import zlib
 
 import numpy
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import clip  # noqa: E402
@@ -76,3 +78,38 @@ def test_a_hand_near_is_drawn_alone_and_stays_in_the_middle():
     for frame, gone in frames:
         numpy.testing.assert_allclose(frame["nodes"][2], (0, 0, clip.MIDDLE_HEIGHT), atol=1e-9)
         assert not gone.any()
+
+
+def seated_clip(turns, hips=(0, 0, -0.1)):
+    bones = ",\n".join(f'        "{bone}": {{ "keys": [ {{ "t": 0, "r": {list(turn)} }} ] }}' for bone, turn in turns.items())
+    return ('{\n    "description": "On a stool 0.20 world units high.",\n    "bones": {\n' + bones +
+            '\n    },\n    "hips": { "keys": [ { "t": 0, "p": ' + str(list(hips)) + ' } ] }\n}')
+
+
+def test_a_higher_seat_leaves_the_feet_at_their_height_and_flat():
+    turns = {"b_pelvis": (-4, -18, 0)}
+    for side, way in (("l", 1), ("r", -1)):
+        turns |= {f"b_{side}_thigh": (6 * way, -44, -4 * way), f"b_{side}_calf": (-3 * way, 23, 3), f"b_{side}_foot": (7, 14, 4 * way)}
+    thigh, calf = numpy.array([0, 0, -0.16]), numpy.array([-0.01, 0, -0.16])
+
+    def leg(text, side):
+        clip_read = json.loads(text)
+        turn = lambda bone: clip.Turn(clip_read["bones"][bone]["keys"][0]["r"])  # noqa: E731
+        upper = turn("b_pelvis") @ turn(f"b_{side}_thigh")
+        lower = upper @ turn(f"b_{side}_calf")
+        hip = numpy.array(clip_read["hips"]["keys"][0]["p"])
+        return hip, hip + upper @ thigh + lower @ calf, lower @ turn(f"b_{side}_foot")
+
+    text = seated_clip(turns)
+    places = {f"b_{side}_{part}": leg(text, side)[index] for side in "lr" for part, index in (("thigh", 0), ("foot", 1))}
+    for by in (0.03, -0.03):
+        raised = clip.RaiseSeat(text, places, by)
+        assert f"{0.2 + by:.2f} world units high" in raised
+        for side in "lr":
+            hip, ankle, foot = leg(raised, side)
+            assert hip[2] == pytest.approx(-0.1 + by)
+            assert ankle[2] == pytest.approx(places[f"b_{side}_foot"][2], abs=2e-4)
+            assert foot == pytest.approx(leg(text, side)[2], abs=1e-3)
+
+    with pytest.raises(ValueError):
+        clip.RaiseSeat(text, places, 0.5)
