@@ -162,6 +162,24 @@ TEST(AnimationFeetTests, ALoopThatTravelsDoesNotTakeAFootBackToItsStart)
     EXPECT_NEAR(foot.back().Translation[0], 0.4f, k_Near);
 }
 
+TEST(AnimationFeetTests, AFootOnItsToesDoesNotPutThemUnderTheFloor)
+{
+    const Rig rig{ SmallRig() };
+    AnimationClip clip{ MakeClip(20, false, [](std::size_t) { return Step{ .Hips = { 0.0, 0.0, -0.01 } }; }) };
+    for (BoneTrack& bone : clip.Bones)
+    {
+        if (bone.Node == "b_l_foot") std::ranges::fill(bone.Turns.Values, TurnOfDegrees(0.0, 30.0, 0.0));
+    }
+    const PlantResult result{ PlantFeet(clip, rig, {}) };
+    ASSERT_TRUE(result.Clip) << result.Problem;
+    EXPECT_EQ(result.Stands, 2u);
+    for (const std::string_view name : { "b_l_toe", "b_r_toe" })
+    {
+        const float rest{ rig.Rest[static_cast<std::size_t>(FindNode(rig, name))].Translation[2] };
+        for (const BoneMatrix& toe : Follow(*result.Clip, rig, name)) EXPECT_NEAR(toe.Translation[2], rest, k_Near) << name;
+    }
+}
+
 TEST(AnimationFeetTests, WhatCannotBePlantedIsSaid)
 {
     const Rig rig{ SmallRig() };

@@ -55,6 +55,9 @@ namespace
     {
         std::array<std::size_t, 3> Nodes{};
         std::array<std::size_t, 3> Tracks{};
+
+        // The toes of a model without them are its ankle.
+        std::size_t Toes{};
     };
 
     // Where a leg is in a frame, in the space of the model: its joints, their turns from the rest and the turn of the node over it.
@@ -63,9 +66,12 @@ namespace
         std::array<Vec3, 3> Places{};
         std::array<std::array<double, 4>, 3> Turns{};
         std::array<double, 4> Above{};
+
+        // The height of the ankle with the foot on the floor, turned as it is: on its heel, or on its toes when they point down.
+        float Floor{};
     };
 
-    // Frames in a row with the foot in one place. In a loop the first can be near the end and the last past it.
+    // Frames in a row with the foot in one place, seen from above. In a loop the first can be near the end and the last past it.
     struct Stand
     {
         std::size_t First{};
@@ -95,6 +101,8 @@ namespace
             if (track == clip.Bones.end() || (joint > 0 && rig.Parents[leg.Nodes[joint]] != static_cast<std::int16_t>(leg.Nodes[joint - 1]))) return std::nullopt;
             leg.Tracks[joint] = static_cast<std::size_t>(track - clip.Bones.begin());
         }
+        const std::int16_t toes{ FindSlot(rig, std::format("{}_toes", side)) };
+        leg.Toes = toes != k_NoNode ? static_cast<std::size_t>(toes) : leg.Nodes[2];
         return leg;
     }
 
@@ -125,12 +133,13 @@ namespace
                 path[frame].Places[joint] = Vec3{ place[0], place[1], place[2] };
                 path[frame].Turns[joint] = turns[leg.Nodes[joint]];
             }
+            const float drop{ path[frame].Places[2].Z - nodes[leg.Toes].Translation[2] };
+            path[frame].Floor = (std::max)(rig.Rest[leg.Nodes[2]].Translation[2], rig.Rest[leg.Toes].Translation[2] + drop);
         }
         return path;
     }
 
-    // param floor: The height of the ankle at rest.
-    auto FindStands(const AnimationClip& clip, const std::vector<LegFrame>& path, float floor, const PlantOptions& options) -> std::vector<Stand>
+    auto FindStands(const AnimationClip& clip, const std::vector<LegFrame>& path, const PlantOptions& options) -> std::vector<Stand>
     {
         const bool isClosed{ IsClosed(clip) };
         const std::size_t frames{ path.size() };
@@ -141,7 +150,7 @@ namespace
             const std::size_t after{ frame + 1 < frames ? frame + 1 : (isClosed ? 0 : frame) };
             const Vec3 moved{ Subtract(placeOf(after), placeOf(before)) };
             const double seconds{ (after == frame || before == frame ? 1.0 : 2.0) / clip.Fps };
-            return placeOf(frame).Z - floor <= options.MaxLift && std::hypot(moved.X, moved.Y) / seconds <= options.MaxSpeed;
+            return placeOf(frame).Z - path[frame].Floor <= options.MaxLift && std::hypot(moved.X, moved.Y) / seconds <= options.MaxSpeed;
         };
 
         std::vector<bool> isStanding(frames);
@@ -166,7 +175,6 @@ namespace
             if (stand.Count >= shortest)
             {
                 stand.Place = Scale(stand.Place, 1.0f / static_cast<float>(stand.Count));
-                stand.Place.Z = floor;
                 found.push_back(stand);
             }
             stand = Stand{};
@@ -235,15 +243,15 @@ namespace Animation::Feet::System
         PlantResult result{ .Clip = clip };
         for (const Leg& leg : { *left, *right })
         {
-            const float floor{ rig.Rest[leg.Nodes[2]].Translation[2] };
             std::vector<LegFrame> path{ FollowLeg(clip, rig, leg, frames) };
             if (path.empty()) return PlantResult{ .Problem = "the clip cannot be posed on the model" };
 
-            const std::vector<Stand> stands{ FindStands(clip, path, floor, options) };
+            const std::vector<Stand> stands{ FindStands(clip, path, options) };
             result.Stands += stands.size();
             for (std::size_t frame{ 0 }; frame < frames; ++frame)
             {
                 const Vec3 ankle{ path[frame].Places[2] };
+                const float floor{ path[frame].Floor };
                 Vec3 target{ ankle };
                 float most{ 0.0f };
                 for (const Stand& stand : stands)
@@ -251,7 +259,7 @@ namespace Animation::Feet::System
                     const float share{ ShareOf(clip, stand, frame, frames, options.Ease) };
                     if (share <= most) continue;
                     most = share;
-                    target = Add(ankle, Scale(Subtract(stand.Place, ankle), share));
+                    target = Add(ankle, Scale(Subtract(Vec3{ stand.Place.X, stand.Place.Y, floor }, ankle), share));
                 }
                 if (target.Z < floor)
                 {

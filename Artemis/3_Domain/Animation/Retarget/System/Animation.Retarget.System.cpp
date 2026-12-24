@@ -8,6 +8,8 @@ import Blam.Layout.Object.Type;
 import Animation.Skeleton.Type;
 import Animation.Skeleton.System;
 import Animation.Clip.Type;
+import Animation.Player.Type;
+import Animation.Player.System;
 import Animation.Bvh.Type;
 import Animation.Bvh.System;
 import Animation.Retarget.Type;
@@ -19,10 +21,12 @@ namespace
     using Common::Json::Type::JsonNode;
     using Common::Json::Type::JsonReading;
     using Common::Math::Type::Vec3;
+    using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Animation::Skeleton::Type::Rig;
     using Animation::Clip::Type::AnimationClip;
     using Animation::Clip::Type::BoneTrack;
     using Animation::Clip::Type::TrackCurve;
+    using Animation::Player::Type::ClipBinding;
     using Animation::Bvh::Type::BvhJoint;
     using Animation::Bvh::Type::BvhMotion;
     using Animation::Bvh::Type::BvhPose;
@@ -42,14 +46,19 @@ namespace
     using Common::Math::System::Length;
     using Common::Math::System::MultiplyQuaternions;
     using Common::Math::System::Normalize;
+    using Common::Math::System::QuaternionAbout;
     using Common::Math::System::QuaternionBetween;
     using Common::Math::System::QuaternionOfRotation;
     using Common::Math::System::Scale;
     using Common::Math::System::Subtract;
     using Common::Math::System::Turn;
+    using Animation::Player::System::BindClip;
+    using Animation::Player::System::ComposePose;
+    using Animation::Player::System::SampleClip;
     using Animation::Bvh::System::FramePose;
     using Animation::Bvh::System::OffsetPose;
     using Animation::Skeleton::System::FindSlot;
+    using Common::Math::Type::k_WorldUp;
     using Animation::Skeleton::Type::k_NoNode;
     using Animation::Skeleton::Type::k_NoTurn;
 
@@ -64,9 +73,13 @@ namespace
     constexpr float k_Tiny{ 1e-6f };
     constexpr double k_MinFps{ 1.0 };
 
+    // The length of the mean of the directions the hips face, from 0 to 1: over this the performer keeps facing one way (about 25 degrees to each side).
+    constexpr double k_SameFacing{ 0.9 };
+
     // Without these there is no floor, no scale and no body.
     constexpr std::array<std::string_view, 7> k_NeededSlots{ "hips", "left_upper_leg", "left_lower_leg", "left_foot", "right_upper_leg", "right_lower_leg",
         "right_foot" };
+    constexpr std::array<std::string_view, 3> k_FingerEnds{ "_proximal", "_intermediate", "_distal" };
     constexpr std::array<std::string_view, 4> k_FloorSlots{ "left_foot", "right_foot", "left_toes", "right_toes" };
 
     // The bones whose direction may differ between two rest poses, each one from its joint to the next. Without the second joint in both bodies the bone takes the
@@ -166,15 +179,15 @@ namespace
 
         // Finds the axes of the performer in its rest pose.
         // return: False when it does not stand.
-        auto Stand(const RetargetOptions& options) -> bool
+        auto Stand(UpAxis asked, const std::optional<std::size_t>& restFrame) -> bool
         {
-            m_Rest = options.RestFrame ? FramePose(m_Motion, *options.RestFrame) : OffsetPose(m_Motion);
+            m_Rest = restFrame ? FramePose(m_Motion, *restFrame) : OffsetPose(m_Motion);
             const auto at = [&](std::string_view slot) -> const Vec3& { return m_Rest.Positions[m_Slots.find(slot)->second]; };
 
             const Vec3 feet{ Scale(Add(at("left_foot"), at("right_foot")), 0.5f) };
             Vec3 up{ NearAxis(Subtract(at("hips"), feet)) };
-            if (options.Up == UpAxis::Y) up = Vec3{ 0.0f, 1.0f, 0.0f };
-            if (options.Up == UpAxis::Z) up = Vec3{ 0.0f, 0.0f, 1.0f };
+            if (asked == UpAxis::Y) up = Vec3{ 0.0f, 1.0f, 0.0f };
+            if (asked == UpAxis::Z) up = Vec3{ 0.0f, 0.0f, 1.0f };
 
             const Vec3 across{ NearAxis(Subtract(at("left_upper_leg"), at("right_upper_leg"))) };
             const Vec3 left{ Normalize(Subtract(across, Scale(up, Dot(across, up))), Vec3{}) };
@@ -215,17 +228,6 @@ namespace
             return MultiplyQuaternions(MultiplyQuaternions(m_Axes, turn), InverseQuaternion(m_Axes));
         }
 
-        // return: The height of the lowest joint of the feet.
-        auto LowestFoot(const BvhPose& pose) const -> float
-        {
-            float lowest{ std::numeric_limits<float>::infinity() };
-            for (const std::string_view slot : k_FloorSlots)
-            {
-                if (this->Has(slot)) lowest = (std::min)(lowest, this->At(pose, slot).Z);
-            }
-            return lowest;
-        }
-
         auto LegLength() const -> float
         {
             return Distance(this->At(m_Rest, "left_upper_leg"), this->At(m_Rest, "left_lower_leg")) +
@@ -264,6 +266,54 @@ namespace
         return corrections;
     }
 
+    // return: The turn about up that makes the performer look forward: on average, or in the first frame when it does not keep facing one way.
+    auto FaceForward(const Performer& performer, const BvhMotion& motion, std::size_t first, std::size_t last, std::size_t step) -> std::array<double, 4>
+    {
+        std::array<double, 2> start{};
+        std::array<double, 2> sum{};
+        double count{ 0.0 };
+        for (std::size_t frame{ first }; frame <= last; frame += step)
+        {
+            const Vec3 facing{ Turn(performer.TurnOf(FramePose(motion, frame), "hips"), Vec3{ 1.0f, 0.0f, 0.0f }) };
+            const double length{ (std::max)(std::hypot(facing.X, facing.Y), k_Tiny) };
+            const std::array<double, 2> level{ facing.X / length, facing.Y / length };
+            if (frame == first) start = level;
+            sum = { sum[0] + level[0], sum[1] + level[1] };
+            count += 1.0;
+        }
+        const std::array<double, 2>& way{ std::hypot(sum[0], sum[1]) > k_SameFacing * count ? sum : start };
+        return QuaternionAbout(k_WorldUp, -std::atan2(way[1], way[0]));
+    }
+
+    // return: How far the lowest foot of a clip is over the height it has when the model rests.
+    auto LowestFoot(const AnimationClip& clip, const Rig& rig) -> float
+    {
+        const ClipBinding binding{ BindClip(clip, rig) };
+        const BoneMatrix origin{ .Scale = 1.0f, .Rotation = { 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f } };
+        std::vector<BoneMatrix> nodes(rig.Names.size());
+        float lowest{ std::numeric_limits<float>::infinity() };
+        for (std::size_t frame{ 0 }; frame < clip.Hips.Values.size(); ++frame)
+        {
+            if (!ComposePose(rig, SampleClip(clip, binding, rig, static_cast<double>(frame) / clip.Fps), origin, nodes)) return 0.0f;
+            for (const std::string_view slot : k_FloorSlots)
+            {
+                const std::int16_t node{ FindSlot(rig, slot) };
+                if (node != k_NoNode) lowest = (std::min)(lowest, nodes[static_cast<std::size_t>(node)].Translation[2] - RestOf(rig, slot).Z);
+            }
+        }
+        return lowest;
+    }
+
+    // return: How many slots of a file are of the body and how many it has in all. A lone finger does not tell one convention from another.
+    auto RankOf(const SourceSlots& slots) -> std::pair<std::size_t, std::size_t>
+    {
+        const auto isBody = [](const SourceSlots::value_type& slot) -> bool
+        {
+            return std::ranges::none_of(k_FingerEnds, [&](std::string_view end) -> bool { return slot.first.ends_with(end); });
+        };
+        return { static_cast<std::size_t>(std::ranges::count_if(slots, isBody)), slots.size() };
+    }
+
     auto Fail(RetargetResult result, std::string problem) -> RetargetResult
     {
         result.Problem = std::move(problem);
@@ -293,6 +343,7 @@ namespace Animation::Retarget::System
             }
 
             NameConvention& convention{ names.Conventions.emplace_back(NameConvention{ .Name = name->Text }) };
+            if (const JsonNode* const rest{ FindItem(item, "rest_frame") }; rest != nullptr) convention.RestFrame = static_cast<std::size_t>(rest->Number);
             for (const JsonNode& prefix : prefixes->Items) convention.Prefixes.push_back(Plain(prefix.Text));
             for (std::size_t joint{ 0 }; joint < joints->Items.size(); ++joint) convention.Joints.emplace(Plain(joints->Names[joint]), joints->Items[joint].Text);
         }
@@ -305,12 +356,14 @@ namespace Animation::Retarget::System
         if (!rig.IsValid) return Fail(std::move(result), std::format("the model cannot be posed: {}", rig.Reason));
 
         SourceSlots slots{};
+        std::optional<std::size_t> addedFrame{};
         for (const NameConvention& convention : conventions)
         {
             SourceSlots matched{ MatchJoints(motion, convention) };
-            if (matched.size() <= slots.size()) continue;
+            if (RankOf(matched) <= RankOf(slots)) continue;
             slots = std::move(matched);
             result.Convention = convention.Name;
+            addedFrame = convention.RestFrame;
         }
 
         std::string missing{};
@@ -325,7 +378,12 @@ namespace Animation::Retarget::System
 
         const std::size_t last{ (std::min)(options.LastFrame.value_or(motion.FrameCount - 1), motion.FrameCount - 1) };
         if (!missing.empty()) return Fail(std::move(result), std::format("no joint of the file, or no node of the model, for:{}", missing));
-        if (options.FirstFrame > last || options.RestFrame.value_or(0) >= motion.FrameCount)
+
+        // A file with nothing after the frame the convention adds does not have it.
+        if (addedFrame.value_or(0) + 1 >= motion.FrameCount) addedFrame.reset();
+        const std::optional<std::size_t> restFrame{ options.RestFrame ? options.RestFrame : addedFrame };
+        const std::size_t first{ options.FirstFrame.value_or(addedFrame ? *addedFrame + 1 : 0) };
+        if (first > last || restFrame.value_or(0) >= motion.FrameCount)
         {
             return Fail(std::move(result), std::format("a frame that is not in the {} of the file", motion.FrameCount));
         }
@@ -336,7 +394,7 @@ namespace Animation::Retarget::System
             const std::string& name{ motion.Joints[joint].Name };
             if (!name.empty() && !performer.IsMapped(joint)) result.IgnoredJoints.push_back(name);
         }
-        if (!performer.Stand(options)) return Fail(std::move(result), "the rest pose of the file does not stand: give a frame that does");
+        if (!performer.Stand(options.Up, restFrame)) return Fail(std::move(result), "the rest pose of the file does not stand: give a frame that does");
 
         const float sourceLeg{ performer.LegLength() };
         const float targetLeg{ Distance(RestOf(rig, "left_upper_leg"), RestOf(rig, "left_lower_leg")) + Distance(RestOf(rig, "left_lower_leg"), RestOf(rig, "left_foot")) };
@@ -367,13 +425,12 @@ namespace Animation::Retarget::System
 
         const std::map<std::string, std::array<double, 4>, std::less<>> corrections{ CorrectLimbs(performer, rig) };
         std::vector<Vec3> hips{};
-        float floor{ std::numeric_limits<float>::infinity() };
+        const std::array<double, 4> facing{ FaceForward(performer, motion, first, last, step) };
         std::vector<std::array<double, 4>> turns(rig.Names.size(), k_NoTurn);
-        for (std::size_t frame{ options.FirstFrame }; frame <= last; frame += step)
+        for (std::size_t frame{ first }; frame <= last; frame += step)
         {
             const BvhPose pose{ FramePose(motion, frame) };
-            hips.push_back(performer.At(pose, "hips"));
-            floor = (std::min)(floor, performer.LowestFoot(pose));
+            hips.push_back(Turn(facing, performer.At(pose, "hips")));
 
             // The turn of each node in the model, and from it the one relative to its parent, whatever the joints either body has in between.
             for (const std::int16_t index : rig.Order)
@@ -385,23 +442,39 @@ namespace Animation::Retarget::System
                 if (slotOfNode[node] == nullptr) continue;
 
                 const auto correction{ corrections.find(*slotOfNode[node]) };
-                const std::array<double, 4> turn{ performer.TurnOf(pose, *slotOfNode[node]) };
+                const std::array<double, 4> turn{ MultiplyQuaternions(facing, performer.TurnOf(pose, *slotOfNode[node])) };
                 turns[node] = correction != corrections.end() ? MultiplyQuaternions(turn, correction->second) : turn;
                 clip.Bones[trackOfNode[node]].Turns.Values.push_back(MultiplyQuaternions(InverseQuaternion(above), turns[node]));
             }
         }
 
-        // Level: from where the clip starts. Up: from the height of the hips over the feet when the performer rests.
-        const float standing{ performer.At(performer.RestPose(), "hips").Z - performer.LowestFoot(performer.RestPose()) };
         for (const Vec3& place : hips)
         {
             clip.Hips.Values.push_back({ (place.X - hips.front().X) * result.Scale, (place.Y - hips.front().Y) * result.Scale,
-                (place.Z - floor - standing) * result.Scale });
+                (place.Z - hips.front().Z) * result.Scale });
         }
 
         const std::size_t frames{ hips.size() };
         clip.Duration = static_cast<double>(clip.IsLooping ? frames : (std::max)(frames - 1, std::size_t{ 1 })) / clip.Fps;
+
+        // The floor is found with the legs of the model: the ones of the performer bend in another way in its rest pose.
+        const double lowest{ LowestFoot(clip, rig) };
+        for (std::array<double, 3>& offset : clip.Hips.Values) offset[2] -= lowest;
         result.Clip = std::move(clip);
         return result;
+    }
+
+    auto RemoveTravel(AnimationClip& clip) -> Vec3
+    {
+        std::vector<std::array<double, 3>>& hips{ clip.Hips.Values };
+        if (!clip.Hips.IsSampled || hips.size() < 2) return Vec3{};
+
+        const auto steps{ static_cast<double>(hips.size() - 1) };
+        const std::array<double, 2> travel{ (hips.back()[0] - hips.front()[0]) / steps, (hips.back()[1] - hips.front()[1]) / steps };
+        for (std::size_t frame{ 0 }; frame < hips.size(); ++frame)
+        {
+            for (std::size_t axis{ 0 }; axis < travel.size(); ++axis) hips[frame][axis] -= travel[axis] * static_cast<double>(frame);
+        }
+        return Vec3{ static_cast<float>(travel[0] * clip.Fps), static_cast<float>(travel[1] * clip.Fps), 0.0f };
     }
 }

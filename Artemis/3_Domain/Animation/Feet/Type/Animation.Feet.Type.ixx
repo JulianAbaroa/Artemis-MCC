@@ -8,7 +8,7 @@ export namespace Animation::Feet::Type
     // When a foot is taken as standing, in the measures of the spartan (0.7 tall).
     struct PlantOptions
     {
-        // The most a standing ankle is over its height at rest, in world units (6 cm).
+        // The most a standing foot is over the floor, in world units (6 cm).
         float MaxLift{ 0.02f };
 
         // The most a standing ankle moves along the floor, in world units per second (45 cm/s).

@@ -17,6 +17,9 @@ export namespace Animation::Retarget::Type
         std::string Name{};
         std::vector<std::string> Prefixes{};
         JointSlots Joints{};
+
+        // The frame its files add to the motion to show the performer in a T pose. It is not part of the motion.
+        std::optional<std::size_t> RestFrame{};
     };
 
     struct NamesReading
@@ -44,11 +47,13 @@ export namespace Animation::Retarget::Type
         double MaxFps{ 30.0 };
         UpAxis Up{ UpAxis::Auto };
 
-        // The frame where the performer stands in a T pose or an A pose, for a file whose offsets are not one. Without it, the pose of the offsets.
+        // The frame where the performer stands in a T pose or an A pose, for a file whose offsets are not one. Without it, the one of the
+        // convention of the file, or the pose of the offsets.
         std::optional<std::size_t> RestFrame{};
 
         // The part of the file to take, both included.
-        std::size_t FirstFrame{ 0 };
+        // Without a first one, the file from its beginning or from after the frame the convention adds.
+        std::optional<std::size_t> FirstFrame{};
         std::optional<std::size_t> LastFrame{};
     };
 

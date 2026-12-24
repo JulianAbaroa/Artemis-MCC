@@ -159,7 +159,7 @@ A roster (LS.1, DA0284) is how many bots each team has plus how many go to the t
 ## Skeletons
 
 - `Skeletons/spartan_reach.json` (AN.0, DA0551): the skeleton of `objects\characters\spartans\spartans`, read from forge_halo on 2026-12-24 and checked on m10 and ff20_courtyard (same names, order and parents; `fp_body` has the same nodes). `nodes` lists `index`, `name`, `parent` and `role`; `roles` says what each role means (`deform`, `twist` for the `_fixup` helpers, `jiggle`, `armor`, `attachment` for the grips, `engine_control` for the pedestal and the aim nodes). `humanoid` maps the usual humanoid slots (`hips`, `left_upper_arm`, `left_index_proximal`...) to node names, for retargeting clips (AN.2, AN.3).
-- `Skeletons/humanoid_names.json` (AN.3): `conventions`, each one with its `name` (`mixamo`, `cmu`, `biped`, `poser`), the `prefixes` its files may put before a name and `joints`, from the name of a joint to a humanoid slot. Names are compared without capitals, spaces or signs. The importer takes the convention that names the most joints of the file. Hand-edited.
+- `Skeletons/humanoid_names.json` (AN.3): `conventions`, each one with its `name` (`mixamo`, `cmu`, `biped`, `poser`), the `prefixes` its files may put before a name and `joints`, from the name of a joint to a humanoid slot. Names are compared without capitals, spaces or signs. The importer takes the convention that names the most joints of the body in the file. `rest_frame`, optional, is the frame its files add with the performer in a T pose: it is taken as the rest and left out of the clip. Hand-edited.
 - Names, never string ids: the string id of a name changes from map to map, so code resolves the name of a node with the string id table of the loaded map (`Blam.Map` `StringIdService`). Hand-edited, nothing generates it yet.
 
 ## Animations
@@ -189,7 +189,7 @@ A `.gclip` is a JSON file (AN.2, DA0468) that `Artemis.Animation` reads. It name
 - Imported clips have `fps` and `samples` (one `[x, y, z, w]`, or `[x, y, z]` in the hips, per frame) in place of `duration` and `keys`.
 - A field that is not known, a key out of order or another version is refused with its place. A bone the model does not have is reported and the others play.
 - `idle` (6 s loop: two breaths, the weight from one leg to the other), `look_side` (3.6 s: the head to its left and back) and `explain` (4 s: the right hand marks two points) are the clips of the presenter, made by hand. The three start with the arms the same way, down at the sides, so one goes into another. `AnimationClipLibraryTests` checks every clip of the folder.
-- `python Tools/clip.py draw FILE` draws a clip as a stick figure without the game, and `python Tools/clip.py convert FILE.bvh` makes one from a `.bvh` (`--feet` holds the feet that slide). No clip made by others goes in the repo without its licence written here.
+- `python Tools/clip.py draw FILE` draws a clip as a stick figure without the game, and `python Tools/clip.py convert FILE.bvh` makes one from a `.bvh` (`--feet` holds the feet that slide, `--in-place` takes out the travel of a walk so it can loop). No clip made by others goes in the repo without its licence written here.
 
 ## Training
 

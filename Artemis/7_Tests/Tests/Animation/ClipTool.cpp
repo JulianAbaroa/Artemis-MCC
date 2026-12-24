@@ -2,6 +2,7 @@
 
 import Common.Json.Type;
 import Common.Json.System;
+import Common.Math.Type;
 import Common.Text.System;
 import Blam.Layout.Object.Type;
 import Animation.Skeleton.Type;
@@ -26,6 +27,7 @@ namespace
 {
     using Common::Json::Type::JsonNode;
     using Common::Json::Type::JsonReading;
+    using Common::Math::Type::Vec3;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Animation::Skeleton::Type::NodeRole;
     using Animation::Skeleton::Type::Rig;
@@ -52,6 +54,7 @@ namespace
     using Animation::Player::System::SampleClip;
     using Animation::Bvh::System::ParseBvh;
     using Animation::Retarget::System::ParseNames;
+    using Animation::Retarget::System::RemoveTravel;
     using Animation::Retarget::System::Retarget;
     using Animation::Feet::System::PlantFeet;
     using Tests::Support::Animation::DataFolder;
@@ -116,7 +119,7 @@ namespace
         options.MaxFps = NumberOf(request, "fps").value_or(options.MaxFps);
         options.Up = up == "y" ? UpAxis::Y : (up == "z" ? UpAxis::Z : UpAxis::Auto);
         options.RestFrame = FrameOf(request, "rest");
-        options.FirstFrame = FrameOf(request, "first").value_or(0);
+        options.FirstFrame = FrameOf(request, "first");
         options.LastFrame = FrameOf(request, "last");
         RetargetResult result{ Retarget(*source.Motion, names.Conventions, rig, options) };
         if (!result.Clip) return ProblemOf(result.Problem);
@@ -129,9 +132,11 @@ namespace
             result.Clip = std::move(planted.Clip);
         }
 
+        // After the feet: they stand on a floor the body goes over.
+        const Vec3 travel{ IsAsked(request, "in_place") ? RemoveTravel(*result.Clip) : Vec3{} };
         WriteText(TextOf(request, "out"), FormatClip(*result.Clip));
-        return std::format("{{\"problem\":\"\",\"convention\":\"{}\",\"scale\":{},\"frames\":{},\"fps\":{},\"ignored\":{},\"empty\":{},\"stands\":{},\"lifted\":{}}}", result.Convention, result.Scale,
-            result.Clip->Hips.Values.size(), result.Clip->Fps, ListOf(result.IgnoredJoints), ListOf(result.EmptySlots), planted.Stands, planted.Lifted);
+        return std::format("{{\"problem\":\"\",\"convention\":\"{}\",\"scale\":{},\"frames\":{},\"fps\":{},\"ignored\":{},\"empty\":{},\"stands\":{},\"lifted\":{},\"travel\":[{},{}]}}", result.Convention, result.Scale,
+            result.Clip->Hips.Values.size(), result.Clip->Fps, ListOf(result.IgnoredJoints), ListOf(result.EmptySlots), planted.Stands, planted.Lifted, travel.X, travel.Y);
     }
 
     // return: Where the nodes are and where the head looks.

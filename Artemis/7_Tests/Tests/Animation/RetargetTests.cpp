@@ -46,6 +46,7 @@ namespace
     using Animation::Player::System::SampleClip;
     using Animation::Bvh::System::ParseBvh;
     using Animation::Retarget::System::ParseNames;
+    using Animation::Retarget::System::RemoveTravel;
     using Animation::Retarget::System::Retarget;
     using Tests::Support::Animation::DataFolder;
     using Tests::Support::Animation::Origin;
@@ -207,12 +208,15 @@ TEST(AnimationRetargetTests, ATPoseStaysATPoseAndItsArmsDownAreTheRestOfTheModel
     ExpectWay(Way(open, rig, "right_upper_arm", "right_hand"), Vec3{ 0, -1, 0 });
 
     // The legs of the small body are not quite straight and the ones of the performer are, so only the upper body is compared.
+    // They stand a little higher.
     const std::vector<BoneMatrix> down{ NodesAt(result, rig, 1) };
+    const auto hips{ static_cast<std::size_t>(FindSlot(rig, "hips")) };
+    const float lift{ down[hips].Translation[2] - rig.Rest[hips].Translation[2] };
     for (const std::string_view name : { "b_l_upperarm", "b_l_forearm", "b_l_hand", "b_l_middle2", "b_r_upperarm", "b_r_hand", "b_head", "b_l_forearm_fixup" })
     {
         const auto node{ static_cast<std::size_t>(FindNode(rig, name)) };
         for (std::size_t index{ 0 }; index < 9; ++index) EXPECT_NEAR(down[node].Rotation[index], rig.Rest[node].Rotation[index], 1e-3f) << name;
-        for (std::size_t axis{ 0 }; axis < 3; ++axis) EXPECT_NEAR(down[node].Translation[axis], rig.Rest[node].Translation[axis], k_Near) << name;
+        for (std::size_t axis{ 0 }; axis < 3; ++axis) EXPECT_NEAR(down[node].Translation[axis] - (axis == 2 ? lift : 0.0f), rig.Rest[node].Translation[axis], k_Near) << name;
     }
 }
 
@@ -268,10 +272,11 @@ TEST(AnimationRetargetTests, TheHipsMoveByTheLengthOfTheLegs)
     const std::vector<std::array<double, 3>>& hips{ result.Clip->Hips.Values };
     ASSERT_EQ(hips.size(), 3u);
     EXPECT_NEAR(hips[0][0], 0.0, 1e-6);
-    EXPECT_NEAR(hips[0][2], 0.0, 1e-6);
+    // The legs of the performer are straight and the ones of the small body are not quite.
+    EXPECT_NEAR(hips[0][2], 0.0, 2e-4);
     EXPECT_NEAR(hips[1][0], 40.0 * result.Scale, 1e-6);
     EXPECT_NEAR(hips[1][1], 8.0 * result.Scale, 1e-6);
-    EXPECT_NEAR(hips[2][2], 5.0 * result.Scale, 1e-6);
+    EXPECT_NEAR(hips[2][2] - hips[0][2], 5.0 * result.Scale, 1e-6);
 }
 
 TEST(AnimationRetargetTests, EveryConventionIsRecognized)
@@ -343,6 +348,108 @@ TEST(AnimationRetargetTests, ARestFrameTakesThePlaceOfTheOffsets)
     ExpectWay(Way(NodesAt(result, rig, 1), rig, "left_upper_arm", "left_hand"), Vec3{ 0, 1, 0 });
 }
 
+TEST(AnimationRetargetTests, ALoneFingerDoesNotHideTheConventionOfTheBody)
+{
+    // The files of CMU name the first finger as Mixamo does, and the bones of the back in another way.
+    const Rig rig{ SmallRig() };
+    const FileStyle style{ .Rename = [](std::string_view name) {
+        const std::map<std::string_view, std::string_view> names{ { "Spine", "LowerBack" }, { "Spine1", "Spine" }, { "Spine2", "Spine1" }, { "Neck", "LeftHandIndex1" } };
+        const auto found{ names.find(name) };
+        return std::string{ found != names.end() ? found->second : name };
+    } };
+    const RetargetResult result{ Import(WriteBvh({ Frame{} }, style), rig) };
+    ASSERT_TRUE(result.Clip) << result.Problem;
+    EXPECT_EQ(result.Convention, "cmu");
+    EXPECT_EQ(result.IgnoredJoints, std::vector<std::string>{ "LeftHandIndex1" });
+}
+
+TEST(AnimationRetargetTests, TheFrameAConventionAddsIsTheRestAndNotPartOfTheClip)
+{
+    const Rig rig{ SmallRig() };
+    const FileStyle style{ .Rename = [](std::string_view name) {
+        return std::string{ name == "Spine" ? "LowerBack" : (name == "Spine1" ? "Spine" : (name == "Spine2" ? "Spine1" : name)) };
+    } };
+    // The head of the offsets looks 30 degrees down when it is straight in the added frame.
+    const JointTurn straight{ "Head", { -30, 0, 0 } };
+    const RetargetResult result{ Import(WriteBvh({ Frame{ .Turns = { straight } }, Frame{ .Turns = { straight } }, Frame{ .Turns = { straight } } }, style), rig) };
+    ASSERT_TRUE(result.Clip) << result.Problem;
+    EXPECT_EQ(result.Clip->Hips.Values.size(), 2u);
+    const auto head{ static_cast<std::size_t>(FindSlot(rig, "head")) };
+    const std::vector<BoneMatrix> nodes{ NodesAt(result, rig, 0) };
+    for (std::size_t index{ 0 }; index < 9; ++index) EXPECT_NEAR(nodes[head].Rotation[index], rig.Rest[head].Rotation[index], 1e-3f);
+
+    EXPECT_EQ(Import(WriteBvh({ Frame{}, Frame{}, Frame{} }, style), rig, RetargetOptions{ .FirstFrame = 0 }).Clip->Hips.Values.size(), 3u);
+}
+
+TEST(AnimationRetargetTests, TheClipLooksForwardWhateverWayThePerformerFaced)
+{
+    const Rig rig{ SmallRig() };
+    const auto walk = [&](float degrees, float swing) -> std::string
+    {
+        std::vector<Frame> frames{};
+        for (std::size_t frame{ 0 }; frame < 3; ++frame)
+        {
+            const auto step{ static_cast<float>(frame) };
+            const float radians{ degrees * std::numbers::pi_v<float> / 180.0f };
+            frames.push_back(Frame{ .Hips = { 50.0f + (10.0f * step * std::sin(radians)), 90.0f, 10.0f * step * std::cos(radians) },
+                .Turns = { { "Hips", { 0, degrees + (swing * (step - 1.0f)), 0 } } } });
+        }
+        return WriteBvh(frames);
+    };
+
+    // The hips swing 10 degrees to each side of the way of the walk, which is the one that has to be forward.
+    for (const float degrees : { 0.0f, 90.0f, 180.0f, -130.0f })
+    {
+        const RetargetResult result{ Import(walk(degrees, 10.0f), rig) };
+        ASSERT_TRUE(result.Clip) << result.Problem;
+        EXPECT_NEAR(result.Clip->Hips.Values[2][0], 20.0 * result.Scale, 1e-5) << degrees;
+        EXPECT_NEAR(result.Clip->Hips.Values[2][1], 0.0, 1e-5) << degrees;
+        ExpectWay(Way(NodesAt(result, rig, 1), rig, "right_upper_leg", "left_upper_leg"), Vec3{ 0, 1, 0 });
+    }
+
+    // One that turns around starts looking forward.
+    ExpectWay(Way(NodesAt(Import(walk(0.0f, 120.0f), rig), rig, 0), rig, "right_upper_leg", "left_upper_leg"), Vec3{ 0, 1, 0 });
+}
+
+TEST(AnimationRetargetTests, TheFeetAreOnTheFloorWithARestOfLegsApart)
+{
+    const Rig rig{ SmallRig() };
+    const Frame apart{ .Turns = { { "LeftUpLeg", { 0, 0, 25 } }, { "RightUpLeg", { 0, 0, -25 } } } };
+    const RetargetResult result{ Import(WriteBvh({ apart, Frame{} }), rig, RetargetOptions{ .RestFrame = 0, .FirstFrame = 1 }) };
+    const std::vector<BoneMatrix> nodes{ NodesAt(result, rig, 0) };
+    for (const std::string_view name : { "b_l_foot", "b_r_foot" }) EXPECT_GE(nodes[static_cast<std::size_t>(FindNode(rig, name))].Translation[2], 0.02f - k_Near) << name;
+    float lowest{ 1.0f };
+    for (const std::string_view name : { "b_l_foot", "b_r_foot", "b_l_toe", "b_r_toe" })
+    {
+        const auto node{ static_cast<std::size_t>(FindNode(rig, name)) };
+        lowest = (std::min)(lowest, nodes[node].Translation[2] - rig.Rest[node].Translation[2]);
+    }
+    EXPECT_NEAR(lowest, 0.0f, k_Near);
+}
+
+TEST(AnimationRetargetTests, AWalkInItsPlaceKeepsItsSwayAndItsHeight)
+{
+    const Rig rig{ SmallRig() };
+    std::vector<Frame> frames{};
+    for (std::size_t frame{ 0 }; frame <= 30; ++frame)
+    {
+        const double phase{ static_cast<double>(frame) * std::numbers::pi / 15.0 };
+        frames.push_back(Frame{ .Hips = { static_cast<float>(3.0 * std::sin(phase)), static_cast<float>(90.0 + (2.0 * std::sin(phase))), 5.0f * static_cast<float>(frame) } });
+    }
+    RetargetResult result{ Import(WriteBvh(frames), rig, RetargetOptions{ .IsLooping = true }) };
+    ASSERT_TRUE(result.Clip) << result.Problem;
+    const std::vector<std::array<double, 3>> before{ result.Clip->Hips.Values };
+    const Vec3 travel{ RemoveTravel(*result.Clip) };
+    EXPECT_NEAR(travel.X, 5.0 * result.Scale * 30.0, 1e-3);
+    EXPECT_NEAR(travel.Y, 0.0, 1e-5);
+    for (std::size_t frame{ 0 }; frame < before.size(); ++frame)
+    {
+        EXPECT_NEAR(result.Clip->Hips.Values[frame][0], 0.0, 1e-5) << frame;
+        EXPECT_NEAR(result.Clip->Hips.Values[frame][1], before[frame][1], 1e-5) << frame;
+        EXPECT_EQ(result.Clip->Hips.Values[frame][2], before[frame][2]) << frame;
+    }
+}
+
 TEST(AnimationRetargetTests, AFastFileKeepsOneFrameOutOfSomeAndTheClipCanBeWritten)
 {
     const Rig rig{ SmallRig() };
@@ -391,9 +498,11 @@ TEST(AnimationRetargetTests, TheSpartanTakesATPoseAndItsOwnRest)
         }
     }
     const std::vector<BoneMatrix> down{ NodesAt(Import(WriteBvh({ lowered }), rig), rig, 0) };
+    const auto hips{ static_cast<std::size_t>(FindSlot(rig, "hips")) };
+    const float lift{ down[hips].Translation[2] - rig.Rest[hips].Translation[2] };
     for (const std::string_view slot : { "left_lower_arm", "left_hand", "right_lower_arm", "right_hand" })
     {
         const auto node{ static_cast<std::size_t>(FindSlot(rig, slot)) };
-        for (std::size_t axis{ 0 }; axis < 3; ++axis) EXPECT_NEAR(down[node].Translation[axis], rig.Rest[node].Translation[axis], 1e-3f) << slot;
+        for (std::size_t axis{ 0 }; axis < 3; ++axis) EXPECT_NEAR(down[node].Translation[axis] - (axis == 2 ? lift : 0.0f), rig.Rest[node].Translation[axis], 1e-3f) << slot;
     }
 }

@@ -1,5 +1,5 @@
 {
-  "description": "The joint names of the common motion files (.bvh) and the humanoid slot of each one (AN.3). The convention with the most joints in a file is used. Names are compared without capitals, spaces or signs, without a namespace (up to the last colon) and with or without a prefix of the convention. The slots are the ones of the skeleton files.",
+  "description": "The joint names of the common motion files (.bvh) and the humanoid slot of each one (AN.3). The convention with the most joints of the body in a file is used. rest_frame is the frame its files add before the motion, with the performer in a T pose. Names are compared without capitals, spaces or signs, without a namespace (up to the last colon) and with or without a prefix of the convention. The slots are the ones of the skeleton files.",
   "conventions": [
     {
       "name": "mixamo",
@@ -64,7 +64,8 @@
     },
     {
       "name": "cmu",
-      "description": "The CMU library converted by cgspeed",
+      "description": "The CMU library converted by cgspeed. It does not measure the fingers",
+      "rest_frame": 0,
       "prefixes": [],
       "joints": {
         "Hips": "hips",

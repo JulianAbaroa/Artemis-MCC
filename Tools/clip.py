@@ -5,10 +5,13 @@ The animation clips of the Animator (.gclip, Data/README.md "Animations") withou
     python Tools/clip.py convert walk.bvh -o Data/Animations/walk.gclip --loop
                                           Writes the clip and says the convention of the names, the scale and what was not mapped.
         --name NAME                       Name of the clip (default: the name of the output).
-        --rest N                          Frame where the performer stands in a T pose or an A pose, for a file whose offsets are not one.
+        --rest N                          Frame where the performer stands in a T pose or an A pose, for a file whose offsets are not one. The files of
+                                          CMU have it in the first frame, and it is taken without asking.
         --first N, --last N               Part of the file to take, both included.
         --fps N                           Cap on the frames per second (default 30).
         --feet                            Holds each foot still while it stands and keeps it over the floor. For a file whose feet slide.
+        --in-place                        Takes the steady travel out of the hips, so a walk can loop, and says the speed the actor has to move at. A loop
+                                          needs a whole cycle: choose it with --first and --last.
         --up y|z                          Up axis of the file (default: from the feet to the hips).
     python Tools/clip.py draw Data/Animations/idle.gclip
                                           build/clips/idle.png: moments of the clip from the front, the side and above. The rest pose is behind in gray,
@@ -239,10 +242,12 @@ def Convert(args):
     os.makedirs(os.path.dirname(output), exist_ok=True)
     name = args.name or os.path.splitext(os.path.basename(output))[0]
     answer = Ask({"mode": "convert", "in": os.path.abspath(args.file), "out": output, "name": name, "loop": args.loop, "rest": args.rest, "first": args.first,
-                  "last": args.last, "fps": args.fps, "up": args.up, "feet": args.feet})
+                  "last": args.last, "fps": args.fps, "up": args.up, "feet": args.feet, "in_place": args.in_place})
     print(f"{output}: {answer['frames']} frames at {answer['fps']:g} per second, names of {answer['convention']}, scale {answer['scale']:.6g}")
     if args.feet:
         print(f"  feet: {answer['stands']} stands held, {answer['lifted']} times lifted out of the floor")
+    if args.in_place:
+        print("  travel taken out, in world units per second: {:.3f} forward, {:.3f} left".format(*answer["travel"]))
     if answer["ignored"]:
         print("  joints of the file that move nothing: " + ", ".join(answer["ignored"]))
     fingers = [slot for slot in answer["empty"] if slot.endswith(FINGER_ENDS)]
@@ -273,6 +278,7 @@ def Main():
     convert.add_argument("--name")
     convert.add_argument("--loop", action="store_true")
     convert.add_argument("--feet", action="store_true")
+    convert.add_argument("--in-place", action="store_true")
     for option in ("--rest", "--first", "--last"):
         convert.add_argument(option, type=int)
     convert.add_argument("--fps", type=float)
