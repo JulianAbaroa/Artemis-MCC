@@ -22,7 +22,7 @@ the development tools and the tests may import them.
 | Module | What it gives |
 |---|---|
 | `Blam.Map.Layer` | The facade: stores and services of the loaded map; `Cleanup()` forgets it. |
-| `Blam.Map.Reader.Type`, `Blam.Map.Reader.State`, `Blam.Map.Reader.System` | File header, tag index, string ids (`StringIdService::Resolve` gives the string of a string id of the loaded map, `StringIdToIndex` is the pure decoding: index in the low 19 bits, namespace above, the strings of the map after every namespace, DA-nueva-1), data streams and tag references, and the geometry of the structure bsps: render triangles (`GeometryLoaderService`) and collision (`GeometryCollisionService`: static surfaces and the instanced geometry definitions with their placements, read from the collision resource). |
+| `Blam.Map.Reader.Type`, `Blam.Map.Reader.State`, `Blam.Map.Reader.System` | File header, tag index, string ids (`StringIdService::Resolve` gives the string of a string id of the loaded map, `StringIdToIndex` is the pure decoding: index in the low 19 bits, namespace above, the strings of the map after every namespace, DA0551), data streams and tag references, and the geometry of the structure bsps: render triangles (`GeometryLoaderService`) and collision (`GeometryCollisionService`: static surfaces and the instanced geometry definitions with their placements, read from the collision resource). |
 | `Blam.Map.Tag.Type`, `Blam.Map.Tag.State`, `Blam.Map.Tag.System` | Generated tag structs, the catalog and the tag readers. |
 
 ## Depends on

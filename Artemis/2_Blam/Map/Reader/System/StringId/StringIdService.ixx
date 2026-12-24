@@ -8,7 +8,7 @@ import std;
 
 export namespace Blam::Map::Reader::System
 {
-    // Turns a string id into the index of its string in the table of the map (DA-nueva-1, AN.0).
+    // Turns a string id into the index of its string in the table of the map (DA0551, AN.0).
     // note: Pure. The namespaces are laid out one after the other. In namespace 0 an index at or past its own count is a string of
     // the map itself, stored after every namespace. The same name has a different string id in each map, so a string id is only
     // meaningful with the counts of the map it came from.

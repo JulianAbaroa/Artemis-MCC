@@ -156,7 +156,7 @@ A roster (LS.1, DA0284) is how many bots each team has plus how many go to the t
 
 ## Skeletons
 
-- `Skeletons/spartan_reach.json` (AN.0, DA-nueva-1): the skeleton of `objects\characters\spartans\spartans`, read from forge_halo on 2026-12-24 and checked on m10 and ff20_courtyard (same names, order and parents; `fp_body` has the same nodes). `nodes` lists `index`, `name`, `parent` and `role`; `roles` says what each role means (`deform`, `twist` for the `_fixup` helpers, `jiggle`, `armor`, `attachment` for the grips, `engine_control` for the pedestal and the aim nodes). `humanoid` maps the usual humanoid slots (`hips`, `left_upper_arm`, `left_index_proximal`...) to node names, for retargeting clips (AN.2, AN.3).
+- `Skeletons/spartan_reach.json` (AN.0, DA0551): the skeleton of `objects\characters\spartans\spartans`, read from forge_halo on 2026-12-24 and checked on m10 and ff20_courtyard (same names, order and parents; `fp_body` has the same nodes). `nodes` lists `index`, `name`, `parent` and `role`; `roles` says what each role means (`deform`, `twist` for the `_fixup` helpers, `jiggle`, `armor`, `attachment` for the grips, `engine_control` for the pedestal and the aim nodes). `humanoid` maps the usual humanoid slots (`hips`, `left_upper_arm`, `left_index_proximal`...) to node names, for retargeting clips (AN.2, AN.3).
 - Names, never string ids: the string id of a name changes from map to map, so code resolves the name of a node with the string id table of the loaded map (`Blam.Map` `StringIdService`). Hand-edited, nothing generates it yet.
 
 ## Training

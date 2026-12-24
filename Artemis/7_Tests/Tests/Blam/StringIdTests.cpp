@@ -10,7 +10,7 @@ import Tests.Support.Log;
 import Tests.Support.Maps;
 import std;
 
-// String ids of Blam.Map (AN.0, DA-nueva-1): how a string id becomes the index of its string, by hand and on forge_halo. The ids and
+// String ids of Blam.Map (AN.0, DA0551): how a string id becomes the index of its string, by hand and on forge_halo. The ids and
 // names of forge_halo are the ones the AN.0 reader script printed on 2026-12-24 for objects\characters\spartans\spartans.
 
 namespace

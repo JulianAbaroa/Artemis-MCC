@@ -58,7 +58,7 @@ namespace Blam::Map::Reader::System
             return std::nullopt;
         }
 
-        // The string id fields follow each other from k_StringTableCount (DA-nueva-1).
+        // The string id fields follow each other from k_StringTableCount (DA0551).
         file.seekg(k_StringTableCount, std::ios::beg);
         if (!readBytes(&headerInfo.StringIdCount, sizeof(headerInfo.StringIdCount)))
         {

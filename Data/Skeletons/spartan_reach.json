@@ -1,5 +1,5 @@
 {
-  "description": "Skeleton of the Halo Reach spartan (objects\\characters\\spartans\\spartans, 82 nodes) by name, with the parent, the role of each node and the humanoid map for retargeting (AN.0, DA-nueva-1). The string id of each name changes from map to map: resolve names with the string id table of the loaded map, never by id.",
+  "description": "Skeleton of the Halo Reach spartan (objects\\characters\\spartans\\spartans, 82 nodes) by name, with the parent, the role of each node and the humanoid map for retargeting (AN.0, DA0551). The string id of each name changes from map to map: resolve names with the string id table of the loaded map, never by id.",
   "checked": "2026-12-24: same names, order and parents in forge_halo, m10 and ff20_courtyard. fp_body has the same 82 nodes in forge_halo.",
   "roles": {
     "deform": "skinned body bone that the pose drives",
