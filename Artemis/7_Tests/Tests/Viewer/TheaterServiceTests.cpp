@@ -602,7 +602,10 @@ TEST(TheaterServiceTests, TheCameraOfARetakeIsTheOneOfTheGhostsOnScreenInEveryTa
     for (int take{ 0 }; take < 2; ++take)
     {
         store.RequestRetake(0);
-        std::size_t compared{ 0 };
+
+        // How many frames were compared in each fifth of the take. The camera never stops, so one frame of the ghosts of another moment is told by the comparison
+        // itself: what is asked here is that no part of the take goes without one, and not how many frames the computer draws in it.
+        std::array<std::size_t, 5> compared{};
         const bool isDone{ stage.Until([&]()
             {
                 const auto clock{ stage.m_Service.GetShownClock() };
@@ -618,11 +621,12 @@ TEST(TheaterServiceTests, TheCameraOfARetakeIsTheOneOfTheGhostsOnScreenInEveryTa
                 const auto expected{ OrbitPose(shot, ShownSeconds(stage) - 3.0) };
                 EXPECT_EQ(frame.Eye.X, expected.Eye.X) << ShownSeconds(stage);
                 EXPECT_EQ(frame.Eye.Y, expected.Eye.Y) << ShownSeconds(stage);
-                ++compared;
+                const double share{ std::clamp(ShownSeconds(stage) - 3.0, 0.0, 1.0) };
+                ++compared[(std::min)(static_cast<std::size_t>(share * static_cast<double>(compared.size())), compared.size() - 1)];
                 return cue == CuePhase::Done;
             }) };
         ASSERT_TRUE(isDone);
-        EXPECT_GT(compared, 50u);
+        for (std::size_t part{ 0 }; part < compared.size(); ++part) EXPECT_GT(compared[part], 0u) << "part " << part;
         EXPECT_EQ(ShownSeconds(stage), 4.0);
     }
 }
