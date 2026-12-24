@@ -54,6 +54,12 @@
     <ClCompile Include="Animation\RetargetTests.cpp">
       <Filter>Animation</Filter>
     </ClCompile>
+    <ClCompile Include="Animation\ClipTool.cpp">
+      <Filter>Animation</Filter>
+    </ClCompile>
+    <ClCompile Include="Animation\ClipLibraryTests.cpp">
+      <Filter>Animation</Filter>
+    </ClCompile>
     <ClCompile Include="Animation\PlayerTests.cpp">
       <Filter>Animation</Filter>
     </ClCompile>

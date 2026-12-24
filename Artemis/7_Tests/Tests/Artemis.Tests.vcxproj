@@ -203,6 +203,8 @@
     <ClCompile Include="Animation\ClipTests.cpp" />
     <ClCompile Include="Animation\BvhTests.cpp" />
     <ClCompile Include="Animation\RetargetTests.cpp" />
+    <ClCompile Include="Animation\ClipTool.cpp" />
+    <ClCompile Include="Animation\ClipLibraryTests.cpp" />
     <ClCompile Include="Animation\PlayerTests.cpp" />
     <ClCompile Include="Bridge\TransportTests.cpp" />
     <ClCompile Include="Bridge\FlatTests.cpp" />

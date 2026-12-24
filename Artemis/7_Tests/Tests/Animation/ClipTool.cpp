@@ -1,0 +1,182 @@
+#include <gtest/gtest.h>
+
+import Common.Json.Type;
+import Common.Json.System;
+import Common.Text.System;
+import Blam.Layout.Object.Type;
+import Animation.Skeleton.Type;
+import Animation.Skeleton.System;
+import Animation.Clip.Type;
+import Animation.Clip.System;
+import Animation.Player.Type;
+import Animation.Player.System;
+import Animation.Bvh.Type;
+import Animation.Bvh.System;
+import Animation.Retarget.Type;
+import Animation.Retarget.System;
+import Tests.Support.Animation;
+import std;
+
+// The part of Tools/clip.py that needs the code of the player: it turns a .bvh into a .gclip and gives the places of the nodes of a clip to draw them. Not a
+// test: DISABLED_, and the tool starts it with the path of its request (JSON) in ARTEMIS_CLIP_REQUEST. The answer is a JSON file next to it.
+
+namespace
+{
+    using Common::Json::Type::JsonNode;
+    using Common::Json::Type::JsonReading;
+    using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Animation::Skeleton::Type::NodeRole;
+    using Animation::Skeleton::Type::Rig;
+    using Animation::Clip::Type::AnimationClip;
+    using Animation::Clip::Type::ClipReading;
+    using Animation::Player::Type::ClipBinding;
+    using Animation::Bvh::Type::BvhReading;
+    using Animation::Retarget::Type::NamesReading;
+    using Animation::Retarget::Type::RetargetOptions;
+    using Animation::Retarget::Type::RetargetResult;
+    using Animation::Retarget::Type::UpAxis;
+    using Tests::Support::Animation::LoadedRig;
+
+    using Common::Json::System::FindItem;
+    using Common::Json::System::ReadJson;
+    using Common::Text::System::JsonEscape;
+    using Animation::Skeleton::System::FindSlot;
+    using Animation::Clip::System::FormatClip;
+    using Animation::Clip::System::ParseClip;
+    using Animation::Player::System::BindClip;
+    using Animation::Player::System::ComposePose;
+    using Animation::Player::System::MakeRestPose;
+    using Animation::Player::System::SampleClip;
+    using Animation::Bvh::System::ParseBvh;
+    using Animation::Retarget::System::ParseNames;
+    using Animation::Retarget::System::Retarget;
+    using Tests::Support::Animation::DataFolder;
+    using Tests::Support::Animation::Origin;
+    using Tests::Support::Animation::ReadText;
+    using Tests::Support::Animation::SpartanRig;
+    using Tests::Support::Animation::Variable;
+
+    auto TextOf(const JsonNode& request, std::string_view name) -> std::string
+    {
+        const JsonNode* const item{ FindItem(request, name) };
+        return item != nullptr ? item->Text : std::string{};
+    }
+
+    auto NumberOf(const JsonNode& request, std::string_view name) -> std::optional<double>
+    {
+        const JsonNode* const item{ FindItem(request, name) };
+        return item != nullptr ? std::optional{ item->Number } : std::nullopt;
+    }
+
+    auto FrameOf(const JsonNode& request, std::string_view name) -> std::optional<std::size_t>
+    {
+        const std::optional<double> number{ NumberOf(request, name) };
+        return number ? std::optional{ static_cast<std::size_t>(*number) } : std::nullopt;
+    }
+
+    auto WriteText(const std::filesystem::path& path, std::string_view text) -> void
+    {
+        std::ofstream file{ path, std::ios::binary };
+        file << text;
+        EXPECT_TRUE(file.good()) << path;
+    }
+
+    auto ListOf(std::span<const std::string> names) -> std::string
+    {
+        std::string text{ "[" };
+        for (const std::string& name : names) text += std::format("{}\"{}\"", text.size() > 1 ? "," : "", JsonEscape(name));
+        return text + "]";
+    }
+
+    auto ProblemOf(std::string_view problem) -> std::string
+    {
+        return std::format("{{\"problem\":\"{}\"}}", JsonEscape(problem));
+    }
+
+    auto Convert(const JsonNode& request, const Rig& rig) -> std::string
+    {
+        const BvhReading source{ ParseBvh(ReadText(TextOf(request, "in"))) };
+        if (!source.Motion) return ProblemOf(source.Problem);
+
+        const NamesReading names{ ParseNames(ReadText(DataFolder("Skeletons") / "humanoid_names.json")) };
+        if (names.Conventions.empty()) return ProblemOf(names.Problem);
+
+        const std::string up{ TextOf(request, "up") };
+        const JsonNode* const loop{ FindItem(request, "loop") };
+        RetargetOptions options{ .Name = TextOf(request, "name"), .Skeleton = "spartan_reach", .IsLooping = loop != nullptr && loop->IsTrue };
+        options.MaxFps = NumberOf(request, "fps").value_or(options.MaxFps);
+        options.Up = up == "y" ? UpAxis::Y : (up == "z" ? UpAxis::Z : UpAxis::Auto);
+        options.RestFrame = FrameOf(request, "rest");
+        options.FirstFrame = FrameOf(request, "first").value_or(0);
+        options.LastFrame = FrameOf(request, "last");
+        const RetargetResult result{ Retarget(*source.Motion, names.Conventions, rig, options) };
+        if (!result.Clip) return ProblemOf(result.Problem);
+
+        WriteText(TextOf(request, "out"), FormatClip(*result.Clip));
+        return std::format("{{\"problem\":\"\",\"convention\":\"{}\",\"scale\":{},\"frames\":{},\"fps\":{},\"ignored\":{},\"empty\":{}}}", result.Convention, result.Scale,
+            result.Clip->Hips.Values.size(), result.Clip->Fps, ListOf(result.IgnoredJoints), ListOf(result.EmptySlots));
+    }
+
+    // return: Where the nodes are and where the head looks.
+    auto FrameText(const Rig& rig, std::span<const BoneMatrix> nodes) -> std::string
+    {
+        std::string text{ "{\"nodes\":[" };
+        for (std::size_t node{ 0 }; node < nodes.size(); ++node)
+        {
+            const std::array<float, 3>& place{ nodes[node].Translation };
+            text += std::format("{}[{:.5f},{:.5f},{:.5f}]", node > 0 ? "," : "", place[0], place[1], place[2]);
+        }
+
+        // The axes of the node at rest say how much of each one is forward in the model.
+        const auto head{ static_cast<std::size_t>(FindSlot(rig, "head")) };
+        std::array<float, 3> look{};
+        for (std::size_t basis{ 0 }; basis < 3; ++basis)
+        {
+            for (std::size_t axis{ 0 }; axis < 3; ++axis) look[axis] += rig.Rest[head].Rotation[basis * 3] * nodes[head].Rotation[basis * 3 + axis];
+        }
+        return text + std::format("],\"look\":[{:.5f},{:.5f},{:.5f}]}}", look[0], look[1], look[2]);
+    }
+
+    auto Pose(const JsonNode& request, const Rig& rig) -> std::string
+    {
+        const ClipReading reading{ ParseClip(ReadText(TextOf(request, "in"))) };
+        if (!reading.Clip) return ProblemOf(reading.Problem);
+
+        const AnimationClip& clip{ *reading.Clip };
+        const ClipBinding binding{ BindClip(clip, rig) };
+        std::string parents{};
+        std::string deform{};
+        for (std::size_t node{ 0 }; node < rig.Names.size(); ++node)
+        {
+            parents += std::format("{}{}", node > 0 ? "," : "", rig.Parents[node]);
+            if (rig.Roles[node] == NodeRole::Deform) deform += std::format("{}{}", deform.empty() ? "" : ",", node);
+        }
+
+        std::vector<BoneMatrix> nodes(rig.Names.size());
+        EXPECT_TRUE(ComposePose(rig, MakeRestPose(rig), Origin(), nodes));
+        std::string text{ std::format("{{\"problem\":\"\",\"duration\":{},\"loop\":{},\"missing\":{},\"names\":{},\"parents\":[{}],\"deform\":[{}],\"rest\":{},\"frames\":[", clip.Duration, clip.IsLooping,
+            ListOf(binding.Missing), ListOf(rig.Names), parents, deform, FrameText(rig, nodes)) };
+
+        const double fps{ NumberOf(request, "fps").value_or(30.0) };
+        const auto count{ static_cast<std::size_t>(std::round(clip.Duration * fps)) + (clip.IsLooping ? 0 : 1) };
+        for (std::size_t frame{ 0 }; frame < count; ++frame)
+        {
+            const double time{ (std::min)(static_cast<double>(frame) / fps, clip.Duration) };
+            EXPECT_TRUE(ComposePose(rig, SampleClip(clip, binding, rig, time), Origin(), nodes));
+            text += (frame > 0 ? "," : "") + FrameText(rig, nodes);
+        }
+        return text + "]}";
+    }
+}
+
+TEST(DISABLED_ClipTool, Run)
+{
+    const std::filesystem::path path{ Variable("ARTEMIS_CLIP_REQUEST") };
+    const JsonReading request{ ReadJson(ReadText(path)) };
+    ASSERT_TRUE(request.Root) << "run it with Tools/clip.py: " << request.Problem;
+
+    const LoadedRig& spartan{ SpartanRig() };
+    std::string answer{ ProblemOf(spartan.Reason) };
+    if (spartan.Reason.empty()) answer = TextOf(*request.Root, "mode") == "convert" ? Convert(*request.Root, spartan.Body) : Pose(*request.Root, spartan.Body);
+    WriteText(path.parent_path() / "answer.json", answer);
+}

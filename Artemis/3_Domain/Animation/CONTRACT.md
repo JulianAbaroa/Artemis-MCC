@@ -59,3 +59,4 @@ other tracks play. `ComposePose` gives false and writes nothing when the rig is 
 ## Tests
 `AnimationSkeletonTests`, `AnimationClipTests`, `AnimationPlayerTests`, `AnimationBvhTests` and `AnimationRetargetTests` in `Artemis.Tests`,
 on a small body made by hand and on the 82 nodes of the spartan, whose rest pose comes from `forge_halo.map` (skipped without it).
+`AnimationClipLibraryTests` plays every clip of `Data/Animations`. `Tools/clip.py` draws clips and imports `.bvh` files with `DISABLED_ClipTool` of the same exe.
