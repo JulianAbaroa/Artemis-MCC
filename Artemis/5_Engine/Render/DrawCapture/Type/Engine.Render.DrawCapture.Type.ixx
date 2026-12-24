@@ -744,7 +744,7 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t NodeCount{ 0 };
         std::uint32_t MeshCount{ 0 };
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Inverses{};
-        // POSE.1: the parent of each node (-1 for the root) and its name as a string id of the map (not resolved to text).
+        // POSE.1: the parent of each node (-1 for the root) and its name as a string id of the map (its number changes from map to map).
         std::vector<std::int16_t> Parents{};
         std::vector<std::uint32_t> Names{};
 
@@ -852,6 +852,9 @@ export namespace Engine::Render::DrawCapture::Type
     using ResolveTagFunction = std::function<std::uintptr_t(std::uint32_t tag)>;
     using ResolveDataFunction = std::function<std::uintptr_t(std::uint32_t dir)>;
     using ReadMemoryFunction = std::function<bool(std::uintptr_t address, void* destination, std::size_t bytes)>;
+
+    // The text of a string id of the loaded map, empty when it does not resolve.
+    using ResolveNameFunction = std::function<std::string(std::uint32_t stringId)>;
 
     struct TargetSources
     {
@@ -1242,7 +1245,7 @@ export namespace Engine::Render::DrawCapture::Type
     // What the theater knows of one definition of a ghost object: the tag of its render model, the layout of that model and its template.
     // POSE.1 (custom poses, first test, 2026-12-20): the theater writes the node matrices of a ghost in world space and the engine only draws them (a ghost
     // has no animation of its own), so a pose is any set of node matrices. The rig finds the joints a pose moves from the skeleton of the render model alone
-    // (parents and the rest pose of the inverses), because the names of the nodes are string ids Artemis does not resolve yet.
+    // (parents and the rest pose of the inverses), so it needs no names.
     enum class PoseRole : std::uint8_t
     {
         LeftUpperArm,

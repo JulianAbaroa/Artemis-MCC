@@ -665,7 +665,7 @@ namespace DevTools::Workbench::Theater::System
             if (isPoseChanged) m_EntryInjectionStore.SetGhostPoseOptions(pose);
 
             if (ImGui::Button("Log skeleton")) m_EntryInjectionStore.RequestSkeletonLog();
-            StatusGuiService::ShowTooltip("Writes the nodes of the first biped of the theater to the log: parent, children, name id, rest position and the joint "
+            StatusGuiService::ShowTooltip("Writes the nodes of the first biped of the theater to the log: parent, children, name, rest position and the joint "
                 "the rig gave it. The ghosts must be shown.");
             ImGui::SameLine();
             if (ImGui::Button("Reset")) m_EntryInjectionStore.SetGhostPoseOptions(GhostPoseOptions{ .Kind = pose.Kind });

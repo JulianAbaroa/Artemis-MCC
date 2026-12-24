@@ -40,7 +40,9 @@ export namespace Engine::Render::DrawCapture::System
         std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> rest, const Engine::Render::DrawCapture::Type::GhostPoseOptions& options,
         double seconds, std::span<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> nodes) -> void;
 
-    // return: One line per node (index, parent, children, string id of the name, rest position, role in the rig), then one line with the rig, for the log.
+    // return: One line per node (index, parent, children, name, rest position, role in the rig), then one line with the rig, for the log.
+    // param resolveName: Gives the text of the string id of a name. Without it, or when it gives an empty text, the line has the string id in hex.
     auto DescribeSkeleton(std::span<const std::int16_t> parents, std::span<const std::uint32_t> names,
-        std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> rest, const Engine::Render::DrawCapture::Type::PoseRig& rig) -> std::vector<std::string>;
+        std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> rest, const Engine::Render::DrawCapture::Type::PoseRig& rig,
+        const Engine::Render::DrawCapture::Type::ResolveNameFunction& resolveName = {}) -> std::vector<std::string>;
 }

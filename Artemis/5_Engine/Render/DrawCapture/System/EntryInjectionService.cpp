@@ -455,6 +455,11 @@ namespace Engine::Render::DrawCapture::System
         m_Store.PublishStatus(m_Status);
     }
 
+    auto EntryInjectionService::SetNodeNameSource(ResolveNameFunction source) -> void
+    {
+        m_ResolveNodeName = std::move(source);
+    }
+
     auto EntryInjectionService::SetHooked(bool isHooked) -> void
     {
         m_IsHooked.store(isHooked);
@@ -2570,7 +2575,10 @@ namespace Engine::Render::DrawCapture::System
             {
                 m_Log.Message("[EntryInjectionService] INFO: Skeleton of biped {:08X} (mode {:08X}), rest pose in model space (x forward, y left, z up):",
                     biped->DefinitionTag, model.ModeTag);
-                for (const std::string& line : DescribeSkeleton(model.Mode.Parents, model.Mode.Names, model.Rest, model.Rig)) m_Log.Message("[EntryInjectionService] INFO:   {}.", line);
+                for (const std::string& line : DescribeSkeleton(model.Mode.Parents, model.Mode.Names, model.Rest, model.Rig, m_ResolveNodeName))
+                {
+                    m_Log.Message("[EntryInjectionService] INFO:   {}.", line);
+                }
                 isSkeletonLogged = true;
             }
 

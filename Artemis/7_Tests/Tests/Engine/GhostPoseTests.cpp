@@ -355,3 +355,21 @@ TEST(GhostPoseTests, SkeletonLinesNameTheRig)
     EXPECT_NE(lines[16].find("12345678"), std::string::npos);
     EXPECT_NE(lines.back().find("valid"), std::string::npos);
 }
+
+TEST(GhostPoseTests, SkeletonLinesHaveTheNamesThatResolve)
+{
+    const Skeleton skeleton{ MakeSkeleton() };
+    const std::vector<BoneMatrix> rest{ RestOf(skeleton) };
+    const PoseRig rig{ FindPoseRig(skeleton.Parents, rest, k_NoForced) };
+    const std::vector<std::uint32_t> names{ 0x000014ACu, 0x0000598Eu };
+    const auto resolve{ [](std::uint32_t stringId) { return stringId == 0x000014ACu ? std::string{ "pelvis" } : std::string{}; } };
+
+    const std::vector<std::string> lines{ DescribeSkeleton(skeleton.Parents, names, rest, rig, resolve) };
+    ASSERT_EQ(lines.size(), skeleton.Parents.size() + 1);
+    EXPECT_NE(lines[0].find(" name pelvis rest "), std::string::npos);
+    EXPECT_EQ(lines[0].find("000014AC"), std::string::npos);
+    EXPECT_NE(lines[1].find(" name 0000598E rest "), std::string::npos);
+
+    // A node past the end of the names has none to resolve.
+    EXPECT_NE(lines[2].find(" name 00000000 rest "), std::string::npos);
+}

@@ -83,6 +83,7 @@ export namespace Engine::Render::DrawCapture::System
         using InjectionPass = Engine::Render::DrawCapture::Type::InjectionPass;
         using PassKind = Engine::Render::DrawCapture::Type::PassKind;
         using ModelDrawOptions = Engine::Render::DrawCapture::Type::ModelDrawOptions;
+        using ResolveNameFunction = Engine::Render::DrawCapture::Type::ResolveNameFunction;
         using RenderModelFunction = Engine::Render::DrawCapture::Type::RenderModelFunction;
 
         using EntryInjectionStore = Engine::Render::DrawCapture::State::EntryInjectionStore;
@@ -107,6 +108,11 @@ export namespace Engine::Render::DrawCapture::System
 
         // Stops drawing the ghosts and forgets the functions, the templates and the fake tables. Called when the engine is unhooked, after the pass list hook is removed.
         auto Stop() -> void;
+
+        // Connects what gives the text of the string ids of the map, for the names of the nodes in the log of the skeleton.
+        // param source: Called on the render thread. Without it the log has the numbers.
+        // note: Set once, before the pass list is hooked.
+        auto SetNodeNameSource(ResolveNameFunction source) -> void;
 
         // Marks the pass list as hooked or not, for the panel.
         auto SetHooked(bool isHooked) -> void;
@@ -214,6 +220,7 @@ export namespace Engine::Render::DrawCapture::System
         SettingsStore& m_SettingsStore;
         const RenderStore& m_RenderStore;
         TargetSources m_Sources;
+        ResolveNameFunction m_ResolveNodeName{};
 
         std::atomic<std::uintptr_t> m_Module{ 0 };
         std::atomic<RenderModelFunction> m_RenderModel{ nullptr };

@@ -14,6 +14,7 @@ namespace
     using Engine::Render::DrawCapture::Type::PoseKind;
     using Engine::Render::DrawCapture::Type::PoseRig;
     using Engine::Render::DrawCapture::Type::PoseRole;
+    using Engine::Render::DrawCapture::Type::ResolveNameFunction;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
 
     using Common::Math::System::Add;
@@ -680,8 +681,8 @@ namespace Engine::Render::DrawCapture::System
         }
     }
 
-    auto DescribeSkeleton(std::span<const std::int16_t> parents, std::span<const std::uint32_t> names, std::span<const BoneMatrix> rest, const PoseRig& rig)
-        -> std::vector<std::string>
+    auto DescribeSkeleton(std::span<const std::int16_t> parents, std::span<const std::uint32_t> names, std::span<const BoneMatrix> rest, const PoseRig& rig,
+        const ResolveNameFunction& resolveName) -> std::vector<std::string>
     {
         std::vector<std::string> lines{};
         const std::size_t count{ parents.size() };
@@ -700,9 +701,14 @@ namespace Engine::Render::DrawCapture::System
                 if (rig.Nodes[role] == static_cast<std::int16_t>(index)) roles += std::format(" {}", RoleName(role));
             }
 
+            const std::uint32_t stringId{ index < names.size() ? names[index] : 0u };
+            std::string name{};
+            if (resolveName && index < names.size()) name = resolveName(stringId);
+            if (name.empty()) name = std::format("{:08X}", stringId);
+
             const Vec3 position{ index < rest.size() ? PositionOf(rest[index]) : Vec3{} };
-            lines.push_back(std::format("node {} parent {} children {} name {:08X} rest ({:.3f}, {:.3f}, {:.3f}){}", index, parents[index], children[index],
-                index < names.size() ? names[index] : 0u, position.X, position.Y, position.Z, roles));
+            lines.push_back(std::format("node {} parent {} children {} name {} rest ({:.3f}, {:.3f}, {:.3f}){}", index, parents[index], children[index],
+                name, position.X, position.Y, position.Z, roles));
         }
 
         std::string nodes{};
