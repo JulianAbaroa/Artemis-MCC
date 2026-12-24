@@ -188,7 +188,7 @@ A `.gclip` is a JSON file (AN.2, DA0468) that `Artemis.Animation` reads. It name
 - `hips` is how far the hips move from their rest, in world units (1 = 3.048 m, so 0.01 is 3 cm): forward, left, up.
 - Imported clips have `fps` and `samples` (one `[x, y, z, w]`, or `[x, y, z]` in the hips, per frame) in place of `duration` and `keys`.
 - A field that is not known, a key out of order or another version is refused with its place. A bone the model does not have is reported and the others play.
-- `idle` (6 s loop: two breaths, the weight from one leg to the other), `look_side` (3.6 s: the head to its left and back) and `explain` (4 s: the right hand marks two points) are the clips of the presenter, made by hand. The three start with the arms the same way, down at the sides, so one goes into another. `AnimationClipLibraryTests` checks every clip of the folder.
+- `idle` (6 s loop: two breaths, the weight from one leg to the other), `look_side` (3.6 s: the head to its left and back), `explain` (4 s: the right hand marks two points) and `arms_crossed` (5.6 s: crosses the arms, stays and lowers them) are the clips of the presenter, made by hand. The four start with the arms the same way, down at the sides, so one goes into another. `AnimationClipLibraryTests` checks every clip of the folder.
 - `python Tools/clip.py draw FILE` draws a clip as a stick figure without the game, and `python Tools/clip.py convert FILE.bvh` makes one from a `.bvh` (`--feet` holds the feet that slide, `--in-place` takes out the travel of a walk so it can loop). No clip made by others goes in the repo without its licence written here.
 
 ## Training

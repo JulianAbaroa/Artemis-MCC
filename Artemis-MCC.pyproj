@@ -182,6 +182,7 @@
     <Content Include="Data\Presets\artemis_ctf_fast.xml" />
     <Content Include="Data\Skeletons\spartan_reach.json" />
     <Content Include="Data\Skeletons\humanoid_names.json" />
+    <Content Include="Data\Animations\arms_crossed.gclip" />
     <Content Include="Data\Animations\explain.gclip" />
     <Content Include="Data\Animations\idle.gclip" />
     <Content Include="Data\Animations\look_side.gclip" />

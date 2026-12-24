@@ -59,7 +59,7 @@ namespace
 TEST(AnimationClipLibraryTests, EveryClipCanBeReadAndHasTheNameOfItsFile)
 {
     const std::map<std::string, ClipReading> clips{ LoadClips() };
-    for (const std::string_view name : { "idle", "look_side", "explain" }) EXPECT_TRUE(clips.contains(std::string{ name })) << name;
+    for (const std::string_view name : { "idle", "look_side", "explain", "arms_crossed" }) EXPECT_TRUE(clips.contains(std::string{ name })) << name;
 
     for (const auto& [name, reading] : clips)
     {
