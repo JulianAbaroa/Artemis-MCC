@@ -28,6 +28,15 @@
     <Filter Include="Hash\System">
       <UniqueIdentifier>{8e1c7a52-4f3b-4d6e-b0a9-71d2c5e9f340}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Json">
+      <UniqueIdentifier>{155a3dcc-49d8-5124-89fd-43ef3469249d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Json\System">
+      <UniqueIdentifier>{05cbf947-037e-5101-92b8-aeb80ffd9de7}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Json\Type">
+      <UniqueIdentifier>{2160ef3b-9bc3-5005-9836-dbee0676b180}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Log">
       <UniqueIdentifier>{d206563b-d89e-4f19-b376-55356f31ce00}</UniqueIdentifier>
     </Filter>
@@ -128,6 +137,15 @@
     </ClCompile>
     <ClCompile Include="Geometry\System\Common.Geometry.System.ixx">
       <Filter>Geometry\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Json\System\Common.Json.System.cpp">
+      <Filter>Json\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Json\System\Common.Json.System.ixx">
+      <Filter>Json\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Json\Type\Common.Json.Type.ixx">
+      <Filter>Json\Type</Filter>
     </ClCompile>
     <ClCompile Include="Log\Type\Common.Log.Type.ixx">
       <Filter>Log\Type</Filter>

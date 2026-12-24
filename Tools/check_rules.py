@@ -92,7 +92,7 @@ CHECKS = {
 LAYER_RANK = {
     "Common": 0, "Services": 1, "Control": 1,
     "Engine.Base": 2, "Engine.Capture": 2, "Engine.Control": 2, "Engine.Match": 2, "Engine.Render": 2, "Bridge.Transport": 2,
-    "Blam.Map": 10, "Blam.MapModel": 11, "Blam.Layout": 12, "Blam.Runtime": 13, "Perception": 15, "Views": 16, "Bridge.Codec": 17,
+    "Blam.Map": 10, "Blam.MapModel": 11, "Blam.Layout": 12, "Blam.Runtime": 13, "Animation": 14, "Perception": 15, "Views": 16, "Bridge.Codec": 17,
     "DevTools.Gui": 20, "DevTools.Viewer": 21, "DevTools.Workbench": 22, "Mod": 30,
 }
 # Modules whose rank is not the one of their prefix. DevTools.Viewer.Access.Type (EngineAccess, DA0226) holds only references to the engine, so it

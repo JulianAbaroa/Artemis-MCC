@@ -1,6 +1,9 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="Animation">
+      <UniqueIdentifier>{70998c68-3bd5-5eb2-9aff-0ad40f740e32}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Blam">
       <UniqueIdentifier>{c2d8e1a4-6f3b-4b7e-9a15-3d0e7b5f8a62}</UniqueIdentifier>
     </Filter>
@@ -36,6 +39,36 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="Common\JsonTests.cpp">
+      <Filter>Common</Filter>
+    </ClCompile>
+    <ClCompile Include="Animation\SkeletonTests.cpp">
+      <Filter>Animation</Filter>
+    </ClCompile>
+    <ClCompile Include="Animation\ClipTests.cpp">
+      <Filter>Animation</Filter>
+    </ClCompile>
+    <ClCompile Include="Animation\BvhTests.cpp">
+      <Filter>Animation</Filter>
+    </ClCompile>
+    <ClCompile Include="Animation\RetargetTests.cpp">
+      <Filter>Animation</Filter>
+    </ClCompile>
+    <ClCompile Include="Animation\ClipTool.cpp">
+      <Filter>Animation</Filter>
+    </ClCompile>
+    <ClCompile Include="Animation\ClipLibraryTests.cpp">
+      <Filter>Animation</Filter>
+    </ClCompile>
+    <ClCompile Include="Animation\FeetTests.cpp">
+      <Filter>Animation</Filter>
+    </ClCompile>
+    <ClCompile Include="Animation\PlayerTests.cpp">
+      <Filter>Animation</Filter>
+    </ClCompile>
+    <ClCompile Include="Support\Tests.Support.Animation.ixx">
+      <Filter>Support</Filter>
+    </ClCompile>
     <ClCompile Include="Bridge\TransportTests.cpp">
       <Filter>Bridge</Filter>
     </ClCompile>

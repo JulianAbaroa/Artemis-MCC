@@ -47,6 +47,7 @@
     <Compile Include="Tools\analyze_seats.py" />
     <Compile Include="Tools\build.py" />
     <Compile Include="Tools\color_diff.py" />
+    <Compile Include="Tools\clip.py" />
     <Compile Include="Tools\game.py" />
     <Compile Include="Tools\presets.py" />
     <Compile Include="Tools\tickchecks.py" />
@@ -129,6 +130,7 @@
     <Compile Include="Tools\Tests\test_pose_check.py" />
     <Compile Include="Tools\Tests\test_read_timings.py" />
     <Compile Include="Tools\Tests\test_skeletons.py" />
+    <Compile Include="Tools\Tests\test_clip.py" />
     <Compile Include="Tools\Tests\test_ctf_golden.py" />
     <Compile Include="Tools\Tests\test_generators.py" />
     <Compile Include="Tools\Tests\test_generate_icons.py" />
@@ -179,6 +181,10 @@
     <Content Include="Data\Presets\artemis_ctf_colors.xml" />
     <Content Include="Data\Presets\artemis_ctf_fast.xml" />
     <Content Include="Data\Skeletons\spartan_reach.json" />
+    <Content Include="Data\Skeletons\humanoid_names.json" />
+    <Content Include="Data\Animations\explain.gclip" />
+    <Content Include="Data\Animations\idle.gclip" />
+    <Content Include="Data\Animations\look_side.gclip" />
     <Content Include="Data\Training\Maps.json" />
     <Content Include="Data\Training\ctf_curriculo_inicial.json" />
     <Content Include="Tools\Tests\presets\fixture.xml" />

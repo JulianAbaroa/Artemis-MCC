@@ -16,6 +16,8 @@ Sources of truth of Artemis: hand-edited XML, committed, with nothing executable
 - `Presets/Catalog.xml` and `Presets/<name>.xml`: the writable fields of the game variant and the gametype presets. See "Presets".
 - `Training/Maps.json` and `Training/<name>.json`: the catalog of the training maps and the training lists. See "Training".
 - `Skeletons/spartan_reach.json`: the 82 nodes of the spartan by name (index, parent, role) and its humanoid map. See "Skeletons".
+- `Skeletons/humanoid_names.json`: the names other tools give to the joints of a body, for importing `.bvh` files. See "Skeletons".
+- `Animations/<name>.gclip`: animation clips of a whole body. See "Animations".
 - `Icons/<name>.svg`: the Viewer's own icons (ICN.1, DA0412): flat, one color, 24x24 grid, only horizontal, vertical and 45 degree edges, polygons filled even-odd (no curves, no strokes) so `GenerateIcons.py` can triangulate them. Hand-edited; the color comes from the Viewer.
 
 ## Format
@@ -157,7 +159,37 @@ A roster (LS.1, DA0284) is how many bots each team has plus how many go to the t
 ## Skeletons
 
 - `Skeletons/spartan_reach.json` (AN.0, DA0551): the skeleton of `objects\characters\spartans\spartans`, read from forge_halo on 2026-12-24 and checked on m10 and ff20_courtyard (same names, order and parents; `fp_body` has the same nodes). `nodes` lists `index`, `name`, `parent` and `role`; `roles` says what each role means (`deform`, `twist` for the `_fixup` helpers, `jiggle`, `armor`, `attachment` for the grips, `engine_control` for the pedestal and the aim nodes). `humanoid` maps the usual humanoid slots (`hips`, `left_upper_arm`, `left_index_proximal`...) to node names, for retargeting clips (AN.2, AN.3).
+- `Skeletons/humanoid_names.json` (AN.3): `conventions`, each one with its `name` (`mixamo`, `cmu`, `biped`, `poser`), the `prefixes` its files may put before a name and `joints`, from the name of a joint to a humanoid slot. Names are compared without capitals, spaces or signs. The importer takes the convention that names the most joints of the file. Hand-edited.
 - Names, never string ids: the string id of a name changes from map to map, so code resolves the name of a node with the string id table of the loaded map (`Blam.Map` `StringIdService`). Hand-edited, nothing generates it yet.
+
+## Animations
+
+A `.gclip` is a JSON file (AN.2, DA0468) that `Artemis.Animation` reads. It names the nodes of `Skeletons/spartan_reach.json`, and a node without a track stays at rest (an A pose, the arms down at the sides). A clip of three poses by hand:
+
+    {
+        "version": 1,
+        "name": "nod",
+        "skeleton": "spartan_reach",
+        "loop": true,
+        "duration": 2.0,
+        "curve": "smooth",
+        "bones": {
+            "b_head": { "keys": [
+                { "t": 0.0, "r": [0, 0, 0] },
+                { "t": 0.5, "r": [0, 20, 0] },
+                { "t": 1.0, "r": [0, 0, 0] } ] }
+        },
+        "hips": { "keys": [ { "t": 0.0, "p": [0, 0, 0] } ] }
+    }
+
+- `r` is the turn of the bone from its rest, relative to its parent, in degrees about the axes of the model: `[x, y, z]`, x first, then y, then z. **z** positive turns to the left, **y** positive leans forward (looks down, takes a hanging arm or leg back), **x** positive leans to the right (lifts the left arm away from the body, lowers the right one). The axes are the ones of the model at rest and they go with the parent: a child turns on top of its parent. `q` is the same as a quaternion `[x, y, z, w]`, in place of `r`.
+- `t` is in seconds, each key after the one before. `curve` is `linear`, `smooth` (stops at every key, the default) or `cubic` (goes through the keys without stopping), for the clip or for one track.
+- `loop`: after the last key the track goes back to the first one, which is reached again at `duration`. So the last pose is not repeated: a key at `duration` is refused. Without a loop the ends are held. The hips of a loop have to end where they start: one that travels jumps back.
+- `hips` is how far the hips move from their rest, in world units (1 = 3.048 m, so 0.01 is 3 cm): forward, left, up.
+- Imported clips have `fps` and `samples` (one `[x, y, z, w]`, or `[x, y, z]` in the hips, per frame) in place of `duration` and `keys`.
+- A field that is not known, a key out of order or another version is refused with its place. A bone the model does not have is reported and the others play.
+- `idle` (6 s loop: two breaths, the weight from one leg to the other), `look_side` (3.6 s: the head to its left and back) and `explain` (4 s: the right hand marks two points) are the clips of the presenter, made by hand. The three start with the arms the same way, down at the sides, so one goes into another. `AnimationClipLibraryTests` checks every clip of the folder.
+- `python Tools/clip.py draw FILE` draws a clip as a stick figure without the game, and `python Tools/clip.py convert FILE.bvh` makes one from a `.bvh` (`--feet` holds the feet that slide). No clip made by others goes in the repo without its licence written here.
 
 ## Training
 

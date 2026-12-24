@@ -22,7 +22,7 @@ None: it is an executable. Its support modules (`Tests.Support.*`) are for its o
 projects they test; the public interface checks of `test_components.py` ignore the imports of this project.
 
 ## Depends on
-`GoogleTest`, `Common`, `Contract`, `Blam.Layout`, `Blam.Map`, `Blam.MapModel`, `Blam.Runtime`, `Control`, `Perception`, `Views`,
+`GoogleTest`, `Common`, `Contract`, `Blam.Layout`, `Blam.Map`, `Blam.MapModel`, `Blam.Runtime`, `Animation`, `Control`, `Perception`, `Views`,
 `Bridge.Codec`, `Bridge.Transport`, and the five `Engine.*` projects.
 
 ## State between ticks

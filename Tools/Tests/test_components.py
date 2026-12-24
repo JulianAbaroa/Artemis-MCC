@@ -46,6 +46,7 @@ COMPONENTS = {
     "Artemis/4_Bridge/Codec": ("Artemis.Bridge.Codec.vcxproj",
                              {"Common", "Blam.Layout", "Blam.MapModel", "Blam.Runtime", "Perception", "Views", "Bridge.Codec", "Contract"},
                              {"Common", "Blam.Map", "Blam.MapModel", "Blam.Layout", "Blam.Runtime", "Perception", "Views", "Contract"}),
+    "Artemis/3_Domain/Animation": ("Artemis.Animation.vcxproj", {"Common", "Blam.Layout", "Animation"}, {"Common", "Blam.Layout"}),
     "Artemis/3_Domain/Control": ("Artemis.Control.vcxproj", {"Common", "Blam.Layout", "Contract", "Control"}, {"Common", "Blam.Layout", "Contract"}),
     # It imports no engine module (test_bridge_transport_imports_no_engine_module).
     "Artemis/4_Bridge/Transport": ("Artemis.Bridge.Transport.vcxproj", {"Common", "Services", "Contract", "Control", "Blam.Layout", "Bridge.Codec",
@@ -71,7 +72,8 @@ COMPONENTS = {
 }
 
 # The pure projects of M5b (DA0198): what was the Domain after Blam.Runtime. None of them touches the process, the wiring or a layer above.
-PURE_PROJECTS = ("Artemis/1_Shared/Contract", "Artemis/3_Domain/Perception", "Artemis/3_Domain/Views", "Artemis/4_Bridge/Codec", "Artemis/3_Domain/Control")
+PURE_PROJECTS = ("Artemis/1_Shared/Contract", "Artemis/3_Domain/Perception", "Artemis/3_Domain/Views", "Artemis/4_Bridge/Codec", "Artemis/3_Domain/Control",
+                 "Artemis/3_Domain/Animation")
 NOT_PURE_ROOTS = {"Services", "Bridge.Transport", "Mod", "DevTools.Gui", "DevTools.Viewer", "DevTools.Workbench"} | ENGINE
 NOT_PURE_WORDS = ("windows.h", "MinHook", "reinterpret_cast", "OnCleanup(", "OnEngineInitialized(", "OnUnhook(")
 LAYERS = (("Perception", "Artemis/3_Domain/Perception/Perception.Layer.ixx",

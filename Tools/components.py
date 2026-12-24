@@ -15,6 +15,7 @@ PROJECTS = (
     ("2_Blam", "Map", "Blam.Map"),
     ("2_Blam", "MapModel", "Blam.MapModel"),
     ("2_Blam", "Runtime", "Blam.Runtime"),
+    ("3_Domain", "Animation", "Animation"),
     ("3_Domain", "Control", "Control"),
     ("3_Domain", "Perception", "Perception"),
     ("3_Domain", "Views", "Views"),
