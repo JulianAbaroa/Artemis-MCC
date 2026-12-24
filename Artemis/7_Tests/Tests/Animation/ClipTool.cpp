@@ -3,6 +3,7 @@
 import Common.Json.Type;
 import Common.Json.System;
 import Common.Math.Type;
+import Common.Math.System;
 import Common.Text.System;
 import Blam.Layout.Object.Type;
 import Animation.Skeleton.Type;
@@ -28,6 +29,7 @@ namespace
     using Common::Json::Type::JsonNode;
     using Common::Json::Type::JsonReading;
     using Common::Math::Type::Vec3;
+    using Animation::Clip::Type::BoneTrack;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Animation::Skeleton::Type::NodeRole;
     using Animation::Skeleton::Type::Rig;
@@ -44,6 +46,9 @@ namespace
     using Animation::Feet::Type::PlantResult;
     using Tests::Support::Animation::LoadedRig;
 
+    using Common::Math::System::Distance;
+    using Common::Math::System::InverseQuaternion;
+    using Common::Math::System::MultiplyQuaternions;
     using Common::Json::System::FindItem;
     using Common::Json::System::ReadJson;
     using Common::Text::System::JsonEscape;
@@ -58,12 +63,14 @@ namespace
     using Animation::Player::System::MakeRestPose;
     using Animation::Player::System::SampleClip;
     using Animation::Bvh::System::ParseBvh;
+    using Animation::Retarget::System::CloseLoop;
     using Animation::Retarget::System::ParseNames;
     using Animation::Retarget::System::RemoveTravel;
     using Animation::Retarget::System::Retarget;
     using Animation::Feet::System::PlantFeet;
     using Tests::Support::Animation::DataFolder;
     using Tests::Support::Animation::Origin;
+    using Tests::Support::Animation::PositionOf;
     using Tests::Support::Animation::ReadText;
     using Tests::Support::Animation::SpartanRig;
     using Tests::Support::Animation::Variable;
@@ -115,6 +122,60 @@ namespace
         return std::format("{{\"problem\":\"{}\"}}", JsonEscape(problem));
     }
 
+    // The most a bone turns (degrees) and a node moves (world units) from one frame of a clip to the next.
+    struct FrameStep
+    {
+        double Turn{};
+        std::string TurnBone{};
+        double Move{};
+        std::string MoveNode{};
+    };
+
+    // param from, to: Frames of the clip. The step of a loop from its last one to the first is its seam.
+    auto StepOf(const AnimationClip& clip, const Rig& rig, std::size_t from, std::size_t to) -> FrameStep
+    {
+        FrameStep step{};
+        for (const BoneTrack& bone : clip.Bones)
+        {
+            if (bone.Turns.Values.size() <= (std::max)(from, to)) continue;
+            const std::array<double, 4> between{ MultiplyQuaternions(bone.Turns.Values[to], InverseQuaternion(bone.Turns.Values[from])) };
+            const double turn{ 2.0 * std::atan2(std::hypot(between[0], between[1], between[2]), std::abs(between[3])) * 180.0 / std::numbers::pi };
+            if (turn > step.Turn) step = FrameStep{ .Turn = turn, .TurnBone = bone.Node, .Move = step.Move, .MoveNode = step.MoveNode };
+        }
+
+        const ClipBinding binding{ BindClip(clip, rig) };
+        std::vector<BoneMatrix> before(rig.Names.size());
+        std::vector<BoneMatrix> after(rig.Names.size());
+        EXPECT_TRUE(ComposePose(rig, SampleClip(clip, binding, rig, static_cast<double>(from) / clip.Fps), Origin(), before));
+        EXPECT_TRUE(ComposePose(rig, SampleClip(clip, binding, rig, static_cast<double>(to) / clip.Fps), Origin(), after));
+        for (std::size_t node{ 0 }; node < after.size(); ++node)
+        {
+            const double move{ Distance(PositionOf(before[node]), PositionOf(after[node])) };
+            if (move > step.Move) step = FrameStep{ .Turn = step.Turn, .TurnBone = step.TurnBone, .Move = move, .MoveNode = rig.Names[node] };
+        }
+        return step;
+    }
+
+    // return: The seam of a loop and its fastest step anywhere else, as JSON. Null for a clip that is not a loop.
+    auto SeamText(const AnimationClip& clip, const Rig& rig) -> std::string
+    {
+        const std::size_t frames{ clip.Hips.Values.size() };
+        if (!clip.IsLooping || frames < 2) return "null";
+
+        FrameStep fastest{};
+        for (std::size_t frame{ 0 }; frame + 1 < frames; ++frame)
+        {
+            const FrameStep step{ StepOf(clip, rig, frame, frame + 1) };
+            if (step.Turn > fastest.Turn) fastest = FrameStep{ .Turn = step.Turn, .TurnBone = step.TurnBone, .Move = fastest.Move, .MoveNode = fastest.MoveNode };
+            if (step.Move > fastest.Move) fastest = FrameStep{ .Turn = fastest.Turn, .TurnBone = fastest.TurnBone, .Move = step.Move, .MoveNode = step.MoveNode };
+        }
+        const auto textOf = [](const FrameStep& step) -> std::string
+        {
+            return std::format("{{\"turn\":{},\"bone\":\"{}\",\"move\":{},\"node\":\"{}\"}}", step.Turn, step.TurnBone, step.Move, step.MoveNode);
+        };
+        return std::format("{{\"seam\":{},\"fastest\":{}}}", textOf(StepOf(clip, rig, frames - 1, 0)), textOf(fastest));
+    }
+
     auto Convert(const JsonNode& request, const Rig& rig) -> std::string
     {
         const BvhReading source{ ParseBvh(ReadText(TextOf(request, "in"))) };
@@ -133,6 +194,7 @@ namespace
         RetargetResult result{ Retarget(*source.Motion, names.Conventions, rig, options) };
         if (!result.Clip) return ProblemOf(result.Problem);
 
+        CloseLoop(*result.Clip);
         PlantResult planted{};
         if (IsAsked(request, "feet"))
         {
@@ -144,8 +206,8 @@ namespace
         // After the feet: they stand on a floor the body goes over.
         const Vec3 travel{ IsAsked(request, "in_place") ? RemoveTravel(*result.Clip) : Vec3{} };
         WriteText(TextOf(request, "out"), FormatClip(*result.Clip));
-        return std::format("{{\"problem\":\"\",\"convention\":\"{}\",\"scale\":{},\"frames\":{},\"fps\":{},\"ignored\":{},\"empty\":{},\"stands\":{},\"lifted\":{},\"travel\":[{},{}]}}", result.Convention, result.Scale,
-            result.Clip->Hips.Values.size(), result.Clip->Fps, ListOf(result.IgnoredJoints), ListOf(result.EmptySlots), planted.Stands, planted.Lifted, travel.X, travel.Y);
+        return std::format("{{\"problem\":\"\",\"convention\":\"{}\",\"scale\":{},\"frames\":{},\"fps\":{},\"ignored\":{},\"empty\":{},\"stands\":{},\"lifted\":{},\"travel\":[{},{}],\"loop\":{}}}", result.Convention, result.Scale,
+            result.Clip->Hips.Values.size(), result.Clip->Fps, ListOf(result.IgnoredJoints), ListOf(result.EmptySlots), planted.Stands, planted.Lifted, travel.X, travel.Y, SeamText(*result.Clip, rig));
     }
 
     // return: Where the nodes are and where the head looks.

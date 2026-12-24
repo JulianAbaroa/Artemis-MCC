@@ -24,4 +24,9 @@ export namespace Animation::Retarget::System
     // Takes the steady travel out of the hips of a sampled clip, so a walk stays in its place and can loop. How they sway around it, and their height, stay.
     // return: The travel in world units per second in the axes of the model: what the actor has to move so the feet do not slide.
     auto RemoveTravel(Animation::Clip::Type::AnimationClip& clip) -> Common::Math::Type::Vec3;
+
+    // Shares out along a sampled loop what its last frame lacks to go on in the first one at the speed it had: the turns and the height of the hips. The two
+    // steps a performer takes are never the same.
+    // note: The travel of the hips is left as it is: RemoveTravel closes it. The feet move a little too, so PlantFeet goes after.
+    auto CloseLoop(Animation::Clip::Type::AnimationClip& clip) -> void;
 }

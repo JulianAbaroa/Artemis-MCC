@@ -36,7 +36,7 @@ Other projects may import only these modules; everything else in the project is 
 | `Animation.Bvh.Type` | `BvhMotion` (joints, channels in any order, frames), `BvhPose` (places and turns of the joints in a frame). |
 | `Animation.Bvh.System` | `ParseBvh`, `OffsetPose` (the pose of the offsets, usually a T pose), `FramePose`. |
 | `Animation.Retarget.Type` | `NameConvention`, `RetargetOptions` (name, loop, up axis, rest frame, part of the file), `RetargetResult` with what was not mapped. |
-| `Animation.Retarget.System` | `ParseNames` (`Data/Skeletons/humanoid_names.json`), `Retarget` and `RemoveTravel` (a walk in its place). Only for tools: the player never needs them. |
+| `Animation.Retarget.System` | `ParseNames` (`Data/Skeletons/humanoid_names.json`), `Retarget`, `RemoveTravel` (a walk in its place) and `CloseLoop` (the end of a loop goes on in its beginning). Only for tools: the player never needs them. |
 | `Animation.Feet.Type` | `PlantOptions` (when a foot is standing), `PlantResult`. |
 | `Animation.Feet.System` | `PlantFeet`: the same sampled clip with the feet still while they stand and never under the floor. Only for tools, once per import. |
 

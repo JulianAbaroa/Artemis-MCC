@@ -50,6 +50,7 @@ namespace
     using Common::Math::System::QuaternionBetween;
     using Common::Math::System::QuaternionOfRotation;
     using Common::Math::System::Scale;
+    using Common::Math::System::Slerp;
     using Common::Math::System::Subtract;
     using Common::Math::System::Turn;
     using Animation::Player::System::BindClip;
@@ -476,5 +477,34 @@ namespace Animation::Retarget::System
             for (std::size_t axis{ 0 }; axis < travel.size(); ++axis) hips[frame][axis] -= travel[axis] * static_cast<double>(frame);
         }
         return Vec3{ static_cast<float>(travel[0] * clip.Fps), static_cast<float>(travel[1] * clip.Fps), 0.0f };
+    }
+
+    auto CloseLoop(AnimationClip& clip) -> void
+    {
+        if (!clip.IsLooping) return;
+
+        // From half of what is missing taken away in the first frame to half of it added past the last one.
+        const auto shareOf = [](std::size_t frame, std::size_t count) -> double { return (static_cast<double>(frame) / static_cast<double>(count)) - 0.5; };
+        for (BoneTrack& bone : clip.Bones)
+        {
+            std::vector<std::array<double, 4>>& turns{ bone.Turns.Values };
+            const std::size_t count{ turns.size() };
+            if (!bone.Turns.IsSampled || count < 3) continue;
+
+            const std::array<double, 4> step{ MultiplyQuaternions(turns[count - 1], InverseQuaternion(turns[count - 2])) };
+            const std::array<double, 4> next{ MultiplyQuaternions(step, turns[count - 1]) };
+            const std::array<double, 4> missing{ MultiplyQuaternions(turns.front(), InverseQuaternion(next)) };
+            for (std::size_t frame{ 0 }; frame < count; ++frame)
+            {
+                const double share{ shareOf(frame, count) };
+                turns[frame] = MultiplyQuaternions(Slerp(k_NoTurn, share < 0.0 ? InverseQuaternion(missing) : missing, std::abs(share)), turns[frame]);
+            }
+        }
+
+        std::vector<std::array<double, 3>>& hips{ clip.Hips.Values };
+        const std::size_t count{ hips.size() };
+        if (!clip.Hips.IsSampled || count < 3) return;
+        const double missing{ hips.front()[2] - ((2.0 * hips[count - 1][2]) - hips[count - 2][2]) };
+        for (std::size_t frame{ 0 }; frame < count; ++frame) hips[frame][2] += missing * shareOf(frame, count);
     }
 }

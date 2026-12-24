@@ -22,6 +22,8 @@ namespace
 {
     using Common::Math::Type::Vec3;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Animation::Clip::Type::AnimationClip;
+    using Animation::Clip::Type::BoneTrack;
     using Animation::Skeleton::Type::Rig;
     using Animation::Bvh::Type::BvhReading;
     using Animation::Retarget::Type::NamesReading;
@@ -45,6 +47,7 @@ namespace
     using Animation::Player::System::ComposePose;
     using Animation::Player::System::SampleClip;
     using Animation::Bvh::System::ParseBvh;
+    using Animation::Retarget::System::CloseLoop;
     using Animation::Retarget::System::ParseNames;
     using Animation::Retarget::System::RemoveTravel;
     using Animation::Retarget::System::Retarget;
@@ -327,7 +330,7 @@ TEST(AnimationRetargetTests, WhatDoesNotMatchIsSaid)
     ASSERT_TRUE(tail.Clip) << tail.Problem;
     EXPECT_EQ(tail.IgnoredJoints, std::vector<std::string>{ "Antenna" });
     EXPECT_TRUE(std::ranges::contains(tail.EmptySlots, "head"));
-    EXPECT_FALSE(std::ranges::contains(tail.Clip->Bones, "b_head", &Animation::Clip::Type::BoneTrack::Node));
+    EXPECT_FALSE(std::ranges::contains(tail.Clip->Bones, "b_head", &BoneTrack::Node));
 
     const RetargetResult legless{ renamed("LeftLeg", "Pogo") };
     EXPECT_FALSE(legless.Clip);
@@ -448,6 +451,52 @@ TEST(AnimationRetargetTests, AWalkInItsPlaceKeepsItsSwayAndItsHeight)
         EXPECT_NEAR(result.Clip->Hips.Values[frame][1], before[frame][1], 1e-5) << frame;
         EXPECT_EQ(result.Clip->Hips.Values[frame][2], before[frame][2]) << frame;
     }
+}
+
+TEST(AnimationRetargetTests, WhatTheEndOfALoopLacksIsSharedOutAlongIt)
+{
+    // A head that swings and ends 12 degrees away and hips that end 4 units higher than where the next turn begins.
+    const Rig rig{ SmallRig() };
+    constexpr std::size_t k_Frames{ 30 };
+    std::vector<Frame> frames{};
+    for (std::size_t frame{ 0 }; frame < k_Frames; ++frame)
+    {
+        const double share{ static_cast<double>(frame) / static_cast<double>(k_Frames) };
+        const double swing{ std::sin(share * 2.0 * std::numbers::pi) };
+        frames.push_back(Frame{ .Hips = { 0.0f, static_cast<float>(90.0 + (4.0 * share)), 0.0f },
+            .Turns = { { "Head", { 0, static_cast<float>((10.0 * swing) + (12.0 * share)), 0 } } } });
+    }
+    const std::string text{ WriteBvh(frames) };
+
+    const auto degreesBetween = [](const std::array<double, 4>& a, const std::array<double, 4>& b) -> double
+    {
+        const double dot{ std::abs((a[0] * b[0]) + (a[1] * b[1]) + (a[2] * b[2]) + (a[3] * b[3])) };
+        return 2.0 * std::acos((std::min)(dot, 1.0)) * 180.0 / std::numbers::pi;
+    };
+    const auto headOf = [](const AnimationClip& clip) -> const std::vector<std::array<double, 4>>&
+    {
+        return std::ranges::find(clip.Bones, "b_head", &BoneTrack::Node)->Turns.Values;
+    };
+
+    RetargetResult loop{ Import(text, rig, RetargetOptions{ .IsLooping = true }) };
+    ASSERT_TRUE(loop.Clip) << loop.Problem;
+    const AnimationClip before{ *loop.Clip };
+    ASSERT_GT(degreesBetween(headOf(before).back(), headOf(before).front()), 9.0);
+    CloseLoop(*loop.Clip);
+
+    const std::vector<std::array<double, 4>>& head{ headOf(*loop.Clip) };
+    double fastest{ 0.0 };
+    for (std::size_t frame{ 0 }; frame + 1 < head.size(); ++frame) fastest = (std::max)(fastest, degreesBetween(head[frame], head[frame + 1]));
+    EXPECT_LT(degreesBetween(head.back(), head.front()), fastest + 0.1);
+    for (std::size_t frame{ 0 }; frame < head.size(); ++frame) EXPECT_LT(degreesBetween(head[frame], headOf(before)[frame]), 6.5) << frame;
+
+    const std::vector<std::array<double, 3>>& hips{ loop.Clip->Hips.Values };
+    EXPECT_NEAR(hips.back()[2], hips.front()[2], 1e-3);
+
+    RetargetResult once{ Import(text, rig) };
+    const std::vector<std::array<double, 4>> untouched{ headOf(*once.Clip) };
+    CloseLoop(*once.Clip);
+    EXPECT_EQ(headOf(*once.Clip), untouched);
 }
 
 TEST(AnimationRetargetTests, AFastFileKeepsOneFrameOutOfSomeAndTheClipCanBeWritten)

@@ -3,7 +3,8 @@ clip.py
 The animation clips of the Animator (.gclip, Data/README.md "Animations") without MCC: imports a .bvh and draws a clip as a stick figure.
 
     python Tools/clip.py convert walk.bvh -o Data/Animations/walk.gclip --loop
-                                          Writes the clip and says the convention of the names, the scale and what was not mapped.
+                                          Writes the clip and says the convention of the names, the scale and what was not mapped. With --loop, what the
+                                          end lacks to go on in the beginning is shared out along the clip, and it says what is left.
         --name NAME                       Name of the clip (default: the name of the output).
         --rest N                          Frame where the performer stands in a T pose or an A pose, for a file whose offsets are not one. The files of
                                           CMU have it in the first frame, and it is taken without asking.
@@ -276,6 +277,10 @@ def Convert(args):
         print(f"  feet: {answer['stands']} stands held, {answer['lifted']} times lifted out of the floor")
     if args.in_place:
         print("  travel taken out, in world units per second: {:.3f} forward, {:.3f} left".format(*answer["travel"]))
+    if answer["loop"]:
+        seam, fastest = answer["loop"]["seam"], answer["loop"]["fastest"]
+        print(f"  from the last frame to the first: {seam['turn']:.1f} degrees ({seam['bone']}) and {seam['move']:.4f} world units ({seam['node']}). The fastest of the "
+              f"other steps: {fastest['turn']:.1f} ({fastest['bone']}) and {fastest['move']:.4f} ({fastest['node']})")
     if answer["ignored"]:
         print("  joints of the file that move nothing: " + ", ".join(answer["ignored"]))
     fingers = [slot for slot in answer["empty"] if slot.endswith(FINGER_ENDS)]
