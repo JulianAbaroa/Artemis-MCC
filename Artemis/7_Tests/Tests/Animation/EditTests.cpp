@@ -9,6 +9,8 @@ import Animation.Clip.Type;
 import Animation.Clip.System;
 import Animation.Player.Type;
 import Animation.Player.System;
+import Animation.Limb.Type;
+import Animation.Limb.System;
 import Animation.Edit.Type;
 import Animation.Edit.System;
 import Tests.Support.Animation;
@@ -25,10 +27,16 @@ namespace
     using Animation::Clip::Type::AnimationClip;
     using Animation::Clip::Type::ClipReading;
     using Animation::Player::Type::NodePose;
+    using Animation::Limb::Type::ModelPose;
     using Animation::Edit::System::PoseHistory;
+    using Animation::Edit::Type::BodySide;
     using Animation::Edit::Type::BoneAngles;
     using Animation::Edit::Type::BoneAxes;
     using Animation::Edit::Type::EditBone;
+    using Animation::Edit::Type::Finger;
+    using Animation::Edit::Type::FingerBend;
+    using Animation::Edit::Type::HandShape;
+    using Animation::Edit::Type::LimbKind;
     using Tests::Support::Animation::LoadedRig;
 
     using Common::Math::System::AngleAbout;
@@ -45,11 +53,22 @@ namespace
     using Animation::Player::System::ComposePose;
     using Animation::Player::System::MakeRestPose;
     using Animation::Player::System::SampleClip;
+    using Animation::Limb::System::MeasurePose;
     using Animation::Edit::System::AnglesOf;
     using Animation::Edit::System::AxesOf;
+    using Animation::Edit::System::BendFinger;
+    using Animation::Edit::System::BendOf;
+    using Animation::Edit::System::CopySide;
+    using Animation::Edit::System::EndOfLimb;
+    using Animation::Edit::System::HasLimb;
     using Animation::Edit::System::MakePoseClip;
+    using Animation::Edit::System::MirrorPose;
+    using Animation::Edit::System::MoveLimb;
+    using Animation::Edit::System::ShapeHand;
+    using Animation::Edit::System::SwingElbow;
     using Animation::Edit::System::TurnOf;
     using Animation::Edit::Type::k_EditBones;
+    using Animation::Edit::Type::k_FingerCount;
     using Tests::Support::Animation::Origin;
     using Tests::Support::Animation::PositionOf;
     using Tests::Support::Animation::SmallRig;
@@ -75,6 +94,21 @@ namespace
     {
         const double cosine{ std::abs((a[0] * b[0]) + (a[1] * b[1]) + (a[2] * b[2]) + (a[3] * b[3])) };
         EXPECT_NEAR(cosine, 1.0, most);
+    }
+
+    // Every node is as far from its parent as in the rest.
+    auto ExpectSameLengths(const Rig& rig, const NodePose& pose) -> void
+    {
+        const ModelPose measured{ MeasurePose(rig, pose) };
+        const ModelPose rest{ MeasurePose(rig, MakeRestPose(rig)) };
+        const auto hips{ static_cast<std::size_t>(FindSlot(rig, "hips")) };
+        for (std::size_t node{ 0 }; node < rig.Parents.size(); ++node)
+        {
+            if (rig.Parents[node] < 0 || node == hips) continue;
+
+            const auto parent{ static_cast<std::size_t>(rig.Parents[node]) };
+            EXPECT_NEAR(Distance(measured.Places[node], measured.Places[parent]), Distance(rest.Places[node], rest.Places[parent]), 1e-5f) << rig.Names[node];
+        }
     }
 }
 
@@ -213,4 +247,140 @@ TEST(AnimationEditTests, TwoBonesReachAndKeepTheirLength)
     EXPECT_NEAR(AngleAbout(QuaternionAbout(up, 2.5), up), 2.5, 1e-9);
     EXPECT_NEAR(AngleAbout(QuaternionAbout(up, -3.0), up), -3.0, 1e-9);
     EXPECT_NEAR(AngleAbout(QuaternionAbout(Vec3{ 1.0f, 0.0f, 0.0f }, 1.0), up), 0.0, 1e-9);
+}
+
+TEST(AnimationEditTests, TheWristAndTheAnkleGoWhereTheyAreAsked)
+{
+    const Rig rig{ SmallRig() };
+    for (const BodySide side : { BodySide::Left, BodySide::Right })
+    {
+        const float out{ side == BodySide::Left ? 1.0f : -1.0f };
+        for (const auto& [kind, target] : { std::pair{ LimbKind::Arm, Vec3{ 0.10f, out * 0.05f, 0.50f } }, std::pair{ LimbKind::Leg, Vec3{ 0.10f, out * 0.05f, 0.12f } } })
+        {
+            ASSERT_TRUE(HasLimb(rig, side, kind));
+            NodePose pose{ MakeRestPose(rig) };
+            pose.HipsOffset = Vec3{ 0.0f, 0.0f, -0.02f };
+            const ModelPose before{ MeasurePose(rig, pose) };
+            MoveLimb(rig, pose, side, kind, target);
+            EXPECT_LT(Distance(EndOfLimb(rig, pose, side, kind), target), 1e-4f);
+            ExpectSameLengths(rig, pose);
+
+            // The hand points as it did, and a place too far is only pointed at.
+            const std::string end{ std::format("{}_{}", side == BodySide::Left ? "left" : "right", kind == LimbKind::Arm ? "hand" : "foot") };
+            const auto hand{ static_cast<std::size_t>(FindSlot(rig, end)) };
+            ExpectSameTurn(MeasurePose(rig, pose).Turns[hand], before.Turns[hand], 1e-9);
+            MoveLimb(rig, pose, side, kind, Vec3{ 3.0f, 0.0f, 0.3f });
+            ExpectSameLengths(rig, pose);
+
+            MoveLimb(rig, pose, side, kind, target);
+            const ModelPose bent{ MeasurePose(rig, pose) };
+            SwingElbow(rig, pose, side, kind, 50.0f);
+            const ModelPose swung{ MeasurePose(rig, pose) };
+            const auto elbow{ static_cast<std::size_t>(rig.Parents[hand]) };
+            EXPECT_GT(Distance(swung.Places[elbow], bent.Places[elbow]), 0.01f);
+            EXPECT_LT(Distance(swung.Places[hand], target), 1e-4f);
+            ExpectSameTurn(swung.Turns[hand], before.Turns[hand], 1e-9);
+            ExpectSameLengths(rig, pose);
+        }
+    }
+
+    // A knee ahead and an elbow behind go away from the body.
+    for (const BodySide side : { BodySide::Left, BodySide::Right })
+    {
+        const float out{ side == BodySide::Left ? 1.0f : -1.0f };
+        NodePose pose{ MakeRestPose(rig) };
+        MoveLimb(rig, pose, side, LimbKind::Leg, Vec3{ 0.0f, out * 0.03f, 0.12f });
+        const auto knee{ static_cast<std::size_t>(FindSlot(rig, side == BodySide::Left ? "left_lower_leg" : "right_lower_leg")) };
+        const float before{ MeasurePose(rig, pose).Places[knee].Y };
+        SwingElbow(rig, pose, side, LimbKind::Leg, 40.0f);
+        EXPECT_GT(out * (MeasurePose(rig, pose).Places[knee].Y - before), 0.01f);
+    }
+}
+
+TEST(AnimationEditTests, AFingerMovesOnlyItsJoints)
+{
+    const LoadedRig& loaded{ SpartanRig() };
+    if (!loaded.Body.IsValid) GTEST_SKIP() << loaded.Reason;
+
+    const Rig& rig{ loaded.Body };
+    for (const BodySide side : { BodySide::Left, BodySide::Right })
+    {
+        for (std::size_t index{ 0 }; index < k_FingerCount; ++index)
+        {
+            const auto finger{ static_cast<Finger>(index) };
+            NodePose pose{ MakeRestPose(rig) };
+            ShapeHand(rig, pose, side, HandShape::Relaxed);
+            const NodePose before{ pose };
+            const FingerBend asked{ .Curl = 0.7f, .Spread = 12.0f, .Cross = finger == Finger::Thumb ? 30.0f : 0.0f };
+            BendFinger(rig, pose, side, finger, asked);
+            const FingerBend read{ BendOf(rig, pose, side, finger) };
+            EXPECT_NEAR(read.Curl, asked.Curl, 1e-4f);
+            EXPECT_NEAR(read.Spread, asked.Spread, 1e-2f);
+            EXPECT_NEAR(read.Cross, asked.Cross, 0.5f);
+
+            const std::string_view name{ std::array<std::string_view, 5>{ "thumb", "index", "middle", "ring", "pinky" }[index] };
+            const std::string prefix{ std::format("b_{}_{}", side == BodySide::Left ? "l" : "r", name) };
+            for (std::size_t node{ 0 }; node < pose.Turns.size(); ++node)
+            {
+                if (!rig.Names[node].starts_with(prefix)) EXPECT_EQ(pose.Turns[node], before.Turns[node]) << rig.Names[node];
+                else EXPECT_NE(pose.Turns[node], before.Turns[node]) << rig.Names[node];
+            }
+        }
+
+        // From the rest, a curl of 1 is the fist, whose fingers read back as one.
+        NodePose fist{ MakeRestPose(rig) };
+        ShapeHand(rig, fist, side, HandShape::Fist);
+        NodePose curled{ MakeRestPose(rig) };
+        BendFinger(rig, curled, side, Finger::Ring, FingerBend{ .Curl = 1.0f });
+        EXPECT_NEAR(BendOf(rig, fist, side, Finger::Ring).Curl, 1.0f, 1e-4f);
+        for (std::size_t node{ 0 }; node < fist.Turns.size(); ++node)
+        {
+            if (rig.Names[node].contains("ring")) ExpectSameTurn(curled.Turns[node], fist.Turns[node], 1e-9);
+        }
+
+        // The index spreads away from the middle finger and the fist closes: its tips are nearer to the wrist.
+        const auto tip{ static_cast<std::size_t>(FindSlot(rig, side == BodySide::Left ? "left_index_distal" : "right_index_distal")) };
+        const auto wrist{ static_cast<std::size_t>(FindSlot(rig, side == BodySide::Left ? "left_hand" : "right_hand")) };
+        const auto middle{ static_cast<std::size_t>(FindSlot(rig, side == BodySide::Left ? "left_middle_distal" : "right_middle_distal")) };
+        NodePose spread{ MakeRestPose(rig) };
+        BendFinger(rig, spread, side, Finger::Index, FingerBend{ .Spread = 15.0f });
+        const ModelPose rest{ MeasurePose(rig, MakeRestPose(rig)) };
+        const ModelPose open{ MeasurePose(rig, spread) };
+        const ModelPose closed{ MeasurePose(rig, fist) };
+        EXPECT_GT(Distance(open.Places[tip], open.Places[middle]), Distance(rest.Places[tip], rest.Places[middle]) + 0.002f);
+        EXPECT_LT(Distance(closed.Places[tip], closed.Places[wrist]), Distance(rest.Places[tip], rest.Places[wrist]));
+    }
+}
+
+TEST(AnimationEditTests, TheMirrorTwiceIsTheSamePose)
+{
+    const Rig rig{ SmallRig() };
+    const auto left{ static_cast<std::size_t>(FindNode(rig, "b_l_upperarm")) };
+    const auto right{ static_cast<std::size_t>(FindNode(rig, "b_r_upperarm")) };
+    const auto finger{ static_cast<std::size_t>(FindNode(rig, "b_r_middle1")) };
+    NodePose pose{ MakeRestPose(rig) };
+    pose.Turns[left] = TurnOfDegrees(40.0, -70.0, 15.0);
+    pose.Turns[static_cast<std::size_t>(FindNode(rig, "b_l_middle1"))] = TurnOfDegrees(-10.0, 5.0, 20.0);
+    pose.Turns[static_cast<std::size_t>(FindNode(rig, "b_head"))] = TurnOfDegrees(5.0, 10.0, 30.0);
+    pose.HipsOffset = Vec3{ 0.01f, 0.02f, -0.03f };
+
+    NodePose mirrored{ pose };
+    MirrorPose(rig, mirrored);
+    const Vec3 hand{ EndOfLimb(rig, pose, BodySide::Left, LimbKind::Arm) };
+    const Vec3 other{ EndOfLimb(rig, mirrored, BodySide::Right, LimbKind::Arm) };
+    EXPECT_LT(Distance(other, Vec3{ hand.X, -hand.Y, hand.Z }), 1e-5f);
+    MirrorPose(rig, mirrored);
+    EXPECT_EQ(mirrored.Turns, pose.Turns);
+    EXPECT_EQ(mirrored.HipsOffset.Y, pose.HipsOffset.Y);
+
+    // Only the arm, or only the hand, and nothing in the middle.
+    NodePose copied{ pose };
+    CopySide(rig, copied, BodySide::Left, "hand");
+    EXPECT_EQ(copied.Turns[right], pose.Turns[right]);
+    ExpectSameTurn(copied.Turns[finger], TurnOfDegrees(10.0, 5.0, -20.0), 1e-9);
+    CopySide(rig, copied, BodySide::Left, "shoulder");
+    ExpectSameTurn(copied.Turns[right], TurnOfDegrees(-40.0, -70.0, -15.0), 1e-9);
+    copied.Turns[right] = pose.Turns[right];
+    copied.Turns[finger] = pose.Turns[finger];
+    EXPECT_EQ(copied.Turns, pose.Turns);
 }

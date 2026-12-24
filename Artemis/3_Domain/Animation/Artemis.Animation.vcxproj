@@ -54,6 +54,10 @@
     <ClCompile Include="Edit\System\Animation.Edit.System.ixx" />
     <ClCompile Include="Edit\System\Bones.cpp" />
     <ClCompile Include="Edit\System\Bones.ixx" />
+    <ClCompile Include="Edit\System\Hands.cpp" />
+    <ClCompile Include="Edit\System\Hands.ixx" />
+    <ClCompile Include="Edit\System\Limbs.cpp" />
+    <ClCompile Include="Edit\System\Limbs.ixx" />
     <ClCompile Include="Edit\System\Poses.cpp" />
     <ClCompile Include="Edit\System\Poses.ixx" />
     <ClCompile Include="Edit\Type\Animation.Edit.Type.ixx" />

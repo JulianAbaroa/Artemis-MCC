@@ -113,11 +113,19 @@ TEST(AnimatorPoseEditTests, TheActorThatIsEditedHoldsItsPose)
     // What the panel sets is what is drawn, also without a clip.
     edits.SetPose(MakeRestPose(small));
     EXPECT_LT(Distance(headOf(1, ""), PositionOf(small.Rest[static_cast<std::size_t>(FindNode(small, "b_head"))])), 1e-6f);
+    const float infinite{ std::numeric_limits<float>::infinity() };
+    NodePose broken{ MakeRestPose(small) };
+    broken.Turns[3][1] = std::numeric_limits<double>::quiet_NaN();
+    edits.SetPose(broken);
+    edits.SetPose(NodePose{ .Turns = MakeRestPose(small).Turns, .HipsOffset = Vec3{ 0.0f, infinite, 0.0f } });
+    EXPECT_EQ(edits.Share()->Pose->Turns, MakeRestPose(small).Turns);
+    EXPECT_EQ(edits.Share()->Pose->HipsOffset.Y, 0.0f);
     edits.SetPose(NodePose{});
     std::vector<BoneMatrix> nodes(small.Rest);
     const ActorPlacement actor{ .Id = 1, .Motion = ActorMotion::Clip };
     EXPECT_NE(service.Play(ActorClipRequest{ .Actor = actor, .Blend = blend, .Match = 1, .Frame = ++frame, .Seconds = 0.05, .Definition = 7, .Names = ids,
         .Parents = small.Parents, .Rest = small.Rest, .ResolveName = [&small](std::uint32_t name) { return small.Names[name]; }, .Root = Origin() }, nodes), "");
+    EXPECT_FALSE(edits.GetModel().Body);
 
     // An actor that played no clip starts from the rest.
     edits.Begin(5);

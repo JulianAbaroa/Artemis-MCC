@@ -42,7 +42,7 @@ export namespace DevTools::Viewer::Animator::State
         // Gives the edit its first pose. Nothing when it already has one or is of another actor.
         auto Freeze(std::uint32_t actor, NodePose pose) -> void;
 
-        // Changes the pose of the edit. Nothing before it is frozen.
+        // Changes the pose of the edit. Nothing before it is frozen, or when a number of the pose is not finite.
         auto SetPose(NodePose pose) -> void;
 
         // The model of the actor that is edited and where it stood the last time it was drawn. Body is null before that.

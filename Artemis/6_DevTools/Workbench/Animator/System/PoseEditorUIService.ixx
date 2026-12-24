@@ -1,5 +1,6 @@
 export module DevTools.Workbench.Animator.System:PoseEditor;
 
+import Common.Math.Type;
 import Engine.Base.Memory.System;
 import Blam.Layout.Object.Type;
 import Animation.Skeleton.Type;
@@ -17,17 +18,19 @@ namespace
 
 export namespace DevTools::Workbench::Animator::System
 {
-    // Draws the editor of the pose of an actor (AN.5a): what the pose starts from, its bones and the file it is saved to. The actor holds the pose while it is edited
+    // Draws the editor of the pose of an actor (AN.5a): what the pose starts from, its bones, the hands and the feet by their place, the fingers and the file it is saved to. The actor holds the pose while it is edited
     // and the bone picked is marked on it.
     // note: Render thread. The pose lives in PoseEditStore, and only what the panel needs from one frame to the next is here.
     class PoseEditorUIService
     {
     private:
         using GameCameraService = Engine::Base::Memory::System::GameCameraService;
+        using Vec3 = Common::Math::Type::Vec3;
         using BoneMatrix = Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
         using Rig = Animation::Skeleton::Type::Rig;
         using NodePose = Animation::Player::Type::NodePose;
         using BoneAngles = Animation::Edit::Type::BoneAngles;
+        using BodySide = Animation::Edit::Type::BodySide;
         using EditBone = Animation::Edit::Type::EditBone;
         using PoseHistory = Animation::Edit::System::PoseHistory;
         using Actor = DevTools::Viewer::Animator::Type::Actor;
@@ -60,11 +63,23 @@ export namespace DevTools::Workbench::Animator::System
         NodePose m_Start{};
         std::size_t m_Bone{ 0 };
 
-        // Whether the change that runs (a slider that is held) is already in the history.
-        bool m_IsKept{ false };
+        // The control that was held in the last frame, 0 without one.
+        std::uint32_t m_ActiveItem{ 0 };
+
+        // The control whose change is already in the history, 0 when none is held.
+        std::uint32_t m_KeptItem{ 0 };
+
+        // The limb that is moved by its end, how far its elbow was turned since the slider was taken, the hand whose fingers show and what is copied to the other side.
+        std::size_t m_Limb{ 1 };
+        float m_Swing{ 0.0f };
+        BodySide m_Hand{ BodySide::Right };
+        std::size_t m_Part{ 0 };
 
         // The angles of the bone while a slider is held: read back from the turn they would drift near half a turn.
         std::optional<BoneAngles> m_HeldAngles{};
+
+        // Where a hand or a foot was asked to go while it is dragged, also when the limb does not reach.
+        std::optional<Vec3> m_HeldPlace{};
 
         // The moment the pose is taken from.
         std::string m_Clip{};
@@ -78,9 +93,15 @@ export namespace DevTools::Workbench::Animator::System
         // Each one changes the pose it is given. return: Whether it did.
         auto DrawSource(const Rig& rig, const ClipLibrary& library, NodePose& pose) -> bool;
         auto DrawBones(const Rig& rig, NodePose& pose) -> bool;
+        auto DrawLimbs(const Rig& rig, NodePose& pose) -> bool;
+        auto DrawFingers(const Rig& rig, NodePose& pose) -> bool;
+        auto DrawSides(const Rig& rig, NodePose& pose) -> bool;
         auto DrawHistory(NodePose& pose) -> bool;
 
         auto DrawSave(const Rig& rig, const ClipLibrary& library, const NodePose& pose) -> void;
+
+        // Picks the bone of a slot, so it is the one marked.
+        auto PickBone(std::string_view slot) -> void;
 
         // Marks a bone on the actor, over the frame of the game.
         auto MarkBone(const EditedModel& model, const NodePose& pose, const EditBone& bone) -> void;

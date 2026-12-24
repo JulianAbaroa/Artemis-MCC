@@ -30,10 +30,10 @@ namespace
     using Animation::Skeleton::System::FindSlot;
     using Common::Math::Type::k_WorldUp;
     using Animation::Skeleton::Type::k_NoNode;
+    using Animation::Edit::Type::k_DegreesPerRadian;
 
     constexpr Vec3 k_Ahead{ 1.0f, 0.0f, 0.0f };
     constexpr Vec3 k_ToLeft{ 0.0f, 1.0f, 0.0f };
-    constexpr double k_DegreesPerRadian{ 180.0 / std::numbers::pi };
 
     // A bone that points this much ahead or to a side does not move its end that way, but up.
     constexpr float k_LevelShare{ 0.8f };

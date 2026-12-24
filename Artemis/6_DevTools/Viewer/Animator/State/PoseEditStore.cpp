@@ -16,6 +16,14 @@ namespace
     using Animation::Player::Type::NodePose;
     using DevTools::Viewer::Animator::Type::EditedModel;
     using DevTools::Viewer::Animator::Type::PoseEdit;
+
+    // note: The pose goes to the engine, and a field of the panel takes 'nan' as a number.
+    auto IsFinitePose(const NodePose& pose) -> bool
+    {
+        const auto isFinite{ [](double number) { return std::isfinite(number); } };
+        const std::array<double, 3> hips{ pose.HipsOffset.X, pose.HipsOffset.Y, pose.HipsOffset.Z };
+        return std::ranges::all_of(hips, isFinite) && std::ranges::all_of(pose.Turns, [&](const auto& turn) { return std::ranges::all_of(turn, isFinite); });
+    }
 }
 
 namespace DevTools::Viewer::Animator::State
@@ -58,7 +66,7 @@ namespace DevTools::Viewer::Animator::State
     auto PoseEditStore::SetPose(NodePose pose) -> void
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
-        if (!m_Edit || !m_Edit->Pose) return;
+        if (!m_Edit || !m_Edit->Pose || !IsFinitePose(pose)) return;
 
         m_Edit = std::make_shared<const PoseEdit>(PoseEdit{ .Actor = m_Edit->Actor, .Serial = m_Edit->Serial, .Pose = std::move(pose) });
     }

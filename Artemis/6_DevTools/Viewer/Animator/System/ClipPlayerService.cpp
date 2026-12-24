@@ -77,7 +77,12 @@ namespace DevTools::Viewer::Animator::System
             m_EditStore.Freeze(request.Actor.Id, pose);
         }
 
-        if (pose.Turns.size() != count) return "the pose that is edited is of another model";
+        if (pose.Turns.size() != count)
+        {
+            // note: Without a model the panel waits, and does not mark a bone of the one there was.
+            m_EditStore.PlaceModel(nullptr, request.Root);
+            return "the pose that is edited is of another model";
+        }
 
         m_EditStore.PlaceModel(rig.Body, request.Root);
         if (ComposePose(*rig.Body, pose, request.Root, nodes)) return {};

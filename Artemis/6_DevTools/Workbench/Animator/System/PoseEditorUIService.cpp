@@ -1,6 +1,7 @@
 module;
 
 #include "External/imgui/imgui.h"
+#include "External/imgui/imgui_internal.h"
 
 module DevTools.Workbench.Animator.System;
 import :PoseEditor;
@@ -32,7 +33,12 @@ namespace
     using Animation::Player::Type::NodePose;
     using Animation::Edit::Type::BoneAngles;
     using Animation::Edit::Type::BoneAxes;
+    using Animation::Edit::Type::BodySide;
     using Animation::Edit::Type::EditBone;
+    using Animation::Edit::Type::Finger;
+    using Animation::Edit::Type::FingerBend;
+    using Animation::Edit::Type::HandShape;
+    using Animation::Edit::Type::LimbKind;
     using DevTools::Gui::Widget::System::DisabledScope;
     using DevTools::Gui::Widget::System::StatusGuiService;
     using DevTools::Viewer::Animator::Type::Actor;
@@ -46,7 +52,16 @@ namespace
     using Animation::Player::System::ComposePose;
     using Animation::Edit::System::AnglesOf;
     using Animation::Edit::System::AxesOf;
+    using Animation::Edit::System::BendFinger;
+    using Animation::Edit::System::BendOf;
+    using Animation::Edit::System::CopySide;
+    using Animation::Edit::System::EndOfLimb;
+    using Animation::Edit::System::HasLimb;
     using Animation::Edit::System::MakePoseClip;
+    using Animation::Edit::System::MirrorPose;
+    using Animation::Edit::System::MoveLimb;
+    using Animation::Edit::System::ShapeHand;
+    using Animation::Edit::System::SwingElbow;
     using Animation::Edit::System::TurnOf;
     using DevTools::Viewer::Animator::System::FindClip;
     using DevTools::Viewer::Animator::System::PixelOf;
@@ -59,6 +74,35 @@ namespace
     using DevTools::Viewer::Animator::Type::k_SkeletonName;
 
     constexpr float k_MaxShownDegrees{ 180.0f };
+
+    // The ends of the limbs, by the slot of their bone.
+    struct LimbEnd
+    {
+        const char* Label{ nullptr };
+        std::string_view Slot{};
+        BodySide Side{ BodySide::Left };
+        LimbKind Kind{ LimbKind::Arm };
+    };
+    constexpr std::array<LimbEnd, 4> k_LimbEnds{ { { "Left hand", "left_hand", BodySide::Left, LimbKind::Arm }, { "Right hand", "right_hand", BodySide::Right, LimbKind::Arm },
+        { "Left foot", "left_foot", BodySide::Left, LimbKind::Leg }, { "Right foot", "right_foot", BodySide::Right, LimbKind::Leg } } };
+
+    // How much a pixel of the mouse moves a hand, in world units (3 mm).
+    constexpr float k_DragStep{ 0.001f };
+
+    // The farthest a hand is asked to go from the floor under the actor, in world units: more than any limb reaches.
+    constexpr float k_MaxShownPlace{ 1.5f };
+
+    // The parts that are copied from a side to the other, by the slot they hang from.
+    constexpr std::array<std::pair<const char*, std::string_view>, 3> k_Parts{ std::pair{ "Arm and hand", std::string_view{ "shoulder" } },
+        std::pair{ "Hand and fingers", std::string_view{ "hand" } }, std::pair{ "Leg", std::string_view{ "upper_leg" } } };
+
+    constexpr std::array<const char*, 5> k_FingerLabels{ "Thumb", "Index", "Middle", "Ring", "Little" };
+    constexpr std::array<std::pair<const char*, HandShape>, 4> k_ShapeLabels{ std::pair{ "Relaxed", HandShape::Relaxed }, std::pair{ "Fist", HandShape::Fist },
+        std::pair{ "Index", HandShape::Point }, std::pair{ "Thumb up", HandShape::ThumbUp } };
+    constexpr float k_MinShownCurl{ -0.3f };
+    constexpr float k_MaxShownCurl{ 1.2f };
+    constexpr float k_MaxShownSpread{ 40.0f };
+    constexpr float k_MaxShownCross{ 90.0f };
 
     // The farthest the hips go from their rest with the sliders, in world units: down to the floor.
     constexpr float k_MaxShownHips{ 0.35f };
@@ -144,23 +188,30 @@ namespace DevTools::Workbench::Animator::System
             m_Gesture.clear();
             m_GestureSeconds = 0.0f;
         }
-        if (!ImGui::IsAnyItemActive())
+        // note: The change ends when its control is let go, or when another one is taken in the same frame.
+        const std::uint32_t active{ ImGui::GetActiveID() };
+        if (active == 0) m_KeptItem = 0;
+        if (std::exchange(m_ActiveItem, active) != active || active == 0)
         {
-            m_IsKept = false;
             m_HeldAngles.reset();
+            m_HeldPlace.reset();
         }
-        if (!isDrawn) ImGui::TextWrapped("The actor is not on the screen. Its pose is kept.");
 
         const std::shared_ptr<const ClipLibrary> library{ m_ClipStore.Share() };
         const Rig& rig{ *model.Body };
         NodePose pose{ *edit->Pose };
         ImGui::SameLine();
         const bool isUndone{ this->DrawHistory(pose) };
+        if (!isDrawn) ImGui::TextWrapped("The actor is not on the screen. Its pose is kept.");
         bool isChanged{ this->DrawSource(rig, *library, pose) };
         isChanged |= this->DrawBones(rig, pose);
+        isChanged |= this->DrawLimbs(rig, pose);
+        isChanged |= this->DrawFingers(rig, pose);
+        isChanged |= this->DrawSides(rig, pose);
 
         // note: A slider that is held is one change in the history, from the pose there was when it was taken.
-        if (isChanged && !std::exchange(m_IsKept, true)) m_History.Keep(*edit->Pose);
+        const std::uint32_t held{ ImGui::GetActiveID() };
+        if (isChanged && (held == 0 || std::exchange(m_KeptItem, held) != held)) m_History.Keep(*edit->Pose);
         this->DrawSave(rig, *library, pose);
         if (isDrawn) this->MarkBone(model, pose, k_EditBones[m_Bone]);
         if (isChanged || isUndone) m_Store.SetPose(std::move(pose));
@@ -293,6 +344,130 @@ namespace DevTools::Workbench::Animator::System
             isMoved = true;
         }
         return isTurned || isMoved;
+    }
+
+    auto PoseEditorUIService::DrawLimbs(const Rig& rig, NodePose& pose) -> bool
+    {
+        if (!ImGui::TreeNode("Move a hand or a foot")) return false;
+
+        for (std::size_t index{ 0 }; index < k_LimbEnds.size(); ++index)
+        {
+            if (index % 2 != 0) ImGui::SameLine();
+            if (!ImGui::RadioButton(k_LimbEnds[index].Label, index == m_Limb)) continue;
+
+            m_Limb = index;
+            this->PickBone(k_LimbEnds[index].Slot);
+        }
+
+        const LimbEnd& limb{ k_LimbEnds[m_Limb] };
+        if (!HasLimb(rig, limb.Side, limb.Kind))
+        {
+            ImGui::TextWrapped("This model does not have the limb.");
+            ImGui::TreePop();
+            return false;
+        }
+
+        Vec3 place{ m_HeldPlace.value_or(EndOfLimb(rig, pose, limb.Side, limb.Kind)) };
+        const auto drawPlace = [](const char* label, float& value) -> bool { return ImGui::DragFloat(label, &value, k_DragStep, -k_MaxShownPlace, k_MaxShownPlace, "%.3f", ImGuiSliderFlags_AlwaysClamp); };
+        bool isMoved{ drawPlace("Back / forward##Place", place.X) };
+        StatusGuiService::ShowTooltip("Drag with the mouse. The elbow or the knee follows, and the hand or the foot keeps the way it points. 0.01 is 3 cm.");
+        isMoved |= drawPlace("Right / left##Place", place.Y);
+        isMoved |= drawPlace("Down / up##Place", place.Z);
+        if (isMoved)
+        {
+            MoveLimb(rig, pose, limb.Side, limb.Kind, place);
+            m_HeldPlace = place;
+        }
+
+        // note: The slider goes back to the middle when it is let go: it turns the elbow from where it is.
+        const float before{ m_Swing };
+        const bool isSwung{ ImGui::SliderFloat(limb.Kind == LimbKind::Arm ? "Elbow in / out###Swing" : "Knee in / out###Swing", &m_Swing, -k_MaxShownDegrees, k_MaxShownDegrees,
+            "%.0f deg", ImGuiSliderFlags_AlwaysClamp) };
+        StatusGuiService::ShowTooltip("Turns the elbow or the knee with both ends still. It goes back to 0 when you let it go.");
+        if (isSwung) SwingElbow(rig, pose, limb.Side, limb.Kind, m_Swing - before);
+        if (!ImGui::IsItemActive()) m_Swing = 0.0f;
+        if (isMoved || isSwung) this->PickBone(limb.Slot);
+
+        ImGui::TreePop();
+        return isMoved || isSwung;
+    }
+
+    auto PoseEditorUIService::DrawFingers(const Rig& rig, NodePose& pose) -> bool
+    {
+        if (!ImGui::TreeNode("Fingers")) return false;
+
+        bool isChanged{ false };
+        if (ImGui::RadioButton("Left##Fingers", m_Hand == BodySide::Left)) m_Hand = BodySide::Left;
+        ImGui::SameLine();
+        if (ImGui::RadioButton("Right##Fingers", m_Hand == BodySide::Right)) m_Hand = BodySide::Right;
+
+        bool isFirst{ true };
+        for (const auto& [label, shape] : k_ShapeLabels)
+        {
+            if (!std::exchange(isFirst, false)) ImGui::SameLine();
+            if (!ImGui::Button(label)) continue;
+
+            ShapeHand(rig, pose, m_Hand, shape);
+            isChanged = true;
+        }
+
+        for (std::size_t index{ 0 }; index < k_FingerLabels.size(); ++index)
+        {
+            const auto finger{ static_cast<Finger>(index) };
+            FingerBend bend{ BendOf(rig, pose, m_Hand, finger) };
+            ImGui::PushID(static_cast<int>(index));
+            ImGui::TextUnformatted(k_FingerLabels[index]);
+            bool isBent{ ImGui::SliderFloat("Curl", &bend.Curl, k_MinShownCurl, k_MaxShownCurl, "%.2f", ImGuiSliderFlags_AlwaysClamp) };
+            StatusGuiService::ShowTooltip("0 straight, 1 as in a fist.");
+            isBent |= ImGui::SliderFloat("Spread", &bend.Spread, -k_MaxShownSpread, k_MaxShownSpread, "%.0f deg", ImGuiSliderFlags_AlwaysClamp);
+            StatusGuiService::ShowTooltip("Away from the finger beside it.");
+            if (finger == Finger::Thumb)
+            {
+                isBent |= ImGui::SliderFloat("Cross", &bend.Cross, -k_MaxShownCross, k_MaxShownCross, "%.0f deg", ImGuiSliderFlags_AlwaysClamp);
+                StatusGuiService::ShowTooltip("Over the palm.");
+            }
+            ImGui::PopID();
+            if (!isBent) continue;
+
+            BendFinger(rig, pose, m_Hand, finger, bend);
+            isChanged = true;
+        }
+        if (isChanged) this->PickBone(m_Hand == BodySide::Left ? "left_hand" : "right_hand");
+
+        ImGui::TreePop();
+        return isChanged;
+    }
+
+    auto PoseEditorUIService::DrawSides(const Rig& rig, NodePose& pose) -> bool
+    {
+        if (!ImGui::TreeNode("Copy to the other side")) return false;
+
+        if (ImGui::BeginCombo("Part", k_Parts[m_Part].first))
+        {
+            for (std::size_t index{ 0 }; index < k_Parts.size(); ++index)
+            {
+                if (ImGui::Selectable(k_Parts[index].first, index == m_Part)) m_Part = index;
+            }
+            ImGui::EndCombo();
+        }
+
+        const bool isToRight{ ImGui::Button("Left to right") };
+        ImGui::SameLine();
+        const bool isToLeft{ ImGui::Button("Right to left") };
+        ImGui::SameLine();
+        const bool isMirrored{ ImGui::Button("Mirror the whole pose") };
+        StatusGuiService::ShowTooltip("What the left side does the right one does, and the other way around. Twice is the same pose.");
+        if (isToRight || isToLeft) CopySide(rig, pose, isToRight ? BodySide::Left : BodySide::Right, k_Parts[m_Part].second);
+        if (isMirrored) MirrorPose(rig, pose);
+
+        ImGui::TreePop();
+        return isToRight || isToLeft || isMirrored;
+    }
+
+    auto PoseEditorUIService::PickBone(std::string_view slot) -> void
+    {
+        const auto bone{ std::ranges::find(k_EditBones, slot, &EditBone::Slot) };
+        if (bone != k_EditBones.end()) m_Bone = static_cast<std::size_t>(bone - k_EditBones.begin());
     }
 
     auto PoseEditorUIService::DrawSave(const Rig& rig, const ClipLibrary& library, const NodePose& pose) -> void

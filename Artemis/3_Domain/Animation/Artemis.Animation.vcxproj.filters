@@ -102,6 +102,18 @@
     <ClCompile Include="Edit\System\Bones.ixx">
       <Filter>Edit\System</Filter>
     </ClCompile>
+    <ClCompile Include="Edit\System\Hands.cpp">
+      <Filter>Edit\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Edit\System\Hands.ixx">
+      <Filter>Edit\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Edit\System\Limbs.cpp">
+      <Filter>Edit\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Edit\System\Limbs.ixx">
+      <Filter>Edit\System</Filter>
+    </ClCompile>
     <ClCompile Include="Edit\System\Poses.cpp">
       <Filter>Edit\System</Filter>
     </ClCompile>
