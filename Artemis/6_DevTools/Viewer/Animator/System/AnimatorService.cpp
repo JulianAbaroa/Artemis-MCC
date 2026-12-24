@@ -2,6 +2,7 @@ module DevTools.Viewer.Animator.System;
 import :Service;
 import :Scenes;
 
+import Common.Engine.Type;
 import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.System;
 import DevTools.Viewer.Animator.Type;
@@ -12,10 +13,13 @@ namespace
     using Engine::Render::DrawCapture::Type::ActorFrame;
     using Engine::Render::DrawCapture::Type::ActorMotion;
     using Engine::Render::DrawCapture::Type::ActorPlacement;
+    using Engine::Render::DrawCapture::Type::PropPlacement;
     using DevTools::Viewer::Animator::Type::Actor;
+    using DevTools::Viewer::Animator::Type::Prop;
     using DevTools::Viewer::Animator::Type::Scene;
     using DevTools::Viewer::Animator::Type::SceneReading;
 
+    using Common::Engine::Type::k_NoHandle;
     using Engine::Render::DrawCapture::System::CleanLookName;
     using Engine::Render::DrawCapture::System::NamedFile;
     using Engine::Render::DrawCapture::System::PathText;
@@ -48,7 +52,19 @@ namespace DevTools::Viewer::Animator::System
 
         m_Store.DropOldPlaceRequest(std::chrono::steady_clock::now());
 
+        this->CheckFault();
         this->PublishActors();
+    }
+
+    auto AnimatorService::CheckFault() -> void
+    {
+        const bool isFaulted{ m_ActorStore.GetStatus().IsFaulted };
+        if (std::exchange(m_IsFaulted, isFaulted) || !isFaulted || !m_IsShowingProps) return;
+
+        // note: Which one it was is not known, so all of them have to be asked for again.
+        m_Store.ForgetTries();
+        m_Store.SetNote("the engine failed and the objects were taken away: untick and tick Show the actors, and try them one by one");
+        m_Log.Message("[AnimatorService] WARNING: The engine failed with objects on the stage, they are not drawn until they are tried again.");
     }
 
     auto AnimatorService::PublishActors() -> void
@@ -79,6 +95,17 @@ namespace DevTools::Viewer::Animator::System
             frame.Actors.push_back(ActorPlacement{ .Id = actor.Id, .Position = actor.Position, .YawDegrees = actor.YawDegrees, .Team = actor.Team, .Look = looks[index],
                 .Motion = actor.Id == edited ? ActorMotion::Clip : actor.Motion, .Pose = actor.Pose, .Clip = actor.Clip, .ClipSpeed = actor.ClipSpeed, .Gesture = actor.Gesture });
         }
+
+        std::vector<Prop> props{};
+        for (const Prop& prop : scene.Props)
+        {
+            if (!prop.IsVisible || !m_Store.IsTried(prop)) continue;
+
+            frame.Props.push_back(PropPlacement{ .Id = prop.Id, .Definition = prop.Definition != k_NoHandle ? prop.Definition : 0, .Actor = prop.Actor });
+            props.push_back(prop);
+        }
+        m_IsShowingProps = !props.empty();
+        m_PropStore.Publish(std::move(props));
 
         m_ActorStore.Publish(std::move(frame));
         m_PublishedRevision = revision;
@@ -114,8 +141,8 @@ namespace DevTools::Viewer::Animator::System
         }
 
         m_Store.RequestList();
-        m_Log.Message("[AnimatorService] INFO: Scene '{}' saved with {} actors in {}.", scene.Name, scene.Actors.size(), PathText(file));
-        return std::format("scene '{}' saved with {} actors", scene.Name, scene.Actors.size());
+        m_Log.Message("[AnimatorService] INFO: Scene '{}' saved with {} actors and {} objects in {}.", scene.Name, scene.Actors.size(), scene.Props.size(), PathText(file));
+        return std::format("scene '{}' saved with {} actors and {} objects", scene.Name, scene.Actors.size(), scene.Props.size());
     }
 
     auto AnimatorService::LoadScene(const std::string& name) -> std::string
@@ -131,9 +158,10 @@ namespace DevTools::Viewer::Animator::System
         }
 
         const std::size_t count{ reading.Read->Actors.size() };
+        const std::size_t props{ reading.Read->Props.size() };
         m_Store.SetScene(std::move(*reading.Read));
-        m_Log.Message("[AnimatorService] INFO: Scene '{}' loaded with {} actors.", name, count);
-        return std::format("scene '{}' loaded with {} actors", name, count);
+        m_Log.Message("[AnimatorService] INFO: Scene '{}' loaded with {} actors and {} objects.", name, count, props);
+        return std::format("scene '{}' loaded with {} actors and {} objects", name, count, props);
     }
 
     auto AnimatorService::ListScenes() const -> std::vector<std::string>

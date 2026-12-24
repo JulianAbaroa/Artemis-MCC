@@ -155,6 +155,8 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\ClipStore.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\ClipStore.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\DevTools.Viewer.Animator.State.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PropStore.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PropStore.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PoseEditStore.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PoseEditStore.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\PoseSource.ixx" />
@@ -163,6 +165,8 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipFolder.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipPlayer.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipPlayer.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\PropPlacing.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\PropPlacing.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipPlayerService.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipPlayerService.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipReaderService.ixx" />
@@ -336,6 +340,7 @@
     <ClCompile Include="Engine\GhostPoseTests.cpp" />
     <ClCompile Include="Engine\GhostLookTests.cpp" />
     <ClCompile Include="Viewer\AnimatorClipTests.cpp" />
+    <ClCompile Include="Viewer\PropTests.cpp" />
     <ClCompile Include="Viewer\PoseEditTests.cpp" />
     <ClCompile Include="Viewer\AnimatorTests.cpp" />
     <ClCompile Include="Engine\GhostVertexDumpTests.cpp" />

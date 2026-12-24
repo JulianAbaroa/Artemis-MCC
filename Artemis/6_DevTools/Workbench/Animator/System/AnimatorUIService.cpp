@@ -72,9 +72,10 @@ namespace
 namespace DevTools::Workbench::Animator::System
 {
     AnimatorUIService::AnimatorUIService(GhostLookStore& lookStore, const TickStore& tickStore, AnimatorStore& animatorStore,
-        ActorFrameStore& actorStore, const ClipStore& clipStore, PoseEditStore& poseEditStore, GameCameraService& gameCameraService) :
+        ActorFrameStore& actorStore, const ClipStore& clipStore, PoseEditStore& poseEditStore, PropStore& propStore, GameCameraService& gameCameraService) :
         m_LookStore(lookStore), m_TickStore(tickStore), m_AnimatorStore(animatorStore), m_ActorStore(actorStore), m_ClipStore(clipStore),
-        m_GameCameraService(gameCameraService), m_PoseEditorUIService(poseEditStore, clipStore, gameCameraService)
+        m_GameCameraService(gameCameraService), m_PoseEditorUIService(poseEditStore, clipStore, gameCameraService),
+        m_PropUIService(animatorStore, propStore, actorStore, clipStore, gameCameraService)
     {
     }
 
@@ -86,6 +87,7 @@ namespace DevTools::Workbench::Animator::System
         this->DrawScenes();
         this->DrawStage(scene);
         this->DrawActors(scene);
+        m_PropUIService.Draw(scene);
     }
 
     auto AnimatorUIService::DrawScenes() -> void
@@ -126,9 +128,9 @@ namespace DevTools::Workbench::Animator::System
 
         bool isOnStage{ m_AnimatorStore.IsOnStage() };
         if (ImGui::Checkbox("Show the actors", &isOnStage)) m_AnimatorStore.SetOnStage(isOnStage);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Turned off when a match ends. The actors stay in the list.");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Also the objects. Turned off when a match ends, and they stay in the list.");
         this->DrawSkeletonLog(scene);
-        if (!isOnStage || scene.Actors.empty()) return;
+        if (!isOnStage || (scene.Actors.empty() && scene.Props.empty())) return;
 
         const ActorStatus status{ m_ActorStore.GetStatus() };
         if (status.IsTheaterOn) ImGui::TextWrapped("The actors are not drawn while the theater has runs loaded. Stop the theater to see them.");

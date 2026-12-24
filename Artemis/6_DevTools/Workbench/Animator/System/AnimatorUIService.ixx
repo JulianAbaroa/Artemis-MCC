@@ -1,6 +1,7 @@
 export module DevTools.Workbench.Animator.System;
 
 export import :PoseEditor;
+export import :Props;
 
 import Engine.Base.Memory.System;
 import Engine.Render.DrawCapture.Type;
@@ -18,7 +19,7 @@ namespace
 export namespace DevTools::Workbench::Animator::System
 {
     // Draws the Animator tab (AN.1): the looks with a name and the button that keeps the one of the local player, the scenes, and the actors with their place, look
-    // and pose or clip, with the buttons of the gestures.
+    // and pose or clip, with the buttons of the gestures. The objects have a section of their own (PropUIService).
     // note: Render thread. It only writes requests and edits to the stores. It knows nothing of the theater.
     class AnimatorUIService
     {
@@ -33,10 +34,11 @@ export namespace DevTools::Workbench::Animator::System
         using ClipStore = DevTools::Viewer::Animator::State::ClipStore;
         using AnimatorStore = DevTools::Viewer::Animator::State::AnimatorStore;
         using PoseEditStore = DevTools::Viewer::Animator::State::PoseEditStore;
+        using PropStore = DevTools::Viewer::Animator::State::PropStore;
 
     public:
         AnimatorUIService(GhostLookStore& lookStore, const TickStore& tickStore, AnimatorStore& animatorStore, ActorFrameStore& actorStore,
-            const ClipStore& clipStore, PoseEditStore& poseEditStore, GameCameraService& gameCameraService);
+            const ClipStore& clipStore, PoseEditStore& poseEditStore, PropStore& propStore, GameCameraService& gameCameraService);
         ~AnimatorUIService() = default;
 
         AnimatorUIService(const AnimatorUIService&) = delete;
@@ -53,6 +55,7 @@ export namespace DevTools::Workbench::Animator::System
         const ClipStore& m_ClipStore;
         GameCameraService& m_GameCameraService;
         PoseEditorUIService m_PoseEditorUIService;
+        PropUIService m_PropUIService;
 
         std::array<char, k_MaxLookNameBytes + 1> m_LookName{};
 

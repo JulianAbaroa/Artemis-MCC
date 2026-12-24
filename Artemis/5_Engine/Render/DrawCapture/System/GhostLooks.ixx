@@ -50,6 +50,12 @@ export namespace Engine::Render::DrawCapture::System
     // return: Whether an actor can be drawn with a render model: it read, and it is the one of a Spartan.
     auto IsActorModel(const Engine::Render::DrawCapture::Type::ModeLayout& mode) -> bool;
 
+    // AN.3e, return: Why a prop cannot be drawn with a render model, empty when it can.
+    auto WhyNoProp(const Engine::Render::DrawCapture::Type::ModeLayout& mode) -> std::string;
+
+    // return: Where the node matrices of a datum start, nothing when it has another count of them or they are not all inside.
+    auto NodeOffsetOf(std::span<const std::uint8_t> datum, std::size_t nodes) -> std::optional<std::size_t>;
+
     // return: The definition an actor without a look of its own is drawn with: the first one of a Spartan, 0 without one.
     // param definitions: The ones the local player had in this match, the last one first.
     // param modeOf: Gives the layout of the render model of a definition.

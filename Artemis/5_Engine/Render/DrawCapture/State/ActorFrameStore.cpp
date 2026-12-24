@@ -20,8 +20,9 @@ namespace Engine::Render::DrawCapture::State
 
         const std::lock_guard<std::mutex> lock{ m_Mutex };
         frame.Version = m_NextVersion++;
-        m_IsPopulated.store(!frame.Actors.empty());
-        if (frame.Actors.empty())
+        const bool isPopulated{ !frame.Actors.empty() || !frame.Props.empty() };
+        m_IsPopulated.store(isPopulated);
+        if (!isPopulated)
         {
             m_Status = ActorStatus{};
             m_IsSkeletonLogRequested.store(false);

@@ -11,7 +11,8 @@ import std;
 export namespace DevTools::Viewer::Animator::System
 {
     // Plays the clips of the actors (AN.2b) for the engine path, which calls it through EntryInjectionService::SetClipPlayer. It reads no file: the clips come from
-    // ClipStore. A model is joined to the skeleton once, and a clip to a model once.
+    // ClipStore. A model is joined to the skeleton once, and a clip to a model once. It also says where the objects of the scene are (AN.3e), for they go with the
+    // actors and their time, through EntryInjectionService::SetPropPlacer.
     // note: Render thread only, inside the hook of the pass list.
     class ClipPlayerService
     {
@@ -19,15 +20,19 @@ export namespace DevTools::Viewer::Animator::System
         using Log = Common::Log::System::Log;
         using ActorClipRequest = Engine::Render::DrawCapture::Type::ActorClipRequest;
         using BoneMatrix = Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+        using PropPlace = Engine::Render::DrawCapture::Type::PropPlace;
+        using PropRequest = Engine::Render::DrawCapture::Type::PropRequest;
         using ActorPlayer = DevTools::Viewer::Animator::Type::ActorPlayer;
         using ClipLibrary = DevTools::Viewer::Animator::Type::ClipLibrary;
         using ClipRig = DevTools::Viewer::Animator::Type::ClipRig;
         using PoseEdit = DevTools::Viewer::Animator::Type::PoseEdit;
         using ClipStore = DevTools::Viewer::Animator::State::ClipStore;
         using PoseEditStore = DevTools::Viewer::Animator::State::PoseEditStore;
+        using PropStore = DevTools::Viewer::Animator::State::PropStore;
 
     public:
-        ClipPlayerService(Log& log, const ClipStore& store, PoseEditStore& editStore) : m_Log(log), m_Store(store), m_EditStore(editStore) {}
+        ClipPlayerService(Log& log, const ClipStore& store, PoseEditStore& editStore, PropStore& propStore) :
+            m_Log(log), m_Store(store), m_EditStore(editStore), m_PropStore(propStore) {}
         ~ClipPlayerService() = default;
 
         ClipPlayerService(const ClipPlayerService&) = delete;
@@ -37,10 +42,14 @@ export namespace DevTools::Viewer::Animator::System
         // return: Why the actor stays as it was, with nothing written, or empty.
         auto Play(const ActorClipRequest& request, std::span<BoneMatrix> nodes) -> std::string;
 
+        // return: Where an object is in this frame, after its actor was moved. It is also kept in PropStore for the panel.
+        auto Place(const PropRequest& request) -> PropPlace;
+
     private:
         Log& m_Log;
         const ClipStore& m_Store;
         PoseEditStore& m_EditStore;
+        PropStore& m_PropStore;
 
         std::shared_ptr<const ClipLibrary> m_Library{ std::make_shared<const ClipLibrary>() };
         // The models joined to the skeleton, by definition, of the match with this number.
@@ -50,6 +59,9 @@ export namespace DevTools::Viewer::Animator::System
 
         // Writes the pose that is edited. The first time it is the one the actor had, or the rest of one that was not playing a clip.
         auto HoldPose(const PoseEdit& edit, const ClipRig& rig, const ActorClipRequest& request, std::span<BoneMatrix> nodes) -> std::string;
+
+        // return: The model of an actor joined to the skeleton, null when there is no skeleton. Its Body says whether it can play.
+        auto RigOf(const ActorClipRequest& request) -> ClipRig*;
 
         // Takes the last clips, and forgets the models of another match or skeleton and the actors of another match.
         auto Refresh(std::uint32_t match) -> void;

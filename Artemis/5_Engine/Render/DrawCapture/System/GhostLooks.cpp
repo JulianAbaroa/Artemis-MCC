@@ -216,6 +216,29 @@ namespace Engine::Render::DrawCapture::System
         return mode.Status == ModeStatus::Ok && mode.NodeCount == k_SpartanNodes && mode.Inverses.size() == k_SpartanNodes;
     }
 
+    auto WhyNoProp(const ModeLayout& mode) -> std::string
+    {
+        if (mode.Status == ModeStatus::NotRead) return "its definition has no render model in this map";
+        if (mode.Status != ModeStatus::Ok) return "its render model did not read";
+        if (mode.NodeCount == 0 || mode.Inverses.size() != mode.NodeCount) return "its render model has no nodes to place it with";
+
+        return {};
+    }
+
+    auto NodeOffsetOf(std::span<const std::uint8_t> datum, std::size_t nodes) -> std::optional<std::size_t>
+    {
+        std::int16_t size{ 0 };
+        std::int16_t offset{ 0 };
+        if (nodes == 0 || datum.size() < ObjeOffset::k_NodeMatricesSize + sizeof(size) || datum.size() < ObjeOffset::k_NodeMatricesOffset + sizeof(offset)) return std::nullopt;
+
+        std::memcpy(&size, datum.data() + ObjeOffset::k_NodeMatricesSize, sizeof(size));
+        std::memcpy(&offset, datum.data() + ObjeOffset::k_NodeMatricesOffset, sizeof(offset));
+        const std::size_t bytes{ nodes * sizeof(BoneMatrix) };
+        if (offset <= 0 || size <= 0 || static_cast<std::size_t>(size) != bytes || static_cast<std::size_t>(offset) + bytes > datum.size()) return std::nullopt;
+
+        return static_cast<std::size_t>(offset);
+    }
+
     auto ChooseActorDefinition(std::span<const std::uint32_t> definitions, const std::function<const ModeLayout&(std::uint32_t)>& modeOf) -> std::uint32_t
     {
         const auto spartan{ std::ranges::find_if(definitions, [&modeOf](std::uint32_t definition) { return definition != 0 && IsActorModel(modeOf(definition)); }) };

@@ -8,10 +8,10 @@ export namespace DevTools::Viewer::Animator::System
 {
     // The scenes of the Animator (AN.1): their text and where an actor stands. Everything here is pure.
 
-    // return: The text of the file of a scene: JSON with the version, the name and the actors, one per line.
+    // return: The text of the file of a scene: JSON with the version, the name, the actors and the objects, one per line.
     auto FormatScene(const Animator::Type::Scene& scene) -> std::string;
 
-    // return: The scene of a text, its actors without ids. A field that is not known is ignored and one that is not there keeps its default. A text that is not JSON, of
+    // return: The scene of a text, with ids from 1 on, only good inside it: SetScene gives the real ones. A field that is not known is ignored and one that is not there keeps its default. A text that is not JSON, of
     // a newer version, or with a known field of another type or out of its range gives nothing but the problem, so half a scene is never loaded.
     auto ParseScene(std::string_view text) -> Animator::Type::SceneReading;
 

@@ -13,6 +13,14 @@ export namespace Engine::Render::DrawCapture::System
     // return: The rest pose of each node in model space: the inverse matrices of the render model inverted (the skin matrix of the rest pose is the identity).
     auto RestPose(std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> inverses) -> std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix>;
 
+    // return: The point, of something that goes with a node, once the node went from a place to another.
+    auto MoveWithNode(const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix& from, const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix& to,
+        const Common::Math::Type::Vec3& point) -> Common::Math::Type::Vec3;
+
+    // return: The rest pose of a model with its origin at a place.
+    auto PlaceNodes(std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> rest, const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix& place)
+        -> std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix>;
+
     // return: Where a model stands with its feet at a position, turned some degrees about the up axis: takes model space to the world.
     auto PlaceOf(const Common::Math::Type::Vec3& position, float yawDegrees) -> Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
 

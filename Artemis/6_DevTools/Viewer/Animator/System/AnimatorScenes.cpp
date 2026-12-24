@@ -24,9 +24,12 @@ namespace
     using DevTools::Viewer::Animator::State::AnimatorStore;
     using DevTools::Viewer::Animator::Type::Actor;
     using DevTools::Viewer::Animator::Type::PlaceRequest;
+    using DevTools::Viewer::Animator::Type::Prop;
+    using DevTools::Viewer::Animator::Type::PropStretch;
     using DevTools::Viewer::Animator::Type::Scene;
     using DevTools::Viewer::Animator::Type::SceneReading;
     using DevTools::Viewer::Animator::Type::StageCastFunction;
+    using DevTools::Viewer::Animator::Type::StretchKind;
 
     using Common::Json::System::FindItem;
     using Common::Json::System::ReadJson;
@@ -38,6 +41,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_NoTeam;
     using DevTools::Viewer::Animator::Type::k_FloorLength;
     using DevTools::Viewer::Animator::Type::k_MaxActors;
+    using DevTools::Viewer::Animator::Type::k_MaxProps;
     using DevTools::Viewer::Animator::Type::k_PlaceLength;
     using DevTools::Viewer::Animator::Type::k_PlaceStepBack;
     using DevTools::Viewer::Animator::Type::k_SceneVersion;
@@ -50,6 +54,10 @@ namespace
 
     constexpr std::array<std::pair<ActorMotion, std::string_view>, 2> k_MotionNames{ std::pair{ ActorMotion::Pose, std::string_view{ "pose" } },
         std::pair{ ActorMotion::Clip, std::string_view{ "clip" } } };
+
+    constexpr std::array<std::pair<StretchKind, std::string_view>, 5> k_StretchNames{ std::pair{ StretchKind::Loose, std::string_view{ "loose" } },
+        std::pair{ StretchKind::Attached, std::string_view{ "attached" } }, std::pair{ StretchKind::Stay, std::string_view{ "stay" } },
+        std::pair{ StretchKind::Flight, std::string_view{ "flight" } }, std::pair{ StretchKind::Hidden, std::string_view{ "hidden" } } };
 
     // The numbers of a pose in the file, by name.
     constexpr std::array<std::pair<std::string_view, float GhostPoseOptions::*>, 10> k_PoseNumbers{
@@ -92,9 +100,9 @@ namespace
         return node == nullptr || ToFloat(*node, value);
     }
 
-    auto TakePosition(const JsonNode& object, Vec3& position) -> bool
+    auto TakeVector(const JsonNode& object, std::string_view name, Vec3& position) -> bool
     {
-        const JsonNode* const node{ FindItem(object, "position") };
+        const JsonNode* const node{ FindItem(object, name) };
         if (node == nullptr) return true;
 
         return node->Kind == JsonKind::List && node->Items.size() == 3 && ToFloat(node->Items[0], position.X) && ToFloat(node->Items[1], position.Y) &&
@@ -145,8 +153,86 @@ namespace
 
     auto TakeActor(const JsonNode& node, Actor& actor) -> bool
     {
-        return node.Kind == JsonKind::Object && TakeText(node, "name", actor.Name) && TakeText(node, "look", actor.Look) && TakePosition(node, actor.Position) &&
+        return node.Kind == JsonKind::Object && TakeText(node, "name", actor.Name) && TakeText(node, "look", actor.Look) && TakeVector(node, "position", actor.Position) &&
             TakeFloat(node, "yaw", actor.YawDegrees) && TakeTeam(node, actor.Team) && TakeBool(node, "visible", actor.IsVisible) && TakePose(node, actor.Pose) && TakeMotion(node, actor);
+    }
+
+    // Of the name of a file, a tag or a node, taken as it is.
+    auto TakeName(const JsonNode& object, std::string_view name, std::string& value) -> bool
+    {
+        const JsonNode* const node{ FindItem(object, name) };
+        if (node == nullptr) return true;
+
+        value = node->Text;
+        return node->Kind == JsonKind::Text;
+    }
+
+    auto TakeStretch(const JsonNode& node, PropStretch& stretch) -> bool
+    {
+        std::string kind{ k_StretchNames.front().second };
+        if (node.Kind != JsonKind::Object || !TakeText(node, "kind", kind)) return false;
+
+        const auto named{ std::ranges::find(k_StretchNames, std::string_view{ kind }, [](const auto& entry) { return entry.second; }) };
+        if (named == k_StretchNames.end()) return false;
+
+        stretch.Kind = named->first;
+        return TakeFloat(node, "start", stretch.Start) && TakeName(node, "node", stretch.Node) && TakeVector(node, "position", stretch.Position) &&
+            TakeVector(node, "turn", stretch.Turn) && TakeFloat(node, "seconds", stretch.Seconds) && TakeBool(node, "toCamera", stretch.IsToCamera) &&
+            TakeFloat(node, "arc", stretch.Arc) && TakeFloat(node, "spin", stretch.Spin) && TakeBool(node, "gone", stretch.IsGone);
+    }
+
+    // The actor of an object: its place in the list of actors, null for none.
+    auto TakeActorOf(const JsonNode& object, std::span<const Actor> actors, std::uint32_t& id) -> bool
+    {
+        const JsonNode* const node{ FindItem(object, "actor") };
+        if (node == nullptr || node->Kind == JsonKind::Null) return true;
+        if (node->Kind != JsonKind::Number || node->Number < 0.0 || node->Number >= static_cast<double>(actors.size()) || node->Number != std::floor(node->Number)) return false;
+
+        id = actors[static_cast<std::size_t>(node->Number)].Id;
+        return true;
+    }
+
+    auto TakeProp(const JsonNode& node, std::span<const Actor> actors, Prop& prop) -> bool
+    {
+        if (node.Kind != JsonKind::Object || !TakeText(node, "name", prop.Name) || !TakeName(node, "tag", prop.Tag) || !TakeName(node, "group", prop.Group) ||
+            !TakeActorOf(node, actors, prop.Actor) || !TakeName(node, "gesture", prop.Gesture) || !TakeVector(node, "position", prop.Position) ||
+            !TakeVector(node, "turn", prop.Turn) || !TakeBool(node, "visible", prop.IsVisible)) return false;
+
+        const JsonNode* const stretches{ FindItem(node, "stretches") };
+        if (stretches == nullptr) return true;
+        return stretches->Kind == JsonKind::List &&
+            std::ranges::all_of(stretches->Items, [&prop](const JsonNode& stretch) { return TakeStretch(stretch, prop.Stretches.emplace_back()); });
+    }
+
+    auto FormatVector(const Vec3& value) -> std::string
+    {
+        return std::format("[{}, {}, {}]", value.X, value.Y, value.Z);
+    }
+
+    auto FormatStretch(const PropStretch& stretch) -> std::string
+    {
+        const auto named{ std::ranges::find(k_StretchNames, stretch.Kind, [](const auto& entry) { return entry.first; }) };
+        return std::format("{{ \"start\": {}, \"kind\": \"{}\", \"node\": \"{}\", \"position\": {}, \"turn\": {}, \"seconds\": {}, \"toCamera\": {}, \"arc\": {}, "
+            "\"spin\": {}, \"gone\": {} }}",
+            stretch.Start, named != k_StretchNames.end() ? named->second : k_StretchNames.front().second, JsonEscape(stretch.Node), FormatVector(stretch.Position),
+            FormatVector(stretch.Turn), stretch.Seconds, stretch.IsToCamera, stretch.Arc, stretch.Spin, stretch.IsGone);
+    }
+
+    auto FormatProp(const Prop& prop, std::span<const Actor> actors) -> std::string
+    {
+        const auto actor{ std::ranges::find(actors, prop.Actor, &Actor::Id) };
+        const bool hasActor{ prop.Actor != 0 && actor != actors.end() };
+        std::string text{ std::format("{{ \"name\": \"{}\", \"tag\": \"{}\", \"group\": \"{}\", \"actor\": {}, \"gesture\": \"{}\", \"position\": {}, \"turn\": {}, "
+            "\"visible\": {}, \"stretches\": [",
+            JsonEscape(prop.Name), JsonEscape(prop.Tag), JsonEscape(prop.Group), hasActor ? std::format("{}", actor - actors.begin()) : std::string{ "null" },
+            JsonEscape(prop.Gesture), FormatVector(prop.Position), FormatVector(prop.Turn), prop.IsVisible) };
+        bool isFirst{ true };
+        for (const PropStretch& stretch : prop.Stretches)
+        {
+            text += std::format("{}\n      {}", isFirst ? "" : ",", FormatStretch(stretch));
+            isFirst = false;
+        }
+        return text + "] }";
     }
 
     auto FormatPose(const GhostPoseOptions& pose) -> std::string
@@ -180,6 +266,16 @@ namespace DevTools::Viewer::Animator::System
             isFirst = false;
         }
 
+        // note: A scene without objects is written as before there were any.
+        if (scene.Props.empty()) return text + "\n  ]\n}\n";
+
+        text += "\n  ],\n  \"props\": [";
+        isFirst = true;
+        for (const Prop& prop : scene.Props)
+        {
+            text += std::format("{}\n    {}", isFirst ? "" : ",", FormatProp(prop, scene.Actors));
+            isFirst = false;
+        }
         return text + "\n  ]\n}\n";
     }
 
@@ -206,6 +302,17 @@ namespace DevTools::Viewer::Animator::System
         {
             Actor& actor{ scene.Actors.emplace_back() };
             if (!TakeActor(node, actor) || !AnimatorStore::IsValidActor(actor)) return Problem(std::format("actor {} has a field that does not read", scene.Actors.size()));
+            actor.Id = static_cast<std::uint32_t>(scene.Actors.size());
+        }
+
+        const JsonNode* const props{ FindItem(root, "props") };
+        if (props != nullptr && props->Kind != JsonKind::List) return Problem("the objects of the scene are not a list");
+        if (props != nullptr && props->Items.size() > k_MaxProps) return Problem(std::format("the scene has {} objects, more than {}", props->Items.size(), k_MaxProps));
+        for (const JsonNode& node : props != nullptr ? std::span<const JsonNode>{ props->Items } : std::span<const JsonNode>{})
+        {
+            Prop& prop{ scene.Props.emplace_back() };
+            if (!TakeProp(node, scene.Actors, prop) || !AnimatorStore::IsValidProp(prop)) return Problem(std::format("object {} has a field that does not read", scene.Props.size()));
+            prop.Id = static_cast<std::uint32_t>(scene.Props.size());
         }
 
         return SceneReading{ .Read = std::move(scene) };

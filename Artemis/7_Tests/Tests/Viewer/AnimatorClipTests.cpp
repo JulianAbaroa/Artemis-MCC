@@ -35,6 +35,7 @@ namespace
     using Animation::Player::Type::NodePose;
     using DevTools::Viewer::Animator::State::ClipStore;
     using DevTools::Viewer::Animator::State::PoseEditStore;
+    using DevTools::Viewer::Animator::State::PropStore;
     using DevTools::Viewer::Animator::System::ClipFolder;
     using DevTools::Viewer::Animator::System::ClipPlayerService;
     using DevTools::Viewer::Animator::Type::ActorPlayer;
@@ -418,7 +419,8 @@ TEST(AnimatorClipTests, ThePlayerSaysWhyAModelCannotPlay)
     Log log{ sink };
     ClipStore store{};
     PoseEditStore edits{};
-    ClipPlayerService service{ log, store, edits };
+    PropStore props{};
+    ClipPlayerService service{ log, store, edits, props };
 
     const Rig small{ SmallRig() };
     std::vector<std::uint32_t> ids(small.Names.size());

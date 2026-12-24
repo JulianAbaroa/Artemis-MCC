@@ -34,4 +34,20 @@ export namespace DevTools::Viewer::Animator::System
         const std::shared_ptr<const Animation::Clip::Type::AnimationClip>& clip, const std::shared_ptr<const Animation::Clip::Type::AnimationClip>& gesture,
         const Engine::Render::DrawCapture::Type::ActorPlacement& actor, const Engine::Render::DrawCapture::Type::GestureBlend& blend, double seconds)
         -> const Animation::Player::Type::NodePose&;
+
+    // AN.3e: puts an actor at the second of its loop, or of a gesture when the hold has one. AdvanceActor with no seconds then gives its pose there.
+    // param gesture: The clip of the gesture of the hold, null when it has none.
+    auto HoldActor(Animator::Type::ActorPlayer& player, const Animator::Type::ActorHold& hold, const std::shared_ptr<const Animation::Clip::Type::AnimationClip>& gesture,
+        const Engine::Render::DrawCapture::Type::ActorPlacement& actor, const Engine::Render::DrawCapture::Type::GestureBlend& blend) -> void;
+
+    // return: The time an object of the actor follows: the one of its loop, or the one of a gesture, at 0 until it is played and at its end after it.
+    // param clip: The loop, null when there is none.
+    // param gesture: The name of the gesture, empty for the loop.
+    auto ClockOf(const Animator::Type::ActorPlayer& player, const Animation::Clip::Type::AnimationClip* clip, std::string_view gesture) -> Animator::Type::PropClock;
+
+    // return: The pose the actor had when that time was at an earlier second.
+    // param speed: The one of the loop.
+    // note: The way in from another gesture is left out, so an object let go in it can be a little off.
+    auto PoseBefore(const Animator::Type::ActorPlayer& player, Animator::Type::ClipRig& rig, const std::shared_ptr<const Animation::Clip::Type::AnimationClip>& clip,
+        std::string_view gesture, double speed, double seconds) -> Animation::Player::Type::NodePose;
 }

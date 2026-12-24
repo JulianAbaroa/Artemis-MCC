@@ -74,6 +74,7 @@ export namespace DevTools::Viewer
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
         using ClipStore = DevTools::Viewer::Animator::State::ClipStore;
         using PoseEditStore = DevTools::Viewer::Animator::State::PoseEditStore;
+        using PropStore = DevTools::Viewer::Animator::State::PropStore;
         using TrackStore = DevTools::Viewer::Director::State::TrackStore;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
         using TheaterWindowStore = DevTools::Viewer::Theater::State::TheaterWindowStore;
@@ -119,10 +120,10 @@ export namespace DevTools::Viewer
             m_CameraService(m_CameraStore, engine.m_GameCameraService),
             m_CollidableSceneService(environment.m_CollidableService, m_CollidableStore),
             m_WallCastService(raycaster, objectStore, environment.m_CollidableService, m_DirectorStore),
-            m_AnimatorService(service.m_Log, service.m_SettingsStore, m_AnimatorStore, m_PoseEditStore, engine.m_GhostLookStore, engine.m_ActorFrameStore),
+            m_AnimatorService(service.m_Log, service.m_SettingsStore, m_AnimatorStore, m_PoseEditStore, m_PropStore, engine.m_GhostLookStore, engine.m_ActorFrameStore),
             m_ClipReaderService(service.m_Log, service.m_SettingsStore, m_AnimatorStore, m_ClipStore, m_PoseEditStore),
-            m_ClipPlayerService(service.m_Log, m_ClipStore, m_PoseEditStore),
-            m_StageCastService(raycaster, objectStore, environment.m_CollidableService, m_AnimatorStore),
+            m_ClipPlayerService(service.m_Log, m_ClipStore, m_PoseEditStore, m_PropStore),
+            m_StageCastService(raycaster, objectStore, environment.m_CollidableService, tagIndexStore, m_AnimatorStore),
             m_SelectionService(m_SelectionStore),
             m_ControlService(service.m_SettingsStore, m_CameraStore, m_SelectionStore, m_OptionsStore, m_DirectorStore),
             m_SceneService(service.m_ObservedPlayerStore, m_CameraStore, m_CameraService, m_SelectionService,
@@ -297,6 +298,7 @@ export namespace DevTools::Viewer
         AnimatorStore m_AnimatorStore{};
         ClipStore m_ClipStore{};
         PoseEditStore m_PoseEditStore{};
+        PropStore m_PropStore{};
         TheaterStore m_TheaterStore{};
         TheaterWindowStore m_TheaterWindowStore{};
 

@@ -50,6 +50,9 @@ export namespace Engine::Render::DrawCapture::System
         using ActorFrame = Engine::Render::DrawCapture::Type::ActorFrame;
         using ActorStatus = Engine::Render::DrawCapture::Type::ActorStatus;
         using ActorPlacement = Engine::Render::DrawCapture::Type::ActorPlacement;
+        using ActorClipRequest = Engine::Render::DrawCapture::Type::ActorClipRequest;
+        using PropTally = Engine::Render::DrawCapture::Type::PropTally;
+        using PlacePropFunction = Engine::Render::DrawCapture::Type::PlacePropFunction;
         using GhostLook = Engine::Render::DrawCapture::Type::GhostLook;
         using GhostLookRequest = Engine::Render::DrawCapture::Type::GhostLookRequest;
         using GhostGpuTimings = Engine::Render::DrawCapture::Type::GhostGpuTimings;
@@ -126,6 +129,10 @@ export namespace Engine::Render::DrawCapture::System
         // note: Set once, before the pass list is hooked.
         auto SetClipPlayer(PlayClipFunction play) -> void;
 
+        // What knows where each prop of the Animator is (AN.3e), called on the render thread after the actors of the frame are posed. Without it no prop is drawn.
+        // note: Set once, before the pass list is hooked.
+        auto SetPropPlacer(PlacePropFunction place) -> void;
+
         // Marks the pass list as hooked or not, for the panel.
         auto SetHooked(bool isHooked) -> void;
 
@@ -153,6 +160,11 @@ export namespace Engine::Render::DrawCapture::System
         // return: The change colors of a render state, the four of them whatever the count, as the model render reads them.
         // param renderState: What BoundRenderState gives, not empty.
         static auto ReadBlockColors(std::span<const std::uint8_t> renderState) -> BlockColors;
+
+        // Writes which object the materials of a model ask while it is drawn: none while a prop is drawn, so nothing is looked up in the table of the game, and then
+        // the fake object of its slot again, which the engine had written there itself.
+        // param renderState: What BoundRenderState gives, not empty.
+        static auto WriteMaterialObject(std::span<std::uint8_t> renderState, std::uint32_t slot, bool isProp) -> void;
 
         // Writes the change colors of a render state and their count, and nothing else of it.
         // param renderState: What BoundRenderState gives, not empty.
@@ -296,6 +308,9 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<ActorPlacement> m_PlacedActors{};
         // AN.2b: the player of the clips, and what it is told: the match, the frame of the poses and when the last one was.
         PlayClipFunction m_PlayClip{};
+        // AN.3e: what places the props, and the frames each definition was drawn in as one.
+        PlacePropFunction m_PlaceProp{};
+        std::unordered_map<std::uint32_t, PropTally> m_PropTallies{};
         std::uint32_t m_ClipMatch{ 0 };
         std::uint64_t m_ClipFrame{ 0 };
         std::optional<std::chrono::steady_clock::time_point> m_LastClipTime{};
@@ -407,9 +422,14 @@ export namespace Engine::Render::DrawCapture::System
         // param step: The seconds since the last call, for the clips.
         auto PoseActors(double seconds, double step, bool isLoggingSkeleton) -> std::shared_ptr<const GhostFrame>;
 
+        // AN.3e: puts each prop where it is now, or leaves it without nodes with the reason in the status of the actors.
+        // param posed: The ghosts of the actors, then the ones of the props in the order of the last frame.
+        // param actors: The actors that are drawn, already posed.
+        auto PlaceProps(GhostFrame& posed, std::span<const ActorClipRequest> actors) -> void;
+
         // Makes the ghosts of the last frame of actors: each one stands in the rest pose of its model, at its place.
         // note: The definition of an actor is the one its look was copied from when that is the same model in this map, else the last one the local player
-        // had as a Spartan.
+        // had as a Spartan. The props come after the actors, without nodes until PlaceProps.
         auto BuildActorGhosts() -> void;
 
         // The ghosts as objects of the engine (Diseno A24): every object of every ghost put in fake tables of objects so the engine builds its render entry
@@ -467,7 +487,8 @@ export namespace Engine::Render::DrawCapture::System
         auto SaveDatum(const EntryTemplate& entryTemplate) -> void;
         // param look: The look the ghost asks for, k_NoLook for none.
         // param held: Keeps the look while the source is used.
-        auto FindDatum(std::uint32_t definition, std::uint32_t look, std::shared_ptr<const GhostLook>& held) const -> DatumSource;
+        // note: A prop never uses a saved one. They are kept by the number of a tag, which is another model in another map, and only the many nodes of a biped tell.
+        auto FindDatum(std::uint32_t definition, std::uint32_t look, bool isProp, std::shared_ptr<const GhostLook>& held) const -> DatumSource;
 
         // AN.1, the looks with a name (k_LookFolder): read once, at the first frame. The request of the panel is taken at the start of a frame, ghosts or not, and
         // the biped is found by its handle, so it works in first person too, when the game draws no entry of it.

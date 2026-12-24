@@ -20,17 +20,18 @@ export namespace DevTools::Viewer::Animator::System
         using GhostLookStore = Engine::Render::DrawCapture::State::GhostLookStore;
         using AnimatorStore = DevTools::Viewer::Animator::State::AnimatorStore;
         using PoseEditStore = DevTools::Viewer::Animator::State::PoseEditStore;
+        using PropStore = DevTools::Viewer::Animator::State::PropStore;
 
     public:
-        AnimatorService(Log& log, const SettingsStore& settingsStore, AnimatorStore& store, PoseEditStore& editStore, const GhostLookStore& lookStore,
-            ActorFrameStore& actorStore) :
-            m_Log(log), m_SettingsStore(settingsStore), m_Store(store), m_EditStore(editStore), m_LookStore(lookStore), m_ActorStore(actorStore) {}
+        AnimatorService(Log& log, const SettingsStore& settingsStore, AnimatorStore& store, PoseEditStore& editStore, PropStore& propStore,
+            const GhostLookStore& lookStore, ActorFrameStore& actorStore) :
+            m_Log(log), m_SettingsStore(settingsStore), m_Store(store), m_EditStore(editStore), m_PropStore(propStore), m_LookStore(lookStore), m_ActorStore(actorStore) {}
         ~AnimatorService() = default;
 
         AnimatorService(const AnimatorService&) = delete;
         auto operator=(const AnimatorService&) -> AnimatorService& = delete;
 
-        // Does what the panel asked for and publishes the visible actors when something of them changed: the scene, the stage, a look or the local player.
+        // Does what the panel asked for and publishes the visible actors and objects when something of them changed: the scene, the stage, a look or the local player.
         auto OnFrame() -> void;
 
     private:
@@ -38,6 +39,7 @@ export namespace DevTools::Viewer::Animator::System
         const SettingsStore& m_SettingsStore;
         AnimatorStore& m_Store;
         PoseEditStore& m_EditStore;
+        PropStore& m_PropStore;
         const GhostLookStore& m_LookStore;
         ActorFrameStore& m_ActorStore;
 
@@ -46,6 +48,11 @@ export namespace DevTools::Viewer::Animator::System
         std::vector<std::uint32_t> m_PublishedDefinitions{};
         std::vector<std::uint32_t> m_PublishedLooks{};
         std::uint32_t m_PublishedEdit{ 0 };
+        bool m_IsShowingProps{ false };
+        bool m_IsFaulted{ false };
+
+        // Takes the objects away when the engine fails with them on the stage.
+        auto CheckFault() -> void;
 
         auto PublishActors() -> void;
 

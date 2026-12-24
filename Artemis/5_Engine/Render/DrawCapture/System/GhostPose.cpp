@@ -468,6 +468,21 @@ namespace Engine::Render::DrawCapture::System
         return rest;
     }
 
+    auto MoveWithNode(const BoneMatrix& from, const BoneMatrix& to, const Vec3& point) -> Vec3
+    {
+        BoneMatrix kept{ .Scale = 1.0f };
+        SetPosition(kept, point);
+        return PositionOf(Compose(to, Compose(Invert(from), kept)));
+    }
+
+    auto PlaceNodes(std::span<const BoneMatrix> rest, const BoneMatrix& place) -> std::vector<BoneMatrix>
+    {
+        std::vector<BoneMatrix> nodes{};
+        nodes.reserve(rest.size());
+        for (const BoneMatrix& node : rest) nodes.push_back(Compose(place, node));
+        return nodes;
+    }
+
     auto PlaceOf(const Vec3& position, float yawDegrees) -> BoneMatrix
     {
         const float yaw{ yawDegrees * k_DegreesToRadians };
@@ -481,11 +496,7 @@ namespace Engine::Render::DrawCapture::System
 
     auto PlaceRest(std::span<const BoneMatrix> rest, const Vec3& position, float yawDegrees) -> std::vector<BoneMatrix>
     {
-        const BoneMatrix place{ PlaceOf(position, yawDegrees) };
-        std::vector<BoneMatrix> nodes{};
-        nodes.reserve(rest.size());
-        for (const BoneMatrix& node : rest) nodes.push_back(Compose(place, node));
-        return nodes;
+        return PlaceNodes(rest, PlaceOf(position, yawDegrees));
     }
 
     auto FindPoseRig(std::span<const std::int16_t> parents, std::span<const BoneMatrix> rest) -> PoseRig

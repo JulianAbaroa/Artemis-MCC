@@ -30,6 +30,7 @@ namespace Mod
         // The log of the skeleton names the nodes with the string ids of the loaded map (AN.1): Engine.Render cannot see Blam.Map.
         m_Render.m_EntryInjectionService.SetNodeNameSource([this](std::uint32_t stringId) { return m_Map.m_StringIdService.Resolve(stringId); });
         m_Render.m_EntryInjectionService.SetClipPlayer([this](const auto& request, auto nodes) { return m_Viewer.m_ClipPlayerService.Play(request, nodes); });
+        m_Render.m_EntryInjectionService.SetPropPlacer([this](const auto& request) { return m_Viewer.m_ClipPlayerService.Place(request); });
 
         lifecycle.OnMapFileOpened([this](const std::string& filePath) {
             m_Map.m_MapLoaderService.OpenFile(filePath);

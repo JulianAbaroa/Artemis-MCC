@@ -206,10 +206,14 @@
     <ClCompile Include="Animator\System\ClipFolder.ixx" />
     <ClCompile Include="Animator\System\ClipPlayer.cpp" />
     <ClCompile Include="Animator\System\ClipPlayer.ixx" />
+    <ClCompile Include="Animator\System\PropPlacing.cpp" />
+    <ClCompile Include="Animator\System\PropPlacing.ixx" />
     <ClCompile Include="Animator\System\ClipPlayerService.cpp" />
     <ClCompile Include="Animator\System\ClipPlayerService.ixx" />
     <ClCompile Include="Animator\System\ClipReaderService.cpp" />
     <ClCompile Include="Animator\System\ClipReaderService.ixx" />
+    <ClCompile Include="Animator\State\PropStore.cpp" />
+    <ClCompile Include="Animator\State\PropStore.ixx" />
     <ClCompile Include="Animator\State\PoseEditStore.cpp" />
     <ClCompile Include="Animator\State\PoseEditStore.ixx" />
     <ClCompile Include="Animator\System\PoseSource.cpp" />

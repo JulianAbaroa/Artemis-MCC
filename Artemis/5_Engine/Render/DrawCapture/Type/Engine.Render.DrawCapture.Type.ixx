@@ -890,6 +890,8 @@ export namespace Engine::Render::DrawCapture::Type
         Blam::Layout::Pose::Type::PosePart Part{ Blam::Layout::Pose::Type::PosePart::Unknown };
         // AN.1: the look the object is drawn with (an id of GhostLookStore), k_NoLook for the datum of its model as every ghost of the theater.
         std::uint32_t Look{ k_NoLook };
+        // AN.3e: the object of the scene of the Animator this is, 0 for any other. Without nodes it is not drawn.
+        std::uint32_t Prop{ 0 };
     };
 
     // One ghost: the objects of one run at the instant of the frame (its biped, its weapons and armor ability, the object it rides) and the team of its player
@@ -1092,6 +1094,12 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::size_t k_EntryObjectHandleOffset{ 0xA0 };
     using PrepareEntryFunction = auto(__fastcall*)(std::uint32_t handle, float distance, std::uint8_t flag, void* entry, std::uint8_t* extra) -> std::uint8_t;
     inline constexpr std::uint32_t k_RenderStateScaleOffset{ 0xE8 };
+
+    // AN.3e: the handle of the object the materials of a model ask for the value of an object function (an animated parameter with an input name, 0x2626E8), in
+    // a block of render state from the pointer of the entry. 0x264018 makes it the current one at each draw, and 0x473664 looks the object up in the real table of
+    // the game: a fake one is not there and the game crashes (haloreach+0x4D94FE). With k_NoHandle every reader gives its default and looks nothing up
+    // (0x473664, 0x261F20 for the emblem). It is written once, when the block is taken (0x264BFC), and the identity of the block is another field (+0x8 of the block).
+    inline constexpr std::uint32_t k_RenderStateMaterialObjectOffset{ 0x00 };
 
     // The change colors in a block of render state, from the pointer of the entry (which is +0x120 of the block): k_MaxBlockColors colors of 4 bytes (0xFFRRGGBB) and how many
     // of them the object has (u8). The model render reads the four at each draw, whatever the count (0x29A0E4, 0x264018, 0x263FA4, which copies them to globals), and only
@@ -1385,6 +1393,15 @@ export namespace Engine::Render::DrawCapture::Type
     // crashed the game there (2026-12-24, haloreach+0x4D94FE with the handle of the first fake object).
     inline constexpr std::uint32_t k_SpartanNodes{ 82 };
 
+    // AN.3e: an object of the scene of the Animator: the definition whose render model it is drawn with, and the actor whose time it follows, 0 without one. Id
+    // tells it from the others from frame to frame and is never 0.
+    struct PropPlacement
+    {
+        std::uint32_t Id{ 0 };
+        std::uint32_t Definition{ 0 };
+        std::uint32_t Actor{ 0 };
+    };
+
     // The actors to draw. Definitions are the ones the biped of the local player had in this match, the last one first, for an actor with no look or with one of
     // another map.
     struct ActorFrame
@@ -1393,6 +1410,7 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<std::uint32_t> Definitions{};
         GestureBlend Blend{};
         std::vector<ActorPlacement> Actors{};
+        std::vector<PropPlacement> Props{};
     };
 
     // AN.2b: what the engine path gives to the player of the clips to move an actor on: the match (the definitions and the names are of one), the number of the frame
@@ -1417,6 +1435,42 @@ export namespace Engine::Render::DrawCapture::Type
     // Writes the pose of an actor into the nodes of its biped. It gives why it could not, with nothing written, or an empty text.
     using PlayClipFunction = std::function<std::string(const ActorClipRequest& request, std::span<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> nodes)>;
 
+    // AN.3e: what the engine path gives to whoever knows where a prop is: the actor it follows as it was posed in this frame, with its nodes (null when it follows none or
+    // the actor is not drawn), and where the camera is.
+    // note: Everything is only good during the call.
+    struct PropRequest
+    {
+        std::uint32_t Prop{ 0 };
+        const ActorClipRequest* Actor{ nullptr };
+        std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Nodes{};
+        std::optional<Vec3> Camera{};
+    };
+
+    // Where the model of a prop stands, nothing when it is not drawn now. Problem says why, and is empty when it is meant to be hidden.
+    struct PropPlace
+    {
+        std::optional<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Place{};
+        std::string Problem{};
+    };
+
+    using PlacePropFunction = std::function<PropPlace(const PropRequest& request)>;
+
+    // The frames of the game a definition was drawn in as a prop, in this match, and the last of them.
+    struct PropTally
+    {
+        std::uint32_t LastFrame{ 0 };
+        std::uint32_t Frames{ 0 };
+    };
+
+    // What became of a prop: why it is not drawn (empty when nothing is wrong), and in how many frames of this match its definition was drawn.
+    struct PropStatus
+    {
+        std::uint32_t Id{ 0 };
+        std::uint32_t Definition{ 0 };
+        std::uint32_t DrawnFrames{ 0 };
+        std::string Problem{};
+    };
+
     // What the engine path did with the last frame of actors, for the panel. IsTheaterOn says that they are not drawn because the theater is on.
     struct ActorStatus
     {
@@ -1433,6 +1487,7 @@ export namespace Engine::Render::DrawCapture::Type
         // The skeleton of an actor was written to the log since the actors last changed.
         bool IsSkeletonLogged{ false };
         std::string PoseNote{};
+        std::vector<PropStatus> Props{};
     };
 
     // Whose ghosts the engine path draws.

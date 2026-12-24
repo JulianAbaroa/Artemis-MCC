@@ -81,10 +81,70 @@ export namespace DevTools::Viewer::Animator::Type
         GestureRequest Gesture{};
     };
 
+    // AN.3e: the limits of the objects of a scene: how many, their stretches, the seconds and the numbers of a flight, and the bytes of the name of a tag.
+    inline constexpr std::size_t k_MaxProps{ 32 };
+    inline constexpr std::size_t k_MaxStretches{ 32 };
+    inline constexpr float k_MaxStretchSeconds{ 3600.0f };
+    inline constexpr float k_MaxFlightNumber{ 100.0f };
+    inline constexpr std::size_t k_MaxTagName{ 256 };
+
+    // Two stretches closer than this, in seconds, are the same one: a new one takes the place of the old one.
+    inline constexpr float k_StretchGap{ 0.01f };
+
+    // What an object does from a second on: it lies somewhere in the world, goes with a node of its actor, stays where the stretch before left it, flies from there to
+    // a point, or is not seen.
+    enum class StretchKind : std::uint8_t
+    {
+        Loose,
+        Attached,
+        Stay,
+        Flight,
+        Hidden
+    };
+
+    // One stretch of the time of an object, until the next one starts. Position is a place in the world (Loose), one in the frame of the node (Attached) or the end of
+    // the flight. Turn is in degrees about its own forward, left and up axes (roll, pitch and yaw, applied in that order).
+    struct PropStretch
+    {
+        float Start{ 0.0f };
+        StretchKind Kind{ StretchKind::Loose };
+        std::string Node{};
+        Vec3 Position{};
+        Vec3 Turn{};
+
+        // Of a flight: how long it takes, whether it goes to where the camera is then, how high it rises over the straight line (world units), its turns per second
+        // forward, and whether it is gone when it arrives.
+        float Seconds{ 0.6f };
+        bool IsToCamera{ false };
+        float Arc{ 0.3f };
+        float Spin{ 1.0f };
+        bool IsGone{ false };
+    };
+
+    // An object of a scene (AN.3e), drawn as the actors are. Tag and Group say which object of the map it is a copy of. Actor is the id of the actor it goes with, 0 for
+    // none, and its time is the one of the loop of that actor, or of the last time it played Gesture when it has one. Position and Turn are where it is before its
+    // first stretch, and the stretches go in the order of their start.
+    // note: Id and Definition are of this session. Definition is the tag in this map: 0 when it was not looked for, k_NoHandle when it is not there.
+    struct Prop
+    {
+        std::uint32_t Id{ 0 };
+        std::string Name{};
+        std::string Tag{};
+        std::string Group{};
+        std::uint32_t Definition{ 0 };
+        std::uint32_t Actor{ 0 };
+        std::string Gesture{};
+        Vec3 Position{};
+        Vec3 Turn{};
+        bool IsVisible{ true };
+        std::vector<PropStretch> Stretches{};
+    };
+
     struct Scene
     {
         std::string Name{};
         std::vector<Actor> Actors{};
+        std::vector<Prop> Props{};
     };
 
     // A scene read from a text, or why it did not read.
@@ -94,14 +154,27 @@ export namespace DevTools::Viewer::Animator::Type
         std::string Problem{};
     };
 
-    // The request to put an actor where a ray hits. The feet go to the floor there.
+    // The request to put an actor where a ray hits, its feet on the floor there, or to copy the object it points at (AN.3e).
     struct PlaceRequest
     {
+        bool IsCopy{ false };
         std::uint32_t Actor{ 0 };
         Vec3 Origin{};
         Vec3 Direction{ 1.0f, 0.0f, 0.0f };
         std::chrono::steady_clock::time_point Stamp{};
     };
+
+    // An object of the match that can be copied, as the ray of the camera sees it. HasModel says that a render model has the name of its tag.
+    struct PropCandidate
+    {
+        std::uint32_t Handle{ 0 };
+        Vec3 Center{};
+        float Radius{ 0.0f };
+        bool HasModel{ false };
+    };
+
+    // How far from the line of sight, over its distance, the object that is copied can be when the ray crosses none.
+    inline constexpr float k_AimSlack{ 0.1f };
 
     // Casts a ray (origin, direction, length). It gives the first point hit, or nothing.
     using StageCastFunction = std::function<std::optional<Vec3>(const Vec3&, const Vec3&, float)>;
@@ -156,6 +229,49 @@ export namespace DevTools::Viewer::Animator::Type
         Blam::Layout::Object::Type::BoneMatrix::BoneMatrix Root{};
     };
 
+    // AN.3e: the time of an actor held at a second of its loop, or of a gesture when it has a name, so the objects can be put in their place.
+    struct ActorHold
+    {
+        std::uint32_t Actor{ 0 };
+        std::string Gesture{};
+        double Seconds{ 0.0 };
+    };
+
+    // The time an object follows: the second it is at, how long it lasts, and the seconds since it started, more than its length once a gesture is over.
+    struct PropClock
+    {
+        double Seconds{ 0.0 };
+        double Length{ 0.0 };
+        double Elapsed{ 0.0 };
+    };
+
+    // What an object is placed with: the second it is at, where the camera is, and what gives a node of its actor at a second up to now, or nothing.
+    struct PropView
+    {
+        double Seconds{ 0.0 };
+        std::optional<Vec3> Camera{};
+        std::function<std::optional<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix>(std::string_view node, double seconds)> NodeAt{};
+    };
+
+    // Where an object was in the last frame it was placed in, with the actor it goes with as it was drawn in that same frame (Body null without one).
+    struct PropMoment
+    {
+        std::uint32_t Prop{ 0 };
+        PropClock Clock{};
+        std::optional<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Place{};
+        std::shared_ptr<const Animation::Skeleton::Type::Rig> Body{};
+        std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Nodes{};
+    };
+
+    // A gesture an actor played, the seconds since it started, also after its end, and how it goes over the clip.
+    struct PlayedGesture
+    {
+        std::string Name{};
+        std::shared_ptr<const Animation::Clip::Type::AnimationClip> Clip{};
+        double Seconds{ 0.0 };
+        Engine::Render::DrawCapture::Type::GestureBlend Blend{};
+    };
+
     // Where an actor is in its clip and in its gesture, from one frame to the next.
     struct ActorPlayer
     {
@@ -174,5 +290,7 @@ export namespace DevTools::Viewer::Animator::Type
         std::optional<Animation::Player::Type::NodePose> From{};
         // The pose of the last frame.
         Animation::Player::Type::NodePose Last{};
+        // Each gesture it played, once and the last one at the end: the objects go on with the time of theirs.
+        std::vector<PlayedGesture> Played{};
     };
 }

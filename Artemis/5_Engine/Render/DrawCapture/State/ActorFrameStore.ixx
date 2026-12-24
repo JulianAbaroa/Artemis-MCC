@@ -22,14 +22,14 @@ export namespace Engine::Render::DrawCapture::State
         auto operator=(const ActorFrameStore&) -> ActorFrameStore& = delete;
 
         // Keeps a frame as the last one, its Version replaced by the next number. Actors past k_MaxGhosts are dropped. A frame
-        // with no actor clears the status and the request of the skeleton.
+        // with no actor and no prop clears the status and the request of the skeleton.
         auto Publish(ActorFrame frame) -> void;
 
         // The last frame when it is not the one seen (its Version differs), or null. A version of 0 is never published, so 0 asks for any frame.
         // note: The frame stays valid while the pointer is held.
         auto ShareIfNewer(std::uint64_t seen) const -> std::shared_ptr<const ActorFrame>;
 
-        // return: Whether the last frame has actors. Read at every pass of the engine, without the mutex.
+        // return: Whether the last frame has actors or props. Read at every pass of the engine, without the mutex.
         auto HasActors() const -> bool;
 
         // Asks the engine path to write the skeleton of the first actor (nodes, parents, names, rest pose, rig) to the log once, in any pose.

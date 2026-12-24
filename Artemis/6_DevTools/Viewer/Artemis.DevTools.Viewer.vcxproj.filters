@@ -538,6 +538,12 @@
     <ClCompile Include="Animator\System\ClipPlayer.ixx">
       <Filter>Animator\System</Filter>
     </ClCompile>
+    <ClCompile Include="Animator\System\PropPlacing.cpp">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\PropPlacing.ixx">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
     <ClCompile Include="Animator\System\ClipPlayerService.cpp">
       <Filter>Animator\System</Filter>
     </ClCompile>
@@ -549,6 +555,12 @@
     </ClCompile>
     <ClCompile Include="Animator\System\ClipReaderService.ixx">
       <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\State\PropStore.cpp">
+      <Filter>Animator\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\State\PropStore.ixx">
+      <Filter>Animator\State</Filter>
     </ClCompile>
     <ClCompile Include="Animator\State\PoseEditStore.cpp">
       <Filter>Animator\State</Filter>

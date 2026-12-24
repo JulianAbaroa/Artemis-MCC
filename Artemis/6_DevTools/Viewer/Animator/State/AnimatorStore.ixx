@@ -16,6 +16,7 @@ export namespace DevTools::Viewer::Animator::State
         using Vec3 = Common::Math::Type::Vec3;
         using GestureBlend = Engine::Render::DrawCapture::Type::GestureBlend;
         using Actor = DevTools::Viewer::Animator::Type::Actor;
+        using Prop = DevTools::Viewer::Animator::Type::Prop;
         using PlaceRequest = DevTools::Viewer::Animator::Type::PlaceRequest;
         using Scene = DevTools::Viewer::Animator::Type::Scene;
 
@@ -30,7 +31,7 @@ export namespace DevTools::Viewer::Animator::State
         auto GetRevision() const -> std::uint64_t;
         auto CopyScene() const -> Scene;
 
-        // Replaces the scene, its actors with new ids, and puts it on the stage.
+        // Replaces the scene, its actors and objects with new ids (an object keeps the actor that had the id it names), and puts it on the stage.
         auto SetScene(Scene scene) -> void;
 
         // Adds an actor with a new id, and puts the scene on the stage.
@@ -46,6 +47,25 @@ export namespace DevTools::Viewer::Animator::State
 
         // Nothing when the actor is gone or the position is not valid.
         auto MoveActor(std::uint32_t id, const Vec3& position) -> void;
+
+        // AN.3e: adds an object with a new id, and puts the scene on the stage.
+        // return: Its id, or 0 when there are k_MaxProps.
+        auto AddProp(Prop prop) -> std::uint32_t;
+
+        // return: Whether every number of an object is finite and inside its limits, and its stretches are in order.
+        static auto IsValidProp(const Prop& prop) -> bool;
+
+        // Replaces the object with the same id, but not its definition (SetPropDefinition). Nothing when it is gone or not valid.
+        auto EditProp(const Prop& prop) -> void;
+        auto RemoveProp(std::uint32_t id) -> void;
+
+        // Says which definition an object has in this map, k_NoHandle when the map has none.
+        auto SetPropDefinition(std::uint32_t id, std::uint32_t definition) -> void;
+
+        // The objects are only drawn once the user asked for theirs in this session, so a scene never draws one by itself that crashed the game the last time.
+        auto TryProp(std::uint32_t id) -> void;
+        auto IsTried(const Prop& prop) const -> bool;
+        auto ForgetTries() -> void;
 
         // Asks an actor to play a gesture over its clip, once.
         auto PlayGesture(std::uint32_t id, std::string clip) -> void;
@@ -93,6 +113,8 @@ export namespace DevTools::Viewer::Animator::State
         std::uint64_t m_NextGesture{ 1 };
         GestureBlend m_Blend{};
         bool m_IsOnStage{ false };
+        // The group and the name of each tag that was asked for.
+        std::set<std::pair<std::string, std::string>> m_Tried{};
         std::vector<std::uint32_t> m_Definitions{};
         std::optional<PlaceRequest> m_PlaceRequest{};
         std::vector<std::string> m_SceneNames{};

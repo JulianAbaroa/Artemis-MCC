@@ -474,6 +474,12 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\DevTools.Viewer.Animator.State.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PropStore.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PropStore.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PoseEditStore.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>
@@ -496,6 +502,12 @@
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipPlayer.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\PropPlacing.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\PropPlacing.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipPlayerService.ixx">
@@ -739,6 +751,9 @@
       <Filter>Engine</Filter>
     </ClCompile>
     <ClCompile Include="Viewer\AnimatorClipTests.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="Viewer\PropTests.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="Viewer\PoseEditTests.cpp">
