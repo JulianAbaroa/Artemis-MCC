@@ -28,10 +28,26 @@ namespace Blam::Runtime::Game::State
         m_DroppedEvents.fetch_add(count);
     }
 
+    auto GameStore::IsEventHole(std::uint32_t slot) const -> bool
+    {
+        return m_EventHoles[slot].load();
+    }
+
+    auto GameStore::SetEventHole(std::uint32_t slot, bool isHole) -> void
+    {
+        m_EventHoles[slot].store(isHole);
+    }
+
+    auto GameStore::ClearEventHoles() -> void
+    {
+        for (std::atomic<bool>& hole : m_EventHoles) hole.store(false);
+    }
+
     auto GameStore::Cleanup() -> void
     {
         this->Snapshot<AliveGame>::Cleanup();
         m_EventCursor.store(0);
         m_DroppedEvents.store(0);
+        this->ClearEventHoles();
     }
 }

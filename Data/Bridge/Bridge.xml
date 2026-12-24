@@ -307,7 +307,7 @@
 
 	<struct name="BridgeEvent" doc="One event of the engine (Environment Events, DA0104). Kind and Key: Semantic.xml (Event, eventkeys).">
 		<field name="Sequence" type="u32" doc="From 1 in each match, without gaps. Artemis numbers the events of the log, the ones it generates included." />
-		<field name="EngineSequence" type="u32" doc="Sequence the engine gave the event in its own ring, 0 in the events Artemis generates (flags)." />
+		<field name="EngineSequence" type="u32" doc="Sequence the engine gave the event in its own ring, 0 in the events Artemis generates (flags). In a match seen as a client, or a film a client recorded, it has gaps and may go down once in a while: the host replicates only some events, so a gap is not a loss (DA0549)." />
 		<field name="GameTick" type="u32" />
 		<field name="Key" type="u32" />
 		<field name="CausePlayer" type="u32" />

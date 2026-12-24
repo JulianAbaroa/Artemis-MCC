@@ -13,6 +13,7 @@ import pytest
 
 import tickchecks
 import tickdump
+from tickchecks import sem
 from tdump_writer import Repo, Writer
 
 GOLDEN = os.path.join(os.environ.get("ARTEMIS_RECORDINGS") or os.path.join(Repo(), "Ignore", "Regresion"), "cgb_displace_1min", "golden.tdump")
@@ -130,6 +131,35 @@ def test_a_spawn_before_the_first_record_of_its_player_is_counted_not_flagged(tm
     assert "event_spawn_without_a_body_gained" not in names and values.values["events_before_first_record"] == 1
     _, names = Rules(spawn_tick=9, first_tick=6)
     assert "event_spawn_without_a_body_gained" in names
+
+
+def test_a_late_event_and_a_suicide_without_death_are_right_only_in_a_partial_dump(tmp_path, capsys):
+    # DA0549: in the ring of a client an event may arrive after a later one, and who dies by his own hand is only a Suicide.
+    victim, key = 0xEC71000F, next(key for key, (_, kind) in sem.EVENT_KEYS.items() if kind == sem.Event.Suicide)
+
+    def Rules(partial, second_engine_sequence):
+        def Suicide(sequence, engine_sequence, tick):
+            return {"Sequence": sequence, "EngineSequence": engine_sequence, "GameTick": tick, "Key": key, "Kind": int(sem.Event.Suicide),
+                    "CausePlayer": victim, "EffectPlayer": victim, "CauseObject": 0xFFFFFFFF, "EffectObject": 0xFFFFFFFF}
+        news = {3: [Suicide(1, 359, 2)], 6: [Suicide(2, second_engine_sequence, 5)]}
+        writer = Writer()
+        for tick in range(1, 8):
+            body = 0 if tick in (3, 6, 7) else 1
+            writer.Tick(tick, players=[{"Handle": victim, "HasBody": body, "IsAlive": body}], events=news.get(tick, []), events_partial=partial)
+        dump = tickdump.Dump(writer.Save(tmp_path / "partial.tdump"))
+        assert dump.IsEventsPartial() == partial
+        survey, failures = tickchecks.Evaluate(dump)
+        return survey.values, [name for name, _, _ in failures if name.startswith("event_")], dump
+
+    values, names, dump = Rules(True, 358)
+    assert names == [] and values["body_lost_without_death"] == [] and values["death_event_distance_max"] == 1
+    tickdump.Summary(dump)
+    assert "events partial" in capsys.readouterr().out
+    assert Rules(True, 359)[1] == ["event_engine_sequence_repeated"]
+    values, names, dump = Rules(False, 358)
+    assert names == ["event_engine_sequence_not_increasing"] and len(values["body_lost_without_death"]) == 2
+    tickdump.Summary(dump)
+    assert "events partial" not in capsys.readouterr().out
 
 
 def test_an_exception_inside_assert_is_exit_2_with_the_message_on_stderr(tmp_path, monkeypatch, capsys):

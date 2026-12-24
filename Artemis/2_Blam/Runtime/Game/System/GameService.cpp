@@ -13,6 +13,7 @@ namespace
     constexpr std::uint32_t k_TicksPerMinute{ 3600 };
 
     using Blam::Layout::Snapshot::Type::RegionId;
+    using Blam::Layout::Snapshot::Type::Snapshot;
 
     using Blam::Runtime::Game::Type::Alive::AliveMegaloObject;
 
@@ -22,6 +23,9 @@ namespace
     using Common::Engine::Type::k_NoHandle;
     using Blam::Layout::Object::Type::Constant::k_TimeGlobalsEngineTickOffset;
     using Blam::Layout::Object::Type::Constant::k_EventGlobalsSequenceOffset;
+    using Blam::Layout::Object::Type::Constant::k_EventGlobalsClientSequenceOffset;
+    using Blam::Layout::Object::Type::Constant::k_GameGlobalsSimulationTypeOffset;
+    using Blam::Layout::Object::Type::Constant::k_SimulationTypeClient;
     using Blam::Layout::Object::Type::Constant::k_MaxMegaloObjects;
     using Blam::Layout::Object::Type::Constant::k_MegaloObjectSize;
     using Blam::Layout::Game::Type::Offset::k_GameEnginePlayerScores;
@@ -79,6 +83,38 @@ namespace
         return value;
     }
 
+    // return: Whether the engine runs the match as a client, or plays a film a client recorded.
+    auto IsClient(const Snapshot& snapshot) -> bool
+    {
+        return snapshot.IsCaptured(RegionId::GameGlobals) &&
+            snapshot.Read<std::uint8_t>(RegionId::GameGlobals, k_GameGlobalsSimulationTypeOffset) == k_SimulationTypeClient;
+    }
+
+    // return: Offset in the event globals of the entry of the sequence.
+    auto EntryOf(std::uint32_t sequence) -> std::size_t
+    {
+        return k_EventRing + (sequence % k_EventRingSlots) * k_EventEntrySize;
+    }
+
+    // return: The event of the entry at the offset.
+    auto ReadEntry(const Snapshot& snapshot, std::size_t entry, std::uint32_t sequence) -> AliveEvent
+    {
+        AliveEvent event{};
+        event.Sequence = sequence;
+        event.GameTick = snapshot.Read<std::uint32_t>(RegionId::EventGlobals, entry + k_EntryGameTick);
+        event.Key = snapshot.Read<std::uint32_t>(RegionId::EventGlobals, entry + k_EntryKey);
+        event.Data = snapshot.ReadArray<std::uint8_t, k_EventDataSize>(RegionId::EventGlobals, entry + k_EntryData);
+
+        event.CausePlayer = FieldOf<std::uint32_t>(event.Data, k_DataCausePlayer);
+        event.CauseObject = FieldOf<std::uint32_t>(event.Data, k_DataCauseObject);
+        event.EffectPlayer = FieldOf<std::uint32_t>(event.Data, k_DataEffectPlayer);
+        event.EffectObject = FieldOf<std::uint32_t>(event.Data, k_DataEffectObject);
+        event.DamageReportingType = FieldOf<std::uint8_t>(event.Data, k_DataDamageReportingType);
+        event.Modifier = FieldOf<std::uint8_t>(event.Data, k_DataModifier);
+        event.Extra = FieldOf<std::uint32_t>(event.Data, k_DataExtra);
+        return event;
+    }
+
     // return: The ticks of a duration the game variant stores in seconds.
     auto SecondsToTicks(std::uint32_t seconds) -> std::uint32_t
     {
@@ -133,7 +169,12 @@ namespace Blam::Runtime::Game::System
 
         this->ReadRoundTime(snapshot, game);
 
-        if (snapshot.IsCaptured(RegionId::EventGlobals)) this->ReadEvents(snapshot, game);
+        if (snapshot.IsCaptured(RegionId::EventGlobals))
+        {
+            game.IsEventsPartial = IsClient(snapshot);
+            if (game.IsEventsPartial) this->ReadClientEvents(snapshot, game);
+            else this->ReadEvents(snapshot, game);
+        }
 
         game.DroppedEvents = m_GameStore.GetDroppedEvents();
         m_GameStore.Publish(std::move(game));
@@ -224,36 +265,69 @@ namespace Blam::Runtime::Game::System
 
         for (std::uint32_t sequence{ first }; sequence <= last; ++sequence)
         {
-            const std::size_t entry{ k_EventRing + (sequence % k_EventRingSlots) * k_EventEntrySize };
+            const std::size_t entry{ EntryOf(sequence) };
             if (snapshot.Read<std::uint32_t>(RegionId::EventGlobals, entry + k_EntrySequence) != sequence % k_EventRingSlots)
             {
                 ++mismatches;
                 continue;
             }
 
-            AliveEvent event{};
-            event.Sequence = sequence;
-            event.GameTick = snapshot.Read<std::uint32_t>(RegionId::EventGlobals, entry + k_EntryGameTick);
-            event.Key = snapshot.Read<std::uint32_t>(RegionId::EventGlobals, entry + k_EntryKey);
-            event.Data = snapshot.ReadArray<std::uint8_t, k_EventDataSize>(RegionId::EventGlobals, entry + k_EntryData);
-
-            event.CausePlayer = FieldOf<std::uint32_t>(event.Data, k_DataCausePlayer);
-            event.CauseObject = FieldOf<std::uint32_t>(event.Data, k_DataCauseObject);
-            event.EffectPlayer = FieldOf<std::uint32_t>(event.Data, k_DataEffectPlayer);
-            event.EffectObject = FieldOf<std::uint32_t>(event.Data, k_DataEffectObject);
-            event.DamageReportingType = FieldOf<std::uint8_t>(event.Data, k_DataDamageReportingType);
-            event.Modifier = FieldOf<std::uint8_t>(event.Data, k_DataModifier);
-            event.Extra = FieldOf<std::uint32_t>(event.Data, k_DataExtra);
-
-            game.Events.push_back(event);
+            game.Events.push_back(ReadEntry(snapshot, entry, sequence));
         }
 
-        if (mismatches > 0)
+        this->ReportMismatches(mismatches);
+        m_GameStore.SetEventCursor(last);
+    }
+
+    auto GameService::ReportMismatches(std::size_t mismatches) -> void
+    {
+        if (mismatches == 0) return;
+
+        m_GameStore.AddDroppedEvents(mismatches);
+        m_Log.Message("[GameService] WARNING: {} entries of the event ring held another sequence (layout changed?).", mismatches);
+    }
+
+    auto GameService::ReadClientEvents(const Snapshot& snapshot, AliveGame& game) -> void
+    {
+        const auto last{ snapshot.Read<std::uint32_t>(RegionId::EventGlobals, k_EventGlobalsClientSequenceOffset) };
+        std::uint32_t cursor{ m_GameStore.GetEventCursor() };
+
+        // A new engine starts the sequence again, and a jump back in a film returns to an earlier one.
+        if (last < cursor)
         {
-            m_GameStore.AddDroppedEvents(mismatches);
-            m_Log.Message("[GameService] WARNING: {} entries of the event ring held another sequence (layout changed?).", mismatches);
+            cursor = 0;
+            m_GameStore.ClearEventHoles();
         }
 
+        game.LastSequence = last;
+
+        // The whole ring, not only what is above the cursor: an event may fill a hole behind it.
+        std::size_t mismatches{ 0 };
+        const std::uint32_t first{ last >= k_EventRingSlots ? last - k_EventRingSlots + 1 : 1 };
+        for (std::uint32_t sequence{ first }; sequence <= last; ++sequence)
+        {
+            const std::uint32_t slot{ sequence % k_EventRingSlots };
+            if (sequence <= cursor && !m_GameStore.IsEventHole(slot)) continue;
+
+            // note: The client fills with zeros the entries it skips. Before the first event it has not written even their sequence.
+            const std::size_t entry{ EntryOf(sequence) };
+            const bool isHole{ snapshot.Read<std::uint32_t>(RegionId::EventGlobals, entry + k_EntryKey) == 0 };
+            m_GameStore.SetEventHole(slot, isHole);
+            if (isHole) continue;
+
+            if (snapshot.Read<std::uint32_t>(RegionId::EventGlobals, entry + k_EntrySequence) != slot)
+            {
+                ++mismatches;
+                continue;
+            }
+
+            game.Events.push_back(ReadEntry(snapshot, entry, sequence));
+        }
+
+        // A late event has an earlier sequence and a later tick than the ones after it.
+        std::ranges::stable_sort(game.Events, {}, &AliveEvent::GameTick);
+
+        this->ReportMismatches(mismatches);
         m_GameStore.SetEventCursor(last);
     }
 }

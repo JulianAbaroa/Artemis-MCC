@@ -27,6 +27,11 @@ export namespace Blam::Layout::Object::Type::Constant
     constexpr std::uintptr_t k_ThreadContextGameModeOffset{ 0x48 };
     constexpr std::uintptr_t k_GameModeTypeOffset{ 0x10 };
 
+    // How the engine runs the match (game globals +0x11). A film keeps the type of the PC that recorded it.
+    // note: 5 is the host of a match, or a local one. 4 is a client: the host replicates to it what it needs (DA0549).
+    constexpr std::uintptr_t k_GameGlobalsSimulationTypeOffset{ 0x11 };
+    constexpr std::uint8_t k_SimulationTypeClient{ 4 };
+
     // Byte of the game globals that is not zero in the theater (+0x1DA, IsGameSessionReady in the Ghidra names, A8, VW.9a.y, DA0349).
     constexpr std::uintptr_t k_GameGlobalsTheaterOffset{ 0x1DA };
 
@@ -117,6 +122,9 @@ export namespace Blam::Layout::Object::Type::Constant
     // Pointer of the thread context to the event globals, and the last sequence of the event ring inside them (DA0104).
     constexpr std::uintptr_t k_ThreadContextEventGlobalsOffset{ 0x98 };
     constexpr std::uintptr_t k_EventGlobalsSequenceOffset{ 0x10B30 };
+
+    // Last sequence of the event ring in a client (k_SimulationTypeClient), where the one above stays at 0. Same ring, same entries (DA0549).
+    constexpr std::uintptr_t k_EventGlobalsClientSequenceOffset{ 0x10B4C };
 
     // Bytes the engine registers for the event globals ("incident globals", FUN_1801092b0), copied whole into the snapshot (DA0249).
     constexpr std::size_t k_EventGlobalsSize{ 0x10B68 };

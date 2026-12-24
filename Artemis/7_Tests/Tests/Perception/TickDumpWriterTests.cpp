@@ -36,6 +36,7 @@ namespace
     using Bridge::Codec::Dump::Type::k_TickDumpEndMarker;
     using Bridge::Codec::Dump::Type::k_TickDumpVersion;
     using Bridge::Codec::Dump::Type::k_TickRecordEventsLost;
+    using Bridge::Codec::Dump::Type::k_TickRecordEventsPartial;
     using Bridge::Codec::Dump::Type::k_TickRecordHasMatch;
     using Bridge::Codec::Dump::Type::k_TickRecordKeyframe;
     using Bridge::Codec::Dump::Type::k_TickRecordMarker;
@@ -206,6 +207,21 @@ TEST(TickDumpWriterTests, FirstRecordIsAKeyframeAndTheNextOneIsADelta)
     // Nothing is left after the second record.
     in.peek();
     EXPECT_TRUE(in.eof());
+}
+
+TEST(TickDumpWriterTests, OnlyAPartialLogSetsItsFlagAndItIsNotALoss)
+{
+    TickDumpWriterState state{};
+    Writer::Begin(state);
+    std::stringstream stream{};
+
+    const std::array<BridgeEvent, 1> events{ MakeEvent(1) };
+    Writer::WriteRecord(stream, *MakeTick({}, events, 1), true, 0, std::nullopt, state);
+    EXPECT_FALSE(Writer::WriteRecord(stream, *MakeTick({}, events, 2), true, 0, std::nullopt, state, true).IsEventsLost);
+
+    std::istringstream in{ stream.str() };
+    EXPECT_EQ(ReadRecord(in).Header.Flags, k_TickRecordHasMatch | k_TickRecordKeyframe);
+    EXPECT_EQ(ReadRecord(in).Header.Flags, k_TickRecordHasMatch | k_TickRecordEventsPartial);
 }
 
 TEST(TickDumpWriterTests, ASequenceJumpIsReportedAsLostEvents)

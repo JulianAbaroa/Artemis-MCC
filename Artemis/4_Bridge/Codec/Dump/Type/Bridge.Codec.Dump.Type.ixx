@@ -34,6 +34,9 @@ export namespace Bridge::Codec::Dump::Type
     // TickRecordHeader::Flags: ElapsedMicroseconds was measured. An older file, or a replay that does not measure, has it off and 0 there.
     inline constexpr std::uint16_t k_TickRecordTimeMeasured{ 8 };
 
+    // TickRecordHeader::Flags: the events are the ones of a client (EventLog::IsPartial): a gap in EngineSequence is not a loss.
+    inline constexpr std::uint16_t k_TickRecordEventsPartial{ 16 };
+
     // Start of a .tdump file, followed by LayoutJsonSize bytes of k_BridgeLayoutJson.
     struct TickDumpFileHeader
     {

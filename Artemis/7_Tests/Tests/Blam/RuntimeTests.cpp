@@ -91,6 +91,9 @@ namespace
     using Blam::Layout::Player::Type::Size::k_Base;
     using Blam::Layout::Object::Type::Constant::k_TimeGlobalsEngineTickOffset;
     using Blam::Layout::Object::Type::Constant::k_EventGlobalsSequenceOffset;
+    using Blam::Layout::Object::Type::Constant::k_EventGlobalsClientSequenceOffset;
+    using Blam::Layout::Object::Type::Constant::k_GameGlobalsSimulationTypeOffset;
+    using Blam::Layout::Object::Type::Constant::k_SimulationTypeClient;
 
     // Bytes of every hand made datum: more than the last field of a biped.
     constexpr std::size_t k_DatumBytes{ 0x1000 };
@@ -222,6 +225,23 @@ namespace
         std::vector<std::uint8_t>& events{ CaptureRegion(snapshot, RegionId::EventGlobals, RegionSize(RegionId::EventGlobals)) };
         Put(events, k_EventGlobalsSequenceOffset, last);
         for (std::uint32_t sequence{ first }; sequence <= last && sequence != 0; ++sequence)
+        {
+            PutEvent(events, RingEvent{ .Sequence = sequence, .Key = 0x100 + sequence, .GameTick = 1000 + sequence },
+                sequence % GameOffset::k_EventRingSlots);
+        }
+
+        return snapshot;
+    }
+
+    // return: A snapshot of a client whose ring got to last and holds only the given sequences. The other entries are zero.
+    auto WithClientEvents(std::initializer_list<std::uint32_t> sequences, std::uint32_t last) -> Snapshot
+    {
+        Snapshot snapshot{ WithEvents(1, 0) };
+        CaptureRegion(snapshot, RegionId::GameGlobals, RegionSize(RegionId::GameGlobals))[k_GameGlobalsSimulationTypeOffset] = k_SimulationTypeClient;
+
+        std::vector<std::uint8_t>& events{ snapshot.Regions[static_cast<std::size_t>(RegionId::EventGlobals)].Bytes };
+        Put(events, k_EventGlobalsClientSequenceOffset, last);
+        for (const std::uint32_t sequence : sequences)
         {
             PutEvent(events, RingEvent{ .Sequence = sequence, .Key = 0x100 + sequence, .GameTick = 1000 + sequence },
                 sequence % GameOffset::k_EventRingSlots);
@@ -1149,6 +1169,105 @@ TEST_F(RuntimeTests, EntryWithAnotherSequenceIsSkipped)
 
     // The cursor still moved to the last sequence.
     EXPECT_TRUE(this->UpdateGame(snapshot)->Events.empty());
+}
+
+TEST_F(RuntimeTests, AClientReadsItsOwnSequenceAndItsHolesAreNotALoss)
+{
+    // The first sequence of a client is far from 1, as in the film of a client (259).
+    const auto game{ this->UpdateGame(WithClientEvents({ 259 }, 259)) };
+    ASSERT_NE(game, nullptr);
+    EXPECT_TRUE(game->IsEventsPartial);
+    ASSERT_EQ(game->Events.size(), 1u);
+    EXPECT_EQ(game->Events[0].Sequence, 259u);
+    EXPECT_EQ(game->Events[0].Key, 0x100u + 259u);
+    EXPECT_EQ(game->Events[0].GameTick, 1259u);
+    EXPECT_EQ(game->LastSequence, 259u);
+
+    const auto next{ this->UpdateGame(WithClientEvents({ 259, 273, 276 }, 276)) };
+    ASSERT_EQ(next->Events.size(), 2u);
+    EXPECT_EQ(next->Events[0].Sequence, 273u);
+    EXPECT_EQ(next->Events[1].Sequence, 276u);
+    EXPECT_EQ(next->DroppedEvents, 0u);
+    EXPECT_EQ(m_Sink.CountOf(LogLevel::Warning), 0u);
+    EXPECT_TRUE(this->UpdateGame(WithClientEvents({ 259, 273, 276 }, 276))->Events.empty());
+}
+
+TEST_F(RuntimeTests, AnEventThatFillsAHoleOfAClientIsReadOnce)
+{
+    ASSERT_EQ(this->UpdateGame(WithClientEvents({ 351, 359 }, 359))->Events.size(), 2u);
+
+    const auto game{ this->UpdateGame(WithClientEvents({ 351, 358, 359 }, 359)) };
+    ASSERT_EQ(game->Events.size(), 1u);
+    EXPECT_EQ(game->Events[0].Sequence, 358u);
+    EXPECT_EQ(game->LastSequence, 359u);
+    EXPECT_TRUE(this->UpdateGame(WithClientEvents({ 351, 358, 359 }, 359))->Events.empty());
+}
+
+TEST_F(RuntimeTests, TheEventsOfOneReadOfAClientAreInTheOrderOfTheirTick)
+{
+    Snapshot snapshot{ WithClientEvents({ 358, 359 }, 359) };
+    PutEvent(snapshot.Regions[static_cast<std::size_t>(RegionId::EventGlobals)].Bytes, RingEvent{ .Sequence = 358, .Key = 0x7, .GameTick = 1917 }, 102);
+    PutEvent(snapshot.Regions[static_cast<std::size_t>(RegionId::EventGlobals)].Bytes, RingEvent{ .Sequence = 359, .Key = 0x8, .GameTick = 1912 }, 103);
+
+    const auto game{ this->UpdateGame(snapshot) };
+    ASSERT_EQ(game->Events.size(), 2u);
+    EXPECT_EQ(game->Events[0].Sequence, 359u);
+    EXPECT_EQ(game->Events[1].Sequence, 358u);
+}
+
+TEST_F(RuntimeTests, AClientReadsOnlyTheRingWhenMoreThanARingPassed)
+{
+    // 300 and 301 were holes: their slots now hold 556 and 557, a new event and a new hole.
+    this->UpdateGame(WithClientEvents({ 299, 302 }, 302));
+
+    const auto game{ this->UpdateGame(WithClientEvents({ 556, 700 }, 700)) };
+    ASSERT_EQ(game->Events.size(), 2u);
+    EXPECT_EQ(game->Events[0].Sequence, 556u);
+    EXPECT_EQ(game->Events[1].Sequence, 700u);
+    EXPECT_EQ(game->DroppedEvents, 0u);
+
+    // The hole of the slot of 301 is now the one of 557.
+    const auto late{ this->UpdateGame(WithClientEvents({ 556, 557, 700 }, 700)) };
+    ASSERT_EQ(late->Events.size(), 1u);
+    EXPECT_EQ(late->Events[0].Sequence, 557u);
+}
+
+TEST_F(RuntimeTests, AClientThatGoesBackReadsItsRingAgain)
+{
+    this->UpdateGame(WithClientEvents({ 300, 400 }, 400));
+
+    const auto game{ this->UpdateGame(WithClientEvents({ 300 }, 310)) };
+    ASSERT_EQ(game->Events.size(), 1u);
+    EXPECT_EQ(game->Events[0].Sequence, 300u);
+    EXPECT_EQ(this->UpdateGame(WithClientEvents({ 300, 311 }, 311))->Events.size(), 1u);
+    EXPECT_EQ(game->DroppedEvents, 0u);
+}
+
+TEST_F(RuntimeTests, AnEntryOfAClientWithAnotherSequenceIsWarnedOnce)
+{
+    Snapshot snapshot{ WithClientEvents({ 259, 260 }, 260) };
+    PutEvent(snapshot.Regions[static_cast<std::size_t>(RegionId::EventGlobals)].Bytes, RingEvent{ .Sequence = 259, .Key = 0x7 }, 9);
+
+    EXPECT_EQ(this->UpdateGame(snapshot)->Events.size(), 1u);
+    EXPECT_EQ(this->UpdateGame(snapshot)->DroppedEvents, 1u);
+    EXPECT_EQ(m_Sink.CountOf(LogLevel::Warning), 1u);
+}
+
+TEST_F(RuntimeTests, OnlyAClientReadsTheSequenceOfTheClients)
+{
+    // Every other type of simulation reads what it always did, whatever the counter of the clients holds.
+    for (const std::uint8_t type : { std::uint8_t{ 0 }, std::uint8_t{ 1 }, std::uint8_t{ 2 }, std::uint8_t{ 3 }, std::uint8_t{ 5 } })
+    {
+        m_Tables.m_GameStore.Cleanup();
+        Snapshot snapshot{ WithEvents(1, 3) };
+        CaptureRegion(snapshot, RegionId::GameGlobals, RegionSize(RegionId::GameGlobals))[k_GameGlobalsSimulationTypeOffset] = type;
+        Put(snapshot.Regions[static_cast<std::size_t>(RegionId::EventGlobals)].Bytes, k_EventGlobalsClientSequenceOffset, 200u);
+
+        const auto game{ this->UpdateGame(snapshot) };
+        EXPECT_FALSE(game->IsEventsPartial) << static_cast<int>(type);
+        EXPECT_EQ(game->Events.size(), 3u) << static_cast<int>(type);
+        EXPECT_EQ(game->LastSequence, 3u) << static_cast<int>(type);
+    }
 }
 
 TEST_F(RuntimeTests, RoundMappingAndTeamScoresComeFromTheGameEngineGlobals)

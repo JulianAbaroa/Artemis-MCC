@@ -165,6 +165,7 @@ def Collect(film, dump):
     records = dump.records
     s.ticks = np.array([r.game_tick for r in records], dtype=np.int64)
     s.record_count = len(records)
+    s.values["events_partial"] = dump.IsEventsPartial()
     types = dump.types
     entity_chunks, entity_record, entity_parent = [], [], []
     player_chunks, player_record, found_chunks, lookup_chunks = [], [], [], []
@@ -606,7 +607,13 @@ def AnalyzeEvents(s):
     engine = E["EngineSequence"] != 0
     s.values["engine_events"] = int(engine.sum())
     engine_sequence = E["EngineSequence"][engine].astype(np.int64)
-    s.Flag("event_engine_sequence_not_increasing", np.concatenate([[False], engine_sequence[1:] <= engine_sequence[:-1]]), ticks[engine], sequence[engine])
+    # In the ring of a client an event may arrive after a later one (DA0549), so there it only has to be unique.
+    if s.values["events_partial"]:
+        repeated = np.ones(len(engine_sequence), bool)
+        repeated[np.unique(engine_sequence, return_index=True)[1]] = False
+        s.Flag("event_engine_sequence_repeated", repeated, ticks[engine], sequence[engine])
+    else:
+        s.Flag("event_engine_sequence_not_increasing", np.concatenate([[False], engine_sequence[1:] <= engine_sequence[:-1]]), ticks[engine], sequence[engine])
     for index in np.flatnonzero(engine):
         key, kind = int(E["Key"][index]), int(E["Kind"][index])
         if kind != int(sem.event_kind(key)):
@@ -644,9 +651,11 @@ def AnalyzeEvents(s):
     unverifiable = 0
     starts = [int(t) for t, k in zip(ticks, E["Kind"]) if k == sem.Event.RoundStart]
     death_dt, spawn_dt, matched_deaths, matched_spawns = [], [], set(), set()
+    # The host sends no Death to a client: a suicide is only its Suicide.
+    death_kinds = (int(sem.Event.Death), int(sem.Event.Kill)) + ((int(sem.Event.Suicide),) if s.values["events_partial"] else ())
     for index in range(len(E)):
         kind, tick = int(E["Kind"][index]), int(E["GameTick"][index])
-        if kind in (int(sem.Event.Death), int(sem.Event.Kill)):
+        if kind in death_kinds:
             victim = int(E["EffectPlayer"][index])
             near = [(abs(t - tick), (h, t)) for h, t in deaths if h == victim and abs(t - tick) <= EVENT_WINDOW_TICKS]
             if not near and BeforeFirstRecord(victim, tick, False):
@@ -1138,7 +1147,7 @@ GENERAL_RULES = (
      "flag_owner_team_vs_stand", "flag_state_unknown",
      "match_phase_unknown", "match_round_state_unknown", "match_round_index_not_by_one", "match_total_score_decreased", "match_unused_team_score",
      "match_round_score_not_reset", "match_player_score_not_reset",
-     "event_sequence_not_continuous", "event_tick_goes_back", "event_kind_unknown", "event_engine_sequence_not_increasing",
+     "event_sequence_not_continuous", "event_tick_goes_back", "event_kind_unknown", "event_engine_sequence_not_increasing", "event_engine_sequence_repeated",
      "event_engine_key_not_in_eventkeys", "event_artemis_not_a_flag_event", "event_death_without_a_body_lost", "event_spawn_without_a_body_gained",
      "event_object_unknown_CauseObject", "event_object_unknown_EffectObject", "event_player_unknown_CausePlayer", "event_player_unknown_EffectPlayer",
      "event_flags_not_0_or_1", "lift_stage_axis_not_finite", "lift_stage_changes", "lift_stage_count_too_big")

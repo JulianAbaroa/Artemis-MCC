@@ -39,6 +39,14 @@ export namespace Blam::Runtime::Game::System
         // note: At most one ring of entries. The older ones were overwritten: they are counted and logged.
         auto ReadEvents(const Snapshot& snapshot, AliveGame& game) -> void;
 
+        // The same in a client, whose ring has holes: entries the host did not replicate, or whose event arrives after a later one (DA0549).
+        // note: A hole is not a loss: it is neither counted nor logged. An event that fills one is read in that tick, with its lower sequence.
+        // The events of one read are in the order of their tick. Entries overwritten before a read cannot be told from holes, so they are not counted.
+        auto ReadClientEvents(const Snapshot& snapshot, AliveGame& game) -> void;
+
+        // Counts and logs the entries that held an event of another sequence.
+        auto ReportMismatches(std::size_t mismatches) -> void;
+
         // Fills the round clock, the time left and the round settings of the game variant.
         auto ReadRoundTime(const Snapshot& snapshot, AliveGame& game) -> void;
     };

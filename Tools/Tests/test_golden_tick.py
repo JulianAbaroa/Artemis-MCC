@@ -178,7 +178,9 @@ EVENT_KINDS = {
     "armas_a": {sem.Event.Kill: 5, sem.Event.Death: 6, sem.Event.Spawn: 8, sem.Event.Suicide: 1, sem.Event.GameOver: 1, sem.Event.Medal: 15, sem.Event.Stat: 37,
                 sem.Event.RoundStart: 2},
     "armas_b": {sem.Event.Spawn: 1, sem.Event.Stat: 4, sem.Event.RoundStart: 1},
-    "cgb_displace_1min": {sem.Event.FlagTaken: 12, sem.Event.FlagDropped: 12},
+    # A film a client recorded (DA0549): only what the host replicated, no Death and no Spawn.
+    "cgb_displace_1min": {sem.Event.Kill: 10, sem.Event.Suicide: 1, sem.Event.Medal: 2, sem.Event.Stat: 11, sem.Event.FlagTaken: 12, sem.Event.FlagDropped: 12,
+                          sem.Event.RoundStart: 1},
     "ctf_c": {sem.Event.Death: 1, sem.Event.Spawn: 10, sem.Event.Suicide: 1, sem.Event.GameOver: 1, sem.Event.Stat: 36, sem.Event.FlagTaken: 71,
               sem.Event.FlagDropped: 68, sem.Event.FlagReturned: 2, sem.Event.FlagReset: 1, sem.Event.FlagCaptured: 3, sem.Event.RoundEnd: 2, sem.Event.RoundStart: 9},
     "ctf_d": {sem.Event.Spawn: 6, sem.Event.GameOver: 1, sem.Event.Stat: 27, sem.Event.FlagTaken: 30, sem.Event.FlagDropped: 28, sem.Event.FlagCaptured: 2,
@@ -190,13 +192,21 @@ EVENT_KINDS = {
 }
 # DamageReportingType of the events: raw ids of the engine (Artemis has no table of them), by count. 0 is no damage (stats, spawns, flags). The suicides
 # by a fall are 41 (suelo, lifts) or 42 (lifts, ctf_c), the explosion of a propane tank 44, the stuck plasma grenade 22, the needles 14 (armas_a).
-EVENT_REPORTING_TYPES = {"armas_a": {0: 45, 9: 9, 22: 15, 14: 6}, "armas_b": {0: 6}, "cgb_displace_1min": {0: 24}, "ctf_c": {0: 203, 42: 2}, "ctf_d": {0: 103},
+EVENT_REPORTING_TYPES = {"armas_a": {0: 45, 9: 9, 22: 15, 14: 6}, "armas_b": {0: 6}, "cgb_displace_1min": {0: 29, 6: 6, 12: 2, 22: 5, 25: 2, 41: 1, 43: 2, 64: 2},
+                         "ctf_c": {0: 203, 42: 2}, "ctf_d": {0: 103},
                          "explosivos": {0: 9, 44: 2}, "lifts": {0: 16, 42: 2, 41: 3}, "powerups": {0: 11, 22: 2}, "suelo": {0: 8, 41: 3}}
-# Events with IsStuck (the projectile that did it was stuck to the victim): armas_a has the plasma grenade (22) and the needles (14) stuck. Never IsHeadshot.
-EVENT_STUCK = {"armas_a": 13}
+# Events with IsStuck (the projectile that did it was stuck to the victim): armas_a has the plasma grenade (22) and the needles (14) stuck, cgb the
+# grenade of tick 2617 (its three events).
+EVENT_STUCK = {"armas_a": 13, "cgb_displace_1min": 3}
 STUCK_REPORTING_TYPES = (14, 22)
-# Events that exist only in Artemis (flags) keep Key 0 and EngineSequence 0: the films that have engine events.
-FILMS_WITH_ENGINE_EVENTS = tuple(f for f in FILMS if f != "cgb_displace_1min")
+# Events with IsHeadshot: the HeadshotKill statistic and the Kill of each of the three headshots.
+EVENT_HEADSHOTS = {"cgb_displace_1min": 6}
+# The films a client recorded: their events are only a part (EVENTS_PARTIAL in the records, DA0549). The rest have every event of the engine.
+CLIENT_FILMS = ("cgb_displace_1min",)
+HOST_FILMS = tuple(f for f in FILMS if f not in CLIENT_FILMS)
+# (GameTick, player) of the bodies lost in a film of a client without a Kill nor a Suicide. 3004 has no event at all, 3087 has the statistic 0x780004 with a
+# teammate as its cause.
+BODIES_LOST_WITHOUT_EVENT = {"cgb_displace_1min": [(3004, 0xEC7A000B), (3087, 0xEC760006)]}
 
 INGAME, ENDED, UNKNOWN_PHASE = sem.MatchPhase.InGame, sem.MatchPhase.Ended, sem.MatchPhase.Unknown
 PLAY, OVER, BETWEEN, UNKNOWN_STATE = sem.RoundState.InPlay, sem.RoundState.Ended, sem.RoundState.Between, sem.RoundState.Unknown
@@ -742,19 +752,21 @@ def test_engine_event_sequence(film):
     """Covers: Event.Sequence, Event.EngineSequence, Event.Key.
     Sequence goes 1, 2, 3... without gaps in the order of the log, EngineSequence of the events of the engine goes up, the Kind of each engine event is the one of
     its Key (event_kind of Semantic.xml: the keys of EVENT_KEYS, the statistics 0x78xxxx, the rest medals) and the events that Artemis makes (flags) have Key 0 and
-    EngineSequence 0. The events of each Kind are EVENT_KINDS. Only cgb (theater) has no events of the engine (Q88)."""
+    EngineSequence 0. The events of each Kind are EVENT_KINDS. In a film of a client (cgb) EngineSequence has gaps and is only unique: one event arrived late."""
     s = Film(film)
     s.Clean("event_sequence_not_continuous")
     s.Clean("event_tick_goes_back")
     s.Clean("event_kind_unknown")
     s.Clean("event_engine_sequence_not_increasing")
+    s.Clean("event_engine_sequence_repeated")
     s.Clean("event_engine_key_not_in_eventkeys")
     s.Clean("event_artemis_not_a_flag_event")
-    assert (s.values["engine_events"] > 0) == (film in FILMS_WITH_ENGINE_EVENTS)
+    assert s.values["engine_events"] > 0
+    assert s.values["events_partial"] == (film in CLIENT_FILMS)
     assert s.values["event_kinds"] == {int(k): n for k, n in EVENT_KINDS[film].items()}
 
 
-@pytest.mark.parametrize("film", FILMS_WITH_ENGINE_EVENTS)
+@pytest.mark.parametrize("film", HOST_FILMS)
 def test_engine_deaths_match_the_bodies(film):
     """Covers: Event.CausePlayer, Event.EffectPlayer.
     Each Death or Kill has its EffectPlayer going from HasBody 1 to 0, each Spawn its CausePlayer from 0 to 1, both within 3 ticks of the event (measured 1), and each
@@ -769,12 +781,24 @@ def test_engine_deaths_match_the_bodies(film):
     assert s.values["bodies_gained"] == spawns
 
 
+@pytest.mark.parametrize("film", CLIENT_FILMS)
+def test_client_deaths_match_the_bodies(film):
+    """Covers: Event.EffectPlayer.
+    In a film of a client the EffectPlayer of each Kill and Suicide goes from HasBody 1 to 0 in the tick after the event. The bodies lost without one are exactly
+    BODIES_LOST_WITHOUT_EVENT: the host does not replicate every death, so the events are not a count of deaths."""
+    s = Film(film)
+    s.Clean("event_death_without_a_body_lost")
+    assert s.values["death_event_distance_max"] == 1
+    assert s.values["body_lost_without_death"] == BODIES_LOST_WITHOUT_EVENT[film]
+    assert s.values["bodies_lost"] == EVENT_KINDS[film][sem.Event.Kill] + EVENT_KINDS[film][sem.Event.Suicide] + len(BODIES_LOST_WITHOUT_EVENT[film])
+
+
 @ALL
 def test_engine_event_objects(film):
     """Covers: Event.CauseObject, Event.EffectObject, Event.DamageReportingType, Event.IsHeadshot, Event.IsStuck, Event.GameTick, Event.Kind.
     CauseObject and EffectObject are NoHandle or an entity of the tick of the event or of the previous one (the three FlagReset or FlagReturned of ctf_c name a flag the engine
-    had already recreated). CausePlayer and EffectPlayer are NoHandle or a player of that tick or the previous. IsHeadshot never happens in the films, IsStuck in armas_a only
-    (13 events, the stuck plasma grenade 22 and the needles 14), and the DamageReportingType of the events are the measured ones (EVENT_REPORTING_TYPES)."""
+    had already recreated). CausePlayer and EffectPlayer are NoHandle or a player of that tick or the previous. IsHeadshot happens in cgb only, IsStuck in armas_a
+    (13 events, the stuck plasma grenade 22 and the needles 14) and cgb (3 events of a grenade 22), and the DamageReportingType of the events are the measured ones (EVENT_REPORTING_TYPES)."""
     s = Film(film)
     s.Clean("event_object_unknown_CauseObject")
     s.Clean("event_object_unknown_EffectObject")
@@ -782,7 +806,7 @@ def test_engine_event_objects(film):
     s.Clean("event_player_unknown_EffectPlayer")
     s.Clean("event_flags_not_0_or_1")
     s.Exactly("event_flag_object_gone", FLAG_EVENT_OBJECTS_GONE.get(film, 0))
-    assert s.values["event_headshots"] == 0
+    assert s.values["event_headshots"] == EVENT_HEADSHOTS.get(film, 0)
     assert s.values["event_stuck"] == EVENT_STUCK.get(film, 0)
     assert s.values["event_reporting_types"] == EVENT_REPORTING_TYPES[film]
     stuck = s.EV[s.EV["IsStuck"] == 1]

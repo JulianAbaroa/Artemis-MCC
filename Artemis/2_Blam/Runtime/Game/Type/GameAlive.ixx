@@ -105,11 +105,13 @@ export namespace Blam::Runtime::Game::Type::Alive
         // Megalo state per object. Empty when the region was not captured.
         AliveMegaloObjects MegaloObjects{};
 
-        // Entries whose sequence is above the last one read the tick before.
+        // Entries whose sequence is above the last one read the tick before. In a client also the ones that filled a hole left behind it.
         AliveEvents Events{};
+        // Whether the events are the ones of a client (DA0549): the host replicates only some, so a sequence without an entry is not a loss.
+        bool IsEventsPartial{ false };
         // Last sequence written by the engine.
         std::uint32_t LastSequence{};
-        // Entries overwritten before they were read, since the engine started.
+        // Entries overwritten before they were read, since the engine started. The holes of a client do not count.
         std::uint64_t DroppedEvents{};
     };
 }
