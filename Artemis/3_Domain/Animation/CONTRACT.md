@@ -10,6 +10,7 @@ Group `3_Domain` - pure static library - animation clips for the actors of the A
 - Feet: holds the standing feet of an imported clip in their place, bending the legs.
 - Limb: the two bone inverse kinematics of an arm or a leg in a pose, for Feet and for Edit.
 - Edit: what the editor of poses of the Animator does to a pose.
+- Contact: says how far a part of the body goes into another in a pose, with the mesh of the model.
 - Player: the time of a clip (loop, speed), its pose at a time, the blend of two poses with a mask per node, and the node matrices in world space.
 
 The turn of a bone is relative to its parent and to its rest pose, and it is written in the axes of the model at rest (x forward, y left, z up), not in the axes
@@ -19,6 +20,7 @@ of the bone. That is what makes a clip readable, the same for every model with t
 - Read files, the game or a clock: the caller passes the text, the rest pose of the model and the seconds.
 - Know the engine: no tag, string id or object handle. The caller resolves the names of the nodes.
 - Choose which actor plays what, or draw.
+- Correct a pose whose parts touch: it says so, and a person decides.
 
 ## Input and output
 - Input: the text of a skeleton and of a clip, the names, parents and rest pose (`BoneMatrix` in model space) of the nodes of a model, and seconds.
@@ -44,6 +46,8 @@ Other projects may import only these modules; everything else in the project is 
 | `Animation.Retarget.System` | `ParseNames` (`Data/Skeletons/humanoid_names.json`), `Retarget`, `RemoveTravel` (a walk in its place) and `CloseLoop` (the end of a loop goes on in its beginning). Only for tools: the player never needs them. |
 | `Animation.Feet.Type` | `PlantOptions` (when a foot is standing), `PlantResult`. |
 | `Animation.Feet.System` | `PlantFeet`: the same sampled clip with the feet still while they stand and never under the floor. Only for tools, once per import. |
+| `Animation.Contact.Type` | `SolidPart`, `SkinVertex`, `ContactBody` (a mesh ready to look for contacts), `ContactReading`: a `PartContact` per pair of parts and how deep each triangle is. |
+| `Animation.Contact.System` | `MakeContactBody` (once per model, tenths of a second), then per pose `FindContacts`. `SkinMesh` gives the vertices of a pose, `PartOf` and `PartName` the part of a node. |
 
 ## Depends on
 `Common`, `Blam.Layout` (only the `BoneMatrix` and the limit of nodes of a pose).
@@ -65,6 +69,6 @@ other tracks play. `ComposePose` gives false and writes nothing when the rig is 
 - Test `.bvh` files are written by the tests: no animation of others is in the repo.
 
 ## Tests
-`AnimationSkeletonTests`, `AnimationClipTests`, `AnimationPlayerTests`, `AnimationBvhTests`, `AnimationRetargetTests`, `AnimationFeetTests` and `AnimationEditTests` in
+`AnimationSkeletonTests`, `AnimationClipTests`, `AnimationPlayerTests`, `AnimationBvhTests`, `AnimationRetargetTests`, `AnimationFeetTests`, `AnimationEditTests` and `AnimationContactTests` in
 `Artemis.Tests`, on a small body made by hand and on the 82 nodes of the spartan, whose rest pose comes from `forge_halo.map` (skipped without it).
-`AnimationClipLibraryTests` plays every clip of `Data/Animations`. `Tools/clip.py` draws clips and imports `.bvh` files with `DISABLED_ClipTool` of the same exe.
+`AnimationClipLibraryTests` plays every clip of `Data/Animations`. `Tools/clip.py` draws clips, checks their contacts and imports `.bvh` files with `DISABLED_ClipTool` of the same exe.

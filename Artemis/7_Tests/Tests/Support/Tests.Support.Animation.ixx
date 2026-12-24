@@ -11,6 +11,8 @@ import Blam.Map.Layer;
 import Blam.Layout.Object.Type;
 import Animation.Skeleton.Type;
 import Animation.Skeleton.System;
+import Animation.Contact.Type;
+import Animation.Contact.System;
 import Engine.Render.DrawCapture.System;
 import Tests.Support.Log;
 import Tests.Support.Maps;
@@ -23,11 +25,14 @@ namespace
     using Animation::Skeleton::Type::Rig;
     using Animation::Skeleton::Type::SkeletonDefinition;
     using Animation::Skeleton::Type::SkeletonReading;
+    using Animation::Contact::Type::ContactBody;
+    using Animation::Contact::Type::SkinVertex;
     using Tests::Support::Log::CollectingSink;
     using Tests::Support::Maps::LocatedFile;
 
     using Animation::Skeleton::System::BindSkeleton;
     using Animation::Skeleton::System::ParseSkeleton;
+    using Animation::Contact::System::MakeContactBody;
     using Tests::Support::Maps::k_ForgeHalo;
     using Tests::Support::Maps::k_Shared;
 
@@ -75,21 +80,29 @@ export namespace Tests::Support::Animation
         std::string Reason{};
     };
 
+    // Opens forge_halo with the maps it takes things from.
+    // return: Why it could not, empty when it did.
+    auto OpenForge(::Blam::Map::Layer& map) -> std::string
+    {
+        const LocatedFile forge{ Maps::Locate(k_ForgeHalo) };
+        const LocatedFile shared{ Maps::Locate(k_Shared) };
+        if (forge.Path.empty() || shared.Path.empty()) return forge.Path.empty() ? forge.Reason : shared.Reason;
+
+        map.m_MapLoaderService.OpenFile(shared.Path.string());
+        map.m_MapLoaderService.OpenFile((forge.Path.parent_path() / "campaign.map").string());
+        map.m_MapLoaderService.OpenFile(forge.Path.string());
+        map.m_MapBuilderService.LoadForMap();
+        return {};
+    }
+
     // return: The 82 nodes of the spartan with the rest pose of its render model in forge_halo, read once.
     auto SpartanRig() -> const LoadedRig&
     {
         static const LoadedRig s_Rig{ []() -> LoadedRig {
-            const LocatedFile forge{ Maps::Locate(k_ForgeHalo) };
-            const LocatedFile shared{ Maps::Locate(k_Shared) };
-            if (forge.Path.empty() || shared.Path.empty()) return LoadedRig{ .Reason = forge.Path.empty() ? forge.Reason : shared.Reason };
-
             CollectingSink sink{};
             ::Common::Log::System::Log log{ sink };
             ::Blam::Map::Layer map{ log };
-            map.m_MapLoaderService.OpenFile(shared.Path.string());
-            map.m_MapLoaderService.OpenFile((forge.Path.parent_path() / "campaign.map").string());
-            map.m_MapLoaderService.OpenFile(forge.Path.string());
-            map.m_MapBuilderService.LoadForMap();
+            if (const std::string reason{ OpenForge(map) }; !reason.empty()) return LoadedRig{ .Reason = reason };
 
             const auto* const mode{ map.m_TagCatalog.Mode.Get(std::string{ k_SpartanTag }) };
             if (mode == nullptr) return LoadedRig{ .Reason = "forge_halo has no render model of the spartan." };
@@ -109,6 +122,32 @@ export namespace Tests::Support::Animation
             return LoadedRig{ .Body = BindSkeleton(SpartanDefinition(), names, parents, ::Engine::Render::DrawCapture::System::RestPose(inverses)) };
         }() };
         return s_Rig;
+    }
+
+    // return: The mesh of the spartan with the armor nobody chose ("default" of each region) in forge_halo, read once and ready to look for contacts. Without
+    // triangles when the map is not there.
+    auto SpartanBody() -> const ContactBody&
+    {
+        static const ContactBody s_Body{ []() -> ContactBody {
+            CollectingSink sink{};
+            ::Common::Log::System::Log log{ sink };
+            ::Blam::Map::Layer map{ log };
+            if (!SpartanRig().Reason.empty() || !OpenForge(map).empty()) return {};
+
+            std::vector<SkinVertex> vertices{};
+            std::vector<std::array<std::uint32_t, 3>> triangles{};
+            for (const auto& part : map.m_GeometryLoaderService.ReadModel(std::string{ k_SpartanTag }))
+            {
+                const std::string region{ map.m_StringIdService.Resolve(part.Region) };
+                if (map.m_StringIdService.Resolve(part.Permutation) != "default" || region == "decals") continue;
+
+                const auto first{ static_cast<std::uint32_t>(vertices.size()) };
+                for (const auto& vertex : part.Mesh.Vertices) vertices.push_back(SkinVertex{ .Position = vertex.Position, .Nodes = vertex.Nodes, .Weights = vertex.Weights });
+                for (const auto& [a, b, c] : part.Mesh.Triangles) triangles.push_back({ first + a, first + b, first + c });
+            }
+            return MakeContactBody(SpartanRig().Body, std::move(vertices), std::move(triangles));
+        }() };
+        return s_Body;
     }
 
     // A node turned about up by its index, so the axes of the nodes are never the ones of the model.

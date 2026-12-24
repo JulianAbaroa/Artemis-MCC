@@ -59,6 +59,29 @@ export namespace Blam::Map::Reader::Type::Geometry
         std::uint32_t InvalidPlacements{};
     };
 
+    // One vertex of a render model at rest: its place in the axes of the model and the nodes that carry it, with weights that add up to 1.
+    struct SkinnedVertex
+    {
+        Common::Math::Type::Vec3 Position{};
+        std::array<std::uint8_t, 4> Nodes{};
+        std::array<float, 4> Weights{};
+    };
+
+    struct SkinnedMesh
+    {
+        std::vector<SkinnedVertex> Vertices{};
+        std::vector<std::array<std::uint32_t, 3>> Triangles{};
+    };
+
+    // One mesh of a render model and what chooses it. The names are string ids.
+    struct ModelMesh
+    {
+        std::uint32_t Region{};
+        std::uint32_t Permutation{};
+        std::int32_t MeshIndex{ -1 };
+        SkinnedMesh Mesh{};
+    };
+
     // Everything needed to decode the vertices of one mesh section.
     struct VertexDecodeContext
     {

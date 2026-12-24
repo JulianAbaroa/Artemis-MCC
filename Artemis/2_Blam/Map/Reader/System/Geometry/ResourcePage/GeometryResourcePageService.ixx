@@ -55,5 +55,9 @@ export namespace Blam::Map::Reader::System
         FileLocatorService& m_FileLocatorService;
         DataStreamService& m_DataStreamService;
         FormulaService& m_FormulaService;
+
+        // return: File offset where the pages of a cache file start, by its own header. Nothing if it cannot be read.
+        // note: The pages of shared.map and campaign.map do not start where the ones of the loaded map do.
+        auto ReadPagesOffset(const std::string& filePath) const -> std::optional<std::int64_t>;
     };
 }

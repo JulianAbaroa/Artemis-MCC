@@ -7,6 +7,10 @@ namespace
 {
     using Common::Math::System::TransformPoint3x4;
 
+    using Blam::Map::Tag::Type::Mode::Object::Mode_MeshesObject;
+    using Blam::Map::Tag::Type::Mode::Structure::Mode_CompressionInfoEntry;
+    using Blam::Map::Reader::Type::Geometry::SkinnedVertex;
+
     using Blam::Map::Reader::Type::Constant::k_FixupMask;
     using Blam::Map::Reader::Type::Constant::k_ResourceDatumMask;
     using Blam::Map::Reader::Type::Constant::k_VertexBufferStride;
@@ -21,6 +25,42 @@ namespace
     using Blam::Map::Reader::Type::Constant::k_InstanceScaleOffset;
     using Blam::Map::Reader::Type::Constant::k_InstanceMatrixOffset;
     using Blam::Map::Reader::Type::Constant::k_InstanceSectionOffset;
+    using Blam::Map::Reader::Type::Constant::k_ModelFlagNodeMaps;
+    using Blam::Map::Reader::Type::Constant::k_SkinnedVertexStride;
+    using Blam::Map::Reader::Type::Constant::k_VertexNodesOffset;
+    using Blam::Map::Reader::Type::Constant::k_VertexWeightsOffset;
+
+    // Buffer types of an index buffer that holds strips.
+    constexpr std::uint8_t k_StripType{ 5 };
+    constexpr std::uint8_t k_DefaultType{ 0 };
+
+    // Walks the triangles of a range of indices, as a list or as a strip.
+    // param readIndex: Gives the vertex of a place of the index buffer.
+    // param emit: Takes the three vertices of each triangle.
+    template <typename ReadIndex, typename Emit>
+    auto WalkTriangles(std::uint64_t start, std::uint64_t end, bool isStrip, const ReadIndex& readIndex, const Emit& emit) -> void
+    {
+        if (!isStrip)
+        {
+            for (std::uint64_t i{ start }; i + 2 < end; i += 3) emit(readIndex(i), readIndex(i + 1), readIndex(i + 2));
+            return;
+        }
+
+        std::uint32_t i0{}, i1{}, i2{};
+        std::uint64_t pos{};
+        for (std::uint64_t i{ start }; i < end; ++i)
+        {
+            i0 = i1;
+            i1 = i2;
+            i2 = readIndex(i);
+
+            if (pos++ < 2) continue;
+            if (i0 == i1 || i0 == i2 || i1 == i2) continue;
+
+            if (pos & 1) emit(i0, i1, i2);
+            else emit(i0, i2, i1);
+        }
+    }
 }
 
 namespace Blam::Map::Reader::System
@@ -154,7 +194,7 @@ namespace Blam::Map::Reader::System
         std::uint32_t idxCount = ibLength / idxStride;
         const std::uint8_t* ibPointer = pageData.data() + ibOffset;
 
-        bool isStrip = (section.IndexBufferType == 5) || (section.IndexBufferType == 0);
+        bool isStrip = (section.IndexBufferType == k_StripType) || (section.IndexBufferType == k_DefaultType);
 
         if (!section.Parts.empty())
         {
@@ -171,6 +211,94 @@ namespace Blam::Map::Reader::System
         }
 
         return emitted;
+    }
+
+    auto GeometryMeshDecoderService::FindBuffer(const std::vector<std::uint8_t>& pageData, const Zone_TagResourcesObject& entry, std::int64_t fixup,
+        std::uint32_t length) const -> std::span<const std::uint8_t>
+    {
+        if (fixup < 0 || fixup >= static_cast<std::int64_t>(entry.ResourceFixups.size())) return {};
+
+        const auto& place{ entry.ResourceFixups[static_cast<std::size_t>(fixup)] };
+        const std::uint64_t offset{ m_FormulaService.ResolveFixupOffset(place.Address, place.AddressUpperBits, place.AddressLocationHighBits) };
+        if (offset + length > pageData.size()) return {};
+        return std::span{ pageData }.subspan(offset, length);
+    }
+
+    auto GeometryMeshDecoderService::ReadSkinnedMesh(const std::vector<std::uint8_t>& pageData, const Zone_TagResourcesObject& entry,
+        const std::vector<BufferInfo>& vbInfo, const std::vector<BufferInfo>& ibInfo, const ModeObject& mode, std::int32_t meshIndex) const -> SkinnedMesh
+    {
+        if (meshIndex < 0 || meshIndex >= static_cast<std::int32_t>(mode.Meshes.size()) || mode.CompressionInfo.empty()) return {};
+        const Mode_MeshesObject& mesh{ mode.Meshes[static_cast<std::size_t>(meshIndex)] };
+        if (mesh.VertexBufferIndex1 < 0 || mesh.VertexBufferIndex1 >= static_cast<std::int32_t>(vbInfo.size())) return {};
+        if (mesh.IndexBufferIndex < 0 || mesh.IndexBufferIndex >= static_cast<std::int32_t>(ibInfo.size())) return {};
+
+        const BufferInfo& vertices{ vbInfo[static_cast<std::size_t>(mesh.VertexBufferIndex1)] };
+        const std::span<const std::uint8_t> vertexBuffer{ this->FindBuffer(pageData, entry, mesh.VertexBufferIndex1, vertices.DataLength) };
+        const std::span<const std::uint8_t> indexBuffer{ this->FindBuffer(pageData, entry, static_cast<std::int64_t>(vbInfo.size()) * 2 + mesh.IndexBufferIndex,
+            ibInfo[static_cast<std::size_t>(mesh.IndexBufferIndex)].DataLength) };
+        if (vertices.Aux == 0 || vertexBuffer.empty() || indexBuffer.empty()) return {};
+
+        const std::uint32_t stride{ vertices.DataLength / vertices.Aux };
+        const bool isRigid{ mesh.RigidNodeIndex >= 0 };
+        if (stride < (isRigid ? k_VertexNodesOffset : k_SkinnedVertexStride)) return {};
+
+        const Mode_CompressionInfoEntry& bounds{ mode.CompressionInfo.front() };
+        const VertexDecodeContext context{ .Buffer = vertexBuffer.data(), .Count = vertices.Aux, .Stride = stride, .HasBounds = true,
+            .MinX = bounds.PositionBoundsX.Min, .MinY = bounds.PositionBoundsY.Min, .MinZ = bounds.PositionBoundsZ.Min,
+            .LengthX = bounds.PositionBoundsX.Max - bounds.PositionBoundsX.Min, .LengthY = bounds.PositionBoundsY.Max - bounds.PositionBoundsY.Min,
+            .LengthZ = bounds.PositionBoundsZ.Max - bounds.PositionBoundsZ.Min };
+        const bool hasMap{ (mode.Data.Flags & k_ModelFlagNodeMaps) != 0 && meshIndex < static_cast<std::int32_t>(mode.PerMeshNodeMap.size()) };
+
+        SkinnedMesh out{};
+        out.Vertices.reserve(vertices.Aux);
+        for (std::uint32_t index{ 0 }; index < vertices.Aux; ++index)
+        {
+            SkinnedVertex vertex{ .Position = this->ReadVertex(index, context) };
+            if (isRigid)
+            {
+                vertex.Nodes[0] = static_cast<std::uint8_t>(mesh.RigidNodeIndex);
+                vertex.Weights[0] = 1.0f;
+                out.Vertices.push_back(vertex);
+                continue;
+            }
+
+            const std::uint8_t* const pointer{ context.Buffer + (static_cast<std::size_t>(index) * stride) };
+            float total{ 0.0f };
+            for (std::size_t k{ 0 }; k < vertex.Nodes.size(); ++k)
+            {
+                const std::uint8_t weight{ pointer[k_VertexWeightsOffset + k] };
+                if (weight == 0) continue;
+
+                std::uint8_t node{ pointer[k_VertexNodesOffset + k] };
+                if (hasMap)
+                {
+                    const auto& map{ mode.PerMeshNodeMap[static_cast<std::size_t>(meshIndex)].NodeMap };
+                    if (node >= map.size()) return {};
+                    node = static_cast<std::uint8_t>(map[node].NodeIndex);
+                }
+                if (node >= mode.Nodes.size()) return {};
+                vertex.Nodes[k] = node;
+                vertex.Weights[k] = static_cast<float>(weight);
+                total += vertex.Weights[k];
+            }
+            if (total <= 0.0f) return {};
+            for (float& weight : vertex.Weights) weight /= total;
+            out.Vertices.push_back(vertex);
+        }
+
+        const bool isWide{ vertices.Aux > (std::numeric_limits<std::uint16_t>::max)() };
+        const std::uint64_t indices{ indexBuffer.size() / (isWide ? sizeof(std::uint32_t) : sizeof(std::uint16_t)) };
+        const bool isStrip{ mesh.IndexBufferType == k_StripType || mesh.IndexBufferType == k_DefaultType };
+        for (const auto& part : mesh.Parts)
+        {
+            WalkTriangles(part.IndexStart, (std::min)(static_cast<std::uint64_t>(part.IndexStart) + part.IndexCount, indices), isStrip,
+                [&](std::uint64_t i) -> std::uint32_t { return this->ReadIndex(static_cast<std::uint32_t>(i), isWide, indexBuffer.data()); },
+                [&](std::uint32_t a, std::uint32_t b, std::uint32_t c) -> void
+                {
+                    if (a < vertices.Aux && b < vertices.Aux && c < vertices.Aux) out.Triangles.push_back({ a, b, c });
+                });
+        }
+        return out;
     }
 
     auto GeometryMeshDecoderService::EmitInstancedGeometry(
@@ -284,43 +412,9 @@ namespace Blam::Map::Reader::System
         if (end > idxCount) end = idxCount;
         if (start >= end) return;
 
-        if (!isStrip)
-        {
-            for (std::uint64_t i = start; i + 2 < end; i += 3)
-            {
-                this->PushTriangle(
-                    this->ReadIndex((std::uint32_t)i, wide, ibPointer),
-                    this->ReadIndex((std::uint32_t)i + 1, wide, ibPointer),
-                    this->ReadIndex((std::uint32_t)i + 2, wide, ibPointer),
-                    context, emitted, out);
-            }
-
-            return;
-        }
-
-        std::uint32_t i0{}, i1{}, i2{};
-        std::uint64_t pos{};
-
-        for (std::uint64_t i = start; i < end; ++i)
-        {
-            std::uint32_t idx = this->ReadIndex((std::uint32_t)i, wide, ibPointer);
-
-            i0 = i1;
-            i1 = i2;
-            i2 = idx;
-
-            if (pos++ < 2) continue;
-            if (i0 == i1 || i0 == i2 || i1 == i2) continue;
-
-            if (pos & 1)
-            {
-                this->PushTriangle(i0, i1, i2, context, emitted, out);
-            }
-            else
-            {
-                this->PushTriangle(i0, i2, i1, context, emitted, out);
-            }
-        }
+        WalkTriangles(start, end, isStrip,
+            [&](std::uint64_t i) -> std::uint32_t { return this->ReadIndex((std::uint32_t)i, wide, ibPointer); },
+            [&](std::uint32_t a, std::uint32_t b, std::uint32_t c) -> void { this->PushTriangle(a, b, c, context, emitted, out); });
     }
 
     auto GeometryMeshDecoderService::PushTriangle(std::uint32_t a, std::uint32_t b,

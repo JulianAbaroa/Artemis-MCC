@@ -104,4 +104,34 @@ namespace Blam::Map::Reader::System
 
         return result;
     }
+    auto GeometryLoaderService::ReadModel(const std::string& tagName) const -> std::vector<ModelMesh>
+    {
+        const ZoneObject* zone{ m_TagCatalog.Zone.Get("__zone__") };
+        const PlayObject* play{ m_TagCatalog.Play.Get("__play__") };
+        const ModeObject* mode{ m_TagCatalog.Mode.Get(tagName) };
+        if (!zone || !play || !mode) return {};
+
+        const Zone_TagResourcesObject* entry{ nullptr };
+        const std::vector<std::uint8_t> page{ m_GeometryResourcePageService.Read(mode->Data.ZoneAssetDatum, &entry, zone, play) };
+        if (page.empty() || !entry) return {};
+
+        const std::int64_t fixupDataBase{ m_GeometryResourcePageService.FixupDataBase(zone) };
+        std::int32_t vbCount{};
+        std::int32_t ibCount{};
+        std::vector<BufferInfo> vbInfo{};
+        std::vector<BufferInfo> ibInfo{};
+        if (!m_GeometryInfoService.ReadFooter(*entry, vbCount, ibCount, fixupDataBase) || vbCount <= 0) return {};
+        if (!m_GeometryInfoService.ReadBufferInfoTables(*entry, vbCount, ibCount, vbInfo, ibInfo, fixupDataBase)) return {};
+
+        std::vector<ModelMesh> meshes{};
+        for (const auto& region : mode->Regions)
+        {
+            for (const auto& permutation : region.Permutations)
+            {
+                meshes.push_back(ModelMesh{ .Region = region.Name, .Permutation = permutation.Name, .MeshIndex = permutation.MeshIndex,
+                    .Mesh = m_GeometryMeshDecoderService.ReadSkinnedMesh(page, *entry, vbInfo, ibInfo, *mode, permutation.MeshIndex) });
+            }
+        }
+        return meshes;
+    }
 }
