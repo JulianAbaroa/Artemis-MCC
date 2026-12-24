@@ -1266,9 +1266,16 @@ namespace Engine::Render::DrawCapture::System
         const TheaterModel& resolved{ model->second };
         if (m_SavedDatums.size() >= k_MaxEntryTemplates && !m_SavedDatums.contains(resolved.ModeTag))
         {
-            // note: A file with more is not read, and all of it would be lost.
-            m_Log.Message("[EntryInjectionService] WARNING: There are {} saved datums, the one of mode {:08X} is not added.", m_SavedDatums.size(), resolved.ModeTag);
-            return;
+            // note: A file with more is not read, and all of it would be lost. One that nothing of this match asks for leaves its place.
+            const auto unused{ std::ranges::find_if(m_SavedDatums, [this](const auto& kept) {
+                return std::ranges::none_of(m_TheaterModels, [&kept](const auto& other) { return other.second.ModeTag == kept.first; }); }) };
+            if (unused == m_SavedDatums.end())
+            {
+                m_Log.Message("[EntryInjectionService] WARNING: There are {} saved datums, the one of mode {:08X} is not added.", m_SavedDatums.size(), resolved.ModeTag);
+                return;
+            }
+
+            m_SavedDatums.erase(unused);
         }
 
         m_SavedDatums.insert_or_assign(resolved.ModeTag, SavedDatum{ .ModeTag = resolved.ModeTag, .NodeCount = resolved.Mode.NodeCount,

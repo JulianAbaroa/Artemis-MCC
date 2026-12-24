@@ -144,10 +144,12 @@ namespace DevTools::Viewer::Animator::System
             return;
         }
 
+        // note: The panel holds it with a float, which can be a little over the end.
+        const double seconds{ gesture ? (std::min)(static_cast<double>(hold.Seconds), gesture->Duration) : 0.0 };
         player.Gesture = gesture;
-        player.GestureSeconds = hold.Seconds;
+        player.GestureSeconds = seconds;
         player.Blend = blend;
-        if (gesture) Remember(player, PlayedGesture{ .Name = hold.Gesture, .Clip = gesture, .Seconds = hold.Seconds, .Blend = blend });
+        if (gesture) Remember(player, PlayedGesture{ .Name = hold.Gesture, .Clip = gesture, .Seconds = seconds, .Blend = blend });
     }
 
     auto ClockOf(const ActorPlayer& player, const AnimationClip* clip, std::string_view gesture) -> PropClock

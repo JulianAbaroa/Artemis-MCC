@@ -417,6 +417,14 @@ TEST(PropTests, TheTimeCanBeHeld)
     stage.m_Props.SetHold(ActorHold{ .Actor = 1, .Gesture = "reach", .Seconds = 0.5 });
     EXPECT_GT(Off(*stage.Step().Place, held), 0.02f);
 
+    // Held at its end, or a little over it, it is not past it.
+    stage.m_Props.SetHold(ActorHold{ .Actor = 1, .Gesture = "reach", .Seconds = 2.001 });
+    stage.Step();
+    EXPECT_EQ(stage.Now().Clock.Seconds, 2.0);
+    EXPECT_EQ(stage.Now().Clock.Elapsed, 2.0);
+
+    stage.m_Props.SetHold(ActorHold{ .Actor = 1, .Gesture = "reach", .Seconds = 0.5 });
+    stage.Step();
     stage.m_Props.SetHold(std::nullopt);
     stage.Run(0.4);
     EXPECT_NEAR(stage.Now().Clock.Seconds, 0.9, 0.03);
