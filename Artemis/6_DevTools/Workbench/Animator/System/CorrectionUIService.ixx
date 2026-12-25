@@ -1,6 +1,8 @@
 export module DevTools.Workbench.Animator.System:Correction;
 
+import Animation.Skeleton.Type;
 import Animation.Clip.Type;
+import Animation.Player.Type;
 import Animation.Correction.Type;
 import DevTools.Viewer.Animator.Type;
 import DevTools.Viewer.Animator.State;
@@ -14,7 +16,10 @@ export namespace DevTools::Workbench::Animator::System
     {
     private:
         using AnimationClip = Animation::Clip::Type::AnimationClip;
+        using Rig = Animation::Skeleton::Type::Rig;
+        using NodePose = Animation::Player::Type::NodePose;
         using ClipCorrection = Animation::Correction::Type::ClipCorrection;
+        using ContactMiss = Animation::Correction::Type::ContactMiss;
         using CorrectionKind = Animation::Correction::Type::CorrectionKind;
         using CorrectionList = Animation::Correction::Type::CorrectionList;
         using CorrectionSpan = Animation::Correction::Type::CorrectionSpan;
@@ -23,6 +28,7 @@ export namespace DevTools::Workbench::Animator::System
         using ClockStore = DevTools::Viewer::Animator::State::ClockStore;
         using CorrectionStore = DevTools::Viewer::Animator::State::CorrectionStore;
         using PoseEditStore = DevTools::Viewer::Animator::State::PoseEditStore;
+        using ActorModel = DevTools::Viewer::Animator::Type::ActorModel;
         using PoseEdit = DevTools::Viewer::Animator::Type::PoseEdit;
 
     public:
@@ -34,7 +40,8 @@ export namespace DevTools::Workbench::Animator::System
         auto operator=(const CorrectionUIService&) -> CorrectionUIService& = delete;
 
         // Draws the corrections of a clip, for the actor that plays it.
-        auto DrawList(std::uint32_t actor, const std::string& name, const AnimationClip& clip) -> void;
+        // param now: The second it is at.
+        auto DrawList(std::uint32_t actor, const std::string& name, const AnimationClip& clip, double now) -> void;
 
         // Draws, for the actor that is edited, what makes a correction of its pose. It ends the edit and stops the time at that second, so what is seen is the same.
         auto DrawCapture(std::uint32_t actor) -> void;
@@ -58,12 +65,29 @@ export namespace DevTools::Workbench::Animator::System
         std::string m_Name{};
         std::string m_Note{};
 
+        // The hand or the foot of the next contact, by its place in k_ContactLimbs, and whether its turn is held too.
+        std::size_t m_Limb{ 0 };
+        bool m_IsTurnHeld{ true };
+
+        // How far the contact picked is from its place, worked out once for the model with this stamp.
+        std::uint64_t m_MissStamp{ 0 };
+        std::size_t m_MissIndex{ 0 };
+        std::optional<ContactMiss> m_Miss{};
+
         // return: The corrections of a clip, an empty list when there are none, or nothing when they cannot be edited, which it says.
         auto TakeList(const std::string& name) -> std::optional<CorrectionList>;
 
         // Draws the times, the keys and the rest of one correction.
         // return: Whether it changed.
         auto DrawItem(std::uint32_t actor, ClipCorrection& item, const AnimationClip& clip) -> bool;
+
+        // Draws the place of a contact, and how far its limb stays from it.
+        // return: Whether it changed.
+        auto DrawContact(ClipCorrection& item, const ActorModel* model) -> bool;
+
+        // Draws the hand or the foot of the next contact and the button that holds it where a pose has it.
+        // return: The list with the contact, or nothing while it is not asked for.
+        auto DrawNewContact(const CorrectionList& list, const Rig& rig, const NodePose& pose, double seconds) -> std::optional<CorrectionList>;
 
         // Draws a time of a correction. return: Whether it changed.
         auto DrawSeconds(const char* label, double& seconds, double last, const char* tooltip) -> bool;

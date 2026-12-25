@@ -318,8 +318,9 @@ namespace DevTools::Workbench::Animator::System
 
         if (const std::shared_ptr<const AnimationClip> clip{ FindClip(library, actor.Clip) })
         {
-            m_TimeUIService.Draw(actor.Id, {}, *clip, m_ClockStore.GetClock(actor.Id).value_or(ActorClock{}).Seconds);
-            m_CorrectionUIService.DrawList(actor.Id, actor.Clip, *clip);
+            const double now{ m_ClockStore.GetClock(actor.Id).value_or(ActorClock{}).Seconds };
+            m_TimeUIService.Draw(actor.Id, {}, *clip, now);
+            m_CorrectionUIService.DrawList(actor.Id, actor.Clip, *clip, now);
         }
         this->DrawGestures(actor, library);
 

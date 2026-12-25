@@ -7,6 +7,7 @@ import :Correction;
 
 import Animation.Skeleton.Type;
 import Animation.Clip.Type;
+import Animation.Player.Type;
 import Animation.Correction.Type;
 import Animation.Correction.System;
 import DevTools.Gui.Widget.System;
@@ -19,7 +20,10 @@ namespace
 {
     using Animation::Skeleton::Type::Rig;
     using Animation::Clip::Type::AnimationClip;
+    using Animation::Player::Type::NodePose;
     using Animation::Correction::Type::ClipCorrection;
+    using Animation::Correction::Type::ContactLimb;
+    using Animation::Correction::Type::ContactPlace;
     using Animation::Correction::Type::CorrectionKey;
     using Animation::Correction::Type::CorrectionKind;
     using Animation::Correction::Type::CorrectionList;
@@ -35,7 +39,11 @@ namespace
 
     using Animation::Correction::System::AddCorrection;
     using Animation::Correction::System::AddKey;
+    using Animation::Correction::System::FindMiss;
+    using Animation::Correction::System::PlaceOf;
     using DevTools::Viewer::Animator::System::FindClip;
+    using DevTools::Viewer::Animator::System::PoseOfClip;
+    using Animation::Correction::Type::k_ContactLimbs;
     using Animation::Correction::Type::k_MaxCorrectionKeys;
     using Animation::Correction::Type::k_MaxCorrections;
     using Animation::Correction::Type::k_MaxCorrectionSeconds;
@@ -43,6 +51,17 @@ namespace
     using DevTools::Viewer::Animator::Type::k_SkeletonName;
 
     constexpr float k_CorrectionDrag{ 0.01f };
+
+    // The hands and the feet, in the order of k_ContactLimbs.
+    constexpr std::array<const char*, k_ContactLimbs.size()> k_LimbLabels{ "Right hand", "Left hand", "Right foot", "Left foot" };
+
+    // The centimeters of a world unit (10 feet), and the farthest from its place a contact is not told, in centimeters.
+    constexpr float k_CentimetersPerUnit{ 304.8f };
+    constexpr float k_SmallMiss{ 0.5f };
+    constexpr float k_PlaceDrag{ 0.001f };
+
+    // The farthest a contact is put from the actor by hand, in world units.
+    constexpr float k_MaxPlace{ 10.0f };
 
     // The bones of a correction that are named, before only counting the rest.
     constexpr std::size_t k_ShownBones{ 6 };
@@ -77,6 +96,7 @@ namespace
 
     auto KindText(CorrectionKind kind) -> std::string_view
     {
+        if (kind == CorrectionKind::Contact) return "holds";
         return kind == CorrectionKind::Add ? "adds" : "replaces";
     }
 }
@@ -109,7 +129,7 @@ namespace DevTools::Workbench::Animator::System
         return *file->List;
     }
 
-    auto CorrectionUIService::DrawList(std::uint32_t actor, const std::string& name, const AnimationClip& clip) -> void
+    auto CorrectionUIService::DrawList(std::uint32_t actor, const std::string& name, const AnimationClip& clip, double now) -> void
     {
         if (!ImGui::TreeNodeEx("Corrections", ImGuiTreeNodeFlags_DefaultOpen)) return;
 
@@ -151,6 +171,18 @@ namespace DevTools::Workbench::Animator::System
                     list->Items.insert(list->Items.begin() + static_cast<std::ptrdiff_t>(m_Selected), std::move(m_Deleted->second));
                     m_Deleted.reset();
                     isChanged = true;
+                }
+            }
+
+            // note: The clip of the model is the one of the last frame, which can be another one just after it is picked.
+            const std::shared_ptr<const ActorModel> model{ m_ModelStore.Find(actor) };
+            if (model && model->Clip.Clip.get() == &clip)
+            {
+                if (std::optional<CorrectionList> held{ this->DrawNewContact(*list, *model->Body, PoseOfClip(*model->Body, model->Clip, now), now) })
+                {
+                    list = std::move(held);
+                    isChanged = true;
+                    m_ClockStore.Stop(ActorHold{ .Actor = actor, .Seconds = now });
                 }
             }
             if (isChanged) m_Store.Edit(name, std::move(*list));
@@ -198,9 +230,10 @@ namespace DevTools::Workbench::Animator::System
             isChanged = true;
         }
 
-        ImGui::TextWrapped("Bones: %s.", BonesOf(item).c_str());
-        if (item.Span.At > clip.Duration) ImGui::TextWrapped("It is after the end of the clip, which lasts %.2f s.", clip.Duration);
         const std::shared_ptr<const ActorModel> model{ m_ModelStore.Find(actor) };
+        if (item.Kind == CorrectionKind::Contact) isChanged |= this->DrawContact(item, model.get());
+        else ImGui::TextWrapped("Bones: %s.", BonesOf(item).c_str());
+        if (item.Span.At > clip.Duration) ImGui::TextWrapped("It is after the end of the clip, which lasts %.2f s.", clip.Duration);
         if (model && model->Clip.Corrections && m_Selected < model->Clip.Corrections->Items.size())
         {
             const std::vector<std::string>& missing{ model->Clip.Corrections->Items[m_Selected].Missing };
@@ -208,6 +241,61 @@ namespace DevTools::Workbench::Animator::System
         }
         ImGui::Unindent();
         return isChanged;
+    }
+
+    auto CorrectionUIService::DrawContact(ClipCorrection& item, const ActorModel* model) -> bool
+    {
+        const auto limb{ std::ranges::find(k_ContactLimbs, item.Contact.Limb, &ContactLimb::Name) };
+        if (limb != k_ContactLimbs.end()) ImGui::Text("%s", k_LimbLabels[static_cast<std::size_t>(limb - k_ContactLimbs.begin())]);
+
+        ContactPlace moved{ item.Contact };
+        bool isChanged{ ImGui::DragFloat3("Place", &moved.Position.X, k_PlaceDrag, -k_MaxPlace, k_MaxPlace, "%.3f", ImGuiSliderFlags_AlwaysClamp) };
+        StatusGuiService::ShowTooltip("Of the wrist or the ankle, from the feet of the actor: ahead, to its left and up. It goes with the actor when you move it.");
+        isChanged = isChanged && std::isfinite(moved.Position.X) && std::isfinite(moved.Position.Y) && std::isfinite(moved.Position.Z);
+        if (isChanged) item.Contact = std::move(moved);
+
+        if (model == nullptr || !model->Clip.Corrections || !model->Clip.Binding) return isChanged;
+        if (std::exchange(m_MissStamp, model->Stamp) != model->Stamp || std::exchange(m_MissIndex, m_Selected) != m_Selected)
+        {
+            m_MissIndex = m_Selected;
+            m_Miss = FindMiss(*model->Body, *model->Clip.Corrections, m_Selected, *model->Clip.Clip, *model->Clip.Binding);
+        }
+        const float missing{ m_Miss ? m_Miss->Distance * k_CentimetersPerUnit : 0.0f };
+        if (missing > k_SmallMiss) ImGui::TextWrapped("It does not reach: %.1f cm are missing at %.2f s. Bring the body nearer with a correction, or move the place.", missing, m_Miss->Seconds);
+        return isChanged;
+    }
+
+    auto CorrectionUIService::DrawNewContact(const CorrectionList& list, const Rig& rig, const NodePose& pose, double seconds) -> std::optional<CorrectionList>
+    {
+        ImGui::PushID("Contact");
+        std::optional<CorrectionList> held{};
+        if (ImGui::BeginCombo("Hand or foot", k_LimbLabels[m_Limb]))
+        {
+            for (std::size_t index{ 0 }; index < k_LimbLabels.size(); ++index)
+            {
+                if (ImGui::Selectable(k_LimbLabels[index], index == m_Limb)) m_Limb = index;
+            }
+            ImGui::EndCombo();
+        }
+        {
+            const DisabledScope blocked{ list.Items.size() >= k_MaxCorrections, "The clip has all the corrections it can have." };
+            const bool isAsked{ ImGui::Button("Keep it where it is") };
+            blocked.Tooltip("From this second on, the hand or the foot stays at the place it has now, and the arm or the leg follows it. Set how long with Hold. Only its place is kept, "
+                "not the rest of the pose.");
+            const std::optional<ContactPlace> place{ isAsked ? PlaceOf(rig, pose, k_ContactLimbs[m_Limb].Name, m_IsTurnHeld) : std::nullopt };
+            if (place)
+            {
+                held = list;
+                held->Items.push_back(ClipCorrection{ .Kind = CorrectionKind::Contact, .Name = std::exchange(m_Name, {}), .Span = m_Span, .Contact = *place });
+                held->Items.back().Span.At = seconds;
+                m_Selected = held->Items.size() - 1;
+            }
+        }
+        ImGui::SameLine();
+        ImGui::Checkbox("Also its turn", &m_IsTurnHeld);
+        StatusGuiService::ShowTooltip("Keeps the palm or the sole turned as it is now too.");
+        ImGui::PopID();
+        return held;
     }
 
     auto CorrectionUIService::DrawSeconds(const char* label, double& seconds, double last, const char* tooltip) -> bool
@@ -254,7 +342,21 @@ namespace DevTools::Workbench::Animator::System
                 if (ImGui::Button("Replace the clip here")) add(CorrectionKind::Replace);
                 blocked.Tooltip("Keeps the whole pose, in place of the clip while it holds.");
             }
-            if (m_Selected < list->Items.size())
+            if (std::optional<CorrectionList> held{ this->DrawNewContact(*list, rig, *edit->Pose, seconds) }) this->Finish(*edit, std::move(held));
+            if (m_Selected < list->Items.size() && list->Items[m_Selected].Kind == CorrectionKind::Contact)
+            {
+                const ContactPlace& contact{ list->Items[m_Selected].Contact };
+                const std::string label{ std::format("Move the contact at {:.2f} s to here###Move", list->Items[m_Selected].Span.At) };
+                const bool isAsked{ ImGui::Button(label.c_str()) };
+                StatusGuiService::ShowTooltip("The contact picked in the list takes the place its hand or foot has in this pose.");
+                if (const std::optional<ContactPlace> place{ isAsked ? PlaceOf(rig, *edit->Pose, contact.Limb, contact.Turn.has_value()) : std::nullopt })
+                {
+                    CorrectionList moved{ *list };
+                    moved.Items[m_Selected].Contact = *place;
+                    this->Finish(*edit, std::move(moved));
+                }
+            }
+            else if (m_Selected < list->Items.size())
             {
                 const ClipCorrection& item{ list->Items[m_Selected] };
                 const DisabledScope blocked{ item.Keys.size() >= k_MaxCorrectionKeys, "It has all the keys it can have." };

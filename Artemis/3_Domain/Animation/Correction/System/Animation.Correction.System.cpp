@@ -10,6 +10,8 @@ import Animation.Skeleton.System;
 import Animation.Clip.Type;
 import Animation.Player.Type;
 import Animation.Player.System;
+import Animation.Limb.Type;
+import Animation.Limb.System;
 import Animation.Correction.Type;
 import std;
 
@@ -21,11 +23,17 @@ namespace
     using Common::Math::Type::Vec3;
     using Animation::Skeleton::Type::Rig;
     using Animation::Clip::Type::AnimationClip;
+    using Animation::Player::Type::ClipBinding;
     using Animation::Player::Type::NodePose;
+    using Animation::Limb::Type::LimbFrame;
+    using Animation::Limb::Type::ModelPose;
     using Animation::Correction::Type::BoundCorrection;
     using Animation::Correction::Type::BoundCorrections;
     using Animation::Correction::Type::BoundKey;
     using Animation::Correction::Type::ClipCorrection;
+    using Animation::Correction::Type::ContactLimb;
+    using Animation::Correction::Type::ContactMiss;
+    using Animation::Correction::Type::ContactPlace;
     using Animation::Correction::Type::CorrectionKey;
     using Animation::Correction::Type::CorrectionKind;
     using Animation::Correction::Type::CorrectionList;
@@ -37,6 +45,7 @@ namespace
     using Common::Json::System::FindItem;
     using Common::Json::System::ReadJson;
     using Common::Math::System::Add;
+    using Common::Math::System::Distance;
     using Common::Math::System::InverseQuaternion;
     using Common::Math::System::Length;
     using Common::Math::System::MultiplyQuaternions;
@@ -46,20 +55,31 @@ namespace
     using Common::Text::System::JsonEscape;
     using Animation::Skeleton::System::FindNode;
     using Animation::Player::System::BindClip;
+    using Animation::Player::System::ClipTime;
     using Animation::Player::System::MakeRestPose;
     using Animation::Player::System::SampleClip;
+    using Animation::Limb::System::FindLimb;
+    using Animation::Limb::System::LimbOf;
+    using Animation::Limb::System::LocalTurnsOf;
+    using Animation::Limb::System::MeasurePose;
+    using Animation::Limb::System::ReachLimb;
     using Animation::Correction::System::BindCorrections;
     using Animation::Correction::System::MomentOf;
     using Animation::Skeleton::Type::k_MinNorm;
     using Animation::Skeleton::Type::k_NoNode;
     using Animation::Skeleton::Type::k_NoTurn;
+    using Animation::Correction::Type::k_ContactLimbs;
     using Animation::Correction::Type::k_CorrectionVersion;
     using Animation::Correction::Type::k_MaxCorrectionKeys;
     using Animation::Correction::Type::k_MaxCorrections;
     using Animation::Correction::Type::k_MaxCorrectionSeconds;
 
-    // The farthest the hips are moved, in world units.
+    // The farthest the hips are moved, and the farthest place of a contact on an axis, in world units.
     constexpr double k_MaxHips{ 1000.0 };
+
+    // How often the hold of a contact is looked at, in seconds, and the most times.
+    constexpr double k_MissStep{ 1.0 / 30.0 };
+    constexpr int k_MaxMissSteps{ 60 };
 
     // Two moments closer than this are the same one, in seconds: the panel holds the time with a float, and the file rounds it.
     constexpr double k_SameMoment{ 1e-3 };
@@ -68,11 +88,12 @@ namespace
     constexpr double k_LeastTurn{ 1e-6 };
     constexpr float k_LeastStep{ 1e-6f };
 
-    constexpr std::array<std::pair<std::string_view, CorrectionKind>, 2> k_KindNames{ std::pair{ std::string_view{ "add" }, CorrectionKind::Add },
-        std::pair{ std::string_view{ "replace" }, CorrectionKind::Replace } };
+    constexpr std::array<std::pair<std::string_view, CorrectionKind>, 3> k_KindNames{ std::pair{ std::string_view{ "add" }, CorrectionKind::Add },
+        std::pair{ std::string_view{ "replace" }, CorrectionKind::Replace }, std::pair{ std::string_view{ "contact" }, CorrectionKind::Contact } };
 
     constexpr std::array<std::string_view, 4> k_ListFields{ "version", "clip", "skeleton", "corrections" };
     constexpr std::array<std::string_view, 8> k_ItemFields{ "kind", "name", "on", "at", "enter", "hold", "exit", "keys" };
+    constexpr std::array<std::string_view, 10> k_ContactFields{ "kind", "name", "on", "at", "enter", "hold", "exit", "limb", "place", "turn" };
     constexpr std::array<std::string_view, 3> k_KeyFields{ "at", "hips", "turns" };
 
     // Reads the tree of a file. Every method gives false when a value is wrong, with the problem set.
@@ -180,11 +201,15 @@ namespace
         auto ReadItem(const JsonNode& node, const std::string& where, ClipCorrection& item) -> bool
         {
             std::string kind{};
-            if (!this->CheckFields(node, k_ItemFields, where) || !this->TakeText(node, "kind", where, kind) || !this->TakeText(node, "name", where, item.Name)) return false;
+            if (!this->TakeText(node, "kind", where, kind)) return false;
 
             const auto known{ std::ranges::find(k_KindNames, kind, &std::pair<std::string_view, CorrectionKind>::first) };
-            if (known == k_KindNames.end()) return this->Fail(std::format("the \"kind\" of {} is not add or replace", where));
+            if (known == k_KindNames.end()) return this->Fail(std::format("the \"kind\" of {} is not add, replace or contact", where));
             item.Kind = known->second;
+
+            const bool isContact{ item.Kind == CorrectionKind::Contact };
+            const std::span<const std::string_view> fields{ isContact ? std::span<const std::string_view>{ k_ContactFields } : std::span<const std::string_view>{ k_ItemFields } };
+            if (!this->CheckFields(node, fields, where) || !this->TakeText(node, "name", where, item.Name)) return false;
 
             if (const JsonNode* const on{ FindItem(node, "on") }; on != nullptr)
             {
@@ -197,6 +222,8 @@ namespace
             {
                 return false;
             }
+
+            if (isContact) return this->ReadContact(node, where, item.Contact);
 
             const JsonNode* const keys{ FindItem(node, "keys") };
             if (keys == nullptr || keys->Kind != JsonKind::List || keys->Items.empty() || keys->Items.size() > k_MaxCorrectionKeys)
@@ -212,6 +239,22 @@ namespace
                 item.Keys.push_back(std::move(read));
             }
             return true;
+        }
+
+        auto ReadContact(const JsonNode& node, const std::string& where, ContactPlace& contact) -> bool
+        {
+            if (!this->TakeText(node, "limb", where, contact.Limb)) return false;
+            if (!std::ranges::contains(k_ContactLimbs, contact.Limb, &ContactLimb::Name)) return this->Fail(std::format("the \"limb\" of {} is not a hand or a foot", where));
+
+            const JsonNode* const place{ FindItem(node, "place") };
+            if (place == nullptr) return this->Fail(std::format("{} needs its \"place\"", where));
+
+            std::array<double, 3> position{};
+            if (!this->TakeValues(*place, std::format("\"place\" of {}", where), k_MaxHips, position)) return false;
+            contact.Position = Vec3{ static_cast<float>(position[0]), static_cast<float>(position[1]), static_cast<float>(position[2]) };
+
+            const JsonNode* const turn{ FindItem(node, "turn") };
+            return turn == nullptr || this->TakeTurn(*turn, std::format("\"turn\" of {}", where), contact.Turn.emplace());
         }
 
         auto ReadKey(const JsonNode& node, const std::string& where, CorrectionKey& key) -> bool
@@ -263,6 +306,15 @@ namespace
             text += std::format("{}\n                \"{}\": {}", index == 0 ? "" : ",", JsonEscape(key.Turns[index].Node), FormatValues(key.Turns[index].Turn));
         }
         return text + " } }";
+    }
+
+    // return: What a contact has in its file and the others do not.
+    auto FormatContact(const ContactPlace& contact) -> std::string
+    {
+        const std::array<double, 3> place{ contact.Position.X, contact.Position.Y, contact.Position.Z };
+        std::string text{ std::format("\"limb\": \"{}\", \"place\": {}", JsonEscape(contact.Limb), FormatValues(place)) };
+        if (contact.Turn) text += std::format(", \"turn\": {}", FormatValues(*contact.Turn));
+        return text;
     }
 
     // return: How far something is, from 0 to 1, slow at both ends. Something that takes no time is done.
@@ -329,6 +381,34 @@ namespace
         pose.HipsOffset = Add(pose.HipsOffset, Scale(own.HipsOffset, static_cast<float>(moment.Weight)));
     }
 
+    // Takes the limb of a contact to its place, as much of the way as there is of it at a second.
+    auto PutContact(const Rig& rig, const BoundCorrection& contact, const AnimationClip& clip, double seconds, NodePose& pose) -> void
+    {
+        if (!contact.IsOn || !contact.Joints) return;
+
+        const double weight{ MomentOf(contact.Span, clip, seconds).Weight };
+        if (weight <= 0.0) return;
+
+        const ModelPose measured{ MeasurePose(rig, pose) };
+        if (measured.Places.empty()) return;
+
+        LimbFrame limb{ LimbOf(rig, measured, *contact.Joints) };
+        const Vec3 from{ limb.Places[2] };
+        const std::array<double, 4> end{ contact.Contact.Turn ? Slerp(limb.Turns[2], *contact.Contact.Turn, weight) : limb.Turns[2] };
+        ReachLimb(limb, Add(from, Scale(Subtract(contact.Contact.Position, from), static_cast<float>(weight))), contact.Front);
+        const std::array<std::array<double, 4>, 3> turns{ LocalTurnsOf(limb, end) };
+        for (std::size_t joint{ 0 }; joint < turns.size(); ++joint) pose.Turns[(*contact.Joints)[joint]] = turns[joint];
+    }
+
+    // Puts on the contacts before one of the list.
+    auto PutContacts(const Rig& rig, const BoundCorrections& corrections, std::size_t last, const AnimationClip& clip, double seconds, NodePose& pose) -> void
+    {
+        for (std::size_t index{ 0 }; index < (std::min)(last, corrections.Items.size()); ++index)
+        {
+            if (corrections.Items[index].Kind == CorrectionKind::Contact) PutContact(rig, corrections.Items[index], clip, seconds, pose);
+        }
+    }
+
     // Puts on the corrections of a kind from one up to another one.
     auto PutOnAll(const BoundCorrections& corrections, CorrectionKind kind, std::size_t first, std::size_t last, const AnimationClip& clip, double seconds, NodePose& pose) -> void
     {
@@ -345,11 +425,17 @@ namespace
         // The pose is over * key * under for what is added, and over * key for what takes the place of the clip.
         const BoundCorrections bound{ BindCorrections(list, rig) };
         const bool isAdded{ kind == CorrectionKind::Add };
+        const NodePose played{ SampleClip(clip, BindClip(clip, rig), rig, seconds) };
+        NodePose free{ played };
+        PutOnAll(bound, CorrectionKind::Replace, 0, bound.Items.size(), clip, seconds, free);
+        PutOnAll(bound, CorrectionKind::Add, 0, bound.Items.size(), clip, seconds, free);
+        NodePose shown{ free };
+        PutContacts(rig, bound, bound.Items.size(), clip, seconds, shown);
         NodePose under{ MakeRestPose(rig) };
         NodePose over{ MakeRestPose(rig) };
         if (isAdded)
         {
-            under = SampleClip(clip, BindClip(clip, rig), rig, seconds);
+            under = played;
             PutOnAll(bound, CorrectionKind::Replace, 0, bound.Items.size(), clip, seconds, under);
             PutOnAll(bound, CorrectionKind::Add, 0, index, clip, seconds, under);
         }
@@ -358,7 +444,10 @@ namespace
         CorrectionKey key{ .Hips = Subtract(Subtract(pose.HipsOffset, over.HipsOffset), under.HipsOffset) };
         for (std::size_t node{ 0 }; node < pose.Turns.size(); ++node)
         {
-            const std::array<double, 4> turn{ MultiplyQuaternions(MultiplyQuaternions(InverseQuaternion(over.Turns[node]), pose.Turns[node]),
+            // note: What only a contact turned is not taken, for the contact goes on doing it.
+            const bool isOfContact{ !IsTurned(MultiplyQuaternions(InverseQuaternion(shown.Turns[node]), pose.Turns[node])) };
+            const std::array<double, 4>& wanted{ isOfContact ? free.Turns[node] : pose.Turns[node] };
+            const std::array<double, 4> turn{ MultiplyQuaternions(MultiplyQuaternions(InverseQuaternion(over.Turns[node]), wanted),
                 InverseQuaternion(under.Turns[node])) };
             if (IsTurned(turn)) key.Turns.push_back(NodeTurn{ .Node = rig.Names[node], .Turn = turn });
         }
@@ -382,9 +471,16 @@ namespace Animation::Correction::System
         {
             const ClipCorrection& item{ list.Items[index] };
             const auto kind{ std::ranges::find(k_KindNames, item.Kind, &std::pair<std::string_view, CorrectionKind>::second) };
-            text += std::format("{}\n        {{ \"kind\": \"{}\", \"name\": \"{}\", \"on\": {}, \"at\": {}, \"enter\": {}, \"hold\": {}, \"exit\": {}, \"keys\": [",
+            text += std::format("{}\n        {{ \"kind\": \"{}\", \"name\": \"{}\", \"on\": {}, \"at\": {}, \"enter\": {}, \"hold\": {}, \"exit\": {}, ",
                 index == 0 ? "" : ",", kind->first, JsonEscape(item.Name), item.IsOn, FormatSeconds(item.Span.At), FormatSeconds(item.Span.Enter),
                 FormatSeconds(item.Span.Hold), FormatSeconds(item.Span.Exit));
+            if (item.Kind == CorrectionKind::Contact)
+            {
+                text += FormatContact(item.Contact) + " }";
+                continue;
+            }
+
+            text += "\"keys\": [";
             for (std::size_t key{ 0 }; key < item.Keys.size(); ++key) text += std::format("{}\n            {}", key == 0 ? "" : ",", FormatKey(item.Keys[key]));
             text += " ] }";
         }
@@ -396,7 +492,17 @@ namespace Animation::Correction::System
         BoundCorrections bound{};
         for (const ClipCorrection& item : list.Items)
         {
-            BoundCorrection& correction{ bound.Items.emplace_back(BoundCorrection{ .Kind = item.Kind, .IsOn = item.IsOn, .Span = item.Span }) };
+            BoundCorrection& correction{ bound.Items.emplace_back(BoundCorrection{ .Kind = item.Kind, .IsOn = item.IsOn, .Span = item.Span, .Contact = item.Contact }) };
+            if (item.Kind == CorrectionKind::Contact)
+            {
+                const auto limb{ std::ranges::find(k_ContactLimbs, item.Contact.Limb, &ContactLimb::Name) };
+                if (limb != k_ContactLimbs.end())
+                {
+                    correction.Joints = FindLimb(rig, limb->Slots);
+                    correction.Front = limb->Front;
+                }
+                if (!correction.Joints) correction.Missing.push_back(item.Contact.Limb);
+            }
             for (const CorrectionKey& key : item.Keys)
             {
                 BoundKey& joined{ correction.Keys.emplace_back(BoundKey{ .At = key.At, .Pose = MakeRestPose(rig) }) };
@@ -426,15 +532,16 @@ namespace Animation::Correction::System
         return moment;
     }
 
-    auto CorrectPose(const BoundCorrections& corrections, const AnimationClip& clip, double seconds, NodePose& pose) -> void
+    auto CorrectPose(const Rig& rig, const BoundCorrections& corrections, const AnimationClip& clip, double seconds, NodePose& pose) -> void
     {
         for (const CorrectionKind kind : { CorrectionKind::Replace, CorrectionKind::Add }) PutOnAll(corrections, kind, 0, corrections.Items.size(), clip, seconds, pose);
+        PutContacts(rig, corrections, corrections.Items.size(), clip, seconds, pose);
     }
 
     auto AddCorrection(const CorrectionList& list, ClipCorrection correction, const AnimationClip& clip, const Rig& rig, double seconds, const NodePose& pose)
         -> std::optional<CorrectionList>
     {
-        if (list.Items.size() >= k_MaxCorrections || pose.Turns.size() != rig.Names.size()) return std::nullopt;
+        if (list.Items.size() >= k_MaxCorrections || correction.Kind == CorrectionKind::Contact || pose.Turns.size() != rig.Names.size()) return std::nullopt;
 
         CorrectionKey key{ CaptureKey(list, list.Items.size(), correction.Kind, clip, rig, seconds, pose) };
         if (correction.Kind == CorrectionKind::Add && key.Turns.empty() && Length(key.Hips) < k_LeastStep) return std::nullopt;
@@ -448,7 +555,7 @@ namespace Animation::Correction::System
 
     auto AddKey(const CorrectionList& list, std::size_t index, const AnimationClip& clip, const Rig& rig, double seconds, const NodePose& pose) -> std::optional<CorrectionList>
     {
-        if (index >= list.Items.size() || pose.Turns.size() != rig.Names.size()) return std::nullopt;
+        if (index >= list.Items.size() || list.Items[index].Kind == CorrectionKind::Contact || pose.Turns.size() != rig.Names.size()) return std::nullopt;
 
         CorrectionKey key{ CaptureKey(list, index, list.Items[index].Kind, clip, rig, seconds, pose) };
         CorrectionList changed{ list };
@@ -466,5 +573,41 @@ namespace Animation::Correction::System
         if (item.Keys.size() >= k_MaxCorrectionKeys) return std::nullopt;
         item.Keys.insert(std::ranges::upper_bound(item.Keys, key.At, {}, &CorrectionKey::At), std::move(key));
         return changed;
+    }
+
+    auto PlaceOf(const Rig& rig, const NodePose& pose, std::string_view limb, bool isTurned) -> std::optional<ContactPlace>
+    {
+        const auto known{ std::ranges::find(k_ContactLimbs, limb, &ContactLimb::Name) };
+        const std::optional<std::array<std::size_t, 3>> joints{ known != k_ContactLimbs.end() ? FindLimb(rig, known->Slots) : std::nullopt };
+        const ModelPose measured{ MeasurePose(rig, pose) };
+        if (!joints || measured.Places.empty()) return std::nullopt;
+
+        ContactPlace place{ .Limb = std::string{ limb }, .Position = measured.Places[(*joints)[2]] };
+        if (isTurned) place.Turn = measured.Turns[(*joints)[2]];
+        return place;
+    }
+
+    auto FindMiss(const Rig& rig, const BoundCorrections& corrections, std::size_t index, const AnimationClip& clip, const ClipBinding& binding) -> std::optional<ContactMiss>
+    {
+        if (index >= corrections.Items.size() || !corrections.Items[index].IsOn || !corrections.Items[index].Joints) return std::nullopt;
+
+        const BoundCorrection& contact{ corrections.Items[index] };
+        const double hold{ clip.IsLooping ? (std::min)(contact.Span.Hold, clip.Duration) : std::clamp(clip.Duration - contact.Span.At, 0.0, contact.Span.Hold) };
+        const int steps{ static_cast<int>(std::clamp(std::ceil(hold / k_MissStep), 1.0, static_cast<double>(k_MaxMissSteps))) };
+        ContactMiss worst{ .Seconds = ClipTime(clip, contact.Span.At, 1.0) };
+        for (int step{ 0 }; step <= steps; ++step)
+        {
+            const double seconds{ ClipTime(clip, contact.Span.At + (hold * step / steps), 1.0) };
+            NodePose pose{ SampleClip(clip, binding, rig, seconds) };
+            for (const CorrectionKind kind : { CorrectionKind::Replace, CorrectionKind::Add }) PutOnAll(corrections, kind, 0, corrections.Items.size(), clip, seconds, pose);
+            PutContacts(rig, corrections, index + 1, clip, seconds, pose);
+
+            const ModelPose measured{ MeasurePose(rig, pose) };
+            if (measured.Places.empty()) return std::nullopt;
+
+            const float distance{ Distance(measured.Places[(*contact.Joints)[2]], contact.Contact.Position) };
+            if (distance > worst.Distance) worst = ContactMiss{ .Seconds = seconds, .Distance = distance };
+        }
+        return worst;
     }
 }

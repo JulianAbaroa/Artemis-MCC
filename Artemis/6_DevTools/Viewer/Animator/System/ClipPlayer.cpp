@@ -132,7 +132,7 @@ namespace DevTools::Viewer::Animator::System
 
         const double time{ ClipTime(*clip.Clip, seconds, 1.0) };
         NodePose pose{ SampleClip(*clip.Clip, *clip.Binding, body, time) };
-        if (clip.Corrections) CorrectPose(*clip.Corrections, *clip.Clip, time, pose);
+        if (clip.Corrections) CorrectPose(body, *clip.Corrections, *clip.Clip, time, pose);
         return pose;
     }
 
