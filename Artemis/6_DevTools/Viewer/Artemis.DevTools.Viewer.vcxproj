@@ -214,8 +214,10 @@
     <ClCompile Include="Animator\System\ClipReaderService.ixx" />
     <ClCompile Include="Animator\State\PropStore.cpp" />
     <ClCompile Include="Animator\State\ClockStore.cpp" />
+    <ClCompile Include="Animator\State\ActorModelStore.cpp" />
     <ClCompile Include="Animator\State\PropStore.ixx" />
     <ClCompile Include="Animator\State\ClockStore.ixx" />
+    <ClCompile Include="Animator\State\ActorModelStore.ixx" />
     <ClCompile Include="Animator\State\PoseEditStore.cpp" />
     <ClCompile Include="Animator\State\PoseEditStore.ixx" />
     <ClCompile Include="Animator\System\PoseSource.cpp" />

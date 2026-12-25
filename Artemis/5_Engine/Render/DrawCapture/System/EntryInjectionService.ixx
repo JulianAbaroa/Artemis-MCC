@@ -125,7 +125,7 @@ export namespace Engine::Render::DrawCapture::System
         // note: Set once, before the pass list is hooked.
         auto SetNodeNameSource(ResolveNameFunction source) -> void;
 
-        // The player of the clips of the actors (AN.2b), called on the render thread. Without it an actor with a clip stays at rest.
+        // The player of the clips of the actors (AN.2b), called on the render thread for each actor, also one with a pose. Without it an actor with a clip stays at rest.
         // note: Set once, before the pass list is hooked.
         auto SetClipPlayer(PlayClipFunction play) -> void;
 

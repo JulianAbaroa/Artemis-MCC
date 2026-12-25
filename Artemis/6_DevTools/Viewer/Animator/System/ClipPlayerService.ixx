@@ -28,20 +28,23 @@ export namespace DevTools::Viewer::Animator::System
         using ClipLibrary = DevTools::Viewer::Animator::Type::ClipLibrary;
         using ClipRig = DevTools::Viewer::Animator::Type::ClipRig;
         using PoseEdit = DevTools::Viewer::Animator::Type::PoseEdit;
+        using ActorModelStore = DevTools::Viewer::Animator::State::ActorModelStore;
         using ClipStore = DevTools::Viewer::Animator::State::ClipStore;
         using ClockStore = DevTools::Viewer::Animator::State::ClockStore;
         using PoseEditStore = DevTools::Viewer::Animator::State::PoseEditStore;
         using PropStore = DevTools::Viewer::Animator::State::PropStore;
 
     public:
-        ClipPlayerService(Log& log, const ClipStore& store, PoseEditStore& editStore, PropStore& propStore, ClockStore& clockStore) :
-            m_Log(log), m_Store(store), m_EditStore(editStore), m_PropStore(propStore), m_ClockStore(clockStore) {}
+        ClipPlayerService(Log& log, const ClipStore& store, PoseEditStore& editStore, PropStore& propStore, ClockStore& clockStore,
+            ActorModelStore& modelStore) :
+            m_Log(log), m_Store(store), m_EditStore(editStore), m_PropStore(propStore), m_ClockStore(clockStore), m_ModelStore(modelStore) {}
         ~ClipPlayerService() = default;
 
         ClipPlayerService(const ClipPlayerService&) = delete;
         auto operator=(const ClipPlayerService&) -> ClipPlayerService& = delete;
 
         // Moves the clip of an actor on and writes its pose into the nodes of its biped. The actor of PoseEditStore holds the pose that is edited instead.
+        // One that has no clip to play is left as it is. The model of both goes to ActorModelStore.
         // return: Why the actor stays as it was, with nothing written, or empty.
         auto Play(const ActorClipRequest& request, std::span<BoneMatrix> nodes) -> std::string;
 
@@ -54,6 +57,7 @@ export namespace DevTools::Viewer::Animator::System
         PoseEditStore& m_EditStore;
         PropStore& m_PropStore;
         ClockStore& m_ClockStore;
+        ActorModelStore& m_ModelStore;
 
         std::shared_ptr<const ClipLibrary> m_Library{ std::make_shared<const ClipLibrary>() };
         // The models joined to the skeleton, by definition, of the match with this number.

@@ -73,6 +73,7 @@ export namespace DevTools::Viewer
         using SelectionStore = DevTools::Viewer::Selection::State::SelectionStore;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
         using ClipStore = DevTools::Viewer::Animator::State::ClipStore;
+        using ActorModelStore = DevTools::Viewer::Animator::State::ActorModelStore;
         using ClockStore = DevTools::Viewer::Animator::State::ClockStore;
         using PoseEditStore = DevTools::Viewer::Animator::State::PoseEditStore;
         using PropStore = DevTools::Viewer::Animator::State::PropStore;
@@ -121,9 +122,9 @@ export namespace DevTools::Viewer
             m_CameraService(m_CameraStore, engine.m_GameCameraService),
             m_CollidableSceneService(environment.m_CollidableService, m_CollidableStore),
             m_WallCastService(raycaster, objectStore, environment.m_CollidableService, m_DirectorStore),
-            m_AnimatorService(service.m_Log, service.m_SettingsStore, m_AnimatorStore, m_PoseEditStore, m_PropStore, m_ClockStore, engine.m_GhostLookStore, engine.m_ActorFrameStore),
+            m_AnimatorService(service.m_Log, service.m_SettingsStore, m_AnimatorStore, m_PoseEditStore, m_PropStore, m_ClockStore, m_ActorModelStore, m_ClipStore, engine.m_GhostLookStore, engine.m_ActorFrameStore),
             m_ClipReaderService(service.m_Log, service.m_SettingsStore, m_AnimatorStore, m_ClipStore, m_PoseEditStore),
-            m_ClipPlayerService(service.m_Log, m_ClipStore, m_PoseEditStore, m_PropStore, m_ClockStore),
+            m_ClipPlayerService(service.m_Log, m_ClipStore, m_PoseEditStore, m_PropStore, m_ClockStore, m_ActorModelStore),
             m_StageCastService(raycaster, objectStore, environment.m_CollidableService, tagIndexStore, m_AnimatorStore),
             m_SelectionService(m_SelectionStore),
             m_ControlService(service.m_SettingsStore, m_CameraStore, m_SelectionStore, m_OptionsStore, m_DirectorStore),
@@ -301,6 +302,7 @@ export namespace DevTools::Viewer
         PoseEditStore m_PoseEditStore{};
         PropStore m_PropStore{};
         ClockStore m_ClockStore{};
+        ActorModelStore m_ActorModelStore{};
         TheaterStore m_TheaterStore{};
         TheaterWindowStore m_TheaterWindowStore{};
 

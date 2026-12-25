@@ -16,12 +16,14 @@ import std;
 namespace
 {
     using Engine::Render::DrawCapture::Type::ActorClipRequest;
+    using Engine::Render::DrawCapture::Type::ActorMotion;
     using Engine::Render::DrawCapture::Type::ActorPlacement;
     using Engine::Render::DrawCapture::Type::PropPlace;
     using Engine::Render::DrawCapture::Type::PropRequest;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Animation::Clip::Type::AnimationClip;
     using Animation::Player::Type::NodePose;
+    using DevTools::Viewer::Animator::Type::ActorModel;
     using DevTools::Viewer::Animator::Type::ActorPlayer;
     using DevTools::Viewer::Animator::Type::ClipLibrary;
     using DevTools::Viewer::Animator::Type::ClipRig;
@@ -53,7 +55,10 @@ namespace DevTools::Viewer::Animator::System
         // note: The actor that is edited holds its pose, and its clip waits.
         const ActorPlacement& actor{ request.Actor };
         const std::shared_ptr<const PoseEdit> edit{ m_EditStore.Share() };
-        const std::shared_ptr<const AnimationClip> clip{ FindClip(*m_Library, actor.Clip) };
+        const std::shared_ptr<const AnimationClip> clip{ actor.Motion == ActorMotion::Clip ? FindClip(*m_Library, actor.Clip) : nullptr };
+        m_ModelStore.Publish(ActorModel{ .Actor = actor.Id, .Body = rig.Body, .Clip = BindOnce(rig, clip), .Root = request.Root });
+        if (actor.Motion != ActorMotion::Clip) return {};
+
         if (edit && edit->Actor == actor.Id)
         {
             // note: Its time stops too, so the objects that go with it stay where they are, and a gesture asked meanwhile is not played after.
@@ -193,6 +198,7 @@ namespace DevTools::Viewer::Animator::System
         {
             m_Rigs.clear();
             m_Players.clear();
+            m_ModelStore.Clear();
         }
 
         std::shared_ptr<const ClipLibrary> library{ m_Store.Share() };

@@ -53,12 +53,14 @@ namespace
     using Animation::Clip::Type::BoneTrack;
     using DevTools::Viewer::Animator::State::AnimatorStore;
     using DevTools::Viewer::Animator::State::ClipStore;
+    using DevTools::Viewer::Animator::State::ActorModelStore;
     using DevTools::Viewer::Animator::State::ClockStore;
     using DevTools::Viewer::Animator::State::PoseEditStore;
     using DevTools::Viewer::Animator::State::PropStore;
     using DevTools::Viewer::Animator::System::ClipPlayerService;
     using DevTools::Viewer::Animator::Type::Actor;
     using DevTools::Viewer::Animator::Type::ActorHold;
+    using DevTools::Viewer::Animator::Type::ActorModel;
     using DevTools::Viewer::Animator::Type::ClipFile;
     using DevTools::Viewer::Animator::Type::ClipLibrary;
     using DevTools::Viewer::Animator::Type::ClipSection;
@@ -84,6 +86,7 @@ namespace
     using DevTools::Viewer::Animator::System::DegreesOf;
     using DevTools::Viewer::Animator::System::FormatScene;
     using DevTools::Viewer::Animator::System::GrabAt;
+    using DevTools::Viewer::Animator::System::NodesAt;
     using DevTools::Viewer::Animator::System::ParseScene;
     using DevTools::Viewer::Animator::System::PlaceAt;
     using DevTools::Viewer::Animator::System::PlaceProp;
@@ -130,7 +133,7 @@ namespace
     class Stage
     {
     public:
-        Stage() : m_Service(m_Log, m_Clips, m_Edits, m_Props, m_Clocks)
+        Stage() : m_Service(m_Log, m_Clips, m_Edits, m_Props, m_Clocks, m_Models)
         {
             m_Clips.Publish(ClipLibrary{ .Skeleton = std::make_shared<const SkeletonDefinition>(SpartanDefinition()),
                 .Files = { ClipFile{ .Name = "idle", .Clip = MakeArmClip("idle", true, 40.0) }, ClipFile{ .Name = "reach", .Clip = MakeArmClip("reach", false, 80.0) } } });
@@ -145,7 +148,7 @@ namespace
         {
             m_Props.Publish({ m_Prop });
             const ActorClipRequest request{ .Actor = m_Actor, .Blend = m_Blend, .Match = 1, .Frame = ++m_Frame, .Seconds = seconds, .Definition = 7, .Names = m_Ids,
-                .Parents = m_Rig.Parents, .Rest = m_Rig.Rest, .ResolveName = m_Resolve, .Root = PlaceAt(Vec3{ 3.0f, -2.0f, 1.0f }, Vec3{ 0.0f, 0.0f, 35.0f }) };
+                .Parents = m_Rig.Parents, .Rest = m_Rig.Rest, .ResolveName = m_Resolve, .Root = m_Root };
             m_Nodes = m_Rig.Rest;
             EXPECT_EQ(m_Service.Play(request, m_Nodes), "");
             return m_Service.Place(PropRequest{ .Prop = m_Prop.Id, .Actor = &request, .Nodes = m_Nodes, .Camera = Vec3{ 5.0f, 5.0f, 2.0f } });
@@ -179,6 +182,7 @@ namespace
         PoseEditStore m_Edits{};
         PropStore m_Props{};
         ClockStore m_Clocks{};
+        ActorModelStore m_Models{};
         ClipPlayerService m_Service;
         Rig m_Rig{ SmallRig() };
         std::vector<std::uint32_t> m_Ids{};
@@ -187,6 +191,7 @@ namespace
         ActorPlacement m_Actor{ .Id = 1, .Motion = ActorMotion::Clip, .Clip = "idle" };
         Prop m_Prop{ .Position = { 3.4f, -1.8f, 1.5f }, .Turn = { 10.0f, 20.0f, -60.0f } };
         std::vector<BoneMatrix> m_Nodes{};
+        BoneMatrix m_Root{ PlaceAt(Vec3{ 3.0f, -2.0f, 1.0f }, Vec3{ 0.0f, 0.0f, 35.0f }) };
         std::uint64_t m_Frame{ 0 };
     };
 
@@ -538,6 +543,58 @@ TEST(PropTests, AClipThatIsNotALoopStaysAtItsEnd)
     stage.m_Actor.Clip = "idle";
     stage.Step();
     EXPECT_NEAR(stage.m_Clocks.GetClock(1)->Seconds, 0.0, 0.03);
+}
+
+TEST(PropTests, ThePoseOfAnActorIsKnownAtAnySecond)
+{
+    Stage stage{};
+    EXPECT_EQ(stage.m_Models.Find(1), nullptr);
+    stage.Step();
+    const std::shared_ptr<const ActorModel> model{ stage.m_Models.Find(1) };
+    ASSERT_NE(model, nullptr);
+
+    // What is drawn at a second is what was said of it before, node by node and to the bit. The model is the same one all along.
+    for (const double second : { 0.3, 1.0, 1.7 })
+    {
+        const std::vector<BoneMatrix> said{ NodesAt(*model, second) };
+        stage.m_Clocks.PlayFrom(1, second);
+        stage.Step();
+        ASSERT_EQ(said.size(), stage.m_Nodes.size());
+        for (std::size_t node{ 0 }; node < said.size(); ++node)
+        {
+            EXPECT_EQ(said[node].Translation, stage.m_Nodes[node].Translation) << second << " " << node;
+            EXPECT_EQ(said[node].Rotation, stage.m_Nodes[node].Rotation) << second << " " << node;
+        }
+    }
+    EXPECT_EQ(stage.m_Models.Find(1), model);
+
+    // Another clip, the same one read again, and another place are another number. The model that is held does not change.
+    std::set<std::uint64_t> stamps{ model->Stamp };
+    stage.m_Actor.Clip = "reach";
+    stage.Step();
+    EXPECT_TRUE(stamps.insert(stage.m_Models.Find(1)->Stamp).second);
+    ClipLibrary library{ *stage.m_Clips.Share() };
+    for (ClipFile& file : library.Files) file.Clip = std::make_shared<const AnimationClip>(*file.Clip);
+    stage.m_Clips.Publish(library);
+    stage.Step();
+    EXPECT_TRUE(stamps.insert(stage.m_Models.Find(1)->Stamp).second);
+    stage.m_Root.Translation[0] += 1.0f;
+    stage.Step();
+    EXPECT_TRUE(stamps.insert(stage.m_Models.Find(1)->Stamp).second);
+    EXPECT_EQ(model->Clip.Clip->Name, "idle");
+
+    // One that is moved by a pose has its model too, at rest, and its nodes are not touched.
+    stage.m_Actor.Motion = ActorMotion::Pose;
+    stage.Step();
+    EXPECT_TRUE(stamps.insert(stage.m_Models.Find(1)->Stamp).second);
+    EXPECT_EQ(stage.m_Models.Find(1)->Clip.Clip, nullptr);
+    EXPECT_EQ(stage.NodeAt("b_r_hand").Translation, stage.m_Rig.Rest[static_cast<std::size_t>(FindNode(stage.m_Rig, "b_r_hand"))].Translation);
+    const std::vector<BoneMatrix> rest{ NodesAt(*stage.m_Models.Find(1), 5.0) };
+    const std::vector<BoneMatrix> expected{ PlaceNodes(stage.m_Rig.Rest, stage.m_Root) };
+    for (std::size_t node{ 0 }; node < rest.size(); ++node) EXPECT_LT(Off(rest[node], expected[node]), k_Same) << node;
+
+    stage.m_Models.Keep(std::array{ 2u });
+    EXPECT_EQ(stage.m_Models.Find(1), nullptr);
 }
 
 TEST(PropTests, AnObjectIsPlacedWhileAPoseIsEdited)

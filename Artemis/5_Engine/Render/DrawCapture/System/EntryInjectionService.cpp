@@ -2730,12 +2730,11 @@ namespace Engine::Render::DrawCapture::System
             const auto now{ std::chrono::steady_clock::now() };
             if (!m_PoseClockStart) m_PoseClockStart = now;
 
-            const bool isPosing{ hasProps || (isActors && NeedsPosing(m_PlacedActors, isLoggingSkeleton)) };
-            if (!isPosing) m_PoseNote.clear();
+            if (!isActors) m_PoseNote.clear();
             const double step{ m_LastClipTime ? std::chrono::duration<double>(now - *m_LastClipTime).count() : 0.0 };
             m_LastClipTime = now;
             ++m_ClipFrame;
-            m_GhostFrame = isPosing ? this->PoseActors(std::chrono::duration<double>(now - *m_PoseClockStart).count(), step, isLoggingSkeleton) : m_SourceGhostFrame;
+            m_GhostFrame = isActors ? this->PoseActors(std::chrono::duration<double>(now - *m_PoseClockStart).count(), step, isLoggingSkeleton) : m_SourceGhostFrame;
             m_PosedFrame = m_Frame;
             isNewFrame = isNewFrame || isNewPoseFrame;
         }
@@ -2940,6 +2939,8 @@ namespace Engine::Render::DrawCapture::System
                 continue;
             }
 
+            // note: It moves nothing here, and only takes note of the actor. A problem of the clips does not matter to a pose.
+            if (m_PlayClip) m_PlayClip(request, biped->Nodes);
             if (options.Kind == PoseKind::None) continue;
             if (!model.Rig->IsValid)
             {

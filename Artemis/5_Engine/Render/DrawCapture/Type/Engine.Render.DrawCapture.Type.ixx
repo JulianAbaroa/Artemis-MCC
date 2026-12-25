@@ -1432,7 +1432,8 @@ export namespace Engine::Render::DrawCapture::Type
         Blam::Layout::Object::Type::BoneMatrix::BoneMatrix Root{};
     };
 
-    // Writes the pose of an actor into the nodes of its biped. It gives why it could not, with nothing written, or an empty text.
+    // Writes the pose of an actor into the nodes of its biped. It gives why it could not, with nothing written, or an empty text. An actor that is not moved by a clip
+    // is given too, and nothing is written for it.
     using PlayClipFunction = std::function<std::string(const ActorClipRequest& request, std::span<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> nodes)>;
 
     // AN.3e: what the engine path gives to whoever knows where a prop is: the actor it follows as it was posed in this frame, with its nodes (null when it follows none or

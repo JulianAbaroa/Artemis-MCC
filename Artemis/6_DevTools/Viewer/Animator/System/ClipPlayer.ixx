@@ -19,6 +19,19 @@ export namespace DevTools::Viewer::Animator::System
     auto MakeClipRig(const Animation::Skeleton::Type::SkeletonDefinition& definition, std::span<const std::string> names, std::span<const std::int16_t> parents,
         std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> rest) -> Animator::Type::ClipRig;
 
+    // return: A clip joined to a model, once per clip and model. Nothing for a null clip.
+    auto BindOnce(Animator::Type::ClipRig& rig, const std::shared_ptr<const Animation::Clip::Type::AnimationClip>& clip) -> Animator::Type::BoundClip;
+
+    // return: The pose of a clip some seconds after its start, or the rest without one. The only one that reads a clip: what is drawn, the objects and the cameras
+    // all ask here, so they always agree.
+    auto PoseOfClip(const Animation::Skeleton::Type::Rig& body, const Animator::Type::BoundClip& clip, double seconds) -> Animation::Player::Type::NodePose;
+
+    // AN.5b: the nodes of an actor in the world at a second of its clip, in the order of Body->Names. It is what is drawn there while no gesture runs and its pose is
+    // not edited. An actor that is moved by a pose and not by a clip is given at rest.
+    // note: Pure, so it can be called from any thread with a model of ActorModelStore. The second goes as in the clip: a loop starts again and what is not one stays at
+    // its end.
+    auto NodesAt(const Animator::Type::ActorModel& model, double seconds) -> std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix>;
+
     // return: The player of an actor, a new one when there is none or it was not moved in the frame before. A new one takes the last request of a gesture as already
     // seen, so an actor that comes back to the stage does not repeat its last gesture.
     // param frame: The number of this frame, one more than the one before.

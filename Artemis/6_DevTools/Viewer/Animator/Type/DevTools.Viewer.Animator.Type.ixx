@@ -200,10 +200,22 @@ export namespace DevTools::Viewer::Animator::Type
         std::vector<ClipFile> Files{};
     };
 
+    // A clip and the nodes of its tracks in a model. Both are null without a clip.
     struct BoundClip
     {
         std::shared_ptr<const Animation::Clip::Type::AnimationClip> Clip{};
-        Animation::Player::Type::ClipBinding Binding{};
+        std::shared_ptr<const Animation::Player::Type::ClipBinding> Binding{};
+    };
+
+    // All that says where the body of an actor is at any second of its clip (AN.5b), with no gesture: its model (never null and valid), its clip and where it stands.
+    // Stamp is another number whenever one of them changes, also between two actors, so what was worked out with it is good while the number is the same.
+    struct ActorModel
+    {
+        std::uint32_t Actor{ 0 };
+        std::uint64_t Stamp{ 0 };
+        std::shared_ptr<const Animation::Skeleton::Type::Rig> Body{};
+        BoundClip Clip{};
+        Blam::Layout::Object::Type::BoneMatrix::BoneMatrix Root{};
     };
 
     // A render model joined to the skeleton (Body, never null), with the mask from the waist up and the clips already bound to it.

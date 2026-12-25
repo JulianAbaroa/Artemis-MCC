@@ -81,14 +81,17 @@ namespace DevTools::Viewer::Animator::System
         }
         const Scene scene{ m_Store.IsOnStage() ? m_Store.CopyScene() : Scene{} };
 
+        // note: An actor that does not move is only looked at when it is published, and its model waits for the skeleton of the clips.
+        const std::uint64_t clips{ m_ClipStore.Share()->Version };
         std::vector<std::uint32_t> looks{};
         for (const Actor& actor : scene.Actors) looks.push_back(m_LookStore.FindId(actor.Look));
-        if (revision == m_PublishedRevision && definitions == m_PublishedDefinitions && looks == m_PublishedLooks && edited == m_PublishedEdit) return;
+        if (revision == m_PublishedRevision && definitions == m_PublishedDefinitions && looks == m_PublishedLooks && edited == m_PublishedEdit && clips == m_PublishedClips) return;
 
         // note: Also off the stage, where the time of an actor waits for it.
         std::vector<std::uint32_t> kept{};
         for (const Actor& actor : m_Store.CopyScene().Actors) kept.push_back(actor.Id);
         m_ClockStore.Keep(kept);
+        m_ModelStore.Keep(kept);
 
         ActorFrame frame{ .Definitions = definitions, .Blend = m_Store.GetBlend() };
         for (std::size_t index{ 0 }; index < scene.Actors.size(); ++index)
@@ -117,6 +120,7 @@ namespace DevTools::Viewer::Animator::System
         m_PublishedDefinitions = std::move(definitions);
         m_PublishedLooks = std::move(looks);
         m_PublishedEdit = edited;
+        m_PublishedClips = clips;
     }
 
     auto AnimatorService::SaveScene(const std::string& name) -> std::string

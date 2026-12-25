@@ -39,6 +39,7 @@ namespace
     using Animation::Clip::Type::BoneTrack;
     using Animation::Player::Type::NodePose;
     using DevTools::Viewer::Animator::State::ClipStore;
+    using DevTools::Viewer::Animator::State::ActorModelStore;
     using DevTools::Viewer::Animator::State::ClockStore;
     using DevTools::Viewer::Animator::State::PoseEditStore;
     using DevTools::Viewer::Animator::State::PropStore;
@@ -83,7 +84,8 @@ TEST(AnimatorPoseEditTests, TheActorThatIsEditedHoldsItsPose)
     PoseEditStore edits{};
     PropStore props{};
     ClockStore clocks{};
-    ClipPlayerService service{ log, store, edits, props, clocks };
+    ActorModelStore models{};
+    ClipPlayerService service{ log, store, edits, props, clocks, models };
 
     const Rig small{ SmallRig() };
     std::vector<std::uint32_t> ids(small.Names.size());
