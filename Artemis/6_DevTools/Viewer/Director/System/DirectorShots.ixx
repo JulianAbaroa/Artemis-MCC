@@ -34,7 +34,7 @@ export namespace DevTools::Viewer::Director::System
 
     // return: Whether the shot can be played: a valid end, finite numbers, for an orbit a radius that is not negative and for a follow shot a distance and a
     // lag that are not negative, a known second target and a ghost choice that can be used (only a follow shot has one). Only a fixed shot
-    // has a path or points, never both, and every kind but pov a field of view.
+    // has a path or points, never both, and every kind but pov a field of view and a sway.
     auto IsShotValid(const Director::Type::Shot& shot) -> bool;
 
     // return: Whether the mark can be used by a shot of the kind: a start that is not negative, a speed the theater has (0 only with the real clock) and the real

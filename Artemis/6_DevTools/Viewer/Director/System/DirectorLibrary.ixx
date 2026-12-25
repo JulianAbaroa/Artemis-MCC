@@ -24,11 +24,12 @@ export namespace DevTools::Viewer::Director::System
     //   fov|<id>|<vertical degrees of the picture>
     //   path|<id>|<file>|<actor|->|<from second>
     //   key|<id>|<second>|<x> <y> <z>|<yaw> <pitch>|<fov|->|<ease|flow>
+    //   float|<id>|<world units> <degrees> <seconds of a sway>|<seed>
     //   sequence|<name>|<id> <id> ...
     //   active|<name>
     // The end is "s <seconds>", "r <rounds>" or "hold". A shot without a unique id above zero is invalid.
     // The ghost line is the mark of a shot (TV4 D4a), only written for the shots that have one. It may come before its shot.
-    // The lines fov, path and key (one per point, in any order) are what a shot has apart from its kind (CAM). An Artemis that does not know them keeps the shot without them.
+    // The lines fov, path, float and key (one per point, in any order) are what a shot has apart from its kind (CAM). An Artemis that does not know them keeps the shot without them.
     auto ParseDirectorFile(std::string_view text) -> Director::Type::ParsedDirector;
 
     // return: The text of the file in the current format, with the version line first and a comment header. ParseDirectorFile reads it back.

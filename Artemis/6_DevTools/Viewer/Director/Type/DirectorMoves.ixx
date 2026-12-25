@@ -39,6 +39,15 @@ export namespace DevTools::Viewer::Director::Type
     inline constexpr double k_PathWaitSeconds{ 5.0 };
     inline constexpr std::chrono::milliseconds k_PathReadPause{ 500 };
 
+    // How far a shot may sway and how fast, and what it gets when it is turned on.
+    inline constexpr float k_MaxFloatDistance{ 0.2f };
+    inline constexpr float k_MaxFloatDegrees{ 5.0f };
+    inline constexpr float k_MinFloatSeconds{ 1.0f };
+    inline constexpr float k_MaxFloatSeconds{ 60.0f };
+    inline constexpr float k_DefaultFloatDistance{ 0.01f };
+    inline constexpr float k_DefaultFloatDegrees{ 0.25f };
+    inline constexpr float k_DefaultFloatSeconds{ 6.0f };
+
     // Where the camera is and how it looks. Yaw and pitch are in radians, as CameraService has them.
     struct CameraPose
     {
@@ -84,6 +93,17 @@ export namespace DevTools::Viewer::Director::Type
     {
         std::uint32_t ShotId{ 0 };
         std::optional<std::size_t> Index{};
+    };
+
+    // A slow sway on top of what the shot does (CAM.3), as a camera in the hands of someone. The same in every take, for it only depends on the second and the seed.
+    struct ShotFloat
+    {
+        // The farthest it goes from its place, in world units on each axis, and from where it looks, in degrees of yaw and of pitch.
+        float Distance{ k_DefaultFloatDistance };
+        float Degrees{ k_DefaultFloatDegrees };
+        // How long the slowest sway takes to go and come back.
+        float Seconds{ k_DefaultFloatSeconds };
+        std::uint32_t Seed{ 1 };
     };
 
     // What the numbers of a path are relative to: the world, or the place of an actor and where it faces.

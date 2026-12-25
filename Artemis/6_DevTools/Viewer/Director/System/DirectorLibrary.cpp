@@ -37,6 +37,7 @@ namespace
     using DevTools::Viewer::Director::Type::ShotEndKind;
     using DevTools::Viewer::Director::Type::ShotIdList;
     using DevTools::Viewer::Director::Type::ShotIndexList;
+    using DevTools::Viewer::Director::Type::ShotFloat;
     using DevTools::Viewer::Director::Type::ShotKey;
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotList;
@@ -67,6 +68,7 @@ namespace
         "#   fov|<id>|<vertical degrees of the picture>\n"
         "#   path|<id>|<file of the folder Paths, without .json>|<actor or - for the one of the file>|<from second>\n"
         "#   key|<id>|<second>|<x> <y> <z>|<yaw> <pitch>|<fov or - for the one before>|<ease|flow>\n"
+        "#   float|<id>|<world units> <degrees> <seconds of a sway>|<seed>\n"
         "#   sequence|<name>|<id> <id> ...\n"
         "#   active|<name>\n" };
 
@@ -474,7 +476,7 @@ namespace
     // return: Whether the line is one of what a shot has apart from its kind (AddToShot).
     auto IsMoveLine(std::string_view kind) -> bool
     {
-        return kind == "fov" || kind == "path" || kind == "key";
+        return kind == "fov" || kind == "path" || kind == "key" || kind == "float";
     }
 
     // return: The point of a line, or nothing when it is not one.
@@ -522,6 +524,15 @@ namespace
             shot.Path = ShotPath{ .File = SanitizeName(fields[2]), .Actor = actor == k_NoName ? std::string{} : actor, .FromSeconds = *from };
             return true;
         }
+        if (kind == "float")
+        {
+            std::array<float, 3> sway{};
+            const std::optional<std::uint32_t> seed{ fields.size() == 4 ? ParseUnsigned(fields[3]) : std::nullopt };
+            if (!seed || shot.Float || !ParseNumbers(fields[2], sway)) return false;
+
+            shot.Float = ShotFloat{ .Distance = sway[0], .Degrees = sway[1], .Seconds = sway[2], .Seed = *seed };
+            return true;
+        }
         if (kind == "key")
         {
             const std::optional<ShotKey> key{ ParseKey(fields) };
@@ -544,6 +555,7 @@ namespace
             const std::string actor{ SanitizeName(shot.Path->Actor) };
             text += std::format("path|{}|{}|{}|{}\n", shot.Id, SanitizeName(shot.Path->File), actor.empty() ? k_NoName : actor, shot.Path->FromSeconds);
         }
+        if (shot.Float) text += std::format("float|{}|{} {} {}|{}\n", shot.Id, shot.Float->Distance, shot.Float->Degrees, shot.Float->Seconds, shot.Float->Seed);
         for (const ShotKey& key : shot.Keys)
         {
             // note: Rounded like the pose of the shot, so a save after another never moves an angle by its way to radians and back.

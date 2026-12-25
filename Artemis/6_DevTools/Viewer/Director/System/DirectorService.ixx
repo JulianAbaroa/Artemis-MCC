@@ -33,6 +33,7 @@ export namespace DevTools::Viewer::Director::System
     // With runs loaded a Follow shot follows a ghost and never a bot of the match (TV4 D2): the one its GhostChoice takes when it starts, the same one in a retake. It
     // is seen through its track, which the director asks the TrackStore for, with the ones of the next shots. A cue waits for it. A POV shot is skipped then, because
     // the bot of the match is hidden behind the ghosts.
+    // A shot with a sway (CAM.3) has it on top of its pose, by the seconds of the shot.
     // A Fixed shot with points (CAM.2) goes from its pose through them by the seconds of the shot, and stays at the last one.
     // A Fixed shot with a path (CAM.1) goes along the file by the seconds of the shot. It waits at its start until the reader has the file, and without a file or
     // its actor the camera stays where it was.

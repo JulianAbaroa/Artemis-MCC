@@ -37,6 +37,7 @@ namespace
     using DevTools::Viewer::Director::Type::Shot;
     using DevTools::Viewer::Director::Type::ShotEnd;
     using DevTools::Viewer::Director::Type::ShotEndKind;
+    using DevTools::Viewer::Director::Type::ShotFloat;
     using DevTools::Viewer::Director::Type::ShotKey;
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotPath;
@@ -888,4 +889,88 @@ TEST(DirectorPathTests, AShotWithPointsPlaysTheSameInEveryTake)
 
     rig.Store.RequestRetake(1);
     EXPECT_EQ(rig.Frame(6.0).Eye.X, 0.0f);
+}
+
+// --- The sway (CAM.3) ---
+
+TEST(DirectorPathTests, TheSwayStaysInItsSizeIsSmoothAndIsTheSameForASeed)
+{
+    const CameraPose still{ .Eye = Vec3{ 10.0f, 20.0f, 30.0f }, .Yaw = 1.0f, .Pitch = 0.2f, .FovDegrees = 50.0f };
+    const ShotFloat sway{ .Distance = 0.1f, .Degrees = 2.0f, .Seconds = 6.0f, .Seed = 7 };
+    const float turn{ 2.0f * k_RadiansPerDegree };
+
+    float reach{ 0.0f };
+    CameraPose before{ AddFloat(still, sway, 0.0) };
+    for (int index{ 1 }; index < 12000; ++index)
+    {
+        const double seconds{ index / 60.0 };
+        const CameraPose pose{ AddFloat(still, sway, seconds) };
+        ASSERT_LE(std::abs(pose.Eye.X - 10.0f), 0.1001f);
+        ASSERT_LE(std::abs(pose.Eye.Y - 20.0f), 0.1001f);
+        ASSERT_LE(std::abs(pose.Eye.Z - 30.0f), 0.1001f);
+        ASSERT_LE(std::abs(pose.Yaw - 1.0f), turn * 1.001f);
+        ASSERT_LE(std::abs(pose.Pitch - 0.2f), turn * 1.001f);
+        ASSERT_EQ(pose.FovDegrees, 50.0f);
+
+        // In a frame of 60 it moves less than a fiftieth of its size.
+        ASSERT_LE(std::abs(pose.Eye.X - before.Eye.X), 0.1f * 2.0f * 3.15f / 6.0f / 60.0f * 1.6f);
+        ASSERT_EQ(AddFloat(still, sway, seconds).Eye.X, pose.Eye.X);
+        reach = (std::max)(reach, std::abs(pose.Eye.X - 10.0f));
+        before = pose;
+    }
+    EXPECT_GT(reach, 0.07f);
+
+    ShotFloat other{ sway };
+    other.Seed = 8;
+    EXPECT_NE(AddFloat(still, other, 1.0).Eye.X, AddFloat(still, sway, 1.0).Eye.X);
+
+    // It never looks past straight down.
+    const CameraPose down{ .Pitch = -90.0f * k_RadiansPerDegree };
+    for (int index{ 0 }; index < 600; ++index) EXPECT_GE(AddFloat(down, sway, index / 10.0).Pitch, -90.001f * k_RadiansPerDegree);
+}
+
+TEST(DirectorPathTests, TheLineOfASwayGoesAroundAndABadOneIsLeftOut)
+{
+    const std::string base{ "version 2\nshot|1|orbit|A|on|s 3|1 2 3|1 1 0 6\nshot|2|pov|B|on|s 3\n" };
+    const ParsedDirector parsed{ ParseDirectorFile(base + "float|1|0.015 0.3 5.5|42\n") };
+    EXPECT_EQ(parsed.Skipped, 0u);
+    ASSERT_TRUE(parsed.File.Shots[0].Float.has_value());
+    EXPECT_EQ(parsed.File.Shots[0].Float->Distance, 0.015f);
+    EXPECT_EQ(parsed.File.Shots[0].Float->Seed, 42u);
+    const std::string text{ FormatDirectorFile(parsed.File) };
+    EXPECT_TRUE(text.contains("float|1|0.015 0.3 5.5|42\n"));
+    EXPECT_EQ(FormatDirectorFile(ParseDirectorFile(text).File), text);
+
+    for (const std::string_view bad : { "float|1|0.3 0.3 5|1", "float|1|0.1 6 5|1", "float|1|0.1 1 0|1", "float|1|-0.1 1 5|1", "float|1|0.1 1|1", "float|1|0.1 1 5", "float|1|0.1 1 5|x",
+             "float|2|0.1 1 5|1" })
+    {
+        const ParsedDirector broken{ ParseDirectorFile(base + std::string{ bad } + "\n") };
+        EXPECT_EQ(broken.Skipped, 1u) << bad;
+        ASSERT_EQ(broken.File.Shots.size(), 2u) << bad;
+        EXPECT_TRUE(!broken.File.Shots[0].Float && !broken.File.Shots[1].Float) << bad;
+    }
+}
+
+TEST(DirectorPathTests, AShotSwaysOverWhatItDoesAndTheSameInEveryTake)
+{
+    PathRig rig{};
+    rig.Publish("line", LinePath(PathSpace::World, 20.0));
+    Shot shot{ PathShot(1, "line", 10.0f) };
+    shot.Float = ShotFloat{ .Distance = 0.1f, .Degrees = 1.0f };
+    rig.Give({ shot });
+    rig.Store.RequestTogglePlay();
+    rig.Frame(0.0);
+    const DirectorFrame frame{ rig.Frame(3.0) };
+    const CameraPose expected{ AddFloat(SamplePath(LinePath(PathSpace::World, 20.0), 3.0), *shot.Float, 3.0) };
+    EXPECT_NEAR(frame.Eye.X, expected.Eye.X, 1e-4f);
+    EXPECT_NEAR(frame.Eye.Y, expected.Eye.Y, 1e-4f);
+    EXPECT_NEAR(frame.Yaw, expected.Yaw, 1e-5f);
+    EXPECT_NE(frame.Eye.Y, 0.0f);
+
+    // Without it nothing moves.
+    rig.Store.Edit([](DirectorFile& file) {
+        file.Shots[0].Float.reset();
+        return true;
+    });
+    EXPECT_EQ(rig.Frame(3.0).Eye.Y, 0.0f);
 }

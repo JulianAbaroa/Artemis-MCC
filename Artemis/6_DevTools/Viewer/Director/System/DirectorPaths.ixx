@@ -24,6 +24,11 @@ export namespace DevTools::Viewer::Director::System
     // return: Whether the shot changed.
     auto PutKey(Director::Type::Shot& shot, std::optional<std::size_t> index, const Director::Type::CameraPose& pose) -> bool;
 
+    auto IsFloatValid(const Director::Type::ShotFloat& sway) -> bool;
+
+    // return: The pose with the sway of the second. It never leaves the distance and the degrees of the sway, and the field of view does not change.
+    auto AddFloat(const Director::Type::CameraPose& pose, const Director::Type::ShotFloat& sway, double seconds) -> Director::Type::CameraPose;
+
     // Reads the text of a path: {"version": 1, "fps": 30, "space": "world" | "actor", "actor": "name", "samples": [[x, y, z, yaw, pitch(, fov)], ...]}, in world
     // units and degrees, with the vertical field of view of the picture. Every sample has the same numbers.
     // return: The path, or the problem. Never half a path.

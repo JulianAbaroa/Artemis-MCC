@@ -179,6 +179,7 @@ namespace DevTools::Viewer::Director::System
         if (!IsShotEndValid(shot.End) || !IsGhostChoiceValid(shot.Kind, shot.Ghost)) return false;
         if (shot.Path && (shot.Kind != ShotKind::Fixed || !IsPathValid(*shot.Path))) return false;
         if (!shot.Keys.empty() && (shot.Kind != ShotKind::Fixed || shot.Path || !AreKeysValid(shot.Keys))) return false;
+        if (shot.Float && (shot.Kind == ShotKind::Pov || !IsFloatValid(*shot.Float))) return false;
         if (shot.FovDegrees && (shot.Kind == ShotKind::Pov || !(*shot.FovDegrees >= k_MinFovDegrees && *shot.FovDegrees <= k_MaxFovDegrees))) return false;
 
         switch (shot.Kind)

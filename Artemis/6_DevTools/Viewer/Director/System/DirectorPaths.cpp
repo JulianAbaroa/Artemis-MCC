@@ -20,6 +20,7 @@ namespace
     using DevTools::Viewer::Director::Type::PathReading;
     using DevTools::Viewer::Director::Type::PathSpace;
     using DevTools::Viewer::Director::Type::Shot;
+    using DevTools::Viewer::Director::Type::ShotFloat;
     using DevTools::Viewer::Director::Type::ShotKey;
     using DevTools::Viewer::Director::Type::ShotPath;
     using DevTools::Viewer::Director::Type::ShotKind;
@@ -28,6 +29,9 @@ namespace
     using Common::Json::System::FindItem;
     using Common::Json::System::ReadJson;
     using Common::Math::Type::k_RadiansPerDegree;
+    using DevTools::Viewer::Director::Type::k_MaxFloatDegrees;
+    using DevTools::Viewer::Director::Type::k_MaxFloatDistance;
+    using DevTools::Viewer::Director::Type::k_MaxFloatSeconds;
     using DevTools::Viewer::Director::Type::k_MaxFovDegrees;
     using DevTools::Viewer::Director::Type::k_MaxKeySeconds;
     using DevTools::Viewer::Director::Type::k_MaxPathDistance;
@@ -35,6 +39,7 @@ namespace
     using DevTools::Viewer::Director::Type::k_MaxPathName;
     using DevTools::Viewer::Director::Type::k_MaxPathSamples;
     using DevTools::Viewer::Director::Type::k_MaxShotKeys;
+    using DevTools::Viewer::Director::Type::k_MinFloatSeconds;
     using DevTools::Viewer::Director::Type::k_MinFovDegrees;
     using DevTools::Viewer::Director::Type::k_MinKeyGapSeconds;
     using DevTools::Viewer::Director::Type::k_MinPathFps;
@@ -100,6 +105,36 @@ namespace
         if (index + 1 == points.size()) return slope(index - 1);
 
         return EvenSpeed(slope(index - 1), seconds(index - 1), slope(index), seconds(index));
+    }
+
+    // The sines of a sway: how fast each one is against the slowest and how much of the whole it has. No ratio is a fraction, so it does not repeat in a take.
+    struct Sine
+    {
+        double Rate{ 0.0 };
+        double Share{ 0.0 };
+    };
+    constexpr std::array<Sine, 3> k_Sines{ Sine{ 1.0, 0.55 }, Sine{ 1.618, 0.3 }, Sine{ 2.732, 0.15 } };
+
+    // return: A number from 0 to 1 that only depends on the seed and the index (the mixer of SplitMix64).
+    auto PhaseOf(std::uint32_t seed, std::uint32_t index) -> double
+    {
+        std::uint64_t value{ ((static_cast<std::uint64_t>(seed) << 32) | index) + 0x9E3779B97F4A7C15ull };
+        value = (value ^ (value >> 30)) * 0xBF58476D1CE4E5B9ull;
+        value = (value ^ (value >> 27)) * 0x94D049BB133111EBull;
+        value ^= value >> 31;
+        return static_cast<double>(value >> 11) / static_cast<double>(1ull << 53);
+    }
+
+    // return: The sway of an axis at the second, from -1 to 1.
+    auto SwayAt(const ShotFloat& sway, std::uint32_t axis, double seconds) -> float
+    {
+        double value{ 0.0 };
+        for (std::size_t index{ 0 }; index < k_Sines.size(); ++index)
+        {
+            const double phase{ PhaseOf(sway.Seed, axis * static_cast<std::uint32_t>(k_Sines.size()) + static_cast<std::uint32_t>(index)) };
+            value += k_Sines[index].Share * std::sin(2.0 * std::numbers::pi * (seconds * k_Sines[index].Rate / static_cast<double>(sway.Seconds) + phase));
+        }
+        return static_cast<float>(value);
     }
 
     auto IsKeyValid(const ShotKey& key) -> bool
@@ -233,6 +268,26 @@ namespace DevTools::Viewer::Director::System
 
         shot.Keys = std::move(keys);
         return true;
+    }
+
+    auto IsFloatValid(const ShotFloat& sway) -> bool
+    {
+        return sway.Distance >= 0.0f && sway.Distance <= k_MaxFloatDistance && sway.Degrees >= 0.0f && sway.Degrees <= k_MaxFloatDegrees &&
+            sway.Seconds >= k_MinFloatSeconds && sway.Seconds <= k_MaxFloatSeconds;
+    }
+
+    auto AddFloat(const CameraPose& pose, const ShotFloat& sway, double seconds) -> CameraPose
+    {
+        constexpr float k_Straight{ k_MaxPitchDegrees * k_RadiansPerDegree };
+        const float turn{ sway.Degrees * k_RadiansPerDegree };
+
+        CameraPose moved{ pose };
+        moved.Eye.X += sway.Distance * SwayAt(sway, 0, seconds);
+        moved.Eye.Y += sway.Distance * SwayAt(sway, 1, seconds);
+        moved.Eye.Z += sway.Distance * SwayAt(sway, 2, seconds);
+        moved.Yaw += turn * SwayAt(sway, 3, seconds);
+        moved.Pitch = std::clamp(pose.Pitch + turn * SwayAt(sway, 4, seconds), -k_Straight, k_Straight);
+        return moved;
     }
 
     auto IsPathValid(const ShotPath& path) -> bool

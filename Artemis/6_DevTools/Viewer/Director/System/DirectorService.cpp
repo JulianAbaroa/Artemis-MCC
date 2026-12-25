@@ -1191,6 +1191,15 @@ namespace DevTools::Viewer::Director::System
             frame.PovPlayer = m_PovHandle;
         }
 
+        // note: The sway is last, over whatever the shot does. What a Follow shot chases with does not have it.
+        if (shot->Float && shot->Kind != ShotKind::Pov)
+        {
+            const CameraPose swayed{ AddFloat(CameraPose{ .Eye = frame.Eye, .Yaw = frame.Yaw, .Pitch = frame.Pitch }, *shot->Float, elapsed) };
+            frame.Eye = swayed.Eye;
+            frame.Yaw = swayed.Yaw;
+            frame.Pitch = swayed.Pitch;
+        }
+
         // note: A POV shot has no pose, only who the game shows.
         m_KeptFrame = DirectorFrame{ .IsPlaying = true, .IsKept = shot->Kind != ShotKind::Pov, .Eye = frame.Eye, .Yaw = frame.Yaw, .Pitch = frame.Pitch,
             .FovDegrees = frame.FovDegrees, .PovPlayer = frame.PovPlayer };

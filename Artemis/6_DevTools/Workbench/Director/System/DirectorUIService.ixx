@@ -115,6 +115,9 @@ export namespace DevTools::Workbench::Director::System
         // Draws the points a Fixed shot goes through (CAM.2): their second, how the camera is there and their field of view, and the button that adds one.
         auto DrawKeys(const Shot& shot) -> void;
 
+        // Draws the sway of a shot (CAM.3): on or off, how far, how slow and which one.
+        auto DrawFloat(const Shot& shot) -> void;
+
         // Draws the fields of a Follow shot after its end: the preset and the frame, and folded the azimuth, elevation, distance, side, look ahead, spin and lag.
         auto DrawFollowFields(std::uint32_t id, const Shot& shot) -> void;
     };

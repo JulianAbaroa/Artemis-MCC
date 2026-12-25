@@ -348,6 +348,9 @@ export namespace DevTools::Viewer::Director::Type
 
         // Fixed without a path: the points the camera goes to from the pose of the shot (CAM.2), by their second.
         std::vector<ShotKey> Keys{};
+
+        // Every kind but Pov: the sway on top of it, none for a camera that is still.
+        std::optional<ShotFloat> Float{};
     };
 
     // The shots of one map, in library order.

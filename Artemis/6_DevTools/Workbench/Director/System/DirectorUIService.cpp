@@ -41,6 +41,7 @@ namespace
     using DevTools::Viewer::Director::Type::Shot;
     using DevTools::Viewer::Director::Type::ShotEnd;
     using DevTools::Viewer::Director::Type::ShotEndKind;
+    using DevTools::Viewer::Director::Type::ShotFloat;
     using DevTools::Viewer::Director::Type::ShotKey;
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotMark;
@@ -99,9 +100,13 @@ namespace
     using DevTools::Viewer::Director::Type::k_DefaultShotSeconds;
     using DevTools::Viewer::Director::Type::k_FollowMaxElevation;
     using DevTools::Viewer::Director::Type::k_FollowPresets;
+    using DevTools::Viewer::Director::Type::k_MaxFloatDegrees;
+    using DevTools::Viewer::Director::Type::k_MaxFloatDistance;
+    using DevTools::Viewer::Director::Type::k_MaxFloatSeconds;
     using DevTools::Viewer::Director::Type::k_MaxFovDegrees;
     using DevTools::Viewer::Director::Type::k_MaxKeySeconds;
     using DevTools::Viewer::Director::Type::k_MaxShotKeys;
+    using DevTools::Viewer::Director::Type::k_MinFloatSeconds;
     using DevTools::Viewer::Director::Type::k_MinFovDegrees;
     using DevTools::Viewer::Director::Type::k_MinKeyGapSeconds;
 
@@ -678,7 +683,42 @@ namespace DevTools::Workbench::Director::System
             }
         }
 
+        this->DrawFloat(shot);
         ImGui::TreePop();
+    }
+
+    auto DirectorUIService::DrawFloat(const Shot& shot) -> void
+    {
+        const std::uint32_t id{ shot.Id };
+        bool isOn{ shot.Float.has_value() };
+        if (ImGui::Checkbox("Float", &isOn)) EditShot(m_DirectorStore, id, [isOn](Shot& edited) { edited.Float = isOn ? std::optional<ShotFloat>{ ShotFloat{} } : std::nullopt; });
+        StatusGuiService::ShowTooltip("A slow sway on top of the camera, as if someone held it. The same in every take.");
+        if (!shot.Float) return;
+
+        const auto change{ [this, id](const std::function<void(ShotFloat&)>& edit)
+        {
+            EditShot(m_DirectorStore, id, [&edit](Shot& edited) {
+                if (edited.Float) edit(*edited.Float);
+            });
+        } };
+        const auto drag{ [](const char* label, float& value, float speed, float low, float high, const char* format)
+        {
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+            return ImGui::DragFloat(label, &value, speed, low, high, format, ImGuiSliderFlags_AlwaysClamp);
+        } };
+
+        ShotFloat sway{ *shot.Float };
+        if (drag("##distance", sway.Distance, 0.001f, 0.0f, k_MaxFloatDistance, "%.3f wu")) change([&sway](ShotFloat& edited) { edited.Distance = sway.Distance; });
+        StatusGuiService::ShowTooltip("The farthest it moves from its place. 1 wu is 3 m.");
+        if (drag("##degrees", sway.Degrees, 0.01f, 0.0f, k_MaxFloatDegrees, "%.2f deg")) change([&sway](ShotFloat& edited) { edited.Degrees = sway.Degrees; });
+        StatusGuiService::ShowTooltip("The farthest it turns from where it looks.");
+        if (drag("##seconds", sway.Seconds, 0.05f, k_MinFloatSeconds, k_MaxFloatSeconds, "%.1f s")) change([&sway](ShotFloat& edited) { edited.Seconds = sway.Seconds; });
+        StatusGuiService::ShowTooltip("How long the slowest sway takes to go and come back.");
+
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Another")) change([](ShotFloat& edited) { ++edited.Seed; });
+        StatusGuiService::ShowTooltip("Another sway with the same numbers.");
     }
 
     auto DirectorUIService::DrawKeys(const Shot& shot) -> void
