@@ -29,6 +29,12 @@ export namespace DevTools::Viewer::Director::Type
     // Farther than this from the origin, in world units, there is no map.
     inline constexpr float k_MaxPathDistance{ 10000.0f };
 
+    // The points of a shot: how many there may be, how near in time and the second a new one gets after the last.
+    inline constexpr std::size_t k_MaxShotKeys{ 64 };
+    inline constexpr double k_MinKeyGapSeconds{ 0.05 };
+    inline constexpr double k_MaxKeySeconds{ 3600.0 };
+    inline constexpr double k_NewKeySeconds{ 3.0 };
+
     // How long a shot waits at its start for its file to be read, in seconds, and how often the reader looks at the files.
     inline constexpr double k_PathWaitSeconds{ 5.0 };
     inline constexpr std::chrono::milliseconds k_PathReadPause{ 500 };
@@ -54,6 +60,30 @@ export namespace DevTools::Viewer::Director::Type
         double FromSeconds{ 0.0 };
 
         friend auto operator==(const ShotPath&, const ShotPath&) -> bool = default;
+    };
+
+    // How the camera is at a key: it stops there, or it goes on without braking.
+    enum class KeyPace : std::uint8_t
+    {
+        Ease,
+        Flow
+    };
+
+    // A point a Fixed shot goes to (CAM.2).
+    struct ShotKey
+    {
+        // The second of the shot the camera is there, above zero: the pose of the shot itself is the one of second zero.
+        double Seconds{ 0.0 };
+        // Without a field of view it is the one of the point before, or of the first one after it that has it.
+        CameraPose Pose{};
+        KeyPace Pace{ KeyPace::Ease };
+    };
+
+    // What the panel asks for: the camera that is seen, as a new point after the last one or in the place of the one with the index.
+    struct KeyRequest
+    {
+        std::uint32_t ShotId{ 0 };
+        std::optional<std::size_t> Index{};
     };
 
     // What the numbers of a path are relative to: the world, or the place of an actor and where it faces.

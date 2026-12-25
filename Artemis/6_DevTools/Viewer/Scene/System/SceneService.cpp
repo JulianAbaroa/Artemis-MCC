@@ -23,8 +23,10 @@ import std;
 namespace
 {
     using DevTools::Viewer::Camera::Type::Mode;
+    using DevTools::Viewer::Director::Type::CameraPose;
     using DevTools::Viewer::Director::Type::DirectorFile;
     using DevTools::Viewer::Director::Type::DirectorInput;
+    using DevTools::Viewer::Director::Type::KeyRequest;
     using DevTools::Viewer::Director::Type::Shot;
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::StageActor;
@@ -49,9 +51,11 @@ namespace
     using DevTools::Viewer::Director::System::AddShot;
     using DevTools::Viewer::Director::System::BuildFollowSubjects;
     using DevTools::Viewer::Director::System::DefaultShotName;
+    using DevTools::Viewer::Director::System::FindShotIndex;
     using DevTools::Viewer::Director::System::LivePlayerOf;
     using DevTools::Viewer::Director::System::MakeFixedShot;
     using DevTools::Viewer::Director::System::OrbitFromPose;
+    using DevTools::Viewer::Director::System::PutKey;
     using DevTools::Viewer::Director::System::SanitizeName;
     using DevTools::Viewer::Roster::System::AgentRowsOf;
     using DevTools::Viewer::Roster::System::IndexOfPlayer;
@@ -453,9 +457,19 @@ namespace DevTools::Viewer::Scene::System
     {
         const bool isAddFixed{ m_DirectorStore.ConsumeAddFixed() };
         const bool isAddOrbit{ m_DirectorStore.ConsumeAddOrbit() };
+        const std::optional<KeyRequest> key{ m_DirectorStore.ConsumeKey() };
 
         // note: Only the free camera has a pose to save, the one that is seen (the camera of the game read this frame).
-        if ((!isAddFixed && !isAddOrbit) || m_CameraStore.GetMode() != Mode::Free || !m_CameraService.HasRenderPose()) return;
+        if ((!isAddFixed && !isAddOrbit && !key) || m_CameraStore.GetMode() != Mode::Free || !m_CameraService.HasRenderPose()) return;
+
+        if (key)
+        {
+            const CameraPose pose{ .Eye = m_CameraService.GetEye(), .Yaw = m_CameraService.GetYaw(), .Pitch = m_CameraService.GetPitch() };
+            m_DirectorStore.Edit([&key, &pose](DirectorFile& file) {
+                const std::optional<std::size_t> index{ FindShotIndex(file, key->ShotId) };
+                return index && PutKey(file.Shots[*index], key->Index, pose);
+            });
+        }
 
         if (isAddFixed)
         {

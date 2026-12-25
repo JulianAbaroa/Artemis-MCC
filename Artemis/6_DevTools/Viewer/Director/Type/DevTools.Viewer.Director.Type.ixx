@@ -345,6 +345,9 @@ export namespace DevTools::Viewer::Director::Type
 
         // Fixed: the camera goes along a file instead of staying (CAM.1). The pose of the shot is only the one an older Artemis shows.
         std::optional<ShotPath> Path{};
+
+        // Fixed without a path: the points the camera goes to from the pose of the shot (CAM.2), by their second.
+        std::vector<ShotKey> Keys{};
     };
 
     // The shots of one map, in library order.

@@ -10,6 +10,20 @@ export namespace DevTools::Viewer::Director::System
 
     auto IsPathValid(const Director::Type::ShotPath& path) -> bool;
 
+    // return: The word of the pace in the shot file: ease or flow.
+    auto KeyPaceName(Director::Type::KeyPace pace) -> std::string_view;
+
+    // return: Whether the points can be played: in order, k_MinKeyGapSeconds or more apart and from second zero, with finite numbers in range.
+    auto AreKeysValid(std::span<const Director::Type::ShotKey> keys) -> bool;
+
+    // return: Where the camera of a shot with points is at the second: through every one of them, without passing any on the way, and still at the last. With
+    // Ease it stops at the point and with Flow it goes on, and the pose of the shot has the pace of the first one, so two points with Flow are an even speed.
+    auto SampleKeys(const Director::Type::Shot& shot, double seconds) -> Director::Type::CameraPose;
+
+    // Puts the pose of the request in the shot: in the place of its point, or as a new one after the last. A point that was there keeps its field of view.
+    // return: Whether the shot changed.
+    auto PutKey(Director::Type::Shot& shot, std::optional<std::size_t> index, const Director::Type::CameraPose& pose) -> bool;
+
     // Reads the text of a path: {"version": 1, "fps": 30, "space": "world" | "actor", "actor": "name", "samples": [[x, y, z, yaw, pitch(, fov)], ...]}, in world
     // units and degrees, with the vertical field of view of the picture. Every sample has the same numbers.
     // return: The path, or the problem. Never half a path.

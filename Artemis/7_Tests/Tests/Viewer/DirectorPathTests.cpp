@@ -28,6 +28,7 @@ namespace
     using DevTools::Viewer::Director::Type::DirectorFrame;
     using DevTools::Viewer::Director::Type::DirectorInput;
     using DevTools::Viewer::Director::Type::DirectorStatus;
+    using DevTools::Viewer::Director::Type::KeyPace;
     using DevTools::Viewer::Director::Type::ParsedDirector;
     using DevTools::Viewer::Director::Type::PathFile;
     using DevTools::Viewer::Director::Type::PathLibrary;
@@ -36,6 +37,7 @@ namespace
     using DevTools::Viewer::Director::Type::Shot;
     using DevTools::Viewer::Director::Type::ShotEnd;
     using DevTools::Viewer::Director::Type::ShotEndKind;
+    using DevTools::Viewer::Director::Type::ShotKey;
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotPath;
     using DevTools::Viewer::Director::Type::StageActor;
@@ -725,4 +727,165 @@ TEST(DirectorPathTests, ThePoseOfAPathIsKeptBetweenShotsWithItsFieldOfView)
     EXPECT_TRUE(kept.IsKept);
     EXPECT_NEAR(kept.Eye.X, 1.9f, 1e-3f);
     EXPECT_NEAR(kept.FovDegrees.value_or(0.0f), 48.1f, 1e-3f);
+}
+
+// --- The points (CAM.2) ---
+
+namespace
+{
+    auto KeyAt(double seconds, float x, KeyPace pace, std::optional<float> fov = std::nullopt) -> ShotKey
+    {
+        return ShotKey{ .Seconds = seconds, .Pose = CameraPose{ .Eye = Vec3{ x, 0.0f, 0.0f }, .FovDegrees = fov }, .Pace = pace };
+    }
+
+    auto KeyShot(std::vector<ShotKey> keys) -> Shot
+    {
+        Shot shot{ .Id = 1, .Kind = ShotKind::Fixed, .Name = "Push", .End = ShotEnd{ .Kind = ShotEndKind::Seconds, .Value = 10.0f } };
+        shot.Keys = std::move(keys);
+        return shot;
+    }
+}
+
+TEST(DirectorPathTests, APointWithEaseStopsAndTwoWithFlowAreAnEvenSpeed)
+{
+    const Shot ease{ KeyShot({ KeyAt(4.0, 8.0f, KeyPace::Ease) }) };
+    EXPECT_EQ(SampleKeys(ease, 0.0).Eye.X, 0.0f);
+    EXPECT_NEAR(SampleKeys(ease, 2.0).Eye.X, 4.0f, 1e-4f);
+    EXPECT_LT(SampleKeys(ease, 0.1).Eye.X, 0.02f);
+    EXPECT_GT(SampleKeys(ease, 3.9).Eye.X, 7.98f);
+    EXPECT_EQ(SampleKeys(ease, 4.0).Eye.X, 8.0f);
+    EXPECT_EQ(SampleKeys(ease, 400.0).Eye.X, 8.0f);
+
+    const Shot flow{ KeyShot({ KeyAt(4.0, 8.0f, KeyPace::Flow) }) };
+    for (int index{ 0 }; index <= 40; ++index) EXPECT_NEAR(SampleKeys(flow, index / 10.0).Eye.X, static_cast<float>(index) * 0.2f, 1e-4f) << index;
+}
+
+TEST(DirectorPathTests, TheCameraGoesThroughItsPointsWithoutPassingThemNorJumping)
+{
+    // Up, up, a stop at the same place and back, with very different times.
+    const Shot shot{ KeyShot({ KeyAt(0.5, 1.0f, KeyPace::Flow), KeyAt(5.0, 3.0f, KeyPace::Flow), KeyAt(6.0, 3.0f, KeyPace::Flow), KeyAt(7.0, -1.0f, KeyPace::Flow) }) };
+    for (const ShotKey& key : shot.Keys) EXPECT_NEAR(SampleKeys(shot, key.Seconds).Eye.X, key.Pose.Eye.X, 1e-4f);
+
+    float before{ 0.0f };
+    float speed{ 2.0f };
+    for (int index{ 1 }; index <= 7000; ++index)
+    {
+        const double seconds{ index / 1000.0 };
+        const float x{ SampleKeys(shot, seconds).Eye.X };
+        if (seconds <= 5.0) EXPECT_GE(x, before - 1e-5f) << seconds;
+        if (seconds >= 5.0 && seconds <= 6.0) EXPECT_NEAR(x, 3.0f, 1e-4f) << seconds;
+        if (seconds >= 6.0) EXPECT_LE(x, before + 1e-5f) << seconds;
+
+        // The speed has no steps, neither at a point.
+        const float now{ (x - before) * 1000.0f };
+        EXPECT_NEAR(now, speed, 0.15f) << seconds;
+        speed = now;
+        before = x;
+    }
+}
+
+TEST(DirectorPathTests, ThePointsTurnByTheShortSideAndCarryTheirFieldOfView)
+{
+    Shot shot{ KeyShot({ KeyAt(2.0, 0.0f, KeyPace::Flow), KeyAt(4.0, 0.0f, KeyPace::Flow, 30.0f), KeyAt(6.0, 0.0f, KeyPace::Flow) }) };
+    shot.Yaw = 170.0f * k_RadiansPerDegree;
+    shot.Keys[0].Pose.Yaw = -170.0f * k_RadiansPerDegree;
+    shot.Keys[1].Pose.Yaw = -170.0f * k_RadiansPerDegree;
+    shot.Keys[2].Pose.Yaw = -170.0f * k_RadiansPerDegree;
+    // It starts at its even speed (10 degrees a second) and brakes into the point, so in the middle it is 2.5 degrees past the half.
+    EXPECT_NEAR(SampleKeys(shot, 1.0).Yaw * k_DegreesPerRadian, 182.5f, 0.01f);
+
+    // Nobody before the second point has one, so it is the one of all, and the last keeps it.
+    EXPECT_EQ(SampleKeys(shot, 0.0).FovDegrees, 30.0f);
+    EXPECT_EQ(SampleKeys(shot, 6.0).FovDegrees, 30.0f);
+
+    // With one of the shot it goes from it.
+    shot.FovDegrees = 50.0f;
+    EXPECT_EQ(SampleKeys(shot, 0.0).FovDegrees, 50.0f);
+    EXPECT_EQ(SampleKeys(shot, 2.0).FovDegrees, 50.0f);
+    EXPECT_NEAR(*SampleKeys(shot, 3.0).FovDegrees, 40.0f, 3.0f);
+    EXPECT_NEAR(*SampleKeys(shot, 4.0).FovDegrees, 30.0f, 1e-4f);
+
+    shot.Keys[1].Pose.FovDegrees.reset();
+    shot.FovDegrees.reset();
+    EXPECT_FALSE(SampleKeys(shot, 3.0).FovDegrees.has_value());
+}
+
+TEST(DirectorPathTests, TheLinesOfThePointsGoAroundInAnyOrderAndAreCopiedByAnImport)
+{
+    const std::string base{ "version 2\nshot|1|fixed|Push|on|s 9|1 2 3|10 -5\n" };
+    const std::string first{ "key|1|2.5|4 5 6|20 5|-|ease\n" };
+    const std::string second{ "key|1|7.1|7 8 9|-170 0|33.3|flow\n" };
+    const ParsedDirector parsed{ ParseDirectorFile(base + second + first) };
+    EXPECT_EQ(parsed.Skipped, 0u);
+    ASSERT_EQ(parsed.File.Shots[0].Keys.size(), 2u);
+    EXPECT_EQ(parsed.File.Shots[0].Keys[0].Seconds, 2.5);
+    EXPECT_FALSE(parsed.File.Shots[0].Keys[0].Pose.FovDegrees.has_value());
+    EXPECT_EQ(parsed.File.Shots[0].Keys[1].Seconds, 7.1);
+    EXPECT_EQ(parsed.File.Shots[0].Keys[1].Pose.FovDegrees, 33.3f);
+    EXPECT_EQ(parsed.File.Shots[0].Keys[1].Pace, KeyPace::Flow);
+
+    const std::string text{ FormatDirectorFile(parsed.File) };
+    const ParsedDirector again{ ParseDirectorFile(text) };
+    EXPECT_EQ(again.Skipped, 0u);
+    EXPECT_EQ(FormatDirectorFile(again.File), text);
+    EXPECT_TRUE(text.contains("key|1|2.5|4.000 5.000 6.000|20.000 5.000|-|ease\n")) << text;
+    EXPECT_TRUE(text.contains("key|1|7.1|7.000 8.000 9.000|-170.000 0.000|33.3|flow\n")) << text;
+
+    DirectorFile other{};
+
+    ImportShots(other, parsed.File, std::vector<std::uint32_t>{ 1 }, std::vector<std::uint32_t>{ 50 });
+    ASSERT_EQ(other.Shots.size(), 1u);
+    EXPECT_EQ(other.Shots[0].Keys.size(), 2u);
+
+    // One bad line leaves out its point and keeps the shot and the others.
+    for (const std::string_view bad : { "key|1|2.5|4 5 6|20 5|-|fast", "key|1|0|4 5 6|20 5|-|ease", "key|1|-1|4 5 6|20 5|-|ease", "key|1|7.1|4 5 6|20 5|-|ease", "key|1|3|4 5|20 5|-|ease",
+             "key|1|3|4 5 6|20 95|-|ease", "key|1|3|4 5 6|20 5|179|ease", "key|1|3|4 5 6|20 5|ease", "key|9|3|4 5 6|20 5|-|ease", "key|1|nan|4 5 6|20 5|-|ease", "path|1|x|-|0" })
+    {
+        const ParsedDirector broken{ ParseDirectorFile(base + second + std::string{ bad } + "\n") };
+        EXPECT_EQ(broken.Skipped, 1u) << bad;
+        ASSERT_EQ(broken.File.Shots.size(), 1u) << bad;
+        EXPECT_EQ(broken.File.Shots[0].Keys.size(), 1u) << bad;
+        EXPECT_FALSE(broken.File.Shots[0].Path.has_value()) << bad;
+    }
+}
+
+TEST(DirectorPathTests, AViewIsPutAfterTheLastPointOrInThePlaceOfOne)
+{
+    Shot shot{ KeyShot({}) };
+    EXPECT_TRUE(PutKey(shot, std::nullopt, CameraPose{ .Eye = Vec3{ 1.0f, 0.0f, 0.0f } }));
+    EXPECT_TRUE(PutKey(shot, std::nullopt, CameraPose{ .Eye = Vec3{ 2.0f, 0.0f, 0.0f } }));
+    ASSERT_EQ(shot.Keys.size(), 2u);
+    EXPECT_EQ(shot.Keys[0].Seconds, 3.0);
+    EXPECT_EQ(shot.Keys[1].Seconds, 6.0);
+
+    shot.Keys[0].Pose.FovDegrees = 40.0f;
+    EXPECT_TRUE(PutKey(shot, 0, CameraPose{ .Eye = Vec3{ 9.0f, 0.0f, 0.0f } }));
+    EXPECT_EQ(shot.Keys[0].Pose.Eye.X, 9.0f);
+    EXPECT_EQ(shot.Keys[0].Seconds, 3.0);
+    EXPECT_EQ(shot.Keys[0].Pose.FovDegrees, 40.0f);
+    EXPECT_FALSE(PutKey(shot, 2, CameraPose{}));
+
+    while (PutKey(shot, std::nullopt, CameraPose{})) {}
+    EXPECT_EQ(shot.Keys.size(), 64u);
+    EXPECT_TRUE(IsShotValid(shot));
+
+    Shot onPath{ PathShot(1, "line", 5.0f) };
+    EXPECT_FALSE(PutKey(onPath, std::nullopt, CameraPose{}));
+    Shot orbit{ .Kind = ShotKind::Orbit };
+    EXPECT_FALSE(PutKey(orbit, std::nullopt, CameraPose{}));
+}
+
+TEST(DirectorPathTests, AShotWithPointsPlaysTheSameInEveryTake)
+{
+    PathRig rig{};
+    rig.Give({ KeyShot({ KeyAt(2.0, 8.0f, KeyPace::Flow, 40.0f) }) });
+    rig.Store.RequestTogglePlay();
+    rig.Frame(0.0);
+    const DirectorFrame middle{ rig.Frame(1.0) };
+    EXPECT_NEAR(middle.Eye.X, 4.0f, 1e-3f);
+    EXPECT_EQ(middle.FovDegrees, 40.0f);
+    EXPECT_EQ(rig.Frame(5.0).Eye.X, 8.0f);
+
+    rig.Store.RequestRetake(1);
+    EXPECT_EQ(rig.Frame(6.0).Eye.X, 0.0f);
 }

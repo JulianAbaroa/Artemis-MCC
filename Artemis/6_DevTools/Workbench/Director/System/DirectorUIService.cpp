@@ -30,6 +30,8 @@ namespace
     using DevTools::Viewer::Director::Type::GhostPhase;
     using DevTools::Viewer::Director::Type::GhostPick;
     using DevTools::Viewer::Director::Type::ImportCount;
+    using DevTools::Viewer::Director::Type::KeyPace;
+    using DevTools::Viewer::Director::Type::KeyRequest;
     using DevTools::Viewer::Director::Type::PathFile;
     using DevTools::Viewer::Director::Type::PathLibrary;
     using DevTools::Viewer::Director::Type::PathSpace;
@@ -39,6 +41,7 @@ namespace
     using DevTools::Viewer::Director::Type::Shot;
     using DevTools::Viewer::Director::Type::ShotEnd;
     using DevTools::Viewer::Director::Type::ShotEndKind;
+    using DevTools::Viewer::Director::Type::ShotKey;
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotMark;
     using DevTools::Viewer::Director::Type::ShotPath;
@@ -97,7 +100,10 @@ namespace
     using DevTools::Viewer::Director::Type::k_FollowMaxElevation;
     using DevTools::Viewer::Director::Type::k_FollowPresets;
     using DevTools::Viewer::Director::Type::k_MaxFovDegrees;
+    using DevTools::Viewer::Director::Type::k_MaxKeySeconds;
+    using DevTools::Viewer::Director::Type::k_MaxShotKeys;
     using DevTools::Viewer::Director::Type::k_MinFovDegrees;
+    using DevTools::Viewer::Director::Type::k_MinKeyGapSeconds;
 
     constexpr std::size_t k_NameBufferSize{ 64 };
     constexpr float k_MaxShotSeconds{ 600.0f };
@@ -627,17 +633,18 @@ namespace DevTools::Workbench::Director::System
 
         const std::uint32_t id{ shot.Id };
         const std::string fov{ shot.FovDegrees ? std::format(", field of view {:.1f}", *shot.FovDegrees) : std::string{} };
-        const std::string label{ std::format("Camera: {}{}###move", shot.Path ? std::format("path {}", shot.Path->File) : std::string{ "as its type" }, fov) };
+        const std::string label{ std::format("Camera: {}{}###move", shot.Path ? std::format("path {}", shot.Path->File)
+            : !shot.Keys.empty() ? std::format("{} point(s)", shot.Keys.size()) : std::string{ "as its type" }, fov) };
         if (!ImGui::TreeNode(label.c_str())) return;
 
         if (shot.Kind == ShotKind::Fixed)
         {
-            constexpr std::array<const char*, 2> k_MoveLabels{ "Stays", "Path of a file" };
+            constexpr std::array<const char*, 2> k_MoveLabels{ "Stays or points", "Path of a file" };
             const std::shared_ptr<const PathLibrary> library{ m_PathStore.Share() };
             int move{ shot.Path ? 1 : 0 };
 
             ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
-            ImGui::BeginDisabled(!shot.Path && library->Names.empty());
+            ImGui::BeginDisabled(!shot.Keys.empty() || (!shot.Path && library->Names.empty()));
             if (ImGui::Combo("##move", &move, k_MoveLabels.data(), static_cast<int>(k_MoveLabels.size())))
             {
                 EditShot(m_DirectorStore, id, [move, &library](Shot& edited) {
@@ -646,10 +653,11 @@ namespace DevTools::Workbench::Director::System
                 });
             }
             ImGui::EndDisabled();
-            StatusGuiService::ShowTooltip("Stays: the pose saved. Path of a file: the camera goes along a file of the folder Director\\Paths, the same in every take. The names are read while the Viewer is active.");
+            StatusGuiService::ShowTooltip("Stays or points: the pose saved, and from it to the points there are. A shot with points cannot take a file: delete them first. Path of a file: the camera goes along a file of the folder Director\\Paths, the same in every take. The names are read while the Viewer is active.");
 
             if (!shot.Path && library->Names.empty()) ImGui::TextDisabled("no files in Director\\Paths, or the Viewer is off");
             if (shot.Path) this->DrawPath(id, *shot.Path);
+            else this->DrawKeys(shot);
         }
 
         bool isOwnFov{ shot.FovDegrees.has_value() };
@@ -671,6 +679,83 @@ namespace DevTools::Workbench::Director::System
         }
 
         ImGui::TreePop();
+    }
+
+    auto DirectorUIService::DrawKeys(const Shot& shot) -> void
+    {
+        const std::uint32_t id{ shot.Id };
+        const bool canTake{ m_CameraStore.GetMode() == Mode::Free };
+        for (std::size_t index{ 0 }; index < shot.Keys.size(); ++index)
+        {
+            const ShotKey& key{ shot.Keys[index] };
+            const auto change{ [this, id, index](const std::function<void(ShotKey&)>& edit)
+            {
+                EditShot(m_DirectorStore, id, [index, &edit](Shot& edited) {
+                    if (index < edited.Keys.size()) edit(edited.Keys[index]);
+                });
+            } };
+
+            ImGui::PushID(static_cast<int>(index));
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("%zu", index + 1);
+
+            // note: A point stays between its neighbors, so the order never changes under the mouse.
+            const double low{ (index > 0 ? shot.Keys[index - 1].Seconds : 0.0) + k_MinKeyGapSeconds };
+            const double high{ index + 1 < shot.Keys.size() ? shot.Keys[index + 1].Seconds - k_MinKeyGapSeconds : k_MaxKeySeconds };
+            float seconds{ static_cast<float>(key.Seconds) };
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+            if (ImGui::DragFloat("##second", &seconds, 0.05f, static_cast<float>(low), static_cast<float>(high), "%.2f s", ImGuiSliderFlags_AlwaysClamp))
+            {
+                change([seconds, low, high](ShotKey& edited) { edited.Seconds = std::clamp(static_cast<double>(seconds), low, (std::max)(low, high)); });
+            }
+            StatusGuiService::ShowTooltip("The second of the shot the camera is at this point. The pose of the shot is second 0.");
+
+            constexpr std::array<const char*, 2> k_PaceLabels{ "Stops", "Goes on" };
+            int pace{ static_cast<int>(key.Pace) };
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.5f);
+            if (ImGui::Combo("##pace", &pace, k_PaceLabels.data(), static_cast<int>(k_PaceLabels.size())))
+            {
+                change([pace](ShotKey& edited) { edited.Pace = static_cast<KeyPace>(pace); });
+            }
+            StatusGuiService::ShowTooltip("Stops: the camera brakes into the point and starts softly from it. Goes on: it passes without braking. The start of the shot is as its first point, so one point with Goes on is an even speed.");
+
+            float degrees{ key.Pose.FovDegrees.value_or(0.0f) };
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+            if (ImGui::DragFloat("##fov", &degrees, 0.1f, 0.0f, k_MaxFovDegrees, key.Pose.FovDegrees ? "%.1f deg" : "same fov", ImGuiSliderFlags_AlwaysClamp))
+            {
+                change([degrees](ShotKey& edited) { edited.Pose.FovDegrees = degrees >= k_MinFovDegrees ? std::optional<float>{ degrees } : std::nullopt; });
+            }
+            StatusGuiService::ShowTooltip("The vertical field of view at this point, from 5. Under 5: the one of the point before. Ctrl and click to write it.");
+
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!canTake);
+            if (ImGui::SmallButton("Take view")) m_DirectorStore.RequestKey(KeyRequest{ .ShotId = id, .Index = index });
+            ImGui::EndDisabled();
+            StatusGuiService::ShowTooltip("Moves this point to where the free camera is now.");
+
+            ImGui::SameLine();
+            if (ImGui::SmallButton("X"))
+            {
+                EditShot(m_DirectorStore, id, [index](Shot& edited) {
+                    if (index < edited.Keys.size()) edited.Keys.erase(edited.Keys.begin() + static_cast<std::ptrdiff_t>(index));
+                });
+            }
+            StatusGuiService::ShowTooltip("Deletes this point.");
+            ImGui::PopID();
+        }
+
+        ImGui::BeginDisabled(!canTake || shot.Keys.size() >= k_MaxShotKeys);
+        if (ImGui::Button("Add a point from this view")) m_DirectorStore.RequestKey(KeyRequest{ .ShotId = id });
+        ImGui::EndDisabled();
+        StatusGuiService::ShowTooltip("The camera goes from the pose of the shot to where the free camera is now, 3 s after the last point. Needs the free camera of the Viewer.");
+
+        if (!shot.Keys.empty() && shot.End.Kind == ShotEndKind::Seconds && static_cast<double>(shot.End.Value) < shot.Keys.back().Seconds)
+        {
+            ImGui::TextColored(ImVec4{ 1.0f, 0.6f, 0.0f, 1.0f }, "the shot ends at %.2f s, before its last point", static_cast<double>(shot.End.Value));
+        }
     }
 
     auto DirectorUIService::DrawPath(std::uint32_t id, const ShotPath& path) -> void

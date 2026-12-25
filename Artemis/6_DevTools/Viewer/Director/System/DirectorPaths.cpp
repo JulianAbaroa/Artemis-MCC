@@ -16,21 +16,29 @@ namespace
     using Common::Math::Type::Vec3;
     using DevTools::Viewer::Director::Type::CameraPath;
     using DevTools::Viewer::Director::Type::CameraPose;
+    using DevTools::Viewer::Director::Type::KeyPace;
     using DevTools::Viewer::Director::Type::PathReading;
     using DevTools::Viewer::Director::Type::PathSpace;
+    using DevTools::Viewer::Director::Type::Shot;
+    using DevTools::Viewer::Director::Type::ShotKey;
     using DevTools::Viewer::Director::Type::ShotPath;
+    using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::StageActor;
 
     using Common::Json::System::FindItem;
     using Common::Json::System::ReadJson;
     using Common::Math::Type::k_RadiansPerDegree;
     using DevTools::Viewer::Director::Type::k_MaxFovDegrees;
+    using DevTools::Viewer::Director::Type::k_MaxKeySeconds;
     using DevTools::Viewer::Director::Type::k_MaxPathDistance;
     using DevTools::Viewer::Director::Type::k_MaxPathFps;
     using DevTools::Viewer::Director::Type::k_MaxPathName;
     using DevTools::Viewer::Director::Type::k_MaxPathSamples;
+    using DevTools::Viewer::Director::Type::k_MaxShotKeys;
     using DevTools::Viewer::Director::Type::k_MinFovDegrees;
+    using DevTools::Viewer::Director::Type::k_MinKeyGapSeconds;
     using DevTools::Viewer::Director::Type::k_MinPathFps;
+    using DevTools::Viewer::Director::Type::k_NewKeySeconds;
     using DevTools::Viewer::Director::Type::k_PathVersion;
 
     // The numbers of a sample: x, y, z, yaw and pitch, and with the field of view one more.
@@ -56,6 +64,51 @@ namespace
     {
         const float square{ fraction * fraction };
         return b + 0.5f * ((c - a) * fraction + (2.0f * a - 5.0f * b + 4.0f * c - d) * square + (3.0f * b - a - 3.0f * c + d) * square * fraction);
+    }
+
+    // The numbers of a point that move: x, y, z, yaw, pitch and field of view.
+    constexpr std::size_t k_Channels{ 6 };
+
+    struct MovePoint
+    {
+        double Seconds{ 0.0 };
+        std::array<float, k_Channels> Values{};
+        KeyPace Pace{ KeyPace::Ease };
+    };
+
+    // return: The speed at a point between two slopes that never makes the curve pass a point (Fritsch and Butland): zero where it turns back.
+    // param before: The slope and the seconds of the segment before, and of the one after.
+    auto EvenSpeed(double before, double beforeSeconds, double after, double afterSeconds) -> double
+    {
+        if (before * after <= 0.0) return 0.0;
+
+        const double total{ 3.0 * (beforeSeconds + afterSeconds) };
+        return total / ((2.0 * afterSeconds + beforeSeconds) / before + (afterSeconds + 2.0 * beforeSeconds) / after);
+    }
+
+    // return: The speed of a number at a point.
+    auto SpeedAt(std::span<const MovePoint> points, std::size_t index, std::size_t channel) -> double
+    {
+        if (points[index].Pace == KeyPace::Ease) return 0.0;
+
+        const auto seconds{ [points](std::size_t from) { return points[from + 1].Seconds - points[from].Seconds; } };
+        const auto slope{ [points, channel, &seconds](std::size_t from)
+        {
+            return (static_cast<double>(points[from + 1].Values[channel]) - static_cast<double>(points[from].Values[channel])) / seconds(from);
+        } };
+        if (index == 0) return slope(0);
+        if (index + 1 == points.size()) return slope(index - 1);
+
+        return EvenSpeed(slope(index - 1), seconds(index - 1), slope(index), seconds(index));
+    }
+
+    auto IsKeyValid(const ShotKey& key) -> bool
+    {
+        const CameraPose& pose{ key.Pose };
+        const auto isPlace{ [](float value) { return std::abs(value) <= k_MaxPathDistance; } };
+        return key.Seconds <= k_MaxKeySeconds && isPlace(pose.Eye.X) && isPlace(pose.Eye.Y) && isPlace(pose.Eye.Z) && std::isfinite(pose.Yaw) &&
+            std::abs(pose.Pitch) <= (k_MaxPitchDegrees + 0.01f) * k_RadiansPerDegree &&
+            (!pose.FovDegrees || (*pose.FovDegrees >= k_MinFovDegrees && *pose.FovDegrees <= k_MaxFovDegrees));
     }
 
     // return: The angle nearest to the other one, whole turns apart from the one given.
@@ -91,6 +144,95 @@ namespace DevTools::Viewer::Director::System
         if (name.empty() || name.size() > k_MaxPathName || name.front() == '.' || name.back() == '.' || name.front() == ' ' || name.back() == ' ') return false;
 
         return std::ranges::none_of(name, [](char c) { return static_cast<unsigned char>(c) < 32 || std::string_view{ "<>:\"/\\|?*" }.contains(c); });
+    }
+
+    auto KeyPaceName(KeyPace pace) -> std::string_view
+    {
+        return pace == KeyPace::Flow ? "flow" : "ease";
+    }
+
+    auto AreKeysValid(std::span<const ShotKey> keys) -> bool
+    {
+        if (keys.size() > k_MaxShotKeys) return false;
+
+        // note: The slack is for two seconds with decimals that have no exact number.
+        double last{ 0.0 };
+        for (const ShotKey& key : keys)
+        {
+            if (!IsKeyValid(key) || !(key.Seconds - last >= k_MinKeyGapSeconds - 1e-6)) return false;
+
+            last = key.Seconds;
+        }
+        return true;
+    }
+
+    auto SampleKeys(const Shot& shot, double seconds) -> CameraPose
+    {
+        const CameraPose base{ .Eye = shot.Eye, .Yaw = shot.Yaw, .Pitch = shot.Pitch, .FovDegrees = shot.FovDegrees };
+        if (shot.Keys.empty()) return base;
+
+        const auto withFov{ std::ranges::find_if(shot.Keys, [](const ShotKey& key) { return key.Pose.FovDegrees.has_value(); }) };
+        const bool hasFov{ base.FovDegrees || withFov != shot.Keys.end() };
+        float yaw{ base.Yaw };
+        float fov{ base.FovDegrees ? *base.FovDegrees : hasFov ? *withFov->Pose.FovDegrees : 0.0f };
+
+        std::vector<MovePoint> points{};
+        points.reserve(shot.Keys.size() + 1);
+        points.push_back(MovePoint{ .Values = { base.Eye.X, base.Eye.Y, base.Eye.Z, yaw, base.Pitch, fov }, .Pace = shot.Keys.front().Pace });
+        for (const ShotKey& key : shot.Keys)
+        {
+            yaw = NearestTurn(key.Pose.Yaw, yaw);
+            fov = key.Pose.FovDegrees.value_or(fov);
+            points.push_back(MovePoint{ .Seconds = key.Seconds, .Values = { key.Pose.Eye.X, key.Pose.Eye.Y, key.Pose.Eye.Z, yaw, key.Pose.Pitch, fov }, .Pace = key.Pace });
+        }
+
+        const auto poseOf{ [hasFov](const std::array<float, k_Channels>& values)
+        {
+            return CameraPose{ .Eye = Vec3{ values[0], values[1], values[2] }, .Yaw = values[3], .Pitch = values[4],
+                .FovDegrees = hasFov ? std::optional<float>{ values[5] } : std::nullopt };
+        } };
+        if (!(seconds > 0.0)) return poseOf(points.front().Values);
+        if (seconds >= points.back().Seconds) return poseOf(points.back().Values);
+
+        const std::size_t to{ static_cast<std::size_t>(std::ranges::upper_bound(points, seconds, {}, &MovePoint::Seconds) - points.begin()) };
+        const MovePoint& a{ points[to - 1] };
+        const MovePoint& b{ points[to] };
+        const double length{ b.Seconds - a.Seconds };
+        const double at{ (seconds - a.Seconds) / length };
+
+        // The cubic that has the two values and the two speeds (Hermite), as a change over the first value.
+        const double toEnd{ at * at * (3.0 - 2.0 * at) };
+        const double fromSpeed{ at * (1.0 - at) * (1.0 - at) * length };
+        const double toSpeed{ at * at * (at - 1.0) * length };
+        std::array<float, k_Channels> values{};
+        for (std::size_t channel{ 0 }; channel < k_Channels; ++channel)
+        {
+            const double change{ static_cast<double>(b.Values[channel]) - static_cast<double>(a.Values[channel]) };
+            values[channel] = static_cast<float>(static_cast<double>(a.Values[channel]) + toEnd * change + fromSpeed * SpeedAt(points, to - 1, channel) +
+                toSpeed * SpeedAt(points, to, channel));
+        }
+        return poseOf(values);
+    }
+
+    auto PutKey(Shot& shot, std::optional<std::size_t> index, const CameraPose& pose) -> bool
+    {
+        if (shot.Kind != ShotKind::Fixed || shot.Path) return false;
+
+        if (index)
+        {
+            if (*index >= shot.Keys.size()) return false;
+
+            CameraPose& kept{ shot.Keys[*index].Pose };
+            kept = CameraPose{ .Eye = pose.Eye, .Yaw = pose.Yaw, .Pitch = pose.Pitch, .FovDegrees = pose.FovDegrees ? pose.FovDegrees : kept.FovDegrees };
+            return true;
+        }
+
+        std::vector<ShotKey> keys{ shot.Keys };
+        keys.push_back(ShotKey{ .Seconds = (keys.empty() ? 0.0 : keys.back().Seconds) + k_NewKeySeconds, .Pose = pose, .Pace = keys.empty() ? KeyPace::Ease : keys.back().Pace });
+        if (!AreKeysValid(keys)) return false;
+
+        shot.Keys = std::move(keys);
+        return true;
     }
 
     auto IsPathValid(const ShotPath& path) -> bool

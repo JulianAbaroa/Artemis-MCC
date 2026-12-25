@@ -17,6 +17,7 @@ export namespace DevTools::Viewer::Director::State
         using DirectorFile = DevTools::Viewer::Director::Type::DirectorFile;
         using DirectorFileInfo = DevTools::Viewer::Director::Type::DirectorFileInfo;
         using DirectorStatus = DevTools::Viewer::Director::Type::DirectorStatus;
+        using KeyRequest = DevTools::Viewer::Director::Type::KeyRequest;
         using WallRequest = DevTools::Viewer::Director::Type::WallRequest;
         using WallResult = DevTools::Viewer::Director::Type::WallResult;
 
@@ -65,6 +66,10 @@ export namespace DevTools::Viewer::Director::State
         auto RequestAddOrbit() -> void;
         auto ConsumeAddOrbit() -> bool;
 
+        // The camera that is seen as a point of a shot (CAM.2). The last one asked for is the one that counts.
+        auto RequestKey(KeyRequest request) -> void;
+        auto ConsumeKey() -> std::optional<KeyRequest>;
+
         // Starts playing from the first shot of the playlist, for a match that just loaded. An empty sequence plays the active one of the file.
         auto RequestPlayFromStart(std::string sequence) -> void;
         auto ConsumePlayFromStart() -> std::optional<std::string>;
@@ -111,6 +116,7 @@ export namespace DevTools::Viewer::Director::State
         DirectorFileInfo m_FileInfo{};
         DirectorStatus m_Status{};
         std::optional<std::string> m_PlayFromStart{};
+        std::optional<KeyRequest> m_Key{};
         std::optional<std::uint32_t> m_Retake{};
         std::optional<std::string> m_LoadRequest{};
         std::uint64_t m_LoadRequestAfterStarts{ 0 };

@@ -746,7 +746,7 @@ namespace DevTools::Viewer::Director::System
     auto DirectorService::FixedPose(const Shot& shot, const DirectorInput& input, double elapsed) -> std::optional<CameraPose>
     {
         m_MoveProblem.clear();
-        if (!shot.Path) return CameraPose{ .Eye = shot.Eye, .Yaw = shot.Yaw, .Pitch = shot.Pitch };
+        if (!shot.Path) return SampleKeys(shot, elapsed);
 
         const std::shared_ptr<const PathLibrary> library{ m_PathStore.Share() };
         const auto file{ library->Files.find(shot.Path->File) };
@@ -1164,7 +1164,8 @@ namespace DevTools::Viewer::Director::System
             frame.Eye = pose->Eye;
             frame.Yaw = pose->Yaw;
             frame.Pitch = pose->Pitch;
-            if (!frame.FovDegrees) frame.FovDegrees = pose->FovDegrees;
+            // note: The points start from the one of the shot, and one of the shot wins over the one of a file.
+            if (!shot->Path || !frame.FovDegrees) frame.FovDegrees = pose->FovDegrees;
         }
         else if (shot->Kind == ShotKind::Orbit)
         {

@@ -14,7 +14,7 @@ export namespace DevTools::Viewer::Director::System
     // return: The word of the kind in the shot file and the telemetry: fixed, orbit, pov or follow.
     auto ShotKindName(Director::Type::ShotKind kind) -> std::string_view;
 
-    // return: The word the panel has for the shot: path for one that goes along a file, else its kind.
+    // return: The word the panel has for the shot: path for one that goes along a file, points for one that goes through them, else its kind.
     auto ShotTypeName(const Director::Type::Shot& shot) -> std::string_view;
 
     // return: The word of the role in the shot file: agent, own_flag, enemy_flag, own_stand or enemy_stand.
@@ -34,7 +34,7 @@ export namespace DevTools::Viewer::Director::System
 
     // return: Whether the shot can be played: a valid end, finite numbers, for an orbit a radius that is not negative and for a follow shot a distance and a
     // lag that are not negative, a known second target and a ghost choice that can be used (only a follow shot has one). Only a fixed shot
-    // has a path, and every kind but pov a field of view.
+    // has a path or points, never both, and every kind but pov a field of view.
     auto IsShotValid(const Director::Type::Shot& shot) -> bool;
 
     // return: Whether the mark can be used by a shot of the kind: a start that is not negative, a speed the theater has (0 only with the real clock) and the real

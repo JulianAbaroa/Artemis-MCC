@@ -2,6 +2,7 @@ module DevTools.Viewer.Director.System;
 import :Library;
 import :Shots;
 import :Ghosts;
+import :Paths;
 
 import Common.Math.Type;
 import DevTools.Viewer.Director.Type;
@@ -18,13 +19,17 @@ namespace
     using DevTools::Viewer::Director::System::IsMarkValid;
     using DevTools::Viewer::Director::System::IsShotEndValid;
     using DevTools::Viewer::Director::System::IsShotValid;
+    using DevTools::Viewer::Director::System::KeyPaceName;
     using DevTools::Viewer::Director::System::SanitizeName;
+    using Common::Math::Type::Vec3;
+    using DevTools::Viewer::Director::Type::CameraPose;
     using DevTools::Viewer::Director::Type::DirectorFile;
     using DevTools::Viewer::Director::Type::FollowFrame;
     using DevTools::Viewer::Director::Type::FollowRole;
     using DevTools::Viewer::Director::Type::GhostChoice;
     using DevTools::Viewer::Director::Type::GhostPick;
     using DevTools::Viewer::Director::Type::ImportCount;
+    using DevTools::Viewer::Director::Type::KeyPace;
     using DevTools::Viewer::Director::Type::ParsedDirector;
     using DevTools::Viewer::Director::Type::Sequence;
     using DevTools::Viewer::Director::Type::Shot;
@@ -32,6 +37,7 @@ namespace
     using DevTools::Viewer::Director::Type::ShotEndKind;
     using DevTools::Viewer::Director::Type::ShotIdList;
     using DevTools::Viewer::Director::Type::ShotIndexList;
+    using DevTools::Viewer::Director::Type::ShotKey;
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotList;
     using DevTools::Viewer::Director::Type::ShotMark;
@@ -60,6 +66,7 @@ namespace
         "#     the start of best, first, fastest and random is in seconds of the run they take\n"
         "#   fov|<id>|<vertical degrees of the picture>\n"
         "#   path|<id>|<file of the folder Paths, without .json>|<actor or - for the one of the file>|<from second>\n"
+        "#   key|<id>|<second>|<x> <y> <z>|<yaw> <pitch>|<fov or - for the one before>|<ease|flow>\n"
         "#   sequence|<name>|<id> <id> ...\n"
         "#   active|<name>\n" };
 
@@ -467,7 +474,31 @@ namespace
     // return: Whether the line is one of what a shot has apart from its kind (AddToShot).
     auto IsMoveLine(std::string_view kind) -> bool
     {
-        return kind == "fov" || kind == "path";
+        return kind == "fov" || kind == "path" || kind == "key";
+    }
+
+    // return: The point of a line, or nothing when it is not one.
+    auto ParseKey(std::span<const std::string_view> fields) -> std::optional<ShotKey>
+    {
+        std::array<float, 3> eye{};
+        std::array<float, 2> angles{};
+        const std::optional<double> seconds{ fields.size() == 7 ? ParseDouble(fields[2]) : std::nullopt };
+        if (!seconds || !ParseNumbers(fields[3], eye) || !ParseNumbers(fields[4], angles)) return std::nullopt;
+
+        ShotKey key{ .Seconds = *seconds, .Pose = CameraPose{ .Eye = Vec3{ eye[0], eye[1], eye[2] }, .Yaw = angles[0] * k_RadiansPerDegree, .Pitch = angles[1] * k_RadiansPerDegree } };
+        if (Trim(fields[5]) != k_NoName)
+        {
+            std::array<float, 1> degrees{};
+            if (!ParseNumbers(fields[5], degrees)) return std::nullopt;
+
+            key.Pose.FovDegrees = degrees[0];
+        }
+
+        const std::string pace{ Lower(Trim(fields[6])) };
+        if (pace == KeyPaceName(KeyPace::Flow)) key.Pace = KeyPace::Flow;
+        else if (pace != KeyPaceName(KeyPace::Ease)) return std::nullopt;
+
+        return key;
     }
 
     // Gives the shot what a line says. return: False when the line does not parse or the shot has that already.
@@ -491,6 +522,14 @@ namespace
             shot.Path = ShotPath{ .File = SanitizeName(fields[2]), .Actor = actor == k_NoName ? std::string{} : actor, .FromSeconds = *from };
             return true;
         }
+        if (kind == "key")
+        {
+            const std::optional<ShotKey> key{ ParseKey(fields) };
+            if (!key) return false;
+
+            shot.Keys.insert(std::ranges::upper_bound(shot.Keys, key->Seconds, {}, &ShotKey::Seconds), *key);
+            return true;
+        }
 
         return false;
     }
@@ -504,6 +543,13 @@ namespace
         {
             const std::string actor{ SanitizeName(shot.Path->Actor) };
             text += std::format("path|{}|{}|{}|{}\n", shot.Id, SanitizeName(shot.Path->File), actor.empty() ? k_NoName : actor, shot.Path->FromSeconds);
+        }
+        for (const ShotKey& key : shot.Keys)
+        {
+            // note: Rounded like the pose of the shot, so a save after another never moves an angle by its way to radians and back.
+            const CameraPose& pose{ key.Pose };
+            text += std::format("key|{}|{}|{:.3f} {:.3f} {:.3f}|{:.3f} {:.3f}|{}|{}\n", shot.Id, key.Seconds, pose.Eye.X, pose.Eye.Y, pose.Eye.Z, pose.Yaw * k_DegreesPerRadian,
+                pose.Pitch * k_DegreesPerRadian, pose.FovDegrees ? std::format("{}", *pose.FovDegrees) : std::string{ k_NoName }, KeyPaceName(key.Pace));
         }
         return text;
     }

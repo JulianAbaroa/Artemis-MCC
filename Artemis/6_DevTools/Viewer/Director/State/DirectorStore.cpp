@@ -110,6 +110,18 @@ namespace DevTools::Viewer::Director::State
         return m_IsAddOrbitPending.exchange(false);
     }
 
+    auto DirectorStore::RequestKey(KeyRequest request) -> void
+    {
+        std::lock_guard<std::mutex> lock{ m_Mutex };
+        m_Key = request;
+    }
+
+    auto DirectorStore::ConsumeKey() -> std::optional<KeyRequest>
+    {
+        std::lock_guard<std::mutex> lock{ m_Mutex };
+        return std::exchange(m_Key, std::nullopt);
+    }
+
     auto DirectorStore::RequestPlayFromStart(std::string sequence) -> void
     {
         {
