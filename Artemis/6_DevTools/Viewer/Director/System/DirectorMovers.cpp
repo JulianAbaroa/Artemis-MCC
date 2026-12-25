@@ -4,13 +4,10 @@ import :Movers;
 import Common.Math.Type;
 import Common.Math.System;
 import Engine.Render.DrawCapture.Type;
-import Engine.Render.DrawCapture.System;
 import Blam.Layout.Object.Type;
 import Animation.Skeleton.Type;
 import Animation.Skeleton.System;
 import Animation.Clip.Type;
-import Animation.Player.Type;
-import Animation.Player.System;
 import DevTools.Viewer.Animator.Type;
 import DevTools.Viewer.Animator.System;
 import DevTools.Viewer.Director.Type;
@@ -21,13 +18,13 @@ namespace
     using Common::Math::Type::Vec3;
     using Engine::Render::DrawCapture::Type::ActorMotion;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
-    using Animation::Skeleton::Type::Rig;
     using Animation::Clip::Type::AnimationClip;
-    using Animation::Player::Type::ClipBinding;
     using DevTools::Viewer::Animator::Type::Actor;
+    using DevTools::Viewer::Animator::Type::ActorModel;
     using DevTools::Viewer::Animator::Type::Prop;
-    using DevTools::Viewer::Animator::Type::PropMoment;
+    using DevTools::Viewer::Animator::Type::PropStretch;
     using DevTools::Viewer::Animator::Type::PropView;
+    using DevTools::Viewer::Animator::Type::StretchKind;
     using DevTools::Viewer::Director::Type::CameraPose;
     using DevTools::Viewer::Director::Type::MoverFile;
     using DevTools::Viewer::Director::Type::MoverKind;
@@ -42,15 +39,10 @@ namespace
     using Common::Math::System::Length;
     using Common::Math::System::Scale;
     using Common::Math::System::Subtract;
-    using Engine::Render::DrawCapture::System::PlaceOf;
     using Animation::Skeleton::System::FindNode;
     using Animation::Skeleton::System::FindSlot;
     using Animation::Skeleton::Type::k_NoNode;
-    using Animation::Player::System::BindClip;
-    using Animation::Player::System::ClipTime;
-    using Animation::Player::System::ComposePose;
-    using Animation::Player::System::SampleClip;
-    using DevTools::Viewer::Animator::System::FindClip;
+    using DevTools::Viewer::Animator::System::NodesAt;
     using DevTools::Viewer::Animator::System::PlaceProp;
     using DevTools::Viewer::Director::Type::k_ChaseSmooth;
     using DevTools::Viewer::Director::Type::k_MaxChaseDistance;
@@ -168,59 +160,50 @@ namespace
         return Scale(sum, 1.0f / count);
     }
 
-    // The clip of an actor on its model, to know where a node is at any second.
+    // The model of an actor, to know where its nodes are at any second of its clip, or why there is none.
     struct ActorWay
     {
-        std::shared_ptr<const AnimationClip> Clip{};
-        std::shared_ptr<const Rig> Body{};
-        ClipBinding Binding{};
-        BoneMatrix Root{};
-        std::uint32_t Clock{ 0 };
+        std::shared_ptr<const ActorModel> Model{};
         std::string Problem{};
-
-        // return: The nodes in the world at a second of the clip, or nothing.
-        auto NodesAt(double seconds) const -> std::optional<std::vector<BoneMatrix>>
-        {
-            std::vector<BoneMatrix> nodes(Body->Names.size());
-            if (!ComposePose(*Body, SampleClip(*Clip, Binding, *Body, ClipTime(*Clip, seconds, 1.0)), Root, nodes)) return std::nullopt;
-
-            return nodes;
-        }
     };
 
-    // return: The clip and the model of an actor, with the problem when something is not there.
-    // param clock: The object whose time is asked, 0 for any that goes with the loop of the actor.
-    auto WayOf(const Actor& actor, std::uint32_t clock, const MoverStage& stage) -> ActorWay
+    auto WayOf(const Actor& actor, const MoverStage& stage) -> ActorWay
     {
-        ActorWay way{ .Root = PlaceOf(actor.Position, actor.YawDegrees) };
-        way.Clip = actor.Motion == ActorMotion::Clip ? FindClip(stage.Clips, actor.Clip) : nullptr;
-        if (!way.Clip || !(way.Clip->Duration > 0.0) || way.Clip->Duration > k_MaxMoverSeconds)
+        if (actor.Motion != ActorMotion::Clip) return ActorWay{ .Problem = std::format("the actor {} plays no clip", actor.Name) };
+
+        ActorWay way{ .Model = stage.ModelOf ? stage.ModelOf(actor.Id) : nullptr };
+        if (!way.Model)
+        {
+            way.Problem = std::format("the actor {} was not drawn yet in this match", actor.Name);
+            return way;
+        }
+
+        const std::shared_ptr<const AnimationClip>& clip{ way.Model->Clip.Clip };
+        if (!clip || !(clip->Duration > 0.0) || clip->Duration > k_MaxMoverSeconds)
         {
             way.Problem = std::format("the actor {} plays no clip that can be read, or one of more than {:.0f} minutes", actor.Name, k_MaxMoverSeconds / 60.0);
-            return way;
         }
-
-        for (const Prop& prop : stage.Scene.Props)
-        {
-            if (prop.Actor != actor.Id || !prop.Gesture.empty() || (clock != 0 && prop.Id != clock)) continue;
-
-            const std::optional<PropMoment> moment{ stage.MomentOf ? stage.MomentOf(prop.Id) : std::nullopt };
-            if (!moment || !moment->Body || !moment->Body->IsValid) continue;
-
-            way.Body = moment->Body;
-            way.Clock = prop.Id;
-            way.Binding = BindClip(*way.Clip, *way.Body);
-            return way;
-        }
-
-        way.Problem = std::format("the model of the actor {} is not known: it needs an object of the scene that goes with its clip, and both drawn", actor.Name);
         return way;
     }
 
-    // Works out a way from where the subject is at each second.
-    auto MakeWay(const ActorWay& way, std::stop_token stop, bool isActor, const std::function<std::optional<Vec3>(double, const std::vector<BoneMatrix>&)>& placeAt) -> MoverFile
+    // return: How long after the end of a clip the object still moves. The time of a clip that is not a loop goes on after its end, for what was thrown near it.
+    auto SecondsPast(const Prop& prop, const AnimationClip& clip) -> double
     {
-        const double length{ way.Clip->Duration };
+        if (clip.IsLooping) return 0.0;
+
+        double last{ clip.Duration };
+        for (const PropStretch& stretch : prop.Stretches)
+        {
+            last = (std::max)(last, static_cast<double>(stretch.Start) + (stretch.Kind == StretchKind::Flight ? static_cast<double>(stretch.Seconds) : 0.0));
+        }
+        return (std::min)(last, k_MaxMoverSeconds) - clip.Duration;
+    }
+
+    // Works out a way from where the subject is at each second.
+    // param past: The seconds after the end of the clip that are in the way too.
+    auto MakeWay(const ActorModel& model, std::stop_token stop, bool isActor, double past, const std::function<std::optional<Vec3>(double, const std::vector<BoneMatrix>&)>& placeAt) -> MoverFile
+    {
+        const double length{ model.Clip.Clip->Duration + past };
         const std::size_t steps{ (std::max)(std::size_t{ 1 }, static_cast<std::size_t>(std::lround(length * k_MoverRate))) };
         const double step{ length / static_cast<double>(steps) };
 
@@ -230,28 +213,25 @@ namespace
             if (stop.stop_requested()) return Fail("it was not worked out to its end");
 
             const double seconds{ static_cast<double>(index) * step };
-            const std::optional<std::vector<BoneMatrix>> nodes{ way.NodesAt(seconds) };
-            if (!nodes) return Fail("the model of the actor cannot take its clip");
-
-            seen[index] = placeAt(seconds, *nodes);
+            seen[index] = placeAt(seconds, NodesAt(model, seconds));
             if (seen[index] && !std::isfinite(Length(*seen[index]))) return Fail("its way has a number that is not one");
         }
         if (std::ranges::none_of(seen, [](const std::optional<Vec3>& point) { return point.has_value(); })) return Fail("it is not seen at any time of the clip");
 
-        MoverTrack track{ .Points = FillWay(seen, step), .Step = step, .Middle = MiddleOf(seen), .Clock = way.Clock };
-        track.IsLoop = way.Clip->IsLooping && (isActor || Length(Subtract(track.Points.front(), track.Points.back())) < k_MoverLoopGap);
+        MoverTrack track{ .Points = FillWay(seen, step), .Step = step, .Middle = MiddleOf(seen), .Clock = model.Actor };
+        track.IsLoop = model.Clip.Clip->IsLooping && (isActor || Length(Subtract(track.Points.front(), track.Points.back())) < k_MoverLoopGap);
         return MoverFile{ .Track = std::make_shared<const MoverTrack>(std::move(track)) };
     }
 
     auto BakeActor(const ShotSubject& subject, const Actor& actor, const MoverStage& stage) -> MoverFile
     {
-        const ActorWay way{ WayOf(actor, 0, stage) };
+        const ActorWay way{ WayOf(actor, stage) };
         if (!way.Problem.empty()) return Fail(way.Problem);
 
-        const std::int16_t node{ subject.Node.empty() ? FindSlot(*way.Body, k_HipsSlot) : FindNode(*way.Body, subject.Node) };
+        const std::int16_t node{ subject.Node.empty() ? FindSlot(*way.Model->Body, k_HipsSlot) : FindNode(*way.Model->Body, subject.Node) };
         if (node == k_NoNode) return Fail(std::format("the actor {} has no node {}", actor.Name, subject.Node.empty() ? k_HipsSlot : std::string_view{ subject.Node }));
 
-        return MakeWay(way, stage.Stop, true, [node](double, const std::vector<BoneMatrix>& nodes) { return std::optional<Vec3>{ PositionOf(nodes[static_cast<std::size_t>(node)]) }; });
+        return MakeWay(*way.Model, stage.Stop, true, 0.0, [node](double, const std::vector<BoneMatrix>& nodes) { return std::optional<Vec3>{ PositionOf(nodes[static_cast<std::size_t>(node)]) }; });
     }
 
     auto BakeObject(const Prop& prop, const Vec3& eye, const MoverStage& stage) -> MoverFile
@@ -268,21 +248,20 @@ namespace
             return MoverFile{ .Track = std::make_shared<const MoverTrack>(MoverTrack{ .Points = { point }, .Step = 1.0 / k_MoverRate, .Middle = point }) };
         }
 
-        const ActorWay way{ WayOf(*actor, prop.Id, stage) };
+        const ActorWay way{ WayOf(*actor, stage) };
         if (!way.Problem.empty()) return Fail(way.Problem);
 
+        const ActorModel& model{ *way.Model };
         std::string problem{};
-        MoverFile file{ MakeWay(way, stage.Stop, false, [&](double seconds, const std::vector<BoneMatrix>& nodes) -> std::optional<Vec3>
+        MoverFile file{ MakeWay(model, stage.Stop, false, SecondsPast(prop, *model.Clip.Clip), [&](double seconds, const std::vector<BoneMatrix>& nodes) -> std::optional<Vec3>
         {
             PropView view{ .Seconds = seconds, .Camera = eye };
             view.NodeAt = [&](std::string_view name, double at) -> std::optional<BoneMatrix>
             {
-                const std::int16_t node{ FindNode(*way.Body, name) };
+                const std::int16_t node{ FindNode(*model.Body, name) };
                 if (node == k_NoNode) return std::nullopt;
-                if (at >= seconds) return nodes[static_cast<std::size_t>(node)];
 
-                const std::optional<std::vector<BoneMatrix>> before{ way.NodesAt(at) };
-                return before ? std::optional<BoneMatrix>{ (*before)[static_cast<std::size_t>(node)] } : std::nullopt;
+                return at >= seconds ? nodes[static_cast<std::size_t>(node)] : NodesAt(model, at)[static_cast<std::size_t>(node)];
             };
 
             const auto found{ PlaceProp(prop, view) };

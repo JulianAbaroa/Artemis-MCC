@@ -780,7 +780,7 @@ namespace DevTools::Viewer::Director::System
             if (!isHeld && (mover == library->Files.end() || !mover->second.Track)) return false;
 
             const MoverTrack& track{ isHeld ? *m_Mover : *mover->second.Track };
-            const std::optional<double> seconds{ isHeld ? m_HeldSecond : track.Clock == 0 ? std::optional<double>{ 0.0 } : input.MoverSecondAt ? input.MoverSecondAt(track.Clock) : std::nullopt };
+            const std::optional<double> seconds{ isHeld ? m_HeldSecond : this->SecondOf(track, input) };
             if (!seconds)
             {
                 m_Log.Message("[DirectorService] WARNING: The reference of \"{}\" is not taken: {} is not drawn, so where it is now is not known.", shot.Name, shot.Rail->Subject.Name);
@@ -790,6 +790,17 @@ namespace DevTools::Viewer::Director::System
             shot.Rail->Reference = MoverAt(track, *seconds, static_cast<double>(shot.Rail->Smooth));
             return true;
         });
+    }
+
+    auto DirectorService::SecondOf(const MoverTrack& track, const DirectorInput& input) const -> std::optional<double>
+    {
+        if (track.Clock == 0) return 0.0;
+
+        const auto actor{ std::ranges::find(input.Actors, track.Clock, &StageActor::Id) };
+        const auto clock{ actor != input.Actors.end() && !actor->Clip.empty() ? m_ClockStore.GetClock(track.Clock) : std::nullopt };
+
+        // note: It goes on after the end of a clip that is not a loop, as what was thrown near it does.
+        return clock ? std::optional<double>{ clock->Elapsed } : std::nullopt;
     }
 
     auto DirectorService::MoverPose(const Shot& shot, const DirectorInput& input) -> std::optional<CameraPose>
@@ -806,9 +817,8 @@ namespace DevTools::Viewer::Director::System
         if (m_MoveProblem.empty() && !m_Mover) m_MoveProblem = std::format("the way of {} is being worked out", name);
         if (!m_Mover) return std::nullopt;
 
-        // note: A subject that never moves has no clock.
         std::optional<double> seconds{ isOver ? m_HeldSecond : std::nullopt };
-        if (!seconds) seconds = m_Mover->Clock == 0 ? std::optional<double>{ 0.0 } : input.MoverSecondAt ? input.MoverSecondAt(m_Mover->Clock) : std::nullopt;
+        if (!seconds) seconds = this->SecondOf(*m_Mover, input);
         if (!seconds)
         {
             m_MoveProblem = std::format("{} is not drawn, so its time is not known", name);

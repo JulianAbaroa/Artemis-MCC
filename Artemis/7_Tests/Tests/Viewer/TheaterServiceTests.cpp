@@ -10,6 +10,7 @@ import Blam.Layout.Pose.Type;
 import Blam.Layout.Pose.System;
 import Blam.Runtime.Theater.Type;
 import Blam.Runtime.Theater.System;
+import DevTools.Viewer.Animator.State;
 import DevTools.Viewer.Director.Type;
 import DevTools.Viewer.Director.State;
 import DevTools.Viewer.Director.System;
@@ -597,7 +598,8 @@ TEST(TheaterServiceTests, TheCameraOfARetakeIsTheOneOfTheGhostsOnScreenInEveryTa
     DirectorStore store{};
     TrackStore tracks{};
     DevTools::Viewer::Director::State::PathStore paths{};
-    DirectorService director{ store, tracks, paths, stage.m_Log };
+    DevTools::Viewer::Animator::State::ClockStore clocks{};
+    DirectorService director{ store, tracks, paths, clocks, stage.m_Log };
     store.SetFile(file);
 
     for (int take{ 0 }; take < 2; ++take)

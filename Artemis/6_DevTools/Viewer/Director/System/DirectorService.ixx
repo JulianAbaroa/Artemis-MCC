@@ -13,6 +13,7 @@ export import :PathReader;
 import Common.Engine.Type;
 import Common.Math.Type;
 import Common.Log.System;
+import DevTools.Viewer.Animator.State;
 import DevTools.Viewer.Director.Type;
 import DevTools.Viewer.Director.State;
 import DevTools.Viewer.Theater.Type;
@@ -63,6 +64,7 @@ export namespace DevTools::Viewer::Director::System
         using CameraPose = DevTools::Viewer::Director::Type::CameraPose;
         using MoverTrack = DevTools::Viewer::Director::Type::MoverTrack;
         using PathStore = DevTools::Viewer::Director::State::PathStore;
+        using ClockStore = DevTools::Viewer::Animator::State::ClockStore;
         using RoundKey = DevTools::Viewer::Director::Type::RoundKey;
         using SubjectKey = DevTools::Viewer::Director::Type::SubjectKey;
         using CuePhase = DevTools::Viewer::Director::Type::CuePhase;
@@ -75,8 +77,8 @@ export namespace DevTools::Viewer::Director::System
         using TrackStore = DevTools::Viewer::Director::State::TrackStore;
 
     public:
-        DirectorService(DirectorStore& store, TrackStore& trackStore, PathStore& pathStore, Log& log) :
-            m_Store(store), m_TrackStore(trackStore), m_PathStore(pathStore), m_Log(log) {}
+        DirectorService(DirectorStore& store, TrackStore& trackStore, PathStore& pathStore, ClockStore& clockStore, Log& log) :
+            m_Store(store), m_TrackStore(trackStore), m_PathStore(pathStore), m_ClockStore(clockStore), m_Log(log) {}
         ~DirectorService() = default;
 
         DirectorService(const DirectorService&) = delete;
@@ -116,6 +118,7 @@ export namespace DevTools::Viewer::Director::System
         DirectorStore& m_Store;
         TrackStore& m_TrackStore;
         PathStore& m_PathStore;
+        ClockStore& m_ClockStore;
         Log& m_Log;
 
         // Persistence.
@@ -338,6 +341,9 @@ export namespace DevTools::Viewer::Director::System
 
         // Answers a request of the panel: where the subject of a rail is now is its reference.
         auto TakeReference(const DirectorInput& input) -> void;
+
+        // return: The second of its clip the subject of a way is at now, 0 for one that never moves, or nothing when its actor is not drawn.
+        auto SecondOf(const MoverTrack& track, const DirectorInput& input) const -> std::optional<double>;
 
         // return: The same for a rail or a chase, by the clip of the actor of its subject.
         auto MoverPose(const Shot& shot, const DirectorInput& input) -> std::optional<CameraPose>;

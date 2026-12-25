@@ -4,6 +4,7 @@ import Common.Engine.Type;
 import Common.Math.System;
 import Engine.Base.Pov.System;
 import Engine.Control.Simulation.Type;
+import Engine.Render.DrawCapture.Type;
 import Blam.MapModel.Definitions.Type;
 import Blam.MapModel.World.Type;
 import Perception.Entities.Type;
@@ -22,6 +23,7 @@ import std;
 
 namespace
 {
+    using Engine::Render::DrawCapture::Type::ActorMotion;
     using DevTools::Viewer::Camera::Type::Mode;
     using DevTools::Viewer::Director::Type::CameraPose;
     using DevTools::Viewer::Director::Type::DirectorFile;
@@ -368,14 +370,9 @@ namespace DevTools::Viewer::Scene::System
 
         for (const auto& actor : m_AnimatorStore.CopyScene().Actors)
         {
-            m_StageActors.push_back(StageActor{ .Name = SanitizeName(actor.Name), .Position = actor.Position, .YawDegrees = actor.YawDegrees });
+            m_StageActors.push_back(StageActor{ .Name = SanitizeName(actor.Name), .Position = actor.Position, .YawDegrees = actor.YawDegrees, .Id = actor.Id,
+                .Clip = actor.IsVisible && actor.Motion == ActorMotion::Clip ? actor.Clip : std::string{} });
         }
-    }
-
-    auto SceneService::MoverSecondOf(std::uint32_t prop) const -> std::optional<double>
-    {
-        const auto moment{ m_AnimatorStore.IsOnStage() ? m_PropStore.GetMoment(prop) : std::nullopt };
-        return moment && moment->Body ? std::optional<double>{ moment->Clock.Seconds } : std::nullopt;
     }
 
     auto SceneService::RunDirector(const std::shared_ptr<const Tick>& tick) -> DirectorFrame
@@ -391,7 +388,7 @@ namespace DevTools::Viewer::Scene::System
         const DirectorInput input{ .Now = std::chrono::steady_clock::now(), .Theater = clock, .Runs = loaded.Load == clock.Load ? loaded.Runs : nullptr,
             .Panel = m_TheaterStore.GetControls(), .HasRoster = tick != nullptr, .Roster = m_Roster,
             .Round = tick && tick->Match ? std::optional<std::int16_t>{ tick->Match->RoundIndex } : std::nullopt, .Subjects = m_FollowSubjects,
-            .Actors = m_StageActors, .MoverSecondAt = [this](std::uint32_t prop) { return this->MoverSecondOf(prop); }, .IsFovIgnored = m_CameraService.IsFovIgnored(),
+            .Actors = m_StageActors, .IsFovIgnored = m_CameraService.IsFovIgnored(),
             .Wall = m_DirectorStore.GetWallResult() };
 
         const DirectorFrame frame{ m_DirectorService.Update(input) };

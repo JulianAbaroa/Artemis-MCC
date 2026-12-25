@@ -170,7 +170,7 @@ export namespace DevTools::Viewer::Director::Type
         bool IsLoop{ false };
         // The middle of where it is seen.
         Vec3 Middle{};
-        // The object of the scene whose time is the one of the way, 0 for one that never moves.
+        // The actor of the scene whose time is the one of the way, by its id, 0 for one that never moves.
         std::uint32_t Clock{ 0 };
     };
 
@@ -232,5 +232,8 @@ export namespace DevTools::Viewer::Director::Type
         std::string Name{};
         Vec3 Position{};
         float YawDegrees{ 0.0f };
+        std::uint32_t Id{ 0 };
+        // The clip that moves it, empty for one that is not visible or that a clip does not move.
+        std::string Clip{};
     };
 }

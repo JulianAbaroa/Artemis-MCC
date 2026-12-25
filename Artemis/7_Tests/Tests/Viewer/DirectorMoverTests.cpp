@@ -7,10 +7,13 @@ import Blam.Layout.Object.Type;
 import Animation.Skeleton.Type;
 import Animation.Skeleton.System;
 import Animation.Clip.Type;
+import Animation.Correction.Type;
+import Animation.Correction.System;
 import Services.Settings.State;
 import DevTools.Viewer.Camera.State;
 import DevTools.Viewer.Animator.Type;
 import DevTools.Viewer.Animator.State;
+import DevTools.Viewer.Animator.System;
 import DevTools.Viewer.Director.Type;
 import DevTools.Viewer.Director.State;
 import DevTools.Viewer.Director.System;
@@ -33,18 +36,23 @@ namespace
     using Animation::Clip::Type::AnimationClip;
     using Animation::Clip::Type::TrackCurve;
     using DevTools::Viewer::Animator::Type::Actor;
-    using DevTools::Viewer::Animator::Type::ClipFile;
-    using DevTools::Viewer::Animator::Type::ClipLibrary;
+    using Animation::Correction::Type::BoundCorrections;
+    using Animation::Correction::Type::ClipCorrection;
+    using Animation::Correction::Type::CorrectionKey;
+    using Animation::Correction::Type::CorrectionList;
+    using Animation::Correction::Type::CorrectionSpan;
+    using DevTools::Viewer::Animator::Type::ActorClock;
+    using DevTools::Viewer::Animator::Type::ActorModel;
+    using DevTools::Viewer::Animator::Type::ClipRig;
     using DevTools::Viewer::Animator::Type::Prop;
-    using DevTools::Viewer::Animator::Type::PropMoment;
     using DevTools::Viewer::Animator::Type::PropStretch;
     using DevTools::Viewer::Animator::Type::Scene;
     using DevTools::Viewer::Animator::Type::StretchKind;
     using Services::Settings::State::SettingsStore;
     using DevTools::Viewer::Camera::State::CameraStore;
     using DevTools::Viewer::Animator::State::AnimatorStore;
-    using DevTools::Viewer::Animator::State::ClipStore;
-    using DevTools::Viewer::Animator::State::PropStore;
+    using DevTools::Viewer::Animator::State::ActorModelStore;
+    using DevTools::Viewer::Animator::State::ClockStore;
     using DevTools::Viewer::Director::State::DirectorStore;
     using DevTools::Viewer::Director::State::PathStore;
     using DevTools::Viewer::Director::State::TrackStore;
@@ -65,11 +73,14 @@ namespace
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotRail;
     using DevTools::Viewer::Director::Type::ShotSubject;
+    using DevTools::Viewer::Director::Type::StageActor;
     using Tests::Support::Log::CollectingSink;
     using namespace DevTools::Viewer::Director::System;
 
     using Animation::Skeleton::System::BindSkeleton;
     using Animation::Skeleton::System::ParseSkeleton;
+    using Animation::Correction::System::BindCorrections;
+    using DevTools::Viewer::Animator::System::BindOnce;
 
     constexpr float k_HalfTurn{ std::numbers::pi_v<float> };
 
@@ -109,7 +120,7 @@ namespace
     {
         std::shared_ptr<const Rig> Body{};
         Scene Set{};
-        ClipLibrary Clips{};
+        ActorModel Model{};
         bool IsDrawn{ true };
 
         Stage()
@@ -125,7 +136,7 @@ namespace
             clip.Hips.Curve = TrackCurve::Linear;
             clip.Hips.Times = { 0.0, 1.0, 2.0 };
             clip.Hips.Values = { { 0.0, 0.0, 0.0 }, { 1.0, 0.0, 0.0 }, { 0.0, 0.0, 0.0 } };
-            Clips.Files.push_back(ClipFile{ .Name = "step", .Clip = std::make_shared<const AnimationClip>(std::move(clip)) });
+            this->Play(std::move(clip));
 
             Set.Actors.push_back(Actor{ .Id = 1, .Name = "Chika", .Position = Vec3{ 10.0f, 0.0f, 0.0f }, .Motion = ActorMotion::Clip, .Clip = "step" });
             Prop cone{ .Id = 5, .Name = "Cone", .Actor = 1 };
@@ -140,11 +151,18 @@ namespace
 
         std::string Problem{};
 
+        // Gives the actor another clip.
+        auto Play(AnimationClip clip) -> void
+        {
+            ClipRig rig{ .Body = Body };
+            Model = ActorModel{ .Actor = 1, .Body = Body, .Clip = BindOnce(rig, std::make_shared<const AnimationClip>(std::move(clip))), .Root = PlaceAlong(10.0f, 0.0f) };
+        }
+
         auto Bake(MoverKind kind, std::string name, std::string node = {}) const -> MoverFile
         {
-            const MoverStage stage{ .Scene = Set, .Clips = Clips, .MomentOf = [this](std::uint32_t prop)
+            const MoverStage stage{ .Scene = Set, .ModelOf = [this](std::uint32_t actor)
             {
-                return IsDrawn ? std::optional<PropMoment>{ PropMoment{ .Prop = prop, .Body = Body } } : std::nullopt;
+                return IsDrawn && actor == 1 ? std::make_shared<const ActorModel>(Model) : nullptr;
             } };
             return BakeMover(ShotSubject{ .Kind = kind, .Name = std::move(name), .Node = std::move(node) }, Vec3{}, stage);
         }
@@ -157,7 +175,9 @@ namespace
         DirectorStore Store{};
         TrackStore Tracks{};
         PathStore Paths{};
-        DirectorService Service{ Store, Tracks, Paths, Logger };
+        ClockStore Clocks{};
+        DirectorService Service{ Store, Tracks, Paths, Clocks, Logger };
+        // The second the actor 5 is at, nothing while it is not in the scene.
         std::optional<double> Clock{};
 
         // The reader of the test answers every question, unless it is off.
@@ -181,7 +201,13 @@ namespace
         {
             const auto now{ steady_clock::time_point{ std::chrono::seconds{ 1000 } } + std::chrono::duration_cast<steady_clock::duration>(std::chrono::duration<double>(seconds)) };
             if (IsReaderOn) Paths.Answer(Paths.GetAsked() + 1);
-            return Service.Update(DirectorInput{ .Now = now, .MoverSecondAt = [this](std::uint32_t) { return Clock; } });
+            std::vector<StageActor> actors{};
+            if (Clock)
+            {
+                Clocks.SetClock(5, ActorClock{ .Seconds = *Clock, .Length = 20.0, .Elapsed = *Clock });
+                actors.push_back(StageActor{ .Name = "Chika", .Id = 5, .Clip = "step" });
+            }
+            return Service.Update(DirectorInput{ .Now = now, .Actors = actors });
         }
     };
 }
@@ -409,7 +435,7 @@ TEST(DirectorMoverTests, TheWayOfAnActorIsTheOneOfItsNodeInTheWorld)
     ASSERT_TRUE(hips.Track) << hips.Problem;
     EXPECT_TRUE(hips.Problem.empty());
     EXPECT_TRUE(hips.Track->IsLoop);
-    EXPECT_EQ(hips.Track->Clock, 5u);
+    EXPECT_EQ(hips.Track->Clock, 1u);
     ASSERT_EQ(hips.Track->Points.size(), 61u);
     EXPECT_NEAR(hips.Track->Points[0].X, 10.0f, 1e-4f);
     EXPECT_NEAR(hips.Track->Points[0].Z, 1.0f, 1e-4f);
@@ -445,6 +471,45 @@ TEST(DirectorMoverTests, TheWayOfAnObjectThatIsThrownEndsSoftlyWhenItIsGone)
     }
 }
 
+TEST(DirectorMoverTests, TheWayHasTheCorrectionsOfTheClip)
+{
+    Stage stage{};
+    const CorrectionList list{ .Clip = "step", .Skeleton = "two",
+        .Items = { ClipCorrection{ .Span = CorrectionSpan{ .At = 1.0, .Enter = 0.2, .Hold = 0.2, .Exit = 0.2 }, .Keys = { CorrectionKey{ .Hips = Vec3{ 0.0f, 0.0f, 0.3f } } } } } };
+    stage.Model.Clip.Corrections = std::make_shared<const BoundCorrections>(BindCorrections(list, *stage.Body));
+
+    const MoverFile hips{ stage.Bake(MoverKind::Actor, "Chika") };
+    ASSERT_TRUE(hips.Track) << hips.Problem;
+    EXPECT_NEAR(hips.Track->Points[0].Z, 1.0f, 1e-4f);
+    EXPECT_NEAR(hips.Track->Points[33].Z, 1.3f, 1e-4f);
+
+    // What it has in its hand goes with the hand that is corrected.
+    const MoverFile cone{ stage.Bake(MoverKind::Object, "Cone") };
+    ASSERT_TRUE(cone.Track) << cone.Problem;
+    EXPECT_NEAR(cone.Track->Points[33].Z, 1.3f, 1e-4f);
+}
+
+TEST(DirectorMoverTests, WhatIsThrownNearTheEndOfAClipThatIsNotALoopGetsWhereItGoes)
+{
+    Stage stage{};
+    AnimationClip clip{ *stage.Model.Clip.Clip };
+    clip.IsLooping = false;
+    stage.Play(std::move(clip));
+    stage.Set.Props[1].Stretches[1] = PropStretch{ .Start = 1.8f, .Kind = StretchKind::Flight, .Position = Vec3{ 20.0f, 0.0f, 0.0f }, .Seconds = 1.2f, .Arc = 0.0f };
+
+    const MoverFile grenade{ stage.Bake(MoverKind::Object, "Grenade") };
+    ASSERT_TRUE(grenade.Track) << grenade.Problem;
+    EXPECT_FALSE(grenade.Track->IsLoop);
+    ASSERT_EQ(grenade.Track->Points.size(), 91u);
+    EXPECT_NEAR(grenade.Track->Points[90].X, 20.0f, 1e-3f);
+
+    // The actor stays at the end of its clip.
+    const MoverFile hips{ stage.Bake(MoverKind::Actor, "Chika") };
+    ASSERT_TRUE(hips.Track) << hips.Problem;
+    ASSERT_EQ(hips.Track->Points.size(), 61u);
+    EXPECT_NEAR(MoverAt(*hips.Track, 3.0, 0.2).X, 10.0f, 1e-4f);
+}
+
 TEST(DirectorMoverTests, AWayThatCannotBeWorkedOutSaysWhy)
 {
     Stage stage{};
@@ -463,8 +528,8 @@ TEST(DirectorMoverTests, AWayThatCannotBeWorkedOutSaysWhy)
     // One that is stopped gives no part of a way.
     std::stop_source stop{};
     stop.request_stop();
-    EXPECT_FALSE(BakeMover(ShotSubject{ .Name = "Chika" }, Vec3{}, MoverStage{ .Scene = stage.Set, .Clips = stage.Clips,
-        .MomentOf = [&stage](std::uint32_t prop) { return std::optional<PropMoment>{ PropMoment{ .Prop = prop, .Body = stage.Body } }; }, .Stop = stop.get_token() }).Track);
+    EXPECT_FALSE(BakeMover(ShotSubject{ .Name = "Chika" }, Vec3{}, MoverStage{ .Scene = stage.Set,
+        .ModelOf = [&stage](std::uint32_t) { return std::make_shared<const ActorModel>(stage.Model); }, .Stop = stop.get_token() }).Track);
 
     // One that goes with a gesture has another clock.
     stage.Set.Props[1].Gesture = "throw";
@@ -477,9 +542,9 @@ TEST(DirectorMoverTests, AWayThatCannotBeWorkedOutSaysWhy)
 
     // A clip that is too long is said too.
     Stage endless{};
-    AnimationClip clip{ *endless.Clips.Files[0].Clip };
+    AnimationClip clip{ *endless.Model.Clip.Clip };
     clip.Duration = 901.0;
-    endless.Clips.Files[0].Clip = std::make_shared<const AnimationClip>(std::move(clip));
+    endless.Play(std::move(clip));
     EXPECT_FALSE(endless.Bake(MoverKind::Actor, "Chika").Track);
     EXPECT_TRUE(endless.Bake(MoverKind::Actor, "Chika").Problem.contains("15 minutes"));
 
@@ -749,27 +814,26 @@ TEST(DirectorMoverTests, TheReaderWorksOutTheWaysOfTheShotsAndAgainWhenTheSceneC
     DirectorStore director{};
     PathStore paths{};
     AnimatorStore animator{};
-    ClipStore clips{};
-    PropStore props{};
+    ActorModelStore models{};
 
     DirectorFile file{};
     file.Shots.push_back(RailShot(ShotRail{}));
     director.SetFile(std::move(file));
-    clips.Publish(stage.Clips);
     animator.SetOnStage(true);
 
-    // The store gives its own ids to the scene, and the objects are drawn with them.
-    const auto put{ [&animator, &props, &stage](const Scene& scene)
+    // The store gives its own ids to the scene, and the actor is drawn with its own.
+    const auto put{ [&animator, &models, &stage](const Scene& scene)
     {
         animator.SetScene(scene);
-        const Scene kept{ animator.CopyScene() };
-        props.Publish(kept.Props);
-        for (const Prop& prop : kept.Props) props.SetMoment(PropMoment{ .Prop = prop.Id, .Body = stage.Body });
+        ActorModel model{ stage.Model };
+        model.Actor = animator.CopyScene().Actors[0].Id;
+        model.Root = PlaceAlong(scene.Actors[0].Position.X, 0.0f);
+        models.Publish(std::move(model));
     } };
     put(stage.Set);
     camera.SetActive(true);
 
-    PathService service{ log, settings, camera, director, paths, animator, clips, props };
+    PathService service{ log, settings, camera, director, paths, animator, models };
     service.OnFrame();
 
     // An answer has everything the stores had when it was asked for.

@@ -2,6 +2,7 @@
 
 import Common.Log.System;
 import Common.Math.Type;
+import DevTools.Viewer.Animator.State;
 import DevTools.Viewer.Roster.Type;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Director.Type;
@@ -110,7 +111,8 @@ namespace
         DirectorStore Store{};
         TrackStore Tracks{};
         PathStore Paths{};
-        DirectorService Service{ Store, Tracks, Paths, Logger };
+        DevTools::Viewer::Animator::State::ClockStore Clocks{};
+        DirectorService Service{ Store, Tracks, Paths, Clocks, Logger };
         std::vector<StageActor> Actors{};
         bool IsFovIgnored{ false };
         TheaterShownClock Clock{};

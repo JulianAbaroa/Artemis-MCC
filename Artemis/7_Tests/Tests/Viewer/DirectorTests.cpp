@@ -14,6 +14,7 @@ import Perception.Entities.Type;
 import Perception.Players.Type;
 import Views.Raycast.Type;
 import Views.Raycast.System;
+import DevTools.Viewer.Animator.State;
 import DevTools.Viewer.Interpolation.Type;
 import DevTools.Viewer.Roster.Type;
 import DevTools.Viewer.Theater.Type;
@@ -295,7 +296,8 @@ namespace
         DirectorStore Store{};
         TrackStore Tracks{};
         PathStore Paths{};
-        DirectorService Service{ Store, Tracks, Paths, Logger };
+        DevTools::Viewer::Animator::State::ClockStore Clocks{};
+        DirectorService Service{ Store, Tracks, Paths, Clocks, Logger };
     };
 
     // A theater of the tests as the player is: it takes the hold of the last frame, goes over the switches of the user, and shows its seconds in the next.

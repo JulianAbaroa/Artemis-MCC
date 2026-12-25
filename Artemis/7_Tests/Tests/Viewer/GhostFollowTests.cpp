@@ -5,6 +5,7 @@ import Common.Log.Type;
 import Common.Log.System;
 import Common.Math.Type;
 import Blam.Runtime.Theater.Type;
+import DevTools.Viewer.Animator.State;
 import DevTools.Viewer.Roster.Type;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Theater.System;
@@ -194,7 +195,8 @@ namespace
         DirectorStore Store{};
         TrackStore Tracks{};
         PathStore Paths{};
-        DirectorService Service{ Store, Tracks, Paths, Logger };
+        DevTools::Viewer::Animator::State::ClockStore Clocks{};
+        DirectorService Service{ Store, Tracks, Paths, Clocks, Logger };
         std::shared_ptr<const TheaterLibrary> Runs{};
         std::uint64_t Load{ 0 };
         // Whether the frame has a tick of the match, which gives the roster.

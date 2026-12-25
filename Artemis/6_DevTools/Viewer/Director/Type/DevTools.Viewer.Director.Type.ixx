@@ -708,9 +708,6 @@ export namespace DevTools::Viewer::Director::Type
         // The actors of the scene of the Animator, in its order. Empty with the scene off the stage.
         std::span<const StageActor> Actors{};
 
-        // The second of its clip the actor of an object of the scene is at (MoverTrack::Clock), nothing when it is not drawn.
-        std::function<std::optional<double>(std::uint32_t)> MoverSecondAt{};
-
         // Whether the game did not take the field of view of the last frame that asked for one.
         bool IsFovIgnored{ false };
 
@@ -849,8 +846,8 @@ export namespace DevTools::Viewer::Director::Type
     struct MoverStage
     {
         const Animator::Type::Scene& Scene;
-        const Animator::Type::ClipLibrary& Clips;
-        std::function<std::optional<Animator::Type::PropMoment>(std::uint32_t)> MomentOf{};
+        // The model of an actor by its id, null before it was drawn.
+        std::function<std::shared_ptr<const Animator::Type::ActorModel>(std::uint32_t)> ModelOf{};
         // Leaves the way that is being worked out.
         std::stop_token Stop{};
     };

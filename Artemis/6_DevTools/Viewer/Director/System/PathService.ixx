@@ -44,7 +44,7 @@ export namespace DevTools::Viewer::Director::System
     };
 
     // Reads the paths the shots of the open file use (CAM.1) and works out the ways of the subjects of their rails and chases (CAM.4), on a thread of its own that looks
-    // every k_PathReadPause while the Viewer is active. A way is worked out again when the scene, the clips or the model of its actor change.
+    // every k_PathReadPause while the Viewer is active. A way is worked out again when the scene or the model of an actor change, which its clip and its corrections are part of.
     // note: Of the Animator it only reads the stores.
     // It answers the questions of PathStore at once, so a take always starts with the files as they are then.
     // note: OnFrame is for the thread of Present: it only starts the thread, the first time the Viewer is active.
@@ -54,8 +54,7 @@ export namespace DevTools::Viewer::Director::System
         using Log = Common::Log::System::Log;
         using SettingsStore = Services::Settings::State::SettingsStore;
         using AnimatorStore = DevTools::Viewer::Animator::State::AnimatorStore;
-        using ClipStore = DevTools::Viewer::Animator::State::ClipStore;
-        using PropStore = DevTools::Viewer::Animator::State::PropStore;
+        using ActorModelStore = DevTools::Viewer::Animator::State::ActorModelStore;
         using MoverLibrary = DevTools::Viewer::Director::Type::MoverLibrary;
         using Shot = DevTools::Viewer::Director::Type::Shot;
         using CameraStore = DevTools::Viewer::Camera::State::CameraStore;
@@ -64,9 +63,9 @@ export namespace DevTools::Viewer::Director::System
 
     public:
         PathService(Log& log, const SettingsStore& settingsStore, const CameraStore& cameraStore, const DirectorStore& directorStore, PathStore& pathStore,
-            const AnimatorStore& animatorStore, const ClipStore& clipStore, const PropStore& propStore) :
+            const AnimatorStore& animatorStore, const ActorModelStore& modelStore) :
             m_Log(log), m_SettingsStore(settingsStore), m_CameraStore(cameraStore), m_DirectorStore(directorStore), m_PathStore(pathStore),
-            m_AnimatorStore(animatorStore), m_ClipStore(clipStore), m_PropStore(propStore) {}
+            m_AnimatorStore(animatorStore), m_ModelStore(modelStore) {}
         ~PathService() = default;
 
         PathService(const PathService&) = delete;
@@ -81,14 +80,13 @@ export namespace DevTools::Viewer::Director::System
         const DirectorStore& m_DirectorStore;
         PathStore& m_PathStore;
         const AnimatorStore& m_AnimatorStore;
-        const ClipStore& m_ClipStore;
-        const PropStore& m_PropStore;
+        const ActorModelStore& m_ModelStore;
 
         // Of the thread.
         PathFolder m_Folder{};
         std::map<std::string, std::string> m_LoggedProblems{};
         MoverLibrary m_Movers{};
-        // What the ways were worked out from: the scene, the clips and the models.
+        // What the ways were worked out from: the scene and the models.
         std::string m_MoverStamp{};
         bool m_IsFaultLogged{ false };
 

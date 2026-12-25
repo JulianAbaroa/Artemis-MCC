@@ -29,8 +29,8 @@ export namespace DevTools::Viewer::Director::System
     // return: The camera of a chase with its subject at the second of the clip.
     auto ChasePose(const Director::Type::Shot& shot, const Director::Type::MoverTrack& track, double seconds) -> Director::Type::CameraPose;
 
-    // Works out the way of a subject over the clip of its actor. The model of an actor is only known by an object of the scene that goes with it and is drawn, and its
-    // gestures and the corrections of its pose are not in the way.
+    // Works out the way of a subject over the clip of its actor, with its corrections and its contacts, from the model the Animator has of each actor that was drawn
+    // (ActorModel and NodesAt). Its gestures and a pose that is being edited are not in the way.
     // return: The way, or the problem. A subject that is not seen in a part goes on from its last speed until it stops, and to where it is seen again.
     auto BakeMover(const Director::Type::ShotSubject& subject, const Common::Math::Type::Vec3& eye, const Director::Type::MoverStage& stage) -> Director::Type::MoverFile;
 }

@@ -10,9 +10,8 @@ import std;
 namespace
 {
     using DevTools::Viewer::Animator::Type::Actor;
-    using DevTools::Viewer::Animator::Type::ClipLibrary;
+    using DevTools::Viewer::Animator::Type::ActorModel;
     using DevTools::Viewer::Animator::Type::Prop;
-    using DevTools::Viewer::Animator::Type::PropMoment;
     using DevTools::Viewer::Animator::Type::Scene;
     using DevTools::Viewer::Director::Type::CameraPath;
     using DevTools::Viewer::Director::Type::MoverFile;
@@ -223,29 +222,30 @@ namespace DevTools::Viewer::Director::System
         Scene scene{ m_AnimatorStore.IsOnStage() ? m_AnimatorStore.CopyScene() : Scene{} };
         for (Actor& actor : scene.Actors) actor.Name = SanitizeName(actor.Name);
         for (Prop& prop : scene.Props) prop.Name = SanitizeName(prop.Name);
-        const std::shared_ptr<const ClipLibrary> clips{ m_ClipStore.Share() };
-        std::map<std::uint32_t, PropMoment> moments{};
-        for (const Prop& prop : scene.Props)
+        std::map<std::uint32_t, std::shared_ptr<const ActorModel>> models{};
+        std::string stamp{ std::format("{}", revision) };
+        for (const Actor& actor : scene.Actors)
         {
-            if (std::optional<PropMoment> moment{ m_PropStore.GetMoment(prop.Id) }) moments.emplace(prop.Id, std::move(*moment));
+            const std::shared_ptr<const ActorModel> model{ m_ModelStore.Find(actor.Id) };
+            if (!model) continue;
+
+            models.emplace(actor.Id, model);
+            stamp += std::format(" {}:{}", actor.Id, model->Stamp);
         }
 
-        std::string stamp{ std::format("{} {}", revision, clips->Version) };
-        for (const auto& [id, moment] : moments) stamp += std::format(" {}:{}", id, static_cast<const void*>(moment.Body.get()));
         const bool isSame{ stamp == m_MoverStamp };
         if (isSame && std::ranges::equal(wanted, m_Movers.Files, {}, [](const auto& item) { return item.first; }, [](const auto& item) { return item.first; })) return;
 
         MoverLibrary library{};
         for (const Actor& actor : scene.Actors)
         {
-            const auto body{ std::ranges::find_if(scene.Props, [&](const Prop& prop) { return prop.Actor == actor.Id && moments.contains(prop.Id) && moments.at(prop.Id).Body; }) };
-            if (body != scene.Props.end()) library.Nodes.try_emplace(actor.Name, moments.at(body->Id).Body->Names);
+            if (const auto model{ models.find(actor.Id) }; model != models.end()) library.Nodes.try_emplace(actor.Name, model->second->Body->Names);
         }
 
-        const MoverStage stage{ .Scene = scene, .Clips = *clips, .MomentOf = [&moments](std::uint32_t prop)
+        const MoverStage stage{ .Scene = scene, .ModelOf = [&models](std::uint32_t actor)
         {
-            const auto found{ moments.find(prop) };
-            return found != moments.end() ? std::optional<PropMoment>{ found->second } : std::nullopt;
+            const auto found{ models.find(actor) };
+            return found != models.end() ? found->second : nullptr;
         }, .Stop = stop };
         for (const auto& [key, shot] : wanted)
         {
