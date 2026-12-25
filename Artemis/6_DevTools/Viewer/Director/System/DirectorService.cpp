@@ -730,9 +730,16 @@ namespace DevTools::Viewer::Director::System
             m_PathName = std::move(name);
             m_Path.reset();
             m_Mover.reset();
+            m_HeldSecond.reset();
+            m_HeldActor.reset();
             m_PathSince = input.Now;
         }
-        if ((!shot.Path && !subject) || m_Path || m_Mover) return false;
+        if ((!shot.Path && !subject) || m_Path || m_Mover)
+        {
+            // note: Also for a shot that has nothing to wait for any more, because it was changed while it waited.
+            m_IsPathStarting = false;
+            return false;
+        }
 
         // note: One that could not be read is taken as soon as it can, also in the middle of the shot.
         const bool canWait{ m_IsPathStarting && duration<double>(input.Now - m_PathSince).count() < k_PathWaitSeconds };
@@ -766,7 +773,11 @@ namespace DevTools::Viewer::Director::System
 
             const MoverTrack& track{ *mover->second.Track };
             const std::optional<double> seconds{ track.Clock == 0 ? std::optional<double>{ 0.0 } : input.MoverSecondAt ? input.MoverSecondAt(track.Clock) : std::nullopt };
-            if (!seconds) return false;
+            if (!seconds)
+            {
+                m_Log.Message("[DirectorService] WARNING: The reference of \"{}\" is not taken: {} is not drawn, so where it is now is not known.", shot.Name, shot.Rail->Subject.Name);
+                return false;
+            }
 
             shot.Rail->Reference = MoverAt(track, *seconds, static_cast<double>(shot.Rail->Smooth));
             return true;
@@ -779,16 +790,23 @@ namespace DevTools::Viewer::Director::System
         const std::shared_ptr<const MoverLibrary> library{ m_PathStore.ShareMovers() };
         const auto file{ library->Files.find(m_PathName) };
         if (file != library->Files.end()) m_MoveProblem = file->second.Problem;
+
+        // note: The scene of the Animator may change under the shot: the camera goes on with the new way. A retake that ended stays as it was, so it has neither
+        // the new way nor the second the actor is at now, and one that waits for the reader does not start with the way there was.
+        const bool isOver{ m_Cue == CuePhase::Done };
+        if (!isOver && !m_IsPathStarting && file != library->Files.end() && file->second.Track) m_Mover = file->second.Track;
         if (m_MoveProblem.empty() && !m_Mover) m_MoveProblem = std::format("the way of {} is being worked out", name);
         if (!m_Mover) return std::nullopt;
 
         // note: A subject that never moves has no clock.
-        const std::optional<double> seconds{ m_Mover->Clock == 0 ? std::optional<double>{ 0.0 } : input.MoverSecondAt ? input.MoverSecondAt(m_Mover->Clock) : std::nullopt };
+        std::optional<double> seconds{ isOver ? m_HeldSecond : std::nullopt };
+        if (!seconds) seconds = m_Mover->Clock == 0 ? std::optional<double>{ 0.0 } : input.MoverSecondAt ? input.MoverSecondAt(m_Mover->Clock) : std::nullopt;
         if (!seconds)
         {
             m_MoveProblem = std::format("{} is not drawn, so its time is not known", name);
             return std::nullopt;
         }
+        m_HeldSecond = seconds;
         return shot.Rail ? RailPose(shot, *m_Mover, *seconds) : ChasePose(shot, *m_Mover, *seconds);
     }
 
@@ -808,6 +826,10 @@ namespace DevTools::Viewer::Director::System
         if (m_Path->Space == PathSpace::World) return pose;
 
         const std::string& name{ shot.Path->Actor.empty() ? m_Path->Actor : shot.Path->Actor };
+
+        // note: The camera of a retake that ended stays, wherever its actor is moved to.
+        if (m_Cue == CuePhase::Done && m_HeldActor && m_HeldActor->Name == name) return PlaceAtActor(pose, *m_HeldActor);
+
         const StageActor* const actor{ FindStageActor(input.Actors, name) };
         if (actor == nullptr)
         {
@@ -819,6 +841,7 @@ namespace DevTools::Viewer::Director::System
         {
             m_MoveProblem = std::format("the scene has more than one actor {}: the first one is used", name);
         }
+        m_HeldActor = *actor;
         return PlaceAtActor(pose, *actor);
     }
 
@@ -873,6 +896,8 @@ namespace DevTools::Viewer::Director::System
         m_PathName.clear();
         m_Path.reset();
         m_Mover.reset();
+        m_HeldSecond.reset();
+        m_HeldActor.reset();
         m_IsPathStarting = shot.Path || SubjectOf(shot);
         this->IsPathDue(shot, input);
 

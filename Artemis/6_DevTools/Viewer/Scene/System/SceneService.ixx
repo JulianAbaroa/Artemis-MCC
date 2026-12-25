@@ -277,7 +277,8 @@ export namespace DevTools::Viewer::Scene::System
         // Takes the actors of the scene of the Animator again when it changed.
         auto TakeStage() -> void;
 
-        // return: The second of its clip the actor of an object was drawn at in the last frame, nothing when it was not.
+        // return: The second of its clip the actor of an object was drawn at the last time, nothing when it was not yet.
+        // note: PropStore does not say when that was, so an actor that stops being drawn is one that stands still.
         auto MoverSecondOf(std::uint32_t prop) const -> std::optional<double>;
 
         // Makes the selection follow the player of a POV shot, so the card and the strip show who is seen.

@@ -67,6 +67,7 @@ export namespace DevTools::Viewer::Director::System
         using SubjectKey = DevTools::Viewer::Director::Type::SubjectKey;
         using CuePhase = DevTools::Viewer::Director::Type::CuePhase;
         using Shot = DevTools::Viewer::Director::Type::Shot;
+        using StageActor = DevTools::Viewer::Director::Type::StageActor;
         using TheaterHold = DevTools::Viewer::Theater::Type::TheaterHold;
         using ShotIndexList = DevTools::Viewer::Director::Type::ShotIndexList;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
@@ -196,6 +197,9 @@ export namespace DevTools::Viewer::Director::System
         // the shot ends, whatever happens to the file or the scene.
         std::shared_ptr<const CameraPath> m_Path{};
         std::shared_ptr<const MoverTrack> m_Mover{};
+        // The second of its clip and the place the subject or the actor of the shot had in the last pose, which a retake that ended stays with.
+        std::optional<double> m_HeldSecond{};
+        std::optional<StageActor> m_HeldActor{};
         std::string m_PathName{};
         std::chrono::steady_clock::time_point m_PathSince{};
         // Whether the shot is still at its start for it, and the question to the reader it must have the answer of: the one of the last start of the playback.

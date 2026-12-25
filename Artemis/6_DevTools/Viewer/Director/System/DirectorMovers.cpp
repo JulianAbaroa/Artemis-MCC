@@ -67,8 +67,11 @@ namespace
 
     constexpr std::string_view k_HipsSlot{ "hips" };
 
-    // Nearer than this to its subject, in world units, a chase keeps the side it looks to.
+    // With its subject less than this to a side, in world units, a chase keeps the side it looks to.
     constexpr float k_NearLook{ 0.02f };
+
+    // The share of its distance a chase always keeps in front of it, however fast its subject comes.
+    constexpr float k_NearShare{ 0.4f };
 
     auto Fail(std::string problem) -> MoverFile
     {
@@ -89,6 +92,14 @@ namespace
     auto Brake(float distance, float limit) -> float
     {
         return limit > 0.0f ? limit * std::tanh(distance / limit) : 0.0f;
+    }
+
+    // return: How far ahead of the camera of a chase its subject is: as far as it is when it is at the distance or farther, and nearer it goes softly to the least, so
+    // one that comes faster than the camera is late never passes it.
+    auto KeepAhead(float ahead, float distance) -> float
+    {
+        const float room{ distance * (1.0f - k_NearShare) };
+        return ahead >= distance ? ahead : distance - room * (1.0f - std::exp((ahead - distance) / room));
     }
 
     // return: The point of a way with an index past its ends: around a loop, else the one of the end.
@@ -185,7 +196,7 @@ namespace
         way.Clip = actor.Motion == ActorMotion::Clip ? FindClip(stage.Clips, actor.Clip) : nullptr;
         if (!way.Clip || !(way.Clip->Duration > 0.0) || way.Clip->Duration > k_MaxMoverSeconds)
         {
-            way.Problem = std::format("the actor {} plays no clip that can be read", actor.Name);
+            way.Problem = std::format("the actor {} plays no clip that can be read, or one of more than {:.0f} minutes", actor.Name, k_MaxMoverSeconds / 60.0);
             return way;
         }
 
@@ -207,7 +218,7 @@ namespace
     }
 
     // Works out a way from where the subject is at each second.
-    auto MakeWay(const ActorWay& way, bool isActor, const std::function<std::optional<Vec3>(double, const std::vector<BoneMatrix>&)>& placeAt) -> MoverFile
+    auto MakeWay(const ActorWay& way, std::stop_token stop, bool isActor, const std::function<std::optional<Vec3>(double, const std::vector<BoneMatrix>&)>& placeAt) -> MoverFile
     {
         const double length{ way.Clip->Duration };
         const std::size_t steps{ (std::max)(std::size_t{ 1 }, static_cast<std::size_t>(std::lround(length * k_MoverRate))) };
@@ -216,6 +227,8 @@ namespace
         std::vector<std::optional<Vec3>> seen(steps + 1);
         for (std::size_t index{ 0 }; index <= steps; ++index)
         {
+            if (stop.stop_requested()) return Fail("it was not worked out to its end");
+
             const double seconds{ static_cast<double>(index) * step };
             const std::optional<std::vector<BoneMatrix>> nodes{ way.NodesAt(seconds) };
             if (!nodes) return Fail("the model of the actor cannot take its clip");
@@ -238,7 +251,7 @@ namespace
         const std::int16_t node{ subject.Node.empty() ? FindSlot(*way.Body, k_HipsSlot) : FindNode(*way.Body, subject.Node) };
         if (node == k_NoNode) return Fail(std::format("the actor {} has no node {}", actor.Name, subject.Node.empty() ? k_HipsSlot : std::string_view{ subject.Node }));
 
-        return MakeWay(way, true, [node](double, const std::vector<BoneMatrix>& nodes) { return std::optional<Vec3>{ PositionOf(nodes[static_cast<std::size_t>(node)]) }; });
+        return MakeWay(way, stage.Stop, true, [node](double, const std::vector<BoneMatrix>& nodes) { return std::optional<Vec3>{ PositionOf(nodes[static_cast<std::size_t>(node)]) }; });
     }
 
     auto BakeObject(const Prop& prop, const Vec3& eye, const MoverStage& stage) -> MoverFile
@@ -259,7 +272,7 @@ namespace
         if (!way.Problem.empty()) return Fail(way.Problem);
 
         std::string problem{};
-        MoverFile file{ MakeWay(way, false, [&](double seconds, const std::vector<BoneMatrix>& nodes) -> std::optional<Vec3>
+        MoverFile file{ MakeWay(way, stage.Stop, false, [&](double seconds, const std::vector<BoneMatrix>& nodes) -> std::optional<Vec3>
         {
             PropView view{ .Seconds = seconds, .Camera = eye };
             view.NodeAt = [&](std::string_view name, double at) -> std::optional<BoneMatrix>
@@ -365,15 +378,17 @@ namespace DevTools::Viewer::Director::System
     {
         const ShotChase& chase{ *shot.Chase };
         const Vec3 forward{ std::cos(shot.Yaw) * std::cos(shot.Pitch), std::sin(shot.Yaw) * std::cos(shot.Pitch), std::sin(shot.Pitch) };
-        const Vec3 behind{ MoverAt(track, seconds - static_cast<double>(chase.Lag), k_ChaseSmooth) };
-        const Vec3 eye{ Subtract(behind, Scale(forward, chase.Distance)) };
-        const Vec3 look{ Subtract(MoverAt(track, seconds, k_ChaseSmooth), eye) };
+        const Vec3 subject{ MoverAt(track, seconds, k_ChaseSmooth) };
+        const Vec3 gone{ Subtract(subject, MoverAt(track, seconds - static_cast<double>(chase.Lag), k_ChaseSmooth)) };
 
-        CameraPose pose{ .Eye = eye, .Yaw = shot.Yaw, .Pitch = shot.Pitch, .FovDegrees = shot.FovDegrees };
+        // From the camera to where the subject is: the distance and what it moved since where the camera goes.
+        const float along{ gone.X * forward.X + gone.Y * forward.Y + gone.Z * forward.Z };
+        const Vec3 look{ Add(gone, Scale(forward, KeepAhead(chase.Distance + along, chase.Distance) - along)) };
+
+        CameraPose pose{ .Eye = Subtract(subject, look), .Yaw = shot.Yaw, .Pitch = shot.Pitch, .FovDegrees = shot.FovDegrees };
         const float level{ std::hypot(look.X, look.Y) };
-        if (level < k_NearLook) return pose;
-
-        pose.Yaw = std::atan2(look.Y, look.X);
+        // note: Straight up or down there is no side to turn to, and it keeps the one of the shot.
+        if (level >= k_NearLook) pose.Yaw = std::atan2(look.Y, look.X);
         pose.Pitch = std::atan2(look.Z, level);
         return pose;
     }

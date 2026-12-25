@@ -667,17 +667,22 @@ namespace DevTools::Workbench::Director::System
             ImGui::BeginDisabled(!shot.Keys.empty());
             if (ImGui::BeginCombo("##move", k_MoveLabels[static_cast<std::size_t>(now)]))
             {
+                // note: One without a name cannot be found again, so it is not offered.
                 const auto scene{ m_AnimatorStore.CopyScene() };
+                const auto isNamed{ [](const auto& item) { return !SanitizeName(item.Name).empty(); } };
+                const auto actor{ std::ranges::find_if(scene.Actors, isNamed) };
+                const auto prop{ std::ranges::find_if(scene.Props, isNamed) };
+                const bool hasSubject{ SubjectOf(shot) || actor != scene.Actors.end() || prop != scene.Props.end() };
                 for (int move{ 0 }; move < static_cast<int>(k_MoveLabels.size()); ++move)
                 {
-                    const bool canMove{ move == 0 || (move == 1 ? !library->Names.empty() : !scene.Actors.empty() || !scene.Props.empty()) };
+                    const bool canMove{ move == 0 || (move == 1 ? !library->Names.empty() : hasSubject) };
                     if (!ImGui::Selectable(k_MoveLabels[static_cast<std::size_t>(move)], move == now, canMove ? ImGuiSelectableFlags_None : ImGuiSelectableFlags_Disabled) || move == now) continue;
 
                     // note: The one it had goes to the other of the two, so trying both does not lose who it goes with.
                     ShotSubject subject{};
                     if (const ShotSubject* const had{ SubjectOf(shot) }) subject = *had;
-                    else if (!scene.Actors.empty()) subject.Name = SanitizeName(scene.Actors.front().Name);
-                    else if (!scene.Props.empty()) subject = ShotSubject{ .Kind = MoverKind::Object, .Name = SanitizeName(scene.Props.front().Name) };
+                    else if (actor != scene.Actors.end()) subject.Name = SanitizeName(actor->Name);
+                    else if (prop != scene.Props.end()) subject = ShotSubject{ .Kind = MoverKind::Object, .Name = SanitizeName(prop->Name) };
                     EditShot(m_DirectorStore, id, [move, &library, &subject](Shot& edited) {
                         edited.Path.reset();
                         edited.Rail.reset();
@@ -690,7 +695,7 @@ namespace DevTools::Workbench::Director::System
                 ImGui::EndCombo();
             }
             ImGui::EndDisabled();
-            StatusGuiService::ShowTooltip("Stays or points: the pose saved, and from it to the points there are. A shot with points cannot move in another way: delete them first.\nPath of a file: the camera goes along a file of the folder Director\\Paths, the same in every take.\nRail: the pose saved, moved a little with an actor or an object.\nChase: behind an actor or an object, on the side the pose saved sees it from.");
+            StatusGuiService::ShowTooltip("Stays or points: the pose saved, and from it to the points there are. A shot with points cannot move in another way: delete them first.\nPath of a file: the camera goes along a file of the folder Director\\Paths, the same in every take.\nRail: the pose saved, moved a little with an actor or an object.\nChase: behind an actor or an object, on the side the pose saved sees it from.\nChanging it drops the numbers of the one before.");
 
             if (shot.Path) this->DrawPath(id, *shot.Path);
             else if (shot.Rail) this->DrawRail(shot);
@@ -737,6 +742,8 @@ namespace DevTools::Workbench::Director::System
             const auto scene{ m_AnimatorStore.CopyScene() };
             const auto offer{ [&change, &subject](MoverKind kind, const std::string& name, std::uint32_t item)
             {
+                if (SanitizeName(name).empty()) return;
+
                 const std::string label{ std::format("{} {}##{}", MoverKindName(kind), name, item) };
                 if (!ImGui::Selectable(label.c_str(), kind == subject.Kind && SanitizeName(name) == subject.Name)) return;
 
@@ -759,9 +766,10 @@ namespace DevTools::Workbench::Director::System
                 if (ImGui::Selectable("hips", subject.Node.empty())) change([](ShotSubject& edited) { edited.Node.clear(); });
                 if (nodes != library->Nodes.end())
                 {
-                    for (const std::string& node : nodes->second)
+                    for (std::size_t index{ 0 }; index < nodes->second.size(); ++index)
                     {
-                        if (ImGui::Selectable(node.c_str(), node == subject.Node)) change([&node](ShotSubject& edited) { edited.Node = SanitizeName(node); });
+                        const std::string& node{ nodes->second[index] };
+                        if (ImGui::Selectable(std::format("{}##{}", node, index).c_str(), node == subject.Node)) change([&node](ShotSubject& edited) { edited.Node = SanitizeName(node); });
                     }
                 }
                 ImGui::EndCombo();
@@ -807,7 +815,7 @@ namespace DevTools::Workbench::Director::System
         ImGui::BeginDisabled(file == library->Files.end() || !file->second.Track);
         if (ImGui::Button("Reference: where it is now")) m_DirectorStore.RequestReference(id);
         ImGui::EndDisabled();
-        StatusGuiService::ShowTooltip("With the subject at the reference the camera is just in the pose saved. Take it with the subject where it was when the pose was framed.");
+        StatusGuiService::ShowTooltip("With the subject at the reference the camera is just in the pose saved. Take it with the subject where it was when the pose was framed. It needs the subject drawn.");
         ImGui::SameLine();
         ImGui::BeginDisabled(!rail.Reference);
         if (ImGui::Button("The middle of its way")) change([](ShotRail& edited) { edited.Reference.reset(); });

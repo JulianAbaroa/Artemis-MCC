@@ -97,6 +97,6 @@ export namespace DevTools::Viewer::Director::System
 
         auto Run(std::stop_token stop) noexcept -> void;
         auto ReadFolder(std::span<const Shot> shots) -> void;
-        auto BakeMovers(std::span<const Shot> shots) -> void;
+        auto BakeMovers(std::span<const Shot> shots, std::stop_token stop) -> void;
     };
 }

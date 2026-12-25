@@ -715,6 +715,23 @@ TEST(DirectorPathTests, APathOfAnActorFollowsItsPlaceAndSaysWhenItIsNotThere)
     EXPECT_FALSE(rig.Store.GetStatus().MoveProblem.empty());
 }
 
+TEST(DirectorPathTests, ARetakeOfAPathOfAnActorThatEndedStaysWhereItWas)
+{
+    PathRig rig{};
+    rig.Publish("line", LinePath(PathSpace::Actor, 20.0, "Chika"));
+    rig.Give({ PathShot(1, "line", 1.0f) });
+    rig.Actors = { StageActor{ .Name = "Chika", .Position = Vec3{ 10.0f, 0.0f, 0.0f } } };
+    rig.Store.RequestRetake(1);
+    for (int index{ 0 }; index <= 30; ++index) rig.Frame(index / 10.0);
+    ASSERT_EQ(rig.Store.GetStatus().Cue, CuePhase::Done);
+    EXPECT_NEAR(rig.Frame(3.1).Eye.X, 11.0f, 1e-3f);
+
+    rig.Actors[0].Position.X = 50.0f;
+    EXPECT_NEAR(rig.Frame(3.2).Eye.X, 11.0f, 1e-3f);
+    rig.Actors.clear();
+    EXPECT_TRUE(rig.Frame(3.3).HasShot);
+}
+
 TEST(DirectorPathTests, ThePoseOfAPathIsKeptBetweenShotsWithItsFieldOfView)
 {
     PathRig rig{};
@@ -887,8 +904,22 @@ TEST(DirectorPathTests, AShotWithPointsPlaysTheSameInEveryTake)
     EXPECT_EQ(middle.FovDegrees, 40.0f);
     EXPECT_EQ(rig.Frame(5.0).Eye.X, 8.0f);
 
-    rig.Store.RequestRetake(1);
-    EXPECT_EQ(rig.Frame(6.0).Eye.X, 0.0f);
+    // In every frame of a retake it is the curve at the second of the shot, whatever the frames.
+    const Shot shot{ rig.Store.CopyFile().Shots[0] };
+    double start{ 6.0 };
+    for (const double step : { 1.0 / 60.0, 1.0 / 23.0 })
+    {
+        rig.Store.RequestRetake(1);
+        EXPECT_EQ(rig.Frame(start).Eye.X, 0.0f);
+        float last{ 0.0f };
+        for (double now{ start + step }; now < start + 4.0; now += step)
+        {
+            last = rig.Frame(now).Eye.X;
+            EXPECT_NEAR(last, SampleKeys(shot, rig.Store.GetStatus().ElapsedSeconds).Eye.X, 1e-4f) << now;
+        }
+        EXPECT_EQ(last, 8.0f);
+        start += 10.0;
+    }
 }
 
 // --- The sway (CAM.3) ---

@@ -39,7 +39,7 @@ export namespace DevTools::Viewer::Director::Type
     inline constexpr double k_MoverRate{ 30.0 };
     inline constexpr double k_MoverFadeSeconds{ 1.5 };
     inline constexpr float k_MoverLoopGap{ 0.05f };
-    inline constexpr double k_MaxMoverSeconds{ 3600.0 };
+    inline constexpr double k_MaxMoverSeconds{ 900.0 };
     // The limits of a rail and of a chase, and the seconds of the way a chase takes together.
     inline constexpr float k_MaxRailDistance{ 100.0f };
     inline constexpr float k_MinRailSmooth{ 0.1f };
@@ -152,7 +152,8 @@ export namespace DevTools::Viewer::Director::Type
         float Smooth{ 0.6f };
     };
 
-    // A camera behind a subject, on the side the pose of the shot sees it from: it goes where the subject was some seconds before, and looks at where it is.
+    // A camera behind a subject, on the side the pose of the shot sees it from: it goes where the subject was some seconds before, and looks at where it is. It goes back
+    // before one that comes fast, so it is never passed.
     struct ShotChase
     {
         ShotSubject Subject{};

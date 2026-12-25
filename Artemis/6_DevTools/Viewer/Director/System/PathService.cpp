@@ -160,7 +160,7 @@ namespace DevTools::Viewer::Director::System
                 {
                     const std::vector<Shot> shots{ m_DirectorStore.CopyFile().Shots };
                     this->ReadFolder(shots);
-                    this->BakeMovers(shots);
+                    this->BakeMovers(shots, stop);
                     m_PathStore.Answer(question);
                 }
             }
@@ -203,7 +203,7 @@ namespace DevTools::Viewer::Director::System
         m_PathStore.Publish(std::move(*library));
     }
 
-    auto PathService::BakeMovers(std::span<const Shot> shots) -> void
+    auto PathService::BakeMovers(std::span<const Shot> shots, std::stop_token stop) -> void
     {
         std::map<std::string, const Shot*> wanted{};
         for (const Shot& shot : shots)
@@ -246,12 +246,14 @@ namespace DevTools::Viewer::Director::System
         {
             const auto found{ moments.find(prop) };
             return found != moments.end() ? std::optional<PropMoment>{ found->second } : std::nullopt;
-        } };
+        }, .Stop = stop };
         for (const auto& [key, shot] : wanted)
         {
             const auto kept{ m_Movers.Files.find(key) };
             library.Files.emplace(key, isSame && kept != m_Movers.Files.end() ? kept->second : BakeMover(*SubjectOf(*shot), shot->Eye, stage));
         }
+
+        if (stop.stop_requested()) return;
 
         m_MoverStamp = std::move(stamp);
         m_Movers = library;

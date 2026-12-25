@@ -14,6 +14,10 @@ namespace DevTools::Viewer::Director::State
         m_File = std::move(file);
         this->RaiseNextShotId();
         m_LoadSerial.fetch_add(1);
+
+        // note: They were asked for a shot of the file before.
+        m_Key.reset();
+        m_Reference.reset();
     }
 
     auto DirectorStore::Edit(const std::function<bool(DirectorFile&)>& edit) -> bool
@@ -181,6 +185,8 @@ namespace DevTools::Viewer::Director::State
         std::lock_guard<std::mutex> lock{ m_Mutex };
         m_PlayFromStart.reset();
         m_Retake.reset();
+        m_Key.reset();
+        m_Reference.reset();
     }
 
     auto DirectorStore::SetMapName(std::string name) -> void

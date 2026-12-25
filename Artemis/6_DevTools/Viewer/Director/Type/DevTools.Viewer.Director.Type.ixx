@@ -851,5 +851,7 @@ export namespace DevTools::Viewer::Director::Type
         const Animator::Type::Scene& Scene;
         const Animator::Type::ClipLibrary& Clips;
         std::function<std::optional<Animator::Type::PropMoment>(std::uint32_t)> MomentOf{};
+        // Leaves the way that is being worked out.
+        std::stop_token Stop{};
     };
 }

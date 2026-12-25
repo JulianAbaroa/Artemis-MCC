@@ -7,7 +7,10 @@ import Blam.Layout.Object.Type;
 import Animation.Skeleton.Type;
 import Animation.Skeleton.System;
 import Animation.Clip.Type;
+import Services.Settings.State;
+import DevTools.Viewer.Camera.State;
 import DevTools.Viewer.Animator.Type;
+import DevTools.Viewer.Animator.State;
 import DevTools.Viewer.Director.Type;
 import DevTools.Viewer.Director.State;
 import DevTools.Viewer.Director.System;
@@ -37,6 +40,11 @@ namespace
     using DevTools::Viewer::Animator::Type::PropStretch;
     using DevTools::Viewer::Animator::Type::Scene;
     using DevTools::Viewer::Animator::Type::StretchKind;
+    using Services::Settings::State::SettingsStore;
+    using DevTools::Viewer::Camera::State::CameraStore;
+    using DevTools::Viewer::Animator::State::AnimatorStore;
+    using DevTools::Viewer::Animator::State::ClipStore;
+    using DevTools::Viewer::Animator::State::PropStore;
     using DevTools::Viewer::Director::State::DirectorStore;
     using DevTools::Viewer::Director::State::PathStore;
     using DevTools::Viewer::Director::State::TrackStore;
@@ -152,6 +160,9 @@ namespace
         DirectorService Service{ Store, Tracks, Paths, Logger };
         std::optional<double> Clock{};
 
+        // The reader of the test answers every question, unless it is off.
+        bool IsReaderOn{ true };
+
         auto Give(Shot shot) -> void
         {
             DirectorFile file{};
@@ -169,7 +180,7 @@ namespace
         auto Frame(double seconds) -> DirectorFrame
         {
             const auto now{ steady_clock::time_point{ std::chrono::seconds{ 1000 } } + std::chrono::duration_cast<steady_clock::duration>(std::chrono::duration<double>(seconds)) };
-            Paths.Answer(Paths.GetAsked() + 1);
+            if (IsReaderOn) Paths.Answer(Paths.GetAsked() + 1);
             return Service.Update(DirectorInput{ .Now = now, .MoverSecondAt = [this](std::uint32_t) { return Clock; } });
         }
     };
@@ -283,6 +294,39 @@ TEST(DirectorMoverTests, AChaseGoesWhereTheSubjectWasAndLooksAtWhereItIs)
     EXPECT_NEAR(end.Yaw, k_HalfTurn / 2.0f, 1e-4f);
 }
 
+TEST(DirectorMoverTests, AChaseIsNeverPassedByASubjectThatComesFast)
+{
+    // It comes at 12 a second: in the 0.25 s the camera is late it goes 3, and the camera wants to be at 1.
+    MoverTrack way{ .Step = 1.0 / 30.0 };
+    for (int index{ 0 }; index <= 90; ++index) way.Points.push_back(Vec3{ 40.0f - 12.0f * std::clamp(static_cast<float>(index) / 30.0f - 1.0f, 0.0f, 1.0f), 0.3f, 1.0f });
+    Shot shot{ MoverShot() };
+    shot.Chase = ShotChase{ .Subject = ShotSubject{ .Kind = MoverKind::Object, .Name = "Grenade" }, .Distance = 1.0f, .Lag = 0.25f };
+
+    float before{ ChasePose(shot, way, 0.0).Eye.X };
+    float nearest{ 1.0f };
+    for (int index{ 1 }; index <= 360; ++index)
+    {
+        const double seconds{ index / 120.0 };
+        const CameraPose pose{ ChasePose(shot, way, seconds) };
+        const float ahead{ MoverAt(way, seconds, 0.2).X - pose.Eye.X };
+        ASSERT_GE(ahead, 0.4f - 1e-4f) << seconds;
+        ASSERT_LE(std::abs(pose.Yaw), 0.01f) << seconds;
+
+        // It goes back at the speed of the subject at most, with no jump.
+        ASSERT_LE(std::abs(pose.Eye.X - before), 12.0f / 120.0f * 1.1f) << seconds;
+        nearest = (std::min)(nearest, ahead);
+        before = pose.Eye.X;
+    }
+    EXPECT_LT(nearest, 0.5f);
+    EXPECT_NEAR(ChasePose(shot, way, 3.0).Eye.X, 27.0f, 1e-3f);
+
+    // Straight down it has no side to turn to, so it keeps the one of the shot.
+    shot.Yaw = 1.0f;
+    shot.Pitch = -k_HalfTurn / 2.0f;
+    EXPECT_NEAR(ChasePose(shot, way, 0.0).Yaw, 1.0f, 1e-5f);
+    EXPECT_NEAR(ChasePose(shot, way, 0.0).Pitch, -k_HalfTurn / 2.0f, 1e-3f);
+}
+
 // --- Working out the ways ---
 
 TEST(DirectorMoverTests, TheWayOfAnActorIsTheOneOfItsNodeInTheWorld)
@@ -345,6 +389,12 @@ TEST(DirectorMoverTests, AWayThatCannotBeWorkedOutSaysWhy)
     EXPECT_NEAR(two.Track->Points[0].X, 10.0f, 1e-4f);
     EXPECT_FALSE(two.Problem.empty());
 
+    // One that is stopped gives no part of a way.
+    std::stop_source stop{};
+    stop.request_stop();
+    EXPECT_FALSE(BakeMover(ShotSubject{ .Name = "Chika" }, Vec3{}, MoverStage{ .Scene = stage.Set, .Clips = stage.Clips,
+        .MomentOf = [&stage](std::uint32_t prop) { return std::optional<PropMoment>{ PropMoment{ .Prop = prop, .Body = stage.Body } }; }, .Stop = stop.get_token() }).Track);
+
     // One that goes with a gesture has another clock.
     stage.Set.Props[1].Gesture = "throw";
     EXPECT_FALSE(stage.Bake(MoverKind::Object, "Grenade").Track);
@@ -397,6 +447,12 @@ TEST(DirectorMoverTests, TheLinesOfARailAndAChaseGoAroundAndBadOnesAreLeftOut)
         ASSERT_EQ(broken.File.Shots.size(), 3u) << bad;
         for (const Shot& shot : broken.File.Shots) EXPECT_TRUE(!shot.Rail && !shot.Chase) << bad;
     }
+
+    // An import from another map takes them.
+    DirectorFile other{};
+    ImportShots(other, parsed.File, std::vector<std::uint32_t>{ 1, 2 }, std::vector<std::uint32_t>{ 50, 51 });
+    ASSERT_EQ(other.Shots.size(), 2u);
+    EXPECT_TRUE(other.Shots[0].Rail && other.Shots[1].Chase);
 
     // A shot moves in one way only: the second one is left out.
     const ParsedDirector both{ ParseDirectorFile(base + "chase|1|object|A|-|1|0.1\nrail|1|actor|A|-|-|0.8 0.7|0.1 0.05|0.15 0.06|0.6\n") };
@@ -455,4 +511,166 @@ TEST(DirectorMoverTests, TheReferenceIsTakenFromWhereTheSubjectIsNow)
     rig.Store.RequestReference(1);
     rig.Frame(0.1);
     EXPECT_NEAR(rig.Store.CopyFile().Shots[0].Rail->Reference->X, 7.0f, 2e-3f);
+}
+
+TEST(DirectorMoverTests, ARetakeOfARailThatEndedStaysWhereItWas)
+{
+    MoverRig rig{};
+    Shot shot{ RailShot(ShotRail{ .Reference = Vec3{ 10.0f, 0.0f, 1.0f } }) };
+    shot.End.Value = 2.0f;
+    rig.Give(shot);
+    MoverTrack way{ LineWay(1.0f, 20.0) };
+    way.Clock = 5;
+    rig.Publish("actor|Chika|", way);
+    rig.Clock = 10.0;
+    rig.Store.RequestRetake(1);
+    for (int index{ 0 }; index <= 28; ++index)
+    {
+        rig.Frame(index / 10.0);
+        rig.Clock = *rig.Clock + 0.02;
+    }
+    const float last{ rig.Frame(2.9).Eye.X };
+    EXPECT_GT(last, 0.1f);
+
+    // The actor goes on with its clip, the way changes and then the actor is gone.
+    rig.Clock = 15.0;
+    DirectorFrame done{ rig.Frame(3.5) };
+    ASSERT_EQ(rig.Store.GetStatus().Cue, DevTools::Viewer::Director::Type::CuePhase::Done);
+    const float still{ done.Eye.X };
+    EXPECT_NEAR(still, last, 0.03f);
+    rig.Publish("actor|Chika|", LineWay(-3.0f, 20.0));
+    rig.Clock = 18.0;
+    EXPECT_EQ(rig.Frame(4.0).Eye.X, still);
+    rig.Clock.reset();
+    done = rig.Frame(5.0);
+    EXPECT_TRUE(done.HasShot);
+    EXPECT_EQ(done.Eye.X, still);
+}
+
+TEST(DirectorMoverTests, AShotThatPlaysTakesTheNewWayOfItsSubject)
+{
+    MoverRig rig{};
+    const Shot shot{ RailShot(ShotRail{ .Reference = Vec3{ 10.0f, 0.0f, 1.0f } }) };
+    rig.Give(shot);
+    rig.Publish("actor|Chika|", LineWay(1.0f, 20.0));
+    rig.Clock = 10.2;
+    rig.Store.RequestTogglePlay();
+    EXPECT_NEAR(rig.Frame(0.0).Eye.X, RailPose(shot, LineWay(1.0f, 20.0), 0.0).Eye.X, 1e-6f);
+
+    MoverTrack moved{ LineWay(1.05f, 20.0) };
+    moved.Clock = 5;
+    rig.Publish("actor|Chika|", moved);
+    EXPECT_NEAR(rig.Frame(1.0).Eye.X, RailPose(shot, moved, 10.2).Eye.X, 1e-6f);
+
+    // Without a way in the new scene it goes on with the one it had, and says why.
+    rig.Publish("actor|Chika|", std::nullopt, "the actor Chika is not in the scene of the Animator");
+    EXPECT_TRUE(rig.Frame(2.0).HasShot);
+    EXPECT_TRUE(rig.Store.GetStatus().MoveProblem.contains("not in the scene"));
+}
+
+TEST(DirectorMoverTests, ARailWaitsAtItsStartForTheAnswerAndAShotChangedMeanwhileGoesOn)
+{
+    MoverRig rig{};
+    rig.IsReaderOn = false;
+    rig.Give(RailShot(ShotRail{}));
+    rig.Publish("actor|Chika|", LineWay(1.0f, 20.0));
+    rig.Store.RequestTogglePlay();
+    EXPECT_FALSE(rig.Frame(0.0).HasShot);
+    EXPECT_FALSE(rig.Frame(1.0).HasShot);
+
+    // It stops being a rail before the answer comes: its time goes on.
+    rig.Store.Edit([](DirectorFile& file) {
+        file.Shots[0].Rail.reset();
+        return true;
+    });
+    EXPECT_TRUE(rig.Frame(2.0).HasShot);
+    rig.Frame(3.0);
+    rig.Frame(4.0);
+    EXPECT_NEAR(rig.Store.GetStatus().ElapsedSeconds, 2.0f, 1e-3f);
+}
+
+TEST(DirectorMoverTests, WhatIsAskedForAShotIsDroppedWithTheRequestsAndWithItsFile)
+{
+    DirectorStore store{};
+    const auto ask{ [&store]()
+    {
+        store.RequestKey({ .ShotId = 1 });
+        store.RequestReference(1);
+    } };
+    ask();
+    store.ClearRequests();
+    EXPECT_FALSE(store.ConsumeKey().has_value());
+    EXPECT_FALSE(store.ConsumeReference().has_value());
+    ask();
+    store.SetFile(DirectorFile{});
+    EXPECT_FALSE(store.ConsumeKey().has_value());
+    EXPECT_FALSE(store.ConsumeReference().has_value());
+}
+
+// --- The thread that works them out ---
+
+TEST(DirectorMoverTests, TheReaderWorksOutTheWaysOfTheShotsAndAgainWhenTheSceneChanges)
+{
+    const Stage stage{};
+    CollectingSink sink{};
+    Log log{ sink };
+    const SettingsStore settings{};
+    CameraStore camera{};
+    DirectorStore director{};
+    PathStore paths{};
+    AnimatorStore animator{};
+    ClipStore clips{};
+    PropStore props{};
+
+    DirectorFile file{};
+    file.Shots.push_back(RailShot(ShotRail{}));
+    director.SetFile(std::move(file));
+    clips.Publish(stage.Clips);
+    animator.SetOnStage(true);
+
+    // The store gives its own ids to the scene, and the objects are drawn with them.
+    const auto put{ [&animator, &props, &stage](const Scene& scene)
+    {
+        animator.SetScene(scene);
+        const Scene kept{ animator.CopyScene() };
+        props.Publish(kept.Props);
+        for (const Prop& prop : kept.Props) props.SetMoment(PropMoment{ .Prop = prop.Id, .Body = stage.Body });
+    } };
+    put(stage.Set);
+    camera.SetActive(true);
+
+    PathService service{ log, settings, camera, director, paths, animator, clips, props };
+    service.OnFrame();
+
+    // An answer has everything the stores had when it was asked for.
+    const auto ask{ [&paths]()
+    {
+        const std::uint64_t question{ paths.Ask() };
+        const auto start{ steady_clock::now() };
+        while (paths.GetAnswered() < question && steady_clock::now() - start < std::chrono::seconds{ 20 }) std::this_thread::yield();
+        EXPECT_GE(paths.GetAnswered(), question);
+        return paths.ShareMovers();
+    } };
+    const auto first{ ask() };
+    ASSERT_TRUE(first->Files.contains("actor|Chika|"));
+    ASSERT_TRUE(first->Files.at("actor|Chika|").Track) << first->Files.at("actor|Chika|").Problem;
+    EXPECT_NEAR(first->Files.at("actor|Chika|").Track->Points[0].X, 10.0f, 1e-4f);
+    ASSERT_TRUE(first->Nodes.contains("Chika"));
+    EXPECT_EQ(first->Nodes.at("Chika").size(), 2u);
+
+    // Nothing changed: it is not worked out again.
+    EXPECT_EQ(ask()->Files.at("actor|Chika|").Track, first->Files.at("actor|Chika|").Track);
+
+    Scene moved{ stage.Set };
+    moved.Actors[0].Position.X = 30.0f;
+    put(moved);
+    const auto second{ ask() };
+    ASSERT_TRUE(second->Files.at("actor|Chika|").Track);
+    EXPECT_NEAR(second->Files.at("actor|Chika|").Track->Points[0].X, 30.0f, 1e-4f);
+
+    // Off the stage nobody is in the scene, and without shots that need them there are no ways.
+    animator.SetOnStage(false);
+    EXPECT_FALSE(ask()->Files.at("actor|Chika|").Track);
+    director.SetFile(DirectorFile{});
+    EXPECT_TRUE(ask()->Files.empty());
 }
