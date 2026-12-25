@@ -39,6 +39,9 @@ namespace
     using Animation::Clip::Type::BoneTrack;
     using Animation::Player::Type::NodePose;
     using DevTools::Viewer::Animator::State::ClipStore;
+    using DevTools::Viewer::Animator::State::ActorModelStore;
+    using DevTools::Viewer::Animator::State::ClockStore;
+    using DevTools::Viewer::Animator::State::CorrectionStore;
     using DevTools::Viewer::Animator::State::PoseEditStore;
     using DevTools::Viewer::Animator::State::PropStore;
     using DevTools::Viewer::Animator::System::ClipFolder;
@@ -81,7 +84,10 @@ TEST(AnimatorPoseEditTests, TheActorThatIsEditedHoldsItsPose)
         .Files = { ClipFile{ .Name = "sway", .Clip = std::make_shared<const AnimationClip>(MakeSway("sway", "b_neck0", true)) } } });
     PoseEditStore edits{};
     PropStore props{};
-    ClipPlayerService service{ log, store, edits, props };
+    ClockStore clocks{};
+    ActorModelStore models{};
+    CorrectionStore corrections{};
+    ClipPlayerService service{ log, store, edits, props, clocks, models, corrections };
 
     const Rig small{ SmallRig() };
     std::vector<std::uint32_t> ids(small.Names.size());

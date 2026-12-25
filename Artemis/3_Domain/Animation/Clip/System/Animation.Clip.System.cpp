@@ -5,6 +5,7 @@ import Common.Json.System;
 import Common.Math.Type;
 import Common.Math.System;
 import Common.Text.System;
+import Animation.Skeleton.Type;
 import Animation.Clip.Type;
 import std;
 
@@ -26,15 +27,13 @@ namespace
     using Common::Math::System::QuaternionAbout;
     using Common::Text::System::JsonEscape;
     using Animation::Clip::System::TurnOfDegrees;
+    using Animation::Skeleton::Type::k_MinNorm;
     using Animation::Clip::Type::k_ClipVersion;
     using Common::Math::Type::k_RadiansPerDegree;
 
     constexpr double k_MaxFps{ 240.0 };
     constexpr double k_MaxDuration{ 3600.0 };
     constexpr double k_SameTime{ 1e-3 };
-
-    // A quaternion shorter than this is a mistake, not a turn.
-    constexpr double k_MinNorm{ 1e-3 };
 
     constexpr std::array<std::pair<std::string_view, TrackCurve>, 3> k_CurveNames{ std::pair{ std::string_view{ "linear" }, TrackCurve::Linear },
         std::pair{ std::string_view{ "smooth" }, TrackCurve::Smooth }, std::pair{ std::string_view{ "cubic" }, TrackCurve::Cubic } };

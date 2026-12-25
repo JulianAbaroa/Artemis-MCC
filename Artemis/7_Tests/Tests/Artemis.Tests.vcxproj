@@ -167,11 +167,21 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\ClipStore.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\DevTools.Viewer.Animator.State.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PropStore.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\ClockStore.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\ActorModelStore.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PropStore.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\ClockStore.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\ActorModelStore.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PoseEditStore.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PoseEditStore.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\PoseSource.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\PoseSource.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\CorrectionStore.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\CorrectionStore.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\CorrectionFolder.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\CorrectionFolder.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\WholeFiles.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\WholeFiles.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipFolder.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipFolder.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipPlayer.ixx" />
@@ -247,6 +257,7 @@
     <ClCompile Include="Animation\ContactTests.cpp" />
     <ClCompile Include="Animation\ClipLibraryTests.cpp" />
     <ClCompile Include="Animation\EditTests.cpp" />
+    <ClCompile Include="Animation\CorrectionTests.cpp" />
     <ClCompile Include="Animation\FeetTests.cpp" />
     <ClCompile Include="Animation\PlayerTests.cpp" />
     <ClCompile Include="Bridge\TransportTests.cpp" />
@@ -355,6 +366,7 @@
     <ClCompile Include="Viewer\AnimatorClipTests.cpp" />
     <ClCompile Include="Viewer\PropTests.cpp" />
     <ClCompile Include="Viewer\PoseEditTests.cpp" />
+    <ClCompile Include="Viewer\CorrectionFileTests.cpp" />
     <ClCompile Include="Viewer\AnimatorTests.cpp" />
     <ClCompile Include="Engine\GhostVertexDumpTests.cpp" />
     <ClCompile Include="Viewer\TheaterLibraryTests.cpp" />

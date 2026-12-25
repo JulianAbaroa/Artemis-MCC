@@ -18,14 +18,18 @@ export namespace DevTools::Viewer::Animator::System
         using SettingsStore = Services::Settings::State::SettingsStore;
         using ActorFrameStore = Engine::Render::DrawCapture::State::ActorFrameStore;
         using GhostLookStore = Engine::Render::DrawCapture::State::GhostLookStore;
+        using ActorModelStore = DevTools::Viewer::Animator::State::ActorModelStore;
         using AnimatorStore = DevTools::Viewer::Animator::State::AnimatorStore;
+        using ClipStore = DevTools::Viewer::Animator::State::ClipStore;
+        using ClockStore = DevTools::Viewer::Animator::State::ClockStore;
         using PoseEditStore = DevTools::Viewer::Animator::State::PoseEditStore;
         using PropStore = DevTools::Viewer::Animator::State::PropStore;
 
     public:
-        AnimatorService(Log& log, const SettingsStore& settingsStore, AnimatorStore& store, PoseEditStore& editStore, PropStore& propStore,
-            const GhostLookStore& lookStore, ActorFrameStore& actorStore) :
-            m_Log(log), m_SettingsStore(settingsStore), m_Store(store), m_EditStore(editStore), m_PropStore(propStore), m_LookStore(lookStore), m_ActorStore(actorStore) {}
+        AnimatorService(Log& log, const SettingsStore& settingsStore, AnimatorStore& store, PoseEditStore& editStore, PropStore& propStore, ClockStore& clockStore,
+            ActorModelStore& modelStore, const ClipStore& clipStore, const GhostLookStore& lookStore, ActorFrameStore& actorStore) :
+            m_Log(log), m_SettingsStore(settingsStore), m_Store(store), m_EditStore(editStore), m_PropStore(propStore), m_ClockStore(clockStore),
+            m_ModelStore(modelStore), m_ClipStore(clipStore), m_LookStore(lookStore), m_ActorStore(actorStore) {}
         ~AnimatorService() = default;
 
         AnimatorService(const AnimatorService&) = delete;
@@ -40,11 +44,15 @@ export namespace DevTools::Viewer::Animator::System
         AnimatorStore& m_Store;
         PoseEditStore& m_EditStore;
         PropStore& m_PropStore;
+        ClockStore& m_ClockStore;
+        ActorModelStore& m_ModelStore;
+        const ClipStore& m_ClipStore;
         const GhostLookStore& m_LookStore;
         ActorFrameStore& m_ActorStore;
 
         // What the last frame published was made of.
         std::uint64_t m_PublishedRevision{ 0 };
+        std::uint64_t m_PublishedClips{ 0 };
         std::vector<std::uint32_t> m_PublishedDefinitions{};
         std::vector<std::uint32_t> m_PublishedLooks{};
         std::uint32_t m_PublishedEdit{ 0 };

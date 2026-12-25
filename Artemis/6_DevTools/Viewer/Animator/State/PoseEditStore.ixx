@@ -19,6 +19,7 @@ export namespace DevTools::Viewer::Animator::State
         using Rig = Animation::Skeleton::Type::Rig;
         using AnimationClip = Animation::Clip::Type::AnimationClip;
         using NodePose = Animation::Player::Type::NodePose;
+        using ClipMoment = DevTools::Viewer::Animator::Type::ClipMoment;
         using EditedModel = DevTools::Viewer::Animator::Type::EditedModel;
         using PoseEdit = DevTools::Viewer::Animator::Type::PoseEdit;
 
@@ -40,7 +41,8 @@ export namespace DevTools::Viewer::Animator::State
         auto GetActor() const -> std::uint32_t;
 
         // Gives the edit its first pose. Nothing when it already has one or is of another actor.
-        auto Freeze(std::uint32_t actor, NodePose pose) -> void;
+        // param moment: Where that pose is in its clip, or nothing when it is not only the one of a clip.
+        auto Freeze(std::uint32_t actor, NodePose pose, std::optional<ClipMoment> moment = {}) -> void;
 
         // Changes the pose of the edit. Nothing before it is frozen, or when a number of the pose is not finite.
         auto SetPose(NodePose pose) -> void;

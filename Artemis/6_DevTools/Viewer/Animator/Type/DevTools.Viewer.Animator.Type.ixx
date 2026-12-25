@@ -6,6 +6,7 @@ import Blam.Layout.Object.Type;
 import Animation.Skeleton.Type;
 import Animation.Clip.Type;
 import Animation.Player.Type;
+import Animation.Correction.Type;
 import std;
 
 namespace
@@ -58,6 +59,12 @@ export namespace DevTools::Viewer::Animator::Type
     inline constexpr std::uintmax_t k_MaxClipBytes{ 16777216 };
     inline constexpr std::size_t k_MaxClips{ 256 };
     inline constexpr std::chrono::milliseconds k_ClipReadPause{ 500 };
+
+    // The corrections of the clips (AN.5b), a file each with the name of its clip: the most bytes of one, and how long the panel has to be quiet before one is written.
+    inline constexpr std::string_view k_CorrectionFolder{ "Corrections" };
+    inline constexpr std::string_view k_CorrectionExtension{ ".json" };
+    inline constexpr std::uintmax_t k_MaxCorrectionBytes{ 4194304 };
+    inline constexpr std::chrono::milliseconds k_CorrectionQuiet{ 500 };
 
     // The fastest a clip is played.
     inline constexpr float k_MaxClipSpeed{ 10.0f };
@@ -200,26 +207,80 @@ export namespace DevTools::Viewer::Animator::Type
         std::vector<ClipFile> Files{};
     };
 
+    // The corrections of a clip, by its name. List is null when there are none or its file cannot be used, and Problem says why it cannot, empty when it can.
+    struct CorrectionFile
+    {
+        std::string Clip{};
+        std::shared_ptr<const Animation::Correction::Type::CorrectionList> List{};
+        std::string Problem{};
+    };
+
+    // The corrections of all the clips, sorted by name. Version 0 is before they were read.
+    struct CorrectionLibrary
+    {
+        std::uint64_t Version{ 0 };
+        std::vector<CorrectionFile> Files{};
+    };
+
+    // What became of writing a file. Found is what there was on the disk, when it was not what was read last: that one stays, and nothing was written.
+    struct CorrectionWriting
+    {
+        std::string Problem{};
+        std::optional<CorrectionFile> Found{};
+    };
+
+    // The corrections of each clip that is played, also as a gesture.
+    struct CorrectionsByClip : std::unordered_map<const Animation::Clip::Type::AnimationClip*, std::shared_ptr<const Animation::Correction::Type::CorrectionList>>
+    {
+        using unordered_map::unordered_map;
+    };
+
+    // A clip, the nodes of its tracks in a model and its corrections joined to it, with the list they come from. All are null without a clip, and the last two
+    // without corrections.
     struct BoundClip
     {
         std::shared_ptr<const Animation::Clip::Type::AnimationClip> Clip{};
-        Animation::Player::Type::ClipBinding Binding{};
+        std::shared_ptr<const Animation::Player::Type::ClipBinding> Binding{};
+        std::shared_ptr<const Animation::Correction::Type::CorrectionList> List{};
+        std::shared_ptr<const Animation::Correction::Type::BoundCorrections> Corrections{};
     };
 
-    // A render model joined to the skeleton (Body, never null), with the mask from the waist up and the clips already bound to it.
+    // All that says where the body of an actor is at any second of its clip (AN.5b), with no gesture: its model (never null and valid), its clip with its corrections, and where it stands.
+    // Stamp is another number whenever one of them changes, also between two actors, so what was worked out with it is good while the number is the same.
+    struct ActorModel
+    {
+        std::uint32_t Actor{ 0 };
+        std::uint64_t Stamp{ 0 };
+        std::shared_ptr<const Animation::Skeleton::Type::Rig> Body{};
+        BoundClip Clip{};
+        Blam::Layout::Object::Type::BoneMatrix::BoneMatrix Root{};
+    };
+
+    // A render model joined to the skeleton (Body, never null), with the mask from the waist up, the corrections there are (null for none) and the clips already bound
+    // to it with them.
     struct ClipRig
     {
         std::shared_ptr<const Animation::Skeleton::Type::Rig> Body{ std::make_shared<const Animation::Skeleton::Type::Rig>() };
         std::vector<float> WaistUp{};
+        std::shared_ptr<const CorrectionsByClip> Corrections{};
         std::vector<BoundClip> Bound{};
     };
 
-    // The pose that is edited (AN.5a). Pose is empty until the actor was drawn once and gave the one it had. Serial is another number for each edit.
+    // A second of a clip, by its name.
+    struct ClipMoment
+    {
+        std::string Clip{};
+        double Seconds{ 0.0 };
+    };
+
+    // The pose that is edited (AN.5a). Pose is empty until the actor was drawn once and gave the one it had. Moment is where that one was in its clip, or nothing when
+    // it was not only the one of a clip (a gesture, a pose, the rest). Serial is another number for each edit.
     struct PoseEdit
     {
         std::uint32_t Actor{ 0 };
         std::uint64_t Serial{ 0 };
         std::optional<Animation::Player::Type::NodePose> Pose{};
+        std::optional<ClipMoment> Moment{};
     };
 
     // The model of the actor that is edited, null before it was drawn, and what takes it to the world.
@@ -229,7 +290,7 @@ export namespace DevTools::Viewer::Animator::Type
         Blam::Layout::Object::Type::BoneMatrix::BoneMatrix Root{};
     };
 
-    // AN.3e: the time of an actor held at a second of its loop, or of a gesture when it has a name, so the objects can be put in their place.
+    // AN.3e: the time of an actor held at a second of its clip, or of a gesture when it has a name, so it can be looked at and the objects put in their place.
     struct ActorHold
     {
         std::uint32_t Actor{ 0 };
@@ -237,8 +298,28 @@ export namespace DevTools::Viewer::Animator::Type
         double Seconds{ 0.0 };
     };
 
-    // The time an object follows: the second it is at, how long it lasts, and the seconds since it started, more than its length once a gesture is over.
-    struct PropClock
+    // The part of the clip of an actor that is repeated (AN.5b), in seconds.
+    struct ClipSection
+    {
+        double First{ 0.0 };
+        double Last{ 0.0 };
+    };
+
+    // The shortest part that is repeated, in seconds.
+    inline constexpr double k_MinSection{ 0.1 };
+
+    // What was asked of the time of an actor (AN.5b): the second it is held at, else the one it starts again from, once it plays Clip when that has a name, and the part it repeats.
+    struct TimeRequest
+    {
+        std::optional<ActorHold> Hold{};
+        std::optional<double> Start{};
+        std::string Clip{};
+        std::optional<ClipSection> Section{};
+    };
+
+    // The time of an actor in its clip or in a gesture: the second it is at, how long it lasts, and the seconds since it started, more than its length once
+    // something that is not a loop is over.
+    struct ActorClock
     {
         double Seconds{ 0.0 };
         double Length{ 0.0 };
@@ -257,7 +338,7 @@ export namespace DevTools::Viewer::Animator::Type
     struct PropMoment
     {
         std::uint32_t Prop{ 0 };
-        PropClock Clock{};
+        ActorClock Clock{};
         std::optional<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Place{};
         std::shared_ptr<const Animation::Skeleton::Type::Rig> Body{};
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Nodes{};
@@ -279,8 +360,10 @@ export namespace DevTools::Viewer::Animator::Type
         // The last frame it was moved in, and the last request of a gesture that was seen.
         std::uint64_t Frame{ 0 };
         std::uint64_t Serial{ 0 };
-        // Seconds of the clip, already with its speed.
+        // The name of the clip, the seconds of it, already with its speed, and the part it repeats.
+        std::string Clip{};
         double ClipSeconds{ 0.0 };
+        std::optional<ClipSection> Section{};
 
         // The gesture that runs, null without one, its seconds, and how it goes over the clip, as it was when it started.
         std::shared_ptr<const Animation::Clip::Type::AnimationClip> Gesture{};

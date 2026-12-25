@@ -5,12 +5,11 @@ import std;
 
 export namespace DevTools::Viewer::Animator::State
 {
-    // The objects that are drawn now (AN.3e), where each one was in the last frame, and the actor whose time is held.
+    // The objects that are drawn now (AN.3e) and where each one was in the last frame.
     // note: Behind a mutex. AnimatorService and the panel run on the thread of Present, ClipPlayerService inside the hook of the pass list.
     class PropStore
     {
     private:
-        using ActorHold = DevTools::Viewer::Animator::Type::ActorHold;
         using Prop = DevTools::Viewer::Animator::Type::Prop;
         using PropMoment = DevTools::Viewer::Animator::Type::PropMoment;
 
@@ -31,13 +30,9 @@ export namespace DevTools::Viewer::Animator::State
         auto SetMoment(PropMoment moment) -> void;
         auto GetMoment(std::uint32_t prop) const -> std::optional<PropMoment>;
 
-        auto SetHold(std::optional<ActorHold> hold) -> void;
-        auto GetHold() const -> std::optional<ActorHold>;
-
     private:
         mutable std::mutex m_Mutex{};
         std::shared_ptr<const std::vector<Prop>> m_Props{ std::make_shared<const std::vector<Prop>>() };
         std::map<std::uint32_t, PropMoment> m_Moments{};
-        std::optional<ActorHold> m_Hold{};
     };
 }

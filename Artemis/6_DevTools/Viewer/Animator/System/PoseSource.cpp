@@ -1,5 +1,6 @@
 module DevTools.Viewer.Animator.System;
 import :PoseSource;
+import :WholeFiles;
 
 import Common.Math.Type;
 import Common.Math.System;
@@ -102,18 +103,7 @@ namespace DevTools::Viewer::Animator::System
         const std::string name{ PoseNameOf(pose.Name) };
         if (name.empty()) return "the pose needs a name";
 
-        const std::filesystem::path poses{ folder / k_PoseFolder };
-        std::error_code error{};
-        std::filesystem::create_directories(poses, error);
-
-        // note: Written aside and renamed over the file, so a crash never leaves half a file.
-        const std::filesystem::path file{ poses / std::format("{}{}", name, k_ClipExtension) };
-        std::filesystem::path temporary{ file };
-        temporary += ".tmp";
-        std::ofstream stream{ temporary, std::ios::binary | std::ios::trunc };
-        stream << FormatClip(pose);
-        stream.close();
-        if (!error && stream) std::filesystem::rename(temporary, file, error);
-        return error || !stream ? "its file could not be written" : std::string{};
+        const std::filesystem::path file{ folder / k_PoseFolder / std::format("{}{}", name, k_ClipExtension) };
+        return WriteWhole(file, FormatClip(pose)) ? std::string{} : "its file could not be written";
     }
 }

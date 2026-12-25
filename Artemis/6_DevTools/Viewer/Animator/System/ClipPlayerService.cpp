@@ -16,20 +16,26 @@ import std;
 namespace
 {
     using Engine::Render::DrawCapture::Type::ActorClipRequest;
+    using Engine::Render::DrawCapture::Type::ActorMotion;
     using Engine::Render::DrawCapture::Type::ActorPlacement;
     using Engine::Render::DrawCapture::Type::PropPlace;
     using Engine::Render::DrawCapture::Type::PropRequest;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Animation::Clip::Type::AnimationClip;
     using Animation::Player::Type::NodePose;
-    using DevTools::Viewer::Animator::Type::ActorHold;
+    using DevTools::Viewer::Animator::Type::ActorClock;
+    using DevTools::Viewer::Animator::Type::ActorModel;
     using DevTools::Viewer::Animator::Type::ActorPlayer;
     using DevTools::Viewer::Animator::Type::ClipLibrary;
+    using DevTools::Viewer::Animator::Type::ClipMoment;
     using DevTools::Viewer::Animator::Type::ClipRig;
+    using DevTools::Viewer::Animator::Type::CorrectionLibrary;
+    using DevTools::Viewer::Animator::Type::CorrectionsByClip;
     using DevTools::Viewer::Animator::Type::PoseEdit;
     using DevTools::Viewer::Animator::Type::Prop;
     using DevTools::Viewer::Animator::Type::PropMoment;
     using DevTools::Viewer::Animator::Type::PropView;
+    using DevTools::Viewer::Animator::Type::TimeRequest;
 
     using Animation::Skeleton::System::FindNode;
     using Animation::Skeleton::Type::k_NoNode;
@@ -53,27 +59,55 @@ namespace DevTools::Viewer::Animator::System
         // note: The actor that is edited holds its pose, and its clip waits.
         const ActorPlacement& actor{ request.Actor };
         const std::shared_ptr<const PoseEdit> edit{ m_EditStore.Share() };
-        const std::optional<ActorHold> hold{ m_PropStore.GetHold() };
-        const bool isHeld{ hold && hold->Actor == actor.Id };
+        const std::shared_ptr<const AnimationClip> clip{ actor.Motion == ActorMotion::Clip ? FindClip(*m_Library, actor.Clip) : nullptr };
+        m_ModelStore.Publish(ActorModel{ .Actor = actor.Id, .Body = rig.Body, .Clip = BindOnce(rig, clip), .Root = request.Root });
+        if (actor.Motion != ActorMotion::Clip) return {};
+
         if (edit && edit->Actor == actor.Id)
         {
             // note: Its time stops too, so the objects that go with it stay where they are, and a gesture asked meanwhile is not played after.
             ActorPlayer& player{ PlayerOf(m_Players, actor, request.Frame) };
             player.Serial = actor.Gesture.Serial;
-            if (isHeld) HoldActor(player, *hold, FindClip(*m_Library, hold->Gesture), actor, request.Blend);
-            return this->HoldPose(*edit, rig, request, nodes);
+            this->MoveTime(player, request, clip.get());
+            std::optional<ClipMoment> moment{};
+            if (clip)
+            {
+                // note: The time can have just been put at another second, and the pose that is edited is the one of that second.
+                if (!edit->Pose) AdvanceActor(player, rig, clip, nullptr, actor, request.Blend, 0.0);
+                const ActorClock clock{ ClockOf(player, clip.get(), {}) };
+                m_ClockStore.SetClock(actor.Id, clock);
+                if (!player.Gesture) moment = ClipMoment{ .Clip = actor.Clip, .Seconds = clock.Seconds };
+            }
+            return this->HoldPose(*edit, rig, request, std::move(moment), nodes);
         }
 
-        const std::shared_ptr<const AnimationClip> clip{ FindClip(*m_Library, actor.Clip) };
         if (!clip) return actor.Clip.empty() ? std::string{ "an actor has no clip" } : std::format("there is no clip '{}' that can be read", actor.Clip);
 
         ActorPlayer& player{ PlayerOf(m_Players, actor, request.Frame) };
-        if (isHeld) HoldActor(player, *hold, FindClip(*m_Library, hold->Gesture), actor, request.Blend);
+        const bool isPut{ this->MoveTime(player, request, clip.get()) };
         const NodePose& pose{ AdvanceActor(player, rig, clip, FindClip(*m_Library, actor.Gesture.Clip), actor, request.Blend,
-            isHeld ? 0.0 : (std::min)(request.Seconds, k_MaxClipStep)) };
+            isPut ? 0.0 : (std::min)(request.Seconds, k_MaxClipStep)) };
+        m_ClockStore.SetClock(actor.Id, ClockOf(player, clip.get(), {}));
         if (ComposePose(*rig.Body, pose, request.Root, nodes)) return {};
 
         return std::format("biped {:08X} has {} nodes and its model {}", request.Definition, nodes.size(), rig.Body->Names.size());
+    }
+
+    auto ClipPlayerService::MoveTime(ActorPlayer& player, const ActorClipRequest& request, const AnimationClip* clip) -> bool
+    {
+        // note: Another clip starts from its start. A file that is read again has the same name and goes on.
+        const ActorPlacement& actor{ request.Actor };
+        if (std::exchange(player.Clip, actor.Clip) != actor.Clip) player.ClipSeconds = 0.0;
+
+        TimeRequest time{ m_ClockStore.TakeRequest(actor.Id, actor.Clip) };
+        player.Section = time.Hold ? std::nullopt : time.Section;
+        if (time.Start) StartActor(player, *time.Start);
+        if (!time.Hold) return time.Start.has_value();
+
+        // note: The panel holds it with a float, which can be a little over the end.
+        if (time.Hold->Gesture.empty() && clip != nullptr) time.Hold->Seconds = (std::min)(time.Hold->Seconds, clip->Duration);
+        HoldActor(player, *time.Hold, FindClip(*m_Library, time.Hold->Gesture), actor, request.Blend);
+        return true;
     }
 
     auto ClipPlayerService::RigOf(const ActorClipRequest& request) -> ClipRig*
@@ -87,6 +121,7 @@ namespace DevTools::Viewer::Animator::System
             std::vector<std::string> names{};
             for (const std::uint32_t name : request.Names) names.push_back(request.ResolveName ? request.ResolveName(name) : std::string{});
             rig = MakeClipRig(*m_Library->Skeleton, names, request.Parents, request.Rest);
+            rig.Corrections = m_CorrectionsByClip;
             m_Log.Message("[ClipPlayerService] INFO: Biped {:08X} joined to the skeleton of the clips: {}, {} nodes of the skeleton are not in the model.",
                 request.Definition, rig.Body->IsValid ? "valid" : rig.Body->Reason, rig.Body->Missing.size());
         }
@@ -144,7 +179,8 @@ namespace DevTools::Viewer::Animator::System
         return found;
     }
 
-    auto ClipPlayerService::HoldPose(const PoseEdit& edit, const ClipRig& rig, const ActorClipRequest& request, std::span<BoneMatrix> nodes) -> std::string
+    auto ClipPlayerService::HoldPose(const PoseEdit& edit, const ClipRig& rig, const ActorClipRequest& request, std::optional<ClipMoment> moment,
+        std::span<BoneMatrix> nodes) -> std::string
     {
         const std::size_t count{ rig.Body->Names.size() };
         NodePose pose{ MakeRestPose(*rig.Body) };
@@ -154,7 +190,7 @@ namespace DevTools::Viewer::Animator::System
             // An actor that was playing a clip in the last frame stops where it was, with its gesture.
             const auto player{ std::ranges::find(m_Players, request.Actor.Id, &ActorPlayer::Actor) };
             if (player != m_Players.end() && player->Frame + 1 >= request.Frame && player->Last.Turns.size() == count) pose = player->Last;
-            m_EditStore.Freeze(request.Actor.Id, pose);
+            m_EditStore.Freeze(request.Actor.Id, pose, std::move(moment));
         }
 
         if (pose.Turns.size() != count)
@@ -176,14 +212,22 @@ namespace DevTools::Viewer::Animator::System
         {
             m_Rigs.clear();
             m_Players.clear();
+            m_ModelStore.Clear();
         }
 
         std::shared_ptr<const ClipLibrary> library{ m_Store.Share() };
-        if (library == m_Library) return;
+        std::shared_ptr<const CorrectionLibrary> corrections{ m_CorrectionStore.Share() };
+        if (library == m_Library && corrections == m_Corrections) return;
 
         // note: A clip that changed is another object, so the old one is only let go.
         if (library->Skeleton != m_Library->Skeleton) m_Rigs.clear();
-        for (auto& rig : m_Rigs) rig.second.Bound.clear();
         m_Library = std::move(library);
+        m_Corrections = std::move(corrections);
+        m_CorrectionsByClip = std::make_shared<const CorrectionsByClip>(CorrectionsOf(*m_Library, *m_Corrections));
+        for (auto& rig : m_Rigs)
+        {
+            rig.second.Bound.clear();
+            rig.second.Corrections = m_CorrectionsByClip;
+        }
     }
 }

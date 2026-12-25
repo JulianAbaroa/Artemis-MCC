@@ -158,7 +158,11 @@
     <ClCompile Include="Director\System\DirectorUIService.cpp" />
     <ClCompile Include="Director\System\DirectorUIService.ixx" />
     <ClCompile Include="Animator\System\PropUIService.cpp" />
+    <ClCompile Include="Animator\System\CorrectionUIService.cpp" />
+    <ClCompile Include="Animator\System\CorrectionUIService.ixx" />
+    <ClCompile Include="Animator\System\TimeUIService.cpp" />
     <ClCompile Include="Animator\System\PropUIService.ixx" />
+    <ClCompile Include="Animator\System\TimeUIService.ixx" />
     <ClCompile Include="Animator\System\PoseEditorUIService.cpp" />
     <ClCompile Include="Animator\System\PoseEditorUIService.ixx" />
     <ClCompile Include="Animator\System\AnimatorUIService.cpp" />

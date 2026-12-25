@@ -165,7 +165,7 @@ namespace DevTools::Workbench::Animator::System
 
         ImGui::SeparatorText("Pose");
         const bool isStopped{ ImGui::Button("Stop editing") };
-        StatusGuiService::ShowTooltip("The actor goes back to its pose or clip. A pose that was not saved is lost.");
+        StatusGuiService::ShowTooltip("The actor goes back to its pose or clip. A pose that was not saved, nor kept as a correction, is lost.");
         if (isStopped)
         {
             m_Store.End();

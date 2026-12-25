@@ -66,6 +66,9 @@
     <ClCompile Include="Animation\EditTests.cpp">
       <Filter>Animation</Filter>
     </ClCompile>
+    <ClCompile Include="Animation\CorrectionTests.cpp">
+      <Filter>Animation</Filter>
+    </ClCompile>
     <ClCompile Include="Animation\FeetTests.cpp">
       <Filter>Animation</Filter>
     </ClCompile>
@@ -516,7 +519,19 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PropStore.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\ClockStore.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\ActorModelStore.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PropStore.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\ClockStore.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\ActorModelStore.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PoseEditStore.ixx">
@@ -529,6 +544,24 @@
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\PoseSource.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\CorrectionStore.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\CorrectionStore.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\CorrectionFolder.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\CorrectionFolder.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\WholeFiles.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\WholeFiles.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\ClipFolder.ixx">
@@ -796,6 +829,9 @@
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="Viewer\PoseEditTests.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="Viewer\CorrectionFileTests.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="Viewer\AnimatorTests.cpp">

@@ -1,6 +1,7 @@
 module DevTools.Viewer.Animator.System;
 import :ClipReader;
 import :ClipFolder;
+import :CorrectionFolder;
 import :PoseSource;
 
 import Animation.Clip.Type;
@@ -12,6 +13,8 @@ namespace
     using Animation::Clip::Type::AnimationClip;
     using DevTools::Viewer::Animator::Type::ClipFile;
     using DevTools::Viewer::Animator::Type::ClipLibrary;
+    using DevTools::Viewer::Animator::Type::CorrectionFile;
+    using DevTools::Viewer::Animator::Type::CorrectionWriting;
 
     using DevTools::Viewer::Animator::Type::k_AnimatorFolder;
     using DevTools::Viewer::Animator::Type::k_ClipReadPause;
@@ -38,7 +41,12 @@ namespace DevTools::Viewer::Animator::System
             try
             {
                 this->SaveAsked();
-                if (m_Store.IsOnStage()) this->ReadFolder();
+                if (m_Store.IsOnStage())
+                {
+                    this->ReadFolder();
+                    this->ReadCorrections();
+                }
+                this->SaveCorrections(false);
             }
             catch (...)
             {
@@ -47,6 +55,15 @@ namespace DevTools::Viewer::Animator::System
 
             std::unique_lock<std::mutex> lock{ m_Mutex };
             m_Wake.wait_for(lock, stop, k_ClipReadPause, [&stop]() { return stop.stop_requested(); });
+        }
+
+        try
+        {
+            this->SaveCorrections(true);
+        }
+        catch (...)
+        {
+            // note: The mod is closing, and the file there was stays whole.
         }
     }
 
@@ -60,6 +77,45 @@ namespace DevTools::Viewer::Animator::System
         m_EditStore.SetNote(problem.empty() ? std::format("pose '{}' saved", pose->Name) : std::format("not saved, {}", problem));
         if (problem.empty()) m_Log.Message("[ClipReaderService] INFO: The pose '{}' is saved.", pose->Name);
         else m_Log.Message("[ClipReaderService] ERROR: The pose '{}' is not saved: {}.", pose->Name, problem);
+    }
+
+    auto ClipReaderService::ReadCorrections() -> void
+    {
+        const std::string storage{ m_SettingsStore.GetAppDataDirectory() };
+        const std::shared_ptr<const ClipLibrary> clips{ m_ClipStore.Share() };
+        if (storage.empty() || clips->Version == 0) return;
+
+        std::vector<CorrectionFile> files{ m_CorrectionFolder.Read(std::filesystem::path{ storage } / k_AnimatorFolder, clips->Files) };
+        if (files.empty() && m_CorrectionStore.Share()->Version != 0) return;
+
+        for (const CorrectionFile& file : files)
+        {
+            if (!file.Problem.empty()) m_Log.Message("[ClipReaderService] WARNING: The corrections of '{}' are not used: {}.", file.Clip, file.Problem);
+            else m_Log.Message("[ClipReaderService] INFO: The clip '{}' has {} corrections.", file.Clip, file.List ? file.List->Items.size() : 0);
+        }
+        m_CorrectionStore.Publish(std::move(files));
+    }
+
+    auto ClipReaderService::SaveCorrections(bool isAll) -> void
+    {
+        const std::string storage{ m_SettingsStore.GetAppDataDirectory() };
+        for (const CorrectionFile& file : m_CorrectionStore.TakeEdits(isAll))
+        {
+            CorrectionWriting writing{ .Problem = "there is no Artemis folder in LOCALAPPDATA" };
+            if (!storage.empty()) writing = m_CorrectionFolder.Write(std::filesystem::path{ storage } / k_AnimatorFolder, file);
+
+            if (writing.Found)
+            {
+                m_Log.Message("[ClipReaderService] WARNING: The corrections of '{}' changed on the disk, so they are the ones used and the last edit is lost.", file.Clip);
+                m_CorrectionStore.Retry(file.Clip);
+                m_CorrectionStore.Publish({ std::move(*writing.Found) });
+                continue;
+            }
+
+            const std::string note{ writing.Problem.empty() ? std::string{} : std::format("not saved, {}", writing.Problem) };
+            if (m_CorrectionStore.SetNote(file.Clip, note) && !note.empty()) m_Log.Message("[ClipReaderService] ERROR: The corrections of '{}' are not saved: {}.", file.Clip, writing.Problem);
+            if (!note.empty()) m_CorrectionStore.Retry(file.Clip);
+        }
     }
 
     auto ClipReaderService::ReadFolder() -> void

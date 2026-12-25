@@ -204,6 +204,13 @@ namespace DevTools::Viewer::Animator::System
             .Turn = DegreesOf(offset) };
     }
 
+    auto PutInNode(const PropMoment& moment, std::string_view node) -> std::optional<PropStretch>
+    {
+        if (!moment.Body || FindNode(*moment.Body, node) == k_NoNode) return std::nullopt;
+
+        return PropStretch{ .Start = static_cast<float>(moment.Clock.Seconds), .Kind = StretchKind::Attached, .Node = std::string{ node } };
+    }
+
     auto PutStretch(Prop& prop, PropStretch stretch) -> bool
     {
         const auto same{ std::ranges::find_if(prop.Stretches, [&stretch](const PropStretch& kept) { return std::abs(kept.Start - stretch.Start) < k_StretchGap; }) };

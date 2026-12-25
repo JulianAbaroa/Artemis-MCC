@@ -23,11 +23,13 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostLookRequest;
     using Engine::Render::DrawCapture::Type::GhostPoseOptions;
     using Engine::Render::DrawCapture::Type::PoseKind;
+    using Animation::Clip::Type::AnimationClip;
     using Perception::Players::Type::Player;
     using Perception::Players::Type::Players;
     using DevTools::Gui::Widget::System::DisabledScope;
     using DevTools::Gui::Widget::System::StatusGuiService;
     using DevTools::Viewer::Animator::Type::Actor;
+    using DevTools::Viewer::Animator::Type::ActorClock;
     using DevTools::Viewer::Animator::Type::ClipFile;
     using DevTools::Viewer::Animator::Type::ClipLibrary;
     using DevTools::Viewer::Animator::Type::PlaceRequest;
@@ -38,6 +40,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxLookNameBytes;
     using Engine::Render::DrawCapture::Type::k_NoLook;
     using Engine::Render::DrawCapture::Type::k_NoTeam;
+    using DevTools::Viewer::Animator::System::FindClip;
     using DevTools::Viewer::Animator::System::FirstLoopOf;
     using DevTools::Viewer::Animator::System::YawToward;
     using DevTools::Viewer::Animator::Type::k_MaxActors;
@@ -72,10 +75,12 @@ namespace
 namespace DevTools::Workbench::Animator::System
 {
     AnimatorUIService::AnimatorUIService(GhostLookStore& lookStore, const TickStore& tickStore, AnimatorStore& animatorStore,
-        ActorFrameStore& actorStore, const ClipStore& clipStore, PoseEditStore& poseEditStore, PropStore& propStore, GameCameraService& gameCameraService) :
+        ActorFrameStore& actorStore, const ClipStore& clipStore, PoseEditStore& poseEditStore, PropStore& propStore, ClockStore& clockStore, CorrectionStore& correctionStore,
+        const ActorModelStore& modelStore, GameCameraService& gameCameraService) :
         m_LookStore(lookStore), m_TickStore(tickStore), m_AnimatorStore(animatorStore), m_ActorStore(actorStore), m_ClipStore(clipStore),
-        m_GameCameraService(gameCameraService), m_PoseEditorUIService(poseEditStore, clipStore, gameCameraService),
-        m_PropUIService(animatorStore, propStore, actorStore, clipStore, gameCameraService)
+        m_GameCameraService(gameCameraService), m_ClockStore(clockStore), m_PoseEditorUIService(poseEditStore, clipStore, gameCameraService), m_TimeUIService(clockStore),
+        m_CorrectionUIService(correctionStore, poseEditStore, clockStore, clipStore, modelStore),
+        m_PropUIService(animatorStore, propStore, clockStore, actorStore, clipStore, gameCameraService)
     {
     }
 
@@ -179,7 +184,8 @@ namespace DevTools::Workbench::Animator::System
 
         for (const Actor& actor : scene.Actors)
         {
-            const std::string label{ std::format("{}{}##{}", actor.Name.empty() ? "(no name)" : actor.Name, actor.IsVisible ? "" : " (hidden)", actor.Id) };
+            const std::string label{ std::format("{}{}{}##{}", actor.Name.empty() ? "(no name)" : actor.Name, actor.IsVisible ? "" : " (hidden)",
+                m_ClockStore.GetHold(actor.Id) ? " (time stopped)" : "", actor.Id) };
             if (ImGui::Selectable(label.c_str(), actor.Id == m_SelectedActor)) m_SelectedActor = actor.Id;
         }
 
@@ -245,7 +251,8 @@ namespace DevTools::Workbench::Animator::System
         }
 
         isChanged |= ImGui::Checkbox("Visible", &actor.IsVisible);
-        if (!m_PoseEditorUIService.Draw(actor, actor.IsVisible && this->IsDrawn(m_AnimatorStore.CopyScene()))) isChanged |= this->DrawMotion(actor);
+        if (m_PoseEditorUIService.Draw(actor, actor.IsVisible && this->IsDrawn(m_AnimatorStore.CopyScene()))) m_CorrectionUIService.DrawCapture(actor.Id);
+        else isChanged |= this->DrawMotion(actor);
 
         if (isChanged) m_AnimatorStore.EditActor(actor);
         ImGui::PopID();
@@ -275,7 +282,7 @@ namespace DevTools::Workbench::Animator::System
             actor.Motion = ActorMotion::Clip;
             isChanged = true;
         }
-        StatusGuiService::ShowTooltip("An animation in a loop, with gestures over it. The clips are the .gclip files of Animator\\Clips in the folder of Artemis, and the "
+        StatusGuiService::ShowTooltip("An animation, with gestures over it. The clips are the .gclip files of Animator\\Clips in the folder of Artemis, and the "
             "poses you saved the ones of Animator\\Poses.");
 
         if (actor.Motion == ActorMotion::Clip) isChanged |= this->DrawClip(actor, *library);
@@ -295,16 +302,26 @@ namespace DevTools::Workbench::Animator::System
         {
             for (const ClipFile& file : library.Files)
             {
-                if (!file.Clip || !file.Clip->IsLooping || !ImGui::Selectable(file.Name.c_str(), file.Name == actor.Clip)) continue;
+                const std::string label{ std::format("{}{}###{}", file.Name, file.Clip && !file.Clip->IsLooping ? " (once)" : "", file.Name) };
+                if (!file.Clip || !ImGui::Selectable(label.c_str(), file.Name == actor.Clip)) continue;
 
+                // note: The part that was repeated is of the clip there was, and so is the second that is held.
+                m_ClockStore.PlayFrom(actor.Id, 0.0, file.Name);
                 actor.Clip = file.Name;
                 isChanged = true;
             }
             ImGui::EndCombo();
         }
+        StatusGuiService::ShowTooltip("One in a loop starts again at its end. One that plays once stays at its end.");
         isChanged |= ImGui::SliderFloat("Speed", &actor.ClipSpeed, 0.0f, k_MaxShownSpeed, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-        StatusGuiService::ShowTooltip("Of the clip in a loop. The gestures always go at their own speed.");
+        StatusGuiService::ShowTooltip("Of the clip. The gestures always go at their own speed.");
 
+        if (const std::shared_ptr<const AnimationClip> clip{ FindClip(library, actor.Clip) })
+        {
+            const double now{ m_ClockStore.GetClock(actor.Id).value_or(ActorClock{}).Seconds };
+            m_TimeUIService.Draw(actor.Id, {}, *clip, now);
+            m_CorrectionUIService.DrawList(actor.Id, actor.Clip, *clip, now);
+        }
         this->DrawGestures(actor, library);
 
         if (library.Version == 0) ImGui::TextWrapped("The clips are read when the actors are shown.");

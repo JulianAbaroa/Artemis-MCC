@@ -8,6 +8,8 @@ import Animation.Skeleton.System;
 import Animation.Clip.Type;
 import Animation.Player.Type;
 import Animation.Player.System;
+import Animation.Correction.Type;
+import Animation.Correction.System;
 import DevTools.Viewer.Animator.Type;
 import std;
 
@@ -18,32 +20,36 @@ namespace
     using Animation::Skeleton::Type::SkeletonDefinition;
     using Animation::Clip::Type::AnimationClip;
     using Animation::Player::Type::BodyPart;
+    using Animation::Player::Type::ClipBinding;
     using Animation::Player::Type::NodePose;
+    using Animation::Correction::Type::BoundCorrections;
     using Engine::Render::DrawCapture::Type::ActorPlacement;
     using Engine::Render::DrawCapture::Type::GestureBlend;
+    using DevTools::Viewer::Animator::Type::ActorClock;
     using DevTools::Viewer::Animator::Type::ActorHold;
+    using DevTools::Viewer::Animator::Type::ActorModel;
     using DevTools::Viewer::Animator::Type::ActorPlayer;
     using DevTools::Viewer::Animator::Type::BoundClip;
     using DevTools::Viewer::Animator::Type::ClipFile;
     using DevTools::Viewer::Animator::Type::ClipLibrary;
     using DevTools::Viewer::Animator::Type::ClipRig;
+    using DevTools::Viewer::Animator::Type::ClipSection;
+    using DevTools::Viewer::Animator::Type::CorrectionFile;
+    using DevTools::Viewer::Animator::Type::CorrectionLibrary;
+    using DevTools::Viewer::Animator::Type::CorrectionsByClip;
     using DevTools::Viewer::Animator::Type::PlayedGesture;
-    using DevTools::Viewer::Animator::Type::PropClock;
 
+    using DevTools::Viewer::Animator::Type::k_MinSection;
     using Animation::Skeleton::System::BindSkeleton;
     using Animation::Player::System::BindClip;
     using Animation::Player::System::BlendPoses;
     using Animation::Player::System::ClipTime;
+    using Animation::Player::System::ComposePose;
     using Animation::Player::System::MakeMask;
+    using Animation::Player::System::MakeRestPose;
     using Animation::Player::System::SampleClip;
-
-    // return: The pose of a clip some seconds after its start, bound to the rig the first time.
-    auto Sample(ClipRig& rig, const std::shared_ptr<const AnimationClip>& clip, double seconds) -> NodePose
-    {
-        auto bound{ std::ranges::find(rig.Bound, clip, &BoundClip::Clip) };
-        if (bound == rig.Bound.end()) bound = rig.Bound.insert(rig.Bound.end(), BoundClip{ .Clip = clip, .Binding = BindClip(*clip, *rig.Body) });
-        return SampleClip(*clip, bound->Binding, *rig.Body, ClipTime(*clip, seconds, 1.0));
-    }
+    using Animation::Correction::System::BindCorrections;
+    using Animation::Correction::System::CorrectPose;
 
     // return: How far something that takes some seconds is, from 0 to 1, slow at both ends. Something that takes none is done from its start.
     auto Ease(double seconds, double length) -> float
@@ -52,6 +58,18 @@ namespace
 
         const double share{ std::clamp(seconds / length, 0.0, 1.0) };
         return static_cast<float>(share * share * (3.0 - (2.0 * share)));
+    }
+
+    // return: The second inside the part that is repeated: the same one, or its start for one that is before it. A part the clip does not have is not repeated.
+    auto RepeatedTime(const AnimationClip& clip, const ClipSection& section, double seconds) -> double
+    {
+        // note: The file of the clip can be a shorter one by now.
+        const double last{ (std::min)(section.Last, clip.Duration) };
+        if (last - section.First < k_MinSection) return seconds;
+
+        const double now{ ClipTime(clip, seconds, 1.0) };
+        if (now < section.First) return section.First;
+        return now < last ? now : section.First + std::fmod(now - section.First, last - section.First);
     }
 
     // Puts a gesture at the end of the ones an actor played.
@@ -78,6 +96,53 @@ namespace DevTools::Viewer::Animator::System
         return rig;
     }
 
+    auto CorrectionsOf(const ClipLibrary& library, const CorrectionLibrary& corrections) -> CorrectionsByClip
+    {
+        CorrectionsByClip byClip{};
+        for (const CorrectionFile& file : corrections.Files)
+        {
+            const std::shared_ptr<const AnimationClip> clip{ file.List && !file.List->Items.empty() ? FindClip(library, file.Clip) : nullptr };
+            if (clip) byClip.emplace(clip.get(), file.List);
+        }
+        return byClip;
+    }
+
+    auto BindOnce(ClipRig& rig, const std::shared_ptr<const AnimationClip>& clip) -> BoundClip
+    {
+        if (!clip) return BoundClip{};
+
+        const auto bound{ std::ranges::find(rig.Bound, clip, &BoundClip::Clip) };
+        if (bound != rig.Bound.end()) return *bound;
+
+        BoundClip joined{ .Clip = clip, .Binding = std::make_shared<const ClipBinding>(BindClip(*clip, *rig.Body)) };
+        if (rig.Corrections)
+        {
+            if (const auto list{ rig.Corrections->find(clip.get()) }; list != rig.Corrections->end())
+            {
+                joined.List = list->second;
+                joined.Corrections = std::make_shared<const BoundCorrections>(BindCorrections(*joined.List, *rig.Body));
+            }
+        }
+        return rig.Bound.emplace_back(std::move(joined));
+    }
+
+    auto PoseOfClip(const Rig& body, const BoundClip& clip, double seconds) -> NodePose
+    {
+        if (!clip.Clip || !clip.Binding) return MakeRestPose(body);
+
+        const double time{ ClipTime(*clip.Clip, seconds, 1.0) };
+        NodePose pose{ SampleClip(*clip.Clip, *clip.Binding, body, time) };
+        if (clip.Corrections) CorrectPose(body, *clip.Corrections, *clip.Clip, time, pose);
+        return pose;
+    }
+
+    auto NodesAt(const ActorModel& model, double seconds) -> std::vector<BoneMatrix>
+    {
+        std::vector<BoneMatrix> nodes(model.Body->Names.size());
+        ComposePose(*model.Body, PoseOfClip(*model.Body, model.Clip, seconds), model.Root, nodes);
+        return nodes;
+    }
+
     auto PlayerOf(std::vector<ActorPlayer>& players, const ActorPlacement& actor, std::uint64_t frame) -> ActorPlayer&
     {
         std::erase_if(players, [frame](const ActorPlayer& player) { return player.Frame + 1 < frame; });
@@ -92,6 +157,7 @@ namespace DevTools::Viewer::Animator::System
         const ActorPlacement& actor, const GestureBlend& blend, double seconds) -> const NodePose&
     {
         player.ClipSeconds += seconds * actor.ClipSpeed;
+        if (player.Section) player.ClipSeconds = RepeatedTime(*clip, *player.Section, player.ClipSeconds);
         player.GestureSeconds += seconds;
         for (PlayedGesture& played : player.Played) played.Seconds += seconds;
 
@@ -116,19 +182,27 @@ namespace DevTools::Viewer::Animator::System
             player.From.reset();
         }
 
-        NodePose pose{ Sample(rig, clip, player.ClipSeconds) };
+        NodePose pose{ PoseOfClip(*rig.Body, BindOnce(rig, clip), player.ClipSeconds) };
         if (player.Gesture)
         {
             const float in{ Ease(player.GestureSeconds, player.Blend.EnterSeconds) };
             const float out{ Ease(length - player.GestureSeconds, player.Blend.ExitSeconds) };
             const std::span<const float> mask{ player.Blend.IsWaistUp ? std::span<const float>{ rig.WaistUp } : std::span<const float>{} };
-            pose = BlendPoses(*rig.Body, pose, Sample(rig, player.Gesture, player.GestureSeconds), player.From ? out : (std::min)(in, out), mask);
+            pose = BlendPoses(*rig.Body, pose, PoseOfClip(*rig.Body, BindOnce(rig, player.Gesture), player.GestureSeconds), player.From ? out : (std::min)(in, out), mask);
             if (player.From) pose = BlendPoses(*rig.Body, *player.From, pose, in, {});
             if (in >= 1.0f) player.From.reset();
         }
 
         player.Last = std::move(pose);
         return player.Last;
+    }
+
+    auto StartActor(ActorPlayer& player, double seconds) -> void
+    {
+        player.ClipSeconds = seconds;
+        player.Gesture.reset();
+        player.From.reset();
+        player.Played.clear();
     }
 
     auto HoldActor(ActorPlayer& player, const ActorHold& hold, const std::shared_ptr<const AnimationClip>& gesture, const ActorPlacement& actor, const GestureBlend& blend) -> void
@@ -138,9 +212,7 @@ namespace DevTools::Viewer::Animator::System
         player.From.reset();
         if (hold.Gesture.empty())
         {
-            player.ClipSeconds = hold.Seconds;
-            player.Gesture.reset();
-            player.Played.clear();
+            StartActor(player, hold.Seconds);
             return;
         }
 
@@ -152,28 +224,31 @@ namespace DevTools::Viewer::Animator::System
         if (gesture) Remember(player, PlayedGesture{ .Name = hold.Gesture, .Clip = gesture, .Seconds = seconds, .Blend = blend });
     }
 
-    auto ClockOf(const ActorPlayer& player, const AnimationClip* clip, std::string_view gesture) -> PropClock
+    auto ClockOf(const ActorPlayer& player, const AnimationClip* clip, std::string_view gesture) -> ActorClock
     {
         if (gesture.empty())
         {
-            const double seconds{ clip != nullptr ? ClipTime(*clip, player.ClipSeconds, 1.0) : 0.0 };
-            return PropClock{ .Seconds = seconds, .Length = clip != nullptr ? clip->Duration : 0.0, .Elapsed = seconds };
+            if (clip == nullptr) return ActorClock{};
+
+            // note: A loop starts again, and what is not one goes on past its end, so what was thrown near it gets where it goes.
+            const double seconds{ ClipTime(*clip, player.ClipSeconds, 1.0) };
+            return ActorClock{ .Seconds = seconds, .Length = clip->Duration, .Elapsed = clip->IsLooping ? seconds : player.ClipSeconds };
         }
 
         const auto played{ std::ranges::find(player.Played, gesture, &PlayedGesture::Name) };
-        if (played == player.Played.end()) return PropClock{};
-        return PropClock{ .Seconds = (std::min)(played->Seconds, played->Clip->Duration), .Length = played->Clip->Duration, .Elapsed = played->Seconds };
+        if (played == player.Played.end()) return ActorClock{};
+        return ActorClock{ .Seconds = (std::min)(played->Seconds, played->Clip->Duration), .Length = played->Clip->Duration, .Elapsed = played->Seconds };
     }
 
     auto PoseBefore(const ActorPlayer& player, ClipRig& rig, const std::shared_ptr<const AnimationClip>& clip, std::string_view gesture, double speed, double seconds) -> NodePose
     {
-        const PropClock clock{ ClockOf(player, clip.get(), gesture) };
+        const ActorClock clock{ ClockOf(player, clip.get(), gesture) };
         const double back{ (std::max)(clock.Elapsed - seconds, 0.0) };
-        // note: The time of the loop goes at its speed, and the one of the gestures does not.
+        // note: The time of the clip goes at its speed, and the one of the gestures does not.
         const double clipBack{ gesture.empty() ? back : back * speed };
         const double gestureBack{ gesture.empty() ? (speed > 0.0 ? back / speed : 0.0) : back };
 
-        NodePose pose{ Sample(rig, clip, player.ClipSeconds - clipBack) };
+        NodePose pose{ PoseOfClip(*rig.Body, BindOnce(rig, clip), player.ClipSeconds - clipBack) };
         const auto played{ gesture.empty() ? (player.Played.empty() ? player.Played.end() : player.Played.end() - 1) :
             std::ranges::find(player.Played, gesture, &PlayedGesture::Name) };
         if (played == player.Played.end()) return pose;
@@ -184,6 +259,6 @@ namespace DevTools::Viewer::Animator::System
 
         const float share{ (std::min)(Ease(then, played->Blend.EnterSeconds), Ease(length - then, played->Blend.ExitSeconds)) };
         const std::span<const float> mask{ played->Blend.IsWaistUp ? std::span<const float>{ rig.WaistUp } : std::span<const float>{} };
-        return BlendPoses(*rig.Body, pose, Sample(rig, played->Clip, then), share, mask);
+        return BlendPoses(*rig.Body, pose, PoseOfClip(*rig.Body, BindOnce(rig, played->Clip), then), share, mask);
     }
 }

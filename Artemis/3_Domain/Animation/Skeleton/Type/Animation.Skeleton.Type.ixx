@@ -11,6 +11,9 @@ export namespace Animation::Skeleton::Type
     // The turn that moves nothing, as a quaternion (x, y, z, w).
     inline constexpr std::array<double, 4> k_NoTurn{ 0.0, 0.0, 0.0, 1.0 };
 
+    // A quaternion of a file shorter than this is a mistake, not a turn.
+    inline constexpr double k_MinNorm{ 1e-3 };
+
     // What a node of the skeleton is for. Only the Deform nodes are posed by a clip, the others follow their parent.
     enum class NodeRole : std::uint8_t
     {

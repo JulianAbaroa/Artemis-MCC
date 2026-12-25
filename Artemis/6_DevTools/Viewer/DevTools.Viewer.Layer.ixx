@@ -73,6 +73,9 @@ export namespace DevTools::Viewer
         using SelectionStore = DevTools::Viewer::Selection::State::SelectionStore;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
         using ClipStore = DevTools::Viewer::Animator::State::ClipStore;
+        using ActorModelStore = DevTools::Viewer::Animator::State::ActorModelStore;
+        using ClockStore = DevTools::Viewer::Animator::State::ClockStore;
+        using CorrectionStore = DevTools::Viewer::Animator::State::CorrectionStore;
         using PoseEditStore = DevTools::Viewer::Animator::State::PoseEditStore;
         using PropStore = DevTools::Viewer::Animator::State::PropStore;
         using TrackStore = DevTools::Viewer::Director::State::TrackStore;
@@ -124,9 +127,9 @@ export namespace DevTools::Viewer
             m_CameraService(m_CameraStore, engine.m_GameCameraService),
             m_CollidableSceneService(environment.m_CollidableService, m_CollidableStore),
             m_WallCastService(raycaster, objectStore, environment.m_CollidableService, m_DirectorStore),
-            m_AnimatorService(service.m_Log, service.m_SettingsStore, m_AnimatorStore, m_PoseEditStore, m_PropStore, engine.m_GhostLookStore, engine.m_ActorFrameStore),
-            m_ClipReaderService(service.m_Log, service.m_SettingsStore, m_AnimatorStore, m_ClipStore, m_PoseEditStore),
-            m_ClipPlayerService(service.m_Log, m_ClipStore, m_PoseEditStore, m_PropStore),
+            m_AnimatorService(service.m_Log, service.m_SettingsStore, m_AnimatorStore, m_PoseEditStore, m_PropStore, m_ClockStore, m_ActorModelStore, m_ClipStore, engine.m_GhostLookStore, engine.m_ActorFrameStore),
+            m_ClipReaderService(service.m_Log, service.m_SettingsStore, m_AnimatorStore, m_ClipStore, m_PoseEditStore, m_CorrectionStore),
+            m_ClipPlayerService(service.m_Log, m_ClipStore, m_PoseEditStore, m_PropStore, m_ClockStore, m_ActorModelStore, m_CorrectionStore),
             m_StageCastService(raycaster, objectStore, environment.m_CollidableService, tagIndexStore, m_AnimatorStore),
             m_SelectionService(m_SelectionStore),
             m_ControlService(service.m_SettingsStore, m_CameraStore, m_SelectionStore, m_OptionsStore, m_DirectorStore),
@@ -274,6 +277,7 @@ export namespace DevTools::Viewer
                 m_CollidableSceneService.Cleanup();
                 m_WallCastService.Cleanup();
                 m_StageCastService.Cleanup();
+                m_ActorModelStore.Clear();
                 m_HeadNodeService.Cleanup();
             });
 
@@ -303,8 +307,11 @@ export namespace DevTools::Viewer
         PathStore m_PathStore{};
         AnimatorStore m_AnimatorStore{};
         ClipStore m_ClipStore{};
+        CorrectionStore m_CorrectionStore{};
         PoseEditStore m_PoseEditStore{};
         PropStore m_PropStore{};
+        ClockStore m_ClockStore{};
+        ActorModelStore m_ActorModelStore{};
         TheaterStore m_TheaterStore{};
         TheaterWindowStore m_TheaterWindowStore{};
 

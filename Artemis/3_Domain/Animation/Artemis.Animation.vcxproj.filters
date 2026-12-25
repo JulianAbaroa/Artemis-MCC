@@ -1,6 +1,15 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="Correction">
+      <UniqueIdentifier>{8345d63a-6944-56fc-b1c3-b020116e9ac5}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Correction\System">
+      <UniqueIdentifier>{bf165a75-80cf-59e1-be2e-263ce2a7d15b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Correction\Type">
+      <UniqueIdentifier>{278e8e5d-6415-57e4-bb82-5afc6302b616}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Edit">
       <UniqueIdentifier>{389b92a5-40f1-579a-8e48-efeff4bf43fc}</UniqueIdentifier>
     </Filter>
@@ -149,6 +158,15 @@
     </ClCompile>
     <ClCompile Include="Feet\Type\Animation.Feet.Type.ixx">
       <Filter>Feet\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Correction\System\Animation.Correction.System.cpp">
+      <Filter>Correction\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Correction\System\Animation.Correction.System.ixx">
+      <Filter>Correction\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Correction\Type\Animation.Correction.Type.ixx">
+      <Filter>Correction\Type</Filter>
     </ClCompile>
     <ClCompile Include="Limb\System\Animation.Limb.System.cpp">
       <Filter>Limb\System</Filter>

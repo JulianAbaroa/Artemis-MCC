@@ -53,13 +53,18 @@ namespace
     using Animation::Clip::Type::BoneTrack;
     using DevTools::Viewer::Animator::State::AnimatorStore;
     using DevTools::Viewer::Animator::State::ClipStore;
+    using DevTools::Viewer::Animator::State::ActorModelStore;
+    using DevTools::Viewer::Animator::State::ClockStore;
+    using DevTools::Viewer::Animator::State::CorrectionStore;
     using DevTools::Viewer::Animator::State::PoseEditStore;
     using DevTools::Viewer::Animator::State::PropStore;
     using DevTools::Viewer::Animator::System::ClipPlayerService;
     using DevTools::Viewer::Animator::Type::Actor;
     using DevTools::Viewer::Animator::Type::ActorHold;
+    using DevTools::Viewer::Animator::Type::ActorModel;
     using DevTools::Viewer::Animator::Type::ClipFile;
     using DevTools::Viewer::Animator::Type::ClipLibrary;
+    using DevTools::Viewer::Animator::Type::ClipSection;
     using DevTools::Viewer::Animator::Type::Prop;
     using DevTools::Viewer::Animator::Type::PropCandidate;
     using DevTools::Viewer::Animator::Type::PropMoment;
@@ -82,9 +87,11 @@ namespace
     using DevTools::Viewer::Animator::System::DegreesOf;
     using DevTools::Viewer::Animator::System::FormatScene;
     using DevTools::Viewer::Animator::System::GrabAt;
+    using DevTools::Viewer::Animator::System::NodesAt;
     using DevTools::Viewer::Animator::System::ParseScene;
     using DevTools::Viewer::Animator::System::PlaceAt;
     using DevTools::Viewer::Animator::System::PlaceProp;
+    using DevTools::Viewer::Animator::System::PutInNode;
     using DevTools::Viewer::Animator::System::PutStretch;
     using DevTools::Viewer::Animator::System::StretchAt;
     using DevTools::Viewer::Animator::Type::k_MaxProps;
@@ -128,7 +135,7 @@ namespace
     class Stage
     {
     public:
-        Stage() : m_Service(m_Log, m_Clips, m_Edits, m_Props)
+        Stage() : m_Service(m_Log, m_Clips, m_Edits, m_Props, m_Clocks, m_Models, m_Corrections)
         {
             m_Clips.Publish(ClipLibrary{ .Skeleton = std::make_shared<const SkeletonDefinition>(SpartanDefinition()),
                 .Files = { ClipFile{ .Name = "idle", .Clip = MakeArmClip("idle", true, 40.0) }, ClipFile{ .Name = "reach", .Clip = MakeArmClip("reach", false, 80.0) } } });
@@ -143,7 +150,7 @@ namespace
         {
             m_Props.Publish({ m_Prop });
             const ActorClipRequest request{ .Actor = m_Actor, .Blend = m_Blend, .Match = 1, .Frame = ++m_Frame, .Seconds = seconds, .Definition = 7, .Names = m_Ids,
-                .Parents = m_Rig.Parents, .Rest = m_Rig.Rest, .ResolveName = m_Resolve, .Root = PlaceAt(Vec3{ 3.0f, -2.0f, 1.0f }, Vec3{ 0.0f, 0.0f, 35.0f }) };
+                .Parents = m_Rig.Parents, .Rest = m_Rig.Rest, .ResolveName = m_Resolve, .Root = m_Root };
             m_Nodes = m_Rig.Rest;
             EXPECT_EQ(m_Service.Play(request, m_Nodes), "");
             return m_Service.Place(PropRequest{ .Prop = m_Prop.Id, .Actor = &request, .Nodes = m_Nodes, .Camera = Vec3{ 5.0f, 5.0f, 2.0f } });
@@ -176,6 +183,9 @@ namespace
         ClipStore m_Clips{};
         PoseEditStore m_Edits{};
         PropStore m_Props{};
+        ClockStore m_Clocks{};
+        ActorModelStore m_Models{};
+        CorrectionStore m_Corrections{};
         ClipPlayerService m_Service;
         Rig m_Rig{ SmallRig() };
         std::vector<std::uint32_t> m_Ids{};
@@ -184,6 +194,7 @@ namespace
         ActorPlacement m_Actor{ .Id = 1, .Motion = ActorMotion::Clip, .Clip = "idle" };
         Prop m_Prop{ .Position = { 3.4f, -1.8f, 1.5f }, .Turn = { 10.0f, 20.0f, -60.0f } };
         std::vector<BoneMatrix> m_Nodes{};
+        BoneMatrix m_Root{ PlaceAt(Vec3{ 3.0f, -2.0f, 1.0f }, Vec3{ 0.0f, 0.0f, 35.0f }) };
         std::uint64_t m_Frame{ 0 };
     };
 
@@ -248,6 +259,29 @@ TEST(PropTests, GrabbingAndLettingGoDoNotJump)
     EXPECT_LT(Off(*stage.Step(0.0).Place, carried), k_Same);
     // It stays there while the hand goes on.
     EXPECT_LT(Off(*stage.Run(0.5).Place, carried), k_Same);
+}
+
+TEST(PropTests, AnObjectIsPutInTheHand)
+{
+    // From far away, and also one that is not seen at that second.
+    for (const StretchKind before : { StretchKind::Loose, StretchKind::Hidden })
+    {
+        Stage stage{};
+        stage.m_Prop.Stretches = { PropStretch{ .Kind = before, .Position = { 20.0f, 5.0f, 1.0f } } };
+        stage.Run(0.7);
+        EXPECT_FALSE(PutInNode(stage.Now(), "no_such_node").has_value());
+        const std::optional<PropStretch> put{ PutInNode(stage.Now(), "b_l_hand") };
+        ASSERT_TRUE(put.has_value());
+        ASSERT_TRUE(PutStretch(stage.m_Prop, *put));
+
+        for (int frame{ 0 }; frame < 20; ++frame)
+        {
+            const PropPlace held{ stage.Step(frame == 0 ? 0.0 : k_Step) };
+            ASSERT_TRUE(held.Place.has_value()) << held.Problem;
+            EXPECT_LT(Off(*held.Place, stage.NodeAt("b_l_hand")), k_Same);
+        }
+    }
+    EXPECT_FALSE(PutInNode(PropMoment{}, "b_l_hand").has_value());
 }
 
 TEST(PropTests, NothingJumpsWhenAStretchStartsBetweenTwoFrames)
@@ -408,26 +442,209 @@ TEST(PropTests, TheTimeCanBeHeld)
     Stage stage{};
     stage.m_Prop.Gesture = "reach";
     stage.m_Prop.Stretches = { PropStretch{ .Start = 0.5f, .Kind = StretchKind::Attached, .Node = "b_r_hand" } };
-    stage.m_Props.SetHold(ActorHold{ .Actor = 1, .Gesture = "reach", .Seconds = 1.0 });
+    stage.m_Clocks.Stop(ActorHold{ .Actor = 1, .Gesture = "reach", .Seconds = 1.0 });
     const BoneMatrix held{ *stage.Run(0.5).Place };
     EXPECT_EQ(stage.Now().Clock.Seconds, 1.0);
     EXPECT_LT(Off(*stage.Run(0.5).Place, held), k_Same);
 
     // The arm is where the gesture has it at that second.
-    stage.m_Props.SetHold(ActorHold{ .Actor = 1, .Gesture = "reach", .Seconds = 0.5 });
+    stage.m_Clocks.Stop(ActorHold{ .Actor = 1, .Gesture = "reach", .Seconds = 0.5 });
     EXPECT_GT(Off(*stage.Step().Place, held), 0.02f);
 
     // Held at its end, or a little over it, it is not past it.
-    stage.m_Props.SetHold(ActorHold{ .Actor = 1, .Gesture = "reach", .Seconds = 2.001 });
+    stage.m_Clocks.Stop(ActorHold{ .Actor = 1, .Gesture = "reach", .Seconds = 2.001 });
     stage.Step();
     EXPECT_EQ(stage.Now().Clock.Seconds, 2.0);
     EXPECT_EQ(stage.Now().Clock.Elapsed, 2.0);
 
-    stage.m_Props.SetHold(ActorHold{ .Actor = 1, .Gesture = "reach", .Seconds = 0.5 });
+    stage.m_Clocks.Stop(ActorHold{ .Actor = 1, .Gesture = "reach", .Seconds = 0.5 });
     stage.Step();
-    stage.m_Props.SetHold(std::nullopt);
+    stage.m_Clocks.GoOn(1);
     stage.Run(0.4);
     EXPECT_NEAR(stage.Now().Clock.Seconds, 0.9, 0.03);
+}
+
+TEST(PropTests, TheTimeOfAnActorStartsWhereItIsAsked)
+{
+    Stage stage{};
+    stage.m_Prop.Stretches = { PropStretch{ .Kind = StretchKind::Attached, .Node = "b_r_hand" } };
+    EXPECT_FALSE(stage.m_Clocks.GetClock(1).has_value());
+    stage.Run(0.7);
+    EXPECT_NEAR(stage.m_Clocks.GetClock(1)->Seconds, 0.7, 0.03);
+
+    // Asked, it says so before the actor is drawn again, and the next frame is at that very second, with no gesture.
+    std::vector<std::vector<Vec3>> passes{};
+    for (const char* const gesture : { "", "reach" })
+    {
+        if (*gesture != '\0') stage.Play(gesture);
+        stage.Run(0.31);
+        stage.m_Clocks.PlayFrom(1, 0.5);
+        EXPECT_EQ(stage.m_Clocks.GetClock(1)->Seconds, 0.5);
+        stage.Step();
+        EXPECT_EQ(stage.m_Clocks.GetClock(1)->Seconds, 0.5);
+        EXPECT_EQ(stage.m_Clocks.GetClock(1)->Length, 2.0);
+
+        std::vector<Vec3>& pass{ passes.emplace_back() };
+        for (int frame{ 0 }; frame < 60; ++frame) pass.push_back(PositionOf(*stage.Step().Place));
+    }
+    for (std::size_t frame{ 0 }; frame < passes[0].size(); ++frame) EXPECT_EQ(Distance(passes[0][frame], passes[1][frame]), 0.0f) << frame;
+
+    // It lets go a time that is held, and what is not a second is the start.
+    stage.m_Clocks.Stop(ActorHold{ .Actor = 1, .Seconds = 1.5 });
+    stage.Run(0.2);
+    EXPECT_EQ(stage.m_Clocks.GetClock(1)->Seconds, 1.5);
+    stage.m_Clocks.PlayFrom(1, -3.0);
+    EXPECT_FALSE(stage.m_Clocks.GetHold(1).has_value());
+    stage.Run(0.3);
+    EXPECT_NEAR(stage.m_Clocks.GetClock(1)->Seconds, 0.28, 0.03);
+
+    // Of another clip, it waits for it.
+    stage.m_Clocks.PlayFrom(1, 1.2, "reach");
+    stage.Run(0.1);
+    stage.m_Actor.Clip = "reach";
+    stage.Step();
+    EXPECT_EQ(stage.m_Clocks.GetClock(1)->Seconds, 1.2);
+    stage.m_Actor.Clip = "idle";
+    stage.Run(0.3);
+
+    // The time of another actor is its own, and one that is gone is forgotten.
+    const double before{ stage.m_Clocks.GetClock(1)->Seconds };
+    stage.m_Clocks.Stop(ActorHold{ .Actor = 2, .Seconds = 1.0 });
+    stage.Run(0.2);
+    EXPECT_NEAR(stage.m_Clocks.GetClock(1)->Seconds, before + 0.2, 0.03);
+    stage.m_Clocks.Keep(std::array{ 1u });
+    EXPECT_FALSE(stage.m_Clocks.GetHold(2).has_value());
+    EXPECT_TRUE(stage.m_Clocks.GetClock(1).has_value());
+
+    // One that is drawn a last time after it is gone does not come back.
+    stage.m_Clocks.Keep({});
+    stage.Step();
+    EXPECT_FALSE(stage.m_Clocks.GetClock(1).has_value());
+}
+
+TEST(PropTests, APartOfTheClipIsRepeated)
+{
+    for (const char* const clip : { "idle", "reach" })
+    {
+        Stage stage{};
+        stage.m_Actor.Clip = clip;
+        stage.m_Clocks.SetSection(1, ClipSection{ .First = 0.5, .Last = 0.52 });
+        EXPECT_FALSE(stage.m_Clocks.GetSection(1).has_value());
+        stage.m_Clocks.SetSection(1, ClipSection{ .First = 0.5, .Last = 0.9 });
+        int turns{ 0 };
+        double before{ 0.0 };
+        for (int frame{ 0 }; frame < 100; ++frame)
+        {
+            stage.Step();
+            const double now{ stage.m_Clocks.GetClock(1)->Seconds };
+            EXPECT_GE(now, 0.5);
+            EXPECT_LT(now, 0.9);
+            turns += now < before ? 1 : 0;
+            before = now;
+        }
+        // 2 seconds of a part of 0.4.
+        EXPECT_NEAR(turns, 5, 1) << clip;
+
+        // Stopped outside the part it stays there, and it comes back to it when it goes on.
+        stage.m_Clocks.Stop(ActorHold{ .Actor = 1, .Seconds = 1.7 });
+        stage.Run(0.2);
+        EXPECT_EQ(stage.m_Clocks.GetClock(1)->Seconds, 1.7);
+        stage.m_Clocks.GoOn(1);
+        stage.Step();
+        EXPECT_LT(stage.m_Clocks.GetClock(1)->Seconds, 0.9);
+
+        // Up to the very end of the clip.
+        stage.m_Clocks.SetSection(1, ClipSection{ .First = 1.6, .Last = 2.0 });
+        for (int frame{ 0 }; frame < 60; ++frame)
+        {
+            stage.Step();
+            EXPECT_GE(stage.m_Clocks.GetClock(1)->Seconds, 1.6) << clip;
+        }
+        // A part past the end of the clip does not stop it.
+        stage.m_Clocks.SetSection(1, ClipSection{ .First = 2.5, .Last = 3.0 });
+        stage.m_Clocks.Stop(ActorHold{ .Actor = 1, .Seconds = 0.4 });
+        stage.Step();
+        stage.m_Clocks.GoOn(1);
+        stage.Run(0.3);
+        EXPECT_NEAR(stage.m_Clocks.GetClock(1)->Seconds, 0.7, 0.03) << clip;
+        stage.m_Clocks.SetSection(1, std::nullopt);
+        stage.m_Clocks.PlayFrom(1, 0.0);
+        stage.Run(0.3);
+        EXPECT_NEAR(stage.m_Clocks.GetClock(1)->Seconds, 0.28, 0.03);
+    }
+}
+
+TEST(PropTests, AClipThatIsNotALoopStaysAtItsEnd)
+{
+    Stage stage{};
+    stage.m_Actor.Clip = "reach";
+    stage.m_Prop.Stretches = { PropStretch{ .Kind = StretchKind::Attached, .Node = "b_r_hand" },
+        PropStretch{ .Start = 1.8f, .Kind = StretchKind::Flight, .Seconds = 0.6f, .IsToCamera = true, .IsGone = true } };
+    stage.Run(2.1);
+    EXPECT_EQ(stage.m_Clocks.GetClock(1)->Seconds, 2.0);
+    // What was thrown near the end gets where it goes.
+    EXPECT_TRUE(stage.Step().Place.has_value());
+    EXPECT_FALSE(stage.Run(0.5).Place.has_value());
+    EXPECT_EQ(stage.m_Clocks.GetClock(1)->Seconds, 2.0);
+
+    // Another clip starts from its start.
+    stage.m_Actor.Clip = "idle";
+    stage.Step();
+    EXPECT_NEAR(stage.m_Clocks.GetClock(1)->Seconds, 0.0, 0.03);
+}
+
+TEST(PropTests, ThePoseOfAnActorIsKnownAtAnySecond)
+{
+    Stage stage{};
+    EXPECT_EQ(stage.m_Models.Find(1), nullptr);
+    stage.Step();
+    const std::shared_ptr<const ActorModel> model{ stage.m_Models.Find(1) };
+    ASSERT_NE(model, nullptr);
+
+    // What is drawn at a second is what was said of it before, node by node and to the bit. The model is the same one all along.
+    for (const double second : { 0.3, 1.0, 1.7 })
+    {
+        const std::vector<BoneMatrix> said{ NodesAt(*model, second) };
+        stage.m_Clocks.PlayFrom(1, second);
+        stage.Step();
+        ASSERT_EQ(said.size(), stage.m_Nodes.size());
+        for (std::size_t node{ 0 }; node < said.size(); ++node)
+        {
+            EXPECT_EQ(said[node].Translation, stage.m_Nodes[node].Translation) << second << " " << node;
+            EXPECT_EQ(said[node].Rotation, stage.m_Nodes[node].Rotation) << second << " " << node;
+        }
+    }
+    EXPECT_EQ(stage.m_Models.Find(1), model);
+
+    // Another clip, the same one read again, and another place are another number. The model that is held does not change.
+    std::set<std::uint64_t> stamps{ model->Stamp };
+    stage.m_Actor.Clip = "reach";
+    stage.Step();
+    EXPECT_TRUE(stamps.insert(stage.m_Models.Find(1)->Stamp).second);
+    ClipLibrary library{ *stage.m_Clips.Share() };
+    for (ClipFile& file : library.Files) file.Clip = std::make_shared<const AnimationClip>(*file.Clip);
+    stage.m_Clips.Publish(library);
+    stage.Step();
+    EXPECT_TRUE(stamps.insert(stage.m_Models.Find(1)->Stamp).second);
+    stage.m_Root.Translation[0] += 1.0f;
+    stage.Step();
+    EXPECT_TRUE(stamps.insert(stage.m_Models.Find(1)->Stamp).second);
+    EXPECT_EQ(model->Clip.Clip->Name, "idle");
+
+    // One that is moved by a pose has its model too, at rest, and its nodes are not touched.
+    stage.m_Actor.Motion = ActorMotion::Pose;
+    stage.Step();
+    EXPECT_TRUE(stamps.insert(stage.m_Models.Find(1)->Stamp).second);
+    EXPECT_EQ(stage.m_Models.Find(1)->Clip.Clip, nullptr);
+    EXPECT_EQ(stage.NodeAt("b_r_hand").Translation, stage.m_Rig.Rest[static_cast<std::size_t>(FindNode(stage.m_Rig, "b_r_hand"))].Translation);
+    const std::vector<BoneMatrix> rest{ NodesAt(*stage.m_Models.Find(1), 5.0) };
+    const std::vector<BoneMatrix> expected{ PlaceNodes(stage.m_Rig.Rest, stage.m_Root) };
+    for (std::size_t node{ 0 }; node < rest.size(); ++node) EXPECT_LT(Off(rest[node], expected[node]), k_Same) << node;
+
+    stage.m_Models.Keep(std::array{ 2u });
+    EXPECT_EQ(stage.m_Models.Find(1), nullptr);
+    stage.Step();
+    EXPECT_EQ(stage.m_Models.Find(1), nullptr);
 }
 
 TEST(PropTests, AnObjectIsPlacedWhileAPoseIsEdited)

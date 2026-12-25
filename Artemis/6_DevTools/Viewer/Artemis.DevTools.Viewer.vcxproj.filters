@@ -586,7 +586,19 @@
     <ClCompile Include="Animator\State\PropStore.cpp">
       <Filter>Animator\State</Filter>
     </ClCompile>
+    <ClCompile Include="Animator\State\ClockStore.cpp">
+      <Filter>Animator\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\State\ActorModelStore.cpp">
+      <Filter>Animator\State</Filter>
+    </ClCompile>
     <ClCompile Include="Animator\State\PropStore.ixx">
+      <Filter>Animator\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\State\ClockStore.ixx">
+      <Filter>Animator\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\State\ActorModelStore.ixx">
       <Filter>Animator\State</Filter>
     </ClCompile>
     <ClCompile Include="Animator\State\PoseEditStore.cpp">
@@ -599,6 +611,24 @@
       <Filter>Animator\System</Filter>
     </ClCompile>
     <ClCompile Include="Animator\System\PoseSource.ixx">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\State\CorrectionStore.cpp">
+      <Filter>Animator\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\State\CorrectionStore.ixx">
+      <Filter>Animator\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\CorrectionFolder.cpp">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\CorrectionFolder.ixx">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\WholeFiles.cpp">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\WholeFiles.ixx">
       <Filter>Animator\System</Filter>
     </ClCompile>
     <ClCompile Include="Animator\System\StageCastService.cpp">
