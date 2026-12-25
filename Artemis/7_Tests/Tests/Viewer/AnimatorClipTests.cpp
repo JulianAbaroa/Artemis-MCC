@@ -34,6 +34,7 @@ namespace
     using Animation::Clip::Type::TrackCurve;
     using Animation::Player::Type::NodePose;
     using DevTools::Viewer::Animator::State::ClipStore;
+    using DevTools::Viewer::Animator::State::ClockStore;
     using DevTools::Viewer::Animator::State::PoseEditStore;
     using DevTools::Viewer::Animator::State::PropStore;
     using DevTools::Viewer::Animator::System::ClipFolder;
@@ -420,7 +421,8 @@ TEST(AnimatorClipTests, ThePlayerSaysWhyAModelCannotPlay)
     ClipStore store{};
     PoseEditStore edits{};
     PropStore props{};
-    ClipPlayerService service{ log, store, edits, props };
+    ClockStore clocks{};
+    ClipPlayerService service{ log, store, edits, props, clocks };
 
     const Rig small{ SmallRig() };
     std::vector<std::uint32_t> ids(small.Names.size());

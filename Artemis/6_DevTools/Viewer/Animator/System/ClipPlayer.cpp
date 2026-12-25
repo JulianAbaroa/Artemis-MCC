@@ -21,14 +21,15 @@ namespace
     using Animation::Player::Type::NodePose;
     using Engine::Render::DrawCapture::Type::ActorPlacement;
     using Engine::Render::DrawCapture::Type::GestureBlend;
+    using DevTools::Viewer::Animator::Type::ActorClock;
     using DevTools::Viewer::Animator::Type::ActorHold;
     using DevTools::Viewer::Animator::Type::ActorPlayer;
     using DevTools::Viewer::Animator::Type::BoundClip;
     using DevTools::Viewer::Animator::Type::ClipFile;
     using DevTools::Viewer::Animator::Type::ClipLibrary;
     using DevTools::Viewer::Animator::Type::ClipRig;
+    using DevTools::Viewer::Animator::Type::ClipSection;
     using DevTools::Viewer::Animator::Type::PlayedGesture;
-    using DevTools::Viewer::Animator::Type::PropClock;
 
     using Animation::Skeleton::System::BindSkeleton;
     using Animation::Player::System::BindClip;
@@ -52,6 +53,15 @@ namespace
 
         const double share{ std::clamp(seconds / length, 0.0, 1.0) };
         return static_cast<float>(share * share * (3.0 - (2.0 * share)));
+    }
+
+    // return: The second inside the part that is repeated: the same one, or its start for one that is before it.
+    auto RepeatedTime(const AnimationClip& clip, const ClipSection& section, double seconds) -> double
+    {
+        const double last{ (std::min)(section.Last, clip.Duration) };
+        const double now{ ClipTime(clip, seconds, 1.0) };
+        if (now < section.First || last <= section.First) return section.First;
+        return now < last ? now : section.First + std::fmod(now - section.First, last - section.First);
     }
 
     // Puts a gesture at the end of the ones an actor played.
@@ -92,6 +102,7 @@ namespace DevTools::Viewer::Animator::System
         const ActorPlacement& actor, const GestureBlend& blend, double seconds) -> const NodePose&
     {
         player.ClipSeconds += seconds * actor.ClipSpeed;
+        if (player.Section) player.ClipSeconds = RepeatedTime(*clip, *player.Section, player.ClipSeconds);
         player.GestureSeconds += seconds;
         for (PlayedGesture& played : player.Played) played.Seconds += seconds;
 
@@ -131,6 +142,14 @@ namespace DevTools::Viewer::Animator::System
         return player.Last;
     }
 
+    auto StartActor(ActorPlayer& player, double seconds) -> void
+    {
+        player.ClipSeconds = seconds;
+        player.Gesture.reset();
+        player.From.reset();
+        player.Played.clear();
+    }
+
     auto HoldActor(ActorPlayer& player, const ActorHold& hold, const std::shared_ptr<const AnimationClip>& gesture, const ActorPlacement& actor, const GestureBlend& blend) -> void
     {
         // note: A gesture asked while the time is held is not played after it.
@@ -138,9 +157,7 @@ namespace DevTools::Viewer::Animator::System
         player.From.reset();
         if (hold.Gesture.empty())
         {
-            player.ClipSeconds = hold.Seconds;
-            player.Gesture.reset();
-            player.Played.clear();
+            StartActor(player, hold.Seconds);
             return;
         }
 
@@ -152,24 +169,27 @@ namespace DevTools::Viewer::Animator::System
         if (gesture) Remember(player, PlayedGesture{ .Name = hold.Gesture, .Clip = gesture, .Seconds = seconds, .Blend = blend });
     }
 
-    auto ClockOf(const ActorPlayer& player, const AnimationClip* clip, std::string_view gesture) -> PropClock
+    auto ClockOf(const ActorPlayer& player, const AnimationClip* clip, std::string_view gesture) -> ActorClock
     {
         if (gesture.empty())
         {
-            const double seconds{ clip != nullptr ? ClipTime(*clip, player.ClipSeconds, 1.0) : 0.0 };
-            return PropClock{ .Seconds = seconds, .Length = clip != nullptr ? clip->Duration : 0.0, .Elapsed = seconds };
+            if (clip == nullptr) return ActorClock{};
+
+            // note: A loop starts again, and what is not one goes on past its end, so what was thrown near it gets where it goes.
+            const double seconds{ ClipTime(*clip, player.ClipSeconds, 1.0) };
+            return ActorClock{ .Seconds = seconds, .Length = clip->Duration, .Elapsed = clip->IsLooping ? seconds : player.ClipSeconds };
         }
 
         const auto played{ std::ranges::find(player.Played, gesture, &PlayedGesture::Name) };
-        if (played == player.Played.end()) return PropClock{};
-        return PropClock{ .Seconds = (std::min)(played->Seconds, played->Clip->Duration), .Length = played->Clip->Duration, .Elapsed = played->Seconds };
+        if (played == player.Played.end()) return ActorClock{};
+        return ActorClock{ .Seconds = (std::min)(played->Seconds, played->Clip->Duration), .Length = played->Clip->Duration, .Elapsed = played->Seconds };
     }
 
     auto PoseBefore(const ActorPlayer& player, ClipRig& rig, const std::shared_ptr<const AnimationClip>& clip, std::string_view gesture, double speed, double seconds) -> NodePose
     {
-        const PropClock clock{ ClockOf(player, clip.get(), gesture) };
+        const ActorClock clock{ ClockOf(player, clip.get(), gesture) };
         const double back{ (std::max)(clock.Elapsed - seconds, 0.0) };
-        // note: The time of the loop goes at its speed, and the one of the gestures does not.
+        // note: The time of the clip goes at its speed, and the one of the gestures does not.
         const double clipBack{ gesture.empty() ? back : back * speed };
         const double gestureBack{ gesture.empty() ? (speed > 0.0 ? back / speed : 0.0) : back };
 

@@ -19,13 +19,15 @@ export namespace DevTools::Viewer::Animator::System
         using ActorFrameStore = Engine::Render::DrawCapture::State::ActorFrameStore;
         using GhostLookStore = Engine::Render::DrawCapture::State::GhostLookStore;
         using AnimatorStore = DevTools::Viewer::Animator::State::AnimatorStore;
+        using ClockStore = DevTools::Viewer::Animator::State::ClockStore;
         using PoseEditStore = DevTools::Viewer::Animator::State::PoseEditStore;
         using PropStore = DevTools::Viewer::Animator::State::PropStore;
 
     public:
-        AnimatorService(Log& log, const SettingsStore& settingsStore, AnimatorStore& store, PoseEditStore& editStore, PropStore& propStore,
+        AnimatorService(Log& log, const SettingsStore& settingsStore, AnimatorStore& store, PoseEditStore& editStore, PropStore& propStore, ClockStore& clockStore,
             const GhostLookStore& lookStore, ActorFrameStore& actorStore) :
-            m_Log(log), m_SettingsStore(settingsStore), m_Store(store), m_EditStore(editStore), m_PropStore(propStore), m_LookStore(lookStore), m_ActorStore(actorStore) {}
+            m_Log(log), m_SettingsStore(settingsStore), m_Store(store), m_EditStore(editStore), m_PropStore(propStore), m_ClockStore(clockStore),
+            m_LookStore(lookStore), m_ActorStore(actorStore) {}
         ~AnimatorService() = default;
 
         AnimatorService(const AnimatorService&) = delete;
@@ -40,6 +42,7 @@ export namespace DevTools::Viewer::Animator::System
         AnimatorStore& m_Store;
         PoseEditStore& m_EditStore;
         PropStore& m_PropStore;
+        ClockStore& m_ClockStore;
         const GhostLookStore& m_LookStore;
         ActorFrameStore& m_ActorStore;
 

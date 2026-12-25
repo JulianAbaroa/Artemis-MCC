@@ -229,7 +229,7 @@ export namespace DevTools::Viewer::Animator::Type
         Blam::Layout::Object::Type::BoneMatrix::BoneMatrix Root{};
     };
 
-    // AN.3e: the time of an actor held at a second of its loop, or of a gesture when it has a name, so the objects can be put in their place.
+    // AN.3e: the time of an actor held at a second of its clip, or of a gesture when it has a name, so it can be looked at and the objects put in their place.
     struct ActorHold
     {
         std::uint32_t Actor{ 0 };
@@ -237,8 +237,27 @@ export namespace DevTools::Viewer::Animator::Type
         double Seconds{ 0.0 };
     };
 
-    // The time an object follows: the second it is at, how long it lasts, and the seconds since it started, more than its length once a gesture is over.
-    struct PropClock
+    // The part of the clip of an actor that is repeated (AN.5b), in seconds.
+    struct ClipSection
+    {
+        double First{ 0.0 };
+        double Last{ 0.0 };
+    };
+
+    // The shortest part that is repeated, in seconds.
+    inline constexpr double k_MinSection{ 0.1 };
+
+    // What was asked of the time of an actor (AN.5b): the second it is held at, else the one it starts again from, and the part it repeats.
+    struct TimeRequest
+    {
+        std::optional<ActorHold> Hold{};
+        std::optional<double> Start{};
+        std::optional<ClipSection> Section{};
+    };
+
+    // The time of an actor in its clip or in a gesture: the second it is at, how long it lasts, and the seconds since it started, more than its length once
+    // something that is not a loop is over.
+    struct ActorClock
     {
         double Seconds{ 0.0 };
         double Length{ 0.0 };
@@ -257,7 +276,7 @@ export namespace DevTools::Viewer::Animator::Type
     struct PropMoment
     {
         std::uint32_t Prop{ 0 };
-        PropClock Clock{};
+        ActorClock Clock{};
         std::optional<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Place{};
         std::shared_ptr<const Animation::Skeleton::Type::Rig> Body{};
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Nodes{};
@@ -279,8 +298,10 @@ export namespace DevTools::Viewer::Animator::Type
         // The last frame it was moved in, and the last request of a gesture that was seen.
         std::uint64_t Frame{ 0 };
         std::uint64_t Serial{ 0 };
-        // Seconds of the clip, already with its speed.
+        // The name of the clip, the seconds of it, already with its speed, and the part it repeats.
+        std::string Clip{};
         double ClipSeconds{ 0.0 };
+        std::optional<ClipSection> Section{};
 
         // The gesture that runs, null without one, its seconds, and how it goes over the clip, as it was when it started.
         std::shared_ptr<const Animation::Clip::Type::AnimationClip> Gesture{};

@@ -22,10 +22,10 @@ namespace
     using Engine::Base::Memory::Type::GameCamera::GameCamera;
     using Engine::Render::DrawCapture::Type::ActorStatus;
     using Engine::Render::DrawCapture::Type::PropStatus;
+    using Animation::Clip::Type::AnimationClip;
     using DevTools::Gui::Widget::System::DisabledScope;
     using DevTools::Gui::Widget::System::StatusGuiService;
     using DevTools::Viewer::Animator::Type::Actor;
-    using DevTools::Viewer::Animator::Type::ActorHold;
     using DevTools::Viewer::Animator::Type::ClipFile;
     using DevTools::Viewer::Animator::Type::ClipLibrary;
     using DevTools::Viewer::Animator::Type::PlaceRequest;
@@ -103,7 +103,6 @@ namespace DevTools::Workbench::Animator::System
             if (ImGui::Button("Delete object")) m_AnimatorStore.RemoveProp(m_SelectedProp);
         }
 
-        this->DrawHeldTime(scene);
         for (const Prop& prop : scene.Props)
         {
             const std::string label{ std::format("{}{}##{}", prop.Name.empty() ? "(no name)" : prop.Name, prop.IsVisible ? "" : " (hidden)", prop.Id) };
@@ -112,23 +111,6 @@ namespace DevTools::Workbench::Animator::System
 
         if (selected != scene.Props.end()) this->DrawProp(scene, *selected);
         ImGui::PopID();
-    }
-
-    auto PropUIService::DrawHeldTime(const Scene& scene) -> void
-    {
-        const std::optional<ActorHold> hold{ m_PropStore.GetHold() };
-        if (!hold) return;
-
-        const auto actor{ std::ranges::find(scene.Actors, hold->Actor, &Actor::Id) };
-        if (actor == scene.Actors.end())
-        {
-            m_PropStore.SetHold(std::nullopt);
-            return;
-        }
-
-        ImGui::Text("The time of %s is stopped.", actor->Name.c_str());
-        ImGui::SameLine();
-        if (ImGui::Button("Go on")) m_PropStore.SetHold(std::nullopt);
     }
 
     auto PropUIService::DrawProp(const Scene& scene, Prop prop) -> void
@@ -152,7 +134,7 @@ namespace DevTools::Workbench::Animator::System
         isChanged |= this->DrawActor(scene, *library, prop);
         if (prop.Actor != 0)
         {
-            isChanged |= this->DrawTime(*library, moment, prop);
+            isChanged |= this->DrawTime(scene, *library, moment, prop);
             isChanged |= this->DrawStretches(moment, prop);
         }
 
@@ -220,9 +202,9 @@ namespace DevTools::Workbench::Animator::System
         StatusGuiService::ShowTooltip("The actor whose time it follows, and whose hands it can be in.");
         if (prop.Actor == 0) return isChanged;
 
-        if (ImGui::BeginCombo("Follows", prop.Gesture.empty() ? "The clip in a loop" : prop.Gesture.c_str()))
+        if (ImGui::BeginCombo("Follows", prop.Gesture.empty() ? "The clip" : prop.Gesture.c_str()))
         {
-            if (ImGui::Selectable("The clip in a loop", prop.Gesture.empty()))
+            if (ImGui::Selectable("The clip", prop.Gesture.empty()))
             {
                 prop.Gesture.clear();
                 isChanged = true;
@@ -242,7 +224,7 @@ namespace DevTools::Workbench::Animator::System
         return isChanged;
     }
 
-    auto PropUIService::DrawTime(const ClipLibrary& library, const std::optional<PropMoment>& moment, Prop& prop) -> bool
+    auto PropUIService::DrawTime(const Scene& scene, const ClipLibrary& library, const std::optional<PropMoment>& moment, Prop& prop) -> bool
     {
         if (!moment || !moment->Body)
         {
@@ -250,22 +232,9 @@ namespace DevTools::Workbench::Animator::System
             return false;
         }
 
-        const auto gesture{ prop.Gesture.empty() ? nullptr : FindClip(library, prop.Gesture) };
-        const auto length{ static_cast<float>(gesture ? gesture->Duration : moment->Clock.Length) };
-        auto seconds{ static_cast<float>(moment->Clock.Seconds) };
-        ImGui::Text("Now at %.2f of %.2f s", seconds, length);
-
-        const std::optional<ActorHold> hold{ m_PropStore.GetHold() };
-        bool isHeld{ hold && hold->Actor == prop.Actor && hold->Gesture == prop.Gesture };
-        const auto holdAt = [this, &prop](float time) { m_PropStore.SetHold(ActorHold{ .Actor = prop.Actor, .Gesture = prop.Gesture, .Seconds = time }); };
-        if (ImGui::Checkbox("Stop the time", &isHeld))
-        {
-            if (isHeld) holdAt(seconds);
-            else m_PropStore.SetHold(std::nullopt);
-        }
-        StatusGuiService::ShowTooltip("Holds the actor and its objects at one second, to put the object in its place there. The actor needs a clip.");
-        if (isHeld && ImGui::SliderFloat("Second", &seconds, 0.0f, length, "%.2f s", ImGuiSliderFlags_AlwaysClamp)) holdAt(seconds);
-
+        const auto actor{ std::ranges::find(scene.Actors, prop.Actor, &Actor::Id) };
+        const std::string& name{ prop.Gesture.empty() && actor != scene.Actors.end() ? actor->Clip : prop.Gesture };
+        if (const std::shared_ptr<const AnimationClip> clip{ FindClip(library, name) }) m_TimeUIService.Draw(prop.Actor, prop.Gesture, *clip, moment->Clock.Seconds);
         return this->DrawActions(*moment, prop);
     }
 
@@ -291,7 +260,7 @@ namespace DevTools::Workbench::Animator::System
         {
             const bool isFull{ prop.Stretches.size() >= k_MaxStretches };
             const bool isOver{ moment.Clock.Elapsed > moment.Clock.Seconds };
-            const char* const reason{ isFull ? "The object has no room for more stretches." : isOver ? "The gesture is over. Tick Stop the time and pick a second." :
+            const char* const reason{ isFull ? "The object has no room for more stretches." : isOver ? "It is past its end. Tick Stop the time and pick a second." :
                 "The object is not seen at this second." };
             const DisabledScope blocked{ !moment.Place || isFull || isOver, reason };
             if (ImGui::Button("Grab it here")) added = GrabAt(moment, m_Node);
@@ -301,7 +270,7 @@ namespace DevTools::Workbench::Animator::System
             blocked.Tooltip("From this second on it stays where it was.");
             ImGui::SameLine();
             if (ImGui::Button("Throw to the camera")) added = PropStretch{ .Start = start, .Kind = StretchKind::Flight, .IsToCamera = true, .IsGone = true };
-            blocked.Tooltip("From this second on it flies to the camera, and is gone when it gets there. With the clip in a loop it has to get there before the loop ends.");
+            blocked.Tooltip("From this second on it flies to the camera, and is gone when it gets there. With a clip in a loop it has to get there before the loop ends.");
 
             if (ImGui::Button("Throw ahead") && moment.Place)
             {

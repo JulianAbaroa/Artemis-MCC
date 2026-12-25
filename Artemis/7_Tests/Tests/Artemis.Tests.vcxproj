@@ -156,7 +156,9 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\ClipStore.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\DevTools.Viewer.Animator.State.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PropStore.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\ClockStore.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PropStore.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\ClockStore.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PoseEditStore.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\State\PoseEditStore.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\PoseSource.ixx" />

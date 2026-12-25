@@ -559,7 +559,13 @@
     <ClCompile Include="Animator\State\PropStore.cpp">
       <Filter>Animator\State</Filter>
     </ClCompile>
+    <ClCompile Include="Animator\State\ClockStore.cpp">
+      <Filter>Animator\State</Filter>
+    </ClCompile>
     <ClCompile Include="Animator\State\PropStore.ixx">
+      <Filter>Animator\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\State\ClockStore.ixx">
       <Filter>Animator\State</Filter>
     </ClCompile>
     <ClCompile Include="Animator\State\PoseEditStore.cpp">

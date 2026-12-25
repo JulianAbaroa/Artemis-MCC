@@ -22,7 +22,6 @@ namespace
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Animation::Clip::Type::AnimationClip;
     using Animation::Player::Type::NodePose;
-    using DevTools::Viewer::Animator::Type::ActorHold;
     using DevTools::Viewer::Animator::Type::ActorPlayer;
     using DevTools::Viewer::Animator::Type::ClipLibrary;
     using DevTools::Viewer::Animator::Type::ClipRig;
@@ -30,6 +29,7 @@ namespace
     using DevTools::Viewer::Animator::Type::Prop;
     using DevTools::Viewer::Animator::Type::PropMoment;
     using DevTools::Viewer::Animator::Type::PropView;
+    using DevTools::Viewer::Animator::Type::TimeRequest;
 
     using Animation::Skeleton::System::FindNode;
     using Animation::Skeleton::Type::k_NoNode;
@@ -53,27 +53,44 @@ namespace DevTools::Viewer::Animator::System
         // note: The actor that is edited holds its pose, and its clip waits.
         const ActorPlacement& actor{ request.Actor };
         const std::shared_ptr<const PoseEdit> edit{ m_EditStore.Share() };
-        const std::optional<ActorHold> hold{ m_PropStore.GetHold() };
-        const bool isHeld{ hold && hold->Actor == actor.Id };
+        const std::shared_ptr<const AnimationClip> clip{ FindClip(*m_Library, actor.Clip) };
         if (edit && edit->Actor == actor.Id)
         {
             // note: Its time stops too, so the objects that go with it stay where they are, and a gesture asked meanwhile is not played after.
             ActorPlayer& player{ PlayerOf(m_Players, actor, request.Frame) };
             player.Serial = actor.Gesture.Serial;
-            if (isHeld) HoldActor(player, *hold, FindClip(*m_Library, hold->Gesture), actor, request.Blend);
+            this->MoveTime(player, request, clip.get());
+            m_ClockStore.SetClock(actor.Id, ClockOf(player, clip.get(), {}));
             return this->HoldPose(*edit, rig, request, nodes);
         }
 
-        const std::shared_ptr<const AnimationClip> clip{ FindClip(*m_Library, actor.Clip) };
         if (!clip) return actor.Clip.empty() ? std::string{ "an actor has no clip" } : std::format("there is no clip '{}' that can be read", actor.Clip);
 
         ActorPlayer& player{ PlayerOf(m_Players, actor, request.Frame) };
-        if (isHeld) HoldActor(player, *hold, FindClip(*m_Library, hold->Gesture), actor, request.Blend);
+        const bool isPut{ this->MoveTime(player, request, clip.get()) };
         const NodePose& pose{ AdvanceActor(player, rig, clip, FindClip(*m_Library, actor.Gesture.Clip), actor, request.Blend,
-            isHeld ? 0.0 : (std::min)(request.Seconds, k_MaxClipStep)) };
+            isPut ? 0.0 : (std::min)(request.Seconds, k_MaxClipStep)) };
+        m_ClockStore.SetClock(actor.Id, ClockOf(player, clip.get(), {}));
         if (ComposePose(*rig.Body, pose, request.Root, nodes)) return {};
 
         return std::format("biped {:08X} has {} nodes and its model {}", request.Definition, nodes.size(), rig.Body->Names.size());
+    }
+
+    auto ClipPlayerService::MoveTime(ActorPlayer& player, const ActorClipRequest& request, const AnimationClip* clip) -> bool
+    {
+        // note: Another clip starts from its start. A file that is read again has the same name and goes on.
+        const ActorPlacement& actor{ request.Actor };
+        if (std::exchange(player.Clip, actor.Clip) != actor.Clip) player.ClipSeconds = 0.0;
+
+        TimeRequest time{ m_ClockStore.TakeRequest(actor.Id) };
+        player.Section = time.Hold ? std::nullopt : time.Section;
+        if (time.Start) StartActor(player, *time.Start);
+        if (!time.Hold) return time.Start.has_value();
+
+        // note: The panel holds it with a float, which can be a little over the end.
+        if (time.Hold->Gesture.empty() && clip != nullptr) time.Hold->Seconds = (std::min)(time.Hold->Seconds, clip->Duration);
+        HoldActor(player, *time.Hold, FindClip(*m_Library, time.Hold->Gesture), actor, request.Blend);
+        return true;
     }
 
     auto ClipPlayerService::RigOf(const ActorClipRequest& request) -> ClipRig*

@@ -1,4 +1,5 @@
 export module DevTools.Workbench.Animator.System:Props;
+import :Time;
 
 import Engine.Base.Memory.System;
 import Engine.Render.DrawCapture.State;
@@ -22,12 +23,15 @@ export namespace DevTools::Workbench::Animator::System
         using PropStretch = DevTools::Viewer::Animator::Type::PropStretch;
         using Scene = DevTools::Viewer::Animator::Type::Scene;
         using AnimatorStore = DevTools::Viewer::Animator::State::AnimatorStore;
+        using ClockStore = DevTools::Viewer::Animator::State::ClockStore;
         using ClipStore = DevTools::Viewer::Animator::State::ClipStore;
         using PropStore = DevTools::Viewer::Animator::State::PropStore;
 
     public:
-        PropUIService(AnimatorStore& animatorStore, PropStore& propStore, const ActorFrameStore& actorStore, const ClipStore& clipStore, GameCameraService& gameCameraService) :
-            m_AnimatorStore(animatorStore), m_PropStore(propStore), m_ActorStore(actorStore), m_ClipStore(clipStore), m_GameCameraService(gameCameraService) {}
+        PropUIService(AnimatorStore& animatorStore, PropStore& propStore, ClockStore& clockStore, const ActorFrameStore& actorStore, const ClipStore& clipStore,
+            GameCameraService& gameCameraService) :
+            m_AnimatorStore(animatorStore), m_PropStore(propStore), m_ActorStore(actorStore), m_ClipStore(clipStore), m_GameCameraService(gameCameraService),
+            m_TimeUIService(clockStore) {}
         ~PropUIService() = default;
 
         PropUIService(const PropUIService&) = delete;
@@ -41,6 +45,7 @@ export namespace DevTools::Workbench::Animator::System
         const ActorFrameStore& m_ActorStore;
         const ClipStore& m_ClipStore;
         GameCameraService& m_GameCameraService;
+        TimeUIService m_TimeUIService;
 
         std::uint32_t m_SelectedProp{ 0 };
         // The objects there were, to pick a new one when it comes.
@@ -48,8 +53,6 @@ export namespace DevTools::Workbench::Animator::System
         // The node an object is grabbed with.
         std::string m_Node{ "b_r_hand" };
 
-        // The time that is held, whoever holds it, with the button that lets it go on.
-        auto DrawHeldTime(const Scene& scene) -> void;
         auto DrawProp(const Scene& scene, Prop prop) -> void;
 
         // Whether it is drawn, or why not, and the button that tries it the first time.
@@ -59,8 +62,8 @@ export namespace DevTools::Workbench::Animator::System
         auto DrawPlace(Prop& prop) -> bool;
         auto DrawActor(const Scene& scene, const ClipLibrary& library, Prop& prop) -> bool;
 
-        // The second the object is at, the slider that holds it, and the buttons that start a stretch there.
-        auto DrawTime(const ClipLibrary& library, const std::optional<PropMoment>& moment, Prop& prop) -> bool;
+        // The time the object follows, and the buttons that start a stretch there.
+        auto DrawTime(const Scene& scene, const ClipLibrary& library, const std::optional<PropMoment>& moment, Prop& prop) -> bool;
         auto DrawActions(const PropMoment& moment, Prop& prop) -> bool;
         auto DrawStretches(const std::optional<PropMoment>& moment, Prop& prop) -> bool;
 

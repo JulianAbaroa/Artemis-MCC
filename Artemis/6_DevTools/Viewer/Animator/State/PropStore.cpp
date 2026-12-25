@@ -6,7 +6,6 @@ import std;
 
 namespace
 {
-    using DevTools::Viewer::Animator::Type::ActorHold;
     using DevTools::Viewer::Animator::Type::Prop;
     using DevTools::Viewer::Animator::Type::PropMoment;
 }
@@ -41,17 +40,5 @@ namespace DevTools::Viewer::Animator::State
         const std::lock_guard<std::mutex> lock{ m_Mutex };
         const auto found{ m_Moments.find(prop) };
         return found != m_Moments.end() ? std::optional{ found->second } : std::nullopt;
-    }
-
-    auto PropStore::SetHold(std::optional<ActorHold> hold) -> void
-    {
-        const std::lock_guard<std::mutex> lock{ m_Mutex };
-        m_Hold = std::move(hold);
-    }
-
-    auto PropStore::GetHold() const -> std::optional<ActorHold>
-    {
-        const std::lock_guard<std::mutex> lock{ m_Mutex };
-        return m_Hold;
     }
 }
