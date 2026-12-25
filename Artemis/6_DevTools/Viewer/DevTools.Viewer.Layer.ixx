@@ -271,6 +271,7 @@ export namespace DevTools::Viewer
                 m_CollidableSceneService.Cleanup();
                 m_WallCastService.Cleanup();
                 m_StageCastService.Cleanup();
+                m_ActorModelStore.Clear();
                 m_HeadNodeService.Cleanup();
             });
 

@@ -33,6 +33,7 @@ namespace
     using DevTools::Viewer::Animator::Type::ClipSection;
     using DevTools::Viewer::Animator::Type::PlayedGesture;
 
+    using DevTools::Viewer::Animator::Type::k_MinSection;
     using Animation::Skeleton::System::BindSkeleton;
     using Animation::Player::System::BindClip;
     using Animation::Player::System::BlendPoses;
@@ -51,12 +52,15 @@ namespace
         return static_cast<float>(share * share * (3.0 - (2.0 * share)));
     }
 
-    // return: The second inside the part that is repeated: the same one, or its start for one that is before it.
+    // return: The second inside the part that is repeated: the same one, or its start for one that is before it. A part the clip does not have is not repeated.
     auto RepeatedTime(const AnimationClip& clip, const ClipSection& section, double seconds) -> double
     {
+        // note: The file of the clip can be a shorter one by now.
         const double last{ (std::min)(section.Last, clip.Duration) };
+        if (last - section.First < k_MinSection) return seconds;
+
         const double now{ ClipTime(clip, seconds, 1.0) };
-        if (now < section.First || last <= section.First) return section.First;
+        if (now < section.First) return section.First;
         return now < last ? now : section.First + std::fmod(now - section.First, last - section.First);
     }
 

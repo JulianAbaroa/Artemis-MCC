@@ -65,7 +65,7 @@ namespace DevTools::Viewer::Animator::System
             ActorPlayer& player{ PlayerOf(m_Players, actor, request.Frame) };
             player.Serial = actor.Gesture.Serial;
             this->MoveTime(player, request, clip.get());
-            m_ClockStore.SetClock(actor.Id, ClockOf(player, clip.get(), {}));
+            if (clip) m_ClockStore.SetClock(actor.Id, ClockOf(player, clip.get(), {}));
             return this->HoldPose(*edit, rig, request, nodes);
         }
 
@@ -87,7 +87,7 @@ namespace DevTools::Viewer::Animator::System
         const ActorPlacement& actor{ request.Actor };
         if (std::exchange(player.Clip, actor.Clip) != actor.Clip) player.ClipSeconds = 0.0;
 
-        TimeRequest time{ m_ClockStore.TakeRequest(actor.Id) };
+        TimeRequest time{ m_ClockStore.TakeRequest(actor.Id, actor.Clip) };
         player.Section = time.Hold ? std::nullopt : time.Section;
         if (time.Start) StartActor(player, *time.Start);
         if (!time.Hold) return time.Start.has_value();

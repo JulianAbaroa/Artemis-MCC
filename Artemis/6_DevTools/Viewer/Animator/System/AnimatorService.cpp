@@ -99,9 +99,9 @@ namespace DevTools::Viewer::Animator::System
             const Actor& actor{ scene.Actors[index] };
             if (!actor.IsVisible) continue;
 
-            // note: The player of the clips also holds the pose that is edited, whatever moves the actor.
+            // note: The player of the clips also holds the pose that is edited, whatever moves the actor. One that is not moved by a clip goes without it.
             frame.Actors.push_back(ActorPlacement{ .Id = actor.Id, .Position = actor.Position, .YawDegrees = actor.YawDegrees, .Team = actor.Team, .Look = looks[index],
-                .Motion = actor.Id == edited ? ActorMotion::Clip : actor.Motion, .Pose = actor.Pose, .Clip = actor.Clip, .ClipSpeed = actor.ClipSpeed, .Gesture = actor.Gesture });
+                .Motion = actor.Id == edited ? ActorMotion::Clip : actor.Motion, .Pose = actor.Pose, .Clip = actor.Motion == ActorMotion::Clip ? actor.Clip : std::string{}, .ClipSpeed = actor.ClipSpeed, .Gesture = actor.Gesture });
         }
 
         std::vector<Prop> props{};

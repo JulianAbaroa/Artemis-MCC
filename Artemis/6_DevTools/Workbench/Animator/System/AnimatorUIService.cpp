@@ -303,7 +303,7 @@ namespace DevTools::Workbench::Animator::System
                 if (!file.Clip || !ImGui::Selectable(label.c_str(), file.Name == actor.Clip)) continue;
 
                 // note: The part that was repeated is of the clip there was, and so is the second that is held.
-                m_ClockStore.PlayFrom(actor.Id, 0.0);
+                m_ClockStore.PlayFrom(actor.Id, 0.0, file.Name);
                 actor.Clip = file.Name;
                 isChanged = true;
             }

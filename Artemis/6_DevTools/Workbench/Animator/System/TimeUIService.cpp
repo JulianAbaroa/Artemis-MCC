@@ -14,6 +14,7 @@ import std;
 namespace
 {
     using Animation::Clip::Type::AnimationClip;
+    using DevTools::Gui::Widget::System::DisabledScope;
     using DevTools::Gui::Widget::System::StatusGuiService;
     using DevTools::Viewer::Animator::Type::ActorHold;
     using DevTools::Viewer::Animator::Type::ClipSection;
@@ -29,13 +30,15 @@ namespace DevTools::Workbench::Animator::System
 {
     auto TimeUIService::Draw(std::uint32_t actor, const std::string& gesture, const AnimationClip& clip, double now) -> void
     {
+        // note: The end of a loop is its start, so the last second of one is its last frame.
+        const double fps{ clip.Fps > 0.0 ? clip.Fps : k_KeyedFps };
+        const double end{ clip.IsLooping ? (std::max)(clip.Duration - (1.0 / fps), 0.0) : clip.Duration };
         const std::optional<ActorHold> hold{ m_ClockStore.GetHold(actor) };
         const bool isHere{ hold && hold->Gesture == gesture };
-        const double second{ isHere ? (std::min)(hold->Seconds, clip.Duration) : now };
-        const double fps{ clip.Fps > 0.0 ? clip.Fps : k_KeyedFps };
+        const double second{ isHere ? (std::min)(hold->Seconds, end) : now };
         const auto stopAt = [&](double seconds)
         {
-            m_ClockStore.Stop(ActorHold{ .Actor = actor, .Gesture = gesture, .Seconds = std::clamp(seconds, 0.0, clip.Duration) });
+            m_ClockStore.Stop(ActorHold{ .Actor = actor, .Gesture = gesture, .Seconds = std::clamp(seconds, 0.0, end) });
         };
 
         ImGui::PushID("Time");
@@ -52,7 +55,7 @@ namespace DevTools::Workbench::Animator::System
         if (ImGui::Button("On a frame")) stopAt((std::round(second * fps) + 1.0) / fps);
 
         auto shown{ static_cast<float>(second) };
-        if (ImGui::SliderFloat("Second", &shown, 0.0f, static_cast<float>(clip.Duration), "%.2f s", ImGuiSliderFlags_AlwaysClamp)) stopAt(shown);
+        if (ImGui::SliderFloat("Second", &shown, 0.0f, static_cast<float>(end), "%.2f s", ImGuiSliderFlags_AlwaysClamp)) stopAt(shown);
         StatusGuiService::ShowTooltip("Moving it stops the time there. Ctrl and a click to write the second.");
         if (hold && !isHere)
         {
@@ -77,8 +80,11 @@ namespace DevTools::Workbench::Animator::System
         ImGui::SameLine();
 
         bool isRepeating{ section.has_value() };
-        if (ImGui::Checkbox("Repeat a part", &isRepeating)) m_ClockStore.SetSection(actor, isRepeating ? std::optional{ ClipSection{ .Last = clip.Duration } } : std::nullopt);
-        StatusGuiService::ShowTooltip("Plays only the seconds between two, again and again.");
+        {
+            const DisabledScope blocked{ !section && clip.Duration < k_MinSection, "The clip is too short to repeat a part of it." };
+            if (ImGui::Checkbox("Repeat a part", &isRepeating)) m_ClockStore.SetSection(actor, isRepeating ? std::optional{ ClipSection{ .Last = clip.Duration } } : std::nullopt);
+            blocked.Tooltip("Plays only the seconds between two, again and again.");
+        }
         if (!section) return;
 
         auto first{ static_cast<float>(section->First) };
@@ -87,15 +93,16 @@ namespace DevTools::Workbench::Animator::System
         if (ImGui::Button("It starts here"))
         {
             first = static_cast<float>(now);
+            if (last - first < k_MinSection) last = static_cast<float>(clip.Duration);
             isChanged = true;
         }
         ImGui::SameLine();
         if (ImGui::Button("It ends here"))
         {
             last = static_cast<float>(now);
+            if (last - first < k_MinSection) first = 0.0f;
             isChanged = true;
         }
         if (isChanged) m_ClockStore.SetSection(actor, ClipSection{ .First = first, .Last = last });
-        if (clip.Duration < k_MinSection) ImGui::TextDisabled("The clip is too short to repeat a part of it.");
     }
 }

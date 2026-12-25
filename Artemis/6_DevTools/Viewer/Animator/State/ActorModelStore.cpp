@@ -21,6 +21,8 @@ namespace DevTools::Viewer::Animator::State
     auto ActorModelStore::Publish(ActorModel model) -> void
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
+        if (m_Kept && !std::ranges::contains(*m_Kept, model.Actor)) return;
+
         std::shared_ptr<const ActorModel>& kept{ m_Models[model.Actor] };
         if (kept && kept->Body == model.Body && kept->Clip.Clip == model.Clip.Clip && IsSamePlace(kept->Root, model.Root)) return;
 
@@ -38,6 +40,7 @@ namespace DevTools::Viewer::Animator::State
     auto ActorModelStore::Keep(std::span<const std::uint32_t> actors) -> void
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
+        m_Kept = std::vector<std::uint32_t>(actors.begin(), actors.end());
         std::erase_if(m_Models, [actors](const auto& entry) { return !std::ranges::contains(actors, entry.first); });
     }
 

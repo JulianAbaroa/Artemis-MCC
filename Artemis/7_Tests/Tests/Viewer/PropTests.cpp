@@ -496,13 +496,28 @@ TEST(PropTests, TheTimeOfAnActorStartsWhereItIsAsked)
     stage.Run(0.3);
     EXPECT_NEAR(stage.m_Clocks.GetClock(1)->Seconds, 0.28, 0.03);
 
+    // Of another clip, it waits for it.
+    stage.m_Clocks.PlayFrom(1, 1.2, "reach");
+    stage.Run(0.1);
+    stage.m_Actor.Clip = "reach";
+    stage.Step();
+    EXPECT_EQ(stage.m_Clocks.GetClock(1)->Seconds, 1.2);
+    stage.m_Actor.Clip = "idle";
+    stage.Run(0.3);
+
     // The time of another actor is its own, and one that is gone is forgotten.
+    const double before{ stage.m_Clocks.GetClock(1)->Seconds };
     stage.m_Clocks.Stop(ActorHold{ .Actor = 2, .Seconds = 1.0 });
     stage.Run(0.2);
-    EXPECT_NEAR(stage.m_Clocks.GetClock(1)->Seconds, 0.48, 0.04);
+    EXPECT_NEAR(stage.m_Clocks.GetClock(1)->Seconds, before + 0.2, 0.03);
     stage.m_Clocks.Keep(std::array{ 1u });
     EXPECT_FALSE(stage.m_Clocks.GetHold(2).has_value());
     EXPECT_TRUE(stage.m_Clocks.GetClock(1).has_value());
+
+    // One that is drawn a last time after it is gone does not come back.
+    stage.m_Clocks.Keep({});
+    stage.Step();
+    EXPECT_FALSE(stage.m_Clocks.GetClock(1).has_value());
 }
 
 TEST(PropTests, APartOfTheClipIsRepeated)
@@ -543,6 +558,13 @@ TEST(PropTests, APartOfTheClipIsRepeated)
             stage.Step();
             EXPECT_GE(stage.m_Clocks.GetClock(1)->Seconds, 1.6) << clip;
         }
+        // A part past the end of the clip does not stop it.
+        stage.m_Clocks.SetSection(1, ClipSection{ .First = 2.5, .Last = 3.0 });
+        stage.m_Clocks.Stop(ActorHold{ .Actor = 1, .Seconds = 0.4 });
+        stage.Step();
+        stage.m_Clocks.GoOn(1);
+        stage.Run(0.3);
+        EXPECT_NEAR(stage.m_Clocks.GetClock(1)->Seconds, 0.7, 0.03) << clip;
         stage.m_Clocks.SetSection(1, std::nullopt);
         stage.m_Clocks.PlayFrom(1, 0.0);
         stage.Run(0.3);
@@ -618,6 +640,8 @@ TEST(PropTests, ThePoseOfAnActorIsKnownAtAnySecond)
     for (std::size_t node{ 0 }; node < rest.size(); ++node) EXPECT_LT(Off(rest[node], expected[node]), k_Same) << node;
 
     stage.m_Models.Keep(std::array{ 2u });
+    EXPECT_EQ(stage.m_Models.Find(1), nullptr);
+    stage.Step();
     EXPECT_EQ(stage.m_Models.Find(1), nullptr);
 }
 

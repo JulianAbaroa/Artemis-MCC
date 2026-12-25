@@ -22,8 +22,8 @@ export namespace DevTools::Viewer::Animator::System
     // return: A clip joined to a model, once per clip and model. Nothing for a null clip.
     auto BindOnce(Animator::Type::ClipRig& rig, const std::shared_ptr<const Animation::Clip::Type::AnimationClip>& clip) -> Animator::Type::BoundClip;
 
-    // return: The pose of a clip some seconds after its start, or the rest without one. The only one that reads a clip: what is drawn, the objects and the cameras
-    // all ask here, so they always agree.
+    // return: The pose of a clip some seconds after its start, or the rest without one. What is drawn, the objects and the cameras all ask
+    // here, so they always agree. Only the editor reads a clip by itself, to start a pose from it.
     auto PoseOfClip(const Animation::Skeleton::Type::Rig& body, const Animator::Type::BoundClip& clip, double seconds) -> Animation::Player::Type::NodePose;
 
     // AN.5b: the nodes of an actor in the world at a second of its clip, in the order of Body->Names. It is what is drawn there while no gesture runs and its pose is

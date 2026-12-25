@@ -22,11 +22,11 @@ namespace
 
 namespace DevTools::Viewer::Animator::State
 {
-    auto ClockStore::PlayFrom(std::uint32_t actor, double seconds) -> void
+    auto ClockStore::PlayFrom(std::uint32_t actor, double seconds, std::string clip) -> void
     {
         const double start{ CleanSeconds(seconds) };
         const std::lock_guard<std::mutex> lock{ m_Mutex };
-        m_Requests.insert_or_assign(actor, TimeRequest{ .Start = start });
+        m_Requests.insert_or_assign(actor, TimeRequest{ .Start = start, .Clip = std::move(clip) });
         ActorClock& clock{ m_Clocks[actor] };
         clock.Seconds = start;
         clock.Elapsed = start;
@@ -77,20 +77,23 @@ namespace DevTools::Viewer::Animator::State
         return found != m_Requests.end() ? found->second.Section : std::nullopt;
     }
 
-    auto ClockStore::TakeRequest(std::uint32_t actor) -> TimeRequest
+    auto ClockStore::TakeRequest(std::uint32_t actor, std::string_view clip) -> TimeRequest
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
         const auto found{ m_Requests.find(actor) };
         if (found == m_Requests.end()) return TimeRequest{};
 
-        const TimeRequest taken{ found->second };
-        found->second.Start.reset();
+        TimeRequest taken{ found->second };
+        if (taken.Clip.empty() || taken.Clip == clip) found->second.Start.reset();
+        else taken.Start.reset();
         return taken;
     }
 
     auto ClockStore::SetClock(std::uint32_t actor, const ActorClock& clock) -> void
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
+        if (m_Kept && !std::ranges::contains(*m_Kept, actor)) return;
+
         const auto asked{ m_Requests.find(actor) };
         if (asked != m_Requests.end() && asked->second.Start) return;
 
@@ -101,6 +104,7 @@ namespace DevTools::Viewer::Animator::State
     {
         const auto isGone = [actors](const auto& entry) { return !std::ranges::contains(actors, entry.first); };
         const std::lock_guard<std::mutex> lock{ m_Mutex };
+        m_Kept = std::vector<std::uint32_t>(actors.begin(), actors.end());
         std::erase_if(m_Requests, isGone);
         std::erase_if(m_Clocks, isGone);
     }

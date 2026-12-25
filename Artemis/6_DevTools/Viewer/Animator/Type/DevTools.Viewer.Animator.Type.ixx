@@ -259,11 +259,12 @@ export namespace DevTools::Viewer::Animator::Type
     // The shortest part that is repeated, in seconds.
     inline constexpr double k_MinSection{ 0.1 };
 
-    // What was asked of the time of an actor (AN.5b): the second it is held at, else the one it starts again from, and the part it repeats.
+    // What was asked of the time of an actor (AN.5b): the second it is held at, else the one it starts again from, once it plays Clip when that has a name, and the part it repeats.
     struct TimeRequest
     {
         std::optional<ActorHold> Hold{};
         std::optional<double> Start{};
+        std::string Clip{};
         std::optional<ClipSection> Section{};
     };
 
