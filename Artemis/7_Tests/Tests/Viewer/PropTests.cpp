@@ -90,6 +90,7 @@ namespace
     using DevTools::Viewer::Animator::System::ParseScene;
     using DevTools::Viewer::Animator::System::PlaceAt;
     using DevTools::Viewer::Animator::System::PlaceProp;
+    using DevTools::Viewer::Animator::System::PutInNode;
     using DevTools::Viewer::Animator::System::PutStretch;
     using DevTools::Viewer::Animator::System::StretchAt;
     using DevTools::Viewer::Animator::Type::k_MaxProps;
@@ -256,6 +257,29 @@ TEST(PropTests, GrabbingAndLettingGoDoNotJump)
     EXPECT_LT(Off(*stage.Step(0.0).Place, carried), k_Same);
     // It stays there while the hand goes on.
     EXPECT_LT(Off(*stage.Run(0.5).Place, carried), k_Same);
+}
+
+TEST(PropTests, AnObjectIsPutInTheHand)
+{
+    // From far away, and also one that is not seen at that second.
+    for (const StretchKind before : { StretchKind::Loose, StretchKind::Hidden })
+    {
+        Stage stage{};
+        stage.m_Prop.Stretches = { PropStretch{ .Kind = before, .Position = { 20.0f, 5.0f, 1.0f } } };
+        stage.Run(0.7);
+        EXPECT_FALSE(PutInNode(stage.Now(), "no_such_node").has_value());
+        const std::optional<PropStretch> put{ PutInNode(stage.Now(), "b_l_hand") };
+        ASSERT_TRUE(put.has_value());
+        ASSERT_TRUE(PutStretch(stage.m_Prop, *put));
+
+        for (int frame{ 0 }; frame < 20; ++frame)
+        {
+            const PropPlace held{ stage.Step(frame == 0 ? 0.0 : k_Step) };
+            ASSERT_TRUE(held.Place.has_value()) << held.Problem;
+            EXPECT_LT(Off(*held.Place, stage.NodeAt("b_l_hand")), k_Same);
+        }
+    }
+    EXPECT_FALSE(PutInNode(PropMoment{}, "b_l_hand").has_value());
 }
 
 TEST(PropTests, NothingJumpsWhenAStretchStartsBetweenTwoFrames)

@@ -26,6 +26,10 @@ export namespace DevTools::Viewer::Animator::System
     // return: The stretch that holds the object to a node from the second of a moment on, just where it was, or nothing without the node or its place.
     auto GrabAt(const Animator::Type::PropMoment& moment, std::string_view node) -> std::optional<Animator::Type::PropStretch>;
 
+    // return: The stretch that puts the object in a node from the second of a moment on, with nothing between the two and its axes on the ones of the node, or
+    // nothing without the node. The object does not have to be seen then.
+    auto PutInNode(const Animator::Type::PropMoment& moment, std::string_view node) -> std::optional<Animator::Type::PropStretch>;
+
     // Puts a stretch in its place by its start. One that starts at the same time is replaced.
     // return: False when the object is full.
     auto PutStretch(Animator::Type::Prop& prop, Animator::Type::PropStretch stretch) -> bool;

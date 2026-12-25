@@ -40,6 +40,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxLookNameBytes;
     using DevTools::Viewer::Animator::System::FindClip;
     using DevTools::Viewer::Animator::System::GrabAt;
+    using DevTools::Viewer::Animator::System::PutInNode;
     using DevTools::Viewer::Animator::System::PutStretch;
     using DevTools::Viewer::Animator::System::StretchAt;
     using DevTools::Viewer::Animator::Type::k_MaxProps;
@@ -262,9 +263,15 @@ namespace DevTools::Workbench::Animator::System
             const bool isOver{ moment.Clock.Elapsed > moment.Clock.Seconds };
             const char* const reason{ isFull ? "The object has no room for more stretches." : isOver ? "It is past its end. Tick Stop the time and pick a second." :
                 "The object is not seen at this second." };
+            {
+                const DisabledScope closed{ isFull || isOver, reason };
+                if (ImGui::Button("Put it in the hand")) added = PutInNode(moment, m_Node);
+                closed.Tooltip("From this second on it is in the part picked in Hold it with, with no distance between them. Then move it and turn it in its stretch below.");
+            }
+            ImGui::SameLine();
             const DisabledScope blocked{ !moment.Place || isFull || isOver, reason };
             if (ImGui::Button("Grab it here")) added = GrabAt(moment, m_Node);
-            blocked.Tooltip("From this second on it goes with that part of the actor, just as it is now.");
+            blocked.Tooltip("From this second on it goes with that part of the actor from where it is now: it keeps the distance there is. To bring it to the hand use Put it in the hand.");
             ImGui::SameLine();
             if (ImGui::Button("Let go")) added = PropStretch{ .Start = start, .Kind = StretchKind::Stay };
             blocked.Tooltip("From this second on it stays where it was.");
