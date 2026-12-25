@@ -311,6 +311,12 @@
     <ClCompile Include="Animator\System\PropUIService.cpp">
       <Filter>Animator\System</Filter>
     </ClCompile>
+    <ClCompile Include="Animator\System\CorrectionUIService.cpp">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Animator\System\CorrectionUIService.ixx">
+      <Filter>Animator\System</Filter>
+    </ClCompile>
     <ClCompile Include="Animator\System\TimeUIService.cpp">
       <Filter>Animator\System</Filter>
     </ClCompile>

@@ -23,10 +23,14 @@ namespace
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Animation::Clip::Type::AnimationClip;
     using Animation::Player::Type::NodePose;
+    using DevTools::Viewer::Animator::Type::ActorClock;
     using DevTools::Viewer::Animator::Type::ActorModel;
     using DevTools::Viewer::Animator::Type::ActorPlayer;
     using DevTools::Viewer::Animator::Type::ClipLibrary;
+    using DevTools::Viewer::Animator::Type::ClipMoment;
     using DevTools::Viewer::Animator::Type::ClipRig;
+    using DevTools::Viewer::Animator::Type::CorrectionLibrary;
+    using DevTools::Viewer::Animator::Type::CorrectionsByClip;
     using DevTools::Viewer::Animator::Type::PoseEdit;
     using DevTools::Viewer::Animator::Type::Prop;
     using DevTools::Viewer::Animator::Type::PropMoment;
@@ -65,8 +69,16 @@ namespace DevTools::Viewer::Animator::System
             ActorPlayer& player{ PlayerOf(m_Players, actor, request.Frame) };
             player.Serial = actor.Gesture.Serial;
             this->MoveTime(player, request, clip.get());
-            if (clip) m_ClockStore.SetClock(actor.Id, ClockOf(player, clip.get(), {}));
-            return this->HoldPose(*edit, rig, request, nodes);
+            std::optional<ClipMoment> moment{};
+            if (clip)
+            {
+                // note: The time can have just been put at another second, and the pose that is edited is the one of that second.
+                if (!edit->Pose) AdvanceActor(player, rig, clip, nullptr, actor, request.Blend, 0.0);
+                const ActorClock clock{ ClockOf(player, clip.get(), {}) };
+                m_ClockStore.SetClock(actor.Id, clock);
+                if (!player.Gesture) moment = ClipMoment{ .Clip = actor.Clip, .Seconds = clock.Seconds };
+            }
+            return this->HoldPose(*edit, rig, request, std::move(moment), nodes);
         }
 
         if (!clip) return actor.Clip.empty() ? std::string{ "an actor has no clip" } : std::format("there is no clip '{}' that can be read", actor.Clip);
@@ -109,6 +121,7 @@ namespace DevTools::Viewer::Animator::System
             std::vector<std::string> names{};
             for (const std::uint32_t name : request.Names) names.push_back(request.ResolveName ? request.ResolveName(name) : std::string{});
             rig = MakeClipRig(*m_Library->Skeleton, names, request.Parents, request.Rest);
+            rig.Corrections = m_CorrectionsByClip;
             m_Log.Message("[ClipPlayerService] INFO: Biped {:08X} joined to the skeleton of the clips: {}, {} nodes of the skeleton are not in the model.",
                 request.Definition, rig.Body->IsValid ? "valid" : rig.Body->Reason, rig.Body->Missing.size());
         }
@@ -166,7 +179,8 @@ namespace DevTools::Viewer::Animator::System
         return found;
     }
 
-    auto ClipPlayerService::HoldPose(const PoseEdit& edit, const ClipRig& rig, const ActorClipRequest& request, std::span<BoneMatrix> nodes) -> std::string
+    auto ClipPlayerService::HoldPose(const PoseEdit& edit, const ClipRig& rig, const ActorClipRequest& request, std::optional<ClipMoment> moment,
+        std::span<BoneMatrix> nodes) -> std::string
     {
         const std::size_t count{ rig.Body->Names.size() };
         NodePose pose{ MakeRestPose(*rig.Body) };
@@ -176,7 +190,7 @@ namespace DevTools::Viewer::Animator::System
             // An actor that was playing a clip in the last frame stops where it was, with its gesture.
             const auto player{ std::ranges::find(m_Players, request.Actor.Id, &ActorPlayer::Actor) };
             if (player != m_Players.end() && player->Frame + 1 >= request.Frame && player->Last.Turns.size() == count) pose = player->Last;
-            m_EditStore.Freeze(request.Actor.Id, pose);
+            m_EditStore.Freeze(request.Actor.Id, pose, std::move(moment));
         }
 
         if (pose.Turns.size() != count)
@@ -202,11 +216,18 @@ namespace DevTools::Viewer::Animator::System
         }
 
         std::shared_ptr<const ClipLibrary> library{ m_Store.Share() };
-        if (library == m_Library) return;
+        std::shared_ptr<const CorrectionLibrary> corrections{ m_CorrectionStore.Share() };
+        if (library == m_Library && corrections == m_Corrections) return;
 
         // note: A clip that changed is another object, so the old one is only let go.
         if (library->Skeleton != m_Library->Skeleton) m_Rigs.clear();
-        for (auto& rig : m_Rigs) rig.second.Bound.clear();
         m_Library = std::move(library);
+        m_Corrections = std::move(corrections);
+        m_CorrectionsByClip = std::make_shared<const CorrectionsByClip>(CorrectionsOf(*m_Library, *m_Corrections));
+        for (auto& rig : m_Rigs)
+        {
+            rig.second.Bound.clear();
+            rig.second.Corrections = m_CorrectionsByClip;
+        }
     }
 }

@@ -1,6 +1,7 @@
 module DevTools.Viewer.Animator.System;
 import :Service;
 import :Scenes;
+import :WholeFiles;
 
 import Common.Engine.Type;
 import Engine.Render.DrawCapture.Type;
@@ -133,17 +134,7 @@ namespace DevTools::Viewer::Animator::System
         if (folder.empty()) return "not saved, there is no Artemis folder in LOCALAPPDATA";
 
         const std::filesystem::path file{ folder / NamedFile(scene.Name, k_SceneExtension) };
-        std::error_code error{};
-        std::filesystem::create_directories(folder, error);
-
-        // note: Written aside and renamed over the file, so a crash never leaves half a file.
-        std::filesystem::path temporary{ file };
-        temporary += ".tmp";
-        std::ofstream stream{ temporary, std::ios::binary | std::ios::trunc };
-        stream << FormatScene(scene);
-        stream.close();
-        if (!error && stream) std::filesystem::rename(temporary, file, error);
-        if (error || !stream)
+        if (!WriteWhole(file, FormatScene(scene)))
         {
             m_Log.Message("[AnimatorService] ERROR: The scene {} could not be written.", PathText(file));
             return "not saved, its file could not be written";

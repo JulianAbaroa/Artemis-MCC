@@ -75,9 +75,11 @@ namespace
 namespace DevTools::Workbench::Animator::System
 {
     AnimatorUIService::AnimatorUIService(GhostLookStore& lookStore, const TickStore& tickStore, AnimatorStore& animatorStore,
-        ActorFrameStore& actorStore, const ClipStore& clipStore, PoseEditStore& poseEditStore, PropStore& propStore, ClockStore& clockStore, GameCameraService& gameCameraService) :
+        ActorFrameStore& actorStore, const ClipStore& clipStore, PoseEditStore& poseEditStore, PropStore& propStore, ClockStore& clockStore, CorrectionStore& correctionStore,
+        const ActorModelStore& modelStore, GameCameraService& gameCameraService) :
         m_LookStore(lookStore), m_TickStore(tickStore), m_AnimatorStore(animatorStore), m_ActorStore(actorStore), m_ClipStore(clipStore),
         m_GameCameraService(gameCameraService), m_ClockStore(clockStore), m_PoseEditorUIService(poseEditStore, clipStore, gameCameraService), m_TimeUIService(clockStore),
+        m_CorrectionUIService(correctionStore, poseEditStore, clockStore, clipStore, modelStore),
         m_PropUIService(animatorStore, propStore, clockStore, actorStore, clipStore, gameCameraService)
     {
     }
@@ -249,7 +251,8 @@ namespace DevTools::Workbench::Animator::System
         }
 
         isChanged |= ImGui::Checkbox("Visible", &actor.IsVisible);
-        if (!m_PoseEditorUIService.Draw(actor, actor.IsVisible && this->IsDrawn(m_AnimatorStore.CopyScene()))) isChanged |= this->DrawMotion(actor);
+        if (m_PoseEditorUIService.Draw(actor, actor.IsVisible && this->IsDrawn(m_AnimatorStore.CopyScene()))) m_CorrectionUIService.DrawCapture(actor.Id);
+        else isChanged |= this->DrawMotion(actor);
 
         if (isChanged) m_AnimatorStore.EditActor(actor);
         ImGui::PopID();
@@ -316,6 +319,7 @@ namespace DevTools::Workbench::Animator::System
         if (const std::shared_ptr<const AnimationClip> clip{ FindClip(library, actor.Clip) })
         {
             m_TimeUIService.Draw(actor.Id, {}, *clip, m_ClockStore.GetClock(actor.Id).value_or(ActorClock{}).Seconds);
+            m_CorrectionUIService.DrawList(actor.Id, actor.Clip, *clip);
         }
         this->DrawGestures(actor, library);
 

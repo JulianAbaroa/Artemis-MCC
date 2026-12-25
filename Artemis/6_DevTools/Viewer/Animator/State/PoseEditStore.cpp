@@ -14,6 +14,7 @@ namespace
     using Animation::Skeleton::Type::Rig;
     using Animation::Clip::Type::AnimationClip;
     using Animation::Player::Type::NodePose;
+    using DevTools::Viewer::Animator::Type::ClipMoment;
     using DevTools::Viewer::Animator::Type::EditedModel;
     using DevTools::Viewer::Animator::Type::PoseEdit;
 
@@ -55,12 +56,12 @@ namespace DevTools::Viewer::Animator::State
         return m_Edit ? m_Edit->Actor : 0;
     }
 
-    auto PoseEditStore::Freeze(std::uint32_t actor, NodePose pose) -> void
+    auto PoseEditStore::Freeze(std::uint32_t actor, NodePose pose, std::optional<ClipMoment> moment) -> void
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
         if (!m_Edit || m_Edit->Actor != actor || m_Edit->Pose) return;
 
-        m_Edit = std::make_shared<const PoseEdit>(PoseEdit{ .Actor = actor, .Serial = m_Edit->Serial, .Pose = std::move(pose) });
+        m_Edit = std::make_shared<const PoseEdit>(PoseEdit{ .Actor = actor, .Serial = m_Edit->Serial, .Pose = std::move(pose), .Moment = std::move(moment) });
     }
 
     auto PoseEditStore::SetPose(NodePose pose) -> void
@@ -68,7 +69,7 @@ namespace DevTools::Viewer::Animator::State
         const std::lock_guard<std::mutex> lock{ m_Mutex };
         if (!m_Edit || !m_Edit->Pose || !IsFinitePose(pose)) return;
 
-        m_Edit = std::make_shared<const PoseEdit>(PoseEdit{ .Actor = m_Edit->Actor, .Serial = m_Edit->Serial, .Pose = std::move(pose) });
+        m_Edit = std::make_shared<const PoseEdit>(PoseEdit{ .Actor = m_Edit->Actor, .Serial = m_Edit->Serial, .Pose = std::move(pose), .Moment = m_Edit->Moment });
     }
 
     auto PoseEditStore::PlaceModel(std::shared_ptr<const Rig> body, const BoneMatrix& root) -> void

@@ -55,6 +55,7 @@ namespace
     using DevTools::Viewer::Animator::State::ClipStore;
     using DevTools::Viewer::Animator::State::ActorModelStore;
     using DevTools::Viewer::Animator::State::ClockStore;
+    using DevTools::Viewer::Animator::State::CorrectionStore;
     using DevTools::Viewer::Animator::State::PoseEditStore;
     using DevTools::Viewer::Animator::State::PropStore;
     using DevTools::Viewer::Animator::System::ClipPlayerService;
@@ -134,7 +135,7 @@ namespace
     class Stage
     {
     public:
-        Stage() : m_Service(m_Log, m_Clips, m_Edits, m_Props, m_Clocks, m_Models)
+        Stage() : m_Service(m_Log, m_Clips, m_Edits, m_Props, m_Clocks, m_Models, m_Corrections)
         {
             m_Clips.Publish(ClipLibrary{ .Skeleton = std::make_shared<const SkeletonDefinition>(SpartanDefinition()),
                 .Files = { ClipFile{ .Name = "idle", .Clip = MakeArmClip("idle", true, 40.0) }, ClipFile{ .Name = "reach", .Clip = MakeArmClip("reach", false, 80.0) } } });
@@ -184,6 +185,7 @@ namespace
         PropStore m_Props{};
         ClockStore m_Clocks{};
         ActorModelStore m_Models{};
+        CorrectionStore m_Corrections{};
         ClipPlayerService m_Service;
         Rig m_Rig{ SmallRig() };
         std::vector<std::uint32_t> m_Ids{};

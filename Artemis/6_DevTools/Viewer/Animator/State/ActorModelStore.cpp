@@ -24,7 +24,7 @@ namespace DevTools::Viewer::Animator::State
         if (m_Kept && !std::ranges::contains(*m_Kept, model.Actor)) return;
 
         std::shared_ptr<const ActorModel>& kept{ m_Models[model.Actor] };
-        if (kept && kept->Body == model.Body && kept->Clip.Clip == model.Clip.Clip && IsSamePlace(kept->Root, model.Root)) return;
+        if (kept && kept->Body == model.Body && kept->Clip.Clip == model.Clip.Clip && kept->Clip.List == model.Clip.List && IsSamePlace(kept->Root, model.Root)) return;
 
         model.Stamp = m_NextStamp++;
         kept = std::make_shared<const ActorModel>(std::move(model));

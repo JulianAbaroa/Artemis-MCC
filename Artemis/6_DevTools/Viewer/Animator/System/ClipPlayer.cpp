@@ -8,6 +8,8 @@ import Animation.Skeleton.System;
 import Animation.Clip.Type;
 import Animation.Player.Type;
 import Animation.Player.System;
+import Animation.Correction.Type;
+import Animation.Correction.System;
 import DevTools.Viewer.Animator.Type;
 import std;
 
@@ -20,6 +22,7 @@ namespace
     using Animation::Player::Type::BodyPart;
     using Animation::Player::Type::ClipBinding;
     using Animation::Player::Type::NodePose;
+    using Animation::Correction::Type::BoundCorrections;
     using Engine::Render::DrawCapture::Type::ActorPlacement;
     using Engine::Render::DrawCapture::Type::GestureBlend;
     using DevTools::Viewer::Animator::Type::ActorClock;
@@ -31,6 +34,9 @@ namespace
     using DevTools::Viewer::Animator::Type::ClipLibrary;
     using DevTools::Viewer::Animator::Type::ClipRig;
     using DevTools::Viewer::Animator::Type::ClipSection;
+    using DevTools::Viewer::Animator::Type::CorrectionFile;
+    using DevTools::Viewer::Animator::Type::CorrectionLibrary;
+    using DevTools::Viewer::Animator::Type::CorrectionsByClip;
     using DevTools::Viewer::Animator::Type::PlayedGesture;
 
     using DevTools::Viewer::Animator::Type::k_MinSection;
@@ -42,6 +48,8 @@ namespace
     using Animation::Player::System::MakeMask;
     using Animation::Player::System::MakeRestPose;
     using Animation::Player::System::SampleClip;
+    using Animation::Correction::System::BindCorrections;
+    using Animation::Correction::System::CorrectPose;
 
     // return: How far something that takes some seconds is, from 0 to 1, slow at both ends. Something that takes none is done from its start.
     auto Ease(double seconds, double length) -> float
@@ -88,19 +96,44 @@ namespace DevTools::Viewer::Animator::System
         return rig;
     }
 
+    auto CorrectionsOf(const ClipLibrary& library, const CorrectionLibrary& corrections) -> CorrectionsByClip
+    {
+        CorrectionsByClip byClip{};
+        for (const CorrectionFile& file : corrections.Files)
+        {
+            const std::shared_ptr<const AnimationClip> clip{ file.List && !file.List->Items.empty() ? FindClip(library, file.Clip) : nullptr };
+            if (clip) byClip.emplace(clip.get(), file.List);
+        }
+        return byClip;
+    }
+
     auto BindOnce(ClipRig& rig, const std::shared_ptr<const AnimationClip>& clip) -> BoundClip
     {
         if (!clip) return BoundClip{};
 
         const auto bound{ std::ranges::find(rig.Bound, clip, &BoundClip::Clip) };
         if (bound != rig.Bound.end()) return *bound;
-        return rig.Bound.emplace_back(BoundClip{ .Clip = clip, .Binding = std::make_shared<const ClipBinding>(BindClip(*clip, *rig.Body)) });
+
+        BoundClip joined{ .Clip = clip, .Binding = std::make_shared<const ClipBinding>(BindClip(*clip, *rig.Body)) };
+        if (rig.Corrections)
+        {
+            if (const auto list{ rig.Corrections->find(clip.get()) }; list != rig.Corrections->end())
+            {
+                joined.List = list->second;
+                joined.Corrections = std::make_shared<const BoundCorrections>(BindCorrections(*joined.List, *rig.Body));
+            }
+        }
+        return rig.Bound.emplace_back(std::move(joined));
     }
 
     auto PoseOfClip(const Rig& body, const BoundClip& clip, double seconds) -> NodePose
     {
         if (!clip.Clip || !clip.Binding) return MakeRestPose(body);
-        return SampleClip(*clip.Clip, *clip.Binding, body, ClipTime(*clip.Clip, seconds, 1.0));
+
+        const double time{ ClipTime(*clip.Clip, seconds, 1.0) };
+        NodePose pose{ SampleClip(*clip.Clip, *clip.Binding, body, time) };
+        if (clip.Corrections) CorrectPose(*clip.Corrections, *clip.Clip, time, pose);
+        return pose;
     }
 
     auto NodesAt(const ActorModel& model, double seconds) -> std::vector<BoneMatrix>

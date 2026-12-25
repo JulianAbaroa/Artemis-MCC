@@ -10,6 +10,7 @@ Group `3_Domain` - pure static library - animation clips for the actors of the A
 - Feet: holds the standing feet of an imported clip in their place, bending the legs.
 - Limb: the two bone inverse kinematics of an arm or a leg in a pose, for Feet and for Edit.
 - Edit: what the editor of poses of the Animator does to a pose.
+- Correction: what is changed of a clip without writing it, kept in a file of its own and put on after the clip is sampled.
 - Contact: says how far a part of the body goes into another in a pose, with the mesh of the model.
 - Player: the time of a clip (loop, speed), its pose at a time, the blend of two poses with a mask per node, and the node matrices in world space.
 
@@ -40,6 +41,8 @@ Other projects may import only these modules; everything else in the project is 
 | `Animation.Limb.Type`, `Animation.Limb.System` | A pose in the space of the model (`MeasurePose`) and one limb of it (`FindLimb`, `LimbOf`, `LimbFrame`): `ReachLimb` takes its end to a place, `SwingLimb` turns the elbow or the knee with both ends still, and `LocalTurnsOf` gives the turns of a `NodePose` back. |
 | `Animation.Edit.Type` | `EditBone` and `k_EditBones` (the bones the editor offers, no twist nor armor), `BoneAxes`, `BoneAngles`. `BodySide`, `LimbKind`, `Finger`, `FingerBend` and `k_HandShapes`, the table of the shapes of a hand of `Data/README.md`. |
 | `Animation.Edit.System` | `AxesOf`, `AnglesOf`, `TurnOf`: the turn of a bone as forward, sideways and twist, which read back the same and never jump under half a turn. `MakePoseClip`: a pose as a loop with one key per bone, which any player of clips can hold. `PoseHistory`: undo and redo. `EndOfLimb`, `MoveLimb` and `SwingElbow`: a hand or a foot by its place. `BendOf`, `BendFinger` and `ShapeHand`: the fingers. `CopySide` and `MirrorPose`. |
+| `Animation.Correction.Type` | `CorrectionList` (the file): `ClipCorrection` with its kind (`Add` turns some more, `Replace` takes the place of the clip), its `CorrectionSpan` in seconds of the clip and its keys. `BoundCorrections`: the list joined to a model. |
+| `Animation.Correction.System` | `ParseCorrections`, `FormatCorrections`, `BindCorrections` (once per list and model), `CorrectPose` (after `SampleClip`, every frame), and `AddCorrection` and `AddKey`, which make the clip have a pose at a second exactly. |
 | `Animation.Bvh.Type` | `BvhMotion` (joints, channels in any order, frames), `BvhPose` (places and turns of the joints in a frame). |
 | `Animation.Bvh.System` | `ParseBvh`, `OffsetPose` (the pose of the offsets, usually a T pose), `FramePose`. |
 | `Animation.Retarget.Type` | `NameConvention`, `RetargetOptions` (name, loop, up axis, rest frame, part of the file), `RetargetResult` with what was not mapped. |
@@ -64,11 +67,11 @@ other tracks play. `ComposePose` gives false and writes nothing when the rig is 
 
 ## Requirements
 - The rest pose of a rig is the one of the render model the actor is drawn with.
-- A new field of the `.gclip` raises `k_ClipVersion`: a field that is not known is refused.
+- A new field of the `.gclip` raises `k_ClipVersion`: a field that is not known is refused. The same goes for the corrections and `k_CorrectionVersion`.
 - A new family of joint names is a new convention in `Data/Skeletons/humanoid_names.json`, not code.
 - Test `.bvh` files are written by the tests: no animation of others is in the repo.
 
 ## Tests
-`AnimationSkeletonTests`, `AnimationClipTests`, `AnimationPlayerTests`, `AnimationBvhTests`, `AnimationRetargetTests`, `AnimationFeetTests`, `AnimationEditTests` and `AnimationContactTests` in
+`AnimationSkeletonTests`, `AnimationClipTests`, `AnimationPlayerTests`, `AnimationBvhTests`, `AnimationRetargetTests`, `AnimationFeetTests`, `AnimationEditTests`, `AnimationCorrectionTests` and `AnimationContactTests` in
 `Artemis.Tests`, on a small body made by hand and on the 82 nodes of the spartan, whose rest pose comes from `forge_halo.map` (skipped without it).
 `AnimationClipLibraryTests` plays every clip of `Data/Animations`. `Tools/clip.py` draws clips, checks their contacts and imports `.bvh` files with `DISABLED_ClipTool` of the same exe.

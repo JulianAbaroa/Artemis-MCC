@@ -1,5 +1,6 @@
 module DevTools.Viewer.Animator.System;
 import :ClipFolder;
+import :WholeFiles;
 
 import Engine.Render.DrawCapture.System;
 import Animation.Skeleton.Type;
@@ -28,16 +29,6 @@ namespace
     using DevTools::Viewer::Animator::Type::k_PoseFolder;
     using DevTools::Viewer::Animator::Type::k_SkeletonFolder;
     using DevTools::Viewer::Animator::Type::k_SkeletonName;
-
-    // return: The bytes of a file, or nothing when it cannot be read now (another program holds it).
-    auto ReadText(const std::filesystem::path& file) -> std::optional<std::string>
-    {
-        std::ifstream stream{ file, std::ios::binary };
-        if (!stream) return std::nullopt;
-
-        std::string text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
-        return stream.bad() ? std::nullopt : std::optional{ std::move(text) };
-    }
 
     // Keeps the problem of a file. return: Whether it is another one.
     auto SetProblem(std::string& kept, std::string problem) -> bool
@@ -101,7 +92,7 @@ namespace DevTools::Viewer::Animator::System
         if (error) return !m_Library.Skeleton && SetProblem(m_Library.SkeletonProblem, std::format("{} is not there", PathText(file)));
         if (stamp.Written == m_SkeletonStamp.Written && stamp.Bytes == m_SkeletonStamp.Bytes) return false;
 
-        const std::optional<std::string> text{ stamp.Bytes <= k_MaxClipBytes ? ReadText(file) : std::nullopt };
+        const std::optional<std::string> text{ stamp.Bytes <= k_MaxClipBytes ? ReadWhole(file) : std::nullopt };
         if (!text) return SetProblem(m_Library.SkeletonProblem, std::format("{} cannot be read", PathText(file)));
 
         m_SkeletonStamp = stamp;
@@ -131,7 +122,7 @@ namespace DevTools::Viewer::Animator::System
         else
         {
             // note: A file that is held is tried again the next time, for its stamp is not kept.
-            const std::optional<std::string> text{ ReadText(file) };
+            const std::optional<std::string> text{ ReadWhole(file) };
             if (!text) return false;
 
             reading = ParseClip(*text);

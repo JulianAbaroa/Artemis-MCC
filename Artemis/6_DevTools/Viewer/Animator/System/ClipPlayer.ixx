@@ -19,10 +19,13 @@ export namespace DevTools::Viewer::Animator::System
     auto MakeClipRig(const Animation::Skeleton::Type::SkeletonDefinition& definition, std::span<const std::string> names, std::span<const std::int16_t> parents,
         std::span<const Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> rest) -> Animator::Type::ClipRig;
 
-    // return: A clip joined to a model, once per clip and model. Nothing for a null clip.
+    // return: The corrections of each clip of a library that has some (AN.5b).
+    auto CorrectionsOf(const Animator::Type::ClipLibrary& library, const Animator::Type::CorrectionLibrary& corrections) -> Animator::Type::CorrectionsByClip;
+
+    // return: A clip joined to a model with its corrections, once per clip and model. Nothing for a null clip.
     auto BindOnce(Animator::Type::ClipRig& rig, const std::shared_ptr<const Animation::Clip::Type::AnimationClip>& clip) -> Animator::Type::BoundClip;
 
-    // return: The pose of a clip some seconds after its start, or the rest without one. What is drawn, the objects and the cameras all ask
+    // return: The pose of a clip some seconds after its start, corrected, or the rest without one. What is drawn, the objects and the cameras all ask
     // here, so they always agree. Only the editor reads a clip by itself, to start a pose from it.
     auto PoseOfClip(const Animation::Skeleton::Type::Rig& body, const Animator::Type::BoundClip& clip, double seconds) -> Animation::Player::Type::NodePose;
 
