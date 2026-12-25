@@ -1,17 +1,28 @@
 module DevTools.Viewer.Director.System;
 import :PathReader;
 import :Paths;
+import :Movers;
 
+import DevTools.Viewer.Animator.Type;
 import DevTools.Viewer.Director.Type;
 import std;
 
 namespace
 {
+    using DevTools::Viewer::Animator::Type::Actor;
+    using DevTools::Viewer::Animator::Type::ClipLibrary;
+    using DevTools::Viewer::Animator::Type::Prop;
+    using DevTools::Viewer::Animator::Type::PropMoment;
+    using DevTools::Viewer::Animator::Type::Scene;
     using DevTools::Viewer::Director::Type::CameraPath;
+    using DevTools::Viewer::Director::Type::MoverFile;
+    using DevTools::Viewer::Director::Type::MoverLibrary;
+    using DevTools::Viewer::Director::Type::MoverStage;
     using DevTools::Viewer::Director::Type::PathFile;
     using DevTools::Viewer::Director::Type::PathLibrary;
     using DevTools::Viewer::Director::Type::PathReading;
     using DevTools::Viewer::Director::Type::Shot;
+    using DevTools::Viewer::Director::Type::ShotSubject;
 
     using DevTools::Viewer::Director::Type::k_DirectorFolder;
     using DevTools::Viewer::Director::Type::k_MaxPathBytes;
@@ -147,7 +158,9 @@ namespace DevTools::Viewer::Director::System
             {
                 if (m_CameraStore.IsActive())
                 {
-                    this->ReadFolder();
+                    const std::vector<Shot> shots{ m_DirectorStore.CopyFile().Shots };
+                    this->ReadFolder(shots);
+                    this->BakeMovers(shots);
                     m_PathStore.Answer(question);
                 }
             }
@@ -161,10 +174,10 @@ namespace DevTools::Viewer::Director::System
         }
     }
 
-    auto PathService::ReadFolder() -> void
+    auto PathService::ReadFolder(std::span<const Shot> shots) -> void
     {
         std::set<std::string> wanted{};
-        for (const Shot& shot : m_DirectorStore.CopyFile().Shots)
+        for (const Shot& shot : shots)
         {
             if (shot.Path) wanted.insert(shot.Path->File);
         }
@@ -188,5 +201,60 @@ namespace DevTools::Viewer::Director::System
             m_Log.Message("[PathService] WARNING: The path '{}' is not taken as it is now: {}.", name, file.Problem);
         }
         m_PathStore.Publish(std::move(*library));
+    }
+
+    auto PathService::BakeMovers(std::span<const Shot> shots) -> void
+    {
+        std::map<std::string, const Shot*> wanted{};
+        for (const Shot& shot : shots)
+        {
+            if (const ShotSubject* const subject{ SubjectOf(shot) }) wanted.emplace(MoverKeyOf(*subject, shot.Eye), &shot);
+        }
+
+        // note: Without a shot that goes with something there is nothing to look at.
+        if (wanted.empty())
+        {
+            if (!m_Movers.Files.empty()) m_PathStore.PublishMovers(m_Movers = MoverLibrary{});
+            m_MoverStamp.clear();
+            return;
+        }
+
+        const std::uint64_t revision{ m_AnimatorStore.GetRevision() };
+        Scene scene{ m_AnimatorStore.IsOnStage() ? m_AnimatorStore.CopyScene() : Scene{} };
+        for (Actor& actor : scene.Actors) actor.Name = SanitizeName(actor.Name);
+        for (Prop& prop : scene.Props) prop.Name = SanitizeName(prop.Name);
+        const std::shared_ptr<const ClipLibrary> clips{ m_ClipStore.Share() };
+        std::map<std::uint32_t, PropMoment> moments{};
+        for (const Prop& prop : scene.Props)
+        {
+            if (std::optional<PropMoment> moment{ m_PropStore.GetMoment(prop.Id) }) moments.emplace(prop.Id, std::move(*moment));
+        }
+
+        std::string stamp{ std::format("{} {}", revision, clips->Version) };
+        for (const auto& [id, moment] : moments) stamp += std::format(" {}:{}", id, static_cast<const void*>(moment.Body.get()));
+        const bool isSame{ stamp == m_MoverStamp };
+        if (isSame && std::ranges::equal(wanted, m_Movers.Files, {}, [](const auto& item) { return item.first; }, [](const auto& item) { return item.first; })) return;
+
+        MoverLibrary library{};
+        for (const Actor& actor : scene.Actors)
+        {
+            const auto body{ std::ranges::find_if(scene.Props, [&](const Prop& prop) { return prop.Actor == actor.Id && moments.contains(prop.Id) && moments.at(prop.Id).Body; }) };
+            if (body != scene.Props.end()) library.Nodes.try_emplace(actor.Name, moments.at(body->Id).Body->Names);
+        }
+
+        const MoverStage stage{ .Scene = scene, .Clips = *clips, .MomentOf = [&moments](std::uint32_t prop)
+        {
+            const auto found{ moments.find(prop) };
+            return found != moments.end() ? std::optional<PropMoment>{ found->second } : std::nullopt;
+        } };
+        for (const auto& [key, shot] : wanted)
+        {
+            const auto kept{ m_Movers.Files.find(key) };
+            library.Files.emplace(key, isSame && kept != m_Movers.Files.end() ? kept->second : BakeMover(*SubjectOf(*shot), shot->Eye, stage));
+        }
+
+        m_MoverStamp = std::move(stamp);
+        m_Movers = library;
+        m_PathStore.PublishMovers(std::move(library));
     }
 }

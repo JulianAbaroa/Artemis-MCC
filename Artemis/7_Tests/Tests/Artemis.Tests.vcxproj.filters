@@ -357,6 +357,9 @@
     <ClCompile Include="Viewer\DirectorPathTests.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="Viewer\DirectorMoverTests.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="Viewer\SubjectTrackTests.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
@@ -427,6 +430,12 @@
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorPaths.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorMovers.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorMovers.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\PathService.ixx">

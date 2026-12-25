@@ -32,6 +32,8 @@ namespace
     using DevTools::Viewer::Director::Type::ImportCount;
     using DevTools::Viewer::Director::Type::KeyPace;
     using DevTools::Viewer::Director::Type::KeyRequest;
+    using DevTools::Viewer::Director::Type::MoverKind;
+    using DevTools::Viewer::Director::Type::MoverLibrary;
     using DevTools::Viewer::Director::Type::PathFile;
     using DevTools::Viewer::Director::Type::PathLibrary;
     using DevTools::Viewer::Director::Type::PathSpace;
@@ -40,12 +42,15 @@ namespace
     using DevTools::Viewer::Director::Type::Sequence;
     using DevTools::Viewer::Director::Type::Shot;
     using DevTools::Viewer::Director::Type::ShotEnd;
+    using DevTools::Viewer::Director::Type::ShotChase;
     using DevTools::Viewer::Director::Type::ShotEndKind;
     using DevTools::Viewer::Director::Type::ShotFloat;
     using DevTools::Viewer::Director::Type::ShotKey;
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotMark;
     using DevTools::Viewer::Director::Type::ShotPath;
+    using DevTools::Viewer::Director::Type::ShotRail;
+    using DevTools::Viewer::Director::Type::ShotSubject;
     using DevTools::Viewer::Director::Type::SubjectKey;
     using DevTools::Viewer::Director::Type::SubjectTrack;
     using DevTools::Viewer::Director::Type::TrackStatus;
@@ -92,7 +97,10 @@ namespace
     using DevTools::Viewer::Director::System::RenameSequence;
     using DevTools::Viewer::Director::System::SanitizeName;
     using DevTools::Viewer::Director::System::PathLength;
+    using DevTools::Viewer::Director::System::MoverKeyOf;
+    using DevTools::Viewer::Director::System::MoverKindName;
     using DevTools::Viewer::Director::System::ShotTypeName;
+    using DevTools::Viewer::Director::System::SubjectOf;
     using DevTools::Workbench::Options::System::OptionsUIService;
 
     using Common::Math::Type::k_DegreesPerRadian;
@@ -100,15 +108,21 @@ namespace
     using DevTools::Viewer::Director::Type::k_DefaultShotSeconds;
     using DevTools::Viewer::Director::Type::k_FollowMaxElevation;
     using DevTools::Viewer::Director::Type::k_FollowPresets;
+    using DevTools::Viewer::Director::Type::k_MaxChaseDistance;
+    using DevTools::Viewer::Director::Type::k_MaxChaseLag;
     using DevTools::Viewer::Director::Type::k_MaxFloatDegrees;
     using DevTools::Viewer::Director::Type::k_MaxFloatDistance;
     using DevTools::Viewer::Director::Type::k_MaxFloatSeconds;
     using DevTools::Viewer::Director::Type::k_MaxFovDegrees;
     using DevTools::Viewer::Director::Type::k_MaxKeySeconds;
+    using DevTools::Viewer::Director::Type::k_MaxRailDistance;
+    using DevTools::Viewer::Director::Type::k_MaxRailSmooth;
     using DevTools::Viewer::Director::Type::k_MaxShotKeys;
+    using DevTools::Viewer::Director::Type::k_MinChaseDistance;
     using DevTools::Viewer::Director::Type::k_MinFloatSeconds;
     using DevTools::Viewer::Director::Type::k_MinFovDegrees;
     using DevTools::Viewer::Director::Type::k_MinKeyGapSeconds;
+    using DevTools::Viewer::Director::Type::k_MinRailSmooth;
 
     constexpr std::size_t k_NameBufferSize{ 64 };
     constexpr float k_MaxShotSeconds{ 600.0f };
@@ -639,29 +653,48 @@ namespace DevTools::Workbench::Director::System
         const std::uint32_t id{ shot.Id };
         const std::string fov{ shot.FovDegrees ? std::format(", field of view {:.1f}", *shot.FovDegrees) : std::string{} };
         const std::string label{ std::format("Camera: {}{}###move", shot.Path ? std::format("path {}", shot.Path->File)
-            : !shot.Keys.empty() ? std::format("{} point(s)", shot.Keys.size()) : std::string{ "as its type" }, fov) };
+            : !shot.Keys.empty() ? std::format("{} point(s)", shot.Keys.size())
+            : SubjectOf(shot) ? std::format("{} with {}", ShotTypeName(shot), SubjectOf(shot)->Name) : std::string{ "as its type" }, fov) };
         if (!ImGui::TreeNode(label.c_str())) return;
 
         if (shot.Kind == ShotKind::Fixed)
         {
-            constexpr std::array<const char*, 2> k_MoveLabels{ "Stays or points", "Path of a file" };
+            constexpr std::array<const char*, 4> k_MoveLabels{ "Stays or points", "Path of a file", "Rail", "Chase" };
             const std::shared_ptr<const PathLibrary> library{ m_PathStore.Share() };
-            int move{ shot.Path ? 1 : 0 };
+            const int now{ shot.Path ? 1 : shot.Rail ? 2 : shot.Chase ? 3 : 0 };
 
             ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
-            ImGui::BeginDisabled(!shot.Keys.empty() || (!shot.Path && library->Names.empty()));
-            if (ImGui::Combo("##move", &move, k_MoveLabels.data(), static_cast<int>(k_MoveLabels.size())))
+            ImGui::BeginDisabled(!shot.Keys.empty());
+            if (ImGui::BeginCombo("##move", k_MoveLabels[static_cast<std::size_t>(now)]))
             {
-                EditShot(m_DirectorStore, id, [move, &library](Shot& edited) {
-                    if (move == 0) edited.Path.reset();
-                    else if (!edited.Path && !library->Names.empty()) edited.Path = ShotPath{ .File = library->Names.front() };
-                });
+                const auto scene{ m_AnimatorStore.CopyScene() };
+                for (int move{ 0 }; move < static_cast<int>(k_MoveLabels.size()); ++move)
+                {
+                    const bool canMove{ move == 0 || (move == 1 ? !library->Names.empty() : !scene.Actors.empty() || !scene.Props.empty()) };
+                    if (!ImGui::Selectable(k_MoveLabels[static_cast<std::size_t>(move)], move == now, canMove ? ImGuiSelectableFlags_None : ImGuiSelectableFlags_Disabled) || move == now) continue;
+
+                    // note: The one it had goes to the other of the two, so trying both does not lose who it goes with.
+                    ShotSubject subject{};
+                    if (const ShotSubject* const had{ SubjectOf(shot) }) subject = *had;
+                    else if (!scene.Actors.empty()) subject.Name = SanitizeName(scene.Actors.front().Name);
+                    else if (!scene.Props.empty()) subject = ShotSubject{ .Kind = MoverKind::Object, .Name = SanitizeName(scene.Props.front().Name) };
+                    EditShot(m_DirectorStore, id, [move, &library, &subject](Shot& edited) {
+                        edited.Path.reset();
+                        edited.Rail.reset();
+                        edited.Chase.reset();
+                        if (move == 1) edited.Path = ShotPath{ .File = library->Names.front() };
+                        else if (move == 2) edited.Rail = ShotRail{ .Subject = subject };
+                        else if (move == 3) edited.Chase = ShotChase{ .Subject = subject };
+                    });
+                }
+                ImGui::EndCombo();
             }
             ImGui::EndDisabled();
-            StatusGuiService::ShowTooltip("Stays or points: the pose saved, and from it to the points there are. A shot with points cannot take a file: delete them first. Path of a file: the camera goes along a file of the folder Director\\Paths, the same in every take. The names are read while the Viewer is active.");
+            StatusGuiService::ShowTooltip("Stays or points: the pose saved, and from it to the points there are. A shot with points cannot move in another way: delete them first.\nPath of a file: the camera goes along a file of the folder Director\\Paths, the same in every take.\nRail: the pose saved, moved a little with an actor or an object.\nChase: behind an actor or an object, on the side the pose saved sees it from.");
 
-            if (!shot.Path && library->Names.empty()) ImGui::TextDisabled("no files in Director\\Paths, or the Viewer is off");
             if (shot.Path) this->DrawPath(id, *shot.Path);
+            else if (shot.Rail) this->DrawRail(shot);
+            else if (shot.Chase) this->DrawChase(shot);
             else this->DrawKeys(shot);
         }
 
@@ -685,6 +718,133 @@ namespace DevTools::Workbench::Director::System
 
         this->DrawFloat(shot);
         ImGui::TreePop();
+    }
+
+    auto DirectorUIService::DrawSubject(std::uint32_t id, const ShotSubject& subject) -> void
+    {
+        const auto change{ [this, id](const std::function<void(ShotSubject&)>& edit)
+        {
+            EditShot(m_DirectorStore, id, [&edit](Shot& edited) {
+                if (edited.Rail) edit(edited.Rail->Subject);
+                else if (edited.Chase) edit(edited.Chase->Subject);
+            });
+        } };
+
+        const std::string shown{ std::format("{} {}", MoverKindName(subject.Kind), subject.Name) };
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
+        if (ImGui::BeginCombo("with", shown.c_str()))
+        {
+            const auto scene{ m_AnimatorStore.CopyScene() };
+            const auto offer{ [&change, &subject](MoverKind kind, const std::string& name, std::uint32_t item)
+            {
+                const std::string label{ std::format("{} {}##{}", MoverKindName(kind), name, item) };
+                if (!ImGui::Selectable(label.c_str(), kind == subject.Kind && SanitizeName(name) == subject.Name)) return;
+
+                change([kind, &name](ShotSubject& edited) { edited = ShotSubject{ .Kind = kind, .Name = SanitizeName(name) }; });
+            } };
+            for (const auto& actor : scene.Actors) offer(MoverKind::Actor, actor.Name, actor.Id);
+            for (const auto& prop : scene.Props) offer(MoverKind::Object, prop.Name, prop.Id);
+            ImGui::EndCombo();
+        }
+        StatusGuiService::ShowTooltip("An actor or an object of the scene of the Animator, found by its name. The camera knows its whole way before the shot starts.\nAn actor needs an object of the scene that goes with its clip. Gestures are not followed.");
+
+        const std::shared_ptr<const MoverLibrary> library{ m_PathStore.ShareMovers() };
+        if (subject.Kind == MoverKind::Actor)
+        {
+            const auto nodes{ library->Nodes.find(subject.Name) };
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+            if (ImGui::BeginCombo("node", subject.Node.empty() ? "hips" : subject.Node.c_str()))
+            {
+                if (ImGui::Selectable("hips", subject.Node.empty())) change([](ShotSubject& edited) { edited.Node.clear(); });
+                if (nodes != library->Nodes.end())
+                {
+                    for (const std::string& node : nodes->second)
+                    {
+                        if (ImGui::Selectable(node.c_str(), node == subject.Node)) change([&node](ShotSubject& edited) { edited.Node = SanitizeName(node); });
+                    }
+                }
+                ImGui::EndCombo();
+            }
+        }
+    }
+
+    auto DirectorUIService::DrawRail(const Shot& shot) -> void
+    {
+        const std::uint32_t id{ shot.Id };
+        const ShotRail& rail{ *shot.Rail };
+        this->DrawSubject(id, rail.Subject);
+
+        const std::shared_ptr<const MoverLibrary> library{ m_PathStore.ShareMovers() };
+        const auto file{ library->Files.find(MoverKeyOf(rail.Subject, shot.Eye)) };
+        if (file != library->Files.end() && !file->second.Problem.empty()) ImGui::TextColored(ImVec4{ 1.0f, 0.6f, 0.0f, 1.0f }, "%s", file->second.Problem.c_str());
+
+        const auto change{ [this, id](const std::function<void(ShotRail&)>& edit)
+        {
+            EditShot(m_DirectorStore, id, [&edit](Shot& edited) {
+                if (edited.Rail) edit(*edited.Rail);
+            });
+        } };
+        const auto drag{ [&change, &rail](const char* label, float ShotRail::* field, float speed, float low, float high, const char* format, const char* tip)
+        {
+            float value{ rail.*field };
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+            if (ImGui::DragFloat(label, &value, speed, low, high, format, ImGuiSliderFlags_AlwaysClamp)) change([field, value](ShotRail& edited) { edited.*field = value; });
+            StatusGuiService::ShowTooltip(tip);
+        } };
+        drag("back", &ShotRail::Back, 0.01f, 0.0f, k_MaxRailDistance, "%.2f wu", "The farthest the camera goes back when the subject comes. 1 wu is 3 m. It brakes into it.");
+        ImGui::SameLine();
+        drag("ahead", &ShotRail::Ahead, 0.01f, 0.0f, k_MaxRailDistance, "%.2f wu", "The farthest the camera goes ahead when the subject goes away.");
+        ImGui::SameLine();
+        drag("smooth", &ShotRail::Smooth, 0.01f, k_MinRailSmooth, k_MaxRailSmooth, "%.2f s", "How much of the way is taken together: more is a calmer camera. It is never late.");
+        drag("side", &ShotRail::SideShare, 0.005f, 0.0f, 1.0f, "%.2f", "How much of what the subject moves to a side the camera moves too, from 0 to 1.");
+        ImGui::SameLine();
+        drag("most side", &ShotRail::MaxSide, 0.005f, 0.0f, k_MaxRailDistance, "%.2f wu", "The farthest the camera goes to a side.");
+        drag("up", &ShotRail::UpShare, 0.005f, 0.0f, 1.0f, "%.2f", "How much of what the subject rises the camera rises too, from 0 to 1.");
+        ImGui::SameLine();
+        drag("most up", &ShotRail::MaxUp, 0.005f, 0.0f, k_MaxRailDistance, "%.2f wu", "The farthest the camera rises.");
+
+        ImGui::BeginDisabled(file == library->Files.end() || !file->second.Track);
+        if (ImGui::Button("Reference: where it is now")) m_DirectorStore.RequestReference(id);
+        ImGui::EndDisabled();
+        StatusGuiService::ShowTooltip("With the subject at the reference the camera is just in the pose saved. Take it with the subject where it was when the pose was framed.");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!rail.Reference);
+        if (ImGui::Button("The middle of its way")) change([](ShotRail& edited) { edited.Reference.reset(); });
+        ImGui::EndDisabled();
+        if (rail.Reference) ImGui::TextDisabled("reference: %.2f %.2f %.2f", rail.Reference->X, rail.Reference->Y, rail.Reference->Z);
+        else ImGui::TextDisabled("reference: the middle of its way");
+    }
+
+    auto DirectorUIService::DrawChase(const Shot& shot) -> void
+    {
+        const std::uint32_t id{ shot.Id };
+        this->DrawSubject(id, shot.Chase->Subject);
+
+        const std::shared_ptr<const MoverLibrary> library{ m_PathStore.ShareMovers() };
+        const auto file{ library->Files.find(MoverKeyOf(shot.Chase->Subject, shot.Eye)) };
+        if (file != library->Files.end() && !file->second.Problem.empty()) ImGui::TextColored(ImVec4{ 1.0f, 0.6f, 0.0f, 1.0f }, "%s", file->second.Problem.c_str());
+
+        float distance{ shot.Chase->Distance };
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+        if (ImGui::DragFloat("distance", &distance, 0.01f, k_MinChaseDistance, k_MaxChaseDistance, "%.2f wu", ImGuiSliderFlags_AlwaysClamp))
+        {
+            EditShot(m_DirectorStore, id, [distance](Shot& edited) {
+                if (edited.Chase) edited.Chase->Distance = distance;
+            });
+        }
+        StatusGuiService::ShowTooltip("How far behind the subject the camera is. 1 wu is 3 m.");
+
+        float lag{ shot.Chase->Lag };
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+        if (ImGui::DragFloat("late", &lag, 0.005f, 0.0f, k_MaxChaseLag, "%.2f s", ImGuiSliderFlags_AlwaysClamp))
+        {
+            EditShot(m_DirectorStore, id, [lag](Shot& edited) {
+                if (edited.Chase) edited.Chase->Lag = lag;
+            });
+        }
+        StatusGuiService::ShowTooltip("The camera goes where the subject was these seconds before, and looks at where it is.");
     }
 
     auto DirectorUIService::DrawFloat(const Shot& shot) -> void

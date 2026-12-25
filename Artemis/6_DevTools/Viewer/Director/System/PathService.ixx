@@ -2,6 +2,7 @@ export module DevTools.Viewer.Director.System:PathReader;
 
 import Common.Log.System;
 import Services.Settings.State;
+import DevTools.Viewer.Animator.State;
 import DevTools.Viewer.Camera.State;
 import DevTools.Viewer.Director.Type;
 import DevTools.Viewer.Director.State;
@@ -42,7 +43,9 @@ export namespace DevTools::Viewer::Director::System
         auto ReadFile(const std::string& name, const std::filesystem::path& file) -> bool;
     };
 
-    // Reads the paths the shots of the open file use, on a thread of its own that looks at the folder every k_PathReadPause while the Viewer is active.
+    // Reads the paths the shots of the open file use (CAM.1) and works out the ways of the subjects of their rails and chases (CAM.4), on a thread of its own that looks
+    // every k_PathReadPause while the Viewer is active. A way is worked out again when the scene, the clips or the model of its actor change.
+    // note: Of the Animator it only reads the stores.
     // It answers the questions of PathStore at once, so a take always starts with the files as they are then.
     // note: OnFrame is for the thread of Present: it only starts the thread, the first time the Viewer is active.
     class PathService
@@ -50,13 +53,20 @@ export namespace DevTools::Viewer::Director::System
     private:
         using Log = Common::Log::System::Log;
         using SettingsStore = Services::Settings::State::SettingsStore;
+        using AnimatorStore = DevTools::Viewer::Animator::State::AnimatorStore;
+        using ClipStore = DevTools::Viewer::Animator::State::ClipStore;
+        using PropStore = DevTools::Viewer::Animator::State::PropStore;
+        using MoverLibrary = DevTools::Viewer::Director::Type::MoverLibrary;
+        using Shot = DevTools::Viewer::Director::Type::Shot;
         using CameraStore = DevTools::Viewer::Camera::State::CameraStore;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
         using PathStore = DevTools::Viewer::Director::State::PathStore;
 
     public:
-        PathService(Log& log, const SettingsStore& settingsStore, const CameraStore& cameraStore, const DirectorStore& directorStore, PathStore& pathStore) :
-            m_Log(log), m_SettingsStore(settingsStore), m_CameraStore(cameraStore), m_DirectorStore(directorStore), m_PathStore(pathStore) {}
+        PathService(Log& log, const SettingsStore& settingsStore, const CameraStore& cameraStore, const DirectorStore& directorStore, PathStore& pathStore,
+            const AnimatorStore& animatorStore, const ClipStore& clipStore, const PropStore& propStore) :
+            m_Log(log), m_SettingsStore(settingsStore), m_CameraStore(cameraStore), m_DirectorStore(directorStore), m_PathStore(pathStore),
+            m_AnimatorStore(animatorStore), m_ClipStore(clipStore), m_PropStore(propStore) {}
         ~PathService() = default;
 
         PathService(const PathService&) = delete;
@@ -70,16 +80,23 @@ export namespace DevTools::Viewer::Director::System
         const CameraStore& m_CameraStore;
         const DirectorStore& m_DirectorStore;
         PathStore& m_PathStore;
+        const AnimatorStore& m_AnimatorStore;
+        const ClipStore& m_ClipStore;
+        const PropStore& m_PropStore;
 
         // Of the thread.
         PathFolder m_Folder{};
         std::map<std::string, std::string> m_LoggedProblems{};
+        MoverLibrary m_Movers{};
+        // What the ways were worked out from: the scene, the clips and the models.
+        std::string m_MoverStamp{};
         bool m_IsFaultLogged{ false };
 
         // Last, so it ends before what it uses.
         std::jthread m_Reader{};
 
         auto Run(std::stop_token stop) noexcept -> void;
-        auto ReadFolder() -> void;
+        auto ReadFolder(std::span<const Shot> shots) -> void;
+        auto BakeMovers(std::span<const Shot> shots) -> void;
     };
 }

@@ -3,6 +3,7 @@ import :Library;
 import :Shots;
 import :Ghosts;
 import :Paths;
+import :Movers;
 
 import Common.Math.Type;
 import DevTools.Viewer.Director.Type;
@@ -20,6 +21,7 @@ namespace
     using DevTools::Viewer::Director::System::IsShotEndValid;
     using DevTools::Viewer::Director::System::IsShotValid;
     using DevTools::Viewer::Director::System::KeyPaceName;
+    using DevTools::Viewer::Director::System::MoverKindName;
     using DevTools::Viewer::Director::System::SanitizeName;
     using Common::Math::Type::Vec3;
     using DevTools::Viewer::Director::Type::CameraPose;
@@ -30,9 +32,11 @@ namespace
     using DevTools::Viewer::Director::Type::GhostPick;
     using DevTools::Viewer::Director::Type::ImportCount;
     using DevTools::Viewer::Director::Type::KeyPace;
+    using DevTools::Viewer::Director::Type::MoverKind;
     using DevTools::Viewer::Director::Type::ParsedDirector;
     using DevTools::Viewer::Director::Type::Sequence;
     using DevTools::Viewer::Director::Type::Shot;
+    using DevTools::Viewer::Director::Type::ShotChase;
     using DevTools::Viewer::Director::Type::ShotEnd;
     using DevTools::Viewer::Director::Type::ShotEndKind;
     using DevTools::Viewer::Director::Type::ShotIdList;
@@ -43,6 +47,8 @@ namespace
     using DevTools::Viewer::Director::Type::ShotList;
     using DevTools::Viewer::Director::Type::ShotMark;
     using DevTools::Viewer::Director::Type::ShotPath;
+    using DevTools::Viewer::Director::Type::ShotRail;
+    using DevTools::Viewer::Director::Type::ShotSubject;
     using DevTools::Viewer::Theater::Type::UpdateRange;
 
     using Common::Math::Type::k_DegreesPerRadian;
@@ -69,6 +75,8 @@ namespace
         "#   path|<id>|<file of the folder Paths, without .json>|<actor or - for the one of the file>|<from second>\n"
         "#   key|<id>|<second>|<x> <y> <z>|<yaw> <pitch>|<fov or - for the one before>|<ease|flow>\n"
         "#   float|<id>|<world units> <degrees> <seconds of a sway>|<seed>\n"
+        "#   rail|<id>|<actor|object>|<name>|<node or ->|<reference x y z or - for the middle>|<back> <ahead>|<side share> <up share>|<most side> <most up>|<smooth seconds>\n"
+        "#   chase|<id>|<actor|object>|<name>|<node or ->|<distance>|<lag seconds>\n"
         "#   sequence|<name>|<id> <id> ...\n"
         "#   active|<name>\n" };
 
@@ -476,7 +484,7 @@ namespace
     // return: Whether the line is one of what a shot has apart from its kind (AddToShot).
     auto IsMoveLine(std::string_view kind) -> bool
     {
-        return kind == "fov" || kind == "path" || kind == "key" || kind == "float";
+        return kind == "fov" || kind == "path" || kind == "key" || kind == "float" || kind == "rail" || kind == "chase";
     }
 
     // return: The point of a line, or nothing when it is not one.
@@ -503,6 +511,51 @@ namespace
         return key;
     }
 
+    // return: What a rail or a chase goes with, from the third to the fifth field of its line.
+    auto ParseSubject(std::span<const std::string_view> fields) -> std::optional<ShotSubject>
+    {
+        const std::string kind{ Lower(Trim(fields[2])) };
+        const std::string node{ SanitizeName(fields[4]) };
+        ShotSubject subject{ .Name = SanitizeName(fields[3]), .Node = node == k_NoName ? std::string{} : node };
+        if (kind == MoverKindName(MoverKind::Object)) subject.Kind = MoverKind::Object;
+        else if (kind != MoverKindName(MoverKind::Actor)) return std::nullopt;
+
+        return subject;
+    }
+
+    auto ParseRail(std::span<const std::string_view> fields) -> std::optional<ShotRail>
+    {
+        std::array<float, 3> reference{};
+        std::array<float, 2> reach{};
+        std::array<float, 2> share{};
+        std::array<float, 2> most{};
+        std::array<float, 1> smooth{};
+        const std::optional<ShotSubject> subject{ fields.size() == 10 ? ParseSubject(fields) : std::nullopt };
+        const bool isMiddle{ subject && Trim(fields[5]) == k_NoName };
+        if (!subject || (!isMiddle && !ParseNumbers(fields[5], reference)) || !ParseNumbers(fields[6], reach) || !ParseNumbers(fields[7], share) ||
+            !ParseNumbers(fields[8], most) || !ParseNumbers(fields[9], smooth)) return std::nullopt;
+
+        return ShotRail{ .Subject = *subject, .Reference = isMiddle ? std::nullopt : std::optional<Vec3>{ Vec3{ reference[0], reference[1], reference[2] } },
+            .Back = reach[0], .Ahead = reach[1], .SideShare = share[0], .UpShare = share[1], .MaxSide = most[0], .MaxUp = most[1], .Smooth = smooth[0] };
+    }
+
+    auto ParseChase(std::span<const std::string_view> fields) -> std::optional<ShotChase>
+    {
+        std::array<float, 1> distance{};
+        std::array<float, 1> lag{};
+        const std::optional<ShotSubject> subject{ fields.size() == 7 ? ParseSubject(fields) : std::nullopt };
+        if (!subject || !ParseNumbers(fields[5], distance) || !ParseNumbers(fields[6], lag)) return std::nullopt;
+
+        return ShotChase{ .Subject = *subject, .Distance = distance[0], .Lag = lag[0] };
+    }
+
+    // return: The three fields of a subject, as ParseSubject reads them.
+    auto FormatSubject(const ShotSubject& subject) -> std::string
+    {
+        const std::string node{ SanitizeName(subject.Node) };
+        return std::format("{}|{}|{}", MoverKindName(subject.Kind), SanitizeName(subject.Name), node.empty() ? k_NoName : std::string_view{ node });
+    }
+
     // Gives the shot what a line says. return: False when the line does not parse or the shot has that already.
     auto AddToShot(std::span<const std::string_view> fields, Shot& shot) -> bool
     {
@@ -523,6 +576,16 @@ namespace
             const std::string actor{ SanitizeName(fields[3]) };
             shot.Path = ShotPath{ .File = SanitizeName(fields[2]), .Actor = actor == k_NoName ? std::string{} : actor, .FromSeconds = *from };
             return true;
+        }
+        if (kind == "rail" && !shot.Rail)
+        {
+            shot.Rail = ParseRail(fields);
+            return shot.Rail.has_value();
+        }
+        if (kind == "chase" && !shot.Chase)
+        {
+            shot.Chase = ParseChase(fields);
+            return shot.Chase.has_value();
         }
         if (kind == "float")
         {
@@ -556,6 +619,14 @@ namespace
             text += std::format("path|{}|{}|{}|{}\n", shot.Id, SanitizeName(shot.Path->File), actor.empty() ? k_NoName : actor, shot.Path->FromSeconds);
         }
         if (shot.Float) text += std::format("float|{}|{} {} {}|{}\n", shot.Id, shot.Float->Distance, shot.Float->Degrees, shot.Float->Seconds, shot.Float->Seed);
+        if (shot.Rail)
+        {
+            const ShotRail& rail{ *shot.Rail };
+            const std::string reference{ rail.Reference ? std::format("{} {} {}", rail.Reference->X, rail.Reference->Y, rail.Reference->Z) : std::string{ k_NoName } };
+            text += std::format("rail|{}|{}|{}|{} {}|{} {}|{} {}|{}\n", shot.Id, FormatSubject(rail.Subject), reference, rail.Back, rail.Ahead, rail.SideShare, rail.UpShare,
+                rail.MaxSide, rail.MaxUp, rail.Smooth);
+        }
+        if (shot.Chase) text += std::format("chase|{}|{}|{}|{}\n", shot.Id, FormatSubject(shot.Chase->Subject), shot.Chase->Distance, shot.Chase->Lag);
         for (const ShotKey& key : shot.Keys)
         {
             // note: Rounded like the pose of the shot, so a save after another never moves an angle by its way to radians and back.

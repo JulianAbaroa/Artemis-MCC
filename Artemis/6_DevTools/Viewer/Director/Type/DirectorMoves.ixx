@@ -35,6 +35,20 @@ export namespace DevTools::Viewer::Director::Type
     inline constexpr double k_MaxKeySeconds{ 3600.0 };
     inline constexpr double k_NewKeySeconds{ 3.0 };
 
+    // The ways of the subjects: points per second, how long the last speed of one that is gone takes to end, and how near its ends are when it is a loop.
+    inline constexpr double k_MoverRate{ 30.0 };
+    inline constexpr double k_MoverFadeSeconds{ 1.5 };
+    inline constexpr float k_MoverLoopGap{ 0.05f };
+    inline constexpr double k_MaxMoverSeconds{ 3600.0 };
+    // The limits of a rail and of a chase, and the seconds of the way a chase takes together.
+    inline constexpr float k_MaxRailDistance{ 100.0f };
+    inline constexpr float k_MinRailSmooth{ 0.1f };
+    inline constexpr float k_MaxRailSmooth{ 5.0f };
+    inline constexpr float k_MinChaseDistance{ 0.1f };
+    inline constexpr float k_MaxChaseDistance{ 100.0f };
+    inline constexpr float k_MaxChaseLag{ 5.0f };
+    inline constexpr double k_ChaseSmooth{ 0.2 };
+
     // How long a shot waits at its start for its file to be read, in seconds, and how often the reader looks at the files.
     inline constexpr double k_PathWaitSeconds{ 5.0 };
     inline constexpr std::chrono::milliseconds k_PathReadPause{ 500 };
@@ -104,6 +118,73 @@ export namespace DevTools::Viewer::Director::Type
         // How long the slowest sway takes to go and come back.
         float Seconds{ k_DefaultFloatSeconds };
         std::uint32_t Seed{ 1 };
+    };
+
+    // What a camera goes with (CAM.4): an actor of the scene of the Animator by a node of its model, or an object of the scene.
+    enum class MoverKind : std::uint8_t
+    {
+        Actor,
+        Object
+    };
+
+    struct ShotSubject
+    {
+        MoverKind Kind{ MoverKind::Actor };
+        std::string Name{};
+        // Of an actor: the name of the node, empty for its hips.
+        std::string Node{};
+    };
+
+    // A camera on rails: the pose of the shot, moved a little with a subject and never turned. The directions are the ones of the pose, all level but the height.
+    struct ShotRail
+    {
+        ShotSubject Subject{};
+        // Where the subject is when the camera is just in the pose of the shot. None: the middle of its way.
+        std::optional<Vec3> Reference{};
+        // How far the camera goes with it, in world units: back and ahead whole, and to the sides and up only a share of it.
+        float Back{ 0.8f };
+        float Ahead{ 0.8f };
+        float SideShare{ 0.1f };
+        float UpShare{ 0.05f };
+        float MaxSide{ 0.15f };
+        float MaxUp{ 0.05f };
+        // The seconds of its way that are taken together, so the camera does not copy every step.
+        float Smooth{ 0.6f };
+    };
+
+    // A camera behind a subject, on the side the pose of the shot sees it from: it goes where the subject was some seconds before, and looks at where it is.
+    struct ShotChase
+    {
+        ShotSubject Subject{};
+        float Distance{ 1.0f };
+        float Lag{ 0.15f };
+    };
+
+    // The way of a subject over the whole clip of its actor, one point each Step seconds of it, all of them known before the shot starts.
+    struct MoverTrack
+    {
+        std::vector<Vec3> Points{};
+        double Step{ 0.0 };
+        // Whether the last point is the first one again.
+        bool IsLoop{ false };
+        // The middle of where it is seen.
+        Vec3 Middle{};
+        // The object of the scene whose time is the one of the way, 0 for one that never moves.
+        std::uint32_t Clock{ 0 };
+    };
+
+    // The way of a subject, or why there is none, or what is not as it says.
+    struct MoverFile
+    {
+        std::shared_ptr<const MoverTrack> Track{};
+        std::string Problem{};
+    };
+
+    // The ways of the subjects of the shots, by MoverKeyOf, and the nodes of the actors whose model is known, by their name.
+    struct MoverLibrary
+    {
+        std::map<std::string, MoverFile, std::less<>> Files{};
+        std::map<std::string, std::vector<std::string>, std::less<>> Nodes{};
     };
 
     // What the numbers of a path are relative to: the world, or the place of an actor and where it faces.

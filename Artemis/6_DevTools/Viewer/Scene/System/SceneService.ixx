@@ -44,6 +44,7 @@ export namespace DevTools::Viewer::Scene::System
         using PossessRequestStore = Engine::Control::Input::State::PossessRequestStore;
         using RenderStore = Engine::Render::State::RenderStore;
         using AnimatorStore = DevTools::Viewer::Animator::State::AnimatorStore;
+        using PropStore = DevTools::Viewer::Animator::State::PropStore;
         using StageActor = DevTools::Viewer::Director::Type::StageActor;
         using CameraStore = DevTools::Viewer::Camera::State::CameraStore;
         using CameraService = DevTools::Viewer::Camera::System::CameraService;
@@ -74,12 +75,12 @@ export namespace DevTools::Viewer::Scene::System
             CameraService& cameraService, SelectionService& selectionService, const RenderStore& renderStore, PovRequestStore& povRequestStore,
             PossessRequestStore& possessRequestStore, const BotStore& botStore, const OptionsStore& optionsStore, DirectorStore& directorStore,
             DirectorService& directorService, const TheaterService& theaterService, TheaterStore& theaterStore,
-            const AnimatorStore& animatorStore) :
+            const AnimatorStore& animatorStore, const PropStore& propStore) :
             m_ObservedStore(observedStore), m_CameraStore(cameraStore),
             m_CameraService(cameraService), m_SelectionService(selectionService), m_RenderStore(renderStore), m_PovRequestStore(povRequestStore),
             m_PossessRequestStore(possessRequestStore), m_BotStore(botStore), m_OptionsStore(optionsStore), m_DirectorStore(directorStore),
             m_DirectorService(directorService), m_TheaterService(theaterService), m_TheaterStore(theaterStore),
-            m_AnimatorStore(animatorStore) {}
+            m_AnimatorStore(animatorStore), m_PropStore(propStore) {}
         ~SceneService() = default;
 
         SceneService(const SceneService&) = delete;
@@ -276,6 +277,9 @@ export namespace DevTools::Viewer::Scene::System
         // Takes the actors of the scene of the Animator again when it changed.
         auto TakeStage() -> void;
 
+        // return: The second of its clip the actor of an object was drawn at in the last frame, nothing when it was not.
+        auto MoverSecondOf(std::uint32_t prop) const -> std::optional<double>;
+
         // Makes the selection follow the player of a POV shot, so the card and the strip show who is seen.
         auto FollowDirectedPlayer(std::uint32_t playerHandle) -> void;
 
@@ -299,6 +303,7 @@ export namespace DevTools::Viewer::Scene::System
         const TheaterService& m_TheaterService;
         TheaterStore& m_TheaterStore;
         const AnimatorStore& m_AnimatorStore;
+        const PropStore& m_PropStore;
 
         // The actors of the scene of the Animator for the director, and the revision of the scene they are of.
         std::vector<StageActor> m_StageActors{};

@@ -4,6 +4,7 @@ export import :Moves;
 
 import Common.Engine.Type;
 import Common.Math.Type;
+import DevTools.Viewer.Animator.Type;
 import DevTools.Viewer.Roster.Type;
 import DevTools.Viewer.Theater.Type;
 import std;
@@ -348,6 +349,10 @@ export namespace DevTools::Viewer::Director::Type
 
         // Fixed without a path: the points the camera goes to from the pose of the shot (CAM.2), by their second.
         std::vector<ShotKey> Keys{};
+
+        // Fixed without a path, points or the other one of the two: the camera goes with a subject (CAM.4).
+        std::optional<ShotRail> Rail{};
+        std::optional<ShotChase> Chase{};
 
         // Every kind but Pov: the sway on top of it, none for a camera that is still.
         std::optional<ShotFloat> Float{};
@@ -703,6 +708,9 @@ export namespace DevTools::Viewer::Director::Type
         // The actors of the scene of the Animator, in its order. Empty with the scene off the stage.
         std::span<const StageActor> Actors{};
 
+        // The second of its clip the actor of an object of the scene is at (MoverTrack::Clock), nothing when it is not drawn.
+        std::function<std::optional<double>(std::uint32_t)> MoverSecondAt{};
+
         // Whether the game did not take the field of view of the last frame that asked for one.
         bool IsFovIgnored{ false };
 
@@ -835,5 +843,13 @@ export namespace DevTools::Viewer::Director::Type
         std::string MapKey{};
         std::string Path{};
         std::string Message{};
+    };
+
+    // What the ways are worked out from, with the names as the shots have them (SanitizeName). Everything here is read only and stays while a way is worked out.
+    struct MoverStage
+    {
+        const Animator::Type::Scene& Scene;
+        const Animator::Type::ClipLibrary& Clips;
+        std::function<std::optional<Animator::Type::PropMoment>(std::uint32_t)> MomentOf{};
     };
 }

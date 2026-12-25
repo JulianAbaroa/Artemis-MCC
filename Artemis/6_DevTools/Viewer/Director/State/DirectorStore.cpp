@@ -122,6 +122,18 @@ namespace DevTools::Viewer::Director::State
         return std::exchange(m_Key, std::nullopt);
     }
 
+    auto DirectorStore::RequestReference(std::uint32_t shotId) -> void
+    {
+        std::lock_guard<std::mutex> lock{ m_Mutex };
+        m_Reference = shotId;
+    }
+
+    auto DirectorStore::ConsumeReference() -> std::optional<std::uint32_t>
+    {
+        std::lock_guard<std::mutex> lock{ m_Mutex };
+        return std::exchange(m_Reference, std::nullopt);
+    }
+
     auto DirectorStore::RequestPlayFromStart(std::string sequence) -> void
     {
         {

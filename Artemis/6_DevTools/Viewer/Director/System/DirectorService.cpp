@@ -41,6 +41,7 @@ namespace
     using DevTools::Viewer::Director::Type::TrackUser;
     using DevTools::Viewer::Director::Type::WallRequest;
     using DevTools::Viewer::Director::Type::WallResult;
+    using DevTools::Viewer::Director::Type::MoverLibrary;
     using DevTools::Viewer::Director::Type::ParsedDirector;
     using DevTools::Viewer::Director::Type::PathLibrary;
     using DevTools::Viewer::Director::Type::PathSpace;
@@ -49,6 +50,7 @@ namespace
     using DevTools::Viewer::Director::Type::ShotEndKind;
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotPose;
+    using DevTools::Viewer::Director::Type::ShotSubject;
     using DevTools::Viewer::Director::Type::ShotYawPitch;
     using DevTools::Viewer::Director::Type::StageActor;
     using DevTools::Viewer::Director::Type::SubjectKey;
@@ -721,31 +723,79 @@ namespace DevTools::Viewer::Director::System
 
     auto DirectorService::IsPathDue(const Shot& shot, const DirectorInput& input) -> bool
     {
-        const std::string_view name{ shot.Path ? std::string_view{ shot.Path->File } : std::string_view{} };
+        const ShotSubject* const subject{ SubjectOf(shot) };
+        std::string name{ shot.Path ? shot.Path->File : subject ? MoverKeyOf(*subject, shot.Eye) : std::string{} };
         if (m_PathName != name)
         {
-            m_PathName = name;
+            m_PathName = std::move(name);
             m_Path.reset();
+            m_Mover.reset();
             m_PathSince = input.Now;
         }
-        if (!shot.Path || m_Path) return false;
+        if ((!shot.Path && !subject) || m_Path || m_Mover) return false;
 
-        // note: A file that could not be read is taken as soon as it can, also in the middle of the shot.
+        // note: One that could not be read is taken as soon as it can, also in the middle of the shot.
         const bool canWait{ m_IsPathStarting && duration<double>(input.Now - m_PathSince).count() < k_PathWaitSeconds };
         if (canWait && m_PathStore.GetAnswered() < m_PathQuestion) return true;
 
         const std::shared_ptr<const PathLibrary> library{ m_PathStore.Share() };
-        const auto file{ library->Files.find(m_PathName) };
-        if (file == library->Files.end() && canWait) return true;
+        const std::shared_ptr<const MoverLibrary> movers{ m_PathStore.ShareMovers() };
+        const auto file{ shot.Path ? library->Files.find(m_PathName) : library->Files.end() };
+        const auto mover{ subject ? movers->Files.find(m_PathName) : movers->Files.end() };
+        if (file == library->Files.end() && mover == movers->Files.end() && canWait) return true;
 
         m_IsPathStarting = false;
         if (file != library->Files.end()) m_Path = file->second.Path;
+        if (mover != movers->Files.end()) m_Mover = mover->second.Track;
         return false;
+    }
+
+    auto DirectorService::TakeReference(const DirectorInput& input) -> void
+    {
+        const std::optional<std::uint32_t> id{ m_Store.ConsumeReference() };
+        if (!id) return;
+
+        const std::shared_ptr<const MoverLibrary> library{ m_PathStore.ShareMovers() };
+        m_Store.Edit([&](DirectorFile& file) {
+            const std::optional<std::size_t> index{ FindShotIndex(file, *id) };
+            if (!index || !file.Shots[*index].Rail) return false;
+
+            Shot& shot{ file.Shots[*index] };
+            const auto mover{ library->Files.find(MoverKeyOf(shot.Rail->Subject, shot.Eye)) };
+            if (mover == library->Files.end() || !mover->second.Track) return false;
+
+            const MoverTrack& track{ *mover->second.Track };
+            const std::optional<double> seconds{ track.Clock == 0 ? std::optional<double>{ 0.0 } : input.MoverSecondAt ? input.MoverSecondAt(track.Clock) : std::nullopt };
+            if (!seconds) return false;
+
+            shot.Rail->Reference = MoverAt(track, *seconds, static_cast<double>(shot.Rail->Smooth));
+            return true;
+        });
+    }
+
+    auto DirectorService::MoverPose(const Shot& shot, const DirectorInput& input) -> std::optional<CameraPose>
+    {
+        const std::string& name{ SubjectOf(shot)->Name };
+        const std::shared_ptr<const MoverLibrary> library{ m_PathStore.ShareMovers() };
+        const auto file{ library->Files.find(m_PathName) };
+        if (file != library->Files.end()) m_MoveProblem = file->second.Problem;
+        if (m_MoveProblem.empty() && !m_Mover) m_MoveProblem = std::format("the way of {} is being worked out", name);
+        if (!m_Mover) return std::nullopt;
+
+        // note: A subject that never moves has no clock.
+        const std::optional<double> seconds{ m_Mover->Clock == 0 ? std::optional<double>{ 0.0 } : input.MoverSecondAt ? input.MoverSecondAt(m_Mover->Clock) : std::nullopt };
+        if (!seconds)
+        {
+            m_MoveProblem = std::format("{} is not drawn, so its time is not known", name);
+            return std::nullopt;
+        }
+        return shot.Rail ? RailPose(shot, *m_Mover, *seconds) : ChasePose(shot, *m_Mover, *seconds);
     }
 
     auto DirectorService::FixedPose(const Shot& shot, const DirectorInput& input, double elapsed) -> std::optional<CameraPose>
     {
         m_MoveProblem.clear();
+        if (SubjectOf(shot)) return this->MoverPose(shot, input);
         if (!shot.Path) return SampleKeys(shot, elapsed);
 
         const std::shared_ptr<const PathLibrary> library{ m_PathStore.Share() };
@@ -822,7 +872,8 @@ namespace DevTools::Viewer::Director::System
         m_Elapsed = 0.0;
         m_PathName.clear();
         m_Path.reset();
-        m_IsPathStarting = shot.Path.has_value();
+        m_Mover.reset();
+        m_IsPathStarting = shot.Path || SubjectOf(shot);
         this->IsPathDue(shot, input);
 
         if (shot.Kind == ShotKind::Pov)
@@ -855,6 +906,7 @@ namespace DevTools::Viewer::Director::System
     auto DirectorService::Update(const DirectorInput& input) -> DirectorFrame
     {
         if (m_Store.ConsumeTogglePlay()) m_Store.SetPlaying(!m_Store.IsPlaying());
+        this->TakeReference(input);
 
         const int steps{ m_Store.ConsumeStep() };
         const std::optional<std::string> fromStart{ m_Store.ConsumePlayFromStart() };

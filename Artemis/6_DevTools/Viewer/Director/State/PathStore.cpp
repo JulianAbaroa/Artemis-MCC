@@ -52,4 +52,17 @@ namespace DevTools::Viewer::Director::State
         std::unique_lock<std::mutex> lock{ m_Mutex };
         m_Wake.wait_for(lock, stop, pause, [this, question]() { return m_Asked > question; });
     }
+
+    auto PathStore::PublishMovers(MoverLibrary library) -> void
+    {
+        std::shared_ptr<const MoverLibrary> shared{ std::make_shared<const MoverLibrary>(std::move(library)) };
+        std::lock_guard<std::mutex> lock{ m_Mutex };
+        m_Movers = std::move(shared);
+    }
+
+    auto PathStore::ShareMovers() const -> std::shared_ptr<const MoverLibrary>
+    {
+        std::lock_guard<std::mutex> lock{ m_Mutex };
+        return m_Movers;
+    }
 }

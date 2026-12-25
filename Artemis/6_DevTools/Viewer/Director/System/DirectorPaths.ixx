@@ -21,7 +21,7 @@ export namespace DevTools::Viewer::Director::System
     auto SampleKeys(const Director::Type::Shot& shot, double seconds) -> Director::Type::CameraPose;
 
     // Puts the pose of the request in the shot: in the place of its point, or as a new one after the last. A point that was there keeps its field of view.
-    // return: Whether the shot changed.
+    // return: Whether the shot changed. One that moves in another way has no points.
     auto PutKey(Director::Type::Shot& shot, std::optional<std::size_t> index, const Director::Type::CameraPose& pose) -> bool;
 
     auto IsFloatValid(const Director::Type::ShotFloat& sway) -> bool;

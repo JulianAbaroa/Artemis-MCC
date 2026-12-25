@@ -251,7 +251,7 @@ namespace DevTools::Viewer::Director::System
 
     auto PutKey(Shot& shot, std::optional<std::size_t> index, const CameraPose& pose) -> bool
     {
-        if (shot.Kind != ShotKind::Fixed || shot.Path) return false;
+        if (shot.Kind != ShotKind::Fixed || shot.Path || shot.Rail || shot.Chase) return false;
 
         if (index)
         {

@@ -7,6 +7,7 @@ export import :Ghosts;
 export import :Heads;
 export import :Reader;
 export import :Paths;
+export import :Movers;
 export import :PathReader;
 
 import Common.Engine.Type;
@@ -33,6 +34,8 @@ export namespace DevTools::Viewer::Director::System
     // With runs loaded a Follow shot follows a ghost and never a bot of the match (TV4 D2): the one its GhostChoice takes when it starts, the same one in a retake. It
     // is seen through its track, which the director asks the TrackStore for, with the ones of the next shots. A cue waits for it. A POV shot is skipped then, because
     // the bot of the match is hidden behind the ghosts.
+    // A Fixed shot with a rail or a chase (CAM.4) goes with an actor or an object by the time of the clip of its actor, not by the seconds of the shot, along a way
+    // that is known before it starts.
     // A shot with a sway (CAM.3) has it on top of its pose, by the seconds of the shot.
     // A Fixed shot with points (CAM.2) goes from its pose through them by the seconds of the shot, and stays at the last one.
     // A Fixed shot with a path (CAM.1) goes along the file by the seconds of the shot. It waits at its start until the reader has the file, and without a file or
@@ -58,6 +61,7 @@ export namespace DevTools::Viewer::Director::System
         using GhostStatus = DevTools::Viewer::Director::Type::GhostStatus;
         using CameraPath = DevTools::Viewer::Director::Type::CameraPath;
         using CameraPose = DevTools::Viewer::Director::Type::CameraPose;
+        using MoverTrack = DevTools::Viewer::Director::Type::MoverTrack;
         using PathStore = DevTools::Viewer::Director::State::PathStore;
         using RoundKey = DevTools::Viewer::Director::Type::RoundKey;
         using SubjectKey = DevTools::Viewer::Director::Type::SubjectKey;
@@ -188,9 +192,10 @@ export namespace DevTools::Viewer::Director::System
         // Since when the cue waits for the theater, and whether the log says it.
         std::optional<std::chrono::steady_clock::time_point> m_JumpSince{};
         bool m_IsJumpLogged{ false };
-        // Path: the file of the shot that plays, by its name, and since when the shot waits for it. The path is the same one until the shot ends, whatever happens to
-        // the file.
+        // Path, rail or chase: the file or the way of the subject of the shot that plays, by its name, and since when the shot waits for it. It is the same one until
+        // the shot ends, whatever happens to the file or the scene.
         std::shared_ptr<const CameraPath> m_Path{};
+        std::shared_ptr<const MoverTrack> m_Mover{};
         std::string m_PathName{};
         std::chrono::steady_clock::time_point m_PathSince{};
         // Whether the shot is still at its start for it, and the question to the reader it must have the answer of: the one of the last start of the playback.
@@ -317,13 +322,19 @@ export namespace DevTools::Viewer::Director::System
         // Forgets the pose of the follow camera and its springs.
         auto ResetFollow() -> void;
 
-        // Takes the file of a shot that goes along one, when the reader has it.
+        // Takes the file of a shot that goes along one, or the way of the subject of one that goes with it, when the reader has it.
         // return: Whether the shot must wait for it. It does not wait for a file that is not there or cannot be read, nor for one
         // that is chosen while it plays.
         auto IsPathDue(const Shot& shot, const DirectorInput& input) -> bool;
 
-        // return: Where a Fixed shot has the camera at its second, or nothing when its path has no file or no actor. It says why in m_MoveProblem.
+        // return: Where a Fixed shot has the camera at its second, or nothing when its path has no file or no actor, or its subject no way. It says why in m_MoveProblem.
         auto FixedPose(const Shot& shot, const DirectorInput& input, double elapsed) -> std::optional<CameraPose>;
+
+        // Answers a request of the panel: where the subject of a rail is now is its reference.
+        auto TakeReference(const DirectorInput& input) -> void;
+
+        // return: The same for a rail or a chase, by the clip of the actor of its subject.
+        auto MoverPose(const Shot& shot, const DirectorInput& input) -> std::optional<CameraPose>;
 
         // Starts the first shot that can be played, looking at the playlist position first and then going by direction. Without one it holds and tries
         // again later.

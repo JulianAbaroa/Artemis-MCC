@@ -68,7 +68,10 @@ export namespace DevTools::Viewer::Director::State
 
         // The camera that is seen as a point of a shot (CAM.2). The last one asked for is the one that counts.
         auto RequestKey(KeyRequest request) -> void;
+        // Where the subject of the rail of a shot is now as its reference (CAM.4).
+        auto RequestReference(std::uint32_t shotId) -> void;
         auto ConsumeKey() -> std::optional<KeyRequest>;
+        auto ConsumeReference() -> std::optional<std::uint32_t>;
 
         // Starts playing from the first shot of the playlist, for a match that just loaded. An empty sequence plays the active one of the file.
         auto RequestPlayFromStart(std::string sequence) -> void;
@@ -117,6 +120,7 @@ export namespace DevTools::Viewer::Director::State
         DirectorStatus m_Status{};
         std::optional<std::string> m_PlayFromStart{};
         std::optional<KeyRequest> m_Key{};
+        std::optional<std::uint32_t> m_Reference{};
         std::optional<std::uint32_t> m_Retake{};
         std::optional<std::string> m_LoadRequest{};
         std::uint64_t m_LoadRequestAfterStarts{ 0 };

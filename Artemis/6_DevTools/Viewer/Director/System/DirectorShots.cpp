@@ -2,6 +2,7 @@ module DevTools.Viewer.Director.System;
 import :Shots;
 import :Ghosts;
 import :Paths;
+import :Movers;
 
 import Common.Engine.Type;
 import Common.Math.Type;
@@ -116,7 +117,7 @@ namespace DevTools::Viewer::Director::System
 
     auto ShotTypeName(const Shot& shot) -> std::string_view
     {
-        return shot.Path ? "path" : !shot.Keys.empty() ? "points" : ShotKindName(shot.Kind);
+        return shot.Path ? "path" : !shot.Keys.empty() ? "points" : shot.Rail ? "rail" : shot.Chase ? "chase" : ShotKindName(shot.Kind);
     }
 
     auto FollowFrameName(FollowFrame frame) -> std::string_view
@@ -177,8 +178,10 @@ namespace DevTools::Viewer::Director::System
     auto IsShotValid(const Shot& shot) -> bool
     {
         if (!IsShotEndValid(shot.End) || !IsGhostChoiceValid(shot.Kind, shot.Ghost)) return false;
-        if (shot.Path && (shot.Kind != ShotKind::Fixed || !IsPathValid(*shot.Path))) return false;
-        if (!shot.Keys.empty() && (shot.Kind != ShotKind::Fixed || shot.Path || !AreKeysValid(shot.Keys))) return false;
+        const int moves{ (shot.Path ? 1 : 0) + (shot.Keys.empty() ? 0 : 1) + (shot.Rail ? 1 : 0) + (shot.Chase ? 1 : 0) };
+        if (moves > 1 || (moves == 1 && shot.Kind != ShotKind::Fixed)) return false;
+        if ((shot.Path && !IsPathValid(*shot.Path)) || (shot.Rail && !IsRailValid(*shot.Rail)) || (shot.Chase && !IsChaseValid(*shot.Chase))) return false;
+        if (!AreKeysValid(shot.Keys)) return false;
         if (shot.Float && (shot.Kind == ShotKind::Pov || !IsFloatValid(*shot.Float))) return false;
         if (shot.FovDegrees && (shot.Kind == ShotKind::Pov || !(*shot.FovDegrees >= k_MinFovDegrees && *shot.FovDegrees <= k_MaxFovDegrees))) return false;
 

@@ -372,6 +372,12 @@ namespace DevTools::Viewer::Scene::System
         }
     }
 
+    auto SceneService::MoverSecondOf(std::uint32_t prop) const -> std::optional<double>
+    {
+        const auto moment{ m_AnimatorStore.IsOnStage() ? m_PropStore.GetMoment(prop) : std::nullopt };
+        return moment && moment->Body ? std::optional<double>{ moment->Clock.Seconds } : std::nullopt;
+    }
+
     auto SceneService::RunDirector(const std::shared_ptr<const Tick>& tick) -> DirectorFrame
     {
         m_FollowSubjects = tick && tick->Players ? BuildFollowSubjects(m_Roster, *tick->Players, m_FramePoses, tick->ObjectiveDetails.get(), tick->Entities.get()) : FollowSubjectList{};
@@ -385,7 +391,7 @@ namespace DevTools::Viewer::Scene::System
         const DirectorInput input{ .Now = std::chrono::steady_clock::now(), .Theater = clock, .Runs = loaded.Load == clock.Load ? loaded.Runs : nullptr,
             .Panel = m_TheaterStore.GetControls(), .HasRoster = tick != nullptr, .Roster = m_Roster,
             .Round = tick && tick->Match ? std::optional<std::int16_t>{ tick->Match->RoundIndex } : std::nullopt, .Subjects = m_FollowSubjects,
-            .Actors = m_StageActors, .IsFovIgnored = m_CameraService.IsFovIgnored(),
+            .Actors = m_StageActors, .MoverSecondAt = [this](std::uint32_t prop) { return this->MoverSecondOf(prop); }, .IsFovIgnored = m_CameraService.IsFovIgnored(),
             .Wall = m_DirectorStore.GetWallResult() };
 
         const DirectorFrame frame{ m_DirectorService.Update(input) };

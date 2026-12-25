@@ -27,6 +27,7 @@ export namespace DevTools::Workbench::Director::System
         using CameraStore = DevTools::Viewer::Camera::State::CameraStore;
         using CameraService = DevTools::Viewer::Camera::System::CameraService;
         using PathStore = DevTools::Viewer::Director::State::PathStore;
+        using ShotSubject = DevTools::Viewer::Director::Type::ShotSubject;
         using ShotPath = DevTools::Viewer::Director::Type::ShotPath;
         using DirectorFile = DevTools::Viewer::Director::Type::DirectorFile;
         using DirectorStatus = DevTools::Viewer::Director::Type::DirectorStatus;
@@ -114,6 +115,11 @@ export namespace DevTools::Workbench::Director::System
 
         // Draws the points a Fixed shot goes through (CAM.2): their second, how the camera is there and their field of view, and the button that adds one.
         auto DrawKeys(const Shot& shot) -> void;
+
+        // Draws what a rail or a chase goes with (CAM.4): an actor and its node, or an object of the scene of the Animator.
+        auto DrawSubject(std::uint32_t id, const ShotSubject& subject) -> void;
+        auto DrawRail(const Shot& shot) -> void;
+        auto DrawChase(const Shot& shot) -> void;
 
         // Draws the sway of a shot (CAM.3): on or off, how far, how slow and which one.
         auto DrawFloat(const Shot& shot) -> void;
