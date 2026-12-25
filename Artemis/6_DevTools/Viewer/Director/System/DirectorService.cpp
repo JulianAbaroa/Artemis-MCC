@@ -3,6 +3,7 @@ import :Shots;
 import :Library;
 import :Tracks;
 import :Ghosts;
+import :SceneClock;
 
 import Common.Engine.Type;
 import Common.Math.Type;
@@ -293,7 +294,11 @@ namespace DevTools::Viewer::Director::System
         m_IsCacheDirty = false;
         m_IsWantDue = true;
         // The ids are of another file.
-        if (isLoaded) m_TakenGhosts.clear();
+        if (isLoaded)
+        {
+            m_TakenGhosts.clear();
+            m_Scene.Forget();
+        }
         m_File = m_Store.CopyFile();
 
         // note: The sequence the bench asked for replaces the active one while it plays, without touching the file of the user. One that does not exist
@@ -354,16 +359,17 @@ namespace DevTools::Viewer::Director::System
         return true;
     }
 
-    auto DirectorService::IsOnRealClock(const Shot& shot) const -> bool
+    auto DirectorService::IsOffTheater(const Shot& shot) const -> bool
     {
-        return m_ClockLoad == 0 || (shot.Kind == ShotKind::Orbit && shot.Mark.IsRealClock);
+        return m_ClockLoad == 0 || (shot.Kind == ShotKind::Orbit && shot.Mark.IsRealClock) || (shot.Id == m_ShotId && (m_Scene.IsOn() || m_Scene.IsWaiting()));
     }
 
     auto DirectorService::ElapsedOf(const Shot& shot, const DirectorInput& input) const -> double
     {
-        if (m_Cue == CuePhase::Jumping || m_Cue == CuePhase::Still) return 0.0;
+        if (m_Cue == CuePhase::Jumping || m_Cue == CuePhase::Still || m_Scene.IsWaiting()) return 0.0;
         if (m_Cue == CuePhase::Done) return m_Elapsed;
-        if (!this->IsOnRealClock(shot)) return input.Theater.Seconds - m_ShotStartSeconds;
+        if (m_Scene.IsOn()) return m_Scene.GetElapsed();
+        if (!this->IsOffTheater(shot)) return input.Theater.Seconds - m_ShotStartSeconds;
 
         return (std::max)(0.0, duration<double>(input.Now - m_ShotStart).count());
     }
@@ -373,6 +379,23 @@ namespace DevTools::Viewer::Director::System
         const bool isMarked{ m_ClockLoad != 0 && shot.Mark.StartSeconds.has_value() };
         m_Cue = CuePhase::None;
         m_Elapsed = 0.0;
+
+        // It starts when its actor is there.
+        if (m_Scene.IsWaiting()) return;
+        if (m_Scene.IsOn())
+        {
+            const std::optional<double> start{ m_Scene.FindStart(shot, m_IsRetake) };
+            if (!start)
+            {
+                m_Scene.Start(shot.Id, input.Now);
+                return;
+            }
+
+            m_CueStart = *start;
+            m_Cue = CuePhase::Still;
+            m_StillUntil = After(input.Now, k_CueStillSeconds);
+            return;
+        }
 
         // A shot that chooses its ghost starts where the run plays, which its mark counts from.
         if (m_ClockLoad != 0 && IsGhostChosen(shot))
@@ -470,12 +493,13 @@ namespace DevTools::Viewer::Director::System
         {
             m_ShotStart = input.Now;
             m_Cue = CuePhase::Running;
+            if (m_Scene.IsOn()) m_Scene.Start(shot.Id, input.Now);
         }
     }
 
     auto DirectorService::IsClockOver(const Shot& shot, const DirectorInput& input) const -> bool
     {
-        if (shot.End.Kind != ShotEndKind::Seconds || this->IsOnRealClock(shot)) return false;
+        if (shot.End.Kind != ShotEndKind::Seconds || this->IsOffTheater(shot)) return false;
 
         // note: The end of the clock is the end of the longest run, and a ghost has its own (IsRunOver).
         const bool isAtEnd{ input.Theater.Seconds >= input.Theater.Length && !m_FollowRun };
@@ -519,7 +543,7 @@ namespace DevTools::Viewer::Director::System
 
     auto DirectorService::MakeHold(const Shot& shot, const DirectorInput& input) const -> std::optional<TheaterHold>
     {
-        if (m_ClockLoad == 0) return std::nullopt;
+        if (m_ClockLoad == 0 || m_Scene.IsOn() || m_Scene.IsWaiting()) return std::nullopt;
 
         const std::optional<double> over{ this->RunOverSeconds(shot, input) };
         if (m_Cue == CuePhase::None)
@@ -538,12 +562,12 @@ namespace DevTools::Viewer::Director::System
         else
         {
             // note: Paused, a shot in the clock of the theater would never end. One in the real clock turns around the frozen ghosts.
-            hold.IsUnpaused = m_IsRetake && !this->IsOnRealClock(shot);
+            hold.IsUnpaused = m_IsRetake && !this->IsOffTheater(shot);
         }
 
         // note: The player is some frames ahead of what is seen, so it is told where to stop and does not go past the last frame of the retake.
         const bool isStarted{ m_Cue == CuePhase::Still || m_Cue == CuePhase::Running };
-        if (m_IsRetake && isStarted && shot.End.Kind == ShotEndKind::Seconds && !this->IsOnRealClock(shot))
+        if (m_IsRetake && isStarted && shot.End.Kind == ShotEndKind::Seconds && !this->IsOffTheater(shot))
         {
             hold.StopSeconds = m_ShotStartSeconds + static_cast<double>(shot.End.Value);
         }
@@ -554,6 +578,7 @@ namespace DevTools::Viewer::Director::System
 
     auto DirectorService::ClearCue() -> void
     {
+        m_Scene.Reset();
         m_Cue = CuePhase::None;
         if (!m_IsRetake) return;
 
@@ -654,7 +679,7 @@ namespace DevTools::Viewer::Director::System
             // The clock the next shots will find, as far as the ends of the ones before say it.
             const auto endOf{ [this, &input](const Shot& shot, double start)
             {
-                const double end{ shot.End.Kind == ShotEndKind::Seconds && !this->IsOnRealClock(shot) ? start + static_cast<double>(shot.End.Value) : start };
+                const double end{ shot.End.Kind == ShotEndKind::Seconds && !this->IsOffTheater(shot) ? start + static_cast<double>(shot.End.Value) : start };
                 return input.Panel.IsLoop && input.Theater.Length > 0.0 ? std::fmod(end, input.Theater.Length) : end;
             } };
             double clock{ input.Theater.Seconds };
@@ -884,6 +909,7 @@ namespace DevTools::Viewer::Director::System
         // note: A retake waits for its shot and never takes another one instead.
         if (m_IsRetake && m_RetakeId != 0 && position != first) position.reset();
         m_Cue = CuePhase::None;
+        m_Scene.Reset();
 
         m_PovHandle = k_NoHandle;
         m_FollowKey = SubjectKey{};
@@ -918,6 +944,7 @@ namespace DevTools::Viewer::Director::System
         m_HeldActor.reset();
         m_IsPathStarting = shot.Path || SubjectOf(shot);
         this->IsPathDue(shot, input);
+        m_Scene.Ask(shot, input);
 
         if (shot.Kind == ShotKind::Pov)
         {
@@ -998,7 +1025,7 @@ namespace DevTools::Viewer::Director::System
             m_RetakeId = *retake != 0 ? *retake : isSameFile ? m_ShotId : 0;
 
             // The shot that plays, or a retake that ended, is repeated from its own start and not from where the clock got to.
-            const bool isRepeated{ m_IsRunning && !m_IsHolding && isSameFile && m_RetakeId == m_ShotId && m_ClockLoad != 0 && m_ClockLoad == input.Theater.Load };
+            const bool isRepeated{ m_IsRunning && !m_IsHolding && isSameFile && m_RetakeId == m_ShotId && m_ClockLoad != 0 && m_ClockLoad == input.Theater.Load && !m_Scene.IsOn() };
             m_RetakeStart = isRepeated ? std::optional<double>{ this->StartOfShot() } : std::nullopt;
             m_IsCacheDirty = true;
         }
@@ -1079,10 +1106,31 @@ namespace DevTools::Viewer::Director::System
                 isChosen = IsGhostChosen(shot) && m_FollowRun;
             }
 
-            // Runs that are loaded, replaced or unloaded under a shot with a cue start it again. A retake that ended stays as it is.
-            const bool isCueDue{ isClockChanged && m_Cue != CuePhase::Done && (m_IsRetake || (m_ClockLoad != 0 && shot.Mark.StartSeconds)) };
-            if (isCueDue || isChosen) this->StartCue(shot, input);
-            else if (isClockChanged && m_ClockLoad == 0 && m_Cue != CuePhase::Done) m_Cue = CuePhase::None;
+            // The actor whose clip is the clock came, went or plays another clip: the shot starts again by the clock it has now. A retake that ended stays as it is.
+            const bool isSceneChanged{ m_Cue != CuePhase::Done && m_Scene.Ask(shot, input) };
+            if (isSceneChanged)
+            {
+                m_ShotStart = input.Now;
+                m_ShotStartSeconds = input.Theater.Seconds;
+                m_LoopedSeconds = 0.0;
+            }
+
+            // The reader looked for the way before the actor was there, so it is asked again.
+            if (isSceneChanged && m_Scene.IsOn() && SubjectOf(shot))
+            {
+                m_PathQuestion = m_PathStore.Ask();
+                m_PathSince = input.Now;
+                m_IsPathStarting = true;
+                m_Mover.reset();
+            }
+
+            // Runs that are loaded, replaced or unloaded under a shot with a cue start it again, but for one that goes by an actor.
+            const bool isByScene{ m_Scene.IsOn() || m_Scene.IsWaiting() };
+            const bool isCueDue{ !isByScene && isClockChanged && m_Cue != CuePhase::Done && (m_IsRetake || (m_ClockLoad != 0 && shot.Mark.StartSeconds)) };
+            if (isSceneChanged || isCueDue || isChosen) this->StartCue(shot, input);
+            else if (!isByScene && isClockChanged && m_ClockLoad == 0 && m_Cue != CuePhase::Done) m_Cue = CuePhase::None;
+
+            if (m_Scene.IsWaiting()) return this->Publish(input);
 
             // The file of a path is on its way: the shot is at its start until it comes.
             // note: Without a cue it starts in the frame it comes in. With one the clock of the theater is held at the start, and the still second is the one after it.
@@ -1093,6 +1141,7 @@ namespace DevTools::Viewer::Director::System
                 m_ShotStart = input.Now;
                 m_ShotStartSeconds = input.Theater.Seconds;
                 m_LoopedSeconds = 0.0;
+                if (m_Scene.IsOn()) m_Scene.Start(shot.Id, input.Now);
             }
             if (wasStarting && m_Cue == CuePhase::Still) m_StillUntil = After(input.Now, k_CueStillSeconds);
             if (isPathDue) return this->Publish(input);
@@ -1114,6 +1163,7 @@ namespace DevTools::Viewer::Director::System
                 if (std::exchange(m_IsLoopDue, false)) m_GhostStep.reset();
             }
 
+            if (m_Scene.IsOn()) m_Scene.Step(input.Now);
             double elapsed{ this->ElapsedOf(shot, input) };
             if (elapsed < 0.0 && m_Cue == CuePhase::Running)
             {
@@ -1151,6 +1201,13 @@ namespace DevTools::Viewer::Director::System
                 // The last frame of a retake is its end, whatever the frame that saw it.
                 m_Elapsed = shot.End.Kind == ShotEndKind::Seconds ? (std::min)(elapsed, static_cast<double>(shot.End.Value)) : elapsed;
                 m_Cue = CuePhase::Done;
+
+                // The actor stays with the camera, at the very second of the end.
+                if (m_Scene.IsOn())
+                {
+                    const double held{ m_Scene.HoldAt(m_Elapsed) };
+                    if (m_Mover && m_Mover->Clock == m_Scene.GetActor()) m_HeldSecond = held;
+                }
             }
             else if (isOver)
             {
@@ -1160,10 +1217,15 @@ namespace DevTools::Viewer::Director::System
                 const double end{ over.value_or(m_ShotStartSeconds + static_cast<double>(shot.End.Value)) };
                 const bool isEndKnown{ over || (next && shot.End.Kind == ShotEndKind::Seconds) };
                 const double late{ input.Theater.Seconds - end };
-                const bool isCarried{ !this->IsOnRealClock(shot) && isEndKnown && late >= -1e-6 && late <= k_MaxCarrySeconds };
+                const bool isCarried{ !this->IsOffTheater(shot) && isEndKnown && late >= -1e-6 && late <= k_MaxCarrySeconds };
+
+                // note: The same between two shots that go by the same actor, in seconds of its clip.
+                const std::uint32_t actor{ m_Scene.IsOn() && isEndKnown ? m_Scene.GetActor() : 0 };
+                const double lateInClip{ elapsed - static_cast<double>(shot.End.Value) };
 
                 this->Begin(next.value_or((*position + 1) % count), 1, input);
                 if (isCarried && !m_IsHolding) m_ShotStartSeconds = end;
+                if (actor != 0 && lateInClip <= k_MaxCarrySeconds && m_Scene.IsOn() && m_Scene.GetActor() == actor && m_Cue == CuePhase::None) m_Scene.Start(m_ShotId, input.Now, lateInClip);
             }
         }
 
@@ -1210,8 +1272,13 @@ namespace DevTools::Viewer::Director::System
             return waiting;
         }
 
+        // note: Every frame of the still second, also while the file of the path is waited for, so nothing is left held if the playback stops there.
+        if (m_Scene.IsOn() && m_Cue == CuePhase::Still) m_Scene.PutAt(m_CueStart);
+
         const std::optional<TheaterHold> hold{ this->MakeHold(*shot, input) };
         status.Cue = m_Cue;
+        status.MoveProblem = m_Scene.GetProblem();
+        if (m_Scene.IsOn() && shot->Scene) status.SceneActor = shot->Scene->Actor;
 
         if (shot->Kind == ShotKind::Follow)
         {
@@ -1243,7 +1310,7 @@ namespace DevTools::Viewer::Director::System
         if (shot->Kind == ShotKind::Fixed)
         {
             const std::optional<CameraPose> pose{ this->FixedPose(*shot, input, elapsed) };
-            status.MoveProblem = m_MoveProblem;
+            if (!m_MoveProblem.empty()) status.MoveProblem += (status.MoveProblem.empty() ? "" : "\n") + m_MoveProblem;
 
             // note: Nothing is made up in its place: the camera stays where it was, and the time of the shot goes on.
             if (!pose)
@@ -1300,7 +1367,7 @@ namespace DevTools::Viewer::Director::System
             .FovDegrees = frame.FovDegrees, .PovPlayer = frame.PovPlayer };
 
         status.IsHolding = false;
-        status.IsTheaterClock = !this->IsOnRealClock(*shot);
+        status.IsTheaterClock = !this->IsOffTheater(*shot);
         status.RoundChanges = m_RoundChanges;
         status.ShotId = shot->Id;
         status.Kind = shot->Kind;

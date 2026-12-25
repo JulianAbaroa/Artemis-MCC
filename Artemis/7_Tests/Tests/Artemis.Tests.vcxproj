@@ -120,6 +120,7 @@
     <ClCompile Include="Viewer\DirectorTests.cpp" />
     <ClCompile Include="Viewer\DirectorPathTests.cpp" />
     <ClCompile Include="Viewer\DirectorMoverTests.cpp" />
+    <ClCompile Include="Viewer\DirectorSceneTests.cpp" />
     <ClCompile Include="Viewer\SubjectTrackTests.cpp" />
     <ClCompile Include="Viewer\TrackReaderTests.cpp" />
     <ClCompile Include="Viewer\GhostFollowTests.cpp" />
@@ -146,6 +147,8 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorPaths.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorMovers.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorMovers.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\SceneClock.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\SceneClock.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\PathService.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\PathService.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\TrackService.cpp" />

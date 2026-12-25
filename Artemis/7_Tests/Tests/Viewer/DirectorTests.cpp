@@ -297,7 +297,8 @@ namespace
         TrackStore Tracks{};
         PathStore Paths{};
         DevTools::Viewer::Animator::State::ClockStore Clocks{};
-        DirectorService Service{ Store, Tracks, Paths, Clocks, Logger };
+        DevTools::Viewer::Animator::State::ActorModelStore Models{};
+        DirectorService Service{ Store, Tracks, Paths, Clocks, Models, Logger };
     };
 
     // A theater of the tests as the player is: it takes the hold of the last frame, goes over the switches of the user, and shows its seconds in the next.

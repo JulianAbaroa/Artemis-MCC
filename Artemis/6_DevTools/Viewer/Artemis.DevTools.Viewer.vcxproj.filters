@@ -337,6 +337,12 @@
     <ClCompile Include="Director\System\DirectorMovers.cpp">
       <Filter>Director\System</Filter>
     </ClCompile>
+    <ClCompile Include="Director\System\SceneClock.ixx">
+      <Filter>Director\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Director\System\SceneClock.cpp">
+      <Filter>Director\System</Filter>
+    </ClCompile>
     <ClCompile Include="Director\System\PathService.ixx">
       <Filter>Director\System</Filter>
     </ClCompile>

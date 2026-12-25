@@ -363,6 +363,9 @@
     <ClCompile Include="Viewer\DirectorMoverTests.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="Viewer\DirectorSceneTests.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="Viewer\SubjectTrackTests.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
@@ -439,6 +442,12 @@
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorMovers.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\SceneClock.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\SceneClock.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\PathService.ixx">

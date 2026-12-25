@@ -53,6 +53,12 @@ export namespace DevTools::Viewer::Director::Type
     inline constexpr double k_PathWaitSeconds{ 5.0 };
     inline constexpr std::chrono::milliseconds k_PathReadPause{ 500 };
 
+    // The latest second of a clip a shot may start at.
+    inline constexpr double k_MaxSceneSeconds{ 3600.0 };
+
+    // Real seconds the actor that gives the time of a shot may stand still before the panel says it.
+    inline constexpr double k_SceneStillSeconds{ 1.0 };
+
     // How far a shot may sway and how fast, and what it gets when it is turned on.
     inline constexpr float k_MaxFloatDistance{ 0.2f };
     inline constexpr float k_MaxFloatDegrees{ 5.0f };
@@ -118,6 +124,22 @@ export namespace DevTools::Viewer::Director::Type
         // How long the slowest sway takes to go and come back.
         float Seconds{ k_DefaultFloatSeconds };
         std::uint32_t Seed{ 1 };
+    };
+
+    // The time of a shot is the one of the clip of an actor of the scene of the Animator (CAM.5), by its name.
+    struct ShotScene
+    {
+        std::string Actor{};
+        // The second of its clip the shot starts at: the actor is put there each time. None: it goes on from where the actor is.
+        std::optional<double> StartSeconds{};
+    };
+
+    // Where a shot that goes by an actor started, in seconds of the clip it played, for a retake of a shot that says no second.
+    struct SceneStart
+    {
+        std::uint32_t Actor{ 0 };
+        std::string Clip{};
+        double Seconds{ 0.0 };
     };
 
     // What a camera goes with (CAM.4): an actor of the scene of the Animator by a node of its model, or an object of the scene.

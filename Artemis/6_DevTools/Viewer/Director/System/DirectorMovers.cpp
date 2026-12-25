@@ -1,4 +1,5 @@
 module DevTools.Viewer.Director.System;
+import :Library;
 import :Movers;
 
 import Common.Math.Type;
@@ -33,6 +34,7 @@ namespace
     using DevTools::Viewer::Director::Type::Shot;
     using DevTools::Viewer::Director::Type::ShotChase;
     using DevTools::Viewer::Director::Type::ShotRail;
+    using DevTools::Viewer::Director::Type::ShotScene;
     using DevTools::Viewer::Director::Type::ShotSubject;
 
     using Common::Math::System::Add;
@@ -48,6 +50,7 @@ namespace
     using DevTools::Viewer::Director::Type::k_MaxChaseDistance;
     using DevTools::Viewer::Director::Type::k_MaxChaseLag;
     using DevTools::Viewer::Director::Type::k_MaxMoverSeconds;
+    using DevTools::Viewer::Director::Type::k_MaxSceneSeconds;
     using DevTools::Viewer::Director::Type::k_MaxPathDistance;
     using DevTools::Viewer::Director::Type::k_MaxRailDistance;
     using DevTools::Viewer::Director::Type::k_MaxRailSmooth;
@@ -301,6 +304,11 @@ namespace DevTools::Viewer::Director::System
     auto IsChaseValid(const ShotChase& chase) -> bool
     {
         return !chase.Subject.Name.empty() && IsWithin(chase.Distance, k_MinChaseDistance, k_MaxChaseDistance) && IsWithin(chase.Lag, 0.0f, k_MaxChaseLag);
+    }
+
+    auto IsSceneValid(const ShotScene& scene) -> bool
+    {
+        return !SanitizeName(scene.Actor).empty() && (!scene.StartSeconds || (*scene.StartSeconds >= 0.0 && *scene.StartSeconds <= k_MaxSceneSeconds));
     }
 
     auto SubjectOf(const Shot& shot) -> const ShotSubject*

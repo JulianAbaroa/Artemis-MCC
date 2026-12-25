@@ -12,6 +12,9 @@ export namespace DevTools::Viewer::Director::System
     auto IsRailValid(const Director::Type::ShotRail& rail) -> bool;
     auto IsChaseValid(const Director::Type::ShotChase& chase) -> bool;
 
+    // return: Whether the shot may go by that actor from that second.
+    auto IsSceneValid(const Director::Type::ShotScene& scene) -> bool;
+
     // return: What the shot goes with, null for one that goes with nothing.
     auto SubjectOf(const Director::Type::Shot& shot) -> const Director::Type::ShotSubject*;
 

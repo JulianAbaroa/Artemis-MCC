@@ -91,7 +91,7 @@ export namespace DevTools::Workbench
                 engine.m_MatchSetupService, engine.m_EntryInjectionStore, viewer.m_DirectorStore, viewer.m_TheaterStore, m_TheaterUIStore, exportLayer.m_TickStore,
                 engine.m_PuppetRequestStore, engine.m_DrawCaptureStore, engine.m_LifecycleStore, engine.m_MapVariantService, engine.m_BridgeService, m_BenchUIStore),
             m_DirectorUIService(viewer.m_OptionsStore, viewer.m_CameraStore, viewer.m_DirectorStore, viewer.m_TheaterStore, viewer.m_TrackStore,
-                viewer.m_PathStore, viewer.m_AnimatorStore),
+                viewer.m_PathStore, viewer.m_AnimatorStore, viewer.m_ClockStore),
             m_AnimatorUIService(engine.m_GhostLookStore, exportLayer.m_TickStore, viewer.m_AnimatorStore, engine.m_ActorFrameStore, viewer.m_ClipStore, viewer.m_PoseEditStore, viewer.m_PropStore,
                 viewer.m_ClockStore, viewer.m_CorrectionStore, viewer.m_ActorModelStore, engine.m_GameCameraService),
             m_SimulationUIService(service.m_Log, service.m_TelemetryStore, engine.m_LifecycleStore, engine.m_MatchConfigStore,

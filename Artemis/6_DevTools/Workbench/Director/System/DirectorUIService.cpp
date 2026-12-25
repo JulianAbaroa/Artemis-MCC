@@ -50,6 +50,7 @@ namespace
     using DevTools::Viewer::Director::Type::ShotMark;
     using DevTools::Viewer::Director::Type::ShotPath;
     using DevTools::Viewer::Director::Type::ShotRail;
+    using DevTools::Viewer::Director::Type::ShotScene;
     using DevTools::Viewer::Director::Type::ShotSubject;
     using DevTools::Viewer::Director::Type::SubjectKey;
     using DevTools::Viewer::Director::Type::SubjectTrack;
@@ -117,6 +118,7 @@ namespace
     using DevTools::Viewer::Director::Type::k_MaxKeySeconds;
     using DevTools::Viewer::Director::Type::k_MaxRailDistance;
     using DevTools::Viewer::Director::Type::k_MaxRailSmooth;
+    using DevTools::Viewer::Director::Type::k_MaxSceneSeconds;
     using DevTools::Viewer::Director::Type::k_MaxShotKeys;
     using DevTools::Viewer::Director::Type::k_MinChaseDistance;
     using DevTools::Viewer::Director::Type::k_MinFloatSeconds;
@@ -194,9 +196,9 @@ namespace
 namespace DevTools::Workbench::Director::System
 {
     DirectorUIService::DirectorUIService(OptionsStore& optionsStore, CameraStore& cameraStore, DirectorStore& directorStore, const TheaterStore& theaterStore,
-        const TrackStore& trackStore, const PathStore& pathStore, const AnimatorStore& animatorStore) :
+        const TrackStore& trackStore, const PathStore& pathStore, const AnimatorStore& animatorStore, const ClockStore& clockStore) :
         m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_DirectorStore(directorStore), m_TheaterStore(theaterStore), m_TrackStore(trackStore),
-        m_PathStore(pathStore), m_AnimatorStore(animatorStore)
+        m_PathStore(pathStore), m_AnimatorStore(animatorStore), m_ClockStore(clockStore)
     {
     }
 
@@ -263,6 +265,7 @@ namespace DevTools::Workbench::Director::System
         }
 
         if (status.IsTheaterClock) ImGui::TextDisabled("clock: the theater");
+        if (!status.SceneActor.empty()) ImGui::TextDisabled("clock: the clip of %s", status.SceneActor.c_str());
         if (status.Ghost)
         {
             const bool isSeen{ status.Ghost->Phase == GhostPhase::Playing && !status.Ghost->IsFlagUnknown };
@@ -654,7 +657,7 @@ namespace DevTools::Workbench::Director::System
         const std::string fov{ shot.FovDegrees ? std::format(", field of view {:.1f}", *shot.FovDegrees) : std::string{} };
         const std::string label{ std::format("Camera: {}{}###move", shot.Path ? std::format("path {}", shot.Path->File)
             : !shot.Keys.empty() ? std::format("{} point(s)", shot.Keys.size())
-            : SubjectOf(shot) ? std::format("{} with {}", ShotTypeName(shot), SubjectOf(shot)->Name) : std::string{ "as its type" }, fov) };
+            : SubjectOf(shot) ? std::format("{} with {}", ShotTypeName(shot), SubjectOf(shot)->Name) : std::string{ "as its type" }, shot.Scene ? std::format("{}, time of {}", fov, shot.Scene->Actor) : fov) };
         if (!ImGui::TreeNode(label.c_str())) return;
 
         if (shot.Kind == ShotKind::Fixed)
@@ -722,6 +725,7 @@ namespace DevTools::Workbench::Director::System
         }
 
         this->DrawFloat(shot);
+        this->DrawScene(shot);
         ImGui::TreePop();
     }
 
@@ -887,6 +891,65 @@ namespace DevTools::Workbench::Director::System
         ImGui::SameLine();
         if (ImGui::SmallButton("Another")) change([](ShotFloat& edited) { ++edited.Seed; });
         StatusGuiService::ShowTooltip("Another sway with the same numbers.");
+    }
+
+    auto DirectorUIService::DrawScene(const Shot& shot) -> void
+    {
+        if (shot.Kind != ShotKind::Fixed && shot.Kind != ShotKind::Orbit) return;
+
+        const std::uint32_t id{ shot.Id };
+        const auto scene{ m_AnimatorStore.CopyScene() };
+
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
+        if (ImGui::BeginCombo("time##scene", shot.Scene ? shot.Scene->Actor.c_str() : "its own"))
+        {
+            if (ImGui::Selectable("its own", !shot.Scene)) EditShot(m_DirectorStore, id, [](Shot& edited) { edited.Scene.reset(); });
+            for (const auto& actor : scene.Actors)
+            {
+                const std::string name{ SanitizeName(actor.Name) };
+                if (name.empty()) continue;
+
+                ImGui::PushID(static_cast<int>(actor.Id));
+                if (ImGui::Selectable(std::format("the clip of {}", name).c_str(), shot.Scene && name == shot.Scene->Actor))
+                {
+                    EditShot(m_DirectorStore, id, [&name](Shot& edited) { edited.Scene = ShotScene{ .Actor = name, .StartSeconds = edited.Scene ? edited.Scene->StartSeconds : std::optional<double>{ 0.0 } }; });
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        StatusGuiService::ShowTooltip("Its own: real time, or the clock of the theater while it has runs loaded.\nThe clip of an actor: the camera, the actor and its objects go by one time, so every take is the same. The seconds of the shot are the ones of the clip, so its speed and its pause count, and the start in the theater is not used.");
+        if (!shot.Scene) return;
+
+        const auto change{ [this, id](std::optional<double> start)
+        {
+            EditShot(m_DirectorStore, id, [start](Shot& edited) {
+                if (edited.Scene) edited.Scene->StartSeconds = start;
+            });
+        } };
+        const auto actor{ std::ranges::find_if(scene.Actors, [&shot](const auto& other) { return SanitizeName(other.Name) == shot.Scene->Actor; }) };
+        const auto clock{ actor != scene.Actors.end() ? m_ClockStore.GetClock(actor->Id) : std::nullopt };
+        const std::optional<double> now{ clock ? std::optional<double>{ std::clamp(clock->Seconds, 0.0, k_MaxSceneSeconds) } : std::nullopt };
+
+        bool isPut{ shot.Scene->StartSeconds.has_value() };
+        ImGui::SameLine();
+        if (ImGui::Checkbox("from##scene", &isPut)) change(isPut ? std::optional<double>{ now.value_or(0.0) } : std::nullopt);
+        StatusGuiService::ShowTooltip("On: the actor is put at this second of its clip, still for one second, and the shot runs from there.\nOff: the shot goes on from where the actor is, without a stop, as the next shots of a dance do. Its retake goes back to where it started the last time.");
+        if (isPut && shot.Scene->StartSeconds)
+        {
+            float start{ static_cast<float>(*shot.Scene->StartSeconds) };
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+            if (ImGui::DragFloat("##sceneStart", &start, 0.05f, 0.0f, static_cast<float>(k_MaxSceneSeconds), "%.2f s", ImGuiSliderFlags_AlwaysClamp)) change(static_cast<double>(start));
+        }
+
+        ImGui::BeginDisabled(!now);
+        if (ImGui::SmallButton("Set start here##scene")) change(now);
+        ImGui::EndDisabled();
+        StatusGuiService::ShowTooltip("The shot starts at the second the actor is at now. Stop it in the Animator tab to choose it with care.");
+        ImGui::SameLine();
+        if (now) ImGui::TextDisabled("%s is at %.2f s", shot.Scene->Actor.c_str(), *now);
+        else ImGui::TextDisabled(actor != scene.Actors.end() ? "%s was not drawn yet" : "%s is not in the scene", shot.Scene->Actor.c_str());
     }
 
     auto DirectorUIService::DrawKeys(const Shot& shot) -> void

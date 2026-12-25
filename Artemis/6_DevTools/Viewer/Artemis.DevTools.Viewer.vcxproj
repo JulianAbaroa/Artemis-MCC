@@ -140,6 +140,8 @@
     <ClCompile Include="Director\System\DirectorPaths.cpp" />
     <ClCompile Include="Director\System\DirectorMovers.ixx" />
     <ClCompile Include="Director\System\DirectorMovers.cpp" />
+    <ClCompile Include="Director\System\SceneClock.ixx" />
+    <ClCompile Include="Director\System\SceneClock.cpp" />
     <ClCompile Include="Director\System\PathService.ixx" />
     <ClCompile Include="Director\System\PathService.cpp" />
     <ClCompile Include="Director\Type\DevTools.Viewer.Director.Type.ixx" />

@@ -118,7 +118,7 @@ export namespace DevTools::Viewer
             PreferencesService& preferences, const Blam::Map::Reader::State::TagIndexStore& tagIndexStore,
             const Blam::MapModel::Definitions::State::DefinitionsStore& definitionsStore, const Blam::MapModel::World::System::Raycaster& raycaster,
             const Blam::Runtime::Object::State::ObjectTableStore& objectStore) :
-            m_DirectorService(m_DirectorStore, m_TrackStore, m_PathStore, m_ClockStore, service.m_Log),
+            m_DirectorService(m_DirectorStore, m_TrackStore, m_PathStore, m_ClockStore, m_ActorModelStore, service.m_Log),
             m_TheaterService(service.m_Log, service.m_SettingsStore, service.m_TelemetryStore, m_TheaterStore, m_TheaterWindowStore, engine.m_GhostFrameStore),
             m_HeadNodeService(tagIndexStore, definitionsStore, m_TrackStore),
             m_TrackService(service.m_Log, m_TheaterStore, m_TrackStore),

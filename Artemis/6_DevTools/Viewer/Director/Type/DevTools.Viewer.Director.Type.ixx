@@ -356,6 +356,9 @@ export namespace DevTools::Viewer::Director::Type
 
         // Every kind but Pov: the sway on top of it, none for a camera that is still.
         std::optional<ShotFloat> Float{};
+
+        // Fixed and Orbit: the clip of an actor gives the time of the shot, instead of the real clock or the one of the theater.
+        std::optional<ShotScene> Scene{};
     };
 
     // The shots of one map, in library order.
@@ -808,6 +811,9 @@ export namespace DevTools::Viewer::Director::Type
 
         // The seconds are the ones of the theater, and the rounds of the match do not end a shot.
         bool IsTheaterClock{ false };
+
+        // The actor whose clip gives the seconds, empty for a shot that does not go by one.
+        std::string SceneActor{};
 
         // A retake plays the one shot, and where it or a shot with a mark is.
         bool IsRetake{ false };

@@ -112,7 +112,8 @@ namespace
         TrackStore Tracks{};
         PathStore Paths{};
         DevTools::Viewer::Animator::State::ClockStore Clocks{};
-        DirectorService Service{ Store, Tracks, Paths, Clocks, Logger };
+        DevTools::Viewer::Animator::State::ActorModelStore Models{};
+        DirectorService Service{ Store, Tracks, Paths, Clocks, Models, Logger };
         std::vector<StageActor> Actors{};
         bool IsFovIgnored{ false };
         TheaterShownClock Clock{};

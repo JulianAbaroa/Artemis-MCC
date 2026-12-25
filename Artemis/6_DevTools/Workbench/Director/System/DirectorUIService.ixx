@@ -23,6 +23,7 @@ export namespace DevTools::Workbench::Director::System
     private:
         using OptionsStore = DevTools::Viewer::Options::State::OptionsStore;
         using AnimatorStore = DevTools::Viewer::Animator::State::AnimatorStore;
+        using ClockStore = DevTools::Viewer::Animator::State::ClockStore;
         using CameraStore = DevTools::Viewer::Camera::State::CameraStore;
         using PathStore = DevTools::Viewer::Director::State::PathStore;
         using ShotSubject = DevTools::Viewer::Director::Type::ShotSubject;
@@ -37,7 +38,7 @@ export namespace DevTools::Workbench::Director::System
 
     public:
         DirectorUIService(OptionsStore& optionsStore, CameraStore& cameraStore, DirectorStore& directorStore, const TheaterStore& theaterStore,
-            const TrackStore& trackStore, const PathStore& pathStore, const AnimatorStore& animatorStore);
+            const TrackStore& trackStore, const PathStore& pathStore, const AnimatorStore& animatorStore, const ClockStore& clockStore);
         ~DirectorUIService() = default;
 
         DirectorUIService(const DirectorUIService&) = delete;
@@ -54,6 +55,7 @@ export namespace DevTools::Workbench::Director::System
         const TrackStore& m_TrackStore;
         const PathStore& m_PathStore;
         const AnimatorStore& m_AnimatorStore;
+        const ClockStore& m_ClockStore;
 
         // The name typed for the next New or Rename of a sequence.
         std::array<char, k_SequenceNameSize> m_SequenceName{};
@@ -117,6 +119,9 @@ export namespace DevTools::Workbench::Director::System
         auto DrawSubject(std::uint32_t id, const ShotSubject& subject) -> void;
         auto DrawRail(const Shot& shot) -> void;
         auto DrawChase(const Shot& shot) -> void;
+
+        // Draws whose clip gives the time of a Fixed shot or an Orbit, and the second it starts at.
+        auto DrawScene(const Shot& shot) -> void;
 
         // Draws the sway of a shot (CAM.3): on or off, how far, how slow and which one.
         auto DrawFloat(const Shot& shot) -> void;

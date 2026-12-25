@@ -182,6 +182,7 @@ namespace DevTools::Viewer::Director::System
         if (moves > 1 || (moves == 1 && shot.Kind != ShotKind::Fixed)) return false;
         if ((shot.Path && !IsPathValid(*shot.Path)) || (shot.Rail && !IsRailValid(*shot.Rail)) || (shot.Chase && !IsChaseValid(*shot.Chase))) return false;
         if (!AreKeysValid(shot.Keys)) return false;
+        if (shot.Scene && ((shot.Kind != ShotKind::Fixed && shot.Kind != ShotKind::Orbit) || !IsSceneValid(*shot.Scene))) return false;
         if (shot.Float && (shot.Kind == ShotKind::Pov || !IsFloatValid(*shot.Float))) return false;
         if (shot.FovDegrees && (shot.Kind == ShotKind::Pov || !(*shot.FovDegrees >= k_MinFovDegrees && *shot.FovDegrees <= k_MaxFovDegrees))) return false;
 

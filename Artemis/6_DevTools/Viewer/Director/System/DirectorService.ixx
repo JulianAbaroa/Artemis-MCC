@@ -9,6 +9,7 @@ export import :Reader;
 export import :Paths;
 export import :Movers;
 export import :PathReader;
+export import :SceneClock;
 
 import Common.Engine.Type;
 import Common.Math.Type;
@@ -37,6 +38,9 @@ export namespace DevTools::Viewer::Director::System
     // the bot of the match is hidden behind the ghosts.
     // A Fixed shot with a rail or a chase (CAM.4) goes with an actor or an object by the time of the clip of its actor, not by the seconds of the shot, along a way
     // that is known before it starts.
+    // A Fixed shot or an Orbit that goes by an actor (ShotScene, CAM.5) has the clip of the actor as its clock, whatever the theater has loaded. With a second to start
+    // at it has the cue of a shot with a mark: the actor put there, k_CueStillSeconds still, and it runs. Without one it goes on from where the actor is, and a retake
+    // goes back to where that was. When the actor comes, goes or changes its clip the shot starts again, by the clock it has then.
     // A shot with a sway (CAM.3) has it on top of its pose, by the seconds of the shot.
     // A Fixed shot with points (CAM.2) goes from its pose through them by the seconds of the shot, and stays at the last one.
     // A Fixed shot with a path (CAM.1) goes along the file by the seconds of the shot. It waits at its start until the reader has the file, and without a file or
@@ -64,6 +68,7 @@ export namespace DevTools::Viewer::Director::System
         using CameraPose = DevTools::Viewer::Director::Type::CameraPose;
         using MoverTrack = DevTools::Viewer::Director::Type::MoverTrack;
         using PathStore = DevTools::Viewer::Director::State::PathStore;
+        using ActorModelStore = DevTools::Viewer::Animator::State::ActorModelStore;
         using ClockStore = DevTools::Viewer::Animator::State::ClockStore;
         using RoundKey = DevTools::Viewer::Director::Type::RoundKey;
         using SubjectKey = DevTools::Viewer::Director::Type::SubjectKey;
@@ -77,8 +82,8 @@ export namespace DevTools::Viewer::Director::System
         using TrackStore = DevTools::Viewer::Director::State::TrackStore;
 
     public:
-        DirectorService(DirectorStore& store, TrackStore& trackStore, PathStore& pathStore, ClockStore& clockStore, Log& log) :
-            m_Store(store), m_TrackStore(trackStore), m_PathStore(pathStore), m_ClockStore(clockStore), m_Log(log) {}
+        DirectorService(DirectorStore& store, TrackStore& trackStore, PathStore& pathStore, ClockStore& clockStore, const ActorModelStore& modelStore, Log& log) :
+            m_Store(store), m_TrackStore(trackStore), m_PathStore(pathStore), m_ClockStore(clockStore), m_Log(log), m_Scene(clockStore, modelStore) {}
         ~DirectorService() = default;
 
         DirectorService(const DirectorService&) = delete;
@@ -120,6 +125,9 @@ export namespace DevTools::Viewer::Director::System
         PathStore& m_PathStore;
         ClockStore& m_ClockStore;
         Log& m_Log;
+
+        // The time of a shot that goes by an actor.
+        SceneClock m_Scene;
 
         // Persistence.
         std::string m_LoadedKey{};
@@ -265,8 +273,8 @@ export namespace DevTools::Viewer::Director::System
         // return: Whether the clock is another one.
         auto TakeClock(const DirectorInput& input) -> bool;
 
-        // return: Whether the shot goes by real seconds: there are no runs, or it is an Orbit that asks for it.
-        auto IsOnRealClock(const Shot& shot) const -> bool;
+        // return: Whether the shot does not go by the clock of the theater: there are no runs, it is an Orbit that asks for real seconds, or it goes by an actor.
+        auto IsOffTheater(const Shot& shot) const -> bool;
 
         // return: The seconds since the shot started, in its clock. 0 until its cue lets it run, the last ones in a retake that ended, and negative when the clock
         // of the theater went back before its start.

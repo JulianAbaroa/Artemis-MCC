@@ -176,7 +176,8 @@ namespace
         TrackStore Tracks{};
         PathStore Paths{};
         ClockStore Clocks{};
-        DirectorService Service{ Store, Tracks, Paths, Clocks, Logger };
+        DevTools::Viewer::Animator::State::ActorModelStore Models{};
+        DirectorService Service{ Store, Tracks, Paths, Clocks, Models, Logger };
         // The second the actor 5 is at, nothing while it is not in the scene.
         std::optional<double> Clock{};
 

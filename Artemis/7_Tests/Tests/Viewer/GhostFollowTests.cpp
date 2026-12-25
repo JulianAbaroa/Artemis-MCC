@@ -196,7 +196,8 @@ namespace
         TrackStore Tracks{};
         PathStore Paths{};
         DevTools::Viewer::Animator::State::ClockStore Clocks{};
-        DirectorService Service{ Store, Tracks, Paths, Clocks, Logger };
+        DevTools::Viewer::Animator::State::ActorModelStore Models{};
+        DirectorService Service{ Store, Tracks, Paths, Clocks, Models, Logger };
         std::shared_ptr<const TheaterLibrary> Runs{};
         std::uint64_t Load{ 0 };
         // Whether the frame has a tick of the match, which gives the roster.

@@ -48,6 +48,7 @@ namespace
     using DevTools::Viewer::Director::Type::ShotMark;
     using DevTools::Viewer::Director::Type::ShotPath;
     using DevTools::Viewer::Director::Type::ShotRail;
+    using DevTools::Viewer::Director::Type::ShotScene;
     using DevTools::Viewer::Director::Type::ShotSubject;
     using DevTools::Viewer::Theater::Type::UpdateRange;
 
@@ -77,6 +78,7 @@ namespace
         "#   float|<id>|<world units> <degrees> <seconds of a sway>|<seed>\n"
         "#   rail|<id>|<actor|object>|<name>|<node or ->|<reference x y z or - for the middle>|<back> <ahead>|<side share> <up share>|<most side> <most up>|<smooth seconds>\n"
         "#   chase|<id>|<actor|object>|<name>|<node or ->|<distance>|<lag seconds>\n"
+        "#   scene|<id>|<actor whose clip gives the time of the shot>|<second of its clip it starts at, or - to go on>\n"
         "#   sequence|<name>|<id> <id> ...\n"
         "#   active|<name>\n" };
 
@@ -484,7 +486,7 @@ namespace
     // return: Whether the line is one of what a shot has apart from its kind (AddToShot).
     auto IsMoveLine(std::string_view kind) -> bool
     {
-        return kind == "fov" || kind == "path" || kind == "key" || kind == "float" || kind == "rail" || kind == "chase";
+        return kind == "fov" || kind == "path" || kind == "key" || kind == "float" || kind == "rail" || kind == "chase" || kind == "scene";
     }
 
     // return: The point of a line, or nothing when it is not one.
@@ -587,6 +589,15 @@ namespace
             shot.Chase = ParseChase(fields);
             return shot.Chase.has_value();
         }
+        if (kind == "scene")
+        {
+            const bool isGoingOn{ fields.size() == 4 && Trim(fields[3]) == k_NoName };
+            const std::optional<double> start{ fields.size() == 4 ? ParseDouble(fields[3]) : std::nullopt };
+            if (shot.Scene || (!start && !isGoingOn)) return false;
+
+            shot.Scene = ShotScene{ .Actor = SanitizeName(fields[2]), .StartSeconds = start };
+            return true;
+        }
         if (kind == "float")
         {
             std::array<float, 3> sway{};
@@ -627,6 +638,10 @@ namespace
                 rail.MaxSide, rail.MaxUp, rail.Smooth);
         }
         if (shot.Chase) text += std::format("chase|{}|{}|{}|{}\n", shot.Id, FormatSubject(shot.Chase->Subject), shot.Chase->Distance, shot.Chase->Lag);
+        if (shot.Scene)
+        {
+            text += std::format("scene|{}|{}|{}\n", shot.Id, SanitizeName(shot.Scene->Actor), shot.Scene->StartSeconds ? std::format("{:.3f}", *shot.Scene->StartSeconds) : std::string{ k_NoName });
+        }
         for (const ShotKey& key : shot.Keys)
         {
             // note: Rounded like the pose of the shot, so a save after another never moves an angle by its way to radians and back.
