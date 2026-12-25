@@ -153,7 +153,7 @@ export namespace DevTools::Viewer::Director::Type
     };
 
     // A camera behind a subject, on the side the pose of the shot sees it from: it goes where the subject was some seconds before, and looks at where it is. It goes back
-    // before one that comes fast, so it is never passed.
+    // before one that comes fast, so it never turns around.
     struct ShotChase
     {
         ShotSubject Subject{};

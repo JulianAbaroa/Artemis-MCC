@@ -28,8 +28,14 @@ export namespace DevTools::Viewer::Camera::State
         // Switches between the Free and the Game mode.
         auto ToggleMode() -> void;
 
+        // The vertical field of view the game drew the last frame with, in radians, nothing without its camera.
+        auto GetGameFov() const -> std::optional<float>;
+        auto SetGameFov(std::optional<float> fov) -> void;
+
     private:
         std::atomic<bool> m_IsActive{ false };
         std::atomic<Mode> m_Mode{ Mode::Free };
+        // Zero for none.
+        std::atomic<float> m_GameFov{ 0.0f };
     };
 }

@@ -682,6 +682,22 @@ TEST(DirectorPathTests, WithAStartTheClockOfTheTheaterIsHeldUntilTheFileComes)
         EXPECT_NEAR(step().Eye.X, shown - 12.0, 1e-3) << index;
     }
     EXPECT_GT(rig.Clock.Seconds, 13.0);
+
+    // A retake waits again, and one that has no path any more goes on after its still second.
+    rig.Store.RequestRetake(1);
+    for (int index{ 0 }; index < 20; ++index)
+    {
+        const DirectorFrame frame{ step() };
+        ASSERT_TRUE(frame.Hold.has_value());
+        EXPECT_TRUE(frame.Hold->IsStill) << index;
+    }
+    EXPECT_EQ(rig.Clock.Seconds, 12.0);
+    rig.Store.Edit([](DirectorFile& file) {
+        file.Shots[0].Path.reset();
+        return true;
+    });
+    for (int index{ 0 }; index < 20; ++index) step();
+    EXPECT_GT(rig.Clock.Seconds, 12.5);
 }
 
 TEST(DirectorPathTests, APathOfAnActorFollowsItsPlaceAndSaysWhenItIsNotThere)
@@ -916,6 +932,9 @@ TEST(DirectorPathTests, AShotWithPointsPlaysTheSameInEveryTake)
         {
             last = rig.Frame(now).Eye.X;
             EXPECT_NEAR(last, SampleKeys(shot, rig.Store.GetStatus().ElapsedSeconds).Eye.X, 1e-4f) << now;
+
+            // The still second and then the clock, but for the frame that saw it start.
+            if (now < start + 2.9) EXPECT_NEAR(rig.Store.GetStatus().ElapsedSeconds, (std::max)(now - start - 1.0, 0.0), step + 1e-3) << now;
         }
         EXPECT_EQ(last, 8.0f);
         start += 10.0;

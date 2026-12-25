@@ -67,11 +67,11 @@ namespace
 
     constexpr std::string_view k_HipsSlot{ "hips" };
 
-    // With its subject less than this to a side, in world units, a chase keeps the side it looks to.
-    constexpr float k_NearLook{ 0.02f };
-
-    // The share of its distance a chase always keeps in front of it, however fast its subject comes.
+    // The share of its distance, along the view and on the level, a chase always keeps to its subject, however fast it comes.
     constexpr float k_NearShare{ 0.4f };
+
+    // How far to a side the subject of a chase may be, for each one of the distance.
+    constexpr float k_WideShare{ 3.0f };
 
     auto Fail(std::string problem) -> MoverFile
     {
@@ -377,19 +377,29 @@ namespace DevTools::Viewer::Director::System
     auto ChasePose(const Shot& shot, const MoverTrack& track, double seconds) -> CameraPose
     {
         const ShotChase& chase{ *shot.Chase };
-        const Vec3 forward{ std::cos(shot.Yaw) * std::cos(shot.Pitch), std::sin(shot.Yaw) * std::cos(shot.Pitch), std::sin(shot.Pitch) };
+        const Vec3 forward{ std::cos(shot.Yaw), std::sin(shot.Yaw), 0.0f };
+        const Vec3 left{ -forward.Y, forward.X, 0.0f };
+        const float flat{ (std::max)(std::cos(shot.Pitch), 0.0f) };
+        const float steep{ std::sin(shot.Pitch) };
         const Vec3 subject{ MoverAt(track, seconds, k_ChaseSmooth) };
         const Vec3 gone{ Subtract(subject, MoverAt(track, seconds - static_cast<double>(chase.Lag), k_ChaseSmooth)) };
+        const float goneAhead{ gone.X * forward.X + gone.Y * forward.Y };
 
-        // From the camera to where the subject is: the distance and what it moved since where the camera goes.
-        const float along{ gone.X * forward.X + gone.Y * forward.Y + gone.Z * forward.Z };
-        const Vec3 look{ Add(gone, Scale(forward, KeepAhead(chase.Distance + along, chase.Distance) - along)) };
+        // From the camera to where the subject is: the distance and what it moved since the place the camera goes to. One that comes along the view never gets nearer
+        // than a share of the distance.
+        const float along{ goneAhead * flat + gone.Z * steep };
+        const float push{ KeepAhead(chase.Distance + along, chase.Distance) - along };
 
-        CameraPose pose{ .Eye = Subtract(subject, look), .Yaw = shot.Yaw, .Pitch = shot.Pitch, .FovDegrees = shot.FovDegrees };
-        const float level{ std::hypot(look.X, look.Y) };
-        // note: Straight up or down there is no side to turn to, and it keeps the one of the shot.
-        if (level >= k_NearLook) pose.Yaw = std::atan2(look.Y, look.X);
-        pose.Pitch = std::atan2(look.Z, level);
+        // note: The same on the level, so the camera never turns around, also when it looks down and its subject goes under it. The steeper it looks the less it goes
+        // to a side, and straight down it does not: there a turn would only spin the picture.
+        const float level{ chase.Distance * flat };
+        const float ahead{ KeepAhead(goneAhead + push * flat, level) };
+        const float side{ Brake((gone.X * left.X + gone.Y * left.Y) * flat, k_WideShare * level * flat) };
+        Vec3 look{ Add(Scale(forward, ahead), Scale(left, side)) };
+        look.Z = gone.Z + push * steep;
+
+        const CameraPose pose{ .Eye = Subtract(subject, look), .Yaw = shot.Yaw + std::atan2(side, ahead), .Pitch = std::atan2(look.Z, std::hypot(ahead, side)),
+            .FovDegrees = shot.FovDegrees };
         return pose;
     }
 

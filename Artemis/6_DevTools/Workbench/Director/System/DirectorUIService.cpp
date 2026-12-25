@@ -194,9 +194,9 @@ namespace
 namespace DevTools::Workbench::Director::System
 {
     DirectorUIService::DirectorUIService(OptionsStore& optionsStore, CameraStore& cameraStore, DirectorStore& directorStore, const TheaterStore& theaterStore,
-        const TrackStore& trackStore, const PathStore& pathStore, const AnimatorStore& animatorStore, const CameraService& cameraService) :
+        const TrackStore& trackStore, const PathStore& pathStore, const AnimatorStore& animatorStore) :
         m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_DirectorStore(directorStore), m_TheaterStore(theaterStore), m_TrackStore(trackStore),
-        m_PathStore(pathStore), m_AnimatorStore(animatorStore), m_CameraService(cameraService)
+        m_PathStore(pathStore), m_AnimatorStore(animatorStore)
     {
     }
 
@@ -256,7 +256,7 @@ namespace DevTools::Workbench::Director::System
         }
         if (status.FovDegrees)
         {
-            const std::optional<float> seen{ m_CameraService.GetGameFov() };
+            const std::optional<float> seen{ m_CameraStore.GetGameFov() };
             const std::string drawn{ seen ? std::format("{:.1f}", *seen * k_DegreesPerRadian) : std::string{ "?" } };
             if (status.IsFovIgnored) ImGui::TextColored(warningColor, "field of view: %.1f asked, the game ignores it (%s)", *status.FovDegrees, drawn.c_str());
             else ImGui::TextDisabled("field of view: %.1f asked, %s seen", *status.FovDegrees, drawn.c_str());
@@ -706,7 +706,7 @@ namespace DevTools::Workbench::Director::System
         bool isOwnFov{ shot.FovDegrees.has_value() };
         if (ImGui::Checkbox("Own field of view", &isOwnFov))
         {
-            const float seen{ std::clamp(m_CameraService.GetGameFov().value_or(k_DefaultFovDegrees / k_DegreesPerRadian) * k_DegreesPerRadian, k_MinFovDegrees, k_MaxFovDegrees) };
+            const float seen{ std::clamp(m_CameraStore.GetGameFov().value_or(k_DefaultFovDegrees / k_DegreesPerRadian) * k_DegreesPerRadian, k_MinFovDegrees, k_MaxFovDegrees) };
             EditShot(m_DirectorStore, id, [isOwnFov, seen](Shot& edited) { edited.FovDegrees = isOwnFov ? std::optional<float>{ seen } : std::nullopt; });
         }
         StatusGuiService::ShowTooltip("The vertical field of view of the picture in degrees while the shot plays. Off: the one of the file of the path, else the one of the settings of the game.");
@@ -1004,6 +1004,8 @@ namespace DevTools::Workbench::Director::System
                 if (ImGui::Selectable(ofFile.c_str(), path.Actor.empty())) change([](ShotPath& edited) { edited.Actor.clear(); });
                 for (const auto& actor : m_AnimatorStore.CopyScene().Actors)
                 {
+                    if (SanitizeName(actor.Name).empty()) continue;
+
                     ImGui::PushID(static_cast<int>(actor.Id));
                     if (ImGui::Selectable(actor.Name.c_str(), SanitizeName(actor.Name) == path.Actor)) change([&actor](ShotPath& edited) { edited.Actor = SanitizeName(actor.Name); });
                     ImGui::PopID();

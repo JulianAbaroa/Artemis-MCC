@@ -3,7 +3,6 @@ export module DevTools.Workbench.Director.System;
 import DevTools.Viewer.Options.State;
 import DevTools.Viewer.Animator.State;
 import DevTools.Viewer.Camera.State;
-import DevTools.Viewer.Camera.System;
 import DevTools.Viewer.Director.Type;
 import DevTools.Viewer.Director.State;
 import DevTools.Viewer.Theater.State;
@@ -25,7 +24,6 @@ export namespace DevTools::Workbench::Director::System
         using OptionsStore = DevTools::Viewer::Options::State::OptionsStore;
         using AnimatorStore = DevTools::Viewer::Animator::State::AnimatorStore;
         using CameraStore = DevTools::Viewer::Camera::State::CameraStore;
-        using CameraService = DevTools::Viewer::Camera::System::CameraService;
         using PathStore = DevTools::Viewer::Director::State::PathStore;
         using ShotSubject = DevTools::Viewer::Director::Type::ShotSubject;
         using ShotPath = DevTools::Viewer::Director::Type::ShotPath;
@@ -39,7 +37,7 @@ export namespace DevTools::Workbench::Director::System
 
     public:
         DirectorUIService(OptionsStore& optionsStore, CameraStore& cameraStore, DirectorStore& directorStore, const TheaterStore& theaterStore,
-            const TrackStore& trackStore, const PathStore& pathStore, const AnimatorStore& animatorStore, const CameraService& cameraService);
+            const TrackStore& trackStore, const PathStore& pathStore, const AnimatorStore& animatorStore);
         ~DirectorUIService() = default;
 
         DirectorUIService(const DirectorUIService&) = delete;
@@ -56,7 +54,6 @@ export namespace DevTools::Workbench::Director::System
         const TrackStore& m_TrackStore;
         const PathStore& m_PathStore;
         const AnimatorStore& m_AnimatorStore;
-        const CameraService& m_CameraService;
 
         // The name typed for the next New or Rename of a sequence.
         std::array<char, k_SequenceNameSize> m_SequenceName{};

@@ -55,9 +55,6 @@ export namespace DevTools::Viewer::Camera::System
         // return: Whether the game did not take the field of view of the last pose that had one: its camera is in a mode that does not let it change.
         auto IsFovIgnored() const -> bool;
 
-        // return: The vertical field of view the game drew this frame with, in radians, or nothing without its camera.
-        auto GetGameFov() const -> std::optional<float>;
-
         // The render pose: the one the overlay is drawn with. It is the camera of the game read this frame, or the pose asked of the game when there
         // is no valid game camera. With a pose asked it is NOT that pose: the game draws one frame behind the request, so the overlay must use what the
         // game drew (DA0323). Everything that draws or measures against the frame (view-projection, labels, rays, picking) reads these.

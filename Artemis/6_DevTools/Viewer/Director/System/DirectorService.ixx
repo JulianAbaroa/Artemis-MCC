@@ -67,6 +67,7 @@ export namespace DevTools::Viewer::Director::System
         using SubjectKey = DevTools::Viewer::Director::Type::SubjectKey;
         using CuePhase = DevTools::Viewer::Director::Type::CuePhase;
         using Shot = DevTools::Viewer::Director::Type::Shot;
+        using ShotSubject = DevTools::Viewer::Director::Type::ShotSubject;
         using StageActor = DevTools::Viewer::Director::Type::StageActor;
         using TheaterHold = DevTools::Viewer::Theater::Type::TheaterHold;
         using ShotIndexList = DevTools::Viewer::Director::Type::ShotIndexList;
@@ -193,10 +194,11 @@ export namespace DevTools::Viewer::Director::System
         // Since when the cue waits for the theater, and whether the log says it.
         std::optional<std::chrono::steady_clock::time_point> m_JumpSince{};
         bool m_IsJumpLogged{ false };
-        // Path, rail or chase: the file or the way of the subject of the shot that plays, by its name, and since when the shot waits for it. It is the same one until
-        // the shot ends, whatever happens to the file or the scene.
+        // Path, rail or chase: the file or the way of the subject of the shot that plays, by its name, and since when the shot waits for it. A file is the
+        // same one until the shot ends, and a way changes with the scene.
         std::shared_ptr<const CameraPath> m_Path{};
         std::shared_ptr<const MoverTrack> m_Mover{};
+        ShotSubject m_Subject{};
         // The second of its clip and the place the subject or the actor of the shot had in the last pose, which a retake that ended stays with.
         std::optional<double> m_HeldSecond{};
         std::optional<StageActor> m_HeldActor{};

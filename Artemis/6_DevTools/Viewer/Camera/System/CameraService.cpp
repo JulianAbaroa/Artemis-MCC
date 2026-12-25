@@ -54,6 +54,8 @@ namespace DevTools::Viewer::Camera::System
             m_GameCamera = m_GameCameraService.Read();
         }
 
+        m_CameraStore.SetGameFov(m_GameCamera ? std::optional<float>{ 2.0f * std::atan(1.0f / m_GameCamera->M11) } : std::nullopt);
+
         if (!m_IsOverriding && m_GameCameraService.IsOverrideActive()) m_GameCameraService.ClearOverride();
 
         this->Build();
@@ -77,13 +79,6 @@ namespace DevTools::Viewer::Camera::System
     auto CameraService::IsFovIgnored() const -> bool
     {
         return m_GameCameraService.GetFovState() == FovState::Ignored;
-    }
-
-    auto CameraService::GetGameFov() const -> std::optional<float>
-    {
-        if (!m_GameCamera) return std::nullopt;
-
-        return 2.0f * std::atan(1.0f / m_GameCamera->M11);
     }
 
     auto CameraService::Deactivate() -> void

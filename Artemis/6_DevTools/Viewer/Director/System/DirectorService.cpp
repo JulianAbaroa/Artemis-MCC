@@ -730,9 +730,13 @@ namespace DevTools::Viewer::Director::System
             m_PathName = std::move(name);
             m_Path.reset();
             m_Mover.reset();
-            m_HeldSecond.reset();
             m_HeldActor.reset();
             m_PathSince = input.Now;
+
+            // note: The name of the way of an object has the place of the camera too, and an edit of only that keeps the second.
+            const ShotSubject taken{ subject ? *subject : ShotSubject{} };
+            if (taken.Kind != m_Subject.Kind || taken.Name != m_Subject.Name || taken.Node != m_Subject.Node) m_HeldSecond.reset();
+            m_Subject = taken;
         }
         if ((!shot.Path && !subject) || m_Path || m_Mover)
         {
@@ -768,11 +772,15 @@ namespace DevTools::Viewer::Director::System
             if (!index || !file.Shots[*index].Rail) return false;
 
             Shot& shot{ file.Shots[*index] };
-            const auto mover{ library->Files.find(MoverKeyOf(shot.Rail->Subject, shot.Eye)) };
-            if (mover == library->Files.end() || !mover->second.Track) return false;
+            const std::string name{ MoverKeyOf(shot.Rail->Subject, shot.Eye) };
+            const auto mover{ library->Files.find(name) };
 
-            const MoverTrack& track{ *mover->second.Track };
-            const std::optional<double> seconds{ track.Clock == 0 ? std::optional<double>{ 0.0 } : input.MoverSecondAt ? input.MoverSecondAt(track.Clock) : std::nullopt };
+            // note: A retake that ended shows its subject at the second it stays with, and that is where it is now for who looks at it.
+            const bool isHeld{ m_Cue == CuePhase::Done && *id == m_ShotId && name == m_PathName && m_Mover && m_HeldSecond };
+            if (!isHeld && (mover == library->Files.end() || !mover->second.Track)) return false;
+
+            const MoverTrack& track{ isHeld ? *m_Mover : *mover->second.Track };
+            const std::optional<double> seconds{ isHeld ? m_HeldSecond : track.Clock == 0 ? std::optional<double>{ 0.0 } : input.MoverSecondAt ? input.MoverSecondAt(track.Clock) : std::nullopt };
             if (!seconds)
             {
                 m_Log.Message("[DirectorService] WARNING: The reference of \"{}\" is not taken: {} is not drawn, so where it is now is not known.", shot.Name, shot.Rail->Subject.Name);

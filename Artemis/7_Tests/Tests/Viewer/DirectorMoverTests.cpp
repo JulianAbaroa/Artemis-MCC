@@ -317,7 +317,9 @@ TEST(DirectorMoverTests, AChaseIsNeverPassedByASubjectThatComesFast)
         nearest = (std::min)(nearest, ahead);
         before = pose.Eye.X;
     }
-    EXPECT_LT(nearest, 0.5f);
+
+    // On the level both limits act, the one along the view and the one of the level, so the nearest is 0.62 of the distance.
+    EXPECT_NEAR(nearest, 0.62f, 0.02f);
     EXPECT_NEAR(ChasePose(shot, way, 3.0).Eye.X, 27.0f, 1e-3f);
 
     // Straight down it has no side to turn to, so it keeps the one of the shot.
@@ -325,6 +327,75 @@ TEST(DirectorMoverTests, AChaseIsNeverPassedByASubjectThatComesFast)
     shot.Pitch = -k_HalfTurn / 2.0f;
     EXPECT_NEAR(ChasePose(shot, way, 0.0).Yaw, 1.0f, 1e-5f);
     EXPECT_NEAR(ChasePose(shot, way, 0.0).Pitch, -k_HalfTurn / 2.0f, 1e-3f);
+}
+
+TEST(DirectorMoverTests, AChaseNeverTurnsAroundHoweverItLooksAndWhereverItsSubjectGoes)
+{
+    // A subject that goes around in a circle of 2, so it comes, goes and crosses, at a speed of a run and at the one of a throw.
+    for (const float speed : { 3.0f, 12.0f })
+    {
+        const double turn{ 2.0 * std::numbers::pi * 2.0 / static_cast<double>(speed) };
+        MoverTrack circle{ .Step = turn / 240.0, .IsLoop = true };
+        for (int index{ 0 }; index <= 240; ++index)
+        {
+            const float angle{ static_cast<float>(index % 240) / 240.0f * 2.0f * k_HalfTurn };
+            circle.Points.push_back(Vec3{ 2.0f * std::cos(angle), 2.0f * std::sin(angle), 1.0f });
+        }
+
+        for (const float degrees : { 60.0f, 0.0f, -15.0f, -30.0f, -45.0f, -60.0f, -75.0f, -85.0f, -90.0f })
+        {
+            Shot shot{ MoverShot() };
+            shot.Yaw = 0.5f;
+            shot.Pitch = degrees / 180.0f * k_HalfTurn;
+            shot.Chase = ShotChase{ .Subject = ShotSubject{ .Kind = MoverKind::Object, .Name = "Grenade" }, .Distance = 1.0f, .Lag = 0.15f };
+
+            CameraPose before{ ChasePose(shot, circle, 0.0) };
+            for (int index{ 1 }; index <= static_cast<int>(turn * 120.0); ++index)
+            {
+                const double seconds{ index / 120.0 };
+                const CameraPose pose{ ChasePose(shot, circle, seconds) };
+                ASSERT_LT(std::abs(pose.Yaw - shot.Yaw), 1.45f) << degrees << " " << seconds;
+                if (speed < 5.0f) ASSERT_LT(std::abs(pose.Yaw - before.Yaw), 0.1f) << degrees << " " << seconds;
+
+                // It always looks just at its subject.
+                const Vec3 subject{ MoverAt(circle, seconds, 0.2) };
+                const Vec3 look{ subject.X - pose.Eye.X, subject.Y - pose.Eye.Y, subject.Z - pose.Eye.Z };
+                const float length{ std::sqrt(look.X * look.X + look.Y * look.Y + look.Z * look.Z) };
+                const float seen{ look.X * std::cos(pose.Yaw) * std::cos(pose.Pitch) + look.Y * std::sin(pose.Yaw) * std::cos(pose.Pitch) + look.Z * std::sin(pose.Pitch) };
+                ASSERT_NEAR(seen / length, 1.0f, 1e-4f) << degrees << " " << seconds;
+                before = pose;
+            }
+        }
+    }
+}
+
+TEST(DirectorMoverTests, AThrowAlongTheViewKeepsTheSideTheChaseLooksTo)
+{
+    for (const float degrees : { -45.0f, -20.0f, 0.0f, 30.0f })
+    {
+        // 6 to the camera in 0.6 s, along the line it looks by.
+        Shot shot{ MoverShot() };
+        shot.Pitch = degrees / 180.0f * k_HalfTurn;
+        shot.Chase = ShotChase{ .Subject = ShotSubject{ .Kind = MoverKind::Object, .Name = "Grenade" }, .Distance = 1.0f, .Lag = 0.15f };
+        MoverTrack way{ .Step = 1.0 / 30.0 };
+        for (int index{ 0 }; index <= 60; ++index)
+        {
+            const float left{ 6.0f * (1.0f - std::clamp(static_cast<float>(index - 15) / 18.0f, 0.0f, 1.0f)) };
+            way.Points.push_back(Vec3{ left * std::cos(shot.Pitch), 0.0f, left * std::sin(shot.Pitch) });
+        }
+
+        for (int index{ 0 }; index <= 240; ++index)
+        {
+            const CameraPose pose{ ChasePose(shot, way, index / 120.0) };
+            ASSERT_NEAR(pose.Yaw, 0.0f, 1e-3f) << degrees << " " << index;
+            ASSERT_LE(std::abs(pose.Pitch - shot.Pitch), 0.2f) << degrees << " " << index;
+            if (degrees != 0.0f) ASSERT_GT(pose.Pitch * shot.Pitch, 0.0f) << degrees << " " << index;
+        }
+
+        // Before and after the throw it is just the side of the shot.
+        EXPECT_NEAR(ChasePose(shot, way, 0.0).Pitch, shot.Pitch, 1e-4f);
+        EXPECT_NEAR(ChasePose(shot, way, 2.0).Pitch, shot.Pitch, 1e-4f);
+    }
 }
 
 // --- Working out the ways ---
@@ -403,6 +474,14 @@ TEST(DirectorMoverTests, AWayThatCannotBeWorkedOutSaysWhy)
     const MoverFile hidden{ stage.Bake(MoverKind::Actor, "Chika") };
     EXPECT_FALSE(hidden.Track);
     EXPECT_FALSE(hidden.Problem.empty());
+
+    // A clip that is too long is said too.
+    Stage endless{};
+    AnimationClip clip{ *endless.Clips.Files[0].Clip };
+    clip.Duration = 901.0;
+    endless.Clips.Files[0].Clip = std::make_shared<const AnimationClip>(std::move(clip));
+    EXPECT_FALSE(endless.Bake(MoverKind::Actor, "Chika").Track);
+    EXPECT_TRUE(endless.Bake(MoverKind::Actor, "Chika").Problem.contains("15 minutes"));
 
     // An object that goes with nobody never moves and needs no clock.
     Prop box{ .Id = 9, .Name = "Box", .Position = Vec3{ 1.0f, 2.0f, 3.0f } };
@@ -547,6 +626,49 @@ TEST(DirectorMoverTests, ARetakeOfARailThatEndedStaysWhereItWas)
     EXPECT_EQ(done.Eye.X, still);
 }
 
+TEST(DirectorMoverTests, TheReferenceAndAnEditOfARetakeThatEndedAreAtTheSecondItStaysWith)
+{
+    MoverRig rig{};
+    Shot shot{ RailShot(ShotRail{ .Reference = Vec3{ 5.0f, 0.0f, 1.0f } }) };
+    shot.Rail->Subject = ShotSubject{ .Kind = MoverKind::Object, .Name = "Cone" };
+    shot.End.Value = 1.0f;
+    rig.Give(shot);
+    MoverTrack way{ LineWay(1.0f, 20.0) };
+    way.Clock = 5;
+    rig.Publish(MoverKeyOf(shot.Rail->Subject, shot.Eye), way);
+    rig.Clock = 10.0;
+    rig.Store.RequestRetake(1);
+    for (int index{ 0 }; index <= 30; ++index) rig.Frame(index / 10.0);
+    ASSERT_EQ(rig.Store.GetStatus().Cue, DevTools::Viewer::Director::Type::CuePhase::Done);
+    EXPECT_GT(rig.Frame(3.1).Eye.X, 0.5f);
+
+    // The actor goes on, but what is seen is the second 10, so the picture is the pose of the shot.
+    rig.Clock = 15.0;
+    rig.Store.RequestReference(1);
+    EXPECT_NEAR(rig.Frame(3.2).Eye.X, 0.0f, 1e-4f);
+    EXPECT_NEAR(rig.Store.CopyFile().Shots[0].Rail->Reference->X, 10.0f, 2e-3f);
+
+    // Another place of the camera is another way of the object, at the same second.
+    const Vec3 eye{ 0.0f, 1.0f, 0.0f };
+    rig.Store.Edit([&eye](DirectorFile& file) {
+        file.Shots[0].Eye = eye;
+        return true;
+    });
+    rig.Publish(MoverKeyOf(shot.Rail->Subject, eye), way);
+    const DirectorFrame edited{ rig.Frame(3.3) };
+    ASSERT_TRUE(edited.HasShot);
+    EXPECT_NEAR(edited.Eye.X, 0.0f, 1e-4f);
+    EXPECT_NEAR(edited.Eye.Y, 1.0f, 1e-4f);
+
+    // Another subject has a second of its own.
+    rig.Store.Edit([](DirectorFile& file) {
+        file.Shots[0].Rail->Subject.Name = "Grenade";
+        return true;
+    });
+    rig.Publish(MoverKeyOf(ShotSubject{ .Kind = MoverKind::Object, .Name = "Grenade" }, eye), way);
+    EXPECT_GT(rig.Frame(3.4).Eye.X, 0.5f);
+}
+
 TEST(DirectorMoverTests, AShotThatPlaysTakesTheNewWayOfItsSubject)
 {
     MoverRig rig{};
@@ -587,6 +709,14 @@ TEST(DirectorMoverTests, ARailWaitsAtItsStartForTheAnswerAndAShotChangedMeanwhil
     rig.Frame(3.0);
     rig.Frame(4.0);
     EXPECT_NEAR(rig.Store.GetStatus().ElapsedSeconds, 2.0f, 1e-3f);
+
+    // With the answer it starts then.
+    rig.Give(RailShot(ShotRail{}));
+    rig.Store.RequestRetake(1);
+    EXPECT_FALSE(rig.Frame(5.0).HasShot);
+    rig.IsReaderOn = true;
+    EXPECT_TRUE(rig.Frame(6.0).HasShot);
+    EXPECT_EQ(rig.Store.GetStatus().ElapsedSeconds, 0.0f);
 }
 
 TEST(DirectorMoverTests, WhatIsAskedForAShotIsDroppedWithTheRequestsAndWithItsFile)
