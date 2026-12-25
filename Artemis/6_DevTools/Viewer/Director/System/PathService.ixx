@@ -1,0 +1,84 @@
+export module DevTools.Viewer.Director.System:PathReader;
+
+import Common.Log.System;
+import Services.Settings.State;
+import DevTools.Viewer.Camera.State;
+import DevTools.Viewer.Director.Type;
+import DevTools.Viewer.Director.State;
+import std;
+
+export namespace DevTools::Viewer::Director::System
+{
+    // The files of the paths on disk (CAM.1), read again when they change.
+    // note: One thread. It reads the disk, so never the render thread.
+    class PathFolder
+    {
+    private:
+        using PathLibrary = DevTools::Viewer::Director::Type::PathLibrary;
+
+    public:
+        PathFolder() = default;
+        ~PathFolder() = default;
+
+        // Looks at the names of the folder and reads the wanted files that changed since the last time. A file that is broken, or gone, keeps the last path that
+        // could be read, with the problem. One that nobody wants is forgotten.
+        // return: Everything there is, or nothing when it is the same as the last time.
+        auto Read(const std::filesystem::path& folder, const std::set<std::string>& wanted) -> std::optional<PathLibrary>;
+
+    private:
+        // What a file was when it was last read.
+        struct FileStamp
+        {
+            std::filesystem::file_time_type Written{};
+            std::uintmax_t Bytes{ 0 };
+        };
+
+        PathLibrary m_Library{};
+        std::map<std::string, FileStamp, std::less<>> m_Stamps{};
+        bool m_IsRead{ false };
+
+        // return: Whether the path or its problem changed.
+        auto ReadFile(const std::string& name, const std::filesystem::path& file) -> bool;
+    };
+
+    // Reads the paths the shots of the open file use, on a thread of its own that looks at the folder every k_PathReadPause while the Viewer is active.
+    // note: OnFrame is for the thread of Present: it only starts the thread, the first time the Viewer is active.
+    class PathService
+    {
+    private:
+        using Log = Common::Log::System::Log;
+        using SettingsStore = Services::Settings::State::SettingsStore;
+        using CameraStore = DevTools::Viewer::Camera::State::CameraStore;
+        using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
+        using PathStore = DevTools::Viewer::Director::State::PathStore;
+
+    public:
+        PathService(Log& log, const SettingsStore& settingsStore, const CameraStore& cameraStore, const DirectorStore& directorStore, PathStore& pathStore) :
+            m_Log(log), m_SettingsStore(settingsStore), m_CameraStore(cameraStore), m_DirectorStore(directorStore), m_PathStore(pathStore) {}
+        ~PathService() = default;
+
+        PathService(const PathService&) = delete;
+        auto operator=(const PathService&) -> PathService& = delete;
+
+        auto OnFrame() noexcept -> void;
+
+    private:
+        Log& m_Log;
+        const SettingsStore& m_SettingsStore;
+        const CameraStore& m_CameraStore;
+        const DirectorStore& m_DirectorStore;
+        PathStore& m_PathStore;
+
+        // Of the thread.
+        PathFolder m_Folder{};
+        std::map<std::string, std::string> m_LoggedProblems{};
+        std::mutex m_Mutex{};
+        std::condition_variable_any m_Wake{};
+
+        // Last, so it ends before what it uses.
+        std::jthread m_Reader{};
+
+        auto Run(std::stop_token stop) noexcept -> void;
+        auto ReadFolder() -> void;
+    };
+}

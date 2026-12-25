@@ -11,6 +11,7 @@ import Engine.Control.Input.State;
 import Engine.Render.State;
 import Views.View.Type;
 import Bridge.Codec.Tick.Type;
+import DevTools.Viewer.Animator.State;
 import DevTools.Viewer.Camera.Type;
 import DevTools.Viewer.Camera.State;
 import DevTools.Viewer.Camera.System;
@@ -42,6 +43,8 @@ export namespace DevTools::Viewer::Scene::System
         using PovRequestStore = Engine::Base::Pov::State::PovRequestStore;
         using PossessRequestStore = Engine::Control::Input::State::PossessRequestStore;
         using RenderStore = Engine::Render::State::RenderStore;
+        using AnimatorStore = DevTools::Viewer::Animator::State::AnimatorStore;
+        using StageActor = DevTools::Viewer::Director::Type::StageActor;
         using CameraStore = DevTools::Viewer::Camera::State::CameraStore;
         using CameraService = DevTools::Viewer::Camera::System::CameraService;
         using Viewport = DevTools::Viewer::Camera::Type::Viewport;
@@ -70,11 +73,13 @@ export namespace DevTools::Viewer::Scene::System
         SceneService(ObservedPlayerStore& observedStore, CameraStore& cameraStore,
             CameraService& cameraService, SelectionService& selectionService, const RenderStore& renderStore, PovRequestStore& povRequestStore,
             PossessRequestStore& possessRequestStore, const BotStore& botStore, const OptionsStore& optionsStore, DirectorStore& directorStore,
-            DirectorService& directorService, const TheaterService& theaterService, TheaterStore& theaterStore) :
+            DirectorService& directorService, const TheaterService& theaterService, TheaterStore& theaterStore,
+            const AnimatorStore& animatorStore) :
             m_ObservedStore(observedStore), m_CameraStore(cameraStore),
             m_CameraService(cameraService), m_SelectionService(selectionService), m_RenderStore(renderStore), m_PovRequestStore(povRequestStore),
             m_PossessRequestStore(possessRequestStore), m_BotStore(botStore), m_OptionsStore(optionsStore), m_DirectorStore(directorStore),
-            m_DirectorService(directorService), m_TheaterService(theaterService), m_TheaterStore(theaterStore) {}
+            m_DirectorService(directorService), m_TheaterService(theaterService), m_TheaterStore(theaterStore),
+            m_AnimatorStore(animatorStore) {}
         ~SceneService() = default;
 
         SceneService(const SceneService&) = delete;
@@ -264,8 +269,12 @@ export namespace DevTools::Viewer::Scene::System
         // camera for a POV shot.
         // note: A follow shot gets the agents with a body in the frame (the eye as it is drawn, from the render poses of the last frame update) and the last
         // answer of the AI thread to its wall ray (DA0418), and the wall ray it wants answered next goes to the DirectorStore for the observer of the AI thread.
+        // note: The actors of the Animator are only read, for the shots that are relative to one (CAM.1).
         // return: The frame of the director.
         auto RunDirector(const std::shared_ptr<const Tick>& tick) -> DirectorFrame;
+
+        // Takes the actors of the scene of the Animator again when it changed.
+        auto TakeStage() -> void;
 
         // Makes the selection follow the player of a POV shot, so the card and the strip show who is seen.
         auto FollowDirectedPlayer(std::uint32_t playerHandle) -> void;
@@ -289,6 +298,11 @@ export namespace DevTools::Viewer::Scene::System
         DirectorService& m_DirectorService;
         const TheaterService& m_TheaterService;
         TheaterStore& m_TheaterStore;
+        const AnimatorStore& m_AnimatorStore;
+
+        // The actors of the scene of the Animator for the director, and the revision of the scene they are of.
+        std::vector<StageActor> m_StageActors{};
+        std::uint64_t m_StageRevision{ 0 };
 
         PaletteService m_PaletteService{};
     };

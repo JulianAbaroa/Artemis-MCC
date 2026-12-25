@@ -163,6 +163,8 @@
     <ClCompile Include="Memory\State\CameraOverrideStore.ixx" />
     <ClCompile Include="Memory\System\Camera\GameCameraService.cpp" />
     <ClCompile Include="Memory\System\Camera\GameCameraService.ixx" />
+    <ClCompile Include="Memory\System\Camera\ObserverWork.cpp" />
+    <ClCompile Include="Memory\System\Camera\ObserverWork.ixx" />
     <ClCompile Include="Memory\System\Reader\MemoryReaderService.cpp" />
     <ClCompile Include="Memory\System\Reader\MemoryReaderService.ixx" />
     <ClCompile Include="Memory\Type\FrameClock.ixx" />

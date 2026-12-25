@@ -2,6 +2,7 @@ module DevTools.Viewer.Camera.System;
 
 import Common.Math.Type;
 import Common.Math.System;
+import Engine.Base.Memory.Type;
 import DevTools.Viewer.Camera.Type;
 import std;
 
@@ -11,6 +12,7 @@ namespace
 
     using DevTools::Viewer::Camera::Type::Mode;
     using Common::Math::Type::Vec3;
+    using Engine::Base::Memory::Type::ObserverCamera::FovState;
 
     using Common::Math::Type::k_WorldUp;
 
@@ -58,10 +60,10 @@ namespace DevTools::Viewer::Camera::System
 
         // note: The requested pose, never the render pose: the game draws one frame behind the request, and the pose of the director must not
         // follow the frame the game happened to draw.
-        if (m_IsOverriding) m_GameCameraService.SetOverride(m_Eye, m_RequestedForward, m_RequestedUp);
+        if (m_IsOverriding) m_GameCameraService.SetOverride(m_Eye, m_RequestedForward, m_RequestedUp, m_ScriptedFov);
     }
 
-    auto CameraService::SetScriptedPose(const Vec3& eye, float yaw, float pitch) -> void
+    auto CameraService::SetScriptedPose(const Vec3& eye, float yaw, float pitch, std::optional<float> verticalFov) -> void
     {
         if (!VecMath::IsFinite(eye) || !std::isfinite(yaw) || !std::isfinite(pitch)) return;
 
@@ -69,6 +71,19 @@ namespace DevTools::Viewer::Camera::System
         m_ScriptedEye = eye;
         m_ScriptedYaw = yaw;
         m_ScriptedPitch = pitch;
+        m_ScriptedFov = verticalFov;
+    }
+
+    auto CameraService::IsFovIgnored() const -> bool
+    {
+        return m_GameCameraService.GetFovState() == FovState::Ignored;
+    }
+
+    auto CameraService::GetGameFov() const -> std::optional<float>
+    {
+        if (!m_GameCamera) return std::nullopt;
+
+        return 2.0f * std::atan(1.0f / m_GameCamera->M11);
     }
 
     auto CameraService::Deactivate() -> void

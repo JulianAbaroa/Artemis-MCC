@@ -35,6 +35,7 @@ namespace
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotList;
     using DevTools::Viewer::Director::Type::ShotMark;
+    using DevTools::Viewer::Director::Type::ShotPath;
     using DevTools::Viewer::Theater::Type::UpdateRange;
 
     using Common::Math::Type::k_DegreesPerRadian;
@@ -43,6 +44,8 @@ namespace
 
     constexpr std::string_view k_MapExtension{ ".txt" };
     constexpr std::string_view k_VersionLine{ "version 2" };
+    // What a line has where there is no name.
+    constexpr std::string_view k_NoName{ "-" };
     constexpr std::string_view k_DefaultSequenceName{ "Sequence" };
 
     constexpr std::string_view k_FileHeader{
@@ -55,6 +58,8 @@ namespace
         "#   shot|<id>|follow|<name>|<on|off>|<end>|<distance> <height> <side> <lag seconds>|<none|enemy_flag|own_flag|own_stand|enemy_stand>\n"
         "#   ghost|<id>|<turn|best|first|fastest|random <seed>>[ <first update>-<last update>]|<start in the clock of the theater, seconds or ->|<speed>|<together|realtime>|<theater|real>[|<first update>-<last update>, 0 for no limit]\n"
         "#     the start of best, first, fastest and random is in seconds of the run they take\n"
+        "#   fov|<id>|<vertical degrees of the picture>\n"
+        "#   path|<id>|<file of the folder Paths, without .json>|<actor or - for the one of the file>|<from second>\n"
         "#   sequence|<name>|<id> <id> ...\n"
         "#   active|<name>\n" };
 
@@ -447,6 +452,62 @@ namespace
             mark.Updates ? std::format("|{}-{}", mark.Updates->First, mark.Updates->Last) : "");
     }
 
+    // return: The number of the text with all its digits, or nothing when it is not a finite one.
+    auto ParseDouble(std::string_view text) -> std::optional<double>
+    {
+        const std::string_view word{ Trim(text) };
+        double value{ 0.0 };
+        const char* last{ word.data() + word.size() };
+        const std::from_chars_result result{ std::from_chars(word.data(), last, value) };
+        if (word.empty() || result.ec != std::errc{} || result.ptr != last || !std::isfinite(value)) return std::nullopt;
+
+        return value;
+    }
+
+    // return: Whether the line is one of what a shot has apart from its kind (AddToShot).
+    auto IsMoveLine(std::string_view kind) -> bool
+    {
+        return kind == "fov" || kind == "path";
+    }
+
+    // Gives the shot what a line says. return: False when the line does not parse or the shot has that already.
+    auto AddToShot(std::span<const std::string_view> fields, Shot& shot) -> bool
+    {
+        const std::string kind{ Lower(Trim(fields[0])) };
+        if (kind == "fov")
+        {
+            std::array<float, 1> degrees{};
+            if (fields.size() != 3 || shot.FovDegrees || !ParseNumbers(fields[2], degrees)) return false;
+
+            shot.FovDegrees = degrees[0];
+            return true;
+        }
+        if (kind == "path")
+        {
+            const std::optional<double> from{ fields.size() == 5 ? ParseDouble(fields[4]) : std::nullopt };
+            if (!from || shot.Path) return false;
+
+            const std::string actor{ SanitizeName(fields[3]) };
+            shot.Path = ShotPath{ .File = SanitizeName(fields[2]), .Actor = actor == k_NoName ? std::string{} : actor, .FromSeconds = *from };
+            return true;
+        }
+
+        return false;
+    }
+
+    // return: The lines of what a shot has apart from its kind, as AddToShot reads them. Empty for a shot with nothing.
+    auto FormatMoves(const Shot& shot) -> std::string
+    {
+        std::string text{};
+        if (shot.FovDegrees) text += std::format("fov|{}|{}\n", shot.Id, *shot.FovDegrees);
+        if (shot.Path)
+        {
+            const std::string actor{ SanitizeName(shot.Path->Actor) };
+            text += std::format("path|{}|{}|{}|{}\n", shot.Id, SanitizeName(shot.Path->File), actor.empty() ? k_NoName : actor, shot.Path->FromSeconds);
+        }
+        return text;
+    }
+
     // return: The shot of a line of the first version (kind|name|seconds|...), without an id.
     auto ParseFirstVersionLine(std::span<const std::string_view> fields) -> std::optional<Shot>
     {
@@ -626,6 +687,7 @@ namespace DevTools::Viewer::Director::System
         bool isAnyLine{ false };
         std::vector<RawSequence> rawSequences{};
         std::vector<RawMark> rawMarks{};
+        std::vector<std::vector<std::string_view>> rawMoves{};
         std::string active{};
 
         for (const std::string_view rawLine : lines)
@@ -685,6 +747,10 @@ namespace DevTools::Viewer::Director::System
                 if (mark) rawMarks.push_back(*mark);
                 else ++parsed.Skipped;
             }
+            else if (IsMoveLine(kind) && fields.size() > 1)
+            {
+                rawMoves.push_back(fields);
+            }
             else if (kind == "sequence" && fields.size() == 3)
             {
                 std::string name{ SanitizeName(fields[1]) };
@@ -719,6 +785,16 @@ namespace DevTools::Viewer::Director::System
 
             shot->Mark = raw.Mark;
             shot->Ghost = raw.Ghost;
+        }
+
+        // note: A line that would make its shot one that cannot be played is left out, and the shot stays as it was.
+        for (const std::vector<std::string_view>& fields : rawMoves)
+        {
+            const std::optional<std::uint32_t> id{ ParseUnsigned(fields[1]) };
+            const std::optional<std::size_t> index{ id ? FindShotIndex(parsed.File, *id) : std::nullopt };
+            std::optional<Shot> changed{ index ? std::optional<Shot>{ parsed.File.Shots[*index] } : std::nullopt };
+            if (changed && AddToShot(fields, *changed) && IsShotValid(*changed)) parsed.File.Shots[*index] = std::move(*changed);
+            else ++parsed.Skipped;
         }
 
         for (RawSequence& raw : rawSequences)
@@ -773,6 +849,7 @@ namespace DevTools::Viewer::Director::System
             }
 
             text += FormatMark(shot);
+            text += FormatMoves(shot);
         }
 
         for (const Sequence& sequence : file.Sequences)

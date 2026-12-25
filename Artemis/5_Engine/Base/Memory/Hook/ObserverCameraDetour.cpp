@@ -17,6 +17,11 @@ namespace
     using Common::Math::Type::Vec3;
     using Engine::Base::Memory::System::GameCameraService;
     using Engine::Base::Memory::Type::ObserverCamera::CameraOverride;
+    using Engine::Base::Memory::Type::ObserverCamera::FovState;
+    using Engine::Base::Memory::Type::ObserverCamera::WorkBackup;
+
+    using Engine::Base::Memory::System::ApplyPose;
+    using Engine::Base::Memory::System::RestorePose;
 
     using Engine::Base::Hook::System::k_DrainTimeout;
     using Engine::Base::Memory::Type::Signature::k_ObserverCameraPrologue;
@@ -24,25 +29,8 @@ namespace
     using Engine::Base::Memory::Type::Signature::k_ObserverCameraWindow;
     using Engine::Base::Memory::Type::Signature::k_TelemetryIdModifier;
     using Engine::Base::Memory::Type::ObserverCamera::k_ObserverUserStride;
-    using Engine::Base::Memory::Type::ObserverCamera::k_ObserverParentFlag;
-    using Engine::Base::Memory::Type::ObserverCamera::k_ObserverWorkAxes;
-    using Engine::Base::Memory::Type::ObserverCamera::k_ObserverWorkAxesSize;
-    using Engine::Base::Memory::Type::ObserverCamera::k_ObserverWorkDistance;
-    using Engine::Base::Memory::Type::ObserverCamera::k_ObserverWorkDistanceSize;
-    using Engine::Base::Memory::Type::ObserverCamera::k_ObserverWorkFocus;
-    using Engine::Base::Memory::Type::ObserverCamera::k_ObserverWorkFocusSize;
     using Engine::Base::Memory::Type::ObserverCamera::k_OverrideUser;
     using Engine::Base::Memory::Type::ObserverCamera::k_ThreadContextObserverGlobalsOffset;
-
-    // What the hook changes in the observer of the user, kept on the stack to put it back.
-    struct WorkBackup
-    {
-        std::array<std::uint8_t, k_ObserverWorkFocusSize> Focus{};
-        std::array<std::uint8_t, k_ObserverWorkDistanceSize> Distance{};
-        std::array<std::uint8_t, k_ObserverWorkAxesSize> Axes{};
-        std::uint8_t ParentFlag{};
-        bool IsSaved{};
-    };
 
     // return: Whether the value can be a pointer to a structure of the engine (not null and aligned to 8 bytes).
     auto IsPlausiblePointer(std::uintptr_t value) -> bool
@@ -92,53 +80,7 @@ namespace
         const Vec3 forward{ VecMath::Normalize(pose.Forward) };
         const Vec3 up{ VecMath::Normalize(VecMath::Subtract(pose.Up, VecMath::Scale(forward, VecMath::Dot(pose.Up, forward)))) };
 
-        return CameraOverride{ .Eye = pose.Eye, .Forward = forward, .Up = up };
-    }
-
-    // Saves what is going to be written, then writes the pose: focus = eye, offset 0, distance 0, forward, up, and the parent flag off.
-    // return: False when the memory could not be written. The backup says whether something was saved.
-    auto ApplyPose(std::uint8_t* observer, const CameraOverride& pose, WorkBackup& backup) -> bool
-    {
-        __try
-        {
-            std::memcpy(backup.Focus.data(), observer + k_ObserverWorkFocus, k_ObserverWorkFocusSize);
-            std::memcpy(backup.Distance.data(), observer + k_ObserverWorkDistance, k_ObserverWorkDistanceSize);
-            std::memcpy(backup.Axes.data(), observer + k_ObserverWorkAxes, k_ObserverWorkAxesSize);
-            backup.ParentFlag = observer[k_ObserverParentFlag];
-            backup.IsSaved = true;
-
-            const std::array<float, 6> focus{ pose.Eye.X, pose.Eye.Y, pose.Eye.Z, 0.0f, 0.0f, 0.0f };
-            const float distance{ 0.0f };
-            const std::array<float, 6> axes{ pose.Forward.X, pose.Forward.Y, pose.Forward.Z, pose.Up.X, pose.Up.Y, pose.Up.Z };
-
-            std::memcpy(observer + k_ObserverWorkFocus, focus.data(), sizeof(focus));
-            std::memcpy(observer + k_ObserverWorkDistance, &distance, sizeof(distance));
-            std::memcpy(observer + k_ObserverWorkAxes, axes.data(), sizeof(axes));
-
-            observer[k_ObserverParentFlag] = 0;
-            return true;
-        }
-        __except (EXCEPTION_EXECUTE_HANDLER)
-        {
-            return false;
-        }
-    }
-
-    // return: False when the memory could not be written.
-    auto RestorePose(std::uint8_t* observer, const WorkBackup& backup) -> bool
-    {
-        __try
-        {
-            std::memcpy(observer + k_ObserverWorkFocus, backup.Focus.data(), k_ObserverWorkFocusSize);
-            std::memcpy(observer + k_ObserverWorkDistance, backup.Distance.data(), k_ObserverWorkDistanceSize);
-            std::memcpy(observer + k_ObserverWorkAxes, backup.Axes.data(), k_ObserverWorkAxesSize);
-            observer[k_ObserverParentFlag] = backup.ParentFlag;
-            return true;
-        }
-        __except (EXCEPTION_EXECUTE_HANDLER)
-        {
-            return false;
-        }
+        return CameraOverride{ .Eye = pose.Eye, .Forward = forward, .Up = up, .Fov = pose.Fov };
     }
 }
 
@@ -181,6 +123,10 @@ namespace Engine::Base::Memory::Hook
                     isFaulted = true;
                     if (backup.IsSaved && !RestorePose(observer, backup)) self->m_OverrideStore.CountFault();
                     observer = nullptr;
+                }
+                else
+                {
+                    self->m_OverrideStore.SetFovState(backup.IsFovSaved ? FovState::Applied : exact.Fov ? FovState::Ignored : FovState::None);
                 }
             }
 

@@ -3,6 +3,7 @@ module;
 #include <windows.h>
 
 module Engine.Base.Memory.System;
+import :ObserverWork;
 import :Camera;
 
 import Common.Math.Type;
@@ -32,6 +33,7 @@ namespace
     using Engine::Base::Memory::Type::GameCamera::k_ViewToWorldRight;
     using Engine::Base::Memory::Type::GameCamera::k_ViewToWorldUp;
     using Engine::Base::Memory::Type::ObserverCamera::CameraOverride;
+    using Engine::Base::Memory::Type::ObserverCamera::FovState;
     using Engine::Base::Memory::Type::ObserverCamera::k_OverrideMaxEyeLength;
     using Engine::Base::Memory::Type::ObserverCamera::k_OverrideTolerance;
     using Engine::Base::Memory::Type::Signature::k_RenderProjectionRva;
@@ -107,9 +109,9 @@ namespace Engine::Base::Memory::System
         };
     }
 
-    auto GameCameraService::SetOverride(const Vec3& eye, const Vec3& forward, const Vec3& up) -> bool
+    auto GameCameraService::SetOverride(const Vec3& eye, const Vec3& forward, const Vec3& up, std::optional<float> verticalFov) -> bool
     {
-        const CameraOverride pose{ .Eye = eye, .Forward = forward, .Up = up };
+        const CameraOverride pose{ .Eye = eye, .Forward = forward, .Up = up, .Fov = verticalFov ? ObserverFovOf(*verticalFov) : std::nullopt };
 
         if (!this->IsValidOverride(pose))
         {
@@ -129,6 +131,11 @@ namespace Engine::Base::Memory::System
     auto GameCameraService::IsOverrideActive() const -> bool
     {
         return m_OverrideStore.IsActive();
+    }
+
+    auto GameCameraService::GetFovState() const -> FovState
+    {
+        return m_OverrideStore.GetFovState();
     }
 
     auto GameCameraService::GetOverrideFaultCount() const -> std::uint32_t

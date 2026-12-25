@@ -277,6 +277,12 @@
     <ClCompile Include="Director\State\TrackStore.ixx">
       <Filter>Director\State</Filter>
     </ClCompile>
+    <ClCompile Include="Director\State\PathStore.ixx">
+      <Filter>Director\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Director\State\PathStore.cpp">
+      <Filter>Director\State</Filter>
+    </ClCompile>
     <ClCompile Include="Director\System\DirectorService.cpp">
       <Filter>Director\System</Filter>
     </ClCompile>
@@ -319,7 +325,22 @@
     <ClCompile Include="Director\System\TrackService.ixx">
       <Filter>Director\System</Filter>
     </ClCompile>
+    <ClCompile Include="Director\System\DirectorPaths.ixx">
+      <Filter>Director\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Director\System\DirectorPaths.cpp">
+      <Filter>Director\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Director\System\PathService.ixx">
+      <Filter>Director\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Director\System\PathService.cpp">
+      <Filter>Director\System</Filter>
+    </ClCompile>
     <ClCompile Include="Director\Type\DevTools.Viewer.Director.Type.ixx">
+      <Filter>Director\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Director\Type\DirectorMoves.ixx">
       <Filter>Director\Type</Filter>
     </ClCompile>
     <ClCompile Include="Geometry\System\ZoneGeometry.cpp">

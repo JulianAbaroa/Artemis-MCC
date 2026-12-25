@@ -11,6 +11,7 @@ namespace
 {
     using Engine::Base::Memory::Type::Store::RequestStamp;
 
+    using Engine::Base::Memory::Type::ObserverCamera::k_OverrideValues;
     using Engine::Base::Memory::Type::Store::k_SlotReadAttempts;
 
     auto NowNanoseconds() -> std::int64_t
@@ -40,10 +41,11 @@ namespace Engine::Base::Memory::State
         slot.Sequence.store(sequence + 1, std::memory_order_relaxed);
         std::atomic_thread_fence(std::memory_order_release);
 
-        const std::array<float, 9> values{
+        const std::array<float, k_OverrideValues> values{
             pose.Eye.X, pose.Eye.Y, pose.Eye.Z,
             pose.Forward.X, pose.Forward.Y, pose.Forward.Z,
-            pose.Up.X, pose.Up.Y, pose.Up.Z };
+            pose.Up.X, pose.Up.Y, pose.Up.Z,
+            pose.Fov.value_or(0.0f) };
 
         for (std::size_t i{ 0 }; i < values.size(); ++i) slot.Values[i].store(values[i], std::memory_order_relaxed);
 
@@ -78,7 +80,7 @@ namespace Engine::Base::Memory::State
             const std::uint32_t before{ slot.Sequence.load(std::memory_order_acquire) };
             if ((before & 1u) != 0) continue;
 
-            std::array<float, 9> values{};
+            std::array<float, k_OverrideValues> values{};
             for (std::size_t i{ 0 }; i < values.size(); ++i) values[i] = slot.Values[i].load(std::memory_order_relaxed);
             const bool isActive{ slot.IsActive.load(std::memory_order_relaxed) };
             const RequestStamp stamp{ .Nanoseconds = slot.StampNanoseconds.load(std::memory_order_relaxed),
@@ -93,6 +95,7 @@ namespace Engine::Base::Memory::State
             pose.Eye = { values[0], values[1], values[2] };
             pose.Forward = { values[3], values[4], values[5] };
             pose.Up = { values[6], values[7], values[8] };
+            if (values[9] > 0.0f) pose.Fov = values[9];
             return pose;
         }
 
@@ -117,5 +120,15 @@ namespace Engine::Base::Memory::State
     auto CameraOverrideStore::GetFaultCount() const -> std::uint32_t
     {
         return m_FaultCount.load(std::memory_order_relaxed);
+    }
+
+    auto CameraOverrideStore::SetFovState(FovState state) -> void
+    {
+        m_FovState.store(state, std::memory_order_relaxed);
+    }
+
+    auto CameraOverrideStore::GetFovState() const -> FovState
+    {
+        return m_FovState.load(std::memory_order_relaxed);
     }
 }

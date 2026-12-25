@@ -4,6 +4,7 @@ module;
 
 module DevTools.Workbench.Director.System;
 
+import Common.Math.Type;
 import DevTools.Gui.Widget.System;
 import DevTools.Viewer.Options.Type;
 import DevTools.Viewer.Camera.Type;
@@ -29,6 +30,9 @@ namespace
     using DevTools::Viewer::Director::Type::GhostPhase;
     using DevTools::Viewer::Director::Type::GhostPick;
     using DevTools::Viewer::Director::Type::ImportCount;
+    using DevTools::Viewer::Director::Type::PathFile;
+    using DevTools::Viewer::Director::Type::PathLibrary;
+    using DevTools::Viewer::Director::Type::PathSpace;
     using DevTools::Viewer::Director::Type::FollowPreset;
     using DevTools::Viewer::Director::Type::FollowRole;
     using DevTools::Viewer::Director::Type::Sequence;
@@ -37,6 +41,7 @@ namespace
     using DevTools::Viewer::Director::Type::ShotEndKind;
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotMark;
+    using DevTools::Viewer::Director::Type::ShotPath;
     using DevTools::Viewer::Director::Type::SubjectKey;
     using DevTools::Viewer::Director::Type::SubjectTrack;
     using DevTools::Viewer::Director::Type::TrackStatus;
@@ -82,17 +87,25 @@ namespace
     using DevTools::Viewer::Director::System::RemoveShot;
     using DevTools::Viewer::Director::System::RenameSequence;
     using DevTools::Viewer::Director::System::SanitizeName;
-    using DevTools::Viewer::Director::System::ShotKindName;
+    using DevTools::Viewer::Director::System::PathLength;
+    using DevTools::Viewer::Director::System::ShotTypeName;
     using DevTools::Workbench::Options::System::OptionsUIService;
 
+    using Common::Math::Type::k_DegreesPerRadian;
     using DevTools::Viewer::Director::Type::k_DefaultShotRounds;
     using DevTools::Viewer::Director::Type::k_DefaultShotSeconds;
     using DevTools::Viewer::Director::Type::k_FollowMaxElevation;
     using DevTools::Viewer::Director::Type::k_FollowPresets;
+    using DevTools::Viewer::Director::Type::k_MaxFovDegrees;
+    using DevTools::Viewer::Director::Type::k_MinFovDegrees;
 
     constexpr std::size_t k_NameBufferSize{ 64 };
     constexpr float k_MaxShotSeconds{ 600.0f };
     constexpr int k_MaxShotRounds{ 20 };
+    constexpr float k_MaxPathSeconds{ 100000.0f };
+
+    // The field of view a shot gets when the one of the game is not known, near the default of the game.
+    constexpr float k_DefaultFovDegrees{ 49.0f };
 
     // Names of the drag and drop payloads: a shot of the library (its id and place) and a slot of the sequence list (its place).
     constexpr const char* k_ShotPayload{ "DIRECTOR_SHOT" };
@@ -156,8 +169,9 @@ namespace
 namespace DevTools::Workbench::Director::System
 {
     DirectorUIService::DirectorUIService(OptionsStore& optionsStore, CameraStore& cameraStore, DirectorStore& directorStore, const TheaterStore& theaterStore,
-        const TrackStore& trackStore) :
-        m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_DirectorStore(directorStore), m_TheaterStore(theaterStore), m_TrackStore(trackStore)
+        const TrackStore& trackStore, const PathStore& pathStore, const AnimatorStore& animatorStore, const CameraService& cameraService) :
+        m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_DirectorStore(directorStore), m_TheaterStore(theaterStore), m_TrackStore(trackStore),
+        m_PathStore(pathStore), m_AnimatorStore(animatorStore), m_CameraService(cameraService)
     {
     }
 
@@ -204,9 +218,24 @@ namespace DevTools::Workbench::Director::System
         const ImVec4 warningColor{ 1.0f, 0.6f, 0.0f, 1.0f };
         if (!status.IsPlaying) ImGui::TextDisabled(isActive ? "stopped" : "activate the Viewer (F4) to play");
         else if (status.IsHolding && status.Ghost) ImGui::TextColored(warningColor, "%s: waiting for its ghost", playing.c_str());
+        else if (status.IsHolding && !status.MoveProblem.empty()) ImGui::TextColored(warningColor, "%s: shot %zu/%zu has no picture", playing.c_str(), status.Index + 1, status.Count);
         else if (status.IsHolding) ImGui::TextColored(warningColor, "%s: waiting for a shot it can play", playing.c_str());
         else ImGui::Text("%s: shot %zu/%zu, %s", playing.c_str(), status.Index + 1, status.Count,
             DescribeShotProgress(status.End, static_cast<double>(status.ElapsedSeconds), status.RoundChanges).c_str());
+
+        if (!status.MoveProblem.empty())
+        {
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextColored(warningColor, "%s", status.MoveProblem.c_str());
+            ImGui::PopTextWrapPos();
+        }
+        if (status.FovDegrees)
+        {
+            const std::optional<float> seen{ m_CameraService.GetGameFov() };
+            const std::string drawn{ seen ? std::format("{:.1f}", *seen * k_DegreesPerRadian) : std::string{ "?" } };
+            if (status.IsFovIgnored) ImGui::TextColored(warningColor, "field of view: %.1f asked, the game ignores it (%s)", *status.FovDegrees, drawn.c_str());
+            else ImGui::TextDisabled("field of view: %.1f asked, %s seen", *status.FovDegrees, drawn.c_str());
+        }
 
         if (status.IsTheaterClock) ImGui::TextDisabled("clock: the theater");
         if (status.Ghost)
@@ -361,7 +390,7 @@ namespace DevTools::Workbench::Director::System
 
             ImGui::PushID(static_cast<int>(slot));
 
-            const std::string label{ shot ? std::format("{} {} {}{}", isCurrent ? ">" : "-", ShotKindName(shot->Kind), shot->Name, shot->IsEnabled ? "" : " (off)")
+            const std::string label{ shot ? std::format("{} {} {}{}", isCurrent ? ">" : "-", ShotTypeName(*shot), shot->Name, shot->IsEnabled ? "" : " (off)")
                 : std::string{ "- (missing shot)" } };
 
             // note: The button goes FIRST and the row after it. The row is a Selectable as wide as the window, so a button placed after it (SameLine)
@@ -499,7 +528,7 @@ namespace DevTools::Workbench::Director::System
             if (ImGui::InputText("##name", name.data(), name.size())) EditShot(m_DirectorStore, id, [&name](Shot& edited) { edited.Name = SanitizeName(name.data()); });
 
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(std::string{ ShotKindName(shot.Kind) }.c_str());
+            ImGui::TextUnformatted(std::string{ ShotTypeName(shot) }.c_str());
             if (DoesShotNeedAgent(shot.Kind))
             {
                 StatusGuiService::ShowTooltip(shot.Kind == ShotKind::Follow ? "Follows the next living bot in turn, or a ghost with runs loaded; the selected agent is not stored."
@@ -588,7 +617,116 @@ namespace DevTools::Workbench::Director::System
             this->DrawFollowFields(id, shot);
             this->DrawGhost(shot);
         }
+        this->DrawMove(shot);
         this->DrawMark(shot);
+    }
+
+    auto DirectorUIService::DrawMove(const Shot& shot) -> void
+    {
+        if (shot.Kind == ShotKind::Pov) return;
+
+        const std::uint32_t id{ shot.Id };
+        const std::string fov{ shot.FovDegrees ? std::format(", field of view {:.1f}", *shot.FovDegrees) : std::string{} };
+        const std::string label{ std::format("Camera: {}{}###move", shot.Path ? std::format("path {}", shot.Path->File) : std::string{ "as its type" }, fov) };
+        if (!ImGui::TreeNode(label.c_str())) return;
+
+        if (shot.Kind == ShotKind::Fixed)
+        {
+            constexpr std::array<const char*, 2> k_MoveLabels{ "Stays", "Path of a file" };
+            const std::shared_ptr<const PathLibrary> library{ m_PathStore.Share() };
+            int move{ shot.Path ? 1 : 0 };
+
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
+            ImGui::BeginDisabled(!shot.Path && library->Names.empty());
+            if (ImGui::Combo("##move", &move, k_MoveLabels.data(), static_cast<int>(k_MoveLabels.size())))
+            {
+                EditShot(m_DirectorStore, id, [move, &library](Shot& edited) {
+                    if (move == 0) edited.Path.reset();
+                    else if (!edited.Path && !library->Names.empty()) edited.Path = ShotPath{ .File = library->Names.front() };
+                });
+            }
+            ImGui::EndDisabled();
+            StatusGuiService::ShowTooltip("Stays: the pose saved. Path of a file: the camera goes along a file of the folder Director\\Paths, the same in every take. The names are read while the Viewer is active.");
+
+            if (!shot.Path && library->Names.empty()) ImGui::TextDisabled("no files in Director\\Paths, or the Viewer is off");
+            if (shot.Path) this->DrawPath(id, *shot.Path);
+        }
+
+        bool isOwnFov{ shot.FovDegrees.has_value() };
+        if (ImGui::Checkbox("Own field of view", &isOwnFov))
+        {
+            const float seen{ std::clamp(m_CameraService.GetGameFov().value_or(k_DefaultFovDegrees / k_DegreesPerRadian) * k_DegreesPerRadian, k_MinFovDegrees, k_MaxFovDegrees) };
+            EditShot(m_DirectorStore, id, [isOwnFov, seen](Shot& edited) { edited.FovDegrees = isOwnFov ? std::optional<float>{ seen } : std::nullopt; });
+        }
+        StatusGuiService::ShowTooltip("The vertical field of view of the picture in degrees while the shot plays. Off: the one of the file of the path, else the one of the settings of the game.");
+        if (shot.FovDegrees)
+        {
+            float degrees{ *shot.FovDegrees };
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+            if (ImGui::DragFloat("##fov", &degrees, 0.1f, k_MinFovDegrees, k_MaxFovDegrees, "%.1f deg", ImGuiSliderFlags_AlwaysClamp))
+            {
+                EditShot(m_DirectorStore, id, [degrees](Shot& edited) { edited.FovDegrees = degrees; });
+            }
+        }
+
+        ImGui::TreePop();
+    }
+
+    auto DirectorUIService::DrawPath(std::uint32_t id, const ShotPath& path) -> void
+    {
+        const auto change{ [this, id](const std::function<void(ShotPath&)>& edit)
+        {
+            EditShot(m_DirectorStore, id, [&edit](Shot& edited) {
+                if (edited.Path) edit(*edited.Path);
+            });
+        } };
+
+        const std::shared_ptr<const PathLibrary> library{ m_PathStore.Share() };
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
+        if (ImGui::BeginCombo("file##path", path.File.c_str()))
+        {
+            for (const std::string& name : library->Names)
+            {
+                if (ImGui::Selectable(name.c_str(), name == path.File)) change([&name](ShotPath& edited) { edited.File = name; });
+            }
+            ImGui::EndCombo();
+        }
+
+        const auto file{ library->Files.find(path.File) };
+        const PathFile known{ file != library->Files.end() ? file->second : PathFile{} };
+        const bool isOfActor{ known.Path && known.Path->Space == PathSpace::Actor };
+        if (known.Path)
+        {
+            ImGui::TextDisabled("%.2f s, %zu poses, %s", PathLength(*known.Path), known.Path->Samples.size(), isOfActor ? "relative to an actor" : "in the world");
+        }
+        if (!known.Problem.empty()) ImGui::TextColored(ImVec4{ 1.0f, 0.6f, 0.0f, 1.0f }, "%s", known.Problem.c_str());
+
+        if (isOfActor)
+        {
+            const std::string ofFile{ std::format("the one of the file ({})", known.Path->Actor.empty() ? "none" : known.Path->Actor) };
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
+            if (ImGui::BeginCombo("actor##path", path.Actor.empty() ? ofFile.c_str() : path.Actor.c_str()))
+            {
+                if (ImGui::Selectable(ofFile.c_str(), path.Actor.empty())) change([](ShotPath& edited) { edited.Actor.clear(); });
+                for (const auto& actor : m_AnimatorStore.CopyScene().Actors)
+                {
+                    ImGui::PushID(static_cast<int>(actor.Id));
+                    if (ImGui::Selectable(actor.Name.c_str(), actor.Name == path.Actor)) change([&actor](ShotPath& edited) { edited.Actor = SanitizeName(actor.Name); });
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+            StatusGuiService::ShowTooltip("The actor of the scene of the Animator the path is relative to: its place on the floor and where it faces.");
+        }
+
+        float from{ static_cast<float>(path.FromSeconds) };
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+        if (ImGui::DragFloat("from##path", &from, 0.05f, 0.0f, k_MaxPathSeconds, "%.2f s", ImGuiSliderFlags_AlwaysClamp))
+        {
+            change([from](ShotPath& edited) { edited.FromSeconds = static_cast<double>(from); });
+        }
+        StatusGuiService::ShowTooltip("The second of the file the shot starts at. Past the end of the file the camera stays at its last pose.");
     }
 
     auto DirectorUIService::DrawImport(const DirectorFile& file) -> void
@@ -671,7 +809,7 @@ namespace DevTools::Workbench::Director::System
                 ImGui::PushID(static_cast<int>(shot.Id));
                 if (ImGui::SmallButton("Import##shot")) ids.push_back(shot.Id);
                 ImGui::SameLine();
-                ImGui::Text("%s %s", std::string{ ShotKindName(shot.Kind) }.c_str(), shot.Name.c_str());
+                ImGui::Text("%s %s", std::string{ ShotTypeName(shot) }.c_str(), shot.Name.c_str());
                 if (isHere(shot))
                 {
                     ImGui::SameLine();

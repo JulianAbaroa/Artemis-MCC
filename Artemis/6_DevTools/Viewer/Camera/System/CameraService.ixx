@@ -49,7 +49,14 @@ export namespace DevTools::Viewer::Camera::System
 
         // Asks for the pose of the director (VW.14): the next Update in Free mode asks the game for it (the override of the game camera). It is used
         // once. A pose that is not finite is ignored. Yaw and pitch are in radians.
-        auto SetScriptedPose(const Vec3& eye, float yaw, float pitch) -> void;
+        // param verticalFov: The vertical field of view of the picture in radians, none for the one of the settings of the game.
+        auto SetScriptedPose(const Vec3& eye, float yaw, float pitch, std::optional<float> verticalFov = std::nullopt) -> void;
+
+        // return: Whether the game did not take the field of view of the last pose that had one: its camera is in a mode that does not let it change.
+        auto IsFovIgnored() const -> bool;
+
+        // return: The vertical field of view the game drew this frame with, in radians, or nothing without its camera.
+        auto GetGameFov() const -> std::optional<float>;
 
         // The render pose: the one the overlay is drawn with. It is the camera of the game read this frame, or the pose asked of the game when there
         // is no valid game camera. With a pose asked it is NOT that pose: the game draws one frame behind the request, so the overlay must use what the
@@ -118,6 +125,7 @@ export namespace DevTools::Viewer::Camera::System
         Vec3 m_ScriptedEye{};
         float m_ScriptedYaw{ 0.0f };
         float m_ScriptedPitch{ 0.0f };
+        std::optional<float> m_ScriptedFov{};
 
         // Projection terms of the last Build: the focal values and the off-center terms of x and y.
         float m_FocalX{ 1.0f };

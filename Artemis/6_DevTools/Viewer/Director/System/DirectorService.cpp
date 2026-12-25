@@ -22,6 +22,7 @@ namespace
     using std::chrono::steady_clock;
 
     using DevTools::Viewer::Director::Type::AdvanceInput;
+    using DevTools::Viewer::Director::Type::CameraPose;
     using DevTools::Viewer::Director::Type::CuePhase;
     using DevTools::Viewer::Director::Type::DirectorFileInfo;
     using DevTools::Viewer::Director::Type::DirectorStatus;
@@ -41,12 +42,15 @@ namespace
     using DevTools::Viewer::Director::Type::WallRequest;
     using DevTools::Viewer::Director::Type::WallResult;
     using DevTools::Viewer::Director::Type::ParsedDirector;
+    using DevTools::Viewer::Director::Type::PathLibrary;
+    using DevTools::Viewer::Director::Type::PathSpace;
     using DevTools::Viewer::Director::Type::RoundKey;
     using DevTools::Viewer::Director::Type::Shot;
     using DevTools::Viewer::Director::Type::ShotEndKind;
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotPose;
     using DevTools::Viewer::Director::Type::ShotYawPitch;
+    using DevTools::Viewer::Director::Type::StageActor;
     using DevTools::Viewer::Director::Type::SubjectKey;
     using DevTools::Viewer::Roster::Type::RosterEntry;
     using DevTools::Viewer::Theater::Type::TheaterHold;
@@ -60,6 +64,8 @@ namespace
     using DevTools::Viewer::Director::Type::k_FollowCraneRiseFactor;
     using DevTools::Viewer::Director::Type::k_FollowWallLengthSlack;
     using DevTools::Viewer::Director::Type::k_CueStillSeconds;
+    using DevTools::Viewer::Director::Type::k_DirectorFolder;
+    using DevTools::Viewer::Director::Type::k_PathWaitSeconds;
     using DevTools::Viewer::Director::Type::k_LongCueSeconds;
     using DevTools::Viewer::Director::Type::k_LoopMarginSeconds;
     using DevTools::Viewer::Director::Type::k_MaxCarrySeconds;
@@ -70,13 +76,16 @@ namespace
     using DevTools::Viewer::Director::Type::k_RetrySeconds;
     using DevTools::Viewer::Director::Type::k_TracksAhead;
 
-    constexpr std::string_view k_DirectorFolder{ "Director" };
     constexpr std::string_view k_FileExtension{ ".txt" };
     constexpr std::string_view k_FirstBackupExtension{ ".v1.bak" };
     constexpr std::string_view k_SecondBackupExtension{ ".v2.bak" };
 
     // What the header of a file says since it may have the marks of the shots. A file without it is of an Artemis that had none.
     constexpr std::string_view k_MarksHeader{ "#   ghost|" };
+
+    // The same for the paths of the camera, and what the copy of a file without it is called.
+    constexpr std::string_view k_MovesHeader{ "#   path|" };
+    constexpr std::string_view k_MovesBackupExtension{ ".cam.bak" };
 
     // return: The file of the map inside the Artemis folder.
     auto FileOf(const std::string& directory, const std::string& key) -> std::filesystem::path
@@ -131,6 +140,7 @@ namespace DevTools::Viewer::Director::System
         DirectorFileInfo info{ .MapKey = key };
         m_IsFirstVersionOnDisk = false;
         m_IsBeforeMarksOnDisk = false;
+        m_IsBeforeMovesOnDisk = false;
 
         if (directory.empty())
         {
@@ -156,6 +166,7 @@ namespace DevTools::Viewer::Director::System
                 info.Message = LoadedMessage(parsed);
                 m_IsFirstVersionOnDisk = parsed.IsMigrated;
                 m_IsBeforeMarksOnDisk = !parsed.IsMigrated && !text.contains(k_MarksHeader);
+                m_IsBeforeMovesOnDisk = !parsed.IsMigrated && !m_IsBeforeMarksOnDisk && !text.contains(k_MovesHeader);
                 m_Store.SetFile(std::move(parsed.File));
             }
         }
@@ -184,11 +195,11 @@ namespace DevTools::Viewer::Director::System
         std::error_code error{};
         std::filesystem::create_directories(path.parent_path(), error);
 
-        // note: The first save over a file of the first version, or of an Artemis that had no marks, keeps that text aside once, so it can be undone by hand.
-        if ((m_IsFirstVersionOnDisk || m_IsBeforeMarksOnDisk) && !error)
+        // note: The first save over a file of the first version, or of an Artemis that had no marks or no paths, keeps that text aside once, so it can be undone by hand.
+        if ((m_IsFirstVersionOnDisk || m_IsBeforeMarksOnDisk || m_IsBeforeMovesOnDisk) && !error)
         {
             std::filesystem::path backup{ path };
-            backup += m_IsFirstVersionOnDisk ? k_FirstBackupExtension : k_SecondBackupExtension;
+            backup += m_IsFirstVersionOnDisk ? k_FirstBackupExtension : m_IsBeforeMarksOnDisk ? k_SecondBackupExtension : k_MovesBackupExtension;
 
             std::error_code backupError{};
             if (!std::filesystem::exists(backup, backupError) && !backupError) std::filesystem::copy_file(path, backup, backupError);
@@ -218,6 +229,7 @@ namespace DevTools::Viewer::Director::System
         {
             m_IsFirstVersionOnDisk = false;
             m_IsBeforeMarksOnDisk = false;
+            m_IsBeforeMovesOnDisk = false;
         }
 
         // note: The save that writes the migration says so, because it replaces the "migrated" message of the load, which is the one place the user reads it.
@@ -701,6 +713,55 @@ namespace DevTools::Viewer::Director::System
         m_FollowLift.reset();
     }
 
+    auto DirectorService::IsPathDue(const Shot& shot, const DirectorInput& input) -> bool
+    {
+        const std::string_view name{ shot.Path ? std::string_view{ shot.Path->File } : std::string_view{} };
+        if (m_PathName != name)
+        {
+            m_PathName = name;
+            m_Path.reset();
+            m_PathSince = input.Now;
+        }
+        if (!shot.Path || m_Path) return false;
+
+        // note: A file that could not be read is taken as soon as it can, also in the middle of the shot.
+        const std::shared_ptr<const PathLibrary> library{ m_PathStore.Share() };
+        const auto file{ library->Files.find(m_PathName) };
+        if (file == library->Files.end()) return duration<double>(input.Now - m_PathSince).count() < k_PathWaitSeconds;
+
+        m_Path = file->second.Path;
+        return false;
+    }
+
+    auto DirectorService::FixedPose(const Shot& shot, const DirectorInput& input, double elapsed) -> std::optional<CameraPose>
+    {
+        m_MoveProblem.clear();
+        if (!shot.Path) return CameraPose{ .Eye = shot.Eye, .Yaw = shot.Yaw, .Pitch = shot.Pitch };
+
+        const std::shared_ptr<const PathLibrary> library{ m_PathStore.Share() };
+        const auto file{ library->Files.find(shot.Path->File) };
+        if (file == library->Files.end() && !m_Path) m_MoveProblem = std::format("the file {} is being read", shot.Path->File);
+        else if (file != library->Files.end() && !file->second.Problem.empty()) m_MoveProblem = std::format("the file {}: {}", shot.Path->File, file->second.Problem);
+        if (!m_Path) return std::nullopt;
+
+        const CameraPose pose{ SamplePath(*m_Path, shot.Path->FromSeconds + elapsed) };
+        if (m_Path->Space == PathSpace::World) return pose;
+
+        const std::string& name{ shot.Path->Actor.empty() ? m_Path->Actor : shot.Path->Actor };
+        const StageActor* const actor{ FindStageActor(input.Actors, name) };
+        if (actor == nullptr)
+        {
+            m_MoveProblem = name.empty() ? std::format("the file {} is relative to an actor and nothing says which one", shot.Path->File)
+                : std::format("the actor {} is not in the scene of the Animator", name);
+            return std::nullopt;
+        }
+        if (m_MoveProblem.empty() && std::ranges::count(input.Actors, name, &StageActor::Name) > 1)
+        {
+            m_MoveProblem = std::format("the scene has more than one actor {}: the first one is used", name);
+        }
+        return PlaceAtActor(pose, *actor);
+    }
+
     auto DirectorService::Begin(std::size_t first, int direction, const DirectorInput& input) -> void
     {
         const bool hasRuns{ m_ClockLoad != 0 };
@@ -749,6 +810,9 @@ namespace DevTools::Viewer::Director::System
         m_ShotStartSeconds = input.Theater.Seconds;
         m_LoopedSeconds = 0.0;
         m_Elapsed = 0.0;
+        m_PathName.clear();
+        m_Path.reset();
+        this->IsPathDue(shot, input);
 
         if (shot.Kind == ShotKind::Pov)
         {
@@ -912,6 +976,15 @@ namespace DevTools::Viewer::Director::System
             if (isCueDue || isChosen) this->StartCue(shot, input);
             else if (isClockChanged && m_ClockLoad == 0 && m_Cue != CuePhase::Done) m_Cue = CuePhase::None;
 
+            // The file of a path is on its way: the shot is at its start until it comes.
+            if (m_Cue != CuePhase::Done && this->IsPathDue(shot, input))
+            {
+                m_ShotStart = input.Now;
+                m_ShotStartSeconds = input.Theater.Seconds;
+                m_StillUntil = After(input.Now, k_CueStillSeconds);
+                return this->Publish(input);
+            }
+
             this->StepCue(shot, input);
             if (m_Cue != CuePhase::None && m_Cue != CuePhase::Running) return this->Publish(input);
 
@@ -1050,14 +1123,30 @@ namespace DevTools::Viewer::Director::System
 
         const double elapsed{ (std::max)(0.0, this->ElapsedOf(*shot, input)) };
         m_Elapsed = elapsed;
+        status.ElapsedSeconds = static_cast<float>(elapsed);
+        status.End = shot->End;
 
-        DirectorFrame frame{ .IsPlaying = true, .HasShot = true, .Kind = shot->Kind, .Hold = hold };
+        DirectorFrame frame{ .IsPlaying = true, .HasShot = true, .Kind = shot->Kind, .Hold = hold, .FovDegrees = shot->FovDegrees };
 
         if (shot->Kind == ShotKind::Fixed)
         {
-            frame.Eye = shot->Eye;
-            frame.Yaw = shot->Yaw;
-            frame.Pitch = shot->Pitch;
+            const std::optional<CameraPose> pose{ this->FixedPose(*shot, input, elapsed) };
+            status.MoveProblem = m_MoveProblem;
+
+            // note: Nothing is made up in its place: the camera stays where it was, and the time of the shot goes on.
+            if (!pose)
+            {
+                DirectorFrame waiting{ this->WaitingFrame(input) };
+                waiting.Hold = hold;
+                status.PovPlayer = waiting.PovPlayer;
+                m_Store.SetStatus(std::move(status));
+                return waiting;
+            }
+
+            frame.Eye = pose->Eye;
+            frame.Yaw = pose->Yaw;
+            frame.Pitch = pose->Pitch;
+            if (!frame.FovDegrees) frame.FovDegrees = pose->FovDegrees;
         }
         else if (shot->Kind == ShotKind::Orbit)
         {
@@ -1084,18 +1173,19 @@ namespace DevTools::Viewer::Director::System
         }
 
         // note: A POV shot has no pose, only who the game shows.
-        m_KeptFrame = DirectorFrame{ .IsPlaying = true, .IsKept = shot->Kind != ShotKind::Pov, .Eye = frame.Eye, .Yaw = frame.Yaw, .Pitch = frame.Pitch, .PovPlayer = frame.PovPlayer };
+        m_KeptFrame = DirectorFrame{ .IsPlaying = true, .IsKept = shot->Kind != ShotKind::Pov, .Eye = frame.Eye, .Yaw = frame.Yaw, .Pitch = frame.Pitch,
+            .FovDegrees = frame.FovDegrees, .PovPlayer = frame.PovPlayer };
 
         status.IsHolding = false;
-        status.ElapsedSeconds = static_cast<float>(elapsed);
         status.IsTheaterClock = !this->IsOnRealClock(*shot);
         status.RoundChanges = m_RoundChanges;
         status.ShotId = shot->Id;
         status.Kind = shot->Kind;
-        status.End = shot->End;
         status.ShotName = shot->Name;
         status.PovPlayer = frame.PovPlayer;
         status.Followed = frame.Followed;
+        status.FovDegrees = frame.FovDegrees;
+        status.IsFovIgnored = frame.FovDegrees && input.IsFovIgnored;
 
         m_Store.SetStatus(std::move(status));
         return frame;

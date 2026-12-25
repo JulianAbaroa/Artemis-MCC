@@ -354,6 +354,9 @@
     <ClCompile Include="Viewer\DirectorTests.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="Viewer\DirectorPathTests.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="Viewer\SubjectTrackTests.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
@@ -366,6 +369,9 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\Type\DevTools.Viewer.Director.Type.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\Type\DirectorMoves.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\State\DirectorStore.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>
@@ -373,6 +379,12 @@
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\State\TrackStore.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\State\PathStore.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\State\PathStore.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\State\TrackStore.cpp">
@@ -409,6 +421,18 @@
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\TrackService.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorPaths.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\DirectorPaths.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\PathService.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\PathService.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Director\System\TrackService.cpp">

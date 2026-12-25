@@ -493,6 +493,12 @@
     <ClCompile Include="Memory\System\Camera\GameCameraService.ixx">
       <Filter>Memory\System\Camera</Filter>
     </ClCompile>
+    <ClCompile Include="Memory\System\Camera\ObserverWork.cpp">
+      <Filter>Memory\System\Camera</Filter>
+    </ClCompile>
+    <ClCompile Include="Memory\System\Camera\ObserverWork.ixx">
+      <Filter>Memory\System\Camera</Filter>
+    </ClCompile>
     <ClCompile Include="Memory\System\Reader\MemoryReaderService.cpp">
       <Filter>Memory\System\Reader</Filter>
     </ClCompile>

@@ -43,6 +43,7 @@ namespace
     using Perception::Players::Type::Player;
     using Perception::Players::Type::Players;
     using DevTools::Viewer::Director::State::DirectorStore;
+    using DevTools::Viewer::Director::State::PathStore;
     using DevTools::Viewer::Director::State::TrackStore;
     using DevTools::Viewer::Director::System::AddRoundChange;
     using DevTools::Viewer::Director::System::AddShot;
@@ -293,7 +294,8 @@ namespace
         Log Logger{ Sink };
         DirectorStore Store{};
         TrackStore Tracks{};
-        DirectorService Service{ Store, Tracks, Logger };
+        PathStore Paths{};
+        DirectorService Service{ Store, Tracks, Paths, Logger };
     };
 
     // A theater of the tests as the player is: it takes the hold of the last frame, goes over the switches of the user, and shows its seconds in the next.

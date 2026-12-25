@@ -1,6 +1,7 @@
 module DevTools.Viewer.Director.System;
 import :Shots;
 import :Ghosts;
+import :Paths;
 
 import Common.Engine.Type;
 import Common.Math.Type;
@@ -57,6 +58,8 @@ namespace
     using Common::Math::Type::k_DegreesPerRadian;
     using Common::Math::Type::k_RadiansPerDegree;
     using Common::Math::Type::k_WorldUp;
+    using DevTools::Viewer::Director::Type::k_MaxFovDegrees;
+    using DevTools::Viewer::Director::Type::k_MinFovDegrees;
     using DevTools::Viewer::Director::Type::k_DefaultShotRounds;
     using DevTools::Viewer::Director::Type::k_FollowCraneHeight;
     using DevTools::Viewer::Director::Type::k_FollowLineSpread;
@@ -109,6 +112,11 @@ namespace DevTools::Viewer::Director::System
         }
 
         return "?";
+    }
+
+    auto ShotTypeName(const Shot& shot) -> std::string_view
+    {
+        return shot.Path ? "path" : ShotKindName(shot.Kind);
     }
 
     auto FollowFrameName(FollowFrame frame) -> std::string_view
@@ -169,6 +177,8 @@ namespace DevTools::Viewer::Director::System
     auto IsShotValid(const Shot& shot) -> bool
     {
         if (!IsShotEndValid(shot.End) || !IsGhostChoiceValid(shot.Kind, shot.Ghost)) return false;
+        if (shot.Path && (shot.Kind != ShotKind::Fixed || !IsPathValid(*shot.Path))) return false;
+        if (shot.FovDegrees && (shot.Kind == ShotKind::Pov || !(*shot.FovDegrees >= k_MinFovDegrees && *shot.FovDegrees <= k_MaxFovDegrees))) return false;
 
         switch (shot.Kind)
         {

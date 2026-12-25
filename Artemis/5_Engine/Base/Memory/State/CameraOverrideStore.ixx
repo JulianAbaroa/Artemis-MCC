@@ -16,6 +16,7 @@ export namespace Engine::Base::Memory::State
     {
     private:
         using CameraOverride = Engine::Base::Memory::Type::ObserverCamera::CameraOverride;
+        using FovState = Engine::Base::Memory::Type::ObserverCamera::FovState;
         using CameraOverrideSlot = Engine::Base::Memory::Type::ObserverCamera::CameraOverrideSlot;
 
     public:
@@ -49,10 +50,15 @@ export namespace Engine::Base::Memory::State
 
         auto GetFaultCount() const -> std::uint32_t;
 
+        // What the hook did with the field of view of the last pose it wrote. Set on the game thread, for the Viewer to show.
+        auto SetFovState(FovState state) -> void;
+        auto GetFovState() const -> FovState;
+
     private:
         std::array<CameraOverrideSlot, 2> m_Slots{};
         std::atomic<std::uint32_t> m_Current{ 0 };
         std::atomic<std::uint32_t> m_FaultCount{ 0 };
+        std::atomic<FovState> m_FovState{ FovState::None };
         mutable RequestLifeStore m_Life;
 
         auto Write(bool isActive, const CameraOverride& pose) -> void;

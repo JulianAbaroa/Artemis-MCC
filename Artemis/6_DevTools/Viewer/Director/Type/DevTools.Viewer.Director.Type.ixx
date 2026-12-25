@@ -1,5 +1,7 @@
 export module DevTools.Viewer.Director.Type;
 
+export import :Moves;
+
 import Common.Engine.Type;
 import Common.Math.Type;
 import DevTools.Viewer.Roster.Type;
@@ -337,6 +339,12 @@ export namespace DevTools::Viewer::Director::Type
 
         // Follow: the run it takes with runs loaded.
         GhostChoice Ghost{};
+
+        // Every kind but Pov: the vertical field of view of the picture in degrees. None: the one of its file, else the one of the settings of the game.
+        std::optional<float> FovDegrees{};
+
+        // Fixed: the camera goes along a file instead of staying (CAM.1). The pose of the shot is only the one an older Artemis shows.
+        std::optional<ShotPath> Path{};
     };
 
     // The shots of one map, in library order.
@@ -686,6 +694,12 @@ export namespace DevTools::Viewer::Director::Type
         // The agents a Follow shot can chase in this frame (the ones with a body in the scene). Empty without a Tick.
         std::span<const FollowSubject> Subjects{};
 
+        // The actors of the scene of the Animator, in its order. Empty with the scene off the stage.
+        std::span<const StageActor> Actors{};
+
+        // Whether the game did not take the field of view of the last frame that asked for one.
+        bool IsFovIgnored{ false };
+
         // The last answer of the AI thread to the wall ray of the follow camera. A Follow shot uses it only if PickWallResult accepts it.
         std::optional<WallResult> Wall{};
     };
@@ -717,6 +731,8 @@ export namespace DevTools::Viewer::Director::Type
         Vec3 Eye{};
         float Yaw{ 0.0f };
         float Pitch{ 0.0f };
+        // The vertical field of view of the picture in degrees, none for the one of the settings of the game.
+        std::optional<float> FovDegrees{};
 
         // Pov: the player to show, also while the shot after it has no picture yet. k_NoHandle for the other kinds.
         std::uint32_t PovPlayer{ k_NoHandle };
@@ -798,6 +814,13 @@ export namespace DevTools::Viewer::Director::Type
 
         // The ghost of the Follow shot that plays, also while the camera waits for it.
         std::optional<GhostStatus> Ghost{};
+
+        // The field of view the shot asks for in degrees, and whether the game does not take it.
+        std::optional<float> FovDegrees{};
+        bool IsFovIgnored{ false };
+
+        // Why the shot has no picture, or what is not as it says, empty when all is well.
+        std::string MoveProblem{};
     };
 
     // The file of the map: the key, the path (empty without the Artemis folder) and what the last load or save said.

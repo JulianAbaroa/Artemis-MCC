@@ -1,6 +1,7 @@
 export module DevTools.Viewer.Director.State;
 
 export import :Tracks;
+export import :Paths;
 
 import DevTools.Viewer.Director.Type;
 import std;

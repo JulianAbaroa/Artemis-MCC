@@ -27,6 +27,7 @@ namespace
     using DevTools::Viewer::Director::Type::DirectorInput;
     using DevTools::Viewer::Director::Type::Shot;
     using DevTools::Viewer::Director::Type::ShotKind;
+    using DevTools::Viewer::Director::Type::StageActor;
     using DevTools::Viewer::Theater::Type::LoadedRuns;
     using DevTools::Viewer::Theater::Type::TheaterShownClock;
     using DevTools::Viewer::Options::Type::DecideAllViewsWanted;
@@ -62,6 +63,7 @@ namespace
 
     using Common::Engine::Type::k_HandleIndexMask;
     using Common::Engine::Type::k_NoHandle;
+    using Common::Math::Type::k_RadiansPerDegree;
 
     // return: The first biped on the chain of parents of the object (the object itself included) in the graph of the tick, none when there is
     // none (a vehicle or a turret is not hidden), or the object as it is when the tick has no graph or no entities. The game may answer the first
@@ -350,9 +352,26 @@ namespace DevTools::Viewer::Scene::System
         m_IsFrameUpdated = m_CameraService.HasRenderPose();
     }
 
+    auto SceneService::TakeStage() -> void
+    {
+        const std::uint64_t revision{ m_AnimatorStore.GetRevision() };
+        if (revision == m_StageRevision) return;
+
+        m_StageRevision = revision;
+        m_StageActors.clear();
+        if (!m_AnimatorStore.IsOnStage()) return;
+
+        for (const auto& actor : m_AnimatorStore.CopyScene().Actors)
+        {
+            m_StageActors.push_back(StageActor{ .Name = actor.Name, .Position = actor.Position, .YawDegrees = actor.YawDegrees });
+        }
+    }
+
     auto SceneService::RunDirector(const std::shared_ptr<const Tick>& tick) -> DirectorFrame
     {
         m_FollowSubjects = tick && tick->Players ? BuildFollowSubjects(m_Roster, *tick->Players, m_FramePoses, tick->ObjectiveDetails.get(), tick->Entities.get()) : FollowSubjectList{};
+
+        this->TakeStage();
 
         // note: The pose given here is seen in the next frame of the game, so the clock is the one of the ghosts of that frame.
         // The runs of another load than the one of the clock are not the ones on screen.
@@ -361,6 +380,7 @@ namespace DevTools::Viewer::Scene::System
         const DirectorInput input{ .Now = std::chrono::steady_clock::now(), .Theater = clock, .Runs = loaded.Load == clock.Load ? loaded.Runs : nullptr,
             .Panel = m_TheaterStore.GetControls(), .HasRoster = tick != nullptr, .Roster = m_Roster,
             .Round = tick && tick->Match ? std::optional<std::int16_t>{ tick->Match->RoundIndex } : std::nullopt, .Subjects = m_FollowSubjects,
+            .Actors = m_StageActors, .IsFovIgnored = m_CameraService.IsFovIgnored(),
             .Wall = m_DirectorStore.GetWallResult() };
 
         const DirectorFrame frame{ m_DirectorService.Update(input) };
@@ -381,7 +401,8 @@ namespace DevTools::Viewer::Scene::System
         else
         {
             m_CameraStore.SetMode(Mode::Free);
-            m_CameraService.SetScriptedPose(frame.Eye, frame.Yaw, frame.Pitch);
+            m_CameraService.SetScriptedPose(frame.Eye, frame.Yaw, frame.Pitch,
+                frame.FovDegrees ? std::optional<float>{ *frame.FovDegrees * k_RadiansPerDegree } : std::nullopt);
         }
 
         return frame;

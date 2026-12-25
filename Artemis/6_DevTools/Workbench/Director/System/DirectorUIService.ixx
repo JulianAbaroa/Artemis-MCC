@@ -1,7 +1,9 @@
 export module DevTools.Workbench.Director.System;
 
 import DevTools.Viewer.Options.State;
+import DevTools.Viewer.Animator.State;
 import DevTools.Viewer.Camera.State;
+import DevTools.Viewer.Camera.System;
 import DevTools.Viewer.Director.Type;
 import DevTools.Viewer.Director.State;
 import DevTools.Viewer.Theater.State;
@@ -21,7 +23,11 @@ export namespace DevTools::Workbench::Director::System
     {
     private:
         using OptionsStore = DevTools::Viewer::Options::State::OptionsStore;
+        using AnimatorStore = DevTools::Viewer::Animator::State::AnimatorStore;
         using CameraStore = DevTools::Viewer::Camera::State::CameraStore;
+        using CameraService = DevTools::Viewer::Camera::System::CameraService;
+        using PathStore = DevTools::Viewer::Director::State::PathStore;
+        using ShotPath = DevTools::Viewer::Director::Type::ShotPath;
         using DirectorFile = DevTools::Viewer::Director::Type::DirectorFile;
         using DirectorStatus = DevTools::Viewer::Director::Type::DirectorStatus;
         using Shot = DevTools::Viewer::Director::Type::Shot;
@@ -32,7 +38,7 @@ export namespace DevTools::Workbench::Director::System
 
     public:
         DirectorUIService(OptionsStore& optionsStore, CameraStore& cameraStore, DirectorStore& directorStore, const TheaterStore& theaterStore,
-            const TrackStore& trackStore);
+            const TrackStore& trackStore, const PathStore& pathStore, const AnimatorStore& animatorStore, const CameraService& cameraService);
         ~DirectorUIService() = default;
 
         DirectorUIService(const DirectorUIService&) = delete;
@@ -47,6 +53,9 @@ export namespace DevTools::Workbench::Director::System
         DirectorStore& m_DirectorStore;
         const TheaterStore& m_TheaterStore;
         const TrackStore& m_TrackStore;
+        const PathStore& m_PathStore;
+        const AnimatorStore& m_AnimatorStore;
+        const CameraService& m_CameraService;
 
         // The name typed for the next New or Rename of a sequence.
         std::array<char, k_SequenceNameSize> m_SequenceName{};
@@ -96,6 +105,12 @@ export namespace DevTools::Workbench::Director::System
 
         // Draws, folded, the ghost a Follow shot takes with runs loaded: the pick, its seed and its updates, and which run that is now.
         auto DrawGhost(const Shot& shot) -> void;
+
+        // Draws, folded, what a shot has apart from its kind (CAM.1): whether a Fixed one goes along a file, and the field of view of every one but a POV.
+        auto DrawMove(const Shot& shot) -> void;
+
+        // Draws the file of a path: which one, the actor it is relative to and the second it starts at.
+        auto DrawPath(std::uint32_t id, const ShotPath& path) -> void;
 
         // Draws the fields of a Follow shot after its end: the preset and the frame, and folded the azimuth, elevation, distance, side, look ahead, spin and lag.
         auto DrawFollowFields(std::uint32_t id, const Shot& shot) -> void;

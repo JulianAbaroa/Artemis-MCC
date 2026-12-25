@@ -1,6 +1,7 @@
 export module Engine.Base.Memory.System:Camera;
 
 import :Reader;
+import :ObserverWork;
 
 import Common.Math.Type;
 import Engine.Base.Memory.Type;
@@ -13,6 +14,7 @@ namespace
     using Engine::Base::Memory::State::CameraOverrideStore;
     using Engine::Base::Memory::Type::GameCamera::GameCamera;
     using Engine::Base::Memory::Type::ObserverCamera::CameraOverride;
+    using Engine::Base::Memory::Type::ObserverCamera::FovState;
 
     using Engine::Base::Memory::Type::GameCamera::k_ProjectionFloatCount;
 }
@@ -42,15 +44,19 @@ export namespace Engine::Base::Memory::System
         static auto Parse(const std::array<float, k_ProjectionFloatCount>& floats) -> std::optional<GameCamera>;
 
         // Asks the game camera to take this pose from the next frame of the game.
+        // param verticalFov: The vertical field of view of the picture in radians, none for the one of the engine. One the engine cannot show is left out.
         // return: False when the pose is not valid (see IsValidOverride). The override is then cleared, so the game camera goes back to the player.
         // note: Any thread, but one writer thread at a time (the render thread of the Viewer). It never blocks the game thread.
-        auto SetOverride(const Vec3& eye, const Vec3& forward, const Vec3& up) -> bool;
+        auto SetOverride(const Vec3& eye, const Vec3& forward, const Vec3& up, std::optional<float> verticalFov = std::nullopt) -> bool;
 
         // The game camera goes back to what the engine computes.
         auto ClearOverride() -> void;
 
         // return: Whether an override is published.
         auto IsOverrideActive() const -> bool;
+
+        // return: What the hook did with the field of view of the last pose it wrote.
+        auto GetFovState() const -> FovState;
 
         // return: How many faults the observer hook caught while it touched the engine memory (it cannot log on the game thread).
         auto GetOverrideFaultCount() const -> std::uint32_t;

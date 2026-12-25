@@ -34,6 +34,7 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterShownClock;
     using DevTools::Viewer::Theater::Type::UpdateRange;
     using DevTools::Viewer::Director::State::DirectorStore;
+    using DevTools::Viewer::Director::State::PathStore;
     using DevTools::Viewer::Director::State::TrackStore;
     using DevTools::Viewer::Director::System::DescribeGhost;
     using DevTools::Viewer::Director::System::DirectorService;
@@ -192,7 +193,8 @@ namespace
         Log Logger{ Sink };
         DirectorStore Store{};
         TrackStore Tracks{};
-        DirectorService Service{ Store, Tracks, Logger };
+        PathStore Paths{};
+        DirectorService Service{ Store, Tracks, Paths, Logger };
         std::shared_ptr<const TheaterLibrary> Runs{};
         std::uint64_t Load{ 0 };
         // Whether the frame has a tick of the match, which gives the roster.

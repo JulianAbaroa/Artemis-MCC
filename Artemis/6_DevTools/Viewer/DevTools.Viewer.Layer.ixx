@@ -76,6 +76,7 @@ export namespace DevTools::Viewer
         using PoseEditStore = DevTools::Viewer::Animator::State::PoseEditStore;
         using PropStore = DevTools::Viewer::Animator::State::PropStore;
         using TrackStore = DevTools::Viewer::Director::State::TrackStore;
+        using PathStore = DevTools::Viewer::Director::State::PathStore;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
         using TheaterWindowStore = DevTools::Viewer::Theater::State::TheaterWindowStore;
         using LatencyStore = DevTools::Viewer::Latency::State::LatencyStore;
@@ -92,6 +93,7 @@ export namespace DevTools::Viewer
         using DirectorService = DevTools::Viewer::Director::System::DirectorService;
         using HeadNodeService = DevTools::Viewer::Director::System::HeadNodeService;
         using TrackService = DevTools::Viewer::Director::System::TrackService;
+        using PathService = DevTools::Viewer::Director::System::PathService;
         using TheaterService = DevTools::Viewer::Theater::System::TheaterService;
         using CollidableSceneService = DevTools::Viewer::Collidable::System::CollidableSceneService;
         using WallCastService = DevTools::Viewer::Wall::System::WallCastService;
@@ -113,10 +115,11 @@ export namespace DevTools::Viewer
             PreferencesService& preferences, const Blam::Map::Reader::State::TagIndexStore& tagIndexStore,
             const Blam::MapModel::Definitions::State::DefinitionsStore& definitionsStore, const Blam::MapModel::World::System::Raycaster& raycaster,
             const Blam::Runtime::Object::State::ObjectTableStore& objectStore) :
-            m_DirectorService(m_DirectorStore, m_TrackStore, service.m_Log),
+            m_DirectorService(m_DirectorStore, m_TrackStore, m_PathStore, service.m_Log),
             m_TheaterService(service.m_Log, service.m_SettingsStore, service.m_TelemetryStore, m_TheaterStore, m_TheaterWindowStore, engine.m_GhostFrameStore),
             m_HeadNodeService(tagIndexStore, definitionsStore, m_TrackStore),
             m_TrackService(service.m_Log, m_TheaterStore, m_TrackStore),
+            m_PathService(service.m_Log, service.m_SettingsStore, m_CameraStore, m_DirectorStore, m_PathStore),
             m_CameraService(m_CameraStore, engine.m_GameCameraService),
             m_CollidableSceneService(environment.m_CollidableService, m_CollidableStore),
             m_WallCastService(raycaster, objectStore, environment.m_CollidableService, m_DirectorStore),
@@ -128,7 +131,7 @@ export namespace DevTools::Viewer
             m_ControlService(service.m_SettingsStore, m_CameraStore, m_SelectionStore, m_OptionsStore, m_DirectorStore),
             m_SceneService(service.m_ObservedPlayerStore, m_CameraStore, m_CameraService, m_SelectionService,
                 engine.m_RenderStore, engine.m_PovRequestStore, engine.m_PossessRequestStore, engine.m_BotStore, m_OptionsStore, m_DirectorStore, m_DirectorService, m_TheaterService,
-                m_TheaterStore),
+                m_TheaterStore, m_AnimatorStore),
             m_LatencyService(m_LatencyStore, engine.m_FrameClockReader, engine.m_CaptureStore),
             m_MapService(service.m_Log, m_CollidableStore, m_SceneService, m_OptionsStore, m_LatencyService,
                 engine.m_LifecycleStore),
@@ -158,6 +161,7 @@ export namespace DevTools::Viewer
                 // The theater (P6) moves its clock and gives the engine path the ghosts of the frame that starts, with the Viewer active or not.
                 m_TheaterService.OnFrame(engine.m_EntryInjectionStore.IsLoggingTimings());
                 m_TrackService.OnFrame();
+                m_PathService.OnFrame();
 
                 // The actors of the Animator (AN.1) go to the engine path on their own way, with the Viewer active or not.
                 m_AnimatorService.OnFrame();
@@ -295,6 +299,7 @@ export namespace DevTools::Viewer
         LatencyStore m_LatencyStore{};
         DirectorStore m_DirectorStore{};
         TrackStore m_TrackStore{};
+        PathStore m_PathStore{};
         AnimatorStore m_AnimatorStore{};
         ClipStore m_ClipStore{};
         PoseEditStore m_PoseEditStore{};
@@ -307,6 +312,7 @@ export namespace DevTools::Viewer
         TheaterService m_TheaterService;
         HeadNodeService m_HeadNodeService;
         TrackService m_TrackService;
+        PathService m_PathService;
         CameraService m_CameraService;
         CollidableSceneService m_CollidableSceneService;
         WallCastService m_WallCastService;

@@ -6,6 +6,8 @@ export import :Tracks;
 export import :Ghosts;
 export import :Heads;
 export import :Reader;
+export import :Paths;
+export import :PathReader;
 
 import Common.Engine.Type;
 import Common.Math.Type;
@@ -31,6 +33,8 @@ export namespace DevTools::Viewer::Director::System
     // With runs loaded a Follow shot follows a ghost and never a bot of the match (TV4 D2): the one its GhostChoice takes when it starts, the same one in a retake. It
     // is seen through its track, which the director asks the TrackStore for, with the ones of the next shots. A cue waits for it. A POV shot is skipped then, because
     // the bot of the match is hidden behind the ghosts.
+    // A Fixed shot with a path (CAM.1) goes along the file by the seconds of the shot. It waits at its start until the reader has the file, and without a file or
+    // its actor the camera stays where it was.
     // A shot that chooses its ghost (IsGhostChosen) always starts with it on screen: the clock goes to its run with a cue when it is not there. When the run ends the
     // camera stays k_GhostEndSeconds and the shot is over, but for one that ends by Hold.
     // note: Without runs the pose of a shot only depends on the real clock (steady_clock), never on the game time, so the camera is smooth while the training
@@ -50,6 +54,9 @@ export namespace DevTools::Viewer::Director::System
         using FollowSubject = DevTools::Viewer::Director::Type::FollowSubject;
         using FollowView = DevTools::Viewer::Director::Type::FollowView;
         using GhostStatus = DevTools::Viewer::Director::Type::GhostStatus;
+        using CameraPath = DevTools::Viewer::Director::Type::CameraPath;
+        using CameraPose = DevTools::Viewer::Director::Type::CameraPose;
+        using PathStore = DevTools::Viewer::Director::State::PathStore;
         using RoundKey = DevTools::Viewer::Director::Type::RoundKey;
         using SubjectKey = DevTools::Viewer::Director::Type::SubjectKey;
         using CuePhase = DevTools::Viewer::Director::Type::CuePhase;
@@ -60,7 +67,8 @@ export namespace DevTools::Viewer::Director::System
         using TrackStore = DevTools::Viewer::Director::State::TrackStore;
 
     public:
-        DirectorService(DirectorStore& store, TrackStore& trackStore, Log& log) : m_Store(store), m_TrackStore(trackStore), m_Log(log) {}
+        DirectorService(DirectorStore& store, TrackStore& trackStore, const PathStore& pathStore, Log& log) :
+            m_Store(store), m_TrackStore(trackStore), m_PathStore(pathStore), m_Log(log) {}
         ~DirectorService() = default;
 
         DirectorService(const DirectorService&) = delete;
@@ -71,7 +79,8 @@ export namespace DevTools::Viewer::Director::System
         // key made from the map name of the store (SanitizeMapKey).
         // note: Called at Present, so an edit made with the Viewer inactive is saved too. A file that is missing is an empty one, a file that cannot be
         // read or written leaves its message in the file info of the store. A file of the first version is migrated when it is read, and the first save
-        // keeps the old text next to it as <key>.txt.v1.bak. The first save over a file of an Artemis without the marks of the shots keeps it as <key>.txt.v2.bak.
+        // keeps the old text next to it as <key>.txt.v1.bak. The first save over a file of an Artemis without the marks of the shots keeps it as <key>.txt.v2.bak, and over
+        // one of an Artemis without the paths of the camera as <key>.txt.cam.bak.
         auto Persist(const std::string& directory) -> void;
 
         // Watches the match key (the engine start count) and, when a match starts that the director must play from the load, asks the store to play from
@@ -98,6 +107,7 @@ export namespace DevTools::Viewer::Director::System
     private:
         DirectorStore& m_Store;
         TrackStore& m_TrackStore;
+        const PathStore& m_PathStore;
         Log& m_Log;
 
         // Persistence.
@@ -106,6 +116,7 @@ export namespace DevTools::Viewer::Director::System
         bool m_IsLoaded{ false };
         bool m_IsFirstVersionOnDisk{ false };
         bool m_IsBeforeMarksOnDisk{ false };
+        bool m_IsBeforeMovesOnDisk{ false };
         std::uint64_t m_SavedRevision{ 0 };
 
         // Match start.
@@ -175,6 +186,14 @@ export namespace DevTools::Viewer::Director::System
         // Since when the cue waits for the theater, and whether the log says it.
         std::optional<std::chrono::steady_clock::time_point> m_JumpSince{};
         bool m_IsJumpLogged{ false };
+        // Path: the file of the shot that plays, by its name, and since when the shot waits for it. The path is the same one until the shot ends, whatever happens to
+        // the file.
+        std::shared_ptr<const CameraPath> m_Path{};
+        std::string m_PathName{};
+        std::chrono::steady_clock::time_point m_PathSince{};
+        // What the panel says of the move of the shot, empty when all is well.
+        std::string m_MoveProblem{};
+
         // Follow: what the camera shows, none until the shot has a pose.
         std::optional<FollowView> m_FollowView{};
 
@@ -292,6 +311,13 @@ export namespace DevTools::Viewer::Director::System
 
         // Forgets the pose of the follow camera and its springs.
         auto ResetFollow() -> void;
+
+        // Takes the file of a shot that goes along one, when the reader has it.
+        // return: Whether the shot must wait for it. It does not wait for a file that is not there or cannot be read.
+        auto IsPathDue(const Shot& shot, const DirectorInput& input) -> bool;
+
+        // return: Where a Fixed shot has the camera at its second, or nothing when its path has no file or no actor. It says why in m_MoveProblem.
+        auto FixedPose(const Shot& shot, const DirectorInput& input, double elapsed) -> std::optional<CameraPose>;
 
         // Starts the first shot that can be played, looking at the playlist position first and then going by direction. Without one it holds and tries
         // again later.

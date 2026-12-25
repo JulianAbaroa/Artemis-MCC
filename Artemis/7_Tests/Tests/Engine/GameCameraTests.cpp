@@ -16,8 +16,13 @@ namespace
     using Common::Math::Type::Vec3;
     using Engine::Base::Memory::State::CameraOverrideStore;
     using Engine::Base::Memory::State::PresentBeatStore;
+    using Engine::Base::Memory::System::ApplyPose;
+    using Engine::Base::Memory::System::ObserverFovOf;
+    using Engine::Base::Memory::System::RestorePose;
     using Engine::Base::Memory::Type::ObserverCamera::CameraOverride;
+    using Engine::Base::Memory::Type::ObserverCamera::WorkBackup;
     using Engine::Base::Memory::Type::Store::ReaderStallClock;
+    using Engine::Base::Memory::Type::ObserverCamera::k_ObserverUserStride;
     using Engine::Base::Memory::Type::Store::k_ReaderStallNanoseconds;
 
     using Floats = std::array<float, k_ProjectionFloatCount>;
@@ -276,12 +281,12 @@ TEST(GameCameraTests, TheOverrideStoreNeverGivesATornPose)
     CameraOverrideStore store{ beats };
     std::atomic<bool> isDone{ false };
 
-    // The writer alternates two poses whose nine floats are all the same value each, so a mix of two writes shows as different floats.
+    // The writer alternates two poses whose ten floats are all the same value each, so a mix of two writes shows as different floats.
     std::thread writer{ [&] {
         for (int i{ 0 }; i < 200000; ++i)
         {
             const float value{ (i % 2 == 0) ? 1.0f : 2.0f };
-            store.Publish(CameraOverride{ .Eye = Vec3{ value, value, value }, .Forward = Vec3{ value, value, value }, .Up = Vec3{ value, value, value } });
+            store.Publish(CameraOverride{ .Eye = Vec3{ value, value, value }, .Forward = Vec3{ value, value, value }, .Up = Vec3{ value, value, value }, .Fov = value });
         }
         isDone.store(true);
     } };
@@ -294,9 +299,152 @@ TEST(GameCameraTests, TheOverrideStoreNeverGivesATornPose)
 
         const float value{ pose->Eye.X };
         if (pose->Eye.Y != value || pose->Eye.Z != value || pose->Forward.X != value || pose->Forward.Y != value ||
-            pose->Forward.Z != value || pose->Up.X != value || pose->Up.Y != value || pose->Up.Z != value) ++torn;
+            pose->Forward.Z != value || pose->Up.X != value || pose->Up.Y != value || pose->Up.Z != value || pose->Fov != value) ++torn;
     }
 
     writer.join();
     EXPECT_EQ(torn, 0);
+}
+
+// The bytes of the observer the hook writes and puts back, with a block of the test in the place of the one of the engine.
+
+namespace
+{
+    constexpr std::size_t k_FovAt{ 0x1EC };
+    constexpr float k_EngineFov{ 1.3f };
+
+    // An observer full of bytes that are not zero, with its command.
+    struct FakeObserver
+    {
+        alignas(8) std::array<std::uint8_t, k_ObserverUserStride> Bytes{};
+        alignas(8) std::array<std::uint32_t, 4> Command{};
+
+        explicit FakeObserver(std::uint32_t flags)
+        {
+            for (std::size_t i{ 0 }; i < Bytes.size(); ++i) Bytes[i] = static_cast<std::uint8_t>(i * 7 + 1);
+            Command[0] = flags;
+            this->Put(0x10, reinterpret_cast<std::uintptr_t>(Command.data()));
+            this->Put(k_FovAt, k_EngineFov);
+        }
+
+        template <typename Value>
+        auto Put(std::size_t offset, Value value) -> void
+        {
+            std::memcpy(Bytes.data() + offset, &value, sizeof(value));
+        }
+
+        auto FloatAt(std::size_t offset) const -> float
+        {
+            float value{ 0.0f };
+            std::memcpy(&value, Bytes.data() + offset, sizeof(value));
+            return value;
+        }
+    };
+}
+
+TEST(GameCameraTests, TheFieldOfViewIsWrittenOnlyWhenTheCommandFixesItAndEveryByteComesBack)
+{
+    CameraOverride pose{ MakePose() };
+    pose.Fov = 0.7f;
+
+    // The flags of the own camera of the engine flying (A21 sec. 10).
+    FakeObserver fixed{ 0x1001 };
+    const auto before{ fixed.Bytes };
+    WorkBackup backup{};
+    ASSERT_TRUE(ApplyPose(fixed.Bytes.data(), pose, backup));
+    EXPECT_TRUE(backup.IsFovSaved);
+    EXPECT_EQ(fixed.FloatAt(k_FovAt), 0.7f);
+    EXPECT_EQ(fixed.FloatAt(0x1C8), 10.0f);
+    EXPECT_EQ(fixed.FloatAt(0x1E8), 0.0f);
+
+    // Nothing else changed: focus and offset, the parent flag, distance, field of view and axes.
+    for (std::size_t i{ 0 }; i < before.size(); ++i)
+    {
+        const bool isOurs{ i == 0x11E || (i >= 0x1C8 && i < 0x1E0) || (i >= 0x1E8 && i < 0x208) };
+        if (!isOurs) EXPECT_EQ(fixed.Bytes[i], before[i]) << i;
+    }
+    ASSERT_TRUE(RestorePose(fixed.Bytes.data(), backup));
+    EXPECT_EQ(fixed.Bytes, before);
+
+    // The engine would replace it, so it is not touched.
+    FakeObserver loose{ 0x0041 };
+    WorkBackup other{};
+    ASSERT_TRUE(ApplyPose(loose.Bytes.data(), pose, other));
+    EXPECT_FALSE(other.IsFovSaved);
+    EXPECT_EQ(loose.FloatAt(k_FovAt), k_EngineFov);
+}
+
+TEST(GameCameraTests, WithoutAFieldOfViewOrACommandTheOneOfTheEngineStays)
+{
+    FakeObserver plain{ 0x1001 };
+    const auto before{ plain.Bytes };
+    WorkBackup backup{};
+    ASSERT_TRUE(ApplyPose(plain.Bytes.data(), MakePose(), backup));
+    EXPECT_FALSE(backup.IsFovSaved);
+    EXPECT_EQ(plain.FloatAt(k_FovAt), k_EngineFov);
+
+    // What the engine writes there during its call stays when it is not ours.
+    plain.Put(k_FovAt, 0.9f);
+    ASSERT_TRUE(RestorePose(plain.Bytes.data(), backup));
+    EXPECT_EQ(plain.FloatAt(k_FovAt), 0.9f);
+    plain.Put(k_FovAt, k_EngineFov);
+    EXPECT_EQ(plain.Bytes, before);
+
+    // A command that is not there, not aligned, or that cannot be read loses the field of view and not the pose.
+    CameraOverride pose{ MakePose() };
+    pose.Fov = 0.7f;
+    for (const std::uintptr_t command : { std::uintptr_t{ 0 }, std::uintptr_t{ 0x1003 }, std::uintptr_t{ 0x1000 } })
+    {
+        FakeObserver broken{ 0x1001 };
+        broken.Put(0x10, command);
+        WorkBackup saved{};
+        ASSERT_TRUE(ApplyPose(broken.Bytes.data(), pose, saved)) << command;
+        EXPECT_FALSE(saved.IsFovSaved) << command;
+        EXPECT_EQ(broken.FloatAt(0x1C8), 10.0f) << command;
+    }
+
+    for (const float fov : { std::numeric_limits<float>::quiet_NaN(), 0.0f, 3.0f })
+    {
+        FakeObserver wrong{ 0x1001 };
+        pose.Fov = fov;
+        WorkBackup saved{};
+        ASSERT_TRUE(ApplyPose(wrong.Bytes.data(), pose, saved));
+        EXPECT_FALSE(saved.IsFovSaved);
+    }
+}
+
+TEST(GameCameraTests, TheFieldOfViewOfThePictureIsTheOneMeasuredInTheGame)
+{
+    constexpr float k_Degree{ 0.0174533f };
+
+    // VW.5a: with 78 degrees in the settings the projection of the game had 49.1 vertical.
+    const std::optional<float> horizontal{ ObserverFovOf(49.1f * k_Degree) };
+    ASSERT_TRUE(horizontal.has_value());
+    EXPECT_NEAR(*horizontal / k_Degree, 78.0f, 0.1f);
+
+    EXPECT_LT(*ObserverFovOf(20.0f * k_Degree), *ObserverFovOf(40.0f * k_Degree));
+    EXPECT_TRUE(ObserverFovOf(5.0f * k_Degree).has_value());
+    EXPECT_TRUE(ObserverFovOf(100.0f * k_Degree).has_value());
+    for (const float wrong : { 0.0f, -1.0f, 3.0f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity() }) EXPECT_FALSE(ObserverFovOf(wrong).has_value());
+}
+
+TEST(GameCameraTests, TheStoreCarriesTheFieldOfViewAndOneThatCannotBeShownIsLeftOut)
+{
+    PresentBeatStore beats{};
+    CameraOverrideStore store{ beats };
+    Engine::Base::Memory::System::MemoryReaderService reader{};
+    GameCameraService service{ reader, store };
+    const Vec3 eye{ 1.0f, 2.0f, 3.0f };
+    const Vec3 forward{ 1.0f, 0.0f, 0.0f };
+    const Vec3 up{ 0.0f, 0.0f, 1.0f };
+
+    EXPECT_TRUE(service.SetOverride(eye, forward, up, 0.8f));
+    EXPECT_EQ(store.Read()->Fov, ObserverFovOf(0.8f));
+
+    EXPECT_TRUE(service.SetOverride(eye, forward, up));
+    EXPECT_FALSE(store.Read()->Fov.has_value());
+
+    EXPECT_TRUE(service.SetOverride(eye, forward, up, 3.0f));
+    ASSERT_TRUE(store.Read().has_value());
+    EXPECT_FALSE(store.Read()->Fov.has_value());
 }
