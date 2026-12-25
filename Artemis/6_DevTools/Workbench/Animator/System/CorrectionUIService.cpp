@@ -27,6 +27,7 @@ namespace
     using Animation::Correction::Type::CorrectionKey;
     using Animation::Correction::Type::CorrectionKind;
     using Animation::Correction::Type::CorrectionList;
+    using Animation::Correction::Type::CorrectionSpan;
     using Animation::Correction::Type::NodeTurn;
     using DevTools::Gui::Widget::System::DisabledScope;
     using DevTools::Gui::Widget::System::StatusGuiService;
@@ -40,6 +41,7 @@ namespace
     using Animation::Correction::System::AddCorrection;
     using Animation::Correction::System::AddKey;
     using Animation::Correction::System::FindMiss;
+    using Animation::Correction::System::MomentOf;
     using Animation::Correction::System::PlaceOf;
     using DevTools::Viewer::Animator::System::FindClip;
     using DevTools::Viewer::Animator::System::PoseOfClip;
@@ -112,6 +114,7 @@ namespace DevTools::Workbench::Animator::System
             m_Note.clear();
         }
 
+        m_Base.reset();
         const std::shared_ptr<const CorrectionLibrary> library{ m_Store.Share() };
         if (library->Version == 0)
         {
@@ -126,7 +129,8 @@ namespace DevTools::Workbench::Animator::System
             return std::nullopt;
         }
         if (file == library->Files.end() || !file->List) return CorrectionList{ .Clip = name, .Skeleton = std::string{ k_SkeletonName } };
-        return *file->List;
+        m_Base = file->List;
+        return *m_Base;
     }
 
     auto CorrectionUIService::DrawList(std::uint32_t actor, const std::string& name, const AnimationClip& clip, double now) -> void
@@ -178,16 +182,17 @@ namespace DevTools::Workbench::Animator::System
             const std::shared_ptr<const ActorModel> model{ m_ModelStore.Find(actor) };
             if (model && model->Clip.Clip.get() == &clip)
             {
-                if (std::optional<CorrectionList> held{ this->DrawNewContact(*list, *model->Body, PoseOfClip(*model->Body, model->Clip, now), now) })
+                const std::optional<ActorHold> hold{ m_ClockStore.GetHold(actor) };
+                const ClipCorrection contact{ .Kind = CorrectionKind::Contact, .Span = CorrectionSpan{ .At = now } };
+                if (std::optional<CorrectionList> held{ this->DrawNewContact(*list, *model->Body, PoseOfClip(*model->Body, model->Clip, now), contact, hold && hold->Gesture.empty()) })
                 {
                     list = std::move(held);
                     isChanged = true;
-                    m_ClockStore.Stop(ActorHold{ .Actor = actor, .Seconds = now });
                 }
             }
-            if (isChanged) m_Store.Edit(name, std::move(*list));
+            if (isChanged) m_Store.Edit(name, m_Base, std::move(*list));
         }
-        if (const std::string note{ m_Store.GetNote() }; !note.empty()) ImGui::TextWrapped("%s.", note.c_str());
+        if (const std::string note{ m_Store.GetNote(name) }; !note.empty()) ImGui::TextWrapped("The corrections: %s.", note.c_str());
         ImGui::PopID();
         ImGui::TreePop();
     }
@@ -265,7 +270,8 @@ namespace DevTools::Workbench::Animator::System
         return isChanged;
     }
 
-    auto CorrectionUIService::DrawNewContact(const CorrectionList& list, const Rig& rig, const NodePose& pose, double seconds) -> std::optional<CorrectionList>
+    auto CorrectionUIService::DrawNewContact(const CorrectionList& list, const Rig& rig, const NodePose& pose, ClipCorrection contact, bool isStill)
+        -> std::optional<CorrectionList>
     {
         ImGui::PushID("Contact");
         std::optional<CorrectionList> held{};
@@ -278,16 +284,17 @@ namespace DevTools::Workbench::Animator::System
             ImGui::EndCombo();
         }
         {
-            const DisabledScope blocked{ list.Items.size() >= k_MaxCorrections, "The clip has all the corrections it can have." };
+            const bool isFull{ list.Items.size() >= k_MaxCorrections };
+            const DisabledScope blocked{ isFull || !isStill, isFull ? "The clip has all the corrections it can have." : "Stop the time of the clip first." };
             const bool isAsked{ ImGui::Button("Keep it where it is") };
             blocked.Tooltip("From this second on, the hand or the foot stays at the place it has now, and the arm or the leg follows it. Set how long with Hold. Only its place is kept, "
                 "not the rest of the pose.");
             const std::optional<ContactPlace> place{ isAsked ? PlaceOf(rig, pose, k_ContactLimbs[m_Limb].Name, m_IsTurnHeld) : std::nullopt };
             if (place)
             {
+                contact.Contact = *place;
                 held = list;
-                held->Items.push_back(ClipCorrection{ .Kind = CorrectionKind::Contact, .Name = std::exchange(m_Name, {}), .Span = m_Span, .Contact = *place });
-                held->Items.back().Span.At = seconds;
+                held->Items.push_back(std::move(contact));
                 m_Selected = held->Items.size() - 1;
             }
         }
@@ -327,6 +334,16 @@ namespace DevTools::Workbench::Animator::System
             this->DrawSeconds("Hold", m_Span.Hold, k_MaxCorrectionSeconds, "How long it stays all in, from this second on.");
             this->DrawSeconds("Exit", m_Span.Exit, k_MaxCorrectionSeconds, "How long it takes to go out, after that.");
 
+            // note: What a contact holds goes on being held over the pose that is kept.
+            for (const ClipCorrection& item : list->Items)
+            {
+                const auto limb{ std::ranges::find(k_ContactLimbs, item.Contact.Limb, &ContactLimb::Name) };
+                if (item.Kind != CorrectionKind::Contact || !item.IsOn || limb == k_ContactLimbs.end() || MomentOf(item.Span, *clip, seconds).Weight <= 0.0) continue;
+
+                ImGui::TextWrapped("%s: a contact holds its place%s here, whatever you move.", k_LimbLabels[static_cast<std::size_t>(limb - k_ContactLimbs.begin())],
+                    item.Contact.Turn ? " and its turn" : "");
+            }
+
             const auto add = [&](CorrectionKind kind)
             {
                 std::optional<CorrectionList> added{ AddCorrection(*list, ClipCorrection{ .Kind = kind, .Name = m_Name, .Span = m_Span }, *clip, rig, seconds, *edit->Pose) };
@@ -342,7 +359,9 @@ namespace DevTools::Workbench::Animator::System
                 if (ImGui::Button("Replace the clip here")) add(CorrectionKind::Replace);
                 blocked.Tooltip("Keeps the whole pose, in place of the clip while it holds.");
             }
-            if (std::optional<CorrectionList> held{ this->DrawNewContact(*list, rig, *edit->Pose, seconds) }) this->Finish(*edit, std::move(held));
+            ClipCorrection contact{ .Kind = CorrectionKind::Contact, .Name = m_Name, .Span = m_Span };
+            contact.Span.At = seconds;
+            if (std::optional<CorrectionList> held{ this->DrawNewContact(*list, rig, *edit->Pose, std::move(contact), true) }) this->Finish(*edit, std::move(held));
             if (m_Selected < list->Items.size() && list->Items[m_Selected].Kind == CorrectionKind::Contact)
             {
                 const ContactPlace& contact{ list->Items[m_Selected].Contact };
@@ -353,6 +372,7 @@ namespace DevTools::Workbench::Animator::System
                 {
                     CorrectionList moved{ *list };
                     moved.Items[m_Selected].Contact = *place;
+                    moved.Items[m_Selected].IsOn = true;
                     this->Finish(*edit, std::move(moved));
                 }
             }
@@ -361,7 +381,12 @@ namespace DevTools::Workbench::Animator::System
                 const ClipCorrection& item{ list->Items[m_Selected] };
                 const DisabledScope blocked{ item.Keys.size() >= k_MaxCorrectionKeys, "It has all the keys it can have." };
                 const std::string label{ std::format("Add a key to the one at {:.2f} s###Key", item.Span.At) };
-                if (ImGui::Button(label.c_str())) this->Finish(*edit, AddKey(*list, m_Selected, *clip, rig, seconds, *edit->Pose));
+                if (ImGui::Button(label.c_str()))
+                {
+                    std::optional<CorrectionList> changed{ AddKey(*list, m_Selected, *clip, rig, seconds, *edit->Pose) };
+                    if (!changed) m_Note = "The key was not kept: another one that replaces the clip is over it at this second, or it would hold too long.";
+                    this->Finish(*edit, std::move(changed));
+                }
                 blocked.Tooltip("The one picked in the list has this pose at this second, and goes to it from its other keys. It holds up to here when it did not.");
             }
             if (!m_Note.empty()) ImGui::TextWrapped("%s", m_Note.c_str());
@@ -371,7 +396,12 @@ namespace DevTools::Workbench::Animator::System
 
     auto CorrectionUIService::Finish(const PoseEdit& edit, std::optional<CorrectionList> list) -> void
     {
-        if (!list || !m_Store.Edit(edit.Moment->Clip, std::move(*list))) return;
+        if (!list) return;
+        if (!m_Store.Edit(edit.Moment->Clip, m_Base, std::move(*list)))
+        {
+            m_Note = "The file of the corrections changed just now. Press it again.";
+            return;
+        }
 
         m_Name.clear();
         m_Note.clear();

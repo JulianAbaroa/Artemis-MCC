@@ -30,19 +30,20 @@ namespace DevTools::Viewer::Animator::State
         ++library->Version;
         for (CorrectionFile& file : files)
         {
-            m_Edits.erase(file.Clip);
+            if (m_Edits.erase(file.Clip) > 0) m_Notes.insert_or_assign(file.Clip, "the file changed on the disk, so it was read again and the last edit is lost");
             this->Put(*library, std::move(file));
         }
         m_Library = std::move(library);
     }
 
-    auto CorrectionStore::Edit(const std::string& clip, CorrectionList list) -> bool
+    auto CorrectionStore::Edit(const std::string& clip, const std::shared_ptr<const CorrectionList>& base, CorrectionList list) -> bool
     {
         auto shared{ std::make_shared<const CorrectionList>(std::move(list)) };
 
         const std::lock_guard<std::mutex> lock{ m_Mutex };
         const auto file{ std::ranges::find(m_Library->Files, clip, &CorrectionFile::Clip) };
         if (m_Library->Version == 0 || (file != m_Library->Files.end() && !file->Problem.empty())) return false;
+        if ((file != m_Library->Files.end() ? file->List : nullptr) != base) return false;
 
         auto library{ std::make_shared<CorrectionLibrary>(*m_Library) };
         ++library->Version;
@@ -73,16 +74,18 @@ namespace DevTools::Viewer::Animator::State
         m_Edits.try_emplace(clip, steady_clock::now());
     }
 
-    auto CorrectionStore::SetNote(std::string note) -> bool
+    auto CorrectionStore::SetNote(const std::string& clip, std::string note) -> bool
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
-        return std::exchange(m_Note, note) != note;
+        std::string& kept{ m_Notes[clip] };
+        return std::exchange(kept, std::move(note)) != kept;
     }
 
-    auto CorrectionStore::GetNote() const -> std::string
+    auto CorrectionStore::GetNote(const std::string& clip) const -> std::string
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
-        return m_Note;
+        const auto found{ m_Notes.find(clip) };
+        return found != m_Notes.end() ? found->second : std::string{};
     }
 
     auto CorrectionStore::Put(CorrectionLibrary& library, CorrectionFile file) -> void

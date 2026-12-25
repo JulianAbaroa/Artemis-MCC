@@ -148,7 +148,7 @@ TEST(AnimatorCorrectionTests, ACorrectionIsDrawnAndGivenToTheCameras)
     const std::optional<CorrectionList> list{ AddCorrection(CorrectionList{ .Clip = "wave", .Skeleton = "spartan_reach" }, ClipCorrection{}, *clip,
         *edits.GetModel().Body, edits.Share()->Moment->Seconds, *edits.Share()->Pose) };
     ASSERT_TRUE(list.has_value());
-    ASSERT_TRUE(corrections.Edit("wave", *list));
+    ASSERT_TRUE(corrections.Edit("wave", nullptr, *list));
     edits.End();
     EXPECT_LT(Distance(handNow(0.05), wanted), 1e-5f);
     EXPECT_LT(Distance(givenHand(1.5), wanted), 1e-5f);
@@ -169,13 +169,18 @@ TEST(AnimatorCorrectionTests, ACorrectionIsDrawnAndGivenToTheCameras)
 TEST(AnimatorCorrectionTests, TheStoreGivesEachEditOnce)
 {
     CorrectionStore store{};
-    EXPECT_FALSE(store.Edit("dance", ListOf("dance", 1.0)));
+    const auto listNow{ [&store]() -> std::shared_ptr<const CorrectionList> {
+        const std::vector<CorrectionFile> files{ store.Share()->Files };
+        const auto file{ std::ranges::find(files, "dance", &CorrectionFile::Clip) };
+        return file != files.end() ? file->List : nullptr;
+    } };
+    EXPECT_FALSE(store.Edit("dance", nullptr, ListOf("dance", 1.0)));
     store.Publish({ CorrectionFile{ .Clip = "broken", .Problem = "it is broken" } });
-    EXPECT_FALSE(store.Edit("broken", ListOf("broken", 1.0)));
+    EXPECT_FALSE(store.Edit("broken", nullptr, ListOf("broken", 1.0)));
     EXPECT_TRUE(store.TakeEdits(true).empty());
 
-    ASSERT_TRUE(store.Edit("dance", ListOf("dance", 1.0)));
-    ASSERT_TRUE(store.Edit("dance", ListOf("dance", 2.0)));
+    ASSERT_TRUE(store.Edit("dance", nullptr, ListOf("dance", 1.0)));
+    ASSERT_TRUE(store.Edit("dance", listNow(), ListOf("dance", 2.0)));
     EXPECT_TRUE(store.TakeEdits(false).empty());
     const std::vector<CorrectionFile> taken{ store.TakeEdits(true) };
     ASSERT_EQ(taken.size(), 1u);
@@ -184,11 +189,18 @@ TEST(AnimatorCorrectionTests, TheStoreGivesEachEditOnce)
     store.Retry("dance");
     EXPECT_EQ(store.TakeEdits(true).size(), 1u);
 
-    // What is read from the disk wins.
-    ASSERT_TRUE(store.Edit("dance", ListOf("dance", 3.0)));
+    // What is read from the disk wins, also over an edit of the list there was before.
+    const std::shared_ptr<const CorrectionList> before{ listNow() };
+    ASSERT_TRUE(store.Edit("dance", listNow(), ListOf("dance", 3.0)));
     store.Publish({ CorrectionFile{ .Clip = "dance", .List = std::make_shared<const CorrectionList>(ListOf("dance", 4.0)) } });
     EXPECT_TRUE(store.TakeEdits(true).empty());
-    EXPECT_EQ(store.Share()->Files[1].List->Items[0].Span.At, 4.0);
+    EXPECT_FALSE(store.GetNote("dance").empty());
+    EXPECT_TRUE(store.GetNote("broken").empty());
+    EXPECT_FALSE(store.Edit("dance", before, ListOf("dance", 5.0)));
+    EXPECT_TRUE(store.TakeEdits(true).empty());
+    EXPECT_EQ(listNow()->Items[0].Span.At, 4.0);
+    EXPECT_TRUE(store.SetNote("dance", ""));
+    EXPECT_FALSE(store.SetNote("dance", ""));
 }
 
 TEST(AnimatorCorrectionTests, AFileIsNeverLost)

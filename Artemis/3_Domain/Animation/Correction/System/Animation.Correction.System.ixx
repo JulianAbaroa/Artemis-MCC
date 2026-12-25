@@ -38,7 +38,8 @@ export namespace Animation::Correction::System
 
     // Gives one of the corrections a key that makes the clip have a pose at a second, in place of the key there was then. One that did not hold at that second holds
     // up to it, or from it on.
-    // return: The new list, or nothing when there is no room or it is a contact.
+    // One that was off is on.
+    // return: The new list, or nothing when there is no room, it is a contact, it would hold too long, or it replaces the clip and another one over it does then.
     auto AddKey(const Animation::Correction::Type::CorrectionList& list, std::size_t index, const Animation::Clip::Type::AnimationClip& clip,
         const Animation::Skeleton::Type::Rig& rig, double seconds, const Animation::Player::Type::NodePose& pose)
         -> std::optional<Animation::Correction::Type::CorrectionList>;

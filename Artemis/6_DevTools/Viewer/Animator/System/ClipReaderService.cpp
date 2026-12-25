@@ -107,13 +107,13 @@ namespace DevTools::Viewer::Animator::System
             if (writing.Found)
             {
                 m_Log.Message("[ClipReaderService] WARNING: The corrections of '{}' changed on the disk, so they are the ones used and the last edit is lost.", file.Clip);
-                m_CorrectionStore.SetNote(std::format("the file of '{}' changed on the disk, so it was read again and the last edit is lost", file.Clip));
+                m_CorrectionStore.Retry(file.Clip);
                 m_CorrectionStore.Publish({ std::move(*writing.Found) });
                 continue;
             }
 
-            const std::string note{ writing.Problem.empty() ? std::string{} : std::format("the corrections of '{}' are not saved, {}", file.Clip, writing.Problem) };
-            if (m_CorrectionStore.SetNote(note) && !note.empty()) m_Log.Message("[ClipReaderService] ERROR: The corrections of '{}' are not saved: {}.", file.Clip, writing.Problem);
+            const std::string note{ writing.Problem.empty() ? std::string{} : std::format("not saved, {}", writing.Problem) };
+            if (m_CorrectionStore.SetNote(file.Clip, note) && !note.empty()) m_Log.Message("[ClipReaderService] ERROR: The corrections of '{}' are not saved: {}.", file.Clip, writing.Problem);
             if (!note.empty()) m_CorrectionStore.Retry(file.Clip);
         }
     }

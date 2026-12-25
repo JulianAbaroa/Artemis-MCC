@@ -335,6 +335,18 @@ namespace
         return after < span.Exit ? Ease(span.Exit - after, span.Exit) : 0.0;
     }
 
+    // return: A second of a loop, or the same one a turn before or after, the nearest to the hold of a correction.
+    auto NearestTurn(const CorrectionSpan& span, double duration, double seconds) -> double
+    {
+        const auto away{ [&span](double second) { return (std::max)({ span.At - second, second - span.At - span.Hold, 0.0 }); } };
+        double nearest{ seconds };
+        for (const double turned : { seconds - duration, seconds + duration })
+        {
+            if (away(turned) < away(nearest)) nearest = turned;
+        }
+        return nearest;
+    }
+
     auto IsTurned(const std::array<double, 4>& turn) -> bool
     {
         return (std::max)({ std::abs(turn[0]), std::abs(turn[1]), std::abs(turn[2]) }) > k_LeastTurn;
@@ -418,6 +430,33 @@ namespace
         }
     }
 
+    // return: The turns a pose has to have before the contacts are put on, so it is seen as it was edited after them. What only a contact turned is left as it was
+    // under it, and a hand or a foot whose turn is not held keeps in the model the one it was given.
+    // param free: The pose of that second without the contacts.
+    auto UnderContacts(const Rig& rig, const BoundCorrections& bound, const AnimationClip& clip, double seconds, const NodePose& free, const NodePose& pose) -> NodePose
+    {
+        NodePose shown{ free };
+        PutContacts(rig, bound, bound.Items.size(), clip, seconds, shown);
+        NodePose wanted{ pose };
+        for (std::size_t node{ 0 }; node < pose.Turns.size(); ++node)
+        {
+            if (!IsTurned(MultiplyQuaternions(InverseQuaternion(shown.Turns[node]), pose.Turns[node]))) wanted.Turns[node] = free.Turns[node];
+        }
+
+        for (const BoundCorrection& contact : bound.Items)
+        {
+            if (contact.Kind != CorrectionKind::Contact || !contact.IsOn || !contact.Joints || contact.Contact.Turn || MomentOf(contact.Span, clip, seconds).Weight <= 0.0) continue;
+
+            const ModelPose edited{ MeasurePose(rig, pose) };
+            const ModelPose under{ MeasurePose(rig, wanted) };
+            if (edited.Turns.empty() || under.Turns.empty()) return wanted;
+
+            const auto& [root, middle, end]{ *contact.Joints };
+            wanted.Turns[end] = MultiplyQuaternions(InverseQuaternion(under.Turns[middle]), edited.Turns[end]);
+        }
+        return wanted;
+    }
+
     // return: The key that, all in, makes the clip have a pose at a second, for a correction with a kind at a place of the list. The others stay as they are.
     auto CaptureKey(const CorrectionList& list, std::size_t index, CorrectionKind kind, const AnimationClip& clip, const Rig& rig, double seconds, const NodePose& pose)
         -> CorrectionKey
@@ -429,8 +468,7 @@ namespace
         NodePose free{ played };
         PutOnAll(bound, CorrectionKind::Replace, 0, bound.Items.size(), clip, seconds, free);
         PutOnAll(bound, CorrectionKind::Add, 0, bound.Items.size(), clip, seconds, free);
-        NodePose shown{ free };
-        PutContacts(rig, bound, bound.Items.size(), clip, seconds, shown);
+        const NodePose wanted{ UnderContacts(rig, bound, clip, seconds, free, pose) };
         NodePose under{ MakeRestPose(rig) };
         NodePose over{ MakeRestPose(rig) };
         if (isAdded)
@@ -444,10 +482,7 @@ namespace
         CorrectionKey key{ .Hips = Subtract(Subtract(pose.HipsOffset, over.HipsOffset), under.HipsOffset) };
         for (std::size_t node{ 0 }; node < pose.Turns.size(); ++node)
         {
-            // note: What only a contact turned is not taken, for the contact goes on doing it.
-            const bool isOfContact{ !IsTurned(MultiplyQuaternions(InverseQuaternion(shown.Turns[node]), pose.Turns[node])) };
-            const std::array<double, 4>& wanted{ isOfContact ? free.Turns[node] : pose.Turns[node] };
-            const std::array<double, 4> turn{ MultiplyQuaternions(MultiplyQuaternions(InverseQuaternion(over.Turns[node]), wanted),
+            const std::array<double, 4> turn{ MultiplyQuaternions(MultiplyQuaternions(InverseQuaternion(over.Turns[node]), wanted.Turns[node]),
                 InverseQuaternion(under.Turns[node])) };
             if (IsTurned(turn)) key.Turns.push_back(NodeTurn{ .Node = rig.Names[node], .Turn = turn });
         }
@@ -557,17 +592,30 @@ namespace Animation::Correction::System
     {
         if (index >= list.Items.size() || list.Items[index].Kind == CorrectionKind::Contact || pose.Turns.size() != rig.Names.size()) return std::nullopt;
 
+        // note: What is replaced by another one over it cannot be seen as it was edited.
+        for (std::size_t over{ index + 1 }; list.Items[index].Kind == CorrectionKind::Replace && over < list.Items.size(); ++over)
+        {
+            const ClipCorrection& other{ list.Items[over] };
+            if (other.Kind == CorrectionKind::Replace && other.IsOn && MomentOf(other.Span, clip, seconds).Weight > 0.0) return std::nullopt;
+        }
+
         CorrectionKey key{ CaptureKey(list, index, list.Items[index].Kind, clip, rig, seconds, pose) };
         CorrectionList changed{ list };
         ClipCorrection& item{ changed.Items[index] };
-        if (const double before{ item.Span.At - seconds }; before > 0.0)
+        item.IsOn = true;
+
+        // In a loop the second can be nearer to it a turn before or after.
+        const double asked{ clip.IsLooping ? NearestTurn(item.Span, clip.Duration, seconds) : seconds };
+        if (const double before{ item.Span.At - asked }; before > 0.0)
         {
-            item.Span.At = seconds;
+            item.Span.At = asked;
             item.Span.Hold += before;
             for (CorrectionKey& kept : item.Keys) kept.At += before;
         }
-        key.At = seconds - item.Span.At;
+        key.At = asked - item.Span.At;
         item.Span.Hold = (std::max)(item.Span.Hold, key.At);
+        if (item.Span.At < 0.0) item.Span.At += clip.Duration;
+        if (item.Span.Hold > k_MaxCorrectionSeconds || (!item.Keys.empty() && item.Keys.back().At > k_MaxCorrectionSeconds)) return std::nullopt;
 
         std::erase_if(item.Keys, [&key](const CorrectionKey& kept) { return std::abs(kept.At - key.At) <= k_SameMoment; });
         if (item.Keys.size() >= k_MaxCorrectionKeys) return std::nullopt;

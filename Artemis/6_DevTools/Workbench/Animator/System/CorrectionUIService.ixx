@@ -53,8 +53,9 @@ export namespace DevTools::Workbench::Animator::System
         const ClipStore& m_ClipStore;
         const ActorModelStore& m_ModelStore;
 
-        // The clip whose corrections were drawn last, and the one picked in its list.
+        // The clip whose corrections were drawn last, its list as it is in the store, and the one picked in it.
         std::string m_Clip{};
+        std::shared_ptr<const CorrectionList> m_Base{};
         std::size_t m_Selected{ 0 };
 
         // The last correction that was deleted, with the place it had.
@@ -86,13 +87,15 @@ export namespace DevTools::Workbench::Animator::System
         auto DrawContact(ClipCorrection& item, const ActorModel* model) -> bool;
 
         // Draws the hand or the foot of the next contact and the button that holds it where a pose has it.
+        // param contact: The name and the times it takes. Its At is the second of the pose.
+        // param isStill: Whether the pose is all that is seen: the time is stopped, with no gesture.
         // return: The list with the contact, or nothing while it is not asked for.
-        auto DrawNewContact(const CorrectionList& list, const Rig& rig, const NodePose& pose, double seconds) -> std::optional<CorrectionList>;
+        auto DrawNewContact(const CorrectionList& list, const Rig& rig, const NodePose& pose, ClipCorrection contact, bool isStill) -> std::optional<CorrectionList>;
 
         // Draws a time of a correction. return: Whether it changed.
         auto DrawSeconds(const char* label, double& seconds, double last, const char* tooltip) -> bool;
 
-        // Keeps a list that has the pose of the edit in it, and goes back to the clip.
+        // Keeps a list that has the pose of the edit in it, and goes back to the clip. Without one the edit goes on.
         auto Finish(const PoseEdit& edit, std::optional<CorrectionList> list) -> void;
     };
 }

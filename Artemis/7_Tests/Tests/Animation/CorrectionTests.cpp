@@ -322,6 +322,73 @@ TEST(AnimationCorrectionTests, ACorrectionUnderAContactDoesNotTakeWhatTheContact
     EXPECT_FALSE(AddCorrection(list, Named(CorrectionKind::Contact, 0.2, 3.0, 0.2), clip, rig, 5.0, wanted).has_value());
 }
 
+TEST(AnimationCorrectionTests, AHandTurnedInAContactIsKept)
+{
+    // The turn of the hand is not held, so the one that was edited is seen, with the forearm bent by the contact.
+    const Rig rig{ SmallRig() };
+    const AnimationClip clip{ MakeDance(false) };
+    for (const CorrectionKind kind : { CorrectionKind::Add, CorrectionKind::Replace })
+    {
+        CorrectionList list{ .Items = { HoldLimb(rig, PoseAt(rig, clip, {}, 4.0), "right_hand", false) } };
+        const std::array<std::size_t, 3> joints{ FindLimb(rig, k_ContactLimbs[0].Slots).value() };
+        NodePose wanted{ PoseAt(rig, clip, list, 5.0) };
+        wanted.Turns[joints[2]] = MultiplyQuaternions(wanted.Turns[joints[2]], TurnOfDegrees(35.0, 0.0, 20.0));
+        const std::optional<CorrectionList> added{ AddCorrection(list, Named(kind, 0.2, 0.5, 0.2), clip, rig, 5.0, wanted) };
+        ASSERT_TRUE(added.has_value());
+        EXPECT_LT(Off(PoseAt(rig, clip, *added, 5.0), wanted), 1e-4);
+    }
+}
+
+TEST(AnimationCorrectionTests, AKeyIsNotKeptWhereItWouldNotBeSeen)
+{
+    const Rig rig{ SmallRig() };
+    const AnimationClip clip{ MakeDance(false) };
+    const auto edited{ [&](const CorrectionList& list, double seconds) { return Edited(rig, PoseAt(rig, clip, list, seconds), 20.0); } };
+
+    // Under another one that replaces the clip then. Away from it, it is kept.
+    CorrectionList list{ *AddCorrection({}, Named(CorrectionKind::Replace, 0.2, 2.0, 0.2), clip, rig, 4.0, edited({}, 4.0)) };
+    list = *AddCorrection(list, Named(CorrectionKind::Replace, 0.2, 0.2, 0.2), clip, rig, 5.0, edited(list, 5.0));
+    EXPECT_FALSE(AddKey(list, 0, clip, rig, 5.1, edited(list, 5.1)).has_value());
+    EXPECT_TRUE(AddKey(list, 0, clip, rig, 4.5, edited(list, 4.5)).has_value());
+
+    // One that is off is on with its new key.
+    list.Items.resize(1);
+    list.Items[0].IsOn = false;
+    const NodePose wanted{ edited(list, 4.5) };
+    const std::optional<CorrectionList> on{ AddKey(list, 0, clip, rig, 4.5, wanted) };
+    ASSERT_TRUE(on.has_value());
+    EXPECT_LT(Off(PoseAt(rig, clip, *on, 4.5), wanted), k_Same);
+
+    // Never a hold the file does not take.
+    list.Items[0].Span.Hold = 3600.0;
+    EXPECT_FALSE(AddKey(list, 0, clip, rig, 3.0, wanted).has_value());
+}
+
+TEST(AnimationCorrectionTests, AKeyGoesAroundTheEndOfALoop)
+{
+    const Rig rig{ SmallRig() };
+    const AnimationClip clip{ MakeDance(true) };
+    const auto edited{ [&](const CorrectionList& list, double seconds) { return Edited(rig, PoseAt(rig, clip, list, seconds), 20.0); } };
+    struct Case
+    {
+        double At{ 0.0 };
+        double Key{ 0.0 };
+        double NewAt{ 0.0 };
+        double NewHold{ 0.0 };
+    };
+    for (const Case& tried : { Case{ 9.5, 0.3, 9.5, 1.0 }, Case{ 9.5, 0.8, 9.5, 1.3 }, Case{ 0.1, 9.9, 9.9, 1.2 } })
+    {
+        const CorrectionList list{ *AddCorrection({}, Named(CorrectionKind::Add, 0.3, 1.0, 0.3), clip, rig, tried.At, edited({}, tried.At)) };
+        const NodePose wanted{ edited(list, tried.Key) };
+        const std::optional<CorrectionList> changed{ AddKey(list, 0, clip, rig, tried.Key, wanted) };
+        ASSERT_TRUE(changed.has_value());
+        EXPECT_NEAR(changed->Items[0].Span.At, tried.NewAt, 1e-9);
+        EXPECT_NEAR(changed->Items[0].Span.Hold, tried.NewHold, 1e-9);
+        EXPECT_LT(Off(PoseAt(rig, clip, *changed, tried.Key), wanted), k_Same);
+        EXPECT_EQ(Off(PoseAt(rig, clip, *changed, 5.0), PoseAt(rig, clip, {}, 5.0)), 0.0);
+    }
+}
+
 TEST(AnimationCorrectionTests, TheFileReadsBack)
 {
     const Rig rig{ SmallRig() };
