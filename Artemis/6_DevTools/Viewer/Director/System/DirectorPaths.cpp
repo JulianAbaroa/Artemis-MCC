@@ -1,5 +1,6 @@
 module DevTools.Viewer.Director.System;
 import :Paths;
+import :Library;
 
 import Common.Json.Type;
 import Common.Json.System;
@@ -118,7 +119,7 @@ namespace DevTools::Viewer::Director::System
         if (const JsonNode* const actor{ FindItem(root, "actor") })
         {
             if (actor->Kind != JsonKind::Text) return Broken("its actor is not a name");
-            path.Actor = actor->Text;
+            path.Actor = SanitizeName(actor->Text);
         }
 
         const JsonNode* const samples{ FindItem(root, "samples") };

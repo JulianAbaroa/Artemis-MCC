@@ -152,6 +152,12 @@ namespace DevTools::Viewer::Hud::System
             return;
         }
 
+        if (status.IsHolding && !status.MoveProblem.empty())
+        {
+            ImGui::TextColored(k_Orange, "%s has no picture: %s", status.ShotName.c_str(), status.MoveProblem.c_str());
+            return;
+        }
+
         if (status.IsHolding)
         {
             ImGui::TextColored(k_Orange, "waiting for a shot it can play (%zu in the list), map %s", status.Count, file.MapKey.c_str());

@@ -17,4 +17,39 @@ namespace DevTools::Viewer::Director::State
         std::lock_guard<std::mutex> lock{ m_Mutex };
         return m_Library;
     }
+
+    auto PathStore::Ask() -> std::uint64_t
+    {
+        std::uint64_t question{ 0 };
+        {
+            std::lock_guard<std::mutex> lock{ m_Mutex };
+            question = ++m_Asked;
+        }
+        m_Wake.notify_all();
+        return question;
+    }
+
+    auto PathStore::GetAsked() const -> std::uint64_t
+    {
+        std::lock_guard<std::mutex> lock{ m_Mutex };
+        return m_Asked;
+    }
+
+    auto PathStore::Answer(std::uint64_t question) -> void
+    {
+        std::lock_guard<std::mutex> lock{ m_Mutex };
+        m_Answered = (std::max)(m_Answered, question);
+    }
+
+    auto PathStore::GetAnswered() const -> std::uint64_t
+    {
+        std::lock_guard<std::mutex> lock{ m_Mutex };
+        return m_Answered;
+    }
+
+    auto PathStore::WaitForQuestion(std::stop_token stop, std::uint64_t question, std::chrono::milliseconds pause) -> void
+    {
+        std::unique_lock<std::mutex> lock{ m_Mutex };
+        m_Wake.wait_for(lock, stop, pause, [this, question]() { return m_Asked > question; });
+    }
 }

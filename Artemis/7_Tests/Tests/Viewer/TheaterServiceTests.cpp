@@ -596,7 +596,7 @@ TEST(TheaterServiceTests, TheCameraOfARetakeIsTheOneOfTheGhostsOnScreenInEveryTa
     file.Shots.push_back(shot);
     DirectorStore store{};
     TrackStore tracks{};
-    const DevTools::Viewer::Director::State::PathStore paths{};
+    DevTools::Viewer::Director::State::PathStore paths{};
     DirectorService director{ store, tracks, paths, stage.m_Log };
     store.SetFile(file);
 

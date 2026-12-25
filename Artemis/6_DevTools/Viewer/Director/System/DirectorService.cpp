@@ -201,7 +201,13 @@ namespace DevTools::Viewer::Director::System
             std::filesystem::path backup{ path };
             backup += m_IsFirstVersionOnDisk ? k_FirstBackupExtension : m_IsBeforeMarksOnDisk ? k_SecondBackupExtension : k_MovesBackupExtension;
 
+            // note: One of a file from before the marks that has its copy already (an older Artemis wrote over it later) gets the other name.
             std::error_code backupError{};
+            if (!m_IsFirstVersionOnDisk && m_IsBeforeMarksOnDisk && std::filesystem::exists(backup, backupError))
+            {
+                backup = path;
+                backup += k_MovesBackupExtension;
+            }
             if (!std::filesystem::exists(backup, backupError) && !backupError) std::filesystem::copy_file(path, backup, backupError);
 
             // note: The save goes on (the migration is not worth losing the edit), but the user is told once, because it is the only copy of the old text.
@@ -725,11 +731,15 @@ namespace DevTools::Viewer::Director::System
         if (!shot.Path || m_Path) return false;
 
         // note: A file that could not be read is taken as soon as it can, also in the middle of the shot.
+        const bool canWait{ m_IsPathStarting && duration<double>(input.Now - m_PathSince).count() < k_PathWaitSeconds };
+        if (canWait && m_PathStore.GetAnswered() < m_PathQuestion) return true;
+
         const std::shared_ptr<const PathLibrary> library{ m_PathStore.Share() };
         const auto file{ library->Files.find(m_PathName) };
-        if (file == library->Files.end()) return duration<double>(input.Now - m_PathSince).count() < k_PathWaitSeconds;
+        if (file == library->Files.end() && canWait) return true;
 
-        m_Path = file->second.Path;
+        m_IsPathStarting = false;
+        if (file != library->Files.end()) m_Path = file->second.Path;
         return false;
     }
 
@@ -740,8 +750,8 @@ namespace DevTools::Viewer::Director::System
 
         const std::shared_ptr<const PathLibrary> library{ m_PathStore.Share() };
         const auto file{ library->Files.find(shot.Path->File) };
-        if (file == library->Files.end() && !m_Path) m_MoveProblem = std::format("the file {} is being read", shot.Path->File);
-        else if (file != library->Files.end() && !file->second.Problem.empty()) m_MoveProblem = std::format("the file {}: {}", shot.Path->File, file->second.Problem);
+        if (file != library->Files.end() && !file->second.Problem.empty()) m_MoveProblem = std::format("the file {}: {}", shot.Path->File, file->second.Problem);
+        else if (!m_Path) m_MoveProblem = std::format("the file {} is being read", shot.Path->File);
         if (!m_Path) return std::nullopt;
 
         const CameraPose pose{ SamplePath(*m_Path, shot.Path->FromSeconds + elapsed) };
@@ -812,6 +822,7 @@ namespace DevTools::Viewer::Director::System
         m_Elapsed = 0.0;
         m_PathName.clear();
         m_Path.reset();
+        m_IsPathStarting = shot.Path.has_value();
         this->IsPathDue(shot, input);
 
         if (shot.Kind == ShotKind::Pov)
@@ -836,6 +847,7 @@ namespace DevTools::Viewer::Director::System
         // The round the playback starts in is the baseline, so it is not a change.
         m_LastRound = round;
 
+        m_PathQuestion = m_PathStore.Ask();
         this->Begin(0, 1, input);
         return true;
     }
@@ -913,6 +925,7 @@ namespace DevTools::Viewer::Director::System
 
             m_IsRunning = true;
             m_LastRound = round;
+            m_PathQuestion = m_PathStore.Ask();
             this->Begin(*position, 1, input);
             if (!m_IsHolding) m_RetakeId = m_ShotId;
             return this->Publish(input);
@@ -977,13 +990,17 @@ namespace DevTools::Viewer::Director::System
             else if (isClockChanged && m_ClockLoad == 0 && m_Cue != CuePhase::Done) m_Cue = CuePhase::None;
 
             // The file of a path is on its way: the shot is at its start until it comes.
-            if (m_Cue != CuePhase::Done && this->IsPathDue(shot, input))
+            // note: Without a cue it starts in the frame it comes in. With one the clock of the theater is held at the start, and the still second is the one after it.
+            const bool wasStarting{ m_IsPathStarting };
+            const bool isPathDue{ this->IsPathDue(shot, input) };
+            if (wasStarting && m_Cue == CuePhase::None)
             {
                 m_ShotStart = input.Now;
                 m_ShotStartSeconds = input.Theater.Seconds;
-                m_StillUntil = After(input.Now, k_CueStillSeconds);
-                return this->Publish(input);
+                m_LoopedSeconds = 0.0;
             }
+            if (wasStarting && m_Cue == CuePhase::Still) m_StillUntil = After(input.Now, k_CueStillSeconds);
+            if (isPathDue) return this->Publish(input);
 
             this->StepCue(shot, input);
             if (m_Cue != CuePhase::None && m_Cue != CuePhase::Running) return this->Publish(input);
@@ -1138,6 +1155,7 @@ namespace DevTools::Viewer::Director::System
             {
                 DirectorFrame waiting{ this->WaitingFrame(input) };
                 waiting.Hold = hold;
+                status.ShotName = shot->Name;
                 status.PovPlayer = waiting.PovPlayer;
                 m_Store.SetStatus(std::move(status));
                 return waiting;

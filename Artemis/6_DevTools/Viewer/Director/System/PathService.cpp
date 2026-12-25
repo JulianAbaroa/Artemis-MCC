@@ -36,36 +36,52 @@ namespace DevTools::Viewer::Director::System
 {
     auto PathFolder::Read(const std::filesystem::path& folder, const std::set<std::string>& wanted) -> std::optional<PathLibrary>
     {
-        bool isChanged{ !std::exchange(m_IsRead, true) };
-
         std::vector<std::string> names{};
         std::error_code error{};
         for (std::filesystem::directory_iterator entry{ folder, error }; !error && entry != std::filesystem::directory_iterator{}; entry.increment(error))
         {
             if (entry->path().extension() != k_PathExtension) continue;
 
-            std::string name{ NameOf(entry->path()) };
-            if (IsPathName(name)) names.push_back(std::move(name));
+            try
+            {
+                std::string name{ NameOf(entry->path()) };
+                if (IsPathName(name)) names.push_back(std::move(name));
+            }
+            catch (const std::system_error&)
+            {
+                // note: A name that has no UTF-8 cannot be written in the file of the shots, so it is not offered.
+            }
         }
         std::ranges::sort(names);
         if (names != m_Library.Names)
         {
             m_Library.Names = std::move(names);
-            isChanged = true;
+            m_IsChanged = true;
         }
 
         const auto isUnwanted{ [&wanted](const auto& item) { return !wanted.contains(item.first); } };
-        if (std::erase_if(m_Library.Files, isUnwanted) != 0) isChanged = true;
+        if (std::erase_if(m_Library.Files, isUnwanted) != 0) m_IsChanged = true;
         std::erase_if(m_Stamps, isUnwanted);
 
         for (const std::string& name : wanted)
         {
-            std::filesystem::path file{ folder / PathOf(name) };
-            file += k_PathExtension;
-            isChanged |= this->ReadFile(name, file);
+            try
+            {
+                std::filesystem::path file{ folder / PathOf(name) };
+                file += k_PathExtension;
+                if (this->ReadFile(name, file)) m_IsChanged = true;
+            }
+            catch (const std::exception&)
+            {
+                // note: The name of a line edited by hand may not be UTF-8, and a file may not fit in memory. The others are read all the same.
+                constexpr std::string_view k_Fault{ "its name is not UTF-8 or it does not fit in memory" };
+                PathFile& kept{ m_Library.Files[name] };
+                if (kept.Problem != k_Fault) m_IsChanged = true;
+                kept.Problem = k_Fault;
+            }
         }
 
-        return isChanged ? std::optional{ m_Library } : std::nullopt;
+        return std::exchange(m_IsChanged, false) ? std::optional{ m_Library } : std::nullopt;
     }
 
     auto PathFolder::ReadFile(const std::string& name, const std::filesystem::path& file) -> bool
@@ -125,17 +141,23 @@ namespace DevTools::Viewer::Director::System
     {
         while (!stop.stop_requested())
         {
+            // note: Taken before the look, so a question that comes in the middle of it has its own.
+            const std::uint64_t question{ m_PathStore.GetAsked() };
             try
             {
-                if (m_CameraStore.IsActive()) this->ReadFolder();
+                if (m_CameraStore.IsActive())
+                {
+                    this->ReadFolder();
+                    m_PathStore.Answer(question);
+                }
             }
             catch (...)
             {
                 // note: The paths there are stay, and the folder is looked at again after the pause.
+                if (!std::exchange(m_IsFaultLogged, true)) m_Log.Message("[PathService] ERROR: The folder of the paths could not be looked at, it is tried again.");
             }
 
-            std::unique_lock<std::mutex> lock{ m_Mutex };
-            m_Wake.wait_for(lock, stop, k_PathReadPause, [&stop]() { return stop.stop_requested(); });
+            m_PathStore.WaitForQuestion(stop, question, k_PathReadPause);
         }
     }
 

@@ -21,7 +21,7 @@ export namespace DevTools::Viewer::Director::Type
     inline constexpr std::string_view k_PathFolder{ "Paths" };
     inline constexpr std::string_view k_PathExtension{ ".json" };
     inline constexpr double k_PathVersion{ 1.0 };
-    inline constexpr std::uintmax_t k_MaxPathBytes{ 16 * 1024 * 1024 };
+    inline constexpr std::uintmax_t k_MaxPathBytes{ 8 * 1024 * 1024 };
     inline constexpr std::size_t k_MaxPathSamples{ 100000 };
     inline constexpr std::size_t k_MaxPathName{ 64 };
     inline constexpr float k_MinPathFps{ 1.0f };
@@ -96,6 +96,7 @@ export namespace DevTools::Viewer::Director::Type
     // An actor of the scene of the Animator, as a camera needs it.
     struct StageActor
     {
+        // As the file of the shots has it (SanitizeName).
         std::string Name{};
         Vec3 Position{};
         float YawDegrees{ 0.0f };

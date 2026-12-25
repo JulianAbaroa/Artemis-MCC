@@ -21,7 +21,7 @@ export namespace DevTools::Viewer::Director::System
         ~PathFolder() = default;
 
         // Looks at the names of the folder and reads the wanted files that changed since the last time. A file that is broken, or gone, keeps the last path that
-        // could be read, with the problem. One that nobody wants is forgotten.
+        // could be read, with the problem. One that nobody wants is forgotten. A name or a file that throws is a problem of that file only.
         // return: Everything there is, or nothing when it is the same as the last time.
         auto Read(const std::filesystem::path& folder, const std::set<std::string>& wanted) -> std::optional<PathLibrary>;
 
@@ -35,13 +35,15 @@ export namespace DevTools::Viewer::Director::System
 
         PathLibrary m_Library{};
         std::map<std::string, FileStamp, std::less<>> m_Stamps{};
-        bool m_IsRead{ false };
+        // Whether there is something nobody got yet, also from a pass that did not end.
+        bool m_IsChanged{ true };
 
         // return: Whether the path or its problem changed.
         auto ReadFile(const std::string& name, const std::filesystem::path& file) -> bool;
     };
 
     // Reads the paths the shots of the open file use, on a thread of its own that looks at the folder every k_PathReadPause while the Viewer is active.
+    // It answers the questions of PathStore at once, so a take always starts with the files as they are then.
     // note: OnFrame is for the thread of Present: it only starts the thread, the first time the Viewer is active.
     class PathService
     {
@@ -72,8 +74,7 @@ export namespace DevTools::Viewer::Director::System
         // Of the thread.
         PathFolder m_Folder{};
         std::map<std::string, std::string> m_LoggedProblems{};
-        std::mutex m_Mutex{};
-        std::condition_variable_any m_Wake{};
+        bool m_IsFaultLogged{ false };
 
         // Last, so it ends before what it uses.
         std::jthread m_Reader{};

@@ -52,6 +52,7 @@ namespace
     using DevTools::Viewer::Director::System::LivePlayerOf;
     using DevTools::Viewer::Director::System::MakeFixedShot;
     using DevTools::Viewer::Director::System::OrbitFromPose;
+    using DevTools::Viewer::Director::System::SanitizeName;
     using DevTools::Viewer::Roster::System::AgentRowsOf;
     using DevTools::Viewer::Roster::System::IndexOfPlayer;
     using DevTools::Viewer::Roster::System::KeepAgents;
@@ -363,7 +364,7 @@ namespace DevTools::Viewer::Scene::System
 
         for (const auto& actor : m_AnimatorStore.CopyScene().Actors)
         {
-            m_StageActors.push_back(StageActor{ .Name = actor.Name, .Position = actor.Position, .YawDegrees = actor.YawDegrees });
+            m_StageActors.push_back(StageActor{ .Name = SanitizeName(actor.Name), .Position = actor.Position, .YawDegrees = actor.YawDegrees });
         }
     }
 

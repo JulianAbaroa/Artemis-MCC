@@ -712,7 +712,7 @@ namespace DevTools::Workbench::Director::System
                 for (const auto& actor : m_AnimatorStore.CopyScene().Actors)
                 {
                     ImGui::PushID(static_cast<int>(actor.Id));
-                    if (ImGui::Selectable(actor.Name.c_str(), actor.Name == path.Actor)) change([&actor](ShotPath& edited) { edited.Actor = SanitizeName(actor.Name); });
+                    if (ImGui::Selectable(actor.Name.c_str(), SanitizeName(actor.Name) == path.Actor)) change([&actor](ShotPath& edited) { edited.Actor = SanitizeName(actor.Name); });
                     ImGui::PopID();
                 }
                 ImGui::EndCombo();

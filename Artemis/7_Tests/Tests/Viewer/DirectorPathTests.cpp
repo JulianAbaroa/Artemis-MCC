@@ -110,6 +110,10 @@ namespace
         DirectorService Service{ Store, Tracks, Paths, Logger };
         std::vector<StageActor> Actors{};
         bool IsFovIgnored{ false };
+        TheaterShownClock Clock{};
+
+        // The reader of the test answers before the next frame, unless it is off.
+        bool IsReaderOn{ true };
 
         auto Give(std::vector<Shot> shots) -> void
         {
@@ -128,7 +132,12 @@ namespace
 
         auto Frame(double seconds) -> DirectorFrame
         {
-            return Service.Update(DirectorInput{ .Now = At(seconds), .Actors = Actors, .IsFovIgnored = IsFovIgnored });
+            const DirectorInput input{ .Now = At(seconds), .Theater = Clock, .Actors = Actors, .IsFovIgnored = IsFovIgnored };
+            const DirectorFrame frame{ Service.Update(input) };
+            if (!IsReaderOn || Paths.GetAnswered() == Paths.GetAsked()) return frame;
+
+            Paths.Answer(Paths.GetAsked());
+            return Service.Update(input);
         }
     };
 
@@ -317,6 +326,49 @@ TEST(DirectorPathTests, TheFolderKeepsTheLastGoodPathOfAFileThatBreaksOrGoes)
     EXPECT_TRUE(none->Files.empty());
 }
 
+TEST(DirectorPathTests, ANameThatIsNotUtf8IsAProblemOfItsFileOnly)
+{
+    const PathDirectory folder{};
+    folder.Write("one.json", k_ShortPath);
+
+    PathFolder reader{};
+    const std::set<std::string> wanted{ "c\xE1mara", "one" };
+    const std::optional<PathLibrary> library{ reader.Read(folder.Path, wanted) };
+    ASSERT_TRUE(library.has_value());
+    EXPECT_TRUE(library->Files.at("one").Path);
+    EXPECT_FALSE(library->Files.at("c\xE1mara").Problem.empty());
+    EXPECT_FALSE(reader.Read(folder.Path, wanted).has_value());
+}
+
+TEST(DirectorPathTests, AQuestionWakesTheReaderAndIsAnsweredOnlyByALaterLook)
+{
+    PathStore store{};
+    EXPECT_EQ(store.GetAnswered(), store.GetAsked());
+
+    const auto start{ steady_clock::now() };
+    std::jthread reader{ [&store](std::stop_token stop)
+    {
+        while (!stop.stop_requested())
+        {
+            const std::uint64_t question{ store.GetAsked() };
+            store.Answer(question);
+            store.WaitForQuestion(stop, question, std::chrono::seconds{ 30 });
+        }
+    } };
+    for (int index{ 0 }; index < 3; ++index)
+    {
+        const std::uint64_t question{ store.Ask() };
+        while (store.GetAnswered() < question && steady_clock::now() - start < std::chrono::seconds{ 20 }) std::this_thread::yield();
+        EXPECT_GE(store.GetAnswered(), question);
+    }
+    reader.request_stop();
+    reader.join();
+    EXPECT_LT(steady_clock::now() - start, std::chrono::seconds{ 20 });
+
+    store.Answer(1);
+    EXPECT_EQ(store.GetAnswered(), 3u);
+}
+
 // --- The file of the director ---
 
 TEST(DirectorPathTests, AFileWithoutPathsLoadsTheSameAndLosesNothingWhenItIsSaved)
@@ -437,9 +489,10 @@ TEST(DirectorPathTests, AShotGoesAlongItsFileFromItsSecondAndGivesItsFieldOfView
     EXPECT_TRUE(rig.Store.GetStatus().IsFovIgnored);
 }
 
-TEST(DirectorPathTests, ARetakeOfAPathIsTheSameAtAnyFrameRate)
+TEST(DirectorPathTests, ARetakeOfAPathIsTheCurveOfItsSecondsAtAnyFrameRate)
 {
-    const auto take{ [](double step)
+    const CameraPath path{ LinePath(PathSpace::World, 20.0) };
+    const auto take{ [&path](double step)
     {
         PathRig rig{};
         rig.Publish("line", LinePath(PathSpace::World, 20.0));
@@ -447,7 +500,14 @@ TEST(DirectorPathTests, ARetakeOfAPathIsTheSameAtAnyFrameRate)
         rig.Store.RequestRetake(1);
 
         DirectorFrame frame{};
-        for (double now{ 0.0 }; now < 3.0; now += step) frame = rig.Frame(now);
+        for (double now{ 0.0 }; now < 3.0; now += step)
+        {
+            // In every frame it is the pose of the file at the second of the shot, and nothing else.
+            frame = rig.Frame(now);
+            const CameraPose expected{ SamplePath(path, rig.Store.GetStatus().ElapsedSeconds) };
+            EXPECT_NEAR(frame.Eye.X, expected.Eye.X, 1e-4f) << now;
+            EXPECT_NEAR(frame.Yaw, expected.Yaw, 1e-5f) << now;
+        }
         EXPECT_EQ(rig.Store.GetStatus().Cue, CuePhase::Running);
         const float seconds{ rig.Store.GetStatus().ElapsedSeconds };
         EXPECT_NEAR(frame.Eye.X, seconds, 2e-3f);
@@ -473,11 +533,12 @@ TEST(DirectorPathTests, AShotWaitsAtItsStartForItsFileButNotForever)
 
     // It comes at 4 s, and the shot starts then.
     rig.Publish("line", LinePath(PathSpace::World, 20.0));
-    rig.Frame(4.0);
-    EXPECT_NEAR(rig.Frame(4.5).Eye.X, 1.5f, 1e-3f);
+    EXPECT_NEAR(rig.Frame(4.0).Eye.X, 0.0f, 1e-4f);
+    EXPECT_NEAR(rig.Frame(4.5).Eye.X, 0.5f, 1e-3f);
 
     // Without an answer of the reader the time of the shot goes on after k_PathWaitSeconds, so the sequence does not stop.
     PathRig silent{};
+    silent.IsReaderOn = false;
     silent.Give({ PathShot(1, "line", 5.0f), PathShot(2, "", 5.0f) });
     silent.Store.RequestTogglePlay();
     double now{ 0.0 };
@@ -520,6 +581,104 @@ TEST(DirectorPathTests, AFileThatChangesDoesNotChangeTheShotThatPlays)
     // The next take has the new one.
     rig.Store.RequestRetake(1);
     EXPECT_EQ(rig.Frame(2.0).Eye.X, 100.0f);
+}
+
+TEST(DirectorPathTests, ATakeNeverStartsWithAFileThatWasNotLookedAtAgain)
+{
+    PathRig rig{};
+    rig.Publish("line", LinePath(PathSpace::World, 20.0));
+    rig.Give({ PathShot(1, "line", 10.0f) });
+    rig.IsReaderOn = false;
+    rig.Store.RequestRetake(1);
+
+    // The one there is may be old: it waits for the reader, and takes what it found.
+    EXPECT_FALSE(rig.Frame(0.0).HasShot);
+    EXPECT_TRUE(rig.Store.GetStatus().MoveProblem.contains("being read"));
+    CameraPath other{ .Fps = 10.0f };
+    other.Samples.push_back(CameraPose{ .Eye = Vec3{ 100.0f, 0.0f, 0.0f } });
+    rig.Publish("line", other);
+    rig.Paths.Answer(rig.Paths.GetAsked());
+    EXPECT_EQ(rig.Frame(0.1).Eye.X, 100.0f);
+}
+
+TEST(DirectorPathTests, AFileChosenWhileTheShotPlaysDoesNotStartItAgain)
+{
+    PathRig rig{};
+    rig.Publish("line", LinePath(PathSpace::World, 20.0));
+    rig.Give({ PathShot(1, "line", 3.0f) });
+    rig.Store.RequestRetake(1);
+    rig.Frame(0.0);
+    rig.Frame(1.0);
+    EXPECT_NEAR(rig.Frame(3.0).Eye.X, 2.0f, 1e-3f);
+
+    const auto choose{ [&rig](std::string name)
+    {
+        rig.Store.Edit([&name](DirectorFile& file) {
+            file.Shots[0].Path->File = name;
+            return true;
+        });
+    } };
+    choose("other");
+    EXPECT_TRUE(rig.Frame(3.2).IsKept);
+    CameraPath other{ LinePath(PathSpace::World, 20.0) };
+    for (CameraPose& pose : other.Samples) pose.Eye.Y = 7.0f;
+    rig.Publish("other", other);
+    const DirectorFrame frame{ rig.Frame(3.5) };
+    EXPECT_NEAR(frame.Eye.X, 2.5f, 1e-3f);
+    EXPECT_NEAR(frame.Eye.Y, 7.0f, 1e-4f);
+
+    // Also after the end of a retake, at its last second.
+    rig.Frame(6.0);
+    ASSERT_EQ(rig.Store.GetStatus().Cue, CuePhase::Done);
+    choose("line");
+    const DirectorFrame done{ rig.Frame(6.1) };
+    EXPECT_NEAR(done.Eye.X, 3.0f, 1e-3f);
+    EXPECT_NEAR(done.Eye.Y, 0.0f, 1e-4f);
+}
+
+TEST(DirectorPathTests, WithAStartTheClockOfTheTheaterIsHeldUntilTheFileComes)
+{
+    PathRig rig{};
+    rig.IsReaderOn = false;
+    Shot shot{ PathShot(1, "line", 5.0f) };
+    shot.Mark.StartSeconds = 12.0;
+    rig.Give({ shot });
+    rig.Clock = TheaterShownClock{ .Load = 1, .Seconds = 3.0, .Length = 60.0 };
+    rig.Store.RequestTogglePlay();
+
+    // The theater does what the hold says, and the file takes 2 s to come.
+    double now{ 0.0 };
+    const auto step{ [&rig, &now]()
+    {
+        const DirectorFrame frame{ rig.Frame(now) };
+        now += 0.1;
+        if (!frame.Hold) return frame;
+
+        if (rig.Clock.HoldSerial != frame.Hold->Serial) rig.Clock.Seconds = frame.Hold->StartSeconds;
+        else if (!frame.Hold->IsStill) rig.Clock.Seconds += 0.1;
+        rig.Clock.HoldSerial = frame.Hold->Serial;
+        return frame;
+    } };
+    for (int index{ 0 }; index < 20; ++index)
+    {
+        const DirectorFrame frame{ step() };
+        ASSERT_TRUE(frame.Hold.has_value());
+        EXPECT_TRUE(frame.Hold->IsStill);
+        EXPECT_FALSE(frame.HasShot);
+    }
+    EXPECT_EQ(rig.Clock.Seconds, 12.0);
+
+    rig.Publish("line", LinePath(PathSpace::World, 20.0));
+    rig.Paths.Answer(rig.Paths.GetAsked());
+    EXPECT_NEAR(step().Eye.X, 0.0f, 1e-4f);
+
+    // Then the still second, and the camera goes with the ghosts.
+    for (int index{ 0 }; index < 30; ++index)
+    {
+        const double shown{ rig.Clock.Seconds };
+        EXPECT_NEAR(step().Eye.X, shown - 12.0, 1e-3) << index;
+    }
+    EXPECT_GT(rig.Clock.Seconds, 13.0);
 }
 
 TEST(DirectorPathTests, APathOfAnActorFollowsItsPlaceAndSaysWhenItIsNotThere)

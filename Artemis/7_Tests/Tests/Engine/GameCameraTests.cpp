@@ -363,6 +363,9 @@ TEST(GameCameraTests, TheFieldOfViewIsWrittenOnlyWhenTheCommandFixesItAndEveryBy
         const bool isOurs{ i == 0x11E || (i >= 0x1C8 && i < 0x1E0) || (i >= 0x1E8 && i < 0x208) };
         if (!isOurs) EXPECT_EQ(fixed.Bytes[i], before[i]) << i;
     }
+
+    // The engine clamps the one it finds during its call, and the one that was there comes back all the same.
+    fixed.Put(k_FovAt, 0.8f);
     ASSERT_TRUE(RestorePose(fixed.Bytes.data(), backup));
     EXPECT_EQ(fixed.Bytes, before);
 

@@ -67,7 +67,7 @@ export namespace DevTools::Viewer::Director::System
         using TrackStore = DevTools::Viewer::Director::State::TrackStore;
 
     public:
-        DirectorService(DirectorStore& store, TrackStore& trackStore, const PathStore& pathStore, Log& log) :
+        DirectorService(DirectorStore& store, TrackStore& trackStore, PathStore& pathStore, Log& log) :
             m_Store(store), m_TrackStore(trackStore), m_PathStore(pathStore), m_Log(log) {}
         ~DirectorService() = default;
 
@@ -107,7 +107,7 @@ export namespace DevTools::Viewer::Director::System
     private:
         DirectorStore& m_Store;
         TrackStore& m_TrackStore;
-        const PathStore& m_PathStore;
+        PathStore& m_PathStore;
         Log& m_Log;
 
         // Persistence.
@@ -191,6 +191,9 @@ export namespace DevTools::Viewer::Director::System
         std::shared_ptr<const CameraPath> m_Path{};
         std::string m_PathName{};
         std::chrono::steady_clock::time_point m_PathSince{};
+        // Whether the shot is still at its start for it, and the question to the reader it must have the answer of: the one of the last start of the playback.
+        bool m_IsPathStarting{ false };
+        std::uint64_t m_PathQuestion{ 0 };
         // What the panel says of the move of the shot, empty when all is well.
         std::string m_MoveProblem{};
 
@@ -313,7 +316,8 @@ export namespace DevTools::Viewer::Director::System
         auto ResetFollow() -> void;
 
         // Takes the file of a shot that goes along one, when the reader has it.
-        // return: Whether the shot must wait for it. It does not wait for a file that is not there or cannot be read.
+        // return: Whether the shot must wait for it. It does not wait for a file that is not there or cannot be read, nor for one
+        // that is chosen while it plays.
         auto IsPathDue(const Shot& shot, const DirectorInput& input) -> bool;
 
         // return: Where a Fixed shot has the camera at its second, or nothing when its path has no file or no actor. It says why in m_MoveProblem.
