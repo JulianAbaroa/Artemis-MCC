@@ -286,6 +286,12 @@ namespace Engine::Match::System
             variant->Block = std::move(still->Block);
             created.Removed = still->Removed;
             created.Placements -= still->Removed;
+
+            // The flags move too, so the .gpose has them and the gametype of the template must not make its own.
+            auto free{ LayoutMapVariant::FreeFlagStands(variant->Block) };
+            if (!free) return refuse(free.error());
+
+            variant->Block = std::move(free->Block);
         }
 
         // It logs its own refusal.

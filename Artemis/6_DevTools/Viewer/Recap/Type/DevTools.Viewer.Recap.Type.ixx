@@ -74,6 +74,8 @@ export namespace DevTools::Viewer::Recap::Type
     // A whole match as the recap draws it. It never changes once made.
     struct RecapMatch
     {
+        // The file it was read from.
+        std::filesystem::path Path{};
         std::string MapVariant{};
         std::string Film{};
         // What it is, for the panel: the map, how long it is and how many players.

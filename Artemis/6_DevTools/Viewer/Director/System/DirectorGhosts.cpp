@@ -14,6 +14,7 @@ namespace
     using Common::Hash::System::Fnv1a64;
     using Blam::Runtime::Theater::Type::Index::IndexEntry;
     using Blam::Runtime::Theater::Type::Run::RunLocation;
+    using Blam::Runtime::Theater::Type::Run::RunScope;
     using DevTools::Viewer::Theater::System::IsUpdateShown;
     using DevTools::Viewer::Theater::System::RunSecondsAt;
     using DevTools::Viewer::Theater::Type::TheaterControls;
@@ -141,7 +142,8 @@ namespace DevTools::Viewer::Director::System
 
     auto CanPickGhost(const TheaterLibrary& runs, std::size_t run, const GhostChoice& choice, const GhostScope& scope) -> bool
     {
-        if (run >= runs.Runs.size()) return false;
+        // note: What is of nobody in a film has no body to follow.
+        if (run >= runs.Runs.size() || runs.Runs[run].Scope == RunScope::FilmWorld) return false;
 
         const std::uint32_t mapId{ runs.Runs[run].MapId };
         if (scope.MapId != 0 && mapId != 0 && mapId != scope.MapId) return false;

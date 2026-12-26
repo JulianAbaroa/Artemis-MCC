@@ -29,6 +29,7 @@ namespace
     using Blam::Runtime::Theater::Type::Run::RunRecording;
     using Blam::Runtime::Theater::Type::Run::RunSample;
     using Blam::Runtime::Theater::Type::Run::RunSelection;
+    using Blam::Runtime::Theater::Type::Run::RunScope;
 
     using Blam::Runtime::Theater::Type::Run::PlayDirection;
     using Blam::Runtime::Theater::Type::Run::RunBlocksNeeded;
@@ -243,6 +244,31 @@ namespace
             const bool isCarried{ object.Role == PoseRole::World && object.ParentHandle != k_NoHandle &&
                 std::ranges::find(handles, object.ParentHandle) != handles.end() };
             if (isParent || isCarried) kept.push_back(&object);
+        }
+    }
+
+    // Appends to kept the objects of a player of a film in a frame: those it owns. A vehicle (Parent) is given to each one that rides it, so it is not of them.
+    auto FilmPlayerObjects(std::span<const PoseBlockObject> objects, std::uint32_t player, std::vector<const PoseBlockObject*>& kept) -> void
+    {
+        for (const PoseBlockObject& object : objects)
+        {
+            const bool isOwn{ object.Role == PoseRole::Biped || object.Role == PoseRole::Child };
+            if (isOwn && object.OwnerPlayer == player) kept.push_back(&object);
+        }
+    }
+
+    // Appends to kept the objects of a frame of a film that are of no player, each once.
+    // param handles: Scratch, cleared here.
+    auto FilmWorldObjects(std::span<const PoseBlockObject> objects, std::vector<std::uint32_t>& handles, std::vector<const PoseBlockObject*>& kept) -> void
+    {
+        handles.clear();
+        for (const PoseBlockObject& object : objects)
+        {
+            const bool isLoose{ object.Role == PoseRole::World || object.Role == PoseRole::Parent };
+            if (!isLoose || std::ranges::find(handles, object.Handle) != handles.end()) continue;
+
+            handles.push_back(object.Handle);
+            kept.push_back(&object);
         }
     }
 
@@ -575,7 +601,13 @@ namespace Blam::Runtime::Theater::System
                 if (frame.MatchId != run.Entry.MatchId || frame.GameTick < first || frame.GameTick > last) continue;
 
                 const std::size_t before{ objects.size() };
-                RunObjects(frame.Objects, run.Entry.Player, handles, parents, objects);
+                switch (run.Scope)
+                {
+                case RunScope::FilmPlayer: FilmPlayerObjects(frame.Objects, run.Entry.Player, objects); break;
+                case RunScope::FilmWorld: FilmWorldObjects(frame.Objects, handles, objects); break;
+                case RunScope::Agent:
+                default: RunObjects(frame.Objects, run.Entry.Player, handles, parents, objects); break;
+                }
                 frames.emplace_back(frame.GameTick, objects.size() - before);
             }
 
@@ -764,7 +796,7 @@ namespace Blam::Runtime::Theater::System
     {
         const IndexEntry& entry{ recording.Location.Entry };
         const double elapsed{ std::isfinite(seconds) ? (std::max)(seconds, 0.0) : 0.0 };
-        RunInstant instant{ .GameTick = static_cast<double>(entry.TickStart) + (elapsed * static_cast<double>(k_TicksPerSecond)) };
+        RunInstant instant{ .GameTick = static_cast<double>(entry.TickStart) + (elapsed * static_cast<double>(k_TicksPerSecond)), .Scope = recording.Location.Scope };
         if (entry.TickEnd < entry.TickStart || instant.GameTick > static_cast<double>(entry.TickEnd))
         {
             instant.Phase = RunPhase::Ended;

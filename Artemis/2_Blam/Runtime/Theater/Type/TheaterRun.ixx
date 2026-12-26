@@ -21,9 +21,20 @@ export namespace Blam::Runtime::Theater::Type::Run
     // SampleEveryTicks from its own start, not from the start of the episode.
     inline constexpr std::uint32_t k_CoverSlackSamples{ 2 };
 
-    // Bytes in memory of a decoded block (PoseBlock) for each of its raw bytes, for EstimateWindowBytes. Measured on 41 blocks of e0d_prueba: 2.6 in the median
-    // and 3.16 at most. The upper end is taken so the estimate does not fall short.
-    inline constexpr double k_DecodedBytesPerRawByte{ 3.2 };
+    // Bytes in memory of a decoded block (PoseBlock) for each of its raw bytes, for EstimateWindowBytes. Measured on 41 blocks of e0d_prueba (2.6 in the median
+    // and 3.16 at most) and on films with their loose objects, which hardly move (3.35 at most). Over the upper end, so the estimate does not fall short.
+    inline constexpr double k_DecodedBytesPerRawByte{ 3.5 };
+
+    // Which objects of a frame are of a run.
+    enum class RunScope : std::uint8_t
+    {
+        // A run of a training: what the player owns, the object its biped rides and the flags they carry. The runs of a match may share an object.
+        Agent,
+        // A player of a film: what it owns and nothing else. The object it rides and the flag it carries are of the World run.
+        FilmPlayer,
+        // Everything of a film that is of no player: the vehicles, the weapons on the ground, the crates and the flags, each once whoever has them.
+        FilmWorld
+    };
 
     // Which runs count by how they ended for the agent.
     enum class RunOutcome : std::uint8_t
@@ -80,6 +91,7 @@ export namespace Blam::Runtime::Theater::Type::Run
         // Another file of the same process and match also has these ticks (a pid reused by another session): the blocks of the first file that
         // has them are kept.
         bool IsAmbiguous{};
+        RunScope Scope{ RunScope::Agent };
     };
 
     // The runs SelectRuns chose and how many it left out and why.
@@ -216,5 +228,6 @@ export namespace Blam::Runtime::Theater::Type::Run
         double Fraction{};
         // The largest step of the root of an object between the two samples that is still blended.
         double MaxStep{};
+        RunScope Scope{ RunScope::Agent };
     };
 }

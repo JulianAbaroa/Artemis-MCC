@@ -183,6 +183,10 @@ export namespace DevTools::Viewer
                 // the start, so a count that is new guarantees the name is the one of the new match, and the sequence of the bench is looked up in its file.
                 const std::uint64_t engineStarts{ engine.m_MatchCycleStore.GetEngineStarts() };
                 m_RecapStore.ObserveEngineStarts(engineStarts);
+
+                // The match of the film the theater plays is the one of the recap, at the tick of the ghosts in this image.
+                const auto film{ m_TheaterService.GetFilmTick() };
+                m_RecapReaderService.FollowTheater(film);
                 m_DirectorStore.SetMapName(ResolveMapName(engine.m_MapVariantService.GetActiveName(), engine.m_MatchConfigService.GetStartConfigName()),
                     m_RecapStore.GetMapVariant());
                 m_DirectorStore.SetMatchId(engineStarts);
@@ -262,7 +266,7 @@ export namespace DevTools::Viewer
                 // The strip has the gate of the labels: the same scene update, so never the data of another frame.
                 if (isSceneUpdated)
                 {
-                    m_RecapService.Draw(scenePasses);
+                    m_RecapService.Draw(scenePasses, film);
                     m_LabelService.Draw(scenePasses);
                     m_AgentStripService.Draw();
                 }

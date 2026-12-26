@@ -9,6 +9,7 @@ namespace
 {
     using Blam::Layout::Object::Type::Constant::k_FixedBit;
     using Blam::Layout::Object::Type::Constant::k_ForgeWorldMapId;
+    using Blam::Layout::Object::Type::Constant::k_GameSpecificBit;
     using Blam::Layout::Object::Type::Constant::k_MapVariantBoundsOffset;
     using Blam::Layout::Object::Type::Constant::k_MapVariantCountsMax;
     using Blam::Layout::Object::Type::Constant::k_MapVariantCountsOffset;
@@ -72,6 +73,9 @@ namespace
     {
         return std::ranges::any_of(ranges, [palette](const PaletteRange& range) { return palette >= range.First && palette <= range.Last; });
     }
+
+    // The flag stand (mp_flag_base). Its label tells the gametype where a flag goes.
+    constexpr std::uint16_t k_FlagStandPalette{ 0x3E };
 
     // Team and color of an empty slot.
     constexpr std::uint8_t k_NeutralTeam{ 8 };
@@ -321,6 +325,38 @@ export namespace Blam::Layout::Object::Type::MapVariant
             const auto placed{ ReadValue<std::uint8_t>(counts, 2) };
             WriteValue<std::uint8_t>(counts, 0, 0);
             if (placed > 0) WriteValue<std::uint8_t>(counts, 2, static_cast<std::uint8_t>(placed - 1));
+        }
+
+        return result;
+    }
+
+    // A map variant whose flag stands are of no gametype.
+    struct FreeStandMapVariant
+    {
+        std::vector<std::byte> Block{};
+        std::uint32_t Freed{ 0 };
+    };
+
+    // Takes the label off the flag stands and makes them stay in every gametype: the stands are seen and no gametype finds one to put a flag on. For a match
+    // that is only the map of a recording, which brings its own flags.
+    // return: The map variant, or why it cannot be done: a block too small, or one of another map (the palette would be another).
+    auto FreeFlagStands(std::span<const std::byte> block) -> std::expected<FreeStandMapVariant, std::string>
+    {
+        const auto header{ Read(block) };
+        if (!header) return std::unexpected("the map variant is too small");
+        if (header->MapId != k_ForgeWorldMapId) return std::unexpected(std::format("the flag stands of map {} are not known", header->MapId));
+
+        FreeStandMapVariant result{ .Block = std::vector<std::byte>(block.begin(), block.begin() + k_MapVariantSize) };
+        for (std::uint32_t index{ 0 }; index < k_MaxPlacements; ++index)
+        {
+            const std::span<std::byte> placement{ std::span{ result.Block }.subspan(k_PlacementsOffset + index * k_PlacementSize, k_PlacementSize) };
+            if ((ReadValue<std::uint16_t>(placement, k_PlacementFlags) & k_PlacementInUseBit) == 0) continue;
+            if (ReadValue<std::uint16_t>(placement, k_PaletteIndex) != k_FlagStandPalette) continue;
+
+            const auto flags{ ReadValue<std::uint8_t>(placement, k_ForgeFlags) };
+            WriteValue<std::uint16_t>(placement, k_GametypeLabel, k_NoLabel);
+            WriteValue<std::uint8_t>(placement, k_ForgeFlags, static_cast<std::uint8_t>(flags & ~k_GameSpecificBit));
+            ++result.Freed;
         }
 
         return result;

@@ -939,6 +939,12 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\State\TheaterWindowStore.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterFilm.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterFilm.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterLibrary.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>

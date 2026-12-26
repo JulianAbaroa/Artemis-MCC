@@ -92,6 +92,7 @@ namespace DevTools::Viewer::Theater::System
             {
                 const std::lock_guard<std::mutex> lock{ m_FrameMutex };
                 isClearDue = std::exchange(m_IsClearDue, false);
+                m_ImageSeconds = m_ShownSeconds;
                 if (isClearDue) m_ShownSeconds.reset();
                 if (!m_Ready.empty())
                 {
@@ -138,6 +139,18 @@ namespace DevTools::Viewer::Theater::System
         if (!m_Ready.empty()) clock.Seconds = m_Ready.front().Seconds;
         else if (m_ShownSeconds && !m_IsClearDue) clock.Seconds = *m_ShownSeconds;
         return clock;
+    }
+
+    auto TheaterService::GetFilmTick() const -> std::optional<TheaterFilmTick>
+    {
+        const std::lock_guard<std::mutex> lock{ m_FrameMutex };
+        if (!m_Film || m_PlayerClock.Load == 0) return std::nullopt;
+
+        // With the ghosts hidden nothing of the image says the time, so it is the one of the player.
+        const std::optional<double> seconds{ m_IsGhostClock ? m_ImageSeconds : std::optional<double>{ m_PlayerClock.Seconds } };
+        TheaterFilmTick film{ .Load = m_PlayerClock.Load, .MatchFile = m_Film->MatchFile };
+        if (seconds) film.Tick = FilmTickAt(*m_Film, *seconds);
+        return film;
     }
 
     auto TheaterService::Play(std::stop_token stop) -> void
@@ -426,6 +439,7 @@ namespace DevTools::Viewer::Theater::System
         const std::lock_guard<std::mutex> lock{ m_FrameMutex };
         m_PlayerClock = TheaterShownClock{ .Load = m_Loads, .Seconds = m_Clock.Seconds, .Length = length, .IsLoop = controls.IsLoop, .IsRealTime = controls.IsRealTime,
             .HoldSerial = m_HoldSerial, .IsWaitingForPoses = m_IsWaitingForPoses };
+        m_Film = m_Library->Summary.Film;
         m_IsGhostClock = controls.IsShowGhosts;
         // A frame of the game that came meanwhile goes first: it says whether the game still ticks.
         return m_IsMade && m_Ready.size() < k_FramesAhead && !m_Frame.IsWaiting;
@@ -639,6 +653,7 @@ namespace DevTools::Viewer::Theater::System
         {
             const std::lock_guard<std::mutex> lock{ m_FrameMutex };
             m_PlayerClock = {};
+            m_Film.reset();
         }
         this->ShowGhosts(false);
     }

@@ -95,6 +95,9 @@ export namespace Blam::Layout::Object::Type::Constant
     constexpr std::uint8_t k_FixedBit{ 0x40 };
     constexpr std::uint8_t k_PhasedBit{ 0x80 };
 
+    // Forge flag of a placement that is only there in the gametypes that use its label.
+    constexpr std::uint8_t k_GameSpecificBit{ 0x20 };
+
     // Counts of the map variant, 3 bytes per palette entry: the minimum and maximum of the budget and the placements in use.
     constexpr std::size_t k_MapVariantCountsOffset{ 0xD640 };
     constexpr std::size_t k_MapVariantCountsStride{ 3 };

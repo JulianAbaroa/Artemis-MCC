@@ -7,6 +7,7 @@ import Common.Math.System;
 import Common.Team.Type;
 import Blam.Layout.MatchFile.System;
 import Blam.Runtime.Player.Type;
+import DevTools.Viewer.Theater.Type;
 import std;
 
 namespace
@@ -25,6 +26,7 @@ namespace
     using DevTools::Viewer::Recap::Type::RecapMatch;
     using DevTools::Viewer::Recap::Type::RecapPlayerSample;
     using DevTools::Viewer::Recap::Type::RecapSample;
+    using DevTools::Viewer::Theater::Type::TheaterFilmTick;
 
     namespace MatchPlayerBit = Blam::Layout::MatchFile::Type::MatchPlayerBit;
 
@@ -135,18 +137,40 @@ namespace DevTools::Viewer::Recap::System
         });
     }
 
-    auto RecapReaderService::RequestLoad(std::filesystem::path path) -> void
+    auto RecapReaderService::RequestLoad(std::filesystem::path path) -> bool
     {
         const std::uint64_t starts{ m_RecapStore.GetEngineStarts() };
-        this->Start([this, path = std::move(path), starts]() -> std::string {
+        return this->Start([this, path = std::move(path), starts]() -> std::string {
             this->Load(path, starts);
             return {};
         });
     }
 
-    auto RecapReaderService::Start(std::function<std::string()> work) -> void
+    auto RecapReaderService::FollowTheater(const std::optional<TheaterFilmTick>& film) -> void
     {
-        if (!m_RecapStore.BeginRead()) return;
+        if (!film)
+        {
+            m_Followed.reset();
+            return;
+        }
+
+        const std::pair<std::uint64_t, std::uint64_t> followed{ film->Load, m_RecapStore.GetEngineStarts() };
+        if (m_Followed == followed) return;
+
+        const std::shared_ptr<const RecapMatch> match{ m_RecapStore.GetMatch() };
+        if (match && match->Path == film->MatchFile)
+        {
+            m_Followed = followed;
+            return;
+        }
+
+        // Asked once for each load and match of the game: a file that cannot be read is not read again in every frame. Another reading is waited for.
+        if (this->RequestLoad(film->MatchFile)) m_Followed = followed;
+    }
+
+    auto RecapReaderService::Start(std::function<std::string()> work) -> bool
+    {
+        if (!m_RecapStore.BeginRead()) return false;
 
         try
         {
@@ -180,6 +204,8 @@ namespace DevTools::Viewer::Recap::System
         {
             m_RecapStore.EndRead("The thread that reads the matches did not start. Try again.", true);
         }
+
+        return true;
     }
 
     auto RecapReaderService::Load(const std::filesystem::path& path, std::uint64_t engineStarts) -> void
@@ -192,6 +218,8 @@ namespace DevTools::Viewer::Recap::System
 
         RecapMatch match{ MakeRecapMatch(reading.Recording) };
         if (match.Tracks.empty()) throw std::runtime_error{ "The match has no players to draw." };
+
+        match.Path = path;
 
         const auto seconds{ static_cast<std::uint32_t>(static_cast<float>(match.LastTick - match.FirstTick) / k_TicksPerSecond) };
         match.Summary = std::format("{}, {}:{:02}, {} players{}", match.MapVariant.empty() ? "Map without a name" : match.MapVariant.c_str(), seconds / 60, seconds % 60,

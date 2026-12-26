@@ -102,7 +102,8 @@ export namespace DevTools::Viewer::Theater::Type
     // What to load (P6, Diseno/27): the .gidx of a training and the runs of it to play. A field left empty (or 0) does not filter.
     struct TheaterLoadRequest
     {
-        // The .gidx that python -m artemis.theater.index wrote for the run.
+        // The .gidx that python -m artemis.theater.index wrote for the run, or the .gmatch of a film (BOT3 A2). Of a film every player is loaded: only the folder
+        // of the poses counts.
         std::string IndexPath{};
         // The folder of the .gpose files. Empty: the Poses folder of the Artemis folder.
         std::string PosesFolder{};
@@ -152,6 +153,15 @@ export namespace DevTools::Viewer::Theater::Type
         bool IsAmbiguous{ false };
     };
 
+    // The film whose match is played (BOT3 A2). Its first tick is second 0 of the clock.
+    struct TheaterFilm
+    {
+        std::filesystem::path MatchFile{};
+        std::string MapVariantName{};
+        std::uint32_t FirstTick{ 0 };
+        std::uint32_t LastTick{ 0 };
+    };
+
     // What a load found: the counts of the index, the files and the filter, and the runs.
     struct TheaterSummary
     {
@@ -174,6 +184,8 @@ export namespace DevTools::Viewer::Theater::Type
         double Seconds{ 0.0 };
         // The end of the last run on the clock of the training (the longest StartSeconds plus Seconds).
         double RealSeconds{ 0.0 };
+        // The runs are the players of a film and not of a training.
+        std::optional<TheaterFilm> Film{};
     };
 
     // A load: the summary and where the poses of its runs are (no pose is read at load), in the order of the summary. Reason says why nothing was loaded.
@@ -294,6 +306,15 @@ export namespace DevTools::Viewer::Theater::Type
         // The last TheaterHold::Serial the clock was moved for, and whether the poses of the place it went to are not all in memory yet.
         std::uint64_t HoldSerial{ 0 };
         bool IsWaitingForPoses{ false };
+    };
+
+    // Where the image on screen is in the film that is loaded, for what is drawn over it (the match recap).
+    struct TheaterFilmTick
+    {
+        std::uint64_t Load{ 0 };
+        std::filesystem::path MatchFile{};
+        // None while no pose of the film was seen yet.
+        std::optional<std::uint32_t> Tick{};
     };
 
     // What the render thread leaves to the thread of the player: the last frame of the game and how many came since the player took one.

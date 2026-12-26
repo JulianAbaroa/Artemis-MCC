@@ -1,5 +1,6 @@
 module DevTools.Viewer.Theater.System;
 import :Library;
+import :Film;
 import :Pool;
 
 import Common.Engine.Type;
@@ -75,6 +76,31 @@ namespace
         if (stream.bad()) return std::nullopt;
 
         return text.str();
+    }
+
+    // Opens the .gpose files: only the index of the blocks of each is read (the footer, or the headers of a cut file). The poses are read when the player needs them.
+    // param pid: Only the files whose name does not say another process, all of them without it. The ones left out are not open.
+    auto OpenPoseFiles(std::span<const std::filesystem::path> paths, std::optional<std::uint32_t> pid, TheaterSummary& summary) -> std::vector<PoseReaderState>
+    {
+        std::vector<PoseReaderState> states(paths.size());
+        for (std::size_t i{ 0 }; i < paths.size(); ++i)
+        {
+            const std::optional<std::uint32_t> filePid{ DevTools::Viewer::Theater::System::PidOfFile(paths[i]) };
+            if (pid && filePid && *filePid != *pid) continue;
+
+            std::ifstream stream{ paths[i], std::ios::binary };
+            if (!stream.is_open() || !Blam::Layout::Pose::System::OpenReader(stream, states[i]).empty() || !states[i].IsOpen)
+            {
+                ++summary.UnreadFiles;
+                states[i] = PoseReaderState{};
+            }
+            else if (states[i].IsCut)
+            {
+                ++summary.CutFiles;
+            }
+        }
+
+        return states;
     }
 
     // return: Whether the extension of the path is .gpose, in any case.
@@ -184,21 +210,26 @@ namespace DevTools::Viewer::Theater::System
             const std::vector<std::filesystem::path> paths{ ListPoseFiles(folder) };
             library.Summary.PoseFiles = paths.size();
 
-            const std::optional<std::string> text{ ReadText(std::filesystem::path{ indexPath }) };
-            if (!text)
+            const bool isFilm{ IsMatchFile(std::filesystem::path{ indexPath }) };
+            IndexFile index{};
+            if (!isFilm)
             {
-                library.Reason = std::format("the index {} cannot be read.", indexPath);
-                return library;
+                const std::optional<std::string> text{ ReadText(std::filesystem::path{ indexPath }) };
+                if (!text)
+                {
+                    library.Reason = std::format("the index {} cannot be read.", indexPath);
+                    return library;
+                }
+
+                index = Blam::Runtime::Theater::System::ParseIndex(*text);
+                if (!index.Reason.empty())
+                {
+                    library.Reason = std::format("the index is not a .gidx: {}", index.Reason);
+                    return library;
+                }
             }
 
-            const IndexFile index{ Blam::Runtime::Theater::System::ParseIndex(*text) };
-            if (!index.Reason.empty())
-            {
-                library.Reason = std::format("the index is not a .gidx: {}", index.Reason);
-                return library;
-            }
-
-            library.Summary.TrainingName = index.TrainingName;
+            library.Summary.TrainingName = isFilm ? std::filesystem::path{ indexPath }.stem().string() : index.TrainingName;
             library.Summary.IndexLines = index.Entries.size();
 
             if (paths.empty())
@@ -207,25 +238,29 @@ namespace DevTools::Viewer::Theater::System
                 return library;
             }
 
-            // Only the index of the blocks of each file is read here (the footer, or the headers of a cut file): the poses are read when the player needs them.
-            std::vector<PoseReaderState> states{};
-            states.resize(paths.size());
-            for (std::size_t i{ 0 }; i < paths.size(); ++i)
+            std::vector<PoseReaderState> states{ OpenPoseFiles(paths, isFilm ? PidOfFile(std::filesystem::path{ indexPath }) : std::nullopt, library.Summary) };
+
+            RunSelection selection{};
+            if (isFilm)
             {
-                std::ifstream stream{ paths[i], std::ios::binary };
-                if (!stream.is_open() || !Blam::Layout::Pose::System::OpenReader(stream, states[i]).empty() || !states[i].IsOpen)
+                FilmRuns film{ LoadFilm(std::filesystem::path{ indexPath }, paths, states) };
+                if (!film.Reason.empty())
                 {
-                    ++library.Summary.UnreadFiles;
-                    states[i] = PoseReaderState{};
+                    library.Reason = std::move(film.Reason);
+                    return library;
                 }
-                else if (states[i].IsCut)
-                {
-                    ++library.Summary.CutFiles;
-                }
+
+                library.Summary.Film = std::move(film.Film);
+                selection.Runs = std::move(film.Runs);
+                for (const RunLocation& run : selection.Runs) index.Entries.push_back(run.Entry);
+                library.Summary.IndexLines = index.Entries.size();
+            }
+            else
+            {
+                selection = Blam::Runtime::Theater::System::SelectRuns(index.Entries, states, ToRunFilter(request));
             }
 
-            RunSelection selection{ Blam::Runtime::Theater::System::SelectRuns(index.Entries, states, ToRunFilter(request)) };
-            if (ShouldDropGameVariant(request, selection.Runs.size(), selection.OtherMapVariant))
+            if (!isFilm && ShouldDropGameVariant(request, selection.Runs.size(), selection.OtherMapVariant))
             {
                 RunFilter filter{ ToRunFilter(request) };
                 filter.MapVariantName.clear();
@@ -311,6 +346,12 @@ namespace DevTools::Viewer::Theater::System
     {
         try
         {
+            if (IsMatchFile(indexPath))
+            {
+                const std::string name{ ReadFilmMap(indexPath) };
+                return name.empty() ? std::vector<RunsMap>{} : std::vector<RunsMap>{ RunsMap{ .Name = name, .Runs = 1 } };
+            }
+
             const std::optional<std::string> text{ ReadText(indexPath) };
             if (!text) return {};
 

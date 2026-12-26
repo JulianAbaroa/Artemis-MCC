@@ -5,6 +5,7 @@ import Services.Settings.State;
 import Blam.Layout.MatchFile.Type;
 import DevTools.Viewer.Recap.Type;
 import DevTools.Viewer.Recap.State;
+import DevTools.Viewer.Theater.Type;
 import std;
 
 export namespace DevTools::Viewer::Recap::System
@@ -16,13 +17,14 @@ export namespace DevTools::Viewer::Recap::System
     auto ListRecapFiles(const std::filesystem::path& folder) -> std::vector<Recap::Type::RecapFile>;
 
     // Reads the match files (.gmatch) of the folder Matches of Artemis for the recap, on a thread of its own: a long match has millions of rows.
-    // note: The requests are for one thread, the one of the panel. One made while another is read is dropped.
+    // note: The requests are for one thread, the one of Present (the panel is drawn there too). One made while another is read is dropped.
     class RecapReaderService
     {
     private:
         using Log = Common::Log::System::Log;
         using SettingsStore = Services::Settings::State::SettingsStore;
         using RecapStore = DevTools::Viewer::Recap::State::RecapStore;
+        using TheaterFilmTick = DevTools::Viewer::Theater::Type::TheaterFilmTick;
 
     public:
         RecapReaderService(Log& log, const SettingsStore& settingsStore, RecapStore& recapStore) :
@@ -36,18 +38,27 @@ export namespace DevTools::Viewer::Recap::System
         auto RequestList() -> void;
 
         // Loads a match for the film that is open now.
-        auto RequestLoad(std::filesystem::path path) -> void;
+        // return: Whether it is being read. It is not while another one is.
+        auto RequestLoad(std::filesystem::path path) -> bool;
+
+        // Loads the match of the film the theater plays, once for each load of the theater and each match the game starts.
+        // param film: None without a film in the theater.
+        auto FollowTheater(const std::optional<TheaterFilmTick>& film) -> void;
 
     private:
         Log& m_Log;
         const SettingsStore& m_SettingsStore;
         RecapStore& m_RecapStore;
 
+        // The load of the theater and the engine starts the match of its film was asked for.
+        std::optional<std::pair<std::uint64_t, std::uint64_t>> m_Followed{};
+
         // Last, so it ends before what it uses.
         std::jthread m_Reader{};
 
         // Runs the work on the thread when nobody reads. The work gives the message to show, empty for none.
-        auto Start(std::function<std::string()> work) -> void;
+        // return: Whether nobody was reading.
+        auto Start(std::function<std::string()> work) -> bool;
 
         // note: Throws std::runtime_error with the reason when it cannot be loaded.
         auto Load(const std::filesystem::path& path, std::uint64_t engineStarts) -> void;

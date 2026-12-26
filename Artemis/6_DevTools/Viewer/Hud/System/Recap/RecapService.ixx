@@ -10,12 +10,13 @@ import DevTools.Viewer.Options.State;
 import DevTools.Viewer.Scene.System;
 import DevTools.Viewer.Recap.Type;
 import DevTools.Viewer.Recap.State;
+import DevTools.Viewer.Theater.Type;
 import std;
 
 export namespace DevTools::Viewer::Hud::System
 {
     // Draws the recap of a whole match over the frame of the game: the players, their trails and who carries a flag. In 2D and over everything, so a roof hides
-    // nobody. The camera is the one of the frame, whatever it is, and the tick is the one the game drew.
+    // nobody. The camera is the one of the frame, whatever it is, and the tick is the one of the film in the theater, or the one the game drew.
     // note: Thread of Present, after the scene point of the frame. The caller gives the gate of the labels.
     class RecapService
     {
@@ -27,6 +28,7 @@ export namespace DevTools::Viewer::Hud::System
         using RecapDot = DevTools::Viewer::Recap::Type::RecapDot;
         using RecapTrail = DevTools::Viewer::Recap::Type::RecapTrail;
         using RecapStore = DevTools::Viewer::Recap::State::RecapStore;
+        using TheaterFilmTick = DevTools::Viewer::Theater::Type::TheaterFilmTick;
 
     public:
         RecapService(const RecapStore& recapStore, const SceneService& sceneService, const CameraService& cameraService, const OptionsStore& optionsStore) :
@@ -37,7 +39,9 @@ export namespace DevTools::Viewer::Hud::System
         auto operator=(const RecapService&) -> RecapService& = delete;
 
         // Draws the recap at the tick of the frame. Nothing without a match, or when the tick of the game is not known.
-        auto Draw(const ScenePasses& passes) const -> void;
+        // param film: The film the theater plays, whose tick is then the one of the recap. Without it the tick is the one of the game, also with the runs of a
+        // training in the theater: a training has no match to draw. A match of another file than the film is not drawn over it.
+        auto Draw(const ScenePasses& passes, const std::optional<TheaterFilmTick>& film) const -> void;
 
     private:
         const RecapStore& m_RecapStore;

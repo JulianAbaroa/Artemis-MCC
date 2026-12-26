@@ -111,7 +111,7 @@ namespace
 
 namespace DevTools::Viewer::Hud::System
 {
-    auto RecapService::Draw(const ScenePasses& passes) const -> void
+    auto RecapService::Draw(const ScenePasses& passes, const std::optional<TheaterFilmTick>& film) const -> void
     {
         if (!passes.DrawScene || !m_SceneService.IsActive()) return;
 
@@ -121,8 +121,8 @@ namespace DevTools::Viewer::Hud::System
         if (!isPlayersOn && !isTrailsOn && !isCarrierOn) return;
 
         const std::shared_ptr<const RecapMatch> match{ m_RecapStore.GetMatch() };
-        const std::optional<std::uint32_t> tick{ m_SceneService.GetFrameTick() };
-        if (!match || !tick) return;
+        const std::optional<std::uint32_t> tick{ film ? film->Tick : m_SceneService.GetFrameTick() };
+        if (!match || !tick || (film && match->Path != film->MatchFile)) return;
 
         const float height{ m_CameraService.GetViewport().Size.Y };
         if (height <= 0.0f) return;

@@ -24,6 +24,7 @@ export namespace DevTools::Viewer::Theater::System
     auto ListPoseFiles(const std::filesystem::path& folder) -> std::vector<std::filesystem::path>;
 
     // Reads the index of the request, opens every .gpose of the folder (its table of blocks, not its poses) and chooses the runs and where their poses are.
+    // With a .gmatch in the place of the index the runs are the players of that film and what is of nobody in it (LoadFilm), and no filter counts.
     // param defaultPoses: The folder of the poses when the request names none.
     // param budgetBytes: The most the windows of the runs may take together (EstimateWindowBytes, once for the runs that begin in the same block). 0 does not limit.
     // return: The runs and their summary, or in Reason why none: the index cannot be read or parsed, the folder has no .gpose, no run matches, or the poses of the
@@ -39,6 +40,7 @@ export namespace DevTools::Viewer::Theater::System
         std::span<const Blam::Layout::Pose::Type::PoseReaderState> files) -> std::vector<Type::RunsMap>;
 
     // Reads the index for ListRunsMaps and, only when some line of it has no map, the blocks of every .gpose of the folder (their table, not their poses).
+    // Of a .gmatch, the map of its film.
     // return: Its list, empty when the index cannot be read. Never throws.
     auto ReadRunsMaps(const std::filesystem::path& indexPath, const std::filesystem::path& posesFolder) -> std::vector<Type::RunsMap>;
 

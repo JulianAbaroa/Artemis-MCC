@@ -81,7 +81,8 @@ export namespace Engine::Match::System
 
         // Creates a recorded configuration from a template and the map variant a film carries (BOT3), through CreateFromMvar. The engine is not needed.
         // param film: File of the film (.film or .mov). Only its first bytes are read, and nothing is written to it.
-        // param isWithoutMovable: Leaves out the objects a match moves (RemoveMovable): the map puts what stays still and a .gpose what moves.
+        // param isWithoutMovable: Leaves out the objects a match moves (RemoveMovable) and keeps the gametype from making flags (FreeFlagStands): the map puts what
+        // stays still, with the flag stands, and a .gpose what moves.
         // return: What was created, or why it was refused: the film cannot be read or carries no map variant, it does not fit the one of the template
         // (version, map id, quotas), or any reason of CreateFromMvar.
         // note: Touches the disk: a user action, never the game thread.

@@ -886,6 +886,12 @@
     <ClCompile Include="Theater\State\TheaterWindowStore.ixx">
       <Filter>Theater\State</Filter>
     </ClCompile>
+    <ClCompile Include="Theater\System\TheaterFilm.cpp">
+      <Filter>Theater\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Theater\System\TheaterFilm.ixx">
+      <Filter>Theater\System</Filter>
+    </ClCompile>
     <ClCompile Include="Theater\System\TheaterLibrary.cpp">
       <Filter>Theater\System</Filter>
     </ClCompile>

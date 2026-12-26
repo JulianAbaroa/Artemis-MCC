@@ -1,6 +1,7 @@
 export module DevTools.Viewer.Theater.System;
 
 export import :Library;
+export import :Film;
 export import :Bin;
 export import :Pool;
 export import :Windows;
@@ -52,6 +53,8 @@ export namespace DevTools::Viewer::Theater::System
         using PaceSample = DevTools::Viewer::Theater::Type::PaceSample;
         using PlayerFrame = DevTools::Viewer::Theater::Type::PlayerFrame;
         using TheaterShownClock = DevTools::Viewer::Theater::Type::TheaterShownClock;
+        using TheaterFilm = DevTools::Viewer::Theater::Type::TheaterFilm;
+        using TheaterFilmTick = DevTools::Viewer::Theater::Type::TheaterFilmTick;
         using UpdateRange = DevTools::Viewer::Theater::Type::UpdateRange;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
         using TheaterWindowStore = DevTools::Viewer::Theater::State::TheaterWindowStore;
@@ -78,6 +81,11 @@ export namespace DevTools::Viewer::Theater::System
         // return: The clock of the ghosts the next frame of the game shows, so a camera set in this one, which is seen in the next, goes with them.
         // note: For the render thread, at the scene point. Any thread may call it.
         auto GetShownClock() const -> TheaterShownClock;
+
+        // return: The tick of the film in the image of this Present, none without a film loaded. The image was drawn with the ghosts the Present before gave, so it is
+        // not the tick of GetShownClock.
+        // note: Render thread, after the OnFrame of this Present.
+        auto GetFilmTick() const -> std::optional<TheaterFilmTick>;
 
     private:
         Log& m_Log;
@@ -115,7 +123,11 @@ export namespace DevTools::Viewer::Theater::System
         bool m_IsClearDue{ false };
         // Under the same mutex: the seconds of the ghosts shown, the clock of the player after its last Step, and whether that Step had the ghosts on.
         std::optional<double> m_ShownSeconds{};
+        // The seconds of the ghosts in the image of the last OnFrame: the ones shown before it gave the next.
+        std::optional<double> m_ImageSeconds{};
         TheaterShownClock m_PlayerClock{};
+        // The film of the runs of the player clock, none when they are of a training.
+        std::optional<TheaterFilm> m_Film{};
         bool m_IsGhostClock{ false };
 
         // Thread of the player only from here, but the hand-over of a load.

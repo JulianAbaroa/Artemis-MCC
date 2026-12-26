@@ -320,6 +320,8 @@
     <ClCompile Include="Theater\State\TheaterWindowStore.ixx" />
     <ClCompile Include="Theater\System\TheaterBin.cpp" />
     <ClCompile Include="Theater\System\TheaterBin.ixx" />
+    <ClCompile Include="Theater\System\TheaterFilm.cpp" />
+    <ClCompile Include="Theater\System\TheaterFilm.ixx" />
     <ClCompile Include="Theater\System\TheaterLibrary.cpp" />
     <ClCompile Include="Theater\System\TheaterLibrary.ixx" />
     <ClCompile Include="Theater\System\TheaterPool.cpp" />
