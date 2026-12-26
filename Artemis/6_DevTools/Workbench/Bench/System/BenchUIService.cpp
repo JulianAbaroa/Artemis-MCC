@@ -16,6 +16,7 @@ import Services.Telemetry.System;
 import Control.Client.Type;
 import Control.Client.System;
 import Bridge.Transport.Type;
+import Engine.Base.Film.Type;
 import Engine.Base.Host.Type;
 import Engine.Base.MapVariant.Type;
 import Engine.Base.MatchSetup.Type;
@@ -52,6 +53,8 @@ namespace
     using Control::Client::System::AreTickRangesOverlapping;
     using Control::Client::System::ParseAgentInputLine;
     using Control::Client::Type::AgentInputLine;
+    using Engine::Base::Film::Type::k_MaxFilmSpeed;
+    using Engine::Base::Film::Type::k_MinFilmSpeed;
     using Engine::Control::Input::Type::InputState;
     using Engine::Control::Input::Type::LocalInputSource;
     using Engine::Control::Input::Type::PlayerActions;
@@ -619,7 +622,8 @@ namespace DevTools::Workbench::Bench::System
             run.Reports.push_back(BenchMatchReport{ .Index = i + 1, .Name = match.Name, .Config = match.Config });
         }
 
-        if (!problem.empty() || run.Scenario->Matches.empty())
+        const bool isEmpty{ run.Scenario->Matches.empty() && !run.Scenario->FilmSpeed };
+        if (!problem.empty() || isEmpty)
         {
             run.Message = problem.empty() ? "The scenario has no matches." : problem;
             m_Log.Message("[BenchUIService] WARNING: Scenario {} rejected: {}", run.Scenario->Id, run.Message);
@@ -630,7 +634,15 @@ namespace DevTools::Workbench::Bench::System
 
         m_Log.Message("[BenchUIService] INFO: Scenario {} ({}) started, {} matches.", run.Scenario->Id, run.Scenario->Name,
             run.Scenario->Matches.size());
-        this->WriteReport(run, false);
+
+        if (run.Scenario->FilmSpeed)
+        {
+            m_FilmSpeedStore.SetRequestedSpeed(*run.Scenario->FilmSpeed);
+            m_Log.Message("[BenchUIService] INFO: Speed of the films asked: x{:g} (0 = the one of the theater).", *run.Scenario->FilmSpeed);
+        }
+
+        if (run.Scenario->Matches.empty()) this->FinishScenario(run);
+        else this->WriteReport(run, false);
     }
 
     auto BenchUIService::Parse(std::string_view text, BenchScenario& scenario) const -> std::string
@@ -663,6 +675,15 @@ namespace DevTools::Workbench::Bench::System
             if (key == "match")
             {
                 scenario.Matches.push_back(BenchMatch{ .Name = std::string{ value } });
+                continue;
+            }
+
+            if (key == "film_speed")
+            {
+                const auto speed{ ParseNumber<float>(value) };
+                const bool isSpeed{ speed && (*speed == 0.0f || (*speed >= k_MinFilmSpeed && *speed <= k_MaxFilmSpeed)) };
+                if (!isSpeed) return fail(std::format("film_speed takes 0 or a number from {:g} to {:g}", k_MinFilmSpeed, k_MaxFilmSpeed));
+                scenario.FilmSpeed = speed;
                 continue;
             }
 

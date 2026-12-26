@@ -39,6 +39,7 @@ namespace Engine::Capture::Hook
 
         self->m_LifecycleStore.SetStatus(Status::Running);
         self->ApplyTimeScale();
+        self->ApplyFilmSpeed();
         self->ApplyEndRound();
         self->ApplyMatchSetup();
         self->ApplyPov();
@@ -105,6 +106,11 @@ namespace Engine::Capture::Hook
         if (*scale != target) *scale = target;
 
         m_IsTimeScaleOverridden = requested > 0.0f;
+    }
+
+    auto SimulationTicksDetour::ApplyFilmSpeed() -> void
+    {
+        m_FilmSpeedService.Update(m_CaptureStore.GetThreadContext(), steady_clock::now());
     }
 
     auto SimulationTicksDetour::ApplyEndRound() -> void

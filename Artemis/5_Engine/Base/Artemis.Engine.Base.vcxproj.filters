@@ -43,6 +43,18 @@
     <Filter Include="Audio\Type">
       <UniqueIdentifier>{6ec6082c-bc5d-4a06-8b8b-551a31ee3828}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Film">
+      <UniqueIdentifier>{de33b900-44b7-47e0-8156-b56aa18f77ef}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Film\State">
+      <UniqueIdentifier>{a595691c-f772-458e-acdb-33ea5772ce7d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Film\System">
+      <UniqueIdentifier>{12ecbca8-328f-41b8-9ce0-0e4520d202ae}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Film\Type">
+      <UniqueIdentifier>{9012c293-c281-4549-8d2c-4ba68240716d}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Puppet">
       <UniqueIdentifier>{c4ada031-d397-4f2a-a53e-7a3928946f52}</UniqueIdentifier>
     </Filter>
@@ -369,6 +381,24 @@
     </ClCompile>
     <ClCompile Include="Audio\Type\Engine.Base.Audio.Type.ixx">
       <Filter>Audio\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Film\Engine.Base.Film.State.ixx">
+      <Filter>Film</Filter>
+    </ClCompile>
+    <ClCompile Include="Film\State\FilmSpeedStore.cpp">
+      <Filter>Film\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Film\State\FilmSpeedStore.ixx">
+      <Filter>Film\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Film\System\Engine.Base.Film.System.ixx">
+      <Filter>Film\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Film\System\FilmSpeedService.cpp">
+      <Filter>Film\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Film\Type\Engine.Base.Film.Type.ixx">
+      <Filter>Film\Type</Filter>
     </ClCompile>
     <ClCompile Include="Puppet\Engine.Base.Puppet.State.ixx">
       <Filter>Puppet</Filter>

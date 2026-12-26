@@ -1,7 +1,7 @@
 """
 test_rosters.py
 Tests of the roster keys of the bench scenarios (LS.1, DA0284): how Tools/game.py compiles "roster", "bots" and "rosters" (a shortcut of
-"setups", DA0286) into the line format of BenchUIService, and the key of the match recorder.
+"setups", DA0286) into the line format of BenchUIService, and the keys of the match recorder and of the speed of the films.
 """
 import pytest
 
@@ -91,3 +91,20 @@ def test_match_data_is_on_or_off_only_when_the_match_says_it():
     assert "match_data" not in compile_one({"config": "c"})
     with pytest.raises(ValueError, match="match_data"):
         compile_one({"config": "c", "match_data": "yes"})
+
+
+def test_film_speed_goes_before_the_matches_and_may_go_alone():
+    assert game.Compile({"name": "n", "film_speed": 8}, None) == ("name n\nfilm_speed 8\n", 0)
+    text, count = game.Compile({"film_speed": 0, "matches": [{"config": "c"}]}, None)
+    assert count == 1 and text.index("film_speed 0\n") < text.index("match ")
+
+
+@pytest.mark.parametrize("speed", [-1, 0.05, 10.5, True, "8", None, float("nan")])
+def test_a_film_speed_out_of_range_is_an_error(speed):
+    with pytest.raises(ValueError, match="film_speed"):
+        game.Compile({"film_speed": speed}, None)
+
+
+def test_a_scenario_without_matches_or_film_speed_is_an_error():
+    with pytest.raises(ValueError, match="no matches"):
+        game.Compile({"name": "n"}, None)

@@ -144,6 +144,7 @@ export namespace Mod
             .m_LocalSpawnStore = m_Base.m_LocalSpawnStore,
             .m_OwnCameraStore = m_Base.m_OwnCameraStore,
             .m_AnnouncerStore = m_Base.m_AnnouncerStore,
+            .m_FilmSpeedStore = m_Base.m_FilmSpeedStore,
             .m_PuppetRequestStore = m_Base.m_PuppetRequestStore,
             .m_RenderProbeService = m_Base.m_RenderProbeService,
             .m_LifecycleService = m_Base.m_LifecycleService,

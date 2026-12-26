@@ -3,6 +3,7 @@ export module DevTools.Workbench.Simulation.System;
 import Common.Log.System;
 import Services.Telemetry.State;
 import Control.Action.Type;
+import Engine.Base.Film.State;
 import Engine.Base.Lifecycle.State;
 import Engine.Base.MatchSetup.System;
 import Engine.Match.State;
@@ -38,7 +39,7 @@ export namespace DevTools::Workbench::Simulation::System
     auto BuildActionOverride(LocalPlayerAction mode, const PlayerAction& action, std::optional<std::size_t> localPlayer)
         -> std::optional<ActionOverride>;
 
-    // Draws the simulation tab (DA0107, DA0289): a fixed strip with the game speed and the state of the bridge, the dump, the bench and the
+    // Draws the simulation tab (DA0107, DA0289): a fixed strip with the game speed, the film speed and the state of the bridge, the dump, the bench and the
     // bots, then the collapsible sections MATCH, BOTS, TICK DUMP, LOCAL PLAYERS and DEVELOPMENT. A closed section copies and walks
     // nothing. Every control carries a tooltip, and one that cannot act is disabled with the reason.
     class SimulationUIService
@@ -47,6 +48,7 @@ export namespace DevTools::Workbench::Simulation::System
         using Log = Common::Log::System::Log;
         using TelemetryStore = Services::Telemetry::State::TelemetryStore;
 
+        using FilmSpeedStore = Engine::Base::Film::State::FilmSpeedStore;
         using LifecycleStore = Engine::Base::Lifecycle::State::LifecycleStore;
         using MatchSetupService = Engine::Base::MatchSetup::System::MatchSetupService;
         using MatchConfigStore = Engine::Match::State::MatchConfigStore;
@@ -86,13 +88,13 @@ export namespace DevTools::Workbench::Simulation::System
             MapVariantDecodeStore& mapVariantDecodeStore, LocalUserStore& localUserStore,
             VirtualInputStore& virtualInputStore, PlayerActionStore& playerActionStore, BotStore& botStore,
             MatchSetupService& matchSetupService, MatchCycleStore& matchCycleStore, BridgeService& bridgeService, TickStore& tickStore, SimulationUIStore& simulationUIStore,
-            TickDumpUIStore& tickDumpUIStore, BenchUIStore& benchUIStore) :
+            TickDumpUIStore& tickDumpUIStore, BenchUIStore& benchUIStore, FilmSpeedStore& filmSpeedStore) :
             m_Log(log), m_TelemetryStore(telemetryStore), m_LifecycleStore(lifecycleStore),
             m_MatchConfigStore(matchConfigStore), m_MatchConfigService(matchConfigService), m_MapVariantCatalogService(mapVariantCatalogService),
             m_MapVariantDecodeStore(mapVariantDecodeStore), m_LocalUserStore(localUserStore),
             m_VirtualInputStore(virtualInputStore), m_PlayerActionStore(playerActionStore),
             m_BotStore(botStore), m_MatchSetupService(matchSetupService), m_MatchCycleStore(matchCycleStore), m_BridgeService(bridgeService), m_TickStore(tickStore), m_SimulationUIStore(simulationUIStore),
-            m_TickDumpUIStore(tickDumpUIStore), m_BenchUIStore(benchUIStore) {}
+            m_TickDumpUIStore(tickDumpUIStore), m_BenchUIStore(benchUIStore), m_FilmSpeedStore(filmSpeedStore) {}
         ~SimulationUIService() = default;
 
         SimulationUIService(const SimulationUIService&) = delete;
@@ -125,6 +127,7 @@ export namespace DevTools::Workbench::Simulation::System
         SimulationUIStore& m_SimulationUIStore;
         TickDumpUIStore& m_TickDumpUIStore;
         BenchUIStore& m_BenchUIStore;
+        FilmSpeedStore& m_FilmSpeedStore;
 
         // Draws the state of the match, the library of recorded configurations with its actions, the pending one and the record (DA0123).
         auto DrawMatchConfig() -> void;
@@ -160,6 +163,9 @@ export namespace DevTools::Workbench::Simulation::System
 
         // Draws pause, speed presets, the custom field and the real speed, wrapping to the next line when a control does not fit.
         auto DrawSpeedRow() -> void;
+
+        // Draws the speed of the films of the theater and the one the film plays at now (BOT4). Usable without a film: it holds for the next ones.
+        auto DrawFilmSpeedRow() -> void;
 
         // Draws the dots of the bridge, the dump and the bench, and the bot count.
         auto DrawStatusRow() -> void;

@@ -296,6 +296,7 @@
     <ClCompile Include="Engine\FrameClockTests.cpp" />
     <ClCompile Include="Engine\GameCameraTests.cpp" />
     <ClCompile Include="Engine\AnnouncerTests.cpp" />
+    <ClCompile Include="Engine\FilmSpeedTests.cpp" />
     <ClCompile Include="Engine\DrawCaptureTests.cpp" />
     <ClCompile Include="Engine\DrawCloneTests.cpp" />
     <ClCompile Include="Engine\DrawSegmentTests.cpp" />

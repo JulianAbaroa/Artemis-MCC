@@ -10,6 +10,7 @@ import Engine.Base.MatchSetup.System;
 import Engine.Base.Pov.System;
 import Engine.Base.Audio.System;
 import Engine.Base.Puppet.System;
+import Engine.Base.Film.System;
 import Engine.Capture.Type;
 import Engine.Capture.State;
 import std;
@@ -37,6 +38,7 @@ export namespace Engine::Capture::Hook
         using PovService = Engine::Base::Pov::System::PovService;
         using AnnouncerService = Engine::Base::Audio::System::AnnouncerService;
         using PuppetService = Engine::Base::Puppet::System::PuppetService;
+        using FilmSpeedService = Engine::Base::Film::System::FilmSpeedService;
         using CaptureStore = Engine::Capture::State::CaptureStore;
         using SimulationTicksFunction = Engine::Capture::Type::SimulationTicksFunction;
         using EndRoundFunction = Engine::Capture::Type::EndRoundFunction;
@@ -44,11 +46,11 @@ export namespace Engine::Capture::Hook
     public:
         SimulationTicksDetour(Log& log, TelemetryStore& telemetryStore, AOBService& aobService,
             LifecycleStore& lifecycleStore, CaptureStore& captureStore, MatchSetupService& matchSetupService,
-            PovService& povService, OwnCameraService& ownCameraService, RequestWatchService& requestWatchService, AnnouncerService& announcerService, PuppetService& puppetService, ExecuteGameFrameDetour& executeGameFrameDetour) :
+            PovService& povService, OwnCameraService& ownCameraService, RequestWatchService& requestWatchService, AnnouncerService& announcerService, PuppetService& puppetService, FilmSpeedService& filmSpeedService, ExecuteGameFrameDetour& executeGameFrameDetour) :
             m_Log(log), m_TelemetryStore(telemetryStore), m_AOBService(aobService),
             m_LifecycleStore(lifecycleStore), m_CaptureStore(captureStore),
             m_MatchSetupService(matchSetupService), m_PovService(povService), m_OwnCameraService(ownCameraService), m_RequestWatchService(requestWatchService),
-            m_AnnouncerService(announcerService), m_PuppetService(puppetService),
+            m_AnnouncerService(announcerService), m_PuppetService(puppetService), m_FilmSpeedService(filmSpeedService),
             m_ExecuteGameFrameDetour(executeGameFrameDetour) {}
         ~SimulationTicksDetour() = default;
 
@@ -74,6 +76,7 @@ export namespace Engine::Capture::Hook
         RequestWatchService& m_RequestWatchService;
         AnnouncerService& m_AnnouncerService;
         PuppetService& m_PuppetService;
+        FilmSpeedService& m_FilmSpeedService;
         ExecuteGameFrameDetour& m_ExecuteGameFrameDetour;
 
         static inline SimulationTicksDetour* s_Instance{ nullptr };
@@ -93,8 +96,12 @@ export namespace Engine::Capture::Hook
 
         // Writes the requested speed into the time globals when it differs. With no request, restores 1 once after an override.
         // note: The engine turns the scale into ticks before calling SimulationTicks, so a change applies from the next frame.
-        // note: In theater the engine writes its own scale (g_GameTimeScale). A request fights it, so leave it at 0 there.
+        // note: In theater the engine writes its own scale (g_GameTimeScale). A request does nothing there: ApplyFilmSpeed is the one of a film.
         auto ApplyTimeScale() -> void;
+
+        // Keeps a film of the theater at the speed asked for (BOT4). The service does nothing outside a film.
+        // note: Runs after ApplyTimeScale, before the ticks of the frame.
+        auto ApplyFilmSpeed() -> void;
 
         // Ends the round as the end_round action of Megalo does, if a request is pending (DA0144).
         // note: Runs before the ticks of the frame, also in a pause. The engine ignores it when no round is running.

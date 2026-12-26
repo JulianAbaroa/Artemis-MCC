@@ -5,6 +5,7 @@ import Services.Logs.State;
 import Services.Settings.State;
 import Services.Telemetry.State;
 import Engine.Base.Audio.State;
+import Engine.Base.Film.State;
 import Engine.Base.Memory.State;
 import Engine.Base.Memory.System;
 import Engine.Base.Host.State;
@@ -64,6 +65,7 @@ export namespace DevTools::Workbench::Bench::System
 
         using LocalSpawnStore = Engine::Base::Memory::State::LocalSpawnStore;
         using AnnouncerStore = Engine::Base::Audio::State::AnnouncerStore;
+        using FilmSpeedStore = Engine::Base::Film::State::FilmSpeedStore;
 
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
 
@@ -85,7 +87,7 @@ export namespace DevTools::Workbench::Bench::System
             MatchConfigService& matchConfigService, MapVariantDecodeStore& mapVariantDecodeStore, MatchSetupService& matchSetupService,
             PresetService& presetService, MapVariantService& mapVariantService, TickStore& tickStore, TickDumpUIStore& tickDumpUIStore,
             TelemetryStore& telemetryStore, BridgeService& bridgeService, BenchUIStore& benchUIStore, DirectorStore& directorStore,
-            LocalSpawnStore& localSpawnStore, AnnouncerStore& announcerStore, LobbyOpenStore& lobbyOpenStore) :
+            LocalSpawnStore& localSpawnStore, AnnouncerStore& announcerStore, LobbyOpenStore& lobbyOpenStore, FilmSpeedStore& filmSpeedStore) :
             m_LogsStore(logsStore), m_Log(log), m_SettingsStore(settingsStore), m_TelemetryStore(telemetryStore),
             m_BridgeService(bridgeService),
             m_MemoryReaderService(memoryReaderService), m_LocalUserStore(localUserStore), m_PlayerActionStore(playerActionStore),
@@ -95,7 +97,7 @@ export namespace DevTools::Workbench::Bench::System
             m_PresetService(presetService),
             m_MapVariantService(mapVariantService), m_TickStore(tickStore), m_TickDumpUIStore(tickDumpUIStore),
             m_BenchUIStore(benchUIStore), m_DirectorStore(directorStore), m_LocalSpawnStore(localSpawnStore),
-            m_AnnouncerStore(announcerStore), m_LobbyOpenStore(lobbyOpenStore) {}
+            m_AnnouncerStore(announcerStore), m_LobbyOpenStore(lobbyOpenStore), m_FilmSpeedStore(filmSpeedStore) {}
         ~BenchUIService() = default;
 
         BenchUIService(const BenchUIService&) = delete;
@@ -137,6 +139,7 @@ export namespace DevTools::Workbench::Bench::System
         LocalSpawnStore& m_LocalSpawnStore;
         AnnouncerStore& m_AnnouncerStore;
         LobbyOpenStore& m_LobbyOpenStore;
+        FilmSpeedStore& m_FilmSpeedStore;
         // When the bench started. A lobby request older than it was for another MCC.
         std::filesystem::file_time_type m_StartTime{};
         // Held from the start of a match to the end of its tools, so the pipeline runs every tick during the match (Q101).

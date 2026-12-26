@@ -5,11 +5,14 @@ module;
 module Engine.Match.System;
 import :FilmProbe;
 
+import Engine.Base.Film.Type;
 import Engine.Base.Host.Type;
 import std;
 
 namespace
 {
+    using Engine::Base::Film::Type::k_FilmScaleRva;
+    using Engine::Base::Film::Type::k_FilmScaleSourceRva;
     using Engine::Base::Host::Type::k_GameModuleName;
     using Engine::Match::Type::LobbyProbe::ProbeSnapshot;
     using Engine::Match::Type::LobbyProbe::ProbeState;
@@ -41,8 +44,6 @@ namespace
     using Engine::Match::Type::FilmProbe::k_FilmReaderRva;
     using Engine::Match::Type::FilmProbe::k_FilmReadRva;
     using Engine::Match::Type::FilmProbe::k_FilmRequiredRva;
-    using Engine::Match::Type::FilmProbe::k_FilmScaleRva;
-    using Engine::Match::Type::FilmProbe::k_FilmScaleSourceRva;
     using Engine::Match::Type::FilmProbe::k_FilmSecondsOffset;
     using Engine::Match::Type::FilmProbe::k_FilmSeekFrameRva;
     using Engine::Match::Type::LobbyOpen::k_ActivePhase;

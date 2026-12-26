@@ -14,6 +14,8 @@ keep waiting.
     python Tools/game.py info                    config.ini of Artemis, artemis_bench.txt next to the DLL and the recorded match configs on disk.
     python Tools/game.py wait loaded|lobby|exit  Wait until Artemis is loaded, the Reach custom games lobby is open, or MCC is gone.
     python Tools/game.py run FILE [--no-wait]    Queue a scenario (JSON, Diseno/11 sec. 9) and wait for its report.
+    python Tools/game.py film_speed N            Speed of the films of the theater from now on, 0.1 to 10 (0 = the one of the theater). Not saved: ask again
+                                                 after MCC restarts. It needs Artemis loaded, and waits for the scenario that is running, if any. The same key goes at the top of a scenario: "film_speed": 8.
     python Tools/game.py report [ID]             Print a report again (default: the last one).
     python Tools/game.py skip [--match N]        End the running match as if it had reached its limit (end "skipped", a clean end). Without
                                                  --match it is the Running match of state.json (FAIL if none); with it, match N (1-based) of
@@ -395,6 +397,10 @@ MATCH_KEYS = {"name", "config", "preset", "map", "locals", "bots", "roster", "ro
 
 MAX_TEAMS = 8
 
+# Limits of Engine.Base.Film.Type.
+MIN_FILM_SPEED = 0.1
+MAX_FILM_SPEED = 10
+
 
 def RosterLine(match_number, roster, what):
     """Words of a roster for BenchUIService (DA0284): the bots per team 0..7, then auto. roster = {"0": 7, "1": 8, "auto": 0}."""
@@ -466,10 +472,19 @@ def SetupFields(match_number, setup, configs, what):
     return "; ".join(fields)
 
 
+def FilmSpeedLine(speed):
+    """The key of the speed of the films as BenchUIService reads it (BOT4)."""
+    if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not (speed == 0 or MIN_FILM_SPEED <= speed <= MAX_FILM_SPEED):
+        raise ValueError(f"film_speed must be 0 (the speed of the theater) or a number from {MIN_FILM_SPEED} to {MAX_FILM_SPEED}, not {speed!r}")
+    return f"film_speed {speed}"
+
+
 def Compile(scenario, configs):
     """Turns the JSON scenario (Diseno/11 sec. 9) into the line format BenchUIService reads. Raises ValueError when it is wrong."""
     defaults = scenario.get("defaults", {})
     lines = [f"name {scenario.get('name', '')}"]
+    if "film_speed" in scenario:
+        lines.append(FilmSpeedLine(scenario["film_speed"]))
     count = 0
     for index, raw in enumerate(scenario.get("matches", [])):
         match = dict(defaults, **raw)
@@ -609,7 +624,7 @@ def Compile(scenario, configs):
             # VW.16: the director of the Viewer plays this sequence of the map's shot library from the load of the match.
             if director is not None:
                 lines.append(f"director {director.strip()}")
-    if not count:
+    if not count and "film_speed" not in scenario:
         raise ValueError("the scenario has no matches")
     return "\n".join(lines) + "\n", count
 
@@ -640,6 +655,11 @@ def Run(path, wait, timeout):
     NeedWatcher()
     with open(path, encoding="utf-8-sig") as handle:
         scenario = json.load(handle)
+    return Queue(scenario, path, wait, timeout)
+
+
+def Queue(scenario, path, wait, timeout):
+    """Leaves a scenario in the inbox of the bench. path: where it comes from, for the messages."""
     bench = Bench()
     configs = bench.get("configs") if bench and bench["_alive"] else None
     try:
@@ -800,7 +820,7 @@ def Py(script, rest, wait, timeout, n):
 
 def Main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["status", "info", "deploy", "launch", "kill", "lobby", "wait", "run", "report", "skip", "cancel", "log", "crashes", "export", "py"])
+    parser.add_argument("command", choices=["status", "info", "deploy", "launch", "kill", "lobby", "wait", "run", "film_speed", "report", "skip", "cancel", "log", "crashes", "export", "py"])
     parser.add_argument("arg", nargs="?")
     parser.add_argument("--launch", action="store_true")
     parser.add_argument("--no-wait", action="store_true")
@@ -834,6 +854,17 @@ def Main():
         if presets.Export() or Request("presets"):
             return 1
         return Run(args.arg, not args.no_wait, args.timeout)
+    if args.command == "film_speed":
+        try:
+            speed = float(args.arg or "")
+        except ValueError:
+            parser.error("film_speed needs a number")
+        NeedWatcher()
+        bench = Bench()
+        if not bench or not bench["_alive"]:
+            print("film_speed FAIL: the bench does not answer (is MCC open with Artemis?)")
+            return 1
+        return Queue({"name": "film speed", "film_speed": speed}, "film_speed", not args.no_wait, args.timeout)
     if args.command == "report":
         id = args.arg
         if not id:

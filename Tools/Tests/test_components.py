@@ -681,10 +681,10 @@ def test_the_match_window_and_input_modules_import_in_one_direction():
 # ---- M6c.2: the engine in five projects (DA0216, DA0217, DA0221)
 
 ENGINE_PLATFORM = {
-    "Artemis/5_Engine/Base": {"Action", "Hook", "Memory", "Host", "Lifecycle", "Preset", "MapVariant", "MatchSetup", "Pov", "Audio", "Puppet"},
-    "Artemis/5_Engine/Capture": {"Action", "Hook", "Memory", "Host", "Lifecycle", "Preset", "MapVariant", "Capture", "Pov", "Oracle", "MatchSetup", "Audio", "Puppet"},
+    "Artemis/5_Engine/Base": {"Action", "Hook", "Memory", "Host", "Lifecycle", "Preset", "MapVariant", "MatchSetup", "Pov", "Audio", "Film", "Puppet"},
+    "Artemis/5_Engine/Capture": {"Action", "Hook", "Memory", "Host", "Lifecycle", "Preset", "MapVariant", "Capture", "Pov", "Oracle", "MatchSetup", "Audio", "Film", "Puppet"},
     "Artemis/5_Engine/Control": {"Action", "Hook", "Memory", "Host", "Lifecycle", "Preset", "MatchSetup", "Input", "Simulation"},
-    "Artemis/5_Engine/Match": {"Hook", "Memory", "Host", "Lifecycle", "Preset", "MapVariant", "MatchSetup", "Match"},
+    "Artemis/5_Engine/Match": {"Hook", "Memory", "Host", "Lifecycle", "Preset", "MapVariant", "MatchSetup", "Film", "Match"},
     "Artemis/5_Engine/Render": {"Hook", "Memory", "Host", "Lifecycle", "Preset", "Render", "Window", "DrawCapture", "Puppet"},
 }
 ENGINE_FORBIDDEN_PREFIXES = ("Bridge.Transport.", "Mod.", "DevTools.", "Bridge.Codec.", "Perception.", "Views.", "Blam.Runtime.", "Blam.Map.",
@@ -986,7 +986,8 @@ def test_the_lifecycle_wiring_keeps_its_order():
     assert Calls(Body(wiring, "OnEngineInitialized(")) == [
         "BeginMatch", "PlayerActionDetour.Install", "ClientOracleDetour.Install", "ResolveFunctions", "SetMachinesDetour.Install",
         "InstallHostHooks", "OpenMapDetour.Install", "ObjectTableLocator", "PlayerTableLocator", "InteractionTableLocator",
-        "ExecuteGameFrameDetour.Install", "SimulationTicksDetour.Install",
+        # BOT4: the speed of the films is found before the tick hook that writes it goes in, and forgotten after it goes out.
+        "ExecuteGameFrameDetour.Install", "FilmSpeedService.Install", "SimulationTicksDetour.Install",
         # TickGateDetour.Install reads the address of the tick hook and whether the frame hook is in (the two names that follow).
         "TickGateDetour.Install", "SimulationTicksDetour", "ExecuteGameFrameDetour",
         "ChudDetour.Install", "FirstPersonDetour.Install",
@@ -1003,7 +1004,7 @@ def test_the_lifecycle_wiring_keeps_its_order():
         # TEMPORAL RE-H1: the entry test stops once nothing calls it from the pass list.
         "PassListDetour.Uninstall", "Stop", "FirstPersonDetour.Uninstall", "ChudDetour.Uninstall", "SetMachinesDetour.Uninstall", "ClientOracleDetour.Uninstall",
         "PlayerActionDetour.Uninstall", "OpenMapDetour.Uninstall", "TickGateDetour.Uninstall", "SimulationTicksDetour.Uninstall", "RequestWatchService",
-        "ExecuteGameFrameDetour.Uninstall"]
+        "FilmSpeedService.Uninstall", "ExecuteGameFrameDetour.Uninstall"]
     assert Calls(Body(wiring, "OnCleanup(")) == ["LocalUserStore", "LocalSpawnStore", "PuppetRequestStore", "PlayerActionStore", "AgentClientStore", "BotStore", "MatchSetupStore",
                                                           "CaptureService"]
     hosts = ["LocalUserGetPlayerDetour", "LocalUserGetProfileDetour", "LocalUserGetGamepadMappingDetour", "CanAcceptAnyJoinRequestDetour",

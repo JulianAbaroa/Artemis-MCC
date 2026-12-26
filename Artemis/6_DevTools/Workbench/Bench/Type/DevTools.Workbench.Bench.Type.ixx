@@ -166,6 +166,9 @@ export namespace DevTools::Workbench::Bench::Type
     {
         std::string Id{};
         std::string Name{};
+        // Speed of the films of the theater from now on, 0 = the one of the theater (BOT4). It stays after the scenario. Empty leaves it as it is.
+        std::optional<float> FilmSpeed{};
+        // May be empty only with a FilmSpeed.
         std::vector<BenchMatch> Matches{};
     };
 

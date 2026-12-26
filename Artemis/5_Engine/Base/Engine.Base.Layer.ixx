@@ -20,6 +20,8 @@ import Engine.Base.Pov.State;
 import Engine.Base.Pov.System;
 import Engine.Base.Audio.State;
 import Engine.Base.Audio.System;
+import Engine.Base.Film.State;
+import Engine.Base.Film.System;
 import Engine.Base.Puppet.State;
 import Engine.Base.Puppet.System;
 
@@ -73,6 +75,9 @@ export namespace Engine::Base
         using AnnouncerStore = Engine::Base::Audio::State::AnnouncerStore;
         using AnnouncerService = Engine::Base::Audio::System::AnnouncerService;
 
+        using FilmSpeedStore = Engine::Base::Film::State::FilmSpeedStore;
+        using FilmSpeedService = Engine::Base::Film::System::FilmSpeedService;
+
         using PuppetRequestStore = Engine::Base::Puppet::State::PuppetRequestStore;
         using RenderProbeService = Engine::Base::Puppet::System::RenderProbeService;
         using PuppetService = Engine::Base::Puppet::System::PuppetService;
@@ -91,6 +96,7 @@ export namespace Engine::Base
             m_OwnCameraService(service.m_Log, m_AOBService, m_MemoryReaderService, m_OwnCameraStore),
             m_RequestWatchService(service.m_Log, m_PresentBeatStore, m_OwnCameraStore.GetLife(), m_PovRequestStore.GetLife(), m_CameraOverrideStore.GetLife()),
             m_AnnouncerService(service.m_Log, m_AOBService, m_LifecycleStore, m_AnnouncerStore),
+            m_FilmSpeedService(service.m_Log, m_AOBService, m_MemoryReaderService, m_LifecycleStore, m_FilmSpeedStore),
             m_PuppetService(service.m_Log, m_AOBService, m_LifecycleStore, m_PuppetRequestStore),
             m_EngineInitializeDetour(service.m_Log, m_AOBService, m_LifecycleStore, m_LifecycleService),
             m_DestroySubsystemsDetour(service.m_Log, m_AOBService, m_LifecycleStore, m_LifecycleService),
@@ -123,6 +129,7 @@ export namespace Engine::Base
         PovRequestStore m_PovRequestStore{ m_PresentBeatStore };
         PovStatusStore m_PovStatusStore{};
         AnnouncerStore m_AnnouncerStore{};
+        FilmSpeedStore m_FilmSpeedStore{};
         PuppetRequestStore m_PuppetRequestStore{};
 
         // --- System ---
@@ -139,6 +146,7 @@ export namespace Engine::Base
         OwnCameraService m_OwnCameraService;
         RequestWatchService m_RequestWatchService;
         AnnouncerService m_AnnouncerService;
+        FilmSpeedService m_FilmSpeedService;
         PuppetService m_PuppetService;
 
         // --- Hook ---

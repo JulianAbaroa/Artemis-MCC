@@ -257,6 +257,9 @@ namespace
     constexpr float k_MaxTimeScale{ 100.0f };
     constexpr std::array<float, 7> k_TimeScalePresets{ 1.0f, 2.0f, 5.0f, 10.0f, 20.0f, 50.0f, 100.0f };
 
+    // Speeds of the films. A film runs at most 10 ticks per frame, so x10 is the most at 60 frames per second (TV5A).
+    constexpr std::array<float, 5> k_FilmSpeedPresets{ 1.0f, 2.0f, 4.0f, 8.0f, 10.0f };
+
     // Virtual-key code of W. The engine button W (32) reads it through its key table.
     constexpr std::size_t k_ForwardKey{ 'W' };
 
@@ -389,6 +392,7 @@ namespace DevTools::Workbench::Simulation::System
         const SectionBox box{ true };
 
         this->DrawSpeedRow();
+        this->DrawFilmSpeedRow();
         this->DrawStatusRow();
     }
 
@@ -436,6 +440,40 @@ namespace DevTools::Workbench::Simulation::System
         const float tickHz{ m_TelemetryStore.m_TickHz.load(std::memory_order_relaxed) };
         ImGui::Text("real x%.1f - %.0f t/s%s", tickHz / k_TicksPerSecond, tickHz, isPaused ? " (paused)" : "");
         StatusGuiService::ShowTooltip("Ticks per second the engine really runs. Above x5 it is capped at 10 ticks per frame.");
+    }
+
+    auto SimulationUIService::DrawFilmSpeedRow() -> void
+    {
+        const float requested{ m_FilmSpeedStore.GetRequestedSpeed() };
+
+        // The buttons have the same labels as the ones of the game speed.
+        ImGui::PushID("FilmSpeed");
+        {
+            const DisabledScope unsupported{ m_FilmSpeedStore.IsUnsupported(), "This Reach is not the build whose film speed Artemis knows" };
+            ControlFlow flow{};
+
+            flow.Place(ImGui::CalcTextSize("Films").x);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("Films");
+
+            if (flow.Button("Default", requested <= 0.0f)) m_FilmSpeedStore.SetRequestedSpeed(0.0f);
+            unsupported.Tooltip("Leaves the speed to the theater: the film goes back to x1.");
+
+            for (const float preset : k_FilmSpeedPresets)
+            {
+                const std::string label{ std::format("x{:g}", preset) };
+                if (flow.Button(label.c_str(), requested == preset)) m_FilmSpeedStore.SetRequestedSpeed(preset);
+                unsupported.Tooltip("Speed of the films of the theater, this one and the next ones. It starts one second after the film loads. Pause still "
+                    "works. Not saved.");
+            }
+        }
+        ImGui::PopID();
+
+        const std::optional<float> current{ m_FilmSpeedStore.GetCurrentSpeed() };
+        if (!current) ImGui::TextDisabled("no film");
+        else if (*current <= 0.0f) ImGui::TextUnformatted("film paused or over");
+        else ImGui::Text("film x%.1f", *current);
+        StatusGuiService::ShowTooltip("Speed the theater plays the film at now. The real one is in the line of the game speed.");
     }
 
     auto SimulationUIService::DrawStatusRow() -> void

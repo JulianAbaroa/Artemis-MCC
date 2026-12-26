@@ -117,6 +117,9 @@
     <ClCompile Include="Engine\GameCameraTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Engine\FilmSpeedTests.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Engine\AnnouncerTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
