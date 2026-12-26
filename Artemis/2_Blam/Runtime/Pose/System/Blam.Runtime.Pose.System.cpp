@@ -35,6 +35,8 @@ namespace
     using Blam::Runtime::Player::Type::Alive::PlayerTable;
 
     using Blam::Layout::Object::Type::Constant::k_GameGlobalsMapVariant;
+    using Blam::Layout::Object::Type::Constant::k_GameModeMultiplayer;
+    using Blam::Layout::Object::Type::Constant::k_GameModeTypeOffset;
     using Blam::Layout::Object::Type::Constant::k_MapVariantSize;
     using Common::Engine::Type::k_HandleIndexMask;
     using Common::Engine::Type::k_MaxObjects;
@@ -122,17 +124,29 @@ namespace
             std::vector<std::uint32_t> handles{ m_Roots.begin(), m_Roots.end() };
             std::ranges::sort(handles);
 
-            for (const std::uint32_t handle : handles)
-            {
-                const AliveObject* root{ this->Find(handle) };
-                if (root == nullptr || m_Emitted.contains(handle)) continue;
+            for (const std::uint32_t handle : handles) this->AddTree(handle);
 
-                this->Add(*root, PoseRole::World, k_NoHandle, k_NoTeam);
-                this->AddChildren(root->ChildHandle, PoseRole::World, k_NoHandle, k_NoTeam, 1, nullptr);
+            // A chain of siblings ends at one the table has not got, and what comes after it is not reached from its root.
+            handles.clear();
+            for (const auto& [handle, object] : m_Objects)
+            {
+                if (Blam::Runtime::Pose::System::IsLoose(object) && !m_Emitted.contains(handle)) handles.push_back(handle);
             }
+            std::ranges::sort(handles);
+            for (const std::uint32_t handle : handles) this->AddTree(handle);
         }
 
     private:
+        // Adds the object and the chain of its children as World, if the object is live and not in the frame yet.
+        auto AddTree(std::uint32_t handle) -> void
+        {
+            const AliveObject* root{ this->Find(handle) };
+            if (root == nullptr || m_Emitted.contains(handle)) return;
+
+            this->Add(*root, PoseRole::World, k_NoHandle, k_NoTeam);
+            this->AddChildren(root->ChildHandle, PoseRole::World, k_NoHandle, k_NoTeam, 1, nullptr);
+        }
+
         // return: The handle of the highest loose object of the chain of parents, counting the object: what a turret is mounted on is not in its tree when it
         // belongs to the map (a Fixed crate). The top of the chain when none is loose.
         auto RootOf(const AliveObject& object) const -> std::uint32_t
@@ -222,6 +236,14 @@ namespace Blam::Runtime::Pose::System
 
         return std::holds_alternative<Vehicle>(object.Specific) || std::holds_alternative<Weapon>(object.Specific) ||
             std::holds_alternative<Equipment>(object.Specific) || std::holds_alternative<Biped>(object.Specific);
+    }
+
+    auto IsFilmSample(const Snapshot& snapshot) -> bool
+    {
+        if (snapshot.IsLight) return false;
+        if (snapshot.IsCaptured(RegionId::Placements)) return true;
+
+        return snapshot.IsCaptured(RegionId::GameGlobals) && snapshot.Read<std::uint8_t>(RegionId::GameGlobals, k_GameModeTypeOffset) != k_GameModeMultiplayer;
     }
 
     auto ChoosePart(std::uint32_t handle, const Biped& holder) -> PosePart

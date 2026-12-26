@@ -57,6 +57,7 @@ namespace
             const auto build{ [&](bool isFilm) {
                 return Blam::Runtime::Pose::System::BuildPoseFrame(*m_Snapshot, *objects, chain.m_Tables.m_BoneMatricesStore, *players, *game, k_MatchId, k_MapId, isFilm);
             } };
+            if (!Blam::Runtime::Pose::System::IsFilmSample(*m_Snapshot)) ++m_NotSamples;
             const PoseFrame match{ build(false) };
             const PoseFrame film{ build(true) };
             ++m_Frames;
@@ -108,7 +109,11 @@ namespace
 
             for (const auto& [handle, object] : *objects)
             {
-                if (!Blam::Runtime::Pose::System::IsLoose(object)) continue;
+                if (!Blam::Runtime::Pose::System::IsLoose(object))
+                {
+                    if (object.ParentHandle == k_NoHandle && found.contains(handle)) this->Fail(film.GameTick, handle, "belongs to the map and is there");
+                    continue;
+                }
 
                 const auto* bones{ chain.m_Tables.m_BoneMatricesStore.Get(handle) };
                 if (bones == nullptr || bones->Matrices.empty())
@@ -157,6 +162,7 @@ namespace
         std::uint64_t m_RawBytes{};
         std::uint64_t m_DecodedBytes{};
         std::size_t m_Frames{};
+        std::size_t m_NotSamples{};
         std::size_t m_Seated{};
         // Riders that hang from something that hangs from the vehicle.
         std::size_t m_Gunners{};
@@ -200,6 +206,7 @@ TEST(PoseFilmTests, AFilmHasOnceEverythingThatCanMoveInCgb)
 
     EXPECT_EQ(check.m_Failures, 0u) << check.m_FirstFailure;
     EXPECT_GT(check.m_Frames, 500u);
+    EXPECT_EQ(check.m_NotSamples, 0u);
     EXPECT_GT(check.m_Seated, 100u);
     EXPECT_GT(check.m_Vehicles, 10 * check.m_Frames);
     EXPECT_GT(check.m_Loose, 50 * check.m_Frames);

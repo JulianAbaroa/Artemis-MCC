@@ -486,6 +486,42 @@ TEST(PoseRuntimeTests, ABodyInASeatIsInAFilmOnce)
     EXPECT_EQ(Find(frame, k_Biped1)->Role, PoseRole::World);
 }
 
+TEST(PoseRuntimeTests, ALooseObjectAfterASiblingTheTableHasNotGotIsInAFilm)
+{
+    Scene scene{ MakeCrew() };
+    // The turret of the empty vehicle comes after a sibling that is not in the table.
+    scene.Objects.at(k_EmptyVehicle).ChildHandle = k_Pistol;
+
+    const PoseFrame frame{ scene.Build(true) };
+    EXPECT_EQ(std::ranges::count(HandlesOf(frame), k_EmptyTurret), 1);
+}
+
+TEST(PoseRuntimeTests, AFilmSampleHasTheObjectsAndInMultiplayerThePlacements)
+{
+    using Blam::Layout::Object::Type::Constant::k_GameGlobalsSize;
+    using Blam::Layout::Object::Type::Constant::k_GameModeMultiplayer;
+    using Blam::Layout::Object::Type::Constant::k_GameModeTypeOffset;
+    using Blam::Layout::Snapshot::Type::RegionId;
+    using Blam::Layout::Snapshot::Type::RegionSize;
+    using Blam::Runtime::Pose::System::IsFilmSample;
+
+    Snapshot snapshot{};
+    EXPECT_FALSE(IsFilmSample(snapshot)) << "nothing says the mode";
+
+    std::vector<std::uint8_t>& globals{ snapshot.Regions[static_cast<std::size_t>(RegionId::GameGlobals)].Bytes };
+    globals.assign(k_GameGlobalsSize, std::uint8_t{ 0 });
+    globals[k_GameModeTypeOffset] = 1;
+    EXPECT_TRUE(IsFilmSample(snapshot)) << "a campaign has no placements";
+
+    globals[k_GameModeTypeOffset] = k_GameModeMultiplayer;
+    EXPECT_FALSE(IsFilmSample(snapshot));
+    snapshot.Regions[static_cast<std::size_t>(RegionId::Placements)].Bytes.assign(RegionSize(RegionId::Placements), std::uint8_t{ 0 });
+    EXPECT_TRUE(IsFilmSample(snapshot));
+
+    snapshot.IsLight = true;
+    EXPECT_FALSE(IsFilmSample(snapshot));
+}
+
 TEST(PoseRuntimeTests, AParentLoopEnds)
 {
     Scene scene{ MakeCrew() };

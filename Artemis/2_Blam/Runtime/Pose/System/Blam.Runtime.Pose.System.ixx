@@ -35,6 +35,10 @@ export namespace Blam::Runtime::Pose::System
     // machines (doors and lifts, which do move) belong to the map. The placement comes from the region Placements: without it every crate is loose.
     auto IsLoose(const Blam::Runtime::Object::Type::Alive::AliveObject& object) -> bool;
 
+    // return: Whether the Snapshot has all the frame of a film needs. A light one has not the objects without a player, which would vanish for that sample, and
+    // in multiplayer one without the placements would take the fixed crates of the map for loose ones. The other game modes have no placements.
+    auto IsFilmSample(const Blam::Layout::Snapshot::Type::Snapshot& snapshot) -> bool;
+
     // Decides what a child of a biped is (GL1): the weapon in its hand, a weapon it carries and does not hold, its armor ability, or anything else.
     // param handle: Complete handle of the child.
     // param holder: The biped the child hangs from, as the object table decoded it (the same handles the perception reads).
