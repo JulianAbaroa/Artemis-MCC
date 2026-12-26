@@ -40,22 +40,17 @@ namespace
 
     constexpr double k_Step{ 1.0 / 60.0 };
 
-    // World units a node of a calm clip moves in a step, at most (3.7 m/s).
+    // World units a node of a clip moves in a step, at most (3.7 m/s).
     constexpr float k_CalmStep{ 0.02f };
 
     // How far a standing foot slides or sinks, at most (6 mm).
     constexpr float k_FootSlack{ 0.002f };
 
     // The clips whose feet are not under the body as at rest. They stay in one place too, and not under the floor.
-    constexpr std::array<std::string_view, 4> k_SeatedClips{ "sit_back", "sit_get_a_load", "sit_chair", "sit_chair_get_a_load" };
-
-    // The clips with a hand that comes up suddenly (the thumb of the video, 0.2 s), and what a node of them moves in a step, at most (7.3 m/s).
-    constexpr std::array<std::string_view, 2> k_SuddenClips{ "get_a_load", "sit_chair_get_a_load" };
-    constexpr float k_SuddenStep{ 0.04f };
+    constexpr std::array<std::string_view, 2> k_SeatedClips{ "sit_back", "sit_chair" };
 
     // A gesture and the loop it goes over.
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 7> k_Gestures{ { { "look_side", "idle" }, { "explain", "idle" }, { "arms_crossed", "idle" },
-        { "point", "idle" }, { "get_a_load", "idle" }, { "sit_get_a_load", "sit_back" }, { "sit_chair_get_a_load", "sit_chair" } } };
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 3> k_Gestures{ { { "look_side", "idle" }, { "explain", "idle" }, { "point", "idle" } } };
 
     // How far a finger of a gesture is from the one of the loop at the start and at the end (6 mm).
     constexpr float k_ArmSlack{ 0.002f };
@@ -74,8 +69,7 @@ namespace
 TEST(AnimationClipLibraryTests, EveryClipCanBeReadAndHasTheNameOfItsFile)
 {
     const std::map<std::string, ClipReading> clips{ LoadClips() };
-    for (const std::string_view name : { "idle", "look_side", "explain", "arms_crossed", "point", "get_a_load", "sit_back", "sit_get_a_load", "sit_chair",
-        "sit_chair_get_a_load" }) EXPECT_TRUE(clips.contains(std::string{ name })) << name;
+    for (const std::string_view name : { "idle", "look_side", "explain", "point", "sit_back", "sit_chair" }) EXPECT_TRUE(clips.contains(std::string{ name })) << name;
 
     for (const auto& [name, reading] : clips)
     {
@@ -101,7 +95,6 @@ TEST(AnimationClipLibraryTests, EveryClipPlaysOnTheSpartanWithoutAJumpAndWithIts
         EXPECT_TRUE(binding.Missing.empty()) << name << ": " << binding.Missing.front();
 
         // One second past the end: a loop goes through its seam and the others hold.
-        const float calm{ std::ranges::contains(k_SuddenClips, name) ? k_SuddenStep : k_CalmStep };
         const bool isSeated{ std::ranges::contains(k_SeatedClips, name) };
         std::vector<BoneMatrix> first(rig.Names.size());
         ASSERT_TRUE(ComposePose(rig, SampleClip(clip, binding, rig, 0.0), Origin(), first));
@@ -112,7 +105,7 @@ TEST(AnimationClipLibraryTests, EveryClipPlaysOnTheSpartanWithoutAJumpAndWithIts
             ASSERT_TRUE(ComposePose(rig, SampleClip(clip, binding, rig, ClipTime(clip, seconds, 1.0)), Origin(), nodes));
             for (std::size_t node{ 0 }; node < before.size(); ++node)
             {
-                ASSERT_LT(Distance(PositionOf(nodes[node]), PositionOf(before[node])), calm) << name << " " << rig.Names[node] << " at " << seconds;
+                ASSERT_LT(Distance(PositionOf(nodes[node]), PositionOf(before[node])), k_CalmStep) << name << " " << rig.Names[node] << " at " << seconds;
             }
             for (const std::string_view slot : { "left_foot", "right_foot", "left_toes", "right_toes" })
             {
