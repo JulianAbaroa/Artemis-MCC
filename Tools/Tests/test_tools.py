@@ -277,7 +277,7 @@ def test_game_compiles_a_config_made_from_a_film():
     assert "create_film lobby C:/films/a.film|T|Map A|still" in Lines()
     assert "create_film lobby C:/films/a.MOV|T|Map A|all" in Lines(configs=["T"], path="C:/films/a.MOV", movable=True)
     assert "create_config lobby C:/films/a.mvar|T|Map A|" in Lines(path="C:/films/a.mvar")
-    for keys in ({"template": ""}, {"name": ""}, {"compare_config": "T"}, {"movable": "yes"}, {"configs": ["other"]}):
+    for keys in ({"template": ""}, {"name": ""}, {"compare_config": "T"}, {"movable": "yes"}, {"configs": ["other"]}, {"name": "T"}):
         try:
             Lines(**keys)
         except ValueError as error:

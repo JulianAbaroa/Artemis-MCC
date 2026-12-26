@@ -492,9 +492,10 @@ TEST_F(MatchConfigTests, CreateFromFilmTakesTheMapVariantWholeOrWithoutItsMovabl
     this->WriteConfig("Template.bin", templateBytes);
 
     // A wall, a falcon and a spawn point.
-    const std::vector<std::byte> block{ Tests::Support::FilmFile::MakeMapVariant(u"Neon Tower",
+    std::vector<std::byte> block{ Tests::Support::FilmFile::MakeMapVariant(u"Neon Tower",
         std::array{ TestPlacement{ .Palette = 0x4A }, TestPlacement{ .Palette = 0x20 }, TestPlacement{ .Palette = 0x36 } }) };
     const std::vector<std::byte> film{ Tests::Support::FilmFile::MakeFilm(block) };
+    std::ranges::fill(std::span{ block }.subspan(Blam::Layout::Object::Type::Constant::k_MapVariantHandlesOffset), std::byte{ 0xFF });
     const std::filesystem::path file{ this->Library().parent_path() / "match.film" };
     std::ofstream{ file, std::ios::binary }.write(reinterpret_cast<const char*>(film.data()), static_cast<std::streamsize>(film.size()));
 

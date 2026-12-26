@@ -12,6 +12,8 @@ namespace
 
     using Blam::Layout::Game::Type::Offset::k_MapVariantName;
     using Blam::Layout::Game::Type::Offset::k_VariantNameLength;
+    using Blam::Layout::Object::Type::Constant::k_MapVariantCountsMax;
+    using Blam::Layout::Object::Type::Constant::k_MapVariantHandlesOffset;
     using Blam::Layout::Object::Type::Constant::k_MapVariantSize;
     using Blam::Layout::Object::Type::Constant::k_MapVariantVersion;
     using Blam::Layout::Object::Type::Constant::k_MaxPlacements;
@@ -99,12 +101,18 @@ export namespace Blam::Layout::MapVariantFile::Type::Film
         if (fields->Version != k_MapVariantVersion) return std::unexpected(std::format("the map variant has version 0x{:X}", fields->Version));
         if (fields->Quotas == 0) return std::unexpected("the match was played on the map without a Forge variant");
 
+        if (fields->Quotas > k_MapVariantCountsMax) return std::unexpected(std::format("the map variant has {} quotas", fields->Quotas));
+
         const auto labels{ MapVariant::ReadLabels(block) };
         if (!labels) return std::unexpected(labels.error());
 
         if (std::string problem{ FindPlacementProblem(block, fields->Quotas, labels->size()) }; !problem.empty()) return std::unexpected(std::move(problem));
 
         FilmMapVariant film{ .Block = std::vector<std::byte>(block.begin(), block.end()) };
+
+        // The simulation handles of a match, which a film leaves at 0 and a recorded configuration at -1 (none).
+        std::ranges::fill(std::span{ film.Block }.subspan(k_MapVariantHandlesOffset), std::byte{ 0xFF });
+
         for (std::size_t index{ 0 }; index < k_VariantNameLength; ++index)
         {
             const auto unit{ ReadLittleEndian<char16_t>(block, k_MapVariantName + index * sizeof(char16_t)) };

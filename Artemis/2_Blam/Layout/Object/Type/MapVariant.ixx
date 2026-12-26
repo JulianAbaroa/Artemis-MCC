@@ -62,8 +62,11 @@ namespace
     // pallets, wrecks, carts, generators, vending machines and dinghies. They move only with Normal physics.
     constexpr std::array<PaletteRange, 6> k_LoosePalettes{ { { 0x28, 0x28 }, { 0x34, 0x34 }, { 0x41, 0x43 }, { 0x45, 0x45 }, { 0x74, 0x84 }, { 0x8A, 0x8C } } };
 
-    // Objects of those entries whose rigid body is fixed: the golf cup, the two forerunner crates and the drop pod.
-    constexpr std::array<PaletteVariant, 4> k_StillVariants{ { { 0x34, 5 }, { 0x75, 4 }, { 0x75, 5 }, { 0x78, 3 } } };
+    // Objects of those entries whose rigid body is fixed: the golf cup, the heavy shield, the two forerunner crates and the drop pod.
+    constexpr std::array<PaletteVariant, 5> k_StillVariants{ { { 0x34, 5 }, { 0x74, 2 }, { 0x75, 4 }, { 0x75, 5 }, { 0x78, 3 } } };
+
+    // The golf club, a weapon among the toys.
+    constexpr PaletteVariant k_GolfClub{ 0x34, 2 };
 
     constexpr auto IsIn(std::span<const PaletteRange> ranges, std::uint16_t palette) -> bool
     {
@@ -267,7 +270,7 @@ export namespace Blam::Layout::Object::Type::MapVariant
     // param forgeFlags: The Forge flags of the placement (Mvar +0x46).
     auto IsMovable(std::uint16_t palette, std::uint16_t variant, std::uint8_t forgeFlags) -> bool
     {
-        if (IsIn(k_ItemPalettes, palette)) return true;
+        if (IsIn(k_ItemPalettes, palette) || (palette == k_GolfClub.Palette && variant == k_GolfClub.Variant)) return true;
         if ((forgeFlags & (k_FixedBit | k_PhasedBit)) != 0 || !IsIn(k_LoosePalettes, palette)) return false;
 
         return std::ranges::none_of(k_StillVariants, [&](const PaletteVariant& still) { return still.Palette == palette && still.Variant == variant; });
@@ -281,9 +284,9 @@ export namespace Blam::Layout::Object::Type::MapVariant
     };
 
     // Empties the slots of the objects a match moves (IsMovable) and takes them off the counts of their palette entries. The other placements keep
-    // their index, so nothing that points at one changes.
+    // their index in the block, but not in the match: the engine closes the gaps at load, so the placement index of an object is not the one of the film.
     // return: The map variant, or why it cannot be done: a block too small, or one of another map (the palette would be another).
-    // note: The budget spent stays as it was: only Forge reads it.
+    // note: The budget spent stays as it was: the engine counts it again at load.
     auto RemoveMovable(std::span<const std::byte> block) -> std::expected<StillMapVariant, std::string>
     {
         const auto header{ Read(block) };

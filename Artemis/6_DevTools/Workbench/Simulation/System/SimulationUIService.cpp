@@ -11,6 +11,7 @@ import Engine.Base.Lifecycle.Type;
 import Engine.Base.MatchSetup.Type;
 import Engine.Control.Simulation.Type;
 import Engine.Match.Type;
+import Engine.Match.System;
 import Bridge.Transport.Type;
 import Blam.Layout.Action.Type;
 import Perception.Match.Type;
@@ -75,6 +76,7 @@ namespace
     using DevTools::Workbench::Simulation::Type::k_DefaultTemplate;
     using DevTools::Workbench::Simulation::Type::CreateStatus;
     using DevTools::Workbench::Simulation::Type::MapVariantCreate;
+    using Engine::Match::System::MatchConfigService;
     using Engine::Match::Type::MapVariantEntry;
     using Engine::Match::Type::k_MaxMatchConfigNameLength;
     using DevTools::Workbench::Simulation::Type::k_SimulationSectionTitles;
@@ -852,7 +854,7 @@ namespace DevTools::Workbench::Simulation::System
                 m_SimulationUIStore.SetWithoutMovable(isWithoutMovable);
             }
             StatusGuiService::ShowTooltip("Leaves out weapons, equipment, vehicles and the props with Normal physics that can be pushed (crates, coils,"
-                " barriers). The recording of the match draws what moves. Walls, teleporters, lifts and spawn points stay.");
+                " barriers). The recording of the match draws what moves. Walls, teleporters, lifts, powerups and spawn points stay.");
         }
 
         ImGui::SetNextItemWidth(k_MapVariantFieldWidth);

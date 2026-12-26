@@ -47,12 +47,15 @@ namespace
 
 TEST(FilmMapVariantTests, ReadsTheMapVariantAndItsName)
 {
-    const Bytes block{ MakeMapVariant(u"Desert Bus: Neon Tower", std::array{ TestPlacement{ .Palette = 0x46 } }) };
+    Bytes block{ MakeMapVariant(u"Desert Bus: Neon Tower", std::array{ TestPlacement{ .Palette = 0x46 } }) };
 
     const auto film{ FilmFile::Read(MakeFilm(block)) };
 
     ASSERT_TRUE(film.has_value()) << film.error();
     EXPECT_EQ(film->Name, u"Desert Bus: Neon Tower");
+
+    // The handles of the simulation, 0 in a film, read as none.
+    std::ranges::fill(std::span{ block }.subspan(Constant::k_MapVariantHandlesOffset), std::byte{ 0xFF });
     EXPECT_EQ(film->Block, block);
 }
 
@@ -75,6 +78,7 @@ TEST(FilmMapVariantTests, RefusesWhatIsNotAFilmWithAMapVariant)
 
     EXPECT_NE(withField(Constant::k_MapVariantVersionOffset, std::uint16_t{ 0x1F }).find("version"), std::string::npos);
     EXPECT_NE(withField(Constant::k_MapVariantQuotasOffset, std::uint16_t{ 0 }).find("without a Forge variant"), std::string::npos);
+    EXPECT_NE(withField(Constant::k_MapVariantQuotasOffset, std::uint16_t{ 257 }).find("quotas"), std::string::npos);
     EXPECT_NE(withField(Constant::k_MapVariantLabelCountOffset, std::int32_t{ -1 }).find("labels"), std::string::npos);
     EXPECT_NE(withField(Constant::k_PlacementsOffset + Offset::k_PaletteIndex, std::uint16_t{ 145 }).find("palette"), std::string::npos);
     EXPECT_NE(withField(Constant::k_PlacementsOffset + Offset::k_GametypeLabel, std::uint16_t{ 0 }).find("label"), std::string::npos);
@@ -97,7 +101,8 @@ TEST(FilmMapVariantTests, OnlyWhatAMatchMovesIsMovable)
         Case{ "a falcon", 0x20, 0, k_Normal, true }, Case{ "a cart", 0x5D, 0, k_Normal, true }, Case{ "the target laser", 0x8D, 0, k_Fixed, true },
         Case{ "a battery", 0x28, 2, k_Normal, true }, Case{ "a container", 0x75, 0, k_Normal, true }, Case{ "a fixed container", 0x75, 0, k_Fixed, false },
         Case{ "a phased space crate", 0x43, 0, k_Phased, false }, Case{ "a slayer cart", 0x84, 0, k_Normal, true },
-        Case{ "a forerunner crate", 0x75, 5, k_Normal, false }, Case{ "a health station", 0x29, 0, k_Normal, false },
+        Case{ "a golf club", 0x34, 2, k_Fixed, true }, Case{ "a soccer ball", 0x34, 4, k_Normal, true }, Case{ "a golf cup", 0x34, 5, k_Normal, false },
+        Case{ "a heavy shield", 0x74, 2, k_Normal, false }, Case{ "a powerup", 0x2A, 0, k_Normal, false }, Case{ "a forerunner crate", 0x75, 5, k_Normal, false }, Case{ "a health station", 0x29, 0, k_Normal, false },
         Case{ "a grav lift", 0x2B, 4, k_Normal, false }, Case{ "a teleporter", 0x33, 0, k_Normal, false }, Case{ "a spawn point", 0x36, 0, k_Normal, false },
         Case{ "a flag stand", 0x3E, 0, k_Normal, false }, Case{ "a wall", 0x4A, 8, k_Normal, false }, Case{ "a shield", 0x6F, 0, k_Normal, false },
     };

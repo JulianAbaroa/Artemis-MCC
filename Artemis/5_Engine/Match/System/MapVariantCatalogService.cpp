@@ -58,6 +58,25 @@ namespace
         return bytes;
     }
 
+    // return: The path as UTF-8. Unlike path::string, it does not throw on characters outside the code page.
+    auto ToText(const std::filesystem::path& value) -> std::string
+    {
+        const std::u8string text{ value.u8string() };
+        return std::string{ text.begin(), text.end() };
+    }
+
+    // return: What a folder holds, empty if it cannot be read, or the part read before an error.
+    // note: The increment with an error code: the one of a range-for throws.
+    auto ListEntries(const std::filesystem::path& folder) -> std::vector<std::filesystem::directory_entry>
+    {
+        std::vector<std::filesystem::directory_entry> entries{};
+        std::error_code error{};
+        std::filesystem::directory_iterator iterator{ folder, error };
+
+        for (; !error && iterator != std::filesystem::directory_iterator{}; iterator.increment(error)) entries.push_back(*iterator);
+        return entries;
+    }
+
     auto SortByName(std::vector<MapVariantEntry>& entries) -> void
     {
         std::ranges::sort(entries, [](const MapVariantEntry& first, const MapVariantEntry& second) {
@@ -77,10 +96,9 @@ namespace Engine::Match::System
         std::vector<MapVariantEntry> entries{ this->ListIn(localFiles) };
         std::vector<MapVariantEntry> films{ this->ListFilmsIn(mcc / "Temporary" / "UserContent" / k_GameFolder / k_FilmFolder, {}) };
 
-        std::error_code error{};
-        for (const auto& account : std::filesystem::directory_iterator(localFiles, error))
+        for (const auto& account : ListEntries(localFiles))
         {
-            films.append_range(this->ListFilmsIn(account.path() / k_GameFolder / k_FilmFolder, account.path().filename().string()));
+            films.append_range(this->ListFilmsIn(account.path() / k_GameFolder / k_FilmFolder, ToText(account.path().filename())));
         }
 
         SortByName(films);
@@ -93,7 +111,7 @@ namespace Engine::Match::System
         std::vector<MapVariantEntry> entries{};
         std::error_code error{};
 
-        for (const auto& file : std::filesystem::directory_iterator(folder, error))
+        for (const auto& file : ListEntries(folder))
         {
             const path extension{ file.path().extension() };
             if (!file.is_regular_file(error) || (extension != k_SavedFilmExtension && extension != k_DownloadedFilmExtension)) continue;
@@ -102,12 +120,12 @@ namespace Engine::Match::System
 
             if (!film)
             {
-                m_Log.Message("[MapVariantCatalogService] INFO: Skipped {} ({}).", file.path().filename().string(), film.error());
+                m_Log.Message("[MapVariantCatalogService] INFO: Skipped {} ({}).", ToText(file.path().filename()), film.error());
                 continue;
             }
 
             entries.push_back(MapVariantEntry{ .Path = file.path(), .IsFilm = true,
-                .Name = film->Name.empty() ? file.path().filename().string() : WideToUtf8(film->Name), .Account = std::string{ account },
+                .Name = film->Name.empty() ? ToText(file.path().filename()) : WideToUtf8(film->Name), .Account = std::string{ account },
                 .Modified = std::chrono::clock_cast<std::chrono::system_clock>(file.last_write_time(error)) });
         }
 
@@ -120,11 +138,11 @@ namespace Engine::Match::System
         std::vector<MapVariantEntry> entries{};
         std::error_code error{};
 
-        for (const auto& account : std::filesystem::directory_iterator(localFiles, error))
+        for (const auto& account : ListEntries(localFiles))
         {
             const path folder{ account.path() / k_GameFolder / k_MapFolder };
 
-            for (const auto& file : std::filesystem::directory_iterator(folder, error))
+            for (const auto& file : ListEntries(folder))
             {
                 if (!file.is_regular_file(error) || file.path().extension() != k_Extension) continue;
 
@@ -133,15 +151,15 @@ namespace Engine::Match::System
 
                 if (!parsed.IsOk())
                 {
-                    m_Log.Message("[MapVariantCatalogService] WARNING: Skipped {} ({}).", file.path().filename().string(), parsed.Error);
+                    m_Log.Message("[MapVariantCatalogService] WARNING: Skipped {} ({}).", ToText(file.path().filename()), parsed.Error);
                     continue;
                 }
 
                 MapVariantEntry entry{};
                 entry.Path = file.path();
-                entry.Name = parsed.File.Name.empty() ? file.path().filename().string() : WideToUtf8(parsed.File.Name);
+                entry.Name = parsed.File.Name.empty() ? ToText(file.path().filename()) : WideToUtf8(parsed.File.Name);
                 entry.Description = WideToUtf8(parsed.File.Description);
-                entry.Account = account.path().filename().string();
+                entry.Account = ToText(account.path().filename());
                 entry.Modified = std::chrono::clock_cast<std::chrono::system_clock>(file.last_write_time(error));
                 entries.push_back(std::move(entry));
             }

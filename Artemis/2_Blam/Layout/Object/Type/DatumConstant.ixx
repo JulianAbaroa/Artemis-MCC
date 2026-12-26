@@ -100,6 +100,9 @@ export namespace Blam::Layout::Object::Type::Constant
     constexpr std::size_t k_MapVariantCountsStride{ 3 };
     constexpr std::size_t k_MapVariantCountsMax{ 256 };
 
+    // Handles of the simulation at the end of the map variant (31 of uint32, k_NoHandle outside a match).
+    constexpr std::size_t k_MapVariantHandlesOffset{ 0xD940 };
+
     // Pointer of the thread context to the object data, and the object table inside it.
     constexpr std::uintptr_t k_ThreadContextObjectDataOffset{ 0x10 };
     constexpr std::uintptr_t k_ObjectDataTableOffset{ 0x50 };

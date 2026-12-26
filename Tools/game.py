@@ -554,6 +554,8 @@ def Compile(scenario, configs):
                     # A film (BOT3): its map variant becomes the config "name", without its movable objects unless "movable" is true.
                     if not decode.get("name") or not decode.get("template") or (configs is not None and decode["template"] not in configs):
                         raise ValueError(f"match {index + 1}: a film needs a recorded template and a name")
+                    if decode["name"] == decode["template"]:
+                        raise ValueError(f"match {index + 1}: the config of a film cannot replace its template")
                     if compare or not isinstance(decode.get("movable", False), bool):
                         raise ValueError(f"match {index + 1}: a film takes movable (true or false) and no compare_config")
                     lines.append(f"create_film {decode['when']} {path}|{decode['template']}|{decode['name']}|{'all' if decode.get('movable') else 'still'}")

@@ -733,9 +733,9 @@ namespace DevTools::Workbench::Bench::System
                 for (const auto field : std::views::split(value.substr(split), '|')) fields.push_back(Trim(std::string_view{ field }));
 
                 if ((when != "lobby" && when != "match") || fields.size() != 4 || fields[0].empty() || fields[1].empty() || fields[2].empty() ||
-                    (fields[3] != "still" && fields[3] != "all"))
+                    fields[1] == fields[2] || (fields[3] != "still" && fields[3] != "all"))
                 {
-                    return fail("create_film takes lobby|match, a film, a template, a name and still or all, separated by |");
+                    return fail("create_film takes lobby|match, a film, a template, a name that is not the template and still or all, separated by |");
                 }
 
                 match.Decodes.push_back(BenchDecode{ .IsLobby = when == "lobby", .File = path{ fields[0] }, .Template = std::string{ fields[1] },
