@@ -58,6 +58,8 @@ namespace
     using Engine::Control::Input::Type::InputState;
     using Engine::Control::Input::Type::LocalInputSource;
     using Engine::Control::Input::Type::PlayerActions;
+    using Engine::Match::Type::FilmQueue::FilmJob;
+    using Engine::Match::Type::FilmQueue::FilmJobState;
     using Engine::Match::Type::LobbyOpen::LobbyOpenState;
     using DevTools::Gui::Style::Type::StatusKind;
     using DevTools::Gui::Widget::System::StatusGuiService;
@@ -141,6 +143,7 @@ namespace
     constexpr const char* k_SkipFileName{ "skip.txt" };
     constexpr const char* k_CancelFileName{ "cancel.txt" };
     constexpr const char* k_LobbyFileName{ "lobby.txt" };
+    constexpr const char* k_FilmFileName{ "film.txt" };
     constexpr milliseconds k_SkipInterval{ 500 };
 
     // Tries to replace a file of the exchange that Tools/game.py may hold open, and the wait between them.
@@ -365,6 +368,20 @@ namespace
         return "Unknown";
     }
 
+    auto ToText(FilmJobState state) -> std::string_view
+    {
+        switch (state)
+        {
+        case FilmJobState::Waiting: return "Waiting";
+        case FilmJobState::Preparing: return "Preparing";
+        case FilmJobState::Opening: return "Opening";
+        case FilmJobState::Playing: return "Playing";
+        case FilmJobState::Failed: return "Failed";
+        }
+
+        return "Waiting";
+    }
+
     auto ToText(LobbyOpenState state) -> std::string_view
     {
         switch (state)
@@ -489,9 +506,10 @@ namespace DevTools::Workbench::Bench::System
         }
 
         // A request left by a process that ended does not reach this one, which the user may have opened by hand. If the file cannot be deleted
-        // now, TakeLobby drops it for its time.
+        // now, TakeOpenRequest drops it for its time.
         m_StartTime = std::filesystem::file_time_type::clock::now();
         std::filesystem::remove(folder / k_LobbyFileName, error);
+        std::filesystem::remove(folder / k_FilmFileName, error);
 
         m_BenchUIStore.SetFolder(folder);
         m_BenchUIStore.SetStatus("Waiting for a scenario.");
@@ -507,8 +525,9 @@ namespace DevTools::Workbench::Bench::System
         // A failure of one step must not stop the heartbeat of state.json, or Tools/game.py takes the bench for dead.
         try
         {
-            this->TakeLobby(run);
-            if (!run.Scenario.has_value()) this->TakeScenario(run);
+            this->TakeOpenRequests(run);
+            // The scenario waits in the inbox while MCC is on its way to a film.
+            if (!run.Scenario.has_value() && !m_FilmQueueStore.IsWorking()) this->TakeScenario(run);
             if (run.Scenario.has_value()) this->Step(run);
         }
         catch (const std::exception& exception)
@@ -1744,40 +1763,56 @@ namespace DevTools::Workbench::Bench::System
             decision == SkipDecision::Stale ? "not this scenario" : "unreadable", Trim(text), run.Scenario->Id);
     }
 
-    auto BenchUIService::TakeLobby(BenchRun& run) -> void
+    auto BenchUIService::TakeOpenRequests(BenchRun& run) -> void
     {
         if (steady_clock::now() - run.LastLobbyCheck < k_SkipInterval) return;
 
         run.LastLobbyCheck = steady_clock::now();
 
-        const path file{ m_BenchUIStore.GetFolder() / k_LobbyFileName };
+        if (const auto lobby{ this->TakeOpenRequest(run, k_LobbyFileName, 1) }; !lobby.empty())
+        {
+            if (m_LobbyOpenStore.Request(lobby.front())) m_Log.Message("[BenchUIService] INFO: Lobby requested ({}).", lobby.front());
+            else m_Log.Message("[BenchUIService] WARNING: Lobby request {} dropped, another one is being served.", lobby.front());
+        }
+
+        if (const auto film{ this->TakeOpenRequest(run, k_FilmFileName, 2) }; !film.empty())
+        {
+            // The file is in UTF-8.
+            if (m_FilmQueueStore.Request(film.front(), path{ std::u8string{ film.back().begin(), film.back().end() } }))
+            {
+                m_Log.Message("[BenchUIService] INFO: Film requested ({}).", film.front());
+            }
+            else m_Log.Message("[BenchUIService] WARNING: Film request {} dropped, another one is being served.", film.front());
+        }
+    }
+
+    auto BenchUIService::TakeOpenRequest(const BenchRun& run, std::string_view fileName, std::size_t lineCount) -> std::vector<std::string>
+    {
+        const path file{ m_BenchUIStore.GetFolder() / fileName };
         std::error_code error{};
 
-        if (!std::filesystem::exists(file, error)) return;
+        if (!std::filesystem::exists(file, error)) return {};
 
-        std::string text{};
+        std::vector<std::string> lines{};
         {
             std::ifstream input{ file };
-            text.assign(std::istreambuf_iterator<char>{ input }, std::istreambuf_iterator<char>{});
+            for (std::string line{}; std::getline(input, line);) lines.emplace_back(Trim(line));
         }
 
         const std::filesystem::file_time_type writeTime{ std::filesystem::last_write_time(file, error) };
         const bool isOld{ error || writeTime < m_StartTime };
 
         // A file that cannot be deleted would be taken again and again: it is not a request until it is gone.
-        if (!std::filesystem::remove(file, error)) return;
+        if (!std::filesystem::remove(file, error)) return {};
 
-        const std::string id{ Trim(text) };
+        const bool isReadable{ lines.size() == lineCount && !std::ranges::contains(lines, std::string{}) && !lines.front().contains(' ') };
+        const char* problem{ isOld ? "left by another run" : run.Scenario.has_value() ? "a scenario is running"
+            : m_FilmQueueStore.IsWorking() ? "a film is being opened" : !isReadable ? "unreadable" : nullptr };
 
-        if (id.empty() || id.contains(' ') || isOld || run.Scenario.has_value())
-        {
-            m_Log.Message("[BenchUIService] WARNING: Lobby request dropped ({}), read \"{}\".",
-                isOld ? "left by another run" : run.Scenario.has_value() ? "a scenario is running" : "unreadable", id);
-            return;
-        }
+        if (problem == nullptr) return lines;
 
-        if (m_LobbyOpenStore.Request(id)) m_Log.Message("[BenchUIService] INFO: Lobby requested ({}).", id);
-        else m_Log.Message("[BenchUIService] WARNING: Lobby request {} dropped, another one is being served.", id);
+        m_Log.Message("[BenchUIService] WARNING: Request of {} dropped ({}), read \"{}\".", fileName, problem, lines.empty() ? std::string{} : lines.front());
+        return {};
     }
 
     auto BenchUIService::CancelRemaining(BenchRun& run) -> void
@@ -2047,16 +2082,21 @@ namespace DevTools::Workbench::Bench::System
             : run.Scenario->Name, index + 1, run.Reports.size(), report->Name, ToText(run.Phase)) : status);
 
         const auto lobbyOpen{ m_LobbyOpenStore.GetStatus() };
+        const auto films{ m_FilmQueueStore.GetStatus() };
+        const FilmJob film{ films.Jobs.empty() ? FilmJob{} : films.Jobs.front() };
+        const std::string_view filmState{ films.Jobs.empty() ? "Idle" : ToText(film.State) };
         const std::string text{ std::format("{{\"heartbeat\":\"{}\",\"lobbyReady\":{},\"phase\":\"{}\",\"scenario\":\"{}\","
             "\"match\":\"{}\",\"matchIndex\":{},\"matchCount\":{},\"tick\":{},\"engineStarts\":{},\"engineDestroys\":{},"
             "\"lastLaunch\":\"{}\",\"lastLeave\":\"{}\",\"lobbyOpen\":{{\"id\":\"{}\",\"state\":\"{}\",\"message\":\"{}\"}},"
+            "\"film\":{{\"id\":\"{}\",\"working\":{},\"state\":\"{}\",\"message\":\"{}\"}},"
             "\"message\":\"{}\",\"configs\":{}}}",
             UtcNow(), m_MatchCycleStore.IsLobbyOpen(), hasScenario ? ToText(run.Phase) : "Waiting",
             hasScenario ? JsonEscape(run.Scenario->Id) : "", report != nullptr ? JsonEscape(report->Name) : "",
             hasScenario ? index + 1 : 0, run.Reports.size(), report != nullptr ? report->Ticks : 0,
             m_MatchCycleStore.GetEngineStarts(), m_MatchCycleStore.GetEngineDestroys(),
             JsonEscape(m_MatchConfigStore.GetLastLaunch()), JsonEscape(m_MatchCycleStore.GetLastLeave()),
-            JsonEscape(lobbyOpen.Id), ToText(lobbyOpen.State), JsonEscape(lobbyOpen.Message), JsonEscape(status),
+            JsonEscape(lobbyOpen.Id), ToText(lobbyOpen.State), JsonEscape(lobbyOpen.Message),
+            JsonEscape(films.Id), films.IsWorking, filmState, JsonEscape(film.Message), JsonEscape(status),
             ToJson(m_MatchConfigService.ListConfigs())) };
 
         this->WriteFile(m_BenchUIStore.GetFolder() / "state.json", text);

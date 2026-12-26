@@ -1,6 +1,7 @@
 export module Engine.Match.Type:LobbyOpen;
 
 import :LobbyProbe;
+import :FilmProbe;
 
 import Engine.Base.Memory.Type;
 import std;
@@ -8,13 +9,14 @@ import std;
 namespace
 {
     using Engine::Base::Memory::Type::Signature::Signature;
+    using Engine::Match::Type::FilmProbe::OpenTheatreFunction;
     using Engine::Match::Type::LobbyProbe::GetSessionMapFunction;
     using Engine::Match::Type::LobbyProbe::OpenCustomGamesFunction;
     using Engine::Match::Type::LobbyProbe::ProbeSnapshot;
     using Engine::Match::Type::LobbyProbe::StartSignInFunction;
 }
 
-// Addresses and values of the opening of the custom games lobby, all read from MCC-Win64-Shipping.exe 1.3528.0.0. The two functions it calls
+// Addresses and values of the opening of the custom games lobby and of the Theater, all read from MCC-Win64-Shipping.exe 1.3528.0.0. The two functions it calls
 // to act and the state it looks at are the ones of the lobby probe.
 export namespace Engine::Match::Type::LobbyOpen
 {
@@ -49,6 +51,8 @@ export namespace Engine::Match::Type::LobbyOpen
         GetSessionMapFunction GetSessionMap{ nullptr };
         FindDefaultMapsFunction FindDefaultMaps{ nullptr };
         IsGameInstalledFunction IsGameInstalled{ nullptr };
+        // Null if it was not found: then only the lobby can be opened.
+        OpenTheatreFunction OpenTheatre{ nullptr };
     };
 
     inline constexpr std::uint32_t k_FindDefaultMapsRva{ 0x210A50 };
@@ -98,16 +102,28 @@ export namespace Engine::Match::Type::LobbyOpen
     // States of the UI, its active phase, and the lobby mode of the main menu.
     inline constexpr std::int32_t k_MainMenuState{ 3 };
     inline constexpr std::int32_t k_PressStartState{ 4 };
+    inline constexpr std::int32_t k_TheatreState{ 18 };
     inline constexpr std::int32_t k_ActivePhase{ 2 };
     inline constexpr std::int32_t k_MainMenuMode{ 0 };
 
     // States of the squad with which MCC deduces the screen from the lobby mode: established as host, and the two of a host migration.
     inline constexpr std::array<std::int32_t, 3> k_SquadHostStates{ 8, 10, 11 };
 
+    // How long MCC must be quiet in a screen before the call that belongs to it.
+    inline constexpr std::chrono::milliseconds k_QuietTime{ 1000 };
+
     // Open screens as the probe lists them. The ones of "screen2" are still opening or closing.
     inline constexpr std::string_view k_PressStartScreen{ "screen:PressStart" };
     inline constexpr std::string_view k_MainMenuScreen{ "screen:MainMenuBeta" };
     inline constexpr std::string_view k_DialogScreenSuffix{ ":DialogBox" };
+
+    // What a tool asks for: the custom games lobby of Reach, its Theater, or a film of the Theater already playing (FilmOpenStore).
+    enum class LobbyOpenTarget : std::uint8_t
+    {
+        CustomGames,
+        Theatre,
+        Film
+    };
 
     enum class LobbyOpenState : std::uint8_t
     {
@@ -117,11 +133,15 @@ export namespace Engine::Match::Type::LobbyOpen
         Failed
     };
 
-    // Request of a tool to open the lobby. Number tells a request from the one before.
+    // Request of a tool to open something. Number tells a request from the one before.
     struct LobbyOpenRequest
     {
         std::uint64_t Number{ 0 };
         std::chrono::steady_clock::time_point Time{};
+        std::string Id{};
+        LobbyOpenTarget Target{ LobbyOpenTarget::CustomGames };
+        // Name of the file in the Movie folder. Only for a film.
+        std::string Film{};
     };
 
     // Where the last request is, for the tool that made it.
@@ -138,7 +158,9 @@ export namespace Engine::Match::Type::LobbyOpen
         ProbeSnapshot Snapshot{};
         std::vector<std::string> Screens{};
 
-        // The lobby is open, as the bench reports it (lobbyReady).
+        LobbyOpenTarget Target{ LobbyOpenTarget::CustomGames };
+
+        // What was asked for is open: the lobby as the bench reports it (lobbyReady), or the Theater.
         bool IsLobbyReady{ false };
 
         // "Press start" asks whether to activate another user.
@@ -172,7 +194,7 @@ export namespace Engine::Match::Type::LobbyOpen
         // What the request last waited for, to tell it if the time ends.
         std::string Waiting{};
 
-        // The function of the click is called once per request.
+        // The function of the click on Reach or on the Theater is called once per request.
         bool IsLobbyCalled{ false };
         std::chrono::steady_clock::time_point LobbyCallTime{};
     };

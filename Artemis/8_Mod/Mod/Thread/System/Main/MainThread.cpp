@@ -37,17 +37,19 @@ namespace Mod::Thread::System
         m_Match.m_EngineInterfaceDetour.Install();
 
         // The lobby launch (DA0124) also hooks MCC, which stays loaded for the whole process.
-        // It also drives the opening of the lobby a tool asks for and the development probes of the way there and of the films. The probes go last,
+        // It also drives the opening of the lobby or of a film a tool asks for and the development probes of the way there and of the films. The probes go last,
         // because their hooks change the functions the opening checks. Without its switch file a probe installs nothing.
         if (m_Match.m_LifecycleUpdateDetour.Install())
         {
             m_Match.m_LobbyOpenService.Resolve();
+            m_Match.m_FilmOpenService.Resolve();
             m_Match.m_LobbyProbeDetour.Install();
             m_Match.m_FilmProbeDetour.Install();
         }
         else
         {
             m_Match.m_LobbyOpenStore.SetUnavailable("The lifecycle hook of MCC is not installed.");
+            m_Match.m_FilmOpenStore.SetUnavailable("The lifecycle hook of MCC is not installed.");
         }
 
         if (!this->InstallLifecycleHooks()) this->Shutdown();

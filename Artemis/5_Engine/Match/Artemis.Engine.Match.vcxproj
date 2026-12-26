@@ -67,12 +67,20 @@
     <ClCompile Include="State\MatchConfigStore.ixx" />
     <ClCompile Include="State\LobbyOpenStore.cpp" />
     <ClCompile Include="State\LobbyOpenStore.ixx" />
+    <ClCompile Include="State\FilmQueueStore.cpp" />
+    <ClCompile Include="State\FilmQueueStore.ixx" />
     <ClCompile Include="State\MatchCycleStore.cpp" />
     <ClCompile Include="State\MatchCycleStore.ixx" />
     <ClCompile Include="State\MapVariantDecodeStore.cpp" />
     <ClCompile Include="State\MapVariantDecodeStore.ixx" />
     <ClCompile Include="System\LobbyOpenService.cpp" />
     <ClCompile Include="System\LobbyOpenService.ixx" />
+    <ClCompile Include="System\FilmOpenService.cpp" />
+    <ClCompile Include="System\FilmOpenService.ixx" />
+    <ClCompile Include="System\FilmFolderService.cpp" />
+    <ClCompile Include="System\FilmFolderService.ixx" />
+    <ClCompile Include="System\FilmQueueService.cpp" />
+    <ClCompile Include="System\FilmQueueService.ixx" />
     <ClCompile Include="System\LobbyProbeService.cpp" />
     <ClCompile Include="System\LobbyProbeService.ixx" />
     <ClCompile Include="System\FilmProbeService.cpp" />
@@ -83,6 +91,9 @@
     <ClCompile Include="System\MapVariantCatalogService.ixx" />
     <ClCompile Include="Type\Engine.Match.Type.ixx" />
     <ClCompile Include="Type\MatchLobbyOpen.ixx" />
+    <ClCompile Include="Type\MatchFilmOpen.ixx" />
+    <ClCompile Include="Type\MatchFilmFolder.ixx" />
+    <ClCompile Include="Type\MatchFilmQueue.ixx" />
     <ClCompile Include="Type\MatchLobbyProbe.ixx" />
     <ClCompile Include="Type\MatchFilmProbe.ixx" />
   </ItemGroup>

@@ -55,6 +55,12 @@
     <ClCompile Include="State\LobbyOpenStore.ixx">
       <Filter>State</Filter>
     </ClCompile>
+    <ClCompile Include="State\FilmQueueStore.cpp">
+      <Filter>State</Filter>
+    </ClCompile>
+    <ClCompile Include="State\FilmQueueStore.ixx">
+      <Filter>State</Filter>
+    </ClCompile>
     <ClCompile Include="State\MatchCycleStore.cpp">
       <Filter>State</Filter>
     </ClCompile>
@@ -71,6 +77,24 @@
       <Filter>System</Filter>
     </ClCompile>
     <ClCompile Include="System\LobbyOpenService.ixx">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="System\FilmOpenService.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="System\FilmOpenService.ixx">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="System\FilmFolderService.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="System\FilmFolderService.ixx">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="System\FilmQueueService.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="System\FilmQueueService.ixx">
       <Filter>System</Filter>
     </ClCompile>
     <ClCompile Include="System\LobbyProbeService.cpp">
@@ -101,6 +125,15 @@
       <Filter>Type</Filter>
     </ClCompile>
     <ClCompile Include="Type\MatchLobbyOpen.ixx">
+      <Filter>Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Type\MatchFilmOpen.ixx">
+      <Filter>Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Type\MatchFilmFolder.ixx">
+      <Filter>Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Type\MatchFilmQueue.ixx">
       <Filter>Type</Filter>
     </ClCompile>
     <ClCompile Include="Type\MatchLobbyProbe.ixx">

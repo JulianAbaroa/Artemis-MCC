@@ -622,7 +622,8 @@ MATCH = "Artemis/5_Engine/Match"
 WINDOW = "Artemis/5_Engine/Render/Window"
 MATCH_CLASSES = {"EngineInterfaceDetour", "LifecycleUpdateDetour", "MatchConfigStore", "MatchCycleStore", "MatchConfigService",
                  "MapVariantDecodeStore", "MapVariantCatalogService", "LobbyProbeDetour", "LobbyProbeService", "LobbyOpenStore",
-                 "LobbyOpenService", "FilmProbeDetour", "FilmProbeService"}
+                 "LobbyOpenService", "FilmProbeDetour", "FilmProbeService", "FilmOpenStore", "FilmOpenService", "FilmFolderService",
+                 "FilmQueueStore", "FilmQueueService"}
 WINDOW_CLASSES = {"WndProcDetour", "GetRawInputDataDetour", "InputService"}
 CLASS_DECLARATION = re.compile(r"^\s*class\s+(\w+)", re.MULTILINE)
 
@@ -1042,11 +1043,11 @@ def test_mod_wires_the_engine_before_the_tools():
         "m_Module", "m_IsMinHookReady", "m_Service", "m_Base", "m_Capture", "m_Control", "m_Match", "m_Render", "m_BridgeEngineAdapter",
         "m_Transport", "m_BridgeActionSource", "m_TickQueue", "m_TickProducer", "m_TickGate", "m_IsEngineWired", "m_Preferences", "m_EngineAccess", "m_Map",
         "m_Resolved", "m_Tables", "m_Environment", "m_Egocentric", "m_Export", "m_Gui", "m_Viewer", "m_UI", "m_Main", "m_PoseQueue", "m_PoseRecorder",
-        "m_MatchQueue", "m_MatchRecorder", "m_AI", "m_Bench", "m_Bridge", "m_Dump", "m_Pose", "m_MatchWriter",
-        "m_AIThread", "m_BenchThread", "m_BridgeThread", "m_DumpThread", "m_PoseThread", "m_MatchThread"], members
+        "m_MatchQueue", "m_MatchRecorder", "m_AI", "m_Bench", "m_Bridge", "m_Dump", "m_Pose", "m_MatchWriter", "m_Film",
+        "m_AIThread", "m_BenchThread", "m_BridgeThread", "m_DumpThread", "m_PoseThread", "m_MatchThread", "m_FilmThread"], members
     assert members.index("m_IsEngineWired") > members.index("m_BridgeActionSource")
     assert members.index("m_IsEngineWired") < members.index("m_Gui")
-    assert members[-6:] == ["m_AIThread", "m_BenchThread", "m_BridgeThread", "m_DumpThread", "m_PoseThread", "m_MatchThread"]
+    assert members[-7:] == ["m_AIThread", "m_BenchThread", "m_BridgeThread", "m_DumpThread", "m_PoseThread", "m_MatchThread", "m_FilmThread"]
 
 
 STATEFUL_PROJECTS = ("Services", "Blam.Map", "Blam.MapModel", "Blam.Runtime", "Perception", "Views", "Bridge.Codec", "Bridge.Transport",

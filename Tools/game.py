@@ -174,15 +174,17 @@ def Wait(what, timeout):
     return 2
 
 
-def Lobby(timeout=170.0, is_launched=False, sleep=time.sleep, now=time.time):
-    """Asks Artemis to open the custom games lobby of Reach by writing lobby.txt ("<request id>") and waits up to `timeout` s for lobbyReady. A request
-    already being served is followed instead of making another. The state.json of a process that ended still looks alive for a few seconds, so nothing
-    is read from it until its heartbeat moves. The request is written ONCE: if Artemis stops showing it, MCC was restarted, maybe by hand, and that one
-    must not be navigated. For the same reason it is only for the MCC that runs now (its pid in watcher.json), or the one that was just launched
-    (is_launched). A wait that ends early (timeout, Ctrl+C, LiveChat) does not cancel a request Artemis took: it ends alone in 150 s at most.
-    return: 0 the lobby is open, 1 FAIL (with the reason of Artemis), 2 still working on it, 3 the watcher stopped."""
+def Ask(command, text, look, timeout, is_launched, sleep, now):
+    """Asks Artemis to open something of MCC by writing <command>.txt ("<request id>" and then `text`) and follows it up to `timeout` s. The state.json of a
+    process that ended still looks alive for a few seconds, so nothing is read from it until its heartbeat moves. The request is written ONCE: if Artemis
+    stops showing it, MCC was restarted, maybe by hand, and that one must not be navigated. For the same reason it is only for the MCC that runs now (its pid
+    in watcher.json), or the one that was just launched (is_launched). A wait that ends early (timeout, Ctrl+C, LiveChat) does not cancel a request Artemis
+    took: it ends alone.
+    look(state, id): (what state.json says, a text for it). "ready" ends well, "failed" ends badly, "working" is this request on its way, "other" another one
+    that must end first, "unknown" a build that cannot do it, None nothing about this request.
+    return: 0 it is open, 1 FAIL (with the reason), 2 still working on it, 3 the watcher stopped."""
     id = time.strftime("%Y%m%d-%H%M%S-", time.gmtime()) + uuid.uuid4().hex[:4]
-    target = os.path.join(GAME, "lobby.txt")
+    target = os.path.join(GAME, command + ".txt")
     first, first_watcher = (Bench() or {}).get("heartbeat"), (Watcher() or {}).get("heartbeat")
     start, last, seen, pid = now(), "Artemis is not loaded yet", None, None
     watched = start
@@ -192,43 +194,43 @@ def Lobby(timeout=170.0, is_launched=False, sleep=time.sleep, now=time.time):
             if watcher:
                 watched = now()
             elif now() - watched > 15:
-                print("lobby FAIL: the game watcher stopped, so nothing says which MCC is running. Ask the user to open Tools\\game_watcher.bat.")
+                print(f"{command} FAIL: the game watcher stopped, so nothing says which MCC is running. Ask the user to open Tools\\game_watcher.bat.")
                 return 3
             if watcher and watcher.get("heartbeat") != first_watcher:
                 current = watcher.get("pid") if watcher.get("mccRunning") else None
                 if pid and current != pid:
-                    print("lobby FAIL: MCC was closed or restarted. Run this again if you want the lobby")
+                    print(f"{command} FAIL: MCC was closed or restarted. Run this again if you want the {command}")
                     return 1
                 pid = current
                 if not pid and (not is_launched or now() - start > 60):
-                    print("lobby FAIL: MCC is not running")
+                    print(f"{command} FAIL: MCC is not running")
                     return 1
             state = Bench()
             if pid and state and state["_alive"] and state.get("heartbeat") != first:
-                request = state.get("lobbyOpen")
-                if state.get("lobbyReady"):
-                    print(f"lobby ok after {round(now() - start)} s")
+                what, message = look(state, id)
+                if what == "ready":
+                    print(f"{command} ok after {round(now() - start)} s")
                     return 0
-                if request is None:
-                    print("lobby FAIL: this wtsapi32.dll does not know how to open the lobby (deploy the current build)")
+                if what == "unknown":
+                    print(f"{command} FAIL: this wtsapi32.dll does not know how to open the {command} (deploy the current build)")
                     return 1
                 if state.get("scenario"):
-                    print(f"lobby FAIL: the scenario {state['scenario']} is running")
+                    print(f"{command} FAIL: the scenario {state['scenario']} is running")
                     return 1
-                if request.get("state") == "Working":
-                    id, last, seen = request.get("id"), request.get("message"), now()
-                elif request.get("id") == id:
-                    print(f"lobby FAIL: {request.get('message')} MCC stays as it is: open the lobby by hand, or run this again.")
+                if what == "working":
+                    last, seen = message, now()
+                elif what in ("failed", "other"):
+                    print(f"{command} FAIL: {message}")
                     return 1
                 elif seen is None:
                     seen = now()
                     with open(target + ".tmp", "w", encoding="utf-8", newline="\n") as handle:
-                        handle.write(id + "\n")
+                        handle.write(id + "\n" + text)
                     os.replace(target + ".tmp", target)
                 elif now() - seen > 10:
-                    print("lobby FAIL: Artemis does not show the request (was MCC restarted?). Run this again if you want the lobby")
+                    print(f"{command} FAIL: Artemis does not show the request (was MCC restarted?). Run this again if you want the {command}")
                     return 1
-            livechat.Interrupt("python Tools/game.py lobby")
+            livechat.Interrupt(f"python Tools/game.py {command}")
             sleep(1)
     finally:
         # A request nobody took must not wait for the next MCC, which the user may open by hand.
@@ -236,8 +238,50 @@ def Lobby(timeout=170.0, is_launched=False, sleep=time.sleep, now=time.time):
             os.remove(target)
         except OSError:
             pass
-    print(f"lobby: still working after {timeout:g} s ({last}). Run: python Tools/game.py lobby")
+    print(f"{command}: still working after {timeout:g} s ({last}). Run: python Tools/game.py {command if command == 'lobby' else 'status'}")
     return 2
+
+
+def Lobby(timeout=170.0, is_launched=False, sleep=time.sleep, now=time.time):
+    """Asks Artemis to open the custom games lobby of Reach and waits for lobbyReady (Ask). A request already being served is followed instead of making
+    another."""
+    followed = set()
+
+    def Look(state, id):
+        request = state.get("lobbyOpen")
+        if state.get("lobbyReady"):
+            return "ready", ""
+        if request is None:
+            return "unknown", ""
+        if request.get("state") == "Working":
+            followed.add(request.get("id"))
+            return "working", request.get("message")
+        if request.get("id") == id or request.get("id") in followed:
+            return "failed", f"{request.get('message')} MCC stays as it is: open the lobby by hand, or run this again."
+        return None, ""
+
+    return Ask("lobby", "", Look, timeout, is_launched, sleep, now)
+
+
+def Film(path, timeout=170.0, sleep=time.sleep, now=time.time):
+    """Asks Artemis to open a film of the Theater by its path and waits until it plays (BOT4, Ask). The path is one of Windows, read by the DLL."""
+    if not re.match(r"[A-Za-z]:[\\/]", path or ""):
+        path = os.path.abspath(path or "")
+    if not path.lower().endswith(".mov") or "\n" in path:
+        print(f"film FAIL: {path} is not a .mov file")
+        return 1
+
+    def Look(state, id):
+        film = state.get("film")
+        if film is None:
+            return "unknown", ""
+        if film.get("id") != id:
+            return ("other", "another film is being opened. Wait for it.") if film.get("working") else (None, "")
+        if film.get("working"):
+            return "working", film.get("message")
+        return ("ready", "") if film.get("state") == "Playing" else ("failed", film.get("message"))
+
+    return Ask("film", path + "\n", Look, timeout, False, sleep, now)
 
 
 def AssertArguments(path):
@@ -820,7 +864,7 @@ def Py(script, rest, wait, timeout, n):
 
 def Main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["status", "info", "deploy", "launch", "kill", "lobby", "wait", "run", "film_speed", "report", "skip", "cancel", "log", "crashes", "export", "py"])
+    parser.add_argument("command", choices=["status", "info", "deploy", "launch", "kill", "lobby", "wait", "run", "film", "film_speed", "report", "skip", "cancel", "log", "crashes", "export", "py"])
     parser.add_argument("arg", nargs="?")
     parser.add_argument("--launch", action="store_true")
     parser.add_argument("--no-wait", action="store_true")
@@ -854,6 +898,9 @@ def Main():
         if presets.Export() or Request("presets"):
             return 1
         return Run(args.arg, not args.no_wait, args.timeout)
+    if args.command == "film":
+        NeedWatcher()
+        return Film(args.arg, args.timeout)
     if args.command == "film_speed":
         try:
             speed = float(args.arg or "")

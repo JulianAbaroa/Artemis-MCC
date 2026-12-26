@@ -11,13 +11,14 @@ namespace
 
 namespace Engine::Match::State
 {
-    auto LobbyOpenStore::Request(std::string id) -> bool
+    auto LobbyOpenStore::Request(std::string id, LobbyOpenTarget target, std::string film) -> bool
     {
         const std::scoped_lock lock{ m_Mutex };
         if (m_Status.State == LobbyOpenState::Working) return false;
 
         const bool isAvailable{ m_UnavailableReason.empty() };
-        m_Request = LobbyOpenRequest{ .Number = m_Request.Number + 1, .Time = steady_clock::now() };
+        m_Request = LobbyOpenRequest{ .Number = m_Request.Number + 1, .Time = steady_clock::now(), .Id = id, .Target = target,
+            .Film = std::move(film) };
         m_Status = LobbyOpenStatus{ .Id = std::move(id), .State = isAvailable ? LobbyOpenState::Working : LobbyOpenState::Failed,
             .Message = isAvailable ? "Waiting for MCC to load." : m_UnavailableReason };
         m_IsWorking.store(isAvailable);

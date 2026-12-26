@@ -88,6 +88,7 @@ namespace Mod
         m_DumpThread = std::jthread([this] { m_Dump.Run(); });
         m_PoseThread = std::jthread([this] { m_Pose.Run(); });
         m_MatchThread = std::jthread([this] { m_MatchWriter.Run(); });
+        m_FilmThread = std::jthread([this] { m_Film.Run(); });
 
         m_Main.Run();
     }

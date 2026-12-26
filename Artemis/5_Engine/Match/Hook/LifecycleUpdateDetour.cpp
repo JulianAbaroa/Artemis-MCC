@@ -63,6 +63,7 @@ namespace Engine::Match::Hook
             if (self->m_FilmProbeDetour.IsInstalled()) self->m_FilmProbeDetour.Observe();
 
             self->m_LobbyOpenService.Update();
+            self->m_FilmOpenService.Update();
 
             if (self->m_MapVariantDecodeStore.HasRequest()) self->ServeMapVariantDecode();
 

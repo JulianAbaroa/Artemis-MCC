@@ -33,6 +33,7 @@ namespace
     using Engine::Base::Lifecycle::System::LifecycleService;
     using Engine::Base::MatchSetup::System::MatchSetupService;
     using Engine::Base::Preset::System::PresetService;
+    using Engine::Match::State::FilmQueueStore;
     using Engine::Match::State::LobbyOpenStore;
     using Engine::Match::State::MapVariantDecodeStore;
     using Engine::Match::State::MatchConfigStore;
@@ -120,6 +121,8 @@ export namespace DevTools::Viewer::Access::Type
         MatchConfigStore& m_MatchConfigStore;
         MatchConfigService& m_MatchConfigService;
         LobbyOpenStore& m_LobbyOpenStore;
+        // The film of the theater a tool asked to open (BOT4).
+        FilmQueueStore& m_FilmQueueStore;
         MapVariantDecodeStore& m_MapVariantDecodeStore;
         MapVariantCatalogService& m_MapVariantCatalogService;
         MatchCycleStore& m_MatchCycleStore;

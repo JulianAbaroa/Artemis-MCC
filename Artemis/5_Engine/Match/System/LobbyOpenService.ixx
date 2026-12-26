@@ -30,6 +30,8 @@ export namespace Engine::Match::System
         using LobbyOpenPlace = Engine::Match::Type::LobbyOpen::LobbyOpenPlace;
         using LobbyOpenProgress = Engine::Match::Type::LobbyOpen::LobbyOpenProgress;
         using LobbyOpenStep = Engine::Match::Type::LobbyOpen::LobbyOpenStep;
+        using LobbyOpenTarget = Engine::Match::Type::LobbyOpen::LobbyOpenTarget;
+        using ProbeSnapshot = Engine::Match::Type::LobbyProbe::ProbeSnapshot;
         using LobbyOpenStore = Engine::Match::State::LobbyOpenStore;
         using MatchCycleStore = Engine::Match::State::MatchCycleStore;
 
@@ -62,6 +64,18 @@ export namespace Engine::Match::System
         static auto Decide(const LobbyOpenFacts& facts, steady_clock::time_point requestTime, steady_clock::time_point now,
             LobbyOpenProgress& progress) -> LobbyOpenStep;
 
+        // return: Whether MCC is in that state of the UI, active and with no other one waiting.
+        static auto IsQuietIn(const ProbeSnapshot& snapshot, std::int32_t state) -> bool;
+
+        // return: Whether MCC is in its menus with the squad as host, alone or not. The writes of the menus count on it.
+        static auto IsHostInMenus(const ProbeSnapshot& snapshot) -> bool;
+
+        // return: Whether a dialog of MCC is among the open screens.
+        static auto IsDialogOpen(std::span<const std::string> screens) -> bool;
+
+        // return: The fields that explain why a request does not advance.
+        static auto DescribePlace(const ProbeSnapshot& snapshot) -> std::string;
+
     private:
         Log& m_Log;
         AOBService& m_AOBService;
@@ -82,7 +96,7 @@ export namespace Engine::Match::System
         static auto FindPlace(const LobbyOpenFacts& facts) -> LobbyOpenPlace;
 
         auto Serve() -> void;
-        auto ReadFacts() const -> LobbyOpenFacts;
+        auto ReadFacts(LobbyOpenTarget target) const -> LobbyOpenFacts;
 
         // Asks MCC what the click takes for granted: that Reach is installed, or it shows a dialog, and that its maps are loaded, or it crashes.
         // return: What is missing, empty if the click can be made.
@@ -90,6 +104,6 @@ export namespace Engine::Match::System
 
         // The two calls. Each one notes itself in the progress before it is made.
         auto SignIn() -> void;
-        auto OpenLobby() -> void;
+        auto OpenLobby(LobbyOpenTarget target) -> void;
     };
 }

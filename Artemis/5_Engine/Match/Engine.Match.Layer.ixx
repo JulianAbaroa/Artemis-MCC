@@ -13,10 +13,15 @@ export namespace Engine::Match
     class Layer
     {
     private:
+        using FilmOpenStore = Engine::Match::State::FilmOpenStore;
+        using FilmQueueStore = Engine::Match::State::FilmQueueStore;
         using LobbyOpenStore = Engine::Match::State::LobbyOpenStore;
         using MatchConfigStore = Engine::Match::State::MatchConfigStore;
         using MatchCycleStore = Engine::Match::State::MatchCycleStore;
+        using FilmFolderService = Engine::Match::System::FilmFolderService;
+        using FilmOpenService = Engine::Match::System::FilmOpenService;
         using FilmProbeService = Engine::Match::System::FilmProbeService;
+        using FilmQueueService = Engine::Match::System::FilmQueueService;
         using LobbyOpenService = Engine::Match::System::LobbyOpenService;
         using LobbyProbeService = Engine::Match::System::LobbyProbeService;
         using MapVariantCatalogService = Engine::Match::System::MapVariantCatalogService;
@@ -33,6 +38,10 @@ export namespace Engine::Match
             m_FilmProbeService(base.m_MemoryReaderService, m_LobbyProbeService),
             m_LobbyOpenService(service.m_Log, base.m_AOBService, base.m_MemoryReaderService, m_LobbyProbeService, m_LobbyOpenStore,
                 m_MatchCycleStore),
+            m_FilmOpenService(service.m_Log, base.m_AOBService, base.m_MemoryReaderService, m_LobbyProbeService, m_FilmProbeService, m_LobbyOpenStore,
+                m_FilmOpenStore),
+            m_FilmFolderService(service.m_Log),
+            m_FilmQueueService(service.m_Log, service.m_SettingsStore, m_FilmFolderService, m_LobbyOpenStore, m_FilmOpenStore, m_FilmQueueStore),
             m_MapVariantCatalogService(service.m_Log),
             m_MatchConfigService(service.m_Log, service.m_SettingsStore, m_MatchConfigStore),
             m_EngineInterfaceDetour(service.m_Log, base.m_AOBService, base.m_MemoryReaderService, m_MatchCycleStore, m_MatchConfigService,
@@ -40,7 +49,7 @@ export namespace Engine::Match
             m_LobbyProbeDetour(service.m_Log, base.m_AOBService, m_LobbyProbeService),
             m_FilmProbeDetour(service.m_Log, base.m_AOBService, m_LobbyProbeService, m_FilmProbeService),
             m_LifecycleUpdateDetour(service.m_Log, base.m_AOBService, base.m_MapVariantDecodeService, m_MapVariantDecodeStore,
-                m_MatchConfigStore, m_MatchCycleStore, m_LobbyOpenService, m_LobbyProbeDetour,
+                m_MatchConfigStore, m_MatchCycleStore, m_LobbyOpenService, m_FilmOpenService, m_LobbyProbeDetour,
                 m_FilmProbeDetour) {}
         ~Layer() = default;
 
@@ -49,6 +58,8 @@ export namespace Engine::Match
         auto operator=(const Layer&) -> Layer& = delete;
 
         // --- State ---
+        FilmOpenStore m_FilmOpenStore{};
+        FilmQueueStore m_FilmQueueStore{};
         LobbyOpenStore m_LobbyOpenStore{};
         MapVariantDecodeStore m_MapVariantDecodeStore{};
         MatchConfigStore m_MatchConfigStore{};
@@ -58,6 +69,9 @@ export namespace Engine::Match
         LobbyProbeService m_LobbyProbeService;
         FilmProbeService m_FilmProbeService;
         LobbyOpenService m_LobbyOpenService;
+        FilmOpenService m_FilmOpenService;
+        FilmFolderService m_FilmFolderService;
+        FilmQueueService m_FilmQueueService;
         MapVariantCatalogService m_MapVariantCatalogService;
         MatchConfigService m_MatchConfigService;
 
