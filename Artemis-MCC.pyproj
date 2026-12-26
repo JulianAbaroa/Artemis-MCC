@@ -29,6 +29,7 @@
     <Folder Include="Data\Bridge\" />
     <Folder Include="Data\Presets\" />
     <Folder Include="Data\Training\" />
+    <Folder Include="Tools\Tests\gmatch\" />
     <Folder Include="Tools\Tests\presets\" />
     <Folder Include="Agent\" />
     <Folder Include="Agent\artemis\" />
@@ -49,6 +50,7 @@
     <Compile Include="Tools\color_diff.py" />
     <Compile Include="Tools\clip.py" />
     <Compile Include="Tools\game.py" />
+    <Compile Include="Tools\gmatch.py" />
     <Compile Include="Tools\presets.py" />
     <Compile Include="Tools\tickchecks.py" />
     <Compile Include="Tools\tickdump.py" />
@@ -144,6 +146,7 @@
     <Compile Include="Tools\Tests\test_find_pid.py" />
     <Compile Include="Tools\Tests\test_game_skip.py" />
     <Compile Include="Tools\Tests\test_game_watcher.py" />
+    <Compile Include="Tools\Tests\test_gmatch.py" />
     <Compile Include="Tools\Tests\test_record.py" />
     <Compile Include="Tools\Tests\test_tickchecks.py" />
     <Compile Include="Tools\Tests\test_tickdump.py" />
@@ -194,6 +197,7 @@
     <Content Include="Data\Animations\sit_get_a_load.gclip" />
     <Content Include="Data\Training\Maps.json" />
     <Content Include="Data\Training\ctf_curriculo_inicial.json" />
+    <Content Include="Tools\Tests\gmatch\sample.gmatch" />
     <Content Include="Tools\Tests\presets\fixture.xml" />
     <Content Include="Tools\Tests\presets\fixture_parent.xml" />
     <Content Include="Agent\requirements.txt" />
