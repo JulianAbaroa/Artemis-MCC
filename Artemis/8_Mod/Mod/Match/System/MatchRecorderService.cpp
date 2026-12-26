@@ -140,8 +140,9 @@ namespace Mod::Match::System
         return rows.IsNew;
     }
 
-    auto MatchRecorderService::End(std::string_view reason, bool isAtEnd) -> void
+    auto MatchRecorderService::End(std::string_view reason, bool isAtEnd, milliseconds timeout) -> void
     {
+        const bool hasRoom{ this->QueuePendingEnd(timeout) };
         if (!m_IsRecording.load()) return;
 
         // Nothing was recorded, so there is no file to close.
@@ -161,9 +162,12 @@ namespace Mod::Match::System
             // A copy stays until it fits: without it the file would never get its name.
             item.IsFirst = m_IsFirstPending;
             m_IsFirstPending = false;
-            this->QueuePendingEnd();
-            m_PendingEnd = std::move(item);
-            this->QueuePendingEnd();
+            // An older end that still waits kept every row of this match out of the queue: this one has no file to close.
+            if (hasRoom)
+            {
+                m_PendingEnd = std::move(item);
+                this->QueuePendingEnd(timeout);
+            }
         }
 
         m_Memory = MatchMemory{};
@@ -182,17 +186,17 @@ namespace Mod::Match::System
 
     auto MatchRecorderService::EndMarkedFilm(steady_clock::time_point now) -> bool
     {
-        this->QueuePendingEnd();
+        this->QueuePendingEnd(milliseconds{ 0 });
         if (!m_IsFilmEnd.load() || !this->IsFilmStill(now)) return false;
 
         this->End("film_end", true);
         return true;
     }
 
-    auto MatchRecorderService::QueuePendingEnd() -> bool
+    auto MatchRecorderService::QueuePendingEnd(milliseconds timeout) -> bool
     {
         if (!m_PendingEnd) return true;
-        if (!m_Queue.Push(*m_PendingEnd, milliseconds{ 0 }).IsQueued) return false;
+        if (!m_Queue.Push(*m_PendingEnd, timeout).IsQueued) return false;
 
         m_PendingEnd.reset();
         return true;
@@ -200,7 +204,7 @@ namespace Mod::Match::System
 
     auto MatchRecorderService::Queue(MatchItem item) -> bool
     {
-        if (!this->QueuePendingEnd()) return false;
+        if (!this->QueuePendingEnd(milliseconds{ 0 })) return false;
 
         item.IsFirst = m_IsFirstPending;
         const bool hasMeta{ item.Meta.has_value() };

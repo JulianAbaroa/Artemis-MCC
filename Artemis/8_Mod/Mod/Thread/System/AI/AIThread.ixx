@@ -87,6 +87,8 @@ export namespace Mod::Thread::System
 
         // Longest wait for the next queued tick. The thread looks at the lifecycle again after it, so a teardown or a stop is noticed.
         static constexpr std::chrono::milliseconds k_PopTimeout{ 10 };
+        // The last end of a match waits this long for room in the queue: no tick runs anymore, and the writer waits for it.
+        static constexpr std::chrono::milliseconds k_LastEndTimeout{ 500 };
 
         // Stages of a sweep, in the order they run. Timed to find the one behind a slow sweep. The capture is not one of them: the game thread
         // does it (DA0305) and the telemetry times it apart.
