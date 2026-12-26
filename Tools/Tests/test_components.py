@@ -751,9 +751,10 @@ PURE_ROOTS = {"Blam.Map", "Blam.MapModel", "Blam.Layout", "Blam.Runtime", "Perce
 # Views.Raycast.System: the follow camera of the Viewer casts against its own scene with the pure functions of the rays, never the scene of the pipeline
 # (VW.14c A2, DA0418, public for it in the Views contract).
 # Control.Client.System: the Bench reads the AgentInput files of a scenario (ParseAgentInputLine, AreTickRangesOverlapping), pure functions over text.
+# Blam.Layout.MatchFile.System: the recap of the Viewer reads a match file with the only reader of the format (ReadMatch), a pure function over a stream (BOT2).
 DEVTOOLS_PURE_SYSTEMS = {"Bridge.Codec.Dump.System", "Bridge.Codec.Flat.System", "Blam.Layout.Snapshot.System", "Perception.Collidable.System",
                          "Blam.MapModel.Definitions.Reflect", "Views.View.System", "Views.Raycast.System", "Control.Client.System", "Views.Oracle.System", "Blam.MapModel.World.System",
-                         "Blam.Layout.Pose.System", "Blam.Runtime.Theater.System"}
+                         "Blam.Layout.Pose.System", "Blam.Layout.MatchFile.System", "Blam.Runtime.Theater.System"}
 
 
 def DevToolsSources():
