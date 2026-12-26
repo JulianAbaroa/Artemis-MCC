@@ -25,6 +25,7 @@ namespace
     using Blam::Runtime::Object::Type::Alive::ObjectTable;
     using Blam::Runtime::Object::Type::Biped::Biped;
     using Blam::Runtime::Object::Type::BoneMatrix::BoneMatrixTable;
+    using Blam::Runtime::Object::Type::Vehicle::Vehicle;
     using Blam::Runtime::Object::Type::Weapon::Weapon;
     using Blam::Runtime::Player::Type::Alive::AlivePlayer;
     using Blam::Runtime::Player::Type::Alive::PlayerTable;
@@ -48,12 +49,18 @@ namespace
         return std::vector<std::uint8_t>{ bytes.begin(), bytes.end() };
     }
 
+    // return: Whether a film records the object, that hangs from nothing, though no player has it.
+    auto IsLoose(const AliveObject& object) -> bool
+    {
+        return std::holds_alternative<Vehicle>(object.Specific);
+    }
+
     // Builds the objects of one frame in order, each handle once.
     class FrameBuilder
     {
     public:
-        FrameBuilder(const Snapshot& snapshot, const ObjectTable& objects, const BoneMatricesStore& bones, const AliveGame& game, PoseFrame& frame) :
-            m_Snapshot(snapshot), m_Objects(objects), m_Bones(bones), m_Frame(frame)
+        FrameBuilder(const Snapshot& snapshot, const ObjectTable& objects, const BoneMatricesStore& bones, const AliveGame& game, bool isFilm,
+            PoseFrame& frame) : m_Snapshot(snapshot), m_Objects(objects), m_Bones(bones), m_IsFilm(isFilm), m_Frame(frame)
         {
             for (const auto& element : game.MegaloObjects)
             {
@@ -80,9 +87,10 @@ namespace
             this->Add(*biped, PoseRole::Biped, player.Handle, team);
 
             const AliveObject* parent{ this->Find(biped->ParentHandle) };
-            if (parent != nullptr && !m_Emitted.contains(parent->Handle)) this->Add(*parent, PoseRole::Parent, player.Handle, team);
+            if (parent != nullptr && m_IsFilm) m_Roots.insert(this->RootOf(*parent).Handle);
+            else if (parent != nullptr && !m_Emitted.contains(parent->Handle)) this->Add(*parent, PoseRole::Parent, player.Handle, team);
 
-            this->AddChildren(biped->ChildHandle, player.Handle, team, 1, std::get_if<Biped>(&biped->Specific));
+            this->AddChildren(biped->ChildHandle, PoseRole::Child, player.Handle, team, 1, std::get_if<Biped>(&biped->Specific));
         }
 
         // Adds the flags by handle.
@@ -101,9 +109,46 @@ namespace
             }
         }
 
+        // Adds the trees of what the players hang from and of the loose objects, by the handle of their root. After every player and the flags, which are
+        // left out of the trees.
+        auto AddTrees() -> void
+        {
+            for (const auto& [handle, object] : m_Objects)
+            {
+                if (IsLoose(object) && this->Find(object.ParentHandle) == nullptr) m_Roots.insert(handle);
+            }
+
+            std::vector<std::uint32_t> handles{ m_Roots.begin(), m_Roots.end() };
+            std::ranges::sort(handles);
+
+            constexpr std::uint8_t k_NoTeam{ static_cast<std::uint8_t>(Team::Neutral) };
+            for (const std::uint32_t handle : handles)
+            {
+                const AliveObject* root{ this->Find(handle) };
+                if (root == nullptr || m_Emitted.contains(handle)) continue;
+
+                this->Add(*root, PoseRole::World, k_NoHandle, k_NoTeam);
+                this->AddChildren(root->ChildHandle, PoseRole::World, k_NoHandle, k_NoTeam, 1, nullptr);
+            }
+        }
+
     private:
+        // return: The object at the top of the chain of parents, the object itself when it hangs from nothing the table has.
+        auto RootOf(const AliveObject& object) const -> const AliveObject&
+        {
+            const AliveObject* root{ &object };
+            for (std::size_t depth{ 0 }; depth < k_PoseChainDepth; ++depth)
+            {
+                const AliveObject* parent{ this->Find(root->ParentHandle) };
+                if (parent == nullptr) break;
+
+                root = parent;
+            }
+            return *root;
+        }
+
         // Adds the chain of siblings that starts at the handle, each one followed by its own children.
-        auto AddChildren(std::uint32_t first, std::uint32_t owner, std::uint8_t team, std::size_t depth, const Biped* holder) -> void
+        auto AddChildren(std::uint32_t first, PoseRole role, std::uint32_t owner, std::uint8_t team, std::size_t depth, const Biped* holder) -> void
         {
             if (depth > k_PoseChainDepth) return;
 
@@ -117,8 +162,8 @@ namespace
                 {
                     // note: A biped the table has not decoded (no Biped in its row) leaves the part Unknown.
                     const PosePart part{ holder != nullptr ? Blam::Runtime::Pose::System::ChoosePart(handle, *holder) : PosePart::Unknown };
-                    this->Add(*child, PoseRole::Child, owner, team, part);
-                    this->AddChildren(child->ChildHandle, owner, team, depth + 1, holder);
+                    this->Add(*child, role, owner, team, part);
+                    this->AddChildren(child->ChildHandle, role, owner, team, depth + 1, holder);
                 }
 
                 handle = child->NextSiblingHandle;
@@ -154,8 +199,10 @@ namespace
         const Snapshot& m_Snapshot;
         const ObjectTable& m_Objects;
         const BoneMatricesStore& m_Bones;
+        bool m_IsFilm{};
         PoseFrame& m_Frame;
         std::unordered_set<std::uint32_t> m_WorldHandles{};
+        std::unordered_set<std::uint32_t> m_Roots{};
         std::unordered_set<std::uint32_t> m_Emitted{};
     };
 }
@@ -204,10 +251,10 @@ namespace Blam::Runtime::Pose::System
     }
 
     auto BuildPoseFrame(const Snapshot& snapshot, const ObjectTable& objects, const BoneMatricesStore& bones, const PlayerTable& players,
-        const AliveGame& game, std::uint32_t matchId, std::uint32_t mapId) -> PoseFrame
+        const AliveGame& game, std::uint32_t matchId, std::uint32_t mapId, bool isFilm) -> PoseFrame
     {
         PoseFrame frame{ .MatchId = matchId, .GameTick = game.EngineTick, .MapId = mapId };
-        FrameBuilder builder{ snapshot, objects, bones, game, frame };
+        FrameBuilder builder{ snapshot, objects, bones, game, isFilm, frame };
 
         std::vector<const AlivePlayer*> ordered{};
         ordered.reserve(players.size());
@@ -216,6 +263,7 @@ namespace Blam::Runtime::Pose::System
 
         for (const AlivePlayer* player : ordered) builder.AddPlayer(*player);
         builder.AddWorld();
+        if (isFilm) builder.AddTrees();
         return frame;
     }
 }

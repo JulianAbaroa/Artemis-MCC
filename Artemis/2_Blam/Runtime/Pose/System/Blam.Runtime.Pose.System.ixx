@@ -20,9 +20,14 @@ export namespace Blam::Runtime::Pose::System
     // note: A flag is a weapon the megalo script of the game keeps in its objects array (the same the objective details read), without the tag
     // classification of Perception. It is World whether it lies on the ground or a player carries it, so its role does not change when it is picked
     // up, and it is not repeated in the children of the carrier. A weapon the script tracks that is not a flag is World too.
+    // param isFilm: The tick is of a film. No object is a Parent then: after the flags come, as World, without owner and Neutral, the trees of what a biped
+    // hangs from (a gunner hangs from the turret and the turret from its vehicle: the tree starts at the vehicle) and of every vehicle, ridden or empty, by
+    // the handle of their root and each root followed by its chain of children. So a vehicle comes out once and keeps its role whoever gets in or out.
+    // Only a full Snapshot has them all.
     auto BuildPoseFrame(const Blam::Layout::Snapshot::Type::Snapshot& snapshot, const Blam::Runtime::Object::Type::Alive::ObjectTable& objects,
         const Blam::Runtime::Object::State::BoneMatricesStore& bones, const Blam::Runtime::Player::Type::Alive::PlayerTable& players,
-        const Blam::Runtime::Game::Type::Alive::AliveGame& game, std::uint32_t matchId, std::uint32_t mapId) -> Blam::Layout::Pose::Type::PoseFrame;
+        const Blam::Runtime::Game::Type::Alive::AliveGame& game, std::uint32_t matchId, std::uint32_t mapId, bool isFilm = false)
+        -> Blam::Layout::Pose::Type::PoseFrame;
 
     // Decides what a child of a biped is (GL1): the weapon in its hand, a weapon it carries and does not hold, its armor ability, or anything else.
     // param handle: Complete handle of the child.

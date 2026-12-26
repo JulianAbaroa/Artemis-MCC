@@ -32,6 +32,7 @@ namespace
     using Blam::Runtime::Object::Type::Alive::AliveObject;
     using Blam::Runtime::Object::Type::Alive::ObjectTable;
     using Blam::Runtime::Object::Type::Biped::Biped;
+    using Blam::Runtime::Object::Type::Vehicle::Vehicle;
     using Blam::Runtime::Object::Type::Weapon::Weapon;
     using Blam::Runtime::Pose::System::ChoosePart;
     using Blam::Runtime::Player::Type::Alive::AlivePlayer;
@@ -58,6 +59,10 @@ namespace
     constexpr std::uint32_t k_GroundFlag{ 0x2008'0018u };
     constexpr std::uint32_t k_LooseWeapon{ 0x2009'0019u };
     constexpr std::uint32_t k_Pistol{ 0x200A'001Au };
+    constexpr std::uint32_t k_Turret{ 0x200B'001Bu };
+    constexpr std::uint32_t k_EmptyVehicle{ 0x200C'001Cu };
+    constexpr std::uint32_t k_EmptyTurret{ 0x200D'001Du };
+    constexpr std::uint32_t k_Biped1{ 0x200E'001Eu };
 
     // Bytes of a datum with the two appearance blocks at 0x300 and 0x340: colors (size, bytes) and regions.
     auto MakeDatum(std::uint32_t handle, std::uint8_t seed) -> OwnedObject
@@ -107,9 +112,9 @@ namespace
             Players.emplace(handle, player);
         }
 
-        auto Build() const -> PoseFrame
+        auto Build(bool isFilm = false) const -> PoseFrame
         {
-            return Blam::Runtime::Pose::System::BuildPoseFrame(Raw, Objects, Bones, Players, Game, 77, 3006);
+            return Blam::Runtime::Pose::System::BuildPoseFrame(Raw, Objects, Bones, Players, Game, 77, 3006, isFilm);
         }
     };
 
@@ -146,6 +151,26 @@ namespace
 
         scene.Game.MegaloObjects.push_back(AliveMegaloObject{ .ObjectHandle = k_GroundFlag, .State = 0 });
         scene.Game.MegaloObjects.push_back(AliveMegaloObject{ .ObjectHandle = k_CarriedFlag, .State = 1 });
+        return scene;
+    }
+
+    // A vehicle with a driver (player 0), a passenger (player 1) and a gunner (player 2), who hangs from its turret, and an empty one with its turret.
+    auto MakeCrew() -> Scene
+    {
+        Scene scene{};
+        scene.AddObject(k_Vehicle, k_NoHandle, k_Biped0, k_NoHandle, 1);
+        scene.AddObject(k_Biped0, k_Vehicle, k_Weapon0, k_Turret, 2);
+        scene.AddObject(k_Weapon0, k_Biped0, k_NoHandle, k_NoHandle, 3, true);
+        scene.AddObject(k_Turret, k_Vehicle, k_Biped2, k_Biped1, 4);
+        scene.AddObject(k_Biped2, k_Turret, k_NoHandle, k_NoHandle, 5);
+        scene.AddObject(k_Biped1, k_Vehicle, k_NoHandle, k_NoHandle, 6);
+        scene.AddObject(k_EmptyVehicle, k_NoHandle, k_EmptyTurret, k_NoHandle, 7);
+        scene.AddObject(k_EmptyTurret, k_EmptyVehicle, k_NoHandle, k_NoHandle, 8);
+        for (const std::uint32_t handle : { k_Vehicle, k_Turret, k_EmptyVehicle, k_EmptyTurret }) scene.Objects.at(handle).Specific = Vehicle{};
+
+        scene.AddPlayer(k_P0, Team::Red, k_Biped0);
+        scene.AddPlayer(k_P1, Team::Red, k_Biped1);
+        scene.AddPlayer(k_P2, Team::Red, k_Biped2);
         return scene;
     }
 
@@ -305,6 +330,70 @@ TEST(PoseRuntimeTests, TwoPlayersInOneVehicleGiveItOnce)
     const std::vector<std::uint32_t> expected{ k_Biped0, k_Vehicle, k_Biped2 };
     EXPECT_EQ(HandlesOf(frame), expected);
     EXPECT_EQ(Find(frame, k_Vehicle)->OwnerPlayer, k_P0) << "the first player by index is the owner";
+}
+
+TEST(PoseRuntimeTests, AFilmHasEachVehicleOnceWithItsTurretWhoeverIsInIt)
+{
+    const PoseFrame frame{ MakeCrew().Build(true) };
+
+    const std::vector<std::uint32_t> expected{ k_Biped0, k_Weapon0, k_Biped1, k_Biped2, k_Vehicle, k_Turret, k_EmptyVehicle, k_EmptyTurret };
+    EXPECT_EQ(HandlesOf(frame), expected);
+    for (const std::uint32_t handle : { k_Vehicle, k_Turret, k_EmptyVehicle, k_EmptyTurret })
+    {
+        const PoseObject* object{ Find(frame, handle) };
+        ASSERT_NE(object, nullptr);
+        EXPECT_EQ(object->Role, PoseRole::World);
+        EXPECT_EQ(object->OwnerPlayer, k_NoHandle);
+        EXPECT_EQ(object->Team, static_cast<std::uint8_t>(Team::Neutral));
+        EXPECT_EQ(object->Part, PosePart::Unknown);
+    }
+    EXPECT_EQ(Find(frame, k_Turret)->ParentHandle, k_Vehicle);
+    EXPECT_EQ(Find(frame, k_Biped2)->ParentHandle, k_Turret);
+}
+
+TEST(PoseRuntimeTests, AFilmHasTheVehicleOfAGunnerAlone)
+{
+    Scene scene{ MakeCrew() };
+    scene.Players.erase(k_P0);
+    scene.Players.erase(k_P1);
+    // Whatever the vehicle is: the table may not have decoded it.
+    scene.Objects.at(k_Vehicle).Specific = {};
+
+    const PoseFrame frame{ scene.Build(true) };
+    EXPECT_NE(Find(frame, k_Vehicle), nullptr);
+    EXPECT_NE(Find(frame, k_Turret), nullptr);
+}
+
+TEST(PoseRuntimeTests, AMatchHasOnlyWhatEachBipedHangsFrom)
+{
+    const PoseFrame frame{ MakeCrew().Build() };
+
+    const std::vector<std::uint32_t> expected{ k_Biped0, k_Vehicle, k_Weapon0, k_Biped1, k_Biped2, k_Turret };
+    EXPECT_EQ(HandlesOf(frame), expected);
+    EXPECT_EQ(Find(frame, k_Vehicle)->Role, PoseRole::Parent);
+    EXPECT_EQ(Find(frame, k_Turret)->Role, PoseRole::Parent);
+}
+
+TEST(PoseRuntimeTests, AFlagCarriedInAVehicleKeepsItsTeamInAFilm)
+{
+    Scene scene{ MakeScene() };
+    scene.Objects.at(k_Vehicle).ChildHandle = k_GroundFlag;
+    scene.Objects.at(k_GroundFlag).ParentHandle = k_Vehicle;
+    scene.Objects.at(k_GroundFlag).Multiplayer.emplace().Team = Team::Blue;
+
+    const PoseFrame frame{ scene.Build(true) };
+    EXPECT_EQ(std::ranges::count(HandlesOf(frame), k_GroundFlag), 1);
+    EXPECT_EQ(Find(frame, k_GroundFlag)->Team, static_cast<std::uint8_t>(Team::Blue));
+}
+
+TEST(PoseRuntimeTests, AParentLoopEnds)
+{
+    Scene scene{ MakeCrew() };
+    scene.Objects.at(k_Vehicle).ParentHandle = k_Turret;
+
+    const std::vector<std::uint32_t> handles{ HandlesOf(scene.Build(true)) };
+    EXPECT_EQ(std::ranges::count(handles, k_Vehicle), 1);
+    EXPECT_EQ(std::ranges::count(handles, k_Turret), 1);
 }
 
 TEST(PoseRuntimeTests, AnObjectWithoutMatricesIsLeftOutButItsChildrenAreNot)

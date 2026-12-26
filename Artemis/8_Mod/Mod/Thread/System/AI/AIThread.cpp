@@ -292,10 +292,13 @@ namespace Mod::Thread::System
     {
         const auto& settings{ m_Service.m_SettingsStore };
         if (!m_Pose.IsConfigured() || !settings.IsPoseRecordingActive()) return;
-        if (m_Description && m_Description->IsFilm && !settings.IsPoseRecordingInFilmsEnabled()) return;
+        const bool isFilm{ m_Description && m_Description->IsFilm };
+        if (isFilm && !settings.IsPoseRecordingInFilmsEnabled()) return;
 
         const Snapshot& snapshot{ *tick.Snapshot };
         if (snapshot.IsLight && !snapshot.IsPoseSample) return;
+        // A light sample has not the objects without a player: in a film they would vanish for that sample.
+        if (snapshot.IsLight && isFilm) return;
 
         const auto objects{ snapshot.IsLight ? m_Tables.m_LightObjectStore.Acquire() : m_Tables.m_ObjectStore.Acquire() };
         const auto players{ snapshot.IsLight ? m_Tables.m_LightPlayerStore.Acquire() : m_Tables.m_PlayerStore.Acquire() };
@@ -305,7 +308,7 @@ namespace Mod::Thread::System
         const auto& bones{ snapshot.IsLight ? m_Tables.m_LightBoneMatricesStore : m_Tables.m_BoneMatricesStore };
         const std::uint32_t matchId{ m_Transport.m_BridgeService.GetMatchId() };
         PoseFrame frame{ Blam::Runtime::Pose::System::BuildPoseFrame(snapshot, *objects, bones, *players, *game, matchId,
-            static_cast<std::uint32_t>(m_Resolved.m_DefinitionsStore.GetMapId())) };
+            static_cast<std::uint32_t>(m_Resolved.m_DefinitionsStore.GetMapId()), isFilm) };
 
         // The identity of the map variant: chosen when the match changes and when a setup writes another map variant between rounds (DA0486), the hash from
         // the first full snapshot after that. The name is chosen again once the hash is known, so a match the training starts again with no configuration
