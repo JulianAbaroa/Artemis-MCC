@@ -20,18 +20,19 @@ export namespace Blam::Runtime::Pose::System
     // note: A flag is a weapon the megalo script of the game keeps in its objects array (the same the objective details read), without the tag
     // classification of Perception. It is World whether it lies on the ground or a player carries it, so its role does not change when it is picked
     // up, and it is not repeated in the children of the carrier. A weapon the script tracks that is not a flag is World too.
-    // param isFilm: The tick is of a film. No object is a Parent then: after the flags come, as World, without owner and Neutral, the trees of what a biped
+    // param isFilm: The tick is of a film. No object is a Parent then, and a flag is followed by what hangs from it, Neutral. After the flags come, as World, without owner and Neutral, the trees of what a biped
     // hangs from (a gunner hangs from the turret and the turret from its vehicle: the tree starts at the vehicle) and of every loose object (IsLoose), by the
-    // handle of their root and each root followed by its chain of children. So a vehicle comes out once and keeps its role whoever gets in or out.
+    // handle of their root (the highest loose object of the chain of parents) and each root followed by its chain of children. So a vehicle comes out once and keeps its role whoever gets in or out.
     // Only a full Snapshot has them all.
     auto BuildPoseFrame(const Blam::Layout::Snapshot::Type::Snapshot& snapshot, const Blam::Runtime::Object::Type::Alive::ObjectTable& objects,
         const Blam::Runtime::Object::State::BoneMatricesStore& bones, const Blam::Runtime::Player::Type::Alive::PlayerTable& players,
         const Blam::Runtime::Game::Type::Alive::AliveGame& game, std::uint32_t matchId, std::uint32_t mapId, bool isFilm = false)
         -> Blam::Layout::Pose::Type::PoseFrame;
 
-    // return: Whether the engine can move the object, that hangs from nothing: a vehicle, a weapon, an equipment, a biped (a body, when no player has it) or a
+    // return: Whether the engine moves the object by itself: a vehicle, a weapon, an equipment, a biped (a body, when no player has it) or a
     // crate whose physics in the map variant is not Fixed nor Phased. A film records it also while it is still, and the map of the film leaves it out.
-    // note: Projectiles are left out, they are too many and too short. The kinds that never move (scenery) belong to the map.
+    // note: Projectiles are not loose, they are too many and too short: one is in a film only when it is stuck to something recorded. The scenery and the
+    // machines (doors and lifts, which do move) belong to the map. The placement comes from the region Placements: without it every crate is loose.
     auto IsLoose(const Blam::Runtime::Object::Type::Alive::AliveObject& object) -> bool;
 
     // Decides what a child of a biped is (GL1): the weapon in its hand, a weapon it carries and does not hold, its armor ability, or anything else.

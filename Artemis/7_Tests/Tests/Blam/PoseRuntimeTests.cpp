@@ -363,12 +363,15 @@ TEST(PoseRuntimeTests, AFilmHasTheVehicleOfAGunnerAlone)
     Scene scene{ MakeCrew() };
     scene.Players.erase(k_P0);
     scene.Players.erase(k_P1);
-    // Whatever the vehicle is: the table may not have decoded it.
-    scene.Objects.at(k_Vehicle).Specific = {};
 
     const PoseFrame frame{ scene.Build(true) };
     EXPECT_NE(Find(frame, k_Vehicle), nullptr);
     EXPECT_NE(Find(frame, k_Turret), nullptr);
+
+    // With nothing loose above the player, what it hangs from is there anyway, as in a match.
+    scene.Objects.at(k_Vehicle).Specific = {};
+    scene.Objects.at(k_Turret).Specific = {};
+    EXPECT_NE(Find(scene.Build(true), k_Turret), nullptr);
 }
 
 TEST(PoseRuntimeTests, AMatchHasOnlyWhatEachBipedHangsFrom)
@@ -432,6 +435,55 @@ TEST(PoseRuntimeTests, WhatTheEngineCanMoveIsLoose)
         object.Placement = Placement{ .Physics = physics };
         EXPECT_EQ(IsLoose(object), isLoose) << static_cast<int>(physics);
     }
+}
+
+TEST(PoseRuntimeTests, WhatHangsFromAFlagIsInAFilmWithoutItsTeam)
+{
+    constexpr std::uint32_t k_Beacon{ 0x200F'001Fu };
+
+    Scene scene{ MakeScene() };
+    scene.AddObject(k_Beacon, k_GroundFlag, k_NoHandle, k_NoHandle, 21);
+    scene.Objects.at(k_GroundFlag).ChildHandle = k_Beacon;
+    scene.Objects.at(k_GroundFlag).Multiplayer.emplace().Team = Team::Blue;
+
+    const PoseFrame film{ scene.Build(true) };
+    ASSERT_NE(Find(film, k_Beacon), nullptr);
+    EXPECT_EQ(Find(film, k_Beacon)->Role, PoseRole::World);
+    EXPECT_EQ(Find(film, k_Beacon)->Team, static_cast<std::uint8_t>(Team::Neutral));
+    EXPECT_EQ(Find(scene.Build(), k_Beacon), nullptr);
+}
+
+TEST(PoseRuntimeTests, ATurretOnAFixedCrateIsInAFilmRiddenOrEmptyAndTheCrateIsNot)
+{
+    constexpr std::uint32_t k_Crate{ 0x200F'001Fu };
+
+    Scene scene{ MakeCrew() };
+    scene.AddObject(k_Crate, k_NoHandle, k_EmptyTurret, k_NoHandle, 9);
+    scene.Objects.at(k_Crate).Specific = Crate{};
+    scene.Objects.at(k_Crate).Placement = Placement{ .Physics = Physics::Fixed };
+    scene.Objects.at(k_EmptyVehicle).ChildHandle = k_NoHandle;
+    scene.Objects.at(k_EmptyTurret).ParentHandle = k_Crate;
+
+    const PoseFrame empty{ scene.Build(true) };
+    EXPECT_NE(Find(empty, k_EmptyTurret), nullptr);
+    EXPECT_EQ(Find(empty, k_Crate), nullptr);
+
+    scene.Objects.at(k_Biped0).ParentHandle = k_EmptyTurret;
+    scene.Objects.at(k_EmptyTurret).ChildHandle = k_Biped0;
+    const PoseFrame ridden{ scene.Build(true) };
+    EXPECT_NE(Find(ridden, k_EmptyTurret), nullptr);
+    EXPECT_EQ(Find(ridden, k_Crate), nullptr);
+}
+
+TEST(PoseRuntimeTests, ABodyInASeatIsInAFilmOnce)
+{
+    Scene scene{ MakeCrew() };
+    scene.Players.erase(k_P1);
+    scene.Objects.at(k_Biped1).Specific = Biped{};
+
+    const PoseFrame frame{ scene.Build(true) };
+    EXPECT_EQ(std::ranges::count(HandlesOf(frame), k_Biped1), 1);
+    EXPECT_EQ(Find(frame, k_Biped1)->Role, PoseRole::World);
 }
 
 TEST(PoseRuntimeTests, AParentLoopEnds)

@@ -43,6 +43,8 @@ namespace
 
     namespace ObjeOffset = Blam::Layout::Object::Type::Obje::Offset;
 
+    constexpr std::uint8_t k_NoTeam{ static_cast<std::uint8_t>(Team::Neutral) };
+
     // return: The bytes of a variable block of the datum, empty when the object has not got it or it is larger than a pose keeps.
     auto CopyBlock(const RawObject& raw, std::size_t descriptorOffset) -> std::vector<std::uint8_t>
     {
@@ -85,7 +87,7 @@ namespace
             this->Add(*biped, PoseRole::Biped, player.Handle, team);
 
             const AliveObject* parent{ this->Find(biped->ParentHandle) };
-            if (parent != nullptr && m_IsFilm) m_Roots.insert(this->RootOf(*parent).Handle);
+            if (parent != nullptr && m_IsFilm) m_Roots.insert(this->RootOf(*parent));
             else if (parent != nullptr && !m_Emitted.contains(parent->Handle)) this->Add(*parent, PoseRole::Parent, player.Handle, team);
 
             this->AddChildren(biped->ChildHandle, PoseRole::Child, player.Handle, team, 1, std::get_if<Biped>(&biped->Specific));
@@ -104,6 +106,7 @@ namespace
 
                 const Team team{ object->Multiplayer ? object->Multiplayer->Team : Team::Neutral };
                 this->Add(*object, PoseRole::World, k_NoHandle, static_cast<std::uint8_t>(team));
+                if (m_IsFilm) this->AddChildren(object->ChildHandle, PoseRole::World, k_NoHandle, k_NoTeam, 1, nullptr);
             }
         }
 
@@ -113,13 +116,12 @@ namespace
         {
             for (const auto& [handle, object] : m_Objects)
             {
-                if (Blam::Runtime::Pose::System::IsLoose(object) && this->Find(object.ParentHandle) == nullptr) m_Roots.insert(handle);
+                if (Blam::Runtime::Pose::System::IsLoose(object)) m_Roots.insert(this->RootOf(object));
             }
 
             std::vector<std::uint32_t> handles{ m_Roots.begin(), m_Roots.end() };
             std::ranges::sort(handles);
 
-            constexpr std::uint8_t k_NoTeam{ static_cast<std::uint8_t>(Team::Neutral) };
             for (const std::uint32_t handle : handles)
             {
                 const AliveObject* root{ this->Find(handle) };
@@ -131,18 +133,22 @@ namespace
         }
 
     private:
-        // return: The object at the top of the chain of parents, the object itself when it hangs from nothing the table has.
-        auto RootOf(const AliveObject& object) const -> const AliveObject&
+        // return: The handle of the highest loose object of the chain of parents, counting the object: what a turret is mounted on is not in its tree when it
+        // belongs to the map (a Fixed crate). The top of the chain when none is loose.
+        auto RootOf(const AliveObject& object) const -> std::uint32_t
         {
-            const AliveObject* root{ &object };
+            const AliveObject* top{ &object };
+            const AliveObject* loose{ nullptr };
             for (std::size_t depth{ 0 }; depth < k_PoseChainDepth; ++depth)
             {
-                const AliveObject* parent{ this->Find(root->ParentHandle) };
+                if (Blam::Runtime::Pose::System::IsLoose(*top)) loose = top;
+
+                const AliveObject* parent{ this->Find(top->ParentHandle) };
                 if (parent == nullptr) break;
 
-                root = parent;
+                top = parent;
             }
-            return *root;
+            return loose != nullptr ? loose->Handle : top->Handle;
         }
 
         // Adds the chain of siblings that starts at the handle, each one followed by its own children.

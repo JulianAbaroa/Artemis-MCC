@@ -6,6 +6,7 @@ import Blam.Layout.Pose.System;
 import Blam.Layout.Snapshot.Type;
 import Blam.Runtime.Object.Type;
 import Blam.Runtime.Pose.System;
+import Blam.Runtime.Theater.System;
 import Tests.Support.FilmPass;
 import Tests.Support.Pipeline;
 import std;
@@ -35,6 +36,11 @@ namespace
     constexpr std::uint32_t k_MapId{ 9 };
     // Every fifth record goes through the pipeline, 720 of the minute.
     constexpr std::size_t k_EveryRecords{ 5 };
+    // One second of a long recording.
+    constexpr std::size_t k_EveryRecordsLong{ 60 };
+    constexpr std::size_t k_MaxDepth{ 64 };
+    // The frames kept to compare with the file.
+    constexpr std::size_t k_MostWritten{ 1000 };
 
     class FilmPoseCheck
     {
@@ -73,28 +79,36 @@ namespace
                 }
             }
 
+            std::unordered_map<std::uint32_t, std::size_t> riders{};
             for (const PoseObject& object : film.Objects)
             {
                 if (object.Role != PoseRole::Biped || object.ParentHandle == k_NoHandle) continue;
 
-                // The whole chain it hangs from is there.
+                // Everything loose of the chain it hangs from is there. What is not loose belongs to the map (a turret on a Fixed crate).
                 ++m_Seated;
+                std::size_t depth{ 0 };
+                std::uint32_t root{ k_NoHandle };
                 std::uint32_t parent{ object.ParentHandle };
-                while (parent != k_NoHandle)
+                while (parent != k_NoHandle && depth < k_MaxDepth)
                 {
-                    const auto above{ found.find(parent) };
-                    if (above == found.end())
-                    {
-                        this->Fail(film.GameTick, parent, "is ridden and not there");
-                        break;
-                    }
-                    parent = above->second->ParentHandle;
+                    const auto above{ objects->find(parent) };
+                    if (above == objects->end()) break;
+
+                    if (found.contains(parent)) root = parent;
+                    else if (Blam::Runtime::Pose::System::IsLoose(above->second)) this->Fail(film.GameTick, parent, "is ridden and not there");
+                    parent = above->second.ParentHandle;
+                    ++depth;
                 }
+                if (root != k_NoHandle) ++riders[root];
+                else this->Fail(film.GameTick, object.Handle, "rides something that is not there");
+                if (depth > 1) ++m_Gunners;
             }
+            for (const auto& [root, count] : riders) m_MostRiders = (std::max)(m_MostRiders, count);
+            m_Shared += static_cast<std::size_t>(std::ranges::count_if(riders, [](const auto& ridden) { return ridden.second > 1; }));
 
             for (const auto& [handle, object] : *objects)
             {
-                if (object.ParentHandle != k_NoHandle || !Blam::Runtime::Pose::System::IsLoose(object)) continue;
+                if (!Blam::Runtime::Pose::System::IsLoose(object)) continue;
 
                 const auto* bones{ chain.m_Tables.m_BoneMatricesStore.Get(handle) };
                 if (bones == nullptr || bones->Matrices.empty())
@@ -107,6 +121,8 @@ namespace
                 if (std::holds_alternative<Vehicle>(object.Specific)) ++m_Vehicles;
                 if (!found.contains(handle)) this->Fail(film.GameTick, handle, "can move and is not there");
             }
+
+            if (m_Written.size() == k_MostWritten) return;
 
             m_Written.push_back(Codec::Quantize(film));
             Codec::WriteFrame(m_File, m_Writer, m_Written.back());
@@ -125,6 +141,8 @@ namespace
             std::size_t next{ 0 };
             for (std::size_t block{ 0 }; block < reader.Blocks.size(); ++block)
             {
+                m_RawBytes += reader.Blocks[block].RawBytes;
+                m_DecodedBytes += Blam::Runtime::Theater::System::BlockBytes(Codec::ReadPoses(stream, reader, block));
                 for (const QuantizedPoseFrame& frame : Codec::ReadBlock(stream, reader, block).Frames)
                 {
                     if (next < m_Written.size() && frame == m_Written[next]) ++same;
@@ -135,8 +153,16 @@ namespace
         }
 
         const Snapshot* m_Snapshot{};
+        // Of the file read back: its raw bytes and what its blocks take in memory, for the estimate of the theater.
+        std::uint64_t m_RawBytes{};
+        std::uint64_t m_DecodedBytes{};
         std::size_t m_Frames{};
         std::size_t m_Seated{};
+        // Riders that hang from something that hangs from the vehicle.
+        std::size_t m_Gunners{};
+        // Vehicles with more than one player, by frame, and the most players one had.
+        std::size_t m_Shared{};
+        std::size_t m_MostRiders{};
         std::size_t m_Loose{};
         std::size_t m_Vehicles{};
         std::size_t m_WithoutBones{};
@@ -153,13 +179,22 @@ namespace
         PoseWriterState m_Writer{};
         std::vector<QuantizedPoseFrame> m_Written{};
     };
+
+    // return: What the pass says of the film. The check has what it saw.
+    auto CheckFilm(std::string_view film, std::size_t everyRecords, FilmPoseCheck& check) -> FilmOutcome
+    {
+        const FilmOutcome outcome{ RunFilmPass(film, false, [&](const Chain& chain, std::size_t) { check.After(chain); },
+            [&](const Chain&, const Snapshot& snapshot, std::size_t) { check.m_Snapshot = &snapshot; return std::function<void()>{}; }, everyRecords) };
+        std::cout << std::format("[  GPOSE   ] {}: {} frames, {} loose, {} vehicles, {} without bones, {} seated, {} gunners, {} vehicles shared, {} players at most in one\n",
+            film, check.m_Frames, check.m_Loose, check.m_Vehicles, check.m_WithoutBones, check.m_Seated, check.m_Gunners, check.m_Shared, check.m_MostRiders);
+        return outcome;
+    }
 }
 
 TEST(PoseFilmTests, AFilmHasOnceEverythingThatCanMoveInCgb)
 {
     FilmPoseCheck check{};
-    const FilmOutcome outcome{ RunFilmPass("cgb_displace_1min", false, [&](const Chain& chain, std::size_t) { check.After(chain); },
-        [&](const Chain&, const Snapshot& snapshot, std::size_t) { check.m_Snapshot = &snapshot; return std::function<void()>{}; }, k_EveryRecords) };
+    const FilmOutcome outcome{ CheckFilm("cgb_displace_1min", k_EveryRecords, check) };
     if (!outcome.Skip.empty()) GTEST_SKIP() << outcome.Skip;
     ASSERT_TRUE(outcome.Error.empty()) << outcome.Error;
 
@@ -169,5 +204,18 @@ TEST(PoseFilmTests, AFilmHasOnceEverythingThatCanMoveInCgb)
     EXPECT_GT(check.m_Vehicles, 10 * check.m_Frames);
     EXPECT_GT(check.m_Loose, 50 * check.m_Frames);
     EXPECT_EQ(check.ReadBack(), check.m_Frames);
-    std::cout << std::format("[  GPOSE   ] {} frames, {} seated, {} loose, {} vehicles, {} without bones\n", check.m_Frames, check.m_Seated, check.m_Loose, check.m_Vehicles, check.m_WithoutBones);
+    std::cout << std::format("[  GPOSE   ] {} raw bytes, {} decoded, {:.2f} each\n", check.m_RawBytes, check.m_DecodedBytes,
+        static_cast<double>(check.m_DecodedBytes) / static_cast<double>((std::max)(check.m_RawBytes, std::uint64_t{ 1 })));
+}
+
+// The same of any recording: the folder "long" of the recordings, which is not one of the golden ones.
+TEST(DISABLED_PoseFilmTests, AFilmHasOnceEverythingThatCanMoveInALongRecording)
+{
+    FilmPoseCheck check{};
+    const FilmOutcome outcome{ CheckFilm("long", k_EveryRecordsLong, check) };
+    if (!outcome.Skip.empty()) GTEST_SKIP() << outcome.Skip;
+    ASSERT_TRUE(outcome.Error.empty()) << outcome.Error;
+
+    EXPECT_EQ(check.m_Failures, 0u) << check.m_FirstFailure;
+    EXPECT_GT(check.m_Frames, 0u);
 }

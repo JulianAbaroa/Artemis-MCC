@@ -304,6 +304,8 @@ namespace Mod::Thread::System
         if (snapshot.IsLight && !snapshot.IsPoseSample) return;
         // A light sample has not the objects without a player: in a film they would vanish for that sample.
         if (snapshot.IsLight && isFilm) return;
+        // Without the placements the fixed crates of the map would be taken for loose ones.
+        if (isFilm && !snapshot.IsCaptured(RegionId::Placements)) return;
 
         const auto objects{ snapshot.IsLight ? m_Tables.m_LightObjectStore.Acquire() : m_Tables.m_ObjectStore.Acquire() };
         const auto players{ snapshot.IsLight ? m_Tables.m_LightPlayerStore.Acquire() : m_Tables.m_PlayerStore.Acquire() };
