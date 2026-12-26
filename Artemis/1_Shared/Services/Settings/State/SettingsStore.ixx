@@ -111,6 +111,24 @@ export namespace Services::Settings::State
         // Turns the recording off for the match in progress without touching the option. The bench sets it when a match begins and clears it when it ends.
         auto SetPoseRecordingBenchOff(bool value) -> void;
 
+        // Whether the poses of a film played in the theater are recorded too. On by default, and only read in a film: the matches follow the option above.
+        auto IsPoseRecordingInFilmsEnabled() const -> bool;
+        auto SetPoseRecordingInFilmsEnabled(bool value) -> void;
+
+        // Whether the data of a film played in the theater is recorded to a .gmatch (BOT1). On by default.
+        auto IsMatchRecordingEnabled() const -> bool;
+        auto SetMatchRecordingEnabled(bool value) -> void;
+
+        // Whether the matches that are not films are recorded too, with IsMatchRecordingEnabled. Off by default.
+        auto IsMatchRecordingEverywhereEnabled() const -> bool;
+        auto SetMatchRecordingEverywhereEnabled(bool value) -> void;
+
+        // Whether the match recorder runs now: what the bench said for the match in progress (key "match_data"), else the options. Any thread.
+        auto IsMatchRecordingActive(bool isFilm) const -> bool;
+
+        // Says whether the match in progress is recorded without touching the options, or gives it back to them with nothing.
+        auto SetMatchRecordingBench(std::optional<bool> value) -> void;
+
         // Gigabytes of .gpose files kept in the poses folder: the oldest are deleted when a new file opens. 0 = no limit (DA0426). A value under the size of one file (2 GB) counts as one file.
         auto GetPoseKeepGB() const -> std::uint32_t;
         auto SetPoseKeepGB(std::uint32_t value) -> void;
@@ -149,6 +167,10 @@ export namespace Services::Settings::State
         std::atomic<bool> m_IsLogsAutoScrollEnabled{ true };
         std::atomic<bool> m_IsPoseRecordingEnabled{ true };
         std::atomic<bool> m_IsPoseRecordingBenchOff{ false };
+        std::atomic<bool> m_IsPoseRecordingInFilmsEnabled{ true };
+        std::atomic<bool> m_IsMatchRecordingEnabled{ true };
+        std::atomic<bool> m_IsMatchRecordingEverywhereEnabled{ false };
+        std::atomic<std::optional<bool>> m_MatchRecordingBench{};
         std::atomic<std::uint32_t> m_PoseKeepGB{ 0 };
         std::atomic<std::uint32_t> m_EveryTickDemand{ 0 };
 

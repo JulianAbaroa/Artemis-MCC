@@ -736,7 +736,7 @@ def test_the_dll_and_the_tests_reference_the_five_engine_projects():
 
 def test_the_dll_does_not_list_the_sources_of_the_engine_projects():
     listed = {include.replace("\\", "/") for include in COMPILE.findall(Read("Artemis/8_Mod/Mod/Artemis.Mod.vcxproj"))}
-    assert not [p for p in listed if "/" in p and p.split("/")[0] not in ("Port", "Pose", "Thread", "Proxy")]
+    assert not [p for p in listed if "/" in p and p.split("/")[0] not in ("Match", "Port", "Pose", "Thread", "Proxy")]
 
 
 # ---- M7.1: tick observers, the scene apart from the pipeline, the Gui without Domain, EngineAccess (DA0222-DA0227)
@@ -839,9 +839,9 @@ def test_only_the_wiring_and_the_devtools_import_the_development_tools():
 def test_the_dll_keeps_only_the_wiring_the_runtime_and_the_platform_port():
     allowed_files = {"Mod.Layer.ixx", "Mod.Layer.cpp", "DllMain.cpp", "Artemis.Mod.vcxproj", "Artemis.Mod.vcxproj.filters", "CONTRACT.md"}
     tracked = {path[len("Artemis/8_Mod/Mod/"):].split("/")[0] for path in Tracked("Artemis/8_Mod/Mod")}
-    assert tracked == allowed_files | {"Thread", "Port", "Pose", "Proxy"}, tracked
+    assert tracked == allowed_files | {"Thread", "Match", "Port", "Pose", "Proxy"}, tracked
     on_disk = sorted(n for n in os.listdir(os.path.join(REPO, "Artemis/8_Mod/Mod")) if not n.endswith(".user"))
-    assert on_disk == sorted(allowed_files | {"Thread", "Port", "Pose", "Proxy"}), on_disk
+    assert on_disk == sorted(allowed_files | {"Thread", "Match", "Port", "Pose", "Proxy"}), on_disk
 
 
 def test_the_dll_references_the_devtools_project_and_the_tests_do_not():
@@ -1040,11 +1040,12 @@ def test_mod_wires_the_engine_before_the_tools():
     assert members == [
         "m_Module", "m_IsMinHookReady", "m_Service", "m_Base", "m_Capture", "m_Control", "m_Match", "m_Render", "m_BridgeEngineAdapter",
         "m_Transport", "m_BridgeActionSource", "m_TickQueue", "m_TickProducer", "m_TickGate", "m_IsEngineWired", "m_Preferences", "m_EngineAccess", "m_Map",
-        "m_Resolved", "m_Tables", "m_Environment", "m_Egocentric", "m_Export", "m_Gui", "m_Viewer", "m_UI", "m_Main", "m_PoseQueue", "m_PoseRecorder", "m_AI", "m_Bench",
-        "m_Bridge", "m_Dump", "m_Pose", "m_AIThread", "m_BenchThread", "m_BridgeThread", "m_DumpThread", "m_PoseThread"], members
+        "m_Resolved", "m_Tables", "m_Environment", "m_Egocentric", "m_Export", "m_Gui", "m_Viewer", "m_UI", "m_Main", "m_PoseQueue", "m_PoseRecorder",
+        "m_MatchQueue", "m_MatchRecorder", "m_AI", "m_Bench", "m_Bridge", "m_Dump", "m_Pose", "m_MatchWriter",
+        "m_AIThread", "m_BenchThread", "m_BridgeThread", "m_DumpThread", "m_PoseThread", "m_MatchThread"], members
     assert members.index("m_IsEngineWired") > members.index("m_BridgeActionSource")
     assert members.index("m_IsEngineWired") < members.index("m_Gui")
-    assert members[-5:] == ["m_AIThread", "m_BenchThread", "m_BridgeThread", "m_DumpThread", "m_PoseThread"]
+    assert members[-6:] == ["m_AIThread", "m_BenchThread", "m_BridgeThread", "m_DumpThread", "m_PoseThread", "m_MatchThread"]
 
 
 STATEFUL_PROJECTS = ("Services", "Blam.Map", "Blam.MapModel", "Blam.Runtime", "Perception", "Views", "Bridge.Codec", "Bridge.Transport",

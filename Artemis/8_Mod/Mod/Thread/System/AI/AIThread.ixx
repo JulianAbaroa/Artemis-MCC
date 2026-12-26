@@ -8,6 +8,7 @@ import Bridge.Transport.Layer;
 import Blam.Map.Layer;
 import Blam.MapModel.Layer;
 import Blam.Layout.Snapshot.Type;
+import Blam.Runtime.Game.Type;
 import Blam.Runtime.Layer;
 import Perception.Layer;
 import Views.Layer;
@@ -15,6 +16,7 @@ import Views.View.Type;
 import Bridge.Codec.Layer;
 import Bridge.Codec.Pipeline.Type;
 import Bridge.Codec.Pipeline.System;
+import Mod.Match.System;
 import Mod.Pose.System;
 import std;
 
@@ -40,6 +42,8 @@ export namespace Mod::Thread::System
         using ObservedTick = Bridge::Codec::Pipeline::Type::ObservedTick;
         using TickQueue = Bridge::Codec::Pipeline::Type::TickQueue;
 
+        using MatchDescription = Blam::Runtime::Game::Type::Alive::MatchDescription;
+        using MatchRecorderService = Mod::Match::System::MatchRecorderService;
         using PoseRecorderService = Mod::Pose::System::PoseRecorderService;
 
     public:
@@ -47,11 +51,12 @@ export namespace Mod::Thread::System
             Bridge::Transport::Layer& transport, Blam::Map::Layer& map,
             Blam::MapModel::Layer& resolved, Blam::Runtime::Layer& tables,
             Perception::Layer& environment, Views::Layer& egocentric,
-            Bridge::Codec::Layer& exportLayer, TickQueue& tickQueue, PoseRecorderService& poseRecorder) :
+            Bridge::Codec::Layer& exportLayer, TickQueue& tickQueue, PoseRecorderService& poseRecorder,
+            MatchRecorderService& matchRecorder) :
             m_Service(service), m_Base(base), m_Capture(capture), m_Match(match), m_Transport(transport), m_Map(map),
             m_Resolved(resolved), m_Tables(tables),
             m_Environment(environment), m_Egocentric(egocentric),
-            m_Export(exportLayer), m_TickQueue(tickQueue), m_Pose(poseRecorder) {}
+            m_Export(exportLayer), m_TickQueue(tickQueue), m_Pose(poseRecorder), m_MatchRecorder(matchRecorder) {}
         ~AIThread() = default;
 
         // Runs the thread loop until the lifecycle stops.
@@ -75,6 +80,7 @@ export namespace Mod::Thread::System
         Bridge::Codec::Layer& m_Export;
         TickQueue& m_TickQueue;
         PoseRecorderService& m_Pose;
+        MatchRecorderService& m_MatchRecorder;
         std::vector<std::function<void(const ObservedTick&)>> m_Observers{};
 
         // Longest wait for the next queued tick. The thread looks at the lifecycle again after it, so a teardown or a stop is noticed.
@@ -102,6 +108,11 @@ export namespace Mod::Thread::System
         std::uint64_t m_Last{ 0 };
         // Teardown epoch of the tick being processed.
         std::uint64_t m_TickEpoch{ 0 };
+
+        // What the match is, from its first full tick.
+        std::optional<MatchDescription> m_Description{};
+        // The film being recorded reached its end: nothing else is recorded until the next load.
+        bool m_IsFilmRecorded{ false };
 
         // The map variant the pose frames of the match say (DA0426): its name, chosen when the match changes and again once the hash is known, and the hash of
         // its block, taken from the first full tick of the match that has the game globals (0 until then).
@@ -151,6 +162,10 @@ export namespace Mod::Thread::System
         // or the tick is not a sample: a light one the capture did not extend, or a full one with an odd game tick (DA0431).
         // note: The frame comes from the light stores on a light sample and from the stores of the full tick on a full one. Never waits for the writer.
         auto RecordPose(const CapturedTick& tick) -> void;
+
+        // Hands the Tick just assembled to the match recorder (BOT1), and starts or ends the recording when the options say so.
+        // note: Only full ticks have a Tick. Never waits for the writer.
+        auto RecordMatch(const CapturedTick& tick) -> void;
 
         // Takes a queued tick through the pipeline, hands it to the bridge on a decision and to the observers, and records the telemetry.
         auto ProcessTick(const CapturedTick& tick) -> void;

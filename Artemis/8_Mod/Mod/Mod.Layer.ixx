@@ -25,6 +25,8 @@ import DevTools.Gui.Layer;
 import DevTools.Viewer.Layer;
 import DevTools.Workbench.Layer;
 import Mod.Port.System;
+import Mod.Match.Type;
+import Mod.Match.System;
 import Mod.Pose.Type;
 import Mod.Pose.State;
 import Mod.Pose.System;
@@ -34,6 +36,7 @@ import std;
 namespace
 {
     using Engine::Capture::Type::k_TickQueueDepth;
+    using Mod::Match::Type::k_DefaultQueueItems;
     using Mod::Pose::Type::k_DefaultQueueBytes;
 }
 
@@ -62,6 +65,9 @@ export namespace Mod
         using BenchThread = Mod::Thread::System::BenchThread;
         using BridgeThread = Mod::Thread::System::BridgeThread;
         using DumpThread = Mod::Thread::System::DumpThread;
+        using MatchThread = Mod::Thread::System::MatchThread;
+        using MatchQueue = Mod::Match::Type::MatchQueue;
+        using MatchRecorderService = Mod::Match::System::MatchRecorderService;
         using PoseThread = Mod::Thread::System::PoseThread;
         using PoseQueueStore = Mod::Pose::State::PoseQueueStore;
         using PoseRecorderService = Mod::Pose::System::PoseRecorderService;
@@ -178,11 +184,15 @@ export namespace Mod
         MainThread m_Main{ m_Service, m_Base, m_Control, m_Match, m_Render };
         PoseQueueStore m_PoseQueue{ k_DefaultQueueBytes };
         PoseRecorderService m_PoseRecorder{ m_Service.m_Log, m_Service.m_TelemetryStore, m_PoseQueue };
-        AIThread m_AI{ m_Service, m_Base, m_Capture, m_Match, m_Transport, m_Map, m_Resolved, m_Tables, m_Environment, m_Egocentric, m_Export, m_TickQueue, m_PoseRecorder };
+        MatchQueue m_MatchQueue{ k_DefaultQueueItems };
+        MatchRecorderService m_MatchRecorder{ m_Service.m_Log, m_MatchQueue };
+        AIThread m_AI{ m_Service, m_Base, m_Capture, m_Match, m_Transport, m_Map, m_Resolved, m_Tables, m_Environment, m_Egocentric, m_Export, m_TickQueue, m_PoseRecorder,
+            m_MatchRecorder };
         BenchThread m_Bench{ m_Service, m_Base, m_UI.m_BenchUIService };
         BridgeThread m_Bridge{ m_Service, m_Base, m_Transport, m_Export };
         DumpThread m_Dump{ m_Service, m_Base, m_UI.m_TickDumpUIService };
         PoseThread m_Pose{ m_Service, m_Base, m_PoseRecorder };
+        MatchThread m_MatchWriter{ m_Service, m_Base, m_Match, m_MatchRecorder };
 
         // Last members: they are joined first when the Layer is destroyed.
         std::jthread m_AIThread{};
@@ -190,6 +200,7 @@ export namespace Mod
         std::jthread m_BridgeThread{};
         std::jthread m_DumpThread{};
         std::jthread m_PoseThread{};
+        std::jthread m_MatchThread{};
 
         static constexpr milliseconds k_RenderShutdownTimeout{ 500 };
 

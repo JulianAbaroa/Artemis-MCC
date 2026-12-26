@@ -1,6 +1,18 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="Match">
+      <UniqueIdentifier>{db29a094-57dd-53e9-a7bd-504162b82732}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Match\System">
+      <UniqueIdentifier>{fda6dbb3-4082-5ee4-88fe-508160b09191}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Match\Type">
+      <UniqueIdentifier>{0004d066-266a-5106-983d-5815dc6365be}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Thread\System\Match">
+      <UniqueIdentifier>{f22bf73b-8c21-5f93-86ae-50a0899446b4}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Pose">
       <UniqueIdentifier>{570e791c-d44a-5fe7-a9a5-59cbe8083637}</UniqueIdentifier>
     </Filter>
@@ -86,6 +98,21 @@
     </ClCompile>
     <ClCompile Include="Thread\System\Main\MainThread.ixx">
       <Filter>Thread\System\Main</Filter>
+    </ClCompile>
+    <ClCompile Include="Match\System\MatchRecorderService.cpp">
+      <Filter>Match\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Match\System\Mod.Match.System.ixx">
+      <Filter>Match\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Match\Type\Mod.Match.Type.ixx">
+      <Filter>Match\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Thread\System\Match\MatchThread.cpp">
+      <Filter>Thread\System\Match</Filter>
+    </ClCompile>
+    <ClCompile Include="Thread\System\Match\MatchThread.ixx">
+      <Filter>Thread\System\Match</Filter>
     </ClCompile>
     <ClCompile Include="Pose\State\Mod.Pose.State.ixx">
       <Filter>Pose\State</Filter>

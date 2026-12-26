@@ -318,6 +318,18 @@
     <ClCompile Include="Engine\TickProducerTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\8_Mod\Mod\Match\Type\Mod.Match.Type.ixx">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\8_Mod\Mod\Match\System\Mod.Match.System.ixx">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\8_Mod\Mod\Match\System\MatchRecorderService.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="Engine\MatchRecorderTests.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\8_Mod\Mod\Pose\Type\Mod.Pose.Type.ixx">
       <Filter>Engine</Filter>
     </ClCompile>
