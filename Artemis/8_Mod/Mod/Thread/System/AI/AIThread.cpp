@@ -134,7 +134,8 @@ namespace Mod::Thread::System
         }
 
         this->SetConsuming(false);
-        this->EndMatchRecording("shutdown");
+        m_MatchRecorder.End("shutdown", false, k_LastEndTimeout);
+        m_FilmDemand.Reset();
 
         logs.Message("[AIThread] INFO: Stopped.");
     }
@@ -197,7 +198,8 @@ namespace Mod::Thread::System
             // A light tick is no decision: nothing waits for it. It stays before EndTick because the Cleanup of the game thread empties the light tables
             // once the tick ends.
             this->RecordPose(tick);
-            m_UnrecordedTicks += tick.DroppedBefore;
+            // The light ticks captured before the demand of the film reached the game thread are lost ticks, not jumps of the film.
+            m_UnrecordedTicks += tick.DroppedBefore + (m_FilmDemand.IsHeld() ? 1 : 0);
 
             const auto lightEnd{ steady_clock::now() };
             lifecycle.EndTick();

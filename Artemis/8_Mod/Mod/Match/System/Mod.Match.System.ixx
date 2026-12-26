@@ -55,9 +55,10 @@ export namespace Mod::Match::System
         // return: Whether the match moved on: false when the tick repeats or goes back, and when nothing is being recorded.
         auto Record(const Tick& tick, std::uint64_t droppedBefore) -> bool;
 
-        // Closes the recording: the writer writes END and gives the file its name. Does nothing when nothing is being recorded. AI thread.
+        // Closes the recording: the writer writes END and gives the file its name. With nothing being recorded it only tries again an end that waits. AI thread.
         // param isAtEnd: The match reached its end. A match that had its GameOver did too, whatever the reason says.
-        auto End(std::string_view reason, bool isAtEnd) -> void;
+        // param timeout: How long an end may wait for room in the queue. Without room it stays pending and goes in later.
+        auto End(std::string_view reason, bool isAtEnd, std::chrono::milliseconds timeout = std::chrono::milliseconds{ 0 }) -> void;
 
         // return: Whether a film is being recorded and stood still for k_FilmSettleTime, so it is time to look at whether it is at its end. Any thread.
         auto IsFilmStill(steady_clock::time_point now) const -> bool;
@@ -115,7 +116,7 @@ export namespace Mod::Match::System
         // return: Whether the writer will get it.
         auto Queue(MatchItem item) -> bool;
         // return: Whether there is no end left to queue.
-        auto QueuePendingEnd() -> bool;
+        auto QueuePendingEnd(std::chrono::milliseconds timeout) -> bool;
         auto Write(const MatchItem& item) -> void;
         auto OpenNewFile() -> void;
         auto CloseFile(const Blam::Layout::MatchFile::Type::MatchEnd& end) -> void;

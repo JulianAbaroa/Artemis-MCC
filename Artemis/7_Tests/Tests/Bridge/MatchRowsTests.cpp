@@ -286,6 +286,13 @@ namespace
 
             std::array<RawSlot, 4>& slots{ known.try_emplace(player.BipedHandle, std::array<RawSlot, 4>{ RawSlot{ k_NoTick, 0.0f, 0.0f, 0, 0 },
                 RawSlot{ k_NoTick, 0.0f, 0.0f, 0, 0 }, RawSlot{ k_NoTick, 0.0f, 0.0f, 0, 0 }, RawSlot{ k_NoTick, 0.0f, 0.0f, 0, 0 } }).first->second };
+            const auto attackerOf{ [&memory](const RawSlot& slot)
+            {
+                const auto attacker{ memory.Slots.find(std::get<4>(slot)) };
+                return attacker == memory.Slots.end() ? k_NoSlot : attacker->second;
+            } };
+            const std::array<RawSlot, 4> before{ slots };
+            std::vector<MatchDamageRow> changed{};
             for (std::size_t index{ 0 }; index < slots.size(); ++index)
             {
                 const std::size_t offset{ index * k_Stride };
@@ -294,13 +301,23 @@ namespace
                     biped->Read<std::uint32_t>(UnitOffset::k_Damage0PlayerHandle + offset) };
                 if (std::get<0>(slot) != k_NoTick && slot != slots[index])
                 {
-                    const auto attacker{ memory.Slots.find(std::get<4>(slot)) };
-                    rows.push_back(MatchDamageRow{ .Tick = tick.Match->GameTick, .Biped = player.BipedHandle,
-                        .AttackerSlot = attacker == memory.Slots.end() ? k_NoSlot : attacker->second, .HealthFraction = std::get<1>(slot),
+                    changed.push_back(MatchDamageRow{ .Tick = tick.Match->GameTick, .Biped = player.BipedHandle,
+                        .AttackerSlot = attackerOf(slot), .HealthFraction = std::get<1>(slot),
                         .ShieldFraction = std::get<2>(slot), .MaxHealth = biped->Read<float>(0x10C), .MaxShield = biped->Read<float>(0x110) });
                 }
                 slots[index] = slot;
             }
+
+            // Who had damage and has none left, by attacker.
+            for (std::size_t attacker{ 0 }; attacker <= k_NoSlot; ++attacker)
+            {
+                const auto hasDamage{ [&](const RawSlot& slot) { return std::get<0>(slot) != k_NoTick && attackerOf(slot) == attacker; } };
+                if (!std::ranges::any_of(before, hasDamage) || std::ranges::any_of(slots, hasDamage)) continue;
+
+                rows.push_back(MatchDamageRow{ .Tick = tick.Match->GameTick, .Biped = player.BipedHandle, .AttackerSlot = static_cast<std::uint8_t>(attacker),
+                    .MaxHealth = biped->Read<float>(0x10C), .MaxShield = biped->Read<float>(0x110) });
+            }
+            rows.insert(rows.end(), changed.begin(), changed.end());
         }
         return rows;
     }
@@ -451,8 +468,10 @@ TEST_F(MatchReplayTests, AFilmIsRecordedAsItsTicksSay)
         if (!film.Outcome.Skip.empty()) { skipped += film.Outcome.Skip + " "; continue; }
 
         ++replayed;
-        std::cout << std::format("[  GMATCH  ] {}: players {}, ticks {}, samples {}, events {}, damage {}, seated {}, flags away {}, stand distance {:.3f}, dropped {}, jumped {}, "
-            "{:.0f} KB, {:.2f} us per tick, worst {:.3f} ms\n", name, film.Meta.Players.size(), film.Ticks, film.Samples.size(), film.Events.size(), film.Damage.size(), film.Seated, film.FlagsAway,
+        const auto isEmptied{ [](const MatchDamageRow& row) { return row.HealthFraction == 0.0f && row.ShieldFraction == 0.0f; } };
+        const auto emptied{ std::ranges::count_if(film.Damage, isEmptied) };
+        std::cout << std::format("[  GMATCH  ] {}: players {}, ticks {}, samples {}, events {}, damage {} ({} emptied), seated {}, flags away {}, stand distance {:.3f}, dropped {}, jumped {}, "
+            "{:.0f} KB, {:.2f} us per tick, worst {:.3f} ms\n", name, film.Meta.Players.size(), film.Ticks, film.Samples.size(), film.Events.size(), film.Damage.size(), emptied, film.Seated, film.FlagsAway,
             film.StandDistance, film.End.DroppedTicks, film.End.JumpedTicks, film.Bytes.size() / 1024.0,
             film.Milliseconds * 1000.0 / static_cast<double>((std::max)(film.Ticks, std::size_t{ 1 })), film.WorstMilliseconds) << std::flush;
 
@@ -469,7 +488,11 @@ TEST_F(MatchReplayTests, AFilmIsRecordedAsItsTicksSay)
         EXPECT_GT(film.Events.size(), 0u);
         EXPECT_EQ(film.End.JumpedTicks, 0u);
         if (wantedFilm.HasFlags) EXPECT_GT(film.FlagsAway, 0u);
-        if (wantedFilm.HasDamage) EXPECT_GT(film.Damage.size(), 0u);
+        if (wantedFilm.HasDamage)
+        {
+            EXPECT_GT(film.Damage.size(), 0u);
+            EXPECT_GT(emptied, 0);
+        }
 
         // The file gives back what went into it.
         std::istringstream stream{ film.Bytes };
@@ -615,12 +638,33 @@ TEST(MatchRowsTests, AnAttackerSlotIsWrittenWhenItChanges)
     ASSERT_EQ(second.Damage.size(), 1u);
     EXPECT_EQ(second.Damage[0].AttackerSlot, k_NoSlot);
 
-    // The shield recharges: no row. The same hit again after it is a change.
+    // The shield recharges: one row at 0 for each attacker, once. The same hit again after it is a change.
     const std::vector<Damage> before{ scene.BipedOf(k_BipedTwo).Damages };
     scene.BipedOf(k_BipedTwo).Damages.clear();
-    EXPECT_TRUE(RowCodec::Advance(scene.At(4), 0, memory).Damage.empty());
+    const MatchRows emptied{ RowCodec::Advance(scene.At(4), 0, memory) };
+    ASSERT_EQ(emptied.Damage.size(), 2u);
+    EXPECT_EQ(emptied.Damage[0].AttackerSlot, 0);
+    EXPECT_EQ(emptied.Damage[1].AttackerSlot, k_NoSlot);
+    for (const MatchDamageRow& row : emptied.Damage)
+    {
+        EXPECT_EQ(row.Tick, 4u);
+        EXPECT_EQ(row.Biped, k_BipedTwo);
+        EXPECT_EQ(row.HealthFraction, 0.0f);
+        EXPECT_EQ(row.ShieldFraction, 0.0f);
+        EXPECT_EQ(row.MaxHealth, 45.0f);
+    }
+    EXPECT_TRUE(RowCodec::Advance(scene.At(5), 0, memory).Damage.empty());
     scene.BipedOf(k_BipedTwo).Damages = before;
-    EXPECT_EQ(RowCodec::Advance(scene.At(5), 0, memory).Damage.size(), 2u);
+    EXPECT_EQ(RowCodec::Advance(scene.At(6), 0, memory).Damage.size(), 2u);
+
+    // The first attacker takes the place of the other one: the other one is over, and the first one is only a change.
+    scene.BipedOf(k_BipedTwo).Damages = { Damage{ .Tick = 7, .Shield = 0.2f, .BipedHandle = k_BipedOne, .PlayerHandle = k_One } };
+    const MatchRows replaced{ RowCodec::Advance(scene.At(7), 0, memory) };
+    ASSERT_EQ(replaced.Damage.size(), 2u);
+    EXPECT_EQ(replaced.Damage[0].AttackerSlot, k_NoSlot);
+    EXPECT_EQ(replaced.Damage[0].ShieldFraction, 0.0f);
+    EXPECT_EQ(replaced.Damage[1].AttackerSlot, 0);
+    EXPECT_EQ(replaced.Damage[1].ShieldFraction, 0.2f);
 }
 
 TEST(MatchRowsTests, APlayerThatComesBackHasAnotherSlotAndTheSameXuid)

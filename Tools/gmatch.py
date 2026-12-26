@@ -14,6 +14,10 @@ samples and Match.PlayersOf(i) / Match.FlagsOf(i) give the ones of sample i.
 A slot is an entry of the player table, not a person: who comes back has another slot and the same xuid. 255 is nobody, 65535 and 0xFFFFFFFF
 no data. Shield and Health are thousandths (1000 = full), Aim is in steps of 1 / 32767.
 
+A row of Match.Damage is what one attacker has done to one biped so far: the fractions add up its hits, so the last row of a (Biped, AttackerSlot)
+is the one in force. A row with both fractions at 0 says that the damage of that attacker does not count anymore (the shield recharged, or another
+attacker took its place).
+
 Needs numpy and Python 3.14 (compression.zstd), or an older Python with the zstandard package.
 Exit code: 0 read, 2 cannot read the file.
 """

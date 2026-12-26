@@ -247,6 +247,28 @@ TEST_F(MatchRecorderTests, AnEndThatDoesNotFitGoesInLaterAndBeforeTheNextMatch)
     }
 }
 
+TEST_F(MatchRecorderTests, TheLastEndWaitsForRoomAlsoWhenItsMatchIsOver)
+{
+    this->Make(1);
+    this->Begin();
+    m_Recorder->Record(MakeTick(0), 0);
+    m_Recorder->End("unload", false);
+    EXPECT_FALSE(m_Recorder->IsRecording());
+    {
+        const std::jthread writer{ [this]
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 50 });
+            m_Recorder->Pump(std::chrono::milliseconds{ 1000 });
+        } };
+        m_Recorder->End("shutdown", false, std::chrono::milliseconds{ 5000 });
+    }
+    this->Drain();
+    ASSERT_EQ(this->Files().size(), 1u);
+    EXPECT_EQ(this->Files()[0].extension(), ".gmatch");
+    ASSERT_TRUE(ReadFile(this->Files()[0]).Recording.End);
+    EXPECT_EQ(ReadFile(this->Files()[0]).Recording.End->Reason, "unload");
+}
+
 TEST_F(MatchRecorderTests, WithoutAnEndTheFileStaysAsAPart)
 {
     this->Begin();

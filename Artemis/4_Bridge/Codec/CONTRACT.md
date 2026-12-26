@@ -35,7 +35,7 @@ Other projects may import only these modules; everything else in the project is 
 | `Bridge.Codec.Tick.Type`, `Bridge.Codec.Tick.State` | The Tick and its store. |
 | `Bridge.Codec.Flat.Type`, `Bridge.Codec.Flat.System` | `BridgeClock` (with `PossessedInput`, the QPC marks `CaptureQpc`, `AiStartQpc`, `AiEndQpc` and `FlattenStartQpc` and the Need block `NeedDecision`, `NeedQpc`, `NeedEndQpc` and `NeedFlags` of the timeline of a decision, P.3 C, DA0373, `IsDecision` and `IsSparse`), `FlatRequest`, `FlatService::Flatten`. |
 | `Bridge.Codec.Dump.Type`, `Bridge.Codec.Dump.System` | The `.tdump` format and writer. |
-| `Bridge.Codec.Match.Type`, `Bridge.Codec.Match.System` | The rows a `.gmatch` recording keeps of each Tick (BOT1): `Advance` gives the sample (one every 6 ticks), the new events and the attacker slots that changed, and moves the `MatchMemory` of the recording. `FillRoster` and `MakeEnd` give the META and END blocks. Pure: the memory belongs to the caller, the file format is `Blam.Layout.MatchFile`. |
+| `Bridge.Codec.Match.Type`, `Bridge.Codec.Match.System` | The rows a `.gmatch` recording keeps of each Tick (BOT1): `Advance` gives the sample (one every 6 ticks), the new events and the attacker slots that changed (with both fractions at 0 for an attacker that has no slot anymore), and moves the `MatchMemory` of the recording. `FillRoster` and `MakeEnd` give the META and END blocks. Pure: the memory belongs to the caller, the file format is `Blam.Layout.MatchFile`. |
 
 ## Depends on
 `Common`, `Contract`, `Blam.Layout`, `Blam.Map`, `Blam.MapModel`, `Blam.Runtime`, `Perception`, `Views`.

@@ -245,7 +245,8 @@ namespace
             left.PlayerHandle == right.PlayerHandle && left.BipedHandle == right.BipedHandle;
     }
 
-    // Adds the attacker slots of the bipeds of the players, alive or corpses, that are not as they were.
+    // Adds the attacker slots of the bipeds of the players, alive or corpses, that are not as they were. An attacker that had a slot and has none anymore
+    // gets one row with both fractions at 0, before the others of its biped: without it a reader would keep counting damage that is over.
     auto AddDamage(const Tick& tick, std::uint32_t gameTick, MatchMemory& memory, MatchRows& rows) -> void
     {
         for (const Player& player : tick.Players->Rows)
@@ -259,6 +260,15 @@ namespace
 
             std::vector<Damage>& previous{ known != memory.Damages.end() ? known->second : memory.Damages[player.BipedHandle] };
             if (std::ranges::equal(previous, damages, IsSameSlot)) continue;
+
+            std::set<std::uint8_t> gone{};
+            for (const Damage& before : previous) gone.insert(SlotOf(memory, before.PlayerHandle));
+            for (const Damage& damage : damages) gone.erase(SlotOf(memory, damage.PlayerHandle));
+            for (const std::uint8_t attacker : gone)
+            {
+                rows.Damage.push_back(MatchDamageRow{ .Tick = gameTick, .Biped = player.BipedHandle, .AttackerSlot = attacker,
+                    .MaxHealth = object->MaxHealth, .MaxShield = object->MaxShield });
+            }
 
             for (const Damage& damage : damages)
             {
