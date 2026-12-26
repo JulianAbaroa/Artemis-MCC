@@ -47,12 +47,13 @@ def test_the_shared_file_reads_as_the_cpp_reader_reads_it():
 
     for index in range(5):
         first = match.PlayersOf(index)[0]
-        assert Plain(first) == (0, 0, 3, 0, 1000, 850, 0, 65535, [1.5 + index, -2.0, 3.25], [32767, 0, -32767], 0, 0xE5D00010, gmatch.NO_HANDLE)
+        assert Plain(first) == (0, 0, 3, 1, 1000, 850, 0, 65535, [1.5 + index, -2.0, 3.25], [32767, 0, -32767], 0, 0xE5D00010, gmatch.NO_HANDLE)
         flag, = match.FlagsOf(index)
         carrier = 0 if index >= 3 else gmatch.NO_SLOT
         assert Plain(flag) == (1, int(index >= 3), 0, 0, carrier, [0, 0, 0], [5.0 + index, 6.0, 7.0], [5.0, 6.0, 7.5], 0)
+    assert [int(match.PlayersOf(index)[1]["Connection"]) for index in (2, 3, 4)] == [113, 113, 2]
     second = match.PlayersOf(4)[1]
-    assert Plain(second) == (1, 1, 7, 0, 3000, 1000, 0, 2, [10.0, 20.0, 34.0], [0, 0, 0], 0, 0xE5D10011, 0xE6000020)
+    assert Plain(second) == (1, 1, 7, 2, 3000, 1000, 0, 2, [10.0, 20.0, 34.0], [0, 0, 0], 0, 0xE5D10011, 0xE6000020)
 
     assert [Plain(row) for row in match.Events] == [(16, 0x780000, 0, 0, 1, 0, 0xE5D10011, [0.0] * 3, 0.0), (20, 0, 16, 0, 255, 0, 0xFFFFFFFF, [0.0] * 3, 0.0)]
     assert [Plain(row) for row in match.Damage] == [(14, 0xE5D10011, 0, [0, 0, 0], 0.25, 1.0, 45.0, 70.0)]
@@ -102,3 +103,16 @@ def test_show(capsys, tmp_path):
     assert gmatch.Main(["show", SHARED, "--tick", "26"]) == 0
     assert "tick 21" in capsys.readouterr().out
     assert gmatch.Main(["show", str(tmp_path / "none.gmatch")]) == 2
+
+
+def Block(kind, raw, declared=None):
+    from compression import zstd
+    data = zstd.compress(raw)
+    return gmatch.BLOCK_MARKER + struct.pack("<III", kind, len(raw) if declared is None else declared, len(data)) + data
+
+
+@pytest.mark.parametrize("block", [Block(gmatch.META, b"[1]"), Block(gmatch.END, b"[" * 200000), Block(gmatch.META, b"{" + b" " * 5000 + b"}", 10)])
+def test_a_block_that_is_not_what_it_says_is_corrupt(block):
+    match = gmatch.Parse(gmatch.FILE_MAGIC + struct.pack("<I", 1) + block)
+    assert "corrupt" in match.CutReason
+    assert match.Meta is None and match.End is None

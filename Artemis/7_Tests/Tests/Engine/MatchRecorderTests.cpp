@@ -208,6 +208,45 @@ TEST_F(MatchRecorderTests, AFullQueueLosesTicksAndSaysWhichOnes)
     EXPECT_EQ(m_Sink.CountOf(LogLevel::Warning), 1u);
 }
 
+TEST_F(MatchRecorderTests, AnEndThatDoesNotFitGoesInLaterAndBeforeTheNextMatch)
+{
+    this->Make(1);
+    this->Begin();
+    m_Recorder->Record(MakeTick(0), 0);
+    m_Recorder->End("film_end", true);
+    EXPECT_FALSE(m_Recorder->IsRecording());
+    this->Drain();
+    EXPECT_EQ(this->Files()[0].extension(), ".part");
+
+    // The AI thread asks for the end of a film all the time: that tries again.
+    m_Recorder->EndMarkedFilm(steady_clock::now());
+    this->Drain();
+    ASSERT_EQ(this->Files().size(), 1u);
+    EXPECT_EQ(this->Files()[0].extension(), ".gmatch");
+
+    // The end still waits when the next match starts: its first tick is the one that does not fit.
+    this->Begin();
+    m_Recorder->Record(MakeTick(0), 0);
+    m_Recorder->End("film_end", true);
+    this->Begin();
+    m_Recorder->Record(MakeTick(0), 0);
+    this->Drain();
+    m_Recorder->Record(MakeTick(6), 5);
+    this->Drain();
+    m_Recorder->Record(MakeTick(12), 5);
+    this->Drain();
+    m_Recorder->End("film_end", true);
+    this->Drain();
+    const auto files{ this->Files() };
+    ASSERT_EQ(files.size(), 3u);
+    for (const auto& file : files)
+    {
+        EXPECT_EQ(file.extension(), ".gmatch");
+        ASSERT_TRUE(ReadFile(file).Recording.End) << file;
+        EXPECT_TRUE(ReadFile(file).Recording.End->IsComplete) << file;
+    }
+}
+
 TEST_F(MatchRecorderTests, WithoutAnEndTheFileStaysAsAPart)
 {
     this->Begin();

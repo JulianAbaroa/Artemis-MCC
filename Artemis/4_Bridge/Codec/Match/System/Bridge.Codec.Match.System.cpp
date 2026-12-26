@@ -168,7 +168,8 @@ namespace
     auto MakePlayerRow(const Tick& tick, const MatchMemory& memory, const Player& player) -> MatchPlayerRow
     {
         MatchPlayerRow row{ .Slot = SlotOf(memory, player.Handle), .Team = static_cast<std::uint8_t>(player.Team),
-            .RespawnTicks = ToU16(player.RespawnTicks), .Position = player.CameraPosition, .Biped = player.BipedHandle };
+            .Connection = static_cast<std::uint8_t>(player.Connection), .RespawnTicks = ToU16(player.RespawnTicks),
+            .Position = player.CameraPosition, .Biped = player.BipedHandle };
         if (!player.Body) return row;
 
         row.Bits = MatchPlayerBit::k_HasBody;

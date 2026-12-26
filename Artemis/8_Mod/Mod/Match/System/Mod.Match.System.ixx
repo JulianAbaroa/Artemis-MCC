@@ -66,7 +66,7 @@ export namespace Mod::Match::System
         // note: Forgotten when the film moves on, so a mark that comes late ends nothing.
         auto MarkFilmEnd() -> void;
 
-        // Ends the recording of a film that was marked and did not move since. AI thread.
+        // Ends the recording of a film that was marked and did not move since, and tries again an end the queue had no room for. AI thread.
         // return: Whether it ended now.
         auto EndMarkedFilm(steady_clock::time_point now) -> bool;
 
@@ -102,6 +102,8 @@ export namespace Mod::Match::System
         // The first item of the recording was not queued yet.
         bool m_IsFirstPending{ false };
         std::uint64_t m_LostItems{};
+        // The end of a recording that did not fit in the queue. It goes before anything else.
+        std::optional<MatchItem> m_PendingEnd{};
         // Cost of Record, for the log of the end.
         std::uint64_t m_Ticks{};
         nanoseconds m_TotalCost{};
@@ -112,6 +114,8 @@ export namespace Mod::Match::System
 
         // return: Whether the writer will get it.
         auto Queue(MatchItem item) -> bool;
+        // return: Whether there is no end left to queue.
+        auto QueuePendingEnd() -> bool;
         auto Write(const MatchItem& item) -> void;
         auto OpenNewFile() -> void;
         auto CloseFile(const Blam::Layout::MatchFile::Type::MatchEnd& end) -> void;

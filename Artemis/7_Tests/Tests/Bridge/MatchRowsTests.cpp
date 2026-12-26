@@ -60,6 +60,7 @@ namespace
     using Blam::Runtime::Object::Type::Biped::Biped;
     using Blam::Runtime::Object::Type::Biped::Damage;
     using Blam::Runtime::Player::Type::Alive::AlivePlayer;
+    using Blam::Runtime::Player::Type::Alive::ConnectionState;
     using Blam::Runtime::Player::Type::Alive::PlayerTable;
     using Bridge::Codec::Match::Type::MatchMemory;
     using Bridge::Codec::Match::Type::MatchRows;
@@ -182,6 +183,8 @@ namespace
         // Values compared, so that a test with nothing to compare does not pass.
         std::size_t Seated{};
         std::size_t FlagsAway{};
+        // Rows with each connection state.
+        std::map<int, std::size_t> Connections{};
         // Largest distance between a flag at home and its stand.
         float StandDistance{};
         double Milliseconds{};
@@ -222,7 +225,8 @@ namespace
             const bool hasBody{ player.Body.has_value() };
 
             film.Check(row.Slot == slotOf(player.Handle) && row.Slot != k_NoSlot && row.Team == static_cast<std::uint8_t>(player.Team) &&
-                row.Biped == player.BipedHandle && row.RespawnTicks == player.RespawnTicks, at, "player");
+                row.Connection == static_cast<std::uint8_t>(player.Connection) && row.Biped == player.BipedHandle && row.RespawnTicks == player.RespawnTicks, at, "player");
+            ++film.Connections[row.Connection];
             film.Check(row.Position.X == player.CameraPosition.X && row.Position.Y == player.CameraPosition.Y && row.Position.Z == player.CameraPosition.Z, at, "position");
             film.Check(row.Bits == (hasBody ? 3 + (player.Body->IsCrouching ? 4 : 0) : 0), at, "bits");
             film.Check(IsNear(row.Shield, hasBody ? player.Body->Shield : std::nullopt), at, "shield");
@@ -387,7 +391,18 @@ namespace
         return film;
     }
 
-    const std::array<std::string, 2> k_FlagFilms{ "ctf_c", "ctf_d" };
+    // A film to record, and what it has to compare.
+    struct FilmCase
+    {
+        std::string Name{};
+        // Recorded while the theater played a film.
+        bool IsFilm{ false };
+        bool HasFlags{ false };
+        bool HasDamage{ false };
+    };
+
+    const std::array<FilmCase, 3> k_Films{ FilmCase{ .Name = "ctf_c", .HasFlags = true }, FilmCase{ .Name = "ctf_d", .HasFlags = true },
+        FilmCase{ .Name = "cgb_displace_1min", .IsFilm = true, .HasDamage = true } };
 
     auto KeyOf(const std::string& film) -> std::string
     {
@@ -397,9 +412,12 @@ namespace
     auto MatchTasks() -> std::vector<PoolTask>
     {
         std::vector<PoolTask> tasks{};
-        if (!IsTestSelected("MatchReplayTests", "AFilmWithFlagsIsRecordedAsItsTicksSay")) return tasks;
+        if (!IsTestSelected("MatchReplayTests", "AFilmIsRecordedAsItsTicksSay")) return tasks;
 
-        for (const std::string& film : k_FlagFilms) tasks.push_back(MakeTask<FilmMatch>(KeyOf(film), SizeOfFilm(film), [film] { return RecordFilm(film); }));
+        for (const FilmCase& film : k_Films)
+        {
+            tasks.push_back(MakeTask<FilmMatch>(KeyOf(film.Name), SizeOfFilm(film.Name), [name = film.Name] { return RecordFilm(name); }));
+        }
         return tasks;
     }
 
@@ -420,33 +438,38 @@ namespace
     };
 }
 
-TEST_F(MatchReplayTests, AFilmWithFlagsIsRecordedAsItsTicksSay)
+TEST_F(MatchReplayTests, AFilmIsRecordedAsItsTicksSay)
 {
     std::size_t replayed{ 0 };
     std::string skipped{};
-    for (const std::string& name : k_FlagFilms)
+    for (const FilmCase& wantedFilm : k_Films)
     {
+        const std::string& name{ wantedFilm.Name };
         SCOPED_TRACE(name);
         const FilmMatch& film{ SharedPool().Get<FilmMatch>(KeyOf(name), [&name] { return RecordFilm(name); }) };
         if (!film.Outcome.Error.empty()) { ADD_FAILURE() << film.Outcome.Error; continue; }
         if (!film.Outcome.Skip.empty()) { skipped += film.Outcome.Skip + " "; continue; }
 
         ++replayed;
-        std::cout << std::format("[  GMATCH  ] {}: ticks {}, samples {}, events {}, damage {}, seated {}, flags away {}, stand distance {:.3f}, dropped {}, jumped {}, "
-            "{:.0f} KB, {:.2f} us per tick, worst {:.3f} ms\n", name, film.Ticks, film.Samples.size(), film.Events.size(), film.Damage.size(), film.Seated, film.FlagsAway,
+        std::cout << std::format("[  GMATCH  ] {}: players {}, ticks {}, samples {}, events {}, damage {}, seated {}, flags away {}, stand distance {:.3f}, dropped {}, jumped {}, "
+            "{:.0f} KB, {:.2f} us per tick, worst {:.3f} ms\n", name, film.Meta.Players.size(), film.Ticks, film.Samples.size(), film.Events.size(), film.Damage.size(), film.Seated, film.FlagsAway,
             film.StandDistance, film.End.DroppedTicks, film.End.JumpedTicks, film.Bytes.size() / 1024.0,
             film.Milliseconds * 1000.0 / static_cast<double>((std::max)(film.Ticks, std::size_t{ 1 })), film.WorstMilliseconds) << std::flush;
 
         ASSERT_TRUE(film.Description);
         std::cout << std::format("[  GMATCH  ] {}: map variant '{}', game type '{}'\n", name, film.Description->MapVariant, film.Description->GameType) << std::flush;
-        EXPECT_FALSE(film.Description->IsFilm);
+        EXPECT_EQ(film.Description->IsFilm, wantedFilm.IsFilm);
         EXPECT_FALSE(film.Description->GameType.empty());
+
+        for (const auto& [state, rows] : film.Connections) std::cout << std::format("[  GMATCH  ] {}: connection {} in {} rows\n", name, state, rows);
 
         for (const std::string& difference : film.Differences) ADD_FAILURE() << difference;
         EXPECT_EQ(film.DifferenceCount, 0u);
         EXPECT_GT(film.Samples.size(), 100u);
         EXPECT_GT(film.Events.size(), 0u);
-        EXPECT_GT(film.FlagsAway, 0u);
+        EXPECT_EQ(film.End.JumpedTicks, 0u);
+        if (wantedFilm.HasFlags) EXPECT_GT(film.FlagsAway, 0u);
+        if (wantedFilm.HasDamage) EXPECT_GT(film.Damage.size(), 0u);
 
         // The file gives back what went into it.
         std::istringstream stream{ film.Bytes };
@@ -469,7 +492,7 @@ TEST_F(MatchReplayTests, AFilmWithFlagsIsRecordedAsItsTicksSay)
         }
     }
 
-    if (replayed < k_FlagFilms.size()) GTEST_SKIP() << skipped;
+    if (replayed < k_Films.size()) GTEST_SKIP() << skipped;
 }
 
 TEST(MatchRowsTests, ASampleSaysWhatTheTickSays)
@@ -503,6 +526,19 @@ TEST(MatchRowsTests, ASampleSaysWhatTheTickSays)
     EXPECT_EQ(rows.Sample->Flags[0].CarrierSlot, k_NoSlot);
     EXPECT_EQ(rows.Sample->Flags[0].Position.Z, 9.0f);
     EXPECT_EQ(rows.Sample->Flags[0].Stand.Z, 8.5f);
+}
+
+TEST(MatchRowsTests, TheConnectionIsTheRawValueAlsoOneTheEnumDoesNotKnow)
+{
+    Scene scene{ MakeScene() };
+    scene.Table.Rows[0].Connection = ConnectionState::Disconnected;
+    scene.Table.Rows[1].Connection = static_cast<ConnectionState>(113);
+    MatchMemory memory{};
+    const MatchRows rows{ RowCodec::Advance(scene.At(0), 0, memory) };
+
+    ASSERT_TRUE(rows.Sample);
+    EXPECT_EQ(rows.Sample->Players[0].Connection, 2);
+    EXPECT_EQ(rows.Sample->Players[1].Connection, 113);
 }
 
 TEST(MatchRowsTests, ADeadPlayerHasNoVitality)

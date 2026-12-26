@@ -28,7 +28,9 @@ HAS_BODY, IS_ALIVE, IS_CROUCHING = 1, 2, 4
 
 SAMPLE = np.dtype([("Tick", "<u4"), ("PlayerCount", "u1"), ("FlagCount", "u1"), ("Phase", "u1"), ("Round", "u1"), ("Score", "<i2", 2),
                    ("RoundTicksRemaining", "<i4")])
-PLAYER = np.dtype([("Slot", "u1"), ("Team", "u1"), ("Bits", "u1"), ("Pad0", "u1"), ("Shield", "<u2"), ("Health", "<u2"), ("RespawnTicks", "<u2"),
+# Connection is the raw state of the engine, in bits: 1 connected, 2 gone (its row stays until another player takes it), 8 not in play yet. Look at the bit:
+# who leaves before the first spawn is 10. Values with other bits (0, 17, 113) come for a moment and are kept.
+PLAYER = np.dtype([("Slot", "u1"), ("Team", "u1"), ("Bits", "u1"), ("Connection", "u1"), ("Shield", "<u2"), ("Health", "<u2"), ("RespawnTicks", "<u2"),
                    ("Seat", "<u2"), ("Position", "<f4", 3), ("Aim", "<i2", 3), ("Pad1", "<u2"), ("Biped", "<u4"), ("Vehicle", "<u4")])
 FLAG = np.dtype([("BaseTeam", "u1"), ("State", "u1"), ("AlliesInZone", "u1"), ("IsResetRunning", "u1"), ("CarrierSlot", "u1"), ("Pad", "u1", 3),
                  ("Position", "<f4", 3), ("Stand", "<f4", 3), ("ResetTicks", "<i4")])
@@ -53,7 +55,8 @@ def Decompress(data, size):
         except zstandard.ZstdError as error:
             raise ValueError(str(error)) from None
     try:
-        return zstd.decompress(data)
+        # One byte more than declared, so a block that is larger is seen without decompressing all of it.
+        return zstd.ZstdDecompressor().decompress(data, max_length=size + 1)
     except zstd.ZstdError as error:
         raise ValueError(str(error)) from None
 
@@ -105,6 +108,16 @@ def ParseSamples(raw):
     return samples, players, flags
 
 
+def ReadObject(raw):
+    try:
+        value = json.loads(raw)
+    except RecursionError:
+        raise ValueError("its JSON is too deep") from None
+    if not isinstance(value, dict):
+        raise ValueError("its JSON is not an object")
+    return value
+
+
 def Parse(data):
     """Bytes of a file -> Match. MatchError when it is not a .gmatch of this version."""
     if len(data) < 8 or data[:4] != FILE_MAGIC:
@@ -134,9 +147,9 @@ def Parse(data):
                 if len(raw) != rawBytes:
                     raise ValueError("it does not decompress to its size")
                 if kind == META:
-                    match.Meta = json.loads(raw)
+                    match.Meta = ReadObject(raw)
                 elif kind == END:
-                    match.End = json.loads(raw)
+                    match.End = ReadObject(raw)
                 elif kind == SAMPLES:
                     for target, rows in zip((samples, players, flags), ParseSamples(raw)):
                         target += rows
