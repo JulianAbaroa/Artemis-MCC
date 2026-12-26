@@ -136,6 +136,7 @@ namespace Mod::Thread::System
         this->SetConsuming(false);
         m_MatchRecorder.End("shutdown", false, k_LastEndTimeout);
         m_FilmDemand.Reset();
+        m_PoseDemand.Reset();
 
         logs.Message("[AIThread] INFO: Stopped.");
     }
@@ -290,12 +291,18 @@ namespace Mod::Thread::System
 
     auto AIThread::RecordPose(const CapturedTick& tick) -> void
     {
-        const auto& settings{ m_Service.m_SettingsStore };
-        if (!m_Pose.IsConfigured() || !settings.IsPoseRecordingActive()) return;
-        if (m_Description && m_Description->IsFilm && !settings.IsPoseRecordingInFilmsEnabled()) return;
+        auto& settings{ m_Service.m_SettingsStore };
+        const bool isFilm{ m_Description && m_Description->IsFilm };
+        const bool isRecorded{ m_Pose.IsConfigured() && settings.IsPoseRecordingActive() && (!isFilm || settings.IsPoseRecordingInFilmsEnabled()) };
+
+        // Not left to the match recorder, which may be off and lets its demand go at the end of the film.
+        if (!isFilm || !isRecorded) m_PoseDemand.Reset();
+        else if (!m_PoseDemand.IsHeld()) m_PoseDemand = settings.RaiseEveryTickDemand();
+        if (!isRecorded) return;
 
         const Snapshot& snapshot{ *tick.Snapshot };
         if (snapshot.IsLight && !snapshot.IsPoseSample) return;
+        if (isFilm && !Blam::Runtime::Pose::System::IsFilmSample(snapshot)) return;
 
         const auto objects{ snapshot.IsLight ? m_Tables.m_LightObjectStore.Acquire() : m_Tables.m_ObjectStore.Acquire() };
         const auto players{ snapshot.IsLight ? m_Tables.m_LightPlayerStore.Acquire() : m_Tables.m_PlayerStore.Acquire() };
@@ -305,7 +312,7 @@ namespace Mod::Thread::System
         const auto& bones{ snapshot.IsLight ? m_Tables.m_LightBoneMatricesStore : m_Tables.m_BoneMatricesStore };
         const std::uint32_t matchId{ m_Transport.m_BridgeService.GetMatchId() };
         PoseFrame frame{ Blam::Runtime::Pose::System::BuildPoseFrame(snapshot, *objects, bones, *players, *game, matchId,
-            static_cast<std::uint32_t>(m_Resolved.m_DefinitionsStore.GetMapId())) };
+            static_cast<std::uint32_t>(m_Resolved.m_DefinitionsStore.GetMapId()), isFilm) };
 
         // The identity of the map variant: chosen when the match changes and when a setup writes another map variant between rounds (DA0486), the hash from
         // the first full snapshot after that. The name is chosen again once the hash is known, so a match the training starts again with no configuration
@@ -447,6 +454,7 @@ namespace Mod::Thread::System
         this->SetConsuming(false);
         this->DiscardPending();
         m_Pose.EndMatch();
+        m_PoseDemand.Reset();
         this->EndMatchRecording("unload");
         m_UnrecordedTicks = 0;
         m_Description.reset();

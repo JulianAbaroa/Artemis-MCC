@@ -41,9 +41,10 @@ export namespace Blam::Layout::Pose::Type
         Biped,
         // An object in the chain of children of a biped: weapons and armor abilities, recursively.
         Child,
-        // The object a biped is attached to: a vehicle or a turret.
+        // The object a biped is attached to: a vehicle or a turret. Only in a match: in the recording of a film it is World.
         Parent,
-        // An object that matters without a player: the flags.
+        // An object that matters without a player: the flags, and in the recording of a film the loose objects with what hangs from them (Neutral, so one that
+        // has a team is a flag). A vehicle is there once, whoever is in it.
         World
     };
 

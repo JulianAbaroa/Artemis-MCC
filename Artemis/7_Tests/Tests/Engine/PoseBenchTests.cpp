@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 import Common.Engine.Type;
+import Common.Math.Type;
 import Blam.Layout.Object.Type;
 import Blam.Layout.Pose.Type;
 import Blam.Layout.Pose.System;
@@ -32,6 +33,7 @@ namespace
     using Blam::Layout::Pose::Type::PoseWriterState;
     using Blam::Layout::Pose::Type::QuantizedPoseFrame;
     using Blam::Layout::Snapshot::Type::Snapshot;
+    using Common::Math::Type::Vec3;
     using Tests::Support::Bench::Micros;
     using Tests::Support::FilmPass::FilmOutcome;
     using Tests::Support::FilmPass::RunFilmPass;
@@ -42,6 +44,7 @@ namespace
     using std::chrono::steady_clock;
 
     using Blam::Layout::Pose::Type::k_SampleEveryTicks;
+    using Common::Engine::Type::k_NoHandle;
     using Common::Engine::Type::k_TicksPerSecond;
 
     constexpr std::uint32_t k_MatchId{ 1 };
@@ -537,6 +540,97 @@ namespace
         std::string m_ReadReason{};
     };
 
+    // Sizes at the rate and level of the recorder of the frames of a match and of a film, of the same ticks (BOT3 B1), and what moved and the film leaves out.
+    class FilmBench
+    {
+    public:
+        FilmBench()
+        {
+            for (Lane& lane : m_Lanes) Codec::WriteFileHeader(lane.Counting, lane.State, PoseFileInfo{ .Pid = 1, .StartUnixSeconds = 0, .SampleEveryTicks = k_SampleEveryTicks });
+        }
+
+        auto Before(const Snapshot& snapshot) -> void { m_Snapshot = &snapshot; }
+
+        auto After(const Chain& chain) -> void
+        {
+            const auto objects{ chain.m_Tables.m_ObjectStore.Acquire() };
+            const auto players{ chain.m_Tables.m_PlayerStore.Acquire() };
+            const auto game{ chain.m_Tables.m_GameStore.Acquire() };
+            if (!objects || !players || !game || m_Snapshot == nullptr || game->EngineTick % k_SampleEveryTicks != 0) return;
+            if (m_Samples > 0 && game->EngineTick <= m_LastTick) return;
+            m_LastTick = game->EngineTick;
+            ++m_Samples;
+
+            std::unordered_set<std::uint32_t> recorded{};
+            for (std::size_t lane{ 0 }; lane < m_Lanes.size(); ++lane)
+            {
+                const steady_clock::time_point start{ steady_clock::now() };
+                const PoseFrame frame{ Blam::Runtime::Pose::System::BuildPoseFrame(*m_Snapshot, *objects, chain.m_Tables.m_BoneMatricesStore, *players, *game, k_MatchId, k_MapId,
+                    lane == 1) };
+                const steady_clock::time_point built{ steady_clock::now() };
+                const QuantizedPoseFrame quantized{ Codec::Quantize(frame) };
+                const steady_clock::time_point end{ steady_clock::now() };
+                m_BuildMicros[lane] += Micros(start, built);
+                m_QuantizeMicros[lane] += Micros(built, end);
+                m_Lanes[lane].ObjectSamples += frame.Objects.size();
+                Codec::WriteFrame(m_Lanes[lane].Counting, m_Lanes[lane].State, quantized);
+                if (lane == 1) for (const PoseObject& object : frame.Objects) recorded.insert(object.Handle);
+            }
+
+            for (const auto& [handle, object] : *objects)
+            {
+                if (recorded.contains(handle)) continue;
+
+                const auto place{ m_Places.try_emplace(handle, object.WorldOrigin).first };
+                if (std::hypot(place->second.X - object.WorldOrigin.X, place->second.Y - object.WorldOrigin.Y, place->second.Z - object.WorldOrigin.Z) > 0.01f)
+                {
+                    const auto parent{ objects->find(object.ParentHandle) };
+                    m_LeftOut.insert(std::format("{} {}{}", object.FourCC, object.TagName, parent == objects->end() ? "" : " (hangs from " + parent->second.TagName + ")"));
+                }
+            }
+        }
+
+        auto Lines(std::string_view film) -> std::vector<std::string>
+        {
+            const double hours{ static_cast<double>(m_Samples) * k_SampleEveryTicks / k_TicksPerSecond / 3600.0 };
+            const double samples{ static_cast<double>((std::max)(m_Samples, std::uint64_t{ 1 })) };
+            std::vector<std::string> lines{ std::format("Film bench: {}, {} samples, {:.1f} s of game.", film, m_Samples, hours * 3600.0) };
+            for (std::size_t lane{ 0 }; lane < m_Lanes.size(); ++lane)
+            {
+                Codec::WriteFooter(m_Lanes[lane].Counting, m_Lanes[lane].State);
+                lines.push_back(std::format("  {:<6} {:>10} B {:>8.1f} MB/h, {:>6.1f} objects per sample, build {:.1f} us, quantize {:.1f} us", lane == 0 ? "match" : "film",
+                    m_Lanes[lane].Counter.Bytes(), static_cast<double>(m_Lanes[lane].Counter.Bytes()) / 1e6 / hours, static_cast<double>(m_Lanes[lane].ObjectSamples) / samples,
+                    m_BuildMicros[lane] / samples, m_QuantizeMicros[lane] / samples));
+            }
+            for (const std::string& name : m_LeftOut) lines.push_back("  moved and not recorded: " + name);
+            return lines;
+        }
+
+    private:
+        const Snapshot* m_Snapshot{};
+        // As a match and as a film.
+        std::array<Lane, 2> m_Lanes{};
+        std::array<double, 2> m_BuildMicros{};
+        std::array<double, 2> m_QuantizeMicros{};
+        std::uint64_t m_Samples{};
+        std::uint32_t m_LastTick{};
+        std::set<std::string> m_LeftOut{};
+        std::unordered_map<std::uint32_t, Vec3> m_Places{};
+    };
+
+    auto RunFilmBench(std::string_view film) -> void
+    {
+        FilmBench bench{};
+        const FilmOutcome outcome{ RunFilmPass(film, false, [&](const Chain& chain, std::size_t) { bench.After(chain); },
+            [&](const Chain&, const Snapshot& snapshot, std::size_t) { bench.Before(snapshot); return std::function<void()>{}; }) };
+        if (!outcome.Skip.empty()) GTEST_SKIP() << outcome.Skip;
+        ASSERT_TRUE(outcome.Error.empty()) << outcome.Error;
+
+        const std::vector<std::string> report{ bench.Lines(film) };
+        EXPECT_FALSE(Tests::Support::Bench::WriteReport(std::format("pose_film_{}.txt", film), report).empty());
+        for (const std::string& line : report) std::cout << line << "\n";
+    }
+
     // Replays the film, measures, and writes the report to build/bench/pose_<name>.txt of the repository.
     auto RunBench(std::string_view film, std::string_view name) -> void
     {
@@ -576,4 +670,14 @@ TEST(DISABLED_PoseBench, CtfD)
 TEST(DISABLED_PoseBench, ArmasA)
 {
     RunBench("armas_a", "armas_a");
+}
+
+TEST(DISABLED_PoseBench, FilmCgb)
+{
+    RunFilmBench("cgb_displace_1min");
+}
+
+TEST(DISABLED_PoseBench, FilmArmasA)
+{
+    RunFilmBench("armas_a");
 }

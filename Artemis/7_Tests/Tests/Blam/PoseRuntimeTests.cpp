@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 import Common.Engine.Type;
+import Common.Semantic.Type;
 import Common.Team.Type;
 import Blam.Layout.Object.Type;
 import Blam.Layout.Pose.Type;
@@ -20,6 +21,7 @@ import std;
 namespace
 {
     using Common::Engine::Type::k_NoHandle;
+    using Common::Semantic::Type::Physics;
     using Common::Team::Type::Team;
     using Blam::Layout::Pose::Type::PoseFrame;
     using Blam::Layout::Pose::Type::PoseObject;
@@ -32,6 +34,12 @@ namespace
     using Blam::Runtime::Object::Type::Alive::AliveObject;
     using Blam::Runtime::Object::Type::Alive::ObjectTable;
     using Blam::Runtime::Object::Type::Biped::Biped;
+    using Blam::Runtime::Object::Type::Crate::Crate;
+    using Blam::Runtime::Object::Type::Equipment::Equipment;
+    using Blam::Runtime::Object::Type::Placement::Placement;
+    using Blam::Runtime::Object::Type::Projectile::Projectile;
+    using Blam::Runtime::Object::Type::Scenery::Scenery;
+    using Blam::Runtime::Object::Type::Vehicle::Vehicle;
     using Blam::Runtime::Object::Type::Weapon::Weapon;
     using Blam::Runtime::Pose::System::ChoosePart;
     using Blam::Runtime::Player::Type::Alive::AlivePlayer;
@@ -58,6 +66,10 @@ namespace
     constexpr std::uint32_t k_GroundFlag{ 0x2008'0018u };
     constexpr std::uint32_t k_LooseWeapon{ 0x2009'0019u };
     constexpr std::uint32_t k_Pistol{ 0x200A'001Au };
+    constexpr std::uint32_t k_Turret{ 0x200B'001Bu };
+    constexpr std::uint32_t k_EmptyVehicle{ 0x200C'001Cu };
+    constexpr std::uint32_t k_EmptyTurret{ 0x200D'001Du };
+    constexpr std::uint32_t k_Biped1{ 0x200E'001Eu };
 
     // Bytes of a datum with the two appearance blocks at 0x300 and 0x340: colors (size, bytes) and regions.
     auto MakeDatum(std::uint32_t handle, std::uint8_t seed) -> OwnedObject
@@ -107,9 +119,9 @@ namespace
             Players.emplace(handle, player);
         }
 
-        auto Build() const -> PoseFrame
+        auto Build(bool isFilm = false) const -> PoseFrame
         {
-            return Blam::Runtime::Pose::System::BuildPoseFrame(Raw, Objects, Bones, Players, Game, 77, 3006);
+            return Blam::Runtime::Pose::System::BuildPoseFrame(Raw, Objects, Bones, Players, Game, 77, 3006, isFilm);
         }
     };
 
@@ -146,6 +158,26 @@ namespace
 
         scene.Game.MegaloObjects.push_back(AliveMegaloObject{ .ObjectHandle = k_GroundFlag, .State = 0 });
         scene.Game.MegaloObjects.push_back(AliveMegaloObject{ .ObjectHandle = k_CarriedFlag, .State = 1 });
+        return scene;
+    }
+
+    // A vehicle with a driver (player 0), a passenger (player 1) and a gunner (player 2), who hangs from its turret, and an empty one with its turret.
+    auto MakeCrew() -> Scene
+    {
+        Scene scene{};
+        scene.AddObject(k_Vehicle, k_NoHandle, k_Biped0, k_NoHandle, 1);
+        scene.AddObject(k_Biped0, k_Vehicle, k_Weapon0, k_Turret, 2);
+        scene.AddObject(k_Weapon0, k_Biped0, k_NoHandle, k_NoHandle, 3, true);
+        scene.AddObject(k_Turret, k_Vehicle, k_Biped2, k_Biped1, 4);
+        scene.AddObject(k_Biped2, k_Turret, k_NoHandle, k_NoHandle, 5);
+        scene.AddObject(k_Biped1, k_Vehicle, k_NoHandle, k_NoHandle, 6);
+        scene.AddObject(k_EmptyVehicle, k_NoHandle, k_EmptyTurret, k_NoHandle, 7);
+        scene.AddObject(k_EmptyTurret, k_EmptyVehicle, k_NoHandle, k_NoHandle, 8);
+        for (const std::uint32_t handle : { k_Vehicle, k_Turret, k_EmptyVehicle, k_EmptyTurret }) scene.Objects.at(handle).Specific = Vehicle{};
+
+        scene.AddPlayer(k_P0, Team::Red, k_Biped0);
+        scene.AddPlayer(k_P1, Team::Red, k_Biped1);
+        scene.AddPlayer(k_P2, Team::Red, k_Biped2);
         return scene;
     }
 
@@ -305,6 +337,199 @@ TEST(PoseRuntimeTests, TwoPlayersInOneVehicleGiveItOnce)
     const std::vector<std::uint32_t> expected{ k_Biped0, k_Vehicle, k_Biped2 };
     EXPECT_EQ(HandlesOf(frame), expected);
     EXPECT_EQ(Find(frame, k_Vehicle)->OwnerPlayer, k_P0) << "the first player by index is the owner";
+}
+
+TEST(PoseRuntimeTests, AFilmHasEachVehicleOnceWithItsTurretWhoeverIsInIt)
+{
+    const PoseFrame frame{ MakeCrew().Build(true) };
+
+    const std::vector<std::uint32_t> expected{ k_Biped0, k_Weapon0, k_Biped1, k_Biped2, k_Vehicle, k_Turret, k_EmptyVehicle, k_EmptyTurret };
+    EXPECT_EQ(HandlesOf(frame), expected);
+    for (const std::uint32_t handle : { k_Vehicle, k_Turret, k_EmptyVehicle, k_EmptyTurret })
+    {
+        const PoseObject* object{ Find(frame, handle) };
+        ASSERT_NE(object, nullptr);
+        EXPECT_EQ(object->Role, PoseRole::World);
+        EXPECT_EQ(object->OwnerPlayer, k_NoHandle);
+        EXPECT_EQ(object->Team, static_cast<std::uint8_t>(Team::Neutral));
+        EXPECT_EQ(object->Part, PosePart::Unknown);
+    }
+    EXPECT_EQ(Find(frame, k_Turret)->ParentHandle, k_Vehicle);
+    EXPECT_EQ(Find(frame, k_Biped2)->ParentHandle, k_Turret);
+}
+
+TEST(PoseRuntimeTests, AFilmHasTheVehicleOfAGunnerAlone)
+{
+    Scene scene{ MakeCrew() };
+    scene.Players.erase(k_P0);
+    scene.Players.erase(k_P1);
+
+    const PoseFrame frame{ scene.Build(true) };
+    EXPECT_NE(Find(frame, k_Vehicle), nullptr);
+    EXPECT_NE(Find(frame, k_Turret), nullptr);
+
+    // With nothing loose above the player, what it hangs from is there anyway, as in a match.
+    scene.Objects.at(k_Vehicle).Specific = {};
+    scene.Objects.at(k_Turret).Specific = {};
+    EXPECT_NE(Find(scene.Build(true), k_Turret), nullptr);
+}
+
+TEST(PoseRuntimeTests, AMatchHasOnlyWhatEachBipedHangsFrom)
+{
+    const PoseFrame frame{ MakeCrew().Build() };
+
+    const std::vector<std::uint32_t> expected{ k_Biped0, k_Vehicle, k_Weapon0, k_Biped1, k_Biped2, k_Turret };
+    EXPECT_EQ(HandlesOf(frame), expected);
+    EXPECT_EQ(Find(frame, k_Vehicle)->Role, PoseRole::Parent);
+    EXPECT_EQ(Find(frame, k_Turret)->Role, PoseRole::Parent);
+}
+
+TEST(PoseRuntimeTests, AFlagCarriedInAVehicleKeepsItsTeamInAFilm)
+{
+    Scene scene{ MakeScene() };
+    scene.Objects.at(k_Vehicle).ChildHandle = k_GroundFlag;
+    scene.Objects.at(k_GroundFlag).ParentHandle = k_Vehicle;
+    scene.Objects.at(k_GroundFlag).Multiplayer.emplace().Team = Team::Blue;
+
+    const PoseFrame frame{ scene.Build(true) };
+    EXPECT_EQ(std::ranges::count(HandlesOf(frame), k_GroundFlag), 1);
+    EXPECT_EQ(Find(frame, k_GroundFlag)->Team, static_cast<std::uint8_t>(Team::Blue));
+}
+
+TEST(PoseRuntimeTests, AFilmHasTheLooseWeaponAndTheBodyAndAMatchDoesNot)
+{
+    Scene scene{ MakeScene() };
+    scene.Objects.at(k_DeadBiped).Specific = Biped{};
+
+    const PoseFrame film{ scene.Build(true) };
+    ASSERT_NE(Find(film, k_LooseWeapon), nullptr);
+    EXPECT_EQ(Find(film, k_LooseWeapon)->Role, PoseRole::World);
+    ASSERT_NE(Find(film, k_DeadBiped), nullptr);
+    EXPECT_EQ(Find(film, k_DeadBiped)->Role, PoseRole::World);
+    // What a player has stays his.
+    EXPECT_EQ(Find(film, k_Weapon0)->Role, PoseRole::Child);
+
+    const PoseFrame match{ scene.Build() };
+    EXPECT_EQ(Find(match, k_LooseWeapon), nullptr);
+    EXPECT_EQ(Find(match, k_DeadBiped), nullptr);
+}
+
+TEST(PoseRuntimeTests, WhatTheEngineCanMoveIsLoose)
+{
+    using Blam::Runtime::Pose::System::IsLoose;
+
+    AliveObject object{};
+    EXPECT_FALSE(IsLoose(object));
+    object.Specific = Scenery{};
+    EXPECT_FALSE(IsLoose(object));
+    object.Specific = Projectile{};
+    EXPECT_FALSE(IsLoose(object));
+    object.Specific = Equipment{};
+    EXPECT_TRUE(IsLoose(object));
+
+    // A crate of the map itself has no placement.
+    object.Specific = Crate{};
+    EXPECT_TRUE(IsLoose(object));
+    for (const auto& [physics, isLoose] : { std::pair{ Physics::Normal, true }, std::pair{ Physics::Fixed, false }, std::pair{ Physics::Phased, false } })
+    {
+        object.Placement = Placement{ .Physics = physics };
+        EXPECT_EQ(IsLoose(object), isLoose) << static_cast<int>(physics);
+    }
+}
+
+TEST(PoseRuntimeTests, WhatHangsFromAFlagIsInAFilmWithoutItsTeam)
+{
+    constexpr std::uint32_t k_Beacon{ 0x200F'001Fu };
+
+    Scene scene{ MakeScene() };
+    scene.AddObject(k_Beacon, k_GroundFlag, k_NoHandle, k_NoHandle, 21);
+    scene.Objects.at(k_GroundFlag).ChildHandle = k_Beacon;
+    scene.Objects.at(k_GroundFlag).Multiplayer.emplace().Team = Team::Blue;
+
+    const PoseFrame film{ scene.Build(true) };
+    ASSERT_NE(Find(film, k_Beacon), nullptr);
+    EXPECT_EQ(Find(film, k_Beacon)->Role, PoseRole::World);
+    EXPECT_EQ(Find(film, k_Beacon)->Team, static_cast<std::uint8_t>(Team::Neutral));
+    EXPECT_EQ(Find(scene.Build(), k_Beacon), nullptr);
+}
+
+TEST(PoseRuntimeTests, ATurretOnAFixedCrateIsInAFilmRiddenOrEmptyAndTheCrateIsNot)
+{
+    constexpr std::uint32_t k_Crate{ 0x200F'001Fu };
+
+    Scene scene{ MakeCrew() };
+    scene.AddObject(k_Crate, k_NoHandle, k_EmptyTurret, k_NoHandle, 9);
+    scene.Objects.at(k_Crate).Specific = Crate{};
+    scene.Objects.at(k_Crate).Placement = Placement{ .Physics = Physics::Fixed };
+    scene.Objects.at(k_EmptyVehicle).ChildHandle = k_NoHandle;
+    scene.Objects.at(k_EmptyTurret).ParentHandle = k_Crate;
+
+    const PoseFrame empty{ scene.Build(true) };
+    EXPECT_NE(Find(empty, k_EmptyTurret), nullptr);
+    EXPECT_EQ(Find(empty, k_Crate), nullptr);
+
+    scene.Objects.at(k_Biped0).ParentHandle = k_EmptyTurret;
+    scene.Objects.at(k_EmptyTurret).ChildHandle = k_Biped0;
+    const PoseFrame ridden{ scene.Build(true) };
+    EXPECT_NE(Find(ridden, k_EmptyTurret), nullptr);
+    EXPECT_EQ(Find(ridden, k_Crate), nullptr);
+}
+
+TEST(PoseRuntimeTests, ABodyInASeatIsInAFilmOnce)
+{
+    Scene scene{ MakeCrew() };
+    scene.Players.erase(k_P1);
+    scene.Objects.at(k_Biped1).Specific = Biped{};
+
+    const PoseFrame frame{ scene.Build(true) };
+    EXPECT_EQ(std::ranges::count(HandlesOf(frame), k_Biped1), 1);
+    EXPECT_EQ(Find(frame, k_Biped1)->Role, PoseRole::World);
+}
+
+TEST(PoseRuntimeTests, ALooseObjectAfterASiblingTheTableHasNotGotIsInAFilm)
+{
+    Scene scene{ MakeCrew() };
+    // The turret of the empty vehicle comes after a sibling that is not in the table.
+    scene.Objects.at(k_EmptyVehicle).ChildHandle = k_Pistol;
+
+    const PoseFrame frame{ scene.Build(true) };
+    EXPECT_EQ(std::ranges::count(HandlesOf(frame), k_EmptyTurret), 1);
+}
+
+TEST(PoseRuntimeTests, AFilmSampleHasTheObjectsAndInMultiplayerThePlacements)
+{
+    using Blam::Layout::Object::Type::Constant::k_GameGlobalsSize;
+    using Blam::Layout::Object::Type::Constant::k_GameModeMultiplayer;
+    using Blam::Layout::Object::Type::Constant::k_GameModeTypeOffset;
+    using Blam::Layout::Snapshot::Type::RegionId;
+    using Blam::Layout::Snapshot::Type::RegionSize;
+    using Blam::Runtime::Pose::System::IsFilmSample;
+
+    Snapshot snapshot{};
+    EXPECT_FALSE(IsFilmSample(snapshot)) << "nothing says the mode";
+
+    std::vector<std::uint8_t>& globals{ snapshot.Regions[static_cast<std::size_t>(RegionId::GameGlobals)].Bytes };
+    globals.assign(k_GameGlobalsSize, std::uint8_t{ 0 });
+    globals[k_GameModeTypeOffset] = 1;
+    EXPECT_TRUE(IsFilmSample(snapshot)) << "a campaign has no placements";
+
+    globals[k_GameModeTypeOffset] = k_GameModeMultiplayer;
+    EXPECT_FALSE(IsFilmSample(snapshot));
+    snapshot.Regions[static_cast<std::size_t>(RegionId::Placements)].Bytes.assign(RegionSize(RegionId::Placements), std::uint8_t{ 0 });
+    EXPECT_TRUE(IsFilmSample(snapshot));
+
+    snapshot.IsLight = true;
+    EXPECT_FALSE(IsFilmSample(snapshot));
+}
+
+TEST(PoseRuntimeTests, AParentLoopEnds)
+{
+    Scene scene{ MakeCrew() };
+    scene.Objects.at(k_Vehicle).ParentHandle = k_Turret;
+
+    const std::vector<std::uint32_t> handles{ HandlesOf(scene.Build(true)) };
+    EXPECT_EQ(std::ranges::count(handles, k_Vehicle), 1);
+    EXPECT_EQ(std::ranges::count(handles, k_Turret), 1);
 }
 
 TEST(PoseRuntimeTests, AnObjectWithoutMatricesIsLeftOutButItsChildrenAreNot)
