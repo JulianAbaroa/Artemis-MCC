@@ -62,11 +62,12 @@ namespace
             const float step{ static_cast<float>(index) };
             MatchSample sample{ .Row = { .Tick = 3 + (6 * index), .Phase = 2, .Round = 1, .Score = { -1, 3 },
                 .RoundTicksRemaining = 7200 - static_cast<std::int32_t>(6 * index) } };
-            sample.Players.push_back(MatchPlayerRow{ .Slot = 0, .Team = 0, .Bits = 3, .Shield = 1000, .Health = 850, .Position = { 1.5f + step, -2.0f, 3.25f },
+            sample.Players.push_back(MatchPlayerRow{ .Slot = 0, .Team = 0, .Bits = 3, .Connection = 1, .Shield = 1000, .Health = 850, .Position = { 1.5f + step, -2.0f, 3.25f },
                 .Aim = { 32767, 0, -32767 }, .Biped = 0xE5D0'0010 });
             if (index >= 2)
             {
-                sample.Players.push_back(MatchPlayerRow{ .Slot = 1, .Team = 1, .Bits = 7, .Shield = 3000, .Health = 1000, .Seat = 2,
+                sample.Players.push_back(MatchPlayerRow{ .Slot = 1, .Team = 1, .Bits = 7,
+                    .Connection = static_cast<std::uint8_t>(index == 4 ? 2 : 113), .Shield = 3000, .Health = 1000, .Seat = 2,
                     .Position = { 10.0f, 20.0f, 30.0f + step }, .Biped = 0xE5D1'0011, .Vehicle = 0xE600'0020 });
             }
             sample.Flags.push_back(MatchFlagRow{ .BaseTeam = 1, .State = static_cast<std::uint8_t>(index >= 3 ? 1 : 0),

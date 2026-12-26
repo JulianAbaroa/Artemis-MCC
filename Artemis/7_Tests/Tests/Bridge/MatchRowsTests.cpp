@@ -60,6 +60,7 @@ namespace
     using Blam::Runtime::Object::Type::Biped::Biped;
     using Blam::Runtime::Object::Type::Biped::Damage;
     using Blam::Runtime::Player::Type::Alive::AlivePlayer;
+    using Blam::Runtime::Player::Type::Alive::ConnectionState;
     using Blam::Runtime::Player::Type::Alive::PlayerTable;
     using Bridge::Codec::Match::Type::MatchMemory;
     using Bridge::Codec::Match::Type::MatchRows;
@@ -182,6 +183,8 @@ namespace
         // Values compared, so that a test with nothing to compare does not pass.
         std::size_t Seated{};
         std::size_t FlagsAway{};
+        // Rows with each connection state.
+        std::map<int, std::size_t> Connections{};
         // Largest distance between a flag at home and its stand.
         float StandDistance{};
         double Milliseconds{};
@@ -222,7 +225,8 @@ namespace
             const bool hasBody{ player.Body.has_value() };
 
             film.Check(row.Slot == slotOf(player.Handle) && row.Slot != k_NoSlot && row.Team == static_cast<std::uint8_t>(player.Team) &&
-                row.Biped == player.BipedHandle && row.RespawnTicks == player.RespawnTicks, at, "player");
+                row.Connection == static_cast<std::uint8_t>(player.Connection) && row.Biped == player.BipedHandle && row.RespawnTicks == player.RespawnTicks, at, "player");
+            ++film.Connections[row.Connection];
             film.Check(row.Position.X == player.CameraPosition.X && row.Position.Y == player.CameraPosition.Y && row.Position.Z == player.CameraPosition.Z, at, "position");
             film.Check(row.Bits == (hasBody ? 3 + (player.Body->IsCrouching ? 4 : 0) : 0), at, "bits");
             film.Check(IsNear(row.Shield, hasBody ? player.Body->Shield : std::nullopt), at, "shield");
@@ -442,6 +446,8 @@ TEST_F(MatchReplayTests, AFilmWithFlagsIsRecordedAsItsTicksSay)
         EXPECT_FALSE(film.Description->IsFilm);
         EXPECT_FALSE(film.Description->GameType.empty());
 
+        for (const auto& [state, rows] : film.Connections) std::cout << std::format("[  GMATCH  ] {}: connection {} in {} rows\n", name, state, rows);
+
         for (const std::string& difference : film.Differences) ADD_FAILURE() << difference;
         EXPECT_EQ(film.DifferenceCount, 0u);
         EXPECT_GT(film.Samples.size(), 100u);
@@ -503,6 +509,19 @@ TEST(MatchRowsTests, ASampleSaysWhatTheTickSays)
     EXPECT_EQ(rows.Sample->Flags[0].CarrierSlot, k_NoSlot);
     EXPECT_EQ(rows.Sample->Flags[0].Position.Z, 9.0f);
     EXPECT_EQ(rows.Sample->Flags[0].Stand.Z, 8.5f);
+}
+
+TEST(MatchRowsTests, TheConnectionIsTheRawValueAlsoOneTheEnumDoesNotKnow)
+{
+    Scene scene{ MakeScene() };
+    scene.Table.Rows[0].Connection = ConnectionState::Disconnected;
+    scene.Table.Rows[1].Connection = static_cast<ConnectionState>(113);
+    MatchMemory memory{};
+    const MatchRows rows{ RowCodec::Advance(scene.At(0), 0, memory) };
+
+    ASSERT_TRUE(rows.Sample);
+    EXPECT_EQ(rows.Sample->Players[0].Connection, 2);
+    EXPECT_EQ(rows.Sample->Players[1].Connection, 113);
 }
 
 TEST(MatchRowsTests, ADeadPlayerHasNoVitality)

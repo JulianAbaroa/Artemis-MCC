@@ -93,7 +93,10 @@ export namespace Blam::Layout::MatchFile::Type
         std::uint8_t Slot{ k_NoSlot };
         std::uint8_t Team{};
         std::uint8_t Bits{};
-        std::uint8_t Pad0{};
+        // Connection state as the engine has it. Bits: 1 connected, 2 gone (the engine keeps the row until another player takes it), 8 not in play yet.
+        // note: Look at the bit, not at the value: who leaves before the first spawn is 10. Values with other bits come for a moment (0, 17 and 113 seen)
+        // and are kept as they are.
+        std::uint8_t Connection{};
         // In steps of 1 / k_MatchVitalityScale.
         std::uint16_t Shield{ k_NoValue };
         std::uint16_t Health{ k_NoValue };
