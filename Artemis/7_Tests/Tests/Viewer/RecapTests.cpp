@@ -352,11 +352,11 @@ TEST(RecapFilesTests, ARecordingKeepsWhoIsAliveInTheMapAndWhoHasTheFlag)
     {
         const auto row = [tick](std::uint8_t slot, std::uint8_t bits, std::uint8_t connection) -> MatchPlayerRow
         {
-            return MatchPlayerRow{ .Slot = slot, .Team = 1, .Bits = bits, .Pad0 = connection, .Position = { static_cast<float>(tick), 2.0f, 3.0f }, .Biped = k_Biped + slot };
+            return MatchPlayerRow{ .Slot = slot, .Team = 1, .Bits = bits, .Connection = connection, .Position = { static_cast<float>(tick), 2.0f, 3.0f }, .Biped = k_Biped + slot };
         };
 
-        // Alive, dead with a body, without a body, and one that left.
-        Codec::WriteSample(file, state, MatchSample{ .Row = { .Tick = tick }, .Players = { row(0, 3, 0), row(1, 1, 0), row(2, 0, 0), row(3, 3, 2), row(4, 3, 1) },
+        // Alive, dead with a body, without a body, and two that left, one before the first spawn.
+        Codec::WriteSample(file, state, MatchSample{ .Row = { .Tick = tick }, .Players = { row(0, 3, 0), row(1, 1, 0), row(2, 0, 0), row(3, 3, 2), row(4, 3, 1), row(5, 3, 10) },
             .Flags = { MatchFlagRow{ .BaseTeam = 0, .CarrierSlot = 4 }, MatchFlagRow{ .BaseTeam = 1 } } });
     }
     Codec::WriteEnd(file, state, {});

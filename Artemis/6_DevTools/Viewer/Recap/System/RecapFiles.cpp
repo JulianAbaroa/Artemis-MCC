@@ -31,8 +31,8 @@ namespace
     // Where the recorder of the Mod leaves the matches, inside the Artemis folder.
     constexpr std::string_view k_MatchesFolder{ "Matches" };
 
-    // The connection of a player that left the match.
-    constexpr std::uint8_t k_ConnectionLeft{ 2 };
+    // The bit of MatchPlayerRow::Connection of a player that left the match. It comes with others: who leaves before the first spawn is 10.
+    constexpr std::uint8_t k_ConnectionGone{ 2 };
 
     auto TeamOf(std::uint8_t team) -> Team
     {
@@ -43,7 +43,7 @@ namespace
     auto IsShown(const MatchPlayerRow& row) -> bool
     {
         constexpr std::uint8_t k_Living{ MatchPlayerBit::k_HasBody | MatchPlayerBit::k_IsAlive };
-        return (row.Bits & k_Living) == k_Living && row.Pad0 != k_ConnectionLeft && IsFinite(row.Position);
+        return (row.Bits & k_Living) == k_Living && (row.Connection & k_ConnectionGone) == 0 && IsFinite(row.Position);
     }
 }
 
