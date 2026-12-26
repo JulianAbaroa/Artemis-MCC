@@ -9,6 +9,8 @@ import DevTools.Viewer.Options.Type;
 import DevTools.Viewer.Options.State;
 import DevTools.Viewer.Camera.State;
 import DevTools.Viewer.Inspector.System;
+import DevTools.Viewer.Recap.State;
+import DevTools.Viewer.Recap.System;
 import std;
 
 namespace
@@ -33,12 +35,14 @@ export namespace DevTools::Workbench::Viewer::System
         using OptionsStore = DevTools::Viewer::Options::State::OptionsStore;
         using CameraStore = DevTools::Viewer::Camera::State::CameraStore;
         using InspectorService = DevTools::Viewer::Inspector::System::InspectorService;
+        using RecapStore = DevTools::Viewer::Recap::State::RecapStore;
+        using RecapReaderService = DevTools::Viewer::Recap::System::RecapReaderService;
 
     public:
         // Builds the tooltip of each layer from the flag table.
         ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
             InspectorService& inspectorService, PuppetRequestStore& puppetRequestStore,
-            DrawCaptureStore& drawCaptureStore, EntryInjectionStore& entryInjectionStore);
+            DrawCaptureStore& drawCaptureStore, EntryInjectionStore& entryInjectionStore, RecapStore& recapStore, RecapReaderService& recapReaderService);
         ~ViewerUIService() = default;
 
         ViewerUIService(const ViewerUIService&) = delete;
@@ -56,6 +60,12 @@ export namespace DevTools::Workbench::Viewer::System
         PuppetRequestStore& m_PuppetRequestStore;
         DrawCaptureStore& m_DrawCaptureStore;
         EntryInjectionStore& m_EntryInjectionStore;
+        RecapStore& m_RecapStore;
+        RecapReaderService& m_RecapReaderService;
+
+        // The match file picked in the combo, by its name, and whether the folder was looked at.
+        std::string m_RecapName{};
+        bool m_IsRecapListed{ false };
 
         // What each level of each layer shows, in the order of Layer.
         std::array<std::string, k_LayerCount> m_LayerTooltips{};
@@ -78,11 +88,14 @@ export namespace DevTools::Workbench::Viewer::System
         auto DrawLayerRow(const LayerInfo& layer) -> void;
 
         // Draws the checkboxes of a layer (its Custom values, which put the layer at Custom when touched). The Perception layer adds the focus combo and the
-        // length mode of the objective arrows, and below them come its own scalars.
+        // length mode of the objective arrows, the Match recap layer the file of the match, and below them come its own scalars.
         auto DrawLayerContent(const LayerInfo& layer) -> void;
 
         // Draws the combo that picks the focus of the View layer (the block shown at full strength, DA0402).
         auto DrawViewFocus() -> void;
+
+        // Draws the match files there are, with the buttons that load one and take it away, and what the last load says.
+        auto DrawRecapFile() -> void;
 
         // Draws the combo that picks how long the arrows of the Objectives block are (Normalized or Policy, DA0409).
         auto DrawObjectiveArrows() -> void;

@@ -541,6 +541,12 @@
     <ClCompile Include="Recap\System\RecapRibbon.ixx">
       <Filter>Recap\System</Filter>
     </ClCompile>
+    <ClCompile Include="Recap\System\RecapFiles.cpp">
+      <Filter>Recap\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Recap\System\RecapFiles.ixx">
+      <Filter>Recap\System</Filter>
+    </ClCompile>
     <ClCompile Include="Hud\System\Recap\RecapService.cpp">
       <Filter>Hud\System\Recap</Filter>
     </ClCompile>

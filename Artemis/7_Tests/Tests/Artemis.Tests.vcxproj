@@ -209,6 +209,8 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Recap\State\RecapStore.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\DevTools.Viewer.Recap.System.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapRibbon.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapFiles.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapFiles.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapRibbon.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapTracks.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapTracks.cpp" />

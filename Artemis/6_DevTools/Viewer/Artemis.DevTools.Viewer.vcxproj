@@ -203,6 +203,8 @@
     <ClCompile Include="Recap\System\DevTools.Viewer.Recap.System.ixx" />
     <ClCompile Include="Recap\System\RecapRibbon.cpp" />
     <ClCompile Include="Recap\System\RecapRibbon.ixx" />
+    <ClCompile Include="Recap\System\RecapFiles.cpp" />
+    <ClCompile Include="Recap\System\RecapFiles.ixx" />
     <ClCompile Include="Hud\System\Recap\RecapService.cpp" />
     <ClCompile Include="Hud\System\Recap\RecapService.ixx" />
     <ClCompile Include="Recap\System\RecapTracks.cpp" />

@@ -15,6 +15,7 @@ import DevTools.Gui.Style.Type;
 import DevTools.Gui.Format.System;
 import DevTools.Gui.Widget.System;
 import DevTools.Viewer.Camera.Type;
+import DevTools.Viewer.Recap.Type;
 import DevTools.Viewer.Theater.System;
 import DevTools.Workbench.Options.System;
 import std;
@@ -24,6 +25,8 @@ namespace
     using Perception::Players::Type::Player;
     using Perception::Players::Type::Players;
     using DevTools::Viewer::Camera::Type::Mode;
+    using DevTools::Viewer::Recap::Type::RecapFile;
+    using DevTools::Viewer::Recap::Type::RecapStatus;
     using DevTools::Viewer::Options::Type::Flag;
     using DevTools::Viewer::Options::Type::FlagInfo;
     using DevTools::Viewer::Options::Type::Group;
@@ -145,10 +148,10 @@ namespace DevTools::Workbench::Viewer::System
 {
     ViewerUIService::ViewerUIService(OptionsStore& optionsStore, CameraStore& cameraStore, const ObservedPlayerStore& observedStore, TickStore& tickStore,
         InspectorService& inspectorService, PuppetRequestStore& puppetRequestStore,
-        DrawCaptureStore& drawCaptureStore, EntryInjectionStore& entryInjectionStore) :
+        DrawCaptureStore& drawCaptureStore, EntryInjectionStore& entryInjectionStore, RecapStore& recapStore, RecapReaderService& recapReaderService) :
         m_OptionsStore(optionsStore), m_CameraStore(cameraStore), m_ObservedStore(observedStore), m_TickStore(tickStore),
         m_InspectorService(inspectorService), m_PuppetRequestStore(puppetRequestStore), m_DrawCaptureStore(drawCaptureStore),
-        m_EntryInjectionStore(entryInjectionStore)
+        m_EntryInjectionStore(entryInjectionStore), m_RecapStore(recapStore), m_RecapReaderService(recapReaderService)
     {
         for (const LayerInfo& info : k_Layers)
         {
@@ -333,6 +336,12 @@ namespace DevTools::Workbench::Viewer::System
             this->DrawObjectiveArrows();
         }
 
+        if (layer.Id == Layer::Recap)
+        {
+            hasOptions = true;
+            this->DrawRecapFile();
+        }
+
         if (HasOwnScalars(layer.Id))
         {
             hasOptions = true;
@@ -366,6 +375,49 @@ namespace DevTools::Workbench::Viewer::System
 
             ImGui::EndCombo();
         }
+
+        ImGui::PopID();
+    }
+
+    auto ViewerUIService::DrawRecapFile() -> void
+    {
+        // note: The folder is looked at the first time the layer is open, and then only when the button asks.
+        if (!std::exchange(m_IsRecapListed, true)) m_RecapReaderService.RequestList();
+
+        const RecapStatus status{ m_RecapStore.CopyStatus() };
+        const auto picked{ std::ranges::find(status.Files, m_RecapName, &RecapFile::Name) };
+
+        ImGui::PushID("RecapFile");
+        RowGuiService::LabelBeforeItem("Match", "The match files (.gmatch) of the folder Matches of Artemis, the newest first. Load the one of the film that is open: the recap goes by the tick of the film.");
+
+        if (ImGui::BeginCombo("##match", picked != status.Files.end() ? picked->Name.c_str() : "Pick a match"))
+        {
+            for (const RecapFile& file : status.Files)
+            {
+                const std::string label{ std::format("{} ({:.1f} MB)", file.Name, static_cast<double>(file.Bytes) / 1048576.0) };
+                if (ImGui::Selectable(label.c_str(), file.Name == m_RecapName)) m_RecapName = file.Name;
+            }
+
+            ImGui::EndCombo();
+        }
+
+        ImGui::BeginDisabled(status.IsBusy || picked == status.Files.end());
+        if (ImGui::Button("Load")) m_RecapReaderService.RequestLoad(picked->Path);
+        ImGui::EndDisabled();
+        StatusGuiService::ShowTooltip("Loads the match for the film that is open now. Another film or match takes it away.");
+
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!m_RecapStore.GetMatch());
+        if (ImGui::Button("Unload")) m_RecapStore.SetMatch(nullptr, m_RecapStore.GetEngineStarts());
+        ImGui::EndDisabled();
+
+        ImGui::SameLine();
+        ImGui::BeginDisabled(status.IsBusy);
+        if (ImGui::Button("Refresh list")) m_RecapReaderService.RequestList();
+        ImGui::EndDisabled();
+
+        if (status.IsBusy) ImGui::TextDisabled("Reading...");
+        else if (!status.Message.empty()) ImGui::TextWrapped("%s%s", status.IsProblem ? "Problem: " : "", status.Message.c_str());
 
         ImGui::PopID();
     }

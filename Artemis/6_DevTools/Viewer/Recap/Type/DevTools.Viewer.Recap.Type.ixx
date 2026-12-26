@@ -130,4 +130,24 @@ export namespace DevTools::Viewer::Recap::Type
         Vec2 Position{};
         float Alpha{};
     };
+
+    // A match file of the folder of the matches.
+    struct RecapFile
+    {
+        // The name of the file without its extension.
+        std::string Name{};
+        std::filesystem::path Path{};
+        std::uintmax_t Bytes{ 0 };
+    };
+
+    // What the panel shows of the files and of the last load.
+    struct RecapStatus
+    {
+        // Whether the folder or a match is being read.
+        bool IsBusy{ false };
+        // The newest first.
+        std::vector<RecapFile> Files{};
+        std::string Message{};
+        bool IsProblem{ false };
+    };
 }

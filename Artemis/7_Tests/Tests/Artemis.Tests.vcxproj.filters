@@ -660,6 +660,12 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapRibbon.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapFiles.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapFiles.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapRibbon.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>

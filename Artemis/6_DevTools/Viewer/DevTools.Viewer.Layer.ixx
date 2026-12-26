@@ -40,6 +40,7 @@ import DevTools.Viewer.Wall.System;
 import DevTools.Viewer.Theater.State;
 import DevTools.Viewer.Theater.System;
 import DevTools.Viewer.Recap.State;
+import DevTools.Viewer.Recap.System;
 import std;
 
 namespace
@@ -109,6 +110,7 @@ export namespace DevTools::Viewer
         using MapService = DevTools::Viewer::Map::System::MapService;
         using HudService = DevTools::Viewer::Hud::System::HudService;
         using LabelService = DevTools::Viewer::Hud::System::LabelService;
+        using RecapReaderService = DevTools::Viewer::Recap::System::RecapReaderService;
         using RecapService = DevTools::Viewer::Hud::System::RecapService;
         using AgentStripService = DevTools::Viewer::Hud::System::AgentStripService;
         using InspectorService = DevTools::Viewer::Inspector::System::InspectorService;
@@ -146,6 +148,7 @@ export namespace DevTools::Viewer
             m_LabelService(m_CollidableStore, m_CameraService, m_SceneService, m_OptionsStore, m_SelectionStore),
             m_AgentStripService(m_SceneService, m_OptionsStore, m_SelectionStore),
             m_InspectorService(m_SceneService, m_CollidableStore, m_SelectionStore, engine.m_PlayerActionStore, engine.m_BotStore),
+            m_RecapReaderService(service.m_Log, service.m_SettingsStore, m_RecapStore),
             m_RecapService(m_RecapStore, m_SceneService, m_CameraService, m_OptionsStore)
         {
             auto& lifecycle = engine.m_LifecycleService;
@@ -344,6 +347,7 @@ export namespace DevTools::Viewer
         LabelService m_LabelService;
         AgentStripService m_AgentStripService;
         InspectorService m_InspectorService;
+        RecapReaderService m_RecapReaderService;
         RecapService m_RecapService;
     };
 }

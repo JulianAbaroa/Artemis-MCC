@@ -2,6 +2,8 @@
 
 import Common.Math.Type;
 import Common.Team.Type;
+import Blam.Layout.MatchFile.Type;
+import Blam.Layout.MatchFile.System;
 import DevTools.Viewer.Recap.Type;
 import DevTools.Viewer.Recap.State;
 import DevTools.Viewer.Recap.System;
@@ -14,6 +16,13 @@ namespace
     using Common::Math::Type::Vec3;
     using Common::Team::Type::Team;
     using DevTools::Viewer::Recap::State::RecapStore;
+    using Blam::Layout::MatchFile::Type::MatchFlagRow;
+    using Blam::Layout::MatchFile::Type::MatchMeta;
+    using Blam::Layout::MatchFile::Type::MatchPlayerRow;
+    using Blam::Layout::MatchFile::Type::MatchSample;
+    using Blam::Layout::MatchFile::Type::MatchWriterState;
+    using DevTools::Viewer::Recap::System::ListRecapFiles;
+    using DevTools::Viewer::Recap::System::MakeRecapMatch;
     using DevTools::Viewer::Recap::System::MakeRecapFrame;
     using DevTools::Viewer::Recap::System::MakeRecapTracks;
     using DevTools::Viewer::Recap::System::MakeRibbon;
@@ -291,11 +300,11 @@ TEST(RecapStoreTests, AMatchTakenOutlivesTheOneThatReplacesIt)
     EXPECT_EQ(store.GetMatch(), nullptr);
     EXPECT_EQ(store.GetMapVariant(), "");
 
-    store.SetMatch(std::make_shared<const RecapMatch>(RecapMatch{ .MapVariant = "Desert Bus" }));
+    store.SetMatch(std::make_shared<const RecapMatch>(RecapMatch{ .MapVariant = "Desert Bus" }), store.GetEngineStarts());
     const std::shared_ptr<const RecapMatch> taken{ store.GetMatch() };
     EXPECT_EQ(store.GetMapVariant(), "Desert Bus");
 
-    store.SetMatch(nullptr);
+    store.SetMatch(nullptr, store.GetEngineStarts());
     EXPECT_EQ(store.GetMapVariant(), "");
     EXPECT_EQ(taken->MapVariant, "Desert Bus");
 }
@@ -304,11 +313,86 @@ TEST(RecapStoreTests, AMatchIsTakenAwayWhenAnotherEngineStarts)
 {
     RecapStore store{};
     store.ObserveEngineStarts(3);
-    store.SetMatch(std::make_shared<const RecapMatch>(RecapMatch{ .MapVariant = "Desert Bus" }));
+    store.SetMatch(std::make_shared<const RecapMatch>(RecapMatch{ .MapVariant = "Desert Bus" }), store.GetEngineStarts());
 
     store.ObserveEngineStarts(3);
     EXPECT_EQ(store.GetMapVariant(), "Desert Bus");
 
     store.ObserveEngineStarts(4);
     EXPECT_EQ(store.GetMatch(), nullptr);
+}
+
+TEST(RecapStoreTests, AMatchReadForTheFilmBeforeIsNotTaken)
+{
+    RecapStore store{};
+    store.ObserveEngineStarts(3);
+    const std::uint64_t asked{ store.GetEngineStarts() };
+    store.ObserveEngineStarts(4);
+
+    EXPECT_FALSE(store.SetMatch(std::make_shared<const RecapMatch>(), asked));
+    EXPECT_EQ(store.GetMatch(), nullptr);
+
+    EXPECT_TRUE(store.BeginRead());
+    EXPECT_FALSE(store.BeginRead());
+    store.EndRead("why", true);
+    EXPECT_TRUE(store.CopyStatus().IsProblem);
+    EXPECT_TRUE(store.BeginRead());
+}
+
+TEST(RecapFilesTests, ARecordingKeepsWhoIsAliveInTheMapAndWhoHasTheFlag)
+{
+    // The file as the recorder writes it, read back with the reader of the format.
+    std::stringstream file{ std::ios::in | std::ios::out | std::ios::binary };
+    MatchWriterState state{};
+    namespace Codec = Blam::Layout::MatchFile::System;
+    Codec::WriteFileHeader(file, state);
+    Codec::WriteMeta(file, state, MatchMeta{ .MapVariant = "Desert Bus" });
+
+    for (const std::uint32_t tick : { 60u, 66u })
+    {
+        const auto row = [tick](std::uint8_t slot, std::uint8_t bits, std::uint8_t connection) -> MatchPlayerRow
+        {
+            return MatchPlayerRow{ .Slot = slot, .Team = 1, .Bits = bits, .Pad0 = connection, .Position = { static_cast<float>(tick), 2.0f, 3.0f }, .Biped = k_Biped + slot };
+        };
+
+        // Alive, dead with a body, without a body, and one that left.
+        Codec::WriteSample(file, state, MatchSample{ .Row = { .Tick = tick }, .Players = { row(0, 3, 0), row(1, 1, 0), row(2, 0, 0), row(3, 3, 2), row(4, 3, 1) },
+            .Flags = { MatchFlagRow{ .BaseTeam = 0, .CarrierSlot = 4 }, MatchFlagRow{ .BaseTeam = 1 } } });
+    }
+    Codec::WriteEnd(file, state, {});
+
+    const auto reading{ Codec::ReadMatch(file) };
+    ASSERT_EQ(reading.Problem, "");
+    const RecapMatch match{ MakeRecapMatch(reading.Recording) };
+
+    EXPECT_EQ(match.MapVariant, "Desert Bus");
+    EXPECT_EQ(match.FirstTick, 60u);
+    EXPECT_EQ(match.LastTick, 66u);
+    ASSERT_EQ(match.Tracks.size(), 2u);
+    EXPECT_EQ(match.Tracks[0].Slot, 0);
+    EXPECT_EQ(match.Tracks[1].Slot, 4);
+    EXPECT_EQ(match.Tracks[0].Points[1].Team, Team::Blue);
+    EXPECT_FLOAT_EQ(match.Tracks[0].Points[1].Position.X, 66.0f);
+    EXPECT_FALSE(match.Tracks[0].Points[0].Flag);
+    EXPECT_EQ(match.Tracks[1].Points[0].Flag, Team::Red);
+}
+
+TEST(RecapFilesTests, OnlyTheMatchFilesAreListedAndAMissingFolderIsEmpty)
+{
+    const std::filesystem::path folder{ std::filesystem::temp_directory_path() / std::format("artemis_recap_{}", std::chrono::steady_clock::now().time_since_epoch().count()) };
+    EXPECT_TRUE(ListRecapFiles(folder).empty());
+
+    std::filesystem::create_directories(folder);
+    const auto now{ std::filesystem::file_time_type::clock::now() };
+    for (const auto& [name, age] : { std::pair{ "old.gmatch", 2 }, std::pair{ "new.gmatch", 1 }, std::pair{ "now.gmatch.part", 0 }, std::pair{ "note.txt", 0 } })
+    {
+        std::ofstream{ folder / name } << "x";
+        std::filesystem::last_write_time(folder / name, now - std::chrono::hours{ age });
+    }
+
+    const auto files{ ListRecapFiles(folder) };
+    std::filesystem::remove_all(folder);
+    ASSERT_EQ(files.size(), 2u);
+    EXPECT_EQ(files[0].Name, "new");
+    EXPECT_EQ(files[1].Name, "old");
 }
