@@ -152,7 +152,8 @@ export namespace Blam::Layout::MatchFile::Type
     static_assert(sizeof(MatchEventRow) == 32);
 
     // One of the attacker slots of a biped, written when it changes.
-    // note: The fractions add up every hit of that attacker until the shield of the biped starts to recharge.
+    // note: The fractions add up every hit of that attacker until its slot empties, when the shield of the biped starts to recharge or another attacker takes
+    // it. Then a row with that AttackerSlot and both fractions at 0 says that its damage does not count anymore. A biped that goes away writes none.
     struct MatchDamageRow
     {
         // Tick in which the change is seen.
