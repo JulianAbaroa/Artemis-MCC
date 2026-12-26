@@ -59,7 +59,8 @@ export namespace Blam::Layout::Object::Type::Obje::Offset
     constexpr std::size_t k_Unknown104                                  = 0x104;  // uint32.
     constexpr std::size_t k_Unknown108                                  = 0x108;  // uint16.
     constexpr std::size_t k_Unknown10a                                  = 0x10A;  // uint16.
-    constexpr std::size_t k_Unknown110                                  = 0x110;  // uint32.
+    constexpr std::size_t k_MaxHealth                                   = 0x10C;  // float32.
+    constexpr std::size_t k_MaxShield                                   = 0x110;  // float32.
     constexpr std::size_t k_Unknown114                                  = 0x114;  // uint32.
     constexpr std::size_t k_Unknown118                                  = 0x118;  // uint64.
     constexpr std::size_t k_Unknown120                                  = 0x120;  // uint32.

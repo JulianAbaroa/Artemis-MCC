@@ -265,6 +265,7 @@
     <ClCompile Include="Animation\FeetTests.cpp" />
     <ClCompile Include="Animation\PlayerTests.cpp" />
     <ClCompile Include="Bridge\TransportTests.cpp" />
+    <ClCompile Include="Bridge\MatchRowsTests.cpp" />
     <ClCompile Include="Bridge\FlatTests.cpp" />
     <ClCompile Include="Common\DxbcTests.cpp" />
     <ClCompile Include="Common\HashTests.cpp" />

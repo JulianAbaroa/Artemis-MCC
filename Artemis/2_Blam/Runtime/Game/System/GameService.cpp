@@ -1,6 +1,7 @@
 module Blam.Runtime.Game.System;
 
 import Common.Engine.Type;
+import Common.Text.System;
 import Blam.Layout.Object.Type;
 import Blam.Layout.Game.Type;
 import Blam.Layout.Snapshot.Type;
@@ -16,16 +17,20 @@ namespace
     using Blam::Layout::Snapshot::Type::Snapshot;
 
     using Blam::Runtime::Game::Type::Alive::AliveMegaloObject;
+    using Blam::Runtime::Game::Type::Alive::MatchDescription;
 
     using Common::Engine::Type::k_MaxPlayers;
     using Common::Engine::Type::k_MaxTeams;
     using Common::Engine::Type::k_TicksPerSecond;
     using Common::Engine::Type::k_NoHandle;
+    using Common::Text::System::WideToUtf8;
     using Blam::Layout::Object::Type::Constant::k_TimeGlobalsEngineTickOffset;
     using Blam::Layout::Object::Type::Constant::k_EventGlobalsSequenceOffset;
     using Blam::Layout::Object::Type::Constant::k_EventGlobalsClientSequenceOffset;
     using Blam::Layout::Object::Type::Constant::k_GameGlobalsSimulationTypeOffset;
     using Blam::Layout::Object::Type::Constant::k_SimulationTypeClient;
+    using Blam::Layout::Object::Type::Constant::k_GameGlobalsTheaterOffset;
+    using Blam::Layout::Object::Type::Constant::k_GameGlobalsMapVariant;
     using Blam::Layout::Object::Type::Constant::k_MaxMegaloObjects;
     using Blam::Layout::Object::Type::Constant::k_MegaloObjectSize;
     using Blam::Layout::Game::Type::Offset::k_GameEnginePlayerScores;
@@ -40,6 +45,9 @@ namespace
     using Blam::Layout::Game::Type::Offset::k_GameGlobalsGameVariant;
     using Blam::Layout::Game::Type::Offset::k_VariantModeFirst;
     using Blam::Layout::Game::Type::Offset::k_VariantModeLast;
+    using Blam::Layout::Game::Type::Offset::k_VariantName;
+    using Blam::Layout::Game::Type::Offset::k_MapVariantName;
+    using Blam::Layout::Game::Type::Offset::k_VariantNameLength;
     using Blam::Layout::Game::Type::Offset::k_VariantRoundLimit;
     using Blam::Layout::Game::Type::Offset::k_VariantRoundTimeLimit;
     using Blam::Layout::Game::Type::Offset::k_VariantRoundsToWin;
@@ -124,6 +132,17 @@ namespace
 
 namespace Blam::Runtime::Game::System
 {
+    auto DescribeMatch(const Snapshot& snapshot) -> std::optional<MatchDescription>
+    {
+        if (!snapshot.IsCaptured(RegionId::GameGlobals)) return std::nullopt;
+
+        const auto nameAt{ [&snapshot](std::size_t offset) {
+            return WideToUtf8(snapshot.ReadArray<char16_t, k_VariantNameLength>(RegionId::GameGlobals, offset));
+        } };
+        return MatchDescription{ .IsFilm = snapshot.Read<std::uint8_t>(RegionId::GameGlobals, k_GameGlobalsTheaterOffset) != 0,
+            .MapVariant = nameAt(k_GameGlobalsMapVariant + k_MapVariantName), .GameType = nameAt(k_GameGlobalsGameVariant + k_VariantName) };
+    }
+
     auto GameService::Update(const Snapshot& snapshot) -> void
     {
         if (!snapshot.HasThreadContext) return;

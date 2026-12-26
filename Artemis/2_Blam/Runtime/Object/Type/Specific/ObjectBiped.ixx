@@ -41,14 +41,14 @@ export namespace Blam::Runtime::Object::Type::Biped
         Plasma = 1,
     };
 
-    // Last hit of one attacker (unit 0x4DC, one slot of 0x18 bytes per attacker).
+    // What one attacker did (unit 0x4DC, one slot of 0x18 bytes per attacker).
     struct Damage
     {
         // Game tick of the last hit, the clock of TicksAlive and TicksSinceDamage.
         std::uint32_t Tick{};
 
-        // Health and shield damage of the last hit, as fractions of their maximum.
-        // note: Not accumulated. Several hits of the same attacker keep only the values of the last one.
+        // Health and shield damage of all its hits, as fractions of AliveObject::MaxHealth and MaxShield.
+        // note: They add up until the slot empties (measured over 1013 hits in a row of the same attacker: none went down).
         float Health{};
         float Shield{};
 
@@ -122,6 +122,9 @@ export namespace Blam::Runtime::Object::Type::Biped
         GrenadeType SelectedGrenade{};
         std::uint8_t FragGrenades{};
         std::uint8_t PlasmaGrenades{};
+
+        // Seat of the vehicle it is in, the index in the seat block of its tag, or -1 when it is not seated (unit 0x336).
+        std::int16_t SeatIndex{ -1 };
 
         // Attackers since the shield last started recharging, at most four, in order of their first hit.
         // note: Empty once the shield starts recharging. Kept after death, so the killer is the one with the latest Tick.

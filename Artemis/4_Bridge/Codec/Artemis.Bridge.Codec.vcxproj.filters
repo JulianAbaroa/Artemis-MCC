@@ -1,6 +1,15 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="Match">
+      <UniqueIdentifier>{bb4b5820-4224-550b-a417-92190a4275ed}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Match\System">
+      <UniqueIdentifier>{49d46044-e6b5-5bde-92b6-d7bca360c417}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Match\Type">
+      <UniqueIdentifier>{ef53f4a1-e753-57e8-adbf-085a41fd336e}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Dump">
       <UniqueIdentifier>{f77a2ef4-3243-55b6-b3aa-a5fdd9270c59}</UniqueIdentifier>
     </Filter>
@@ -78,6 +87,15 @@
     </ClCompile>
     <ClCompile Include="Pipeline\System\PipelineService.ixx">
       <Filter>Pipeline\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Match\System\Bridge.Codec.Match.System.cpp">
+      <Filter>Match\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Match\System\Bridge.Codec.Match.System.ixx">
+      <Filter>Match\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Match\Type\Bridge.Codec.Match.Type.ixx">
+      <Filter>Match\Type</Filter>
     </ClCompile>
     <ClCompile Include="Pipeline\Type\Bridge.Codec.Pipeline.Type.ixx">
       <Filter>Pipeline\Type</Filter>

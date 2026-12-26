@@ -84,6 +84,9 @@
     <ClCompile Include="Bridge\TransportTests.cpp">
       <Filter>Bridge</Filter>
     </ClCompile>
+    <ClCompile Include="Bridge\MatchRowsTests.cpp">
+      <Filter>Bridge</Filter>
+    </ClCompile>
     <ClCompile Include="Bridge\FlatTests.cpp">
       <Filter>Bridge</Filter>
     </ClCompile>
