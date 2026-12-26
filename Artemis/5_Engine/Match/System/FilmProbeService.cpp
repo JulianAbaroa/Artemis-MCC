@@ -1,10 +1,16 @@
+module;
+
+#include <windows.h>
+
 module Engine.Match.System;
 import :FilmProbe;
 
+import Engine.Base.Host.Type;
 import std;
 
 namespace
 {
+    using Engine::Base::Host::Type::k_GameModuleName;
     using Engine::Match::Type::LobbyProbe::ProbeSnapshot;
     using Engine::Match::Type::LobbyProbe::ProbeState;
 
@@ -158,6 +164,13 @@ namespace Engine::Match::System
             .Read = m_MemoryReaderService.Read<std::int32_t>(reachBase, k_FilmReadRva),
             .Required = m_MemoryReaderService.Read<std::int32_t>(reachBase, k_FilmRequiredRva),
             .Scale = m_MemoryReaderService.Read<float>(reachBase, k_FilmScaleRva) };
+    }
+
+    auto FilmProbeService::ReadCurrentProgress() const -> std::optional<FilmProgress>
+    {
+        const auto reachBase{ reinterpret_cast<std::uintptr_t>(::GetModuleHandleW(k_GameModuleName)) };
+        if (reachBase == 0 || !this->IsExpectedReach(reachBase)) return std::nullopt;
+        return this->ReadProgress(reachBase);
     }
 
     auto FilmProbeService::ReadFilms(std::uintptr_t moduleBase) const -> std::vector<ProbeFilm>

@@ -64,6 +64,16 @@ export namespace Blam::Runtime::Game::Type::Alive
         using vector::vector;
     };
 
+    // What a match is, the same from its first tick to its last one.
+    struct MatchDescription
+    {
+        // The theater plays a film.
+        bool IsFilm{ false };
+        // Names as they are stored, empty when the match has none.
+        std::string MapVariant{};
+        std::string GameType{};
+    };
+
     // Game globals of one tick: clock, phase, scores and the new entries of the event ring.
     struct AliveGame
     {

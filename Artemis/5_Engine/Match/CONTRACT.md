@@ -6,7 +6,7 @@ Group `5_Engine` - static library inside the game process - the cycle of matches
 Sees and drives the match cycle of MCC: copies the vtable of the engine interface (`EngineInterfaceDetour`) to know when an engine
 starts and is destroyed, keeps a library of recorded match configurations (`<storage>/MatchConfigs/<name>.bin`) and transplants
 the pending one into the next start, writes the match setup into that copy (`Engine.Base.MatchSetup`, DA0286: preset and map variant, restored whole if either fails; `BeginStart` runs on every start and the start also consumes a setup request no round break served), and presses START on the custom games lobby from the MCC lifecycle update
-(`LifecycleUpdateDetour`). It also has the lobby probe (`LobbyProbeDetour`, RE.LOBBY) and the film probe (`FilmProbeDetour`, DA0548), two development tools that are off by default.
+(`LifecycleUpdateDetour`). It also has the lobby probe (`LobbyProbeDetour`, RE.LOBBY) and the film probe (`FilmProbeDetour`, DA0548), two development tools that are off by default. `FilmProbeService::ReadCurrentProgress` needs no hook: the match recorder reads with it whether a film is at its end (BOT1).
 
 The lobby probe measures how MCC goes from the main menu to the custom games lobby while the user walks it by hand. It is on only if the file
 `<storage>/lobby_probe.on` exists when Artemis starts (any content; the storage folder is `%LOCALAPPDATA%\Artemis`, and Artemis only has one with `useAppData=1` in its `config.ini`:

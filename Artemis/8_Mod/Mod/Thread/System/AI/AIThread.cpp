@@ -9,6 +9,7 @@ import Contract.Bridge.Type;
 import Control.Lockstep.Type;
 import Engine.Base.Lifecycle.Type;
 import Blam.Layout.Pose.Type;
+import Blam.Runtime.Game.System;
 import Blam.Runtime.Player.Type;
 import Blam.Runtime.Pose.System;
 import Views.View.System;
@@ -113,6 +114,9 @@ namespace Mod::Thread::System
                     tick->Clock.AiStartQpc = m_Transport.m_BridgeService.ReadQpc();
                     this->ProcessTick(*tick);
                 }
+
+                // The engine does not end the match of a film at its last frame, and no tick says it: the writer thread looks at the film and says it here.
+                if (m_MatchRecorder.EndMarkedFilm(steady_clock::now())) m_IsFilmRecorded = true;
                 break;
             }
 
@@ -124,6 +128,7 @@ namespace Mod::Thread::System
         }
 
         this->SetConsuming(false);
+        m_MatchRecorder.End("shutdown", false);
 
         logs.Message("[AIThread] INFO: Stopped.");
     }
@@ -221,6 +226,7 @@ namespace Mod::Thread::System
 
         // After the decision went to the FlatStore and the observers ran, so building and quantizing the poses adds nothing to the lockstep latency.
         // The tick is still in progress (EndTick is below), so the tables it reads are not cleaned.
+        this->RecordMatch(tick);
         this->RecordPose(tick);
 
         const auto tickEnd{ steady_clock::now() };
@@ -235,9 +241,33 @@ namespace Mod::Thread::System
         if (sweepNs >= static_cast<std::uint64_t>(k_SlowSweep.count())) this->ReportSlowSweep(sweepNs);
     }
 
+    auto AIThread::RecordMatch(const CapturedTick& tick) -> void
+    {
+        if (!m_Description) m_Description = Blam::Runtime::Game::System::DescribeMatch(*tick.Snapshot);
+        if (!m_Description || !m_MatchRecorder.IsConfigured() || m_IsFilmRecorded) return;
+
+        if (!m_Service.m_SettingsStore.IsMatchRecordingActive(m_Description->IsFilm))
+        {
+            m_MatchRecorder.End("off", false);
+            return;
+        }
+
+        const auto assembled{ m_Export.m_TickStore.Acquire() };
+        if (!assembled) return;
+
+        if (!m_MatchRecorder.IsRecording())
+        {
+            m_MatchRecorder.Begin({ .IsFilm = m_Description->IsFilm, .Map = std::filesystem::path{ m_Map.m_FileStore.GetMapFilePath() }.stem().string(),
+                .MapVariant = m_Description->MapVariant, .GameType = m_Description->GameType });
+        }
+        m_MatchRecorder.Record(*assembled, tick.DroppedBefore);
+    }
+
     auto AIThread::RecordPose(const CapturedTick& tick) -> void
     {
-        if (!m_Pose.IsConfigured() || !m_Service.m_SettingsStore.IsPoseRecordingActive()) return;
+        const auto& settings{ m_Service.m_SettingsStore };
+        if (!m_Pose.IsConfigured() || !settings.IsPoseRecordingActive()) return;
+        if (m_Description && m_Description->IsFilm && !settings.IsPoseRecordingInFilmsEnabled()) return;
 
         const Snapshot& snapshot{ *tick.Snapshot };
         if (snapshot.IsLight && !snapshot.IsPoseSample) return;
@@ -392,6 +422,9 @@ namespace Mod::Thread::System
         this->SetConsuming(false);
         this->DiscardPending();
         m_Pose.EndMatch();
+        m_MatchRecorder.End("unload", false);
+        m_Description.reset();
+        m_IsFilmRecorded = false;
         m_IsLoaded = false;
         m_Last = 0;
     }

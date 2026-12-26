@@ -21,6 +21,7 @@ namespace
     using Blam::Layout::Player::Type::Size::k_TagLength;
 
     using Blam::Layout::Player::Type::Offset::k_Handle;
+    using Blam::Layout::Player::Type::Offset::k_Xuid;
     using Blam::Layout::Player::Type::Offset::k_ConnectionState;
     using Blam::Layout::Player::Type::Offset::k_AliveBipedHandle;
     using Blam::Layout::Player::Type::Offset::k_DeadBipedHandle;
@@ -75,6 +76,7 @@ namespace Blam::Runtime::Player::System
         AlivePlayer player{};
 
         player.Handle = handle;
+        player.Xuid = snapshot.Read<std::uint64_t>(RegionId::PlayerArray, entry + k_Xuid);
 
         this->ReadSlot(snapshot, entry, handle & k_HandleIndexMask, player);
 

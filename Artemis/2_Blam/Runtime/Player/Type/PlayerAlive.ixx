@@ -29,6 +29,9 @@ export namespace Blam::Runtime::Player::Type::Alive
         // The salt is in the high 16 bits and the table index in the low 16 bits.
         std::uint32_t Handle{};
 
+        // Identity of the person, the same when they leave and come back with another handle. 0 without one (a bot).
+        std::uint64_t Xuid{};
+
         ConnectionState ConnectionState{};
         Team Team{};
 

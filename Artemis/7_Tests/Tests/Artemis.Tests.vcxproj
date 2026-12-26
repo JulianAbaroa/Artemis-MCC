@@ -241,6 +241,10 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Options\Type\DevTools.Viewer.Options.Type.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Options\State\OptionsStore.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Options\State\OptionsStore.cpp" />
+    <ClCompile Include="..\..\8_Mod\Mod\Match\Type\Mod.Match.Type.ixx" />
+    <ClCompile Include="..\..\8_Mod\Mod\Match\System\Mod.Match.System.ixx" />
+    <ClCompile Include="..\..\8_Mod\Mod\Match\System\MatchRecorderService.cpp" />
+    <ClCompile Include="Engine\MatchRecorderTests.cpp" />
     <ClCompile Include="..\..\8_Mod\Mod\Pose\Type\Mod.Pose.Type.ixx" />
     <ClCompile Include="..\..\8_Mod\Mod\Pose\State\Mod.Pose.State.ixx" />
     <ClCompile Include="..\..\8_Mod\Mod\Pose\State\PoseQueueStore.cpp" />
@@ -257,6 +261,7 @@
     <ClCompile Include="Blam\RawObjectTableTests.cpp" />
     <ClCompile Include="Blam\RuntimeTests.cpp" />
     <ClCompile Include="Blam\PoseRuntimeTests.cpp" />
+    <ClCompile Include="Blam\MatchFileTests.cpp" />
     <ClCompile Include="Blam\PoseTests.cpp" />
     <ClCompile Include="Blam\SnapshotRecordTests.cpp" />
     <ClCompile Include="Blam\TagResolverTests.cpp" />
@@ -273,6 +278,7 @@
     <ClCompile Include="Animation\FeetTests.cpp" />
     <ClCompile Include="Animation\PlayerTests.cpp" />
     <ClCompile Include="Bridge\TransportTests.cpp" />
+    <ClCompile Include="Bridge\MatchRowsTests.cpp" />
     <ClCompile Include="Bridge\FlatTests.cpp" />
     <ClCompile Include="Common\DxbcTests.cpp" />
     <ClCompile Include="Common\HashTests.cpp" />

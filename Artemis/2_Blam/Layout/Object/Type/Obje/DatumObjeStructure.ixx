@@ -75,8 +75,8 @@ export namespace Blam::Layout::Object::Type::Obje::Structure
         std::uint32_t Unknown104;  // 0x104  uint32. | R2 W2 src=call 180013464 W:FUN_1804dbddc
         std::uint16_t Unknown108;  // 0x108  uint16. | R2 W1 src=INT_OR W:FUN_1804e505c
         std::uint16_t Unknown10a;  // 0x10A  uint16. | R2 W1 src=INT_OR W:FUN_1804e505c
-        std::uint8_t  _gap_0x10C[0x4];
-        std::uint32_t Unknown110;  // 0x110  uint32. | R1 W0 R:obje_sa8
+        float        MaxHealth;  // 0x10C  float32. | Health of the object at full vitality, what a health fraction of the attacker slots of a unit (0x4E0) is of. Measured 2026-12-26 over a film of 30 min: 45 in most bipeds, 50 in some.
+        float        MaxShield;  // 0x110  float32. | Shield of the object at full vitality, what a shield fraction of the attacker slots of a unit (0x4E4) is of. Measured 2026-12-26 with 0x10C: 70 in most bipeds, 79 in some. Read by obje_sa8.
         std::uint32_t Unknown114;  // 0x114  uint32. | R3 W0 R:FUN_180141830,FUN_180145a68,FUN_1801415b0
         std::uint64_t Unknown118;  // 0x118  uint64. | R4 W0 R:FUN_180141830,FUN_1804cd958,FUN_1801415b0
         std::uint32_t Unknown120;  // 0x120  uint32. | R3 W0 R:obje_sa8,FUN_1804cd958,FUN_1801415b0

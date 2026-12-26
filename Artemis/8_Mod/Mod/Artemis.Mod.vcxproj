@@ -129,6 +129,11 @@
     <ClCompile Include="Thread\System\Pose\PoseThread.ixx" />
     <ClCompile Include="Thread\System\Main\MainThread.cpp" />
     <ClCompile Include="Thread\System\Main\MainThread.ixx" />
+    <ClCompile Include="Match\System\MatchRecorderService.cpp" />
+    <ClCompile Include="Match\System\Mod.Match.System.ixx" />
+    <ClCompile Include="Match\Type\Mod.Match.Type.ixx" />
+    <ClCompile Include="Thread\System\Match\MatchThread.cpp" />
+    <ClCompile Include="Thread\System\Match\MatchThread.ixx" />
     <ClCompile Include="Pose\State\Mod.Pose.State.ixx" />
     <ClCompile Include="Pose\State\PoseQueueStore.cpp" />
     <ClCompile Include="Pose\System\Mod.Pose.System.ixx" />

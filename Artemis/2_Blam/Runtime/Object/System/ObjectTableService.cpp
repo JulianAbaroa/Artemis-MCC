@@ -285,6 +285,8 @@ namespace Blam::Runtime::Object::System
 
         object.BoundingRadius = datum.Read<float>(ObjeOffset::k_BoundingRadius);
         object.DamageReceived = datum.Read<float>(ObjeOffset::k_DamageReceived);
+        object.MaxHealth = datum.Read<float>(ObjeOffset::k_MaxHealth);
+        object.MaxShield = datum.Read<float>(ObjeOffset::k_MaxShield);
         object.IsInPhantom = (datum.Read<std::uint32_t>(ObjeOffset::k_ObjectFlags2) & k_InPhantomBit) != 0;
 
         object.HlmtVariant = datum.Read<std::uint16_t>(ObjeOffset::k_ModelVariant);
@@ -514,6 +516,8 @@ namespace Blam::Runtime::Object::System
         biped.SelectedGrenade = datum.Read<GrenadeType>(UnitOffset::k_SelectedGrenadeType);
         biped.FragGrenades = datum.Read<std::uint8_t>(UnitOffset::k_FragGrenadeCount);
         biped.PlasmaGrenades = datum.Read<std::uint8_t>(UnitOffset::k_PlasmaGrenadeCount);
+
+        biped.SeatIndex = datum.Read<std::int16_t>(UnitOffset::k_ParentSeatIndex);
 
         for (std::size_t i{ 0 }; i < k_DamageSlots; ++i)
         {

@@ -84,6 +84,9 @@
     <ClCompile Include="Bridge\TransportTests.cpp">
       <Filter>Bridge</Filter>
     </ClCompile>
+    <ClCompile Include="Bridge\MatchRowsTests.cpp">
+      <Filter>Bridge</Filter>
+    </ClCompile>
     <ClCompile Include="Bridge\FlatTests.cpp">
       <Filter>Bridge</Filter>
     </ClCompile>
@@ -313,6 +316,18 @@
       <Filter>Blam</Filter>
     </ClCompile>
     <ClCompile Include="Engine\TickProducerTests.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\8_Mod\Mod\Match\Type\Mod.Match.Type.ixx">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\8_Mod\Mod\Match\System\Mod.Match.System.ixx">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\8_Mod\Mod\Match\System\MatchRecorderService.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="Engine\MatchRecorderTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
     <ClCompile Include="..\..\8_Mod\Mod\Pose\Type\Mod.Pose.Type.ixx">
@@ -820,6 +835,9 @@
       <Filter>Support</Filter>
     </ClCompile>
     <ClCompile Include="Blam\PoseRuntimeTests.cpp">
+      <Filter>Blam</Filter>
+    </ClCompile>
+    <ClCompile Include="Blam\MatchFileTests.cpp">
       <Filter>Blam</Filter>
     </ClCompile>
     <ClCompile Include="Blam\PoseTests.cpp">

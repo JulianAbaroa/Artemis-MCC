@@ -61,6 +61,12 @@ export namespace Blam::Layout::Game::Type::Offset
     constexpr std::uint8_t k_VariantModeFirst{ 1 };
     constexpr std::uint8_t k_VariantModeLast{ 3 };
 
+    // Name of the game variant and name of the map variant (from the first byte of each), UTF-16 with a 0 at the end. Read in the recordings of ctf_c and
+    // ctf_d and in the films of the theater.
+    constexpr std::uintptr_t k_VariantName{ 0x8C };
+    constexpr std::uintptr_t k_MapVariantName{ 0x80 };
+    constexpr std::size_t k_VariantNameLength{ 128 };
+
     // Fields of the game variant: time limit of a round in minutes (0 none) and limit of rounds, both uint8 (A14 5.7).
     constexpr std::uintptr_t k_VariantRoundTimeLimit{ 0x2BE };
     constexpr std::uintptr_t k_VariantRoundLimit{ 0x2BF };

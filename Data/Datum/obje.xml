@@ -49,7 +49,8 @@
 	<uint32 name="Unknown 104" offset="0x104" confidence="unknown" tooltip="R2 W2 src=call 180013464 W:FUN_1804dbddc" />
 	<uint16 name="Unknown 108" offset="0x108" confidence="unknown" tooltip="R2 W1 src=INT_OR W:FUN_1804e505c" />
 	<uint16 name="Unknown 10A" offset="0x10A" confidence="unknown" tooltip="R2 W1 src=INT_OR W:FUN_1804e505c" />
-	<uint32 name="Unknown 110" offset="0x110" confidence="unknown" tooltip="R1 W0 R:obje_sa8" />
+	<float32 name="Max Health" offset="0x10C" confidence="high" exposed="true" tooltip="Health of the object at full vitality, what a health fraction of the attacker slots of a unit (0x4E0) is of. Measured 2026-12-26 over a film of 30 min: 45 in most bipeds, 50 in some." />
+	<float32 name="Max Shield" offset="0x110" confidence="high" exposed="true" tooltip="Shield of the object at full vitality, what a shield fraction of the attacker slots of a unit (0x4E4) is of. Measured 2026-12-26 with 0x10C: 70 in most bipeds, 79 in some. Read by obje_sa8." />
 	<uint32 name="Unknown 114" offset="0x114" confidence="unknown" tooltip="R3 W0 R:FUN_180141830,FUN_180145a68,FUN_1801415b0" />
 	<uint64 name="Unknown 118" offset="0x118" confidence="unknown" tooltip="R4 W0 R:FUN_180141830,FUN_1804cd958,FUN_1801415b0" />
 	<uint32 name="Unknown 120" offset="0x120" confidence="unknown" tooltip="R3 W0 R:obje_sa8,FUN_1804cd958,FUN_1801415b0" />

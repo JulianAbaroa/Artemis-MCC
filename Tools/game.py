@@ -390,7 +390,7 @@ def PrintReport(report, asserter=AssertTickDump):
 
 
 MATCH_KEYS = {"name", "config", "preset", "map", "locals", "bots", "roster", "rosters", "setups", "scale", "max_ticks", "max_seconds", "checks", "repeat", "actions", "requests",
-              "probes", "tickdump", "events", "every_tick", "decodes", "inputs", "director", "local_spawn", "announcer", "poses"}
+              "probes", "tickdump", "events", "every_tick", "decodes", "inputs", "director", "local_spawn", "announcer", "poses", "match_data"}
 
 
 MAX_TEAMS = 8
@@ -497,6 +497,8 @@ def Compile(scenario, configs):
             raise ValueError(f"match {index + 1}: local_spawn must be true or false, not {match['local_spawn']!r}")
         if not isinstance(match.get("poses", True), bool):
             raise ValueError(f"match {index + 1}: poses must be true or false, not {match['poses']!r}")
+        if not isinstance(match.get("match_data", True), bool):
+            raise ValueError(f"match {index + 1}: match_data must be true or false, not {match['match_data']!r}")
         announcer = match.get("announcer")
         if "announcer" in match and (isinstance(announcer, bool) or not isinstance(announcer, int) or not 0 <= announcer <= 100):
             raise ValueError(f"match {index + 1}: announcer must be a whole number from 0 to 100 (percent), not {announcer!r}")
@@ -598,6 +600,9 @@ def Compile(scenario, configs):
             # DA0426: the pose recorder is off in this match only (the speed measurements with and without it).
             if match.get("poses") is False:
                 lines.append("poses off")
+            # BOT1: the .gmatch recorder is on or off in this match only. Without the key the Workbench options say it.
+            if "match_data" in match:
+                lines.append("match_data " + ("on" if match["match_data"] else "off"))
             # RE.1: the volume of the announcer in this match, in percent.
             if announcer is not None:
                 lines.append(f"announcer {announcer}")

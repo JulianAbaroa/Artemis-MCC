@@ -74,6 +74,9 @@
     <ClCompile Include="Flat\Type\Bridge.Codec.Flat.Type.ixx" />
     <ClCompile Include="Pipeline\System\PipelineService.cpp" />
     <ClCompile Include="Pipeline\System\PipelineService.ixx" />
+    <ClCompile Include="Match\System\Bridge.Codec.Match.System.cpp" />
+    <ClCompile Include="Match\System\Bridge.Codec.Match.System.ixx" />
+    <ClCompile Include="Match\Type\Bridge.Codec.Match.Type.ixx" />
     <ClCompile Include="Pipeline\Type\Bridge.Codec.Pipeline.Type.ixx" />
     <ClCompile Include="Tick\State\TickStore.ixx" />
     <ClCompile Include="Tick\System\TickService.cpp" />

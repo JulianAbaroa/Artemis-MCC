@@ -8,6 +8,9 @@ import std;
 
 export namespace Blam::Runtime::Game::System
 {
+    // return: What the match of the snapshot is, or nothing when the snapshot has no game globals (a light one).
+    auto DescribeMatch(const Blam::Layout::Snapshot::Type::Snapshot& snapshot) -> std::optional<Blam::Runtime::Game::Type::Alive::MatchDescription>;
+
     // Reads the game globals of the engine (clock, phase, scores and the event ring) into the store, once per tick (DA0103, DA0104).
     // note: Runs on the AI thread while the game waits for the read.
     class GameService

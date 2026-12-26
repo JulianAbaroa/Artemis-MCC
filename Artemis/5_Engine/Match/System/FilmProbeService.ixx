@@ -53,6 +53,10 @@ export namespace Engine::Match::System
 
         auto ReadProgress(std::uintptr_t reachBase) const -> FilmProgress;
 
+        // return: The progress of the film being played, or nothing when Reach is not loaded or is a build whose rvas are not known.
+        // note: Any thread.
+        auto ReadCurrentProgress() const -> std::optional<FilmProgress>;
+
         // return: The films on this PC MCC lists, of every game, in its order.
         // note: MCC thread, with the Theater screen in its last step: MCC waits for its content thread before it, so the lists are still.
         auto ReadFilms(std::uintptr_t moduleBase) const -> std::vector<ProbeFilm>;

@@ -835,6 +835,11 @@ namespace DevTools::Workbench::Bench::System
                 if (value != "off") return fail("poses takes off");
                 match.IsPosesOff = true;
             }
+            else if (key == "match_data")
+            {
+                if (value != "on" && value != "off") return fail("match_data takes on or off");
+                match.IsMatchData = value == "on";
+            }
             else if (key == "announcer")
             {
                 const auto percent{ ParseNumber<std::uint32_t>(value) };
@@ -1157,6 +1162,9 @@ namespace DevTools::Workbench::Bench::System
 
         // The pose recorder is off for this match only when the scenario says so (DA0426): ReleaseMatchRequests gives it back to the option.
         m_SettingsStore.SetPoseRecordingBenchOff(match.IsPosesOff);
+
+        // The match recorder is on or off for this match only when the scenario says so (BOT1), given back the same way.
+        m_SettingsStore.SetMatchRecordingBench(match.IsMatchData);
 
         // The announcer volume of this match only (RE.1): ReleaseMatchRequests gives it back to the option of the Viewer.
         if (match.AnnouncerPercent) m_AnnouncerStore.SetBenchGain(static_cast<float>(*match.AnnouncerPercent) / 100.0f);
@@ -1785,6 +1793,7 @@ namespace DevTools::Workbench::Bench::System
         m_DirectorStore.ClearLoadRequest();
         m_LocalSpawnStore.SetBenchOn(false);
         m_SettingsStore.SetPoseRecordingBenchOff(false);
+        m_SettingsStore.SetMatchRecordingBench(std::nullopt);
         m_AnnouncerStore.ClearBenchGain();
     }
 

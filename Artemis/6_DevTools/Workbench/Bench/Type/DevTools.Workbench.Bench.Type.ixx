@@ -155,6 +155,8 @@ export namespace DevTools::Workbench::Bench::Type
         bool IsLocalStayingOut{ false };
         // Turns the pose recorder off for this match only (DA0426, the speed measurements): the Workbench option is not touched.
         bool IsPosesOff{ false };
+        // Turns the match recorder on or off for this match only (BOT1). Nothing leaves it to the Workbench options.
+        std::optional<bool> IsMatchData{};
         // Announcer volume of this match in whole percent, 0 to 100 (RE.1). Nothing leaves the volume of the Viewer option.
         std::optional<std::uint32_t> AnnouncerPercent{};
     };

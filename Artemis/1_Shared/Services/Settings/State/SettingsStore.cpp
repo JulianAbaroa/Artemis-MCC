@@ -112,6 +112,47 @@ namespace Services::Settings::State
         m_IsPoseRecordingBenchOff.store(value);
     }
 
+    auto SettingsStore::IsPoseRecordingInFilmsEnabled() const -> bool
+    {
+        return m_IsPoseRecordingInFilmsEnabled.load();
+    }
+
+    auto SettingsStore::SetPoseRecordingInFilmsEnabled(bool value) -> void
+    {
+        m_IsPoseRecordingInFilmsEnabled.store(value);
+    }
+
+    auto SettingsStore::IsMatchRecordingEnabled() const -> bool
+    {
+        return m_IsMatchRecordingEnabled.load();
+    }
+
+    auto SettingsStore::SetMatchRecordingEnabled(bool value) -> void
+    {
+        m_IsMatchRecordingEnabled.store(value);
+    }
+
+    auto SettingsStore::IsMatchRecordingEverywhereEnabled() const -> bool
+    {
+        return m_IsMatchRecordingEverywhereEnabled.load();
+    }
+
+    auto SettingsStore::SetMatchRecordingEverywhereEnabled(bool value) -> void
+    {
+        m_IsMatchRecordingEverywhereEnabled.store(value);
+    }
+
+    auto SettingsStore::IsMatchRecordingActive(bool isFilm) const -> bool
+    {
+        if (const std::optional<bool> bench{ m_MatchRecordingBench.load() }) return *bench;
+        return m_IsMatchRecordingEnabled.load() && (isFilm || m_IsMatchRecordingEverywhereEnabled.load());
+    }
+
+    auto SettingsStore::SetMatchRecordingBench(std::optional<bool> value) -> void
+    {
+        m_MatchRecordingBench.store(value);
+    }
+
     auto SettingsStore::GetPoseKeepGB() const -> std::uint32_t
     {
         return m_PoseKeepGB.load();

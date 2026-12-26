@@ -67,6 +67,10 @@ export namespace Blam::Runtime::Object::Type::Alive
         float BoundingRadius{};
         float DamageReceived{};
 
+        // Health and shield at full vitality (obje 0x10C and 0x110): what the fractions of Biped::Damages are of.
+        float MaxHealth{};
+        float MaxShield{};
+
         // note: The object is inside a phantom volume that pushes it: a lift or a man cannon (obje 0xDC bit 16, DA0261).
         // Set the tick it enters and cleared the tick it leaves. Never set by walking on the solid of the lift.
         bool IsInPhantom{ false };
