@@ -289,6 +289,13 @@ namespace DevTools::Workbench::Settings::System
 
             noStorage.Tooltip("Writes the poses of every agent of every match to the Poses folder of the storage, 30 times per second.");
 
+            {
+                const DisabledScope noPoses{ !isRecordingPoses, "Needs Record poses, turn it on above." };
+                bool isInFilms{ m_SettingsStore.IsPoseRecordingInFilmsEnabled() };
+                if (ImGui::Checkbox("Also in films", &isInFilms)) m_SettingsStore.SetPoseRecordingInFilmsEnabled(isInFilms);
+                noPoses.Tooltip("Records the poses of the films you play in the theater too, about 1 GB each. The matches do not change.");
+            }
+
             int keepGB{ static_cast<int>(m_SettingsStore.GetPoseKeepGB()) };
             ImGui::SetNextItemWidth(120.0f);
             if (ImGui::InputInt("Keep at most (GB)", &keepGB, 0, 0))
@@ -297,6 +304,22 @@ namespace DevTools::Workbench::Settings::System
             }
 
             noStorage.Tooltip("Size of the pose files kept: the oldest are deleted when a new one opens. 0 keeps everything. At least one file (2 GB).");
+        }
+
+        {
+            SectionBox box{};
+
+            // The recordings go to the Matches folder of the local storage (BOT1).
+            const DisabledScope noStorage{ !m_SettingsStore.IsAppDataEnabled(), "Needs local storage, turn it on above." };
+
+            bool isRecordingMatches{ m_SettingsStore.IsMatchRecordingEnabled() };
+            if (ImGui::Checkbox("Record match data (.gmatch)", &isRecordingMatches)) m_SettingsStore.SetMatchRecordingEnabled(isRecordingMatches);
+            noStorage.Tooltip("Writes the players, the flags, the events and the damage of every film you play in the theater to the Matches folder of the storage.");
+
+            const DisabledScope noMatches{ !isRecordingMatches, "Needs Record match data, turn it on above." };
+            bool isEverywhere{ m_SettingsStore.IsMatchRecordingEverywhereEnabled() };
+            if (ImGui::Checkbox("Also outside films", &isEverywhere)) m_SettingsStore.SetMatchRecordingEverywhereEnabled(isEverywhere);
+            noMatches.Tooltip("Records the matches too. While a client trains it only gets the ticks of its decisions, and those files are marked as not complete.");
         }
 
         if (shouldOpenDisablePopup) ImGui::OpenPopup(k_DisablePopup);

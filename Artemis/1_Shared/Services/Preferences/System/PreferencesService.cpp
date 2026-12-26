@@ -88,6 +88,9 @@ namespace Services::Preferences::System
         file << "Settings_ShouldFreezeMouse=" << (m_SettingsStore.IsMouseFreezeEnabled() ? "1" : "0") << "\n";
         file << "Settings_ShouldOpenUIOnStart=" << (m_SettingsStore.IsOpenUIOnStartEnabled() ? "1" : "0") << "\n";
         file << "Settings_PoseRecording=" << (m_SettingsStore.IsPoseRecordingEnabled() ? "1" : "0") << "\n";
+        file << "Settings_PoseRecordingInFilms=" << (m_SettingsStore.IsPoseRecordingInFilmsEnabled() ? "1" : "0") << "\n";
+        file << "Settings_MatchRecording=" << (m_SettingsStore.IsMatchRecordingEnabled() ? "1" : "0") << "\n";
+        file << "Settings_MatchRecordingEverywhere=" << (m_SettingsStore.IsMatchRecordingEverywhereEnabled() ? "1" : "0") << "\n";
         file << "Settings_PoseKeepGB=" << m_SettingsStore.GetPoseKeepGB() << "\n";
 
         file << std::fixed << std::setprecision(2);
@@ -114,6 +117,18 @@ namespace Services::Preferences::System
         else if (key == "Settings_PoseRecording")
         {
             m_SettingsStore.SetPoseRecordingEnabled(value == "1" || value == "true");
+        }
+        else if (key == "Settings_PoseRecordingInFilms")
+        {
+            m_SettingsStore.SetPoseRecordingInFilmsEnabled(value == "1" || value == "true");
+        }
+        else if (key == "Settings_MatchRecording")
+        {
+            m_SettingsStore.SetMatchRecordingEnabled(value == "1" || value == "true");
+        }
+        else if (key == "Settings_MatchRecordingEverywhere")
+        {
+            m_SettingsStore.SetMatchRecordingEverywhereEnabled(value == "1" || value == "true");
         }
         else if (key == "Settings_PoseKeepGB")
         {

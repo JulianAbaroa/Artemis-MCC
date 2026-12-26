@@ -1,7 +1,7 @@
 """
 test_rosters.py
 Tests of the roster keys of the bench scenarios (LS.1, DA0284): how Tools/game.py compiles "roster", "bots" and "rosters" (a shortcut of
-"setups", DA0286) into the line format of BenchUIService.
+"setups", DA0286) into the line format of BenchUIService, and the key of the match recorder.
 """
 import pytest
 
@@ -83,3 +83,11 @@ def test_a_wrong_roster_is_an_error(roster):
 def test_a_wrong_bot_team_is_an_error(bots):
     with pytest.raises(ValueError, match="bots"):
         compile_one({"config": "c", "bots": bots})
+
+
+def test_match_data_is_on_or_off_only_when_the_match_says_it():
+    assert "match_data on\n" in compile_one({"config": "c", "match_data": True})
+    assert "match_data off\n" in compile_one({"config": "c", "match_data": False})
+    assert "match_data" not in compile_one({"config": "c"})
+    with pytest.raises(ValueError, match="match_data"):
+        compile_one({"config": "c", "match_data": "yes"})
