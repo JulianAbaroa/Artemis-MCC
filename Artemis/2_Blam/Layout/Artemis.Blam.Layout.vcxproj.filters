@@ -1,6 +1,15 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="MatchFile">
+      <UniqueIdentifier>{22122bae-85b1-585d-8e2c-096bb16717c7}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="MatchFile\System">
+      <UniqueIdentifier>{e8df0257-e3dc-58a6-b863-912221fce3c7}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="MatchFile\Type">
+      <UniqueIdentifier>{cf598e51-c3c3-5150-88f7-128667dbb7c6}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Pose">
       <UniqueIdentifier>{1a954712-165a-5b42-ba82-d2af3dac3492}</UniqueIdentifier>
     </Filter>
@@ -356,6 +365,21 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="MatchFile\Blam.Layout.MatchFile.Type.ixx">
+      <Filter>MatchFile</Filter>
+    </ClCompile>
+    <ClCompile Include="MatchFile\System\Blam.Layout.MatchFile.System.cpp">
+      <Filter>MatchFile\System</Filter>
+    </ClCompile>
+    <ClCompile Include="MatchFile\System\Blam.Layout.MatchFile.System.ixx">
+      <Filter>MatchFile\System</Filter>
+    </ClCompile>
+    <ClCompile Include="MatchFile\Type\MatchFileData.ixx">
+      <Filter>MatchFile\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="MatchFile\Type\MatchFileRow.ixx">
+      <Filter>MatchFile\Type</Filter>
+    </ClCompile>
     <ClCompile Include="Pose\Blam.Layout.Pose.Type.ixx">
       <Filter>Pose</Filter>
     </ClCompile>

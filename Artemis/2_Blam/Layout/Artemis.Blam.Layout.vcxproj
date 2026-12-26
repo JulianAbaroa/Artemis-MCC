@@ -112,6 +112,11 @@
     <ClCompile Include="Player\Type\PlayerSize.ixx" />
     <ClCompile Include="Player\Type\PlayerPowerup.ixx" />
     <ClCompile Include="Player\Type\PlayerTraits.ixx" />
+    <ClCompile Include="MatchFile\Blam.Layout.MatchFile.Type.ixx" />
+    <ClCompile Include="MatchFile\System\Blam.Layout.MatchFile.System.cpp" />
+    <ClCompile Include="MatchFile\System\Blam.Layout.MatchFile.System.ixx" />
+    <ClCompile Include="MatchFile\Type\MatchFileData.ixx" />
+    <ClCompile Include="MatchFile\Type\MatchFileRow.ixx" />
     <ClCompile Include="Pose\Blam.Layout.Pose.Type.ixx" />
     <ClCompile Include="Pose\System\Blam.Layout.Pose.System.cpp" />
     <ClCompile Include="Pose\System\Blam.Layout.Pose.System.ixx" />

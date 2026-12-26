@@ -795,6 +795,9 @@
     <ClCompile Include="Blam\PoseRuntimeTests.cpp">
       <Filter>Blam</Filter>
     </ClCompile>
+    <ClCompile Include="Blam\MatchFileTests.cpp">
+      <Filter>Blam</Filter>
+    </ClCompile>
     <ClCompile Include="Blam\PoseTests.cpp">
       <Filter>Blam</Filter>
     </ClCompile>

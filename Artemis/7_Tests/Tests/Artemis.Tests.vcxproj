@@ -248,6 +248,7 @@
     <ClCompile Include="Blam\RawObjectTableTests.cpp" />
     <ClCompile Include="Blam\RuntimeTests.cpp" />
     <ClCompile Include="Blam\PoseRuntimeTests.cpp" />
+    <ClCompile Include="Blam\MatchFileTests.cpp" />
     <ClCompile Include="Blam\PoseTests.cpp" />
     <ClCompile Include="Blam\SnapshotRecordTests.cpp" />
     <ClCompile Include="Blam\TagResolverTests.cpp" />
