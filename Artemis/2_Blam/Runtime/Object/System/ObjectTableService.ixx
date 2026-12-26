@@ -1,6 +1,7 @@
 export module Blam.Runtime.Object.System;
 
 import Common.Log.System;
+import Common.Math.Type;
 import Blam.MapModel.Definitions.Type;
 import Blam.MapModel.Tag.System;
 import Blam.MapModel.Vitality.State;
@@ -17,7 +18,9 @@ export namespace Blam::Runtime::Object::System
     {
     private:
         using ObjectKind = Blam::MapModel::Definitions::Type::Object::ObjectKind;
+        using Vec3 = Common::Math::Type::Vec3;
         using RawObject = Blam::Layout::Snapshot::Type::RawObject;
+        using RawObjectTable = Blam::Layout::Snapshot::Type::RawObjectTable;
         using Snapshot = Blam::Layout::Snapshot::Type::Snapshot;
         using AliveObject = Blam::Runtime::Object::Type::Alive::AliveObject;
         using Profile = Blam::Runtime::Object::Type::Profile::Profile;
@@ -53,7 +56,7 @@ export namespace Blam::Runtime::Object::System
         // Builds the alive objects from the snapshot of the tick.
         // note: Does not read the game memory. Does nothing while the snapshot has no object table. An object whose datum has the same
         // handle and the same bytes as in the last tick that read it is clean: it is not decoded again and keeps its bone and damage
-        // tables. Placement and WorldOrigin are always recomputed (DA0303).
+        // tables. Placement, WorldOrigin and the NodeOrigin of a biped are always recomputed (DA0303).
         auto UpdateObjectTable(const Snapshot& snapshot) -> void;
 
         // return: What the object links of the last tick resolved to (stale salt, free slot, salt 0). Zero before the first tick.
@@ -114,6 +117,9 @@ export namespace Blam::Runtime::Object::System
         // Reads the position and size of the bone block from the descriptor in the datum (0x178).
         // return: The header, or nothing if the object has no bone block or the descriptor is not plausible.
         auto ResolveBonesHeader(const RawObject& datum) -> std::optional<BonesHeader>;
+
+        // return: The world position of an object through the node of its parent it hangs from, or nothing without a parent or without that matrix.
+        auto ResolveNodeOrigin(const RawObjectTable& raws, const RawObject& datum) -> std::optional<Vec3>;
 
         auto ReadBoneMatrixTable(const RawObject& datum, AliveObject& object) -> void;
         auto ReadDamageSectionTable(const RawObject& datum, AliveObject& object) -> void;

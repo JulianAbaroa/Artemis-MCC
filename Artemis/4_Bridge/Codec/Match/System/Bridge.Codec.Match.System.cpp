@@ -169,7 +169,10 @@ namespace
     {
         MatchPlayerRow row{ .Slot = SlotOf(memory, player.Handle), .Team = static_cast<std::uint8_t>(player.Team),
             .Connection = static_cast<std::uint8_t>(player.Connection), .RespawnTicks = ToU16(player.RespawnTicks),
-            .Position = player.CameraPosition, .Biped = player.BipedHandle };
+            .Biped = player.BipedHandle };
+
+        const AliveObject* object{ FindBiped(tick, player.BipedHandle) };
+        if (object != nullptr) row.Position = std::get<Biped>(object->Specific).NodeOrigin.value_or(object->WorldOrigin);
         if (!player.Body) return row;
 
         row.Bits = MatchPlayerBit::k_HasBody;
@@ -185,7 +188,6 @@ namespace
         if (entity->Binding != Binding::Seated) return row;
 
         row.Vehicle = entity->BoundTo;
-        const AliveObject* object{ FindBiped(tick, player.BipedHandle) };
         if (object != nullptr && std::get<Biped>(object->Specific).SeatIndex >= 0)
         {
             row.Seat = static_cast<std::uint16_t>(std::get<Biped>(object->Specific).SeatIndex);
