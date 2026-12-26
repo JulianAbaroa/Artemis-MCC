@@ -91,6 +91,16 @@ TEST(RecapTracksTests, ALongGapIsACutAndAShortOneIsNot)
     EXPECT_EQ(JoinedOf(samples), (std::vector<bool>{ false, true, false }));
 }
 
+TEST(RecapTracksTests, AFarStepWithSamplesMissingIsACut)
+{
+    std::vector<RecapSample> samples{ Walk({ 0.0f, 1.0f, 13.0f }) };
+    samples[2].Tick = samples[1].Tick + 30;
+    EXPECT_EQ(JoinedOf(samples), (std::vector<bool>{ false, true, false }));
+
+    samples[2].Players[0].Position.X = 9.0f;
+    EXPECT_EQ(JoinedOf(samples), (std::vector<bool>{ false, true, true }));
+}
+
 TEST(RecapTracksTests, ATeleportIsACutHoweverFastThePlayerWas)
 {
     // 100 units in a sample, between two fast steps of 10.
@@ -288,4 +298,17 @@ TEST(RecapStoreTests, AMatchTakenOutlivesTheOneThatReplacesIt)
     store.SetMatch(nullptr);
     EXPECT_EQ(store.GetMapVariant(), "");
     EXPECT_EQ(taken->MapVariant, "Desert Bus");
+}
+
+TEST(RecapStoreTests, AMatchIsTakenAwayWhenAnotherEngineStarts)
+{
+    RecapStore store{};
+    store.ObserveEngineStarts(3);
+    store.SetMatch(std::make_shared<const RecapMatch>(RecapMatch{ .MapVariant = "Desert Bus" }));
+
+    store.ObserveEngineStarts(3);
+    EXPECT_EQ(store.GetMapVariant(), "Desert Bus");
+
+    store.ObserveEngineStarts(4);
+    EXPECT_EQ(store.GetMatch(), nullptr);
 }

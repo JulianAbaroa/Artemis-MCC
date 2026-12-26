@@ -89,8 +89,12 @@ export namespace DevTools::Viewer::Director::State
         auto ClearRequests() -> void;
 
         // The map variant that is loaded (empty for none) and the engine starts, as the render thread last saw them. The file of the map follows the name.
-        auto SetMapName(std::string name) -> void;
+        // param recapName: The map variant of the match of the recap, for a film that gives no name. Only the file takes it: GetMapName stays the one of the game.
+        auto SetMapName(std::string name, std::string recapName = {}) -> void;
         auto GetMapName() const -> std::string;
+
+        // return: The name the file of the map goes by: the one of the game, else the one of the recap, else empty.
+        auto GetFileMapName() const -> std::string;
         auto SetMatchId(std::uint64_t matchId) -> void;
         auto GetMatchId() const -> std::uint64_t;
 
@@ -117,6 +121,7 @@ export namespace DevTools::Viewer::Director::State
         mutable std::mutex m_Mutex{};
         DirectorFile m_File{};
         std::string m_MapName{};
+        std::string m_RecapName{};
         DirectorFileInfo m_FileInfo{};
         DirectorStatus m_Status{};
         std::optional<std::string> m_PlayFromStart{};

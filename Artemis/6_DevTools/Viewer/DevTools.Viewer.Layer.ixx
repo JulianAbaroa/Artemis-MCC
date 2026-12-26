@@ -179,8 +179,9 @@ export namespace DevTools::Viewer
                 // note: The engine start count is read BEFORE the map name. The start hook adopts the map variant of the setup (ApplyToStart) before it counts
                 // the start, so a count that is new guarantees the name is the one of the new match, and the sequence of the bench is looked up in its file.
                 const std::uint64_t engineStarts{ engine.m_MatchCycleStore.GetEngineStarts() };
-                m_DirectorStore.SetMapName(ResolveMapName(engine.m_MapVariantService.GetActiveName(), engine.m_MatchConfigService.GetStartConfigName(),
-                    m_RecapStore.GetMapVariant()));
+                m_RecapStore.ObserveEngineStarts(engineStarts);
+                m_DirectorStore.SetMapName(ResolveMapName(engine.m_MapVariantService.GetActiveName(), engine.m_MatchConfigService.GetStartConfigName()),
+                    m_RecapStore.GetMapVariant());
                 m_DirectorStore.SetMatchId(engineStarts);
                 m_DirectorService.Persist(service.m_SettingsStore.GetAppDataDirectory());
 

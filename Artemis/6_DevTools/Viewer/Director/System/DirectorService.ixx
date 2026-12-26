@@ -91,7 +91,7 @@ export namespace DevTools::Viewer::Director::System
 
         // Loads the file of the map when its key changes and saves it after every edit.
         // param directory: The Artemis folder of LOCALAPPDATA. Empty keeps the file in memory only. The file is <directory>\Director\<key>.txt, with the
-        // key made from the map name of the store (SanitizeMapKey).
+        // key made from GetFileMapName of the store (SanitizeMapKey).
         // note: Called at Present, so an edit made with the Viewer inactive is saved too. A file that is missing is an empty one, a file that cannot be
         // read or written leaves its message in the file info of the store. A file of the first version is migrated when it is read, and the first save
         // keeps the old text next to it as <key>.txt.v1.bak. The first save over a file of an Artemis without the marks of the shots keeps it as <key>.txt.v2.bak, and over

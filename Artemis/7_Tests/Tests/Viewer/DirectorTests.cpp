@@ -73,6 +73,7 @@ namespace
     using DevTools::Viewer::Director::Type::FollowMotionState;
     using DevTools::Viewer::Director::System::FormatDirectorFile;
     using DevTools::Viewer::Director::System::IsRoundChange;
+    using DevTools::Viewer::Director::System::IsSharedMapKey;
     using DevTools::Viewer::Director::System::IsShotValid;
     using DevTools::Viewer::Director::System::MoveInSequence;
     using DevTools::Viewer::Director::System::MakeTopDownShot;
@@ -1068,12 +1069,27 @@ TEST(DirectorTests, TheMapNameIsTheVariantThenTheConfigOfTheStartThenNothing)
     EXPECT_EQ(SanitizeMapKey(ResolveMapName("", "")), "default");
 }
 
-TEST(DirectorTests, TheMapOfTheRecapNamesAFilmOnlyWhenNothingElseDoes)
+TEST(DirectorTests, TheMapOfTheRecapNamesOnlyTheFileAndOnlyWhenTheGameGivesNoName)
 {
-    EXPECT_EQ(ResolveMapName("Map M.1", "Map B4", "Desert Bus"), "Map M.1");
-    EXPECT_EQ(ResolveMapName("", "Map B4", "Desert Bus"), "Map B4");
-    EXPECT_EQ(ResolveMapName("", "", "Desert Bus"), "Desert Bus");
-    EXPECT_EQ(ResolveMapName("", "", ""), "");
+    DirectorStore store{};
+    store.SetMapName("Map M.1", "Desert Bus");
+    EXPECT_EQ(store.GetFileMapName(), "Map M.1");
+
+    store.SetMapName("", "Desert Bus");
+    EXPECT_EQ(store.GetFileMapName(), "Desert Bus");
+    EXPECT_EQ(store.GetMapName(), "");
+
+    store.SetMapName("");
+    EXPECT_EQ(store.GetFileMapName(), "");
+}
+
+TEST(DirectorTests, TheFileOfTheMapsWithoutANameIsKnownInAnyCase)
+{
+    EXPECT_TRUE(IsSharedMapKey(""));
+    EXPECT_TRUE(IsSharedMapKey("default"));
+    EXPECT_TRUE(IsSharedMapKey("Default"));
+    EXPECT_FALSE(IsSharedMapKey("Default_1"));
+    EXPECT_FALSE(IsSharedMapKey("Desert_Bus"));
 }
 
 TEST(DirectorTests, TheTopDownShotHasTheWholeBoxInThePictureWithTheLongSideAcross)
@@ -2660,6 +2676,33 @@ TEST(DirectorTests, TheFileOfTheMapIsLoadedWhenTheMapChangesAndSavedAfterEachEdi
 
     // A new shot of the session never gets an id of the file or one that was given.
     EXPECT_EQ(rig.Store.AllocateShotId(), 3u);
+}
+
+TEST(DirectorTests, AnEditOfTheFrameTheMapChangesInIsSavedToTheMapItWasMadeOn)
+{
+    TempFolder folder{};
+    const std::string directory{ folder.Path.string() };
+
+    Rig rig{};
+    rig.Store.SetMapName("A");
+    rig.Service.Persist(directory);
+    Shot a{ FixedShot("a", Seconds(7.0f), Vec3{ 1.0f, 2.0f, 3.0f }, 0.25f, -0.5f) };
+    a.Id = rig.Store.AllocateShotId();
+    rig.Store.Edit([&a](DirectorFile& file) {
+        AddShot(file, a);
+        return true;
+    });
+
+    // The recap of a film gives the name now.
+    rig.Store.SetMapName("", "B");
+    rig.Service.Persist(directory);
+    EXPECT_EQ(rig.Store.GetFileInfo().MapKey, "B");
+    EXPECT_TRUE(rig.Store.CopyFile().Shots.empty());
+    EXPECT_FALSE(std::filesystem::exists(folder.Path / "Director" / "B.txt"));
+
+    rig.Store.SetMapName("A");
+    rig.Service.Persist(directory);
+    EXPECT_EQ(rig.Store.CopyFile().Shots.size(), 1u);
 }
 
 TEST(DirectorTests, AFileOfTheFirstVersionWithOneShotIsMigratedAndTheMessageSaysSoOnLoadAndOnTheFirstSave)

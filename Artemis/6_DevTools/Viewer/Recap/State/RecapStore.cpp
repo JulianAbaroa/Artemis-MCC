@@ -12,6 +12,11 @@ namespace DevTools::Viewer::Recap::State
         return m_Match.load();
     }
 
+    auto RecapStore::ObserveEngineStarts(std::uint64_t starts) -> void
+    {
+        if (m_EngineStarts.exchange(starts) != starts) m_Match.store(nullptr);
+    }
+
     auto RecapStore::GetMapVariant() const -> std::string
     {
         const std::shared_ptr<const RecapMatch> match{ m_Match.load() };

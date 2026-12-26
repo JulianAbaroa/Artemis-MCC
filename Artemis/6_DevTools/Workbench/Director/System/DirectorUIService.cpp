@@ -91,6 +91,7 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
     using DevTools::Viewer::Theater::Type::UpdateRange;
     using DevTools::Viewer::Director::System::FindShotIndex;
+    using DevTools::Viewer::Director::System::IsSharedMapKey;
     using DevTools::Viewer::Director::System::MakeTopDownShot;
     using DevTools::Viewer::Director::System::MoveInSequence;
     using DevTools::Viewer::Director::System::MoveShot;
@@ -108,7 +109,6 @@ namespace
     using DevTools::Workbench::Options::System::OptionsUIService;
 
     using Common::Math::Type::k_DegreesPerRadian;
-    using DevTools::Viewer::Director::Type::k_DefaultMapKey;
     using DevTools::Viewer::Director::Type::k_DefaultShotRounds;
     using DevTools::Viewer::Director::Type::k_DefaultShotSeconds;
     using DevTools::Viewer::Director::Type::k_FollowMaxElevation;
@@ -344,8 +344,7 @@ namespace DevTools::Workbench::Director::System
         ImGui::SameLine();
 
         // note: Without the name of the map the file is the one every map without a name shares, and it is of the user.
-        const std::string mapKey{ m_DirectorStore.GetFileInfo().MapKey };
-        ImGui::BeginDisabled(mapKey.empty() || mapKey == k_DefaultMapKey);
+        ImGui::BeginDisabled(IsSharedMapKey(m_DirectorStore.GetFileInfo().MapKey));
         if (ImGui::Button("Add top-down"))
         {
             const std::uint32_t id{ m_DirectorStore.AllocateShotId() };
@@ -359,7 +358,7 @@ namespace DevTools::Workbench::Director::System
 
         ImGui::EndDisabled();
         StatusGuiService::ShowTooltip("Adds the shot of the match recap: all of Forge World from straight above, the same in every map variant, with the field of view above. It makes "
-            "the sequence Top-down with only that shot and turns it on, so F7 plays it. Again, it puts the same shot back in its place. Not for a map without a name.");
+            "the sequence Top-down with only that shot and turns it on, so F7 plays it. A shot and a sequence with the name Top-down are replaced, with what was changed in them. Not for a map without a name.");
     }
 
     auto DirectorUIService::DrawSequences(const DirectorFile& file, const DirectorStatus& status) -> void

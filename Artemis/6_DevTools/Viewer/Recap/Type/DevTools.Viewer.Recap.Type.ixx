@@ -21,6 +21,9 @@ export namespace DevTools::Viewer::Recap::Type
     // Two samples of a player farther apart than this are not joined: what it did in between is not known.
     inline constexpr std::uint32_t k_MaxGapTicks{ 30 };
 
+    // With samples missing between two, they are not joined either when they are farther apart than this (world units): the speed says little there.
+    inline constexpr float k_MaxGapDistance{ 10.0f };
+
     // A step faster than this (world units per second) is a teleport. In a match of 72 minutes nobody moves between 150 and 400, the man cannons included.
     inline constexpr float k_TeleportSpeed{ 250.0f };
 

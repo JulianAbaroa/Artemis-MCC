@@ -189,16 +189,23 @@ namespace DevTools::Viewer::Director::State
         m_Reference.reset();
     }
 
-    auto DirectorStore::SetMapName(std::string name) -> void
+    auto DirectorStore::SetMapName(std::string name, std::string recapName) -> void
     {
         std::lock_guard<std::mutex> lock{ m_Mutex };
         m_MapName = std::move(name);
+        m_RecapName = std::move(recapName);
     }
 
     auto DirectorStore::GetMapName() const -> std::string
     {
         std::lock_guard<std::mutex> lock{ m_Mutex };
         return m_MapName;
+    }
+
+    auto DirectorStore::GetFileMapName() const -> std::string
+    {
+        std::lock_guard<std::mutex> lock{ m_Mutex };
+        return m_MapName.empty() ? m_RecapName : m_MapName;
     }
 
     auto DirectorStore::SetMatchId(std::uint64_t matchId) -> void

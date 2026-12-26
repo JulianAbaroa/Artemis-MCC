@@ -738,11 +738,15 @@ namespace DevTools::Viewer::Director::System
         return PovDecision{};
     }
 
-    auto ResolveMapName(std::string_view mapVariantName, std::string_view startConfigName, std::string_view recapVariantName) -> std::string
+    auto ResolveMapName(std::string_view mapVariantName, std::string_view startConfigName) -> std::string
     {
-        if (!mapVariantName.empty()) return std::string{ mapVariantName };
+        return std::string{ mapVariantName.empty() ? startConfigName : mapVariantName };
+    }
 
-        return std::string{ startConfigName.empty() ? recapVariantName : startConfigName };
+    auto IsSharedMapKey(std::string_view key) -> bool
+    {
+        const auto lower = [](char c) -> char { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+        return key.empty() || std::ranges::equal(key, k_DefaultMapKey, {}, lower);
     }
 
     auto SanitizeMapKey(std::string_view name) -> std::string

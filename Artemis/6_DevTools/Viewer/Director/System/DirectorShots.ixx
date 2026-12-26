@@ -206,10 +206,13 @@ export namespace DevTools::Viewer::Director::System
 
     // return: The name the director file of the map is looked up by (VW.22 A7): the name of the active map variant, else the name of the recorded match
     // configuration the current engine start transplanted (a configuration carries its map variant inside, so the variant service has no name for it),
-    // else the one the match of the recap was played on (a film gives no name), else empty (SanitizeMapKey then gives "default").
-    auto ResolveMapName(std::string_view mapVariantName, std::string_view startConfigName, std::string_view recapVariantName = {}) -> std::string;
+    // else empty (SanitizeMapKey then gives "default").
+    auto ResolveMapName(std::string_view mapVariantName, std::string_view startConfigName) -> std::string;
 
     // return: The map name as a file name: letters, digits, '-', '_' and '.' are kept, every other character becomes '_', up to 64 characters and never
     // starting with a dot. "default" for an empty name.
     auto SanitizeMapKey(std::string_view name) -> std::string;
+
+    // return: Whether the key is the one of the maps without a name (or there is no key yet), whatever its case: Windows gives both the same file.
+    auto IsSharedMapKey(std::string_view key) -> bool;
 }

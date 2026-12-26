@@ -123,10 +123,13 @@ namespace DevTools::Viewer::Director::System
 {
     auto DirectorService::Persist(const std::string& directory) -> void
     {
-        const std::string key{ SanitizeMapKey(m_Store.GetMapName()) };
+        const std::string key{ SanitizeMapKey(m_Store.GetFileMapName()) };
 
         if (!m_IsLoaded || key != m_LoadedKey || directory != m_LoadedDirectory)
         {
+            // note: An edit of this very frame goes to the file it was made on, before the other one takes its place.
+            if (m_IsLoaded && m_Store.GetRevision() != m_SavedRevision) this->Save(m_LoadedDirectory, m_LoadedKey);
+
             m_IsLoaded = true;
             m_LoadedKey = key;
             m_LoadedDirectory = directory;

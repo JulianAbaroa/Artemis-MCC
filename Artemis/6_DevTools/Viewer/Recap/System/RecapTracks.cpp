@@ -24,6 +24,7 @@ namespace
     using Common::Engine::Type::k_TicksPerSecond;
     using DevTools::Viewer::Recap::Type::k_JumpNeighborFactor;
     using DevTools::Viewer::Recap::Type::k_JumpSpeed;
+    using DevTools::Viewer::Recap::Type::k_MaxGapDistance;
     using DevTools::Viewer::Recap::Type::k_MaxGapTicks;
     using DevTools::Viewer::Recap::Type::k_NoSlot;
     using DevTools::Viewer::Recap::Type::k_SampleTicks;
@@ -59,7 +60,9 @@ namespace
             const float neighbor{ (std::max)(SpeedInto(points, i - 1), SpeedInto(points, i + 1)) };
             const bool isJump{ speed > k_JumpSpeed && neighbor < speed * k_JumpNeighborFactor };
 
-            points[i].IsJoined = speed <= k_TeleportSpeed && !isJump;
+            const bool isFarGap{ points[i].Tick - points[i - 1].Tick > k_SampleTicks && Distance(points[i - 1].Position, points[i].Position) > k_MaxGapDistance };
+
+            points[i].IsJoined = speed <= k_TeleportSpeed && !isJump && !isFarGap;
         }
     }
 
