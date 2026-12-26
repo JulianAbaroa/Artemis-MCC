@@ -224,6 +224,16 @@ namespace DevTools::Viewer::Scene::System
         return m_FramePoses;
     }
 
+    auto SceneService::SetFrameTick(std::optional<std::uint32_t> tick) -> void
+    {
+        m_FrameTick = tick;
+    }
+
+    auto SceneService::GetFrameTick() const -> std::optional<std::uint32_t>
+    {
+        return m_FrameTick;
+    }
+
     auto SceneService::IsBot(std::uint32_t handle) const -> bool
     {
         const std::optional<std::size_t> index{ IndexOfPlayer(m_Roster, handle) };
@@ -291,6 +301,7 @@ namespace DevTools::Viewer::Scene::System
         m_ShownRows.clear();
         m_ObsRows.clear();
         m_FramePoses = FramePoses{};
+        m_FrameTick.reset();
         m_ObservedStore.Set(k_NoHandle);
         m_ObservedStore.SetAllViewsWanted(false);
         m_PovRequestStore.Clear();
@@ -601,6 +612,7 @@ namespace DevTools::Viewer::Scene::System
         m_Roster.clear();
         m_IsFrameUpdated = false;
         m_FramePoses = FramePoses{};
+        m_FrameTick.reset();
         m_ObservedStore.Set(k_NoHandle);
         m_PaletteService.Reset();
         m_SelectionService.Reset();

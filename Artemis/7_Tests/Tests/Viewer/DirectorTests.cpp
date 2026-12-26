@@ -75,6 +75,7 @@ namespace
     using DevTools::Viewer::Director::System::IsRoundChange;
     using DevTools::Viewer::Director::System::IsShotValid;
     using DevTools::Viewer::Director::System::MoveInSequence;
+    using DevTools::Viewer::Director::System::MakeTopDownShot;
     using DevTools::Viewer::Director::System::MoveShot;
     using DevTools::Viewer::Director::System::LivePlayerOf;
     using DevTools::Viewer::Director::System::LiveSubject;
@@ -90,6 +91,7 @@ namespace
     using DevTools::Viewer::Director::System::ResolveMapName;
     using DevTools::Viewer::Director::Type::PovDecision;
     using DevTools::Viewer::Director::System::Playlist;
+    using DevTools::Viewer::Director::System::PutSoloShot;
     using DevTools::Viewer::Director::System::RemoveFromSequence;
     using DevTools::Viewer::Director::System::RemoveShot;
     using DevTools::Viewer::Director::System::RenameSequence;
@@ -1064,6 +1066,82 @@ TEST(DirectorTests, TheMapNameIsTheVariantThenTheConfigOfTheStartThenNothing)
     // Neither: the key of the file is "default".
     EXPECT_EQ(ResolveMapName("", ""), "");
     EXPECT_EQ(SanitizeMapKey(ResolveMapName("", "")), "default");
+}
+
+TEST(DirectorTests, TheMapOfTheRecapNamesAFilmOnlyWhenNothingElseDoes)
+{
+    EXPECT_EQ(ResolveMapName("Map M.1", "Map B4", "Desert Bus"), "Map M.1");
+    EXPECT_EQ(ResolveMapName("", "Map B4", "Desert Bus"), "Map B4");
+    EXPECT_EQ(ResolveMapName("", "", "Desert Bus"), "Desert Bus");
+    EXPECT_EQ(ResolveMapName("", "", ""), "");
+}
+
+TEST(DirectorTests, TheTopDownShotHasTheWholeBoxInThePictureWithTheLongSideAcross)
+{
+    // The same box along Y and along X, with the lowest, the usual and a wide field of view.
+    for (const auto& [min, max] : { std::pair{ Vec3{ -200.0f, -300.0f, -10.0f }, Vec3{ 220.0f, 340.0f, 110.0f } }, std::pair{ Vec3{ -300.0f, -200.0f, -10.0f }, Vec3{ 340.0f, 220.0f, 110.0f } } })
+    {
+        for (const float fov : { 10.0f, 40.0f, 90.0f })
+        {
+            const Shot shot{ MakeTopDownShot(min, max, fov) };
+            EXPECT_TRUE(IsShotValid(shot));
+            EXPECT_EQ(shot.Kind, ShotKind::Fixed);
+            EXPECT_EQ(shot.End.Kind, ShotEndKind::Hold);
+            EXPECT_EQ(shot.FovDegrees, fov);
+
+            const float tanUp{ std::tan(fov * 0.5f * std::numbers::pi_v<float> / 180.0f) };
+            const float tanAcross{ tanUp * 16.0f / 9.0f };
+            const Vec3 forward{ std::cos(shot.Pitch) * std::cos(shot.Yaw), std::cos(shot.Pitch) * std::sin(shot.Yaw), std::sin(shot.Pitch) };
+            const Vec3 right{ std::sin(shot.Yaw), -std::cos(shot.Yaw), 0.0f };
+            const Vec3 up{ right.Y * forward.Z - right.Z * forward.Y, right.Z * forward.X - right.X * forward.Z, right.X * forward.Y - right.Y * forward.X };
+
+            float most{ 0.0f };
+            for (const float x : { min.X, max.X })
+            {
+                for (const float y : { min.Y, max.Y })
+                {
+                    for (const float z : { min.Z, max.Z })
+                    {
+                        const Vec3 to{ x - shot.Eye.X, y - shot.Eye.Y, z - shot.Eye.Z };
+                        const float depth{ to.X * forward.X + to.Y * forward.Y + to.Z * forward.Z };
+                        ASSERT_GT(depth, 0.0f);
+                        const float across{ std::abs(to.X * right.X + to.Y * right.Y + to.Z * right.Z) / (depth * tanAcross) };
+                        const float upward{ std::abs(to.X * up.X + to.Y * up.Y + to.Z * up.Z) / (depth * tanUp) };
+                        EXPECT_LE(across, 1.0f);
+                        EXPECT_LE(upward, 1.0f);
+                        most = (std::max)({ most, across, upward });
+                    }
+                }
+            }
+
+            // And it is not farther than it needs.
+            EXPECT_GT(most, 0.93f);
+        }
+    }
+}
+
+TEST(DirectorTests, PuttingTheTopDownShotAgainKeepsItsPlaceAndTheOtherShots)
+{
+    DirectorFile file{};
+    file.Shots.push_back(Shot{ .Id = 4, .Name = "Mine" });
+    file.Sequences.push_back(Sequence{ .Name = "Dance", .ShotIds = ShotIdList(1, 4u) });
+    file.ActiveSequence = "Dance";
+
+    PutSoloShot(file, Shot{ .Name = "Top-down", .FovDegrees = 40.0f }, 9);
+    file.Shots.push_back(Shot{ .Id = 10, .Name = "Later" });
+    file.ActiveSequence = "Dance";
+    PutSoloShot(file, Shot{ .Name = "Top-down", .FovDegrees = 20.0f }, 11);
+
+    ASSERT_EQ(file.Shots.size(), 3u);
+    EXPECT_EQ(file.Shots[0].Name, "Mine");
+    EXPECT_EQ(file.Shots[1].Id, 9u);
+    EXPECT_EQ(file.Shots[1].FovDegrees, 20.0f);
+    EXPECT_EQ(file.Shots[2].Name, "Later");
+
+    ASSERT_EQ(file.Sequences.size(), 2u);
+    EXPECT_EQ(file.Sequences[0].ShotIds, ShotIdList(1, 4u));
+    EXPECT_EQ(file.Sequences[1].ShotIds, ShotIdList(1, 9u));
+    EXPECT_EQ(file.ActiveSequence, "Top-down");
 }
 
 TEST(DirectorTests, TheMapKeyIsAFileName)

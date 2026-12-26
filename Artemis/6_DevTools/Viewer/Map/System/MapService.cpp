@@ -70,6 +70,15 @@ namespace
     using Common::Engine::Type::k_NoHandle;
     using DevTools::Viewer::Map::Type::k_FrameSceneWaitLimit;
 
+    // return: The tick whose state the game frame shows, nothing when the clock could not be read or no tick ran.
+    // note: It is the one before the tick the clock of the game reads (VW.5c, on foot, 60 fps).
+    auto DrawnTickOf(const FrameClock& clock) -> std::optional<std::uint32_t>
+    {
+        if (clock.Source == ClockSource::None || clock.Tick == 0) return std::nullopt;
+
+        return clock.Tick - 1;
+    }
+
     // Ends the GPU timing of the frame when it goes out of scope.
     class GpuTimingScope
     {
@@ -165,6 +174,7 @@ namespace DevTools::Viewer::Map::System
             }
 
             this->RecordLatency(*scene, clock, pick);
+            m_SceneService.SetFrameTick(DrawnTickOf(clock));
 
             // note: Without a pose to draw (Game mode with no valid camera of the game) nothing is drawn, and the labels of the frame are not drawn either.
             if (!m_SceneService.HasFrameUpdate()) return false;
@@ -365,14 +375,14 @@ namespace DevTools::Viewer::Map::System
             return scene ? SceneTickOf{}(*scene) : std::nullopt;
         };
 
-        if (!hasClock || clock.Tick == 0)
+        const std::optional<std::uint32_t> drawn{ DrawnTickOf(clock) };
+        if (!drawn)
         {
             result.Scene = m_CollidableStore.Acquire();
             return result;
         }
 
-        // note: The game frame shows the state of the tick before the one its clock reads (VW.5c, on foot, 60 fps).
-        const std::uint32_t target{ clock.Tick - 1 };
+        const std::uint32_t target{ *drawn };
 
         const std::optional<std::uint32_t> newest{ keyOf(m_CollidableStore.Acquire()) };
 

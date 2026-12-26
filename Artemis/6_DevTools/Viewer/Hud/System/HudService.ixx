@@ -10,6 +10,7 @@ export import :FixtureLabels;
 export import :ObsLabels;
 export import :AgentInteractionLabels;
 export import :Labels;
+export import :Recap;
 export import :AgentStrip;
 
 import Services.Telemetry.State;

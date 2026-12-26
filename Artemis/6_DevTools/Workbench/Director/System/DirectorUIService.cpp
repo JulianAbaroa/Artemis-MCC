@@ -20,6 +20,7 @@ namespace
     using DevTools::Viewer::Options::Type::Flag;
     using DevTools::Viewer::Options::Type::Group;
     using DevTools::Viewer::Options::Type::Layer;
+    using DevTools::Viewer::Options::Type::Scalar;
     using DevTools::Viewer::Camera::Type::Mode;
     using DevTools::Viewer::Director::Type::CuePhase;
     using DevTools::Viewer::Director::Type::DirectorFile;
@@ -90,9 +91,11 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
     using DevTools::Viewer::Theater::Type::UpdateRange;
     using DevTools::Viewer::Director::System::FindShotIndex;
+    using DevTools::Viewer::Director::System::MakeTopDownShot;
     using DevTools::Viewer::Director::System::MoveInSequence;
     using DevTools::Viewer::Director::System::MoveShot;
     using DevTools::Viewer::Director::System::NewSequence;
+    using DevTools::Viewer::Director::System::PutSoloShot;
     using DevTools::Viewer::Director::System::RemoveFromSequence;
     using DevTools::Viewer::Director::System::RemoveShot;
     using DevTools::Viewer::Director::System::RenameSequence;
@@ -105,6 +108,7 @@ namespace
     using DevTools::Workbench::Options::System::OptionsUIService;
 
     using Common::Math::Type::k_DegreesPerRadian;
+    using DevTools::Viewer::Director::Type::k_DefaultMapKey;
     using DevTools::Viewer::Director::Type::k_DefaultShotRounds;
     using DevTools::Viewer::Director::Type::k_DefaultShotSeconds;
     using DevTools::Viewer::Director::Type::k_FollowMaxElevation;
@@ -124,6 +128,8 @@ namespace
     using DevTools::Viewer::Director::Type::k_MinFloatSeconds;
     using DevTools::Viewer::Director::Type::k_MinFovDegrees;
     using DevTools::Viewer::Director::Type::k_MinKeyGapSeconds;
+    using DevTools::Viewer::Director::Type::k_ForgeWorldMax;
+    using DevTools::Viewer::Director::Type::k_ForgeWorldMin;
     using DevTools::Viewer::Director::Type::k_MinRailSmooth;
 
     constexpr std::size_t k_NameBufferSize{ 64 };
@@ -334,6 +340,26 @@ namespace DevTools::Workbench::Director::System
         StatusGuiService::ShowTooltip("Adds a shot that follows the next Artemis bot with the free camera from a point on a sphere around it (a preset, the frame and the numbers are in its row). "
             "With runs loaded in the theater it follows a ghost, the one its row says, and never a bot. It is skipped while there is nobody to follow, and the camera "
             "does not go through the walls of the map.");
+
+        ImGui::SameLine();
+
+        // note: Without the name of the map the file is the one every map without a name shares, and it is of the user.
+        const std::string mapKey{ m_DirectorStore.GetFileInfo().MapKey };
+        ImGui::BeginDisabled(mapKey.empty() || mapKey == k_DefaultMapKey);
+        if (ImGui::Button("Add top-down"))
+        {
+            const std::uint32_t id{ m_DirectorStore.AllocateShotId() };
+            const float fov{ m_OptionsStore.GetScalar(Scalar::TopDownFov) };
+
+            m_DirectorStore.Edit([id, fov](DirectorFile& edited) {
+                PutSoloShot(edited, MakeTopDownShot(k_ForgeWorldMin, k_ForgeWorldMax, fov), id);
+                return true;
+            });
+        }
+
+        ImGui::EndDisabled();
+        StatusGuiService::ShowTooltip("Adds the shot of the match recap: all of Forge World from straight above, the same in every map variant, with the field of view above. It makes "
+            "the sequence Top-down with only that shot and turns it on, so F7 plays it. Again, it puts the same shot back in its place. Not for a map without a name.");
     }
 
     auto DirectorUIService::DrawSequences(const DirectorFile& file, const DirectorStatus& status) -> void

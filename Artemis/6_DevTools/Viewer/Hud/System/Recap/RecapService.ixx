@@ -1,0 +1,52 @@
+module;
+
+#include "External/imgui/imgui.h"
+
+export module DevTools.Viewer.Hud.System:Recap;
+
+import DevTools.Viewer.Camera.System;
+import DevTools.Viewer.Options.Type;
+import DevTools.Viewer.Options.State;
+import DevTools.Viewer.Scene.System;
+import DevTools.Viewer.Recap.Type;
+import DevTools.Viewer.Recap.State;
+import std;
+
+export namespace DevTools::Viewer::Hud::System
+{
+    // Draws the recap of a whole match over the frame of the game: the players, their trails and who carries a flag. In 2D and over everything, so a roof hides
+    // nobody. The camera is the one of the frame, whatever it is, and the tick is the one the game drew.
+    // note: Thread of Present, after the scene point of the frame. The caller gives the gate of the labels.
+    class RecapService
+    {
+    private:
+        using CameraService = DevTools::Viewer::Camera::System::CameraService;
+        using ScenePasses = DevTools::Viewer::Options::Type::ScenePasses;
+        using OptionsStore = DevTools::Viewer::Options::State::OptionsStore;
+        using SceneService = DevTools::Viewer::Scene::System::SceneService;
+        using RecapDot = DevTools::Viewer::Recap::Type::RecapDot;
+        using RecapTrail = DevTools::Viewer::Recap::Type::RecapTrail;
+        using RecapStore = DevTools::Viewer::Recap::State::RecapStore;
+
+    public:
+        RecapService(const RecapStore& recapStore, const SceneService& sceneService, const CameraService& cameraService, const OptionsStore& optionsStore) :
+            m_RecapStore(recapStore), m_SceneService(sceneService), m_CameraService(cameraService), m_OptionsStore(optionsStore) {}
+        ~RecapService() = default;
+
+        RecapService(const RecapService&) = delete;
+        auto operator=(const RecapService&) -> RecapService& = delete;
+
+        // Draws the recap at the tick of the frame. Nothing without a match, or when the tick of the game is not known.
+        auto Draw(const ScenePasses& passes) const -> void;
+
+    private:
+        const RecapStore& m_RecapStore;
+        const SceneService& m_SceneService;
+        const CameraService& m_CameraService;
+        const OptionsStore& m_OptionsStore;
+
+        // param scale: Pixels of the frame per pixel at 1080 of height, here and below.
+        auto DrawTrail(ImDrawList& drawList, const RecapTrail& trail, bool isCarrier, float scale) const -> void;
+        auto DrawDot(ImDrawList& drawList, const RecapDot& dot, bool isCarrier, float scale) const -> void;
+    };
+}

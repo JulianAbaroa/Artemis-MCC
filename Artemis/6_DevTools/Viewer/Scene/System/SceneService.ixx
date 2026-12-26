@@ -168,6 +168,12 @@ export namespace DevTools::Viewer::Scene::System
 
         auto GetFramePoses() const -> const FramePoses&;
 
+        // Keeps the tick the game drew in this frame, for what is drawn from a file and not from the scene. Set by MapService after Update, none when the clock
+        // of the game cannot be read.
+        auto SetFrameTick(std::optional<std::uint32_t> tick) -> void;
+
+        auto GetFrameTick() const -> std::optional<std::uint32_t>;
+
         // return: The 3D passes the scene point runs in a frame, from the master switch of the debug overlay and the level of the observation layer.
         // The telemetry says which one runs, or that none does.
         auto GetScenePasses() const -> ScenePasses;
@@ -229,6 +235,7 @@ export namespace DevTools::Viewer::Scene::System
         std::vector<std::size_t> m_AgentRows{};
         std::shared_ptr<const CollidableScene> m_Scene{};
         FramePoses m_FramePoses{};
+        std::optional<std::uint32_t> m_FrameTick{};
         bool m_IsFrameUpdated{ false };
         std::vector<RosterEntry> m_Roster{};
 

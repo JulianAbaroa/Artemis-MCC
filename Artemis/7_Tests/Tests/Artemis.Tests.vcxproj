@@ -116,6 +116,7 @@
     <ClCompile Include="Viewer\ObsTargetsTests.cpp" />
     <ClCompile Include="Viewer\IconTableTests.cpp" />
     <ClCompile Include="Viewer\IconGeometryTests.cpp" />
+    <ClCompile Include="Viewer\RecapTests.cpp" />
     <ClCompile Include="Viewer\RosterOrderTests.cpp" />
     <ClCompile Include="Viewer\DirectorTests.cpp" />
     <ClCompile Include="Viewer\DirectorPathTests.cpp" />
@@ -204,6 +205,14 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\AnimatorService.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\StageCastService.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Animator\System\StageCastService.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Recap\State\RecapStore.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Recap\State\RecapStore.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\DevTools.Viewer.Recap.System.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapRibbon.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapRibbon.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapTracks.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapTracks.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Recap\Type\DevTools.Viewer.Recap.Type.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Roster\System\RosterOrder.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Roster\System\RosterOrder.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Format\DevTools.Viewer.Format.System.ixx" />

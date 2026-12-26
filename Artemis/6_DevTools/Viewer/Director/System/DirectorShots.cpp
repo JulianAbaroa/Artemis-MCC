@@ -44,6 +44,8 @@ namespace
     using DevTools::Viewer::Interpolation::Type::FramePoses;
     using DevTools::Viewer::Director::Type::PovDecision;
     using DevTools::Viewer::Director::Type::RoundKey;
+    using DevTools::Viewer::Director::Type::DirectorFile;
+    using DevTools::Viewer::Director::Type::Sequence;
     using DevTools::Viewer::Director::Type::Shot;
     using DevTools::Viewer::Director::Type::ShotKind;
     using DevTools::Viewer::Director::Type::ShotMark;
@@ -61,7 +63,12 @@ namespace
     using Common::Math::Type::k_WorldUp;
     using DevTools::Viewer::Director::Type::k_MaxFovDegrees;
     using DevTools::Viewer::Director::Type::k_MinFovDegrees;
+    using DevTools::Viewer::Director::Type::k_DefaultMapKey;
     using DevTools::Viewer::Director::Type::k_DefaultShotRounds;
+    using DevTools::Viewer::Director::Type::k_TopDownAspect;
+    using DevTools::Viewer::Director::Type::k_TopDownMargin;
+    using DevTools::Viewer::Director::Type::k_TopDownName;
+    using DevTools::Viewer::Director::Type::k_TopDownPitchDegrees;
     using DevTools::Viewer::Director::Type::k_FollowCraneHeight;
     using DevTools::Viewer::Director::Type::k_FollowLineSpread;
     using DevTools::Viewer::Director::Type::k_FollowMaxDistance;
@@ -242,6 +249,48 @@ namespace DevTools::Viewer::Director::System
         shot.Yaw = yaw;
         shot.Pitch = pitch;
         return shot;
+    }
+
+    auto MakeTopDownShot(const Vec3& min, const Vec3& max, float fovDegrees) -> Shot
+    {
+        const float fov{ std::clamp(fovDegrees, k_MinFovDegrees, k_MaxFovDegrees) };
+        const float focal{ 1.0f / std::tan(fov * k_RadiansPerDegree * 0.5f) };
+
+        // note: With a yaw of 0 the right of the picture is along Y, and with a quarter of a turn along X.
+        const bool isAlongY{ max.Y - min.Y >= max.X - min.X };
+        const float across{ isAlongY ? max.Y - min.Y : max.X - min.X };
+        const float up{ isAlongY ? max.X - min.X : max.Y - min.Y };
+
+        // The top of the box is the nearest to the camera, so it is what has to fit.
+        const float distance{ (std::max)(across * 0.5f * focal / k_TopDownAspect, up * 0.5f * focal) * (1.0f + k_TopDownMargin) };
+        const float yaw{ isAlongY ? 0.0f : 90.0f * k_RadiansPerDegree };
+        const float pitch{ -k_TopDownPitchDegrees * k_RadiansPerDegree };
+
+        const Vec3 target{ (min.X + max.X) * 0.5f, (min.Y + max.Y) * 0.5f, max.Z };
+        const Vec3 forward{ std::cos(pitch) * std::cos(yaw), std::cos(pitch) * std::sin(yaw), std::sin(pitch) };
+
+        Shot shot{ MakeFixedShot(std::string{ k_TopDownName }, VecMath::Subtract(target, VecMath::Scale(forward, distance)), yaw, pitch) };
+        shot.End = ShotEnd{ .Kind = ShotEndKind::Hold };
+        shot.FovDegrees = fov;
+        return shot;
+    }
+
+    auto PutSoloShot(DirectorFile& file, Shot shot, std::uint32_t id) -> void
+    {
+        const std::string name{ shot.Name };
+
+        const auto same{ std::ranges::find(file.Shots, name, &Shot::Name) };
+        shot.Id = same != file.Shots.end() ? same->Id : id;
+        const std::uint32_t used{ shot.Id };
+
+        if (same != file.Shots.end()) *same = std::move(shot);
+        else file.Shots.push_back(std::move(shot));
+
+        auto sequence{ std::ranges::find(file.Sequences, name, &Sequence::Name) };
+        if (sequence == file.Sequences.end()) sequence = file.Sequences.insert(file.Sequences.end(), Sequence{ .Name = name });
+
+        sequence->ShotIds.assign(1, used);
+        file.ActiveSequence = name;
     }
 
     auto OrbitPose(const Shot& shot, double elapsedSeconds) -> ShotPose
@@ -689,9 +738,11 @@ namespace DevTools::Viewer::Director::System
         return PovDecision{};
     }
 
-    auto ResolveMapName(std::string_view mapVariantName, std::string_view startConfigName) -> std::string
+    auto ResolveMapName(std::string_view mapVariantName, std::string_view startConfigName, std::string_view recapVariantName) -> std::string
     {
-        return std::string{ mapVariantName.empty() ? startConfigName : mapVariantName };
+        if (!mapVariantName.empty()) return std::string{ mapVariantName };
+
+        return std::string{ startConfigName.empty() ? recapVariantName : startConfigName };
     }
 
     auto SanitizeMapKey(std::string_view name) -> std::string
@@ -705,7 +756,7 @@ namespace DevTools::Viewer::Director::System
             if (key.size() >= k_MaxKeyLength) break;
         }
 
-        if (key.empty()) return "default";
+        if (key.empty()) return std::string{ k_DefaultMapKey };
 
         std::size_t dots{ 0 };
         while (dots < key.size() && key[dots] == '.') ++dots;

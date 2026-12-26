@@ -103,6 +103,9 @@
     <Filter Include="Inspector\System\Section">
       <UniqueIdentifier>{698d2bb8-947f-4259-9fcd-5a85e6583656}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Hud\System\Recap">
+      <UniqueIdentifier>{65063cff-960b-593f-80e3-bcf08d4c1dab}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Hud\Type">
       <UniqueIdentifier>{c759c1c8-4136-5133-87c4-a8515b515742}</UniqueIdentifier>
     </Filter>
@@ -180,6 +183,18 @@
     </Filter>
     <Filter Include="Wall\System">
       <UniqueIdentifier>{708ab3b3-4325-50b4-aa06-cb432b8a8cb1}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Recap">
+      <UniqueIdentifier>{dc019de7-dd2a-5d15-9e3c-5a8071db9161}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Recap\State">
+      <UniqueIdentifier>{efc9dfbc-6daa-599a-94c2-38cfbef043ea}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Recap\System">
+      <UniqueIdentifier>{a74f0d32-be82-5ba1-b10b-2bc380099c0a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Recap\Type">
+      <UniqueIdentifier>{01ef5e6f-70eb-53b5-aeb3-e89fae040eaa}</UniqueIdentifier>
     </Filter>
     <Filter Include="Roster">
       <UniqueIdentifier>{9e7e7526-406e-44d0-8320-d1b0843fea06}</UniqueIdentifier>
@@ -510,6 +525,36 @@
     </ClCompile>
     <ClCompile Include="Interpolation\Type\DevTools.Viewer.Interpolation.Type.ixx">
       <Filter>Interpolation\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Recap\State\RecapStore.cpp">
+      <Filter>Recap\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Recap\State\RecapStore.ixx">
+      <Filter>Recap\State</Filter>
+    </ClCompile>
+    <ClCompile Include="Recap\System\DevTools.Viewer.Recap.System.ixx">
+      <Filter>Recap\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Recap\System\RecapRibbon.cpp">
+      <Filter>Recap\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Recap\System\RecapRibbon.ixx">
+      <Filter>Recap\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Hud\System\Recap\RecapService.cpp">
+      <Filter>Hud\System\Recap</Filter>
+    </ClCompile>
+    <ClCompile Include="Hud\System\Recap\RecapService.ixx">
+      <Filter>Hud\System\Recap</Filter>
+    </ClCompile>
+    <ClCompile Include="Recap\System\RecapTracks.cpp">
+      <Filter>Recap\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Recap\System\RecapTracks.ixx">
+      <Filter>Recap\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Recap\Type\DevTools.Viewer.Recap.Type.ixx">
+      <Filter>Recap\Type</Filter>
     </ClCompile>
     <ClCompile Include="Roster\System\RosterOrder.cpp">
       <Filter>Roster\System</Filter>

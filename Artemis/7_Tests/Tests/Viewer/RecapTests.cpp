@@ -1,0 +1,291 @@
+#include <gtest/gtest.h>
+
+import Common.Math.Type;
+import Common.Team.Type;
+import DevTools.Viewer.Recap.Type;
+import DevTools.Viewer.Recap.State;
+import DevTools.Viewer.Recap.System;
+import std;
+
+// The recap of a match (BOT2 V1): the tracks with their cuts, what is shown at a tick and the ribbon of a trail. From samples made here, without a file.
+
+namespace
+{
+    using Common::Math::Type::Vec3;
+    using Common::Team::Type::Team;
+    using DevTools::Viewer::Recap::State::RecapStore;
+    using DevTools::Viewer::Recap::System::MakeRecapFrame;
+    using DevTools::Viewer::Recap::System::MakeRecapTracks;
+    using DevTools::Viewer::Recap::System::MakeRibbon;
+    using DevTools::Viewer::Recap::System::ThinRibbon;
+    using DevTools::Viewer::Recap::Type::RecapFlagSample;
+    using DevTools::Viewer::Recap::Type::RecapFrame;
+    using DevTools::Viewer::Recap::Type::RecapMatch;
+    using DevTools::Viewer::Recap::Type::RecapPlayerSample;
+    using DevTools::Viewer::Recap::Type::RecapSample;
+    using DevTools::Viewer::Recap::Type::RecapTrack;
+    using DevTools::Viewer::Recap::Type::RecapTrail;
+    using DevTools::Viewer::Recap::Type::RibbonPoint;
+    using DevTools::Viewer::Recap::Type::RibbonVertex;
+
+    using DevTools::Viewer::Recap::Type::k_NoSlot;
+    using DevTools::Viewer::Recap::Type::k_RibbonSides;
+    using DevTools::Viewer::Recap::Type::k_SampleTicks;
+
+    constexpr std::uint32_t k_Biped{ 0xE0010001 };
+    constexpr float k_LongTrail{ 6000.0f };
+
+    auto At(float x, std::uint32_t biped = k_Biped, std::uint8_t slot = 3) -> RecapPlayerSample
+    {
+        return RecapPlayerSample{ .Slot = slot, .Team = Team::Blue, .Biped = biped, .Position = { x, 0.0f, 10.0f } };
+    }
+
+    // One player at each place, a sample apart. NaN is a sample without the player.
+    auto Walk(std::initializer_list<float> places) -> std::vector<RecapSample>
+    {
+        std::vector<RecapSample> samples{};
+        for (const float x : places)
+        {
+            RecapSample sample{ .Tick = 100 + static_cast<std::uint32_t>(samples.size()) * k_SampleTicks };
+            if (!std::isnan(x)) sample.Players.push_back(At(x));
+            samples.push_back(std::move(sample));
+        }
+        return samples;
+    }
+
+    auto MatchOf(const std::vector<RecapSample>& samples) -> RecapMatch
+    {
+        return RecapMatch{ .Tracks = MakeRecapTracks(samples) };
+    }
+
+    auto JoinedOf(const std::vector<RecapSample>& samples) -> std::vector<bool>
+    {
+        std::vector<bool> joined{};
+        for (const RecapTrack& track : MakeRecapTracks(samples))
+        {
+            for (const auto& point : track.Points) joined.push_back(point.IsJoined);
+        }
+        return joined;
+    }
+
+    constexpr float k_Dead{ std::numeric_limits<float>::quiet_NaN() };
+}
+
+TEST(RecapTracksTests, AWalkIsOnePieceAndItsFirstPointStartsIt)
+{
+    EXPECT_EQ(JoinedOf(Walk({ 0.0f, 1.0f, 2.0f, 2.5f })), (std::vector<bool>{ false, true, true, true }));
+}
+
+TEST(RecapTracksTests, ANewBipedIsANewLife)
+{
+    std::vector<RecapSample> samples{ Walk({ 0.0f, 1.0f, 2.0f }) };
+    samples[2].Players[0].Biped = k_Biped + 1;
+    EXPECT_EQ(JoinedOf(samples), (std::vector<bool>{ false, true, false }));
+}
+
+TEST(RecapTracksTests, ALongGapIsACutAndAShortOneIsNot)
+{
+    std::vector<RecapSample> samples{ Walk({ 0.0f, 1.0f, 2.0f }) };
+    samples[1].Tick = samples[0].Tick + 23;
+    samples[2].Tick = samples[1].Tick + 31;
+    EXPECT_EQ(JoinedOf(samples), (std::vector<bool>{ false, true, false }));
+}
+
+TEST(RecapTracksTests, ATeleportIsACutHoweverFastThePlayerWas)
+{
+    // 100 units in a sample, between two fast steps of 10.
+    EXPECT_EQ(JoinedOf(Walk({ 0.0f, 10.0f, 110.0f, 120.0f })), (std::vector<bool>{ false, true, false, true }));
+}
+
+TEST(RecapTracksTests, AShortTeleportIsACutBecauseThePlayerWasSlowOnBothSides)
+{
+    EXPECT_EQ(JoinedOf(Walk({ 0.0f, 0.3f, 8.0f, 8.3f })), (std::vector<bool>{ false, true, false, true }));
+}
+
+TEST(RecapTracksTests, AManCannonIsNotATeleport)
+{
+    EXPECT_EQ(JoinedOf(Walk({ 0.0f, 0.3f, 8.0f, 15.0f, 21.0f })), (std::vector<bool>{ false, true, true, true, true }));
+}
+
+TEST(RecapTracksTests, ATickThatRepeatsOrGoesBackIsLeftOut)
+{
+    std::vector<RecapSample> samples{ Walk({ 0.0f, 1.0f, 50.0f, 60.0f, 2.0f }) };
+    samples[2].Tick = samples[1].Tick;
+    samples[3].Tick = samples[0].Tick;
+
+    const std::vector<RecapTrack> tracks{ MakeRecapTracks(samples) };
+    ASSERT_EQ(tracks.size(), 1u);
+    ASSERT_EQ(tracks[0].Points.size(), 3u);
+    EXPECT_FLOAT_EQ(tracks[0].Points[2].Position.X, 2.0f);
+}
+
+TEST(RecapTracksTests, AFlagWithoutACarrierIsNobodys)
+{
+    std::vector<RecapSample> samples{ Walk({ 0.0f, 1.0f }) };
+    samples[0].Flags = { RecapFlagSample{ .Owner = Team::Red, .CarrierSlot = k_NoSlot } };
+    samples[0].Players.push_back(At(5.0f, k_Biped, k_NoSlot));
+    samples[1].Flags = { RecapFlagSample{ .Owner = Team::Blue, .CarrierSlot = k_NoSlot }, RecapFlagSample{ .Owner = Team::Red, .CarrierSlot = 3 } };
+
+    const std::vector<RecapTrack> tracks{ MakeRecapTracks(samples) };
+    ASSERT_EQ(tracks.size(), 1u);
+    EXPECT_FALSE(tracks[0].Points[0].Flag);
+    EXPECT_EQ(tracks[0].Points[1].Flag, Team::Red);
+}
+
+TEST(RecapFrameTests, ThePlayerIsBetweenItsSamples)
+{
+    const RecapMatch match{ MatchOf(Walk({ 0.0f, 3.0f })) };
+
+    ASSERT_EQ(MakeRecapFrame(match, 102, 0.0f).Dots.size(), 1u);
+    EXPECT_FLOAT_EQ(MakeRecapFrame(match, 100, 0.0f).Dots[0].Position.X, 0.0f);
+    EXPECT_FLOAT_EQ(MakeRecapFrame(match, 102, 0.0f).Dots[0].Position.X, 1.0f);
+    EXPECT_FLOAT_EQ(MakeRecapFrame(match, 106, 0.0f).Dots[0].Position.X, 3.0f);
+    EXPECT_EQ(MakeRecapFrame(match, 102, 0.0f).Dots[0].Team, Team::Blue);
+    EXPECT_TRUE(MakeRecapFrame(match, 102, 0.0f).Trails.empty());
+}
+
+TEST(RecapFrameTests, NobodyIsShownBeforeTheFirstSampleNorAfterTheLast)
+{
+    const RecapMatch match{ MatchOf(Walk({ 0.0f, 3.0f })) };
+
+    EXPECT_TRUE(MakeRecapFrame(match, 99, k_LongTrail).Dots.empty());
+    EXPECT_TRUE(MakeRecapFrame(match, 99, k_LongTrail).Trails.empty());
+    EXPECT_EQ(MakeRecapFrame(match, 111, 0.0f).Dots.size(), 1u);
+    EXPECT_TRUE(MakeRecapFrame(match, 112, 0.0f).Dots.empty());
+    EXPECT_TRUE(MakeRecapFrame(RecapMatch{}, 100, k_LongTrail).Dots.empty());
+}
+
+TEST(RecapFrameTests, ADeadPlayerIsNotShownAndItsTrailFadesWhereItWas)
+{
+    const RecapMatch match{ MatchOf(Walk({ 0.0f, 1.0f, k_Dead, k_Dead, k_Dead, k_Dead, k_Dead, k_Dead, 40.0f, 41.0f })) };
+
+    const RecapFrame dead{ MakeRecapFrame(match, 120, 60.0f) };
+    EXPECT_TRUE(dead.Dots.empty());
+    ASSERT_EQ(dead.Trails.size(), 1u);
+    EXPECT_FLOAT_EQ(dead.Trails[0].Points.back().Position.X, 1.0f);
+    EXPECT_NEAR(dead.Trails[0].Points.back().Strength, 1.0f - 14.0f / 60.0f, 1e-5f);
+
+    // Back alive elsewhere: two pieces, and none goes from one place to the other.
+    const RecapFrame back{ MakeRecapFrame(match, 154, 60.0f) };
+    ASSERT_EQ(back.Trails.size(), 2u);
+    EXPECT_FLOAT_EQ(back.Trails[0].Points.back().Position.X, 1.0f);
+    EXPECT_FLOAT_EQ(back.Trails[1].Points.front().Position.X, 40.0f);
+}
+
+TEST(RecapFrameTests, ATeleportDoesNotSlideThePlayerNorDrawALine)
+{
+    const RecapMatch match{ MatchOf(Walk({ 0.0f, 1.0f, 200.0f, 201.0f })) };
+
+    EXPECT_FLOAT_EQ(MakeRecapFrame(match, 109, 0.0f).Dots[0].Position.X, 1.0f);
+    EXPECT_FLOAT_EQ(MakeRecapFrame(match, 112, 0.0f).Dots[0].Position.X, 200.0f);
+
+    for (const RecapTrail& trail : MakeRecapFrame(match, 118, k_LongTrail).Trails)
+    {
+        EXPECT_LE(std::abs(trail.Points.back().Position.X - trail.Points.front().Position.X), 1.0f);
+    }
+}
+
+TEST(RecapFrameTests, TheTrailEndsAtThePlayerAndGoesBackItsLengthInTicks)
+{
+    const RecapMatch match{ MatchOf(Walk({ 0.0f, 6.0f, 12.0f, 18.0f })) };
+
+    const RecapFrame frame{ MakeRecapFrame(match, 115, 10.0f) };
+    ASSERT_EQ(frame.Trails.size(), 1u);
+    const RecapTrail& trail{ frame.Trails[0] };
+
+    EXPECT_FLOAT_EQ(trail.Points.back().Position.X, frame.Dots[0].Position.X);
+    EXPECT_FLOAT_EQ(trail.Points.back().Strength, 1.0f);
+    EXPECT_FLOAT_EQ(trail.Points.front().Position.X, 5.0f);
+    EXPECT_FLOAT_EQ(trail.Points.front().Strength, 0.0f);
+    EXPECT_TRUE(std::ranges::is_sorted(trail.Points, {}, [](const auto& point) { return point.Strength; }));
+}
+
+TEST(RecapFrameTests, TheWayWithTheFlagIsATrailOfItsOwnWithNoGap)
+{
+    std::vector<RecapSample> samples{ Walk({ 0.0f, 1.0f, 2.0f, 3.0f, 4.0f }) };
+    for (const std::size_t i : { 2u, 3u }) samples[i].Flags = { RecapFlagSample{ .Owner = Team::Red, .CarrierSlot = 3 } };
+    const RecapMatch match{ MatchOf(samples) };
+
+    EXPECT_FALSE(MakeRecapFrame(match, 106, 0.0f).Dots[0].Flag);
+    EXPECT_EQ(MakeRecapFrame(match, 112, 0.0f).Dots[0].Flag, Team::Red);
+    EXPECT_FALSE(MakeRecapFrame(match, 124, 0.0f).Dots[0].Flag);
+
+    const RecapFrame frame{ MakeRecapFrame(match, 124, k_LongTrail) };
+    ASSERT_EQ(frame.Trails.size(), 2u);
+    EXPECT_FALSE(frame.Trails[0].IsCarrier);
+    EXPECT_TRUE(frame.Trails[1].IsCarrier);
+    EXPECT_FLOAT_EQ(frame.Trails[0].Points.back().Position.X, 2.0f);
+    EXPECT_FLOAT_EQ(frame.Trails[1].Points.front().Position.X, 2.0f);
+}
+
+TEST(RecapFrameTests, ASeekGivesTheSameFrameAsPlayingThere)
+{
+    const RecapMatch match{ MatchOf(Walk({ 0.0f, 1.0f, 3.0f, 100.0f, 101.0f, 103.0f })) };
+
+    std::vector<RecapFrame> played{};
+    for (std::uint32_t tick{ 100 }; tick <= 130; ++tick) played.push_back(MakeRecapFrame(match, tick, 20.0f));
+
+    for (std::uint32_t tick{ 131 }; tick-- > 100;)
+    {
+        const RecapFrame& before{ played[tick - 100] };
+        const RecapFrame sought{ MakeRecapFrame(match, tick, 20.0f) };
+        ASSERT_EQ(sought.Dots.size(), before.Dots.size());
+        ASSERT_EQ(sought.Trails.size(), before.Trails.size());
+        for (std::size_t i{ 0 }; i < sought.Dots.size(); ++i) EXPECT_EQ(sought.Dots[i].Position.X, before.Dots[i].Position.X);
+    }
+}
+
+TEST(RecapRibbonTests, AStraightLineHasItsWidthAndASoftEdge)
+{
+    const std::vector<RibbonPoint> points{ { { 0.0f, 0.0f }, 0.0f }, { { 10.0f, 0.0f }, 1.0f } };
+    const std::vector<RibbonVertex> ribbon{ MakeRibbon(points, 5.0f) };
+
+    ASSERT_EQ(ribbon.size(), 2 * k_RibbonSides);
+    EXPECT_FLOAT_EQ(ribbon[4].Position.Y - ribbon[7].Position.Y, 6.0f);
+    EXPECT_FLOAT_EQ(ribbon[5].Position.Y - ribbon[6].Position.Y, 4.0f);
+    EXPECT_FLOAT_EQ(ribbon[4].Alpha, 0.0f);
+    EXPECT_FLOAT_EQ(ribbon[5].Alpha, 1.0f);
+    EXPECT_FLOAT_EQ(ribbon[1].Alpha, 0.0f);
+}
+
+TEST(RecapRibbonTests, ACornerNeverShootsOutAndEqualPointsAreSafe)
+{
+    const std::vector<RibbonPoint> points{ { { 0.0f, 0.0f }, 1.0f }, { { 10.0f, 0.0f }, 1.0f }, { { 10.0f, 0.0f }, 1.0f }, { { 0.0f, 0.1f }, 1.0f }, { { 0.0f, 20.0f }, 1.0f } };
+
+    const std::vector<RibbonVertex> ribbon{ MakeRibbon(points, 4.0f) };
+    ASSERT_EQ(ribbon.size(), points.size() * k_RibbonSides);
+    for (std::size_t i{ 0 }; i < ribbon.size(); ++i)
+    {
+        const auto& center{ points[i / k_RibbonSides].Position };
+        EXPECT_LE(std::hypot(ribbon[i].Position.X - center.X, ribbon[i].Position.Y - center.Y), 2.0f * 2.5f + 1e-3f);
+    }
+
+    EXPECT_TRUE(MakeRibbon(std::span{ points }.first(1), 4.0f).empty());
+    EXPECT_TRUE(MakeRibbon({}, 4.0f).empty());
+}
+
+TEST(RecapRibbonTests, ThinKeepsTheEndsAndDropsWhatIsNear)
+{
+    const std::vector<RibbonPoint> points{ { { 0.0f, 0.0f }, 0.0f }, { { 0.5f, 0.0f }, 0.2f }, { { 3.0f, 0.0f }, 0.5f }, { { 3.5f, 0.0f }, 1.0f } };
+    const std::vector<RibbonPoint> kept{ ThinRibbon(points, 1.5f) };
+
+    ASSERT_EQ(kept.size(), 2u);
+    EXPECT_FLOAT_EQ(kept[0].Position.X, 0.0f);
+    EXPECT_FLOAT_EQ(kept[1].Position.X, 3.5f);
+    EXPECT_FLOAT_EQ(kept[1].Strength, 1.0f);
+}
+
+TEST(RecapStoreTests, AMatchTakenOutlivesTheOneThatReplacesIt)
+{
+    RecapStore store{};
+    EXPECT_EQ(store.GetMatch(), nullptr);
+    EXPECT_EQ(store.GetMapVariant(), "");
+
+    store.SetMatch(std::make_shared<const RecapMatch>(RecapMatch{ .MapVariant = "Desert Bus" }));
+    const std::shared_ptr<const RecapMatch> taken{ store.GetMatch() };
+    EXPECT_EQ(store.GetMapVariant(), "Desert Bus");
+
+    store.SetMatch(nullptr);
+    EXPECT_EQ(store.GetMapVariant(), "");
+    EXPECT_EQ(taken->MapVariant, "Desert Bus");
+}

@@ -49,6 +49,16 @@ export namespace DevTools::Viewer::Director::System
     // return: A fixed shot with the pose of the free camera (yaw and pitch in radians). The id is left for the store.
     auto MakeFixedShot(std::string name, const Common::Math::Type::Vec3& eye, float yaw, float pitch) -> Director::Type::Shot;
 
+    // return: A Fixed shot without an end that looks straight down at the middle of the box, with its longer side across the picture, from as high as the
+    // whole box needs to be in a picture of k_TopDownAspect.
+    // param fovDegrees: The vertical field of view of the picture, held to the ones a shot may have.
+    auto MakeTopDownShot(const Common::Math::Type::Vec3& min, const Common::Math::Type::Vec3& max, float fovDegrees) -> Director::Type::Shot;
+
+    // Puts the shot in the file under its name, in the place and with the id of the one that has that name if there is one, and makes the sequence of that name,
+    // with only the shot, the active one.
+    // param id: The id the shot takes when it is new.
+    auto PutSoloShot(Director::Type::DirectorFile& file, Director::Type::Shot shot, std::uint32_t id) -> void;
+
     // return: The eye and the direction to the center of an orbit shot after elapsedSeconds of real time, always looking at the center. Time that is not
     // finite counts as zero.
     auto OrbitPose(const Director::Type::Shot& shot, double elapsedSeconds) -> Director::Type::ShotPose;
@@ -196,8 +206,8 @@ export namespace DevTools::Viewer::Director::System
 
     // return: The name the director file of the map is looked up by (VW.22 A7): the name of the active map variant, else the name of the recorded match
     // configuration the current engine start transplanted (a configuration carries its map variant inside, so the variant service has no name for it),
-    // else empty (SanitizeMapKey then gives "default").
-    auto ResolveMapName(std::string_view mapVariantName, std::string_view startConfigName) -> std::string;
+    // else the one the match of the recap was played on (a film gives no name), else empty (SanitizeMapKey then gives "default").
+    auto ResolveMapName(std::string_view mapVariantName, std::string_view startConfigName, std::string_view recapVariantName = {}) -> std::string;
 
     // return: The map name as a file name: letters, digits, '-', '_' and '.' are kept, every other character becomes '_', up to 64 characters and never
     // starting with a dot. "default" for an empty name.

@@ -39,6 +39,7 @@ import DevTools.Viewer.Scene.System;
 import DevTools.Viewer.Wall.System;
 import DevTools.Viewer.Theater.State;
 import DevTools.Viewer.Theater.System;
+import DevTools.Viewer.Recap.State;
 import std;
 
 namespace
@@ -85,6 +86,7 @@ export namespace DevTools::Viewer
         using LatencyStore = DevTools::Viewer::Latency::State::LatencyStore;
         using OverlayStore = DevTools::Viewer::Overlay::State::OverlayStore;
         using OptionsStore = DevTools::Viewer::Options::State::OptionsStore;
+        using RecapStore = DevTools::Viewer::Recap::State::RecapStore;
         using Flag = DevTools::Viewer::Options::Type::Flag;
         using Scalar = DevTools::Viewer::Options::Type::Scalar;
 
@@ -107,6 +109,7 @@ export namespace DevTools::Viewer
         using MapService = DevTools::Viewer::Map::System::MapService;
         using HudService = DevTools::Viewer::Hud::System::HudService;
         using LabelService = DevTools::Viewer::Hud::System::LabelService;
+        using RecapService = DevTools::Viewer::Hud::System::RecapService;
         using AgentStripService = DevTools::Viewer::Hud::System::AgentStripService;
         using InspectorService = DevTools::Viewer::Inspector::System::InspectorService;
 
@@ -142,7 +145,8 @@ export namespace DevTools::Viewer
                 m_LatencyService),
             m_LabelService(m_CollidableStore, m_CameraService, m_SceneService, m_OptionsStore, m_SelectionStore),
             m_AgentStripService(m_SceneService, m_OptionsStore, m_SelectionStore),
-            m_InspectorService(m_SceneService, m_CollidableStore, m_SelectionStore, engine.m_PlayerActionStore, engine.m_BotStore)
+            m_InspectorService(m_SceneService, m_CollidableStore, m_SelectionStore, engine.m_PlayerActionStore, engine.m_BotStore),
+            m_RecapService(m_RecapStore, m_SceneService, m_CameraService, m_OptionsStore)
         {
             auto& lifecycle = engine.m_LifecycleService;
 
@@ -175,7 +179,8 @@ export namespace DevTools::Viewer
                 // note: The engine start count is read BEFORE the map name. The start hook adopts the map variant of the setup (ApplyToStart) before it counts
                 // the start, so a count that is new guarantees the name is the one of the new match, and the sequence of the bench is looked up in its file.
                 const std::uint64_t engineStarts{ engine.m_MatchCycleStore.GetEngineStarts() };
-                m_DirectorStore.SetMapName(ResolveMapName(engine.m_MapVariantService.GetActiveName(), engine.m_MatchConfigService.GetStartConfigName()));
+                m_DirectorStore.SetMapName(ResolveMapName(engine.m_MapVariantService.GetActiveName(), engine.m_MatchConfigService.GetStartConfigName(),
+                    m_RecapStore.GetMapVariant()));
                 m_DirectorStore.SetMatchId(engineStarts);
                 m_DirectorService.Persist(service.m_SettingsStore.GetAppDataDirectory());
 
@@ -253,6 +258,7 @@ export namespace DevTools::Viewer
                 // The strip has the gate of the labels: the same scene update, so never the data of another frame.
                 if (isSceneUpdated)
                 {
+                    m_RecapService.Draw(scenePasses);
                     m_LabelService.Draw(scenePasses);
                     m_AgentStripService.Draw();
                 }
@@ -313,6 +319,7 @@ export namespace DevTools::Viewer
         ActorModelStore m_ActorModelStore{};
         TheaterStore m_TheaterStore{};
         TheaterWindowStore m_TheaterWindowStore{};
+        RecapStore m_RecapStore{};
 
         // --- System ---
         DirectorService m_DirectorService;
@@ -336,5 +343,6 @@ export namespace DevTools::Viewer
         LabelService m_LabelService;
         AgentStripService m_AgentStripService;
         InspectorService m_InspectorService;
+        RecapService m_RecapService;
     };
 }
