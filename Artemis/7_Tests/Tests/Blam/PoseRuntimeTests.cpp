@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 import Common.Engine.Type;
+import Common.Semantic.Type;
 import Common.Team.Type;
 import Blam.Layout.Object.Type;
 import Blam.Layout.Pose.Type;
@@ -20,6 +21,7 @@ import std;
 namespace
 {
     using Common::Engine::Type::k_NoHandle;
+    using Common::Semantic::Type::Physics;
     using Common::Team::Type::Team;
     using Blam::Layout::Pose::Type::PoseFrame;
     using Blam::Layout::Pose::Type::PoseObject;
@@ -32,6 +34,11 @@ namespace
     using Blam::Runtime::Object::Type::Alive::AliveObject;
     using Blam::Runtime::Object::Type::Alive::ObjectTable;
     using Blam::Runtime::Object::Type::Biped::Biped;
+    using Blam::Runtime::Object::Type::Crate::Crate;
+    using Blam::Runtime::Object::Type::Equipment::Equipment;
+    using Blam::Runtime::Object::Type::Placement::Placement;
+    using Blam::Runtime::Object::Type::Projectile::Projectile;
+    using Blam::Runtime::Object::Type::Scenery::Scenery;
     using Blam::Runtime::Object::Type::Vehicle::Vehicle;
     using Blam::Runtime::Object::Type::Weapon::Weapon;
     using Blam::Runtime::Pose::System::ChoosePart;
@@ -384,6 +391,47 @@ TEST(PoseRuntimeTests, AFlagCarriedInAVehicleKeepsItsTeamInAFilm)
     const PoseFrame frame{ scene.Build(true) };
     EXPECT_EQ(std::ranges::count(HandlesOf(frame), k_GroundFlag), 1);
     EXPECT_EQ(Find(frame, k_GroundFlag)->Team, static_cast<std::uint8_t>(Team::Blue));
+}
+
+TEST(PoseRuntimeTests, AFilmHasTheLooseWeaponAndTheBodyAndAMatchDoesNot)
+{
+    Scene scene{ MakeScene() };
+    scene.Objects.at(k_DeadBiped).Specific = Biped{};
+
+    const PoseFrame film{ scene.Build(true) };
+    ASSERT_NE(Find(film, k_LooseWeapon), nullptr);
+    EXPECT_EQ(Find(film, k_LooseWeapon)->Role, PoseRole::World);
+    ASSERT_NE(Find(film, k_DeadBiped), nullptr);
+    EXPECT_EQ(Find(film, k_DeadBiped)->Role, PoseRole::World);
+    // What a player has stays his.
+    EXPECT_EQ(Find(film, k_Weapon0)->Role, PoseRole::Child);
+
+    const PoseFrame match{ scene.Build() };
+    EXPECT_EQ(Find(match, k_LooseWeapon), nullptr);
+    EXPECT_EQ(Find(match, k_DeadBiped), nullptr);
+}
+
+TEST(PoseRuntimeTests, WhatTheEngineCanMoveIsLoose)
+{
+    using Blam::Runtime::Pose::System::IsLoose;
+
+    AliveObject object{};
+    EXPECT_FALSE(IsLoose(object));
+    object.Specific = Scenery{};
+    EXPECT_FALSE(IsLoose(object));
+    object.Specific = Projectile{};
+    EXPECT_FALSE(IsLoose(object));
+    object.Specific = Equipment{};
+    EXPECT_TRUE(IsLoose(object));
+
+    // A crate of the map itself has no placement.
+    object.Specific = Crate{};
+    EXPECT_TRUE(IsLoose(object));
+    for (const auto& [physics, isLoose] : { std::pair{ Physics::Normal, true }, std::pair{ Physics::Fixed, false }, std::pair{ Physics::Phased, false } })
+    {
+        object.Placement = Placement{ .Physics = physics };
+        EXPECT_EQ(IsLoose(object), isLoose) << static_cast<int>(physics);
+    }
 }
 
 TEST(PoseRuntimeTests, AParentLoopEnds)

@@ -318,6 +318,7 @@
     <ClCompile Include="Engine\PresetTests.cpp" />
     <ClCompile Include="Engine\OracleStoreTests.cpp" />
     <ClCompile Include="Engine\PoseBenchTests.cpp" />
+    <ClCompile Include="Engine\PoseFilmTests.cpp" />
     <ClCompile Include="Engine\PoseLightTests.cpp" />
     <ClCompile Include="Engine\SnapshotBenchTests.cpp" />
     <ClCompile Include="Perception\CollidableSceneTests.cpp" />

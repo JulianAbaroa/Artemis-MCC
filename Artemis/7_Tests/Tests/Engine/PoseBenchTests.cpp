@@ -2,12 +2,10 @@
 
 import Common.Engine.Type;
 import Common.Math.Type;
-import Common.Semantic.Type;
 import Blam.Layout.Object.Type;
 import Blam.Layout.Pose.Type;
 import Blam.Layout.Pose.System;
 import Blam.Layout.Snapshot.Type;
-import Blam.Runtime.Object.Type;
 import Blam.Runtime.Pose.System;
 import Tests.Support.Bench;
 import Tests.Support.FilmPass;
@@ -34,16 +32,8 @@ namespace
     using Blam::Layout::Pose::Type::PoseWriterOptions;
     using Blam::Layout::Pose::Type::PoseWriterState;
     using Blam::Layout::Pose::Type::QuantizedPoseFrame;
-    using Blam::Layout::Snapshot::Type::RawObject;
     using Blam::Layout::Snapshot::Type::Snapshot;
-    using Blam::Runtime::Object::Type::Alive::AliveObject;
-    using Blam::Runtime::Object::Type::Alive::ObjectTable;
-    using Blam::Runtime::Object::Type::Biped::Biped;
-    using Blam::Runtime::Object::Type::Crate::Crate;
-    using Blam::Runtime::Object::Type::Equipment::Equipment;
-    using Blam::Runtime::Object::Type::Vehicle::Vehicle;
-    using Blam::Runtime::Object::Type::Weapon::Weapon;
-    using Common::Semantic::Type::Physics;
+    using Common::Math::Type::Vec3;
     using Tests::Support::Bench::Micros;
     using Tests::Support::FilmPass::FilmOutcome;
     using Tests::Support::FilmPass::RunFilmPass;
@@ -550,47 +540,13 @@ namespace
         std::string m_ReadReason{};
     };
 
-    // What an object without a player is, for the sizes by kind.
-    enum class LooseKind : std::size_t
-    {
-        Vehicle,
-        Weapon,
-        Equipment,
-        MovableCrate,
-        Corpse,
-        // Not recorded: only its count says whether the rule leaves out something that moves.
-        FixedCrate,
-        Other,
-        Count
-    };
-
-    constexpr std::size_t k_LooseKinds{ static_cast<std::size_t>(LooseKind::Count) };
-    constexpr std::size_t k_RecordedKinds{ static_cast<std::size_t>(LooseKind::FixedCrate) };
-    constexpr std::array<std::string_view, k_LooseKinds> k_LooseNames{ "vehicle", "weapon", "equipment", "movable crate", "corpse", "fixed crate", "other" };
-
-    auto KindOf(const AliveObject& object) -> LooseKind
-    {
-        if (std::holds_alternative<Vehicle>(object.Specific)) return LooseKind::Vehicle;
-        if (std::holds_alternative<Weapon>(object.Specific)) return LooseKind::Weapon;
-        if (std::holds_alternative<Equipment>(object.Specific)) return LooseKind::Equipment;
-        if (std::holds_alternative<Biped>(object.Specific)) return LooseKind::Corpse;
-        if (!std::holds_alternative<Crate>(object.Specific)) return LooseKind::Other;
-
-        return object.Placement && (object.Placement->Physics == Physics::Fixed || object.Placement->Physics == Physics::Phased) ? LooseKind::FixedCrate
-            : LooseKind::MovableCrate;
-    }
-
-    // Sizes at the rate and level of the recorder of today's frames and of the same frames with the objects that hang from nothing and no player has (BOT3 B1),
-    // each kind alone and all together.
-    class LooseBench
+    // Sizes at the rate and level of the recorder of the frames of a match and of a film, of the same ticks (BOT3 B1), and what moved and the film leaves out.
+    class FilmBench
     {
     public:
-        LooseBench()
+        FilmBench()
         {
-            for (std::size_t lane{ 0 }; lane < m_Lanes.size(); ++lane)
-            {
-                Codec::WriteFileHeader(m_Lanes[lane].Counting, m_Lanes[lane].State, PoseFileInfo{ .Pid = 1, .StartUnixSeconds = 0, .SampleEveryTicks = k_SampleEveryTicks });
-            }
+            for (Lane& lane : m_Lanes) Codec::WriteFileHeader(lane.Counting, lane.State, PoseFileInfo{ .Pid = 1, .StartUnixSeconds = 0, .SampleEveryTicks = k_SampleEveryTicks });
         }
 
         auto Before(const Snapshot& snapshot) -> void { m_Snapshot = &snapshot; }
@@ -605,39 +561,31 @@ namespace
             m_LastTick = game->EngineTick;
             ++m_Samples;
 
-            const PoseFrame today{ Blam::Runtime::Pose::System::BuildPoseFrame(*m_Snapshot, *objects, chain.m_Tables.m_BoneMatricesStore, *players, *game, k_MatchId, k_MapId) };
-            std::unordered_set<std::uint32_t> known{};
-            for (const PoseObject& object : today.Objects) known.insert(object.Handle);
+            std::unordered_set<std::uint32_t> recorded{};
+            for (std::size_t lane{ 0 }; lane < m_Lanes.size(); ++lane)
+            {
+                const steady_clock::time_point start{ steady_clock::now() };
+                const PoseFrame frame{ Blam::Runtime::Pose::System::BuildPoseFrame(*m_Snapshot, *objects, chain.m_Tables.m_BoneMatricesStore, *players, *game, k_MatchId, k_MapId,
+                    lane == 1) };
+                const steady_clock::time_point built{ steady_clock::now() };
+                const QuantizedPoseFrame quantized{ Codec::Quantize(frame) };
+                const steady_clock::time_point end{ steady_clock::now() };
+                m_BuildMicros[lane] += Micros(start, built);
+                m_QuantizeMicros[lane] += Micros(built, end);
+                m_Lanes[lane].ObjectSamples += frame.Objects.size();
+                Codec::WriteFrame(m_Lanes[lane].Counting, m_Lanes[lane].State, quantized);
+                if (lane == 1) for (const PoseObject& object : frame.Objects) recorded.insert(object.Handle);
+            }
 
-            std::array<std::vector<PoseObject>, k_LooseKinds> loose{};
             for (const auto& [handle, object] : *objects)
             {
-                if (object.ParentHandle != k_NoHandle || known.contains(handle)) continue;
+                if (recorded.contains(handle)) continue;
 
-                const std::size_t kind{ static_cast<std::size_t>(KindOf(object)) };
-                ++m_Present[kind];
-                m_Seen[kind].insert(handle);
                 const auto place{ m_Places.try_emplace(handle, object.WorldOrigin).first };
                 if (std::hypot(place->second.X - object.WorldOrigin.X, place->second.Y - object.WorldOrigin.Y, place->second.Z - object.WorldOrigin.Z) > 0.01f)
                 {
-                    m_Moved[kind].insert(handle);
-                    if (kind >= k_RecordedKinds) m_MovedNames.insert(object.TagName);
+                    m_LeftOut.insert(std::format("{} {}{}", object.FourCC, object.TagName, object.ParentHandle == k_NoHandle ? "" : " (hangs from another)"));
                 }
-                if (kind < k_RecordedKinds) this->AddTree(object, *objects, chain, known, loose[kind], 0);
-            }
-
-            for (std::size_t lane{ 0 }; lane < m_Lanes.size(); ++lane)
-            {
-                PoseFrame frame{ today };
-                for (std::size_t kind{ 0 }; kind < k_RecordedKinds; ++kind)
-                {
-                    if (lane == kind + 1 || lane + 1 == m_Lanes.size()) frame.Objects.insert(frame.Objects.end(), loose[kind].begin(), loose[kind].end());
-                }
-                const steady_clock::time_point start{ steady_clock::now() };
-                const QuantizedPoseFrame quantized{ Codec::Quantize(frame) };
-                m_QuantizeMicros[lane] += Micros(start, steady_clock::now());
-                m_Lanes[lane].ObjectSamples += frame.Objects.size();
-                Codec::WriteFrame(m_Lanes[lane].Counting, m_Lanes[lane].State, quantized);
             }
         }
 
@@ -645,78 +593,40 @@ namespace
         {
             const double hours{ static_cast<double>(m_Samples) * k_SampleEveryTicks / k_TicksPerSecond / 3600.0 };
             const double samples{ static_cast<double>((std::max)(m_Samples, std::uint64_t{ 1 })) };
-            std::vector<std::string> lines{ std::format("Loose bench: film {}, {} samples, {:.1f} s of game.", film, m_Samples, hours * 3600.0) };
+            std::vector<std::string> lines{ std::format("Film bench: {}, {} samples, {:.1f} s of game.", film, m_Samples, hours * 3600.0) };
             for (std::size_t lane{ 0 }; lane < m_Lanes.size(); ++lane)
             {
                 Codec::WriteFooter(m_Lanes[lane].Counting, m_Lanes[lane].State);
-                const std::string name{ lane == 0 ? "today" : lane + 1 == m_Lanes.size() ? "all" : std::format("+ {}", k_LooseNames[lane - 1]) };
-                lines.push_back(std::format("  {:<16} {:>10} B {:>8.1f} MB/h, {:>6.1f} objects per sample, quantize {:.1f} us per sample", name, m_Lanes[lane].Counter.Bytes(),
-                    static_cast<double>(m_Lanes[lane].Counter.Bytes()) / 1e6 / hours, static_cast<double>(m_Lanes[lane].ObjectSamples) / samples, m_QuantizeMicros[lane] / samples));
+                lines.push_back(std::format("  {:<6} {:>10} B {:>8.1f} MB/h, {:>6.1f} objects per sample, build {:.1f} us, quantize {:.1f} us", lane == 0 ? "match" : "film",
+                    m_Lanes[lane].Counter.Bytes(), static_cast<double>(m_Lanes[lane].Counter.Bytes()) / 1e6 / hours, static_cast<double>(m_Lanes[lane].ObjectSamples) / samples,
+                    m_BuildMicros[lane] / samples, m_QuantizeMicros[lane] / samples));
             }
-            for (std::size_t kind{ 0 }; kind < k_LooseKinds; ++kind)
-            {
-                lines.push_back(std::format("  {:<14} {:>5} objects, {:>4} moved, {:.1f} per sample", k_LooseNames[kind], m_Seen[kind].size(), m_Moved[kind].size(),
-                    static_cast<double>(m_Present[kind]) / samples));
-            }
-            for (const std::string& name : m_MovedNames) lines.push_back("  moved and not recorded: " + name);
+            for (const std::string& name : m_LeftOut) lines.push_back("  moved and not recorded: " + name);
             return lines;
         }
 
     private:
-        auto AddTree(const AliveObject& object, const ObjectTable& objects, const Chain& chain, std::unordered_set<std::uint32_t>& known, std::vector<PoseObject>& out,
-            std::size_t depth) -> void
-        {
-            if (depth > 8 || !known.insert(object.Handle).second) return;
-
-            const auto* table{ chain.m_Tables.m_BoneMatricesStore.Get(object.Handle) };
-            const RawObject* raw{ m_Snapshot->RawObjects.Find(object.Handle) };
-            if (table != nullptr && raw != nullptr && !table->Matrices.empty())
-            {
-                const auto copy{ [raw](std::size_t descriptor) {
-                    const auto block{ raw->FindBlock(descriptor) };
-                    if (!block) return std::vector<std::uint8_t>{};
-                    const auto bytes{ raw->Bytes.subspan(block->Offset, block->Size) };
-                    return std::vector<std::uint8_t>{ bytes.begin(), bytes.end() };
-                } };
-                out.push_back(PoseObject{ .Handle = object.Handle, .ParentHandle = object.ParentHandle, .Role = PoseRole::World, .DefinitionIndex = object.DatumIndex,
-                    .Nodes = table->Matrices, .Appearance = Blam::Layout::Pose::Type::PoseAppearance{
-                        .Colors = copy(Blam::Layout::Object::Type::Obje::Offset::k_Block188Size), .Regions = copy(Blam::Layout::Object::Type::Obje::Offset::k_RegionStateSize) } });
-            }
-
-            std::uint32_t handle{ object.ChildHandle };
-            for (std::size_t visited{ 0 }; visited < 256; ++visited)
-            {
-                const auto child{ objects.find(handle) };
-                if (child == objects.end()) return;
-
-                this->AddTree(child->second, objects, chain, known, out, depth + 1);
-                handle = child->second.NextSiblingHandle;
-            }
-        }
-
         const Snapshot* m_Snapshot{};
-        // Today, each kind alone, and all.
-        std::array<Lane, k_RecordedKinds + 2> m_Lanes{};
-        std::array<double, k_RecordedKinds + 2> m_QuantizeMicros{};
+        // As a match and as a film.
+        std::array<Lane, 2> m_Lanes{};
+        std::array<double, 2> m_BuildMicros{};
+        std::array<double, 2> m_QuantizeMicros{};
         std::uint64_t m_Samples{};
         std::uint32_t m_LastTick{};
-        std::array<std::uint64_t, k_LooseKinds> m_Present{};
-        std::array<std::set<std::uint32_t>, k_LooseKinds> m_Seen{};
-        std::array<std::set<std::uint32_t>, k_LooseKinds> m_Moved{};
-        std::set<std::string> m_MovedNames{};
-        std::unordered_map<std::uint32_t, Common::Math::Type::Vec3> m_Places{};
+        std::set<std::string> m_LeftOut{};
+        std::unordered_map<std::uint32_t, Vec3> m_Places{};
     };
 
-    auto RunLooseBench(std::string_view film) -> void
+    auto RunFilmBench(std::string_view film) -> void
     {
-        LooseBench bench{};
+        FilmBench bench{};
         const FilmOutcome outcome{ RunFilmPass(film, false, [&](const Chain& chain, std::size_t) { bench.After(chain); },
             [&](const Chain&, const Snapshot& snapshot, std::size_t) { bench.Before(snapshot); return std::function<void()>{}; }) };
         if (!outcome.Skip.empty()) GTEST_SKIP() << outcome.Skip;
         ASSERT_TRUE(outcome.Error.empty()) << outcome.Error;
 
         const std::vector<std::string> report{ bench.Lines(film) };
-        EXPECT_FALSE(Tests::Support::Bench::WriteReport(std::format("pose_loose_{}.txt", film), report).empty());
+        EXPECT_FALSE(Tests::Support::Bench::WriteReport(std::format("pose_film_{}.txt", film), report).empty());
         for (const std::string& line : report) std::cout << line << "\n";
     }
 
@@ -761,12 +671,12 @@ TEST(DISABLED_PoseBench, ArmasA)
     RunBench("armas_a", "armas_a");
 }
 
-TEST(DISABLED_PoseBench, LooseCgb)
+TEST(DISABLED_PoseBench, FilmCgb)
 {
-    RunLooseBench("cgb_displace_1min");
+    RunFilmBench("cgb_displace_1min");
 }
 
-TEST(DISABLED_PoseBench, LooseArmasA)
+TEST(DISABLED_PoseBench, FilmArmasA)
 {
-    RunLooseBench("armas_a");
+    RunFilmBench("armas_a");
 }

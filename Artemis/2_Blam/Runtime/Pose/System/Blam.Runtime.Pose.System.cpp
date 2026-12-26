@@ -1,12 +1,14 @@
 module Blam.Runtime.Pose.System;
 
 import Common.Engine.Type;
+import Common.Semantic.Type;
 import Common.Team.Type;
 import Blam.Layout.Object.Type;
 import std;
 
 namespace
 {
+    using Common::Semantic::Type::Physics;
     using Common::Team::Type::Team;
 
     using Blam::Layout::Pose::Type::PoseAppearance;
@@ -25,6 +27,8 @@ namespace
     using Blam::Runtime::Object::Type::Alive::ObjectTable;
     using Blam::Runtime::Object::Type::Biped::Biped;
     using Blam::Runtime::Object::Type::BoneMatrix::BoneMatrixTable;
+    using Blam::Runtime::Object::Type::Crate::Crate;
+    using Blam::Runtime::Object::Type::Equipment::Equipment;
     using Blam::Runtime::Object::Type::Vehicle::Vehicle;
     using Blam::Runtime::Object::Type::Weapon::Weapon;
     using Blam::Runtime::Player::Type::Alive::AlivePlayer;
@@ -47,12 +51,6 @@ namespace
 
         const std::span<const std::uint8_t> bytes{ raw.Bytes.subspan(block->Offset, block->Size) };
         return std::vector<std::uint8_t>{ bytes.begin(), bytes.end() };
-    }
-
-    // return: Whether a film records the object, that hangs from nothing, though no player has it.
-    auto IsLoose(const AliveObject& object) -> bool
-    {
-        return std::holds_alternative<Vehicle>(object.Specific);
     }
 
     // Builds the objects of one frame in order, each handle once.
@@ -115,7 +113,7 @@ namespace
         {
             for (const auto& [handle, object] : m_Objects)
             {
-                if (IsLoose(object) && this->Find(object.ParentHandle) == nullptr) m_Roots.insert(handle);
+                if (Blam::Runtime::Pose::System::IsLoose(object) && this->Find(object.ParentHandle) == nullptr) m_Roots.insert(handle);
             }
 
             std::vector<std::uint32_t> handles{ m_Roots.begin(), m_Roots.end() };
@@ -209,6 +207,17 @@ namespace
 
 namespace Blam::Runtime::Pose::System
 {
+    auto IsLoose(const AliveObject& object) -> bool
+    {
+        if (std::holds_alternative<Crate>(object.Specific))
+        {
+            return !object.Placement || (object.Placement->Physics != Physics::Fixed && object.Placement->Physics != Physics::Phased);
+        }
+
+        return std::holds_alternative<Vehicle>(object.Specific) || std::holds_alternative<Weapon>(object.Specific) ||
+            std::holds_alternative<Equipment>(object.Specific) || std::holds_alternative<Biped>(object.Specific);
+    }
+
     auto ChoosePart(std::uint32_t handle, const Biped& holder) -> PosePart
     {
         if (handle == k_NoHandle) return PosePart::OtherChild;
