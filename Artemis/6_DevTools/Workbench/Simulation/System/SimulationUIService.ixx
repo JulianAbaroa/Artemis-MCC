@@ -140,11 +140,22 @@ export namespace DevTools::Workbench::Simulation::System
         // and the button that creates it, with the chip of the last creation (U11).
         auto DrawNewFromMapVariant() -> void;
 
+        // Asks the MCC thread to decode the .mvar file of the creation that was just started, or rejects it when the file cannot be read.
+        auto RequestDecode(const std::filesystem::path& file) -> void;
+
+        // Creates the configuration of the creation that was just started from the map variant of a film, with or without its movable objects.
+        auto CreateFromFilm(const std::filesystem::path& film) -> void;
+
+        // Ends the creation: the chip says how, and the new configuration is picked in the list.
+        // param reason: Why it was rejected, empty when it was created.
+        // param details: What was created.
+        auto FinishCreate(const std::string& reason, std::string details) -> void;
+
         // Takes the decode of the file being created from, when it arrived, and creates the configuration. Gives up when the lifecycle
         // hook does not answer.
         auto PollCreate() -> void;
 
-        // Lists the .mvar files again and keeps the pick when its file is still there.
+        // Lists the .mvar files and the films again and keeps the pick when its file is still there.
         auto RefreshMapVariants() -> void;
 
         // Lists the folder again and keeps the pick when its name is still there.

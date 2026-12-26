@@ -163,6 +163,40 @@ export namespace Blam::Layout::MapVariantFile::Type::Parse
         return result;
     }
 
+    // Where a chunk is inside a file, its header included.
+    struct Chunk
+    {
+        std::size_t Offset{ 0 };
+        std::size_t Size{ 0 };
+    };
+
+    // Walks the chunks of a BLF file up to the first one with a tag.
+    // param bytes: The file, or its first bytes.
+    // return: The chunk, whole inside the bytes. Nothing when no chunk has the tag, or why the file cannot be walked: not a BLF file, a chunk smaller
+    // than its header, or one cut short before the tag was found.
+    auto FindChunk(std::span<const std::byte> bytes, std::uint32_t tag) -> std::expected<std::optional<Chunk>, std::string>
+    {
+        if (bytes.size() < k_ChunkHeaderSize || ReadBigEndian<std::uint32_t>(bytes, 0) != k_FileTag) return std::unexpected("not a BLF file (no _blf chunk)");
+
+        std::size_t position{ 0 };
+        while (bytes.size() - position >= k_ChunkHeaderSize)
+        {
+            const Chunk chunk{ .Offset = position, .Size = ReadBigEndian<std::uint32_t>(bytes, position + 4) };
+
+            if (chunk.Size < k_ChunkHeaderSize) return std::unexpected(std::format("chunk at 0x{:X} has size {}", position, chunk.Size));
+            if (chunk.Size > bytes.size() - position)
+            {
+                return std::unexpected(std::format("chunk at 0x{:X} is cut short ({} of {} bytes)", position, bytes.size() - position, chunk.Size));
+            }
+
+            if (ReadBigEndian<std::uint32_t>(bytes, position) == tag) return chunk;
+
+            position += chunk.Size;
+        }
+
+        return std::nullopt;
+    }
+
     // A run of bytes that differ between two blocks.
     struct DiffRange
     {

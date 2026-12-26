@@ -1,15 +1,20 @@
 module Engine.Match.System;
 import :MatchConfig;
 
+import Common.Text.System;
 import Engine.Match.Type;
+import Blam.Layout.MapVariantFile.Type;
 import Blam.Layout.Object.Type;
 import std;
 
 namespace
 {
     using std::filesystem::path;
+    using Common::Text::System::WideToUtf8;
+    using Engine::Match::Type::FilmConfig;
     using Engine::Match::Type::MatchConfig;
 
+    namespace FilmFile = Blam::Layout::MapVariantFile::Type::Film;
     namespace LayoutMapVariant = Blam::Layout::Object::Type::MapVariant;
 
     using Blam::Layout::Object::Type::Constant::k_ConfigurationMapVariantOffset;
@@ -243,6 +248,50 @@ namespace Engine::Match::System
         m_Log.Message("[MatchConfigService] INFO: Configuration \"{}\" created from template \"{}\" with a map variant of {} placements.",
             name, templateName, header->PlacementsInUse);
         return {};
+    }
+
+    auto MatchConfigService::CreateFromFilm(std::string_view templateName, const path& film, std::string_view name, bool isWithoutMovable)
+        -> std::expected<FilmConfig, std::string>
+    {
+        const auto refuse{ [&](const std::string& reason)
+        {
+            m_Log.Message("[MatchConfigService] WARNING: Configuration \"{}\" not created from {} ({}).", name, ToText(film.filename()), reason);
+            return std::unexpected(reason);
+        } };
+
+        std::ifstream stream{ film, std::ios::binary };
+        if (!stream) return refuse("The film cannot be read.");
+
+        std::vector<std::byte> head(FilmFile::k_FilmHeadBytes);
+        stream.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(head.size()));
+        head.resize(static_cast<std::size_t>(stream.gcount()));
+
+        // The data of the film follows its header chunk, which is whole in these bytes.
+        auto variant{ FilmFile::Read(head) };
+        if (!variant) return refuse(variant.error());
+
+        const std::vector<std::byte> templateBlock{ this->ReadMapVariant(templateName) };
+        const auto incomingHeader{ LayoutMapVariant::Read(variant->Block) };
+        const auto templateHeader{ LayoutMapVariant::Read(templateBlock) };
+        if (!incomingHeader || !templateHeader) return refuse(std::format("The template \"{}\" cannot be read.", templateName));
+        if (const auto reason{ LayoutMapVariant::CheckCompatible(*incomingHeader, *templateHeader) }) return refuse(*reason);
+
+        FilmConfig created{ .Name = WideToUtf8(variant->Name), .Placements = incomingHeader->PlacementsInUse };
+
+        if (isWithoutMovable)
+        {
+            auto still{ LayoutMapVariant::RemoveMovable(variant->Block) };
+            if (!still) return refuse(still.error());
+
+            variant->Block = std::move(still->Block);
+            created.Removed = still->Removed;
+            created.Placements -= still->Removed;
+        }
+
+        // It logs its own refusal.
+        if (const std::string reason{ this->CreateFromMvar(templateName, variant->Block, name) }; !reason.empty()) return std::unexpected(reason);
+
+        return created;
     }
 
     auto MatchConfigService::SuggestName(std::string_view text) -> std::string

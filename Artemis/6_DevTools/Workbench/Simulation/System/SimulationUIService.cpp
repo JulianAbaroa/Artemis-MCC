@@ -113,8 +113,16 @@ namespace
     // return: The text of the tooltip of a .mvar of the list.
     auto DescribeMapVariant(const MapVariantEntry& entry) -> std::string
     {
-        return std::format("{}\nFile: {}\nAccount: {}\nModified: {:%Y-%m-%d %H:%M}", entry.Description.empty() ? std::string{ "No description." } : entry.Description,
-            entry.Path.filename().string(), entry.Account, std::chrono::floor<std::chrono::minutes>(entry.Modified));
+        return std::format("{}\nFile: {}\nAccount: {}\nModified: {:%Y-%m-%d %H:%M}",
+            entry.IsFilm ? std::string{ "The map variant a film was played on." } : entry.Description.empty() ? std::string{ "No description." } : entry.Description,
+            entry.Path.filename().string(), entry.Account.empty() ? std::string{ "none" } : entry.Account, std::chrono::floor<std::chrono::minutes>(entry.Modified));
+    }
+
+    // return: The name offered for the configuration made from a file: "Map <name of the map variant>", with "full" for a film whose movable objects stay,
+    // so both configurations of the same film can exist.
+    auto SuggestConfigName(const MapVariantEntry& entry, bool isWithoutMovable) -> std::string
+    {
+        return MatchConfigService::SuggestName(std::format("Map {}{}", entry.Name, entry.IsFilm && !isWithoutMovable ? " full" : ""));
     }
 
     // Names of the popups of the match config section.
@@ -789,21 +797,22 @@ namespace DevTools::Workbench::Simulation::System
             m_SimulationUIStore.SetCreateTemplate(std::string{ k_DefaultTemplate });
         }
 
-        // The name follows the file picked, until another one is picked: "Map <name of the map variant>".
+        // The name follows the file picked, until another one is picked.
         std::array<char, k_RecordNameSize>& nameField{ m_SimulationUIStore.GetCreateNameField() };
 
         if (entry != nullptr && m_SimulationUIStore.GetCreatePrefilledFor() != entry->Path)
         {
-            std::snprintf(nameField.data(), nameField.size(), "%s", MatchConfigService::SuggestName("Map " + entry->Name).c_str());
+            std::snprintf(nameField.data(), nameField.size(), "%s", SuggestConfigName(*entry, m_SimulationUIStore.IsWithoutMovable()).c_str());
             m_SimulationUIStore.SetCreatePrefilledFor(entry->Path);
         }
 
-        ImGui::SeparatorText("New from .mvar");
-        StatusGuiService::ShowTooltip("Makes a recorded configuration out of a Forge map variant file of MCC, without opening the map in the lobby."
-            " Only Forge World map variants.");
+        ImGui::SeparatorText("New from .mvar or film");
+        StatusGuiService::ShowTooltip("Makes a recorded configuration out of a Forge map variant file of MCC, or of the map variant a film was played on,"
+            " without opening the map in the lobby. Only Forge World map variants.");
 
         ImGui::SetNextItemWidth(k_MapVariantFieldWidth);
-        const std::string preview{ entry == nullptr ? std::string{ "No .mvar files found" } : entry->Name };
+        const auto labelOf{ [](const MapVariantEntry& file) { return file.IsFilm ? file.Name + " (film)" : file.Name; } };
+        const std::string preview{ entry == nullptr ? std::string{ "No files found" } : labelOf(*entry) };
         const bool isComboOpen{ ImGui::BeginCombo("Map variant##MapVariantFile", preview.c_str()) };
 
         // The folders are read each time the list opens, so a file saved meanwhile shows up without a button.
@@ -817,7 +826,7 @@ namespace DevTools::Workbench::Simulation::System
             for (std::size_t index{ 0 }; index < listed.size(); ++index)
             {
                 ImGui::PushID(static_cast<int>(index));
-                if (ImGui::Selectable(listed[index].Name.c_str(), index == picked)) m_SimulationUIStore.SetSelectedMapVariant(index);
+                if (ImGui::Selectable(labelOf(listed[index]).c_str(), index == picked)) m_SimulationUIStore.SetSelectedMapVariant(index);
                 StatusGuiService::ShowTooltip(DescribeMapVariant(listed[index]).c_str());
                 ImGui::PopID();
             }
@@ -830,7 +839,21 @@ namespace DevTools::Workbench::Simulation::System
         entry = entries.empty() ? nullptr : &entries[picked];
 
         StatusGuiService::ShowTooltip("Forge map variant files of every account folder of MCC, by the name saved inside them (the one"
-            " shown in Forge), sorted by name. Hover an item for its description and file.");
+            " shown in Forge), sorted by name, and then the films in the folders of MCC. Hover an item for its description and file.");
+
+        if (entry != nullptr && entry->IsFilm)
+        {
+            bool isWithoutMovable{ m_SimulationUIStore.IsWithoutMovable() };
+
+            if (ImGui::Checkbox("Without movable objects", &isWithoutMovable))
+            {
+                // A name typed by the user stays.
+                if (SuggestConfigName(*entry, !isWithoutMovable) == nameField.data()) m_SimulationUIStore.SetCreatePrefilledFor({});
+                m_SimulationUIStore.SetWithoutMovable(isWithoutMovable);
+            }
+            StatusGuiService::ShowTooltip("Leaves out weapons, equipment, vehicles and the props with Normal physics that can be pushed (crates, coils,"
+                " barriers). The recording of the match draws what moves. Walls, teleporters, lifts and spawn points stay.");
+        }
 
         ImGui::SetNextItemWidth(k_MapVariantFieldWidth);
         const std::string& templateName{ m_SimulationUIStore.GetCreateTemplate() };
@@ -864,7 +887,7 @@ namespace DevTools::Workbench::Simulation::System
         ImGui::SameLine();
         {
             const bool isPending{ create.Status == CreateStatus::Pending };
-            const std::string blocked{ entry == nullptr ? std::string{ "No .mvar file picked." } : templateName.empty() ? std::string{ "Pick a template." }
+            const std::string blocked{ entry == nullptr ? std::string{ "No file picked." } : templateName.empty() ? std::string{ "Pick a template." }
                 : isPending ? std::string{ "Decoding the file." } : reason };
             const DisabledScope scope{ !blocked.empty(), blocked.c_str() };
 
@@ -872,21 +895,10 @@ namespace DevTools::Workbench::Simulation::System
             {
                 create = MapVariantCreate{ .Status = CreateStatus::Pending, .Name = nameField.data(), .Template = templateName, .Start = std::chrono::steady_clock::now() };
 
-                std::ifstream stream{ entry->Path, std::ios::binary };
-                const std::vector<char> text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
-
-                if (!stream || text.empty())
-                {
-                    create.Status = CreateStatus::Rejected;
-                    create.Message = "The file cannot be read.";
-                }
-                else
-                {
-                    create.Ticket = m_MapVariantDecodeStore.Request(std::vector<std::byte>{ reinterpret_cast<const std::byte*>(text.data()),
-                        reinterpret_cast<const std::byte*>(text.data() + text.size()) });
-                }
+                if (entry->IsFilm) this->CreateFromFilm(entry->Path);
+                else this->RequestDecode(entry->Path);
             }
-            scope.Tooltip("Decodes the file with the engine and saves the new configuration. It does not change the next start.");
+            scope.Tooltip("Reads the map variant of the file and saves the new configuration. It does not change the next start.");
         }
 
         if (isMarked) ImGui::TextColored(k_StatusColors[static_cast<std::size_t>(StatusKind::Error)], "%s", reason.c_str());
@@ -906,6 +918,33 @@ namespace DevTools::Workbench::Simulation::System
             ImGui::SameLine();
             ImGui::TextColored(k_StatusColors[static_cast<std::size_t>(StatusKind::Error)], "%s", create.Message.c_str());
         }
+    }
+
+    auto SimulationUIService::RequestDecode(const std::filesystem::path& file) -> void
+    {
+        MapVariantCreate& create{ m_SimulationUIStore.GetMapVariantCreate() };
+
+        std::ifstream stream{ file, std::ios::binary };
+        const std::vector<char> text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
+
+        if (!stream || text.empty())
+        {
+            create.Status = CreateStatus::Rejected;
+            create.Message = "The file cannot be read.";
+            return;
+        }
+
+        create.Ticket = m_MapVariantDecodeStore.Request(std::vector<std::byte>{ reinterpret_cast<const std::byte*>(text.data()),
+            reinterpret_cast<const std::byte*>(text.data() + text.size()) });
+    }
+
+    auto SimulationUIService::CreateFromFilm(const std::filesystem::path& film) -> void
+    {
+        const MapVariantCreate& create{ m_SimulationUIStore.GetMapVariantCreate() };
+        const auto created{ m_MatchConfigService.CreateFromFilm(create.Template, film, create.Name, m_SimulationUIStore.IsWithoutMovable()) };
+
+        if (created) this->FinishCreate({}, std::format("{} placements, from {}, {} movable left out", created->Placements, created->Name, created->Removed));
+        else this->FinishCreate(created.error(), {});
     }
 
     auto SimulationUIService::PollCreate() -> void
@@ -929,8 +968,15 @@ namespace DevTools::Workbench::Simulation::System
         const std::string reason{ outcome->Decoded.IsOk() ? m_MatchConfigService.CreateFromMvar(create.Template, outcome->Decoded.Block, create.Name)
                                                           : outcome->Decoded.Error };
 
+        this->FinishCreate(reason, std::format("{} placements, from {}", outcome->Decoded.PlacementsInUse, outcome->Decoded.Name));
+    }
+
+    auto SimulationUIService::FinishCreate(const std::string& reason, std::string details) -> void
+    {
+        MapVariantCreate& create{ m_SimulationUIStore.GetMapVariantCreate() };
+
         create.Status = reason.empty() ? CreateStatus::Created : CreateStatus::Rejected;
-        create.Message = reason.empty() ? std::format("{} placements, from {}", outcome->Decoded.PlacementsInUse, outcome->Decoded.Name) : reason;
+        create.Message = reason.empty() ? std::move(details) : reason;
 
         // The new configuration shows, picked, in the list of configurations without a restart. The name field is emptied: that name
         // is taken now, and keeping it would mark it as existing right after the creation.

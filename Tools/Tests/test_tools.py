@@ -263,6 +263,29 @@ def test_game_compiles_poses_false_and_rejects_other_values():
             raise AssertionError(bad)
 
 
+def test_game_compiles_a_config_made_from_a_film():
+    sys.path.insert(0, TOOLS)
+    try:
+        import game
+    finally:
+        sys.path.remove(TOOLS)
+
+    def Lines(configs=None, **keys):
+        decode = dict({"when": "lobby", "path": "C:/films/a.film", "template": "T", "name": "Map A"}, **keys)
+        return game.Compile({"name": "s", "matches": [{"name": "m", "config": "Map A", "decodes": [decode]}]}, configs)[0].splitlines()
+
+    assert "create_film lobby C:/films/a.film|T|Map A|still" in Lines()
+    assert "create_film lobby C:/films/a.MOV|T|Map A|all" in Lines(configs=["T"], path="C:/films/a.MOV", movable=True)
+    assert "create_config lobby C:/films/a.mvar|T|Map A|" in Lines(path="C:/films/a.mvar")
+    for keys in ({"template": ""}, {"name": ""}, {"compare_config": "T"}, {"movable": "yes"}, {"configs": ["other"]}):
+        try:
+            Lines(**keys)
+        except ValueError as error:
+            assert "film" in str(error), keys
+        else:
+            raise AssertionError(keys)
+
+
 def test_game_compiles_local_spawn_false_and_rejects_other_values():
     sys.path.insert(0, TOOLS)
     try:

@@ -3,9 +3,11 @@
 
 import Common.Log.System;
 import Common.Log.Type;
+import Blam.Layout.Object.Type;
 import Engine.Match.Type;
 import Engine.Match.State;
 import Engine.Match.System;
+import Tests.Support.FilmFile;
 import Tests.Support.Log;
 import std;
 
@@ -114,8 +116,33 @@ TEST_F(MapVariantCatalogTests, AFileWithoutNameShowsItsFileName)
     EXPECT_EQ(entries[0].Name, "noname.mvar");
 }
 
+TEST_F(MapVariantCatalogTests, ListsTheFilmsThatCarryAMapVariant)
+{
+    const auto write{ [&](std::string_view name, const std::vector<std::byte>& bytes) {
+        std::ofstream{ m_Folder / name, std::ios::binary }.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        } };
+
+    std::vector<std::byte> none{ Tests::Support::FilmFile::MakeMapVariant(u"", {}) };
+    Tests::Support::FilmFile::Put<std::uint16_t>(none, Blam::Layout::Object::Type::Constant::k_MapVariantQuotasOffset, 0);
+
+    write("b.film", Tests::Support::FilmFile::MakeFilm(Tests::Support::FilmFile::MakeMapVariant(u"Sky Roads", {})));
+    write("a.mov", Tests::Support::FilmFile::MakeFilm(Tests::Support::FilmFile::MakeMapVariant(u"Neon Tower", {})));
+    write("plain.mov", Tests::Support::FilmFile::MakeFilm(none));
+    write("notes.txt", Tests::Support::FilmFile::MakeFilm(Tests::Support::FilmFile::MakeMapVariant(u"Not a film", {})));
+
+    const auto films{ m_Service.ListFilmsIn(m_Folder, "0001") };
+
+    ASSERT_EQ(films.size(), 2u);
+    EXPECT_EQ(films[0].Name, "Neon Tower");
+    EXPECT_EQ(films[0].Path.filename(), "a.mov");
+    EXPECT_EQ(films[1].Name, "Sky Roads");
+    EXPECT_EQ(films[1].Account, "0001");
+    EXPECT_TRUE(films[0].IsFilm && films[1].IsFilm);
+}
+
 TEST_F(MapVariantCatalogTests, AMissingFolderGivesAnEmptyList)
 {
+    EXPECT_TRUE(m_Service.ListFilmsIn(m_Folder / "nothing", {}).empty());
     EXPECT_TRUE(m_Service.ListIn(m_Folder / "nothing").empty());
 }
 

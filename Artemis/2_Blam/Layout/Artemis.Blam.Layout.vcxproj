@@ -138,6 +138,7 @@
     <ClCompile Include="Collision\Type\CollisionResult.ixx" />
     <ClCompile Include="MapVariantFile\Blam.Layout.MapVariantFile.Type.ixx" />
     <ClCompile Include="MapVariantFile\Type\MapVariantFileParse.ixx" />
+    <ClCompile Include="MapVariantFile\Type\MapVariantFileFilm.ixx" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="$(ArtemisRoot)External\zstd\lib\common\debug.c" />

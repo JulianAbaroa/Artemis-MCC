@@ -125,6 +125,10 @@ export namespace DevTools::Workbench::Simulation::State
         auto GetCreatePrefilledFor() const -> const std::filesystem::path&;
         auto SetCreatePrefilledFor(std::filesystem::path file) -> void;
 
+        // Whether a configuration made from a film leaves out the objects a match moves (BOT3).
+        auto IsWithoutMovable() const -> bool;
+        auto SetWithoutMovable(bool isWithout) -> void;
+
         // The last creation asked for, which the row shows as a chip.
         auto GetMapVariantCreate() -> MapVariantCreate&;
 
@@ -135,6 +139,7 @@ export namespace DevTools::Workbench::Simulation::State
         std::string m_CreateTemplate{};
         std::array<char, k_RecordNameSize> m_CreateNameField{};
         std::filesystem::path m_CreatePrefilledFor{};
+        bool m_IsWithoutMovable{ true };
         MapVariantCreate m_MapVariantCreate{};
         std::array<LocalPlayerInput, k_MaxLocalUsers> m_LocalPlayerInputs{};
         float m_CustomTimeScale{ 1.0f };

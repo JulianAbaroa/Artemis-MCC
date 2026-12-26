@@ -540,6 +540,7 @@ def Compile(scenario, configs):
             for setup in setups or []:
                 lines.append("round_setup " + SetupFields(index + 1, setup, configs, "setups" if match.get("setups") else "rosters"))
             # Decodes of .mvar files (Q106): {"when": "lobby"|"match", "path": file, "compare_config": recorded config}. The path is an absolute Windows path (read by the DLL).
+            # A film (BOT3) also takes "template", "name" and "movable".
             for decode in match.get("decodes", []):
                 if not isinstance(decode, dict) or decode.get("when") not in ("lobby", "match") or not decode.get("path"):
                     raise ValueError(f"match {index + 1}: decodes takes objects with when (lobby or match), path and optionally compare_config")
@@ -549,7 +550,14 @@ def Compile(scenario, configs):
                 path = decode["path"]
                 if not re.match(r"^[A-Za-z]:[\\/]", path):
                     raise ValueError(f"match {index + 1}: decode path must be an absolute Windows path (the DLL reads it), got '{path}'")
-                if decode.get("template"):
+                if path.lower().endswith((".film", ".mov")):
+                    # A film (BOT3): its map variant becomes the config "name", without its movable objects unless "movable" is true.
+                    if not decode.get("name") or not decode.get("template") or (configs is not None and decode["template"] not in configs):
+                        raise ValueError(f"match {index + 1}: a film needs a recorded template and a name")
+                    if compare or not isinstance(decode.get("movable", False), bool):
+                        raise ValueError(f"match {index + 1}: a film takes movable (true or false) and no compare_config")
+                    lines.append(f"create_film {decode['when']} {path}|{decode['template']}|{decode['name']}|{'all' if decode.get('movable') else 'still'}")
+                elif decode.get("template"):
                     # create_config (Q106): the decode also makes the config "name" from the config "template"; compare_config then compares the whole file.
                     if not decode.get("name") or (configs is not None and decode["template"] not in configs):
                         raise ValueError(f"match {index + 1}: create needs a recorded template and a name")

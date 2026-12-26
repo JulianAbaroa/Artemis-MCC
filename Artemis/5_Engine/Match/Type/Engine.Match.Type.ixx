@@ -50,16 +50,28 @@ export namespace Engine::Match::Type
         { .Offset = 0x1CF00, .Size = k_EngineConfigurationSize - 0x1CF00 },
     } };
 
-    // A .mvar file of Forge found in the folders of MCC (Q106, DA0291).
+    // A file with a map variant found in the folders of MCC: a .mvar of Forge (Q106, DA0291) or a film of a match played on one (BOT3).
     struct MapVariantEntry
     {
         std::filesystem::path Path{};
+        // Whether it is a film: its map variant is read without the engine (CreateFromFilm) and not decoded.
+        bool IsFilm{ false };
         // The name in the header of the file, or the name of the file when the header has none.
         std::string Name{};
         std::string Description{};
-        // Folder of the account (the XUID) the file is in.
+        // Folder of the account (the XUID) the file is in. Empty for the films MCC downloads, which belong to none.
         std::string Account{};
         std::chrono::system_clock::time_point Modified{};
+    };
+
+    // What a configuration made from a film holds (BOT3).
+    struct FilmConfig
+    {
+        // Name of the map variant of the film.
+        std::string Name{};
+        // Placements in use of the new configuration, and the movable ones that were left out.
+        std::uint32_t Placements{ 0 };
+        std::uint32_t Removed{ 0 };
     };
 
     // Request to decode a .mvar, with the bytes of the file read by the one that asks (the MCC thread never reads a disk).

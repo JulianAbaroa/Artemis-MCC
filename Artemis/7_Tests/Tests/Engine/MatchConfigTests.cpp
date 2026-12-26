@@ -8,6 +8,7 @@ import Engine.Match.Type;
 import Engine.Match.State;
 import Engine.Match.System;
 import Blam.Layout.Object.Type;
+import Tests.Support.FilmFile;
 import Tests.Support.Log;
 import std;
 
@@ -479,6 +480,67 @@ TEST_F(MatchConfigTests, CreateFromMvarNeverOverwritesAndChecksTheName)
     EXPECT_FALSE(m_Service.CreateFromMvar("Template", std::vector<std::byte>(10), "Map New").empty());
     EXPECT_FALSE(m_Service.CreateFromMvar("Template", MakeMapVariant(0x1, k_ForgeWorldMapId, 0x33), "Map New").empty());
     EXPECT_EQ(this->FileCount(), 2u);
+}
+
+// CreateFromFilm (BOT3): the same from the map variant of a film, whole or without the objects a match moves.
+TEST_F(MatchConfigTests, CreateFromFilmTakesTheMapVariantWholeOrWithoutItsMovableObjects)
+{
+    using Tests::Support::FilmFile::TestPlacement;
+
+    std::vector<std::byte> templateBytes{ MakeBuffer(0x11) };
+    std::ranges::copy(Tests::Support::FilmFile::MakeMapVariant(u"Template", {}), templateBytes.begin() + k_ConfigurationMapVariantOffset);
+    this->WriteConfig("Template.bin", templateBytes);
+
+    // A wall, a falcon and a spawn point.
+    const std::vector<std::byte> block{ Tests::Support::FilmFile::MakeMapVariant(u"Neon Tower",
+        std::array{ TestPlacement{ .Palette = 0x4A }, TestPlacement{ .Palette = 0x20 }, TestPlacement{ .Palette = 0x36 } }) };
+    const std::vector<std::byte> film{ Tests::Support::FilmFile::MakeFilm(block) };
+    const std::filesystem::path file{ this->Library().parent_path() / "match.film" };
+    std::ofstream{ file, std::ios::binary }.write(reinterpret_cast<const char*>(film.data()), static_cast<std::streamsize>(film.size()));
+
+    const auto whole{ m_Service.CreateFromFilm("Template", file, "Map whole", false) };
+    ASSERT_TRUE(whole.has_value()) << whole.error();
+    EXPECT_EQ(whole->Name, "Neon Tower");
+    EXPECT_EQ(whole->Placements, 3u);
+    EXPECT_EQ(whole->Removed, 0u);
+    EXPECT_EQ(m_Service.ReadMapVariant("Map whole"), block);
+
+    const auto still{ m_Service.CreateFromFilm("Template", file, "Map still", true) };
+    ASSERT_TRUE(still.has_value()) << still.error();
+    EXPECT_EQ(still->Placements, 2u);
+    EXPECT_EQ(still->Removed, 1u);
+    EXPECT_EQ(m_Service.ReadMapVariant("Map still"), Blam::Layout::Object::Type::MapVariant::RemoveMovable(block)->Block);
+
+    // Everything but the map variant comes from the template, and the film is as it was.
+    std::vector<std::byte> expected{ templateBytes };
+    std::ranges::copy(block, expected.begin() + k_ConfigurationMapVariantOffset);
+    EXPECT_EQ(m_Service.ReadConfigBytes("Map whole"), expected);
+    EXPECT_EQ(ReadFile(file), film);
+
+    EXPECT_EQ(m_Service.CreateFromFilm("Template", file, "Map still", true).error(), "A configuration with that name already exists.");
+    EXPECT_FALSE(m_Service.CreateFromFilm("Missing", file, "Map new", true).has_value());
+    EXPECT_FALSE(m_Service.CreateFromFilm("Template", this->Library() / "Template.bin", "Map new", true).has_value());
+    EXPECT_FALSE(m_Service.CreateFromFilm("Template", this->Library() / "nothing.film", "Map new", true).has_value());
+    EXPECT_EQ(m_Service.ListConfigs(), (std::vector<std::string>{ "Map still", "Map whole", "Template" }));
+}
+
+TEST_F(MatchConfigTests, CreateFromFilmRefusesAMapVariantThatDoesNotFitTheTemplate)
+{
+    std::vector<std::byte> templateBytes{ MakeBuffer(0x11) };
+    std::vector<std::byte> other{ Tests::Support::FilmFile::MakeMapVariant(u"Template", {}) };
+    Tests::Support::FilmFile::Put<std::uint16_t>(other, Blam::Layout::Object::Type::Constant::k_MapVariantQuotasOffset, 140);
+    std::ranges::copy(other, templateBytes.begin() + k_ConfigurationMapVariantOffset);
+    this->WriteConfig("Template.bin", templateBytes);
+
+    const std::vector<std::byte> film{ Tests::Support::FilmFile::MakeFilm(Tests::Support::FilmFile::MakeMapVariant(u"Neon Tower", {})) };
+    const std::filesystem::path file{ this->Library().parent_path() / "match.mov" };
+    std::ofstream{ file, std::ios::binary }.write(reinterpret_cast<const char*>(film.data()), static_cast<std::streamsize>(film.size()));
+
+    const auto created{ m_Service.CreateFromFilm("Template", file, "Map new", false) };
+
+    ASSERT_FALSE(created.has_value());
+    EXPECT_NE(created.error().find("145 quotas instead of 140"), std::string::npos);
+    EXPECT_EQ(this->FileCount(), 1u);
 }
 
 TEST(MatchConfigNameTests, SuggestNameDropsWhatTheRuleDoesNotAllow)

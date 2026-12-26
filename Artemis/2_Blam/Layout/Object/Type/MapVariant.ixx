@@ -7,13 +7,21 @@ import std;
 
 namespace
 {
+    using Blam::Layout::Object::Type::Constant::k_FixedBit;
+    using Blam::Layout::Object::Type::Constant::k_ForgeWorldMapId;
     using Blam::Layout::Object::Type::Constant::k_MapVariantBoundsOffset;
+    using Blam::Layout::Object::Type::Constant::k_MapVariantCountsMax;
+    using Blam::Layout::Object::Type::Constant::k_MapVariantCountsOffset;
+    using Blam::Layout::Object::Type::Constant::k_MapVariantCountsStride;
     using Blam::Layout::Object::Type::Constant::k_MapVariantLabelCountOffset;
     using Blam::Layout::Object::Type::Constant::k_MapVariantLabelOffsetsOffset;
     using Blam::Layout::Object::Type::Constant::k_MapVariantLabelStringsOffset;
     using Blam::Layout::Object::Type::Constant::k_MapVariantLabelStringsSize;
     using Blam::Layout::Object::Type::Constant::k_MaxLabels;
     using Blam::Layout::Object::Type::Constant::k_NoLabel;
+    using Blam::Layout::Object::Type::Constant::k_NoPaletteIndex;
+    using Blam::Layout::Object::Type::Constant::k_PhasedBit;
+    using Blam::Layout::Object::Type::Constant::k_PlacementInUseBit;
     using Blam::Layout::Object::Type::Constant::k_MapVariantBoundsSize;
     using Blam::Layout::Object::Type::Constant::k_MapVariantMapIdOffset;
     using Blam::Layout::Object::Type::Constant::k_MapVariantQuotasOffset;
@@ -23,11 +31,48 @@ namespace
     using Blam::Layout::Object::Type::Constant::k_MaxPlacements;
     using Blam::Layout::Object::Type::Constant::k_PlacementSize;
     using Blam::Layout::Object::Type::Constant::k_PlacementsOffset;
+    using Blam::Layout::Object::Type::Mvar::Offset::k_Color;
+    using Blam::Layout::Object::Type::Mvar::Offset::k_ForgeFlags;
     using Blam::Layout::Object::Type::Mvar::Offset::k_GametypeLabel;
+    using Blam::Layout::Object::Type::Mvar::Offset::k_PaletteIndex;
     using Blam::Layout::Object::Type::Mvar::Offset::k_PlacementFlags;
+    using Blam::Layout::Object::Type::Mvar::Offset::k_Team;
+    using Blam::Layout::Object::Type::Mvar::Offset::k_Unknown04;
+    using Blam::Layout::Object::Type::Mvar::Offset::k_Unknown2c;
+    using Blam::Layout::Object::Type::Mvar::Offset::k_Unknown2e;
 
-    // Bit of the placement flags that marks a slot holding a placement.
-    constexpr std::uint16_t k_PlacementInUse{ 0x1 };
+    // Palette indices of the map variants of Forge World, both ends included.
+    struct PaletteRange
+    {
+        std::uint16_t First{ 0 };
+        std::uint16_t Last{ 0 };
+    };
+
+    // One object of a palette entry that holds several.
+    struct PaletteVariant
+    {
+        std::uint16_t Palette{ 0 };
+        std::uint16_t Variant{ 0 };
+    };
+
+    // What is taken, ridden or thrown: weapons, grenades, equipment, vehicles, their second palette, ammunition, the target laser, the pelican and the phantom.
+    constexpr std::array<PaletteRange, 4> k_ItemPalettes{ { { 0x00, 0x27 }, { 0x59, 0x62 }, { 0x72, 0x73 }, { 0x8D, 0x8F } } };
+
+    // Props whose rigid body is dynamic (motion type of their physics model): fusion coils, toys, barricades, stools, crates, cones, barriers, containers,
+    // pallets, wrecks, carts, generators, vending machines and dinghies. They move only with Normal physics.
+    constexpr std::array<PaletteRange, 6> k_LoosePalettes{ { { 0x28, 0x28 }, { 0x34, 0x34 }, { 0x41, 0x43 }, { 0x45, 0x45 }, { 0x74, 0x84 }, { 0x8A, 0x8C } } };
+
+    // Objects of those entries whose rigid body is fixed: the golf cup, the two forerunner crates and the drop pod.
+    constexpr std::array<PaletteVariant, 4> k_StillVariants{ { { 0x34, 5 }, { 0x75, 4 }, { 0x75, 5 }, { 0x78, 3 } } };
+
+    constexpr auto IsIn(std::span<const PaletteRange> ranges, std::uint16_t palette) -> bool
+    {
+        return std::ranges::any_of(ranges, [palette](const PaletteRange& range) { return palette >= range.First && palette <= range.Last; });
+    }
+
+    // Team and color of an empty slot.
+    constexpr std::uint8_t k_NeutralTeam{ 8 };
+    constexpr std::uint8_t k_NoColor{ 0xFF };
 
     template <typename T>
     auto WriteValue(std::span<std::byte> block, std::size_t offset, T value) -> void
@@ -75,7 +120,7 @@ export namespace Blam::Layout::Object::Type::MapVariant
         {
             const std::size_t placement{ k_PlacementsOffset + index * k_PlacementSize };
 
-            if ((ReadValue<std::uint16_t>(block, placement + k_PlacementFlags) & k_PlacementInUse) != 0) ++header.PlacementsInUse;
+            if ((ReadValue<std::uint16_t>(block, placement + k_PlacementFlags) & k_PlacementInUseBit) != 0) ++header.PlacementsInUse;
         }
 
         return header;
@@ -204,13 +249,75 @@ export namespace Blam::Layout::Object::Type::MapVariant
         for (std::uint32_t index{ 0 }; index < k_MaxPlacements; ++index)
         {
             const std::size_t placement{ k_PlacementsOffset + index * k_PlacementSize };
-            if ((ReadValue<std::uint16_t>(block, placement + k_PlacementFlags) & k_PlacementInUse) == 0) continue;
+            if ((ReadValue<std::uint16_t>(block, placement + k_PlacementFlags) & k_PlacementInUseBit) == 0) continue;
 
             const std::uint16_t label{ ReadValue<std::uint16_t>(block, placement + k_GametypeLabel) };
             if (label == k_NoLabel) continue;
 
             // An index the incoming table does not have would point at an unrelated label of the merged one: it has none.
             WriteValue<std::uint16_t>(block, placement + k_GametypeLabel, label < moved.size() ? static_cast<std::uint16_t>(moved[label]) : k_NoLabel);
+        }
+
+        return result;
+    }
+
+    // return: Whether an object placed in Forge World is one a match moves: weapons, grenades, equipment and vehicles always, the props with a dynamic body
+    // only with Normal physics. Walls, teleporters, lifts, markers and spawn points stay where they are with any physics.
+    // param variant: The object inside the palette entry (Mvar +0x2E).
+    // param forgeFlags: The Forge flags of the placement (Mvar +0x46).
+    auto IsMovable(std::uint16_t palette, std::uint16_t variant, std::uint8_t forgeFlags) -> bool
+    {
+        if (IsIn(k_ItemPalettes, palette)) return true;
+        if ((forgeFlags & (k_FixedBit | k_PhasedBit)) != 0 || !IsIn(k_LoosePalettes, palette)) return false;
+
+        return std::ranges::none_of(k_StillVariants, [&](const PaletteVariant& still) { return still.Palette == palette && still.Variant == variant; });
+    }
+
+    // A map variant without the objects a match moves.
+    struct StillMapVariant
+    {
+        std::vector<std::byte> Block{};
+        std::uint32_t Removed{ 0 };
+    };
+
+    // Empties the slots of the objects a match moves (IsMovable) and takes them off the counts of their palette entries. The other placements keep
+    // their index, so nothing that points at one changes.
+    // return: The map variant, or why it cannot be done: a block too small, or one of another map (the palette would be another).
+    // note: The budget spent stays as it was: only Forge reads it.
+    auto RemoveMovable(std::span<const std::byte> block) -> std::expected<StillMapVariant, std::string>
+    {
+        const auto header{ Read(block) };
+        if (!header) return std::unexpected("the map variant is too small");
+        if (header->MapId != k_ForgeWorldMapId) return std::unexpected(std::format("the movable objects of map {} are not known", header->MapId));
+
+        StillMapVariant result{ .Block = std::vector<std::byte>(block.begin(), block.begin() + k_MapVariantSize) };
+        const std::span<std::byte> bytes{ result.Block };
+
+        for (std::uint32_t index{ 0 }; index < k_MaxPlacements; ++index)
+        {
+            const std::span<std::byte> placement{ bytes.subspan(k_PlacementsOffset + index * k_PlacementSize, k_PlacementSize) };
+            if ((ReadValue<std::uint16_t>(placement, k_PlacementFlags) & k_PlacementInUseBit) == 0) continue;
+
+            const auto palette{ ReadValue<std::uint16_t>(placement, k_PaletteIndex) };
+            if (!IsMovable(palette, ReadValue<std::uint16_t>(placement, k_Unknown2e), ReadValue<std::uint8_t>(placement, k_ForgeFlags))) continue;
+
+            // An empty slot as the engine writes it.
+            std::ranges::fill(placement, std::byte{ 0 });
+            WriteValue<std::uint16_t>(placement, k_PaletteIndex, k_NoPaletteIndex);
+            WriteValue<std::uint32_t>(placement, k_Unknown04, (std::numeric_limits<std::uint32_t>::max)());
+            WriteValue<std::uint16_t>(placement, k_Unknown2c, (std::numeric_limits<std::uint16_t>::max)());
+            WriteValue<std::uint16_t>(placement, k_GametypeLabel, k_NoLabel);
+            WriteValue<std::uint8_t>(placement, k_Team, k_NeutralTeam);
+            WriteValue<std::uint8_t>(placement, k_Color, k_NoColor);
+            ++result.Removed;
+
+            if (palette >= k_MapVariantCountsMax) continue;
+
+            // The minimum goes too: the engine would owe the map the ones taken away.
+            const std::span<std::byte> counts{ bytes.subspan(k_MapVariantCountsOffset + palette * k_MapVariantCountsStride, k_MapVariantCountsStride) };
+            const auto placed{ ReadValue<std::uint8_t>(counts, 2) };
+            WriteValue<std::uint8_t>(counts, 0, 0);
+            if (placed > 0) WriteValue<std::uint8_t>(counts, 2, static_cast<std::uint8_t>(placed - 1));
         }
 
         return result;

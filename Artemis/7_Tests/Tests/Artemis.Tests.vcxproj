@@ -105,6 +105,8 @@
     <ClCompile Include="Blam\LayoutTests.cpp" />
     <ClCompile Include="Blam\VariantPresetTests.cpp" />
     <ClCompile Include="Blam\MapVariantFileTests.cpp" />
+    <ClCompile Include="Blam\FilmMapVariantTests.cpp" />
+    <ClCompile Include="Support\Tests.Support.FilmFile.ixx" />
     <ClCompile Include="Engine\MapVariantCatalogTests.cpp" />
     <ClCompile Include="Blam\MapVariantTests.cpp" />
     <ClCompile Include="Blam\MapModelTests.cpp" />

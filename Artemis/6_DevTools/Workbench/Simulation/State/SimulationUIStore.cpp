@@ -242,6 +242,16 @@ namespace DevTools::Workbench::Simulation::State
         m_CreatePrefilledFor = std::move(file);
     }
 
+    auto SimulationUIStore::IsWithoutMovable() const -> bool
+    {
+        return m_IsWithoutMovable;
+    }
+
+    auto SimulationUIStore::SetWithoutMovable(bool isWithout) -> void
+    {
+        m_IsWithoutMovable = isWithout;
+    }
+
     auto SimulationUIStore::GetMapVariantCreate() -> MapVariantCreate&
     {
         return m_MapVariantCreate;

@@ -774,6 +774,12 @@
     <ClCompile Include="Blam\VariantPresetTests.cpp">
       <Filter>Blam</Filter>
     </ClCompile>
+    <ClCompile Include="Blam\FilmMapVariantTests.cpp">
+      <Filter>Blam</Filter>
+    </ClCompile>
+    <ClCompile Include="Support\Tests.Support.FilmFile.ixx">
+      <Filter>Support</Filter>
+    </ClCompile>
     <ClCompile Include="Blam\MapVariantFileTests.cpp">
       <Filter>Blam</Filter>
     </ClCompile>

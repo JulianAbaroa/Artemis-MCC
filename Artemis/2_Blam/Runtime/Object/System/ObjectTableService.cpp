@@ -50,14 +50,14 @@ namespace
     using Common::Semantic::Type::Physics;
 
     using Common::Engine::Type::k_NoTick;
-    using Blam::Runtime::Object::Type::Constant::k_PlacementInUseBit;
+    using Blam::Layout::Object::Type::Constant::k_PlacementInUseBit;
     using Blam::Runtime::Object::Type::Constant::k_NotPlacedAtStartBit;
     using Blam::Runtime::Object::Type::Constant::k_SymmetryShift;
     using Blam::Runtime::Object::Type::Constant::k_SymmetryMask;
     using Blam::Runtime::Object::Type::Constant::k_GameSpecificBit;
-    using Blam::Runtime::Object::Type::Constant::k_FixedBit;
+    using Blam::Layout::Object::Type::Constant::k_FixedBit;
     using Blam::Runtime::Object::Type::Constant::k_InPhantomBit;
-    using Blam::Runtime::Object::Type::Constant::k_PhasedBit;
+    using Blam::Layout::Object::Type::Constant::k_PhasedBit;
     using Blam::Runtime::Object::Type::Constant::k_DefaultColor;
     using Blam::Runtime::Object::Type::Constant::k_TriggerHeldBit;
     using Blam::Runtime::Object::Type::Constant::k_ZoomedBit;

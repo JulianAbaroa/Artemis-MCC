@@ -724,6 +724,23 @@ namespace DevTools::Workbench::Bench::System
                     .CompareConfig = fields.size() == 4 ? std::string{ fields[3] } : std::string{}, .Template = std::string{ fields[1] },
                     .Name = std::string{ fields[2] } });
             }
+            else if (key == "create_film")
+            {
+                // create_film lobby|match <film>|<template>|<name>|<still or all>
+                const std::size_t split{ (std::min)(value.find(' '), value.size()) };
+                const std::string_view when{ value.substr(0, split) };
+                std::vector<std::string_view> fields{};
+                for (const auto field : std::views::split(value.substr(split), '|')) fields.push_back(Trim(std::string_view{ field }));
+
+                if ((when != "lobby" && when != "match") || fields.size() != 4 || fields[0].empty() || fields[1].empty() || fields[2].empty() ||
+                    (fields[3] != "still" && fields[3] != "all"))
+                {
+                    return fail("create_film takes lobby|match, a film, a template, a name and still or all, separated by |");
+                }
+
+                match.Decodes.push_back(BenchDecode{ .IsLobby = when == "lobby", .File = path{ fields[0] }, .Template = std::string{ fields[1] },
+                    .Name = std::string{ fields[2] }, .IsFilm = true, .IsWithoutMovable = fields[3] == "still" });
+            }
             else if (key == "round_setup")
             {
                 BenchSetup setup{};
@@ -970,6 +987,18 @@ namespace DevTools::Workbench::Bench::System
                     run.DecodeStart = {};
                     finish(false, "the lobby did not open");
                 }
+                return true;
+            }
+
+            if (decode.IsFilm)
+            {
+                // A scenario runs again: the config of an earlier run goes to _deleted first.
+                if (std::ranges::contains(m_MatchConfigService.ListConfigs(), decode.Name)) m_MatchConfigService.DeleteConfig(decode.Name);
+
+                const auto created{ m_MatchConfigService.CreateFromFilm(decode.Template, decode.File, decode.Name, decode.IsWithoutMovable) };
+                run.DecodeStart = {};
+                finish(created.has_value(), created ? std::format("film={} map_variant={} placements={} removed={} template={}", decode.File.filename().string(),
+                    created->Name, created->Placements, created->Removed, decode.Template) : created.error());
                 return true;
             }
 

@@ -86,6 +86,20 @@ export namespace Blam::Layout::Object::Type::Constant
     constexpr std::uint32_t k_MaxPlacements{ 0x28B };
     constexpr std::uintptr_t k_PlacementSize{ 0x4C };
 
+    // Bit of the placement flags (Mvar +0x00) set when the slot holds a placement, and what an empty slot has as its palette index.
+    constexpr std::uint16_t k_PlacementInUseBit{ 0x0001 };
+    constexpr std::uint16_t k_NoPaletteIndex{ (std::numeric_limits<std::uint16_t>::max)() };
+
+    // Physics bits of the Forge flags of a placement (Mvar +0x46). Normal has neither.
+    // note: Phased sets both (0xC0), Fixed only 0x40.
+    constexpr std::uint8_t k_FixedBit{ 0x40 };
+    constexpr std::uint8_t k_PhasedBit{ 0x80 };
+
+    // Counts of the map variant, 3 bytes per palette entry: the minimum and maximum of the budget and the placements in use.
+    constexpr std::size_t k_MapVariantCountsOffset{ 0xD640 };
+    constexpr std::size_t k_MapVariantCountsStride{ 3 };
+    constexpr std::size_t k_MapVariantCountsMax{ 256 };
+
     // Pointer of the thread context to the object data, and the object table inside it.
     constexpr std::uintptr_t k_ThreadContextObjectDataOffset{ 0x10 };
     constexpr std::uintptr_t k_ObjectDataTableOffset{ 0x50 };

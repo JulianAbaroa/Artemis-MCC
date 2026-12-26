@@ -19,6 +19,7 @@ export namespace Engine::Match::System
         using Log = Common::Log::System::Log;
         using SettingsStore = Services::Settings::State::SettingsStore;
 
+        using FilmConfig = Engine::Match::Type::FilmConfig;
         using MatchConfig = Engine::Match::Type::MatchConfig;
         using MatchConfigStore = Engine::Match::State::MatchConfigStore;
 
@@ -77,6 +78,15 @@ export namespace Engine::Match::System
         // an existing name, the file could not be written).
         // note: Touches the folder: a user action, never the game thread.
         auto CreateFromMvar(std::string_view templateName, std::span<const std::byte> mapVariant, std::string_view name) -> std::string;
+
+        // Creates a recorded configuration from a template and the map variant a film carries (BOT3), through CreateFromMvar. The engine is not needed.
+        // param film: File of the film (.film or .mov). Only its first bytes are read, and nothing is written to it.
+        // param isWithoutMovable: Leaves out the objects a match moves (RemoveMovable): the map puts what stays still and a .gpose what moves.
+        // return: What was created, or why it was refused: the film cannot be read or carries no map variant, it does not fit the one of the template
+        // (version, map id, quotas), or any reason of CreateFromMvar.
+        // note: Touches the disk: a user action, never the game thread.
+        auto CreateFromFilm(std::string_view templateName, const path& film, std::string_view name, bool isWithoutMovable)
+            -> std::expected<FilmConfig, std::string>;
 
         // Clears the pending configuration, so the next start is the match of MCC unchanged.
         auto ClearPending() -> void;

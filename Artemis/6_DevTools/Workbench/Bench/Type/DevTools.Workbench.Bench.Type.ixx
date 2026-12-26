@@ -115,6 +115,9 @@ export namespace DevTools::Workbench::Bench::Type
         // moving an older config of that name to _deleted so a scenario can run again.
         std::string Template{};
         std::string Name{};
+        // The file is a film, whose map variant is read without the engine (BOT3). It always creates a config, with or without the movable objects.
+        bool IsFilm{ false };
+        bool IsWithoutMovable{ true };
     };
 
     // One match of a scenario: what to launch, who plays, how fast, when to stop and what to check at the end.
