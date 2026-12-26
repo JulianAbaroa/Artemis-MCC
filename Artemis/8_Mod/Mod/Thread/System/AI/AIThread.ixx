@@ -119,6 +119,8 @@ export namespace Mod::Thread::System
         bool m_IsFilmRecorded{ false };
         // Held while a film is recorded: a client in sparse mode would leave holes in it. A match never holds it.
         EveryTickDemandToken m_FilmDemand{};
+        // Held while the poses of a film are recorded: a light sample has not the objects without a player. A match never holds it.
+        EveryTickDemandToken m_PoseDemand{};
         // Ticks that gave no rows since the last Tick handed to the match recorder.
         std::uint64_t m_UnrecordedTicks{ 0 };
 

@@ -136,6 +136,7 @@ namespace Mod::Thread::System
         this->SetConsuming(false);
         m_MatchRecorder.End("shutdown", false, k_LastEndTimeout);
         m_FilmDemand.Reset();
+        m_PoseDemand.Reset();
 
         logs.Message("[AIThread] INFO: Stopped.");
     }
@@ -290,10 +291,14 @@ namespace Mod::Thread::System
 
     auto AIThread::RecordPose(const CapturedTick& tick) -> void
     {
-        const auto& settings{ m_Service.m_SettingsStore };
-        if (!m_Pose.IsConfigured() || !settings.IsPoseRecordingActive()) return;
+        auto& settings{ m_Service.m_SettingsStore };
         const bool isFilm{ m_Description && m_Description->IsFilm };
-        if (isFilm && !settings.IsPoseRecordingInFilmsEnabled()) return;
+        const bool isRecorded{ m_Pose.IsConfigured() && settings.IsPoseRecordingActive() && (!isFilm || settings.IsPoseRecordingInFilmsEnabled()) };
+
+        // Not left to the match recorder, which may be off and lets its demand go at the end of the film.
+        if (!isFilm || !isRecorded) m_PoseDemand.Reset();
+        else if (!m_PoseDemand.IsHeld()) m_PoseDemand = settings.RaiseEveryTickDemand();
+        if (!isRecorded) return;
 
         const Snapshot& snapshot{ *tick.Snapshot };
         if (snapshot.IsLight && !snapshot.IsPoseSample) return;
@@ -450,6 +455,7 @@ namespace Mod::Thread::System
         this->SetConsuming(false);
         this->DiscardPending();
         m_Pose.EndMatch();
+        m_PoseDemand.Reset();
         this->EndMatchRecording("unload");
         m_UnrecordedTicks = 0;
         m_Description.reset();

@@ -584,7 +584,8 @@ namespace
                 const auto place{ m_Places.try_emplace(handle, object.WorldOrigin).first };
                 if (std::hypot(place->second.X - object.WorldOrigin.X, place->second.Y - object.WorldOrigin.Y, place->second.Z - object.WorldOrigin.Z) > 0.01f)
                 {
-                    m_LeftOut.insert(std::format("{} {}{}", object.FourCC, object.TagName, object.ParentHandle == k_NoHandle ? "" : " (hangs from another)"));
+                    const auto parent{ objects->find(object.ParentHandle) };
+                    m_LeftOut.insert(std::format("{} {}{}", object.FourCC, object.TagName, parent == objects->end() ? "" : " (hangs from " + parent->second.TagName + ")"));
                 }
             }
         }
