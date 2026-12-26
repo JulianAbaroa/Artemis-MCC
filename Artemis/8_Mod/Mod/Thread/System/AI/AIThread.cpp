@@ -9,6 +9,7 @@ import Contract.Bridge.Type;
 import Control.Lockstep.Type;
 import Engine.Base.Lifecycle.Type;
 import Blam.Layout.Pose.Type;
+import Blam.Layout.Snapshot.Type;
 import Blam.Runtime.Game.System;
 import Blam.Runtime.Player.Type;
 import Blam.Runtime.Pose.System;
@@ -31,6 +32,7 @@ namespace
     using Common::Engine::Type::k_NoHandle;
     using Blam::Layout::Pose::Type::PoseFrame;
     using Blam::Layout::Pose::Type::k_SampleEveryTicks;
+    using Blam::Layout::Snapshot::Type::RegionId;
 
     using std::chrono::steady_clock;
     using std::chrono::nanoseconds;
@@ -116,7 +118,11 @@ namespace Mod::Thread::System
                 }
 
                 // The engine does not end the match of a film at its last frame, and no tick says it: the writer thread looks at the film and says it here.
-                if (m_MatchRecorder.EndMarkedFilm(steady_clock::now())) m_IsFilmRecorded = true;
+                if (m_MatchRecorder.EndMarkedFilm(steady_clock::now()))
+                {
+                    m_IsFilmRecorded = true;
+                    m_FilmDemand.Reset();
+                }
                 break;
             }
 
@@ -128,7 +134,7 @@ namespace Mod::Thread::System
         }
 
         this->SetConsuming(false);
-        m_MatchRecorder.End("shutdown", false);
+        this->EndMatchRecording("shutdown");
 
         logs.Message("[AIThread] INFO: Stopped.");
     }
@@ -191,6 +197,7 @@ namespace Mod::Thread::System
             // A light tick is no decision: nothing waits for it. It stays before EndTick because the Cleanup of the game thread empties the light tables
             // once the tick ends.
             this->RecordPose(tick);
+            m_UnrecordedTicks += tick.DroppedBefore;
 
             const auto lightEnd{ steady_clock::now() };
             lifecycle.EndTick();
@@ -243,12 +250,21 @@ namespace Mod::Thread::System
 
     auto AIThread::RecordMatch(const CapturedTick& tick) -> void
     {
+        // A snapshot without the clock has the game tick of another one: the tick is lost, not repeated.
+        m_UnrecordedTicks += tick.DroppedBefore;
+        if (!tick.Snapshot->HasThreadContext || !tick.Snapshot->IsCaptured(RegionId::TimeGlobals))
+        {
+            ++m_UnrecordedTicks;
+            return;
+        }
+
         if (!m_Description) m_Description = Blam::Runtime::Game::System::DescribeMatch(*tick.Snapshot);
         if (!m_Description || !m_MatchRecorder.IsConfigured() || m_IsFilmRecorded) return;
 
-        if (!m_Service.m_SettingsStore.IsMatchRecordingActive(m_Description->IsFilm))
+        auto& settings{ m_Service.m_SettingsStore };
+        if (!settings.IsAppDataEnabled() || !settings.IsMatchRecordingActive(m_Description->IsFilm))
         {
-            m_MatchRecorder.End("off", false);
+            this->EndMatchRecording("off");
             return;
         }
 
@@ -259,8 +275,15 @@ namespace Mod::Thread::System
         {
             m_MatchRecorder.Begin({ .IsFilm = m_Description->IsFilm, .Map = std::filesystem::path{ m_Map.m_FileStore.GetMapFilePath() }.stem().string(),
                 .MapVariant = m_Description->MapVariant, .GameType = m_Description->GameType });
+            if (m_Description->IsFilm) m_FilmDemand = settings.RaiseEveryTickDemand();
         }
-        m_MatchRecorder.Record(*assembled, tick.DroppedBefore);
+        m_MatchRecorder.Record(*assembled, std::exchange(m_UnrecordedTicks, 0));
+    }
+
+    auto AIThread::EndMatchRecording(std::string_view reason) -> void
+    {
+        m_MatchRecorder.End(reason, false);
+        m_FilmDemand.Reset();
     }
 
     auto AIThread::RecordPose(const CapturedTick& tick) -> void
@@ -422,7 +445,8 @@ namespace Mod::Thread::System
         this->SetConsuming(false);
         this->DiscardPending();
         m_Pose.EndMatch();
-        m_MatchRecorder.End("unload", false);
+        this->EndMatchRecording("unload");
+        m_UnrecordedTicks = 0;
         m_Description.reset();
         m_IsFilmRecorded = false;
         m_IsLoaded = false;

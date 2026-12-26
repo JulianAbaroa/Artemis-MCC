@@ -55,7 +55,8 @@ def Decompress(data, size):
         except zstandard.ZstdError as error:
             raise ValueError(str(error)) from None
     try:
-        return zstd.decompress(data)
+        # One byte more than declared, so a block that is larger is seen without decompressing all of it.
+        return zstd.ZstdDecompressor().decompress(data, max_length=size + 1)
     except zstd.ZstdError as error:
         raise ValueError(str(error)) from None
 
@@ -107,6 +108,16 @@ def ParseSamples(raw):
     return samples, players, flags
 
 
+def ReadObject(raw):
+    try:
+        value = json.loads(raw)
+    except RecursionError:
+        raise ValueError("its JSON is too deep") from None
+    if not isinstance(value, dict):
+        raise ValueError("its JSON is not an object")
+    return value
+
+
 def Parse(data):
     """Bytes of a file -> Match. MatchError when it is not a .gmatch of this version."""
     if len(data) < 8 or data[:4] != FILE_MAGIC:
@@ -136,9 +147,9 @@ def Parse(data):
                 if len(raw) != rawBytes:
                     raise ValueError("it does not decompress to its size")
                 if kind == META:
-                    match.Meta = json.loads(raw)
+                    match.Meta = ReadObject(raw)
                 elif kind == END:
-                    match.End = json.loads(raw)
+                    match.End = ReadObject(raw)
                 elif kind == SAMPLES:
                     for target, rows in zip((samples, players, flags), ParseSamples(raw)):
                         target += rows

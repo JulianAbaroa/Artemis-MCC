@@ -103,3 +103,16 @@ def test_show(capsys, tmp_path):
     assert gmatch.Main(["show", SHARED, "--tick", "26"]) == 0
     assert "tick 21" in capsys.readouterr().out
     assert gmatch.Main(["show", str(tmp_path / "none.gmatch")]) == 2
+
+
+def Block(kind, raw, declared=None):
+    from compression import zstd
+    data = zstd.compress(raw)
+    return gmatch.BLOCK_MARKER + struct.pack("<III", kind, len(raw) if declared is None else declared, len(data)) + data
+
+
+@pytest.mark.parametrize("block", [Block(gmatch.META, b"[1]"), Block(gmatch.END, b"[" * 200000), Block(gmatch.META, b"{" + b" " * 5000 + b"}", 10)])
+def test_a_block_that_is_not_what_it_says_is_corrupt(block):
+    match = gmatch.Parse(gmatch.FILE_MAGIC + struct.pack("<I", 1) + block)
+    assert "corrupt" in match.CutReason
+    assert match.Meta is None and match.End is None

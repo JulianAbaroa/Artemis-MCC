@@ -391,7 +391,18 @@ namespace
         return film;
     }
 
-    const std::array<std::string, 2> k_FlagFilms{ "ctf_c", "ctf_d" };
+    // A film to record, and what it has to compare.
+    struct FilmCase
+    {
+        std::string Name{};
+        // Recorded while the theater played a film.
+        bool IsFilm{ false };
+        bool HasFlags{ false };
+        bool HasDamage{ false };
+    };
+
+    const std::array<FilmCase, 3> k_Films{ FilmCase{ .Name = "ctf_c", .HasFlags = true }, FilmCase{ .Name = "ctf_d", .HasFlags = true },
+        FilmCase{ .Name = "cgb_displace_1min", .IsFilm = true, .HasDamage = true } };
 
     auto KeyOf(const std::string& film) -> std::string
     {
@@ -401,9 +412,12 @@ namespace
     auto MatchTasks() -> std::vector<PoolTask>
     {
         std::vector<PoolTask> tasks{};
-        if (!IsTestSelected("MatchReplayTests", "AFilmWithFlagsIsRecordedAsItsTicksSay")) return tasks;
+        if (!IsTestSelected("MatchReplayTests", "AFilmIsRecordedAsItsTicksSay")) return tasks;
 
-        for (const std::string& film : k_FlagFilms) tasks.push_back(MakeTask<FilmMatch>(KeyOf(film), SizeOfFilm(film), [film] { return RecordFilm(film); }));
+        for (const FilmCase& film : k_Films)
+        {
+            tasks.push_back(MakeTask<FilmMatch>(KeyOf(film.Name), SizeOfFilm(film.Name), [name = film.Name] { return RecordFilm(name); }));
+        }
         return tasks;
     }
 
@@ -424,26 +438,27 @@ namespace
     };
 }
 
-TEST_F(MatchReplayTests, AFilmWithFlagsIsRecordedAsItsTicksSay)
+TEST_F(MatchReplayTests, AFilmIsRecordedAsItsTicksSay)
 {
     std::size_t replayed{ 0 };
     std::string skipped{};
-    for (const std::string& name : k_FlagFilms)
+    for (const FilmCase& wantedFilm : k_Films)
     {
+        const std::string& name{ wantedFilm.Name };
         SCOPED_TRACE(name);
         const FilmMatch& film{ SharedPool().Get<FilmMatch>(KeyOf(name), [&name] { return RecordFilm(name); }) };
         if (!film.Outcome.Error.empty()) { ADD_FAILURE() << film.Outcome.Error; continue; }
         if (!film.Outcome.Skip.empty()) { skipped += film.Outcome.Skip + " "; continue; }
 
         ++replayed;
-        std::cout << std::format("[  GMATCH  ] {}: ticks {}, samples {}, events {}, damage {}, seated {}, flags away {}, stand distance {:.3f}, dropped {}, jumped {}, "
-            "{:.0f} KB, {:.2f} us per tick, worst {:.3f} ms\n", name, film.Ticks, film.Samples.size(), film.Events.size(), film.Damage.size(), film.Seated, film.FlagsAway,
+        std::cout << std::format("[  GMATCH  ] {}: players {}, ticks {}, samples {}, events {}, damage {}, seated {}, flags away {}, stand distance {:.3f}, dropped {}, jumped {}, "
+            "{:.0f} KB, {:.2f} us per tick, worst {:.3f} ms\n", name, film.Meta.Players.size(), film.Ticks, film.Samples.size(), film.Events.size(), film.Damage.size(), film.Seated, film.FlagsAway,
             film.StandDistance, film.End.DroppedTicks, film.End.JumpedTicks, film.Bytes.size() / 1024.0,
             film.Milliseconds * 1000.0 / static_cast<double>((std::max)(film.Ticks, std::size_t{ 1 })), film.WorstMilliseconds) << std::flush;
 
         ASSERT_TRUE(film.Description);
         std::cout << std::format("[  GMATCH  ] {}: map variant '{}', game type '{}'\n", name, film.Description->MapVariant, film.Description->GameType) << std::flush;
-        EXPECT_FALSE(film.Description->IsFilm);
+        EXPECT_EQ(film.Description->IsFilm, wantedFilm.IsFilm);
         EXPECT_FALSE(film.Description->GameType.empty());
 
         for (const auto& [state, rows] : film.Connections) std::cout << std::format("[  GMATCH  ] {}: connection {} in {} rows\n", name, state, rows);
@@ -452,7 +467,9 @@ TEST_F(MatchReplayTests, AFilmWithFlagsIsRecordedAsItsTicksSay)
         EXPECT_EQ(film.DifferenceCount, 0u);
         EXPECT_GT(film.Samples.size(), 100u);
         EXPECT_GT(film.Events.size(), 0u);
-        EXPECT_GT(film.FlagsAway, 0u);
+        EXPECT_EQ(film.End.JumpedTicks, 0u);
+        if (wantedFilm.HasFlags) EXPECT_GT(film.FlagsAway, 0u);
+        if (wantedFilm.HasDamage) EXPECT_GT(film.Damage.size(), 0u);
 
         // The file gives back what went into it.
         std::istringstream stream{ film.Bytes };
@@ -475,7 +492,7 @@ TEST_F(MatchReplayTests, AFilmWithFlagsIsRecordedAsItsTicksSay)
         }
     }
 
-    if (replayed < k_FlagFilms.size()) GTEST_SKIP() << skipped;
+    if (replayed < k_Films.size()) GTEST_SKIP() << skipped;
 }
 
 TEST(MatchRowsTests, ASampleSaysWhatTheTickSays)

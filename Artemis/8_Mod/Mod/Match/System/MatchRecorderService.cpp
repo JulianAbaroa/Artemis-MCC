@@ -158,7 +158,12 @@ namespace Mod::Match::System
                 item.End->FirstTick, item.End->LastTick, item.End->Reason, item.End->DroppedTicks, item.End->JumpedTicks,
                 duration<double, std::micro>(m_TotalCost).count() / static_cast<double>((std::max)(m_Ticks, std::uint64_t{ 1 })),
                 duration<double, std::milli>(m_WorstCost).count());
-            if (!this->Queue(std::move(item))) m_Log.Message("[MatchRecorderService] WARNING: The end did not fit in the writer queue, the file stays as a .part.");
+            // A copy stays until it fits: without it the file would never get its name.
+            item.IsFirst = m_IsFirstPending;
+            m_IsFirstPending = false;
+            this->QueuePendingEnd();
+            m_PendingEnd = std::move(item);
+            this->QueuePendingEnd();
         }
 
         m_Memory = MatchMemory{};
@@ -177,14 +182,26 @@ namespace Mod::Match::System
 
     auto MatchRecorderService::EndMarkedFilm(steady_clock::time_point now) -> bool
     {
+        this->QueuePendingEnd();
         if (!m_IsFilmEnd.load() || !this->IsFilmStill(now)) return false;
 
         this->End("film_end", true);
         return true;
     }
 
+    auto MatchRecorderService::QueuePendingEnd() -> bool
+    {
+        if (!m_PendingEnd) return true;
+        if (!m_Queue.Push(*m_PendingEnd, milliseconds{ 0 }).IsQueued) return false;
+
+        m_PendingEnd.reset();
+        return true;
+    }
+
     auto MatchRecorderService::Queue(MatchItem item) -> bool
     {
+        if (!this->QueuePendingEnd()) return false;
+
         item.IsFirst = m_IsFirstPending;
         const bool hasMeta{ item.Meta.has_value() };
         // The start of the file and the META block that did not get in go with the next item.

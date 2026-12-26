@@ -1,6 +1,7 @@
 export module Mod.Thread.System:AI;
 
 import Services.Layer;
+import Services.Settings.State;
 import Engine.Base.Layer;
 import Engine.Capture.Layer;
 import Engine.Match.Layer;
@@ -44,6 +45,7 @@ export namespace Mod::Thread::System
 
         using MatchDescription = Blam::Runtime::Game::Type::Alive::MatchDescription;
         using MatchRecorderService = Mod::Match::System::MatchRecorderService;
+        using EveryTickDemandToken = Services::Settings::State::EveryTickDemandToken;
         using PoseRecorderService = Mod::Pose::System::PoseRecorderService;
 
     public:
@@ -113,6 +115,10 @@ export namespace Mod::Thread::System
         std::optional<MatchDescription> m_Description{};
         // The film being recorded reached its end: nothing else is recorded until the next load.
         bool m_IsFilmRecorded{ false };
+        // Held while a film is recorded: a client in sparse mode would leave holes in it. A match never holds it.
+        EveryTickDemandToken m_FilmDemand{};
+        // Ticks that gave no rows since the last Tick handed to the match recorder.
+        std::uint64_t m_UnrecordedTicks{ 0 };
 
         // The map variant the pose frames of the match say (DA0426): its name, chosen when the match changes and again once the hash is known, and the hash of
         // its block, taken from the first full tick of the match that has the game globals (0 until then).
@@ -166,6 +172,9 @@ export namespace Mod::Thread::System
         // Hands the Tick just assembled to the match recorder (BOT1), and starts or ends the recording when the options say so.
         // note: Only full ticks have a Tick. Never waits for the writer.
         auto RecordMatch(const CapturedTick& tick) -> void;
+
+        // Ends the recording in progress, if any, and gives the every-tick demand back.
+        auto EndMatchRecording(std::string_view reason) -> void;
 
         // Takes a queued tick through the pipeline, hands it to the bridge on a decision and to the observers, and records the telemetry.
         auto ProcessTick(const CapturedTick& tick) -> void;
