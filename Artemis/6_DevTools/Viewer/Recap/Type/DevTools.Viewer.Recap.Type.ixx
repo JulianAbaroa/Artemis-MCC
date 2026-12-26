@@ -2,22 +2,18 @@ export module DevTools.Viewer.Recap.Type;
 
 import Common.Math.Type;
 import Common.Team.Type;
+import Blam.Layout.MatchFile.Type;
 import std;
 
 namespace
 {
+    using Blam::Layout::MatchFile::Type::k_NoSlot;
     using Common::Math::Type::Vec2;
     using Common::Math::Type::Vec3;
 }
 
 export namespace DevTools::Viewer::Recap::Type
 {
-    // The slot of nobody.
-    inline constexpr std::uint8_t k_NoSlot{ 0xFF };
-
-    // Ticks between two samples of a match.
-    inline constexpr std::uint32_t k_SampleTicks{ 6 };
-
     // Two samples of a player farther apart than this are not joined: what it did in between is not known.
     inline constexpr std::uint32_t k_MaxGapTicks{ 30 };
 
@@ -80,6 +76,8 @@ export namespace DevTools::Viewer::Recap::Type
     {
         std::string MapVariant{};
         std::string Film{};
+        // What it is, for the panel: the map, how long it is and how many players.
+        std::string Summary{};
         std::uint32_t FirstTick{};
         std::uint32_t LastTick{};
         std::vector<RecapTrack> Tracks{};
@@ -140,7 +138,7 @@ export namespace DevTools::Viewer::Recap::Type
         std::uintmax_t Bytes{ 0 };
     };
 
-    // What the panel shows of the files and of the last load.
+    // What the panel shows of the files and of the last reading. What is loaded is said by the match itself.
     struct RecapStatus
     {
         // Whether the folder or a match is being read.

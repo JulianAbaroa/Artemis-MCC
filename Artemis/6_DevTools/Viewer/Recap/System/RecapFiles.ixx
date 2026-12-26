@@ -46,11 +46,10 @@ export namespace DevTools::Viewer::Recap::System
         // Last, so it ends before what it uses.
         std::jthread m_Reader{};
 
-        // Runs the work on the thread when nobody reads. The work gives the message to show.
+        // Runs the work on the thread when nobody reads. The work gives the message to show, empty for none.
         auto Start(std::function<std::string()> work) -> void;
 
-        // return: What was loaded, for the panel.
         // note: Throws std::runtime_error with the reason when it cannot be loaded.
-        auto Load(const std::filesystem::path& path, std::uint64_t engineStarts) -> std::string;
+        auto Load(const std::filesystem::path& path, std::uint64_t engineStarts) -> void;
     };
 }

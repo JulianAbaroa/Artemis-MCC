@@ -6,6 +6,7 @@ import Common.Engine.Type;
 import Common.Math.System;
 import Common.Team.Type;
 import Blam.Layout.MatchFile.System;
+import Blam.Runtime.Player.Type;
 import std;
 
 namespace
@@ -18,6 +19,7 @@ namespace
     using Blam::Layout::MatchFile::Type::MatchReading;
     using Blam::Layout::MatchFile::Type::MatchRecording;
     using Blam::Layout::MatchFile::Type::MatchSampleIndex;
+    using Blam::Runtime::Player::Type::Alive::ConnectionState;
     using DevTools::Viewer::Recap::Type::RecapFile;
     using DevTools::Viewer::Recap::Type::RecapFlagSample;
     using DevTools::Viewer::Recap::Type::RecapMatch;
@@ -31,9 +33,6 @@ namespace
     // Where the recorder of the Mod leaves the matches, inside the Artemis folder.
     constexpr std::string_view k_MatchesFolder{ "Matches" };
 
-    // The bit of MatchPlayerRow::Connection of a player that left the match. It comes with others: who leaves before the first spawn is 10.
-    constexpr std::uint8_t k_ConnectionGone{ 2 };
-
     auto TeamOf(std::uint8_t team) -> Team
     {
         return team < static_cast<std::uint8_t>(Team::Neutral) ? static_cast<Team>(team) : Team::Neutral;
@@ -43,7 +42,10 @@ namespace
     auto IsShown(const MatchPlayerRow& row) -> bool
     {
         constexpr std::uint8_t k_Living{ MatchPlayerBit::k_HasBody | MatchPlayerBit::k_IsAlive };
-        return (row.Bits & k_Living) == k_Living && (row.Connection & k_ConnectionGone) == 0 && IsFinite(row.Position);
+
+        // note: The connection is bits: who leaves before the first spawn is 10.
+        const bool isGone{ (row.Connection & std::to_underlying(ConnectionState::Disconnected)) != 0 };
+        return (row.Bits & k_Living) == k_Living && !isGone && IsFinite(row.Position);
     }
 }
 
@@ -101,8 +103,15 @@ namespace DevTools::Viewer::Recap::System
             const std::uintmax_t bytes{ it->file_size(fileError) };
             if (fileError) continue;
 
-            const std::u8string name{ it->path().stem().u8string() };
-            found.emplace_back(written, RecapFile{ .Name = std::string{ name.begin(), name.end() }, .Path = it->path(), .Bytes = bytes });
+            try
+            {
+                const std::u8string name{ it->path().stem().u8string() };
+                found.emplace_back(written, RecapFile{ .Name = std::string{ name.begin(), name.end() }, .Path = it->path(), .Bytes = bytes });
+            }
+            catch (const std::system_error&)
+            {
+                // note: A name that is not text is left out, and the others are listed.
+            }
         }
 
         std::ranges::sort(found, std::ranges::greater{}, [](const auto& item) { return std::pair{ item.first, item.second.Path }; });
@@ -129,7 +138,10 @@ namespace DevTools::Viewer::Recap::System
     auto RecapReaderService::RequestLoad(std::filesystem::path path) -> void
     {
         const std::uint64_t starts{ m_RecapStore.GetEngineStarts() };
-        this->Start([this, path = std::move(path), starts]() -> std::string { return this->Load(path, starts); });
+        this->Start([this, path = std::move(path), starts]() -> std::string {
+            this->Load(path, starts);
+            return {};
+        });
     }
 
     auto RecapReaderService::Start(std::function<std::string()> work) -> void
@@ -140,28 +152,37 @@ namespace DevTools::Viewer::Recap::System
         {
             // note: The thread before this one gave its turn back, so it is at its end and the join of the assignment does not wait for a reading.
             m_Reader = std::jthread{ [this, work = std::move(work)]() -> void {
-                std::string message{ "The matches could not be read." };
-                bool isProblem{ true };
+                std::string message{};
+                bool isProblem{ false };
+
+                // note: Nothing may leave the thread, also with no memory left, and the turn is always given back.
                 try
                 {
-                    message = work();
-                    isProblem = false;
+                    try
+                    {
+                        message = work();
+                    }
+                    catch (const std::exception& problem)
+                    {
+                        isProblem = true;
+                        message = problem.what();
+                        m_Log.Message("[RecapReaderService] WARNING: {}", message);
+                    }
                 }
-                catch (const std::exception& problem)
+                catch (...)
                 {
-                    message = problem.what();
-                    m_Log.Message("[RecapReaderService] WARNING: {}", message);
+                    isProblem = true;
                 }
                 m_RecapStore.EndRead(std::move(message), isProblem);
             } };
         }
-        catch (const std::system_error&)
+        catch (const std::exception&)
         {
             m_RecapStore.EndRead("The thread that reads the matches did not start. Try again.", true);
         }
     }
 
-    auto RecapReaderService::Load(const std::filesystem::path& path, std::uint64_t engineStarts) -> std::string
+    auto RecapReaderService::Load(const std::filesystem::path& path, std::uint64_t engineStarts) -> void
     {
         std::ifstream stream{ path, std::ios::binary };
         if (!stream) throw std::runtime_error{ "The file of the match cannot be opened." };
@@ -169,16 +190,16 @@ namespace DevTools::Viewer::Recap::System
         const MatchReading reading{ ReadMatch(stream) };
         if (!reading.Problem.empty()) throw std::runtime_error{ std::format("The match cannot be read: {}", reading.Problem) };
 
-        auto match{ std::make_shared<const RecapMatch>(MakeRecapMatch(reading.Recording)) };
-        if (match->Tracks.empty()) throw std::runtime_error{ "The match has no players to draw." };
+        RecapMatch match{ MakeRecapMatch(reading.Recording) };
+        if (match.Tracks.empty()) throw std::runtime_error{ "The match has no players to draw." };
 
-        const auto seconds{ static_cast<std::uint32_t>(static_cast<float>(match->LastTick - match->FirstTick) / k_TicksPerSecond) };
-        std::string message{ std::format("{}, {}:{:02}, {} players{}", match->MapVariant.empty() ? "Map without a name" : match->MapVariant.c_str(), seconds / 60, seconds % 60,
-            match->Tracks.size(), reading.CutReason.empty() ? "" : ". The file is cut: what was before the cut is loaded") };
+        const auto seconds{ static_cast<std::uint32_t>(static_cast<float>(match.LastTick - match.FirstTick) / k_TicksPerSecond) };
+        match.Summary = std::format("{}, {}:{:02}, {} players{}", match.MapVariant.empty() ? "Map without a name" : match.MapVariant.c_str(), seconds / 60, seconds % 60,
+            match.Tracks.size(), reading.CutReason.empty() ? "" : ". The file is cut: what was before the cut is loaded");
 
-        if (!m_RecapStore.SetMatch(std::move(match), engineStarts)) throw std::runtime_error{ "Another match or film started while it was read. Load it again." };
+        const std::string summary{ match.Summary };
+        if (!m_RecapStore.SetMatch(std::make_shared<const RecapMatch>(std::move(match)), engineStarts)) throw std::runtime_error{ "Another match or film started while it was read. Load it again." };
 
-        m_Log.Message("[RecapReaderService] INFO: Match loaded for the recap: {}.", message);
-        return message;
+        m_Log.Message("[RecapReaderService] INFO: Match loaded for the recap: {}.", summary);
     }
 }

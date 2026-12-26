@@ -236,6 +236,7 @@ namespace DevTools::Viewer::Director::System
         if (isWritten) std::filesystem::rename(temporary, path, error);
 
         const bool isSaved{ isWritten && !error };
+        if (!isSaved) m_Log.Message("[DirectorService] WARNING: The shots could not be saved to {}.", path.string());
         const bool isMigration{ isSaved && m_IsFirstVersionOnDisk };
         if (isSaved)
         {

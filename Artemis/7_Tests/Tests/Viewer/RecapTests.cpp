@@ -1,21 +1,27 @@
 #include <gtest/gtest.h>
 
+import Common.Log.System;
 import Common.Math.Type;
 import Common.Team.Type;
+import Services.Settings.State;
 import Blam.Layout.MatchFile.Type;
 import Blam.Layout.MatchFile.System;
 import DevTools.Viewer.Recap.Type;
 import DevTools.Viewer.Recap.State;
 import DevTools.Viewer.Recap.System;
+import Tests.Support.Log;
 import std;
 
 // The recap of a match (BOT2 V1): the tracks with their cuts, what is shown at a tick and the ribbon of a trail. From samples made here, without a file.
 
 namespace
 {
+    using Common::Log::System::Log;
     using Common::Math::Type::Vec3;
     using Common::Team::Type::Team;
+    using Services::Settings::State::SettingsStore;
     using DevTools::Viewer::Recap::State::RecapStore;
+    using Tests::Support::Log::CollectingSink;
     using Blam::Layout::MatchFile::Type::MatchFlagRow;
     using Blam::Layout::MatchFile::Type::MatchMeta;
     using Blam::Layout::MatchFile::Type::MatchPlayerRow;
@@ -26,6 +32,7 @@ namespace
     using DevTools::Viewer::Recap::System::MakeRecapFrame;
     using DevTools::Viewer::Recap::System::MakeRecapTracks;
     using DevTools::Viewer::Recap::System::MakeRibbon;
+    using DevTools::Viewer::Recap::System::RecapReaderService;
     using DevTools::Viewer::Recap::System::ThinRibbon;
     using DevTools::Viewer::Recap::Type::RecapFlagSample;
     using DevTools::Viewer::Recap::Type::RecapFrame;
@@ -37,9 +44,9 @@ namespace
     using DevTools::Viewer::Recap::Type::RibbonPoint;
     using DevTools::Viewer::Recap::Type::RibbonVertex;
 
-    using DevTools::Viewer::Recap::Type::k_NoSlot;
+    using Blam::Layout::MatchFile::Type::k_NoSlot;
+    using Blam::Layout::MatchFile::Type::k_MatchSampleEveryTicks;
     using DevTools::Viewer::Recap::Type::k_RibbonSides;
-    using DevTools::Viewer::Recap::Type::k_SampleTicks;
 
     constexpr std::uint32_t k_Biped{ 0xE0010001 };
     constexpr float k_LongTrail{ 6000.0f };
@@ -55,7 +62,7 @@ namespace
         std::vector<RecapSample> samples{};
         for (const float x : places)
         {
-            RecapSample sample{ .Tick = 100 + static_cast<std::uint32_t>(samples.size()) * k_SampleTicks };
+            RecapSample sample{ .Tick = 100 + static_cast<std::uint32_t>(samples.size()) * k_MatchSampleEveryTicks };
             if (!std::isnan(x)) sample.Players.push_back(At(x));
             samples.push_back(std::move(sample));
         }
@@ -395,4 +402,50 @@ TEST(RecapFilesTests, OnlyTheMatchFilesAreListedAndAMissingFolderIsEmpty)
     ASSERT_EQ(files.size(), 2u);
     EXPECT_EQ(files[0].Name, "new");
     EXPECT_EQ(files[1].Name, "old");
+}
+
+TEST(RecapReaderServiceTests, AMatchIsLoadedOnItsThreadAndABadFileSaysWhy)
+{
+    const std::filesystem::path folder{ std::filesystem::temp_directory_path() / std::format("artemis_recap_load_{}", std::chrono::steady_clock::now().time_since_epoch().count()) };
+    std::filesystem::create_directories(folder);
+    {
+        std::ofstream file{ folder / "good.gmatch", std::ios::binary };
+        MatchWriterState state{};
+        namespace Codec = Blam::Layout::MatchFile::System;
+        Codec::WriteFileHeader(file, state);
+        Codec::WriteMeta(file, state, MatchMeta{ .MapVariant = "Desert Bus" });
+        for (std::uint32_t tick{ 0 }; tick <= 3900; tick += k_MatchSampleEveryTicks)
+        {
+            Codec::WriteSample(file, state, MatchSample{ .Row = { .Tick = tick }, .Players = { MatchPlayerRow{ .Slot = 0, .Bits = 3, .Biped = k_Biped } } });
+        }
+        Codec::WriteEnd(file, state, {});
+        std::ofstream{ folder / "bad.gmatch", std::ios::binary } << "not a match";
+    }
+
+    CollectingSink sink{};
+    Log log{ sink };
+    SettingsStore settings{};
+    RecapStore store{};
+    RecapReaderService reader{ log, settings, store };
+    const auto wait = [&store]() -> void
+    {
+        for (int i{ 0 }; i < 1000 && store.CopyStatus().IsBusy; ++i) std::this_thread::sleep_for(std::chrono::milliseconds{ 5 });
+    };
+
+    reader.RequestLoad(folder / "good.gmatch");
+    wait();
+    const auto match{ store.GetMatch() };
+    ASSERT_TRUE(match);
+    EXPECT_EQ(match->Summary, "Desert Bus, 1:05, 1 players");
+    EXPECT_FALSE(store.CopyStatus().IsProblem);
+
+    // A bad file leaves the match there was.
+    reader.RequestLoad(folder / "bad.gmatch");
+    wait();
+    EXPECT_FALSE(store.CopyStatus().IsBusy);
+    EXPECT_TRUE(store.CopyStatus().IsProblem);
+    EXPECT_FALSE(store.CopyStatus().Message.empty());
+    EXPECT_EQ(store.GetMatch(), match);
+
+    std::filesystem::remove_all(folder);
 }

@@ -26,6 +26,7 @@ namespace
     using Perception::Players::Type::Players;
     using DevTools::Viewer::Camera::Type::Mode;
     using DevTools::Viewer::Recap::Type::RecapFile;
+    using DevTools::Viewer::Recap::Type::RecapMatch;
     using DevTools::Viewer::Recap::Type::RecapStatus;
     using DevTools::Viewer::Options::Type::Flag;
     using DevTools::Viewer::Options::Type::FlagInfo;
@@ -385,6 +386,7 @@ namespace DevTools::Workbench::Viewer::System
         if (!std::exchange(m_IsRecapListed, true)) m_RecapReaderService.RequestList();
 
         const RecapStatus status{ m_RecapStore.CopyStatus() };
+        const std::shared_ptr<const RecapMatch> match{ m_RecapStore.GetMatch() };
         const auto picked{ std::ranges::find(status.Files, m_RecapName, &RecapFile::Name) };
 
         ImGui::PushID("RecapFile");
@@ -407,7 +409,7 @@ namespace DevTools::Workbench::Viewer::System
         StatusGuiService::ShowTooltip("Loads the match for the film that is open now. Another film or match takes it away.");
 
         ImGui::SameLine();
-        ImGui::BeginDisabled(!m_RecapStore.GetMatch());
+        ImGui::BeginDisabled(!match);
         if (ImGui::Button("Unload")) m_RecapStore.SetMatch(nullptr, m_RecapStore.GetEngineStarts());
         ImGui::EndDisabled();
 
@@ -416,6 +418,7 @@ namespace DevTools::Workbench::Viewer::System
         if (ImGui::Button("Refresh list")) m_RecapReaderService.RequestList();
         ImGui::EndDisabled();
 
+        if (match) ImGui::TextWrapped("Loaded: %s", match->Summary.c_str());
         if (status.IsBusy) ImGui::TextDisabled("Reading...");
         else if (!status.Message.empty()) ImGui::TextWrapped("%s%s", status.IsProblem ? "Problem: " : "", status.Message.c_str());
 

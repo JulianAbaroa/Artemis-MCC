@@ -4,6 +4,7 @@ import :Tracks;
 import Common.Engine.Type;
 import Common.Math.Type;
 import Common.Math.System;
+import Blam.Layout.MatchFile.Type;
 import std;
 
 namespace
@@ -22,12 +23,12 @@ namespace
     using DevTools::Viewer::Recap::Type::TrailPoint;
 
     using Common::Engine::Type::k_TicksPerSecond;
+    using Blam::Layout::MatchFile::Type::k_MatchSampleEveryTicks;
+    using Blam::Layout::MatchFile::Type::k_NoSlot;
     using DevTools::Viewer::Recap::Type::k_JumpNeighborFactor;
     using DevTools::Viewer::Recap::Type::k_JumpSpeed;
     using DevTools::Viewer::Recap::Type::k_MaxGapDistance;
     using DevTools::Viewer::Recap::Type::k_MaxGapTicks;
-    using DevTools::Viewer::Recap::Type::k_NoSlot;
-    using DevTools::Viewer::Recap::Type::k_SampleTicks;
     using DevTools::Viewer::Recap::Type::k_TeleportSpeed;
 
     auto Lerp(const Vec3& a, const Vec3& b, float fraction) -> Vec3
@@ -60,7 +61,7 @@ namespace
             const float neighbor{ (std::max)(SpeedInto(points, i - 1), SpeedInto(points, i + 1)) };
             const bool isJump{ speed > k_JumpSpeed && neighbor < speed * k_JumpNeighborFactor };
 
-            const bool isFarGap{ points[i].Tick - points[i - 1].Tick > k_SampleTicks && Distance(points[i - 1].Position, points[i].Position) > k_MaxGapDistance };
+            const bool isFarGap{ points[i].Tick - points[i - 1].Tick > k_MatchSampleEveryTicks && Distance(points[i - 1].Position, points[i].Position) > k_MaxGapDistance };
 
             points[i].IsJoined = speed <= k_TeleportSpeed && !isJump && !isFarGap;
         }
@@ -179,7 +180,7 @@ namespace DevTools::Viewer::Recap::System
             const bool isMoving{ next < points.size() && points[next].IsJoined };
 
             // note: With nothing to join it to, the last point of a life or of a side of a teleport holds until the sample after it.
-            if (isMoving || tick - before.Tick < k_SampleTicks)
+            if (isMoving || tick - before.Tick < k_MatchSampleEveryTicks)
             {
                 frame.Dots.push_back(RecapDot{ .Slot = track.Slot,
                     .Position = isMoving ? PositionAt(before, points[next], static_cast<double>(tick)) : before.Position,
