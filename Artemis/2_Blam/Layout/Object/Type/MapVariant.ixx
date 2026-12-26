@@ -55,8 +55,8 @@ namespace
         std::uint16_t Variant{ 0 };
     };
 
-    // What is taken, ridden or thrown: weapons, grenades, equipment, vehicles, their second palette, ammunition, the target laser, the pelican and the phantom.
-    constexpr std::array<PaletteRange, 4> k_ItemPalettes{ { { 0x00, 0x27 }, { 0x59, 0x62 }, { 0x72, 0x73 }, { 0x8D, 0x8F } } };
+    // What is taken, ridden or thrown: weapons, grenades, equipment, vehicles, powerups, their second palette, ammunition, the target laser, the pelican and the phantom.
+    constexpr std::array<PaletteRange, 5> k_ItemPalettes{ { { 0x00, 0x27 }, { 0x2A, 0x2A }, { 0x59, 0x62 }, { 0x72, 0x73 }, { 0x8D, 0x8F } } };
 
     // Props whose rigid body is dynamic (motion type of their physics model): fusion coils, toys, barricades, stools, crates, cones, barriers, containers,
     // pallets, wrecks, carts, generators, vending machines and dinghies. They move only with Normal physics.
@@ -264,7 +264,7 @@ export namespace Blam::Layout::Object::Type::MapVariant
         return result;
     }
 
-    // return: Whether an object placed in Forge World is one a match moves: weapons, grenades, equipment and vehicles always, the props with a dynamic body
+    // return: Whether an object placed in Forge World is one a match moves: weapons, grenades, equipment, powerups and vehicles always, the props with a dynamic body
     // only with Normal physics. Walls, teleporters, lifts, markers and spawn points stay where they are with any physics.
     // param variant: The object inside the palette entry (Mvar +0x2E).
     // param forgeFlags: The Forge flags of the placement (Mvar +0x46).

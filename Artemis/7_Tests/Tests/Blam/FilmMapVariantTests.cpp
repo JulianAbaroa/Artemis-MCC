@@ -102,7 +102,7 @@ TEST(FilmMapVariantTests, OnlyWhatAMatchMovesIsMovable)
         Case{ "a battery", 0x28, 2, k_Normal, true }, Case{ "a container", 0x75, 0, k_Normal, true }, Case{ "a fixed container", 0x75, 0, k_Fixed, false },
         Case{ "a phased space crate", 0x43, 0, k_Phased, false }, Case{ "a slayer cart", 0x84, 0, k_Normal, true },
         Case{ "a golf club", 0x34, 2, k_Fixed, true }, Case{ "a soccer ball", 0x34, 4, k_Normal, true }, Case{ "a golf cup", 0x34, 5, k_Normal, false },
-        Case{ "a heavy shield", 0x74, 2, k_Normal, false }, Case{ "a powerup", 0x2A, 0, k_Normal, false }, Case{ "a forerunner crate", 0x75, 5, k_Normal, false }, Case{ "a health station", 0x29, 0, k_Normal, false },
+        Case{ "a heavy shield", 0x74, 2, k_Normal, false }, Case{ "a powerup", 0x2A, 0, k_Normal, true }, Case{ "a fixed powerup", 0x2A, 2, k_Fixed, true }, Case{ "a forerunner crate", 0x75, 5, k_Normal, false }, Case{ "a health station", 0x29, 0, k_Normal, false },
         Case{ "a grav lift", 0x2B, 4, k_Normal, false }, Case{ "a teleporter", 0x33, 0, k_Normal, false }, Case{ "a spawn point", 0x36, 0, k_Normal, false },
         Case{ "a flag stand", 0x3E, 0, k_Normal, false }, Case{ "a wall", 0x4A, 8, k_Normal, false }, Case{ "a shield", 0x6F, 0, k_Normal, false },
     };

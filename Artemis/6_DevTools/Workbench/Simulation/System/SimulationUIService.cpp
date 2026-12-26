@@ -853,8 +853,8 @@ namespace DevTools::Workbench::Simulation::System
                 if (SuggestConfigName(*entry, !isWithoutMovable) == nameField.data()) m_SimulationUIStore.SetCreatePrefilledFor({});
                 m_SimulationUIStore.SetWithoutMovable(isWithoutMovable);
             }
-            StatusGuiService::ShowTooltip("Leaves out weapons, equipment, vehicles and the props with Normal physics that can be pushed (crates, coils,"
-                " barriers). The recording of the match draws what moves. Walls, teleporters, lifts, powerups and spawn points stay.");
+            StatusGuiService::ShowTooltip("Leaves out weapons, equipment, powerups, vehicles and the props with Normal physics that can be pushed (crates, coils,"
+                " barriers). The recording of the match draws what moves. Walls, teleporters, lifts and spawn points stay.");
         }
 
         ImGui::SetNextItemWidth(k_MapVariantFieldWidth);
