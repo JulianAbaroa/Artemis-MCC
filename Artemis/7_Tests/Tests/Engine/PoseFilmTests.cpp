@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 import Common.Engine.Type;
+import Common.Tag.Type;
 import Blam.Layout.Pose.Type;
 import Blam.Layout.Pose.System;
 import Blam.Layout.Snapshot.Type;
@@ -215,7 +216,57 @@ TEST(PoseFilmTests, AFilmHasOnceEverythingThatCanMoveInCgb)
         static_cast<double>(check.m_DecodedBytes) / static_cast<double>((std::max)(check.m_RawBytes, std::uint64_t{ 1 })));
 }
 
-// The same of any recording: the folder "long" of the recordings, which is not one of the golden ones.
+// The powerups come in the frames of a film while they are on the map and not once picked up: the map of a film leaves them out. The recording has the pickups
+// of the red one at 1321, the blue one at 4015 and the yellow one at 4253.
+TEST(PoseFilmTests, APowerupIsInAFilmUntilItIsPickedUp)
+{
+    struct Pickup
+    {
+        std::string_view TagName{};
+        std::uint32_t Tick{};
+        std::size_t Before{};
+        std::size_t MissingBefore{};
+        std::size_t After{};
+    };
+
+    // Enough to see the powerup before and after, and less than it takes to be back.
+    constexpr std::uint32_t k_Margin{ 60 };
+    std::array<Pickup, 3> pickups{ Pickup{ .TagName = Common::Tag::Type::Powerup::k_RedPowerup, .Tick = 1321 },
+        Pickup{ .TagName = Common::Tag::Type::Powerup::k_BluePowerup, .Tick = 4015 }, Pickup{ .TagName = Common::Tag::Type::Powerup::k_YellowPowerup, .Tick = 4253 } };
+
+    const Snapshot* current{ nullptr };
+    const FilmOutcome outcome{ RunFilmPass("powerups", false, [&](const Chain& chain, std::size_t) {
+        const auto objects{ chain.m_Tables.m_ObjectStore.Acquire() };
+        const auto players{ chain.m_Tables.m_PlayerStore.Acquire() };
+        const auto game{ chain.m_Tables.m_GameStore.Acquire() };
+        if (!objects || !players || !game || current == nullptr) return;
+
+        const std::uint32_t tick{ game->EngineTick };
+        if (std::ranges::none_of(pickups, [&](const Pickup& pickup) { return tick + k_Margin >= pickup.Tick && tick <= pickup.Tick + k_Margin; })) return;
+
+        const PoseFrame frame{ Blam::Runtime::Pose::System::BuildPoseFrame(*current, *objects, chain.m_Tables.m_BoneMatricesStore, *players, *game, k_MatchId, k_MapId, true) };
+        for (Pickup& pickup : pickups)
+        {
+            const bool isThere{ std::ranges::any_of(frame.Objects, [&](const PoseObject& object) {
+                const auto row{ objects->find(object.Handle) };
+                return object.Role == PoseRole::World && row != objects->end() && row->second.TagName == pickup.TagName;
+            }) };
+            if (tick + k_Margin >= pickup.Tick && tick + 2 < pickup.Tick) ++(isThere ? pickup.Before : pickup.MissingBefore);
+            if (tick > pickup.Tick + 2 && tick <= pickup.Tick + k_Margin && isThere) ++pickup.After;
+        }
+    }, [&](const Chain&, const Snapshot& snapshot, std::size_t) { current = &snapshot; return std::function<void()>{}; }) };
+    if (!outcome.Skip.empty()) GTEST_SKIP() << outcome.Skip;
+    ASSERT_TRUE(outcome.Error.empty()) << outcome.Error;
+
+    for (const Pickup& pickup : pickups)
+    {
+        EXPECT_GT(pickup.Before, 50u) << pickup.TagName;
+        EXPECT_EQ(pickup.MissingBefore, 0u) << pickup.TagName;
+        EXPECT_EQ(pickup.After, 0u) << pickup.TagName;
+    }
+}
+
+// The same as in cgb, of any recording: the folder "long" of the recordings, which is not one of the golden ones.
 TEST(DISABLED_PoseFilmTests, AFilmHasOnceEverythingThatCanMoveInALongRecording)
 {
     FilmPoseCheck check{};
