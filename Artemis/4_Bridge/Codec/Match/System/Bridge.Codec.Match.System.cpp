@@ -165,11 +165,23 @@ namespace
         return isChanged;
     }
 
+    // return: The world position of a biped, or 0, 0, 0 when the object it hangs from is gone: its own origin is local then.
+    auto PlaceOf(const Tick& tick, const AliveObject& biped) -> Vec3
+    {
+        const std::optional<Vec3>& nodeOrigin{ std::get<Biped>(biped.Specific).NodeOrigin };
+        if (nodeOrigin) return *nodeOrigin;
+
+        return biped.ParentHandle == k_NoHandle || tick.ObjectTable->contains(biped.ParentHandle) ? biped.WorldOrigin : Vec3{};
+    }
+
     auto MakePlayerRow(const Tick& tick, const MatchMemory& memory, const Player& player) -> MatchPlayerRow
     {
         MatchPlayerRow row{ .Slot = SlotOf(memory, player.Handle), .Team = static_cast<std::uint8_t>(player.Team),
             .Connection = static_cast<std::uint8_t>(player.Connection), .RespawnTicks = ToU16(player.RespawnTicks),
-            .Position = player.CameraPosition, .Biped = player.BipedHandle };
+            .Biped = player.BipedHandle };
+
+        const AliveObject* object{ FindBiped(tick, player.BipedHandle) };
+        if (object != nullptr) row.Position = PlaceOf(tick, *object);
         if (!player.Body) return row;
 
         row.Bits = MatchPlayerBit::k_HasBody;
@@ -185,7 +197,6 @@ namespace
         if (entity->Binding != Binding::Seated) return row;
 
         row.Vehicle = entity->BoundTo;
-        const AliveObject* object{ FindBiped(tick, player.BipedHandle) };
         if (object != nullptr && std::get<Biped>(object->Specific).SeatIndex >= 0)
         {
             row.Seat = static_cast<std::uint16_t>(std::get<Biped>(object->Specific).SeatIndex);

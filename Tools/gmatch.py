@@ -32,6 +32,7 @@ HAS_BODY, IS_ALIVE, IS_CROUCHING = 1, 2, 4
 
 SAMPLE = np.dtype([("Tick", "<u4"), ("PlayerCount", "u1"), ("FlagCount", "u1"), ("Phase", "u1"), ("Round", "u1"), ("Score", "<i2", 2),
                    ("RoundTicksRemaining", "<i4")])
+# Position is the world position of the biped (its feet, or its place in the seat), not the camera. It is 0, 0, 0 when there is no biped.
 # Connection is the raw state of the engine, in bits: 1 connected, 2 gone (its row stays until another player takes it), 8 not in play yet. Look at the bit:
 # who leaves before the first spawn is 10. Values with other bits (0, 17, 113) come for a moment and are kept.
 PLAYER = np.dtype([("Slot", "u1"), ("Team", "u1"), ("Bits", "u1"), ("Connection", "u1"), ("Shield", "<u2"), ("Health", "<u2"), ("RespawnTicks", "<u2"),

@@ -28,6 +28,8 @@ namespace
     using Blam::Layout::Snapshot::Type::RawObjectTable;
     using Blam::Layout::Snapshot::Type::Snapshot;
     using Blam::Runtime::Object::Type::BoneMatrix::BonesHeader;
+    using Blam::Runtime::Object::Type::BoneMatrix::IsBoneMatrixValid;
+    using Blam::Runtime::Object::Type::BoneMatrix::Transform;
     using Blam::Runtime::Object::Type::Biped::Biped;
     using Blam::Runtime::Object::Type::Crate::Crate;
     using Blam::Runtime::Object::Type::Equipment::Equipment;
@@ -237,6 +239,18 @@ namespace Blam::Runtime::Object::System
                 isChanged = true;
             }
 
+            // The parent moves without the datum of the biped changing, so this one is recomputed too.
+            if (Biped* biped{ std::get_if<Biped>(&object->Specific) })
+            {
+                const std::optional<Vec3> nodeOrigin{ this->ResolveNodeOrigin(snapshot.RawObjects, datum) };
+                if (nodeOrigin.has_value() != biped->NodeOrigin.has_value() ||
+                    (nodeOrigin && std::memcmp(&*nodeOrigin, &*biped->NodeOrigin, sizeof(Vec3)) != 0))
+                {
+                    biped->NodeOrigin = nodeOrigin;
+                    isChanged = true;
+                }
+            }
+
             if (isChanged) m_ObjectStore.MarkChanged(handle);
         }
     }
@@ -410,6 +424,24 @@ namespace Blam::Runtime::Object::System
         header.NodeCount = nodeCount;
 
         return header;
+    }
+
+    auto ObjectTableService::ResolveNodeOrigin(const RawObjectTable& raws, const RawObject& datum) -> std::optional<Vec3>
+    {
+        const std::uint32_t parentHandle{ datum.Read<std::uint32_t>(ObjeOffset::k_ParentHandle) };
+        const RawObject* parent{ parentHandle == k_NoHandle ? nullptr : raws.Find(parentHandle) };
+        if (parent == nullptr) return std::nullopt;
+
+        const std::optional<BonesHeader> header{ this->ResolveBonesHeader(*parent) };
+        const std::int8_t node{ datum.Read<std::int8_t>(ObjeOffset::k_ParentNodeIndex) };
+        if (!header || node < 0 || static_cast<std::uint32_t>(node) >= header->NodeCount) return std::nullopt;
+
+        BoneMatrix matrix{};
+        if (!parent->ReadRaw(header->Offset + (static_cast<std::size_t>(node) * sizeof(BoneMatrix)), &matrix, sizeof(BoneMatrix))) return std::nullopt;
+        if (!IsBoneMatrixValid(matrix)) return std::nullopt;
+
+        const Vec3 local{ datum.Read<Vec3>(ObjeOffset::k_Origin) };
+        return Transform(matrix, local.X, local.Y, local.Z);
     }
 
     auto ObjectTableService::ReadBoneMatrixTable(const RawObject& datum, AliveObject& object) -> void

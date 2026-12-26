@@ -443,6 +443,44 @@ TEST_F(RuntimeTests, WeaponInAVehicleSlotIsNotEquipped)
     EXPECT_EQ(biped->EquippedWeaponHandle, k_NoHandle);
 }
 
+TEST_F(RuntimeTests, ABipedInASeatIsPlacedThroughTheNodeOfItsParent)
+{
+    constexpr std::size_t k_BonesOffset{ k_DatumBytes - (2 * sizeof(BoneMatrix)) };
+    OwnedObject parent{ MakeObject(k_WeaponHandle, ObjectKind::Weapon, k_RifleTag) };
+    Put(parent.Bytes, ObjeOffset::k_Origin, Vec3{ 100.0f, 0.0f, 0.0f });
+    Put(parent.Bytes, ObjeOffset::k_Forward, Vec3{ 1.0f, 0.0f, 0.0f });
+    Put(parent.Bytes, ObjeOffset::k_Up, Vec3{ 0.0f, 0.0f, 1.0f });
+    Put(parent.Bytes, ObjeOffset::k_NodeMatricesSize, static_cast<std::uint16_t>(2 * sizeof(BoneMatrix)));
+    Put(parent.Bytes, ObjeOffset::k_NodeMatricesOffset, static_cast<std::uint16_t>(k_BonesOffset));
+    // The node 1 looks along +Y, one unit above the origin of the parent.
+    Put(parent.Bytes, k_BonesOffset + sizeof(BoneMatrix),
+        BoneMatrix{ .Scale = 1.0f, .Rotation = { 0.0f, 1.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f }, .Translation = { 100.0f, 0.0f, 1.0f } });
+
+    OwnedObject rider{ MakeBiped() };
+    Put(rider.Bytes, ObjeOffset::k_ParentHandle, k_WeaponHandle);
+    Put(rider.Bytes, ObjeOffset::k_ParentNodeIndex, std::int8_t{ 1 });
+    Put(rider.Bytes, ObjeOffset::k_Origin, Vec3{ 1.0f, 2.0f, 3.0f });
+
+    const auto seated{ this->UpdateObjects(WithObjects({ parent, rider })) };
+    ASSERT_NE(seated, nullptr);
+    const auto origin{ std::get<Biped>(seated->at(k_BipedHandle).Specific).NodeOrigin };
+    ASSERT_TRUE(origin);
+    EXPECT_FLOAT_EQ(origin->X, 98.0f);
+    EXPECT_FLOAT_EQ(origin->Y, 1.0f);
+    EXPECT_FLOAT_EQ(origin->Z, 4.0f);
+    // The parent moves and the datum of the biped stays.
+    Put(parent.Bytes, k_BonesOffset + sizeof(BoneMatrix),
+        BoneMatrix{ .Scale = 1.0f, .Rotation = { 0.0f, 1.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f }, .Translation = { 200.0f, 0.0f, 1.0f } });
+    const auto moved{ this->UpdateObjects(WithObjects({ parent, rider })) };
+    ASSERT_TRUE(std::get<Biped>(moved->at(k_BipedHandle).Specific).NodeOrigin);
+    EXPECT_FLOAT_EQ(std::get<Biped>(moved->at(k_BipedHandle).Specific).NodeOrigin->X, 198.0f);
+
+    // A node the parent does not have, and no parent.
+    Put(rider.Bytes, ObjeOffset::k_ParentNodeIndex, std::int8_t{ 2 });
+    EXPECT_FALSE(std::get<Biped>(this->UpdateObjects(WithObjects({ parent, rider }))->at(k_BipedHandle).Specific).NodeOrigin);
+    EXPECT_FALSE(std::get<Biped>(this->UpdateObjects(WithObjects({ MakeBiped() }))->at(k_BipedHandle).Specific).NodeOrigin);
+}
+
 TEST_F(RuntimeTests, ParentedObjectIsPlacedThroughItsParent)
 {
     OwnedObject weapon{ MakeObject(k_WeaponHandle, ObjectKind::Weapon, k_RifleTag) };

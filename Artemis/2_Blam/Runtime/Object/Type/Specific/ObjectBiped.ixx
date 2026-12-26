@@ -125,6 +125,10 @@ export namespace Blam::Runtime::Object::Type::Biped
 
         // Seat of the vehicle it is in, the index in the seat block of its tag, or -1 when it is not seated (unit 0x336).
         std::int16_t SeatIndex{ -1 };
+        // World position of a biped that hangs from another object: its local origin through the matrix of the node it hangs from, as the engine places it.
+        // None without a parent, or when the parent has no matrix for that node.
+        // note: The WorldOrigin of the object goes through the frame of the parent and not of the node, so in a seat it is off by where the node is.
+        std::optional<Vec3> NodeOrigin{};
 
         // Attackers since the shield last started recharging, at most four, in order of their first hit.
         // note: Empty once the shield starts recharging. Kept after death, so the killer is the one with the latest Tick.

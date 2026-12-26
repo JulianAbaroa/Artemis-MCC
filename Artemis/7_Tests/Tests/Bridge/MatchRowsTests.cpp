@@ -52,6 +52,7 @@ namespace
     using Blam::Layout::MatchFile::Type::MatchReading;
     using Blam::Layout::MatchFile::Type::MatchSample;
     using Blam::Layout::MatchFile::Type::MatchWriterState;
+    using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Layout::Snapshot::Type::RawObject;
     using Blam::Layout::Snapshot::Type::RegionId;
     using Blam::Layout::Snapshot::Type::Snapshot;
@@ -153,10 +154,10 @@ namespace
             Entity{ .Handle = k_Flag, .WorldOrigin = { 7.0f, 8.0f, 9.0f } } };
         std::ranges::sort(scene.Things.Rows, {}, &Entity::Handle);
 
-        AliveObject one{ .MaxHealth = 45.0f, .MaxShield = 70.0f };
+        AliveObject one{ .ParentHandle = k_NoHandle, .WorldOrigin = { 4.0f, 5.0f, 6.0f }, .MaxHealth = 45.0f, .MaxShield = 70.0f };
         one.Specific = Biped{};
-        AliveObject two{ .MaxHealth = 45.0f, .MaxShield = 70.0f };
-        two.Specific = Biped{ .SeatIndex = 2 };
+        AliveObject two{ .ParentHandle = k_Car, .WorldOrigin = { 10.0f, 11.0f, 12.0f }, .MaxHealth = 45.0f, .MaxShield = 70.0f };
+        two.Specific = Biped{ .SeatIndex = 2, .NodeOrigin = Vec3{ 10.0f, 11.0f, 13.0f } };
         scene.Objects.emplace(k_BipedOne, one);
         scene.Objects.emplace(k_BipedTwo, two);
 
@@ -185,6 +186,8 @@ namespace
         std::size_t FlagsAway{};
         // Rows with each connection state.
         std::map<int, std::size_t> Connections{};
+        // Distances from the position of the living players, in world units, by what they are measured to.
+        std::map<std::string, std::vector<float>> Distances{};
         // Largest distance between a flag at home and its stand.
         float StandDistance{};
         double Milliseconds{};
@@ -202,6 +205,55 @@ namespace
     {
         if (!value) return steps == k_NoValue;
         return std::abs((static_cast<float>(steps) / 1000.0f) - (std::max)(*value, 0.0f)) <= 0.00051f;
+    }
+
+    auto DistanceOf(const Vec3& left, const Vec3& right) -> float
+    {
+        return std::hypot(left.X - right.X, left.Y - right.Y, left.Z - right.Z);
+    }
+
+    // return: The matrix of a node of an object, read from its raw datum.
+    auto RawNode(const RawObject& object, int node) -> BoneMatrix
+    {
+        return object.Read<BoneMatrix>(object.Read<std::uint16_t>(ObjeOffset::k_NodeMatricesOffset) + (static_cast<std::size_t>(node) * sizeof(BoneMatrix)));
+    }
+
+    // Compares the position of a player with the raw datum of its biped, and measures it against the camera and against the root of
+    // its skeleton, which the engine places in the world.
+    auto ComparePosition(const Tick& tick, const Player& player, const Snapshot& snapshot, const MatchPlayerRow& row, std::uint32_t at, FilmMatch& film) -> void
+    {
+        const RawObject* biped{ player.BipedHandle == k_NoHandle ? nullptr : snapshot.RawObjects.Find(player.BipedHandle) };
+        if (biped == nullptr)
+        {
+            film.Check(row.Position.X == 0.0f && row.Position.Y == 0.0f && row.Position.Z == 0.0f, at, "position without a biped");
+            return;
+        }
+
+        const Vec3 local{ biped->Read<Vec3>(ObjeOffset::k_Origin) };
+        const std::uint32_t parentHandle{ biped->Read<std::uint32_t>(ObjeOffset::k_ParentHandle) };
+        const RawObject* parent{ parentHandle == k_NoHandle ? nullptr : snapshot.RawObjects.Find(parentHandle) };
+        // Without its parent a local origin is no place.
+        Vec3 wanted{ parentHandle == k_NoHandle ? local : Vec3{} };
+        if (parent != nullptr)
+        {
+            const BoneMatrix node{ RawNode(*parent, biped->Read<std::int8_t>(ObjeOffset::k_ParentNodeIndex)) };
+            const auto axis{ [&](std::size_t index) {
+                return (node.Rotation[index] * local.X) + (node.Rotation[index + 3] * local.Y) + (node.Rotation[index + 6] * local.Z) + node.Translation[index]; } };
+            wanted = { axis(0), axis(1), axis(2) };
+        }
+        film.Check(DistanceOf(row.Position, wanted) < 0.001f, at, "position");
+        if (!player.Body) return;
+
+        const std::string where{ parent == nullptr ? (player.Body->IsCrouching ? "crouching" : "standing")
+            : std::format("seat {} node {}", biped->Read<std::int16_t>(UnitOffset::k_ParentSeatIndex), biped->Read<std::int8_t>(ObjeOffset::k_ParentNodeIndex)) };
+        const BoneMatrix node{ RawNode(*biped, 0) };
+        const Vec3 root{ node.Translation[0], node.Translation[1], node.Translation[2] };
+        film.Distances[where + ", camera"].push_back(DistanceOf(row.Position, player.CameraPosition));
+        film.Distances[where + ", root"].push_back(DistanceOf(row.Position, root));
+        if (parent == nullptr) return;
+
+        // What it would be without the node of the seat.
+        film.Distances[where + ", world origin"].push_back(DistanceOf(row.Position, tick.ObjectTable->at(player.BipedHandle).WorldOrigin));
     }
 
     // Compares a sample with the Tick it came from.
@@ -227,7 +279,7 @@ namespace
             film.Check(row.Slot == slotOf(player.Handle) && row.Slot != k_NoSlot && row.Team == static_cast<std::uint8_t>(player.Team) &&
                 row.Connection == static_cast<std::uint8_t>(player.Connection) && row.Biped == player.BipedHandle && row.RespawnTicks == player.RespawnTicks, at, "player");
             ++film.Connections[row.Connection];
-            film.Check(row.Position.X == player.CameraPosition.X && row.Position.Y == player.CameraPosition.Y && row.Position.Z == player.CameraPosition.Z, at, "position");
+            ComparePosition(tick, player, snapshot, row, at, film);
             film.Check(row.Bits == (hasBody ? 3 + (player.Body->IsCrouching ? 4 : 0) : 0), at, "bits");
             film.Check(IsNear(row.Shield, hasBody ? player.Body->Shield : std::nullopt), at, "shield");
             film.Check(IsNear(row.Health, hasBody && entity != nullptr ? entity->Vitality : std::nullopt), at, "health");
@@ -482,6 +534,15 @@ TEST_F(MatchReplayTests, AFilmIsRecordedAsItsTicksSay)
 
         for (const auto& [state, rows] : film.Connections) std::cout << std::format("[  GMATCH  ] {}: connection {} in {} rows\n", name, state, rows);
 
+        for (auto [where, distances] : film.Distances)
+        {
+            std::ranges::sort(distances);
+            std::cout << std::format("[  GMATCH  ] {}: {} at {:.3f} (median), {:.3f} (95%), {:.3f} (largest) in {} rows\n", name, where, distances[distances.size() / 2],
+                distances[distances.size() * 95 / 100], distances.back(), distances.size()) << std::flush;
+            // The root leaves the seat only while the player gets in or out, and the feet only around a teleporter.
+            if (where.ends_with(", root")) EXPECT_LT(distances[distances.size() / 2], 0.01f) << where;
+        }
+
         for (const std::string& difference : film.Differences) ADD_FAILURE() << difference;
         EXPECT_EQ(film.DifferenceCount, 0u);
         EXPECT_GT(film.Samples.size(), 100u);
@@ -538,12 +599,30 @@ TEST(MatchRowsTests, ASampleSaysWhatTheTickSays)
     EXPECT_EQ(one.Health, 250);
     EXPECT_EQ(one.Seat, k_NoValue);
     EXPECT_EQ(one.Vehicle, k_NoHandle);
+    // Its biped, not its camera.
+    EXPECT_EQ(one.Position.X, 4.0f);
+    EXPECT_EQ(one.Position.Z, 6.0f);
     EXPECT_EQ(one.Aim, (std::array<std::int16_t, 3>{ 32767, 0, -32767 }));
 
     const MatchPlayerRow& two{ rows.Sample->Players[1] };
     EXPECT_EQ(two.Shield, 3000);
     EXPECT_EQ(two.Vehicle, k_Car);
     EXPECT_EQ(two.Seat, 2);
+    EXPECT_EQ(two.Position.Z, 13.0f);
+
+    // The vehicle of the second one is not there: its origin is local, so it is no place.
+    scene.BipedOf(k_BipedTwo).NodeOrigin.reset();
+    MatchMemory alone{};
+    const MatchRows lost{ RowCodec::Advance(scene.At(0), 0, alone) };
+    ASSERT_TRUE(lost.Sample);
+    EXPECT_EQ(lost.Sample->Players[1].Position.X, 0.0f);
+
+    // The object of the biped is gone: no position, and not the one of the camera.
+    scene.Objects.erase(k_BipedOne);
+    MatchMemory other{};
+    const MatchRows gone{ RowCodec::Advance(scene.At(0), 0, other) };
+    ASSERT_TRUE(gone.Sample);
+    EXPECT_EQ(gone.Sample->Players[0].Position.X, 0.0f);
 
     ASSERT_EQ(rows.Sample->Flags.size(), 1u);
     EXPECT_EQ(rows.Sample->Flags[0].CarrierSlot, k_NoSlot);

@@ -103,7 +103,8 @@ export namespace Blam::Layout::MatchFile::Type
         std::uint16_t RespawnTicks{};
         // Index of the seat in the tag of the vehicle, k_NoValue on foot.
         std::uint16_t Seat{ k_NoValue };
-        // The camera of the player.
+        // World position of the biped, alive or a corpse: its feet on foot, and its place in the seat when it hangs from a vehicle.
+        // note: 0, 0, 0 is no place: there is no biped (Biped is k_NoHandle, or its object is gone), or what it hangs from is gone.
         Vec3 Position{};
         // In steps of 1 / k_MatchAimScale.
         std::array<std::int16_t, 3> Aim{};
