@@ -154,9 +154,9 @@ namespace
             Entity{ .Handle = k_Flag, .WorldOrigin = { 7.0f, 8.0f, 9.0f } } };
         std::ranges::sort(scene.Things.Rows, {}, &Entity::Handle);
 
-        AliveObject one{ .WorldOrigin = { 4.0f, 5.0f, 6.0f }, .MaxHealth = 45.0f, .MaxShield = 70.0f };
+        AliveObject one{ .ParentHandle = k_NoHandle, .WorldOrigin = { 4.0f, 5.0f, 6.0f }, .MaxHealth = 45.0f, .MaxShield = 70.0f };
         one.Specific = Biped{};
-        AliveObject two{ .WorldOrigin = { 10.0f, 11.0f, 12.0f }, .MaxHealth = 45.0f, .MaxShield = 70.0f };
+        AliveObject two{ .ParentHandle = k_Car, .WorldOrigin = { 10.0f, 11.0f, 12.0f }, .MaxHealth = 45.0f, .MaxShield = 70.0f };
         two.Specific = Biped{ .SeatIndex = 2, .NodeOrigin = Vec3{ 10.0f, 11.0f, 13.0f } };
         scene.Objects.emplace(k_BipedOne, one);
         scene.Objects.emplace(k_BipedTwo, two);
@@ -232,7 +232,8 @@ namespace
         const Vec3 local{ biped->Read<Vec3>(ObjeOffset::k_Origin) };
         const std::uint32_t parentHandle{ biped->Read<std::uint32_t>(ObjeOffset::k_ParentHandle) };
         const RawObject* parent{ parentHandle == k_NoHandle ? nullptr : snapshot.RawObjects.Find(parentHandle) };
-        Vec3 wanted{ local };
+        // Without its parent a local origin is no place.
+        Vec3 wanted{ parentHandle == k_NoHandle ? local : Vec3{} };
         if (parent != nullptr)
         {
             const BoneMatrix node{ RawNode(*parent, biped->Read<std::int8_t>(ObjeOffset::k_ParentNodeIndex)) };
@@ -608,6 +609,13 @@ TEST(MatchRowsTests, ASampleSaysWhatTheTickSays)
     EXPECT_EQ(two.Vehicle, k_Car);
     EXPECT_EQ(two.Seat, 2);
     EXPECT_EQ(two.Position.Z, 13.0f);
+
+    // The vehicle of the second one is not there: its origin is local, so it is no place.
+    scene.BipedOf(k_BipedTwo).NodeOrigin.reset();
+    MatchMemory alone{};
+    const MatchRows lost{ RowCodec::Advance(scene.At(0), 0, alone) };
+    ASSERT_TRUE(lost.Sample);
+    EXPECT_EQ(lost.Sample->Players[1].Position.X, 0.0f);
 
     // The object of the biped is gone: no position, and not the one of the camera.
     scene.Objects.erase(k_BipedOne);
