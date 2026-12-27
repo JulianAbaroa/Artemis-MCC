@@ -105,6 +105,9 @@ export namespace DevTools::Workbench::Theater::System
         // The seconds asked for the video, and when it starts while it waits for the panel to be closed.
         float m_VideoSeconds{ k_DefaultVideoSeconds };
         std::optional<std::chrono::steady_clock::time_point> m_VideoStart{};
+        // When the film of the video began to go, and how long it took to its end. In a game slower than the video it takes longer than the length asked.
+        std::optional<std::chrono::steady_clock::time_point> m_VideoWent{};
+        std::optional<std::chrono::steady_clock::duration> m_VideoTook{};
         // Frame by frame before the video (TheaterControls::VideoRate).
         std::uint32_t m_VideoRateBefore{ 0 };
 

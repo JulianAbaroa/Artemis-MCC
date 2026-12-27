@@ -5,9 +5,9 @@ The file to share of a video recorded from the theater (the button 'Play the vid
     python Tools/video.py recording.mkv
                                           Writes build/videos/recording.mp4, of 20 MB at most with 1 of them left for a music that is put later. The sound of the
                                           recording is not kept.
-        --seconds N                       How long the video is: the length the panel said next to 'Stop the video', which is longer than the one asked when the
-                                          film cannot go faster. What is recorded after it is left out, and if it is short the last image stays. Without it,
-                                          the whole recording.
+        --seconds N                       How long the video is: the seconds of recording the panel says when the video is over, which are more than the ones asked
+                                          when the film cannot go faster or the game went under 60 images per second. What is recorded after them is left out,
+                                          and if it is short the last image stays. Without it, the whole recording.
         --start N                         Seconds of the recording before the video starts (default 0).
         --megabytes N                     The limit of the file, with the music (default 20). A megabyte is 1 000 000 bytes.
         --music-megabytes N               What is left for the music (default 1).

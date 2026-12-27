@@ -248,6 +248,10 @@ export namespace DevTools::Viewer::Theater::System
         // return: The ghosts, or none when they did not come within k_FrameWait or nothing is due any more. Render thread.
         auto AwaitStep() -> std::optional<GhostFrame>;
 
+        // return: Whether the next image of the video goes out in a frame of the game at that time: in the one nearest to its moment (half a frame of slack).
+        // note: Under m_FrameMutex.
+        auto IsImageDue(std::chrono::steady_clock::time_point at) const -> bool;
+
         // return: How many frames of ghosts wait to be shown.
         auto CountReady() const -> std::size_t;
 

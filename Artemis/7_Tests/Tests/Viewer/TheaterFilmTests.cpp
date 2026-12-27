@@ -503,6 +503,34 @@ TEST(TheaterFilmTests, FrameByFrameAGameFasterThanTheVideoShowsAnImageMoreThanOn
     EXPECT_NEAR(stage.Seconds() - first, seconds, 0.06);
 }
 
+TEST(TheaterFilmTests, FrameByFrameAGameAtTwiceTheRateShowsEachImageTwice)
+{
+    const Film film{};
+    FilmStage stage{ film.Folder.Path };
+    stage.m_Store.ChangeControls([](TheaterControls& each) {
+        each.VideoRate = k_VideoRate;
+        each.IsLoop = false;
+    });
+    stage.m_Store.RequestLoad(TheaterLoadRequest{ .IndexPath = film.Match.string() });
+    ASSERT_TRUE(stage.Until([&]() { return stage.Seconds() > 0.1; }));
+
+    // note: The frames of the game are waited for awake, because a sleep of Windows is longer than one of them.
+    std::map<double, std::size_t> frames{};
+    const std::chrono::duration<double> period{ 0.5 / static_cast<double>(k_VideoRate) };
+    const auto start{ std::chrono::steady_clock::now() };
+    for (int frame{ 1 }; frame <= 120; ++frame)
+    {
+        while (std::chrono::steady_clock::now() - start < period * frame) std::this_thread::yield();
+        stage.Frame(std::chrono::microseconds{ 0 });
+        ++frames[stage.Seconds()];
+    }
+
+    // The image at each end is cut, and a machine at work may be late now and then.
+    const auto twice{ std::ranges::count_if(frames, [](const auto& image) { return image.second == 2; }) };
+    EXPECT_NEAR(static_cast<double>(frames.size()), 60.0, 4.0);
+    EXPECT_GE(twice, static_cast<std::ptrdiff_t>(frames.size() * 8 / 10));
+}
+
 TEST(TheaterFilmTests, AVideoGoesAtTheSpeedsOfItsPlanAndStaysAtItsEnd)
 {
     const Film film{};

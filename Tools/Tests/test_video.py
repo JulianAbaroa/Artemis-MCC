@@ -42,9 +42,10 @@ def test_a_noisy_recording_fits_and_the_last_image_stays(tmp_path):
 
 
 @needs_ffmpeg
-def test_a_video_that_does_not_fit_is_not_left_there(tmp_path):
+def test_a_video_that_does_not_fit_is_not_left_there(tmp_path, monkeypatch):
     source, output = tmp_path / "a.mkv", tmp_path / "a.mp4"
     record(source, "testsrc2=s=640x360:r=60,noise=alls=60:allf=t", 1, 60)
+    monkeypatch.setattr(video.os.path, "getsize", lambda path: 1_100_000)
     with pytest.raises(video.VideoError):
-        video.make(str(source), str(output), 0, 0, 0.015, 0.01, 360, 60)
+        video.make(str(source), str(output), 0, 0, 1.5, 0.5, 360, 60)
     assert not output.exists()

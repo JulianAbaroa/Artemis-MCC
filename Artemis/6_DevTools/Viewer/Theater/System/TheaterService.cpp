@@ -116,8 +116,9 @@ namespace DevTools::Viewer::Theater::System
                 isClearDue = std::exchange(m_IsClearDue, false);
                 m_ImageSeconds = m_ShownSeconds;
                 if (isClearDue) m_ShownSeconds.reset();
-                // Frame by frame a game faster than the video shows each of its images more than once. Half a period of slack takes the jitter of one at the same rate.
-                if (now >= m_NextImage - m_ImagePeriod / 2)
+                m_Frame.Seconds = seconds;
+                // Frame by frame a game faster than the video shows each of its images more than once.
+                if (this->IsImageDue(now))
                 {
                     next = this->TakeReady(now);
                     isAwaited = !next && m_IsStepDue && isGameTicking;
@@ -127,7 +128,6 @@ namespace DevTools::Viewer::Theater::System
                 ++m_Tally.Frames;
 
                 m_Frame.Now = now;
-                m_Frame.Seconds = seconds;
                 m_Frame.IsGameTicking = isGameTicking;
                 ++m_Frame.Frames;
                 m_Frame.IsWaiting = true;
@@ -163,7 +163,10 @@ namespace DevTools::Viewer::Theater::System
         TheaterShownClock clock{ m_PlayerClock };
         if (clock.Load == 0 || !m_IsGhostClock) return clock;
 
-        if (!m_Ready.empty()) clock.Seconds = m_Ready.front().Seconds;
+        // note: An image that is not due at the next frame waits, and the one on screen stays.
+        const auto nextFrame{ m_Frame.Now + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>{ m_Frame.Seconds }) };
+        const bool isNextShown{ !m_Ready.empty() && (!m_ShownSeconds || this->IsImageDue(nextFrame)) };
+        if (isNextShown) clock.Seconds = m_Ready.front().Seconds;
         else if (m_ShownSeconds && !m_IsClearDue) clock.Seconds = *m_ShownSeconds;
         return clock;
     }
@@ -315,7 +318,8 @@ namespace DevTools::Viewer::Theater::System
         m_Clock.Speed = std::clamp(static_cast<double>(controls.Speed), static_cast<double>(k_MinSpeed), static_cast<double>(isFilm ? k_MaxFilmSpeed : k_MaxSpeed));
 
         // Frame by frame every step is one image of the video, whatever the game and the player take.
-        const bool isFrameByFrame{ isFilm && controls.VideoRate != 0 };
+        // note: With the ghosts hidden no image is made, so nothing would keep the pace.
+        const bool isFrameByFrame{ isFilm && controls.VideoRate != 0 && controls.IsShowGhosts };
         if (isFrameByFrame) realSeconds = 1.0 / static_cast<double>(controls.VideoRate);
         const auto advance = [&](const TheaterClock& clock, double stepSeconds) -> TheaterClock
         {
@@ -666,12 +670,15 @@ namespace DevTools::Viewer::Theater::System
     {
         if (m_Measurement && !m_Measurement->Speeds.empty())
         {
-            const auto restore = [this](TheaterControls& each) -> void
+            // note: With no runs loaded the next Play already said whether its ghosts are drawn.
+            const auto restore = [this, isLoaded = m_Library != nullptr](TheaterControls& each) -> void
             {
                 each.Speed = m_ControlsBeforeMeasurement.Speed;
                 each.VideoRate = m_ControlsBeforeMeasurement.VideoRate;
-                each.IsPaused = m_ControlsBeforeMeasurement.IsPaused;
                 each.IsLoop = m_ControlsBeforeMeasurement.IsLoop;
+                if (!isLoaded) return;
+
+                each.IsPaused = m_ControlsBeforeMeasurement.IsPaused;
                 each.IsShowGhosts = m_ControlsBeforeMeasurement.IsShowGhosts;
             };
             restore(controls);
@@ -883,6 +890,13 @@ namespace DevTools::Viewer::Theater::System
         // A late image does not make the next ones come sooner to catch up.
         m_NextImage = (now - m_NextImage > m_ImagePeriod ? now : m_NextImage) + m_ImagePeriod;
         return next;
+    }
+
+    auto TheaterService::IsImageDue(std::chrono::steady_clock::time_point at) const -> bool
+    {
+        const auto frame{ std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>{ m_Frame.Seconds }) };
+        const auto slack{ frame.count() > 0 ? (std::min)(m_ImagePeriod, frame) : m_ImagePeriod };
+        return at >= m_NextImage - slack / 2;
     }
 
     auto TheaterService::CountReady() const -> std::size_t

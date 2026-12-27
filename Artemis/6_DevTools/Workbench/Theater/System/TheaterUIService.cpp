@@ -108,6 +108,7 @@ namespace
     using DevTools::Viewer::Theater::Type::k_MinSpeed;
     using DevTools::Viewer::Theater::Type::k_MinVideoSeconds;
     using DevTools::Viewer::Theater::Type::k_PosesFolderName;
+    using DevTools::Viewer::Theater::Type::k_VideoClosingSeconds;
     using DevTools::Viewer::Theater::Type::k_VideoRate;
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
     using DevTools::Workbench::Theater::Type::k_MapWaitSeconds;
@@ -631,6 +632,8 @@ namespace DevTools::Workbench::Theater::System
                 });
                 m_TheaterStore.RequestSeek(0.0);
                 m_VideoStart = steady_clock::now() + k_VideoWait;
+                m_VideoWent.reset();
+                m_VideoTook.reset();
             }
             measuring.Tooltip("The whole match in a video of this length, frame by frame: fast where little happens and slow in its best plays. It starts after a few seconds, so "
                 "the panel can be closed and the recording started, and at the end its last image stays. Use it with the layer Match recap and the top-down shot.");
@@ -650,7 +653,7 @@ namespace DevTools::Workbench::Theater::System
         const TheaterPlayback playback{ m_TheaterStore.GetPlayback() };
         if (playback.IsWaitingForPlan) ImGui::TextDisabled("reading the match");
         else if (m_VideoStart) ImGui::TextDisabled("%.1f s long, starts in %.0f s", playback.VideoLength, std::ceil(duration<double>(*m_VideoStart - steady_clock::now()).count()));
-        else if (playback.Seconds >= playback.Length) ImGui::TextDisabled("over, %.1f s with its last image", playback.VideoLength);
+        else if (m_VideoTook) ImGui::TextDisabled("over, %.1f s of recording with its last image", duration<double>(*m_VideoTook).count() + k_VideoClosingSeconds);
         else ImGui::TextDisabled("%.1f of %.1f s", playback.VideoSeconds, playback.VideoLength);
 
         if (playback.VideoLength > static_cast<double>(controls.VideoSeconds) + k_VideoLengthSlack)
@@ -671,9 +674,17 @@ namespace DevTools::Workbench::Theater::System
 
     auto TheaterUIService::StepVideo() -> void
     {
-        if (!m_VideoStart || steady_clock::now() < *m_VideoStart) return;
+        const auto now{ steady_clock::now() };
+        if (m_VideoWent && !m_VideoTook)
+        {
+            const TheaterPlayback playback{ m_TheaterStore.GetPlayback() };
+            if (playback.Length > 0.0 && playback.Seconds >= playback.Length) m_VideoTook = now - *m_VideoWent;
+        }
+        if (!m_VideoStart || now < *m_VideoStart) return;
 
         m_VideoStart.reset();
+        m_VideoWent = now;
+        m_VideoTook.reset();
         m_TheaterStore.ChangeControls([](TheaterControls& each) {
             if (each.VideoSeconds > 0.0f) each.IsPaused = false;
         });
@@ -714,7 +725,8 @@ namespace DevTools::Workbench::Theater::System
                 m_TheaterStore.ChangeControls([isFrameByFrame](TheaterControls& each) { each.VideoRate = isFrameByFrame ? k_VideoRate : 0; });
             }
             StatusGuiService::ShowTooltip("To record a video at 60 images per second: each image of the game moves the film by one image of the video, however long it took, and waits for its "
-                "players. A faster game shows each image more than once. A slower one makes the film slower too, and the video longer.");
+                "players. A faster game shows each image more than once. A slower one makes the film slower too, and the video longer. Cap the game at 60 images per second to record: at "
+                "75, 90 or 144 the recorder misses some.");
         }
 
         if (isFilm) this->DrawVideo();
