@@ -1,7 +1,7 @@
 """
 test_game_lobby.py
 Tests of "game.py lobby" (RE.LOBBY): the request it writes for Artemis (lobby.txt) from a fake state.json, what it does with the state.json of an MCC
-that ended, how it follows a request, and that launch and deploy --launch go on to the lobby.
+that ended, how it follows a request, and that launch and deploy --launch go on to the lobby. Also "game.py film" (BOT4), which asks the same way.
 """
 import importlib.util
 import os
@@ -196,3 +196,65 @@ def test_only_a_launch_goes_on_to_the_lobby(monkeypatch, tmp_path, arguments, an
     assert game.Main() == expected and len(asked) == calls
     # The time of the launch counts in the limit, or the shell would cut the wait.
     assert asked in ([], [(170, False)] if arguments == ["lobby"] else [(110, True)])
+
+
+FILM = "C:\\Films\\uno \u00e1.mov"
+
+
+def CallFilm(monkeypatch, tmp_path, film, path=FILM, timeout=60, fields=None):
+    """film(second, id) gives the "film" of state.json, id being the request Artemis took so far. return: the exit code and the texts of film.txt."""
+    clock, taken = [0], []
+    monkeypatch.setattr(game, "GAME", str(tmp_path))
+
+    def Bench():
+        shown = film(clock[0], taken[0].split("\n")[0] if taken else None)
+        return dict({"_alive": True, "heartbeat": f"t{clock[0]}", "scenario": ""}, **({} if shown is None else {"film": shown}), **(fields or {}))
+
+    def Sleep(seconds):
+        clock[0] += 1
+        if (tmp_path / "film.txt").exists():
+            taken.append((tmp_path / "film.txt").read_bytes().decode("utf-8"))
+            (tmp_path / "film.txt").unlink()
+
+    monkeypatch.setattr(game, "Bench", Bench)
+    monkeypatch.setattr(game, "Watcher", lambda: {"heartbeat": f"w{clock[0]}", "mccRunning": True, "pid": 100})
+    monkeypatch.setattr(game.livechat, "Interrupt", lambda text: None)
+    code = game.Film(path, timeout, sleep=Sleep, now=lambda: float(clock[0]))
+    assert not (tmp_path / "film.txt").exists()
+    return code, taken
+
+
+def Shown(id, working, state, message="step"):
+    return {"id": id, "working": working, "state": state, "message": message}
+
+
+def test_film_asks_once_with_its_path_and_waits_until_it_plays(monkeypatch, tmp_path):
+    code, taken = CallFilm(monkeypatch, tmp_path, lambda second, id: Shown(id or "", bool(id) and second < 20, "Opening" if second < 20 else "Playing" if id else "Idle"))
+    assert code == 0 and len(taken) == 1
+    id, path, end = taken[0].split("\n")
+    assert id and " " not in id and path == FILM and end == ""
+
+
+def test_film_prints_the_reason_of_a_failure(monkeypatch, tmp_path, capsys):
+    code, taken = CallFilm(monkeypatch, tmp_path, lambda second, id: Shown(id, False, "Failed", "MCC does not list it.") if id else Shown("", False, "Idle"))
+    assert code == 1 and len(taken) == 1
+    assert "MCC does not list it." in capsys.readouterr().out
+
+
+def test_film_ignores_how_an_earlier_one_ended(monkeypatch, tmp_path):
+    code, taken = CallFilm(monkeypatch, tmp_path, lambda second, id: Shown(id, False, "Playing") if id else Shown("before", False, "Failed"))
+    assert code == 0 and len(taken) == 1
+
+
+@pytest.mark.parametrize("film, fields, text", [
+    (None, {}, "does not know"), (Shown("other", True, "Opening"), {}, "another film"), (Shown("", False, "Idle"), {"scenario": "s1"}, "s1 is running")])
+def test_film_fails_without_asking_when_it_cannot_be_served(monkeypatch, tmp_path, capsys, film, fields, text):
+    code, taken = CallFilm(monkeypatch, tmp_path, lambda second, id: film, fields=fields)
+    assert code == 1 and taken == []
+    assert text in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("path", [None, "", "C:\\Films\\uno.film", "C:\\Films\\uno.mov\nC:\\Films\\dos.mov"])
+def test_film_refuses_what_is_not_the_path_of_a_film(monkeypatch, tmp_path, path):
+    code, taken = CallFilm(monkeypatch, tmp_path, lambda second, id: Shown("", False, "Idle"), path=path)
+    assert code == 1 and taken == []

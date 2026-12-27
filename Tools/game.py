@@ -11,6 +11,8 @@ keep waiting.
                                                  deploy --launch and launch go on to the lobby (next command); --no-lobby leaves MCC at its first screen.
     python Tools/game.py lobby                   Take MCC from its first screen to the Reach custom games lobby, without hands (RE.LOBBY), and wait for it.
                                                  Artemis only does it for this request (build/game/lobby.txt): MCC opened by hand is never navigated.
+    python Tools/game.py film PATH.mov           Open a film of the theater of Reach by its path, from any folder, and wait until it plays (BOT4). MCC must be in its menus.
+                                                 Artemis copies it to the films of MCC, and first keeps in its folder FilmBackup every film of yours MCC could delete. Writes build/game/film.txt.
     python Tools/game.py info                    config.ini of Artemis, artemis_bench.txt next to the DLL and the recorded match configs on disk.
     python Tools/game.py wait loaded|lobby|exit  Wait until Artemis is loaded, the Reach custom games lobby is open, or MCC is gone.
     python Tools/game.py run FILE [--no-wait]    Queue a scenario (JSON, Diseno/11 sec. 9) and wait for its report.

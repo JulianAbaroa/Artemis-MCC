@@ -314,6 +314,8 @@
     <ClCompile Include="Engine\LobbyOpenTests.cpp" />
     <ClCompile Include="Engine\LobbyProbeTests.cpp" />
     <ClCompile Include="Engine\FilmProbeTests.cpp" />
+    <ClCompile Include="Engine\FilmOpenTests.cpp" />
+    <ClCompile Include="Engine\FilmFolderTests.cpp" />
     <ClCompile Include="Engine\MatchConfigTests.cpp" />
     <ClCompile Include="Engine\MatchSetupTests.cpp" />
     <ClCompile Include="Engine\PresetTests.cpp" />
