@@ -695,6 +695,30 @@ TEST(TheaterLibraryTests, TheObjectsOfAFilmKeepTheirAppearanceAndTheOnesOfATrain
     }
 }
 
+TEST(TheaterLibraryTests, WhatIsStuckToAPlayerOfAFilmIsLooseAndItsWeaponsAreNot)
+{
+    const std::array<std::array<std::int32_t, 3>, 1> positions{};
+    const std::array<QuantizedRotation, 1> rotations{};
+    const PoseBlockObject biped{ .Role = PoseRole::Biped, .DefinitionIndex = 1, .Positions = positions, .Rotations = rotations };
+    const PoseBlockObject rifle{ .Role = PoseRole::Child, .Part = PosePart::EquippedWeapon, .DefinitionIndex = 2, .Positions = positions, .Rotations = rotations };
+    const PoseBlockObject grenade{ .Role = PoseRole::Child, .Part = PosePart::OtherChild, .DefinitionIndex = 3, .Positions = positions, .Rotations = rotations };
+    const std::array<const PoseBlockObject*, 3> objects{ &biped, &rifle, &grenade };
+    const RunSample sample{ .Objects = objects };
+
+    TheaterPool pool{ 2 };
+    GhostFrame frame{};
+    for (const RunScope scope : { RunScope::FilmPlayer, RunScope::Agent })
+    {
+        const std::array<RunInstant, 1> instants{ RunInstant{ .Phase = RunPhase::Playing, .Sample = &sample, .Scope = scope } };
+        FillGhosts(instants, 1, 1.0f, pool, frame);
+        ASSERT_EQ(frame.Ghosts.size(), 1u);
+        ASSERT_EQ(frame.Ghosts[0].Objects.size(), 3u);
+        EXPECT_FALSE(frame.Ghosts[0].Objects[0].IsLoose);
+        EXPECT_FALSE(frame.Ghosts[0].Objects[1].IsLoose);
+        EXPECT_EQ(frame.Ghosts[0].Objects[2].IsLoose, scope == RunScope::FilmPlayer);
+    }
+}
+
 TEST(TheaterLibraryTests, AMeasurementAsksTheCopiesThatReachItsGhosts)
 {
     EXPECT_EQ(CopiesForGhosts(512, 32), 16u);

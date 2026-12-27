@@ -228,8 +228,10 @@ TEST(DrawCloneTests, TheVertexTypeFlagsAndCompressionInfoOfTheModelAreRead)
 TEST(DrawCloneTests, TheModelIsReadFromMemoryWithItsListsAndInverses)
 {
     FakeMode plain{ 0x0000, 3, { -1, 2 }, {}, 0.25f };
+    plain.PutValue<std::int32_t>(0x0C, 5);
     const ModeLayout mode{ ReadModeLayout(plain.Sources(), plain.Tag) };
     ASSERT_EQ(mode.Status, ModeStatus::Ok);
+    EXPECT_EQ(mode.RegionCount, 5u);
     EXPECT_EQ(mode.NodeCount, 3u);
     EXPECT_EQ(mode.MeshCount, 2u);
     EXPECT_FALSE(mode.HasNodeMaps);

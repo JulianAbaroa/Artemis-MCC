@@ -17,6 +17,7 @@ namespace
     using Engine::Render::DrawCapture::System::CleanLookName;
     using Engine::Render::DrawCapture::System::ClearLookOwners;
     using Engine::Render::DrawCapture::System::DecodeLook;
+    using Engine::Render::DrawCapture::System::DefinitionOfDatum;
     using Engine::Render::DrawCapture::System::EncodeLook;
     using Engine::Render::DrawCapture::System::EntryInjectionService;
     using Engine::Render::DrawCapture::System::IsActorModel;
@@ -50,6 +51,7 @@ namespace
     namespace UnitOffset = Blam::Layout::Object::Type::Unit::Offset;
 
     constexpr std::uint32_t k_Nodes{ 3 };
+    constexpr std::size_t k_HeaderBytes{ Engine::Render::DrawCapture::Type::k_ObjectHeaderBytes };
     constexpr std::uint16_t k_RegionsAt{ 0xA00 };
 
     // A datum of a biped with its blocks of nodes, regions and change colors, each region byte the seed.
@@ -138,6 +140,108 @@ TEST(GhostLookTests, AnAppearanceIsWrittenOverTheBlocksOfItsSizeAndNothingElse)
     EXPECT_EQ(datum, before);
     std::vector<std::uint8_t> empty{};
     EXPECT_FALSE(WriteAppearance(whole, empty));
+}
+
+TEST(GhostLookTests, APlainDatumHasTheNodesAndTheAppearanceOfItsModelAndNoOtherBlock)
+{
+    using Engine::Render::DrawCapture::System::IsDatumOfModel;
+    using Engine::Render::DrawCapture::System::MakePlainDatum;
+    using Engine::Render::DrawCapture::System::NodeOffsetOf;
+    using Engine::Render::DrawCapture::Type::ObjectHeader;
+    using Engine::Render::DrawCapture::Type::ObjectSphere;
+
+    TheaterModel model{ MakeModel() };
+    model.Mode.Tag = model.ModeTag;
+    model.Mode.RegionCount = 2;
+    // The donor is a weapon that was hidden, by both of its bits, with the special block of regions.
+    std::vector<std::uint8_t> donor(0x400, 0x11);
+    const std::uint32_t donorFlags{ 0x00004C81 };
+    std::memcpy(donor.data() + 0x04, &donorFlags, sizeof(donorFlags));
+    ObjectHeader header{};
+    header.Bytes[2] = 0xA1;
+    header.Bytes[4] = 2;
+
+    const PoseAppearance appearance{ .Colors = std::vector<std::uint8_t>(24, 0x22), .Regions = std::vector<std::uint8_t>(12, 0x33) };
+    const ObjectSphere sphere{ .Center = { 0.5f, 0.0f, 1.0f }, .Radius = 0.75f };
+    const std::optional<SavedDatum> made{ MakePlainDatum(donor, header, 0xE4560789, model.Mode, sphere, appearance) };
+    ASSERT_TRUE(made);
+    EXPECT_TRUE(IsDatumOfModel(*made, model));
+    EXPECT_EQ(DefinitionOfDatum(made->Datum), 0xE4560789u);
+    EXPECT_EQ(made->Header.Bytes[2], 0x81);
+    EXPECT_EQ(made->Header.Bytes[4], 10);
+    EXPECT_EQ(made->Datum[0x8E], 10);
+
+    const auto read{ [&made]<typename T>(std::size_t offset, T value) {
+        std::memcpy(&value, made->Datum.data() + offset, sizeof(value));
+        return value; } };
+    EXPECT_EQ(read(0x04, std::uint32_t{}), 0x180u);
+    EXPECT_EQ(read(0x20, std::array<float, 3>{}), (std::array<float, 3>{ 0.5f, 0.0f, 1.0f }));
+    EXPECT_EQ(read(0x2C, 0.0f), 0.75f);
+    EXPECT_EQ(read(0x104, std::uint32_t{}), 0xFFFFFFFFu);
+
+    // Of the eleven blocks only the nodes, the regions and the colors are there, whole and apart.
+    std::size_t end{ 0x1B0 };
+    for (std::size_t offset{ 0x170 }; offset <= 0x198; offset += 4)
+    {
+        const auto size{ read(offset, std::uint16_t{}) };
+        const auto at{ read(offset + 2, std::uint16_t{}) };
+        const std::size_t expected{ offset == 0x178 ? k_Nodes * sizeof(BoneMatrix) : offset == 0x17C ? 12u : offset == 0x188 ? 24u : 0u };
+        EXPECT_EQ(size, expected) << offset;
+        if (expected == 0)
+        {
+            EXPECT_EQ(at, 0xFFFF) << offset;
+            continue;
+        }
+        EXPECT_GE(at, end) << offset;
+        EXPECT_EQ(at % 8, 0) << offset;
+        end = static_cast<std::size_t>(at) + size;
+    }
+    EXPECT_EQ(end, made->Datum.size());
+    const std::optional<std::size_t> nodes{ NodeOffsetOf(made->Datum, k_Nodes) };
+    ASSERT_TRUE(nodes);
+    EXPECT_EQ(read(*nodes, 0.0f), 1.0f);
+    std::vector<std::uint8_t> again{ made->Datum };
+    EXPECT_TRUE(WriteAppearance(appearance, again));
+    EXPECT_EQ(again, made->Datum);
+
+    // Regions with the special block at their end say so in the flags.
+    PoseAppearance special{ appearance };
+    special.Regions.resize(12 + 32);
+    const std::optional<SavedDatum> tailed{ MakePlainDatum(donor, header, 0xE4560789, model.Mode, ObjectSphere{}, special) };
+    ASSERT_TRUE(tailed);
+    EXPECT_EQ(tailed->Datum[0x05], 0x05);
+    float radius{ 0.0f };
+    std::memcpy(&radius, tailed->Datum.data() + 0x2C, sizeof(radius));
+    EXPECT_GT(radius, 0.0f);
+
+    // Regions of another model, none, a model that did not read or a donor that is cut give nothing.
+    PoseAppearance other{ appearance };
+    other.Regions.resize(18);
+    EXPECT_FALSE(MakePlainDatum(donor, header, 1, model.Mode, sphere, other));
+    EXPECT_FALSE(MakePlainDatum(donor, header, 1, model.Mode, sphere, PoseAppearance{}));
+    EXPECT_FALSE(MakePlainDatum(std::span{ donor }.first(0x100), header, 1, model.Mode, sphere, appearance));
+    model.Mode.RegionCount = 0;
+    EXPECT_FALSE(MakePlainDatum(donor, header, 1, model.Mode, sphere, PoseAppearance{}));
+    model.Mode.RegionCount = 2;
+    model.Mode.Status = ModeStatus::BadMode;
+    EXPECT_FALSE(MakePlainDatum(donor, header, 1, model.Mode, sphere, appearance));
+}
+
+TEST(GhostLookTests, ADatumCopiedFromAHiddenObjectIsShown)
+{
+    std::vector<std::uint8_t> datum(0x10, 0xFF);
+    std::vector<std::uint8_t> header(k_HeaderBytes, 0xFF);
+    Engine::Render::DrawCapture::System::ShowDatum(datum, header);
+    std::vector<std::uint8_t> expected(0x10, 0xFF);
+    expected[4] = 0xFE;
+    EXPECT_EQ(datum, expected);
+    std::vector<std::uint8_t> expectedHeader(k_HeaderBytes, 0xFF);
+    expectedHeader[2] = 0xDF;
+    EXPECT_EQ(header, expectedHeader);
+
+    std::vector<std::uint8_t> cut(6, 0xFF);
+    Engine::Render::DrawCapture::System::ShowDatum(cut, header);
+    EXPECT_EQ(cut, (std::vector<std::uint8_t>(6, 0xFF)));
 }
 
 TEST(GhostLookTests, AnAppearanceTellsTwoObjectsApartAsALookDoes)

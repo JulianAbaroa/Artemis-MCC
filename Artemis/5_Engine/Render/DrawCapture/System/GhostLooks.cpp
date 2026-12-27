@@ -17,6 +17,8 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostSource;
     using Engine::Render::DrawCapture::Type::ModeLayout;
     using Engine::Render::DrawCapture::Type::ModeStatus;
+    using Engine::Render::DrawCapture::Type::ObjectHeader;
+    using Engine::Render::DrawCapture::Type::ObjectSphere;
     using Engine::Render::DrawCapture::Type::SavedDatum;
     using Engine::Render::DrawCapture::Type::TheaterModel;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
@@ -26,12 +28,21 @@ namespace
     using Common::Hash::System::Crc32;
     using Common::Hash::System::Fnv1a64;
     using Engine::Render::DrawCapture::Type::k_AppearanceKeyBit;
+    using Engine::Render::DrawCapture::Type::k_CrateKind;
+    using Engine::Render::DrawCapture::Type::k_HeaderHiddenBit;
     using Engine::Render::DrawCapture::Type::k_LookExtension;
     using Engine::Render::DrawCapture::Type::k_LookMagic;
     using Engine::Render::DrawCapture::Type::k_LookVersion;
     using Engine::Render::DrawCapture::Type::k_MaxLookNameBytes;
     using Engine::Render::DrawCapture::Type::k_MaxPaletteRegions;
+    using Engine::Render::DrawCapture::Type::k_MinPlainRadius;
+    using Engine::Render::DrawCapture::Type::k_PlainFlags;
+    using Blam::Layout::Object::Type::Constant::k_EntryFlagsOffset;
     using Blam::Layout::Object::Type::Constant::k_EntryKindOffset;
+    using Blam::Layout::Object::Type::Constant::k_HiddenBit;
+    using Blam::Layout::Object::Type::Constant::k_MinDatumSize;
+    using Blam::Layout::Object::Type::Constant::k_ObjectFlagsOffset;
+    namespace BlocOffset = Blam::Layout::Object::Type::Bloc::Offset;
     namespace ObjeOffset = Blam::Layout::Object::Type::Obje::Offset;
     namespace BipdOffset = Blam::Layout::Object::Type::Bipd::Offset;
     namespace UnitOffset = Blam::Layout::Object::Type::Unit::Offset;
@@ -60,6 +71,13 @@ namespace
     constexpr std::size_t k_RegionEntryBytes{ 6 };
     constexpr std::size_t k_RegionTailBytes{ 32 };
     constexpr std::uint32_t k_RegionTailBit{ 10 };
+
+    // The blocks of a datum: a size and an offset (u16 each) one after another, with this offset when there is none. Each starts at a multiple of 8 bytes.
+    constexpr std::size_t k_BlockEntryBytes{ 2 * sizeof(std::uint16_t) };
+    constexpr std::uint16_t k_NoBlock{ 0xFFFF };
+    constexpr std::size_t k_BlockAlignment{ 8 };
+    // The offsets of the blocks are signed.
+    constexpr std::size_t k_MaxPlainBytes{ 0x7FFF };
 
     // return: The bytes of a block of a datum from its size and its offset (u16 each), empty when it has none or it does not fit.
     auto BlockOf(std::span<const std::uint8_t> datum, std::size_t sizeOffset, std::size_t offsetOffset) -> std::span<const std::uint8_t>
@@ -215,6 +233,63 @@ namespace Engine::Render::DrawCapture::System
 
         write(appearance.Regions, ObjeOffset::k_RegionStateSize, ObjeOffset::k_RegionStateOffset);
         return write(appearance.Colors, ObjeOffset::k_Block188Size, ObjeOffset::k_Block188Offset);
+    }
+
+    auto MakePlainDatum(std::span<const std::uint8_t> donor, const ObjectHeader& header, std::uint32_t definition, const ModeLayout& mode, const ObjectSphere& sphere,
+        const PoseAppearance& appearance) -> std::optional<SavedDatum>
+    {
+        // note: The engine looks each region of the datum up in the model without a check.
+        const std::size_t regionBytes{ mode.RegionCount * k_RegionEntryBytes };
+        const bool hasTail{ appearance.Regions.size() == regionBytes + k_RegionTailBytes };
+        if (mode.Status != ModeStatus::Ok || mode.NodeCount == 0 || mode.RegionCount == 0 || mode.RegionCount > static_cast<std::uint32_t>(k_MaxPaletteRegions) ||
+            (!hasTail && appearance.Regions.size() != regionBytes) || donor.size() < k_MinDatumSize) return std::nullopt;
+
+        SavedDatum made{ .ModeTag = mode.Tag, .NodeCount = mode.NodeCount, .MeshCount = mode.MeshCount, .Header = header };
+        std::vector<std::uint8_t>& datum{ made.Datum };
+        datum.assign(donor.begin(), donor.begin() + k_MinDatumSize);
+        datum.resize(BlocOffset::k_ComponentEnd);
+        const auto write{ [&datum](std::size_t offset, const auto value) { std::memcpy(datum.data() + offset, &value, sizeof(value)); } };
+        for (std::size_t offset{ ObjeOffset::k_NodeOrientationsASize }; offset <= ObjeOffset::k_Block198Size; offset += k_BlockEntryBytes)
+        {
+            write(offset, std::uint16_t{ 0 });
+            write(offset + sizeof(std::uint16_t), k_NoBlock);
+        }
+
+        const auto append{ [&datum, &write](std::span<const std::uint8_t> bytes, std::size_t sizeOffset, std::size_t offsetOffset) {
+            if (bytes.empty()) return;
+
+            datum.resize((datum.size() + k_BlockAlignment - 1) / k_BlockAlignment * k_BlockAlignment);
+            write(sizeOffset, static_cast<std::uint16_t>(bytes.size()));
+            write(offsetOffset, static_cast<std::uint16_t>(datum.size()));
+            datum.insert(datum.end(), bytes.begin(), bytes.end()); } };
+        const std::vector<BoneMatrix> nodes(mode.NodeCount, BoneMatrix{ .Scale = 1.0f, .Rotation = { 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f } });
+        append(std::span{ reinterpret_cast<const std::uint8_t*>(nodes.data()), nodes.size() * sizeof(BoneMatrix) }, ObjeOffset::k_NodeMatricesSize, ObjeOffset::k_NodeMatricesOffset);
+        append(appearance.Regions, ObjeOffset::k_RegionStateSize, ObjeOffset::k_RegionStateOffset);
+        append(appearance.Colors, ObjeOffset::k_Block188Size, ObjeOffset::k_Block188Offset);
+        if (datum.size() > k_MaxPlainBytes) return std::nullopt;
+
+        write(ObjeOffset::k_TagHandle, definition);
+        write(k_ObjectFlagsOffset, k_PlainFlags | (hasTail ? 1u << k_RegionTailBit : 0u));
+        write(ObjeOffset::k_BoundingCenter, sphere.Center);
+        write(ObjeOffset::k_BoundingRadius, (std::max)(sphere.Radius, k_MinPlainRadius));
+        write(ObjeOffset::k_ObjectType, k_CrateKind);
+        for (const std::size_t offset : { ObjeOffset::k_HavokComponentHandle, ObjeOffset::k_OwnerPlayerHandle, ObjeOffset::k_OwnerBipedHandle, ObjeOffset::k_Unknown104,
+            ObjeOffset::k_Unknown19c, ObjeOffset::k_Unknown1a0 }) write(offset, k_NoHandle);
+
+        made.Header.Bytes[k_EntryKindOffset] = k_CrateKind;
+        ShowDatum(datum, made.Header.Bytes);
+        return made;
+    }
+
+    auto ShowDatum(std::span<std::uint8_t> datum, std::span<std::uint8_t> header) -> void
+    {
+        std::uint32_t flags{ 0 };
+        if (datum.size() < k_ObjectFlagsOffset + sizeof(flags) || header.size() <= k_EntryFlagsOffset) return;
+
+        std::memcpy(&flags, datum.data() + k_ObjectFlagsOffset, sizeof(flags));
+        flags &= ~k_HiddenBit;
+        std::memcpy(datum.data() + k_ObjectFlagsOffset, &flags, sizeof(flags));
+        header[k_EntryFlagsOffset] &= static_cast<std::uint8_t>(~k_HeaderHiddenBit);
     }
 
     auto LookKeyOf(const GhostObject& object) -> std::uint32_t

@@ -117,11 +117,15 @@ namespace
     using Engine::Render::DrawCapture::Type::k_FakePoolCapacity;
     using Engine::Render::DrawCapture::Type::k_MaxFakeObjects;
     using Engine::Render::DrawCapture::Type::k_NoTableIndex;
+    using Engine::Render::DrawCapture::Type::k_CrateKind;
+    using Engine::Render::DrawCapture::Type::k_DefinitionCenterOffset;
+    using Engine::Render::DrawCapture::Type::k_DefinitionRadiusOffset;
     using Engine::Render::DrawCapture::Type::k_UnitKindMask;
     using Engine::Render::DrawCapture::Type::k_TeamColors;
     using Engine::Render::DrawCapture::Type::TeamColor;
     using Engine::Render::DrawCapture::Type::DatumSource;
     using Engine::Render::DrawCapture::Type::ObjectHeader;
+    using Engine::Render::DrawCapture::Type::ObjectSphere;
     using Engine::Render::DrawCapture::Type::SavedDatum;
     using Engine::Render::DrawCapture::Type::k_LookExtension;
     using Engine::Render::DrawCapture::Type::k_LookFolder;
@@ -154,6 +158,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_TimingWindowSeconds;
     using Engine::Render::DrawCapture::Type::k_ThreadContextRenderPoolOffset;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Pose::Type::PoseAppearance;
     using Blam::Layout::Object::Type::Constant::k_DataArrayCapacity;
     using Blam::Layout::Object::Type::Constant::k_DataArrayData;
     using Blam::Layout::Object::Type::Constant::k_DataArrayElementSize;
@@ -301,6 +306,18 @@ namespace
         if (modelAddress == 0 || !sources.Read(modelAddress + k_ModelRenderModelOffset + k_TagReferenceTagOffset, &renderModel, sizeof(renderModel))) return 0;
 
         return renderModel;
+    }
+
+    // return: The bounding sphere the definition of an object says, at its first node and with no radius when it does not read.
+    auto ReadSphere(const TargetSources& sources, std::uint32_t definition) -> ObjectSphere
+    {
+        const std::uintptr_t address{ sources.ResolveTag && sources.Read ? sources.ResolveTag(definition) : 0 };
+        ObjectSphere sphere{};
+        if (address == 0 || !sources.Read(address + k_DefinitionRadiusOffset, &sphere.Radius, sizeof(sphere.Radius)) ||
+            !sources.Read(address + k_DefinitionCenterOffset, &sphere.Center, sizeof(sphere.Center)) || !std::isfinite(sphere.Radius) ||
+            !Common::Math::System::IsFinite(sphere.Center)) return ObjectSphere{};
+
+        return sphere;
     }
 
     // Keeps where the engine faulted: the code of the exception, the address of the instruction and, for an access violation, the address it read or wrote.
@@ -1195,6 +1212,7 @@ namespace Engine::Render::DrawCapture::System
         m_Templates.clear();
         m_LooseObjects.clear();
         m_BlockedLoose.clear();
+        m_PlainDatums.clear();
         m_LooseLookFrame.reset();
         m_GhostFrame = std::make_shared<const GhostFrame>();
         m_SourceGhostFrame = m_GhostFrame;
@@ -1606,6 +1624,45 @@ namespace Engine::Render::DrawCapture::System
         return datum;
     }
 
+    auto EntryInjectionService::FindPlain(const GhostObject& object) -> DatumSource
+    {
+        if (!object.IsLoose || object.IsBiped || !object.Appearance || this->IsBlocked(object)) return DatumSource{};
+
+        const auto sourceOf{ [](const std::optional<SavedDatum>& kept) { return kept ? DatumSource{ .Datum = &kept->Datum, .Header = &kept->Header } : DatumSource{}; } };
+        if (const auto kept{ m_PlainDatums.find(object.DefinitionTag) }; kept != m_PlainDatums.end()) return sourceOf(kept->second);
+
+        const auto model{ m_TheaterModels.find(object.DefinitionTag) };
+        if (model == m_TheaterModels.end() || model->second.Mode.Status != ModeStatus::Ok) return DatumSource{};
+
+        DatumSource donor{};
+        const auto consider{ [&donor](const std::vector<std::uint8_t>& datum, const ObjectHeader& header) {
+            const std::uint8_t kind{ header.Bytes[k_EntryKindOffset] };
+            const bool isUnit{ kind < 32 && (k_UnitKindMask >> kind & 1u) != 0 };
+            if (isUnit || datum.size() < ObjectConstant::k_MinDatumSize) return;
+
+            if (donor.Datum == nullptr || kind == k_CrateKind) donor = DatumSource{ .Datum = &datum, .Header = &header }; } };
+        for (const std::unique_ptr<EntryTemplate>& kept : m_Templates) consider(kept->Datum, kept->DatumHeader);
+        for (const SavedDatum& kept : m_LooseDatums | std::views::values) consider(kept.Datum, kept.Header);
+        for (const SavedDatum& kept : m_SavedDatums | std::views::values) consider(kept.Datum, kept.Header);
+        if (donor.Datum == nullptr) return DatumSource{};
+
+        const ModeLayout& mode{ model->second.Mode };
+        const PoseAppearance& appearance{ object.Appearance->Value };
+        const auto made{ m_PlainDatums.emplace(object.DefinitionTag, MakePlainDatum(*donor.Datum, *donor.Header, object.DefinitionTag, mode,
+            ReadSphere(m_Sources, object.DefinitionTag), appearance)).first };
+        if (made->second) m_Log.Message("[EntryInjectionService] INFO: No object of definition {:08X} (mode {:08X}, {} nodes) was found, a plain datum of {} bytes is made for it.",
+            object.DefinitionTag, model->second.ModeTag, mode.NodeCount, made->second->Datum.size());
+        else m_Log.Message("[EntryInjectionService] WARNING: No object of definition {:08X} was found and no plain datum can be made: its model has {} regions and the film gives {} bytes.",
+            object.DefinitionTag, mode.RegionCount, appearance.Regions.size());
+        return sourceOf(made->second);
+    }
+
+    auto EntryInjectionService::DropPlain(const GhostObject& object) -> void
+    {
+        m_PlainDatums.insert_or_assign(object.DefinitionTag, std::nullopt);
+        m_Log.Message("[EntryInjectionService] WARNING: The plain datum of definition {:08X} is not used again in this match, it waits for a real object.", object.DefinitionTag);
+    }
+
     auto EntryInjectionService::BuildFakeTables(std::uintptr_t context) -> bool
     {
         const auto realHeaders{ ReadValue<std::uintptr_t>(context + k_ThreadContextObjectDataOffset) };
@@ -1670,7 +1727,10 @@ namespace Engine::Render::DrawCapture::System
         // The datum is a copy of the datum of the object the template of this model was taken from (every field the engine expects is valid), with the nodes of
         // the ghost, its sphere moved with it and no parent, child, sibling or player.
         std::shared_ptr<const GhostLook> look{};
-        const DatumSource found{ this->FindDatum(ghost, look) };
+        DatumSource found{ this->FindDatum(ghost, look) };
+        const bool isPlain{ found.Datum == nullptr };
+        if (isPlain) found = this->FindPlain(ghost);
+        m_IsPlain[slot] = isPlain && found.Datum != nullptr ? 1 : 0;
         if (found.IsLookMissing && m_MissingLooks.insert(ghost.Look).second)
         {
             m_Log.Message("[EntryInjectionService] WARNING: Look {} is gone or is of another model than definition {:08X}, the datum of the model is used.", ghost.Look,
@@ -1742,11 +1802,13 @@ namespace Engine::Render::DrawCapture::System
         std::memcpy(header + k_EntrySaltOffset, &salt, sizeof(salt));
         std::memcpy(header + k_EntryDatumSizeOffset, &datumSize, sizeof(datumSize));
         std::memcpy(header + k_EntryAddressOffset, &datumAddress, sizeof(datumAddress));
+        if (m_GhostFrame->IsFilm) ShowDatum(copy, std::span{ header, ObjectConstant::k_EntrySize });
         m_FakeHeaderBits[index / 32] |= 1u << (index % 32);
 
         const std::array<float, 3>& root{ ghost.Nodes.front().Translation };
         m_FakeRoots[slot] = Vec3{ .X = root[0], .Y = root[1], .Z = root[2] };
         if (found.IsSaved) ++m_SavedDatumUses;
+        m_PlainDatumUses += m_IsPlain[slot];
         return true;
     }
 
@@ -1785,6 +1847,7 @@ namespace Engine::Render::DrawCapture::System
         if (!this->BuildFakeTables(context)) return;
         if (!m_IsSavedDatumsLoaded) this->LoadSavedDatums();
         m_SavedDatumUses = 0;
+        m_PlainDatumUses = 0;
 
         const std::optional<GameCamera> camera{ m_GameCamera.Read() };
 
@@ -1854,6 +1917,7 @@ namespace Engine::Render::DrawCapture::System
         m_SkinSources.assign(objects.size(), GhostSkinSource{});
         m_IsKept.assign(objects.size(), 0);
         m_IsHidden.assign(objects.size(), 0);
+        m_IsPlain.assign(objects.size(), 0);
         for (std::uint32_t slot{ 0 }; slot < objects.size(); ++slot)
         {
             if (!objects[slot]->Nodes.empty())
@@ -1964,7 +2028,7 @@ namespace Engine::Render::DrawCapture::System
         const auto prepareSlot = [&](std::uint32_t slot) -> bool
         {
             std::uint8_t* entry{ m_FakeEntries.data() + static_cast<std::size_t>(slot) * k_RenderEntryStride };
-            if (this->IsBlocked(*objects[slot])) return true;
+            if (this->IsBlocked(*objects[slot]) || (m_IsPlain[slot] != 0 && !m_PlainDatums.at(m_FakeTags[slot]))) return true;
 
             // An object whose block of render state is not taken yet adds an entry to the object messaging queue, which has no check of its count: past the
             // budget it waits for a next frame (the queue is emptied by the game thread).
@@ -2045,7 +2109,8 @@ namespace Engine::Render::DrawCapture::System
 
             // note: A film has models no training had, so one of them does not stop the players.
             WriteValue<std::int32_t>(module + k_PaletteOffsetRva, paletteOffset);
-            this->BlockLoose(*objects[slot]);
+            if (m_IsPlain[slot] != 0) this->DropPlain(*objects[slot]);
+            else this->BlockLoose(*objects[slot]);
             return true;
         };
 
@@ -2109,9 +2174,9 @@ namespace Engine::Render::DrawCapture::System
         m_Status.HiddenObjects = hidden;
         m_Status.WaitingObjects = waiting;
         const std::size_t accounted{ slots.size() + droppedCount + reusedCount + unseenCount + m_Status.NodePalettes };
-        m_Status.FakeObjectNote = std::format("{} of {} ghost objects built by the engine ({} with a datum saved on disk), {} palettes built from nodes, {} without a datum copy or with nodes "
+        m_Status.FakeObjectNote = std::format("{} of {} ghost objects built by the engine ({} with a datum saved on disk, {} with a plain one), {} palettes built from nodes, {} without a datum copy or with nodes "
             "that do not fit, {} far parts left out, {} far objects reused, {} out of view left unbuilt, {} refused, {} not visible to the engine, {} waiting for the object messaging queue{}{}.",
-            built, objects.size(), m_SavedDatumUses, m_Status.NodePalettes, objects.size() > accounted ? objects.size() - accounted : std::size_t{ 0 }, droppedCount, reusedCount, unseenCount, refused, hidden,
+            built, objects.size(), m_SavedDatumUses, m_PlainDatumUses, m_Status.NodePalettes, objects.size() > accounted ? objects.size() - accounted : std::size_t{ 0 }, droppedCount, reusedCount, unseenCount, refused, hidden,
             waiting, sharedBytes > 0 && m_SharedPalette == k_NoPalette ? ", no room in the palette cache for the shared slot" : "", m_IsFakeObjectFaulted ? ", stopped by a fault (see the log)" : "");
 
         if (m_IsFakeObjectLogged) return;

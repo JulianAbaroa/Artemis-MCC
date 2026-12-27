@@ -45,6 +45,18 @@ export namespace Engine::Render::DrawCapture::System
     // return: Whether the change colors were copied.
     auto WriteAppearance(const Blam::Layout::Pose::Type::PoseAppearance& appearance, std::span<std::uint8_t> datum) -> bool;
 
+    // return: The datum of an object at rest of a definition no object of the match is of, made as the one of a crate with the nodes and the regions of its model: what the
+    // preparation of an entry (0x24A588) reads, and no block it does without. None when the regions of the appearance are not the ones of the model.
+    // param donor, header: The datum of any object that is not a unit and its header, for the fields every object has.
+    // param sphere: The one of the definition. The first node of the datum is the identity, so MoveWithNode places it.
+    // param appearance: The one an object of the definition had in the film. Its blocks are the ones of the datum.
+    auto MakePlainDatum(std::span<const std::uint8_t> donor, const Engine::Render::DrawCapture::Type::ObjectHeader& header, std::uint32_t definition,
+        const Engine::Render::DrawCapture::Type::ModeLayout& mode, const Engine::Render::DrawCapture::Type::ObjectSphere& sphere,
+        const Blam::Layout::Pose::Type::PoseAppearance& appearance) -> std::optional<Engine::Render::DrawCapture::Type::SavedDatum>;
+
+    // Takes away what hides an object from the copy of its datum and of its header: it may have been copied from one that was hidden.
+    auto ShowDatum(std::span<std::uint8_t> datum, std::span<std::uint8_t> header) -> void;
+
     // return: What tells the look of an object from the ones of the other objects of its definition and team: its look, or the key of its appearance in a film.
     auto LookKeyOf(const Engine::Render::DrawCapture::Type::GhostObject& object) -> std::uint32_t;
 

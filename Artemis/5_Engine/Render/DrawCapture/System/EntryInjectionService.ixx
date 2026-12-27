@@ -551,6 +551,12 @@ export namespace Engine::Render::DrawCapture::System
         // param held: Keeps the look while the source is used.
         // note: A prop never uses a saved one, and a loose object only one of its own definition. They are kept by the number of a tag, which is another model in another map, and only the many nodes of a biped tell.
         auto FindDatum(const GhostObject& object, std::shared_ptr<const GhostLook>& held) const -> DatumSource;
+        // return: The datum made for a loose object of a film of a definition with no other (MakePlainDatum): a grenade or a shot, which nobody throws in the match of the
+        // theater, or the remains of a vehicle. None when its model or its appearance did not read, or while there is no object to take the common fields from.
+        // note: It stays for the match, is not saved, and the one of a real object takes its place when there is one.
+        auto FindPlain(const GhostObject& object) -> DatumSource;
+        // The engine faulted with a datum of FindPlain: its definition waits for a real one.
+        auto DropPlain(const GhostObject& object) -> void;
 
         // AN.1, the looks with a name (k_LookFolder): read once, at the first frame. The request of the panel is taken at the start of a frame, ghosts or not, and
         // the biped is found by its handle, so it works in first person too, when the game draws no entry of it.
@@ -617,6 +623,9 @@ export namespace Engine::Render::DrawCapture::System
         std::unordered_map<std::uint32_t, SavedDatum> m_SavedDatums{};
         // By definition, the ones of the loose objects.
         std::unordered_map<std::uint32_t, SavedDatum> m_LooseDatums{};
+        // By definition, the ones made (FindPlain), none when it cannot be made or the engine faulted with it. And the objects of the frame that have one.
+        std::unordered_map<std::uint32_t, std::optional<SavedDatum>> m_PlainDatums{};
+        std::vector<std::uint8_t> m_IsPlain{};
         bool m_IsSavedDatumsLoaded{ false };
         bool m_IsSavedChanged{ false };
         bool m_IsLooseChanged{ false };
@@ -625,6 +634,7 @@ export namespace Engine::Render::DrawCapture::System
         // The looks a ghost asked for that were not there, said once each.
         std::set<std::uint32_t> m_MissingLooks{};
         std::uint32_t m_SavedDatumUses{ 0 };
+        std::uint32_t m_PlainDatumUses{ 0 };
         // The biped asked for, since which frame it waits, and whether its model has a template.
         WantedBiped m_Wanted{};
         std::uint32_t m_WantedFrame{ 0 };

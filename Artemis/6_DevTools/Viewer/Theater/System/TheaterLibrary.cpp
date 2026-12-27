@@ -674,7 +674,8 @@ namespace DevTools::Viewer::Theater::System
                     made.Team = object.Team;
                     made.IsBiped = object.Role == PoseRole::Biped;
                     made.Part = GhostPartOf(object);
-                    made.IsLoose = instant.Scope == RunScope::FilmWorld;
+                    // note: What is stuck to a player of a film (a grenade) is as rare in the match as what lies on the ground.
+                    made.IsLoose = instant.Scope == RunScope::FilmWorld || (instant.Scope == RunScope::FilmPlayer && object.Role == PoseRole::Child && object.Part == PosePart::OtherChild);
 
                     // note: The ghosts of a training stay with the looks of the match, equal among them, so hundreds of them are still drawn as one.
                     const bool hasAppearance{ instant.Scope != RunScope::Agent && object.Appearance != nullptr };

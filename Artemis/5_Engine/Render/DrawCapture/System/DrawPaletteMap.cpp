@@ -46,6 +46,7 @@ namespace
     using Engine::Render::DrawCapture::Type::k_ModeNodeMapSize;
     using Engine::Render::DrawCapture::Type::k_ModeNodeMapsOffset;
     using Engine::Render::DrawCapture::Type::k_ModeNodesOffset;
+    using Engine::Render::DrawCapture::Type::k_ModeRegionsOffset;
     using Engine::Render::DrawCapture::Type::k_ModeNodeSize;
     using Engine::Render::DrawCapture::Type::k_PaletteCountOffset;
     using Engine::Render::DrawCapture::Type::k_PaletteMatricesOffset;
@@ -240,6 +241,9 @@ namespace Engine::Render::DrawCapture::System
 
         mode.Status = ModeStatus::BadMode;
         mode.Flags = Load<std::uint16_t>(header, k_ModeFlagsOffset);
+
+        const BlockHeader regions{ LoadBlock(header, k_ModeRegionsOffset) };
+        mode.RegionCount = static_cast<std::uint32_t>((std::max)(regions.Count, 0));
 
         const BlockHeader nodes{ LoadBlock(header, k_ModeNodesOffset) };
         const BlockHeader meshes{ LoadBlock(header, k_ModeMeshesOffset) };

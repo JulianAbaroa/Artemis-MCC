@@ -679,6 +679,7 @@ export namespace Engine::Render::DrawCapture::Type
     // Where the fields the palette map needs are in the model (mode) tag in memory. They are the offsets of the tag of the map (Blam.Map, which the engine cannot import).
     // A block is a count (int32) and the dir of its elements (u32) right after it.
     inline constexpr std::size_t k_ModeFlagsOffset{ 0x04 };
+    inline constexpr std::size_t k_ModeRegionsOffset{ 0x0C };
     inline constexpr std::size_t k_ModeNodesOffset{ 0x30 };
     inline constexpr std::size_t k_ModeNodeSize{ 0x60 };
     inline constexpr std::size_t k_ModeNodeInverseOffset{ 0x28 };
@@ -743,6 +744,8 @@ export namespace Engine::Render::DrawCapture::Type
         bool HasNodeMaps{ false };
         std::uint32_t NodeCount{ 0 };
         std::uint32_t MeshCount{ 0 };
+        // The regions of the model: the engine reads one entry of the datum of an object for each.
+        std::uint32_t RegionCount{ 0 };
         std::vector<Blam::Layout::Object::Type::BoneMatrix::BoneMatrix> Inverses{};
         // POSE.1: the parent of each node (-1 for the root) and its name as a string id of the map (its number changes from map to map).
         std::vector<std::int16_t> Parents{};
@@ -892,7 +895,7 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t Look{ k_NoLook };
         // AN.3e: the object of the scene of the Animator this is, 0 for any other. Without nodes it is not drawn.
         std::uint32_t Prop{ 0 };
-        // BOT3 A2: an object of a film that no player has (a vehicle, a weapon on the ground, a crate, a flag). The map has few of each model or none, so its
+        // BOT3 A2: an object of a film that no player has (a vehicle, a weapon on the ground, a crate, a flag, a grenade, also one stuck to a player). The map has few of each model or none, so its
         // datum is also taken from an object the camera does not see (LooseObject). It is drawn alone, whole and in every frame.
         bool IsLoose{ false };
         // BOT7 3: the change colors and the regions the object had in the film (its armor, its damage), written over the ones of its datum. Null leaves them.
@@ -1058,6 +1061,26 @@ export namespace Engine::Render::DrawCapture::Type
         ObjectHeader Header{};
         std::vector<std::uint8_t> Datum{};
     };
+
+    // The bounding sphere of an object of a definition, in the space of its first node.
+    struct ObjectSphere
+    {
+        Vec3 Center{};
+        float Radius{ 0.0f };
+    };
+
+    // Where the sphere is in the tag of any definition of an object: its radius (float) and its center (3 floats).
+    inline constexpr std::size_t k_DefinitionRadiusOffset{ 0x0C };
+    inline constexpr std::size_t k_DefinitionCenterOffset{ 0x10 };
+
+    // BOT7 8: the datum made for a loose object of a film the match has none of (MakePlainDatum). It is the one of a crate, the simplest object the engine draws: its kind
+    // in the header and in the datum, the flags of the ones of the maps at rest, and a sphere of at least this radius.
+    inline constexpr std::uint8_t k_CrateKind{ 10 };
+    inline constexpr std::uint32_t k_PlainFlags{ 0x180 };
+    inline constexpr float k_MinPlainRadius{ 0.1f };
+
+    // The bit of the flags of the header of an object with which the engine draws neither it nor what hangs from it (0x4718DC), as it does with the k_HiddenBit of its datum.
+    inline constexpr std::uint8_t k_HeaderHiddenBit{ 0x20 };
 
     // The file of the saved datums in the folder of Artemis: its name, its first four bytes ("AGDT") and the version of its layout. After the magic, the
     // version and the count (u32 each), each datum: the mode tag, the node count, the mesh count (u32 each), the header, the size of the datum (u32), the datum.
